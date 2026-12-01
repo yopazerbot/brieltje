@@ -22,7 +22,7 @@ The whole project was made with AI. Yoshi Parlevliet, a cybersecurity consultant
 
 ## Recent updates — 1 December 2026
 
-- **Six more houses made by hand** on the street south of the church square: a red brick house with a chimney on its gable and an ivy-grown garage, a bungalow with round-arched windows beside a taller part with solar panels, a gable house with an iron balcony, a narrow house with white stone window heads, a house with a small shop beside it, and a pair of red and grey-brown halves. Thirty-five houses in all are made this way now.
+- **Eleven more houses made by hand** on the street south of the church square: a red brick house with a chimney on its gable and an ivy-grown garage, a bungalow with round-arched windows beside a taller part with solar panels, a gable house with an iron balcony, a narrow house with white stone window heads, a house with a small shop beside it, and a pair of red and grey-brown halves. Past the street's bend, five more: a rosy brick house with its gable to the street, a modern grey house behind a screen of clipped trees, a villa with cream render between dark timbers, a bungalow with round-arched green doors and a long flat-roofed bungalow. Forty houses in all are made this way now.
 
 ## Recent updates — 28 November 2026
 
