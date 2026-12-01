@@ -20,6 +20,10 @@ In team games, press V to mark your position for teammates for eight seconds; th
 
 The whole project was made with AI. Yoshi Parlevliet, a cybersecurity consultant rather than a game developer, directed development and used both [OpenAI Codex](https://openai.com/codex/) and [Claude Code](https://claude.com/claude-code) to build the game, the data tools and the Blender scripts. Every choice and the reason for it is in [DECISIONS.md](DECISIONS.md).
 
+## Recent updates — 1 December 2026
+
+- **Six more houses made by hand** on the street south of the church square: a red brick house with a chimney on its gable and an ivy-grown garage, a bungalow with round-arched windows beside a taller part with solar panels, a gable house with an iron balcony, a narrow house with white stone window heads, a house with a small shop beside it, and a pair of red and grey-brown halves. Thirty-five houses in all are made this way now.
+
 ## Recent updates — 28 November 2026
 
 - **More houses made by hand.** Seventeen more of the village's plain generated houses are now Blender models of our own: on the street from behind the church toward the cemetery, just north of the church, across the open ground from the football ground and along the long street from it, where a small wayside chapel stands by the road. Twenty-nine houses in all are made this way now.
