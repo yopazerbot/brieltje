@@ -114,6 +114,22 @@ def nearest_edge(ring, p):
     return best[1:]
 
 
+def wall_top(roofs, a, b, also=()):
+    """top_over, a roof counted over a wall line that crosses its edge by up to 6 cm (Roof.covers measures its pad
+    against an edge of any length, so a wall a few millimetres off a roof's end lost its gable there)."""
+    near = []
+    for R in roofs:
+        def f(u, d, R=R):
+            if R.covers(u, d, .02):
+                return R.height(u, d)
+            for du, dd in ((.06, 0), (-.06, 0), (0, .06), (0, -.06)):
+                if R.covers(u + du, d + dd, .02):
+                    return R.height(u + du, d + dd)
+            return -99
+        near.append(f)
+    return top_over([], a, b, also=list(also) + near)  # noqa: F405
+
+
 def shell(h, roofs, flats, ops, bands, mesh="vh_brick", ring=None, skip=(), bottoms=()):
     """The outer walls along a whole ring (the outline, or one of the `extra` blocks), each up to the highest roof over
     it (pitched or flat), with the openings `ops` (from `at`) on the edges nearest their points. skip: points whose
@@ -136,7 +152,7 @@ def shell(h, roofs, flats, ops, bands, mesh="vh_brick", ring=None, skip=(), bott
         mid = Vector(((a[0] + b[0]) / 2, (a[1] + b[1]) / 2))  # noqa: F405
         if inside(ring, tuple(mid + n * .05)):  # noqa: F405
             n = -n
-        W, N, T = h.wall(a, b, top_over(roofs, a, b, also=also), per[i], mesh=mesh, bands=bands, bottom=low.get(i), out=tuple(n))  # noqa: F405
+        W, N, T = h.wall(a, b, wall_top(roofs, a, b, also=also), per[i], mesh=mesh, bands=bands, bottom=low.get(i), out=tuple(n))  # noqa: F405
         dress(h, W, N, T, per[i])
         walls[i] = (W, N, T)
     return walls
@@ -144,7 +160,7 @@ def shell(h, roofs, flats, ops, bands, mesh="vh_brick", ring=None, skip=(), bott
 
 def inner(h, roofs, flats, a, b, y, out, mesh="vh_brick", ops=()):
     """A wall standing over a lower roof (at y) from a to b, facing `out`."""
-    W, N, T = h.wall(a, b, top_over(roofs, a, b, also=[over(r, yy) for r, yy in flats]), list(ops), mesh=mesh, bottom=y - .1, out=out)  # noqa: F405
+    W, N, T = h.wall(a, b, wall_top(roofs, a, b, also=[over(r, yy) for r, yy in flats]), list(ops), mesh=mesh, bottom=y - .1, out=out)  # noqa: F405
     dress(h, W, N, T, ops)
     return W, N, T
 
