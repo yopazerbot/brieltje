@@ -2,7 +2,7 @@ import * as THREE from 'three';
 
 /**
  * The hand-made houses among the generated ones: each a Blender model of our own (tools/village_houses_b1.py, _b2,
- * _b3, _b4, _b5, _b6, _b7) at /models/<name>.glb, standing in for one generated house (its root's `replaces`: the outline of that house's
+ * _b3, _b4, _b5, _b6, _b7, _b8) at /models/<name>.glb, standing in for one generated house (its root's `replaces`: the outline of that house's
  * wall blocks, which stay in the data for walking into and for the server). A name is added here in the commit that
  * adds its file (villageHouses.test.mjs checks that every listed file is there and stands in properly): a missing file
  * would still leave the generated house standing, but every load would fetch it for nothing. Each is named by its
@@ -41,6 +41,12 @@ export const VILLAGE_HOUSES: readonly (readonly [name: string, reach: number])[]
   ['vh_white_dormer', 350], // x 193.2, z -969.5: a white rendered house with a band of dormer windows, beside the red one
   ['vh_buff_bungalow', 350], // x 246.1, z -919.5: a buff bungalow under a hipped brown roof, a low wall and white shrubs in front
   ['vh_garage_gable', 350], // x 276.6, z -875.3: a warm brick house, its gable to the street, a garage wing beside it
+  ['vh_chimney_gable', 350], // x 603.0, z -814.3: a red brick house, its gable toward the square with a chimney, its garage under ivy, south of the church square (tools/village_houses_b8.py)
+  ['vh_arch_bungalow', 350], // x 606.4, z -830.0: a grey-brown bungalow with arched windows, a taller buff part with solar panels and the red house joined to it
+  ['vh_balcony_gable', 350], // x 611.0, z -845.4: a red brick house, its steep gable to the street with an iron balcony
+  ['vh_narrow_house', 350], // x 615.6, z -856.6: a narrow dark red house, white stone heads with ears over its windows
+  ['vh_shop_wing', 350], // x 618.0, z -804.5: a red brick house and a single storey of old brick with a shop window beside it
+  ['vh_brick_pair', 350], // x 629.4, z -840.0: a pair, one half red with a white garage door and a chimney, the other grey-brown with a round-arched door
   ['kapellenhoek_home', 350], // x 616.5, z -352.6: home 4, the brick house on Kapellenhoek (tools/kapellenhoek_home.py, world/walkIn.ts)
   ['fb_stables_1255', 350], // x 1254.8, z -569.5: a cow stable of three halls with an open bay (tools/farm_buildings.py)
   ['fb_shed_31', 350], // x 30.5, z -956.4: a long machine shed with an open bay
