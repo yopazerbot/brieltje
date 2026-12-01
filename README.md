@@ -20,6 +20,16 @@ In team games, press V to mark your position for teammates for eight seconds; th
 
 The whole project was made with AI. Yoshi Parlevliet, a cybersecurity consultant rather than a game developer, directed development and used both [OpenAI Codex](https://openai.com/codex/) and [Claude Code](https://claude.com/claude-code) to build the game, the data tools and the Blender scripts. Every choice and the reason for it is in [DECISIONS.md](DECISIONS.md).
 
+## Recent updates — 28 November 2026
+
+- **More houses made by hand.** Seventeen more of the village's plain generated houses are now Blender models of our own: on the street from behind the church toward the cemetery, just north of the church, across the open ground from the football ground and along the long street from it, where a small wayside chapel stands by the road. Twenty-nine houses in all are made this way now.
+- **The village cemetery.** Behind the church, where the map had an empty paved patch, stands a small Flemish village cemetery: a yew hedge, a low brick wall with an iron gate, gravel paths to a stone cross and rows of plain headstones.
+- **Farm buildings.** Seven farms in the countryside have stables, sheds and barns with sheet walls, roof panels and open bays, in place of brick-coloured crates.
+- **Tree lines in the distance.** The far land's tree lines are pictures of real trees rendered in Blender, in place of flat strips.
+- **A real playground.** The school's play tower and the rest of the playground are built from the parts they are made of: pine posts, planks with gaps, a moulded slide, worn wood.
+- **The Zombies market stall.** The stall has a steel frame, a red and cream canvas and a table of worn planks with its goods on it, and the things you pick up in Zombies are real models too.
+- **Aiming through the sights.** Aimed, the carbine's red dot and the laser rifle's sight show what you aim at, through a clear, wider window.
+
 ## Recent updates — 21 November 2026
 
 - **Every gun built again.** The pistol, carbine, shotgun, sniper rifle, bazooka and grenade launcher are new models made in Blender from the published sizes of their kind: real parts, edges that catch the light, no brand. Aiming looks down the gun as big shooters frame it. Other players' guns are light copies, so a crowd stays cheap to draw.
