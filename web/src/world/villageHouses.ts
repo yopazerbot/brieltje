@@ -2,7 +2,7 @@ import * as THREE from 'three';
 
 /**
  * The hand-made houses among the generated ones: each a Blender model of our own (tools/village_houses_b1.py, _b2,
- * _b3, _b4, _b5, _b6, _b7, _b8) at /models/<name>.glb, standing in for one generated house (its root's `replaces`: the outline of that house's
+ * _b3, _b4, _b5, _b6, _b7, _b8, _b9) at /models/<name>.glb, standing in for one generated house (its root's `replaces`: the outline of that house's
  * wall blocks, which stay in the data for walking into and for the server). A name is added here in the commit that
  * adds its file (villageHouses.test.mjs checks that every listed file is there and stands in properly): a missing file
  * would still leave the generated house standing, but every load would fetch it for nothing. Each is named by its
@@ -47,6 +47,11 @@ export const VILLAGE_HOUSES: readonly (readonly [name: string, reach: number])[]
   ['vh_narrow_house', 350], // x 615.6, z -856.6: a narrow dark red house, white stone heads with ears over its windows
   ['vh_shop_wing', 350], // x 618.0, z -804.5: a red brick house and a single storey of old brick with a shop window beside it
   ['vh_brick_pair', 350], // x 629.4, z -840.0: a pair, one half red with a white garage door and a chimney, the other grey-brown with a round-arched door
+  ['vh_rose_gable', 350], // x 645.0, z -856.0: a storey and a half of rosy brick, its steep gable to the street, past the bend south of the square (tools/village_houses_b9.py)
+  ['vh_grey_cube', 350], // x 647.5, z -875.0: a modern house of pale grey brick in two flat-roofed boxes behind a screen of clipped trees
+  ['vh_tudor_villa', 350], // x 650.8, z -893.3: a villa in the English cottage style, cream render between dark timbers over brick, a tall chimney
+  ['vh_green_doors', 350], // x 606.5, z -918.6: an orange-red bungalow, a round-arched green door and a wide arched garage door of green boards
+  ['vh_flat_bungalow', 350], // x 606.0, z -953.0: a long flat-roofed bungalow of tan brick under a white fascia, its garages set back
   ['kapellenhoek_home', 350], // x 616.5, z -352.6: home 4, the brick house on Kapellenhoek (tools/kapellenhoek_home.py, world/walkIn.ts)
   ['fb_stables_1255', 350], // x 1254.8, z -569.5: a cow stable of three halls with an open bay (tools/farm_buildings.py)
   ['fb_shed_31', 350], // x 30.5, z -956.4: a long machine shed with an open bay
