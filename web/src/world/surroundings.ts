@@ -24,7 +24,7 @@ import { houseIndex } from './houseIndex';
 import { pointInside } from './houseKeys';
 import { clearOfRoofs, flatEdgeSides, FRAME, RoofGrid, type Downpipe, type Hole } from './housePlan';
 import { cutWall } from './wallCut';
-import { bandedWalls, boxSides, chimney, flatEdge, flatRoofParts, flatStrip, openingTrim, roofEdges, roofExtras, roofFrame, type OpeningContext, type RoofEdges, type SolarArray } from './houseTrim';
+import { bandedWalls, boxSides, chimney, COPING_DEEP, FASCIA_DEEP, flatEdge, flatRoofParts, flatStrip, openingTrim, roofEdges, roofExtras, roofFrame, type OpeningContext, type RoofEdges, type SolarArray } from './houseTrim';
 import { doorColour, FLAT_STRIP_SHARE, GARAGE_MADE_UP, garageColour, houseStyle, roofTile } from './houseStyle';
 import { roofRelief, TILE_BYTE } from './roofRelief';
 import type { RoofField } from './roofField';
@@ -725,7 +725,7 @@ export function buildTile(data: TileData, poles: Pole[], renderer: THREE.WebGLRe
       // A private home's keeps the thin trim it had on some (as on main).
       if (own && !parapet) {
         const colour = new THREE.Color(style.flatEdge === 'fascia' ? style.trim : style.coping);
-        const free = clearOfRoofs(p, sides, roofGrid(), style.flatEdge === 'fascia' ? 0.3 : 0.1);
+        const free = clearOfRoofs(p, sides, roofGrid(), style.flatEdge === 'fascia' ? FASCIA_DEEP : COPING_DEEP);
         for (const e of flatEdge(p, colour, free, style.flatEdge)) put(trimMat, e, 'alu', false, undefined, true);
       } else if (style && !own && stable(house!.key, 73) < FLAT_STRIP_SHARE) {
         for (const e of flatStrip(p, new THREE.Color(style.trim), sides)) put(trimMat, e, 'alu', false, undefined, true);

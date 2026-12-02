@@ -402,11 +402,11 @@ function merge(list: THREE.BufferGeometry[]): THREE.BufferGeometry {
 
 /** A flat roof's deep fascia board: how far over the lid's top it stands, how far down it reaches and how far out. */
 const FASCIA_TOP = 0.04;
-const FASCIA_DEEP = 0.3;
+export const FASCIA_DEEP = 0.3;
 const FASCIA_OUT = 0.1;
 /** A slim aluminium coping: over the lid's top, down its face, out from it. */
 const COPING_TOP = 0.03;
-const COPING_DEEP = 0.1;
+export const COPING_DEEP = 0.1;
 const COPING_OUT = 0.04;
 
 /**
@@ -432,7 +432,7 @@ export function flatEdge(p: Prism, colour: THREE.Color, sides: number[], kind: '
     return new THREE.Vector3((bx - ax) / l, 0, (bz - az) / l);
   };
   // A corner where the next side is drawn too and turns about square: the two boards close it, so neither end is seen.
-  const closed = (i: number, j: number) => drawn.has(j) && Math.abs(dir(i).dot(dir(j))) < 0.2;
+  const closed = (i: number, j: number) => drawn.has(j) && Math.abs(dir(i).dot(dir(j))) < 0.05;
   for (const i of sides) {
     const [ax, az] = ring[i];
     const [bx, bz] = ring[(i + 1) % count];

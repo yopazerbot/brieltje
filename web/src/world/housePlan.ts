@@ -135,8 +135,8 @@ export class RoofGrid {
 
 /**
  * Of a flat roof's edge sides (flatEdgeSides), those not up against a pitched roof: a side is left out where a drawn
- * roof's footprint holds the point 15 cm outside it and that roof's eaves are under the edge's top and its ridge over
- * the edge's foot (`deep` under the lid's top), so its fascia or coping would stand in that roof's slope or eaves.
+ * roof's footprint holds the point 15 cm outside it and that roof's eaves are under the edge's top and its surface there
+ * over the edge's foot (less 10 cm) (`deep` under the lid's top), so its fascia or coping would stand in that roof's slope or eaves.
  */
 export function clearOfRoofs(p: Prism, sides: number[], roofs: RoofGrid, deep: number): number[] {
   const ring = p.p[0];
@@ -152,7 +152,14 @@ export function clearOfRoofs(p: Prism, sides: number[], roofs: RoofGrid, deep: n
     let hits = 0;
     for (const t of [0.15, 0.5, 0.85]) {
       const [x, z] = [ax + (bx - ax) * t + nx * 0.15, az + (bz - az) * t + nz * 0.15];
-      if (roofs.at(x, z).some((r) => r.y < top && r.ridge > foot)) hits++;
+      // The roof's own surface there (roofOver), not its span: a flat roof over a neighbour's eaves but under its ridge
+      // keeps its edge where the slope beside it is lower.
+      const meets = (r: RoofSpec) => {
+        if (r.y >= top) return false;
+        const s = roofOver(r, x, z);
+        return s === null ? r.ridge > foot : s > foot - 0.1;
+      };
+      if (roofs.at(x, z).some(meets)) hits++;
     }
     return hits < 2;
   });

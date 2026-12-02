@@ -187,7 +187,20 @@ for (const [name, set] of Object.entries(sets)) {
       const kept = clearOfRoofs(p, all, grid, 0.3);
       sides += all.length;
       dropped += all.length - kept.length;
-      for (const i of kept) assert.ok(all.includes(i));
+      // No kept side has a pitched roof's surface over its foot along most of it (two of three points 15 cm out).
+      const ring = p.p[0];
+      for (const i of kept) {
+        assert.ok(all.includes(i));
+        const [a, b] = [ring[i], ring[(i + 1) % ring.length]];
+        const l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+        let [nx, nz] = [(b[1] - a[1]) / l, -(b[0] - a[0]) / l];
+        if (inside(ring, (a[0] + b[0]) / 2 + nx * 0.05, (a[1] + b[1]) / 2 + nz * 0.05)) [nx, nz] = [-nx, -nz];
+        const over = [0.15, 0.5, 0.85].filter((t) => {
+          const [x, z] = [a[0] + (b[0] - a[0]) * t + nx * 0.15, a[1] + (b[1] - a[1]) * t + nz * 0.15];
+          return grid.at(x, z).some((r) => r.y < p.y1 + 0.05 && (roofOver(r, x, z) ?? -Infinity) > p.y1 - 0.3 - 0.1);
+        });
+        assert.ok(over.length < 2, `${name}: a kept edge side at (${a[0]}, ${a[1]}) has a roof over its foot`);
+      }
     }
     console.log(`${name}: ${dropped} of ${sides} flat-roof edge sides meet a pitched roof and get no fascia or coping`);
     assert.ok(dropped < sides * 0.1);
@@ -271,6 +284,8 @@ test('the side of a flat roof against the eaves of a pitched roof gets no edge f
   assert.ok(!kept.some((i) => sideAt(i) === 4));
   // The same roof a storey lower: its ridge under the edge's foot.
   assert.deepEqual(clearOfRoofs(lid, all, new RoofGrid([side([[4, 0], [10, 0], [10, 4], [4, 4]], 2.5, 5.5)]), 0.3), all);
+  // A lid over the eaves side of a lower roof (eaves 3, ridge 7): the slope beside it is well under its edge.
+  assert.deepEqual(clearOfRoofs(lid, all, new RoofGrid([side([[4, -4], [4, 8], [8, 8], [8, -4]], 3, 7)]), 0.3), all);
   // A lid inside a roof's footprint: every side meets it.
   assert.deepEqual(clearOfRoofs(lid, all, new RoofGrid([side([[-2, -2], [6, -2], [6, 6], [-2, 6]], 5, 8)]), 0.3), []);
 });
