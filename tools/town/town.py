@@ -1065,12 +1065,20 @@ def roof(vol, floor, P, L, W, rng):
     paint = rc
     if vol.get("weather"):
         # Weathered tiles: patches darkened with soot or moss, the more often towards one end of the ridge
-        # ([colour, share at the p0 end, share at the p1 end, cell size]).
-        wc_, f0, f1, wcell = vol["weather"]
+        # ([colour, share at the p0 end, share at the p1 end, cell size]); with a fifth number the change from one
+        # share to the other is not gradual but at that fraction of the ridge from the p0 end (over a short blend): one
+        # stretch of weathered tiles, as on the photos of 5 Nov 2026, and clean tiles beyond it.
+        wc_, f0, f1, wcell = vol["weather"][:4]
+        edge = vol["weather"][4] if len(vol["weather"]) > 4 else None
         wr = random.Random(f"weather{vol['p'][0]}")
 
+        def share(u):
+            if edge is None:
+                return f0 + (f1 - f0) * u
+            return f0 + (f1 - f0) * min(1.0, max(0.0, (u - edge) / 0.08 + 0.5))
+
         def paint(u, v):
-            if wr.random() < f0 + (f1 - f0) * u:
+            if wr.random() < share(u):
                 t = wr.uniform(0.45, 1.0)  # each patch a little different
                 return "#%02x%02x%02x" % tuple(round(int(rc[i:i + 2], 16) * (1 - t) + int(wc_[i:i + 2], 16) * t) for i in (1, 3, 5))
             return shade(rc, wr.uniform(0.93, 1.06))
@@ -1291,6 +1299,24 @@ def bush(bx, bz, y0, r, colour, tall=1.0):
     solid(("near", "trim"), pts, colour)
 
 
+def grass_tuft(bx, bz, y0, r, h, colour):
+    """An ornamental grass in autumn: a fountain of thin blades from a small dark crown, the inner ones upright and
+    the outer ones arching out (as tools/school.py draws the grasses in the bed along the nave). A smooth tall ball in
+    the grass's colour read as an egg."""
+    jr = random.Random(f"tuft{bx:.2f},{bz:.2f}")
+    bush(bx, bz, y0 - 0.03, r * 0.25, "#6f5c3c", tall=0.7)
+    shades = [colour, shade(colour, 0.9), shade(colour, 1.06), shade(colour, 0.82)]
+    n = 16
+    for kk in range(n):
+        a = 2 * math.pi * (kk + jr.uniform(-0.4, 0.4)) / n
+        reach = jr.uniform(0.45, 1.0)
+        b = (bx + 0.08 * r * math.cos(a), bz + 0.08 * r * math.sin(a))
+        tip = (bx + reach * r * math.cos(a), bz + reach * r * math.sin(a), y0 + h * jr.uniform(0.75, 1.1) * (1.15 - 0.3 * reach))
+        sx, sz = -math.sin(a) * 0.035, math.cos(a) * 0.035
+        solid(("near", "trim"), [(b[0] + sx, b[1] + sz, y0), (b[0] - sx, b[1] - sz, y0), (b[0], b[1], y0 + h * 0.5), tip],
+              shades[kk % 4])
+
+
 def post_block(x, z, h, r=0.08):
     solids.append(([[x - r, z - r], [x + r, z - r], [x + r, z + r], [x - r, z + r]], h))
 
@@ -1441,7 +1467,8 @@ for fit in FITTINGS:
             # As in the photos of 5 November: straw-coloured ornamental grasses (towards the sacristy most), dried
             # rust-brown hydrangeas and a few grey-green shrubs.
             if rng.random() < 0.35 or s > ln * 0.6:
-                bush(px, pz, gb + h - 0.15, rng.uniform(0.22, 0.32), rng.choice(["#b8a878", "#c2b282", "#a89868"]), tall=1.8)
+                r_, c_ = rng.uniform(0.22, 0.32), rng.choice(["#b8a878", "#c2b282", "#a89868"])
+                grass_tuft(px, pz, gb + h - 0.12, r_ * 1.7, r_ * 3.2, c_)
             else:
                 bush(px, pz, gb + h - 0.15, rng.uniform(0.3, 0.48), rng.choice(["#8a5a3c", "#7a4a32", "#9a6a48", "#7d8a6e", "#6f7c62"]))
             s += rng.uniform(0.7, 1.1)

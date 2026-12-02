@@ -1304,7 +1304,7 @@
     532.9,
     -777.4
    ],
-   "_ref": "The small painted house next to the portal's gap: off-white paint, white frames, dark tiles. Corrected after the photos Yoshi took on 5 November 2026: two small upper windows, four iron fleurs-de-lis between the floors, three openings below in salmon-brown surrounds with arched heads (a window, the white door with its glazed head, a window), a black letterbox at the corner, its gable to the gap in stained grey cement render without windows.",
+   "_ref": "The small painted house next to the portal's gap: off-white paint, white frames, dark tiles. Corrected after the photos Yoshi took on 5 November 2026: two small upper windows, four iron fleurs-de-lis between the floors, three openings below in salmon-brown surrounds with arched heads (a window, the white door with its glazed head, a window), a black letterbox at the corner, its gable to the gap in stained grey cement render without windows. Its chimney stands at the east end of the ridge, by the gap (checked again on the same photos, 2 Dec 2026).",
    "style": {
     "frame": "#f6f5f1",
     "sill": "#9d978c",
@@ -1351,7 +1351,7 @@
      ],
      "chimneys": [
       [
-       0.2,
+       0.93,
        2.6
       ]
      ],
@@ -1541,7 +1541,7 @@
     525.2,
     -779.7
    ],
-   "_ref": "A yellow brick house with a strip of brown brick at its west end; a long flat-roofed hall behind. Corrected after the photos Yoshi took on 5 November 2026: one house with its white door in the middle (not two), white frames in thick surrounds of brown stone, the upper windows in three parts with leaded diamond panes either side, a light grey stone plinth, the gable above the small white house hung with slates.",
+   "_ref": "A yellow brick house with a strip of brown brick at its west end; a long flat-roofed hall behind. Corrected after the photos Yoshi took on 5 November 2026: one house with its white door in the middle (not two), white frames in thick surrounds of brown stone, the upper windows in three parts with leaded diamond panes either side, a light grey stone plinth, the gable above the small white house hung with slates. Two chimneys of red-brown brick, one at each end of the ridge (checked again on the same photos, 2 Dec 2026).",
    "style": {
     "frame": "#f2f1ed",
     "sill": "#8f8a80",
@@ -1557,7 +1557,7 @@
    "roofstyle": {
     "roofc": "#33363a",
     "fascia": "#f1efe9",
-    "chimney": "#a48058"
+    "chimney": "#94513e"
    },
    "plinth": [
     0.6,
@@ -1589,11 +1589,11 @@
      "wall": "brick:#c2a571",
      "chimneys": [
       [
-       0.25,
+       0.06,
        3.0
       ],
       [
-       0.75,
+       0.95,
        3.0
       ]
      ],
@@ -2543,7 +2543,7 @@
     529.8,
     -729.7
    ],
-   "_ref": "The old barn between the café and the church: orange clay pantiles, weathered dark at the end by the church, a green garage door and door on Kerkhofstraat. Corrected after the photos Yoshi took on 5 November 2026: its gable by the café painted white over the brick, on a pale blue-grey plinth, with one window in a stone surround; its long wall to the square in grey cement render with patches (a filled-in opening, old paint, bare brick at its foot and in a band under the eaves), one small window of glass blocks, older dark brick towards the church.",
+   "_ref": "The old barn between the café and the church: orange clay pantiles, weathered dark at the end by the church, a green garage door and door on Kerkhofstraat. Corrected after the photos Yoshi took on 5 November 2026: its gable by the café painted white over the brick, on a pale blue-grey plinth, with one window in a stone surround; its long wall to the square in grey cement render with patches (a filled-in opening, old paint, bare brick at its foot and in a band under the eaves), one small window of glass blocks, older dark brick towards the church. The weathered tiles lie in one stretch over the west half of the roof; the half by the café is clean (checked again on the same photos, 2 Dec 2026).",
    "style": {
     "frame": "#f3f1ea",
     "sill": "#8d8b86",
@@ -2718,9 +2718,10 @@
      },
      "weather": [
       "#3a302c",
-      0.45,
-      0.08,
-      0.7
+      0.8,
+      0.03,
+      0.7,
+      0.5
      ]
     },
     {
