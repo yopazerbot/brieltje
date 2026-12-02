@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import DATA from '../data/countryside.json';
+import VILLAGE_HERDS from '../data/village_herds.json';
 import { Ambience } from './ambience';
 import { Birds, Ducks } from './fieldBirds';
 import type { World } from './collision';
@@ -126,7 +127,8 @@ export class Countryside {
 
   constructor(private o: CountrysideOptions) {
     const ground = house.ground;
-    this.herds = new Herds(DATA.herds as unknown as HerdSpec[], ground, o.now, (key, ring, y0, y1) => o.world.setMoving(key, ring, y0, y1));
+    this.herds = new Herds([...DATA.herds, ...VILLAGE_HERDS.herds] as unknown as HerdSpec[], // round the house, and the village's meadows (tools/village_herds.py)
+      ground, o.now, (key, ring, y0, y1) => o.world.setMoving(key, ring, y0, y1));
     // Flocks over the big fields to the north-west and the east.
     this.birds = new Birds([[-230, -300], [300, 30]], DATA.crows as [number, number, number][], ground);
     // On the water as it lies now (world/water.ts: its level follows the land), not as the data's tool worked it out.
