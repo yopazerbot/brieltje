@@ -66,7 +66,8 @@ sway(leafMat, 0.03, 0.012, true); // the crowns move in the wind and are turning
 leafy(leafMat, 3); // and have leaves (world/leaves.ts), a tile of them 3 m across: clumps of about 40 cm
 // Medium and up: the trees by kind, of leaf cards round their branches (world/cardTrees.ts), barked trunks; the
 // smooth crowns above and their trunks are then not drawn (setTreeDetail).
-const cardLeafMat = leafCardMaterial(0.03, 0.012, true, 0.6);
+// The lighter crowns (the far trees, and the near ones' shadows) have no branches drawn: bare, they keep some twigs' worth.
+const cardLeafMat = leafCardMaterial(0.03, 0.012, true, 0.6, 0.78);
 // Conifers keep their colour in autumn and let less light through.
 const cardNeedleMat = leafCardMaterial(0.02, 0.008, false, 0.25);
 const cardBarkMat = barkMaterial();

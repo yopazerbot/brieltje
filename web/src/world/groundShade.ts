@@ -330,6 +330,9 @@ neutral.needsUpdate = true;
  * (phones), 0 none (for comparing).
  */
 export const grassDetail = { value: matchMedia('(pointer: coarse)').matches ? 1 : 2 };
+/** The grass's winter, 0 to 1 (world/season.ts leafYear `dull`, set in main.ts): duller, darker and a little browner, the
+ * ground's grass and the blades round the eye (world/grassTufts.ts) alike. */
+export const grassWinter = { value: 0 };
 
 /**
  * The share of the open ground's sky light that is the sky photo's own sun (world/weather.ts, 0 to 1). The sky's
@@ -535,6 +538,7 @@ export class GroundShade {
     material.onBeforeCompile = (shader) => {
       Object.assign(shader.uniforms, this.uniforms, this.live);
       shader.uniforms.grassDetail = grassDetail;
+      shader.uniforms.grassWinter = grassWinter;
       shader.uniforms.groundSkySun = groundSkySun;
       if (hard) shader.uniforms.groundGrain = { value: groundNoise() };
       shader.vertexShader = shader.vertexShader
@@ -552,7 +556,7 @@ export class GroundShade {
       shader.fragmentShader = shader.fragmentShader
         .replace(
           '#include <common>',
-          '#include <common>\nuniform sampler2D groundShade;\nuniform sampler2D groundShadeAll;\nuniform float groundDuskK;\nuniform float groundDuskKAll;\nuniform sampler2D groundContact;\nuniform sampler2D groundContactAll;\nuniform float liveOn;\nuniform float grassDetail;\nuniform float groundSkySun;\nvarying vec2 vGroundUv;\nvarying vec2 vGroundUvAll;\nvarying vec3 vGroundLive;' + (hard ? '\nuniform sampler2D groundGrain;\nvarying vec2 vGroundXZ;' : ''),
+          '#include <common>\nuniform sampler2D groundShade;\nuniform sampler2D groundShadeAll;\nuniform float groundDuskK;\nuniform float groundDuskKAll;\nuniform sampler2D groundContact;\nuniform sampler2D groundContactAll;\nuniform float liveOn;\nuniform float grassDetail;\nuniform float grassWinter;\nuniform float groundSkySun;\nvarying vec2 vGroundUv;\nvarying vec2 vGroundUvAll;\nvarying vec3 vGroundLive;' + (hard ? '\nuniform sampler2D groundGrain;\nvarying vec2 vGroundXZ;' : ''),
         )
         .replace(
           '#include <map_fragment>',
@@ -886,5 +890,6 @@ if (grassDetail > 0.0) {
   diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * mix(vec3(0.62, 0.6, 0.45), vec3(1.22, 1.12, 0.72), smoothstep(0.7, 1.3, gsClump)), gsWild);
   // A mown stripe: the blades laid the other way catch more light.
   diffuseColor.rgb *= vec3(1.0 + 0.07 * gsStripe, 1.0 + 0.06 * gsStripe, 1.0 + 0.04 * gsStripe); // grown out since the last cut in autumn
+  diffuseColor.rgb *= mix(vec3(1.0), vec3(0.84, 0.83, 0.72), grassWinter); // its winter
 }
 #endif`;

@@ -33,7 +33,7 @@ import { Villagers } from './world/villagers';
 import { FootballGround } from './world/footballGround';
 import { FootballLife } from './world/footballLife';
 import { Christmas } from './world/christmas';
-import { fakeDay, seasonNow } from './world/season';
+import { dayNow, fakeDay, leafYear, seasonNow } from './world/season';
 import { Sinterklaas } from './world/sinterklaas';
 import { Santa } from './world/santa';
 import { SintMaarten } from './world/sintmaarten';
@@ -121,7 +121,7 @@ import { GrassTufts } from './world/grassTufts';
 import { HostNotice } from './ui/hostNotice';
 import { Objective } from './ui/objective';
 import { ResultsPanel } from './ui/results';
-import { GroundShade } from './world/groundShade';
+import { GroundShade, grassWinter } from './world/groundShade';
 import { castLayers, SunShadow } from './world/sunShadow';
 import { groundPiece, groundPieceCoarse, groundPieces, groundSkirt, pieceOf, PIECE, terrain, type GroundCuts } from './world/terrain';
 import { CAST_LAYER, SHADOW_LAYER, splitTiles, Tiles } from './world/tiles';
@@ -142,6 +142,7 @@ import { addDiag, startDiag } from './ui/diag';
 import { IndoorLight } from './world/indoorLight';
 import { gunIndoors } from './world/gunSurface';
 import { Weather } from './world/weather';
+import { wind } from './world/wind';
 import { Torch } from './world/torch';
 import { warmPasses } from './world/warmShaders';
 import { aoOnOpaque } from './aoOpaque';
@@ -633,6 +634,21 @@ scene.add(bankPlants.group);
 // Blades of grass round the eye on Medium and up (world/grassTufts.ts).
 const grassTufts = new GrassTufts(groundShade.uniforms, grassMat, () => [built.group, hedgeLumps, doors.group, tiles.group, helis.pads]);
 scene.add(grassTufts.group);
+
+/**
+ * The trees and the grass by the date (world/season.ts leafYear): how far the crowns have turned and browned and how
+ * many leaves have fallen (world/wind.ts, read by the leaf shaders; the far trees pick their pictures by it when they
+ * are built), and the grass's winter: duller, darker and a little browner, the ground and the blades round the eye
+ * alike so they stay one. Once at the start (the far trees are built after it); the dev build's fake day sets it again.
+ */
+function applyLeafYear(): void {
+  const y = leafYear(dayNow());
+  wind.autumn.value = y.turn;
+  wind.late.value = y.late;
+  wind.bare.value = y.bare;
+  grassWinter.value = y.dull;
+}
+applyLeafYear();
 // The fields' rows (world/fields.ts) from the start: their large shader is compiled while loading. Added when the
 // countryside came, the fields waited for it, and the game stopped for up to two seconds just after it began.
 patchFields(blockMaterial('field_soil', renderer).material as THREE.MeshStandardMaterial);
@@ -5026,6 +5042,12 @@ function gameTextures(root: THREE.Object3D): void {
       const m = tintedMaterial(u.texture, modelTint((mesh.material as THREE.Material).name, u.tint ?? '#ffffff'), renderer);
       if (u.normalScale !== undefined) m.normalScale.setScalar(u.normalScale);
       mesh.material = m;
+    } else if ((mesh.material as THREE.Material).name === 'vh_stone') {
+      // The hand-made houses' sills, copings, plinths and concrete (tools/village_houses_kit.py, coloured per corner): in
+      // the game's sun their pale greys came out nearly white beside the textured brick, which the texture darkens.
+      const m = mesh.material as THREE.MeshStandardMaterial;
+      m.color.setScalar(0.8);
+      m.roughness = Math.max(m.roughness, 0.92);
     }
     mesh.receiveShadow = true;
   });
@@ -5257,7 +5279,7 @@ if (import.meta.env.DEV) {
       santa: { fly: () => santa.fly(), state: () => santa.state() },
       townBoard,
       /** November and December on this page only: briel.season.fake('2026-12-01') pretends that day, fake(null) is today again (world/season.ts). */
-      season: { fake: (day: string | null) => fakeDay(day), now: () => seasonNow() },
+      season: { fake: (day: string | null) => { const s = fakeDay(day); applyLeafYear(); return s; }, now: () => seasonNow(), leaves: () => leafYear(dayNow()) },
       zombiesSolo: { start: startSolo, stop: stopSolo, state: () => solo },
       duelLine, // the Zombies duel's live line (src/ui/duelLine.ts): set(view) for a picture without a server
       spirit: spiritDev(spiritFight, spiritSound), // the Brook Spirit's fight (world/spiritFight.ts): tools/dev/spirit_shots.mjs

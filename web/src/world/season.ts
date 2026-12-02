@@ -110,3 +110,52 @@ export function seasonNow(): Season {
   if (!cached || t - cached.at > 60_000 || t < cached.at) cached = { at: t, season: seasonOn(fake ?? brusselsDay(new Date(t))) };
   return cached.season;
 }
+
+/**
+ * The trees and the grass through the year, as they go round Lede (Yoshi, 3 Dec 2026: "Do it all", the trees and grass
+ * following the calendar): each a number from 0 to 1, read by the leaf and grass shaders (main.ts applyLeafYear).
+ * - `turn`: how far the broad-leaved crowns have turned (world/wind.ts autumn): from the third week of September to the
+ *   end of October, and the leaves that hang on through the winter stay brown; the new leaves in April are green.
+ * - `late`: the browning on top of that by the end of November (world/leafCards.ts), from 20 October to 25 November.
+ * - `bare`: how many leaves have fallen (world/leafCards.ts): the first from about 10 October, three in five by 20
+ *   November, all but a few (the oaks' brown ones) by 5 December; bare until mid-April, in full leaf again early in May.
+ * - `dull`: the grass's winter (main.ts): from November it loses its summer green, darker and greyer from mid-December
+ *   to the end of February, green again by mid-April.
+ * Straight lines between those days: no year is the same, and a day either way doesn't show.
+ */
+export interface LeafYear {
+  turn: number;
+  late: number;
+  bare: number;
+  dull: number;
+}
+
+/** The day of the year as a number from 0 (1 January) on, ignoring leap days (a day either way doesn't show). */
+function yearDay({ m, d }: Day): number {
+  const starts = [0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334];
+  return starts[m - 1] + d - 1;
+}
+
+/** A value along points [year day, value] through the year (the last runs on into the first). */
+function along(points: [number, number][], t: number): number {
+  for (let i = 0; i < points.length; i++) {
+    const [t0, v0] = points[i];
+    const [t1, v1] = points[(i + 1) % points.length];
+    const span = (t1 - t0 + 365) % 365 || 365;
+    const into = (t - t0 + 365) % 365;
+    if (into <= span) return v0 + (v1 - v0) * (into / span);
+  }
+  return points[0][1];
+}
+
+const at = (m: number, d: number): number => yearDay({ y: 0, m, d });
+
+export function leafYear(day: Day): LeafYear {
+  const t = yearDay(day);
+  return {
+    turn: along([[at(4, 1), 1], [at(4, 15), 0], [at(9, 20), 0], [at(10, 31), 1]], t),
+    late: along([[at(4, 1), 1], [at(4, 15), 0], [at(10, 20), 0], [at(11, 25), 1]], t),
+    bare: along([[at(4, 15), 1], [at(5, 5), 0], [at(10, 10), 0], [at(11, 20), 0.62], [at(12, 5), 1]], t),
+    dull: along([[at(2, 28), 1], [at(4, 15), 0], [at(11, 1), 0], [at(12, 15), 1]], t),
+  };
+}

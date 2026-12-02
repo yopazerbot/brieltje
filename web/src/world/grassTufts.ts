@@ -6,6 +6,7 @@ import { reflectionSkips } from './reflections';
 import { WASH_GLSL, washUniforms } from './washShader';
 import type { GroundShadeUniforms } from './undergrowth';
 import { SPRUCE_WOOD } from './cardTrees';
+import { grassWinter } from './groundShade';
 import FC from '../../shared/football.json';
 
 /**
@@ -289,7 +290,7 @@ const scattered = (one: THREE.BufferGeometry, count: number, kind: 'tuft' | 'lea
     const m = new THREE.MeshStandardMaterial({ color: tufts ? lawn : new THREE.Color(1, 1, 1), vertexColors: true, roughness: 1, side: THREE.DoubleSide });
     m.onBeforeCompile = (shader) => {
       Object.assign(shader.uniforms, {
-        gtArea: this.area, gtBase: this.base, gtReach: reach, gtTile: tile, gtSnow: this.snow,
+        grassWinter, gtArea: this.area, gtBase: this.base, gtReach: reach, gtTile: tile, gtSnow: this.snow,
         gtPitch: { value: new THREE.Vector2(centre[0], centre[1]) }, gtPitchU: { value: new THREE.Vector2(u[0], u[1]) },
         gtPitchW: { value: new THREE.Vector2(w[0], w[1]) }, gtRail: { value: new THREE.Vector4(rail.u0, rail.u1, rail.w0, rail.w1) },
         gtHeights: { value: this.heights.texture }, gtCover: { value: this.cover.texture },
@@ -477,8 +478,9 @@ ${blades ? `          // A rough plot (world/fields.ts: half green, no crop decl
           vGtTint *= 0.8 + 0.4 * gtMake.z;`}`,
         );
       shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', '#include <common>\nvarying vec2 vGtLight;\nvarying vec3 vGtTint;')
-        .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb *= vGtTint;')
+        .replace('#include <common>', '#include <common>\nvarying vec2 vGtLight;\nvarying vec3 vGtTint;\nuniform float grassWinter;')
+        // The blades take the grass's winter as the ground does (world/groundShade.ts grassWinter); the fallen leaves not.
+        .replace('#include <color_fragment>', `#include <color_fragment>\ndiffuseColor.rgb *= vGtTint;${tufts ? '\ndiffuseColor.rgb *= mix(vec3(1.0), vec3(0.84, 0.83, 0.72), grassWinter);' : ''}`)
         .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n#ifdef DOUBLE_SIDED\nnormal *= faceDirection;\n#endif')
         .replace(
           '#include <lights_fragment_end>',

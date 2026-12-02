@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { terrain, terrainTexture } from './terrain';
+import { wind } from './wind';
 import './airHaze'; // its haze function in the fog chunk (the far trees' own haze below uses it)
 
 /**
@@ -508,8 +509,14 @@ function treeCards(rows: TreeRow[]): THREE.BufferGeometry {
   const index: number[] = [];
   let seed = 5309;
   const rand = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  // By the date (world/season.ts leafYear, through world/wind.ts): before the crowns turn only the green and olive
+  // pictures; from November more of the crowns bare, nearly all of them in the winter. The pictures are of the end of
+  // November (tools/far_trees.py), so spring's fresh green is the summer's.
+  const green = wind.autumn.value < 0.5;
+  const bare = wind.bare.value;
   const pickBroad = (): number => {
     const r = rand();
+    if (green) return CELLS.broad[r < 0.55 ? 0 : 1];
     return CELLS.broad[r < 0.18 ? 0 : r < 0.32 ? 1 : r < 0.52 ? 2 : r < 0.66 ? 3 : r < 0.75 ? 4 : r < 0.84 ? 5 : r < 0.92 ? 6 : 7];
   };
   for (const row of rows) {
@@ -523,7 +530,9 @@ function treeCards(rows: TreeRow[]): THREE.BufferGeometry {
       if (poplars) kind = POPLAR;
       else {
         const r = rand();
-        kind = r < (wood ? 0.14 : row.closed ? 0.08 : 0.02) ? CONIFER : r < 0.3 ? BARE : BROAD;
+        const conifer = wood ? 0.14 : row.closed ? 0.08 : 0.02;
+        const bareTop = bare <= 0.62 ? conifer + (0.3 - conifer) * (bare / 0.62) : 0.3 + 0.55 * ((bare - 0.62) / 0.38);
+        kind = r < conifer ? CONIFER : r < bareTop ? BARE : BROAD;
       }
       const tall = row.tall * (kind === POPLAR ? 1.55 : kind === CONIFER ? 1.1 : 1) * (rand() < 0.2 ? 0.5 + rand() * 0.3 : 0.75 + rand() * 0.45);
       const cells = kind === BARE ? CELLS.bare : kind === CONIFER ? CELLS.conifer : kind === POPLAR ? CELLS.poplar : null;

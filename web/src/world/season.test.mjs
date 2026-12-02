@@ -112,3 +112,30 @@ test('a pretended day, and back to today', () => {
   assert.equal(parseDay('nonsense'), null);
   assert.equal(parseDay('2026-13-01'), null);
 });
+
+test('the trees and grass follow the year', async () => {
+  const { leafYear } = await import('./season.ts');
+  const y = (text) => leafYear(parseDay(text));
+  const summer = y('2026-07-15');
+  assert.deepEqual(summer, { turn: 0, late: 0, bare: 0, dull: 0 });
+  // 20 November is the look the trees were made for (world/leafCards.ts: 0.62 of the leaves gone).
+  const nov = y('2026-11-28');
+  assert.equal(nov.turn, 1);
+  assert.equal(nov.late, 1);
+  assert.ok(Math.abs(y('2026-11-20').bare - 0.62) < 1e-9);
+  assert.ok(nov.bare > 0.62 && nov.bare < 1);
+  const winter = y('2027-01-20');
+  assert.deepEqual(winter, { turn: 1, late: 1, bare: 1, dull: 1 });
+  // Spring: leafing out in green, the grass green again.
+  const spring = y('2027-04-25');
+  assert.equal(spring.turn, 0);
+  assert.ok(spring.bare > 0.4 && spring.bare < 0.6);
+  assert.equal(spring.dull, 0);
+  // Mid-October: turning, the first leaves down.
+  const oct = y('2026-10-15');
+  assert.ok(oct.turn > 0.5 && oct.turn < 0.7 && oct.bare > 0 && oct.bare < 0.1);
+  // Every value stays between 0 and 1 all year.
+  for (let m = 1; m <= 12; m++) for (const d of [1, 10, 20, 28]) {
+    for (const v of Object.values(y(`2026-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`))) assert.ok(v >= 0 && v <= 1);
+  }
+});

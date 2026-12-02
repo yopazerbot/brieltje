@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { leafLight } from './leaves';
-import { sway } from './wind';
+import { sway, wind } from './wind';
 import { ATLAS, Spray } from './cardTrees';
 import { swappedMaterials } from './rayShown';
 
@@ -789,7 +789,7 @@ export function plainForBake(on: boolean): void {
  * shadow material takes the map and the cut from it. The map (leafAtlas) is put on once it is painted, after play
  * has begun and only when a preset asks for the cards (paintSoon): on Low and phones it is never painted.
  */
-export function leafCardMaterial(lean: number, flutter: number, turning: boolean, through: number): THREE.MeshStandardMaterial {
+export function leafCardMaterial(lean: number, flutter: number, turning: boolean, through: number, bareCap = 1): THREE.MeshStandardMaterial {
   const material = new THREE.MeshStandardMaterial({ alphaTest: CUT, side: THREE.DoubleSide, vertexColors: true, roughness: 0.9 });
   sway(material, lean, flutter, turning);
   const before = material.onBeforeCompile;
@@ -805,23 +805,29 @@ export function leafCardMaterial(lean: number, flutter: number, turning: boolean
       // the screen with one blurred spray.
       .replace('#include <alphatest_fragment>', '#include <alphatest_fragment>\nif (vViewPosition.z < 0.3) discard;');
     if (turning) {
-      // The end of November: the trees that have turned most have lost the most leaves too, up to over half of them, in
-      // clusters (soft noise over the sprays, a few leaves across): the sky shows through their crowns. By the same
-      // number from the tree's place as its turning (world/wind.ts), so the brownest crowns are the barest.
-      shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying float vLeafBare;').replace(
+      // The leaves falling, by the date (world/season.ts leafYear, through world/wind.ts `bare`): by the end of November
+      // the trees that have turned most have lost the most leaves, up to over half of them, in clusters (soft noise over
+      // the sprays, a few leaves across): the sky shows through their crowns. By the same number from the tree's place as
+      // its turning (world/wind.ts), so the brownest crowns are the barest. After that all of them go, to a few leaves
+      // (oaks and beeches keep some), up to `bareCap`: a crown with no branches drawn (the far ones) keeps some twigs' worth.
+      shader.uniforms.leafBare = wind.bare;
+      shader.uniforms.leafLate = wind.late;
+      shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying float vLeafBare;\nuniform float leafBare;\nuniform float leafLate;').replace(
         '#include <begin_vertex>',
         `#include <begin_vertex>
         vLeafBare = 0.0;
         #ifdef USE_INSTANCING
         {
           float bHash = fract(sin(dot(floor(instanceMatrix[3].xz * 2.0), vec2(12.9898, 78.233))) * 43758.5453);
-          vLeafBare = smoothstep(0.4, 1.0, bHash) * 0.62;
+          float bBase = smoothstep(0.4, 1.0, bHash);
+          float bAmount = min(leafBare, ${bareCap.toFixed(3)});
+          vLeafBare = bAmount <= 0.62 ? bBase * bAmount : mix(bBase * 0.62, 0.96, (bAmount - 0.62) / 0.38);
           #ifdef USE_COLOR
           // And three weeks later than world/wind.ts's end of October: more of the crowns turned, and further, to the
           // same yellow, rust or brown as there; only about one in six still green.
           float bKind = fract(bHash * 17.31);
           vec3 bCol = bKind < 0.4 ? vec3(0.2, 0.15, 0.025) : bKind < 0.75 ? vec3(0.21, 0.09, 0.02) : vec3(0.13, 0.08, 0.03);
-          vColor.rgb = mix(vColor.rgb, bCol * dot(vColor.rgb, vec3(0.3, 0.59, 0.11)) / 0.16, smoothstep(0.12, 0.55, bHash) * 0.55);
+          vColor.rgb = mix(vColor.rgb, bCol * dot(vColor.rgb, vec3(0.3, 0.59, 0.11)) / 0.16, smoothstep(0.12, 0.55, bHash) * 0.55 * leafLate);
           #endif
         }
         #endif`,
@@ -843,7 +849,7 @@ export function leafCardMaterial(lean: number, flutter: number, turning: boolean
     }
   };
   const key = material.customProgramCacheKey.bind(material);
-  material.customProgramCacheKey = () => `${key()}|leafCards${through}`;
+  material.customProgramCacheKey = () => `${key()}|leafCards${through}|${bareCap}`;
   enlist([material], []);
   return material;
 }

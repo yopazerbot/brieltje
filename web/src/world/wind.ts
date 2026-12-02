@@ -46,8 +46,12 @@ export const wind = {
   speed: { value: 1 },
   /** How much of the faster, sharper gusts are on top (0 in the sun) */
   rough: { value: 0 },
-  /** How far the trees have turned: 1 at the end of October, 0 all green. */
+  /** How far the trees have turned: 1 at the end of October, 0 all green (by the date: world/season.ts leafYear). */
   autumn: { value: 1 },
+  /** The crowns' browning on top of that by the end of November (world/leafCards.ts): 0 none, 1 all of it. */
+  late: { value: 1 },
+  /** How many of the leaves have fallen (world/leafCards.ts): 0 none, 0.62 the end of November, 1 all but a few. */
+  bare: { value: 0.62 },
   /** How hard the wind blows at (x, z) now, a factor of the sunny day's breeze (0.1 to 1 in the sun): the gusts the trees show. */
   gust(x: number, z: number): number {
     const t = wind.time.value;
