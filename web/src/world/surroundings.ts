@@ -31,6 +31,7 @@ import type { RoofField } from './roofField';
 import { inHomes } from './modelRoofs';
 import { snowy } from './snowCover';
 import { sunOnWalls } from './wallSun';
+import { roofLight } from './roofLight';
 
 /**
  * Around the plot, from Flemish open data (GRB footprints, DHM laser heights;
@@ -697,7 +698,7 @@ export function buildTile(data: TileData, poles: Pole[], renderer: THREE.WebGLRe
   // Gutters and downpipes, from the roofs and the flat roofs' lids.
   const gutterGeos: THREE.BufferGeometry[] = [];
   // The flat roofs' lids: gravel's texture, the covering's colour per vertex (taking the snow, as nb_roof's).
-  const flatMat = material('flat', () => sunOnWalls(snowy(Object.assign(tintedMaterial('gravel', '#ffffff', renderer), { vertexColors: true }))));
+  const flatMat = material('flat', () => roofLight(sunOnWalls(snowy(Object.assign(tintedMaterial('gravel', '#ffffff', renderer), { vertexColors: true })))));
   for (const p of data.prisms ?? []) {
     const { material: mat, tint, tag } = blockMaterial(p.m, renderer);
     // A house wall's base: a plinth following the ground, where the house has one (world/housePlan.ts, world/houseTrim.ts).

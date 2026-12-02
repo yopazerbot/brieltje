@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import type { VillageData } from './houseData';
 import { tintedMaterial } from './houseMeshes';
+import { isModelRoof } from './roofLight';
 import { terrain } from './terrain';
 import { cardConifers } from './streetConifers';
 
@@ -62,7 +63,7 @@ export async function loadStreetModel(renderer: THREE.WebGLRenderer, ground: num
     const old = mesh.material as THREE.MeshStandardMaterial;
     const u = old.userData as { texture?: string; normalScale?: number; lod?: number; order?: number; flat?: number };
     if (u.texture) {
-      const m = tintedMaterial(u.texture, '#ffffff', renderer);
+      const m = tintedMaterial(u.texture, '#ffffff', renderer, THREE.FrontSide, isModelRoof(old.name, mesh)); // a roof by its name (world/roofLight.ts)
       m.vertexColors = true;
       if (u.normalScale !== undefined) m.normalScale.setScalar(u.normalScale);
       if (u.flat) {

@@ -497,7 +497,9 @@ export class Weather {
       this.scene.environment = lit.env;
       this.scene.environmentRotation.set(0, lit.turn, 0);
     }
-    setRoofSkySun(lit, (p.k < 0.5 ? la : lb).sky !== 'night'); // the photo's own sun out of the roofs' sky light (world/roofLight.ts)
+    // The photo's own sun out of the roofs' sky light (world/roofLight.ts), faded to nothing at the light map's swap
+    // halfway through a change of sky, as the ground's (below), so the roofs don't jump.
+    setRoofSkySun(lit, (p.k < 0.5 ? la : lb).sky !== 'night', la.sky === lb.sky ? 1 : Math.abs(1 - 2 * p.k));
     if (this.scene.fog instanceof THREE.FogExp2) {
       this.haze.copy(sa.haze).multiplyScalar(la.skyGain);
       this.hazeB.copy(sb.haze).multiplyScalar(lb.skyGain);

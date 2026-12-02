@@ -112,7 +112,7 @@ import { FarTrees, patchFarLand, setArea as setFarArea } from './world/farLand';
 import { patchMeadowLook } from './world/meadowLook';
 import { woodDetail } from './world/forestFloor';
 import { modelTint } from './world/modelTints';
-import { roofLight } from './world/roofLight';
+import { isModelRoof, roofLight } from './world/roofLight';
 import { wearLonePatches, weatherYards } from './world/yards';
 import { detailModelPaving, detailPaving, pavingMeshes, planPaving, usePavingPlan } from './world/pavingDetail';
 import { Undergrowth } from './world/undergrowth';
@@ -5039,9 +5039,11 @@ function gameTextures(root: THREE.Object3D): void {
     const u = (mesh.material as THREE.Material).userData as { texture?: string; tint?: string; normalScale?: number; streaks?: boolean };
     if (u.streaks) return useStreaks(mesh); // the rain's streaks under the sills (world/rainStreaks.ts)
     if (u.texture) {
-      const m = tintedMaterial(u.texture, modelTint((mesh.material as THREE.Material).name, u.tint ?? '#ffffff'), renderer);
+      const name = (mesh.material as THREE.Material).name;
+      // A roof by its material's name, whatever its texture (world/roofLight.ts): the roof tiles' texture also hangs on
+      // walls, and the sheds' roofs are sheets.
+      const m = tintedMaterial(u.texture, modelTint(name, u.tint ?? '#ffffff'), renderer, THREE.FrontSide, isModelRoof(name, mesh));
       if (u.normalScale !== undefined) m.normalScale.setScalar(u.normalScale);
-      if (/roof/.test((mesh.material as THREE.Material).name)) roofLight(m); // a roof in another texture (the sheds' sheets)
       mesh.material = m;
     } else if ((mesh.material as THREE.Material).name === 'vh_stone') {
       // The hand-made houses' sills, copings, plinths and concrete (tools/village_houses_kit.py, coloured per corner): in
