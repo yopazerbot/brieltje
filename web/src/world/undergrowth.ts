@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { terrain } from './terrain';
-import { wind } from './wind';
+import { PLANT_YEAR_GLSL, plantUniforms, wind } from './wind';
 import { leafLight, leafy } from './leaves';
 import { bushCards } from './cardTrees';
 import { CUT, leafAtlas, watchCards } from './leafCards';
@@ -410,6 +410,18 @@ export class Undergrowth {
     const cards = kind === 'cards';
     const plant = kind === 'plant';
     const sway = fern ? 0.06 : plant ? 0.025 : 0;
+    // Through the year (world/wind.ts PLANT_YEAR_GLSL; the models are of late November): the bracken green from late
+    // June to September, dying back to brown by November, its last green fronds brown too by December; the brambles'
+    // purple-brown leaves and the hazel's yellow and the young beech's brown green while the trees are in leaf.
+    const season = fern
+      ? `#if defined(USE_COLOR) || defined(USE_INSTANCING_COLOR)
+          vColor.rgb = plantWinter(plantGreen(vColor.rgb, 1.0 - plantYear.w), smoothstep(0.62, 1.0, plantYear.y) * plantYear.w);
+          #endif`
+      : kind === 'wood'
+        ? ''
+        : `#if defined(USE_COLOR) || defined(USE_INSTANCING_COLOR)
+          vColor.rgb = plantGreen(vColor.rgb, 1.0 - plantYear.x);
+          #endif`;
     const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, side: fern || cards || plant ? THREE.DoubleSide : THREE.FrontSide, alphaTest: cards ? CUT : 0 });
     m.onBeforeCompile = (shader) => {
       shader.uniforms.ugReach = this.reachUniform;
@@ -419,10 +431,13 @@ export class Undergrowth {
       if (shade) Object.assign(shader.uniforms, { ugShade: shade.groundShade, ugShadeAll: shade.groundShadeAll, ugArea: shade.groundArea, ugAreaAll: shade.groundAreaAll,
         ugDusk: shade.groundContact, ugDuskAll: shade.groundContactAll, ugDuskK: shade.groundDuskK, ugDuskKAll: shade.groundDuskKAll });
       if (sway) Object.assign(shader.uniforms, washUniforms);
+      if (season) plantUniforms(shader.uniforms);
       shader.vertexShader = shader.vertexShader
+        .replace('#include <color_vertex>', `#include <color_vertex>\n${season}`)
         .replace(
           '#include <common>',
           `#include <common>
+          ${season ? PLANT_YEAR_GLSL : ''}
           ${sway ? WASH_GLSL : ''}
           uniform float ugReach;
           uniform float windTime;

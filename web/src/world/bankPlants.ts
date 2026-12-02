@@ -7,7 +7,7 @@ import { reflectionSkips } from './reflections';
 import type { GroundShadeUniforms } from './undergrowth';
 import { WASH_GLSL, washUniforms } from './washShader';
 import { waterLevel } from './water';
-import { wind } from './wind';
+import { PLANT_YEAR_GLSL, plantUniforms, wind } from './wind';
 import { FIELDS, insideRings, KINDS, layout, settle, VARIANTS, type Layout, type Ring } from './bankPlantsPlan';
 
 /**
@@ -15,7 +15,7 @@ import { FIELDS, insideRings, KINDS, layout, settle, VARIANTS, type Layout, type
  * in a clean line into the water). As the big games do it: never a bare edge, plants crossing the waterline in
  * clumps with gaps. Stands of common reed in the shallows and on the wet band, a few clumps of bulrush, soft rush
  * and yellow flag on the wet band, and coarse grass tussocks along most of the rim, their blades hanging over it
- * so the line between the lawn and the bank breaks up. All as they are at the end of November: straw-coloured
+ * so the line between the lawn and the bank breaks up. Made as they are at the end of November: straw-coloured
  * reed with grey-brown plumes, bulrush going yellow-brown, the rushes still dark green.
  *
  * Where: world/bankPlantsPlan.ts, once per pond or ditch from its rim, then put on the ground as the world has it
@@ -166,10 +166,15 @@ export class BankPlants {
       if (shade) Object.assign(shader.uniforms, { bpShade: shade.groundShade, bpShadeAll: shade.groundShadeAll, bpArea: shade.groundArea, bpAreaAll: shade.groundAreaAll,
         bpDusk: shade.groundContact, bpDuskAll: shade.groundContactAll, bpDuskK: shade.groundDuskK, bpDuskKAll: shade.groundDuskKAll });
       Object.assign(shader.uniforms, washUniforms); // a helicopter's rotor wash (world/rotorWash.ts)
+      plantUniforms(shader.uniforms);
       shader.vertexShader = shader.vertexShader
+        // Through the year (world/wind.ts PLANT_YEAR_GLSL; the models are of late November): the straw reed, the
+        // yellowing bulrush and the tussocks' dead blades green from late June to September (the rushes stay green).
+        .replace('#include <color_vertex>', '#include <color_vertex>\nvColor.rgb = plantGreen(vColor.rgb, 1.0 - plantYear.w);')
         .replace(
           '#include <common>',
           `#include <common>
+          ${PLANT_YEAR_GLSL}
           ${WASH_GLSL}
           uniform float bpReach;
           uniform float windTime;
