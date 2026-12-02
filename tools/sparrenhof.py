@@ -108,7 +108,10 @@ def srgb(h):
 bpy.ops.wm.read_factory_settings(use_empty=True)
 # name: (shared game texture, tint, normal scale, mean colour of the result, metres per UV unit)
 SHARED = {
-    "caf_wall": ("nb_brick", "#f3f0ea", 0.6, "#e8e4dc", 1.0),       # white painted brick
+    # White painted brick. The paint covers bricks and joints alike, and on the photos of 5 Nov 2026 the walls read as
+    # one even white from the forecourt; over the grey brick texture (light grey bricks, dark joints) they came out a
+    # mid grey, like stone. So the even plaster texture, as the paint.
+    "caf_wall": ("plaster", "#f3f0ea", 0.5, "#e6e3dc", 1.0),
     "caf_plinth": ("nb_brick", "#3c3c3d", 0.6, "#2f2f30", 1.0),     # the black painted plinth
     "caf_roof": ("roof_tiles", "#56595e", 1.0, "#404347", 1.0),     # anthracite tiles
     "caf_hall_roof": ("roof_tiles", "#8e5a48", 1.0, "#6d4538", 1.0),  # the hall's red-brown tiles
