@@ -22,6 +22,10 @@ The whole project was made with AI. Yoshi Parlevliet, a cybersecurity consultant
 
 ## Recent updates — 2 December 2026
 
+- **Fields, hedges and bracken through the year.** Each field shows its crop's state of the day: maize, cereal and beet grow, ripen and are harvested, stubble is ploughed in winter. Beech hedges keep their copper leaves in winter, privet stays green, hawthorn goes bare. Bracken turns brown in autumn. On Low and phones the trees lose their leaves too.
+- **Houses that look finished.** The generated houses' flat roofs end in a fascia or a slim coping, their sills are bluestone or stone, and some windows have a top light.
+- **The church square and the Sparrenhof as on our own photos.** Chimneys, the old barn's roof, the grasses by the church and the café's white walls now match photos taken in November.
+- **One more house by hand** on the main street's far west end: a narrow red brick house with a crow-stepped parapet beside it. Sixty-two buildings in all are made this way now.
 - **Three more buildings made by hand**: farm buildings round a yard behind a red brick house on Stefaan Glorieuxstraat, and on the main street's west end a buff brick house with a round-arched stone doorway and a bay window, with the grey shed beside it. Sixty-one buildings in all are made this way now.
 - **The seasons.** The trees and the grass follow the calendar: crowns turning in October, leaves falling in November, bare branches from early December to April, fresh green in May, and duller grass through the winter.
 - **Straight drives and yards.** The paving round the houses is laid in straight strips and rectangles, no longer ragged patches.
