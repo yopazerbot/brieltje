@@ -22,6 +22,8 @@ The whole project was made with AI. Yoshi Parlevliet, a cybersecurity consultant
 
 ## Recent updates — 2 December 2026
 
+- **Pasture, not pitches.** Large plots behind the houses are grazed paddocks now, not lawns mown in stripes, and the lawns' and meadows' stripes have grown out for the winter.
+- **Cows and sheep round the village.** Thirteen herds graze the village's meadows: a few cows, more sheep, as at the start of winter.
 - **A farm's cart shed made by hand** on the lane behind the old farm: open along its side to the lane, red brick at both ends and along the back, a long low roof of brown corrugated sheets on dark red steel posts. Fifty-four buildings in all are made this way now.
 - **Four more buildings made by hand** on the main street's west end: a farmhouse of buff brick behind its garden, with a chimney on each gable and two arched doors in its front wing; across the street a white house with a small balcony under its front gable and a wooden veranda, behind its long pale garage; next to it a flat-roofed house of grey brick and black boards whose upper floor reaches over the carport; and a steel shed with a roller door in the yard behind. Fifty-three in all are made this way now.
 - **Five more houses made by hand** in a row on the main street's west end, where it bends: a white cottage and its barn under one long red-brown roof, with wide plank doors; a yellow brick house; a red brick house with shallow arches over its ground floor in a yellow band and rendered side gables; a buff house with its roller shutters let down; and a house with a garage whose side gable is hung with dark slates. Forty-nine in all are made this way now.
