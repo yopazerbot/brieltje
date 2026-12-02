@@ -151,8 +151,8 @@ export function leafLight(fragmentShader: string, through = 0): string {
  *
  * `falling`: the crown loses its leaves by the date (world/wind.ts `bare`, from world/season.ts leafYear), as the leaf
  * cards do on Medium and up (world/leafCards.ts), for the smooth crowns of Low and the phones, which have no branches
- * to show. By the end of November the trees that have turned most are the barest, in the same order as the cards'
- * (the number from the tree's place); in winter every crown but about one in ten (the evergreens: holly, the odd
+ * to show. By the end of November about half the trees have lost over half their leaves (a number from the tree's
+ * place); in winter every crown but about one in ten (the evergreens: holly, the odd
  * conifer) is a thin, see-through mass of grey-brown twigs: twig-sized bits laid on in the crown's own space, more of
  * them towards its middle, the sky and the trunk showing between. Nothing allocated: one hash and a few sums per pixel.
  */
@@ -176,15 +176,25 @@ export function leafy(material: THREE.MeshStandardMaterial, metres: number, ragg
         ? `vLeafBare = 0.0;
       #ifdef USE_INSTANCING
       {
-        // As world/leafCards.ts: the same number from the tree's place, the most turned the barest by late November.
-        float bHash = fract(sin(dot(floor(instanceMatrix[3].xz * 2.0), vec2(12.9898, 78.233))) * 43758.5453);
-        float bBase = smoothstep(0.4, 1.0, bHash);
-        vLeafBare = leafBare <= 0.62 ? bBase * leafBare : mix(bBase * 0.62, 1.0, (leafBare - 0.62) / 0.38);
-        // About one in ten keeps its leaves: the evergreens. Picked by a hash without sin(), which is coarse this far
-        // from the origin and kept too many crowns in leaf.
+        // A number from the tree's place, by a hash without sin() (sin() this far from the origin differs between
+        // graphics chips, and was coarse enough to keep too many crowns in leaf): as on the leaf cards, about half the
+        // trees have lost over half their leaves by late November, all of them by early December.
         vec3 bP = fract(floor(instanceMatrix[3].xzx * 2.0) * 0.1031);
         bP += dot(bP, bP.yzx + 33.33);
-        if (fract((bP.x + bP.y) * bP.z) < 0.1) vLeafBare = -1.0;
+        float bHash = fract((bP.x + bP.y) * bP.z);
+        float bBase = smoothstep(0.4, 1.0, fract(bHash * 7.31));
+        vLeafBare = leafBare <= 0.62 ? bBase * leafBare : mix(bBase * 0.62, 1.0, (leafBare - 0.62) / 0.38);
+        #if defined(USE_COLOR) || defined(USE_INSTANCING_COLOR)
+        float bLum = dot(vColor.rgb, vec3(0.3, 0.59, 0.11));
+        if (bHash < 0.1) {
+          // About one in ten keeps its leaves all year, the dark green of holly and spruce, and never turns.
+          vLeafBare = 0.0;
+          vColor.rgb = vec3(0.045, 0.085, 0.055) * clamp(bLum / 0.14, 0.7, 1.3);
+        } else {
+          // Bare: grey-brown twigs.
+          vColor.rgb = mix(vColor.rgb, vec3(0.13, 0.11, 0.095) * clamp(bLum / 0.14, 0.8, 1.2), smoothstep(0.35, 0.9, vLeafBare));
+        }
+        #endif
       }
       #endif`
         : ''}`,
@@ -208,17 +218,12 @@ export function leafy(material: THREE.MeshStandardMaterial, metres: number, ragg
         if (leafTexel.a < leafCut) discard;
         diffuseColor.rgb *= leafTexel.r * ${(1 / mean).toFixed(3)};
         ${falling
-          ? `if (vLeafBare < 0.0) {
-          // An evergreen: the dark green of holly and spruce, all year.
-          diffuseColor.rgb = vec3(0.42, 0.75, 0.5) * dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11)) * 0.7;
-        } else if (vLeafBare > 0.0) {
+          ? `if (vLeafBare > 0.0) {
           // Fallen: twig-sized bits (about 6 cm) kept, fewer towards the outline and between the clumps; the rest the
           // sky and the trunk through it. Bare, about a third of the crown is left, grey-brown.
           float bCell = fract(sin(dot(floor(vLeafAt * 50.0), vec3(12.9898, 78.233, 37.719))) * 43758.5453);
           float bKeep = bCell * 0.65 + leafTexel.a * 0.35 - leafEdge * 0.25;
           if (bKeep < vLeafBare * 0.62) discard;
-          float bTwig = smoothstep(0.35, 0.9, vLeafBare);
-          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.12, 0.1, 0.085) * (0.7 + 0.6 * leafTexel.r), bTwig);
         }`
           : ''}`,
       );
