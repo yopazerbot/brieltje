@@ -22,6 +22,7 @@ The whole project was made with AI. Yoshi Parlevliet, a cybersecurity consultant
 
 ## Recent updates — 2 December 2026
 
+- **Four more buildings made by hand** on the main street's west end: a farmhouse of buff brick behind its garden, with a chimney on each gable and two arched doors in its front wing; across the street a white house with a small balcony under its front gable and a wooden veranda, behind its long pale garage; next to it a flat-roofed house of grey brick and black boards whose upper floor reaches over the carport; and a steel shed with a roller door in the yard behind. Fifty-three in all are made this way now.
 - **Five more houses made by hand** in a row on the main street's west end, where it bends: a white cottage and its barn under one long red-brown roof, with wide plank doors; a yellow brick house; a red brick house with shallow arches over its ground floor in a yellow band and rendered side gables; a buff house with its roller shutters let down; and a house with a garage whose side gable is hung with dark slates. Forty-nine in all are made this way now.
 - **Four more buildings made by hand** west of the school: an old brick farm round its yard on the main street, with its long blind barn wall on the pavement and the farmhouse across the yard; the low barn at its corner with a small arched window and an open shelter under orange pantiles; on the lane behind, a tall white house with louvred shutters and a small bell turret on its slate roof; and a white bungalow under a hipped slate roof. Forty-four in all are made this way now.
 
