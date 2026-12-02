@@ -20,6 +20,10 @@ In team games, press V to mark your position for teammates for eight seconds; th
 
 The whole project was made with AI. Yoshi Parlevliet, a cybersecurity consultant rather than a game developer, directed development and used both [OpenAI Codex](https://openai.com/codex/) and [Claude Code](https://claude.com/claude-code) to build the game, the data tools and the Blender scripts. Every choice and the reason for it is in [DECISIONS.md](DECISIONS.md).
 
+## Recent updates — 2 December 2026
+
+- **Four more buildings made by hand** west of the school: an old brick farm round its yard on the main street, with its long blind barn wall on the pavement and the farmhouse across the yard; the low barn at its corner with a small arched window and an open shelter under orange pantiles; on the lane behind, a tall white house with louvred shutters and a small bell turret on its slate roof; and a white bungalow under a hipped slate roof. Forty-four in all are made this way now.
+
 ## Recent updates — 1 December 2026
 
 - **Eleven more houses made by hand** on the street south of the church square: a red brick house with a chimney on its gable and an ivy-grown garage, a bungalow with round-arched windows beside a taller part with solar panels, a gable house with an iron balcony, a narrow house with white stone window heads, a house with a small shop beside it, and a pair of red and grey-brown halves. Past the street's bend, five more: a rosy brick house with its gable to the street, a modern grey house behind a screen of clipped trees, a villa with cream render between dark timbers, a bungalow with round-arched green doors and a long flat-roofed bungalow. Forty houses in all are made this way now.
