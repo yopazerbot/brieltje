@@ -5,6 +5,7 @@ import { cardsBuilt, leafCardMaterial } from './leafCards';
 import { hedgeMean } from './hedgeLeaves';
 import { reflectionSkips } from './reflections';
 import { terrain } from './terrain';
+import { hedgeYear } from './wind';
 
 /**
  * Leaves sticking out of the clipped hedges on Medium and up: sprigs of the leaf cards (world/leafCards.ts) all
@@ -26,6 +27,7 @@ const GREEN = new THREE.Color('#7fa06a').multiply(new THREE.Color().setRGB(...he
 let shapes: { side: THREE.BufferGeometry; top: THREE.BufferGeometry } | null = null;
 // Hardly any light through them from behind: the face behind them doesn't glow either.
 const material = leafCardMaterial(0.04, 0.02, false, 0.12);
+hedgeYear(material); // beech brown, privet darker, hawthorn bare in the winter, as the hedge behind them (world/wind.ts)
 reflectionSkips.materials.add(material); // the reflections leave the sprigs out (world/reflections.ts)
 
 const random = (seed: number) => {

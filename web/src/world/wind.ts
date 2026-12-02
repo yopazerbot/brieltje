@@ -195,16 +195,87 @@ export function sway(material: THREE.MeshStandardMaterial, lean: number, flutter
 }
 
 /**
+ * The clipped hedges through the year (world/season.ts leafYear, `yearD`: turn, bare, dull): which kind a hedge is goes
+ * by its garden, cells of 23 m on the map, so the block, its leafy lumps and its sprigs agree and a street's hedges
+ * differ from garden to garden. Two in five are beech or hornbeam, which turn copper-brown in October and keep those
+ * dead leaves, clipped, until the new ones push in late April; two in five privet, laurel or holly, green all year,
+ * darker and duller in the winter; one in five hawthorn or field maple, which turns, drops its leaves and stands as a
+ * dense grey-brown mesh of twigs over the winter. `hedgeSeason(colour, xz)` in a shader; its uniform by hedgeUniforms.
+ */
+export const HEDGE_YEAR_GLSL = /* glsl */ `
+  uniform vec4 hedgeYear;
+  vec3 hedgeSeason(vec3 c, vec2 xz) {
+    vec3 p = fract(floor(xz / 23.0).xyx * 0.1031);
+    p += dot(p, p.yzx + 33.33);
+    float kind = fract((p.x + p.y) * p.z);
+    float lum = dot(c, vec3(0.3, 0.59, 0.11));
+    if (kind < 0.4) return mix(c, vec3(0.2, 0.09, 0.03) * (lum / 0.116), hedgeYear.x * 0.85);
+    if (kind < 0.8) return c * mix(vec3(1.0), vec3(0.74, 0.78, 0.84), hedgeYear.z);
+    c = mix(c, vec3(0.2, 0.13, 0.03) * (lum / 0.14), hedgeYear.x * 0.5 * (1.0 - hedgeYear.y));
+    return mix(c, vec3(0.11, 0.09, 0.075) * (lum / 0.0955) * 0.85, hedgeYear.y);
+  }`;
+
+/** The uniform HEDGE_YEAR_GLSL reads, into a shader's (onBeforeCompile). */
+export function hedgeUniforms(uniforms: Record<string, THREE.IUniform>): void {
+  uniforms.hedgeYear = wind.yearD;
+}
+
+/**
+ * The low plants through the year (world/undergrowth.ts, world/bankPlants.ts), as colours on what their models carry
+ * (made at the end of November): `plantGreen(c, k)` takes the brown, rust and straw parts (red over green) back to a
+ * fresh green of about the same lightness, k 0 none to 1 all (the summer); `plantWinter(c, k)` the green parts to a
+ * dead brown. `plantYear` is wind.yearD: turn, bare, dull, dead.
+ */
+export const PLANT_YEAR_GLSL = /* glsl */ `
+  uniform vec4 plantYear;
+  vec3 plantGreen(vec3 c, float k) {
+    float lum = dot(c, vec3(0.3, 0.59, 0.11));
+    return mix(c, vec3(0.4, 0.82, 0.3) * (lum / 0.637) * 0.85, k * smoothstep(0.0, 0.08, c.r - c.g));
+  }
+  vec3 plantWinter(vec3 c, float k) {
+    float lum = dot(c, vec3(0.3, 0.59, 0.11));
+    return mix(c, vec3(0.3, 0.16, 0.06) * (lum / 0.1914), k * smoothstep(0.0, 0.04, c.g - c.r));
+  }`;
+
+/** The uniform PLANT_YEAR_GLSL reads, into a shader's (onBeforeCompile). */
+export function plantUniforms(uniforms: Record<string, THREE.IUniform>): void {
+  uniforms.plantYear = wind.yearD;
+}
+
+/**
+ * An instanced hedge material (the leafy lumps, world/surroundings.ts buildHedges; the sprigs, world/hedgeCards.ts)
+ * takes the hedge's colour through the year (HEDGE_YEAR_GLSL), by each copy's place.
+ */
+export function hedgeYear(material: THREE.MeshStandardMaterial): void {
+  const before = material.onBeforeCompile;
+  material.onBeforeCompile = (shader, renderer) => {
+    before.call(material, shader, renderer);
+    hedgeUniforms(shader.uniforms);
+    shader.vertexShader = shader.vertexShader.replace('#include <common>', `#include <common>\n${HEDGE_YEAR_GLSL}`).replace(
+      '#include <color_vertex>',
+      `#include <color_vertex>
+      #if defined(USE_INSTANCING) && (defined(USE_COLOR) || defined(USE_INSTANCING_COLOR))
+      vColor.rgb = hedgeSeason(vColor.rgb, (modelMatrix * vec4(instanceMatrix[3].xyz, 1.0)).xz);
+      #endif`,
+    );
+  };
+  const key = material.customProgramCacheKey.bind(material);
+  material.customProgramCacheKey = () => `${key()}|hedgeYear`;
+  material.needsUpdate = true;
+}
+
+/**
  * The leaves of the clipped hedges tremble: the plain hedge blocks (no leafy lumps, there are kilometres
  * of them) read their textures a few millimetres off, the offset rippling over the surface at about a
  * leaf's size and following the gusts. Nothing moves, so no gap can open along a hedge's edges; a few
- * sums per pixel. Off where the wind is off.
+ * sums per pixel. Off where the wind is off. They also take the hedge's colour through the year (HEDGE_YEAR_GLSL).
  */
 export function rustle(material: THREE.MeshStandardMaterial): void {
   const before = material.onBeforeCompile;
   material.onBeforeCompile = (shader, renderer) => {
     before.call(material, shader, renderer);
     windUniforms(shader.uniforms);
+    hedgeUniforms(shader.uniforms);
     const offset = (chunk: string, uv: string) => THREE.ShaderChunk[chunk as keyof typeof THREE.ShaderChunk].split(uv).join(`(${uv} + rustleUv)`);
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>\n${WIND_GLSL}\nvarying vec3 vRustleAt;\nvarying float vRustleGust;`)
@@ -215,17 +286,18 @@ export function rustle(material: THREE.MeshStandardMaterial): void {
         vRustleGust = windStrength * min(windGust(vRustleAt.xz), 1.6);`,
       );
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform float windTime;\nvarying vec3 vRustleAt;\nvarying float vRustleGust;')
+      .replace('#include <common>', `#include <common>\nuniform float windTime;\nvarying vec3 vRustleAt;\nvarying float vRustleGust;\n${HEDGE_YEAR_GLSL}`)
       .replace(
         '#include <map_fragment>',
         `vec2 rustleUv = vRustleGust * 0.002 * vec2(sin(dot(vRustleAt, vec3(31.0, 23.0, 27.0)) + windTime * 6.3), sin(dot(vRustleAt, vec3(-19.0, 29.0, 35.0)) + windTime * 4.9));
-        ${offset('map_fragment', 'vMapUv')}`,
+        ${offset('map_fragment', 'vMapUv')}
+        diffuseColor.rgb = hedgeSeason(diffuseColor.rgb, vRustleAt.xz);`,
       )
       .replace('#include <roughnessmap_fragment>', offset('roughnessmap_fragment', 'vRoughnessMapUv'))
       .replace('#include <normal_fragment_maps>', offset('normal_fragment_maps', 'vNormalMapUv'));
     snowOn(shader); // snow on the hedges' tops (world/snowCover.ts)
   };
   const key = material.customProgramCacheKey.bind(material);
-  material.customProgramCacheKey = () => `${key()}|rustle`;
+  material.customProgramCacheKey = () => `${key()}|rustle|hedgeYear`;
   material.needsUpdate = true;
 }

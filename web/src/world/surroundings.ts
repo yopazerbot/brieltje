@@ -6,7 +6,7 @@ import { blockMaterial, paint, prismGeometry, tintedMaterial } from './houseMesh
 import { solidNormals } from './normals';
 import type { Piece, TileData } from './tiles';
 import { fieldRows } from './fields';
-import { sway } from './wind';
+import { hedgeYear, sway } from './wind';
 import { paneGeometry, paneLook, paneMaterial, porchPoolMaterial, COVER } from './windows';
 import { brickLook, byteAttribute, frameColour, glazeable, Houses, isBrick, renderable, roofLook, stable } from './facadeLook';
 import { addWater, waterClock, waterLine, waterMaterial } from './water';
@@ -1287,6 +1287,7 @@ export function buildHedges(prisms: Prism[]): THREE.Object3D {
   const mat = new THREE.MeshStandardMaterial({ roughness: 0.95 });
   sway(mat, 0.06, 0.05);
   leafy(mat, 1, 0.6); // a tile of leaves 1 m across: clumps of about 14 cm, a clipped hedge's small leaves
+  hedgeYear(mat); // through the year as the hedge's face (world/wind.ts)
   const mesh = new THREE.InstancedMesh(lump, mat, Math.max(1, spots.length));
   spots.forEach((m, i) => {
     mesh.setMatrixAt(i, m);
