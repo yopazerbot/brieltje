@@ -238,7 +238,10 @@ export function hedgeKind(block: { p: [number, number][][] }): number {
     x += px / ring.length;
     z += pz / ring.length;
   }
-  kept.hedgeKind = Math.abs(Math.sin(Math.round(x) * 12.9898 + Math.round(z) * 78.233) * 43758.5453) % 1;
+  const h = Math.abs(Math.sin(Math.round(x) * 12.9898 + Math.round(z) * 78.233) * 43758.5453) % 1;
+  // The middle of its kind's band: the block keeps it as a byte (world/houseMeshes.ts), its lumps and sprigs as is, and a
+  // value on a band's edge (0.4, 0.8) could fall either side of it after the rounding.
+  kept.hedgeKind = HEDGE_KINDS[h < 0.4 ? 0 : h < 0.8 ? 1 : 2];
   return kept.hedgeKind;
 }
 
