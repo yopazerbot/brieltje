@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { wind } from './wind';
 
 /**
  * Leaves for the tree crowns and the leafy lumps on the hedges, so they read as foliage instead of
@@ -147,25 +148,49 @@ export function leafLight(fragmentShader: string, through = 0): string {
  * On the tree crowns (tiles of 2 m and more) the gaps
  * between the clumps on the underside also open a little, so a crown seen from under it shows specks of
  * sky through its leaves instead of a dark, smooth ceiling.
+ *
+ * `falling`: the crown loses its leaves by the date (world/wind.ts `bare`, from world/season.ts leafYear), as the leaf
+ * cards do on Medium and up (world/leafCards.ts), for the smooth crowns of Low and the phones, which have no branches
+ * to show. By the end of November the trees that have turned most are the barest, in the same order as the cards'
+ * (the number from the tree's place); in winter every crown but about one in eight (the evergreens: holly, the odd
+ * conifer) is a thin, see-through mass of grey-brown twigs: twig-sized bits laid on in the crown's own space, more of
+ * them towards its middle, the sky and the trunk showing between. Nothing allocated: one hash and a few sums per pixel.
  */
-export function leafy(material: THREE.MeshStandardMaterial, metres: number, ragged = 0.7, through = 0.45): void {
+export function leafy(material: THREE.MeshStandardMaterial, metres: number, ragged = 0.7, through = 0.45, falling = false): void {
   const holes = metres >= 2;
   const map = { value: leafTexture() };
   const before = material.onBeforeCompile;
   material.onBeforeCompile = (shader, renderer) => {
     before.call(material, shader, renderer);
     shader.uniforms.leafMap = map;
-    shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vLeafAt;\nvarying vec3 vLeafFacing;').replace(
+    if (falling) shader.uniforms.leafBare = wind.bare;
+    shader.vertexShader = shader.vertexShader.replace('#include <common>', `#include <common>\nvarying vec3 vLeafAt;\nvarying vec3 vLeafFacing;${falling ? '\nuniform float leafBare;\nvarying float vLeafBare;' : ''}`).replace(
       '#include <begin_vertex>',
       `#include <begin_vertex>
       vLeafAt = position / ${metres.toFixed(3)};
       #ifdef USE_INSTANCING
       vLeafAt *= vec3(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz), length(instanceMatrix[2].xyz));
       #endif
-      vLeafFacing = normal;`,
+      vLeafFacing = normal;
+      ${falling
+        ? `vLeafBare = 0.0;
+      #ifdef USE_INSTANCING
+      {
+        // As world/leafCards.ts: the same number from the tree's place, the most turned the barest by late November.
+        float bHash = fract(sin(dot(floor(instanceMatrix[3].xz * 2.0), vec2(12.9898, 78.233))) * 43758.5453);
+        float bBase = smoothstep(0.4, 1.0, bHash);
+        vLeafBare = leafBare <= 0.62 ? bBase * leafBare : mix(bBase * 0.62, 1.0, (leafBare - 0.62) / 0.38);
+        // About one in eight keeps its leaves: the evergreens. Picked by a hash without sin(), which is coarse this far
+        // from the origin and kept too many crowns in leaf.
+        vec3 bP = fract(floor(instanceMatrix[3].xzx * 2.0) * 0.1031);
+        bP += dot(bP, bP.yzx + 33.33);
+        if (fract((bP.x + bP.y) * bP.z) < 0.12) vLeafBare = -1.0;
+      }
+      #endif`
+        : ''}`,
     );
     shader.fragmentShader = leafLight(shader.fragmentShader, through)
-      .replace('#include <common>', '#include <common>\nuniform sampler2D leafMap;\nvarying vec3 vLeafAt;\nvarying vec3 vLeafFacing;')
+      .replace('#include <common>', `#include <common>\nuniform sampler2D leafMap;\nvarying vec3 vLeafAt;\nvarying vec3 vLeafFacing;${falling ? '\nvarying float vLeafBare;' : ''}`)
       .replace(
         '#include <map_fragment>',
         `vec3 leafSide = vLeafFacing * vLeafFacing;
@@ -181,10 +206,24 @@ export function leafy(material: THREE.MeshStandardMaterial, metres: number, ragg
         leafCut = max(leafCut, 0.035 * leafThin * smoothstep(-0.45, -0.85, vLeafFacing.y));`
           : ''}
         if (leafTexel.a < leafCut) discard;
-        diffuseColor.rgb *= leafTexel.r * ${(1 / mean).toFixed(3)};`,
+        diffuseColor.rgb *= leafTexel.r * ${(1 / mean).toFixed(3)};
+        ${falling
+          ? `if (vLeafBare < 0.0) {
+          // An evergreen: the dark green of holly and spruce, all year.
+          diffuseColor.rgb = vec3(0.55, 1.0, 0.6) * dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11)) * 0.75;
+        } else if (vLeafBare > 0.0) {
+          // Fallen: twig-sized bits (about 6 cm) kept, fewer towards the outline and between the clumps; the rest the
+          // sky and the trunk through it. Bare, about a third of the crown is left, grey-brown.
+          float bCell = fract(sin(dot(floor(vLeafAt * 50.0), vec3(12.9898, 78.233, 37.719))) * 43758.5453);
+          float bKeep = bCell * 0.65 + leafTexel.a * 0.35 - leafEdge * 0.25;
+          if (bKeep < vLeafBare * 0.62) discard;
+          float bTwig = smoothstep(0.35, 0.9, vLeafBare);
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.085, 0.07, 0.06) * (0.7 + 0.6 * leafTexel.r), bTwig);
+        }`
+          : ''}`,
       );
   };
   const key = material.customProgramCacheKey.bind(material);
-  material.customProgramCacheKey = () => `${key()}|leafy${metres}|${ragged}|${through}`;
+  material.customProgramCacheKey = () => `${key()}|leafy${metres}|${ragged}|${through}${falling ? '|falling' : ''}`;
   material.needsUpdate = true;
 }

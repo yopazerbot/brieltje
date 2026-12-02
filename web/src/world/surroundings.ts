@@ -63,7 +63,7 @@ const skylightFrame = new THREE.MeshStandardMaterial({ color: '#3a3634', roughne
 const gableFrame = new THREE.MeshStandardMaterial({ color: '#f3f1ec', roughness: 0.5, side: THREE.DoubleSide });
 const leafMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 });
 sway(leafMat, 0.03, 0.012, true); // the crowns move in the wind and are turning (world/wind.ts)
-leafy(leafMat, 3); // and have leaves (world/leaves.ts), a tile of them 3 m across: clumps of about 40 cm
+leafy(leafMat, 3, 0.7, 0.45, true); // and have leaves (world/leaves.ts), a tile of them 3 m across: clumps of about 40 cm; they fall by the date
 // Medium and up: the trees by kind, of leaf cards round their branches (world/cardTrees.ts), barked trunks; the
 // smooth crowns above and their trunks are then not drawn (setTreeDetail).
 // The lighter crowns (the far trees, and the near ones' shadows) have no branches drawn: bare, they keep some twigs' worth.
