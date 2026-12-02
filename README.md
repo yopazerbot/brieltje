@@ -22,6 +22,7 @@ The whole project was made with AI. Yoshi Parlevliet, a cybersecurity consultant
 
 ## Recent updates — 2 December 2026
 
+- **Three newer houses on Kapellenhoek made by hand**, just past the church square: a rustic red brick house with a black-clad annex, a narrow new house in pale grey-beige brick, and a flat-roofed house of dark grey brick. Fifty-seven buildings in all are made this way now.
 - **Pasture, not pitches.** Large plots behind the houses are grazed paddocks now, not lawns mown in stripes, and the lawns' and meadows' stripes have grown out for the winter.
 - **Cows and sheep round the village.** Thirteen herds graze the village's meadows: a few cows, more sheep, as at the start of winter.
 - **A farm's cart shed made by hand** on the lane behind the old farm: open along its side to the lane, red brick at both ends and along the back, a long low roof of brown corrugated sheets on dark red steel posts. Fifty-four buildings in all are made this way now.
