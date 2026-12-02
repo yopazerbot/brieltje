@@ -83,7 +83,8 @@ function bales(rows: BaleRow[], ground: number, world: World): THREE.Object3D {
     const bx = ax + dx * used;
     const bz = az + dz * used;
     const [nx, nz] = [-dz * 0.65, dx * 0.65];
-    blocks.push({ m: 'hedge', y0: ground, y1: ground + (lying ? 1.3 : 2.36), d: 1, p: [[[ax + nx, az + nz], [bx + nx, bz + nz], [bx - nx, bz - nz], [ax - nx, az - nz]]] });
+    const foot = ground + terrain.height((ax + bx) / 2, (az + bz) / 2); // the land under the row (the village's is higher than the house's)
+    blocks.push({ m: 'hedge', y0: foot, y1: foot + (lying ? 1.3 : 2.36), d: 1, p: [[[ax + nx, az + nz], [bx + nx, bz + nz], [bx - nx, bz - nz], [ax - nx, az - nz]]] });
   }
   world.addPrisms(blocks);
   const mesh = new THREE.InstancedMesh(geometry, new THREE.MeshStandardMaterial({ roughness: 0.45 }), Math.max(1, at.length));
@@ -133,8 +134,8 @@ export class Countryside {
     this.birds = new Birds([[-230, -300], [300, 30]], DATA.crows as [number, number, number][], ground);
     // On the water as it lies now (world/water.ts: its level follows the land), not as the data's tool worked it out.
     this.ducks = new Ducks((DATA.ducks as [number, number, number, number, number][]).map(([x, z, room, y, n]) => [x, z, room, waterLevel(x, z) ?? y, n]));
-    this.bales = bales(DATA.bales as BaleRow[], ground, o.world);
-    this.baleSpots = (DATA.bales as BaleRow[]).map(([x0, z0, x1, z1]) => {
+    this.bales = bales([...DATA.bales, ...VILLAGE_HERDS.bales] as BaleRow[], ground, o.world); // and by the farm on the village's lane (tools/village_herds.py)
+    this.baleSpots = ([...DATA.bales, ...VILLAGE_HERDS.bales] as BaleRow[]).map(([x0, z0, x1, z1]) => {
       const x = (x0 + x1) / 2;
       const z = (z0 + z1) / 2;
       return new THREE.Sphere(new THREE.Vector3(x, ground + terrain.height(x, z) + 1, z), Math.hypot(x1 - x0, z1 - z0) / 2 + 3);

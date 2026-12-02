@@ -1,4 +1,4 @@
-"""Cows and sheep in the village's meadows, as tools/countryside.py puts them round the house.
+"""Cows and sheep in the village's meadows, as tools/countryside.py puts them round the house, and round bales by a farm.
 
 The meadows are the grassland that the farmers declared (tools/crops.py, in web/src/data/village.json `grass.meadows`);
 the ring round the house (tools/neighbours.py AREA) has its own herds and is left out. Each meadow, inset 3 m from its
@@ -30,6 +30,13 @@ RING = 540 + 20          # m round it: the countryside's herds (tools/neighbours
 COW_AREA = 1100          # m2 of pasture per cow
 SPEED = {"cow": 0.8, "sheep": 0.7}  # m/s between spots, as tools/countryside.py
 MAX_COWS, MAX_SHEEP = 24, 36
+# Round bales where the farm lane's street-level pictures show them (model x0, z0, x1, z1, how many, wrapping, how they
+# lie; as tools/countryside.py BALES): hay along the back of the farm's cart shed (vh_cart_shed), a few white wrapped
+# ones on the grass by the lane west of it.
+BALES = [
+    (392.44, -722.91, 384.81, -725.32, 6, "hay", "hay"),
+    (376.67, -739.42, 372.85, -740.63, 3, "white", "inline"),
+]
 
 
 def r2(v):
@@ -116,9 +123,19 @@ def main():
         else:
             sheep += len(animals)
 
-    out = {"_source": "the declared grassland in web/src/data/village.json through tools/village_herds.py", "herds": herds}
+    # The bales: clear of every wall but the cart shed's own (they stand inside it).
+    shed = [p for p in v["prisms"] if p["m"].startswith("nb_") and abs(p["p"][0][0][0] - 380.34) < .02 and abs(p["p"][0][0][1] + 740.36) < .02]
+    shed_ring = Polygon(max((p["p"][0] for p in shed), key=len)).buffer(0) if shed else Polygon()
+    others = walls.difference(shed_ring.buffer(.05))
+    bales = []
+    for x0, z0, x1, z1, n, wrap, style in BALES:
+        if LineString([(x0, z0), (x1, z1)]).buffer(0.75).intersects(others):
+            raise SystemExit(f"bales at {(x0, z0)} stand in a wall: review BALES")
+        bales.append([x0, z0, x1, z1, n, wrap, style])
+
+    out = {"_source": "the declared grassland in web/src/data/village.json through tools/village_herds.py", "herds": herds, "bales": bales}
     OUT.write_text(json.dumps(out, separators=(",", ":")), encoding="utf-8")
-    print(f"wrote {OUT.relative_to(ROOT)} ({OUT.stat().st_size // 1024} KB): {len(pastures)} pastures, {len(herds)} herds ({cows} cows, {sheep} sheep)")
+    print(f"wrote {OUT.relative_to(ROOT)} ({OUT.stat().st_size // 1024} KB): {len(pastures)} pastures, {len(herds)} herds ({cows} cows, {sheep} sheep), {len(bales)} bale rows")
 
 
 if __name__ == "__main__":
