@@ -122,12 +122,47 @@ export function seasonNow(): Season {
  * - `dull`: the grass's winter (main.ts): from November it loses its summer green, darker and greyer from mid-December
  *   to the end of February, green again by mid-April.
  * Straight lines between those days: no year is the same, and a day either way doesn't show.
+ *
+ * The fields through the year as they go on the loam round Lede (world/fields.ts; the declared crops of one year, so
+ * each field keeps its crop and goes round with it). A share is how many of the fields of that crop are done by then:
+ * each field has its own day within the span (its own number in the shader), so neighbours don't all change at once.
+ * - `cereal`: how far the winter wheat and barley have grown, 0 bare drilled soil to 1 closed and knee-high: sown in
+ *   October, fine green lines by the end of November (0.2) that hardly grow over the winter (0.3 by 20 February),
+ *   tillering and closing in spring, full by 10 May.
+ * - `ripe`: the cereal ripening, green to gold, 5 June to 15 July. `harvest`: the share of it cut to straw stubble, 10
+ *   July to 15 August; from 15 September the stubble is ploughed and drilled again, all of it by 15 October.
+ * - `maize`: the maize grown, 0 sown to 1 two and a half metres and closed, 5 May to 15 July. `maizeRipe`: its leaves
+ *   drying to straw-yellow, 25 August to 1 October. `maizeCut`: the share harvested to stubble, 15 September to 25
+ *   October; it stays stubble (or ploughed) until the new crop goes in at the end of April.
+ * - `plough`: the share of the stubble and of the lifted beet fields ploughed over the winter, from 1 November, all of
+ *   them by 1 March.
+ * - `beet`: the sugar beet and chicory grown, 25 April (sown) to 1 July (the rows closed). `beetCut`: the share lifted,
+ *   1 October to 20 December; the soil then lies bare (or ploughed) until the next sowing.
+ * - `leek`: the share of the leek fields standing: planted out in June and July, winter leeks lifted up to mid-April.
+ * - `tagetes`: the share of the tagetes standing (sown in June, ploughed in after the first frosts, by 20 December);
+ *   `bloom` its flowers: full from mid-August to late September, the last ones by 20 November.
+ * - `dead`: the low plants' winter (world/undergrowth.ts, world/bankPlants.ts): the bracken and the reed dying back
+ *   from 5 September, all dead by 5 November and so through the winter; new green fronds and shoots from mid-May,
+ *   green again by the end of June.
  */
 export interface LeafYear {
   turn: number;
   late: number;
   bare: number;
   dull: number;
+  cereal: number;
+  ripe: number;
+  harvest: number;
+  maize: number;
+  maizeRipe: number;
+  maizeCut: number;
+  plough: number;
+  beet: number;
+  beetCut: number;
+  leek: number;
+  tagetes: number;
+  bloom: number;
+  dead: number;
 }
 
 /** The day of the year as a number from 0 (1 January) on, ignoring leap days (a day either way doesn't show). */
@@ -157,5 +192,18 @@ export function leafYear(day: Day): LeafYear {
     late: along([[at(4, 1), 1], [at(4, 15), 0], [at(10, 20), 0], [at(11, 25), 1]], t),
     bare: along([[at(4, 15), 1], [at(5, 5), 0], [at(10, 10), 0], [at(11, 20), 0.62], [at(12, 5), 1]], t),
     dull: along([[at(2, 28), 1], [at(4, 15), 0], [at(11, 1), 0], [at(12, 15), 1]], t),
+    cereal: along([[at(2, 20), 0.3], [at(5, 10), 1], [at(8, 15), 1], [at(8, 25), 0], [at(10, 5), 0], [at(11, 25), 0.2]], t),
+    ripe: along([[at(6, 5), 0], [at(7, 15), 1], [at(8, 15), 1], [at(8, 25), 0]], t),
+    harvest: along([[at(7, 10), 0], [at(8, 15), 1], [at(9, 15), 1], [at(10, 15), 0]], t),
+    maize: along([[at(5, 5), 0], [at(7, 15), 1], [at(10, 31), 1], [at(11, 1), 0]], t),
+    maizeRipe: along([[at(8, 25), 0], [at(10, 1), 1], [at(10, 31), 1], [at(11, 1), 0]], t),
+    maizeCut: along([[at(4, 25), 1], [at(4, 26), 0], [at(9, 15), 0], [at(10, 25), 1]], t),
+    plough: along([[at(3, 1), 1], [at(9, 1), 1], [at(9, 2), 0], [at(11, 1), 0]], t),
+    beet: along([[at(4, 25), 0], [at(7, 1), 1], [at(12, 20), 1], [at(12, 21), 0]], t),
+    beetCut: along([[at(4, 20), 1], [at(4, 21), 0], [at(10, 1), 0], [at(12, 20), 1]], t),
+    leek: along([[at(1, 15), 1], [at(4, 15), 0], [at(6, 1), 0], [at(7, 20), 1]], t),
+    tagetes: along([[at(6, 1), 0], [at(7, 10), 1], [at(11, 10), 1], [at(12, 20), 0]], t),
+    bloom: along([[at(7, 20), 0], [at(8, 15), 1], [at(9, 25), 1], [at(11, 20), 0]], t),
+    dead: along([[at(5, 15), 1], [at(6, 25), 0], [at(9, 5), 0], [at(11, 5), 1]], t),
   };
 }

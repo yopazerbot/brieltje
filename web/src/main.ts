@@ -643,9 +643,7 @@ scene.add(grassTufts.group);
  */
 function applyLeafYear(): void {
   const y = leafYear(dayNow());
-  wind.autumn.value = y.turn;
-  wind.late.value = y.late;
-  wind.bare.value = y.bare;
+  wind.setYear(y); // the crowns, the fields, the hedges and the low plants (world/wind.ts)
   grassWinter.value = y.dull;
 }
 applyLeafYear();

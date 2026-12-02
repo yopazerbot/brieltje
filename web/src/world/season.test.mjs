@@ -116,8 +116,9 @@ test('a pretended day, and back to today', () => {
 test('the trees and grass follow the year', async () => {
   const { leafYear } = await import('./season.ts');
   const y = (text) => leafYear(parseDay(text));
+  const trees = ({ turn, late, bare, dull }) => ({ turn, late, bare, dull });
   const summer = y('2026-07-15');
-  assert.deepEqual(summer, { turn: 0, late: 0, bare: 0, dull: 0 });
+  assert.deepEqual(trees(summer), { turn: 0, late: 0, bare: 0, dull: 0 });
   // 20 November is the look the trees were made for (world/leafCards.ts: 0.62 of the leaves gone).
   const nov = y('2026-11-28');
   assert.equal(nov.turn, 1);
@@ -125,7 +126,7 @@ test('the trees and grass follow the year', async () => {
   assert.ok(Math.abs(y('2026-11-20').bare - 0.62) < 1e-9);
   assert.ok(nov.bare > 0.62 && nov.bare < 1);
   const winter = y('2027-01-20');
-  assert.deepEqual(winter, { turn: 1, late: 1, bare: 1, dull: 1 });
+  assert.deepEqual(trees(winter), { turn: 1, late: 1, bare: 1, dull: 1 });
   // Spring: leafing out in green, the grass green again.
   const spring = y('2027-04-25');
   assert.equal(spring.turn, 0);
@@ -136,6 +137,62 @@ test('the trees and grass follow the year', async () => {
   assert.ok(oct.turn > 0.5 && oct.turn < 0.7 && oct.bare > 0 && oct.bare < 0.1);
   // Every value stays between 0 and 1 all year.
   for (let m = 1; m <= 12; m++) for (const d of [1, 10, 20, 28]) {
+    for (const v of Object.values(y(`2026-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`))) assert.ok(v >= 0 && v <= 1);
+  }
+});
+
+test('the fields and the low plants follow the year', async () => {
+  const { leafYear } = await import('./season.ts');
+  const y = (text) => leafYear(parseDay(text));
+  // High summer: the maize grown and green, the beet closed, the cereal gold and its cutting begun, the bracken green.
+  const july = y('2026-07-15');
+  assert.equal(july.maize, 1);
+  assert.equal(july.maizeCut, 0);
+  assert.equal(july.maizeRipe, 0);
+  assert.equal(july.beet, 1);
+  assert.equal(july.beetCut, 0);
+  assert.equal(july.ripe, 1);
+  assert.ok(july.harvest > 0 && july.harvest < 0.2);
+  assert.equal(july.dead, 0);
+  assert.ok(july.bloom === 0 && july.tagetes === 1);
+  // Mid-August: the cereal all cut.
+  assert.equal(y('2026-08-16').harvest, 1);
+  // Late October, the look the fields were made for: maize cut to stubble, none ploughed, beet partly lifted, the
+  // winter cereal drilled and just up, the tagetes with its last flowers, the bracken dead.
+  const oct = y('2026-10-31');
+  assert.equal(oct.maizeCut, 1);
+  assert.equal(oct.plough, 0);
+  assert.ok(oct.beetCut > 0.3 && oct.beetCut < 0.5);
+  assert.ok(oct.cereal > 0 && oct.cereal < 0.2);
+  assert.equal(oct.harvest, 0);
+  assert.ok(oct.bloom > 0.3 && oct.bloom < 0.5);
+  assert.ok(oct.dead > 0.9);
+  // Early December: some stubble ploughed, most beet lifted, the cereal in fine lines, the tagetes going.
+  const dec = y('2026-12-03');
+  assert.ok(dec.plough > 0.2 && dec.plough < 0.4);
+  assert.ok(dec.beetCut > 0.7 && dec.beetCut < 0.9);
+  assert.ok(dec.cereal > 0.19 && dec.cereal < 0.22);
+  assert.ok(dec.tagetes > 0 && dec.tagetes < 0.6);
+  assert.equal(dec.dead, 1);
+  // The depth of winter: all ploughed or lifted, the winter leeks still in, the cereal barely grown.
+  const jan = y('2027-01-20');
+  assert.ok(jan.plough > 0.6 && jan.plough < 0.8);
+  assert.equal(jan.beetCut, 1);
+  assert.equal(jan.maizeCut, 1);
+  assert.ok(jan.leek > 0.9); // the first of them being lifted
+  assert.equal(jan.tagetes, 0);
+  assert.ok(jan.cereal > 0.2 && jan.cereal < 0.3);
+  // Late April: the cereal filling its rows, the maize and beet just sown (the old stubble gone), the leeks lifted.
+  const apr = y('2027-04-25');
+  assert.ok(apr.cereal > 0.8 && apr.cereal < 0.9);
+  assert.equal(apr.plough, 1);
+  assert.equal(apr.maizeCut, 1); // the maize goes in the next day
+  assert.equal(y('2027-04-27').maizeCut, 0);
+  assert.ok(apr.beet < 0.05 && apr.beetCut === 0);
+  assert.equal(apr.leek, 0);
+  assert.equal(apr.dead, 1);
+  // Each new number stays between 0 and 1 all year, every day.
+  for (let m = 1; m <= 12; m++) for (let d = 1; d <= 28; d++) {
     for (const v of Object.values(y(`2026-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`))) assert.ok(v >= 0 && v <= 1);
   }
 });

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { snowOn } from './snowCover';
 import { washOn } from './washShader';
+import type { LeafYear } from './season';
 
 /**
  * A gentle wind through the tree crowns and the leafy lumps on the hedges, worked out in their
@@ -52,6 +53,25 @@ export const wind = {
   late: { value: 1 },
   /** How many of the leaves have fallen (world/leafCards.ts): 0 none, 0.62 the end of November, 1 all but a few. */
   bare: { value: 0.62 },
+  /**
+   * The rest of the year (world/season.ts leafYear), four to a uniform, for the fields' crops (world/fields.ts) and the
+   * low plants: A (cereal, ripe, harvest, plough), B (maize, maizeRipe, maizeCut, beet), C (beetCut, leek, tagetes,
+   * bloom), D (turn, bare, dull, dead). As at the end of November until the date is set.
+   */
+  yearA: { value: new THREE.Vector4(0.2, 0, 0, 0.2) },
+  yearB: { value: new THREE.Vector4(0, 0, 1, 1) },
+  yearC: { value: new THREE.Vector4(0.75, 1, 0.3, 0.05) },
+  yearD: { value: new THREE.Vector4(1, 0.62, 0.8, 1) },
+  /** Everything above by the date (main.ts applyLeafYear). */
+  setYear(y: LeafYear): void {
+    wind.autumn.value = y.turn;
+    wind.late.value = y.late;
+    wind.bare.value = y.bare;
+    wind.yearA.value.set(y.cereal, y.ripe, y.harvest, y.plough);
+    wind.yearB.value.set(y.maize, y.maizeRipe, y.maizeCut, y.beet);
+    wind.yearC.value.set(y.beetCut, y.leek, y.tagetes, y.bloom);
+    wind.yearD.value.set(y.turn, y.bare, y.dull, y.dead);
+  },
   /** How hard the wind blows at (x, z) now, a factor of the sunny day's breeze (0.1 to 1 in the sun): the gusts the trees show. */
   gust(x: number, z: number): number {
     const t = wind.time.value;
