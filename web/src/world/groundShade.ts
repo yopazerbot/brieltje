@@ -256,6 +256,19 @@ function coverMaterial(rgb: string): THREE.ShaderMaterial {
 
 /** The gardens' stripes and the meadows into the cover image's fourth channel (a 1: a garden, its stripes worked out here). */
 /** The cover image's colours, kept for every bake (a disposed material's shader is compiled anew the next time). */
+/** A garden plot (m²) over which it is a paddock (rough grass, grazed), and over which it is plain grass, not a striped lawn. */
+const PASTURE = 1500;
+/** Whether (x, z) lies in the ring. */
+function inRing(ring: [number, number][], x: number, z: number): boolean {
+  let hit = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [xi, zi] = ring[i];
+    const [xj, zj] = ring[j];
+    if (zi > z !== zj > z && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) hit = !hit;
+  }
+  return hit;
+}
+const LAWN = 700;
 const covers = { fields: coverMaterial('1.0, 0.0, 0.0'), tracks: coverMaterial('0.0, 1.0, 0.0'), roadEdges: coverMaterial('0.0, 0.45, 0.0'), streetEdges: coverMaterial('0.0, 0.62, 0.0'), water: coverMaterial('0.0, 0.0, 1.0') };
 
 const grassCover = new THREE.ShaderMaterial({
@@ -273,7 +286,7 @@ const grassCover = new THREE.ShaderMaterial({
       float a = vGrass.w;
       if (a > 0.9) a = 0.5 + 0.5 * smoothstep(-0.35, 0.35, sin(dot(vXZ, vec2(-vGrass.y, vGrass.x)) / vGrass.z * 3.14159));
       // A mown meadow: its swaths a little shorter and longer by turns, along the field.
-      else if (vGrass.z > 0.0) a *= 0.75 + 0.5 * smoothstep(-0.5, 0.5, sin(dot(vXZ, vec2(-vGrass.y, vGrass.x)) / vGrass.z * 3.14159));
+      else if (vGrass.z > 0.0) a *= 0.92 + 0.16 * smoothstep(-0.5, 0.5, sin(dot(vXZ, vec2(-vGrass.y, vGrass.x)) / vGrass.z * 3.14159));
       gl_FragColor = vec4(0.0, 0.0, 0.0, a);
     }`,
   blending: THREE.CustomBlending,
@@ -465,12 +478,28 @@ export class GroundShade {
         }
       }
     };
+    // A plot with a house is a garden in the data, the whole plot: a big one is mostly the paddock or pasture behind
+    // the house, grazed or cut for hay, and only a small one is a lawn mown in stripes. At the start of winter even
+    // those stripes have grown out to a faint trace (the shading's GRASS below).
     for (const l of data.lawns) {
+      const ring = l.p[0];
+      let area = 0;
+      ring.forEach(([x0, z0], i) => {
+        const [x1, z1] = ring[(i + 1) % ring.length];
+        area += x0 * z1 - x1 * z0;
+      });
+      area = Math.abs(area) / 2;
       const a = (l.a * Math.PI) / 180;
-      put(l.p, [Math.cos(a), Math.sin(a), l.w, 1]);
+      if (area > PASTURE) {
+        // The cover image adds what overlaps: in a meadow of the crop data the meadow says what grows there.
+        const [mx, mz] = ring.reduce(([sx, sz], [x, z]) => [sx + x / ring.length, sz + z / ring.length], [0, 0]);
+        if (!data.meadows.some((m) => inRing(m.p[0], mx, mz))) put(l.p, [0, 0, 0, 0.3]);
+      }
+      else if (area > LAWN) put(l.p, [0, 0, 0, 0.5]);
+      else put(l.p, [Math.cos(a), Math.sin(a), l.w, 1]);
     }
     // Each meadow its own length of grass (grazed short or left longer: a shade of its own from far off), by a number
-    // from its middle (the same on every visit); six in ten mown in swaths of 3 m along their longest side.
+    // from its middle (the same on every visit); a third still shows the swaths of the last cut, 3 m along its longest side.
     for (const m of data.meadows) {
       if (m.k === 'fallow') {
         put(m.p, [0, 0, 0, 0.35]);
@@ -489,7 +518,7 @@ export class GroundShade {
         if (len > best) [best, dir] = [len, [(x1 - x0) / len, (z1 - z0) / len]];
       });
       const h = Math.abs(Math.sin(Math.round(cx / 10) * 12.9898 + Math.round(cz / 10) * 78.233) * 43758.5453) % 1;
-      const mown = (h * 7.31) % 1 < 0.6;
+      const mown = (h * 7.31) % 1 < 0.35; // the swaths of the last cut still show on a third, grown out on the rest
       put(m.p, [dir[0], dir[1], mown ? 3 : 0, 0.15 + 0.1 * h]);
     }
   }
@@ -856,6 +885,6 @@ if (grassDetail > 0.0) {
   // Rough grass: drier and paler on the tussocks, dark between them.
   diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * mix(vec3(0.62, 0.6, 0.45), vec3(1.22, 1.12, 0.72), smoothstep(0.7, 1.3, gsClump)), gsWild);
   // A mown stripe: the blades laid the other way catch more light.
-  diffuseColor.rgb *= vec3(1.0 + 0.15 * gsStripe, 1.0 + 0.13 * gsStripe, 1.0 + 0.08 * gsStripe);
+  diffuseColor.rgb *= vec3(1.0 + 0.07 * gsStripe, 1.0 + 0.06 * gsStripe, 1.0 + 0.04 * gsStripe); // grown out since the last cut in autumn
 }
 #endif`;
