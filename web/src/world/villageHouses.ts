@@ -69,6 +69,7 @@ export const VILLAGE_HOUSES: readonly (readonly [name: string, reach: number])[]
   ['vh_rustic_gable', 350], // x 586.0, z -715.0: a rustic red brick house, its gable to Kapellenhoek, a black-clad annex (tools/village_houses_b14.py)
   ['vh_new_beige', 350], // x 618.0, z -705.0: a narrow new house of pale grey-beige brick, a tall glazed strip over its door
   ['vh_dark_cube', 350], // x 608.0, z -687.0: a flat-roofed house of dark grey long bricks, a deep opening in its upper floor
+  ['vh_white_gable', 350], // x 600.0, z -684.0: a new house of pale grey-white long bricks, its steep gable to Kapellenhoek
   ['kapellenhoek_home', 350], // x 616.5, z -352.6: home 4, the brick house on Kapellenhoek (tools/kapellenhoek_home.py, world/walkIn.ts)
   ['fb_stables_1255', 350], // x 1254.8, z -569.5: a cow stable of three halls with an open bay (tools/farm_buildings.py)
   ['fb_shed_31', 350], // x 30.5, z -956.4: a long machine shed with an open bay

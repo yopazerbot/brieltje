@@ -4,7 +4,7 @@ were newer than the pictures it was made from: a house of rustic red brick with 
 annex clad in black boards, a narrow new house of pale grey-beige brick under dark tiles with a tall glazed strip over
 its door, and a flat-roofed house of dark grey long bricks with a deep opening in its upper floor.
 
-  blender -b -P tools/village_houses_b14.py -- web/public/models [vh_rustic_gable vh_new_beige vh_dark_cube]
+  blender -b -P tools/village_houses_b14.py -- web/public/models [vh_rustic_gable vh_new_beige vh_dark_cube vh_white_gable]
 
 writes web/public/models/<name>.glb for each house, or for the ones named, with the toolkit of the earlier packages
 (tools/village_houses_kit.py) and the helpers of tools/village_houses_b13.py (copied, as each package does: a package
@@ -394,7 +394,52 @@ def dark_cube():
     h.export()
 
 
-HOUSES = {"vh_rustic_gable": rustic_gable, "vh_new_beige": new_beige, "vh_dark_cube": dark_cube}
+# ======================================================================================================================
+# 58. x 600.0, z -684.0: beside the dark house, a new house of pale grey-white long bricks, its steep gable to the
+# street under dark tiles, wide dark-framed windows; a narrower wing of one storey behind, a small dark annex at its side.
+def white_gable():
+    h = House("vh_white_gable", [595.18, -679.16], ([593.65, -685.08], [598.69, -690.55]), 7.24, {
+        "vh_brick": {"texture": "nb_brick", "tint": "#e4e2dc", "stretch": (2.2, 1), "normalScale": .4},
+        "vh_dark": {"texture": "nb_brick", "tint": "#55534f", "stretch": (2.2, 1), "normalScale": .5},
+        "vh_roof": {"texture": "roof_tiles", "tint": "#34363a", "normalScale": .3},
+        **MATS})
+    gy = h.ground
+    g0 = gy(0, 3.5)
+    fl = g0 + .2
+    ring = h.ring
+    u0, u1, D = -3.95, 3.72, 7.66
+    E = 5.6
+    k = (10.0 - E) / ((u1 - u0) / 2)
+    roof = gable_u(u0, u1, 0, D, E, k, ov=.2, oe=.2, under="#d9d7d1", edge="#2c2d2f", board=.16)
+    roofs = [roof]
+    wing = [(u0, D), (2.51, D), (2.51, 14.66), (-3.98, 14.67)]
+    bump = [(u1, 5.09), (7.04, 5.14), (7.03, 7.68), (2.5, 7.66), (2.5, D), (u1, D)]
+    WY, BY = g0 + 3.1, g0 + 3.0
+    flats = [(wing, WY), (bump, BY)]
+    F_ = dict(frame="#2a2b2d", reveal=.16)
+    ops = [at((-1.5, 0), fl + .6, 2.8, 1.6, cols=3, **F_), at((2.15, 0), fl, 1.2, 2.3, kind="door", door="#2a2b2d", panels="glazed", sill=False, **F_),
+           at((-1.5, 0), fl + 3.1, 2.2, 1.1, cols=2, **F_), at((2.1, 0), fl + 3.1, 1.1, 1.1, **F_), at((-.12, 0), E + 1.4, .7, .9, **F_)]
+    ops += [at((u0, d), fl + .8, 1.6, 1.3, cols=2, **F_) for d in (2.5, 6.0)] + [at((u0, 4.2), fl + 3.2, 1.0, 1.0, **F_)]
+    ops += [at((u1, 2.5), fl + .8, 1.2, 1.3, **F_), at((u1, 3.5), fl + 3.2, 1.0, 1.0, **F_)]
+    ops += [at((-.7, 14.66), fl, 3.0, 2.2, cols=3, sill=False, **F_), at((-3.97, 11.0), fl + .8, 1.4, 1.2, cols=2, **F_), at((2.51, 11.0), fl + .8, 1.4, 1.2, cols=2, **F_)]
+    plinth = [(g0 + .2, "vh_stone", "#4a4a48")]
+    bump_edges = [(5.4, 5.11), (7.03, 6.4), (4.8, 7.67)]
+    shell(h, roofs, flats, ops, plinth, skip=bump_edges)
+    shell(h, roofs, flats, [at((7.03, 6.4), fl, 1.0, 2.2, kind="door", door="#2a2b2d", panels="plank", sill=False, **F_)], plinth, mesh="vh_dark",
+          skip=[m for m in (((a[0] + b[0]) / 2, (a[1] + b[1]) / 2) for a, b in zip(ring, ring[1:] + ring[:1]))
+                if min(math.dist(m, q) for q in bump_edges) > .3])  # noqa: F405  (the annex's own three sides, dark)
+    inner(h, roofs, flats, (-3.95, D), (2.51, D), WY, (0, 1))  # the house's back gable over the wing
+    draw_roofs(h, roofs)  # noqa: F405
+    flat_roof(h, wing, WY, "#3a3a39", "#2e2e2e")
+    flat_roof(h, bump, BY, "#3a3a39", "#2e2e2e")
+    zinc = "#3a3c3f"
+    for uu, o in ((u0 - .2, -1), (u1 + .2, 1)):
+        y = E - k * .2 - .2
+        h.gutter((uu, -.2, y), (uu, D + .2, y), (o, 0, 0), zinc, down=[(uu - .2 * o, .25, gy(uu, .25))])
+    h.export()
+
+
+HOUSES = {"vh_rustic_gable": rustic_gable, "vh_new_beige": new_beige, "vh_dark_cube": dark_cube, "vh_white_gable": white_gable}
 for _name, _build in HOUSES.items():
     if not ONLY or _name in ONLY:  # noqa: F405
         _build()
