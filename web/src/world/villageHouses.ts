@@ -2,7 +2,7 @@ import * as THREE from 'three';
 
 /**
  * The hand-made houses among the generated ones: each a Blender model of our own (tools/village_houses_b1.py, _b2,
- * _b3, _b4, _b5, _b6, _b7, _b8, _b9, _b10, _b11, _b12, _b13) at /models/<name>.glb, standing in for one generated house (its root's `replaces`: the outline of that house's
+ * _b3, _b4, _b5, _b6, _b7, _b8, _b9, _b10, _b11, _b12, _b13, _b14) at /models/<name>.glb, standing in for one generated house (its root's `replaces`: the outline of that house's
  * wall blocks, which stay in the data for walking into and for the server). A name is added here in the commit that
  * adds its file (villageHouses.test.mjs checks that every listed file is there and stands in properly): a missing file
  * would still leave the generated house standing, but every load would fetch it for nothing. Each is named by its
@@ -66,6 +66,9 @@ export const VILLAGE_HOUSES: readonly (readonly [name: string, reach: number])[]
   ['vh_black_cube', 350], // x 337.0, z -810.0: a flat-roofed house of grey brick and black boards, its upper floor over the carport
   ['vh_steel_shed', 350], // x 366.0, z -791.0: a shed of mauve steel sheets with a roller door in its gable
   ['vh_cart_shed', 350], // x 389.0, z -730.0: the farm's cart shed on the lane behind it, open along its side under brown sheets on dark red steel posts (tools/village_houses_b13.py)
+  ['vh_rustic_gable', 350], // x 586.0, z -715.0: a rustic red brick house, its gable to Kapellenhoek, a black-clad annex (tools/village_houses_b14.py)
+  ['vh_new_beige', 350], // x 618.0, z -705.0: a narrow new house of pale grey-beige brick, a tall glazed strip over its door
+  ['vh_dark_cube', 350], // x 608.0, z -687.0: a flat-roofed house of dark grey long bricks, a deep opening in its upper floor
   ['kapellenhoek_home', 350], // x 616.5, z -352.6: home 4, the brick house on Kapellenhoek (tools/kapellenhoek_home.py, world/walkIn.ts)
   ['fb_stables_1255', 350], // x 1254.8, z -569.5: a cow stable of three halls with an open bay (tools/farm_buildings.py)
   ['fb_shed_31', 350], // x 30.5, z -956.4: a long machine shed with an open bay
