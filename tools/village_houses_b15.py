@@ -1,17 +1,18 @@
 """Hand-made houses among the generated ones, package B15: the farm buildings behind the red brick house with the white
 garage door on Stefaan Glorieuxstraat, round a small yard: a long barn rendered grey under dark fibre-cement sheets, its
 gable to the yard by the street with a wide door, an older wing under red pantiles across the yard and a low link
-between them.
+between them; and on the main street's west end a house of buff brick with a round-arched doorway in pale stone and a
+bay window over a canopy.
 
-  blender -b -P tools/village_houses_b15.py -- web/public/models [vh_grey_barns]
+  blender -b -P tools/village_houses_b15.py -- web/public/models [vh_grey_barns vh_arch_door]
 
 writes web/public/models/<name>.glb for each house, or for the ones named, with the toolkit of the earlier packages
 (tools/village_houses_kit.py) and the helpers of tools/village_houses_b14.py (copied, as each package does: a package
 builds its houses when it runs). A house is named by its spot in the model's metres, never by an address. Its kind,
 colours and main openings were compared with street-level pictures by eye; nothing was copied, traced or sampled from
 them, and nothing personal is modelled (no number, name, text, sign, letterbox, vehicle, machine or stored goods). The
-buildings are not blurred in those pictures. Only the barn's gable and the red roof show from the street: the rest is
-plain walls on the data's block.
+buildings are not blurred in those pictures. Only the barn's gable and the red roof show from the street, and only the
+buff house's front: the rest is plain walls on the data's blocks.
 """
 import sys
 from collections import defaultdict
@@ -323,7 +324,92 @@ def grey_barns():
     h.export()
 
 
-HOUSES = {"vh_grey_barns": grey_barns}
+# ======================================================================================================================
+# 60. x 307.0, z -875.0: on the main street's west end, a house of buff brick of two storeys under dark tiles and a
+# deep dark cornice: a round-arched doorway in a deep surround of pale stone, a bay window of four lights on the upper
+# floor over a concrete canopy on brackets, a shop window (its lettering not drawn), a round-arched window and three
+# small arched ones upstairs, a plinth of grey stone; a long flat-roofed back part of one storey; and its neighbour, a
+# shed of grey sheets with a sliding door to the street.
+def arch_door():
+    h = House("vh_arch_door", [298.21, -874.59], ([298.04, -874.46], [305.28, -864.53]), .855, {
+        "vh_brick": {"texture": "nb_brick", "tint": "#c4a26f", "normalScale": .55},
+        "vh_roof": {"texture": "roof_tiles", "tint": "#3a3b3f", "normalScale": .3},
+        **MATS})
+    extra(h, [304.09, -878.87])  # the upper floor's block, over the front part
+    # u along the street front (-6.14 at its south-west end, the bay's side), d back from it.
+    gy = h.ground
+    g0 = gy(0, -.3)
+    fl = g0 + .3
+    ring = h.ring
+    E, D = 6.24, 7.48
+    k = (9.76 - E) / (D / 2)
+    roof = gable_d(-6.14, 6.14, 0, D, E, k, ov=.45, oe=(.05, .05), under="#2c2c2c", edge="#262626", board=.32)
+    roofs = [roof]
+    back = [(-6.15, D), (6.13, D), (6.13, 7.96), (-.32, 7.9), (.4, 16.8), (-.96, 18.52), (-5.47, 18.99), (-6.15, 9.7)]
+    BY = g0 + 3.65
+    flats = [(back, BY)]
+    W_ = dict(frame="#efeeea", reveal=.16)
+    stone = "#c9c4b8"
+    ops = [at((-2.9, 0), fl + .8, 2.6, 1.6, cols=3, **W_),
+           at((.7, 0), fl, 1.1, 2.6, kind="door", arch=True, door="#e8e7e2", panels="glazed", sill=False, surround=stone, step=(g0, .4), **dict(W_, reveal=.45)),
+           at((3.9, 0), fl + .55, 2.4, 1.85, cols=2, **dict(W_, frame="#f2f2ef")),
+           at((.5, 0), fl + 3.2, .8, 1.6, arch=True, cols=1, **W_), at((2.2, 0), fl + 3.9, .9, .55, cols=2, **W_)]
+    ops += [at((u, 0), fl + 3.35, .36, 1.15, arch=True, **W_) for u in (4.2, 4.65, 5.1)]
+    ops += [at((6.14, d), fl + .8, 1.0, 1.3, cols=2, **W_) for d in (2.5,)] + [at((-6.15, 4.0), fl + 3.3, .9, 1.1, cols=2, **W_)]
+    ops += [at((2.5, D + .2), fl + 3.3, 1.2, 1.1, cols=2, **W_), at((-3.0, 18.8), fl, 1.0, 2.1, kind="door", door="#6b5444", panels="glazed", sill=False, **W_),
+            at((.0, 12.5), fl + .9, 1.2, 1.1, cols=2, **W_), at((3.5, 7.95), fl + .9, 1.4, 1.2, cols=2, **W_)]
+    shell(h, roofs, flats, ops, [(g0 + .95, "vh_stone", "#8d8a84")])
+    # The upper floor's bay of four lights, a little proud, over the canopy on two brackets.
+    cy = fl + 2.7
+    h.box("vh_stone", -6.1, -.1, -.95, 0, cy, cy + .16, "#b9b6ae")
+    for u in (-5.6, -.6):
+        h.box("vh_stone", u - .12, u + .12, -.75, 0, cy - .45, cy, "#b9b6ae")
+    b0, b1, y0, y1 = -5.3, -.9, fl + 3.15, fl + 4.75
+    h.box("vh_trim", b0, b1, -.42, 0, y0 - .12, y0, "#a7a6a1")
+    h.box("vh_trim", b0, b1, -.42, 0, y1, y1 + .14, "#a7a6a1")
+    h.poly("vh_glass", [(b0 + .08, -.42, y0), (b1 - .08, -.42, y0), (b1 - .08, -.42, y1), (b0 + .08, -.42, y1)], (0, -1, 0))
+    for u in [b0 + .04 + (b1 - b0 - .08) * i / 4 for i in range(5)]:
+        h.box("vh_frames_small", u - .04, u + .04, -.46, -.4, y0, y1, "#efeeea")
+    for u0_, d0_ in ((b0, -.42), (b1 - .04, -.42)):
+        h.box("vh_trim", u0_, u0_ + .04, d0_, 0, y0, y1, "#a7a6a1")
+    draw_roofs(h, roofs)  # noqa: F405
+    flat_roof(h, back, BY, "#8d8a84", "#3c3c3b")
+    zinc = "#2f3032"
+    y = E - k * .45 - .2
+    h.gutter((-6.2, -.45, y), (6.2, -.45, y), (0, -1, 0), zinc, down=[(6.0, -.1, gy(6.0, -.1))])
+    # Its neighbour up the street, whose roof's corner reaches over the house's block: a shed of grey sheets, a strip
+    # along the street under a pitched roof with a sliding door to it, flat-roofed parts behind (the data's block).
+    shed = extra(h, [305.28, -864.53])
+    h.replace_roof([319.29, -854.77])
+    h.replace_roof([311.83, -860.92])  # the white barn's (vh_white_barn), a corner over the shed's block: that model draws it
+    f0, f1 = h.local((303.75, -860.01)), h.local((319.29, -854.77))  # the strip's eaves line to the street
+    b0_ = h.local((305.55, -865.36))
+    t = Vector((f1[0] - f0[0], f1[1] - f0[1])).normalized()  # noqa: F405
+    inward = Vector((t.y, -t.x))  # noqa: F405
+    if inward.dot(Vector((b0_[0] - f0[0], b0_[1] - f0[1]))) < 0:  # noqa: F405
+        inward = -inward
+    depth = inward.dot(Vector((b0_[0] - f0[0], b0_[1] - f0[1])))  # noqa: F405
+    SE, SR = 5.79 - .855, 9.14 - .855  # the data's eaves and ridge, over this model's ground
+    ks = (SR - SE) / (depth / 2)
+    o = .25
+    p0 = (f0[0] - inward.x * o - t.x * o, f0[1] - inward.y * o - t.y * o)
+    p1 = (f1[0] - inward.x * o + t.x * o, f1[1] - inward.y * o + t.y * o)
+    q1 = (p1[0] + inward.x * (depth + 2 * o), p1[1] + inward.y * (depth + 2 * o))
+    q0 = (p0[0] + inward.x * (depth + 2 * o), p0[1] + inward.y * (depth + 2 * o))
+    strip = Roof([p0, p1, q1, q0], [eave(p0, tuple(inward), SE - ks * o, ks), eave(q0, tuple(-inward), SE - ks * o, ks)],  # noqa: F405
+                 under="#7d8083", edge="#5f6265", board=.14)
+    SY = 5.785 - .855
+    sheds = {"vh_clad": {"texture": "cladding", "tint": "#8f9294", "stretch": (2, 1), "normalScale": .9}}
+    h.meshes.update(sheds)
+    mid = ((f0[0] + f1[0]) / 2, (f0[1] + f1[1]) / 2)
+    shell(h, [strip], [(shed, SY)], [at(mid, gy(*mid) + .02, 3.6, 3.4, kind="door", door="#a3a6a8", panels="plank", sill=False, frame="#7d8083", reveal=.12)],
+          [(g0 + .25, "vh_stone", "#6d6b67")], mesh="vh_clad", ring=shed, skip=[(6.14, 4.0)])
+    draw_roofs(h, [strip])  # noqa: F405
+    flat_roof(h, shed, SY, "#7d8083", "#3c3c3b")
+    h.export()
+
+
+HOUSES = {"vh_grey_barns": grey_barns, "vh_arch_door": arch_door}
 for _name, _build in HOUSES.items():
     if not ONLY or _name in ONLY:  # noqa: F405
         _build()

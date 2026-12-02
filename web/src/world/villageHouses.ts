@@ -71,6 +71,7 @@ export const VILLAGE_HOUSES: readonly (readonly [name: string, reach: number])[]
   ['vh_dark_cube', 350], // x 608.0, z -687.0: a flat-roofed house of dark grey long bricks, a deep opening in its upper floor
   ['vh_white_gable', 350], // x 600.0, z -684.0: a new house of pale grey-white long bricks, its steep gable to Kapellenhoek
   ['vh_grey_barns', 350], // x 571.0, z -889.0: farm buildings round a yard behind a red brick house on Stefaan Glorieuxstraat (tools/village_houses_b15.py)
+  ['vh_arch_door', 350], // x 307.0, z -875.0: a buff brick house with a round-arched doorway in pale stone and a bay window over a canopy
   ['kapellenhoek_home', 350], // x 616.5, z -352.6: home 4, the brick house on Kapellenhoek (tools/kapellenhoek_home.py, world/walkIn.ts)
   ['fb_stables_1255', 350], // x 1254.8, z -569.5: a cow stable of three halls with an open bay (tools/farm_buildings.py)
   ['fb_shed_31', 350], // x 30.5, z -956.4: a long machine shed with an open bay
