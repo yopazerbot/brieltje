@@ -112,6 +112,7 @@ import { FarTrees, patchFarLand, setArea as setFarArea } from './world/farLand';
 import { patchMeadowLook } from './world/meadowLook';
 import { woodDetail } from './world/forestFloor';
 import { modelTint } from './world/modelTints';
+import { roofLight } from './world/roofLight';
 import { wearLonePatches, weatherYards } from './world/yards';
 import { detailModelPaving, detailPaving, pavingMeshes, planPaving, usePavingPlan } from './world/pavingDetail';
 import { Undergrowth } from './world/undergrowth';
@@ -4990,6 +4991,7 @@ async function loadChurch(): Promise<THREE.Object3D> {
   for (const m of slates) {
     m.color.multiplyScalar(0.5);
     m.roughness = 0.92; // weathered slate: less of the bright sky in it
+    roofLight(m); // as every roof: the sky photo's sun out of its sky light
   }
   // The landing deck's green lamps (tools/church.py) glow as the night comes, as the other lamps do; far under the
   // half-float limit.
@@ -5039,6 +5041,7 @@ function gameTextures(root: THREE.Object3D): void {
     if (u.texture) {
       const m = tintedMaterial(u.texture, modelTint((mesh.material as THREE.Material).name, u.tint ?? '#ffffff'), renderer);
       if (u.normalScale !== undefined) m.normalScale.setScalar(u.normalScale);
+      if (/roof/.test((mesh.material as THREE.Material).name)) roofLight(m); // a roof in another texture (the sheds' sheets)
       mesh.material = m;
     } else if ((mesh.material as THREE.Material).name === 'vh_stone') {
       // The hand-made houses' sills, copings, plinths and concrete (tools/village_houses_kit.py, coloured per corner): in

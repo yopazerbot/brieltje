@@ -94,6 +94,8 @@ vBakeWorld = ( modelMatrix * vec4( transformed, 1.0 ) ).xyz;
 vBakeNormal = normalize( mat3( modelMatrix ) * objectNormal );
 `;
 const FRAGMENT_PARS = /* glsl */ `
+// The bake's light is in this program (world/roofLight.ts reads bakeIrradiance, skyLum and bakeSun).
+#define BAKE_LIT
 uniform sampler2D bakeWear;
 uniform sampler2D bakeNoise;
 uniform vec4 bakeMood; // x: scale of the sky's light, y: contrast kept (1 all), z: its pivot, w: wet

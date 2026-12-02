@@ -12,6 +12,7 @@ import type { IndoorLight } from './indoorLight';
 import { moodShown } from './mood';
 import { setFigureSun } from './figureShadows';
 import { Rain } from './rain';
+import { setRoofSkySun } from './roofLight';
 import { Snow } from './snow';
 import { snowCover } from './snowCover';
 import { StreetLights } from './streetLights';
@@ -496,6 +497,7 @@ export class Weather {
       this.scene.environment = lit.env;
       this.scene.environmentRotation.set(0, lit.turn, 0);
     }
+    setRoofSkySun(lit, (p.k < 0.5 ? la : lb).sky !== 'night'); // the photo's own sun out of the roofs' sky light (world/roofLight.ts)
     if (this.scene.fog instanceof THREE.FogExp2) {
       this.haze.copy(sa.haze).multiplyScalar(la.skyGain);
       this.hazeB.copy(sb.haze).multiplyScalar(lb.skyGain);

@@ -10,6 +10,7 @@ import { loadTexture, textureReady } from './textureFiles';
 import { HEDGE_ROUGH, HEDGE_TILE, hedgeTexture } from './hedgeLeaves';
 import { snowy } from './snowCover';
 import { clearGlass } from './glassLook';
+import { roofLight } from './roofLight';
 import { claimOf, clipDiagonal, clipToBox, coverPieces, coverRank, groundLayers, markClaimed, RANK, takeCoverCuts, type CoverAsk, type Pt } from './groundLayers';
 
 export { clipDiagonal, clipToBox };
@@ -221,9 +222,13 @@ function roofMaterial(name: string, renderer: THREE.WebGLRenderer): THREE.Materi
   return m;
 }
 
+/** The roof coverings' textures: their materials take the sky photo's sun out of their sky light (world/roofLight.ts). */
+const ROOF_TEXTURES = new Set(['roof_tiles', 'hs_tiles', 'town_roof']);
+
 /** A material with one of the textures, tinted (roof tiles per house, for example). */
 export function tintedMaterial(tex: string, tint: string, renderer: THREE.WebGLRenderer, side: THREE.Side = THREE.FrontSide): THREE.MeshStandardMaterial {
   const mat = new THREE.MeshStandardMaterial({ color: tint, roughness: 1, side });
+  if (ROOF_TEXTURES.has(tex)) roofLight(mat);
   mat.map = texture(tex, 'color', renderer);
   mat.normalMap = texture(tex, 'normal', renderer);
   if (tex === 'hedge') mat.roughness = HEDGE_ROUGH;
