@@ -1275,22 +1275,28 @@ STRAW = ("#c4a86c", "#b39457", "#cfb67e", "#a98c55")
 
 
 def tuft(x, z, y, r, h, seed):
-    """An ornamental grass in autumn: a straw-coloured mound with blades fanning out of it."""
+    """An ornamental grass in autumn: a fountain of straw-coloured blades from a small dark crown. The photos of
+    5 Nov 2026 show the bed as one dense band of tall dry grass; a big pale mound at each tuft's foot read as an egg."""
     rng = np.random.default_rng(seed)
-    blob("school_fittings", x, z, y - 0.05, r * 0.6, h * 0.45, STRAW[3], seed=seed)
-    for k in range(10):
-        a = 2 * math.pi * (k + rng.uniform(-0.35, 0.35)) / 10
-        b = (x + 0.1 * r * math.cos(a), z + 0.1 * r * math.sin(a))
-        reach = rng.uniform(0.7, 1.0)
-        tip = (x + reach * r * math.cos(a), z + reach * r * math.sin(a), y + h * rng.uniform(0.8, 1.15))
-        side = (-math.sin(a) * 0.022, math.cos(a) * 0.022)
+    blob("school_fittings", x, z, y - 0.05, r * 0.3, h * 0.2, "#6f5c3c", seed=seed)
+    n = 16
+    for k in range(n):
+        a = 2 * math.pi * (k + rng.uniform(-0.4, 0.4)) / n
+        b = (x + 0.08 * r * math.cos(a), z + 0.08 * r * math.sin(a))
+        reach = rng.uniform(0.45, 1.0)  # the inner blades stand up, the outer ones arch out
+        tip = (x + reach * r * math.cos(a), z + reach * r * math.sin(a), y + h * rng.uniform(0.75, 1.1) * (1.15 - 0.3 * reach))
+        side = (-math.sin(a) * 0.035, math.cos(a) * 0.035)
         solid("school_fittings", [(b[0] + side[0], b[1] + side[1], y), (b[0] - side[0], b[1] - side[1], y),
-                                  (b[0], b[1], y + h * 0.55), tip], STRAW[(seed + k + 1) % 4])
+                                  (b[0], b[1], y + h * 0.5), tip], STRAW[(seed + k + 1) % 4])
 
 
+# Two staggered rows, so the grasses fill the bed's width as on the photos.
 for k, lx in enumerate(np.arange(LX0 + 0.55, -6.2, 0.72)):
-    x, z = ch(lx, (WALL_Y + NAVE_FACE) / 2 + 0.16 * ((k % 2) * 2 - 1))
-    tuft(x, z, terrain(x, z) + 0.36, 0.38 + 0.06 * (k % 3), 0.75 + 0.1 * (k % 2), 20 + k)
+    for row, off in enumerate((-0.25, 0.22)):
+        x, z = ch(lx + 0.36 * row, (WALL_Y + NAVE_FACE) / 2 + off + 0.05 * ((k % 2) * 2 - 1))
+        if row and lx + 0.36 > -6.2:
+            continue
+        tuft(x, z, terrain(x, z) + 0.36, 0.42 + 0.06 * (k % 3), 0.9 + 0.1 * ((k + row) % 2), 20 + 2 * k + row)
 for k, lx in enumerate(np.arange(-5.8, -3.6, 0.55)):
     x, z = ch(lx, (WALL_Y + NAVE_FACE) / 2 + 0.12 * ((k % 2) * 2 - 1))
     blob("school_fittings", x, z, terrain(x, z) + 0.32, 0.28, 0.38, ("#7f8b74", "#6f7c66")[k % 2], seed=50 + k)
