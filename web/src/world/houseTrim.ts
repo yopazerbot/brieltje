@@ -116,6 +116,21 @@ export function board(p: THREE.Vector3, q: THREE.Vector3, n: THREE.Vector3, h: n
   return colourAll(g, colour);
 }
 
+/**
+ * Only some sides of a box made by `board` or a slab (a non-indexed BoxGeometry, its sides in three.js's order: along
+ * +, along -, up, down, out, in), for parts whose other sides lie against something and are never seen.
+ */
+export function boxSides(g: THREE.BufferGeometry, keep: number[]): THREE.BufferGeometry {
+  for (const name of Object.keys(g.attributes)) {
+    const a = g.attributes[name] as THREE.BufferAttribute;
+    const size = a.itemSize * 6; // six corners a side
+    const out = new Float32Array(keep.length * size);
+    keep.forEach((side, i) => out.set((a.array as Float32Array).subarray(side * size, (side + 1) * size), i * size));
+    g.setAttribute(name, new THREE.BufferAttribute(out, a.itemSize));
+  }
+  return g;
+}
+
 /** A box `w` wide (along `d`), `h` high and `t` deep (along `n`), centred at `at`. */
 function box(at: THREE.Vector3, d: THREE.Vector3, n: THREE.Vector3, w: number, h: number, t: number, colour: THREE.Color): THREE.BufferGeometry {
   const half = d.clone().multiplyScalar(w / 2);
@@ -376,12 +391,49 @@ function merge(list: THREE.BufferGeometry[]): THREE.BufferGeometry {
   return out;
 }
 
+/** A flat roof's deep fascia board: how far over the lid's top it stands, how far down it reaches and how far out. */
+const FASCIA_TOP = 0.04;
+const FASCIA_DEEP = 0.3;
+const FASCIA_OUT = 0.1;
+/** A slim aluminium coping: over the lid's top, down its face, out from it. */
+const COPING_TOP = 0.03;
+const COPING_DEEP = 0.1;
+const COPING_OUT = 0.04;
+
 /**
- * An edge trim round a flat roof's lid (an nb_roof block): a band 14 cm high over the given sides (world/housePlan.ts
- * `flatEdgeSides`), 4 cm in front of them, from 12 cm under the lid's top to 2 cm over it, a little longer than the
- * side so the corners close.
+ * The finish along a flat roof's free edges (an nb_roof block's sides, world/housePlan.ts `flatEdgeSides`), as a solid
+ * band so its top catches the sky and its underside is in shade: a deep fascia board 34 cm high standing 10 cm out from
+ * the lid's face (`fascia`), or a slim coping 13 cm high and 4 cm out (`coping`), each a little longer than its side so
+ * the corners close. From the street a flat-roofed house then ends in a cornice line instead of a bare box's edge.
  */
-export function flatEdge(p: Prism, colour: THREE.Color, sides: number[]): THREE.BufferGeometry[] {
+export function flatEdge(p: Prism, colour: THREE.Color, sides: number[], kind: 'fascia' | 'coping' = 'coping'): THREE.BufferGeometry[] {
+  const ring = p.p[0];
+  const out: THREE.BufferGeometry[] = [];
+  const [top, deep, reach] = kind === 'fascia' ? [FASCIA_TOP, FASCIA_DEEP, FASCIA_OUT] : [COPING_TOP, COPING_DEEP, COPING_OUT];
+  const h = top + deep;
+  // Its back 2 cm inside the lid's face, so no gap shows at a slightly crooked side.
+  const t = reach + 0.02;
+  for (const i of sides) {
+    const [ax, az] = ring[i];
+    const [bx, bz] = ring[(i + 1) % ring.length];
+    const length = Math.hypot(bx - ax, bz - az);
+    const d = new THREE.Vector3((bx - ax) / length, 0, (bz - az) / length);
+    const n = new THREE.Vector3(d.z, 0, -d.x);
+    const mx = (ax + bx) / 2;
+    const mz = (az + bz) / 2;
+    if (inside(ring, mx + n.x * 0.05, mz + n.z * 0.05)) n.negate(); // outward
+    const k = reach - t / 2;
+    // Its back against the lid is never seen.
+    out.push(boxSides(box(new THREE.Vector3(mx + n.x * k, p.y1 + top - h / 2, mz + n.z * k), d, n, length + 2 * reach, h, t, colour), [0, 1, 2, 3, 4]));
+  }
+  return out;
+}
+
+/**
+ * The thin edge trim the private homes' flat roofs keep (as on main): a band 14 cm high over the given sides, 4 cm in
+ * front of them, from 12 cm under the lid's top to 2 cm over it, for the trims' mesh.
+ */
+export function flatStrip(p: Prism, colour: THREE.Color, sides: number[]): THREE.BufferGeometry[] {
   const ring = p.p[0];
   const out: THREE.BufferGeometry[] = [];
   for (const i of sides) {
@@ -739,11 +791,12 @@ export interface OpeningContext {
 /**
  * What goes round one window, door or garage door (world/surroundings.ts `buildOpenings` places the frame): a lintel
  * over it, a bluestone step under a door, leaf shutters beside a ground-floor window, a lowered roller shutter in front
- * of a window. `flat`: the parts lying flat on the wall, for the trims' mesh; `solid`: the steps, for the frames'. `d`,
+ * of a window. `flat`: the parts lying flat on the wall, for the trims' mesh; `solid`: the steps, for the frames'; `style`:
+ * the house's (world/houseStyle.ts), for the sill and the window's bars. `d`,
  * `n`: the wall's direction (d x up = n) and its outside; `mid` the opening's middle. `back`: how far the window sits
  * back from the wall's face (world/housePlan.ts `planReveals`): the roller shutter goes with it, in front of the glass.
  */
-export function openingTrim(o: Opening, d: THREE.Vector3, n: THREE.Vector3, w: number, mid: THREE.Vector3, ctx: OpeningContext, back = 0): { flat: THREE.BufferGeometry[]; solid: THREE.BufferGeometry[]; glass?: THREE.BufferGeometry[]; pool?: THREE.BufferGeometry } {
+export function openingTrim(o: Opening, d: THREE.Vector3, n: THREE.Vector3, w: number, mid: THREE.Vector3, ctx: OpeningContext, back = 0): { flat: THREE.BufferGeometry[]; solid: THREE.BufferGeometry[]; glass?: THREE.BufferGeometry[]; pool?: THREE.BufferGeometry; style?: HouseStyle } {
   // The wall block the opening is in (a house is often blocks stacked on each other: the one at its height).
   const [wx, wz] = [mid.x - n.x * 0.3, mid.z - n.z * 0.3];
   const house = ctx.houses.wallAt(wx, wz, mid.y);
@@ -764,8 +817,8 @@ export function openingTrim(o: Opening, d: THREE.Vector3, n: THREE.Vector3, w: n
   for (const s of planSteps(o, ctx.houses, ctx.groundAt)) {
     solid.push(box(out((s.from + s.to) / 2, (s.top + s.bottom) / 2), d, n, w + 0.3, s.top - s.bottom, s.to - s.from, new THREE.Color('#6b7177')));
   }
-  if (o.k === 'd') return { flat: parts, solid, ...doorExtras(o, d, n, w, mid, ctx, back, style, parts, solid) };
-  if (o.k !== 'w') return { flat: parts, solid };
+  if (o.k === 'd') return { flat: parts, solid, style, ...doorExtras(o, d, n, w, mid, ctx, back, style, parts, solid) };
+  if (o.k !== 'w') return { flat: parts, solid, style };
   const upper = y0 - ctx.groundAt(mid.x, mid.z) > 2;
   if (style.shutters && !upper && w < 1.9 && h < 1.9) {
     const colour = new THREE.Color(style.shutters);
@@ -790,7 +843,7 @@ export function openingTrim(o: Opening, d: THREE.Vector3, n: THREE.Vector3, w: n
       }
     }
   }
-  return { flat: parts, solid };
+  return { flat: parts, solid, style };
 }
 
 /**

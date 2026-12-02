@@ -8,7 +8,7 @@ import type { Piece, TileData } from './tiles';
 import { fieldRows } from './fields';
 import { sway } from './wind';
 import { paneGeometry, paneLook, paneMaterial, porchPoolMaterial, COVER } from './windows';
-import { brickLook, byteAttribute, frameColour, glazeable, Houses, isBrick, renderable, roofLook } from './facadeLook';
+import { brickLook, byteAttribute, frameColour, glazeable, Houses, isBrick, renderable, roofLook, stable } from './facadeLook';
 import { addWater, waterClock, waterLine, waterMaterial } from './water';
 import { bankMesh, bankWater } from './banks';
 import { leafy } from './leaves';
@@ -24,7 +24,7 @@ import { houseIndex } from './houseIndex';
 import { pointInside } from './houseKeys';
 import { flatEdgeSides, FRAME, type Downpipe, type Hole } from './housePlan';
 import { cutWall } from './wallCut';
-import { bandedWalls, chimney, flatEdge, flatRoofParts, openingTrim, roofEdges, roofExtras, roofFrame, type OpeningContext, type RoofEdges, type SolarArray } from './houseTrim';
+import { bandedWalls, boxSides, chimney, flatEdge, flatRoofParts, flatStrip, openingTrim, roofEdges, roofExtras, roofFrame, type OpeningContext, type RoofEdges, type SolarArray } from './houseTrim';
 import { doorColour, GARAGE_MADE_UP, garageColour, houseStyle, roofTile } from './houseStyle';
 import { roofRelief, TILE_BYTE } from './roofRelief';
 import type { RoofField } from './roofField';
@@ -438,8 +438,8 @@ function facingUp(g: THREE.BufferGeometry, n: THREE.Vector3, angle: number): THR
 
 /**
  * Windows, doors and garage doors on the neighbours' walls: a frame, glass (or a door panel) in it, a centre bar on wide
- * windows and a stone sill under each window; round them the house's lintels, doorsteps and shutters
- * (world/houseTrim.ts). Most sit back in a hole in their wall (`holes`: world/housePlan.ts `planReveals`, the hole
+ * windows, a transom under a top light on some houses and a sill in the house's stone under each window; round them the
+ * house's lintels, doorsteps and shutters (world/houseTrim.ts). Most sit back in a hole in their wall (`holes`: world/housePlan.ts `planReveals`, the hole
  * itself world/wallCut.ts), their frame's face 10 to 16 cm behind the wall's, the sill reaching from the frame to 5 cm
  * out of the wall and a stone threshold under a door; the rest stand a few centimetres proud of the brick, as they did.
  * `ground`: the flat ground's height, to tell the ground floor's windows from those above. `pitched`: the keys of the
@@ -491,9 +491,16 @@ function buildOpenings(list: Opening[], ground: number, houses: Houses, pitched:
       const upper = y0 - (ground + terrain.height(mid.x, mid.z)) > 2;
       glass.push(paneGeometry(out(0.053), d, n, w, h, { ...paneLook(mid.x, mid.z, n.x, n.z, upper, i, h >= 1.9), home }, mid.x + mid.y + mid.z * 1.7));
       if (w > 1.3) solid.push(slab(out(0.056), d, n, 0.06, h, 0.02, frame));
+      // On some houses a transom under a top light in the taller windows (world/houseStyle.ts).
+      if (round.style?.transom && h >= 1.25 && w >= 0.45) {
+        // Its face, top and underside only: its ends meet the frame, its back the glass.
+        solid.push(boxSides(slab(out(0.056).setY(y1 - Math.min(0.5, 0.3 * h)), d, n, w, 0.06, 0.02, frame), [2, 3, 4]));
+      }
+      // The sill in the house's stone: bluestone, a pale stone or anthracite aluminium.
+      const stone = round.style ? new THREE.Color(round.style.sill) : sill;
       if (h >= 1.9) threshold('#6b7177'); // a garden door: no sill
-      else if (hole) solid.push(slab(mid.clone().addScaledVector(n, (0.05 - hole.depth) / 2).setY(y0 - 0.075), d, n, w + 0.2, 0.05, hole.depth + 0.05, sill)); // from the frame to 5 cm out
-      else solid.push(slab(out(0.06).setY(y0 - 0.075), d, n, w + 0.2, 0.05, 0.14, sill));
+      else if (hole) solid.push(slab(mid.clone().addScaledVector(n, (0.05 - hole.depth) / 2).setY(y0 - 0.075), d, n, w + 0.2, 0.05, hole.depth + 0.05, stone)); // from the frame to 5 cm out
+      else solid.push(slab(out(0.06).setY(y0 - 0.075), d, n, w + 0.2, 0.05, 0.14, stone));
     } else if (o.k === 'd') {
       threshold('#6b7177');
       const panel = new THREE.Color(doorColour(o.c ?? '#6b4a32'));
@@ -700,8 +707,8 @@ export function buildTile(data: TileData, poles: Pole[], renderer: THREE.WebGLRe
       put(wallMat(mat), faces ? cutWall(wall, faces) : wall, tag);
     } else if (p.m !== 'nb_roof' || p.lm) put(STANDING.has(p.m) ? sunOnWalls(mat) : mat, coloured(mat) ? paint(g, tint) : g, tag, true, GROUND_COVERS.has(p.m) ? COVER_ORDER : undefined);
     if (p.m === 'nb_roof' && !p.lm) {
-      // A flat roof: on many houses an edge trim in the house's trim colour (world/houseTrim.ts), found from a point
-      // inside the lid (the middle of an L-shaped one is outside it) and the walls under it.
+      // A flat roof: its house, found from a point inside the lid (the middle of an L-shaped one is outside it) and the
+      // walls under it.
       const at = pointInside(p.p[0]);
       const house = at && houses.wallAt(at[0], at[1], p.y0 - 0.3);
       const style = house && houseStyle(house.key, house.m, brickLook(house.m, house.key).render === 1);
@@ -710,7 +717,14 @@ export function buildTile(data: TileData, poles: Pole[], renderer: THREE.WebGLRe
       put(flatMat, paint(g, new THREE.Color(own ? style.flat.finish : '#45403c')), tag);
       const sides = style ? flatEdgeSides(p, index.lids, houses) : [];
       const parapet = !!own && style.flat.parapet && isBrick(house!.m);
-      if (style?.flatEdge && !parapet) for (const e of flatEdge(p, new THREE.Color(style.trim), sides)) put(trimMat, e, 'alu', false, undefined, true);
+      // Its free edges finished on every house: a deep fascia board or a slim coping, by the house (world/houseTrim.ts).
+      // A private home's keeps the thin trim it had on some (as on main).
+      if (own && !parapet) {
+        const colour = new THREE.Color(style.flatEdge === 'fascia' ? style.trim : style.coping);
+        for (const e of flatEdge(p, colour, sides, style.flatEdge)) put(frameMat, e, 'alu', false, undefined, true);
+      } else if (style && !own && stable(house!.key, 73) < 0.6) {
+        for (const e of flatStrip(p, new THREE.Color(style.trim), sides)) put(trimMat, e, 'alu', false, undefined, true);
+      }
       if (own) {
         // A low brick parapet round its free sides on some, a dome rooflight on some (world/houseTrim.ts).
         const wall = house!;

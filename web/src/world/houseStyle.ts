@@ -46,8 +46,23 @@ export const ROLLER_DOWN = 0.05;
 export const ROLLER_PART = 0.08;
 const ROLLER_COLOURS = ['#ece9e2', '#d8ccb4', '#8c8f92', '#5b4535'];
 
-/** Of the houses with a flat roof, the share with an edge trim round it in the house's trim colour. */
-export const FLAT_EDGE = 0.6;
+/**
+ * Every flat roof's free edge is finished, as a roof's membrane has to be: of the houses with a flat roof, this share
+ * have the deep fascia board of the sixties and seventies (in the house's trim colour, standing out from the wall with
+ * a shaded underside); the rest a slim aluminium coping, half of them in plain aluminium and half in the trim colour.
+ */
+export const FLAT_FASCIA = 0.4;
+const ALUMINIUM = '#b1b4b6';
+
+/**
+ * Window sills on brick houses: bluestone (the dark blue-grey limestone of most Flemish sills), a pale stone, an
+ * aluminium sill in anthracite; the shares add up to 1. Rendered and white houses take a pale stone more often.
+ */
+const SILLS: [string, number][] = [['#626a70', 0.5], ['#d8d3c7', 0.3], ['#45494d', 0.2]];
+const SILLS_PALE: [string, number][] = [['#626a70', 0.45], ['#d8d3c7', 0.4], ['#45494d', 0.15]];
+
+/** Of the houses, the share whose taller windows (1.25 m or more) are cut by a transom under a top light. */
+export const TRANSOM_SHARE = 0.4;
 
 /** Of the village's gable roofs, the share with solar panels on the slope facing south. */
 export const SOLAR_SHARE = 0.2;
@@ -95,8 +110,13 @@ export interface HouseStyle {
   shutters: string | null;
   /** Roller shutters' colour (sRGB hex), or none */
   rollers: string | null;
-  /** An edge trim round its flat roofs */
-  flatEdge: boolean;
+  /** How its flat roofs' free edges are finished: a deep fascia board or a slim coping, and the coping's colour (sRGB hex) */
+  flatEdge: 'fascia' | 'coping';
+  coping: string;
+  /** Its window sills' colour (sRGB hex) */
+  sill: string;
+  /** A transom under a top light in its taller windows */
+  transom: boolean;
   /** Solar panels on a slope facing south: how many panels across (4 to 8), or none */
   solar: number;
   /** Roof windows (0 to 2) on a roof with rooms under it */
@@ -164,7 +184,10 @@ export function houseStyle(key: number, brick: string, rendered: boolean, pitche
     lintel,
     shutters,
     rollers,
-    flatEdge: stable(key, 73) < FLAT_EDGE,
+    flatEdge: stable(key, 73) < FLAT_FASCIA ? 'fascia' : 'coping',
+    coping: stable(key, 73, 1) < 0.5 ? ALUMINIUM : trim,
+    sill: share(pale ? SILLS_PALE : SILLS, stable(key, 101)),
+    transom: stable(key, 103) < TRANSOM_SHARE,
     solar: stable(key, 67) < SOLAR_SHARE ? 4 + Math.floor(stable(key, 67, 1) * 5) : 0,
     roofWindows: stable(key, 69) < ROOF_WINDOWS ? 1 + Math.floor(stable(key, 69, 1) * 2) : 0,
     dormer: stable(key, 71) < DORMER_SHARE,

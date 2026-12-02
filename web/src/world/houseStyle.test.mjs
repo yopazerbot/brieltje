@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
-  ANTHRACITE, doorColour, GARAGE_MADE_UP, garageColour, luminance, houseStyle, rollerDown, stable, CHIMNEY_SHARE, FLAT_EDGE, LEAF_SHUTTERS, LINTEL_SOLDIER, LINTEL_STONE, LINTEL_STONE_RENDERED, PLINTH_BRICK,
+  ANTHRACITE, doorColour, GARAGE_MADE_UP, garageColour, luminance, houseStyle, rollerDown, stable, CHIMNEY_SHARE, FLAT_FASCIA, TRANSOM_SHARE, LEAF_SHUTTERS, LINTEL_SOLDIER, LINTEL_STONE, LINTEL_STONE_RENDERED, PLINTH_BRICK,
   PLINTH_CEMENT, PLINTH_PAINT, PLINTH_TAR, ROLLER_DOWN, ROLLER_HOUSES, ROLLER_PART, ROOF_WINDOWS, SOLAR_SHARE,
   roofTile, PARAPET_SHARE, DOME_SHARE, PORCH_LIGHT, PORCH_LIT, LETTERBOX, DOOR_POTS, DOOR_BENCH, DISH_SHARE, AERIAL_SHARE,
 } from './houseStyle.ts';
@@ -52,7 +52,12 @@ test('the shares come out within 5 % over 10,000 houses', () => {
   assert.equal(count(keys.map((k) => houseStyle(k, 'nb_red', false, false)), (s) => s.shutters), 0, 'no leaf shutters without a pitched roof');
   near(count(brick, (s) => s.rollers), (1 - LEAF_SHUTTERS) * ROLLER_HOUSES, 'roller shutters');
   assert.equal(count(brick, (s) => s.rollers && s.shutters), 0);
-  near(count(brick, (s) => s.flatEdge), FLAT_EDGE, 'flat roofs with an edge trim');
+  near(count(brick, (s) => s.flatEdge === 'fascia'), FLAT_FASCIA, 'flat roofs with a deep fascia');
+  assert.equal(count(brick, (s) => s.flatEdge !== 'fascia' && s.flatEdge !== 'coping'), 0, 'every flat roof finished');
+  near(count(brick, (s) => s.coping !== s.trim), 0.5, 'copings in plain aluminium (the rest in the trim colour)');
+  near(count(brick, (s) => s.transom), TRANSOM_SHARE, 'windows with a transom');
+  near(count(brick, (s) => s.sill === '#626a70'), 0.5, 'bluestone sills on brick');
+  near(count(pale, (s) => s.sill === '#d8d3c7'), 0.4, 'pale stone sills on rendered houses');
   near(count(brick, (s) => s.solar), SOLAR_SHARE, 'solar panels');
   near(count(brick, (s) => s.roofWindows), ROOF_WINDOWS, 'roof windows');
   for (const s of brick) assert.ok((s.solar === 0 || (s.solar >= 4 && s.solar <= 8)) && s.roofWindows <= 2);
