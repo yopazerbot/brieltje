@@ -56,7 +56,7 @@ export function brickLook(m: string, key: number): BrickLook {
 }
 
 /** A roof's colour on the aerial photo to its covering's own colour (a linear share; see roofLook). */
-const PHOTO_ALBEDO = 0.55;
+const PHOTO_ALBEDO = 0.7;
 
 /**
  * A roof's covering from its colour on the aerial photo (`photo`, sRGB) and its house's key: whether it
@@ -72,9 +72,11 @@ export function roofLook(photo: string, key: number): { color: THREE.Color; glos
   const k = stable(key, 11);
   const jitter = 0.92 + 0.16 * stable(key, 13);
   const of = (hex: string, gloss = 0) => ({ color: new THREE.Color(hex).multiplyScalar(jitter), gloss });
-  // Where the photo's own colour is kept, it is a sunlit roof seen through the haze with the sky's sheen on it: light
-  // that the game then lights again. A roof of anthracite tiles is about 95 (sRGB) there and came out paler still in the
-  // game; at this share (linear) it takes the hand-made houses' anthracite (about 70) and the paler ones a mid grey.
+  // Where the photo's own colour is kept, it is a sunlit roof with the sky's sheen on it (the tool already takes the
+  // haze out): light that the game then lights again. A roof of anthracite tiles is about 95 (sRGB) there and came out
+  // paler still in the game; at this share (linear, on top of the tool's) it comes to about 80, near the hand-made
+  // houses' anthracite (about 70), and the paler ones to a mid grey. Not darker: at night the roofs must still read from
+  // 30 m (at 0.55 they went black against the dark walls).
   const own = () => c.multiplyScalar(PHOTO_ALBEDO * jitter);
   if (warm > 0.09) return of(['#a5533a', '#b4613f', '#8c4a3a', '#9a5843'][Math.floor(k * 4)]);
   if (light < 0.25) return k < 0.45 ? of('#1e2024', 1) : of(k < 0.75 ? '#33363b' : '#2b2d31');
