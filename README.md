@@ -22,6 +22,7 @@ The whole project was made with AI. Yoshi Parlevliet, a cybersecurity consultant
 
 ## Recent updates — 2 December 2026
 
+- **Three more buildings made by hand**: farm buildings round a yard behind a red brick house on Stefaan Glorieuxstraat, and on the main street's west end a buff brick house with a round-arched stone doorway and a bay window, with the grey shed beside it. Sixty-one buildings in all are made this way now.
 - **The seasons.** The trees and the grass follow the calendar: crowns turning in October, leaves falling in November, bare branches from early December to April, fresh green in May, and duller grass through the winter.
 - **Straight drives and yards.** The paving round the houses is laid in straight strips and rectangles, no longer ragged patches.
 - **Bales at the farm.** Hay stacked in the cart shed and wrapped bales on the grass by the farm lane.
