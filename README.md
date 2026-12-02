@@ -22,6 +22,10 @@ The whole project was made with AI. Yoshi Parlevliet, a cybersecurity consultant
 
 ## Recent updates — 2 December 2026
 
+- **The seasons.** The trees and the grass follow the calendar: crowns turning in October, leaves falling in November, bare branches from early December to April, fresh green in May, and duller grass through the winter.
+- **Straight drives and yards.** The paving round the houses is laid in straight strips and rectangles, no longer ragged patches.
+- **Bales at the farm.** Hay stacked in the cart shed and wrapped bales on the grass by the farm lane.
+- **One more house on Kapellenhoek made by hand**: a pale steep-gabled house beside the dark one. Fifty-eight buildings in all are made this way now.
 - **Three newer houses on Kapellenhoek made by hand**, just past the church square: a rustic red brick house with a black-clad annex, a narrow new house in pale grey-beige brick, and a flat-roofed house of dark grey brick. Fifty-seven buildings in all are made this way now.
 - **Pasture, not pitches.** Large plots behind the houses are grazed paddocks now, not lawns mown in stripes, and the lawns' and meadows' stripes have grown out for the winter.
 - **Cows and sheep round the village.** Thirteen herds graze the village's meadows: a few cows, more sheep, as at the start of winter.
