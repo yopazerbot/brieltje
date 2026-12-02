@@ -131,6 +131,15 @@ export function boxSides(g: THREE.BufferGeometry, keep: number[]): THREE.BufferG
   return g;
 }
 
+/** Which side of such a box faces `v` (a unit vector), by its normals; -1 if none does. */
+export function sideFacing(g: THREE.BufferGeometry, v: THREE.Vector3): number {
+  const a = g.attributes.normal as THREE.BufferAttribute;
+  for (let side = 0; side * 6 < a.count; side++) {
+    if (a.getX(side * 6) * v.x + a.getY(side * 6) * v.y + a.getZ(side * 6) * v.z > 0.9) return side;
+  }
+  return -1;
+}
+
 /** A box `w` wide (along `d`), `h` high and `t` deep (along `n`), centred at `at`. */
 function box(at: THREE.Vector3, d: THREE.Vector3, n: THREE.Vector3, w: number, h: number, t: number, colour: THREE.Color): THREE.BufferGeometry {
   const half = d.clone().multiplyScalar(w / 2);
@@ -404,7 +413,8 @@ const COPING_OUT = 0.04;
  * The finish along a flat roof's free edges (an nb_roof block's sides, world/housePlan.ts `flatEdgeSides`), as a solid
  * band so its top catches the sky and its underside is in shade: a deep fascia board 34 cm high standing 10 cm out from
  * the lid's face (`fascia`), or a slim coping 13 cm high and 4 cm out (`coping`), each a little longer than its side so
- * the corners close. From the street a flat-roofed house then ends in a cornice line instead of a bare box's edge.
+ * the corners close. From the street a flat-roofed house then ends in a cornice line instead of a bare box's edge. For
+ * the trims' mesh (drawn a little nearer, so it never fights the lid from afar).
  */
 export function flatEdge(p: Prism, colour: THREE.Color, sides: number[], kind: 'fascia' | 'coping' = 'coping'): THREE.BufferGeometry[] {
   const ring = p.p[0];
@@ -413,18 +423,35 @@ export function flatEdge(p: Prism, colour: THREE.Color, sides: number[], kind: '
   const h = top + deep;
   // Its back 2 cm inside the lid's face, so no gap shows at a slightly crooked side.
   const t = reach + 0.02;
+  const count = ring.length;
+  const drawn = new Set(sides);
+  const dir = (i: number) => {
+    const [ax, az] = ring[i % count];
+    const [bx, bz] = ring[(i + 1) % count];
+    const l = Math.hypot(bx - ax, bz - az) || 1;
+    return new THREE.Vector3((bx - ax) / l, 0, (bz - az) / l);
+  };
+  // A corner where the next side is drawn too and turns about square: the two boards close it, so neither end is seen.
+  const closed = (i: number, j: number) => drawn.has(j) && Math.abs(dir(i).dot(dir(j))) < 0.2;
   for (const i of sides) {
     const [ax, az] = ring[i];
-    const [bx, bz] = ring[(i + 1) % ring.length];
+    const [bx, bz] = ring[(i + 1) % count];
     const length = Math.hypot(bx - ax, bz - az);
-    const d = new THREE.Vector3((bx - ax) / length, 0, (bz - az) / length);
+    const d = dir(i);
     const n = new THREE.Vector3(d.z, 0, -d.x);
     const mx = (ax + bx) / 2;
     const mz = (az + bz) / 2;
     if (inside(ring, mx + n.x * 0.05, mz + n.z * 0.05)) n.negate(); // outward
     const k = reach - t / 2;
-    // Its back against the lid is never seen.
-    out.push(boxSides(box(new THREE.Vector3(mx + n.x * k, p.y1 + top - h / 2, mz + n.z * k), d, n, length + 2 * reach, h, t, colour), [0, 1, 2, 3, 4]));
+    const g = box(new THREE.Vector3(mx + n.x * k, p.y1 + top - h / 2, mz + n.z * k), d, n, length + 2 * reach, h, t, colour);
+    // Left out where never seen: its back against the lid (unless it reaches down past the lid, under an overhang),
+    // a coping's narrow underside, the ends at closed corners.
+    const hidden = new Set<number>();
+    if (deep <= p.y1 - p.y0) hidden.add(sideFacing(g, n.clone().negate()));
+    if (kind === 'coping') hidden.add(sideFacing(g, new THREE.Vector3(0, -1, 0)));
+    if (closed(i, (i + 1) % count)) hidden.add(sideFacing(g, d));
+    if (closed(i, (i + count - 1) % count)) hidden.add(sideFacing(g, d.clone().negate()));
+    out.push(boxSides(g, [0, 1, 2, 3, 4, 5].filter((side) => !hidden.has(side))));
   }
   return out;
 }

@@ -53,6 +53,8 @@ const ROLLER_COLOURS = ['#ece9e2', '#d8ccb4', '#8c8f92', '#5b4535'];
  */
 export const FLAT_FASCIA = 0.4;
 const ALUMINIUM = '#b1b4b6';
+/** Of the private homes' flat roofs, the share that keeps the thin edge trim they had (as on main). */
+export const FLAT_STRIP_SHARE = 0.6;
 
 /**
  * Window sills on brick houses: bluestone (the dark blue-grey limestone of most Flemish sills), a pale stone, an

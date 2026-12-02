@@ -22,10 +22,10 @@ import { barkMaterial, cardsBuilt, enlist, leafCardMaterial, plainForBake, switc
 import { reflectionSkips } from './reflections';
 import { houseIndex } from './houseIndex';
 import { pointInside } from './houseKeys';
-import { flatEdgeSides, FRAME, type Downpipe, type Hole } from './housePlan';
+import { clearOfRoofs, flatEdgeSides, FRAME, RoofGrid, type Downpipe, type Hole } from './housePlan';
 import { cutWall } from './wallCut';
 import { bandedWalls, boxSides, chimney, flatEdge, flatRoofParts, flatStrip, openingTrim, roofEdges, roofExtras, roofFrame, type OpeningContext, type RoofEdges, type SolarArray } from './houseTrim';
-import { doorColour, GARAGE_MADE_UP, garageColour, houseStyle, roofTile } from './houseStyle';
+import { doorColour, FLAT_STRIP_SHARE, GARAGE_MADE_UP, garageColour, houseStyle, roofTile } from './houseStyle';
 import { roofRelief, TILE_BYTE } from './roofRelief';
 import type { RoofField } from './roofField';
 import { inHomes } from './modelRoofs';
@@ -492,9 +492,10 @@ function buildOpenings(list: Opening[], ground: number, houses: Houses, pitched:
       glass.push(paneGeometry(out(0.053), d, n, w, h, { ...paneLook(mid.x, mid.z, n.x, n.z, upper, i, h >= 1.9), home }, mid.x + mid.y + mid.z * 1.7));
       if (w > 1.3) solid.push(slab(out(0.056), d, n, 0.06, h, 0.02, frame));
       // On some houses a transom under a top light in the taller windows (world/houseStyle.ts).
-      if (round.style?.transom && h >= 1.25 && w >= 0.45) {
-        // Its face, top and underside only: its ends meet the frame, its back the glass.
-        solid.push(boxSides(slab(out(0.056).setY(y1 - Math.min(0.5, 0.3 * h)), d, n, w, 0.06, 0.02, frame), [2, 3, 4]));
+      // Not in a garden door (1.9 m or more: world/windows.ts paneLook), where it would cross at chest height.
+      if (round.style?.transom && h >= 1.25 && h < 1.9 && w >= 0.45) {
+        // All but its back, which lies against the glass.
+        solid.push(boxSides(slab(out(0.056).setY(y1 - Math.min(0.5, 0.3 * h)), d, n, w, 0.06, 0.02, frame), [0, 1, 2, 3, 4]));
       }
       // The sill in the house's stone: bluestone, a pale stone or anthracite aluminium.
       const stone = round.style ? new THREE.Color(round.style.sill) : sill;
@@ -690,6 +691,9 @@ export function buildTile(data: TileData, poles: Pole[], renderer: THREE.WebGLRe
     const look = brickLook(m, key);
     return byteAttribute(paint(g, look.tint), 'facade', look.render);
   };
+  // The whole set's roofs as drawn, found by place (a flat roof's edge keeps clear of a pitched roof's eaves beside it).
+  let grid: RoofGrid | null = null;
+  const roofGrid = () => (grid ??= new RoofGrid((data.whole ?? data).roofs.map((r) => index.drawn.get(r) ?? r)));
   // Gutters and downpipes, from the roofs and the flat roofs' lids.
   const gutterGeos: THREE.BufferGeometry[] = [];
   // The flat roofs' lids: gravel's texture, the covering's colour per vertex (taking the snow, as nb_roof's).
@@ -721,8 +725,9 @@ export function buildTile(data: TileData, poles: Pole[], renderer: THREE.WebGLRe
       // A private home's keeps the thin trim it had on some (as on main).
       if (own && !parapet) {
         const colour = new THREE.Color(style.flatEdge === 'fascia' ? style.trim : style.coping);
-        for (const e of flatEdge(p, colour, sides, style.flatEdge)) put(frameMat, e, 'alu', false, undefined, true);
-      } else if (style && !own && stable(house!.key, 73) < 0.6) {
+        const free = clearOfRoofs(p, sides, roofGrid(), style.flatEdge === 'fascia' ? 0.3 : 0.1);
+        for (const e of flatEdge(p, colour, free, style.flatEdge)) put(trimMat, e, 'alu', false, undefined, true);
+      } else if (style && !own && stable(house!.key, 73) < FLAT_STRIP_SHARE) {
         for (const e of flatStrip(p, new THREE.Color(style.trim), sides)) put(trimMat, e, 'alu', false, undefined, true);
       }
       if (own) {

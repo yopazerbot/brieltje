@@ -11,7 +11,7 @@ registerHooks({
   },
 });
 const { Houses, BlockGrid, inside } = await import('./houseKeys.ts');
-const { planBases, planSteps, cutAt, isPlinthOf, area, planReveals, planDownpipes, planOpeningTops, alongFace, FRAME, planFloating, roofOver, OPENING_SLACK } = await import('./housePlan.ts');
+const { planBases, planSteps, cutAt, isPlinthOf, area, planReveals, planDownpipes, planOpeningTops, alongFace, FRAME, planFloating, roofOver, OPENING_SLACK, flatEdgeSides, clearOfRoofs, RoofGrid } = await import('./housePlan.ts');
 const { planRoofs } = await import('./roofPlan.ts');
 const { makeTerrain } = await import('../../shared/terrain.mjs');
 
@@ -175,6 +175,23 @@ for (const [name, set] of Object.entries(sets)) {
       assert.ok(top(a, b, o.y[1], o.y[1] + 1) >= o.y[1] + FRAME - 1e-9, `${name}: the opening at (${o.a[0]}, ${o.a[1]}) not found`);
     }
   });
+  test(`${name}: no flat roof's edge finish stands in a pitched roof beside it`, () => {
+    const plan = planRoofs(set.roofs, prisms, set.openings ?? [], set.solar ?? []);
+    const grid = new RoofGrid(set.roofs.map((r) => plan.drawn.get(r) ?? r));
+    const lids = new BlockGrid();
+    for (const p of prisms) if (p.m === 'nb_roof') lids.add(p);
+    let sides = 0, dropped = 0;
+    for (const p of prisms) {
+      if (p.m !== 'nb_roof' || p.lm) continue;
+      const all = flatEdgeSides(p, lids, houses);
+      const kept = clearOfRoofs(p, all, grid, 0.3);
+      sides += all.length;
+      dropped += all.length - kept.length;
+      for (const i of kept) assert.ok(all.includes(i));
+    }
+    console.log(`${name}: ${dropped} of ${sides} flat-roof edge sides meet a pitched roof and get no fascia or coping`);
+    assert.ok(dropped < sides * 0.1);
+  });
   test(`${name}: no opening is drawn over the top of its walls (or the roof over them) or under their foot`, () => {
     const plan = planRoofs(set.roofs, prisms, set.openings ?? [], set.solar ?? []);
     const roofs = set.roofs.map((r) => plan.drawn.get(r) ?? r);
@@ -240,4 +257,20 @@ test('an eave over no opening finds none, and one 40 cm off the wall line is not
   assert.equal(top([-1, 0.4], [3, 0.4], 0, 5), -Infinity);
   assert.equal(top([-1, 0], [3, 0], 2.5, 5), -Infinity); // its top under the range asked
   assert.equal(top([10, 0], [12, 0], 0, 5), -Infinity);
+});
+
+test('the side of a flat roof against the eaves of a pitched roof gets no edge finish, over a lower roof it keeps it', () => {
+  const lid = { m: 'nb_roof', y0: 5.8, y1: 6, p: [[[0, 0], [4, 0], [4, 4], [0, 4]]] };
+  const side = (ring, y, ridge) => ({ p: ring, y, ridge, shape: 'gable' });
+  // A gable roof along the lid's side x = 4, its eaves at the lid's top.
+  const level = new RoofGrid([side([[4, 0], [10, 0], [10, 4], [4, 4]], 6, 9)]);
+  const all = [0, 1, 2, 3];
+  const sideAt = (i) => { const [a, b] = [lid.p[0][i], lid.p[0][(i + 1) % 4]]; return (a[0] + b[0]) / 2; };
+  const kept = clearOfRoofs(lid, all, level, 0.3);
+  assert.equal(kept.length, 3);
+  assert.ok(!kept.some((i) => sideAt(i) === 4));
+  // The same roof a storey lower: its ridge under the edge's foot.
+  assert.deepEqual(clearOfRoofs(lid, all, new RoofGrid([side([[4, 0], [10, 0], [10, 4], [4, 4]], 2.5, 5.5)]), 0.3), all);
+  // A lid inside a roof's footprint: every side meets it.
+  assert.deepEqual(clearOfRoofs(lid, all, new RoofGrid([side([[-2, -2], [6, -2], [6, 6], [-2, 6]], 5, 8)]), 0.3), []);
 });

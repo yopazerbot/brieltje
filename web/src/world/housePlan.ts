@@ -110,6 +110,54 @@ function followGround(ring: [number, number][], groundAt: GroundAt): [number, nu
   return out;
 }
 
+/** Drawn roofs by place: their footprints' boxes in cells of 10 m. */
+export class RoofGrid {
+  private cells = new Map<string, RoofSpec[]>();
+  constructor(roofs: RoofSpec[]) {
+    for (const r of roofs) {
+      const xs = r.p.map((q) => q[0]);
+      const zs = r.p.map((q) => q[1]);
+      for (let i = Math.floor(Math.min(...xs) / 10); i <= Math.floor(Math.max(...xs) / 10); i++) {
+        for (let j = Math.floor(Math.min(...zs) / 10); j <= Math.floor(Math.max(...zs) / 10); j++) {
+          const k = `${i},${j}`;
+          const list = this.cells.get(k);
+          if (list) list.push(r);
+          else this.cells.set(k, [r]);
+        }
+      }
+    }
+  }
+  /** The roofs whose footprint holds (x, z). */
+  at(x: number, z: number): RoofSpec[] {
+    return (this.cells.get(`${Math.floor(x / 10)},${Math.floor(z / 10)}`) ?? []).filter((r) => inside(r.p, x, z));
+  }
+}
+
+/**
+ * Of a flat roof's edge sides (flatEdgeSides), those not up against a pitched roof: a side is left out where a drawn
+ * roof's footprint holds the point 15 cm outside it and that roof's eaves are under the edge's top and its ridge over
+ * the edge's foot (`deep` under the lid's top), so its fascia or coping would stand in that roof's slope or eaves.
+ */
+export function clearOfRoofs(p: Prism, sides: number[], roofs: RoofGrid, deep: number): number[] {
+  const ring = p.p[0];
+  const [top, foot] = [p.y1 + 0.05, p.y1 - deep];
+  return sides.filter((i) => {
+    const [ax, az] = ring[i];
+    const [bx, bz] = ring[(i + 1) % ring.length];
+    const l = Math.hypot(bx - ax, bz - az) || 1;
+    let [nx, nz] = [(bz - az) / l, -(bx - ax) / l];
+    const [mx, mz] = [(ax + bx) / 2, (az + bz) / 2];
+    if (inside(ring, mx + nx * 0.05, mz + nz * 0.05)) [nx, nz] = [-nx, -nz]; // outward
+    // At three points along it: left out where a roof meets most of it (two of the three), kept where it only touches a corner.
+    let hits = 0;
+    for (const t of [0.15, 0.5, 0.85]) {
+      const [x, z] = [ax + (bx - ax) * t + nx * 0.15, az + (bz - az) * t + nz * 0.15];
+      if (roofs.at(x, z).some((r) => r.y < top && r.ridge > foot)) hits++;
+    }
+    return hits < 2;
+  });
+}
+
 /**
  * The sides of a flat roof's lid (an nb_roof block) that get its edge trim, by number (side i from corner i to i + 1):
  * not a side that meets another lid at about its height or a wall rising beside it (the trim would stand inside it).
