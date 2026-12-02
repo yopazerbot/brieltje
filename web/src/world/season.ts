@@ -140,7 +140,8 @@ export function seasonNow(): Season {
  *   1 October to 20 December; the soil then lies bare (or ploughed) until the next sowing.
  * - `leek`: the share of the leek fields standing: planted out in June and July, winter leeks lifted up to mid-April.
  * - `tagetes`: the share of the tagetes standing (sown in June, ploughed in after the first frosts, by 20 December);
- *   `bloom` its flowers: full from mid-August to late September, the last ones by 20 November.
+ *   `bloom` its flowers: full from mid-August to late September, the last ones by 20 November; `tagetesDead` its
+ *   plants going brown, from 25 August, as many as there will be by 31 October.
  * - `dead`: the low plants' winter (world/undergrowth.ts, world/bankPlants.ts): the bracken and the reed dying back
  *   from 5 September, all dead by 5 November and so through the winter; new green fronds and shoots from mid-May,
  *   green again by the end of June.
@@ -163,6 +164,7 @@ export interface LeafYear {
   tagetes: number;
   bloom: number;
   dead: number;
+  tagetesDead: number;
 }
 
 /** The day of the year as a number from 0 (1 January) on, ignoring leap days (a day either way doesn't show). */
@@ -205,5 +207,6 @@ export function leafYear(day: Day): LeafYear {
     tagetes: along([[at(6, 1), 0], [at(7, 10), 1], [at(11, 10), 1], [at(12, 20), 0]], t),
     bloom: along([[at(7, 20), 0], [at(8, 15), 1], [at(9, 25), 1], [at(11, 20), 0]], t),
     dead: along([[at(5, 15), 1], [at(6, 25), 0], [at(9, 5), 0], [at(11, 5), 1]], t),
+    tagetesDead: along([[at(8, 25), 0], [at(10, 31), 1], [at(12, 20), 1], [at(12, 21), 0]], t),
   };
 }

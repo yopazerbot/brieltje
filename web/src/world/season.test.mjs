@@ -196,3 +196,33 @@ test('the fields and the low plants follow the year', async () => {
     for (const v of Object.values(y(`2026-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`))) assert.ok(v >= 0 && v <= 1);
   }
 });
+
+test('the fields never show a crop vanish or come back unharvested', async () => {
+  const { leafYear } = await import('./season.ts');
+  // Every day of two years, the 29th to the 31st included, against the day before.
+  const days = [];
+  for (let t = Date.UTC(2026, 0, 1); t < Date.UTC(2028, 0, 1); t += 86400000) {
+    const d = new Date(t);
+    days.push({ text: d.toISOString().slice(0, 10), y: leafYear({ y: d.getUTCFullYear(), m: d.getUTCMonth() + 1, d: d.getUTCDate() }) });
+  }
+  assert.equal(days.length, 730);
+  assert.ok(days.some((d) => d.text.endsWith('-31')) && days.some((d) => d.text === '2027-02-28'));
+  const drop = (a, b, k) => b.y[k] < a.y[k] - 1e-9;
+  for (let i = 1; i < days.length; i++) {
+    const [a, b] = [days[i - 1], days[i]];
+    for (const v of Object.values(b.y)) assert.ok(v >= 0 && v <= 1, b.text);
+    // A crop falls back (to sow it again) only where every field of it has been cut or lifted.
+    if (drop(a, b, 'maize') || drop(a, b, 'maizeRipe')) assert.ok(a.y.maizeCut === 1 && b.y.maizeCut === 1, `maize ${b.text}`);
+    if (drop(a, b, 'beet')) assert.ok(a.y.beetCut === 1 && b.y.beetCut === 1, `beet ${b.text}`);
+    if (drop(a, b, 'cereal') || drop(a, b, 'ripe')) assert.ok(a.y.harvest === 1 && b.y.harvest === 1, `cereal ${b.text}`);
+    // The ploughing starts again only where no stubble or lifted field shows it.
+    if (drop(a, b, 'plough')) assert.ok(b.y.maizeCut === 0 && b.y.beetCut === 0, `plough ${b.text}`);
+    // The stubble and the lifted fields give way only to a crop just sown.
+    if (drop(a, b, 'maizeCut')) assert.equal(b.y.maize, 0, `maizeCut ${b.text}`);
+    if (drop(a, b, 'beetCut')) assert.equal(b.y.beet, 0, `beetCut ${b.text}`);
+  }
+  // Fresh tagetes in June is green: its browning has its own window, from late August.
+  const june = leafYear({ y: 2027, m: 6, d: 1 });
+  assert.equal(june.tagetesDead, 0);
+  assert.equal(leafYear({ y: 2026, m: 10, d: 31 }).tagetesDead, 1);
+});

@@ -167,6 +167,54 @@ export function nurseryRows(p: Prism): NurseryRows | null {
   return { crop: p.c, dir, perp: [-dir[1], dir[0]], spacing: Math.fround(0.55 + (2.0 - 0.55) * w), own: p.r ? p.r[1] : Math.round(w * 99) };
 }
 
+/**
+ * What stands on a field today (vertex shader, the same on every corner of a field, so worked out once a corner rather
+ * than once a pixel): from the field's crop (its row code) and the date (world/season.ts leafYear, through
+ * world/wind.ts), `vFieldState` = (kind, grow, ripe, worked) and `vFieldLane`, the field's own number. A share of the
+ * fields done (harvested, ploughed) is the fields whose own number lies below it, so each field changes on a day of
+ * its own; the number by a hash without sin(), so every graphics chip agrees on which fields those are. kind as the
+ * shader numbers them, and 10 maize standing, 11 cereal stubble; grow how far the crop has grown, ripe how far it has
+ * ripened; worked, for bare soil, 0 ploughed in ridges to 1 flattened (lifted, harrowed).
+ */
+const FIELD_STATE_GLSL = /* glsl */ `
+  uniform vec4 fieldYearA;
+  uniform vec4 fieldYearB;
+  uniform vec4 fieldYearC;
+  flat varying vec4 vFieldState;
+  flat varying float vFieldLane;
+  void fieldState(vec4 row) {
+    float code = floor(row.z * 127.0 + 0.5);
+    float kind = floor(code / 8.0);
+    vec3 p = fract(vec3(floor(row.w * 127.0 + 0.5), code, floor(row.w * 127.0 + 0.5)) * 0.1031);
+    p += dot(p, p.yzx + 33.33);
+    float lane = fract((p.x + p.y) * p.z);
+    float grow = 1.0;
+    float ripe = 0.0;
+    float worked = 0.0;
+    if (kind > 1.5 && kind < 2.5) {
+      // Maize: standing in summer, stubble after the harvest, ploughed over the winter.
+      if (lane < fieldYearB.z) kind = lane < fieldYearA.w ? 1.0 : 2.0;
+      else { kind = 10.0; grow = fieldYearB.x; ripe = fieldYearB.y; }
+    } else if (kind > 2.5 && kind < 3.5) {
+      // Winter cereal: growing, ripening, cut to stubble in summer, drilled again in the autumn.
+      if (lane < fieldYearA.z) kind = 11.0;
+      else { grow = fieldYearA.x; ripe = fieldYearA.y; }
+    } else if (kind > 4.5 && kind < 5.5) {
+      // Beet and chicory: growing from the spring, lifted in the autumn and early winter, then bare or ploughed.
+      if (lane < fieldYearC.x) { kind = 1.0; worked = lane < fieldYearA.w ? 0.0 : 1.0; }
+      else grow = fieldYearB.w;
+    } else if (kind > 0.5 && kind < 1.5) {
+      // Ploughed with nothing declared: a root crop (potatoes) on it in the summer, lifted when the maize is cut.
+      if (lane >= fieldYearB.z) { kind = 5.0; grow = fieldYearB.w; }
+    } else if (kind > 5.5 && kind < 6.5) {
+      if (lane >= fieldYearC.y) { kind = 1.0; worked = 1.0; } // the leeks lifted: bare until they go in again
+    } else if (kind > 6.5 && kind < 7.5) {
+      if (lane >= fieldYearC.z) kind = 1.0; // the tagetes ploughed in after the frosts, sown again in June
+    }
+    vFieldState = vec4(kind, grow, ripe, worked);
+    vFieldLane = lane;
+  }`;
+
 /** Rows on (1) or off (0) at once, for the graphics settings. */
 export const rowDetail = { value: 1 };
 
@@ -183,12 +231,12 @@ export function patchFields(material: THREE.MeshStandardMaterial): void {
     shader.uniforms.woodDetail = woodDetail;
     shader.uniforms.windTime = wind.time;
     shader.uniforms.nurseryReach = nurseryReach;
-    Object.assign(shader.uniforms, { fieldYearA: wind.yearA, fieldYearB: wind.yearB, fieldYearC: wind.yearC, fieldYearD: wind.yearD });
+    Object.assign(shader.uniforms, { fieldYearA: wind.yearA, fieldYearB: wind.yearB, fieldYearC: wind.yearC, fieldYearD: wind.yearD, fieldYearE: wind.yearE });
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec4 row;\nvarying vec4 vRow;\nvarying vec2 vFieldXZ;\nvarying float vFieldY;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRow = row;\nvFieldXZ = (modelMatrix * vec4(transformed, 1.0)).xz;\nvFieldY = (modelMatrix * vec4(transformed, 1.0)).y;');
+      .replace('#include <common>', `#include <common>\nattribute vec4 row;\nvarying vec4 vRow;\nvarying vec2 vFieldXZ;\nvarying float vFieldY;\n${FIELD_STATE_GLSL}`)
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRow = row;\nvFieldXZ = (modelMatrix * vec4(transformed, 1.0)).xz;\nvFieldY = (modelMatrix * vec4(transformed, 1.0)).y;\nfieldState(row);');
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\nuniform float rowDetail;\nuniform float nurseryReach[5];\nuniform vec4 fieldYearA;\nuniform vec4 fieldYearB;\nuniform vec4 fieldYearC;\nuniform vec4 fieldYearD;\nuniform sampler2D fieldNoise;\nvarying vec4 vRow;\nvarying vec2 vFieldXZ;\nvarying float vFieldY;\n${FOREST_COMMON}`)
+      .replace('#include <common>', `#include <common>\nuniform float rowDetail;\nuniform float nurseryReach[5];\nuniform vec4 fieldYearA;\nuniform vec4 fieldYearB;\nuniform vec4 fieldYearC;\nuniform vec4 fieldYearD;\nuniform vec4 fieldYearE;\nflat varying vec4 vFieldState;\nflat varying float vFieldLane;\nuniform sampler2D fieldNoise;\nvarying vec4 vRow;\nvarying vec2 vFieldXZ;\nvarying float vFieldY;\n${FOREST_COMMON}`)
       .replace(
         '#include <color_fragment>',
         `#include <color_fragment>
@@ -205,57 +253,77 @@ export function patchFields(material: THREE.MeshStandardMaterial): void {
         float texelLum = dot(texel, vec3(0.3, 0.55, 0.15));
         if (fieldKind > 8.5) {
           ${FOREST_FLOOR}
+        } else if (fieldKind > 0.5 && rowDetail < 0.5) {
+          // Rows off (phones): each crop's colour of the day over the soil, one mix, nothing else.
+          vec3 soil = vColor.g > vColor.r ? texel * vec3(0.42, 0.32, 0.21) : diffuseColor.rgb;
+          float kind = vFieldState.x;
+          float grow = vFieldState.y;
+          float ripe = vFieldState.z;
+          vec3 crop = soil;
+          float cover = 0.0;
+          if (kind < 1.5) {
+            cover = 0.0;
+          } else if (kind < 2.5) {
+            crop = texel * vec3(1.05, 0.92, 0.66);
+            cover = 0.45;
+          } else if (kind < 3.5) {
+            crop = mix(mix(vec3(0.07, 0.12, 0.03), vec3(0.075, 0.14, 0.035), grow), vec3(0.34, 0.26, 0.1), ripe);
+            cover = grow;
+          } else if (kind < 4.5) {
+            float hue = fieldHue > 0.3 ? mix(0.3, fieldHue, fieldYearD.x) : fieldHue;
+            crop = hue < 0.35 ? mix(vec3(0.05, 0.1, 0.045), vec3(0.13, 0.19, 0.07), hue / 0.35) : mix(vec3(0.13, 0.19, 0.07), vec3(0.3, 0.13, 0.045), (hue - 0.35) / 0.65);
+            if (vRow.w > 0.45) crop = mix(crop, vec3(0.11, 0.09, 0.07), 0.8 * min(1.0, fieldYearD.y / 0.62));
+            cover = 0.5;
+          } else if (kind < 5.5) {
+            crop = mix(vec3(0.045, 0.1, 0.03), vec3(0.1, 0.17, 0.05), fieldHue);
+            cover = 0.72 * grow;
+          } else if (kind < 6.5) {
+            crop = vec3(0.07, 0.1, 0.075);
+            cover = 0.4;
+          } else if (kind < 7.5) {
+            crop = mix(mix(vec3(0.05, 0.09, 0.03), vec3(0.17, 0.1, 0.045), 0.08 * fieldYearE.x), vec3(0.5, 0.18, 0.02), 0.17 * fieldYearC.w);
+            cover = 1.0;
+          } else if (kind < 8.5) {
+            crop = mix(vRow.w > 0.88 ? vec3(0.11, 0.115, 0.05) : vec3(0.08, 0.14, 0.04), vec3(0.12, 0.105, 0.055), fieldYearD.z * (vRow.w > 0.88 ? 0.35 : 0.5));
+            cover = 0.92 + 0.08 * vRow.w;
+          } else if (kind < 10.5) {
+            crop = mix(vec3(0.05, 0.11, 0.03), vec3(0.24, 0.19, 0.08), ripe);
+            cover = 0.9 * grow;
+          } else {
+            crop = texel * vec3(1.3, 1.15, 0.75);
+            cover = 0.8;
+          }
+          diffuseColor.rgb = mix(soil, crop, cover);
+          fieldPlant = cover;
         } else if (fieldKind > 0.5) {
           vec2 dir = normalize(vRow.xy + vec2(1e-4, 0.0));
           vec2 perp = vec2(-dir.y, dir.x);
           float across = dot(vFieldXZ, perp);
           float along = dot(vFieldXZ, dir);
           float own = vRow.w;
-          float fieldLane = fract(sin(own * 311.7 + fieldHue * 17.0) * 4375.85); // one more number of the field's own
           // Soil fields keep their own soil; on crop fields (tinted green) it is a middling brown.
           vec3 soil = vColor.g > vColor.r ? texel * vec3(0.42, 0.32, 0.21) : diffuseColor.rgb;
-          // The year (world/season.ts leafYear, through world/wind.ts): what stands on the field today, by its crop. A
-          // share of the fields done (harvested, ploughed) is the fields whose own number (fieldLane) lies below it, so
-          // each field changes on a day of its own. kind 10: maize standing; 11: cereal stubble.
-          float kind = fieldKind;
-          float grow = 1.0; // how far the crop has grown
-          float ripe = 0.0; // and ripened
-          float worked = 0.0; // bare soil: 0 ploughed in ridges, 1 flattened (lifted, harrowed)
-          if (kind > 1.5 && kind < 2.5) {
-            // Maize: standing in summer, stubble after the harvest, ploughed over the winter.
-            if (fieldLane < fieldYearB.z) kind = fieldLane < fieldYearA.w ? 1.0 : 2.0;
-            else { kind = 10.0; grow = fieldYearB.x; ripe = fieldYearB.y; }
-          } else if (kind > 2.5 && kind < 3.5) {
-            // Winter cereal: growing, ripening, cut to stubble in summer, drilled again in the autumn.
-            if (fieldLane < fieldYearA.z) kind = 11.0;
-            else { grow = fieldYearA.x; ripe = fieldYearA.y; }
-          } else if (kind > 4.5 && kind < 5.5) {
-            // Beet and chicory: growing from the spring, lifted in the autumn and early winter, then bare or ploughed.
-            if (fieldLane < fieldYearC.x) { kind = 1.0; worked = fieldLane < fieldYearA.w ? 0.0 : 1.0; }
-            else grow = fieldYearB.w;
-          } else if (kind < 1.5) {
-            // Ploughed with nothing declared: a root crop (potatoes) on it in the summer, lifted when the maize is cut.
-            if (fieldLane >= fieldYearB.z) { kind = 5.0; grow = fieldYearB.w; }
-          } else if (kind > 5.5 && kind < 6.5) {
-            if (fieldLane >= fieldYearC.y) { kind = 1.0; worked = 1.0; } // the leeks lifted: bare until they go in again
-          } else if (kind > 6.5 && kind < 7.5) {
-            if (fieldLane >= fieldYearC.z) kind = 1.0; // the tagetes ploughed in after the frosts, sown again in June
-          }
+          // What stands on the field today, by its crop and the date (fieldState in the vertex shader, the same for the
+          // whole field).
+          float fieldLane = vFieldLane;
+          float kind = vFieldState.x;
+          float grow = vFieldState.y;
+          float ripe = vFieldState.z;
+          float worked = vFieldState.w;
           float spacing = kind > 9.5 ? (kind < 10.5 ? 0.75 : 0.14) : kind < 1.5 ? 0.34 : kind < 2.5 ? 0.75 : kind < 3.5 ? 0.14 : kind < 4.5 ? mix(0.55, 2.0, own)
             : kind < 5.5 ? 0.48 : kind < 6.5 ? 0.75 : kind < 7.5 ? 0.25 : 0.125;
           float s = across / spacing;
           float f = fract(s);
-          // Rows narrower than about three pixels fade into their average (px: rows per pixel). With the rows off (phones)
-          // only that average, still by the crop and the date.
+          // Rows narrower than about three pixels fade into their average (px: rows per pixel).
           float px = fwidth(s);
-          float fade = clamp((0.38 - px) * 4.5, 0.0, 1.0) * rowDetail;
+          float fade = clamp((0.38 - px) * 4.5, 0.0, 1.0);
           float tri = abs(f - 0.5) * 2.0; // 0 on a row's middle, 1 between rows
           float side = f < 0.5 ? -1.0 : 1.0;
           if (kind < 1.5) {
             // Ploughed: ridges and furrows, a little uneven along their length (flattened once lifted or harrowed).
             float ridge = 1.0 - tri;
             float lumps = 0.5 + 0.5 * sin(along * 3.1 + across * 0.7) * sin(along * 1.7 - own * 9.0);
-            diffuseColor.rgb *= mix(1.0, mix(mix(0.72, 0.93, worked), mix(1.12, 1.03, worked), ridge) * mix(0.92, 1.05, lumps), fade);
+            diffuseColor.rgb = soil * mix(1.0, mix(mix(0.72, 0.93, worked), mix(1.12, 1.03, worked), ridge) * mix(0.92, 1.05, lumps), fade);
             fieldSlope = side * 0.45 * (1.0 - 0.75 * worked) * fade;
           } else if (kind < 2.5) {
             // Maize stubble: a row of cut stalks every 75 cm, straw between.
@@ -335,7 +403,7 @@ export function patchFields(material: THREE.MeshStandardMaterial): void {
           } else if (kind < 7.5) {
             // Tagetes: a dense low cover, dark green, in drill rows 25 cm apart, with orange and yellow flowers (a few
             // in every 9 cm square at the end of October, more in late summer: fieldYearC.w) and, from September, some
-            // plants going brown (fieldYearD.w). Far off only their share remains.
+            // plants going brown (fieldYearE.x). Far off only their share remains.
             vec3 leaf = vec3(0.05, 0.09, 0.03) * (0.7 + 0.3 * texelLum / 0.13);
             vec2 cell = vec2(along, across) / 0.09;
             float near = clamp((0.4 - max(fwidth(cell.x), fwidth(cell.y))) * 4.0, 0.0, 1.0);
@@ -344,7 +412,7 @@ export function patchFields(material: THREE.MeshStandardMaterial): void {
             float pick = fract((p3.x + p3.y) * p3.z);
             float dot9 = step(1.0 - 0.6 * fieldYearC.w, pick) * smoothstep(0.34, 0.26, length(fract(cell) - 0.5));
             float bloom = mix(0.2 * fieldYearC.w, dot9, near);
-            float dead = mix(0.13, smoothstep(0.08, 0.065, texelLum), near) * fieldYearD.w;
+            float dead = mix(0.13, smoothstep(0.08, 0.065, texelLum), near) * fieldYearE.x;
             vec3 c = mix(leaf * mix(0.85, 1.1, 1.0 - tri), vec3(0.17, 0.1, 0.045), dead * 0.6);
             vec3 flower = mix(vec3(0.5, 0.15, 0.02), vec3(0.55, 0.32, 0.03), step(0.88, pick));
             diffuseColor.rgb = mix(c, flower, bloom * 0.85);
@@ -355,14 +423,14 @@ export function patchFields(material: THREE.MeshStandardMaterial): void {
             // of the noise tile, turned against each other, not a product of waves: that laid the clumps on a
             // lattice, a field of diamonds from the air.
             vec3 leaf = vec3(0.08, 0.14, 0.04) * (0.7 + 0.3 * texelLum / 0.13);
-            float seedAt = rowDetail > 0.0 ? texture2D(fieldNoise, vec2(along, across) / 9.3 + own * 5.0).r * 0.6
-              + texture2D(fieldNoise, mat2(0.809, 0.588, -0.588, 0.809) * vFieldXZ / 23.0 + 0.4).r * 0.4 : 0.5;
+            float seedAt = texture2D(fieldNoise, vec2(along, across) / 9.3 + own * 5.0).r * 0.6
+              + texture2D(fieldNoise, mat2(0.809, 0.588, -0.588, 0.809) * vFieldXZ / 23.0 + 0.4).r * 0.4;
             float seed = own * smoothstep(0.45, 0.65, 0.5 + (seedAt - 0.5) * 1.6 + (texelLum - 0.13) * 2.0);
             vec3 c = mix(leaf * mix(0.9, 1.06, smoothstep(0.5, 0.0, tri) * fade), vec3(0.2, 0.14, 0.07), seed);
             if (own > 0.88) {
               // Rough grass on a plot no farmer declared (own over 0.88): never sown, so no drill rows; olive tussocks
               // and dead straw between them, mottled at a stride's scale rather than in flat blotches.
-              float tussock = rowDetail > 0.0 ? texture2D(fieldNoise, vFieldXZ / 1.7 + 0.13).r : 0.5;
+              float tussock = texture2D(fieldNoise, vFieldXZ / 1.7 + 0.13).r;
               vec3 grass = vec3(0.07, 0.105, 0.035) * (0.75 + 0.5 * tussock) * (0.8 + 0.2 * texelLum / 0.13);
               vec3 straw = vec3(0.16, 0.14, 0.075) * (0.8 + 0.4 * texelLum / 0.13);
               c = mix(grass, straw, 0.6 * smoothstep(0.35, 0.75, 0.5 + (seedAt - 0.5) * 1.2 + (tussock - 0.5) * 0.6));
@@ -379,12 +447,10 @@ export function patchFields(material: THREE.MeshStandardMaterial): void {
           float fieldPx = max(fwidth(across), 1e-3); // metres a pixel, across the rows
           // Two reads at scales that never meet (61 and 157 m), each turned its own way: one alone repeated every 70 m
           // along the map's axes, a grid of soft blotches across a big field from the air.
-          float fieldPatch = rowDetail > 0.0 ? texture2D(fieldNoise, vec2(along, across) / 61.0 + own * 3.1).r * 0.6
-            + texture2D(fieldNoise, mat2(0.914, -0.407, 0.407, 0.914) * vFieldXZ / 157.0 + 0.23).r * 0.4 : 0.5;
+          float fieldPatch = texture2D(fieldNoise, vec2(along, across) / 61.0 + own * 3.1).r * 0.6
+            + texture2D(fieldNoise, mat2(0.914, -0.407, 0.407, 0.914) * vFieldXZ / 157.0 + 0.23).r * 0.4;
           diffuseColor.rgb *= mix(0.9, 1.07, 0.5 + (fieldPatch - 0.5) * 1.4);
-          if (rowDetail < 0.5) {
-            // Rows off (phones): none of the far detail either.
-          } else if (kind > 2.5 && kind < 3.5 && grow > 0.05 || kind > 4.5 && kind < 5.5 && grow > 0.05) {
+          if (kind > 2.5 && kind < 3.5 && grow > 0.05 || kind > 4.5 && kind < 5.5 && grow > 0.05) {
             // Winter cereal and beet: tramlines, the pair of wheel tracks the sprayer follows, 1.8 m apart, every 18 to
             // 27 m by the width of the farmer's boom; bare soil in them.
             float tramStep = 18.0 + floor(fieldLane * 4.0) * 3.0;
