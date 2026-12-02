@@ -3,7 +3,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { Prism } from './houseData';
 import { solidNormals } from './normals';
 import { terrain } from './terrain';
-import { rustle } from './wind';
+import { hedgeKind, rustle } from './wind';
 import sizes from '../../public/textures/sizes.json';
 import { textureNormalScale } from './surfaceFinish';
 import { loadTexture, textureReady } from './textureFiles';
@@ -610,7 +610,16 @@ export function outlineTriangles(p: Prism, keep = false): Pt[][] {
 
 /** A block's geometry: extruded, or draped over the relief (p.d). UVs in metres. `steps`: rows of side faces up the extrusion. */
 export function prismGeometry(p: Prism, steps = 1): THREE.BufferGeometry {
-  if (p.d) return drapedGeometry(p);
+  const geo = p.d ? drapedGeometry(p) : extruded(p, steps);
+  if (p.m === 'hedge' || p.m === 'nb_hedge') {
+    // The hedge's kind, the same on every corner, for its colour through the year (world/wind.ts hedgeKind).
+    const kind = hedgeKind(p);
+    geo.setAttribute('hedgeKind', new THREE.BufferAttribute(new Uint8Array(geo.attributes.position.count).fill(Math.round(kind * 255)), 1, true));
+  }
+  return geo;
+}
+
+function extruded(p: Prism, steps: number): THREE.BufferGeometry {
   // The plan's z axis becomes the shape's -y so that, after tilting the
   // extrusion upright, x and z land where they are on the plan.
   const toShapePts = (ring: [number, number][]) => ring.map(([x, z]) => new THREE.Vector2(x, -z));

@@ -6,7 +6,7 @@ import { blockMaterial, paint, prismGeometry, tintedMaterial } from './houseMesh
 import { solidNormals } from './normals';
 import type { Piece, TileData } from './tiles';
 import { fieldRows } from './fields';
-import { hedgeYear, sway } from './wind';
+import { hedgeKind, hedgeYear, sway } from './wind';
 import { paneGeometry, paneLook, paneMaterial, porchPoolMaterial, COVER } from './windows';
 import { brickLook, byteAttribute, frameColour, glazeable, Houses, isBrick, renderable, roofLook, stable } from './facadeLook';
 import { addWater, waterClock, waterLine, waterMaterial } from './water';
@@ -1248,6 +1248,7 @@ export function buildHedges(prisms: Prism[]): THREE.Object3D {
   const lump = leafBall(1, 0, () => ((shape = (shape * 16807) % 2147483647) / 2147483647), 0.6);
   const spots: THREE.Matrix4[] = [];
   const colors: THREE.Color[] = [];
+  const kinds: number[] = []; // each lump its block's kind (world/wind.ts hedgeKind)
   let seed = 7;
   const rand = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
   const q = new THREE.Quaternion();
@@ -1281,13 +1282,15 @@ export function buildHedges(prisms: Prism[]): THREE.Object3D {
         // The green of the hedge's face behind it (world/hedgeLeaves.ts), a little lighter (it stands out into the light).
         const patch = 0.5 + 0.5 * Math.sin(pt.x * 0.23 + pt.y * 0.19);
         colors.push(LUMP.clone().multiplyScalar(1.05 + patch * 0.3 + rand() * 0.2));
+        kinds.push(hedgeKind(p));
       }
     }
   }
   const mat = new THREE.MeshStandardMaterial({ roughness: 0.95 });
   sway(mat, 0.06, 0.05);
   leafy(mat, 1, 0.6); // a tile of leaves 1 m across: clumps of about 14 cm, a clipped hedge's small leaves
-  hedgeYear(mat); // through the year as the hedge's face (world/wind.ts)
+  hedgeYear(mat); // through the year as the hedge's face (world/wind.ts), by its block's kind
+  lump.setAttribute('hedgeKind', new THREE.InstancedBufferAttribute(new Float32Array(kinds.length ? kinds : [0]), 1));
   const mesh = new THREE.InstancedMesh(lump, mat, Math.max(1, spots.length));
   spots.forEach((m, i) => {
     mesh.setMatrixAt(i, m);

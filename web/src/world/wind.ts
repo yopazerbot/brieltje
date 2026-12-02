@@ -56,12 +56,13 @@ export const wind = {
   /**
    * The rest of the year (world/season.ts leafYear), four to a uniform, for the fields' crops (world/fields.ts) and the
    * low plants: A (cereal, ripe, harvest, plough), B (maize, maizeRipe, maizeCut, beet), C (beetCut, leek, tagetes,
-   * bloom), D (turn, bare, dull, dead). As at the end of November until the date is set.
+   * bloom), D (turn, bare, dull, dead), E (tagetesDead, unused). As at the end of November until the date is set.
    */
   yearA: { value: new THREE.Vector4(0.2, 0, 0, 0.2) },
   yearB: { value: new THREE.Vector4(0, 0, 1, 1) },
   yearC: { value: new THREE.Vector4(0.75, 1, 0.3, 0.05) },
   yearD: { value: new THREE.Vector4(1, 0.62, 0.8, 1) },
+  yearE: { value: new THREE.Vector4(1, 0, 0, 0) },
   /** Everything above by the date (main.ts applyLeafYear). */
   setYear(y: LeafYear): void {
     wind.autumn.value = y.turn;
@@ -71,6 +72,7 @@ export const wind = {
     wind.yearB.value.set(y.maize, y.maizeRipe, y.maizeCut, y.beet);
     wind.yearC.value.set(y.beetCut, y.leek, y.tagetes, y.bloom);
     wind.yearD.value.set(y.turn, y.bare, y.dull, y.dead);
+    wind.yearE.value.set(y.tagetesDead, 0, 0, 0);
   },
   /** How hard the wind blows at (x, z) now, a factor of the sunny day's breeze (0.1 to 1 in the sun): the gusts the trees show. */
   gust(x: number, z: number): number {
@@ -195,19 +197,17 @@ export function sway(material: THREE.MeshStandardMaterial, lean: number, flutter
 }
 
 /**
- * The clipped hedges through the year (world/season.ts leafYear, `yearD`: turn, bare, dull): which kind a hedge is goes
- * by its garden, cells of 23 m on the map, so the block, its leafy lumps and its sprigs agree and a street's hedges
- * differ from garden to garden. Two in five are beech or hornbeam, which turn copper-brown in October and keep those
- * dead leaves, clipped, until the new ones push in late April; two in five privet, laurel or holly, green all year,
- * darker and duller in the winter; one in five hawthorn or field maple, which turns, drops its leaves and stands as a
- * dense grey-brown mesh of twigs over the winter. `hedgeSeason(colour, xz)` in a shader; its uniform by hedgeUniforms.
+ * The clipped hedges through the year (world/season.ts leafYear, `yearD`: turn, bare, dull). Each hedge block is of one
+ * kind, a number from its middle (hedgeKind, on the processor) that the block (a vertex attribute, world/houseMeshes.ts
+ * prismGeometry), its leafy lumps (an instance attribute) and its sprigs (a material per kind, world/hedgeCards.ts)
+ * all carry. Two in five are beech or hornbeam, which turn copper-brown in October and keep those dead leaves, clipped,
+ * until the new ones push in late April; two in five privet, laurel or holly, green all year, darker and duller in the
+ * winter; one in five hawthorn or field maple, which turns, drops its leaves and stands as a dense grey-brown mesh of
+ * twigs over the winter. `hedgeSeason(colour, kind)` in a shader; its uniform by hedgeUniforms.
  */
 export const HEDGE_YEAR_GLSL = /* glsl */ `
   uniform vec4 hedgeYear;
-  vec3 hedgeSeason(vec3 c, vec2 xz) {
-    vec3 p = fract(floor(xz / 23.0).xyx * 0.1031);
-    p += dot(p, p.yzx + 33.33);
-    float kind = fract((p.x + p.y) * p.z);
+  vec3 hedgeSeason(vec3 c, float kind) {
     float lum = dot(c, vec3(0.3, 0.59, 0.11));
     if (kind < 0.4) return mix(c, vec3(0.2, 0.09, 0.03) * (lum / 0.116), hedgeYear.x * 0.85);
     if (kind < 0.8) return c * mix(vec3(1.0), vec3(0.74, 0.78, 0.84), hedgeYear.z);
@@ -218,6 +218,28 @@ export const HEDGE_YEAR_GLSL = /* glsl */ `
 /** The uniform HEDGE_YEAR_GLSL reads, into a shader's (onBeforeCompile). */
 export function hedgeUniforms(uniforms: Record<string, THREE.IUniform>): void {
   uniforms.hedgeYear = wind.yearD;
+}
+
+/** A number in each kind's band (beech, privet, hawthorn), for the sprigs' material per kind (world/hedgeCards.ts). */
+export const HEDGE_KINDS = [0.2, 0.6, 0.9];
+
+/**
+ * A hedge block's kind, 0 to 1 (HEDGE_YEAR_GLSL: under 0.4 beech, under 0.8 privet, else hawthorn), from the middle of
+ * its outline rounded to the metre. Kept on the block (`hedgeKind`), so the pieces left when a car breaks through it
+ * (world/breakage.ts: copies of the block with a shorter outline) stay of its kind.
+ */
+export function hedgeKind(block: { p: [number, number][][] }): number {
+  const kept = block as { hedgeKind?: number };
+  if (kept.hedgeKind !== undefined) return kept.hedgeKind;
+  const ring = block.p[0];
+  let x = 0;
+  let z = 0;
+  for (const [px, pz] of ring) {
+    x += px / ring.length;
+    z += pz / ring.length;
+  }
+  kept.hedgeKind = Math.abs(Math.sin(Math.round(x) * 12.9898 + Math.round(z) * 78.233) * 43758.5453) % 1;
+  return kept.hedgeKind;
 }
 
 /**
@@ -243,24 +265,29 @@ export function plantUniforms(uniforms: Record<string, THREE.IUniform>): void {
 }
 
 /**
- * An instanced hedge material (the leafy lumps, world/surroundings.ts buildHedges; the sprigs, world/hedgeCards.ts)
- * takes the hedge's colour through the year (HEDGE_YEAR_GLSL), by each copy's place.
+ * A hedge material of copies takes the hedge's colour through the year (HEDGE_YEAR_GLSL): by each copy's `hedgeKind`
+ * instance attribute (the leafy lumps, world/surroundings.ts buildHedges), or of one `kind` for all (the sprigs,
+ * world/hedgeCards.ts: a material per kind, the same shader).
  */
-export function hedgeYear(material: THREE.MeshStandardMaterial): void {
+export function hedgeYear(material: THREE.MeshStandardMaterial, kind?: number): void {
+  const all = kind === undefined ? null : { value: kind };
   const before = material.onBeforeCompile;
   material.onBeforeCompile = (shader, renderer) => {
     before.call(material, shader, renderer);
     hedgeUniforms(shader.uniforms);
-    shader.vertexShader = shader.vertexShader.replace('#include <common>', `#include <common>\n${HEDGE_YEAR_GLSL}`).replace(
-      '#include <color_vertex>',
-      `#include <color_vertex>
-      #if defined(USE_INSTANCING) && (defined(USE_COLOR) || defined(USE_INSTANCING_COLOR))
-      vColor.rgb = hedgeSeason(vColor.rgb, (modelMatrix * vec4(instanceMatrix[3].xyz, 1.0)).xz);
+    if (all) shader.uniforms.hedgeKindAll = all;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', `#include <common>\n${HEDGE_YEAR_GLSL}\n${all ? 'uniform float hedgeKindAll;' : 'attribute float hedgeKind;'}`)
+      .replace(
+        '#include <color_vertex>',
+        `#include <color_vertex>
+      #if defined(USE_COLOR) || defined(USE_INSTANCING_COLOR)
+      vColor.rgb = hedgeSeason(vColor.rgb, ${all ? 'hedgeKindAll' : 'hedgeKind'});
       #endif`,
-    );
+      );
   };
   const key = material.customProgramCacheKey.bind(material);
-  material.customProgramCacheKey = () => `${key()}|hedgeYear`;
+  material.customProgramCacheKey = () => `${key()}|hedgeYear${all ? 'All' : ''}`;
   material.needsUpdate = true;
 }
 
@@ -268,7 +295,8 @@ export function hedgeYear(material: THREE.MeshStandardMaterial): void {
  * The leaves of the clipped hedges tremble: the plain hedge blocks (no leafy lumps, there are kilometres
  * of them) read their textures a few millimetres off, the offset rippling over the surface at about a
  * leaf's size and following the gusts. Nothing moves, so no gap can open along a hedge's edges; a few
- * sums per pixel. Off where the wind is off. They also take the hedge's colour through the year (HEDGE_YEAR_GLSL).
+ * sums per pixel. Off where the wind is off. They also take the hedge's colour through the year (HEDGE_YEAR_GLSL), by
+ * their `hedgeKind` vertex attribute (world/houseMeshes.ts prismGeometry).
  */
 export function rustle(material: THREE.MeshStandardMaterial): void {
   const before = material.onBeforeCompile;
@@ -278,20 +306,21 @@ export function rustle(material: THREE.MeshStandardMaterial): void {
     hedgeUniforms(shader.uniforms);
     const offset = (chunk: string, uv: string) => THREE.ShaderChunk[chunk as keyof typeof THREE.ShaderChunk].split(uv).join(`(${uv} + rustleUv)`);
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', `#include <common>\n${WIND_GLSL}\nvarying vec3 vRustleAt;\nvarying float vRustleGust;`)
+      .replace('#include <common>', `#include <common>\n${WIND_GLSL}\nvarying vec3 vRustleAt;\nvarying float vRustleGust;\nattribute float hedgeKind;\nflat varying float vHedgeKind;`)
       .replace(
         '#include <begin_vertex>',
         `#include <begin_vertex>
+        vHedgeKind = hedgeKind;
         vRustleAt = (modelMatrix * vec4(transformed, 1.0)).xyz;
         vRustleGust = windStrength * min(windGust(vRustleAt.xz), 1.6);`,
       );
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\nuniform float windTime;\nvarying vec3 vRustleAt;\nvarying float vRustleGust;\n${HEDGE_YEAR_GLSL}`)
+      .replace('#include <common>', `#include <common>\nuniform float windTime;\nvarying vec3 vRustleAt;\nvarying float vRustleGust;\nflat varying float vHedgeKind;\n${HEDGE_YEAR_GLSL}`)
       .replace(
         '#include <map_fragment>',
         `vec2 rustleUv = vRustleGust * 0.002 * vec2(sin(dot(vRustleAt, vec3(31.0, 23.0, 27.0)) + windTime * 6.3), sin(dot(vRustleAt, vec3(-19.0, 29.0, 35.0)) + windTime * 4.9));
         ${offset('map_fragment', 'vMapUv')}
-        diffuseColor.rgb = hedgeSeason(diffuseColor.rgb, vRustleAt.xz);`,
+        diffuseColor.rgb = hedgeSeason(diffuseColor.rgb, vHedgeKind);`,
       )
       .replace('#include <roughnessmap_fragment>', offset('roughnessmap_fragment', 'vRoughnessMapUv'))
       .replace('#include <normal_fragment_maps>', offset('normal_fragment_maps', 'vNormalMapUv'));

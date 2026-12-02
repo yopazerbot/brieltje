@@ -5,7 +5,7 @@ import { cardsBuilt, leafCardMaterial } from './leafCards';
 import { hedgeMean } from './hedgeLeaves';
 import { reflectionSkips } from './reflections';
 import { terrain } from './terrain';
-import { hedgeYear } from './wind';
+import { HEDGE_KINDS, hedgeKind, hedgeYear } from './wind';
 
 /**
  * Leaves sticking out of the clipped hedges on Medium and up: sprigs of the leaf cards (world/leafCards.ts) all
@@ -26,9 +26,16 @@ const GREEN = new THREE.Color('#7fa06a').multiply(new THREE.Color().setRGB(...he
 
 let shapes: { side: THREE.BufferGeometry; top: THREE.BufferGeometry } | null = null;
 // Hardly any light through them from behind: the face behind them doesn't glow either.
-const material = leafCardMaterial(0.04, 0.02, false, 0.12);
-hedgeYear(material); // beech brown, privet darker, hawthorn bare in the winter, as the hedge behind them (world/wind.ts)
-reflectionSkips.materials.add(material); // the reflections leave the sprigs out (world/reflections.ts)
+// One material per kind of hedge (world/wind.ts HEDGE_KINDS: beech brown, privet darker, hawthorn bare in the winter, as
+// the hedge behind them), the same shader: the copies of a hedge's sprigs go with its kind.
+const materials = HEDGE_KINDS.map((kind) => {
+  const m = leafCardMaterial(0.04, 0.02, false, 0.12);
+  hedgeYear(m, kind);
+  reflectionSkips.materials.add(m); // the reflections leave the sprigs out (world/reflections.ts)
+  return m;
+});
+/** Which of HEDGE_KINDS a block's kind falls in (world/wind.ts HEDGE_YEAR_GLSL's bands). */
+const band = (kind: number) => (kind < 0.4 ? 0 : kind < 0.8 ? 1 : 2);
 
 const random = (seed: number) => {
   let s = seed;
@@ -182,18 +189,20 @@ export function hedgeCardPlaces(prisms: Prism[]): { side: THREE.Matrix4[]; top: 
 }
 
 /** Whether a mesh draws hedge sprigs (world/breakage.ts hides those in a gap a car broke). */
-export const isSprigs = (mesh: THREE.Mesh): boolean => mesh.material === material;
+export const isSprigs = (mesh: THREE.Mesh): boolean => materials.includes(mesh.material as THREE.MeshStandardMaterial);
 
 /** The sprigs over these hedge blocks as instanced pieces for the tiles (drawn in the tiles round the eye). */
 export function hedgeCardPieces(prisms: Prism[]): { material: THREE.Material; geometry: THREE.BufferGeometry; at: THREE.Matrix4[] }[] {
   const hedges = prisms.filter((p) => p.m === 'hedge' || p.m === 'nb_hedge');
   if (!hedges.length || !cardsBuilt()) return []; // never shown on a phone: not built there
-  const { side, top } = hedgeCardPlaces(hedges);
   const shape = patches();
-  return [
-    ...(side.length ? [{ material, geometry: shape.side, at: side }] : []),
-    ...(top.length ? [{ material, geometry: shape.top, at: top }] : []),
-  ];
+  return materials.flatMap((material, k) => {
+    const { side, top } = hedgeCardPlaces(hedges.filter((p) => band(hedgeKind(p)) === k));
+    return [
+      ...(side.length ? [{ material, geometry: shape.side, at: side }] : []),
+      ...(top.length ? [{ material, geometry: shape.top, at: top }] : []),
+    ];
+  });
 }
 
 /** The same as one mesh of its own (the main house's hedges, outside the tiles). */
