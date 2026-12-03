@@ -105,7 +105,9 @@ SPLIT_AT = {"Klinkaard": [(1855.12, 281.84)]}
 # Streets whose open stretches are told apart side by side (`open_sides`): where a side has no house within HOUSE_REACH m
 # and no drive at the road's edge for OPEN_MIN m along it, the road surface beside the slabs there is the rough verge
 # (profiles concrete_verge, concrete_verge_minus, concrete_verge_both); pavers stay where houses and drives meet the road.
-VERGE_STREETS = {"Blekte"}
+# Stefaan Glorieuxstraat's stretch through the fields (the street-level pictures of Aug 2026, compared by eye): a narrow
+# lane of old concrete with the grass up to its edges, pavers only where houses and drives meet it.
+VERGE_STREETS = {"Blekte", "Stefaan Glorieuxstraat"}
 VERGE_PROFILES = {(True, False): "concrete_verge", (False, True): "concrete_verge_minus", (True, True): "concrete_verge_both"}
 HOUSE_REACH, DRIVE_REACH, OPEN_MIN = 30.0, 3.0, 20.0
 # Streets kept clear of the buildings beside them: a station's carriageway and apron stop BUILDING_GAP short of the first
@@ -141,8 +143,14 @@ STRETCHES = [("Kapellenhoek", 0.0, 165.0, "kh_dash"),
 #   its asphalt is a rough verge (`lane_verge`), so it reads as about 4.7 m of asphalt between the grass;
 # - Oud-Smetlede by the reference spots at z 112 and 221, its + side (to larger x): open fields with a rough verge, no house
 #   or drive within 30 m on that side (the street's other side has them and keeps its pavers);
-# - Blekte's last stretch to Klinkaard, from about x 1725 (pictures of 2024): new asphalt with a kerb.
-AREAS = [("Schildekensstraat", (-400.0, -1400.0, 102.0, -950.0), "concrete_red"),
+# - Blekte's last stretch to Klinkaard, from about x 1725 (pictures of 2024): new asphalt with a kerb;
+# - Smetlededorp's west end, from the church square's pavers (data/smetlede.json, which end at x 445) to its end at
+#   x 369: the carriageway in the centre's grey concrete pavers between kerbs, no gutter of setts (pictures of Aug 2026);
+# - Diepestraat south of its field stretch (z under -880): asphalt with the kerb straight against it (no setts), grey
+#   pavers on the pavements and the forecourts beside it (pictures of Aug 2026).
+AREAS = [("Smetlededorp", (360.0, -830.0, 445.0, -780.0), "dorp_pavers"),
+         ("Diepestraat", (-160.0, -1100.0, -20.0, -880.0), "asphalt_pavers"),
+         ("Schildekensstraat", (-400.0, -1400.0, 102.0, -950.0), "concrete_red"),
          ("Serskampstraat", (-330.0, -1200.0, -60.0, -860.0), "concrete_red"),
          ("Serskampstraat", (-505.0, -812.0, -461.0, -772.0), "asphalt"),
          ("Serskampstraat", (-700.0, -678.0, -340.0, -250.0), "lane_verge"),

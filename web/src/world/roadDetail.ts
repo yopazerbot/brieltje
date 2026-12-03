@@ -185,6 +185,18 @@ const PROFILES: Record<string, Profile> = {
     road: 'asphalt', tint: '#595b5e', gutter: { w: 0.3, tint: SETTS }, kerb: { h: 0.1, tint: KERB_TINT }, walk: { m: 'pavers', tint: PAVERS },
     shoulder: { w: 0.35, tint: EARTH }, gullies: 25, manholes: 50, wear: 0.1,
   },
+  // Smetlededorp's west end (tools/road_detail.py AREAS): the centre's grey concrete pavers (houseMeshes pave_grey, in
+  // its tint) on the carriageway too, the kerb straight against them, grey pavers on the pavements (pictures of Aug 2026).
+  dorp_pavers: {
+    road: 'clinker', tint: '#9e9c97', kerb: { h: 0.1, tint: KERB_TINT }, walk: { m: 'pavers', tint: PAVERS }, apron: 'pavers',
+    shoulder: { w: 0.35, tint: EARTH }, gullies: 25, manholes: 50, wear: 0.06,
+  },
+  // Diepestraat south of its field stretch: asphalt with the kerb straight against it (no setts), pavers on the pavements
+  // and on the forecourts beside it.
+  asphalt_pavers: {
+    road: 'asphalt', tint: '#5f6164', kerb: { h: 0.1, tint: KERB_TINT }, walk: { m: 'pavers', tint: '#a19e98' }, apron: 'pavers',
+    apronTint: '#9a9790', shoulder: { w: 0.35, tint: EARTH }, gullies: 25, manholes: 50, wear: 0.1,
+  },
   lane_asphalt: { road: 'asphalt', tint: '#5e6062', shoulder: { w: 0.35, tint: EARTH }, wear: 0.08 },
   // The same lane out in the fields (Serskampstraat's south leg past its houses): the road surface the open data has
   // beside the asphalt is a rough verge of earth and gravel, so the lane reads as narrow as it is between the grass.
@@ -805,17 +817,20 @@ class Builder {
       const q = side === 0 ? qa : qb;
       // Runs of stations with a kerb (and without), each drawn as one strip.
       for (const [k0, k1, kerbed] of spans(n, (k) => kerb(k, side))) {
-        if (kerbed && pf.kerb && pf.gutter) {
+        if (kerbed && pf.kerb) {
           const h = (k: number) => (low(k, side) ? 0.025 : pf.kerb!.h);
           const g0 = (k: number) => sign * (w(k) - gw);
           const g1 = (k: number) => sign * w(k);
-          const setts = new THREE.Color(pf.gutter.tint);
           // The gutter: setts, in two rows, the texture's pavers at half size; dark with what the rain leaves against the kerb.
-          this.strip(f, k0, k1, side === 0 ? g0 : g1, side === 0 ? g1 : g0, 'pavers', flatLift, (k, o, out) => {
-            const atKerb = Math.min(1, Math.max(0, (Math.abs(o) - (w(k) - gw)) / (gw || 1)));
-            const muck = atKerb * atKerb * (0.45 + 0.55 * wave(f.s[k], 5, seed + side * 13));
-            return out.copy(setts).multiplyScalar((0.94 + 0.12 * hash(k, side, seed)) * (1 - 0.42 * muck)).lerp(SILT, 0.45 * muck);
-          }, [0, 0.55, 1], 2, 'concrete');
+          // Without one (dorp_pavers, asphalt_pavers) the kerb stands straight against the carriageway.
+          if (pf.gutter) {
+            const setts = new THREE.Color(pf.gutter.tint);
+            this.strip(f, k0, k1, side === 0 ? g0 : g1, side === 0 ? g1 : g0, 'pavers', flatLift, (k, o, out) => {
+              const atKerb = Math.min(1, Math.max(0, (Math.abs(o) - (w(k) - gw)) / (gw || 1)));
+              const muck = atKerb * atKerb * (0.45 + 0.55 * wave(f.s[k], 5, seed + side * 13));
+              return out.copy(setts).multiplyScalar((0.94 + 0.12 * hash(k, side, seed)) * (1 - 0.42 * muck)).lerp(SILT, 0.45 * muck);
+            }, [0, 0.55, 1], 2, 'concrete');
+          }
           // The kerb: its face to the road, darker at its foot, and its top, every stretch a shade of its own.
           const kerbTint = new THREE.Color(pf.kerb.tint);
           this.riser(f, k0, k1, (k) => sign * w(k), () => road, (k) => road + h(k), pf.kerb.tint, false, 0.55);
@@ -856,7 +871,8 @@ class Builder {
             for (let c = ka; c < kb; c += 8) this.block(f, c, Math.min(kb, c + 8), side === 0 ? t0 : p1, side === 0 ? p1 : t0, h(c) - 0.02);
           }
           // Cast-iron gullies in the gutter.
-          if (pf.gullies) this.gullies(f, k0, k1, sign, w, gw, pf.gullies, seed + side);
+          // Without a gutter, in the carriageway against the kerb.
+          if (pf.gullies) this.gullies(f, k0, k1, sign, w, gw || 0.4, pf.gullies, seed + side);
           // Where the kerb stops, its end (and the pavement's) closed off, down to the grass beside it.
           for (const [k, dir] of [[k0, -1], [k1, 1]] as const) {
             if (dir < 0 ? k === 0 : k === n - 1) continue;
