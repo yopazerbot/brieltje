@@ -308,7 +308,7 @@ def stepped_red():
         (-1.3, fl + 3.5, .95, 1.05, dict(cols=2, **W_)), (1.35, fl + 3.5, .95, 1.05, dict(cols=2, **W_)),
         (1.35, fl + .75, 1.35, 1.3, dict(cols=2, box=True, **W_)), (-1.3, fl + 2.05, .95, .55, dict(cols=2, frame="#2b2420", reveal=.04)))]
     ops = [at((-2.75, 3.5), fl + 3.4, .9, 1.0, **W_), at((-2.75, 12.0), fl + .8, 1.2, 1.1, cols=2, **W_),
-            at((.3, 19.57), fl, .95, 2.1, kind="door", door="#5c4a3e", panels="glazed", sill=False, **W_)]
+            at((.3, 19.57), gy(.3, 19.9) + .02, .95, 2.1, kind="door", door="#5c4a3e", panels="glazed", sill=False, **W_)]
     plinth = [(g0 + .9, "vh_stone", "#8a8782")]
     # The lower part's street wall is drawn on its own below, with its stepped top: left out of the shell here.
     shell(h, roofs, flats, ops, plinth, skip=[(0.0, 0.0)])
