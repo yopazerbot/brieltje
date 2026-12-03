@@ -6,32 +6,15 @@
  * the server plays out on its own and at the walk-in homes.
  */
 export const PANEL_FENCES: [number, number, number, number][] = [
-  // Smetlededorp's lane north of the church square towards Kerkhofstraat: panels on both sides between the gardens.
-  [451.2, -728.8, 489.7, -716.9],
-  [452.3, -732.9, 491.1, -721.5],
-  // Kerkhofstraat by the building plot on its east side.
-  [397.3, -640.3, 380.2, -625.8],
-  // Serskampstraat's west side north of the football ground's lane.
-  [-161.4, -1046.0, -183.0, -1026.0],
+  // Kerkhofstraat's lane off Smetlededorp north of the church square: panels on its south side from the first garden
+  // to the next street, on its north side past the screened mesh fence.
+  [452.0, -732.6, 496.0, -719.6],
+  [468.1, -723.6, 492.1, -716.1],
+  // Kerkhofstraat by the building plot on its east side, up to the white house.
+  [401.0, -643.6, 369.4, -617.6],
+  // Serskampstraat's west side north of the football ground's lane, between a garden's wooden fence and the next drive.
+  [-169.0, -1039.8, -181.5, -1028.0],
 ];
 
 /** The panels' height (m) over the ground; their posts stand a hand higher. */
 export const PANEL_TOP = 1.5;
-
-/** Whether (x, z) lies within `near` m of one of the panel fences' lines. */
-export function nearPanelLine(x: number, z: number, near: number): boolean {
-  return PANEL_FENCES.some(([ax, az, bx, bz]) => {
-    const [dx, dz] = [bx - ax, bz - az];
-    const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
-    return Math.hypot(ax + dx * t - x, az + dz * t - z) < near;
-  });
-}
-
-/**
- * The village's own garden fences (the open data's, drawn as wire mesh) along a panel fence's line: concrete panels,
- * as high as ours. Whole fences only: every corner within 1.2 m of the line.
- */
-export function asPanel<P extends { m: string; d?: number; y1: number; p: [number, number][][] }>(p: P): P {
-  if (p.m !== 'fence' || p.d === undefined || !p.p[0].every(([x, z]) => nearPanelLine(x, z, 1.2))) return p;
-  return { ...p, m: 'pole', y1: Math.max(p.y1, PANEL_TOP) };
-}

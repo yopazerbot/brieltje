@@ -97,6 +97,8 @@ const MESH_POST = 2.5;
  */
 const PANEL_NEAR = 1.5;
 const PANEL_POST = 2;
+/** A panel fence along a lane may stand this near a villager's way (m): they walk beside it. */
+const PANEL_WALKWAY = 0.4;
 /** Open where one of our models' own drives or yards comes this near the line from the garden's side (m). */
 const MODEL_PAVING_REACH = 3;
 
@@ -755,13 +757,15 @@ function* frontSteps(input: PlotInput, k: Known, slice: number): Generator<void,
     return null;
   };
   /** Whether the line may run through (x, z), o pointing into the garden: lawn, free of everything. */
-  const free = (x: number, z: number, o: [number, number]): boolean => {
+  // `panel`: on a concrete panel fence's line, which stands on gravel or paving as well (a lane's edge); the paths, drives,
+  // doors' ways and the rest below still keep it open.
+  const free = (x: number, z: number, o: [number, number], panel = false): boolean => {
     if (!anyHouse(x, z)) return false; // out in the fields: no garden to close
     for (const t of [0, 0.8]) {
       const [cx, cz] = [x + o[0] * t, z + o[1] * t];
-      if (k.street(cx, cz) || k.covers.at(cx, cz).length) return false;
+      if (k.street(cx, cz) || (!panel && k.covers.at(cx, cz).length)) return false;
     }
-    if (k.street(x - o[0] * 0.25, z - o[1] * 0.25) === null && k.covers.at(x - o[0] * 0.25, z - o[1] * 0.25).length) return false;
+    if (!panel && k.street(x - o[0] * 0.25, z - o[1] * 0.25) === null && k.covers.at(x - o[0] * 0.25, z - o[1] * 0.25).length) return false;
     const f = FRONT_FREE;
     for (const p of k.upright.inBox([x - f, z - f, x + f, z + f])) if (inside(p.p[0], x, z) || toRing(p.p[0], x, z) < f) return false;
     // Nor a hedge, fence or wall of the data just in front of it, on the street's side (the open data's road surface
@@ -776,7 +780,7 @@ function* frontSteps(input: PlotInput, k: Known, slice: number): Generator<void,
     for (const w of wayGrid.inBox([x - g, z - g, x + g, z + g])) if (inside(w.p[0], x, z) || toRing(w.p[0], x, z) < g) return false;
     for (let t = 0; t <= MODEL_PAVING_REACH; t += 0.5) if (near(paved, x + o[0] * t, z + o[1] * t, g)) return false;
     if (k.trees.some(x, z, (t) => Math.hypot(t.x - x, t.z - z) < FRONT_TREE)) return false;
-    if (walkedNear(x, z, FRONT_WALKWAY)) return false;
+    if (walkedNear(x, z, panel ? PANEL_WALKWAY : FRONT_WALKWAY)) return false;
     if (gates.at(x, z).length) return false;
     if (circles.some(x, z, (c) => Math.hypot(c[0] - x, c[1] - z) < c[2]) || bigCircles.some((c) => Math.hypot(c[0] - x, c[1] - z) < c[2])) return false;
     if (clearRings.some((r) => inBox(r.box, x, z, r.margin) && (inside(r.ring, x, z) || toRing(r.ring, x, z) < r.margin))) return false;
@@ -824,7 +828,7 @@ function* frontSteps(input: PlotInput, k: Known, slice: number): Generator<void,
           const o: [number, number] = [(s * nx0) / nl, (s * nz0) / nl];
           const e = e0 + (e1 - e0) * t + FRONT_LINE;
           const at: [number, number] = [x(i) + (x(i + 1) - x(i)) * t + o[0] * e, z(i) + (z(i + 1) - z(i)) * t + o[1] * e];
-          const ok = free(at[0], at[1], o);
+          const ok = free(at[0], at[1], o, panelAt(at[0], at[1]) >= 0);
           samples.push({ at, ok, house: ok ? houseBehind(at[0], at[1], o) : null });
           if (++done % (slice * 50) === 0) yield; // a frame through now and then: a long street side is thousands of samples
         }
@@ -858,7 +862,8 @@ function* frontSteps(input: PlotInput, k: Known, slice: number): Generator<void,
         if (a && da <= db) owner[i] = a;
         else if (b) owner[i] = b;
       }
-      panelOf.forEach((k, i) => k >= 0 && (owner[i] = { key: -1 - k, m: '' }));
+      // A low wall a garden of the line has already stays (a panel fence doesn't take a neighbour's front).
+      panelOf.forEach((k, i) => k >= 0 && (!owner[i] || frontKind(owner[i]!.key) !== 'wall') && (owner[i] = { key: -1 - k, m: '' }));
       let run: { key: number; m: string; pts: [number, number][] } | null = null;
       const close = () => {
         const kind = run && (run.key < 0 ? 'panel' : frontKind(run.key));
