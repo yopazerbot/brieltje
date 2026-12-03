@@ -2,7 +2,7 @@ import * as THREE from 'three';
 
 /**
  * The hand-made houses among the generated ones: each a Blender model of our own (tools/village_houses_b1.py, _b2,
- * _b3, _b4, _b5, _b6, _b7, _b8, _b9, _b10, _b11, _b12, _b13, _b14, _b15, _b16, _b17) at /models/<name>.glb, standing in for one generated house (its root's `replaces`: the outline of that house's
+ * _b3, _b4, _b5, _b6, _b7, _b8, _b9, _b10, _b11, _b12, _b13, _b14, _b15, _b16, _b17, _b18, _b19) at /models/<name>.glb, standing in for one generated house (its root's `replaces`: the outline of that house's
  * wall blocks, which stay in the data for walking into and for the server). A name is added here in the commit that
  * adds its file (villageHouses.test.mjs checks that every listed file is there and stands in properly): a missing file
  * would still leave the generated house standing, but every load would fetch it for nothing. Each is named by its
@@ -78,6 +78,13 @@ export const VILLAGE_HOUSES: readonly (readonly [name: string, reach: number])[]
   ['vh_band_arches', 350], // x 228.0, z -990.0: an old red brick house, arches and bands of yellow brick, a white cornice on brackets
   ['vh_timber_box', 350], // x 237.0, z -989.0: a near-black brick house with a box of timber slats over its garage
   ['vh_brown_cube', 350], // x 249.0, z -988.0: a flat-roofed house of dark brown brick in two blocks, the lower one set back
+  ['vh_carport_hip', 350], // x -150.0, z -1031.0: an old pink brick house under a hipped roof, a timber carport beside it, by the football ground (tools/village_houses_b18.py)
+  ['vh_cornice_pink', 350], // x -99.0, z -1032.0: an old pale pink brick house with a white cornice on dentils and grey stone round its openings
+  ['vh_solar_pair', 350], // x -129.0, z -1145.0: a new pair under one roof with solar panels, one half red brick, the other grey with a tall strip of glass
+  ['vh_new_row', 350], // x -197.0, z -996.0: a new row of three, the middle of pale beige brick, the ends with white rendered parts and garages under a low roof
+  ['vh_ribbon_box', 350], // x -101.0, z -1037.0: a modern house beside the cornice house, near-black brick below, pale grey above with a band of windows, a steep roof behind (tools/village_houses_b19.py)
+  ['vh_black_clad', 350], // x -102.8, z -1079.7: a new house in black boards, an upper floor of dark brown long bricks, a roof of solar panels
+  ['vh_farm_pair', 350], // x -108.0, z -1133.0: a new pair on the corner, one half old red brick in the farmhouse style, the other pale grey with wide windows
   ['kapellenhoek_home', 350], // x 616.5, z -352.6: home 4, the brick house on Kapellenhoek (tools/kapellenhoek_home.py, world/walkIn.ts)
   ['fb_stables_1255', 350], // x 1254.8, z -569.5: a cow stable of three halls with an open bay (tools/farm_buildings.py)
   ['fb_shed_31', 350], // x 30.5, z -956.4: a long machine shed with an open bay
