@@ -274,6 +274,79 @@ export class SunShadow {
     if (this.farReach > 0) this.uniforms.liveMatrix.value.copy(this.farMatrix);
   }
 
+  /**
+   * Before play (main.ts, the start's warm-up behind the start screen): both maps drawn once over the whole village
+   * (`half` metres round the house) from the day's sun, so every caster's depth shader is built and, on Windows (ANGLE
+   * on Direct3D), finished for its vertex layout. Without it, a thing first coming into a map in play (the day's low
+   * sun's map reaches further along the ground than the photo's 48 degrees: hedges, a street model's foliage, the bikes,
+   * the Christmas fir in the first seconds) held a frame for up to two seconds while the browser's graphics process
+   * built its shader. The maps are set back and drawn as usual on the next frame.
+   */
+  warm(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera, half = 1500): void {
+    if (!renderer.shadowMap.enabled || !this.sun.castShadow) return;
+    const dir = new THREE.Vector3().subVectors(this.sun.position, this.sun.target.position);
+    if (dir.lengthSq() < 1e-8) return;
+    dir.normalize();
+    const lights = [this.sun, this.far];
+    const kept = lights.map((l) => {
+      const c = l.shadow.camera;
+      return { c: [c.left, c.right, c.top, c.bottom, c.near, c.far], at: l.position.clone(), to: l.target.position.clone() };
+    });
+    for (const l of lights) {
+      const c = l.shadow.camera;
+      c.left = c.bottom = -half;
+      c.right = c.top = half;
+      c.near = 1;
+      c.far = 4 * half;
+      c.updateProjectionMatrix();
+      l.target.position.copy(this.home);
+      l.position.copy(this.home).addScaledVector(dir, 2 * half);
+      l.target.updateMatrixWorld();
+      l.updateMatrixWorld();
+      l.shadow.needsUpdate = true;
+    }
+    // What is hidden now and shown later by distance (the near detail, a street model within its band, the season's
+    // things) is drawn too: shown for this draw only, every visibility put back after.
+    const shown = new Map<THREE.Object3D, boolean>();
+    scene.traverse((o) => {
+      if (!(o as THREE.Mesh).isMesh || !o.castShadow) return;
+      for (let p: THREE.Object3D | null = o; p && p !== scene; p = p.parent) {
+        if (!shown.has(p)) shown.set(p, p.visible);
+        p.visible = true;
+      }
+    });
+    // Drawn by a render of the scene (three draws the shadow maps only inside one), into a texture of one pixel, through
+    // a camera on the player's layers that sees nothing but the empty sky: only the maps are drawn in earnest.
+    const look = new THREE.PerspectiveCamera(1, 1, 0.1, 0.2);
+    look.layers.mask = camera.layers.mask;
+    look.position.set(this.home.x, this.home.y + 5000, this.home.z);
+    look.lookAt(this.home.x, this.home.y + 6000, this.home.z);
+    look.updateMatrixWorld();
+    const into = new THREE.WebGLRenderTarget(1, 1);
+    const before = renderer.getRenderTarget();
+    const map = renderer.shadowMap;
+    map.needsUpdate = true;
+    try {
+      renderer.setRenderTarget(into);
+      renderer.render(scene, look);
+    } finally {
+      renderer.setRenderTarget(before);
+      into.dispose();
+      for (const [o, v] of shown) o.visible = v;
+      lights.forEach((l, i) => {
+        const c = l.shadow.camera;
+        [c.left, c.right, c.top, c.bottom, c.near, c.far] = kept[i].c;
+        c.updateProjectionMatrix();
+        l.position.copy(kept[i].at);
+        l.target.position.copy(kept[i].to);
+        l.target.updateMatrixWorld();
+        l.updateMatrixWorld();
+        l.shadow.needsUpdate = true; // drawn again as usual
+      });
+      map.needsUpdate = true;
+    }
+  }
+
   /** `p`: a map's middle `ahead` of its reach before the eye (in the map), by whole texels along its rows and columns. */
   private place(p: THREE.Vector3, eye: THREE.Vector3, ahead: number, reach: number, texel: number): void {
     const across = Math.hypot(this.fwd.dot(this.x), this.fwd.dot(this.y));
