@@ -199,6 +199,8 @@ export interface DuskFollower {
    * True when it took a step or holds work half done: the followers after it get no `free` frame then.
    */
   step(wanted: boolean, dir: THREE.Vector3, low: number, free: boolean, sources: () => DuskSource[], near: THREE.Vector3 | null): boolean;
+  /** Whether it holds a picture half made (it then steps first, so it finishes before another starts one). */
+  holding(): boolean;
 }
 export const duskFollowers = new Set<DuskFollower>();
 
@@ -250,8 +252,10 @@ export class DuskShade {
     const dropped = this.groundStep(wanted, dir, first);
     if (duskFollowers.size) {
       const near = first[0] ? this.sheets.get(first[0])?.src.centre ?? null : null;
-      let free = !this.worked; // one maker's step a frame, and one picture half made at a time
-      for (const f of duskFollowers) if (f.step(wanted && dir.lengthSq() >= 0.5, dir, this.low, free, this.sources, near)) free = false;
+      // One maker's step a frame, and one picture half made at a time: the one holding one first.
+      let free = !this.worked;
+      const order = [...duskFollowers].sort((a, b) => Number(b.holding()) - Number(a.holding()));
+      for (const f of order) if (f.step(wanted && dir.lengthSq() >= 0.5, dir, this.low, free, this.sources, near)) free = false;
     }
     return dropped;
   }

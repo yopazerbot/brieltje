@@ -25,7 +25,8 @@ import { CORNERS, CROWN, FADE_S, FLAT, FLAT_CAM, KEEP_MS, REPEATED, crownUniform
  * Memory: one byte a texel and its smaller copies: about 9 MB for all pages on a computer, about 2.5 MB on a phone (its
  * pages are half size already); while a picture is made, for a second or two, its depth image (at most 9 MB, 3 on a
  * phone) and a working copy of the page (2 MB at most). Freed two minutes after a dusk, as the ground's. Made from a
- * cold start in about 8 s after the ground's, no step above about 1.5 ms of processor or chip time on this PC.
+ * cold start in about 8 s after the ground's. The first step of each picture (its depth image and cameras set up) took
+ * 10 to 24 ms of processor time on this PC (measured in review, 3 Dec 2026); the steps after it about 1.5 ms at most.
  */
 
 /** Processor time the depth image's meshes may take a frame (ms), as the ground's (duskShade.ts). */
@@ -211,6 +212,12 @@ export class WallDusk implements DuskFollower {
     return p;
   }
 
+  /** Whether a picture is half made (duskShade.ts lets it step first). */
+  holding(): boolean {
+    for (const p of this.pages.values()) if (p.job) return true;
+    return false;
+  }
+
   /** Each frame (duskShade.ts): true when it took a step or holds a picture half made, so no other maker starts one. */
   step(wanted: boolean, dir: THREE.Vector3, low: number, free: boolean, sources: () => DuskSource[], near: THREE.Vector3 | null): boolean {
     const now = performance.now();
@@ -237,7 +244,7 @@ export class WallDusk implements DuskFollower {
       return false;
     }
     this.wantedAt = now;
-    if (!free) return [...this.pages.values()].some((p) => p.job);
+    if (!free) return this.holding();
     const t0 = performance.now();
     let working: Page | undefined;
     for (const p of this.pages.values()) if (p.job) working = p;
@@ -590,6 +597,7 @@ export const noonSun = { day: new THREE.Vector3(), photo: new THREE.Vector3() };
  */
 export const wallNoon = new WallDusk();
 duskFollowers.add({
+  holding: () => wallNoon.holding(),
   step: (_wanted, _dir, _low, free, sources, near) =>
     wallNoon.step(
       noonSun.day.lengthSq() > 0.5 && noonSun.photo.lengthSq() > 0.5 && offThePhotosSun(noonSun.day.angleTo(noonSun.photo)),
