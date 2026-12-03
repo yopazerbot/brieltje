@@ -190,20 +190,50 @@ export class WallDusk implements DuskFollower {
   }
 
   /**
-   * The pictures' shaders compiled before play (main.ts, with the start's warm-up behind the start screen): the depth
-   * image's for each kind of mesh in the scene, the page's and the margin's. Compiled on their first use instead (the
-   * pictures for the day's noon sun are made as play begins), the browser's graphics process built them while the
-   * game waited for it: a frame of up to 2.4 s on a phone (measured in a desktop Chromium acting as one). Both makers
-   * (wallDusk, wallNoon) draw with the same shaders, so this warms the dusk pictures' too.
+   * The pictures' shaders made ready before play (main.ts, with the start's warm-up behind the start screen). Made on
+   * their first use instead (the pictures for the day's noon sun are made as play begins), the browser's graphics
+   * process built them while the game waited for it: a frame of up to 2.4 s on a phone (a desktop Chromium acting as
+   * one). Compiling them is not enough: on Windows (ANGLE on Direct3D) a program's shaders are finished at its first
+   * draw, for each kind of texture it draws into and each layout of the vertex data it reads. So each pass is compiled
+   * (in the background where the browser can), then drawn once into a tiny texture of the same kind: the depth image's
+   * for each kind and layout of mesh in the scene, the page's for each layout of the pages' surfaces, the margin's with
+   * its smaller copies; three vertices each. Both makers (wallDusk, wallNoon) draw with the same shaders, so this
+   * readies the dusk pictures' too.
    */
-  warm(renderer: THREE.WebGLRenderer, scene: THREE.Scene): Promise<unknown> {
+  async warm(renderer: THREE.WebGLRenderer, scene: THREE.Scene): Promise<void> {
     const meshes: THREE.Mesh[] = [];
     scene.traverseVisible((o) => {
       if ((o as THREE.Mesh).isMesh) meshes.push(o as THREE.Mesh);
     });
-    let page: THREE.Mesh | undefined;
-    for (const p of this.pages.values()) page ??= p.meshes.find((m) => (m.geometry as THREE.BufferGeometry).attributes.uv1);
-    return compileJob(renderer, kindsOf(meshes), page?.geometry ?? CORNERS, this.proxy, this.marginPass(), warmTarget, warmTarget, warmTarget);
+    const pageMeshes: THREE.Mesh[] = [];
+    for (const p of this.pages.values()) for (const m of p.meshes) if ((m.geometry as THREE.BufferGeometry).attributes.uv1) pageMeshes.push(m);
+    const margin = this.marginPass();
+    await compileJob(renderer, kindsOf(meshes), pageMeshes[0]?.geometry ?? CORNERS, this.proxy, margin, warmTarget, warmTarget, warmTarget);
+    const depth = new THREE.WebGLRenderTarget(4, 4, {
+      format: THREE.RedFormat, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, generateMipmaps: false,
+      depthTexture: new THREE.DepthTexture(4, 4, THREE.UnsignedShortType),
+    });
+    const raw = new THREE.WebGLRenderTarget(4, 4, { format: THREE.RGFormat, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, generateMipmaps: false, depthBuffer: false });
+    const out = new THREE.WebGLRenderTarget(4, 4, { format: THREE.RedFormat, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: true, depthBuffer: false });
+    const before = renderer.getRenderTarget();
+    try {
+      renderer.setRenderTarget(depth);
+      for (const m of byLayout(meshes, ['position'])) drawThree(renderer, m, REPEATED);
+      renderer.setRenderTarget(raw);
+      for (const m of byLayout(pageMeshes, ['position', 'normal', 'uv1'])) {
+        this.proxy.geometry = m.geometry;
+        drawThree(renderer, this.proxy, null);
+      }
+      renderer.setRenderTarget(out);
+      this.margin!.render(renderer);
+      renderer.setRenderTarget(before); // the smaller copies are made as it is left
+    } finally {
+      renderer.setRenderTarget(before);
+      depth.depthTexture?.dispose();
+      depth.dispose();
+      raw.dispose();
+      out.dispose();
+    }
   }
 
   /** A light page's uniforms (bakedLight.ts reads them in its materials). */
@@ -574,6 +604,66 @@ function kindsOf(meshes: THREE.Mesh[]): THREE.Mesh[] {
     if (!kinds.has(key)) kinds.set(key, m);
   }
   return [...kinds.values()];
+}
+
+/** The kind of a mesh as a program sees it, and the layout of the vertex data `names` (its format, as Direct3D reads it). */
+function layoutOf(m: THREE.Mesh, names: string[]): string {
+  const i = m as THREE.InstancedMesh;
+  const g = m.geometry as THREE.BufferGeometry;
+  const parts = [`${!!i.isInstancedMesh}|${!!i.instanceColor}|${!!(m as THREE.SkinnedMesh).isSkinnedMesh}|${g.morphAttributes.position?.length ?? 0}|${!!(m as THREE.BatchedMesh).isBatchedMesh}`];
+  for (const n of names) {
+    const a = g.attributes[n] as (THREE.BufferAttribute | THREE.InterleavedBufferAttribute) | undefined;
+    if (!a) parts.push(`${n}:-`);
+    else if ((a as THREE.InterleavedBufferAttribute).isInterleavedBufferAttribute) {
+      const b = a as THREE.InterleavedBufferAttribute;
+      parts.push(`${n}:${b.itemSize}:${b.data.array.constructor.name}:${b.normalized}:${b.data.stride}/${b.offset}`);
+    } else parts.push(`${n}:${a.itemSize}:${(a as THREE.BufferAttribute).array.constructor.name}:${a.normalized}`);
+  }
+  return parts.join('|');
+}
+
+/** One mesh of each kind and layout (layoutOf). */
+function byLayout(meshes: THREE.Mesh[], names: string[]): THREE.Mesh[] {
+  const one = new Map<string, THREE.Mesh>();
+  for (const m of meshes) {
+    const k = layoutOf(m, names);
+    if (!one.has(k)) one.set(k, m);
+  }
+  return [...one.values()];
+}
+
+/**
+ * `m` drawn with `material` (null: its own), only its first three vertices and one instance, uncut by the camera: so
+ * the graphics process finishes the program for this kind of mesh, layout and texture. A plain or instanced mesh is
+ * drawn as a stand-in sharing its geometry; a skinned or batched one as it is.
+ */
+function drawThree(renderer: THREE.WebGLRenderer, m: THREE.Mesh, material: THREE.Material | null): void {
+  const g = m.geometry as THREE.BufferGeometry;
+  const range = { start: g.drawRange.start, count: g.drawRange.count };
+  const i = m as THREE.InstancedMesh;
+  const special = !!(m as THREE.SkinnedMesh).isSkinnedMesh || !!(m as THREE.BatchedMesh).isBatchedMesh;
+  if ((m as THREE.BatchedMesh).isBatchedMesh) return; // none in the game; compiled above only
+  let obj: THREE.Mesh = m;
+  const own = m.material;
+  const culled = m.frustumCulled;
+  if (!special && material) {
+    if (i.isInstancedMesh) {
+      const im = new THREE.InstancedMesh(g, material, 1);
+      if (i.instanceColor) im.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(3), 3);
+      obj = im;
+    } else obj = new THREE.Mesh(g, material);
+  } else if (material) m.material = material;
+  obj.frustumCulled = false;
+  g.setDrawRange(0, 3);
+  try {
+    renderer.render(obj, FLAT_CAM);
+  } finally {
+    g.setDrawRange(range.start, range.count);
+    if (obj === m) {
+      m.material = own;
+      m.frustumCulled = culled;
+    } else (obj as THREE.InstancedMesh).dispose?.();
+  }
 }
 
 /** A small texture to compile into before play: a program only knows whether it draws into one, not which. */
