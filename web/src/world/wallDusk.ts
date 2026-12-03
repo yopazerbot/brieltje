@@ -585,14 +585,16 @@ duskFollowers.add(wallDusk);
 /**
  * The day's noon sun (world/environment.ts: as high as it stands over Smetlede that day) against the photo's, whose
  * height the bakes' own sight of the sun was made for (48 degrees). Set by world/weather.ts once the sky is in.
+ * `playing`: play has begun (main.ts); the pictures wait for it, so the start loads as fast as without them.
  */
-export const noonSun = { day: new THREE.Vector3(), photo: new THREE.Vector3() };
+export const noonSun = { day: new THREE.Vector3(), photo: new THREE.Vector3(), playing: false };
 
 /**
  * The same pictures for the day's noon sun (the sunny day's, and the moon's at night), when it stands more than half a
- * degree from the photo's: made once at the start, after the ground's and taking turns with the dusk pictures (one
- * picture half made at a time), and kept; the baked walls read it in place of
- * their bake's own noon shadow (bakedLight.ts), the dusk picture blending in over it as the sun goes down. Its own
+ * degree from the photo's: made once play has begun (until then, and while it is made, the walls keep their bake's
+ * own noon shadow; made during the start it held play back by 2 to 7 seconds on a phone), taking turns with the dusk
+ * pictures (one picture half made at a time), and kept; once made it fades in (FADE_S) and the baked walls read it in
+ * place of their bake's own noon shadow (bakedLight.ts), the dusk picture blending in over it as the sun goes down. Its own
  * memory as the dusk pictures' (about 9 MB on a computer, 2.5 on a phone), for as long as the game runs.
  */
 export const wallNoon = new WallDusk();
@@ -600,7 +602,7 @@ duskFollowers.add({
   holding: () => wallNoon.holding(),
   step: (_wanted, _dir, _low, free, sources, near) =>
     wallNoon.step(
-      noonSun.day.lengthSq() > 0.5 && noonSun.photo.lengthSq() > 0.5 && offThePhotosSun(noonSun.day.angleTo(noonSun.photo)),
+      noonSun.playing && noonSun.day.lengthSq() > 0.5 && noonSun.photo.lengthSq() > 0.5 && offThePhotosSun(noonSun.day.angleTo(noonSun.photo)),
       noonSun.day, 1, free, sources, near,
     ), // shown whole once made (fading in), dusk's over it
 });

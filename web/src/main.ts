@@ -142,6 +142,7 @@ import { addDiag, startDiag } from './ui/diag';
 import { IndoorLight } from './world/indoorLight';
 import { gunIndoors } from './world/gunSurface';
 import { Weather } from './world/weather';
+import { noonSun } from './world/wallDusk';
 import { wind } from './world/wind';
 import { Torch } from './world/torch';
 import { warmPasses } from './world/warmShaders';
@@ -4614,6 +4615,7 @@ void playing.then(() => {
 });
 void playing.then(() => {
   playBegins(); // what is left of getting ready goes on a little a frame (src/startWarm.ts)
+  noonSun.playing = true; // the baked walls' shadows for the day's sun are made from now (world/wallDusk.ts wallNoon)
   warm.hold(null);
   sound.setWorld(true); // the world is heard from now on, not behind the start screen (src/sound.ts)
   // Your guns from the start: all four in Action and Paintball (together the server's 'weapons' on joining).
