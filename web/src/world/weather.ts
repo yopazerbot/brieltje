@@ -7,6 +7,7 @@ import { bakeMood, setBakeSkySun } from './bakedLight';
 import type { World } from './collision';
 import { CoverMap, type CoverCrown } from './coverMap';
 import { environment, LIGHT_WIDTH, loadSky, type SkyLook } from './environment';
+import { blendProduct } from './blendLight';
 import { duskSunHeight } from './season';
 import { groundSun } from './groundShade';
 import type { IndoorLight } from './indoorLight';
@@ -252,6 +253,8 @@ export class Weather {
   private tmp: Look = blendLook(look('sunny', { ...LOOKS.sunny }, ['#fff', '#fff', '#fff', '#fff']), LOOKS.sunny, LOOKS.sunny, 0);
   private coverMap: CoverMap | null = null;
   private haze = new THREE.Color();
+  /** The hemisphere's colours times strength of the second mood, for blending them as one (blendLight.ts) */
+  private hemiB = new THREE.Color();
   private hazeB = new THREE.Color();
   private shadowOn = true;
   /** The light on open ground now, as a luminance: the sun's (or the moon's), the hemisphere's and the sky photo's (for the lamps' pools) */
@@ -513,7 +516,16 @@ export class Weather {
       p.k,
     );
     const lit = p.k < 0.5 ? sa : sb;
-    const light = sa.irradiance * la.skyGain + (sb.irradiance * lb.skyGain - sa.irradiance * la.skyGain) * p.k;
+    // Each of these is a product of a mood's numbers, blended as one (world/blendLight.ts): blended apart and multiplied
+    // after, it peaked in the middle of a blend (night to sunny: the street 1.74 times its end, a milky dawn).
+    const light = blendProduct([sa.irradiance, la.skyGain], [sb.irradiance, lb.skyGain], p.k);
+    // The sky's light outdoors, its `fill` in it.
+    const lightOut = blendProduct([sa.irradiance, la.skyGain, la.fill], [sb.irradiance, lb.skyGain, lb.fill], p.k);
+    // The hemisphere: its colours times its strength, as a colour of the blended strength.
+    if (l.hemi > 0) {
+      l.hemiSky.copy(la.hemiSky).multiplyScalar(la.hemi).lerp(this.hemiB.copy(lb.hemiSky).multiplyScalar(lb.hemi), p.k).multiplyScalar(1 / l.hemi);
+      l.hemiGround.copy(la.hemiGround).multiplyScalar(la.hemi).lerp(this.hemiB.copy(lb.hemiGround).multiplyScalar(lb.hemi), p.k).multiplyScalar(1 / l.hemi);
+    }
     // The whole photo's light, its sun or moon in it, for the bakes (world/bakedLight.ts), made under the sunny one.
     const whole = (s: SkyLook, m: Look) => (s.irradiance + s.sun) * m.skyGain;
     const bakeLight = whole(sa, la) + (whole(sb, lb) - whole(sa, la)) * p.k;
@@ -541,7 +553,7 @@ export class Weather {
     groundSun.low = l.sunLow; // the ground's baked shadows from noon's to dusk's as far (world/groundShade.ts)
     // The light on open ground (outside: the hemisphere at 0.9 of its strength, the sky photo at 0.9 times `fill`; world/indoorLight.ts).
     const lum = (c: THREE.Color) => 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
-    const fill = 0.9 * l.hemi * lum(l.hemiSky) + 0.9 * Math.PI * light * l.fill;
+    const fill = 0.9 * l.hemi * lum(l.hemiSky) + 0.9 * Math.PI * lightOut;
     this.groundFill = l.sun * lum(l.sunColor) * Math.max(this.sunDir.y, 0) + fill;
     // The figures' soft shadows (world/figureShadows.ts): as dark as the light a shadow takes away on open ground.
     setFigureSun(this.sunDir, this.groundFill > 0 ? (this.groundFill - fill) / this.groundFill : 0);
@@ -553,7 +565,7 @@ export class Weather {
       this.sun.shadow.autoUpdate = on;
       if (on) this.sun.shadow.needsUpdate = true;
     }
-    this.indoorLight.setOutside(l.hemiSky, l.hemiGround, l.hemi, light / lit.irradiance, l.inside, l.fill, light > 0 ? (light + (bakeLight - light) * INSIDE_SUN) / light : 1);
+    this.indoorLight.setOutside(l.hemiSky, l.hemiGround, l.hemi, light / lit.irradiance, l.inside, light > 0 ? lightOut / light : l.fill, light > 0 ? (light + (bakeLight - light) * INSIDE_SUN) / light : 1);
     // The bakes' copy of the photo's sun (world/bakedLight.ts): none while a real-time sun or moon shines (`share` 1),
     // all under clouds; each mood's own, blended as the moods are, so a change of weather has no step.
     const shareOf = (m: Look) => Math.min(1, m.sun / 0.4);
@@ -564,7 +576,13 @@ export class Weather {
     // now (none in the sun: the painted copies; all under clouds: the whole photos, as tuned), and the contrast round a
     // typical wall's light.
     const sunnyHeld = bake.irradiance + bake.sun * held;
-    bakeMood.value.x = ((light + (bakeLight - light) * held) / sunnyHeld) * l.bakeFill * l.fill;
+    // Each mood's whole scale (its sky's light against the sunny sky's, times bakeFill and fill), then blended.
+    const scaleOf = (s: SkyLook, m: Look) => {
+      const h = 1 - shareOf(m);
+      const lm = s.irradiance * m.skyGain;
+      return ((lm + (whole(s, m) - lm) * h) / (bake.irradiance + bake.sun * h)) * m.bakeFill * m.fill;
+    };
+    bakeMood.value.x = blendProduct([scaleOf(sa, la)], [scaleOf(sb, lb)], p.k);
     bakeMood.value.y = l.contrast;
     bakeMood.value.z = Math.PI * sunnyHeld * 0.7;
   }
