@@ -40,6 +40,8 @@ export interface SkyLook {
    * light carries instead (0 for a photo without a sun spot). The bakes still hold it (world/bakedLight.ts).
    */
   sun: number;
+  /** The sky's colour just outside the painted-out sun (black for a photo without a sun spot), for world/sky.ts */
+  ring: THREE.Color;
 }
 
 /** Luminance above which a pixel of a sky photo is its sun or moon, not sky (the photos' brightest clouds are about 20). */
@@ -143,9 +145,10 @@ export async function loadSky(renderer: THREE.WebGLRenderer, url: string, wanted
   const { data: lit, width: lw, height: lh } = source.image as { data: Float32Array; width: number; height: number };
   const full = irradianceOf(lit, lw, lh);
   let irradiance = full;
+  const ring = new THREE.Color(0, 0, 0);
   if (best > SUN_SPOT) {
     if (source === hdr) source = like(hdr, data.slice(), w, h);
-    paintOutSun((source.image as { data: Float32Array }).data, lw, lh, photoSun);
+    paintOutSun((source.image as { data: Float32Array }).data, lw, lh, photoSun, ring);
     irradiance = irradianceOf((source.image as { data: Float32Array }).data, lw, lh);
   }
   for (const t of new Set([hdr, source])) {
@@ -163,7 +166,7 @@ export async function loadSky(renderer: THREE.WebGLRenderer, url: string, wanted
   // A phone: once the chip has the photo, its copy beside it goes (16 MB for the sunny sky). Nothing draws it into the
   // texture again: the sky only switches between photos already uploaded; its size (`image.width`) stays known.
   if (PHONE) hdr.onUpdate = () => ((hdr.image as { data: ArrayBufferView | null }).data = null);
-  return { photo: hdr, env, turn, bright, haze, irradiance, sun: full - irradiance };
+  return { photo: hdr, env, turn, bright, haze, irradiance, sun: full - irradiance, ring };
 }
 
 /** The light onto an upward-facing surface: each row of the upper half by its height's cosine and its share of the sphere. */
@@ -189,7 +192,7 @@ function irradianceOf(data: Float32Array, w: number, h: number): number {
  * shadowed, and the sky's light no longer holds a second, unshadowed one (about two thirds of all its light onto the
  * ground in the sunny photo). In place; only the rows round the sun are looked at, a few milliseconds.
  */
-function paintOutSun(data: Float32Array, w: number, h: number, sun: THREE.Vector3): void {
+function paintOutSun(data: Float32Array, w: number, h: number, sun: THREE.Vector3, ringColour: THREE.Color): void {
   const sunLat = Math.asin(Math.max(-1, Math.min(1, sun.y)));
   const ring = SUN_OUT + (4 * Math.PI) / 180;
   const row = (lat: number) => Math.max(0, Math.min(h - 1, Math.floor((0.5 - lat / Math.PI) * h)));
@@ -217,6 +220,7 @@ function paintOutSun(data: Float32Array, w: number, h: number, sun: THREE.Vector
   }
   if (n <= 0) return;
   for (let c = 0; c < 3; c++) mean[c] /= n;
+  ringColour.setRGB(mean[0], mean[1], mean[2]);
   for (let y = y0; y <= y1; y++) {
     for (let x = 0; x < w; x++) {
       const d = dot(x, y);

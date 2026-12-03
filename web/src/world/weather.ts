@@ -500,11 +500,14 @@ export class Weather {
     const sunny = environment.sunny!;
     // The sky seen: the two photos crossfading. Its light: one at a time, the second's from halfway, its strength
     // that of the blend (so the swap is a change of colour and direction at most, not of brightness).
+    // The sunny photo's sun drawn where the sun is now (world/sky.ts), when that is off the photo's own.
+    const moved = (s: SkyLook) => s === sunny && this.sunDir.lengthSq() > 0.5 && this.sunDir.angleTo(sunny.bright) > 0.009;
     environment.sky?.show(
-      { photo: sa.photo, turn: sa.turn, sunDir: sa.bright, gain: la.skyGain },
-      { photo: sb.photo, turn: sb.turn, sunDir: sb.bright, gain: lb.skyGain },
+      { photo: sa.photo, turn: sa.turn, sunDir: sa.bright, gain: la.skyGain, moved: moved(sa), ring: sa.ring },
+      { photo: sb.photo, turn: sb.turn, sunDir: sb.bright, gain: lb.skyGain, moved: moved(sb), ring: sb.ring },
       p.k,
     );
+    if (this.sunDir.lengthSq() > 0.5) environment.sky?.setDaySun(this.sunDir, sunny.bright);
     const lit = p.k < 0.5 ? sa : sb;
     const light = sa.irradiance * la.skyGain + (sb.irradiance * lb.skyGain - sa.irradiance * la.skyGain) * p.k;
     // The whole photo's light, its sun or moon in it, for the bakes (world/bakedLight.ts), made under the sunny one.
