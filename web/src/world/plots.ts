@@ -1,5 +1,6 @@
 import type { Opening, Prism } from './houseData';
 import { BlockGrid, inside, isBrick, stable } from './houseKeys';
+import { PANEL_TOP } from './panelFences';
 import { ARENAS } from '../../shared/arenas.mjs';
 import { END_GARDEN, HOMES } from '../../shared/homes.mjs';
 import { PORTALS } from '../../shared/portals.mjs';
@@ -90,8 +91,14 @@ const FRONT_BEND = 0.04;
 /** A wall's piers at most this far apart (m), and the mesh fence's posts. */
 const PIER_EVERY = 6;
 const MESH_POST = 2.5;
+/**
+ * Concrete panel fences (`panels`): a sample this near one of their lines (m) is one, whatever house stands behind it;
+ * their posts this far apart (m), the panels this high (m) and the posts a hand higher.
+ */
+const PANEL_NEAR = 1.5;
+const PANEL_POST = 2;
 
-export type FrontKind = 'hedge' | 'wall' | 'mesh';
+export type FrontKind = 'hedge' | 'wall' | 'mesh' | 'panel';
 /** The kind of boundary a house's front garden has, by its key (null: open). */
 export function frontKind(key: number): FrontKind | null {
   const h = stable(key, 91);
@@ -141,6 +148,12 @@ export interface PlotInput {
    * doors. A front garden's boundary may stand before these, their doors' ways out kept open as the village's.
    */
   modelHouses?: { ring: [number, number][]; key: number; doors: Opening[] }[];
+  /**
+   * Where Street View shows concrete panel fences along a street (world/panelFences.ts): lines ax, az, bx, bz on the
+   * boundaries' line. Free samples near one are a panel fence, with or without a garden behind (a lane between gardens'
+   * side fences); every other rule of the front gardens holds (doors, places, walk-in homes).
+   */
+  panels?: [number, number, number, number][];
   /**
    * No boundary within each circle (x, z, radius m): the Zombies places and the game fields the server plays out on its
    * own grid of the village, the portals' pads, their spots to step out and park, the places' parking spots.
@@ -768,6 +781,9 @@ function* frontSteps(input: PlotInput, k: Known, slice: number): Generator<void,
     return true;
   };
 
+  /** The panel fence whose line runs within PANEL_NEAR of (x, z): its index, or -1. */
+  const panelAt = (x: number, z: number) => (input.panels ?? []).findIndex(([ax, az, bx, bz]) => toRing([[ax, az], [bx, bz]], x, z) < PANEL_NEAR);
+
   const lines: Plots['lines'] = [];
   const houseBrick = new Map<number, string>();
   let done = 0;
@@ -813,6 +829,8 @@ function* frontSteps(input: PlotInput, k: Known, slice: number): Generator<void,
       const usable = (q: (typeof samples)[number]) => q.ok && q.house !== 'stopped';
       const houseOf = (q: (typeof samples)[number]) => (q.house === 'stopped' ? null : q.house);
       const owner = samples.map(houseOf);
+      // On a panel fence's line: that fence, with a key of its own (negative: no house's).
+      const panelOf = samples.map((q) => (q.ok ? panelAt(q.at[0], q.at[1]) : -1));
       for (let i = 0; i < samples.length; i++) {
         if (!usable(samples[i]) || samples[i].house) continue;
         // The nearest house each way, over free samples only.
@@ -832,9 +850,10 @@ function* frontSteps(input: PlotInput, k: Known, slice: number): Generator<void,
         if (a && da <= db) owner[i] = a;
         else if (b) owner[i] = b;
       }
+      panelOf.forEach((k, i) => k >= 0 && (owner[i] = { key: -1 - k, m: '' }));
       let run: { key: number; m: string; pts: [number, number][] } | null = null;
       const close = () => {
-        const kind = run && frontKind(run.key);
+        const kind = run && (run.key < 0 ? 'panel' : frontKind(run.key));
         if (run && kind && (run.pts.length - 1) * FRONT_STEP >= FRONT_MIN) {
           lines.push({ kind, key: run.key, pts: run.pts });
           if (!houseBrick.has(run.key)) houseBrick.set(run.key, run.m);
@@ -918,6 +937,14 @@ function* frontSteps(input: PlotInput, k: Known, slice: number): Generator<void,
           const b: [number, number] = [p[0] + d[0] * 0.19, p[1] + d[1] * 0.19];
           fronts.push(brick(l.key, top + 0.3, slab(a, b, 0.19)));
           fronts.push(block('bluestone', top + 0.3, top + 0.36, slab(a, b, 0.22, 0.03)));
+        }
+      } else if (l.kind === 'panel') {
+        // Precast concrete: panels 5 cm thick slotted between posts 12 cm square, weathered grey (the poles' concrete).
+        for (const [a, b] of pieces) fronts.push(block('pole', -0.15, PANEL_TOP, slab(a, b, 0.025)));
+        for (const [p, d] of piersAlong(pts, PANEL_POST)) {
+          const a: [number, number] = [p[0] - d[0] * 0.06, p[1] - d[1] * 0.06];
+          const b: [number, number] = [p[0] + d[0] * 0.06, p[1] + d[1] * 0.06];
+          fronts.push(block('pole', -0.15, PANEL_TOP + 0.08, slab(a, b, 0.06)));
         }
       } else {
         const top = +(0.95 + 0.25 * h).toFixed(2);

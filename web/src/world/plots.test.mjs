@@ -11,6 +11,7 @@ registerHooks({
   },
 });
 const { plotCovers, frontKind, frontClear } = await import('./plots.ts');
+const { PANEL_FENCES } = await import('./panelFences.ts');
 const { BlockGrid, Houses, inside } = await import('./houseKeys.ts');
 const { makeTerrain } = await import('../../shared/terrain.mjs');
 
@@ -52,6 +53,7 @@ const inputs = {
     models: (village.landmarks ?? []).map((l) => l.p),
     walkways: villagerWays(read('../data/villagers.json')),
     ...frontClear(read('../../shared/places.json').places),
+    panels: PANEL_FENCES,
     groundAt,
   },
 };
@@ -198,14 +200,15 @@ for (const [name, input] of Object.entries(inputs)) {
     // The page's own input (HOUSE_SETS) has fewer: none before our models, nor in the Zombies places.
     assert.ok(plots.lines.length >= 150 && plots.lines.length <= 900, `${plots.lines.length} boundaries`);
     assert.ok(metres >= 1000 && metres <= 8000, `${metres} m of boundaries`);
-    for (const kind of ['hedge', 'wall', 'mesh']) assert.ok(plots.lines.some((l) => l.kind === kind), `no ${kind}`);
+    for (const kind of ['hedge', 'wall', 'mesh', 'panel']) assert.ok(plots.lines.some((l) => l.kind === kind), `no ${kind}`);
     for (const l of plots.lines) {
-      assert.equal(l.kind, frontKind(l.key));
+      // A concrete panel fence has a key of its own (negative); a garden's boundary its house's kind.
+      assert.equal(l.kind, l.key < 0 ? 'panel' : frontKind(l.key));
       assert.ok(length(l.pts) >= 3 - 1e-9, `a boundary of ${length(l.pts).toFixed(1)} m at (${l.pts[0][0].toFixed(1)}, ${l.pts[0][1].toFixed(1)})`);
     }
     for (const f of plots.fronts) {
       assert.ok(f.d !== undefined && f.y1 > 0 && f.y1 <= 1.6, `a ${f.m} from ${f.y0} to ${f.y1}`);
-      assert.ok(['nb_hedge', 'fence', 'bluestone'].includes(f.m) || /^nb_(red|brown|yellow|white|grey|dark)$/.test(f.m), f.m);
+      assert.ok(['nb_hedge', 'fence', 'bluestone', 'pole'].includes(f.m) || /^nb_(red|brown|yellow|white|grey|dark)$/.test(f.m), f.m);
     }
     assert.ok(plots.posts.length > 0 && plots.posts.every(([, , h]) => h > 0.9 && h < 1.4));
   });

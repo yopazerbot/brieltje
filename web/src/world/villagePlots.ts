@@ -4,6 +4,7 @@ import FC from '../../shared/football.json';
 import PLACES from '../../shared/places.json';
 import type { Opening, Prism, Surroundings, VillageData } from './houseData';
 import { houseIndex } from './houseIndex';
+import { asPanel, PANEL_FENCES } from './panelFences';
 import { planSteps } from './housePlan';
 import { frontClear, plotSteps, type PlotInput } from './plots';
 import { streetRuns } from './roadDetail';
@@ -63,6 +64,8 @@ export const plotInputs: PlotInput[] = [];
  */
 export async function villagePlots(kept: VillageData, drawn: Surroundings, models: THREE.Object3D[], ground: number, between: () => Promise<unknown>): Promise<Prism[]> {
   const groundAt = (x: number, z: number) => ground + terrain.height(x, z);
+  // The data's garden fences where the streets run between concrete panel fences are those (world/panelFences.ts).
+  if (drawn.prisms) drawn.prisms = drawn.prisms.map(asPanel);
   const index = houseIndex(drawn, groundAt);
   const villagers = (await import('../data/villagers.json')).default as unknown as { walks: number[][]; bikes: number[][]; links: number[][] };
   // A crossing from one walk's point to another's: a way of two points.
@@ -109,6 +112,7 @@ export async function villagePlots(kept: VillageData, drawn: Surroundings, model
     walkways: [...villagers.walks, ...villagers.bikes, ...links],
     ...frontClear(PLACES.places),
     standIns: models.flatMap((m) => [...((m.userData.replaces as Ring[] | undefined) ?? []), ...((m.userData.outlines as Ring[] | undefined) ?? [])]),
+    panels: PANEL_FENCES,
     modelHouses: modelHouses(models, (await import('../data/modelDoors.json')).default.models as unknown as Record<string, Door[][]>, groundAt),
     openGround: [...(kept.landmarks ?? []).map((l) => l.p), ...models.flatMap((m) => (m.userData.clear as Ring[] | undefined) ?? [])],
     standing: models.flatMap((m) => [
