@@ -189,6 +189,23 @@ export class WallDusk implements DuskFollower {
     this.proxy.matrixAutoUpdate = false;
   }
 
+  /**
+   * The pictures' shaders compiled before play (main.ts, with the start's warm-up behind the start screen): the depth
+   * image's for each kind of mesh in the scene, the page's and the margin's. Compiled on their first use instead (the
+   * pictures for the day's noon sun are made as play begins), the browser's graphics process built them while the
+   * game waited for it: a frame of up to 2.4 s on a phone (measured in a desktop Chromium acting as one). Both makers
+   * (wallDusk, wallNoon) draw with the same shaders, so this warms the dusk pictures' too.
+   */
+  warm(renderer: THREE.WebGLRenderer, scene: THREE.Scene): Promise<unknown> {
+    const meshes: THREE.Mesh[] = [];
+    scene.traverseVisible((o) => {
+      if ((o as THREE.Mesh).isMesh) meshes.push(o as THREE.Mesh);
+    });
+    let page: THREE.Mesh | undefined;
+    for (const p of this.pages.values()) page ??= p.meshes.find((m) => (m.geometry as THREE.BufferGeometry).attributes.uv1);
+    return compileJob(renderer, kindsOf(meshes), page?.geometry ?? CORNERS, this.proxy, this.marginPass(), warmTarget, warmTarget, warmTarget);
+  }
+
   /** A light page's uniforms (bakedLight.ts reads them in its materials). */
   uniforms(light: THREE.Texture): DuskPageUniforms {
     return this.page(light).u;
@@ -375,40 +392,10 @@ export class WallDusk implements DuskFollower {
     return this.margin.material as THREE.ShaderMaterial;
   }
 
-  /** The job's shaders compiled in the background where the browser can (as duskShade.ts compile). */
+  /** The job's shaders compiled in the background where the browser can (as duskShade.ts compile); warm() did it before play. */
   private compile(renderer: THREE.WebGLRenderer, p: Page, job: Job): void {
     job.phase = 'compile';
-    const kinds = new Map<string, THREE.Mesh>();
-    for (const m of job.casters) {
-      const i = m as THREE.InstancedMesh;
-      const key = `${!!i.isInstancedMesh}|${!!i.instanceColor}|${!!(m as THREE.SkinnedMesh).isSkinnedMesh}|${!!m.morphTargetInfluences}|${!!(m as THREE.BatchedMesh).isBatchedMesh}`;
-      if (!kinds.has(key)) kinds.set(key, m);
-    }
-    const before = renderer.getRenderTarget();
-    const waits: Promise<unknown>[] = [];
-    try {
-      renderer.setRenderTarget(job.depth);
-      for (const m of kinds.values()) {
-        const own = m.material;
-        const shown = m.visible;
-        m.material = REPEATED;
-        m.visible = true;
-        try {
-          waits.push(renderer.compileAsync(m, job.cam));
-        } finally {
-          m.material = own;
-          m.visible = shown;
-        }
-      }
-      renderer.setRenderTarget(job.raw);
-      this.proxy.geometry = p.meshes[0].geometry;
-      waits.push(renderer.compileAsync(this.proxy, FLAT_CAM));
-      renderer.setRenderTarget(job.out);
-      waits.push(renderer.compileAsync(new THREE.Mesh(CORNERS, this.marginPass()), FLAT_CAM));
-    } finally {
-      renderer.setRenderTarget(before);
-    }
-    void Promise.all(waits).then(() => {
+    void compileJob(renderer, kindsOf(job.casters), p.meshes[0].geometry, this.proxy, this.marginPass(), job.depth, job.raw, job.out).then(() => {
       if (job.phase === 'compile') job.phase = 'depth';
     });
   }
@@ -576,6 +563,55 @@ function boxOf(meshes: THREE.Mesh[]): THREE.Box3 {
   const box = new THREE.Box3();
   for (const m of meshes) box.expandByObject(m);
   return box;
+}
+
+/** One mesh of each kind the depth image may draw (what a program depends on besides the material). */
+function kindsOf(meshes: THREE.Mesh[]): THREE.Mesh[] {
+  const kinds = new Map<string, THREE.Mesh>();
+  for (const m of meshes) {
+    const i = m as THREE.InstancedMesh;
+    const key = `${!!i.isInstancedMesh}|${!!i.instanceColor}|${!!(m as THREE.SkinnedMesh).isSkinnedMesh}|${!!m.morphTargetInfluences}|${!!(m as THREE.BatchedMesh).isBatchedMesh}`;
+    if (!kinds.has(key)) kinds.set(key, m);
+  }
+  return [...kinds.values()];
+}
+
+/** A small texture to compile into before play: a program only knows whether it draws into one, not which. */
+const warmTarget = new THREE.WebGLRenderTarget(1, 1);
+
+/**
+ * The shaders a picture draws with, compiled as each pass will draw: each mesh on its own, without the scene's lights
+ * (the depth image's draw hides everything else in the scene, the sun among them), the page's and the margin's too.
+ */
+function compileJob(
+  renderer: THREE.WebGLRenderer, kinds: THREE.Mesh[], pageGeometry: THREE.BufferGeometry, proxy: THREE.Mesh,
+  margin: THREE.ShaderMaterial, depth: THREE.WebGLRenderTarget, raw: THREE.WebGLRenderTarget, out: THREE.WebGLRenderTarget,
+): Promise<unknown> {
+  const before = renderer.getRenderTarget();
+  const waits: Promise<unknown>[] = [];
+  try {
+    renderer.setRenderTarget(depth);
+    for (const m of kinds) {
+      const own = m.material;
+      const shown = m.visible;
+      m.material = REPEATED;
+      m.visible = true;
+      try {
+        waits.push(renderer.compileAsync(m, FLAT_CAM));
+      } finally {
+        m.material = own;
+        m.visible = shown;
+      }
+    }
+    renderer.setRenderTarget(raw);
+    proxy.geometry = pageGeometry;
+    waits.push(renderer.compileAsync(proxy, FLAT_CAM));
+    renderer.setRenderTarget(out);
+    waits.push(renderer.compileAsync(new THREE.Mesh(CORNERS, margin), FLAT_CAM));
+  } finally {
+    renderer.setRenderTarget(before);
+  }
+  return Promise.all(waits).catch(() => undefined);
 }
 
 /** The maker of the walls' dusk pictures, following the ground's (duskShade.ts); first of the two, so it goes first. */

@@ -142,7 +142,7 @@ import { addDiag, startDiag } from './ui/diag';
 import { IndoorLight } from './world/indoorLight';
 import { gunIndoors } from './world/gunSurface';
 import { Weather } from './world/weather';
-import { noonSun } from './world/wallDusk';
+import { noonSun, wallNoon } from './world/wallDusk';
 import { wind } from './world/wind';
 import { Torch } from './world/torch';
 import { warmPasses } from './world/warmShaders';
@@ -375,7 +375,8 @@ async function getEverythingReady(at: Portal | null, zombiesStart: boolean): Pro
   // the rest has the limit. A village that fails says so (loadVillage), and play begins at the place without it.
   if (at?.village) await loadVillage().catch(() => undefined);
   helis.warm(true); // the helicopter's rotor blur and far copy are compiled too, and its instruments laid out (src/heliPilot.ts)
-  await Promise.race([precompile(scene), new Promise((r) => setTimeout(r, Math.max(0, until - performance.now())))]);
+  // The walls' shadow pictures' shaders too: the noon ones are made as play begins (world/wallDusk.ts warm).
+  await Promise.race([Promise.all([precompile(scene), wallNoon.warm(renderer, scene)]), new Promise((r) => setTimeout(r, Math.max(0, until - performance.now())))]);
   helis.warm(false);
   performance.mark('briel:warm');
   if (!menu.onStartScreen || performance.now() >= until) {
