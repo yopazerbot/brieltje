@@ -6,11 +6,13 @@
  * pixels across on a computer (as sharp as the sunny sky always was), 1024 on a phone or on Low (skyUrl), each the
  * same photo, so the same gain.
  *
- * `height`: the photo's sun (its brightest pixel), degrees over the horizon. `gain`: its light times this, so its own
- * sun would be as strong as the directional sun the light was tuned with (the 48-degree photo's, gain 1): each photo
- * keeps the sky against its sun as photographed (a clear sky dimmer against its sun, a veiled one lighter), and the
- * directional sun stays at the strength it was tuned to. Measured on the photos (the sun's light per unit of
- * cosine, before the cap at 60000): 1.509 in the 48-degree photo, 2.508, 1.144, 0.970 and 0.846 in the others.
+ * `height`: the photo's sun (its brightest pixel), degrees over the horizon. `light`: its sky's light onto open ground
+ * with its sun painted out (as world/environment.ts measures it, gain 1). `gain`: its light times this, so the sky
+ * lights the world about as the 48-degree photo the light was tuned with does (its `irradiance`, gain 1): the shade
+ * and the sky keep their tuned brightness against the directional sun, and a season's change of photo doesn't step.
+ * The clear 28-degree sky is far darker than the rest (0.15): at 2 it lights at 0.72 of the tuned photo, so its deep
+ * blue doesn't turn pale. (Matched instead by each photo's own sun, 26 Nov to 3 Dec 2026, the veiled summer and
+ * equinox skies came out near white with weak shadows, and the shade's light stepped threefold between seasons.)
  *
  * No graphics in here, so tests run it as is (sunnySkies.test.mjs).
  */
@@ -18,6 +20,7 @@ export interface SunnySky {
   /** web/public/env/<name>_2k.hdr and _1k.hdr */
   name: string;
   height: number;
+  light: number;
   gain: number;
 }
 
@@ -34,11 +37,11 @@ export const BAKE_SKY = {
 };
 
 export const SUNNY_SKIES: readonly SunnySky[] = [
-  { name: 'sunny19', height: 19.2, gain: 0.601 }, // qwantani_late_afternoon_puresky: clear, hazy at the horizon
-  { name: 'sunny28', height: 27.9, gain: 1.318 }, // qwantani_puresky: clear
-  { name: 'sunny38', height: 37.8, gain: 1.554 }, // kloofendal_38d_partly_cloudy_puresky: fleecy clouds
-  { name: 'sky', height: BAKE_SKY.height, gain: 1 }, // kloofendal_48d_partly_cloudy_puresky
-  { name: 'sunny58', height: 58.5, gain: 1.782 }, // kloppenheim_03_puresky: cirrus, a veiled sun
+  { name: 'sunny19', height: 19.2, light: 0.4012, gain: 1.02 }, // qwantani_late_afternoon_puresky: clear, hazy at the horizon
+  { name: 'sunny28', height: 27.9, light: 0.1479, gain: 2 }, // qwantani_puresky: clear
+  { name: 'sunny38', height: 37.8, light: 0.3847, gain: 1.07 }, // kloofendal_38d_partly_cloudy_puresky: fleecy clouds
+  { name: 'sky', height: BAKE_SKY.height, light: BAKE_SKY.irradiance, gain: 1 }, // kloofendal_48d_partly_cloudy_puresky
+  { name: 'sunny58', height: 58.5, light: 0.5472, gain: 0.75 }, // kloppenheim_03_puresky: cirrus, a veiled sun
 ];
 
 /** Where a sky photo is: 2048 pixels across, or 1024 when `small` (a phone, or Low). */
