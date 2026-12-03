@@ -30,6 +30,9 @@ import { CORNERS, CROWN, FADE_S, FLAT, FLAT_CAM, KEEP_MS, REPEATED, crownUniform
  * 10 to 24 ms of processor time on this PC (measured in review, 3 Dec 2026); the steps after it about 1.5 ms at most.
  */
 
+/** A phone or tablet (a coarse pointer), as world/environment.ts has it: a step every PHONE_EVERY frames. */
+const PHONE = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
+const PHONE_EVERY = 3;
 /** Processor time the depth image's meshes may take a frame (ms), as the ground's (duskShade.ts). */
 const BUDGET_MS = 0.7;
 /** Triangles the depth image may take a frame (on this PC's chip at most about a millisecond; a phone a third). */
@@ -182,6 +185,8 @@ export class WallDusk implements DuskFollower {
   private last = performance.now();
   private wantedAt = -Infinity;
   private held = false;
+  /** Frames counted, for a phone's every PHONE_EVERY-th */
+  private frame = 0;
   /** Development: the longest step's processor time (ms) and what it was, the pictures made, whether all are in. */
   readonly stats = { longest: 0, longestWhat: '', steps: 0, made: 0, ready: false };
 
@@ -294,6 +299,9 @@ export class WallDusk implements DuskFollower {
     }
     this.wantedAt = now;
     if (!free) return this.holding();
+    // A phone takes a step every few frames only: its frames stayed slower while a picture was made (review, 3 Dec 2026:
+    // frames over 50 ms in the first 12 s of play 135, 124, 117 against main's 90, 75, 79).
+    if (PHONE && ++this.frame % PHONE_EVERY !== 0) return this.holding();
     const t0 = performance.now();
     let working: Page | undefined;
     for (const p of this.pages.values()) if (p.job) working = p;
