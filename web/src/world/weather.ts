@@ -144,8 +144,12 @@ const LOOKS: Record<Mood, Look> = {
   // at 1.8 times (was 3) since it is now scaled against the painted sunny sky (3 Dec 2026: night as before within a few
   // points, sRGB). The moon low on the noon sun's side, where dusk's sun stands (`sunLow` 1, 14 or 15 degrees): within
   // 3 degrees of the night photo's own moon (17, turned to that side), so the moon you see is where its light comes
-  // from, and the ground's and the baked walls' shadows are dusk's, made for that height.
-  night: look('night', { skyGain: 1, sun: 0.55, hemi: 1.8, inside: 0.7, exposure: 2.0, fog: 0.003, horizonFade: 0.85, contrast: 0.8, bakeFill: 1.8, wet: 0, rain: 0, night: 1, overcast: 0, snow: 0, sunLow: 1 }, ['#a9bdff', '#3d4b6a', '#2e2e38', '#ffffff']),
+  // from, and the ground's and the baked walls' shadows are dusk's, made for that height. So low, it gave open ground a
+  // third of the light it did from the noon sun's height (the light on open ground 0.372 to 0.229): the moon a little
+  // stronger (0.6) and the night's fill raised instead (hemisphere 3.1 from 1.8, the sky's light and the bakes' 2.1
+  // times), as a low moon would light walls turned to it far more than before if it carried it all: open ground 0.367,
+  // the street and the square within 9 % of before, roofs 14 % lighter (3 Dec 2026).
+  night: look('night', { skyGain: 1, sun: 0.6, hemi: 3.1, inside: 0.7, exposure: 2.0, fog: 0.003, horizonFade: 0.85, contrast: 0.8, bakeFill: 1.8, fill: 2.1, wet: 0, rain: 0, night: 1, overcast: 0, snow: 0, sunLow: 1 }, ['#a9bdff', '#3d4b6a', '#2e2e38', '#ffffff']),
   snow: look('overcast', { skyGain: 0.82, sun: 0, hemi: 1, inside: 0.85, exposure: 1.05, fog: 0.0065, horizonFade: 0.9, contrast: 0.55, wet: 0, rain: 0, night: 0, overcast: 1, snow: 1, sunLow: 0 }, ['#ffffff', '#dde3ec', '#9a9ca2', '#eef2f8']),
 };
 
