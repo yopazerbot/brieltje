@@ -179,13 +179,47 @@ interface Job {
   tap: number;
 }
 
+/**
+ * A picture made: shown at once (fading in) when none shows, else kept as `next` while the one showing fades out
+ * (fadeStep). Shared with the walls' pictures (world/wallDusk.ts).
+ */
+export function swapIn(s: { done: THREE.WebGLRenderTarget | null; next: THREE.WebGLRenderTarget | null; fade: number }, made: THREE.WebGLRenderTarget): void {
+  if (s.done && s.fade > 0) {
+    s.next?.dispose();
+    s.next = made;
+    return;
+  }
+  s.done?.dispose();
+  s.done = made;
+  s.fade = 0;
+}
+
+/** Each frame: a picture waiting fades the one showing out, then takes its place; else the one showing fades in. */
+export function fadeStep(s: { done: THREE.WebGLRenderTarget | null; next: THREE.WebGLRenderTarget | null; fade: number }, dt: number): void {
+  if (s.next) {
+    s.fade = Math.max(0, s.fade - dt / FADE_S);
+    if (s.fade > 0) return;
+    s.done?.dispose();
+    s.done = s.next;
+    s.next = null;
+    return;
+  }
+  if (s.done && s.fade < 1) s.fade = Math.min(1, s.fade + dt / FADE_S);
+}
+
 interface Sheet {
   src: DuskSource;
   /** The dusk picture, once made, and the sun it was made for */
   done: THREE.WebGLRenderTarget | null;
   dir: THREE.Vector3;
-  /** 0 to 1: how far it has blended in since it was made */
+  /** 0 to 1: how far it has blended in since it was made (out again while `next` waits) */
   fade: number;
+  /**
+   * A picture made again (for another sun) while this one shows: this one fades out first, then that one takes its
+   * place and fades in. Swapped at once, every picture dropped from showing to nothing in one frame (review, 3 Dec
+   * 2026: on a June night the square's paving jumped 2.8 times between two frames).
+   */
+  next: THREE.WebGLRenderTarget | null;
   job: Job | null;
 }
 
@@ -223,7 +257,7 @@ export class DuskShade {
   /** A bake (keyed by its render target) whose dusk picture may be wanted. */
   add(key: object, src: DuskSource): void {
     this.forget(key);
-    this.sheets.set(key, { src, done: null, dir: new THREE.Vector3(), fade: 0, job: null });
+    this.sheets.set(key, { src, done: null, dir: new THREE.Vector3(), fade: 0, next: null, job: null });
   }
 
   /** A bake thrown away: its dusk picture and any work on it too. */
@@ -232,6 +266,7 @@ export class DuskShade {
     if (!s) return;
     if (s.job) this.drop(s.job);
     s.done?.dispose();
+    s.next?.dispose();
     this.sheets.delete(key);
   }
 
@@ -267,7 +302,7 @@ export class DuskShade {
     const now = performance.now();
     const dt = Math.min(0.1, (now - this.last) / 1000);
     this.last = now;
-    for (const s of this.sheets.values()) if (s.done && s.fade < 1) s.fade = Math.min(1, s.fade + dt / FADE_S);
+    for (const s of this.sheets.values()) fadeStep(s, dt);
     if (!wanted || dir.lengthSq() < 0.5) {
       // Long after a dusk, its pictures go (a few megabytes each); the next dusk makes them again.
       if (now - this.wantedAt < KEEP_MS || !this.held) return false;
@@ -276,6 +311,8 @@ export class DuskShade {
         s.job = null;
         s.done?.dispose();
         s.done = null;
+        s.next?.dispose();
+        s.next = null;
       }
       this.held = false;
       return true;
@@ -510,9 +547,7 @@ export class DuskShade {
     job.out.scissorTest = false;
     job.depth.depthTexture?.dispose();
     job.depth.dispose();
-    s.done?.dispose();
-    s.done = job.out;
-    s.fade = 0;
+    swapIn(s, job.out);
     s.job = null;
     this.stats.made++;
   }

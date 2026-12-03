@@ -3,7 +3,7 @@ import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { blockMaterial, surfaceMaterial } from './houseMeshes';
 import { halfSize } from './textureFiles';
 import { offThePhotosSun } from './season';
-import { CORNERS, CROWN, FADE_S, FLAT, FLAT_CAM, KEEP_MS, REPEATED, crownUniforms, duskFollowers, type DuskFollower, type DuskSource } from './duskShade';
+import { CORNERS, CROWN, FLAT, FLAT_CAM, KEEP_MS, REPEATED, crownUniforms, duskFollowers, fadeStep, swapIn, type DuskFollower, type DuskSource } from './duskShade';
 
 /**
  * The sun's shadow on our own buildings' walls and roofs at dusk (world/bakedLight.ts). Their bake holds the noon sun's
@@ -62,6 +62,8 @@ interface Page {
   done: THREE.WebGLRenderTarget | null;
   dir: THREE.Vector3;
   fade: number;
+  /** A picture made again while this one shows: this one fades out first (duskShade.ts swapIn, fadeStep) */
+  next: THREE.WebGLRenderTarget | null;
   job: Job | null;
 }
 
@@ -261,7 +263,7 @@ export class WallDusk implements DuskFollower {
   private page(light: THREE.Texture): Page {
     let p = this.pages.get(light);
     if (!p) {
-      p = { meshes: [], size: 512, u: { bakeDuskMap: { value: white }, bakeDuskK: { value: 0 } }, done: null, dir: new THREE.Vector3(), fade: 0, job: null };
+      p = { meshes: [], size: 512, u: { bakeDuskMap: { value: white }, bakeDuskK: { value: 0 } }, done: null, dir: new THREE.Vector3(), fade: 0, next: null, job: null };
       this.pages.set(light, p);
     }
     return p;
@@ -279,7 +281,9 @@ export class WallDusk implements DuskFollower {
     const dt = Math.min(0.1, (now - this.last) / 1000);
     this.last = now;
     for (const p of this.pages.values()) {
-      if (p.done && p.fade < 1) p.fade = Math.min(1, p.fade + dt / FADE_S);
+      const was = p.done;
+      fadeStep(p, dt);
+      if (p.done !== was && p.done) p.u.bakeDuskMap.value = p.done.texture; // the waiting picture took its place
       const f = p.fade * p.fade * (3 - 2 * p.fade);
       p.u.bakeDuskK.value = p.done && low > 0 ? low * f : 0;
     }
@@ -290,6 +294,8 @@ export class WallDusk implements DuskFollower {
         p.job = null;
         p.done?.dispose();
         p.done = null;
+        p.next?.dispose();
+        p.next = null;
         p.dir.set(0, 0, 0);
         p.u.bakeDuskMap.value = white;
         p.u.bakeDuskK.value = 0;
@@ -584,10 +590,8 @@ export class WallDusk implements DuskFollower {
     if (!last) return;
     job.out.scissorTest = false;
     job.raw.dispose();
-    p.done?.dispose();
-    p.done = job.out;
-    p.u.bakeDuskMap.value = job.out.texture;
-    p.fade = 0;
+    swapIn(p, job.out);
+    if (p.done) p.u.bakeDuskMap.value = p.done.texture;
     p.job = null;
     this.stats.made++;
   }
