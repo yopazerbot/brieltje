@@ -111,7 +111,7 @@ import { buildHorizon } from './world/horizon';
 import { FarTrees, patchFarLand, setArea as setFarArea } from './world/farLand';
 import { patchMeadowLook } from './world/meadowLook';
 import { woodDetail } from './world/forestFloor';
-import { modelTint } from './world/modelTints';
+import { modelRelief, modelTint } from './world/modelTints';
 import { wearLonePatches, weatherYards } from './world/yards';
 import { detailModelPaving, detailPaving, pavingMeshes, planPaving, usePavingPlan } from './world/pavingDetail';
 import { Undergrowth } from './world/undergrowth';
@@ -775,6 +775,7 @@ function applyQuality(q: Quality): void {
   glassProbe.perFrame = q === 'ultra' ? 3 : q === 'high' ? 2 : 1; // views of the street's picture each frame: it keeps up
   glassLook.fine.value = wet.fine.value;
   setTreeDetail(q !== 'low' && !phone); // the near trees' crowns and the trunks (world/surroundings.ts)
+  homeStreet.setWires(q !== 'low' && !phone); // the orchard's and the meadow fence's wires (world/homeStreet.ts)
   setCarDetail(q !== 'low' && !phone); // the Teslas' clear-coated paint (world/car.ts)
   setHeliDetail(q === 'low' || phone); // the helicopter's simple copy from nearer (world/heli.ts)
   tiles.drawDistance = phone ? Math.min(FAR_PHONE, preset.far) : preset.far;
@@ -5040,6 +5041,8 @@ function gameTextures(root: THREE.Object3D): void {
       const name = (mesh.material as THREE.Material).name;
       const m = tintedMaterial(u.texture, modelTint(name, u.tint ?? '#ffffff'), renderer, THREE.FrontSide);
       if (u.normalScale !== undefined) m.normalScale.setScalar(u.normalScale);
+      const relief = modelRelief(name); // painted brick: the colour even, the courses in relief (world/modelTints.ts)
+      if (relief) m.normalMap = tintedMaterial(relief, '#ffffff', renderer).normalMap;
       mesh.material = m;
     } else if ((mesh.material as THREE.Material).name === 'vh_stone') {
       // The hand-made houses' sills, copings, plinths and concrete (tools/village_houses_kit.py, coloured per corner): in

@@ -27,12 +27,15 @@ interface MatSpec {
   metal?: number;
   normalScale?: number;
   rotate?: boolean; // turn the texture 90 degrees (vertical planks)
+  /** Another colour map over the same normal and roughness maps (`tex`) */
+  color?: string;
 }
 
 const SPECS: Record<string, MatSpec> = {
-  // Light beige blended facing brick; tinted warmer so it reads sandy
-  brick: { tex: 'brick', tint: '#fff0dc', normalScale: 1.2 },
-  claustra: { tex: 'brick', tint: '#fff0dc', normalScale: 1.2 },
+  // Off-white blended facing brick in mid-grey joints: the tint takes the texture's sand out of the bricks, the colour
+  // map is the long brick's grey-jointed one (tools/textures.py bricks), the normal and roughness maps the same
+  brick: { tex: 'brick', color: 'brick_grey', tint: '#eef0f6', normalScale: 1.2 },
+  claustra: { tex: 'brick', color: 'claustra_grey', tint: '#eef0f6', normalScale: 1.2 },
   plaster: { tex: 'plaster', tint: '#f4f1ec', normalScale: 0.35 },
   ceiling: { tex: 'plaster', tint: '#f7f5f1', normalScale: 0.25 },
   floor_tile: { tex: 'floor_tile', tint: '#d6d6d5', normalScale: 0.6 }, // grey stone-look 60 x 120 tiles
@@ -254,7 +257,7 @@ function makeMaterial(name: string, renderer: THREE.WebGLRenderer): THREE.Materi
     metalness: spec.metal ?? 0,
   });
   if (spec.tex) {
-    mat.map = texture(name === 'claustra' ? 'claustra' : spec.tex, 'color', renderer, spec.rotate);
+    mat.map = texture(spec.color ?? spec.tex, 'color', renderer, spec.rotate);
     if (!spec.colorOnly) {
       mat.normalMap = texture(spec.tex, 'normal', renderer, spec.rotate);
       if (spec.tex === 'hedge') mat.roughness = HEDGE_ROUGH;

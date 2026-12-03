@@ -30,12 +30,14 @@ import data from '../data/homestreet.json';
 interface Cluster {
   origin: [number, number];
   replace: [number, number][][];
-  /** Outlines of open-data paving no longer drawn (a terrace of ours lies there) */
+  /** Outlines of open-data paving or fields no longer drawn (a terrace of ours lies there, a meadow reaches there) */
   clear: [number, number][][];
   blocks: Prism[];
+  /** Fields whose crop the photos show otherwise than the farmers' declarations: the field holding `at` takes `c` */
+  crops?: { at: [number, number]; c: string }[];
 }
 const CLUSTERS = (data as unknown as { clusters: Record<string, Cluster> }).clusters;
-/** m: beyond this from a cluster's middle its trim (frames, gutters, fences) is hidden */
+/** m: beyond this from a trim mesh's box (frames, gutters, fences, the fields' posts and wires) it is hidden */
 const DETAIL = 150;
 
 const inside = (x: number, z: number, ring: [number, number][]) => {
@@ -70,15 +72,36 @@ const modelled = (pts: readonly (readonly number[])[]) =>
   );
 const isBuilding = (p: Prism) => p.m.startsWith('nb_') && p.m !== 'nb_hedge';
 const PAVING = new Set(['pave_light', 'pave_warm', 'pave_grey', 'gravel']);
-/** A paving block lying wholly inside one of the outlines cleared for a terrace of ours. */
+const FIELDS = new Set(['field_soil', 'field_dark', 'field_crop']);
+/** A paving or field block lying wholly inside one of the outlines cleared for a terrace of ours or a meadow. */
 const cleared = (p: Prism) =>
-  PAVING.has(p.m) && Object.values(CLUSTERS).some((c) => c.clear.some((r) => p.p[0].every(([x, z]) => inside(x, z, r) || edgeDistance(x, z, r) < 0.35)));
+  (PAVING.has(p.m) || FIELDS.has(p.m)) &&
+  Object.values(CLUSTERS).some((c) => c.clear.some((r) => p.p[0].every(([x, z]) => inside(x, z, r) || edgeDistance(x, z, r) < 0.35)));
+
+/**
+ * The crops the photos show (tools/homestreet/houses.py `crops`): every piece of the field holding the point (its pieces
+ * share their rows, `r`) takes the crop, so the shader's rows and the nursery's young trees follow it. In place, once,
+ * before anything reads the fields. The trees stay as they are: the server's zombies walk round the same trunks.
+ */
+function photoCrops(prisms: Prism[] | undefined): void {
+  for (const { at, c } of Object.values(CLUSTERS).flatMap((cl) => cl.crops ?? [])) {
+    const field = (prisms ?? []).find((p) => FIELDS.has(p.m) && inside(at[0], at[1], p.p[0]));
+    const rows = field?.r?.join();
+    if (!field || !rows) continue;
+    for (const p of prisms ?? []) {
+      if (!FIELDS.has(p.m) || p.r?.join() !== rows) continue;
+      p.c = c;
+      p.m = 'field_crop';
+    }
+  }
+}
 
 /**
  * Split the surroundings: what stays drawn from the open data, and the buildings our models replace
  * (their walls, roofs, windows and solar panels). Collision keeps using the full data.
  */
 export function withoutModelled(s: Surroundings): { kept: Surroundings; removed: Surroundings } {
+  photoCrops(s.prisms);
   if (OFF) return { kept: s, removed: { roofs: [], trees: [] } };
   type Pts = readonly (readonly number[])[];
   const gone = <T,>(list: T[] | undefined, at: (t: T) => Pts) => (list ?? []).filter((t) => modelled(at(t)));
@@ -119,7 +142,10 @@ export class HomeStreet {
   readonly ready: Promise<void>;
   /** Blocks for walking and driving into: the pillars, fences and walls added round the models. */
   readonly blocks: Prism[] = OFF ? [] : Object.values(CLUSTERS).flatMap((c) => c.blocks);
-  private detail: { mesh: THREE.Object3D; at: THREE.Vector3 }[] = [];
+  /** The trim meshes and their boxes in the world: the fields' posts lie 150 m from the cluster's middle */
+  private detail: { mesh: THREE.Object3D; box: THREE.Box3; wire: boolean }[] = [];
+  /** Whether the fields' wires are drawn: not on Low, where lines of 2 cm break into dashes (setWires) */
+  private wiresOn = true;
   private wait = 0;
   /** Our own textures, and one of the game's whose sharpness (anisotropy, set by the graphics preset) they follow */
   private own: THREE.Texture[] = [];
@@ -160,6 +186,8 @@ export class HomeStreet {
       // Opaque, dark and glossy, as the open-data houses' windows: from outside, glass mostly mirrors the sky.
       hs_glass: () => new THREE.MeshStandardMaterial({ name: 'hs_glass', vertexColors: true, roughness: 0.05, metalness: 0.1, envMapIntensity: 1.6 }),
       hs_trim: () => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.12 }),
+      hs_trim_wood: () => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, metalness: 0 }),
+      hs_trim_leaves: () => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, metalness: 0 }),
     };
     const mats = new Map<string, THREE.Material>();
     const material = (name: string) => {
@@ -169,6 +197,7 @@ export class HomeStreet {
     const tags: Record<string, string> = {
       hs_brick_red: 'nb_red', hs_brick_buff: 'nb_brown', hs_wood: 'cladding', hs_tiles: 'nb_roof', hs_render: 'plaster',
       hs_pave: 'pave_light', hs_slab: 'paving', hs_glass: 'black_glass', hs_trim: 'steel',
+      hs_trim_wood: 'old_wood', hs_trim_leaves: 'nb_hedge', hs_trim_wire: 'steel',
     };
     if (OFF) {
       this.ready = Promise.resolve();
@@ -180,7 +209,7 @@ export class HomeStreet {
         for (const root of [...gltf.scene.children]) {
           const [x, z] = (root.userData.origin as [number, number] | undefined) ?? [0, 0];
           root.position.set(x, ground + terrain.height(x, z), z);
-          const at = new THREE.Vector3(x, 0, z);
+          root.updateMatrixWorld(true);
           root.traverse((o) => {
             const mesh = o as THREE.Mesh;
             if (!mesh.isMesh) return;
@@ -189,8 +218,8 @@ export class HomeStreet {
             mesh.material = material(name);
             mesh.userData.material = tags[name] ?? 'stone';
             mesh.receiveShadow = true;
-            mesh.castShadow = name !== 'hs_trim' && name !== 'hs_glass';
-            if (mesh.userData.detail || name === 'hs_trim') this.detail.push({ mesh, at });
+            mesh.castShadow = name !== 'hs_glass' && (name === 'hs_trim_leaves' || !name.startsWith('hs_trim'));
+            if (mesh.userData.detail || name === 'hs_trim') this.detail.push({ mesh, box: new THREE.Box3().setFromObject(mesh), wire: name === 'hs_trim_wire' });
           });
           snowOnModel(root); // the terraces take the snow (the rest has its bake's)
           wetOnModel(root); // and the rain
@@ -221,12 +250,18 @@ export class HomeStreet {
     this.group.visible = on;
   }
 
-  /** A few times a second: the trim only near a cluster. */
+  /** The fields' wires on or off (off on Low: main.ts, with the preset). */
+  setWires(on: boolean): void {
+    this.wiresOn = on;
+    this.wait = 0;
+  }
+
+  /** A few times a second: the trim only near it. */
   update(dt: number, eye: THREE.Vector3): void {
     this.wait -= dt;
     if (this.wait > 0) return;
     this.wait = 0.25;
-    for (const d of this.detail) d.mesh.visible = Math.hypot(eye.x - d.at.x, eye.z - d.at.z) < DETAIL;
+    for (const d of this.detail) d.mesh.visible = (this.wiresOn || !d.wire) && d.box.distanceToPoint(eye) < DETAIL;
     const level = this.reference?.anisotropy ?? 1;
     for (const t of this.own) {
       if (t.anisotropy === level) continue;

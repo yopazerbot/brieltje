@@ -16,6 +16,11 @@ nothing of them is shipped:
   fences, gates and pillars.
 What the photos don't show (the back of each house, the inner yards) is made up in the same style. The
 houses are named by where they stand, never by their numbers; no people, no names, no images kept.
+Yoshi's own photos of the neighbourhood (August to October 2026) are newer than Street View and win over it:
+the house beyond the hedge is done up in grey render with a timber back gable; the new house beside the main house
+on the field side (field_side), missing from the open data, is built here; and the fields behind the meadow are a
+young orchard of posts and wires and a row of dark conifers (orchard), with the meadow's wire fence. Used by eye only,
+nothing of them is shipped.
 
 Frame: every cluster is a root node in the game's own axes (x, y up, z) with its origin on the ground at
 ORIGIN (y = 0 is the relief there); everything stands on the relief where it is (web/shared/terrain.json,
@@ -127,6 +132,11 @@ MATS = {
     "hs_slab": ("terrace", (1.0, 1.0), "#d7d5d0"),     # the game's light concrete slabs: UVs in metres
     "hs_glass": (None, None, "#ffffff"),
     "hs_trim": (None, None, "#ffffff"),
+    # The fields' things, each a mesh of its own (no light layout: "trim" in the name): the posts' wood and the
+    # conifers' leaves for bullets' marks, the wires to hide on Low (thin lines there break into dashes).
+    "hs_trim_wood": (None, None, "#ffffff"),
+    "hs_trim_leaves": (None, None, "#ffffff"),
+    "hs_trim_wire": (None, None, "#ffffff"),
 }
 M = {}
 for name, (tex, size, mean) in MATS.items():
@@ -142,7 +152,7 @@ for name, (tex, size, mean) in MATS.items():
     if tex:
         m["texture"] = tex
     M[name] = m
-DETAIL = {"hs_trim"}  # hidden far away
+DETAIL = {"hs_trim", "hs_trim_wood", "hs_trim_wire"}  # hidden far away (the conifers stay)
 
 BM = {}
 
@@ -746,7 +756,7 @@ def wall_lamp(f, s, y, col="#2b2d30"):
 
 
 REPLACE = {}  # cluster -> GRB outlines (the game stops drawing what stands inside them)
-CLEAR = {}  # cluster -> outlines of open-data paving the game stops drawing (a terrace of ours lies there)
+CLEAR = {}  # cluster -> outlines of open-data paving or fields the game stops drawing (a terrace of ours lies there)
 
 
 def replaces(*rings):
@@ -965,14 +975,18 @@ def bung_west():
 
 def beyond_hedge():
     """The house across the side road from the main house's garden, seen over the hedge from the house portal:
-    one and a half storeys of light yellow-beige brick on a dark plinth, its gable to the lane, anthracite
-    frames, a dark tiled roof; a small cross-gabled wing on the far side and a long lean-to shed behind
-    (GRB outlines, the laser scan's heights; Street View, April 2023)."""
-    YB = "#e2d2ad"
+    one and a half storeys, its gable to the lane, anthracite frames, a dark tiled roof; a small cross-gabled wing on
+    the far side and a low annex behind (GRB outlines, the laser scan's heights; Street View, April 2023, for the
+    lane side). Yoshi's own photos (September 2026) show it since done up: smooth grey
+    render all round over a dark plinth, the back gable clad in dark weathered boards above a flat-roofed annex in
+    the same render (no longer the tall lean-to shed of the laser scan), and a brick chimney at the back gable's top."""
+    GREY = "#aeaea9"       # the grey render on the photos
+    BOARDS = "#59524b"     # dark weathered vertical boards
     c0, c1, c2, c3 = (39.31, 2.79), (37.26, -5.46), (29.98, -3.65), (32.04, 4.6)
     centre = (34.65, -0.43)
     base = gy(*centre)
     E, R = 3.45, 7.87
+    ANNEX = 3.3  # the annex's flat roof (model height)
     eh, rh = E - base, R - base
     plinth = (0.4, "hs_brick_buff", BRICK_DARK)
     front = Frame(c3, c0, centre, base)   # the gable to the lane (+z)
@@ -980,17 +994,23 @@ def beyond_hedge():
     east = Frame(c0, c1, centre, base)
     back = Frame(c1, c2, centre, base)
     facade(front, eh, [W(1.55, 1.5, 0.85, 2.25, frame=ANTHRACITE), Hole(3.3, 4.3, 0.0, 2.3, kind="door", frame=ANTHRACITE, leaf="#3f4245"),
-                       W(5.9, 1.5, 0.85, 2.25, frame=ANTHRACITE)], "hs_brick_buff", YB, plinth=plinth)
+                       W(5.9, 1.5, 0.85, 2.25, frame=ANTHRACITE)], "hs_render", GREY, plinth=plinth)
     facade(Frame(c3, c0, centre, base), [(0, eh), (front.L / 2, rh), (front.L, eh)],
-           [W(2.6, 0.9, eh + 0.5, eh + 1.6, frame=ANTHRACITE), W(front.L - 2.6, 0.9, eh + 0.5, eh + 1.6, frame=ANTHRACITE)], "hs_brick_buff", YB, from_y=eh)
+           [W(2.6, 0.9, eh + 0.5, eh + 1.6, frame=ANTHRACITE), W(front.L - 2.6, 0.9, eh + 0.5, eh + 1.6, frame=ANTHRACITE)], "hs_render", GREY, from_y=eh)
     facade(west, eh, [W(1.6, 1.2, 0.85, 2.25, frame=ANTHRACITE), W(4.4, 1.2, 0.85, 2.25, frame=ANTHRACITE), W(7.0, 0.9, 1.1, 2.25, frame=ANTHRACITE)],
-           "hs_brick_buff", YB, plinth=plinth)
-    facade(east, eh, [W(1.7, 1.2, 0.85, 2.25, frame=ANTHRACITE)], "hs_brick_buff", YB, plinth=plinth)
-    facade(back, [(0, eh), (back.L / 2, rh), (back.L, eh)], [W(back.L / 2, 0.9, eh + 0.5, eh + 1.5, frame=ANTHRACITE)], "hs_brick_buff", YB, from_y=2.2 - base)
+           "hs_render", GREY, plinth=plinth)
+    facade(east, eh, [W(1.7, 1.2, 0.85, 2.25, frame=ANTHRACITE)], "hs_render", GREY, plinth=plinth)
+    # The back gable over the annex's roof: boards from there to the ridge, one small window high up.
+    facade(back, [(0, eh), (back.L / 2, rh), (back.L, eh)], [W(back.L / 2, 0.6, eh + 0.9, eh + 1.6, frame=ANTHRACITE, sill=False)],
+           "hs_wood", BOARDS, from_y=ANNEX - 0.05 - base)
     P = gable_roof(c0, c1, c2, c3, E, R, "#4d5056", over=0.3, verge=0.15, fascia="#34373a", soffit="#34373a", pipes=((0, 0.5), (1, 0.5)), verge_col="#34373a")
     WD_CUR[0] = math.dist(c0, c3)
     rooflight(P, 2.0, 1.2, side=1)
     rooflight(P, 5.0, 1.2, side=1)
+    # The chimney at the top of the back gable, in a pale buff brick.
+    bx, bz = (c1[0] + c2[0]) / 2, (c1[1] + c2[1]) / 2
+    tx, tz = (c0[0] - c1[0]) / math.dist(c0, c1), (c0[1] - c1[1]) / math.dist(c0, c1)
+    chimney(bx + tx * 0.55, bz + tz * 0.55, 0.55, 0.45, R - 0.6, R + 0.75, "hs_brick_buff", "#c9bfae", yaw=math.atan2(c2[1] - c1[1], c2[0] - c1[0]))
     # The wing on the far side: a cross gable, eaves 3.8, ridge 6.92.
     w0, w1, w2, w3 = (40.29, -6.22), (37.26, -5.46), (38.5, -0.49), (41.53, -1.24)
     wc = (39.4, -3.35)
@@ -1002,34 +1022,26 @@ def beyond_hedge():
     ):
         f = Frame(a, b, wc, wb)
         if top == "gable":
-            facade(f, [(0, 3.8 - wb), (f.L / 2, 6.92 - wb), (f.L, 3.8 - wb)], holes, "hs_brick_buff", YB, plinth=plinth)
+            facade(f, [(0, 3.8 - wb), (f.L / 2, 6.92 - wb), (f.L, 3.8 - wb)], holes, "hs_render", GREY, plinth=plinth)
         else:
-            facade(f, top, holes, "hs_brick_buff", YB, plinth=plinth)
+            facade(f, top, holes, "hs_render", GREY, plinth=plinth)
     gable_roof(w1, w0, w3, w2, 3.8, 6.92, "#4d5056", over=0.3, verge=0.15, fascia="#34373a", soffit="#34373a", pipes=(), verge_col="#34373a")
-    # The lean-to shed behind: low eaves (2.2) against the house, high (6.44) at the back, the same brick.
+    # The annex behind, on the outline of the old lean-to: one storey of the same grey render under a flat roof with a
+    # dark coping; the garage door on its east side, two windows and a downpipe at the back.
     s0, s1, s2, s3 = (29.98, -3.65), (44.33, -7.22), (41.67, -17.94), (27.32, -14.37)
     sc = (35.8, -10.8)
     sb = gy(*sc)
-    low, high = 2.2 - sb, 6.44 - sb
-    Ls = math.dist(s1, s2)
-    for a, b, top, holes in (
-        (s1, s2, [(0, low), (Ls, high)], [Hole(1.5, 4.5, 0.0, 2.6, kind="garage", frame="#5b5e60", leaf="#8d9093")]),
-        (s2, s3, high, [W(3.0, 1.0, 2.6, 3.4, frame=ANTHRACITE), W(10.0, 1.0, 2.6, 3.4, frame=ANTHRACITE)]),
-        (s3, s0, [(0, high), (Ls, low)], []),
-        (s0, s1, low, []),
+    top = ANNEX - sb
+    for a, b, holes in (
+        (s1, s2, [Hole(1.5, 4.5, 0.0, 2.6, kind="garage", frame="#5b5e60", leaf="#8d9093")]),
+        (s2, s3, [W(4.2, 1.0, 1.55, 2.05, frame=ANTHRACITE), W(10.6, 0.9, 1.05, 2.05, frame=ANTHRACITE)]),
+        (s3, s0, []),
+        (s0, s1, []),
     ):
-        facade(Frame(a, b, sc, sb), top, holes, "hs_brick_buff", "#d2c6aa", plinth=plinth)
-    # Its roof: one slope, a little overhang, tiles.
-    o = 0.25
-    t = Vector((s1[0] - s0[0], s1[1] - s0[1])).normalized()
-    n = Vector((s3[0] - s0[0], s3[1] - s0[1])).normalized()
-    D = math.dist(s0, s3)
-    k = (6.44 - 2.2) / D
-    q = lambda a, b, y: (s0[0] + t.x * a + n.x * b, s0[1] + t.y * a + n.y * b, y)
-    Lr = math.dist(s0, s1)
-    quad_tile_slope([q(-o, -o, 2.2 - k * o + 0.14), q(Lr + o, -o, 2.2 - k * o + 0.14), q(Lr + o, D + o, 6.44 + k * o + 0.14), q(-o, D + o, 6.44 + k * o + 0.14)], "#6d6a6e")
-    face("hs_trim", [q(-o, -o, 2.2 - k * o), q(Lr + o, -o, 2.2 - k * o), q(Lr + o, D + o, 6.44 + k * o), q(-o, D + o, 6.44 + k * o)], (0, 0, -1), "#3a3b3d")
-    gutter_run(q(-o, -o, 0)[:2], q(Lr + o, -o, 0)[:2], (-n.x, -n.y), 2.2 - k * o)
+        facade(Frame(a, b, sc, sb), top, holes, "hs_render", GREY, plinth=plinth)
+    flat_roof([s0, s1, s2, s3], ANNEX, coping="#3a3c3f")
+    f = Frame(s2, s3, sc, sb)
+    downpipe(*f.p(7.4, 0)[:2], ANNEX - 0.1, f.out()[:2], "#e9e8e4")
     replaces([(28.51, -9.57), (32.04, 4.6), (32.13, 4.57), (39.14, 2.83), (38.33, -0.44), (41.53, -1.24), (40.15, -6.71), (34.82, -5.34),
               (33.55, -10.3), (42.97, -12.71), (41.66, -17.94), (28.57, -14.57), (29.67, -9.84), (28.9, -9.66)],
              [s0, s1, s2, s3], [c0, c1, c2, c3], [w0, w1, w2, w3])
@@ -1197,12 +1209,241 @@ def portal_garden():
     block("stone", [(lx - 0.5, lz - 1.3), (lx + 0.55, lz - 1.3), (lx + 0.55, lz + 1.3), (lx - 0.5, lz + 1.3)], base - 0.1, base + 1.35)
 
 
+def box_house(ring, top, coping="#2e3033"):
+    """A flat-roofed block over an axis-aligned outline [(x, z)], its walls drawn by the caller; the roof and
+    its dark aluminium coping here, and a block for walking into."""
+    flat_roof(ring, top, coping=coping, w=0.12, h=0.12)
+    block("plaster", ring, min(gy(x, z) for x, z in ring) - 0.3, top)
+
+
+def field_side():
+    """The new house beside the main house on the field side, finished in 2026 and so newer than the laser scan, the
+    GRB and Street View: Yoshi's photos (August to October 2026) show its back, its front
+    and its upper floor. Pale greige render under flat roofs with thin dark copings: a two-storey block with a dark
+    band at the first floor and big dark-framed glazing on the ground floor at the front and the back; along the
+    main house's side a one-storey wing clad in black vertical boards; behind that wing a low annex in the same
+    render. The outline is where the 2025 orthophoto shows its foundations, measured by eye; the rest of what
+    the photos don't show (the far side, the windows upstairs) is made up in the same style."""
+    PALE = "#cfc8bb"
+    DARK = "#2b2d30"
+    BLACK = "#2a2a2b"   # the black boards
+    # The two-storey block: x -16.2 to -7.2, z -3.1 to 11.9, its roof at 6.5.
+    B = [(-16.2, -3.1), (-7.2, -3.1), (-7.2, 11.9), (-16.2, 11.9)]
+    cb = (-11.7, 4.4)
+    bb = gy(*cb)
+    TOP_B, TOP_E, TOP_A = 6.5, 3.4, 3.6
+    front = Frame((-7.2, 11.9), (-16.2, 11.9), cb, bb)   # to the lane (+z)
+    rear = Frame((-16.2, -3.1), (-7.2, -3.1), cb, bb)    # to the garden (-z)
+    west = Frame((-16.2, 11.9), (-16.2, -3.1), cb, bb)   # to the meadow (-x)
+    east = Frame((-7.2, -3.1), (-7.2, 11.9), cb, bb)     # above the wing, towards the main house
+    tb = TOP_B - bb
+    facade(front, tb, [Hole(1.0, 5.2, 0.0, 2.5, kind="glazed", frame=DARK, cols=3, depth=0.18),
+                       Hole(6.4, 7.5, 0.0, 2.3, kind="door", frame=DARK, leaf="#3a3c3f"),
+                       W(3.1, 2.6, 3.9, 5.6, frame=DARK, sill=False), W(7.4, 0.8, 3.9, 5.6, frame=DARK, sill=False)], "hs_render", PALE)
+    facade(rear, tb, [Hole(3.2, 6.6, 0.0, 2.45, kind="glazed", frame=DARK, cols=2, depth=0.18),
+                      Hole(6.75, 7.75, 0.0, 2.45, kind="door", frame=DARK, leaf="#232527"),
+                      W(1.6, 0.9, 3.9, 5.6, frame=DARK, sill=False)], "hs_render", PALE)
+    facade(west, tb, [W(3.2, 1.6, 0.9, 2.3, frame=DARK, sill=False), Hole(8.4, 11.2, 0.0, 2.45, kind="glazed", frame=DARK, cols=2, depth=0.18),
+                      W(4.5, 1.6, 3.9, 5.4, frame=DARK, sill=False), W(11.0, 1.2, 3.9, 5.4, frame=DARK, sill=False)], "hs_render", PALE)
+    facade(east, tb, [W(9.0, 1.2, 4.0, 5.4, frame=DARK, sill=False)], "hs_render", PALE, from_y=TOP_E - 0.05 - bb)
+    for f in (front, rear, west):  # the dark band at the first floor
+        f.box("hs_trim", -0.05, f.L + 0.05, 3.25, 3.37, -0.02, 0.05, DARK)
+    box_house(B, TOP_B)
+    # The wing along the main house's side: x -7.2 to -4.6, black vertical boards, a narrow window and the side door.
+    E_ = [(-7.2, -3.1), (-4.6, -3.1), (-4.6, 11.9), (-7.2, 11.9)]
+    ce = (-5.9, 4.4)
+    be = gy(*ce)
+    te = TOP_E - be
+    facade(Frame((-4.6, -3.1), (-4.6, 11.9), ce, be), te, [W(6.2, 0.7, 0.5, 2.5, frame=DARK, sill=False)], "hs_wood", BLACK)
+    facade(Frame((-4.6, 11.9), (-7.2, 11.9), ce, be), te, [Hole(0.7, 1.7, 0.0, 2.3, kind="door", frame=DARK, leaf="#1f2022")], "hs_wood", BLACK)
+    box_house(E_, TOP_E)
+    # The annex behind the wing: x -7.6 to -3.5, z -14.4 to -3.1, render, a door and a window to its own garden.
+    A = [(-7.6, -14.4), (-3.5, -14.4), (-3.5, -3.1), (-7.6, -3.1)]
+    ca = (-5.55, -8.75)
+    ba = gy(*ca)
+    ta = TOP_A - ba
+    facade(Frame((-7.6, -14.4), (-3.5, -14.4), ca, ba), ta, [], "hs_render", PALE)
+    facade(Frame((-3.5, -14.4), (-3.5, -3.1), ca, ba), ta, [], "hs_render", PALE)
+    facade(Frame((-3.5, -3.1), (-7.6, -3.1), ca, ba), ta, [], "hs_render", PALE)
+    facade(Frame((-7.6, -3.1), (-7.6, -14.4), ca, ba), ta, [Hole(2.0, 3.0, 0.0, 2.25, kind="door", frame=DARK, leaf="#2f3134"),
+                                                            W(7.5, 1.4, 0.9, 2.2, frame=DARK, sill=False)], "hs_render", PALE)
+    box_house(A, TOP_A, coping="#b9b8b3")  # a light aluminium coping on the annex
+    # The heat pump's outdoor unit against the block's back wall, as on the photos.
+    ring_prism("hs_trim", rect(-8.3, -3.45, 1.0, 0.4, 0.0), gy(-8.3, -3.45), gy(-8.3, -3.45) + 0.75, "#e4e4e0")
+
+
+# The fields behind the meadow, as Yoshi's photo (October 2026) shows them: beyond the
+# meadow's wire fence a young orchard of posts and wires, and at the meadow's far end a block of dark conifers. The
+# farmers' declarations (tools/crops.py) have maize and marigolds there, and the last orthophoto bare soil; the
+# photo is newer. Each field is named by a point inside it (model x, z); the game gives every piece of that field
+# the crop (homeStreet.ts), so the nursery's young trees (world/nursery.ts) stand in the shader's rows.
+CROPS = {}  # cluster -> [{"at": [x, z], "c": crop}]
+ORCHARD = [(-53.5, -34.9), (-57.6, -31.6), (-64.6, -31.0), (-81.2, -26.6)]
+CONIFERS = (-31.6, -109.6)
+# The maize sliver between the meadow and the orchard: the photo shows the meadow's grass up to the fence.
+MEADOW_EDGE = (-42.2, -32.6)
+
+
+def shell_fields():
+    d = json.load(open(os.path.join(ROOT, "web", "src", "data", "house_shell.json"), encoding="utf-8"))
+    return [p for p in d["surroundings"]["prisms"] if p["m"].startswith("field_")]
+
+
+def in_ring(x, z, ring):
+    hit = False
+    for i in range(len(ring)):
+        (xi, zi), (xj, zj) = ring[i], ring[i - 1]
+        if (zi > z) != (zj > z) and x < (xj - xi) * (z - zi) / (zj - zi) + xi:
+            hit = not hit
+    return hit
+
+
+def field_at(fields, x, z):
+    """Every piece of the field holding (x, z): the pieces of one field share its rows (`r`)."""
+    first = next(p for p in fields if in_ring(x, z, p["p"][0]))
+    return [p for p in fields if p.get("r") == first.get("r")]
+
+
+def rows_of(r, own_byte):
+    """A nursery field's rows as the game's shader draws them (web/src/world/fields.ts rowCode and nurseryRows): the
+    direction from the field's angle rounded to a signed byte, the spacing from its crop's number."""
+    a = math.radians(r[0])
+    dx, dz = round(math.cos(a) * 127) / 127 + 1e-4, round(math.sin(a) * 127) / 127
+    ln = math.hypot(dx, dz)
+    d = (dx / ln, dz / ln)
+    w = own_byte / 127
+    return d, (-d[1], d[0]), float(np.float32(0.55 + (2.0 - 0.55) * w))
+
+
+def cut(ring, d, perp, c):
+    """The stretches (along d) of the line across = c inside the ring."""
+    hits = []
+    for i in range(len(ring)):
+        a, b = ring[i - 1], ring[i]
+        ca = a[0] * perp[0] + a[1] * perp[1] - c
+        cb = b[0] * perp[0] + b[1] * perp[1] - c
+        if (ca < 0) != (cb < 0):
+            t = ca / (ca - cb)
+            px, pz = a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])
+            hits.append(px * d[0] + pz * d[1])
+    hits.sort()
+    return list(zip(hits[0::2], hits[1::2]))
+
+
+def wires_between(pts, heights, col="#8a8d90"):
+    for (x0, z0), (x1, z1) in zip(pts, pts[1:]):
+        for h in heights:
+            box_along("hs_trim_wire", (x0, z0, gy(x0, z0) + h), (x1, z1, gy(x1, z1) + h), 0.02, 0.02, col)
+
+
+def wire_fence(a, b, height=1.25, step=3.2, post="#9a8c78"):
+    """A field fence: round wooden posts with three plain wires, from a to b (plan points)."""
+    L = math.dist(a, b)
+    n = max(1, round(L / step))
+    pts = [(a[0] + (b[0] - a[0]) * i / n, a[1] + (b[1] - a[1]) * i / n) for i in range(n + 1)]
+    for x, z in pts:
+        tube("hs_trim_wood", (x, z, gy(x, z) - 0.05), (x, z, gy(x, z) + height), 0.05, post, seg=6)
+    wires_between(pts, (0.45, 0.8, 1.15))
+    # A thin block per span between two posts, for walking and driving into (a field fence: a car doesn't flatten
+    # it), each from below the lower post's foot to the higher one's top, so it follows the relief.
+    t = ((b[0] - a[0]) / L, (b[1] - a[1]) / L)
+    n = (-t[1] * 0.06, t[0] * 0.06)
+    for p0, p1 in zip(pts, pts[1:]):
+        g0, g1 = gy(*p0), gy(*p1)
+        block("fence", [(p0[0] + n[0], p0[1] + n[1]), (p1[0] + n[0], p1[1] + n[1]), (p1[0] - n[0], p1[1] - n[1]), (p0[0] - n[0], p0[1] - n[1])],
+              min(g0, g1) - 0.1, max(g0, g1) + height)
+
+
+def conifer_row(d, perp, c, u0, u1, step=0.95):
+    """The dark row of columnar conifers (arborvitae) along the conifer field's side towards the meadow, close set,
+    2.6 to 3.4 m: narrow columns with a rounded point, each a little different."""
+    rng = np.random.default_rng(11)
+    n = int((u1 - u0) / step)
+    for i in range(n + 1):
+        u = u0 + i * step + rng.normal(0, 0.06)
+        x, z = d[0] * u + perp[0] * c, d[1] * u + perp[1] * c
+        h = 2.7 + 0.9 * rng.random()
+        r = 0.5 + 0.12 * rng.random()   # wide enough that the columns meet, as a planted row does
+        y0 = gy(x, z) - 0.05
+        g = 0.8 + 0.3 * rng.random()
+        col = "#%02x%02x%02x" % (int(0x2a * g), int(0x3e * g), int(0x26 * g))
+        pts = []
+        for y, k in ((0.0, 0.65), (0.12, 0.95), (0.3, 1.0), (0.5, 0.95), (0.68, 0.8), (0.84, 0.5)):
+            for j in range(8):
+                a = 2 * math.pi * (j + 0.5 * (y > 0.4)) / 8
+                rr = r * k * (0.85 + 0.3 * rng.random())
+                pts.append((x + math.cos(a) * rr, z + math.sin(a) * rr, y0 + y * h))
+        pts.append((x, z, y0 + h))
+        solid("hs_trim_leaves", pts, col)
+    # Blocks along the row, for walking and driving into: as wide as the columns, as high as the lowest, in pieces
+    # of about 5 m that each follow the relief (from below the lower end's ground to above the higher end's).
+    w = (perp[0] * 0.5, perp[1] * 0.5)
+    k = max(1, round((u1 - u0) / 5))
+    ends = [(d[0] * u + perp[0] * c, d[1] * u + perp[1] * c) for u in (u0 + (u1 - u0) * i / k for i in range(k + 1))]
+    for a, b in zip(ends, ends[1:]):
+        g0, g1 = gy(*a), gy(*b)
+        block("nb_hedge", [(a[0] - w[0], a[1] - w[1]), (b[0] - w[0], b[1] - w[1]), (b[0] + w[0], b[1] + w[1]), (a[0] + w[0], a[1] + w[1])],
+              min(g0, g1) - 0.1, max(g0, g1) + 2.6)
+
+
+def orchard():
+    """The young orchard's posts and wires, in every other row of the trees the game plants (`fruit`: rows 1.42 m
+    apart): sawn posts of 2 m every 6 to 7 m with heavier ones at the row ends, three wires; the fields' crops for
+    the game; the meadow's wire fence along the orchard and in front of the conifers."""
+    fields = shell_fields()
+    crops = CROPS.setdefault(Cur.name, [])
+    for at in ORCHARD:
+        crops.append({"at": list(at), "c": "fruit"})
+        pieces = field_at(fields, *at)
+        d, perp, spacing = rows_of(pieces[0]["r"], 76)   # fruit: own 0.6 (web/src/world/fields.ts CROPS) as a byte
+        across = [x * perp[0] + z * perp[1] for p in pieces for x, z in p["p"][0]]
+        for n in range(math.floor(min(across) / spacing), math.ceil(max(across) / spacing) + 1):
+            if n % 2:
+                continue
+            c = (n + 0.5) * spacing
+            spans = sorted(s for p in pieces for s in cut(p["p"][0], d, perp, c))
+            merged = []
+            for s0, s1 in spans:  # a field's pieces meet at the tiles' edges
+                if merged and s0 <= merged[-1][1] + 0.05:
+                    merged[-1] = (merged[-1][0], max(merged[-1][1], s1))
+                else:
+                    merged.append((s0, s1))
+            for s0, s1 in merged:
+                s0, s1 = s0 + 1.2, s1 - 1.2
+                if s1 - s0 < 4:
+                    continue
+                k = max(1, round((s1 - s0) / 6.5))
+                pts = [(d[0] * u + perp[0] * c, d[1] * u + perp[1] * c) for u in (s0 + (s1 - s0) * i / k for i in range(k + 1))]
+                for i, (x, z) in enumerate(pts):
+                    end = i in (0, k)
+                    w = 0.1 if end else 0.075
+                    ring_prism("hs_trim_wood", rect(x, z, w, w, math.atan2(d[1], d[0])), gy(x, z) - 0.05, gy(x, z) + (2.1 if end else 2.0), "#b3a893")
+                wires_between(pts, (0.7, 1.3, 1.9))
+    crops.append({"at": list(CONIFERS), "c": "shrubs"})
+    # The meadow's fence: along the orchard's side towards the meadow, and along the conifers' side.
+    for at, gap in ((ORCHARD[0], 0.7), (CONIFERS, 0.7)):
+        pieces = field_at(fields, *at)
+        d, perp, _ = rows_of(pieces[0]["r"], 76)
+        pts = [q for p in pieces for q in p["p"][0]]
+        lo = min(x * perp[0] + z * perp[1] for x, z in pts)
+        near = [x * d[0] + z * d[1] for x, z in pts if x * perp[0] + z * perp[1] < lo + 3]
+        c = lo - gap
+        u0, u1 = min(near), max(near)
+        wire_fence((d[0] * u0 + perp[0] * c, d[1] * u0 + perp[1] * c), (d[0] * u1 + perp[0] * c, d[1] * u1 + perp[1] * c))
+        if at == CONIFERS:
+            conifer_row(d, perp, lo + 1.4, u0 + 1.0, u1 - 1.0)
+    # The maize sliver goes: the meadow's grass reaches the fence.
+    clears(*[p["p"][0] for p in field_at(fields, *MEADOW_EDGE)])
+
+
 # ================================================================ build, bake, export
 use("home")
 corner_across()
 beyond_hedge()
 junction_pair()
 portal_garden()
+field_side()
+orchard()
 use("bungalow")
 bung_west()
 bungalow_details()
@@ -1316,9 +1557,11 @@ bpy.ops.export_scene.gltf(filepath=OUT, export_format="GLB", use_selection=True,
 print("written", OUT, os.path.getsize(OUT), "bytes")
 data = {
     "_note": "Written by tools/homestreet/houses.py: per cluster of our Blender models (web/public/models/homestreet.glb), "
-             "the GRB outlines whose buildings they replace (no longer drawn, still solid) and the blocks of what was added "
-             "round them (garden walls, pillars, fences), for walking and driving into.",
-    "clusters": {cl: {"origin": list(CLUSTERS[cl]), "replace": REPLACE.get(cl, []), "clear": CLEAR.get(cl, []), "blocks": BLOCKS.get(cl, [])} for cl in CLUSTERS},
+             "the GRB outlines whose buildings they replace (no longer drawn, still solid), the blocks of what was added "
+             "round them (garden walls, pillars, fences, the new house beside the main house), for walking and driving into, "
+             "and the crops of the fields behind the meadow as Yoshi's photo shows them.",
+    "clusters": {cl: {"origin": list(CLUSTERS[cl]), "replace": REPLACE.get(cl, []), "clear": CLEAR.get(cl, []), "blocks": BLOCKS.get(cl, []),
+                       "crops": CROPS.get(cl, [])} for cl in CLUSTERS},
 }
 with open(OUT_JSON, "w", encoding="utf-8") as fh:
     json.dump(data, fh, separators=(",", ":"))

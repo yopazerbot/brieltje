@@ -5,7 +5,7 @@ web-sized versions for the walkthrough.
   (CC0), from source/textures/<id>/ at 1k
 - The facade brick is generated to match the real brick: "gevelsteen lichtbeige
   genuanceerd" (light beige, blended) per the reference key, long format of about
-  29 x 5 cm with thin recessed joints (size from a site photo)
+  29 x 5 cm with thin recessed joints (size from the reference images)
 - The neighbours' brick (standard 21 x 5 cm format) and roof tiles are generated
   too, in neutral light tones: the game tints them per house; home 4's mixed brick in its own colours
 - The floor tiles (grey stone-look, 60 x 120 cm), the
@@ -21,6 +21,8 @@ Only the half-size copies:
     tools/.venv/Scripts/python.exe tools/textures.py --halves
 One generated surface (and the half-size copies):
     tools/.venv/Scripts/python.exe tools/textures.py --only floor_tile
+The long brick, with its grey-jointed colour maps:
+    tools/.venv/Scripts/python.exe tools/textures.py --only brick
 Only the lawn (and its half-size copies):
     tools/.venv/Scripts/python.exe tools/textures.py --grass
 """
@@ -151,9 +153,15 @@ def value_noise(shape, cell, rng):
     return (a * (1 - tx) + b * tx) * (1 - ty) + (c * (1 - tx) + d * tx) * ty
 
 
-def brick(size=2048, seed=7):
+# The joints' colour: sandy ochre, and the mid grey of the main house's mortar (brick_grey, claustra_grey).
+MORTAR_SAND = (0.73, 0.64, 0.47)
+MORTAR_GREY = (0.52, 0.51, 0.49)
+
+
+def brick(size=2048, seed=7, mortar=MORTAR_SAND):
     """Light grey long brick in running bond. Tile = 1.80 m x 1.80 m:
-    6 bricks of 29 cm + 1 cm joint across, 30 courses of 5 cm + 1 cm joint up."""
+    6 bricks of 29 cm + 1 cm joint across, 30 courses of 5 cm + 1 cm joint up. `mortar`: the joints' colour (the
+    rest is the same for any mortar: the same seed, the same draws)."""
     rng = np.random.default_rng(seed)
     px = size / 1.80  # pixels per metre
     yy, xx = np.mgrid[0:size, 0:size].astype(np.float32)
@@ -177,12 +185,12 @@ def brick(size=2048, seed=7):
     base = np.where((pick >= 0.15) & (pick < 0.30), base * np.array([1.04, 1.04, 1.07]), base)  # pale cream
     base = np.where((pick >= 0.30) & (pick < 0.38), base * np.array([0.95, 0.95, 0.97]), base)  # greyish beige
 
-    # Hand-made surface: mottling plus dark specks, as on the photos.
+    # Hand-made surface: mottling plus dark specks, as on the reference images.
     mottle = 0.6 * value_noise((size, size), 24, rng) + 0.4 * value_noise((size, size), 6, rng)
     specks = (value_noise((size, size), 3, rng) > 0.88).astype(np.float32) * 0.25
     shade = 1 - 0.12 * mottle[..., None] - specks[..., None]
     color = base * shade
-    mortar = np.array([0.73, 0.64, 0.47]) * (0.9 + 0.2 * value_noise((size, size), 4, rng))[..., None]  # sandy ochre joints
+    mortar = np.array(mortar) * (0.9 + 0.2 * value_noise((size, size), 4, rng))[..., None]
     color = np.where(is_brick[..., None], color, mortar)
     albedo = Image.fromarray((np.clip(color, 0, 1) * 255).astype(np.uint8))
 
@@ -505,14 +513,24 @@ def clinker(size=2048, seed=61):
             Image.fromarray((np.clip(rough, 0, 1) * 255).astype(np.uint8)))
 
 
-def generated(sizes):
-    """The textures made here (no downloads); adds their real sizes in metres to `sizes`."""
-    albedo, normal, rough, claustra = brick()
+def bricks(sizes):
+    """The long brick: its colour, normal and roughness maps with sandy joints (the neighbours' and the old house's
+    brick), and the main house's colour maps with grey joints, the wall's and the open brickwork's (with its holes in
+    the alpha); the normal and roughness maps are the same for both."""
+    albedo, normal, rough, _ = brick()
     save_webp(albedo, WEB / "brick_color.webp", 2048, 88)
     save_webp(normal, WEB / "brick_normal.webp", 2048, 90)
     save_webp(rough, WEB / "brick_rough.webp", 1024)
-    claustra.save(WEB / "claustra_color.webp", "WEBP", quality=88, method=6)
-    sizes["brick"] = sizes["claustra"] = 1.8
+    albedo, _, _, claustra = brick(mortar=MORTAR_GREY)
+    save_webp(albedo, WEB / "brick_grey_color.webp", 2048, 88)
+    claustra.save(WEB / "claustra_grey_color.webp", "WEBP", quality=88, method=6)
+    sizes.pop("claustra", None)
+    sizes["brick"] = sizes["brick_grey"] = sizes["claustra_grey"] = 1.8
+
+
+def generated(sizes):
+    """The textures made here (no downloads); adds their real sizes in metres to `sizes`."""
+    bricks(sizes)
     save_webp(terrazzo(), WEB / "terrazzo_color.webp", 1024)
     sizes["terrazzo"] = 1.0
     for name in SURFACES:
@@ -571,9 +589,9 @@ def main():
     if "--only" in sys.argv:  # one generated surface, e.g. --only floor_tile (and its half-size copies alone)
         name = sys.argv[sys.argv.index("--only") + 1]
         sizes = json.loads((WEB / "sizes.json").read_text(encoding="utf-8"))
-        surface(name, sizes)
+        bricks(sizes) if name == "brick" else surface(name, sizes)
         (WEB / "sizes.json").write_text(json.dumps(sizes, indent=1), encoding="utf-8")
-        halves({name})
+        halves({"brick", "brick_grey", "claustra_grey"} if name == "brick" else {name})
         return
     if "--grass" in sys.argv:  # only the lawn (ambientCG)
         sizes = json.loads((WEB / "sizes.json").read_text(encoding="utf-8"))

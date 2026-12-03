@@ -173,11 +173,12 @@ const PLACES = new Map(
  * Where a strongman has room to stand: a map of the ground in 1 m squares with every wall, hedge,
  * fence and house from the house data marked (anything from 0.4 to 2.5 m above the ground: on
  * the relief a house stands at the ground's height in its middle, a hedge or fence (d) follows it).
- * The house's blocks, the surroundings' and the village's (src/data/village.json); a lookup is one
- * array read, however many blocks there are.
+ * The house's blocks, the surroundings', the two portal streets' models' (src/data/homestreet.json: the new house
+ * beside the main house, the fields' fences) and the village's (src/data/village.json); a lookup is one array read,
+ * however many blocks there are.
  */
 function groundMap() {
-  const prisms = [...HOUSE.prisms, ...(HOUSE.surroundings?.prisms ?? []), ...(VILLAGE.prisms ?? [])];
+  const prisms = [...HOUSE.prisms, ...(HOUSE.surroundings?.prisms ?? []), ...Object.values(houseData('homestreet.json').clusters).flatMap((c) => c.blocks ?? []), ...(VILLAGE.prisms ?? [])];
   const ox = Math.floor(AREA.x0);
   const oz = Math.floor(AREA.z0);
   const nx = Math.ceil(AREA.x1) - ox;

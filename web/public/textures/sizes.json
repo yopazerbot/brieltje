@@ -12,7 +12,6 @@
  "stair": 1.83,
  "hedge": 3.001,
  "brick": 1.8,
- "claustra": 1.8,
  "terrazzo": 1.0,
  "rust_tile": 1.2,
  "nb_brick": 1.76,
@@ -23,5 +22,7 @@
  "road_concrete": 2.0,
  "clinker": 2.2,
  "mixed_brick": 3.52,
- "microcement": 2.0
+ "microcement": 2.0,
+ "brick_grey": 1.8,
+ "claustra_grey": 1.8
 }
