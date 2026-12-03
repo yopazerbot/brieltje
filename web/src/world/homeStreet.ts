@@ -2,7 +2,6 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import type { Prism, Surroundings } from './houseData';
 import { tintedMaterial } from './houseMeshes';
-import { roofLight } from './roofLight';
 import { snowOnModel } from './snowCover';
 import { wetOnModel } from './wetGround';
 import { glassOnModel } from './glassLook';
@@ -154,7 +153,7 @@ export class HomeStreet {
       hs_brick_red: () => own('hs_brick_red_color', brickNormal, 0.9),
       hs_brick_buff: () => own('hs_brick_buff_color', brickNormal, 0.88),
       hs_wood: () => own('hs_wood_color', tex('hs_wood_normal', false), 0.85),
-      hs_tiles: () => roofLight(own('hs_tiles_color', tex('hs_tiles_normal', false), 0.92)), // as every roof (world/roofLight.ts)
+      hs_tiles: () => own('hs_tiles_color', tex('hs_tiles_normal', false), 0.92),
       hs_render: () => shared('plaster', 0.35),
       hs_pave: () => shared('pavers', 0.8),
       hs_slab: () => shared('terrace', 0.8),

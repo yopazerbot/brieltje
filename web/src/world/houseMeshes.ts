@@ -10,7 +10,6 @@ import { loadTexture, textureReady } from './textureFiles';
 import { HEDGE_ROUGH, HEDGE_TILE, hedgeTexture } from './hedgeLeaves';
 import { snowy } from './snowCover';
 import { clearGlass } from './glassLook';
-import { roofLight } from './roofLight';
 import { claimOf, clipDiagonal, clipToBox, coverPieces, coverRank, groundLayers, markClaimed, RANK, takeCoverCuts, type CoverAsk, type Pt } from './groundLayers';
 
 export { clipDiagonal, clipToBox };
@@ -218,20 +217,13 @@ const FLAT_ROOFS = new Set(['roof', 'old_roof_flat']);
 const roofs = new Map<string, THREE.Material>();
 function roofMaterial(name: string, renderer: THREE.WebGLRenderer): THREE.Material {
   let m = roofs.get(name);
-  if (!m) roofs.set(name, (m = roofLight(snowy(makeMaterial(name, renderer))))); // and, as every roof, world/roofLight.ts
+  if (!m) roofs.set(name, (m = snowy(makeMaterial(name, renderer))));
   return m;
 }
 
-/** The roof coverings' textures: their materials take the sky photo's sun out of their sky light (world/roofLight.ts). */
-const ROOF_TEXTURES = new Set(['roof_tiles', 'hs_tiles', 'town_roof']);
-
-/**
- * A material with one of the textures, tinted (roof tiles per house, for example). `roof`: a roof covering
- * (world/roofLight.ts); by default by the texture, a model's by its material's name (main.ts gameTextures).
- */
-export function tintedMaterial(tex: string, tint: string, renderer: THREE.WebGLRenderer, side: THREE.Side = THREE.FrontSide, roof = ROOF_TEXTURES.has(tex)): THREE.MeshStandardMaterial {
+/** A material with one of the textures, tinted (roof tiles per house, for example). */
+export function tintedMaterial(tex: string, tint: string, renderer: THREE.WebGLRenderer, side: THREE.Side = THREE.FrontSide): THREE.MeshStandardMaterial {
   const mat = new THREE.MeshStandardMaterial({ color: tint, roughness: 1, side });
-  if (roof) roofLight(mat);
   mat.map = texture(tex, 'color', renderer);
   mat.normalMap = texture(tex, 'normal', renderer);
   if (tex === 'hedge') mat.roughness = HEDGE_ROUGH;
@@ -718,7 +710,7 @@ export function blockMaterial(name: string, renderer: THREE.WebGLRenderer): { ma
   if (!family) {
     let own = outside.get(name);
     // The village's flat roofs (nb_roof) take the snow: these materials are only ever outside (an inside has its own).
-    if (!own) outside.set(name, (own = name === 'nb_roof' ? roofLight(snowy(makeMaterial(name, renderer))) : makeMaterial(name, renderer)));
+    if (!own) outside.set(name, (own = name === 'nb_roof' ? snowy(makeMaterial(name, renderer)) : makeMaterial(name, renderer)));
     return { material: own, tint: new THREE.Color(1, 1, 1), tag: name };
   }
   let mat = families.get(family);

@@ -137,9 +137,7 @@ export const FOREST_FLOOR = /* glsl */ `
           }
           diffuseColor.rgb = c * (0.85 + 0.3 * clamp(texelLum / 0.13, 0.0, 1.5));
           fieldPlant = 1.0;
-          // The sun through the crowns, in flecks (see world/forestFloor.ts). The sky photo's sun in the sky's light keeps
-          // the crowns' mean, and their bounce goes with what they hold back.
-          gsSkySunFloor = min(1.0, gs.r * 1.5 + 0.15); // the crowns scatter some of what they hold back
+          // The sun through the crowns, in flecks (see world/forestFloor.ts).
           fieldUnder = 1.0 - gs.r;
           if (woodDetail > 0.0) {
             vec2 fSun = vec2(0.6, 0.8);

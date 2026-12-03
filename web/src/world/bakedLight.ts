@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { SkyLook } from './environment';
 import { snowOn } from './snowCover';
 import { halfSize, loadFile } from './textureFiles';
 import { wallDusk } from './wallDusk';
@@ -32,6 +33,8 @@ interface BakeInfo {
   pages: number;
   size: number;
   scale: number;
+  /** "sunless": baked under the sky photo with its sun painted out (tools/bake/bake_buildings.py); older bakes hold it */
+  sky?: string;
 }
 
 let noise: THREE.DataTexture | null = null;
@@ -94,13 +97,12 @@ vBakeWorld = ( modelMatrix * vec4( transformed, 1.0 ) ).xyz;
 vBakeNormal = normalize( mat3( modelMatrix ) * objectNormal );
 `;
 const FRAGMENT_PARS = /* glsl */ `
-// The bake's light is in this program (world/roofLight.ts reads bakeIrradiance, skyLum and bakeSun).
-#define BAKE_LIT
 uniform sampler2D bakeWear;
 uniform sampler2D bakeNoise;
 uniform vec4 bakeMood; // x: scale of the sky's light, y: contrast kept (1 all), z: its pivot, w: wet
 uniform sampler2D bakeDuskMap; // the dusk sun's shadow on the page (world/wallDusk.ts)
 uniform float bakeDuskK; // how much of it to show (0: noon's alone)
+uniform vec4 bakeSkySun; // the sunny photo's sun in an older bake: its way (world) and light per unit of cosine
 varying vec3 vBakeWorld;
 varying vec3 vBakeNormal;
 `;
@@ -114,6 +116,25 @@ varying vec3 vBakeNormal;
  * turns off under clouds and makes the moon at night, from the same side. Uniforms only: nothing compiles again.
  */
 export const bakeMood = { value: new THREE.Vector4(1, 1, 3, 0) };
+
+/**
+ * The sky photo's sun in a bake made before the sun was painted out of the sky's light (world/environment.ts): Cycles
+ * worked out the sky's light from the whole photo, its sun in it, so every texel that saw the sun holds it on top of
+ * the real-time sun. Taken out in the shader by the texel's own sight of the sun (the page's A, noon's, the same sun):
+ * xyz the photo's sun in the world, w its light per unit of cosine as the bake holds it (the sky at 0.9, as
+ * tools/bake/export_scene.js has it). Its bounce off the ground and the walls stays: a bake made again
+ * (tools/bake/bake_model.mjs) holds neither and is marked "sunless".
+ *
+ * Only while a real-time sun (or the moon) shines from that side does it come out: under clouds the bake keeps it, as
+ * it was tuned there (scaled to the grey sky, its contrast pressed together: bakeMood).
+ */
+const bakeSkySun = { value: new THREE.Vector4(0, 1, 0, 0) };
+
+/** The sunny photo's sun for the older bakes (world/weather.ts, each frame): `share` 0 to 1, how much of it comes out. */
+export function setBakeSkySun(sunny: SkyLook, share: number): void {
+  const s = sunny.bright;
+  bakeSkySun.value.set(s.x, s.y, s.z, ((0.9 * Math.PI * sunny.sun) / Math.max(s.y, 0.1)) * share);
+}
 /** After the surface's colour is known: the light page's texel (used below) and the wear on the colour. */
 const WEAR = /* glsl */ `
 vec4 bakeTexel = texture2D( lightMap, vLightMapUv );
@@ -142,6 +163,12 @@ float bakeOpen = 1.0;
 #if defined( RE_IndirectDiffuse )
   vec3 bakeIrradiance = bakeTexel.rgb * bakeTexel.rgb * lightMapIntensity;
   float bakeLum = dot( bakeIrradiance, vec3( 0.2126, 0.7152, 0.0722 ) );
+  #ifdef BAKE_SKY_SUN
+    // An older bake: the sky photo's sun out of it, where the bake saw it (bakeSkySun above). Never below a fifth.
+    float bakeWhole = max( bakeLum, 1e-5 );
+    bakeLum = max( bakeLum - bakeSkySun.w * max( dot( normalize( vBakeNormal ), bakeSkySun.xyz ), 0.0 ) * bakeTexel.a, 0.2 * bakeLum );
+    bakeIrradiance *= bakeLum / bakeWhole;
+  #endif
   // The weather's sky (bakeMood above): its contrast round the pivot, then its strength.
   float bakeSunny = max( bakeLum, 1e-5 );
   bakeLum = bakeMood.z * pow( bakeSunny / bakeMood.z, bakeMood.y ) * bakeMood.x;
@@ -203,7 +230,7 @@ export function setBakeDetail(on: boolean): void {
 }
 
 /** The material with a page's light and wear: one per original material and page. */
-function baked(original: THREE.MeshStandardMaterial, light: THREE.Texture, wear: THREE.Texture, scale: number, cache: Map<string, THREE.Material>): THREE.Material {
+function baked(original: THREE.MeshStandardMaterial, light: THREE.Texture, wear: THREE.Texture, info: BakeInfo, cache: Map<string, THREE.Material>): THREE.Material {
   const key = `${original.uuid}|${light.uuid}`;
   const known = cache.get(key);
   if (known) return known;
@@ -211,21 +238,24 @@ function baked(original: THREE.MeshStandardMaterial, light: THREE.Texture, wear:
   const before = original.onBeforeCompile;
   const programKey = original.customProgramCacheKey();
   m.lightMap = light;
-  m.lightMapIntensity = scale * Math.PI; // the page holds irradiance / pi
+  m.lightMapIntensity = info.scale * Math.PI; // the page holds irradiance / pi
+  const withSun = info.sky !== 'sunless';
   m.onBeforeCompile = (shader, renderer) => {
     before.call(m, shader, renderer);
     if (!patchLights(shader)) return;
     shader.uniforms.bakeWear = { value: wear };
     shader.uniforms.bakeNoise = { value: noiseTexture() };
     shader.uniforms.bakeMood = bakeMood;
+    shader.uniforms.bakeSkySun = bakeSkySun;
     Object.assign(shader.uniforms, wallDusk.uniforms(light));
     // Snow on what faces up and is open to the sky (world/snowCover.ts): the bake's sky light against the open sky's,
     // so none under eaves, in porches or in the rooms. Low thresholds: the sky's light holds the photo's sun too, and
     // an open roof in a neighbour's noon shadow gets far less of it.
     snowOn(shader, 'smoothstep(0.06, 0.2, dot(bakeTexel.rgb * bakeTexel.rgb * lightMapIntensity, vec3(0.2126, 0.7152, 0.0722)) / (bakeMood.z / 0.7))');
   };
-  m.customProgramCacheKey = () => `${programKey}|baked`;
+  m.customProgramCacheKey = () => `${programKey}|baked${withSun ? '|sun' : ''}`;
   if (fine) m.defines = { ...m.defines, BAKE_FINE: '' };
+  if (withSun) m.defines = { ...m.defines, BAKE_SKY_SUN: '' };
   all.push(m);
   cache.set(key, m);
   return m;
@@ -296,7 +326,7 @@ export async function bakeLight(root: THREE.Object3D, renderer: THREE.WebGLRende
         const cache = new Map<string, THREE.Material>();
         const swaps = fits.map((mesh): [THREE.Mesh, THREE.Material, THREE.Material] => {
           const [light, wear] = pages[mesh.userData.lm as number];
-          return [mesh, mesh.material as THREE.Material, baked(mesh.material as THREE.MeshStandardMaterial, light, wear, info.scale, cache)];
+          return [mesh, mesh.material as THREE.Material, baked(mesh.material as THREE.MeshStandardMaterial, light, wear, info, cache)];
         });
         if (prepare) {
           // On for the compile only (it asks for the shaders of what is on the meshes now), off again until they are ready.

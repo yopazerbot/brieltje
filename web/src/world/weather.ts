@@ -3,16 +3,15 @@ import {
   type Choice, type Cycle, cycleTime, DEFAULT_CHOICE, DEFAULT_MOOD, DRY_MS, isChoice, isCycle, type Mood, MoodCycle, MOODS, newCycle, runOf, sameRun,
   skipCycle, winterAt,
 } from '../../shared/moods.mjs';
-import { bakeMood } from './bakedLight';
+import { bakeMood, setBakeSkySun } from './bakedLight';
 import type { World } from './collision';
 import { CoverMap, type CoverCrown } from './coverMap';
 import { environment, loadSky, type SkyLook } from './environment';
-import { groundSkySun, groundSun } from './groundShade';
+import { groundSun } from './groundShade';
 import type { IndoorLight } from './indoorLight';
 import { moodShown } from './mood';
 import { setFigureSun } from './figureShadows';
 import { Rain } from './rain';
-import { setRoofSkySun } from './roofLight';
 import { Snow } from './snow';
 import { snowCover } from './snowCover';
 import { StreetLights } from './streetLights';
@@ -99,8 +98,8 @@ interface Look {
    */
   bakeFill: number;
   /**
-   * The sky photo's light outdoors, on the ground, the walls and in the bakes, as a factor (1 but in the sun): on a
-   * clear day the sun gives about three quarters of the light on open ground, so a shadow is a clear step darker.
+   * The sky photo's light outdoors, on the ground, the walls and in the bakes, as a factor (1 but at golden hour,
+   * where the low sun stays most of the light on open ground)
    */
   fill: number;
   /** 0 to 1: wet ground, rain falling, night (street lamps on, birds asleep), overcast, snow falling */
@@ -126,16 +125,17 @@ const look = (sky: SkyName, n: Omit<Look, 'sky' | 'sunColor' | 'hemiSky' | 'hemi
 
 /** The moods' numbers. A new mood is a line here, its name in shared/moods.mjs and src/i18n.ts. */
 const LOOKS: Record<Mood, Look> = {
-  // The sun about three quarters of the light on open ground (with world/groundShade.ts groundSkySun), the sky's a
-  // quarter: shadows read at eye level, sunlit ground as bright as before (19 Nov 2026: sun 3.2, the sky's full light).
-  sunny: look('sunny', { skyGain: 1, sun: 5, hemi: 1, inside: 1, exposure: 1, fog: 0.0019, horizonFade: 0, contrast: 1, fill: 0.72, wet: 0, rain: 0, night: 0, overcast: 0, snow: 0, sunLow: 0 }, ['#fff1de', '#dfe9f5', '#b9a487', '#ffffff']),
+  // One sun: the directional light, about as strong as the sky photo's own (world/environment.ts paints it out of the
+  // sky's light), some two thirds of the light on open ground, the sky's light the rest.
+  sunny: look('sunny', { skyGain: 1, sun: 5, hemi: 1, inside: 1, exposure: 1, fog: 0.0019, horizonFade: 0, contrast: 1, wet: 0, rain: 0, night: 0, overcast: 0, snow: 0, sunLow: 0 }, ['#fff1de', '#dfe9f5', '#b9a487', '#ffffff']),
   overcast: look('overcast', { skyGain: 1, sun: 0, hemi: 1, inside: 0.85, exposure: 1.15, fog: 0.0032, horizonFade: 0.55, contrast: 0.6, wet: 0, rain: 0, night: 0, overcast: 1, snow: 0, sunLow: 0 }, ['#ffffff', '#d6dce4', '#8c897f', '#ffffff']),
   rain: look('overcast', { skyGain: 0.62, sun: 0, hemi: 0.8, inside: 0.8, exposure: 1.4, fog: 0.007, horizonFade: 0.9, contrast: 0.55, wet: 1, rain: 1, night: 0, overcast: 1, snow: 0, sunLow: 0 }, ['#ffffff', '#b9c0ca', '#6f6c66', '#e4e9ee']),
   // Dusk is worked out each frame between its golden start and its blue end (DUSK below).
   dusk: look('dusk', { skyGain: 1, sun: 0, hemi: 1, inside: 1, exposure: 1, fog: 0, horizonFade: 0, contrast: 1, wet: 0, rain: 0, night: 0, overcast: 0, snow: 0, sunLow: 1 }, ['#fff', '#fff', '#fff', '#fff']),
   // The night: the moon and a dim blue-grey light from the sky (the hemisphere, and the bake at three times the night
   // photo's), enough to read walls, roofs, hedges and cars at 30 m (19 Nov 2026: outside the lamps' pools all was black).
-  night: look('night', { skyGain: 1, sun: 0.42, hemi: 1.8, inside: 0.7, exposure: 2.0, fog: 0.003, horizonFade: 0.85, contrast: 0.8, bakeFill: 3, wet: 0, rain: 0, night: 1, overcast: 0, snow: 0, sunLow: 0 }, ['#a9bdff', '#3d4b6a', '#2e2e38', '#ffffff']),
+  // The moon 0.55 (was 0.42) since the photo's own moon is painted out of the sky's light and the bakes (3 Dec 2026).
+  night: look('night', { skyGain: 1, sun: 0.55, hemi: 1.8, inside: 0.7, exposure: 2.0, fog: 0.003, horizonFade: 0.85, contrast: 0.8, bakeFill: 3, wet: 0, rain: 0, night: 1, overcast: 0, snow: 0, sunLow: 0 }, ['#a9bdff', '#3d4b6a', '#2e2e38', '#ffffff']),
   snow: look('overcast', { skyGain: 0.82, sun: 0, hemi: 1, inside: 0.85, exposure: 1.05, fog: 0.0065, horizonFade: 0.9, contrast: 0.55, wet: 0, rain: 0, night: 0, overcast: 1, snow: 1, sunLow: 0 }, ['#ffffff', '#dde3ec', '#9a9ca2', '#eef2f8']),
 };
 
@@ -493,13 +493,13 @@ export class Weather {
     );
     const lit = p.k < 0.5 ? sa : sb;
     const light = sa.irradiance * la.skyGain + (sb.irradiance * lb.skyGain - sa.irradiance * la.skyGain) * p.k;
+    // The whole photo's light, its sun or moon in it, for the bakes (world/bakedLight.ts), made under the sunny one.
+    const whole = (s: SkyLook, m: Look) => (s.irradiance + s.sun) * m.skyGain;
+    const bakeLight = whole(sa, la) + (whole(sb, lb) - whole(sa, la)) * p.k;
     if (this.scene.environment !== lit.env) {
       this.scene.environment = lit.env;
       this.scene.environmentRotation.set(0, lit.turn, 0);
     }
-    // The photo's own sun out of the roofs' sky light (world/roofLight.ts), faded to nothing at the light map's swap
-    // halfway through a change of sky, as the ground's (below), so the roofs don't jump.
-    setRoofSkySun(lit, (p.k < 0.5 ? la : lb).sky !== 'night', la.sky === lb.sky ? 1 : Math.abs(1 - 2 * p.k));
     if (this.scene.fog instanceof THREE.FogExp2) {
       this.haze.copy(sa.haze).multiplyScalar(la.skyGain);
       this.hazeB.copy(sb.haze).multiplyScalar(lb.skyGain);
@@ -526,14 +526,8 @@ export class Weather {
     const lum = (c: THREE.Color) => 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
     const fill = 0.9 * l.hemi * lum(l.hemiSky) + 0.9 * Math.PI * light * l.fill;
     this.groundFill = l.sun * lum(l.sunColor) * Math.max(this.sunDir.y, 0) + fill;
-    // The sunny photo's own sun in the sky's light (world/groundShade.ts groundSkySun): its share of that fill, faded
-    // with the blend (not swapped with the light map halfway, or the shadows would jump). Only the noon sun's: the
-    // moon's in the night photo is left as it was.
-    const sunOf = (m: Look, s: SkyLook) => (m.sky === 'sunny' ? s.sun * m.skyGain : 0);
-    const skySun = sunOf(la, sa) + (sunOf(lb, sb) - sunOf(la, sa)) * p.k;
-    groundSkySun.value = fill > 0 ? Math.min(1, (0.9 * Math.PI * skySun * l.fill) / fill) : 0;
     // The figures' soft shadows (world/figureShadows.ts): as dark as the light a shadow takes away on open ground.
-    setFigureSun(this.sunDir, this.groundFill > 0 ? (this.groundFill - fill + fill * groundSkySun.value) / this.groundFill : 0);
+    setFigureSun(this.sunDir, this.groundFill > 0 ? (this.groundFill - fill) / this.groundFill : 0);
     // Snow lying throws light back up: the hemisphere's lower half paler.
     if (this.lying > 0) l.hemiGround.lerp(SNOW_GROUND, this.lying * 0.7);
     const on = l.sun > 0.001;
@@ -542,10 +536,12 @@ export class Weather {
       this.sun.shadow.autoUpdate = on;
       if (on) this.sun.shadow.needsUpdate = true;
     }
-    this.indoorLight.setOutside(l.hemiSky, l.hemiGround, l.hemi, light / lit.irradiance, l.inside, l.fill);
+    this.indoorLight.setOutside(l.hemiSky, l.hemiGround, l.hemi, light / lit.irradiance, l.inside, l.fill, light > 0 ? bakeLight / light : 1);
     // The bakes under this sky: its light against the sunny sky's, the contrast round a typical wall's light.
-    bakeMood.value.x = (light / sunny.irradiance) * l.bakeFill * l.fill;
+    bakeMood.value.x = (bakeLight / (sunny.irradiance + sunny.sun)) * l.bakeFill * l.fill;
     bakeMood.value.y = l.contrast;
-    bakeMood.value.z = Math.PI * sunny.irradiance * 0.7;
+    bakeMood.value.z = Math.PI * (sunny.irradiance + sunny.sun) * 0.7;
+    // The older bakes' copy of the photo's sun out of them while the real-time sun or moon shines (world/bakedLight.ts).
+    setBakeSkySun(sunny, Math.min(1, l.sun / 0.4));
   }
 }

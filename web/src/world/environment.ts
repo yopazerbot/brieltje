@@ -7,6 +7,8 @@ import { warmSkyLight } from './warmShaders';
  * Sky and sunlight from a real photographed sky (Poly Haven HDRI, CC0).
  * The sky image lights every surface softly; the sun itself is a directional
  * light that casts the sharp shadows, placed where the sun is in the photo.
+ * One sun: the copy of the photo that lights the world has its sun (or moon) and the bright halo round it painted
+ * out (paintOutSun), so that light comes only from the directional light, shadowed; the sky you see keeps its sun.
  * The sky is turned so the sun comes from the side we want (house.sun).
  * Distance haze takes the sky's colour at the horizon. The sky seen is
  * drawn by world/sky.ts, where its clouds drift.
@@ -27,14 +29,27 @@ export interface SkyLook {
   bright: THREE.Vector3;
   /** The colour just above the horizon, all the way round (for the haze) */
   haze: THREE.Color;
-  /** How much light it sends onto an upward-facing surface (the cosine-weighted mean of its upper half, luminance) */
+  /**
+   * How much light its lighting copy (`env`, the sun painted out) sends onto an upward-facing surface (the
+   * cosine-weighted mean of its upper half, luminance)
+   */
   irradiance: number;
-  /** The part of it that comes from its sun (or moon): the few pixels far brighter than any sky (SUN_SPOT) */
+  /**
+   * What painting out its sun (or moon) and halo took away from that, in the same measure: the light the directional
+   * light carries instead (0 for a photo without a sun spot). The bakes still hold it (world/bakedLight.ts).
+   */
   sun: number;
 }
 
 /** Luminance above which a pixel of a sky photo is its sun or moon, not sky (the photos' brightest clouds are about 20). */
 const SUN_SPOT = 100;
+/**
+ * Radians from the sun: within the first its disc and halo are painted out whole, out to the second the photo comes
+ * back. Measured round the sunny photo's sun: 0.5 degrees hold 65 % of all the light onto the ground, the halo out to
+ * 10 degrees another 8 % (a mean of 1.3 there against the sky's 0.7 beyond 12); the night photo's moon alike.
+ */
+const SUN_IN = (7 * Math.PI) / 180;
+const SUN_OUT = (12 * Math.PI) / 180;
 
 /**
  * A phone or tablet (a coarse pointer): its sky photos as half floats (every value is capped under 65504 below), and
@@ -102,26 +117,22 @@ export async function loadSky(renderer: THREE.WebGLRenderer, url: string, wanted
     }
   }
   haze.multiplyScalar(1 / Math.max(1, n));
-  // The light onto the ground: each row of the upper half by its height's cosine and its share of the sphere.
-  let irr = 0;
-  let weight = 0;
-  let sun = 0;
-  for (let y = 0; y < h / 2; y++) {
-    const a = (0.5 - (y + 0.5) / h) * Math.PI;
-    const k = Math.sin(a) * Math.cos(a);
-    for (let x = 0; x < w; x += 2) {
-      const i = (y * w + x) * 4;
-      const l = data[i] * 0.2126 + data[i + 1] * 0.7152 + data[i + 2] * 0.0722;
-      irr += l * k;
-      if (l > SUN_SPOT) sun += l * k;
-      weight += k;
-    }
-  }
 
   // The light maps are made from the photo stretched to the sunny sky's size (see above); the background keeps the
   // small photo, which is all the graphics memory it takes.
   const lightWidth = PHONE ? PHONE_LIGHT_WIDTH : width;
-  const source = lightWidth && w < lightWidth ? stretch(hdr, lightWidth) : PHONE && w > lightWidth ? shrink(hdr, lightWidth) : hdr;
+  let source = lightWidth && w < lightWidth ? stretch(hdr, lightWidth) : PHONE && w > lightWidth ? shrink(hdr, lightWidth) : hdr;
+  // That copy lights the world without the photo's sun and halo (painted out in place; where it is the photo itself,
+  // a copy for the time the light maps take: the photo, the background, keeps them). A photo without a sun spot
+  // (overcast, dusk) lights as it is.
+  const { data: lit, width: lw, height: lh } = source.image as { data: Float32Array; width: number; height: number };
+  const full = irradianceOf(lit, lw, lh);
+  let irradiance = full;
+  if (best > SUN_SPOT) {
+    if (source === hdr) source = like(hdr, data.slice(), w, h);
+    paintOutSun((source.image as { data: Float32Array }).data, lw, lh, photoSun);
+    irradiance = irradianceOf((source.image as { data: Float32Array }).data, lw, lh);
+  }
   for (const t of new Set([hdr, source])) {
     // Older iPads (A12/A13 chips) can't filter 32-bit float textures smoothly, and WebGL then reads
     // the sky as black: the background and, through the light maps, every shaded surface with it.
@@ -137,7 +148,85 @@ export async function loadSky(renderer: THREE.WebGLRenderer, url: string, wanted
   // A phone: once the chip has the photo, its copy beside it goes (16 MB for the sunny sky). Nothing draws it into the
   // texture again: the sky only switches between photos already uploaded; its size (`image.width`) stays known.
   if (PHONE) hdr.onUpdate = () => ((hdr.image as { data: ArrayBufferView | null }).data = null);
-  return { photo: hdr, env, turn, bright, haze, irradiance: irr / Math.max(1e-6, weight), sun: sun / Math.max(1e-6, weight) };
+  return { photo: hdr, env, turn, bright, haze, irradiance, sun: full - irradiance };
+}
+
+/** The light onto an upward-facing surface: each row of the upper half by its height's cosine and its share of the sphere. */
+function irradianceOf(data: Float32Array, w: number, h: number): number {
+  let irr = 0;
+  let weight = 0;
+  for (let y = 0; y < h / 2; y++) {
+    const a = (0.5 - (y + 0.5) / h) * Math.PI;
+    const k = Math.sin(a) * Math.cos(a);
+    for (let x = 0; x < w; x += 2) {
+      const i = (y * w + x) * 4;
+      irr += (data[i] * 0.2126 + data[i + 1] * 0.7152 + data[i + 2] * 0.0722) * k;
+      weight += k;
+    }
+  }
+  return irr / Math.max(1e-6, weight);
+}
+
+/**
+ * A copy of the photo with its sun (or moon) and the bright halo round it painted out: within SUN_IN of `sun` every
+ * pixel takes the mean colour of the sky in a ring just outside SUN_OUT, between the two it eases back into the photo.
+ * As big games light with an analytic sun and a sky probe that holds only the sky: the directional light is the sun,
+ * shadowed, and the sky's light no longer holds a second, unshadowed one (about two thirds of all its light onto the
+ * ground in the sunny photo). In place; only the rows round the sun are looked at, a few milliseconds.
+ */
+function paintOutSun(data: Float32Array, w: number, h: number, sun: THREE.Vector3): void {
+  const sunLat = Math.asin(Math.max(-1, Math.min(1, sun.y)));
+  const ring = SUN_OUT + (4 * Math.PI) / 180;
+  const row = (lat: number) => Math.max(0, Math.min(h - 1, Math.floor((0.5 - lat / Math.PI) * h)));
+  const y0 = row(sunLat + ring);
+  const y1 = row(sunLat - ring);
+  const cosIn = Math.cos(SUN_IN);
+  const cosOut = Math.cos(SUN_OUT);
+  const cosRing = Math.cos(ring);
+  const dot = (x: number, y: number) => {
+    const lon = ((x + 0.5) / w - 0.5) * Math.PI * 2;
+    const lat = (0.5 - (y + 0.5) / h) * Math.PI;
+    return Math.cos(lat) * Math.cos(lon) * sun.x + Math.sin(lat) * sun.y + Math.cos(lat) * Math.sin(lon) * sun.z;
+  };
+  // The ring's mean colour, each pixel by its share of the sphere.
+  const mean = [0, 0, 0];
+  let n = 0;
+  for (let y = y0; y <= y1; y++) {
+    const k = Math.cos((0.5 - (y + 0.5) / h) * Math.PI);
+    for (let x = 0; x < w; x++) {
+      const d = dot(x, y);
+      if (d > cosOut || d < cosRing) continue;
+      const i = (y * w + x) * 4;
+      for (let c = 0; c < 3; c++) mean[c] += data[i + c] * k;
+      n += k;
+    }
+  }
+  if (n <= 0) return;
+  for (let c = 0; c < 3; c++) mean[c] /= n;
+  for (let y = y0; y <= y1; y++) {
+    for (let x = 0; x < w; x++) {
+      const d = dot(x, y);
+      if (d <= cosOut) continue;
+      const t = Math.min(1, (d - cosOut) / (cosIn - cosOut));
+      const k = t * t * (3 - 2 * t);
+      const i = (y * w + x) * 4;
+      for (let c = 0; c < 3; c++) data[i + c] += (mean[c] - data[i + c]) * k;
+    }
+  }
+}
+
+/** A float photo like `hdr` (its mapping and filtering) holding `data`. */
+function like(hdr: THREE.DataTexture, data: Float32Array, w: number, h: number): THREE.DataTexture {
+  const t = new THREE.DataTexture(data, w, h, THREE.RGBAFormat, THREE.FloatType);
+  t.mapping = hdr.mapping;
+  t.colorSpace = hdr.colorSpace;
+  t.minFilter = hdr.minFilter;
+  t.magFilter = hdr.magFilter;
+  t.generateMipmaps = hdr.generateMipmaps;
+  t.flipY = hdr.flipY;
+  t.wrapS = THREE.RepeatWrapping;
+  t.needsUpdate = true;
+  return t;
 }
 
 /** A float photo as half floats, in place. */

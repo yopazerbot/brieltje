@@ -3,7 +3,6 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import type { Prism, Ring } from './houseData';
 import { sharedTexture } from './houseMeshes';
 import { useStreaks } from './rainStreaks';
-import { roofLight } from './roofLight';
 
 /**
  * The houses round Smetlede's church square and along the street to the school: our own Blender models
@@ -69,7 +68,6 @@ function material(name: string, extras: { texture?: string; normalScale?: number
     m.roughnessMap = texture(extras.texture, 'rough', renderer);
     m.roughness = 1;
   }
-  if (name === 'roof') roofLight(m); // as every roof: the sky photo's sun out of its sky light (world/roofLight.ts)
   return m;
 }
 
