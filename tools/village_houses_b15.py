@@ -356,7 +356,7 @@ def arch_door():
            at((.5, 0), fl + 3.2, .8, 1.6, arch=True, cols=1, **W_), at((2.2, 0), fl + 3.9, .9, .55, cols=2, **W_)]
     ops += [at((u, 0), fl + 3.35, .36, 1.15, arch=True, **W_) for u in (4.2, 4.65, 5.1)]
     ops += [at((6.14, d), fl + .8, 1.0, 1.3, cols=2, **W_) for d in (2.5,)] + [at((-6.15, 4.0), fl + 3.3, .9, 1.1, cols=2, **W_)]
-    ops += [at((2.5, D + .2), fl + 3.3, 1.2, 1.1, cols=2, **W_), at((-3.0, 18.8), fl, 1.0, 2.1, kind="door", door="#6b5444", panels="glazed", sill=False, **W_),
+    ops += [at((2.5, D + .2), fl + 3.3, 1.2, 1.1, cols=2, **W_), at((-3.0, 18.8), gy(-3.0, 19.1) + .02, 1.0, 2.1, kind="door", door="#6b5444", panels="glazed", sill=False, **W_),
             at((.0, 12.5), fl + .9, 1.2, 1.1, cols=2, **W_), at((3.5, 7.95), fl + .9, 1.4, 1.2, cols=2, **W_)]
     shell(h, roofs, flats, ops, [(g0 + .95, "vh_stone", "#8d8a84")])
     # The upper floor's bay of four lights, a little proud, over the canopy on two brackets.
@@ -402,7 +402,7 @@ def arch_door():
     sheds = {"vh_clad": {"texture": "cladding", "tint": "#8f9294", "stretch": (2, 1), "normalScale": .9}}
     h.meshes.update(sheds)
     mid = ((f0[0] + f1[0]) / 2, (f0[1] + f1[1]) / 2)
-    shell(h, [strip], [(shed, SY)], [at(mid, gy(*mid) + .02, 2.2, 3.2, kind="door", door="#a3a6a8", panels="plank", sill=False, frame="#7d8083", reveal=.12)],
+    shell(h, [strip], [(shed, SY)], [at((15.665, 2.54), max(gy(14.88, .92), gy(16.46, 4.16)) + .02, 3.6, 3.4, kind="door", door="#a3a6a8", panels="plank", sill=False, frame="#7d8083", reveal=.12)],
           [(g0 + .25, "vh_stone", "#6d6b67")], mesh="vh_clad", ring=shed, skip=[(6.14, 4.0)])
     draw_roofs(h, [strip])  # noqa: F405
     flat_roof(h, shed, SY, "#7d8083", "#3c3c3b")
