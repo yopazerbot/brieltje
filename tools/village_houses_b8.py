@@ -244,7 +244,7 @@ def chimney_gable():
            at((-2.02, 7.6), fl + .8, 1.0, 1.3, **W_), at((-2.02, 7.6), fu + .35, .9, 1.2, **W_), at((-2.02, 2.4), fu + .35, .9, 1.2, box=True, **W_),
            at((-2.02, 13.0), fl + .8, 1.2, 1.2, **W_), at((-2.02, 21.0), fl + .8, 1.0, 1.0, **W_),
            at((7.5, 25.85), fl + .8, 1.6, 1.2, cols=2, **W_), at((9.5, 19.0), fl + .8, 1.2, 1.2, **W_),
-           at((5.37, 9.5), fl, .95, 2.1, kind="door", door="#e8e6e0", sill=False, **W_)]
+           at((5.37, 9.5), fl, .95, 2.1, kind="door", door="#e8e6e0", sill=False, step=(gy(5.7, 9.5), .3, True), **W_)]
     shell(h, roofs, flats, ops, [(g0 + .35, "vh_trim", "#5a4a42")])
     # The walls over the lower roofs: the house's side over the garage, its back over the rooms behind, the garage's back.
     inner(h, roofs, flats, (2.02, 0), (2.04, 9.5), 2.5, (1, 0))
@@ -378,7 +378,7 @@ def balcony_gable():
            at((-3.19, 5.5), fl + .8, 1.0, 1.3, **W_), at((-3.19, 9.5), fl + .8, 1.0, 1.3, **W_),
            at((4.29, 7.2), fl + .8, 1.2, 1.3, cols=2, **W_), at((3.2, 2.3), fl + .8, .9, 1.3, **W_),
            at((-2.0, 24.26), fl + .8, 1.6, 1.2, cols=2, **W_),  # (the back window on the back wall, the side door clear of its corner)
-           at((2.3, 19.3), fl, .95, 2.1, kind="door", door="#e8e6e0", sill=False, step=(gy(2.6, 19.3), .3), **W_)]
+           at((2.3, 19.3), fl, .95, 2.1, kind="door", door="#e8e6e0", sill=False, step=(gy(2.6, 19.3), .3, True), **W_)]
     shell(h, roofs, flats, ops, [(g0 + .5, "vh_stone", blue)])
     inner(h, roofs, flats, (3.2, 4.46), (3.2, 11.49), 3.3, (1, 0))
     inner(h, roofs, flats, (3.6, 11.49), (-3.19, 11.49), 3.6, (0, 1), ops=[op(3.4, E + .9, .8, 1.0, frame=WHITE)])
@@ -465,7 +465,7 @@ def shop_wing():
     g0 = gy(-2, -.3)
     fl, E, k = g0 + .25, 5.5, .8
     fu = fl + 2.85
-    main = gable_d(-5.49, 1.38, 0, 8.86, E, k, ov=.32, oe=(.2, .15), under="#dcd6cc", edge="#2c2e31", board=.24)
+    main = gable_d(-5.49, 1.38, 0, 8.86, E, k, ov=.32, oe=(.2, .2), under="#dcd6cc", edge="#2c2e31", board=.24)
     roofs = [main]
     ring = h.ring
     SHOP = clip(ring, lambda p: p[0] - 1.38, lambda p: 6.4 - p[1])
@@ -480,7 +480,12 @@ def shop_wing():
            at((-5.49, 1.8), fu + .4, .9, 1.2, **W_), at((-6.4, 6.0), fl + .8, 1.0, 1.2, **W_),
            at((0, 17.2), fl + .8, 1.6, 1.2, cols=2, **W_), at((-4.3, 12.95), fl, .95, 2.1, kind="door", door="#4a4d50", sill=False, **W_)]
     bands = [(g0 + .45, "vh_stone", "#5c5e60")]
-    walls = shell(h, roofs, flats, ops, bands, skip=[(3.4, 0), (5.5, 3.0), (3.5, 6.33)])
+    walls = shell(h, roofs, flats, ops, bands, skip=[(3.4, 0), (5.5, 3.0), (3.5, 6.33), (1.58, 12.0)])
+    # The east side behind the shop in two: up to the gable as far as the back wall, then at the back's flat roof
+    # (the main roof's eaves over the back would otherwise hold it up 30 cm past the back wall).
+    east = (1.5223, 8.86)
+    House.wall(h, (1.4841, 6.3554), east, wall_top(roofs, (1.4841, 6.3554), east), mesh="vh_brick", bands=bands, out=(1, 0))
+    House.wall(h, east, (1.6515, 17.3321), 3.0 - .06, mesh="vh_brick", bands=bands, out=(1, 0))
     # The shop: its own walls in old brick, a glass door by the house and a wide window to the street.
     sops = [at((2.0, 0), g0 + .12, 1.0, 2.35, sill=False, **W_), at((3.85, 0), g0 + .12, 2.6, 2.35, cols=2, sill=False, **W_)]
     shop_ring = SHOP
