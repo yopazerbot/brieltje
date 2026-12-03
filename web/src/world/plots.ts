@@ -99,6 +99,8 @@ const PANEL_NEAR = 1.5;
 const PANEL_POST = 2;
 /** A panel fence along a lane may stand this near a villager's way (m): they walk beside it. */
 const PANEL_WALKWAY = 0.4;
+/** The covers a panel fence may stand on: a lane's loose edge. */
+const LOOSE = /^(gravel|track)$/;
 /** Open where one of our models' own drives or yards comes this near the line from the garden's side (m). */
 const MODEL_PAVING_REACH = 3;
 
@@ -757,15 +759,16 @@ function* frontSteps(input: PlotInput, k: Known, slice: number): Generator<void,
     return null;
   };
   /** Whether the line may run through (x, z), o pointing into the garden: lawn, free of everything. */
-  // `panel`: on a concrete panel fence's line, which stands on gravel or paving as well (a lane's edge); the paths, drives,
-  // doors' ways and the rest below still keep it open.
+  // `panel`: on a concrete panel fence's line, which stands on a lane's gravel edge as well (never on paving: a drive or
+  // a yard); the paths, drives, doors' ways and the rest below still keep it open.
+  const hard = (x: number, z: number, panel: boolean) => k.covers.at(x, z).some((c) => !panel || !LOOSE.test(c.m));
   const free = (x: number, z: number, o: [number, number], panel = false): boolean => {
     if (!anyHouse(x, z)) return false; // out in the fields: no garden to close
     for (const t of [0, 0.8]) {
       const [cx, cz] = [x + o[0] * t, z + o[1] * t];
-      if (k.street(cx, cz) || (!panel && k.covers.at(cx, cz).length)) return false;
+      if (k.street(cx, cz) || hard(cx, cz, panel)) return false;
     }
-    if (!panel && k.street(x - o[0] * 0.25, z - o[1] * 0.25) === null && k.covers.at(x - o[0] * 0.25, z - o[1] * 0.25).length) return false;
+    if (k.street(x - o[0] * 0.25, z - o[1] * 0.25) === null && hard(x - o[0] * 0.25, z - o[1] * 0.25, panel)) return false;
     const f = FRONT_FREE;
     for (const p of k.upright.inBox([x - f, z - f, x + f, z + f])) if (inside(p.p[0], x, z) || toRing(p.p[0], x, z) < f) return false;
     // Nor a hedge, fence or wall of the data just in front of it, on the street's side (the open data's road surface
@@ -813,7 +816,7 @@ function* frontSteps(input: PlotInput, k: Known, slice: number): Generator<void,
     };
     for (const [s, side] of [[1, 0], [-1, 1]]) {
       // Every sample along this side: where it lies, whether the line may run there, and the house behind it.
-      const samples: { at: [number, number]; ok: boolean; house: { key: number; m: string } | 'stopped' | null }[] = [];
+      const samples: { at: [number, number]; ok: boolean; panel: number; house: { key: number; m: string } | 'stopped' | null }[] = [];
       for (let i = 0; i < n - 1; i++) {
         const len = Math.hypot(x(i + 1) - x(i), z(i + 1) - z(i));
         if (len < 1e-6) continue;
@@ -828,8 +831,10 @@ function* frontSteps(input: PlotInput, k: Known, slice: number): Generator<void,
           const o: [number, number] = [(s * nx0) / nl, (s * nz0) / nl];
           const e = e0 + (e1 - e0) * t + FRONT_LINE;
           const at: [number, number] = [x(i) + (x(i + 1) - x(i)) * t + o[0] * e, z(i) + (z(i + 1) - z(i)) * t + o[1] * e];
-          const ok = free(at[0], at[1], o, panelAt(at[0], at[1]) >= 0);
-          samples.push({ at, ok, house: ok ? houseBehind(at[0], at[1], o) : null });
+          // A garden's boundary by the usual rules; a panel fence's (on its line) by its own.
+          const ok = free(at[0], at[1], o);
+          const panel = panelAt(at[0], at[1]);
+          samples.push({ at, ok, panel: panel >= 0 && free(at[0], at[1], o, true) ? panel : -1, house: ok ? houseBehind(at[0], at[1], o) : null });
           if (++done % (slice * 50) === 0) yield; // a frame through now and then: a long street side is thousands of samples
         }
       }
@@ -842,7 +847,7 @@ function* frontSteps(input: PlotInput, k: Known, slice: number): Generator<void,
       const houseOf = (q: (typeof samples)[number]) => (q.house === 'stopped' ? null : q.house);
       const owner = samples.map(houseOf);
       // On a panel fence's line: that fence, with a key of its own (negative: no house's).
-      const panelOf = samples.map((q) => (q.ok ? panelAt(q.at[0], q.at[1]) : -1));
+      const panelOf = samples.map((q) => q.panel);
       for (let i = 0; i < samples.length; i++) {
         if (!usable(samples[i]) || samples[i].house) continue;
         // The nearest house each way, over free samples only.

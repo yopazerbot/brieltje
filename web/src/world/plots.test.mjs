@@ -213,7 +213,7 @@ for (const [name, input] of Object.entries(inputs)) {
     assert.ok(plots.posts.length > 0 && plots.posts.every(([, , h]) => h > 0.9 && h < 1.4));
   });
 
-  test(`${name}: no boundary stands on a street, a path or drive, a villager's way, or in a wall, hedge or fence of the data`, () => {
+  test(`${name}: no boundary stands on a street, a path or drive, the data's paving, a villager's way, or in a wall, hedge or fence of the data`, () => {
     const grid = blocksOf(input);
     const fronts = new BlockGrid();
     for (const f of plots.fronts) fronts.add(f);
@@ -235,6 +235,8 @@ for (const [name, input] of Object.entries(inputs)) {
       assert.ok(!ways.some((w) => near(w, x, z, 20) && inside(w, x, z)), `${where} on a path or drive`);
       const y = groundAt(x, z);
       for (const p of grid.at(x, z)) {
+        // Not on the data's paving (a drive, a yard, a forecourt), whatever the kind.
+        if (p.d !== undefined && p.y1 <= 0) assert.ok(!/^(pave_|concrete$)/.test(p.m), `${where} on a ${p.m}`);
         if (p.d !== undefined && p.y1 <= 0) continue;
         if (p.d !== undefined || (p.y0 < y + 1.5 && p.y1 > y - 0.05)) assert.fail(`${where} in a ${p.m}`);
       }
