@@ -102,7 +102,8 @@ uniform sampler2D bakeNoise;
 uniform vec4 bakeMood; // x: scale of the sky's light, y: contrast kept (1 all), z: its pivot, w: wet
 uniform sampler2D bakeDuskMap; // the dusk sun's shadow on the page (world/wallDusk.ts)
 uniform float bakeDuskK; // how much of it to show (0: noon's alone)
-uniform vec4 bakeSkySun; // the sunny photo's sun in an older bake: its way (world) and light per unit of cosine
+uniform vec4 bakeSkySun; // the sunny photo's sun as a bake holds it: its way (world) and light per unit of cosine
+uniform float bakeSkySunShare; // how much of it the real-time sun stands for now (0 under clouds, 1 in the sun)
 varying vec3 vBakeWorld;
 varying vec3 vBakeNormal;
 `;
@@ -118,22 +119,26 @@ varying vec3 vBakeNormal;
 export const bakeMood = { value: new THREE.Vector4(1, 1, 3, 0) };
 
 /**
- * The sky photo's sun in a bake made before the sun was painted out of the sky's light (world/environment.ts): Cycles
- * worked out the sky's light from the whole photo, its sun in it, so every texel that saw the sun holds it on top of
- * the real-time sun. Taken out in the shader by the texel's own sight of the sun (the page's A, noon's, the same sun):
- * xyz the photo's sun in the world, w its light per unit of cosine as the bake holds it (the sky at 0.9, as
- * tools/bake/export_scene.js has it). Its bounce off the ground and the walls stays: a bake made again
- * (tools/bake/bake_model.mjs) holds neither and is marked "sunless".
+ * The sky photo's sun in the bakes. Bakes made before 3 Dec 2026 worked out the sky's light in Cycles from the whole
+ * photo, its sun in it, so every texel that saw the sun holds it on top of the real-time sun (and its bounce twice).
+ * Bakes marked "sunless" (tools/bake/bake_buildings.py paints it out, as world/environment.ts does) hold neither.
+ * The photo's direct sun on a texel is known from its own sight of the sun (the page's A, noon's, the same sun): xyz
+ * the photo's sun in the world, w its light per unit of cosine as a bake holds it (the sky at 0.9, as
+ * tools/bake/export_scene.js has it).
  *
- * Only while a real-time sun (or the moon) shines from that side does it come out: under clouds the bake keeps it, as
- * it was tuned there (scaled to the grey sky, its contrast pressed together: bakeMood).
+ * While a real-time sun (or the moon) shines (`share` 1) a bake's light is without it: an older bake loses it, a
+ * sunless one is as made. Under clouds (`share` 0) both hold it, as the bakes were tuned there (scaled to the grey sky,
+ * their contrast pressed together: bakeMood): an older bake as made, a sunless one gets it added. So the two kinds
+ * look alike in every weather, apart from the older bakes' doubled bounce.
  */
 const bakeSkySun = { value: new THREE.Vector4(0, 1, 0, 0) };
+const bakeSkySunShare = { value: 1 };
 
-/** The sunny photo's sun for the older bakes (world/weather.ts, each frame): `share` 0 to 1, how much of it comes out. */
+/** The sunny photo's sun for the bakes (world/weather.ts, each frame): `share` 0 to 1, how much of it the real-time sun stands for. */
 export function setBakeSkySun(sunny: SkyLook, share: number): void {
   const s = sunny.bright;
-  bakeSkySun.value.set(s.x, s.y, s.z, ((0.9 * Math.PI * sunny.sun) / Math.max(s.y, 0.1)) * share);
+  bakeSkySun.value.set(s.x, s.y, s.z, (0.9 * Math.PI * sunny.sun) / Math.max(s.y, 0.1));
+  bakeSkySunShare.value = share;
 }
 /** After the surface's colour is known: the light page's texel (used below) and the wear on the colour. */
 const WEAR = /* glsl */ `
@@ -163,12 +168,18 @@ float bakeOpen = 1.0;
 #if defined( RE_IndirectDiffuse )
   vec3 bakeIrradiance = bakeTexel.rgb * bakeTexel.rgb * lightMapIntensity;
   float bakeLum = dot( bakeIrradiance, vec3( 0.2126, 0.7152, 0.0722 ) );
-  #ifdef BAKE_SKY_SUN
-    // An older bake: the sky photo's sun out of it, where the bake saw it (bakeSkySun above). Never below a fifth.
+  {
+    // The sky photo's sun where the bake saw it (bakeSkySun above): out of an older bake while the real-time sun
+    // shines (never below a fifth), into a sunless one under clouds.
     float bakeWhole = max( bakeLum, 1e-5 );
-    bakeLum = max( bakeLum - bakeSkySun.w * max( dot( normalize( vBakeNormal ), bakeSkySun.xyz ), 0.0 ) * bakeTexel.a, 0.2 * bakeLum );
+    float bakePhotoSun = bakeSkySun.w * max( dot( normalize( vBakeNormal ), bakeSkySun.xyz ), 0.0 ) * bakeTexel.a;
+    #ifdef BAKE_SUNLESS
+      bakeLum += bakePhotoSun * ( 1.0 - bakeSkySunShare );
+    #else
+      bakeLum = max( bakeLum - bakePhotoSun * bakeSkySunShare, 0.2 * bakeLum );
+    #endif
     bakeIrradiance *= bakeLum / bakeWhole;
-  #endif
+  }
   // The weather's sky (bakeMood above): its contrast round the pivot, then its strength.
   float bakeSunny = max( bakeLum, 1e-5 );
   bakeLum = bakeMood.z * pow( bakeSunny / bakeMood.z, bakeMood.y ) * bakeMood.x;
@@ -239,7 +250,7 @@ function baked(original: THREE.MeshStandardMaterial, light: THREE.Texture, wear:
   const programKey = original.customProgramCacheKey();
   m.lightMap = light;
   m.lightMapIntensity = info.scale * Math.PI; // the page holds irradiance / pi
-  const withSun = info.sky !== 'sunless';
+  const sunless = info.sky === 'sunless';
   m.onBeforeCompile = (shader, renderer) => {
     before.call(m, shader, renderer);
     if (!patchLights(shader)) return;
@@ -247,15 +258,16 @@ function baked(original: THREE.MeshStandardMaterial, light: THREE.Texture, wear:
     shader.uniforms.bakeNoise = { value: noiseTexture() };
     shader.uniforms.bakeMood = bakeMood;
     shader.uniforms.bakeSkySun = bakeSkySun;
+    shader.uniforms.bakeSkySunShare = bakeSkySunShare;
     Object.assign(shader.uniforms, wallDusk.uniforms(light));
     // Snow on what faces up and is open to the sky (world/snowCover.ts): the bake's sky light against the open sky's,
     // so none under eaves, in porches or in the rooms. Low thresholds: the sky's light holds the photo's sun too, and
     // an open roof in a neighbour's noon shadow gets far less of it.
     snowOn(shader, 'smoothstep(0.06, 0.2, dot(bakeTexel.rgb * bakeTexel.rgb * lightMapIntensity, vec3(0.2126, 0.7152, 0.0722)) / (bakeMood.z / 0.7))');
   };
-  m.customProgramCacheKey = () => `${programKey}|baked${withSun ? '|sun' : ''}`;
+  m.customProgramCacheKey = () => `${programKey}|baked${sunless ? '|sunless' : ''}`;
   if (fine) m.defines = { ...m.defines, BAKE_FINE: '' };
-  if (withSun) m.defines = { ...m.defines, BAKE_SKY_SUN: '' };
+  if (sunless) m.defines = { ...m.defines, BAKE_SUNLESS: '' };
   all.push(m);
   cache.set(key, m);
   return m;

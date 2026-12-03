@@ -541,7 +541,7 @@ export class Weather {
     bakeMood.value.x = (bakeLight / (sunny.irradiance + sunny.sun)) * l.bakeFill * l.fill;
     bakeMood.value.y = l.contrast;
     bakeMood.value.z = Math.PI * (sunny.irradiance + sunny.sun) * 0.7;
-    // The older bakes' copy of the photo's sun out of them while the real-time sun or moon shines (world/bakedLight.ts).
+    // The bakes' copy of the photo's sun: none while the real-time sun or moon shines, all under clouds (world/bakedLight.ts).
     setBakeSkySun(sunny, Math.min(1, l.sun / 0.4));
   }
 }
