@@ -146,6 +146,15 @@ export function loadMode(): Mode {
   return 'auto';
 }
 
+/**
+ * The preset a start begins on: the one chosen in the menu, or on Auto the chip's guess, a phone or tablet never above
+ * Low (main.ts; world/environment.ts picks the sky photo's size by it before the game's own setup runs).
+ */
+export function startQuality(gpu: string, phone: boolean): Quality {
+  const mode = loadMode();
+  return mode === 'auto' ? ORDER[Math.min(ORDER.indexOf(guessFromName(gpu)), ORDER.indexOf(phone ? 'low' : 'ultra'))] : mode;
+}
+
 export function saveMode(mode: Mode): void {
   try {
     localStorage.setItem(KEY, mode);

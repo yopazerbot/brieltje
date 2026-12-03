@@ -10,7 +10,7 @@ import { aoReach } from './aoReach';
 import { AimAssist } from './controls/aimAssist';
 import { NO_INPUT } from './controls/input';
 import { onPadLabels } from './controls/padFamily';
-import { FAR_PHONE, gpuName, guessFromName, loadMode, ORDER, pickQuality, PRESETS, saveMode, timeFrames, type Mode, type Preset, type Quality } from './graphics';
+import { FAR_PHONE, gpuName, guessFromName, loadMode, ORDER, pickQuality, PRESETS, saveMode, startQuality, timeFrames, type Mode, type Preset, type Quality } from './graphics';
 import { HEIGHT as BODY_HEIGHT, Player, STEP_UP } from './player';
 import { Hud } from './ui/hud';
 import { Speedometer } from './ui/speedometer';
@@ -706,7 +706,7 @@ let mode: Mode = loadMode();
 // while it loaded, again and again, 21 Nov 2026). Choosing a preset by hand in the menu still works.
 const autoTop: Quality = phone ? 'low' : 'ultra';
 const autoGuess = (): Quality => ORDER[Math.min(ORDER.indexOf(guessFromName(gpu)), ORDER.indexOf(autoTop))];
-let quality: Quality = mode === 'auto' ? autoGuess() : mode;
+let quality: Quality = startQuality(gpu, phone);
 let preset: Preset = PRESETS[quality];
 let dynScale = 1;
 

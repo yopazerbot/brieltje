@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
+import { gpuName, startQuality } from '../graphics';
 import { dayNow, noonSunHeight } from './season';
 import { Sky } from './sky';
-import { BAKE_SKY, sunnySkyFor } from './sunnySkies';
+import { BAKE_SKY, skyUrl, sunnySkyFor } from './sunnySkies';
 import { warmSkyLight } from './warmShaders';
 
 /**
@@ -343,12 +344,14 @@ export async function loadEnvironment(
   sun: THREE.DirectionalLight,
   wantedSunDir: THREE.Vector3,
 ): Promise<void> {
-  // The day's photo (world/sunnySkies.ts): its sun nearest the noon sun's height. The light maps' shaders compile while
-  // it downloads (world/warmShaders.ts), made at the same size whichever photo it is.
+  // The day's photo (world/sunnySkies.ts): its sun nearest the noon sun's height, 2048 across on a computer, 1024 on a
+  // phone or on Low (a quarter of the graphics memory; a preset changed later keeps the photo it has). The light maps'
+  // shaders compile while it downloads (world/warmShaders.ts), made at the same size whichever photo it is.
   const noon = noonSunHeight(dayNow());
   const pick = sunnySkyFor(noon);
+  const small = PHONE || startQuality(gpuName(renderer), PHONE) === 'low';
   const warmed = warmSkyLight(renderer, PHONE ? PHONE_LIGHT_WIDTH : LIGHT_WIDTH);
-  const look = await loadSky(renderer, pick.url, wantedSunDir, pick.gain, LIGHT_WIDTH).finally(warmed);
+  const look = await loadSky(renderer, skyUrl(pick, small), wantedSunDir, pick.gain, LIGHT_WIDTH).finally(warmed);
   scene.environmentRotation.set(0, look.turn, 0);
   // The sunny day's sun: on the photo's compass side, as high as the noon sun stands over Smetlede on the day the game
   // starts (world/season.ts noonSunHeight: 15.6 degrees at midwinter to 62.5 at midsummer), the photo's own sun within
@@ -362,9 +365,8 @@ export async function loadEnvironment(
   environment.sunny = look;
   environment.sky = sky;
   environment.sunDir = sunDir.clone();
-  environment.bake = pick.url === BAKE_SKY.url
-    ? look
-    : { bright: onSide(look.bright, (BAKE_SKY.height * Math.PI) / 180), irradiance: BAKE_SKY.irradiance, sun: BAKE_SKY.sun };
+  // The bakes' photo's numbers (the 48-degree photo at 2048 across, as measured there), whatever photo shows.
+  environment.bake = { bright: onSide(look.bright, (BAKE_SKY.height * Math.PI) / 180), irradiance: BAKE_SKY.irradiance, sun: BAKE_SKY.sun };
 
   sun.position.copy(sun.target.position).addScaledVector(sunDir, 60);
   sun.userData.direction = sunDir;
