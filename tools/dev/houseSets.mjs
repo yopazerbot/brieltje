@@ -22,7 +22,7 @@ try {
     const plotInputs = (await import('/src/world/villagePlots.ts')).plotInputs ?? [];
     const pick = (s) => ({ roofs: s.roofs, prisms: s.prisms ?? [], openings: s.openings ?? [], solar: s.solar ?? [],
       unfiltered: s.unfiltered ? { roofs: s.unfiltered.roofs, prisms: s.unfiltered.prisms ?? [] } : null });
-    const plots = plotInputs.map((p) => ({ ...p, keyAt: undefined, groundAt: undefined, stepOf: undefined, standing: undefined }));
+    const plots = plotInputs.map((p) => ({ ...p, keyAt: undefined, groundAt: undefined, stepOf: undefined }));
     return JSON.stringify({ sets: plannedSets.map(pick), plots });
   })()`, true);
   writeFileSync(out, json);
