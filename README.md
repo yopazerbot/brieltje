@@ -22,6 +22,7 @@ The whole project was made with AI. Yoshi Parlevliet, a cybersecurity consultant
 
 ## Recent updates — 3 December 2026
 
+- **Older hand-made houses tidied.** Twenty-six of the first sixty-one hand-made houses lost their see-through slits and open gables, windows that poked through roofs, doors sunk in the ground or hanging over it (now with steps) and downpipes standing off the wall.
 - **Front gardens like the real street.** Most gardens now end at the pavement in a hedge, a low brick wall with piers or a mesh fence, with every door's way out left open. Fence posts are green steel by the houses and wood or old concrete by the meadows; the concrete poles are grey; grass reaches the field lanes.
 - **Nineteen more houses by hand** round the football ground and on the main street's far west end, after the street-level pictures (81 hand-made buildings now).
 - **Round our house as on our own photos.** The new house next door, the renovated house across the side road, the orchard with its posts and wires, the conifer row and the beech hedge. The main house's brick is off-white with grey joints, and the Sparrenhof's painted walls show their brick courses.
