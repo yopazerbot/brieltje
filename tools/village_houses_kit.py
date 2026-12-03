@@ -120,7 +120,9 @@ def profile(points):
 
 
 class Opening:
-    """A hole in a wall: s its middle along the wall, y its bottom, w by h. `kind`: window, door, garage, vent."""
+    """A hole in a wall: s its middle along the wall, y its bottom, w by h. `kind`: window, door, garage, vent.
+    `step`: (ground, deep) a block from the ground up to its sill, `deep` out from the wall; (ground, deep, True) a
+    flight of treads instead (House.opening)."""
 
     def __init__(self, s, y, w, h, kind="window", arch=False, reveal=.16, frame="#3b3d3e", cols=1, transom=None,
                  sill=True, lintel=None, surround=None, door="#bfc2c0", panels="plank", header=False, step=None):
@@ -454,7 +456,7 @@ class House:
             self.wbox(W, N, T, "vh_stone", s0 - b, s0, y0 - (b if o.kind == "window" else 0), y1, -.015, 0, o.surround)
             self.wbox(W, N, T, "vh_stone", s1, s1 + b, y0 - (b if o.kind == "window" else 0), y1, -.015, 0, o.surround)
             self.wbox(W, N, T, "vh_stone", s0 - b, s1 + b, y1, y1 + b, -.015, 0, o.surround)
-        if o.step and len(o.step) > 2:
+        if o.step and len(o.step) > 2 and o.step[2]:
             # Treads (step=(ground, deep, True)): a rise over 25 cm in treads of about 18 cm, each about 28 cm deep (at
             # least `deep` in all), every one standing in the ground under its lowest corner.
             ground, deep = o.step[0], o.step[1]
