@@ -20,7 +20,7 @@ import './sunShadow'; // its patch of the light chunk first: this one changes a 
  * Four numbers per spot: S for noon's sun and for dusk's (the same compass side, lower), each once over everything and
  * once over what stands solid (no tree crowns, trunks, hedge lumps or posts). Between the two, a crown lets some sun
  * through, as on the ground (world/groundShade.ts crownLight). The walls blend noon's into dusk's as far as the sun is
- * down, as the ground does; the night keeps noon's (the moon stands where the noon sun does).
+ * down, as the ground does; the night takes dusk's (its moon stands where dusk's sun does, world/weather.ts).
  *
  * The real-time maps win where they reach: the sun's shadow lookup (world/sunShadow.ts patchCascade) reads this in place
  * of "no shadow" beyond the maps, over the same hand-over band, so there is no border and no double shadow. Each

@@ -17,9 +17,9 @@ import { SPRUCE_WOOD } from './cardTrees';
  * itself a band of rows a frame. It is made when a dusk is coming (on Auto minutes ahead; picked by hand, at once) and
  * kept until two minutes after it. The ground then blends from the noon picture to the dusk one as the sun goes down
  * (the weather's `sunLow`, as cached time-of-day states are blended), and in over two seconds once a picture is new,
- * so nothing jumps. With the sun at noon height nothing is read or made: no cost. That is every other mood, the night
- * too: its moon stands where the noon sun does (world/weather.ts), so its few, faint shadows are the noon picture's
- * and agree with the maps'; long hard ones would look wrong under a weak moon.
+ * so nothing jumps. With the sun at noon height nothing is read or made: no cost. That is every mood but dusk and the
+ * night: the night's moon stands where dusk's sun does (world/weather.ts, the night photo's moon a little above it),
+ * so the night reads the dusk picture too and its faint shadows agree with the maps'.
  *
  * Only the sun's dimming is made again; the sky light, the contact band, the grass's kind and the slow variation
  * don't change with the sun. The picture takes the place of the bake's second image (the contact band's share, in

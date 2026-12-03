@@ -19,8 +19,9 @@ import { CORNERS, CROWN, FADE_S, FLAT, FLAT_CAM, KEEP_MS, REPEATED, crownUniform
  * texel the spot on the wall it stands for, its sun found in the depth image with nine taps, a tree's crown letting some
  * through as on the ground), then a few texels' margin round each piece of the layout so the seams don't light up. The
  * walls then blend from the noon shadow to the dusk one as the sun goes down (the same blend as the ground's), and in
- * over two seconds once a picture is new. Nothing is read or made away from dusk, and the night keeps noon's (the
- * moon's) shadows, as the ground does. The sky's light in the bake stays as it is: it doesn't follow the sun.
+ * over two seconds once a picture is new. Nothing is read or made away from dusk and the night (the night's moon stands
+ * where dusk's sun does, so the night reads the dusk picture, as the ground does). The sky's light in the bake stays as
+ * it is: it doesn't follow the sun.
  *
  * Memory: one byte a texel and its smaller copies: about 9 MB for all pages on a computer, about 2.5 MB on a phone (its
  * pages are half size already); while a picture is made, for a second or two, its depth image (at most 9 MB, 3 on a
@@ -721,9 +722,10 @@ export const noonSun = { day: new THREE.Vector3(), photo: new THREE.Vector3(), p
 const AFTER_PLAY_MS = 4000;
 
 /**
- * The same pictures for the day's noon sun (the sunny day's, and the moon's at night), when it stands more than half a
- * degree from the photo's: made once play has begun (until then, and while it is made, the walls keep their bake's
- * own noon shadow; made during the start it held play back by 2 to 7 seconds on a phone), taking turns with the dusk
+ * The same pictures for the day's noon sun (the sunny, overcast and rainy days'; the night's moon and dusk's sun read
+ * the dusk picture over it), when it stands more than half a degree from the photo's: made from AFTER_PLAY_MS after
+ * play begins (until then, and while it is made, the walls keep their bake's own noon shadow; made during the start it
+ * held play back by 2 to 7 seconds on a phone), taking turns with the dusk
  * pictures (one picture half made at a time), and kept; once made it fades in (FADE_S) and the baked walls read it in
  * place of their bake's own noon shadow (bakedLight.ts), the dusk picture blending in over it as the sun goes down. Its own
  * memory as the dusk pictures' (about 9 MB on a computer, 2.5 on a phone), for as long as the game runs.
