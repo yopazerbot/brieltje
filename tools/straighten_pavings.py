@@ -8,6 +8,8 @@ becomes that rectangle; the others keep their shape with their edges straightene
 squared). A piece with holes keeps its holes and is only straightened. Run after the village data is made again
 (it rewrites village.json in place; running it twice changes nothing more):
     tools/.venv/Scripts/python.exe tools/straighten_pavings.py
+then tools/road_detail.py: the streets in detail hide the footpaths' gravel blocks by their first corner, which this moves
+(web/src/world/roadDetail.test.mjs fails until it has run).
 """
 import json
 from pathlib import Path

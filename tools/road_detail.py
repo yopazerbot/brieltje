@@ -5,6 +5,9 @@ data.
 
 Run from the project root (needs source/geo/ from tools/geodata.py):
     tools/.venv/Scripts/python.exe tools/road_detail.py
+Run it again whenever village.json changes (tools/straighten_pavings.py included): `hide` names the village's blocks by
+their first corner, and a key that no longer matches leaves the old block drawn under the street
+(web/src/world/roadDetail.test.mjs checks them).
 
 Sources, for measuring only (nothing of them is shipped):
 - the road surface as the game draws it: the 'road' blocks of web/src/data/house_shell.json and village.json (the GRB's
