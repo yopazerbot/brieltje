@@ -99,6 +99,13 @@ export function fakeDay(text: string | null): Season {
   return seasonNow();
 }
 
+// Development: ?day=2027-06-21 in the address pretends that day from the start, before the sky and its sun are made
+// (briel.season.fake changes the decorations and the leaves later, but the sun is placed once, at the start).
+if (typeof location !== 'undefined' && import.meta.env?.DEV) {
+  const asked = new URLSearchParams(location.search).get('day');
+  if (asked) fake = parseDay(asked);
+}
+
 /** The calendar day now: Brussels', or the one the dev build pretends (world/santa.ts picks his words by it). */
 export function dayNow(): Day {
   return fake ?? brusselsDay(new Date());
@@ -116,6 +123,23 @@ export function noonSunHeight({ y, m, d }: Day): number {
   const n = Math.round((Date.UTC(y, m - 1, d) - Date.UTC(y, 0, 0)) / 86_400_000); // 1 on 1 January
   const declination = 23.44 * Math.sin((2 * Math.PI * (284 + n)) / 365);
   return ((90 - LATITUDE + declination) * Math.PI) / 180;
+}
+
+/**
+ * Radians: how high dusk's sun stands on a day whose noon sun stands `noon` high: 15 degrees, or 3 under the noon sun
+ * around midwinter, but never under 14 (the near shadow map's reach and the figures' soft shadows end there).
+ */
+export function duskSunHeight(noon: number): number {
+  const deg = Math.PI / 180;
+  return Math.max(14 * deg, Math.min(15 * deg, noon - 3 * deg));
+}
+
+/** Radians: within this of the sky photo's sun (half a degree) the baked walls keep their bake's own noon shadows. */
+export const NOON_SKIP = (0.5 * Math.PI) / 180;
+
+/** Whether a sun `angle` radians off the photo's needs the baked walls' own pictures of its shadows (world/wallDusk.ts). */
+export function offThePhotosSun(angle: number): boolean {
+  return angle > NOON_SKIP;
 }
 
 /** What is on now; worked out again once a minute (the day can turn while playing). */

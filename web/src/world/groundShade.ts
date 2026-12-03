@@ -8,7 +8,7 @@ import { wetOn } from './wetGround';
 import { compileDrawn, compileQuad } from './warmShaders';
 import { groundNoise } from './groundNoise';
 import { SPRUCE_WOOD } from './cardTrees';
-import { DuskShade } from './duskShade';
+import { DuskShade, FLAT } from './duskShade';
 import { wallSun } from './wallSun';
 
 /**
@@ -338,6 +338,9 @@ export const grassWinter = { value: 0 };
  * The sun's height as the weather has it (world/weather.ts), for the ground's dusk shadows (world/duskShade.ts): `low`
  * 0 at noon height to 1 at dusk's, `soon` while a dusk is coming or showing, `dusk` the direction towards dusk's sun.
  */
+/** Under this sine of its height (30 degrees) the ground's noon picture is made as the dusk ones are (render). */
+const LOW_SUN = 0.5;
+
 export const groundSun = { low: 0, soon: false, dusk: new THREE.Vector3() };
 
 export class GroundShade {
@@ -705,7 +708,13 @@ export class GroundShade {
     const dir = (sun.userData.direction as THREE.Vector3 | undefined) ?? sun.position.clone().sub(sun.target.position).normalize();
     const r = half * 1.5;
     const away = Math.max(700, half * 1.6); // the whole map is wider than the sun camera's usual reach
-    const sunCam = new THREE.OrthographicCamera(-r, r, r, -r, 1, away * 2);
+    // A low sun (the day's, world/environment.ts: under 30 degrees from mid-October to late February) as the dusk
+    // pictures have it (world/duskShade.ts): the image only as tall as the area seen at a slant, a bias of a texel and a
+    // half of slope, and the flat covers (paving, roads, fields) drawing no shadow; else they shade themselves in hatches.
+    const up = Math.max(0.05, dir.y);
+    const low = up < LOW_SUN;
+    const v = low ? Math.min(r, r * up + 25) : r;
+    const sunCam = new THREE.OrthographicCamera(-r, r, v, -v, 1, away * 2);
     sunCam.position.copy(center).addScaledVector(dir, away);
     sunCam.lookAt(center);
     sunCam.updateMatrixWorld();
@@ -721,12 +730,18 @@ export class GroundShade {
     const solidTarget = dry ? null : depthTarget();
 
     const before = renderer.getRenderTarget();
+    const flatMats = new Set<THREE.Material>([surfaceMaterial('paving', renderer)]);
+    for (const name of ['field_soil', 'gravel', 'pave_light', 'pave_grey', 'road', 'rd_concrete', 'rd_asphalt', 'rd_tiles']) flatMats.add(blockMaterial(name, renderer).material);
+    const flat = low ? shown.filter((o) => flatMats.has(o.material as THREE.Material) || FLAT.test(o.name)) : [];
     for (const [cam, target] of [[sunCam, sunTarget], [topCam, topTarget]] as const) {
       if (target) {
         renderer.setRenderTarget(target);
         renderer.clear();
       }
+      const hideFlat = cam === sunCam && flat.length > 0;
+      if (hideFlat) for (const o of flat) o.visible = false;
       draw(scene, cam);
+      if (hideFlat) for (const o of flat) o.visible = true;
     }
     // Only what stands on the ground, for the contact shadow: the repeated shapes (tree crowns and trunks,
     // the hedges' leafy lumps, fence posts, lamps) are left out, so a crown doesn't darken a ring round its edge.
@@ -814,7 +829,9 @@ export class GroundShade {
       topMatrix: { value: vp(topCam) },
       area: { value: new THREE.Vector3(center.x, center.z, half) },
       ground: { value: ground },
-      sunBias: { value: Math.max(0.35, (2.5 * r) / depth) / (sunCam.far - sunCam.near) }, // more where a texel is wide (the whole map's)
+      sunBias: {
+        value: (low ? Math.max(0.35, (1.5 * ((2 * v) / depth) * Math.sqrt(1 - up * up)) / up) : Math.max(0.35, (2.5 * r) / depth)) / (sunCam.far - sunCam.near),
+      }, // more where a texel is wide (the whole map's); a low sun's by its slope
       topRange: { value: new THREE.Vector2(topY - topCam.near, topCam.far - topCam.near) },
       terrainMap: { value: relief },
       terrainArea: { value: new THREE.Vector3(terrain.x0, terrain.z0, terrain.step) },

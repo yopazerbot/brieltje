@@ -6,7 +6,7 @@ import { SPRUCE_WOOD } from './cardTrees';
 
 /**
  * The ground's sun shadow at dusk (world/groundShade.ts). The ground's bake holds the noon sun's shadow of every
- * house, hedge and tree; at dusk the sun stands low on the same compass side (world/weather.ts DUSK_SUN) and its
+ * house, hedge and tree; at dusk the sun stands low on the same compass side (world/season.ts duskSunHeight) and its
  * shadows are about four times as long. Near the eye the real-time maps draw them so (world/sunShadow.ts), but the bake
  * kept the short noon ones: beyond the maps, and on Low and phones everywhere but round the house, the ground's
  * shadows were short while the figures' soft shadows (world/figureShadows.ts) and the maps' lay long.
@@ -194,8 +194,11 @@ interface Sheet {
  * after the ground's step, `free` when the ground took no step (one piece of work a frame, the ground's first).
  */
 export interface DuskFollower {
-  /** `wanted` and `dir` as DuskShade.step; `low` the sun's height (0 noon to 1 dusk); `near` the area read now (its centre). */
-  step(wanted: boolean, dir: THREE.Vector3, low: number, free: boolean, sources: () => DuskSource[], near: THREE.Vector3 | null): void;
+  /**
+   * `wanted` and `dir` as DuskShade.step; `low` the sun's height (0 noon to 1 dusk); `near` the area read now (its centre).
+   * True when it took a step or holds work half done: the followers after it get no `free` frame then.
+   */
+  step(wanted: boolean, dir: THREE.Vector3, low: number, free: boolean, sources: () => DuskSource[], near: THREE.Vector3 | null): boolean;
 }
 export const duskFollowers = new Set<DuskFollower>();
 
@@ -247,7 +250,8 @@ export class DuskShade {
     const dropped = this.groundStep(wanted, dir, first);
     if (duskFollowers.size) {
       const near = first[0] ? this.sheets.get(first[0])?.src.centre ?? null : null;
-      for (const f of duskFollowers) f.step(wanted && dir.lengthSq() >= 0.5, dir, this.low, !this.worked, this.sources, near);
+      let free = !this.worked; // one maker's step a frame, and one picture half made at a time
+      for (const f of duskFollowers) if (f.step(wanted && dir.lengthSq() >= 0.5, dir, this.low, free, this.sources, near)) free = false;
     }
     return dropped;
   }

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { blockMaterial, surfaceMaterial } from './houseMeshes';
 import { halfSize } from './textureFiles';
+import { offThePhotosSun } from './season';
 import { CORNERS, CROWN, FADE_S, FLAT, FLAT_CAM, KEEP_MS, REPEATED, crownUniforms, duskFollowers, type DuskFollower, type DuskSource } from './duskShade';
 
 /**
@@ -210,7 +211,8 @@ export class WallDusk implements DuskFollower {
     return p;
   }
 
-  step(wanted: boolean, dir: THREE.Vector3, low: number, free: boolean, sources: () => DuskSource[], near: THREE.Vector3 | null): void {
+  /** Each frame (duskShade.ts): true when it took a step or holds a picture half made, so no other maker starts one. */
+  step(wanted: boolean, dir: THREE.Vector3, low: number, free: boolean, sources: () => DuskSource[], near: THREE.Vector3 | null): boolean {
     const now = performance.now();
     const dt = Math.min(0.1, (now - this.last) / 1000);
     this.last = now;
@@ -220,7 +222,7 @@ export class WallDusk implements DuskFollower {
       p.u.bakeDuskK.value = p.done && low > 0 ? low * f : 0;
     }
     if (!wanted) {
-      if (now - this.wantedAt < KEEP_MS || !this.held) return;
+      if (now - this.wantedAt < KEEP_MS || !this.held) return false;
       for (const p of this.pages.values()) {
         if (p.job) this.drop(p.job);
         p.job = null;
@@ -232,10 +234,10 @@ export class WallDusk implements DuskFollower {
       }
       this.held = false;
       this.stats.ready = false;
-      return;
+      return false;
     }
     this.wantedAt = now;
-    if (!free) return;
+    if (!free) return [...this.pages.values()].some((p) => p.job);
     const t0 = performance.now();
     let working: Page | undefined;
     for (const p of this.pages.values()) if (p.job) working = p;
@@ -244,9 +246,9 @@ export class WallDusk implements DuskFollower {
       // Not made yet for this sun (a page with nothing in the scene waits); the one nearest the area read first.
       const due = [...this.pages.values()].filter((p) => p.dir.distanceToSquared(dir) > 1e-6 && p.meshes.some(inScene));
       this.stats.ready = due.length === 0;
-      if (!due.length) return;
+      if (!due.length) return false;
       const src = sources()[0];
-      if (!src) return;
+      if (!src) return false;
       const at = near ?? src.centre;
       const away = (p: Page) => boxOf(p.meshes).distanceToPoint(at);
       due.sort((a, b) => away(a) - away(b));
@@ -263,6 +265,7 @@ export class WallDusk implements DuskFollower {
       this.stats.longest = ms;
       this.stats.longestWhat = what;
     }
+    return true;
   }
 
   private start(p: Page, dir: THREE.Vector3, src: DuskSource, all: DuskSource[]): Job | null {
@@ -568,7 +571,7 @@ function boxOf(meshes: THREE.Mesh[]): THREE.Box3 {
   return box;
 }
 
-/** The one maker of the walls' dusk pictures, following the ground's (duskShade.ts). */
+/** The maker of the walls' dusk pictures, following the ground's (duskShade.ts); first of the two, so it goes first. */
 export const wallDusk = new WallDusk();
 duskFollowers.add(wallDusk);
 
@@ -580,14 +583,16 @@ export const noonSun = { day: new THREE.Vector3(), photo: new THREE.Vector3() };
 
 /**
  * The same pictures for the day's noon sun (the sunny day's, and the moon's at night), when it stands more than half a
- * degree from the photo's: made once at the start, after the ground's, and kept; the baked walls read it in place of
+ * degree from the photo's: made once at the start, after the ground's and taking turns with the dusk pictures (one
+ * picture half made at a time), and kept; the baked walls read it in place of
  * their bake's own noon shadow (bakedLight.ts), the dusk picture blending in over it as the sun goes down. Its own
  * memory as the dusk pictures' (about 9 MB on a computer, 2.5 on a phone), for as long as the game runs.
  */
 export const wallNoon = new WallDusk();
 duskFollowers.add({
-  step: (_wanted, _dir, _low, free, sources, near) => {
-    const wanted = noonSun.day.lengthSq() > 0.5 && noonSun.day.angleTo(noonSun.photo) > 0.009;
-    wallNoon.step(wanted, noonSun.day, 1, free, sources, near); // shown whole once made (fading in), dusk's over it
-  },
+  step: (_wanted, _dir, _low, free, sources, near) =>
+    wallNoon.step(
+      noonSun.day.lengthSq() > 0.5 && noonSun.photo.lengthSq() > 0.5 && offThePhotosSun(noonSun.day.angleTo(noonSun.photo)),
+      noonSun.day, 1, free, sources, near,
+    ), // shown whole once made (fading in), dusk's over it
 });

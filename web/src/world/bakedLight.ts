@@ -14,8 +14,10 @@ import { sunOnWalls } from './wallSun';
  *   with the light bounced off the ground and the walls round them, in their colours. It takes the place of
  *   the sky photo's even light; the hemisphere light's fill stays only as far as the sky is open there.
  * - the sun's shadow of everything round them (other houses, trees, the model itself): the real-time sun is
- *   dimmed by it, so the whole village has shadows, not only the 17 m round the main house. It is noon's: at dusk
- *   the low sun's long shadows take its place as the sun goes down, from a picture made in the game (world/wallDusk.ts).
+ *   dimmed by it, so the whole village has shadows, not only the 17 m round the main house. It is the sky photo's sun's
+ *   (48 degrees): when the day's sun stands elsewhere (world/environment.ts) a picture made in the game for that sun
+ *   takes its place (world/wallDusk.ts wallNoon), and at dusk the low sun's long shadows, another such picture, as the
+ *   sun goes down.
  * - the sky's reflections dimmed where little sky is seen, so recesses don't shine.
  * - wear: dust in corners and under sills and eaves, streaks where rain runs down. Patchy, with a little noise
  *   in the world's own coordinates on top, so no two walls look alike. No green: the wear page's G channel
@@ -23,7 +25,8 @@ import { sunOnWalls } from './wallSun';
  *   the wear pages are encoded without it (Yoshi, 18 Nov 2026: "Yes, remove it").
  *
  * Costs per pixel of a baked surface: four texture reads more than before (light, wear, noise twice; the sky's
- * even light is read once, as before); on Low two (no noise): measured on this PC's integrated chip at the
+ * even light is read once, as before), one more for the day's noon picture when the day's sun stands off the photo's
+ * and one for dusk's while it shows; on Low two fewer (no noise): measured on this PC's integrated chip at the
  * church square, Low went from about 8.3 to 9.2 ms a frame with the noise. Only a model whose bake has the same layout id is changed, so a model
  * built again without being baked again just keeps the real-time light.
  */

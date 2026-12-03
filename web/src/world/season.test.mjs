@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { brusselsDay, fakeDay, firstAdvent, noonSunHeight, parseDay, seasonNow, seasonOn, sinterklaasArrives } from './season.ts';
+import { brusselsDay, duskSunHeight, fakeDay, firstAdvent, noonSunHeight, offThePhotosSun, parseDay, seasonNow, seasonOn, sinterklaasArrives } from './season.ts';
 
 const NONE = { sintMaarten: false, sintMaartenEve: false, sinterklaas: false, christmas: false, santa: false };
 
@@ -233,4 +233,24 @@ test('the noon sun over Smetlede: low at midwinter, high at midsummer, in betwee
   assert.ok(Math.abs(deg('2027-06-21') - 62.5) < 0.5, String(deg('2027-06-21')));
   assert.ok(Math.abs(deg('2027-03-20') - 39) < 1.5, String(deg('2027-03-20')));
   assert.ok(Math.abs(deg('2026-11-05') - 23.3) < 1, String(deg('2026-11-05')));
+});
+
+test("dusk's sun: 15 degrees, a little under the noon sun around midwinter, never under 14", () => {
+  const deg = Math.PI / 180;
+  assert.ok(Math.abs(duskSunHeight(48 * deg) / deg - 15) < 1e-9);
+  assert.ok(Math.abs(duskSunHeight(17.5 * deg) / deg - 14.5) < 1e-9);
+  assert.ok(Math.abs(duskSunHeight(15.6 * deg) / deg - 14) < 1e-9);
+  for (let d = new Date(Date.UTC(2026, 0, 1)); d < new Date(Date.UTC(2027, 0, 1)); d = new Date(d.getTime() + 86_400_000)) {
+    const noon = noonSunHeight({ y: d.getUTCFullYear(), m: d.getUTCMonth() + 1, d: d.getUTCDate() });
+    const dusk = duskSunHeight(noon);
+    assert.ok(dusk >= 14 * deg - 1e-9 && dusk <= 15 * deg + 1e-9 && dusk < noon);
+  }
+});
+
+test("the baked walls keep their own noon shadows within half a degree of the photo's sun", () => {
+  const deg = Math.PI / 180;
+  assert.equal(offThePhotosSun(0), false);
+  assert.equal(offThePhotosSun(0.4 * deg), false);
+  assert.equal(offThePhotosSun(0.6 * deg), true);
+  assert.equal(offThePhotosSun(30 * deg), true);
 });
