@@ -97,6 +97,8 @@ const MESH_POST = 2.5;
  */
 const PANEL_NEAR = 1.5;
 const PANEL_POST = 2;
+/** Open where one of our models' own drives or yards comes this near the line from the garden's side (m). */
+const MODEL_PAVING_REACH = 3;
 
 export type FrontKind = 'hedge' | 'wall' | 'mesh' | 'panel';
 /** The kind of boundary a house's front garden has, by its key (null: open). */
@@ -154,6 +156,8 @@ export interface PlotInput {
    * side fences); every other rule of the front gardens holds (doors, places, walk-in homes).
    */
   panels?: [number, number, number, number][];
+  /** Our models' own paving (drives, yards, paths: data/modelDoors.json): the line stays open where it meets one. */
+  modelPaving?: [number, number][][];
   /**
    * No boundary within each circle (x, z, radius m): the Zombies places and the game fields the server plays out on its
    * own grid of the village, the portals' pads, their spots to step out and park, the places' parking spots.
@@ -630,6 +634,9 @@ function* frontSteps(input: PlotInput, k: Known, slice: number): Generator<void,
   const inBox = (b: number[], x: number, z: number, m: number) => x >= b[0] - m && x <= b[2] + m && z >= b[1] - m && z <= b[3] + m;
   const wayGrid = new BlockGrid();
   for (const w of k.ways) wayGrid.add(w);
+  // Our models' own paving: a drive that stops on the lawn short of the street still leads out through the line.
+  const paved = new BlockGrid();
+  for (const ring of input.modelPaving ?? []) paved.add({ m: '', y0: 0, y1: 0, p: [ring] });
   const standing = new BlockGrid();
   for (const p of input.standing ?? []) standing.add(p);
   // The houses our models stand for and their open ground, in grids as blocks (a ring as a block's outline).
@@ -767,6 +774,7 @@ function* frontSteps(input: PlotInput, k: Known, slice: number): Generator<void,
     if (near(open, x, z, 0.5) || near(standIns, x, z, f)) return false;
     const g = FRONT_GATE;
     for (const w of wayGrid.inBox([x - g, z - g, x + g, z + g])) if (inside(w.p[0], x, z) || toRing(w.p[0], x, z) < g) return false;
+    for (let t = 0; t <= MODEL_PAVING_REACH; t += 0.5) if (near(paved, x + o[0] * t, z + o[1] * t, g)) return false;
     if (k.trees.some(x, z, (t) => Math.hypot(t.x - x, t.z - z) < FRONT_TREE)) return false;
     if (walkedNear(x, z, FRONT_WALKWAY)) return false;
     if (gates.at(x, z).length) return false;

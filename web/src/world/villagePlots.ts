@@ -14,27 +14,31 @@ type Ring = [number, number][];
 /** A door's span on its outline: ax, az, bx, bz, outward nx, nz, kind ('d' a door, 'g' a garage door) */
 type Door = [number, number, number, number, number, number, string];
 
+/** A model's entry in data/modelDoors.json (tools/model_doors.mjs) */
+interface ModelDoors {
+  hash: string;
+  doors: Door[][];
+  paving: number[][];
+}
+
 /**
  * Our models' houses whose doors are known (data/modelDoors.json, tools/model_doors.mjs): a street model's houses each by
- * its outline, a house model's outlines together as one house. A model the file has not seen, an outline without a door
- * and a model whose outlines no longer match the file (built anew since) are left out: no front garden before them.
+ * its outline, a house model's outlines together as one house; and the models' own paving (drives and yards), where no
+ * boundary closes the way. A model the file has not seen, or whose outlines are not as many as the file's, and a street
+ * model's house without a door are left out: no front garden before them. (A model changed since the file was written
+ * fails world/modelDoors.test.mjs.)
  */
-export function modelHouses(models: THREE.Object3D[], known: Record<string, Door[][]>, groundAt: (x: number, z: number) => number): NonNullable<PlotInput['modelHouses']> {
+export function modelHouses(models: THREE.Object3D[], known: Record<string, ModelDoors>, groundAt: (x: number, z: number) => number): Required<Pick<PlotInput, 'modelHouses' | 'modelPaving'>> {
   const out: NonNullable<PlotInput['modelHouses']> = [];
+  const paving: Ring[] = [];
   for (const m of models) {
     const name = String(m.userData.landmark);
     const street = m.userData.outlines as Ring[] | undefined;
     const rings = street ?? (m.userData.replaces as Ring[] | undefined) ?? [];
-    const doors = known[name];
-    if (!doors || doors.length !== rings.length) continue;
-    // Each door on its outline's edge (a model built anew with other outlines: none of it).
-    const onRing = (ring: Ring, x: number, z: number) => ring.some((a, i) => {
-      const b = ring[(i + 1) % ring.length];
-      const [dx, dz] = [b[0] - a[0], b[1] - a[1]];
-      const t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (z - a[1]) * dz) / (dx * dx + dz * dz || 1)));
-      return Math.hypot(a[0] + dx * t - x, a[1] + dz * t - z) < 0.05;
-    });
-    if (!rings.every((ring, i) => doors[i].every(([ax, az, bx, bz]) => onRing(ring, ax, az) && onRing(ring, bx, bz)))) continue;
+    const entry = known[name];
+    if (!entry || entry.doors.length !== rings.length) continue;
+    const doors = entry.doors;
+    for (const r of entry.paving) paving.push(Array.from({ length: r.length / 2 }, (_, i) => [r[2 * i], r[2 * i + 1]] as [number, number]));
     const opening = ([ax, az, bx, bz, nx, nz, k]: Door): Opening => {
       const y = groundAt((ax + bx) / 2, (az + bz) / 2);
       return { a: [ax, az], b: [bx, bz], n: [nx, nz], y: [y, y + 2.1], k: k === 'g' ? 'g' : 'd', f: '' };
@@ -48,7 +52,7 @@ export function modelHouses(models: THREE.Object3D[], known: Record<string, Door
       rings.forEach((ring, i) => out.push({ ring, key, doors: doors[i].map(opening) }));
     }
   }
-  return out;
+  return { modelHouses: out, modelPaving: paving };
 }
 
 /** Development only: what the plots were planned from, as the page has it (tools/dev/houseSets.mjs reads it). */
@@ -113,7 +117,7 @@ export async function villagePlots(kept: VillageData, drawn: Surroundings, model
     ...frontClear(PLACES.places),
     standIns: models.flatMap((m) => [...((m.userData.replaces as Ring[] | undefined) ?? []), ...((m.userData.outlines as Ring[] | undefined) ?? [])]),
     panels: PANEL_FENCES,
-    modelHouses: modelHouses(models, (await import('../data/modelDoors.json')).default.models as unknown as Record<string, Door[][]>, groundAt),
+    ...modelHouses(models, (await import('../data/modelDoors.json')).default.models as unknown as Record<string, ModelDoors>, groundAt),
     openGround: [...(kept.landmarks ?? []).map((l) => l.p), ...models.flatMap((m) => (m.userData.clear as Ring[] | undefined) ?? [])],
     standing: models.flatMap((m) => [
       ...((m.userData.blocks as Prism[] | undefined) ?? []),
