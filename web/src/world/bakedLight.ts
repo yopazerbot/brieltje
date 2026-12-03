@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { SkyLook } from './environment';
 import { snowOn } from './snowCover';
 import { halfSize, loadFile } from './textureFiles';
-import { wallDusk } from './wallDusk';
+import { wallDusk, wallNoon } from './wallDusk';
 import { sunOnWalls } from './wallSun';
 
 /**
@@ -102,6 +102,8 @@ uniform sampler2D bakeNoise;
 uniform vec4 bakeMood; // x: scale of the sky's light, y: contrast kept (1 all), z: its pivot, w: wet
 uniform sampler2D bakeDuskMap; // the dusk sun's shadow on the page (world/wallDusk.ts)
 uniform float bakeDuskK; // how much of it to show (0: noon's alone)
+uniform sampler2D bakeNoonMap; // the day's noon sun's shadow on the page, where it stands off the photo's (world/wallDusk.ts wallNoon)
+uniform float bakeNoonK; // how much of it to show (0: the bake's own)
 uniform vec4 bakeSkySun; // the sunny photo's sun as a bake holds it: its way (world) and light per unit of cosine
 uniform float bakeSkySunShare; // how much of it the real-time sun stands for now (0 under clouds, 1 in the sun)
 uniform float bakeWholeSky; // the whole sunny photo's light onto open ground, its sun in it (for the snow)
@@ -158,6 +160,7 @@ const WEAR = /* glsl */ `
 vec4 bakeTexel = texture2D( lightMap, vLightMapUv );
 // The sun's shadow: noon's from the bake, at dusk the low sun's as far as it is down (world/wallDusk.ts).
 float bakeSun = bakeTexel.a;
+if ( bakeNoonK > 0.0 ) bakeSun = mix( bakeSun, texture2D( bakeNoonMap, vLightMapUv ).r, bakeNoonK );
 if ( bakeDuskK > 0.0 ) bakeSun = mix( bakeSun, texture2D( bakeDuskMap, vLightMapUv ).r, bakeDuskK );
 {
   vec3 wear = texture2D( bakeWear, vLightMapUv ).rgb;
@@ -274,6 +277,9 @@ function baked(original: THREE.MeshStandardMaterial, light: THREE.Texture, wear:
     shader.uniforms.bakeSkySunShare = bakeSkySunShare;
     shader.uniforms.bakeWholeSky = bakeWholeSky;
     Object.assign(shader.uniforms, wallDusk.uniforms(light));
+    const noon = wallNoon.uniforms(light);
+    shader.uniforms.bakeNoonMap = noon.bakeDuskMap;
+    shader.uniforms.bakeNoonK = noon.bakeDuskK;
     // Snow on what faces up and is open to the sky (world/snowCover.ts): the bake's sky light against the open sky's,
     // so none under eaves, in porches or in the rooms. Low thresholds: the sky's light holds the photo's sun too, and
     // an open roof in a neighbour's noon shadow gets far less of it. A sunless bake gets the photo's sun added back, so
@@ -364,7 +370,11 @@ export async function bakeLight(root: THREE.Object3D, renderer: THREE.WebGLRende
           await ready.catch(() => undefined);
         }
         for (const [mesh, , next] of swaps) mesh.material = next;
-        pages.forEach(([light], p) => wallDusk.add(light, fits.filter((m) => m.userData.lm === p))); // their dusk shadow
+        pages.forEach(([light], p) => {
+          const on = fits.filter((m) => m.userData.lm === p);
+          wallDusk.add(light, on); // their dusk shadow
+          wallNoon.add(light, on); // and the day's noon sun's, where it stands off the photo's
+        });
       } catch (e) {
         console.warn(`baked light: ${model} not available`, e);
       }

@@ -15,6 +15,7 @@ import { Rain } from './rain';
 import { Snow } from './snow';
 import { snowCover } from './snowCover';
 import { StreetLights } from './streetLights';
+import { noonSun } from './wallDusk';
 import { wet as wetGround, wetState } from './wetGround';
 import { windStep } from './wind';
 
@@ -278,6 +279,8 @@ export class Weather {
       const low = Math.min(DUSK_SUN, Math.asin(Math.min(1, d.y)) - DUSK_BELOW); // the noon sun follows the date: dusk's below it
       this.duskDir.set((d.x / across) * Math.cos(low), Math.sin(low), (d.z / across) * Math.cos(low));
       groundSun.dusk.copy(this.duskDir); // the ground's dusk shadows are made for this sun (world/duskShade.ts)
+      noonSun.day.copy(this.noonDir); // the baked walls' noon shadows for the day's sun (world/wallDusk.ts wallNoon)
+      noonSun.photo.copy(environment.sunny!.bright);
     });
   }
 

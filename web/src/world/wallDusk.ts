@@ -571,3 +571,23 @@ function boxOf(meshes: THREE.Mesh[]): THREE.Box3 {
 /** The one maker of the walls' dusk pictures, following the ground's (duskShade.ts). */
 export const wallDusk = new WallDusk();
 duskFollowers.add(wallDusk);
+
+/**
+ * The day's noon sun (world/environment.ts: as high as it stands over Smetlede that day) against the photo's, whose
+ * height the bakes' own sight of the sun was made for (48 degrees). Set by world/weather.ts once the sky is in.
+ */
+export const noonSun = { day: new THREE.Vector3(), photo: new THREE.Vector3() };
+
+/**
+ * The same pictures for the day's noon sun (the sunny day's, and the moon's at night), when it stands more than half a
+ * degree from the photo's: made once at the start, after the ground's, and kept; the baked walls read it in place of
+ * their bake's own noon shadow (bakedLight.ts), the dusk picture blending in over it as the sun goes down. Its own
+ * memory as the dusk pictures' (about 9 MB on a computer, 2.5 on a phone), for as long as the game runs.
+ */
+export const wallNoon = new WallDusk();
+duskFollowers.add({
+  step: (_wanted, _dir, _low, free, sources, near) => {
+    const wanted = noonSun.day.lengthSq() > 0.5 && noonSun.day.angleTo(noonSun.photo) > 0.009;
+    wallNoon.step(wanted, noonSun.day, 1, free, sources, near); // shown whole once made (fading in), dusk's over it
+  },
+});
