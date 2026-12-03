@@ -149,7 +149,7 @@ def fermette():
     # Gutters on the main roof's front either side of the brick dormer and the wing, and at the back; downpipes.
     ye = E - k * ov - .22
     h.gutter((u0 - ov, d0 - ov, ye), (-7.06, d0 - ov, ye), (0, -1, 0), "#6b6e6c", down=[(-12.25, 3.86, gy(-12.25, 3.86))])
-    h.gutter((u1 + ov, d1 + ov, ye), (u0 - ov, d1 + ov, ye), (0, 1, 0), "#6b6e6c", down=[(3.15, 16.4, gy(3.15, 16.4)), (-13.5, 15.0, gy(-13.5, 15.0))])
+    h.gutter((u1 + ov, d1 + ov, ye), (u0 - ov, d1 + ov, ye), (0, 1, 0), "#6b6e6c", down=[(3.15, 16.4, gy(3.15, 16.4)), (-2.6, 16.06, gy(-2.6, 16.06))])  # (the second where the back wall meets the eaves, not 1.6 m under them)
     tile = "#5a3226"
     h.tile_ends((u0 - ov, d0 - ov, E - k * ov), (-7.06, d0 - ov, E - k * ov), (0, -1, 0), tile)
     h.tile_ends((u1 + ov, d1 + ov, E - k * ov), (u0 - ov, d1 + ov, E - k * ov), (0, 1, 0), tile)

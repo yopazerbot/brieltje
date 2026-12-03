@@ -423,7 +423,7 @@ def roller_house():
     fl = g0 + .3
     E, k = 6.1, .5
     under, edge = "#e2e0da", "#cfcdc6"
-    main = gable_d(-4.04, 4.04, 0, 8.3, E, k, ov=.45, oe=(.1, 0), under=under, edge=edge, board=.2)
+    main = gable_d(-4.04, 4.04, 0, 8.3, E, k, ov=.45, oe=(.3, 0), under=under, edge=edge, board=.2)
     roofs = [main]
     ring = h.ring
     flats = [(clip(ring, lambda p: p[1] - 8.3), 3.1)]
