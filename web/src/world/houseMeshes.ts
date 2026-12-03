@@ -52,7 +52,7 @@ const SPECS: Record<string, MatSpec> = {
   gravel: { tex: 'gravel', tint: '#d6cab5' },
   track: { tex: 'gravel', tint: '#b7a184' }, // the wheel ruts of the field tracks
   pool_water: { tint: '#3e9fbe', rough: 0.04, metal: 0.1 },
-  pole: { tex: 'concrete', tint: '#c4c0b8', normalScale: 0.6 }, // the concrete poles along the road
+  pole: { tex: 'concrete', tint: '#c2cbe6', normalScale: 0.6 }, // the concrete poles along the road: weathered grey as on Street View (3 Dec 2026); the tint offsets the texture's yellow (avg 141, 134, 111), which made them tan
   // The fields round about, as the aerial photo shows them (tools/street.py)
   field_soil: { tex: 'field', tint: '#d9c6a6' }, // light ploughed soil
   field_dark: { tex: 'field', tint: '#9c8064' }, // darker, damp soil

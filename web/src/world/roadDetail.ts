@@ -874,17 +874,20 @@ class Builder {
             this.strip(f, k0, k1, side === 0 ? g0 : g1, side === 0 ? g1 : g0, 'pavers', flatLift, (k, _o, out) => out.copy(setts).multiplyScalar(0.94 + 0.12 * hash(k, side, seed)), [0, 1], 2, 'concrete');
           }
           // No kerb: the paved apron the road surface has beyond the carriageway, then gravel or earth to the grass.
-          const reach = (k: number) => Math.max(st, q(k));
+          // A rough verge out in the fields (VERGE_EARTH) is grass up to the slabs, as on Street View (3 Dec 2026): the
+          // open data's road surface is wider than the lane there; only the worn edge (the shoulder) is drawn.
+          const grassVerge = grassVergeSide(pf, side);
+          const minus = side === 1 ? pf.apronMinus : undefined;
+          const reach = (k: number) => (grassVerge ? st : Math.max(st, q(k)));
           const e0 = (k: number) => sign * (w(k) + st);
           const e1 = (k: number) => sign * (w(k) + reach(k));
-          const minus = side === 1 ? pf.apronMinus : undefined;
           const apronSurface: Surface = minus?.m ?? pf.apron ?? (pf.core ? 'asphalt' : surface);
           const apron = minus
             ? new THREE.Color(minus.tint)
             : pf.apron
               ? new THREE.Color(pf.apronTint ?? pf.walk?.tint ?? PAVERS)
               : (pf.core ? edgeTint : base).clone().multiplyScalar(0.94);
-          if (q(k0) > st || q(k1) > st) this.strip(f, k0, k1, side === 0 ? e0 : e1, side === 0 ? e1 : e0, apronSurface, flatLift, (_k, _o, out) => out.copy(apron), [0, 1]);
+          if (!grassVerge && (q(k0) > st || q(k1) > st)) this.strip(f, k0, k1, side === 0 ? e0 : e1, side === 0 ? e1 : e0, apronSurface, flatLift, (_k, _o, out) => out.copy(apron), [0, 1]);
           if (pf.shoulder) {
             // The verge: under any paving the open data has there (a drive comes out on the road).
             this.rank = RANK.verge;
@@ -1211,8 +1214,29 @@ const hidden = new Set(DETAIL.hide);
 /** Development only: ?noroads leaves the village's plain road surface, for comparing looks and cost. */
 const OFF = import.meta.env.DEV && new URLSearchParams(location.search).has('noroads');
 
-/** The streets' runs (their stations, half widths and aprons), for the plots' ways to the street (world/plots.ts). */
-export const streetRuns = (): readonly Run[] => DETAIL.runs;
+/**
+ * Whether a profile's side without a kerb is the fields' rough verge (VERGE_EARTH): grass up to the carriageway there, as
+ * on Street View (3 Dec 2026); the open data's road surface beyond it is not drawn.
+ */
+function grassVergeSide(pf: Profile, side: 0 | 1): boolean {
+  const minus = side === 1 ? pf.apronMinus : undefined;
+  return (minus ? minus.tint : pf.apron ? pf.apronTint : undefined) === VERGE_EARTH;
+}
+
+/**
+ * The streets' runs (their stations, half widths and aprons) as drawn, for the plots' ways to the street and the front
+ * gardens (world/plots.ts): no apron where a side without a kerb is grass up to the carriageway.
+ */
+let drawnRuns: Run[] | null = null;
+export const streetRuns = (): readonly Run[] =>
+  (drawnRuns ??= DETAIL.runs.map((r) => {
+    const pf = PROFILES[r.pf] ?? PROFILES.asphalt;
+    const sides = ([0, 1] as const).filter((side) => grassVergeSide(pf, side));
+    if (!sides.length) return r;
+    const q = [...r.q];
+    for (let k = 0; k < r.p.length / 2; k++) for (const side of sides) if (!(pf.kerb && r.k[k] & (1 << side))) q[2 * k + side] = 0;
+    return { ...r, q };
+  }));
 
 /** The surroundings without the road blocks (and footpaths' gravel) drawn here instead; they stay for walking on. */
 export function withRoadDetail<T extends Surroundings>(s: T): T {

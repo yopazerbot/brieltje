@@ -24,6 +24,8 @@ export interface Prism {
    * the browser cuts the shape along a grid of this many metres and lifts each corner onto it.
    */
   d?: number;
+  /** The key of the house a garden wall belongs to (world/plots.ts): its brick looks as the rest of that wall's */
+  hk?: number;
   /** Part of a landmark (the church), so a model can take its place */
   lm?: string;
   /** A field's crop as the farmers declare it this year (tools/crops.py), drawn in its rows (world/fields.ts) */

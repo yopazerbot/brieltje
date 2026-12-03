@@ -90,7 +90,11 @@ const frameMat = snowy(new THREE.MeshStandardMaterial({ vertexColors: true, roug
 const trimMat = snowy(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -2 }));
 // Opaque and glossy: from outside, windows mostly mirror the sky over what hangs behind them (world/windows.ts).
 const paneMat = paneMaterial();
-const postMat = new THREE.MeshStandardMaterial({ color: '#cfccc4', roughness: 0.9 });
+// The fences' posts (the Street View walk of 3 Dec 2026: no white posts anywhere): weathered concrete, green-coated
+// steel by the gardens' mesh fences, round wooden posts along the meadows.
+const postMat = new THREE.MeshStandardMaterial({ color: '#a29f97', roughness: 0.92 });
+const steelPostMat = new THREE.MeshStandardMaterial({ color: '#2c4434', roughness: 0.5, metalness: 0.35 });
+const woodPostMat = new THREE.MeshStandardMaterial({ color: '#6b5f50', roughness: 0.95 });
 // The near posts' shadow (world/tiles.ts Piece `castOnly`): Medium and up only, as the trees' (setTreeDetail).
 const postCastMat = new THREE.MeshStandardMaterial();
 const lampMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45, metalness: 0.5 });
@@ -102,7 +106,7 @@ const panelEdgeMat = new THREE.MeshStandardMaterial({ color: '#8f9398', roughnes
 let panelMat: THREE.MeshStandardMaterial | null = null;
 // The sun's shadow beyond the real-time maps, from the heights round them (world/wallSun.ts): on the houses' walls,
 // gables, roofs and what sits on them, the posts and the lamps; not on the ground (its own bake) nor the trees.
-for (const m of [gableMat, skylightFrame, gableFrame, gutterMat, frameMat, trimMat, paneMat, postMat, lampMat, panelEdgeMat]) sunOnWalls(m);
+for (const m of [gableMat, skylightFrame, gableFrame, gutterMat, frameMat, trimMat, paneMat, postMat, steelPostMat, woodPostMat, lampMat, panelEdgeMat]) sunOnWalls(m);
 /** What stands on the ground among the blocks that are not brick walls: sheds, carports, garden walls, posts. */
 const STANDING = new Set(['concrete', 'stone', 'bluestone', 'alu', 'old_wood', 'steel']);
 /** A house's brick, its render and the sun's shadow beyond the maps. */
@@ -566,17 +570,70 @@ function downpipe(p: Downpipe): THREE.BufferGeometry {
 }
 
 const postGeo = new THREE.BoxGeometry(0.1, 1, 0.1).translate(0, 0.5, 0);
+const steelPostGeo = new THREE.BoxGeometry(0.05, 1, 0.05).translate(0, 0.5, 0);
+const woodPostGeo = new THREE.CylinderGeometry(0.05, 0.06, 1, 7, 1).translate(0, 0.5, 0);
+// Found by world/breakage.ts among the tiles' instanced shapes (a fence's posts snapped where a car went through), by kind.
+postGeo.userData.fencePost = 'concrete';
+steelPostGeo.userData.fencePost = 'steel';
+woodPostGeo.userData.fencePost = 'wood';
+/** A post within this of a house's wall (m) stands in a garden: green steel; further out a meadow's, wood or concrete. */
+const GARDEN_POST = 25;
+/** Of the meadows' posts, the share of old concrete ones (the rest wooden). */
+const CONCRETE_POSTS = 0.3;
+/** The houses' walls in cells of GARDEN_POST metres, per set of blocks (a tile's whole set, with the houses our models stand for). */
+const wallCells = new WeakMap<object, Map<number, [number, number][][]>>();
+function gardenTest(prisms: Prism[]): (x: number, z: number) => boolean {
+  let cells = wallCells.get(prisms);
+  if (!cells) {
+    const made = new Map<number, [number, number][][]>();
+    for (const p of prisms) {
+      if (!isBrick(p.m) || p.d !== undefined) continue;
+      const ring = p.p[0];
+      const keys = new Set(ring.map(([x, z]) => (Math.floor(x / GARDEN_POST) + 4096) * 8192 + Math.floor(z / GARDEN_POST) + 4096));
+      for (const k of keys) (made.get(k) ?? made.set(k, []).get(k)!).push(ring);
+    }
+    wallCells.set(prisms, (cells = made));
+  }
+  const c = cells;
+  // Within GARDEN_POST of a wall's edge (or inside one): its cell and the eight round it hold every such wall.
+  const near = (ring: [number, number][], x: number, z: number) => {
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+      const [ax, az] = ring[j];
+      const [dx, dz] = [ring[i][0] - ax, ring[i][1] - az];
+      const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
+      if (Math.hypot(ax + dx * t - x, az + dz * t - z) < GARDEN_POST) return true;
+    }
+    return false;
+  };
+  return (x, z) => {
+    const [cx, cz] = [Math.floor(x / GARDEN_POST) + 4096, Math.floor(z / GARDEN_POST) + 4096];
+    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const ring of c.get((cx + i) * 8192 + cz + j) ?? []) if (near(ring, x, z)) return true;
+    return false;
+  };
+}
 
 /**
- * Concrete posts along the garden fences: [x, z, height] each, standing on the ground. Those in the tiles round the eye
- * throw the sun's shadow by a copy drawn only into its map (a post more costs the shadow pass a box, not the view).
+ * The posts along the fences: [x, z, height] each, standing on the ground. By a house green steel, out by the meadows
+ * wood or now and then old concrete, chosen by where each stands (the same on every page). Those in the tiles round the
+ * eye throw the sun's shadow by a copy drawn only into its map (a post more costs the shadow pass a box, not the view).
  */
-function buildPosts(list: [number, number, number][], ground: number): Piece[] {
-  const at = list.map(([x, z, h]) => new THREE.Matrix4().makeScale(1, h, 1).setPosition(x, ground + terrain.height(x, z) - 0.05, z));
-  return [
-    { material: postMat, geometry: postGeo, tag: 'concrete', shadow: false, at, small: true },
-    { material: postCastMat, geometry: postGeo, tag: 'concrete', shadow: true, at, lod: 'near', castOnly: true },
+function buildPosts(list: [number, number, number][], ground: number, inGarden: (x: number, z: number) => boolean): Piece[] {
+  const kinds = [
+    { material: steelPostMat, geometry: steelPostGeo, at: [] as THREE.Matrix4[] },
+    { material: woodPostMat, geometry: woodPostGeo, at: [] as THREE.Matrix4[] },
+    { material: postMat, geometry: postGeo, at: [] as THREE.Matrix4[] },
   ];
+  for (const [x, z, h] of list) {
+    const kind = inGarden(x, z) ? 0 : stable(Math.round(x), Math.round(z), 59) < CONCRETE_POSTS ? 2 : 1;
+    // A wooden post a little off upright and of its own height, as a meadow's are.
+    const m = new THREE.Matrix4().makeScale(1, h, 1);
+    if (kind === 1) m.premultiply(new THREE.Matrix4().makeRotationZ((stable(x, z, 61) - 0.5) * 0.08)).premultiply(new THREE.Matrix4().makeRotationY(stable(x, z, 62) * 6.28));
+    kinds[kind].at.push(m.setPosition(x, ground + terrain.height(x, z) - 0.05, z));
+  }
+  return kinds.filter((k) => k.at.length).flatMap(({ material, geometry, at }) => [
+    { material, geometry, tag: material === woodPostMat ? 'old_wood' : material === steelPostMat ? 'steel' : 'concrete', shadow: false, at, small: true },
+    { material: postCastMat, geometry, tag: 'concrete', shadow: true, at, lod: 'near' as const, castOnly: true },
+  ]);
 }
 
 /**
@@ -835,7 +892,11 @@ export function buildTile(data: TileData, poles: Pole[], renderer: THREE.WebGLRe
   if (openings.length) out.push(...buildOpenings(openings, ground, houses, pitched, index.reveals.holes));
   if (data.poleIds.length || data.wires?.length) out.push(...buildLamps(poles, data.poleIds, data.wires ?? [], ground));
   if (data.solar?.length || madeSolar.length) out.push(...buildSolar([...(data.solar ?? []), ...madeSolar]));
-  if (data.posts?.length) out.push(...buildPosts(data.posts, ground));
+  // With the houses our models stand for (`unfiltered`): a post by one is a garden's too.
+  if (data.posts?.length) {
+    const whole = data.whole ?? data;
+    out.push(...buildPosts(data.posts, ground, gardenTest((whole as Surroundings & { unfiltered?: Surroundings }).unfiltered?.prisms ?? whole.prisms ?? [])));
+  }
   if (data.trees.length) out.push(...buildTrees(data.trees, detail, data.prisms ?? []));
   // Medium and up: sprigs of leaves out of the hedges' sides and tops, in the tiles round the eye (world/hedgeCards.ts).
   if (cardsBuilt()) for (const h of hedgeCardPieces(data.prisms ?? [])) out.push({ ...h, tag: 'hedge', shadow: false, order: TREE_ORDER, lod: 'near' });

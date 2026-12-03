@@ -4762,7 +4762,8 @@ async function buildVillage(): Promise<void> {
   kept.unfiltered = data; // the roofs look behind them in the whole village, with the houses our models stand in for (world/roofPlan.ts)
   const drawn = withRoadDetail(kept);
   const pavingPlan = planPaving(kept.prisms ?? [], between); // the church square's use, iron and weeds (world/pavingDetail.ts)
-  drawn.prisms?.push(...(await villagePlots(kept, drawn, models, house.ground, between))); // paths and drives (world/villagePlots.ts): drawn only
+  const plotted = await villagePlots(kept, drawn, models, house.ground, between); // paths and drives, drawn only; the front gardens' boundaries
+  drawn.prisms?.push(...plotted);
   // One surface per spot (world/groundLayers.ts): the covers claimed, then the streets in detail built (cut under the
   // models' ground), then the covers' tiles (cut under both).
   claimCovers(drawn.prisms ?? [], house.ground);
@@ -4824,6 +4825,7 @@ async function buildVillage(): Promise<void> {
     if (set.some(west)) await tiles.addSetSoon(set.filter(west), false, between, 100, 350);
   }
   world.addPrisms(roads.blocks);
+  world.addPrisms(plotted.filter((p) => p.y1 > 0)); // the front gardens' hedges, walls and fences (world/plots.ts): walked against
   await modelsCut;
   cutter.close();
   await bakes;

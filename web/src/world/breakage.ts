@@ -90,8 +90,12 @@ const SPLINTER = new THREE.MeshStandardMaterial({ color: '#a8875c', roughness: 0
 const WOOD = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.93 });
 const BARK = new THREE.Color('#5b4733');
 const PALE = new THREE.Color('#a8875c');
-/** A fence's concrete posts, as world/surroundings.ts draws them */
-const POST = new THREE.MeshStandardMaterial({ color: '#cfccc4', roughness: 0.9 });
+/** A fence's posts by their kind, as world/surroundings.ts draws them (its shapes' `fencePost`) */
+const POSTS: Record<string, { material: THREE.Material; width: number }> = {
+  steel: { material: new THREE.MeshStandardMaterial({ color: '#2c4434', roughness: 0.5, metalness: 0.35 }), width: 0.06 },
+  wood: { material: new THREE.MeshStandardMaterial({ color: '#6b5f50', roughness: 0.95 }), width: 0.11 },
+  concrete: { material: new THREE.MeshStandardMaterial({ color: '#a29f97', roughness: 0.92 }), width: 0.1 },
+};
 const box = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0);
 
 /** A small seeded random (every page draws the same stems for the same gap). */
@@ -561,7 +565,7 @@ export class Breakage implements Breaker {
    * Hide the instances of the tiles' meshes `pick` takes that stand in the gaps of `h` (within `across` m of its line),
    * keeping them for `unlook`; `seen(x, z, matrix)` hears of each.
    */
-  private hideInstances(h: Held, look: Look, pick: (m: THREE.InstancedMesh) => boolean, across: number, seen?: (x: number, z: number, m: THREE.Matrix4) => void): void {
+  private hideInstances(h: Held, look: Look, pick: (m: THREE.InstancedMesh) => boolean, across: number, seen?: (x: number, z: number, m: THREE.Matrix4, mesh: THREE.InstancedMesh) => void): void {
     this.showInstances(look);
     const p = h.piece;
     const m4 = new THREE.Matrix4();
@@ -574,7 +578,7 @@ export class Breakage implements Breaker {
         const s = dx * p.ux + dz * p.uz;
         if (!h.gaps.some((g) => Math.abs(s - g.s) <= g.w / 2)) continue;
         look.hidden.push({ mesh, k, saved: src.slice(k * 16, k * 16 + 16) });
-        if (seen) seen(x, z, m4.fromArray(src, k * 16));
+        if (seen) seen(x, z, m4.fromArray(src, k * 16), mesh);
         for (let c = 0; c < 15; c++) src[k * 16 + c] = 0; // scaled to nothing
         any = true;
       }
@@ -726,14 +730,15 @@ export class Breakage implements Breaker {
     const p = h.piece;
     const geos: THREE.BufferGeometry[] = [];
     for (const r of partRings(h.prism.p[0], p, h.gaps)) geos.push(prismGeometry({ ...h.prism, p: [r] }));
-    const posts: THREE.Matrix4[] = [];
-    const stumps: THREE.Matrix4[] = [];
+    // The snapped posts and their stumps, by the posts' kind.
+    const broken = new Map<string, THREE.Matrix4[]>();
+    const add = (kind: string, m: THREE.Matrix4) => (broken.get(kind) ?? broken.set(kind, []).get(kind)!).push(m);
     const nx = -p.uz, nz = p.ux;
     // The posts in the gaps, the tiles' own hidden: where they stood, snapped off at the foot.
-    const stood: { x: number; z: number; h: number }[] = [];
-    this.hideInstances(h, look, (m) => (m.geometry as THREE.BoxGeometry).parameters?.width === 0.1 && (m.geometry as THREE.BoxGeometry).parameters?.height === 1, 0.25, (x, z, m) => {
+    const stood: { x: number; z: number; h: number; kind: string }[] = [];
+    this.hideInstances(h, look, (m) => !!m.geometry.userData.fencePost, 0.25, (x, z, m, mesh) => {
       const e = m.elements;
-      stood.push({ x, z, h: Math.hypot(e[4], e[5], e[6]) });
+      stood.push({ x, z, h: Math.hypot(e[4], e[5], e[6]), kind: String(mesh.geometry.userData.fencePost) });
     });
     for (const g of h.gaps) {
       const rand = seeded(h.id * 7919 + Math.round(g.s * 100) * 31 + 23);
@@ -758,18 +763,20 @@ export class Breakage implements Breaker {
       }
       // A post snapped off at its foot for each that stood in the gap; at least one where the car struck.
       const here = stood.filter((q) => Math.abs((q.x - p.cx) * p.ux + (q.z - p.cz) * p.uz - g.s) <= g.w / 2);
-      if (!here.length) here.push({ x: p.cx + p.ux * g.s, z: p.cz + p.uz * g.s, h: h.prism.y1 - h.prism.y0 + 0.1 });
+      if (!here.length) here.push({ x: p.cx + p.ux * g.s, z: p.cz + p.uz * g.s, h: h.prism.y1 - h.prism.y0 + 0.1, kind: stood[0]?.kind ?? 'steel' });
       for (const q of here) {
         const y = this.baseAt(h, q.x, q.z) - 0.05;
-        stumps.push(new THREE.Matrix4().makeTranslation(q.x, y, q.z).multiply(new THREE.Matrix4().makeScale(0.1, 0.12 + rand() * 0.1, 0.1)));
+        const kind = POSTS[q.kind] ? q.kind : 'steel';
+        const w = POSTS[kind].width;
+        add(kind, new THREE.Matrix4().makeTranslation(q.x, y, q.z).multiply(new THREE.Matrix4().makeScale(w, 0.12 + rand() * 0.1, w)));
         const lean = fall * (1.35 + rand() * 0.15);
-        posts.push(new THREE.Matrix4().makeTranslation(q.x + nx * fall * 0.08, y + 0.08, q.z + nz * fall * 0.08)
+        add(kind, new THREE.Matrix4().makeTranslation(q.x + nx * fall * 0.08, y + 0.08, q.z + nz * fall * 0.08)
           .multiply(new THREE.Matrix4().makeRotationAxis(new THREE.Vector3(p.ux, 0, p.uz), lean))
-          .multiply(new THREE.Matrix4().makeScale(0.1, Math.max(0.4, q.h - 0.2), 0.1)));
+          .multiply(new THREE.Matrix4().makeScale(w, Math.max(0.4, q.h - 0.2), w)));
       }
     }
     this.addLike(look, geos);
-    this.addBoxes(look, [...posts, ...stumps], POST, 'concrete');
+    for (const [kind, list] of broken) this.addBoxes(look, list, POSTS[kind].material, kind === 'wood' ? 'old_wood' : kind);
   }
 
   /** The ground under a piece's foot at (x, z), as its block stands on it (the tiles' heights: the relief). */

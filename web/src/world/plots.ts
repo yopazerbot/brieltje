@@ -1,5 +1,8 @@
 import type { Opening, Prism } from './houseData';
-import { BlockGrid, inside, stable } from './houseKeys';
+import { BlockGrid, inside, isBrick, stable } from './houseKeys';
+import { ARENAS } from '../../shared/arenas.mjs';
+import { END_GARDEN, HOMES } from '../../shared/homes.mjs';
+import { PORTALS } from '../../shared/portals.mjs';
 
 /**
  * The plots in front of the village's generated houses, in numbers only (world/villagePlots.ts gathers what they need
@@ -11,7 +14,7 @@ import { BlockGrid, inside, stable } from './houseKeys';
  * paving, the streets and the houses win every overlap): drawn only, in no collision, never seen by the server. Picked
  * by the house's key (its corner in model coordinates), so every player sees the same. The village only, and none near
  * our models: the ring round the home, the hand-built streets and homes, the church, the school and the football ground
- * keep theirs.
+ * keep theirs. The front gardens' boundaries (frontSteps) likewise: none before our models.
  */
 
 /** A path's half width (m). */
@@ -46,6 +49,55 @@ const PAVE_LIGHT = 0.35;
 /** A parked car's half length and half width (m), as the traffic parks them. */
 const CAR_HALF: [number, number] = [2.45, 1];
 
+/*
+ * The front gardens' boundaries along the street (the Street View walk of 3 Dec 2026: on nearly every street the
+ * gardens end at the pavement in a clipped hedge, a low brick wall with piers or a green mesh fence; the data has the
+ * lines between the plots but nothing along the street, so the lawns ran open into the pavement). Along each side of
+ * each street, just beyond its hard edge as its detail draws it (pavement, apron), where the ground is lawn and a house
+ * stands behind it: a boundary of that house's kind, open where a path or drive (above, or the data's paving) comes out.
+ */
+/** The boundary's middle this far beyond the street's hard edge (m): past the verge's gravel. */
+const FRONT_LINE = 0.55;
+/** Samples along the street this far apart (m). */
+const FRONT_STEP = 0.5;
+/** A house's wall this near behind the line (m), and not nearer (no garden: a house at the pavement). */
+const FRONT_DEEP = 18;
+/** A boundary runs on this far past where its house stands straight behind it (m): the garden is wider than the house. */
+const FRONT_WIDEN = 5;
+const FRONT_SHALLOW = 3;
+/** Nothing else standing (a hedge, fence, wall, post or pole of the data) within this of the line (m). */
+const FRONT_FREE = 0.6;
+/** Open this far either side of a path or drive (m), and beside a tree. */
+const FRONT_GATE = 0.3;
+const FRONT_TREE = 0.7;
+/** Open in front of each ground-floor door this far beyond its sides (m), and of each garage door; at least this wide. */
+const GATE_DOOR = 0.4;
+const GATE_GARAGE = 0.6;
+const GATE_MIN = 0.75;
+/** A door's way out runs this far (m): past any front garden. */
+const GATE_REACH = 30;
+/** Open this far either side of a villager's way (m). */
+const FRONT_WALKWAY = 0.9;
+/** The shortest boundary kept (m). */
+const FRONT_MIN = 3;
+/** The houses' shares: a clipped hedge, a low brick wall with piers, a mesh fence on green posts; the rest stay open. */
+const FRONT_HEDGE = 0.42;
+const FRONT_WALL = 0.2;
+const FRONT_MESH = 0.15;
+/** A straight piece of a boundary at most this long (m), and off the line it stands for by at most this much (m). */
+const FRONT_PIECE = 12;
+const FRONT_BEND = 0.04;
+/** A wall's piers at most this far apart (m), and the mesh fence's posts. */
+const PIER_EVERY = 6;
+const MESH_POST = 2.5;
+
+export type FrontKind = 'hedge' | 'wall' | 'mesh';
+/** The kind of boundary a house's front garden has, by its key (null: open). */
+export function frontKind(key: number): FrontKind | null {
+  const h = stable(key, 91);
+  return h < FRONT_HEDGE ? 'hedge' : h < FRONT_HEDGE + FRONT_WALL ? 'wall' : h < FRONT_HEDGE + FRONT_WALL + FRONT_MESH ? 'mesh' : null;
+}
+
 /** A street's run (world/roadDetail.ts, data/roadDetail.json): stations x, z; half widths and aprons either side. */
 export interface StreetRun {
   p: number[];
@@ -76,6 +128,23 @@ export interface PlotInput {
   groundAt: (x: number, z: number) => number;
   /** How far a door's step reaches out from the wall (world/housePlan.ts `planSteps`): its path starts there */
   stepOf?: (o: Opening) => number;
+  /**
+   * For the front gardens: the outlines of the houses our models stand for, the models' own open ground and the
+   * landmarks, and the blocks the models bring (their walls, hedges and fences): no boundary runs in them or stands
+   * before them (our models carry no doors or drives here, so a boundary could close one off). The ways keep to `models`.
+   */
+  standIns?: [number, number][][];
+  /**
+   * No boundary within each circle (x, z, radius m): the Zombies places and the game fields the server plays out on its
+   * own grid of the village, the portals' pads, their spots to step out and park, the places' parking spots.
+   */
+  clearCircles?: [number, number, number][];
+  /** No boundary within `margin` m of each ring (the walk-in homes and their gardens). */
+  clearRings?: { ring: [number, number][]; margin: number }[];
+  /** The villagers' walks and rides (data/villagers.json): flat lists x, z, x, z ...; no boundary stands across one */
+  walkways?: number[][];
+  openGround?: [number, number][][];
+  standing?: Prism[];
 }
 
 export interface Plots {
@@ -85,6 +154,12 @@ export interface Plots {
   drives: number;
   /** Each way: its door's middle, its outline (as its cover), its direction and half width (for the test) */
   ways: { from: [number, number]; ring: [number, number][]; n: [number, number]; half: number; kind: 'path' | 'drive' }[];
+  /** The front gardens' hedges, walls with their piers and copings, and mesh fences: blocks on the relief, as the data's */
+  fronts: Prism[];
+  /** The mesh fences' posts: x, z, height, as the data's */
+  posts: [number, number, number][];
+  /** Each boundary: its kind, its house's key and its line (for the test) */
+  lines: { kind: FrontKind; key: number; pts: [number, number][] }[];
 }
 
 const CELL = 10;
@@ -447,5 +522,423 @@ export function* plotSteps(input: PlotInput, slice = 40): Generator<void, Plots>
     if (drive) drives++;
     else paths++;
   }
-  return { covers: out, paths, drives, ways };
+  yield;
+  const { fronts, posts, lines } = yield* frontSteps(input, { streets, street, covers, upright, trees, things, cars, ponds, keep, models, ways: out }, slice);
+  return { covers: out, paths, drives, ways, fronts, posts, lines };
+}
+
+/** What the plots know of the village by the time the front gardens are worked out (plotSteps). */
+interface Known {
+  streets: Streets;
+  street: (x: number, z: number) => [number, number] | null;
+  covers: Surfaces;
+  upright: BlockGrid;
+  trees: Points<{ x: number; z: number; r: number }>;
+  things: Points<[number, number, number]>;
+  cars: Points<[number, number, number]>;
+  ponds: { rim: [number, number][]; box: number[] }[];
+  keep: { ring: [number, number][]; box: number[] }[];
+  models: { ring: [number, number][]; box: number[] }[];
+  /** The paths' and drives' covers */
+  ways: Prism[];
+}
+
+/** A line in straight pieces: each as long as the line stays within FRONT_BEND of it, at most FRONT_PIECE long. */
+function straightPieces(pts: [number, number][]): [[number, number], [number, number]][] {
+  const out: [[number, number], [number, number]][] = [];
+  let i = 0;
+  while (i < pts.length - 1) {
+    let j = i + 1;
+    while (j + 1 < pts.length) {
+      const [a, b] = [pts[i], pts[j + 1]];
+      const l = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      if (l > FRONT_PIECE) break;
+      const off = (q: [number, number]) => Math.abs((b[0] - a[0]) * (q[1] - a[1]) - (b[1] - a[1]) * (q[0] - a[0])) / (l || 1);
+      if (pts.slice(i + 1, j + 1).some((q) => off(q) > FRONT_BEND)) break;
+      j++;
+    }
+    out.push([pts[i], pts[j]]);
+    i = j;
+  }
+  return out;
+}
+
+/** Points along a line at its ends and evenly between, at most `every` metres apart, each with the line's direction there. */
+function piersAlong(pts: [number, number][], every: number): [[number, number], [number, number]][] {
+  const lens = pts.slice(1).map((q, i) => Math.hypot(q[0] - pts[i][0], q[1] - pts[i][1]));
+  const total = lens.reduce((t, l) => t + l, 0);
+  const count = Math.max(1, Math.ceil(total / every - 1e-9));
+  const out: [[number, number], [number, number]][] = [];
+  let i = 0;
+  let walked = 0;
+  for (let n = 0; n <= count; n++) {
+    const at = (n * total) / count;
+    while (i < lens.length - 1 && walked + lens[i] < at - 1e-9) walked += lens[i++];
+    const l = lens[i] || 1;
+    const t = Math.min(1, Math.max(0, (at - walked) / l));
+    const [a, b] = [pts[i], pts[i + 1] ?? pts[i]];
+    out.push([[a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t], [(b[0] - a[0]) / l, (b[1] - a[1]) / l]]);
+  }
+  return out;
+}
+
+/** A ring turned as the data has its blocks (clockwise seen from above in x, z: a negative area). */
+function clockwise(ring: [number, number][]): [number, number][] {
+  let a = 0;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) a += ring[j][0] * ring[i][1] - ring[i][0] * ring[j][1];
+  return a > 0 ? ring.reverse() : ring;
+}
+
+/** The outline of a straight block from a to b, `half` either side of the line, reaching `over` past each end. */
+function slab(a: [number, number], b: [number, number], half: number, over = 0): [number, number][] {
+  const l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+  const [dx, dz] = [(b[0] - a[0]) / l, (b[1] - a[1]) / l];
+  const [nx, nz] = [-dz * half, dx * half];
+  const [ax, az] = [a[0] - dx * over, a[1] - dz * over];
+  const [bx, bz] = [b[0] + dx * over, b[1] + dz * over];
+  const r = (v: number) => Math.round(v * 1000) / 1000;
+  return clockwise([[r(ax + nx), r(az + nz)], [r(bx + nx), r(bz + nz)], [r(bx - nx), r(bz - nz)], [r(ax - nx), r(az - nz)]]);
+}
+
+/**
+ * The front gardens' boundaries (see FRONT_LINE): along each side of each street, a sample every FRONT_STEP metres on
+ * the line FRONT_LINE beyond its hard edge; a sample holds where it lies on lawn, free of the streets, the paths and
+ * drives, what stands about and our models, with a house's wall FRONT_SHALLOW to FRONT_DEEP metres behind it. Runs of
+ * samples of one house become that house's boundary (frontKind), in straight pieces.
+ */
+function* frontSteps(input: PlotInput, k: Known, slice: number): Generator<void, Pick<Plots, 'fronts' | 'posts' | 'lines'>> {
+  const inBox = (b: number[], x: number, z: number, m: number) => x >= b[0] - m && x <= b[2] + m && z >= b[1] - m && z <= b[3] + m;
+  const wayGrid = new BlockGrid();
+  for (const w of k.ways) wayGrid.add(w);
+  const standing = new BlockGrid();
+  for (const p of input.standing ?? []) standing.add(p);
+  // The houses our models stand for and their open ground, in grids as blocks (a ring as a block's outline).
+  const standIns = new BlockGrid();
+  for (const ring of input.standIns ?? []) standIns.add({ m: '', y0: 0, y1: 0, p: [ring] });
+  const open = new BlockGrid();
+  for (const ring of input.openGround ?? []) open.add({ m: '', y0: 0, y1: 0, p: [ring] });
+  const near = (grid: BlockGrid, x: number, z: number, m: number) => grid.inBox([x - m, z - m, x + m, z + m]).some((p) => inside(p.p[0], x, z) || toRing(p.p[0], x, z) < m);
+  // Where any house stands, in cells of HOUSE_CELL metres: a sample with none within FRONT_DEEP has no house to look for.
+  const HOUSE_CELL = 10;
+  const houseCells = new Set<number>();
+  const mark = (ring: [number, number][]) => {
+    const b = box(ring);
+    for (let cx = Math.floor(b[0] / HOUSE_CELL); cx <= Math.floor(b[2] / HOUSE_CELL); cx++) for (let cz = Math.floor(b[1] / HOUSE_CELL); cz <= Math.floor(b[3] / HOUSE_CELL); cz++) houseCells.add(cellKey(cx, cz));
+  };
+  for (const { p } of k.upright.list) if (isBrick(p.m) && p.d === undefined) mark(p.p[0]);
+  for (const ring of input.standIns ?? []) mark(ring);
+  const reachCells = Math.ceil(FRONT_DEEP / HOUSE_CELL);
+  const anyHouse = (x: number, z: number) => {
+    const [cx, cz] = [Math.floor(x / HOUSE_CELL), Math.floor(z / HOUSE_CELL)];
+    for (let i = -reachCells; i <= reachCells; i++) for (let j = -reachCells; j <= reachCells; j++) if (houseCells.has(cellKey(cx + i, cz + j))) return true;
+    return false;
+  };
+  // The villagers' ways, their segments in cells of WALK_CELL m (each in every cell its box, widened, touches).
+  const WALK_CELL = 4;
+  const walkSegs: number[] = [];
+  const walkCells = new Map<number, number[]>();
+  for (const w of input.walkways ?? []) {
+    for (let i = 0; i + 3 < w.length; i += 2) {
+      const n = walkSegs.length / 4;
+      walkSegs.push(w[i], w[i + 1], w[i + 2], w[i + 3]);
+      const r = FRONT_WALKWAY;
+      for (let cx = Math.floor((Math.min(w[i], w[i + 2]) - r) / WALK_CELL); cx <= Math.floor((Math.max(w[i], w[i + 2]) + r) / WALK_CELL); cx++) {
+        for (let cz = Math.floor((Math.min(w[i + 1], w[i + 3]) - r) / WALK_CELL); cz <= Math.floor((Math.max(w[i + 1], w[i + 3]) + r) / WALK_CELL); cz++) {
+          const key = cellKey(cx, cz);
+          const c = walkCells.get(key);
+          if (c) c.push(n);
+          else walkCells.set(key, [n]);
+        }
+      }
+    }
+  }
+  const walkedNear = (x: number, z: number, r: number) => {
+    for (const n of walkCells.get(cellKey(Math.floor(x / WALK_CELL), Math.floor(z / WALK_CELL))) ?? []) {
+      if (toRing([[walkSegs[4 * n], walkSegs[4 * n + 1]], [walkSegs[4 * n + 2], walkSegs[4 * n + 3]]], x, z) < r) return true;
+    }
+    return false;
+  };
+  // Each ground-floor door's and garage door's way straight out to the street, as a strip: no boundary across it, whether
+  // or not a path or drive was laid there (a door with no free way out still opens on the street).
+  const gates = new BlockGrid();
+  for (const o of input.openings) {
+    if (o.k !== 'd' && o.k !== 'g') continue;
+    const [mx, mz] = [(o.a[0] + o.b[0]) / 2, (o.a[1] + o.b[1]) / 2];
+    if (o.y[0] - input.groundAt(mx, mz) > 0.6) continue;
+    const l = Math.hypot(o.n[0], o.n[1]) || 1;
+    const [nx, nz] = [o.n[0] / l, o.n[1] / l];
+    const half = Math.max(GATE_MIN, Math.hypot(o.a[0] - o.b[0], o.a[1] - o.b[1]) / 2 + (o.k === 'g' ? GATE_GARAGE : GATE_DOOR));
+    // Out to the first street it meets (not on across it to the gardens on the far side), a little into it.
+    let reach = GATE_REACH;
+    for (let t = 0.5; t < GATE_REACH; t += 0.5) {
+      if (k.street(mx + nx * t, mz + nz * t)) {
+        reach = t + 0.5;
+        break;
+      }
+    }
+    gates.add({ m: '', y0: 0, y1: 0, p: [slab([mx, mz], [mx + nx * reach, mz + nz * reach], half)] });
+  }
+  const circles = new Points(input.clearCircles ?? [], (c) => [c[0], c[1]]);
+  const bigCircles = (input.clearCircles ?? []).filter((c) => c[2] > CELL);
+  const clearRings = (input.clearRings ?? []).map((r) => ({ ...r, box: box(r.ring) }));
+  /** The house whose wall stands behind (x, z) looking along o, FRONT_SHALLOW to FRONT_DEEP m off: its key and brick. */
+  // What a look from the line into a garden can meet, in one grid: the houses our models stand for (a house), their
+  // own blocks and open ground (no garden of ours), and the village's blocks standing on the ground.
+  const behind = new BlockGrid();
+  const behindKind = new Map<Prism, 'model' | 'stop' | 'block'>();
+  for (const { p } of standIns.list) (behindKind.set(p, 'model'), behind.add(p));
+  for (const { p } of standing.list) (behindKind.set(p, 'stop'), behind.add(p));
+  for (const { p } of open.list) (behindKind.set(p, 'stop'), behind.add(p));
+  for (const { p } of k.upright.list) if (p.m !== 'nb_roof') (behindKind.set(p, 'block'), behind.add(p));
+  /**
+   * Looking from (x, z) along o into the garden: the house whose wall stands FRONT_SHALLOW to FRONT_DEEP m behind (its
+   * key and brick); 'stopped' where something stands first (a hedge, fence, shed, our models' houses, blocks and open
+   * ground: those carry no doors or drives here, so no boundary goes before them); null where nothing is.
+   */
+  const houseBehind = (x: number, z: number, o: [number, number]): { key: number; m: string } | 'stopped' | null => {
+    for (let t = 0.75; t <= FRONT_DEEP; t += 0.75) {
+      const [cx, cz] = [x + o[0] * t, z + o[1] * t];
+      if (k.street(cx, cz)) return null;
+      const here = behind.at(cx, cz);
+      if (here.length) {
+        if (here.some((p) => behindKind.get(p) !== 'block')) return 'stopped';
+        // What stands on the ground here (not a canopy or a balcony overhead).
+        const foot = input.groundAt(cx, cz) + 1.5;
+        const low = here.filter((p) => p.d !== undefined || p.y0 < foot);
+        if (low.length) {
+          const wall = low.find((p) => isBrick(p.m) && p.d === undefined);
+          if (!wall || t < FRONT_SHALLOW) return 'stopped'; // a hedge, fence or shed first; or no front garden
+          return { key: input.keyAt(cx, cz), m: wall.m };
+        }
+      }
+      if (k.covers.at(cx, cz).some(isWild)) return null;
+    }
+    return null;
+  };
+  /** Whether the line may run through (x, z), o pointing into the garden: lawn, free of everything. */
+  const free = (x: number, z: number, o: [number, number]): boolean => {
+    if (!anyHouse(x, z)) return false; // out in the fields: no garden to close
+    for (const t of [0, 0.8]) {
+      const [cx, cz] = [x + o[0] * t, z + o[1] * t];
+      if (k.street(cx, cz) || k.covers.at(cx, cz).length) return false;
+    }
+    if (k.street(x - o[0] * 0.25, z - o[1] * 0.25) === null && k.covers.at(x - o[0] * 0.25, z - o[1] * 0.25).length) return false;
+    const f = FRONT_FREE;
+    for (const p of k.upright.inBox([x - f, z - f, x + f, z + f])) if (inside(p.p[0], x, z) || toRing(p.p[0], x, z) < f) return false;
+    // Nor a hedge, fence or wall of the data just in front of it, on the street's side (the open data's road surface
+    // reaches past some front hedges): a second one behind it would double it.
+    for (const t of [0.6, 1.2]) {
+      const [cx, cz] = [x - o[0] * t, z - o[1] * t];
+      for (const p of k.upright.inBox([cx - 0.4, cz - 0.4, cx + 0.4, cz + 0.4])) if (p.y1 > 0 && (inside(p.p[0], cx, cz) || toRing(p.p[0], cx, cz) < 0.4)) return false;
+    }
+    for (const p of standing.inBox([x - f, z - f, x + f, z + f])) if (inside(p.p[0], x, z) || toRing(p.p[0], x, z) < f) return false;
+    if (near(open, x, z, 0.5) || near(standIns, x, z, f)) return false;
+    const g = FRONT_GATE;
+    for (const w of wayGrid.inBox([x - g, z - g, x + g, z + g])) if (inside(w.p[0], x, z) || toRing(w.p[0], x, z) < g) return false;
+    if (k.trees.some(x, z, (t) => Math.hypot(t.x - x, t.z - z) < FRONT_TREE)) return false;
+    if (walkedNear(x, z, FRONT_WALKWAY)) return false;
+    if (gates.at(x, z).length) return false;
+    if (circles.some(x, z, (c) => Math.hypot(c[0] - x, c[1] - z) < c[2]) || bigCircles.some((c) => Math.hypot(c[0] - x, c[1] - z) < c[2])) return false;
+    if (clearRings.some((r) => inBox(r.box, x, z, r.margin) && (inside(r.ring, x, z) || toRing(r.ring, x, z) < r.margin))) return false;
+    if (k.things.some(x, z, (t) => Math.hypot(t[0] - x, t[1] - z) < t[2] + 0.25)) return false;
+    if (k.cars.some(x, z, (c) => Math.hypot(c[0] - x, c[1] - z) < CAR_HALF[0] + 0.3)) return false;
+    if (k.ponds.some((d) => inBox(d.box, x, z, 1) && (inside(d.rim, x, z) || toRing(d.rim, x, z) < 1))) return false;
+    if (k.keep.some((r) => inBox(r.box, x, z, 1) && (inside(r.ring, x, z) || toRing(r.ring, x, z) < 1))) return false;
+    // Without the models' parts told apart (the plots' own test), as the ways: clear of them all.
+    if (!input.standIns && k.models.some((m) => inBox(m.box, x, z, MODEL_CLEAR) && (inside(m.ring, x, z) || toRing(m.ring, x, z) < MODEL_CLEAR))) return false;
+    return true;
+  };
+
+  const lines: Plots['lines'] = [];
+  const houseBrick = new Map<number, string>();
+  let done = 0;
+  for (const r of input.runs) {
+    const n = r.p.length / 2;
+    if (n < 2) continue;
+    const x = (i: number) => r.p[2 * i];
+    const z = (i: number) => r.p[2 * i + 1];
+    // The normals as world/roadDetail.ts `Frame` has them (as Streets).
+    const normal = (i: number): [number, number] => {
+      const [a, b] = [Math.max(0, i - 2), Math.min(n - 1, i + 2)];
+      const [tx, tz] = [x(b) - x(a), z(b) - z(a)];
+      const l = Math.hypot(tx, tz) || 1;
+      return [-tz / l, tx / l];
+    };
+    for (const [s, side] of [[1, 0], [-1, 1]]) {
+      // Every sample along this side: where it lies, whether the line may run there, and the house behind it.
+      const samples: { at: [number, number]; ok: boolean; house: { key: number; m: string } | 'stopped' | null }[] = [];
+      for (let i = 0; i < n - 1; i++) {
+        const len = Math.hypot(x(i + 1) - x(i), z(i + 1) - z(i));
+        if (len < 1e-6) continue;
+        const [n0, n1] = [normal(i), normal(i + 1)];
+        const e0 = r.w[2 * i + side] + (r.q[2 * i + side] ?? 0);
+        const e1 = r.w[2 * i + 2 + side] + (r.q[2 * i + 2 + side] ?? 0);
+        const steps = Math.max(1, Math.round(len / FRONT_STEP));
+        for (let j = 0; j < steps; j++) {
+          const t = j / steps;
+          const [nx0, nz0] = [n0[0] + (n1[0] - n0[0]) * t, n0[1] + (n1[1] - n0[1]) * t];
+          const nl = Math.hypot(nx0, nz0) || 1;
+          const o: [number, number] = [(s * nx0) / nl, (s * nz0) / nl];
+          const e = e0 + (e1 - e0) * t + FRONT_LINE;
+          const at: [number, number] = [x(i) + (x(i + 1) - x(i)) * t + o[0] * e, z(i) + (z(i + 1) - z(i)) * t + o[1] * e];
+          const ok = free(at[0], at[1], o);
+          samples.push({ at, ok, house: ok ? houseBehind(at[0], at[1], o) : null });
+          if (++done % (slice * 50) === 0) yield; // a frame through now and then: a long street side is thousands of samples
+        }
+      }
+      // A house's boundary runs on past its walls to the width of its garden: a free sample with no house straight
+      // behind it goes with the nearest house within FRONT_WIDEN metres along the line, free all the way.
+      const reach = Math.round(FRONT_WIDEN / FRONT_STEP);
+      // Not over a sample whose look was stopped (a hedge, fence or one of our models first: a boundary there would double
+      // the data's or stand before a model's door).
+      const usable = (q: (typeof samples)[number]) => q.ok && q.house !== 'stopped';
+      const houseOf = (q: (typeof samples)[number]) => (q.house === 'stopped' ? null : q.house);
+      const owner = samples.map(houseOf);
+      for (let i = 0; i < samples.length; i++) {
+        if (!usable(samples[i]) || samples[i].house) continue;
+        // The nearest house each way, over free samples only.
+        let [a, da, b, db] = [null as { key: number; m: string } | null, Infinity, null as { key: number; m: string } | null, Infinity];
+        for (let j = i - 1; j >= Math.max(0, i - reach) && usable(samples[j]); j--) {
+          if (samples[j].house) {
+            [a, da] = [houseOf(samples[j]), i - j];
+            break;
+          }
+        }
+        for (let j = i + 1; j <= Math.min(samples.length - 1, i + reach) && usable(samples[j]); j++) {
+          if (samples[j].house) {
+            [b, db] = [houseOf(samples[j]), j - i];
+            break;
+          }
+        }
+        if (a && da <= db) owner[i] = a;
+        else if (b) owner[i] = b;
+      }
+      let run: { key: number; m: string; pts: [number, number][] } | null = null;
+      const close = () => {
+        const kind = run && frontKind(run.key);
+        if (run && kind && (run.pts.length - 1) * FRONT_STEP >= FRONT_MIN) {
+          lines.push({ kind, key: run.key, pts: run.pts });
+          if (!houseBrick.has(run.key)) houseBrick.set(run.key, run.m);
+        }
+        run = null;
+      };
+      samples.forEach((q, i) => {
+        const house = owner[i];
+        // A jump (a bend's outside, where the samples spread): a new line.
+        const last = run ? (run as { pts: [number, number][] }).pts.at(-1)! : null;
+        if (!house || (run && (run as { key: number }).key !== house.key) || (last && Math.hypot(last[0] - q.at[0], last[1] - q.at[1]) > 2 * FRONT_STEP)) close();
+        if (!house) return;
+        if (!run) run = { key: house.key, m: house.m, pts: [] };
+        (run as { pts: [number, number][] }).pts.push(q.at);
+      });
+      close();
+    }
+  }
+
+  // The boundaries' blocks: on the relief, as the data's hedges and fences (y above the ground there).
+  const fronts: Prism[] = [];
+  const posts: [number, number, number][] = [];
+  const block = (m: string, y0: number, y1: number, ring: [number, number][]): Prism => ({ m, y0, y1, d: 8, p: [ring] });
+  // A low wall's pieces and piers carry their house's key, so they share one brick look (world/houseKeys.ts Houses.keyOf).
+  const brick = (key: number, y1: number, ring: [number, number][]): Prism => ({ ...block(brickOf.get(key) ?? wallBrick(key), -0.15, y1, ring), hk: key });
+  const brickOf = new Map<number, string>();
+  /** Whether a hedge, fence or wall of the data runs alongside a piece (within 1.2 m of its middle, within 25 degrees of it). */
+  const alongside = (a: [number, number], b: [number, number]): boolean => {
+    const [cx, cz] = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+    const l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+    const [ux, uz] = [(b[0] - a[0]) / l, (b[1] - a[1]) / l];
+    for (const p of k.upright.inBox([cx - 1.2, cz - 1.2, cx + 1.2, cz + 1.2])) {
+      if (p.d === undefined || p.y1 <= 0) continue; // on the relief and standing: a hedge, fence or garden wall
+      const ring = p.p[0];
+      for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+        const [dx, dz] = [ring[i][0] - ring[j][0], ring[i][1] - ring[j][1]];
+        const e = Math.hypot(dx, dz);
+        if (e < 0.5 || toRing([ring[j], ring[i]], cx, cz) > 1.2) continue;
+        if (Math.abs(dx * ux + dz * uz) / e > Math.cos((25 * Math.PI) / 180)) return true;
+      }
+    }
+    return false;
+  };
+  const kept: Plots['lines'] = [];
+  for (const l of lines) {
+    // Its straight pieces less those beside the data's, in runs that still join up; a run shorter than FRONT_MIN is
+    // left out (no lone pier or stub where pieces were dropped). Each run is a boundary of its own.
+    const runs: [number, number][][] = [];
+    for (const [a, b] of straightPieces(l.pts)) {
+      if (alongside(a, b)) {
+        runs.push([]);
+        continue;
+      }
+      const last = runs.at(-1);
+      if (last?.length && last.at(-1) === a) last.push(b);
+      else runs.push([a, b]);
+    }
+    for (const pts of runs) {
+      let length = 0;
+      for (let i = 1; i < pts.length; i++) length += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
+      if (pts.length < 2 || length < FRONT_MIN) continue;
+      kept.push({ kind: l.kind, key: l.key, pts });
+      const pieces = pts.slice(1).map((b, i): [[number, number], [number, number]] => [pts[i], b]);
+      const h = stable(l.key, 94);
+      if (l.kind === 'hedge') {
+        const half = 0.25 + 0.12 * stable(l.key, 93);
+        const top = 0.8 + 0.7 * h;
+        // One kind along the whole hedge (world/wind.ts HEDGE_KINDS: beech, privet, hawthorn), for its colour through the year.
+        const k = stable(l.key, 95);
+        const hedgeKind = k < 0.45 ? 0.2 : k < 0.85 ? 0.6 : 0.9;
+        for (const [a, b] of pieces) fronts.push({ ...block('nb_hedge', -0.15, +top.toFixed(2), slab(a, b, half, half)), hedgeKind } as Prism);
+      } else if (l.kind === 'wall') {
+        const top = +(0.45 + 0.25 * h).toFixed(2);
+        for (const [a, b] of pieces) {
+          fronts.push(brick(l.key, top, slab(a, b, 0.11, 0.11)));
+          fronts.push(block('bluestone', top, top + 0.06, slab(a, b, 0.15, 0.11)));
+        }
+        // Piers at its ends and between, a hand higher, capped.
+        for (const [p, d] of piersAlong(pts, PIER_EVERY)) {
+          const a: [number, number] = [p[0] - d[0] * 0.19, p[1] - d[1] * 0.19];
+          const b: [number, number] = [p[0] + d[0] * 0.19, p[1] + d[1] * 0.19];
+          fronts.push(brick(l.key, top + 0.3, slab(a, b, 0.19)));
+          fronts.push(block('bluestone', top + 0.3, top + 0.36, slab(a, b, 0.22, 0.03)));
+        }
+      } else {
+        const top = +(0.95 + 0.25 * h).toFixed(2);
+        for (const [a, b] of pieces) fronts.push(block('fence', -0.15, top, slab(a, b, 0.015)));
+        for (const [p] of piersAlong(pts, MESH_POST)) posts.push([Math.round(p[0] * 100) / 100, Math.round(p[1] * 100) / 100, +(top + 0.05).toFixed(2)]);
+      }
+    }
+  }
+  return { fronts, posts, lines: kept };
+
+  /** A low wall's brick: the house's own family most of the time, else a red or a brown. */
+  function wallBrick(key: number): string {
+    const own = houseBrick.get(key);
+    const m = own && stable(key, 96) < 0.7 ? own : stable(key, 97) < 0.5 ? 'nb_red' : 'nb_brown';
+    brickOf.set(key, m);
+    return m;
+  }
+}
+
+/**
+ * Where no front garden's boundary may stand (`clearCircles`: x, z and a radius in m; `clearRings`), given the places
+ * (shared/places.json: each spot and its parking spot).
+ * - The Zombies places (shared/arenas.mjs), their circle and a margin: the server walks the zombies on its own grid of
+ *   the village, which has no boundaries of ours, and Steal the flag's guards on the same grid of their place
+ *   (server/flagGuards.mjs). Elsewhere on the flag fields only players move, and they meet the boundaries on their pages.
+ * - The portals' pads and the spots they put you and your car out on, and the places' parking spots (/location).
+ */
+export function frontClear(places: readonly { x: number; z: number; car?: number[] }[]): Required<Pick<PlotInput, 'clearCircles' | 'clearRings'>> {
+  const out: [number, number, number][] = [];
+  for (const a of ARENAS) if (a.center && a.radius) out.push([a.center[0], a.center[1], a.radius + 2]);
+  for (const p of PORTALS) out.push([p.x, p.z, 3], [p.out[0], p.out[1], 2], [p.car[0], p.car[1], 3.5]);
+  for (const p of places) {
+    out.push([p.x, p.z, 1.5]);
+    if (p.car) out.push([p.car[0], p.car[1], 3.5]);
+  }
+  // The walk-in homes, a margin round each floor's ring, and the end house's garden; the church's Zombies place's yard.
+  const rings = [
+    ...HOMES.flatMap((h) => h.bands.map((b) => ({ ring: b.ring, margin: 4 }))),
+    { ring: END_GARDEN.ring, margin: 1 },
+    ...ARENAS.flatMap((a) => (a.also ? [{ ring: a.also, margin: 2 }] : [])),
+  ];
+  return { clearCircles: out, clearRings: rings };
 }

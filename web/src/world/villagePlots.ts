@@ -1,10 +1,11 @@
 import type * as THREE from 'three';
 import CARS from '../../shared/car.json';
 import FC from '../../shared/football.json';
+import PLACES from '../../shared/places.json';
 import type { Prism, Surroundings, VillageData } from './houseData';
 import { houseIndex } from './houseIndex';
 import { planSteps } from './housePlan';
-import { plotSteps, type PlotInput } from './plots';
+import { frontClear, plotSteps, type PlotInput } from './plots';
 import { streetRuns } from './roadDetail';
 import { terrain } from './terrain';
 
@@ -18,11 +19,15 @@ export const plotInputs: PlotInput[] = [];
  * the landmarks and the houses our models replace, `drawn`, the same as its tiles draw it (its houses are looked up
  * once for the tiles too: world/houseIndex.ts), and the models (no way comes near their outlines and open ground).
  * Worked out in slices with `between()` after each, as the village's build. Returns the covers to add to `drawn` before
- * its covers are claimed.
+ * its covers are claimed, and the front gardens' hedges, walls and fences (blocks standing above the ground: main.ts
+ * also adds those to the blocks walked against); their fences' posts go into `drawn.posts`.
  */
 export async function villagePlots(kept: VillageData, drawn: Surroundings, models: THREE.Object3D[], ground: number, between: () => Promise<unknown>): Promise<Prism[]> {
   const groundAt = (x: number, z: number) => ground + terrain.height(x, z);
   const index = houseIndex(drawn, groundAt);
+  const villagers = (await import('../data/villagers.json')).default as unknown as { walks: number[][]; bikes: number[][]; links: number[][] };
+  // A crossing from one walk's point to another's: a way of two points.
+  const links = villagers.links.map(([a, ai, b, bi]) => [villagers.walks[a][2 * ai], villagers.walks[a][2 * ai + 1], villagers.walks[b][2 * bi], villagers.walks[b][2 * bi + 1]]);
   const roads = (await import('../data/roads.json')).default as unknown as {
     boxes: [number, number, number][];
     signs: [number, number, ...unknown[]][];
@@ -59,6 +64,17 @@ export async function villagePlots(kept: VillageData, drawn: Surroundings, model
       ...models.flatMap((m) => [...((m.userData.replaces as Ring[] | undefined) ?? []), ...((m.userData.clear as Ring[] | undefined) ?? [])]),
     ],
     groundAt,
+    // For the front gardens: the houses the models stand for (a house model's `replaces`, a street model's `outlines`),
+    // their open ground and the landmarks, and what the models bring to walk against (`blocks`, a street model's `solids`:
+    // its garden walls, hedges, posts and drives).
+    walkways: [...villagers.walks, ...villagers.bikes, ...links],
+    ...frontClear(PLACES.places),
+    standIns: models.flatMap((m) => [...((m.userData.replaces as Ring[] | undefined) ?? []), ...((m.userData.outlines as Ring[] | undefined) ?? [])]),
+    openGround: [...(kept.landmarks ?? []).map((l) => l.p), ...models.flatMap((m) => (m.userData.clear as Ring[] | undefined) ?? [])],
+    standing: models.flatMap((m) => [
+      ...((m.userData.blocks as Prism[] | undefined) ?? []),
+      ...((m.userData.solids as { p: Ring; y0: number; y1: number; m?: string }[] | undefined) ?? []).map((s): Prism => ({ m: s.m ?? '', y0: s.y0, y1: s.y1, p: [s.p] })),
+    ]),
     stepOf: (o) => Math.max(0, ...planSteps(o, index.houses, groundAt).map((s) => s.to)),
   };
   if (import.meta.env?.DEV) plotInputs.push(input);
@@ -68,5 +84,8 @@ export async function villagePlots(kept: VillageData, drawn: Surroundings, model
     await between();
     r = steps.next();
   }
-  return r.value.covers;
+  // The front gardens' mesh fences stand on posts as the data's (world/surroundings.ts draws them with the tiles).
+  drawn.posts = [...(drawn.posts ?? []), ...r.value.posts]; // a copy: the village's own list stays as loaded
+  return [...r.value.covers, ...r.value.fronts];
 }
+

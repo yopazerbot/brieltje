@@ -144,7 +144,7 @@ export class Houses {
 
   /** The key of the house a wall block belongs to. */
   keyOf(p: Prism): number {
-    return this.keys.get(p) ?? stable(p.p[0][0][0], p.p[0][0][1], 29);
+    return p.hk ?? this.keys.get(p) ?? stable(p.p[0][0][0], p.p[0][0][1], 29);
   }
 
   /** The key of the house whose walls stand round (x, z), preferring brick `m`; or one of the spot itself. */
