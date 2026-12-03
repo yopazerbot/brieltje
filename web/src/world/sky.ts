@@ -24,15 +24,20 @@ import { wind } from './wind';
  * Drawn at the far end of the depth range, without writing depth: it hides nothing, and the ambient
  * occlusion pass leaves it out (main.ts leaves out what writes no depth).
  *
- * The sun stands where the day puts it (world/environment.ts: as high as the noon sun over Smetlede that day), not
- * where the sunny photo has it (48 degrees): on that photo its sun and halo are painted out in the sky's colour round
- * them (as for the sky's light, world/environment.ts paintOutSun: within 9 degrees, easing back by 16), and round the
- * day's sun the photo is read turned in the sun's vertical plane, so its own sun, halo and the sky round it stand
- * there. A texture read more only within 16 degrees of the day's sun.
+ * The sun (and the moon) stands where the light comes from (world/weather.ts: the day's sun, world/environment.ts, low
+ * at dusk; the moon where the noon sun stands), not where its photo has it (48 degrees; the night's moon 17): on a
+ * photo with a sun or moon (world/environment.ts SkyLook.ring) it is painted out in the sky's colour round it (as for
+ * the sky's light, paintOutSun: within 9 degrees, easing back by 16), and round the light's place the photo is read
+ * turned there, its core (within 9 degrees, whole within 5) drawn over the sky that stands there. Only the core
+ * travels, and the whole of it is painted out where it was: nothing shows twice, the clouds beside the photo's sun
+ * included. A texture read more only within 9 degrees of the light's place.
  */
 /** Cosines of 16 and 9 degrees: the painted-out sun's edge and its middle (world/environment.ts SUN_OUT, SUN_IN). */
 const SUN_EDGE = Math.cos((16 * Math.PI) / 180).toFixed(6);
 const SUN_MID = Math.cos((9 * Math.PI) / 180).toFixed(6);
+/** Cosines of 9 and 5 degrees: the core that is drawn at the light's place, its edge and where it is whole. */
+const CORE_EDGE = SUN_MID;
+const CORE_MID = Math.cos((5 * Math.PI) / 180).toFixed(6);
 
 /** Radians: how far the clouds drift each way. */
 const DRIFT = 0.09;
@@ -64,14 +69,15 @@ const fragmentShader = /* glsl */ `
   uniform vec3 sunDir2;
   uniform float gain2;
   uniform float mix2;
-  // The photos' suns moved to the day's (only the sunny photo's: moved 1): the sky's colour round each photo's sun,
-  // the day's sun, and the turn that takes it to the photo's.
+  // The photos' suns or moons moved to where the light comes from (moved 1 for a photo that has one): the sky's colour
+  // round each photo's own, where the light comes from, and the turn from there to each photo's.
   uniform vec3 ring;
   uniform vec3 ring2;
   uniform float moved;
   uniform float moved2;
   uniform vec3 daySun;
   uniform mat3 sunTurn;
+  uniform mat3 sunTurn2;
   // The cloud layers under a grey sky (world/weather.ts): how much (x) and how dark their bases (y, the rain's), and
   // where each layer has drifted to with the wind (the high billows xy, the low scud zw).
   uniform sampler2D cloudNoise;
@@ -86,20 +92,20 @@ const fragmentShader = /* glsl */ `
     vec2 uv = vec2((atan(d.z, d.x) + a) * RECIPROCAL_PI2 + 0.5, asin(clamp(d.y, -1.0, 1.0)) * RECIPROCAL_PI + 0.5);
     return texture2D(map, uv).rgb;
   }
-  vec3 photo(sampler2D map, vec3 d, float around, vec3 sun, vec3 ringColour, float move) {
+  vec3 photo(sampler2D map, vec3 d, float around, vec3 sun, vec3 ringColour, float move, mat3 toPhoto) {
     vec3 c = read(map, d, around, sun);
     if (move > 0.0) {
-      // The photo's sun painted out, and the day's drawn from the photo's (see above).
-      c = mix(c, ringColour, smoothstep(${SUN_EDGE}, ${SUN_MID}, dot(d, sun)) * move);
+      // The photo's sun painted out, and its core drawn where the light comes from (see above).
+      c = mix(c, ringColour, smoothstep(${SUN_EDGE}, ${SUN_MID}, dot(d, sun)));
       float at = dot(d, daySun);
-      if (at > ${SUN_EDGE}) c = mix(c, read(map, normalize(sunTurn * d), around, sun), smoothstep(${SUN_EDGE}, ${SUN_MID}, at) * move);
+      if (at > ${CORE_EDGE}) c = mix(c, read(map, normalize(toPhoto * d), around, sun), smoothstep(${CORE_EDGE}, ${CORE_MID}, at));
     }
     return c;
   }
   void main() {
     vec3 d = normalize(vDir);
-    vec3 c = photo(sky, d, turn, sunDir, ring, moved) * gain;
-    if (mix2 > 0.0) c = mix(c, photo(sky2, d, turn2, sunDir2, ring2, moved2) * gain2, mix2); // only while two skies blend
+    vec3 c = photo(sky, d, turn, sunDir, ring, moved, sunTurn) * gain;
+    if (mix2 > 0.0) c = mix(c, photo(sky2, d, turn2, sunDir2, ring2, moved2, sunTurn2) * gain2, mix2); // only while two skies blend
     if (clouds.x > 0.0 && d.y > 0.0) {
       // Two decks of cloud over the grey photo, seen in perspective (on a plane overhead: far off they crowd to the
       // horizon, where the photo's own haze takes over): high slow billows and low scud racing under them. Thick parts
@@ -124,8 +130,7 @@ interface SkyLayer {
   turn: number;
   sunDir: THREE.Vector3;
   gain: number;
-  /** Its sun moved to the day's (the sunny photo), and the sky's colour round its own (world/environment.ts SkyLook.ring) */
-  moved?: boolean;
+  /** The sky's colour round its sun or moon (world/environment.ts SkyLook.ring; black: it has none, nothing moves) */
   ring?: THREE.Color;
 }
 
@@ -142,10 +147,11 @@ export class Sky {
   /** Where the sunny photo's sun is drawn: the day's sun, the turn from there to the photo's, the sky round each layer's sun */
   private sunMove = {
     ring: { value: new THREE.Color() }, ring2: { value: new THREE.Color() }, moved: { value: 0 }, moved2: { value: 0 },
-    daySun: { value: new THREE.Vector3(0, 1, 0) }, sunTurn: { value: new THREE.Matrix3() },
+    daySun: { value: new THREE.Vector3(0, 1, 0) }, sunTurn: { value: new THREE.Matrix3() }, sunTurn2: { value: new THREE.Matrix3() },
   };
   private turnQ = new THREE.Quaternion();
   private turnM = new THREE.Matrix4();
+  private toPhoto = new THREE.Vector3();
   /** What it shows (read by the horizon's ring, world/horizon.ts, to melt its haze into the sky just above it) */
   readonly uniforms: Record<'sky' | 'sky2', { value: THREE.Texture }> & Record<'turn' | 'gain' | 'turn2' | 'gain2' | 'mix2', { value: number }> &
     Record<'sunDir' | 'sunDir2', { value: THREE.Vector3 }>;
@@ -184,7 +190,7 @@ export class Sky {
    * The weather's skies (world/weather.ts): `a`, and `b` blended over it by `k` (0: only `a`, which then costs one
    * texture read a pixel as before; the second is read only while they blend). Only uniforms change.
    */
-  show(a: SkyLayer, b: SkyLayer, k: number): void {
+  show(a: SkyLayer, b: SkyLayer, k: number, light?: THREE.Vector3): void {
     const u = this.uniforms;
     u.sky.value = a.photo;
     u.turn.value = a.turn;
@@ -196,22 +202,25 @@ export class Sky {
     u.gain2.value = b.gain;
     u.mix2.value = a.photo === b.photo && a.turn === b.turn ? 0 : k;
     if (u.mix2.value === 0 && k > 0) u.gain.value = a.gain + (b.gain - a.gain) * k; // one photo: only its brightness blends
+    // Where the light comes from now (`light`, world/weather.ts): each photo's sun or moon drawn there.
     const m = this.sunMove;
-    m.moved.value = a.moved ? 1 : 0;
-    m.moved2.value = b.moved ? 1 : 0;
-    if (a.ring) m.ring.value.copy(a.ring);
-    if (b.ring) m.ring2.value.copy(b.ring);
-  }
-
-  /**
-   * Where the sun is drawn (world/weather.ts, each frame): `day` the sun's direction now, `photo` the sunny photo's sun.
-   * Nothing moves while they are within half a degree (the layers' `moved` asks for it).
-   */
-  setDaySun(day: THREE.Vector3, photo: THREE.Vector3): void {
-    const m = this.sunMove;
-    m.daySun.value.copy(day).normalize();
-    this.turnQ.setFromUnitVectors(m.daySun.value, photo.clone().normalize());
-    m.sunTurn.value.setFromMatrix4(this.turnM.makeRotationFromQuaternion(this.turnQ));
+    const has = (c?: THREE.Color) => !!c && c.r + c.g + c.b > 0;
+    m.moved.value = light && has(a.ring) ? 1 : 0;
+    m.moved2.value = light && has(b.ring) ? 1 : 0;
+    if (!light) return;
+    m.daySun.value.copy(light).normalize();
+    const turnTo = (layer: SkyLayer, out: THREE.Matrix3) => {
+      this.turnQ.setFromUnitVectors(m.daySun.value, this.toPhoto.copy(layer.sunDir).normalize());
+      out.setFromMatrix4(this.turnM.makeRotationFromQuaternion(this.turnQ));
+    };
+    if (m.moved.value) {
+      m.ring.value.copy(a.ring!);
+      turnTo(a, m.sunTurn.value);
+    }
+    if (m.moved2.value) {
+      m.ring2.value.copy(b.ring!);
+      turnTo(b, m.sunTurn2.value);
+    }
   }
 
   /**

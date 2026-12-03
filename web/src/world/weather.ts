@@ -7,6 +7,7 @@ import { bakeMood, setBakeSkySun } from './bakedLight';
 import type { World } from './collision';
 import { CoverMap, type CoverCrown } from './coverMap';
 import { environment, loadSky, type SkyLook } from './environment';
+import { duskSunHeight } from './season';
 import { groundSun } from './groundShade';
 import type { IndoorLight } from './indoorLight';
 import { moodShown } from './mood';
@@ -73,10 +74,6 @@ const SKIES: Record<Exclude<SkyName, 'sunny'>, { url: string; gain: number }> = 
  */
 const INSIDE_SUN = 0.15;
 
-/** Radians: how high the sun stands at dusk (low, for long shadows; not lower, or the shadow map smears). */
-const DUSK_SUN = (15 * Math.PI) / 180;
-/** Radians: at least this much lower than the day's noon sun (world/season.ts) dusk's stands, around midwinter. */
-const DUSK_BELOW = (3 * Math.PI) / 180;
 
 /** The numbers of a mood, all blended between two (`sky` aside). */
 interface Look {
@@ -117,7 +114,7 @@ interface Look {
   night: number;
   overcast: number;
   snow: number;
-  /** 0 to 1: from the noon sun's height down to dusk's (DUSK_SUN), on the same compass side */
+  /** 0 to 1: from the noon sun's height down to dusk's (world/season.ts duskSunHeight: 15 degrees, 14 to 15 around midwinter), on the same compass side */
   sunLow: number;
 }
 
@@ -276,7 +273,7 @@ export class Weather {
       const d = environment.sunDir!;
       this.noonDir.copy(d).normalize();
       const across = Math.hypot(d.x, d.z) || 1;
-      const low = Math.min(DUSK_SUN, Math.asin(Math.min(1, d.y)) - DUSK_BELOW); // the noon sun follows the date: dusk's below it
+      const low = duskSunHeight(Math.asin(Math.min(1, d.y))); // 15 degrees, a little under the day's noon sun around midwinter
       this.duskDir.set((d.x / across) * Math.cos(low), Math.sin(low), (d.z / across) * Math.cos(low));
       groundSun.dusk.copy(this.duskDir); // the ground's dusk shadows are made for this sun (world/duskShade.ts)
       noonSun.day.copy(this.noonDir); // the baked walls' noon shadows for the day's sun (world/wallDusk.ts wallNoon)
@@ -498,16 +495,18 @@ export class Weather {
     const sa = this.sky(la.sky)!;
     const sb = this.sky(lb.sky)!;
     const sunny = environment.sunny!;
-    // The sky seen: the two photos crossfading. Its light: one at a time, the second's from halfway, its strength
-    // that of the blend (so the swap is a change of colour and direction at most, not of brightness).
-    // The sunny photo's sun drawn where the sun is now (world/sky.ts), when that is off the photo's own.
-    const moved = (s: SkyLook) => s === sunny && this.sunDir.lengthSq() > 0.5 && this.sunDir.angleTo(sunny.bright) > 0.009;
+    // Where the sun (or the moon) stands: at dusk low on the noon sun's side (world/season.ts duskSunHeight: 15 degrees, 14 to 15 around midwinter), its shadows near the house
+    // long, the baked ones agreeing in direction. Worked out first: the sky draws it there this same frame.
+    if (this.noonDir.lengthSq() > 0) this.sunDir.copy(this.noonDir).lerp(this.duskDir, l.sunLow).normalize();
+    // The sky seen: the two photos crossfading, each one's sun or moon drawn where the light comes from (world/sky.ts).
+    // Its light: one at a time, the second's from halfway, its strength that of the blend (so the swap is a change of
+    // colour and direction at most, not of brightness).
     environment.sky?.show(
-      { photo: sa.photo, turn: sa.turn, sunDir: sa.bright, gain: la.skyGain, moved: moved(sa), ring: sa.ring },
-      { photo: sb.photo, turn: sb.turn, sunDir: sb.bright, gain: lb.skyGain, moved: moved(sb), ring: sb.ring },
+      { photo: sa.photo, turn: sa.turn, sunDir: sa.bright, gain: la.skyGain, ring: sa.ring },
+      { photo: sb.photo, turn: sb.turn, sunDir: sb.bright, gain: lb.skyGain, ring: sb.ring },
       p.k,
+      this.sunDir.lengthSq() > 0.5 ? this.sunDir : undefined,
     );
-    if (this.sunDir.lengthSq() > 0.5) environment.sky?.setDaySun(this.sunDir, sunny.bright);
     const lit = p.k < 0.5 ? sa : sb;
     const light = sa.irradiance * la.skyGain + (sb.irradiance * lb.skyGain - sa.irradiance * la.skyGain) * p.k;
     // The whole photo's light, its sun or moon in it, for the bakes (world/bakedLight.ts), made under the sunny one.
@@ -533,11 +532,7 @@ export class Weather {
     // The sun, or the moon from the same side; off under clouds (and its shadow map not drawn: nothing to cast).
     this.sun.intensity = l.sun;
     this.sun.color.copy(l.sunColor);
-    // At dusk low on the noon sun's side (DUSK_SUN): its shadows near the house grow long, the baked ones agree in direction.
-    if (this.noonDir.lengthSq() > 0) {
-      this.sunDir.copy(this.noonDir).lerp(this.duskDir, l.sunLow).normalize();
-      this.sun.position.copy(this.sun.target.position).addScaledVector(this.sunDir, 60);
-    }
+    if (this.sunDir.lengthSq() > 0) this.sun.position.copy(this.sun.target.position).addScaledVector(this.sunDir, 60);
     groundSun.low = l.sunLow; // the ground's baked shadows from noon's to dusk's as far (world/groundShade.ts)
     // The light on open ground (outside: the hemisphere at 0.9 of its strength, the sky photo at 0.9 times `fill`; world/indoorLight.ts).
     const lum = (c: THREE.Color) => 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
