@@ -303,7 +303,7 @@ def rustic_gable():
     flats = [(annex, AY)]
     W_ = dict(frame="#f2f2ef", reveal=.14)
     D_ = dict(frame="#1f2021", reveal=.12)
-    ops = [at((u0, d), fl + 3.2, .85, 1.2, cols=2, **W_) for d in (4.0, 6.1)] + [at((u0, 5.05), E + 1.05, .5, .55, **W_)]  # the street gable, over the annex (its top window under the rakes)
+    ops = [at((u0, d), fl + 3.2, .85, 1.2, cols=2, **W_) for d in (4.0, 6.1)] + [at((u0, 5.05), E + .95, .5, .55, **W_)]  # the street gable, over the annex (its top window under the rakes)
     ops += [at((u, D), fl + .8, 1.1, 1.3, cols=2, **W_) for u in (-.6, 4.0)] + [at((1.7, D), fl, 1.0, 2.2, kind="door", door="#2a2b2d", panels="glazed", sill=False, step=(g0, .2), **W_)]
     ops += [at((u, D), fl + 3.2, 1.0, 1.2, cols=2, **W_) for u in (-.6, 4.0)]
     ops += [at((u1, d), fl + .8, .9, 1.3, cols=2, **W_) for d in (2.0, 5.1)] + [at((u1, 3.55), fl + 3.2, .9, 1.2, cols=2, **W_)]
@@ -314,7 +314,7 @@ def rustic_gable():
          + [op(u - u0, fl + 3.2, 1.0, 1.2, cols=2, **W_) for u in (.6, 3.8)], bands=plinth)
     # The annex: black boards to its flat roof, a tall window to the street, a door to the drive.
     plain_walls(h, annex, AY, "vh_clad", ops={0: [op(2.0, fl + 3.1, 1.4, 1.2, cols=2, **D_)],
-                                             2: [op(1.2, fl, 1.0, 2.2, kind="door", door="#1f2021", panels="plank", sill=False, **D_)],
+                                             2: [op(1.2, fl, 1.0, 2.2, kind="door", door="#1f2021", panels="plank", sill=False, step=(gy(-3.66, 3.3), .3, True), **D_)],
                                              3: [op(1.7, fl + .8, .9, 1.3, **D_), op(1.7, fl + 3.1, .7, 1.4, **D_)]}, skip=[1])
     side(h, roofs, flats, (u0, 0.0), (u0, 2.95), (-1, 0), "vh_brick")  # the house's own wall behind the annex, over its roof
     draw_roofs(h, roofs)  # noqa: F405
