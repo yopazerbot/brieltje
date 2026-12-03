@@ -206,6 +206,20 @@ function blendLook(out: Look, a: Look, b: Look, k: number): Look {
   return out;
 }
 
+/**
+ * How far the sun's direction has turned when a blend is `k` of the way from a mood whose sun is `a` strong to one whose
+ * is `b`: into the stronger sun within the first quarter, out of it only in the last; evenly when they are alike.
+ */
+function turnOf(a: number, b: number, k: number): number {
+  const ease = (t: number) => {
+    const c = Math.min(1, Math.max(0, t));
+    return c * c * (3 - 2 * c);
+  };
+  if (b > a * 1.5) return ease(k / 0.25);
+  if (a > b * 1.5) return ease((k - 0.75) / 0.25);
+  return k;
+}
+
 /** The painted tree line's mean colour (world/horizon.ts), linear: what the fade divides by. */
 const HORIZON_MEAN = new THREE.Color(0.2, 0.25, 0.21);
 
@@ -521,7 +535,14 @@ export class Weather {
     const bake = environment.bake!;
     // Where the sun (or the moon) stands: at dusk low on the noon sun's side (world/season.ts duskSunHeight: 15 degrees,
     // 14 to 15 around midwinter), its shadows near the house long, the baked ones agreeing in direction.
-    if (this.noonDir.lengthSq() > 0) this.sunDir.copy(this.noonDir).lerp(this.duskDir, l.sunLow).lerp(this.moonDir, l.moon).normalize();
+    // The direction (and the shadow pictures with it) follows the mood whose sun is stronger: into the day it reaches
+    // the day's height in the first quarter of the blend, while the light is still about the night's; into the night it
+    // keeps the day's until the last quarter, when the light is mostly down. Moved evenly, the light sank from the moon's
+    // 38 degrees to a winter day's 17 while it brightened and the street came out half again too bright (review).
+    const kd = turnOf(la.sun, lb.sun, p.k);
+    const low = la.sunLow + (lb.sunLow - la.sunLow) * kd;
+    const moon = la.moon + (lb.moon - la.moon) * kd;
+    if (this.noonDir.lengthSq() > 0) this.sunDir.copy(this.noonDir).lerp(this.duskDir, low).lerp(this.moonDir, moon).normalize();
     // The sky seen: the two photos crossfading, each with its own sun or moon where the photo has it (drawing it where
     // the day's sun stands is still open). Its light: one at a time, the second's from halfway, its strength that of
     // the blend (so the swap is a change of colour and direction at most, not of brightness).
@@ -565,7 +586,7 @@ export class Weather {
     this.sun.intensity = l.sun;
     this.sun.color.copy(l.sunColor);
     if (this.sunDir.lengthSq() > 0) this.sun.position.copy(this.sun.target.position).addScaledVector(this.sunDir, 60);
-    groundSun.low = l.sunLow; // the ground's baked shadows from noon's to dusk's as far (world/groundShade.ts)
+    groundSun.low = low; // the ground's baked shadows from noon's to dusk's as far (world/groundShade.ts)
     // The light on open ground (outside: the hemisphere at 0.9 of its strength, the sky photo at 0.9 times `fill`; world/indoorLight.ts).
     const lum = (c: THREE.Color) => 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
     const fill = 0.9 * l.hemi * lum(l.hemiSky) + 0.9 * Math.PI * lightOut;
