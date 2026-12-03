@@ -308,10 +308,16 @@ def stepped_red():
         (-1.3, fl + 3.5, .95, 1.05, dict(cols=2, **W_)), (1.35, fl + 3.5, .95, 1.05, dict(cols=2, **W_)),
         (1.35, fl + .75, 1.35, 1.3, dict(cols=2, box=True, **W_)), (-1.3, fl + 2.05, .95, .55, dict(cols=2, frame="#2b2420", reveal=.04)))]
     ops = [at((-2.75, 3.5), fl + 3.4, .9, 1.0, **W_), at((-2.75, 12.0), fl + .8, 1.2, 1.1, cols=2, **W_),
-            at((.3, 19.57), fl, .95, 2.1, kind="door", door="#5c4a3e", panels="glazed", sill=False, **W_), at((2.0, 7.5), fl + 3.5, 1.0, 1.0, cols=2, **W_)]
+            at((.3, 19.57), fl, .95, 2.1, kind="door", door="#5c4a3e", panels="glazed", sill=False, **W_)]
     plinth = [(g0 + .9, "vh_stone", "#8a8782")]
     # The lower part's street wall is drawn on its own below, with its stepped top: left out of the shell here.
     shell(h, roofs, flats, ops, plinth, skip=[(0.0, 0.0)])
+    # The house's back wall and the lower part's, standing over the back part's flat roof (inside the data's outline),
+    # the upper back window in the house's.
+    inner(h, roofs, flats, (2.75, 7.5), (-2.75, 7.5), BY, (0, 1), ops=[op(.75, fl + 3.5, 1.0, 1.0, cols=2, **W_)])
+    inner(h, roofs, flats, (2.75, 6.88), (2.75, 7.5), BY, (1, 0))
+    inner(h, roofs, flats, (2.75, 0.0), (2.75, 6.88), LY0 - .15, (1, 0))  # over the lower part's roof, up to the house's
+    inner(h, roofs, flats, (6.96, 6.88), (2.75, 6.88), BY, (0, 1))
     W, N, T = House.wall(h, (-2.75, 0.0), (2.75, 0.0), HY, front, mesh="vh_brick", bands=plinth, out=(0, -1))
     dress(h, W, N, T, front)
     # Five steps down to the far side, each a level stretch and a drop (a hair apart: the wall's top is a profile along it).

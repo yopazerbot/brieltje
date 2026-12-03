@@ -380,7 +380,8 @@ def veranda_house():
     mids = [((a[0] + b[0]) / 2, (a[1] + b[1]) / 2) for a, b in zip(ring, ring[1:] + ring[:1])]
     shell(h, roofs, flats, ops, plinth, mesh="vh_render", skip=[mids[i] for i in gar] + [party])
     shell(h, roofs, flats, ops, plinth, mesh="vh_beige", skip=[m for i, m in enumerate(mids) if i not in gar] + [party])
-    inner(h, roofs, flats, (6.62, D), (-6.62, D), 3.0, (0, 1), mesh="vh_render", ops=[op(4.0, fl + 3.1, 1.0, 1.0, cols=2, **W_), op(9.2, fl + 3.1, 1.0, 1.0, cols=2, **W_)])
+    # (the strip of back wall between the back's flat roof and the main eaves is too low for windows)
+    inner(h, roofs, flats, (6.62, D), (-6.62, D), 3.0, (0, 1), mesh="vh_render")
     inner(h, roofs, flats, (-6.62, D), (-6.62, .0), 3.0, (-1, 0), mesh="vh_render", ops=[op(4.8, fl + 3.1, .8, 1.0, **W_)])
     side(h, roofs, flats, (-14.33, 0.08), (-6.62, 0.0), (0, 1), "vh_beige")
     # The balcony under the front gable: a slab and a rail of glass in a dark frame.
