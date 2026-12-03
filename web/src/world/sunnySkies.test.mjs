@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { noonSunHeight, parseDay } from './season.ts';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
+import * as THREE from 'three';
+import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
 import { BAKE_SKY, SUNNY_SKIES, skyUrl, sunnySkyFor } from './sunnySkies.ts';
 
 const DEG = 180 / Math.PI;
@@ -46,4 +48,53 @@ test('each sky lights the world within 0.6 to 1.35 of the tuned photo, and no se
   const lit = SUNNY_SKIES.map((s) => (s.light * s.gain) / BAKE_SKY.irradiance);
   for (const k of lit) assert.ok(k >= 0.6 && k <= 1.35, String(k));
   for (let i = 1; i < lit.length; i++) assert.ok(Math.max(lit[i], lit[i - 1]) / Math.min(lit[i], lit[i - 1]) <= 1.5, `${i}: ${lit[i - 1]} to ${lit[i]}`);
+});
+
+/**
+ * A photo's sun height and its sky's light read from its 1k file, as world/environment.ts works them out: the
+ * brightest pixel is the sun; the sun painted out (9 to 16 degrees round it, from the ring's mean colour); the light
+ * onto open ground the cosine-weighted mean of the upper half.
+ */
+function readSky(url) {
+  const buf = readFileSync(new URL(`../../public${url}`, import.meta.url));
+  const { data, width: w, height: h } = new HDRLoader().setDataType(THREE.FloatType).parse(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.length));
+  const lum = (i) => data[i] * 0.2126 + data[i + 1] * 0.7152 + data[i + 2] * 0.0722;
+  let best = 0, at = 0;
+  for (let i = 0; i < w * h; i++) if (lum(i * 4) > best) { best = lum(i * 4); at = i; }
+  const latOf = (y) => (0.5 - (y + 0.5) / h) * Math.PI;
+  const lonOf = (x) => ((x + 0.5) / w - 0.5) * Math.PI * 2;
+  const sLat = latOf(Math.floor(at / w)), sLon = lonOf(at % w);
+  const sun = [Math.cos(sLat) * Math.cos(sLon), Math.sin(sLat), Math.cos(sLat) * Math.sin(sLon)];
+  const angle = (x, y) => Math.acos(Math.min(1, Math.cos(latOf(y)) * Math.cos(lonOf(x)) * sun[0] + Math.sin(latOf(y)) * sun[1] + Math.cos(latOf(y)) * Math.sin(lonOf(x)) * sun[2]));
+  for (let i = 0; i < data.length; i++) if (data[i] > 60000) data[i] = 60000;
+  const IN = (9 * Math.PI) / 180, OUT = (16 * Math.PI) / 180, RING = OUT + (4 * Math.PI) / 180;
+  const mean = [0, 0, 0];
+  let n = 0;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const a = angle(x, y);
+    if (a < OUT || a > RING) continue;
+    const k = Math.cos(latOf(y));
+    for (let c = 0; c < 3; c++) mean[c] += data[(y * w + x) * 4 + c] * k;
+    n += k;
+  }
+  for (let y = 0; y < h / 2; y++) for (let x = 0; x < w; x++) {
+    const a = angle(x, y);
+    if (a >= OUT) continue;
+    const t = Math.min(1, (OUT - a) / (OUT - IN)), e = t * t * (3 - 2 * t);
+    for (let c = 0; c < 3; c++) { const i = (y * w + x) * 4 + c; data[i] += (mean[c] / n - data[i]) * e; }
+  }
+  let light = 0, weight = 0;
+  for (let y = 0; y < h / 2; y++) {
+    const k = Math.sin(latOf(y)) * Math.cos(latOf(y));
+    for (let x = 0; x < w; x++) { light += lum((y * w + x) * 4) * k; weight += k; }
+  }
+  return { height: (sLat * 180) / Math.PI, light: light / weight };
+}
+
+test("each photo's sun height and sky light as its file has them", () => {
+  for (const s of SUNNY_SKIES) {
+    const got = readSky(skyUrl(s, true));
+    assert.ok(Math.abs(got.height - s.height) < 0.5, `${s.name}: the sun at ${got.height.toFixed(2)}, the table ${s.height}`);
+    assert.ok(Math.abs(got.light / s.light - 1) < 0.03, `${s.name}: the sky's light ${got.light.toFixed(4)}, the table ${s.light}`);
+  }
 });
