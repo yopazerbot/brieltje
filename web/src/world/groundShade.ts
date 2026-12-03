@@ -334,13 +334,14 @@ export const grassDetail = { value: matchMedia('(pointer: coarse)').matches ? 1 
  * ground's grass and the blades round the eye (world/grassTufts.ts) alike. */
 export const grassWinter = { value: 0 };
 
-/**
- * The sun's height as the weather has it (world/weather.ts), for the ground's dusk shadows (world/duskShade.ts): `low`
- * 0 at noon height to 1 at dusk's, `soon` while a dusk is coming or showing, `dusk` the direction towards dusk's sun.
- */
 /** Under this sine of its height (30 degrees) the ground's noon picture is made as the dusk ones are (render). */
 const LOW_SUN = 0.5;
 
+/**
+ * The sun's height as the weather has it (world/weather.ts), for the ground's dusk shadows (world/duskShade.ts): `low`
+ * 0 at noon height to 1 at dusk's (the night's moon stands there too, so 1 at night), `soon` while a dusk or a night is
+ * coming or showing, `dusk` the direction towards dusk's sun.
+ */
 export const groundSun = { low: 0, soon: false, dusk: new THREE.Vector3() };
 
 export class GroundShade {

@@ -25,7 +25,7 @@ export class IndoorLight {
   /** The weather's: the hemisphere's and the sky photo's strength outside, and both indoors, as factors */
   private hemiOut = 1;
   private envOut = 1;
-  /** The sky photo's light outside only, as a factor (less at golden hour: world/weather.ts `fill`); the rooms keep theirs */
+  /** The sky photo's light outside only, as a factor (less at golden hour, more at night: world/weather.ts `fill`); the rooms keep theirs */
   private fillOut = 1;
   /**
    * Indoors, the sky's light as strong as the whole photo's, its sun in it (world/environment.ts paints the sun out of

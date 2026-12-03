@@ -26,7 +26,8 @@ import { CORNERS, CROWN, FADE_S, FLAT, FLAT_CAM, KEEP_MS, REPEATED, crownUniform
  * Memory: one byte a texel and its smaller copies: about 9 MB for all pages on a computer, about 2.5 MB on a phone (its
  * pages are half size already); while a picture is made, for a second or two, its depth image (at most 9 MB, 3 on a
  * phone) and a working copy of the page (2 MB at most). Freed two minutes after a dusk, as the ground's. Made from a
- * cold start in about 8 s after the ground's. The first step of each picture (its depth image and cameras set up) took
+ * cold start in about 8 s after the ground's on a computer; on a phone, a step every third frame (PHONE_EVERY), about
+ * three times as long. The first step of each picture (its depth image and cameras set up) took
  * 10 to 24 ms of processor time on this PC (measured in review, 3 Dec 2026); the steps after it about 1.5 ms at most.
  */
 
