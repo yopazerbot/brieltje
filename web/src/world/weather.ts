@@ -74,6 +74,8 @@ const INSIDE_SUN = 0.15;
 
 /** Radians: how high the sun stands at dusk (low, for long shadows; not lower, or the shadow map smears). */
 const DUSK_SUN = (15 * Math.PI) / 180;
+/** Radians: at least this much lower than the day's noon sun (world/season.ts) dusk's stands, around midwinter. */
+const DUSK_BELOW = (3 * Math.PI) / 180;
 
 /** The numbers of a mood, all blended between two (`sky` aside). */
 interface Look {
@@ -273,7 +275,8 @@ export class Weather {
       const d = environment.sunDir!;
       this.noonDir.copy(d).normalize();
       const across = Math.hypot(d.x, d.z) || 1;
-      this.duskDir.set((d.x / across) * Math.cos(DUSK_SUN), Math.sin(DUSK_SUN), (d.z / across) * Math.cos(DUSK_SUN));
+      const low = Math.min(DUSK_SUN, Math.asin(Math.min(1, d.y)) - DUSK_BELOW); // the noon sun follows the date: dusk's below it
+      this.duskDir.set((d.x / across) * Math.cos(low), Math.sin(low), (d.z / across) * Math.cos(low));
       groundSun.dusk.copy(this.duskDir); // the ground's dusk shadows are made for this sun (world/duskShade.ts)
     });
   }

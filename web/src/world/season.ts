@@ -104,6 +104,20 @@ export function dayNow(): Day {
   return fake ?? brusselsDay(new Date());
 }
 
+/** Smetlede's latitude (degrees north), for the sun's height. */
+const LATITUDE = 50.95;
+
+/**
+ * How high the sun stands at noon on a day, in radians over the horizon: 90 degrees less the latitude, plus the sun's
+ * declination that day (Cooper's formula, within half a degree): 15.6 degrees at midwinter, 39 at the equinoxes,
+ * 62.5 at midsummer. world/environment.ts puts the sunny day's sun this high.
+ */
+export function noonSunHeight({ y, m, d }: Day): number {
+  const n = Math.round((Date.UTC(y, m - 1, d) - Date.UTC(y, 0, 0)) / 86_400_000); // 1 on 1 January
+  const declination = 23.44 * Math.sin((2 * Math.PI * (284 + n)) / 365);
+  return ((90 - LATITUDE + declination) * Math.PI) / 180;
+}
+
 /** What is on now; worked out again once a minute (the day can turn while playing). */
 export function seasonNow(): Season {
   const t = Date.now();

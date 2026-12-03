@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { brusselsDay, fakeDay, firstAdvent, parseDay, seasonNow, seasonOn, sinterklaasArrives } from './season.ts';
+import { brusselsDay, fakeDay, firstAdvent, noonSunHeight, parseDay, seasonNow, seasonOn, sinterklaasArrives } from './season.ts';
 
 const NONE = { sintMaarten: false, sintMaartenEve: false, sinterklaas: false, christmas: false, santa: false };
 
@@ -225,4 +225,12 @@ test('the fields never show a crop vanish or come back unharvested', async () =>
   const june = leafYear({ y: 2027, m: 6, d: 1 });
   assert.equal(june.tagetesDead, 0);
   assert.equal(leafYear({ y: 2026, m: 10, d: 31 }).tagetesDead, 1);
+});
+
+test('the noon sun over Smetlede: low at midwinter, high at midsummer, in between at the equinoxes', () => {
+  const deg = (text) => (noonSunHeight(parseDay(text)) * 180) / Math.PI;
+  assert.ok(Math.abs(deg('2026-12-21') - 15.6) < 0.5, String(deg('2026-12-21')));
+  assert.ok(Math.abs(deg('2027-06-21') - 62.5) < 0.5, String(deg('2027-06-21')));
+  assert.ok(Math.abs(deg('2027-03-20') - 39) < 1.5, String(deg('2027-03-20')));
+  assert.ok(Math.abs(deg('2026-11-05') - 23.3) < 1, String(deg('2026-11-05')));
 });

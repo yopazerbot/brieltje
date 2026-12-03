@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
+import { dayNow, noonSunHeight } from './season';
 import { Sky } from './sky';
 import { warmSkyLight } from './warmShaders';
 
@@ -64,6 +65,18 @@ const PHONE_LIGHT_WIDTH = 1024;
 
 /** The sunny sky and the background drawn from it, once loaded (world/weather.ts swaps other skies in). */
 export const environment: { sunny: SkyLook | null; sky: Sky | null; sunDir: THREE.Vector3 | null } = { sunny: null, sky: null, sunDir: null };
+
+/**
+ * The sunny day's sun: from the sky photo's compass side, as high as the noon sun stands over Smetlede on the day
+ * the game starts (world/season.ts noonSunHeight: 15.6 degrees at midwinter to 62.5 at midsummer; the photo's own
+ * sun stands at 48). The sky's light no longer holds the photo's sun (paintOutSun), so it can stand anywhere; the
+ * ground's and the houses' shadow pictures are made at the start for this sun.
+ */
+function sunOfDay(photoSun: THREE.Vector3): THREE.Vector3 {
+  const h = noonSunHeight(dayNow());
+  const across = Math.hypot(photoSun.x, photoSun.z) || 1;
+  return new THREE.Vector3((photoSun.x / across) * Math.cos(h), Math.sin(h), (photoSun.z / across) * Math.cos(h));
+}
 
 /**
  * Load and prepare a sky photo. `gain` scales its light (the night's photo is far brighter than a night); `width`:
@@ -328,9 +341,9 @@ export async function loadEnvironment(
   const warmed = warmSkyLight(renderer, PHONE ? PHONE_LIGHT_WIDTH : 2048);
   const look = await loadSky(renderer, '/env/sky_2k.hdr', wantedSunDir).finally(warmed);
   scene.environmentRotation.set(0, look.turn, 0);
-  const sunDir = look.bright;
+  const sunDir = sunOfDay(look.bright);
 
-  const sky = new Sky(look.photo, look.turn, sunDir);
+  const sky = new Sky(look.photo, look.turn, look.bright);
   scene.add(sky.mesh);
   scene.environment = look.env;
   environment.sunny = look;
