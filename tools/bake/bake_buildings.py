@@ -217,7 +217,7 @@ env = wn.new("ShaderNodeTexEnvironment")
 env.image = bpy.data.images.load(str(SKY))
 
 
-def paint_out_sun(img, inner=math.radians(7), outer=math.radians(12), ring=math.radians(4)):
+def paint_out_sun(img, inner=math.radians(9), outer=math.radians(16), ring=math.radians(4)):
     """The sky photo's sun and its halo painted out, as world/environment.ts paintOutSun does for the game's sky light:
     within `inner` of the brightest pixel the mean colour of a ring just outside `outer`, easing back into the photo
     out to `outer`. Angles in the photo's own longitude and latitude, so its orientation doesn't matter."""
@@ -236,7 +236,7 @@ def paint_out_sun(img, inner=math.radians(7), outer=math.radians(12), ring=math.
     band = (d < math.cos(outer)) & (d >= math.cos(outer + ring))
     k = np.broadcast_to(clat, d.shape)[band]
     mean = (px[..., :3][band] * k[:, None]).sum(0) / k.sum()
-    t = np.clip((d - math.cos(outer)) / (math.cos(inner) - math.cos(outer)), 0, 1)
+    t = np.clip((outer - np.arccos(np.clip(d, -1, 1))) / (outer - inner), 0, 1)  # eased by the angle
     t = (t * t * (3 - 2 * t))[..., None]
     px[..., :3] = px[..., :3] + (mean - px[..., :3]) * t
     img.pixels.foreach_set(px.ravel())

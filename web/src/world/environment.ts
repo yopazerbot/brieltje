@@ -45,11 +45,13 @@ export interface SkyLook {
 const SUN_SPOT = 100;
 /**
  * Radians from the sun: within the first its disc and halo are painted out whole, out to the second the photo comes
- * back. Measured round the sunny photo's sun: 0.5 degrees hold 65 % of all the light onto the ground, the halo out to
- * 10 degrees another 8 % (a mean of 1.3 there against the sky's 0.7 beyond 12); the night photo's moon alike.
+ * back, eased by the angle. Measured round the sunny photo's sun: 0.5 degrees hold 65 % of all the light onto the
+ * ground, the halo out to 10 degrees another 8 % (a mean of 1.3 there against the sky's 0.7 beyond 12); the night
+ * photo's moon alike. From 9 to 16 degrees the painted sky's mean stays within 0.67 to 0.75 all the way out: no ring
+ * (7 to 12, eased by the cosine, left one of 0.97 at 10 degrees).
  */
-const SUN_IN = (7 * Math.PI) / 180;
-const SUN_OUT = (12 * Math.PI) / 180;
+const SUN_IN = (9 * Math.PI) / 180;
+const SUN_OUT = (16 * Math.PI) / 180;
 
 /**
  * A phone or tablet (a coarse pointer): its sky photos as half floats (every value is capped under 65504 below), and
@@ -158,7 +160,7 @@ function irradianceOf(data: Float32Array, w: number, h: number): number {
   for (let y = 0; y < h / 2; y++) {
     const a = (0.5 - (y + 0.5) / h) * Math.PI;
     const k = Math.sin(a) * Math.cos(a);
-    for (let x = 0; x < w; x += 2) {
+    for (let x = 0; x < w; x++) {
       const i = (y * w + x) * 4;
       irr += (data[i] * 0.2126 + data[i + 1] * 0.7152 + data[i + 2] * 0.0722) * k;
       weight += k;
@@ -180,7 +182,6 @@ function paintOutSun(data: Float32Array, w: number, h: number, sun: THREE.Vector
   const row = (lat: number) => Math.max(0, Math.min(h - 1, Math.floor((0.5 - lat / Math.PI) * h)));
   const y0 = row(sunLat + ring);
   const y1 = row(sunLat - ring);
-  const cosIn = Math.cos(SUN_IN);
   const cosOut = Math.cos(SUN_OUT);
   const cosRing = Math.cos(ring);
   const dot = (x: number, y: number) => {
@@ -207,7 +208,7 @@ function paintOutSun(data: Float32Array, w: number, h: number, sun: THREE.Vector
     for (let x = 0; x < w; x++) {
       const d = dot(x, y);
       if (d <= cosOut) continue;
-      const t = Math.min(1, (d - cosOut) / (cosIn - cosOut));
+      const t = Math.min(1, (SUN_OUT - Math.acos(Math.min(1, d))) / (SUN_OUT - SUN_IN));
       const k = t * t * (3 - 2 * t);
       const i = (y * w + x) * 4;
       for (let c = 0; c < 3; c++) data[i + c] += (mean[c] - data[i + c]) * k;
