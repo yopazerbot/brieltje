@@ -20,9 +20,13 @@ In team games, press V to mark your position for teammates for eight seconds; th
 
 The whole project was made with AI. Yoshi Parlevliet, a cybersecurity consultant rather than a game developer, directed development and used both [OpenAI Codex](https://openai.com/codex/) and [Claude Code](https://claude.com/claude-code) to build the game, the data tools and the Blender scripts. Every choice and the reason for it is in [DECISIONS.md](DECISIONS.md).
 
-## Recent updates — 2 December 2026
+## Recent updates — 3 December 2026
 
-- **Darker roofs.** Dark tile roofs no longer turn pale beige in the sun: the sky's light no longer counts the sun a second time on them.
+- **Front gardens like the real street.** Most gardens now end at the pavement in a hedge, a low brick wall with piers or a mesh fence, with every door's way out left open. Fence posts are green steel by the houses and wood or old concrete by the meadows; the concrete poles are grey; grass reaches the field lanes.
+- **Fourteen more houses by hand** round the football ground and on the main street's far west end, after the street-level pictures (81 hand-made buildings now).
+- **Round our house as on our own photos.** The new house next door, the renovated house across the side road, the orchard with its posts and wires, the conifer row and the beech hedge. The main house's brick is off-white with grey joints, and the Sparrenhof's painted walls show their brick courses.
+- **One sun.** Every surface now gets the sun once: sunlit streets a little darker, shadows clearer and bluer, walls in shade at dusk lit by the evening sky.
+- **Lighter on phones.** A phone start holds about 29 MB less.
 - **Fields, hedges and bracken through the year.** Each field shows its crop's state of the day: maize, cereal and beet grow, ripen and are harvested, stubble is ploughed in winter. Beech hedges keep their copper leaves in winter, privet stays green, hawthorn goes bare. Bracken turns brown in autumn. On Low and phones the trees lose their leaves too.
 - **Houses that look finished.** The generated houses' flat roofs end in a fascia or a slim coping, their sills are bluestone or stone, and some windows have a top light.
 - **The church square and the Sparrenhof as on our own photos.** Chimneys, the old barn's roof, the grasses by the church and the café's white walls now match photos taken in November.
