@@ -27,3 +27,20 @@ test('every door and garage leaf of a hand-made house has its span', () => {
   }
   assert.ok(leaves > 100, `${leaves} leaves`);
 });
+
+// Garage doors of hand-made houses that are no single leaf (several low boxes or a diagonal board door): found by the
+// rays only. Their middles as the first version of the tool found them, checked by hand against the build scripts.
+const GARAGES = [
+  ['vh_white_modern', 412.1, -658.6],
+  ['vh_hip_single', 491.8, -668.1],
+  ['vh_seventies', 684.4, 413.0],
+  ['vh_white_bungalow', 31.4, -1045.8],
+  ['vh_solar_house', -192.7, -1199.9],
+];
+
+test('garage doors that are no single leaf have their span', () => {
+  for (const [name, x, z] of GARAGES) {
+    const spans = doors[name].doors.flat();
+    assert.ok(spans.some(([ax, az, bx, bz]) => Math.hypot((ax + bx) / 2 - x, (az + bz) / 2 - z) < 0.8 && Math.hypot(bx - ax, bz - az) > 1.9), `${name}: the garage door at (${x}, ${z}) has no span`);
+  }
+});

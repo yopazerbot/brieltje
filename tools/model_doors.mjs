@@ -46,6 +46,7 @@ const OUT = 0.8; // m outside the outline a ray starts
 const REACH = 1.6; // m a ray looks
 const DEEPER = 0.04; // m past the wall's face that counts as an opening
 const HEIGHTS = [0.35, 1.2, 1.6]; // m over the house's floor (the lowest under a window's sill, the highest under low eaves)
+const LOW_OPEN = 0.2; // m of an opening open at the lowest height
 const GAP = 0.15; // m: a door handle or a frame's post across a ray is bridged
 const OPENING = [0.7, 6.0]; // m: as wide as a door to as wide as a double garage door
 const EDGE_MIN = 0.9; // m: shorter walls are passed over
@@ -298,7 +299,7 @@ export function grid(tris) {
 }
 
 /** The distance along a level ray (o, d unit in x, z) to the first triangle, or Infinity within `far`. */
-export function cast(tris, cells, o, d, far) {
+export function cast(tris, cells, o, d, far, hit) {
   const seen = new Set();
   let best = Infinity;
   for (let s = 0; s <= far + CELL; s += CELL / 2) {
@@ -320,7 +321,10 @@ export function cast(tris, cells, o, d, far) {
       const v = (d[0] * q[0] + d[1] * q[1] + d[2] * q[2]) / det;
       if (v < 0 || u + v > 1) continue;
       const dist = (e2[0] * q[0] + e2[1] * q[1] + e2[2] * q[2]) / det;
-      if (dist > 0 && dist < best) best = dist;
+      if (dist > 0 && dist < best) {
+        best = dist;
+        if (hit) hit.i = i;
+      }
     }
     if (best <= s) break;
   }
@@ -356,11 +360,9 @@ function walls(ring) {
 }
 
 /** The rays' fallback: the openings in one house's outline that reach its floor. */
-function rayDoors(ring, origin, tris, cells) {
+function rayDoors(ring, origin, tris, cells, glass) {
   const out = [];
   const g0 = terrain.height(origin[0], origin[1]);
-  // The house's floor: over the highest ground at its corners.
-  const floor = Math.max(...ring.map(([x, z]) => terrain.height(x, z))) - g0 + 0.05;
   const ccw = area(ring) > 0;
   for (const [a, b] of walls(ring)) {
     const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
@@ -368,16 +370,29 @@ function rayDoors(ring, origin, tris, cells) {
     const u = [(b[0] - a[0]) / len, (b[1] - a[1]) / len];
     const n = ccw ? [u[1], -u[0]] : [-u[1], u[0]];
     const steps = Math.floor(len / SAMPLE);
+    // The floor behind this wall: over the highest ground along it (a door on a slope stands over its upper end).
+    const floor = Math.max(terrain.height(...a), terrain.height(...b), terrain.height((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)) - g0 + 0.05;
     const hits = HEIGHTS.map(() => []);
     for (let j = 0; j <= steps; j++) {
       const s = (j + 0.5) * (len / (steps + 1));
       const [wx, wz] = [a[0] + u[0] * s, a[1] + u[1] * s];
-      HEIGHTS.forEach((h, k) => hits[k].push({ s, d: cast(tris, cells, [wx + n[0] * OUT - origin[0], floor + h, wz + n[1] * OUT - origin[1]], [-n[0], 0, -n[1]], REACH) }));
+      HEIGHTS.forEach((h, k) => {
+        const hit = { i: -1 };
+        const d = cast(tris, cells, [wx + n[0] * OUT - origin[0], floor + h, wz + n[1] * OUT - origin[1]], [-n[0], 0, -n[1]], REACH, hit);
+        hits[k].push({ s, d, glass: d < Infinity && glass(hit.i) });
+      });
     }
     const face = hits.map((row) => faceOf(row.map((r) => r.d)));
     if (process.env.DOORS_DEBUG) console.log(`  wall ${len.toFixed(1)} m face ${face.map((f) => f?.toFixed(2)).join(' ')}`);
-    if (face.some((f) => f === null)) continue; // no wall along here (a part of the outline the model leaves open)
-    const open = hits[0].map((_, j) => hits.every((row, k) => row[j].d > face[k] + DEEPER));
+    if (process.env.DOORS_DEBUG === 'raw') hits.forEach((row, k) => console.log('    ' + row.map((r) => (r.d === Infinity ? '_' : face[k] !== null && r.d > face[k] + DEEPER ? (r.glass ? 'g' : 'o') : '#')).join('')));
+    if (face[0] === null || face[1] === null) continue; // no wall along here (a part of the outline the model leaves open)
+    // The highest ray meets low eaves first, well before the wall: it says nothing there.
+    const use = [0, 1, 2].filter((k) => face[k] !== null && face[k] > OUT - 0.3);
+    if (!use.includes(0) || !use.includes(1)) continue;
+    // Open at the upper heights; low down a door's step, sill or bottom rail may cross it, so there only part of it
+    // (LOW_OPEN) need be open; a window has wall under its sill.
+    const past = (k, j) => hits[k][j].d > face[k] + DEEPER;
+    const open = hits[0].map((_, j) => use.filter((k) => k > 0).every((k) => past(k, j)));
     // Bridge short gaps (a handle, a frame's post).
     const bridge = Math.round(GAP / SAMPLE);
     for (let j = 1; j < open.length; j++) {
@@ -396,8 +411,14 @@ function rayDoors(ring, origin, tris, cells) {
       while (e + 1 < open.length && open[e + 1]) e++;
       const s0 = hits[0][j].s - SAMPLE / 2;
       const s1 = hits[0][e].s + SAMPLE / 2;
-      if (s1 - s0 >= OPENING[0] && s1 - s0 <= OPENING[1]) {
-        out.push({ a: [a[0] + u[0] * s0, a[1] + u[1] * s0], b: [a[0] + u[0] * s1, a[1] + u[1] * s1], n, k: s1 - s0 >= GARAGE_FROM ? 'g' : 'd' });
+      let low = 0;
+      for (let q = j; q <= e; q++) low += past(0, q) ? SAMPLE : 0;
+      if (s1 - s0 >= OPENING[0] && s1 - s0 <= OPENING[1] && low >= LOW_OPEN) {
+        // Glass behind most of it at the lowest height: a window or a glazed wall down to the floor, no way out (a glazed
+        // door has its glass higher up, over a solid panel).
+        let panes = 0;
+        for (let q = j; q <= e; q++) panes += hits[0][q].glass ? 1 : 0;
+        if (panes <= (e - j + 1) / 2) out.push({ a: [a[0] + u[0] * s0, a[1] + u[1] * s0], b: [a[0] + u[0] * s1, a[1] + u[1] * s1], n, k: s1 - s0 >= GARAGE_FROM ? 'g' : 'd' });
       }
       j = e + 1;
     }
@@ -450,10 +471,25 @@ export function doorsOfModel(model) {
   };
   for (const d of found) houses[ringOf(d)].push(d);
   // The rays where the above found nothing for a house.
-  const walls = Object.entries(by).filter(([m]) => !m.startsWith('skip:') && !SKIP.test(m)).flatMap(([, t]) => t);
+  const parts = Object.entries(by).filter(([m]) => !m.startsWith('skip:') && !SKIP.test(m));
+  const walls = parts.flatMap(([, t]) => t);
+  const mats = parts.flatMap(([m, t]) => t.map(() => m));
   const cells = grid(walls);
+  const glass = (i) => i >= 0 && /glass/.test(mats[i]);
+  // The rays along every outline as well: a garage door made of several low boxes is no leaf. A ray's opening that
+  // overlaps a door already found is that door.
   rings.forEach((ring, i) => {
-    if (!houses[i].length) houses[i] = rayDoors(ring, extras.origin, walls, cells);
+    const have = houses[i];
+    const along = (d, x, z) => {
+      const L = Math.hypot(d.b[0] - d.a[0], d.b[1] - d.a[1]) || 1;
+      const t = ((x - d.a[0]) * (d.b[0] - d.a[0]) + (z - d.a[1]) * (d.b[1] - d.a[1])) / L;
+      const off = Math.abs(((x - d.a[0]) * (d.b[1] - d.a[1]) - (z - d.a[1]) * (d.b[0] - d.a[0])) / L);
+      return t > -0.3 && t < L + 0.3 && off < 0.6;
+    };
+    for (const r of rayDoors(ring, extras.origin, walls, cells, glass)) {
+      const [mx, mz] = [(r.a[0] + r.b[0]) / 2, (r.a[1] + r.b[1]) / 2];
+      if (!have.some((d) => along(d, mx, mz) || along(r, (d.a[0] + d.b[0]) / 2, (d.a[1] + d.b[1]) / 2))) have.push(r);
+    }
   });
   // A door seen from both houses of a shared wall is kept once (in the first).
   const seen = [];
