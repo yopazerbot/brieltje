@@ -109,8 +109,8 @@ interface Look {
   bakeFill: number;
   /**
    * The sky photo's light outdoors, on the ground, the walls and in the bakes, as a factor: 1 but at golden hour (less:
-   * the low sun stays most of the light on open ground) and at night (more: with the moon low the fill carries more of
-   * the light on open ground)
+   * the low sun stays most of the light on open ground) and at night (a touch more, 1.05, with the night's balance:
+   * see its look)
    */
   fill: number;
   /** 0 to 1: wet ground, rain falling, night (street lamps on, birds asleep), overcast, snow falling */
