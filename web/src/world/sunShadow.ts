@@ -283,7 +283,8 @@ export class SunShadow {
    * built its shader. The maps are set back and drawn as usual on the next frame.
    */
   warm(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera, half = 1500): void {
-    if (!renderer.shadowMap.enabled || !this.sun.castShadow) return;
+    // Low's map stays on the house (reach 0): nothing new comes into it in play.
+    if (!renderer.shadowMap.enabled || !this.sun.castShadow || !this.follows) return;
     const dir = new THREE.Vector3().subVectors(this.sun.position, this.sun.target.position);
     if (dir.lengthSq() < 1e-8) return;
     dir.normalize();
@@ -307,8 +308,12 @@ export class SunShadow {
     }
     // What is hidden now and shown later by distance (the near detail, a street model within its band, the season's
     // things) is drawn too: shown for this draw only, every visibility put back after.
+    // A level of detail (THREE.LOD, the street models: world/streetModel.ts) picks its level as it is drawn: held still
+    // meanwhile, so every level stays shown.
     const shown = new Map<THREE.Object3D, boolean>();
+    const lods: THREE.LOD[] = [];
     scene.traverse((o) => {
+      if ((o as THREE.LOD).isLOD && (o as THREE.LOD).autoUpdate) lods.push(o as THREE.LOD);
       if (!(o as THREE.Mesh).isMesh || !o.castShadow) return;
       for (let p: THREE.Object3D | null = o; p && p !== scene; p = p.parent) {
         if (!shown.has(p)) shown.set(p, p.visible);
@@ -326,10 +331,12 @@ export class SunShadow {
     const before = renderer.getRenderTarget();
     const map = renderer.shadowMap;
     map.needsUpdate = true;
+    for (const l of lods) l.autoUpdate = false;
     try {
       renderer.setRenderTarget(into);
       renderer.render(scene, look);
     } finally {
+      for (const l of lods) l.autoUpdate = true;
       renderer.setRenderTarget(before);
       into.dispose();
       for (const [o, v] of shown) o.visible = v;

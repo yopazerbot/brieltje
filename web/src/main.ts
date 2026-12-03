@@ -377,7 +377,8 @@ async function getEverythingReady(at: Portal | null, zombiesStart: boolean): Pro
   helis.warm(true); // the helicopter's rotor blur and far copy are compiled too, and its instruments laid out (src/heliPilot.ts)
   // The walls' shadow pictures' shaders too: the noon ones are made as play begins (world/wallDusk.ts warm).
   await Promise.race([Promise.all([precompile(scene), wallNoon.warm(renderer, scene)]), new Promise((r) => setTimeout(r, Math.max(0, until - performance.now())))]);
-  sunShadow.warm(renderer, scene, camera); // every caster drawn once into the sun's maps from the day's sun (world/sunShadow.ts)
+  // Every caster drawn once into the sun's maps from the day's sun (world/sunShadow.ts), unless the start's time is up.
+  if (performance.now() < until) sunShadow.warm(renderer, scene, camera);
   helis.warm(false);
   performance.mark('briel:warm');
   if (!menu.onStartScreen || performance.now() >= until) {
