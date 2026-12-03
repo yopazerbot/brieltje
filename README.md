@@ -22,6 +22,7 @@ The whole project was made with AI. Yoshi Parlevliet, a cybersecurity consultant
 
 ## Recent updates — 3 December 2026
 
+- **The sun by the date.** The sun stands as high as it does over Smetlede that day: low in December with long shadows, high in June. Sunny days get a sky photo for the season, and the night is lit from the moon's side, with clearer shadows.
 - **Older hand-made houses tidied.** Twenty-six of the first sixty-one hand-made houses lost their see-through slits and open gables, windows that poked through roofs, doors sunk in the ground or hanging over it (now with steps) and downpipes standing off the wall.
 - **Front gardens like the real street.** Most gardens now end at the pavement in a hedge, a low brick wall with piers or a mesh fence, with every door's way out left open. Fence posts are green steel by the houses and wood or old concrete by the meadows; the concrete poles are grey; grass reaches the field lanes.
 - **Nineteen more houses by hand** round the football ground and on the main street's far west end, after the street-level pictures (81 hand-made buildings now).
