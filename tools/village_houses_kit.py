@@ -454,7 +454,18 @@ class House:
             self.wbox(W, N, T, "vh_stone", s0 - b, s0, y0 - (b if o.kind == "window" else 0), y1, -.015, 0, o.surround)
             self.wbox(W, N, T, "vh_stone", s1, s1 + b, y0 - (b if o.kind == "window" else 0), y1, -.015, 0, o.surround)
             self.wbox(W, N, T, "vh_stone", s0 - b, s1 + b, y1, y1 + b, -.015, 0, o.surround)
-        if o.step:
+        if o.step and len(o.step) > 2:
+            # Treads (step=(ground, deep, True)): a rise over 25 cm in treads of about 18 cm, each about 28 cm deep (at
+            # least `deep` in all), every one standing in the ground under its lowest corner.
+            ground, deep = o.step[0], o.step[1]
+            rise = y0 - ground
+            n = max(1, round(rise / .18)) if rise > .25 else 1
+            td = max(.28, deep / n)
+            corners = [W(s, 0, -dd) for s in (s0 - .15, s1 + .15) for dd in (0, n * td)]
+            low = min([ground] + [self.ground(p[0], p[1]) for p in corners]) - .15
+            for k in range(1, n + 1):
+                self.wbox(W, N, T, "vh_stone", s0 - .15, s1 + .15, low, ground + rise * k / n, -(n - k + 1) * td, -(n - k) * td, "#9d9a93")
+        elif o.step:
             ground, deep = o.step
             self.wbox(W, N, T, "vh_stone", s0 - .15, s1 + .15, ground - .15, y0, -deep, 0, "#9d9a93")
 
