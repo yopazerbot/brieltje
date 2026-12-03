@@ -360,7 +360,7 @@ def front_gable():
            at((-1.25, 0), fu + .45, 1.0, 1.3, cols=2, **W_), at((.55, 0), fu + .45, 1.0, 1.3, cols=2, **W_), at((-.27, 0), E + 2.0, .5, .6, **W_),
            at((-3.92, 4.8), fl + .8, 1.0, 1.3, **W_), at((-3.92, 7.6), fl + .8, 1.0, 1.3, **W_),
            at((-1.7, 14.5), fl + .8, 1.0, 1.2, **W_), at((-1.7, 18.0), fl + .8, 1.0, 1.2, **W_),
-           at((-2.6, 25.0), fl, .95, 2.15, kind="door", door=dark, panels="glazed", sill=False, **W_),
+           at((-2.6, 25.0), gy(-2.6, 25.3) + .02, .95, 2.15, kind="door", door=dark, panels="glazed", sill=False, **W_),
            at((-4.6, 25.0), fl + .8, 1.2, 1.2, **W_), at((-4.6, 25.0), fl + 3.0, 1.2, 1.1, **W_)]
     for d in (30.5, 35.0, 40.0):  # (the first pair clear of the wall's end at 29.8)
         ops += [at((-6.5, d), fl + .8, 1.1, 1.2, **W_), at((-6.5, d), fl + 3.0, 1.1, 1.1, **W_)]
