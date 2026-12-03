@@ -66,6 +66,12 @@ const SKIES: Record<Exclude<SkyName, 'sunny'>, { url: string; gain: number }> = 
   night: { url: '/env/night_1k.hdr', gain: 0.1 },
 };
 
+/**
+ * Indoors, how much of the photo's painted-out sun (or moon) the sky's fill keeps (world/indoorLight.ts): the rooms were
+ * tuned under the whole photo, whose sun lit only the surfaces turned its way; fitted against the rooms as they were.
+ */
+const INSIDE_SUN = 0.15;
+
 /** Radians: how high the sun stands at dusk (low, for long shadows; not lower, or the shadow map smears). */
 const DUSK_SUN = (15 * Math.PI) / 180;
 
@@ -132,10 +138,12 @@ const LOOKS: Record<Mood, Look> = {
   rain: look('overcast', { skyGain: 0.62, sun: 0, hemi: 0.8, inside: 0.8, exposure: 1.4, fog: 0.007, horizonFade: 0.9, contrast: 0.55, wet: 1, rain: 1, night: 0, overcast: 1, snow: 0, sunLow: 0 }, ['#ffffff', '#b9c0ca', '#6f6c66', '#e4e9ee']),
   // Dusk is worked out each frame between its golden start and its blue end (DUSK below).
   dusk: look('dusk', { skyGain: 1, sun: 0, hemi: 1, inside: 1, exposure: 1, fog: 0, horizonFade: 0, contrast: 1, wet: 0, rain: 0, night: 0, overcast: 0, snow: 0, sunLow: 1 }, ['#fff', '#fff', '#fff', '#fff']),
-  // The night: the moon and a dim blue-grey light from the sky (the hemisphere, and the bake at three times the night
+  // The night: the moon and a dim blue-grey light from the sky (the hemisphere, and the bake brighter than the night
   // photo's), enough to read walls, roofs, hedges and cars at 30 m (19 Nov 2026: outside the lamps' pools all was black).
-  // The moon 0.55 (was 0.42) since the photo's own moon is painted out of the sky's light and the bakes (3 Dec 2026).
-  night: look('night', { skyGain: 1, sun: 0.55, hemi: 1.8, inside: 0.7, exposure: 2.0, fog: 0.003, horizonFade: 0.85, contrast: 0.8, bakeFill: 3, wet: 0, rain: 0, night: 1, overcast: 0, snow: 0, sunLow: 0 }, ['#a9bdff', '#3d4b6a', '#2e2e38', '#ffffff']),
+  // The moon 0.55 (was 0.42) since the photo's own moon is painted out of the sky's light and the bakes, and the bake
+  // at 1.8 times (was 3) since it is now scaled against the painted sunny sky (3 Dec 2026: night as before within a few
+  // points, sRGB).
+  night: look('night', { skyGain: 1, sun: 0.55, hemi: 1.8, inside: 0.7, exposure: 2.0, fog: 0.003, horizonFade: 0.85, contrast: 0.8, bakeFill: 1.8, wet: 0, rain: 0, night: 1, overcast: 0, snow: 0, sunLow: 0 }, ['#a9bdff', '#3d4b6a', '#2e2e38', '#ffffff']),
   snow: look('overcast', { skyGain: 0.82, sun: 0, hemi: 1, inside: 0.85, exposure: 1.05, fog: 0.0065, horizonFade: 0.9, contrast: 0.55, wet: 0, rain: 0, night: 0, overcast: 1, snow: 1, sunLow: 0 }, ['#ffffff', '#dde3ec', '#9a9ca2', '#eef2f8']),
 };
 
@@ -536,12 +544,19 @@ export class Weather {
       this.sun.shadow.autoUpdate = on;
       if (on) this.sun.shadow.needsUpdate = true;
     }
-    this.indoorLight.setOutside(l.hemiSky, l.hemiGround, l.hemi, light / lit.irradiance, l.inside, l.fill, light > 0 ? bakeLight / light : 1);
-    // The bakes under this sky: its light against the sunny sky's, the contrast round a typical wall's light.
-    bakeMood.value.x = (bakeLight / (sunny.irradiance + sunny.sun)) * l.bakeFill * l.fill;
+    this.indoorLight.setOutside(l.hemiSky, l.hemiGround, l.hemi, light / lit.irradiance, l.inside, l.fill, light > 0 ? (light + (bakeLight - light) * INSIDE_SUN) / light : 1);
+    // The bakes' copy of the photo's sun (world/bakedLight.ts): none while a real-time sun or moon shines (`share` 1),
+    // all under clouds; each mood's own, blended as the moods are, so a change of weather has no step.
+    const shareOf = (m: Look) => Math.min(1, m.sun / 0.4);
+    const share = shareOf(la) + (shareOf(lb) - shareOf(la)) * p.k;
+    const held = 1 - share;
+    setBakeSkySun(sunny, share, Math.PI * (sunny.irradiance + sunny.sun));
+    // The bakes under this sky: its light against the sunny sky's, both with as much of their sun as the bakes hold
+    // now (none in the sun: the painted copies; all under clouds: the whole photos, as tuned), and the contrast round a
+    // typical wall's light.
+    const sunnyHeld = sunny.irradiance + sunny.sun * held;
+    bakeMood.value.x = ((light + (bakeLight - light) * held) / sunnyHeld) * l.bakeFill * l.fill;
     bakeMood.value.y = l.contrast;
-    bakeMood.value.z = Math.PI * (sunny.irradiance + sunny.sun) * 0.7;
-    // The bakes' copy of the photo's sun: none while the real-time sun or moon shines, all under clouds (world/bakedLight.ts).
-    setBakeSkySun(sunny, Math.min(1, l.sun / 0.4));
+    bakeMood.value.z = Math.PI * sunnyHeld * 0.7;
   }
 }

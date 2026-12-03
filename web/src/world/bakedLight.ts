@@ -104,6 +104,7 @@ uniform sampler2D bakeDuskMap; // the dusk sun's shadow on the page (world/wallD
 uniform float bakeDuskK; // how much of it to show (0: noon's alone)
 uniform vec4 bakeSkySun; // the sunny photo's sun as a bake holds it: its way (world) and light per unit of cosine
 uniform float bakeSkySunShare; // how much of it the real-time sun stands for now (0 under clouds, 1 in the sun)
+uniform float bakeWholeSky; // the whole sunny photo's light onto open ground, its sun in it (for the snow)
 varying vec3 vBakeWorld;
 varying vec3 vBakeNormal;
 `;
@@ -133,13 +134,25 @@ export const bakeMood = { value: new THREE.Vector4(1, 1, 3, 0) };
  */
 const bakeSkySun = { value: new THREE.Vector4(0, 1, 0, 0) };
 const bakeSkySunShare = { value: 1 };
+const bakeWholeSky = { value: 3 };
 
-/** The sunny photo's sun for the bakes (world/weather.ts, each frame): `share` 0 to 1, how much of it the real-time sun stands for. */
-export function setBakeSkySun(sunny: SkyLook, share: number): void {
+/**
+ * The sunny photo's sun for the bakes (world/weather.ts, each frame): `share` 0 to 1, how much of it the real-time sun
+ * stands for; `whole` the whole sunny photo's light onto open ground (what the snow's open sky is measured against).
+ */
+export function setBakeSkySun(sunny: SkyLook, share: number, whole: number): void {
   const s = sunny.bright;
   bakeSkySun.value.set(s.x, s.y, s.z, (0.9 * Math.PI * sunny.sun) / Math.max(s.y, 0.1));
   bakeSkySunShare.value = share;
+  bakeWholeSky.value = whole;
 }
+
+/** The photo's direct sun as a bake holds it on this texel (where the bake saw the sun), for an older bake's or a sunless one's. */
+const PHOTO_SUN = /* glsl */ `
+float bakePhotoSunOf( vec4 texel ) {
+  return bakeSkySun.w * max( dot( normalize( vBakeNormal ), bakeSkySun.xyz ), 0.0 ) * texel.a;
+}
+`;
 /** After the surface's colour is known: the light page's texel (used below) and the wear on the colour. */
 const WEAR = /* glsl */ `
 vec4 bakeTexel = texture2D( lightMap, vLightMapUv );
@@ -172,7 +185,7 @@ float bakeOpen = 1.0;
     // The sky photo's sun where the bake saw it (bakeSkySun above): out of an older bake while the real-time sun
     // shines (never below a fifth), into a sunless one under clouds.
     float bakeWhole = max( bakeLum, 1e-5 );
-    float bakePhotoSun = bakeSkySun.w * max( dot( normalize( vBakeNormal ), bakeSkySun.xyz ), 0.0 ) * bakeTexel.a;
+    float bakePhotoSun = bakePhotoSunOf( bakeTexel );
     #ifdef BAKE_SUNLESS
       bakeLum += bakePhotoSun * ( 1.0 - bakeSkySunShare );
     #else
@@ -215,7 +228,7 @@ function patchLights(shader: THREE.WebGLProgramParametersWithUniforms): boolean 
   }
   const spec = maps.slice(maps.indexOf(specular)).replace(add, 'radiance += iblRadiance * bakeOpen;');
   shader.fragmentShader = f
-    .replace('#include <common>', `#include <common>\n${FRAGMENT_PARS}`)
+    .replace('#include <common>', `#include <common>\n${FRAGMENT_PARS}\n${PHOTO_SUN}`)
     .replace('#include <map_fragment>', `#include <map_fragment>\n${WEAR}`)
     .replace('#include <lights_fragment_begin>', begin.replace(dirInfo, `${dirInfo}\n\t\tdirectLight.color *= bakeSun;`))
     .replace('#include <lights_fragment_maps>', `${INDIRECT}\n${spec}`);
@@ -259,11 +272,14 @@ function baked(original: THREE.MeshStandardMaterial, light: THREE.Texture, wear:
     shader.uniforms.bakeMood = bakeMood;
     shader.uniforms.bakeSkySun = bakeSkySun;
     shader.uniforms.bakeSkySunShare = bakeSkySunShare;
+    shader.uniforms.bakeWholeSky = bakeWholeSky;
     Object.assign(shader.uniforms, wallDusk.uniforms(light));
     // Snow on what faces up and is open to the sky (world/snowCover.ts): the bake's sky light against the open sky's,
     // so none under eaves, in porches or in the rooms. Low thresholds: the sky's light holds the photo's sun too, and
-    // an open roof in a neighbour's noon shadow gets far less of it.
-    snowOn(shader, 'smoothstep(0.06, 0.2, dot(bakeTexel.rgb * bakeTexel.rgb * lightMapIntensity, vec3(0.2126, 0.7152, 0.0722)) / (bakeMood.z / 0.7))');
+    // an open roof in a neighbour's noon shadow gets far less of it. A sunless bake gets the photo's sun added back, so
+    // both kinds measure the same, whatever the weather.
+    const open = `dot(bakeTexel.rgb * bakeTexel.rgb * lightMapIntensity, vec3(0.2126, 0.7152, 0.0722))${sunless ? ' + bakePhotoSunOf(bakeTexel)' : ''}`;
+    snowOn(shader, `smoothstep(0.06, 0.2, (${open}) / bakeWholeSky)`);
   };
   m.customProgramCacheKey = () => `${programKey}|baked${sunless ? '|sunless' : ''}`;
   if (fine) m.defines = { ...m.defines, BAKE_FINE: '' };
