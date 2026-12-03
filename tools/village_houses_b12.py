@@ -311,8 +311,8 @@ def garden_farm():
     ops += [at((-8.58, d), fl + 3.0, .8, 1.1, cols=2, **W_) for d in (-1.0, 1.4)]
     ops += [at((-8.58, .2), fl + .75, 1.0, 1.3, cols=2, **W_)]
     ops += [at((-6.4, 3.1), fl + .75, 1.2, 1.3, cols=2, **W_), at((0, 11.49), fl + .75, 1.6, 1.3, cols=2, **W_),
-            at((-4.27, 7.5), fl, .9, 2.1, kind="door", door="#5d4636", panels="glazed", sill=False, **W_),
-            at((4.15, 9.0), fl + .75, 1.2, 1.3, cols=2, **W_), at((6.2, 1.21), fl, .9, 2.1, kind="door", door="#5d4636", panels="glazed", sill=False, **W_)]
+            at((-4.27, 7.5), fl, .9, 2.1, kind="door", door="#5d4636", panels="glazed", sill=False, step=(gy(-4.6, 7.5), .3, True), **W_),
+            at((4.15, 9.0), fl + .75, 1.2, 1.3, cols=2, **W_), at((6.2, 1.21), fl, .9, 2.1, kind="door", door="#5d4636", panels="glazed", sill=False, step=(gy(6.2, 1.55), .3, True), **W_)]
     shell(h, roofs, [], ops, [(g0 + .4, "vh_stone", "#6a645c")])
     draw_roofs(h, roofs)  # noqa: F405
     ridge = E + k * (3.1 + 2.85) / 2
@@ -367,11 +367,11 @@ def veranda_house():
            at((4.5, 0), fl, 1.8, 2.2, cols=2, sill=False, **dark),
            at((0, 0), fl + 2.95, .95, 1.9, cols=1, sill=False, **dark)]
     ops += [at((6.62, d), fl + .8, 1.2, 1.3, cols=2, **W_) for d in (2.0, 7.0)] + [at((6.62, 4.8), fl + 3.1, .8, 1.0, **W_)]
-    ops += [at((6.8, 15.0), fl + .8, 1.4, 1.3, cols=2, **W_), at((0, 21.6), fl, .9, 2.1, kind="door", door=frame, panels="glazed", sill=False, **W_),
+    ops += [at((6.8, 15.0), fl + .8, 1.4, 1.3, cols=2, **W_), at((0, 21.6), gy(0, 21.9) + .02, .9, 2.0, kind="door", door=frame, panels="glazed", sill=False, **W_),
             at((-5.0, 21.5), fl + .8, 1.6, 1.3, cols=2, **W_), at((-13.4, 10.0), fl + .8, 1.2, 1.3, cols=2, **W_)]
     ops += [at((-10.3, -20.65), g0 + .02, 2.6, 2.3, kind="garage", door="#6e4f3a", sill=False, frame="#6e4f3a", reveal=.12),
             at((-10.3, -20.65), 4.1, .5, .6, **W_),
-            at((-6.4, -6.0), fl, .9, 2.1, kind="door", door="#6e4f3a", panels="plank", sill=False, **W_),
+            at((-6.4, -6.0), fl, .9, 2.1, kind="door", door="#6e4f3a", panels="plank", sill=False, step=(gy(-6.05, -6.0), .3, True), **W_),
             at((-6.4, -13.0), fl + 1.0, 1.0, .9, cols=2, **W_)]
     # The garage's walls in its own beige render, the house's white; the party wall with the shed is the shed's.
     plinth = [(g0 + .35, "vh_stone", "#5d5f61")]
