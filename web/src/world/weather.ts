@@ -6,7 +6,7 @@ import {
 import { bakeMood, setBakeSkySun } from './bakedLight';
 import type { World } from './collision';
 import { CoverMap, type CoverCrown } from './coverMap';
-import { environment, loadSky, type SkyLook } from './environment';
+import { environment, LIGHT_WIDTH, loadSky, type SkyLook } from './environment';
 import { duskSunHeight } from './season';
 import { groundSun } from './groundShade';
 import type { IndoorLight } from './indoorLight';
@@ -277,7 +277,7 @@ export class Weather {
       this.duskDir.set((d.x / across) * Math.cos(low), Math.sin(low), (d.z / across) * Math.cos(low));
       groundSun.dusk.copy(this.duskDir); // the ground's dusk shadows are made for this sun (world/duskShade.ts)
       noonSun.day.copy(this.noonDir); // the baked walls' noon shadows for the day's sun (world/wallDusk.ts wallNoon)
-      noonSun.photo.copy(environment.sunny!.bright);
+      noonSun.photo.copy(environment.bake!.bright); // the bakes' own sun: the 48-degree photo's
     });
   }
 
@@ -400,7 +400,7 @@ export class Weather {
     if (have) return have;
     if (!this.skies.has(name) && name !== 'sunny') {
       const { url, gain } = SKIES[name];
-      const p = this.ready.then(() => loadSky(this.renderer, url, environment.sunDir!, gain, environment.sunny!.photo.image.width));
+      const p = this.ready.then(() => loadSky(this.renderer, url, environment.sunDir!, gain, LIGHT_WIDTH));
       this.skies.set(name, p);
       p.then(
         (s) => this.loaded.set(name, s),
@@ -494,7 +494,7 @@ export class Weather {
     const l = blendLook(this.now, la, lb, p.k);
     const sa = this.sky(la.sky)!;
     const sb = this.sky(lb.sky)!;
-    const sunny = environment.sunny!;
+    const bake = environment.bake!;
     // Where the sun (or the moon) stands: at dusk low on the noon sun's side (world/season.ts duskSunHeight: 15 degrees,
     // 14 to 15 around midwinter), its shadows near the house long, the baked ones agreeing in direction.
     if (this.noonDir.lengthSq() > 0) this.sunDir.copy(this.noonDir).lerp(this.duskDir, l.sunLow).normalize();
@@ -553,11 +553,11 @@ export class Weather {
     const shareOf = (m: Look) => Math.min(1, m.sun / 0.4);
     const share = shareOf(la) + (shareOf(lb) - shareOf(la)) * p.k;
     const held = 1 - share;
-    setBakeSkySun(sunny, share, Math.PI * (sunny.irradiance + sunny.sun));
+    setBakeSkySun(bake, share, Math.PI * (bake.irradiance + bake.sun));
     // The bakes under this sky: its light against the sunny sky's, both with as much of their sun as the bakes hold
     // now (none in the sun: the painted copies; all under clouds: the whole photos, as tuned), and the contrast round a
     // typical wall's light.
-    const sunnyHeld = sunny.irradiance + sunny.sun * held;
+    const sunnyHeld = bake.irradiance + bake.sun * held;
     bakeMood.value.x = ((light + (bakeLight - light) * held) / sunnyHeld) * l.bakeFill * l.fill;
     bakeMood.value.y = l.contrast;
     bakeMood.value.z = Math.PI * sunnyHeld * 0.7;

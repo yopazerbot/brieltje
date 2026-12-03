@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { SkyLook } from './environment';
+import type { BakeSky } from './environment';
 import { snowOn } from './snowCover';
 import { halfSize, loadFile } from './textureFiles';
 import { wallDusk, wallNoon } from './wallDusk';
@@ -142,10 +142,11 @@ const bakeSkySunShare = { value: 1 };
 const bakeWholeSky = { value: 3 };
 
 /**
- * The sunny photo's sun for the bakes (world/weather.ts, each frame): `share` 0 to 1, how much of it the real-time sun
- * stands for; `whole` the whole sunny photo's light onto open ground (what the snow's open sky is measured against).
+ * The sun of the photo the bakes were made under (the 48-degree one, environment.bake, whatever sunny photo the day
+ * shows) for the bakes (world/weather.ts, each frame): `share` 0 to 1, how much of it the real-time sun stands for;
+ * `whole` that whole photo's light onto open ground (what the snow's open sky is measured against).
  */
-export function setBakeSkySun(sunny: SkyLook, share: number, whole: number): void {
+export function setBakeSkySun(sunny: BakeSky, share: number, whole: number): void {
   const s = sunny.bright;
   bakeSkySun.value.set(s.x, s.y, s.z, (0.9 * Math.PI * sunny.sun) / Math.max(s.y, 0.1));
   bakeSkySunShare.value = share;

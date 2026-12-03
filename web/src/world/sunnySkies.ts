@@ -1,0 +1,45 @@
+/**
+ * The sunny day's sky photos, one per height of the noon sun (Poly Haven, CC0; credited in docs/CREDITS.md). The day's
+ * sun (world/season.ts noonSunHeight: 15.6 degrees at midwinter to 62.5 at midsummer) picks the photo whose own sun
+ * stands nearest, so the sun you see stands within 5.5 degrees of where the light and the shadows come from (the
+ * light stands at the day's exact height). Only that photo is fetched, at the start, in place of the others.
+ *
+ * `height`: the photo's sun (its brightest pixel), degrees over the horizon. `gain`: its light times this, so its own
+ * sun would be as strong as the directional sun the light was tuned with (the 48-degree photo's, gain 1): each photo
+ * keeps the sky against its sun as photographed (a clear sky dimmer against its sun, a veiled one lighter), and the
+ * directional sun stays at the strength it was tuned to. Measured on the photos (the sun's light per unit of
+ * cosine, before the cap at 60000): 1.509 in the 48-degree photo, 2.508, 1.144, 0.970 and 0.846 in the others.
+ *
+ * No graphics in here, so tests run it as is (sunnySkies.test.mjs).
+ */
+export interface SunnySky {
+  url: string;
+  height: number;
+  gain: number;
+}
+
+/** The photo the bakes were made under (tools/bake/bake_buildings.py) and its numbers as world/environment.ts measures them. */
+export const BAKE_SKY = {
+  url: '/env/sky_2k.hdr',
+  /** Degrees: its sun's height */
+  height: 47.9,
+  /** Its light onto open ground with the sun painted out, and what the sun added (environment.ts SkyLook) */
+  irradiance: 0.4102,
+  sun: 1.0806,
+};
+
+export const SUNNY_SKIES: readonly SunnySky[] = [
+  { url: '/env/sunny19_1k.hdr', height: 19.2, gain: 0.601 }, // qwantani_late_afternoon_puresky: clear, hazy at the horizon
+  { url: '/env/sunny28_1k.hdr', height: 27.9, gain: 1.318 }, // qwantani_puresky: clear
+  { url: '/env/sunny38_1k.hdr', height: 37.8, gain: 1.554 }, // kloofendal_38d_partly_cloudy_puresky: fleecy clouds
+  { url: BAKE_SKY.url, height: BAKE_SKY.height, gain: 1 }, // kloofendal_48d_partly_cloudy_puresky (2048 across)
+  { url: '/env/sunny58_1k.hdr', height: 58.5, gain: 1.782 }, // kloppenheim_03_puresky: cirrus, a veiled sun
+];
+
+/** The photo for a noon sun `noon` radians high: the one whose sun stands nearest. */
+export function sunnySkyFor(noon: number): SunnySky {
+  const deg = (noon * 180) / Math.PI;
+  let best = SUNNY_SKIES[0];
+  for (const s of SUNNY_SKIES) if (Math.abs(s.height - deg) < Math.abs(best.height - deg)) best = s;
+  return best;
+}

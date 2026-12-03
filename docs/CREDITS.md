@@ -25,7 +25,11 @@ From [Poly Haven](https://polyhaven.com), released as CC0 (public domain). Thank
 | Hedges | `forest_leaves_02` |
 | Brick of the houses round Smetlede's church square and of the school's long block (made lighter and greyer, then coloured per house) | `red_brick` |
 | Roof tiles of the houses round Smetlede's church square (made nearly grey, then coloured per roof) | `roof_tiles` |
-| Sky and daylight | `kloofendal_48d_partly_cloudy_puresky` |
+| Sky and daylight (`web/public/env/sky_2k.hdr`, the sun at 48 degrees: April, mid-August to mid-September) | `kloofendal_48d_partly_cloudy_puresky` |
+| Sunny sky around midwinter (`web/public/env/sunny19_1k.hdr`, the sun at 19 degrees: November to early February) | `qwantani_late_afternoon_puresky` (1k) |
+| Sunny sky in late winter and autumn (`web/public/env/sunny28_1k.hdr`, the sun at 28 degrees: February, October) | `qwantani_puresky` (1k) |
+| Sunny sky around the equinoxes (`web/public/env/sunny38_1k.hdr`, the sun at 38 degrees: March, September) | `kloofendal_38d_partly_cloudy_puresky` (1k) |
+| Sunny sky in summer (`web/public/env/sunny58_1k.hdr`, the sun at 58 degrees: May to mid-August) | `kloppenheim_03_puresky` (1k) |
 | Overcast and rainy sky (`web/public/env/overcast_1k.hdr`) | `kloofendal_overcast_puresky` (1k; the start pictures in the rain are rendered with its 8k version) |
 | Night sky and moonlight (`web/public/env/night_1k.hdr`) | `kloppenheim_02_puresky` (1k; the start pictures at night and at dusk are rendered with its 8k version) |
 | Dusk sky, golden hour into blue hour (`web/public/env/dusk_1k.hdr`) | `kloppenheim_06_puresky` (1k) |

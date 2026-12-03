@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
 import { dayNow, noonSunHeight } from './season';
 import { Sky } from './sky';
+import { BAKE_SKY, sunnySkyFor } from './sunnySkies';
 import { warmSkyLight } from './warmShaders';
 
 /**
@@ -10,7 +11,8 @@ import { warmSkyLight } from './warmShaders';
  * light that casts the sharp shadows, placed where the sun is in the photo.
  * One sun: the copy of the photo that lights the world has its sun (or moon) and the bright halo round it painted
  * out (paintOutSun), so that light comes only from the directional light, shadowed; the sky you see keeps its sun.
- * The sky is turned so the sun comes from the side we want (house.sun).
+ * The sky is turned so the sun comes from the side we want (house.sun). The sunny photo is the day's: one of five,
+ * its sun nearest the height of that day's noon sun (world/sunnySkies.ts).
  * Distance haze takes the sky's colour at the horizon. The sky seen is
  * drawn by world/sky.ts, where its clouds drift.
  *
@@ -62,26 +64,30 @@ const SUN_OUT = (16 * Math.PI) / 180;
  */
 const PHONE = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
 const PHONE_LIGHT_WIDTH = 1024;
+/** Pixels across the photo every sky's light maps are made from on a computer (a smaller photo is stretched to it). */
+export const LIGHT_WIDTH = 2048;
 
-/** The sunny sky and the background drawn from it, once loaded (world/weather.ts swaps other skies in). */
-export const environment: { sunny: SkyLook | null; sky: Sky | null; sunDir: THREE.Vector3 | null } = { sunny: null, sky: null, sunDir: null };
+/** What the bakes need of the photo they were made under: where its sun stands in the world, its light without and with it. */
+export type BakeSky = Pick<SkyLook, 'bright' | 'irradiance' | 'sun'>;
 
 /**
- * The sunny day's sun: from the sky photo's compass side, as high as the noon sun stands over Smetlede on the day
- * the game starts (world/season.ts noonSunHeight: 15.6 degrees at midwinter to 62.5 at midsummer; the photo's own
- * sun stands at 48). The sky's light no longer holds the photo's sun (paintOutSun), so it can stand anywhere; the
- * ground's and the houses' shadow pictures are made at the start for this sun.
+ * The sunny sky and the background drawn from it, once loaded (world/weather.ts swaps other skies in); `bake`: the
+ * photo the bakes were made under (the 48-degree one), measured when it is the sunny sky, else from its numbers.
  */
-function sunOfDay(photoSun: THREE.Vector3): THREE.Vector3 {
-  const h = noonSunHeight(dayNow());
-  const across = Math.hypot(photoSun.x, photoSun.z) || 1;
-  return new THREE.Vector3((photoSun.x / across) * Math.cos(h), Math.sin(h), (photoSun.z / across) * Math.cos(h));
+export const environment: { sunny: SkyLook | null; sky: Sky | null; sunDir: THREE.Vector3 | null; bake: BakeSky | null } = {
+  sunny: null, sky: null, sunDir: null, bake: null,
+};
+
+/** A direction on `dir`'s compass side, `h` radians over the horizon. */
+function onSide(dir: THREE.Vector3, h: number): THREE.Vector3 {
+  const across = Math.hypot(dir.x, dir.z) || 1;
+  return new THREE.Vector3((dir.x / across) * Math.cos(h), Math.sin(h), (dir.z / across) * Math.cos(h));
 }
 
 /**
  * Load and prepare a sky photo. `gain` scales its light (the night's photo is far brighter than a night); `width`:
- * a smaller photo is stretched to this many pixels across first, so its light maps come out the same size as the
- * sunny sky's (their size is part of every surface's shader: another size would compile them all again).
+ * a smaller photo is stretched to this many pixels across first, so its light maps come out the same size for every
+ * photo (LIGHT_WIDTH; their size is part of every surface's shader: another size would compile them all again).
  * `wantedDir`: the compass direction its brightest spot is turned to.
  */
 export async function loadSky(renderer: THREE.WebGLRenderer, url: string, wantedDir: THREE.Vector3, gain = 1, width = 0): Promise<SkyLook> {
@@ -133,7 +139,7 @@ export async function loadSky(renderer: THREE.WebGLRenderer, url: string, wanted
   }
   haze.multiplyScalar(1 / Math.max(1, n));
 
-  // The light maps are made from the photo stretched to the sunny sky's size (see above); the background keeps the
+  // The light maps are made from the photo stretched to LIGHT_WIDTH (see above); the background keeps the
   // small photo, which is all the graphics memory it takes.
   const lightWidth = PHONE ? PHONE_LIGHT_WIDTH : width;
   let source = lightWidth && w < lightWidth ? stretch(hdr, lightWidth) : PHONE && w > lightWidth ? shrink(hdr, lightWidth) : hdr;
@@ -337,11 +343,18 @@ export async function loadEnvironment(
   sun: THREE.DirectionalLight,
   wantedSunDir: THREE.Vector3,
 ): Promise<void> {
-  // The light maps' shaders compile while the photo (2048 pixels across) downloads (world/warmShaders.ts).
-  const warmed = warmSkyLight(renderer, PHONE ? PHONE_LIGHT_WIDTH : 2048);
-  const look = await loadSky(renderer, '/env/sky_2k.hdr', wantedSunDir).finally(warmed);
+  // The day's photo (world/sunnySkies.ts): its sun nearest the noon sun's height. The light maps' shaders compile while
+  // it downloads (world/warmShaders.ts), made at the same size whichever photo it is.
+  const noon = noonSunHeight(dayNow());
+  const pick = sunnySkyFor(noon);
+  const warmed = warmSkyLight(renderer, PHONE ? PHONE_LIGHT_WIDTH : LIGHT_WIDTH);
+  const look = await loadSky(renderer, pick.url, wantedSunDir, pick.gain, LIGHT_WIDTH).finally(warmed);
   scene.environmentRotation.set(0, look.turn, 0);
-  const sunDir = sunOfDay(look.bright);
+  // The sunny day's sun: on the photo's compass side, as high as the noon sun stands over Smetlede on the day the game
+  // starts (world/season.ts noonSunHeight: 15.6 degrees at midwinter to 62.5 at midsummer), the photo's own sun within
+  // 5.5 degrees of it. The sky's light no longer holds the photo's sun (paintOutSun); the ground's and the houses'
+  // shadow pictures are made at the start for this sun.
+  const sunDir = onSide(look.bright, noon);
 
   const sky = new Sky(look.photo, look.turn, look.bright);
   scene.add(sky.mesh);
@@ -349,6 +362,9 @@ export async function loadEnvironment(
   environment.sunny = look;
   environment.sky = sky;
   environment.sunDir = sunDir.clone();
+  environment.bake = pick.url === BAKE_SKY.url
+    ? look
+    : { bright: onSide(look.bright, (BAKE_SKY.height * Math.PI) / 180), irradiance: BAKE_SKY.irradiance, sun: BAKE_SKY.sun };
 
   sun.position.copy(sun.target.position).addScaledVector(sunDir, 60);
   sun.userData.direction = sunDir;
