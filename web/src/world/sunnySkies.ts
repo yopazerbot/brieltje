@@ -34,7 +34,19 @@ export const BAKE_SKY = {
   /** Its light onto open ground with the sun painted out, and what the sun added (environment.ts SkyLook) */
   irradiance: 0.4102,
   sun: 1.0806,
+  /** The luminance of its haze (the mean colour just above the horizon, world/environment.ts), the far distance's tone */
+  haze: 0.481,
 };
+
+/**
+ * The factor on a sunny photo's haze (luminance `lum`, its gain in it) that keeps it within 0.8 to 1.2 of the tuned
+ * photo's: the winter skies' bright, hazy horizons times their gain came to 0.87 and 0.97 (the far distance pale),
+ * the summer sky's to 0.32. Its colour is kept.
+ */
+export function hazeScale(lum: number): number {
+  if (!(lum > 0)) return 1;
+  return Math.min(1.2 * BAKE_SKY.haze, Math.max(0.8 * BAKE_SKY.haze, lum)) / lum;
+}
 
 export const SUNNY_SKIES: readonly SunnySky[] = [
   { name: 'sunny19', height: 19.2, light: 0.4012, gain: 1.02 }, // qwantani_late_afternoon_puresky: clear, hazy at the horizon

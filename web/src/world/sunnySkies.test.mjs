@@ -4,7 +4,7 @@ import { noonSunHeight, parseDay } from './season.ts';
 import { existsSync, readFileSync } from 'node:fs';
 import * as THREE from 'three';
 import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
-import { BAKE_SKY, SUNNY_SKIES, skyUrl, sunnySkyFor } from './sunnySkies.ts';
+import { BAKE_SKY, SUNNY_SKIES, hazeScale, skyUrl, sunnySkyFor } from './sunnySkies.ts';
 
 const DEG = 180 / Math.PI;
 const skyOn = (text) => sunnySkyFor(noonSunHeight(parseDay(text))).name;
@@ -97,4 +97,13 @@ test("each photo's sun height and sky light as its file has them", () => {
     assert.ok(Math.abs(got.height - s.height) < 0.5, `${s.name}: the sun at ${got.height.toFixed(2)}, the table ${s.height}`);
     assert.ok(Math.abs(got.light / s.light - 1) < 0.03, `${s.name}: the sky's light ${got.light.toFixed(4)}, the table ${s.light}`);
   }
+});
+
+test("the sunny sky's haze stays within 0.8 to 1.2 of the tuned photo's, the tuned one as it is", () => {
+  assert.equal(hazeScale(BAKE_SKY.haze), 1);
+  for (const lum of [0.869, 0.973, 0.454, 0.318]) {
+    const k = lum * hazeScale(lum);
+    assert.ok(k >= 0.8 * BAKE_SKY.haze - 1e-9 && k <= 1.2 * BAKE_SKY.haze + 1e-9, String(k));
+  }
+  assert.equal(hazeScale(0.454), 1); // the 38-degree photo's is near enough already
 });

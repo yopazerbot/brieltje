@@ -3,7 +3,7 @@ import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
 import { gpuName, startQuality } from '../graphics';
 import { dayNow, noonSunHeight } from './season';
 import { Sky } from './sky';
-import { BAKE_SKY, skyUrl, sunnySkyFor } from './sunnySkies';
+import { BAKE_SKY, hazeScale, skyUrl, sunnySkyFor } from './sunnySkies';
 import { warmSkyLight } from './warmShaders';
 
 /**
@@ -353,6 +353,8 @@ export async function loadEnvironment(
   const warmed = warmSkyLight(renderer, PHONE ? PHONE_LIGHT_WIDTH : LIGHT_WIDTH);
   const look = await loadSky(renderer, skyUrl(pick, small), wantedSunDir, pick.gain, LIGHT_WIDTH).finally(warmed);
   scene.environmentRotation.set(0, look.turn, 0);
+  // The haze (the far distance's tone) kept near the tuned photo's whatever the day's photo (world/sunnySkies.ts).
+  look.haze.multiplyScalar(hazeScale(0.2126 * look.haze.r + 0.7152 * look.haze.g + 0.0722 * look.haze.b));
   // The sunny day's sun: on the photo's compass side, as high as the noon sun stands over Smetlede on the day the game
   // starts (world/season.ts noonSunHeight: 15.6 degrees at midwinter to 62.5 at midsummer), the photo's own sun within
   // 5.5 degrees of it. The sky's light no longer holds the photo's sun (paintOutSun); the ground's and the houses'
