@@ -303,7 +303,7 @@ def rustic_gable():
     flats = [(annex, AY)]
     W_ = dict(frame="#f2f2ef", reveal=.14)
     D_ = dict(frame="#1f2021", reveal=.12)
-    ops = [at((u0, d), fl + 3.2, .85, 1.2, cols=2, **W_) for d in (4.0, 6.1)] + [at((u0, 5.05), E + 1.25, .5, .55, **W_)]  # the street gable, over the annex
+    ops = [at((u0, d), fl + 3.2, .85, 1.2, cols=2, **W_) for d in (4.0, 6.1)] + [at((u0, 5.05), E + 1.05, .5, .55, **W_)]  # the street gable, over the annex (its top window under the rakes)
     ops += [at((u, D), fl + .8, 1.1, 1.3, cols=2, **W_) for u in (-.6, 4.0)] + [at((1.7, D), fl, 1.0, 2.2, kind="door", door="#2a2b2d", panels="glazed", sill=False, step=(g0, .2), **W_)]
     ops += [at((u, D), fl + 3.2, 1.0, 1.2, cols=2, **W_) for u in (-.6, 4.0)]
     ops += [at((u1, d), fl + .8, .9, 1.3, cols=2, **W_) for d in (2.0, 5.1)] + [at((u1, 3.55), fl + 3.2, .9, 1.2, cols=2, **W_)]

@@ -305,8 +305,8 @@ def garden_farm():
             for u in (2.55, 6.45)]
     ops += [at((4.5, -5.16), 4.45, .5, .7, arch=True, **W_)]
     ops += [at((.33, -4.0), fl + .8, .8, 1.0, cols=1, **W_)]
-    ops += [at((8.57, d), fl + .75, 1.0, 1.3, cols=2, mun=(2, 2), **W_) for d in (-1.3, .9)]
-    ops += [at((8.57, d), fl + 3.0, .8, 1.1, cols=2, **W_) for d in (-1.0, 1.0)]
+    ops += [at((8.57, d), fl + .75, 1.0, 1.3, cols=2, mun=(2, 2), **W_) for d in (-1.3, .6)]  # clear of the corner at 1.2
+    ops += [at((8.57, d), fl + 3.0, .8, 1.1, cols=2, **W_) for d in (-1.0, .65)]
     ops += [at((8.57, -4.0), fl + .8, .8, 1.0, **W_)]
     ops += [at((-8.58, d), fl + 3.0, .8, 1.1, cols=2, **W_) for d in (-1.0, 1.4)]
     ops += [at((-8.58, .2), fl + .75, 1.0, 1.3, cols=2, **W_)]

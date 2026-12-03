@@ -377,7 +377,8 @@ def balcony_gable():
            at((2.05, 0), fl + 2.95, .8, 1.2, kind="garage", door="#f2f1ec", sill=False, reveal=.12),
            at((-3.19, 5.5), fl + .8, 1.0, 1.3, **W_), at((-3.19, 9.5), fl + .8, 1.0, 1.3, **W_),
            at((4.29, 7.2), fl + .8, 1.2, 1.3, cols=2, **W_), at((3.2, 2.3), fl + .8, .9, 1.3, **W_),
-           at((0, 24.2), fl + .8, 1.6, 1.2, cols=2, **W_), at((2.4, 19.0), fl, .95, 2.1, kind="door", door="#e8e6e0", sill=False, **W_)]
+           at((-2.0, 24.26), fl + .8, 1.6, 1.2, cols=2, **W_),  # (the back window on the back wall, the side door clear of its corner)
+           at((2.3, 19.3), fl, .95, 2.1, kind="door", door="#e8e6e0", sill=False, step=(gy(2.6, 19.3), .3), **W_)]
     shell(h, roofs, flats, ops, [(g0 + .5, "vh_stone", blue)])
     inner(h, roofs, flats, (3.2, 4.46), (3.2, 11.49), 3.3, (1, 0))
     inner(h, roofs, flats, (3.6, 11.49), (-3.19, 11.49), 3.6, (0, 1), ops=[op(3.4, E + .9, .8, 1.0, frame=WHITE)])

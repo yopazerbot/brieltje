@@ -402,7 +402,7 @@ def arch_door():
     sheds = {"vh_clad": {"texture": "cladding", "tint": "#8f9294", "stretch": (2, 1), "normalScale": .9}}
     h.meshes.update(sheds)
     mid = ((f0[0] + f1[0]) / 2, (f0[1] + f1[1]) / 2)
-    shell(h, [strip], [(shed, SY)], [at(mid, gy(*mid) + .02, 3.6, 3.4, kind="door", door="#a3a6a8", panels="plank", sill=False, frame="#7d8083", reveal=.12)],
+    shell(h, [strip], [(shed, SY)], [at(mid, gy(*mid) + .02, 2.2, 3.2, kind="door", door="#a3a6a8", panels="plank", sill=False, frame="#7d8083", reveal=.12)],
           [(g0 + .25, "vh_stone", "#6d6b67")], mesh="vh_clad", ring=shed, skip=[(6.14, 4.0)])
     draw_roofs(h, [strip])  # noqa: F405
     flat_roof(h, shed, SY, "#7d8083", "#3c3c3b")
