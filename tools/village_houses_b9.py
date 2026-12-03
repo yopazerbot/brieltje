@@ -276,9 +276,9 @@ def grey_cube():
     flats = [(FRONT, YF), (SIDE, YS), (BACK, YB)]
     dark = "#2c2e30"
     W_ = dict(frame=dark, reveal=.2, sill=False)
-    ops = [at((-1.2, 0), fl, 3.0, 2.5, cols=3, **W_), at((1.85, 0), fl, 1.05, 2.5, kind="door", door=dark, panels="glazed", **W_),
+    ops = [at((-1.2, 0), fl, 3.0, 2.5, cols=3, **W_), at((1.85, 0), fl, 1.05, 2.5, kind="door", door=dark, panels="glazed", step=(gy(1.85, -.3), .35), **W_),
            at((-.9, 0), fl + 3.6, 3.6, 1.7, cols=2, **W_),
-           at((4.7, 5.32), fl + 2.4, .35, 2.9, **W_), at((4.7, 5.32), fl, 2.6, 2.5, cols=2, **W_),
+           at((4.7, 5.32), fl + 2.65, .35, 2.65, **W_), at((4.7, 5.32), fl, 2.6, 2.5, cols=2, **W_),  # the slit starts over the glazing
            at((-2.99, 3.0), fl + 3.6, .9, 1.5, **W_), at((-2.99, 8.0), fl + .2, 1.6, 2.3, cols=2, **W_),
            at((6.42, 8.0), fl + 3.4, 1.2, 1.4, **W_), at((3.4, 15.9), fl, 2.6, 2.3, cols=2, **W_)]
     shell(h, [], flats, ops, [(g0 + .15, "vh_stone", "#5a5c5e")])
@@ -326,6 +326,10 @@ def tudor_villa():
            at((2.5, 17.2), fl + .8, 1.6, 1.3, cols=2, **W_)]
     bands = [(g0 + .35, "vh_stone", "#5e4a3e"), (fl + 2.9, "vh_brick", None)]
     walls = shell(h, roofs, flats, ops, bands, mesh="vh_render")
+    # The main walls standing over the two flat roofs, up to the main roof and the cross gable's back eaves.
+    inner(h, roofs, flats, (-3.7047, 3.4963), (-4.1703, 9.6793), 3.0, (-1, 0), mesh="vh_render")
+    inner(h, roofs, flats, (4.85, 13.6), (4.85, 17.21), 3.0, (1, 0), mesh="vh_render")
+    inner(h, roofs, flats, (5.46, 13.6), (4.85, 13.6), 3.0, (0, 1), mesh="vh_render")
     # Timbers on the front gable: posts between the floor band and the rakes, two rails, braces at the ends.
     tim = "#3a2c22"
     yb = fl + 2.9
@@ -342,9 +346,10 @@ def tudor_villa():
     cu, cd = h.local((654.33, -891.78))
     h.chimney(cu, cd, .7, .7, main.height(cu, cd) - .6, 11.4, "vh_brick", pots=[(-.15, 0), (.15, 0)])
     zinc = "#6e6258"
-    for u, o in ((-4.2, -1), (5.2, 1)):
+    # Downpipes against the walls: by the front corner on the left, against the cross gable's front on the right.
+    for u, o, pipe in ((-4.2, -1, (-3.76, .2)), (5.2, 1, (5.15, 8.6))):
         y = E - k * .35 - .22
-        h.gutter((u, -.35, y), (u, 17.55, y), (o, 0, 0), zinc, down=[(u - o * .25, .2, gy(u - o * .25, .2))])
+        h.gutter((u, -.35, y), (u, 17.55, y), (o, 0, 0), zinc, down=[(*pipe, gy(*pipe))])
     h.export()
 
 
@@ -378,8 +383,9 @@ def green_doors():
            at((-1.1, 0), fl, 1.0, 2.35, kind="door", door=green, panels="plank", arch=True, sill=False, step=(g0, .3), **W_),
            at((.25, 0), fl + 1.2, .55, .6, **W_),
            at((3.3, 0), gy(3.3, -.3) + .05, 2.6, 2.3, kind="door", door=green, panels="plank", arch=True, sill=False, frame=green, reveal=.18),
-           at((6.27, 3.0), fl + .8, 1.2, 1.3, cols=2, **W_), at((6.27, 3.0), ridge - 1.6, .8, .9, **W_), at((6.27, 8.5), fl + .8, 1.0, 1.3, **W_),
-           at((-6.27, 3.0), fl + .8, 1.0, 1.3, **W_), at((0, 13.7), fl + .8, 1.6, 1.2, cols=2, **W_), at((-7.9, 9.0), fl, .95, 2.1, kind="door", door=green, sill=False, **W_)]
+           at((6.27, 3.0), fl + .8, 1.2, 1.3, cols=2, **W_), at((6.27, dr), ridge - 1.6, .8, .9, **W_), at((6.27, 8.5), fl + .8, 1.0, 1.3, **W_),
+           at((-6.27, 3.0), fl + .8, 1.0, 1.3, **W_), at((0, 13.7), fl + .8, 1.6, 1.2, cols=2, **W_),
+           at((-7.9, 9.0), fl, .95, 2.1, kind="door", door=green, sill=False, step=(gy(-8.2, 9.0), .3), **W_)]  # the gable's window under its apex
     walls = shell(h, roofs, flats, ops, [(g0 + .35, "vh_stone", "#8a6a5a")])
     inner(h, roofs, flats, (-6.27, 6.4), (-6.27, 11.39), 2.4, (-1, 0))
     inner(h, roofs, flats, (5.29, 11.39), (-4.17, 11.39), 2.5, (0, 1))
