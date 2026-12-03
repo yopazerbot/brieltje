@@ -4,6 +4,8 @@ Last update: 2026-12-03
 
 <!-- The handover: rewrite these four at the end of every session (AGENTS.md, "Working efficiently"). Keep each short. -->
 
+**3 Dec, night (live, with a row in DECISIONS.md):** the roofs worker's fix merged (world/roofLight.ts), reviewed by Fable; all four worker worktrees removed. **Next:** for Yoshi: walls still get the sky's sun twice (paint the sun out of the sky photo and re-tune: a re-bake), the sun's height and exposure, the church slates' x0.5; the photo questions (tower brick, café brick relief, the church bed's stone wall); HEIC photos need a reader.
+
 **3 Dec, evening (live, with four rows in DECISIONS.md):** three workers in worktrees (`../briel-3d-seasons`, `-photos`, `-houses`), each reviewed by a Fable reviewer before the merge: the fields, hedges, undergrowth and Low's crowns by the date; the church square and the Sparrenhof after Yoshi's own photos (they win over Street View); finished flat-roof edges, sills and transoms on the generated houses. `vh_stepped_red` by hand (`tools/village_houses_b16.py`). A fourth worker (`../briel-3d-roofs`) is on the roofs, which render far too pale. **Next:** merge the roofs; the open photo questions for Yoshi (tower brick, café brick relief, the church bed's stone wall); HEIC photos need a reader to be used.
 
 **3 Dec, midday (live, with a row in DECISIONS.md):** `tools/village_houses_b15.py`: `vh_grey_barns` and `vh_arch_door` (with its grey shed). East of the square every free block left is blurred or a low back building. **Next:** the last free blocks of 5 m or more (about a dozen, mostly far west: x 250 to 330, z -830 to -990, and past x -20); the fields, hedges and undergrowth by the date.

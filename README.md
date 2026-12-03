@@ -22,6 +22,7 @@ The whole project was made with AI. Yoshi Parlevliet, a cybersecurity consultant
 
 ## Recent updates — 2 December 2026
 
+- **Darker roofs.** Dark tile roofs no longer turn pale beige in the sun: the sky's light no longer counts the sun a second time on them.
 - **Fields, hedges and bracken through the year.** Each field shows its crop's state of the day: maize, cereal and beet grow, ripen and are harvested, stubble is ploughed in winter. Beech hedges keep their copper leaves in winter, privet stays green, hawthorn goes bare. Bracken turns brown in autumn. On Low and phones the trees lose their leaves too.
 - **Houses that look finished.** The generated houses' flat roofs end in a fascia or a slim coping, their sills are bluestone or stone, and some windows have a top light.
 - **The church square and the Sparrenhof as on our own photos.** Chimneys, the old barn's roof, the grasses by the church and the café's white walls now match photos taken in November.
