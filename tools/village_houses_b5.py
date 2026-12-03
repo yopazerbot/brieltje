@@ -172,7 +172,7 @@ def ivy_cottage():
     rw((-2.94, 5.49), (1.77, 5.49), bottom=top_over([cot], (-2.94, 5.49), (1.77, 5.49), drop=-.04), out=(0, -1), bands=())  # noqa: F405
     rw((1.77, 5.49), (1.78, 12.08), [win(3.4, FA + .4, .7, .6)], bottom=FA - .1, out=(1, 0), bands=())
     rw((1.78, 12.08), (1.79, 16.36), [win(2.2, fl + 1.2, .8, .8)])
-    rw((1.79, 16.36), (-2.92, 16.37), [Opening(2.4, fl, 1.5, 2.2, "door", door="#7b5a40", frame="#5b4434", reveal=.18, sill=False, step=(gy(-.61, 16.75), .4)),
+    rw((1.79, 16.36), (-2.92, 16.37), [Opening(2.4, fl, 1.5, 2.2, "door", door="#7b5a40", frame="#5b4434", reveal=.18, sill=False, step=(gy(-.61, 16.75), .4, True)),
                                         win(2.36, fl + 3.3, .55, .55)])
     # --- the low white room beside them, under its flat roof -----------------------------------------------------
     lw = lambda a, b, ops=(): h.wall(a, b, FA - .02, ops, mesh="vh_render", bands=[(g0 + .3, "vh_trim", "#6a645c")])
@@ -227,7 +227,7 @@ def white_modern():
     wall((-3.82, 0), (uw, 0), [Opening(1.5, gy(-2.3, -.3) + .02, 2.6, 2.3, "garage", door="#7b7e82", reveal=.2, sill=False)], top=G - .02, mesh="vh_dark")
     wall((-3.81, 16.62), (-3.82, 0), [win(9.0, fl + .9, .9, 1.2)], top=G - .02, mesh="vh_dark")
     wall((uw, 16.63), (-3.81, 16.62), [Opening(1.5, fl, .95, 2.2, "door", door=grey, frame=grey, panels="glazed", reveal=.2, sill=False,
-                                               step=(gy(-2.32, 16.9), .35))], top=G - .02, mesh="vh_dark")  # a step: the ground falls to the back
+                                               step=(gy(-2.32, 16.9), .35, True))], top=G - .02, mesh="vh_dark")  # a step: the ground falls to the back
     # --- the front: the dark band with the entrance, white brick over it to the flat top -----------------------------
     door = Opening(2.6, fl, 1.1, 2.4, "door", door=grey, frame=grey, panels="glazed", reveal=.25, sill=False, step=(g0, .25))
     up = [win(1.0, fu + .35, .8, 1.3), win(2.4, fu + .35, .8, 1.3), win(3.85, fu + .35, .8, 1.3)]
