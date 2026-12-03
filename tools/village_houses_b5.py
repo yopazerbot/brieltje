@@ -161,7 +161,7 @@ def ivy_cottage():
     for dy, du in ((.2, -.05), (.65, .08), (1.0, -.02)):  # the ivy up the chimney
         h.box("vh_hedge", -.33 + du, .33 + du, .0, .06 + .04, ridge_c - .2 + dy * .5, ridge_c + dy, None)
     # --- the cottage's sides: the ivy runs on along the west side ------------------------------------------------
-    sw = win(2.7, fl + .85, .9, 1.05)
+    sw = win(2.7, fl + .55, .9, .9)  # its head under the low eaves
     W, N, T = h.wall((-2.94, 5.49), (-2.96, 0), top_over(roofs, (-2.94, 5.49), (-2.96, 0)), [sw], mesh="vh_brick")  # noqa: F405
     ivy(h, W, N, T, 3.2, 5.49, g0 - .05, lambda s: Ec - .1 - (s - 3.2) * .15, [(sw.s - .45, sw.s + .45, sw.y, sw.y + sw.h)])
     h.wall((2.96, 0), (2.95, 1.49), top_over(roofs, (2.96, 0), (2.95, 1.49)), mesh="vh_brick")  # noqa: F405
@@ -172,13 +172,14 @@ def ivy_cottage():
     rw((-2.94, 5.49), (1.77, 5.49), bottom=top_over([cot], (-2.94, 5.49), (1.77, 5.49), drop=-.04), out=(0, -1), bands=())  # noqa: F405
     rw((1.77, 5.49), (1.78, 12.08), [win(3.4, FA + .4, .7, .6)], bottom=FA - .1, out=(1, 0), bands=())
     rw((1.78, 12.08), (1.79, 16.36), [win(2.2, fl + 1.2, .8, .8)])
-    rw((1.79, 16.36), (-2.92, 16.37), [Opening(2.4, fl, 1.5, 2.2, "door", door="#7b5a40", frame="#5b4434", reveal=.18, sill=False),
+    rw((1.79, 16.36), (-2.92, 16.37), [Opening(2.4, fl, 1.5, 2.2, "door", door="#7b5a40", frame="#5b4434", reveal=.18, sill=False, step=(gy(-.61, 16.75), .4)),
                                         win(2.36, fl + 3.3, .55, .55)])
     # --- the low white room beside them, under its flat roof -----------------------------------------------------
     lw = lambda a, b, ops=(): h.wall(a, b, FA - .02, ops, mesh="vh_render", bands=[(g0 + .3, "vh_trim", "#6a645c")])
-    lw((2.95, 1.49), (5.35, 1.49), [Opening(1.3, fl, .95, 2.05, "door", door=green, frame=green, panels="glazed", reveal=.16, sill=False, step=(gy(4.2, 1.2), .3))])
-    lw((5.35, 1.49), (5.37, 12.08), [win(2.0, fl + .9, 1.0, 1.0, white), win(5.5, fl + .9, 1.0, 1.0, white), win(8.8, fl + .9, 1.0, 1.0, white)])
-    lw((5.37, 12.08), (1.78, 12.08), [win(1.8, fl + .9, .9, .9, white)])
+    # (its door and windows low enough to stay under the coping)
+    lw((2.95, 1.49), (5.35, 1.49), [Opening(1.3, fl, .95, 1.75, "door", door=green, frame=green, panels="glazed", reveal=.16, sill=False, step=(gy(4.2, 1.2), .3))])
+    lw((5.35, 1.49), (5.37, 12.08), [win(2.0, fl + .7, 1.0, .95, white), win(5.5, fl + .7, 1.0, .95, white), win(8.8, fl + .7, 1.0, .95, white)])
+    lw((5.37, 12.08), (1.78, 12.08), [win(1.8, fl + .7, .9, .9, white)])
     flat_roof(h, side, FA, "#a5a29b")
     draw_roofs(h, roofs)  # noqa: F405
     h.gutter((-3.26, -vg, Ec - kc * .3 - .25), (-3.26, 5.4, Ec - kc * .3 - .25), (-1, 0, 0), "#77726b", down=[(-3.05, .25, gy(-3.05, .25))])
@@ -225,7 +226,8 @@ def white_modern():
     garage = [(-3.82, 0), (uw, 0), (uw, 16.63), (-3.81, 16.62)]
     wall((-3.82, 0), (uw, 0), [Opening(1.5, gy(-2.3, -.3) + .02, 2.6, 2.3, "garage", door="#7b7e82", reveal=.2, sill=False)], top=G - .02, mesh="vh_dark")
     wall((-3.81, 16.62), (-3.82, 0), [win(9.0, fl + .9, .9, 1.2)], top=G - .02, mesh="vh_dark")
-    wall((uw, 16.63), (-3.81, 16.62), [Opening(1.5, fl, .95, 2.2, "door", door=grey, frame=grey, panels="glazed", reveal=.2, sill=False)], top=G - .02, mesh="vh_dark")
+    wall((uw, 16.63), (-3.81, 16.62), [Opening(1.5, fl, .95, 2.2, "door", door=grey, frame=grey, panels="glazed", reveal=.2, sill=False,
+                                               step=(gy(-2.32, 16.9), .35))], top=G - .02, mesh="vh_dark")  # a step: the ground falls to the back
     # --- the front: the dark band with the entrance, white brick over it to the flat top -----------------------------
     door = Opening(2.6, fl, 1.1, 2.4, "door", door=grey, frame=grey, panels="glazed", reveal=.25, sill=False, step=(g0, .25))
     up = [win(1.0, fu + .35, .8, 1.3), win(2.4, fu + .35, .8, 1.3), win(3.85, fu + .35, .8, 1.3)]
@@ -342,7 +344,7 @@ def pale_gable():
     # --- the street front: under the front gable a window and the door, a window high in the gable; then the long
     # front with its windows, the door's canopy of stone --------------------------------------------------------------
     door = Opening(4.6, fl, 1.0, 2.15, "door", door="#6b4c38", frame=white, panels="glazed", reveal=.18, sill=False, step=(g0, .45))
-    W, N, T = wall((uw, 0), (2.91, 0), [win(1.6, fl + .8, 1.4, 1.4, 2), door, win(1.6, fu + .5, 1.2, 1.3, 2), win(4.6, fu + .5, 1.0, 1.3), win(1.6, E + 1.0, .7, .8)])
+    W, N, T = wall((uw, 0), (2.91, 0), [win(1.6, fl + .8, 1.4, 1.4, 2), door, win(1.6, fu + .5, 1.2, 1.3, 2), win(4.6, fu + .5, 1.0, 1.3), win(1.6, E + .6, .7, .8)])  # (the gable's window under its rakes)
     h.wbox(W, N, T, "vh_stone", door.s - .7, door.s + .7, fl + 2.3, fl + 2.42, -.6, 0, "#8f8c86")
     wall((2.91, 0), (2.9, -.11))
     wall((2.9, -.11), (5.36, -.14), [win(1.23, fl + .8, 1.0, 1.4), win(1.23, fu + .5, 1.0, 1.3)])
@@ -355,7 +357,7 @@ def pale_gable():
     draw_roofs(h, roofs)  # noqa: F405
     ye = Ee - .3
     zinc = "#8e9295"
-    h.gutter((cu1, -.14 - ov, ye), (ue + vg, -.14 - ov, ye), (0, -1, 0), zinc, down=[(11.0, .15, gy(11.0, .15))])
+    h.gutter((cu1, -.14 - ov, ye), (ue + vg, -.14 - ov, ye), (0, -1, 0), zinc, down=[(11.0, .28, gy(11.0, .28))])  # against the set-back front
     h.gutter((ue + vg, D + ov, ye), (uw - vg, D + ov, ye), (0, 1, 0), zinc, down=[(uw + .1, D + .1, gy(uw, D + .1))])
     h.chimney(8.4, 5.0, .55, .55, main.height(8.4, 5.0) - .4, main.height(8.4, 5.0) + .9, "vh_brick", pots=[(0, 0)])
     h.export()
@@ -394,19 +396,20 @@ def red_chimneys():
     wall((uw, 0), (ue, 0), [Opening(2.9, fl, 1.0, 2.2, "door", door=dark, frame=white, panels="glazed", reveal=.22, sill=False, step=(g0, .45)),
                             win(5.9, fl + .7, 1.8, 1.5, 2), win(2.6, fu + .45, 1.2, 1.4, 2), win(5.9, fu + .45, 1.2, 1.4, 2), win(4.25, E + 1.5, .6, .9)])
     # --- the long sides, the back gable over the wing ---------------------------------------------------------------
-    wall((ue, 0), (ue, 10.1), [win(2.2, fl + .8, 1.1, 1.4), win(6.4, fl + .8, 1.1, 1.4), win(2.2, fu + .45, 1.0, 1.3), win(6.4, fu + .45, 1.0, 1.3)])
+    # (the sides' upper windows low enough for their lintels to stay under the eaves)
+    wall((ue, 0), (ue, 10.1), [win(2.2, fl + .8, 1.1, 1.4), win(6.4, fl + .8, 1.1, 1.4), win(2.2, fu + .1, 1.0, 1.0), win(6.4, fu + .1, 1.0, 1.0)])
     wall((ue, 10.1), (1.48, 10.03), [win(1.4, fu + .45, .9, 1.2)])
     h.wall((1.48, DB), (uw, DB), top_over(roofs, (1.48, DB), (uw, DB)), [win(2.9, fu + .45, .9, 1.2)], bottom=WF - .1, out=(0, 1))  # noqa: F405
-    wall((uw, DB), (uw, 0), [win(3.2, fl + .8, 1.1, 1.4), win(7.4, fl + .8, 1.1, 1.4), win(3.2, fu + .45, 1.0, 1.3), win(7.4, fu + .45, 1.0, 1.3)])
-    # --- the wing behind: lower, a flat roof --------------------------------------------------------------------
+    wall((uw, DB), (uw, 0), [win(3.2, fl + .8, 1.1, 1.4), win(7.4, fl + .8, 1.1, 1.4), win(3.2, fu + .1, 1.0, 1.0), win(7.4, fu + .1, 1.0, 1.0)])
+    # --- the wing behind: lower, a flat roof (its door and windows under the coping) ----------------------------------
     ww = lambda a, b, ops=(): h.wall(a, b, WF - .02, ops, bands=foot)
-    ww((1.48, 10.03), (1.63, 13.98), [win(2.0, fl + .9, 1.0, 1.0)])
-    ww((1.63, 13.98), (-1.11, 13.96), [Opening(1.4, fl, .95, 2.1, "door", door=dark, frame=white, panels="glazed", reveal=.18, sill=False)])
-    ww((-1.11, 13.96), (-1.17, 18.5), [win(2.3, fl + .9, 1.0, 1.0)])
+    ww((1.48, 10.03), (1.63, 13.98), [win(2.0, fl + .8, 1.0, .95)])
+    ww((1.63, 13.98), (-1.11, 13.96), [Opening(1.4, fl, .95, 1.9, "door", door=dark, frame=white, panels="glazed", reveal=.18, sill=False)])
+    ww((-1.11, 13.96), (-1.17, 18.5), [win(2.3, fl + .8, 1.0, .95)])
     ww((-1.17, 18.5), (-1.69, 18.56))
     ww((-1.69, 18.56), (-1.6, 20.12))
-    ww((-1.6, 20.12), (-4.24, 20.06), [win(1.3, fl + .9, 1.0, 1.0)])
-    ww((-4.24, 20.06), (-4.25, DB), [win(4.0, fl + .9, 1.0, 1.0)])
+    ww((-1.6, 20.12), (-4.24, 20.06), [win(1.3, fl + .8, 1.0, .95)])
+    ww((-4.24, 20.06), (-4.25, DB), [win(4.0, fl + .8, 1.0, .95)])
     flat_roof(h, wing, WF, "#9b968e")
     draw_roofs(h, roofs)  # noqa: F405
     ye = E - k * ov - .28
