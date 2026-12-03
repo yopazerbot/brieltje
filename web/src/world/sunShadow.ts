@@ -156,6 +156,10 @@ export class SunShadow {
   /** What the far map leaves out (NOT_FAR), found again every few seconds as the tiles and things come and go */
   private notFar: THREE.Object3D[] = [];
   private notFarAt = -Infinity;
+  /** The warm-up's own (warm): what it draws with, once asked for at the start; whether it has run; whether it is due */
+  private warmWith: { renderer: THREE.WebGLRenderer; scene: THREE.Scene; camera: THREE.Camera } | null = null;
+  private warmed = false;
+  private warmDue = false;
 
   constructor(
     private sun: THREE.DirectionalLight,
@@ -224,10 +228,16 @@ export class SunShadow {
     f.radius = 1;
     this.farWait = 0;
     f.needsUpdate = true;
+    // A preset raised from Low after the start (its map then follows the eye): the warm-up skipped there, run now.
+    if (this.reach > 0 && !this.warmed && this.warmWith) this.warmDue = true;
   }
 
   /** Each frame, before drawing: the map round the eye (or on the house), the far map round it, and the ground's matrix. */
   update(camera: THREE.Camera): void {
+    if (this.warmDue && this.warmWith) {
+      this.warmDue = false;
+      this.warm(this.warmWith.renderer, this.warmWith.scene, this.warmWith.camera);
+    }
     const sun = this.sun;
     // The sun's direction as the light has it now (world/environment.ts sets it from the sky photo).
     this.dir.subVectors(sun.position, sun.target.position);
@@ -283,8 +293,11 @@ export class SunShadow {
    * built its shader. The maps are set back and drawn as usual on the next frame.
    */
   warm(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera, half = 1500): void {
-    // Low's map stays on the house (reach 0): nothing new comes into it in play.
-    if (!renderer.shadowMap.enabled || !this.sun.castShadow || !this.follows) return;
+    // Low's map stays on the house (reach 0): nothing new comes into it in play. Remembered, so a preset raised later
+    // runs it then (setup), once.
+    this.warmWith = { renderer, scene, camera };
+    if (!renderer.shadowMap.enabled || !this.sun.castShadow || !this.follows || this.warmed) return;
+    this.warmed = true;
     const dir = new THREE.Vector3().subVectors(this.sun.position, this.sun.target.position);
     if (dir.lengthSq() < 1e-8) return;
     dir.normalize();
