@@ -201,8 +201,9 @@ export class WallDusk implements DuskFollower {
    * readies the dusk pictures' too.
    */
   async warm(renderer: THREE.WebGLRenderer, scene: THREE.Scene): Promise<void> {
+    // Every mesh, hidden ones too: the depth image shows what its groups hide (another level of detail, a far piece).
     const meshes: THREE.Mesh[] = [];
-    scene.traverseVisible((o) => {
+    scene.traverse((o) => {
       if ((o as THREE.Mesh).isMesh) meshes.push(o as THREE.Mesh);
     });
     const pageMeshes: THREE.Mesh[] = [];
