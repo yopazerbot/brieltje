@@ -37,8 +37,8 @@ import { windStep } from './wind';
  * time) changes over halfway, its strength kept to the blend so the swap doesn't show. A mood picked by hand blends
  * in a few seconds. Only uniforms, lights' strengths and textures of the same size change: no shader of the world
  * compiles again. The sun stays where it is: under clouds its light fades out (its shadow map is no longer drawn);
- * at night it is the moon, from the same side and as low as dusk's sun (where the night photo's moon stands), so the
- * baked shadows (world/bakedLight.ts, world/groundShade.ts) still agree. The baked sky light follows the sky's (bakeMood).
+ * at night it is the moon, from the night photo's moon's side at 38 degrees (MOON_HEIGHT), the far shadows
+ * (world/bakedLight.ts, world/groundShade.ts) made for it as dusk's are for dusk's sun. The baked sky light follows the sky's (bakeMood).
  *
  * The rain (world/rain.ts) falls round the eye and makes the ground wet (world/wetGround.ts: darker, glossy, puddles
  * with rain rings that mirror the street), drying slowly after; at night the street lamps glow (world/streetLights.ts). Others read the mood shown
@@ -74,6 +74,9 @@ const SKIES: Record<Exclude<SkyName, 'sunny'>, { url: string; gain: number }> = 
  * tuned under the whole photo, whose sun lit only the surfaces turned its way; fitted against the rooms as they were.
  */
 const INSIDE_SUN = 0.15;
+
+/** Radians: how high the night's moonlight stands, on the night photo's moon's compass side (see the night's look). */
+const MOON_HEIGHT = (38 * Math.PI) / 180;
 
 
 /** The numbers of a mood, all blended between two (`sky` aside). */
@@ -116,14 +119,17 @@ interface Look {
   night: number;
   overcast: number;
   snow: number;
-  /** 0 to 1: from the noon sun's height down to dusk's (world/season.ts duskSunHeight: 15 degrees, 14 to 15 around midwinter), on the same compass side; the night's moon stands there too */
+  /** 0 to 1: from the noon sun's height down to dusk's (world/season.ts duskSunHeight: 15 degrees, 14 to 15 around midwinter), on the same compass side */
   sunLow: number;
+  /** 0 to 1: from there to the night's moonlight (MOON_HEIGHT, on the same compass side as the night photo's moon) */
+  moon: number;
 }
 
-const look = (sky: SkyName, n: Omit<Look, 'sky' | 'sunColor' | 'hemiSky' | 'hemiGround' | 'fogTint' | 'bakeFill' | 'fill'> & { bakeFill?: number; fill?: number }, c: [string, string, string, string]): Look => ({
+const look = (sky: SkyName, n: Omit<Look, 'sky' | 'sunColor' | 'hemiSky' | 'hemiGround' | 'fogTint' | 'bakeFill' | 'fill' | 'moon'> & { bakeFill?: number; fill?: number; moon?: number }, c: [string, string, string, string]): Look => ({
   sky,
   bakeFill: 1,
   fill: 1,
+  moon: 0,
   ...n,
   sunColor: new THREE.Color(c[0]),
   hemiSky: new THREE.Color(c[1]),
@@ -144,14 +150,15 @@ const LOOKS: Record<Mood, Look> = {
   // photo's), enough to read walls, roofs, hedges and cars at 30 m (19 Nov 2026: outside the lamps' pools all was black).
   // The moon 0.55 (was 0.42) since the photo's own moon is painted out of the sky's light and the bakes, and the bake
   // at 1.8 times (was 3) since it is now scaled against the painted sunny sky (3 Dec 2026: night as before within a few
-  // points, sRGB). The moon low on the noon sun's side, where dusk's sun stands (`sunLow` 1, 14 or 15 degrees): within
-  // 3 degrees of the night photo's own moon (17, turned to that side), so the moon you see is where its light comes
-  // from, and the ground's and the baked walls' shadows are dusk's, made for that height. So low, it gave open ground a
-  // third of the light it did from the noon sun's height (the light on open ground 0.372 to 0.229): the moon a little
-  // stronger (0.6) and the night's fill raised instead (hemisphere 3.1 from 1.8, the sky's light and the bakes' 2.1
-  // times), as a low moon would light walls turned to it far more than before if it carried it all: open ground 0.367,
-  // the street and the square within 9 % of before, roofs 14 % lighter (3 Dec 2026).
-  night: look('night', { skyGain: 1, sun: 0.6, hemi: 3.1, inside: 0.7, exposure: 2.0, fog: 0.003, horizonFade: 0.85, contrast: 0.8, bakeFill: 1.8, fill: 2.1, wet: 0, rain: 0, night: 1, overcast: 0, snow: 0, sunLow: 1 }, ['#a9bdff', '#3d4b6a', '#2e2e38', '#ffffff']),
+  // points, sRGB). The moonlight on the compass side of the night photo's moon, but higher (MOON_HEIGHT, 38 degrees
+  // where the photo's moon stands at 17): from the moon's own height it lit open ground a third as much as from the noon
+  // sun's, and made up by more moon or more fill, walls turned to the moon and the far houses came out a third to half
+  // brighter than before and shadows faint (review, 3 Dec 2026). At 38 degrees against main's (the photo's sun, 48):
+  // open ground 0.351 (0.372), the moon half of it (57 %), street walls x1.04, far houses x1.07, the main house's pale
+  // side x1.27, the square x1.01, roofs x0.98. Main lit the night from 48 degrees under the 17-degree moon, so this
+  // stands nearer the moon you see than it did. The ground's and the walls' far shadows are the dusk pictures' (`sunLow`
+  // 1), made for the moon's direction while no dusk is near (update: groundSun.dusk), so they agree with the maps'.
+  night: look('night', { skyGain: 1, sun: 0.55, hemi: 2.0, inside: 0.7, exposure: 2.0, fog: 0.003, horizonFade: 0.85, contrast: 0.8, bakeFill: 1.8, fill: 1.05, wet: 0, rain: 0, night: 1, overcast: 0, snow: 0, sunLow: 1, moon: 1 }, ['#a9bdff', '#3d4b6a', '#2e2e38', '#ffffff']),
   snow: look('overcast', { skyGain: 0.82, sun: 0, hemi: 1, inside: 0.85, exposure: 1.05, fog: 0.0065, horizonFade: 0.9, contrast: 0.55, wet: 0, rain: 0, night: 0, overcast: 1, snow: 1, sunLow: 0 }, ['#ffffff', '#dde3ec', '#9a9ca2', '#eef2f8']),
 };
 
@@ -189,7 +196,7 @@ const WIND_DUSK: readonly [WindLook, WindLook] = [[0.45, 0, 0.15, 0.2], [0.25, 0
 /** A mood's wind, dusk as deep as it is (`depth`, 0 golden to 1 blue). */
 const windOf = (m: Mood, depth: number): WindLook =>
   m === 'dusk' ? (WIND_DUSK[0].map((v, i) => v + (WIND_DUSK[1][i] - v) * depth) as unknown as WindLook) : WINDS[m];
-const NUMBERS = ['skyGain', 'sun', 'hemi', 'inside', 'exposure', 'fog', 'horizonFade', 'contrast', 'bakeFill', 'fill', 'wet', 'rain', 'night', 'overcast', 'snow', 'sunLow'] as const;
+const NUMBERS = ['skyGain', 'sun', 'hemi', 'inside', 'exposure', 'fog', 'horizonFade', 'contrast', 'bakeFill', 'fill', 'wet', 'rain', 'night', 'overcast', 'snow', 'sunLow', 'moon'] as const;
 const COLOURS = ['sunColor', 'hemiSky', 'hemiGround', 'fogTint'] as const;
 
 /** `out` = a blended k of the way from a to b. */
@@ -249,6 +256,7 @@ export class Weather {
   /** Where the sun stands: the noon sun's direction (from the sky photo, as the bakes have it) and dusk's, low, on the same side */
   private noonDir = new THREE.Vector3();
   private duskDir = new THREE.Vector3();
+  private moonDir = new THREE.Vector3();
   private sunDir = new THREE.Vector3();
   private now: Look = blendLook(look('sunny', { ...LOOKS.sunny }, ['#fff', '#fff', '#fff', '#fff']), LOOKS.sunny, LOOKS.sunny, 0);
   private tmp: Look = blendLook(look('sunny', { ...LOOKS.sunny }, ['#fff', '#fff', '#fff', '#fff']), LOOKS.sunny, LOOKS.sunny, 0);
@@ -286,6 +294,8 @@ export class Weather {
       const low = duskSunHeight(Math.asin(Math.min(1, d.y))); // 15 degrees, a little under the day's noon sun around midwinter
       this.duskDir.set((d.x / across) * Math.cos(low), Math.sin(low), (d.z / across) * Math.cos(low));
       groundSun.dusk.copy(this.duskDir); // the ground's dusk shadows are made for this sun (world/duskShade.ts)
+      groundSun.duskSun.copy(this.duskDir);
+      this.moonDir.set((d.x / across) * Math.cos(MOON_HEIGHT), Math.sin(MOON_HEIGHT), (d.z / across) * Math.cos(MOON_HEIGHT));
       noonSun.day.copy(this.noonDir); // the baked walls' noon shadows for the day's sun (world/wallDusk.ts wallNoon)
       noonSun.photo.copy(environment.bake!.bright); // the bakes' own sun: the 48-degree photo's
     });
@@ -445,7 +455,11 @@ export class Weather {
     if (!this.sky(LOOKS[pair.b].sky)) pair = { a: pair.a, b: pair.a, k: 0 };
     if (!this.sky(LOOKS[pair.a].sky)) pair = { a: this.shown.a, b: this.shown.a, k: 0 };
     this.shown = pair;
-    groundSun.soon = [target.a, target.b, pair.b].some((m) => LOOKS[m].sunLow > 0); // the low sun's (dusk's, the moon's) shadows made ahead
+    groundSun.soon = [target.a, target.b, pair.b].some((m) => LOOKS[m].sunLow > 0); // the low pictures made ahead (dusk's, the night's)
+    // Those pictures are made for dusk's sun while a dusk is shown or coming, else for the night's moonlight (MOON_HEIGHT):
+    // after a dusk they are made again for the moon and fade in (world/duskShade.ts, wallDusk.ts).
+    const duskNear = target.a === 'dusk' || target.b === 'dusk' || pair.a === 'dusk' || pair.b === 'dusk';
+    if (this.moonDir.lengthSq() > 0) groundSun.dusk.copy(duskNear ? this.duskDir : this.moonDir);
     // Dusk darkens through its time on Auto (blending in, it starts golden); picked by hand it holds.
     const depth = c && !this.fade ? (c.mood === 'dusk' ? c.progress : 0) : DUSK_HELD;
     blendLook(LOOKS.dusk, DUSK[0], DUSK[1], depth * depth * (3 - 2 * depth));
@@ -507,7 +521,7 @@ export class Weather {
     const bake = environment.bake!;
     // Where the sun (or the moon) stands: at dusk low on the noon sun's side (world/season.ts duskSunHeight: 15 degrees,
     // 14 to 15 around midwinter), its shadows near the house long, the baked ones agreeing in direction.
-    if (this.noonDir.lengthSq() > 0) this.sunDir.copy(this.noonDir).lerp(this.duskDir, l.sunLow).normalize();
+    if (this.noonDir.lengthSq() > 0) this.sunDir.copy(this.noonDir).lerp(this.duskDir, l.sunLow).lerp(this.moonDir, l.moon).normalize();
     // The sky seen: the two photos crossfading, each with its own sun or moon where the photo has it (drawing it where
     // the day's sun stands is still open). Its light: one at a time, the second's from halfway, its strength that of
     // the blend (so the swap is a change of colour and direction at most, not of brightness).

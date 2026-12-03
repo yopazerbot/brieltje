@@ -339,10 +339,11 @@ const LOW_SUN = 0.5;
 
 /**
  * The sun's height as the weather has it (world/weather.ts), for the ground's dusk shadows (world/duskShade.ts): `low`
- * 0 at noon height to 1 at dusk's (the night's moon stands there too, so 1 at night), `soon` while a dusk or a night is
- * coming or showing, `dusk` the direction towards dusk's sun.
+ * 0 at noon height to 1 at dusk's (and at night), `soon` while a dusk or a night is coming or showing, `dusk` the
+ * direction the low pictures are made for: dusk's sun, or the night's moonlight while no dusk is near (world/weather.ts);
+ * `duskSun` dusk's sun always (world/wallSun.ts works its pictures out once for it).
  */
-export const groundSun = { low: 0, soon: false, dusk: new THREE.Vector3() };
+export const groundSun = { low: 0, soon: false, dusk: new THREE.Vector3(), duskSun: new THREE.Vector3() };
 
 export class GroundShade {
   /**
@@ -402,7 +403,7 @@ export class GroundShade {
   follow(eye: THREE.Vector3): void {
     this.lastEye.copy(eye);
     this.duskStep();
-    wallSun.follow(eye, groundSun.low, groundSun.dusk);
+    wallSun.follow(eye, groundSun.low, groundSun.duskSun);
     let best = -1;
     let bestD = Math.hypot(eye.x - this.center.x, eye.z - this.center.z);
     this.areas.forEach(({ area }, i) => {
