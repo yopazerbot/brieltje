@@ -59,18 +59,20 @@ for (const [name] of VILLAGE_HOUSES) {
       } else assert.ok(village.roofs.some((r) => same(roofRing(r), ring)), 'a `replaces` ring is neither a wall block nor a roof of the data');
     }
     // main.ts withoutLandmarks hides a data roof when the average of its corners lies inside a `replaces` ring. Any
-    // roof with a corner inside one of the house's wall blocks, or its middle within 1 m of one, belongs to the house:
-    // it must go.
+    // roof with a corner more than 5 cm inside one of the house's wall blocks, or its middle within 1 m of one, belongs
+    // to the house: it must go. A corner that only touches the block's outline (a neighbour's roof sharing a corner)
+    // does not: naming that roof would hide the neighbour's whole wall block in main.ts too.
     for (const wall of walls) {
-      const near = (p) => inside(wall, p) || wall.some((q, i) => {
+      const edge = (p) => Math.min(...wall.map((q, i) => {
         const r = wall[(i + 1) % wall.length];
         const dx = r[0] - q[0], dz = r[1] - q[1];
         const t = Math.max(0, Math.min(1, ((p[0] - q[0]) * dx + (p[1] - q[1]) * dz) / (dx * dx + dz * dz || 1)));
-        return Math.hypot(q[0] + dx * t - p[0], q[1] + dz * t - p[1]) < 1;
-      });
+        return Math.hypot(q[0] + dx * t - p[0], q[1] + dz * t - p[1]);
+      }));
+      const near = (p) => inside(wall, p) || edge(p) < 1;
       const left = village.roofs.filter((r) => {
         const ring = roofRing(r);
-        const over = ring.some((p) => inside(wall, p)) || near(middle(ring));
+        const over = ring.some((p) => inside(wall, p) && edge(p) > 0.05) || near(middle(ring));
         return over && !replaces.some((rep) => inside(rep, middle(ring)));
       });
       assert.deepEqual(left.map((r) => roofRing(r)[0]), [], 'a data roof over the house would still be drawn');

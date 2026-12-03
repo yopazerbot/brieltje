@@ -2,7 +2,7 @@ import * as THREE from 'three';
 
 /**
  * The hand-made houses among the generated ones: each a Blender model of our own (tools/village_houses_b1.py, _b2,
- * _b3, _b4, _b5, _b6, _b7, _b8, _b9, _b10, _b11, _b12, _b13, _b14, _b15, _b16) at /models/<name>.glb, standing in for one generated house (its root's `replaces`: the outline of that house's
+ * _b3, _b4, _b5, _b6, _b7, _b8, _b9, _b10, _b11, _b12, _b13, _b14, _b15, _b16, _b17) at /models/<name>.glb, standing in for one generated house (its root's `replaces`: the outline of that house's
  * wall blocks, which stay in the data for walking into and for the server). A name is added here in the commit that
  * adds its file (villageHouses.test.mjs checks that every listed file is there and stands in properly): a missing file
  * would still leave the generated house standing, but every load would fetch it for nothing. Each is named by its
@@ -73,6 +73,11 @@ export const VILLAGE_HOUSES: readonly (readonly [name: string, reach: number])[]
   ['vh_grey_barns', 350], // x 571.0, z -889.0: farm buildings round a yard behind a red brick house on Stefaan Glorieuxstraat (tools/village_houses_b15.py)
   ['vh_arch_door', 350], // x 307.0, z -875.0: a buff brick house with a round-arched doorway in pale stone and a bay window over a canopy
   ['vh_stepped_red', 350], // x 287.0, z -906.0: a narrow red brick house under a flat roof with a white fascia, a crow-stepped parapet beside it (tools/village_houses_b16.py)
+  ['vh_arch_barn', 350], // x 292.0, z -916.0: a tall buff brick house behind it, its eaves to the street, a round-arched barn door (tools/village_houses_b17.py)
+  ['vh_garage_pair', 350], // x 263.0, z -959.0: a red brick house with a small steep gable and stone surrounds, joined to a buff brick one with a black garage door
+  ['vh_band_arches', 350], // x 228.0, z -990.0: an old red brick house, arches and bands of yellow brick, a white cornice on brackets
+  ['vh_timber_box', 350], // x 237.0, z -989.0: a near-black brick house with a box of timber slats over its garage
+  ['vh_brown_cube', 350], // x 249.0, z -988.0: a flat-roofed house of dark brown brick in two blocks, the lower one set back
   ['kapellenhoek_home', 350], // x 616.5, z -352.6: home 4, the brick house on Kapellenhoek (tools/kapellenhoek_home.py, world/walkIn.ts)
   ['fb_stables_1255', 350], // x 1254.8, z -569.5: a cow stable of three halls with an open bay (tools/farm_buildings.py)
   ['fb_shed_31', 350], // x 30.5, z -956.4: a long machine shed with an open bay
