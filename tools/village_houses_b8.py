@@ -491,7 +491,7 @@ def shop_wing():
     shop_ring = SHOP
     shell(h, [], [(SHOP, 3.5)], sops, [(g0 + .12, "vh_stone", "#6a6c6e")], mesh="vh_old", ring=shop_ring, skip=[(1.38, 3.0)])
     inner(h, roofs, flats, (1.38, 0), (1.43, 6.4), 3.5, (1, 0), ops=[op(3.2, fu + .4, .9, 1.2, frame=frame)])
-    inner(h, roofs, flats, (1.48, 8.86), (-5.49, 8.86), 3.0, (0, 1), ops=[op(3.5, fu + .4, 1.2, 1.2, frame=frame)])
+    inner(h, roofs, flats, east, (-5.49, 8.86), 3.0, (0, 1), ops=[op(3.5 + (east[0] - 1.48), fu + .4, 1.2, 1.2, frame=frame)])  # from the east wall
     inner(h, roofs, flats, (-5.4361, 3.6864), (-5.49, 8.86), 3.0, (-1, 0))  # the gable over the flat-roofed side strip
     draw_roofs(h, roofs)  # noqa: F405
     flat_roof(h, SHOP, 3.5, "#3a3a3a", "#2e2e2e")
