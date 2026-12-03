@@ -2,7 +2,7 @@ import type * as THREE from 'three';
 import CARS from '../../shared/car.json';
 import FC from '../../shared/football.json';
 import PLACES from '../../shared/places.json';
-import type { Prism, Surroundings, VillageData } from './houseData';
+import type { Opening, Prism, Surroundings, VillageData } from './houseData';
 import { houseIndex } from './houseIndex';
 import { planSteps } from './housePlan';
 import { frontClear, plotSteps, type PlotInput } from './plots';
@@ -10,6 +10,45 @@ import { streetRuns } from './roadDetail';
 import { terrain } from './terrain';
 
 type Ring = [number, number][];
+/** A door's span on its outline: ax, az, bx, bz, outward nx, nz, kind ('d' a door, 'g' a garage door) */
+type Door = [number, number, number, number, number, number, string];
+
+/**
+ * Our models' houses whose doors are known (data/modelDoors.json, tools/model_doors.mjs): a street model's houses each by
+ * its outline, a house model's outlines together as one house. A model the file has not seen, an outline without a door
+ * and a model whose outlines no longer match the file (built anew since) are left out: no front garden before them.
+ */
+export function modelHouses(models: THREE.Object3D[], known: Record<string, Door[][]>, groundAt: (x: number, z: number) => number): NonNullable<PlotInput['modelHouses']> {
+  const out: NonNullable<PlotInput['modelHouses']> = [];
+  for (const m of models) {
+    const name = String(m.userData.landmark);
+    const street = m.userData.outlines as Ring[] | undefined;
+    const rings = street ?? (m.userData.replaces as Ring[] | undefined) ?? [];
+    const doors = known[name];
+    if (!doors || doors.length !== rings.length) continue;
+    // Each door on its outline's edge (a model built anew with other outlines: none of it).
+    const onRing = (ring: Ring, x: number, z: number) => ring.some((a, i) => {
+      const b = ring[(i + 1) % ring.length];
+      const [dx, dz] = [b[0] - a[0], b[1] - a[1]];
+      const t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (z - a[1]) * dz) / (dx * dx + dz * dz || 1)));
+      return Math.hypot(a[0] + dx * t - x, a[1] + dz * t - z) < 0.05;
+    });
+    if (!rings.every((ring, i) => doors[i].every(([ax, az, bx, bz]) => onRing(ring, ax, az) && onRing(ring, bx, bz)))) continue;
+    const opening = ([ax, az, bx, bz, nx, nz, k]: Door): Opening => {
+      const y = groundAt((ax + bx) / 2, (az + bz) / 2);
+      return { a: [ax, az], b: [bx, bz], n: [nx, nz], y: [y, y + 2.1], k: k === 'g' ? 'g' : 'd', f: '' };
+    };
+    // A key of its own from its place (the village's house keys are its blocks' order; these stay clear of them).
+    const keyOf = (ring: Ring) => 0x40000000 + (((Math.round(ring[0][0] * 10) * 73856093) ^ (Math.round(ring[0][1] * 10) * 19349663)) & 0x3fffffff);
+    if (street) {
+      rings.forEach((ring, i) => doors[i].length && out.push({ ring, key: keyOf(ring), doors: doors[i].map(opening) }));
+    } else if (doors.some((d) => d.length)) {
+      const key = keyOf(rings[0]);
+      rings.forEach((ring, i) => out.push({ ring, key, doors: doors[i].map(opening) }));
+    }
+  }
+  return out;
+}
 
 /** Development only: what the plots were planned from, as the page has it (tools/dev/houseSets.mjs reads it). */
 export const plotInputs: PlotInput[] = [];
@@ -70,6 +109,7 @@ export async function villagePlots(kept: VillageData, drawn: Surroundings, model
     walkways: [...villagers.walks, ...villagers.bikes, ...links],
     ...frontClear(PLACES.places),
     standIns: models.flatMap((m) => [...((m.userData.replaces as Ring[] | undefined) ?? []), ...((m.userData.outlines as Ring[] | undefined) ?? [])]),
+    modelHouses: modelHouses(models, (await import('../data/modelDoors.json')).default.models as unknown as Record<string, Door[][]>, groundAt),
     openGround: [...(kept.landmarks ?? []).map((l) => l.p), ...models.flatMap((m) => (m.userData.clear as Ring[] | undefined) ?? [])],
     standing: models.flatMap((m) => [
       ...((m.userData.blocks as Prism[] | undefined) ?? []),

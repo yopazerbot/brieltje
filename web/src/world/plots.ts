@@ -131,9 +131,16 @@ export interface PlotInput {
   /**
    * For the front gardens: the outlines of the houses our models stand for, the models' own open ground and the
    * landmarks, and the blocks the models bring (their walls, hedges and fences): no boundary runs in them or stands
-   * before them (our models carry no doors or drives here, so a boundary could close one off). The ways keep to `models`.
+   * before them (a boundary could close off a door we don't know of), except before `modelHouses`. The ways keep to
+   * `models`.
    */
   standIns?: [number, number][][];
+  /**
+   * The houses of our models whose doors are known (data/modelDoors.json, read from their geometry): each outline (the
+   * same ring as in `standIns`, and in `openGround` for a street model's), a key of its own, and its doors and garage
+   * doors. A front garden's boundary may stand before these, their doors' ways out kept open as the village's.
+   */
+  modelHouses?: { ring: [number, number][]; key: number; doors: Opening[] }[];
   /**
    * No boundary within each circle (x, z, radius m): the Zombies places and the game fields the server plays out on its
    * own grid of the village, the portals' pads, their spots to step out and park, the places' parking spots.
@@ -661,7 +668,7 @@ function* frontSteps(input: PlotInput, k: Known, slice: number): Generator<void,
   // Each ground-floor door's and garage door's way straight out to the street, as a strip: no boundary across it, whether
   // or not a path or drive was laid there (a door with no free way out still opens on the street).
   const gates = new BlockGrid();
-  for (const o of input.openings) {
+  for (const o of [...input.openings, ...(input.modelHouses ?? []).flatMap((h) => h.doors)]) {
     if (o.k !== 'd' && o.k !== 'g') continue;
     const [mx, mz] = [(o.a[0] + o.b[0]) / 2, (o.a[1] + o.b[1]) / 2];
     if (o.y[0] - input.groundAt(mx, mz) > 0.6) continue;
@@ -684,16 +691,26 @@ function* frontSteps(input: PlotInput, k: Known, slice: number): Generator<void,
   /** The house whose wall stands behind (x, z) looking along o, FRONT_SHALLOW to FRONT_DEEP m off: its key and brick. */
   // What a look from the line into a garden can meet, in one grid: the houses our models stand for (a house), their
   // own blocks and open ground (no garden of ours), and the village's blocks standing on the ground.
+  // Our models' houses whose doors are known are houses as the village's (`house`, with a key of their own).
   const behind = new BlockGrid();
-  const behindKind = new Map<Prism, 'model' | 'stop' | 'block'>();
-  for (const { p } of standIns.list) (behindKind.set(p, 'model'), behind.add(p));
+  const behindKind = new Map<Prism, 'model' | 'stop' | 'block' | 'house'>();
+  // By the ring's first corner and corner count: the same outline may come as copies (a street model's landmarks).
+  const ringKey = (r: [number, number][]) => `${r[0][0]}|${r[0][1]}|${r.length}`;
+  const known = new Map((input.modelHouses ?? []).map((h) => [ringKey(h.ring), h.key]));
+  const modelKey = new Map<Prism, number>();
+  for (const { p } of standIns.list) {
+    const key = known.get(ringKey(p.p[0]));
+    if (key !== undefined) modelKey.set(p, key);
+    behindKind.set(p, key !== undefined ? 'house' : 'model');
+    behind.add(p);
+  }
   for (const { p } of standing.list) (behindKind.set(p, 'stop'), behind.add(p));
-  for (const { p } of open.list) (behindKind.set(p, 'stop'), behind.add(p));
+  for (const { p } of open.list) if (!known.has(ringKey(p.p[0]))) (behindKind.set(p, 'stop'), behind.add(p));
   for (const { p } of k.upright.list) if (p.m !== 'nb_roof') (behindKind.set(p, 'block'), behind.add(p));
   /**
    * Looking from (x, z) along o into the garden: the house whose wall stands FRONT_SHALLOW to FRONT_DEEP m behind (its
-   * key and brick); 'stopped' where something stands first (a hedge, fence, shed, our models' houses, blocks and open
-   * ground: those carry no doors or drives here, so no boundary goes before them); null where nothing is.
+   * key and brick, none for our models'); 'stopped' where something stands first (a hedge, fence, shed, our models'
+   * blocks and open ground, and their houses whose doors aren't known); null where nothing is.
    */
   const houseBehind = (x: number, z: number, o: [number, number]): { key: number; m: string } | 'stopped' | null => {
     for (let t = 0.75; t <= FRONT_DEEP; t += 0.75) {
@@ -701,7 +718,9 @@ function* frontSteps(input: PlotInput, k: Known, slice: number): Generator<void,
       if (k.street(cx, cz)) return null;
       const here = behind.at(cx, cz);
       if (here.length) {
-        if (here.some((p) => behindKind.get(p) !== 'block')) return 'stopped';
+        if (here.some((p) => behindKind.get(p) === 'model' || behindKind.get(p) === 'stop')) return 'stopped';
+        const model = here.find((p) => behindKind.get(p) === 'house');
+        if (model) return t < FRONT_SHALLOW ? 'stopped' : { key: modelKey.get(model)!, m: '' };
         // What stands on the ground here (not a canopy or a balcony overhead).
         const foot = input.groundAt(cx, cz) + 1.5;
         const low = here.filter((p) => p.d !== undefined || p.y0 < foot);

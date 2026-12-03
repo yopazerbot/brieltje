@@ -241,7 +241,8 @@ for (const [name, input] of Object.entries(inputs)) {
   test(`${name}: no boundary across a ground-floor door's or garage door's way straight out to the street`, () => {
     const fronts = new BlockGrid();
     for (const f of plots.fronts) fronts.add(f);
-    for (const o of input.openings) {
+    // The village's doors and, in the page's input, our models' (data/modelDoors.json).
+    for (const o of [...input.openings, ...(input.modelHouses ?? []).flatMap((h) => h.doors)]) {
       if (o.k !== 'd' && o.k !== 'g') continue;
       const [mx, mz] = [(o.a[0] + o.b[0]) / 2, (o.a[1] + o.b[1]) / 2];
       if (o.y[0] - groundAt(mx, mz) > 0.6) continue;
