@@ -127,6 +127,20 @@ def gable_dormer(h, roofs, main, uc, dfa, w, de, dg, frame, mesh="vh_brick", und
         if dc - dfa > .05:
             h.wall((su, dfa), (su, dc), de - .05, bottom=[(0, main.height(su, dfa) - .2), (dc - dfa, de - .2)], mesh=mesh,
                    out=(1 if su > uc else -1, 0))
+    # The main roof's tiles under its roof's overhangs (draw_roofs leaves the main roof out wherever the dormer's roof
+    # stands higher, beside the cheeks and in front of its wall too): a strip in front, one beside each cheek up to
+    # where the main roof meets the dormer's (found to the millimetre by halving).
+    def reach(u, y):
+        lo, hi = dfa, where(main, u, y, dfa)
+        for _ in range(40):
+            mid = (lo + hi) / 2
+            lo, hi = (mid, hi) if main.height(u, mid) < y else (lo, mid)
+        return hi
+    u0, u1 = uc - w / 2 - .15, uc + w / 2 + .15
+    pt = lambda u, d: (u, d, main.height(u, d))  # noqa: E731
+    h.poly("vh_roof", [pt(u0, dfa - .25), pt(u1, dfa - .25), pt(u1, dfa), pt(u0, dfa)], (0, 0, 1))
+    for su, so in ((uc - w / 2, u0), (uc + w / 2, u1)):
+        h.poly("vh_roof", [pt(su, dfa), pt(so, dfa), pt(so, reach(so, de)), pt(su, reach(su, de + dk * .15))], (0, 0, 1))
 
 
 def flat_dormer(h, main, u0, u1, dfa, yt, ops, mesh, edge="#2f3134", top="#3b3d40"):

@@ -2,7 +2,7 @@ import * as THREE from 'three';
 
 /**
  * The hand-made houses among the generated ones: each a Blender model of our own (tools/village_houses_b1.py, _b2,
- * _b3, _b4, _b5, _b6, _b7, _b8, _b9, _b10, _b11, _b12, _b13, _b14, _b15, _b16, _b17, _b18, _b19, _b20, _b21, _b22, _b23) at /models/<name>.glb, standing in for one generated house (its root's `replaces`: the outline of that house's
+ * _b3, _b4, _b5, _b6, _b7, _b8, _b9, _b10, _b11, _b12, _b13, _b14, _b15, _b16, _b17, _b18, _b19, _b20, _b21, _b22, _b23, _b24) at /models/<name>.glb, standing in for one generated house (its root's `replaces`: the outline of that house's
  * wall blocks, which stay in the data for walking into and for the server). A name is added here in the commit that
  * adds its file (villageHouses.test.mjs checks that every listed file is there and stands in properly): a missing file
  * would still leave the generated house standing, but every load would fetch it for nothing. Each is named by its
@@ -98,6 +98,10 @@ export const VILLAGE_HOUSES: readonly (readonly [name: string, reach: number])[]
   ['vh_arch_garages', 350], // x -244.8, z -999.8: a long house of brown-buff rustic brick, two round-arched garage doors under a hipped end with solar panels (tools/village_houses_b23.py)
   ['vh_dark_gable', 350], // x -297.7, z -946.7: a long house of dark red-brown brick, its steep gable to the street
   ['vh_solar_gable', 350], // x 356.4, z -582.1: a house of mottled rosy brick under a roof hipped at one end and gabled at the other, solar panels, north of the church
+  ['vh_fermette_pair', 350], // x 313.0, z -565.0: a pair in the farmhouse style of pale rustic brick under one roof of red-brown tiles, a gabled dormer on each half, on Kerkhofstraat (tools/village_houses_b24.py)
+  ['vh_taupe_house', 350], // x 665.6, z 251.8: a house on the pavement rendered in taupe under black tiles, its south gable askew, on the road out to the Sparrenhof
+  ['vh_buff_flats', 350], // x 725.1, z 536.8: a block of flats of two storeys in buff brick under a hipped roof with three roof windows, a tall strip of glass over its door
+  ['vh_white_gable_cottage', 350], // x 629.5, z 70.8: an old cottage of white painted brick over a black plinth, its steep gable to Kapellenhoek
   ['kapellenhoek_home', 350], // x 616.5, z -352.6: home 4, the brick house on Kapellenhoek (tools/kapellenhoek_home.py, world/walkIn.ts)
   ['fb_stables_1255', 350], // x 1254.8, z -569.5: a cow stable of three halls with an open bay (tools/farm_buildings.py)
   ['fb_shed_31', 350], // x 30.5, z -956.4: a long machine shed with an open bay
