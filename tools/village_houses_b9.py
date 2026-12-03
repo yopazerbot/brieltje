@@ -316,7 +316,8 @@ def tudor_villa():
     cross = gable_d(2.0, 5.46, 8.7, 13.6, 5.2, 1.15, ov=.3, oe=(0, .3), under="#d6cdbd", edge="#3a2c22", board=.22)
     roofs = [main, cross]
     ring = h.ring
-    flats = [(clip(ring, lambda p: -3.85 - p[0]), 3.0), (clip(ring, lambda p: p[0] - 4.85, lambda p: p[1] - 13.6), 3.0)]
+    # (the west flat roof only over the low annex in front of d 9.68, not along the wall behind it, where the door is)
+    flats = [(clip(ring, lambda p: -3.85 - p[0], lambda p: 9.6793 - p[1]), 3.0), (clip(ring, lambda p: p[0] - 4.85, lambda p: p[1] - 13.6), 3.0)]
     W_ = dict(frame=WHITE, reveal=.16)
     ops = [at((-1.9, 0), fl + .8, 1.1, 1.35, mun=(3, 2), **W_), at((1.4, 0), fl + .8, 1.1, 1.35, mun=(3, 2), **W_),
            at((.5, 0), fl + 3.4, 1.4, 1.2, mun=(2, 2), **W_), at((.5, 0), E + 1.6, .6, .8, **W_),
