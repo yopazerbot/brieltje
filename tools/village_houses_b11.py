@@ -335,10 +335,10 @@ def header_house():
     ops = [at((u, 0), y, w, hh, cols=c, **W_) for u, y, w, hh, c in fr + up]
     ops += [at((-1.0, 0), fl, 1.0, 2.3, kind="door", door="#262729", panels="glazed", sill=False, step=(g0, .25), **W_)]
     # (the upper back windows are on the inner back wall below; the back room's window on its own back wall)
-    ops += [at((-2.0, 20.0), fl, 1.0, 2.1, kind="door", door=dark, panels="glazed", sill=False, **W_),
+    ops += [at((-6.0, 19.84), fl, 1.0, 1.95, kind="door", door=dark, panels="glazed", sill=False, **W_),
             at((-1.8, 14.94), fl + .8, 1.6, 1.2, cols=2, **W_), at((3.36, 10.0), fl + .8, 1.0, 1.2, cols=2, **W_)]
     walls = shell(h, roofs, flats, ops, [(g0 + .45, "vh_stone", "#8e8b86")], skip=[(-7.3, 13.8)])
-    inner(h, roofs, flats, (3.30, 11.2), (-4.2, 11.2), 2.35, (0, 1))  # the step down between the two flat roofs
+    inner(h, roofs, flats, (3.30, 11.2), (-5.74, 11.2), 2.35, (0, 1))  # the step down between the two flat roofs
     inner(h, roofs, flats, (-4.14, 8.42), (4.14, 8.42), 2.97, (0, 1), ops=[op(1.94, fl + 3.0, 1.2, 1.2, cols=2, **W_), op(6.34, fl + 3.0, 1.2, 1.2, cols=2, **W_)])
     for u, y, w, hh, c in fr + up:
         (W, N, T), s = spot(ring, walls, (u, 0))
@@ -434,11 +434,11 @@ def roller_house():
     ops += [at((.5, 0), fl + 3.4, .65, 1.35, **W_),
             at((.5, 0), fl, 1.0, 2.25, kind="door", door="#8a5d3c", panels="plank", sill=False, step=(g0, .3), **W_)]
     ops += [at((-2.2, 8.3), fl + 3.4, 1.2, 1.2, cols=2, **W_)]
-    ops += [at((-2.0, 8.2), fl, .9, 2.1, kind="door", door="#e9e8e3", panels="glazed", sill=False, **W_),
+    ops += [at((-2.0, 8.2), fl, .9, 2.1, kind="door", door="#e9e8e3", panels="glazed", sill=False, step=(gy(-2.0, 8.6), .3, True), **W_),
             at((1.7, 11.8), fl + .8, 1.4, 1.2, cols=2, **W_)]
     walls = shell(h, roofs, flats, ops, [(g0 + .45, "vh_stone", "#4d4f52")], skip=[(3.75, 5.0)])
     # The main back wall over the back room's flat roof, with the second upper window.
-    inner(h, roofs, flats, (3.55, 8.3), (.33, 8.3), 3.1, (0, 1), ops=[op(1.95, fl + 3.4, 1.2, 1.2, cols=2, **W_)])
+    inner(h, roofs, flats, (3.55, 8.3), (.3319, 8.4052), 3.1, (0, 1), ops=[op(1.95, fl + 3.4, 1.2, 1.2, cols=2, **W_)])
     (W, N, T), s0 = spot(ring, walls, (0, 0))
     for u, y, w, hh in shut:
         rolled_down(h, W, N, T, s0 + u, y, w, hh)
@@ -496,7 +496,7 @@ def slate_side():
     walls = shell(h, roofs, flats, ops, [(g0 + .35, "vh_stone", "#3f3a38")], skip=[(3.0, 8.0)])
     plinth = [(g0 + .3, "vh_stone", "#3f3a38")]
     # The main back wall over the back's flat roof, with its upper window (s from the drive's side).
-    inner(h, roofs, flats, pr, (-3.899, D), 3.1, (0, 1), ops=[op(pr[0] + 1.0, fl + 3.3, 1.2, 1.1, cols=2, **W_)])
+    inner(h, roofs, flats, pr, (-3.899 + (11.9435 - D) / 11.9435 * .3029, D), 3.1, (0, 1), ops=[op(pr[0] + 1.0, fl + 3.3, 1.2, 1.1, cols=2, **W_)])
     side(h, roofs, flats, pr, a, (1, 0), "vh_slate", [op(3.2, fl + 3.4, .7, .9, frame="#2a2c30", reveal=.1)], plinth)
     side(h, roofs, flats, b, pr, (1, 0), "vh_brick", [], plinth)
     (W, N, T), s0 = spot(ring, walls, (0, 0))
