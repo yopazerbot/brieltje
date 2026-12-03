@@ -495,17 +495,16 @@ export class Weather {
     const sa = this.sky(la.sky)!;
     const sb = this.sky(lb.sky)!;
     const sunny = environment.sunny!;
-    // Where the sun (or the moon) stands: at dusk low on the noon sun's side (world/season.ts duskSunHeight: 15 degrees, 14 to 15 around midwinter), its shadows near the house
-    // long, the baked ones agreeing in direction. Worked out first: the sky draws it there this same frame.
+    // Where the sun (or the moon) stands: at dusk low on the noon sun's side (world/season.ts duskSunHeight: 15 degrees,
+    // 14 to 15 around midwinter), its shadows near the house long, the baked ones agreeing in direction.
     if (this.noonDir.lengthSq() > 0) this.sunDir.copy(this.noonDir).lerp(this.duskDir, l.sunLow).normalize();
-    // The sky seen: the two photos crossfading, each one's sun or moon drawn where the light comes from (world/sky.ts).
-    // Its light: one at a time, the second's from halfway, its strength that of the blend (so the swap is a change of
-    // colour and direction at most, not of brightness).
+    // The sky seen: the two photos crossfading, each with its own sun or moon where the photo has it (drawing it where
+    // the day's sun stands is still open). Its light: one at a time, the second's from halfway, its strength that of
+    // the blend (so the swap is a change of colour and direction at most, not of brightness).
     environment.sky?.show(
-      { photo: sa.photo, turn: sa.turn, sunDir: sa.bright, gain: la.skyGain, ring: sa.ring },
-      { photo: sb.photo, turn: sb.turn, sunDir: sb.bright, gain: lb.skyGain, ring: sb.ring },
+      { photo: sa.photo, turn: sa.turn, sunDir: sa.bright, gain: la.skyGain },
+      { photo: sb.photo, turn: sb.turn, sunDir: sb.bright, gain: lb.skyGain },
       p.k,
-      this.sunDir.lengthSq() > 0.5 ? this.sunDir : undefined,
     );
     const lit = p.k < 0.5 ? sa : sb;
     const light = sa.irradiance * la.skyGain + (sb.irradiance * lb.skyGain - sa.irradiance * la.skyGain) * p.k;
