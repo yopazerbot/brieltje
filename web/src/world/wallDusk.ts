@@ -712,9 +712,13 @@ duskFollowers.add(wallDusk);
 /**
  * The day's noon sun (world/environment.ts: as high as it stands over Smetlede that day) against the photo's, whose
  * height the bakes' own sight of the sun was made for (48 degrees). Set by world/weather.ts once the sky is in.
- * `playing`: play has begun (main.ts); the pictures wait for it, so the start loads as fast as without them.
+ * `playing`: when play began (performance.now(), main.ts; 0 before): the pictures wait for it and AFTER_PLAY_MS more,
+ * so the start loads as fast as without them and the first seconds of play (the game's own last shaders and jobs) are
+ * left alone.
  */
-export const noonSun = { day: new THREE.Vector3(), photo: new THREE.Vector3(), playing: false };
+export const noonSun = { day: new THREE.Vector3(), photo: new THREE.Vector3(), playing: 0 };
+/** Milliseconds after play begins before the noon pictures are started. */
+const AFTER_PLAY_MS = 4000;
 
 /**
  * The same pictures for the day's noon sun (the sunny day's, and the moon's at night), when it stands more than half a
@@ -729,7 +733,7 @@ duskFollowers.add({
   holding: () => wallNoon.holding(),
   step: (_wanted, _dir, _low, free, sources, near) =>
     wallNoon.step(
-      noonSun.playing && noonSun.day.lengthSq() > 0.5 && noonSun.photo.lengthSq() > 0.5 && offThePhotosSun(noonSun.day.angleTo(noonSun.photo)),
+      noonSun.playing > 0 && performance.now() - noonSun.playing > AFTER_PLAY_MS && noonSun.day.lengthSq() > 0.5 && noonSun.photo.lengthSq() > 0.5 && offThePhotosSun(noonSun.day.angleTo(noonSun.photo)),
       noonSun.day, 1, free, sources, near,
     ), // shown whole once made (fading in), dusk's over it
 });

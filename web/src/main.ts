@@ -4616,7 +4616,7 @@ void playing.then(() => {
 });
 void playing.then(() => {
   playBegins(); // what is left of getting ready goes on a little a frame (src/startWarm.ts)
-  noonSun.playing = true; // the baked walls' shadows for the day's sun are made from now (world/wallDusk.ts wallNoon)
+  noonSun.playing = performance.now(); // the baked walls' shadows for the day's sun are made a little after (world/wallDusk.ts wallNoon)
   warm.hold(null);
   sound.setWorld(true); // the world is heard from now on, not behind the start screen (src/sound.ts)
   // Your guns from the start: all four in Action and Paintball (together the server's 'weapons' on joining).
