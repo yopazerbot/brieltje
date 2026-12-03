@@ -68,10 +68,10 @@ def farm():
     L = (b - a).length
     h.wall(tuple(a), tuple(b), [(0, back(5.12) - .06), (L, back(4.41) - .06)], bottom=[(0, lean(5.12) - .12), (L, lean(4.41) - .12)], out=(0, 1))
     # The lean-to: white brick, the same black foot, a low wall under the corrugated roof.
-    h.wall((3.43, 5.12), (3.46, 8.07), [(0, lean(5.12) - .05), (2.95, lean(8.07) - .05)], bands=black)
-    h.wall((3.46, 8.07), (-5.19, 7.54), [(0, lean(8.07) - .05), (8.67, lean(7.54) - .05)],
+    h.wall((3.43, 5.12), (3.46, 8.07), [(0, lean(5.12) - .01), (2.95, lean(8.07) - .01)], bands=black)
+    h.wall((3.46, 8.07), (-5.19, 7.54), [(0, lean(8.07) - .01), (8.67, lean(7.54) - .01)],
            [Opening(4.3, 1.0, .7, .7, frame=frame, surround=stone, sill=False)], bands=black)
-    h.wall((-5.19, 7.54), (-5.31, 4.41), [(0, lean(7.54) - .05), (3.13, lean(4.41) - .05)], bands=black)
+    h.wall((-5.19, 7.54), (-5.31, 4.41), [(0, lean(7.54) - .01), (3.13, lean(4.41) - .01)], bands=black)
     # The roof: dark red-brown pantiles, black verge boards on the gables, a white gutter on the yard side.
     y0, yr, yb, de = yard(-.35), R, back(6.0), 6.0
     dk = (-5.45 + 6.94) / .279  # past here the verge keeps clear of the lean-to's end
@@ -201,7 +201,7 @@ def gable_house():
     tile = "#4f3229"
     h.tile_ends((-vg, -ov, ef), (vg, -ov, ef), (0, -1, 0), tile)
     h.tile_ends((vg, D + ov, eb), (-vg, D + ov, eb), (0, 1, 0), tile)
-    h.gutter((-vg, -ov, ef - .2), (vg, -ov, ef - .2), (0, -1, 0), "#6e6f6c", down=[(-3.85, -.08, h.ground(-3.85, -.08))])
+    h.gutter((-vg, -ov, ef - .2), (vg, -ov, ef - .2), (0, -1, 0), "#6e6f6c", down=[(-3.85, .38, h.ground(-3.85, .38))])
     h.gutter((-vg, D + ov, eb - .2), (vg, D + ov, eb - .2), (0, 1, 0), "#6e6f6c", down=[(-3.85, 12.1, h.ground(-3.85, 12.1))])
     h.chimney(-1.6, 7.3, .55, .75, main(7.3) - .3, R + .9, "vh_brick", pots=[(0, 0)])
     # A small tiled canopy over the door on two timber brackets.
@@ -274,7 +274,7 @@ def arch_villa():
     # The low wing at the back and the side, with its garage door to the drive.
     h.wall((-4.97, 9.65), (-8.07, 9.64), annex, [Opening(1.55, h.ground(-6.5, 9.4) + .02, 2.5, 2.1, "garage", door=white, reveal=.12, sill=False)], bands=foot)
     h.wall((-8.07, 9.64), (-7.96, 16.82), annex, [Opening(4.5, 1.2, 1.2, 1.1, frame=frame)], bands=foot)
-    h.wall((-7.96, 16.82), (-.69, 16.7), annex, [Opening(2.2, 1.2, 1.2, 1.1, frame=frame), Opening(5.4, floor + .1, .9, 2.1, "door", door="#6b4a35", frame=frame, panels="glazed", reveal=.12)], bands=foot)
+    h.wall((-7.96, 16.82), (-.69, 16.7), annex, [Opening(2.2, 1.2, 1.2, 1.1, frame=frame), Opening(5.4, h.ground(-2.56, 16.95) + .02, .9, 2.1, "door", door="#6b4a35", frame=frame, panels="glazed", reveal=.12)], bands=foot)
     h.wall((-.69, 16.7), (-.69, 12.89), annex, [Opening(1.8, 1.2, 1.2, 1.1, frame=frame)], bands=foot)
     ring = [(-5.11, 9.65), (-8.07, 9.64), (-7.96, 16.82), (-.69, 16.7), (-.69, 12.92), (-5.11, 12.92)]
     h.poly("vh_stone", [(u, d, annex - .02) for u, d in ring], (0, 0, 1), "#3a3a3a")  # takes the snow
