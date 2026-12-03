@@ -825,8 +825,9 @@ def seg_arch(h, W, N, T, s0, s1, y, rise, ring, mesh, color, steps=6, proud=.025
     c = s1 - s0
     R = (c * c / 4 + rise * rise) / (2 * rise)
     cx, cy = (s0 + s1) / 2, y + rise - R
-    a0 = math.atan2(y - cy, s0 - cx)
-    a1 = math.atan2(y - cy, s1 - cx)
+    dy = max(0.0, y - cy)  # a half circle (rise = half the span): y - cy rounds to -0.0 or less, and atan2 turns it down
+    a0 = math.atan2(dy, s0 - cx)
+    a1 = math.atan2(dy, s1 - cx)
     for i in range(steps):
         t0, t1 = a0 + (a1 - a0) * i / steps, a0 + (a1 - a0) * (i + 1) / steps
         p = [(cx + R * math.cos(t), cy + R * math.sin(t)) for t in (t0, t1)]
