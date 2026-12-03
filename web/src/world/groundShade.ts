@@ -802,7 +802,7 @@ export class GroundShade {
     const vp = (c: THREE.Camera) => new THREE.Matrix4().multiplyMatrices(c.projectionMatrix, c.matrixWorldInverse);
 
     // Two images in one pass: the shading, and the contact band's dimming of the sun alone (one channel).
-    const out = new THREE.WebGLRenderTarget(size, size, { count: 2, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter });
+    const out = new THREE.WebGLRenderTarget(size, size, { count: 2, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false });
     out.textures[1].format = THREE.RedFormat;
     const relief = terrainTexture();
     const uniforms = {

@@ -304,8 +304,8 @@ export class WallDusk implements DuskFollower {
       generateMipmaps: false,
       depthTexture: new THREE.DepthTexture(W, H, THREE.UnsignedShortType), // 16 bits over a few hundred metres: a centimetre
     });
-    const raw = new THREE.WebGLRenderTarget(p.size, p.size, { format: THREE.RGFormat, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, generateMipmaps: false });
-    const out = new THREE.WebGLRenderTarget(p.size, p.size, { format: THREE.RedFormat, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false });
+    const raw = new THREE.WebGLRenderTarget(p.size, p.size, { format: THREE.RGFormat, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, generateMipmaps: false, depthBuffer: false });
+    const out = new THREE.WebGLRenderTarget(p.size, p.size, { format: THREE.RedFormat, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false, depthBuffer: false });
     out.texture.anisotropy = 4;
     return { phase: 'gather', src, pool: null, frustum, unbounded: new Set(), casters: [], roots: [...roots], tris: [], next: 0, chunk: 8, cam, depth, raw, out, row: 0, texel };
   }

@@ -334,7 +334,7 @@ export class DuskShade {
       generateMipmaps: false,
       depthTexture: new THREE.DepthTexture(size, size, THREE.FloatType),
     });
-    const out = new THREE.WebGLRenderTarget(size, size, { format: THREE.RGFormat, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false });
+    const out = new THREE.WebGLRenderTarget(size, size, { format: THREE.RGFormat, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false, depthBuffer: false });
     out.texture.anisotropy = 4;
     // A tap's own depth against the image's, along the sun: a texel and a half of slope at this slant.
     const texel = (2 * v) / size;
