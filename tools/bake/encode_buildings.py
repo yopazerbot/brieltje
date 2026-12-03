@@ -18,7 +18,8 @@ Per page of a model:
 - Each also as KTX2 (Basis Universal, ETC1S, as tools/ktx2.py), which stays
   compressed on the graphics chip, and the same four at half size in half/ for phones and tablets.
 - <model>.json: the layout's id (the game uses the bake only if its model has the same), the pages, the
-  page size and `scale`.
+  page size and `scale`; `sky` "sunless" when the sky photo's sun was painted out for the bake (the game takes it out
+  of an older bake itself, world/bakedLight.ts).
 Gaps between the layout's pieces are filled from their edges, so a texture's smaller mip levels don't
 darken the pieces' borders.
 """
@@ -196,4 +197,4 @@ for model, ps in pages.items():
     if WEAR_ONLY:
         continue
     t = info["targets"][model]
-    (DST / f"{model}.json").write_text(json.dumps({"id": t["id"], "pages": len(out_pages), "size": t["size"], "scale": round(scale, 5)}), encoding="utf-8")
+    (DST / f"{model}.json").write_text(json.dumps({"id": t["id"], "pages": len(out_pages), "size": t["size"], "scale": round(scale, 5)} | ({"sky": info["sky"]} if "sky" in info else {})), encoding="utf-8")

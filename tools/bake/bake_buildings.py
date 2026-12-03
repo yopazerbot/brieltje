@@ -12,8 +12,9 @@ get the shadows and the shade of everything round them, but only the models' sur
 (TEXCOORD_1 and the extras lm, lmModel, lmSize) are baked. Each pass is kept as raw numbers per page in the
 work dir (<model>_<page>_<pass>.npy, the top row first, as the game reads the layout):
 
-- sky: the light from the sky photo, as the game uses it (turned, capped and scaled as in
-  world/environment.ts), with every bounce: irradiance / pi, without the surface's own colour
+- sky: the light from the sky photo, as the game uses it (turned, capped, its sun and halo painted out and scaled as
+  in world/environment.ts: the sun is the game's sun alone), with every bounce: irradiance / pi, without the
+  surface's own colour
 - bounce: the game's sun, only what bounces off other surfaces (the game draws the sun's direct light)
 - sun: how much of the sun each point sees (soft edges, as the sun's disc and the texel blur it); the thin parts
   (trims, gutters, pipes, frames) cast no shadow here, too thin for the page's texels
@@ -214,6 +215,36 @@ mapping.vector_type = "POINT"
 mapping.inputs["Rotation"].default_value = (0.0, 0.0, -info["environmentTurn"])
 env = wn.new("ShaderNodeTexEnvironment")
 env.image = bpy.data.images.load(str(SKY))
+
+
+def paint_out_sun(img, inner=math.radians(7), outer=math.radians(12), ring=math.radians(4)):
+    """The sky photo's sun and its halo painted out, as world/environment.ts paintOutSun does for the game's sky light:
+    within `inner` of the brightest pixel the mean colour of a ring just outside `outer`, easing back into the photo
+    out to `outer`. Angles in the photo's own longitude and latitude, so its orientation doesn't matter."""
+    w, h = img.size
+    px = np.empty(w * h * 4, np.float32)
+    img.pixels.foreach_get(px)
+    px = px.reshape(h, w, 4)
+    lum = px[..., 0] * 0.2126 + px[..., 1] * 0.7152 + px[..., 2] * 0.0722
+    y, x = np.unravel_index(np.argmax(lum), lum.shape)
+    if lum[y, x] <= 100:
+        return False
+    lon = (np.arange(w) + 0.5) / w * 2 * math.pi
+    lat = (np.arange(h) + 0.5) / h * math.pi - math.pi / 2
+    clat, slat = np.cos(lat)[:, None], np.sin(lat)[:, None]
+    d = clat * math.cos(lat[y]) * np.cos(lon[None, :] - lon[x]) + slat * math.sin(lat[y])
+    band = (d < math.cos(outer)) & (d >= math.cos(outer + ring))
+    k = np.broadcast_to(clat, d.shape)[band]
+    mean = (px[..., :3][band] * k[:, None]).sum(0) / k.sum()
+    t = np.clip((d - math.cos(outer)) / (math.cos(inner) - math.cos(outer)), 0, 1)
+    t = (t * t * (3 - 2 * t))[..., None]
+    px[..., :3] = px[..., :3] + (mean - px[..., :3]) * t
+    img.pixels.foreach_set(px.ravel())
+    img.update()
+    return True
+
+
+print("sky photo's sun painted out" if paint_out_sun(env.image) else "sky photo without a sun", flush=True)
 cap = wn.new("ShaderNodeVectorMath")  # the game caps the sky's brightest pixels (world/environment.ts)
 cap.operation = "MINIMUM"
 cap.inputs[1].default_value = (60000.0, 60000.0, 60000.0)
@@ -385,5 +416,5 @@ bpy.ops.object.bake(type="EMIT", margin=0, use_clear=True)
 back()
 keep("cover", 1, np.uint8)
 
-(OUT / "bake_info.json").write_text(json.dumps({k: v for k, v in info.items() if k != "terrain"} | {"terrain": info["terrain"], "pages": [f"{m}_{p}" for m, p in pages]}), encoding="utf-8")
+(OUT / "bake_info.json").write_text(json.dumps({k: v for k, v in info.items() if k != "terrain"} | {"terrain": info["terrain"], "pages": [f"{m}_{p}" for m, p in pages], "sky": "sunless"}), encoding="utf-8")
 print(f"baked {len(pages)} pages in {time.time() - t1:.0f} s", flush=True)
