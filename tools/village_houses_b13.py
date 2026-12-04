@@ -309,6 +309,9 @@ def cart_shed():
         th = .15  # the wall's thickness: clear of the white shed's wall on the same line at the east end
         ai, bi = (a[0] - fx * th, a[1] - fd * th), (b[0] - fx * th, b[1] - fd * th)
         House.wall(h, bi, ai, wall_top(roofs, bi, ai), [], mesh="vh_brick", out=(-fx, -fd))  # unsnapped: off the outline
+        # The wall stops a player: the data's block is switched off (`blocksOff` below), so the bay stays open.
+        mid = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
+        h.block("nb_brown", [a, b, bi, ai], min(gy(*a), gy(*b)) - .1, min(R, max(roof.height(*p) for p in (a, b, mid))))
     # The concrete floor on the ground (it slopes with the lane), the posts and beams of dark red steel.
     concrete = "#6e6b66"
     h.poly("vh_stone", [(u, d, gy(u, d) + .04) for u, d in ring[::-1]], (0, 0, 1), concrete)
@@ -331,7 +334,7 @@ def cart_shed():
     zinc = "#8b8e90"
     y = E - k * .4 - .2
     h.gutter((u0 - .3, -.4, y), (u1 + .3, -.4, y), (0, -1, 0), zinc, down=[(u0 + .12, -.25, gy(u0 + .12, -.25))])
-    h.export()
+    h.export({"blocksOff": True})  # the data's closed block is neither drawn nor solid (web/src/world/villageHouses.ts)
 
 
 HOUSES = {"vh_cart_shed": cart_shed}

@@ -188,7 +188,7 @@ import { setWindowDetail, setWindowNight } from './world/windows';
 import { setRoofDetail } from './world/roofRelief';
 import { wet, WetMirror, wetOnModel } from './world/wetGround';
 import { glass as glassLook, GlassProbe, glassOnModel } from './world/glassLook';
-import { trackVillageHouse, VILLAGE_HOUSES } from './world/villageHouses';
+import { switchedOff, trackVillageHouse, VILLAGE_HOUSES } from './world/villageHouses';
 import { mood } from './world/mood';
 import { Uplights } from './world/uplights';
 import { ChurchLights } from './world/churchLights';
@@ -4842,7 +4842,8 @@ async function buildVillage(): Promise<void> {
   if (churchModel) churchLights.attach(churchModel, groundY, precompile); // its floodlights (world/churchLights.ts)
   // The end house's own walls, floors and doors take the place of its plain block once its inside has come (until then
   // the plain block stands, and its doors, windows and lawn are the shell's).
-  const villageBlocks = cafePrisms(churchPrisms(data.prisms ?? [], churchAccess), cafeAccess).filter((p) => (!endHouse?.replaces(p) || endHouse.standIn(p)) && !brickHouse?.replaces(p) && !keet?.replaces(p));
+  const off = switchedOff(models); // a model's open side: its data block not solid either (world/villageHouses.ts)
+  const villageBlocks = cafePrisms(churchPrisms(data.prisms ?? [], churchAccess), cafeAccess).filter((p) => (!endHouse?.replaces(p) || endHouse.standIn(p)) && !brickHouse?.replaces(p) && !keet?.replaces(p) && !off(p));
   const drawnBlocks = new Set([...(kept.prisms ?? []), ...churchAccess.prisms, ...cafeAccess.prisms]);
   const firstBlock = world.addPrisms(villageBlocks, (p) => !drawnBlocks.has(p)); // the rest: a model stands for it
   breakage.addBlocks(firstBlock, villageBlocks, kept.prisms ?? []); // its hedges and light fences break (those the tiles draw)
@@ -5030,7 +5031,7 @@ async function loadModel(url: string): Promise<THREE.Object3D> {
   scene.userData.landmark = root.userData.landmark;
   scene.userData.replaces = root.userData.replaces;
   scene.userData.clear = root.userData.clear; // open ground the village's trees give way on (clearOpenGround)
-  for (const k of ['trees', 'uplights', 'lantern', 'fencesGone']) scene.userData[k] = root.userData[k]; // its own trees and their lights (world/uplights.ts)
+  for (const k of ['trees', 'uplights', 'lantern', 'fencesGone', 'blocksOff']) scene.userData[k] = root.userData[k]; // its own trees and their lights (world/uplights.ts)
   // Blocks measured from the origin's ground (`blocksOnGround`: tools/sparrenhof.py) go up with it.
   const lift = root.userData.blocksOnGround ? scene.position.y : 0;
   scene.userData.blocks = ((root.userData.blocks as Prism[] | undefined) ?? []).map((p) => ({ ...p, y0: p.y0 + lift, y1: p.y1 + lift }));

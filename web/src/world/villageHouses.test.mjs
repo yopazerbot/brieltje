@@ -85,5 +85,7 @@ for (const [name] of VILLAGE_HOUSES) {
       assert.ok(b.p[0].length >= 3 && b.y1 > b.y0, `block ${JSON.stringify(b).slice(0, 80)}`);
       assert.equal(root.extras.blocksOnGround, true, 'its blocks are measured from the ground at its origin');
     }
+    // A model that switches its data block off (`blocksOff`: not solid either) has blocks of its own for its walls.
+    if (root.extras.blocksOff) assert.ok((root.extras.blocks ?? []).some((b) => b.y1 - b.y0 > 2 && b.m !== 'steel'), 'its data block is off: its own walls stop a player');
   });
 }
