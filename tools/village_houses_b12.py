@@ -331,6 +331,42 @@ def garden_farm():
     h.export()
 
 
+def garage_apron(h, ring, p, w, sill, run=3.0, rows=6, steps=3):
+    """A sloped apron of pavers before a garage door (on the outline's edge nearest p, w wide) whose sill stands over
+    falling ground: from the sill at the door down to the ground `run` m out, 30 cm wider than the door on each side,
+    its edges skirted into the ground; `steps` flat blocks under it to walk up on."""
+    i, s, _ = nearest_edge(ring, p)
+    a, b = ring[i], ring[(i + 1) % len(ring)]
+    t = Vector((b[0] - a[0], b[1] - a[1])).normalized()  # noqa: F405
+    n = Vector((t.y, -t.x))  # noqa: F405
+    c = Vector(a) + t * s  # noqa: F405
+    if inside(ring, tuple(c + n * .1)):  # noqa: F405
+        n = -n
+    c = c - n * .12  # from the door, set in its reveal
+    gy, half, cols = h.ground, w / 2 + .3, (-1, 0, 1)
+    far = {j: gy(*(c + n * run + t * (half * j))) + .03 for j in cols}
+
+    def pt(k, j):  # row k (0 at the door, `rows` at the far end) and column j across, on the slope or over the ground
+        q = c + n * (run * k / rows) + t * (half * j)
+        f = k / rows
+        return (q.x, q.y, max(sill + (far[j] - sill) * f, gy(q.x, q.y) + .03))
+
+    grid = {(k, j): pt(k, j) for k in range(rows + 1) for j in cols}
+    for k in range(rows):
+        for j0, j1 in ((-1, 0), (0, 1)):
+            h.poly("vh_paving", [grid[k, j0], grid[k + 1, j0], grid[k + 1, j1], grid[k, j1]], (0, 0, 1))
+    skirt = [([grid[k, -1] for k in range(rows + 1)], -t), ([grid[rows, j] for j in cols], n), ([grid[k, 1] for k in range(rows + 1)], t)]
+    for edge, out in skirt:
+        for q0, q1 in zip(edge, edge[1:]):
+            h.poly("vh_paving", [q0, (q0[0], q0[1], gy(q0[0], q0[1]) - .3), (q1[0], q1[1], gy(q1[0], q1[1]) - .3), q1], (out.x, out.y, 0))
+    for m in range(steps):  # each block's top at the slope's lowest over its stretch: a player walks up on them
+        k0, k1 = rows * m // steps, rows * (m + 1) // steps
+        top = min(grid[k, j][2] for k in (k0, k1) for j in cols)
+        corners = [grid[k0, -1], grid[k1, -1], grid[k1, 1], grid[k0, 1]]
+        h.block("concrete", [(q[0], q[1]) for q in corners], min(gy(q[0], q[1]) for q in corners) - .1, top)
+    print(f"{h.name}: garage apron, {sill - min(far.values()) + .03:.2f} m down over {run} m")
+
+
 # ======================================================================================================================
 # 51. x 345.0, z -795.0: a white rendered house of one storey and a half with a gable in the middle of its front over a
 # small balcony, a wooden veranda at one end, dark tiles and a chimney; in front of it toward the street a long garage,
@@ -340,6 +376,7 @@ def veranda_house():
         "vh_render": {"texture": "plaster", "tint": "#eeede8", "normalScale": .4},
         "vh_beige": {"texture": "plaster", "tint": "#cdbfa5", "normalScale": .45},
         "vh_roof": {"texture": "roof_tiles", "tint": "#3a3d43", "normalScale": .3},
+        "vh_paving": {"texture": "pavers", "tint": "#a29d94"},
         **MATS})
     h.replace_roof([370.11, -784.31])  # the shed's roof, against the garage's party wall: that model draws it
     # u along the house's front (toward the black house, +), d from that front back; the garage reaches toward the
@@ -399,6 +436,7 @@ def veranda_house():
     for u in (2.75, 4.6, 6.45):
         h.box("vh_frames_small", u - .06, u + .06, -3.36, 0, vy + .22, vy + .34, wood)
     h.box("vh_stone", 2.5, 6.72, -3.45, 0, vy + .34, vy + .42, "#4a4d50")
+    garage_apron(h, ring, (-10.3, -20.65), 2.6, g0 + .02)
     draw_roofs(h, roofs)  # noqa: F405
     for r, y in flats:
         flat_roof(h, r, y, "#d8d6d0")
