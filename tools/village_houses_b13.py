@@ -309,9 +309,16 @@ def cart_shed():
         th = .15  # the wall's thickness: clear of the white shed's wall on the same line at the east end
         ai, bi = (a[0] - fx * th, a[1] - fd * th), (b[0] - fx * th, b[1] - fd * th)
         House.wall(h, bi, ai, wall_top(roofs, bi, ai), [], mesh="vh_brick", out=(-fx, -fd))  # unsnapped: off the outline
-        # The wall stops a player: the data's block is switched off (`blocksOff` below), so the bay stays open.
-        mid = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
-        h.block("nb_brown", [a, b, bi, ai], min(gy(*a), gy(*b)) - .1, min(R, max(roof.height(*p) for p in (a, b, mid))))
+        # The wall stops a player: the data's block is switched off (`blocksOff` below), so the bay stays open. In
+        # pieces along it, each topped at the roof's lowest over that piece (a gable end's top slopes; nothing stands
+        # over the roof to stop a player walking on it).
+        n = 6
+        for j in range(n):
+            f0, f1 = j / n, (j + 1) / n
+            p0, p1 = (a[0] + (b[0] - a[0]) * f0, a[1] + (b[1] - a[1]) * f0), (a[0] + (b[0] - a[0]) * f1, a[1] + (b[1] - a[1]) * f1)
+            q0, q1 = (ai[0] + (bi[0] - ai[0]) * f0, ai[1] + (bi[1] - ai[1]) * f0), (ai[0] + (bi[0] - ai[0]) * f1, ai[1] + (bi[1] - ai[1]) * f1)
+            top = min(R, *(roof.height(*p) for p in (p0, p1, q0, q1)))
+            h.block("nb_brown", [p0, p1, q1, q0], min(gy(*p0), gy(*p1)) - .1, top)
     # The concrete floor on the ground (it slopes with the lane), the posts and beams of dark red steel.
     concrete = "#6e6b66"
     h.poly("vh_stone", [(u, d, gy(u, d) + .04) for u, d in ring[::-1]], (0, 0, 1), concrete)
