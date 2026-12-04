@@ -376,7 +376,7 @@ def veranda_house():
         "vh_render": {"texture": "plaster", "tint": "#eeede8", "normalScale": .4},
         "vh_beige": {"texture": "plaster", "tint": "#cdbfa5", "normalScale": .45},
         "vh_roof": {"texture": "roof_tiles", "tint": "#3a3d43", "normalScale": .3},
-        "vh_paving": {"texture": "pavers", "tint": "#a29d94"},
+        "vh_paving": {"texture": "pavers", "tint": "#85837d"},
         **MATS})
     h.replace_roof([370.11, -784.31])  # the shed's roof, against the garage's party wall: that model draws it
     # u along the house's front (toward the black house, +), d from that front back; the garage reaches toward the
