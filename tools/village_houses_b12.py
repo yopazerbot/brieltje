@@ -331,7 +331,7 @@ def garden_farm():
     h.export()
 
 
-def garage_apron(h, ring, p, w, sill, run=3.0, rows=6, steps=3):
+def garage_apron(h, ring, p, w, sill, run=1.5, rows=6, steps=6):
     """A sloped apron of pavers before a garage door (on the outline's edge nearest p, w wide) whose sill stands over
     falling ground: from the sill at the door down to the ground `run` m out, 30 cm wider than the door on each side,
     its edges skirted into the ground; `steps` flat blocks under it to walk up on."""
