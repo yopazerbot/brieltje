@@ -155,9 +155,11 @@ const LOOKS: Record<Mood, Look> = {
   // sun's, and made up by more moon or more fill, walls turned to the moon and the far houses came out a third to half
   // brighter than before and shadows faint (review, 3 Dec 2026). At 38 degrees against main's (the photo's sun, 48):
   // open ground 0.351 (0.372), the moon half of it (57 %), street walls x1.04, far houses x1.07, the main house's pale
-  // side x1.27, the square x1.01, roofs x0.98. Main lit the night from 48 degrees under the 17-degree moon, so this
-  // stands nearer the moon you see than it did. The ground's and the walls' far shadows are the dusk pictures' (`sunLow`
-  // 1), made for the moon's direction while no dusk is near (update: groundSun.dusk), so they agree with the maps'.
+  // side x1.27, roofs x0.98, the square's far-shadowed walls x1.04 on High and x0.96 on Low (world/wallSun.ts NIGHT_KEEP,
+  // 4 Dec 2026). Main lit the night from 48 degrees under the 17-degree moon, so this stands nearer the moon you see
+  // than it did. The ground's and the Blender-baked walls' far shadows are the low pictures (`sunLow` 1), made for the
+  // moon's direction while no dusk is near (update: groundSun.dusk), so they agree with the maps'. The generated houses'
+  // (world/wallSun.ts) keep dusk's pictures, read at NIGHT_KEEP by moonlight (`moon`).
   night: look('night', { skyGain: 1, sun: 0.55, hemi: 2.0, inside: 0.7, exposure: 2.0, fog: 0.003, horizonFade: 0.85, contrast: 0.8, bakeFill: 1.8, fill: 1.05, wet: 0, rain: 0, night: 1, overcast: 0, snow: 0, sunLow: 1, moon: 1 }, ['#a9bdff', '#3d4b6a', '#2e2e38', '#ffffff']),
   snow: look('overcast', { skyGain: 0.82, sun: 0, hemi: 1, inside: 0.85, exposure: 1.05, fog: 0.0065, horizonFade: 0.9, contrast: 0.55, wet: 0, rain: 0, night: 0, overcast: 1, snow: 1, sunLow: 0 }, ['#ffffff', '#dde3ec', '#9a9ca2', '#eef2f8']),
 };
@@ -587,6 +589,7 @@ export class Weather {
     this.sun.color.copy(l.sunColor);
     if (this.sunDir.lengthSq() > 0) this.sun.position.copy(this.sun.target.position).addScaledVector(this.sunDir, 60);
     groundSun.low = low; // the ground's baked shadows from noon's to dusk's as far (world/groundShade.ts)
+    groundSun.moon = moon; // the houses' far shadows weaker by night (world/wallSun.ts NIGHT_KEEP)
     // The light on open ground (outside: the hemisphere at 0.9 of its strength, the sky photo at 0.9 times `fill`; world/indoorLight.ts).
     const lum = (c: THREE.Color) => 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
     const fill = 0.9 * l.hemi * lum(l.hemiSky) + 0.9 * Math.PI * lightOut;

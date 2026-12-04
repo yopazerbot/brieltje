@@ -21,7 +21,7 @@ import './sunShadow'; // its patch of the light chunk first: this one changes a 
  * once over what stands solid (no tree crowns, trunks, hedge lumps or posts). Between the two, a crown lets some sun
  * through, as on the ground (world/groundShade.ts crownLight). The walls blend noon's into dusk's as far as the sun is
  * down, as the ground does; the night reads dusk's too (worked out once for dusk's sun; the night's moonlight stands
- * higher, world/weather.ts MOON_HEIGHT).
+ * higher, world/weather.ts MOON_HEIGHT), but only NIGHT_KEEP of it.
  *
  * The real-time maps win where they reach: the sun's shadow lookup (world/sunShadow.ts patchCascade) reads this in place
  * of "no shadow" beyond the maps, over the same hand-over band, so there is no border and no double shadow. Each
@@ -43,6 +43,15 @@ const BELOW = 12;
 const RANGE = 72;
 /** Flood passes a frame (three about a tenth of a millisecond on this PC's chip at 1024 texels) */
 const PASSES_PER_FRAME = 3;
+/**
+ * How much of the far shadow the night keeps (by the weather's `moon` blend, world/weather.ts). Dusk's 15-degree shadows
+ * under the 38-degree moon fall too long: the church square's far-shadowed walls came out at 0.86 (High) and 0.77
+ * (Low) of the night before the sun by the date (which read noon's pictures, made then for a 48-degree sun), and at
+ * 1.21 and 1.13 with none. Half kept: 1.04 and 0.96 (ten views, one pixel set and one session a preset, 4 Dec 2026;
+ * a quarter gave 1.13 and 1.05). Moonlight's far shadows are faint anyway; a picture made for the moon would keep 8 MB
+ * more an area.
+ */
+const NIGHT_KEEP = 0.5;
 /** Phones and tablets: pictures half as fine (as the ground's bakes there) */
 const PHONE = matchMedia('(pointer: coarse)').matches;
 
@@ -75,7 +84,7 @@ neutral.needsUpdate = true;
 /** Shared by every material that reads the picture: uniforms only, so nothing compiles again when it changes. */
 const U = {
   wsMap: { value: neutral as THREE.Texture },
-  /** The picture's area: centre x, z, half size; w 1 while one is read */
+  /** The picture's area: centre x, z, half size; w how strongly it is read (0: none; the night less) */
   wsArea: { value: new THREE.Vector4(0, 0, 1, 0) },
   /** Towards the sun along the ground (x, z), and the noon and dusk sun's rise per metre */
   wsRay: { value: new THREE.Vector4(1, 0, 1, 0.3) },
@@ -92,7 +101,7 @@ varying vec3 vWsPos;
 varying vec3 vWsNormal;
 /** The sun on this pixel from the houses' shadow heights (world/wallSun.ts): 1 in the sun, 0 in a solid's shadow. */
 float wallSun() {
-  if ( wsArea.w < 0.5 ) return 1.0;
+  if ( wsArea.w <= 0.0 ) return 1.0;
   vec3 wsN = normalize( vWsNormal ) * ( gl_FrontFacing ? 1.0 : -1.0 );
   vec3 wsQ = vWsPos + wsN * ${OUT.toFixed(2)};
   wsQ.xz += wsRay.xy * ${TOWARDS.toFixed(2)};
@@ -107,7 +116,7 @@ float wallSun() {
   float wsW = wsCode.w;
   float wsNoon = smoothstep( wsH.y - wsW, wsH.y + wsW, wsY.x ) * mix( ${CROWN.toFixed(2)}, 1.0, smoothstep( wsH.x - wsW, wsH.x + wsW, wsY.x ) );
   float wsDusk = wsCode.z > 0.0 ? smoothstep( wsH.w - wsW, wsH.w + wsW, wsY.y ) * mix( ${CROWN.toFixed(2)}, 1.0, smoothstep( wsH.z - wsW, wsH.z + wsW, wsY.y ) ) : 1.0;
-  return mix( 1.0, mix( wsNoon, wsDusk, wsCode.z ), wsIn );
+  return mix( 1.0, mix( wsNoon, wsDusk, wsCode.z ), wsIn * wsArea.w );
 }
 `;
 
@@ -231,6 +240,8 @@ class WallSun {
   private renderer: THREE.WebGLRenderer | null = null;
   private noon = new THREE.Vector3();
   private dusk = new THREE.Vector3();
+  /** How strongly the picture is read: 1, the night less (NIGHT_KEEP) */
+  private strength = 1;
   private heights: FullScreenQuad | null = null;
   private flood: FullScreenQuad | null = null;
   private encode: FullScreenQuad | null = null;
@@ -287,12 +298,15 @@ class WallSun {
 
   /**
    * Each frame (world/groundShade.ts follow): a few passes of an area being worked out, then which area is read and how
-   * far the sun is down (`low`, 0 noon to 1 dusk; `dusk`: towards dusk's sun, the same compass side as noon's).
+   * far the sun is down (`low`, 0 noon to 1 dusk; `dusk`: towards dusk's sun, the same compass side as noon's) and how
+   * far into the night's moonlight (`moon`, 0 to 1).
    */
-  follow(eye: THREE.Vector3, low: number, dusk: THREE.Vector3): void {
+  follow(eye: THREE.Vector3, low: number, dusk: THREE.Vector3, moon = 0): void {
     if (dusk.lengthSq() > 0) this.dusk.copy(dusk).normalize();
     this.work();
     U.wsCode.value.z = low;
+    this.strength = 1 - (1 - NIGHT_KEEP) * Math.min(Math.max(moon, 0), 1);
+    if (U.wsArea.value.w > 0) U.wsArea.value.w = this.strength;
     // The area whose edge is furthest from the eye, kept until another is clearly better (no flicking to and fro).
     let best = this.reading?.picture ? this.reading : null;
     const margin = (a: Area) => a.half - Math.max(Math.abs(eye.x - a.centre.x), Math.abs(eye.z - a.centre.y));
@@ -311,7 +325,7 @@ class WallSun {
       return;
     }
     U.wsMap.value = a.picture.texture;
-    U.wsArea.value.set(a.centre.x, a.centre.y, a.half, 1);
+    U.wsArea.value.set(a.centre.x, a.centre.y, a.half, this.strength);
     const across = Math.hypot(this.noon.x, this.noon.z) || 1;
     const tanNoon = this.noon.y / across;
     const tanDusk = this.dusk.y / (Math.hypot(this.dusk.x, this.dusk.z) || 1);
