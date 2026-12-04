@@ -117,7 +117,8 @@ export const VILLAGE_HOUSES: readonly (readonly [name: string, reach: number])[]
  * The data's wall blocks that a model switches off (its root's `blocksOff`: the cart shed, open along its side, in
  * tools/village_houses_b13.py): a block whose outline is the first ring of such a model's `replaces` is not solid
  * either (it is never drawn: main.ts withoutLandmarks), and the model's own `blocks` stand for its walls. Every other
- * model keeps its data block for walking into.
+ * model keeps its data block for walking into. The zombies' grid and the server still see the data block: a
+ * `blocksOff` model inside a Zombies place would give players a spot the zombies can't path into.
  */
 export function switchedOff(models: readonly THREE.Object3D[]): (block: { p: [number, number][][] }) => boolean {
   const rings = models.filter((m) => m.userData.blocksOff).map((m) => (m.userData.replaces as [number, number][][] | undefined)?.[0]).filter((r) => !!r);
