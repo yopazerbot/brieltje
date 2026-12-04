@@ -235,6 +235,7 @@ def flat_roof(h, ring, y, coping="#a5a29b", top="#3a3a3a"):
 def white_cube():
     h = House("vh_white_cube", [-113.36, -1043.05], ([-117.18, -1048.49], [-113.36, -1043.05]), 0, {
         "vh_render": {"texture": "plaster", "tint": "#f2f1ec", "normalScale": .35},
+        "vh_paving": {"texture": "pavers", "tint": "#85837d"},  # the street pavers' grey, as the veranda house's apron
         **MATS})
     Y = lambda y: y - h.ground0
     gy = h.ground
@@ -268,6 +269,8 @@ def white_cube():
     # The data draws a low fence 40 cm before the front, across the recess's door; the pictures show the drive's pavers
     # there and no fence: its posts and wire go (main.ts clearFences, as the cemetery's `fencesGone`).
     gone = [h.world(u, d) for u, d in ((-3.5, -.8), (2.1, -.8), (2.1, -.1), (-3.5, -.1))]
+    # In its place the drive's grey pavers, across the front from the wall (and the recess's door) to the pavement.
+    h.pave([(-3.32, -3.0), (3.32, -3.0), (3.32, 0.0), (-3.32, 0.0)])
     h.export({"fencesGone": [[[round(p.x, 3), round(p.y, 3)] for p in gone]]})
 
 
