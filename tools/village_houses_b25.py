@@ -216,11 +216,15 @@ def hip(u0, u1, d0, d1, E, k, ov=.35, **kw):
 # ======================================================================================================================
 # Helpers of this package.
 def flat_roof(h, ring, y, coping="#a5a29b", top="#3a3a3a"):
-    """A flat roof over a plan ring at height y: its top (vh_stone takes the snow) and a coping along every edge."""
+    """A flat roof over a plan ring at height y: its top (vh_stone takes the snow) and a coping along every edge, each
+    piece run on past both its corners by half its width, so no notch shows at an outside corner."""
     h.poly("vh_stone", [(u, d, y - .02) for u, d in ring], (0, 0, 1), top)
+    w = .28
     for a, b in zip(ring, ring[1:] + ring[:1]):
-        if math.dist(a, b) > .02:  # noqa: F405
-            h.seg("vh_stone", a, b, .28, y, y + .07, coping)
+        L = math.dist(a, b)  # noqa: F405
+        if L > .02:
+            t = ((b[0] - a[0]) / L * w / 2, (b[1] - a[1]) / L * w / 2)
+            h.seg("vh_stone", (a[0] - t[0], a[1] - t[1]), (b[0] + t[0], b[1] + t[1]), w, y, y + .07, coping)
 
 
 # ======================================================================================================================
