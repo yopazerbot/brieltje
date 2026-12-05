@@ -20,6 +20,12 @@ In team games, press V to mark your position for teammates for eight seconds; th
 
 The whole project was made with AI. Yoshi Parlevliet, a cybersecurity consultant rather than a game developer, directed development and used both [OpenAI Codex](https://openai.com/codex/) and [Claude Code](https://claude.com/claude-code) to build the game, the data tools and the Blender scripts. Every choice and the reason for it is in [DECISIONS.md](DECISIONS.md).
 
+## Recent updates — 5 December 2026
+
+- **Made to look good on a strong PC.** Phones and tablets keep a simple version on Low. Medium, High and Ultra may now ask for a good graphics card, and there the look comes first.
+- **Sun through the grass.** Look towards a low sun and the lawns glow yellow-green, as the leaves and reeds already did. Medium and up.
+- **Mist and sunbeams.** A thin mist lies low over the ground, thicker in the morning and evening and in grey weather. The sun throws soft beams past trees, roofs and the church tower. High and Ultra on a computer.
+
 ## Recent updates — 3 December 2026
 
 - **The sun by the date.** The sun stands as high as it does over Smetlede that day: low in December with long shadows, high in June. Sunny days get a sky photo for the season, and the night is lit from the moon's side, with clearer shadows.
@@ -276,7 +282,7 @@ Pick Together on the start screen: play as a guest with a name, or make an accou
 
 - **The game:** Three.js (WebGL) in TypeScript, built with Vite. A small Node server with WebSockets runs multiplayer, and the server checks every move, shot and trip. In Zombies it also runs the horde: a grid of the ground and the houses' floors, a distance field the zombies walk down, and every hit and swipe.
 - **The world's data:** Python and Blender scripts in [`tools/`](tools) turn the open data and our own measurements into `web/src/data/*.json` and `web/public/models/*.glb`. Private source files are not in this repository; what the game needs is already built.
-- **Performance:** the graphics chip is the limit, so most things are instanced, animated in shaders and hidden beyond a draw distance. On the development PC a frame takes about 10 to 15 ms at Medium.
+- **Performance:** on Low on a phone the graphics chip is the limit, so most things are instanced, animated in shaders and hidden beyond a draw distance. Medium, High and Ultra may ask for a strong PC and put the look first; their extra effects load only when those presets ask for them. On the development PC (RTX 5070) High and Ultra take about 4 ms of the graphics chip a frame at 1080p.
 - **Light and textures:** the building models of our own carry light baked in Blender's Cycles with the whole village round them, and wear (dirt, streaks, green). Textures are GPU-compressed (KTX2, Basis Universal), half size on phones.
 - **Security:** scrypt password hashes, `__Host-` cookies, same-origin checks, rate limits, and the server deciding every hit and trip. Cloudflare sits in front.
 - **More:** [docs/DETAILS.md](docs/DETAILS.md) (features in depth, hosting, rebuilding the data, the folders), [DECISIONS.md](DECISIONS.md) (every decision and why) and [PROGRESS.md](PROGRESS.md).
