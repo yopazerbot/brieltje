@@ -10,7 +10,7 @@
 //
 // Each agent picks its own debugging port (--port), as for the dev server (AGENTS.md, "One PC, shared").
 import { spawn } from 'node:child_process';
-import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -30,7 +30,26 @@ export function chromePath() {
  * `swiftshader`: software rendering (Apple-like half-float overflow, see AGENTS.md); otherwise the real graphics chip.
  * `downloads`: a folder where the page's downloads land.
  */
+/**
+ * Profiles that earlier runs left behind: `close` removes its profile on a timer, which never fires when the script
+ * ends right after it (most do), and a run stopped by a timeout never gets there. They held 253 GB on 5 Dec 2026.
+ * At each launch, any over 6 hours old goes (another agent's browser in use keeps its own; a locked one is skipped).
+ */
+function sweepProfiles() {
+  const cut = Date.now() - 6 * 3600 * 1000;
+  for (const d of readdirSync(tmpdir())) {
+    if (!d.startsWith('briel-cdp-')) continue;
+    const dir = join(tmpdir(), d);
+    try {
+      if (statSync(dir).mtimeMs < cut) rmSync(dir, { recursive: true, force: true });
+    } catch {
+      // in use, or gone already
+    }
+  }
+}
+
 export async function launch({ port = 9340, width = 1600, height = 900, swiftshader = false, extra = [], downloads } = {}) {
+  sweepProfiles();
   const profile = mkdtempSync(join(tmpdir(), 'briel-cdp-'));
   const gpu = swiftshader ? ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] : ['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist'];
   const args = [
