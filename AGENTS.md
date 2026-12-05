@@ -142,10 +142,12 @@ These come from CONTRIBUTING.md, plus a few that only agents need. A change that
 
 **Graphics.**
 
-- The graphics chip is the limit, and its cost follows the pixels it shades. Prefer textures, instancing and work on the CPU over heavy fragment shaders. Full-screen effects are for Medium and up.
-- No 32-bit float textures with linear filtering. Older iPads read them as black.
-- Keep everything that goes into half-float targets under 65504: HDR skies, lights, emissive values. An iPhone stores a larger value as infinity, and surfaces go black.
-- Phones and iPads must keep working: the touch controls, the layout and the frame rate.
+- Two versions of one game (Yoshi, 5 Dec 2026). Low on a phone or tablet is the simplified one. Medium, High and Ultra may ask for a strong PC or laptop with a good graphics chip, and there the look comes first.
+- On Low on a phone, the graphics chip is the limit, and its cost follows the pixels it shades. Prefer textures, instancing and work on the CPU over heavy fragment shaders. Full-screen effects stay off Low.
+- Code or a library that only Medium and up uses loads through a dynamic import, so a phone never downloads it.
+- No 32-bit float textures with linear filtering. Older iPads read them as black. This holds on every preset.
+- Keep everything that goes into half-float targets under 65504: HDR skies, lights, emissive values. An iPhone stores a larger value as infinity, and surfaces go black. This holds on every preset.
+- Low on a phone or iPad must keep working as it does: the touch controls, the layout and the frame rate. It must not get heavier.
 - A phone's browser ends a page that holds too much memory, however fast its chip is (an iPhone, 21 Nov 2026: no start at all). A phone or tablet on Auto stays on Low. Nothing new may allocate a higher preset's targets or textures on a phone.
 
 ## Checks before you hand back
@@ -161,7 +163,7 @@ On this PC as well:
 4. You tried the Low preset. If players see the change, you also tried a phone (touch emulation).
 5. A change to multiplayer was tested with a local server on your own port and two clients.
 6. For "black on iPhone or Mac" bugs, run Chromium with SwiftShader (`--use-angle=swiftshader --enable-unsafe-swiftshader`). It stores half-float overflow as infinity, as Apple's chips do.
-7. A change that adds geometry, textures, render targets or pictures made on the CPU: compare a phone start before and after with `node tools/dev/startmem.mjs --phone --quality low` (`--compare` fails above 40 MB of growth). Give the numbers. Growth needs a reason in your report.
+7. A change that adds geometry, textures, render targets or pictures made on the CPU: compare a phone start before and after with `node tools/dev/startmem.mjs --phone --quality low` (`--compare` fails above 40 MB of growth). Give the numbers. Growth needs a reason in your report. This check guards Low on a phone; a higher preset on a PC may grow, with the growth named in your report.
 
 A cloud worker that can't run 3 to 7 says so in its pull request.
 
