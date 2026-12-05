@@ -6,6 +6,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js';
 import { gradedOutput } from './grade';
 import { BloomPass } from './bloom';
+import { VolumeLightPass } from './volumeLightPass';
 import { aoReach } from './aoReach';
 import { AimAssist } from './controls/aimAssist';
 import { NO_INPUT } from './controls/input';
@@ -692,6 +693,8 @@ ao.setGBuffer(target.depthTexture!);
 // (src/aoOpaque.ts). The scene is drawn into the composer's read buffer, which alternates between its two targets.
 const aoOpaque = aoOnOpaque(scene, camera, ao, () => [composer.readBuffer, composer.writeBuffer]);
 composer.addPass(ao);
+const volumeLight = new VolumeLightPass(scene, camera, sun); // mist and sun shafts, High and Ultra (src/volumeLight.ts)
+composer.addPass(volumeLight);
 const bloom = new BloomPass(); // the glow round bright light, Medium and up (src/bloom.ts)
 composer.addPass(bloom);
 composer.addPass(gradedOutput(bloom.output));
@@ -766,6 +769,7 @@ function applyQuality(q: Quality): void {
   sunShadow.setup(preset.shadowReach, preset.shadowMap, phone ? 0 : preset.shadowFar, preset.shadowFarMap, preset.shadowFarEvery); // no far map on phones
   placeShadow();
   bloom.setDivisor(preset.bloom);
+  volumeLight.setQuality(q, phone);
   setAnisotropy(preset.anisotropy);
   setBakeDetail(q !== 'low'); // the baked wear's fine pattern (world/bakedLight.ts)
   weather.setQuality(q, phone); // how many streaks of rain
@@ -5344,7 +5348,7 @@ if (import.meta.env.DEV) {
         for (let i = 0; i < Math.max(1, Math.round(seconds * 60)); i++) player.update(1 / 60, { ...idle, ...partial }, camera);
         return { x: +player.x.toFixed(3), z: +player.z.toFixed(3), feet: +player.feet.toFixed(3), flying: player.flying };
       },
-      three: { renderer, scene, sun, ao, aoOpaque, composer, environmentReady, applyQuality, autoDetect, quality: () => quality, groundShade, weather, sunShadow, bloom, presets: PRESETS, holdQuality: (on: boolean) => (qualityHeld = on), glassProbe },
+      three: { renderer, scene, sun, ao, aoOpaque, volumeLight, composer, environmentReady, applyQuality, autoDetect, quality: () => quality, groundShade, weather, sunShadow, bloom, presets: PRESETS, holdQuality: (on: boolean) => (qualityHeld = on), glassProbe },
       /** The weather's cycle moved on by this many seconds, on this page only (world/weather.ts forward), and where it is. */
       weatherAhead: (seconds: number) => weather.forward(seconds),
       weatherState: () => weather.state(),
