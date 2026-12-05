@@ -52,6 +52,14 @@ const NEAR_TILE = 22;
 /** Patches in their square at most (Ultra): the far ones, then the near ones; thinned with distance. */
 const FAR_COUNT = 26000;
 const NEAR_COUNT = 12000;
+/**
+ * Ultra only: a ring of patches beyond the far ones, from where they fade out to RING_REACH metres, over a square of
+ * RING_TILE (more than twice its reach), RING_COUNT patches in it at most. Big games draw grass far further on their
+ * top setting (sparser and wider with distance); from 30 m on, the meadows were a flat carpet.
+ */
+const RING_TILE = 128;
+const RING_COUNT = 60000;
+const RING_REACH = 60;
 /** The old grass (?oldgrass): tufts in the square at most, and the blades of one tuft. */
 const COUNT = 62000;
 const BLADES = 7;
@@ -59,6 +67,7 @@ const BLADES = 7;
 const LEAVES = 40000;
 /** Metres the eye may move before the images are drawn again; they reach this much further than the tufts. */
 const STEP = 7;
+/** The images' side in pixels; Ultra twice that (its ring makes the area wider: about the same metres a pixel). */
 const SIZE = 512;
 const LAYER_GRASS = 29;
 const LAYER_COVER = 30;
@@ -162,6 +171,9 @@ export class GrassTufts {
   /** The far patches (or the old tufts under ?oldgrass), and the near patches (none under ?oldgrass). */
   private mesh: THREE.Mesh;
   private near: THREE.Mesh | null = null;
+  /** Ultra's ring of patches beyond the far ones (none under ?oldgrass). */
+  private ring: THREE.Mesh | null = null;
+  private makeRing: (() => THREE.Mesh) | null = null;
   private leaves: THREE.Mesh;
   private heights = new THREE.WebGLRenderTarget(SIZE, SIZE, { type: THREE.HalfFloatType, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false, depthBuffer: true });
   private cover = new THREE.WebGLRenderTarget(SIZE, SIZE, { minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false, depthBuffer: true });
@@ -169,10 +181,15 @@ export class GrassTufts {
   /** The images' centre x, z and half size; the height their heights are counted from. */
   private area = { value: new THREE.Vector3(0, 0, 1) };
   private base = { value: 0 };
+  private size = { value: SIZE };
   private reach = { value: 0 };
   private nearReach = { value: 0 };
   private tile = { value: TILE };
   private nearTile = { value: NEAR_TILE };
+  private ringTile = { value: RING_TILE };
+  private ringReach = { value: 0 };
+  /** Where the ring's patches start: they grow in as the far ones fade out (their reach). */
+  private ringInner = { value: 0 };
   private snow = { value: 0 };
   private drawnAt = new THREE.Vector3(Infinity, 0, 0);
   private drawnWhen = 0;
@@ -187,7 +204,7 @@ export class GrassTufts {
    * the world that stands still (the house, the tiles): what of them lies on the ground keeps the tufts off.
    */
   constructor(shade: GroundShadeUniforms, private grass: THREE.Material, private fixed: () => THREE.Object3D[]) {
-const scattered = (one: THREE.BufferGeometry, count: number, kind: 'tuft' | 'leaf', seed: number, tile = this.tile, reach = this.reach): THREE.Mesh => {
+const scattered = (one: THREE.BufferGeometry, count: number, kind: 'tuft' | 'leaf', seed: number, tile = this.tile, reach = this.reach, inner = { value: 0 }): THREE.Mesh => {
       const g = new THREE.InstancedBufferGeometry();
       g.setAttribute('position', one.getAttribute('position'));
       g.setAttribute('color', one.getAttribute('color'));
@@ -203,7 +220,7 @@ const scattered = (one: THREE.BufferGeometry, count: number, kind: 'tuft' | 'lea
       g.setAttribute('gtPlace', new THREE.InstancedBufferAttribute(place, 4));
       g.setAttribute('gtMake', new THREE.InstancedBufferAttribute(make, 4));
       g.instanceCount = count;
-      const mesh = new THREE.Mesh(g, this.material(shade, kind, tile, reach));
+      const mesh = new THREE.Mesh(g, this.material(shade, kind, tile, reach, inner));
       mesh.frustumCulled = false; // placed round the eye in the vertex shader
       mesh.userData.ignoreRay = true;
       mesh.userData.noAO = true;
@@ -216,6 +233,12 @@ const scattered = (one: THREE.BufferGeometry, count: number, kind: 'tuft' | 'lea
     else {
       this.mesh = scattered(patch(16, 0.7, 7), FAR_COUNT, 'tuft', 99);
       this.near = scattered(patch(40, 0.5, 31), NEAR_COUNT, 'tuft', 577, this.nearTile, this.nearReach);
+      // Made the first time Ultra is chosen (setQuality): a phone, which never gets Ultra, never holds it.
+      this.makeRing = () => {
+        const ring = scattered(patch(16, 0.7, 7), RING_COUNT, 'tuft', 2027, this.ringTile, this.ringReach, this.ringInner);
+        ring.name = 'grassRing'; // tools/dev: switched in one page for A/B
+        return ring;
+      };
     }
     this.leaves = scattered(leaf(), LEAVES, 'leaf', 4242);
     reflectionSkips.objects.add(this.group);
@@ -245,16 +268,17 @@ const scattered = (one: THREE.BufferGeometry, count: number, kind: 'tuft' | 'lea
     // kind * 8 + hue, in a signed byte); or a rough plot, where blades grow (the cover crops' 8, its own number over
     // 0.88); none on the rest (their `row` reads 0).
     this.coverPass = new THREE.ShaderMaterial({
-      uniforms: { gtArea: this.area, gtBase: this.base, gtHeights: { value: this.heights.texture } },
+      uniforms: { gtArea: this.area, gtBase: this.base, gtSize: this.size, gtHeights: { value: this.heights.texture } },
       vertexShader: head
         .replace('varying float vY;', 'varying float vY;\n      attribute vec4 row;\n      varying float vWood;')
         .replace('vY = w.y - gtBase;', 'vY = w.y - gtBase;\n        vWood = row.z * 127.0 > 71.5 ? 1.0 : row.z * 127.0 > 63.5 && row.w * 127.0 > 111.5 ? 0.5 : 0.0;'),
       fragmentShader: /* glsl */ `
         uniform sampler2D gtHeights;
+        uniform float gtSize;
         varying float vY;
         varying float vWood;
         void main() {
-          float over = vY - texture2D(gtHeights, gl_FragCoord.xy / ${SIZE}.0).r;
+          float over = vY - texture2D(gtHeights, gl_FragCoord.xy / gtSize).r;
           if (over > 0.5 || over < -0.5) discard;
           // Covered, how high over the relief (the highest of what lies there is kept: the depth test), and whether
           // it is the woods' floor (1) or a rough plot (0.5).
@@ -266,13 +290,14 @@ const scattered = (one: THREE.BufferGeometry, count: number, kind: 'tuft' | 'lea
     // The ponds' and ditches' water covers the ground under it however deep (no blade under the water), and the wet
     // mud up to some 15 cm over it in part (the blades thin out there). Its sheet runs on under a bank: none there.
     this.waterPass = new THREE.ShaderMaterial({
-      uniforms: { gtArea: this.area, gtBase: this.base, gtHeights: { value: this.heights.texture } },
+      uniforms: { gtArea: this.area, gtBase: this.base, gtSize: this.size, gtHeights: { value: this.heights.texture } },
       vertexShader: head,
       fragmentShader: /* glsl */ `
         uniform sampler2D gtHeights;
+        uniform float gtSize;
         varying float vY;
         void main() {
-          float over = vY - texture2D(gtHeights, gl_FragCoord.xy / ${SIZE}.0).r;
+          float over = vY - texture2D(gtHeights, gl_FragCoord.xy / gtSize).r;
           if (over < -0.15) discard;
           gl_FragColor = vec4(smoothstep(-0.15, 0.0, over), clamp(over, -0.5, 0.5) + 0.5, 0.0, 1.0);
         }`,
@@ -281,7 +306,7 @@ const scattered = (one: THREE.BufferGeometry, count: number, kind: 'tuft' | 'lea
     this.camera.up.set(0, 0, -1);
   }
 
-  private material(shade: GroundShadeUniforms, kind: 'tuft' | 'leaf', tile: { value: number }, reach: { value: number }): THREE.MeshStandardMaterial {
+  private material(shade: GroundShadeUniforms, kind: 'tuft' | 'leaf', tile: { value: number }, reach: { value: number }, inner: { value: number }): THREE.MeshStandardMaterial {
     const tufts = kind === 'tuft';
     const blades = tufts && !OLD;
     const { centre, u, w, rail } = FC;
@@ -293,7 +318,7 @@ const scattered = (one: THREE.BufferGeometry, count: number, kind: 'tuft' | 'lea
     const m = new THREE.MeshStandardMaterial({ color: tufts ? lawn : new THREE.Color(1, 1, 1), vertexColors: true, roughness: 1, side: THREE.DoubleSide });
     m.onBeforeCompile = (shader) => {
       Object.assign(shader.uniforms, {
-        grassWinter, gtBack: grassBacklight, gtArea: this.area, gtBase: this.base, gtReach: reach, gtTile: tile, gtSnow: this.snow,
+        grassWinter, gtBack: grassBacklight, gtArea: this.area, gtBase: this.base, gtReach: reach, gtInner: inner, gtTile: tile, gtSnow: this.snow,
         gtPitch: { value: new THREE.Vector2(centre[0], centre[1]) }, gtPitchU: { value: new THREE.Vector2(u[0], u[1]) },
         gtPitchW: { value: new THREE.Vector2(w[0], w[1]) }, gtRail: { value: new THREE.Vector4(rail.u0, rail.u1, rail.w0, rail.w1) },
         gtHeights: { value: this.heights.texture }, gtCover: { value: this.cover.texture },
@@ -311,6 +336,7 @@ const scattered = (one: THREE.BufferGeometry, count: number, kind: 'tuft' | 'lea
           uniform vec3 gtArea;
           uniform float gtBase;
           uniform float gtReach;
+          uniform float gtInner;
           uniform float gtTile;
           uniform float gtSnow;
           uniform vec2 gtPitch;
@@ -400,6 +426,7 @@ ${blades ? `          // A rough plot (world/fields.ts: half green, no crop decl
           float gtShow = max(1.0 - smoothstep(0.3, 0.75, gtCovered), gtRough) * step(0.9, gtGround.a)
             * step(max(abs(gtUv.x - 0.5), abs(gtUv.y - 0.5)), 0.49)
             * smoothstep(gtReach, gtReach * 0.6, gtFar)
+            * (gtInner > 0.0 ? smoothstep(gtInner * 0.6, gtInner, gtFar) : 1.0) // Ultra's ring: in as the far ones go
             * step(gtPlace.w, mix(1.0, 0.3, smoothstep(gtReach * 0.25, gtReach * 0.9, gtFar)))
             * step(fract(gtPlace.w * 7.31), mix(0.6, 1.0, gtSky))
             * (1.0 - smoothstep(-0.25, 0.25, gtInPitch))
@@ -520,8 +547,18 @@ ${blades ? `          // A rough plot (world/fields.ts: half green, no crop decl
     // The places are scattered evenly: the first so many of them are a thinner lawn.
     (this.mesh.geometry as THREE.InstancedBufferGeometry).instanceCount = OLD ? pick(26000, 46000, COUNT) : pick(12000, 18000, FAR_COUNT);
     if (this.near) (this.near.geometry as THREE.InstancedBufferGeometry).instanceCount = pick(5000, 9000, NEAR_COUNT);
+    if (on && quality === 'ultra' && !this.ring && this.makeRing) this.ring = this.makeRing();
+    this.ringReach.value = quality === 'ultra' ? RING_REACH : 0;
+    this.ringInner.value = this.reach.value;
     this.mesh.visible = on;
     if (this.near) this.near.visible = on;
+    if (this.ring) this.ring.visible = on && quality === 'ultra';
+    const size = on && quality === 'ultra' && this.ring ? SIZE * 2 : SIZE;
+    if (size !== this.size.value) {
+      this.size.value = size;
+      this.heights.setSize(size, size);
+      this.cover.setSize(size, size);
+    }
     this.leaves.visible = on;
     (this.leaves.geometry as THREE.InstancedBufferGeometry).instanceCount = quality === 'medium' ? 20000 : LEAVES;
     this.drawnAt.set(Infinity, 0, 0);
@@ -542,9 +579,9 @@ ${blades ? `          // A rough plot (world/fields.ts: half green, no crop decl
     this.waited = false;
     this.drawnAt.copy(eye);
     this.drawnWhen = now;
-    const half = this.reach.value + STEP + 3;
+    const half = Math.max(this.reach.value, this.ringReach.value) + STEP + 3;
     // On whole texels, so the images don't shift under the tufts from one drawing to the next.
-    const texel = (2 * half) / SIZE;
+    const texel = (2 * half) / this.size.value;
     const cx = Math.round(eye.x / texel) * texel;
     const cz = Math.round(eye.z / texel) * texel;
     this.area.value.set(cx, cz, half);
@@ -577,8 +614,10 @@ ${blades ? `          // A rough plot (world/fields.ts: half green, no crop decl
     const background = scene.background;
     const override = scene.overrideMaterial;
     const shown = this.mesh.visible;
+    const ringShown = !!this.ring?.visible;
     this.mesh.visible = this.leaves.visible = false;
     if (this.near) this.near.visible = false;
+    if (this.ring) this.ring.visible = false;
     renderer.shadowMap.autoUpdate = false;
     renderer.autoClear = true;
     scene.background = null;
@@ -608,5 +647,6 @@ ${blades ? `          // A rough plot (world/fields.ts: half green, no crop decl
     renderer.setRenderTarget(target);
     this.mesh.visible = this.leaves.visible = shown;
     if (this.near) this.near.visible = shown;
+    if (this.ring) this.ring.visible = ringShown;
   }
 }
