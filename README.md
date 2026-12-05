@@ -24,6 +24,7 @@ The whole project was made with AI. Yoshi Parlevliet, a cybersecurity consultant
 
 - **Made to look good on a strong PC.** Phones and tablets keep a simple version on Low. Medium, High and Ultra may now ask for a good graphics card, and there the look comes first.
 - **Sun through the grass.** Look towards a low sun and the lawns glow yellow-green, as the leaves and reeds already did. Medium and up.
+- **Grass to the horizon on Ultra.** The meadows have blades out to 60 metres instead of 32.
 - **Mist and sunbeams.** A thin mist lies low over the ground, thicker in the morning and evening and in grey weather. The sun throws soft beams past trees, roofs and the church tower. High and Ultra on a computer.
 
 ## Recent updates — 3 December 2026
