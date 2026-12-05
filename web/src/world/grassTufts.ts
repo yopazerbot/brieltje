@@ -7,6 +7,9 @@ import { WASH_GLSL, washUniforms } from './washShader';
 import type { GroundShadeUniforms } from './undergrowth';
 import { SPRUCE_WOOD } from './cardTrees';
 import { grassWinter } from './groundShade';
+
+/** How much the low sun shines through the blades from behind (the material's backlight); 0 for none. */
+export const grassBacklight = { value: 4 };
 import FC from '../../shared/football.json';
 
 /**
@@ -290,7 +293,7 @@ const scattered = (one: THREE.BufferGeometry, count: number, kind: 'tuft' | 'lea
     const m = new THREE.MeshStandardMaterial({ color: tufts ? lawn : new THREE.Color(1, 1, 1), vertexColors: true, roughness: 1, side: THREE.DoubleSide });
     m.onBeforeCompile = (shader) => {
       Object.assign(shader.uniforms, {
-        grassWinter, gtArea: this.area, gtBase: this.base, gtReach: reach, gtTile: tile, gtSnow: this.snow,
+        grassWinter, gtBack: grassBacklight, gtArea: this.area, gtBase: this.base, gtReach: reach, gtTile: tile, gtSnow: this.snow,
         gtPitch: { value: new THREE.Vector2(centre[0], centre[1]) }, gtPitchU: { value: new THREE.Vector2(u[0], u[1]) },
         gtPitchW: { value: new THREE.Vector2(w[0], w[1]) }, gtRail: { value: new THREE.Vector4(rail.u0, rail.u1, rail.w0, rail.w1) },
         gtHeights: { value: this.heights.texture }, gtCover: { value: this.cover.texture },
@@ -478,17 +481,32 @@ ${blades ? `          // A rough plot (world/fields.ts: half green, no crop decl
           vGtTint *= 0.8 + 0.4 * gtMake.z;`}`,
         );
       shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', '#include <common>\nvarying vec2 vGtLight;\nvarying vec3 vGtTint;\nuniform float grassWinter;')
+        .replace('#include <common>', '#include <common>\nvarying vec2 vGtLight;\nvarying vec3 vGtTint;\nuniform float grassWinter;\nuniform float gtBack;')
         // The blades take the grass's winter as the ground does (world/groundShade.ts grassWinter); the fallen leaves not.
         .replace('#include <color_fragment>', `#include <color_fragment>\ndiffuseColor.rgb *= vGtTint;${tufts ? '\ndiffuseColor.rgb *= mix(vec3(1.0), vec3(0.84, 0.83, 0.72), grassWinter);' : ''}`)
         .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n#ifdef DOUBLE_SIDED\nnormal *= faceDirection;\n#endif')
         .replace(
           '#include <lights_fragment_end>',
           `#include <lights_fragment_end>
+          ${blades ? `// The sun through the blades from behind (as the leaves, world/leaves.ts leafLight): looking towards a
+          // low sun the lawn glows yellow-green, as thin grass does against the light. The blades' normal is the
+          // ground's, so the glow follows the eye's line against the sun instead. Where the ground's bake has the
+          // foot in shadow (vGtLight.x) there is none.
+          #if NUM_DIR_LIGHTS > 0
+          {
+            vec3 gtToEye = normalize(vViewPosition);
+            for (int i = 0; i < NUM_DIR_LIGHTS; i++) {
+              float gtSee = max(0.0, dot(gtToEye, -directionalLights[i].direction));
+              reflectedLight.directDiffuse += gtSee * gtSee * gtSee * gtBack * directionalLights[i].color
+                * BRDF_Lambert(material.diffuseContribution) * vec3(1.25, 1.3, 0.55);
+            }
+          }
+          #endif` : ''}
           reflectedLight.directDiffuse *= vGtLight.x;
           reflectedLight.indirectDiffuse *= vGtLight.y;`,
         );
     };
+    m.userData.grassBacklight = grassBacklight; // tools/dev: switch the backlight in one page
     m.customProgramCacheKey = () => `grassTufts|${kind}|${OLD}`;
     return m;
   }
