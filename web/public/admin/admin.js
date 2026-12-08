@@ -692,12 +692,11 @@
     if (night.event) {
       const e = night.event;
       const all = night.entries;
-      const players = all.reduce((a, x) => a + (x.players || 0), 0);
-      const watchers = all.reduce((a, x) => a + (x.watchers || 0), 0);
-      parts.push(`${count(all.length, 'registration')}: ${count(players, 'player')}, ${count(watchers, 'spectator')}`);
+      const pcs = (n) => all.filter((x) => x.part === n && x.status === 'confirmed' && x.role === 'player').length;
+      parts.push(`${count(all.length, 'registration')}: ${fmt(pcs(1))} PCs confirmed in part 1, ${fmt(pcs(2))} in part 2`);
       parts.push(e.open === false ? 'Sign-ups closed' : 'Sign-ups open');
       const time = (v) => (/^\d{2}:\d{2}$/.test(v || '') ? v : '');
-      const when = [/^\d{4}-\d{2}-\d{2}$/.test(e.date || '') ? dayLong(e.date) : '', time(e.from) && time(e.until) ? `${e.from}–${e.until}` : time(e.from)].filter(Boolean).join(', ');
+      const when = [/^\d{4}-\d{2}-\d{2}$/.test(e.date || '') ? dayLong(e.date) : '', time(e.doors) ? `doors ${e.doors}` : ''].filter(Boolean).join(', ');
       if (when) parts.push(when);
       if (e.place) parts.push(String(e.place));
     }
@@ -877,7 +876,11 @@
   $('search').addEventListener('input', draw);
   $('filter').addEventListener('change', draw);
 
-  // ---- the game night
+  // ---- the game night (server/gamenight.mjs): the night's details, then the registrations. Each one is
+  // received until the organiser confirms it, puts it on the waiting list or declines it; "Send mails"
+  // then mails everyone whose status changed, and three days before, the reminder asks the confirmed of a part.
+  const GN_STATUS = { received: 'Received', confirmed: 'Confirmed', waitlist: 'Waiting list', declined: 'Declined', cancelled: 'Cancelled' };
+  const picked = new Set(); // ticked rows, by id
   /** The registrations, and the night's details into the form unless `form` is false (they are being typed). */
   async function loadGamenight(form = true) {
     const r = await fetch('/api/admin/gamenight').catch(() => null);
@@ -890,14 +893,20 @@
     const e = night.event ?? {};
     $('gn-place').value = e.place || '';
     $('gn-date').value = e.date || '';
-    $('gn-from').value = e.from || '';
-    $('gn-until').value = e.until || '';
+    $('gn-doors').value = e.doors || '';
+    for (const n of [1, 2]) {
+      const p = e.parts?.[n - 1] ?? {};
+      $(`gn-from${n}`).value = p.from || '';
+      $(`gn-until${n}`).value = p.until || '';
+      $(`gn-pcs${n}`).value = p.pcs ? String(p.pcs) : '';
+    }
     $('gn-open').checked = e.open !== false;
   }
   $('gn-form').addEventListener('submit', async (ev) => {
     ev.preventDefault();
     $('gn-save').disabled = true;
-    const r = await post('/api/admin/gamenight/event', { place: $('gn-place').value.trim(), date: $('gn-date').value, from: $('gn-from').value, until: $('gn-until').value, open: $('gn-open').checked }).catch(() => null);
+    const parts = [1, 2].map((n) => ({ from: $(`gn-from${n}`).value, until: $(`gn-until${n}`).value, pcs: Math.max(0, Math.min(999, Math.round(Number($(`gn-pcs${n}`).value) || 0))) }));
+    const r = await post('/api/admin/gamenight/event', { place: $('gn-place').value.trim(), date: $('gn-date').value, doors: $('gn-doors').value, parts, open: $('gn-open').checked }).catch(() => null);
     $('gn-save').disabled = false;
     if (r?.ok) {
       night.event = await r.json();
@@ -908,40 +917,78 @@
   });
   const gnShown = () => {
     const q = $('gn-search').value.trim().toLowerCase();
-    return night.entries.filter((e) => !q || [e.firstName, e.lastName, e.email, e.address, e.wishes].some((v) => (v || '').toLowerCase().includes(q)));
+    const part = $('gn-part').value;
+    const status = $('gn-status').value;
+    return night.entries.filter((e) => (!q || [e.firstName, e.lastName, e.email].some((v) => (v || '').toLowerCase().includes(q)))
+      && (!part || String(e.part) === part) && (!status || e.status === status));
   };
+  /** Mails "Send mails" would send now: a status that gets a mail and changed since the last one. */
+  const gnDue = () => night.entries.filter((e) => e.part && ['confirmed', 'waitlist', 'declined'].includes(e.status) && e.mailed !== e.status);
   function drawGamenight() {
     const all = night.entries;
-    const players = all.reduce((a, e) => a + e.players, 0);
-    const watchers = all.reduce((a, e) => a + e.watchers, 0);
-    const kpis = [
-      ['Registrations', fmt(all.length)],
-      ['Players: laptops or PCs needed', fmt(players)],
-      ['Spectators', fmt(watchers)],
-      ['People in all', fmt(players + watchers)],
-    ];
-    $('gn-kpis').replaceChildren(...kpis.map(([label, value]) => {
+    for (const id of [...picked]) if (!all.some((e) => e.id === id)) picked.delete(id);
+    // Per part: the PCs confirmed against the PCs there are, what still waits for a decision, the waiting list.
+    const kpis = [1, 2].map((n) => {
+      const of = all.filter((e) => e.part === n);
+      const pcs = night.event?.parts?.[n - 1]?.pcs || 0;
+      const players = (s) => of.filter((e) => e.status === s && e.role === 'player').length;
+      const watchers = of.filter((e) => e.status === 'confirmed' && e.role === 'watcher').length;
+      return [`Part ${n}: PCs confirmed`, `${fmt(players('confirmed'))}${pcs ? ` / ${fmt(pcs)}` : ''}`,
+        `${fmt(of.filter((e) => e.status === 'received').length)} to decide, ${fmt(of.filter((e) => e.status === 'waitlist').length)} on the waiting list, ${count(watchers, 'spectator')} confirmed, ${fmt(of.filter((e) => e.reply === 'yes').length)} said they're coming`];
+    });
+    kpis.push(['Registrations', fmt(all.length), all.some((e) => !e.part) ? `${fmt(all.filter((e) => !e.part).length)} from before the two parts` : '']);
+    $('gn-kpis').replaceChildren(...kpis.map(([label, value, note]) => {
       const s = el('div', 'stat');
       s.append(el('b', '', value), el('span', 'muted small', label));
+      if (note) s.append(el('span', 'muted small gn-note', note));
       return s;
     }));
     const open = night.event?.open !== false;
     $('gn-state').textContent = open ? 'Open' : 'Closed';
     $('gn-state').classList.toggle('closed', !open);
+    const due = gnDue().length;
+    $('gn-mail-state').textContent = night.mail
+      ? `Mail is set up (Resend). ${due ? `${count(due, 'mail')} to send: everyone whose status changed since their last mail.` : 'No mails to send.'}`
+      : 'Mail is not set up: add RESEND_API_KEY (and MAIL_FROM, on a domain verified in Resend) to the Railway variables.';
+    $('gn-send').disabled = !night.mail || !due;
+    $('gn-send').textContent = due ? `Send mails (${due})` : 'Send mails';
+    for (const b of document.querySelectorAll('[data-remind]')) b.disabled = !night.mail;
+    $('gn-picked').textContent = picked.size ? `${count(picked.size, 'row')} ticked:` : 'Tick rows, then:';
+    for (const b of document.querySelectorAll('.gn-bulk [data-set]')) b.disabled = !picked.size;
     drawNight();
     $('gn-empty').hidden = all.length > 0;
     $('gn-clear').hidden = !all.length;
+    const shown = gnShown();
+    $('gn-all').checked = shown.length > 0 && shown.every((e) => picked.has(e.id));
     $('gn-rows').dataset.total = String(all.length);
-    $('gn-rows').replaceChildren(...gnShown().map((e) => {
+    $('gn-rows').replaceChildren(...shown.map((e) => {
       const tr = el('tr');
+      const tick = el('input');
+      tick.type = 'checkbox';
+      tick.checked = picked.has(e.id);
+      tick.setAttribute('aria-label', `Tick ${e.firstName} ${e.lastName}`);
+      tick.addEventListener('change', () => {
+        if (tick.checked) picked.add(e.id);
+        else picked.delete(e.id);
+        drawGamenight();
+      });
+      const tickTd = el('td');
+      tickTd.append(tick);
       const mail = el('a', '', e.email);
       mail.href = `mailto:${encodeURIComponent(e.email).replace(/%40/g, '@')}`;
       const email = el('td');
       email.append(mail);
-      // The street under the name: the night is first of all for Smetlede.
       const name = el('td', '', `${e.firstName} ${e.lastName}`);
-      if (e.address) name.append(el('span', 'street', e.address));
       name.append(el('span', 'tag', e.lang === 'en' ? 'English' : 'Nederlands'));
+      const status = el('td');
+      status.append(el('span', `gn-status ${e.status}`, GN_STATUS[e.status] || e.status));
+      const notes = [];
+      if (e.mailed && e.mailed !== e.status) notes.push(`mailed: ${GN_STATUS[e.mailed] || e.mailed}`);
+      if (e.mailed && e.mailed === e.status) notes.push('mailed');
+      if (e.asked && !e.reply) notes.push('asked, no answer yet');
+      if (e.reply === 'yes') notes.push('coming');
+      if (e.reply === 'no') notes.push("can't come");
+      if (notes.length) status.append(el('span', 'street', notes.join(', ')));
       const del = el('button', 'btn ghost', 'Delete');
       del.type = 'button';
       let armed = false;
@@ -960,20 +1007,59 @@
       });
       const actions = el('td');
       actions.append(del);
-      // The counts carry their names for the phone, where the table becomes a card without its header.
-      const num = (n, label) => {
-        const td = el('td', 'num', String(n));
-        td.dataset.label = label;
-        return td;
-      };
-      tr.append(sortTd(new Date(e.at).toLocaleString('nl-BE', { dateStyle: 'short', timeStyle: 'short' }), e.at), name, email,
-        num(e.players, 'Players'), num(e.watchers, 'Spectators'), el('td', 'comment', e.wishes || ''), actions);
+      const part = el('td', 'num', e.part ? String(e.part) : '?');
+      part.dataset.label = 'Part';
+      const role = el('td', '', e.role === 'watcher' ? 'Spectator' : 'Player');
+      tr.append(tickTd, sortTd(new Date(e.at).toLocaleString('nl-BE', { dateStyle: 'short', timeStyle: 'short' }), e.at), name, email, part, role, status, actions);
       return tr;
     }));
   }
+  $('gn-all').addEventListener('change', () => {
+    for (const e of gnShown()) {
+      if ($('gn-all').checked) picked.add(e.id);
+      else picked.delete(e.id);
+    }
+    drawGamenight();
+  });
+  for (const b of document.querySelectorAll('.gn-bulk [data-set]')) {
+    b.addEventListener('click', async () => {
+      if (!picked.size) return;
+      b.disabled = true;
+      const r = await post('/api/admin/gamenight/status', { ids: [...picked], status: b.dataset.set }).catch(() => null);
+      if (r?.ok) picked.clear();
+      await loadGamenight(false);
+    });
+  }
+  /** A mailing's answer, in words. */
+  const mailed = async (r, what) => {
+    const d = r ? await r.json().catch(() => ({})) : {};
+    $('gn-sent').hidden = false;
+    if (!r) return ($('gn-sent').textContent = 'Sending failed: no connection.');
+    if (d.error === 'mail') return ($('gn-sent').textContent = 'Mail is not set up.');
+    if (d.error === 'busy') return ($('gn-sent').textContent = 'A mailing is still going. Try again in a moment.');
+    if (!r.ok) return ($('gn-sent').textContent = 'Sending failed.');
+    $('gn-sent').textContent = !d.due ? `Nobody to mail: ${what}.` : d.sent === d.due ? `${count(d.sent, 'mail')} sent.` : `${fmt(d.sent)} of ${count(d.due, 'mail')} sent. Press again later for the rest.`;
+  };
+  $('gn-send').addEventListener('click', async () => {
+    const due = gnDue().length;
+    if (!due || !confirm(`Send ${count(due, 'mail')} now? Everyone confirmed, on the waiting list or declined since their last mail gets one.`)) return;
+    $('gn-send').disabled = true;
+    await mailed(await post('/api/admin/gamenight/mail', {}).catch(() => null), 'every status was mailed already');
+    await loadGamenight(false);
+  });
+  for (const b of document.querySelectorAll('[data-remind]')) {
+    b.addEventListener('click', async () => {
+      const n = Number(b.dataset.remind);
+      const who = night.entries.filter((e) => e.part === n && e.status === 'confirmed' && !e.reply).length;
+      if (!confirm(`Ask everyone confirmed for part ${n} who hasn't answered yet (${fmt(who)}) whether they're still coming? Meant for three days before the night. Whoever was asked in the last 12 hours isn't asked again.`)) return;
+      b.disabled = true;
+      await mailed(await post('/api/admin/gamenight/remind', { part: n }).catch(() => null), 'everyone confirmed answered or was asked in the last 12 hours');
+      await loadGamenight(false);
+    });
+  }
   // Everyone shown, ready for Bcc (never To: they don't see each other).
   $('gn-copy').addEventListener('click', async () => {
-    const list = gnShown().map((e) => e.email);
+    const list = [...new Set(gnShown().map((e) => e.email))];
     $('gn-copied').hidden = false;
     if (!list.length) return ($('gn-copied').textContent = 'Nobody to copy.');
     try {
@@ -1000,7 +1086,7 @@
       drawGamenight();
     }
   });
-  $('gn-search').addEventListener('input', drawGamenight);
+  for (const id of ['gn-search', 'gn-part', 'gn-status']) $(id).addEventListener('input', drawGamenight);
 
   // ---- the login log
   // ---- the players' accounts (GET and POST /api/admin/accounts): a new password shown once, off or on,

@@ -39,6 +39,7 @@ import { Homes } from './server/homes.mjs';
 import { packFor } from './server/insides.mjs';
 import { HOMES } from './shared/homes.mjs';
 import { GameNight } from './server/gamenight.mjs';
+import { Mailer } from './server/mailer.mjs';
 import { Interest } from './server/interest.mjs';
 import { Stats } from './server/stats.mjs';
 import { monitor } from './server/monitor.mjs';
@@ -165,7 +166,9 @@ const interest = new Interest(store, { json: (...a) => json(...a), clientKey: fo
 // STATS_SECRET locks the day's visitor seed in the store (server/stats.mjs): a Railway variable of its own, never in the database.
 const stats = new Stats(store, { json: (...a) => json(...a), clientKey: (req) => bucketOf(clientIp(req)), game: rooms, readJson: (req) => body(req), isAdmin: (req) => auth.panelAdmin(req), log: (event, req, extra) => auth.log(event, req, extra), secret: process.env.STATS_SECRET });
 const feedback = new Feedback(store, { json: (...a) => json(...a), readJson: (req) => body(req), clientKey: formKey, clientIp, session: (req) => auth.session(req), time: beTime });
-const gamenight = new GameNight(store, { json: (...a) => json(...a), readJson: (req) => body(req), clientKey: formKey });
+// The game night's mails go through Resend (server/mailer.mjs): RESEND_API_KEY, a Railway variable; without it nothing is sent.
+// SITE_URL: the address the mails' links start with.
+const gamenight = new GameNight(store, { json: (...a) => json(...a), readJson: (req) => body(req), clientKey: formKey, mailer: new Mailer(), site: /^https?:\/\/[\w.:-]+$/.test(process.env.SITE_URL || '') ? process.env.SITE_URL : 'https://brieltje.be' });
 // The three homes with an access code (server/homes.mjs): who typed a home's code, and the admin's list of them.
 // Senders counted per IPv6 /56 (as the forms), so one attacker's many addresses count as few; accounts wait apart.
 const homes = new Homes(store, { list: HOMES, json: (...a) => json(...a), readJson: (req) => body(req), clientKey: (req) => formBucketOf(clientIp(req)), account: (req) => ['player', 'admin'].includes(auth.session(req)?.role), pack: packFor,

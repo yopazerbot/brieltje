@@ -1,30 +1,56 @@
-// The game night page (server/gamenight.mjs answers it): the night's place, date and time as the
-// admin set them ("to be decided" until then), the form, then a thank-you with a private link to look
-// at or cancel the registration later. That link carries its secret after the # so it never reaches
-// a server log; the page sends it in a header. Dutch or English, as the game.
+// The game night page (server/gamenight.mjs answers it): the night's date, doors, parts and place as the
+// admin set them, the form (one part or both, player or spectator), then a thank-you with a private
+// link per part to look at or cancel the registration later. A mail's link opens the same page: it
+// shows the status, and once confirmed asks "are you coming?". Links carry their secret after the # so
+// it never reaches a server log; the page sends it in a header. Dutch or English, as the game.
 (() => {
   const $ = (id) => document.getElementById(id);
-  const MAX = 10; // players, and spectators
   const T = {
     nl: {
-      lastName: 'Vul je naam in.', firstName: 'Vul je voornaam in.', email: 'Vul een geldig e-mailadres in.', address: 'Vul je straat en gemeente in.', people: 'Tel minstens één speler of toeschouwer.',
-      age: 'Vink aan dat je 13 jaar of ouder bent, of laat een ouder je inschrijven.',
+      lastName: 'Vul je naam in.', firstName: 'Vul je voornaam in.', email: 'Vul een geldig e-mailadres in.',
+      parts: 'Kies deel 1, deel 2 of allebei.', role: 'Kies speler of toeschouwer.',
+      age: 'Vink aan dat je 13 jaar of ouder bent, of dat een meerderjarige ouder of voogd je inschrijft en meekomt.',
+      duplicate: (p) => `Met dit e-mailadres is al iemand ingeschreven voor ${p}. Eén e-mailadres reserveert één plaats per deel.`,
       busy: 'Even te veel inschrijvingen. Probeer het over een paar minuten opnieuw.', failed: 'Dat lukte niet. Controleer je verbinding en probeer opnieuw.',
-      sending: 'Bezig…', copied: 'Gekopieerd', gone: 'Deze inschrijving bestaat niet (meer).', cancelled: 'Je bent uitgeschreven. Je gegevens zijn gewist.',
-      sure: 'Zeker? Klik nog eens om je uit te schrijven',
-      place: 'Locatie', date: 'Datum', time: 'Tijdstip', tbd: 'Nog te bepalen', from: (t) => `vanaf ${t}`, until: (t) => `tot ${t}`,
-      name_: 'Naam', email_: 'E-mail', address_: 'Adres', people_: 'Met hoeveel', wishes_: 'Ideeën of wensen', sent: 'Ingeschreven op',
-      players: (n) => (n === 1 ? '1 speler' : `${n} spelers`), watchers: (n) => (n === 1 ? '1 toeschouwer' : `${n} toeschouwers`), and: 'en',
+      sending: 'Bezig…', copied: 'Gekopieerd', copy: 'Kopieer', gone: 'Deze inschrijving bestaat niet (meer).', cancelled: 'Je inschrijving is geannuleerd. Je gegevens zijn gewist.',
+      sure: 'Zeker? Klik nog eens om te annuleren',
+      place: 'Locatie', date: 'Datum', doors: 'Onthaal', welcome: (t) => `Iedereen welkom vanaf ${t}`, tbd: 'Nog te bepalen', route: 'Route',
+      part: (n) => `Deel ${n}`, partLc: (n) => `deel ${n}`, kids: 'kindvriendelijke spellen', adults: 'eerder voor volwassenen',
+      signups: (n) => (n === 1 ? '1 inschrijving' : `${n} inschrijvingen`), and: 'en',
+      name_: 'Naam', email_: 'E-mail', part_: 'Deel', role_: 'Als', sent: 'Ingeschreven op',
+      player: 'Speler (één pc)', watcher: 'Toeschouwer',
+      doneWhat: (p) => `Je inschrijving voor ${p} is ontvangen.`, linkFor: (n) => `Link voor deel ${n}`,
+      status: {
+        received: ['Ontvangen', 'We bekijken je inschrijving nog. Je krijgt een mail zodra ze bevestigd is, of als je op de wachtlijst staat.'],
+        confirmed: ['Bevestigd', 'Je deelname is bevestigd. Tot dan!'],
+        waitlist: ['Wachtlijst', 'Je staat op de wachtlijst. Komen er plaatsen vrij, dan laten we je dat ten laatste 3 dagen voor het evenement weten.'],
+        declined: ['Geen plaats', 'Jammer genoeg hebben we geen plaats meer voor je.'],
+        cancelled: ['Geannuleerd', 'Je gaf aan dat je niet kan komen. Je plaats gaat naar iemand anders.'],
+      },
+      yes: 'Fijn! We rekenen op je.', no: 'Jammer. Je plaats gaat naar iemand anders. Bedankt om het te laten weten.',
     },
     en: {
-      lastName: 'Please fill in your last name.', firstName: 'Please fill in your first name.', email: 'Please fill in a valid email address.', address: 'Please fill in your street and town.', people: 'Count at least one player or spectator.',
-      age: "Tick that you're 13 or older, or have a parent sign you up.",
+      lastName: 'Please fill in your last name.', firstName: 'Please fill in your first name.', email: 'Please fill in a valid email address.',
+      parts: 'Choose part 1, part 2 or both.', role: 'Choose player or spectator.',
+      age: "Tick that you're 13 or older, or that an adult parent or guardian is signing you up and coming along.",
+      duplicate: (p) => `Someone with this email address is already signed up for ${p}. One email address books one place per part.`,
       busy: 'Too many sign-ups right now. Please try again in a few minutes.', failed: "That didn't work. Check your connection and try again.",
-      sending: 'Sending…', copied: 'Copied', gone: "This registration doesn't exist (any more).", cancelled: "You're no longer signed up. Your details have been removed.",
+      sending: 'Sending…', copied: 'Copied', copy: 'Copy', gone: "This registration doesn't exist (any more).", cancelled: 'Your registration is cancelled. Your details have been removed.',
       sure: 'Sure? Click again to cancel',
-      place: 'Place', date: 'Date', time: 'Time', tbd: 'To be decided', from: (t) => `from ${t}`, until: (t) => `until ${t}`,
-      name_: 'Name', email_: 'Email', address_: 'Address', people_: 'How many', wishes_: 'Ideas or wishes', sent: 'Signed up on',
-      players: (n) => (n === 1 ? '1 player' : `${n} players`), watchers: (n) => (n === 1 ? '1 spectator' : `${n} spectators`), and: 'and',
+      place: 'Place', date: 'Date', doors: 'Doors', welcome: (t) => `Everyone welcome from ${t}`, tbd: 'To be decided', route: 'Directions',
+      part: (n) => `Part ${n}`, partLc: (n) => `part ${n}`, kids: 'child-friendly games', adults: 'more for grown-ups',
+      signups: (n) => (n === 1 ? '1 registration' : `${n} registrations`), and: 'and',
+      name_: 'Name', email_: 'Email', part_: 'Part', role_: 'As', sent: 'Signed up on',
+      player: 'Player (one PC)', watcher: 'Spectator',
+      doneWhat: (p) => `Your registration for ${p} has come in.`, linkFor: (n) => `Link for part ${n}`,
+      status: {
+        received: ['Received', "We're still going through the registrations. You'll get an email once yours is confirmed, or if you're on the waiting list."],
+        confirmed: ['Confirmed', 'Your place is confirmed. See you there!'],
+        waitlist: ['Waiting list', "You're on the waiting list. If places come free, we'll let you know at the latest 3 days before the event."],
+        declined: ['No place', "Sadly we don't have a place for you."],
+        cancelled: ['Cancelled', "You told us you can't come. Your place goes to someone else."],
+      },
+      yes: "Great! We're counting on you.", no: 'Too bad. Your place goes to someone else. Thank you for letting us know.',
     },
   };
   let lang = 'nl';
@@ -41,8 +67,8 @@
     e.textContent = text || '';
     show(e, !!text);
   };
-  /** "2 players and 1 spectator", leaving out a count of nought. */
-  const party = (p, w) => [p ? t('players')(p) : '', w ? t('watchers')(w) : ''].filter(Boolean).join(` ${t('and')} `);
+  /** "part 1 and part 2". */
+  const partsText = (ps) => ps.map((p) => t('partLc')(p)).join(` ${t('and')} `);
 
   // ---- language: ?lang=, else the game's choice, else the browser's
   const pick = () => {
@@ -56,9 +82,11 @@
     }
     return /^en\b/i.test(navigator.language || '') ? 'en' : 'nl';
   };
-  let night = { place: '', date: '', from: '', until: '', open: true }; // as the admin set them, drawn again when the language changes
+  // As the admin set them, drawn again when the language changes.
+  let night = { place: '', date: '', doors: '', parts: [{ from: '', until: '', signups: 0 }, { from: '', until: '', signups: 0 }], open: true };
   let known = false; // whether the server said yet if the registrations are open
   let ownEntry = null;
+  let done = null; // after signing up: the parts and their links, for the thank-you in either language
   const setLang = (l) => {
     lang = l;
     document.documentElement.lang = l;
@@ -66,29 +94,51 @@
     for (const b of document.querySelectorAll('.langs button')) b.setAttribute('aria-pressed', String(b.dataset.set === l));
     drawNight();
     if (ownEntry) drawOwn(ownEntry);
-    if (done) $('done-people').textContent = party(done.players, done.watchers);
+    if (done) drawDone();
   };
   for (const b of document.querySelectorAll('.langs button')) b.addEventListener('click', () => setLang(b.dataset.set));
 
-  // ---- the night: place, date, time, or "to be decided" for what the admin hasn't set yet
+  // ---- the night: date, doors, the two parts, place; "to be decided" for what the admin hasn't set
   /** A date of the server's calendar (YYYY-MM-DD), drawn at noon UTC in UTC: no time zone can shift it. */
   const day = (d) => {
     const [y, m, n] = d.split('-').map(Number);
     return new Date(Date.UTC(y, m - 1, n, 12)).toLocaleDateString(lang === 'nl' ? 'nl-BE' : 'en-GB', { timeZone: 'UTC', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
   };
+  const span = (p) => (p?.from && p?.until ? `${p.from} – ${p.until}` : p?.from || '');
   function drawNight() {
-    const { place, date, from, until } = night;
-    const time = from && until ? `${from} – ${until}` : from ? t('from')(from) : until ? t('until')(until) : '';
-    const rows = [[t('place'), place], [t('date'), date ? day(date) : ''], [t('time'), time]];
+    const { place, date, doors, parts = [] } = night;
+    const placeBox = () => {
+      if (!place) return '';
+      const box = document.createDocumentFragment();
+      const route = el('a', 'route', t('route'));
+      route.href = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(place)}`;
+      route.target = '_blank';
+      route.rel = 'noopener noreferrer';
+      box.append(el('span', '', place), ' ', route);
+      return box;
+    };
+    const rows = [
+      [t('date'), date ? day(date) : ''],
+      [t('doors'), doors ? t('welcome')(doors) : ''],
+      [t('part')(1), span(parts[0]) ? `${span(parts[0])} · ${t('kids')}` : ''],
+      [t('part')(2), span(parts[1]) ? `${span(parts[1])} · ${t('adults')}` : ''],
+      [t('place'), placeBox()],
+    ];
     for (const box of document.querySelectorAll('[data-event]')) {
-      box.replaceChildren(...rows.map(([k, v]) => {
+      box.replaceChildren(...rows.filter(([k, v]) => v || k !== t('doors')).map(([k, v]) => {
         const row = el('div');
-        row.append(el('dt', '', k), el('dd', v ? '' : 'tbd', v || t('tbd')));
+        const dd = el('dd', v ? '' : 'tbd');
+        if (!v) dd.textContent = t('tbd');
+        else if (typeof v === 'string') dd.textContent = v;
+        else dd.append(v.cloneNode(true));
+        row.append(el('dt', '', k), dd);
         return row;
       }));
     }
-    for (const p of document.querySelectorAll('[data-later]')) show(p, !(place && date && time));
-    // Closed (the hall is full): a thank-you instead of the form.
+    for (const n of [1, 2]) {
+      for (const x of document.querySelectorAll(`[data-part-time="${n}"]`)) x.textContent = span(parts[n - 1]);
+      for (const x of document.querySelectorAll(`[data-part-count="${n}"]`)) x.textContent = Number.isInteger(parts[n - 1]?.signups) ? t('signups')(parts[n - 1].signups) : '';
+    }
     show($('form'), known && night.open !== false);
     show($('intro'), night.open !== false);
     show($('closed'), known && night.open === false);
@@ -101,27 +151,60 @@
       drawNight();
     });
 
-  /** Your registration as labelled rows. */
+  /** Your registration: its status, then what was sent as labelled rows. */
   function drawOwn(e) {
+    const [label, text] = t('status')[e.status] ?? t('status').received;
+    const state = $('own-state');
+    const badge = el('b', `badge ${e.status}`, label);
+    state.replaceChildren(badge, ' ', el('span', '', text));
+    if (e.status === 'confirmed' && e.reply) state.append(el('p', 'muted', t(e.reply === 'yes' ? 'yes' : 'no')));
+    show(state);
+    show($('own-ask'), e.status === 'confirmed' && e.reply !== 'yes');
+    show($('own-cancel'), e.status !== 'cancelled');
     const list = el('div', 'own');
     const row = (k, v) => {
       const r = el('div', 'own-row');
-      const box = el('div', 'own-v');
-      box.append(v);
-      r.append(el('div', 'own-k', k), box);
+      r.append(el('div', 'own-k', k), el('div', 'own-v', v));
       list.append(r);
     };
     row(t('name_'), `${e.firstName} ${e.lastName}`);
     row(t('email_'), e.email);
-    if (e.address) row(t('address_'), e.address);
-    row(t('people_'), party(e.players, e.watchers));
-    if (e.wishes) row(t('wishes_'), el('div', 'own-text', e.wishes));
+    if (e.part) row(t('part_'), `${t('part')(e.part)}${span(night.parts?.[e.part - 1]) ? `, ${span(night.parts[e.part - 1])}` : ''}`);
+    row(t('role_'), t(e.role === 'watcher' ? 'watcher' : 'player'));
     if (e.at) row(t('sent'), new Date(e.at).toLocaleString(lang === 'nl' ? 'nl-BE' : 'en-GB', { dateStyle: 'long', timeStyle: 'short' }));
     $('own-body').replaceChildren(list);
   }
 
-  let done = null; // after signing up: the counts, for the thank-you in either language
-  setLang(pick());
+  /** The thank-you: what came in, and a link per part to keep. */
+  function drawDone() {
+    $('done-what').textContent = t('doneWhat')(partsText(done.map((x) => x.part)));
+    $('links').replaceChildren(...done.map((x) => {
+      const wrap = el('div', 'link-part');
+      const input = el('input');
+      input.type = 'text';
+      input.readOnly = true;
+      input.value = x.link;
+      input.setAttribute('aria-label', t('linkFor')(x.part));
+      const copy = el('button', 'btn ghost', t('copy'));
+      copy.type = 'button';
+      copy.addEventListener('click', async () => {
+        try {
+          await navigator.clipboard.writeText(input.value);
+        } catch {
+          input.select();
+        }
+        copy.textContent = t('copied');
+      });
+      const box = el('div', 'linkbox');
+      box.append(input, copy);
+      wrap.append(el('p', 'small muted', t('linkFor')(x.part)), box);
+      return wrap;
+    }));
+  }
+
+  // Dutch only (Yoshi, 8 Dec 2026: "inschrijven moet enkel in het Nederlands"). pick() stays for a later switch back.
+  void pick;
+  setLang('nl');
 
   // ---- your own registration, from the link (#mine=id.secret)
   const mine = /^#mine=(\d+)\.([\w-]{20,64})$/.exec(location.hash);
@@ -141,6 +224,17 @@
       show($('own-cancel'), false);
       loadNight();
     });
+    for (const b of document.querySelectorAll('[data-answer]')) {
+      b.addEventListener('click', async () => {
+        for (const x of document.querySelectorAll('[data-answer]')) x.disabled = true;
+        const r = await fetch(`/api/gamenight/${id}/reply`, { method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify({ answer: b.dataset.answer }) }).catch(() => null);
+        for (const x of document.querySelectorAll('[data-answer]')) x.disabled = false;
+        if (!r?.ok) return error('own-err', t('failed'));
+        error('own-err');
+        Object.assign(ownEntry, await r.json());
+        drawOwn(ownEntry);
+      });
+    }
     let armed = false;
     $('cancel').addEventListener('click', async () => {
       if (!armed) {
@@ -153,6 +247,8 @@
       if (r?.ok) {
         ownEntry = null;
         error('own-err');
+        show($('own-state'), false);
+        show($('own-ask'), false);
         $('own-body').replaceChildren(el('p', 'note', t('cancelled')));
         show($('own-cancel'), false);
         history.replaceState(null, '', location.pathname);
@@ -165,142 +261,80 @@
   }
   loadNight();
 
-  // ---- players and spectators
-  const count = { players: 1, watchers: 0 };
-  for (const b of document.querySelectorAll('[data-step]')) {
-    b.addEventListener('click', () => {
-      const k = b.dataset.step;
-      count[k] = Math.max(0, Math.min(MAX, count[k] + Number(b.dataset.by)));
-      $(k).textContent = String(count[k]);
-      error('people-err');
-    });
-  }
-
-  // ---- the street, with suggestions from the Flemish address register (through our server), as on the interest page
-  const input = $('address');
-  const list = $('address-list');
-  let timer = 0;
-  let choice = -1;
-  let asked = '';
-  const close = () => {
-    show(list, false);
-    input.setAttribute('aria-expanded', 'false');
-    input.removeAttribute('aria-activedescendant');
-    choice = -1;
-  };
-  const choose = (i) => {
-    const items = [...list.children];
-    if (!items[i]) return;
-    input.value = items[i].textContent;
-    input.classList.remove('bad');
-    error('address-err');
-    close();
-  };
-  const mark = (i) => {
-    choice = i;
-    [...list.children].forEach((li, k) => li.setAttribute('aria-selected', String(k === i)));
-    input.setAttribute('aria-activedescendant', `addr-${i}`);
-  };
-  input.addEventListener('input', () => {
-    clearTimeout(timer);
-    const q = input.value.trim();
-    if (q.length < 3) return close();
-    timer = setTimeout(async () => {
-      asked = q;
-      const r = await fetch(`/api/address?q=${encodeURIComponent(q)}`).then((x) => x.json()).catch(() => ({ suggestions: [] }));
-      if (asked !== q || !r.suggestions?.length) return close();
-      list.replaceChildren(...r.suggestions.map((s, i) => {
-        const li = el('li', '', s);
-        li.setAttribute('role', 'option');
-        li.id = `addr-${i}`;
-        li.addEventListener('mousedown', (e) => {
-          e.preventDefault();
-          choose(i);
-        });
-        return li;
-      }));
-      show(list);
-      input.setAttribute('aria-expanded', 'true');
-      choice = -1;
-    }, 220);
-  });
-  input.addEventListener('keydown', (e) => {
-    if (list.hidden) return;
-    const n = list.children.length;
-    if (e.key === 'ArrowDown') { e.preventDefault(); mark((choice + 1) % n); }
-    else if (e.key === 'ArrowUp') { e.preventDefault(); mark((choice - 1 + n) % n); }
-    else if (e.key === 'Enter' && choice >= 0) { e.preventDefault(); choose(choice); }
-    else if (e.key === 'Escape') close();
-  });
-  input.addEventListener('blur', () => setTimeout(close, 120));
-
   // ---- checking and sending
   const validEmail = (v) => /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,24}$/.test(v);
-  for (const k of ['last', 'first', 'email', 'address']) $(k).addEventListener('input', () => { $(k).classList.remove('bad'); error(`${k}-err`); });
+  const chosen = (name) => [...document.querySelectorAll(`input[name="${name}"]:checked`)].map((x) => x.value);
+  for (const k of ['last', 'first', 'email']) $(k).addEventListener('input', () => { $(k).classList.remove('bad'); error(`${k}-err`); });
+  for (const x of document.querySelectorAll('input[name="part"]')) x.addEventListener('change', () => error('parts-err'));
+  for (const x of document.querySelectorAll('input[name="role"]')) x.addEventListener('change', () => error('role-err'));
   $('age').addEventListener('change', () => error('age-err'));
+  const restore = () => {
+    const send = $('send');
+    send.disabled = false;
+    send.replaceChildren(...[['nl', 'Inschrijven'], ['en', 'Sign up']].map(([l, s]) => {
+      const x = el('span', '', s);
+      x.dataset.lang = l;
+      return x;
+    }));
+  };
   $('form').addEventListener('submit', async (e) => {
     e.preventDefault();
     error('send-err');
     const lastName = $('last').value.trim();
     const firstName = $('first').value.trim();
     const email = $('email').value.trim();
-    const address = input.value.trim();
+    const parts = chosen('part').map(Number);
+    const [role] = chosen('role');
     const checks = [
       ['last', !!lastName, 'lastName'],
       ['first', !!firstName, 'firstName'],
       ['email', validEmail(email), 'email'],
-      ['address', address.length >= 3, 'address'],
     ];
     for (const [id, ok, msg] of checks) {
       $(id).classList.toggle('bad', !ok);
       error(`${id}-err`, ok ? '' : t(msg));
     }
-    const people = count.players + count.watchers > 0;
-    error('people-err', people ? '' : t('people'));
+    error('parts-err', parts.length ? '' : t('parts'));
+    error('role-err', role ? '' : t('role'));
     error('age-err', $('age').checked ? '' : t('age'));
     const first = checks.find(([, ok]) => !ok);
     if (first) return $(first[0]).focus();
-    if (!people) return document.querySelector('[data-step="players"][data-by="1"]').focus();
+    if (!parts.length) return document.querySelector('input[name="part"]').focus();
+    if (!role) return document.querySelector('input[name="role"]').focus();
     if (!$('age').checked) return $('age').focus();
     const send = $('send');
     send.disabled = true;
     send.textContent = t('sending');
     try {
-      const body = { lastName, firstName, email, address, players: count.players, watchers: count.watchers, wishes: $('wishes').value.trim(), age: true, lang, website: $('website').value };
+      const body = { lastName, firstName, email, parts, role, age: true, lang, website: $('website').value };
       const r = await fetch('/api/gamenight', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
       if (r.status === 429) throw new Error('busy');
       if (r.status === 409) {
-        // Closed while this page was open: the hall filled up.
+        const d = await r.json().catch(() => ({}));
+        if (d.error === 'duplicate') {
+          $('email').classList.add('bad');
+          error('email-err', t('duplicate')(partsText(d.parts || [])));
+          $('email').focus();
+          return restore();
+        }
+        // Closed while this page was open.
         night.open = false;
         drawNight();
         scrollTo({ top: 0, behavior: 'smooth' });
         return;
       }
       if (!r.ok) throw new Error('failed');
-      const { id, token } = await r.json();
-      done = { players: count.players, watchers: count.watchers };
+      const { entries } = await r.json();
+      done = entries.map((x) => ({ part: x.part, link: `${location.origin}/inschrijven/#mine=${x.id}.${x.token}` }));
+      if (!done.length) done = parts.map((p) => ({ part: p, link: '' })); // the trap field's answer: nothing kept
       $('done-name').textContent = firstName;
-      $('done-people').textContent = party(done.players, done.watchers);
-      if (id) $('mine').value = `${location.origin}/inschrijven/#mine=${id}.${token}`;
+      drawDone();
       show($('s-form'), false);
       show($('s-done'));
       $('s-done').querySelector('h1').focus();
     } catch (err) {
       error('send-err', t(err.message === 'busy' ? 'busy' : 'failed'));
-      send.disabled = false;
-      send.replaceChildren(...[['nl', 'Inschrijven'], ['en', 'Sign up']].map(([l, s]) => {
-        const span = el('span', '', s);
-        span.dataset.lang = l;
-        return span;
-      }));
+      restore();
     }
-  });
-  $('copy').addEventListener('click', async () => {
-    try {
-      await navigator.clipboard.writeText($('mine').value);
-    } catch {
-      $('mine').select();
-    }
-    $('copy').textContent = t('copied');
   });
 })();

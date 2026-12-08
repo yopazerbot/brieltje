@@ -209,9 +209,19 @@ table.fb td:last-child { white-space: nowrap; }
 .gn-open { margin-top: 14px; }
 #gn-state { vertical-align: middle; margin-left: 6px; background: rgba(105, 240, 174, 0.15); color: var(--good); }
 #gn-state.closed { background: rgba(255, 138, 128, 0.15); color: var(--bad); }
-table.gn td.num, table.gn th:nth-child(4), table.gn th:nth-child(5) { text-align: right; }
+table.gn td.num, table.gn th:nth-child(5) { text-align: right; }
 table.gn td.num { font-weight: 700; color: var(--accent); }
-table.gn td.comment { white-space: pre-wrap; overflow-wrap: anywhere; min-width: 220px; }
+/* The night's two parts, and the registrations' statuses (server/gamenight.mjs). */
+.gn-part { margin-top: 14px; padding: 10px 12px 4px; background: var(--field); border-radius: 8px; }
+.gn-part .field { margin-top: 8px; }
+.admin input[type="number"] { width: 100%; height: 52px; padding: 12px 14px; font: inherit; color: var(--ink); background: var(--field); border: 1px solid var(--line); border-radius: 6px; color-scheme: dark; }
+.stat .gn-note { display: block; margin-top: 4px; }
+.gn-steps { margin-top: 10px; }
+.gn-bulk { align-items: center; }
+.gn-status { display: inline-block; padding: 1px 9px; border-radius: 999px; font-size: 13px; font-weight: 700; background: rgba(255, 255, 255, 0.08); }
+.gn-status.confirmed { background: rgba(105, 240, 174, 0.15); color: var(--good); }
+.gn-status.waitlist { background: rgba(247, 185, 40, 0.15); color: var(--accent); }
+.gn-status.declined, .gn-status.cancelled { background: rgba(255, 138, 128, 0.15); color: var(--bad); }
 table.gn td .street { display: block; font-size: 14px; color: var(--ink); font-weight: 500; }
 table.gn td .tag { display: block; padding: 0; border: 0; background: none; font-size: 12px; color: var(--muted); }
 table.gn td:last-child { white-space: nowrap; }
@@ -219,11 +229,11 @@ table.gn td:last-child { white-space: nowrap; }
   .gn-when { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   .gn-when > div:first-child { grid-column: 1 / -1; }
   .toolbar #gn-copy, .toolbar #gn-clear { flex: 1 1 0; }
-  /* A registration as a card: the name and the time, the address, the two counts side by side with their names, the ideas. */
-  table.gn td:nth-child(4) { grid-column: 1; font-size: 14px; text-align: left; }
-  table.gn td:nth-child(5) { grid-column: 2; font-size: 14px; }
+  /* A registration as a card: the tick and the time, the name, the email, the part and the role side by side, the status. */
+  table.gn td:nth-child(5) { grid-column: 1; font-size: 14px; text-align: left; }
+  table.gn td:nth-child(6) { grid-column: 2; font-size: 14px; }
   table.gn td.num::before { content: attr(data-label) " "; color: var(--muted); font-weight: 500; }
-  table.gn td.comment { grid-column: 1 / -1; min-width: 0; color: var(--ink); font-size: 14px; }
+  table.gn td:nth-child(7) { grid-column: 1 / -1; }
   table.gn td:last-child { grid-column: 1 / -1; margin-top: 4px; }
 }
 

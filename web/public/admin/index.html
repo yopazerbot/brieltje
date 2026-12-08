@@ -51,7 +51,7 @@
       <p class="night-status" id="night-status" aria-live="polite"></p>
       <h3 class="night-when">Before the night</h3>
       <div class="night-grid">
-        <a class="night-btn" href="#gamenight" data-jump="gamenight"><b>Registrations</b><span>Who is coming and how many laptops are needed. Close sign-ups here when the hall is full.</span></a>
+        <a class="night-btn" href="#gamenight" data-jump="gamenight"><b>Registrations</b><span>Who signed up for which part. Confirm them or put them on the waiting list, and send the mails.</span></a>
         <a class="night-btn" href="/inschrijven/" target="_blank" rel="noopener"><b>Sign-up page ↗</b><span>The public page people sign up on. Check what they see.</span></a>
       </div>
       <h3 class="night-when">During the night</h3>
@@ -174,25 +174,60 @@
       <section data-panel="gamenight" id="panel-gamenight" role="tabpanel" aria-labelledby="tab-gamenight" hidden>
         <form class="gn-night" id="gn-form">
           <h2 class="sub">The night <span class="muted small">as <a href="/inschrijven/" target="_blank" rel="noopener">brieltje.be/inschrijven</a> shows it</span></h2>
-          <label class="field" for="gn-place">Place</label>
-          <input type="text" id="gn-place" maxlength="200" placeholder="To be decided" />          <div class="gn-when">
+          <label class="field" for="gn-place">Place (name and address of the hall)</label>
+          <input type="text" id="gn-place" maxlength="200" placeholder="To be decided" />
+          <div class="gn-when">
             <div><label class="field" for="gn-date">Date</label><input type="date" id="gn-date" /></div>
-            <div><label class="field" for="gn-from">From</label><input type="time" id="gn-from" /></div>
-            <div><label class="field" for="gn-until">Until</label><input type="time" id="gn-until" /></div>
+            <div><label class="field" for="gn-doors">Everyone welcome from</label><input type="time" id="gn-doors" /></div>
           </div>
-          <p class="muted small">An empty field shows "Nog te bepalen" (to be decided) on the page.</p>
-          <label class="consent gn-open"><input type="checkbox" id="gn-open" checked /><span><b>Open for registrations</b><br /><span class="muted small">Untick and save when the hall is full. The page then says the registrations are closed. Whoever signed up can still look at or cancel theirs.</span></span></label>
+          <div class="gn-part">
+            <b>Part 1</b> <span class="muted small">child-friendly games</span>
+            <div class="gn-when">
+              <div><label class="field" for="gn-from1">From</label><input type="time" id="gn-from1" /></div>
+              <div><label class="field" for="gn-until1">Until</label><input type="time" id="gn-until1" /></div>
+              <div><label class="field" for="gn-pcs1">PCs</label><input type="number" id="gn-pcs1" min="0" max="999" inputmode="numeric" /></div>
+            </div>
+          </div>
+          <div class="gn-part">
+            <b>Part 2</b> <span class="muted small">more for grown-ups</span>
+            <div class="gn-when">
+              <div><label class="field" for="gn-from2">From</label><input type="time" id="gn-from2" /></div>
+              <div><label class="field" for="gn-until2">Until</label><input type="time" id="gn-until2" /></div>
+              <div><label class="field" for="gn-pcs2">PCs</label><input type="number" id="gn-pcs2" min="0" max="999" inputmode="numeric" /></div>
+            </div>
+          </div>
+          <p class="muted small">An empty field shows "Nog te bepalen" (to be decided) on the page. The PCs per part are only for you: the page shows how many registrations came in, never the places.</p>
+          <label class="consent gn-open"><input type="checkbox" id="gn-open" checked /><span><b>Open for registrations</b><br /><span class="muted small">Untick and save to stop taking registrations. Whoever signed up can still look at or cancel theirs.</span></span></label>
           <div class="actions"><button class="btn" type="submit" id="gn-save">Save</button><span class="muted small" id="gn-saved" aria-live="polite"></span></div>
         </form>
         <h2 class="sub">Registrations <span class="badge" id="gn-state"></span></h2>
         <div class="stats" id="gn-kpis"></div>
+        <p class="muted small" id="gn-mail-state"></p>
+        <!-- 1. Choose rows and give them a status. 2. Send the mails. 3. Three days before, ask part 1 and part 2 whether they're still coming. -->
+        <div class="toolbar gn-steps">
+          <button class="btn" type="button" id="gn-send">Send mails</button>
+          <button class="btn ghost" type="button" data-remind="1">Ask part 1: still coming?</button>
+          <button class="btn ghost" type="button" data-remind="2">Ask part 2: still coming?</button>
+        </div>
+        <p class="muted small" id="gn-sent" aria-live="polite" hidden></p>
         <div class="toolbar">
-          <input type="text" id="gn-search" placeholder="Search name, email, street, ideas" />
+          <input type="text" id="gn-search" placeholder="Search name, email" />
+          <select id="gn-part" aria-label="Part"><option value="">Both parts</option><option value="1">Part 1</option><option value="2">Part 2</option></select>
+          <select id="gn-status" aria-label="Status"><option value="">Every status</option><option value="received">Received</option><option value="confirmed">Confirmed</option><option value="waitlist">Waiting list</option><option value="declined">Declined</option><option value="cancelled">Cancelled</option></select>
+        </div>
+        <div class="toolbar gn-bulk">
+          <span class="muted small" id="gn-picked">Tick rows, then:</span>
+          <button class="btn ghost" type="button" data-set="confirmed">Confirm</button>
+          <button class="btn ghost" type="button" data-set="waitlist">Waiting list</button>
+          <button class="btn ghost" type="button" data-set="declined">Decline</button>
+          <button class="btn ghost" type="button" data-set="received">Back to received</button>
+        </div>
+        <div class="toolbar">
           <button class="btn ghost" type="button" id="gn-copy" title="The email addresses of everyone shown, to paste in Bcc">Copy emails</button>
           <button class="btn danger" type="button" id="gn-clear">Delete all</button>
         </div>
         <p class="muted small" id="gn-copied" hidden></p>
-        <div class="tablewrap"><table class="log gn"><thead><tr><th>Signed up</th><th>Name and street</th><th>Email</th><th>Players</th><th>Spectators</th><th>Ideas or wishes</th><th></th></tr></thead><tbody id="gn-rows"></tbody></table></div>
+        <div class="tablewrap"><table class="log gn"><thead><tr><th><input type="checkbox" id="gn-all" aria-label="Tick every row shown" /></th><th>Signed up</th><th>Name</th><th>Email</th><th>Part</th><th>As</th><th>Status</th><th></th></tr></thead><tbody id="gn-rows"></tbody></table></div>
         <p class="muted" id="gn-empty" hidden>No registrations yet.</p>
         <p class="muted small">After the night, delete all registrations. The privacy policy promises that within a month.</p>
       </section>

@@ -503,6 +503,13 @@ export class FileStore {
   async listGamenight() {
     return [...this.data.gamenight].reverse().map(({ id, data }) => ({ id, data }));
   }
+  /** Fields of one sign-up's data changed (its status, a reply, the hashes of its mailed links). */
+  async updateGamenight(id, patch) {
+    const r = this.data.gamenight.find((x) => x.id === id);
+    if (!r) return;
+    r.data = { ...r.data, ...patch };
+    await this.save();
+  }
   async deleteGamenight(id) {
     this.data.gamenight = this.data.gamenight.filter((r) => r.id !== id);
     await this.save();
@@ -1023,6 +1030,10 @@ class PgStore {
   async listGamenight() {
     const r = await this.pool.query('select id, data from gamenight order by id desc');
     return r.rows;
+  }
+  /** Fields of one sign-up's data changed (its status, a reply, the hashes of its mailed links). */
+  async updateGamenight(id, patch) {
+    await this.pool.query('update gamenight set data = data || $2::jsonb where id = $1', [id, JSON.stringify(patch)]);
   }
   async deleteGamenight(id) {
     await this.pool.query('delete from gamenight where id = $1', [id]);
