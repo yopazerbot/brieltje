@@ -1,5 +1,5 @@
-// The game night's emails (server/gamenight.mjs sends them through server/mailer.mjs), in Dutch or
-// English as the sign-up page was. Every value from a sign-up or from the admin goes into the HTML
+// The game night's emails (server/gamenight.mjs sends them through server/mailer.mjs), in Dutch only
+// as the sign-up page. Every value from a sign-up or from the admin goes into the HTML
 // escaped; the plain text part carries the same words.
 //
 // Kinds: confirmed (your place is confirmed), promoted (a place came free: confirmed after all, Yoshi:
@@ -52,75 +52,37 @@ export function longDate(d, lang) {
   return new Date(Date.UTC(y, m - 1, n, 12)).toLocaleDateString(lang === 'en' ? 'en-GB' : 'nl-BE', { timeZone: 'UTC', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
 }
 
-const W = {
-  nl: {
-    hi: (n) => `Dag ${n},`,
-    part: (p, f, u) => `deel ${p}${f && u ? ` (${f} tot ${u})` : ''}`,
-    when: (d, part, place) => `Game night: ${[d, part, place].filter(Boolean).join(', ')}.`,
-    doors: (t) => `Iedereen is welkom vanaf ${t}.`,
-    player: 'Je reserveerde één pc. Je mag met meerdere personen om de beurt spelen, op die ene pc.',
-    watcher: 'Je komt als toeschouwer.',
-    link: 'Je inschrijving bekijken of annuleren:',
-    bye: 'Tot dan!',
-    button: 'Bekijk of annuleer', answer: 'Laat het weten', hint: 'Werkt de knop niet? Open deze link:',
-    labels: { date: 'Datum', doors: 'Onthaal', from: (t) => `Welkom vanaf ${t}`, part: 'Deel', place: 'Locatie' },
-    heads: { confirmed: 'Je plaats is bevestigd!', promoted: 'Er is een plaats vrij: je mag komen!', waitlist: 'Je staat op de wachtlijst', declined: 'Geen plaats meer', remind: 'Kom je zeker?' },
-    sign: `Brieltje, in samenwerking met ${PARTNER}`,
-    confirmed: ['Je plaats op de game night is bevestigd', 'Goed nieuws: je deelname aan de game night is bevestigd.', 'Kun je toch niet komen? Laat het weten via de link hieronder. Dan geven we je plaats aan iemand op de wachtlijst.'],
-    promoted: ['Er is een plaats vrijgekomen: je komt naar de game night', 'Er is een plaats vrijgekomen. Je stond op de wachtlijst, en je deelname is nu bevestigd.', 'Kun je toch niet komen? Laat het weten via de link hieronder. Dan geven we je plaats aan iemand anders.'],
-    waitlist: ['Je staat op de wachtlijst voor de game night', 'Bedankt voor je inschrijving. Er waren meer inschrijvingen dan plaatsen, en je staat op de wachtlijst.', 'Komen er plaatsen vrij, dan laten we je dat ten laatste 3 dagen voor het evenement weten.'],
-    declined: ['Over je inschrijving voor de game night', 'Bedankt voor je inschrijving. Jammer genoeg hebben we geen plaats meer voor je.', 'We hopen je een volgende keer te zien.'],
-    remind: ['Kom je zeker naar de game night?', 'Binnenkort is het zover. Kom je zeker? Laat het ons weten via de link hieronder, met "Ik kom zeker" of "Ik kan niet meer".', 'Kun je niet meer komen? Dan geven we je plaats aan iemand op de wachtlijst.'],
-  },
-  en: {
-    hi: (n) => `Hi ${n},`,
-    part: (p, f, u) => `part ${p}${f && u ? ` (${f} to ${u})` : ''}`,
-    when: (d, part, place) => `Game night: ${[d, part, place].filter(Boolean).join(', ')}.`,
-    doors: (t) => `Everyone is welcome from ${t}.`,
-    player: 'You booked one PC. Several of you may take turns playing, on that one PC.',
-    watcher: "You're coming as a spectator.",
-    link: 'See or cancel your registration:',
-    bye: 'See you there!',
-    button: 'See or cancel', answer: 'Let us know', hint: "Button not working? Open this link:",
-    labels: { date: 'Date', doors: 'Doors', from: (t) => `Welcome from ${t}`, part: 'Part', place: 'Place' },
-    heads: { confirmed: 'Your place is confirmed!', promoted: 'A place came free: you can come!', waitlist: "You're on the waiting list", declined: 'No place left', remind: 'Are you still coming?' },
-    sign: `Brieltje, together with ${PARTNER}`,
-    confirmed: ['Your place at the game night is confirmed', 'Good news: your place at the game night is confirmed.', "Can't make it after all? Let us know through the link below. Then we give your place to someone on the waiting list."],
-    promoted: ['A place came free: you are coming to the game night', 'A place came free. You were on the waiting list, and your place is now confirmed.', "Can't make it after all? Let us know through the link below. Then we give your place to someone else."],
-    waitlist: ["You're on the waiting list for the game night", 'Thank you for signing up. There were more registrations than places, and you are on the waiting list.', "If places come free, we'll let you know at the latest 3 days before the event."],
-    declined: ['About your registration for the game night', "Thank you for signing up. Sadly we don't have a place for you.", 'We hope to see you another time.'],
-    remind: ['Are you still coming to the game night?', 'It\'s nearly time. Are you still coming? Let us know through the link below, with "I\'m coming" or "I can\'t come".', "Can't come any more? Then we give your place to someone on the waiting list."],
-  },
+// What each status says, in Dutch only as the page (Yoshi, 8 Dec 2026): [subject, the big line, the lead, what follows, the word in the part's row].
+const STATUS = {
+  confirmed: ['Je plaats op de game night is bevestigd', 'Je plaats is bevestigd!', 'Goed nieuws: je deelname aan de game night is bevestigd.', 'Kun je toch niet komen? Laat het weten via de knop. Dan geven we je plaats aan iemand op de wachtlijst.', 'bevestigd'],
+  promoted: ['Er is een plaats vrijgekomen: je komt naar de game night', 'Er is een plaats vrij: je mag komen!', 'Er is een plaats vrijgekomen. Je stond op de wachtlijst, en je deelname is nu bevestigd.', 'Kun je toch niet komen? Laat het weten via de knop. Dan geven we je plaats aan iemand anders.', 'bevestigd, er kwam een plaats vrij'],
+  waitlist: ['Je staat op de wachtlijst voor de game night', 'Je staat op de wachtlijst', 'Bedankt voor je inschrijving. Er waren meer inschrijvingen dan plaatsen, en je staat op de wachtlijst.', 'Komen er plaatsen vrij, dan laten we je dat ten laatste 3 dagen voor het evenement weten.', 'wachtlijst'],
+  declined: ['Over je inschrijving voor de game night', 'Geen plaats meer', 'Bedankt voor je inschrijving. Jammer genoeg hebben we geen plaats meer voor je.', 'We hopen je een volgende keer te zien.', 'geen plaats'],
 };
 
-/** One mail: { subject, text, html }. `e`: the sign-up; `night`: the event's details; `link`: its own link. */
-export function gamenightMail(kind, e, night, link) {
-  const w = W[e.lang === 'en' ? 'en' : 'nl'];
-  const [subject, lead, after] = w[kind];
-  const p = night.parts?.[e.part - 1] ?? {};
-  const when = w.when(longDate(night.date, e.lang), w.part(e.part, p.from, p.until), night.place);
-  const role = e.role === 'watcher' ? w.watcher : w.player;
-  const showWhen = kind !== 'declined';
-  const lines = [w.hi(e.firstName), '', lead, ...(showWhen ? ['', when, ...(night.doors ? [w.doors(night.doors)] : []), ...(kind !== 'waitlist' ? [role] : [])] : []), '', after, '', w.link, link, '', w.bye, w.sign];
-  const L = w.labels;
-  const facts = [
-    [L.date, longDate(night.date, e.lang)],
-    [L.doors, night.doors ? L.from(night.doors) : ''],
-    [`${L.part} ${e.part}`, p.from && p.until ? `${p.from} \u2013 ${p.until}` : ''],
-    [L.place, night.place],
-  ].filter(([, v]) => v);
+/**
+ * The mail about a status: one per address, for all of its parts that changed (Yoshi, 8 Dec 2026: "1 mail,
+ * niet 1 per deel"). `items`: [{ part, kind }], kind one of confirmed, promoted (a place came free after
+ * the waiting list), waitlist, declined. The parts may differ: each row says how its part stands.
+ */
+export function statusMail(e, items, night, link) {
+  const kinds = [...new Set(items.map((x) => x.kind))];
+  const one = kinds.length === 1 ? STATUS[kinds[0]] : null;
+  const subject = one ? one[0] : 'Nieuws over je inschrijving voor de game night';
+  const head = one ? one[1] : 'Nieuws over je inschrijving';
+  const lead = one ? one[2] : 'Er is nieuws over je inschrijving. Hieronder zie je hoe het per deel zit.';
+  const after = kinds.map((k) => STATUS[k][3]);
+  const state = new Map(items.map((x) => [`Deel ${x.part}`, STATUS[x.kind][4]]));
+  const coming = kinds.some((k) => k !== 'declined');
+  const rows = nightRows(items.map((x) => x.part), night)
+    .filter(([k]) => coming || k.startsWith('Deel'))
+    .map(([k, v]) => (state.has(k) ? [k, `${v.split(' \u00b7 ')[0]} \u00b7 ${state.get(k)}`] : [k, v]));
+  const lines = [`Dag ${e.firstName},`, '', lead, '', ...rows.map(([k, v]) => `${k}: ${v}`), '', ...after, '', 'Je inschrijving bekijken of annuleren:', link, '', SIGN];
   const html = shell({
-    lang: e.lang === 'en' ? 'en' : 'nl',
     preheader: lead,
-    head: w.heads[kind],
-    body: [
-      pHtml(esc(w.hi(e.firstName))),
-      pHtml(esc(lead)),
-      showWhen && facts.length ? factsHtml(facts) : '',
-      pHtml(esc(after)),
-      buttonHtml(kind === 'remind' ? w.answer : w.button, link, w.hint),
-    ].join(''),
-    sign: esc(w.sign),
+    head,
+    body: [pHtml(esc(`Dag ${e.firstName},`)), pHtml(esc(lead)), factsHtml(rows), ...after.map((a) => pHtml(esc(a))), buttonHtml('Bekijk of annuleer', link)].join(''),
+    sign: esc(SIGN),
   });
   return { subject, text: lines.join('\n'), html };
 }

@@ -132,6 +132,15 @@ test('statuses, one mailing for every change, a place that comes free', async ()
     await t.call('POST', '/api/admin/gamenight/status', { ids: [2], status: 'confirmed' }, { admin: true });
     await t.call('POST', '/api/admin/gamenight/mail', {}, { admin: true });
     assert.match(t.mails[2].subject, /plaats vrijgekomen/);
+    // Both parts of one address: one mail, with one link that opens both.
+    await t.call('POST', '/api/gamenight', person({ email: 'd@example.test', parts: [1, 2] }));
+    await t.call('POST', '/api/admin/gamenight/status', { ids: [4], status: 'confirmed' }, { admin: true });
+    await t.call('POST', '/api/admin/gamenight/status', { ids: [5], status: 'waitlist' }, { admin: true });
+    r = await t.call('POST', '/api/admin/gamenight/mail', {}, { admin: true });
+    assert.deepEqual(r.data, { ok: true, due: 1, sent: 1 }, 'one mail for the two parts');
+    assert.match(t.mails[3].subject, /Nieuws over je inschrijving/);
+    assert.match(t.mails[3].text, /Deel 1: .*bevestigd[\s\S]*Deel 2: .*wachtlijst/);
+    assert.match(t.mails[3].text, /#mine=4\.[\w-]+,5\.[\w-]+/);
   } finally {
     await t.done();
   }

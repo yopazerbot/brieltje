@@ -32,7 +32,7 @@
 
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { Window } from './feedback.mjs';
-import { gamenightMail, receivedMail, remindMail } from './gamenightMail.mjs';
+import { receivedMail, remindMail, statusMail } from './gamenightMail.mjs';
 
 const EMAIL = /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,24}$/;
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -289,19 +289,24 @@ export class GameNight {
     this.json(res, 200, { ok: true, n });
   }
 
-  /** Mails a list of [entry, kind], each with a fresh link; `done(entry)` is what to keep once it went. */
-  async mailOut(list, done) {
-    const night = await this.event();
-    const messages = [];
-    for (const [e, kind] of list) {
-      messages.push({ to: e.email, ...gamenightMail(kind, e, night, `${this.site}/inschrijven/#mine=${await this.mint(e.id)}`) });
-    }
-    const sent = await this.mailer.send(messages);
-    for (let i = 0; i < list.length; i++) if (sent[i]) await this.store.updateGamenight(list[i][0].id, done(list[i][0]));
-    return sent.filter(Boolean).length;
+  /** The link of a mail about some entries of one address: each entry's own fresh secret, after the #. */
+  async linkFor(entries) {
+    const pairs = [];
+    for (const e of entries) pairs.push(await this.mint(e.id));
+    return `${this.site}/inschrijven/#mine=${pairs.join(',')}`;
   }
 
-  /** Mails everyone whose status changed since their last mail: confirmed, waiting list or declined. */
+  /** The entries grouped per address, each group ordered by part. */
+  static perAddress(entries) {
+    const groups = new Map();
+    for (const e of entries) groups.set(e.email, [...(groups.get(e.email) ?? []), e]);
+    return [...groups.values()].map((g) => g.sort((a, b) => a.part - b.part));
+  }
+
+  /**
+   * Mails everyone whose status changed since their last mail: confirmed, waiting list or declined.
+   * One mail per address for all its parts that changed (Yoshi, 8 Dec 2026).
+   */
   async mailStatus(req, res) {
     await this.readJson(req);
     if (!this.mailer?.ready) return this.json(res, 503, { error: 'mail' });
@@ -309,9 +314,17 @@ export class GameNight {
     this.mailing = true;
     try {
       const due = (await this.entries()).filter((e) => e.part && e.role === 'player' && MAILED.includes(e.status) && e.mailed !== e.status);
-      // Confirmed after a waiting-list mail: a place came free.
-      const list = due.map((e) => [e, e.status === 'confirmed' && e.mailed === 'waitlist' ? 'promoted' : e.status]);
-      const sent = await this.mailOut(list, (e) => ({ mailed: e.status }));
+      const list = GameNight.perAddress(due);
+      const night = await this.event();
+      const messages = [];
+      for (const g of list) {
+        // Confirmed after a waiting-list mail: a place came free.
+        const items = g.map((e) => ({ part: e.part, kind: e.status === 'confirmed' && e.mailed === 'waitlist' ? 'promoted' : e.status }));
+        messages.push({ to: g[0].email, ...statusMail(g[0], items, night, await this.linkFor(g)) });
+      }
+      const ok = await this.mailer.send(messages);
+      let sent = 0;
+      for (let i = 0; i < list.length; i++) if (ok[i]) { sent++; for (const e of list[i]) await this.store.updateGamenight(e.id, { mailed: e.status }); }
       console.log(JSON.stringify({ event: 'gamenight_mailed', due: list.length, sent }));
       this.changed();
       this.json(res, 200, { ok: sent === list.length, due: list.length, sent });
@@ -341,17 +354,10 @@ export class GameNight {
     try {
       const now = Date.now();
       const due = (await this.entries()).filter((e) => e.part && e.role === 'player' && e.status === 'confirmed' && !e.reply && !(now - Date.parse(e.asked || 0) < REMIND_AGAIN_MS));
-      const groups = new Map();
-      for (const e of due) groups.set(e.email, [...(groups.get(e.email) ?? []), e]);
       const night = await this.event();
-      const list = [...groups.values()];
+      const list = GameNight.perAddress(due);
       const messages = [];
-      for (const g of list) {
-        g.sort((a, b) => a.part - b.part);
-        const pairs = [];
-        for (const e of g) pairs.push(await this.mint(e.id));
-        messages.push({ to: g[0].email, ...remindMail(g[0], g.map((e) => e.part), night, `${this.site}/inschrijven/#mine=${pairs.join(',')}`) });
-      }
+      for (const g of list) messages.push({ to: g[0].email, ...remindMail(g[0], g.map((e) => e.part), night, await this.linkFor(g)) });
       const ok = await this.mailer.send(messages);
       const at = new Date().toISOString();
       let sent = 0;

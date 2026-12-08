@@ -923,7 +923,8 @@
       && (!part || String(e.part) === part) && (!status || e.status === status));
   };
   /** Mails "Send mails" would send now: a status that gets a mail and changed since the last one. */
-  const gnDue = () => night.entries.filter((e) => e.part && e.role === 'player' && ['confirmed', 'waitlist', 'declined'].includes(e.status) && e.mailed !== e.status);
+  // The mails still to send: one per address, for all its parts that changed (Yoshi, 8 Dec 2026).
+  const gnDue = () => [...new Set(night.entries.filter((e) => e.part && e.role === 'player' && ['confirmed', 'waitlist', 'declined'].includes(e.status) && e.mailed !== e.status).map((e) => e.email))];
   function drawGamenight() {
     const all = night.entries;
     for (const id of [...picked]) if (!all.some((e) => e.id === id)) picked.delete(id);
