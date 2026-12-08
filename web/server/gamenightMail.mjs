@@ -6,7 +6,7 @@
 // "ze 3 dagen voor het evenement een melding krijgen indien er plekken vrijkomen"), waitlist, declined,
 // remind (three days before: are you still coming?).
 
-export const PARTNER = 'Gezinsbond Smetlede'; // as on the night's poster
+export const PARTNER = 'Gezinsbond Smetlede-Impe-Papegem'; // Yoshi, 8 Dec 2026: the branch's full name, as on its logo
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
@@ -71,6 +71,51 @@ export function gamenightMail(kind, e, night, link) {
     p_(esc(after)),
     p_(`${esc(w.link)}<br><a href="${esc(link)}" style="color:#2554c7">${esc(link)}</a>`),
     p_(`${esc(w.bye)}<br>${esc(w.sign)}`),
+    '</div></body></html>',
+  ].join('');
+  return { subject, text: lines.join('\n'), html };
+}
+
+/**
+ * The mail right after signing up (Yoshi, 8 Dec 2026): it came in, it isn't confirmed yet but will be
+ * soon, with another mail then; signing up means we really count on you, and three days before a short
+ * mail asks you to confirm. One mail for both parts. `parts`: [{ part, link }]; Dutch only, as the page.
+ */
+export function receivedMail(e, parts, night) {
+  const partLine = ({ part }) => {
+    const p = night.parts?.[part - 1] ?? {};
+    const what = part === 1 ? 'kindvriendelijke spellen' : 'eerder voor volwassenen';
+    return `Deel ${part}${p.from && p.until ? `, ${p.from} tot ${p.until}` : ''} (${what})`;
+  };
+  const date = longDate(night.date, 'nl');
+  const subject = 'We ontvingen je inschrijving voor de game night';
+  const lead = 'Bedankt voor je inschrijving voor de Brieltje game night. We hebben ze goed ontvangen.';
+  const notYet = 'Let op: je inschrijving is nog niet bevestigd. We bekijken de inschrijvingen binnenkort en bevestigen ze zo snel mogelijk. Je krijgt een mail zodra dat gebeurd is.';
+  const count = 'Belangrijk: schrijf je je in, dan rekenen we er echt op dat je komt. De plaatsen zijn beperkt, en een plaats die leeg blijft, had iemand anders kunnen krijgen. 3 dagen voor het evenement krijg je nog een kort mailtje om te bevestigen dat je komt.';
+  const cancel = 'Kun je toch niet komen? Annuleer dan zo snel mogelijk via de link hieronder. Zo geven we je plaats aan iemand anders.';
+  const facts = [
+    date ? `Datum: ${date}` : '',
+    night.doors ? `Iedereen welkom vanaf ${night.doors}` : '',
+    ...parts.map(partLine),
+    e.role === 'watcher' ? 'Je komt als toeschouwer.' : 'Je reserveerde één pc. Je mag met meerdere personen om de beurt spelen, op die ene pc.',
+    night.place ? `Locatie: ${night.place}` : '',
+  ].filter(Boolean);
+  const linkLabel = (part) => (parts.length > 1 ? `Je inschrijving voor deel ${part} bekijken of annuleren:` : 'Je inschrijving bekijken of annuleren:');
+  const lines = [`Dag ${e.firstName},`, '', lead, '', notYet, '', ...facts, '', count, '', cancel, '',
+    ...parts.flatMap(({ part, link }) => [linkLabel(part), link, '']), 'Tot binnenkort!', `Brieltje, in samenwerking met ${PARTNER}`];
+  const p_ = (s, style = '') => `<p style="margin:0 0 14px${style}">${s}</p>`;
+  const box = 'padding:12px 14px;border-radius:8px;';
+  const html = [
+    '<!doctype html><html><body style="margin:0;padding:24px;background:#f4f1ea;font:16px/1.5 Arial,Helvetica,sans-serif;color:#1d2433">',
+    '<div style="max-width:560px;margin:0 auto;padding:24px;background:#ffffff;border-radius:12px">',
+    p_(esc(`Dag ${e.firstName},`)),
+    p_(esc(lead)),
+    p_(`<b>${esc(notYet)}</b>`, `;${box}background:#fff4d6`),
+    p_(facts.map(esc).join('<br>')),
+    p_(`<b>${esc(count)}</b>`, `;${box}background:#e8eefc`),
+    p_(esc(cancel)),
+    ...parts.map(({ part, link }) => p_(`${esc(linkLabel(part))}<br><a href="${esc(link)}" style="color:#2554c7">${esc(link)}</a>`)),
+    p_(`Tot binnenkort!<br>${esc(`Brieltje, in samenwerking met ${PARTNER}`)}`),
     '</div></body></html>',
   ].join('');
   return { subject, text: lines.join('\n'), html };

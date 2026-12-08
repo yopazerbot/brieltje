@@ -137,7 +137,6 @@
     }
     for (const n of [1, 2]) {
       for (const x of document.querySelectorAll(`[data-part-time="${n}"]`)) x.textContent = span(parts[n - 1]);
-      for (const x of document.querySelectorAll(`[data-part-count="${n}"]`)) x.textContent = Number.isInteger(parts[n - 1]?.signups) ? t('signups')(parts[n - 1].signups) : '';
     }
     show($('form'), known && night.open !== false);
     show($('intro'), night.open !== false);
@@ -153,13 +152,14 @@
 
   /** Your registration: its status, then what was sent as labelled rows. */
   function drawOwn(e) {
-    const [label, text] = t('status')[e.status] ?? t('status').received;
+    // A spectator isn't confirmed or asked: welcome while the hall has room (Yoshi, 8 Dec 2026).
+    const [label, text] = e.role === 'watcher' && e.status !== 'cancelled' ? ['Toeschouwer', 'Je bent welkom zolang er plaats is in de zaal. Tot dan!'] : t('status')[e.status] ?? t('status').received;
     const state = $('own-state');
     const badge = el('b', `badge ${e.status}`, label);
     state.replaceChildren(badge, ' ', el('span', '', text));
     if (e.status === 'confirmed' && e.reply) state.append(el('p', 'muted', t(e.reply === 'yes' ? 'yes' : 'no')));
     show(state);
-    show($('own-ask'), e.status === 'confirmed' && e.reply !== 'yes');
+    show($('own-ask'), e.role !== 'watcher' && e.status === 'confirmed' && e.reply !== 'yes');
     show($('own-cancel'), e.status !== 'cancelled');
     const list = el('div', 'own');
     const row = (k, v) => {
@@ -177,14 +177,16 @@
 
   /** The thank-you: what came in, and a link per part to keep. */
   function drawDone() {
-    $('done-what').textContent = t('doneWhat')(partsText(done.map((x) => x.part)));
+    const watcher = done.every((x) => !x.part);
+    $('done-what').textContent = watcher ? 'Je bent ingeschreven als toeschouwer.' : t('doneWhat')(partsText(done.map((x) => x.part)));
+    for (const n of document.querySelectorAll('#s-done [data-for]')) show(n, n.dataset.for === (watcher ? 'watcher' : 'player'));
     $('links').replaceChildren(...done.map((x) => {
       const wrap = el('div', 'link-part');
       const input = el('input');
       input.type = 'text';
       input.readOnly = true;
       input.value = x.link;
-      input.setAttribute('aria-label', t('linkFor')(x.part));
+      input.setAttribute('aria-label', x.part ? t('linkFor')(x.part) : 'Je link');
       const copy = el('button', 'btn ghost', t('copy'));
       copy.type = 'button';
       copy.addEventListener('click', async () => {
@@ -197,7 +199,7 @@
       });
       const box = el('div', 'linkbox');
       box.append(input, copy);
-      wrap.append(el('p', 'small muted', t('linkFor')(x.part)), box);
+      wrap.append(el('p', 'small muted', x.part ? t('linkFor')(x.part) : 'Je link'), box);
       return wrap;
     }));
   }
@@ -266,7 +268,14 @@
   const chosen = (name) => [...document.querySelectorAll(`input[name="${name}"]:checked`)].map((x) => x.value);
   for (const k of ['last', 'first', 'email']) $(k).addEventListener('input', () => { $(k).classList.remove('bad'); error(`${k}-err`); });
   for (const x of document.querySelectorAll('input[name="part"]')) x.addEventListener('change', () => error('parts-err'));
-  for (const x of document.querySelectorAll('input[name="role"]')) x.addEventListener('change', () => error('role-err'));
+  // The role first: only a player chooses a part and sees what a laptop needs (Yoshi, 8 Dec 2026).
+  const drawRole = () => {
+    const [role] = chosen('role');
+    show($('player-only'), role === 'player');
+    for (const n of document.querySelectorAll('#form [data-for]')) show(n, n.dataset.for === role || (n.dataset.for === 'player' && !role && n.id === 'email-help'));
+  };
+  for (const x of document.querySelectorAll('input[name="role"]')) x.addEventListener('change', () => { error('role-err'); drawRole(); });
+  drawRole();
   $('age').addEventListener('change', () => error('age-err'));
   const restore = () => {
     const send = $('send');
@@ -294,19 +303,20 @@
       $(id).classList.toggle('bad', !ok);
       error(`${id}-err`, ok ? '' : t(msg));
     }
-    error('parts-err', parts.length ? '' : t('parts'));
+    const player = role === 'player';
     error('role-err', role ? '' : t('role'));
+    error('parts-err', !player || parts.length ? '' : t('parts'));
     error('age-err', $('age').checked ? '' : t('age'));
+    if (!role) return document.querySelector('input[name="role"]').focus();
     const first = checks.find(([, ok]) => !ok);
     if (first) return $(first[0]).focus();
-    if (!parts.length) return document.querySelector('input[name="part"]').focus();
-    if (!role) return document.querySelector('input[name="role"]').focus();
+    if (player && !parts.length) return document.querySelector('input[name="part"]').focus();
     if (!$('age').checked) return $('age').focus();
     const send = $('send');
     send.disabled = true;
     send.textContent = t('sending');
     try {
-      const body = { lastName, firstName, email, parts, role, age: true, lang, website: $('website').value };
+      const body = { lastName, firstName, email, parts: player ? parts : [], role, age: true, lang, website: $('website').value };
       const r = await fetch('/api/gamenight', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
       if (r.status === 429) throw new Error('busy');
       if (r.status === 409) {
@@ -326,7 +336,7 @@
       if (!r.ok) throw new Error('failed');
       const { entries } = await r.json();
       done = entries.map((x) => ({ part: x.part, link: `${location.origin}/inschrijven/#mine=${x.id}.${x.token}` }));
-      if (!done.length) done = parts.map((p) => ({ part: p, link: '' })); // the trap field's answer: nothing kept
+      if (!done.length) done = (player ? parts : [0]).map((p) => ({ part: p, link: '' })); // the trap field's answer: nothing kept
       $('done-name').textContent = firstName;
       drawDone();
       show($('s-form'), false);

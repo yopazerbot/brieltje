@@ -16,7 +16,8 @@
 .privacy { margin-top: 18px; }
 /* Together with the Gezinsbond, under the title. */
 .partner { display: flex; align-items: center; gap: 12px; margin: -4px 0 14px; font-size: 15px; color: var(--muted); }
-.partner img { display: block; width: auto; height: 64px; }
+.partner { flex-wrap: wrap; }
+.partner img { display: block; width: auto; height: 52px; max-width: 100%; }
 .event .route { margin-left: 6px; font-size: 14px; font-weight: 500; color: var(--accent); }
 /* The parts and the role: a card per choice, the box or the dot on its left. */
 fieldset.choices { margin: 0; padding: 0; border: 0; min-width: 0; display: grid; gap: 10px; }
@@ -29,7 +30,8 @@ legend.field { display: block; margin: 14px 0 6px; font-size: 13px; font-weight:
 .choice b { display: block; font-size: 18px; }
 .choice .time { font-weight: 500; color: var(--muted); margin-left: 4px; }
 .choice .muted { display: block; line-height: 1.35; }
-.choice .signups { display: block; margin-top: 4px; color: var(--accent); font-weight: 700; }
+.note.onepc { margin: 16px 0 4px; }
+#player-only .specs { margin-top: 18px; }
 /* What a laptop or PC needs. */
 .specs { margin-top: 22px; }
 .specs h2 { font-size: 18px; }

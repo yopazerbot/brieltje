@@ -77,9 +77,10 @@ const en = {
   // The start screen's welcome, under the wordmark
   'start.intro': 'Welcome to Smetlede and Briel.',
   // The sign-up link under the start buttons (brieltje.be/interested): three short lines
-  'start.invite': 'Play together in person?',
-  'start.inviteHouse': 'Your own house can be in the game too.',
-  'start.inviteGo': "I'm interested",
+  // The start screen's button to the game night's sign-up page (Yoshi, 8 Dec 2026), with its date and place.
+  'start.invite': 'Brieltje game night: sign up!',
+  'start.inviteHouse': 'Saturday 20 February 2027 · Veerleheem Smetlede',
+  'start.inviteGo': 'Sign up',
   'start.mobileNote': 'Best on a laptop or desktop. Hold your device sideways to play by touch.',
   'start.name': 'Your name',
   'start.namePh': 'Name',
@@ -1623,9 +1624,9 @@ const nl = {
 
   // ---- Start screen
   'start.intro': 'Welkom in Smetlede en Briel.',
-  'start.invite': 'Samen spelen in het echt?',
-  'start.inviteHouse': 'Ook je eigen huis kan in het spel.',
-  'start.inviteGo': 'Ik heb interesse',
+  'start.invite': 'Brieltje game night: schrijf je in!',
+  'start.inviteHouse': 'Zaterdag 20 februari 2027 · Veerleheem Smetlede',
+  'start.inviteGo': 'Inschrijven',
   'start.mobileNote': 'Het best op een laptop of computer. Houd je toestel liggend om met aanraakbediening te spelen.',
   'start.name': 'Je naam',
   'start.namePh': 'Naam',

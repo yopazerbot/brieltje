@@ -2,18 +2,19 @@
 // 2026). Signing up for the game night with a last name, a first name, an email address, the part or
 // parts (part 1 for children's games, part 2 for grown-ups; both is fine), and whether you come to
 // play (one PC, people may take turns on it) or to watch. One email address books at most one place per
-// part. Spectators take no place: only the PCs count.
+// part. Spectators choose no part, take no place and get no mail: only the PCs count.
 //
 // Nobody is in yet when they sign up. The organiser goes through the sign-ups on the admin page and
 // confirms each one, or puts it on the waiting list, or declines it; one button then mails everyone
-// whose status changed (server/gamenightMail.mjs, through Resend: server/mailer.mjs). Three days before,
+// whose status changed (server/gamenightMail.mjs, through Resend: server/mailer.mjs). Right after signing up
+// a mail says it came in and isn't confirmed yet (one for both parts). Three days before,
 // another button asks everyone confirmed whether they are still coming; whoever answers "I can't come"
 // frees their place, and the organiser can confirm someone from the waiting list (that mail says a
-// place came free). The page shows how many sign-ups came in per part, and nothing about places or
-// the waiting list (Yoshi: that is decided only once the confirmations are done).
+// place came free). The page shows no counts, places or waiting list (Yoshi: that is decided only once
+// the confirmations are done, and the number of registrations isn't shown).
 //
 // Public: GET /api/gamenight (the place, the date, when the doors open, the parts' times, open or
-// closed, and the sign-ups per part), POST /api/gamenight (a sign-up: one entry per part), GET and
+// closed), POST /api/gamenight (a sign-up: one entry per part), GET and
 // DELETE /api/gamenight/:id with the entry's own secret, to see or cancel it, POST
 // /api/gamenight/:id/reply (still coming, yes or no). The secret travels in the X-Gamenight-Token
 // header, never in a URL that could end up in a log: links carry it after the #.
@@ -24,14 +25,14 @@
 //
 // Guarded against: cross-site posts (same-origin JSON bodies of at most 4 KB, server.mjs; the deletes
 // go through the same check), spam and floods (a trap field, 5 sign-ups an hour per address, 300 a
-// day in all; mail goes out only on the admin's click, never because of a sign-up, so the form can't
-// be used to send mail to someone else), stored XSS (plain text, drawn with textContent; escaped in
+// day in all; the mail after a sign-up has fixed words, carries only the typed first name, escaped, and
+// goes at most 3 times a day to one address, so the form can't be used to flood a stranger's mailbox), stored XSS (plain text, drawn with textContent; escaped in
 // the mails' HTML) and guessing someone's entry (144-bit secrets, stored only as hashes and compared
 // in constant time). A mail's link has a secret of its own; the last four stay valid.
 
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { Window } from './feedback.mjs';
-import { gamenightMail } from './gamenightMail.mjs';
+import { gamenightMail, receivedMail } from './gamenightMail.mjs';
 
 const EMAIL = /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,24}$/;
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -73,6 +74,7 @@ const shape = (id, d) => ({
   mailed: d.mailed || '',
   reply: d.reply || '',
   asked: d.asked || '',
+  receivedMail: d.receivedMail || '',
   lang: d.lang === 'en' ? 'en' : 'nl',
   at: d.at,
 });
@@ -83,14 +85,13 @@ export class GameNight {
     Object.assign(this, { store, json, readJson, clientKey, mailer, site });
     this.signups = new Window(3600_000);
     this.daily = new Window(24 * 3600_000);
+    this.receipts = new Window(24 * 3600_000); // sign-up mails per address: a stranger's address can't be flooded
     this.details = null; // the event's details, read from the store once
-    this.counts = null; // sign-ups per part, for the public page; null when it must be counted again
     this.mailing = false; // one mailing at a time: a second click can't send everything twice
     this.onChange = () => {}; // the admin page's live view (server/stats.mjs)
   }
 
   changed() {
-    this.counts = null;
     this.onChange();
   }
 
@@ -159,15 +160,10 @@ export class GameNight {
     return this.details;
   }
 
-  /** What the page sees: no PC counts (the places are decided only once the organiser confirms). */
+  /** What the page sees: no counts and no PCs (Yoshi, 8 Dec 2026: the number of registrations isn't shown). */
   async public() {
     const e = await this.event();
-    if (!this.counts) {
-      const c = [0, 0];
-      for (const x of await this.entries()) if (x.part && x.status !== 'cancelled' && x.status !== 'declined') c[x.part - 1]++;
-      this.counts = c;
-    }
-    return { place: e.place, date: e.date, doors: e.doors, parts: e.parts.map(({ from, until }, i) => ({ from, until, signups: this.counts[i] })), open: e.open };
+    return { place: e.place, date: e.date, doors: e.doors, parts: e.parts.map(({ from, until }) => ({ from, until })), open: e.open };
   }
 
   /** Every entry, oldest first (the order they came in: who signed up first is first on the waiting list). */
@@ -193,12 +189,13 @@ export class GameNight {
     const lastName = clean(b.lastName, 80);
     const firstName = clean(b.firstName, 80);
     const email = clean(b.email, 200).toLowerCase();
-    const parts = Array.isArray(b.parts) ? [...new Set(b.parts)].sort() : [];
+    // A spectator chooses no part and takes no place: one entry, part 0 (Yoshi, 8 Dec 2026).
+    const parts = b.role === 'watcher' ? [0] : Array.isArray(b.parts) ? [...new Set(b.parts)].sort() : [];
     if (!lastName) return this.json(res, 400, { error: 'lastName' });
     if (!firstName) return this.json(res, 400, { error: 'firstName' });
     if (!EMAIL.test(email)) return this.json(res, 400, { error: 'email' });
-    if (!parts.length || parts.some((p) => p !== 1 && p !== 2)) return this.json(res, 400, { error: 'parts' });
     if (b.role !== 'player' && b.role !== 'watcher') return this.json(res, 400, { error: 'role' });
+    if (b.role === 'player' && (!parts.length || parts.some((p) => p !== 1 && p !== 2))) return this.json(res, 400, { error: 'parts' });
     // 13 or older, or an adult parent or guardian signs them up and comes along (Yoshi, 8 Dec 2026).
     if (b.age !== true) return this.json(res, 400, { error: 'age' });
     if (!this.signups.hit(this.clientKey(req), 5) || !this.daily.hit('all', 300)) return this.json(res, 429, { error: 'busy' });
@@ -217,6 +214,14 @@ export class GameNight {
     }
     this.changed();
     this.json(res, 200, { entries: out });
+    // The mail that it came in (Yoshi, 8 Dec 2026), after the answer: a slow or failing mail never holds up the page.
+    // Players only: a spectator needs no confirmation and gets no mail (Yoshi, 8 Dec 2026).
+    if (b.role === 'player' && this.mailer?.ready && this.receipts.hit(email, 3)) {
+      const links = out.map(({ id, token, part }) => ({ part, link: `${this.site}/inschrijven/#mine=${id}.${token}` }));
+      this.mailer.send([{ to: email, ...receivedMail({ firstName, role: b.role }, links, await this.event()) }])
+        .then(([ok]) => ok && Promise.all(out.map(({ id }) => this.store.updateGamenight(id, { receivedMail: new Date().toISOString() }))))
+        .catch(() => {});
+    }
   }
 
   /** The entry the request's secret opens, or null. The sign-up's own secret, or one of its mails'. */
@@ -304,7 +309,7 @@ export class GameNight {
     if (this.mailing) return this.json(res, 409, { error: 'busy' });
     this.mailing = true;
     try {
-      const due = (await this.entries()).filter((e) => e.part && MAILED.includes(e.status) && e.mailed !== e.status);
+      const due = (await this.entries()).filter((e) => e.part && e.role === 'player' && MAILED.includes(e.status) && e.mailed !== e.status);
       // Confirmed after a waiting-list mail: a place came free.
       const list = due.map((e) => [e, e.status === 'confirmed' && e.mailed === 'waitlist' ? 'promoted' : e.status]);
       const sent = await this.mailOut(list, (e) => ({ mailed: e.status }));
@@ -325,7 +330,7 @@ export class GameNight {
     this.mailing = true;
     try {
       const now = Date.now();
-      const due = (await this.entries()).filter((e) => e.part === b.part && e.status === 'confirmed' && !e.reply && !(now - Date.parse(e.asked || 0) < REMIND_AGAIN_MS));
+      const due = (await this.entries()).filter((e) => e.part === b.part && e.role === 'player' && e.status === 'confirmed' && !e.reply && !(now - Date.parse(e.asked || 0) < REMIND_AGAIN_MS));
       const at = new Date().toISOString();
       const sent = await this.mailOut(due.map((e) => [e, 'remind']), () => ({ asked: at }));
       console.log(JSON.stringify({ event: 'gamenight_reminded', part: b.part, due: due.length, sent }));

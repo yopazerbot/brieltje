@@ -16,11 +16,13 @@ async function setup({ key = 'test-key', fail = false } = {}) {
   const store = new FileStore(join(dir, 'data.json'));
   await store.init();
   const mails = [];
+  const receipts = [];
   const fetchFn = async (url, opts) => {
     assert.equal(url, 'https://api.resend.com/emails/batch');
     assert.equal(opts.headers.Authorization, `Bearer ${key}`);
     if (fail) return { ok: false, status: 500 };
-    mails.push(...JSON.parse(opts.body));
+    // The mail right after a sign-up goes to `receipts`; the rest (the admin's mailings) to `mails`.
+    for (const m of JSON.parse(opts.body)) (m.subject.startsWith('We ontvingen') ? receipts : mails).push(m);
     return { ok: true, status: 200 };
   };
   const mailer = new Mailer({ RESEND_API_KEY: key }, fetchFn);
@@ -48,28 +50,28 @@ async function setup({ key = 'test-key', fail = false } = {}) {
     }
     return res;
   };
-  const done = () => rm(dir, { recursive: true, force: true });
-  return { gn, store, mails, call, done };
+  // The mail after a sign-up goes after the answer, and its mark after that: let them land before the folder goes.
+  const done = () => new Promise((r) => setTimeout(r, 50)).then(() => rm(dir, { recursive: true, force: true }));
+  return { gn, store, mails, receipts, call, done };
 }
 
 const person = (over = {}) => ({ lastName: 'Peeters', firstName: 'An', email: 'an@example.test', parts: [1], role: 'player', age: true, lang: 'nl', ...over });
 const tokenOf = (mail) => /#mine=(\d+)\.([\w-]+)/.exec(mail.text).slice(1);
 
-test('the page shows the defaults, the sign-ups per part, and never the PCs', async () => {
+test('the page shows the defaults, and never the PCs or how many signed up', async () => {
   const t = await setup();
   try {
     let r = await t.call('GET', '/api/gamenight');
     assert.equal(r.data.date, '2027-02-20');
     assert.equal(r.data.doors, '17:30');
     assert.match(r.data.place, /^Veerleheem Smetlede/);
-    assert.deepEqual(r.data.parts, [{ from: '18:30', until: '20:30', signups: 0 }, { from: '21:00', until: '23:00', signups: 0 }]);
+    assert.deepEqual(r.data.parts, [{ from: '18:30', until: '20:30' }, { from: '21:00', until: '23:00' }]);
     await t.call('POST', '/api/admin/gamenight/event', { place: 'De zaal', date: '2027-02-20', doors: '17:30', parts: [{ from: '18:30', until: '20:30', pcs: 20 }, { from: '21:00', until: '23:00', pcs: 15 }] }, { admin: true });
     assert.equal((await t.call('POST', '/api/gamenight', person({ parts: [1, 2] }))).status, 200);
     assert.equal((await t.call('POST', '/api/gamenight', person({ email: 'b@example.test', role: 'watcher' }))).status, 200);
     r = await t.call('GET', '/api/gamenight');
     assert.equal(r.data.place, 'De zaal');
-    assert.deepEqual(r.data.parts.map((p) => p.signups), [2, 1]);
-    assert.ok(!JSON.stringify(r.data).includes('pcs'), 'the PCs per part stay on the admin page');
+    assert.ok(!/pcs|signups/.test(JSON.stringify(r.data)), 'no PCs and no counts on the page');
   } finally {
     await t.done();
   }
@@ -178,4 +180,52 @@ test('without a key nothing is sent; a failed batch is tried again next time', a
 test('a night saved before the parts keeps its place and date', () => {
   const d = GameNight.read({ place: 'X', date: '2027-02-20', parts: [{ from: '19:00', until: '25:00', pcs: -1 }, {}] });
   assert.deepEqual(d.parts, [{ from: '19:00', until: '', pcs: 0 }, { from: '', until: '', pcs: 0 }]);
+});
+
+test('right after signing up, one mail says it came in, isn\'t confirmed yet, and that we count on them', async () => {
+  const t = await setup();
+  try {
+    await t.call('POST', '/api/gamenight', person({ parts: [1, 2], firstName: '<i>An</i>' }));
+    await new Promise((r) => setTimeout(r, 50));
+    assert.equal(t.receipts.length, 1, 'one mail for both parts');
+    const m = t.receipts[0];
+    assert.equal(m.to[0], 'an@example.test');
+    assert.match(m.text, /nog niet bevestigd/);
+    assert.match(m.text, /rekenen we er echt op dat je komt/);
+    assert.match(m.text, /3 dagen voor het evenement/);
+    assert.equal((m.text.match(/#mine=\d+\.[\w-]+/g) || []).length, 2, 'a link per part');
+    assert.ok(!m.html.includes('<i>An'), 'the name escaped');
+    const [id, token] = /#mine=(\d+)\.([\w-]+)/.exec(m.text).slice(1);
+    assert.equal((await t.call('GET', `/api/gamenight/${id}`, undefined, { token })).status, 200, 'the mail\'s link opens the entry');
+    const list = await t.call('GET', '/api/admin/gamenight', undefined, { admin: true });
+    assert.ok(list.data.entries.every((e) => e.receivedMail), 'marked as mailed');
+    // At most 3 such mails a day to one address, however often it is signed up and cancelled.
+    for (let i = 0; i < 4; i++) {
+      const r = await t.call('POST', '/api/gamenight', person({ email: 'x@example.test' }), { ip: `192.0.2.${50 + i}` });
+      await t.call('DELETE', `/api/gamenight/${r.data.entries[0].id}`, {}, { token: r.data.entries[0].token });
+    }
+    await new Promise((r) => setTimeout(r, 50));
+    assert.equal(t.receipts.filter((x) => x.to[0] === 'x@example.test').length, 3);
+  } finally {
+    await t.done();
+  }
+});
+
+test('a spectator chooses no part, gets no mail and is never asked or mailed by the admin', async () => {
+  const t = await setup();
+  try {
+    const r = await t.call('POST', '/api/gamenight', person({ role: 'watcher', parts: [1, 2], email: 'kijk@example.test' }));
+    assert.equal(r.status, 200);
+    assert.deepEqual(r.data.entries.map((e) => e.part), [0], 'one entry, no part, whatever was sent');
+    assert.equal((await t.call('POST', '/api/gamenight', person({ role: 'watcher', email: 'kijk@example.test' }))).status, 409, 'one per address');
+    assert.equal((await t.call('POST', '/api/gamenight', person({ role: 'player', parts: [] }))).data.error, 'parts', 'a player must choose');
+    await new Promise((res) => setTimeout(res, 50));
+    assert.equal(t.receipts.length, 0, 'no sign-up mail for a spectator');
+    await t.call('POST', '/api/admin/gamenight/status', { ids: [r.data.entries[0].id], status: 'confirmed' }, { admin: true });
+    assert.equal((await t.call('POST', '/api/admin/gamenight/mail', {}, { admin: true })).data.due, 0);
+    const own = await t.call('GET', `/api/gamenight/${r.data.entries[0].id}`, undefined, { token: r.data.entries[0].token });
+    assert.equal(own.data.role, 'watcher');
+  } finally {
+    await t.done();
+  }
 });

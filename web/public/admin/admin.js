@@ -923,7 +923,7 @@
       && (!part || String(e.part) === part) && (!status || e.status === status));
   };
   /** Mails "Send mails" would send now: a status that gets a mail and changed since the last one. */
-  const gnDue = () => night.entries.filter((e) => e.part && ['confirmed', 'waitlist', 'declined'].includes(e.status) && e.mailed !== e.status);
+  const gnDue = () => night.entries.filter((e) => e.part && e.role === 'player' && ['confirmed', 'waitlist', 'declined'].includes(e.status) && e.mailed !== e.status);
   function drawGamenight() {
     const all = night.entries;
     for (const id of [...picked]) if (!all.some((e) => e.id === id)) picked.delete(id);
@@ -932,11 +932,13 @@
       const of = all.filter((e) => e.part === n);
       const pcs = night.event?.parts?.[n - 1]?.pcs || 0;
       const players = (s) => of.filter((e) => e.status === s && e.role === 'player').length;
-      const watchers = of.filter((e) => e.status === 'confirmed' && e.role === 'watcher').length;
       return [`Part ${n}: PCs confirmed`, `${fmt(players('confirmed'))}${pcs ? ` / ${fmt(pcs)}` : ''}`,
-        `${fmt(of.filter((e) => e.status === 'received').length)} to decide, ${fmt(of.filter((e) => e.status === 'waitlist').length)} on the waiting list, ${count(watchers, 'spectator')} confirmed, ${fmt(of.filter((e) => e.reply === 'yes').length)} said they're coming`];
+        `${fmt(of.filter((e) => e.status === 'received').length)} to decide, ${fmt(of.filter((e) => e.status === 'waitlist').length)} on the waiting list, ${fmt(of.filter((e) => e.reply === 'yes').length)} said they're coming`];
     });
-    kpis.push(['Registrations', fmt(all.length), all.some((e) => !e.part) ? `${fmt(all.filter((e) => !e.part).length)} from before the two parts` : '']);
+    // Spectators choose no part, take no place and get no mail (Yoshi, 8 Dec 2026).
+    const watchers = all.filter((e) => e.role === 'watcher' && e.status !== 'cancelled').length;
+    const old = all.filter((e) => !e.part && e.role === 'player').length;
+    kpis.push(['Spectators', fmt(watchers), old ? `${fmt(old)} players from before the two parts` : '']);
     $('gn-kpis').replaceChildren(...kpis.map(([label, value, note]) => {
       const s = el('div', 'stat');
       s.append(el('b', '', value), el('span', 'muted small', label));
@@ -983,6 +985,7 @@
       const status = el('td');
       status.append(el('span', `gn-status ${e.status}`, GN_STATUS[e.status] || e.status));
       const notes = [];
+      if (e.receivedMail && !e.mailed) notes.push('sign-up mail sent');
       if (e.mailed && e.mailed !== e.status) notes.push(`mailed: ${GN_STATUS[e.mailed] || e.mailed}`);
       if (e.mailed && e.mailed === e.status) notes.push('mailed');
       if (e.asked && !e.reply) notes.push('asked, no answer yet');
@@ -1007,7 +1010,7 @@
       });
       const actions = el('td');
       actions.append(del);
-      const part = el('td', 'num', e.part ? String(e.part) : '?');
+      const part = el('td', 'num', e.part ? String(e.part) : e.role === 'watcher' ? '–' : '?');
       part.dataset.label = 'Part';
       const role = el('td', '', e.role === 'watcher' ? 'Spectator' : 'Player');
       tr.append(tickTd, sortTd(new Date(e.at).toLocaleString('nl-BE', { dateStyle: 'short', timeStyle: 'short' }), e.at), name, email, part, role, status, actions);
@@ -1050,7 +1053,7 @@
   for (const b of document.querySelectorAll('[data-remind]')) {
     b.addEventListener('click', async () => {
       const n = Number(b.dataset.remind);
-      const who = night.entries.filter((e) => e.part === n && e.status === 'confirmed' && !e.reply).length;
+      const who = night.entries.filter((e) => e.part === n && e.role === 'player' && e.status === 'confirmed' && !e.reply).length;
       if (!confirm(`Ask everyone confirmed for part ${n} who hasn't answered yet (${fmt(who)}) whether they're still coming? Meant for three days before the night. Whoever was asked in the last 12 hours isn't asked again.`)) return;
       b.disabled = true;
       await mailed(await post('/api/admin/gamenight/remind', { part: n }).catch(() => null), 'everyone confirmed answered or was asked in the last 12 hours');

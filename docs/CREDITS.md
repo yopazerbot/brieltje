@@ -110,7 +110,7 @@ The Brieltje logo (`web/public/brand/logo.svg`, `logo-row.svg`, and the `<symbol
 
 ## Partner logo
 
-The logo of Gezinsbond Smetlede on the game night page (`web/public/brand/partners/gezinsbond-smetlede.png`) is theirs, used with their permission for the game night they organise with us. It is not under this project's licence.
+The logo of Gezinsbond Smetlede-Impe-Papegem on the game night page (`web/public/brand/partners/gezinsbond-smetlede-impe-papegem.png`) is theirs, used with their permission for the game night they organise with us. It is not under this project's licence.
 
 ## Reference only
 
