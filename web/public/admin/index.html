@@ -203,11 +203,10 @@
         <h2 class="sub">Registrations <span class="badge" id="gn-state"></span></h2>
         <div class="stats" id="gn-kpis"></div>
         <p class="muted small" id="gn-mail-state"></p>
-        <!-- 1. Choose rows and give them a status. 2. Send the mails. 3. Three days before, ask part 1 and part 2 whether they're still coming. -->
+        <!-- 1. Choose rows and give them a status. 2. Send the mails. 3. Three days before, ask whether they're still coming: one mail per address, for both parts. -->
         <div class="toolbar gn-steps">
           <button class="btn" type="button" id="gn-send">Send mails</button>
-          <button class="btn ghost" type="button" data-remind="1">Ask part 1: still coming?</button>
-          <button class="btn ghost" type="button" data-remind="2">Ask part 2: still coming?</button>
+          <button class="btn ghost" type="button" data-remind>Ask: still coming?</button>
         </div>
         <p class="muted small" id="gn-sent" aria-live="polite" hidden></p>
         <div class="toolbar">

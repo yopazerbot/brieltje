@@ -137,14 +137,18 @@ test('statuses, one mailing for every change, a place that comes free', async ()
   }
 });
 
-test('the reminder asks the confirmed of one part, and their answer comes back', async () => {
+test('the reminder is one mail per address with one link for its parts, and the answers come back', async () => {
   const t = await setup();
   try {
     await t.call('POST', '/api/gamenight', person({ parts: [1, 2] }));
     await t.call('POST', '/api/admin/gamenight/status', { ids: [1, 2], status: 'confirmed' }, { admin: true });
-    let r = await t.call('POST', '/api/admin/gamenight/remind', { part: 1 }, { admin: true });
-    assert.deepEqual(r.data, { ok: true, due: 1, sent: 1 });
-    assert.equal((await t.call('POST', '/api/admin/gamenight/remind', { part: 1 }, { admin: true })).data.due, 0, 'not again within 12 hours');
+    let r = await t.call('POST', '/api/admin/gamenight/remind', {}, { admin: true });
+    assert.deepEqual(r.data, { ok: true, due: 1, sent: 1 }, 'one mail for both parts');
+    assert.equal((await t.call('POST', '/api/admin/gamenight/remind', {}, { admin: true })).data.due, 0, 'not again within 12 hours');
+    const pairs = /#mine=([\w.,-]+)/.exec(t.mails[0].text)[1].split(',').map((x) => x.split('.'));
+    assert.deepEqual(pairs.map((x) => x[0]), ['1', '2']);
+    assert.equal((await t.call('POST', '/api/gamenight/2/reply', { answer: 'no' }, { token: pairs[1][1] })).status, 200, 'the second secret opens part 2');
+    assert.equal((await t.call('GET', '/api/gamenight/2', undefined, { token: pairs[1][1] })).data.status, 'cancelled');
     const [id, token] = tokenOf(t.mails[0]);
     assert.equal(id, '1');
     assert.equal((await t.call('GET', `/api/gamenight/${id}`, undefined, { token })).data.status, 'confirmed');
@@ -153,6 +157,23 @@ test('the reminder asks the confirmed of one part, and their answer comes back',
     assert.equal((await t.call('GET', `/api/gamenight/${id}`, undefined, { token })).data.reply, 'yes');
     assert.equal((await t.call('POST', '/api/gamenight/2/reply', { answer: 'no' }, { token })).status, 404, 'one entry\'s secret opens no other');
     assert.equal((await t.call('GET', '/api/gamenight/1', undefined, { token: 'x'.repeat(24) })).status, 404);
+  } finally {
+    await t.done();
+  }
+});
+
+test('cancelling keeps the sign-up, as cancelled, and the address can sign up again', async () => {
+  const t = await setup();
+  try {
+    const r = await t.call('POST', '/api/gamenight', person());
+    const { id, token } = r.data.entries[0];
+    assert.equal((await t.call('DELETE', `/api/gamenight/${id}`, {}, { token: 'y'.repeat(24) })).status, 404);
+    assert.equal((await t.call('DELETE', `/api/gamenight/${id}`, {}, { token })).status, 200);
+    const list = await t.call('GET', '/api/admin/gamenight', undefined, { admin: true });
+    assert.equal(list.data.entries.length, 1);
+    assert.equal(list.data.entries[0].status, 'cancelled');
+    assert.equal((await t.call('GET', `/api/gamenight/${id}`, undefined, { token })).data.status, 'cancelled');
+    assert.equal((await t.call('POST', '/api/gamenight', person(), { ip: '192.0.2.77' })).status, 200, 'the same address again');
   } finally {
     await t.done();
   }
@@ -193,7 +214,7 @@ test('right after signing up, one mail says it came in, isn\'t confirmed yet, an
     assert.match(m.text, /nog niet bevestigd/);
     assert.match(m.text, /rekenen we er echt op dat je komt/);
     assert.match(m.text, /3 dagen voor het evenement/);
-    assert.equal((m.text.match(/#mine=\d+\.[\w-]+/g) || []).length, 2, 'a link per part');
+    assert.equal((m.text.match(/#mine=\d+\.[\w-]+,\d+\.[\w-]+/g) || []).length, 1, 'one link that opens both parts');
     assert.ok(!m.html.includes('<i>An'), 'the name escaped');
     const [id, token] = /#mine=(\d+)\.([\w-]+)/.exec(m.text).slice(1);
     assert.equal((await t.call('GET', `/api/gamenight/${id}`, undefined, { token })).status, 200, 'the mail\'s link opens the entry');

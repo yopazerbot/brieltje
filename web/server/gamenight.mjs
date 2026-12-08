@@ -20,7 +20,7 @@
 // header, never in a URL that could end up in a log: links carry it after the #.
 // Admin only: GET /api/admin/gamenight, POST /api/admin/gamenight/event (the details), POST
 // /api/admin/gamenight/status (statuses of chosen entries), POST /api/admin/gamenight/mail (the status
-// mails not yet sent), POST /api/admin/gamenight/remind (the reminder for one part), DELETE
+// mails not yet sent), POST /api/admin/gamenight/remind (the reminder, one mail per address), DELETE
 // /api/admin/gamenight/:id (one entry), DELETE /api/admin/gamenight (all of them, after the night).
 //
 // Guarded against: cross-site posts (same-origin JSON bodies of at most 4 KB, server.mjs; the deletes
@@ -32,7 +32,7 @@
 
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { Window } from './feedback.mjs';
-import { gamenightMail, receivedMail } from './gamenightMail.mjs';
+import { gamenightMail, receivedMail, remindMail } from './gamenightMail.mjs';
 
 const EMAIL = /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,24}$/;
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -217,8 +217,9 @@ export class GameNight {
     // The mail that it came in (Yoshi, 8 Dec 2026), after the answer: a slow or failing mail never holds up the page.
     // Players only: a spectator needs no confirmation and gets no mail (Yoshi, 8 Dec 2026).
     if (b.role === 'player' && this.mailer?.ready && this.receipts.hit(email, 3)) {
-      const links = out.map(({ id, token, part }) => ({ part, link: `${this.site}/inschrijven/#mine=${id}.${token}` }));
-      this.mailer.send([{ to: email, ...receivedMail({ firstName, role: b.role }, links, await this.event()) }])
+      // One link for both parts (Yoshi, 8 Dec 2026): it carries each entry's own secret, after the #.
+      const link = `${this.site}/inschrijven/#mine=${out.map(({ id, token }) => `${id}.${token}`).join(',')}`;
+      this.mailer.send([{ to: email, ...receivedMail({ firstName, role: b.role }, out.map((x) => x.part), await this.event(), link) }])
         .then(([ok]) => ok && Promise.all(out.map(({ id }) => this.store.updateGamenight(id, { receivedMail: new Date().toISOString() }))))
         .catch(() => {});
     }
@@ -241,7 +242,9 @@ export class GameNight {
     if (!row) return this.json(res, 404, { error: 'Not found' });
     if (req.method === 'DELETE') {
       await this.readJson(req);
-      await this.store.deleteGamenight(id);
+      // Cancelled, not removed (Yoshi, 8 Dec 2026: "ik wil ook degene die geannuleerd hebben blijven zien"): the organiser
+      // sees who dropped out; the address can sign up again, and the admin's delete still removes it.
+      await this.store.updateGamenight(id, { status: 'cancelled', reply: 'no' });
       console.log(JSON.stringify({ event: 'gamenight_cancelled', id }));
       this.changed();
       return this.json(res, 200, { ok: true });
@@ -291,11 +294,7 @@ export class GameNight {
     const night = await this.event();
     const messages = [];
     for (const [e, kind] of list) {
-      const token = randomBytes(18).toString('base64url');
-      const row = await this.store.getGamenight(e.id);
-      const hashes = [...(Array.isArray(row?.data.mailHashes) ? row.data.mailHashes : []), sha256(token)].slice(-4);
-      await this.store.updateGamenight(e.id, { mailHashes: hashes });
-      messages.push({ to: e.email, ...gamenightMail(kind, e, night, `${this.site}/inschrijven/#mine=${e.id}.${token}`) });
+      messages.push({ to: e.email, ...gamenightMail(kind, e, night, `${this.site}/inschrijven/#mine=${await this.mint(e.id)}`) });
     }
     const sent = await this.mailer.send(messages);
     for (let i = 0; i < list.length; i++) if (sent[i]) await this.store.updateGamenight(list[i][0].id, done(list[i][0]));
@@ -321,21 +320,45 @@ export class GameNight {
     }
   }
 
-  /** Asks everyone confirmed for one part, who hasn't answered yet, whether they are still coming. */
+  /** A fresh secret for a mail's link to one entry; the last four stay valid. */
+  async mint(id) {
+    const token = randomBytes(18).toString('base64url');
+    const row = await this.store.getGamenight(id);
+    const hashes = [...(Array.isArray(row?.data.mailHashes) ? row.data.mailHashes : []), sha256(token)].slice(-4);
+    await this.store.updateGamenight(id, { mailHashes: hashes });
+    return `${id}.${token}`;
+  }
+
+  /**
+   * Asks everyone confirmed who hasn't answered yet whether they are still coming: one mail per address,
+   * with one link that opens each of its parts (Yoshi, 8 Dec 2026: "1 knop, voor beide delen").
+   */
   async remind(req, res) {
-    const b = await this.readJson(req);
-    if (b.part !== 1 && b.part !== 2) return this.json(res, 400, { error: 'part' });
+    await this.readJson(req);
     if (!this.mailer?.ready) return this.json(res, 503, { error: 'mail' });
     if (this.mailing) return this.json(res, 409, { error: 'busy' });
     this.mailing = true;
     try {
       const now = Date.now();
-      const due = (await this.entries()).filter((e) => e.part === b.part && e.role === 'player' && e.status === 'confirmed' && !e.reply && !(now - Date.parse(e.asked || 0) < REMIND_AGAIN_MS));
+      const due = (await this.entries()).filter((e) => e.part && e.role === 'player' && e.status === 'confirmed' && !e.reply && !(now - Date.parse(e.asked || 0) < REMIND_AGAIN_MS));
+      const groups = new Map();
+      for (const e of due) groups.set(e.email, [...(groups.get(e.email) ?? []), e]);
+      const night = await this.event();
+      const list = [...groups.values()];
+      const messages = [];
+      for (const g of list) {
+        g.sort((a, b) => a.part - b.part);
+        const pairs = [];
+        for (const e of g) pairs.push(await this.mint(e.id));
+        messages.push({ to: g[0].email, ...remindMail(g[0], g.map((e) => e.part), night, `${this.site}/inschrijven/#mine=${pairs.join(',')}`) });
+      }
+      const ok = await this.mailer.send(messages);
       const at = new Date().toISOString();
-      const sent = await this.mailOut(due.map((e) => [e, 'remind']), () => ({ asked: at }));
-      console.log(JSON.stringify({ event: 'gamenight_reminded', part: b.part, due: due.length, sent }));
+      let sent = 0;
+      for (let i = 0; i < list.length; i++) if (ok[i]) { sent++; for (const e of list[i]) await this.store.updateGamenight(e.id, { asked: at }); }
+      console.log(JSON.stringify({ event: 'gamenight_reminded', due: list.length, sent }));
       this.changed();
-      this.json(res, 200, { ok: sent === due.length, due: due.length, sent });
+      this.json(res, 200, { ok: sent === list.length, due: list.length, sent });
     } finally {
       this.mailing = false;
     }

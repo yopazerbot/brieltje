@@ -878,7 +878,7 @@
 
   // ---- the game night (server/gamenight.mjs): the night's details, then the registrations. Each one is
   // received until the organiser confirms it, puts it on the waiting list or declines it; "Send mails"
-  // then mails everyone whose status changed, and three days before, the reminder asks the confirmed of a part.
+  // then mails everyone whose status changed, and three days before, the reminder asks the confirmed, one mail per address.
   const GN_STATUS = { received: 'Received', confirmed: 'Confirmed', waitlist: 'Waiting list', declined: 'Declined', cancelled: 'Cancelled' };
   const picked = new Set(); // ticked rows, by id
   /** The registrations, and the night's details into the form unless `form` is false (they are being typed). */
@@ -1052,11 +1052,11 @@
   });
   for (const b of document.querySelectorAll('[data-remind]')) {
     b.addEventListener('click', async () => {
-      const n = Number(b.dataset.remind);
-      const who = night.entries.filter((e) => e.part === n && e.role === 'player' && e.status === 'confirmed' && !e.reply).length;
-      if (!confirm(`Ask everyone confirmed for part ${n} who hasn't answered yet (${fmt(who)}) whether they're still coming? Meant for three days before the night. Whoever was asked in the last 12 hours isn't asked again.`)) return;
+      // One mail per address, with one button for both of its parts (Yoshi, 8 Dec 2026).
+      const who = new Set(night.entries.filter((e) => e.part && e.role === 'player' && e.status === 'confirmed' && !e.reply).map((e) => e.email)).size;
+      if (!confirm(`Ask everyone confirmed who hasn't answered yet (${fmt(who)}) whether they're still coming? Each gets one mail, for both parts. Meant for three days before the night. Whoever was asked in the last 12 hours isn't asked again.`)) return;
       b.disabled = true;
-      await mailed(await post('/api/admin/gamenight/remind', { part: n }).catch(() => null), 'everyone confirmed answered or was asked in the last 12 hours');
+      await mailed(await post('/api/admin/gamenight/remind', {}).catch(() => null), 'everyone confirmed answered or was asked in the last 12 hours');
       await loadGamenight(false);
     });
   }

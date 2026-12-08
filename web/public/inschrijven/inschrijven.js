@@ -13,7 +13,7 @@
       duplicate: (p) => `Met dit e-mailadres is al iemand ingeschreven voor ${p}. Eén e-mailadres reserveert één plaats per deel.`,
       busy: 'Even te veel inschrijvingen. Probeer het over een paar minuten opnieuw.', failed: 'Dat lukte niet. Controleer je verbinding en probeer opnieuw.',
       sending: 'Bezig…', copied: 'Gekopieerd', copy: 'Kopieer', gone: 'Deze inschrijving bestaat niet (meer).', cancelled: 'Je inschrijving is geannuleerd. Je gegevens zijn gewist.',
-      sure: 'Zeker? Klik nog eens om te annuleren',
+      sure: 'Zeker? Klik nog eens',
       place: 'Locatie', date: 'Datum', doors: 'Onthaal', welcome: (t) => `Iedereen welkom vanaf ${t}`, tbd: 'Nog te bepalen', route: 'Route',
       part: (n) => `Deel ${n}`, partLc: (n) => `deel ${n}`, kids: 'kindvriendelijke spellen', adults: 'eerder voor volwassenen',
       signups: (n) => (n === 1 ? '1 inschrijving' : `${n} inschrijvingen`), and: 'en',
@@ -25,7 +25,7 @@
         confirmed: ['Bevestigd', 'Je deelname is bevestigd. Tot dan!'],
         waitlist: ['Wachtlijst', 'Je staat op de wachtlijst. Komen er plaatsen vrij, dan laten we je dat ten laatste 3 dagen voor het evenement weten.'],
         declined: ['Geen plaats', 'Jammer genoeg hebben we geen plaats meer voor je.'],
-        cancelled: ['Geannuleerd', 'Je gaf aan dat je niet kan komen. Je plaats gaat naar iemand anders.'],
+        cancelled: ['Geannuleerd', 'Je gaf aan dat je niet kan komen. Bedankt om het te laten weten.'],
       },
       yes: 'Fijn! We rekenen op je.', no: 'Jammer. Je plaats gaat naar iemand anders. Bedankt om het te laten weten.',
     },
@@ -85,7 +85,7 @@
   // As the admin set them, drawn again when the language changes.
   let night = { place: '', date: '', doors: '', parts: [{ from: '', until: '', signups: 0 }, { from: '', until: '', signups: 0 }], open: true };
   let known = false; // whether the server said yet if the registrations are open
-  let ownEntry = null;
+  let own = []; // from your own link: [{ id, token, data }], one per part
   let done = null; // after signing up: the parts and their links, for the thank-you in either language
   const setLang = (l) => {
     lang = l;
@@ -93,7 +93,7 @@
     document.title = l === 'nl' ? 'Inschrijven voor de game night · Brieltje' : 'Sign up for the game night · Brieltje';
     for (const b of document.querySelectorAll('.langs button')) b.setAttribute('aria-pressed', String(b.dataset.set === l));
     drawNight();
-    if (ownEntry) drawOwn(ownEntry);
+    if (own.length) drawOwn();
     if (done) drawDone();
   };
   for (const b of document.querySelectorAll('.langs button')) b.addEventListener('click', () => setLang(b.dataset.set));
@@ -125,8 +125,11 @@
       [t('part')(2), span(parts[1]) ? `${span(parts[1])} · ${t('adults')}` : ''],
       [t('place'), placeBox()],
     ];
+    // Under the poster: the bar and the chips, the price (Yoshi, 8 Dec 2026), as rows and not as a text.
+    const more = [['Eten en drinken', 'Bar en frietjes'], ['Prijs', 'Gratis, maar de plaatsen zijn beperkt']];
     for (const box of document.querySelectorAll('[data-event]')) {
-      box.replaceChildren(...rows.filter(([k, v]) => v || k !== t('doors')).map(([k, v]) => {
+      const short = box.dataset.event === 'short';
+      box.replaceChildren(...(short ? [...rows, ...more] : rows).filter(([k, v]) => (v || k !== t('doors')) && !(short && (k === t('date') || k === t('doors')))).map(([k, v]) => {
         const row = el('div');
         const dd = el('dd', v ? '' : 'tbd');
         if (!v) dd.textContent = t('tbd');
@@ -149,7 +152,7 @@
     for (const x of document.querySelectorAll('[data-hero-doors]')) if (doors) x.textContent = `Vanaf ${doors}`;
     show($('signup-title'), night.open !== false);
     show($('form'), known && night.open !== false);
-    show($('intro'), night.open !== false);
+    for (const x of document.querySelectorAll('.gn-games')) show(x, true);
     show($('closed'), known && night.open === false);
   }
   // If the server can't be asked, the form shows: sending tells whether it is still open.
@@ -160,58 +163,72 @@
       drawNight();
     });
 
-  /** Your registration: its status, then what was sent as labelled rows. */
-  function drawOwn(e) {
-    // A spectator isn't confirmed or asked: welcome while the hall has room (Yoshi, 8 Dec 2026).
-    const [label, text] = e.role === 'watcher' && e.status !== 'cancelled' ? ['Toeschouwer', 'Je bent welkom zolang er plaats is in de zaal. Tot dan!'] : t('status')[e.status] ?? t('status').received;
-    const state = $('own-state');
-    const badge = el('b', `badge ${e.status}`, label);
-    state.replaceChildren(badge, ' ', el('span', '', text));
-    if (e.status === 'confirmed' && e.reply) state.append(el('p', 'muted', t(e.reply === 'yes' ? 'yes' : 'no')));
-    show(state);
-    show($('own-ask'), e.role !== 'watcher' && e.status === 'confirmed' && e.reply !== 'yes');
-    show($('own-cancel'), e.status !== 'cancelled');
-    const list = el('div', 'own');
-    const row = (k, v) => {
-      const r = el('div', 'own-row');
-      r.append(el('div', 'own-k', k), el('div', 'own-v', v));
-      list.append(r);
-    };
-    row(t('name_'), `${e.firstName} ${e.lastName}`);
-    row(t('email_'), e.email);
-    if (e.part) row(t('part_'), `${t('part')(e.part)}${span(night.parts?.[e.part - 1]) ? `, ${span(night.parts[e.part - 1])}` : ''}`);
-    row(t('role_'), t(e.role === 'watcher' ? 'watcher' : 'player'));
-    if (e.at) row(t('sent'), new Date(e.at).toLocaleString(lang === 'nl' ? 'nl-BE' : 'en-GB', { dateStyle: 'long', timeStyle: 'short' }));
-    $('own-body').replaceChildren(list);
+  /**
+   * Your registration, from your own link: one card per part with its status, and under it "I'm coming"
+   * (once confirmed) and "I can't come any more". One link can open both parts (Yoshi, 8 Dec 2026).
+   */
+  function drawOwn() {
+    const first = own[0].data;
+    $('own-who').textContent = `${first.firstName} ${first.lastName} \u00b7 ${first.email}`;
+    $('own-list').replaceChildren(...own.map((o) => {
+      const e = o.data;
+      const watcher = e.role === 'watcher';
+      const [label, text] = watcher && e.status !== 'cancelled' ? ['Toeschouwer', 'Je bent welkom zolang er plaats is in de zaal. Tot dan!'] : t('status')[e.status] ?? t('status').received;
+      const card = el('div', `gn-own ${e.status}`);
+      const head = el('div', 'gn-own-head');
+      const time = span(night.parts?.[e.part - 1]);
+      const title = el('b', '', e.part ? t('part')(e.part) : 'Toeschouwer');
+      if (e.part && time) title.append(' ', el('span', 'time', time));
+      head.append(title, el('span', `badge ${e.status}`, label));
+      card.append(head, el('p', '', e.status === 'confirmed' && e.reply === 'yes' ? t('yes') : text));
+      const actions = el('div', 'actions');
+      const post = async (button, run) => {
+        for (const b of actions.querySelectorAll('button')) b.disabled = true;
+        const r = await run().catch(() => null);
+        if (!r?.ok) {
+          for (const b of actions.querySelectorAll('button')) b.disabled = false;
+          return error('own-err', t('failed'));
+        }
+        error('own-err');
+        return r;
+      };
+      const headers = { 'X-Gamenight-Token': o.token, 'Content-Type': 'application/json' };
+      if (!watcher && e.status === 'confirmed' && e.reply !== 'yes') {
+        const yes = el('button', 'btn', 'Ik kom zeker');
+        yes.type = 'button';
+        yes.addEventListener('click', async () => {
+          if (!(await post(yes, () => fetch(`/api/gamenight/${o.id}/reply`, { method: 'POST', headers, body: JSON.stringify({ answer: 'yes' }) })))) return;
+          e.reply = 'yes';
+          drawOwn();
+        });
+        actions.append(yes);
+      }
+      if (e.status !== 'cancelled' && e.status !== 'declined') {
+        const no = el('button', 'btn ghost', 'Ik kan niet meer komen');
+        no.type = 'button';
+        let armed = false;
+        no.addEventListener('click', async () => {
+          if (!armed) {
+            armed = true;
+            no.textContent = t('sure');
+            return;
+          }
+          if (!(await post(no, () => fetch(`/api/gamenight/${o.id}`, { method: 'DELETE', headers })))) return;
+          e.status = 'cancelled';
+          drawOwn();
+        });
+        actions.append(no);
+      }
+      if (actions.children.length) card.append(actions);
+      return card;
+    }));
   }
 
-  /** The thank-you: what came in, and a link per part to keep. */
+  /** The thank-you: what came in. The own links come by mail (Yoshi, 8 Dec 2026), not on the page. */
   function drawDone() {
     const watcher = done.every((x) => !x.part);
     $('done-what').textContent = watcher ? 'Je bent ingeschreven als toeschouwer.' : t('doneWhat')(partsText(done.map((x) => x.part)));
     for (const n of document.querySelectorAll('#s-done [data-for]')) show(n, n.dataset.for === (watcher ? 'watcher' : 'player'));
-    $('links').replaceChildren(...done.map((x) => {
-      const wrap = el('div', 'link-part');
-      const input = el('input');
-      input.type = 'text';
-      input.readOnly = true;
-      input.value = x.link;
-      input.setAttribute('aria-label', x.part ? t('linkFor')(x.part) : 'Je link');
-      const copy = el('button', 'btn ghost', t('copy'));
-      copy.type = 'button';
-      copy.addEventListener('click', async () => {
-        try {
-          await navigator.clipboard.writeText(input.value);
-        } catch {
-          input.select();
-        }
-        copy.textContent = t('copied');
-      });
-      const box = el('div', 'linkbox');
-      box.append(input, copy);
-      wrap.append(el('p', 'small muted', x.part ? t('linkFor')(x.part) : 'Je link'), box);
-      return wrap;
-    }));
   }
 
   // Dutch only (Yoshi, 8 Dec 2026: "inschrijven moet enkel in het Nederlands"). pick() stays for a later switch back.
@@ -219,55 +236,23 @@
   setLang('nl');
 
   // ---- your own registration, from the link (#mine=id.secret)
-  const mine = /^#mine=(\d+)\.([\w-]{20,64})$/.exec(location.hash);
+  const mine = /^#mine=(\d+\.[\w-]{20,64}(?:,\d+\.[\w-]{20,64}){0,3})$/.exec(location.hash);
   if (mine) {
     show($('s-form'), false);
     show($('s-own'));
-    const [, id, token] = mine;
-    const headers = { 'X-Gamenight-Token': token };
-    fetch(`/api/gamenight/${id}`, { headers }).then(async (r) => {
-      if (!r.ok) throw new Error('gone');
-      ownEntry = await r.json();
-      night = ownEntry.event;
+    Promise.all(mine[1].split(',').map(async (pair) => {
+      const [id, token] = pair.split('.');
+      const r = await fetch(`/api/gamenight/${id}`, { headers: { 'X-Gamenight-Token': token } }).catch(() => null);
+      return r?.ok ? { id, token, data: await r.json() } : null;
+    })).then((all) => {
+      own = all.filter(Boolean).sort((a, b) => a.data.part - b.data.part);
+      if (!own.length) {
+        error('own-err', t('gone'));
+        return loadNight();
+      }
+      night = own[0].data.event;
       drawNight();
-      drawOwn(ownEntry);
-    }).catch(() => {
-      error('own-err', t('gone'));
-      show($('own-cancel'), false);
-      loadNight();
-    });
-    for (const b of document.querySelectorAll('[data-answer]')) {
-      b.addEventListener('click', async () => {
-        for (const x of document.querySelectorAll('[data-answer]')) x.disabled = true;
-        const r = await fetch(`/api/gamenight/${id}/reply`, { method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify({ answer: b.dataset.answer }) }).catch(() => null);
-        for (const x of document.querySelectorAll('[data-answer]')) x.disabled = false;
-        if (!r?.ok) return error('own-err', t('failed'));
-        error('own-err');
-        Object.assign(ownEntry, await r.json());
-        drawOwn(ownEntry);
-      });
-    }
-    let armed = false;
-    $('cancel').addEventListener('click', async () => {
-      if (!armed) {
-        armed = true;
-        $('cancel').textContent = t('sure');
-        return;
-      }
-      $('cancel').disabled = true;
-      const r = await fetch(`/api/gamenight/${id}`, { method: 'DELETE', headers: { ...headers, 'Content-Type': 'application/json' } }).catch(() => null);
-      if (r?.ok) {
-        ownEntry = null;
-        error('own-err');
-        show($('own-state'), false);
-        show($('own-ask'), false);
-        $('own-body').replaceChildren(el('p', 'note', t('cancelled')));
-        show($('own-cancel'), false);
-        history.replaceState(null, '', location.pathname);
-      } else {
-        $('cancel').disabled = false;
-        error('own-err', t('failed'));
-      }
+      drawOwn();
     });
     return;
   }
@@ -305,8 +290,8 @@
     const parts = chosen('part').map(Number);
     const [role] = chosen('role');
     const checks = [
-      ['last', !!lastName, 'lastName'],
       ['first', !!firstName, 'firstName'],
+      ['last', !!lastName, 'lastName'],
       ['email', validEmail(email), 'email'],
     ];
     for (const [id, ok, msg] of checks) {

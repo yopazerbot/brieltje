@@ -76,7 +76,6 @@ body.gn .card { position: relative; overflow: hidden; background: linear-gradien
 .gn-game { display: flex; align-items: center; gap: 10px; padding: 12px 14px; color: var(--brand-night, #0d1430); background: var(--brand-sun, #f7b928); border-radius: 16px; box-shadow: 0 4px 0 var(--brand-sun-deep, #d99a0e); font-size: 14px; line-height: 1.25; font-weight: 600; }
 .gn-game svg { flex: none; }
 .gn-game b { display: block; font-family: var(--brand-display); font-size: 22px; font-weight: 600; text-transform: uppercase; line-height: 1.05; }
-body.gn #intro p { font-size: 16px; }
 /* The night's details as the poster's info box. */
 body.gn .event { background: rgba(31, 42, 82, 0.75); border: 1px solid rgba(251, 246, 234, 0.18); border-radius: 18px; }
 body.gn .event dt { color: var(--brand-sun, #f7b928); }
@@ -96,3 +95,70 @@ body.gn #send { min-width: 220px; font-size: 20px; text-transform: uppercase; }
   .gn-hero::before { top: 100px; width: 56px; height: 56px; }
   .gn-hero::after { top: 150px; width: 56px; height: 56px; }
 }
+
+/* A wide screen in landscape: the poster on the left, the form on the right, so there is little to scroll (Yoshi, 8 Dec 2026). */
+@media (min-width: 960px) and (orientation: landscape) {
+  body.gn main { width: min(1320px, 100%); padding-top: 18px; padding-bottom: 24px; }
+  /* The thank-you and your own registration stay a narrow card. */
+  body.gn main:has(#s-form[hidden]) { width: min(640px, 100%); }
+  body.gn #s-form { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.08fr); gap: 0 34px; align-items: start; }
+  body.gn .gn-info { grid-column: 1; grid-row: 1; }
+  body.gn .gn-side { grid-column: 2; grid-row: 1; }
+  /* The questions under both halves, three in a row. */
+  body.gn .gn-faq { grid-column: 1 / -1; grid-row: 2; margin-top: 18px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 10px; align-items: start; }
+  body.gn .gn-faq h2 { grid-column: 1 / -1; }
+  body.gn .gn-faq details + details { margin-top: 0; }
+  body.gn .gn-scene { width: 100%; margin: 12px 0 0; border-radius: 16px; -webkit-mask-image: none; mask-image: none; }
+  body.gn .gn-games { grid-template-columns: 1fr 1fr; gap: 8px; margin: 12px 0 10px; }
+  body.gn .gn-signup { margin-top: 0; }
+  body.gn .card { padding: 18px 26px 18px; }
+  body.gn .gn-pill { font-size: 40px; }
+  body.gn .gn-kicker { font-size: 42px; }
+  body.gn .gn-date { font-size: 24px; }
+  body.gn .gn-scene { max-height: 190px; object-fit: cover; object-position: 50% 40%; aspect-ratio: auto; }
+  body.gn .gn-game { padding: 8px 12px; }
+  body.gn .gn-game b { font-size: 19px; }
+  body.gn .event > div { padding-top: 6px; padding-bottom: 6px; }
+  body.gn .gn-side fieldset.choices { grid-template-columns: 1fr 1fr; gap: 8px; }
+  body.gn .gn-side .choice { padding: 9px 12px; }
+  body.gn .gn-side .specs th, body.gn .gn-side .specs td { padding-top: 4px; padding-bottom: 4px; }
+}
+
+/* One brand line on the form: the poster's own title links home, so the card's logo row goes there. */
+body.gn .card:has(#s-form:not([hidden])) > header { display: none; }
+a.gn-kicker { color: inherit; text-decoration: none; }
+body.gn .gn-device .note.onepc { margin-top: 18px; }
+body.gn .specs h2 { font-size: 16px; margin-bottom: 6px; }
+/* The thank-you's three steps: now, soon, three days before. */
+.gn-steps { list-style: none; counter-reset: step; margin: 18px 0; padding: 0; display: grid; gap: 10px; }
+.gn-steps li { counter-increment: step; position: relative; padding: 12px 14px 12px 58px; background: rgba(31, 42, 82, 0.75); border: 1px solid rgba(251, 246, 234, 0.14); border-radius: 16px; font-size: 15px; line-height: 1.4; }
+.gn-steps li::before { content: counter(step); position: absolute; left: 14px; top: 50%; transform: translateY(-50%); width: 32px; height: 32px; display: grid; place-items: center; border-radius: 50%; background: var(--brand-sun, #f7b928); color: var(--brand-night, #0d1430); font-family: var(--brand-display); font-size: 18px; font-weight: 600; }
+.gn-steps b { display: block; color: var(--brand-sun, #f7b928); font-size: 12px; letter-spacing: 0.1em; text-transform: uppercase; }
+
+/* The questions: closed rows that open on a tap, a plus that turns into a cross. */
+.gn-faq { margin-top: 28px; }
+.gn-faq h2 { margin: 0 0 10px; font-size: 20px; text-transform: uppercase; letter-spacing: 0.02em; color: var(--brand-sun, #f7b928); }
+.gn-faq details { background: rgba(31, 42, 82, 0.75); border: 1px solid rgba(251, 246, 234, 0.14); border-radius: 16px; }
+.gn-faq details + details { margin-top: 8px; }
+.gn-faq details[open] { border-color: rgba(247, 185, 40, 0.55); }
+.gn-faq summary { position: relative; display: block; padding: 13px 48px 13px 16px; font-weight: 700; font-size: 16px; cursor: pointer; list-style: none; border-radius: 16px; }
+.gn-faq summary::-webkit-details-marker { display: none; }
+.gn-faq summary::after { content: '+'; position: absolute; right: 14px; top: 50%; width: 24px; height: 24px; margin-top: -12px; display: grid; place-items: center; border-radius: 50%; background: var(--brand-sun, #f7b928); color: var(--brand-night, #0d1430); font-size: 20px; font-weight: 700; line-height: 1; transition: transform 0.15s; }
+.gn-faq details[open] summary::after { transform: rotate(45deg); }
+.gn-faq summary:focus-visible { outline: 2px solid var(--brand-sun, #f7b928); outline-offset: 2px; }
+.gn-faq details > p, .gn-faq details > .specs { margin: 0; padding: 0 16px 14px; font-size: 15px; line-height: 1.5; }
+.gn-faq .specs table { margin-bottom: 6px; }
+.gn-faq .specs p { margin: 0; }
+@media (prefers-reduced-motion: reduce) { .gn-faq summary::after { transition: none; } }
+/* Your registration: a card per part. */
+.gn-own { margin-top: 12px; padding: 14px 16px; background: rgba(31, 42, 82, 0.75); border: 1px solid rgba(251, 246, 234, 0.14); border-radius: 16px; }
+.gn-own.confirmed { border-color: rgba(105, 240, 174, 0.45); }
+.gn-own-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.gn-own-head b { font-size: 19px; }
+.gn-own-head .time { margin-left: 4px; font-weight: 500; color: var(--muted); }
+.gn-own p { margin: 6px 0 0; font-size: 15px; }
+.gn-own .actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
+.gn-own .badge.confirmed { background: rgba(105, 240, 174, 0.18); color: var(--good); }
+.gn-own .badge.declined, .gn-own .badge.cancelled { background: rgba(255, 138, 128, 0.15); color: var(--bad); }
+.gn-own .badge.waitlist { background: rgba(247, 185, 40, 0.15); color: var(--accent); }
+#own-who { margin: 0 0 4px; overflow-wrap: anywhere; }

@@ -27,9 +27,11 @@
     <!-- The form, under the night's date, times and place -->
     <section id="s-form">
       <!-- The top in the style of the night's poster (Yoshi, 8 Dec 2026): the title in a yellow pill, the date, the street with the zombies, the two kinds of game. -->
+      <!-- On a wide screen in landscape the two halves stand side by side (Yoshi, 8 Dec 2026: avoid scrolling on a desktop). -->
+      <div class="gn-info">
       <div class="gn-hero">
         <div class="gn-partner"><span>In samenwerking met</span><img src="/brand/partners/gezinsbond-smetlede-impe-papegem.png" alt="Gezinsbond Smetlede-Impe-Papegem" width="669" height="194" /></div>
-        <h1 class="gn-title"><span class="gn-kicker">Brieltje</span> <span class="gn-pill">Game night</span></h1>
+        <h1 class="gn-title"><a class="gn-kicker" href="/">Brieltje</a> <span class="gn-pill">Game night</span></h1>
         <p class="gn-tag">Smetlede, nagebouwd in 3D.</p>
         <p class="gn-date"><svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="3" fill="none" stroke="currentColor" stroke-width="2.4"/><path d="M3 10h18M8 3v4M16 3v4" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><path d="M7 14h2M11 14h2M15 14h2M7 17.5h2M11 17.5h2" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg><span data-hero-date>20 februari 2027</span></p>
         <p class="gn-time"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2.4"/><path d="M12 7v5l3 2" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg><span data-hero-doors>Vanaf 17:30</span></p>
@@ -39,10 +41,10 @@
         <div class="gn-game"><svg viewBox="0 0 24 24" width="34" height="34" aria-hidden="true"><path d="M12 2.5c-5 0-8.5 3.4-8.5 8 0 2.6 1.2 4.6 3 5.8V19a1.5 1.5 0 0 0 1.5 1.5h8A1.5 1.5 0 0 0 17.5 19v-2.7c1.8-1.2 3-3.2 3-5.8 0-4.6-3.5-8-8.5-8Z" fill="currentColor"/><circle cx="8.6" cy="11" r="2.2" fill="#f7b928"/><circle cx="15.4" cy="11" r="2.2" fill="#f7b928"/><path d="M10 17.5v3M12 17.5v3M14 17.5v3" stroke="#f7b928" stroke-width="1.4"/></svg><span><b>Zombies</b>Samen tegen de zombies. Golf na golf.</span></div>
         <div class="gn-game"><svg viewBox="0 0 24 24" width="34" height="34" aria-hidden="true"><circle cx="12" cy="7.5" r="3.3" fill="currentColor"/><circle cx="5" cy="9" r="2.6" fill="currentColor"/><circle cx="19" cy="9" r="2.6" fill="currentColor"/><path d="M5.5 19.5c0-3.8 2.9-6.5 6.5-6.5s6.5 2.7 6.5 6.5Z" fill="currentColor"/><path d="M0.8 18.5c0-3 1.8-5 4.2-5 .9 0 1.7.2 2.3.7-1.4 1.2-2.3 2.9-2.6 4.3ZM23.2 18.5c0-3-1.8-5-4.2-5-.9 0-1.7.2-2.3.7 1.4 1.2 2.3 2.9 2.6 4.3Z" fill="currentColor"/></svg><span><b>Team vs team</b>Speel samen tegen een ander team.</span></div>
       </div>
-      <div id="intro">
-        <p>Kom Brieltje samen spelen, op één plek. De avond heeft twee delen. Breng je laptop of pc mee, een controller mag ook. Drankjes ter plaatse, frietjes via de frituur. Gratis deelname, maar de plaatsen zijn beperkt. Toeschouwers zijn welkom.</p>
+      <!-- The date and the doors already stand in the top. -->
+      <dl class="event" data-event="short"></dl>
       </div>
-      <dl class="event" data-event></dl>
+      <div class="gn-side">
       <!-- When the admin closed the registrations. -->
       <div class="note closed" id="closed" hidden>
         <div data-lang="nl">
@@ -61,51 +63,38 @@
         <fieldset class="choices" aria-describedby="role-err">
           <legend class="field">Kom je spelen of kijken?</legend>
           <label class="choice"><input type="radio" name="role" value="player" /><span><b>Speler</b><span class="muted">Je speelt mee, met je eigen laptop of pc.</span></span></label>
-          <label class="choice"><input type="radio" name="role" value="watcher" /><span><b>Toeschouwer</b><span class="muted">Je komt kijken en speelt niet. Toeschouwers zijn welkom zolang er plaats is in de zaal.</span></span></label>
+          <label class="choice"><input type="radio" name="role" value="watcher" /><span><b>Toeschouwer</b><span class="muted">Je komt kijken, zolang er plaats is in de zaal.</span></span></label>
         </fieldset>
         <p class="error" id="role-err" hidden></p>
-        <div class="pair">
-          <div>
-            <label class="field" for="last"><span data-lang="nl">Naam</span><span data-lang="en">Last name</span></label>
-            <input type="text" id="last" aria-describedby="last-err" autocomplete="family-name" maxlength="80" required />
-            <p class="error" id="last-err" hidden></p>
-          </div>
-          <div>
-            <label class="field" for="first"><span data-lang="nl">Voornaam</span><span data-lang="en">First name</span></label>
-            <input type="text" id="first" aria-describedby="first-err" autocomplete="given-name" maxlength="80" required />
-            <p class="error" id="first-err" hidden></p>
-          </div>
-        </div>
-        <label class="field" for="email"><span data-lang="nl">E-mailadres</span><span data-lang="en">Email address</span></label>
-        <input type="email" id="email" aria-describedby="email-err email-help" autocomplete="email" maxlength="200" inputmode="email" required />
-        <p class="error" id="email-err" hidden></p>
-        <p class="muted small under" id="email-help" data-for="player">Hierop krijg je de bevestiging. Eén e-mailadres reserveert één plaats per deel.</p>
-        <!-- Only for players: one sign-up is one place with one PC or laptop; the part; what the device needs. -->
+        <!-- Only for players: the part, right under the role. -->
         <div id="player-only" hidden>
-          <div class="note onepc">
-            <p><b>1 inschrijving = 1 plaats = 1 laptop of pc.</b></p>
-            <p>Om de beurt spelen op dat ene toestel mag, met zoveel spelers als je wil. Breng je meer dan één toestel mee? Dan schrijft elk toestel zich apart in, met een eigen e-mailadres.</p>
-          </div>
           <fieldset class="choices" aria-describedby="parts-err">
             <legend class="field">Voor welk deel?</legend>
             <label class="choice"><input type="checkbox" name="part" value="1" /><span><b>Deel 1 <span class="time" data-part-time="1"></span></b><span class="muted">Kindvriendelijke spellen</span></span></label>
             <label class="choice"><input type="checkbox" name="part" value="2" /><span><b>Deel 2 <span class="time" data-part-time="2"></span></b><span class="muted">Eerder voor volwassenen</span></span></label>
           </fieldset>
           <p class="error" id="parts-err" hidden></p>
-          <!-- What a laptop or PC needs (Yoshi, 8 Dec 2026), minimum and recommended, the way game stores list them. -->
-          <div class="specs">
-            <h2><span data-lang="nl">Wat heeft je laptop of pc nodig?</span><span data-lang="en">What does your laptop or PC need?</span></h2>
-            <div class="tablewrap"><table>
-              <thead><tr><th></th><th><span data-lang="nl">Minimum</span><span data-lang="en">Minimum</span></th><th><span data-lang="nl">Aanbevolen</span><span data-lang="en">Recommended</span></th></tr></thead>
-              <tbody>
-                <tr><th><span data-lang="nl">Computer</span><span data-lang="en">Computer</span></th><td><span data-lang="nl">Laptop of pc van hoogstens zo'n 7 jaar oud</span><span data-lang="en">Laptop or PC up to about 7 years old</span></td><td><span data-lang="nl">Pc of gaming-laptop</span><span data-lang="en">PC or gaming laptop</span></td></tr>
-                <tr><th><span data-lang="nl">Geheugen</span><span data-lang="en">Memory</span></th><td>8 GB</td><td>16 GB</td></tr>
-                <tr><th><span data-lang="nl">Grafische kaart</span><span data-lang="en">Graphics</span></th><td><span data-lang="nl">Ingebouwd (Intel Iris Xe, AMD Radeon)</span><span data-lang="en">Built in (Intel Iris Xe, AMD Radeon)</span></td><td><span data-lang="nl">Aparte kaart: GTX 1660, RTX 2060 of beter</span><span data-lang="en">A separate card: GTX 1660, RTX 2060 or better</span></td></tr>
-                <tr><th>Browser</th><td colspan="2"><span data-lang="nl">Een recente Chrome, Edge of Firefox</span><span data-lang="en">A recent Chrome, Edge or Firefox</span></td></tr>
-                <tr><th><span data-lang="nl">Extra</span><span data-lang="en">Also</span></th><td colspan="2"><span data-lang="nl">Je oplader. Een muis is aangeraden.</span><span data-lang="en">Your charger. A mouse is recommended.</span></td></tr>
-              </tbody>
-            </table></div>
-            <p class="muted small"><span data-lang="nl">Met het minimum speel je op de laagste grafische stand. Met een aparte grafische kaart ziet het spel er veel mooier uit.</span><span data-lang="en">With the minimum you play on the lowest graphics setting. With a separate graphics card the game looks much better.</span></p>
+        </div>
+        <div class="pair">
+          <div>
+            <label class="field" for="first"><span data-lang="nl">Voornaam</span><span data-lang="en">First name</span></label>
+            <input type="text" id="first" aria-describedby="first-err" autocomplete="given-name" maxlength="80" required />
+            <p class="error" id="first-err" hidden></p>
+          </div>
+          <div>
+            <label class="field" for="last"><span data-lang="nl">Naam</span><span data-lang="en">Last name</span></label>
+            <input type="text" id="last" aria-describedby="last-err" autocomplete="family-name" maxlength="80" required />
+            <p class="error" id="last-err" hidden></p>
+          </div>
+        </div>
+        <label class="field" for="email"><span data-lang="nl">E-mailadres</span><span data-lang="en">Email address</span></label>
+        <input type="email" id="email" aria-describedby="email-err email-help" autocomplete="email" maxlength="200" inputmode="email" required />
+        <p class="error" id="email-err" hidden></p>
+        <p class="muted small under" id="email-help" data-for="player">Hierop krijg je je mails en je eigen link.</p>
+        <!-- Only for players: one sign-up is one place with one PC or laptop, and what that device needs (Yoshi, 8 Dec 2026). -->
+        <div class="gn-device" data-for="player" hidden>
+          <div class="note onepc">
+            <p><b>1 inschrijving = 1 plaats = 1 laptop of pc.</b> Om de beurt spelen mag. Meer toestellen? Schrijf elk apart in, met een eigen e-mailadres.</p>
           </div>
         </div>
         <label class="consent"><input type="checkbox" id="age" aria-describedby="age-err" /><span><span data-lang="nl">Ik ben 13 jaar of ouder, of een meerderjarige ouder of voogd schrijft mij in en komt met mij mee.</span><span data-lang="en">I'm 13 or older, or an adult parent or guardian is signing me up and coming with me.</span></span></label>
@@ -114,57 +103,68 @@
         <input type="text" id="website" name="website" tabindex="-1" autocomplete="off" aria-hidden="true" style="position:absolute;left:-9999px;width:1px;height:1px;opacity:0" />
         <!-- Nobody who plays is in yet: the organiser confirms (Yoshi, 8 Dec 2026). -->
         <div class="note capacity" data-for="player" hidden>
-          <p><b>Je inschrijving is nog niet definitief.</b> De plaatsen zijn beperkt. Je krijgt meteen een mail dat we je inschrijving ontvingen, en een tweede zodra we ze bekeken hebben: ofwel is je deelname bevestigd, ofwel sta je op de wachtlijst.</p>
-          <p>Schrijf je je in, dan rekenen we er echt op dat je komt. 3 dagen voor het evenement vragen we je nog kort om te bevestigen.</p>
+          <p><b>Pas definitief na onze bevestiging per mail.</b> We rekenen op je komst: 3 dagen vooraf vragen we je kort om te bevestigen.</p>
         </div>
         <div class="note capacity" data-for="watcher" hidden>
-          <p>Als toeschouwer ben je welkom zolang er plaats is in de zaal. Je hoeft niet op een bevestiging te wachten, en je krijgt geen mails van ons.</p>
+          <p>Toeschouwers hoeven niet op een bevestiging te wachten en krijgen geen mails.</p>
         </div>
         <p class="muted small privacy" data-lang="nl">We gebruiken je gegevens alleen om de game night te organiseren. Meer in het <a href="/legal/privacy.html?lang=nl#nl-gamenight" target="_blank" rel="noopener noreferrer">privacybeleid</a>.</p>
         <p class="muted small privacy" data-lang="en">We only use your details to organise the game night. More in the <a href="/legal/privacy.html?lang=en#en-gamenight" target="_blank" rel="noopener noreferrer">privacy policy</a>.</p>
         <p class="error" id="send-err" hidden></p>
-        <p class="error" id="send-err" hidden></p>
         <div class="actions"><button class="btn" type="submit" id="send"><span data-lang="nl">Inschrijven</span><span data-lang="en">Sign up</span></button></div>
       </form>
+      </div>
+      <!-- Three questions, closed until asked (Yoshi, 8 Dec 2026). After the form in the page, beside it on a wide screen. -->
+      <div class="gn-faq">
+        <h2>Veelgestelde vragen</h2>
+        <details>
+          <summary>Wat heeft mijn laptop of pc nodig?</summary>
+          <div class="specs">
+            <div class="tablewrap"><table>
+              <thead><tr><th></th><th>Minimum</th><th>Aanbevolen</th></tr></thead>
+              <tbody>
+                <tr><th>Computer</th><td>Hoogstens zo'n 7 jaar oud</td><td>Pc of gaming-laptop</td></tr>
+                <tr><th>Geheugen</th><td>8 GB</td><td>16 GB</td></tr>
+                <tr><th>Grafische kaart</th><td>Ingebouwd (Intel Iris Xe, AMD Radeon)</td><td>Apart: GTX 1660, RTX 2060 of beter</td></tr>
+              </tbody>
+            </table></div>
+            <p class="muted small">Je speelt in Chrome, Edge of Firefox. Breng je oplader mee, en liefst ook een muis.</p>
+          </div>
+        </details>
+        <details>
+          <summary>Zijn toeschouwers ook welkom?</summary>
+          <p>Ja. Je volgt het spel op een groot scherm. Schrijf je in als toeschouwer.</p>
+        </details>
+        <details>
+          <summary>Is er eten en drinken?</summary>
+          <p>Ja. De bar in het Veerleheem is open, en frietjes haal je bij de frituur naast de zaal.</p>
+        </details>
+      </div>
     </section>
 
     <!-- Thank you -->
     <section id="s-done" hidden>
       <h1 tabindex="-1"><span data-lang="nl">Bedankt</span><span data-lang="en">Thank you</span>, <span id="done-name"></span>!</h1>
       <p id="done-what"></p>
-      <div class="note capacity" data-for="player">
-        <span data-lang="nl"><b>Nog niet definitief.</b> Je krijgt zo meteen een mail dat we je inschrijving ontvingen. Een tweede mail volgt zodra we de inschrijvingen bekeken hebben: ofwel is je deelname bevestigd, ofwel sta je op de wachtlijst. Schrijf je je in, dan rekenen we echt op je. 3 dagen voor het evenement vragen we je nog kort om te bevestigen dat je komt.</span>
-        <span data-lang="en"><b>Not final yet.</b> You'll get an email once we've gone through the registrations: either your place is confirmed, or you're on the waiting list.</span>
-      </div>
-      <div class="note capacity" data-for="watcher">Als toeschouwer ben je welkom zolang er plaats is in de zaal. Je krijgt geen mails van ons. Tot dan!</div>
+      <!-- What happens next, for a player (the own link comes by mail). -->
+      <ol class="gn-steps" data-for="player">
+        <li><b>Nu</b>Je krijgt een mail met je eigen link om te bekijken of te annuleren.</li>
+        <li><b>Binnenkort</b>We bevestigen je plaats per mail, of je komt op de wachtlijst.</li>
+        <li><b>3 dagen vooraf</b>We vragen je kort om te bevestigen dat je komt.</li>
+      </ol>
+      <div class="note capacity" data-for="watcher">Je krijgt geen mails van ons. Tot dan!</div>
       <dl class="event" data-event></dl>
-      <div class="note">
-        <span data-lang="nl"><b>Bewaar je link.</b> Hiermee kun je je inschrijving later bekijken of annuleren. Kun je uiteindelijk niet komen? Annuleer dan. Zo komt je plaats vrij voor iemand anders.</span>
-        <span data-lang="en"><b>Keep your link.</b> With it you can look at your registration later, or cancel it. Can't make it in the end? Then cancel. That frees your place for someone else.</span>
-        <div id="links"></div>
-      </div>
       <div class="actions"><a class="btn ghost" href="/"><span data-lang="nl">Naar het spel</span><span data-lang="en">To the game</span></a></div>
     </section>
 
     <!-- Your registration, from your own link or a mail's -->
     <section id="s-own" hidden>
-      <h1><span data-lang="nl">Je inschrijving</span><span data-lang="en">Your registration</span></h1>
-      <p class="muted"><span data-lang="nl">Enkel wie deze link heeft, ziet dit.</span><span data-lang="en">Only someone with this link can see this.</span></p>
-      <div class="note state" id="own-state" hidden></div>
-      <!-- Confirmed: still coming? (the reminder three days before links here) -->
-      <div class="ask" id="own-ask" hidden>
-        <h2><span data-lang="nl">Kom je zeker?</span><span data-lang="en">Are you coming?</span></h2>
-        <div class="actions"><button class="btn" type="button" data-answer="yes"><span data-lang="nl">Ik kom zeker</span><span data-lang="en">I'm coming</span></button><button class="btn ghost" type="button" data-answer="no"><span data-lang="nl">Ik kan niet meer</span><span data-lang="en">I can't come</span></button></div>
-      </div>
-      <dl class="event" data-event></dl>
-      <div id="own-body"></div>
+      <h1>Je inschrijving</h1>
+      <p class="muted" id="own-who"></p>
+      <div id="own-list"></div>
       <p class="error" id="own-err" hidden></p>
-      <div class="actions"><a class="btn" href="/"><span data-lang="nl">Naar het spel</span><span data-lang="en">To the game</span></a></div>
-      <div class="withdraw" id="own-cancel">
-        <h2><span data-lang="nl">Annuleren</span><span data-lang="en">Cancel</span></h2>
-        <p class="muted"><span data-lang="nl">Kun je toch niet komen? Annuleer dan hier. Je gegevens worden meteen gewist. Je kunt je daarna gewoon opnieuw inschrijven.</span><span data-lang="en">Can't make it after all? Then cancel here. Your details are removed at once. You can always sign up again afterwards.</span></p>
-        <button class="btn danger" type="button" id="cancel"><span data-lang="nl">Annuleren</span><span data-lang="en">Cancel my registration</span></button>
-      </div>
+      <dl class="event" data-event></dl>
+      <div class="actions"><a class="btn ghost" href="/">Naar het spel</a></div>
     </section>
   </div>
   <footer>
