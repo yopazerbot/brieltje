@@ -51,3 +51,48 @@ legend.field { display: block; margin: 14px 0 6px; font-size: 13px; font-weight:
 .link-part + .link-part { margin-top: 10px; }
 .link-part p { margin: 10px 0 0; }
 @media (max-width: 520px) { .pair { grid-template-columns: 1fr; } .event > div { grid-template-columns: 1fr; } .specs th, .specs td { padding: 6px 4px; } }
+
+/* ---- In the style of the night's poster (Yoshi, 8 Dec 2026): an evening sky from purple to night
+   blue, the title in a tilted yellow pill, the date in yellow, paint splashes, yellow cards for the
+   two kinds of game. Scoped to body.gn, so it wins over brand/site.css that loads after this file. */
+body.gn .card { position: relative; overflow: hidden; background: linear-gradient(180deg, #3a2468 0%, #2a2360 18%, #18214a 42%, #141c3c 100%); border: 1px solid rgba(255, 255, 255, 0.08); }
+.gn-hero { position: relative; text-align: center; padding: 8px 0 4px; }
+/* Two paint splashes beside the title, pink and blue. */
+.gn-hero::before, .gn-hero::after { content: ""; position: absolute; width: 74px; height: 74px; border-radius: 50%; filter: blur(1px); opacity: 0.9; pointer-events: none; }
+.gn-hero::before { left: -6px; top: 118px; background: radial-gradient(circle at 40% 40%, #4fc3ff 0 38%, transparent 39%), radial-gradient(circle at 78% 70%, #4fc3ff 0 14%, transparent 15%), radial-gradient(circle at 15% 85%, #4fc3ff 0 10%, transparent 11%); }
+.gn-hero::after { right: -4px; top: 176px; background: radial-gradient(circle at 55% 50%, #ff4fa8 0 36%, transparent 37%), radial-gradient(circle at 18% 22%, #ff4fa8 0 13%, transparent 14%), radial-gradient(circle at 85% 85%, #ff4fa8 0 9%, transparent 10%); }
+.gn-partner { display: flex; flex-direction: column; align-items: center; gap: 4px; margin: 2px 0 8px; font-size: 14px; color: var(--brand-chalk, #fbf6ea); }
+.gn-partner img { display: block; width: auto; height: 46px; max-width: 100%; }
+@media (min-width: 600px) { .gn-partner { position: absolute; top: 0; right: 0; align-items: flex-end; } .gn-title { padding-top: 70px; } }
+.gn-title { margin: 6px 0 6px; line-height: 1; }
+.gn-kicker { display: block; font-size: 52px; letter-spacing: 0.02em; text-transform: uppercase; color: #fff7e6; text-shadow: 0 3px 0 rgba(0, 0, 0, 0.35); }
+.gn-pill { display: inline-block; margin-top: 8px; padding: 6px 22px 8px; font-size: 50px; text-transform: uppercase; color: var(--brand-night, #0d1430); background: var(--brand-sun, #f7b928); border-radius: 18px; box-shadow: 0 6px 0 var(--brand-sun-deep, #d99a0e); transform: rotate(-2.5deg); }
+.gn-tag { margin: 12px 0 14px; font-family: var(--brand-display); font-weight: 600; font-style: italic; font-size: 20px; color: #fff7e6; }
+.gn-date, .gn-time { display: inline-flex; align-items: center; gap: 10px; margin: 0; font-family: var(--brand-display); font-weight: 600; text-transform: uppercase; }
+.gn-date { padding: 8px 22px; font-size: 30px; color: var(--brand-night, #0d1430); background: var(--brand-sun, #f7b928); border-radius: 16px; box-shadow: 0 5px 0 var(--brand-sun-deep, #d99a0e); }
+.gn-time { display: flex; width: fit-content; margin: 12px auto 0; padding: 5px 18px; font-size: 19px; color: #fff7e6; background: rgba(13, 20, 48, 0.7); border: 2px solid rgba(251, 246, 234, 0.55); border-radius: 999px; }
+.gn-scene { display: block; width: calc(100% + 52px); max-width: none; height: auto; margin: 18px -26px 0; aspect-ratio: 1055 / 395; object-fit: cover; -webkit-mask-image: linear-gradient(180deg, transparent 0, #000 14%, #000 82%, transparent 100%); mask-image: linear-gradient(180deg, transparent 0, #000 14%, #000 82%, transparent 100%); }
+.gn-games { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 6px 0 16px; }
+.gn-game { display: flex; align-items: center; gap: 10px; padding: 12px 14px; color: var(--brand-night, #0d1430); background: var(--brand-sun, #f7b928); border-radius: 16px; box-shadow: 0 4px 0 var(--brand-sun-deep, #d99a0e); font-size: 14px; line-height: 1.25; font-weight: 600; }
+.gn-game svg { flex: none; }
+.gn-game b { display: block; font-family: var(--brand-display); font-size: 22px; font-weight: 600; text-transform: uppercase; line-height: 1.05; }
+body.gn #intro p { font-size: 16px; }
+/* The night's details as the poster's info box. */
+body.gn .event { background: rgba(31, 42, 82, 0.75); border: 1px solid rgba(251, 246, 234, 0.18); border-radius: 18px; }
+body.gn .event dt { color: var(--brand-sun, #f7b928); }
+.gn-signup { margin: 26px 0 4px; font-size: 34px; text-transform: uppercase; letter-spacing: 0.02em; color: var(--brand-sun, #f7b928); }
+body.gn .choice { border-radius: 16px; background: rgba(31, 42, 82, 0.7); }
+body.gn .choice:has(input:checked) { border: 2px solid var(--brand-sun, #f7b928); background: rgba(247, 185, 40, 0.1); }
+body.gn .note { border-radius: 0 12px 12px 0; }
+body.gn .note.onepc { border-left-color: #4fc3ff; background: rgba(79, 195, 255, 0.08); }
+body.gn #send { min-width: 220px; font-size: 20px; text-transform: uppercase; }
+@media (max-width: 520px) {
+  .gn-kicker { font-size: 40px; }
+  .gn-pill { font-size: 36px; padding: 5px 16px 7px; }
+  .gn-date { font-size: 22px; padding: 7px 16px; }
+  .gn-tag { font-size: 17px; }
+  .gn-scene { width: calc(100% + 32px); margin-left: -16px; margin-right: -16px; }
+  .gn-games { grid-template-columns: 1fr; }
+  .gn-hero::before { top: 100px; width: 56px; height: 56px; }
+  .gn-hero::after { top: 150px; width: 56px; height: 56px; }
+}

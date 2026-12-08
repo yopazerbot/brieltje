@@ -111,7 +111,8 @@
       if (!place) return '';
       const box = document.createDocumentFragment();
       const route = el('a', 'route', t('route'));
-      route.href = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(place)}`;
+      // The pin Yoshi chose for the hall's entrance (8 Dec 2026), without the tracking parameters of the shared link.
+      route.href = 'https://www.google.com/maps/place/50.966197,3.928587/@50.966197,3.928587,19z';
       route.target = '_blank';
       route.rel = 'noopener noreferrer';
       box.append(el('span', '', place), ' ', route);
@@ -138,6 +139,15 @@
     for (const n of [1, 2]) {
       for (const x of document.querySelectorAll(`[data-part-time="${n}"]`)) x.textContent = span(parts[n - 1]);
     }
+    // The poster-like top: the date and the doors as the admin set them.
+    for (const x of document.querySelectorAll('[data-hero-date]')) {
+      if (date) {
+        const [y, m, n] = date.split('-').map(Number);
+        x.textContent = new Date(Date.UTC(y, m - 1, n, 12)).toLocaleDateString('nl-BE', { timeZone: 'UTC', day: 'numeric', month: 'long', year: 'numeric' });
+      }
+    }
+    for (const x of document.querySelectorAll('[data-hero-doors]')) if (doors) x.textContent = `Vanaf ${doors}`;
+    show($('signup-title'), night.open !== false);
     show($('form'), known && night.open !== false);
     show($('intro'), night.open !== false);
     show($('closed'), known && night.open === false);
