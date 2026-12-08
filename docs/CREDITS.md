@@ -108,6 +108,10 @@ Our own layout (`data/garden.json`): paths, terrace, driveway, planted borders, 
 
 The Brieltje logo (`web/public/brand/logo.svg`, `logo-row.svg`, and the `<symbol id="brand-row">` in `web/index.html`) is our own drawing of a roof with two lit windows over the name in Fredoka Bold's outlines (`tools/brand/logo.mjs`). The icon (`web/public/favicon.svg`, `favicon-32.png`, `icon-192.png`, `icon-512.png`, `apple-touch-icon.png`, `brand/logo-mark.svg`) is the same roof over a B. The link preview (`web/public/brand/og.png`, from `tools/brand/og.html`) is our own drawing too. The older wordmark (`web/public/brand/wordmark.svg`, and the `<symbol id="wordmark">` in `web/index.html`) is the word in Alegreya Sans ExtraBold's outlines, with the dots of the i and the j drawn as two lit windows.
 
+## Partner logo
+
+The logo of Gezinsbond Smetlede on the game night page (`web/public/brand/partners/gezinsbond-smetlede.png`) is theirs, used with their permission for the game night they organise with us. It is not under this project's licence.
+
 ## Reference only
 
 Google Street View and Google Maps were looked at to describe the neighbours' facades and the village; no images or data from them are in this repository.

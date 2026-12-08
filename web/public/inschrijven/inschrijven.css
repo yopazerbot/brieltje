@@ -15,8 +15,8 @@
 .note.closed .muted { font-size: 15px; }
 .privacy { margin-top: 18px; }
 /* Together with the Gezinsbond, under the title. */
-.partner { margin: -4px 0 14px; font-size: 15px; color: var(--muted); }
-.partner b { color: var(--ink); }
+.partner { display: flex; align-items: center; gap: 12px; margin: -4px 0 14px; font-size: 15px; color: var(--muted); }
+.partner img { display: block; width: auto; height: 64px; }
 .event .route { margin-left: 6px; font-size: 14px; font-weight: 500; color: var(--accent); }
 /* The parts and the role: a card per choice, the box or the dot on its left. */
 fieldset.choices { margin: 0; padding: 0; border: 0; min-width: 0; display: grid; gap: 10px; }

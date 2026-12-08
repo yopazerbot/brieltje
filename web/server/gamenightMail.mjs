@@ -6,7 +6,7 @@
 // "ze 3 dagen voor het evenement een melding krijgen indien er plekken vrijkomen"), waitlist, declined,
 // remind (three days before: are you still coming?).
 
-export const PARTNER = 'Gezinsbond Smetlede-Impe-Papegem';
+export const PARTNER = 'Gezinsbond Smetlede'; // as on the night's poster
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
