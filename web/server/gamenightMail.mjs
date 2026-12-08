@@ -24,8 +24,17 @@ export const factsHtml = (rows) => `<table role="presentation" width="100%" cell
 /** A note with a coloured edge: yellow for "mind this", blue for "good to know". */
 export const noteHtml = (html, color = C.sun) => `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 18px"><tr><td style="padding:12px 16px;background:#1f2a52;border-left:4px solid ${color};border-radius:0 12px 12px 0;color:${C.chalk};font-size:15px;line-height:1.5">${html}</td></tr></table>`;
 
-/** A yellow button to a link; the link as text under it too, for programs that drop buttons. */
-export const buttonHtml = (label, link, hint = 'Werkt de knop niet? Open deze link:') => `<table role="presentation" cellpadding="0" cellspacing="0" style="margin:0 0 6px"><tr><td bgcolor="${C.sun}" style="background:${C.sun};border-radius:999px;border-bottom:4px solid #d99a0e"><a href="${esc(link)}" style="display:inline-block;padding:13px 26px;color:${C.ink};${FONT};font-size:16px;font-weight:bold;text-decoration:none;text-transform:uppercase;letter-spacing:0.5px">${esc(label)}</a></td></tr></table><p style="margin:8px 0 20px;font-size:11px;line-height:1.4;color:${C.soft};word-break:break-all">${esc(hint)} <a href="${esc(link)}" style="color:${C.soft}">${esc(link)}</a></p>`;
+// Buttons: yellow for the main thing, green for "I'm coming", red for "I can't come" (Yoshi, 8 Dec 2026).
+const BTN = { sun: [C.sun, '#d99a0e', C.ink], green: ['#3ccf7e', '#23995a', '#062514'], red: ['#e5484d', '#b0343a', '#ffffff'] };
+
+/** Buttons side by side: [{ label, link, color }]. Under them the plain link, for programs that drop buttons. */
+export const buttonsHtml = (buttons, link, hint = 'Werkt de knop niet? Open deze link:') => `<table role="presentation" cellpadding="0" cellspacing="0" style="margin:0 0 6px"><tr>${buttons
+  .map(({ label, link: to, color = 'sun' }, i) => {
+    const [bg, edge, ink] = BTN[color] ?? BTN.sun;
+    return `${i ? '<td width="10" style="font-size:0;line-height:0">&nbsp;</td>' : ''}<td bgcolor="${bg}" style="background:${bg};border-radius:999px;border-bottom:4px solid ${edge}"><a href="${esc(to)}" style="display:inline-block;padding:13px 22px;color:${ink};${FONT};font-size:15px;font-weight:bold;text-decoration:none;text-transform:uppercase;letter-spacing:0.5px">${esc(label)}</a></td>`;
+  })
+  .join('')}</tr></table>${link ? `<p style="margin:8px 0 20px;font-size:11px;line-height:1.4;color:${C.soft};word-break:break-all">${esc(hint)} <a href="${esc(link)}" style="color:${C.soft}">${esc(link)}</a></p>` : '<div style="height:14px;line-height:14px;font-size:0">&nbsp;</div>'}`;
+export const buttonHtml = (label, link) => buttonsHtml([{ label, link }], link);
 
 export const pHtml = (html) => `<p style="margin:0 0 16px;color:${C.chalk};font-size:16px;line-height:1.55">${html}</p>`;
 
@@ -54,9 +63,9 @@ export function longDate(d, lang) {
 
 // What each status says, in Dutch only as the page (Yoshi, 8 Dec 2026): [subject, the big line, the lead, what follows, the word in the part's row].
 const STATUS = {
-  confirmed: ['Je plaats op de game night is bevestigd', 'Je plaats is bevestigd!', 'Goed nieuws: je deelname aan de game night is bevestigd.', 'Kun je toch niet komen? Laat het weten via de knop. Dan geven we je plaats aan iemand op de wachtlijst.', 'bevestigd'],
-  promoted: ['Er is een plaats vrijgekomen: je komt naar de game night', 'Er is een plaats vrij: je mag komen!', 'Er is een plaats vrijgekomen. Je stond op de wachtlijst, en je deelname is nu bevestigd.', 'Kun je toch niet komen? Laat het weten via de knop. Dan geven we je plaats aan iemand anders.', 'bevestigd, er kwam een plaats vrij'],
-  waitlist: ['Je staat op de wachtlijst voor de game night', 'Je staat op de wachtlijst', 'Bedankt voor je inschrijving. Er waren meer inschrijvingen dan plaatsen, en je staat op de wachtlijst.', 'Komen er plaatsen vrij, dan laten we je dat ten laatste 3 dagen voor het evenement weten.', 'wachtlijst'],
+  confirmed: ['Je plaats op de game night is bevestigd', 'Je plaats is bevestigd!', 'Goed nieuws: je deelname aan de game night is bevestigd.', 'Kun je toch niet komen? Laat het weten met de rode knop. Dan krijgt iemand op de wachtlijst je plaats.', 'bevestigd'],
+  promoted: ['Er is een plaats vrijgekomen: je komt naar de game night', 'Er is een plaats vrij: je mag komen!', 'Er is een plaats vrijgekomen. Je stond op de wachtlijst, en je deelname is nu bevestigd.', 'Kun je toch niet komen? Laat het weten met de rode knop. Dan krijgt iemand anders je plaats.', 'bevestigd, er kwam een plaats vrij'],
+  waitlist: ['Je staat op de wachtlijst voor de game night', 'Je staat op de wachtlijst', 'Bedankt voor je inschrijving. Er waren meer inschrijvingen dan plaatsen, en je staat op de wachtlijst.', 'Komt er een plaats vrij, dan mailen we je, ten laatste 3 dagen voor het evenement.', 'wachtlijst'],
   declined: ['Over je inschrijving voor de game night', 'Geen plaats meer', 'Bedankt voor je inschrijving. Jammer genoeg hebben we geen plaats meer voor je.', 'We hopen je een volgende keer te zien.', 'geen plaats'],
 };
 
@@ -65,23 +74,28 @@ const STATUS = {
  * niet 1 per deel"). `items`: [{ part, kind }], kind one of confirmed, promoted (a place came free after
  * the waiting list), waitlist, declined. The parts may differ: each row says how its part stands.
  */
-export function statusMail(e, items, night, link) {
+export function statusMail(e, items, night, link, site = 'https://brieltje.be') {
   const kinds = [...new Set(items.map((x) => x.kind))];
+  const coming = kinds.some((k) => k !== 'declined');
   const one = kinds.length === 1 ? STATUS[kinds[0]] : null;
   const subject = one ? one[0] : 'Nieuws over je inschrijving voor de game night';
   const head = one ? one[1] : 'Nieuws over je inschrijving';
   const lead = one ? one[2] : 'Er is nieuws over je inschrijving. Hieronder zie je hoe het per deel zit.';
-  const after = kinds.map((k) => STATUS[k][3]);
+  const after = [...new Set(kinds.map((k) => STATUS[k][3]))];
+  const yes = items.filter((x) => x.kind === 'confirmed' || x.kind === 'promoted').map((x) => x.part);
+  const calendar = `${site}/api/gamenight/calendar.ics?parts=${yes.join(',')}`;
+  // Confirmed: the calendar and a red "I can't come". Waiting list: a look at it. No place: nothing to press.
+  const buttons = yes.length ? [{ label: 'Zet in mijn agenda', link: calendar }, { label: 'Ik kan niet komen', link: `${link}&antwoord=nee`, color: 'red' }] : coming ? [{ label: 'Bekijk je inschrijving', link }] : [];
   const state = new Map(items.map((x) => [`Deel ${x.part}`, STATUS[x.kind][4]]));
-  const coming = kinds.some((k) => k !== 'declined');
   const rows = nightRows(items.map((x) => x.part), night)
     .filter(([k]) => coming || k.startsWith('Deel'))
     .map(([k, v]) => (state.has(k) ? [k, `${v.split(' \u00b7 ')[0]} \u00b7 ${state.get(k)}`] : [k, v]));
-  const lines = [`Dag ${e.firstName},`, '', lead, '', ...rows.map(([k, v]) => `${k}: ${v}`), '', ...after, '', 'Je inschrijving bekijken of annuleren:', link, '', SIGN];
+  const lines = [`Dag ${e.firstName},`, '', lead, '', ...rows.map(([k, v]) => `${k}: ${v}`), '', ...after, '',
+    ...(yes.length ? ['Zet in je agenda:', calendar, '', 'Ik kan niet komen:', `${link}&antwoord=nee`, ''] : coming ? ['Je inschrijving bekijken of annuleren:', link, ''] : []), SIGN];
   const html = shell({
     preheader: lead,
     head,
-    body: [pHtml(esc(`Dag ${e.firstName},`)), pHtml(esc(lead)), factsHtml(rows), ...after.map((a) => pHtml(esc(a))), buttonHtml('Bekijk of annuleer', link)].join(''),
+    body: [pHtml(esc(`Dag ${e.firstName},`)), pHtml(esc(lead)), factsHtml(rows), ...after.map((a) => pHtml(esc(a))), buttons.length ? buttonsHtml(buttons, yes.length ? '' : link) : ''].join(''),
     sign: esc(SIGN),
   });
   return { subject, text: lines.join('\n'), html };
@@ -139,15 +153,73 @@ export function receivedMail(e, parts, night, link) {
  */
 export function remindMail(e, parts, night, link) {
   const subject = 'Kom je zeker naar de game night?';
-  const lead = 'Binnenkort is het zover. Laat ons met de knop weten of je komt.';
-  const after = 'Kun je niet meer komen? Dan geven we je plaats aan iemand op de wachtlijst.';
+  const lead = 'Binnenkort is het zover. Kom je? Laat het ons met \u00e9\u00e9n klik weten.';
+  const after = 'Kun je niet komen? Dan krijgt iemand op de wachtlijst je plaats.';
   const rows = nightRows(parts, night);
-  const lines = [`Dag ${e.firstName},`, '', lead, '', ...rows.map(([k, v]) => `${k}: ${v}`), '', after, '', 'Laat het weten:', link, '', 'Tot dan!', SIGN];
+  const yes = `${link}&antwoord=ja`;
+  const no = `${link}&antwoord=nee`;
+  const lines = [`Dag ${e.firstName},`, '', lead, '', ...rows.map(([k, v]) => `${k}: ${v}`), '', 'Ik kom zeker:', yes, '', 'Ik kan niet komen:', no, '', after, '', 'Tot dan!', SIGN];
   const html = shell({
     preheader: lead,
     head: 'Kom je zeker?',
-    body: [pHtml(esc(`Dag ${e.firstName},`)), pHtml(esc(lead)), factsHtml(rows), pHtml(esc(after)), buttonHtml('Ik laat het weten', link)].join(''),
+    body: [pHtml(esc(`Dag ${e.firstName},`)), pHtml(esc(lead)), factsHtml(rows), buttonsHtml([{ label: 'Ik kom zeker', link: yes, color: 'green' }, { label: 'Ik kan niet komen', link: no, color: 'red' }], ''), pHtml(esc(after))].join(''),
     sign: esc(SIGN),
   });
   return { subject, text: lines.join('\n'), html };
+}
+
+/** To the organiser: a player cancelled. `e`: the entry as it was just before. */
+export function cancelledNotice(e, adminLink) {
+  const who = `${e.firstName} ${e.lastName}`;
+  const was = { confirmed: 'bevestigd', waitlist: 'op de wachtlijst', received: 'nog niet bevestigd', declined: 'geweigerd' }[e.status] ?? e.status;
+  const freed = e.status === 'confirmed';
+  const subject = freed ? `Game night: een plaats kwam vrij in deel ${e.part}` : `Game night: een inschrijving voor deel ${e.part} is geannuleerd`;
+  const lead = `${who} kan niet meer komen naar deel ${e.part}. De inschrijving was ${was}.`;
+  const after = freed ? 'Bevestig de volgende op de wachtlijst in de admin, en verstuur de mails.' : 'Je hoeft niets te doen.';
+  const html = shell({
+    preheader: lead,
+    head: freed ? `Een plaats kwam vrij in deel ${e.part}` : 'Een inschrijving is geannuleerd',
+    body: [pHtml(esc(lead)), pHtml(esc(after)), buttonsHtml([{ label: 'Open de admin', link: adminLink }], '')].join(''),
+    sign: 'Deze mail gaat alleen naar de organisator.',
+  });
+  return { subject, text: [lead, '', after, '', adminLink].join('\n'), html };
+}
+
+/**
+ * The night as an iCalendar file for the given parts: from the first part's start to the last part's end,
+ * in Belgian time. '' when the date or a time is missing. Only what the page shows: date, times, place.
+ */
+export function calendarFile(night, parts, site) {
+  const ps = parts.map((n) => night.parts?.[n - 1]).filter((p) => p?.from && p?.until);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(night.date || '') || ps.length !== parts.length || !ps.length) return '';
+  const day = night.date.replaceAll('-', '');
+  const t = (hm) => `${hm.replace(':', '')}00`;
+  const text = (v) => String(v).replace(/[\\;,]/g, (c) => `\\${c}`).replace(/\r?\n/g, '\\n');
+  const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+/, '');
+  const what = parts.map((n) => `Deel ${n}: ${night.parts[n - 1].from} tot ${night.parts[n - 1].until}`).join('\n');
+  const lines = [
+    'BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Brieltje//Game night//NL', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH',
+    'BEGIN:VTIMEZONE', 'TZID:Europe/Brussels',
+    'BEGIN:STANDARD', 'DTSTART:19701025T030000', 'RRULE:FREQ=YEARLY;BYMONTH=10;BYDAY=-1SU', 'TZOFFSETFROM:+0200', 'TZOFFSETTO:+0100', 'TZNAME:CET', 'END:STANDARD',
+    'BEGIN:DAYLIGHT', 'DTSTART:19700329T020000', 'RRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=-1SU', 'TZOFFSETFROM:+0100', 'TZOFFSETTO:+0200', 'TZNAME:CEST', 'END:DAYLIGHT',
+    'END:VTIMEZONE',
+    'BEGIN:VEVENT', `UID:gamenight-${day}-${parts.join('')}@brieltje.be`, `DTSTAMP:${stamp}`,
+    `DTSTART;TZID=Europe/Brussels:${day}T${t(ps[0].from)}`, `DTEND;TZID=Europe/Brussels:${day}T${t(ps[ps.length - 1].until)}`,
+    `SUMMARY:${text('Brieltje game night')}`,
+    ...(night.place ? [`LOCATION:${text(night.place)}`] : []),
+    `DESCRIPTION:${text(`${night.doors ? `Welkom vanaf ${night.doors}.\n` : ''}${what}\nBreng je laptop of pc en je oplader mee.\n${site}/inschrijven/`)}`,
+    'END:VEVENT', 'END:VCALENDAR',
+  ];
+  // Lines of at most 75 bytes, the rest folded onto lines that start with a space (RFC 5545).
+  const fold = (l) => {
+    const out = [];
+    let cur = '';
+    for (const ch of l) {
+      if (Buffer.byteLength(cur + ch) > (out.length ? 74 : 75)) { out.push(cur); cur = ''; }
+      cur += ch;
+    }
+    out.push(cur);
+    return out.join('\r\n ');
+  };
+  return `${lines.map(fold).join('\r\n')}\r\n`;
 }

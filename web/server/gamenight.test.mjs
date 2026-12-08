@@ -17,17 +17,20 @@ async function setup({ key = 'test-key', fail = false } = {}) {
   await store.init();
   const mails = [];
   const receipts = [];
+  const notices = []; // to the organiser: a player cancelled
   const fetchFn = async (url, opts) => {
     assert.equal(url, 'https://api.resend.com/emails/batch');
     assert.equal(opts.headers.Authorization, `Bearer ${key}`);
     if (fail) return { ok: false, status: 500 };
     // The mail right after a sign-up goes to `receipts`; the rest (the admin's mailings) to `mails`.
-    for (const m of JSON.parse(opts.body)) (m.subject.startsWith('We ontvingen') ? receipts : mails).push(m);
+    for (const m of JSON.parse(opts.body)) (m.subject.startsWith('We ontvingen') ? receipts : m.to[0] === 'organiser@example.test' && !m.subject.startsWith('[Test]') ? notices : mails).push(m);
     return { ok: true, status: 200 };
   };
   const mailer = new Mailer({ RESEND_API_KEY: key }, fetchFn);
   const gn = new GameNight(store, {
     json: (res, status, data) => void Object.assign(res, { status, data }),
+    raw: (res, status, body, headers) => void Object.assign(res, { status, body, headers }),
+    notify: 'organiser@example.test',
     readJson: async (req) => {
       if (req.headers.origin !== `http://${HOST}`) throw Object.assign(new Error('Bad origin'), { status: 403 });
       const chunks = [];
@@ -52,7 +55,7 @@ async function setup({ key = 'test-key', fail = false } = {}) {
   };
   // The mail after a sign-up goes after the answer, and its mark after that: let them land before the folder goes.
   const done = () => new Promise((r) => setTimeout(r, 50)).then(() => rm(dir, { recursive: true, force: true }));
-  return { gn, store, mails, receipts, call, done };
+  return { gn, store, mails, receipts, notices, call, done };
 }
 
 const person = (over = {}) => ({ lastName: 'Peeters', firstName: 'An', email: 'an@example.test', parts: [1], role: 'player', age: true, lang: 'nl', ...over });
@@ -183,6 +186,40 @@ test('cancelling keeps the sign-up, as cancelled, and the address can sign up ag
     assert.equal(list.data.entries[0].status, 'cancelled');
     assert.equal((await t.call('GET', `/api/gamenight/${id}`, undefined, { token })).data.status, 'cancelled');
     assert.equal((await t.call('POST', '/api/gamenight', person(), { ip: '192.0.2.77' })).status, 200, 'the same address again');
+    await t.call('DELETE', `/api/gamenight/${id}`, {}, { token });
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal(t.notices.length, 1, 'the organiser hears it once, not again for one already cancelled');
+    assert.match(t.notices[0].text, /An Peeters kan niet meer komen naar deel 1/);
+  } finally {
+    await t.done();
+  }
+});
+
+test('the mails\' buttons, the calendar file and the test mails', async () => {
+  const t = await setup();
+  try {
+    await t.call('POST', '/api/gamenight', person({ parts: [1, 2] }));
+    await t.call('POST', '/api/admin/gamenight/status', { ids: [1, 2], status: 'confirmed' }, { admin: true });
+    await t.call('POST', '/api/admin/gamenight/mail', {}, { admin: true });
+    assert.match(t.mails[0].html, /calendar\.ics\?parts=1,2/);
+    assert.match(t.mails[0].html, /#mine=1\.[\w-]+,2\.[\w-]+&amp;antwoord=nee/, 'the red button asks, then cancels');
+    await t.call('POST', '/api/admin/gamenight/remind', {}, { admin: true });
+    assert.match(t.mails[1].html, /&amp;antwoord=ja/);
+    assert.match(t.mails[1].html, /&amp;antwoord=nee/);
+    const cal = await t.call('GET', '/api/gamenight/calendar.ics?parts=2,9,x');
+    assert.equal(cal.status, 200);
+    assert.match(cal.headers['Content-Type'], /^text\/calendar/);
+    assert.match(cal.body, /DTSTART;TZID=Europe\/Brussels:20270220T210000\r\nDTEND;TZID=Europe\/Brussels:20270220T230000/);
+    assert.ok(!/An|Peeters|example\.test/.test(cal.body), 'nothing about who asks');
+    assert.equal((await t.call('POST', '/api/admin/gamenight/testmail', { to: 'me@example.test' })).status, 403);
+    assert.equal((await t.call('POST', '/api/admin/gamenight/testmail', { to: 'nope' }, { admin: true })).status, 400);
+    const n = t.mails.length;
+    const r = await t.call('POST', '/api/admin/gamenight/testmail', { to: 'me@example.test' }, { admin: true });
+    assert.equal(r.data.ok, true);
+    const tests = [...t.mails.slice(n), ...t.receipts].filter((m) => m.subject.startsWith('[Test]'));
+    assert.ok(tests.length >= 7 && tests.every((m) => m.to[0] === 'me@example.test'));
+    for (let i = 0; i < 4; i++) await t.call('POST', '/api/admin/gamenight/testmail', { to: 'me@example.test' }, { admin: true });
+    assert.equal((await t.call('POST', '/api/admin/gamenight/testmail', { to: 'me@example.test' }, { admin: true })).status, 429);
   } finally {
     await t.done();
   }

@@ -5,6 +5,18 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <meta name="robots" content="noindex" />
   <title>Inschrijven voor de game night · Brieltje</title>
+  <!-- The card a chat app shows when the link is shared (Yoshi, 8 Dec 2026). The picture carries the date: make it again when the date changes. -->
+  <meta name="description" content="Zaterdag 20 februari 2027 in het Veerleheem in Smetlede. Speel mee met je laptop of pc, of kom kijken. Gratis, schrijf je in." />
+  <meta property="og:type" content="website" />
+  <meta property="og:locale" content="nl_BE" />
+  <meta property="og:site_name" content="Brieltje" />
+  <meta property="og:title" content="Brieltje game night · zaterdag 20 februari 2027" />
+  <meta property="og:description" content="Samen spelen in het Veerleheem in Smetlede. Speel mee met je laptop of pc, of kom kijken. Gratis, schrijf je in." />
+  <meta property="og:url" content="https://brieltje.be/inschrijven/" />
+  <meta property="og:image" content="https://brieltje.be/inschrijven/share.jpg" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta name="twitter:card" content="summary_large_image" />
   <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
   <link rel="icon" href="/favicon-32.png" type="image/png" sizes="32x32" />
   <link rel="icon" href="/icon-192.png" type="image/png" sizes="192x192" />
@@ -148,9 +160,9 @@
       <p id="done-what"></p>
       <!-- What happens next, for a player (the own link comes by mail). -->
       <ol class="gn-steps" data-for="player">
-        <li><b>Nu</b>Je krijgt een mail met je eigen link om te bekijken of te annuleren.</li>
+        <li><b>Nu</b>Je krijgt een mail. Niets gezien? Kijk bij je spam.</li>
         <li><b>Binnenkort</b>We bevestigen je plaats per mail, of je komt op de wachtlijst.</li>
-        <li><b>3 dagen vooraf</b>We vragen je kort om te bevestigen dat je komt.</li>
+        <li><b>3 dagen vooraf</b>We mailen je twee knoppen: ik kom, of ik kan niet.</li>
       </ol>
       <div class="note capacity" data-for="watcher">Je krijgt geen mails van ons. Tot dan!</div>
       <dl class="event" data-event></dl>
@@ -161,6 +173,9 @@
     <section id="s-own" hidden>
       <h1>Je inschrijving</h1>
       <p class="muted" id="own-who"></p>
+      <!-- After a mail's green or red button: the answer, or "are you sure?". -->
+      <div id="own-banner" hidden></div>
+      <div id="own-sure" hidden></div>
       <div id="own-list"></div>
       <p class="error" id="own-err" hidden></p>
       <dl class="event" data-event></dl>

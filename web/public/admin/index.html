@@ -207,6 +207,11 @@
         <div class="toolbar gn-steps">
           <button class="btn" type="button" id="gn-send">Send mails</button>
           <button class="btn ghost" type="button" data-remind>Ask: still coming?</button>
+          <!-- A place came free: the one who waits longest for that part gets it (Yoshi, 8 Dec 2026). Then "Send mails". -->
+          <button class="btn ghost" type="button" data-next="1">Confirm next waiting: part 1</button>
+          <button class="btn ghost" type="button" data-next="2">Confirm next waiting: part 2</button>
+          <!-- Every kind of mail with made-up details, to yourself, to see them in your mail program. -->
+          <button class="btn ghost" type="button" id="gn-test">Send test mails to me</button>
         </div>
         <p class="muted small" id="gn-sent" aria-live="polite" hidden></p>
         <div class="toolbar">

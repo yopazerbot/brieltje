@@ -32,7 +32,7 @@
 
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { Window } from './feedback.mjs';
-import { receivedMail, remindMail, statusMail } from './gamenightMail.mjs';
+import { calendarFile, cancelledNotice, receivedMail, remindMail, statusMail } from './gamenightMail.mjs';
 
 const EMAIL = /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,24}$/;
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -81,8 +81,10 @@ const shape = (id, d) => ({
 
 export class GameNight {
   /** `readJson`: a same-origin JSON body; `clientKey`: who counts as one sender; `mailer`: server/mailer.mjs. */
-  constructor(store, { json, readJson, clientKey, mailer, site = 'https://brieltje.be' }) {
-    Object.assign(this, { store, json, readJson, clientKey, mailer, site });
+  constructor(store, { json, raw, readJson, clientKey, mailer, notify = '', site = 'https://brieltje.be' }) {
+    Object.assign(this, { store, json, raw, readJson, clientKey, mailer, notify, site });
+    this.tests = new Window(3600_000); // the admin's test mails
+    this.notices = new Window(3600_000); // mails to the organiser about a cancellation
     this.signups = new Window(3600_000);
     this.daily = new Window(24 * 3600_000);
     this.receipts = new Window(24 * 3600_000); // sign-up mails per address: a stranger's address can't be flooded
@@ -102,6 +104,7 @@ export class GameNight {
     let r;
     if (p === '/api/gamenight' && m === 'GET') return (await this.json(res, 200, await this.public()), true);
     if (p === '/api/gamenight' && m === 'POST') return (await this.signUp(req, res), true);
+    if (p === '/api/gamenight/calendar.ics' && m === 'GET') return (await this.calendar(res, url), true);
     if ((r = /^\/api\/gamenight\/(\d{1,9})$/.exec(p)) && (m === 'GET' || m === 'DELETE')) return (await this.own(req, res, +r[1]), true);
     if ((r = /^\/api\/gamenight\/(\d{1,9})\/reply$/.exec(p)) && m === 'POST') return (await this.reply(req, res, +r[1]), true);
     if (!p.startsWith('/api/admin/gamenight')) return false;
@@ -111,6 +114,7 @@ export class GameNight {
     if (p === '/api/admin/gamenight/status' && m === 'POST') return (await this.setStatus(req, res), true);
     if (p === '/api/admin/gamenight/mail' && m === 'POST') return (await this.mailStatus(req, res), true);
     if (p === '/api/admin/gamenight/remind' && m === 'POST') return (await this.remind(req, res), true);
+    if (p === '/api/admin/gamenight/testmail' && m === 'POST') return (await this.testMail(req, res), true);
     if (p === '/api/admin/gamenight' && m === 'DELETE') {
       await this.readJson(req);
       const n = await this.store.clearGamenight();
@@ -244,7 +248,9 @@ export class GameNight {
       await this.readJson(req);
       // Cancelled, not removed (Yoshi, 8 Dec 2026: "ik wil ook degene die geannuleerd hebben blijven zien"): the organiser
       // sees who dropped out; the address can sign up again, and the admin's delete still removes it.
+      const was = shape(id, row.data);
       await this.store.updateGamenight(id, { status: 'cancelled', reply: 'no' });
+      this.tellOrganiser(was);
       console.log(JSON.stringify({ event: 'gamenight_cancelled', id }));
       this.changed();
       return this.json(res, 200, { ok: true });
@@ -262,9 +268,56 @@ export class GameNight {
     if (shape(id, row.data).status !== 'confirmed') return this.json(res, 409, { error: 'status' });
     const patch = b.answer === 'yes' ? { reply: 'yes' } : { reply: 'no', status: 'cancelled' };
     await this.store.updateGamenight(id, patch);
+    if (b.answer === 'no') this.tellOrganiser(shape(id, row.data));
     console.log(JSON.stringify({ event: 'gamenight_reply', id, answer: b.answer }));
     this.changed();
     this.json(res, 200, { ok: true, ...patch });
+  }
+
+  /**
+   * A mail to the organiser when a player cancels (Yoshi, 8 Dec 2026), so the next on the waiting list can
+   * get the place soon. Only the first time an entry is cancelled, and at most 60 an hour in all.
+   */
+  tellOrganiser(e) {
+    if (e.role !== 'player' || !e.part || e.status === 'cancelled' || !this.notify || !this.mailer?.ready || !this.notices.hit('all', 60)) return;
+    this.mailer.send([{ to: this.notify, ...cancelledNotice(e, `${this.site}/admin/`) }]).catch(() => {});
+  }
+
+  /**
+   * The night as a calendar file (Yoshi, 8 Dec 2026: "zet in mijn agenda"), for ?parts=1, 2 or 1,2. It holds
+   * only what the page shows anyway: the date, the times, the place. Nothing about who asks.
+   */
+  async calendar(res, url) {
+    const parts = [...new Set(String(url.searchParams.get('parts') || '1,2').split(',').map(Number))].filter((p) => p === 1 || p === 2).sort();
+    const ics = calendarFile(await this.event(), parts.length ? parts : [1, 2], this.site);
+    if (!ics) return this.json(res, 404, { error: 'Not found' });
+    this.raw(res, 200, ics, { 'Content-Type': 'text/calendar; charset=utf-8', 'Content-Disposition': 'attachment; filename="brieltje-game-night.ics"', 'Cache-Control': 'no-store, no-transform' });
+  }
+
+  /** Every kind of mail, with made-up details, to one address the admin gives: to see them in a real mail program. */
+  async testMail(req, res) {
+    const b = await this.readJson(req);
+    const to = typeof b.to === 'string' ? b.to.trim().toLowerCase() : '';
+    if (!EMAIL.test(to) || to.length > 200) return this.json(res, 400, { error: 'email' });
+    if (!this.mailer?.ready) return this.json(res, 503, { error: 'mail' });
+    if (!this.tests.hit('all', 5)) return this.json(res, 429, { error: 'busy' });
+    const night = await this.event();
+    const e = { firstName: 'Sam', lastName: 'Voorbeeld', email: to, role: 'player', part: 1, status: 'confirmed' };
+    const link = `${this.site}/inschrijven/`; // no entry behind it: the buttons open the page, nothing more
+    const both = (kind) => [{ part: 1, kind }, { part: 2, kind }];
+    const mails = [
+      receivedMail(e, [1, 2], night, link),
+      statusMail(e, both('confirmed'), night, link, this.site),
+      statusMail(e, [{ part: 1, kind: 'confirmed' }, { part: 2, kind: 'waitlist' }], night, link, this.site),
+      statusMail(e, both('waitlist'), night, link, this.site),
+      statusMail(e, [{ part: 1, kind: 'promoted' }], night, link, this.site),
+      statusMail(e, both('declined'), night, link, this.site),
+      remindMail(e, [1, 2], night, link),
+      cancelledNotice(e, `${this.site}/admin/`),
+    ].map((m) => ({ to, ...m, subject: `[Test] ${m.subject}` }));
+    const sent = (await this.mailer.send(mails)).filter(Boolean).length;
+    console.log(JSON.stringify({ event: 'gamenight_testmail', sent }));
+    this.json(res, 200, { ok: sent === mails.length, due: mails.length, sent });
   }
 
   async list(res) {
@@ -320,7 +373,7 @@ export class GameNight {
       for (const g of list) {
         // Confirmed after a waiting-list mail: a place came free.
         const items = g.map((e) => ({ part: e.part, kind: e.status === 'confirmed' && e.mailed === 'waitlist' ? 'promoted' : e.status }));
-        messages.push({ to: g[0].email, ...statusMail(g[0], items, night, await this.linkFor(g)) });
+        messages.push({ to: g[0].email, ...statusMail(g[0], items, night, await this.linkFor(g), this.site) });
       }
       const ok = await this.mailer.send(messages);
       let sent = 0;

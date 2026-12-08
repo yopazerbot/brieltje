@@ -1044,6 +1044,32 @@
     if (!r.ok) return ($('gn-sent').textContent = 'Sending failed.');
     $('gn-sent').textContent = !d.due ? `Nobody to mail: ${what}.` : d.sent === d.due ? `${count(d.sent, 'mail')} sent.` : `${fmt(d.sent)} of ${count(d.due, 'mail')} sent. Press again later for the rest.`;
   };
+  // The next on the waiting list of a part: whoever signed up first.
+  const gnNext = (n) => night.entries.filter((e) => e.part === n && e.role === 'player' && e.status === 'waitlist').sort((a, b) => String(a.at).localeCompare(String(b.at)))[0];
+  for (const b of document.querySelectorAll('[data-next]')) {
+    b.addEventListener('click', async () => {
+      const n = Number(b.dataset.next);
+      const e = gnNext(n);
+      $('gn-sent').hidden = false;
+      if (!e) return ($('gn-sent').textContent = `Nobody is waiting for part ${n}.`);
+      if (!confirm(`Confirm ${e.firstName} ${e.lastName} for part ${n}? They waited longest. They hear it once you press "Send mails".`)) return;
+      b.disabled = true;
+      const r = await post('/api/admin/gamenight/status', { ids: [e.id], status: 'confirmed' }).catch(() => null);
+      b.disabled = false;
+      $('gn-sent').textContent = r?.ok ? `Confirmed for part ${n}. Press "Send mails" to tell them.` : 'That failed. Try again.';
+      await loadGamenight(false);
+    });
+  }
+  $('gn-test').addEventListener('click', async () => {
+    const to = prompt('Send every kind of game night mail, with made-up details, to which address?');
+    if (!to) return;
+    $('gn-test').disabled = true;
+    const r = await post('/api/admin/gamenight/testmail', { to: to.trim() }).catch(() => null);
+    $('gn-test').disabled = false;
+    $('gn-sent').hidden = false;
+    const d = r ? await r.clone().json().catch(() => ({})) : {};
+    $('gn-sent').textContent = !r ? 'Sending failed: no connection.' : d.error === 'email' ? 'That is not an email address.' : d.error === 'mail' ? 'Mail is not set up.' : d.error === 'busy' ? 'At most 5 test mailings an hour. Try again later.' : d.sent === d.due ? `${d.sent} test mails sent.` : 'Sending failed.';
+  });
   $('gn-send').addEventListener('click', async () => {
     const due = gnDue().length;
     if (!due || !confirm(`Send ${count(due, 'mail')} now? Everyone confirmed, on the waiting list or declined since their last mail gets one.`)) return;

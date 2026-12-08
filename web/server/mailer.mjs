@@ -13,7 +13,9 @@ const BATCH = 100;
 export class Mailer {
   constructor(env = process.env, fetchFn = globalThis.fetch) {
     this.key = String(env.RESEND_API_KEY || '');
-    this.from = String(env.MAIL_FROM || 'Brieltje <gamenight@brieltje.be>');
+    // A bare address gets the name in front, so a mail program shows "Brieltje" and not the address's first letter.
+    const from = String(env.MAIL_FROM || 'Brieltje <gamenight@brieltje.be>').trim();
+    this.from = from.includes('<') ? from : `Brieltje <${from}>`;
     this.replyTo = String(env.MAIL_REPLY_TO || 'yoshi@brieltje.be');
     this.fetch = fetchFn;
   }

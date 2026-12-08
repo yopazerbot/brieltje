@@ -162,3 +162,18 @@ body.gn .specs h2 { font-size: 16px; margin-bottom: 6px; }
 .gn-own .badge.declined, .gn-own .badge.cancelled { background: rgba(255, 138, 128, 0.15); color: var(--bad); }
 .gn-own .badge.waitlist { background: rgba(247, 185, 40, 0.15); color: var(--accent); }
 #own-who { margin: 0 0 4px; overflow-wrap: anywhere; }
+
+/* After a mail's button: the answer in one big line, or "are you sure?". */
+.gn-banner { margin: 14px 0 4px; padding: 16px 18px; border-radius: 16px; border: 2px solid; }
+.gn-banner b { display: block; font-family: var(--brand-display); font-size: 24px; line-height: 1.15; }
+.gn-banner span { display: block; margin-top: 4px; font-size: 15px; }
+.gn-banner.good { border-color: #3ccf7e; background: rgba(60, 207, 126, 0.12); }
+.gn-banner.good b { color: #6fe3a3; }
+.gn-banner.gone { border-color: rgba(251, 246, 234, 0.3); background: rgba(31, 42, 82, 0.75); }
+#own-sure { margin: 14px 0 4px; padding: 16px 18px; border-radius: 16px; border: 2px solid #e5484d; background: rgba(229, 72, 77, 0.1); }
+#own-sure h2 { margin: 0 0 4px; font-size: 22px; }
+#own-sure p { margin: 0 0 12px; }
+#own-sure .actions { display: flex; flex-wrap: wrap; gap: 10px; }
+body.gn .btn.good { background: #3ccf7e; color: #062514; box-shadow: 0 4px 0 #23995a; border-color: transparent; }
+body.gn .btn.danger { background: #e5484d; color: #fff; box-shadow: 0 4px 0 #b0343a; border-color: transparent; }
+body.gn .btn.cancel { color: #ff9a94; }

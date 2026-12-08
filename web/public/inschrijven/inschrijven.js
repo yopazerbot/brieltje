@@ -194,7 +194,7 @@
       };
       const headers = { 'X-Gamenight-Token': o.token, 'Content-Type': 'application/json' };
       if (!watcher && e.status === 'confirmed' && e.reply !== 'yes') {
-        const yes = el('button', 'btn', 'Ik kom zeker');
+        const yes = el('button', 'btn good', 'Ik kom zeker');
         yes.type = 'button';
         yes.addEventListener('click', async () => {
           if (!(await post(yes, () => fetch(`/api/gamenight/${o.id}/reply`, { method: 'POST', headers, body: JSON.stringify({ answer: 'yes' }) })))) return;
@@ -203,8 +203,13 @@
         });
         actions.append(yes);
       }
+      if (!watcher && e.status === 'confirmed') {
+        const cal = el('a', 'btn ghost', 'Zet in mijn agenda');
+        cal.href = `/api/gamenight/calendar.ics?parts=${e.part}`;
+        actions.append(cal);
+      }
       if (e.status !== 'cancelled' && e.status !== 'declined') {
-        const no = el('button', 'btn ghost', 'Ik kan niet meer komen');
+        const no = el('button', 'btn ghost cancel', 'Ik kan niet komen');
         no.type = 'button';
         let armed = false;
         no.addEventListener('click', async () => {
@@ -236,15 +241,33 @@
   setLang('nl');
 
   // ---- your own registration, from the link (#mine=id.secret)
-  const mine = /^#mine=(\d+\.[\w-]{20,64}(?:,\d+\.[\w-]{20,64}){0,3})$/.exec(location.hash);
+  // A mail's green button adds &antwoord=ja (confirm at once), its red one &antwoord=nee (ask, then cancel): Yoshi, 8 Dec 2026.
+  const mine = /^#mine=(\d+\.[\w-]{20,64}(?:,\d+\.[\w-]{20,64}){0,3})(?:&antwoord=(ja|nee))?$/.exec(location.hash);
   if (mine) {
     show($('s-form'), false);
     show($('s-own'));
+    const call = (o, path, method, body) => fetch(`/api/gamenight/${o.id}${path}`, { method, headers: { 'X-Gamenight-Token': o.token, 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) }).catch(() => null);
+    /** The big line on top after an answer: 'good' or 'gone'. */
+    const banner = (kind, title, text) => {
+      const box = el('div', `gn-banner ${kind}`);
+      box.append(el('b', '', title), el('span', '', text));
+      $('own-banner').replaceChildren(box);
+      show($('own-banner'));
+    };
+    const cancel = async (list) => {
+      const done = await Promise.all(list.map(async (o) => ((await call(o, '', 'DELETE'))?.ok ? ((o.data.status = 'cancelled'), true) : false)));
+      if (done.every(Boolean)) banner('gone', 'Je inschrijving is geannuleerd', 'Bedankt om het te laten weten. Zo krijgt iemand anders je plaats.');
+      else error('own-err', t('failed'));
+      show($('own-sure'), false);
+      show($('own-list'));
+      drawOwn();
+    };
     Promise.all(mine[1].split(',').map(async (pair) => {
       const [id, token] = pair.split('.');
-      const r = await fetch(`/api/gamenight/${id}`, { headers: { 'X-Gamenight-Token': token } }).catch(() => null);
-      return r?.ok ? { id, token, data: await r.json() } : null;
-    })).then((all) => {
+      const o = { id, token };
+      const r = await call(o, '', 'GET');
+      return r?.ok ? { ...o, data: await r.json() } : null;
+    })).then(async (all) => {
       own = all.filter(Boolean).sort((a, b) => a.data.part - b.data.part);
       if (!own.length) {
         error('own-err', t('gone'));
@@ -252,6 +275,36 @@
       }
       night = own[0].data.event;
       drawNight();
+      // The answer is used once: a reload shows the registration, and doesn't answer again.
+      history.replaceState(null, '', `${location.pathname}#mine=${mine[1]}`);
+      const open = own.filter((o) => o.data.status !== 'cancelled' && o.data.status !== 'declined');
+      if (mine[2] === 'ja') {
+        const ask = own.filter((o) => o.data.status === 'confirmed' && o.data.role !== 'watcher');
+        const ok = await Promise.all(ask.map(async (o) => o.data.reply === 'yes' || ((await call(o, '/reply', 'POST', { answer: 'yes' }))?.ok ? ((o.data.reply = 'yes'), true) : false)));
+        if (ask.length && ok.every(Boolean)) banner('good', 'Top, je komt!', 'Bedankt om te bevestigen. We rekenen op je. Tot dan!');
+        else if (ask.length) error('own-err', t('failed'));
+      } else if (mine[2] === 'nee' && open.length) {
+        // Sure? One press cancels; with two parts, both or one of them.
+        const buttons = el('div', 'actions');
+        const add = (label, cls, run) => {
+          const b = el('button', `btn ${cls}`, label);
+          b.type = 'button';
+          b.addEventListener('click', async () => {
+            for (const x of buttons.querySelectorAll('button')) x.disabled = true;
+            await run();
+          });
+          buttons.append(b);
+        };
+        add(open.length > 1 ? 'Ja, annuleer beide delen' : 'Ja, annuleer', 'danger', () => cancel(open));
+        if (open.length > 1) for (const o of open) add(`Alleen ${t('part')(o.data.part).toLowerCase()} annuleren`, 'ghost', () => cancel([o]));
+        add('Nee, ik kom toch', 'ghost', async () => {
+          show($('own-sure'), false);
+          show($('own-list'));
+        });
+        $('own-sure').replaceChildren(el('h2', '', 'Kun je zeker niet komen?'), el('p', 'muted', 'Dan annuleren we je inschrijving en krijgt iemand anders je plaats.'), buttons);
+        show($('own-sure'));
+        show($('own-list'), false);
+      }
       drawOwn();
     });
     return;

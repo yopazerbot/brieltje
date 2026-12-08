@@ -168,7 +168,7 @@ const stats = new Stats(store, { json: (...a) => json(...a), clientKey: (req) =>
 const feedback = new Feedback(store, { json: (...a) => json(...a), readJson: (req) => body(req), clientKey: formKey, clientIp, session: (req) => auth.session(req), time: beTime });
 // The game night's mails go through Resend (server/mailer.mjs): RESEND_API_KEY, a Railway variable; without it nothing is sent.
 // SITE_URL: the address the mails' links start with.
-const gamenight = new GameNight(store, { json: (...a) => json(...a), readJson: (req) => body(req), clientKey: formKey, mailer: new Mailer(), site: /^https?:\/\/[\w.:-]+$/.test(process.env.SITE_URL || '') ? process.env.SITE_URL : 'https://brieltje.be' });
+const gamenight = new GameNight(store, { json: (...a) => json(...a), raw: (...a) => send(...a), readJson: (req) => body(req), clientKey: formKey, mailer: new Mailer(), notify: process.env.MAIL_NOTIFY || process.env.MAIL_REPLY_TO || 'yoshi@brieltje.be', site: /^https?:\/\/[\w.:-]+$/.test(process.env.SITE_URL || '') ? process.env.SITE_URL : 'https://brieltje.be' });
 // The three homes with an access code (server/homes.mjs): who typed a home's code, and the admin's list of them.
 // Senders counted per IPv6 /56 (as the forms), so one attacker's many addresses count as few; accounts wait apart.
 const homes = new Homes(store, { list: HOMES, json: (...a) => json(...a), readJson: (req) => body(req), clientKey: (req) => formBucketOf(clientIp(req)), account: (req) => ['player', 'admin'].includes(auth.session(req)?.role), pack: packFor,
