@@ -39,7 +39,9 @@ export const buttonHtml = (label, link) => buttonsHtml([{ label, link }], link);
 export const pHtml = (html) => `<p style="margin:0 0 16px;color:${C.chalk};font-size:16px;line-height:1.55">${html}</p>`;
 
 /** The whole mail around `body` (HTML already escaped). `head`: the big line under the title. */
-export function shell({ preheader, head, body, sign, lang = 'nl', ask = true }) {
+export function shell({ preheader, head, body, sign, lang = 'nl', ask = true, site = '' }) {
+  // The privacy policy and the terms, as under the pages (Yoshi, 9 Dec 2026).
+  const legal = site ? `<p style="margin:10px 0 0;font-size:12px"><a href="${esc(site)}/legal/privacy.html?lang=nl#nl-gamenight" style="color:${C.soft}">Privacy</a> &middot; <a href="${esc(site)}/legal/terms.html?lang=nl" style="color:${C.soft}">Voorwaarden</a></p>` : '';
   return `<!doctype html><html lang="${lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="dark"><meta name="supported-color-schemes" content="dark"><title>${esc(head)}</title></head>`
     + `<body style="margin:0;padding:0;background:${C.night};${FONT}">`
     + `<div style="display:none;max-height:0;overflow:hidden;opacity:0;color:${C.night}">${esc(preheader)}</div>`
@@ -50,7 +52,7 @@ export function shell({ preheader, head, body, sign, lang = 'nl', ask = true }) 
     + `<table role="presentation" cellpadding="0" cellspacing="0" style="margin:10px auto 0"><tr><td bgcolor="${C.sun}" style="background:${C.sun};border-radius:12px;border-bottom:4px solid #d99a0e;padding:6px 18px;color:${C.ink};font-size:26px;font-weight:bold;letter-spacing:1px;line-height:1.1">GAME NIGHT</td></tr></table>`
     + `<div style="margin-top:18px;color:${C.sun};font-size:22px;font-weight:bold;line-height:1.25">${esc(head)}</div>`
     + `</td></tr><tr><td style="padding:22px 26px 8px">${body}</td></tr>`
-    + `<tr><td style="padding:6px 26px 24px;border-top:1px solid ${C.line};color:${C.soft};font-size:13px;line-height:1.5">${ask ? `<p style="margin:14px 0 0;color:${C.chalk};font-size:14px">${esc(ASK)}</p><p style="margin:6px 0 0">${sign}</p>` : `<p style="margin:14px 0 0">${sign}</p>`}</td></tr>`
+    + `<tr><td style="padding:6px 26px 24px;border-top:1px solid ${C.line};color:${C.soft};font-size:13px;line-height:1.5">${ask ? `<p style="margin:14px 0 0;color:${C.chalk};font-size:14px">${esc(ASK)}</p><p style="margin:6px 0 0">${sign}</p>` : `<p style="margin:14px 0 0">${sign}</p>`}${legal}</td></tr>`
     + `</table></td></tr></table></body></html>`;
 }
 
@@ -91,12 +93,13 @@ export function statusMail(e, items, night, link, site = 'https://brieltje.be') 
     .filter(([k]) => coming || k.startsWith('Deel'))
     .map(([k, v]) => (state.has(k) ? [k, `${v.split(' \u00b7 ')[0]} \u00b7 ${state.get(k)}`] : [k, v]));
   const lines = [`Dag ${e.firstName},`, '', lead, '', ...rows.map(([k, v]) => `${k}: ${v}`), '', ...after, '',
-    ...(yes.length ? ['Zet in je agenda:', calendar, '', 'Ik kan niet komen:', `${link}&antwoord=nee`, ''] : coming ? ['Je inschrijving bekijken of annuleren:', link, ''] : []), '', ASK, SIGN];
+    ...(yes.length ? ['Zet in je agenda:', calendar, '', 'Ik kan niet komen:', `${link}&antwoord=nee`, ''] : coming ? ['Je inschrijving bekijken of annuleren:', link, ''] : []), '', ASK, SIGN, ...legalText(siteOf(link))];
   const html = shell({
     preheader: lead,
     head,
     body: [pHtml(esc(`Dag ${e.firstName},`)), pHtml(esc(lead)), factsHtml(rows), ...after.map((a) => pHtml(esc(a))), buttons.length ? buttonsHtml(buttons, yes.length ? '' : link) : ''].join(''),
     sign: esc(SIGN),
+    site: siteOf(link),
   });
   return { subject, text: lines.join('\n'), html };
 }
@@ -116,6 +119,9 @@ function nightRows(parts, night) {
 const SIGN = `Brieltje, in samenwerking met ${PARTNER}`;
 // Under every mail to someone who signed up (Yoshi, 9 Dec 2026). An answer goes to MAIL_REPLY_TO (server/mailer.mjs).
 const ASK = 'Vragen? Antwoord gerust op deze mail.';
+/** The site a mail's own link starts with, for the footer's links. */
+const siteOf = (link) => { try { return new URL(link).origin; } catch { return ''; } };
+const legalText = (site) => (site ? [`Privacy: ${site}/legal/privacy.html?lang=nl#nl-gamenight`, `Voorwaarden: ${site}/legal/terms.html?lang=nl`] : []);
 
 /**
  * The mail right after signing up (Yoshi, 8 Dec 2026): it came in, it isn't confirmed yet but will be
@@ -130,7 +136,7 @@ export function receivedMail(e, parts, night, link) {
   const cancel = 'Kun je toch niet komen? Annuleer dan via de knop. Zo komt je plaats vrij voor iemand anders.';
   const rows = [...nightRows(parts, night), ['Je plaats', '1 laptop of pc. Om de beurt spelen mag.']];
   const lines = [`Dag ${e.firstName},`, '', lead, '', notYet, '', ...rows.map(([k, v]) => `${k}: ${v}`), '', count, '', cancel, '',
-    'Je inschrijving bekijken of annuleren:', link, '', 'Tot binnenkort!', '', ASK, SIGN];
+    'Je inschrijving bekijken of annuleren:', link, '', 'Tot binnenkort!', '', ASK, SIGN, ...legalText(siteOf(link))];
   const strong = (t) => { const [a, ...b] = t.split(': '); return `<b>${esc(a)}:</b> ${esc(b.join(': '))}`; };
   const html = shell({
     preheader: notYet,
@@ -145,6 +151,7 @@ export function receivedMail(e, parts, night, link) {
       buttonHtml('Bekijk of annuleer', link),
     ].join(''),
     sign: esc(SIGN),
+    site: siteOf(link),
   });
   return { subject, text: lines.join('\n'), html };
 }
@@ -160,12 +167,13 @@ export function remindMail(e, parts, night, link) {
   const rows = nightRows(parts, night);
   const yes = `${link}&antwoord=ja`;
   const no = `${link}&antwoord=nee`;
-  const lines = [`Dag ${e.firstName},`, '', lead, '', ...rows.map(([k, v]) => `${k}: ${v}`), '', 'Ik kom zeker:', yes, '', 'Ik kan niet komen:', no, '', after, '', 'Tot dan!', '', ASK, SIGN];
+  const lines = [`Dag ${e.firstName},`, '', lead, '', ...rows.map(([k, v]) => `${k}: ${v}`), '', 'Ik kom zeker:', yes, '', 'Ik kan niet komen:', no, '', after, '', 'Tot dan!', '', ASK, SIGN, ...legalText(siteOf(link))];
   const html = shell({
     preheader: lead,
     head: 'Kom je zeker?',
     body: [pHtml(esc(`Dag ${e.firstName},`)), pHtml(esc(lead)), factsHtml(rows), buttonsHtml([{ label: 'Ik kom zeker', link: yes, color: 'green' }, { label: 'Ik kan niet komen', link: no, color: 'red' }], ''), pHtml(esc(after))].join(''),
     sign: esc(SIGN),
+    site: siteOf(link),
   });
   return { subject, text: lines.join('\n'), html };
 }
