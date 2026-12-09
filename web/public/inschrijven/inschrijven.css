@@ -179,3 +179,9 @@ body.gn .btn.danger { background: #e5484d; color: #fff; box-shadow: 0 4px 0 #b03
 body.gn .btn.cancel { color: #ff9a94; }
 body.gn #form .consent { margin-top: 18px; }
 body.gn .gn-device + .note.capacity, body.gn .note.capacity { margin-top: 12px; }
+.gn-jump { margin: 16px 0 0; text-align: center; }
+.gn-jump .btn { min-width: 200px; font-size: 19px; text-transform: uppercase; }
+#signup-title, #faq-laptop { scroll-margin-top: 16px; }
+body.gn #player-only .note.onepc { margin: 10px 0 6px; }
+body.gn .note.onepc a { white-space: nowrap; }
+@media (min-width: 960px) and (orientation: landscape) { .gn-jump { display: none; } }

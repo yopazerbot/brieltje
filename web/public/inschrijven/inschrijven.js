@@ -151,6 +151,7 @@
     }
     for (const x of document.querySelectorAll('[data-hero-doors]')) if (doors) x.textContent = `Vanaf ${doors}`;
     show($('signup-title'), night.open !== false);
+    show($('jump'), night.open !== false);
     show($('form'), known && night.open !== false);
     for (const x of document.querySelectorAll('.gn-games')) show(x, true);
     show($('closed'), known && night.open === false);
@@ -310,6 +311,8 @@
     return;
   }
   loadNight();
+  // The way from the place's note to what a laptop needs: open that question and go there.
+  $('specs-link').addEventListener('click', () => { $('faq-laptop').open = true; });
 
   // ---- checking and sending
   const validEmail = (v) => /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,24}$/.test(v);
