@@ -177,3 +177,5 @@ body.gn .specs h2 { font-size: 16px; margin-bottom: 6px; }
 body.gn .btn.good { background: #3ccf7e; color: #062514; box-shadow: 0 4px 0 #23995a; border-color: transparent; }
 body.gn .btn.danger { background: #e5484d; color: #fff; box-shadow: 0 4px 0 #b0343a; border-color: transparent; }
 body.gn .btn.cancel { color: #ff9a94; }
+body.gn #form .consent { margin-top: 18px; }
+body.gn .gn-device + .note.capacity, body.gn .note.capacity { margin-top: 12px; }

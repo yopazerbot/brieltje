@@ -109,8 +109,6 @@
             <p><b>1 inschrijving = 1 plaats = 1 laptop of pc.</b> Om de beurt spelen mag. Meer toestellen? Schrijf elk apart in, met een eigen e-mailadres.</p>
           </div>
         </div>
-        <label class="consent"><input type="checkbox" id="age" aria-describedby="age-err" /><span><span data-lang="nl">Ik ben 13 jaar of ouder, of een meerderjarige ouder of voogd schrijft mij in en komt met mij mee.</span><span data-lang="en">I'm 13 or older, or an adult parent or guardian is signing me up and coming with me.</span></span></label>
-        <p class="error" id="age-err" hidden></p>
         <!-- A field people don't see: bots fill it in. -->
         <input type="text" id="website" name="website" tabindex="-1" autocomplete="off" aria-hidden="true" style="position:absolute;left:-9999px;width:1px;height:1px;opacity:0" />
         <!-- Nobody who plays is in yet: the organiser confirms (Yoshi, 8 Dec 2026). -->
@@ -120,6 +118,9 @@
         <div class="note capacity" data-for="watcher" hidden>
           <p>Toeschouwers hoeven niet op een bevestiging te wachten en krijgen geen mails.</p>
         </div>
+        <!-- The age tick under the notes, right above the privacy line and the button (Yoshi, 9 Dec 2026). -->
+        <label class="consent"><input type="checkbox" id="age" aria-describedby="age-err" /><span><span data-lang="nl">Ik ben 13 jaar of ouder, of een meerderjarige ouder of voogd schrijft mij in en komt met mij mee.</span><span data-lang="en">I'm 13 or older, or an adult parent or guardian is signing me up and coming with me.</span></span></label>
+        <p class="error" id="age-err" hidden></p>
         <p class="muted small privacy" data-lang="nl">We gebruiken je gegevens alleen om de game night te organiseren. Meer in het <a href="/legal/privacy.html?lang=nl#nl-gamenight" target="_blank" rel="noopener noreferrer">privacybeleid</a>.</p>
         <p class="muted small privacy" data-lang="en">We only use your details to organise the game night. More in the <a href="/legal/privacy.html?lang=en#en-gamenight" target="_blank" rel="noopener noreferrer">privacy policy</a>.</p>
         <p class="error" id="send-err" hidden></p>
