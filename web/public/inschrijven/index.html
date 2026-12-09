@@ -85,7 +85,7 @@
           <fieldset class="choices" aria-describedby="parts-err">
             <legend class="field">Voor welk deel?</legend>
             <label class="choice"><input type="checkbox" name="part" value="1" /><span><b>Deel 1 <span class="time" data-part-time="1"></span></b><span class="muted">Kindvriendelijke spellen</span></span></label>
-            <label class="choice"><input type="checkbox" name="part" value="2" /><span><b>Deel 2 <span class="time" data-part-time="2"></span></b><span class="muted">16+</span></span></label>
+            <label class="choice"><input type="checkbox" name="part" value="2" /><span><b>Deel 2 <span class="time" data-part-time="2"></span></b><span class="muted">16+ (met geweren)</span></span></label>
           </fieldset>
           <p class="error" id="parts-err" hidden></p>
           <!-- What a place is, right where it is chosen (Yoshi, 9 Dec 2026), with the way to what the device needs. -->
@@ -116,7 +116,7 @@
           <p><b>Pas definitief na onze bevestiging per mail.</b> We rekenen op je komst: 3 dagen vooraf vragen we je kort om te bevestigen.</p>
         </div>
         <!-- The age tick under the notes, right above the privacy line and the button (Yoshi, 9 Dec 2026). -->
-        <label class="consent"><input type="checkbox" id="age" aria-describedby="age-err" /><span><span data-lang="nl">Ik ben 13 jaar of ouder, of een meerderjarige ouder of voogd schrijft mij in en komt met mij mee.</span><span data-lang="en">I'm 13 or older, or an adult parent or guardian is signing me up and coming with me.</span></span></label>
+        <label class="consent"><input type="checkbox" id="age" aria-describedby="age-err" /><span><span data-lang="nl" id="age-text">Ik ben 13 jaar of ouder, of een meerderjarige ouder of voogd schrijft mij in en komt met mij mee.</span><span data-lang="en">I'm 13 or older, or an adult parent or guardian is signing me up and coming with me.</span></span></label>
         <p class="error" id="age-err" hidden></p>
         <p class="muted small privacy" data-lang="nl">We gebruiken je gegevens alleen om de game night te organiseren. Meer in het <a href="/legal/privacy.html?lang=nl#nl-gamenight" target="_blank" rel="noopener noreferrer">privacybeleid</a>.</p>
         <p class="muted small privacy" data-lang="en">We only use your details to organise the game night. More in the <a href="/legal/privacy.html?lang=en#en-gamenight" target="_blank" rel="noopener noreferrer">privacy policy</a>.</p>
@@ -127,7 +127,7 @@
       <!-- Three questions, closed until asked (Yoshi, 8 Dec 2026). After the form in the page, beside it on a wide screen. -->
       <div class="gn-faq">
         <h2>Veelgestelde vragen</h2>
-        <details id="faq-laptop">
+        <details id="faq-laptop" name="faq">
           <summary>Wat heeft mijn laptop of pc nodig?</summary>
           <div class="specs">
             <div class="tablewrap"><table>
@@ -141,11 +141,11 @@
             <p class="muted small">Je speelt in Chrome, Edge of Firefox. Breng je oplader mee, en liefst ook een muis.</p>
           </div>
         </details>
-        <details>
+        <details name="faq">
           <summary>Zijn toeschouwers ook welkom?</summary>
           <p>Ja. Je volgt het spel op een groot scherm. Schrijf je in als toeschouwer.</p>
         </details>
-        <details>
+        <details name="faq">
           <summary>Is er eten en drinken?</summary>
           <p>Ja. De bar in het Veerleheem is open, en frietjes haal je bij de frituur naast de zaal.</p>
         </details>

@@ -15,7 +15,7 @@
       sending: 'Bezig…', copied: 'Gekopieerd', copy: 'Kopieer', gone: 'Deze inschrijving bestaat niet (meer).', cancelled: 'Je inschrijving is geannuleerd. Je gegevens zijn gewist.',
       sure: 'Zeker? Klik nog eens',
       place: 'Locatie', date: 'Datum', doors: 'Onthaal', welcome: (t) => `Iedereen welkom vanaf ${t}`, tbd: 'Nog te bepalen', route: 'Route',
-      part: (n) => `Deel ${n}`, partLc: (n) => `deel ${n}`, kids: 'kindvriendelijke spellen', adults: '16+',
+      part: (n) => `Deel ${n}`, partLc: (n) => `deel ${n}`, kids: 'kindvriendelijke spellen', adults: '16+ (met geweren)',
       signups: (n) => (n === 1 ? '1 inschrijving' : `${n} inschrijvingen`), and: 'en',
       name_: 'Naam', email_: 'E-mail', part_: 'Deel', role_: 'Als', sent: 'Ingeschreven op',
       player: 'Speler (één pc)', watcher: 'Toeschouwer',
@@ -127,9 +127,11 @@
     ];
     // Under the poster: the bar and the chips, the price (Yoshi, 8 Dec 2026), as rows and not as a text.
     const more = [['Eten en drinken', 'Bar en frietjes'], ['Prijs', 'Gratis, maar de plaatsen zijn beperkt']];
+    // What happens from the doors' time on (Yoshi, 9 Dec 2026), as the first row under the poster.
+    const before = doors ? [[`Vanaf ${doors}`, 'Materiaal opzetten, uitleg over het spel en kennismaken']] : [];
     for (const box of document.querySelectorAll('[data-event]')) {
       const short = box.dataset.event === 'short';
-      box.replaceChildren(...(short ? [...rows, ...more] : rows).filter(([k, v]) => (v || k !== t('doors')) && !(short && (k === t('date') || k === t('doors')))).map(([k, v]) => {
+      box.replaceChildren(...(short ? [...before, ...rows, ...more] : rows).filter(([k, v]) => (v || k !== t('doors')) && !(short && (k === t('date') || k === t('doors')))).map(([k, v]) => {
         const row = el('div');
         const dd = el('dd', v ? '' : 'tbd');
         if (!v) dd.textContent = t('tbd');
@@ -328,6 +330,19 @@
   for (const x of document.querySelectorAll('input[name="role"]')) x.addEventListener('change', () => { error('role-err'); drawRole(); });
   drawRole();
   $('age').addEventListener('change', () => error('age-err'));
+  // Part 2 is 16+ (Yoshi, 9 Dec 2026): whoever ticks it says "I'm 16 or older" themselves, no parent or guardian instead.
+  // A tick given for the other sentence doesn't count for the new one, so it comes off when the sentence changes.
+  const AGE = { 13: ['Ik ben 13 jaar of ouder, of een meerderjarige ouder of voogd schrijft mij in en komt met mij mee.', null], 16: ['Ik ben 16 jaar of ouder.', 'Vink aan dat je 16 jaar of ouder bent. Deel 2 is 16+.'] };
+  let ageOf = 13;
+  const drawAge = () => {
+    const now = document.querySelector('input[name="role"]:checked')?.value === 'player' && document.querySelector('input[name="part"][value="2"]').checked ? 16 : 13;
+    if (now === ageOf) return;
+    ageOf = now;
+    $('age-text').textContent = AGE[now][0];
+    $('age').checked = false;
+    error('age-err');
+  };
+  for (const x of document.querySelectorAll('input[name="part"], input[name="role"]')) x.addEventListener('change', drawAge);
   const restore = () => {
     const send = $('send');
     send.disabled = false;
@@ -357,7 +372,7 @@
     const player = role === 'player';
     error('role-err', role ? '' : t('role'));
     error('parts-err', !player || parts.length ? '' : t('parts'));
-    error('age-err', $('age').checked ? '' : t('age'));
+    error('age-err', $('age').checked ? '' : AGE[ageOf][1] ?? t('age'));
     if (!role) return document.querySelector('input[name="role"]').focus();
     const first = checks.find(([, ok]) => !ok);
     if (first) return $(first[0]).focus();
@@ -367,7 +382,7 @@
     send.disabled = true;
     send.textContent = t('sending');
     try {
-      const body = { lastName, firstName, email, parts: player ? parts : [], role, age: true, lang, website: $('website').value };
+      const body = { lastName, firstName, email, parts: player ? parts : [], role, age: true, age16: ageOf === 16, lang, website: $('website').value };
       const r = await fetch('/api/gamenight', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
       if (r.status === 429) throw new Error('busy');
       if (r.status === 409) {

@@ -58,7 +58,7 @@ async function setup({ key = 'test-key', fail = false } = {}) {
   return { gn, store, mails, receipts, notices, call, done };
 }
 
-const person = (over = {}) => ({ lastName: 'Peeters', firstName: 'An', email: 'an@example.test', parts: [1], role: 'player', age: true, lang: 'nl', ...over });
+const person = (over = {}) => ({ lastName: 'Peeters', firstName: 'An', email: 'an@example.test', parts: [1], role: 'player', age: true, age16: true, lang: 'nl', ...over });
 const tokenOf = (mail) => /#mine=(\d+)\.([\w-]+)/.exec(mail.text).slice(1);
 
 test('the page shows the defaults, and never the PCs or how many signed up', async () => {
@@ -169,6 +169,17 @@ test('the reminder is one mail per address with one link for its parts, and the 
     assert.equal((await t.call('GET', `/api/gamenight/${id}`, undefined, { token })).data.reply, 'yes');
     assert.equal((await t.call('POST', '/api/gamenight/2/reply', { answer: 'no' }, { token })).status, 404, 'one entry\'s secret opens no other');
     assert.equal((await t.call('GET', '/api/gamenight/1', undefined, { token: 'x'.repeat(24) })).status, 404);
+  } finally {
+    await t.done();
+  }
+});
+
+test('part 2 is 16+: it needs its own tick', async () => {
+  const t = await setup();
+  try {
+    assert.equal((await t.call('POST', '/api/gamenight', person({ parts: [2], age16: false }))).status, 400);
+    assert.equal((await t.call('POST', '/api/gamenight', person({ parts: [1], age16: false }))).status, 200, 'part 1 alone needs only the first tick');
+    assert.equal((await t.call('POST', '/api/gamenight', person({ parts: [2] }))).status, 200);
   } finally {
     await t.done();
   }

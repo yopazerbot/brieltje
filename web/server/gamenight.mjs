@@ -202,6 +202,8 @@ export class GameNight {
     if (b.role === 'player' && (!parts.length || parts.some((p) => p !== 1 && p !== 2))) return this.json(res, 400, { error: 'parts' });
     // 13 or older, or an adult parent or guardian signs them up and comes along (Yoshi, 8 Dec 2026).
     if (b.age !== true) return this.json(res, 400, { error: 'age' });
+    // Part 2 is 16+ (Yoshi, 9 Dec 2026): the page then asks "I'm 16 or older", and the server wants that tick too.
+    if (b.role === 'player' && parts.includes(2) && b.age16 !== true) return this.json(res, 400, { error: 'age' });
     if (!this.signups.hit(this.clientKey(req), 5) || !this.daily.hit('all', 300)) return this.json(res, 429, { error: 'busy' });
     // One email address, one place per part (Yoshi: "1 e-mailadres per inschrijving mag er maximum 1 PC worden bijgebracht").
     const taken = (await this.entries()).filter((x) => x.email === email && x.status !== 'cancelled').map((x) => x.part);

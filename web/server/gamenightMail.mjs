@@ -111,7 +111,7 @@ function nightRows(parts, night) {
     ['Onthaal', night.doors ? `Welkom vanaf ${night.doors}` : ''],
     ...parts.map((part) => {
       const p = night.parts?.[part - 1] ?? {};
-      return [`Deel ${part}`, `${p.from && p.until ? `${p.from} – ${p.until} · ` : ''}${part === 1 ? 'kindvriendelijke spellen' : '16+'}`];
+      return [`Deel ${part}`, `${p.from && p.until ? `${p.from} – ${p.until} · ` : ''}${part === 1 ? 'kindvriendelijke spellen' : '16+ (met geweren)'}`];
     }),
     ['Locatie', night.place],
   ].filter(([, v]) => v);

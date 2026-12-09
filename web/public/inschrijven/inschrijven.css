@@ -58,7 +58,8 @@ legend.field { display: block; margin: 14px 0 6px; font-size: 13px; font-weight:
 body.gn .card { position: relative; overflow: hidden; background: linear-gradient(180deg, #3a2468 0%, #2a2360 18%, #18214a 42%, #141c3c 100%); border: 1px solid rgba(255, 255, 255, 0.08); }
 .gn-hero { position: relative; text-align: center; padding: 8px 0 4px; }
 /* Two paint splashes beside the title, pink and blue. */
-.gn-hero::before, .gn-hero::after { content: ""; position: absolute; width: 74px; height: 74px; border-radius: 50%; filter: blur(1px); opacity: 0.9; pointer-events: none; }
+/* No rounded box around a splash: it cut the small drops off at the corners (Yoshi, 9 Dec 2026). */
+.gn-hero::before, .gn-hero::after { content: ""; position: absolute; width: 74px; height: 74px; opacity: 0.9; pointer-events: none; }
 .gn-hero::before { left: -6px; top: 118px; background: radial-gradient(circle at 40% 40%, #4fc3ff 0 38%, transparent 39%), radial-gradient(circle at 78% 70%, #4fc3ff 0 14%, transparent 15%), radial-gradient(circle at 15% 85%, #4fc3ff 0 10%, transparent 11%); }
 .gn-hero::after { right: -4px; top: 176px; background: radial-gradient(circle at 55% 50%, #ff4fa8 0 36%, transparent 37%), radial-gradient(circle at 18% 22%, #ff4fa8 0 13%, transparent 14%), radial-gradient(circle at 85% 85%, #ff4fa8 0 9%, transparent 10%); }
 .gn-partner { display: flex; flex-direction: column; align-items: center; gap: 4px; margin: 2px 0 8px; font-size: 14px; color: var(--brand-chalk, #fbf6ea); }
@@ -104,10 +105,9 @@ body.gn #send { min-width: 220px; font-size: 20px; text-transform: uppercase; }
   body.gn #s-form { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.08fr); gap: 0 34px; align-items: start; }
   body.gn .gn-info { grid-column: 1; grid-row: 1; }
   body.gn .gn-side { grid-column: 2; grid-row: 1; }
-  /* The questions under both halves, three in a row. */
-  body.gn .gn-faq { grid-column: 1 / -1; grid-row: 2; margin-top: 18px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 10px; align-items: start; }
-  body.gn .gn-faq h2 { grid-column: 1 / -1; }
-  body.gn .gn-faq details + details { margin-top: 0; }
+  /* The questions under both halves, one under the other in a centred column (three beside each other opened to uneven heights). */
+  body.gn .gn-faq { grid-column: 1 / -1; grid-row: 2; width: min(760px, 100%); margin: 22px auto 0; }
+  body.gn .gn-faq h2 { text-align: center; }
   body.gn .gn-scene { width: 100%; margin: 12px 0 0; border-radius: 16px; -webkit-mask-image: none; mask-image: none; }
   body.gn .gn-games { grid-template-columns: 1fr 1fr; gap: 8px; margin: 12px 0 10px; }
   body.gn .gn-signup { margin-top: 0; }
@@ -185,3 +185,7 @@ body.gn .gn-device + .note.capacity, body.gn .note.capacity { margin-top: 12px; 
 body.gn #player-only .note.onepc { margin: 10px 0 6px; }
 body.gn .note.onepc a { white-space: nowrap; }
 @media (min-width: 960px) and (orientation: landscape) { .gn-jump { display: none; } }
+/* The same room above each question of the form (a legend's own top margin doesn't count inside a fieldset). */
+body.gn #form fieldset.choices { margin-top: 16px; }
+body.gn #form legend.field { margin: 0 0 8px; }
+body.gn #player-only .note.onepc { margin: 12px 0 2px; }
