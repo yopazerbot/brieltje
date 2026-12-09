@@ -40,11 +40,11 @@ const STATUSES = ['received', 'confirmed', 'waitlist', 'declined', 'cancelled'];
 const MAILED = ['confirmed', 'waitlist', 'declined']; // statuses that get a mail
 const MAX_IDS = 500;
 const REMIND_AGAIN_MS = 12 * 3600_000; // a second reminder to whoever hasn't answered, at the earliest
-// Yoshi, 8 Dec 2026: Saturday 20 February 2027, everyone welcome from 17:30, part 1 18:30 to 20:30
+// Yoshi, 8 Dec 2026: Saturday 20 February 2027, everyone welcome from 17:00 (9 Dec 2026: as on the poster), part 1 18:30 to 20:30
 // (children's games), part 2 21:00 to 23:00 (more for grown-ups); the hall next to the school (Yoshi: "voor
 // dit adres mag je een uitzondering maken" on the rule of no addresses in the repository: a public hall). The
 // admin can change them.
-const DEFAULTS = { place: 'Veerleheem Smetlede (naast de school), Smetlededorp 20, 9340 Smetlede', date: '2027-02-20', doors: '17:30', parts: [{ from: '18:30', until: '20:30', pcs: 0 }, { from: '21:00', until: '23:00', pcs: 0 }] };
+const DEFAULTS = { place: 'Veerleheem Smetlede (naast de school), Smetlededorp 20, 9340 Smetlede', date: '2027-02-20', doors: '17:00', parts: [{ from: '18:30', until: '20:30', pcs: 0 }, { from: '21:00', until: '23:00', pcs: 0 }] };
 
 /** A day of the calendar as 'YYYY-MM-DD', and only one that exists (no 31 February). */
 const isDate = (v) => {

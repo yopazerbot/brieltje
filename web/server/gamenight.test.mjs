@@ -66,7 +66,7 @@ test('the page shows the defaults, and never the PCs or how many signed up', asy
   try {
     let r = await t.call('GET', '/api/gamenight');
     assert.equal(r.data.date, '2027-02-20');
-    assert.equal(r.data.doors, '17:30');
+    assert.equal(r.data.doors, '17:00');
     assert.match(r.data.place, /^Veerleheem Smetlede/);
     assert.deepEqual(r.data.parts, [{ from: '18:30', until: '20:30' }, { from: '21:00', until: '23:00' }]);
     await t.call('POST', '/api/admin/gamenight/event', { place: 'De zaal', date: '2027-02-20', doors: '17:30', parts: [{ from: '18:30', until: '20:30', pcs: 20 }, { from: '21:00', until: '23:00', pcs: 15 }] }, { admin: true });
