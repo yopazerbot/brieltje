@@ -119,7 +119,9 @@ SHARED = {
     # The forecourt on Yoshi's photos of 5 Nov 2026: light grey-beige gravel worn into packed dirt, not a clean white
     # gravel; its tracks, dirt and damp patches are the game's (world/forecourt.ts). The band of setts by the road is
     # old kasseien, darker and browner than the square's clinkers.
-    "caf_gravel": ("gravel", "#e2e6ea", 1.0, "#a59882", 1.0),       # the forecourt's gravel, light and a little warm
+    # Against the café's white wall the photos' forecourt is as light as the game's was, but warmer (red over blue
+    # 1.29 to the game's 1.10): a dull beige-grey. Matte in the game (world/forecourt.ts), as it had a sheen that read white.
+    "caf_gravel": ("gravel", "#dbcfba", 1.0, "#9f886d", 1.0),       # the forecourt's gravel, dull beige-grey
     "caf_setts": ("clinker", "#948a80", 1.2, "#7c766c", 1.6),       # old setts, grey-brown, bigger stones
     "caf_slabs": ("terrace", "#d2cfc9", 0.8, "#bcb9b3", 1.0),       # light slabs along the walls
     "caf_hedge": ("hedge", "#7fa06a", 1.5, "#56704a", 1.0),         # as the game's hedges
