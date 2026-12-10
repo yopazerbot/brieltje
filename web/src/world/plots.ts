@@ -194,7 +194,7 @@ const CELL = 10;
 const cellKey = (cx: number, cz: number) => (cx + 32768) * 65536 + cz + 32768;
 
 /** Points in cells of CELL metres. */
-class Points<T> {
+export class Points<T> {
   private cells = new Map<number, T[]>();
   constructor(list: T[], at: (t: T) => [number, number]) {
     for (const t of list) {
@@ -225,7 +225,7 @@ class Points<T> {
  * its band, not the hundreds of the whole outline.
  */
 const BAND = 2;
-class Surfaces {
+export class Surfaces {
   private cells = new Map<number, number[]>();
   private list: { p: Prism; box: number[]; bands: Map<number, number[]> }[] = [];
   add(p: Prism): void {
@@ -277,7 +277,7 @@ class Surfaces {
  * width (carriageway and pavement or paved apron) of each side at each end. A point is on a street when it lies within
  * that side's hard width of a segment.
  */
-class Streets {
+export class Streets {
   /** Each side's hard strip between two stations, as drawn: a quad, and the run's direction there */
   private quads: { ring: [number, number][]; box: number[]; dir: [number, number] }[] = [];
   private cells = new Map<number, number[]>();
@@ -329,7 +329,7 @@ class Streets {
 }
 
 /** The distance from (x, z) to a ring's edge. */
-function toRing(ring: [number, number][], x: number, z: number): number {
+export function toRing(ring: [number, number][], x: number, z: number): number {
   let best = Infinity;
   for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
     const [ax, az] = ring[j];
@@ -343,7 +343,7 @@ function toRing(ring: [number, number][], x: number, z: number): number {
 }
 
 /** Whether two rings overlap (a corner of one inside the other, or two edges crossing). */
-function overlaps(a: [number, number][], b: [number, number][]): boolean {
+export function overlaps(a: [number, number][], b: [number, number][]): boolean {
   if (a.some(([x, z]) => inside(b, x, z)) || b.some(([x, z]) => inside(a, x, z))) return true;
   for (let i = 0, j = a.length - 1; i < a.length; j = i++) {
     for (let k = 0, l = b.length - 1; k < b.length; l = k++) {
@@ -358,7 +358,7 @@ function overlaps(a: [number, number][], b: [number, number][]): boolean {
   return false;
 }
 
-function box(ring: [number, number][]): number[] {
+export function box(ring: [number, number][]): number[] {
   let x0 = Infinity;
   let z0 = Infinity;
   let x1 = -Infinity;
@@ -372,8 +372,8 @@ function box(ring: [number, number][]): number[] {
   return [x0, z0, x1, z1];
 }
 
-const isCover = (p: Prism) => p.d !== undefined && p.y1 <= 0;
-const isWild = (p: Prism) => p.m.startsWith('field') || p.m === 'forest';
+export const isCover = (p: Prism) => p.d !== undefined && p.y1 <= 0;
+export const isWild = (p: Prism) => p.m.startsWith('field') || p.m === 'forest';
 const PAVING = /^(pave_|gravel$|concrete$)/;
 
 /** The plots, all at once (world/plots.test.mjs). */
@@ -592,7 +592,7 @@ function straightPieces(pts: [number, number][]): [[number, number], [number, nu
 }
 
 /** Points along a line at its ends and evenly between, at most `every` metres apart, each with the line's direction there. */
-function piersAlong(pts: [number, number][], every: number): [[number, number], [number, number]][] {
+export function piersAlong(pts: [number, number][], every: number): [[number, number], [number, number]][] {
   const lens = pts.slice(1).map((q, i) => Math.hypot(q[0] - pts[i][0], q[1] - pts[i][1]));
   const total = lens.reduce((t, l) => t + l, 0);
   const count = Math.max(1, Math.ceil(total / every - 1e-9));
@@ -611,14 +611,14 @@ function piersAlong(pts: [number, number][], every: number): [[number, number], 
 }
 
 /** A ring turned as the data has its blocks (clockwise seen from above in x, z: a negative area). */
-function clockwise(ring: [number, number][]): [number, number][] {
+export function clockwise(ring: [number, number][]): [number, number][] {
   let a = 0;
   for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) a += ring[j][0] * ring[i][1] - ring[i][0] * ring[j][1];
   return a > 0 ? ring.reverse() : ring;
 }
 
 /** The outline of a straight block from a to b, `half` either side of the line, reaching `over` past each end. */
-function slab(a: [number, number], b: [number, number], half: number, over = 0): [number, number][] {
+export function slab(a: [number, number], b: [number, number], half: number, over = 0): [number, number][] {
   const l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
   const [dx, dz] = [(b[0] - a[0]) / l, (b[1] - a[1]) / l];
   const [nx, nz] = [-dz * half, dx * half];
