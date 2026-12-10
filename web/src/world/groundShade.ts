@@ -10,6 +10,7 @@ import { groundNoise } from './groundNoise';
 import { spruceShareGlsl } from './cardTrees';
 import { DuskShade, FLAT } from './duskShade';
 import { wallSun } from './wallSun';
+import { wind } from './wind';
 
 /**
  * Light on the ground of the whole neighbourhood, worked out once when the sky
@@ -80,6 +81,7 @@ uniform vec2 terrainSize; // its number of points along x and z
 uniform float sunTap; // metres between the sun's taps
 uniform vec3 sunDir; // towards the sun
 uniform float sunRange; // metres from the sun image's nearest depth to its furthest
+uniform float crownBare; // how many leaves have fallen (world/wind.ts bare): 0.62 the end of November, 1 the winter
 varying vec2 vUv;
 
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -118,18 +120,22 @@ float solidAt(vec2 xz) {
  * At the end of November the broad-leaved crowns are half bare: about two fifths of the sun gets through them, more
  * where their branches leave gaps of a few metres and less where they close; a spruce's needles let through a tenth.
  * The Sparrenhof's wood is spruces, but for the broad-leaved trees right round the café (world/cardTrees.ts spruceShareGlsl).
+ * In December the broad-leaved crowns are bare twigs: three quarters of the sun gets through (broadThrough).
  */
+float broadThrough(float atEnd) {
+  return crownBare <= 0.62 ? atEnd : mix(atEnd, 0.75, (crownBare - 0.62) / 0.38);
+}
 float crownLight(vec3 occ) {
   float high = occ.y - ground - terrainAt(occ.xz);
   if (high < 3.5 || high < solidAt(occ.xz) + 1.0) return 0.0;
   float spruce = ${spruceShareGlsl('occ.xz')};
   float gap = noise(occ.xz / 3.1) * 0.6 + noise(occ.xz / 1.3 + 7.0) * 0.4;
-  return clamp(mix(0.42, 0.1, spruce) * (0.45 + 1.1 * gap), 0.0, 1.0);
+  return clamp(mix(broadThrough(0.42), 0.1, spruce) * (0.45 + 1.1 * gap), 0.0, 1.0);
 }
 /** The same for the sky: how much of it shows through what stands \`high\` metres over the ground at \`at\`, if a crown. */
 float crownSky(vec2 at, float high) {
   if (high < 3.5 || high < solidAt(at) + 1.0) return 0.0;
-  return mix(0.5, 0.22, ${spruceShareGlsl('at')});
+  return mix(broadThrough(0.5), 0.22, ${spruceShareGlsl('at')});
 }
 void main() {
   vec2 xz = area.xy + (vUv * 2.0 - 1.0) * area.z;
@@ -841,6 +847,7 @@ export class GroundShade {
       sunTap: { value: (1.5 * 2 * r) / depth }, // a texel and a half of the sun's image, as before
       sunDir: { value: dir.clone() },
       sunRange: { value: sunCam.far - sunCam.near },
+      crownBare: { value: wind.bare.value }, // the date's, set before the first bake (main.ts applyLeafYear)
     };
     const combine = this.combiner();
     Object.assign(combine.uniforms, uniforms);
