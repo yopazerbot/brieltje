@@ -116,8 +116,11 @@ SHARED = {
     "caf_roof": ("roof_tiles", "#56595e", 1.0, "#404347", 1.0),     # anthracite tiles
     "caf_hall_roof": ("roof_tiles", "#8e5a48", 1.0, "#6d4538", 1.0),  # the hall's red-brown tiles
     "caf_boards": ("cladding", "#88bdff", 0.8, "#4a4e52", 1.0),     # dark grey vertical boards (the texture is brown wood)
-    "caf_gravel": ("gravel", "#eef8ff", 1.0, "#aea38e", 1.0),       # the forecourt's light gravel, less yellow
-    "caf_setts": ("clinker", "#aaa196", 1.0, "#8f897e", 1.15),      # old setts, brownish grey
+    # The forecourt on Yoshi's photos of 5 Nov 2026: light grey-beige gravel worn into packed dirt, not a clean white
+    # gravel; its tracks, dirt and damp patches are the game's (world/forecourt.ts). The band of setts by the road is
+    # old kasseien, darker and browner than the square's clinkers.
+    "caf_gravel": ("gravel", "#e2e6ea", 1.0, "#a59882", 1.0),       # the forecourt's gravel, light and a little warm
+    "caf_setts": ("clinker", "#948a80", 1.2, "#7c766c", 1.6),       # old setts, grey-brown, bigger stones
     "caf_slabs": ("terrace", "#d2cfc9", 0.8, "#bcb9b3", 1.0),       # light slabs along the walls
     "caf_hedge": ("hedge", "#7fa06a", 1.5, "#56704a", 1.0),         # as the game's hedges
 }
@@ -788,6 +791,14 @@ def cover(mat, ring_ud, lift=0.03, skirt=0.25, paint=None):
     vs = [tmp.verts.new((u, d, 0)) for u, d in ring_ud]
     f = tmp.faces.new(vs)
     bmesh.ops.triangulate(tmp, faces=[f], quad_method="BEAUTY", ngon_method="BEAUTY")
+    # Cut down to triangles no side longer than 2 m, so the cover follows the ground: drawn flat between its corners
+    # it sank under the relief, and the village's paving showed through it in a grey patch by the road.
+    for _ in range(6):
+        long = [e for e in tmp.edges if e.calc_length() > 2.0]
+        if not long:
+            break
+        bmesh.ops.subdivide_edges(tmp, edges=long, cuts=1)
+        bmesh.ops.triangulate(tmp, faces=tmp.faces[:], quad_method="BEAUTY", ngon_method="BEAUTY")
     for t in tmp.faces:
         pts = [G(v.co.x, v.co.y, ground(v.co.x, v.co.y) + lift) for v in t.verts]
         face(mat, pts, (0, 0, 1), paint)
@@ -803,7 +814,7 @@ def cover(mat, ring_ud, lift=0.03, skirt=0.25, paint=None):
 
 
 cover("caf_gravel", [(-3.2, -13.7), (15.12, -21.27), (15.6, -19.46), (15.6, -2.9), (14.95, -2.9), (14.95, 1.61), (S_U1, 1.61),
-                     (S_U1, S_D0), (S_U0, S_D0), (S_U0, -1.3), (0.6, -1.3)], lift=0.03)
+                     (S_U1, S_D0), (S_U0, S_D0), (S_U0, -1.3), (0.6, -1.3)], lift=0.09)  # over the street's pavement strip
 cover("caf_setts", [(-11.2, -10.4), (-3.2, -13.7), (0.6, -1.3), (-0.3, -1.3), (-0.3, B0 - 0.05), (BU - 0.3, B0 - 0.05), (BU - 0.3, 9.4),
                     (-5.5, 9.4), (-6.3, 3.9), (-8.6, -1.6)], lift=0.04)
 cover("caf_slabs", [(-0.3, -1.3), (S_U0, -1.3), (S_U0, CD0), (AW, CD0), (AW, 0.0), (ARCH1 + 0.1, 0.0), (ARCH1 + 0.1, 0.32),

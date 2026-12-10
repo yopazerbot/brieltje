@@ -114,6 +114,7 @@ import { patchMeadowLook } from './world/meadowLook';
 import { woodDetail } from './world/forestFloor';
 import { modelRelief, modelTint } from './world/modelTints';
 import { churchBrick } from './world/churchBrick';
+import { forecourt } from './world/forecourt';
 import { wearLonePatches, weatherYards } from './world/yards';
 import { detailModelPaving, detailPaving, pavingMeshes, planPaving, usePavingPlan } from './world/pavingDetail';
 import { Undergrowth } from './world/undergrowth';
@@ -5035,6 +5036,7 @@ async function loadModel(url: string): Promise<THREE.Object3D> {
   const [x, z] = (root.userData.origin as [number, number] | undefined) ?? [0, 0];
   scene.position.set(x, house.ground + terrain.height(x, z), z);
   scene.userData.landmark = root.userData.landmark;
+  if (scene.userData.landmark === 'sparrenhof') forecourt(scene); // its gravel worn, its tracks and old setts (world/forecourt.ts)
   scene.userData.replaces = root.userData.replaces;
   scene.userData.clear = root.userData.clear; // open ground the village's trees give way on (clearOpenGround)
   for (const k of ['trees', 'uplights', 'lantern', 'fencesGone', 'blocksOff']) scene.userData[k] = root.userData[k]; // its own trees and their lights (world/uplights.ts)
