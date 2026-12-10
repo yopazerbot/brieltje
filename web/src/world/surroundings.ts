@@ -9,6 +9,7 @@ import { fieldRows } from './fields';
 import { hedgeKind, hedgeYear, sway } from './wind';
 import { paneGeometry, paneLook, paneMaterial, porchPoolMaterial, COVER } from './windows';
 import { brickLook, byteAttribute, frameColour, glazeable, Houses, isBrick, renderable, roofLook, stable } from './facadeLook';
+import { toneClayRoof } from './roofTone';
 import { addWater, waterClock, waterLine, waterMaterial } from './water';
 import { bankMesh, bankWater } from './banks';
 import { leafy } from './leaves';
@@ -833,7 +834,10 @@ export function buildTile(data: TileData, poles: Pole[], renderer: THREE.WebGLRe
     const solid = roofs && !r.ceiling && !r.lm && !r.p.some(([x, z]) => inHomes(x, z)); // a private home's as on main
     if (solid) roofs.add(g.roof.attributes.position.array, r.y, g.roof.index?.array);
     if (g.gutters) gutterGeos.push(g.gutters);
-    if (r.ceiling) put(material(`tiles|${tint}|${side}`, () => tintedMaterial('roof_tiles', tint, renderer, side)), g.roof, 'nb_roof');
+    // A roof with a ceiling under it keeps its own colour, a clay red toned as the others (world/roofTone.ts), keyed by
+    // that colour so roofs of one colour still share one material.
+    const clay = () => `#${toneClayRoof(new THREE.Color(tint), parseInt(tint.slice(1, 7), 16) / 0xffffff || 0).getHexString()}`;
+    if (r.ceiling) put(material(`tiles|${clay()}|${side}`, () => tintedMaterial('roof_tiles', clay(), renderer, side)), g.roof, 'nb_roof');
     else {
       const look = roofLook(tint, key);
       // The tiles' kind for their relief near the eye (world/roofRelief.ts): by the covering's look and the house.
