@@ -175,6 +175,7 @@ export function probeOn(shader: Shader): void {
  */
 const ROOM = /* glsl */ `
 vec3 glassRoomLight = vec3( 0.0 );
+float grShut = 0.0; // 1 where a roller shutter outside covers the glass: lit by the sun, matt, mirrors nothing
 {
   vec3 grP = cameraPosition + ( vec4( - vViewPosition, 0.0 ) * viewMatrix ).xyz;
   vec3 grV = normalize( grP - cameraPosition );
@@ -236,9 +237,77 @@ vec3 glassRoomLight = vec3( 0.0 );
     // A blind half down in some rooms, right behind the glass.
     float grBlind = glassBlind( grO.y, grCell.y, grH.w );
     vec3 grBlindC = mix( vec3( 0.85, 0.83, 0.78 ), vec3( 0.42, 0.42, 0.44 ), step( 0.6, grH.x ) );
+    // The model's own pane colour: lighter where it has net curtains (tools/town/town.py, tools/molenhoek.py).
+    float grModelNets = smoothstep( 0.1, 0.18, dot( diffuseColor.rgb, vec3( 0.3333 ) ) );
     // By day the room is lit through the windows and seen through two panes: dim.
     diffuseColor.rgb = mix( grAlbedo * grFar * 0.2, grBlindC * 0.35, grBlind );
     glassRoomLight = mix( grAlbedo * grGlow * 2.2, grBlindC * 0.5, grBlind );
+    if ( glassFine > 0.5 ) {
+      // What else hangs in the window, room by room (Medium and up): net curtains where the model has them and in
+      // some more rooms, a curtain drawn to one side, venetian blinds part way down, or a roller shutter outside,
+      // part way or all the way down. The rest stay open onto the room.
+      float grS = glassHash( grCell * 2.3 + grWall + 17.7 );
+      float grUp = grO.y - grCell.y * 3.0; // metres up the storey's cell
+      float grAlong = grO.x - grCell.x * 3.6; // and along it
+      vec3 grCover = vec3( 0.0 ); // the covering's colour by day
+      float grCoverA = 0.0;       // how much of the pane it covers
+      float grThrough = 0.0;      // how much of a lamp behind it shows through at night
+      // Nets where the model has them (in nine rooms in ten: the odd one has taken them down) and in some rooms more;
+      // over them, or over the bare glass, the odd curtain, blind or shutter.
+      float grNets = max( grModelNets * step( 0.1, fract( grS * 41.3 ) ), step( grS, 0.12 ) );
+      if ( grNets > 0.0 ) {
+        // Net curtains (vitrage): white sheer in fine gathers, which fade out before they are a pixel wide.
+        float g = grO.x * 22.0;
+        float gp = clamp( fwidth( g ) * 2.0, 0.0, 1.0 );
+        float gather = mix( 0.8 + 0.2 * cos( g * 6.28318 ), 0.9, gp );
+        grCover = vec3( 0.42, 0.41, 0.39 ) * gather;
+        grCoverA = 0.82 * grNets;
+        grThrough = 0.6;
+      }
+      if ( grS > 0.12 && grS < 0.3 ) {
+        // A curtain drawn back to one side: a panel half a metre to a metre wide in soft folds, in a muted colour.
+        float c = 3.6 * fract( grS * 7.3 );
+        float half_ = mix( 0.25, 0.45, fract( grS * 13.1 ) );
+        if ( abs( grAlong - c ) < half_ ) {
+          float k = fract( grS * 29.7 );
+          vec3 cloth = k < 0.3 ? vec3( 0.55, 0.5, 0.42 ) : k < 0.5 ? vec3( 0.2, 0.22, 0.27 ) : k < 0.65 ? vec3( 0.36, 0.12, 0.1 ) : k < 0.8 ? vec3( 0.42, 0.42, 0.4 ) : vec3( 0.24, 0.3, 0.22 );
+          float fold = 0.62 + 0.38 * ( 0.5 + 0.5 * cos( ( grAlong - c ) / half_ * 9.4 ) );
+          grCover = cloth * fold * 0.45;
+          grCoverA = 1.0;
+          grThrough = 0.35;
+        }
+      } else if ( grS > 0.3 && grS < 0.38 ) {
+        // Venetian blinds let down from the top: slats 3 cm apart, a little open.
+        float bottom = 3.0 - mix( 0.6, 2.4, fract( grS * 11.3 ) );
+        if ( grUp > bottom ) {
+          float s = fract( grO.y / 0.03 );
+          float k = fract( grS * 5.9 );
+          vec3 slat = k < 0.5 ? vec3( 0.62, 0.61, 0.58 ) : k < 0.75 ? vec3( 0.3, 0.3, 0.3 ) : vec3( 0.32, 0.22, 0.13 );
+          float sp = clamp( fwidth( grO.y / 0.03 ) * 1.5, 0.0, 1.0 );
+          grCover = slat * 0.45 * mix( s > 0.22 ? 0.6 + 0.4 * ( s - 0.22 ) / 0.78 : 0.15, 0.7, sp );
+          grCoverA = 1.0;
+          grThrough = 0.15;
+        }
+      } else if ( grS > 0.38 && grS < 0.5 ) {
+        // A roller shutter outside the glass: aluminium slats 4.5 cm high, part way down or shut; nothing shows
+        // through it, and it mirrors nothing.
+        float bottom = 3.0 - mix( 0.9, 3.0, fract( grS * 17.9 ) );
+        if ( grUp > bottom ) {
+          float k = fract( grS * 3.7 );
+          vec3 alu = k < 0.4 ? vec3( 0.7, 0.69, 0.66 ) : k < 0.7 ? vec3( 0.42, 0.42, 0.41 ) : k < 0.9 ? vec3( 0.09, 0.1, 0.11 ) : vec3( 0.56, 0.5, 0.4 );
+          float s = fract( grO.y / 0.045 );
+          float sp = clamp( fwidth( grO.y / 0.045 ) * 1.5, 0.0, 1.0 );
+          float groove = mix( 0.75 + 0.25 * smoothstep( 0.0, 0.15, s ) * smoothstep( 1.0, 0.8, s ), 0.92, sp );
+          float bar = grUp - bottom < 0.05 ? 0.6 : 1.0; // its bottom rail
+          grCover = alu * groove * bar;
+          grCoverA = 1.0;
+          grShut = 1.0;
+        }
+      }
+      diffuseColor.rgb = mix( diffuseColor.rgb, grCover, grCoverA );
+      // At night a lit room's lamp shines through nets and curtains, dimly through blinds, not through a shutter.
+      glassRoomLight = mix( glassRoomLight, ( grCover * 2.0 + vec3( 0.06 ) ) * grThrough, grCoverA );
+    }
   #endif
   glassRoomLight *= grLamp * glassNight * ( grLit ? 1.0 : 0.0 );
 }
@@ -279,16 +348,16 @@ export function roomGlass<T extends THREE.MeshStandardMaterial>(m: T): T {
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>\n${ROOM_PARS}`)
       .replace('#include <color_fragment>', `#include <color_fragment>\n${ROOM}`)
-      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = 0.03;')
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix( 0.03, 0.6, grShut );')
       // Two panes and their coating: about three times one surface's reflection; less at night, so the lit rooms show.
       .replace(
         '#include <lights_physical_fragment>',
-        '#include <lights_physical_fragment>\nmaterial.specularColor = vec3( 0.12 * ( 1.0 - 0.5 * glassNight ) );\nmaterial.specularColorBlended = material.specularColor;',
+        '#include <lights_physical_fragment>\nmaterial.specularColor = vec3( mix( 0.12 * ( 1.0 - 0.5 * glassNight ), 0.04, grShut ) );\nmaterial.specularF90 = 1.0 - 0.9 * grShut;\nmaterial.specularColorBlended = material.specularColor;',
       )
       .replace(
         '#include <lights_fragment_end>',
         // The room is lit by the sky through the window, not by the sun on the glass; the lamp's light is its own.
-        '#include <lights_fragment_end>\nreflectedLight.directDiffuse *= 0.0;\nreflectedLight.indirectDiffuse *= 1.0 - 0.5 * glassWater;\ntotalEmissiveRadiance += glassRoomLight;',
+        '#include <lights_fragment_end>\nreflectedLight.directDiffuse *= grShut;\nreflectedLight.indirectDiffuse *= 1.0 - 0.5 * glassWater;\ntotalEmissiveRadiance += glassRoomLight;',
       );
   };
   m.customProgramCacheKey = () => `${key}|roomGlass${stained ? 's' : ''}`;
