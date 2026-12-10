@@ -188,7 +188,7 @@ const PROFILES: Record<string, Profile> = {
   // Smetlededorp's west end (tools/road_detail.py AREAS): the centre's grey concrete pavers (houseMeshes pave_grey, in
   // its tint) on the carriageway too, the kerb straight against them, grey pavers on the pavements (pictures of Aug 2026).
   dorp_pavers: {
-    road: 'clinker', tint: '#9e9c97', kerb: { h: 0.1, tint: KERB_TINT }, walk: { m: 'pavers', tint: PAVERS }, apron: 'pavers',
+    road: 'clinker', tint: '#c2bdb1', kerb: { h: 0.1, tint: KERB_TINT }, walk: { m: 'pavers', tint: PAVERS }, apron: 'pavers',
     shoulder: { w: 0.35, tint: EARTH }, gullies: 25, manholes: 50, wear: 0.06,
   },
   // Diepestraat south of its field stretch: asphalt with the kerb straight against it (no setts), pavers on the pavements

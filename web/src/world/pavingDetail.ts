@@ -132,7 +132,7 @@ const CLINKER = /* glsl */ `
   float pdOwn = pdHash(pdCell);
   float pdOdd = pdHash(pdCell + 71.3);
   // Each paver a shade of its own, and one in a hundred and fifty a replaced one, darker and a little browner.
-  vec3 pdTone = vec3(0.93 + 0.14 * pdOwn);
+  vec3 pdTone = vec3(0.9 + 0.2 * pdOwn) * mix(vec3(1.02, 1.0, 0.97), vec3(0.98, 1.0, 1.03), pdHash(pdCell + 29.1));
   if (pdOdd > 0.993) pdTone *= vec3(0.8, 0.78, 0.74);
   pdC *= mix(vec3(1.0), pdTone, pdSharp);`;
 

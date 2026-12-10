@@ -47,7 +47,9 @@ const SPECS: Record<string, MatSpec> = {
   // What the aerial photo shows around the neighbours' houses (tools/street.py)
   pave_light: { tex: 'pavers', tint: '#cdc9c2', normalScale: 0.8 }, // light grey concrete pavers
   pave_warm: { tex: 'pavers', tint: '#cbbfae', normalScale: 0.8 }, // beige pavers
-  pave_grey: { tex: 'clinker', tint: '#9e9c97', normalScale: 0.8 }, // grey concrete clinkers in stretcher bond: Smetlede's church square and main street (Street View), as dark as they look there
+  // Grey concrete clinkers in stretcher bond: Smetlede's church square and main street. Street View showed them dark;
+  // Yoshi's photos of 5 November show a light warm grey (sunlit about 165/160/143), so lighter and a little warmer.
+  pave_grey: { tex: 'clinker', tint: '#c2bdb1', normalScale: 0.8 },
   pave_walk: { tex: 'pavers', tint: '#9e9c97', normalScale: 0.8 }, // the streets' pavements (world/roadDetail.ts): grey concrete pavers, tinted per street
   gravel: { tex: 'gravel', tint: '#d6cab5' },
   track: { tex: 'gravel', tint: '#b7a184' }, // the wheel ruts of the field tracks
