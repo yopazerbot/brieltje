@@ -3,6 +3,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import type { Prism, Ring } from './houseData';
 import { sharedTexture } from './houseMeshes';
 import { useStreaks } from './rainStreaks';
+import { toneRoofGeometry } from './roofTone';
 
 /**
  * The houses round Smetlede's church square and along the street to the school: our own Blender models
@@ -104,6 +105,7 @@ export async function loadTown(renderer: THREE.WebGLRenderer, ground: (x: number
     mesh.material = mat;
     mesh.castShadow = mesh.receiveShadow = false;
     if (!mesh.geometry.getAttribute('normal')) mesh.geometry.computeVertexNormals(); // an older model without normals
+    if (key === 'roof') toneRoofGeometry(mesh.geometry, mesh.updateMatrix() ?? mesh.matrix); // clay reds as on the street (world/roofTone.ts)
     // Shots and other rays take the near copy, however far: its hidden far copy's walls have no openings, and stood in
     // front of the café's windows (world/rayShown.ts looks at the mesh's own visibility, not its LOD's).
     if (name.startsWith('far_')) mesh.userData.ignoreRay = true;

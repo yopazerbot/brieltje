@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { snowOn } from './snowCover';
 import { renderOf, stable } from './houseKeys';
+import { toneClayRoof } from './roofTone';
 
 // Which house a block belongs to, and the hash everything here is picked by (world/houseKeys.ts).
 export { Houses, isBrick, stable } from './houseKeys';
@@ -77,11 +78,21 @@ export function roofLook(photo: string, key: number): { color: THREE.Color; glos
   // paler still in the game; at this share (linear, on top of the tool's) it comes to about 80, near the hand-made
   // houses' anthracite (about 70), and the paler ones to a mid grey. Not darker: at night the roofs must still read from
   // 30 m (at 0.55 they went black against the dark walls).
-  const own = () => c.multiplyScalar(PHOTO_ALBEDO * jitter);
-  if (warm > 0.09) return of(['#a5533a', '#b4613f', '#8c4a3a', '#9a5843'][Math.floor(k * 4)]);
+  const own = () => {
+    c.multiplyScalar(PHOTO_ALBEDO * jitter);
+    // Greys a little warmer (old concrete tiles) or cooler (newer anthracite) roof by roof, up to 6 % either way, so a
+    // street of grey roofs is not one grey; a reddish photo colour is toned as the clay reds are.
+    const warmth = 0.12 * (stable(key, 15) - 0.5);
+    c.r *= 1 + warmth;
+    c.b *= 1 - warmth;
+    return toneClayRoof(c, key);
+  };
+  // Clay reds: picked here, then toned as they read on the street (world/roofTone.ts: darker, browner, not all alike).
+  const red = (hex: string) => ({ color: toneClayRoof(new THREE.Color(hex), key), gloss: 0 });
+  if (warm > 0.09) return red(['#a5533a', '#b4613f', '#8c4a3a', '#9a5843'][Math.floor(k * 4)]);
   if (light < 0.25) return k < 0.45 ? of('#1e2024', 1) : of(k < 0.75 ? '#33363b' : '#2b2d31');
   if (light < 0.45) return k < 0.22 ? of('#4a5059', 0.7) : { color: own(), gloss: 0 };
-  if (warm > 0.03 && k < 0.5) return of(k < 0.25 ? '#9a5a48' : '#a8664e');
+  if (warm > 0.03 && k < 0.5) return red(k < 0.25 ? '#9a5a48' : '#a8664e');
   return { color: own(), gloss: 0 };
 }
 

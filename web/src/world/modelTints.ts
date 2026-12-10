@@ -1,3 +1,6 @@
+import * as THREE from 'three';
+import { isClayRed, toneClayRoof } from './roofTone';
+
 /**
  * Tints in our models' glTF extras that the game draws otherwise (main.ts gameTextures), without a new export of the
  * model: an export from Blender would lose the light layout and the bake the model carries. Each is changed only
@@ -19,7 +22,14 @@ const TINTS: Record<string, [from: string, to: string]> = {
 /** The tint a model's material `name` is drawn with, given the tint its extras name. */
 export function modelTint(name: string, tint: string): string {
   const t = TINTS[name];
-  return t && t[0] === tint.toLowerCase() ? t[1] : tint;
+  if (t && t[0] === tint.toLowerCase()) return t[1];
+  // A hand-made village house's clay red roof as it reads on the street (world/roofTone.ts), keyed by its tint. The
+  // landmarks matched to Yoshi's photos (the café, the school, the church) keep theirs.
+  if (/^vh_roof/.test(name) &&/^#[0-9a-f]{6}$/i.test(tint)) {
+    const c = new THREE.Color(tint);
+    if (isClayRed(c)) return `#${toneClayRoof(c, parseInt(tint.slice(1), 16) / 0xffffff).getHexString()}`;
+  }
+  return tint;
 }
 
 /**

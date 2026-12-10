@@ -4,6 +4,7 @@ import type { VillageData } from './houseData';
 import { tintedMaterial } from './houseMeshes';
 import { terrain } from './terrain';
 import { cardConifers } from './streetConifers';
+import { toneRoofGeometry } from './roofTone';
 
 /**
  * Streets of houses as our own Blender models (tools/molenhoek.py), in place of the village's blocks there, which
@@ -61,6 +62,8 @@ export async function loadStreetModel(renderer: THREE.WebGLRenderer, ground: num
     if (!mesh.isMesh) return;
     const old = mesh.material as THREE.MeshStandardMaterial;
     const u = old.userData as { texture?: string; normalScale?: number; lod?: number; order?: number; flat?: number };
+    // The roofs' clay reds as they read on the street (world/roofTone.ts).
+    if (/(^|_)roof$/.test(old.name)) toneRoofGeometry(mesh.geometry, mesh.updateMatrix() ?? mesh.matrix);
     if (u.texture) {
       const m = tintedMaterial(u.texture, '#ffffff', renderer, THREE.FrontSide);
       m.vertexColors = true;
