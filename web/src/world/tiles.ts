@@ -251,6 +251,8 @@ export class Tiles {
     const style = (mesh: THREE.Mesh, p: Piece) => {
       mesh.castShadow = p.shadow;
       mesh.receiveShadow = true;
+      // A shadow cut of the material's own (world/leafCards.ts cardDepth: the leaf fall, the bare twigs).
+      if (p.shadow && p.material.userData.depth) mesh.customDepthMaterial = p.material.userData.depth as THREE.Material;
       if (p.shadowOnly) mesh.layers.set(SHADOW_LAYER);
       else if (p.castOnly) mesh.layers.set(CAST_LAYER);
       mesh.renderOrder = p.order ?? 0;

@@ -894,16 +894,119 @@ export function plainForBake(on: boolean): void {
 }
 
 /**
+ * GLSL for a vertex shader with `uniform float leafBare` (world/wind.ts `bare`) and an instanced crown: `bHash`, the
+ * number from the tree's place (its turning's too, world/wind.ts), and `crownBare`, how bare this crown is now (0 to
+ * 0.985): by the end of November the trees that have turned most have lost the most leaves, after that all of them
+ * go, to the odd leaf. `cap`: at most this much of the date's fall (leafCardMaterial `bareCap`).
+ */
+function crownBareGlsl(cap = 1): string {
+  return `float bHash = fract(sin(dot(floor(instanceMatrix[3].xz * 2.0), vec2(12.9898, 78.233))) * 43758.5453);
+          float bBase = smoothstep(0.4, 1.0, bHash);
+          float bAmount = min(leafBare, ${cap.toFixed(3)});
+          float crownBare = bAmount <= 0.62 ? bBase * bAmount : mix(bBase * 0.62, 0.985, (bAmount - 0.62) / 0.38);`;
+}
+
+/** GLSL after the alpha test: the fallen leaves cut away, in clusters (soft noise over the sprays, a few leaves across). */
+const LEAF_FALL = `#ifdef USE_MAP
+        if (vLeafBare > 0.0) {
+          vec2 bc = vMapUv * 40.0;
+          vec2 bi = floor(bc);
+          vec2 bf = fract(bc);
+          bf = bf * bf * (3.0 - 2.0 * bf);
+          vec4 bh = fract(sin(vec4(dot(bi, vec2(127.1, 311.7)), dot(bi + vec2(1.0, 0.0), vec2(127.1, 311.7)), dot(bi + vec2(0.0, 1.0), vec2(127.1, 311.7)), dot(bi + 1.0, vec2(127.1, 311.7)))) * 43758.5453);
+          if (mix(mix(bh.x, bh.y, bf.x), mix(bh.z, bh.w, bf.x), bf.y) < vLeafBare) discard;
+        }
+        #endif`;
+
+/** GLSL after begin_vertex: how many of a crown's bare twigs show (`vTwig`), none in full leaf. */
+const TWIG_VERTEX = `vTwig = 0.0;
+        #ifdef USE_INSTANCING
+        {
+          // As the leaves' (leafCardMaterial): how bare this crown is now.
+          ${crownBareGlsl()}
+          vTwig = smoothstep(0.08, 0.6, crownBare);
+        }
+        #endif`;
+
+/** GLSL before project_vertex: a crown in full leaf has its twig cards folded to a point. */
+const TWIG_FOLD = 'if (vTwig <= 0.0) transformed = vec3(0.0);\n#include <project_vertex>';
+
+/** GLSL after the alpha test: the twigs cut out of their atlas, and as many of them as the crown is bare. */
+const TWIG_CUT = `#ifdef USE_MAP
+        {
+          // Up close the twigs are cut at CUT, sharp. Further off, where a texel of the atlas's copies holds many
+          // twigs' worth, each texel is cut at a threshold of its own (hashed alpha testing): as many of them pass as
+          // the twigs cover, so a crown far off is an even fine haze of them, not the blobs a fixed cut makes of fine
+          // lines. The texels are the copy's own, so the speckle stays on the crown as it sways. A little more of them
+          // the further off, as twigs behind twigs fill a crown's gaps seen from afar.
+          vec2 tTex = vMapUv * ${SIZE.toFixed(1)};
+          float tLod = max(0.0, 0.5 * log2(max(dot(dFdx(tTex), dFdx(tTex)), dot(dFdy(tTex), dFdy(tTex)))));
+          float tLevel = floor(tLod);
+          vec2 tCell = floor(tTex / exp2(tLevel));
+          float tHash = fract(sin(dot(tCell + tLevel * 37.0, vec2(12.9898, 78.233))) * 43758.5453);
+          float tFar = smoothstep(0.8, 2.2, tLod);
+          if (diffuseColor.a * (1.0 + 0.6 * smoothstep(2.0, 4.5, tLod)) < mix(${CUT.toFixed(2)}, 0.04 + 0.92 * tHash, tFar)) discard;
+        }
+        if (vTwig < 1.0) {
+          vec2 tc = vMapUv * 9.0;
+          vec2 ti = floor(tc);
+          vec2 tf = fract(tc);
+          tf = tf * tf * (3.0 - 2.0 * tf);
+          vec4 th = fract(sin(vec4(dot(ti, vec2(127.1, 311.7)), dot(ti + vec2(1.0, 0.0), vec2(127.1, 311.7)), dot(ti + vec2(0.0, 1.0), vec2(127.1, 311.7)), dot(ti + 1.0, vec2(127.1, 311.7)))) * 43758.5453);
+          if (mix(mix(th.x, th.y, tf.x), mix(th.z, th.w, tf.x), tf.y) > vTwig) discard;
+        }
+        #endif`;
+
+/**
+ * The sun's shadow of cards whose cut changes with the date (tiles.ts puts it on as the meshes' customDepthMaterial):
+ * three.js's own depth material, which takes the map and the alpha test from the card's material each pass, with the
+ * same leaf fall (`leaves`) or the same twigs (`twigs`) as the colour pass. So a bare crown throws the thin, lacy shadow
+ * of its twigs and a crown in leaf its full one, as big games' foliage shadows use the colour pass's own alpha test.
+ * No sway: the shadow map's texels are coarser than a crown's flutter. Nothing more is drawn into the map, and no
+ * target is added.
+ */
+function cardDepth(kind: 'leaves' | 'twigs', bareCap = 1): THREE.MeshDepthMaterial {
+  const depth = new THREE.MeshDepthMaterial();
+  depth.onBeforeCompile = (shader) => {
+    shader.uniforms.leafBare = wind.bare;
+    if (kind === 'leaves') {
+      shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying float vLeafBare;\nuniform float leafBare;').replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+        vLeafBare = 0.0;
+        #ifdef USE_INSTANCING
+        {
+          ${crownBareGlsl(bareCap)}
+          vLeafBare = crownBare;
+        }
+        #endif`,
+      );
+      shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vLeafBare;').replace('#include <alphatest_fragment>', `#include <alphatest_fragment>\n${LEAF_FALL}`);
+    } else {
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', '#include <common>\nvarying float vTwig;\nuniform float leafBare;')
+        .replace('#include <begin_vertex>', `#include <begin_vertex>\n${TWIG_VERTEX}`)
+        .replace('#include <project_vertex>', TWIG_FOLD);
+      shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vTwig;').replace('#include <alphatest_fragment>', `#include <alphatest_fragment>\n${TWIG_CUT}`);
+    }
+  };
+  depth.customProgramCacheKey = () => `cardDepth|${kind}|${bareCap}`;
+  return depth;
+}
+
+/**
  * The material of the leaf cards: the atlas's grey times the colour per corner, cut out, both sides drawn and
  * lit alike (each card's light follows the crown's shape round it, not the card's own face: a crown reads as one
  * soft mass of leaves, lit on the sun's side, with the sun shining through where you look against it), and the
  * crowns sway and turn as the old ones did (world/wind.ts). Its shadow is cut out the same way: three.js's own
- * shadow material takes the map and the cut from it. The map (leafAtlas) is put on once it is painted, after play
+ * shadow material takes the map and the cut from it, and for the crowns that turn and lose their leaves the leaf
+ * fall too (userData.depth, cardDepth). The map (leafAtlas) is put on once it is painted, after play
  * has begun and only when a preset asks for the cards (paintSoon): on Low and phones it is never painted.
  */
 export function leafCardMaterial(lean: number, flutter: number, turning: boolean, through: number, bareCap = 1): THREE.MeshStandardMaterial {
   const material = new THREE.MeshStandardMaterial({ alphaTest: CUT, side: THREE.DoubleSide, vertexColors: true, roughness: 0.9 });
   sway(material, lean, flutter, turning);
+  if (turning) material.userData.depth = cardDepth('leaves', bareCap);
   const before = material.onBeforeCompile;
   material.onBeforeCompile = (shader, renderer) => {
     before.call(material, shader, renderer);
@@ -930,10 +1033,8 @@ export function leafCardMaterial(lean: number, flutter: number, turning: boolean
         vLeafBare = 0.0;
         #ifdef USE_INSTANCING
         {
-          float bHash = fract(sin(dot(floor(instanceMatrix[3].xz * 2.0), vec2(12.9898, 78.233))) * 43758.5453);
-          float bBase = smoothstep(0.4, 1.0, bHash);
-          float bAmount = min(leafBare, ${bareCap.toFixed(3)});
-          vLeafBare = bAmount <= 0.62 ? bBase * bAmount : mix(bBase * 0.62, 0.985, (bAmount - 0.62) / 0.38);
+          ${crownBareGlsl(bareCap)}
+          vLeafBare = crownBare;
           #ifdef USE_COLOR
           // And three weeks later than world/wind.ts's end of October: more of the crowns turned, and further, to the
           // same yellow, rust or brown as there; only about one in six still green.
@@ -944,20 +1045,7 @@ export function leafCardMaterial(lean: number, flutter: number, turning: boolean
         }
         #endif`,
       );
-      shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vLeafBare;').replace(
-        '#include <alphatest_fragment>',
-        `#include <alphatest_fragment>
-        #ifdef USE_MAP
-        if (vLeafBare > 0.0) {
-          vec2 bc = vMapUv * 40.0;
-          vec2 bi = floor(bc);
-          vec2 bf = fract(bc);
-          bf = bf * bf * (3.0 - 2.0 * bf);
-          vec4 bh = fract(sin(vec4(dot(bi, vec2(127.1, 311.7)), dot(bi + vec2(1.0, 0.0), vec2(127.1, 311.7)), dot(bi + vec2(0.0, 1.0), vec2(127.1, 311.7)), dot(bi + 1.0, vec2(127.1, 311.7)))) * 43758.5453);
-          if (mix(mix(bh.x, bh.y, bf.x), mix(bh.z, bh.w, bf.x), bf.y) < vLeafBare) discard;
-        }
-        #endif`,
-      );
+      shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vLeafBare;').replace('#include <alphatest_fragment>', `#include <alphatest_fragment>\n${LEAF_FALL}`);
     }
   };
   const key = material.customProgramCacheKey.bind(material);
@@ -972,11 +1060,13 @@ export function leafCardMaterial(lean: number, flutter: number, turning: boolean
  * number from the tree's place and the same date (leafCardMaterial `turning`): the barer a crown, the more of its fine
  * twigs show, in patches a spray or so across, until in winter the whole crown is a haze of them. A crown in full leaf
  * has none: its twig cards are folded to a point before they are drawn, so in summer they cost the chip next to nothing.
+ * Their shadow the same (userData.depth, cardDepth): a bare crown's is a lacy one of its twigs.
  */
 export function twigCardMaterial(lean: number, flutter: number): THREE.MeshStandardMaterial {
   // A low cut here: the real one is the shader's own (below).
   const material = new THREE.MeshStandardMaterial({ alphaTest: 0.02, side: THREE.DoubleSide, vertexColors: true, roughness: 0.95 });
   material.userData.twig = true;
+  material.userData.depth = cardDepth('twigs');
   sway(material, lean, flutter, false);
   const before = material.onBeforeCompile;
   material.onBeforeCompile = (shader, renderer) => {
@@ -984,53 +1074,12 @@ export function twigCardMaterial(lean: number, flutter: number): THREE.MeshStand
     shader.uniforms.leafBare = wind.bare;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying float vTwig;\nuniform float leafBare;')
-      .replace(
-        '#include <begin_vertex>',
-        `#include <begin_vertex>
-        vTwig = 0.0;
-        #ifdef USE_INSTANCING
-        {
-          // As the leaves' (leafCardMaterial): how bare this crown is now.
-          float bHash = fract(sin(dot(floor(instanceMatrix[3].xz * 2.0), vec2(12.9898, 78.233))) * 43758.5453);
-          float bBase = smoothstep(0.4, 1.0, bHash);
-          float bare = leafBare <= 0.62 ? bBase * leafBare : mix(bBase * 0.62, 0.985, (leafBare - 0.62) / 0.38);
-          vTwig = smoothstep(0.08, 0.6, bare);
-        }
-        #endif`,
-      )
-      .replace('#include <project_vertex>', 'if (vTwig <= 0.0) transformed = vec3(0.0);\n#include <project_vertex>');
+      .replace('#include <begin_vertex>', `#include <begin_vertex>\n${TWIG_VERTEX}`)
+      .replace('#include <project_vertex>', TWIG_FOLD);
     shader.fragmentShader = leafLight(shader.fragmentShader, 0)
       .replace('#include <common>', '#include <common>\nvarying float vTwig;')
       .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n#ifdef DOUBLE_SIDED\nnormal *= faceDirection;\nnonPerturbedNormal = normal;\n#endif')
-      .replace(
-        '#include <alphatest_fragment>',
-        `#include <alphatest_fragment>
-        if (vViewPosition.z < 0.3) discard;
-        #ifdef USE_MAP
-        {
-          // Up close the twigs are cut at CUT, sharp. Further off, where a texel of the atlas's copies holds many
-          // twigs' worth, each texel is cut at a threshold of its own (hashed alpha testing): as many of them pass as
-          // the twigs cover, so a crown far off is an even fine haze of them, not the blobs a fixed cut makes of fine
-          // lines. The texels are the copy's own, so the speckle stays on the crown as it sways. A little more of them
-          // the further off, as twigs behind twigs fill a crown's gaps seen from afar.
-          vec2 tTex = vMapUv * ${SIZE.toFixed(1)};
-          float tLod = max(0.0, 0.5 * log2(max(dot(dFdx(tTex), dFdx(tTex)), dot(dFdy(tTex), dFdy(tTex)))));
-          float tLevel = floor(tLod);
-          vec2 tCell = floor(tTex / exp2(tLevel));
-          float tHash = fract(sin(dot(tCell + tLevel * 37.0, vec2(12.9898, 78.233))) * 43758.5453);
-          float tFar = smoothstep(0.8, 2.2, tLod);
-          if (diffuseColor.a * (1.0 + 0.6 * smoothstep(2.0, 4.5, tLod)) < mix(${CUT.toFixed(2)}, 0.04 + 0.92 * tHash, tFar)) discard;
-        }
-        if (vTwig < 1.0) {
-          vec2 tc = vMapUv * 9.0;
-          vec2 ti = floor(tc);
-          vec2 tf = fract(tc);
-          tf = tf * tf * (3.0 - 2.0 * tf);
-          vec4 th = fract(sin(vec4(dot(ti, vec2(127.1, 311.7)), dot(ti + vec2(1.0, 0.0), vec2(127.1, 311.7)), dot(ti + vec2(0.0, 1.0), vec2(127.1, 311.7)), dot(ti + 1.0, vec2(127.1, 311.7)))) * 43758.5453);
-          if (mix(mix(th.x, th.y, tf.x), mix(th.z, th.w, tf.x), tf.y) > vTwig) discard;
-        }
-        #endif`,
-      );
+      .replace('#include <alphatest_fragment>', `#include <alphatest_fragment>\nif (vViewPosition.z < 0.3) discard;\n${TWIG_CUT}`);
   };
   const key = material.customProgramCacheKey.bind(material);
   material.customProgramCacheKey = () => `${key()}|twigCards`;

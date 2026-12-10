@@ -1059,6 +1059,9 @@ function buildCardTrees(trees: Surroundings['trees'], share: Map<Surroundings['t
     out.push({ material: leaves, geometry: shapes.far[kind][variant].cards, tag: 'hedge', shadow: false, at, order: TREE_ORDER, lod: 'far' });
     const farTwigs = shapes.far[kind][variant].twigs;
     if (farTwigs) out.push({ material: cardTwigMat, geometry: farTwigs, tag: 'hedge', shadow: false, at, order: TREE_ORDER, lod: 'far' });
+    // And the lighter crown's bare twigs into the shadow, cut as the leaves fall (folded away in full leaf): a bare
+    // crown throws a lacy shadow of twigs instead of none, a crown in leaf its leaves' (world/leafCards.ts cardDepth).
+    if (farTwigs) out.push({ material: cardTwigMat, geometry: farTwigs, tag: 'hedge', shadow: true, at, order: TREE_ORDER, lod: 'near', shadowOnly: true });
   }
   trunkAt.forEach((at, k) => at.length && out.push({ material: cardBarkMat, geometry: shapes.trunks[k], tag: 'hedge', shadow: false, at, order: TREE_ORDER }));
   // The near trees' trunks throw the shadow too, by a copy drawn only into the sun's map (not the far ones' as well).
