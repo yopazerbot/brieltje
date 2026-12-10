@@ -16,6 +16,9 @@ import * as THREE from 'three';
  * underside (light comes in from outside and above), and a normal pointing out of the crown, not out of
  * the card: the light then falls on the crown as a whole, soft, lit on the sun's side.
  *
+ * As the leaves fall, cards of bare twigs (a second atlas) take over the crown's outline, so a winter tree is a
+ * fine haze of twigs round bowed, tapering limbs rather than a few sticks.
+ *
  * Where each kind grows (`treeKind`): in the wood round the Sparrenhof spruces with the odd birch; in the
  * other woods mostly broad-leaved trees with birches, poplars and a few spruces; along the roads and fields
  * the tall trees are partly poplars; in the gardens the small trees are partly fruit trees. All from the
@@ -26,9 +29,11 @@ import * as THREE from 'three';
 export const ATLAS = 1024;
 export const Spray = { Broad: 0, Birch: 1, Poplar: 2, Spruce: 3 } as const;
 export type Spray = (typeof Spray)[keyof typeof Spray];
+/** The bare twigs' atlas (world/leafCards.ts twigAtlas), laid out as the leaves': its four sprays, 2 x 2. */
+export const Twig = { Broad: 0, Birch: 1, Fruit: 2, Poplar: 3 } as const;
 
 /** A spray's square in the atlas: u0, v0 (its corner) and its size, inset two texels so its neighbours don't bleed in. */
-export function sprayRect(kind: Spray): [number, number, number] {
+export function sprayRect(kind: number): [number, number, number] {
   const inset = 2 / ATLAS;
   return [(kind % 2) / 2 + inset, Math.floor(kind / 2) / 2 + inset, 0.5 - inset * 2];
 }
@@ -173,13 +178,19 @@ export interface CardCrown {
   cards: THREE.BufferGeometry;
   /** The limbs and twigs inside, in the bark's material (none on the far crowns) */
   branches: THREE.BufferGeometry | null;
+  /**
+   * The fine bare twigs as cards of their own (world/leafCards.ts twigCardMaterial), on the ends of the branches and
+   * all over the crown's outside: shown as the leaves fall, so a bare crown keeps its outline as a haze of twigs.
+   * None on a spruce.
+   */
+  twigs: THREE.BufferGeometry | null;
 }
 
 /**
  * The crown's geometry, drawn in towards the top of its trunk where cards reach past its design (1 across, HEIGHT
  * up): the copy's stretch then fits the tree, and the trunk still meets the limbs.
  */
-function fitted(leaves: Parts, wood: Parts | null, kind: Kind): CardCrown {
+function fitted(leaves: Parts, wood: Parts | null, kind: Kind, twigs: Parts | null = null): CardCrown {
   const fork = FORK[kind];
   let top = 0;
   let side = 0;
@@ -188,7 +199,7 @@ function fitted(leaves: Parts, wood: Parts | null, kind: Kind): CardCrown {
     side = Math.max(side, Math.hypot(leaves.pos[i], leaves.pos[i + 2]));
   }
   const k = Math.min(1, (HEIGHT[kind] * 1.04 - fork) / (top - fork), 1.12 / side);
-  for (const p of [leaves, wood]) {
+  for (const p of [leaves, wood, twigs]) {
     if (!p) continue;
     for (let i = 0; i < p.pos.length; i += 3) {
       p.pos[i] *= k;
@@ -196,7 +207,7 @@ function fitted(leaves: Parts, wood: Parts | null, kind: Kind): CardCrown {
       p.pos[i + 2] *= k;
     }
   }
-  return { cards: leaves.geometry(), branches: wood?.geometry() ?? null };
+  return { cards: leaves.geometry(), branches: wood?.geometry() ?? null, twigs: twigs?.geometry() ?? null };
 }
 
 const GREEN: Record<Kind, string> = {
@@ -207,6 +218,14 @@ const GREEN: Record<Kind, string> = {
   [Kind.Fruit]: '#6a7a44',
 };
 export const BARK: string[] = ['#8f8476', '#a7a49a', '#80614f', '#ffffff'];
+/** The bare twigs' colour by kind: an oak's, lime's or beech's grey-brown, a birch's purple-brown, a fruit tree's, a poplar's. */
+const TWIG: Record<Kind, string> = {
+  [Kind.Broad]: '#56504a',
+  [Kind.Birch]: '#4f413d',
+  [Kind.Poplar]: '#5b5850',
+  [Kind.Spruce]: '#56504a',
+  [Kind.Fruit]: '#5a5148',
+};
 
 /** The light and shade inside a crown: dark deep in it, a little darker underneath; `open` how much light gets in. */
 function shading(h: number, open: number) {
@@ -217,9 +236,30 @@ function shading(h: number, open: number) {
   };
 }
 
-/** A broad-leaved crown (oak, lime, beech) or a fruit tree's: a few limbs from the fork, twigs from them, cards in clumps at the twigs' ends. */
+/** A bent, tapering branch through `points`: r0 across at its foot to r1 at its end. */
+function bough(out: Parts, points: V[], r0: number, r1: number, sides: number, u: [number, number], colour: THREE.Color, shade = 1): void {
+  for (let i = 0; i < points.length - 1; i++) {
+    const t0 = i / (points.length - 1);
+    const t1 = (i + 1) / (points.length - 1);
+    branch(out, points[i], points[i + 1], r0 + (r1 - r0) * t0, r0 + (r1 - r0) * t1, sides, u, colour, shade);
+  }
+}
+
+/** A point at `t` along the curve from a to b bowed towards `knee` (a quadratic Bezier). */
+function bowed(a: V, knee: V, b: V, t: number): V {
+  const s = 1 - t;
+  return a.clone().multiplyScalar(s * s).addScaledVector(knee, 2 * s * t).addScaledVector(b, t * t);
+}
+
+/**
+ * A broad-leaved crown (oak, lime, beech) or a fruit tree's: a few limbs from the fork, bowing out and up and tapering
+ * as they go, twigs from them with a bend of their own, finer forks off those to the crown's edge; leaf cards in clumps
+ * at the twigs' ends, and the bare twigs' cards on every end and all over the outside (seen as the leaves fall).
+ */
 function broadCrown(seed: number, far: boolean, kind: typeof Kind.Broad | typeof Kind.Fruit): CardCrown {
   const rand = random(seed);
+  // The branches' bends and forks and the bare twigs take numbers of their own: the leaves stay where they were.
+  const grow = random(seed + 7);
   const h = HEIGHT[kind];
   const fruit = kind === Kind.Fruit;
   const phase = rand() * Math.PI * 2;
@@ -234,11 +274,16 @@ function broadCrown(seed: number, far: boolean, kind: typeof Kind.Broad | typeof
   const shade = shading(h, 0.35);
   const leaves = new Parts();
   const wood = far ? null : new Parts();
+  const twigs = new Parts();
   const rect = sprayRect(Spray.Broad);
+  const twigRect = sprayRect(fruit ? Twig.Fruit : Twig.Broad);
   const green = new THREE.Color(GREEN[kind]);
+  const grey = new THREE.Color(TWIG[kind]);
+  const twigShade = shading(h, 0.55);
   const bark = new THREE.Color(BARK[TRUNK_OF[kind]]);
   const fork = v3(0, FORK[kind], 0);
   const size = far ? 0.72 : 0.42;
+  const twigSize = far ? 0.85 : 0.55;
   const clump = (at: V, n: number) => {
     for (let i = 0; i < n; i++) {
       const base = at.clone().add(anyway(rand).multiplyScalar(size * 0.55));
@@ -249,23 +294,49 @@ function broadCrown(seed: number, far: boolean, kind: typeof Kind.Broad | typeof
       card(leaves, base, along, crossing(along, rand), s, s, rect, tone, shape, shade);
     }
   };
+  /** A spray of bare twigs carrying on from a branch's end at `tip`, the way it ran (`dir`) and out of the crown. */
+  const spray = (tip: V, dir: V, s: number) => {
+    const along = dir.clone().normalize().multiplyScalar(0.65).add(shape.normal(tip).multiplyScalar(0.45)).add(anyway(grow).multiplyScalar(0.3)).normalize();
+    const foot = tip.clone().addScaledVector(along, -s * 0.45);
+    card(twigs, foot, along, crossing(along, grow), s, s, twigRect, grey.clone().multiplyScalar(0.88 + grow() * 0.24), shape, twigShade);
+  };
   const limbs = fruit ? 4 + Math.floor(rand() * 2) : 4 + Math.floor(rand() * 3);
   for (let i = 0; i < limbs; i++) {
     const a = phase + (i / limbs) * Math.PI * 2 + (rand() - 0.5) * 0.6;
     const e = fruit ? 0.25 + rand() * 0.35 : 0.5 + rand() * 0.5;
     const start = fork.clone().add(v3(0, rand() * 0.12, 0));
     const end = reach(heading(a, e)).multiplyScalar(fruit ? 0.72 : 0.6);
-    wood && branch(wood, start, end, 0.045, 0.016, 5, BARK_U.bark, bark, 0.7);
-    const twigs = 3 + Math.floor(rand() * 2);
-    for (let j = 0; j < twigs; j++) {
-      const from = start.clone().lerp(end, 0.4 + (0.6 * (j + 1)) / twigs);
+    // The limb bows: out to one side a little and up, as a limb climbs towards the light and then spreads; a fruit
+    // tree's lower and more crooked.
+    const knee = start.clone().lerp(end, 0.45)
+      .add(v3(-Math.sin(a), 0, Math.cos(a)).multiplyScalar((grow() - 0.5) * (fruit ? 0.4 : 0.25)))
+      .add(v3(0, (fruit ? 0.02 : 0.08) + grow() * 0.1, 0));
+    const on = (t: number) => bowed(start, knee, end, t);
+    if (wood) bough(wood, [0, 0.3, 0.6, 1].map(on), fruit ? 0.055 : 0.05, 0.014, 5, BARK_U.bark, bark, 0.7);
+    const twigsOn = 3 + Math.floor(rand() * 2);
+    for (let j = 0; j < twigsOn; j++) {
+      const from = on(0.4 + (0.6 * (j + 1)) / twigsOn);
       const dir = heading(a + (rand() - 0.5) * 1.4, (fruit ? 0.35 : 0.1) + rand() * 0.9);
       const tip = reach(dir).multiplyScalar(0.84 + rand() * 0.12);
-      wood && branch(wood, from, tip, 0.016, 0.005, 3, BARK_U.bark, bark, 0.8);
+      const run = tip.clone().sub(from);
+      // A bend halfway, and finer forks off its outer half out to the crown's edge.
+      const bend = from.clone().lerp(tip, 0.5).add(anyway(grow).multiplyScalar(fruit ? 0.1 : 0.06));
+      if (wood) bough(wood, [from, bend, tip], 0.018, 0.005, 3, BARK_U.bark, bark, 0.8);
+      spray(tip, run, twigSize * (0.9 + grow() * 0.25));
+      if (!far) {
+        spray(tip.clone().add(anyway(grow).multiplyScalar(0.12)), run, twigSize * (0.8 + grow() * 0.25));
+        for (let f = 0; f < 2; f++) {
+          const at = from.clone().lerp(tip, 0.45 + grow() * 0.3);
+          const end2 = reach(heading(a + (grow() - 0.5) * 2, (fruit ? 0.3 : 0.05) + grow() * 0.9)).multiplyScalar(0.82 + grow() * 0.12);
+          if (wood) branch(wood, at, end2, 0.008, 0.003, 3, BARK_U.bark, bark, 0.85);
+          spray(end2, end2.clone().sub(at), twigSize * (0.8 + grow() * 0.3));
+        }
+      }
       clump(tip, far ? 3 : 9);
       clump(from.clone().lerp(tip, 0.55), far ? 1 : 4);
     }
     clump(end, far ? 1 : 4);
+    spray(end, end.clone().sub(knee), twigSize);
   }
   // Fill: leaves all over the outside where the clumps leave big gaps, and a few deeper in.
   for (let i = 0; i < (far ? 26 : 90); i++) {
@@ -274,24 +345,39 @@ function broadCrown(seed: number, far: boolean, kind: typeof Kind.Broad | typeof
     clump(reach(d).multiplyScalar(0.78 + rand() * 0.18), 1);
   }
   for (let i = 0; i < (far ? 4 : 40); i++) clump(reach(anyway(rand)).multiplyScalar(0.45 + rand() * 0.25), 1);
-  return fitted(leaves, wood, kind);
+  // And bare twigs all over the outside, so a winter crown keeps its outline as a fine grey haze, not a few sticks.
+  for (let i = 0; i < (far ? 30 : 46); i++) {
+    const d = anyway(grow);
+    if (d.y < -0.6) continue;
+    spray(reach(d).multiplyScalar(1.0 + grow() * 0.14), d, twigSize * (0.85 + grow() * 0.3));
+  }
+  return fitted(leaves, wood, kind, twigs);
 }
 
-/** A birch: a stem up to near the top, thin branches climbing from it, twigs hanging from their outer halves with small leaves. */
+/**
+ * A birch: a stem up to near the top, thin branches climbing from it and arching out, twigs hanging from their outer
+ * halves with small leaves, or bare: long fine hanging whips, purple-brown.
+ */
 function birchCrown(seed: number, far: boolean): CardCrown {
   const rand = random(seed);
+  const grow = random(seed + 7);
   const h = HEIGHT[Kind.Birch];
   const shape = ellipsoid(h, 0.1);
   const shade = shading(h, 0.45);
   const leaves = new Parts();
   const wood = far ? null : new Parts();
+  const twigs = new Parts();
   const rect = sprayRect(Spray.Birch);
+  const twigRect = sprayRect(Twig.Birch);
   const green = new THREE.Color(GREEN[Kind.Birch]);
+  const grey = new THREE.Color(TWIG[Kind.Birch]);
+  const twigShade = shading(h, 0.55);
   const white = new THREE.Color(BARK[3]);
   const top = v3((rand() - 0.5) * 0.1, h * 0.92, (rand() - 0.5) * 0.1);
   const foot = v3(0, FORK[Kind.Birch] - 0.1, 0);
-  wood && branch(wood, foot, top, 0.04, 0.006, 5, BARK_U.birch, white, 0.9);
+  if (wood) bough(wood, [foot, foot.clone().lerp(top, 0.5).add(v3((grow() - 0.5) * 0.08, 0, (grow() - 0.5) * 0.08)), top], 0.04, 0.006, 5, BARK_U.birch, white, 0.9);
   const size = far ? 0.6 : 0.34;
+  const twigSize = far ? 0.62 : 0.46;
   const n = far ? 10 : 14;
   for (let i = 0; i < n; i++) {
     const t = (i + 0.5) / n;
@@ -300,7 +386,9 @@ function birchCrown(seed: number, far: boolean): CardCrown {
     const width = Math.sqrt(Math.max(0.05, 1 - Math.pow(from.y / (h * 1.05), 2)));
     const end = from.clone().add(heading(a, 0.6 + rand() * 0.35).multiplyScalar(width * (0.85 + rand() * 0.2)));
     end.y = Math.min(end.y, h * 0.95);
-    wood && branch(wood, from, end, 0.014, 0.004, 3, BARK_U.birch, white, 0.85);
+    // Climbing steeply from the stem, then arching out.
+    const knee = from.clone().lerp(end, 0.4).add(v3(0, 0.12 + grow() * 0.1, 0));
+    if (wood) bough(wood, [0, 0.5, 1].map((k) => bowed(from, knee, end, k)), 0.014, 0.004, 3, BARK_U.birch, white, 0.85);
     // Hanging twigs from the branch's outer half.
     const hangs = far ? 3 : 7;
     for (let j = 0; j < hangs; j++) {
@@ -315,13 +403,27 @@ function birchCrown(seed: number, far: boolean): CardCrown {
         card(leaves, at.clone().addScaledVector(along, s * 0.5), along2, crossing(along2, rand), s, s * 0.8, rect, green.clone().multiplyScalar(0.9 + rand() * 0.2), shape, shade);
       }
     }
+    // The bare whips: hung the same way, longer, a few to a branch.
+    const whips = far ? 2 : 4;
+    for (let j = 0; j < whips; j++) {
+      const at = bowed(from, knee, end, 0.35 + (0.65 * (j + grow() * 0.6)) / whips);
+      const along = v3(0, -1, 0).multiplyScalar(0.8).addScaledVector(shape.normal(at), 0.45).add(anyway(grow).multiplyScalar(0.2)).normalize();
+      const s = twigSize * (0.85 + grow() * 0.3);
+      card(twigs, at, along, crossing(along, grow), s * 1.1, s * 0.9, twigRect, grey.clone().multiplyScalar(0.88 + grow() * 0.24), shape, twigShade);
+    }
   }
-  return fitted(leaves, wood, Kind.Birch);
+  // The top: a few twigs reaching up.
+  for (let k = 0; k < 3; k++) {
+    const along = v3(0, 1, 0).add(anyway(grow).multiplyScalar(0.5)).normalize();
+    card(twigs, top.clone().addScaledVector(along, -twigSize * 0.6), along, crossing(along, grow), twigSize, twigSize * 0.8, twigRect, grey, shape, twigShade);
+  }
+  return fitted(leaves, wood, Kind.Birch, twigs);
 }
 
 /** A Lombardy poplar: a straight stem to the top, short branches all the way up, steep, clad in upright sprays: a narrow column. */
 function poplarCrown(seed: number, far: boolean): CardCrown {
   const rand = random(seed);
+  const grow = random(seed + 7);
   const h = HEIGHT[Kind.Poplar];
   const radius = (y: number) => {
     const t = THREE.MathUtils.clamp(y / h, -1, 1);
@@ -331,12 +433,16 @@ function poplarCrown(seed: number, far: boolean): CardCrown {
   const shade = shading(h, 0.4);
   const leaves = new Parts();
   const wood = far ? null : new Parts();
+  const twigs = new Parts();
   const rect = sprayRect(Spray.Poplar);
+  const twigRect = sprayRect(Twig.Poplar);
   const green = new THREE.Color(GREEN[Kind.Poplar]);
+  const grey = new THREE.Color(TWIG[Kind.Poplar]);
+  const twigShade = shading(h, 0.55);
   const bark = new THREE.Color(BARK[TRUNK_OF[Kind.Poplar]]);
   const foot = v3(0, FORK[Kind.Poplar] - 0.2, 0);
   const top = v3(0, h, 0);
-  wood && branch(wood, foot, top, 0.07, 0.01, 5, BARK_U.bark, bark, 0.8);
+  if (wood) branch(wood, foot, top, 0.07, 0.01, 5, BARK_U.bark, bark, 0.8);
   const levels = far ? 16 : 26;
   const size = far ? 0.9 : 0.55;
   for (let i = 0; i < levels; i++) {
@@ -346,7 +452,7 @@ function poplarCrown(seed: number, far: boolean): CardCrown {
       const r = radius(y);
       const from = v3(0, y - 0.3, 0);
       const end = v3(Math.cos(a) * r * 0.8, y + 0.35 + rand() * 0.3, Math.sin(a) * r * 0.8);
-      wood && branch(wood, from, end, 0.016, 0.004, 3, BARK_U.bark, bark, 0.75);
+      if (wood) branch(wood, from, end, 0.016, 0.004, 3, BARK_U.bark, bark, 0.75);
       for (let j = 0; j < (far ? 1 : 3); j++) {
         const at = from.clone().lerp(end, 0.4 + 0.25 * j + rand() * 0.1);
         const out = shape.normal(at);
@@ -354,9 +460,16 @@ function poplarCrown(seed: number, far: boolean): CardCrown {
         const s = size * (0.8 + rand() * 0.4) * Math.min(1, 0.35 + r);
         card(leaves, at, along, crossing(along, rand), s * 1.1, s * 0.85, rect, green.clone().multiplyScalar(0.88 + rand() * 0.24), shape, shade);
       }
+      // The bare twigs: one upright spray on each branch (on the far crowns every other).
+      if (!far || k !== 1) {
+        const at = from.clone().lerp(end, 0.5 + grow() * 0.2);
+        const along = UP.clone().multiplyScalar(0.85).addScaledVector(shape.normal(at), 0.35).add(anyway(grow).multiplyScalar(0.2)).normalize();
+        const s = size * 1.1 * (0.85 + grow() * 0.3) * Math.min(1, 0.35 + r);
+        card(twigs, at, along, crossing(along, grow), s * 1.15, s * 0.8, twigRect, grey.clone().multiplyScalar(0.88 + grow() * 0.24), shape, twigShade);
+      }
     }
   }
-  return fitted(leaves, wood, Kind.Poplar);
+  return fitted(leaves, wood, Kind.Poplar, twigs);
 }
 
 /**

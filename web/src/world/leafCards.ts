@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { leafLight } from './leaves';
 import { sway, wind } from './wind';
-import { ATLAS, Spray } from './cardTrees';
+import { ATLAS } from './cardTrees';
 import { swappedMaterials } from './rayShown';
 
 /**
@@ -279,14 +279,98 @@ function* paintSpruce(c: Canvas, rand: Rand): Steps {
   }
 }
 
-/** Make the pixels of a spray: paint it, then lift its leaves to an average light of `mean`. */
-function* paint(kind: Spray, seed: number, mean: number): Generator<void, Canvas> {
+/**
+ * A bare twig and everything that forks off it, as a tree grows its twigs: each year's shoot a little off the line of
+ * the last (a zigzag), side twigs at intervals along it, shorter and thinner, at `spread` radians either way, and
+ * their own side twigs, `depth` times down to twigs a pixel or so across. `droop` turns every twig a little towards
+ * +y per step (the way it hangs, for a birch's card) or away from it (< 0).
+ */
+function twigTree(c: Canvas, rand: Rand, x: number, y: number, angle: number, length: number, width: number, depth: number, o: { spread: number; kids: number; zig: number; shrink: number; droop?: number; spurs?: number }): void {
+  const steps = Math.max(2, Math.round(length / 14));
+  const step = length / steps;
+  const end = Math.max(1.05, width * 0.35);
+  const points: [number, number, number][] = [[x, y, angle]];
+  for (let i = 0; i < steps; i++) {
+    angle += (rand() - 0.5) * o.zig;
+    if (o.droop) angle += o.droop * Math.cos(angle); // turning towards +y
+    // Kept inside the spray's square: turned back towards +y near its sides, and stopped near its edges.
+    if (x < TILE * 0.12 && Math.cos(angle) < 0) angle -= 0.3;
+    if (x > TILE * 0.88 && Math.cos(angle) > 0) angle += 0.3;
+    const nx = x + Math.cos(angle) * step;
+    const ny = y + Math.sin(angle) * step;
+    if (ny > TILE * 0.95 || ny < 4 || nx < 4 || nx > TILE - 4) break;
+    x = nx;
+    y = ny;
+    points.push([x, y, angle]);
+  }
+  const drawn = points.length - 1;
+  if (drawn < 1) return;
+  for (let i = 0; i < drawn; i++) c.twig(points[i][0], points[i][1], points[i + 1][0], points[i + 1][1], width + (end - width) * (i / steps), width + (end - width) * ((i + 1) / steps));
+  // Short spurs all along (a fruit tree's fruiting spurs, a beech's short shoots).
+  for (let i = 0; i < (o.spurs ?? 0) * drawn; i++) {
+    const [sx, sy, sa] = along(points, 0.1 + 0.85 * rand());
+    const a = sa + (rand() < 0.5 ? -1 : 1) * (0.7 + rand() * 0.8);
+    const l = 5 + rand() * 9;
+    c.twig(sx, sy, sx + Math.cos(a) * l, sy + Math.sin(a) * l, 2.2, 1.6);
+  }
+  if (depth <= 0 || length < 12) return;
+  const n = o.kids + Math.floor(rand() * 2);
+  for (let k = 0; k < n; k++) {
+    const t = 0.2 + (0.75 * (k + 0.3 + rand() * 0.5)) / n;
+    const [kx, ky, ka] = along(points, t);
+    const side = k % 2 ? 1 : -1;
+    const w = Math.max(1.05, (width + (end - width) * t) * 0.62);
+    twigTree(c, rand, kx, ky, ka + side * o.spread * (0.6 + rand() * 0.6), length * (1 - t) * o.shrink * (0.75 + rand() * 0.5), w, depth - 1, o);
+  }
+}
+
+/** Bare twigs of an oak, lime or beech: a dense fan of fine twigs that fork and fork again, each zigzagging a little. */
+function* paintBareBroad(c: Canvas, rand: Rand): Steps {
+  for (let k = 0; k < 3; k++) {
+    const a = Math.PI / 2 - (k - 1) * 0.38 + (rand() - 0.5) * 0.12;
+    twigTree(c, rand, TILE / 2 + (k - 1) * 14, 6, a, TILE * (k === 1 ? 0.88 : 0.7), k === 1 ? 6.5 : 5, 3, { spread: 0.55, kids: 4, zig: 0.3, shrink: 0.92, spurs: 0.25 });
+    yield;
+  }
+}
+
+/** A birch's bare twigs: a few thin branches out of the foot, long fine whips hanging from them, purple-brown (per corner). */
+function* paintBareBirch(c: Canvas, rand: Rand): Steps {
+  for (let k = 0; k < 4; k++) {
+    const a = Math.PI / 2 - (k - 1.5) * 0.5 + (rand() - 0.5) * 0.2;
+    twigTree(c, rand, TILE / 2 + (k - 1.5) * 12, 6, a, TILE * (0.75 + rand() * 0.15), 4, 2, { spread: 0.5, kids: 5, zig: 0.12, shrink: 1.15, droop: 0.07 });
+    yield;
+  }
+}
+
+/** A fruit tree's bare wood: short, thick and crooked, with fruiting spurs all along and the odd straight shoot upwards. */
+function* paintBareFruit(c: Canvas, rand: Rand): Steps {
+  for (let k = 0; k < 3; k++) {
+    const a = Math.PI / 2 - (k - 1) * 0.55 + (rand() - 0.5) * 0.2;
+    twigTree(c, rand, TILE / 2 + (k - 1) * 16, 6, a, TILE * (0.62 + rand() * 0.15), 8, 3, { spread: 0.8, kids: 3, zig: 0.7, shrink: 0.85, spurs: 0.9 });
+    yield;
+  }
+  // Water shoots: long, thin and straight up from the older wood.
+  for (let i = 0; i < 4; i++) {
+    const x = TILE * (0.3 + rand() * 0.4);
+    const y = TILE * (0.2 + rand() * 0.3);
+    c.twig(x, y, x + (rand() - 0.5) * 30, y + TILE * (0.2 + rand() * 0.15), 2.4, 1.2);
+  }
+  yield;
+}
+
+/** A Lombardy poplar's bare twigs: steep shoots close along the main one, all reaching up. */
+function* paintBarePoplar(c: Canvas, rand: Rand): Steps {
+  for (let k = 0; k < 3; k++) {
+    twigTree(c, rand, TILE / 2 + (k - 1) * 30, 6, Math.PI / 2 - (k - 1) * 0.12, TILE * (0.85 - Math.abs(k - 1) * 0.12), 5, 3, { spread: 0.26, kids: 5, zig: 0.1, shrink: 1.05 });
+    yield;
+  }
+}
+
+/** Make the pixels of a spray: paint it, then lift its leaves to an average light of `mean`; `grey`: no tint of its own (the bare twigs take theirs per corner). */
+function* paint(painter: (c: Canvas, rand: Rand) => Steps, seed: number, mean: number, grey = false): Generator<void, Canvas> {
   const c = new Canvas();
   const rand = random(seed);
-  if (kind === Spray.Broad) yield* paintBroad(c, rand);
-  else if (kind === Spray.Birch) yield* paintBirch(c, rand);
-  else if (kind === Spray.Poplar) yield* paintPoplar(c, rand);
-  else yield* paintSpruce(c, rand);
+  yield* painter(c, rand);
   yield;
   let sum = 0;
   let n = 0;
@@ -306,6 +390,7 @@ function* paint(kind: Spray, seed: number, mean: number): Generator<void, Canvas
       c.r[k] = Math.min(1, (c.r[k] / a) * lift);
       c.g[k] = Math.min(1, (c.g[k] / a) * lift);
       c.b[k] = Math.min(1, (c.b[k] / a) * lift);
+      if (grey) c.r[k] = c.b[k] = c.g[k];
     } else {
       c.r[k] = c.g[k] = c.b[k] = mean;
     }
@@ -345,8 +430,10 @@ const EDGE_FADE = 0.06;
 /**
  * The atlas with its smaller copies, each spray on its own so they don't run into each other, and each
  * copy's coverage kept: its alpha scaled until as much of the spray passes the cut as in the full picture.
+ * Not with `average` (the bare twigs): their copies keep the plain average coverage, for a material that cuts them
+ * against a threshold of its own per texel (twigCardMaterial).
  */
-function* build(sprays: Canvas[], cut: number): Generator<void, { image: Uint8Array; mipmaps: { data: Uint8Array; width: number; height: number }[] }> {
+function* build(sprays: Canvas[], cut: number, average = false): Generator<void, { image: Uint8Array; mipmaps: { data: Uint8Array; width: number; height: number }[] }> {
   let level = sprays.map((c) => ({ size: TILE, r: c.r, g: c.g, b: c.b, a: c.a }));
   for (const l of level) fadeEdges(l.a, l.size);
   const target = sprays.map((c) => {
@@ -366,7 +453,7 @@ function* build(sprays: Canvas[], cut: number): Generator<void, { image: Uint8Ar
       if (s < TILE) fadeEdges(l.a, s);
       // The alpha's scale for this copy, so the share of it past the cut stays the spray's own.
       let scale = 1;
-      if (s < TILE) {
+      if (s < TILE && !average) {
         let lo = 0.5;
         let hi = 4;
         for (let i = 0; i < 16; i++) {
@@ -433,11 +520,26 @@ function* build(sprays: Canvas[], cut: number): Generator<void, { image: Uint8Ar
 /** Where an alpha-tested card is cut: the same in the picture's copies and in the material. */
 export const CUT = 0.5;
 let atlas: THREE.DataTexture | null = null;
+let twigs: THREE.DataTexture | null = null;
 
 /** The leaf atlas's pixels, painted a step at a time (paintSoon). */
 function* leafSteps(): Generator<void, THREE.DataTexture> {
-  const sprays = [yield* paint(Spray.Broad, 4242, 0.78), yield* paint(Spray.Birch, 777, 0.82), yield* paint(Spray.Poplar, 9001, 0.8), yield* paint(Spray.Spruce, 31337, 0.74)];
-  const { image, mipmaps } = yield* build(sprays, CUT);
+  const sprays = [yield* paint(paintBroad, 4242, 0.78), yield* paint(paintBirch, 777, 0.82), yield* paint(paintPoplar, 9001, 0.8), yield* paint(paintSpruce, 31337, 0.74)];
+  return yield* atlasTexture(sprays, false);
+}
+
+/**
+ * The bare twigs' atlas, laid out as the leaves' (world/cardTrees.ts Twig): an oak's, lime's or beech's, a birch's, a
+ * fruit tree's and a poplar's. Painted after the leaves, for the crowns the date leaves bare (twigCardMaterial).
+ */
+function* twigSteps(): Generator<void, THREE.DataTexture> {
+  const sprays = [yield* paint(paintBareBroad, 515, 0.6, true), yield* paint(paintBareBirch, 616, 0.6, true), yield* paint(paintBareFruit, 717, 0.6, true), yield* paint(paintBarePoplar, 818, 0.6, true)];
+  return yield* atlasTexture(sprays, true);
+}
+
+/** Four painted sprays as one atlas with its copies, ready for the chip. */
+function* atlasTexture(sprays: Canvas[], average: boolean): Generator<void, THREE.DataTexture> {
+  const { image, mipmaps } = yield* build(sprays, CUT, average);
   const t = new THREE.DataTexture(image, SIZE, SIZE, THREE.RGBAFormat, THREE.UnsignedByteType);
   t.mipmaps = mipmaps;
   t.generateMipmaps = false;
@@ -462,6 +564,15 @@ export function leafAtlas(): THREE.DataTexture {
   atlas ??= drainNow(leafSteps());
   return atlas;
 }
+
+/** The bare twigs' atlas: painted already (paintSoon), or now at once. */
+export function twigAtlas(): THREE.DataTexture {
+  twigs ??= drainNow(twigSteps());
+  return twigs;
+}
+
+/** The atlas a card material takes: the bark's, the bare twigs' or the leaves'. */
+const mapFor = (m: THREE.Material) => (m.userData.bark ? barkAtlas() : m.userData.twig ? twigAtlas() : leafAtlas());
 
 /** Value noise's corner values, repeating every `px` by `py` cells. */
 function hash(i: number, j: number, px: number, py: number, seed: number): number {
@@ -676,12 +787,13 @@ function paintSoon(): void {
     try {
       atlas ??= await sliced(leafSteps());
       bark ??= await sliced(barkSteps());
+      twigs ??= await sliced(twigSteps());
       for (const m of trees.cards) {
-        m.map = m.userData.bark ? bark : atlas;
+        m.map = mapFor(m);
         m.needsUpdate = true;
       }
       trees.ready = true;
-      await trees.prepare?.([atlas, bark]).catch(() => undefined);
+      await trees.prepare?.([atlas, bark, twigs]).catch(() => undefined);
     } catch (e) {
       if (!paintWarned) console.warn('Leaf cards: painting failed, the plain trees stay', e);
       paintWarned = true;
@@ -753,7 +865,7 @@ export function enlist(cards: THREE.MeshStandardMaterial[], plain: THREE.Materia
     swappedMaterials.add(m); // hidden, shots pass it (world/rayShown.ts)
     m.visible = trees.full;
     if (trees.ready && !m.map) {
-      m.map = m.userData.bark ? barkAtlas() : leafAtlas();
+      m.map = mapFor(m);
       m.needsUpdate = true;
     }
   }
@@ -808,8 +920,8 @@ export function leafCardMaterial(lean: number, flutter: number, turning: boolean
       // The leaves falling, by the date (world/season.ts leafYear, through world/wind.ts `bare`): by the end of November
       // the trees that have turned most have lost the most leaves, up to over half of them, in clusters (soft noise over
       // the sprays, a few leaves across): the sky shows through their crowns. By the same number from the tree's place as
-      // its turning (world/wind.ts), so the brownest crowns are the barest. After that all of them go, to a few leaves
-      // (oaks and beeches keep some), up to `bareCap`: a crown with no branches drawn (the far ones) keeps some twigs' worth.
+      // its turning (world/wind.ts), so the brownest crowns are the barest. After that all of them go, to the odd leaf
+      // (the bare twigs' cards then keep the crown's outline: twigCardMaterial), up to `bareCap`: a crown with no branches drawn (the far ones) keeps some twigs' worth.
       shader.uniforms.leafBare = wind.bare;
       shader.uniforms.leafLate = wind.late;
       shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying float vLeafBare;\nuniform float leafBare;\nuniform float leafLate;').replace(
@@ -821,7 +933,7 @@ export function leafCardMaterial(lean: number, flutter: number, turning: boolean
           float bHash = fract(sin(dot(floor(instanceMatrix[3].xz * 2.0), vec2(12.9898, 78.233))) * 43758.5453);
           float bBase = smoothstep(0.4, 1.0, bHash);
           float bAmount = min(leafBare, ${bareCap.toFixed(3)});
-          vLeafBare = bAmount <= 0.62 ? bBase * bAmount : mix(bBase * 0.62, 0.96, (bAmount - 0.62) / 0.38);
+          vLeafBare = bAmount <= 0.62 ? bBase * bAmount : mix(bBase * 0.62, 0.985, (bAmount - 0.62) / 0.38);
           #ifdef USE_COLOR
           // And three weeks later than world/wind.ts's end of October: more of the crowns turned, and further, to the
           // same yellow, rust or brown as there; only about one in six still green.
@@ -850,6 +962,78 @@ export function leafCardMaterial(lean: number, flutter: number, turning: boolean
   };
   const key = material.customProgramCacheKey.bind(material);
   material.customProgramCacheKey = () => `${key()}|leafCards${through}|${bareCap}`;
+  enlist([material], []);
+  return material;
+}
+
+/**
+ * The material of the bare twigs' cards (world/cardTrees.ts CardCrown `twigs`): the twig atlas cut out as the leaves
+ * are, lit as the crown's mass as they are, swaying with them. They come as the leaves go, crown by crown, by the same
+ * number from the tree's place and the same date (leafCardMaterial `turning`): the barer a crown, the more of its fine
+ * twigs show, in patches a spray or so across, until in winter the whole crown is a haze of them. A crown in full leaf
+ * has none: its twig cards are folded to a point before they are drawn, so in summer they cost the chip next to nothing.
+ */
+export function twigCardMaterial(lean: number, flutter: number): THREE.MeshStandardMaterial {
+  // A low cut here: the real one is the shader's own (below).
+  const material = new THREE.MeshStandardMaterial({ alphaTest: 0.02, side: THREE.DoubleSide, vertexColors: true, roughness: 0.95 });
+  material.userData.twig = true;
+  sway(material, lean, flutter, false);
+  const before = material.onBeforeCompile;
+  material.onBeforeCompile = (shader, renderer) => {
+    before.call(material, shader, renderer);
+    shader.uniforms.leafBare = wind.bare;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying float vTwig;\nuniform float leafBare;')
+      .replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+        vTwig = 0.0;
+        #ifdef USE_INSTANCING
+        {
+          // As the leaves' (leafCardMaterial): how bare this crown is now.
+          float bHash = fract(sin(dot(floor(instanceMatrix[3].xz * 2.0), vec2(12.9898, 78.233))) * 43758.5453);
+          float bBase = smoothstep(0.4, 1.0, bHash);
+          float bare = leafBare <= 0.62 ? bBase * leafBare : mix(bBase * 0.62, 0.985, (leafBare - 0.62) / 0.38);
+          vTwig = smoothstep(0.08, 0.6, bare);
+        }
+        #endif`,
+      )
+      .replace('#include <project_vertex>', 'if (vTwig <= 0.0) transformed = vec3(0.0);\n#include <project_vertex>');
+    shader.fragmentShader = leafLight(shader.fragmentShader, 0)
+      .replace('#include <common>', '#include <common>\nvarying float vTwig;')
+      .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n#ifdef DOUBLE_SIDED\nnormal *= faceDirection;\nnonPerturbedNormal = normal;\n#endif')
+      .replace(
+        '#include <alphatest_fragment>',
+        `#include <alphatest_fragment>
+        if (vViewPosition.z < 0.3) discard;
+        #ifdef USE_MAP
+        {
+          // Up close the twigs are cut at CUT, sharp. Further off, where a texel of the atlas's copies holds many
+          // twigs' worth, each texel is cut at a threshold of its own (hashed alpha testing): as many of them pass as
+          // the twigs cover, so a crown far off is an even fine haze of them, not the blobs a fixed cut makes of fine
+          // lines. The texels are the copy's own, so the speckle stays on the crown as it sways. A little more of them
+          // the further off, as twigs behind twigs fill a crown's gaps seen from afar.
+          vec2 tTex = vMapUv * ${SIZE.toFixed(1)};
+          float tLod = max(0.0, 0.5 * log2(max(dot(dFdx(tTex), dFdx(tTex)), dot(dFdy(tTex), dFdy(tTex)))));
+          float tLevel = floor(tLod);
+          vec2 tCell = floor(tTex / exp2(tLevel));
+          float tHash = fract(sin(dot(tCell + tLevel * 37.0, vec2(12.9898, 78.233))) * 43758.5453);
+          float tFar = smoothstep(0.8, 2.2, tLod);
+          if (diffuseColor.a * (1.0 + 0.6 * smoothstep(2.0, 4.5, tLod)) < mix(${CUT.toFixed(2)}, 0.04 + 0.92 * tHash, tFar)) discard;
+        }
+        if (vTwig < 1.0) {
+          vec2 tc = vMapUv * 9.0;
+          vec2 ti = floor(tc);
+          vec2 tf = fract(tc);
+          tf = tf * tf * (3.0 - 2.0 * tf);
+          vec4 th = fract(sin(vec4(dot(ti, vec2(127.1, 311.7)), dot(ti + vec2(1.0, 0.0), vec2(127.1, 311.7)), dot(ti + vec2(0.0, 1.0), vec2(127.1, 311.7)), dot(ti + 1.0, vec2(127.1, 311.7)))) * 43758.5453);
+          if (mix(mix(th.x, th.y, tf.x), mix(th.z, th.w, tf.x), tf.y) > vTwig) discard;
+        }
+        #endif`,
+      );
+  };
+  const key = material.customProgramCacheKey.bind(material);
+  material.customProgramCacheKey = () => `${key()}|twigCards`;
   enlist([material], []);
   return material;
 }

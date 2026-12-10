@@ -21,6 +21,25 @@ test('every kind of crown is finite, within its triangle budget, its cards insid
   }
 });
 
+test('every crown that loses its leaves has bare twig cards within its outline, few enough; a spruce none', () => {
+  for (let kind = 0; kind < KINDS; kind++) for (let v = 0; v < VARIANTS[kind]; v++) for (const far of [false, true]) {
+    const { cards, twigs } = cardCrown(kind, v, far);
+    if (kind === Kind.Spruce) {
+      assert.equal(twigs, null);
+      continue;
+    }
+    const triangles = twigs.index.count / 3;
+    assert.ok(triangles >= (far ? 40 : 100) && triangles <= (far ? 120 : 300), `kind ${kind} ${far ? 'far' : 'near'}: ${triangles} twig triangles`);
+    for (const name of ['position', 'normal', 'uv', 'color']) assert.ok(finite(twigs, name), `${name} of kind ${kind}`);
+    assert.ok([...twigs.getAttribute('uv').array].every((u) => u >= 0 && u <= 1));
+    // The bare crown keeps about the leafy one's size: not past it by more than a little, not shrunk to a third.
+    const t = twigs.boundingBox;
+    const c = cards.boundingBox;
+    assert.ok(t.max.y <= c.max.y + 0.35 && t.min.y >= c.min.y - 0.35 && t.max.y - t.min.y > (c.max.y - c.min.y) * 0.6, `kind ${kind} twigs ${t.min.y}..${t.max.y}`);
+    assert.ok(Math.max(-t.min.x, t.max.x, -t.min.z, t.max.z) <= 1.3, `kind ${kind} twigs width`);
+  }
+});
+
 test("a garden's columnar conifer stands from its foot to its tip, narrow and finite", () => {
   const g = columnConifer();
   assert.ok(g.index.count / 3 <= 1000);

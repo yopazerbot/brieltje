@@ -18,7 +18,7 @@ import { bakeStandIns } from './groundShade';
 import { cardCrown, cardTrunk, crownFit, FORK, HEIGHT, Kind, KINDS, spotHash, TRUNK_OF, TRUNKS, treeKind, VARIANTS } from './cardTrees';
 import { hedgeCardMesh, hedgeCardPieces } from './hedgeCards';
 import { hedgeMean } from './hedgeLeaves';
-import { barkMaterial, cardsBuilt, enlist, leafCardMaterial, plainForBake, switchTrees } from './leafCards';
+import { barkMaterial, cardsBuilt, enlist, leafCardMaterial, plainForBake, switchTrees, twigCardMaterial } from './leafCards';
 import { reflectionSkips } from './reflections';
 import { houseIndex } from './houseIndex';
 import { pointInside } from './houseKeys';
@@ -66,8 +66,11 @@ sway(leafMat, 0.03, 0.012, true); // the crowns move in the wind and are turning
 leafy(leafMat, 3, 0.7, 0.45, true); // and have leaves (world/leaves.ts), a tile of them 3 m across: clumps of about 40 cm; they fall by the date
 // Medium and up: the trees by kind, of leaf cards round their branches (world/cardTrees.ts), barked trunks; the
 // smooth crowns above and their trunks are then not drawn (setTreeDetail).
-// The lighter crowns (the far trees, and the near ones' shadows) have no branches drawn: bare, they keep some twigs' worth.
-const cardLeafMat = leafCardMaterial(0.03, 0.012, true, 0.6, 0.78);
+// The lighter crowns (the far trees, and the near ones' shadows) have no branches drawn; bare, their own twig cards
+// keep their outline (before those, they kept some leaves for it: leafCardMaterial's `bareCap`).
+const cardLeafMat = leafCardMaterial(0.03, 0.012, true, 0.6);
+// The bare twigs' cards (world/cardTrees.ts CardCrown `twigs`), seen as the leaves fall: swaying with the leaves, less flutter.
+const cardTwigMat = twigCardMaterial(0.03, 0.006);
 // Conifers keep their colour in autumn and let less light through.
 const cardNeedleMat = leafCardMaterial(0.02, 0.008, false, 0.25);
 const cardBarkMat = barkMaterial();
@@ -76,7 +79,8 @@ const cardBarkMat = barkMaterial();
 const nearLeafMat = leafCardMaterial(0.03, 0.012, true, 0.6);
 const nearNeedleMat = leafCardMaterial(0.02, 0.008, false, 0.25);
 const branchMat = barkMaterial();
-for (const m of [nearLeafMat, nearNeedleMat, branchMat]) reflectionSkips.materials.add(m);
+const nearTwigMat = twigCardMaterial(0.03, 0.006);
+for (const m of [nearLeafMat, nearNeedleMat, branchMat, nearTwigMat]) reflectionSkips.materials.add(m);
 enlist([], [leafMat, barkMat]);
 // The ground's baked shade (world/groundShade.ts) takes no cut-out shapes: the smooth crowns throw it for the cards.
 bakeStandIns.add(plainForBake);
@@ -1051,7 +1055,10 @@ function buildCardTrees(trees: Surroundings['trees'], share: Map<Surroundings['t
     // Their shadow from the lighter crown: a quarter of the cards to cut out in the shadow pass, the same shape.
     out.push({ material: leaves, geometry: shapes.far[kind][variant].cards, tag: 'hedge', shadow: true, at, order: TREE_ORDER, lod: 'near', shadowOnly: true });
     if (near.branches) out.push({ material: branchMat, geometry: near.branches, tag: 'hedge', shadow: false, at, order: TREE_ORDER, lod: 'near' });
+    if (near.twigs) out.push({ material: nearTwigMat, geometry: near.twigs, tag: 'hedge', shadow: false, at, order: TREE_ORDER, lod: 'near' });
     out.push({ material: leaves, geometry: shapes.far[kind][variant].cards, tag: 'hedge', shadow: false, at, order: TREE_ORDER, lod: 'far' });
+    const farTwigs = shapes.far[kind][variant].twigs;
+    if (farTwigs) out.push({ material: cardTwigMat, geometry: farTwigs, tag: 'hedge', shadow: false, at, order: TREE_ORDER, lod: 'far' });
   }
   trunkAt.forEach((at, k) => at.length && out.push({ material: cardBarkMat, geometry: shapes.trunks[k], tag: 'hedge', shadow: false, at, order: TREE_ORDER }));
   // The near trees' trunks throw the shadow too, by a copy drawn only into the sun's map (not the far ones' as well).
