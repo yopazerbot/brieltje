@@ -27,7 +27,11 @@ import { probeOn, usesProbe } from './glassLook';
 /** The atlas: 4 by 2 cells of CELL pixels, each a covering seen from outside. */
 const CELL = 128;
 /** Cells (see paint()): what hangs behind a window. */
-export const COVER = { none: 0, drapes: 1, nets: 2, halfNets: 3, venetian: 4, roller: 5, drapesNets: 6, drawn: 7 } as const;
+export const COVER = { none: 0, drapes: 1, nets: 2, halfNets: 3, venetian: 4, roller: 5, drapesNets: 6, drawn: 7, shutter: 8, plant: 9 } as const;
+/**
+ * The last two are drawn in the shader, not painted in the atlas (its size stays as it was): a roller shutter outside
+ * the glass, part way or all the way down; a houseplant in its pot on the inside sill, the room open behind it.
+ */
 
 /**
  * One covering, u across the window (0 left), v up it (0 at the sill). Returns coloured cloth (curtains,
@@ -97,6 +101,8 @@ function coverings(): THREE.CanvasTexture {
 const CLOTH = ['#7a2732', '#9c3b2c', '#44603f', '#2f3e5c', '#b8873a', '#d8c7a6', '#efe6d2', '#8a8580', '#5b6f73', '#6b4a3a', '#c9b38d', '#a45d5d'];
 const SLATS = ['#f2f0ea', '#f2f0ea', '#d6d3cc', '#c8b79a', '#8b6a4a', '#4a4c50'];
 const ROLLER = ['#ece6d8', '#d9d2c2', '#a9a49b', '#5d5f63', '#c7b08a', '#ece6d8'];
+/** Roller shutters outside: white, light grey, grey, anthracite aluminium, a beige now and then. */
+const SHUTTER = ['#e4e2dc', '#d2d0ca', '#a7a7a4', '#3d4043', '#3d4043', '#bfb49c'];
 
 /** A number from 0 to 1 that depends only on the numbers given. */
 function hash(...v: number[]): number {
@@ -138,8 +144,8 @@ export function paneLook(x: number, z: number, nx: number, nz: number, upper: bo
   const pick = id < 0.18 ? hash(id, 7) : house; // about one in six windows differs from the rest of its floor
   // Ground floors go for nets (privacy from the street), upper floors more for blinds and curtains.
   const kinds = upper
-    ? [[COVER.none, 0.3], [COVER.drapes, 0.14], [COVER.nets, 0.1], [COVER.venetian, 0.14], [COVER.roller, 0.14], [COVER.drapesNets, 0.1], [COVER.drawn, 0.08]] as const
-    : [[COVER.none, 0.26], [COVER.drapes, 0.1], [COVER.nets, 0.18], [COVER.halfNets, 0.14], [COVER.venetian, 0.08], [COVER.roller, 0.06], [COVER.drapesNets, 0.12], [COVER.drawn, 0.06]] as const;
+    ? [[COVER.none, 0.26], [COVER.drapes, 0.12], [COVER.nets, 0.1], [COVER.venetian, 0.12], [COVER.roller, 0.1], [COVER.drapesNets, 0.08], [COVER.drawn, 0.07], [COVER.shutter, 0.15]] as const
+    : [[COVER.none, 0.22], [COVER.drapes, 0.08], [COVER.nets, 0.18], [COVER.halfNets, 0.14], [COVER.venetian, 0.07], [COVER.roller, 0.05], [COVER.drapesNets, 0.11], [COVER.drawn, 0.05], [COVER.shutter, 0.04], [COVER.plant, 0.06]] as const;
   let cell: number = COVER.none;
   let sum = 0;
   for (const [k, w] of kinds) {
@@ -149,10 +155,10 @@ export function paneLook(x: number, z: number, nx: number, nz: number, upper: bo
       break;
     }
   }
-  if (tall && (cell === COVER.venetian || cell === COVER.roller)) cell = id < 0.6 ? COVER.drapesNets : COVER.none;
+  if (tall && (cell === COVER.venetian || cell === COVER.roller || cell === COVER.plant)) cell = id < 0.6 ? COVER.drapesNets : COVER.none;
   const choose = (list: readonly string[], h: number) => list[Math.floor(h * list.length) % list.length];
   const colour = hash(Math.round(x / 7), Math.round(z / 7), 3);
-  const tint = new THREE.Color(cell === COVER.venetian ? choose(SLATS, colour) : cell === COVER.roller ? choose(ROLLER, colour) : choose(CLOTH, colour));
+  const tint = new THREE.Color(cell === COVER.venetian ? choose(SLATS, colour) : cell === COVER.roller ? choose(ROLLER, colour) : cell === COVER.shutter ? choose(SHUTTER, colour) : choose(CLOTH, colour));
   return {
     cell,
     tint,
@@ -376,10 +382,12 @@ export function paneMaterial(): THREE.MeshStandardMaterial {
         const vec3 FLOORS[4] = vec3[4](vec3(0.50, 0.34, 0.19), vec3(0.24, 0.14, 0.08), vec3(0.42, 0.42, 0.40), vec3(0.14, 0.13, 0.13));`)
       .replace(
         '#include <color_fragment>',
-        `{
+        `float wShut = 0.0; // 1 where a roller shutter outside covers the glass
+        {
           // What is behind the glass: the covering's cell (kept off its edges, where the next cell starts).
           vec2 p = clamp(vec2(vLook.w < 0.0 ? 1.0 - vPane.x : vPane.x, vPane.y), 0.03, 0.97);
-          vec3 cover = texture2D(coverings, (vec2(mod(vLook.x, 4.0), floor(vLook.x * 0.25)) + p) * vec2(0.25, 0.5)).rgb;
+          float cellNo = vLook.x > 7.5 ? 0.0 : vLook.x; // a shutter or a plant: the bare glass's cell, then drawn below
+          vec3 cover = texture2D(coverings, (vec2(mod(cellNo, 4.0), floor(cellNo * 0.25)) + p) * vec2(0.25, 0.5)).rgb;
           // The room's own numbers (from its seed): walls, floor, depth, furniture, lamp; about one in ten has its curtains closed.
           float seed = vRoom.w;
           vec4 r = fract(seed * vec4(17.31, 31.7, 57.13, 91.9) + vec4(0.0, 0.13, 0.71, 0.37));
@@ -479,13 +487,52 @@ export function paneMaterial(): THREE.MeshStandardMaterial {
           // In the shade of the reveal along the top and the sides, as the glass sits back in the wall.
           float reveal = 0.6 + 0.4 * smoothstep(0.0, 0.09, min(min(vPane.x, 1.0 - vPane.x), 1.0 - vPane.y));
           diffuseColor.rgb = mix(mix(room, sheer, cover.g), cloth, cover.r) * reveal;
+          // A houseplant on the inside sill (Medium and up): a pot and a few leaves, dark against the room by day,
+          // a silhouette against a lit room at night.
+          float leaf = 0.0;
+          #ifdef ROOMS
+          if (abs(vLook.x - float(${COVER.plant})) < 0.5) {
+            vec2 m = vec2(vPane.x * vRoom.x, vPane.y * vRoom.y); // metres across and up the glass
+            float c = mix(0.25, 0.75, fract(seed * 9.1)) * vRoom.x;
+            float pot = step(abs(m.x - c), 0.075 - 0.02 * m.y / 0.13) * step(m.y, 0.13);
+            for (int k = 0; k < 6; k++) {
+              float fk = float(k);
+              vec2 at = vec2(c + (fract(seed * (13.1 + fk * 7.3)) - 0.5) * 0.3, 0.17 + 0.2 * fract(seed * (5.7 + fk * 3.1)));
+              vec2 rr = vec2(0.06, 0.09) * (0.7 + 0.6 * fract(seed * (2.3 + fk)));
+              vec2 dd = (m - at) / rr;
+              leaf = max(leaf, step(dot(dd, dd), 1.0) * (0.75 + 0.25 * fract(fk * 0.37 + seed)));
+            }
+            vec3 green = mix(vec3(0.03, 0.06, 0.025), vec3(0.06, 0.1, 0.035), fract(seed * 3.3));
+            vec3 potC = fract(seed * 4.1) < 0.6 ? vec3(0.28, 0.1, 0.05) : vec3(0.5, 0.49, 0.46);
+            diffuseColor.rgb = mix(diffuseColor.rgb, green * leaf * reveal, step(0.01, leaf) * (1.0 - pot));
+            diffuseColor.rgb = mix(diffuseColor.rgb, potC * 0.4 * reveal, pot);
+            leaf = max(step(0.01, leaf), pot);
+          }
+          #endif
           // At night the lamp lights the room, and shines through nets, curtains and roller blinds; venetian
           // blinds show only their dim outer side. Well under what half floats hold (65504).
           // Drawn curtains glow most where the lamp stands behind them.
           vec2 fromLamp = (p - vec2(mix(0.25, 0.75, fract(r.x * 5.3)), mix(0.3, 0.55, fract(r.y * 3.7)))) * vRoom.xy;
           float behind = 0.25 + 1.1 * exp(-2.5 * dot(fromLamp, fromLamp));
           vec3 lit = mix(mix(albedo * glow + spot * 2.5, vec3(0.5) * cover.b, cover.g), (vColor.rgb * 0.45 + 0.05) * cover.b * through * behind, cover.r);
-          totalEmissiveRadiance += lamp * lit * on * reveal * 1.8;
+          // A roller shutter outside, part way down (from a third to all the way) by the window's own number: aluminium
+          // slats 4.5 cm high with a groove between them, a bottom rail; in front of the glass, so lit as a wall is, matt
+          // and dark at night. On every preset (a few operations).
+          if (abs(vLook.x - float(${COVER.shutter})) < 0.5) {
+            float down = fract(seed * 5.3) < 0.3 ? 1.02 : mix(0.3, 0.9, fract(seed * 17.9));
+            float fromTop = (1.0 - vPane.y) * vRoom.y;
+            if (fromTop < down * vRoom.y) {
+              float sv = vPane.y * vRoom.y / 0.045;
+              float sp = clamp(fwidth(sv) * 1.5, 0.0, 1.0);
+              float s = fract(sv);
+              float groove = mix(0.75 + 0.25 * smoothstep(0.0, 0.15, s) * smoothstep(1.0, 0.8, s), 0.92, sp);
+              float rail = down < 1.0 && down * vRoom.y - fromTop < 0.05 ? 0.6 : 1.0;
+              diffuseColor.rgb = vColor.rgb * 0.8 * groove * rail;
+              wShut = 1.0;
+              lit = vec3(0.0);
+            }
+          }
+          totalEmissiveRadiance += lamp * lit * on * reveal * 1.8 * (1.0 - leaf);
           // A wall lamp's glass by a front door: frosted by day, lit warm at night where its house has it on.
           if (vHome.y > 1.5) {
             diffuseColor.rgb = vec3(0.7, 0.69, 0.66);
@@ -493,11 +540,11 @@ export function paneMaterial(): THREE.MeshStandardMaterial {
           }
         }`,
       )
-      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = vLook.y;')
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(vLook.y, 0.6, wShut);')
       .replace(
         '#include <lights_physical_fragment>',
         // At night the glass mirrors less of the (dark) sky, so the rooms behind show.
-        '#include <lights_physical_fragment>\nmaterial.specularColor = vec3(vLook.z) * (1.0 - 0.7 * windowNight);\nmaterial.specularColorBlended = material.specularColor;',
+        '#include <lights_physical_fragment>\nmaterial.specularColor = mix(vec3(vLook.z) * (1.0 - 0.7 * windowNight), vec3(0.04), wShut);\nmaterial.specularF90 = 1.0 - 0.9 * wShut;\nmaterial.specularColorBlended = material.specularColor;',
       )
       // The sun's glint on glass seen at a slant can pass what half floats hold (65504): an iPhone stores infinity.
       .replace('#include <dithering_fragment>', 'gl_FragColor.rgb = min(gl_FragColor.rgb, vec3(60000.0));\n#include <dithering_fragment>');
