@@ -1,6 +1,6 @@
 // Emails through Resend's HTTP API (Yoshi, 8 Dec 2026: "ik ga de mails versturen met een mailprovider
 // zijnde Resend"). No npm package: one fetch to the batch endpoint, at most 100 mails a call. Railway
-// blocks outbound SMTP on its smaller plans, an HTTPS API is not blocked.
+// blocks outbound SMTP on its smaller tiers, an HTTPS API is not blocked.
 //
 // RESEND_API_KEY: the key (a Railway variable, never in the repository or a log). Without it, nothing
 // is sent and the admin page says mail is not set up. MAIL_FROM: the sender, on a domain verified in
