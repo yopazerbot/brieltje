@@ -54,12 +54,14 @@ a bit of moss"): faint streaks down from the sills, no dirt at the foot of the w
 
 Frame: the game's axes (x, y up, z); origin on the ground at ORIGIN. The root node's extras carry the origin,
 the GRB outlines whose open-data blocks these houses replace (`replaces`), blocks for walking into for what
-is new (`solids`), and the distance beyond which the simple copy is drawn (`far`).
+is new (`solids`), the distance beyond which the simple copy is drawn (`far`), and the game's own trees that stand
+here (`trees`: the young tree in its island by the church, drawn with its season as the village's trees are).
 
 Output: one GLB. The near copy, one mesh per material:
 - near_brick, near_render, near_roof: UVs in metres; their extras name a game texture (town_brick, plaster,
   town_roof) and the colour per vertex carries the tint and the baked light;
 - near_trim: frames, doors, shutters, gutters, downpipes, sills' fronts, ridge tiles, fittings, coloured per vertex;
+- near_foliage: the leaves of the shrubs in the planters and the church's bed (`shrub`), matte, coloured per vertex;
 - near_glass: the panes (dark and glossy, net curtains lighter), coloured per vertex;
 - near_clear: clear glass you see through (the bus shelter by the chip shop), drawn see-through by the game;
 - near_streaks: faint rain streaks down from the sills (`streaks`), a factor per corner that the game multiplies the
@@ -181,6 +183,9 @@ MATS = {
     # what lies behind them (1 at their edges, nothing), drawn by the game as a multiply over the wall
     # (web/src/world/rainStreaks.ts). No light is baked into them.
     "streaks": (None, "#ffffff", 1.0, 1.0),
+    # The shrubs' leaves (`shrub`): matte, coloured per vertex, without a light layout (tools/bake/lightmap_uv.py leaves
+    # foliage out). On the trim's gloss they caught the sky and came out near white.
+    "foliage": (None, "#ffffff", 0.95, 1.0),
 }
 # The mean linear colour of each game texture: a surface's colour per vertex is its wanted colour divided by
 # this, so the textured surface comes out in the colour named in houses.json (measured on the WebP files).
@@ -209,7 +214,7 @@ def make_material(name, tex, mean, rough, nscale):
 
 for lod in ("near", "far"):
     for name, (tex, mean, rough, nscale) in MATS.items():
-        if lod == "far" and name in ("trim", "glass", "clear", "shut_trim", "shut_glass", "streaks"):
+        if lod == "far" and name in ("trim", "glass", "clear", "shut_trim", "shut_glass", "streaks", "foliage"):
             continue
         key = (lod, name)
         MAT[key] = make_material(f"{lod}_{name}", tex, mean, rough, nscale)
@@ -1276,6 +1281,7 @@ for b in SPEC["houses"]:
 
 # ---------------------------------------------------------------- fittings on the square and the street
 FITTINGS = []
+TREES = []  # the game's own trees on the square (root extras `trees`; y is the ground's, the game's to fill in)
 for fit in SPEC.get("fittings", []):
     if fit["k"] == "bollards":  # a row of n bollards from p to q
         (ax, az), (bx, bz), n = fit["p"], fit["q"], fit["n"]
@@ -1284,7 +1290,7 @@ for fit in SPEC.get("fittings", []):
         FITTINGS.append(fit)
 
 
-def bush(bx, bz, y0, r, colour, tall=1.0):
+def bush(bx, bz, y0, r, colour, tall=1.0, key=("near", "trim")):
     """A shrub or a clump of leaves: a rounded, slightly lumpy ball of points round (bx, bz) from y0 up, `tall` times
     as high as wide (the same spot always gives the same lumps)."""
     jr = random.Random(f"bush{bx:.2f},{bz:.2f}")
@@ -1296,7 +1302,47 @@ def bush(bx, bz, y0, r, colour, tall=1.0):
             pts.append((bx + rr * math.sin(th) * math.cos(a), bz + rr * math.sin(th) * math.sin(a), y0 + tall * r * (1 - math.cos(th)) * 0.95))
     pts.append((bx, bz, y0 + tall * 2 * r * 0.97))
     pts.append((bx, bz, y0))
-    solid(("near", "trim"), pts, colour)
+    solid(key, pts, colour)
+
+
+def shrub(bx, bz, y0, r, colours, tall=0.85, density=1.0):
+    """A small shrub of leaves (Yoshi's photos of 5 November: the square's planters with small evergreen shrubs; a
+    smooth ball of a few big facets read as a rock): a dark core for the shade inside, and over it some hundred small
+    leaves, each folded along its midrib and turned out from the middle, a little up, in a few colours, the lower ones
+    darker. `tall`: the height over the width; `density`: fewer or more leaves (a dried, thinner shrub). The same
+    spot always gives the same shrub."""
+    jr = random.Random(f"shrub{bx:.2f},{bz:.2f}")
+    cy = y0 + r * tall
+    bush(bx, bz, y0, r * 0.74, shade(colours[0], 0.45), tall=tall, key=("near", "foliage"))
+    n = max(45, min(260, round(density * 190 * (r / 0.35) ** 2)))
+    size = 0.08 * max(1.0, r / 0.35) ** 0.5
+    for _ in range(n):
+        u = jr.uniform(-0.35, 1.0)
+        a = jr.uniform(0, 2 * math.pi)
+        s = math.sqrt(1 - u * u)
+        rr = r * jr.uniform(0.84, 1.06)
+        c = Vector((bx + s * math.cos(a) * rr, bz + s * math.sin(a) * rr, cy + u * rr * tall))
+        if c.z < y0 + 0.03:
+            continue
+        nrm = Vector((s * math.cos(a), s * math.sin(a), u / tall + 0.35)).normalized()  # out, and a little up
+        side0 = nrm.cross(Vector((jr.uniform(-1, 1), jr.uniform(-1, 1), jr.uniform(-1, 1)))).normalized()
+        along = side0.cross(nrm).normalized()
+        L = size * jr.uniform(0.8, 1.25)
+        W = L * 0.48
+        b0, tip = c - along * (L / 2), c + along * (L / 2)
+        lft, rgt = c + side0 * (W / 2) - nrm * (W * 0.3), c - side0 * (W / 2) - nrm * (W * 0.3)
+        k = (0.62 + 0.42 * (u + 0.35) / 1.35) * jr.uniform(0.9, 1.1)
+        paint = shade(jr.choice(colours), k)
+        out = (nrm.x, nrm.y, nrm.z)
+        face(("near", "foliage"), [tuple(b0), tuple(lft), tuple(tip)], out, paint)
+        face(("near", "foliage"), [tuple(b0), tuple(tip), tuple(rgt)], out, paint)
+
+
+# Evergreen shrubs in the planters (small-leaved, as box or shrubby honeysuckle), muted greens; the bed's grey-green
+# shrubs; its dried hydrangeas in rust-browns.
+EVERGREEN = ["#3d5a2c", "#47652f", "#527037", "#3a532b"]
+GREYGREEN = ["#66735c", "#707e63", "#5d6b55"]
+DRIED = ["#7a4e33", "#8a5c3c", "#6e4530", "#94683f"]
 
 
 def grass_tuft(bx, bz, y0, r, h, colour):
@@ -1365,12 +1411,32 @@ for fit in FITTINGS:
         w, d, hp = fit.get("w", 1.2), fit.get("d", 1.2), fit.get("h", 0.55)
         ring = [(x + cu * a - su * c, z + su * a + cu * c) for a, c in ((-w / 2, -d / 2), (w / 2, -d / 2), (w / 2, d / 2), (-w / 2, d / 2))]
         solid(NR, [(px, pz, y) for px, pz in ring for y in (g - 0.1, g + hp)], "#8d8c88")
+        # The town's bake (web/public/baked/town.json) has the planters' sides near black, as if shut in, where Yoshi's
+        # photos show light grey ones. Its layout stays as it is (a new one needs a new bake), so a skin 1 cm outside
+        # them, in the trim's own light, is what shows: four walls 4 cm thick round a rim 3 cm over the old top, and
+        # dark soil inside, a little under the rim. On the soil small evergreen shrubs and an ornamental grass,
+        # straw-coloured, as in the photos of 5 November.
+        e, t_, top = 0.01, 0.04, hp + 0.03
+        for a0, a1, c0, c1 in ((-w / 2 - e, w / 2 + e, -d / 2 - e, -d / 2 - e + t_), (-w / 2 - e, w / 2 + e, d / 2 + e - t_, d / 2 + e),
+                               (-w / 2 - e, -w / 2 - e + t_, -d / 2 - e, d / 2 + e), (w / 2 + e - t_, w / 2 + e, -d / 2 - e, d / 2 + e)):
+            solid(NT, [B(a, c, y) for a in (a0, a1) for c in (c0, c1) for y in (-0.1, top)], "#8d8c88")
+        solid(NT, [B(a, c, y) for a in (-w / 2 + 0.03, w / 2 - 0.03) for c in (-d / 2 + 0.03, d / 2 - 0.03) for y in (hp - 0.02, hp + 0.012)], "#3e3328")
         rng = random.Random(f"{x},{z}")
-        sized = "h" in fit  # the first planters keep their five shrubs; the newer ones get as many as their size takes
-        for n in range(max(2, min(8, round(5 * w * d / 1.4))) if sized else 5):
-            bx, bz = x + rng.uniform(-w / 3, w / 3), z + rng.uniform(-d / 3, d / 3)
-            r = rng.uniform(0.25, 0.4) * (min(1.0, 0.4 + max(w, d) / 2.5) if sized else 1.0)
-            bush(bx, bz, g + hp - 0.05, r, rng.choice(["#4f6b3a", "#5a7642", "#47603a"]))
+        sized = "h" in fit  # the first planters keep their five plants; the newer ones get as many as their size takes
+        count = max(2, min(6, round(4 * w * d / 1.4))) if sized else 3
+        for n in range(count):
+            # Along the planter's length, evenly spaced with a little play, not in a heap.
+            t = (n + 0.5) / count - 0.5 + rng.uniform(-0.06, 0.06)
+            if d >= w:
+                a_, c_ = rng.uniform(-w / 6, w / 6), t * d * 0.8
+            else:
+                a_, c_ = t * w * 0.8, rng.uniform(-d / 6, d / 6)
+            bx, bz = x + cu * a_ - su * c_, z + su * a_ + cu * c_
+            r = rng.uniform(0.24, 0.32) * (min(1.0, 0.45 + max(w, d) / 2.5) if sized else 0.8)
+            if count >= 3 and n == count // 2:  # an ornamental grass in the middle
+                grass_tuft(bx, bz, g + hp - 0.06, r * 1.5, r * 2.8, rng.choice(["#b8a878", "#c2b282", "#a89868"]))
+            else:
+                shrub(bx, bz, g + hp - 0.08, r, EVERGREEN, tall=rng.uniform(0.8, 0.95))
         solids.append(([list(q) for q in ring], hp + 0.05))
     elif k == "hoop":  # a galvanised bicycle hoop: an arch of tube with a bar across its middle, set in the paving
         w, h, rb = fit.get("w", 0.9), fit.get("h", 0.8), 0.14
@@ -1425,17 +1491,13 @@ for fit in FITTINGS:
             ix, iz = nx / nl * 0.12, nz / nl * 0.12
             solid(NR, [(px, pz, gi + y) for px, pz in ((ax, az), (bx, bz), (ax + ix, az + iz), (bx + ix, bz + iz)) for y in (-0.05, 0.12)], "#c4c3bd")
         face(NT, [(px, pz, gi + 0.07) for px, pz in isl], (0, 0, 1), "#4d4035")
-        tube(NT, (x, z, g), (x, z, g + 3.2), 0.06, "#6e6052", seg=6)
+        # The tree itself is the game's own (root extras `trees`): a young broadleaf with its season, bare in winter, as
+        # the village's trees are; a crown of leafy lumps here read as green cubes. Here only its two stakes and the tie.
         sx, sz = -su * 0.28, cu * 0.28
         for sg in (1, -1):
             tube(NT, (x + sx * sg, z + sz * sg, g), (x + sx * sg, z + sz * sg, g + 1.7), 0.03, "#a58a62", seg=5)
         tube(NT, (x + sx, z + sz, g + 1.45), (x - sx, z - sz, g + 1.45), 0.02, "#a58a62", seg=5)
-        rng = random.Random(f"tree{x},{z}")
-        for n in range(9):  # a slim crown of leafy clumps from 2.2 to about 4.5 m
-            a, rr = rng.uniform(0, 2 * math.pi), rng.uniform(0.1, 0.5)
-            y = 2.2 + 1.8 * n / 8 + rng.uniform(-0.15, 0.15)
-            bush(x + math.cos(a) * rr, z + math.sin(a) * rr, g + y, rng.uniform(0.4, 0.62) * (1.0 - 0.3 * abs(n - 3.5) / 4.5),
-                 rng.choice(["#6f8f45", "#7d9a4c", "#8ea24f", "#9aa652"]), tall=1.05)
+        TREES.append({"x": round(x, 2), "z": round(z, 2), "h": 4.6, "r": 1.1, "k": 0})
         solids.append(([list(q) for q in isl], 0.13))
         post_block(x, z, 3.0, 0.15)
     elif k == "bedwall":  # a raised bed behind a low wall of grey stone blocks: the wall along `wall`, the bed inside `bed`
@@ -1470,7 +1532,8 @@ for fit in FITTINGS:
                 r_, c_ = rng.uniform(0.22, 0.32), rng.choice(["#b8a878", "#c2b282", "#a89868"])
                 grass_tuft(px, pz, gb + h - 0.12, r_ * 1.7, r_ * 3.2, c_)
             else:
-                bush(px, pz, gb + h - 0.15, rng.uniform(0.3, 0.48), rng.choice(["#8a5a3c", "#7a4a32", "#9a6a48", "#7d8a6e", "#6f7c62"]))
+                kind = rng.choice([DRIED, DRIED, DRIED, GREYGREEN, GREYGREEN])
+                shrub(px, pz, gb + h - 0.15, rng.uniform(0.3, 0.44), kind, tall=0.8, density=0.75 if kind is DRIED else 1.0)
             s += rng.uniform(0.7, 1.1)
         solids.append(([list(q) for q in bed], h))
     elif k == "shelter":  # a bus shelter: a light steel frame, a flat roof with a pale yellow edge, clear glass at the back and the ends
@@ -1770,6 +1833,7 @@ root["origin"] = [ORIGIN[0], ORIGIN[1]]
 root["far"] = FAR
 root["replaces"] = json.dumps(replaces)
 root["solids"] = json.dumps(solids)
+root["trees"] = json.dumps(TREES)
 tris = {"near": 0, "far": 0}
 objs = []
 for (lod, name), bm in BM.items():

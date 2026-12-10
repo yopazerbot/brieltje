@@ -143,6 +143,7 @@ const MODEL_PARTS: [RegExp, SnowLook][] = [
   [/^school_(wood|steel|plastic)_fittings$/, {}], // the playground's things, baked: the play tower, benches, goal, shelters' steel
   [/^far_(roof|brick|render)$/, {}], // the far houses round the square
   [/^near_trim$/, {}], // the near ones' sills, copings and beds of grasses
+  [/^near_foliage$/, { amount: 0.9, steep: true }], // the shrubs in the square's planters and beds
   [/^caf_slabs$/, { amount: 0.85 }], // the café's path of slabs
   [/^caf_fittings$/, {}], // its metal roofs, the terrace's tables, the posts
   [/^kouter_(roof|gravel|paving|stone)$/, {}], // the house on the Kouter, which has no bake

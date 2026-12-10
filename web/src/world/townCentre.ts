@@ -18,8 +18,8 @@ import { useStreaks } from './rainStreaks';
  * normals are kept (as bytes): the ambient occlusion on High reads them, and took the houses for fully
  * shaded without them.
  *
- * Draw calls: seven near (brick, render, roof tiles, trim, glass, the bus shelter's clear glass, drawn
- * see-through after the rest, and the rain's streaks under the sills, world/rainStreaks.ts), two more for the
+ * Draw calls: eight near (brick, render, roof tiles, trim, the shrubs' leaves, glass, the bus shelter's clear glass,
+ * drawn see-through after the rest, and the rain's streaks under the sills, world/rainStreaks.ts), two more for the
  * café's door leaves and ground-floor glass (drawn only from 60 m off, world/keet.ts), three far. Within FAR m of the
  * square (230, from the model) the full copy is drawn; beyond it a simple copy of the same volumes,
  * the windows as dark patches; beyond the village's draw distance nothing (the tiles hide it).
@@ -120,5 +120,9 @@ export async function loadTown(renderer: THREE.WebGLRenderer, ground: (x: number
     const g = Math.min(...ring.map(([x, z]) => ground(x, z)));
     return { m: 'concrete', y0: g - 0.2, y1: g + h, p: [ring], n: 'town' };
   });
+  // Its own trees (the young tree in its island by the church), drawn as the village's trees with their season
+  // (main.ts takes the models' `trees`), standing on the ground here.
+  const trees = JSON.parse((root.userData.trees as string | undefined) ?? '[]') as { x: number; z: number; h: number; r: number; k?: number }[];
+  scene.userData.trees = trees.map((t) => ({ ...t, y: ground(t.x, t.z) }));
   return scene;
 }
