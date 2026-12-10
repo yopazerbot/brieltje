@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { wind } from './wind';
+import { spruceShareGlsl } from './cardTrees';
 
 /**
  * Leaves for the tree crowns and the leafy lumps on the hedges, so they read as foliage instead of
@@ -152,9 +153,11 @@ export function leafLight(fragmentShader: string, through = 0): string {
  * `falling`: the crown loses its leaves by the date (world/wind.ts `bare`, from world/season.ts leafYear), as the leaf
  * cards do on Medium and up (world/leafCards.ts), for the smooth crowns of Low and the phones, which have no branches
  * to show. By the end of November about half the trees have lost over half their leaves (a number from the tree's
- * place); in winter every crown but about one in ten (the evergreens: holly, the odd
- * conifer) is a thin, see-through mass of grey-brown twigs: twig-sized bits laid on in the crown's own space, more of
- * them towards its middle, the sky and the trunk showing between. Nothing allocated: one hash and a few sums per pixel.
+ * place); in winter every crown but the evergreens is a thin, see-through mass of grey-brown twigs: twig-sized bits
+ * laid on in the crown's own space, more of them towards its middle, the sky and the trunk showing between. The
+ * evergreens (holly, the odd conifer: one crown in sixteen) are as many as the spruces where the Medium and up trees
+ * have them, in the Sparrenhof's wood (world/cardTrees.ts spruceShareGlsl), so that wood stays green and the broad-leaved
+ * trees round the café and along the roads go bare. Nothing allocated: one hash and a few sums per pixel.
  */
 export function leafy(material: THREE.MeshStandardMaterial, metres: number, ragged = 0.7, through = 0.45, falling = false): void {
   const holes = metres >= 2;
@@ -186,8 +189,8 @@ export function leafy(material: THREE.MeshStandardMaterial, metres: number, ragg
         vLeafBare = leafBare <= 0.62 ? bBase * leafBare : mix(bBase * 0.62, 1.0, (leafBare - 0.62) / 0.38);
         #if defined(USE_COLOR) || defined(USE_INSTANCING_COLOR)
         float bLum = dot(vColor.rgb, vec3(0.3, 0.59, 0.11));
-        if (bHash < 0.1) {
-          // About one in ten keeps its leaves all year, the dark green of holly and spruce, and never turns.
+        if (bHash < max(0.06, ${spruceShareGlsl('instanceMatrix[3].xz')})) {
+          // The evergreens keep their leaves all year, the dark green of holly and spruce, and never turn.
           vLeafBare = 0.0;
           vColor.rgb = vec3(0.045, 0.085, 0.055) * clamp(bLum / 0.14, 0.7, 1.3);
         } else {
@@ -220,10 +223,10 @@ export function leafy(material: THREE.MeshStandardMaterial, metres: number, ragg
         ${falling
           ? `if (vLeafBare > 0.0) {
           // Fallen: twig-sized bits (about 6 cm) kept, fewer towards the outline and between the clumps; the rest the
-          // sky and the trunk through it. Bare, about a third of the crown is left, grey-brown.
+          // sky and the trunk through it. Bare, about a quarter of the crown is left, grey-brown.
           float bCell = fract(sin(dot(floor(vLeafAt * 50.0), vec3(12.9898, 78.233, 37.719))) * 43758.5453);
           float bKeep = bCell * 0.65 + leafTexel.a * 0.35 - leafEdge * 0.25;
-          if (bKeep < vLeafBare * 0.62) discard;
+          if (bKeep < vLeafBare * 0.72) discard;
         }`
           : ''}`,
       );
