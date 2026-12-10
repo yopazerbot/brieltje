@@ -3,6 +3,7 @@ import CARS from '../../shared/car.json';
 import FC from '../../shared/football.json';
 import PLACES from '../../shared/places.json';
 import type { Opening, Prism, Surroundings, VillageData } from './houseData';
+import { gardenSteps, type GardenProp } from './backGardens';
 import { houseIndex } from './houseIndex';
 import { PANEL_FENCES } from './panelFences';
 import { planSteps } from './housePlan';
@@ -55,6 +56,9 @@ export function modelHouses(models: THREE.Object3D[], known: Record<string, Mode
   return { modelHouses: out, modelPaving: paving };
 }
 
+/** Development only: ?nogardens leaves the back gardens out, to compare. */
+const NO_GARDENS = !!import.meta.env?.DEV && typeof location !== 'undefined' && location.search.includes('nogardens');
+
 /** Development only: what the plots were planned from, as the page has it (tools/dev/houseSets.mjs reads it). */
 export const plotInputs: PlotInput[] = [];
 
@@ -64,9 +68,12 @@ export const plotInputs: PlotInput[] = [];
  * once for the tiles too: world/houseIndex.ts), and the models (no way comes near their outlines and open ground).
  * Worked out in slices with `between()` after each, as the village's build. Returns the covers to add to `drawn` before
  * its covers are claimed, and the front gardens' hedges, walls and fences (blocks standing above the ground: main.ts
- * also adds those to the blocks walked against); their fences' posts go into `drawn.posts`.
+ * also adds those to the blocks walked against); their fences' posts go into `drawn.posts`. Then the back gardens
+ * (world/backGardens.ts) the same way: their terraces and vegetable patches with the covers, their sheds, hedges and
+ * fences with the boundaries, their trees into the village's trees (`kept.trees`, the list the tiles draw and main.ts
+ * makes trunks of), their props handed to `gardens.props`; on a phone (`gardens.light`) the terraces and sheds only.
  */
-export async function villagePlots(kept: VillageData, drawn: Surroundings, models: THREE.Object3D[], ground: number, between: () => Promise<unknown>): Promise<Prism[]> {
+export async function villagePlots(kept: VillageData, drawn: Surroundings, models: THREE.Object3D[], ground: number, between: () => Promise<unknown>, gardens?: { light: boolean; props: (list: GardenProp[]) => void }): Promise<Prism[]> {
   const groundAt = (x: number, z: number) => ground + terrain.height(x, z);
   const index = houseIndex(drawn, groundAt);
   const villagers = (await import('../data/villagers.json')).default as unknown as { walks: number[][]; bikes: number[][]; links: number[][] };
@@ -95,7 +102,7 @@ export async function villagePlots(kept: VillageData, drawn: Surroundings, model
   const input: PlotInput = {
     prisms: [...(drawn.prisms ?? [])],
     openings: drawn.openings ?? [],
-    trees: kept.trees,
+    trees: [...kept.trees], // a copy: the back gardens add theirs to the village's list after
     dips: kept.dips ?? [],
     runs: [...streetRuns()],
     things,
@@ -132,6 +139,18 @@ export async function villagePlots(kept: VillageData, drawn: Surroundings, model
   }
   // The front gardens' mesh fences stand on posts as the data's (world/surroundings.ts draws them with the tiles).
   drawn.posts = [...(drawn.posts ?? []), ...r.value.posts]; // a copy: the village's own list stays as loaded
-  return [...r.value.covers, ...r.value.fronts];
+  if (!gardens || NO_GARDENS) return [...r.value.covers, ...r.value.fronts];
+  // Our hand-made houses among the generated ones (world/villageHouses.ts, named vh_) have back gardens as theirs.
+  const modelHomes = models.filter((m) => String(m.userData.landmark).startsWith('vh_')).map((m) => (m.userData.replaces as Ring[] | undefined) ?? []);
+  const back = gardenSteps(input, { light: gardens.light, plots: r.value, grass: kept.grass, modelHomes });
+  let g = back.next();
+  while (!g.done) {
+    await between();
+    g = back.next();
+  }
+  drawn.posts.push(...g.value.posts);
+  kept.trees.push(...g.value.trees); // the village's own list (drawn's too): drawn, walked against and on the map as the data's
+  gardens.props(g.value.props);
+  return [...r.value.covers, ...r.value.fronts, ...g.value.covers, ...g.value.blocks];
 }
 

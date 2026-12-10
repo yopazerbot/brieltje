@@ -170,6 +170,7 @@ import { chooseSoloWave, soloRecord } from './ui/soloWave';
 import { HomeStreet, withoutModelled } from './world/homeStreet';
 import { buildRoadDetail, buildRoadDetailSoon, roadPaint, withRoadDetail } from './world/roadDetail';
 import { villagePlots } from './world/villagePlots';
+import { gardenProps } from './world/gardenProps';
 import { RoadLife } from './world/roadLife';
 import { looseProps, type Mover } from './world/looseProps';
 import { RotorWash } from './world/rotorWash';
@@ -4525,6 +4526,7 @@ renderer.setAnimationLoop((now: number) => {
   roadLife.update(dt, camera.position, [...avatars.obstacles(), { x: player.x, z: player.z, r: 0.35 }, ...villagers.obstacles(), ...helis.standing()], cars.filter((c) => (driving && c === car) || !!c.driver));
   looseProps.low = phone || quality === 'low';
   looseProps.update(dt, camera);
+  gardenProps.update(camera, phone || quality === 'low');
   mapTimer += dt;
   if (mapTimer > 0.05) {
     mapTimer = 0;
@@ -4773,7 +4775,10 @@ async function buildVillage(): Promise<void> {
   kept.unfiltered = data; // the roofs look behind them in the whole village, with the houses our models stand in for (world/roofPlan.ts)
   const drawn = withRoadDetail(kept);
   const pavingPlan = planPaving(kept.prisms ?? [], between); // the church square's use, iron and weeds (world/pavingDetail.ts)
-  const plotted = await villagePlots(kept, drawn, models, house.ground, between); // paths and drives, drawn only; the front gardens' boundaries
+  // Paths and drives, drawn only; the front gardens' boundaries; the back gardens (their props: world/gardenProps.ts, not on a phone).
+  const plotted = await villagePlots(kept, drawn, models, house.ground, between, { light: phone, props: (list) => {
+    if (!phone) gardenProps.build(list, (x, z) => house.ground + terrain.height(x, z));
+  } });
   drawn.prisms?.push(...plotted);
   // One surface per spot (world/groundLayers.ts): the covers claimed, then the streets in detail built (cut under the
   // models' ground), then the covers' tiles (cut under both).
@@ -4823,6 +4828,7 @@ async function buildVillage(): Promise<void> {
   };
   // What the village adds to the scene from here on is drawn once its shaders are compiled (below).
   const before = new Set([...scene.children, ...tiles.group.children]);
+  scene.add(gardenProps.group); // compiled with what the village adds (below)
   const paving = await pavingPlan;
   if (paving) {
     usePavingPlan(paving);
