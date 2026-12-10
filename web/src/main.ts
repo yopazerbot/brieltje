@@ -113,6 +113,7 @@ import { FarTrees, patchFarLand, setArea as setFarArea } from './world/farLand';
 import { patchMeadowLook } from './world/meadowLook';
 import { woodDetail } from './world/forestFloor';
 import { modelRelief, modelTint } from './world/modelTints';
+import { churchBrick } from './world/churchBrick';
 import { wearLonePatches, weatherYards } from './world/yards';
 import { detailModelPaving, detailPaving, pavingMeshes, planPaving, usePavingPlan } from './world/pavingDetail';
 import { Undergrowth } from './world/undergrowth';
@@ -4994,6 +4995,7 @@ function startCountryside(): Promise<void> {
 async function loadChurch(): Promise<THREE.Object3D> {
   const root = (await new GLTFLoader().loadAsync('/models/church.glb')).scene;
   gameTextures(root);
+  churchBrick(root); // the tower a shade darker, a shade per brick (world/churchBrick.ts)
   // The slates are dark blue-grey in every photo; in the game's bright sun the model's own texture came out pale.
   const slates = new Set<THREE.MeshStandardMaterial>();
   root.traverse((o) => {

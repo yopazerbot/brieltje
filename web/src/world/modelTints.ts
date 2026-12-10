@@ -6,9 +6,14 @@
  * - school_yard (tools/school.py): the playground's concrete was the terrace's slabs at #e3e1db, near white in the
  *   sun (about 85% brightness on the screen on a sunny day). Sunlit concrete reads at about two thirds, with its
  *   joints and aggregate showing.
+ * - church_brick (tools/church.py): the church's brick came out a dark maroon. On Yoshi's photos of 5 November it is
+ *   a lighter, warmer orange-brown (sunlit about 165/140/118, in shade 86/73/67 on the tower). The square's side of the
+ *   church faces away from the game's fixed sun, so it is compared in shade: about twice as light and less purple.
+ *   The tower a shade darker and the bricks' own variation: world/churchBrick.ts.
  */
 const TINTS: Record<string, [from: string, to: string]> = {
   school_yard: ['#e3e1db', '#a19e97'],
+  church_brick: ['#905d4c', '#bc9478'],
 };
 
 /** The tint a model's material `name` is drawn with, given the tint its extras name. */
