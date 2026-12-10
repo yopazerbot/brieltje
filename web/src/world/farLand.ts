@@ -475,9 +475,8 @@ function toWorld(x: number, y: number): [number, number] {
   return [Math.cos(TURN) * u + Math.sin(TURN) * v, -Math.sin(TURN) * u + Math.cos(TURN) * v];
 }
 
-/** The kinds of tree in the far tree lines. */
+/** The kinds of tree in the far tree lines (a broad-leaved one bare by the date: treeCards). */
 const BROAD = 0;
-const BARE = 1;
 const CONIFER = 2;
 const POPLAR = 3;
 
@@ -493,12 +492,15 @@ const SHEET_NORMAL = '/textures/far_trees_normal.webp';
 /**
  * The far tree lines as pictures (impostors, as big games draw trees far off): one upright picture of a tree for every
  * crown in the rows, the woods' edges and the farmsteads' rings, and some inside the woods. Every tree has its kind
- * (at the end of November most broad crowns have turned and a quarter are bare; a wood's edge has its spruces here and
- * there, a farmstead the odd conifer, one hedgerow in eight is a row of poplars), its height, its picture (a row keeps
- * to a colour, as one farm's trees or one wood's edge turn alike) and is mirrored or not.
+ * (a wood's edge has its spruces here and there, a farmstead the odd conifer, one hedgerow in eight is a row of
+ * poplars), its height and is mirrored or not. A broad-leaved tree has three pictures, its green one, its autumn one
+ * (a row keeps to a colour, as one farm's trees or one wood's edge turn alike) and its bare one, and a number of its
+ * own (`pick` w, 0 to 1) that says when it turns and when it stands bare: the vertex shader picks the picture by the
+ * date (FarTrees). A spruce's w is 2 (never bare); a poplar's is 4 plus its number (its picture tinted by the date).
  *
  * Each tree is a square of four corners with the tree's foot at `centre` (its picture's bottom middle), `corner` (x
- * from -0.5 to 0.5, y from 0 up to 1) and `size` (its width and height, metres); the vertex shader turns it to the eye.
+ * from -0.5 to 0.5, y from 0 up to 1) and `size` (its width and height, metres); `uv` is the place in its picture's
+ * cell (the shader adds the cell's corner).
  */
 function treeCards(rows: TreeRow[]): THREE.BufferGeometry {
   const centre: number[] = [];
@@ -506,42 +508,50 @@ function treeCards(rows: TreeRow[]): THREE.BufferGeometry {
   const size: number[] = [];
   const uv: number[] = [];
   const col: number[] = [];
+  const pick: number[] = [];
   const index: number[] = [];
+  // The layout's numbers as the rows have always stood (the pictures were picked once, at the end of November's
+  // numbers), and a stream of their own for each tree's green and bare pictures and the day it turns.
   let seed = 5309;
   const rand = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-  // By the date (world/season.ts leafYear, through world/wind.ts): before the crowns turn only the green and olive
-  // pictures; from November more of the crowns bare, nearly all of them in the winter. The pictures are of the end of
-  // November (tools/far_trees.py), so spring's fresh green is the summer's.
-  const green = wind.autumn.value < 0.5;
-  const bare = wind.bare.value;
-  const pickBroad = (): number => {
-    const r = rand();
-    if (green) return CELLS.broad[r < 0.55 ? 0 : 1];
-    return CELLS.broad[r < 0.18 ? 0 : r < 0.32 ? 1 : r < 0.52 ? 2 : r < 0.66 ? 3 : r < 0.75 ? 4 : r < 0.84 ? 5 : r < 0.92 ? 6 : 7];
-  };
+  let seed2 = 7919;
+  const rand2 = () => ((seed2 = (seed2 * 16807) % 2147483647) / 2147483647);
+  const pickGreen = (): number => CELLS.broad[rand2() < 0.55 ? 0 : 1];
+  const pickAutumn = (r: number): number =>
+    CELLS.broad[r < 0.18 ? 0 : r < 0.32 ? 1 : r < 0.52 ? 2 : r < 0.66 ? 3 : r < 0.75 ? 4 : r < 0.84 ? 5 : r < 0.92 ? 6 : 7];
+  // At the end of November three in ten broad crowns stand bare (the same trees then as the shader's: `own` below 0.3).
+  const NOVEMBER_BARE = 0.3;
   for (const row of rows) {
     // Each row's own run of colour, most of its broad crowns that picture or the next one.
-    const rowCell = pickBroad();
+    const rowAutumn = pickAutumn(rand());
+    const rowGreen = pickGreen();
     const poplars = !row.closed && !row.inner && rand() < 0.12;
     const wood = (row.closed && row.tall >= 15) || !!row.inner;
     for (const c of row.crowns) {
       if (!row.closed && !row.inner && rand() < 0.08) continue; // a gap in the row
       let kind: number;
+      let own = 0; // when it turns and stands bare, 0 to 1 (the earliest bare first)
+      let novemberBare = false;
       if (poplars) kind = POPLAR;
       else {
         const r = rand();
         const conifer = wood ? 0.14 : row.closed ? 0.08 : 0.02;
-        const bareTop = bare <= 0.62 ? conifer + (0.3 - conifer) * (bare / 0.62) : 0.3 + 0.55 * ((bare - 0.62) / 0.38);
-        kind = r < conifer ? CONIFER : r < bareTop ? BARE : BROAD;
+        kind = r < conifer ? CONIFER : BROAD;
+        novemberBare = kind === BROAD && r < NOVEMBER_BARE;
+        own = novemberBare ? ((r - conifer) / (NOVEMBER_BARE - conifer)) * NOVEMBER_BARE : r;
       }
       const tall = row.tall * (kind === POPLAR ? 1.55 : kind === CONIFER ? 1.1 : 1) * (rand() < 0.2 ? 0.5 + rand() * 0.3 : 0.75 + rand() * 0.45);
-      const cells = kind === BARE ? CELLS.bare : kind === CONIFER ? CELLS.conifer : kind === POPLAR ? CELLS.poplar : null;
-      const cell = cells ? cells[Math.floor(rand() * cells.length)] : rand() < 0.65 ? rowCell : pickBroad();
+      const cells = kind === CONIFER ? CELLS.conifer : kind === POPLAR ? CELLS.poplar : novemberBare ? CELLS.bare : null;
+      const first = cells ? cells[Math.floor(rand() * cells.length)] : rand() < 0.65 ? rowAutumn : pickAutumn(rand());
+      const leafy = kind === CONIFER || kind === POPLAR;
+      const green = leafy ? first : rand2() < 0.65 ? rowGreen : pickGreen();
+      const autumn = leafy || !novemberBare ? first : rand2() < 0.65 ? rowAutumn : pickAutumn(rand2());
+      const bare = leafy ? first : novemberBare ? first : CELLS.bare[Math.floor(rand2() * CELLS.bare.length)];
+      if (kind === POPLAR) own = rand2();
+      const w0 = kind === CONIFER ? 2 : kind === POPLAR ? 4 + own : own;
       // The picture is a square as tall as the tree; a broad crown's width a little over its height (an oak in a field).
-      const w = kind === BROAD ? tall * (1.05 + rand() * 0.2) : tall;
+      const w = kind === BROAD && !novemberBare ? tall * (1.05 + rand() * 0.2) : tall;
       const [x, z] = toWorld(c.x, c.y);
-      const cu = cell % GRID;
-      const cv = GRID - 1 - Math.floor(cell / GRID); // the sheet's top row is the texture's top (v up)
       const flip = rand() < 0.5;
       const k = 0.85 + rand() * 0.3;
       const base = centre.length / 3;
@@ -550,8 +560,9 @@ function treeCards(rows: TreeRow[]): THREE.BufferGeometry {
         corner.push(sx, sy);
         size.push(w, tall);
         const u = flip ? 0.5 - sx : sx + 0.5;
-        uv.push((cu + u) / GRID, (cv + Math.max(0, sy)) / GRID);
+        uv.push(u / GRID, Math.max(0, sy) / GRID);
         col.push(k, k, k);
+        pick.push(green, autumn, bare, w0);
       }
       index.push(base, base + 1, base + 2, base, base + 2, base + 3);
     }
@@ -562,6 +573,7 @@ function treeCards(rows: TreeRow[]): THREE.BufferGeometry {
   geometry.setAttribute('size', new THREE.Float32BufferAttribute(size, 2));
   geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   geometry.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  geometry.setAttribute('pick', new THREE.Float32BufferAttribute(pick, 4));
   geometry.setIndex(index);
   return geometry;
 }
@@ -589,14 +601,45 @@ export class FarTrees {
     const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, alphaTest: 0.4 });
     this.material = material;
     material.onBeforeCompile = (shader) => {
-      Object.assign(shader.uniforms, farLandUniforms, { ftTerrain: { value: terrainMap }, ftBox: { value: terrainBox } });
+      Object.assign(shader.uniforms, farLandUniforms, { ftTerrain: { value: terrainMap }, ftBox: { value: terrainBox }, ftAutumn: wind.autumn, ftLeafBare: wind.bare });
       shader.vertexShader = shader.vertexShader
         .replace('#include <common>', `#include <common>
 uniform sampler2D ftTerrain;
 uniform vec4 ftBox;
 attribute vec2 corner;
 attribute vec2 size;
+attribute vec4 pick;
+uniform float ftAutumn;
+uniform float ftLeafBare;
+varying float vFtPoplar;
+varying float vFtTurn;
+varying float vFtBare;
 ${FAR_LAND_GLSL}`)
+        // The picture by the date (world/season.ts leafYear, through world/wind.ts): each broad-leaved tree turns from
+        // its green picture to its autumn one by its own number as the crowns turn (late September to the end of
+        // October), and stands bare (its bare picture) by the same number as the leaves fall: three in ten by the end
+        // of November, all but the odd oak with its dead leaves in the winter. The leaves come back green. A spruce
+        // keeps its picture; a poplar's is tinted (below). Read live, so the pictures follow a date set later.
+        .replace(
+          '#include <uv_vertex>',
+          `#include <uv_vertex>
+          {
+            float ftOwn = fract(pick.w);
+            bool ftConifer = pick.w > 1.5 && pick.w < 3.0;
+            float ftBareTop = ftLeafBare <= 0.62 ? 0.3 * ftLeafBare / 0.62 : 0.3 + 0.67 * (ftLeafBare - 0.62) / 0.38;
+            vFtTurn = step(fract(ftOwn * 91.7 + 0.37), ftAutumn - 0.001);
+            vFtBare = !ftConifer && ftOwn < ftBareTop ? 1.0 : 0.0;
+            vFtPoplar = pick.w > 3.0 ? 1.0 : 0.0;
+            float ftCellIndex = vFtBare > 0.5 ? pick.z : vFtTurn > 0.5 ? pick.y : pick.x;
+            vec2 ftCell = vec2(mod(ftCellIndex, ${GRID.toFixed(1)}), ${(GRID - 1).toFixed(1)} - floor(ftCellIndex / ${GRID.toFixed(1)})) / ${GRID.toFixed(1)};
+            #ifdef USE_MAP
+            vMapUv += ftCell;
+            #endif
+            #ifdef USE_NORMALMAP
+            vNormalMapUv += ftCell;
+            #endif
+          }`,
+        )
         // The tree's foot in the world, and the way to the eye along the ground: the picture faces it, its normal too.
         .replace(
           '#include <beginnormal_vertex>',
@@ -616,6 +659,20 @@ ${FAR_LAND_GLSL}`)
           transformed.y += texture2D(ftTerrain, clamp((ftFoot.xz - ftBox.xy) / ftBox.zw, 0.0, 1.0)).r;`,
         );
       shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', '#include <common>\nvarying float vFtPoplar;\nvarying float vFtTurn;\nvarying float vFtBare;')
+        // The poplars' pictures are of the end of November, yellow: green before they turn; bare, grey-brown and
+        // thinned to their twigs (a hash per texel of the picture, so it keeps to the tree).
+        .replace(
+          '#include <map_fragment>',
+          `#include <map_fragment>
+          #ifdef USE_MAP
+          if (vFtPoplar > 0.5) {
+            float ftLum = dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11));
+            diffuseColor.rgb = vFtBare > 0.5 ? ftLum * vec3(1.08, 0.96, 0.86) : mix(ftLum * vec3(0.72, 1.16, 0.48), diffuseColor.rgb, vFtTurn);
+            if (vFtBare > 0.5 && fract(sin(dot(floor(vMapUv * 1024.0), vec2(12.9898, 78.233))) * 43758.5453) > 0.42) discard;
+          }
+          #endif`,
+        )
         // A crown is a mass of leaves, most in the shade of others: the sun and the sky reach a part of it only (its
         // own shade is in the picture), so a wood's edge facing a low sun isn't paler than the fields before it; and
         // leaves scatter the sky's sheen.
