@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import type { GardenProp, PropKind } from './backGardens';
+import type { GardenProp, GardenShed, PropKind } from './backGardens';
 import { snowy } from './snowCover';
 
 /**
@@ -9,6 +9,10 @@ import { snowy } from './snowCover';
  * per vertex, plain and a little weathered (understated, not toy-like). The gardens' props of each square of CHUNK metres
  * are one mesh (one draw call, culled as a whole), with the greenhouses' glass one more; drawn within DRAW metres, on
  * Medium and up only (a phone never builds them: world/villagePlots.ts `light`). They are not walked against.
+ *
+ * The sheds too, on every preset: boards or ribbed sheets on a darker backing (each board a quad of its own shade, the
+ * gaps between them dark), a pent or low gable roof of felt or corrugated sheets with its overhang, a framed door (two on
+ * some) and on some a small window. On a phone (`plain`) the same shed without the boards, the laps and the ribs.
  */
 
 /** The squares the props are merged in (m), and how far they are drawn (m). */
@@ -120,9 +124,240 @@ function shape(kind: PropKind): [THREE.BufferGeometry, THREE.BufferGeometry | nu
   return [mergeGeometries(parts), glass.length ? mergeGeometries(glass) : null];
 }
 
+
+/** The sheds' stains and paints, by GardenShed.colour: timber (brown, grey-green, black, natural), metal. */
+const STAIN = ['#6a4b34', '#5c6655', '#2e2c2a', '#a5845e'];
+const PAINT = ['#6f7a6b', '#4d5154', '#b8b2a2', '#5d6b5c'];
+const FELT = '#2f2f31';
+const SHEETS = ['#7b7e80', '#44503f', '#3b3d40', '#6e3b32'];
+
+/** Triangles with a colour per vertex, collected as plain arrays. */
+class Mesher {
+  pos: number[] = [];
+  nor: number[] = [];
+  col: number[] = [];
+  /** A quad a, b, c, e (counter-clockwise seen from outside) facing `n`. */
+  quad(a: V3, b: V3, c: V3, e: V3, n: V3, color: THREE.Color): void {
+    for (const v of [a, b, c, a, c, e]) {
+      this.pos.push(...v);
+      this.nor.push(...n);
+      this.col.push(Math.round(color.r * 255), Math.round(color.g * 255), Math.round(color.b * 255));
+    }
+  }
+  /** A box between two corners, its six sides. */
+  box(x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, color: THREE.Color): void {
+    this.quad([x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1], [0, 0, 1], color);
+    this.quad([x1, y0, z0], [x0, y0, z0], [x0, y1, z0], [x1, y1, z0], [0, 0, -1], color);
+    this.quad([x1, y0, z1], [x1, y0, z0], [x1, y1, z0], [x1, y1, z1], [1, 0, 0], color);
+    this.quad([x0, y0, z0], [x0, y0, z1], [x0, y1, z1], [x0, y1, z0], [-1, 0, 0], color);
+    this.quad([x0, y1, z1], [x1, y1, z1], [x1, y1, z0], [x0, y1, z0], [0, 1, 0], color);
+  }
+  geometry(): THREE.BufferGeometry {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3));
+    g.setAttribute('normal', new THREE.Float32BufferAttribute(this.nor, 3));
+    g.setAttribute('color', new THREE.BufferAttribute(new Uint8Array(this.col), 3, true));
+    return g;
+  }
+}
+
+/** A number in [0, 1) from two, the same every time (a board's shade). */
+const jitter = (a: number, b: number) => {
+  const v = Math.sin(a * 127.1 + b * 311.7) * 43758.5453;
+  return v - Math.floor(v);
+};
+
+/** A shed, its foot's middle at the origin, its front (the door's side) +z. */
+function shedShape(s: GardenShed, plain: boolean): THREE.BufferGeometry {
+  const m = new Mesher();
+  const [hw, hd] = [s.w / 2, s.d / 2];
+  const pent = s.roof === 'pent';
+  // The walls' top along each side, at t across it (x on the front and back, z on the sides).
+  const top = (side: number, t: number) =>
+    pent ? (side === 0 ? s.eave + s.rise : side === 1 ? s.eave : s.eave + (s.rise * (t + hd)) / s.d) : side <= 1 ? s.eave + s.rise * (1 - Math.abs(t) / hw) : s.eave;
+  // The four sides: front, back, right, left; the point at (t, y) a little `out` of each, and its normal.
+  const sides: { n: V3; span: number; at: (t: number, y: number, out: number) => V3 }[] = [
+    { n: [0, 0, 1], span: hw, at: (t, y, o) => [t, y, hd + o] },
+    { n: [0, 0, -1], span: hw, at: (t, y, o) => [-t, y, -hd - o] },
+    { n: [1, 0, 0], span: hd, at: (t, y, o) => [hw + o, y, -t] },
+    { n: [-1, 0, 0], span: hd, at: (t, y, o) => [-hw - o, y, t] },
+  ];
+  // The back and the right run t the other way round; their tops by the t of the front's and the left's.
+  const topOf = (i: number, t: number) => top(i, i === 1 || i === 2 ? -t : t);
+  const timber = s.walls !== 'metal';
+  const base = new THREE.Color(timber ? STAIN[s.colour] : PAINT[s.colour]);
+  const dark = base.clone().multiplyScalar(0.45);
+  const shade = (k: number) => base.clone().multiplyScalar(0.86 + 0.24 * k);
+  const foot = -0.2;
+  const from = s.walls === 'brick' ? s.eave - 0.02 : foot; // brick to the eave: timber above (a pent's sides, a gable's ends)
+  sides.forEach((side, i) => {
+    // The backing, in strips with a break at the middle (a gable's apex).
+    const cuts = [-side.span, ...(i <= 1 && !pent ? [0] : []), side.span];
+    for (let k = 0; k + 1 < cuts.length; k++) {
+      const [t0, t1] = [cuts[k], cuts[k + 1]];
+      const [y0, y1] = [topOf(i, t0), topOf(i, t1)];
+      if (Math.max(y0, y1) <= from + 0.01) continue;
+      m.quad(side.at(t0, from, 0), side.at(t1, from, 0), side.at(t1, Math.max(from, y1), 0), side.at(t0, Math.max(from, y0), 0), side.n, plain ? base : dark);
+    }
+    if (plain) return;
+    if (s.boards === 'up' || !timber) {
+      // Boards (or the sheets' ribs) up and down, each its own shade, a dark gap between them.
+      const width = timber ? 0.145 : 0.1;
+      const gap = timber ? 0.012 : 0;
+      for (let t = -side.span; t < side.span - 0.02; t += width) {
+        const [t0, t1] = [t + gap / 2, Math.min(side.span, t + width) - gap / 2];
+        const [y0, y1] = [topOf(i, t0), topOf(i, t1)];
+        if (Math.max(y0, y1) <= from + 0.01) continue;
+        const k = timber ? jitter(t * 7 + i, s.x + s.z) : Math.round((t + side.span) / width) % 2;
+        const out = timber ? 0.015 : 0.008 + 0.012 * k;
+        m.quad(side.at(t0, from, out), side.at(t1, from, out), side.at(t1, Math.max(from, y1), out), side.at(t0, Math.max(from, y0), out), side.n, timber ? shade(k) : base.clone().multiplyScalar(0.9 + 0.14 * k));
+      }
+    } else {
+      // Boards across, each lapping the one below (a lighter top edge), cut along the top.
+      for (let y = from; y < s.eave + s.rise; y += 0.15) {
+        const k = jitter(y * 13 + i, s.x - s.z);
+        const [ya, yb] = [y + 0.01, y + 0.15];
+        // Cut at the top's line: in each half (the top is straight in each), from where it crosses the board's foot and
+        // head, so none reaches past a gable's or a pent's edge.
+        for (const [h0, h1] of [[-side.span, 0], [0, side.span]]) {
+          const [y0, y1] = [topOf(i, h0), topOf(i, h1)];
+          const ts = [h0, h1];
+          for (const y of [ya, yb]) if ((y0 - y) * (y1 - y) < 0) ts.push(h0 + ((y - y0) / (y1 - y0)) * (h1 - h0));
+          ts.sort((p, q) => p - q);
+          const head = (t: number) => Math.min(yb, y0 + ((t - h0) / (h1 - h0)) * (y1 - y0));
+          for (let j = 0; j + 1 < ts.length; j++) {
+            const [p, q] = [ts[j], ts[j + 1]];
+            if (q - p < 1e-4 || head((p + q) / 2) <= ya + 1e-4) continue;
+            m.quad(side.at(p, ya, 0.015), side.at(q, ya, 0.015), side.at(q, Math.max(ya, head(q)), 0.015), side.at(p, Math.max(ya, head(p)), 0.015), side.n, shade(k));
+          }
+        }
+      }
+    }
+  });
+  // The corner posts of a timber shed, a little lighter.
+  if (timber && !plain) {
+    const post = base.clone().multiplyScalar(1.12);
+    for (const [x, z] of [[-hw, -hd], [hw, -hd], [hw, hd], [-hw, hd]]) {
+      m.box(x - 0.04, foot, z - 0.04, x + 0.04, Math.min(top(0, x), top(1, x), top(2, z), top(3, z)) - 0.02, z + 0.04, post);
+    }
+  }
+
+  // The roof: a slab 6 cm thick, out 15 cm all round.
+  const over = 0.15;
+  const thick = 0.06;
+  const sheetColour = new THREE.Color(s.sheet === 'felt' ? FELT : SHEETS[s.colour]);
+  const under = sheetColour.clone().multiplyScalar(0.6);
+  /** One plane of roof from its high edge (hx, hy, hz) down to its low edge, `across` along x or z. */
+  const plane = (lo: V3, hi: V3, half: number, alongX: boolean) => {
+    // lo and hi: the middles of the low and the high edge; half: half its length along the edge.
+    const e: V3 = alongX ? [half, 0, 0] : [0, 0, half];
+    const add = (p: V3, q: V3, f = 1): V3 => [p[0] + q[0] * f, p[1] + q[1] * f, p[2] + q[2] * f];
+    const down: V3 = [lo[0] - hi[0], lo[1] - hi[1], lo[2] - hi[2]];
+    const len = Math.hypot(...down);
+    const nUp: V3 = alongX ? [0, Math.abs(down[2]) / len, (-down[1] * Math.sign(down[2])) / len] : [(-down[1] * Math.sign(down[0])) / len, Math.abs(down[0]) / len, 0];
+    const lift = (p: V3, f: number): V3 => add(p, nUp, f);
+    const [a, b, c, d] = [add(lo, e, -1), add(lo, e), add(hi, e), add(hi, e, -1)];
+    // Ordered counter-clockwise from above.
+    const up = (p: V3[]) => {
+      const cross = (p[1][0] - p[0][0]) * (p[2][2] - p[0][2]) - (p[1][2] - p[0][2]) * (p[2][0] - p[0][0]);
+      return cross > 0 ? [p[0], p[3], p[2], p[1]] : p;
+    };
+    const [p0, p1, p2, p3] = up([a, b, c, d]);
+    m.quad(lift(p0, thick), lift(p1, thick), lift(p2, thick), lift(p3, thick), nUp, sheetColour);
+    m.quad(p3, p2, p1, p0, [-nUp[0], -nUp[1], -nUp[2]], under);
+    // Its edges (the fascia).
+    const ring = [p0, p1, p2, p3];
+    for (let k = 0; k < 4; k++) {
+      const [q0, q1] = [ring[k], ring[(k + 1) % 4]];
+      const out: V3 = [q1[2] - q0[2], 0, -(q1[0] - q0[0])];
+      const l = Math.hypot(out[0], out[2]) || 1;
+      m.quad(q0, q1, lift(q1, thick), lift(q0, thick), [-out[0] / l, 0, -out[2] / l], under);
+    }
+    if (plain) return;
+    if (s.sheet === 'felt') {
+      // The felt's rolls lap across the slope about every 0.9 m: a lighter line.
+      const lap = sheetColour.clone().multiplyScalar(1.35);
+      for (let f = 0.9; f < len - 0.1; f += 0.9) {
+        const g = f / len;
+        const q = add(hi, down, g);
+        const strip = (o: number): V3 => add(lift(q, thick + 0.004), down, o / len);
+        const [s0, s1] = [strip(0), strip(0.04)];
+        const pts = up([add(s1, e, -1), add(s1, e), add(s0, e), add(s0, e, -1)]);
+        m.quad(pts[0], pts[1], pts[2], pts[3], nUp, lap);
+      }
+    } else {
+      // The sheets' ribs down the slope, every 15 cm.
+      const rib = sheetColour.clone().multiplyScalar(1.25);
+      const across: V3 = alongX ? [1, 0, 0] : [0, 0, 1];
+      for (let t = -half + 0.05; t < half - 0.03; t += 0.15) {
+        const h0 = lift(add(hi, across, t), thick + 0.012);
+        const l0 = lift(add(lo, across, t), thick + 0.012);
+        const pts = up([l0, add(l0, across, 0.04), add(h0, across, 0.04), h0]);
+        m.quad(pts[0], pts[1], pts[2], pts[3], nUp, rib);
+      }
+    }
+  };
+  if (pent) {
+    const slope = s.rise / s.d;
+    plane([0, s.eave - slope * over, -hd - over], [0, s.eave + s.rise + slope * over, hd + over], hw + over, true);
+  } else {
+    const slope = s.rise / hw;
+    for (const side of [-1, 1]) plane([side * (hw + over), s.eave - slope * over, 0], [0, s.eave + s.rise, 0], hd + over, false);
+  }
+
+  // The door (two on some): a framed panel, darker, in the front; a ledged and braced one on a timber shed.
+  const doorW = s.doors === 2 ? 1.5 : 0.82;
+  const doorH = Math.min(1.85, s.eave - 0.12);
+  const x0 = s.doorAt - doorW / 2;
+  const x1 = s.doorAt + doorW / 2;
+  const z = hd + (plain ? 0.01 : 0.022);
+  const panel = timber ? base.clone().multiplyScalar(0.72) : base.clone().multiplyScalar(0.8);
+  const frame = timber ? base.clone().multiplyScalar(1.25) : new THREE.Color(ALU);
+  m.quad([x0, -0.02, z], [x1, -0.02, z], [x1, doorH, z], [x0, doorH, z], [0, 0, 1], plain ? dark : panel);
+  if (!plain) {
+    m.box(x0 - 0.06, -0.02, hd, x0, doorH + 0.06, z + 0.03, frame);
+    m.box(x1, -0.02, hd, x1 + 0.06, doorH + 0.06, z + 0.03, frame);
+    m.box(x0, doorH, hd, x1, doorH + 0.06, z + 0.03, frame);
+    if (s.doors === 2) m.box(s.doorAt - 0.01, 0, z, s.doorAt + 0.01, doorH, z + 0.012, dark);
+    if (timber) {
+      // Ledges top and bottom, a brace between them, on each leaf.
+      for (const [l0, l1] of s.doors === 2 ? [[x0, s.doorAt], [s.doorAt, x1]] : [[x0, x1]]) {
+        m.box(l0 + 0.04, 0.22, z, l1 - 0.04, 0.33, z + 0.025, frame);
+        m.box(l0 + 0.04, doorH - 0.36, z, l1 - 0.04, doorH - 0.25, z + 0.025, frame);
+        const g = bar([l0 + 0.1, 0.33, z + 0.012], [l1 - 0.1, doorH - 0.36, z + 0.012], 0.09, '#000');
+        const p = g.attributes.position;
+        for (let k = 0; k < p.count; k++) {
+          m.pos.push(p.getX(k), p.getY(k), p.getZ(k));
+          m.nor.push(g.attributes.normal.getX(k), g.attributes.normal.getY(k), g.attributes.normal.getZ(k));
+          m.col.push(Math.round(frame.r * 255), Math.round(frame.g * 255), Math.round(frame.b * 255));
+        }
+        g.dispose();
+      }
+    }
+    // A handle.
+    const hx = s.doors === 2 ? s.doorAt + 0.1 : s.doorAt + (s.doorAt > 0 ? -1 : 1) * (doorW / 2 - 0.1);
+    m.box(hx - 0.02, 1.0, z + 0.02, hx + 0.02, 1.12, z + 0.06, new THREE.Color('#1d1d1f'));
+  }
+  // A small window in a side, its frame and its dark glass.
+  if (s.window) {
+    const x = hw + (plain ? 0.01 : 0.03);
+    const [y0, y1, z0, z1] = [1.2, 1.7, -0.35, 0.35];
+    m.quad([x, y0, z1], [x, y0, z0], [x, y1, z0], [x, y1, z1], [1, 0, 0], new THREE.Color('#202830'));
+    if (!plain) {
+      const white = new THREE.Color('#d9d6cc');
+      m.box(hw, y0 - 0.05, z0 - 0.05, x + 0.02, y0, z1 + 0.05, white);
+      m.box(hw, y1, z0 - 0.05, x + 0.02, y1 + 0.05, z1 + 0.05, white);
+      m.box(hw, y0, z0 - 0.05, x + 0.02, y1, z0, white);
+      m.box(hw, y0, z1, x + 0.02, y1, z1 + 0.05, white);
+      m.box(hw, y0, -0.015, x + 0.015, y1, 0.015, white);
+    }
+  }
+  return m.geometry();
+}
+
 export class GardenProps {
   readonly group = new THREE.Group();
-  private chunks: { mesh: THREE.Object3D; at: THREE.Vector3 }[] = [];
+  private chunks: { mesh: THREE.Object3D; at: THREE.Vector3; props: boolean }[] = [];
 
   constructor() {
     this.group.name = 'gardenProps';
@@ -164,18 +399,50 @@ export class GardenProps {
         holder.add(g);
       }
       centre.y = mesh.geometry.boundingSphere?.center.y ?? 0;
-      this.chunks.push({ mesh: holder, at: centre });
+      this.chunks.push({ mesh: holder, at: centre, props: true });
       this.group.add(holder);
     }
     for (const s of shapes.values()) for (const g of s) g?.dispose();
   }
 
-  /** Each square drawn within DRAW metres of the camera; none on Low (`low`). */
+  /**
+   * Builds the sheds (once), on every preset: one mesh per square of CHUNK metres. `plain` (a phone): without the boards,
+   * the laps, the ribs and the door's frame.
+   */
+  buildSheds(sheds: GardenShed[], groundAt: (x: number, z: number) => number, plain: boolean): void {
+    if (!sheds.length) return;
+    const cells = new Map<string, GardenShed[]>();
+    for (const s of sheds) {
+      const k = `${Math.floor(s.x / CHUNK)}|${Math.floor(s.z / CHUNK)}`;
+      const c = cells.get(k);
+      if (c) c.push(s);
+      else cells.set(k, [s]);
+    }
+    const material = snowy(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 }));
+    const m = new THREE.Matrix4();
+    for (const list of cells.values()) {
+      const parts: THREE.BufferGeometry[] = [];
+      const centre = new THREE.Vector3();
+      for (const s of list) {
+        // On the lowest corner's ground: the backing reaches 20 cm under it.
+        const y = Math.min(...[-1, 1].flatMap((a) => [-1, 1].map((b) => groundAt(s.x + (a * s.w) / 2, s.z + (b * s.d) / 2))), groundAt(s.x, s.z) + 0.1);
+        parts.push(shedShape(s, plain).applyMatrix4(m.makeRotationY(s.yaw).setPosition(s.x, y, s.z)));
+        centre.x += s.x / list.length;
+        centre.z += s.z / list.length;
+      }
+      const mesh = new THREE.Mesh(mergeGeometries(parts), material);
+      for (const g of parts) g.dispose();
+      mesh.castShadow = mesh.receiveShadow = true;
+      centre.y = mesh.geometry.boundingSphere?.center.y ?? 0;
+      this.chunks.push({ mesh, at: centre, props: false });
+      this.group.add(mesh);
+    }
+  }
+
+  /** Each square drawn within DRAW metres of the camera; on Low (`low`) the sheds only. */
   update(camera: THREE.Camera, low: boolean): void {
-    this.group.visible = !low;
-    if (low) return;
     const c = camera.position;
-    for (const { mesh, at } of this.chunks) mesh.visible = Math.hypot(at.x - c.x, at.z - c.z) < DRAW + CHUNK * 0.71;
+    for (const { mesh, at, props } of this.chunks) mesh.visible = !(low && props) && Math.hypot(at.x - c.x, at.z - c.z) < DRAW + CHUNK * 0.71;
   }
 }
 

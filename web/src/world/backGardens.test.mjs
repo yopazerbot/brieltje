@@ -180,8 +180,25 @@ test('a phone gets the terraces and the sheds only', () => {
   assert.equal(light.props.length, 0);
   assert.equal(light.posts.length, 0);
   assert.ok(light.covers.every((p) => /^(pave_light|pave_warm|concrete|gravel)$/.test(p.m)), 'only terraces');
-  assert.ok(light.blocks.every((p) => /^(cladding|alu|nb_roof|nb_brown|nb_red)$/.test(p.m)), 'only sheds');
-  assert.ok(light.blocks.length > 50);
+  assert.ok(light.blocks.every((p) => /^(nb_brown|nb_red)$/.test(p.m)), "only the brick sheds' walls");
+  assert.ok(light.sheds.length > 50);
+});
+
+test('sheds as sheds: 2.3 m along the front or more, an eave about 2 m, a roof, a door in the front, a block to walk against', () => {
+  assert.equal(gardens.sheds.length, items.filter((i) => i.what === 'shed').length);
+  for (const s of gardens.sheds) {
+    const at = `the shed at ${s.x}, ${s.z}`;
+    assert.ok(s.w >= 2.3 && s.w <= 3 && s.d >= 2 && s.d <= s.w, `${at}: ${s.w} x ${s.d}`);
+    assert.ok(s.eave >= 1.85 && s.eave <= 2 && s.rise >= 0.2 && s.rise < 0.8, `${at}: eave ${s.eave}, rise ${s.rise}`);
+    assert.ok(Math.abs(s.doorAt) + (s.doors === 2 ? 0.75 : 0.41) < s.w / 2 - 0.05, `${at}: its door past its corner`);
+    assert.ok(s.solid.y1 >= s.eave + s.rise && s.solid.d !== undefined, `${at}: its block`);
+    // The block is the shed's own footprint.
+    const [mx, mz] = middle(s.solid.p[0]);
+    assert.ok(Math.hypot(mx - s.x, mz - s.z) < 0.01, `${at}: its block elsewhere`);
+  }
+  const share = (f) => gardens.sheds.filter(f).length / gardens.sheds.length;
+  assert.ok(share((s) => s.roof === 'gable') > 0.2 && share((s) => s.roof === 'pent') > 0.3, 'pent and gable roofs both');
+  assert.ok(share((s) => s.walls === 'timber') > 0.5 && share((s) => s.window) > 0.1 && share((s) => s.doors === 2) > 0.05);
 });
 
 // Given a file from tools/dev/houseSets.mjs, the page's own input as well.

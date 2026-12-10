@@ -3,7 +3,7 @@ import CARS from '../../shared/car.json';
 import FC from '../../shared/football.json';
 import PLACES from '../../shared/places.json';
 import type { Opening, Prism, Surroundings, VillageData } from './houseData';
-import { gardenSteps, type GardenProp } from './backGardens';
+import { gardenSteps, type GardenProp, type GardenShed } from './backGardens';
 import { houseIndex } from './houseIndex';
 import { PANEL_FENCES } from './panelFences';
 import { planSteps } from './housePlan';
@@ -73,7 +73,7 @@ export const plotInputs: PlotInput[] = [];
  * fences with the boundaries, their trees into the village's trees (`kept.trees`, the list the tiles draw and main.ts
  * makes trunks of), their props handed to `gardens.props`; on a phone (`gardens.light`) the terraces and sheds only.
  */
-export async function villagePlots(kept: VillageData, drawn: Surroundings, models: THREE.Object3D[], ground: number, between: () => Promise<unknown>, gardens?: { light: boolean; props: (list: GardenProp[]) => void }): Promise<Prism[]> {
+export async function villagePlots(kept: VillageData, drawn: Surroundings, models: THREE.Object3D[], ground: number, between: () => Promise<unknown>, gardens?: { light: boolean; props: (list: GardenProp[], sheds: GardenShed[]) => void }): Promise<Prism[]> {
   const groundAt = (x: number, z: number) => ground + terrain.height(x, z);
   const index = houseIndex(drawn, groundAt);
   const villagers = (await import('../data/villagers.json')).default as unknown as { walks: number[][]; bikes: number[][]; links: number[][] };
@@ -150,7 +150,7 @@ export async function villagePlots(kept: VillageData, drawn: Surroundings, model
   }
   drawn.posts.push(...g.value.posts);
   kept.trees.push(...g.value.trees); // the village's own list (drawn's too): drawn, walked against and on the map as the data's
-  gardens.props(g.value.props);
+  gardens.props(g.value.props, g.value.sheds);
   return [...r.value.covers, ...r.value.fronts, ...g.value.covers, ...g.value.blocks];
 }
 

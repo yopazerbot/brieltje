@@ -4775,9 +4775,11 @@ async function buildVillage(): Promise<void> {
   kept.unfiltered = data; // the roofs look behind them in the whole village, with the houses our models stand in for (world/roofPlan.ts)
   const drawn = withRoadDetail(kept);
   const pavingPlan = planPaving(kept.prisms ?? [], between); // the church square's use, iron and weeds (world/pavingDetail.ts)
-  // Paths and drives, drawn only; the front gardens' boundaries; the back gardens (their props: world/gardenProps.ts, not on a phone).
-  const plotted = await villagePlots(kept, drawn, models, house.ground, between, { light: phone, props: (list) => {
+  // Paths and drives, drawn only; the front gardens' boundaries; the back gardens (their sheds and props: world/gardenProps.ts; no props on a phone).
+  const plotted = await villagePlots(kept, drawn, models, house.ground, between, { light: phone, props: (list, sheds) => {
     if (!phone) gardenProps.build(list, (x, z) => house.ground + terrain.height(x, z));
+    gardenProps.buildSheds(sheds, (x, z) => house.ground + terrain.height(x, z), phone);
+    world.addPrisms(sheds.map((s) => s.solid)); // walked against
   } });
   drawn.prisms?.push(...plotted);
   // One surface per spot (world/groundLayers.ts): the covers claimed, then the streets in detail built (cut under the

@@ -21,11 +21,11 @@ import { HOMES } from '../../shared/homes.mjs';
  * models, the landmarks, the private homes, the places the server plays on its own grid (as the front gardens:
  * frontClear) or the villagers' ways; nothing on a drive, the data's paving, a tree or a pond.
  *
- * Everything but the props is as the data's: terraces and vegetable patches are ground covers, sheds, hedges and fences
- * blocks on the relief (drawn by the village's tiles in materials the game already loads, walked against on the page
- * only, as the front gardens' boundaries); the trees are tree spots for the village's own trees. The props (washing
- * lines, trampolines, swings, greenhouses, compost bins) are drawn by world/gardenProps.ts. `light` (a phone): the
- * terraces and the sheds only.
+ * Terraces and vegetable patches are ground covers as the data's, hedges and fences blocks on the relief (drawn by the
+ * village's tiles in materials the game already loads, walked against on the page only, as the front gardens'
+ * boundaries); the trees are tree spots for the village's own trees. The sheds (each with a block walked against) and the
+ * props (washing lines, trampolines, swings, greenhouses, compost bins) are drawn by world/gardenProps.ts. `light` (a
+ * phone): the terraces and the sheds only.
  */
 
 /** The deepest garden furnished (m); one open further is a paddock or a meadow, left as it is. */
@@ -98,11 +98,42 @@ export interface Garden {
   width: number;
   items: { what: string; ring: [number, number][] }[];
 }
+/**
+ * A shed, drawn by world/gardenProps.ts: its foot's middle, turned by `yaw` (its front, the door's side, toward the house
+ * is its +z), `w` across and `d` deep (m). A pent roof falls from `eave` + `rise` at the front to `eave` at the back; a
+ * low gable rises from `eave` to `eave` + `rise` along its middle, front to back.
+ */
+export interface GardenShed {
+  x: number;
+  z: number;
+  yaw: number;
+  w: number;
+  d: number;
+  eave: number;
+  rise: number;
+  roof: 'pent' | 'gable';
+  /** Felt (dark, its rolls' laps across the slope) or corrugated sheets (ribs down the slope) */
+  sheet: 'felt' | 'corrugated';
+  /** Timber boards, metal sheets, or brick to the eave (world/backGardens.ts gives the brick as a block of the house's) */
+  walls: 'timber' | 'metal' | 'brick';
+  /** The boards run up and down or across */
+  boards: 'up' | 'across';
+  /** The stain or the paint, by number (world/gardenProps.ts) */
+  colour: number;
+  /** One door or two, its middle across the front (m from the middle) */
+  doors: 1 | 2;
+  doorAt: number;
+  /** A small window in a side */
+  window: boolean;
+  /** Its walls and roof as one block, walked against only */
+  solid: Prism;
+}
 export interface BackGardens {
   /** Terraces and vegetable patches: ground covers as the data's */
   covers: Prism[];
-  /** Sheds, hedges and fences: blocks on the relief, as the data's */
+  /** Hedges, fences and the brick sheds' walls: blocks on the relief, as the data's */
   blocks: Prism[];
+  sheds: GardenShed[];
   /** The mesh fences' posts: x, z, height, as the data's */
   posts: [number, number, number][];
   trees: GardenTree[];
@@ -351,7 +382,7 @@ export function* gardenSteps(input: PlotInput, options: GardenOptions = {}, slic
     return stable(Math.round(x * 10) / 10, Math.round(z * 10) / 10, 211);
   };
 
-  const out: BackGardens = { covers: [], blocks: [], posts: [], trees: [], props: [], gardens: [] };
+  const out: BackGardens = { covers: [], blocks: [], sheds: [], posts: [], trees: [], props: [], gardens: [] };
   const cover = (m: string, ring: Pt[]): Prism => ({ m, y0: -0.15, y1: -0.075, d: 8, p: [clockwise(ring)] });
   const block = (m: string, y0: number, y1: number, ring: Pt[]): Prism => ({ m, y0, y1, d: 8, p: [clockwise(ring)] });
   const put = (p: Prism) => {
@@ -532,26 +563,37 @@ export function* gardenSteps(input: PlotInput, options: GardenOptions = {}, slic
 
     // The shed at the far end, in a corner, its door toward the house; none where the data has one there already.
     if (!hasShed && depth >= 9 && width >= 3.6 && h(211) < SHED) {
-      const sw = Math.min(width - 1.5, 1.8 + 1.2 * h(212));
-      const sd = 1.8 + 0.8 * h(213);
-      const wall = +(2 + 0.3 * h(214)).toFixed(2);
+      // 2.4 to 3 m along its front (the door's side), 2 to 2.8 m deep, never deeper than wide; the eave about 2 m.
+      const sw = Math.min(width - 1.3, 2.4 + 0.6 * h(212));
+      const sd = Math.min(sw, 2 + 0.8 * h(213));
+      const tries: [number, number][] = h(216) < 0.5 ? [[a0 + 0.65, a0 + 0.65 + sw], [a1 - 0.65 - sw, a1 - 0.65]] : [[a1 - 0.65 - sw, a1 - 0.65], [a0 + 0.65, a0 + 0.65 + sw]];
       const back = depth - 0.5 - 0.4 * h(215);
-      const tries: [number, number][] = h(216) < 0.5 ? [[a0 + 0.75, a0 + 0.75 + sw], [a1 - 0.75 - sw, a1 - 0.75]] : [[a1 - 0.75 - sw, a1 - 0.75], [a0 + 0.75, a0 + 0.75 + sw]];
-      for (const [b0, b1] of tries) {
+      for (const [b0, b1] of sw >= 2.3 ? tries : []) {
         const r = rect(back - sd, back, b0, b1);
         if (!clear(rect(back - sd - 0.3, back + 0.2, b0 - 0.2, b1 + 0.2), 0.1, true) || treeNear((r[0][0] + r[2][0]) / 2, (r[0][1] + r[2][1]) / 2, 2.2)) continue;
         const kind = h(217);
-        const walls = kind < 0.6 ? 'cladding' : kind < 0.85 ? 'alu' : h(218) < 0.5 ? 'nb_brown' : 'nb_red';
-        const p = block(walls, -0.1, wall, r);
-        if (isBrick(walls)) p.hk = key; // its brick looks as the house's walls (world/houseKeys.ts Houses.keyOf)
-        put(p);
-        // A felt roof a hand over the walls, its edge a little out all round.
-        put(block('nb_roof', wall, +(wall + 0.1).toFixed(2), rect(back - sd - 0.1, back + 0.1, b0 - 0.1, b1 + 0.1)));
-        // Its door on the side toward the house: a dark painted one on a timber or brick shed.
-        if (walls !== 'alu') {
-          const mid = (b0 + b1) / 2 + (sw - 1) * (h(219) - 0.5) * 0.6;
-          put(block('alu', -0.05, 1.85, rect(back - sd - 0.03, back - sd, mid - 0.42, mid + 0.42)));
+        const walls = kind < 0.65 ? 'timber' : kind < 0.85 ? 'metal' : 'brick';
+        const roof = walls === 'metal' || h(220) < 0.35 ? 'gable' : 'pent';
+        const eave = +(roof === 'pent' ? 1.85 + 0.12 * h(214) : 1.85 + 0.15 * h(214)).toFixed(2);
+        // A pent falls about 0.25 m over its depth; a low gable rises about 20 degrees.
+        const rise = +(roof === 'pent' ? 0.2 + 0.12 * h(231) : (sw / 2) * (0.3 + 0.15 * h(231))).toFixed(2);
+        const doors = walls !== 'brick' && sw >= 2.4 && h(232) < 0.35 ? 2 : 1;
+        const room = sw / 2 - (doors === 2 ? 0.85 : 0.55);
+        const doorAt = +(walls === 'metal' || doors === 2 ? 0 : room * (2 * h(219) - 1) * 0.8).toFixed(2);
+        const [mx, mz] = at(back - sd / 2, (b0 + b1) / 2);
+        const solid = block('shed', -0.1, +(eave + rise + 0.1).toFixed(2), r);
+        if (walls === 'brick') {
+          // Its brick looks as the house's walls (world/houseKeys.ts Houses.keyOf); its timber ends and roof are drawn.
+          const p = block(h(218) < 0.5 ? 'nb_brown' : 'nb_red', -0.1, eave, r);
+          p.hk = key;
+          out.blocks.push(p);
         }
+        out.sheds.push({
+          x: round(mx), z: round(mz), yaw: round(Math.atan2(-u[0], -u[1])), w: round(sw), d: round(sd), eave, rise, roof,
+          sheet: walls === 'metal' || h(233) < 0.4 ? 'corrugated' : 'felt', walls, boards: walls === 'timber' && h(234) < 0.4 ? 'across' : 'up',
+          colour: Math.floor(h(235) * 4), doors, doorAt, window: walls === 'timber' && h(236) < 0.4, solid,
+        });
+        standing.add(r, 0, 'shed');
         shed = r;
         shedSpan = [b0, b1];
         garden.items.push({ what: 'shed', ring: r });
