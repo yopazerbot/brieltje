@@ -14,6 +14,7 @@ import WebSocket from '../../web/node_modules/ws/wrapper.mjs';
 import { localOnly, options } from './cdp.mjs';
 import { FIELDS } from '../../web/shared/flagFields.mjs';
 import { ASSAULT } from '../../web/shared/assaultFields.mjs';
+import { RESULTS_MS } from '../../web/server/awards.mjs';
 
 const o = options({ api: 'http://localhost:8431' });
 localOnly(o.api); // it logs in as the admin and starts games: a throwaway server on this computer only
@@ -271,8 +272,8 @@ ok('the end: blue wins with the only capture, on every page', end?.phase === 'do
 const board = (await call('GET', '/api/host', null, adminCookie)).data?.board;
 const winners = board?.players?.filter((p) => names.includes(p.name) && p.points >= 4).map((p) => p.name).sort();
 ok('the host\'s scoreboard: three points more for blue\'s players', JSON.stringify(winners) === JSON.stringify(blue.map((c) => c.name).sort()), JSON.stringify(board?.players));
-await sleep(11_000);
-ok('after the result the game is gone and the sniper back in everyone\'s hands', lastMode(b1)?.kind === 'free' && !!b1.of('weapons').at(-1)?.list.includes('sniper'));
+await sleep(RESULTS_MS + 1500); // a team game's results moment (server/awards.mjs)
+ok('after the result the game is gone and the sniper back in everyone\'s hands', lastMode(b1)?.kind === 'free' && !!b1.of('weapons').at(-1)?.list.includes('sniper'), JSON.stringify({ kind: lastMode(b1)?.kind, phase: lastMode(b1)?.phase, weapons: b1.of('weapons').at(-1)?.list }));
 
 for (const c of [admin, ...Object.values(players)]) c.ws.close();
 await act({ op: 'teams', count: 0 });

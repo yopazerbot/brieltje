@@ -191,9 +191,12 @@ ok('the host swaps the sides', sw.r.ok && lastMode(b1)?.flag?.swapped === true, 
 ok('every page told: the swap event', [...names.filter((n) => n !== r2.name), 'admin'].every((n) => (n === 'admin' ? admin : players[n]).of('flag').some((m) => m.ev === 'swapped')));
 ok('both flags home, the score carries on', lastMode(b1)?.flag?.flags.blue.at === 'home' && lastMode(b1)?.flag?.flags.red.at === 'home' && JSON.stringify(lastMode(b1)?.score) === JSON.stringify(before));
 for (const n of names.filter((x) => x !== r2.name)) {
-  const [sx, sz] = baseOf(FIELDS.compact, team(n), true).stand;
+  // At the other base: among its start places (12 to 24 m behind the stand, shared/flagFields.mjs), far from its own.
+  const there = baseOf(FIELDS.compact, team(n), true), own = baseOf(FIELDS.compact, team(n), false);
   const at = players[n].at;
-  ok(`${n} (${team(n)}) at the other base now`, !!at && Math.hypot(at.x - sx, at.z - sz) < 25, at ? `${at.x}, ${at.z}` : 'none');
+  const near = at ? Math.min(...there.spawns.map(([x, z]) => Math.hypot(at.x - x, at.z - z))) : Infinity;
+  const fromOwn = at ? Math.hypot(at.x - own.stand[0], at.z - own.stand[1]) : 0;
+  ok(`${n} (${team(n)}) at the other base now`, near < 12 && fromOwn > 100, at ? `${at.x}, ${at.z}, ${near.toFixed(1)} m from a start place` : 'none');
 }
 const again = await act({ op: 'swap' });
 ok('a second swap within 10 s is refused', again.r.status === 400 && again.data?.code === 'tooFast', JSON.stringify(again.data));
