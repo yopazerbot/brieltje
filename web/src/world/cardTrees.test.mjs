@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cardCrown, cardTrunk, columnConifer, COLUMN_HEIGHT, crownFit, HEIGHT, Kind, KINDS, TRUNKS, treeKind, VARIANTS } from './cardTrees.ts';
+import { CAFE_WOOD, cardCrown, cardTrunk, columnConifer, COLUMN_HEIGHT, crownFit, HEIGHT, Kind, KINDS, TRUNKS, treeKind, VARIANTS } from './cardTrees.ts';
 
 const finite = (g, name) => [...g.getAttribute(name).array].every(Number.isFinite);
 
@@ -57,15 +57,19 @@ test('trunks are small and finite', () => {
   }
 });
 
-test('kinds: the Sparrenhof wood is mostly spruce, other woods mostly broad-leaved, and the same tree is always the same kind', () => {
+test('kinds: the Sparrenhof wood is mostly spruce but round the café, other woods mostly broad-leaved, and the same tree is always the same kind', () => {
   const count = (spots, wood) => {
     const n = new Array(KINDS).fill(0);
     for (const t of spots) n[treeKind(t, wood)]++;
     return n;
   };
-  const near = Array.from({ length: 400 }, (_, i) => ({ x: 600 + (i % 20) * 3.1, z: 930 + Math.floor(i / 20) * 2.9, h: 25, r: 4 }));
+  const near = Array.from({ length: 400 }, (_, i) => ({ x: 760 + (i % 20) * 3.1, z: 1040 + Math.floor(i / 20) * 2.9, h: 25, r: 4 }));
   const spruce = count(near, true);
-  assert.ok(spruce[Kind.Spruce] > 300, `spruces round the Sparrenhof: ${spruce}`);
+  assert.ok(spruce[Kind.Spruce] > 300, `spruces in the Sparrenhof's wood: ${spruce}`);
+  // Right round the café the wood is broad-leaved, as Yoshi's photos show: about 70 % broad, 15 % birch, 15 % spruce.
+  const cafe = Array.from({ length: 400 }, (_, i) => ({ x: CAFE_WOOD[0] - 31 + (i % 20) * 3.1, z: CAFE_WOOD[1] - 29 + Math.floor(i / 20) * 2.9, h: 25, r: 4 }));
+  const round = count(cafe, true);
+  assert.ok(round[Kind.Broad] > 240 && round[Kind.Birch] > 30 && round[Kind.Spruce] > 30 && round[Kind.Spruce] < 100, `round the café: ${round}`);
   const other = Array.from({ length: 400 }, (_, i) => ({ x: -200 + (i % 20) * 3.1, z: 100 + Math.floor(i / 20) * 2.9, h: 22, r: 4 }));
   const mixed = count(other, true);
   assert.ok(mixed[Kind.Broad] > 200 && mixed[Kind.Spruce] < 60, `other woods: ${mixed}`);

@@ -1,4 +1,4 @@
-import { SPRUCE_WOOD } from './cardTrees';
+import { spruceShareGlsl } from './cardTrees';
 
 /**
  * The woods' floor at the end of November, in the fields' shader (world/fields.ts, the woods' kind): what lies on it
@@ -6,7 +6,8 @@ import { SPRUCE_WOOD } from './cardTrees';
  *
  * From afar, leaf litter in drifts of a few metres and patches of tens to hundreds (drier and lighter, damper and
  * darker), moss in cushions, lighter and warmer under the broad-leaved trees (beech, oak, birch) than the red-brown
- * needles under the spruces of the Sparrenhof's wood (world/cardTrees.ts SPRUCE_WOOD, where the trees are spruces).
+ * needles under the spruces of the Sparrenhof's wood (world/cardTrees.ts spruceShareGlsl: spruces, but for the
+ * broad-leaved trees right round the café).
  * Every read of the noise tile (world/groundNoise.ts) is turned its own way and at a scale the others never meet, so
  * nothing repeats on a grid seen from the air.
  *
@@ -28,8 +29,6 @@ import { SPRUCE_WOOD } from './cardTrees';
 
 /** Leaves, twigs and sun flecks near by: 1 on Medium and up, 0 on Low and phones (main.ts applyQuality). */
 export const woodDetail = { value: 1 };
-
-const [SX, SZ, SR] = SPRUCE_WOOD;
 
 /** Before main: the uniforms and the leaves' functions. */
 export const FOREST_COMMON = /* glsl */ `
@@ -86,7 +85,7 @@ export const FOREST_FLOOR = /* glsl */ `
           float fC = texture2D(fieldNoise, mat2(0.276, -0.961, 0.961, 0.276) * fP / 26.0 + 0.57).r;
           float fM = texture2D(fieldNoise, mat2(0.848, 0.53, -0.53, 0.848) * fP / 173.0 + 0.19).r;
           // Under the spruces (most of the trees there are, world/cardTrees.ts treeKind).
-          float conifer = 0.86 * smoothstep(${(SR + 10).toFixed(1)}, ${(SR - 40).toFixed(1)}, distance(fP, vec2(${SX.toFixed(1)}, ${SZ.toFixed(1)})));
+          float conifer = ${spruceShareGlsl('fP')};
           vec3 litter = mix(mix(vec3(0.105, 0.068, 0.042), vec3(0.15, 0.1, 0.062), fB), mix(vec3(0.078, 0.05, 0.034), vec3(0.11, 0.07, 0.045), fB), conifer);
           // Damp old drifts, and over tens to hundreds of metres drier and damper ground.
           float fTone = mix(1.0, 0.55, smoothstep(0.58, 0.9, fA) * 0.75) * (0.8 + 0.4 * fM);

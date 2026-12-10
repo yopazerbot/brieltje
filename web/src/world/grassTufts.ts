@@ -5,7 +5,7 @@ import { wind } from './wind';
 import { reflectionSkips } from './reflections';
 import { WASH_GLSL, washUniforms } from './washShader';
 import type { GroundShadeUniforms } from './undergrowth';
-import { SPRUCE_WOOD } from './cardTrees';
+import { spruceShareGlsl } from './cardTrees';
 import { grassWinter } from './groundShade';
 
 /** How much the low sun shines through the blades from behind (the material's backlight); 0 for none. */
@@ -486,7 +486,7 @@ ${blades ? `          // A rough plot (world/fields.ts: half green, no crop decl
           // On the woods' floor, which has its litter of its own (world/forestFloor.ts): the freshest leaves on it,
           // fewer, in its colours, and few under the spruces.
           float gtWood = step(0.5, gtCovered) * step(0.75, gtOver.b);
-          float gtSpruce = 0.86 * smoothstep(${(SPRUCE_WOOD[2] + 10).toFixed(1)}, ${(SPRUCE_WOOD[2] - 40).toFixed(1)}, distance(gtRoot, vec2(${SPRUCE_WOOD[0].toFixed(1)}, ${SPRUCE_WOOD[1].toFixed(1)})));
+          float gtSpruce = ${spruceShareGlsl('gtRoot')};
           gtGather = mix(gtGather, 0.4 * (1.0 - 0.85 * gtSpruce), gtWood);
           float gtShow = gtInside * step(gtPlace.w, gtGather) * smoothstep(gtReach, gtReach * 0.75, gtFar) * (1.0 - smoothstep(0.05, 0.3, gtSnow));
           float gtSize = (0.05 + 0.04 * gtMake.x) * gtShow;

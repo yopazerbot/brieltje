@@ -19,7 +19,8 @@ import * as THREE from 'three';
  * As the leaves fall, cards of bare twigs (a second atlas) take over the crown's outline, so a winter tree is a
  * fine haze of twigs round bowed, tapering limbs rather than a few sticks.
  *
- * Where each kind grows (`treeKind`): in the wood round the Sparrenhof spruces with the odd birch; in the
+ * Where each kind grows (`treeKind`): in the wood round the Sparrenhof spruces with the odd birch, but for oaks and
+ * beeches with a few birches and spruces right round the café (Yoshi's photos); in the
  * other woods mostly broad-leaved trees with birches, poplars and a few spruces; along the roads and fields
  * the tall trees are partly poplars; in the gardens the small trees are partly fruit trees. All from the
  * tree's place, so everyone sees the same tree.
@@ -668,13 +669,40 @@ export function spotHash(x: number, z: number, n: number): number {
 
 /** The Sparrenhof's wood: within this many metres of the café its trees are spruces. */
 export const SPRUCE_WOOD: [number, number, number] = [638, 942, 320];
+/**
+ * Except right round the café, where Yoshi's photos (5 Nov 2026) show tall oaks and beeches with a few dark conifers:
+ * within this many metres of the café's middle the wood is broad-leaved (BROAD_SHARE), fading into the spruces over
+ * the last 40 m or so.
+ */
+export const CAFE_WOOD: [number, number, number] = [668, 957, 100];
+/** The spruces' share of the trees there: in the Sparrenhof's wood and in the broad-leaved part round the café. */
+const SPRUCE_SHARE = 0.86;
+const CAFE_SPRUCE_SHARE = 0.15;
+
+/** How far into the broad-leaved part round the café (x, z) is: 1 inside, 0 outside, a fade between. */
+function cafeWood(x: number, z: number): number {
+  return THREE.MathUtils.smoothstep(CAFE_WOOD[2] + 15 - Math.hypot(x - CAFE_WOOD[0], z - CAFE_WOOD[1]), 0, 40);
+}
+
+/**
+ * The share of spruces among a wood's trees at a point, as GLSL (`p` a vec2 of x and z): for the woods' floor and the
+ * light under the crowns (world/forestFloor.ts, groundShade.ts, duskShade.ts, grassTufts.ts), matching treeKind.
+ */
+export function spruceShareGlsl(p: string): string {
+  const f = (v: number) => v.toFixed(1);
+  const wood = `smoothstep(${f(SPRUCE_WOOD[2] + 10)}, ${f(SPRUCE_WOOD[2] - 40)}, distance(${p}, vec2(${f(SPRUCE_WOOD[0])}, ${f(SPRUCE_WOOD[1])})))`;
+  const cafe = `smoothstep(0.0, 40.0, ${f(CAFE_WOOD[2] + 15)} - distance(${p}, vec2(${f(CAFE_WOOD[0])}, ${f(CAFE_WOOD[1])})))`;
+  return `(${wood} * mix(${SPRUCE_SHARE.toFixed(2)}, ${CAFE_SPRUCE_SHARE.toFixed(2)}, ${cafe}))`;
+}
 
 /** Which kind a tree is: `wood` if it stands in a wood of the open data. */
 export function treeKind(t: TreeSpot, wood: boolean): Kind {
   if (t.k !== undefined && t.k >= 0 && t.k < KINDS) return t.k as Kind;
   const roll = spotHash(t.x, t.z, 11);
   if (wood && Math.hypot(t.x - SPRUCE_WOOD[0], t.z - SPRUCE_WOOD[1]) < SPRUCE_WOOD[2]) {
-    return roll < 0.86 ? Kind.Spruce : roll < 0.95 ? Kind.Birch : Kind.Broad;
+    // Round the café about 70 % broad-leaved, 15 % birch, 15 % spruce; the rest of the wood spruces with the odd birch.
+    if (spotHash(t.x, t.z, 13) < cafeWood(t.x, t.z)) return roll < 0.7 ? Kind.Broad : roll < 0.85 ? Kind.Birch : Kind.Spruce;
+    return roll < SPRUCE_SHARE ? Kind.Spruce : roll < 0.95 ? Kind.Birch : Kind.Broad;
   }
   if (wood) return roll < 0.68 ? Kind.Broad : roll < 0.82 ? Kind.Birch : roll < 0.92 ? Kind.Poplar : Kind.Spruce;
   if (t.h >= 16) return roll < 0.3 ? Kind.Poplar : Kind.Broad;

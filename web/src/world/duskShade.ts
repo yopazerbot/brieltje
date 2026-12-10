@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { terrain, terrainTexture } from './terrain';
 import { blockMaterial, surfaceMaterial } from './houseMeshes';
-import { SPRUCE_WOOD } from './cardTrees';
+import { spruceShareGlsl } from './cardTrees';
 
 /**
  * The ground's sun shadow at dusk (world/groundShade.ts). The ground's bake holds the noon sun's shadow of every
@@ -82,7 +82,6 @@ uniform float ground;
 uniform sampler2D terrainMap;
 uniform vec3 terrainArea;
 uniform vec2 terrainSize;
-const vec3 SPRUCE_WOOD = vec3(${SPRUCE_WOOD.map((v) => v.toFixed(1)).join(', ')});
 
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float noise(vec2 p) {
@@ -95,7 +94,7 @@ float terrainAt(vec2 xz) {
 }
 float crownLight(vec3 occ) {
   if (occ.y - ground - terrainAt(occ.xz) < 3.5) return 0.0;
-  float spruce = 0.86 * smoothstep(SPRUCE_WOOD.z + 10.0, SPRUCE_WOOD.z - 40.0, distance(occ.xz, SPRUCE_WOOD.xy));
+  float spruce = ${spruceShareGlsl('occ.xz')};
   float gap = noise(occ.xz / 3.1) * 0.6 + noise(occ.xz / 1.3 + 7.0) * 0.4;
   return clamp(mix(0.42, 0.1, spruce) * (0.45 + 1.1 * gap), 0.0, 1.0);
 }`;

@@ -7,7 +7,7 @@ import { snowOn } from './snowCover';
 import { wetOn } from './wetGround';
 import { compileDrawn, compileQuad } from './warmShaders';
 import { groundNoise } from './groundNoise';
-import { SPRUCE_WOOD } from './cardTrees';
+import { spruceShareGlsl } from './cardTrees';
 import { DuskShade, FLAT } from './duskShade';
 import { wallSun } from './wallSun';
 
@@ -80,7 +80,6 @@ uniform vec2 terrainSize; // its number of points along x and z
 uniform float sunTap; // metres between the sun's taps
 uniform vec3 sunDir; // towards the sun
 uniform float sunRange; // metres from the sun image's nearest depth to its furthest
-const vec3 SPRUCE_WOOD = vec3(${SPRUCE_WOOD.map((v) => v.toFixed(1)).join(', ')});
 varying vec2 vUv;
 
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -118,19 +117,19 @@ float solidAt(vec2 xz) {
  * underside, not a hedge) and well above whatever stands solid there (a wall, a roof, which let nothing through).
  * At the end of November the broad-leaved crowns are half bare: about two fifths of the sun gets through them, more
  * where their branches leave gaps of a few metres and less where they close; a spruce's needles let through a tenth.
- * The Sparrenhof's wood is spruces (world/cardTrees.ts SPRUCE_WOOD).
+ * The Sparrenhof's wood is spruces, but for the broad-leaved trees right round the café (world/cardTrees.ts spruceShareGlsl).
  */
 float crownLight(vec3 occ) {
   float high = occ.y - ground - terrainAt(occ.xz);
   if (high < 3.5 || high < solidAt(occ.xz) + 1.0) return 0.0;
-  float spruce = 0.86 * smoothstep(SPRUCE_WOOD.z + 10.0, SPRUCE_WOOD.z - 40.0, distance(occ.xz, SPRUCE_WOOD.xy));
+  float spruce = ${spruceShareGlsl('occ.xz')};
   float gap = noise(occ.xz / 3.1) * 0.6 + noise(occ.xz / 1.3 + 7.0) * 0.4;
   return clamp(mix(0.42, 0.1, spruce) * (0.45 + 1.1 * gap), 0.0, 1.0);
 }
 /** The same for the sky: how much of it shows through what stands \`high\` metres over the ground at \`at\`, if a crown. */
 float crownSky(vec2 at, float high) {
   if (high < 3.5 || high < solidAt(at) + 1.0) return 0.0;
-  return mix(0.5, 0.22, 0.86 * smoothstep(SPRUCE_WOOD.z + 10.0, SPRUCE_WOOD.z - 40.0, distance(at, SPRUCE_WOOD.xy)));
+  return mix(0.5, 0.22, ${spruceShareGlsl('at')});
 }
 void main() {
   vec2 xz = area.xy + (vUv * 2.0 - 1.0) * area.z;
