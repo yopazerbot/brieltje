@@ -6,7 +6,8 @@ import { homeAt } from '../../shared/homes.mjs';
  * Curtains behind the windows of a home that is locked for this player (world/homeLocks.ts). Its
  * inside is private and isn't on this page, so through the glass there was an empty white box.
  * Now each of its panes has a drawn curtain just behind it, on the home's side: pale linen in
- * soft folds. It shows nothing of the home, and reads as a house whose curtains are closed.
+ * soft folds, net curtains, a roller blind pulled down or a heavy curtain, each window its own
+ * (coveringOf). It shows nothing of the home, and reads as a house whose curtains are closed.
  *
  * They are taken down when the home opens: then the real inside is there to see. One material,
  * one picture drawn in code, a flat piece per pane. The pieces behind a home's still panes are
@@ -15,49 +16,85 @@ import { homeAt } from '../../shared/homes.mjs';
  */
 
 let cloth: THREE.MeshStandardMaterial | null = null;
-/** Linen in folds, drawn once: light and shade in upright bands of uneven width, a hem at the foot, a fine weave over it. */
+/** The coverings, one band of the picture each (from the bottom): linen, nets, a roller blind, a heavy curtain. */
+const KINDS = 4;
+/**
+ * The coverings drawn once, in four bands one above the other: linen in folds (light and shade in upright bands of
+ * uneven width), net curtains (fine gathers, the dark room just showing between them), a roller blind pulled nearly all
+ * the way down (smooth, its bar near the foot, a dim strip under it) and a heavy curtain in deep folds; a fine weave over all and a darker hem.
+ * The picture is grey: each pane's colour comes per corner. The same size as the one picture of linen it replaces.
+ */
 function clothMaterial(): THREE.MeshStandardMaterial {
   if (cloth) return cloth;
   const W = 256;
   const H = 256;
+  const B = H / KINDS;
   const c = document.createElement('canvas');
   c.width = W;
   c.height = H;
   const g = c.getContext('2d')!;
-  const row = g.createImageData(W, 1);
+  const img = g.createImageData(W, H);
   let seed = 0x2f6e2b1;
   const rnd = () => {
     seed = (seed * 1664525 + 1013904223) | 0;
     return (seed >>> 0) / 4294967296;
   };
-  // The folds: a few waves of different widths added up, so no two folds are alike; it repeats across the picture.
+  // Folds: a few waves of different widths added up, so no two folds are alike; it repeats across the picture.
   const waves = [[5, 0.5], [9, 0.3], [14, 0.2]].map(([n, a]) => ({ n, a, p: rnd() * Math.PI * 2 }));
-  for (let x = 0; x < W; x++) {
+  const folds = (x: number, deep: number) => {
     let v = 0;
     for (const w of waves) v += w.a * Math.sin((x / W) * Math.PI * 2 * w.n + w.p);
-    const light = 0.78 + 0.2 * v; // 0.58 in a fold's shade to 0.98 on its ridge
-    row.data[x * 4] = 232 * light;
-    row.data[x * 4 + 1] = 226 * light;
-    row.data[x * 4 + 2] = 214 * light;
-    row.data[x * 4 + 3] = 255;
+    return 0.78 + deep * v;
+  };
+  for (let y = 0; y < H; y++) {
+    const kind = KINDS - 1 - Math.floor(y / B); // band 0 at the bottom (texture coordinates count up)
+    const t = 1 - ((y % B) + 0.5) / B; // 0 at the band's foot, 1 at its top
+    for (let x = 0; x < W; x++) {
+      let light: number;
+      if (kind === 0) light = folds(x, 0.2); // linen: 0.58 in a fold's shade to 0.98 on its ridge
+      else if (kind === 1) light = 0.45 + 0.5 * (0.5 + 0.5 * Math.cos((x / W) * Math.PI * 2 * 44)) * (0.9 + 0.1 * Math.sin((x / W) * Math.PI * 2 * 7)); // nets
+      else if (kind === 2) light = t < 0.1 ? 0.22 : t < 0.15 ? 0.5 : 0.9 + 0.04 * Math.sin(t * 9) - 0.05 * t; // roller blind, its bar, the dim room under it
+      else light = folds(x, 0.34) * 0.92; // heavy curtain, deeper folds
+      light *= 1 - 0.05 * (y % 2); // the weave
+      if (kind !== 2 && t < 0.06) light *= 1 - 0.28 * (1 - t / 0.06); // the hem
+      const v = Math.max(0, Math.min(255, 245 * light));
+      img.data.set([v, v, v, 255], (y * W + x) * 4);
+    }
   }
-  for (let y = 0; y < H; y++) g.putImageData(row, 0, y);
-  // A fine weave, and a darker hem along the foot.
-  g.globalAlpha = 0.05;
-  g.fillStyle = '#000';
-  for (let y = 0; y < H; y += 2) g.fillRect(0, y, W, 1);
-  g.globalAlpha = 1;
-  const hem = g.createLinearGradient(0, H - 14, 0, H);
-  hem.addColorStop(0, 'rgba(60, 52, 40, 0)');
-  hem.addColorStop(1, 'rgba(60, 52, 40, 0.28)');
-  g.fillStyle = hem;
-  g.fillRect(0, H - 14, W, 14);
+  g.putImageData(img, 0, 0);
   const map = new THREE.CanvasTexture(c);
   map.colorSpace = THREE.SRGBColorSpace;
   map.wrapS = THREE.RepeatWrapping;
-  cloth = new THREE.MeshStandardMaterial({ map, roughness: 0.95, metalness: 0, side: THREE.DoubleSide });
+  cloth = new THREE.MeshStandardMaterial({ map, roughness: 0.95, metalness: 0, side: THREE.DoubleSide, vertexColors: true });
   cloth.name = 'Curtain';
   return cloth;
+}
+
+/** Each covering's colours (sRGB): linen and nets pale; blinds pale to grey; heavy curtains muted colours. */
+const COLOURS: string[][] = [
+  ['#ece6d8', '#e6ddcc', '#d9d4ca', '#efe9de'],
+  ['#f4f2ee', '#ece9e2', '#f0ebe0'],
+  ['#e8e2d4', '#d6d0c4', '#b9b5ad', '#8a8780', '#c9b99a'],
+  ['#7a3a36', '#3e4a5e', '#5a6450', '#8a7a62', '#6e6a66', '#a08a6a'],
+];
+
+/** A number from 0 to 1 that depends only on the numbers given. */
+function hash(...v: number[]): number {
+  let h = 2166136261;
+  for (const x of v) h = Math.imul(h ^ Math.round(x * 100), 16777619) ^ (h >>> 13);
+  return ((h >>> 0) % 100003) / 100003;
+}
+
+/**
+ * A curtain's kind and colour, from the pane's place (to a metre and a half, so the panes of one window mostly agree):
+ * about a third linen, three in ten nets, one in eight a roller blind nearly down, the rest a heavy curtain.
+ */
+function coveringOf(x: number, y: number, z: number): { band: number; colour: THREE.Color } {
+  const own = hash(Math.round(x / 1.5), Math.round(y / 1.5), Math.round(z / 1.5));
+  const r = hash(own, 3);
+  const band = r < 0.35 ? 0 : r < 0.65 ? 1 : r < 0.77 ? 2 : 3;
+  const list = COLOURS[band];
+  return { band, colour: new THREE.Color(list[Math.floor(hash(own, 5) * list.length) % list.length]) };
 }
 
 function ownless(mesh: THREE.Mesh): THREE.Mesh {
@@ -163,9 +200,15 @@ export class Curtains {
     const wide = thin === 'x' ? 'z' : 'x';
     const width = size[wide] * pane.scale[wide]; // m, in the world
     const geometry = new THREE.PlaneGeometry(size[wide], size.y);
-    // A fold about every 12 cm, whatever the window's width.
+    // Which covering, from where the pane is (world/curtains.ts coveringOf), in its band of the picture (kept off the
+    // band's edges); a fold about every 12 cm, whatever the window's width.
+    const world = pane.localToWorld(mid.clone());
+    const { band, colour } = coveringOf(world.x, world.y, world.z);
     const uv = geometry.attributes.uv;
-    for (let k = 0; k < uv.count; k++) uv.setX(k, uv.getX(k) * Math.max(1, Math.round(width / 1.6)));
+    for (let k = 0; k < uv.count; k++) uv.setXY(k, uv.getX(k) * Math.max(1, Math.round(width / 1.6)), (band + 0.04 + 0.92 * uv.getY(k)) / KINDS);
+    const colours = new Float32Array(uv.count * 3);
+    for (let k = 0; k < uv.count; k++) colours.set([colour.r, colour.g, colour.b], k * 3);
+    geometry.setAttribute('color', new THREE.BufferAttribute(colours, 3));
     const at = mid.clone();
     at[thin] += side * (size[thin] / 2 + 0.06 / pane.scale[thin]);
     const place = new THREE.Matrix4().makeRotationY(thin === 'x' ? Math.PI / 2 : 0).setPosition(at);
