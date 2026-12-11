@@ -14,7 +14,7 @@
       busy: 'Even te veel inschrijvingen. Probeer het over een paar minuten opnieuw.', failed: 'Dat lukte niet. Controleer je verbinding en probeer opnieuw.',
       sending: 'Bezig…', copied: 'Gekopieerd', copy: 'Kopieer', gone: 'Deze inschrijving bestaat niet (meer).', cancelled: 'Je inschrijving is geannuleerd. Je gegevens zijn gewist.',
       sure: 'Zeker? Klik nog eens',
-      place: 'Locatie', date: 'Datum', doors: 'Onthaal', welcome: (t) => `Iedereen welkom vanaf ${t}`, tbd: 'Nog te bepalen', route: 'Route',
+      place: 'Locatie', date: 'Datum', doors: 'Onthaal', plan: 'Programma', welcomeWhat: 'Materiaal opzetten, uitleg over het spel en kennismaken', food: 'Eten en drinken', foodWhat: 'Bar en frietjes', price: 'Prijs', priceWhat: 'Gratis, maar de plaatsen zijn beperkt', welcome: (t) => `Iedereen welkom vanaf ${t}`, tbd: 'Nog te bepalen', route: 'Route',
       part: (n) => `Deel ${n}`, partLc: (n) => `deel ${n}`, kids: 'kindvriendelijke spellen', adults: '16+ (met geweren)',
       signups: (n) => (n === 1 ? '1 inschrijving' : `${n} inschrijvingen`), and: 'en',
       name_: 'Naam', email_: 'E-mail', part_: 'Deel', role_: 'Als', sent: 'Ingeschreven op',
@@ -37,7 +37,7 @@
       busy: 'Too many sign-ups right now. Please try again in a few minutes.', failed: "That didn't work. Check your connection and try again.",
       sending: 'Sending…', copied: 'Copied', copy: 'Copy', gone: "This registration doesn't exist (any more).", cancelled: 'Your registration is cancelled. Your details have been removed.',
       sure: 'Sure? Click again to cancel',
-      place: 'Place', date: 'Date', doors: 'Doors', welcome: (t) => `Everyone welcome from ${t}`, tbd: 'To be decided', route: 'Directions',
+      place: 'Place', date: 'Date', doors: 'Doors', plan: 'Programme', welcomeWhat: 'Setting up, how the games work, getting to know each other', food: 'Food and drinks', foodWhat: 'Bar and chips', price: 'Price', priceWhat: 'Free, but places are limited', welcome: (t) => `Everyone welcome from ${t}`, tbd: 'To be decided', route: 'Directions',
       part: (n) => `Part ${n}`, partLc: (n) => `part ${n}`, kids: 'child-friendly games', adults: '16+',
       signups: (n) => (n === 1 ? '1 registration' : `${n} registrations`), and: 'and',
       name_: 'Name', email_: 'Email', part_: 'Part', role_: 'As', sent: 'Signed up on',
@@ -126,12 +126,34 @@
       [t('place'), placeBox()],
     ];
     // Under the poster: the bar and the chips, the price (Yoshi, 8 Dec 2026), as rows and not as a text.
-    const more = [['Eten en drinken', 'Bar en frietjes'], ['Prijs', 'Gratis, maar de plaatsen zijn beperkt']];
-    // What happens from the doors' time on (Yoshi, 9 Dec 2026), as the first row under the poster.
-    const before = doors ? [[`Vanaf ${doors}`, 'Materiaal opzetten, uitleg over het spel en kennismaken']] : [];
+    const more = [[t('food'), t('foodWhat')], [t('price'), t('priceWhat')]];
+    // Under the poster the evening as a timeline (Yoshi, 11 Dec 2026: "Kan die timetable nog iets beter of duidelijker?"):
+    // each moment's hour in a column of its own, what happens beside it; the doors (what happens from then on, Yoshi,
+    // 9 Dec 2026), part 1 and part 2. The place, the food and the price follow as rows.
+    const plan = $('plan');
+    if (plan) {
+      const step = (from, until, title, what, tag) => {
+        const li = el('li', 'gn-step');
+        const time = el('div', 'gn-when');
+        time.append(el('b', '', from || t('tbd')));
+        if (until) time.append(el('span', '', `– ${until}`));
+        const body = el('div', 'gn-what');
+        const head = el('b', '', title);
+        if (tag) head.append(el('span', 'gn-age adult', tag));
+        body.append(head, el('span', '', what));
+        li.append(time, body);
+        return li;
+      };
+      plan.replaceChildren(
+        el('li', 'gn-plan-head', t('plan')),
+        ...(doors ? [step(doors, '', t('doors'), t('welcomeWhat'))] : []),
+        step(parts[0]?.from, parts[0]?.until, t('part')(1), t('kids').replace(/^./, (c) => c.toUpperCase())),
+        step(parts[1]?.from, parts[1]?.until, t('part')(2), lang === 'nl' ? 'Met geweren' : 'With guns', '16+'),
+      );
+    }
     for (const box of document.querySelectorAll('[data-event]')) {
       const short = box.dataset.event === 'short';
-      box.replaceChildren(...(short ? [...before, ...rows, ...more] : rows).filter(([k, v]) => (v || k !== t('doors')) && !(short && (k === t('date') || k === t('doors')))).map(([k, v]) => {
+      box.replaceChildren(...(short ? [rows[4], ...more] : rows).filter(([k, v]) => (v || k !== t('doors')) && !(short && (k === t('date') || k === t('doors')))).map(([k, v]) => {
         const row = el('div');
         const dd = el('dd', v ? '' : 'tbd');
         if (!v) dd.textContent = t('tbd');
