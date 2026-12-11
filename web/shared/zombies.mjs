@@ -1678,7 +1678,7 @@ export class Horde {
    * weighted: most from spawnBest to spawnFar m away along the way (where the last field reaches: a spot
    * just behind a house but far round it weighs as far as its way is), fewer further; a side round the
    * players that had fewer of this wave's groups weighs more, and the last few spots hardly at all.
-   * `lane` (spawn): with an `anchor`, the rest of a side's group, within ZOMBIE.groupSpread of it (and
+   * `lane` (spawn): with an `anchor`, the rest of a side's group, within its spread of it (groupSpread to groupSpreadMax) (and
    * not twice on one spot, `used`, where another will do); else a side's first, a quarter turn round the
    * players at least from the `others` of its pulse where it can. With nobody fighting, round the house.
    * Only where the last distance field reaches (a zombie that comes out there has its way to the players; past the
@@ -1774,7 +1774,7 @@ export class Horde {
       total -= weight[i];
       weight[i] = 0;
       // As things are now (the players moved since the last field): far enough from all, seen by none
-      // (only after 10 s with nowhere else, past spawnMax: a wave never stalls for good).
+      // (only after 10 s with nowhere else, past sightCut - 10 m: a wave never stalls for good).
       // Deep in a wood (s.wood) and spawnBest off, one may come out in sight: from between the trees.
       const fair = (x, z) => {
         for (const p of targets) {
@@ -2110,12 +2110,12 @@ export class Horde {
   }
 }
 
-/** Which of eight sides round (mx, mz) the point (x, z) is on (0 to 7; no trigonometry). */
 /** The 8 m square a spot lies in, as a key (Horde.worn). */
 function square(x, z) {
   return `${Math.floor(x / 8)},${Math.floor(z / 8)}`;
 }
 
+/** Which of eight sides round (mx, mz) the point (x, z) is on (0 to 7; no trigonometry). */
 function side(x, z, mx, mz) {
   const dx = x - mx, dz = z - mz;
   const o = (dx < 0 ? 4 : 0) + (dz < 0 ? 2 : 0);
