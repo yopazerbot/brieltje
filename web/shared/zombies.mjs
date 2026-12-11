@@ -97,11 +97,27 @@ export const ZOMBIE = {
   fieldEvery: 500,
   /** ms a zombie may be past every field (no way to the players) before it comes out afresh where the field reaches (Horde.rehome) */
   lostMs: 6000,
-  /** m: a zombie comes out at least this far from every player, best from about `spawnBest` to `spawnFar`, never past `spawnMax` (unless nowhere nearer will do), out of sight */
+  /**
+   * m: a zombie comes out at least this far from every player, best from about `spawnBest` to `spawnFar`, never past
+   * `spawnMax` (unless nowhere nearer will do), out of the sight of everyone within `sightCut`
+   */
   spawnMin: 13,
   spawnBest: 15,
-  spawnFar: 28,
-  spawnMax: 40,
+  spawnFar: 30,
+  spawnMax: 44,
+  sightCut: 50,
+  /**
+   * Where they come out, varied (Yoshi, 11 Dec 2026: "Zombies should spawn on more random and diverse locations"):
+   * a spot within `recentNear` m of the last `recentKeep` places weighs `recentWeight` as much; each 8 m square weighs
+   * less the more often zombies came out there in this game (1 / (1 + `wornWeight` x its count), the counts halved
+   * each wave); a side's group spreads `groupSpread` to `groupSpreadMax` m round its first; and a share `stray` of a
+   * pulse's zombies (not its first, nor a big one) comes alone, from a place of its own, as a straggler does.
+   */
+  recentKeep: 8,
+  recentNear: 9,
+  recentWeight: 0.04,
+  wornWeight: 0.6,
+  stray: 0.15,
   /**
    * The horde's pacing in a wave (Horde.plan, Horde.spawn), as a director in the big co-op games paces theirs: the wave
    * comes in pulses, groups that come out at once from one to three sides round the players. A pulse brings `pulse`
@@ -127,7 +143,8 @@ export const ZOMBIE = {
   bigAt: 0.6,
   /** ms between two zombies of a pulse coming out; m round the first of a side's group that the rest of it comes out in */
   stagger: 200,
-  groupSpread: 7,
+  groupSpread: 6,
+  groupSpreadMax: 12,
   /** Two sides of one pulse are at least a quarter turn apart round the players (the cosine of the angle between them at most this) */
   flank: 0.2,
   /**
@@ -135,7 +152,7 @@ export const ZOMBIE = {
    * `sightFar` m) walks at least this fast, the big one `bigHurry`, so a group doesn't trickle in round the houses. In
    * sight it walks at its own pace again.
    */
-  hurry: 1.8,
+  hurry: 2.1,
   bigHurry: 1.3,
   hurryFrom: 12,
   sightFar: 60,
@@ -1320,6 +1337,8 @@ export class Horde {
     /** Per spot: how far it is from the nearest player (with each field); the last spots used; this wave's spawns per side */
     this.spotD = new Float32Array(spots.length).fill(Infinity);
     this.recent = [];
+    /** 8 m square ("i,j") -> how often zombies came out there in this game (halved each wave) */
+    this.worn = new Map();
     this.sides = new Array(8).fill(0);
     this.spotRegions = null;
     this.spotVersion = -1;
@@ -1457,6 +1476,7 @@ export class Horde {
     this.cap = aliveCap(this.players);
     this.nextSpawn = now + 400;
     this.sides.fill(0);
+    for (const [k, c] of this.worn) if (c < 0.2) this.worn.delete(k); else this.worn.set(k, c / 2);
     this.plan();
     ev.push({ type: 'wave', wave: this.wave, count: this.toSpawn + this.bigs, big: this.bigs > 0, bigs: this.bigs, runners: this.runners });
   }
@@ -1602,8 +1622,10 @@ export class Horde {
       this.hasten = false;
     }
     const cur = this.cur;
-    const lane = (cur.lanes[cur.k % cur.ways] ??= { anchor: null, used: [] });
     const big = cur.bigs > 0;
+    // Now and then one of a pulse comes alone from a place of its own (not a side's first, not a big one).
+    const stray = !big && cur.k >= cur.ways && this.rand() < ZOMBIE.stray;
+    const lane = stray ? { anchor: null, used: [] } : (cur.lanes[cur.k % cur.ways] ??= { anchor: null, used: [], spread: ZOMBIE.groupSpread + this.rand() * (ZOMBIE.groupSpreadMax - ZOMBIE.groupSpread) });
     const at = this.pick(targets, false, lane.anchor ? lane : { anchor: null, others: cur.lanes.filter((l) => l.anchor).map((l) => l.anchor) });
     if (!at) {
       // No room round its side's first (all in someone's sight now): that side starts afresh elsewhere.
@@ -1612,8 +1634,10 @@ export class Horde {
       return;
     }
     cur.miss = 0;
-    if (!lane.anchor) lane.anchor = { x: at.x, z: at.z };
-    lane.used.push(at.spot);
+    if (!stray) {
+      if (!lane.anchor) lane.anchor = { x: at.x, z: at.z };
+      lane.used.push(at.spot);
+    }
     cur.k++;
     const run = !big && this.runners > 0 && this.mix() < this.runners / Math.max(1, this.toSpawn);
     if (big) {
@@ -1687,7 +1711,7 @@ export class Horde {
     const nav = this.nav;
     const anchor = lane?.anchor ?? null;
     const others = lane?.others ?? [];
-    const spread = ZOMBIE.groupSpread;
+    const spread = lane?.spread ?? ZOMBIE.groupSpread;
     const from = targets.length ? targets : [this.home];
     let mx = 0, mz = 0;
     for (const p of from) {
@@ -1725,7 +1749,9 @@ export class Horde {
       }
       let w = e < best ? Math.max(0.05, (e - lo) / (best - lo)) : e <= far ? 1 : 1 - (0.9 * (e - far)) / (max - far);
       w /= (1 + this.sides[side(s.x, s.z, mx, mz)]) ** 2;
-      for (const r of this.recent) if (Math.abs(r.x - s.x) < 6 && Math.abs(r.z - s.z) < 6 && Math.hypot(r.x - s.x, r.z - s.z) < 6) w *= 0.03;
+      const near = ZOMBIE.recentNear;
+      for (const r of this.recent) if (Math.abs(r.x - s.x) < near && Math.abs(r.z - s.z) < near && Math.hypot(r.x - s.x, r.z - s.z) < near) w *= ZOMBIE.recentWeight;
+      w /= 1 + ZOMBIE.wornWeight * (this.worn.get(square(s.x, s.z)) ?? 0);
       // Another side of the same pulse: a quarter turn round the players at least, where there is room.
       const sx = s.x - mx, sz = s.z - mz, sl = Math.hypot(sx, sz) || 1;
       for (const o of others) {
@@ -1753,7 +1779,7 @@ export class Horde {
       const fair = (x, z) => {
         for (const p of targets) {
           const d = Math.hypot(p.x - x, p.z - z);
-          if (d < lo || (d < max + 10 && !(s.wood && d >= best) && nav.clear(x, z, p.x, p.z, true) && !(this.starved >= 20 && d > max))) return false;
+          if (d < lo || (d < ZOMBIE.sightCut && !(s.wood && d >= best) && nav.clear(x, z, p.x, p.z, true) && !(this.starved >= 20 && d > ZOMBIE.sightCut - 10))) return false;
         }
         return true;
       };
@@ -1764,7 +1790,9 @@ export class Horde {
           // A group's first (or one alone): its side counts once for the group.
           this.sides[side(s.x, s.z, mx, mz)]++;
           this.recent.push(s);
-          if (this.recent.length > 4) this.recent.shift();
+          if (this.recent.length > ZOMBIE.recentKeep) this.recent.shift();
+          const q = square(s.x, s.z);
+          this.worn.set(q, (this.worn.get(q) ?? 0) + 1);
         }
       }
       for (let k = 0; k < 6; k++) {
@@ -1815,7 +1843,6 @@ export class Horde {
    * waits on a zombie that can't come. Those that can't be brought back now wait for the next field.
    */
   rehome(now, targets, ev) {
-    const { spawnMax: max } = ZOMBIE;
     for (const z of [...this.zombies.values()]) {
       if (z.act === 'down' || this.nav.distance(z.node) < Infinity) {
         delete z.lostAt;
@@ -1823,7 +1850,7 @@ export class Horde {
       }
       z.lostAt ??= now;
       if (now - z.lostAt < ZOMBIE.lostMs) continue;
-      if (targets.some((p) => Math.hypot(p.x - z.x, p.z - z.z) < max + 10 && this.nav.clear(z.x, z.z, p.x, p.z, true))) continue;
+      if (targets.some((p) => Math.hypot(p.x - z.x, p.z - z.z) < ZOMBIE.sightCut && this.nav.clear(z.x, z.z, p.x, p.z, true))) continue;
       const at = this.pick(targets, true);
       if (!at) continue;
       const id = this.nextId++;
@@ -2084,6 +2111,11 @@ export class Horde {
 }
 
 /** Which of eight sides round (mx, mz) the point (x, z) is on (0 to 7; no trigonometry). */
+/** The 8 m square a spot lies in, as a key (Horde.worn). */
+function square(x, z) {
+  return `${Math.floor(x / 8)},${Math.floor(z / 8)}`;
+}
+
 function side(x, z, mx, mz) {
   const dx = x - mx, dz = z - mz;
   const o = (dx < 0 ? 4 : 0) + (dz < 0 ? 2 : 0);

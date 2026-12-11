@@ -54,7 +54,7 @@ if (args.includes('--compare')) {
   const i = args.indexOf('--compare');
   const [a, b] = [args[i + 1], args[i + 2]].map((f) => JSON.parse(readFileSync(f, 'utf8')));
   const wave = opt('wave', null);
-  const keys = [['reached', 'wave reached'], ['alive', 'alive'], ['view', 'in sight'], ['viewP', 'per player'], ['near', 'within 15 m'], ['sight', 's to sight'], ['walk', 's to a player'], ['idle', 'nothing to shoot'], ['len', 'wave s'], ['downs', 'downs'], ['group', 'group'], ['sides', '2+ sides'], ['spawnD', 'out at m']];
+  const keys = [['reached', 'wave reached'], ['alive', 'alive'], ['view', 'in sight'], ['viewP', 'per player'], ['near', 'within 15 m'], ['sight', 's to sight'], ['walk', 's to a player'], ['idle', 'nothing to shoot'], ['len', 'wave s'], ['downs', 'downs'], ['group', 'group'], ['sides', '2+ sides'], ['spawnD', 'out at m'], ['cells', 'squares /10'], ['spread', 'spread'], ['places', 'places']];
   console.log(`| place | players | ${keys.map((k) => k[1]).join(' | ')} |`);
   console.log(`|${'---|'.repeat(keys.length + 2)}`);
   for (const r of a.results) {
@@ -183,7 +183,7 @@ function run(place, n, seed) {
   horde.start(0);
   let over = false;
   const newWave = (e) => {
-    w = { wave: e.wave, count: e.count, start: now, alive: [], near: [], view: [], viewP: [], idle: [], sides: [], walk: [], seen: [], sight: [], downs: 0, spawnD: [], spawnSeen: 0, stuck: 0, arrivals: [], rehomed: horde.rehomed ?? 0 };
+    w = { wave: e.wave, count: e.count, start: now, alive: [], near: [], view: [], viewP: [], idle: [], sides: [], walk: [], seen: [], sight: [], downs: 0, spawnD: [], spawnAt: [], spawnSeen: 0, stuck: 0, arrivals: [], rehomed: horde.rehomed ?? 0 };
     waves.push(w);
   };
   for (; now < maxT && !over; now += TICK) {
@@ -212,6 +212,11 @@ function run(place, n, seed) {
             if (p.node < nav.outdoor && z.node < nav.outdoor && sees(p, z)) seen = true;
           }
           if (!rehome) w.spawnD.push(d);
+          if (!rehome) {
+            const up = players.filter((p) => p.alive);
+            const mx = up.reduce((a, p) => a + p.x, 0) / (up.length || 1), mz = up.reduce((a, p) => a + p.z, 0) / (up.length || 1);
+            w.spawnAt.push({ x: z.x, z: z.z, a: Math.atan2(z.x - mx, z.z - mz) });
+          }
           if (seen) w.spawnSeen++;
         }
       } else if (e.type === 'swipe') {
@@ -393,11 +398,23 @@ function row(list) {
     len: f(mean(list.map((v) => v.len)), 0), downs: f(mean(list.map((v) => v.downs))), group: f(mean(list.map((v) => v.group).filter(Number.isFinite))),
     sides: f(100 * mean(all('sides')), 0) + '%', spawnD: f(median(all('spawnD'))), inSight: list.reduce((s, v) => s + v.spawnSeen, 0), stuck: list.reduce((s, v) => s + v.stuck, 0),
     rehomed: list.reduce((s, v) => s + v.rehomed, 0),
+    // Where they come out, how varied: cells, distinct 8 m squares per 10 zombies out in a wave; spread, how evenly
+    // they come from round the players (the entropy over 12 sectors, 100% all alike); places, distinct 8 m squares
+    // over the whole game.
+    cells: f(mean(list.filter((v) => v.spawnAt.length).map((v) => (10 * new Set(v.spawnAt.map((q) => `${Math.floor(q.x / 8)},${Math.floor(q.z / 8)}`)).size) / v.spawnAt.length))),
+    spread: f(100 * mean(list.filter((v) => v.spawnAt.length >= 4).map((v) => {
+      const c = new Array(12).fill(0);
+      for (const q of v.spawnAt) c[Math.floor(((q.a + Math.PI) / (2 * Math.PI)) * 12) % 12]++;
+      let h = 0;
+      for (const k of c) if (k) h -= (k / v.spawnAt.length) * Math.log(k / v.spawnAt.length);
+      return h / Math.log(12);
+    })), 0) + '%',
+    places: new Set(list.flatMap((v) => v.spawnAt.map((q) => `${Math.floor(q.x / 8)},${Math.floor(q.z / 8)}`))).size,
   };
 }
 
 const results = [];
-const cols = ['alive', 'aliveMax', 'near', 'nearMax', 'view', 'viewP', 'sight', 'seen', 'walk', 'idle', 'len', 'downs', 'group', 'sides', 'spawnD', 'inSight', 'stuck', 'rehomed'];
+const cols = ['alive', 'aliveMax', 'near', 'nearMax', 'view', 'viewP', 'sight', 'seen', 'walk', 'idle', 'len', 'downs', 'group', 'sides', 'spawnD', 'cells', 'spread', 'places', 'inSight', 'stuck', 'rehomed'];
 const print = (label, r) => console.log(label.padEnd(18) + cols.map((c) => String(r[c]).padStart(c.length > 6 ? c.length + 1 : 7)).join(''));
 console.log(`horde: ${hordePath ?? 'this checkout'}; seeds ${SEED0}..${SEED0 + SEEDS - 1}; skill ${SKILL}; up to wave ${MAX_WAVE}`);
 for (const place of PLACES) {

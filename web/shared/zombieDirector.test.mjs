@@ -83,13 +83,15 @@ test('a pulse comes out at once in groups, its sides a quarter turn apart round 
       assert.equal(nav.clear(z.x, z.z, p.x, p.z, true), false, 'out of sight');
     }
   }
-  // Sides: each zombie near its own group's first; the groups' firsts a quarter turn apart.
-  const groups = [];
+  // Sides: each zombie near its own group's first; the groups' firsts a quarter turn apart. One alone is a straggler
+  // (ZOMBIE.stray), from a place of its own.
+  const all = [];
   for (const z of first) {
-    const g = groups.find((q) => Math.hypot(q[0].x - z.x, q[0].z - z.z) <= ZOMBIE.groupSpread + 1);
+    const g = all.find((q) => Math.hypot(q[0].x - z.x, q[0].z - z.z) <= ZOMBIE.groupSpreadMax + 1);
     if (g) g.push(z);
-    else groups.push([z]);
+    else all.push([z]);
   }
+  const groups = all.filter((g) => g.length >= 2);
   assert.ok(groups.length >= 2 && groups.length <= 3, `${groups.length} sides`);
   for (let a = 0; a < groups.length; a++) {
     for (let b = a + 1; b < groups.length; b++) {
