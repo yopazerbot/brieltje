@@ -94,6 +94,14 @@ body.gn .event dt { color: var(--brand-sun, #f7b928); }
 .gn-what > span { display: block; margin-top: 2px; font-size: 16px; color: rgba(251, 246, 234, 0.82); }
 .gn-age { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 13px; line-height: 1.2; font-weight: 700; font-style: normal; letter-spacing: 0.02em; color: var(--brand-night, #0d1430); background: #9fd8a4; }
 .gn-age.adult { background: #ff8a6b; }
+/* What a player brings: a sun-yellow box, as loud as the games' tiles. */
+.gn-bring { display: flex; gap: 14px; align-items: flex-start; margin: 14px 0 0; padding: 16px 18px; color: var(--brand-night, #0d1430); background: var(--brand-sun, #f7b928); border-radius: 18px; box-shadow: 0 4px 0 var(--brand-sun-deep, #d99a0e); }
+.gn-bring svg { flex: none; margin-top: 2px; }
+.gn-bring b { display: block; font-family: var(--brand-display); font-size: 22px; font-weight: 600; text-transform: uppercase; line-height: 1.1; }
+.gn-bring ul { margin: 8px 0 8px; padding: 0; list-style: none; font-size: 17px; font-weight: 700; line-height: 1.5; }
+.gn-bring li::before { content: "\2713"; display: inline-block; width: 1.3em; font-weight: 800; }
+.gn-bring .muted { display: block; font-size: 15px; font-weight: 600; color: rgba(13, 20, 48, 0.78); }
+.gn-bring a { color: inherit; font-weight: 700; }
 .gn-signup { margin: 26px 0 4px; font-size: 34px; text-transform: uppercase; letter-spacing: 0.02em; color: var(--brand-sun, #f7b928); }
 body.gn .choice { border-radius: 16px; background: rgba(31, 42, 82, 0.7); }
 body.gn .choice:has(input:checked) { border: 2px solid var(--brand-sun, #f7b928); background: rgba(247, 185, 40, 0.1); }

@@ -337,6 +337,7 @@
   loadNight();
   // The way from the place's note to what a laptop needs: open that question and go there.
   $('specs-link').addEventListener('click', () => { $('faq-laptop').open = true; });
+  $('bring-specs')?.addEventListener('click', () => { $('faq-laptop').open = true; });
 
   // ---- checking and sending
   const validEmail = (v) => /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,24}$/.test(v);
