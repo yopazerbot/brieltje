@@ -2874,8 +2874,11 @@ export class Game {
     if (target.police) safely('damage.police', () => this.police?.struck(name, shooter, targetName, target, target.hp - amount <= 0, now)); // an officer hit: heat (server/police.mjs)
     target.hp = Math.max(0, target.hp - amount);
     target.hurtAt = now; // no parachute out of a fight (manualDrop)
-    target.hurtByPlayerAt = now; // and no holster at once (inPlayerFight: a player's hit, not a strongman's or a zombie's)
-    if (shooter && shooter !== target) shooter.hitAt = now; // nor a seat right after hitting someone (fightRefused)
+    // A fight with the village police holds no holster (inPlayerFight): putting the gun away is giving up, even under
+    // fire, and the officer then takes them in (server/police.mjs). Being hit still holds a seat (hurtAt, inFight).
+    const cop = !!shooter?.police || !!target.police;
+    if (!cop) target.hurtByPlayerAt = now; // and no holster at once (inPlayerFight: a player's hit, not a strongman's or a zombie's)
+    if (shooter && shooter !== target && !cop) shooter.hitAt = now; // nor a seat right after hitting someone (fightRefused)
     if (target.hp > 0) return this.send(target.ws, { t: 'hurt', hp: target.hp, by: name });
 
     target.alive = false;

@@ -285,6 +285,35 @@ test('one who shot an officer is shot at, through Game.hit; the officer can be s
   assert.equal(s.added.some(([n]) => n === 'ann' && 'kills' in Object(s.added.find(([m]) => m === 'ann')?.[1])), false, 'no stats');
 });
 
+test('giving up works under fire: holstering after an officer\'s hit, or after hitting one, is not held', () => {
+  const s = setup();
+  const ann = s.join('ann');
+  s.place(ann);
+  s.police.crime('ann', ann, 'officerHit', 3, s.now());
+  s.run(2000, () => s.officers().length > 0);
+  const [o] = s.officers();
+  const oname = [...s.police.officers.keys()][0];
+  // She hits the officer and the officer hits her.
+  o.protectedUntil = 0;
+  ann.nextHit = 0;
+  s.game.hit('ann', ann, oname, 'pistol', 1, 0, s.now());
+  s.game.damage(oname, o, 'ann', ann, 10, false, 'pistol', s.now());
+  assert.ok(ann.hp < 100, 'hurt by the officer');
+  assert.equal(s.game.inPlayerFight(ann, s.now()), false, 'no fight with a player');
+  // She holsters right away: the server lets her (no "still in the fight").
+  const st = { t: 'state', x: ann.state.x, y: ann.state.y, z: ann.state.z, yaw: 0, pitch: 0, armed: false, w: 'pistol', ct: 0 };
+  s.msg('ann', st);
+  assert.equal(ann.state.armed, false, 'holstered at once');
+  assert.equal(s.sent.some(([n, m]) => n === 'ann' && m.code === 'holsterFight'), false);
+  // A fight with a player still holds it.
+  const bob = s.join('bob');
+  s.place(bob, ann.state.x + 3, ann.state.z);
+  ann.state.armed = true;
+  s.game.damage('bob', bob, 'ann', ann, 5, false, 'pistol', s.now());
+  s.msg('ann', { ...st, armed: false });
+  assert.equal(ann.state.armed, true, 'a player\'s hit still keeps her in the fight');
+});
+
 test('griefing: a shot at someone else\'s officer makes the shooter wanted, never the officer\'s player more', () => {
   const s = setup();
   const ann = s.join('ann');
