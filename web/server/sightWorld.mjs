@@ -1,0 +1,56 @@
+// The walls a claimed hit is weighed against (server/hitCheck.mjs), as a page has them: the blocks the server walks and
+// places cars on (game.mjs SOLID_PRISMS), with the walked-into houses opened as the page opens them.
+//
+// - The café at the church (shared/keet.mjs): its plain block goes and its own walls come in, for everyone (keetPrisms,
+//   as the zombies' grid there does). Its open door is a gap in them.
+// - The two walk-in homes (world/walkIn.ts): once a page has the home's inside, the village's plain block of the house
+//   (a standing block whose middle lies in the shell's outline) goes and the inside's walls come in; the brick house's
+//   roof slabs (its shell's solids from ROOF_SLABS over the floor) stay. Without the inside on this server nobody walks in
+//   (the home stays locked), and the plain block stays, as on every page.
+import { keetPrisms } from '../shared/keet.mjs';
+
+/** m over the floor from which a shell's solids are its roofs' slabs (world/walkIn.ts ROOF_SLABS) */
+const ROOF_SLABS = 3.3;
+
+const middle = (r) => [r.reduce((t, q) => t + q[0], 0) / r.length, r.reduce((t, q) => t + q[1], 0) / r.length];
+
+/** Whether (x, z) lies inside the ring. */
+function inside(x, z, ring) {
+  let hit = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [xi, zi] = ring[i];
+    const [xj, zj] = ring[j];
+    if (zi > z !== zj > z && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) hit = !hit;
+  }
+  return hit;
+}
+
+/**
+ * One walk-in home's blocks in the world, in place of its plain block: `shell` its public shell (frame, outline, solids),
+ * `pack` its inside (prisms in the house's own frame), or null. Returns `prisms` with the swap made.
+ */
+export function walkInPrisms(prisms, shell, pack) {
+  if (!pack?.prisms?.length) return prisms;
+  const { o, a, floor } = shell.frame;
+  const c = Math.cos(a);
+  const s = Math.sin(a);
+  const toWorld = ([x, z]) => [o[0] + x * c + z * s, o[1] - x * s + z * c]; // world/walkIn.ts loadWalkIn's toWorld
+  const world = (b, m) => ({ m, y0: b.y0 + floor, y1: b.y1 + floor, p: b.p.map((r) => r.map(toWorld)) });
+  const theirs = (p) => {
+    const [x, z] = middle(p.p[0]);
+    return p.d === undefined && inside(x, z, shell.outline);
+  };
+  const walls = pack.prisms.filter((b) => b.s !== 0).map((b) => world(b, b.m === 'glassfix' ? 'glass' : b.m));
+  const roofs = (shell.solids ?? []).filter((b) => b.y0 >= floor + ROOF_SLABS).map((b) => ({ m: 'nb_red', y0: b.y0, y1: b.y1, p: b.p }));
+  return [...prisms.filter((p) => !theirs(p)), ...walls, ...roofs];
+}
+
+/**
+ * The sight list: `solid` (game.mjs SOLID_PRISMS) with the café (`keet`, shared/keet.mjs makeKeet) and the walk-in homes
+ * (`walkIns`: [{ shell, pack }]) as the page has them.
+ */
+export function sightPrisms(solid, keet, walkIns) {
+  let out = keetPrisms(solid, keet);
+  for (const { shell, pack } of walkIns) out = walkInPrisms(out, shell, pack);
+  return out;
+}

@@ -4,8 +4,9 @@
 // world it knows, and against where the shooter looked), lenient enough that a fair shot is never refused:
 //
 // - LINE OF SIGHT: from the shooter's eyes (where the server has them, now or in the last moments) to the target's head,
-//   chest or legs (where the server had them over the shooter's round trip and the time the others are drawn behind),
-//   against the house data's walls: the blocks a bullet can't pass on any page. Glass, frames, hedges, fences, poles,
+//   chest or legs, or SIDE m either side of the chest (where the server had them over the shooter's round trip and the
+//   time the others are drawn behind), against the walls as a page has them (server/sightWorld.mjs: the café and the
+//   walk-in homes opened): the blocks a bullet can't pass. Glass, frames, hedges, fences, poles,
 //   roofs and floors don't count (a pane may be broken, a rifle goes through a hedge), nor do low walls under 0.8 m.
 //   Any one point seen at any one moment is enough. Doors and cars are not in it: they stop no claim.
 // - AIM: one of the shooter's last few looks (their states' yaw and pitch, and the latest one carried on at the pace it
@@ -38,6 +39,8 @@ const REACH_SLACK = 0;
 export const AIM_SLACK = 0.35;
 /** Radians the aim may be off the head's size for a headshot to be believed. */
 const HEAD_SLACK = 0.1;
+/** m either side of the body's middle line at the chest: two more points a shot may meet (a shoulder) */
+const SIDE = 0.2;
 /** ms of the shooter's own past looked at (their latest state may be from just before the shot) */
 const SHOOTER_MS = 350;
 /** ms the others are drawn behind their last state on a page (shared/wire.mjs interpolation) and network jitter */
@@ -349,6 +352,12 @@ export class HitCheck {
             seen = true;
             if (k === HEAD) headSeen = true;
           }
+        }
+        // The body's sides: SIDE m either way across the line, at the chest (a shoulder past a door's edge or a corner).
+        if (!seen) {
+          const dx = q[0] - ex, dz = q[2] - ez, d = Math.hypot(dx, dz) || 1;
+          const sx = (-dz / d) * SIDE, sz = (dx / d) * SIDE, y = q[1] + pts[CHEST];
+          seen = this.sight.clear(ex, ey, ez, q[0] + sx, y, q[2] + sz) || this.sight.clear(ex, ey, ez, q[0] - sx, y, q[2] - sz);
         }
         if (seen && (headSeen || !headAim)) break;
       }

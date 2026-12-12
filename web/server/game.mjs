@@ -87,6 +87,7 @@ import { metrics } from './metrics.mjs';
 import { links } from './linkQuality.mjs';
 import { words } from './words.mjs';
 import { makeKeet } from '../shared/keet.mjs';
+import { sightPrisms } from './sightWorld.mjs';
 import { Baubles } from './baubles.mjs';
 import { fireClock, HitCheck, makeSight, note, notedAt, WAIT } from './hitCheck.mjs';
 
@@ -262,8 +263,12 @@ const SOLID_PRISMS = [
   ...Object.values(houseData('homestreet.json').clusters).flatMap((c) => c.blocks ?? []),
 ];
 const SOLIDS = makeSolids(SOLID_PRISMS, (x, z) => TERRAIN.height(x, z));
-/** The same blocks' walls, for whether a page's claimed hit could have been seen (server/hitCheck.mjs). */
-const SIGHT = makeSight(SOLID_PRISMS, (x, z) => TERRAIN.height(x, z));
+/**
+ * The walls for whether a page's claimed hit could have been seen (server/hitCheck.mjs): the same blocks, with the café
+ * and the walk-in homes opened as the page opens them (server/sightWorld.mjs).
+ */
+export const SIGHT_PRISMS = sightPrisms(SOLID_PRISMS, KEET, ['molenhoek_end', 'kapellenhoek_home'].map((id) => ({ shell: houseData(`${id}_shell.json`), pack: packFor(id) })));
+const SIGHT = makeSight(SIGHT_PRISMS, (x, z) => TERRAIN.height(x, z));
 const INDOORS = makeIndoors([...HOUSE.prisms, ...(HOUSE.surroundings?.prisms ?? [])], HOUSE.rooms.map((r) => r.name));
 /**
  * The Zombies game (server/zombies.mjs): what the zombies walk round and on (the house's blocks first,

@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { Game } from './game.mjs';
+import { Game, SIGHT_PRISMS } from './game.mjs';
 import { metrics } from './metrics.mjs';
 import { BURST_MS, fireClock, makeSight, opaque, RATE, SAME_SHOT_MS } from './hitCheck.mjs';
+import { walkInPrisms } from './sightWorld.mjs';
+import { makeKeet } from '../shared/keet.mjs';
 import { homeAt } from '../shared/homes.mjs';
 import { noShoot } from '../shared/zones.mjs';
 import { makeTerrain } from '../shared/terrain.mjs';
@@ -15,9 +17,8 @@ import { makeTerrain } from '../shared/terrain.mjs';
 const json = (path) => JSON.parse(readFileSync(new URL(path, import.meta.url), 'utf8'));
 const WEAPONS = json('../shared/weapons.json');
 const TERRAIN = makeTerrain(json('../shared/terrain.json'));
-const house = json('../src/data/house_shell.json');
-const PRISMS = [...house.prisms, ...(house.surroundings?.prisms ?? []), ...json('../src/data/village.json').prisms,
-  ...Object.values(json('../src/data/homestreet.json').clusters).flatMap((c) => c.blocks ?? [])];
+// The walls as a page has them (server/sightWorld.mjs: the café and the walk-in homes opened), not the blocks it walks on.
+const PRISMS = SIGHT_PRISMS;
 
 /** A seeded random number in [0, 1) (mulberry32), so a failure shows the same way again. */
 function random(seed) {
@@ -440,4 +441,82 @@ test('a page that turned round many times one way: its yaw past 100 is wrapped, 
     done++;
   }
   assert.equal(done, 10);
+});
+
+/** The café at the church: its front door, the way out of it (unit), and a spot on its front wall past its window. */
+function cafe() {
+  const K = makeKeet(json('../src/data/keet_shell.json'), json('../src/data/keet_rooms.json'));
+  const door = K.doors.find((d) => d.id === 'keet-front').panels[0];
+  const mid = [(door.a[0] + door.b[0]) / 2, (door.a[1] + door.b[1]) / 2];
+  let n = [-(door.b[1] - door.a[1]), door.b[0] - door.a[0]];
+  const l = Math.hypot(...n);
+  n = [n[0] / l, n[1] / l];
+  if (K.contains(mid[0] + n[0], mid[1] + n[1])) n = [-n[0], -n[1]];
+  const along = [(door.b[0] - door.a[0]) / Math.hypot(door.b[0] - door.a[0], door.b[1] - door.a[1]), (door.b[1] - door.a[1]) / Math.hypot(door.b[0] - door.a[0], door.b[1] - door.a[1])];
+  const wall = [mid[0] + along[0] * 4, mid[1] + along[1] * 4]; // the wall at the corner, past the window (glass: seen through)
+  return { K, mid, n, wall };
+}
+
+test('the café at the church: a hit through its open front door counts, a hit through its wall does not; a zombie in it the same', () => {
+  const w = world();
+  const { K, mid, n, wall } = cafe();
+  const out = (p, d) => {
+    const x = p[0] + n[0] * d, z = p[1] + n[1] * d;
+    const s = w.game.standAt(x, z);
+    return { x, y: s.y, z };
+  };
+  const inn = (p, d) => ({ x: p[0] - n[0] * d, y: K.floor, z: p[1] - n[1] * d });
+  for (const d of [4, 6, 9]) {
+    assert.ok(still(w, out(mid, d), inn(mid, 2)), `through the door from ${d} m`);
+    assert.ok(still(w, inn(mid, 2), out(mid, d)), `out through the door to ${d} m`);
+    assert.equal(still(w, out(wall, d), inn(wall, 2)), false, `through the wall from ${d} m`);
+  }
+  const check = w.game.hitCheck;
+  const p = w.player('z', out(mid, 6), 'pistol');
+  const z = inn(mid, 2);
+  assert.equal(check.zombie(p, z, 'pistol', WEAPONS.pistol, w.now(), false), null, 'a zombie inside, through the door');
+  const q = w.player('z', out(wall, 6), 'pistol');
+  assert.equal(check.zombie(q, inn(wall, 2), 'pistol', WEAPONS.pistol, w.now(), false), 'wall', 'a zombie inside, through the wall');
+});
+
+test('a walk-in home with its inside: its plain block goes, its own walls come in; a line through its door is clear, through its wall it is not', () => {
+  const height = (x, z) => TERRAIN.height(x, z);
+  for (const id of ['molenhoek_end', 'kapellenhoek_home']) {
+    const shell = json(`../src/data/${id}_shell.json`);
+    const { o, a, floor } = shell.frame;
+    const c = Math.cos(a), s = Math.sin(a);
+    const toWorld = ([x, z]) => [o[0] + x * c + z * s, o[1] - x * s + z * c];
+    const r = shell.outline;
+    const [cx, cz] = [r.reduce((t, q) => t + q[0], 0) / r.length, r.reduce((t, q) => t + q[1], 0) / r.length];
+    const [lx, lz] = [(cx - o[0]) * c - (cz - o[1]) * s, (cx - o[0]) * s + (cz - o[1]) * c]; // the middle in the house's frame
+    // An inside of 4 by 4 m round the middle, its front wall (z = lz - 2) with a door 1.2 m wide in it.
+    const wall = (x0, z0, x1, z1) => ({ m: 'plaster', y0: 0, y1: 2.6, p: [[[x0, z0], [x1, z0], [x1, z1], [x0, z1]]] });
+    const pack = { prisms: [
+      wall(lx - 2, lz - 2.1, lx - 0.6, lz - 1.9), wall(lx + 0.6, lz - 2.1, lx + 2, lz - 1.9),
+      wall(lx - 2, lz + 1.9, lx + 2, lz + 2.1), wall(lx - 2.1, lz - 2, lx - 1.9, lz + 2), wall(lx + 1.9, lz - 2, lx + 2.1, lz + 2),
+    ] };
+    const line = (from, to) => {
+      const [ax, az] = toWorld(from), [bx, bz] = toWorld(to);
+      return [ax, floor + 1.6, az, bx, floor + 1.2, bz];
+    };
+    // From outside the outline, 3 m on, to the middle.
+    const inOutline = (lzz) => {
+      const [x, z] = toWorld([lx, lzz]);
+      let hit = false;
+      for (let i = 0, j = r.length - 1; i < r.length; j = i++) {
+        if (r[i][1] > z !== r[j][1] > z && x < ((r[j][0] - r[i][0]) * (z - r[i][1])) / (r[j][1] - r[i][1]) + r[i][0]) hit = !hit;
+      }
+      return hit;
+    };
+    let start = lz - 2;
+    while (inOutline(start)) start -= 0.5;
+    start -= 3;
+    const door = line([lx, start], [lx, lz]);
+    const through = line([lx + 1.3, start], [lx + 1.3, lz]);
+    const locked = makeSight(PRISMS, height);
+    assert.equal(locked.clear(...door), false, `${id}: without its inside the plain block stands, as on every page`);
+    const open = makeSight(walkInPrisms(PRISMS, shell, pack), height);
+    assert.equal(open.clear(...door), true, `${id}: through the door`);
+    assert.equal(open.clear(...through), false, `${id}: through the wall`);
+  }
 });
