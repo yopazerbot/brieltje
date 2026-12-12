@@ -74,6 +74,7 @@ test('the inside of a home is never sent to a session without its right: doors, 
   grants.add('k-c|house');
   c.nextDoor = 0;
   send('c', c, { t: 'door', id: insideDoor, open: true, dir: 1 });
+  c.state.armed = true; // a pane breaks only for an armed player (server/paneReach.mjs)
   send('c', c, { t: 'glass', i: insidePane });
   assert.ok(game.broken.has(insidePane));
   assert.deepEqual(a.got, [], 'nothing about the inside reaches a session without the right');
@@ -352,6 +353,8 @@ test('the brick house\'s inside doors and their glass reach only those with its 
     c.nextDoor = 0;
     send('c', c, { t: 'door', id: d.id, open: true, dir: 1 });
   }
+  c.state.armed = true; // a pane breaks only for an armed player within reach (server/paneReach.mjs): at the house
+  Object.assign(c.state, { x: 607.15, z: -355.21 });
   send('c', c, { t: 'glass', i: pane });
   assert.ok(game.broken.has(pane));
   assert.deepEqual(a.got, [], 'nothing about the inside reaches a session without the right');
