@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { fault, guard, resetFaults } from './guard.mjs';
+import { fault, guard, resetFaults, safely, setWedged, STUCK_MS } from './guard.mjs';
+import { SLOW_CLOSE } from './backpressure.mjs';
 import { monitor } from './monitor.mjs';
 import { Game } from './game.mjs';
 
@@ -59,20 +60,23 @@ function setup() {
   for (const t of game.timers) clearInterval(t);
   const told = new Map();
   const closers = new Map();
+  const socks = new Map();
   const socket = (name) => {
     const got = [];
     told.set(name, got);
-    return {
-      readyState: 1, OPEN: 1, bufferedAmount: 0, send: (d) => got.push(JSON.parse(d)), close() {}, terminate() {},
+    const ws = {
+      readyState: 1, OPEN: 1, bufferedAmount: 0, send: (d) => got.push(JSON.parse(d)), close(c) { ws.closed = c; }, terminate() { ws.ended = true; },
       on: (ev, fn) => ev === 'close' && closers.set(name, [...(closers.get(name) ?? []), fn]), // every listener (linkQuality's too)
     };
+    socks.set(name, ws);
+    return ws;
   };
   game.wss.handleUpgrade = (req, sock, head, done) => done(socket(req.headers.cookie));
   const join = (name) => {
     sessions.set(name, { username: name, role: 'guest', key: `k-${name}` });
     game.upgrade({ url: '/ws?v=2', headers: { origin: 'http://local.test', host: 'local.test', cookie: name }, socket: {} }, { write() {}, destroy() {} }, Buffer.alloc(0));
   };
-  return { game, join, told, close: (name) => closers.get(name).forEach((fn) => fn()) };
+  return { game, join, told, socks, close: (name) => closers.get(name).forEach((fn) => fn()) };
 }
 
 test("a game's tick that throws: logged, and the snapshot still goes out to everyone", () => {
@@ -105,4 +109,121 @@ test("a player's leave that throws: they are still out and everyone is told", ()
   assert.equal(lines.length, 1);
   assert.ok(!s.game.players.has('ann'), 'gone from the game');
   assert.ok(s.told.get('bob').some((m) => m.t === 'leave' && m.name === 'ann'), 'the others were told');
+});
+
+/** `fn` with Date.now() at `t()` (the game's tick reads the clock itself). */
+function at(t, fn) {
+  const was = Date.now;
+  Date.now = t;
+  try {
+    return fn();
+  } finally {
+    Date.now = was;
+  }
+}
+
+test('a place that keeps failing gets its way out once after ten seconds; a success in between starts the clock again', () => {
+  resetFaults();
+  let outs = 0;
+  const boom = () => {
+    throw new Error('again');
+  };
+  quiet(() => {
+    for (let t = 0; t < STUCK_MS; t += 50) safely('loop', boom, () => outs++, t);
+    assert.equal(outs, 0, 'not before ten seconds');
+    safely('loop', boom, () => outs++, STUCK_MS);
+    assert.equal(outs, 1, 'out at ten seconds');
+    safely('loop', boom, () => outs++, STUCK_MS + 50);
+    assert.equal(outs, 1, 'once, then a new run starts');
+    // Failing, then one success, then failing again: never ten seconds in a row.
+    for (let t = 20_000; t < 35_000; t += 50) safely('loop2', t === 28_000 ? () => 1 : boom, () => outs++, t);
+    assert.equal(outs, 1, 'a success in between: the clock started again');
+  });
+});
+
+test('a new round that keeps failing: after ten seconds the break ends anyway and the dead come back', () => {
+  resetFaults();
+  const s = setup();
+  s.join('ann');
+  s.join('bob');
+  const t0 = 1_900_000_000_000;
+  const ann = s.game.players.get('ann');
+  ann.alive = false;
+  ann.respawnAt = 0;
+  s.game.roundOver = { winner: 'bob', until: t0 };
+  s.game.freshRound = () => {
+    throw new Error('no new round');
+  };
+  const lines = quiet(() => {
+    for (let t = t0; t < t0 + STUCK_MS; t += 50) at(() => t, () => s.game.tick());
+    assert.ok(s.game.roundOver, 'still in the break before ten seconds');
+    assert.equal(ann.alive, false);
+    at(() => t0 + STUCK_MS, () => s.game.tick());
+    at(() => t0 + STUCK_MS + 50, () => s.game.tick());
+  });
+  assert.equal(s.game.roundOver, null, 'the break is over');
+  assert.equal(ann.alive, true, 'ann is back in the game');
+  assert.ok(lines.some((l) => JSON.parse(l).event === 'stuck'), 'said in the log');
+});
+
+test("one page's tick that throws: the others still get theirs, and after ten seconds that page is closed to start fresh", () => {
+  resetFaults();
+  const s = setup();
+  s.join('ann');
+  s.join('bob');
+  const t0 = 1_900_000_000_000;
+  const ann = s.socks.get('ann');
+  ann.send = () => {
+    throw new Error('this page broke');
+  };
+  quiet(() => {
+    for (let t = t0; t < t0 + STUCK_MS; t += 50) {
+      s.told.get('bob').length = 0;
+      at(() => t, () => s.game.tick());
+      assert.ok(s.told.get('bob').some((m) => m.t === 's'), 'bob still gets every tick');
+    }
+    assert.equal(ann.closed, undefined, 'not closed before ten seconds');
+    at(() => t0 + STUCK_MS, () => s.game.tick());
+  });
+  assert.equal(ann.closed, SLOW_CLOSE, 'closed: the page connects again at once');
+  assert.ok(ann.ended);
+  // A page that recovers by itself is never closed, and its next tick is a full one.
+  resetFaults();
+  const b = setup();
+  b.join('ann');
+  b.join('bob');
+  const sock = b.socks.get('ann');
+  const ok = sock.send;
+  sock.send = () => {
+    throw new Error('once');
+  };
+  quiet(() => at(() => t0, () => b.game.tick()));
+  sock.send = ok;
+  b.told.get('ann').length = 0;
+  at(() => t0 + 50, () => b.game.tick());
+  const tick = b.told.get('ann').find((m) => m.t === 's');
+  assert.ok(tick && tick.p.some((e) => e[0] === 'bob'), 'the next tick has everyone');
+  assert.equal(b.game.players.get('ann').snapFail, 0);
+});
+
+test('the tick that every page shares keeps failing: after ten seconds the process is told to stop (wedged)', () => {
+  resetFaults();
+  const s = setup();
+  s.join('ann');
+  const t0 = 1_900_000_000_000;
+  const stops = [];
+  setWedged((what) => stops.push(what));
+  s.game.gate.insideOf = () => {
+    throw new Error('the shared part broke');
+  };
+  try {
+    quiet(() => {
+      for (let t = t0; t < t0 + STUCK_MS; t += 50) at(() => t, () => s.game.tick());
+      assert.equal(stops.length, 0);
+      at(() => t0 + STUCK_MS, () => s.game.tick());
+    });
+  } finally {
+    setWedged(null);
+  }
+  assert.deepEqual(stops, ['tick.snapshot']);
 });

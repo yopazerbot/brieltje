@@ -75,8 +75,8 @@ import { FlagGuards } from './flagGuards.mjs';
 import { TeamStarts } from './teamStarts.mjs';
 import { truckSpec } from '../shared/assaultFields.mjs';
 import { monitor } from './monitor.mjs';
-import { fault, guard, safely } from './guard.mjs';
-import { backlog } from './backpressure.mjs';
+import { fault, guard, safely, STUCK_MS, wedged } from './guard.mjs';
+import { backlog, SLOW_CLOSE } from './backpressure.mjs';
 import { metrics } from './metrics.mjs';
 import { links } from './linkQuality.mjs';
 import { words } from './words.mjs';
@@ -3083,7 +3083,7 @@ export class Game {
       }
     }));
     if (this.scoresDue && now - this.scoresAt >= SCORES_MS) safely('tick.scores', () => this.armedScores(now)); // a flip held back (armedScores)
-    if (this.roundOver && now >= this.roundOver.until) safely('tick.round', () => this.freshRound());
+    if (this.roundOver && now >= this.roundOver.until) safely('tick.round', () => this.freshRound(), () => this.endBreak(), now); // stuck (server/guard.mjs): the break ends anyway
     for (const [name, p] of this.players) safely('tick.respawn', () => {
       if (!p.alive && !this.roundOver && now >= p.respawnAt) {
         // After a death: by parachute onto open ground. In a room (Zombies only) at its place, on the ground.
@@ -3106,7 +3106,16 @@ export class Game {
     safely('tick.fence', () => this.fenceAll());
     safely('tick.brutes', () => this.stepBrutes(now));
     safely('tick.football', () => this.football.tick(this.players, now, (n) => this.onFoot(n), (p, msg) => this.send(p.ws, msg)));
-    safely('tick.snapshot', () => this.snapshot(now));
+    safely('tick.snapshot', () => this.snapshot(now), () => wedged('tick.snapshot'), now); // a page's own part fails on its own (snapshot); this is the part every page shares
+  }
+
+  /**
+   * The new round wouldn't start (freshRound threw for STUCK_MS, server/guard.mjs): the break ends without it, so the
+   * dead respawn (tick.respawn waits for no roundOver) and the game goes on with the scores as they are.
+   */
+  endBreak() {
+    this.roundOver = null;
+    safely('tick.round.scores', () => this.broadcast({ t: 'scores', list: this.scoreList() }));
   }
 
   /**
@@ -3219,63 +3228,85 @@ export class Game {
     let shared = null; // every thing's key this tick while none is inside a home: what each page on the shared lists has (hadThings)
     let old = false;
     for (const [name, p] of this.audience()) { // the watch views too, as a page without any home's right
-      if (p.proto < PROTO) {
-        old = true;
-        continue;
-      }
-      if (p.ws.readyState !== p.ws.OPEN) continue;
-      if (backlog(p, name) !== 'send') continue; // behind on a slow link: no tick now, a full one once it caught up (server/backpressure.mjs)
-      const all = p.full;
-      const resync = p.resync; // that full tick: the page still holds what it had
-      p.full = p.resync = false;
-      if (!inside && !p.unseen?.size && !p.unseenThings?.size) {
-        // Nothing inside any home, nothing out of this page's sight: the shared lists, as before the homes hid anything.
-        const others = players.filter((e) => e.name !== name && (all || e.due)).map((e) => e.json).join(',');
+      // One page's part guarded on its own: a throw in it (its view, its socket) costs that page this tick, never the
+      // others theirs. Its next tick is a full one; failing for STUCK_MS in a row, it is closed and connects again fresh.
+      let failed = false;
+      try {
+        if (p.proto < PROTO) {
+          old = true;
+          continue;
+        }
+        if (p.ws.readyState !== p.ws.OPEN) continue;
+        if (backlog(p, name) !== 'send') continue; // behind on a slow link: no tick now, a full one once it caught up (server/backpressure.mjs)
+        const all = p.full;
+        const resync = p.resync; // that full tick: the page still holds what it had
+        p.full = p.resync = false;
+        if (!inside && !p.unseen?.size && !p.unseenThings?.size) {
+          // Nothing inside any home, nothing out of this page's sight: the shared lists, as before the homes hid anything.
+          const others = players.filter((e) => e.name !== name && (all || e.due)).map((e) => e.json).join(',');
+          if (all) everything ??= rest(true);
+          const tick = `{"t":"s","st":${st}${part('p', others)}${all ? everything : changed}}`;
+          monitor.out(tick.length);
+          metrics.out(tick.length);
+          p.ws.send(tick);
+          p.hadThings = (shared ??= new Set(Object.values(things).flatMap((list) => list.map((e) => e.key)))); // it has every thing of this tick (nothing is inside a home)
+          continue;
+        }
+        const may = new Map();
+        const sees = (home) => (may.has(home) ? may.get(home) : may.set(home, this.gate.may(p, home)).get(home));
+        // The players out of sight now: those newly so are named once (`o`: the page takes their figure away, they
+        // vanish at the door); one back in sight is sent whole at once, wherever it is in its turn.
+        const unseen = new Set(players.filter((e) => e.name !== name && e.home && !sees(e.home)).map((e) => e.name));
+        const was = p.unseen ?? new Set();
+        const gone = [...unseen].filter((n) => !was.has(n));
+        p.unseen = unseen;
+        const others = players.filter((e) => e.name !== name && !unseen.has(e.name) && (all || e.due || was.has(e.name))).map((e) => e.json).join(',');
         if (all) everything ??= rest(true);
-        const tick = `{"t":"s","st":${st}${part('p', others)}${all ? everything : changed}}`;
+        // The things out of sight now, the same way: those newly so in `g` by list (the page takes them away).
+        // Only things it had (seen in its last tick: a figure spawned inside a home it never saw is never named).
+        const wasThings = p.unseenThings ?? new Set();
+        // Only what this page itself was last sent (never another page's view: a thing inside a home it may not see is never
+        // named to it). A page back from a skip (resync) has what it had before it.
+        const had = all && !resync ? new Set() : (p.hadThings ?? new Set());
+        const hadNow = new Set();
+        const unseenThings = new Set();
+        const goneThings = {};
+        for (const [k, list] of Object.entries(things)) {
+          for (const e of list) {
+            if (!e.home || sees(e.home)) {
+              hadNow.add(e.key);
+              continue;
+            }
+            unseenThings.add(e.key);
+            if (!wasThings.has(e.key) && had.has(e.key)) (goneThings[k] ??= []).push(JSON.parse(e.json)[0]);
+          }
+        }
+        p.unseenThings = unseenThings;
+        p.hadThings = hadNow;
+        const own = inside || wasThings.size ? rest(all, sees, wasThings) : all ? everything : changed;
+        const g = Object.keys(goneThings).length ? `,"g":${JSON.stringify(goneThings)}` : '';
+        const tick = `{"t":"s","st":${st}${part('p', others)}${own}${gone.length ? `,"o":${JSON.stringify(gone)}` : ''}${g}}`;
         monitor.out(tick.length);
         metrics.out(tick.length);
         p.ws.send(tick);
-        p.hadThings = (shared ??= new Set(Object.values(things).flatMap((list) => list.map((e) => e.key)))); // it has every thing of this tick (nothing is inside a home)
-        continue;
-      }
-      const may = new Map();
-      const sees = (home) => (may.has(home) ? may.get(home) : may.set(home, this.gate.may(p, home)).get(home));
-      // The players out of sight now: those newly so are named once (`o`: the page takes their figure away, they
-      // vanish at the door); one back in sight is sent whole at once, wherever it is in its turn.
-      const unseen = new Set(players.filter((e) => e.name !== name && e.home && !sees(e.home)).map((e) => e.name));
-      const was = p.unseen ?? new Set();
-      const gone = [...unseen].filter((n) => !was.has(n));
-      p.unseen = unseen;
-      const others = players.filter((e) => e.name !== name && !unseen.has(e.name) && (all || e.due || was.has(e.name))).map((e) => e.json).join(',');
-      if (all) everything ??= rest(true);
-      // The things out of sight now, the same way: those newly so in `g` by list (the page takes them away).
-      // Only things it had (seen in its last tick: a figure spawned inside a home it never saw is never named).
-      const wasThings = p.unseenThings ?? new Set();
-      // Only what this page itself was last sent (never another page's view: a thing inside a home it may not see is never
-      // named to it). A page back from a skip (resync) has what it had before it.
-      const had = all && !resync ? new Set() : (p.hadThings ?? new Set());
-      const hadNow = new Set();
-      const unseenThings = new Set();
-      const goneThings = {};
-      for (const [k, list] of Object.entries(things)) {
-        for (const e of list) {
-          if (!e.home || sees(e.home)) {
-            hadNow.add(e.key);
-            continue;
+      } catch (e) {
+        failed = true;
+        fault('tick.snapshot.page', e, { username: name });
+        p.full = p.resync = true;
+        p.snapFail ||= now;
+        if (now - p.snapFail >= STUCK_MS) {
+          p.snapFail = 0;
+          console.error(JSON.stringify({ event: 'stuck', what: 'tick.snapshot.page', username: name }));
+          try {
+            p.ws.close(SLOW_CLOSE, 'Starting over');
+          } catch {
+            // a socket that won't close is ended below
           }
-          unseenThings.add(e.key);
-          if (!wasThings.has(e.key) && had.has(e.key)) (goneThings[k] ??= []).push(JSON.parse(e.json)[0]);
+          p.ws.terminate?.();
         }
+      } finally {
+        if (!failed) p.snapFail = 0;
       }
-      p.unseenThings = unseenThings;
-      p.hadThings = hadNow;
-      const own = inside || wasThings.size ? rest(all, sees, wasThings) : all ? everything : changed;
-      const g = Object.keys(goneThings).length ? `,"g":${JSON.stringify(goneThings)}` : '';
-      const tick = `{"t":"s","st":${st}${part('p', others)}${own}${gone.length ? `,"o":${JSON.stringify(gone)}` : ''}${g}}`;
-      monitor.out(tick.length);
-      metrics.out(tick.length);
-      p.ws.send(tick);
     }
     if (old && turn % OLD_EVERY === 0) this.oldStates(now);
   }

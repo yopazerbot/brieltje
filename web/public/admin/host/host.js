@@ -604,6 +604,10 @@
     }
     const up = s.uptimeS;
     $('server-about').textContent = `${last.players} playing · ${last.watchers} watching · ${last.rooms} Zombies room${last.rooms === 1 ? '' : 's'} · up ${up >= 3600 ? `${Math.floor(up / 3600)} h ` : ''}${Math.floor((up % 3600) / 60)} min · ${s.cores} cores, ${Math.round(last.sysFreeMB / 102.4) / 10} of ${Math.round(s.sysTotalMB / 102.4) / 10} GB free · Node ${s.node}${s.inDocker ? ' · in Docker' : ''}`;
+    // Since the server started (server/monitor.mjs totals): errors it caught and went on from (server/guard.mjs), and pages
+    // too slow to keep up (server/backpressure.mjs): ticks skipped for them, and those closed to start fresh.
+    const tot = s.totals ?? {};
+    $('server-faults').textContent = `Since the start: ${tot.faults ?? 0} error${tot.faults === 1 ? '' : 's'} caught · slow pages: ${tot.slowSkips ?? 0} tick${tot.slowSkips === 1 ? '' : 's'} skipped, ${tot.slowCloses ?? 0} closed to start fresh`;
   }
 
   /** The last fifteen minutes of one figure as a thin line; pointing at it says the value and when. */

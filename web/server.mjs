@@ -46,7 +46,7 @@ import { monitor } from './server/monitor.mjs';
 import { metrics, startMetrics } from './server/metrics.mjs';
 import { links } from './server/linkQuality.mjs';
 import { decodePath, namesFile } from './server/paths.mjs';
-import { fault } from './server/guard.mjs';
+import { fault, setWedged } from './server/guard.mjs';
 import { EveningKeeper } from './server/hostKeep.mjs';
 
 // The last net (server/guard.mjs): an error nothing else caught is logged (one JSON line, rate-limited) and counted on the
@@ -202,10 +202,23 @@ interest.onChange = () => stats.signupsChanged();
 feedback.onChange = () => stats.feedbackChanged();
 gamenight.onChange = () => stats.gamenightChanged();
 // A redeploy stops the server: no new connections, then the counting that waits for the store and the day's totals written.
-process.once('SIGTERM', () => {
+// Once only (a SIGTERM during a stuck stop changes nothing).
+let stopping = false;
+function stop(code) {
+  if (stopping) return;
+  stopping = true;
   server.close();
+  setTimeout(() => process.exit(code), 5000).unref(); // a store that never answers holds nothing up
   game.host.keeper?.check(); // the host's evening as it is now (server/hostKeep.mjs)
-  stats.close().catch((e) => console.error('stats flush failed', String(e))).finally(() => process.exit(0));
+  stats.close().catch((e) => console.error('stats flush failed', String(e))).finally(() => process.exit(code));
+}
+process.once('SIGTERM', () => stop(0));
+// A game's tick that can't be sent to anyone for 10 s (server/guard.mjs wedged): every page froze while its pings still
+// came, so none reconnected. Ended with an error, so the platform starts it again (lan/compose.yaml restart: on-failure,
+// Railway's restart on failure); the pages connect again by themselves, to the evening as it was.
+setWedged((what) => {
+  console.error(JSON.stringify({ event: 'wedged', what }));
+  stop(1);
 });
 
 function send(res, status, body, headers = {}) {

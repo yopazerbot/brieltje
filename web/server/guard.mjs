@@ -5,12 +5,23 @@
 // server's other log events, and the server carries on. The same error from the same place is logged at most once every
 // EVERY_MS (with how many were left out since), so a tick that throws twenty times a second can't flood the log.
 // Every error is counted on the host's server panel (server/monitor.mjs faults).
+//
+// An error that comes back every time (a tick that throws twenty times a second) is no longer only logged: a place that
+// failed without one success in between for STUCK_MS gets its way out (safely's `stuck`), once per such run. The game's
+// round break that can't end is ended (game.mjs tick.round); a tick that can't be sent to anyone ends the process
+// (wedged): every page froze while the pings still came, so none would reconnect. The platform starts the server again
+// (Docker's restart: on-failure at a LAN night, Railway's restart on failure); the evening is kept (server/hostKeep.mjs)
+// and the sessions are stored, so the pages connect again to where they were.
 
 import { monitor } from './monitor.mjs';
 
 const EVERY_MS = 10_000;
+/** A place that failed this long without one success in between is stuck: its way out is taken (safely). */
+export const STUCK_MS = 10_000;
 const KEEP = 200; // places remembered for the rate limit at most (the oldest go)
 const last = new Map(); // what -> { at, skipped }
+const runs = new Map(); // what -> when its unbroken run of failures began (safely)
+let onWedged = null; // what ends the process when the tick itself is stuck (server.mjs)
 
 /** The first few lines of an error's stack under its message, short: where it happened, for the log. */
 function stackOf(e) {
@@ -52,17 +63,51 @@ export function guard(what, fn) {
   };
 }
 
-/** `fn()` now, guarded the same way (a step of the tick). */
-export function safely(what, fn) {
+/**
+ * `fn()` now, guarded the same way (a step of the tick). `stuck`: the way out when `what` has failed for STUCK_MS without
+ * one success in between, called once (logged as 'stuck'); a new run of failures starts the clock again.
+ */
+export function safely(what, fn, stuck = null, now = Date.now()) {
   try {
-    return fn();
+    const r = fn();
+    if (runs.size) runs.delete(what);
+    return r;
   } catch (e) {
-    fault(what, e);
+    fault(what, e, {}, now);
+    if (!stuck) return undefined;
+    const since = runs.get(what);
+    if (since === undefined) {
+      runs.set(what, now);
+      while (runs.size > KEEP) runs.delete(runs.keys().next().value);
+    } else if (now - since >= STUCK_MS) {
+      runs.delete(what);
+      try {
+        console.error(JSON.stringify({ event: 'stuck', what, forS: Math.round((now - since) / 1000) }));
+      } catch {
+        // as in fault
+      }
+      try {
+        stuck();
+      } catch (e2) {
+        fault(`${what}.stuck`, e2, {}, now);
+      }
+    }
     return undefined;
   }
+}
+
+/** What ends the process when the tick itself is stuck (server.mjs: the evening written, then exit). Null: only logged. */
+export function setWedged(fn) {
+  onWedged = fn;
+}
+
+/** The tick of a game can't be sent to anyone, again and again: the process ends so the platform starts it again (see the top). */
+export function wedged(what) {
+  if (onWedged) onWedged(what);
 }
 
 /** For the tests: the rate limit forgotten. */
 export function resetFaults() {
   last.clear();
+  runs.clear();
 }
