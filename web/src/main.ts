@@ -14,6 +14,7 @@ import { phone } from './device'; // a phone or tablet (src/device.ts)
 import { HEIGHT as BODY_HEIGHT, Player, STEP_UP } from './player';
 import { Hud } from './ui/hud';
 import { Speedometer } from './ui/speedometer';
+import { HorseBreath } from './ui/horseBreath';
 import { SEAT_WAIT_MS, SeatAsk, seatStep, Sunk } from './carSeat';
 import { HeliPilot, heliView } from './heliPilot';
 import { heliModel, setHeliDetail } from './world/heli';
@@ -46,6 +47,8 @@ import type { LootKind } from '../shared/loot.mjs';
 import { Rewards } from './world/rewards';
 import WEAPON_SPECS from '../shared/weapons.json';
 import { Horses } from './world/horses';
+import { HorseCam } from './world/horseCam';
+import { HorseFeel } from './world/horseFeel';
 import { Bikes } from './world/bike';
 import { AdminPanel } from './ui/admin';
 import { Chat } from './ui/chat';
@@ -886,6 +889,7 @@ let eveningTeam: keyof typeof EVENING_TEAMS | null = null;
 const EVENING_TEAMS = { blue: 'eteam.blue', red: 'eteam.red', green: 'eteam.green', purple: 'eteam.purple' } as const;
 const GAME_NAMES = { hide: 'game.hide', tag: 'game.tag', treasure: 'game.treasure', teams: 'game.teams', zombies: 'game.zombies', duel: 'game.duel', flag: 'game.flag', assault: 'game.assault' } as const;
 const speedometer = new Speedometer(document.getElementById('hud')!);
+const horseBreath = new HorseBreath(document.getElementById('hud')!); // the gallop's breath on horseback (ui/horseBreath.ts)
 const doors = new Doors(house.doors, world, (name) => surfaceMaterial(name, renderer));
 home.add(doors.group);
 // The ground shading's shaders compile before its bake, in the background where the browser can (world/groundShade.ts warm).
@@ -1012,7 +1016,12 @@ const horseAsk = new SeatAsk<number>(); // the horse asked the server for, while
 let clockOffset = 0; // the shared clock minus this page's (s), for the herds in the meadows
 const sharedClock = () => performance.now() / 1000 + clockOffset; // and a home's pets (world/pets.ts)
 let countryside: import('./world/countryside').Countryside | null = null;
-horses.onDust = (at) => effects.impact(at, new THREE.Vector3(0, 1, 0), 'cat'); // a little dust at a gallop
+const horseFeel = new HorseFeel((at, n) => effects.hoofDust(at, n)); // dust, the wind and a whinny at a gallop (world/horseFeel.ts)
+horses.onDust = (at) => horseFeel.dust(at);
+horses.onSpur = (at) => horseFeel.spur(at);
+// On horseback filmed from behind, V to the saddle's view (world/horseCam.ts); your figure is the one the others see.
+const horseCam = new HorseCam(() => avatars.figure(me?.username ?? '', myColour()), scene, world);
+tactics.keyTaken = () => horses.mounted >= 0; // V switches the horse's view while you ride
 // The cars (the Tesla on our driveway, the Model 3 at the bungalow, a Model Y and a Model 3 by the
 // church, there once the village is); they stop against tree trunks too: these circles, which hold the trunks' blocks
 // (trunkBlocks), so a car or a bike meets a tree as before and its crash is a tree's.
@@ -2535,7 +2544,7 @@ function throwGrenade(): void {
   const q = camera.getWorldQuaternion(new THREE.Quaternion());
   const ahead = new THREE.Vector3(0, 0, -1).applyQuaternion(q);
   const right = new THREE.Vector3(1, 0, 0).applyQuaternion(q);
-  let from = eye.clone().addScaledVector(ahead, 0.35).addScaledVector(right, 0.15).add(new THREE.Vector3(0, -0.12, 0));
+  let from = eye.clone().addScaledVector(ahead, 0.35 + weapon.shotNear).addScaledVector(right, 0.15).add(new THREE.Vector3(0, -0.12, 0)); // behind your horse: from where you sit
   if (world.blocked(eye, from) || world.collide(eye, from, 0.05)) from = eye; // up against a wall: from the eye
   const run = player.velocity;
   const vel = ahead.multiplyScalar(GRENADE.speed).add(new THREE.Vector3(run.x, 2.2, run.z));
@@ -2572,7 +2581,8 @@ function fire(): void {
   if (solo) solo.horde.noise(player.x, player.z, weapon.current, performance.now(), SOLO_ME); // gunfire draws the zombies (together the server does this)
   if (alone()) police.fired(); // alone, in front of an officer: fighting on (world/police.ts)
   // Smoke at the muzzle: from every shot of the big guns, now and then from the others (not paint guns).
-  if (!paintball.on && !shot.rocket && weapon.current !== 'laser' && (weapon.current === 'shotgun' || weapon.current === 'sniper' || shot.lob || Math.random() < 0.3)) effects.muzzleSmoke(weapon.muzzlePoint());
+  const figureMuzzle = horseCam.flash(); // behind your horse: the flash and the smoke at your figure's gun (world/horseCam.ts)
+  if (!paintball.on && !shot.rocket && weapon.current !== 'laser' && (weapon.current === 'shotgun' || weapon.current === 'sniper' || shot.lob || Math.random() < 0.3)) effects.muzzleSmoke(figureMuzzle ?? weapon.muzzlePoint());
   rumble(weapon.current === 'pistol' ? 0.25 : 0.6, 0.6, weapon.current === 'rifle' ? 50 : 90);
   if (shot.rocket) fireRocket(shot.rocket.from, shot.rocket.to);
   else if (shot.lob) {
@@ -4139,7 +4149,12 @@ renderer.setAnimationLoop((now: number) => {
       // On horseback: W/S (or R2/L2) faster and slower, Shift to gallop, A/D to steer; look round from the saddle.
       const [turn, tilt] = player.look(dt, frame);
       horses.ride(dt, { throttle: frame.throttle, brake: frame.brake, steer: frame.moveX, gallop: frame.sprint, jump: frame.jumpPressed });
+      // V, R3 or the View button: behind the horse or from the saddle (world/horseCam.ts); not the found scope's key here.
+      if (horseCam.takeKey() || frame.scopePressed) horseCam.toggle();
+      frame.scopePressed = false;
       horses.saddleView(camera, turn, tilt);
+      horseCam.touch = menu.mode === 'touch';
+      horseCam.follow(dt, camera, { ...horses.ridden!, gallop: horses.gallopWeight }, horses.look, frame.aimHeld && weapon.enabled, turn !== 0 || tilt !== 0);
       const r = horses.ridden!;
       player.place(r.x, r.z, r.y, camera.rotation.y, camera.rotation.x);
       player.ground = world.groundAt(r.x, r.z, r.y + 0.1, 0.3);
@@ -4179,7 +4194,8 @@ renderer.setAnimationLoop((now: number) => {
     const onBike = bikes.mounted !== null;
     const inCar = driving || riding || onBike || helis.aboard; // on a bike or in the helicopter as in a car: no weapons, no doors
     const onHorse = horses.mounted >= 0; // you may shoot from the saddle
-    weapon.hidden = dead || inCar || games.peaceful || player.chute !== null || dropView.outside || watching; // in a drop, and until the camera is back in your eyes
+    weapon.hidden = dead || inCar || games.peaceful || player.chute !== null || dropView.outside || watching || horseCam.outside; // in a drop, and until the camera is back in your eyes; behind your horse
+    weapon.shotNear = horses.mounted >= 0 ? horseCam.shotNear : 0; // behind your horse a shot starts where you sit (world/horseCam.ts)
 
     // The portals: on a pad (or stopped on one in the car) the list of places opens, and takes the
     // number keys, the wheel or D-pad and E. Not on horseback, nor from the passenger seat.
@@ -4390,7 +4406,7 @@ renderer.setAnimationLoop((now: number) => {
       }
     }
     // In a car the view widens a little at speed (world/car.ts: fovScale), from the player's own field of view.
-    weapon.baseFov = settings.value.fov * (driving || riding ? car.fovScale : helis.fovScale);
+    weapon.baseFov = settings.value.fov * (driving || riding ? car.fovScale : horses.mounted >= 0 ? horseCam.fovScale : helis.fovScale); // a horse's at a gallop: world/horseCam.ts
     if (!weapon.enabled && Math.abs(camera.fov - weapon.baseFov) > 0.01) {
       camera.fov = weapon.baseFov;
       camera.updateProjectionMatrix();
@@ -4411,7 +4427,7 @@ renderer.setAnimationLoop((now: number) => {
     // The keys in the prompts come from the one table (src/shortcuts.ts). In Explore a click opens doors too.
     const doorKey = key(action ? 'use' : 'click', mode);
     const use = key('use', mode);
-    touch.setState(action, inCar, player.chute === null ? null : player.canopy === null ? 'fall' : 'canopy', onBike, driving, helis.aboard);
+    touch.setState(action, inCar, player.chute === null ? null : player.canopy === null ? 'fall' : 'canopy', onBike, driving, helis.aboard, onHorse);
     const speed = (v: number) => Math.round(Math.abs(v) * 3.6);
     const carLabel = carName(car.kind ?? car.id, car.spec.name);
     let prompt = target ? t(target.home ? 'home.door' : target.locked ? 'prompt.locked' : target.open ? 'prompt.close' : 'prompt.open', { key: doorKey, door: doorName(target.name) }) : '';
@@ -4427,7 +4443,7 @@ renderer.setAnimationLoop((now: number) => {
     }
     else if (onHorse) {
       // The riding keys for the first few seconds on horseback only (Yoshi, as the flying keys).
-      if (horseHint > 0) prompt = t('prompt.horse', { speed: speed(horses.ridden!.speed), gallop: key('sprint', mode), breath: Math.round(horses.stamina * 100), jump: key('jump', mode), use });
+      if (horseHint > 0) prompt = t('prompt.horse', { speed: speed(horses.ridden!.speed), gallop: key('sprint', mode), jump: key('jump', mode), view: key('horseView', mode), use });
     }
     else if (nearHorse >= 0 && !target) prompt = t('prompt.mount', { use });
     else if (onBike) {
@@ -4551,6 +4567,9 @@ renderer.setAnimationLoop((now: number) => {
   vehicleWear.update(dt, camera.position, driving || riding ? { k: 'car', id: car.id } : helis.heli ? { k: 'heli', id: helis.heli.spec.id } : null); // smoke, fire, wrecks, your vehicle's health
   const cycling = driving || riding ? null : bikes.ridden;
   speedometer.update(!menu.open && combat.alive ? (driving || riding ? car.speed : cycling?.speed ?? null) : null, cycling ? BIKES_DATA.maxSpeed : car.spec.maxSpeed);
+  horseBreath.update(!menu.open && horses.mounted >= 0 ? { breath: horses.stamina, winded: horses.winded } : null); // the gallop's breath (ui/horseBreath.ts)
+  horseFeel.low = phone || quality === 'low';
+  horseFeel.update(dt, horses.ridden?.speed ?? null); // the wind in your ears at a gallop
   combat.tick(dt);
   sound.listen(camera);
   roomSound.update(dt, inside, player.ground.name, camera.position);
@@ -4641,6 +4660,8 @@ renderer.setAnimationLoop((now: number) => {
     ...cars.filter((c) => (driving && c === car) || !!c.driver).map((c) => ({ x: c.x, z: c.z, yaw: c.yaw, length: c.spec.length, width: c.spec.width })),
   ]);
   horses.update(dt, camera.position);
+  // Your figure in the saddle while filmed from behind (world/horseCam.ts), where the horse is drawn this frame.
+  horseCam.pose(dt, horses.mySeat(), { yaw: camera.rotation.y, pitch: horses.look.pitch, armed: weapon.enabled && !games.peaceful, aim: false, weapon: weapon.current, eye: camera.position });
   bikes.update(dt, camera.position);
   christmas.update(dt, seasonNow().christmas, camera, renderer.domElement.height);
   sinterklaas.update(dt, camera, driving || riding || horses.mounted >= 0 || bikes.mounted ? null : { x: player.x, z: player.z }, !menu.open, { w: window.innerWidth, h: window.innerHeight });
@@ -5465,6 +5486,7 @@ if (import.meta.env.DEV) {
       getIn,
       getOut,
       horses,
+      horseCam, // behind the horse or in the saddle (world/horseCam.ts)
       clowns,
       zombies,
       /** The brook spirit's look alone at its grove (dev/spiritInWorld.ts): spiritLook({ open: 1 }), spiritLook({ remove: true }). */

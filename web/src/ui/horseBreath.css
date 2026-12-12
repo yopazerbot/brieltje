@@ -1,0 +1,31 @@
+/* The gallop's breath on horseback (ui/horseBreath.ts): a slim bar just over the health bar, quiet while it is full. */
+#horse-breath {
+  position: absolute;
+  left: 50%;
+  bottom: calc(68px + env(safe-area-inset-bottom, 0px));
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6);
+  pointer-events: none;
+  transition: opacity 0.4s;
+}
+#horse-breath[hidden] { display: none; }
+#horse-breath.full { opacity: 0.5; }
+.hb-track { width: 120px; height: 5px; overflow: hidden; background: rgba(255, 255, 255, 0.15); box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.5); }
+.hb-track i { display: block; height: 100%; background: var(--accent); transform-origin: left; transition: transform 0.15s linear; }
+#horse-breath.winded { color: #ff8a7a; }
+#horse-breath.winded .hb-track i { background: #ff5a4a; animation: hb-pulse 0.8s ease-in-out infinite alternate; }
+@keyframes hb-pulse { from { opacity: 1; } to { opacity: 0.45; } }
+@media (prefers-reduced-motion: reduce) { #horse-breath.winded .hb-track i { animation: none; } }
+body.touch #horse-breath { bottom: calc(50px + env(safe-area-inset-bottom, 0px)); font-size: 10px; }
+body.touch .hb-track { width: 96px; height: 4px; }
+
+/* On horseback on touch: the View button (behind the horse or from the saddle) over the Run button, on the left. */
+body.touch #touch.horse .t-view { left: 12px; right: auto; bottom: 236px; width: 50px; height: 50px; font-size: 11px; translate: env(safe-area-inset-left, 0px) 0; }
+@media (max-height: 380px) { body.touch #touch.horse .t-view { bottom: 232px; width: 44px; height: 44px; } }

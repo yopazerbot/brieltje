@@ -154,7 +154,7 @@ function hoof(at: THREE.Vector3, hard: boolean, loud: number): void {
 }
 
 /** A snort, made in code: a short burst of breath through the nose. */
-function snort(at: THREE.Vector3): void {
+export function snort(at: THREE.Vector3): void {
   const ctx = sound.context();
   const dest = sound.at(at.x, at.y + 1.5, at.z, 4);
   if (!ctx || !dest) return;
@@ -191,11 +191,16 @@ export class Horses {
   stamina = 1;
   private blown = false;
   private jumpT = -1; // seconds into your jump, or -1
-  private look = { yaw: 0, pitch: 0 };
+  /** Where you look from the saddle (rad, from the horse's way): the view behind you shares it (world/horseCam.ts) */
+  look = { yaw: 0, pitch: 0 };
   /** The horse you ride ran into the edge of the game this frame (main.ts says so) */
   atEdge = false;
   /** A hoof landed at a gallop on soft ground: a little dust there. */
   onDust: (at: THREE.Vector3) => void = () => {};
+  /** You spurred the horse you ride into a gallop (world/horseFeel.ts: a snort or a whinny). */
+  onSpur: (at: THREE.Vector3) => void = (at) => {
+    if (Math.random() < 0.5) snort(at);
+  };
 
   constructor(private world: World) {
     for (const h of this.horses) this.group.add(h.group);
@@ -307,6 +312,25 @@ export class Horses {
   seat(rider: string): { x: number; y: number; z: number; yaw: number; horse: RiderFeel } | null {
     const i = this.horses.findIndex((h) => h.state.rider === rider);
     if (i < 0 || i === this.mounted) return null;
+    return this.seatAt(i);
+  }
+
+  /** Your own seat on the horse you ride, as seat() gives the others' (your figure there: world/horseCam.ts); null on foot. */
+  mySeat(): { x: number; y: number; z: number; yaw: number; horse: RiderFeel } | null {
+    return this.mounted >= 0 ? this.seatAt(this.mounted) : null;
+  }
+
+  /** Out of breath: it only trots until it has some back. */
+  get winded(): boolean {
+    return this.blown;
+  }
+
+  /** How much of a gallop the horse you ride is in (0..1), as its legs are blended. */
+  get gallopWeight(): number {
+    return this.horses[this.mounted]?.weights[2] ?? 0;
+  }
+
+  private seatAt(i: number): { x: number; y: number; z: number; yaw: number; horse: RiderFeel } {
     const h = this.horses[i];
     h.group.updateMatrixWorld();
     const p = this.seatPoint.set(0, SADDLE, 0.01).applyMatrix4(h.group.matrixWorld);
@@ -340,7 +364,7 @@ export class Horses {
     const rate = want > h.speed ? (galloping ? 3.2 : 2.4) : 4.5;
     const was = h.speed;
     h.speed += Math.sign(want - h.speed) * Math.min(Math.abs(want - h.speed), rate * dt);
-    if (was <= HORSES.trot && h.speed > HORSES.trot + 0.5 && Math.random() < 0.5) snort(h.group.position);
+    if (was <= HORSES.trot && h.speed > HORSES.trot + 0.5) this.onSpur(h.group.position);
     // Turns on the spot when standing, wider at a gallop; it leans into the turn.
     const turn = input.steer * (1.9 - 0.11 * Math.abs(h.speed));
     h.yaw -= turn * dt;
@@ -472,7 +496,12 @@ export class Horses {
         const at = h.group.position;
         const hard = /pav|road|terrace|concrete|kerb/.test(this.world.groundAt(at.x, at.z, at.y + 0.5, 0.4).mat ?? '');
         hoof(at, hard, Math.min(1.2, 0.4 + v * 0.1));
-        if (w[2] > 0.5 && !hard && k % 2 === 0) this.onDust(at.clone());
+        // A hind hoof (BL, BR) at a gallop on soft ground: a little dust behind it.
+        if (w[2] > 0.5 && !hard && k % 2 === 0) {
+          const side = k === 0 ? 0.22 : -0.22;
+          const fx = Math.sin(h.yaw), fz = Math.cos(h.yaw);
+          this.onDust(new THREE.Vector3(h.x - fx * 0.8 + fz * side, h.y + 0.05, h.z - fz * 0.8 - fx * side));
+        }
       }
     });
     // The body: a walk sways a little, a trot bounces twice a stride, a gallop rocks once a stride.

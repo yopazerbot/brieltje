@@ -72,6 +72,8 @@ const TABLE = {
   heliUp: { kbm: say('key.space'), pad: pads('r2', 'south'), touch: say('touch.up') },
   heliDown: { kbm: () => t('key.or', { a: keyName('KeyC'), b: t('key.ctrlC') }), pad: pads('l2', 'east'), touch: say('touch.down') }, // C first: Ctrl with W closes the tab
   heliView: { kbm: () => `${keyName('KeyI')} / ${keyName('KeyB')}`, pad: pad('r3'), touch: say('touch.view') },
+  /** On a horse: behind it, or the saddle's own view (world/horseCam.ts). */
+  horseView: { kbm: place('KeyV'), pad: pad('r3'), touch: say('touch.view') },
   /** A place in a portal's list (digits pick only places while it shows: src/ui/travel.ts). */
   portal: {
     kbm: (): string => t('travel.pickKbm', { n: PORTALS.length, use: key('use', 'kbm') }),
@@ -177,7 +179,7 @@ function padOrKeyGroups(control: 'kbm' | 'pad', action: boolean): Group[] {
       title: t('ctl.horses'),
       rows: [
         [t('ctl.getOn'), k('use')], [t('ctl.faster'), k('drive')], [t('ctl.steer'), k('steer')],
-        [t('ctl.gallop'), kbm ? hold('sprint') : k('sprint')], [t('ctl.jump'), k('jump')],
+        [t('ctl.gallop'), kbm ? hold('sprint') : k('sprint')], [t('ctl.jump'), k('jump')], [t('ctl.horseView'), k('horseView')],
       ],
     },
     { title: t('ctl.bikes'), rows: [[t('ctl.getOn'), k('use')], [t('ctl.pedal'), k('drive')], [t('ctl.steer'), k('steer')], [t('ctl.bell'), k('bell')]] },
@@ -243,7 +245,7 @@ function touchGroups(action: boolean): Group[] {
     },
     {
       title: t('ctl.horses'),
-      rows: [[t('ctl.getOn'), k('use')], [t('ctl.faster'), k('drive')], [t('ctl.steer'), k('steer')], [t('ctl.gallop'), k('sprint')], [t('ctl.jump'), k('jump')]],
+      rows: [[t('ctl.getOn'), k('use')], [t('ctl.faster'), k('drive')], [t('ctl.steer'), k('steer')], [t('ctl.gallop'), k('sprint')], [t('ctl.jump'), k('jump')], [t('ctl.horseView'), k('horseView')]],
     },
     { title: t('ctl.bikes'), rows: [[t('ctl.getOn'), k('use')], [t('ctl.pedal'), k('drive')], [t('ctl.steer'), k('steer')], [t('ctl.bell'), k('bell')]] },
     heliGroup(k),

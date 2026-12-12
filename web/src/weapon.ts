@@ -1263,6 +1263,12 @@ export class Weapon {
     this.recoilVel.fill(0);
   }
 
+  /**
+   * Metres along the view before a shot starts: 0 from your eyes; filmed from behind on horseback (world/horseCam.ts)
+   * the camera is behind you, and a shot starts where you sit, so nothing between the camera and you is hit.
+   */
+  shotNear = 0;
+
   /** Hidden while you are dead. */
   set hidden(v: boolean) {
     this.hiddenFlag = v;
@@ -1470,8 +1476,9 @@ export class Weapon {
     if (spec.rocket) {
       // No bullets: the rocket flies to whatever is under the crosshair (or as far as it goes).
       this.camera.updateMatrixWorld();
-      const from = this.models[this.current].muzzle.getWorldPosition(new THREE.Vector3());
+      const from = this.gunMuzzle();
       this.raycaster.setFromCamera(new THREE.Vector2(0, 0), this.camera);
+      this.raycaster.ray.origin.addScaledVector(this.raycaster.ray.direction, this.shotNear);
       const hit = this.raycaster.intersectObjects(this.scene.children, true).find((h) => drawn(h.object) && !h.object.userData.ignoreRay && h.distance <= spec.rocket!.range);
       const to = hit ? hit.point.clone() : this.raycaster.ray.at(spec.rocket.range, new THREE.Vector3());
       if (this.ammo[this.current] === 0) this.reload();
@@ -1498,7 +1505,7 @@ export class Weapon {
     this.camera.updateMatrixWorld();
     const eye = this.camera.getWorldPosition(new THREE.Vector3());
     // Paintball: each pellet is a paintball from the muzzle, in the gun's paint. (The light tagger's is light: its beam.)
-    const paint = paintball.on && !spec.beam ? { from: this.models[this.current].muzzle.getWorldPosition(new THREE.Vector3()), color: new THREE.Color(GUN_PAINT[this.current]), size: SPLAT[this.current] } : null;
+    const paint = paintball.on && !spec.beam ? { from: this.gunMuzzle(), color: new THREE.Color(GUN_PAINT[this.current]), size: SPLAT[this.current] } : null;
     const players = new Map<string, { body: number; head: number; point: THREE.Vector3; spot?: Spot }>();
     const zombies = new Map<number, ZombieHit>();
     let tracer: THREE.Vector3 | undefined;
@@ -1508,6 +1515,7 @@ export class Weapon {
       const a = Math.random() * Math.PI * 2;
       const r = spread * Math.sqrt(Math.random());
       this.raycaster.setFromCamera(new THREE.Vector2((at.x + Math.cos(a) * r) / aspect, at.y + Math.sin(a) * r), this.camera);
+      this.raycaster.ray.origin.addScaledVector(this.raycaster.ray.direction, this.shotNear); // from your figure, filmed from behind
       // The sniper rifle's bullet takes its time and falls on the way (update flies it); paint and the other guns land at once.
       if (this.current === 'sniper' && !paint) {
         this.bullets.push({
@@ -1526,7 +1534,7 @@ export class Weapon {
         // The beam: from the emitter of the gun in your hands to where it ended, or as far as it reaches. (It is drawn
         // small and close, so the beam leaves it exactly on screen.) The others are told its end as a tracer's.
         tracer = end.point ?? this.raycaster.ray.at(spec.beam.range, new THREE.Vector3());
-        this.onBeam(this.models[this.current].muzzle.getWorldPosition(new THREE.Vector3()), tracer, end.surface);
+        this.onBeam(this.gunMuzzle(), tracer, end.surface);
       }
       if (end.clown) break;
     }
@@ -1742,7 +1750,12 @@ export class Weapon {
     const q = this.camera.getWorldQuaternion(new THREE.Quaternion());
     const loose = 1 - this.aim;
     return this.camera.getWorldPosition(new THREE.Vector3())
-      .add(new THREE.Vector3(0.13 * loose, -0.05 - 0.07 * loose, this.current === 'pistol' ? -0.6 : -0.95).applyQuaternion(q));
+      .add(new THREE.Vector3(0.13 * loose, -0.05 - 0.07 * loose, (this.current === 'pistol' ? -0.6 : -0.95) - this.shotNear).applyQuaternion(q));
+  }
+
+  /** The muzzle of the gun in your hands; filmed from behind (shotNear) the gun isn't drawn, so where you sit instead. */
+  private gunMuzzle(): THREE.Vector3 {
+    return this.shotNear > 0 ? this.muzzlePoint() : this.models[this.current].muzzle.getWorldPosition(new THREE.Vector3());
   }
 
   /**

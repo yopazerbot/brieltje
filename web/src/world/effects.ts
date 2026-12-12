@@ -55,6 +55,8 @@ const DUST: Record<string, string> = {
 };
 
 const color = (c: string) => new THREE.Color(c);
+/** Dry earth kicked up by a hoof (hoofDust). */
+const HOOF_DUST = color('#b4a284');
 /** The laser rifle's light: a cold cyan (its core is drawn nearly white). */
 const LASER = new THREE.Color('#3fc6ff');
 
@@ -278,6 +280,16 @@ export class Effects {
         debris(7, dust.clone().multiplyScalar(0.8), 0.016, 2.4);
         puffs(6, dust, 0.32);
     }
+  }
+
+  /** A hoof at a gallop on dry ground (world/horseFeel.ts): `n` low puffs of dry earth, thrown back and out, slow to settle. */
+  hoofDust(at: THREE.Vector3, n: number): void {
+    this.throw(at, UP, n, 0.9, 1, (s) => {
+      Object.assign(s, { life: 0.9 + Math.random() * 0.7, size0: 0.25, size1: 0.95, alpha: 0.3, cell: PARTICLE.puff, drag: 2.5, gravity: -0.05, spin: (Math.random() - 0.5) * 1.5 });
+      s.vy *= 0.35;
+      s.c0.copy(HOOF_DUST);
+      s.c1.copy(HOOF_DUST).multiplyScalar(0.9);
+    });
   }
 
   /** One of your shots hit a surface: a hole and a burst (impact), or in paintball a splat where the paintball lands. */

@@ -59,6 +59,7 @@ export class TouchControls {
   private aimOn = false;
   private runOn = false;
   private state: TouchState | '' = '';
+  private horse = false;
   private els = new Map<Button, HTMLElement>();
 
   constructor() {
@@ -171,19 +172,26 @@ export class TouchControls {
     if (el && !el.classList.contains('hidden')) el.textContent = label(on ? 'touch.breath' : 'touch.run');
   }
 
-  /** Which buttons show: in a drop (its free fall or under the canopy), fighting on foot, walking, in a car (`wheel`: at the wheel), on a bike, or flying the helicopter. */
-  setState(action: boolean, inCar: boolean, drop: 'fall' | 'canopy' | null = null, bike = false, wheel = false, heli = false): void {
+  /**
+   * Which buttons show: in a drop (its free fall or under the canopy), fighting on foot, walking, in a car (`wheel`: at the
+   * wheel), on a bike, or flying the helicopter. On a horse (`horse`) as on foot, with the View button besides (world/horseCam.ts).
+   */
+  setState(action: boolean, inCar: boolean, drop: 'fall' | 'canopy' | null = null, bike = false, wheel = false, heli = false, horse = false): void {
     const state: TouchState = drop ?? (heli ? 'heli' : bike ? 'bike' : inCar ? (wheel ? 'drive' : 'car') : action ? 'fight' : 'walk');
-    if (state === this.state) return;
+    const riding = horse && (state === 'walk' || state === 'fight');
+    if (state === this.state && riding === this.horse) return;
     this.state = state;
+    this.horse = riding;
+    this.root.classList.toggle('horse', riding); // its View button's place: ui/horseBreath.css
     document.body.dataset.touch = state === 'bike' || state === 'drive' ? 'car' : state; // the layout for this state (style.css); a bike's is the car's
     this.root.classList.toggle('driving', state === 'drive');
     this.root.classList.toggle('heli', state === 'heli'); // its layout: ui/heliHud.css
     for (const [name, labels] of BUTTONS) {
       const el = this.els.get(name)!;
       const k = labels[state];
-      el.classList.toggle('hidden', !k);
-      if (k) el.textContent = label(k);
+      const shown = k ?? (riding && name === 'view' ? 'touch.view' : undefined);
+      el.classList.toggle('hidden', !shown);
+      if (shown) el.textContent = label(shown);
     }
     if (state !== 'fight') this.aimOn = false;
     this.els.get('aim')!.classList.toggle('on', this.aimOn);
@@ -216,7 +224,7 @@ export class TouchControls {
     out.throwPressed ||= has('nade');
     out.throwHeld ||= holds('nade');
     if (has('weapon')) out.weaponCycle = 1;
-    if (has('view')) out.scopePressed = true; // the helicopter's view (src/heliPilot.ts), as R3
+    if (has('view')) out.scopePressed = true; // the helicopter's view (src/heliPilot.ts), a horse's (world/horseCam.ts), as R3
     out.menuPressed ||= has('menu');
     this.pressed.clear();
   }

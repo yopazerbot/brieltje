@@ -28,6 +28,8 @@ export class Tactics {
   private calls = new Map<string, { x: number; y: number; z: number; until: number }>();
   private markerAt = 0;
   private nextCall = 0;
+  /** V is taken by something else now (on horseback it switches the view: world/horseCam.ts); the button still calls. */
+  keyTaken: () => boolean = () => false;
 
   constructor(scene: THREE.Scene, send: () => void) {
     const material = new THREE.MeshBasicMaterial({ color: '#69f0ae', wireframe: true, depthTest: true });
@@ -48,7 +50,7 @@ export class Tactics {
     };
     this.ping.addEventListener('click', request);
     window.addEventListener('keydown', (event) => {
-      if (event.code !== 'KeyV' || event.repeat || this.ping.hidden || event.ctrlKey || event.altKey || event.metaKey) return;
+      if (event.code !== 'KeyV' || event.repeat || this.ping.hidden || event.ctrlKey || event.altKey || event.metaKey || this.keyTaken()) return;
       if ((event.target as HTMLElement | null)?.closest('input, textarea, [contenteditable=true]')) return;
       event.preventDefault();
       request();
