@@ -157,6 +157,8 @@ export type ServerMsg =
       spirit?: SpiritWelcome;
       /** The hedges, fences and young trees broken in this game (server/carSmash.mjs): [piece, m along it, m wide, heading] */
       smashed?: [number, number, number, number][];
+      /** The Christmas tree's broken baubles (server/baubles.mjs) */
+      baubles?: number[];
     }
   /** The admin changed the weather for everyone (`op`: set, skip or speed; `by`: who, a name for textContent only), with the cycle */
   | { t: 'mood'; mood: unknown; by?: string; op?: unknown; cycle?: unknown; time?: unknown }
@@ -241,6 +243,7 @@ export type ServerMsg =
   | { t: 'round'; winner: string; ms: number }
   | ({ t: 'newround'; text: string } & Coded)
   | { t: 'glass'; i: number; by: string }
+  | { t: 'bauble'; i?: number[]; whole?: number[]; by?: string }
   | { t: 'crack'; i: number; x: number; y: number; z: number; by: string }
   /** `quiet`: the server put them back itself (the Zombies game began): no line in the chat */
   | { t: 'repair'; by: string; quiet?: boolean }

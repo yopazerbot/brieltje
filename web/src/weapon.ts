@@ -971,6 +971,9 @@ export class Weapon {
    */
   villagerAt: (ray: THREE.Ray, max: number) => { id: number; point: THREE.Vector3 } | null = () => null;
   onVillagerHit: (id: number, point: THREE.Vector3, w: WeaponId) => void = () => {};
+  /** The Christmas tree's baubles take no rays either (world/baubleBreak.ts): the one a bullet meets within `max` m, its point in `out`, or null. */
+  baubleAt: (ray: THREE.Ray, max: number, out: THREE.Vector3) => number | null = () => null;
+  onBaubleHit: (id: number) => void = () => {};
   /**
    * One shot's pellets that hit zombies (the Zombies game), per zombie: pellets on the body and the
    * head, where the first hit, and its ray (paintball's paint is found on the posed body from it).
@@ -1580,6 +1583,13 @@ export class Weapon {
       if (paint) this.onPaintball(paint.from, villager.point, paint);
       this.onVillagerHit(villager.id, villager.point.clone(), w);
       return { point: villager.point };
+    }
+    // A bullet (not paint, not light) that meets a Christmas bauble before anything else shatters it and ends there.
+    const baubleAt = !paint && !spec.beam ? new THREE.Vector3() : null;
+    const bauble = baubleAt ? this.baubleAt(this.raycaster.ray, Math.min(reach, hit ? hit.distance : 400, this.raycaster.far), baubleAt) : null;
+    if (bauble !== null && baubleAt) {
+      this.onBaubleHit(bauble);
+      return { point: baubleAt };
     }
     if (paint) this.onPaintball(paint.from, hit ? hit.point : this.raycaster.ray.at(120, new THREE.Vector3()), paint);
     if (!hit || !hit.face) return {};

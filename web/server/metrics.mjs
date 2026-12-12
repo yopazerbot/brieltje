@@ -21,7 +21,7 @@ import { constants, monitorEventLoopDelay, performance, PerformanceObserver } fr
 
 /** The messages the game handles (server/game.mjs handle: `m.t === '...'`); anything else a page sends is 'other'. */
 export const MESSAGE_TYPES = [
-  'asup', 'bell', 'bike', 'boom', 'car', 'cat', 'chat', 'chute', 'claymore', 'clown', 'clownhit', 'coin', 'crack', 'dent',
+  'asup', 'bauble', 'bell', 'bike', 'boom', 'car', 'cat', 'chat', 'chute', 'claymore', 'clown', 'clownhit', 'coin', 'crack', 'dent',
   'door', 'furn', 'gl', 'glass', 'heli', 'hit', 'horse', 'kick', 'kickball', 'mode', 'mood', 'moodskip', 'moodspeed',
   'nade', 'newround', 'pickup', 'placement', 'pong', 'rally', 'repair', 'revive', 'rocket', 'rules', 'shot', 'smash',
   'spawn', 'sphit', 'stakes', 'state', 'tag', 'team', 'teamstart', 'tesla', 'travel', 'turret', 'unstuck', 'vhit', 'vil', 'zbuy',

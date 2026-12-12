@@ -517,6 +517,12 @@ export interface Fir {
   starMaterial: THREE.MeshStandardMaterial;
   starAt: THREE.Vector3;
   spots: FirSpots;
+  /**
+   * The baubles, numbered in the order they were chosen (the same on every page, from the seed): number `i` is
+   * `glass`'s instance `i` below `glossyN`, else `dull`'s instance `i - glossyN`. `at`: each one's middle and radius,
+   * in the tree's frame. World/baubleBreak.ts shoots them to pieces (shared/baubles.mjs: the server's side).
+   */
+  baubles: { glass: THREE.InstancedMesh; dull: THREE.InstancedMesh; glossyN: number; at: THREE.Vector4[] };
 }
 
 /**
@@ -546,10 +552,12 @@ export function buildFir(seed: number, face: number): Fir {
   const champagne = new THREE.Color('#cdbf9f');
   const gold = new THREE.Color('#b08a3e');
   const wine = new THREE.Color('#5e1016');
+  const at: THREE.Vector4[] = [];
   chosen.forEach((p, i) => {
     const r = (0.06 + rand() * 0.025) * (1 + (1 - p.y / FIR_H) * 0.25);
     const pull = 0.92; // a little in from the very tip, under its needles
     m.makeScale(r, r, r).setPosition(p.x * pull, p.y - r - 0.06, p.z * pull);
+    at.push(new THREE.Vector4(p.x * pull, p.y - r - 0.06, p.z * pull, r));
     if (i < glossyN) {
       glass.setMatrixAt(i, m);
       glass.setColorAt(i, i % 3 === 2 ? champagne : red);
@@ -571,5 +579,5 @@ export function buildFir(seed: number, face: number): Fir {
     o.receiveShadow = true;
     group.add(o);
   }
-  return { group, starMaterial, starAt, spots };
+  return { group, starMaterial, starAt, spots, baubles: { glass, dull, glossyN, at } };
 }

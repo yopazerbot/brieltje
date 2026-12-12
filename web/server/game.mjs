@@ -81,6 +81,7 @@ import { metrics } from './metrics.mjs';
 import { links } from './linkQuality.mjs';
 import { words } from './words.mjs';
 import { makeKeet } from '../shared/keet.mjs';
+import { Baubles } from './baubles.mjs';
 
 /** /parachute (manualDrop): once every CHUTE_MS, and not within HURT_CALM_MS of being hit. */
 const CHUTE_MS = 60_000;
@@ -422,7 +423,7 @@ const ROOM_REFUSED = new Set(['furn', 'tesla', 'clown', 'rules', 'mood', 'moodsk
  * moodskip moodspeed newround zwave kick repair travel (travel answers with its refusal). server/helis.test.mjs fails
  * when a type Game.handle reads is in neither list.
  */
-export const HELI_REFUSED = new Set(['hit', 'rocket', 'nade', 'boom', 'shot', 'crack', 'vil', 'cat', 'clownhit', 'zhit', 'zitem', 'zbuy', 'revive', 'pickup', 'coin', 'tag', 'kickball',
+export const HELI_REFUSED = new Set(['hit', 'rocket', 'nade', 'boom', 'shot', 'crack', 'bauble', 'vil', 'cat', 'clownhit', 'zhit', 'zitem', 'zbuy', 'revive', 'pickup', 'coin', 'tag', 'kickball',
   'glass', 'door', 'furn', 'tesla', 'clown', 'claymore', 'turret', 'stakes', 'placement', 'car', 'dent', 'smash', 'horse', 'bike', 'bell', 'spawn', 'chute', 'unstuck', 'vhit', 'asup', 'sphit', 'gl']);
 
 /** The ids a `door` message may carry: the house data's and the end house's door ids (letters, digits, dots and dashes), at most 40 characters. */
@@ -492,6 +493,7 @@ export class Game {
     this.moodRun = runOf(this.moodCycle);
     this.broken = new Set(); // window pane numbers that are broken
     this.cracked = new Map(); // pane number -> where its crack is ({ x, y, z }): hit once, standing still
+    this.baubles = new Baubles(); // the Christmas tree's broken baubles (server/baubles.mjs: every check)
     this.scores = new Map(); // username -> { kills, deaths, points }, kept over reconnects until the next round
     this.roundOver = null; // { winner, until } during the break after a round
     this.items = PICKUPS.map(() => ({ until: 0 })); // weapons lying around: taken until
@@ -763,6 +765,7 @@ export class Game {
       scores: this.scoreList(), limit: KILL_LIMIT, items: this.items.map((it) => now >= it.until), round: this.roundOver ? { winner: this.roundOver.winner, ms: this.roundOver.until - now } : null,
       cars: Object.values(this.cars).filter((c) => this.seenBy(player, 'car', c)), horses: this.horses.filter((h) => this.seenBy(player, 'horse', h)), bikes: Object.values(this.bikes).filter((k) => this.seenBy(player, 'bike', k)), helis: this.helis.view().filter((e) => this.seenBy(player, 'heli', e)), mode: this.modeFor(player, now), mood: this.mood, moodCycle: this.moodView(now),
       room: this.roomView(), vdmg: this.vehicleDamage.view(player), spirit: this.spirit?.view(now), smashed: this.carSmash.list(),
+      baubles: this.baubles.list(), // the Christmas tree's broken baubles (server/baubles.mjs)
     };
   }
 
@@ -1048,7 +1051,7 @@ export class Game {
     if (!m || typeof m !== 'object') return;
     if (m.t === 'state' ? ++player.states > 30 : ++player.others > 40) return metrics.drop();
     metrics.message(m.t); // by type, from the server's own list (server/metrics.mjs)
-    if ((this.modes.noShooting || this.lan?.holds(player)) && ['hit', 'vhit', 'rocket', 'nade', 'boom', 'shot', 'crack', 'vil', 'sphit', 'gl'].includes(m.t)) return; // no fighting during a party game or a freeze
+    if ((this.modes.noShooting || this.lan?.holds(player)) && ['hit', 'vhit', 'rocket', 'nade', 'boom', 'shot', 'crack', 'bauble', 'vil', 'sphit', 'gl'].includes(m.t)) return; // no fighting during a party game or a freeze
     // A room changes nothing of the open world and holds its players at its place (server/rooms.mjs).
     if (this.room && ROOM_REFUSED.has(m.t)) return;
     if (this.room?.duel && (m.t === 'mode' || m.t === 'zwave')) return; // a duel room's game is the host's alone (server/duel.mjs)
@@ -1249,6 +1252,8 @@ export class Game {
       const at = where(m);
       this.cracked.set(m.i, at);
       this.broadcastHome({ t: 'crack', i: m.i, ...at, by: name }, PANE_HOME(m.i), name);
+    } else if (m.t === 'bauble') {
+      this.baubles.take(this, name, player, m, now); // a shot or a blast shattered Christmas baubles (server/baubles.mjs)
     } else if (m.t === 'repair') {
       if (now - (this.lastRepair || 0) < 2000) return;
       this.lastRepair = now;
@@ -3070,6 +3075,7 @@ export class Game {
    */
   tick() {
     const now = Date.now();
+    safely('tick.baubles', () => this.baubles.tick(this, now)); // broken baubles whole again
     safely('tick.items', () => this.items.forEach((item, i) => {
       if (item.until && now >= item.until) {
         item.until = 0;

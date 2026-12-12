@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { buildMarket, type Market } from './christmasMarket';
 import { CHALETS, chaletRing, TABLES, tableRing } from './christmasMarketPlan';
 import type { World } from './collision';
-import { buildFir, FIR_H, firRadius, paintFir, seeded } from './firTree';
+import { buildFir, FIR_H, firRadius, paintFir, seeded, type Fir } from './firTree';
 import { mood } from './mood';
 
 /**
@@ -151,6 +151,7 @@ export class Christmas {
   private treeBulbs: THREE.InstancedMesh | null = null;
   private treeWanted = true;
   private starMat: THREE.MeshStandardMaterial | null = null;
+  private fir: Fir | null = null;
   private market: Market | null = null;
   private marketWanted = true;
   private marketSolid = false;
@@ -218,6 +219,7 @@ export class Christmas {
     const { x, z } = TREE_AT;
     this.ground = this.groundAt(x, z);
     const fir = buildFir(1225, STAR_FACE);
+    this.fir = fir;
     this.starMat = fir.starMaterial;
     this.tree.position.set(x, this.ground, z);
     this.tree.add(fir.group);
@@ -238,6 +240,14 @@ export class Christmas {
       out.push({ x: x + p.x * 0.95, y: this.ground + p.y + 0.02, z: z + p.z * 0.95, c: WARM, tw: 0, scale: 0.62 });
     }
     out.push({ x, y: this.ground + fir.starAt.y, z, c: GOLD, tw: 0, scale: 6 }); // the star's glow
+  }
+
+  /**
+   * The tree's baubles and the tree's group (its place in the world), while the tree stands and is shown; else null
+   * (world/baubleBreak.ts shoots them).
+   */
+  baubleTree(): { baubles: Fir['baubles']; tree: THREE.Object3D } | null {
+    return this.fir && this.on && this.treeWanted ? { baubles: this.fir.baubles, tree: this.tree } : null;
   }
 
   /** Whether the market may stand: in Explore only (main.ts). */

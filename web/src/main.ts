@@ -134,6 +134,7 @@ import { AloneFurniture } from './world/furnitureStore';
 import { findThing, thingNames, type Thing } from './spawn';
 import { Doors } from './world/doors';
 import { Glass } from './world/glass';
+import { BaubleBreak } from './world/baubleBreak';
 import { Curtains } from './world/curtains';
 import { World } from './world/collision';
 import { loadEnvironment } from './world/environment';
@@ -1002,6 +1003,7 @@ const sinterklaas = new Sinterklaas(world, (x, z) => house.ground + terrain.heig
 // November: Sint-Maarten on the square in the week up to the 11th, lanterns and carrots on his evenings (world/sintmaarten.ts).
 const sintMaarten = new SintMaarten(world, (x, z) => house.ground + terrain.height(x, z), (root) => precompile(root));
 scene.add(christmas.group, sinterklaas.group, sintMaarten.group);
+const baubles = new BaubleBreak(scene, () => christmas.baubleTree()); // the tree's baubles shot to pieces (world/baubleBreak.ts)
 // From 7 December to 6 January: Santa, his sleigh and reindeer on the square, and at night his flight (world/santa.ts).
 const santa = new Santa(world, (x, z) => house.ground + terrain.height(x, z), (root) => precompile(root), () => quality === 'low' || phone);
 scene.add(santa.group);
@@ -2063,6 +2065,9 @@ function villagerHit(id: number, point: THREE.Vector3, w: string): void {
 }
 weapon.villagerAt = (ray, max) => villagers.rayHit(ray.origin, ray.direction, max);
 weapon.onVillagerHit = (id, point, w) => villagerHit(id, point, w);
+weapon.baubleAt = (ray, max, out) => baubles.at(ray, max, out);
+weapon.onBaubleHit = (id) => baubles.hit(id);
+baubles.send = (i) => net.send({ t: 'bauble', i }); // the server checks and tells everyone (server/baubles.mjs)
 /** A clown hit by your bullet or caught in your blast: it honks and falls over. `spot`: where paintball's paint sticks on him. */
 function clownHit(id: number, point: THREE.Vector3, w: string, spot?: Spot): void {
   effects.puff(point, spot); // the same cartoon puff
@@ -2477,6 +2482,7 @@ function explode(at: THREE.Vector3, mine: boolean, w: 'bazooka' | 'grenade' = 'b
   if (!mine) return;
   spiritFight.blast(at, radius, w === 'grenade' ? GRENADE.damage : ROCKET.damage); // alone only (together the server's blast)
   for (const i of glass.near(at, radius * 0.7)) if (glass.break(i, at, at)) net.send({ t: 'glass', i });
+  baubles.blast(at, radius * 0.8); // the Christmas baubles caught in it
   for (const i of cats.near(at, radius)) catHit(i, at, w);
   for (const id of villagers.near(at, radius)) villagerHit(id, villagers.where(id)?.setY(at.y) ?? at, w);
   for (const id of clowns.near(at, radius)) clownHit(id, at, w);
@@ -3069,6 +3075,7 @@ net.onMessage = (m: ServerMsg) => {
           for (const [i, x, y, z] of w.cracked ?? []) glass.crack(i, new THREE.Vector3(x, y, z), true, true); // the cracks there are
         }],
         ['breakage', () => breakage.setAll(w.smashed ?? [])], // the hedges and fences broken in this game (server/carSmash.mjs)
+        ['baubles', () => baubles.setAll(w.baubles ?? [])], // the Christmas baubles broken in this game (server/baubles.mjs)
         ['combat', () => {
           combat.me = w.you;
           combat.reset(w.scores ?? [], w.limit ?? 10, w.round ?? null);
@@ -3281,6 +3288,9 @@ net.onMessage = (m: ServerMsg) => {
       glass.break(m.i, at, avatars.position(m.by)?.clone().setY((at?.y ?? 1) + 0) ?? undefined, true);
       break;
     }
+    case 'bauble':
+      baubles.told(m); // Christmas baubles broken by someone, or whole again
+      break;
     case 'repair':
       glass.repair();
       if (!m.quiet) chat.system(() => t('chat.repaired', { name: m.by }));
@@ -4444,6 +4454,7 @@ renderer.setAnimationLoop((now: number) => {
   churchLights.update(mood.night); // the church floodlit, with the street lamps (world/churchLights.ts)
   player.lookScale = camera.fov / weapon.baseFov; // slower turning while zoomed in (not faster for the car's wider view)
   glass.update(dt);
+  baubles.update(dt);
   // The curtains follow the locks and the panes that come later (a door's glass, the end house): looked at every second and a half.
   if (now - curtainsAt > 1500) {
     curtainsAt = now;
@@ -5300,6 +5311,7 @@ if (import.meta.env.DEV) {
       doors,
       weapon,
       glass,
+      baubles, // the Christmas tree's (world/baubleBreak.ts)
       effects,
       grenades,
       throwGrenade,
