@@ -35,6 +35,7 @@ file's opening comment; run it again after adding, moving or removing a module.
 - `web/src/net/avatars.ts`: A player's part in a party game, shown on their figure for everyone: "it" in tag, a seeker in hide and seek.
 - `web/src/net/client.ts`: Talking to the server: login and admin calls (HTTP), and the shared house (WebSocket).
 - `web/src/net/grip.ts`: Wrist anchors in metres in the gun's frame: right, up, back along the barrel.
+- `web/src/net/handsUp.ts`: Who has their hands up: a player an officer took in (the server's arrest, world/police.ts), for the cuffs' time.
 - `web/src/net/link.test.mjs`: Checks every CHECK_MS from from to to, as the page's timer does; the last state.
 - `web/src/net/link.ts`: How the page keeps its connection to the server alive (src/net/client.ts), as logic without a socket so node can test it (link.test.mjs).
 - `web/src/net/linkMode.test.mjs`: Tests for linkMode, e.g. "never joined: alone".
