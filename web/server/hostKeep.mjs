@@ -34,7 +34,7 @@ export function eveningOf(h) {
     locked: h.locked, admitted: [...h.admitted], lockGuests: [...h.lockGuests], muted: [...h.muted], chatOff: h.chatOff,
     teamCount: h.teamCount, teams: { ...h.teams }, programme: h.programme, nextIndex: h.nextIndex,
     scores: { ...h.scores }, teamPoints: h.teamPoints, history: h.history, awards: h.awards,
-    starts: h.starts, marks: h.marks, markN: h.markN, hosted: h.hosted,
+    starts: h.starts, marks: h.marks, markN: h.markN, hosted: h.hosted, hostedAt: h.hostedAt,
   };
 }
 
@@ -72,6 +72,7 @@ export function restore(h, e, stale = false) {
   h.programme = Array.isArray(e.programme) ? e.programme.slice(0, 20).map((x) => h.entry(x)).filter(Boolean) : [];
   h.nextIndex = Math.min(count(e.nextIndex), h.programme.length);
   h.hosted = e.hosted === true;
+  h.hostedAt = Number.isFinite(e.hostedAt) && e.hostedAt > 0 ? e.hostedAt : 0; // none (an older row): from when it was written (load)
 }
 
 /** Keeps host `h`'s evening in `store` (getMeta, setMeta). `now`: the clock (tests). */
@@ -92,6 +93,7 @@ export class EveningKeeper {
     }
     if (row && typeof row.evening === 'object' && row.evening) {
       restore(this.h, row.evening, !(Number.isFinite(row.at) && this.now() - row.at <= GUEST_STALE_MS));
+      if (this.h.hosted && !this.h.hostedAt) this.h.hostedAt = Number.isFinite(row.at) ? row.at : this.now();
       console.log(JSON.stringify({ event: 'host_evening_restored', players: Object.keys(this.h.scores).length, games: this.h.history.length }));
     }
     this.last = JSON.stringify(eveningOf(this.h));

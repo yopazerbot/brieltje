@@ -51,6 +51,8 @@ const COUNTDOWN_MS = 10_000;
  */
 export const GATHER_MS = 3_000;
 const KNOCK_MS = 30_000; // someone who tried to come in this recently is on the host's list
+/** The host's last game this long ago, free play is no longer calm (endCalm): the evening is over */
+export const CALM_MS = 8 * 3600_000;
 const BRING_MS = 15_000; // brought out of a room: put by the host if their page is back in the open world within this
 const EVENING_KICK_MS = 12 * 3600_000;
 const PLACES = new Set(ARENAS.map((a) => a.id));
@@ -106,18 +108,30 @@ export class Host {
     this.starts = { ...DEFAULT_STARTS }; // the teams game's starts tonight: blue's and red's, each a place's id or a spot's
     this.marks = []; // the host's own spots tonight (mark): { id, x, y, z, near, team }
     this.markN = 0;
-    this.hosted = false; // the host started a game from the host page tonight (startIn; `reset` begins a new evening)
+    this.hosted = false; // the host started a game from the host page in the last CALM_MS (startIn; `reset` begins a new evening)
+    this.hostedAt = 0; // when the host last started one (endCalm)
     this.keeper = null; // keeps this evening over a restart (server/hostKeep.mjs, set by server.mjs)
   }
 
   /**
-   * A hosted evening (calm): the programme has a game still to come, or the host started a game from the host page since
-   * the server started (or the evening's reset). Free play between the host's games is then calm: no "first to 10 kills"
-   * round starts after a team game and none ends (game.mjs freshRound, damage), until the host starts the next game. On
-   * an ordinary day (no programme, no game from the host page) nothing changes.
+   * A hosted evening (calm): the programme has a game still to come, or the host started a game from the host page in the
+   * last CALM_MS (and not before the evening's reset). Free play between the host's games is then calm: no "first to 10
+   * kills" round starts after a team game and none ends (game.mjs freshRound, damage), until the host starts the next
+   * game. CALM_MS after the host's last game, free play is as on an ordinary day again (endCalm); the scoreboard and the
+   * teams stay, kept until the organiser deletes them. On an ordinary day (no programme, no game from the host page)
+   * nothing changes.
    */
   calm() {
     return this.hosted || this.nextIndex < this.programme.length;
+  }
+
+  /** Every second (game.mjs 'sessions'): CALM_MS after the host's last game the hosted evening's calm ends. */
+  endCalm(now = Date.now()) {
+    if (!this.hosted || now - (this.hostedAt || now) < CALM_MS) return;
+    const was = this.calm();
+    this.hosted = false;
+    this.hostedAt = 0;
+    this.calmChanged(was);
   }
 
   /** After a change of the programme or the evening: every page told when free play's calm changed (its `calm`). */
@@ -558,6 +572,7 @@ export class Host {
         this.history = [];
         this.awards = [];
         this.hosted = false; // a new evening: calm again once the host starts a game (or while the programme has one to come)
+        this.hostedAt = 0;
         // And everything tonight's names were kept for (Yoshi, 12 Dec 2026: "new evening" clears it all): who was let in,
         // the mutes, the door lock, the teams of everyone not here now (those here keep theirs: a game being played keeps
         // its sides). The programme, the number of teams and the chat switch stay: the host's own settings. The lock's own
@@ -652,6 +667,7 @@ export class Host {
     pull.unref?.();
     // `open`: the teams game from starts the host chose, "Team against team" in the countdown's line.
     this.hosted = true; // a hosted evening: calm free play between the games (calm)
+    this.hostedAt = Date.now();
     this.countdown = { kind: e.kind, until, timer, pull, place: e.kind === 'flag' ? e.place : undefined, defend: e.kind === 'assault' ? e.defend : undefined, open: e.kind === 'teams' && !(e.blue === DEFAULT_STARTS.blue && e.red === DEFAULT_STARTS.red) };
     this.everywhere(this.countdownMsg(Date.now())); // the open world and every room: the same small line (Yoshi: no card over the game)
     return { ok: true };

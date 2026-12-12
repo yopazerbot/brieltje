@@ -231,3 +231,17 @@ test("taken back more than 24 hours on, the guests come off the lock's list; acc
   before.keeper.stop();
   assert.equal(before.h.admitted.size, 0);
 });
+
+test("the host's last game's time comes back with the evening, so calm still ends 8 hours after it", async () => {
+  const t = 1_800_000_000_000;
+  const meta = new Map([[EVENING_KEY, JSON.stringify({ at: t, evening: { hosted: true, hostedAt: t - 1000 } })]]);
+  const a = server(meta, () => t);
+  await a.keeper.load();
+  a.keeper.stop();
+  assert.equal(a.h.hostedAt, t - 1000);
+  // A row from before it was kept: from when the row was written.
+  const b = server(new Map([[EVENING_KEY, JSON.stringify({ at: t - 5000, evening: { hosted: true } })]]), () => t);
+  await b.keeper.load();
+  b.keeper.stop();
+  assert.equal(b.h.hostedAt, t - 5000);
+});

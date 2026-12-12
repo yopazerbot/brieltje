@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Game } from './game.mjs';
+import { CALM_MS } from './host.mjs';
 
 // Someone coming in while the host has teams for the evening (server/host.mjs joined): a newcomer is dealt to the
 // smaller team and every page is told the evening's teams (the newcomer's own page says "you are on team ..."); someone
@@ -137,4 +138,27 @@ test('a bring-over still on its way is on the lock\'s list; one that never arriv
   assert.ok(h.admitted.has('coming'), 'still on the way');
   assert.ok(!h.admitted.has('never'), 'never arrived: knocks like anyone');
   assert.equal(h.shut({ username: 'never', role: 'guest' }), true);
+});
+
+test("8 hours after the host's last game free play is no longer calm; the scoreboard and teams stay", () => {
+  const s = setup();
+  s.join('ann');
+  const h = s.game.host;
+  const now = Date.now();
+  h.hosted = true;
+  h.hostedAt = now;
+  h.teamCount = 2;
+  h.teams.ann = 0;
+  h.award(['ann'], ['ann']);
+  h.endCalm(now + CALM_MS - 1);
+  assert.equal(h.calm(), true, 'within 8 hours: still calm');
+  const told = s.all.length;
+  h.endCalm(now + CALM_MS);
+  assert.equal(h.calm(), false, 'free play as on an ordinary day again');
+  assert.ok(s.all.length > told, 'the pages told');
+  assert.ok('ann' in h.scores && h.teams.ann === 0, 'the scores and the teams are kept');
+  // A programme with a game still to come keeps it calm, as before.
+  h.programme = [h.entry({ kind: 'hide', place: 'house' })];
+  h.nextIndex = 0;
+  assert.equal(h.calm(), true);
 });

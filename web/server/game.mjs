@@ -592,6 +592,7 @@ export class Game {
           if (this.auth.sessions.get(w.key)?.role !== 'admin') w.ws.close(4002, 'Session ended');
         }
         this.host?.sweepLock(this.auth.sessions); // a guest whose session ended is off the locked doors' list (server/host.mjs)
+        this.host?.endCalm(); // 8 hours after the host's last game, free play is no longer calm (server/host.mjs)
       }), 1000).unref(),
     ];
   }
