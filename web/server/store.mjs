@@ -526,13 +526,29 @@ export class FileStore {
 /** The rows of accounts and of the reserved names ($1) only. */
 const WHO = '(username in (select username from accounts) or username = any($1::text[]))';
 
+/** ms: a new connection to the database that isn't made by then fails (instead of a request waiting without end). */
+export const PG_CONNECT_MS = 5000;
+/** ms: a statement the database hasn't finished by then is cancelled by the database itself (a stuck query frees its connection). */
+export const PG_STATEMENT_MS = 10_000;
+
+/**
+ * The database's pool (pg.Pool from the `pg` module given): four connections, a time limit to connect and one per
+ * statement, and a listener for the pool's `error` (an idle connection the database or the network dropped: without a
+ * listener that error ends the whole process). The error is logged by its code and a short message, never the address.
+ */
+export function makePool(pg, url) {
+  const pool = new pg.Pool({ connectionString: url, max: 4, connectionTimeoutMillis: PG_CONNECT_MS, statement_timeout: PG_STATEMENT_MS });
+  pool.on('error', (e) => console.error(JSON.stringify({ event: 'db_pool_error', code: e?.code ?? null, error: String(e?.message ?? e).slice(0, 200) })));
+  return pool;
+}
+
 class PgStore {
   constructor(url) {
     this.url = url;
   }
   async init() {
     const { default: pg } = await import('pg');
-    this.pool = new pg.Pool({ connectionString: this.url, max: 4 });
+    this.pool = makePool(pg, this.url);
     await this.pool.query(`
       create table if not exists audit_log (
         id bigserial primary key,
