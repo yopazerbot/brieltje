@@ -128,12 +128,15 @@ export class AdminPasskeys {
 
   /** Two-step login turned on: passkeys added before it, with the password alone, go (server/adminMfa.mjs confirm). */
   async dropAll(why) {
+    // Before any await: re-checks made with the password alone, and passkeys being added with them, count no more.
+    this.gen++;
+    this.fresh.clear();
+    for (const k of [...this.challenges.keys()]) if (!k.startsWith('login:')) this.challenges.delete(k);
     const rows = await this.serial(async () => {
       const all = await this.store.listPasskeys();
       if (all.length) await this.store.deletePasskeys();
       return all;
     });
-    this.gen++;
     for (const p of rows) for (const k of p.sessions ?? []) {
       this.auth.sessions.delete(k);
       await this.store.deleteSession(k);
@@ -326,6 +329,7 @@ export class AdminPasskeys {
 
   /** Adding a passkey, step 2: the device's answer checked and kept. The re-check is used up. */
   async register(req, s, answer) {
+    const gen = this.gen;
     const c = this.take(`register:${s.key}`);
     if (!c) return NO.expired;
     if (!this.isFresh(s)) return NO.reauth;
@@ -340,12 +344,18 @@ export class AdminPasskeys {
     }
     if (!v.verified) return NO.failed;
     const cred = v.registrationInfo.credential;
-    if ((await this.store.listPasskeys()).length >= MAX_PASSKEYS) return { error: `At most ${MAX_PASSKEYS} passkeys. Remove one first.`, code: 'passkeysFull', status: 409 };
     const row = {
       id: cred.id, username: s.username, name: c.name, publicKey: Buffer.from(cred.publicKey).toString('base64url'), counter: cred.counter,
       transports: (cred.transports ?? response.response.transports ?? []).slice(0, 6), created: new Date().toISOString(), lastUsed: null, sessions: [],
     };
-    if (!(await this.store.addPasskey(row))) return { error: 'This passkey is added already.', code: 'passkeyTaken', status: 409 };
+    // Saved in the queue dropAll empties it in: a passkey checked before two-step login went on, or for a session
+    // that ended meanwhile, is not saved after.
+    const added = await this.serial(async () => {
+      if (this.gen !== gen || !this.auth.sessions.has(s.key)) return NO.reauth;
+      if ((await this.store.listPasskeys()).length >= MAX_PASSKEYS) return { error: `At most ${MAX_PASSKEYS} passkeys. Remove one first.`, code: 'passkeysFull', status: 409 };
+      return (await this.store.addPasskey(row)) ? null : { error: 'This passkey is added already.', code: 'passkeyTaken', status: 409 };
+    });
+    if (added) return added;
     this.fresh.delete(s.key);
     this.auth.log('passkey_added', req, { username: s.username, detail: c.name });
     return { ok: true, passkey: { id: row.id, name: row.name, created: row.created, lastUsed: null } };

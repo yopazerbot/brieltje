@@ -321,3 +321,17 @@ test('turning two-step login on removes passkeys added with the password alone, 
   assert.equal(auth.sessions.has(r.panel.key), false);
   assert.equal((await passkeyLogin(auth, dev)).r.code, 'passkeyUnknown');
 });
+
+test('a re-check with the password alone, made before two-step login went on, adds no passkey after', async () => {
+  const { auth, s } = await setUp();
+  assert.equal((await auth.passkeys.reauthPassword(req(), s, secretPass, '')).ok, true);
+  const { options } = await auth.passkeys.registerOptions(req(), s, 'Late');
+  auth.mfa.save = async () => {};
+  auth.mfa.start(s.key, s.username);
+  const secret = auth.mfa.pending.get(s.key).secret;
+  assert.equal((await auth.mfa.confirm(s.key, totp(secret, Math.floor(Date.now() / 30000)))).ok, true);
+  const r = await auth.passkeys.register(req(), s, attest(device(), options));
+  assert.ok(r.error, 'refused');
+  assert.equal(auth.passkeys.isFresh(s), false);
+  assert.deepEqual(await auth.passkeys.list(), []);
+});
