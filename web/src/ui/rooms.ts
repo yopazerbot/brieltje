@@ -27,6 +27,8 @@ export class Rooms {
   private list: RoomEntry[] = [];
   private playing = false;
   private note: (() => string) | null = null;
+  /** The list as last drawn, with its language: drawn again only when it changed, so a controller's focus stays put. */
+  private listKey = '';
 
   constructor(private net: Net, private hooks: RoomsHooks) {
     $('room-open-btn').addEventListener('click', () => void this.open());
@@ -123,7 +125,14 @@ export class Rooms {
     const canOpen = me?.role === 'player' || me?.role === 'admin';
     $('room-open').classList.toggle('hidden', !canOpen);
     $('room-guest').classList.toggle('hidden', canOpen || !me);
+    $('room-msg').textContent = this.note?.() ?? '';
+    $('room-msg').classList.toggle('bad', !!this.note);
+    // The list asked for every 4 s: the same list leaves the buttons as they are (the focus with them).
+    const key = JSON.stringify([this.list, document.documentElement.lang]);
+    if (key === this.listKey) return;
+    this.listKey = key;
     const ul = $('room-list');
+    const hadFocus = ul.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset.room : null;
     ul.replaceChildren();
     if (!this.list.length) {
       const li = document.createElement('li');
@@ -145,6 +154,7 @@ export class Rooms {
       const go = document.createElement('button');
       go.type = 'button';
       go.className = 'mini go';
+      go.dataset.room = r.id;
       const full = r.players >= r.max;
       go.textContent = t(full ? 'room.full' : 'room.join');
       go.disabled = full;
@@ -152,8 +162,7 @@ export class Rooms {
       li.append(what, go);
       ul.append(li);
     }
-    $('room-msg').textContent = this.note?.() ?? '';
-    $('room-msg').classList.toggle('bad', !!this.note);
+    if (hadFocus) ul.querySelector<HTMLElement>(`[data-room="${CSS.escape(hadFocus)}"]`)?.focus();
   }
 }
 
