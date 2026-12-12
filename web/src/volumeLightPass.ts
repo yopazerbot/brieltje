@@ -15,6 +15,8 @@ export class VolumeLightPass extends Pass {
   private width = 1;
   private height = 1;
   private want = false;
+  /** Ultra's finer steps: the newest preset's, read when the chunk arrives (a change during the fetch is not lost). */
+  private ultra = false;
 
   constructor(private scene: THREE.Scene, private camera: THREE.PerspectiveCamera, private sun: THREE.DirectionalLight) {
     super();
@@ -25,13 +27,14 @@ export class VolumeLightPass extends Pass {
   /** The preset (graphics.ts): on for High and Ultra, never on a phone. */
   setQuality(quality: string, phone: boolean): void {
     this.want = !phone && (quality === 'high' || quality === 'ultra');
+    this.ultra = quality === 'ultra';
     this.enabled = this.want && !!this.impl;
-    this.impl?.setUltra(quality === 'ultra');
+    this.impl?.setUltra(this.ultra);
     if (this.want && !this.impl && !this.loading) {
       this.loading = import('./volumeLight').then(({ VolumeLight }) => {
         this.impl = new VolumeLight(this.scene, this.camera, this.sun);
         this.impl.setSize(this.width, this.height);
-        this.impl.setUltra(quality === 'ultra');
+        this.impl.setUltra(this.ultra);
         this.enabled = this.want;
       }).catch(() => {
         this.loading = null; // tried again with the next change of preset
