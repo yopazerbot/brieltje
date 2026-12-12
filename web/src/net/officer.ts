@@ -8,10 +8,11 @@ import { FIGURE_GLOW, type Body, type Pose } from './swat';
 /**
  * The village police's officer (server/police.mjs, world/police.ts): a patrol officer built in Blender by tools/police.py
  * (web/public/models/police.glb): a navy jacket under a fluorescent yellow-green vest with silver bands and POLICE on its
- * back, a duty belt, a radio, a plain badge, navy trousers with a light stripe, boots, a peaked cap with a chequered band.
+ * back and small on its chest, a duty belt, a radio, a plain badge, navy trousers with a light stripe, boots, a peaked cap
+ * with a chequered band; a moustache on one in three.
  *
  * Loaded only when the police are first needed (net/avatars.ts loadOfficers, a dynamic import): a phone that never
- * meets an officer downloads none of it. One skinned mesh near (about 5,700 triangles) and one far (1,500), one draw
+ * meets an officer downloads none of it. One skinned mesh near (about 6,250 triangles) and one far (1,500), one draw
  * each, coloured from a palette by the slot in their UVs (as the villagers are): no texture at all. At most six of them.
  *
  * Moving: the clips made with the model (Idle, Walk, Jog) blended by speed, the walk and the jog played at the pace they
@@ -25,8 +26,6 @@ const ARM = /_(Clavicle|UpperArm|LowerArm|Hand)[LR]\./;
 /** The palette's slots (tools/police.py, as the villagers' tools/villagers.py) */
 const SLOT = { skin: 0, hair: 1, jacket: 2, trousers: 3, boots: 4, hivis: 5, reflect: 6, stripe: 7, letters: 8, check: 9, black: 10, metal: 11, leather: 13, lips: 14, sole: 15 };
 const BEARD = 8;
-/** The moustache (the model's group 8): off for now; from the front it read as a dark spot on the lip. */
-const MOUSTACHE = false;
 const SKINS = ['#e3b696', '#d29e7b', '#c08463', '#a46c4c', '#ebc5a8', '#87553a'];
 const HAIRS = ['#2b2018', '#3d2a1c', '#5a4030', '#1d1a18', '#7a6a5a'];
 
@@ -102,7 +101,9 @@ function officerMaterial(name: string): THREE.MeshStandardMaterial {
   glow[SLOT.reflect].copy(cols[SLOT.reflect]);
   glow[SLOT.hivis].copy(cols[SLOT.hivis]).multiplyScalar(0.35);
   glow[SLOT.check].copy(cols[SLOT.check]).multiplyScalar(0.5);
-  const beard = MOUSTACHE && (s >>> 8) % 3 === 0 ? 1 : 0; // one in three wears a moustache, once it reads well
+  // The moustache (the model's group 8): one in three by the name, the same on every page and every time (of
+  // Officer 1 to 6, the most there are at once: 1 and 6).
+  const beard = s % 3 === 0 ? 1 : 0;
   const m = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.8, metalness: 0 });
   m.emissive = FIGURE_GLOW; // shared: the night's strength (net/swat.ts setTeamGlow)
   m.userData.palette = cols; // (tools/dev pictures can tint a slot)

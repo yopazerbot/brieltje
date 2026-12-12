@@ -4,7 +4,7 @@ Run (Blender 5, no window):
   blender -b -P tools/police.py -- [out.glb] [preview_dir]
 
 Generic and invented: nobody in particular and no real force's look. No emblem, no crest, no real livery or lettering
-of any country's police; the only word on him is a plain "POLICE" on the back of his vest, in Blender's built-in font
+of any country's police; the only word on him is a plain "POLICE" on the back of his vest and small on its front, in Blender's built-in font
 (Inter, SIL Open Font License 1.1: the letter shapes only, as geometry; docs/CREDITS.md).
 
 Made as tools/villagers.py makes the villagers (this tool borrows its code, as tools/santa.py does): the same sculpted
@@ -12,13 +12,14 @@ public domain body (tools/assets/people/body_male.glb, Blender Studio's Human Ba
 cropped hair (Quaternius' Universal Base Characters, CC0), rigged on the villagers' skeleton (bones police_<Bone>), a
 little broader than a villager, dressed here:
   - a navy jacket, and over it a fluorescent yellow-green high-visibility vest with two silver reflective bands round
-    it and POLICE in navy across the back, between the shoulder blades;
+    it and POLICE in navy across the back, between the shoulder blades, and small on the chest over the upper band;
   - shoulder epaulettes, a radio on the left of the chest with its short aerial, a plain metal badge shape on the right
     (no emblem);
   - a black duty belt with a buckle, pouches round it and a holster on the right hip;
   - navy trousers with a light stripe down the outside of each leg, black boots;
   - a navy peaked cap with a chequered band and a stiff black peak;
-  - a moustache (group 8), which the game shows on some officers and not on others.
+  - a moustache (group 8), laid on the sculpted face's own upper lip (the sculpt's beard has none there), which the game
+    shows on one officer in three.
 Colours by slot in the UVs as the villagers' (u: slot + 16 * group + 0.5, v: 1 - shade); the game paints them
 (src/net/officer.ts) from a palette of 16 colours, with no texture at all.
 
@@ -28,8 +29,9 @@ little forward, the hands working low in front: the arrest), Aim (both hands on 
 game lays its arms over the walk, the jog or the stand). The armature's extras give each loop's metres (`clips`).
 
 Output: one GLB (Y up, metres, facing +z, i.e. Blender -y): a node police holding the armature police_rig, the
-skinned mesh police_body (about 5,700 triangles) and police_far (about 1,500, for further off), on the same bones.
-With preview_dir it saves pictures (Eevee) of the front, the three-quarter view, the back, the face and the clips there.
+skinned mesh police_body (about 6,250 triangles) and police_far (about 1,500, for further off), on the same bones.
+With preview_dir it saves pictures (Eevee) of the front, the three-quarter view, the back, the chest, the face, the moustache
+and the clips there.
 """
 import json
 import math
@@ -94,6 +96,10 @@ V["GAIT"][K] = dict(V["GAIT"]["man"])
 BELT_W = 0.055  # the duty belt's width (m)
 VEST = 0.013  # how far the vest stands out from the jacket (m)
 BAND_W = 0.042  # a reflective band's width (m)
+FRONT_W = 0.095  # the lettering on the chest: its width (m, before the height's scale)
+FRONT_Z = 0.012  # and how far over the upper band it starts (m)
+MOUSTACHE_OUT = 0.004  # how far the moustache stands out from the lip at its fullest (m)
+MOUSTACHE_W = 0.062  # and its width, corner to corner (m, before the height's scale)
 
 _sculpt = V["sculpt"]
 _thin_piece = V["thin_piece"]
@@ -242,20 +248,62 @@ def police_dress(S):
         co[i] = co[i] + nrm[i] * VEST
     for i in belt_v - vest_v:
         co[i] = co[i] + nrm[i] * 0.011
-    # ---- The beard, trimmed to a moustache: only what is over the upper lip and below the nose.
+    # ---- The moustache. The sculpt's beard has none over the lip (only two strands by the corners of the mouth, under
+    # the skin, that showed as dark nicks): it goes, and a moustache is laid on the sculpted face's own upper lip, a
+    # little grid cast onto it, thickest in the middle, thinner and a little lower towards the corners.
     eye_z = S["eye"][2]
     mouth = eye_z - 0.075 * s9
-    keep = []
-    for fi, f in enumerate(faces):
-        if group[fi] != BEARD:
-            keep.append(fi)
-            continue
-        c = sum((co[i] for i in f), Vector()) / len(f)
-        if mouth - 0.014 * s9 < c.z < mouth + 0.032 * s9 and abs(c.x) < 0.042 * s9 and c.y < J["Head"].y - 0.04 * s9:
-            keep.append(fi)
-    S["faces"] = [faces[i] for i in keep]
-    S["look"] = [look[i] for i in keep]
-    S["group"] = [group[i] for i in keep]
+    keep = [fi for fi in range(len(faces)) if group[fi] != BEARD]
+    S["faces"] = faces = [faces[i] for i in keep]
+    S["look"] = look = [look[i] for i in keep]
+    S["group"] = group = [group[i] for i in keep]
+    skin = BVHTree.FromPolygons([c[:] for c in co], [f for f, (sl, _), g in zip(faces, look, group) if g == 0 and sl in (SKIN, LIPS)])
+    NU, NV = 14, 4
+    half = MOUSTACHE_W / 2 * s9
+    top, low = [], []  # its outer surface, and the same points on the skin (for its rim)
+    for a in range(NU + 1):
+        u = 2 * a / NU - 1
+        hi = mouth + (0.025 - 0.017 * u * u) * s9  # up to the nose, coming down to the corners
+        lo = mouth + (0.0095 - 0.012 * u ** 4) * s9  # clear of the lip in the middle, the ends drooping past the corners
+        for b in range(NV + 1):
+            v = b / NV
+            z = lo + (hi - lo) * v
+            loc, nn = None, None
+            hit = skin.ray_cast(Vector((u * half, J["Head"].y - 0.5, z)), Vector((0, 1, 0)), 1.0)
+            if hit[0] is None:
+                raise RuntimeError("police: the moustache found no lip")
+            loc, nn = hit[0], hit[1]
+            if nn.y > 0:
+                nn = -nn
+            bulge = (1 - 0.55 * u * u) * (1 - 0.6 * (2 * v - 1) ** 2) * (1 - 0.35 * math.exp(-((u * 9) ** 2)))  # rounded, parted in the middle
+            top.append(loc + nn * (0.0008 + MOUSTACHE_OUT * bulge))
+            low.append(loc + nn * 0.0004)
+    base = len(co)
+    co.extend(top + low)
+    S["weights"].extend({"Head": 1.0} for _ in range(len(top) * 2))
+    idx = lambda a, b: base + a * (NV + 1) + b
+    m = len(top)
+    new = []
+    for a in range(NU):
+        for b in range(NV):
+            q = (idx(a, b), idx(a + 1, b), idx(a + 1, b + 1), idx(a, b + 1))
+            new.append(q)
+    # The rim, round its outline down to the skin.
+    ring = [(a, 0) for a in range(NU)] + [(NU, b) for b in range(NV)] + [(a, NV) for a in range(NU, 0, -1)] + [(0, b) for b in range(NV, 0, -1)]
+    for k_, (a, b) in enumerate(ring):
+        a2, b2 = ring[(k_ + 1) % len(ring)]
+        i, j = idx(a, b), idx(a2, b2)
+        new.append((i, j, j + m, i + m))
+    # Turned to face out (-y, forwards): the outer surface's faces and the rim's.
+    for q in new:
+        p0, p1, p2 = co[q[0]], co[q[1]], co[q[2]]
+        nrm = (p1 - p0).cross(p2 - p0)
+        c = sum((co[i] for i in q), Vector()) / 4
+        out = c - Vector((0, J["Head"].y, mouth))  # from inside the head
+        out.y = min(out.y, -0.05)
+        faces.append(list(q) if nrm.dot(out) > 0 else list(q[::-1]))
+        look.append((HAIR, 0.85))
+        group.append(BEARD)
     LEVELS.update(mouth=mouth)
     return S
 
@@ -360,7 +408,7 @@ def cap(F, B):
 
 
 def gear(F, B):
-    """Epaulettes, the radio and the badge, the belt's pouches and the holster, the lettering on the back."""
+    """Epaulettes, the radio and the badge, the belt's pouches and the holster, the lettering on the back and the chest."""
     J = B.j
     s9 = H / 1.79
     n = B.n
@@ -418,13 +466,16 @@ def gear(F, B):
     hc = p + d * 0.03 + Vector((0, 0, -0.04 * s9))
     F.add(V["box"](hc, (0.03 * s9, 0.022, 0.06 * s9), m, bevel=0.01), LEATHER, (n("Hips"), n("UpperLegR")), 0.55)
     F.add(V["box"](hc + Vector((0, 0, 0.075 * s9)) + d * 0.004, (0.016 * s9, 0.018, 0.03 * s9), m @ Matrix.Rotation(math.radians(-15), 3, "Y")), BLACK, hips, 0.5)
-    lettering(F, B, srf)
+    lettering(F, B, srf, front=False)
+    lettering(F, B, srf, front=True)
 
 
-def lettering(F, B, srf):
-    """POLICE across the back of the vest, between the upper reflective band and the shoulders: Blender's own font,
-    a little thickness, laid onto the vest's curve."""
+def lettering(F, B, srf, front):
+    """POLICE across the back of the vest, between the upper reflective band and the shoulders, and small on the chest
+    over the upper band, between the radio and the badge (as a patrol vest has it): Blender's own font, a little
+    thickness, laid onto the vest's curve."""
     s9 = H / 1.79
+    out = -1.0 if front else 1.0  # the way out from the vest along y: his front is -y
     cu = bpy.data.curves.new("police_text", "FONT")
     cu.body = "POLICE"
     cu.align_x = "CENTER"
@@ -446,20 +497,25 @@ def lettering(F, B, srf):
     xs = [v.co.x for v in bm.verts]
     ys = [v.co.y for v in bm.verts]
     w0, h0 = max(xs) - min(xs), max(ys) - min(ys)
-    width = 0.175 * s9  # the vest narrows towards the shoulders: wider, a letter went under its edge
-    k = width / w0
-    zc = (LEVELS["band_b"] + LEVELS["vest_top"]) / 2 - 0.006 * s9
+    if front:
+        width = FRONT_W * s9  # small: between the radio and the badge, over the upper band
+        k = width / w0
+        zc = LEVELS["band_b"] + BAND_W / 2 + FRONT_Z * s9 + h0 * k / 2
+    else:
+        width = 0.175 * s9  # the vest narrows towards the shoulders: wider, a letter went under its edge
+        k = width / w0
+        zc = (LEVELS["band_b"] + LEVELS["vest_top"]) / 2 - 0.006 * s9
     pts, faces = [], []
     th = 0.0022
     for v in bm.verts:
-        # Seen from behind: the text's +x is his -x.
-        x = -(v.co.x - (max(xs) + min(xs)) / 2) * k
+        # Seen from behind the text's +x is his -x; from the front, his +x.
+        x = -out * (v.co.x - (max(xs) + min(xs)) / 2) * k
         z = zc + (v.co.y - (max(ys) + min(ys)) / 2) * k
-        p, nn = srf.hit((x, 1.0, z), (0, -1, 0))
+        p, nn = srf.hit((x, out, z), (0, -out, 0))
         pts.append(p + nn * 0.0035)
     nv = len(pts)
     for v in bm.verts:
-        pts.append(pts[v.index] + Vector((0, th, 0)))
+        pts.append(pts[v.index] + Vector((0, out * th, 0)))
     nfaces = len(bm.faces)
     for f in bm.faces:
         ids = [v.index for v in f.verts]
@@ -474,9 +530,10 @@ def lettering(F, B, srf):
     bpy.data.meshes.remove(me)
     bpy.data.objects.remove(ob)
     bpy.data.curves.remove(cu)
-    LEVELS["letters"] = (len(F.faces), 0, nfaces)  # where its faces start; each glyph triangle as face, then underside
+    # Where its faces start, how many glyph faces, the way out; each glyph triangle as face, then underside.
+    LEVELS.setdefault("letters", []).append((len(F.faces), nfaces, out))
     F.add((pts, faces), LETTERS, (B.n("Chest"), B.n("Spine")), 1.0)
-    print(f"police: lettering {width * 100:.0f} cm wide, {(h0 * k) * 100:.1f} cm high, {len(faces)} faces")
+    print(f"police: lettering ({'front' if front else 'back'}) {width * 100:.1f} cm wide, {(h0 * k) * 100:.1f} cm high, {len(faces)} faces")
 
 
 # ======== The clips.
@@ -576,17 +633,17 @@ def aim_clip(B):
 def face_letters(o):
     """The lettering's faces turned the right way: its outer layer out from his back (+y), the one on the vest in. make_mesh turns
     each piece's faces outward, and a shell 2 mm thin can come out inside out (a letter went missing)."""
-    start, _, n = LEVELS["letters"]
     bm = bmesh.new()
     bm.from_mesh(o.data)
     bm.faces.ensure_lookup_table()
     bm.normal_update()
     flip = []
-    for k in range(2 * n):
-        f = bm.faces[start + k]
-        want = -1.0 if k % 2 == 0 else 1.0  # the layer laid on the vest faces in; its copy 2 mm out faces out
-        if f.normal.y * want < 0:
-            flip.append(f)
+    for start, n, out in LEVELS["letters"]:
+        for k in range(2 * n):
+            f = bm.faces[start + k]
+            want = -out if k % 2 == 0 else out  # the layer laid on the vest faces in; its copy 2 mm out faces out
+            if f.normal.y * want < 0:
+                flip.append(f)
     bmesh.ops.reverse_faces(bm, faces=flip, flip_multires=False)
     bm.to_mesh(o.data)
     bm.free()
@@ -738,8 +795,10 @@ if PREVIEW:
     R(os.path.join(PREVIEW, "three_quarter.png"), (3.6, -3.0, 1.3), (0.6, 0, 0.95), 50, (900, 800))
     R(os.path.join(PREVIEW, "back.png"), (0.6, 4.2, 1.3), (0.6, 0, 1.0), 50, (900, 800))
     R(os.path.join(PREVIEW, "back_close.png"), (0.0, 1.3, 1.45), (0.0, 0, 1.3), 50, (700, 600))
+    R(os.path.join(PREVIEW, "front_close.png"), (0.0, -1.3, 1.4), (0.0, 0, 1.25), 50, (700, 600))
     R(os.path.join(PREVIEW, "face.png"), (0.3, -0.95, 1.7), (0.0, 0, 1.62), 50, (600, 500))
     R(os.path.join(PREVIEW, "face2.png"), (1.5, -0.95, 1.7), (1.2, 0, 1.62), 50, (600, 500))
+    R(os.path.join(PREVIEW, "moustache.png"), (1.2, -0.5, LEVELS["mouth"] + 0.02), (1.2, 0, LEVELS["mouth"]), 50, (500, 400))
     R(os.path.join(PREVIEW, "far.png"), (0.6, -18.0, 1.6), (0.6, 0, 0.95), 50, (500, 400))
     for clip, frame in (("Walk", 8), ("Jog", 6), ("Spot", 30), ("Cuff", 10), ("Aim", 10)):
         for r in (rig, rig2):
