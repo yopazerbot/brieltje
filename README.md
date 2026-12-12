@@ -52,7 +52,7 @@ Thirty garden gnomes hide across the map. Three timed routes start at a ring of 
 
 ### Play together
 
-Join as a guest with just a name, or make an account. Chat, and play the party games: hide and seek, tag and a treasure hunt. There are team games too: house against bungalow, Steal the flag, Attack and defend and a Zombies duel. Paintball keeps it child-friendly. In a fight, cars and helicopters take damage and can blow up.
+Join as a guest with just a name, or make an account. Chat, and play the party games: hide and seek, tag and a treasure hunt. There are team games too: house against bungalow, Steal the flag, Attack and defend and a Zombies duel. Paintball keeps it child-friendly. In a fight, cars and helicopters take damage and can blow up. There is no fixed number of players: the admin can set a limit. Knock over villagers or wreck cars in free play and you become wanted. WANTED shows beside the stars, with a flash and a sound, and a ring round the minimap. Police officers come to take you in, or to shoot.
 
 ### Game nights
 
@@ -95,13 +95,13 @@ Every control is listed in the game's menu, under Controls. Key hints follow you
 ## How it's made
 
 - **The game** is written in TypeScript with [Three.js](https://threejs.org) (WebGL) and built with [Vite](https://vite.dev).
-- **Multiplayer** runs on a small Node.js server over WebSockets. The server decides every hit, every pickup and every trip, so a page can't cheat. In Zombies it also runs the horde.
+- **Multiplayer** runs on a small Node.js server over WebSockets. The server decides every hit, every pickup and every trip, so a page can't cheat: it checks walls, aim, reach and rate of fire for every hit. In Zombies it also runs the horde.
 - **The world** is built from Flemish open data: building outlines, a laser scan of the ground and aerial photos. Python and Blender scripts in [`tools/`](tools) turn it into the game's files.
 - **The models** are made in Blender: the hand-made houses, the church, the cars, the helicopter, the guns, the zombies and the Brook Spirit. Their light is baked in Blender's Cycles, with the whole village round them.
 - **The sounds and the music** are made in code, in the browser. There are no sound files to download.
 - **The graphics** scale from a phone to a gaming PC. Low keeps phones and tablets smooth. Medium, High and Ultra add grass, mist, sunbeams and longer shadows. Their extra code loads only when those presets ask for it.
 - **Hosting** is on [Railway](https://railway.com), with Cloudflare in front. Every push to `main` goes live on brieltje.be.
-- **Security** comes first: scrypt password hashes, `__Host-` cookies, same-origin checks and rate limits.
+- **Security** comes first: passkeys and two-step login for the admin, scrypt password hashes, `__Host-` cookies, same-origin checks and rate limits.
 
 The whole project was made with AI. Yoshi Parlevliet, a cybersecurity consultant rather than a game developer, directs it. The game, the data tools and the Blender scripts were built with [OpenAI Codex](https://openai.com/codex/) and [Claude Code](https://claude.com/claude-code). Every choice and the reason for it is in [DECISIONS.md](DECISIONS.md).
 
