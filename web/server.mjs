@@ -19,7 +19,6 @@
 
 import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
-import { createReadStream } from 'node:fs';
 import { readFile, stat } from 'node:fs/promises';
 import { extname, join, resolve, sep } from 'node:path';
 import { openStore } from './server/store.mjs';
@@ -48,6 +47,7 @@ import { links } from './server/linkQuality.mjs';
 import { decodePath, namesFile } from './server/paths.mjs';
 import { fault, setWedged } from './server/guard.mjs';
 import { EveningKeeper } from './server/hostKeep.mjs';
+import { sendFile } from './server/sendFile.mjs';
 
 // The last net (server/guard.mjs): an error nothing else caught is logged (one JSON line, rate-limited) and counted on the
 // host's server panel, and the server goes on. On a game night a dropped evening is worse than a server that carries on
@@ -623,7 +623,7 @@ async function serveFile(req, res, url) {
     ...(packed ? { 'Content-Encoding': 'br' } : {}),
   });
   if (req.method === 'HEAD') return res.end();
-  createReadStream(packed ? `${file}.br` : file).pipe(res);
+  sendFile(packed ? `${file}.br` : file, res); // closes the file on a broken-off download, ends the answer on a read error
 }
 
 /**
