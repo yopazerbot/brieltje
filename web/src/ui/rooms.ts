@@ -77,7 +77,9 @@ export class Rooms {
 
   async refresh(): Promise<void> {
     try {
-      this.list = (await api.rooms()).rooms;
+      const { rooms } = await api.rooms();
+      if (!Array.isArray(rooms)) return; // not a list: the last list stays
+      this.list = rooms;
     } catch {
       return; // the server out of reach: the last list stays
     }

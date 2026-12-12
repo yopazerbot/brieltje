@@ -480,6 +480,7 @@ export class Net {
       } catch {
         return; // ignore malformed messages
       }
+      if (!m || typeof m !== 'object' || Array.isArray(m)) return; // a number, a string or null: no message at all
       if (m.t === 'ping') {
         this.send({ t: 'pong', n: m.n });
         if (typeof m.rtt === 'number') this.rtt = m.rtt;

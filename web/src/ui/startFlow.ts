@@ -298,7 +298,8 @@ export class StartFlow {
   /** The rooms open now (it needs a session: an account, or a guest who joined on step 2). */
   private async loadRooms(): Promise<void> {
     try {
-      this.rooms = (await api.rooms()).rooms;
+      const { rooms } = await api.rooms();
+      this.rooms = Array.isArray(rooms) ? rooms : [];
     } catch {
       this.rooms = [];
     }

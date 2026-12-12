@@ -3058,6 +3058,8 @@ function followGame(view: ModeView): void {
 // a kick. Else the page stayed as it was: the others frozen in place, a game's bar counting down, and a
 // seeker's eyes shut with no way to move.
 net.onEnded = (why) => setAccount(null, why);
+/** A real number: a bad value from the server never reaches a position or the health as NaN. */
+const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 net.onMessage = (m: ServerMsg) => {
   switch (m.t) {
     case 'welcome': {
@@ -3377,9 +3379,10 @@ net.onMessage = (m: ServerMsg) => {
       goals.server(m);
       break;
     case 'hurt':
+      if (!finite(m.hp)) break;
       combat.hurt(m.hp);
       rumble(0.8, 0.5, 180);
-      if (m.from) combat.hitFrom(Math.atan2(-(m.from.x - player.x), -(m.from.z - player.z)) - player.yaw);
+      if (m.from && finite(m.from.x) && finite(m.from.z)) combat.hitFrom(Math.atan2(-(m.from.x - player.x), -(m.from.z - player.z)) - player.yaw);
       else if (hitAngle(m.by) !== null) combat.hitFrom(hitAngle(m.by)!);
       if (paintball.on && me) paintedBy(me.username, m.by); // on your own figure (the parachute's view, a seat)
       break;
@@ -3509,6 +3512,7 @@ net.onMessage = (m: ServerMsg) => {
       }
       break;
     case 'item':
+      if (!Number.isInteger(m.i) || m.i < 0 || m.i >= pickups.spots.length) break; // a spot this page knows
       pickups.setReady(m.i, m.ready);
       if (!m.ready && m.by === me?.username) weapon.give(pickups.spots[m.i].w);
       break;
@@ -3547,10 +3551,11 @@ net.onMessage = (m: ServerMsg) => {
           void parachutes.load(); // the rule may have been switched on since the start
           helis.jumpTold(m.sx, m.sy, m.sz, m.yaw ?? player.yaw); // a jump from a helicopter (src/heliPilot.ts)
         }
-        else if (m.drop && player.chute === null) beginDrop({ x: m.x, z: m.z, yaw: m.yaw ?? player.yaw, sx: m.sx, sz: m.sz });
+        else if (m.drop && player.chute === null && finite(m.x) && finite(m.z)) beginDrop({ x: m.x, z: m.z, yaw: m.yaw ?? player.yaw, sx: m.sx, sz: m.sz });
         break;
       }
       // The start place was refused (the admin turned the portals off): back to where the server has us.
+      if (!finite(m.x) || !finite(m.z)) break;
       player.place(m.x, m.z, groundY(m.x, m.z), player.yaw, 0);
       player.update(0, NO_INPUT, camera);
       break;
@@ -3582,6 +3587,7 @@ net.onMessage = (m: ServerMsg) => {
     }
     case 'unstuck': {
       // The server put this player out of the end house's garden (server/game.mjs unstuck): here too, at the same spot.
+      if (!finite(m.x) || !finite(m.z)) break;
       player.place(m.x, m.z, groundY(m.x, m.z), player.yaw, 0);
       player.update(0, NO_INPUT, camera);
       break;
