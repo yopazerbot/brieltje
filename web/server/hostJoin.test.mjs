@@ -59,7 +59,7 @@ test('without teams for the evening nobody is told any', () => {
   assert.equal(s.sent.get('bob').some((m) => m.t === 'eveningteams'), false);
 });
 
-test('"New evening", then the doors locked: those playing now still come back in after a drop', () => {
+test('"New evening", then the doors locked: those playing now still come back in after a drop; the muted told they may chat', () => {
   const s = setup();
   s.join('ann');
   s.join('kim');
@@ -72,6 +72,7 @@ test('"New evening", then the doors locked: those playing now still come back in
   assert.ok(h.evening.has('ann') && !h.evening.has('gone'), "tonight's list keeps those here now only");
   assert.ok(h.admitted.has('kim') && !h.admitted.has('left'), 'and who was let in');
   assert.equal(h.muted.size, 0);
+  assert.ok(s.sent.get('kim').some((m) => m.code === 'youUnmuted'), 'kim told the chat is open again');
   h.act('admin', { op: 'lock', on: true });
   s.leave('ann');
   assert.equal(h.shut({ username: 'ann', role: 'player' }), false, 'ann, inside at the reset, comes back in');

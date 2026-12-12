@@ -552,6 +552,11 @@ export class Host {
         for (const n of Object.keys(this.teams)) if (!this.where(n)) delete this.teams[n];
         for (const n of this.evening) if (!this.where(n)) this.evening.delete(n);
         for (const n of this.admitted) if (!this.where(n)) this.admitted.delete(n);
+        // The muted told they may chat again, as on the host's own unmute.
+        for (const n of this.muted) {
+          const x = this.where(n);
+          if (x) x.send(x.players.get(n).ws, { t: 'system', text: 'You can chat again', code: 'youUnmuted' });
+        }
         this.muted = new Set();
         this.knocking.clear();
         if (this.locked) {
