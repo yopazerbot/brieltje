@@ -12,6 +12,11 @@
  *   checks (a frozen or throttled page, a long hitch while loading), the clock starts again.
  * - The retries: quick at first, never more than RETRY_MAX_MS apart, and each a random part shorter, so
  *   thirty pages that lost the server at the same moment don't all knock again at the same moment.
+ *   After FAST_TRIES sockets in a row that never opened (a server down for longer, or a session that
+ *   ended: the browser only sees a refused connection, never the server's 403), the waits grow up to
+ *   RETRY_SLOW_MS. Only a socket that opened and then dropped starts the count again.
+ * - A full house (4003): the socket opens and closes at once, so it would never count as refused and
+ *   would knock every half second. It waits FULL_MIN_MS to FULL_MAX_MS, at random.
  */
 
 /** Silence (ms) before the page says the connection is unstable */
@@ -22,15 +27,31 @@ export const DEAD_MS = 8000;
 export const CHECK_MS = 500;
 /** A gap this long between two checks means the page itself stood still (frozen, throttled, a long hitch) */
 export const GAP_MS = 2000;
-/** The longest wait between two tries to connect (ms) */
+/** The longest wait between two tries to connect (ms), for the first FAST_TRIES */
 export const RETRY_MAX_MS = 3000;
+/** Tries at the quick pace before the waits grow (about 15 s of trying) */
+export const FAST_TRIES = 8;
+/** The longest wait between two tries after that (ms) */
+export const RETRY_SLOW_MS = 20000;
+/** The wait before knocking again at a full house (ms): from FULL_MIN_MS to FULL_MAX_MS */
+export const FULL_MIN_MS = 2000;
+export const FULL_MAX_MS = 5000;
 
 export type LinkState = 'ok' | 'unstable' | 'dead';
 
-/** The wait before try number `attempt` (0 the first after a loss): doubling from 500 ms up to RETRY_MAX_MS, each 0 to 50 % shorter at random. */
+/**
+ * The wait before try number `attempt` (0 the first after a loss): doubling from 500 ms up to RETRY_MAX_MS; from try
+ * FAST_TRIES on, doubling again from there up to RETRY_SLOW_MS. Each 0 to 50 % shorter at random.
+ */
 export function retryDelay(attempt: number, rand: () => number = Math.random): number {
-  const base = Math.min(RETRY_MAX_MS, 500 * 2 ** Math.max(0, Math.min(attempt, 10)));
+  const a = Math.max(0, Math.min(attempt, 40));
+  const base = a < FAST_TRIES ? Math.min(RETRY_MAX_MS, 500 * 2 ** a) : Math.min(RETRY_SLOW_MS, RETRY_MAX_MS * 2 ** (a - FAST_TRIES + 1));
   return Math.round(base * (1 - rand() / 2));
+}
+
+/** The wait before knocking again at a full house (4003): FULL_MIN_MS to FULL_MAX_MS, at random. */
+export function fullDelay(rand: () => number = Math.random): number {
+  return Math.round(FULL_MIN_MS + rand() * (FULL_MAX_MS - FULL_MIN_MS));
 }
 
 /** The clock of silence on one socket. */

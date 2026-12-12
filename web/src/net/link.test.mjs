@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { CHECK_MS, DEAD_MS, RETRY_MAX_MS, retryDelay, UNSTABLE_MS, Watchdog } from './link.ts';
+import { CHECK_MS, DEAD_MS, FAST_TRIES, FULL_MAX_MS, FULL_MIN_MS, fullDelay, RETRY_MAX_MS, RETRY_SLOW_MS, retryDelay, UNSTABLE_MS, Watchdog } from './link.ts';
 
 /** Checks every CHECK_MS from `from` to `to`, as the page's timer does; the last state. */
 function run(dog, from, to, hidden = false) {
@@ -54,18 +54,36 @@ test('a page that stood still (throttled timers, a long hitch) gets a grace, not
   assert.equal(run(dog, 20_000 + UNSTABLE_MS, 20_000 + DEAD_MS), 'dead');
 });
 
-test('retries: quick at first, never above the cap, jittered', () => {
+test('retries: quick at first, never above the cap, jittered; after FAST_TRIES refused, slower up to RETRY_SLOW_MS', () => {
   assert.equal(retryDelay(0, () => 0), 500);
   assert.equal(retryDelay(0, () => 1), 250);
   assert.equal(retryDelay(1, () => 0), 1000);
+  let quick = 0;
   for (let n = 0; n < 50; n++) {
     for (const r of [0, 0.3, 0.999]) {
       const d = retryDelay(n, () => r);
-      assert.ok(d > 0 && d <= RETRY_MAX_MS, `${n}: ${d}`);
+      assert.ok(d > 0 && d <= (n < FAST_TRIES ? RETRY_MAX_MS : RETRY_SLOW_MS), `${n}: ${d}`);
     }
+    if (n < FAST_TRIES) quick += retryDelay(n, () => 0);
   }
-  assert.equal(retryDelay(40, () => 0), RETRY_MAX_MS);
+  assert.ok(quick >= 10_000 && quick <= 20_000, `the quick tries cover a server's restart: ${quick} ms`);
+  assert.equal(retryDelay(FAST_TRIES - 1, () => 0), RETRY_MAX_MS);
+  assert.ok(retryDelay(FAST_TRIES, () => 0) > RETRY_MAX_MS, 'then slower');
+  assert.equal(retryDelay(40, () => 0), RETRY_SLOW_MS);
+  // A session that ended (refused for good, every try): over a minute, a handful of knocks, not twenty.
+  let t = 0;
+  let n = 0;
+  while (t < 120_000) t += retryDelay(n++, () => 0);
+  assert.ok(n < 20, `${n} tries in two minutes`);
   // Thirty pages that lost the server at once spread their knocks.
   const spread = new Set(Array.from({ length: 30 }, () => retryDelay(5)));
   assert.ok(spread.size > 10);
+});
+
+test('a full house: knocked at again every 2 to 5 s, at random, never every half second', () => {
+  assert.equal(fullDelay(() => 0), FULL_MIN_MS);
+  assert.equal(fullDelay(() => 1), FULL_MAX_MS);
+  const waits = Array.from({ length: 30 }, () => fullDelay());
+  assert.ok(waits.every((w) => w >= FULL_MIN_MS && w <= FULL_MAX_MS));
+  assert.ok(new Set(waits).size > 10, 'thirty waiting pages spread their knocks');
 });

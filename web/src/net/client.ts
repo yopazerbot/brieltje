@@ -4,7 +4,7 @@ import { serverText, t } from '../i18n';
 import { PROTO, type Tick } from '../../shared/wire.mjs';
 import { seatHeaders, seatProtocols } from '../seat';
 import { watch } from '../watch';
-import { CHECK_MS, retryDelay, Watchdog } from './link';
+import { CHECK_MS, fullDelay, retryDelay, Watchdog } from './link';
 import { Outbox } from './outbox';
 
 /**
@@ -387,8 +387,10 @@ export class Net {
   private stopped = false;
   /** The server ended this connection for good (4000 to 4002: elsewhere, removed, session ended); cleared by connect() */
   private over = false;
-  /** Tries to connect since the last socket that opened (src/net/link.ts retryDelay) */
+  /** Tries to connect since the last socket that opened and then dropped (src/net/link.ts retryDelay) */
   private attempt = 0;
+  /** The current socket opened (a drop of it is a real drop: the quick retries start again) */
+  private opened = false;
   /** The silence on the socket (src/net/link.ts): a hung connection is noticed, said and replaced */
   private readonly dog = new Watchdog();
   /** The watchdog's timer, started by the first connect() */
@@ -430,12 +432,15 @@ export class Net {
     // In the split screen, the seat in the subprotocol (src/seat.ts), never in the URL.
     const ws = new WebSocket(url, seatProtocols);
     this.ws = ws;
+    this.opened = false;
     this.steady();
     this.dog.heard(performance.now()); // the time it has to open
     this.watchdog();
     this.onStatus(() => t('net.connecting'));
     ws.onopen = () => {
-      this.attempt = 0;
+      // The count of tries starts again only when this socket drops later (later): a full house's socket opens too,
+      // and a reset here made it knock every half second.
+      this.opened = true;
       this.dog.heard(performance.now());
       this.onStatus(() => '');
     };
@@ -519,17 +524,24 @@ export class Net {
         this.retryTimer = window.setTimeout(() => !this.stopped && this.connect(), 4000);
         return;
       }
-      // Full (4003): said, and tried again a little later like a dropped connection, until there is room.
+      // Full (4003): said, and tried again every few seconds (src/net/link.ts fullDelay), until there is room.
       const max = this.fullAt;
-      this.later(() => (e.code === 4003 ? t('net.full', { n: max }) : t('net.lost')));
+      if (e.code === 4003) this.later(() => t('net.full', { n: max }), fullDelay());
+      else this.later(() => t('net.lost'));
     };
   }
 
-  /** Says why (`text`) and connects again after a short wait (src/net/link.ts retryDelay: at most 3 s, with jitter). */
-  private later(text: () => string): void {
+  /**
+   * Says why (`text`) and connects again after a wait: `wait` if given, else src/net/link.ts retryDelay. A socket that
+   * opened and dropped starts the quick tries again; one that never opened (the server down, the session ended: the
+   * browser hides the 403) counts on, and the waits grow to 20 s.
+   */
+  private later(text: () => string, wait?: number): void {
     this.onStatus(text);
     clearTimeout(this.retryTimer);
-    this.retryTimer = window.setTimeout(() => !this.stopped && this.connect(), retryDelay(this.attempt++));
+    if (this.opened) this.attempt = 0;
+    this.opened = false;
+    this.retryTimer = window.setTimeout(() => !this.stopped && this.connect(), wait ?? retryDelay(this.attempt++));
   }
 
   /**
