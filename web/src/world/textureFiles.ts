@@ -138,9 +138,47 @@ function adopt(t: THREE.Texture, c: THREE.CompressedTexture): void {
     console.warn(`textures: ${t.userData.src} has colour space ${c.colorSpace} in its KTX2 file, ${t.colorSpace} expected`);
   }
   t.needsUpdate = true;
+  t.onUpdate = freeLevels;
   stats.ktx2++;
   stats.formats.add(FORMATS[c.format as number] ?? String(c.format));
   for (const m of c.mipmaps as { data: ArrayBufferView }[]) stats.bytes += m.data.byteLength;
+}
+
+const EMPTY = new Uint8Array(0);
+/**
+ * Once the graphics chip has a KTX2 texture's levels (three calls this right after the upload), their copy in the
+ * page's memory goes: some 29 MB on a phone, 115 MB on a computer, that nothing reads again. Nothing uploads them again
+ * either: the sharpness of a preset is set on the chip's texture itself (setSharpness), a copy at another tile size
+ * shares the chip's texture (world/houseMeshes.ts sharedTexture), and a lost context is not restored (main.ts says so
+ * on screen). A copy of the texture (Texture.copy) shares these level objects, so freeing them here frees its too.
+ */
+function freeLevels(t: THREE.Texture): void {
+  for (const m of t.mipmaps as { data: ArrayBufferView }[]) m.data = EMPTY;
+  if (import.meta.env.DEV) t.onUpdate = () => console.warn(`textures: ${t.userData.src ?? t.name} uploaded again after its levels were freed`);
+}
+
+/**
+ * A texture's sharpness at grazing angles (anisotropy, part of the graphics preset), without uploading it again. Not
+ * on the chip yet: it uploads with this level. On the chip: the level is set on the chip's texture itself, and the
+ * texture's own `anisotropy` keeps the value it was uploaded with, because three finds the chip's texture by it (with
+ * the other settings): a copy made later (Texture.copy) takes that value and shares the chip's texture, where another
+ * value would make a new one and upload the freed levels. The level asked for is kept in `userData.anisotropy`.
+ */
+export function setSharpness(t: THREE.Texture, level: number, renderer: THREE.WebGLRenderer): void {
+  if ((t.userData.anisotropy ?? t.anisotropy) === level) return;
+  t.userData.anisotropy = level;
+  const source = renderer.properties.get(t.source) as { __version?: number };
+  if (t.source.version === 0 || source.__version !== t.source.version) {
+    t.anisotropy = level; // no picture yet, or not on the chip yet: uploaded with this level
+    return;
+  }
+  const own = renderer.properties.get(t) as { __webglTexture?: WebGLTexture };
+  // A copy not drawn yet has no chip texture of its own: it finds the one it shares, set through the texture it copies.
+  if (!own.__webglTexture || !renderer.extensions.has('EXT_texture_filter_anisotropic')) return;
+  const ext = renderer.extensions.get('EXT_texture_filter_anisotropic') as { TEXTURE_MAX_ANISOTROPY_EXT: number };
+  const gl = renderer.getContext();
+  renderer.state.bindTexture(gl.TEXTURE_2D, own.__webglTexture);
+  gl.texParameterf(gl.TEXTURE_2D, ext.TEXTURE_MAX_ANISOTROPY_EXT, Math.max(1, Math.min(level, renderer.capabilities.getMaxAnisotropy())));
 }
 
 /**

@@ -5,7 +5,7 @@ import { tintedMaterial } from './houseMeshes';
 import { snowOnModel } from './snowCover';
 import { wetOnModel } from './wetGround';
 import { glassOnModel } from './glassLook';
-import { loadTexture } from './textureFiles';
+import { loadTexture, setSharpness } from './textureFiles';
 import { terrain } from './terrain';
 import type { Tiles } from './tiles';
 import data from '../data/homestreet.json';
@@ -154,12 +154,12 @@ export class HomeStreet {
   private openData: THREE.Object3D[] | null = null;
 
   /** `restore`: draw these open-data buildings after all (the models didn't load). */
-  constructor(private tiles: Tiles, renderer: THREE.WebGLRenderer, ground: number, private removed: Surroundings, private restore: (s: Surroundings) => void) {
+  constructor(private tiles: Tiles, private renderer: THREE.WebGLRenderer, ground: number, private removed: Surroundings, private restore: (s: Surroundings) => void) {
     this.group.name = 'homeStreet';
     const tex = (name: string, color: boolean) => {
       const t = loadTexture(name, color, renderer); // KTX2 or WebP, as everywhere (world/textureFiles.ts)
       t.wrapS = t.wrapT = THREE.RepeatWrapping;
-      t.anisotropy = this.reference?.anisotropy ?? 1;
+      t.anisotropy = this.level();
       this.own.push(t);
       return t;
     };
@@ -262,11 +262,13 @@ export class HomeStreet {
     if (this.wait > 0) return;
     this.wait = 0.25;
     for (const d of this.detail) d.mesh.visible = (this.wiresOn || !d.wire) && d.box.distanceToPoint(eye) < DETAIL;
-    const level = this.reference?.anisotropy ?? 1;
-    for (const t of this.own) {
-      if (t.anisotropy === level) continue;
-      t.anisotropy = level;
-      if (t.image) t.needsUpdate = true; // still loading: it uploads with this level once it is in
-    }
+    const level = this.level();
+    // Set on the chip's texture, nothing uploaded again; still loading: it uploads with this level once it is in.
+    for (const t of this.own) setSharpness(t, level, this.renderer);
+  }
+
+  /** The game's sharpness, as set on its plaster (world/textureFiles.ts setSharpness keeps it in userData). */
+  private level(): number {
+    return this.reference ? (this.reference.userData.anisotropy ?? this.reference.anisotropy) : 1;
   }
 }

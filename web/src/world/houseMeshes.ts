@@ -6,7 +6,7 @@ import { terrain } from './terrain';
 import { hedgeKind, rustle } from './wind';
 import sizes from '../../public/textures/sizes.json';
 import { textureNormalScale } from './surfaceFinish';
-import { loadTexture, textureReady } from './textureFiles';
+import { loadTexture, setSharpness, textureReady } from './textureFiles';
 import { HEDGE_ROUGH, HEDGE_TILE, hedgeTexture } from './hedgeLeaves';
 import { snowy } from './snowCover';
 import { clearGlass } from './glassLook';
@@ -116,6 +116,8 @@ const SPECS: Record<string, MatSpec> = {
 };
 
 const cache = new Map<string, THREE.Texture>();
+/** The renderer the cache's textures were made for: setAnisotropy sets their sharpness on its chip. */
+let made: THREE.WebGLRenderer | null = null;
 
 /**
  * At full size and as plain pixels the textures take about 290 MB of graphics memory, more than many
@@ -126,6 +128,7 @@ const cache = new Map<string, THREE.Texture>();
 function texture(name: string, kind: 'color' | 'normal' | 'rough', renderer: THREE.WebGLRenderer, rotate = false): THREE.Texture {
   const key = `${name}_${kind}_${rotate}`;
   let t = cache.get(key);
+  made = renderer;
   if (!t) {
     // The hedges' leaves are painted in code (world/hedgeLeaves.ts), with no roughness picture.
     const hedge = name === 'hedge' && kind !== 'rough';
@@ -164,8 +167,11 @@ export function sharedTexture(name: string, kind: 'color' | 'normal' | 'rough', 
       copy.copy(base);
       // KTX2: set on the texture itself as its picture came (world/textureFiles.ts adopt), which copy() leaves out.
       (copy as { isCompressedTexture?: boolean }).isCompressedTexture = (base as { isCompressedTexture?: boolean }).isCompressedTexture;
+      copy.onUpdate = base.onUpdate; // whichever of the two is drawn first uploads the picture, and frees its levels
       copy.repeat.setScalar(1 / tile);
-      copy.needsUpdate = true;
+      // Drawn from now on, without marking the shared picture for another upload (needsUpdate would): the base's
+      // load marked it already, and once it is on the chip its levels are freed (world/textureFiles.ts).
+      copy.version++;
     });
     cache.set(key, copy);
     t = copy;
@@ -173,16 +179,13 @@ export function sharedTexture(name: string, kind: 'color' | 'normal' | 'rough', 
   return t;
 }
 
-/** Texture sharpness at grazing angles; part of the graphics preset. */
+/**
+ * Texture sharpness at grazing angles; part of the graphics preset. Set on the chip's textures themselves, nothing
+ * uploaded again (world/textureFiles.ts setSharpness); one still loading uploads with this level once it is in.
+ */
 export function setAnisotropy(level: number): void {
-  for (const t of cache.values()) {
-    if (t.anisotropy !== level) {
-      t.anisotropy = level;
-      // Loaded: upload again with the new level (a KTX2 texture keeps its transcoded data for this).
-      // Still loading (no image yet, KTX2 or WebP): it uploads with this level once it is in.
-      if (t.image) t.needsUpdate = true;
-    }
-  }
+  if (!made) return;
+  for (const t of cache.values()) setSharpness(t, level, made);
 }
 
 /**
