@@ -75,12 +75,15 @@ test('an account, a panel and a paired console are never moved; nor an ended or 
   assert.equal(auth.sessions.get('gone').expires, now - 1, 'an ended one stays ended');
 });
 
-test('a session from before this rule (no login time kept) counts its login from its 12 hours', () => {
+test('a session from before this rule (no login time kept) is never moved: it ends at its first 12 hours', () => {
+  // Session expiry bypass: a login time worked out from the end, which moves, would move the cap along with it.
   const store = memoryStore();
   const auth = new Auth(store, false);
-  const now = Date.now();
-  auth.sessions.set('old', { username: 'e', role: 'guest', expires: now + 60_000 });
-  auth.touchGame('old', now);
-  const login = now + 60_000 - SESSION_MS;
-  assert.equal(auth.sessions.get('old').expires, Math.min(login + SESSION_CAP_MS, now + SESSION_SLIDE_MS));
+  const start = Date.now();
+  const first = start + 60_000; // its first end
+  auth.sessions.set('old', { username: 'e', role: 'guest', expires: first });
+  for (let t = 0; t < 40 * H; t += 60_000) auth.touchGame('old', start + t);
+  assert.equal(auth.sessions.get('old').expires, first, 'never moved');
+  assert.ok(auth.sessions.get('old').expires <= first - SESSION_MS + SESSION_CAP_MS, 'within 24 hours of its login');
+  assert.deepEqual(store.touched, []);
 });

@@ -564,13 +564,14 @@ export class Auth {
    * A game session's player is connected and active (server/game.mjs, every second): its end moves on to SESSION_SLIDE_MS
    * from now, never past SESSION_CAP_MS after its login, written to the store at most every SESSION_TOUCH_MS. Only the
    * sessions of SESSION_MS (a guest's, the game's admin login); never an account's (ACCOUNT_MS), a panel's or a paired
-   * console's (its parent's end holds it), and never one that ended.
+   * console's (its parent's end holds it), never one without its login time, and never one that ended.
    */
   touchGame(key, now = Date.now()) {
     const s = key && this.sessions.get(key);
-    if (!s || s.panel || s.expires < now || s.role === 'player' || s.device === 'paired') return;
-    const since = s.since ?? s.expires - SESSION_MS; // one from before this rule: its login from its 12 hours
-    const until = Math.min(since + SESSION_CAP_MS, now + SESSION_SLIDE_MS);
+    // A session without its login time (one from before this rule) is never moved: its cap can't be counted from its end,
+    // which moves (session expiry bypass); it ends at its first 12 hours, as before.
+    if (!s || s.panel || s.expires < now || s.role === 'player' || s.device === 'paired' || !Number.isFinite(s.since)) return;
+    const until = Math.min(s.since + SESSION_CAP_MS, now + SESSION_SLIDE_MS);
     if (until - s.expires < SESSION_TOUCH_MS) return;
     s.expires = until;
     this.store.touchSession(key, until).catch((e) => console.error('session touch failed', String(e)));
