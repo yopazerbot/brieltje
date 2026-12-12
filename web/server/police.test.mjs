@@ -300,7 +300,16 @@ test('griefing: a shot at someone else\'s officer makes the shooter wanted, neve
   s.place(bob, o.state.x + 5, o.state.z);
   s.game.hit('bob', bob, oname, 'pistol', 1, 0, s.now());
   assert.equal(s.police.recOf(ann).h.pts, pts, "ann's heat unchanged");
-  assert.equal(s.police.recOf(bob).h.pts, HEAT.officerHit, 'bob is wanted for it');
+  assert.equal(s.police.recOf(bob).h.pts, HEAT.officerHit, 'bob has heat for it');
+  assert.equal(heatLevel(HEAT.officerHit), 0, 'no level yet');
+  assert.equal(o.cop.target, 'ann', 'the officer stays on ann: a single hit by a bystander sends it nowhere');
+  s.tick();
+  assert.ok(s.police.officers.has(oname), "and ann's officer is still out");
+  // Wanted himself (level 1 or more): the next hit turns it to bob.
+  s.police.crime('bob', bob, 'villager', 3, s.now());
+  o.protectedUntil = 0;
+  bob.nextHit = 0;
+  s.game.hit('bob', bob, oname, 'pistol', 1, 0, s.now());
   assert.equal(o.cop.target, 'bob', 'the officer turns to bob');
   // A player in Explore is never made wanted, whatever is done near them.
   const cat = s.join('cat');

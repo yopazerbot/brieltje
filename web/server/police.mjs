@@ -111,7 +111,10 @@ export class Police {
     if (!target?.police) return;
     if (!shooter || shooter.guard) return;
     this.crime(by, shooter, died ? 'officerDown' : 'officerHit', 1, now);
-    if (this.recOf(shooter) && this.fair(shooter)) target.cop.target = by;
+    // It turns to the shooter only once they are wanted themselves (level 1 or more): an officer whose new target has
+    // no level goes (tick), so a bystander's single hit would send away someone else's officer.
+    const r = this.recOf(shooter);
+    if (r && heatLevel(r.h.pts) > 0 && this.fair(shooter)) target.cop.target = by;
     if (died) target.goneAt = now + DOWN_MS;
   }
 
