@@ -412,3 +412,32 @@ test('a zombie\'s hit: in sight and reach it counts, behind a wall or past the r
   const p = w.player('s', { x: 0, y: 0, z: -200 }, 'shotgun');
   assert.equal(check.zombie(p, { x: 0, y: 0, z: -290 }, 'shotgun', WEAPONS.shotgun, w.now(), false), 'range', 'the shotgun at 90 m');
 });
+
+/**
+ * One still shot from S at T, the shooter's page aimed at T's chest, its yaw `turns` full turns on (a page never wraps
+ * its yaw): whether it hurt.
+ */
+function still(w, S, T, { turns = 0, gun = 'rifle' } = {}) {
+  const sh = w.player('s', S, gun);
+  const tg = w.player('t', T, 'pistol');
+  const eye = [S.x, S.y + EYE, S.z];
+  const [yaw, pitch] = lookAt(eye, [T.x, T.y + CHEST, T.z]);
+  play(w, sh, tg, { path: () => T, aim: () => [yaw + turns * 2 * Math.PI, pitch], rtt: 60, down: 20, shot: 900, gun, body: 1, head: 0 });
+  return tg.hp < 100;
+}
+
+test('a page that turned round many times one way: its yaw past 100 is wrapped, its fair hit counts', () => {
+  const w = world();
+  const rnd = random(31);
+  let done = 0;
+  for (let tries = 0; done < 10 && tries < 4000; tries++) {
+    const S = spot(w.game, -30 + rnd() * 80, -30 + rnd() * 80);
+    if (!S) continue;
+    const ang = rnd() * Math.PI * 2, d = 6 + rnd() * 20;
+    const T = spot(w.game, S.x + Math.cos(ang) * d, S.z + Math.sin(ang) * d);
+    if (!T || ![HEAD, CHEST, 0.5].some((h) => w.game.hitCheck.sight.clear(S.x, S.y + EYE, S.z, T.x, T.y + h, T.z))) continue;
+    for (const turns of [17, -17, 40]) assert.ok(still(w, S, T, { turns }), `${turns} turns on, ${d.toFixed(1)} m`);
+    done++;
+  }
+  assert.equal(done, 10);
+});

@@ -1159,7 +1159,9 @@ export class Game {
       const next = {
         ...where(m),
         // No flying in the Zombies game: hovering over the zombies would be out of their reach for good.
-        yaw: num(m.yaw, -100, 100), pitch: num(m.pitch, -2, 2), armed: !!m.armed || kept, flying: !!m.flying && this.rules.flying && !inCar && !bike && !heli && !this.modes.zombies && !this.modes.flag, // nor in Steal the flag (over the stands)
+        // The page never wraps its yaw (a player who turned round many times one way): wrapped here before the clamp, so the
+        // aim checks read where they look (server/hitCheck.mjs).
+        yaw: num(Number.isFinite(m.yaw) ? Math.atan2(Math.sin(m.yaw), Math.cos(m.yaw)) : m.yaw, -100, 100), pitch: num(m.pitch, -2, 2), armed: !!m.armed || kept, flying: !!m.flying && this.rules.flying && !inCar && !bike && !heli && !this.modes.zombies && !this.modes.flag, // nor in Steal the flag (over the stands)
         // `a`: the gun at their eye. Only how the figure looks to the others (it aims, a sniper's scope glints); nothing is decided by it.
         a: !!m.a && !!m.armed && !inCar && !bike && !heli,
         w: player.weapons.has(m.w) ? m.w : 'pistol', c: !!m.c && !inCar && !bike && !heli, d: inCar || !!heli, s: driving ? num(m.s, -1, 1) : 0, bk: !!bike,
