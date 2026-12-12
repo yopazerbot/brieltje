@@ -103,3 +103,37 @@ test('a page under the limit is never skipped', () => {
   s.game.tick();
   assert.equal(ticks(ann).length, 2);
 });
+
+// Information disclosure across a private home's boundary: a page back from a skip must be told only about what it itself
+// was sent before. Its "gone" list once came from the last shared tick (what everyone had), so a thing that appeared
+// inside a code-locked home while the page was skipped was named to a page that never typed the code.
+test('a resync after a skip names nothing from inside a private home to a page without its code', () => {
+  const s = setup();
+  s.join('ann'); // never typed the code
+  s.join('bob'); // has it, and walks in
+  const ann = () => s.game.players.get('ann');
+  const bob = () => s.game.players.get('bob');
+  s.game.tick(); // nothing inside any home: the shared lists
+  s.game.tick();
+  const sock = s.socks.get('ann');
+  sock.bufferedAmount = SLOW_BYTES + 1; // behind
+  // Meanwhile bob goes inside the home, and a car appears in it (one ann never had).
+  s.game.cars.ghost = { ...s.game.cars.tesla, id: 'ghost' };
+  const home = 'privatehome';
+  const realHome = s.game.homeOf.bind(s.game);
+  s.game.homeOf = (kind, t) => (kind === 'car' && t?.id === 'ghost' ? home : realHome(kind, t));
+  s.game.gate.insideOf = (p) => (p === bob() ? home : null);
+  const may = s.game.gate.may.bind(s.game.gate);
+  s.game.gate.may = (p, h) => (h === home ? p !== ann() : may(p, h));
+  s.game.tick(); // skipped for ann
+  s.game.tick();
+  sock.got.length = 0;
+  sock.bufferedAmount = 0;
+  s.game.tick(); // the full resync
+  s.game.tick();
+  const text = JSON.stringify(ticks(sock));
+  assert.ok(ticks(sock).length >= 1, 'ann is served again');
+  assert.ok(!text.includes('"ghost"'), `no key from inside the home: ${text.slice(0, 300)}`);
+  assert.ok(!ticks(sock).some((t) => (t.p ?? []).some((e) => e[0] === 'bob')), "bob's state, inside, is not sent");
+  delete s.game.cars.ghost;
+});

@@ -3207,7 +3207,7 @@ export class Game {
     const inside = players.some((e) => e.home) || Object.values(things).some((list) => list.some((e) => e.home));
     const changed = rest(false);
     let everything = null;
-    let prevKeys = null;
+    let shared = null; // every thing's key this tick while none is inside a home: what each page on the shared lists has (hadThings)
     let old = false;
     for (const [name, p] of this.audience()) { // the watch views too, as a page without any home's right
       if (p.proto < PROTO) {
@@ -3227,7 +3227,7 @@ export class Game {
         monitor.out(tick.length);
         metrics.out(tick.length);
         p.ws.send(tick);
-        p.hadThings = null; // it has every thing of this tick (prevKeys, next tick)
+        p.hadThings = (shared ??= new Set(Object.values(things).flatMap((list) => list.map((e) => e.key)))); // it has every thing of this tick (nothing is inside a home)
         continue;
       }
       const may = new Map();
@@ -3243,7 +3243,9 @@ export class Game {
       // The things out of sight now, the same way: those newly so in `g` by list (the page takes them away).
       // Only things it had (seen in its last tick: a figure spawned inside a home it never saw is never named).
       const wasThings = p.unseenThings ?? new Set();
-      const had = all && !resync ? new Set() : (p.hadThings ??(prevKeys ??= new Set(Object.values(this.prevThings ?? {}).flatMap((list) => list.map((e) => e.key)))));
+      // Only what this page itself was last sent (never another page's view: a thing inside a home it may not see is never
+      // named to it). A page back from a skip (resync) has what it had before it.
+      const had = all && !resync ? new Set() : (p.hadThings ?? new Set());
       const hadNow = new Set();
       const unseenThings = new Set();
       const goneThings = {};
@@ -3266,7 +3268,6 @@ export class Game {
       metrics.out(tick.length);
       p.ws.send(tick);
     }
-    this.prevThings = things; // what a page in the shared lists had (its keys only looked at when something goes out of sight)
     if (old && turn % OLD_EVERY === 0) this.oldStates(now);
   }
 
