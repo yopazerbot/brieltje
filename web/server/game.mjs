@@ -101,6 +101,8 @@ const DEFAULT_PLAYERS = 0;
 const MAX_WATCHERS = 8;
 const KEYFRAME = 20; // ticks: everything goes to every page at least this often (once a second), moved or not
 const PING_MS = 2000;
+/** The close for a page that sent ten times the flood guard's 80 messages in one second (handle). */
+const FLOOD_CLOSE = 4009;
 // A page that sends nothing this long, not even the answer to a ping (a phone or tablet gone to sleep,
 // Wi-Fi gone without a goodbye), is let go: its connection can stay open on our side for many minutes,
 // and with it its place in the house, the car it drove and its part in a game ("it" in tag).
@@ -1080,13 +1082,24 @@ export class Game {
 
   handle(name, player, raw) {
     // Flood guard: at most 80 messages a second per player, of which at most 30 states (a page sends
-    // 20 while moving) and 40 of everything else (shots, hits, doors...).
+    // 20 while moving) and 40 of everything else (shots, hits, doors...). Ten times that in one second is no page
+    // of ours: the socket is closed (FLOOD_CLOSE), so its messages stop costing the server their reading.
     const now = Date.now();
     if (now - player.window > 1000) {
       player.window = now;
       player.msgs = player.states = player.others = 0;
     }
-    if (++player.msgs > 80) return metrics.drop();
+    if (++player.msgs > 80) {
+      if (player.msgs === 80 * 10 + 1) {
+        console.error(JSON.stringify({ event: 'flood_closed', username: name }));
+        try {
+          player.ws.close(FLOOD_CLOSE, 'Too many messages');
+        } catch {
+          player.ws.terminate?.();
+        }
+      }
+      return metrics.drop();
+    }
     let m;
     try {
       m = JSON.parse(String(raw));
