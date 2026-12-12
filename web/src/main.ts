@@ -154,6 +154,7 @@ import { Weather } from './world/weather';
 import { noonSun, wallNoon } from './world/wallDusk';
 import { wind } from './world/wind';
 import { Torch } from './world/torch';
+import { warmLowVariants } from './world/warmShaders';
 import { snowOnModel } from './world/snowCover';
 import { Acoustics, acoustics } from './world/acoustics';
 import { MoodAdmin, moodNotice } from './ui/moodAdmin';
@@ -5383,6 +5384,18 @@ async function autoDetect(): Promise<void> {
   menu.setGraphics(mode, quality, gpu, Math.round(result.ms));
   composer.render(0); // the front of the house, then play
   loaded();
+  // A computer on Auto may step down to Low in play (adaptQuality): Low's own shaders compiled ahead, a little after
+  // play begins (world/warmShaders.ts). Not on a phone: it is on Low already, with nothing to step down to.
+  if (!phone) {
+    setTimeout(() => {
+      if (mode !== 'auto' || quality === 'low') return;
+      warmLowVariants(renderer, scene, camera, (low) => {
+        setBakeDetail(!low && quality !== 'low');
+        setWindowDetail(!low && quality !== 'low');
+        setRoofDetail(!low && quality !== 'low');
+      });
+    }, 2000);
+  }
 }
 /**
  * The world's shaders, compiled before it is shown, in the background where the browser can (KHR_parallel_shader_compile):

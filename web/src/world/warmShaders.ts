@@ -88,6 +88,23 @@ export function warmEdges(renderer: THREE.WebGLRenderer, smaa: object): void {
   if (s._materialBlend) compileQuad(renderer, s._materialBlend, true);
 }
 
+/**
+ * Low's own versions of the world's shaders, compiled ahead on a computer on Auto (main.ts), which may step down to
+ * Low in play when frames run long: there the fine wear, the rooms behind the windows and the roofs' relief go
+ * (world/bakedLight.ts, world/windows.ts, world/roofRelief.ts), each a change of the shaders' defines, and every
+ * material with them compiled again on the page's thread at that moment, a hitch on top of the slow frames. `low`
+ * switches those details (true: as on Low; false: back). Each material keeps the programs it has had (three finds
+ * them by their settings), so after this the step down finds Low's ready and the way back finds its own.
+ */
+export function warmLowVariants(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera, low: (on: boolean) => void): void {
+  low(true);
+  try {
+    compileDrawn(renderer, scene, camera); // the scene is drawn into the composer's targets, not onto the screen
+  } finally {
+    low(false);
+  }
+}
+
 interface PmremInside {
   _setSize?: (cubeSize: number) => void;
   _allocateTargets?: () => THREE.WebGLRenderTarget;
