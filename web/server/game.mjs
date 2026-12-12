@@ -2109,6 +2109,13 @@ export class Game {
       await this.auth.store.setMeta('rules', JSON.stringify(this.rules));
       await this.auth.store.setMeta('rules_auto', '1');
     }
+    // 16, the number from 1 Nov 2026 (the step above), stayed saved too and still showed "1 of 16 online": the same,
+    // once. A number the admin sets from now on stays.
+    if ((await this.auth.store.getMeta('rules_auto16')) !== '1') {
+      if (this.rules.maxPlayers === 16) this.rules.maxPlayers = DEFAULT_PLAYERS;
+      await this.auth.store.setMeta('rules', JSON.stringify(this.rules));
+      await this.auth.store.setMeta('rules_auto16', '1');
+    }
   }
 
   /** The admin changed rules in the settings: store them and tell everyone. */

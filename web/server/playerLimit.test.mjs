@@ -82,6 +82,19 @@ test('a 32 saved before 12 Dec 2026 (the old default) becomes no number, once; a
   assert.equal(s.game.rules.maxPlayers, 32, "the admin's 32 from now on stays");
 });
 
+test('a 16 saved from 1 Nov 2026 (the default then) becomes no number too, once; a 16 set after that stays', async () => {
+  const s = setup();
+  s.meta.set('rules', JSON.stringify({ ...s.game.rules, maxPlayers: 16 }));
+  s.meta.set('rules_limit16', '1');
+  s.meta.set('rules_auto', '1');
+  await s.game.loadRules();
+  assert.equal(s.game.rules.maxPlayers, 0);
+  assert.equal(s.meta.get('rules_auto16'), '1');
+  await s.game.setRules({ maxPlayers: 16 }, 'admin');
+  await s.game.loadRules();
+  assert.equal(s.game.rules.maxPlayers, 16, "the admin's 16 from now on stays");
+});
+
 test('a restart keeps the number the admin set', async () => {
   const s = setup();
   s.meta.set('rules', JSON.stringify({ ...s.game.rules, maxPlayers: 75 }));
