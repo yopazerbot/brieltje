@@ -39,6 +39,7 @@ export const SEAT_REFUSED = new Set([
 export const SEAT_ALLOWED = [
   'state', 'car', 'dent', 'smash', 'horse', 'bike', 'heli', 'bell', 'chat', 'pong', 'rally', 'travel', 'spawn', 'chute', 'unstuck',
   'repair', 'furn', 'tesla', 'clown', 'mode', 'zwave', 'team', 'newround', 'rules', 'mood', 'moodskip', 'moodspeed', 'kick',
+  'whistle', // calling a horse (server/horseRide.mjs): refused from any seat by its own check
   'teamstart', // the admin's "Blue starts here" (server/host.mjs mark: where the server has the admin, a car's place too)
 ];
 
@@ -53,9 +54,9 @@ export class CarSeats {
     this.free = free;
   }
 
-  /** In a car's seat or on a bike's saddle (Game.handle asks only for a type in SEAT_REFUSED). */
+  /** In a car's seat, on a bike's saddle or behind a horse's rider (Game.handle asks only for a type in SEAT_REFUSED). */
   seated(name) {
-    return !!this.game.carOf(name) || !!this.game.bikeOf(name);
+    return !!this.game.carOf(name) || !!this.game.bikeOf(name) || this.game.horseOf(name)?.pillion === name;
   }
 
   /** A passenger's state: their own position is never taken, they are where the car is (looking round stays theirs). */

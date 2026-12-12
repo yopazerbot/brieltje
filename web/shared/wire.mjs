@@ -5,7 +5,7 @@
 //   st  the server's clock at the tick (ms, monotonic: the page draws everything on it)
 //   p   players    [name, age, x, y, z, yaw, pitch, flags, weapon]
 //   c   cars       [id, age, x, y, z, yaw, steer, driver, passenger]
-//   h   horses     [i, age, x, z, yaw, speed, jump, rider, parked (0 or 1)]
+//   h   horses     [i, age, x, z, yaw, speed, jump, rider, parked (0 or 1), pillion]
 //   k   bikes      [id, age, x, y, z, yaw, rider, lie]
 //   e   helicopters [id, age, x, y, z, yaw, pitch, roll, rotor, rest, pilot, seat 1, seat 2, seat 3]  (server/helis.mjs)
 //   b   strongmen  [id, x, z, yaw, speed, act, hp]
@@ -60,9 +60,9 @@ export function carFields(c) {
   return [r2(c.x), r2(c.y), r2(c.z), angle(c.yaw), Math.round(n(c.s) * 100) / 100, c.driver ?? null, c.passenger ?? null];
 }
 
-/** A horse without its number and age: [x, z, yaw, speed, jump, rider, parked]. */
+/** A horse without its number and age: [x, z, yaw, speed, jump, rider, parked, pillion]. `pillion`: who sits behind the rider (server/horseRide.mjs), last, so a page from before reads the rest. */
 export function horseFields(h) {
-  return [r2(h.x), r2(h.z), angle(h.yaw), r2(n(h.speed)), r2(n(h.jump)), h.rider ?? null, h.parked ? 1 : 0];
+  return [r2(h.x), r2(h.z), angle(h.yaw), r2(n(h.speed)), r2(n(h.jump)), h.rider ?? null, h.parked ? 1 : 0, h.pillion ?? null];
 }
 
 /**
@@ -119,7 +119,7 @@ export function readCar(e) {
 }
 
 export function readHorse(e) {
-  return { i: n(e[0]), age: n(e[1]), x: n(e[2]), z: n(e[3]), yaw: n(e[4]), speed: n(e[5]), jump: n(e[6]), rider: e[7] ?? null, parked: !!e[8] };
+  return { i: n(e[0]), age: n(e[1]), x: n(e[2]), z: n(e[3]), yaw: n(e[4]), speed: n(e[5]), jump: n(e[6]), rider: e[7] ?? null, parked: !!e[8], pillion: typeof e[9] === 'string' ? e[9] : null };
 }
 
 export function readBike(e) {

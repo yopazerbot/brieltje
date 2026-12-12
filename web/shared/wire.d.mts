@@ -75,6 +75,8 @@ export interface HorseSample {
   jump: number;
   rider: string | null;
   parked: boolean;
+  /** Who sits behind the rider (server/horseRide.mjs) */
+  pillion: string | null;
 }
 
 export interface BikeSample {

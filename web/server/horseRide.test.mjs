@@ -1,0 +1,361 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import test from 'node:test';
+import { CALL, callPos, callTime } from '../shared/horseCall.mjs';
+import { HOMES, homeAt } from '../shared/homes.mjs';
+import { makeTerrain } from '../shared/terrain.mjs';
+import { horseFields, readHorse } from '../shared/wire.mjs';
+import { Game } from './game.mjs';
+import { aimFor } from './testAim.mjs';
+
+// The horses' whistle and their second saddle (server/horseRide.mjs). The server decides which horse comes and who sits
+// where; nothing a page says moves a horse to it or puts it on one.
+
+const TERRAIN = makeTerrain(JSON.parse(readFileSync(new URL('../shared/terrain.json', import.meta.url), 'utf8')));
+const ground = (x, z) => TERRAIN.height(x, z); // the relief: near enough the ground for the seats' 1.5 m height check
+
+function setup() {
+  let clock = 1_800_000_000_000;
+  Date.now = () => clock;
+  const game = new Game({ session: () => null, store: { addStats: async () => {}, setMeta: async () => {} }, log: () => {} }, []);
+  for (const t of game.timers) clearInterval(t);
+  const sent = new Map();
+  const heard = new Map();
+  game.broadcast = () => {};
+  game.broadcastThing = () => {};
+  game.send = (ws, m) => sent.get(ws.name)?.push(structuredClone(m));
+  game.stampState = () => {};
+  const player = (name, x, z, extra = {}) => {
+    const y = ground(x, z);
+    const p = {
+      ws: { name, OPEN: 1, readyState: 1, send: (s) => heard.get(name).push(JSON.parse(s)) }, key: `k-${name}`, role: 'player', alive: true, protectedUntil: 0, drop: null, warp: 0, stamp: 0, nextHit: 0,
+      state: { x, y, z, yaw: 0, pitch: 0, armed: true, flying: false, w: 'pistol', c: false },
+      weapons: new Set(['pistol']), nades: [0, 0], thrown: [], window: clock, msgs: 0, states: 0, others: 0, budget: 0.5, vbudget: 0.5, movedAt: clock,
+      hp: 100, score: { kills: 0, deaths: 0, points: 0 }, proto: 2, joinTime: clock, ...extra,
+    };
+    sent.set(name, []);
+    heard.set(name, []);
+    game.players.set(name, p);
+    return p;
+  };
+  /** A message from `p`, with the flood guard's window let go (the 300 ms and the whistle's clock stay, unless `free`). */
+  const send = (p, m, free = true) => {
+    p.window = clock;
+    p.msgs = p.states = p.others = 0;
+    if (free) p.nextCar = p.nextWhistle = 0;
+    aimFor(game, p, m);
+    game.handle(p.ws.name, p, JSON.stringify(m));
+  };
+  const said = (p) => sent.get(p.ws.name).filter((m) => m.t === 'system').map((m) => m.code);
+  const nos = (p) => sent.get(p.ws.name).filter((m) => m.t === 'horse' && m.no === 1).length;
+  const where = (h) => game.horseRide.where(h, clock);
+  /** A player standing `d` m from horse `h` (east of it), on the ground. */
+  const beside = (name, h, d = 1.5) => {
+    const at = where(h);
+    return player(name, at.x + d, at.z);
+  };
+  return { game, player, send, said, nos, where, beside, heard, at: (ms) => (clock += ms), now: () => clock };
+}
+
+/** `p` on horse `h` (granted), at the horse. */
+function ride(s, p, h) {
+  s.send(p, { t: 'horse', op: 'on', i: h.i });
+  assert.equal(h.rider, p.ws.name);
+  const y = ground(h.x, h.z);
+  p.state = { ...p.state, x: h.x, z: h.z, y: y + 1.64, c: true };
+}
+
+test('the run: speeds up, cruises at a canter, slows and stops two metres short of the caller', () => {
+  const c = { x0: 0, z0: 0, x1: 0, z1: 100, at: 0 };
+  const end = callTime(c);
+  assert.ok(end > 100 / CALL.speed * 1000 && end < 100 / CALL.speed * 1000 + 3000, `${end} ms`);
+  assert.equal(callPos(c, 0).speed, 0);
+  assert.ok(Math.abs(callPos(c, end / 2).speed - CALL.speed) < 1e-9, 'a canter half way');
+  const there = callPos(c, end + 1);
+  assert.deepEqual([there.x, there.z, there.speed, there.done], [0, 100, 0, true]);
+  let last = -1;
+  for (let t = 0; t <= end; t += 100) {
+    const p = callPos(c, t);
+    assert.ok(p.z >= last - 1e-9, 'never back');
+    last = p.z;
+  }
+  const short = { x0: 0, z0: 0, x1: 3, z1: 0, at: 0 };
+  assert.ok(Math.abs(callPos(short, callTime(short) / 2).speed - Math.sqrt(CALL.accel * 3)) < 1e-6, 'a short way never reaches the canter');
+});
+
+test('a whistle in range: the nearest free horse comes, stops beside the caller and waits for them alone', () => {
+  const s = setup();
+  const h = s.game.horses[0];
+  const at = s.where(h);
+  const ann = s.player('ann', at.x + 40, at.z);
+  s.send(ann, { t: 'whistle' });
+  const nearest = s.game.horses.reduce((a, b) => (Math.hypot(s.where(a).x - ann.state.x, s.where(a).z - ann.state.z) <= Math.hypot(s.where(b).x - ann.state.x, s.where(b).z - ann.state.z) ? a : b));
+  assert.equal(nearest.call?.by, 'ann');
+  const called = nearest;
+  assert.ok(Math.abs(Math.hypot(called.call.x1 - ann.state.x, called.call.z1 - ann.state.z) - CALL.stop) < 1e-6, 'two metres short');
+  // On its way nobody else may have it; another's 'on' while it passes them is refused.
+  s.at(1000);
+  const mid = s.where(called);
+  const bob = s.player('bob', mid.x + 1, mid.z);
+  s.send(bob, { t: 'horse', op: 'on', i: called.i });
+  assert.equal(called.rider, null);
+  assert.equal(s.nos(bob), 1, 'told no at once');
+  // There: it waits; its caller gets on.
+  s.at(callTime(called.call));
+  const end = s.where(called);
+  assert.ok(Math.hypot(end.x - called.call.x1, end.z - called.call.z1) < 1e-6);
+  s.send(ann, { t: 'horse', op: 'on', i: called.i });
+  assert.equal(called.rider, 'ann');
+  assert.equal(called.call, null, 'the call ends with its caller in the saddle');
+});
+
+test('a called horse is anyone\'s again after its wait', () => {
+  const s = setup();
+  const h = s.game.horses[1];
+  const at = s.where(h);
+  const ann = s.player('ann', at.x + 5, at.z);
+  s.send(ann, { t: 'whistle' });
+  const called = s.game.horses.find((x) => x.call?.by === 'ann');
+  s.at(callTime(called.call) + CALL.waitMs + 10);
+  const end = s.where(called);
+  const bob = s.player('bob', end.x + 1, end.z);
+  s.send(bob, { t: 'horse', op: 'on', i: called.i });
+  assert.equal(called.rider, 'bob');
+});
+
+test('out of earshot: nothing comes, and the caller is told', () => {
+  const s = setup();
+  const far = s.player('far', 400, 400);
+  const before = JSON.stringify(s.game.horses);
+  s.send(far, { t: 'whistle' });
+  assert.deepEqual(s.said(far), ['horseCallNone']);
+  assert.equal(JSON.stringify(s.game.horses), before);
+});
+
+test('one whistle per two seconds: a held key or a flood moves nothing more', () => {
+  const s = setup();
+  const at = s.where(s.game.horses[0]);
+  const far = s.player('far', 400, 400);
+  s.send(far, { t: 'whistle' }, false);
+  for (let k = 0; k < 20; k++) s.send(far, { t: 'whistle' }, false);
+  assert.equal(s.said(far).length, 1, 'only the first answered');
+  s.at(CALL.everyMs);
+  s.send(far, { t: 'whistle' }, false);
+  assert.equal(s.said(far).length, 2);
+  void at;
+});
+
+test('two whistles at once by one horse: each gets a different horse, and a ridden one never comes', () => {
+  const s = setup();
+  const h = s.game.horses[0];
+  const at = s.where(h);
+  const rider = s.player('rider', at.x + 1, at.z);
+  ride(s, rider, h);
+  const ann = s.player('ann', at.x + 3, at.z);
+  const bob = s.player('bob', at.x + 3, at.z + 1);
+  s.send(ann, { t: 'whistle' });
+  s.send(bob, { t: 'whistle' });
+  const a = s.game.horses.find((x) => x.call?.by === 'ann');
+  const b = s.game.horses.find((x) => x.call?.by === 'bob');
+  assert.ok(a && b && a !== b, 'one each');
+  assert.ok(a !== h && b !== h && h.rider === 'rider' && !h.call, 'the ridden one stays with its rider');
+  // A third whistler finds none free in range: both are held for their callers.
+  const cat = s.player('cat', at.x + 4, at.z);
+  s.send(cat, { t: 'whistle' });
+  assert.deepEqual(s.said(cat), ['horseCallNone']);
+  assert.equal(a.call.by, 'ann');
+  assert.equal(b.call.by, 'bob');
+});
+
+test('whistling again sends the same horse to where you are now', () => {
+  const s = setup();
+  const at = s.where(s.game.horses[2]);
+  const ann = s.player('ann', at.x + 10, at.z);
+  s.send(ann, { t: 'whistle' });
+  const first = s.game.horses.find((x) => x.call?.by === 'ann');
+  s.at(3000);
+  ann.state = { ...ann.state, x: ann.state.x + 30 };
+  s.send(ann, { t: 'whistle' });
+  assert.equal(s.game.horses.filter((x) => x.call?.by === 'ann').length, 1, 'one call per player');
+  assert.equal(s.game.horses.find((x) => x.call?.by === 'ann'), first);
+});
+
+test('the whistle is heard by players near the whistler only, from where the server has them', () => {
+  const s = setup();
+  const at = s.where(s.game.horses[0]);
+  const ann = s.player('ann', at.x + 10, at.z);
+  const near = s.player('near', at.x + 60, at.z);
+  const far = s.player('far', at.x + 10 + CALL.hear + 20, at.z);
+  s.send(ann, { t: 'whistle', x: 9999, z: 9999 });
+  const got = s.heard.get('near').filter((m) => m.t === 'whistle');
+  assert.equal(got.length, 1);
+  assert.ok(Math.abs(got[0].x - ann.state.x) < 0.11 && Math.abs(got[0].z - ann.state.z) < 0.11, 'the server\'s place, not the page\'s');
+  assert.equal(s.heard.get('far').filter((m) => m.t === 'whistle').length, 0);
+  assert.equal(s.heard.get('ann').filter((m) => m.t === 'whistle').length, 0, 'the whistler plays it on their own page');
+  void near; void far;
+});
+
+test('no whistle from a seat, while dead, or inside a home', () => {
+  const s = setup();
+  const h = s.game.horses[0];
+  const at = s.where(h);
+  const rider = s.player('rider', at.x + 1, at.z);
+  ride(s, rider, h);
+  s.send(rider, { t: 'whistle' });
+  const dead = s.player('dead', at.x + 3, at.z, { alive: false });
+  s.send(dead, { t: 'whistle' });
+  assert.ok(s.game.horses.every((x) => !x.call), 'none called');
+  // Inside a home: a point of a home's ground band.
+  const band = HOMES[0].bands[0];
+  const [cx, cz] = band.ring.reduce(([a, b], [x, z]) => [a + x / band.ring.length, b + z / band.ring.length], [0, 0]);
+  const y = band.y0 + 0.1;
+  assert.ok(homeAt(cx, cz, y), 'the test point lies in the home');
+  const inside = s.player('inside', cx, cz);
+  inside.state.y = y;
+  s.send(inside, { t: 'whistle' });
+  assert.deepEqual(s.said(inside), ['horseCallInside']);
+  assert.ok(s.game.horses.every((x) => !x.call));
+});
+
+test('behind the rider: pinned to the horse, carried along, and nothing shot or taken from there', () => {
+  const s = setup();
+  const h = s.game.horses[0];
+  const rider = s.beside('rider', h, 1);
+  ride(s, rider, h);
+  const sue = s.beside('sue', h, 1.5);
+  s.send(sue, { t: 'horse', op: 'on', i: h.i });
+  assert.equal(h.pillion, 'sue');
+  assert.equal(h.rider, 'rider');
+  assert.ok(s.game.carSeats.seated('sue'), 'counts as seated');
+  // Their own state never moves them: they stay where the horse is.
+  s.at(100);
+  s.send(sue, { t: 'state', x: h.x + 40, y: sue.state.y, z: h.z, yaw: 1, pitch: 0, armed: true, c: true });
+  assert.deepEqual([sue.state.x, sue.state.z], [h.x, h.z]);
+  assert.equal(sue.state.yaw, 1, 'looking round stays theirs');
+  // The rider's step takes them along.
+  s.at(200);
+  const x0 = h.x;
+  s.send(rider, { t: 'state', x: h.x + 1, y: rider.state.y, z: h.z, yaw: 0, pitch: 0, armed: true, c: true, hy: 1.57, hs: 5, hj: 0 });
+  assert.ok(Math.abs(h.x - (x0 + 1)) < 1e-9, 'the horse went a metre');
+  assert.deepEqual([sue.state.x, sue.state.z], [h.x, h.z]);
+  // A shot from behind the rider is dropped, as from a car's passenger seat.
+  const vic = s.player('vic', h.x + 8, h.z + 3);
+  sue.nextHit = 0;
+  s.send(sue, { t: 'hit', target: 'vic', w: 'pistol', body: 1, head: 0 });
+  assert.equal(vic.hp, 100);
+  // The same shot from the rider counts (riding and shooting is allowed): the refusal is the seat's, not the place's.
+  s.at(1000);
+  rider.nextHit = 0;
+  s.send(rider, { t: 'hit', target: 'vic', w: 'pistol', body: 1, head: 0 });
+  assert.ok(vic.hp < 100, 'the rider\'s shot counted');
+  // Nor another seat while there: not a whistle, not a second horse.
+  s.send(sue, { t: 'whistle' });
+  assert.ok(s.game.horses.every((x) => !x.call));
+});
+
+test('two asking to ride behind at once: one gets the seat, the other a no', () => {
+  const s = setup();
+  const h = s.game.horses[1];
+  const rider = s.beside('rider', h, 1);
+  ride(s, rider, h);
+  const ann = s.beside('ann', h, 1.2);
+  const bob = s.beside('bob', h, 1.4);
+  s.send(ann, { t: 'horse', op: 'on', i: h.i });
+  s.send(bob, { t: 'horse', op: 'on', i: h.i });
+  assert.equal(h.pillion, 'ann');
+  assert.equal(s.nos(bob), 1);
+  assert.equal(s.game.horseOf('bob'), null);
+});
+
+test('two at a free horse at once: the first in the saddle, the second behind them', () => {
+  const s = setup();
+  const h = s.game.horses[2];
+  const ann = s.beside('ann', h, 1);
+  const bob = s.beside('bob', h, 1.3);
+  s.send(ann, { t: 'horse', op: 'on', i: h.i });
+  bob.state.y = ann.state.y; // at the same ground
+  ann.state = { ...ann.state, y: ann.state.y + 1.64 };
+  s.send(bob, { t: 'horse', op: 'on', i: h.i });
+  assert.equal(h.rider, 'ann');
+  assert.equal(h.pillion, 'bob');
+});
+
+test('refused behind the rider: too far, the horse too fast, a fight in the last 10 s, from a car, and in 300 ms', () => {
+  const s = setup();
+  const h = s.game.horses[0];
+  const rider = s.beside('rider', h, 1);
+  ride(s, rider, h);
+  const far = s.beside('far', h, 6);
+  s.send(far, { t: 'horse', op: 'on', i: h.i });
+  assert.equal(h.pillion ?? null, null);
+  h.speed = 4; // a trot
+  const quick = s.beside('quick', h, 1.2);
+  s.send(quick, { t: 'horse', op: 'on', i: h.i });
+  assert.equal(h.pillion ?? null, null);
+  h.speed = 0;
+  // In a fight: hit someone just now.
+  const hot = s.beside('hot', h, 1.2);
+  hot.hitAt = s.now() - 2000;
+  s.send(hot, { t: 'horse', op: 'on', i: h.i });
+  assert.equal(h.pillion ?? null, null);
+  assert.ok(s.said(hot).includes('heliFight'), 'told why');
+  s.at(10_000);
+  s.send(hot, { t: 'horse', op: 'on', i: h.i });
+  assert.equal(h.pillion, 'hot', 'after the 10 s');
+  s.send(hot, { t: 'horse', op: 'off' });
+  // From a car's seat.
+  const car = s.game.cars.tesla;
+  const driver = s.player('driver', car.x - 1.5, car.z);
+  driver.state.y = car.y;
+  s.send(driver, { t: 'car', op: 'in', id: 'tesla' });
+  assert.equal(car.driver, 'driver');
+  s.send(driver, { t: 'horse', op: 'on', i: h.i });
+  assert.equal(h.pillion ?? null, null);
+  // The 300 ms between seat messages.
+  const fast = s.beside('fast', h, 1.2);
+  s.send(fast, { t: 'horse', op: 'off' }, false);
+  fast.nextCar = s.now() + 300;
+  s.send(fast, { t: 'horse', op: 'on', i: h.i }, false);
+  assert.equal(h.pillion ?? null, null);
+});
+
+test('the rider gets off: the one behind gets off too, beside the horse; the one behind gets off alone', () => {
+  const s = setup();
+  const h = s.game.horses[0];
+  const rider = s.beside('rider', h, 1);
+  ride(s, rider, h);
+  const sue = s.beside('sue', h, 1.2);
+  s.send(sue, { t: 'horse', op: 'on', i: h.i });
+  s.send(sue, { t: 'horse', op: 'off' });
+  assert.equal(h.pillion, null);
+  assert.equal(h.rider, 'rider', 'the rider rides on');
+  assert.ok(Math.hypot(sue.state.x - h.x, sue.state.z - h.z) > 0.5, 'beside it, not in it');
+  s.at(400);
+  s.send(sue, { t: 'horse', op: 'on', i: h.i });
+  assert.equal(h.pillion, 'sue');
+  s.send(rider, { t: 'horse', op: 'off' });
+  assert.equal(h.rider, null);
+  assert.equal(h.pillion, null);
+  assert.equal(s.game.horseOf('sue'), null);
+  assert.ok(Math.hypot(sue.state.x - h.x, sue.state.z - h.z) > 0.5);
+  assert.equal(sue.budget, 0.5, 'the budgets start again there');
+});
+
+test('the rider dies or leaves: the one behind is off as well', () => {
+  const s = setup();
+  const h = s.game.horses[0];
+  const rider = s.beside('rider', h, 1);
+  ride(s, rider, h);
+  const sue = s.beside('sue', h, 1.2);
+  s.send(sue, { t: 'horse', op: 'on', i: h.i });
+  s.game.releaseHorse('rider'); // the path a death, a respawn and a leave all take
+  assert.equal(h.pillion, null);
+  assert.equal(s.game.horseOf('sue'), null);
+});
+
+test('the tick carries who sits behind; an entry from before reads as nobody', () => {
+  const h = { i: 0, x: 1, z: 2, yaw: 0, speed: 0, jump: 0, rider: 'ann', parked: false, pillion: 'bob' };
+  assert.equal(readHorse([0, 0, ...horseFields(h)]).pillion, 'bob');
+  assert.equal(readHorse([0, 0, 1, 2, 0, 0, 0, 'ann', 0]).pillion, null);
+  assert.equal(readHorse([0, 0, 1, 2, 0, 0, 0, 'ann', 0, { evil: 1 }]).pillion, null);
+});

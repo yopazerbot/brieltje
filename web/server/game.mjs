@@ -61,6 +61,7 @@ import { DROP, dropFrom, HOME_DROP } from '../shared/parachute.mjs';
 import { BikeHits } from './bikeHits.mjs';
 import { BrookSpirit } from './brookSpirit.mjs';
 import { CarSeats, SEAT_REFUSED } from './carSeats.mjs';
+import { HorseRide } from './horseRide.mjs';
 import { CarSmash } from './carSmash.mjs';
 import { shielded } from './carHits.mjs';
 import { CarBail } from './carBail.mjs';
@@ -463,7 +464,7 @@ const ROOM_REFUSED = new Set(['furn', 'tesla', 'clown', 'rules', 'mood', 'moodsk
  * when a type Game.handle reads is in neither list.
  */
 export const HELI_REFUSED = new Set(['hit', 'rocket', 'nade', 'boom', 'shot', 'crack', 'bauble', 'vil', 'cat', 'clownhit', 'zhit', 'zitem', 'zbuy', 'revive', 'pickup', 'coin', 'tag', 'kickball',
-  'glass', 'door', 'furn', 'tesla', 'clown', 'claymore', 'turret', 'stakes', 'placement', 'car', 'dent', 'smash', 'horse', 'bike', 'bell', 'spawn', 'chute', 'unstuck', 'vhit', 'asup', 'sphit', 'gl']);
+  'glass', 'door', 'furn', 'tesla', 'clown', 'claymore', 'turret', 'stakes', 'placement', 'car', 'dent', 'smash', 'horse', 'bike', 'bell', 'spawn', 'chute', 'unstuck', 'vhit', 'asup', 'sphit', 'gl', 'whistle']);
 
 /** The ids a `door` message may carry: the house data's and the end house's door ids (letters, digits, dots and dashes), at most 40 characters. */
 export const DOOR_ID = /^[A-Za-z0-9.-]{1,40}$/;
@@ -505,6 +506,11 @@ export class Game {
   /** The cars' seats (server/carSeats.mjs): passengers pinned to the car, getting out beside it, the refused set. */
   get carSeats() {
     return (this._carSeats ??= new CarSeats(this, { spec: carSpec, free: (x, z, y0, y1) => SOLIDS.boxFree(x, z, 0, 0.3, 0.3, y0, y1) }));
+  }
+
+  /** The horses' whistle and their second saddle (server/horseRide.mjs). */
+  get horseRide() {
+    return (this._horseRide ??= new HorseRide(this, { horses: HORSES, onLoop: horseOnLoop, free: (x, z, y0, y1) => SOLIDS.boxFree(x, z, 0, 0.3, 0.3, y0, y1) }));
   }
 
   /**
@@ -1148,8 +1154,10 @@ export class Game {
       const car = this.carOf(name);
       const driving = car?.driver === name;
       const inCar = !!car;
-      const horse = this.horseOf(name);
-      const bike = car || horse ? null : this.bikeOf(name);
+      const mount = this.horseOf(name);
+      const horse = mount?.rider === name ? mount : null; // its rider: their state is the horse's
+      const behind = mount && !horse ? mount : null; // behind the rider (server/horseRide.mjs): where the horse is
+      const bike = car || mount ? null : this.bikeOf(name);
       // In a helicopter (server/helis.mjs): the pilot's state is the machine's pose; a passenger's own position is never taken.
       const heli = this.helis.of(name);
       const flyer = heli?.seats[0] === name;
@@ -1178,6 +1186,7 @@ export class Game {
       if (player.drop && (!this.dropping(player, now) || (!m.pc && now - player.drop.from > DROP.graceMs))) this.landed(player, now);
       if (heli && !flyer) this.helis.pin(heli, next);
       if (inCar && !driving) this.carSeats.pin(car, next); // a car's passenger: where the car is, never their own position
+      if (behind) this.horseRide.pin(behind, next); // behind a horse's rider likewise
       // Never faster than anyone can move: a movement budget refills at MAX_SPEED (the car's
       // speed for its driver; at most half a second's worth stored) and each update spends it,
       // however often updates come. A faked jump only gets as far as running would; a lagging
@@ -1189,9 +1198,9 @@ export class Game {
       const drop = this.dropping(player, now);
       // On a bike only while the server has them riding one, never on a page's say (a forged ride state is no speed-hack).
       // In a helicopter the flight's own caps (shared/heli.mjs HELI), the admin's too; going up has a budget of its own (climb).
-      const speed = heli ? HELI_SPEED : inCar ? CAR_SPEED : horse ? HORSE_SPEED : bike ? BIKE_SPEED : player.role === 'admin' ? ADMIN_SPEED : drop ? DROP_SPEED : RUN_SPEED;
+      const speed = heli ? HELI_SPEED : inCar ? CAR_SPEED : mount ? HORSE_SPEED : bike ? BIKE_SPEED : player.role === 'admin' ? ADMIN_SPEED : drop ? DROP_SPEED : RUN_SPEED;
       // A car goes up and down no faster than a walker may (it was the car's 67 m/s: a forged driver lifted it onto roofs).
-      const vspeed = heli ? HELI_DOWN : horse || player.role === 'admin' ? speed : MAX_SPEED;
+      const vspeed = heli ? HELI_DOWN : mount || player.role === 'admin' ? speed : MAX_SPEED;
       const secs = (now - player.movedAt) / 1000;
       const budget = Math.min(speed * 0.5 + 0.5, player.budget + speed * secs);
       const vbudget = Math.min(vspeed * 0.5 + 0.5, (player.vbudget ?? 0.5) + vspeed * secs);
@@ -1215,7 +1224,7 @@ export class Game {
       // MAX_SPEED (a driver's honest climbs at the car's speed were not measured). The budget refills whatever they do, and
       // only a climb on foot spends it.
       const ubudget = Math.min(FOOT_RISE.store, (player.ubudget ?? FOOT_RISE.store) + FOOT_RISE.rate * secs);
-      const onFoot = !inCar && !horse && !bike && !heli && !drop && !next.flying && player.role !== 'admin';
+      const onFoot = !inCar && !mount && !bike && !heli && !drop && !next.flying && player.role !== 'admin';
       if (onFoot && dy > ubudget) {
         dy = ubudget;
         next.y = prev.y + dy;
@@ -1262,7 +1271,7 @@ export class Game {
       if (driving) this.carSeats.carry(car, prev, next, now); // never into a home the passenger may not enter; the passenger goes along
       // The routes and the gnomes (server/goals.mjs), from this step as the server has it, and the way of moving by its own lists.
       const free = player.alive && !next.flying && !drop && !heli && !this.modes.active && !this.lan?.holds(player); // nor from a helicopter's seat
-      this.goals?.moved(name, prev, next, !free ? null : driving ? 'car' : bike ? 'bike' : !inCar && !horse ? 'foot' : null, { gapMs: secs * 1000, seek: free && !(inCar && !driving) }); // a car's passenger finds no gnome
+      this.goals?.moved(name, prev, next, !free ? null : driving ? 'car' : bike ? 'bike' : !inCar && !mount ? 'foot' : null, { gapMs: secs * 1000, seek: free && !(inCar && !driving) }); // a car's passenger finds no gnome
       if (drop) this.dropCheck(player, now); // on the ground, or not coming down: the drop ends
       this.stampState(player, m.ct);
       if (driving) {
@@ -1276,6 +1285,8 @@ export class Game {
       if (horse) {
         Object.assign(horse, { x: next.x, z: next.z, yaw: num(m.hy, -100, 100), speed: num(m.hs, -2, HORSES.gallop), jump: num(m.hj, 0, HORSES.jump.height) });
         this.horseAt[horse.i] = player.stamp;
+        this.horseRide.carry(horse, prev, next, now); // the one behind goes along (never into a home they may not enter)
+        if (horse.x !== next.x || horse.z !== next.z) Object.assign(horse, { x: next.x, z: next.z }); // a step put back for them
       }
       if (bike) {
         Object.assign(bike, { x: next.x, y: next.y, z: next.z, yaw: next.yaw });
@@ -1547,6 +1558,8 @@ export class Game {
       if (m.op === 'on' && this.modes.zombies) return this.send(player.ws, { t: 'system', text: 'No riding during Zombies.', code: 'zNoHorse' });
       if (m.op === 'on' && Number.isInteger(m.i) && this.horses[m.i]) this.mountHorse(name, player, this.horses[m.i], now);
       else if (m.op === 'off') this.releaseHorse(name);
+    } else if (m.t === 'whistle') {
+      this.horseRide.whistle(name, player, now); // its own clock, range and checks (server/horseRide.mjs)
     } else if (m.t === 'bike') {
       // On a bike: at most three times a second (shared with the cars and horses); on only with a known id, and the
       // server checks the rest (mountBike). Not during Zombies, as the cars and horses. Off never waits (as a horse's;
@@ -1924,30 +1937,45 @@ export class Game {
     this.broadcastThing({ t: 'car', car }, 'car', car);
   }
 
-  /** Get on a horse nobody rides, when the player stands next to it, is alive and in no car. */
+  /**
+   * Get on a horse nobody rides, when the player stands next to it, is alive and in no car; not one called by someone
+   * else while it runs to them or waits (server/horseRide.mjs). A horse someone else rides: behind them (board).
+   */
   mountHorse(name, p, horse, now) {
     const st = p.state;
     if (!this.seenBy(p, 'horse', horse)) return; // left inside a home they may not see into: not through its wall, and not a word
-    if (horse.rider || this.carOf(name) || this.horseOf(name) || this.bikeOf(name) || this.helis.of(name) || !p.alive || !st) return this.tellThing(p, 'horse', horse, true);
-    const at = horse.parked ? horse : horseOnLoop(horse.i, now / 1000);
+    if (horse.rider && horse.rider !== name) return this.horseRide.board(name, p, horse, now);
+    if (horse.rider || this.carOf(name) || this.horseOf(name) || this.bikeOf(name) || this.helis.of(name) || !p.alive || !st || this.horseRide.heldFrom(horse, name, now)) return this.tellThing(p, 'horse', horse, true);
+    const at = this.horseRide.where(horse, now); // left, on its walk, or on its way to its caller
     if (Math.hypot(st.x - at.x, st.z - at.z) > HORSES.reach + 1) return this.tellThing(p, 'horse', horse, true);
-    Object.assign(horse, { x: at.x, z: at.z, yaw: horse.parked ? horse.yaw : at.heading, speed: 0, rider: name, parked: false });
+    Object.assign(horse, { x: at.x, z: at.z, yaw: at.yaw, speed: 0, rider: name, parked: false, call: null, pillion: null });
     this.horseHomes.delete(horse.i);
     this.broadcastThing({ t: 'horse', horse }, 'horse', horse);
   }
 
-  /** The rider got off, left, died or respawned: the horse stays where it is and grazes. */
+  /**
+   * The rider got off, left, died or respawned: the horse stays where it is and grazes, and the one behind them gets off
+   * too. The one behind got off (the same ways): only they do (server/horseRide.mjs off).
+   */
   releaseHorse(name) {
     const horse = this.horseOf(name);
     if (!horse) return;
+    if (horse.pillion === name) {
+      this.horseRide.off(name, horse);
+      horse.pillion = null;
+      return this.broadcastThing({ t: 'horse', horse }, 'horse', horse);
+    }
+    if (horse.pillion) this.horseRide.off(horse.pillion, horse);
+    horse.pillion = null;
     // Where it is left (a rider who left the game is no longer among the players: their last place).
     this.horseHomes.set(horse.i, this.homeOf('point', this.players.get(name)?.state ?? this.lastPos.get(name)));
     Object.assign(horse, { rider: null, parked: true, speed: 0, jump: 0 });
     this.broadcastThing({ t: 'horse', horse }, 'horse', horse);
   }
 
+  /** The horse `name` rides, or sits on behind its rider (server/horseRide.mjs); either is on horseback. */
   horseOf(name) {
-    return this.horses.find((h) => h.rider === name) ?? null;
+    return this.horses.find((h) => h.rider === name || h.pillion === name) ?? null;
   }
 
   /**
