@@ -10,7 +10,7 @@
 //   page lifts h onto the ground at the floor's spot as tools/town/town.py does (5 cm over it).
 // - `roofs`: a share of the village's other houses (about one in four, picked by a hash of where the roof is, so the
 //   same houses each year), a string under the gutter of the eave nearest a road. Not on sheds and lean-tos, not on
-//   the church, not on the town's houses (they have their own above) and not on the three code-locked homes or
+//   the church, not on the town's houses (they have their own above) and not on the four code-locked homes or
 //   anything within 30 m of them. [x0, y0, z0, x1, y1, z1] in the game's heights.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -24,7 +24,7 @@ const OUT = join(ROOT, 'web', 'src', 'data', 'christmas.json');
 const SQUARE = [532, -760]; // the middle of the church square
 const SQUARE_REACH = 48;
 const SHARE = 25; // percent of the village's houses with lights
-const PRIVATE = [[4, 6], [85, 190], [1505, -353]]; // the main house, the bungalow, the end house: none near them
+const PRIVATE = [[4, 6], [85, 190], [1505, -353], [616, -354]]; // the main house, the bungalow, the end house, the brick house: none near them
 const PRIVATE_REACH = 30;
 
 const r2 = (v) => Math.round(v * 100) / 100;
