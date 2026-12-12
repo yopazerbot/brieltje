@@ -264,6 +264,7 @@ ok('a `hit` with the launcher: refused', a.of('hurt').length === hurtA && !a.of(
 await sleep(1800);
 gl(f);
 shots++;
+const shot2At = Date.now();
 await sleep(150);
 gl(f);
 await sleep(600);
@@ -271,7 +272,9 @@ ok('shot 2 flies; one more at once is refused (the reload)', nadesOf(a, f).lengt
 ok('the holder is told the count', f.of('sgl', 'left').map((m) => m.n).join() === '6,5,4', f.of('sgl', 'left').map((m) => m.n).join());
 
 // ---- The holder's connection drops and comes back within 15 s: theirs still, with the count and the reload.
-await sleep(800);
+// Shot 3 waits out shot 2's reload (server/spiritLauncher.mjs RELOAD_MS, 1.6 s) with room to spare: fired sooner, the
+// server refuses it as too fast and the count stays one higher than this check counts.
+await sleep(Math.max(0, shot2At + 2000 - Date.now()));
 gl(f);
 shots++;
 await sleep(100);
