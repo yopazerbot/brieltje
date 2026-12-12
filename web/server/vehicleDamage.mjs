@@ -10,8 +10,8 @@
 //   of its own, its pellet count, the vehicle within MAX_HIT_RANGE of where the server has them and in front of their
 //   eyes (their yaw and pitch, within the vehicle's own size and aimSlack), and a vehicle they may see (not in a home
 //   they may not see into). Against hit forgery: a page can at most send a hit its own player could have shot;
-//   against flooding: the one clock of a player's hits (Game.hit's nextHit, 70% of the gun's delay), so one shot counts
-//   once, on a player or on a vehicle, never on both; on top of the message guard;
+//   against flooding: the one clock of a player's hits (server/hitCheck.mjs fireClock, as Game.hit's), so one shot counts
+//   once, on a player or on a vehicle (a shotgun's pellets split between them within one shot's); on top of the message guard;
 // - a blast: the server's own rocket or grenade blast (Game.blast), by distance to the vehicle's box;
 // - friendly fire: nobody damages a vehicle a teammate (or they themselves) sits in; an empty one anyone may;
 // - the school grounds stay free of shooting: no damage at all while the vehicle or the shooter is on them (shot, blast,
@@ -30,6 +30,7 @@ import { readFileSync } from 'node:fs';
 import { boxesOverlap } from '../shared/parking.mjs';
 import { noShoot } from '../shared/zones.mjs';
 import { fairRider, freeFight, struck } from './carHits.mjs';
+import { fireClock } from './hitCheck.mjs';
 
 const shared = (file) => JSON.parse(readFileSync(new URL(`../shared/${file}`, import.meta.url), 'utf8'));
 export const VEHICLE = shared('vehicleDamage.json');
@@ -184,13 +185,13 @@ export class VehicleDamage {
     if (spec.rocket || spec.lob || !Number.isInteger(m.n) || m.n < 1 || m.n > spec.pellets) return; // a rocket or the launcher's grenade hurts through its blast
     const s = p.state;
     if (!s || !p.alive || !s.armed || !p.weapons?.has(m.w) || s.w !== m.w || g.inCar(name) || g.fightCalm(p)) return;
-    if (now < (p.nextHit || 0)) return; // the one clock of all hits (Game.hit): a shot counts once, on a player or a vehicle
+    if (!fireClock(p, 'nextHit', spec, m.w, m.n, now, false)) return; // the one clock of all hits (Game.hit): a shot counts once, on a player or a vehicle
     const v = this.vehicle(m.kind, m.id);
     if (!v || this.out(m.kind, m.id) || !g.seenBy(p, m.kind, v) || !this.mayDamage(name, m.kind, v)) return;
     if (this.calm(m.kind, v) || this.hidden(p, m.kind, v) || !this.aimedAt(p, m.kind, v)) return;
     const free = !this.live; // free play: only a car with someone in it they could hit (server/carHits.mjs)
     if (free && !fairRider(g, name, p, v, now)) return;
-    p.nextHit = now + spec.delay * 700; // 70% of the fire delay, for network jitter (Game.hit's rule)
+    fireClock(p, 'nextHit', spec, m.w, m.n, now); // the gun's pace, a short burst for network jitter (Game.hit's rule)
     p.protectedUntil = 0; // shooting ends your own spawn protection
     if (free) struck(g, name, v, now);
     this.harm(m.kind, m.id, v, m.n * spec.body, name, m.w, now, g.sight(p)); // who could see whom at the shot (Game.sight)

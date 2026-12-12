@@ -4,6 +4,8 @@ import test from 'node:test';
 import { Game, HELI_REFUSED } from './game.mjs';
 import { SEAT_REFUSED } from './carSeats.mjs';
 import { STAGE, VEHICLE } from './vehicleDamage.mjs';
+import { aimFor, openSight } from './testAim.mjs';
+import { BURST_MS, RATE } from './hitCheck.mjs';
 
 // Cars and helicopters taking damage in a team match (server/vehicleDamage.mjs): only then; every hit checked as a
 // hit on a player is, never a number from the page (hit forgery), one per gun's delay (flooding); no damage to a
@@ -22,6 +24,7 @@ function setup({ teams = true } = {}) {
   Date.now = () => clock;
   const game = new Game({ session: () => null, store: { addStats: async () => {}, setMeta: async () => {} }, log: () => {} }, []);
   for (const t of game.timers) clearInterval(t);
+  openSight(game); // players placed at will on the house's blocks (the walls' own checks: hitCheck.test.mjs)
   const told = [];
   const sent = new Map();
   const wire = new Map(); // what each player's socket got straight (Game.broadcastEvent's per-player sends)
@@ -48,6 +51,7 @@ function setup({ teams = true } = {}) {
     p.window = clock;
     p.msgs = p.states = p.others = 0;
     p.nextCar = 0;
+    aimFor(game, p, m); // an honest page looks at whom it shoots (server/hitCheck.mjs)
     game.handle(name, p, JSON.stringify(m));
   };
   const at = (ms) => (clock += ms);
@@ -162,25 +166,27 @@ test('the attack: forged and out-of-range hits are refused (hit forgery)', () =>
   assert.equal(s.hp(), CAR_HP - WEAPONS.rifle.body);
 });
 
-test('the attack: a flood of hits counts one per gun\'s delay (flooding)', () => {
+test('the attack: a flood of hits counts at the gun\'s pace, a short burst aside (flooding)', () => {
   const s = setup();
   const ann = s.shooter('ann');
   s.at(200);
+  const pace = WEAPONS.rifle.delay * 1000 * RATE; // ms a shot moves the clock on (server/hitCheck.mjs fireClock)
+  const burst = 1 + Math.floor(BURST_MS / pace); // the shots that may come at once, bunched by the network
   for (let i = 0; i < 50; i++) s.vhit('ann', ann); // 50 at once
-  assert.equal(s.hp(), CAR_HP - WEAPONS.rifle.body);
-  s.at(WEAPONS.rifle.delay * 700 - 1);
+  assert.equal(s.hp(), CAR_HP - burst * WEAPONS.rifle.body, 'a short burst, not fifty');
   s.vhit('ann', ann);
-  assert.equal(s.hp(), CAR_HP - WEAPONS.rifle.body, 'before 70% of the delay: refused');
-  s.at(2);
+  assert.equal(s.hp(), CAR_HP - burst * WEAPONS.rifle.body, 'one more at once: refused');
+  s.at(pace);
   s.vhit('ann', ann);
-  assert.equal(s.hp(), CAR_HP - 2 * WEAPONS.rifle.body);
-  // A full magazine in a second (30 messages, 33 ms apart): about a third count.
+  assert.equal(s.hp(), CAR_HP - (burst + 1) * WEAPONS.rifle.body, 'one more after a shot\'s pace');
+  // A full magazine in a second (30 messages, 33 ms apart): about a third count, at most the gun's pace and its burst.
   const before = s.hp();
   for (let i = 0; i < 30; i++) {
     s.at(33);
     s.vhit('ann', ann);
   }
   const counted = (before - s.hp()) / WEAPONS.rifle.body;
+  assert.ok(counted <= Math.ceil((30 * 33 + BURST_MS) / pace), `${counted} of 30 counted`);
   assert.ok(counted <= 15, `${counted} of 30 counted`);
 });
 
@@ -404,20 +410,22 @@ function gateWith(game, inside) {
   };
 }
 
-test('the attack: one shot claimed twice, on a player and on a vehicle, counts once (the one clock of all hits)', () => {
+test('the attack: one shot claimed twice, on a player and on a vehicle, is on one clock (the one clock of all hits)', () => {
   const s = setup();
   const ann = s.shooter('ann', 'bungalow');
   const kim = s.player('kim', { x: s.car.x + 4, y: s.car.y, z: s.car.z + 5 }, 'house');
+  const burst = 1 + Math.floor(BURST_MS / (WEAPONS.rifle.delay * 1000 * RATE)); // server/hitCheck.mjs fireClock
   s.at(500);
   s.send('ann', ann, { t: 'hit', target: 'kim', w: 'rifle', body: 1, head: 0 });
   assert.equal(kim.hp, 100 - WEAPONS.rifle.body, 'the hit on kim counted');
-  s.vhit('ann', ann);
-  assert.equal(s.hp(), CAR_HP, 'the same shot on the car: refused');
+  ann.state.yaw = 0; // back at the car
+  for (let i = 0; i < 20; i++) s.vhit('ann', ann);
+  assert.equal(s.hp(), CAR_HP - (burst - 1) * WEAPONS.rifle.body, 'the same instant on the car: only what the burst leaves');
   s.at(500);
   s.vhit('ann', ann);
-  assert.equal(s.hp(), CAR_HP - WEAPONS.rifle.body, 'the next shot on the car counted');
-  s.send('ann', ann, { t: 'hit', target: 'kim', w: 'rifle', body: 1, head: 0 });
-  assert.equal(kim.hp, 100 - WEAPONS.rifle.body, 'that shot on kim too: refused');
+  assert.equal(s.hp(), CAR_HP - burst * WEAPONS.rifle.body, 'the next shot on the car counted');
+  for (let i = 0; i < 20; i++) s.send('ann', ann, { t: 'hit', target: 'kim', w: 'rifle', body: 1, head: 0 });
+  assert.equal(kim.hp, 100 - burst * WEAPONS.rifle.body, 'and on kim at once: only what the burst leaves');
 });
 
 test('the school grounds are open in a team match (the only time vehicles take damage): a vehicle on them, a shooter on them, burning there', () => {

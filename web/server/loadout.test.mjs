@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { startingWeapons } from '../shared/loadout.mjs';
 import { Game } from './game.mjs';
+import { aimFor, openSight } from './testAim.mjs';
 
 // The guns a player starts with (shared/loadout.mjs), by the server's own rule: outside the Zombies game every
 // player holds the pistol, the rifle, the shotgun, the sniper rifle and the laser rifle (the admin the bazooka too); in
@@ -18,6 +19,7 @@ test.afterEach(() => {
 
 function setup() {
   const game = new Game({ session: () => null, store: { addStats: async () => {} } }, []);
+  openSight(game); // players placed at will on the house's blocks (the walls' own checks: hitCheck.test.mjs)
   games.push(game);
   game.gate.insideOf = () => null; // (5, 0, 5) lies in the main house's footprint: this test is about guns, not homes (server/homeGate.mjs)
   const sent = [];
@@ -69,6 +71,7 @@ test('a hit with each of the five counts outside Zombies; the bazooka is still t
     bert.protectedUntil = 0;
     anna.nextHit = 0;
     anna.state.w = w;
+    aimFor(game, anna, { t: 'hit', target: 'bert' }); // an honest page looks at whom it shoots (server/hitCheck.mjs)
     game.handle('anna', anna, JSON.stringify({ t: 'hit', target: 'bert', w, body: 1, head: 0 }));
     assert.ok(bert.hp < 100, `${w}: the hit counted`);
   }
@@ -122,6 +125,7 @@ test('the Zombies game: everyone down to the pistol, the admin too; a hit with a
     anna.state.w = 'rifle';
     anna.nextHit = 0;
     bert.protectedUntil = 0;
+    aimFor(game, anna, { t: 'hit', target: 'bert' });
     game.handle('anna', anna, JSON.stringify({ t: 'hit', target: 'bert', w: 'rifle', body: 1, head: 0 }));
   };
   rifleHit();

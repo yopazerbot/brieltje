@@ -4,6 +4,7 @@ import test from 'node:test';
 import { HOMES, homeAt } from '../shared/homes.mjs';
 import { Game } from './game.mjs';
 import { SEAT_ALLOWED, SEAT_REFUSED } from './carSeats.mjs';
+import { aimFor } from './testAim.mjs';
 
 // The cars' seats (server/carSeats.mjs): a passenger is where the car is, whatever their page says; the driver's step
 // takes them along and never into a code-locked home they may not enter; getting out puts them beside the car with
@@ -42,6 +43,7 @@ function setup() {
     p.window = clock;
     p.msgs = p.states = p.others = 0;
     p.nextCar = 0;
+    aimFor(game, p, m); // an honest page looks at whom it shoots (server/hitCheck.mjs)
     game.handle(name, p, JSON.stringify(m));
   };
   /** A state `dt` ms after the last (the clock moves on), at `to` (missing fields: where the server has them). */

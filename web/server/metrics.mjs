@@ -38,6 +38,9 @@ export const VEHICLES = ['car', 'bike', 'horse', 'heli'];
 export const CLOSES = ['normal', 'server', 'lost'];
 export const STATUS = ['1xx', '2xx', '3xx', '4xx', '5xx'];
 export const GC_KINDS = ['minor', 'major', 'incremental', 'weakcb'];
+/** A page's hit claim (server/hitCheck.mjs): on a player or a zombie; counted, a headshot counted on the body, or refused and why. */
+export const HIT_ON = ['player', 'zombie'];
+export const HIT_RESULTS = ['ok', 'body', 'rate', 'range', 'aim', 'wall'];
 const GC_OF = {
   [constants.NODE_PERFORMANCE_GC_MINOR]: 'minor', [constants.NODE_PERFORMANCE_GC_MAJOR]: 'major',
   [constants.NODE_PERFORMANCE_GC_INCREMENTAL]: 'incremental', [constants.NODE_PERFORMANCE_GC_WEAKCB]: 'weakcb',
@@ -75,6 +78,7 @@ export class Metrics {
     this.msgs = zeros(MESSAGE_TYPES);
     this.msgs.other = 0;
     this.dropped = 0;
+    this.hits = Object.fromEntries(HIT_ON.map((on) => [on, zeros(HIT_RESULTS)]));
     this.bytesIn = 0;
     this.bytesOut = 0;
     this.msgsOut = 0;
@@ -145,6 +149,12 @@ export class Metrics {
   /** A message dropped by a per-connection rate limit (server/game.mjs handle). */
   drop() {
     this.dropped++;
+  }
+
+  /** A page's hit claim on `on` (HIT_ON) judged: its result (HIT_RESULTS; server/hitCheck.mjs). */
+  hit(on, result) {
+    const row = this.hits[pick(on, HIT_ON)];
+    row[pick(result, HIT_RESULTS)]++;
   }
 
   in(bytes) {
@@ -281,6 +291,8 @@ export class Metrics {
     // Messages and bytes.
     fam('brieltje_messages_in_total', 'counter', 'Messages from pages that passed the rate limits, by type.', by('type', this.msgs));
     fam('brieltje_messages_dropped_total', 'counter', 'Messages dropped by the per-connection rate limits.', one(this.dropped));
+    fam('brieltje_hit_claims_total', 'counter', 'Hit claims from pages, by target and verdict (ok, body: a headshot taken as a body hit, or refused: rate, range, aim, wall).',
+      HIT_ON.flatMap((on) => HIT_RESULTS.map((r) => [{ on, result: r }, this.hits[on][r]])));
     fam('brieltje_messages_out_total', 'counter', 'Messages sent to pages (one per page).', one(this.msgsOut));
     fam('brieltje_bytes_in_total', 'counter', 'Bytes of messages from pages.', one(this.bytesIn));
     fam('brieltje_bytes_out_total', 'counter', 'Characters of messages to pages (JSON: about a byte each).', one(this.bytesOut));

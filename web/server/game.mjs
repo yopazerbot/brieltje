@@ -88,6 +88,7 @@ import { links } from './linkQuality.mjs';
 import { words } from './words.mjs';
 import { makeKeet } from '../shared/keet.mjs';
 import { Baubles } from './baubles.mjs';
+import { fireClock, HitCheck, makeSight, note, notedAt, WAIT } from './hitCheck.mjs';
 
 /** /parachute (manualDrop): once every CHUTE_MS, and not within HURT_CALM_MS of being hit. */
 const CHUTE_MS = 60_000;
@@ -256,10 +257,13 @@ const BELL_MS = 400; // ms: a rider's bell rings for the others at most this oft
  * walls and fences, and the village (the same as the page's collision), and the floors of the house
  * and the bungalow (indoors).
  */
-const SOLIDS = makeSolids([
+const SOLID_PRISMS = [
   ...HOUSE.prisms, ...(HOUSE.surroundings?.prisms ?? []), ...cafePrisms(churchPrisms(VILLAGE.prisms ?? [], CHURCH), CAFE),
   ...Object.values(houseData('homestreet.json').clusters).flatMap((c) => c.blocks ?? []),
-], (x, z) => TERRAIN.height(x, z));
+];
+const SOLIDS = makeSolids(SOLID_PRISMS, (x, z) => TERRAIN.height(x, z));
+/** The same blocks' walls, for whether a page's claimed hit could have been seen (server/hitCheck.mjs). */
+const SIGHT = makeSight(SOLID_PRISMS, (x, z) => TERRAIN.height(x, z));
 const INDOORS = makeIndoors([...HOUSE.prisms, ...(HOUSE.surroundings?.prisms ?? [])], HOUSE.rooms.map((r) => r.name));
 /**
  * The Zombies game (server/zombies.mjs): what the zombies walk round and on (the house's blocks first,
@@ -481,6 +485,11 @@ export class Game {
   /** Jumping out of a moving car: the tumble and the car rolling on (server/carBail.mjs), made on first use. */
   get carBail() {
     return (this._carBail ??= new CarBail(this, { solids: SOLIDS, map: BOUNDS.map, carSpec, mono, ground: (x, z) => HOUSE.ground + TERRAIN.height(x, z) }));
+  }
+
+  /** Whether a page's claimed hit could be true: walls, aim, reach (server/hitCheck.mjs), made on first use. */
+  get hitCheck() {
+    return (this._hitCheck ??= new HitCheck({ sight: SIGHT, maxRange: MAX_HIT_RANGE, count: (on, result) => metrics.hit(on, result) }));
   }
 
   /** Cars and helicopters taking damage in a team match (server/vehicleDamage.mjs), made on first use. */
@@ -1242,6 +1251,7 @@ export class Game {
       // The pilot's machine: never under the server's floor, never with its cabin in a code-locked home (whoever flies).
       if (flyer) this.helis.pose(heli, prev, next);
       player.state = next;
+      note(player, now); // where they were and looked, for the hits claimed on and by them (server/hitCheck.mjs)
       if (driving) this.carSeats.carry(car, prev, next, now); // never into a home the passenger may not enter; the passenger goes along
       // The routes and the gnomes (server/goals.mjs), from this step as the server has it, and the way of moving by its own lists.
       const free = player.alive && !next.flying && !drop && !heli && !this.modes.active && !this.lan?.holds(player); // nor from a helicopter's seat
@@ -1265,6 +1275,7 @@ export class Game {
         this.bikeAt[bike.id] = player.stamp;
       }
       if (player.state.armed !== wasArmed) this.armedScores(now); // at most SCORES_MS apart, the last flip always told
+      if (player.heldHits?.length) this.hitsHeld(name, player, now, true); // claims waiting for this state (server/hitCheck.mjs)
     } else if (m.t === 'rally') {
       const state = player.state;
       if (!player.alive || !state?.armed || now - (player.lastRally ?? 0) < 3000) return;
@@ -1349,7 +1360,7 @@ export class Game {
       this.modes.zombies?.panes(this.broken);
     } else if (m.t === 'shot') {
       // Every page plays each shot (a gunshot, smoke): only from someone who can fire, at most at the
-      // weapon's rate (70% of its delay, as for hits). A page could otherwise send forty a second.
+      // weapon's rate (70% of its delay). A page could otherwise send forty a second.
       if (this.fightCalm(player)) return; // the school grounds (shared/zones.mjs), open in a team match
       const w = player.weapons.has(m.w) ? m.w : 'pistol';
       if (!player.alive || !player.state?.armed || this.inCar(name) || now < (player.nextShot || 0)) return;
@@ -1568,7 +1579,7 @@ export class Game {
       this.boom(name, player, m, now);
     } else if (m.t === 'hit' && typeof m.target === 'string' && Object.hasOwn(WEAPONS, m.w)) {
       const count = (v) => (Number.isInteger(v) && v >= 0 ? v : 0);
-      this.hit(name, player, m.target, m.w, count(m.body), count(m.head), now);
+      this.hit(name, player, m.target, m.w, count(m.body), count(m.head), now, { at: now }); // a page's claim (server/hitCheck.mjs)
     } else if (m.t === 'vhit') {
       this.vehicleDamage.hit(name, player, m, now); // a shot met a car or a helicopter (server/vehicleDamage.mjs checks it all)
     } else if (m.t === 'mode' && this.room && (m.kind === 'zombies' || m.kind === 'free')) {
@@ -2614,8 +2625,11 @@ export class Game {
    * A shooter's browser says one shot of weapon `w` hit `targetName` with
    * `body` and `head` bullets (the shotgun fires 8 pellets). Apply it if it
    * is plausible: a weapon they carry, its fire rate, its pellet count, range.
+   * `claim`: a page's word ({ at: when it came, held: judged again after the shooter's next state }), also weighed
+   * against the walls, their aim and the gun's reach (server/hitCheck.mjs); null for the server's own shooters (the
+   * guards, the officers), who aim by the server's sight already.
    */
-  hit(name, shooter, targetName, w, body, head, now) {
+  hit(name, shooter, targetName, w, body, head, now, claim = null) {
     const spec = WEAPONS[w];
     const target = this.players.get(targetName);
     if (spec.rocket || spec.lob) return; // rockets and the launcher's grenades hurt through their blast (see rocket, boom)
@@ -2625,14 +2639,38 @@ export class Game {
     if (shielded(this, targetName) || this.inCar(name)) return; // in a car or helicopter out of reach (its car takes it, server/carHits.mjs); no shooting from a seat or saddle
     if (body + head < 1 || body + head > spec.pellets) return;
     if (!shooter.alive || !target.alive || !shooter.state?.armed || !target.state?.armed) return;
-    if (now < target.protectedUntil || now < shooter.nextHit) return; // one clock for all weapons
+    if (now < target.protectedUntil) return;
+    // One clock for all weapons, on players and vehicles (server/hitCheck.mjs fireClock): a held claim's shot is on it already.
+    if (!claim?.held && !fireClock(shooter, 'nextHit', spec, w, body + head, now, false)) return void (claim && metrics.hit('player', 'rate'));
     const a = shooter.state;
     const b = target.state;
-    if (Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z) > MAX_HIT_RANGE) return;
+    if (!claim && Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z) > MAX_HIT_RANGE) return; // a page's claim: its reach and the lag in hitCheck
     if (this.fightCalm(shooter) || this.fightCalm(target)) return; // nobody shoots on the school grounds, in or out (but in a team match)
-    shooter.nextHit = now + spec.delay * 700; // 70% of the fire delay, for network jitter
+    if (claim) {
+      const v = this.hitCheck.player(shooter, target, w, spec, head > 0, claim.at, now, !claim.held);
+      if (v === WAIT) { // judged again at the shooter's next state (hitsHeld), the shot on the clock now
+        if (this.hitCheck.hold(shooter, { target: targetName, w, body, head, at: claim.at })) fireClock(shooter, 'nextHit', spec, w, body + head, now);
+        return;
+      }
+      if (!v.ok) return void metrics.hit('player', v.why);
+      const onBody = head > 0 && !v.head; // the head not in sight or not aimed at: the pellets on the body
+      if (onBody) [body, head] = [body + head, 0];
+      metrics.hit('player', onBody ? 'body' : 'ok');
+    }
+    if (!claim?.held) fireClock(shooter, 'nextHit', spec, w, body + head, now);
     shooter.protectedUntil = 0; // shooting ends your own spawn protection
     this.damage(name, shooter, targetName, target, body * spec.body + head * spec.head, head > 0, w, now);
+  }
+
+  /**
+   * `name`'s (`p`) claimed hits held for their next state (Game.hit, server/hitCheck.mjs WAIT), judged once more now: all
+   * of them after a state (`all`), else those that waited HOLD_MS (a page gone quiet). Refused if still unproven.
+   */
+  hitsHeld(name, p, now, all) {
+    for (const c of this.hitCheck.due(p, now, all)) {
+      if (!Object.hasOwn(WEAPONS, c.w)) continue;
+      this.hit(name, p, c.target, c.w, c.body, c.head, now, { at: c.at, held: true });
+    }
   }
 
   /**
@@ -3262,6 +3300,10 @@ export class Game {
     }));
     if (this.scoresDue && now - this.scoresAt >= SCORES_MS) safely('tick.scores', () => this.armedScores(now)); // a flip held back (armedScores)
     if (this.roundOver && now >= this.roundOver.until) safely('tick.round', () => this.freshRound(), () => this.endBreak(), now, this); // stuck (server/guard.mjs): the break ends anyway
+    for (const [name, p] of this.players) safely('tick.trail', () => {
+      if (p.state && now - notedAt(p) >= TICK_MS) note(p, now); // the guards, the officers, a seat's rider: moved by the server
+      if (p.heldHits?.length) this.hitsHeld(name, p, now, false);
+    });
     for (const [name, p] of this.players) safely('tick.respawn', () => {
       if (!p.alive && !this.roundOver && now >= p.respawnAt) {
         // After a death: by parachute onto open ground. In a room (Zombies only) at its place, on the ground.

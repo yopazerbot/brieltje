@@ -3,6 +3,8 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { Game } from './game.mjs';
 import { STAGE, VEHICLE } from './vehicleDamage.mjs';
+import { aimFor, openSight } from './testAim.mjs';
+import { BURST_MS, RATE } from './hitCheck.mjs';
 
 // A car is no hiding place in free play (server/carHits.mjs): a car with someone in it the attacker could hit takes the
 // shots and blasts, its riders never; it smokes, burns and explodes, those in it killed, the kill the last attacker's;
@@ -17,6 +19,7 @@ function setup() {
   Date.now = () => clock;
   const game = new Game({ session: () => null, store: { addStats: async () => {}, setMeta: async () => {} }, log: () => {} }, []);
   for (const t of game.timers) clearInterval(t);
+  openSight(game); // players placed at will on the house's blocks (the walls' own checks: hitCheck.test.mjs)
   const told = [];
   const sent = new Map();
   game.broadcast = (m, except) => told.push(structuredClone({ ...m, except }));
@@ -38,6 +41,7 @@ function setup() {
     p.window = clock;
     p.msgs = p.states = p.others = 0;
     p.nextCar = 0;
+    aimFor(game, p, m); // an honest page looks at whom it shoots (server/hitCheck.mjs)
     game.handle(name, p, JSON.stringify(m));
   };
   const at = (ms) => (clock += ms);
@@ -188,8 +192,9 @@ test('the attack: forged hits on a car are refused (hit and kill forgery)', () =
   Object.assign(ann.state, { z: s.car.z + 15 });
   s.at(200);
   s.vhit('ann', ann, { damage: 9999, hp: 0 });
-  s.vhit('ann', ann); // the same instant: the one clock of all hits
   assert.equal(s.hp(), CAR_HP - WEAPONS.rifle.body, 'one honest hit, the gun\'s own number');
+  for (let i = 0; i < 20; i++) s.vhit('ann', ann); // the same instant: the one clock of all hits, a short burst at most
+  assert.equal(s.hp(), CAR_HP - (1 + Math.floor(BURST_MS / (WEAPONS.rifle.delay * 1000 * RATE))) * WEAPONS.rifle.body, 'no more than the gun\'s burst');
   s.send('ann', ann, { t: 'kill', victim: 'dan' });
   s.send('ann', ann, { t: 'vdmg', k: 'car', id: 'tesla', hp: 0, st: STAGE.wreck });
   assert.notEqual(s.stage(), STAGE.wreck, 'no page says a car broke or someone died');

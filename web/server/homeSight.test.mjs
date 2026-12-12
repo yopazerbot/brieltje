@@ -7,6 +7,7 @@ import { makeTerrain } from '../shared/terrain.mjs';
 import { KICK, PITCHES } from '../shared/ball.mjs';
 import { Loot, LOOT } from '../shared/loot.mjs';
 import { PROTO } from '../shared/wire.mjs';
+import { aimFor, openSight } from './testAim.mjs';
 
 // A player inside a code-locked home is out of sight for everyone without that home's right (server/homeGate.mjs
 // hides): not in their ticks, not in their welcome's vehicles, not in a shot, throw, blast, rally or kill they are told
@@ -29,6 +30,7 @@ function spots(h) {
 
 function setup() {
   const game = new Game({ session: () => null, sessions: { has: () => true }, store: { addStats: async () => {} } }, []);
+  openSight(game); // players placed at will on the house's blocks (the walls' own checks: hitCheck.test.mjs)
   const grants = new Set(); // `${key}|${home}`
   game.homes = { granted: (key, id) => grants.has(`${key}|${id}`) };
   game.stats = () => {};
@@ -117,6 +119,7 @@ for (const h of HOMES) {
     game.modes.friends = () => false;
     const hit = (from, name, target) => {
       from.nextHit = 0;
+      aimFor(game, from, { t: 'hit', target }); // an honest page looks at whom it shoots (server/hitCheck.mjs)
       game.handle(name, from, JSON.stringify({ t: 'hit', target, w: 'rifle', body: 1, head: 0 }));
     };
     hit(other, 'other', 'owner');

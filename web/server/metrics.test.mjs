@@ -9,13 +9,13 @@ import { Agent, request } from 'node:http';
 import { Game } from './game.mjs';
 import { Rooms } from './rooms.mjs';
 import { LinkQuality } from './linkQuality.mjs';
-import { CLOSES, CONTENT_TYPE, GC_KINDS, KINDS, MESSAGE_TYPES, Metrics, metricsAddress, metricsServer, PHASES, PLACES, startMetrics, STATUS, VEHICLES } from './metrics.mjs';
+import { CLOSES, CONTENT_TYPE, GC_KINDS, HIT_ON, HIT_RESULTS, KINDS, MESSAGE_TYPES, Metrics, metricsAddress, metricsServer, PHASES, PLACES, startMetrics, STATUS, VEHICLES } from './metrics.mjs';
 
 const BUCKETS = ['0.001', '0.002', '0.005', '0.01', '0.02', '0.03', '0.04', '0.05', '0.075', '0.1', '0.25', '+Inf'];
 /** Every label a sample may carry, and the values it may take. */
 const ALLOWED = {
   type: [...MESSAGE_TYPES, 'other'], place: PLACES, kind: [...KINDS, ...VEHICLES, ...GC_KINDS], phase: PHASES, why: CLOSES,
-  code: STATUS, stat: ['mean', 'p99', 'max', 'median', 'p95'], over: ['30ms', '50ms'], le: BUCKETS,
+  code: STATUS, stat: ['mean', 'p99', 'max', 'median', 'p95'], over: ['30ms', '50ms'], le: BUCKETS, on: HIT_ON, result: HIT_RESULTS,
 };
 const NAME = /^[a-zA-Z_:][a-zA-Z0-9_:]*$/;
 

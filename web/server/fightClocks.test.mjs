@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Game } from './game.mjs';
+import { aimFor } from './testAim.mjs';
 
 // What holds a fight on after it should have ended (game.mjs inPlayerFight, respawn, gather): a grenade thrown before a
 // death, a strongman's hit at the Zombies start, and a grenade thrown at zombies.
@@ -29,6 +30,7 @@ function setup() {
   const send = (p, m) => {
     p.window = clock;
     p.msgs = p.states = p.others = 0;
+    aimFor(game, p, m); // an honest page looks at whom it shoots (server/hitCheck.mjs)
     game.handle(p.ws.name, p, JSON.stringify(m));
   };
   const state = (p, armed) => {

@@ -13,6 +13,7 @@ import { priceOf } from '../shared/stall.mjs';
 import { BIG, makeNav, ZOMBIE } from '../shared/zombies.mjs';
 import { Game } from './game.mjs';
 import { ZombieGame } from './zombies.mjs';
+import { aimFor, openSight } from './testAim.mjs';
 
 const read = (f) => JSON.parse(readFileSync(new URL(f, import.meta.url), 'utf8'));
 const LASER = read('../shared/weapons.json').laser;
@@ -34,6 +35,7 @@ function setup() {
   const game = new Game({ session: () => null, store: { addStats: async () => {}, setMeta: async () => {} }, log: () => {} }, []);
   games.push(game);
   for (const t of game.timers) clearInterval(t);
+  openSight(game); // players placed at will on the house's blocks (the walls' own checks: hitCheck.test.mjs)
   game.gate.insideOf = () => null; // out in the open: this is about the gun, not the homes (server/homeGate.mjs)
   const shown = [];
   game.broadcast = () => {};
@@ -55,6 +57,7 @@ function setup() {
     const p = game.players.get(name);
     p.window = clock;
     p.msgs = p.states = p.others = 0;
+    aimFor(game, p, m); // an honest page looks at whom it shoots (server/hitCheck.mjs)
     game.handle(name, p, JSON.stringify(m));
   };
   const at = (ms) => (clock += ms);

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Game } from './game.mjs';
+import { aimFor } from './testAim.mjs';
 
 // Out of a fight and into a seat (game.mjs fightRefused): within 10 s of being hit or of hitting someone, no getting into
 // a car (at the wheel or beside it) or onto a bike, where no shot reaches you. Before, a driver got out, hit someone
@@ -33,6 +34,7 @@ function setup() {
     p.window = clock;
     p.msgs = p.states = p.others = 0;
     p.nextCar = 0;
+    aimFor(game, p, m); // an honest page looks at whom it shoots (server/hitCheck.mjs)
     game.handle(p.ws.name, p, JSON.stringify(m));
   };
   const hit = (from, to) => {

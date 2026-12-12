@@ -13,6 +13,7 @@ import { BIG, breakAfter, makeNav, RUNNER } from '../shared/zombies.mjs';
 import { Game } from './game.mjs';
 import { Rooms } from './rooms.mjs';
 import { ZombieGame } from './zombies.mjs';
+import { aimFor, openSight } from './testAim.mjs';
 
 const GRENADE = JSON.parse(readFileSync(new URL('../shared/grenade.json', import.meta.url), 'utf8'));
 const edge = makeBounds([[-40, -40], [40, -40], [40, 40], [-40, 40]]);
@@ -30,6 +31,7 @@ function player(x) {
 /** A real game server with a Zombies game on an open field, in the break: players `a` and `b` side by side. */
 function fixture() {
   const game = new Game({ session: () => null }, []);
+  openSight(game); // players placed at will on the house's blocks (the walls' own checks: hitCheck.test.mjs)
   const all = [];
   game.broadcast = (m) => all.push(m);
   game.send = (ws, m) => ws?.push(m);
@@ -50,6 +52,7 @@ function fixture() {
   const say = (name, m, keep = false) => {
     const p = game.players.get(name);
     if (!keep) p.nextBuy = p.nextZombie = 0;
+    aimFor(game, p, m); // an honest page looks at whom it shoots (server/hitCheck.mjs)
     game.handle(name, p, JSON.stringify(m));
   };
   const of = (p, t) => p.ws.filter((m) => m.t === t);

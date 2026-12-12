@@ -5,7 +5,8 @@
 // on it and every swipe it lands. A page only says "my shot hit zombie 12" (zhit), and that is
 // checked the way a hit on a strongman is (game.mjs clownhit): a weapon the player carries and
 // holds, its fire rate, alive, armed, not on the school grounds, and here also a zombie that is up,
-// within MAX_RANGE, and no more pellets than the gun fires. Blasts are set off on the server (a
+// within MAX_RANGE and the gun's reach, in the shooter's sight (no wall between: server/hitCheck.mjs), at the
+// gun's pace (its clock), and no more pellets than the gun fires. Blasts are set off on the server (a
 // rocket) or checked there (a grenade), and hurt zombies through Horde.blast.
 //
 // At home the house and the bungalow are open as at any time together (in Smetlede every building is
@@ -39,6 +40,7 @@
 // the database's meta table, as the rules are) show for DONE_MS.
 
 import { BIG, bigOf, Horde } from '../shared/zombies.mjs';
+import { fireClock } from './hitCheck.mjs';
 import { Loot, LOOT } from '../shared/loot.mjs';
 import { sold, Stall } from '../shared/stall.mjs';
 import { zombieEntry } from '../shared/wire.mjs';
@@ -635,7 +637,9 @@ export class ZombieGame {
     const pierce = spec?.pierce ?? 1;
     if (!spec || spec.rocket || spec.lob || !Array.isArray(m.hits) || !m.hits.length || m.hits.length > (pierce > 1 ? pierce : MAX_HITS)) return;
     if (!p.alive || !p.state?.armed || !p.weapons.has(w) || p.state.w !== w || g.inCar(name) || g.calm(p)) return;
-    if (this.horde.phase === 'over' || now < (p.nextZombie || 0)) return;
+    if (this.horde.phase === 'over') return;
+    // The gun's pace, one clock for the zombies (server/hitCheck.mjs fireClock): a short burst for network jitter.
+    if (!fireClock(p, 'nextZombie', spec, w, 1, now, false)) return void g.hitCheck?.count('zombie', 'rate');
     const seen = new Set();
     let pellets = 0;
     const hits = [];
@@ -653,9 +657,16 @@ export class ZombieGame {
       if (g.gate.hidesAt(z.x, z.z, z.y ?? 0, p)) continue; // inside a home this player may not see into (server/homeGate.mjs)
       const d = Math.hypot(z.x - p.state.x, z.z - p.state.z);
       if (d > MAX_RANGE) continue;
+      // The gun's reach and the walls between (server/hitCheck.mjs): a zombie out of the shooter's sight is not hit.
+      const why = g.hitCheck?.zombie(p, z, w, spec, now, z.kind === BIG);
+      if (why) {
+        g.hitCheck.count('zombie', why);
+        continue;
+      }
       hits.push({ id, amount: body * spec.body + head * spec.head, z, d, legs });
     }
     if (pellets > spec.pellets * (pierce > 1 ? m.hits.length : 1)) return;
+    hits.forEach(() => g.hitCheck?.count('zombie', 'ok'));
     if (pierce > 1 && hits.length > 1) {
       // The nearer first; the other must be behind it on the shot's line.
       hits.sort((a, b) => a.d - b.d);
@@ -667,7 +678,7 @@ export class ZombieGame {
       const size = (a.z.kind === BIG ? 0.8 : 0.35) + (b.z.kind === BIG ? 0.8 : 0.35);
       if (!(along > a.d && off <= size + LINE_SLACK && Math.abs(b.z.y - a.z.y) < 2.5)) hits.length = 1;
     }
-    p.nextZombie = now + spec.delay * 700; // 70% of the fire delay, for network jitter (as for hits on players)
+    fireClock(p, 'nextZombie', spec, w, Math.min(pellets, spec.pellets), now);
     p.protectedUntil = 0; // shooting ends your own spawn protection
     let downs = 0;
     for (const h of hits) {

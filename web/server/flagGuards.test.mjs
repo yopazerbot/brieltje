@@ -8,6 +8,7 @@ import { fieldOf } from '../shared/flagFields.mjs';
 import { noShoot } from '../shared/zones.mjs';
 import { homeAt } from '../shared/homes.mjs';
 import { PORTALS } from '../shared/portals.mjs';
+import { aimFor } from './testAim.mjs';
 
 // Steal the flag's guards (server/flagGuards.mjs), a test tool the host sets per team: they walk a round near their
 // own stand, shoot opponents they see with the rifle through the server's own hit path, are tagged and come back like
@@ -35,6 +36,7 @@ function setup(field = 'compact') {
   const msg = (name, m) => {
     const p = game.players.get(name);
     Object.assign(p, { window: clock, msgs: 0, states: 0, others: 0 });
+    aimFor(game, p, m); // an honest page looks at whom it shoots (server/hitCheck.mjs)
     game.handle(name, p, JSON.stringify(m));
   };
   const guards = game.flagGuards;

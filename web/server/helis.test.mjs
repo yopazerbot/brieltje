@@ -8,6 +8,7 @@ import { makeTerrain } from '../shared/terrain.mjs';
 import { heliFields, readHeli } from '../shared/wire.mjs';
 import { Game, HELI_REFUSED } from './game.mjs';
 import { HELI_DOWN, HELI_SPEED, HELI_TILT, HELI_TURN, HELI_UP, IDLE_MS, IN_THE_WAY_MS, PILOTLESS_MS } from './helis.mjs';
+import { aimFor } from './testAim.mjs';
 
 // The helicopters in the shared house (server/helis.mjs): the server owns the machines and their four seats, holds
 // every pose a pilot's page reports to the flight model's caps, keeps every machine out of the code-locked homes,
@@ -56,6 +57,7 @@ function setup() {
   const send = (name, p, m) => {
     p.window = clock;
     p.msgs = p.states = p.others = 0;
+    aimFor(game, p, m); // an honest page looks at whom it shoots (server/hitCheck.mjs)
     game.handle(name, p, JSON.stringify(m));
   };
   /** A `heli` message, with the 300 ms gate let go. */

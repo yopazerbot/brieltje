@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Game } from './game.mjs';
 import { PORTALS } from '../shared/portals.mjs';
+import { aimFor } from './testAim.mjs';
 
 // Portals switched off during a fight (Yoshi, 16 Nov 2026: "poorten tijdens gevecht uitschakelen"). A trip from the chat
 // already waited for the fight's 10 s (inFight); a portal walked onto did not, so a player who was hit stepped onto a pad
@@ -39,6 +40,7 @@ function setup() {
     p.window = clock;
     p.msgs = p.states = p.others = 0;
     p.nextTravelAsk = 0;
+    aimFor(game, p, m); // an honest page looks at whom it shoots (server/hitCheck.mjs)
     game.handle(p.ws.name, p, JSON.stringify(m));
   };
   const hit = (from, to) => {

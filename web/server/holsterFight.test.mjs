@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Game } from './game.mjs';
+import { aimFor, openSight } from './testAim.mjs';
 
 // Holstering out of a fight (game.mjs state, inFight): an unarmed player (Explore) can't be hit, a rule kept for honest
 // play. But the switch was the page's word, at once: A hit B, sent one state with armed false, B's hit on A was dropped,
@@ -13,6 +14,7 @@ function setup() {
   Date.now = () => clock;
   const game = new Game({ session: () => null, store: { addStats: async () => {}, setMeta: async () => {} }, log: () => {} }, []);
   for (const t of game.timers) clearInterval(t);
+  openSight(game); // a respawn puts them anywhere, a wall between them at times (the walls' own checks: hitCheck.test.mjs)
   const sent = new Map();
   const told = [];
   game.broadcast = (m) => told.push(structuredClone(m));
@@ -34,6 +36,7 @@ function setup() {
   const send = (p, m) => {
     p.window = clock;
     p.msgs = p.states = p.others = 0;
+    aimFor(game, p, m); // an honest page looks at whom it shoots (server/hitCheck.mjs)
     game.handle(p.ws.name, p, JSON.stringify(m));
   };
   /** A state where the server has them, armed or not (as a page sends it, 50 ms on). */
