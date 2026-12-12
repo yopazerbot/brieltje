@@ -113,8 +113,8 @@ test("the host's reset clears the evening and writes the cleared one at once; no
   const h = a.h;
   assert.deepEqual([Object.keys(h.scores), h.history, h.awards, h.hosted, [...h.admitted], [...h.muted], h.locked],
     [[], [], [], false, [], [], false], 'everything of the evening cleared');
-  assert.deepEqual(Object.keys(h.teams), [], 'the teams too: of everyone not here now');
-  assert.equal(h.teamCount, 2, "the host's own settings stay: the number of teams");
+  assert.deepEqual(Object.keys(h.teams), [], 'the teams too');
+  assert.equal(h.teamCount, 0, 'and their number: no teams until the host or a team game sets them again');
   assert.equal(h.programme.length, 1, 'the programme');
   assert.equal(h.chatOff, true, 'and the chat switch');
   // A restart now starts clean.

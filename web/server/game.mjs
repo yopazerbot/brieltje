@@ -593,6 +593,7 @@ export class Game {
         }
         this.host?.sweepLock(this.auth.sessions); // a guest whose session ended is off the locked doors' list (server/host.mjs)
         this.host?.endCalm(); // 8 hours after the host's last game, free play is no longer calm (server/host.mjs)
+        this.host?.forgetTeams(); // outside a hosted evening, the team of one gone for 30 s goes (server/host.mjs left)
       }), 1000).unref(),
     ];
   }
@@ -861,6 +862,7 @@ export class Game {
       this.releaseBike(name);
     });
     safely('leave.modes', () => this.modes.leave(name, player));
+    safely('leave.host', () => this.lan?.left?.(name)); // outside a hosted evening their team goes (server/host.mjs left)
     safely('leave.tell', () => {
       this.broadcast({ t: 'leave', name });
       this.broadcast({ t: 'scores', list: this.scoreList() });

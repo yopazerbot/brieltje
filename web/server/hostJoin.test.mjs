@@ -162,3 +162,34 @@ test("8 hours after the host's last game free play is no longer calm; the scoreb
   h.nextIndex = 0;
   assert.equal(h.calm(), true);
 });
+
+test("outside a hosted evening a player's team goes 30 s after they leave; during one it stays; pages only see who plays", () => {
+  const s = setup();
+  for (const n of ['ann', 'bob', 'cid']) s.join(n);
+  const h = s.game.host;
+  h.act('admin', { op: 'teams', count: 2 });
+  const t = Date.now();
+  s.leave('bob');
+  h.forgetTeams(t + 29_000);
+  assert.ok('bob' in h.teams, 'not yet: a move into a room is a leave and a join');
+  const told = s.all.length;
+  h.forgetTeams(t + 31_000);
+  assert.ok(!('bob' in h.teams), 'gone: the teams hold only who plays');
+  assert.ok(!('bob' in s.all.slice(told).find((m) => m.t === 'eveningteams').teams), 'the pages told');
+  // Back within 30 s: the same team.
+  const team = h.teams.cid;
+  s.leave('cid');
+  s.join('cid');
+  h.forgetTeams(t + 120_000);
+  assert.equal(h.teams.cid, team);
+  // During a hosted evening the teams are kept until "Start a new evening".
+  h.hosted = true;
+  s.leave('ann');
+  h.forgetTeams(t + 999_000);
+  assert.ok('ann' in h.teams, 'kept');
+  assert.ok(!('ann' in h.teamsMsg().teams), 'but never sent to the pages while ann is away');
+  // A team game dealt outside a hosted evening (adopt), and "Start a new evening": no teams, no number.
+  h.act('admin', { op: 'reset' });
+  assert.equal(h.teamCount, 0);
+  assert.deepEqual(Object.keys(h.teams), []);
+});

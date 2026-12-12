@@ -11,9 +11,10 @@
 // evening is written at once. Taken back, each list holds at most NAMES names, the
 // newest: a bound against abuse, far above any real evening.
 //
-// What is kept: the scoreboard (the names of those who finished a game or a round of free play, their points, wins and
-// games played, the games' winners and awards), the teams, the mutes, the door lock and its own list, the programme. Not
-// who merely joined. No address, no session, nothing a page sent but its name. A freeze and a countdown are not kept: after a
+// What is kept: the scoreboard (the names of those who finished a game or fought in a won round of free play, their
+// points, wins and games played, the games' winners and awards), the teams (outside a hosted evening only of those playing
+// now: host.mjs left; during one, everyone dealt until "Start a new evening"), the mutes, the door lock and its own list,
+// the programme. Not who merely joined. No address, no session, nothing a page sent but its name. A freeze and a countdown are not kept: after a
 // restart nobody stands frozen and nothing starts by itself.
 
 import { EVENING_TEAMS } from './host.mjs';

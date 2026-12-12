@@ -53,6 +53,8 @@ export const GATHER_MS = 3_000;
 const KNOCK_MS = 30_000; // someone who tried to come in this recently is on the host's list
 /** The host's last game this long ago, free play is no longer calm (endCalm): the evening is over */
 export const CALM_MS = 8 * 3600_000;
+/** Gone this long (ms) outside a hosted evening, a player's team entry goes (left): longer than a move between rooms */
+const LEFT_MS = 30_000;
 const BRING_MS = 15_000; // brought out of a room: put by the host if their page is back in the open world within this
 const EVENING_KICK_MS = 12 * 3600_000;
 const PLACES = new Set(ARENAS.map((a) => a.id));
@@ -91,6 +93,7 @@ export class Host {
     // by someone else afterwards. An account's name is its owner's alone.
     this.lockGuests = new Set();
     this.knocking = new Map(); // name -> { at, role }: tried to come in while locked
+    this.leaving = new Map(); // name -> when they left: their team entry goes LEFT_MS on, outside a hosted evening (left)
     this.frozen = null; // { text } while everyone is frozen
     this.muted = new Set();
     this.chatOff = false;
@@ -149,7 +152,10 @@ export class Host {
     return true;
   }
 
-  /** Someone came in (game.mjs join): on a team if there are teams, frozen if all are. Their name is not noted otherwise. */
+  /**
+   * Someone came in (game.mjs join): on a team if there are teams, frozen if all are. Their name is not noted otherwise.
+   * Outside a hosted evening their team goes again when they leave (left), so the teams never hold the day's visitors.
+   */
   joined(name, player) {
     this.knocking.delete(name);
     const fresh = this.teamCount && !(name in this.teams) && player.role !== 'admin';
@@ -163,6 +169,29 @@ export class Host {
     const fetched = this.bringing.get(name);
     this.bringing.delete(name);
     if (fetched && Date.now() < fetched.until) setImmediate(guard('host.fetch', () => this.game.players.get(name) === player && this.game.bring(fetched.by, name)));
+  }
+
+  /**
+   * Someone left (game.mjs leave, the open world or a room). Outside a hosted evening (`hosted` off) their team entry goes
+   * LEFT_MS later if they haven't come back anywhere (a move into a room or the duel is a leave and a join): the teams then
+   * hold only who plays. During one, the teams are kept until "Start a new evening".
+   */
+  left(name, now = Date.now()) {
+    if (name in this.teams) this.leaving.set(name, now);
+  }
+
+  /** Every second (game.mjs 'sessions'): the teams of those gone for LEFT_MS, outside a hosted evening (left). */
+  forgetTeams(now = Date.now()) {
+    if (!this.leaving.size) return;
+    let gone = false;
+    for (const [n, at] of this.leaving) {
+      if (now - at < LEFT_MS) continue;
+      this.leaving.delete(n);
+      if (this.hosted || this.where(n) || !(n in this.teams)) continue;
+      delete this.teams[n];
+      gone = true;
+    }
+    if (gone && this.teamCount) this.tellTeams();
   }
 
   /** Nobody but the host moves or fights while frozen (the server keeps them where they stood). */
@@ -574,10 +603,14 @@ export class Host {
         this.hosted = false; // a new evening: calm again once the host starts a game (or while the programme has one to come)
         this.hostedAt = 0;
         // And everything tonight's names were kept for (Yoshi, 12 Dec 2026: "new evening" clears it all): who was let in,
-        // the mutes, the door lock, the teams of everyone not here now (those here keep theirs: a game being played keeps
-        // its sides). The programme, the number of teams and the chat switch stay: the host's own settings. The lock's own
-        // list goes (the doors open below); a lock after the reset takes who plays then (shut).
-        for (const n of Object.keys(this.teams)) if (!this.where(n)) delete this.teams[n];
+        // the mutes, the door lock, the teams and their number (no teams until the host or a team game sets them again; a
+        // game being played keeps its own sides). The programme and the chat switch stay: the host's own settings (the
+        // programme never sets the number of teams). The lock's own list goes (the doors open below); a lock after the
+        // reset takes who plays then (shut).
+        const hadTeams = this.teamCount > 0 || Object.keys(this.teams).length > 0;
+        this.teamCount = 0;
+        this.teams = table();
+        if (hadTeams) this.tellTeams();
         this.clearLock(); // the doors open below: the lock's list goes with it
         // The muted told they may chat again, as on the host's own unmute.
         for (const n of this.muted) {
@@ -857,7 +890,9 @@ export class Host {
     this.game.broadcast(this.teamsMsg());
   }
 
+  /** Tonight's teams for the pages: only those playing now, anywhere (never a name that left). */
   teamsMsg() {
-    return { t: 'eveningteams', count: this.teamCount, teams: Object.fromEntries(Object.entries(this.teams).map(([n, i]) => [n, EVENING_TEAMS[i].id])) };
+    const here = new Set((this.game.hub?.games() ?? [this.game]).flatMap((x) => [...x.players.keys()]));
+    return { t: 'eveningteams', count: this.teamCount, teams: Object.fromEntries(Object.entries(this.teams).filter(([n]) => here.has(n)).map(([n, i]) => [n, EVENING_TEAMS[i].id])) };
   }
 }
