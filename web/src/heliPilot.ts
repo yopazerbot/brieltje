@@ -14,7 +14,10 @@ import { Heli, type Crown, type HeliView } from './world/heli';
 import { groundPads, PADS, testDeck } from './world/heliPads';
 
 const _dir = new THREE.Vector3();
-/** ms: the server lets one helicopter, car, horse or bike message through every 300 ms (server/game.mjs); a margin over it */
+/**
+ * ms: the server lets one helicopter message through every 300 ms, on the same clock as getting into a car or onto a
+ * horse or bike (server/game.mjs; getting out of a car or off a horse or bike never waits); a margin over it
+ */
 const GATE_MS = 350;
 /** ms: the longest no state goes out after an ask (hush), whatever the answer */
 const HUSH_MS = 1500;
@@ -79,7 +82,7 @@ export class HeliPilot {
   /** When you last asked the server for a seat in each machine (performance.now() ms): its word starts the boarding */
   private asked = new Map<string, number>();
   private outSent = 0;
-  /** When the page last sent `in`, `fly` or `out` (the server lets one through every 300 ms, shared with the cars: GATE_MS) */
+  /** When the page last sent `in`, `fly` or `out` (the server lets one through every 300 ms, shared with getting in or on: GATE_MS) */
   private lastSent = -Infinity;
   private hushUntil = 0;
   private hushEnded = -Infinity;
