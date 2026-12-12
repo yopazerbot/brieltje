@@ -96,6 +96,8 @@ export class HeliPilot {
   private cam: THREE.Camera | null = null;
   /** Together: whether the admin's parachute rule is on (main.ts); off, the use key in the air asks no jump and the line says to land first */
   chuteRule: () => boolean = () => true;
+  /** Together: machine `id` is under fire or burning (main.ts asks vehicleWear): too low for the canopy, you may still drop out (leave). */
+  bailOk: (id: string) => boolean = () => false;
   /** s the passenger's line in the air still shows (the first time aloft in a session) */
   private airHint = 0;
   private shownAir = false;
@@ -390,6 +392,7 @@ export class HeliPilot {
     if (this.together && performance.now() - this.lastSent < GATE_MS) return false;
     if (this.together ? !m.atRest : !m.canLeave) {
       if (!m.s.ground && m.s.h >= DROP.jumpMin && (!this.together || this.chuteRule())) return this.together ? this.askJump() : this.jump(m);
+      if (this.together && this.bailOk(m.spec.id)) return this.dropOut(m); // under fire: out, and down as a fall (server/helis.mjs out)
       this.landHint = 2.5; // too low for the canopy: higher, or land (together with the parachute rule off: land first)
       return false;
     }
@@ -458,6 +461,21 @@ export class HeliPilot {
       this.cam.quaternion.copy(from.look);
     }
     this.jumper.start({ x, z, feet: y, yaw, side: j?.side ?? 1 }, v);
+  }
+
+  /**
+   * Together, out of a machine under fire too low for the canopy (or with the parachute rule off): the server is told
+   * `out` (always granted, any height: server/helis.mjs) and you drop from under its cabin as any fall (nobody is hurt by one).
+   */
+  private dropOut(m: Heli): boolean {
+    if (this.piloting) m.leave();
+    else m.release();
+    this.heli = null;
+    this.seat = null;
+    this.outSent = this.lastSent = performance.now();
+    this.send({ t: 'heli', op: 'out' });
+    this.placePlayer(m.s.x, m.s.z, m.s.y, m.s.yaw);
+    return true;
   }
 
   /**

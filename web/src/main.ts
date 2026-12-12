@@ -1082,6 +1082,7 @@ vehicleWear.ownTeam = (kind, id) => {
   return !!f && vehicleTeam(fieldOf(f.field), kind, id, !!f.swapped) === games.team;
 };
 vehicleWear.send = (msg) => net.send(msg);
+helis.bailOk = (id) => vehicleWear.hurt('heli', id); // under fire, too low for the canopy: out anyway, a fall
 vehicleWear.onHit = () => combat.hitMarker(false);
 let bikeWanted: string | null = null; // asked the server for this bike
 // What knocks the street's loose things about: the cars and bikes being ridden (yours and the others', as drawn), and you on foot.

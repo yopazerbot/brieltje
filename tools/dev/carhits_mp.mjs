@@ -1,8 +1,10 @@
 // A car is no hiding place in free play (server/carHits.mjs), two players on a throwaway game server, through a dev
 // server whose proxy points at it (API_PORT=<server port> npx vite --port <n>), in Action. Alice sits at the wheel of
 // the Model Y. Bob, on foot 10 m behind it, shoots at it with the rifle: each shot that meets the car is told the server
-// (`vhit`), never a hit on Alice herself; the car smokes, burns and explodes; Alice is killed, the kill Bob's (`wreck`),
-// and she is out of the seat; nobody gets into the wreck. Pictures of both pages on the way with --out.
+// (`vhit`), never a hit on Alice herself. First the helicopter on its pad with Alice at the stick: it smokes, burns and
+// explodes, Alice killed, the kill Bob's (`wreck`). Then Alice drives the Tesla along the street, Bob hits it, and she
+// jumps out at speed: a small tumble's damage from the server and the car rolls on without her. Then, back in, the
+// Tesla shot until it explodes with her inside. Pictures of both pages on the way with --out.
 //   node tools/dev/carhits_mp.mjs --url http://localhost:5461/ --ports 9725,9726 [--out <folder>]
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
@@ -27,7 +29,7 @@ async function player(port, name) {
     const send = WebSocket.prototype.send;
     WebSocket.prototype.send = function (data) {
       try { const m = JSON.parse(data); if (m.t !== 'state') window.__sent.push(m); } catch {}
-      if (!this.__kept) { this.__kept = true; this.addEventListener('message', (e) => { try { const m = JSON.parse(e.data); if (['vdmg', 'kill', 'blast', 'car', 'system'].includes(m.t)) window.__got.push(m); } catch {} }); }
+      if (!this.__kept) { this.__kept = true; this.addEventListener('message', (e) => { try { const m = JSON.parse(e.data); if (['vdmg', 'kill', 'blast', 'car', 'system', 'hurt'].includes(m.t)) window.__got.push(m); } catch {} }); }
       return send.call(this, data);
     };` });
   const url = new URL(o.url);
@@ -59,54 +61,139 @@ const shot = async (name) => {
   await bob.screenshot(join(o.out, `${name}_bob.png`));
 };
 
-try {
-  await alice.sleep(3000); // the start's spawn protection runs out
+const lower = (n) => String(n ?? '').toLowerCase(); // the server's names are lower case
+const getIn = async () => {
   for (let i = 0; i < 30 && !(await alice.evaluate('briel.askState().driving')); i++) {
     await alice.evaluate(`(() => { const c = briel.cars.find((c) => c.id === 'tesla'); const at = c.exitSpot(false); briel.player.place(at.x, at.z, c.y, 0, 0); setTimeout(() => briel.getIn(), 200); })()`, false);
     await alice.sleep(1500);
   }
-  ok('Alice sits at the wheel of the Model Y', await alice.evaluate('briel.askState().driving'));
-  // Bob 10 m behind it, looking at its middle, the rifle in hand.
-  await bob.evaluate(`(() => {
-    const c = briel.cars.find((c) => c.id === 'tesla'), fx = -Math.sin(c.yaw), fz = -Math.cos(c.yaw);
-    const x = c.x - fx * 10, z = c.z - fz * 10;
-    briel.player.place(x, z, briel.world.groundAt(x, z, c.y + 2, 0.3).y, Math.atan2(-(c.x - x), -(c.z - z)), -0.05);
-    briel.weapon.setEnabled(true);
-    briel.weapon.select('rifle');
-  })()`, false);
-  await bob.sleep(2500);
-  await shot('1_aimed');
-  await bob.evaluate('window.__sent.length = 0; window.__got.length = 0', false);
-  await alice.evaluate('window.__got.length = 0', false);
-  let shots = 0;
-  for (; shots < 120; shots++) {
-    if (!(await alice.evaluate('briel.askState().alive'))) break;
-    const left = await bob.evaluate("briel.weapon.ammo.rifle");
-    if (left <= 0) {
-      await bob.evaluate('briel.weapon.reload()', false);
-      await bob.sleep(2600);
-    }
-    // Held on the car's middle (it sits still), then one shot.
-    await bob.evaluate(`(() => {
-      const c = briel.cars.find((c) => c.id === 'tesla'), p = briel.player, eye = { x: p.x, y: p.feet + 1.6, z: p.z };
-      const dx = c.x - eye.x, dy = c.y + 0.8 - eye.y, dz = c.z - eye.z;
-      briel.teleport(p.x, p.z, p.feet, Math.atan2(-dx, -dz), Math.atan2(dy, Math.hypot(dx, dz)));
-      briel.fire();
-    })()`, false);
-    await bob.sleep(160);
-    if (shots === 12) await shot('2_smoking');
+  return alice.evaluate('briel.askState().driving');
+};
+/** Bob `back` m from (x, z) on the far side from where he looks, the rifle in hand. */
+const stand = (target, back) => bob.evaluate(`(() => {
+  const t = ${target};
+  const x = t.x + ${back}, z = t.z + 2;
+  briel.player.place(x, z, briel.world.groundAt(x, z, t.y + 2, 0.3).y, Math.atan2(-(t.x - x), -(t.z - z)), -0.05);
+  briel.weapon.setEnabled(true);
+  briel.weapon.select('rifle');
+})()`, false);
+/** Until Alice's page (the server's ticks) has Bob where his page has him: a long step is walked at running speed. */
+const settle = async () => {
+  for (let i = 0; i < 80; i++) {
+    const me = JSON.parse(JSON.stringify(await bob.evaluate('({ x: briel.player.x, z: briel.player.z })')));
+    const seen = JSON.parse(JSON.stringify(await alice.evaluate(`(() => { const k = [...briel.avatars.avatars.keys()].find((k) => k.toLowerCase() === '${B}'.toLowerCase()); const a = k && briel.avatars.avatars.get(k); return a?.latest ? { x: a.latest.x, z: a.latest.z } : null; })()`)));
+    if (seen && Math.hypot(seen.x - me.x, seen.z - me.z) < 1) return true;
+    await bob.sleep(500);
   }
+  return false;
+};
+/** One rifle shot of Bob's at the point `target` (a JS expression on his page), reloading when empty. */
+const fireAt = async (target) => {
+  if ((await bob.evaluate('briel.weapon.ammo.rifle')) <= 0) {
+    await bob.evaluate('briel.weapon.reload()', false);
+    await bob.sleep(2600);
+  }
+  await bob.evaluate(`(() => {
+    const t = ${target}, p = briel.player, eye = { x: p.x, y: p.feet + 1.6, z: p.z };
+    const dx = t.x - eye.x, dy = t.y - eye.y, dz = t.z - eye.z;
+    briel.teleport(p.x, p.z, p.feet, Math.atan2(-dx, -dz), Math.atan2(dy, Math.hypot(dx, dz)));
+    briel.fire();
+  })()`, false);
+  await bob.sleep(160);
+};
+const CAR = "(() => { const c = briel.cars.find((c) => c.id === 'tesla'); return { x: c.x, y: c.y + 0.8, z: c.z }; })()";
+const HELI = "(() => { const s = briel.helis.machines[0].s; return { x: s.x, y: s.y + 1.4, z: s.z }; })()";
+const reset = () => Promise.all([bob.evaluate('window.__sent.length = 0; window.__got.length = 0', false), alice.evaluate('window.__got.length = 0', false)]);
+const got = async () => JSON.parse(JSON.stringify(await alice.evaluate('window.__got')));
+const sentTypes = () => bob.evaluate("window.__sent.map((m) => m.t + ':' + (m.kind ?? ''))");
+const back = async () => { // Alice alive again after a death, and out of her start's protection
+  for (let i = 0; i < 40 && !(await alice.evaluate('briel.askState().alive')); i++) await alice.sleep(500);
+  await alice.sleep(3500);
+};
+
+try {
+  await alice.sleep(3000); // the start's spawn protection runs out
+
+  // 1. The helicopter on its pad, Alice at the stick: Bob's shots hit the machine, never her; it smokes, burns and
+  //    explodes, Alice killed, the kill Bob's.
+  const heliId = await alice.evaluate('briel.helis.machines[0].spec.id');
+  for (let i = 0; i < 8 && !(await alice.evaluate('briel.helis.aboard')); i++) {
+    await alice.evaluate(`(() => { const m = briel.helis.machines[0], at = m.exitSpot() ?? { x: m.s.x + 2, y: m.s.y, z: m.s.z }; briel.teleport(at.x, at.z, at.y + 0.3, 0, 0); setTimeout(() => briel.helis.ask(m), 400); })()`, false);
+    await alice.sleep(2000);
+  }
+  ok('Alice at the stick of the helicopter on its pad', await alice.evaluate('briel.helis.aboard'), heliId);
+  await stand(HELI, 14);
+  await settle();
+  await reset();
+  let n = 0;
+  for (; n < 80 && (await alice.evaluate('briel.askState().alive')); n++) await fireAt(HELI);
+  await bob.sleep(1500);
+  await shot('1_heli');
+  {
+    const g = await got();
+    const sent = await sentTypes();
+    const st = [...new Set(g.filter((m) => m.t === 'vdmg' && m.k === 'heli').map((m) => m.st))];
+    console.log(`  helicopter: ${n} shots; stages ${JSON.stringify(st)}`);
+    ok('helicopter: the shots are hits on the machine, never on Alice', sent.includes('vhit:heli') && !sent.some((t) => t.startsWith('hit:')));
+    ok('helicopter: it smokes, burns and explodes', st.includes(1) && st.includes(2) && st.includes(3), JSON.stringify(st));
+    const kill = g.find((m) => m.t === 'kill' && lower(m.victim) === lower(A));
+    ok('helicopter: Alice killed, the kill Bob\'s', lower(kill?.killer) === lower(B) && kill?.w === 'wreck', JSON.stringify(kill));
+  }
+  await back();
+
+  // 2. Alice drives the Tesla along the street in front of the house; Bob's shots hit it; she jumps out at speed:
+  //    a tumble that hurts a little, and the car rolls on without her.
+  ok('Alice at the wheel of the Model Y', await getIn());
+  await alice.evaluate(`(() => {
+    const car = briel.currentCar(), drive = car.drive;
+    window.__drive = { throttle: 0, brake: 0, steer: 0, handbrake: true };
+    car.drive = function (dt, input, others) { return drive.call(this, dt, window.__drive ? { ...input, ...window.__drive } : input, others); };
+    car.place(28, briel.world.groundAt(28, 17.7, 5, 0.3).y, 17.7, Math.PI / 2);
+  })()`, false);
+  await alice.sleep(2500);
+  await bob.evaluate('briel.player.place(10, 10, briel.player.feet, Math.PI * 0.85, -0.05); briel.weapon.setEnabled(true); briel.weapon.select("rifle")', false); // by the house, the street before him (tools/dev/drive_mp.mjs)
+  await settle();
+  await reset();
+  for (let i = 0; i < 4; i++) await fireAt(CAR);
+  await bob.sleep(400);
+  const hit = (await got()).some((m) => m.t === 'vdmg' && m.k === 'car' && m.hp < 100);
+  ok('the Tesla under fire', hit);
+  await alice.evaluate("window.__drive = { throttle: 1, brake: 0, steer: 0, handbrake: false }", false);
+  await alice.sleep(1600);
+  const hp0 = await alice.evaluate('briel.combat.hp ?? null');
+  const atOut = JSON.parse(JSON.stringify(await bob.evaluate(CAR)));
+  await alice.evaluate('window.__drive = null; briel.getOut()', false);
+  await alice.sleep(2500);
+  await shot('2_bailed');
+  const atLater = JSON.parse(JSON.stringify(await bob.evaluate(CAR)));
+  const rolled = Math.hypot(atLater.x - atOut.x, atLater.z - atOut.z);
+  const g2 = await got();
+  const tumble = g2.find((m) => m.t === 'hurt' && m.by === '');
+  console.log(`  bail-out: hp before ${hp0}, tumble ${JSON.stringify(tumble)}, the car rolled ${rolled.toFixed(1)} m on Bob's page`);
+  ok('getting out at speed under fire: granted', !(await alice.evaluate('briel.askState().driving')));
+  ok('a tumble that hurts a little, told by the server', !!tumble && tumble.hp >= 75 && tumble.hp < 100, JSON.stringify(tumble));
+  ok('the car rolls on without her (Bob\'s page)', rolled > 3, `${rolled.toFixed(1)} m`);
+  ok('nobody at its wheel', (await bob.evaluate("briel.cars.find((c) => c.id === 'tesla').driver")) === null);
+
+  // 3. Back in once the fight's ten seconds are over; Bob shoots the Tesla until it explodes with her inside.
+  await alice.sleep(10_500);
+  ok('Alice back at the wheel', await getIn());
+  await alice.sleep(1500);
+  await settle();
+  await reset();
+  let shots = 0;
+  for (; shots < 120 && (await alice.evaluate('briel.askState().alive')); shots++) await fireAt(CAR);
   await bob.sleep(1500);
   await shot('3_exploded');
-  const sent = await bob.evaluate("window.__sent.map((m) => m.t)");
-  const got = JSON.parse(JSON.stringify(await alice.evaluate('window.__got')));
-  const stages = [...new Set(got.filter((m) => m.t === 'vdmg' && m.id === 'tesla').map((m) => m.st))];
-  console.log(`  ${shots} shots; Bob sent ${sent.filter((t) => t === 'vhit').length} vhit, ${sent.filter((t) => t === 'hit').length} hit; stages ${JSON.stringify(stages)}`);
-  ok('Bob\'s shots meet the car and are told as car hits, never as hits on Alice', sent.includes('vhit') && !sent.includes('hit'));
-  ok('the car smokes, burns and explodes', stages.includes(1) && stages.includes(2) && stages.includes(3), JSON.stringify(stages));
-  const kill = got.find((m) => m.t === 'kill' && m.victim?.toLowerCase() === A.toLowerCase()); // the server's names are lower case
-  ok('Alice is killed, the kill Bob\'s, by the wreck', kill?.killer?.toLowerCase() === B.toLowerCase() && kill?.w === 'wreck', JSON.stringify(kill));
-  ok('the explosion is shown (a wreck blast)', got.some((m) => m.t === 'blast' && m.w === 'wreck'));
+  const sent = await sentTypes();
+  const g3 = await got();
+  const stages = [...new Set(g3.filter((m) => m.t === 'vdmg' && m.id === 'tesla').map((m) => m.st))];
+  console.log(`  car: ${shots} shots; Bob sent ${sent.filter((t) => t === 'vhit:car').length} vhit, ${sent.filter((t) => t.startsWith('hit:')).length} hit; stages ${JSON.stringify(stages)}`);
+  ok('Bob\'s shots meet the car and are told as car hits, never as hits on Alice', sent.includes('vhit:car') && !sent.some((t) => t.startsWith('hit:')));
+  ok('the car burns and explodes', stages.includes(2) && stages.includes(3), JSON.stringify(stages));
+  const kill = g3.find((m) => m.t === 'kill' && lower(m.victim) === lower(A));
+  ok('Alice is killed, the kill Bob\'s, by the wreck', lower(kill?.killer) === lower(B) && kill?.w === 'wreck', JSON.stringify(kill));
+  ok('the explosion is shown (a wreck blast)', g3.some((m) => m.t === 'blast' && m.w === 'wreck'));
   ok('Alice is out of the seat', !(await alice.evaluate('briel.askState().driving')));
   const car = JSON.parse(JSON.stringify(await bob.evaluate("(() => { const c = briel.cars.find((c) => c.id === 'tesla'); return { driver: c.driver, passenger: c.passenger }; })()")));
   ok('Bob\'s page: nobody in the car', car.driver === null && car.passenger === null, JSON.stringify(car));

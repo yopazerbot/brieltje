@@ -192,6 +192,11 @@ export class VehicleWear {
     });
   }
 
+  /** The server has told damage on it (not whole): it is being fought over. */
+  hurt(k: Kind, id: string): boolean {
+    return this.wear.has(`${k}:${id}`);
+  }
+
   /** Everything as the server has it on joining (welcome); vehicles not in the list are whole. */
   reset(list: VehicleDamageMsg[] | undefined): void {
     for (const [key, w] of this.wear) {

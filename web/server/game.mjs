@@ -64,6 +64,7 @@ import { BrookSpirit } from './brookSpirit.mjs';
 import { CarSeats, SEAT_REFUSED } from './carSeats.mjs';
 import { CarSmash } from './carSmash.mjs';
 import { shielded } from './carHits.mjs';
+import { CarBail } from './carBail.mjs';
 import { smashPieces } from '../shared/smash.mjs';
 import { Football } from './football.mjs';
 import { GoalTracker, readGoals } from './goals.mjs';
@@ -442,6 +443,11 @@ export class Game {
   /** The helicopters (server/helis.mjs): their seats, poses and flights home, made on first use. */
   get helis() {
     return (this._helis ??= new Helis(this, { ground: (x, z) => HOUSE.ground + TERRAIN.height(x, z), mono, calmMs: HURT_CALM_MS }));
+  }
+
+  /** Jumping out of a moving car: the tumble and the car rolling on (server/carBail.mjs), made on first use. */
+  get carBail() {
+    return (this._carBail ??= new CarBail(this, { solids: SOLIDS, map: BOUNDS.map, carSpec, mono }));
   }
 
   /** Cars and helicopters taking damage in a team match (server/vehicleDamage.mjs), made on first use. */
@@ -1409,7 +1415,7 @@ export class Game {
         return this.tellThing(player, 'car', this.cars[m.id]);
       }
       if (m.op === 'in' && Object.hasOwn(this.cars, m.id)) this.enterCar(name, player, this.cars[m.id]);
-      else if (m.op === 'out') this.releaseCar(name);
+      else if (m.op === 'out') this.carBail.out(name, player, now); // always granted; at speed a tumble, the car rolls on (server/carBail.mjs)
     } else if (m.t === 'dent') {
       // A car's dents, scratches and mud as its driver's page shows them (src/world/carDamage.ts): only its driver, at
       // most every DENT_MS, exactly DENT_LENGTH whole numbers 0 to 15, kept as a copy and passed on as the car's look.
@@ -3100,6 +3106,7 @@ export class Game {
     safely('tick.bikes', () => this.bikeHits.home()); // a knocked bike left lying goes back to its spot
     safely('tick.smash', () => this.carSmash.tick(now)); // broken hedges, fences and young trees mend (server/carSmash.mjs)
     safely('tick.damage', () => this.vehicleDamage.tick(now)); // a burning vehicle burns down, a wreck goes and comes back (server/vehicleDamage.mjs)
+    safely('tick.carBail', () => this._carBail?.tick(now)); // a car whose driver jumped out rolls on (server/carBail.mjs)
     safely('tick.helis', () => this.helis.tick(now)); // a game or the rule off empties the helicopters; one left without a pilot goes home (server/helis.mjs)
     safely('tick.pings', () => this.pings()); // the watch views too, when nobody plays (they would fall silent)
     safely('tick.spirit', () => this.spirit?.tick(now)); // the Brook Spirit (server/brookSpirit.mjs): its fighters, its attacks, `sp` to the pages near; with nobody left it mends and sleeps
