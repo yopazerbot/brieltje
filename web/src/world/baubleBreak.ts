@@ -42,11 +42,16 @@ const _c = new THREE.Color();
 const GLITTER = new THREE.Color('#fff4d6');
 
 export class BaubleBreak {
-  /** Sends the numbers this page broke (main.ts: to the server, when connected). */
-  send: (ids: number[]) => void = () => {};
+  /** Sends the numbers this page broke (main.ts: to the server); true when they went (connected). */
+  send: (ids: number[]) => boolean = () => false;
   /** bauble number -> when it hangs there again on this page (performance.now ms); the server's word comes sooner */
   private broken = new Map<number, number>();
   private pending: number[] = [];
+  /**
+   * Sent and not yet said back by the server: number -> by when (performance.now ms). One the server turned down (too
+   * many at once, too far) hangs there again here, as everyone else sees it.
+   */
+  private unechoed = new Map<number, number>();
   /** The tree whose instances show the broken ones (christmas.ts builds it once, when the season first wants it). */
   private shown: Fir['baubles'] | null = null;
   /** Each bauble's whole matrix, to put back. */
@@ -58,7 +63,11 @@ export class BaubleBreak {
   private alive = 0;
   private noise: AudioBuffer | null = null;
 
-  constructor(scene: THREE.Scene, private tree: () => BaubleTree) {
+  /**
+   * `precompile`: compiles a part's shaders ahead (main.ts), given the shards when the tree first shows, so the first
+   * shatter doesn't stop the game to compile them (hidden, the start's own compiling skips them).
+   */
+  constructor(scene: THREE.Scene, private tree: () => BaubleTree, private precompile: (root: THREE.Object3D) => unknown = () => {}) {
     // A curved sliver of thin glass: a small triangle, bent a little so it catches the light as it turns.
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute([0, 0.5, 0, -0.45, -0.35, 0.12, 0.4, -0.4, 0.08, 0, 0.5, 0, 0.4, -0.4, 0.08, 0.1, -0.15, -0.1], 3));
@@ -129,6 +138,7 @@ export class BaubleBreak {
 
   /** The server's word: `i` broken by another (or by us: no matter), or `whole` back again. */
   told(m: { i?: number[]; whole?: number[] }): void {
+    for (const i of m.i ?? []) this.unechoed.delete(i);
     let sounded = 0;
     for (const i of m.i ?? []) if (this.shatter(i, sounded < 2)) sounded++; // two tinkles at most for a blast's many
     for (const i of m.whole ?? []) this.mend(i);
@@ -136,6 +146,7 @@ export class BaubleBreak {
 
   /** On joining: exactly these are broken (quietly), the rest hang whole. */
   setAll(ids: number[]): void {
+    this.unechoed.clear();
     for (const i of [...this.broken.keys()]) if (!ids.includes(i)) this.mend(i);
     const until = performance.now() + BAUBLES.respawnMs + 10_000;
     for (const i of ids) if (Number.isInteger(i) && i >= 0 && i < BAUBLES.count) this.broken.set(i, until);
@@ -151,8 +162,20 @@ export class BaubleBreak {
       this.whole = new Float32Array([...glass.instanceMatrix.array, ...dull.instanceMatrix.array]);
       if (import.meta.env?.DEV && t.baubles.at.length !== BAUBLES.count) console.warn(`baubles: the tree has ${t.baubles.at.length}, shared/baubles.mjs says ${BAUBLES.count}`);
       this.show();
+      this.shards.visible = true; // seen by the compiling (it skips what is hidden), at once hidden again
+      this.precompile(this.shards);
+      this.shards.visible = this.alive > 0;
     }
     this.flush();
+    // Breaks the server didn't say back in time (turned down): whole again here.
+    if (this.unechoed.size) {
+      const now = performance.now();
+      for (const [i, by] of this.unechoed) {
+        if (now < by) continue;
+        this.unechoed.delete(i);
+        this.mend(i);
+      }
+    }
     // Back by themselves on this page after their time (and a little), should the server's word not come.
     if (this.broken.size) {
       const now = performance.now();
@@ -191,11 +214,11 @@ export class BaubleBreak {
   private shatter(i: number, loud: boolean, paint?: THREE.Color): boolean {
     if (!Number.isInteger(i) || i < 0 || i >= BAUBLES.count || this.broken.has(i)) return false;
     this.broken.set(i, performance.now() + BAUBLES.respawnMs + 10_000);
+    this.setShown(i, false); // on the instances even while the tree is hidden, so it stays gone when it shows again
     const t = this.tree();
-    if (!t || this.shown !== t.baubles) return true; // not drawn now: only kept
+    if (!t || this.shown !== t.baubles) return true; // not drawn now: no shards
     const b = t.baubles.at[i];
     if (!b) return true;
-    this.setShown(i, false);
     const [mesh, k] = this.instance(i);
     mesh.getColorAt(k, _c);
     t.tree.updateWorldMatrix(true, false);
@@ -254,7 +277,10 @@ export class BaubleBreak {
 
   private flush(): void {
     if (!this.pending.length) return;
-    this.send(this.pending);
+    if (this.send(this.pending)) {
+      const by = performance.now() + BAUBLES.echoMs;
+      for (const i of this.pending) this.unechoed.set(i, by);
+    }
     this.pending = [];
   }
 

@@ -4,5 +4,7 @@ export const BAUBLES: {
   tree: { x: number; z: number };
   reach: number;
   respawnMs: number;
-  gapMs: number;
+  burst: number;
+  burstMs: number;
+  echoMs: number;
 };

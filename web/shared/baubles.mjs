@@ -13,6 +13,12 @@ export const BAUBLES = {
   reach: 220,
   /** How long a broken bauble stays gone (ms) */
   respawnMs: 3 * 60_000,
-  /** The least time between two messages from one player (ms): the rifle fires every 100 ms */
-  gapMs: 90,
+  /**
+   * At most `burst` messages from one player within `burstMs` (ms): the rifle fires every 100 ms, and the network
+   * bunches messages, so two can arrive together; a refused one would leave the shooter's page alone in seeing it gone.
+   */
+  burst: 3,
+  burstMs: 300,
+  /** How long a page waits for the server to say its break back (ms) before it hangs the bauble there again */
+  echoMs: 1500,
 };

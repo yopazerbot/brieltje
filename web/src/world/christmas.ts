@@ -152,6 +152,7 @@ export class Christmas {
   private treeWanted = true;
   private starMat: THREE.MeshStandardMaterial | null = null;
   private fir: Fir | null = null;
+  private baubleView: { baubles: Fir['baubles']; tree: THREE.Object3D } | null = null;
   private market: Market | null = null;
   private marketWanted = true;
   private marketSolid = false;
@@ -247,7 +248,8 @@ export class Christmas {
    * (world/baubleBreak.ts shoots them).
    */
   baubleTree(): { baubles: Fir['baubles']; tree: THREE.Object3D } | null {
-    return this.fir && this.on && this.treeWanted ? { baubles: this.fir.baubles, tree: this.tree } : null;
+    if (!this.fir || !this.on || !this.treeWanted) return null;
+    return (this.baubleView ??= { baubles: this.fir.baubles, tree: this.tree }); // made once: asked every frame
   }
 
   /** Whether the market may stand: in Explore only (main.ts). */

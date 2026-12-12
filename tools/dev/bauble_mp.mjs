@@ -162,6 +162,12 @@ try {
   const late = await page(ports[2], `Late${tag}`);
   await toTree(late, -6, 0);
   ok('a page that joins later has it broken', await late.evaluate(`briel.baubles.list().includes(${i})`, false));
+  // A break the server turns down (the watcher holds no gun) hangs there again on that page within about 1.5 s.
+  const j = i === 0 ? 1 : 0;
+  await watcher.evaluate(`briel.weapon.setEnabled(false); briel.baubles.hit(${j})`, false);
+  const gone = await watcher.evaluate(`briel.baubles.list().includes(${j})`, false);
+  await watcher.sleep(2500);
+  ok('a break the server turned down is mended on its page', gone && !(await watcher.evaluate(`briel.baubles.list().includes(${j})`, false)));
   for (const b of pages) {
     const errors = b.logs.filter((l) => /error/i.test(l) && !/favicon|ERR_|net::/i.test(l));
     ok(`no page errors (${pages.indexOf(b)})`, errors.length === 0, errors.slice(0, 3).join(' | '));

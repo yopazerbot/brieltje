@@ -1003,7 +1003,7 @@ const sinterklaas = new Sinterklaas(world, (x, z) => house.ground + terrain.heig
 // November: Sint-Maarten on the square in the week up to the 11th, lanterns and carrots on his evenings (world/sintmaarten.ts).
 const sintMaarten = new SintMaarten(world, (x, z) => house.ground + terrain.height(x, z), (root) => precompile(root));
 scene.add(christmas.group, sinterklaas.group, sintMaarten.group);
-const baubles = new BaubleBreak(scene, () => christmas.baubleTree()); // the tree's baubles shot to pieces (world/baubleBreak.ts)
+const baubles = new BaubleBreak(scene, () => christmas.baubleTree(), (root) => precompile(root)); // the tree's baubles shot to pieces (world/baubleBreak.ts)
 // From 7 December to 6 January: Santa, his sleigh and reindeer on the square, and at night his flight (world/santa.ts).
 const santa = new Santa(world, (x, z) => house.ground + terrain.height(x, z), (root) => precompile(root), () => quality === 'low' || phone);
 scene.add(santa.group);
@@ -2067,7 +2067,7 @@ weapon.villagerAt = (ray, max) => villagers.rayHit(ray.origin, ray.direction, ma
 weapon.onVillagerHit = (id, point, w) => villagerHit(id, point, w);
 weapon.baubleAt = (ray, max, out) => baubles.at(ray, max, out);
 weapon.onBaubleHit = (id, paint) => baubles.hit(id, paint);
-baubles.send = (i) => net.send({ t: 'bauble', i }); // the server checks and tells everyone (server/baubles.mjs)
+baubles.send = (i) => (net.send({ t: 'bauble', i }), net.connected); // the server checks and tells everyone (server/baubles.mjs)
 /** A clown hit by your bullet or caught in your blast: it honks and falls over. `spot`: where paintball's paint sticks on him. */
 function clownHit(id: number, point: THREE.Vector3, w: string, spot?: Spot): void {
   effects.puff(point, spot); // the same cartoon puff

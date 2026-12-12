@@ -1019,6 +1019,8 @@ export class Weapon {
   private shown: WeaponId = 'pistol';
   private hiddenFlag = false;
   private raycaster = new THREE.Raycaster();
+  /** Where a shot met a bauble, written by baubleAt for each pellet (nothing made unless it hit one) */
+  private baubleSpot = new THREE.Vector3();
   /** Weight: lag behind turning (x, y), sideways tilt, landing dip, sprint pose (0..1) */
   private lag = new THREE.Vector2();
   private lastLook: { yaw: number; pitch: number } | null = null;
@@ -1586,12 +1588,12 @@ export class Weapon {
       return { point: villager.point };
     }
     // A shot (a bullet, a paintball, the light tagger's beam) that meets a Christmas bauble before anything else shatters it and ends there.
-    const baubleAt = new THREE.Vector3();
-    const bauble = this.baubleAt(this.raycaster.ray, Math.min(reach, hit ? hit.distance : 400, this.raycaster.far), baubleAt);
+    const bauble = this.baubleAt(this.raycaster.ray, Math.min(reach, hit ? hit.distance : 400, this.raycaster.far), this.baubleSpot);
     if (bauble !== null) {
-      if (paint) this.onPaintball(paint.from, baubleAt, paint);
+      const at = this.baubleSpot.clone(); // only a hit makes one: the shot's tracer keeps it
+      if (paint) this.onPaintball(paint.from, at, paint);
       this.onBaubleHit(bauble, paint?.color);
-      return { point: baubleAt };
+      return { point: at };
     }
     if (paint) this.onPaintball(paint.from, hit ? hit.point : this.raycaster.ray.at(120, new THREE.Vector3()), paint);
     if (!hit || !hit.face) return {};

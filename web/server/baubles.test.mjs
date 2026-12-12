@@ -27,9 +27,9 @@ function setup() {
     game.players.set(name, p);
     return p;
   };
-  /** A message from `p`, its count of messages this second cleared; `wait`: let its bauble wait go first. */
+  /** A message from `p`, its count of messages this second cleared; `wait`: let its recent bauble messages go first. */
   const send = (name, p, m, wait = true) => {
-    if (wait) p.nextBauble = 0;
+    if (wait) p.baubleTimes = [];
     p.msgs = p.others = 0;
     p.window = Date.now();
     game.handle(name, p, JSON.stringify(m));
@@ -42,7 +42,7 @@ test('a shot bauble is broken for everyone, told once, and a page that joins hea
   const anna = player('anna');
   send('anna', anna, { t: 'bauble', i: [3, 7, 7] });
   assert.deepEqual(game.baubles.list().sort((a, b) => a - b), [3, 7]);
-  assert.deepEqual(told.filter((m) => m.t === 'bauble'), [{ t: 'bauble', i: [3, 7], by: 'anna' }]);
+  assert.deepEqual(told.filter((m) => m.t === 'bauble'), [{ t: 'bauble', i: [3, 7] }], 'no name: it would say who stood where');
   send('anna', anna, { t: 'bauble', i: [3] });
   assert.equal(told.filter((m) => m.t === 'bauble').length, 1, 'one already broken is not told again');
   const ben = player('ben');
@@ -96,15 +96,14 @@ test('paintball breaks them too; none while the flag stands at the church', () =
   assert.deepEqual(game.baubles.list(), [2], 'the tree is down in Steal the flag');
 });
 
-test('at most one message per gap', () => {
+test('at most three messages in 300 ms: the breaks of a rifle, bunched by the network pass, a flood does not', () => {
   const { game, player, send } = setup();
   const anna = player('anna');
-  send('anna', anna, { t: 'bauble', i: [4] });
-  send('anna', anna, { t: 'bauble', i: [5] }, false);
-  assert.deepEqual(game.baubles.list(), [4], 'the second came too soon');
-  anna.nextBauble = Date.now() - 1;
-  send('anna', anna, { t: 'bauble', i: [5] }, false);
-  assert.deepEqual(game.baubles.list().sort((a, b) => a - b), [4, 5]);
+  for (const i of [4, 5, 6, 7]) send('anna', anna, { t: 'bauble', i: [i] }, false);
+  assert.deepEqual(game.baubles.list().sort((a, b) => a - b), [4, 5, 6], 'the fourth came too soon');
+  anna.baubleTimes = anna.baubleTimes.map((t) => t - BAUBLES.burstMs - 1);
+  send('anna', anna, { t: 'bauble', i: [7] }, false);
+  assert.deepEqual(game.baubles.list().sort((a, b) => a - b), [4, 5, 6, 7], 'later it is taken');
 });
 
 test('broken baubles come back when their time is up, and everyone is told', () => {
