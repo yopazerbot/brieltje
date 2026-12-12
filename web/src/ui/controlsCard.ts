@@ -76,7 +76,9 @@ export class ControlsCard {
   /** The rows: what it does, and the key or button for it. Text only (textContent). */
   private fill(control: Control, action: boolean): void {
     let rows = essentials(control, action);
-    // A seat of the split screen (src/seat.ts), on starting: only walking, jumping, shooting and the menu.
+    // A seat of the split screen (src/seat.ts), on starting: only walking, jumping, shooting and the menu, in a small
+    // strip low in the view instead of a card over a third of it (style.css #controls-card.brief).
+    this.root.classList.toggle('brief', !!seat && !this.fromMenu);
     if (seat && !this.fromMenu) {
       const keep = new Set([t('ctl.move'), t('cc.jumpFly'), t('cc.shoot'), t('ctl.menu')]);
       rows = rows.filter(([what]) => keep.has(what));

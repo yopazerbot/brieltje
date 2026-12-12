@@ -493,12 +493,14 @@ if (logoutPending) {
     if (account) joined = true;
     else if (joined) tellHost('ended'); // left, removed, or the session ended: the split screen says so
   });
+  // The seat's look at once (style.css body.seat): the login form never shows while the server answers.
+  document.body.classList.add('seat');
   api.me().then((account) => {
-    document.body.classList.add('seat');
     setAccount(account);
     tellHost('ready');
     menu.begin(seat!.pad < 0 ? 'kbm' : 'pad');
   }).catch(() => {
+    document.body.classList.remove('seat');
     setAccount(null);
     tellHost('alone');
   });
