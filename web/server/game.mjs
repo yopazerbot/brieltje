@@ -3237,7 +3237,7 @@ export class Game {
           continue;
         }
         if (p.ws.readyState !== p.ws.OPEN) continue;
-        if (backlog(p, name) !== 'send') continue; // behind on a slow link: no tick now, a full one once it caught up (server/backpressure.mjs)
+        if (backlog(p, name, now) !== 'send') continue; // behind on a slow link: no tick now, a full one once it caught up (server/backpressure.mjs)
         const all = p.full;
         const resync = p.resync; // that full tick: the page still holds what it had
         p.full = p.resync = false;

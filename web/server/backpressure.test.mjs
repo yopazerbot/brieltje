@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { DROP_BYTES, SLOW_BYTES, SLOW_CLOSE } from './backpressure.mjs';
+import { backlog, BEHIND_MS, DROP_BYTES, RESUME_BYTES, SLOW_BYTES, SLOW_CLOSE } from './backpressure.mjs';
 import { monitor } from './monitor.mjs';
 import { Game } from './game.mjs';
 
@@ -136,4 +136,79 @@ test('a resync after a skip names nothing from inside a private home to a page w
   assert.ok(!text.includes('"ghost"'), `no key from inside the home: ${text.slice(0, 300)}`);
   assert.ok(!ticks(sock).some((t) => (t.p ?? []).some((e) => e[0] === 'bob')), "bob's state, inside, is not sent");
   delete s.game.cars.ghost;
+});
+
+/** A page as backlog() sees it, on a fake socket whose queue the test sets. */
+function page(queued = 0) {
+  const ws = { bufferedAmount: queued, closed: null, ended: false, close: (c) => (ws.closed = c), terminate: () => (ws.ended = true) };
+  return { ws, full: false };
+}
+
+function quietly(fn) {
+  const was = console.error;
+  console.error = () => {};
+  try {
+    return fn();
+  } finally {
+    console.error = was;
+  }
+}
+
+test('once behind, ticks start again only well under the limit, not just under it', () => {
+  const p = page(SLOW_BYTES + 1);
+  assert.equal(backlog(p, 'ann', 0), 'skip');
+  p.ws.bufferedAmount = SLOW_BYTES - 1; // just under: a full tick now would fill it again at once
+  assert.equal(backlog(p, 'ann', 1000), 'skip');
+  p.ws.bufferedAmount = RESUME_BYTES + 1;
+  assert.equal(backlog(p, 'ann', 2000), 'skip');
+  p.ws.bufferedAmount = RESUME_BYTES;
+  assert.equal(backlog(p, 'ann', 3000), 'send');
+  assert.ok(p.full && p.resync, 'a full tick, with what it still holds');
+  // Not behind: everything up to SLOW_BYTES still goes as before.
+  p.full = false;
+  p.ws.bufferedAmount = SLOW_BYTES - 1;
+  assert.equal(backlog(p, 'ann', 4000), 'send');
+  assert.equal(p.full, false);
+});
+
+test('a page that stays behind for more than ten seconds is closed to start fresh; one that drains in time is not', () => {
+  const closes = monitor.totals.slowCloses;
+  const p = page(SLOW_BYTES + 1);
+  assert.equal(backlog(p, 'ann', 0), 'skip');
+  p.ws.bufferedAmount = 100 * 1024; // draining a little, never enough
+  for (let t = 50; t <= BEHIND_MS; t += 50) assert.equal(backlog(p, 'ann', t), 'skip', `${t}`);
+  assert.equal(p.ws.closed, null);
+  assert.equal(quietly(() => backlog(p, 'ann', BEHIND_MS + 50)), 'closed');
+  assert.equal(p.ws.closed, SLOW_CLOSE);
+  assert.ok(p.ws.ended, 'ended at once: the close frame would wait behind the queue');
+  assert.equal(monitor.totals.slowCloses - closes, 1);
+  // Behind for long, but drained now: served again, not closed.
+  const q = page(SLOW_BYTES + 1);
+  backlog(q, 'bob', 0);
+  q.ws.bufferedAmount = 0;
+  assert.equal(backlog(q, 'bob', BEHIND_MS * 3), 'send');
+  assert.equal(q.ws.closed, null);
+  // And a new run behind starts its own clock.
+  q.ws.bufferedAmount = SLOW_BYTES + 1;
+  assert.equal(backlog(q, 'bob', BEHIND_MS * 3 + 50), 'skip');
+  assert.equal(backlog(q, 'bob', BEHIND_MS * 3 + 100), 'skip');
+});
+
+test('the 4 MB close is reached by one-off messages piling up while ticks are skipped', () => {
+  const s = setup();
+  s.join('ann');
+  s.join('bob');
+  s.game.tick();
+  const ann = s.socks.get('ann');
+  ann.bufferedAmount = SLOW_BYTES + 1;
+  quietly(() => s.game.tick());
+  assert.equal(ann.closed, null, 'only skipped');
+  // The page stopped reading: what is sent to it stays in its queue (the fake socket's send adds to it).
+  const send = ann.send;
+  ann.send = (d) => (ann.bufferedAmount += d.length, send(d));
+  const line = 'x'.repeat(200);
+  for (let i = 0; i < 25_000 && ann.bufferedAmount <= DROP_BYTES; i++) s.game.broadcast({ t: 'chat', from: 'bob', color: '#fff', text: line });
+  assert.ok(ann.bufferedAmount > DROP_BYTES);
+  quietly(() => s.game.tick());
+  assert.equal(ann.closed, SLOW_CLOSE);
 });
