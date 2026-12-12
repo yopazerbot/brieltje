@@ -2858,7 +2858,7 @@ export class Game {
     if (real) this.stats(targetName, { deaths: 1 });
     this.broadcast({ t: 'scores', list: this.scoreList() });
     if (real) this.modes.scored(name, targetName);
-    if (shooter.score.kills >= KILL_LIMIT && !this.modes.teamGame && !this.host?.calm?.()) { // in the teams game and Steal the flag the teams' score counts; a hosted evening's free play has no round (server/host.mjs calm)
+    if (shooter.score.kills >= KILL_LIMIT && !this.roundOver && !this.modes.teamGame && !this.host?.calm?.()) { // in the teams game and Steal the flag the teams' score counts; a hosted evening's free play has no round (server/host.mjs calm)
       this.roundOver = { winner: name, until: now + ROUND_BREAK_MS };
       this.host?.roundWon(name);
       this.broadcast({ t: 'round', winner: name, ms: ROUND_BREAK_MS });

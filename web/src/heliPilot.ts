@@ -98,6 +98,8 @@ export class HeliPilot {
   chuteRule: () => boolean = () => true;
   /** Together: machine `id` is under fire or burning (main.ts asks vehicleWear): too low for the canopy, you may still drop out (leave). */
   bailOk: (id: string) => boolean = () => false;
+  /** The machine is a wreck (coming down): its stick is not offered (the server refuses it too, server/helis.mjs take). */
+  wrecked: (id: string) => boolean = () => false;
   /** s the passenger's line in the air still shows (the first time aloft in a session) */
   private airHint = 0;
   private shownAir = false;
@@ -561,7 +563,7 @@ export class HeliPilot {
     if (ex.view || frame.scopePressed) m.switchView();
     const up = frame.jumpHeld || ex.triggers > 0.5;
     const now = performance.now();
-    if (up && !this.upWas && !m.pilot && this.quiet(`fly:${m.spec.id}`, now)) this.send({ t: 'heli', op: 'fly' });
+    if (up && !this.upWas && !m.pilot && !this.wrecked(m.spec.id) && this.quiet(`fly:${m.spec.id}`, now)) this.send({ t: 'heli', op: 'fly' });
     this.upWas = up;
     if (m.view === 'cockpit') m.cockpit(camera, dt, look[1], look[0], this.seat ?? 1);
     else m.chase(camera, dt, -look[1], look[0]);
@@ -590,7 +592,7 @@ export class HeliPilot {
     }
     if (!this.piloting) {
       if (this.landHint > 0) return t('prompt.heliWait');
-      if (!m.pilot) return t('prompt.heliTake', { up });
+      if (!m.pilot && !this.wrecked(m.spec.id)) return t('prompt.heliTake', { up });
       if (this.airHint > 0 && mode !== 'touch' && this.chuteRule()) return t('prompt.heliPassengerAir', { use, view: key('heliView', mode) });
       if (this.rideHint > 0 && mode !== 'touch') return t('prompt.heliPassenger', { use, view: key('heliView', mode) });
       return '';

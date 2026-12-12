@@ -250,6 +250,7 @@ export class VehicleDamage {
     r.hp = Math.max(0, r.hp - amount);
     r.match = this.live; // damage from a team match is mended when it ends (tick); a free-play car's stays
     r.by = name;
+    r.byAt = now; // a crash credits them only for a while after (server/heliCrash.mjs CRASH.creditMs)
     r.w = w;
     r.act = act;
     this.staged(r, v, now);
@@ -293,7 +294,7 @@ export class VehicleDamage {
       v.s = 0;
     } else {
       Object.assign(v, { n: 0, p: 0, r: 0, g: v.y - g.helis.floor(v.x, v.z) > 0.5 ? 0 : 1 });
-      if (!v.g) r.fall = { v: 0 };
+      if (!v.g) r.fall = this.falling(v);
       g.helis.at[v.id] = this.mono();
     }
     r.dirty = false; // this one says it all
@@ -333,7 +334,7 @@ export class VehicleDamage {
   downed(shooter, r, q, n, at, now) {
     const g = this.game;
     const by = r.by;
-    if (!shooter || !q?.alive || !q.state?.armed || n === by || g.modes.friends(by, n)) return false;
+    if (!shooter || !shooter.state?.armed || !q?.alive || !q.state?.armed || n === by || g.modes.friends(by, n)) return false; // a burn-down's kill too: only while the attacker still fights
     if (now < (q.protectedUntil || 0) || g.fightCalm(q) || g.fightCalm(shooter)) return false;
     return g.mayBlast(shooter, q, n, at, r.act);
   }
@@ -393,6 +394,10 @@ export class VehicleDamage {
         continue;
       }
       if (r.match ? !this.live : !this.open()) {
+        if (r.kind === 'heli' && r.st >= STAGE.wreck) { // a fall cut short (a result screen, the game's end): nobody dropped from the sky
+          for (const n of this.riders('heli', v)) this.game.helis.release(n, now, true);
+          if (r.fall) Object.assign(v, { y: this.game.helis.floor(v.x, v.z), g: 1 });
+        }
         if (r.st >= STAGE.wreck && !r.homed) this.home(r, v, true);
         if (r.st >= STAGE.wreck) this.mend(r, v);
         this.recs.delete(key);
@@ -440,26 +445,54 @@ export class VehicleDamage {
 
   /**
    * A machine left without a pilot high in the air (server/heliCrash.mjs) comes down as a destroyed one does: a wreck
-   * that falls and spins, its blast and its riders' end where it lands (fall). The last attacker, if anyone damaged it,
-   * keeps the credit (`by`); else it is nobody's.
+   * that falls and spins, its blast and its riders' end where it lands (fall). `by`: who keeps the credit (heliCrash.credit:
+   * a recent attacker, not aboard, not the pilot who left), else null: nobody's. `left`: the pilot who left (heliCrash).
    */
-  crash(v, now) {
+  crash(v, now, by, left) {
     const r = this.rec('heli', v.id);
     if (r.st >= STAGE.wreck) return;
-    Object.assign(r, { hp: 0, pct: 0, st: STAGE.wreck, until: now + VEHICLE.wreckMs, fall: { v: 0 }, crash: true, boom: false, dirty: false });
-    if (r.by && !this.game.players.has(r.by)) r.by = null;
+    Object.assign(r, { hp: 0, pct: 0, st: STAGE.wreck, until: now + VEHICLE.wreckMs, fall: this.falling(v), crash: true, boom: false, dirty: false, by, left });
     Object.assign(v, { n: 0, p: 0, r: 0, g: 0 });
     this.game.helis.at[v.id] = this.mono();
     this.tell(r, v, { by: '' }); // the name only comes with the kills, as any kill's (named)
   }
 
-  /** A destroyed helicopter drops to the server's floor under it (the relief: it knows no roofs). */
+  /**
+   * A helicopter starting to fall from where it is: its fall's state. Where it would come to rest with its cabin in a
+   * code-locked home (Helis.inHome, the rule that keeps pilots out), `to`: the nearest spot outside, which it drifts to
+   * on the way down, so no wreck ever lies inside a home.
+   */
+  falling(v) {
+    const H = this.game.helis;
+    const fall = { v: 0 };
+    const clear = (x, z) => [0, 1, 2, 3, 4, 5, 6, 7].every((i) => !H.inHome(x, H.floor(x, z), z, (i * Math.PI) / 4)); // it spins on the way: any way round
+    if (clear(v.x, v.z)) return fall;
+    for (let d = 2; d <= 120; d += 2) {
+      for (let i = 0; i < 24; i++) {
+        const a = (i / 24) * Math.PI * 2, x = v.x + Math.cos(a) * d, z = v.z + Math.sin(a) * d;
+        if (clear(x, z)) return Object.assign(fall, { to: { x, z }, from: { x: v.x, y: v.y, z: v.z } });
+      }
+    }
+    return fall;
+  }
+
+  /** A destroyed helicopter drops to the server's floor under it (the relief: it knows no roofs), drifting out of a home. */
   fall(r, v, dt) {
-    const floor = this.game.helis.floor(v.x, v.z);
+    const H = this.game.helis;
     r.fall.v += G * dt;
-    v.y = Math.max(floor, v.y - r.fall.v * dt);
+    let y = v.y - r.fall.v * dt;
+    const to = r.fall.to;
+    if (to) { // over the way down it drifts to the spot outside the home, there at the bottom
+      const { from } = r.fall, bottom = H.floor(to.x, to.z);
+      const k = Math.min(1, Math.max(0, (from.y - y) / Math.max(0.1, from.y - bottom)));
+      v.x = from.x + (to.x - from.x) * k;
+      v.z = from.z + (to.z - from.z) * k;
+    }
+    const floor = H.floor(v.x, v.z);
+    v.y = Math.max(floor, y);
     v.yaw = wrap(v.yaw + dt * 1.5); // it spins as it falls
     if (v.y <= floor) {
+      if (to) Object.assign(v, { x: to.x, z: to.z, y: H.floor(to.x, to.z) });
       v.g = 1;
       r.fall = null;
       if (r.crash) { // a machine left without a pilot (server/heliCrash.mjs): those aboard and the blast

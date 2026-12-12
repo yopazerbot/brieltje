@@ -293,13 +293,16 @@ export class Helis {
     return true;
   }
 
-  /** From a passenger seat to the stick, when nobody flies it: alive, not held by the host, no game, the rule on. */
+  /**
+   * From a passenger seat to the stick, when nobody flies it: alive, not held by the host, no game, the rule on, and not
+   * a wreck (a machine coming down, server/heliCrash.mjs: its 2 s to take the stick are over).
+   */
   take(name, p, now) {
     const g = this.game;
     const h = this.of(name);
     if (!h) return;
     const seat = h.seats.indexOf(name);
-    if (seat < 1 || h.seats[0] || !p.alive || g.lan?.holds(p) || g.fenced() || !g.rules.heli) return;
+    if (seat < 1 || h.seats[0] || !p.alive || g.lan?.holds(p) || g.fenced() || !g.rules.heli || g.vehicleDamage.out('heli', h.id)) return;
     h.seats[seat] = null;
     h.seats[0] = name;
     Object.assign(p.state, { x: h.x, y: h.y, z: h.z });
@@ -327,6 +330,7 @@ export class Helis {
     }
     const s = this.inner.get(h.id);
     if (seat === 0) s.noPilotAt = now;
+    if (seat === 0) this.game.heliCrash?.left(h, name, p, now); // who left the stick, and whether they could be hit then (server/heliCrash.mjs)
     if (h.seats.every((n) => !n)) s.emptyAt = now;
     this.tell(h);
   }

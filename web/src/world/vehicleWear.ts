@@ -197,6 +197,11 @@ export class VehicleWear {
     return this.wear.has(`${k}:${id}`);
   }
 
+  /** A wreck (falling, lying, or gone): nobody takes its stick (server/helis.mjs take). */
+  wrecked(k: Kind, id: string): boolean {
+    return (this.wear.get(`${k}:${id}`)?.st ?? 0) >= STAGE.wreck;
+  }
+
   /** Everything as the server has it on joining (welcome); vehicles not in the list are whole. */
   reset(list: VehicleDamageMsg[] | undefined): void {
     for (const [key, w] of this.wear) {
