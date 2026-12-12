@@ -314,6 +314,8 @@ const PANE_SPOTS = paneSpots([...HOUSE.prisms, ...KEET.prisms], [...HOUSE.doors,
 /** Panes one player may break in a second: a blast against a glass front breaks a dozen or more at once. */
 /** m: how far a page's shot reaches (src/weapon.ts raycaster.far): a pane it hits can be this far away. */
 export const SHOT_REACH = 200;
+/** m: how far a grenade can fly and roll from where it was thrown, and its blast on top (shared/grenade.json). */
+const NADE_FLIGHT = GRENADE.speed * GRENADE.fuse * 1.5 + GRENADE.radius;
 export const PANES_PER_S = 40; // one rocket at the main house's glassiest corner breaks about 20, the inside's glass doors come on top
 /**
  * The cars parked along the village's streets (src/data/roads.json, drawn by src/world/traffic.ts):
@@ -1297,8 +1299,9 @@ export class Game {
       // From a player who can fire, off the school grounds, PANES_PER_S a second at most, and only a pane within reach
       // (paneInReach). Before, any pane of the map broke from anywhere.
       // A blast still on its way (a grenade in the air, a rocket landing) breaks panes after its thrower died or holstered.
-      const blastLive = this.nadeLive(player, now) || (player.lastBlast && now - player.lastBlast.at >= 0 && now - player.lastBlast.at < BLAST_MS);
-      if ((!blastLive && (!player.alive || !player.state?.armed)) || this.calm(player) || !this.paneInReach(player, m.i, now)) return;
+      // Then only near that blast or that grenade's throw (paneByBlast), never from where the player now is.
+      const able = player.alive && player.state?.armed;
+      if (this.calm(player) || !(able ? this.paneInReach(player, m.i, now) : this.paneByBlast(player, m.i, now))) return;
       if (now - (player.glassAt || 0) >= 1000) {
         player.glassAt = now;
         player.glassN = 0;
@@ -2824,10 +2827,21 @@ export class Game {
    */
   paneInReach(player, i, now) {
     const s = player.state;
-    if (paneWithin(PANE_SPOTS, PANE_HOME, i, s.x, s.y, s.z, SHOT_REACH)) return true;
+    return paneWithin(PANE_SPOTS, PANE_HOME, i, s.x, s.y, s.z, SHOT_REACH) || this.paneByBlast(player, i, now);
+  }
+
+  /**
+   * Whether pane `i` is near a blast of this player's own: one the server set off no longer than BLAST_MS ago (within its
+   * radius), or a grenade of theirs still in the air (within its flight, NADE_FLIGHT, of where it was thrown). This alone
+   * lets a player who died or holstered since break panes: never from where they now stand.
+   */
+  paneByBlast(player, i, now) {
     const b = player.lastBlast;
-    if (!b || now - b.at < 0 || now - b.at >= BLAST_MS) return false;
-    return paneWithin(PANE_SPOTS, PANE_HOME, i, b.x, b.y, b.z, (b.w === 'grenade' || b.w === 'wreck' ? GRENADE : WEAPONS.bazooka.rocket).radius); // blast's radius
+    if (b && now - b.at >= 0 && now - b.at < BLAST_MS
+      && paneWithin(PANE_SPOTS, PANE_HOME, i, b.x, b.y, b.z, (b.w === 'grenade' || b.w === 'wreck' ? GRENADE : WEAPONS.bazooka.rocket).radius)) return true; // blast's radius
+    if (!this.nadeLive(player, now)) return false;
+    const back = player.backAt ?? -Infinity;
+    return (player.thrown ?? []).some((g) => g.at > back && now - g.at < (GRENADE.fuse + 3) * 1000 && paneWithin(PANE_SPOTS, PANE_HOME, i, g.x, g.y, g.z, NADE_FLIGHT));
   }
 
   /** For a page that joins: the villagers that are down and those with paint on them, with the ms each has left. */

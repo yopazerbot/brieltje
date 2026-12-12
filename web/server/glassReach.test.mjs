@@ -123,3 +123,11 @@ test('a blast still on its way breaks panes after its thrower died or holstered'
     assert.equal(glass(), true, why);
   }
 });
+
+test('one who died or holstered breaks panes only near their own blast, never from where they now stand', () => {
+  const { p, glass } = setup();
+  p.alive = false;
+  assert.equal(glass(), false, 'no blast: nothing, though the pane is near');
+  p.lastBlast = { x: p.state.x + 150, y: p.state.y, z: p.state.z, w: 'grenade', at: Date.now() };
+  assert.equal(glass(), false, 'a blast far from the pane: nothing');
+});
