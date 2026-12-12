@@ -14,7 +14,8 @@
  *   thirty pages that lost the server at the same moment don't all knock again at the same moment.
  *   After FAST_TRIES sockets in a row that never opened (a server down for longer, or a session that
  *   ended: the browser only sees a refused connection, never the server's 403), the waits grow up to
- *   RETRY_SLOW_MS. Only a socket that opened and then dropped starts the count again.
+ *   RETRY_SLOW_MS. Only a good connection starts the count again (Backoff): its welcome arrived, or it
+ *   stayed open STEADY_MS. A socket that opens and closes at once counts on.
  * - A full house (4003): the socket opens and closes at once, so it would never count as refused and
  *   would knock every half second. It waits FULL_MIN_MS to FULL_MAX_MS, at random.
  */
@@ -81,5 +82,58 @@ export class Watchdog {
     }
     const silent = now - this.heardAt;
     return silent >= DEAD_MS ? 'dead' : silent >= UNSTABLE_MS ? 'unstable' : 'ok';
+  }
+}
+
+/** A socket open this long (ms) counts as a good connection, even before its welcome. */
+export const STEADY_MS = 5000;
+/** Instant reconnects in a row (a room gone or full, a move into the duel) before they wait like any other retry. */
+export const INSTANT_MAX = 3;
+
+/**
+ * The count of tries behind retryDelay. Only a good connection starts it again: one whose welcome arrived, or that
+ * stayed open STEADY_MS. A socket that opens and closes at once (a server that takes the socket, then drops it) counts
+ * on, so the waits still grow. The same count limits the instant reconnects to INSTANT_MAX in a row.
+ */
+export class Backoff {
+  private attempt = 0;
+  private instants = 0;
+  private openedAt = -1;
+  private good = false;
+
+  /** The socket opened at `now`. */
+  opened(now: number): void {
+    this.openedAt = now;
+    this.good = false;
+  }
+
+  /** The server's welcome arrived: a good connection. */
+  welcomed(): void {
+    this.good = true;
+  }
+
+  /** The socket closed (or was given up) at `now`: a good connection starts the count again. */
+  closed(now: number): void {
+    if (this.good || (this.openedAt >= 0 && now - this.openedAt >= STEADY_MS)) this.reset();
+    this.openedAt = -1;
+    this.good = false;
+  }
+
+  /** The wait (ms) before the next try. */
+  next(rand: () => number = Math.random): number {
+    return retryDelay(this.attempt++, rand);
+  }
+
+  /** May this close reconnect at once? False after INSTANT_MAX in a row: wait with next() instead. */
+  instant(): boolean {
+    if (this.instants >= INSTANT_MAX) return false;
+    this.instants++;
+    return true;
+  }
+
+  /** A fresh start (a move the page chose itself). */
+  reset(): void {
+    this.attempt = 0;
+    this.instants = 0;
   }
 }

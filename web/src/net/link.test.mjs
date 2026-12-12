@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { CHECK_MS, DEAD_MS, FAST_TRIES, FULL_MAX_MS, FULL_MIN_MS, fullDelay, RETRY_MAX_MS, RETRY_SLOW_MS, retryDelay, UNSTABLE_MS, Watchdog } from './link.ts';
+import { Backoff, CHECK_MS, DEAD_MS, FAST_TRIES, INSTANT_MAX, STEADY_MS, FULL_MAX_MS, FULL_MIN_MS, fullDelay, RETRY_MAX_MS, RETRY_SLOW_MS, retryDelay, UNSTABLE_MS, Watchdog } from './link.ts';
 
 /** Checks every CHECK_MS from `from` to `to`, as the page's timer does; the last state. */
 function run(dog, from, to, hidden = false) {
@@ -86,4 +86,54 @@ test('a full house: knocked at again every 2 to 5 s, at random, never every half
   const waits = Array.from({ length: 30 }, () => fullDelay());
   assert.ok(waits.every((w) => w >= FULL_MIN_MS && w <= FULL_MAX_MS));
   assert.ok(new Set(waits).size > 10, 'thirty waiting pages spread their knocks');
+});
+
+test('backoff: a socket that opens and closes at once counts on', () => {
+  const b = new Backoff();
+  const rand = () => 0;
+  const waits = [];
+  for (let i = 0; i < FAST_TRIES + 2; i++) {
+    b.opened(i * 1000);
+    b.closed(i * 1000 + 50);
+    waits.push(b.next(rand));
+  }
+  assert.equal(waits[0], 500);
+  assert.equal(waits[FAST_TRIES - 1], RETRY_MAX_MS);
+  assert.ok(waits[FAST_TRIES + 1] > RETRY_MAX_MS, 'the waits grow past the quick pace');
+});
+
+test('backoff: a welcome or a steady socket starts the count again', () => {
+  const rand = () => 0;
+  const b = new Backoff();
+  for (let i = 0; i < 5; i++) b.next(rand);
+  b.opened(0);
+  b.welcomed();
+  b.closed(100);
+  assert.equal(b.next(rand), 500);
+
+  for (let i = 0; i < 5; i++) b.next(rand);
+  b.opened(0);
+  b.closed(STEADY_MS);
+  assert.equal(b.next(rand), 500);
+
+  for (let i = 0; i < 5; i++) b.next(rand);
+  b.opened(0);
+  b.closed(STEADY_MS - 1);
+  assert.ok(b.next(rand) > 500, 'too short and no welcome: no reset');
+});
+
+test('backoff: instant reconnects are capped until a good connection', () => {
+  const b = new Backoff();
+  for (let i = 0; i < INSTANT_MAX; i++) {
+    b.opened(i);
+    b.closed(i + 1);
+    assert.equal(b.instant(), true);
+  }
+  b.opened(10);
+  b.closed(11);
+  assert.equal(b.instant(), false);
+  b.opened(20);
+  b.welcomed();
+  b.closed(21);
+  assert.equal(b.instant(), true);
 });

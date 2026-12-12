@@ -4,7 +4,7 @@ import { serverText, t } from '../i18n';
 import { PROTO, type Tick } from '../../shared/wire.mjs';
 import { seatHeaders, seatProtocols } from '../seat';
 import { watch } from '../watch';
-import { CHECK_MS, fullDelay, retryDelay, Watchdog } from './link';
+import { Backoff, CHECK_MS, fullDelay, Watchdog } from './link';
 import { Outbox } from './outbox';
 
 /**
@@ -393,10 +393,8 @@ export class Net {
   private stopped = false;
   /** The server ended this connection for good (4000 to 4002: elsewhere, removed, session ended); cleared by connect() */
   private over = false;
-  /** Tries to connect since the last socket that opened and then dropped (src/net/link.ts retryDelay) */
-  private attempt = 0;
-  /** The current socket opened (a drop of it is a real drop: the quick retries start again) */
-  private opened = false;
+  /** Tries to connect since the last good connection, and the instant reconnects in a row (src/net/link.ts Backoff) */
+  private readonly backoff = new Backoff();
   /** The silence on the socket (src/net/link.ts): a hung connection is noticed, said and replaced */
   private readonly dog = new Watchdog();
   /** The watchdog's timer, started by the first connect() */
@@ -440,15 +438,14 @@ export class Net {
     // In the split screen, the seat in the subprotocol (src/seat.ts), never in the URL.
     const ws = new WebSocket(url, seatProtocols);
     this.ws = ws;
-    this.opened = false;
     this.steady();
     this.dog.heard(performance.now()); // the time it has to open
     this.watchdog();
     this.onStatus(() => t('net.connecting'));
     ws.onopen = () => {
-      // The count of tries starts again only when this socket drops later (later): a full house's socket opens too,
-      // and a reset here made it knock every half second.
-      this.opened = true;
+      // The count of tries starts again only for a good connection (link.ts Backoff): a full house's socket opens too,
+      // and a reset on open made it knock every half second.
+      this.backoff.opened(performance.now());
       this.dog.heard(performance.now());
       this.onStatus(() => '');
     };
@@ -480,6 +477,7 @@ export class Net {
         this.lockedOut = true;
         return;
       }
+      if (m.t === 'welcome') this.backoff.welcomed();
       if (m.t === 'kicked') this.stopped = true;
       if (m.t === 'roomgone') {
         this.room = null; // the close that follows reconnects to the open world (see onclose)
@@ -495,6 +493,7 @@ export class Net {
     ws.onclose = (e) => {
       if (this.ws !== ws) return;
       this.ws = null;
+      this.backoff.closed(performance.now());
       if (this.stopped || e.code === 4000 || e.code === 4001 || e.code === 4002) {
         this.over = true;
         const why = ({ 4000: 'net.elsewhere', 4001: 'net.removed', 4002: 'net.ended' } as const)[e.code as 4000 | 4001 | 4002];
@@ -509,21 +508,21 @@ export class Net {
           this.room = null;
           this.onRoomGone('gone');
         }
-        this.connect();
+        this.again();
         return;
       }
       // Moved by the server into the host's Zombies duel (4006, server/duel.mjs): connect again at once; the server puts this
       // page in its team's room, and the duel's own line says so (not "the room was closed").
       if (e.code === 4006) {
         this.room = null;
-        this.connect();
+        this.again();
         return;
       }
       // A room full (4003): back to the open world at once, never waiting for a place there.
       if (e.code === 4003 && this.room) {
         this.room = null;
         this.onRoomGone('full');
-        this.connect();
+        this.again();
         return;
       }
       // The doors locked (4005): said, and tried again every few seconds until the host lets us in.
@@ -542,16 +541,20 @@ export class Net {
   }
 
   /**
-   * Says why (`text`) and connects again after a wait: `wait` if given, else src/net/link.ts retryDelay. A socket that
-   * opened and dropped starts the quick tries again; one that never opened (the server down, the session ended: the
-   * browser hides the 403) counts on, and the waits grow to 20 s.
+   * Says why (`text`) and connects again after a wait: `wait` if given, else src/net/link.ts Backoff. A good connection
+   * that dropped starts the quick tries again; one that never opened or closed at once (the server down, the session
+   * ended: the browser hides the 403) counts on, and the waits grow to 20 s.
    */
   private later(text: () => string, wait?: number): void {
     this.onStatus(text);
     clearTimeout(this.retryTimer);
-    if (this.opened) this.attempt = 0;
-    this.opened = false;
-    this.retryTimer = window.setTimeout(() => !this.stopped && this.connect(), wait ?? retryDelay(this.attempt++));
+    this.retryTimer = window.setTimeout(() => !this.stopped && this.connect(), wait ?? this.backoff.next());
+  }
+
+  /** Connects again at once (a room gone or full, a move into the duel), but only INSTANT_MAX times in a row: then it waits. */
+  private again(): void {
+    if (this.backoff.instant()) this.connect();
+    else this.later(() => t('net.connecting'));
   }
 
   /**
@@ -572,6 +575,7 @@ export class Net {
     if (!ws || this.stopped || this.over) return;
     const state = this.dog.check(performance.now(), document.visibilityState === 'hidden');
     if (state === 'dead') {
+      this.backoff.closed(performance.now());
       this.drop('Silent');
       this.steady();
       this.later(() => t('net.lost'));
@@ -603,7 +607,7 @@ export class Net {
   switchTo(id: string | null): void {
     this.room = id;
     this.drop('Moving'); // its close is then no reason to reconnect
-    this.attempt = 0;
+    this.backoff.reset();
     this.connect();
   }
 
