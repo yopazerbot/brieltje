@@ -5385,15 +5385,13 @@ async function autoDetect(): Promise<void> {
   composer.render(0); // the front of the house, then play
   loaded();
   // A computer on Auto may step down to Low in play (adaptQuality): Low's own shaders compiled ahead, a little after
-  // play begins (world/warmShaders.ts). Not on a phone: it is on Low already, with nothing to step down to.
+  // play begins and within its first SETTLE seconds, where a slow frame does not step down (world/warmShaders.ts).
+  // Not on a phone: it is on Low already, with nothing to step down to.
   if (!phone) {
     setTimeout(() => {
       if (mode !== 'auto' || quality === 'low') return;
-      warmLowVariants(renderer, scene, camera, (low) => {
-        setBakeDetail(!low && quality !== 'low');
-        setWindowDetail(!low && quality !== 'low');
-        setRoofDetail(!low && quality !== 'low');
-      });
+      const back = quality;
+      warmLowVariants(renderer, scene, camera, (low) => applyQuality(low ? 'low' : back));
     }, 2000);
   }
 }

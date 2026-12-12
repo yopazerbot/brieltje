@@ -90,11 +90,14 @@ export function warmEdges(renderer: THREE.WebGLRenderer, smaa: object): void {
 
 /**
  * Low's own versions of the world's shaders, compiled ahead on a computer on Auto (main.ts), which may step down to
- * Low in play when frames run long: there the fine wear, the rooms behind the windows and the roofs' relief go
- * (world/bakedLight.ts, world/windows.ts, world/roofRelief.ts), each a change of the shaders' defines, and every
- * material with them compiled again on the page's thread at that moment, a hitch on top of the slow frames. `low`
- * switches those details (true: as on Low; false: back). Each material keeps the programs it has had (three finds
- * them by their settings), so after this the step down finds Low's ready and the way back finds its own.
+ * Low in play when frames run long. Low changes the shaders' settings of most of the world: the sun's shadows, the
+ * fine wear (world/bakedLight.ts), the rooms behind the windows (world/windows.ts), the roofs' relief
+ * (world/roofRelief.ts) and more. On this PC the step to Low made some 90 programs, and its first frame waited for
+ * them: 23 to 32 s headless, the page frozen. `low` switches the whole preset (true: to Low; false: back), in one
+ * task, so no frame is drawn in between. Each material keeps the programs it has had (three finds them by their
+ * settings): after this the step down made 2 programs and its first frame took 0.6 to 0.7 s. The compiles run in the
+ * background where the browser can (KHR_parallel_shader_compile); headless, the frames round them had one of
+ * 120 to 250 ms where main's longest was 50.
  */
 export function warmLowVariants(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera, low: (on: boolean) => void): void {
   low(true);
