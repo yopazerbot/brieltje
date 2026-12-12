@@ -4443,7 +4443,9 @@ renderer.setAnimationLoop((now: number) => {
     }
     else if (onHorse) {
       // The riding keys for the first few seconds on horseback only (Yoshi, as the flying keys).
-      if (horseHint > 0) prompt = t('prompt.horse', { speed: speed(horses.ridden!.speed), gallop: key('sprint', mode), jump: key('jump', mode), view: key('horseView', mode), use });
+      // On touch the buttons carry the action's own name ("Jump", "View"): only the keys whose button says something else.
+      if (horseHint > 0) prompt = mode === 'touch' ? t('prompt.horseTouch', { speed: speed(horses.ridden!.speed), gallop: key('sprint', mode), use })
+        : t('prompt.horse', { speed: speed(horses.ridden!.speed), gallop: key('sprint', mode), jump: key('jump', mode), view: key('horseView', mode), use });
     }
     else if (nearHorse >= 0 && !target) prompt = t('prompt.mount', { use });
     else if (onBike) {
