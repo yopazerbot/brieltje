@@ -97,7 +97,9 @@ export class HorseRide {
     // One call per player: a horse called before by them stops where it is now and is anyone's again.
     for (const o of g.horses) {
       if (o === h || o.rider || o.call?.by !== name) continue;
-      const here = this.where(o, now);
+      let here = this.where(o, now);
+      // Mid-run it may be passing through a home's walls (the run is straight): then at its call's end, checked when called.
+      if (!g.fence().inside(here.x, here.z) || inAnyHome(here.x, here.z)) here = { x: o.call.x1, z: o.call.z1, yaw: here.yaw };
       Object.assign(o, { x: here.x, z: here.z, yaw: here.yaw, speed: 0, jump: 0, parked: true, call: null });
       g.broadcastThing({ t: 'horse', horse: o }, 'horse', o);
     }
