@@ -5,6 +5,7 @@ import { PROTO, type Tick } from '../../shared/wire.mjs';
 import { seatHeaders, seatProtocols } from '../seat';
 import { watch } from '../watch';
 import { CHECK_MS, retryDelay, Watchdog } from './link';
+import { Outbox } from './outbox';
 
 /**
  * Talking to the server: login and admin calls (HTTP), and the shared house
@@ -391,6 +392,10 @@ export class Net {
   private dogTimer = 0;
   /** The small line says the connection is unstable (messages stopped coming for a few seconds) */
   private unstable = false;
+  /** While the connection is slow: the newest state held back, shot and hit reports dropped (src/net/outbox.ts) */
+  readonly outbox = new Outbox();
+  /** Looks again for a held state to send once the queue drains */
+  private drainTimer = 0;
   /** How many may play, from the server's last 'full' message */
   private fullAt = 0;
   /** A reconnect waiting after a dropped connection (connect and disconnect cancel it) */
@@ -579,16 +584,33 @@ export class Net {
   private drop(why: string): void {
     const old = this.ws;
     this.ws = null;
+    this.outbox.clear();
     if (!old) return;
     old.onopen = old.onmessage = old.onclose = old.onerror = null;
     if (old.readyState === WebSocket.CONNECTING || old.readyState === WebSocket.OPEN) old.close(1000, why);
   }
 
+  /** Sends `msg` now, or (while the connection is slow) holds or drops it as src/net/outbox.ts says. */
   send(msg: Record<string, unknown>): void {
-    if (this.ws?.readyState !== WebSocket.OPEN) return;
-    const text = JSON.stringify(msg);
+    const ws = this.ws;
+    if (ws?.readyState !== WebSocket.OPEN) return;
+    for (const text of this.outbox.offer(msg.t, JSON.stringify(msg), ws.bufferedAmount)) this.put(ws, text);
+    if (this.outbox.held !== null && !this.drainTimer) this.drainTimer = window.setTimeout(() => this.drain(), 50);
+  }
+
+  /** The held state goes out once the queue has drained; until then it looks again every 50 ms. */
+  private drain(): void {
+    this.drainTimer = 0;
+    const ws = this.ws;
+    if (ws?.readyState !== WebSocket.OPEN || this.outbox.held === null) return;
+    const text = this.outbox.drain(ws.bufferedAmount);
+    if (text !== null) this.put(ws, text);
+    else this.drainTimer = window.setTimeout(() => this.drain(), 50);
+  }
+
+  private put(ws: WebSocket, text: string): void {
     this.counts.bytesOut += text.length;
     this.counts.msgsOut++;
-    this.ws.send(text);
+    ws.send(text);
   }
 }
