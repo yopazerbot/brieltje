@@ -92,7 +92,7 @@ test('the numbers: a car survives one full rifle magazine, not two; a helicopter
   assert.ok(VEHICLE.fire < VEHICLE.smoke && VEHICLE.burn > 0 && VEHICLE.burn < 0.05);
 });
 
-test('no damage outside a team match: shots and blasts change nothing, nothing is told', () => {
+test('outside a team match an empty car takes no damage (free play\'s rule: server/carHits.mjs): shots and blasts change nothing, nothing is told', () => {
   const s = setup({ teams: false });
   const ann = s.shooter('ann');
   s.volley('ann', ann, 5);

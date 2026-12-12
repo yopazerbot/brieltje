@@ -194,6 +194,13 @@ for (let i = 0; i < 50; i++) {
   const hurt = [...pa.log.slice(n), ...dr.log.slice(m)].filter((x) => x.t === 'hurt' || (x.t === 'kill' && (x.victim === pa.name || x.victim === dr.name)));
   ok('3. a grenade at the car: neither in it is hurt', hurt.length === 0, JSON.stringify(hurt).slice(0, 200));
   ok('   control: the walker beside the car is', since(wa, w, (x) => x.t === 'hurt') || admin.log.some((x) => x.t === 'kill' && x.victim === wa.name));
+  // In free play the car takes the blast instead (server/carHits.mjs), and both inside are in the fight for ten seconds
+  // (no seat, no holster): wait that out before the seats are tried again.
+  ok('   the car took the blast instead', since(dr, m, (x) => x.t === 'vdmg' && x.id === 'tesla' && x.hp < 100));
+  for (let i = 0; i < 205; i++) {
+    for (const c of [dr, pa, gun, wa]) c.state();
+    await sleep(50);
+  }
 }
 
 // 4. A pickup, a cat, a clown and villagers from a seat: the car driven onto the carport's rifle.

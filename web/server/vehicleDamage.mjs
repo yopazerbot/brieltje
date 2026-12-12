@@ -1,6 +1,7 @@
 // Cars and helicopters take damage, only while a team-against-team match is on (Game.modes.teamMatch; Yoshi, 16 Nov
 // 2026: "cars and helicopters must take damage and be able to get destroyed in the team v team matches"). Outside it
-// every vehicle is as before. Bikes and horses never take damage, and crashing does none.
+// every vehicle is as before, but a car in free play (server/carHits.mjs: only one with a rider the attacker could hit,
+// the same stages and the same end). Bikes and horses never take damage, and crashing does none.
 //
 // The server decides every hit (the numbers: shared/vehicleDamage.json):
 // - a bullet: the page says only which vehicle its shot met, with which gun and how many pellets (`vhit`). The damage is
@@ -28,6 +29,7 @@
 import { readFileSync } from 'node:fs';
 import { boxesOverlap } from '../shared/parking.mjs';
 import { noShoot } from '../shared/zones.mjs';
+import { fairRider, freeCars, struck } from './carHits.mjs';
 
 const shared = (file) => JSON.parse(readFileSync(new URL(`../shared/${file}`, import.meta.url), 'utf8'));
 export const VEHICLE = shared('vehicleDamage.json');
@@ -56,6 +58,11 @@ export class VehicleDamage {
   /** Damage counts now: a team-against-team match is on. */
   get live() {
     return !!this.game.modes?.teamMatch;
+  }
+
+  /** Damage counts now for vehicles of `kind`: every one in a team match, a car in free play too (server/carHits.mjs). */
+  open(kind) {
+    return this.live || (kind === 'car' && freeCars(this.game));
   }
 
   /** The vehicle itself (a car of Game.cars, a machine of Helis), or null. */
@@ -116,7 +123,7 @@ export class VehicleDamage {
     let r = this.recs.get(key);
     if (!r) {
       const max = VEHICLE.health[kind];
-      r = { kind, id, hp: max, max, st: STAGE.whole, by: null, w: null, until: 0, fall: null, pct: 100 };
+      r = { kind, id, hp: max, max, st: STAGE.whole, by: null, w: null, until: 0, fall: null, pct: 100, match: this.live };
       this.recs.set(key, r);
     }
     return r;
@@ -171,8 +178,8 @@ export class VehicleDamage {
    */
   hit(name, p, m, now) {
     const g = this.game;
-    if (!this.live || g.roundOver || g.room) return;
-    if (!KINDS.has(m.kind) || typeof m.id !== 'string' || !ID.test(m.id) || typeof m.w !== 'string' || !Object.hasOwn(this.weapons, m.w)) return;
+    if (!KINDS.has(m.kind) || !this.open(m.kind) || g.roundOver || g.room) return;
+    if (typeof m.id !== 'string' || !ID.test(m.id) || typeof m.w !== 'string' || !Object.hasOwn(this.weapons, m.w)) return;
     const spec = this.weapons[m.w];
     if (spec.rocket || spec.lob || !Number.isInteger(m.n) || m.n < 1 || m.n > spec.pellets) return; // a rocket or the launcher's grenade hurts through its blast
     const s = p.state;
@@ -181,8 +188,11 @@ export class VehicleDamage {
     const v = this.vehicle(m.kind, m.id);
     if (!v || this.out(m.kind, m.id) || !g.seenBy(p, m.kind, v) || !this.mayDamage(name, m.kind, v)) return;
     if (this.calm(m.kind, v) || this.hidden(p, m.kind, v) || !this.aimedAt(p, m.kind, v)) return;
+    const free = !this.live; // free play: only a car with someone in it they could hit (server/carHits.mjs)
+    if (free && !fairRider(g, name, p, v, now)) return;
     p.nextHit = now + spec.delay * 700; // 70% of the fire delay, for network jitter (Game.hit's rule)
     p.protectedUntil = 0; // shooting ends your own spawn protection
+    if (free) struck(g, name, v, now);
     this.harm(m.kind, m.id, v, m.n * spec.body, name, m.w, now, g.sight(p)); // who could see whom at the shot (Game.sight)
   }
 
@@ -212,16 +222,20 @@ export class VehicleDamage {
   blast(name, at, w, now, act = null) {
     const g = this.game;
     const shooter = g.players.get(name);
-    if (!this.live || g.roundOver || !shooter || g.fightCalm(shooter)) return;
+    if (!(this.live || freeCars(g)) || g.roundOver || !shooter || g.fightCalm(shooter)) return;
+    const free = !this.live;
     const base = w === 'bazooka' ? this.weapons.bazooka.rocket : this.grenade;
     const k = VEHICLE.blast[w === 'bazooka' ? 'bazooka' : 'grenade'];
     for (const kind of KINDS) {
+      if (!this.open(kind)) continue;
       const list = kind === 'car' ? Object.values(this.game.cars) : [...this.game.helis.machines.values()];
       for (const v of list) {
         if (this.out(kind, v.id) || !this.mayDamage(name, kind, v) || this.calm(kind, v) || !g.seenBy(shooter, kind, v)) continue;
         if (this.riders(kind, v).some((n) => g.players.has(n) && !g.mayBlast(shooter, g.players.get(n), n, at, act))) continue; // someone in it out of the blast's sight
         const d = this.reach(kind, v, at.x, at.y, at.z);
-        if (d < base.radius) this.harm(kind, v.id, v, Math.round(base.damage * k * (1 - d / base.radius)), name, w, now, act);
+        if (d >= base.radius || (free && !fairRider(g, name, shooter, v, now))) continue;
+        if (free) struck(g, name, v, now);
+        this.harm(kind, v.id, v, Math.round(base.damage * k * (1 - d / base.radius)), name, w, now, act);
       }
     }
   }
@@ -235,6 +249,7 @@ export class VehicleDamage {
     const r = this.rec(kind, id);
     if (r.st >= STAGE.wreck) return;
     r.hp = Math.max(0, r.hp - amount);
+    r.match = this.live; // damage from a team match is mended when it ends (tick); a free-play car's stays
     r.by = name;
     r.w = w;
     r.act = act;
@@ -369,14 +384,13 @@ export class VehicleDamage {
     const dt = this.last === null ? 0 : Math.min(0.5, Math.max(0, (now - this.last) / 1000));
     this.last = now;
     if (!this.recs.size) return;
-    const live = this.live;
     for (const [key, r] of this.recs) {
       const v = this.vehicle(r.kind, r.id);
       if (!v) {
         this.recs.delete(key);
         continue;
       }
-      if (!live) {
+      if (r.match ? !this.live : !this.open(r.kind)) {
         if (r.st >= STAGE.wreck && !r.homed) this.home(r, v, true);
         if (r.st >= STAGE.wreck) this.mend(r, v);
         this.recs.delete(key);
@@ -384,7 +398,7 @@ export class VehicleDamage {
         continue;
       }
       if (r.fall) this.fall(r, v, dt);
-      if (r.st === STAGE.fire && !this.calm(r.kind, v)) {
+      if (r.st === STAGE.fire && !this.calm(r.kind, v) && !this.game.lan?.frozen) { // the host's freeze holds the fire too (nobody can bail out)
         r.hp -= r.max * VEHICLE.burn * dt;
         this.staged(r, v, now);
       } else if (r.st === STAGE.wreck && now >= r.until) {

@@ -148,7 +148,7 @@ test('only a rider moves at a bike speed: on foot the run budget holds, whatever
   assert.ok(Math.abs(game.bikes.house.z - r2) < 1e-9, 'the bike stays where it was left');
 });
 
-test('a rider can\'t shoot or be shot, as in a car; the others see the bike flag', () => {
+test('a rider can\'t shoot but can be shot (a bike is no cover, server/carHits.mjs); the others see the bike flag', () => {
   const { game, told, player, send, ask } = setup();
   const anna = player('anna');
   const bert = player('bert', { x: HOUSE.x - 1.0, y: HOUSE.y, z: HOUSE.z + 2 });
@@ -160,7 +160,7 @@ test('a rider can\'t shoot or be shot, as in a car; the others see the bike flag
   assert.equal(told.length, 0, 'no shot from a bike');
   const hp = anna.hp;
   send('bert', bert, { t: 'hit', target: 'anna', w: 'pistol', body: 1, head: 0 });
-  assert.equal(anna.hp, hp, 'no hit on a rider');
+  assert.ok(anna.hp < hp, 'a rider is hit as on foot');
   // Riders are no flying, crouching figures.
   move(send, 'anna', anna, 1, 500, { flying: true, c: true });
   assert.equal(anna.state.flying, false);

@@ -1,6 +1,6 @@
 // Cars taking damage in a team match (server/vehicleDamage.mjs) against a throwaway game server (a build of this branch):
-// the admin, a shooter and a driver on two sockets of their own. Outside a team match a shot at the Tesla changes
-// nothing. In the teams game, the shooter and the driver on opposite teams: forged hits (a damage number of the page's,
+// the admin, a shooter and a driver on two sockets of their own. Outside a team match a shot at the empty Tesla changes
+// nothing (an occupied car in free play: tools/dev/carhits_mp.mjs). In the teams game, the shooter and the driver on opposite teams: forged hits (a damage number of the page's,
 // more pellets than the gun has, a weapon not in the hands, a flood) count for nothing or once per gun's delay; honest
 // rifle hits bring the occupied Tesla through smoke and fire to a wreck; its driver is put out and down, the kill the
 // shooter's (and their team's point); nobody gets into the wreck; once the game stops every vehicle is whole again and the
@@ -119,12 +119,12 @@ const fire = async (k, gap = WEAPONS.rifle.delay * 1000 + 30) => {
 };
 
 try {
-  // Outside a team match: nothing at all.
+  // Outside a team match, the Tesla empty: nothing at all (server/carHits.mjs: only a car with someone to fight in it).
   await behind();
   const t0 = dr.log.length;
   await fire(5);
   await sleep(300);
-  ok('no team match: a shot at the Tesla changes nothing, nobody is told', vdmg(dr, t0).length === 0 && vdmg(gun).length === 0);
+  ok('no team match, nobody in it: a shot at the Tesla changes nothing, nobody is told', vdmg(dr, t0).length === 0 && vdmg(gun).length === 0);
 
   // The teams game, the shooter and the driver on opposite teams.
   admin.send({ t: 'mode', kind: 'teams' });

@@ -63,6 +63,7 @@ import { BikeHits } from './bikeHits.mjs';
 import { BrookSpirit } from './brookSpirit.mjs';
 import { CarSeats, SEAT_REFUSED } from './carSeats.mjs';
 import { CarSmash } from './carSmash.mjs';
+import { shielded } from './carHits.mjs';
 import { smashPieces } from '../shared/smash.mjs';
 import { Football } from './football.mjs';
 import { GoalTracker, readGoals } from './goals.mjs';
@@ -1918,7 +1919,7 @@ export class Game {
     return Object.values(this.cars).find((c) => c.driver === name || c.passenger === name) ?? null;
   }
 
-  /** In a car, on a bike or in a helicopter: out of reach of shots, and no firing from it. */
+  /** In a car, on a bike or in a helicopter: no firing from it (out of reach of shots: carHits.mjs shielded, not on a bike). */
   inCar(name) {
     return !!this.carOf(name) || !!this.bikeOf(name) || !!this.helis.of(name);
   }
@@ -2472,7 +2473,7 @@ export class Game {
     if (!target || target === shooter || this.roundOver || !shooter.weapons.has(w) || shooter.state?.w !== w) return;
     if (this.modes.friends(name, targetName)) return; // the same team
     if (!this.gate.mayHurt(shooter, target)) return; // one of them inside a home the other may not see into
-    if (this.inCar(targetName) || this.inCar(name)) return; // in the car: out of reach, and no shooting from it
+    if (shielded(this, targetName) || this.inCar(name)) return; // in a car or helicopter out of reach (its car takes it, server/carHits.mjs); no shooting from a seat or saddle
     if (body + head < 1 || body + head > spec.pellets) return;
     if (!shooter.alive || !target.alive || !shooter.state?.armed || !target.state?.armed) return;
     if (now < target.protectedUntil || now < shooter.nextHit) return; // one clock for all weapons
@@ -2614,7 +2615,7 @@ export class Game {
       if (this.modes.friends(name, targetName)) continue; // the same team
       if (!this.mayBlast(shooter, target, targetName, at, act)) continue; // out of sight, at the throw or now, or behind a home's wall
       if (this.fightCalm(target)) continue; // on the school grounds (but in a team match)
-      if (this.inCar(targetName)) continue; // in a car, on a bike or in a helicopter: out of every fight, as for bullets (hit)
+      if (shielded(this, targetName)) continue; // in a car or a helicopter: out of reach, as for bullets (hit); a bike's rider is not (server/carHits.mjs)
       const s = target.state;
       const d = Math.hypot(s.x - at.x, s.y + (s.c ? 0.65 : 0.9) - at.y, s.z - at.z); // from the middle of the body (lower crouching)
       if (d < radius) this.damage(name, shooter, targetName, target, Math.round(damage * (1 - d / radius)), false, w, now);

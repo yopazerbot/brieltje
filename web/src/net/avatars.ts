@@ -683,7 +683,7 @@ export class Avatars {
   canBeHit(name: string): boolean {
     const a = this.avatars.get(name);
     const s = a?.latest;
-    return !!s && s.armed && s.alive && !a.killed && !s.safe && !s.d && !s.bike && !a.away;
+    return !!s && s.armed && s.alive && !a.killed && !s.safe && !s.d && !a.away; // a bike's rider is hit as on foot (server/carHits.mjs)
   }
 
   /** Players on foot, for the car to stop against. */

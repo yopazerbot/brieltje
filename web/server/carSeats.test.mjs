@@ -196,7 +196,7 @@ test('up and down: a car climbs no faster than a walker may (it was the car\'s 6
   assert.ok(car.x - x0 > 49, `across at 50 m/s: ${(car.x - x0).toFixed(1)} m`);
 });
 
-test('hits and blasts agree: nobody in a car or on a bike is hurt by either, and nobody fights from one', () => {
+test('hits and blasts agree: nobody in a car is hurt by either, a bike\'s rider is (no cover), and nobody fights from one', () => {
   const s = setup();
   const { game, car, send, now } = s;
   const [dan, pam] = crew(s);
@@ -209,10 +209,16 @@ test('hits and blasts agree: nobody in a car or on a bike is hurt by either, and
     foe.nextHit = 0;
     send('foe', foe, { t: 'hit', target, w: 'pistol', body: 1, head: 0 });
   }
-  assert.deepEqual([dan.hp, pam.hp, kid.hp], [100, 100, 100], 'bullets');
+  assert.deepEqual([dan.hp, pam.hp], [100, 100], 'bullets');
+  assert.ok(kid.hp < 100, 'a bike\'s rider: hit');
+  const kidHp = kid.hp;
   game.blast('foe', { x: car.x, y: car.y + 1, z: car.z + 1 }, 'grenade');
+  assert.deepEqual([dan.hp, pam.hp], [100, 100], 'a blast: the car takes it, not its riders');
+  assert.ok(!kid.alive || kid.hp < kidHp, 'a bike\'s rider: hurt by the blast');
+  assert.ok(game.vehicleDamage.recs.get(`car:${car.id}`)?.hp < 800, 'the car took the grenade');
   game.blast('foe', { x: car.x, y: car.y + 1, z: car.z + 1 }, 'bazooka');
-  assert.deepEqual([dan.hp, pam.hp, kid.hp], [100, 100, 100], 'blasts');
+  assert.deepEqual([dan.alive, pam.alive], [false, false], 'broken by the rocket: it explodes, those in it down (server/carHits.mjs)');
+  assert.equal(foe.score.kills, 2 + (kid.alive ? 0 : 1), 'the kills the attacker\'s');
   // Control: the same blast hurts someone on foot there.
   const walker = s.player('walker', { x: car.x + 0.5, y: car.y, z: car.z + 1 });
   game.blast('foe', { x: car.x, y: car.y + 1, z: car.z + 1 }, 'grenade');

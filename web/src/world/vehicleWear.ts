@@ -129,8 +129,11 @@ export class VehicleWear {
   private readonly v = new THREE.Vector3();
   /** Its rays may pass sprites on a vehicle (a rider's name), which three.js only tests with a camera (as effects.ts does) */
   private readonly ray = Object.assign(new THREE.Raycaster(), { camera: new THREE.PerspectiveCamera() });
-  /** Whether a hit of yours on a vehicle can count now (a team match: main.ts asks games). */
-  live: () => boolean = () => false;
+  /**
+   * Whether a hit of yours on this vehicle can count now (main.ts asks games): any in a team match, a car with someone in
+   * it in free play (server/carHits.mjs; the server checks the rest).
+   */
+  live: (k: Kind, riders: (string | null)[]) => boolean = () => false;
   /** Whether you may damage it: nobody of your team (nor you) sits in it (main.ts asks games.friend). */
   friendly: (name: string) => boolean = () => false;
   /** One of your own team's vehicles in Steal the flag (shared/flagFields.mjs vehicleTeam): the server takes no hit on it */
@@ -172,10 +175,10 @@ export class VehicleWear {
     if (!who) return;
     const key = `${who.k}:${who.id}`;
     this.mineAt.set(key, performance.now()); // its splats are where your paint landed: none more from the damage it tells
-    if (!this.live()) return;
-    if ((this.wear.get(key)?.st ?? 0) >= STAGE.wreck) return;
     const v = this.find(who.k, who.id);
-    if (!v || v.riders.some((n) => n !== null && this.friendly(n)) || this.ownTeam(who.k, who.id)) return;
+    if (!v || !this.live(who.k, v.riders)) return;
+    if ((this.wear.get(key)?.st ?? 0) >= STAGE.wreck) return;
+    if (v.riders.some((n) => n !== null && this.friendly(n)) || this.ownTeam(who.k, who.id)) return;
     const e = this.pending.get(key) ?? { ...who, w, n: 0 };
     e.n++;
     this.pending.set(key, e);
