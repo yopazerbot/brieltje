@@ -1,6 +1,7 @@
 // Sessions, furniture and the spawned Teslas, fighting stats, the login log, the
 // interest page's sign-ups (server/interest.mjs), the daily totals of how much the game is played
-// (server/stats.mjs) with the day's visitor codes (kept for that Belgian day only), players'
+// (server/stats.mjs; kept without a time limit, with each day's sketches of different players, which hold no
+// name) with the day's visitor codes (kept for that Belgian day only), players'
 // feedback (server/feedback.mjs) and the game night's sign-ups (server/gamenight.mjs).
 // Railway: Postgres via DATABASE_URL. Local development without it: a JSON
 // file in web/.data/ (not in git).
@@ -10,6 +11,7 @@ const STAT_KEYS = ['kills', 'deaths', 'headshots', 'wins'];
 
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
+import { bucketStart } from './statsRange.mjs';
 
 const MAX_LOG = 500;
 /**
@@ -43,7 +45,7 @@ async function replace(from, to) {
 export class FileStore {
   constructor(file) {
     this.file = file;
-    this.data = { audit: [], sessions: [], stats: {}, meta: {}, furniture: [], cars: [], interest: [], interestId: 0, daily: {}, feedback: [], feedbackId: 0, gamenight: [], gamenightId: 0, visits: null, accounts: [], zombieBest: [], homeGrants: [], raceBest: [], gnomeFound: [], gameWins: [], passkeys: [] };
+    this.data = { audit: [], sessions: [], stats: {}, meta: {}, furniture: [], cars: [], interest: [], interestId: 0, daily: {}, sketches: {}, feedback: [], feedbackId: 0, gamenight: [], gamenightId: 0, visits: null, accounts: [], zombieBest: [], homeGrants: [], raceBest: [], gnomeFound: [], gameWins: [], passkeys: [] };
   }
   async init() {
     await mkdir(resolve(this.file, '..'), { recursive: true });
@@ -432,8 +434,53 @@ export class FileStore {
     d[key] = Math.max(d[key] || 0, n);
     await this.save();
   }
-  async listDaily(from) {
-    return Object.entries(this.data.daily).filter(([day]) => day >= from).flatMap(([day, keys]) => Object.entries(keys).map(([key, value]) => ({ day, key, value })));
+  async listDaily(from, to = '9999-12-31') {
+    return Object.entries(this.data.daily).filter(([day]) => day >= from && day <= to).flatMap(([day, keys]) => Object.entries(keys).map(([key, value]) => ({ day, key, value })));
+  }
+  /** A sealed day's numbers set (server/stats.mjs seal): set, not added, so sealing a day twice changes nothing. */
+  async setDaily(day, counts) {
+    if (!Object.keys(counts).length) return;
+    Object.assign((this.data.daily[day] ||= {}), counts);
+    await this.save();
+  }
+  /** Per bucket ('day', 'week', 'month' or '' for the whole range) and key: the sum and the most of days `from` to `to`. */
+  async sumDaily(from, to, by, keys) {
+    const out = new Map();
+    for (const [day, row] of Object.entries(this.data.daily)) {
+      if (day < from || day > to) continue;
+      const b = bucketStart(day, by);
+      for (const [key, v] of Object.entries(row)) {
+        if (keys && !keys.includes(key)) continue;
+        const k = `${b}|${key}`;
+        const o = out.get(k) || { b, key, sum: 0, max: 0 };
+        o.sum += Number(v);
+        o.max = Math.max(o.max, Number(v));
+        out.set(k, o);
+      }
+    }
+    return [...out.values()];
+  }
+  /** The first day with any of the counted numbers (not only the keys in `besides`), or null. */
+  async firstDaily(besides) {
+    let first = null;
+    for (const [day, row] of Object.entries(this.data.daily)) {
+      if ((!first || day < first) && Object.keys(row).some((k) => !besides.includes(k))) first = day;
+    }
+    return first;
+  }
+  /** The days from `from` to `to` that have `key`. */
+  async daysWith(key, from = '0000-00-00', to = '9999-12-31') {
+    return Object.entries(this.data.daily).filter(([day, row]) => day >= from && day <= to && key in row).map(([day]) => day);
+  }
+  /** A day's sketches of different names (server/sketch.mjs), by kind: set, not added. */
+  async setSketches(day, sketches) {
+    if (!Object.keys(sketches).length) return;
+    Object.assign((this.data.sketches[day] ||= {}), sketches);
+    await this.save();
+  }
+  async listSketches(from, to) {
+    return Object.entries(this.data.sketches).filter(([day]) => day >= from && day <= to)
+      .flatMap(([day, kinds]) => Object.entries(kinds).map(([kind, data]) => ({ day, kind, data })));
   }
   /** The day's seed for the visitor codes (server/stats.mjs): the stored one, or `fresh` for a day without one. */
   async visitSeed(day, fresh) {
@@ -700,6 +747,15 @@ class PgStore {
         at timestamptz not null default now(),
         data jsonb not null,
         token_hash text not null
+      );
+      -- Per day, a sketch of the different players' names (server/sketch.mjs): no name and no hash, only the
+      -- registers of a HyperLogLog of keyed hashes, so periods longer than the login log's 90 days can be counted.
+      -- Kept without a time limit, like the daily totals.
+      create table if not exists daily_sketch (
+        day text not null,
+        kind text not null,
+        data text not null,
+        primary key (day, kind)
       );
       create table if not exists visit_seed (
         day text primary key,
@@ -1060,8 +1116,53 @@ class PgStore {
   async maxDaily(day, key, n) {
     await this.pool.query('insert into daily (day, key, value) values ($1, $2, $3) on conflict (day, key) do update set value = greatest(daily.value, excluded.value)', [day, key, n]);
   }
-  async listDaily(from) {
-    const r = await this.pool.query('select day, key, value from daily where day >= $1', [from]);
+  async listDaily(from, to = '9999-12-31') {
+    const r = await this.pool.query('select day, key, value from daily where day >= $1 and day <= $2', [from, to]);
+    return r.rows;
+  }
+  /** A sealed day's numbers set in one statement (server/stats.mjs seal): set, not added, so sealing twice changes nothing. */
+  async setDaily(day, counts) {
+    const keys = Object.keys(counts);
+    if (!keys.length) return;
+    await this.pool.query(
+      `insert into daily (day, key, value) select $1::text, k, v from unnest($2::text[], $3::bigint[]) as t(k, v)
+       on conflict (day, key) do update set value = excluded.value`,
+      [day, keys, keys.map((k) => counts[k])]);
+  }
+  /**
+   * Per bucket ('day', 'week' from Monday, 'month', or '' for the whole range) and key: the sum and the most of days
+   * `from` to `to`, added up in the database, so five years cost one short answer. `by` is one of four fixed words.
+   */
+  async sumDaily(from, to, by, keys) {
+    const bucket = { day: 'day', week: "to_char(date_trunc('week', day::date), 'YYYY-MM-DD')", month: "left(day, 7) || '-01'", '': "''" }[by];
+    if (bucket === undefined) throw new Error('bad bucket');
+    const r = await this.pool.query(
+      `select ${bucket} as b, key, sum(value)::bigint as sum, max(value)::bigint as max from daily
+       where day >= $1 and day <= $2 and ($3::text[] is null or key = any($3::text[])) group by 1, 2`,
+      [from, to, keys ?? null]);
+    return r.rows.map((x) => ({ b: x.b, key: x.key, sum: Number(x.sum), max: Number(x.max) }));
+  }
+  /** The first day with any of the counted numbers (not only the keys in `besides`), or null. */
+  async firstDaily(besides) {
+    const r = await this.pool.query('select min(day) as day from daily where key <> all($1::text[])', [besides]);
+    return r.rows[0]?.day ?? null;
+  }
+  /** The days from `from` to `to` that have `key`. */
+  async daysWith(key, from = '0000-00-00', to = '9999-12-31') {
+    const r = await this.pool.query('select day from daily where key = $1 and day >= $2 and day <= $3', [key, from, to]);
+    return r.rows.map((x) => x.day);
+  }
+  /** A day's sketches of different names (server/sketch.mjs), by kind, in one statement: set, not added. */
+  async setSketches(day, sketches) {
+    const kinds = Object.keys(sketches);
+    if (!kinds.length) return;
+    await this.pool.query(
+      `insert into daily_sketch (day, kind, data) select $1::text, k, v from unnest($2::text[], $3::text[]) as t(k, v)
+       on conflict (day, kind) do update set data = excluded.data`,
+      [day, kinds, kinds.map((k) => sketches[k])]);
+  }
+  async listSketches(from, to) {
+    const r = await this.pool.query('select day, kind, data from daily_sketch where day >= $1 and day <= $2', [from, to]);
     return r.rows;
   }
   /**

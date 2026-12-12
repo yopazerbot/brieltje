@@ -35,7 +35,22 @@
 // different players over a period: the distinct names of players together and the names typed by
 // players alone. Only those counts leave the server, never the names.
 //
-// Admin only: GET /api/admin/stats (60 days, with the four periods the page offers), GET
+// Kept without a time limit (Yoshi, 12 Dec 2026: "kept indefinitely, not only 30 days"): the daily totals
+// above, which hold nothing about a person. Once a Belgian day is over (and 5 minutes more), it is sealed:
+// its logins and failures from the login log, its sign-ups and its feedback are written into the day's
+// totals as numbers, so they outlive the log's 90 days, a deleted sign-up and deleted feedback. The
+// different players of a day go into a sketch per kind (all, together, alone; server/sketch.mjs): no
+// name and no hash, only the registers of a HyperLogLog of HMACs under a key made from STATS_SECRET, so
+// a period of any length can be counted by merging its days' sketches. Within the log's 90 days the
+// count is exact, from the names; before that it is the sketches' estimate (about 1.6 % off at most
+// for large numbers, close to exact for small ones). Without STATS_SECRET no sketch is kept and those
+// periods show no count. At start, every day not yet sealed is sealed from what the store still has
+// (the back-fill). Visitors and players are counted once per day by design (the day's salt), so a
+// period adds up its days: there is nothing to merge for them.
+//
+// Admin only: GET /api/admin/stats (a period: ?period= one of the presets in server/statsRange.mjs, or
+// ?from=YYYY-MM-DD&to=YYYY-MM-DD, at most five years; with the period before it, a chart per day, week
+// or month, and the hours; at most 60 calls a minute per address), GET
 // /api/admin/audit (the log), and GET /api/admin/live, a stream (Server-Sent Events) with today's
 // numbers, who is playing, new log lines, a nudge when the sign-ups or the feedback change, and the
 // scoreboard (the game's scores, round and game mode, for web/public/admin/scores/). It is built from
@@ -57,9 +72,16 @@
 
 import { createHash, createHmac, randomBytes } from 'node:crypto';
 import { guard } from './guard.mjs';
+import { Sketch } from './sketch.mjs';
+import { PRESETS, chartOf, customRange, presetRange, span } from './statsRange.mjs';
 
 const BOT = /bot|crawl|spider|slurp|preview|monitor|curl|wget|python|headless|lighthouse/i;
-const DAYS = 60;
+const LOG_DAYS = 90; // the login log's days (server/auth.mjs): names and its counts are exact within them
+const SEAL_AFTER = 5 * 60_000; // a day is sealed this long after it ends (a late report can still count)
+const EXTRA = ['logins', 'failed', 'signups', 'fb_rated', 'fb_stars', 'fb_comments']; // written when a day is sealed
+const MARKS = ['sealed', 'sketched']; // a sealed day; a day with its sketches of names
+const CHART_KEYS = ['game_visitors', 'game_players', 'starts', 'minutes', 'interest_visitors'];
+const KINDS = ['all', 'together', 'alone'];
 const QUIET = 75_000; // a visit without a report for this long has stopped playing
 const WRITE_MS = 20_000; // totals not yet written go to the store this often
 const REFRESH_MS = 60_000; // while an admin page is open, today's totals are read back this often (another server may count too)
@@ -155,7 +177,7 @@ function shape(counts) {
  * Belgian time, first seen by then). Names are compared without case. The admin's names (their
  * logins) are left out, so Yoshi's own games don't count.
  */
-function names(rows, from, to, until) {
+function nameSets(rows, from, to, until) {
   const admin = new Set(rows.filter((r) => r.event === 'login_ok').map((r) => nameKey(r.username)));
   const together = new Set();
   const alone = new Set();
@@ -165,8 +187,53 @@ function names(rows, from, to, until) {
     if (!n || admin.has(n)) continue;
     (r.event === 'solo_start' ? alone : together).add(n);
   }
-  return { all: new Set([...together, ...alone]).size, together: together.size, alone: alone.size };
+  return { all: new Set([...together, ...alone]), together, alone };
 }
+function names(rows, from, to, until) {
+  const s = nameSets(rows, from, to, until);
+  return { all: s.all.size, together: s.together.size, alone: s.alone.size };
+}
+
+/**
+ * Per day, the numbers the daily totals don't count themselves: logins and failures from the login log's
+ * counts, sign-ups and feedback from their own times. A day is sealed with these (Stats.seal).
+ */
+export function extrasByDay(events, signups, feedback) {
+  const out = new Map();
+  const add = (d, k, n = 1) => {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return;
+    const o = out.get(d) || {};
+    o[k] = (o[k] || 0) + n;
+    out.set(d, o);
+  };
+  for (const r of events) {
+    if (IN(r.event)) add(r.day, 'logins', Number(r.n));
+    if (FAILED(r.event)) add(r.day, 'failed', Number(r.n));
+  }
+  for (const s of signups) {
+    const at = Date.parse(s.data?.at);
+    if (Number.isFinite(at)) add(beClock(at).day, 'signups');
+  }
+  for (const f of feedback) {
+    const d = String(f.time || '').slice(0, 10);
+    if (Number.isInteger(f.stars) && f.stars >= 1 && f.stars <= 5) {
+      add(d, 'fb_rated');
+      add(d, 'fb_stars', f.stars);
+    }
+    if (f.comment) add(d, 'fb_comments');
+  }
+  return out;
+}
+
+/** Rows of { key, sum, max } as one period's totals: sums, but the most at once is the most of the days. */
+function totals(rows) {
+  const out = {};
+  for (const r of rows) if (!MARKS.includes(r.key)) out[r.key] = r.key === 'peak_players' ? r.max : r.sum;
+  return out;
+}
+const addTo = (o, extra) => {
+  for (const [k, n] of Object.entries(extra)) o[k] = (o[k] || 0) + n;
+};
 
 export class Stats {
   /**
@@ -189,7 +256,12 @@ export class Stats {
     this.salt = null; // { day, p }: the day's salt, once the store has given the seed
     this.seen = new Set(); // hashes this server has seen today (the store decides for the others)
     this.jobs = new Set(); // counting that waits for the store
-    this.nameRows = []; // the login log's names of the last 60 days, for counts only (never sent)
+    this.nameRows = []; // the login log's names of its 90 days, for counts only (never sent)
+    // The key of the names' sketches: made from STATS_SECRET, so the store alone can't test a name against them.
+    this.nameKey = this.key && createHmac('sha256', this.key).update('brieltje name sketch').digest();
+    this.sealedTo = ''; // every day up to this one is sealed
+    this.sealing = null;
+    this.reports = new Window(60_000);
     this.lock = Promise.resolve(); // one write or read-back at a time
     this.forgot = ''; // the day whose earlier seeds and hashes were deleted
     this.refreshedAt = 0;
@@ -223,10 +295,12 @@ export class Stats {
     }
     await this.forget();
     await this.refreshToday();
+    await this.seal().catch((e) => console.error('stats seal failed', String(e)));
   }
 
   async periodic() {
     await this.forget();
+    await this.seal().catch((e) => console.error('stats seal failed', String(e)));
     if (this.streams.size && this.now() - this.refreshedAt >= REFRESH_MS - 1000) await this.refreshToday();
     else await this.flush();
   }
@@ -293,7 +367,7 @@ export class Stats {
         if (IN(r.event)) counts.logins = (counts.logins || 0) + Number(r.n);
         if (FAILED(r.event)) counts.failed = (counts.failed || 0) + Number(r.n);
       }
-      this.nameRows = await this.store.logNames(addDays(d, -(DAYS - 1)));
+      this.nameRows = await this.store.logNames(addDays(d, -(LOG_DAYS - 1)));
       // Anything counted while this was reading is still pending (no write runs meanwhile).
       for (const [k, n] of Object.entries(this.pending[d] || {})) counts[k] = (counts[k] || 0) + n;
       if ((this.peaks[d] || 0) > (counts.peak_players || 0)) counts.peak_players = this.peaks[d];
@@ -301,6 +375,79 @@ export class Stats {
       this.refreshedAt = this.now();
       this.dirty.stats = true;
     });
+  }
+
+  /** The sealing of the days that are over, one at a time. */
+  seal() {
+    this.sealing ||= this.sealDays().finally(() => {
+      this.sealing = null;
+    });
+    return this.sealing;
+  }
+
+  /**
+   * Every day that is over and not sealed yet: its logins, failures, sign-ups and feedback set as numbers in
+   * its totals, and (with STATS_SECRET, within the login log's days) its sketches of different names. At the
+   * first start this back-fills every day the store has anything for. Set, never added: two servers sealing
+   * the same day write the same numbers.
+   */
+  async sealDays() {
+    const upTo = addDays(beClock(this.now() - SEAL_AFTER).day, -1);
+    if (this.sealedTo === upTo) return;
+    const logFrom = addDays(this.day(), -(LOG_DAYS - 1));
+    const [sealed, sketched, events, rows, signups, feedback, first] = await Promise.all([
+      this.store.daysWith('sealed'), this.nameKey ? this.store.daysWith('sketched', logFrom) : [],
+      this.store.logCounts('2000-01-01'), this.store.logNames(logFrom), this.store.listInterest(), this.store.listFeedback(5000),
+      this.store.firstDaily([...MARKS, ...EXTRA]),
+    ]);
+    const done = new Set(sealed);
+    const drawn = new Set(sketched);
+    const extras = extrasByDay(events, signups, feedback);
+    let from = first || upTo;
+    for (const d of extras.keys()) if (d < from) from = d;
+    if (span(from, upTo) > 4000) from = addDays(upTo, -3999);
+    for (let d = from; d <= upTo; d = addDays(d, 1)) {
+      if (!done.has(d)) {
+        const counts = { sealed: 1 };
+        for (const [k, n] of Object.entries(extras.get(d) || {})) if (d >= logFrom || (k !== 'logins' && k !== 'failed')) counts[k] = n;
+        await this.store.setDaily(d, counts);
+      }
+      if (this.nameKey && d >= logFrom && !drawn.has(d)) {
+        const sets = nameSets(rows, d, d);
+        const out = {};
+        for (const kind of KINDS) if (sets[kind].size) out[kind] = this.sketchOf(sets[kind]).encode();
+        await this.store.setSketches(d, out);
+        await this.store.setDaily(d, { sketched: 1 });
+      }
+    }
+    this.sealedTo = upTo;
+  }
+
+  /** Names (compared without case) into a sketch, each as an HMAC under the sketches' key. */
+  sketchOf(names, into = new Sketch()) {
+    for (const n of names) into.addHash(createHmac('sha256', this.nameKey).update(n).digest());
+    return into;
+  }
+
+  /**
+   * Different players on days `from` to `to`: exact from the login log's names within its 90 days, else
+   * (with STATS_SECRET) the days' sketches merged with the log's names, as an estimate; else null.
+   */
+  async namesOf(from, to, until) {
+    const logFrom = addDays(this.day(), -(LOG_DAYS - 1));
+    if (from >= logFrom) return { ...names(this.nameRows, from, to, until), approx: false };
+    if (!this.nameKey) return null;
+    const sk = Object.fromEntries(KINDS.map((k) => [k, new Sketch()]));
+    const before = addDays(logFrom, -1);
+    for (const r of await this.store.listSketches(from, to < before ? to : before)) {
+      const s = Sketch.decode(r.data);
+      if (s && sk[r.kind]) sk[r.kind].merge(s);
+    }
+    if (to >= logFrom) {
+      const sets = nameSets(this.nameRows, logFrom, to, until);
+      for (const kind of KINDS) this.sketchOf(sets[kind], sk[kind]);
+    }
+    return { all: sk.all.count(), together: sk.together.count(), alone: sk.alone.count(), approx: true };
   }
 
   /** The live view's copy of today, a new day starting empty. */
@@ -507,7 +654,10 @@ export class Stats {
     if (p === '/api/admin/stats' || p === '/api/admin/audit' || p === '/api/admin/live') {
       if (!admin) return (this.json(res, 403, { error: 'Admin only' }), true);
       if (req.method !== 'GET') return (this.json(res, 405, { error: 'GET only' }, { Allow: 'GET' }), true);
-      if (p === '/api/admin/stats') return (await this.report(res), true);
+      if (p === '/api/admin/stats') {
+        if (!this.reports.hit(this.clientKey(req), 60)) return (this.json(res, 429, { error: 'Too many requests', code: 'tooMany' }), true);
+        return (await this.report(res, url), true);
+      }
       if (p === '/api/admin/live') return (await this.live(req, res), true);
       const limit = Math.max(1, Math.min(2000, Number(url.searchParams.get('limit')) || 500));
       return (this.json(res, 200, { log: await this.store.recentLog(limit) }), true);
@@ -569,70 +719,101 @@ export class Stats {
   }
 
   /**
-   * The 60 days (today as the live view counts it), and per period the bounds and what can't be
-   * added up from the days: the different players by name, and today's comparison with yesterday
-   * until the same time. Sign-ups and feedback are added per day from their own times.
+   * A period's numbers: its totals up to yesterday (`cur`) and today's apart (`today`, which the live view
+   * keeps current), the period before (`prev`, null for all time), a chart per day, week or month (also up to
+   * yesterday), and the different players by name. The totals hold the hours added up, for "When people play".
+   * Days not sealed yet (today, a day that just ended) get their logins, sign-ups and feedback from the
+   * sources, as before. Answers 400 with a code for a period that isn't one.
    */
-  async report(res) {
+  async report(res, url) {
+    const q = url.searchParams;
     await this.ready;
     await this.refreshToday();
+    await this.seal().catch((e) => console.error('stats seal failed', String(e)));
     const t = this.now();
     const c = beClock(t);
-    const from = addDays(c.day, -(DAYS - 1));
-    const [rows, events, signups, feedback] = await Promise.all([
-      this.store.listDaily(from), this.store.logCounts(from), this.store.listInterest(), this.store.listFeedback(5000),
+    const today = c.day;
+    const y = addDays(today, -1);
+    const since = await this.store.firstDaily([...MARKS, ...EXTRA]);
+    let period = q.get('period') ?? 'today';
+    let r;
+    if (q.has('from') || q.has('to')) {
+      period = 'custom';
+      r = customRange(q.get('from'), q.get('to'), today);
+    } else {
+      r = PRESETS.includes(period) ? presetRange(period, today, since) : { error: 'badPeriod' };
+    }
+    if (r.error) return this.json(res, 400, { error: 'Not a period', code: r.error });
+    const past = (to) => (to < today ? to : y); // the store's days; today comes from the live view
+    const chart = chartOf(r.from, r.to);
+    const lo = [r.from, chart.from, r.prevFrom].filter(Boolean).sort()[0];
+    const logFrom = addDays(today, -(LOG_DAYS - 1));
+    const [curRows, prevRows, chartRows, sealed, events, signups, feedback, yRows] = await Promise.all([
+      r.from <= past(r.to) ? this.store.sumDaily(r.from, past(r.to), '') : [],
+      r.prevFrom ? this.store.sumDaily(r.prevFrom, r.prevTo, '') : [],
+      chart.from <= past(chart.to) ? this.store.sumDaily(chart.from, past(chart.to), chart.by, CHART_KEYS) : [],
+      this.store.daysWith('sealed', lo, y),
+      this.store.logCounts(lo > logFrom ? lo : logFrom),
+      this.store.listInterest(),
+      this.store.listFeedback(5000),
+      r.until ? this.store.listDaily(y, y) : [],
     ]);
-    const raw = new Map();
-    for (let i = DAYS - 1; i >= 0; i--) raw.set(addDays(c.day, -i), {});
-    for (const r of rows) {
-      const o = raw.get(r.day);
-      if (o) o[r.key] = Number(r.value);
+    const cur = totals(curRows);
+    const prev = r.prevFrom ? totals(prevRows) : null;
+    // Days that aren't sealed yet: their extras from the sources.
+    const done = new Set(sealed);
+    const extras = extrasByDay(events, signups, feedback);
+    for (const [d, ex] of extras) {
+      if (d < lo || d > y || done.has(d)) continue;
+      if (d >= r.from && d <= r.to) addTo(cur, ex);
+      if (prev && d >= r.prevFrom && d <= r.prevTo) addTo(prev, ex);
     }
-    if (this.today.day === c.day) raw.set(c.day, { ...this.today.counts }); // with what isn't written yet, and today's logins
-    const days = new Map([...raw].map(([d, v]) => [d, shape(v)]));
-    const add = (d, k, n = 1) => {
-      const o = days.get(d);
-      if (o) o[k] = (o[k] || 0) + n;
-    };
-    for (const r of events) {
-      if (r.day === c.day && this.today.day === c.day) continue; // in today's counts already
-      if (IN(r.event)) add(r.day, 'logins', Number(r.n));
-      if (FAILED(r.event)) add(r.day, 'failed', Number(r.n));
+    // Today as the live view counts it (with what isn't written yet, and today's logins), with its sign-ups and feedback.
+    let todayRow = null;
+    if (r.to === today) {
+      todayRow = shape(this.today.day === today ? this.today.counts : {});
+      const ex = extras.get(today) || {};
+      for (const k of ['signups', 'fb_rated', 'fb_stars', 'fb_comments']) if (ex[k]) todayRow[k] = ex[k];
     }
-    const y = addDays(c.day, -1);
+    const buckets = chart.buckets.map((b) => ({ key: b.key, from: b.from, to: b.to }));
+    const byKey = new Map(buckets.map((b) => [b.key, b]));
+    for (const row of chartRows) {
+      const b = byKey.get(row.b);
+      if (b) b[row.key] = row.sum;
+    }
+    // Sign-ups yesterday until now's time, for today against yesterday.
     let signupsPrev = 0;
-    for (const s of signups) {
-      const at = Date.parse(s.data?.at);
-      if (!Number.isFinite(at)) continue;
-      const b = beClock(at);
-      add(b.day, 'signups');
-      if (b.day === y && b.time <= c.time) signupsPrev++;
-    }
-    for (const f of feedback) {
-      const d = String(f.time || '').slice(0, 10);
-      if (Number.isInteger(f.stars) && f.stars >= 1 && f.stars <= 5) {
-        add(d, 'fb_rated');
-        add(d, 'fb_stars', f.stars);
+    if (r.until) {
+      for (const s of signups) {
+        const at = Date.parse(s.data?.at);
+        if (!Number.isFinite(at)) continue;
+        const b = beClock(at);
+        if (b.day === y && b.time <= c.time) signupsPrev++;
       }
-      if (f.comment) add(d, 'fb_comments');
     }
-    const periods = {
-      today: { from: c.day, to: c.day, prevFrom: y, prevTo: y, until: c.time },
-      yesterday: { from: y, to: y, prevFrom: addDays(c.day, -2), prevTo: addDays(c.day, -2) },
-      d7: { from: addDays(c.day, -6), to: c.day, prevFrom: addDays(c.day, -13), prevTo: addDays(c.day, -7) },
-      d30: { from: addDays(c.day, -29), to: c.day, prevFrom: addDays(c.day, -59), prevTo: addDays(c.day, -30) },
-    };
-    for (const [k, p] of Object.entries(periods)) {
-      p.names = { cur: names(this.nameRows, p.from, p.to), prev: names(this.nameRows, p.prevFrom, p.prevTo, k === 'today' ? `${y} ${c.time}:59` : undefined) };
-    }
-    periods.today.signupsPrev = signupsPrev;
+    const yRaw = {};
+    for (const row of yRows) yRaw[row.key] = Number(row.value);
+    const [namesCur, namesPrev] = await Promise.all([
+      this.namesOf(r.from, r.to),
+      r.prevFrom ? this.namesOf(r.prevFrom, r.prevTo, r.until ? `${y} ${c.time}:59` : undefined) : null,
+    ]);
+    const sketchedFrom = this.nameKey ? (await this.store.daysWith('sketched'))?.sort()[0] : null;
     this.json(res, 200, {
       now: { ...c, ms: t },
-      days: [...days].map(([d, v]) => ({ day: d, ...v })),
-      periods,
+      period,
+      range: { from: r.from, to: r.to, days: span(r.from, r.to), prevFrom: r.prevFrom, prevTo: r.prevTo, today: !!r.until },
+      cur: shape(cur),
+      prev: prev && shape(prev),
+      today: todayRow,
+      yesterday: r.until ? shape(yRaw) : null,
+      chart: { from: chart.from, to: chart.to, by: chart.by, buckets },
+      names: { cur: namesCur, prev: namesPrev },
+      // From when different players can be counted: the log's first day, or the first day with a sketch.
+      namesFrom: sketchedFrom && sketchedFrom < logFrom ? sketchedFrom : logFrom,
+      signupsPrev,
       playing: this.playing(),
       interest: signups.length,
-      since: rows.length ? rows.map((r) => r.day).sort()[0] : null,
+      since,
       detailSince: this.detailSince || null,
       restartProof: !!this.key, // STATS_SECRET set: the day's codes are kept, so a restart counts nobody again
     });
