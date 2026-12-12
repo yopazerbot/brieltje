@@ -20,6 +20,8 @@ import { EVENING_TEAMS } from './host.mjs';
 
 export const EVENING_KEY = 'host_evening';
 export const SAVE_MS = 3000;
+/** Older than this, a saved row's guests come off the lock's list (a guest's session lasts 12 hours at most) */
+export const GUEST_STALE_MS = 24 * 3600_000;
 const NAMES = 5000; // the most names any list holds when taken back, the newest (a Set and a table keep the order they were added in): only a bound against abuse
 
 const table = () => Object.create(null);
@@ -29,18 +31,28 @@ const count = (v) => (Number.isFinite(v) && v >= 0 ? Math.floor(v) : 0);
 /** The part of the host's state an evening keeps (a plain object). */
 export function eveningOf(h) {
   return {
-    locked: h.locked, admitted: [...h.admitted], muted: [...h.muted], chatOff: h.chatOff,
+    locked: h.locked, admitted: [...h.admitted], lockGuests: [...h.lockGuests], muted: [...h.muted], chatOff: h.chatOff,
     teamCount: h.teamCount, teams: { ...h.teams }, programme: h.programme, nextIndex: h.nextIndex,
     scores: { ...h.scores }, teamPoints: h.teamPoints, history: h.history, awards: h.awards,
     starts: h.starts, marks: h.marks, markN: h.markN, hosted: h.hosted,
   };
 }
 
-/** Saved evening `e` back into host `h`, each part checked (a damaged row restores what is sound and nothing else). */
-export function restore(h, e) {
+/**
+ * Saved evening `e` back into host `h`, each part checked (a damaged row restores what is sound and nothing else). `stale`:
+ * the row is older than GUEST_STALE_MS, so the guests on the lock's list go (their sessions are over, their names free).
+ */
+export function restore(h, e, stale = false) {
   if (!e || typeof e !== 'object') return;
   h.locked = e.locked === true;
-  h.admitted = h.locked ? new Set(names(e.admitted)) : new Set(); // the current lock's own list (host.mjs shut), only while locked
+  // The current lock's own list (host.mjs shut), only while locked. A row from before `lockGuests` was kept: every name
+  // on it is taken for a guest.
+  h.admitted = h.locked ? new Set(names(e.admitted)) : new Set();
+  h.lockGuests = new Set(Array.isArray(e.lockGuests) ? names(e.lockGuests).filter((n) => h.admitted.has(n)) : h.admitted);
+  if (stale) {
+    for (const n of h.lockGuests) h.admitted.delete(n);
+    h.lockGuests = new Set();
+  }
   h.muted = new Set(names(e.muted));
   h.chatOff = e.chatOff === true;
   h.teamCount = [0, 2, 3, 4].includes(e.teamCount) ? e.teamCount : 0;
@@ -79,7 +91,7 @@ export class EveningKeeper {
       row = null; // a damaged row: a clean evening
     }
     if (row && typeof row.evening === 'object' && row.evening) {
-      restore(this.h, row.evening);
+      restore(this.h, row.evening, !(Number.isFinite(row.at) && this.now() - row.at <= GUEST_STALE_MS));
       console.log(JSON.stringify({ event: 'host_evening_restored', players: Object.keys(this.h.scores).length, games: this.h.history.length }));
     }
     this.last = JSON.stringify(eveningOf(this.h));

@@ -101,3 +101,27 @@ test("locked doors: only who played at the lock (or was let in since) comes in; 
   assert.equal(h.shut({ username: 'ann', role: 'player' }), true, 'ann, gone before this lock, waits to be let in');
   assert.equal(h.shut({ username: 'newbie', role: 'guest' }), true);
 });
+
+test("a guest whose session ended is off the locked doors' list; an account stays on it", () => {
+  const s = setup();
+  s.join('gia', 'guest');
+  s.join('acc', 'player');
+  const h = s.game.host;
+  h.act('admin', { op: 'lock', on: true });
+  const now = Date.now();
+  // Gia's session still runs: nothing changes.
+  h.sweepLock(new Map([['k-gia', { username: 'gia', role: 'guest', expires: now + 1000 }]]), now);
+  assert.ok(h.admitted.has('gia') && h.admitted.has('acc'));
+  // Logged out or expired: gone from the list, and her name knocks like anyone's (someone else may have it now).
+  h.sweepLock(new Map([['k-gia', { username: 'gia', role: 'guest', expires: now - 1 }]]), now);
+  assert.ok(!h.admitted.has('gia'), 'the guest is off the list');
+  assert.ok(h.admitted.has('acc'), "an account's name is its owner's alone: it stays");
+  assert.equal(h.shut({ username: 'gia', role: 'guest' }), true);
+  assert.equal(h.shut({ username: 'acc', role: 'player' }), false);
+  assert.equal(h.locked, true, 'the doors stay locked');
+  // A guest the host let in is a guest too.
+  h.shut({ username: 'newbie', role: 'guest' });
+  h.act('admin', { op: 'admit', name: 'newbie' });
+  h.sweepLock(new Map(), now);
+  assert.equal(h.shut({ username: 'newbie', role: 'guest' }), true);
+});

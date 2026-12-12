@@ -210,3 +210,24 @@ test("the lock's own list comes back only with a locked door: an open door's old
   a.h.act('admin', { op: 'lock', on: true });
   assert.equal(a.h.shut({ username: 'old', role: 'guest' }), true);
 });
+
+test("taken back more than 24 hours on, the guests come off the lock's list; accounts stay, the doors stay locked", async () => {
+  const t = 1_800_000_000_000;
+  const row = (at, extra = {}) => new Map([[EVENING_KEY, JSON.stringify({ at, evening: { locked: true, admitted: ['gia', 'acc'], lockGuests: ['gia'], ...extra } })]]);
+  const fresh = server(row(t - 3600_000), () => t);
+  await fresh.keeper.load();
+  fresh.keeper.stop();
+  assert.deepEqual([...fresh.h.admitted].sort(), ['acc', 'gia'], 'an hour old: as it was');
+  assert.deepEqual([...fresh.h.lockGuests], ['gia']);
+  const old = server(row(t - 25 * 3600_000), () => t);
+  await old.keeper.load();
+  old.keeper.stop();
+  assert.equal(old.h.locked, true);
+  assert.deepEqual([...old.h.admitted], ['acc'], 'the guest gone, the account kept');
+  assert.equal(old.h.shut({ username: 'gia', role: 'guest' }), true);
+  // A row from before guests were marked: every name taken for a guest.
+  const before = server(new Map([[EVENING_KEY, JSON.stringify({ at: t - 25 * 3600_000, evening: { locked: true, admitted: ['gia', 'acc'] } })]]), () => t);
+  await before.keeper.load();
+  before.keeper.stop();
+  assert.equal(before.h.admitted.size, 0);
+});

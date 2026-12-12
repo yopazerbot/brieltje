@@ -591,6 +591,7 @@ export class Game {
         for (const w of this.watchers) {
           if (this.auth.sessions.get(w.key)?.role !== 'admin') w.ws.close(4002, 'Session ended');
         }
+        this.host?.sweepLock(this.auth.sessions); // a guest whose session ended is off the locked doors' list (server/host.mjs)
       }), 1000).unref(),
     ];
   }

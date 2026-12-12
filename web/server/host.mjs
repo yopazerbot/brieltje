@@ -85,6 +85,9 @@ export class Host {
     // since. Emptied when the doors open and on a new evening. Never the evening's kept names: those stay until the
     // organiser deletes them, and a guest can take any free name, so an old name is no key to locked doors.
     this.admitted = new Set();
+    // Those on it who are guests: dropped from it when their session ends (sweepLock), since a guest's name can be taken
+    // by someone else afterwards. An account's name is its owner's alone.
+    this.lockGuests = new Set();
     this.knocking = new Map(); // name -> { at, role }: tried to come in while locked
     this.frozen = null; // { text } while everyone is frozen
     this.muted = new Set();
@@ -409,17 +412,21 @@ export class Host {
     switch (op) {
       case 'lock':
         // Locked: the lock's list is who plays now, anywhere (and whoever the host is bringing over). Opened: emptied.
-        if (b.on && !this.locked) this.admitted = new Set([...this.online(), ...this.bringing.keys()]);
+        if (b.on && !this.locked) {
+          this.clearLock();
+          for (const [n, role] of this.online()) this.lockIn(n, role);
+          for (const [n, e] of this.bringing) this.lockIn(n, e.role);
+        }
         this.locked = !!b.on;
         if (!this.locked) {
           this.knocking.clear();
-          this.admitted = new Set();
+          this.clearLock();
         }
         g.broadcast({ t: 'system', text: this.locked ? 'The host closed the doors' : 'The host opened the doors', code: this.locked ? 'hostLocked' : 'hostOpened' });
         return { ok: true };
       case 'admit':
         if (!name) return { error: 'Who?', code: 'pickAnother' };
-        this.admitted.add(name);
+        this.lockIn(name, this.knocking.get(name)?.role ?? 'guest'); // not knocking: taken for a guest (the stricter)
         this.knocking.delete(name);
         return { ok: true };
       case 'refuse':
@@ -468,6 +475,7 @@ export class Host {
       case 'kick':
         if (!known(name) || name === by) return { error: 'Pick another player', code: 'pickAnother' };
         this.admitted.delete(name);
+        this.lockGuests.delete(name);
         (g.hub ? g.hub.kick(name, by, b.evening ? EVENING_KICK_MS : undefined) : g.kick(name, by, b.evening ? EVENING_KICK_MS : undefined)).catch((e) => console.error('kick failed', String(e)));
         return { ok: true };
       case 'teams': {
@@ -554,7 +562,7 @@ export class Host {
         // its sides). The programme, the number of teams and the chat switch stay: the host's own settings. The lock's own
         // list goes (the doors open below); a lock after the reset takes who plays then (shut).
         for (const n of Object.keys(this.teams)) if (!this.where(n)) delete this.teams[n];
-        this.admitted = new Set(); // the doors open below: the lock's list goes with it
+        this.clearLock(); // the doors open below: the lock's list goes with it
         // The muted told they may chat again, as on the host's own unmute.
         for (const n of this.muted) {
           const x = this.where(n);
@@ -688,9 +696,9 @@ export class Host {
     if (!g.players.get(by)?.state) return { error: 'Join the game yourself first: they come to where you stand', code: 'notInGame' };
     const duel = g.hub?.duel;
     if (duel?.games().includes(room)) duel.state.members.set(name, null); // sideOf: null, not on a side of this duel any more
-    this.admitted.add(name);
-    this.bringing.set(name, { by, until: Date.now() + BRING_MS });
     const p = room.players.get(name);
+    if (this.locked) this.lockIn(name, p.role);
+    this.bringing.set(name, { by, until: Date.now() + BRING_MS, role: p.role });
     room.send(p.ws, { t: 'system', text: 'The host brings you over.', code: 'hostBrings' });
     p.ws.close(4006, 'To the host'); // src/net/client.ts: again at once, to the open world (its room forgotten)
     return { ok: true };
@@ -700,8 +708,35 @@ export class Host {
   /** The names playing now, in the open world and every room (the admin and the flag's guards not counted). */
   online() {
     const out = [];
-    for (const x of this.game.hub?.games() ?? [this.game]) for (const [n, p] of x.players) if (!p.guard && p.role !== 'admin') out.push(n);
+    for (const x of this.game.hub?.games() ?? [this.game]) for (const [n, p] of x.players) if (!p.guard && p.role !== 'admin') out.push([n, p.role]);
     return out;
+  }
+
+  /** `name` on the lock's own list (shut); a guest marked so (sweepLock). */
+  lockIn(name, role) {
+    this.admitted.add(name);
+    if (role === 'guest') this.lockGuests.add(name);
+    else this.lockGuests.delete(name);
+  }
+
+  clearLock() {
+    this.admitted = new Set();
+    this.lockGuests = new Set();
+  }
+
+  /**
+   * Every second (game.mjs 'sessions'): a guest on the lock's list whose session ended (logged out, expired, kicked) is
+   * taken off it. Their name may be someone else's later; they knock again like anyone. `sessions`: auth's, key -> session.
+   */
+  sweepLock(sessions, now = Date.now()) {
+    if (!this.lockGuests.size) return;
+    const live = new Set();
+    for (const s of sessions.values()) if (s.role === 'guest' && s.expires >= now) live.add(s.username);
+    for (const n of this.lockGuests) {
+      if (live.has(n)) continue;
+      this.lockGuests.delete(n);
+      this.admitted.delete(n);
+    }
   }
 
   everywhere(msg) {
