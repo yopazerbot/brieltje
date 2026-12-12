@@ -415,7 +415,8 @@ export class Host {
         if (b.on && !this.locked) {
           this.clearLock();
           for (const [n, role] of this.online()) this.lockIn(n, role);
-          for (const [n, e] of this.bringing) this.lockIn(n, e.role);
+          const now = Date.now();
+          for (const [n, e] of this.bringing) if (e.until > now) this.lockIn(n, e.role); // still on the way: one that never came is no one to let in
         }
         this.locked = !!b.on;
         if (!this.locked) {

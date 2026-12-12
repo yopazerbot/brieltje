@@ -125,3 +125,16 @@ test("a guest whose session ended is off the locked doors' list; an account stay
   h.sweepLock(new Map(), now);
   assert.equal(h.shut({ username: 'newbie', role: 'guest' }), true);
 });
+
+test('a bring-over still on its way is on the lock\'s list; one that never arrived is not', () => {
+  const s = setup();
+  s.join('ann');
+  const h = s.game.host;
+  const now = Date.now();
+  h.bringing.set('coming', { by: 'admin', until: now + 5000, role: 'guest' });
+  h.bringing.set('never', { by: 'admin', until: now - 1, role: 'guest' });
+  h.act('admin', { op: 'lock', on: true });
+  assert.ok(h.admitted.has('coming'), 'still on the way');
+  assert.ok(!h.admitted.has('never'), 'never arrived: knocks like anyone');
+  assert.equal(h.shut({ username: 'never', role: 'guest' }), true);
+});
