@@ -38,6 +38,7 @@ import { sameText } from './constant-time-text.mjs';
 import { AdminMfa } from './adminMfa.mjs';
 import { words } from './words.mjs';
 import { guard } from './guard.mjs';
+import { setBounded } from './bounded.mjs';
 
 const scryptAsync = promisify(scrypt);
 const ADMIN = (process.env.ADMIN_USERNAME || 'admin').toLowerCase();
@@ -91,6 +92,7 @@ const KICK_MS = 10 * 60_000; // a kicked player's name and browser stay out this
 const JOINED_KEEP = 256; // browsers remembered per address for kicks (see noteJoin)
 const LOG_DAYS = 90; // the login log holds IP addresses: kept this long
 const LOG_ROWS = 20_000;
+const EPOCHS_KEPT = 10_000; // names with a revocation counter (revoke): the oldest go first
 export const ADMIN_NAME = ADMIN;
 /**
  * Names only the admin password logs in under (Yoshi, 7 Nov 2026: "reserve yoshi"): no guest takes one and no
@@ -372,7 +374,8 @@ export class Auth {
    * within a second) and make any login still in progress fail.
    */
   revoke(username) {
-    this.epoch.set(username, (this.epoch.get(username) || 0) + 1);
+    // Bounded (EPOCHS_KEPT): a counter only matters to a login under way for that name, a few seconds at most.
+    setBounded(this.epoch, username, (this.epoch.get(username) || 0) + 1, EPOCHS_KEPT);
     for (const [k, s] of this.sessions) if (s.username === username) this.sessions.delete(k);
   }
 

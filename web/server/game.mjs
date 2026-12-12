@@ -70,6 +70,7 @@ import { Football } from './football.mjs';
 import { GoalTracker, readGoals } from './goals.mjs';
 import { blastPoint } from './grenade.mjs';
 import { paneSpots, paneWithin } from './paneReach.mjs';
+import { setBounded } from './bounded.mjs';
 import { HELI_DOWN, HELI_SPEED, Helis } from './helis.mjs';
 import { VehicleDamage } from './vehicleDamage.mjs';
 import { Host } from './host.mjs';
@@ -101,6 +102,8 @@ const DEFAULT_PLAYERS = 0;
 const MAX_WATCHERS = 8;
 const KEYFRAME = 20; // ticks: everything goes to every page at least this often (once a second), moved or not
 const PING_MS = 2000;
+/** The most names `roles` and `lastPos` hold (setBounded): far more than play in an evening, the oldest go first. */
+const NAMES_KEPT = 5000;
 /** The close for a page that sent ten times the flood guard's 80 messages in one second (handle). */
 const FLOOD_CLOSE = 4009;
 // A page that sends nothing this long, not even the answer to a ping (a phone or tablet gone to sleep,
@@ -787,7 +790,7 @@ export class Game {
     ws.on('close', () => this.left(name, player));
     player.leaveWired = true; // (joined: not twice)
     try {
-      this.roles.set(name, session.role);
+      setBounded(this.roles, name, session.role, NAMES_KEPT);
       this.hub?.joined(name, this, session); // one place at a time: a connection in the open world or another room ends
       this.auth.log('mp_join', req, { username: name, ...(this.room ? { detail: `room ${this.room.id}` } : {}) });
 
@@ -870,7 +873,7 @@ export class Game {
     if (this.players.get(name) !== player) return;
     const now = Date.now();
     safely('leave.heli', () => this.helis.release(name, now, true)); // aboard: their last place is on the ground under the machine, not in the sky
-    if (player.state) this.lastPos.set(name, { x: player.state.x, y: player.state.y, z: player.state.z });
+    if (player.state) setBounded(this.lastPos, name, { x: player.state.x, y: player.state.y, z: player.state.z }, NAMES_KEPT);
     capacity.left(name, now); // on the way back (a reload, a room or the duel and back) no newcomer (server/capacity.mjs)
     safely('leave.fight', () => {
       for (const [n, f] of this.fights) if (!this.inFight(f, now)) this.fights.delete(n); // run out: forgotten
