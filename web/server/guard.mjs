@@ -109,9 +109,26 @@ export function setWedged(fn) {
   onWedged = fn;
 }
 
-/** The tick of a game can't be sent to anyone, again and again: the process ends so the platform starts it again (see the top). */
-export function wedged(what) {
-  if (onWedged) onWedged(what);
+/**
+ * Started less than this long ago (s), a stuck tick doesn't end the process: it stays up, frozen, and says so. A fault that
+ * comes back at once after each start would otherwise restart it again and again, and Railway gives up after 10 restarts
+ * (its default "on failure" policy): the whole site would stay down. Docker would loop without end.
+ */
+export const EXIT_AFTER_S = 300;
+
+/**
+ * The tick of a game can't be sent to anyone, again and again: the process ends so the platform starts it again (see the
+ * top), unless it started less than EXIT_AFTER_S ago (`upS`). Whether it was told to end.
+ */
+export function wedged(what, upS = process.uptime()) {
+  const exit = !!onWedged && upS >= EXIT_AFTER_S;
+  try {
+    console.error(JSON.stringify({ event: 'wedged', what, exit, upS: Math.round(upS) }));
+  } catch {
+    // as in fault
+  }
+  if (exit) onWedged(what);
+  return exit;
 }
 
 /** For the tests: the rate limit forgotten. */

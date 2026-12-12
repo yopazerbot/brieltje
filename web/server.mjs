@@ -218,10 +218,8 @@ process.once('SIGTERM', () => stop(0));
 // A game's tick that can't be sent to anyone for 10 s (server/guard.mjs wedged): every page froze while its pings still
 // came, so none reconnected. Ended with an error, so the platform starts it again (lan/compose.yaml restart: on-failure,
 // Railway's restart on failure); the pages connect again by themselves, to the evening as it was.
-setWedged((what) => {
-  console.error(JSON.stringify({ event: 'wedged', what }));
-  stop(1);
-});
+// Not within 5 minutes of a start (guard.mjs EXIT_AFTER_S): Railway gives up after 10 restarts, then the site stays down.
+setWedged(() => stop(1));
 
 function send(res, status, body, headers = {}) {
   res.writeHead(status, { ...HEADERS, 'Content-Type': 'text/plain; charset=utf-8', ...headers });

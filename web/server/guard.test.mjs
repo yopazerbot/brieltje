@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { fault, GAP_MS, guard, resetFaults, safely, setWedged, STUCK_MS } from './guard.mjs';
+import { EXIT_AFTER_S, fault, GAP_MS, guard, resetFaults, safely, setWedged, STUCK_MS, wedged } from './guard.mjs';
 import { SLOW_CLOSE } from './backpressure.mjs';
 import { monitor } from './monitor.mjs';
 import { Game } from './game.mjs';
@@ -216,6 +216,8 @@ test('the tick that every page shares keeps failing: after ten seconds the proce
   s.game.gate.insideOf = () => {
     throw new Error('the shared part broke');
   };
+  const uptime = process.uptime;
+  process.uptime = () => EXIT_AFTER_S + 1; // up for a while: the exit is allowed
   try {
     quiet(() => {
       for (let t = t0; t < t0 + STUCK_MS; t += 50) at(() => t, () => s.game.tick());
@@ -224,8 +226,28 @@ test('the tick that every page shares keeps failing: after ten seconds the proce
     });
   } finally {
     setWedged(null);
+    process.uptime = uptime;
   }
   assert.deepEqual(stops, ['tick.snapshot']);
+});
+
+test('stuck within five minutes of a start: no exit (no restart loop), only said in the log', () => {
+  const stops = [];
+  setWedged((what) => stops.push(what));
+  try {
+    const lines = quiet(() => {
+      assert.equal(wedged('tick.snapshot', 20), false);
+      assert.equal(wedged('tick.snapshot', EXIT_AFTER_S - 1), false);
+    });
+    assert.deepEqual(stops, [], 'stays up, frozen, as before the way out');
+    assert.equal(JSON.parse(lines[0]).exit, false);
+    quiet(() => assert.equal(wedged('tick.snapshot', EXIT_AFTER_S), true));
+    assert.deepEqual(stops, ['tick.snapshot']);
+  } finally {
+    setWedged(null);
+  }
+  // Without a way out set (the tests, a tool): never an exit.
+  quiet(() => assert.equal(wedged('tick.snapshot', EXIT_AFTER_S * 10), false));
 });
 
 test("one game's run is its own: a healthy room's success never wipes a broken room's run of the same name", () => {
