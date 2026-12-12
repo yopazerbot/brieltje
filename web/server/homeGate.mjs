@@ -8,6 +8,7 @@
 // - walking in through a door somebody else opened: a position inside a home's footprint is never taken for a player
 //   without the right; they stay where they were (or, when they were inside already, such as after a revoked code,
 //   they are put out in front of it, where its portal brings you out: the page does the same, so both agree);
+// - staying inside by standing still after the right ended: once a second the server puts such a player out (strays);
 // - the server's own moves (respawn, joining) never put such a player inside (mayStand);
 // - seeing in: a player inside a home is out of sight for everyone without its right (hides, hidesAt): left out of
 //   their ticks and of every message that carries a place (a shot, a throw, a blast, a rally), and neither of two
@@ -90,6 +91,21 @@ export class HomeGate {
   insideOf(player) {
     const s = player?.state;
     return s ? homeAt(s.x, s.z, s.y) : null;
+  }
+
+  /**
+   * The players who stand inside a code-locked home they have no right to now: [name, player, home] each. Their right
+   * can end while they stand still (a new code, a revoked one, a grant gone with its session or after a rejoin without
+   * the code); keepOut only sees them when they move (Game.homeGuard, once a second). One homeAt a player (a box test per
+   * home first), nothing per pair. Not the server's own figures (a flag guard has no session), nor the dead (the respawn
+   * places them, mayStand); a home shut for a game (hide and seek, tag) leaves the right as it is, so not here either.
+   */
+  *strays(players) {
+    for (const [name, p] of players) {
+      if (p.guard || !p.alive) continue;
+      const home = this.insideOf(p);
+      if (home && !this.may(p, home)) yield [name, p, home];
+    }
   }
 
   /** Whether a point lies inside a home that `viewer` has no right to: what is there is out of their sight. */

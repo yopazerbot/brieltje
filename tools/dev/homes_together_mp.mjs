@@ -3,6 +3,9 @@
 // --port <n>): Alice and Bob join as guests, each types the main house's code on its page (made by the admin here, never
 // printed), both walk in, and each must draw the other's figure where the server has them. Pictures to --out.
 // --late: Bob types the code only once Alice stands inside (he first stands at the door without it).
+// --revoke: Bob never types it. Alice walks in, her page stops sending where she is (as a tab in the background does), the
+// admin revokes the code: the server must put her out on its own within about a second (Game.homeGuard), and Bob must see her
+// there; once her page runs again it stands where the server put her.
 //
 //   ADMIN_PASSWORD=... node tools/dev/homes_together_mp.mjs --url http://localhost:5613/ --api http://localhost:8613 \
 //     --ports 9613,9614 --out <folder> [--late]
@@ -11,7 +14,7 @@ import { join } from 'node:path';
 import { findHome, homeAt } from '../../web/shared/homes.mjs';
 import { launch, localOnly, options } from './cdp.mjs';
 
-const o = options({ url: 'http://localhost:5613/', api: 'http://localhost:8613', ports: '9613,9614', out: '', home: 'house', late: false, restart: '' });
+const o = options({ url: 'http://localhost:5613/', api: 'http://localhost:8613', ports: '9613,9614', out: '', home: 'house', late: false, restart: '', revoke: false });
 localOnly(o.url, '--url');
 localOnly(o.api); // it makes a home's code: a throwaway server on this computer only
 const password = process.env.ADMIN_PASSWORD;
@@ -99,10 +102,41 @@ try {
   const sA = insideSpot(0);
   const sB = insideSpot(2);
   ok('Alice: the code opens it on her page', (await A.evaluate(`briel.homeLocks.unlock(${JSON.stringify(o.home)}, ${JSON.stringify(code)})`)) === '');
-  if (!o.late) ok('Bob: the code opens it on his page', (await B.evaluate(`briel.homeLocks.unlock(${JSON.stringify(o.home)}, ${JSON.stringify(code)})`)) === '');
+  if (!o.late && !o.revoke) ok('Bob: the code opens it on his page', (await B.evaluate(`briel.homeLocks.unlock(${JSON.stringify(o.home)}, ${JSON.stringify(code)})`)) === '');
   await Promise.all([walkTo(A, door[0] + 1, door[1]), walkTo(B, door[0] - 1, door[1])]);
   await sleep(1500);
   await walkTo(A, sA.x, sA.z, { x: sB.x, z: sB.z });
+  if (o.revoke) {
+    await sleep(1500);
+    const hidden = await drawn(B, nameA, A);
+    ok('Bob without the code does not see Alice inside', !hidden || !hidden.visible || hidden.away, JSON.stringify(hidden));
+    // Her page sends no more positions (a tab in the background, a changed page): only the server can put her out.
+    await A.evaluate("(() => { const send = WebSocket.prototype.send; window.__mute = true; WebSocket.prototype.send = function (d) { if (window.__mute && typeof d === 'string' && d.includes('\"t\":\"state\"')) return; return send.call(this, d); }; return true; })()");
+    await sleep(500);
+    const t0 = Date.now();
+    await call('DELETE', `/api/admin/homes/${o.home}/code`, undefined, admin);
+    let seen = null;
+    while (Date.now() - t0 < 4000) {
+      seen = await B.evaluate(`(() => { const a = briel.avatars.avatars.get(${JSON.stringify(nameA)}); if (!a || !a.root.visible || a.away) return null; const p = a.root.position; return { x: p.x, y: p.y, z: p.z }; })()`);
+      if (seen && homeAt(seen.x, seen.z, seen.y + 0.05) !== h.id) break;
+      await sleep(100);
+    }
+    const took = Date.now() - t0;
+    ok('Bob sees Alice put out while her page sends nothing', !!seen && homeAt(seen.x, seen.z, seen.y + 0.05) !== h.id, `${JSON.stringify(seen)} after ${took} ms`);
+    console.log(`note revoked to seen outside: ${took} ms (the server's check runs once a second, plus the tick and Bob's own delay)`);
+    await A.evaluate('window.__mute = false');
+    await sleep(2500);
+    const p = await where(A);
+    ok("Alice's page stands outside once it runs again", homeAt(p.x, p.z, p.feet + 0.05) !== h.id, `${p.x.toFixed(2)}, ${p.z.toFixed(2)}`);
+    ok("Alice's page has the home shut", (await A.evaluate(`briel.homeLocks.isOpen(${JSON.stringify(o.home)})`)) === false);
+    const ba = await drawn(B, nameA, A);
+    ok('Bob draws Alice where her page has her', !!ba && ba.visible && !ba.away && ba.off < 1.5, JSON.stringify(ba));
+    if (o.out) await B.screenshot(join(o.out, 'bob-sees-revoked.png'));
+    const errors = pages.flatMap((b) => b.logs.filter((l) => /^(error|exception)/i.test(l) && !/Failed to load resource/.test(l)));
+    ok('no page errors', errors.length === 0, errors.slice(0, 5).join(' | '));
+    process.exitCode = failed ? 1 : 0;
+  }
+  if (!o.revoke) {
   if (o.late) {
     await sleep(1500);
     const before = await drawn(B, nameA, A);
@@ -146,6 +180,7 @@ try {
   }
   const errors = pages.flatMap((b) => b.logs.filter((l) => /^(error|exception)/i.test(l) && !/Failed to load resource/.test(l)));
   ok('no page errors', errors.length === 0, errors.slice(0, 5).join(' | '));
+  } // not --revoke
 } finally {
   for (const b of pages) b.close();
   await call('DELETE', `/api/admin/homes/${o.home}/code`, undefined, admin);

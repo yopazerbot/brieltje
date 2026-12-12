@@ -589,6 +589,7 @@ export class Game {
       // Sessions can end while connected (logout, password reset, account deleted or turned off,
       // kicked, expired): close those connections within a second.
       setInterval(guard('sessions', () => {
+        safely('sessions.homeGuard', () => this.homeGuard(Date.now())); // inside a home whose right ended, standing still: out
         const t = mono();
         for (const [name, p] of this.players) {
           if (!p.guard && !this.auth.sessions.has(p.key)) p.ws.close(4002, 'Session ended'); // a guard has no session or socket (server/flagGuards.mjs)
@@ -1740,6 +1741,24 @@ export class Game {
     p.budget = p.vbudget = 0.5;
     p.movedAt = now;
     this.moved(p);
+  }
+
+  /**
+   * Once a second (the sessions clock): anyone inside a code-locked home without its right now (server/homeGate.mjs
+   * strays) is put out as the move check does it (keepOut, putOut), out of any car, horse, bike or helicopter first, as
+   * fenceAll does. Before, standing still kept them inside, seeing and seen as if they had the right. Their page is told
+   * (`homelock`: it shuts the home and puts itself on the same spot); the others see a jump, and nothing more.
+   */
+  homeGuard(now) {
+    for (const [name, p, home] of this.gate.strays(this.players)) {
+      this.releaseCar(name);
+      this.helis.release(name, now);
+      this.releaseHorse(name);
+      this.releaseBike(name);
+      this.putOut(p, p.state, home, now);
+      this.gate.tell(p, now);
+      this.send(p.ws, { t: 'homelock', id: home });
+    }
   }
 
   /**
