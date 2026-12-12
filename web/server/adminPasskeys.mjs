@@ -221,8 +221,17 @@ export class AdminPasskeys {
     const r = await this.auth.adminByPasskey(req, v.passkey.username, () => (this.gen !== gen ? NO.unknown : null));
     if (r.error) return r;
     // The sessions it made, kept with it: removing the passkey ends them (remove).
+    const mine = [r.key, ...(r.panel ? [r.panel.key] : [])];
     const live = (v.passkey.sessions ?? []).filter((k) => this.auth.sessions.has(k));
-    await this.store.updatePasskey(v.passkey.id, { sessions: [...live, r.key, ...(r.panel ? [r.panel.key] : [])] });
+    const kept = await this.store.updatePasskey(v.passkey.id, { sessions: [...live, ...mine] });
+    // Removed while this login was saving (remove read its sessions before these were written): end them again.
+    if (!kept || this.gen !== gen) {
+      for (const k of mine) {
+        this.auth.sessions.delete(k);
+        await this.store.deleteSession(k);
+      }
+      return NO.unknown;
+    }
     return r;
   }
 
@@ -323,9 +332,9 @@ export class AdminPasskeys {
   /** A passkey removed: it logs in no more, and the sessions it made end (this browser's too, if it made it). */
   async remove(req, s, id) {
     if (typeof id !== 'string' || !text(id, 1400)) return { error: 'No such passkey.', code: 'notFound', status: 404 };
+    this.gen++; // before any await: a login with it still saving its session gets none, or has it ended again (login)
     const p = (await this.store.listPasskeys()).find((x) => x.id === id);
     if (!p) return { error: 'No such passkey.', code: 'notFound', status: 404 };
-    this.gen++; // before any await: a login with it still saving its session gets none
     await this.store.deletePasskey(id);
     let ended = 0;
     for (const k of p.sessions ?? []) {

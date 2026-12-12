@@ -273,3 +273,26 @@ test('re-check with a passkey already added opens adding another; a failed one c
   assert.equal((await auth.passkeys.reauthPasskey(req(), s, assert_(dev, again.options.challenge, { origin: 'https://evil.example' }))).code, 'passkeyFailed');
   assert.equal(auth.codeFails.count(s.key, Date.now()), 1);
 });
+
+test('a passkey removed while a login with it saves its sessions: that login ends again and is refused', async () => {
+  const { auth, s } = await setUp();
+  const dev = await addPasskey(auth, s);
+  const id = (await auth.passkeys.list())[0].id;
+  const store = auth.passkeys.store;
+  const update = store.updatePasskey.bind(store);
+  const made = [];
+  // Just as the login writes its sessions to the passkey, the admin removes it (remove reads the old list).
+  store.updatePasskey = async (key, patch) => {
+    if (patch.sessions) {
+      made.push(...patch.sessions);
+      store.updatePasskey = update;
+      await auth.passkeys.remove(req(), s, id);
+    }
+    return update(key, patch);
+  };
+  const { r } = await passkeyLogin(auth, dev);
+  assert.equal(r.code, 'passkeyUnknown');
+  assert.ok(made.length >= 2, 'the login had made its sessions');
+  for (const k of made) assert.equal(auth.sessions.has(k), false, 'and they are gone');
+  assert.equal(auth.sessions.has(s.key), true, 'the password login stays');
+});
