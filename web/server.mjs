@@ -48,6 +48,7 @@ import { decodePath, namesFile } from './server/paths.mjs';
 import { fault, setWedged } from './server/guard.mjs';
 import { EveningKeeper } from './server/hostKeep.mjs';
 import { sendFile } from './server/sendFile.mjs';
+import { ttlCache } from './server/ttlCache.mjs';
 
 // The last net (server/guard.mjs): an error nothing else caught is logged (one JSON line, rate-limited) and counted on the
 // host's server panel, and the server goes on. On a game night a dropped evening is worse than a server that carries on
@@ -160,7 +161,9 @@ const originOf = (req) => {
 };
 // The board of best Zombies runs (accounts only): public, kept a little while per place.
 const boards = new Map(); // place ('' for all) -> { at, rows }
-rooms.onScore = () => (boards.clear(), goalBoards.clear());
+rooms.onScore = () => (boards.clear(), goalBoards.clear(), leaderboard.clear());
+// The leaderboard (players logged in only): the same rows for everyone, kept 15 s like the boards above.
+const leaderboard = ttlCache(15_000, () => store.leaderboard());
 async function board(place) {
   const cached = boards.get(place);
   if (cached && Date.now() - cached.at < 15_000) return cached.rows;
@@ -388,7 +391,7 @@ async function api(req, res, url) {
   if (path === '/api/account/keep-run' && method === 'GET') {
     return json(res, 200, { run: s.role === 'guest' ? accounts.guestRuns.peek(s.key) : null });
   }
-  if (path === '/api/leaderboard' && method === 'GET') return json(res, 200, { rows: await store.leaderboard() });
+  if (path === '/api/leaderboard' && method === 'GET') return json(res, 200, { rows: await leaderboard.get() });
   // A player's own account: what is kept, a new password, deleting it (each asks for the current password).
   if (path === '/api/account' && method === 'GET') {
     const mine = await accounts.mine(s);
