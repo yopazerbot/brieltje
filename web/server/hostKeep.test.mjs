@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Game } from './game.mjs';
-import { EVENING_KEY, EveningKeeper, KEEP_MS } from './hostKeep.mjs';
+import { EVENING_KEY, EveningKeeper } from './hostKeep.mjs';
 
 // The host's evening over a restart (server/hostKeep.mjs): the scoreboard, the teams, the programme and where it stands,
-// the awards, the mutes and the door lock come back after a restart within 8 hours; an older copy is not taken back (a
-// new evening starts clean) and is emptied; the host's reset writes the cleared scoreboard at once.
+// the awards, the mutes and the door lock come back after a restart, however long after (no time-based forgetting: kept
+// until the organiser deletes it); the host's reset ("New evening") writes the cleared evening at once.
 
 function server(meta, clock) {
   const store = { addStats: async () => {}, setMeta: async (k, v) => void meta.set(k, v), getMeta: async (k) => meta.get(k) ?? null };
@@ -60,25 +60,29 @@ test('an evening comes back after a restart: scores, teams, programme, awards, m
   assert.equal(b.h.board().players[0].name, 'ann', 'the big screen shows it');
 });
 
-test('a copy older than 8 hours is not taken back, and is emptied', async () => {
+test('no time-based forgetting: weeks later the copy is still there and taken back', async () => {
   const meta = new Map();
   let t = 1_800_000_000_000;
   const a = server(meta, () => t);
   await a.keeper.load();
-  a.h.hosted = true;
   a.h.award(['ann'], ['ann']);
   a.keeper.check();
   await new Promise((r) => setImmediate(r));
+  for (let i = 0; i < 10; i++) {
+    t += 24 * 3600_000; // days pass, with the keeper looking
+    a.keeper.check();
+  }
+  await new Promise((r) => setImmediate(r));
   a.keeper.stop();
-  t += KEEP_MS + 1;
+  assert.ok(JSON.parse(meta.get(EVENING_KEY)).evening.scores.ann, 'still in the store');
+  t += 30 * 24 * 3600_000;
   const b = server(meta, () => t);
   await b.keeper.load();
   b.keeper.stop();
-  assert.deepEqual(Object.keys(b.h.scores), []);
-  assert.equal(meta.get(EVENING_KEY), '', 'the names in it gone from the store');
+  assert.deepEqual(Object.keys(b.h.scores), ['ann'], 'taken back after a restart, however long after');
 });
 
-test("the host's reset clears the evening and empties the saved copy at once; nothing changed, nothing written", async () => {
+test("the host's reset clears the evening and writes the cleared one at once; nothing changed, nothing written", async () => {
   const meta = new Map();
   const t = 1_800_000_000_000;
   const a = server(meta, () => t);
@@ -105,7 +109,8 @@ test("the host's reset clears the evening and empties the saved copy at once; no
   assert.ok(JSON.parse(meta.get(EVENING_KEY)).evening.scores.ann);
   assert.deepEqual(a.h.act('admin', { op: 'reset' }), { ok: true });
   await new Promise((r) => setImmediate(r));
-  assert.equal(meta.get(EVENING_KEY), '', 'the copy emptied at once, without waiting for the next look');
+  const saved = JSON.parse(meta.get(EVENING_KEY)).evening;
+  assert.deepEqual([Object.keys(saved.scores), saved.evening, saved.muted, saved.locked], [[], [], [], false], 'the cleared evening written at once, without waiting for the next look');
   const h = a.h;
   assert.deepEqual([Object.keys(h.scores), h.history, h.awards, h.hosted, [...h.evening], [...h.admitted], [...h.muted], h.locked],
     [[], [], [], false, [], [], [], false], 'everything of the evening cleared');
@@ -121,40 +126,35 @@ test("the host's reset clears the evening and empties the saved copy at once; no
   assert.equal(b.h.locked, false);
 });
 
-test('outside a hosted evening nothing is kept: a name joining writes nothing, and a restart starts clean', async () => {
+test('an ordinary day is kept too: a name joining outside a hosted evening is written and taken back', async () => {
   const meta = new Map();
-  let t = 1_800_000_000_000;
+  const t = 1_800_000_000_000;
   const a = server(meta, () => t);
   await a.keeper.load();
   a.keeper.stop();
   a.h.evening.add('newcomer');
-  a.h.muted.add('kim');
   a.h.locked = true;
   a.keeper.check();
   await new Promise((r) => setImmediate(r));
-  assert.equal(meta.has(EVENING_KEY), false, 'nothing written on an ordinary day');
-  // An old copy without `hosted` (or from before this rule) is not taken back, and is emptied.
-  meta.set(EVENING_KEY, JSON.stringify({ at: t, evening: { locked: true, evening: ['ann'], scores: { ann: { points: 3, wins: 0, played: 1 } } } }));
-  t += 1000;
-  const b = server(meta, () => t);
+  assert.deepEqual(JSON.parse(meta.get(EVENING_KEY)).evening.evening, ['newcomer']);
+  const b = server(meta, () => t + 1000);
   await b.keeper.load();
   b.keeper.stop();
-  assert.equal(b.h.locked, false);
-  assert.deepEqual(Object.keys(b.h.scores), []);
-  assert.equal(meta.get(EVENING_KEY), '');
+  assert.equal(b.h.locked, true);
+  assert.ok(b.h.evening.has('newcomer'));
 });
 
-test('taken back, each list keeps its newest 500 names', async () => {
-  const many = Array.from({ length: 600 }, (_, i) => `p${i}`);
+test('taken back, each list keeps at most its newest 5000 names (a bound against abuse only)', async () => {
+  const many = Array.from({ length: 6000 }, (_, i) => `p${i}`);
   const scores = Object.fromEntries(many.map((n) => [n, { points: 1, wins: 0, played: 1 }]));
   const meta = new Map([[EVENING_KEY, JSON.stringify({ at: Date.now(), evening: { hosted: true, evening: many, muted: many, scores } })]]);
   const a = server(meta, () => Date.now());
   await a.keeper.load();
   a.keeper.stop();
-  assert.equal(a.h.evening.size, 500);
-  assert.ok(a.h.evening.has('p599') && !a.h.evening.has('p99'), 'the newest, not the oldest');
-  assert.ok(a.h.muted.has('p599'));
-  assert.ok('p599' in a.h.scores && !('p0' in a.h.scores));
+  assert.equal(a.h.evening.size, 5000);
+  assert.ok(a.h.evening.has('p5999') && !a.h.evening.has('p999'), 'the newest, not the oldest');
+  assert.ok(a.h.muted.has('p5999'));
+  assert.ok('p5999' in a.h.scores && !('p0' in a.h.scores));
 });
 
 test('a damaged copy: a clean evening, and the server starts', async () => {
@@ -199,37 +199,4 @@ test("the stop waits for the evening's last write, and never longer than its lim
   // Nothing changed: settled at once.
   a.keeper.store.setMeta = async (k, v) => void meta.set(k, v);
   assert.equal(await a.keeper.flush(2000), 'written');
-});
-
-test("8 hours after the host's last game the hosted evening ends: the copy emptied, and later visitors' names never written", async () => {
-  const meta = new Map();
-  let t = 1_800_000_000_000;
-  const a = server(meta, () => t);
-  await a.keeper.load();
-  a.keeper.stop();
-  a.h.hosted = true;
-  a.h.hostedAt = t; // the host started a game
-  a.keeper.check();
-  await new Promise((r) => setImmediate(r));
-  assert.ok(meta.get(EVENING_KEY), 'the hosted evening is kept');
-  // Visitors keep coming all the while: each is a change, but none keeps the evening going.
-  for (let i = 0; i < 16; i++) {
-    t += 1800_000;
-    a.h.evening.add(`visitor${i}`);
-    a.keeper.check();
-    await new Promise((r) => setImmediate(r));
-  }
-  assert.equal(a.h.hosted, false, 'over, in memory too');
-  assert.equal(meta.get(EVENING_KEY), '', 'the copy emptied');
-  a.h.evening.add('later');
-  a.keeper.check();
-  await new Promise((r) => setImmediate(r));
-  assert.equal(meta.get(EVENING_KEY), '', 'nothing written again until the host starts a game');
-  // A copy whose last game is over 8 hours old is not taken back, even when written later.
-  meta.set(EVENING_KEY, JSON.stringify({ at: t, evening: { hosted: true, hostedAt: t - KEEP_MS - 1, evening: ['ann'] } }));
-  const b = server(meta, () => t);
-  await b.keeper.load();
-  b.keeper.stop();
-  assert.equal(b.h.hosted, false);
-  assert.equal(meta.get(EVENING_KEY), '');
 });

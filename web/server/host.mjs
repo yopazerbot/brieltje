@@ -26,7 +26,7 @@
 //   Zombies everyone also gets a point for every three waves; in the flag games a point for every 300 of a player's
 //   helpers' credit (server/flags.mjs WORTH: captures, flags brought home, carriers stopped, guards' tags, assists), three
 //   at most; a won round of free play counts as a game. A team's total is what its players scored while on it. Kept in
-//   memory and in the store (server/hostKeep.mjs): a restart within 8 hours goes on with the evening; Reset begins a new one.
+//   memory and in the store (server/hostKeep.mjs): a restart goes on with the evening, however long after; Reset ("New evening") begins a new one.
 
 import { words } from './words.mjs';
 import { ASSAULT_TITLE, KINDS, LOOKS, shuffled, TEAMS_TITLE } from './modes.mjs';
@@ -102,7 +102,6 @@ export class Host {
     this.marks = []; // the host's own spots tonight (mark): { id, x, y, z, near, team }
     this.markN = 0;
     this.hosted = false; // the host started a game from the host page tonight (startIn; `reset` begins a new evening)
-    this.hostedAt = 0; // when the host last started one (server/hostKeep.mjs: 8 hours on, the hosted evening ends)
     this.keeper = null; // keeps this evening over a restart (server/hostKeep.mjs, set by server.mjs)
   }
 
@@ -545,7 +544,6 @@ export class Host {
         this.history = [];
         this.awards = [];
         this.hosted = false; // a new evening: calm again once the host starts a game (or while the programme has one to come)
-        this.hostedAt = 0;
         // And everything tonight's names were kept for (Yoshi, 12 Dec 2026: "new evening" clears it all): who played, who
         // was let in, the mutes, the door lock, the teams of everyone not here now (those here keep theirs: a game being
         // played keeps its sides). The programme, the number of teams and the chat switch stay: the host's own settings.
@@ -566,7 +564,7 @@ export class Host {
           g.broadcast({ t: 'system', text: 'The host opened the doors', code: 'hostOpened' });
         }
         this.game.goals?.resetTonight();
-        this.keeper?.saveNow(); // not hosted now: the saved copy emptied at once, a restart never brings the old one back (server/hostKeep.mjs)
+        this.keeper?.saveNow(); // the cleared evening written at once: a restart never brings the old one back (server/hostKeep.mjs)
         this.calmChanged(was);
         return { ok: true };
       }
@@ -642,7 +640,6 @@ export class Host {
     pull.unref?.();
     // `open`: the teams game from starts the host chose, "Team against team" in the countdown's line.
     this.hosted = true; // a hosted evening: calm free play between the games (calm)
-    this.hostedAt = Date.now();
     this.countdown = { kind: e.kind, until, timer, pull, place: e.kind === 'flag' ? e.place : undefined, defend: e.kind === 'assault' ? e.defend : undefined, open: e.kind === 'teams' && !(e.blue === DEFAULT_STARTS.blue && e.red === DEFAULT_STARTS.red) };
     this.everywhere(this.countdownMsg(Date.now())); // the open world and every room: the same small line (Yoshi: no card over the game)
     return { ok: true };
