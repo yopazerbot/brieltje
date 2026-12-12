@@ -383,6 +383,7 @@ export class Modes {
 
   /** The game started (start), its sockets corked. */
   begin(kind, by, place = 'house', opts = {}) {
+    this.game.epoch = (this.game.epoch ?? 0) + 1; // a new game (or the end of one): a rocket still in flight lands in nothing (game.mjs rocket)
     this.game.flagGuards?.clear(); // Steal the flag's guards go with any change of game (server/flagGuards.mjs)
     const now = Date.now();
     const ms = (fixed) => (opts.minutes ? opts.minutes * 60_000 : fixed);

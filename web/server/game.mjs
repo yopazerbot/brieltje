@@ -541,6 +541,7 @@ export class Game {
     // The ticks (see snapshot): their count, and what each car, horse and strongman looked like in the
     // last one, kept here so the objects sent in 'car' and 'horse' messages stay as they are.
     this.tickNo = 0;
+    this.epoch = 0; // raised by every game's start or stop (server/modes.mjs begin) and every new round: a rocket in flight lands only in its own (rocket)
     this.scoresAt = -Infinity; // the last score list sent for a draw or holster, and one held back (armedScores)
     this.scoresDue = false;
     this.sent = new Map(); // 'c' + car id, 'h' + horse, 'k' + bike id, 'b' + strongman id -> its fields in the last tick
@@ -2520,7 +2521,14 @@ export class Game {
     }
     this.broadcastFrom({ t: 'rocket', name, x: from.x, y: from.y, z: from.z, tx: to.x, ty: to.y, tz: to.z }, shooter, name);
     const act = this.sight(shooter); // who could see whom when it was fired (mayBlast)
-    setTimeout(guard('rocket', () => this.blast(name, to, 'bazooka', new Set(), act)), (dist / spec.rocket.speed) * 1000);
+    // It lands in the game it was fired in: a game or round that began while it flew (epoch), or shooting off by then (a
+    // party game, the host's freeze), and it goes off in nothing. Before, a rocket fired just before a start hurt
+    // players in the new game.
+    const epoch = this.epoch;
+    setTimeout(guard('rocket', () => {
+      if (this.epoch !== epoch || this.modes.noShooting || this.lan?.holds(shooter)) return;
+      this.blast(name, to, 'bazooka', new Set(), act);
+    }), (dist / spec.rocket.speed) * 1000);
   }
 
   /**
@@ -3026,6 +3034,7 @@ export class Game {
    */
   newRound(text, code, args) {
     const now = Date.now();
+    this.epoch++; // a rocket still in flight lands in nothing (rocket)
     this.roundOver = null;
     this.scores.clear();
     for (const [name, p] of this.players) {
