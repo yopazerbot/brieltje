@@ -4,8 +4,9 @@
 //
 // Now it is kept in the store's meta table (one row, EVENING_KEY; web/.data/store.json locally, the database on Railway):
 // looked at every SAVE_MS and written when it changed, so at most a few seconds are lost. At start it is taken back only
-// when it was written less than KEEP_MS ago: the next evening starts clean. A copy left untouched for KEEP_MS is emptied
-// (the names in it go from the store).
+// when the host's last game started less than KEEP_MS ago: the next evening starts clean. KEEP_MS after the host's last
+// game the hosted evening ends, in memory too (`hosted` off): the copy is emptied, and nothing is written again until the
+// host starts a game again. Without that, one hosted game kept every later visitor's name in the store for good.
 //
 // Only a hosted evening is kept (Yoshi, 12 Dec 2026): while the host has started a game from the host page (`hosted`).
 // On an ordinary day nothing is written, a copy still there is emptied, and a restart starts clean, as before: a name
@@ -33,7 +34,7 @@ export function eveningOf(h) {
     locked: h.locked, admitted: [...h.admitted], evening: [...h.evening], muted: [...h.muted], chatOff: h.chatOff,
     teamCount: h.teamCount, teams: { ...h.teams }, programme: h.programme, nextIndex: h.nextIndex,
     scores: { ...h.scores }, teamPoints: h.teamPoints, history: h.history, awards: h.awards,
-    starts: h.starts, marks: h.marks, markN: h.markN, hosted: h.hosted,
+    starts: h.starts, marks: h.marks, markN: h.markN, hosted: h.hosted, hostedAt: h.hostedAt,
   };
 }
 
@@ -62,6 +63,7 @@ export function restore(h, e) {
   h.programme = Array.isArray(e.programme) ? e.programme.slice(0, 20).map((x) => h.entry(x)).filter(Boolean) : [];
   h.nextIndex = Math.min(count(e.nextIndex), h.programme.length);
   h.hosted = e.hosted === true;
+  h.hostedAt = count(e.hostedAt);
 }
 
 /** Keeps host `h`'s evening in `store` (getMeta, setMeta). `now`: the clock (tests). */
@@ -73,7 +75,7 @@ export class EveningKeeper {
     this.timer = null;
   }
 
-  /** At start: the saved evening taken back when it is a hosted one less than KEEP_MS old, else emptied. Then looked at every SAVE_MS. */
+  /** At start: the saved evening taken back when it is a hosted one whose last game is less than KEEP_MS old, else emptied. Then looked at every SAVE_MS. */
   async load() {
     let row = null;
     try {
@@ -82,8 +84,10 @@ export class EveningKeeper {
       row = null; // a damaged row: a clean evening
     }
     const t = this.now();
-    if (row && Number.isFinite(row.at) && t - row.at < KEEP_MS && row.evening?.hosted === true) {
+    const since = Number.isFinite(row?.evening?.hostedAt) && row.evening.hostedAt > 0 ? row.evening.hostedAt : row?.at;
+    if (row && Number.isFinite(row.at) && t - row.at < KEEP_MS && t - since < KEEP_MS && row.evening?.hosted === true) {
       restore(this.h, row.evening);
+      this.h.hostedAt ||= row.at;
       this.savedAt = row.at;
       console.log(JSON.stringify({ event: 'host_evening_restored', players: Object.keys(this.h.scores).length, games: this.h.history.length }));
     } else if (row) await this.write('');
@@ -93,18 +97,17 @@ export class EveningKeeper {
   }
 
   /**
-   * Every SAVE_MS: written when it changed, during a hosted evening only (else a copy there is emptied); emptied when left
-   * untouched for KEEP_MS. Settles once that write is done.
+   * Every SAVE_MS: written when it changed, during a hosted evening only (else a copy there is emptied). KEEP_MS after the
+   * host's last game the hosted evening ends (endHosted). Settles once that write is done.
    */
   check() {
     try {
-      if (!this.h.hosted) return this.forget();
-      const now = JSON.stringify(eveningOf(this.h));
+      const h = this.h;
+      if (h.hosted && !h.hostedAt) h.hostedAt = this.now(); // hosted, but since when unknown: from now
+      if (h.hosted && this.now() - h.hostedAt >= KEEP_MS) this.endHosted();
+      if (!h.hosted) return this.forget();
+      const now = JSON.stringify(eveningOf(h));
       if (now !== this.last) return this.save(now);
-      if (this.savedAt && this.now() - this.savedAt >= KEEP_MS) {
-        this.savedAt = 0;
-        return this.write('').catch(() => {});
-      }
     } catch (e) {
       console.error(JSON.stringify({ event: 'host_evening_failed', error: String(e?.message ?? e).slice(0, 200) }));
     }
@@ -129,6 +132,15 @@ export class EveningKeeper {
   saveNow() {
     this.last = null;
     return this.check();
+  }
+
+  /** KEEP_MS after the host's last game: the hosted evening is over, in memory too; free play is no longer calm. */
+  endHosted() {
+    const was = this.h.calm?.();
+    this.h.hosted = false;
+    this.h.hostedAt = 0;
+    console.log(JSON.stringify({ event: 'host_evening_ended' }));
+    if (was !== undefined) this.h.calmChanged?.(was);
   }
 
   /** Not a hosted evening: nothing kept. A copy of ours still in the store is emptied, once. */

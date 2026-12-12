@@ -102,6 +102,7 @@ export class Host {
     this.marks = []; // the host's own spots tonight (mark): { id, x, y, z, near, team }
     this.markN = 0;
     this.hosted = false; // the host started a game from the host page tonight (startIn; `reset` begins a new evening)
+    this.hostedAt = 0; // when the host last started one (server/hostKeep.mjs: 8 hours on, the hosted evening ends)
     this.keeper = null; // keeps this evening over a restart (server/hostKeep.mjs, set by server.mjs)
   }
 
@@ -544,6 +545,7 @@ export class Host {
         this.history = [];
         this.awards = [];
         this.hosted = false; // a new evening: calm again once the host starts a game (or while the programme has one to come)
+        this.hostedAt = 0;
         // And everything tonight's names were kept for (Yoshi, 12 Dec 2026: "new evening" clears it all): who played, who
         // was let in, the mutes, the door lock, the teams of everyone not here now (those here keep theirs: a game being
         // played keeps its sides). The programme, the number of teams and the chat switch stay: the host's own settings.
@@ -640,6 +642,7 @@ export class Host {
     pull.unref?.();
     // `open`: the teams game from starts the host chose, "Team against team" in the countdown's line.
     this.hosted = true; // a hosted evening: calm free play between the games (calm)
+    this.hostedAt = Date.now();
     this.countdown = { kind: e.kind, until, timer, pull, place: e.kind === 'flag' ? e.place : undefined, defend: e.kind === 'assault' ? e.defend : undefined, open: e.kind === 'teams' && !(e.blue === DEFAULT_STARTS.blue && e.red === DEFAULT_STARTS.red) };
     this.everywhere(this.countdownMsg(Date.now())); // the open world and every room: the same small line (Yoshi: no card over the game)
     return { ok: true };

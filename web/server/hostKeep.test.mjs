@@ -200,3 +200,36 @@ test("the stop waits for the evening's last write, and never longer than its lim
   a.keeper.store.setMeta = async (k, v) => void meta.set(k, v);
   assert.equal(await a.keeper.flush(2000), 'written');
 });
+
+test("8 hours after the host's last game the hosted evening ends: the copy emptied, and later visitors' names never written", async () => {
+  const meta = new Map();
+  let t = 1_800_000_000_000;
+  const a = server(meta, () => t);
+  await a.keeper.load();
+  a.keeper.stop();
+  a.h.hosted = true;
+  a.h.hostedAt = t; // the host started a game
+  a.keeper.check();
+  await new Promise((r) => setImmediate(r));
+  assert.ok(meta.get(EVENING_KEY), 'the hosted evening is kept');
+  // Visitors keep coming all the while: each is a change, but none keeps the evening going.
+  for (let i = 0; i < 16; i++) {
+    t += 1800_000;
+    a.h.evening.add(`visitor${i}`);
+    a.keeper.check();
+    await new Promise((r) => setImmediate(r));
+  }
+  assert.equal(a.h.hosted, false, 'over, in memory too');
+  assert.equal(meta.get(EVENING_KEY), '', 'the copy emptied');
+  a.h.evening.add('later');
+  a.keeper.check();
+  await new Promise((r) => setImmediate(r));
+  assert.equal(meta.get(EVENING_KEY), '', 'nothing written again until the host starts a game');
+  // A copy whose last game is over 8 hours old is not taken back, even when written later.
+  meta.set(EVENING_KEY, JSON.stringify({ at: t, evening: { hosted: true, hostedAt: t - KEEP_MS - 1, evening: ['ann'] } }));
+  const b = server(meta, () => t);
+  await b.keeper.load();
+  b.keeper.stop();
+  assert.equal(b.h.hosted, false);
+  assert.equal(meta.get(EVENING_KEY), '');
+});
