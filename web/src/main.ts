@@ -79,6 +79,7 @@ import { CarPeople } from './world/carPeople';
 import { HeliPeople } from './world/heliPeople';
 import { DROP, dropFrom, dropStart, HOME_DROP } from '../shared/parachute.mjs';
 import { netClock } from './net/track';
+import { runSteps } from './net/steps';
 import { PROTO, readBike, readBrute, readCar, readHeli, readHorse, readPlayer, readZombie, type Tick } from '../shared/wire.mjs';
 import { sound } from './sound';
 import { music } from './music';
@@ -3015,84 +3016,110 @@ function followGame(view: ModeView): void {
 net.onEnded = (why) => setAccount(null, why);
 net.onMessage = (m: ServerMsg) => {
   switch (m.t) {
-    case 'welcome':
+    case 'welcome': {
       // Started somewhere else than the street: the server moves us there before our first update.
+      // The page's own state first (plain values, nothing here can throw), then each part on its own
+      // (src/net/steps.ts): one that fails is logged by name and the others still follow the server.
+      const w = m;
       welcomed = true;
-      helis.leaveNow(); // flying alone: out of it, the machine set down below (the server's machines follow below)
-      hostNotice.freeze(false); // the server says so again if everyone is still frozen
       eveningTeam = null;
-      watching = !!watch && m.watch === true; // a watcher: the server sends everyone, takes nothing (src/watch.ts)
-      netClock.reset(); // perhaps a restarted server, with a clock of its own
-      if (spawnPending === 'home') {
-        // The house's start by parachute: only while still near it (not after walking off alone first).
-        if (Math.hypot(player.x - HOME_DROP.x, player.z - HOME_DROP.z) < 30) net.send({ t: 'spawn', to: 'home' });
-        spawnPending = null;
-      } else if (spawnPending) {
-        net.send({ t: 'spawn', to: spawnPending.id });
-        spawnPending = null;
-      }
-      avatars.clear();
-      zombies.clear(); // the server's, as its first tick has them
-      football.reset(); // the server's balls from its first states
-      online.clear();
-      for (const p of m.players) {
-        online.set(p.name, p.color);
-        if (p.name !== m.you) avatars.add(p.name, p.color);
-      }
-      showOnline();
-      doors.setAll(m.doors, m.doorDir);
-      homeLocks.grant(m.homes ?? [], m.accountHomes ?? []); // what this session typed before (a rejoin, a restart that kept them), or the account did
-      doors.refresh(); // the locked homes' outside doors stay shut here whatever the others left open
-      glass.repair();
-      for (const i of m.broken ?? []) glass.break(i, null, undefined, true);
-      for (const [i, x, y, z] of m.cracked ?? []) glass.crack(i, new THREE.Vector3(x, y, z), true, true); // the cracks there are
-      breakage.setAll(m.smashed ?? []); // the hedges and fences broken in this game (server/carSmash.mjs)
-      combat.me = m.you;
-      combat.reset(m.scores ?? [], m.limit ?? 10, m.round ?? null);
-      grenades.refill();
-      pickups.setAll(m.items ?? []);
-      if (m.time) {
-        cats.setClock(m.time);
-        villagers.setClock(m.time);
-        clowns.setClock(m.time);
-        horses.setClock(m.time);
-        life.setClock(m.time);
-        santa.setClock(m.time);
-        clockOffset = m.time / 1000 - performance.now() / 1000;
-        roadLife.setClock(m.time);
-      }
-      cats.setDown(m.cats ?? []);
-      villagers.setDown(m.vils);
-      villagers.setPaint((m.vilPaint ?? []).map(([i, w, ms]) => [i, GUN_PAINT[w] ?? GUN_PAINT.pistol, ms]));
-      clowns.setAll(m.clowns ?? CLOWN_DEFAULTS);
-      spiritFight.welcome(m.spirit); // missing in a room: no spirit there
-      furnishing.setAll(m.furniture ?? []);
-      games.me = m.you;
-      games.guest = m.role === 'guest';
-      rooms.setCurrent(m.room); // the open world, or a Zombies room (src/ui/rooms.ts)
-      duelLine.set(null); // the server sends the duel's line after the welcome when one is on
-      followGame(m.mode ?? { kind: 'free' });
-      applyRules(m.rules ?? ANYTHING_GOES);
-      showOnline(); // again, with this place's limit (a room holds fewer than the open world)
-      weather.setServer(m.mood, m.moodCycle?.cycle, m.moodCycle?.time); // the admin's weather for everyone (Auto from an older server)
-      getOut(false); // alone you may have been driving: the shared cars are where the server has them
-      getOffHorse(false); // or riding
-      getOffBike(false); // or cycling
+      watching = !!watch && w.watch === true; // a watcher: the server sends everyone, takes nothing (src/watch.ts)
       wantCar = false;
       horseWanted = -1;
       bikeWanted = null;
-      setPlaced((m.cars ?? []).filter((s) => s.kind)); // the Teslas spawned together, instead of those spawned alone
-      for (const s of m.cars ?? []) carById(s.id)?.setPose(s, true);
-      horses.setAll(m.horses ?? [], m.you);
-      bikes.setAll(m.bikes ?? [], m.you, true);
-      helis.join((m.helis ?? []).map(heliView).filter((v) => v !== null), m.you); // where the server has them, and who sits in them
-      vehicleWear.reset(m.vdmg); // those damaged in a team match
-      {
-        const [n, max] = [m.players.length, rules.maxPlayers ?? 16];
-        chat.system(() => t('chat.joinedAs', { name: m.you, n, max }));
-      }
-      if (m.proto !== PROTO) chat.system(() => t('net.reload')); // the game was updated since this page loaded
+      helping = null; // a teammate's revive: the server forgot it with the old connection
+      helpedBy = null;
+      const spawnTo = spawnPending;
+      spawnPending = null;
+      runSteps('welcome', [
+        ['heli', () => helis.leaveNow()], // flying alone: out of it, the machine set down below (the server's machines follow below)
+        ['host', () => hostNotice.freeze(false)], // the server says so again if everyone is still frozen
+        ['clock', () => netClock.reset()], // perhaps a restarted server, with a clock of its own
+        ['spawn', () => {
+          // The house's start by parachute: only while still near it (not after walking off alone first).
+          if (spawnTo === 'home') {
+            if (Math.hypot(player.x - HOME_DROP.x, player.z - HOME_DROP.z) < 30) net.send({ t: 'spawn', to: 'home' });
+          } else if (spawnTo) net.send({ t: 'spawn', to: spawnTo.id });
+        }],
+        ['avatars', () => avatars.clear()],
+        ['zombies', () => zombies.clear()], // the server's, as its first tick has them
+        ['football', () => football.reset()], // the server's balls from its first states
+        ['players', () => {
+          online.clear();
+          for (const p of w.players) {
+            online.set(p.name, p.color);
+            if (p.name !== w.you) avatars.add(p.name, p.color);
+          }
+          showOnline();
+        }],
+        ['doors', () => {
+          doors.setAll(w.doors, w.doorDir);
+          homeLocks.grant(w.homes ?? [], w.accountHomes ?? []); // what this session typed before (a rejoin, a restart that kept them), or the account did
+          doors.refresh(); // the locked homes' outside doors stay shut here whatever the others left open
+        }],
+        ['glass', () => {
+          glass.repair();
+          for (const i of w.broken ?? []) glass.break(i, null, undefined, true);
+          for (const [i, x, y, z] of w.cracked ?? []) glass.crack(i, new THREE.Vector3(x, y, z), true, true); // the cracks there are
+        }],
+        ['breakage', () => breakage.setAll(w.smashed ?? [])], // the hedges and fences broken in this game (server/carSmash.mjs)
+        ['combat', () => {
+          combat.me = w.you;
+          combat.reset(w.scores ?? [], w.limit ?? 10, w.round ?? null);
+          grenades.refill();
+        }],
+        ['pickups', () => pickups.setAll(w.items ?? [])],
+        ['time', () => {
+          if (!w.time) return;
+          cats.setClock(w.time);
+          villagers.setClock(w.time);
+          clowns.setClock(w.time);
+          horses.setClock(w.time);
+          life.setClock(w.time);
+          santa.setClock(w.time);
+          clockOffset = w.time / 1000 - performance.now() / 1000;
+          roadLife.setClock(w.time);
+        }],
+        ['cats', () => cats.setDown(w.cats ?? [])],
+        ['villagers', () => {
+          villagers.setDown(w.vils);
+          villagers.setPaint((w.vilPaint ?? []).map(([i, gun, ms]) => [i, GUN_PAINT[gun] ?? GUN_PAINT.pistol, ms]));
+        }],
+        ['clowns', () => clowns.setAll(w.clowns ?? CLOWN_DEFAULTS)],
+        ['spirit', () => spiritFight.welcome(w.spirit)], // missing in a room: no spirit there
+        ['furniture', () => furnishing.setAll(w.furniture ?? [])],
+        ['games', () => {
+          games.me = w.you;
+          games.guest = w.role === 'guest';
+        }],
+        ['room', () => rooms.setCurrent(w.room)], // the open world, or a Zombies room (src/ui/rooms.ts)
+        ['duel', () => duelLine.set(null)], // the server sends the duel's line after the welcome when one is on
+        ['game', () => followGame(w.mode ?? { kind: 'free' })],
+        ['rules', () => applyRules(w.rules ?? ANYTHING_GOES)],
+        ['online', () => showOnline()], // again, with this place's limit (a room holds fewer than the open world)
+        ['weather', () => weather.setServer(w.mood, w.moodCycle?.cycle, w.moodCycle?.time)], // the admin's weather for everyone (Auto from an older server)
+        ['car', () => getOut(false)], // alone you may have been driving: the shared cars are where the server has them
+        ['horse', () => getOffHorse(false)], // or riding
+        ['bike', () => getOffBike(false)], // or cycling
+        ['seated', () => {
+          driving = riding = false; // out of the car even if getting out failed
+        }],
+        ['cars', () => {
+          setPlaced((w.cars ?? []).filter((s) => s.kind)); // the Teslas spawned together, instead of those spawned alone
+          for (const s of w.cars ?? []) carById(s.id)?.setPose(s, true);
+        }],
+        ['horses', () => horses.setAll(w.horses ?? [], w.you)],
+        ['bikes', () => bikes.setAll(w.bikes ?? [], w.you, true)],
+        ['helis', () => helis.join((w.helis ?? []).map(heliView).filter((v) => v !== null), w.you)], // where the server has them, and who sits in them
+        ['wear', () => vehicleWear.reset(w.vdmg)], // those damaged in a team match
+        ['joined', () => {
+          const [n, max] = [w.players.length, rules.maxPlayers ?? 16];
+          chat.system(() => t('chat.joinedAs', { name: w.you, n, max }));
+          if (w.proto !== PROTO) chat.system(() => t('net.reload')); // the game was updated since this page loaded
+        }],
+      ]);
       break;
+    }
     case 'rules':
       applyRules(m.rules);
       break;
