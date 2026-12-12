@@ -4,6 +4,7 @@ import { serverText, t } from '../i18n';
 import { PROTO, type Tick } from '../../shared/wire.mjs';
 import { seatHeaders, seatProtocols } from '../seat';
 import { watch } from '../watch';
+import { CHECK_MS, retryDelay, Watchdog } from './link';
 
 /**
  * Talking to the server: login and admin calls (HTTP), and the shared house
@@ -382,7 +383,14 @@ export class Net {
   private stopped = false;
   /** The server ended this connection for good (4000 to 4002: elsewhere, removed, session ended); cleared by connect() */
   private over = false;
-  private retry = 1000;
+  /** Tries to connect since the last socket that opened (src/net/link.ts retryDelay) */
+  private attempt = 0;
+  /** The silence on the socket (src/net/link.ts): a hung connection is noticed, said and replaced */
+  private readonly dog = new Watchdog();
+  /** The watchdog's timer, started by the first connect() */
+  private dogTimer = 0;
+  /** The small line says the connection is unstable (messages stopped coming for a few seconds) */
+  private unstable = false;
   /** How many may play, from the server's last 'full' message */
   private fullAt = 0;
   /** A reconnect waiting after a dropped connection (connect and disconnect cancel it) */
@@ -413,12 +421,21 @@ export class Net {
     // In the split screen, the seat in the subprotocol (src/seat.ts), never in the URL.
     const ws = new WebSocket(url, seatProtocols);
     this.ws = ws;
+    this.unstable = false;
+    this.dog.heard(performance.now()); // the time it has to open
+    this.watchdog();
     this.onStatus(() => t('net.connecting'));
     ws.onopen = () => {
-      this.retry = 1000;
+      this.attempt = 0;
+      this.dog.heard(performance.now());
       this.onStatus(() => '');
     };
     ws.onmessage = (e) => {
+      this.dog.heard(performance.now());
+      if (this.unstable) {
+        this.unstable = false;
+        this.onStatus(() => '');
+      }
       const text = String(e.data);
       this.counts.bytesIn += text.length;
       this.counts.msgsIn++;
@@ -498,10 +515,42 @@ export class Net {
       }
       // Full (4003): said, and tried again a little later like a dropped connection, until there is room.
       const max = this.fullAt;
-      this.onStatus(() => (e.code === 4003 ? t('net.full', { n: max }) : t('net.lost')));
-      this.retryTimer = window.setTimeout(() => !this.stopped && this.connect(), this.retry);
-      this.retry = Math.min(15000, this.retry * 2);
+      this.later(() => (e.code === 4003 ? t('net.full', { n: max }) : t('net.lost')));
     };
+  }
+
+  /** Says why (`text`) and connects again after a short wait (src/net/link.ts retryDelay: at most 3 s, with jitter). */
+  private later(text: () => string): void {
+    this.onStatus(text);
+    clearTimeout(this.retryTimer);
+    this.retryTimer = window.setTimeout(() => !this.stopped && this.connect(), retryDelay(this.attempt++));
+  }
+
+  /**
+   * Starts the watchdog once (src/net/link.ts): every CHECK_MS it looks how long the socket has been silent.
+   * A few seconds: the small line says the connection is unstable. Longer, or a socket that never opens:
+   * given up and replaced. A hidden tab never counts; shown again, its clock starts anew.
+   */
+  private watchdog(): void {
+    if (this.dogTimer) return;
+    this.dogTimer = window.setInterval(() => this.look(), CHECK_MS);
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') this.dog.resume(performance.now());
+    });
+  }
+
+  private look(): void {
+    const ws = this.ws;
+    if (!ws || this.stopped || this.over) return;
+    const state = this.dog.check(performance.now(), document.visibilityState === 'hidden');
+    if (state === 'dead') {
+      this.drop('Silent');
+      this.unstable = false;
+      this.later(() => t('net.lost'));
+    } else if (state === 'unstable' && ws.readyState === WebSocket.OPEN && !this.unstable) {
+      this.unstable = true;
+      this.onStatus(() => t('net.unstable'));
+    }
   }
 
   /** Stopped, or ended by the server for good: nothing may connect it again but a new start (a watch view's move, main.ts). */
@@ -519,7 +568,7 @@ export class Net {
   switchTo(id: string | null): void {
     this.room = id;
     this.drop('Moving'); // its close is then no reason to reconnect
-    this.retry = 1000;
+    this.attempt = 0;
     this.connect();
   }
 
