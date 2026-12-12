@@ -454,7 +454,7 @@ export class Game {
 
   /** Jumping out of a moving car: the tumble and the car rolling on (server/carBail.mjs), made on first use. */
   get carBail() {
-    return (this._carBail ??= new CarBail(this, { solids: SOLIDS, map: BOUNDS.map, carSpec, mono }));
+    return (this._carBail ??= new CarBail(this, { solids: SOLIDS, map: BOUNDS.map, carSpec, mono, ground: (x, z) => HOUSE.ground + TERRAIN.height(x, z) }));
   }
 
   /** Cars and helicopters taking damage in a team match (server/vehicleDamage.mjs), made on first use. */

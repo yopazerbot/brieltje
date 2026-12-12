@@ -77,7 +77,7 @@ function setup() {
       game.vehicleDamage.tick(clock);
     }
   };
-  return { game, sent, car, player, send, at, crew, drive, ticks, now: () => clock };
+  return { game, sent, car, env, spec, player, send, at, crew, drive, ticks, now: () => clock };
 }
 
 test('getting out is never refused: under fire, burning, in a fight\'s ten seconds; getting in is', () => {
@@ -191,4 +191,48 @@ test('out of a helicopter under fire: a jump in the air gives a parachute, low d
   s.send('pia', pia, { t: 'heli', op: 'out' });
   assert.equal(h.seats[0], null, 'pia out low down: a plain out, she falls');
   assert.ok(!pia.drop);
+});
+
+test('the car rolls on along the relief: up or down a slope it keeps to the ground, a steep bank stops it', () => {
+  const s = setup();
+  const { env, spec, car } = s;
+  // A stretch of 40 m along +x with no wall, no home, inside the edge, that drops or climbs at least 1 m on the way.
+  const clear = (x, z) => {
+    for (let d = 0; d <= 40; d += 0.5) {
+      const y = env.ground(x + d, z);
+      if (!env.map.inside(x + d, z) || homeAt(x + d, z, y + 0.5) || !env.solids.boxFree(x + d, z, Math.PI / 2, spec.length / 2 + 0.5, spec.width / 2 + 0.5, y + 0.3, y + 3)) return false;
+      if (Math.abs(env.ground(x + d + 0.25, z) - y) > BAIL.climb / 2) return false;
+    }
+    return Math.abs(env.ground(x + 40, z) - env.ground(x, z)) >= 1;
+  };
+  let slope = null;
+  for (let x = env.area.x0 + 20; x < env.area.x1 - 60 && !slope; x += 10) for (let z = env.area.z0 + 20; z < env.area.z1 - 20 && !slope; z += 10) if (clear(x, z)) slope = { x, z };
+  assert.ok(slope, 'a sloped stretch somewhere');
+  Object.assign(car, { x: slope.x, z: slope.z, y: env.ground(slope.x, slope.z), yaw: Math.PI / 2 });
+  const dan = s.player('dan', { x: car.x, y: car.y, z: car.z - 1.5 });
+  s.send('dan', dan, { t: 'car', op: 'in', id: 'tesla' });
+  Object.assign(dan.state, { x: car.x, y: car.y, z: car.z, yaw: car.yaw });
+  s.drive(dan, 12, 1500);
+  const y0 = car.y, gap = car.y - env.ground(car.x, car.z);
+  s.send('dan', dan, { t: 'car', op: 'out' });
+  s.ticks(BAIL.ms + 500);
+  assert.ok(Math.abs(car.y - y0) > 0.3, `its height followed the slope: ${y0.toFixed(2)} -> ${car.y.toFixed(2)} m`);
+  assert.ok(Math.abs(car.y - env.ground(car.x, car.z) - gap) < 0.01, 'on the ground where it stopped');
+  // A bank steeper than BAIL.climb in one step stops it.
+  const benv = s.game.carBail.env;
+  const real = benv.ground;
+  const eve = s.player('eve', { x: car.x - 1, y: car.y, z: car.z - 3 });
+  s.send('eve', eve, { t: 'car', op: 'in', id: 'tesla' });
+  Object.assign(eve.state, { x: car.x, y: car.y, z: car.z, yaw: car.yaw });
+  s.drive(eve, 12, 1000, 'eve');
+  const bank = car.x + 3;
+  benv.ground = (x, z) => real(x, z) + (x > bank ? 2 : 0);
+  try {
+    s.send('eve', eve, { t: 'car', op: 'out' });
+    s.ticks(3000);
+    assert.ok(car.x <= bank + 0.01, `stopped at the bank: ${car.x.toFixed(2)} (bank at ${bank.toFixed(2)})`);
+    assert.ok(car.x > bank - 1, `it rolled up to it: ${car.x.toFixed(2)}`);
+  } finally {
+    benv.ground = real;
+  }
 });
