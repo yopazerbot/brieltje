@@ -283,3 +283,23 @@ test('an old row that still holds every visitor (`evening`) is written back once
   b.keeper.stop();
   assert.equal(again, 0);
 });
+
+test('outside a hosted evening, team entries taken back after a restart go 30 s on for those who never come back', async () => {
+  const meta = new Map();
+  const t = 1_800_000_000_000;
+  const a = server(meta, () => t);
+  await a.keeper.load();
+  a.keeper.stop();
+  a.h.teamCount = 2;
+  a.h.joined('gone', { role: 'guest' });
+  assert.ok('gone' in a.h.teams, 'dealt to a team while teams are set');
+  a.keeper.check();
+  await new Promise((r) => setImmediate(r));
+  const b = server(meta, () => t + 3_600_000);
+  await b.keeper.load();
+  b.keeper.stop();
+  assert.equal(b.h.hosted, false);
+  assert.ok('gone' in b.h.teams, 'taken back');
+  b.h.forgetTeams(Date.now() + 60_000);
+  assert.ok(!('gone' in b.h.teams), 'forgotten: they never came back');
+});

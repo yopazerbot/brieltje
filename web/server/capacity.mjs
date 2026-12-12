@@ -99,13 +99,14 @@ export class Capacity {
 
   /**
    * Is there no place for one more, with `count` playing? `max`: the admin's number, or 0 for none (then the ceiling).
-   * `name`: who asks; one who left a moment ago (returning) passes the load and the ceiling, not the admin's number.
+   * `name`: who asks; one who left a moment ago (returning) passes the load only: never the ceiling nor the admin's
+   * number, so leaving and coming back in a batch can't push past them (a flood's brake).
    * 'number': the admin's number or the ceiling reached; 'busy': the server near its limit; null: come in.
    */
   refuses(count, max, name = null, now = Date.now()) {
     if (max && count >= max) return 'number';
-    if (name !== null && this.returning(name, now)) return null;
     if (!max && count >= this.opts.ceiling) return 'number';
+    if (name !== null && this.returning(name, now)) return null;
     if (count >= this.opts.floor && this.busy()) return 'busy';
     return null;
   }

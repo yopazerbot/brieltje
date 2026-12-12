@@ -118,14 +118,14 @@ test('the game: a busy server keeps newcomers out with "full", never those in, n
   }
 });
 
-test('one who left comes back past the load and the ceiling for two minutes, not past the admin\'s number; memory bounded', () => {
+test('one who left comes back past the load for two minutes, never past the ceiling or the admin\'s number; memory bounded', () => {
   const { c, set } = made();
   set(0.9);
   for (let i = 0; i < 5; i++) c.sample();
   const t = 1_800_000_000_000;
   c.left('ann', t);
   assert.equal(c.refuses(100, 0, 'ann', t + 60_000), null, 'past the load');
-  assert.equal(c.refuses(CAPACITY.ceiling + 5, 0, 'ann', t + 60_000), null, 'past the ceiling');
+  assert.equal(c.refuses(CAPACITY.ceiling, 0, 'ann', t + 60_000), 'number', 'never past the ceiling: a batch leaving and coming back adds no places');
   assert.equal(c.refuses(100, 100, 'ann', t + 60_000), 'number', "not past the admin's number");
   assert.equal(c.refuses(100, 0, 'bob', t + 60_000), 'busy', 'someone else is a newcomer');
   assert.equal(c.refuses(100, 0, 'ann', t + CAPACITY.backMs + 1), 'busy', 'after two minutes a newcomer again');

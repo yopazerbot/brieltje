@@ -95,14 +95,15 @@ export class HeliCrash {
     // between the jump and the landing makes the blast harmless, never a safe bomb. Gone or dead: as when they left.
     const pilot = r.left?.by ? g.players.get(r.left.by) : null;
     const fair = r.left?.fair && (!pilot || !pilot.alive || this.fair(pilot, now));
-    this.blastFree(at, now, fair ? pilot ?? true : null);
+    this.blastFree(at, now, fair ? pilot ?? true : null, r.left?.by ?? null);
   }
 
   /**
    * The crash's own blast, nobody's: always seen; it hurts, as a grenade's by distance, only with `from` set: the pilot
    * who left (a rocket of theirs' rule, Game.mayBlast), or `true` when they have gone (a home's walls rule alone).
+   * `pilot`: that pilot's name; their team-mates in a team match are never hurt by it.
    */
-  blastFree(at, now, from) {
+  blastFree(at, now, from, pilot = null) {
     const g = this.game;
     g.broadcastEvent({ t: 'blast', by: '', w: 'wreck', x: at.x, y: at.y, z: at.z }, at, null);
     if (!from || g.modes.noShooting || g.modes.zombies || g.lan?.frozen || g.roundOver) return;
@@ -111,6 +112,7 @@ export class HeliCrash {
     for (const [n, q] of [...g.players]) {
       const s = q.state;
       if (!s || !q.alive || !this.fair(q, now) || g.carOf(n) || g.helis.of(n)) continue;
+      if (pilot && pilot !== n && g.modes.friends(pilot, n)) continue; // a team-mate of the pilot who left
       if (from === true ? (home ? !g.gate.may(q, home) : g.gate.insideOf(q)) : !g.mayBlast(from, q, n, at, null)) continue;
       const d = Math.hypot(s.x - at.x, s.y + 0.9 - at.y, s.z - at.z);
       if (d < radius) g.npcDamage(n, q, Math.round(damage * (1 - d / radius)), now, 'a crash', at);

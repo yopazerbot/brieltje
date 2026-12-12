@@ -84,6 +84,9 @@ export function restore(h, e, stale = false, at = 0) {
   h.programme = Array.isArray(e.programme) ? e.programme.slice(0, 20).map((x) => h.entry(x)).filter(Boolean) : [];
   h.nextIndex = Math.min(count(e.nextIndex), h.programme.length);
   h.hosted = e.hosted === true;
+  // Outside a hosted evening a team holds only who plays (Host.left): the names taken back go as if they left now,
+  // so one who never comes back after a restart is forgotten LEFT_MS later, as the privacy page says.
+  if (!h.hosted && h.leaving) for (const n of Object.keys(h.teams)) h.leaving.set(n, Date.now());
   h.hostedAt = Number.isFinite(e.hostedAt) && e.hostedAt > 0 ? e.hostedAt : 0; // none (an older row): from when it was written (load)
 }
 

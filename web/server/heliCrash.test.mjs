@@ -327,3 +327,16 @@ test('the pilot killed aboard: the crash\'s blast hurts fighters near where it l
   assert.ok(near.hp < 100, `kim beside it hurt (${near.hp})`);
   assert.equal(far.hp, 100);
 });
+
+test('in a team match the crash\'s blast spares the team-mates of the pilot who left', () => {
+  const s = setup();
+  const [pia] = s.aloft();
+  const mate = s.player('kim', { x: s.h.x + 2.5, y: s.floor, z: s.h.z });
+  const foe = s.player('lou', { x: s.h.x - 2.5, y: s.floor, z: s.h.z });
+  s.game.modes.friends = (a, b) => (a === 'pia' && b === 'kim') || (a === 'kim' && b === 'pia');
+  s.at(400);
+  s.game.npcDamage('pia', pia, pia.hp, s.now(), 'a strongman'); // down at the stick: the blast is fair
+  s.ticks(CRASH.graceMs + 5000);
+  assert.equal(mate.hp, 100, 'the team-mate beside it is not hurt');
+  assert.ok(foe.hp < 100, `the other side is (${foe.hp})`);
+});
