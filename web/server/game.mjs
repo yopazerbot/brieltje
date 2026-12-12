@@ -543,6 +543,8 @@ export class Game {
     this.owners = new Map();
     this.cars = Object.fromEntries(Object.entries(CARS.cars).map(([id, c]) => [id, { id, ...c.park, s: 0, driver: null, passenger: null }]));
     this.placing = 0; // placed Teslas on their way into the database (they count towards the most)
+    this.furnishing = 0; // spawned pieces of furniture on their way into the database (they count towards the most)
+    this.furnishingBy = new Map(); // the same per player's key (they count towards SPAWN_EACH)
     // Bikes: back at their racks at each start; one rider each.
     this.bikes = Object.fromEntries(Object.entries(BIKES.bikes).map(([id, k]) => [id, { id, ...k.park, rider: null, lie: 0 }]));
     this.bikeAt = {}; // bike id -> when its pose was taken (the server's clock, ms)
@@ -2244,10 +2246,22 @@ export class Game {
       if (!admin && !this.rules.spawn) return refuse('spawnOff', 'The admin has turned spawning off.');
       const at = this.spawnSpot(player, m);
       if (!at) return refuse('spawnFar', 'That is too far from you.');
-      if (this.furniture.size >= FURNITURE.max) return refuse('furnFull', `There is no room for more furniture (${FURNITURE.max} pieces). The admin can remove some.`, { n: FURNITURE.max });
-      if (!admin && this.ownedBy(player, 'f') >= SPAWN_EACH) return refuse('spawnMany', `You have ${SPAWN_EACH} things out already. Take some away with /remove.`, { n: SPAWN_EACH });
+      // The pieces still on their way into the database count too: a burst of puts sent before the first was written
+      // would otherwise all pass the limits.
+      const mine = this.furnishingBy.get(player.key) ?? 0;
+      if (this.furniture.size + this.furnishing >= FURNITURE.max) return refuse('furnFull', `There is no room for more furniture (${FURNITURE.max} pieces). The admin can remove some.`, { n: FURNITURE.max });
+      if (!admin && this.ownedBy(player, 'f') + mine >= SPAWN_EACH) return refuse('spawnMany', `You have ${SPAWN_EACH} things out already. Take some away with /remove.`, { n: SPAWN_EACH });
       const f = { item: m.item, ...at, yaw: num(m.yaw, -7, 7), by: name };
-      f.id = await store.addFurniture(f);
+      this.furnishing++;
+      this.furnishingBy.set(player.key, mine + 1);
+      try {
+        f.id = await store.addFurniture(f);
+      } finally {
+        this.furnishing--;
+        const left = (this.furnishingBy.get(player.key) ?? 1) - 1;
+        if (left > 0) this.furnishingBy.set(player.key, left);
+        else this.furnishingBy.delete(player.key);
+      }
       this.furniture.set(f.id, f);
       this.owners.set(`f${f.id}`, player.key);
       await this.markFurniture(true);
