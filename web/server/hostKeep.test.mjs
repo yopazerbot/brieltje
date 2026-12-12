@@ -24,6 +24,7 @@ test('an evening comes back after a restart: scores, teams, programme, awards, m
   const a = server(meta, clock);
   await a.keeper.load();
   a.h.locked = true;
+  a.h.admitted.add('ann'); // the lock's own list
   a.h.muted.add('kim');
   a.h.evening.add('ann');
   a.h.teamCount = 2;
@@ -46,7 +47,8 @@ test('an evening comes back after a restart: scores, teams, programme, awards, m
   b.keeper.stop();
   assert.equal(b.h.locked, true);
   assert.deepEqual([...b.h.muted], ['kim']);
-  assert.ok(b.h.evening.has('ann'), 'who played tonight comes back in through locked doors');
+  assert.ok(b.h.evening.has('ann'), "tonight's list");
+  assert.equal(b.h.shut({ username: 'ann', role: 'player' }), false, "on the lock's own list: back in through the locked doors");
   assert.equal(b.h.teamCount, 2);
   assert.deepEqual({ ...b.h.teams }, { ann: 0, bob: 1 });
   assert.deepEqual({ ...b.h.scores.ann }, { points: 4, wins: 1, played: 1 });
@@ -199,4 +201,14 @@ test("the stop waits for the evening's last write, and never longer than its lim
   // Nothing changed: settled at once.
   a.keeper.store.setMeta = async (k, v) => void meta.set(k, v);
   assert.equal(await a.keeper.flush(2000), 'written');
+});
+
+test("the lock's own list comes back only with a locked door: an open door's old list is no key later", async () => {
+  const meta = new Map([[EVENING_KEY, JSON.stringify({ at: Date.now(), evening: { locked: false, admitted: ['old'], evening: ['old'] } })]]);
+  const a = server(meta, () => Date.now());
+  await a.keeper.load();
+  a.keeper.stop();
+  assert.equal(a.h.admitted.size, 0);
+  a.h.act('admin', { op: 'lock', on: true });
+  assert.equal(a.h.shut({ username: 'old', role: 'guest' }), true);
 });

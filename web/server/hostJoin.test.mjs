@@ -70,11 +70,37 @@ test('"New evening", then the doors locked: those playing now still come back in
   h.muted.add('kim');
   h.act('admin', { op: 'reset' });
   assert.ok(h.evening.has('ann') && !h.evening.has('gone'), "tonight's list keeps those here now only");
-  assert.ok(h.admitted.has('kim') && !h.admitted.has('left'), 'and who was let in');
+  assert.equal(h.admitted.size, 0, "the lock's own list goes with the reset");
   assert.equal(h.muted.size, 0);
   assert.ok(s.sent.get('kim').some((m) => m.code === 'youUnmuted'), 'kim told the chat is open again');
   h.act('admin', { op: 'lock', on: true });
   s.leave('ann');
-  assert.equal(h.shut({ username: 'ann', role: 'player' }), false, 'ann, inside at the reset, comes back in');
+  assert.equal(h.shut({ username: 'ann', role: 'player' }), false, 'ann, playing at the lock, comes back in');
   assert.equal(h.shut({ username: 'gone', role: 'player' }), true, 'someone from before the reset waits outside');
+});
+
+test("locked doors: only who played at the lock (or was let in since) comes in; an old name from an earlier evening waits outside", () => {
+  const s = setup();
+  s.join('ann');
+  const h = s.game.host;
+  // Names kept from earlier evenings (kept until the organiser deletes them): no key to the doors.
+  h.evening.add('oldname');
+  h.teams.oldname = 0;
+  h.scores.oldname = { points: 3, wins: 1, played: 1 };
+  h.act('admin', { op: 'lock', on: true });
+  assert.equal(h.shut({ username: 'oldname', role: 'guest' }), true, 'a stranger using an old name is kept out');
+  s.leave('ann');
+  assert.equal(h.shut({ username: 'ann', role: 'player' }), false, 'ann, playing at the lock, back in after a drop');
+  assert.equal(h.shut({ username: 'newbie', role: 'guest' }), true);
+  h.act('admin', { op: 'admit', name: 'newbie' });
+  assert.equal(h.shut({ username: 'newbie', role: 'guest' }), false, 'let in by the host while locked');
+  assert.equal(h.shut({ username: 'boss', role: 'admin' }), false, 'the admin always');
+  // Opened: the lock's list goes. Locked again: who plays then.
+  h.act('admin', { op: 'lock', on: false });
+  assert.equal(h.admitted.size, 0);
+  s.join('cid');
+  h.act('admin', { op: 'lock', on: true });
+  assert.deepEqual([...h.admitted], ['cid'], 'only who plays at this lock');
+  assert.equal(h.shut({ username: 'ann', role: 'player' }), true, 'ann, gone before this lock, waits to be let in');
+  assert.equal(h.shut({ username: 'newbie', role: 'guest' }), true);
 });

@@ -10,7 +10,7 @@
 // the Zombies duel is refused with a code (its rooms play the teams as they were at its start).
 //
 // - The doors: locked, a newcomer waits outside (the page tries again every few seconds) until the host lets them in;
-//   whoever already played this evening comes back in on their own.
+//   whoever was playing when the doors were locked comes back in on their own (the lock's own list, `admitted`).
 // - Announcements on every screen, freezing everyone (no moving or fighting; looking and the menu still work), bringing
 //   one player or everyone to where the host stands, muting a player, the chat off, a word filter (server/words.mjs),
 //   and a kick for the whole evening besides the kick of ten minutes.
@@ -81,8 +81,11 @@ export class Host {
   constructor(game) {
     this.game = game;
     this.locked = false;
-    this.admitted = new Set(); // let in by the host while the doors are locked
-    this.evening = new Set(); // everyone who played this evening: let back in when the doors are locked
+    // The lock's own list (shut): who was playing when the doors were locked, and who the host let in or brought over
+    // since. Emptied when the doors open and on a new evening. Never the evening's kept names: those stay until the
+    // organiser deletes them, and a guest can take any free name, so an old name is no key to locked doors.
+    this.admitted = new Set();
+    this.evening = new Set(); // everyone who played this evening (the scoreboard's and the teams' names); no key to the doors
     this.knocking = new Map(); // name -> { at, role }: tried to come in while locked
     this.frozen = null; // { text } while everyone is frozen
     this.muted = new Set();
@@ -122,10 +125,10 @@ export class Host {
 
   // ------------------------------------------------------------------ the game asks
 
-  /** A newcomer is kept outside: the doors are locked, they aren't the admin, weren't let in and haven't played tonight. */
+  /** A newcomer is kept outside: the doors are locked, they aren't the admin, and they aren't on the lock's own list. */
   shut(session) {
     const name = session.username;
-    if (!this.locked || session.role === 'admin' || this.admitted.has(name) || this.evening.has(name)) return false;
+    if (!this.locked || session.role === 'admin' || this.admitted.has(name)) return false;
     this.knocking.set(name, { at: Date.now(), role: session.role });
     return true;
   }
@@ -407,8 +410,13 @@ export class Host {
     const g = this.game;
     switch (op) {
       case 'lock':
+        // Locked: the lock's list is who plays now, anywhere (and whoever the host is bringing over). Opened: emptied.
+        if (b.on && !this.locked) this.admitted = new Set([...this.online(), ...this.bringing.keys()]);
         this.locked = !!b.on;
-        if (!this.locked) this.knocking.clear();
+        if (!this.locked) {
+          this.knocking.clear();
+          this.admitted = new Set();
+        }
         g.broadcast({ t: 'system', text: this.locked ? 'The host closed the doors' : 'The host opened the doors', code: this.locked ? 'hostLocked' : 'hostOpened' });
         return { ok: true };
       case 'admit':
@@ -547,11 +555,11 @@ export class Host {
         // And everything tonight's names were kept for (Yoshi, 12 Dec 2026: "new evening" clears it all): who played, who
         // was let in, the mutes, the door lock, the teams of everyone not here now (those here keep theirs: a game being
         // played keeps its sides). The programme, the number of teams and the chat switch stay: the host's own settings.
-        // Tonight's list and who was let in, the same way: those here now keep their place, or a lock after the reset
-        // kept them out after any drop (shut).
+        // Tonight's list the same way: those here now keep their place. The lock's own list goes (the doors open below);
+        // a lock after the reset takes who plays then (shut).
         for (const n of Object.keys(this.teams)) if (!this.where(n)) delete this.teams[n];
         for (const n of this.evening) if (!this.where(n)) this.evening.delete(n);
-        for (const n of this.admitted) if (!this.where(n)) this.admitted.delete(n);
+        this.admitted = new Set(); // the doors open below: the lock's list goes with it
         // The muted told they may chat again, as on the host's own unmute.
         for (const n of this.muted) {
           const x = this.where(n);
@@ -694,6 +702,13 @@ export class Host {
   }
 
   /** A message to every page: the open world, the players' rooms and the Zombies duel's (server/rooms.mjs games). */
+  /** The names playing now, in the open world and every room (the admin and the flag's guards not counted). */
+  online() {
+    const out = [];
+    for (const x of this.game.hub?.games() ?? [this.game]) for (const [n, p] of x.players) if (!p.guard && p.role !== 'admin') out.push(n);
+    return out;
+  }
+
   everywhere(msg) {
     for (const x of this.game.hub?.games() ?? [this.game]) x.broadcast(msg);
   }

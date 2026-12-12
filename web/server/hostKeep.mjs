@@ -39,7 +39,7 @@ export function eveningOf(h) {
 export function restore(h, e) {
   if (!e || typeof e !== 'object') return;
   h.locked = e.locked === true;
-  h.admitted = new Set(names(e.admitted));
+  h.admitted = h.locked ? new Set(names(e.admitted)) : new Set(); // the current lock's own list (host.mjs shut), only while locked
   h.evening = new Set(names(e.evening));
   h.muted = new Set(names(e.muted));
   h.chatOff = e.chatOff === true;
