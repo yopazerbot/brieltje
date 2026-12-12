@@ -65,6 +65,7 @@ import { CarSeats, SEAT_REFUSED } from './carSeats.mjs';
 import { CarSmash } from './carSmash.mjs';
 import { shielded } from './carHits.mjs';
 import { CarBail } from './carBail.mjs';
+import { HeliCrash } from './heliCrash.mjs';
 import { smashPieces } from '../shared/smash.mjs';
 import { Football } from './football.mjs';
 import { GoalTracker, readGoals } from './goals.mjs';
@@ -443,6 +444,11 @@ export class Game {
   /** The helicopters (server/helis.mjs): their seats, poses and flights home, made on first use. */
   get helis() {
     return (this._helis ??= new Helis(this, { ground: (x, z) => HOUSE.ground + TERRAIN.height(x, z), mono, calmMs: HURT_CALM_MS }));
+  }
+
+  /** A helicopter left without a pilot high up comes down (server/heliCrash.mjs), made on first use. */
+  get heliCrash() {
+    return (this._heliCrash ??= new HeliCrash(this, GRENADE));
   }
 
   /** Jumping out of a moving car: the tumble and the car rolling on (server/carBail.mjs), made on first use. */
@@ -931,7 +937,7 @@ export class Game {
     this.releaseBike(targetName);
     if (!target.guard) target.score.deaths++; // a flag game's guard counts for nothing (server/flagGuards.mjs)
     target.weapons = this.loadout(targetName, target); // dropped what they picked up
-    this.broadcastFrom({ t: 'kill', killer: by, victim: targetName, head: false, w: by === 'a strongman' ? 'strongman' : by === 'the brook spirit' ? 'spirit' : 'zombie' }, target); // not to those it is hidden from (homeGate.hides)
+    this.broadcastFrom({ t: 'kill', killer: by, victim: targetName, head: false, w: by === 'a strongman' ? 'strongman' : by === 'the brook spirit' ? 'spirit' : by === 'a crash' ? 'wreck' : 'zombie' }, target); // not to those it is hidden from (homeGate.hides)
     if (!target.guard) this.stats(targetName, { deaths: 1 });
     this.broadcast({ t: 'scores', list: this.scoreList() });
     zombies?.downed(targetName);
@@ -3107,6 +3113,7 @@ export class Game {
     safely('tick.smash', () => this.carSmash.tick(now)); // broken hedges, fences and young trees mend (server/carSmash.mjs)
     safely('tick.damage', () => this.vehicleDamage.tick(now)); // a burning vehicle burns down, a wreck goes and comes back (server/vehicleDamage.mjs)
     safely('tick.carBail', () => this._carBail?.tick(now)); // a car whose driver jumped out rolls on (server/carBail.mjs)
+    safely('tick.heliCrash', () => this.heliCrash.tick(now)); // a helicopter left without a pilot high up comes down (server/heliCrash.mjs)
     safely('tick.helis', () => this.helis.tick(now)); // a game or the rule off empties the helicopters; one left without a pilot goes home (server/helis.mjs)
     safely('tick.pings', () => this.pings()); // the watch views too, when nobody plays (they would fall silent)
     safely('tick.spirit', () => this.spirit?.tick(now)); // the Brook Spirit (server/brookSpirit.mjs): its fighters, its attacks, `sp` to the pages near; with nobody left it mends and sleeps

@@ -438,6 +438,21 @@ export class VehicleDamage {
     this.game.broadcastThing({ t: 'car', car: v }, 'car', v);
   }
 
+  /**
+   * A machine left without a pilot high in the air (server/heliCrash.mjs) comes down as a destroyed one does: a wreck
+   * that falls and spins, its blast and its riders' end where it lands (fall). The last attacker, if anyone damaged it,
+   * keeps the credit (`by`); else it is nobody's.
+   */
+  crash(v, now) {
+    const r = this.rec('heli', v.id);
+    if (r.st >= STAGE.wreck) return;
+    Object.assign(r, { hp: 0, pct: 0, st: STAGE.wreck, until: now + VEHICLE.wreckMs, fall: { v: 0 }, crash: true, boom: false, dirty: false });
+    if (r.by && !this.game.players.has(r.by)) r.by = null;
+    Object.assign(v, { n: 0, p: 0, r: 0, g: 0 });
+    this.game.helis.at[v.id] = this.mono();
+    this.tell(r, v, { by: '' }); // the name only comes with the kills, as any kill's (named)
+  }
+
   /** A destroyed helicopter drops to the server's floor under it (the relief: it knows no roofs). */
   fall(r, v, dt) {
     const floor = this.game.helis.floor(v.x, v.z);
@@ -447,7 +462,11 @@ export class VehicleDamage {
     if (v.y <= floor) {
       v.g = 1;
       r.fall = null;
-      if (r.boom) { // the explosion where it came down (destroy)
+      if (r.crash) { // a machine left without a pilot (server/heliCrash.mjs): those aboard and the blast
+        r.crash = false;
+        const mid = this.middle(r.kind, v);
+        this.game.heliCrash.crashed(r, v, { x: Math.round(mid.x * 100) / 100, y: Math.round(mid.y * 100) / 100, z: Math.round(mid.z * 100) / 100 }, Date.now());
+      } else if (r.boom) { // the explosion where it came down (destroy)
         r.boom = false;
         const mid = this.middle(r.kind, v);
         this.game.blast(r.by, { x: Math.round(mid.x * 100) / 100, y: Math.round(mid.y * 100) / 100, z: Math.round(mid.z * 100) / 100 }, 'wreck', new Set(), r.act);

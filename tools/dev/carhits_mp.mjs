@@ -4,7 +4,8 @@
 // (`vhit`), never a hit on Alice herself. First the helicopter on its pad with Alice at the stick: it smokes, burns and
 // explodes, Alice killed, the kill Bob's (`wreck`). Then Alice drives the Tesla along the street, Bob hits it, and she
 // jumps out at speed: a small tumble's damage from the server and the car rolls on without her. Then, back in, the
-// Tesla shot until it explodes with her inside. Pictures of both pages on the way with --out.
+// Tesla shot until it explodes with her inside. Last, Alice climbs 30 m in the helicopter and jumps out: it comes
+// down by itself and explodes where it lands, nobody's kill (server/heliCrash.mjs). Pictures of both pages with --out.
 //   node tools/dev/carhits_mp.mjs --url http://localhost:5461/ --ports 9725,9726 [--out <folder>]
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
@@ -197,6 +198,43 @@ try {
   ok('Alice is out of the seat', !(await alice.evaluate('briel.askState().driving')));
   const car = JSON.parse(JSON.stringify(await bob.evaluate("(() => { const c = briel.cars.find((c) => c.id === 'tesla'); return { driver: c.driver, passenger: c.passenger }; })()")));
   ok('Bob\'s page: nobody in the car', car.driver === null && car.passenger === null, JSON.stringify(car));
+  // 4. The helicopter left without a pilot high up (server/heliCrash.mjs): Alice climbs, jumps out under her parachute;
+  //    the machine comes down by itself and explodes where it lands, nobody's kill (Yoshi, 12 Dec 2026).
+  await back();
+  for (let i = 0; i < 40 && !(await alice.evaluate('briel.helis.aboard')); i++) { // the first one's wreck back on its pad first
+    await alice.evaluate(`(() => { const m = briel.helis.machines[0], at = m.exitSpot() ?? { x: m.s.x + 2, y: m.s.y, z: m.s.z }; briel.teleport(at.x, at.z, at.y + 0.3, 0, 0); setTimeout(() => briel.helis.ask(m), 400); })()`, false);
+    await alice.sleep(2000);
+  }
+  ok('Alice at the stick again', await alice.evaluate('briel.helis.aboard'));
+  await alice.evaluate(`(() => { const m = briel.helis.machines[0], fly = m.fly; m.fly = function (dt, input, others) { return fly.call(this, dt, window.__up ? { lift: 1 } : input, others); }; window.__up = true; })()`, false);
+  let h = 0;
+  for (let i = 0; i < 60 && h < 30; i++) {
+    await alice.sleep(500);
+    h = await alice.evaluate('briel.helis.machines[0].s.h');
+  }
+  await alice.evaluate('window.__up = false', false);
+  ok('Alice 30 m up', h >= 30, `${h.toFixed(1)} m`);
+  await reset();
+  await alice.evaluate('briel.helis.leave({ x: 0, y: 0, z: 0 })', false);
+  await alice.sleep(1500);
+  ok('Alice jumped out', !(await alice.evaluate('briel.helis.aboard')));
+  let crashed = null;
+  for (let i = 0; i < 30 && !crashed; i++) {
+    await bob.sleep(500);
+    crashed = (await got()).find((m) => m.t === 'blast' && m.w === 'wreck');
+  }
+  await shot('4_crash');
+  {
+    const g = await got();
+    const st = [...new Set(g.filter((m) => m.t === 'vdmg' && m.k === 'heli').map((m) => m.st))];
+    ok('the machine comes down by itself (a wreck)', st.includes(3), JSON.stringify(st));
+    ok('it explodes where it lands, nobody\'s blast', !!crashed && crashed.by === '', JSON.stringify(crashed));
+    const floor = await bob.evaluate('(() => { const s = briel.helis.machines[0].s; return s.h; })()');
+    ok('it lies on the ground (Bob\'s page)', floor < 1.5, `${Number(floor).toFixed(2)} m over the ground`);
+    ok('Alice was not killed by it (she floated away)', !g.some((m) => m.t === 'kill' && lower(m.victim) === lower(A)));
+    ok('no player credited', !g.some((m) => m.t === 'kill' && lower(m.killer) === lower(B)));
+  }
+
   for (const [who, b] of [['Alice', alice], ['Bob', bob]]) ok(`${who}: no errors on the page`, !b.logs.some((l) => /^(error|exception)/.test(l)), JSON.stringify(b.logs.filter((l) => /^(error|exception)/.test(l)).slice(-3)));
 } finally {
   alice.close();

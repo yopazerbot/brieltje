@@ -888,6 +888,7 @@ const en = {
   'char.zombie': 'a zombie',
   'char.bigZombie': 'a big zombie',
   'char.spirit': 'the Brook Spirit',
+  'char.crash': 'a crash', // a helicopter that came down without a pilot (server/heliCrash.mjs): nobody's kill
   'char.guardBlue': 'Blue guard {n}',
   'char.guardRed': 'Red guard {n}',
   'combat.killedBy': 'Killed by {name}',
@@ -2415,6 +2416,7 @@ const nl = {
   'char.zombie': 'een zombie',
   'char.bigZombie': 'een grote zombie',
   'char.spirit': 'de Beekgeest',
+  'char.crash': 'een crash',
   'char.guardBlue': 'Blauwe bewaker {n}',
   'char.guardRed': 'Rode bewaker {n}',
   'combat.killedBy': 'Gedood door {name}',
@@ -3375,7 +3377,7 @@ export function portalNames(p: { id: string; name: string }): string[] {
 /** Who did it, for the kill feed and the death screen: a player's name, or one of the game's own ("a strongman"). */
 export function whoName(name: string): string {
   // Player names are 2 to 20 letters, digits, - or _ (server/auth.mjs): never one of these.
-  const own: Record<string, PlainKey> = { 'a strongman': 'char.strongman', 'a clown': 'char.clown', 'a cat': 'char.cat', 'a zombie': 'char.zombie', 'a big zombie': 'char.bigZombie', 'the brook spirit': 'char.spirit' };
+  const own: Record<string, PlainKey> = { 'a strongman': 'char.strongman', 'a clown': 'char.clown', 'a cat': 'char.cat', 'a zombie': 'char.zombie', 'a big zombie': 'char.bigZombie', 'the brook spirit': 'char.spirit', 'a crash': 'char.crash' };
   return Object.hasOwn(own, name) ? t(own[name]) : playerName(name);
 }
 
