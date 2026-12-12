@@ -87,42 +87,23 @@ export function gamepads(): readonly (Gamepad | null)[] {
 
 /**
  * Tell the split-screen page how this seat is doing (only our own origin can hear it). A short key and at most a
- * number or a preset's name: the page draws its loading card from them (src/splitscreen/loadCard.ts).
+ * number: the page draws its loading card from them (src/splitscreen/loadCard.ts).
  * - ready: its session is known, it starts loading; playing: play began; alone: no session, the start screen shows;
  *   ended: the session ended; failed: the game's code didn't arrive.
  * - world, warm: how far it loaded (`pct`, 0 to 100): the world itself, then getting everything else ready.
- * - gfx: the preset the graphics test picked (`q`), handed to the seats after it so they skip the test.
  */
 export function tellHost(state: 'ready' | 'playing' | 'alone' | 'ended' | 'failed'): void;
 export function tellHost(state: 'world' | 'warm', pct: number): void;
-export function tellHost(state: 'gfx', q: 'low' | 'medium' | 'high' | 'ultra'): void;
-export function tellHost(state: string, extra?: number | string): void {
+export function tellHost(state: string, pct?: number): void {
   if (!seat) return;
-  const m: { briel: 'seat'; n: number; state: string; pct?: number; q?: string } = { briel: 'seat', n: seat.n, state };
-  if (typeof extra === 'number') m.pct = Math.max(0, Math.min(100, Math.round(extra)));
-  else if (typeof extra === 'string') m.q = extra;
+  const m: { briel: 'seat'; n: number; state: string; pct?: number } = { briel: 'seat', n: seat.n, state };
+  if (typeof pct === 'number') m.pct = Math.max(0, Math.min(100, Math.round(pct)));
   try {
     window.parent.postMessage(m, location.origin);
   } catch {
     // the page around it is gone
   }
 }
-
-/**
- * The graphics preset the first seat's test picked, handed to this seat by the split-screen page on its frame
- * (data-gfx): it starts on it without a test of its own. A test in a later seat measured the chip while the views
- * before it drew, and took seconds of it from them. With several views the test goes no higher than Medium
- * (graphics.ts pickQuality), so only Low and Medium are taken.
- */
-export const seatGfx: 'low' | 'medium' | null = (() => {
-  if (!seat) return null;
-  try {
-    const g = (window.frameElement as HTMLIFrameElement | null)?.dataset.gfx;
-    return g === 'low' || g === 'medium' ? g : null;
-  } catch {
-    return null;
-  }
-})();
 
 /** A Storage that lives in memory, starting as a copy of `seed`. */
 function memoryStorage(seed: [string, string][]): Storage {
@@ -154,9 +135,11 @@ if (seat) {
   mem.removeItem('briel.logoutPending');
   // The start screen's Zombies pick is the normal game's: a seat starts in the world as it is (src/start.ts).
   mem.removeItem('briel.startMode');
-  // One sound for the room: seat 1's. The graphics: Auto, sharing the chip between the views (graphics.ts).
+  // One sound for the room: seat 1's. The graphics: Low, without the graphics test (Yoshi, 12 Dec 2026). Two to four
+  // views share one chip, so Medium is never right; the test spent about 15 s of seat 1's start trying it. A player
+  // can still raise it in the settings, for this seat only.
   mem.setItem('briel.sound', seat.n === 1 && mem.getItem('briel.sound') !== 'off' ? 'on' : 'off');
-  mem.setItem('briel.graphics', 'auto');
+  mem.setItem('briel.graphics', 'low');
   try {
     Object.defineProperty(window, 'localStorage', { configurable: true, get: () => mem });
   } catch {

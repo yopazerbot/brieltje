@@ -489,8 +489,6 @@ let players: Seat[] = [];
 let frames: HTMLIFrameElement[] = [];
 let cards: LoadCard[] = [];
 const stalls: number[] = [];
-/** The graphics preset the first seat's test picked: the seats after it start on it (src/seat.ts seatGfx). */
-let gfx: 'low' | 'medium' | null = null;
 
 function play(): void {
   players = playing();
@@ -502,7 +500,6 @@ function play(): void {
   grid.hidden = false;
   $('tools').hidden = false;
   frames = [];
-  gfx = null;
   cards = players.map((s, i) => new LoadCard(s.n, players.length, s.name, COLOURS[s.n - 1], () => void retry(i)));
   players.forEach((s, i) => {
     const cell = el('div', 'cell');
@@ -522,7 +519,6 @@ function load(i: number): void {
   frame.dataset.seat = String(s.n);
   frame.dataset.pad = s.kbm ? 'kbm' : String(s.pad);
   frame.dataset.views = String(players.length);
-  if (gfx) frame.dataset.gfx = gfx;
   frame.allow = 'autoplay; gamepad; fullscreen';
   frame.title = t('split.player', { n: s.n });
   frame.src = '/';
@@ -576,13 +572,13 @@ async function retry(i: number): Promise<void> {
 }
 
 const PROGRESS = new Set(['world', 'warm']);
-const STATES = new Set(['ready', 'playing', 'alone', 'ended', 'failed', 'gfx', ...PROGRESS]);
+const STATES = new Set(['ready', 'playing', 'alone', 'ended', 'failed', ...PROGRESS]);
 // What the copies say (src/seat.ts tellHost): only from our own origin and our own frames, and only these keys and
 // numbers. A message can only move that seat's card and start the next copy, nothing more.
 window.addEventListener('message', (e) => {
   if (e.origin !== location.origin) return;
   const i = frames.findIndex((f) => f && f.contentWindow === e.source);
-  const m = e.data as { briel?: unknown; n?: unknown; state?: unknown; pct?: unknown; q?: unknown };
+  const m = e.data as { briel?: unknown; n?: unknown; state?: unknown; pct?: unknown };
   if (i < 0 || m?.briel !== 'seat' || m.n !== players[i]?.n || typeof m.state !== 'string' || !STATES.has(m.state)) return;
   const card = cards[i];
   const state = m.state;
@@ -590,10 +586,6 @@ window.addEventListener('message', (e) => {
     if (typeof m.pct !== 'number' || !Number.isInteger(m.pct) || m.pct < 0 || m.pct > 100) return;
     watch(i);
     card.set(state === 'warm' ? 'almost' : 'build', m.pct);
-    return;
-  }
-  if (state === 'gfx') {
-    if (i === 0 && (m.q === 'low' || m.q === 'medium')) gfx = m.q;
     return;
   }
   if (state === 'ready') {
