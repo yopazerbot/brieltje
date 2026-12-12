@@ -59,6 +59,11 @@ export class HostNotice {
     this.timer = window.setInterval(step, 200);
   }
 
+  /** The host's announcement (a countdown to the next game too) is on screen now. */
+  get showing(): boolean {
+    return !this.bar.classList.contains('hidden');
+  }
+
   /** Frozen by the host, or let go; `text`: the host's reason, if any (else "The host paused the game"). */
   freeze(on: boolean, text = ''): void {
     this.frozen = on;

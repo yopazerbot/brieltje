@@ -1,0 +1,125 @@
+/* Things to do (src/ui/thingsBoard.ts): loaded with the board, never at the start. Over the live 3D view, so solid
+   and without blur, in the menu's colours (style.css :root). */
+#things {
+  position: fixed; inset: 0; z-index: 41; display: grid; place-items: center; padding: 16px;
+  background: rgba(6, 10, 26, 0.55);
+}
+#things.hidden { display: none; }
+#things .things-panel {
+  position: relative; display: flex; flex-direction: column; width: min(1120px, 100%); max-height: calc(100vh - 32px); max-height: calc(100dvh - 32px);
+  color: var(--ink); background: var(--dusk); border-radius: var(--r-panel);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  animation: things-in 0.22s ease-out;
+}
+@keyframes things-in { from { opacity: 0; transform: translateY(10px) scale(0.985); } }
+
+#things .things-head { position: relative; padding: 22px 64px 12px 26px; }
+#things h2 { margin: 0; font-family: var(--display); font-size: 30px; font-weight: 800; line-height: 1.1; }
+#things .things-sub { margin: 6px 0 0; font-size: 15.5px; color: var(--ink-soft); }
+#things .things-x {
+  position: absolute; top: 14px; right: 14px; width: 40px; height: 40px; padding: 0; border: 0; border-radius: 50%;
+  background: transparent; color: var(--ink-soft); font: 400 28px/1 var(--font); cursor: pointer;
+}
+#things .things-x:hover { color: var(--ink); background: var(--dusk-raised); }
+
+/* The tiles: four across on a wide screen, fewer as it narrows; the board scrolls, the head and foot stay. */
+#things .things-grid {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 14px;
+  grid-auto-rows: max-content; align-content: start; min-height: 0; overflow-y: auto; padding: 6px 26px 18px; overscroll-behavior: contain;
+}
+#things .things-tile {
+  display: flex; flex-direction: column; overflow: hidden; background: var(--dusk-raised); border-radius: var(--r-tile);
+  box-shadow: inset 0 0 0 1px var(--line); transition: transform 0.15s, box-shadow 0.15s;
+}
+#things .things-tile:hover, #things .things-tile:focus-within { transform: translateY(-2px); box-shadow: inset 0 0 0 1px var(--lamp-line), 0 10px 24px rgba(0, 0, 0, 0.3); }
+#things .things-pic { position: relative; flex: none; aspect-ratio: 16 / 10; background: var(--dusk-high); overflow: hidden; }
+#things .things-pic img { display: block; width: 100%; height: 100%; object-fit: cover; transition: transform 0.4s; }
+#things .things-tile:hover .things-pic img { transform: scale(1.04); }
+/* The picture fades into the tile at its foot; the place sits on it as a chip. */
+#things .things-pic::after { content: ''; position: absolute; inset: auto 0 0; height: 40%; background: linear-gradient(transparent, var(--dusk-raised)); pointer-events: none; }
+#things .things-where {
+  position: absolute; z-index: 1; top: 10px; left: 10px; padding: 4px 10px; font-size: 12.5px; font-weight: 800;
+  letter-spacing: 0.02em; color: var(--dusk); background: var(--lamp); border-radius: 999px;
+}
+#things .things-body { display: flex; flex-direction: column; flex: 1; gap: 6px; padding: 2px 16px 16px; }
+#things h3 { margin: 0; font-family: var(--display); font-size: 20px; font-weight: 800; line-height: 1.15; }
+#things .things-lead { margin: 0 0 2px; font-size: 14.5px; font-weight: 700; color: var(--lamp-bright); }
+#things .things-tips { display: flex; flex-direction: column; gap: 5px; margin: 0 0 10px; padding: 0; list-style: none; font-size: 14px; line-height: 1.35; color: var(--ink-soft); }
+#things .things-tips li { position: relative; padding-left: 14px; }
+#things .things-tips li::before { content: ''; position: absolute; left: 2px; top: 0.55em; width: 5px; height: 5px; border-radius: 50%; background: var(--lamp-line); }
+#things .things-tips li.has-key { display: flex; align-items: baseline; gap: 8px; padding-left: 0; }
+#things .things-tips li.has-key::before { display: none; }
+#things .things-tips kbd {
+  flex: none; padding: 1px 8px; font: 800 12.5px/1.5 var(--font); color: var(--ink); white-space: nowrap;
+  background: var(--dusk-high); border-radius: 6px; box-shadow: inset 0 -1px 0 rgba(0, 0, 0, 0.35);
+}
+#things .things-way {
+  display: inline-flex; align-items: center; gap: 8px; align-self: flex-start; margin-top: auto; min-height: 38px;
+  padding: 7px 14px 7px 11px; font: 800 14px/1 var(--font); color: var(--lamp); cursor: pointer;
+  background: var(--lamp-soft); border: 1px solid var(--lamp-line); border-radius: 999px; transition: background-color 0.15s;
+}
+#things .things-way:hover { background: rgba(247, 185, 40, 0.24); }
+/* A map pin, drawn in CSS. */
+#things .things-pin { width: 11px; height: 11px; border-radius: 50% 50% 50% 0; background: currentColor; transform: rotate(-45deg); }
+
+#things .things-foot {
+  display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 14px 26px 18px;
+  border-top: 1px solid var(--line);
+}
+#things .things-notes p { margin: 0; font-size: 13.5px; color: var(--ink-faint); }
+#things .things-notes .things-hint:empty { display: none; }
+#things .things-buttons { display: flex; gap: 10px; }
+#things .things-buttons button {
+  min-height: 44px; padding: 10px 18px; font: 800 16px/1 var(--font); color: var(--ink); cursor: pointer; white-space: nowrap;
+  background: var(--dusk-raised); border: 0; border-radius: var(--r-tile); transition: background-color 0.15s;
+}
+#things .things-buttons button:hover { background: var(--dusk-high); }
+#things .things-buttons .things-close { min-width: 130px; color: var(--dusk); background: var(--lamp); }
+#things .things-buttons .things-close:hover { background: var(--lamp-bright); }
+#things :focus-visible, #things .pad-focus { outline: 3px solid var(--lamp); outline-offset: 2px; }
+#things .things-tile .pad-focus { outline-offset: 1px; }
+
+/* A short screen (a phone held sideways): the board fills it, and the tiles run in one row that scrolls sideways,
+   picture beside the words, a tile at a time snapping into place. */
+@media (max-height: 560px) {
+  #things { display: block; padding: 0 env(safe-area-inset-right, 0px) 0 env(safe-area-inset-left, 0px); background: var(--dusk); }
+  #things .things-panel { width: 100%; height: 100%; max-height: none; border-radius: 0; animation: none; }
+  #things .things-head { padding: 10px 60px 6px 18px; }
+  #things h2 { font-size: 22px; }
+  #things .things-sub { margin-top: 2px; font-size: 13.5px; }
+  #things .things-x { top: 6px; right: 8px; }
+  #things .things-grid {
+    grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: min(400px, 86vw); grid-auto-rows: auto; flex: 1;
+    overflow: auto hidden; scroll-snap-type: x mandatory; scroll-padding-inline: 18px; padding: 4px 18px 10px; gap: 12px;
+  }
+  #things .things-tile { flex-direction: row; scroll-snap-align: start; }
+  #things .things-tile:hover, #things .things-tile:focus-within { transform: none; }
+  #things .things-pic { width: 34%; aspect-ratio: auto; }
+  #things .things-pic::after { inset: 0 0 0 auto; width: 30%; height: auto; background: linear-gradient(90deg, transparent, var(--dusk-raised)); }
+  #things .things-where { top: 8px; left: 8px; padding: 3px 8px; font-size: 11.5px; }
+  #things .things-body { min-width: 0; overflow-y: auto; padding: 10px 14px 12px 10px; }
+  #things h3 { font-size: 17px; }
+  #things .things-lead { font-size: 13.5px; }
+  #things .things-tips { font-size: 13px; gap: 3px; }
+  #things .things-foot { padding: 8px 18px 10px; }
+  #things .things-notes { display: none; }
+  #things .things-buttons { flex: 1; justify-content: flex-end; }
+  #things .things-buttons button { min-height: 40px; padding: 8px 14px; font-size: 15px; }
+}
+/* A narrow screen held upright: one tile across, the foot's buttons side by side. */
+@media (max-width: 560px) and (min-height: 561px) {
+  #things { display: block; padding: 0; }
+  #things .things-panel { height: 100%; max-height: none; border-radius: 0; }
+  #things .things-head { padding: 16px 56px 8px 18px; }
+  #things h2 { font-size: 24px; }
+  #things .things-grid { grid-template-columns: 1fr; padding: 4px 16px 14px; }
+  #things .things-foot { flex-direction: column; align-items: stretch; padding: 10px 16px 14px; }
+  #things .things-buttons button { flex: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  #things .things-panel { animation: none; }
+  #things .things-tile, #things .things-pic img { transition: none; }
+  #things .things-tile:hover, #things .things-tile:focus-within { transform: none; }
+  #things .things-tile:hover .things-pic img { transform: none; }
+}
+body.watching #things { display: none !important; }

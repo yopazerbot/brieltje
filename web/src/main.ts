@@ -58,6 +58,8 @@ import { startingWeapons } from '../shared/loadout.mjs';
 import { HomeLocks } from './world/homeLocks';
 import { barrierHeights, findHome, homeAt, inEndGarden } from '../shared/homes.mjs';
 import { ControlsCard } from './ui/controlsCard';
+import type { ThingsBoard } from './ui/thingsBoard';
+import { ThingsDue } from './ui/thingsDue';
 import spawns from '../shared/spawns.json';
 
 /** The spawn points round the house (the bungalow's are for its team in the teams game). */
@@ -3815,13 +3817,36 @@ homeCard.try = (home, code) => homeLocks.unlock(home.id, code);
 homeCard.onClose = (click) => {
   if (click && !menu.open && menu.mode === 'kbm') lockMouse();
 };
+// Things to do (ui/thingsBoard.ts, loaded the first time it opens): once per visit soon after the first spawn
+// (ui/thingsDue.ts says when), and from the menu's button whenever a player wants.
+const thingsDue = new ThingsDue();
+let things: ThingsBoard | null = null;
+async function openThings(fromMenu: boolean): Promise<void> {
+  thingsDue.skip();
+  if (!things) {
+    const { ThingsBoard } = await import('./ui/thingsBoard');
+    things ??= new ThingsBoard();
+    things.onClose = (click) => {
+      if (click && !menu.open && menu.mode === 'kbm') lockMouse();
+    };
+    // "Show the way": the big map's waypoint there, and the minimap's line to it (as the map does it).
+    things.onWay = (x, z, title) => {
+      bigMap.waypoint = { x, z };
+      updateRoute();
+      if (menu.open) menu.resume(menu.mode ?? 'kbm');
+      hud.announce(title, t('todo.wayDone'));
+    };
+  }
+  things.show(menu.mode ?? 'kbm', fromMenu);
+}
+$('menu-things').addEventListener('click', () => void openThings(true));
 let resumedAt = -1e9; // when play last resumed (the menu closed)
 document.addEventListener('pointerlockchange', () => {
   // Esc releases the mouse in the browser: treat that as pausing. When the game let it go itself (M,
   // the menu opening), the menu is open already and stays on its tab. Not just after the menu closed:
   // the Esc that closed it can still take back the capture asked for on closing, and the menu (on
   // the map) came straight back, as if Esc didn't close the map (Yoshi). The click hint shows then.
-  if (!document.pointerLockElement && menu.mode === 'kbm' && !menu.open && !chat.typing && !feedback.open && !homeCard.open && performance.now() - resumedAt > 800) openMenu();
+  if (!document.pointerLockElement && menu.mode === 'kbm' && !menu.open && !chat.typing && !feedback.open && !homeCard.open && !things?.open && performance.now() - resumedAt > 800) openMenu();
 });
 
 window.addEventListener('resize', resize);
@@ -3888,7 +3913,8 @@ renderer.setAnimationLoop((now: number) => {
   last = now;
   const polled = import.meta.env.DEV && devHold ? { ...input.poll(), ...devHold } : input.poll();
   // The feedback card takes the keys while it shows, and for a moment after (its Esc isn't the menu's).
-  const card = feedback.open || homeCard.open || now - Math.max(feedback.closedAt, homeCard.closedAt) < 250;
+  const card = feedback.open || homeCard.open || !!things?.open || now - Math.max(feedback.closedAt, homeCard.closedAt, things?.closedAt ?? -1e9) < 250;
+  if (things?.open && menu.mode === 'pad') things.pad(polled); // the D-pad between its buttons, ✕ presses, ○ closes
   // Frozen by the host: only looking round and the menu (the server keeps everyone where they stood too).
   const frame = card || watching ? { ...NO_INPUT } : hostNotice.frozen || police.cuffed // or in an officer's cuffs (world/police.ts)
     ? { ...NO_INPUT, mouseX: polled.mouseX, mouseY: polled.mouseY, lookX: polled.lookX, lookY: polled.lookY, menuPressed: polled.menuPressed, scoreHeld: polled.scoreHeld, confirmPressed: polled.confirmPressed, navX: polled.navX, navY: polled.navY, tabStep: polled.tabStep, jumpPressed: player.chute !== null && polled.jumpPressed } // a drop: the parachute still opens
@@ -4028,7 +4054,12 @@ renderer.setAnimationLoop((now: number) => {
     // The feedback card at a quiet moment after two minutes: not while down, driving, riding along,
     // furnishing, typing in the chat or travelling.
     if (!seat && feedback.due && !feedback.open && document.visibilityState === 'visible' && (askClock += dt) >= ASK_AFTER
-      && combat.alive && !driving && !riding && !helis.aboard && !chat.typing && !trip) feedback.show();
+      && combat.alive && !driving && !riding && !helis.aboard && !chat.typing && !trip && !things?.open) feedback.show();
+    // Things to do, once per visit after the first spawn, at a calm moment: never in a seat of the split screen, over
+    // a game (Zombies alone too), a host's announcement or freeze, a hosted evening, a drop or another card.
+    if (thingsDue.step(dt, !seat && !watching && !controlsCard.open && !feedback.open && !homeCard.open && !games.active && !solo
+      && !hostNotice.frozen && !hostNotice.showing && !(games.view.kind === 'free' && games.view.calm === true) && !eveningTeam && combat.alive && player.chute === null
+      && !driving && !riding && !helis.aboard && !chat.typing && !trip && document.visibilityState === 'visible')) void openThings(false);
     // Dead: the view sinks to the floor; you can look around but not move or shoot.
     const dead = !combat.alive;
     player.down += ((dead ? 1 : 0) - player.down) * (1 - Math.exp(-dt * 5));
@@ -5421,6 +5452,9 @@ if (import.meta.env.DEV) {
       minimapFacing: () => ({ facing: minimap.facing, heading: (minimap as unknown as { drawnYaw: number }).drawnYaw }),
       furnishing,
       feedback,
+      /** Things to do (ui/thingsBoard.ts): things() is the board once it has opened (null before), openThings(true) opens it. */
+      things: () => things,
+      openThings,
       /** Seconds played towards the feedback card, and what holds it back. */
       askState: () => ({ askClock, menuOpen: menu.open, trip: !!trip, typing: chat.typing, driving, riding, alive: combat.alive }),
       avatars,
