@@ -100,6 +100,8 @@ input:not([type=checkbox]) {
    fixed to the screen, so the parts read as one screen; darkened so the white type stands out from the couch. */
 .load-card {
   position: absolute; inset: 0; z-index: 2; display: grid; place-items: center; padding: 4%;
+  /* The plain picture first, for a browser without image-set(): it keeps this one and drops the next. */
+  background: linear-gradient(rgba(9, 13, 34, 0.72), rgba(9, 13, 34, 0.86)), url('/start/square-dusk-2560.webp') center / cover fixed, #0d1430;
   background: linear-gradient(rgba(9, 13, 34, 0.72), rgba(9, 13, 34, 0.86)),
     image-set(url('/start/square-dusk-1280.webp') 1x, url('/start/square-dusk-2560.webp') 2x) center / cover fixed, #0d1430;
   transition: opacity 0.6s ease;

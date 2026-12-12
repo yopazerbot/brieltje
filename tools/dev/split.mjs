@@ -8,12 +8,13 @@
 //        [--after 0]   seconds to watch the views after every seat plays (frames per seat, the heap)
 //        [--stop]      press Stop twice at the end, as a player would
 //        [--drop 3]    seat 3's session ended before its turn: its card shows the error, then "Try again" is pressed
+//        [--padretry]  ... with that seat's controller (A) instead of the mouse
 //
 // The graphics chip is shared with other agents' browsers: compare runs of one session only, A, B, A, B (AGENTS.md).
 import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { launch, options } from './cdp.mjs';
 
-const o = options({ players: '2', out: '.', port: '9352', tag: '', after: '0', stop: false, limit: '420', drop: '0' });
+const o = options({ players: '2', out: '.', port: '9352', tag: '', after: '0', stop: false, limit: '420', drop: '0', padretry: false });
 const BASE = (o._[0] || 'http://localhost:5200').replace(/\/$/, '');
 const N = Number(o.players);
 const out = o.out;
@@ -40,7 +41,7 @@ const fake = `(() => {
   window.__press = (i, btn, ms = 150) => { const p = window.__pads[i]; p.buttons[btn] = { pressed: true, touched: true, value: 1 }; p.timestamp++; setTimeout(() => { p.buttons[btn] = { pressed: false, touched: false, value: 0 }; p.timestamp++; }, ms); };
   window.__msgs = [];
   window.__t0 = 0;
-  addEventListener('message', (e) => { if (e.data && e.data.briel === 'seat') window.__msgs.push({ n: e.data.n, state: e.data.state, pct: e.data.pct, q: e.data.q, t: +((performance.now() - window.__t0) / 1000).toFixed(1) }); });
+  addEventListener('message', (e) => { if (e.data && e.data.briel === 'seat') window.__msgs.push({ n: e.data.n, state: e.data.state, pct: e.data.pct, t: +((performance.now() - window.__t0) / 1000).toFixed(1) }); });
 })()`;
 await b.send('Page.addScriptToEvaluateOnNewDocument', { source: fake });
 await b.send('Performance.enable');
@@ -125,7 +126,8 @@ while (sec() < Number(o.limit)) {
       await b.sleep(800);
       await shot('card-error');
       log('error card', await b.evaluate(`document.querySelectorAll('#grid .cell')[${s.n - 1}].querySelector('.load-card').textContent`, false));
-      await b.evaluate(`document.querySelectorAll('#grid .cell')[${s.n - 1}].querySelector('.lc-retry').click()`, false);
+      if (o.padretry) await b.evaluate(`__press(${s.n - 1}, 0)`, false); // the seats took the controllers in order
+      else await b.evaluate(`document.querySelectorAll('#grid .cell')[${s.n - 1}].querySelector('.lc-retry').click()`, false);
       log('retry pressed', sec());
     }
   }
@@ -135,7 +137,7 @@ while (sec() < Number(o.limit)) {
 log('playable', playable, 'all', Math.max(...Object.values(playable)));
 log('marks', last.map((s) => ({ n: s.n, born: s.born, ...s.marks })));
 log('card states', cardStates, 'login form seen (probes)', form);
-log('messages', (await b.evaluate('window.__msgs', false)).filter((m, i, a) => m.state !== 'progress' || i === a.findLastIndex((x) => x.n === m.n && x.state === 'progress') || m.pct % 25 === 0));
+log('messages', (await b.evaluate('window.__msgs', false)).filter((m) => m.pct === undefined || m.pct % 25 === 0));
 await b.sleep(2500);
 await shot('all-playing');
 

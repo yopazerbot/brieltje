@@ -468,6 +468,16 @@ function padLoop(now: number): void {
       s.pad = null;
       renderPads();
     }
+  } else {
+    // Playing: a seat whose card shows an error tries again with its own controller's A (the lowest face button) or Options.
+    for (const [i, s] of players.entries()) {
+      const p = padAt(s.pad);
+      if (s.kbm || !p?.connected) continue;
+      const pressed = p.buttons.map((b) => b.pressed);
+      const was = before.get(p.index) ?? [];
+      before.set(p.index, pressed);
+      if (cards[i]?.state === 'error' && ((pressed[0] && !was[0]) || (pressed[9] && !was[9]))) void retry(i);
+    }
   }
   requestAnimationFrame(padLoop);
 }
@@ -539,16 +549,26 @@ function loadNext(): void {
 function watch(i: number): void {
   window.clearTimeout(stalls[i]);
   stalls[i] = window.setTimeout(() => {
+    if (document.hidden) return watch(i); // a hidden tab loads slowly or not at all: that isn't a seat that stopped
     cards[i]?.set('error', cards[i].pct, t('split.lc.slow'));
     loadNext();
   }, STALL_MS);
 }
 
 /** The card's "Try again": joined again if its session is gone, then its copy loads afresh. */
+const retrying = new Set<number>();
 async function retry(i: number): Promise<void> {
   const s = players[i];
   const card = cards[i];
-  if (!s || !card) return;
+  if (!s || !card || retrying.has(i)) return; // a second press while it tries does nothing
+  retrying.add(i);
+  try {
+    await retryNow(i, s, card);
+  } finally {
+    retrying.delete(i);
+  }
+}
+async function retryNow(i: number, s: Seat, card: LoadCard): Promise<void> {
   card.set('connect', 0);
   try {
     const me = await call(s.n, 'GET', '/api/me');
