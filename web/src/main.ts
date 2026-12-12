@@ -15,7 +15,7 @@ import { FAR_PHONE, gpuName, guessFromName, loadMode, ORDER, pickQuality, PRESET
 import { HEIGHT as BODY_HEIGHT, Player, STEP_UP } from './player';
 import { Hud } from './ui/hud';
 import { Speedometer } from './ui/speedometer';
-import { SEAT_WAIT_MS, seatStep, Sunk } from './carSeat';
+import { SEAT_WAIT_MS, SeatAsk, seatStep, Sunk } from './carSeat';
 import { HeliPilot, heliView } from './heliPilot';
 import { heliModel, setHeliDetail } from './world/heli';
 import { fillScreen, input, joinPending, me, menu, onAccount, onSession, sessionAdmin, setAccount, startIntent } from './start';
@@ -1017,7 +1017,7 @@ scene.add(townBoard.group);
 // Three horses grazing in the meadow across the road.
 const horses = new Horses(world);
 scene.add(horses.group);
-let horseWanted = -1; // asked the server for this horse
+const horseAsk = new SeatAsk<number>(); // the horse asked the server for, while its wait lasts (src/carSeat.ts)
 let clockOffset = 0; // the shared clock minus this page's (s), for the herds in the meadows
 const sharedClock = () => performance.now() / 1000 + clockOffset; // and a home's pets (world/pets.ts)
 let countryside: import('./world/countryside').Countryside | null = null;
@@ -1091,7 +1091,7 @@ vehicleWear.send = (msg) => net.send(msg);
 helis.bailOk = (id) => vehicleWear.hurt('heli', id); // under fire, too low for the canopy: out anyway, a fall
 helis.wrecked = (id) => vehicleWear.wrecked('heli', id); // a machine coming down: its stick no longer offered
 vehicleWear.onHit = () => combat.hitMarker(false);
-let bikeWanted: string | null = null; // asked the server for this bike
+const bikeAsk = new SeatAsk<string>(); // the bike asked the server for, while its wait lasts (src/carSeat.ts)
 // What knocks the street's loose things about: the cars and bikes being ridden (yours and the others', as drawn), and you on foot.
 // One list and one record per mover, kept from frame to frame (no new objects every frame).
 const moverList: Mover[] = [];
@@ -2712,7 +2712,7 @@ function mountHorse(i: number): void {
     return;
   }
   net.send({ t: 'horse', op: 'on', i });
-  horseWanted = i;
+  horseAsk.ask(i, performance.now());
 }
 /** Off the horse, beside its shoulder, facing where you looked. `tell`: let the server know. */
 function getOffHorse(tell = true): void {
@@ -2727,7 +2727,7 @@ function getOnBike(id: string): void {
   if (games.zombies) return chat.system(() => t('srv.zNoBike'));
   if (!net.connected) return bikes.mount(id, me?.username ?? 'you');
   net.send({ t: 'bike', op: 'on', id });
-  bikeWanted = id;
+  bikeAsk.ask(id, performance.now());
 }
 /** Off the bike, on its left, facing its way. `tell`: let the server know. */
 function getOffBike(tell = true): void {
@@ -3076,8 +3076,8 @@ net.onMessage = (m: ServerMsg) => {
       eveningTeam = null;
       watching = !!watch && w.watch === true; // a watcher: the server sends everyone, takes nothing (src/watch.ts)
       wantCar = false;
-      horseWanted = -1;
-      bikeWanted = null;
+      horseAsk.end();
+      bikeAsk.end();
       helping = null; // a teammate's revive: the server forgot it with the old connection
       helpedBy = null;
       const spawnTo = spawnPending;
@@ -3257,24 +3257,31 @@ net.onMessage = (m: ServerMsg) => {
       break;
     case 'horse': {
       const h = m.horse;
-      const mine = !!me && h.rider === me.username;
-      if (mine && horses.mounted !== h.i) {
-        if (horseWanted === h.i) {
-          horses.mount(h.i, me!.username);
-        } else net.send({ t: 'horse', op: 'off' }); // not asked for (an old connection's): give it back
-      } else if (!mine && horses.mounted === h.i) getOffHorse(false); // taken back: you died or respawned
-      if (horseWanted === h.i) horseWanted = -1;
+      // src/carSeat.ts, a saddle as a car with one seat: the wait ends with yours, someone else's, the server's no or the time.
+      const waiting = horseAsk.waits(h.i, performance.now());
+      const step = seatStep({ driver: !!me && h.rider === me.username, passenger: false, full: !!h.rider, ours: waiting || horses.mounted === h.i,
+        driving: horses.mounted === h.i, riding: false, waiting, no: m.no === 1 });
+      if (step === 'drive') {
+        horseAsk.end();
+        horses.mount(h.i, me!.username);
+      } else if (step === 'giveBack') net.send({ t: 'horse', op: 'off' }); // not asked for (an old connection's): give it back
+      else if (step === 'out') getOffHorse(false); // taken back: you died or respawned
+      else if (step === 'stopWaiting') horseAsk.end(); // refused, or someone was quicker
       horses.setAll([h], me?.username ?? '');
       break;
     }
     case 'bike': {
       const k = m.bike;
-      const mine = !!me && k.rider === me.username;
-      if (mine && bikes.mounted !== k.id) {
-        if (bikeWanted === k.id) bikes.mount(k.id, me!.username);
-        else net.send({ t: 'bike', op: 'off' }); // not asked for (an old connection's): give it back
-      } else if (!mine && bikes.mounted === k.id) getOffBike(false); // taken back: you died or respawned
-      if (bikeWanted === k.id) bikeWanted = null;
+      // As a horse's saddle (src/carSeat.ts).
+      const waiting = bikeAsk.waits(k.id, performance.now());
+      const step = seatStep({ driver: !!me && k.rider === me.username, passenger: false, full: !!k.rider, ours: waiting || bikes.mounted === k.id,
+        driving: bikes.mounted === k.id, riding: false, waiting, no: m.no === 1 });
+      if (step === 'drive') {
+        bikeAsk.end();
+        bikes.mount(k.id, me!.username);
+      } else if (step === 'giveBack') net.send({ t: 'bike', op: 'off' }); // not asked for (an old connection's): give it back
+      else if (step === 'out') getOffBike(false); // taken back: you died or respawned
+      else if (step === 'stopWaiting') bikeAsk.end(); // refused, or someone was quicker
       bikes.setAll([k], me?.username ?? '', false, m.knock); // `knock`: a car knocked it over (server/bikeHits.mjs), it falls there
       break;
     }
@@ -3309,7 +3316,7 @@ net.onMessage = (m: ServerMsg) => {
       const seat = !!me && m.car.passenger === me.username;
       // src/carSeat.ts: the wait for your seat ends with your seat, a full car or its time, not with news of someone else.
       const step = seatStep({ driver: mine, passenger: seat, full: !!m.car.driver && !!m.car.passenger, ours: c === car, driving, riding,
-        waiting: wantCar && c === car && performance.now() < wantUntil });
+        waiting: wantCar && c === car && performance.now() < wantUntil, no: m.no === 1 });
       if (step === 'drive' || step === 'ride') {
         car = c;
         (step === 'drive' ? startDriving : startRiding)();
@@ -3317,7 +3324,7 @@ net.onMessage = (m: ServerMsg) => {
       else if (step === 'out') {
         wantCar = false;
         getOut(false); // the server took it back (you died or respawned)
-      } else if (step === 'stopWaiting') wantCar = false; // someone was quicker: both seats taken
+      } else if (step === 'stopWaiting') wantCar = false; // someone was quicker (both seats taken), or the server's no
       if (!mine) c.setPose(m.car);
       else c.passenger = m.car.passenger ?? null; // who rides along with you (the ticks skip the car you drive)
       break;
@@ -4250,9 +4257,9 @@ renderer.setAnimationLoop((now: number) => {
     // Not during the Zombies game (getIn and mountHorse say why if tried anyway).
     const nearCar = !inCar && !onHorse && !dead && !games.zombies && carAway(car) < CARS.reach && Math.abs(player.feet - car.y) < 1;
     // The horses: E next to one gets you on it, and off again.
-    const nearHorse = !inCar && !onHorse && !dead && !nearCar && !games.zombies && horseWanted < 0 ? horses.nearest(player.x, player.z) : -1;
+    const nearHorse = !inCar && !onHorse && !dead && !nearCar && !games.zombies && horseAsk.of(performance.now()) === null ? horses.nearest(player.x, player.z) : -1;
     // The bikes: E next to one gets you on it, and off again.
-    const nearBike = !inCar && !onHorse && !dead && !nearCar && nearHorse < 0 && !games.zombies && bikeWanted === null ? bikes.nearest(player.x, player.z, player.feet) : null;
+    const nearBike = !inCar && !onHorse && !dead && !nearCar && nearHorse < 0 && !games.zombies && bikeAsk.of(performance.now()) === null ? bikes.nearest(player.x, player.z, player.feet) : null;
     const bikeTaken = !!nearBike?.rider && nearBike.rider !== me?.username;
     // Sinterklaas or Sint-Maarten on the church square in their days (world/sinterklaas.ts): E next to him, and he hands out a treat.
     const nearSint = !inCar && !onHorse && !dead && !nearCar && nearHorse < 0 && !nearBike && !target ? [sinterklaas, sintMaarten.rider].find((s) => s.near(player.x, player.z, player.feet)) : undefined;

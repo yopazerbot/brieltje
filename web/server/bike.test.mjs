@@ -81,6 +81,7 @@ test('getting on: next to a free bike, alive and on foot; not from afar, not dea
   assert.equal(game.bikes.house.rider, null);
   assert.equal(told.length, 0);
   assert.equal(sent.get('far')[0].t, 'bike', 'a refusal tells the page the bike as it is');
+  assert.equal(sent.get('far')[0].no, 1, 'marked as the answer to its ask, so the page stops waiting (src/carSeat.ts)');
   ask('anna', anna, { t: 'bike', op: 'on', id: 'house' });
   assert.equal(game.bikes.house.rider, 'anna');
   assert.deepEqual(told.map((m) => [m.t, m.bike?.id, m.bike?.rider]), [['bike', 'house', 'anna']]);
@@ -104,10 +105,17 @@ test('forged ids and kinds of message are refused: unknown, inherited and non-st
   for (const id of ['__proto__', 'toString', 'constructor', 'nope', 7, null, { id: 'house' }, ['house']]) ask('anna', anna, { t: 'bike', op: 'on', id });
   assert.equal(told.length, 0);
   assert.equal(game.bikeOf('anna'), null);
-  // At most three a second: a second "on" right after an "off" waits.
+  // At most three "on" a second: an "off" right after never waits (as a car's 'out', so no saddle stays that the page
+  // gave back), but an "on" again right after it does.
   ask('anna', anna, { t: 'bike', op: 'on', id: 'house' });
-  send('anna', anna, { t: 'bike', op: 'off' });
   assert.equal(game.bikes.house.rider, 'anna');
+  send('anna', anna, { t: 'bike', op: 'off' });
+  assert.equal(game.bikes.house.rider, null, 'off at once');
+  send('anna', anna, { t: 'bike', op: 'on', id: 'house' });
+  assert.equal(game.bikes.house.rider, null, 'on again waits');
+  // An "off" from no bike does nothing, however often.
+  for (let i = 0; i < 20; i++) send('anna', anna, { t: 'bike', op: 'off' });
+  assert.equal(game.bikeOf('anna'), null);
 });
 
 test('no bikes during Zombies, as no cars and no horses', () => {

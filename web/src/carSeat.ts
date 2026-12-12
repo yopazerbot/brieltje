@@ -1,10 +1,12 @@
 /**
- * A car's seat on the page when people play together (main.ts getIn and the server's 'car' message; server/game.mjs
- * enterCar decides who sits where).
+ * A seat on the page when people play together: a car's (main.ts getIn and the server's 'car' message; server/game.mjs
+ * enterCar decides who sits where), and a horse's or a bike's saddle (mountHorse, getOnBike; the server's mountHorse,
+ * mountBike), which is a car with one seat.
  *
- * The page asks for a seat and waits for the server's word. It waits SEAT_WAIT_MS at most: a refusal comes as the car
- * as it is (no seat for this page) and looks just like news of someone else getting in, so only a full car or the time
- * ends the wait early. Before, any news of the car ended it: when two got in at once, the first message (the other one
+ * The page asks for a seat and waits for the server's word. It waits SEAT_WAIT_MS at most: its seat, a full car, the
+ * server's refusal (the thing as it is, marked `no` for the asker alone: too far, a fight, a wreck) or the time ends the
+ * wait. A refusal the server keeps quiet (a thing in a home they may not see into, a try inside its 300 ms) runs out
+ * the time. A horse or a bike once had no time at all: an answer that never came kept the page from asking again. Before, any news of the car ended it: when two got in at once, the first message (the other one
  * at the wheel) ended the wait, the second (this page in the passenger's seat) came "not asked for", and the page gave
  * the seat back with an 'out' the server then dropped (its 300 ms between car messages). The page stood on foot while
  * the server kept it in the car: its walk dragged the car along, or it stayed pinned in it, and once put out it ran on
@@ -30,6 +32,8 @@ export interface SeatNews {
   riding: boolean;
   /** The page still waits for its answer about this car (SEAT_WAIT_MS not past) */
   waiting: boolean;
+  /** The server's refusal to this page's own ask (its `no`) */
+  no?: boolean;
 }
 
 /**
@@ -47,7 +51,32 @@ export function seatStep(n: SeatNews): SeatStep {
   }
   if (!n.ours) return 'none';
   if (n.driving || n.riding) return 'out';
-  return n.waiting && n.full ? 'stopWaiting' : 'none';
+  return n.waiting && (n.full || !!n.no) ? 'stopWaiting' : 'none';
+}
+
+/**
+ * The thing (a horse's number, a bike's id) the page asked the server for, while its wait lasts: SEAT_WAIT_MS, unless
+ * the answer comes first (end). After that no answer is a no, and the page may ask again.
+ */
+export class SeatAsk<T> {
+  private id: T | null = null;
+  private until = 0;
+  ask(id: T, now: number): void {
+    this.id = id;
+    this.until = now + SEAT_WAIT_MS;
+  }
+  /** What the page waits for at `now`, or null. */
+  of(now: number): T | null {
+    if (this.id !== null && now >= this.until) this.id = null;
+    return this.id;
+  }
+  /** It waits for `id` at `now`. */
+  waits(id: T, now: number): boolean {
+    return this.of(now) === id;
+  }
+  end(): void {
+    this.id = null;
+  }
 }
 
 /** m: a car this far under the ground under it, for SUNK_S on end, puts its passenger out (main.ts, riding along). */

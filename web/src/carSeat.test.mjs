@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { SUNK_M, SUNK_S, Sunk, seatStep } from './carSeat.ts';
+import { SEAT_WAIT_MS, SUNK_M, SUNK_S, SeatAsk, Sunk, seatStep } from './carSeat.ts';
 
 const news = (o) => ({ driver: false, passenger: false, full: false, ours: true, driving: false, riding: false, waiting: false, ...o });
 
@@ -42,4 +42,37 @@ test('a car ridden in under the ground: out after a second there, never for a mo
   assert.ok(out && Math.abs(t - SUNK_S) < 0.05, `out after ${t.toFixed(2)} s`);
   s.reset();
   assert.equal(s.step(0.1, SUNK_M + 1), false);
+});
+
+test("the server's no ends the wait at once; news of someone else does not", () => {
+  // Too far, a fight, a wreck: the car as it is, marked no, to the asker alone.
+  assert.equal(seatStep(news({ waiting: true, no: true })), 'stopWaiting');
+  // The same car without the mark (someone else got in): wait on.
+  assert.equal(seatStep(news({ waiting: true })), 'none');
+  // A no that comes after the wait: nothing left to end.
+  assert.equal(seatStep(news({ no: true })), 'none');
+  // Already in it (an 'in' twice): the seat counts, not the no.
+  assert.equal(seatStep(news({ driver: true, driving: true, no: true })), 'none');
+});
+
+test('a saddle is a car with one seat: yours, someone else first, taken back', () => {
+  const saddle = (o) => news({ passenger: false, riding: false, ...o });
+  assert.equal(seatStep(saddle({ driver: true, full: true, waiting: true })), 'drive');
+  assert.equal(seatStep(saddle({ full: true, waiting: true })), 'stopWaiting', 'someone else rides it');
+  assert.equal(seatStep(saddle({ driver: true, full: true })), 'giveBack', 'never asked: an old connection');
+  assert.equal(seatStep(saddle({ driving: true })), 'out', 'the server took it back');
+  // Someone else got off the horse asked for: no answer yet, wait on (it used to end the wait).
+  assert.equal(seatStep(saddle({ waiting: true })), 'none');
+});
+
+test('an ask lasts SEAT_WAIT_MS, then the page may ask again', () => {
+  const a = new SeatAsk();
+  assert.equal(a.of(0), null);
+  a.ask(2, 1000);
+  assert.ok(a.waits(2, 1000 + SEAT_WAIT_MS - 1));
+  assert.ok(!a.waits(1, 1000));
+  assert.equal(a.of(1000 + SEAT_WAIT_MS), null, 'no answer in time: a no');
+  a.ask('k3', 5000);
+  a.end();
+  assert.equal(a.of(5001), null);
 });

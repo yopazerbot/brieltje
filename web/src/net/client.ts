@@ -162,7 +162,8 @@ export type ServerMsg =
     }
   /** The admin changed the weather for everyone (`op`: set, skip or speed; `by`: who, a name for textContent only), with the cycle */
   | { t: 'mood'; mood: unknown; by?: string; op?: unknown; cycle?: unknown; time?: unknown }
-  | { t: 'car'; car: CarState }
+  /** Someone got in or out, or the server's answer to yours: `no` its refusal, to the asker alone (src/carSeat.ts) */
+  | { t: 'car'; car: CarState; no?: 1 }
   /**
    * A helicopter (server/helis.mjs): someone got in or out, your answer, `home` it went back to its pad, `fix` the
    * server put your step back (to its pilot alone). Checked as it arrives (src/heliPilot.ts heliView).
@@ -256,7 +257,8 @@ export type ServerMsg =
   | { t: 'arrest'; name: string; by: string; ms: number }
   | { t: 'colors'; list: { name: string; color: string; role: string }[] }
   | { t: 'leave'; name: string }
-  | { t: 'horse'; horse: HorseState }
+  /** Someone got on or off a horse, or the server's answer to yours (`no`: as a car's) */
+  | { t: 'horse'; horse: HorseState; no?: 1 }
   /**
    * A football (server/football.mjs): `p` where it is and how fast [x, y, z, vx, vy, vz], at the server's time `st`;
    * asleep `s`, in the net `n`, the score `sc`, the kicks since the last state `k` ([who, their count]), back in the middle `r`
@@ -264,8 +266,8 @@ export type ServerMsg =
   | { t: 'ball'; b: string; st: number; p: number[]; s: number; n: number; sc: number[]; k?: [string, number][]; r?: 1 }
   /** A goal: in goal `g` of ball `b`'s pitch, by who touched it last, and the score */
   | { t: 'ballgoal'; b: string; g: number; by: string; sc: number[] }
-  /** Someone got on or off a bike (src/world/bike.ts), or the server's answer to yours */
-  | { t: 'bike'; bike: BikeState; knock?: { ms: number; v: number }; home?: boolean }
+  /** Someone got on or off a bike (src/world/bike.ts), or the server's answer to yours (`no`: as a car's) */
+  | { t: 'bike'; bike: BikeState; knock?: { ms: number; v: number }; home?: boolean; no?: 1 }
   /** A rider rang the bell of bike `id` (rung where that bike is drawn) */
   | { t: 'bell'; id: string }
   /** A car broke piece `id` (shared/smash.mjs) at `s` m along it, `w` m wide, heading `a`; or (`no`) this page's own report refused */

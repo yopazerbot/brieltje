@@ -1495,11 +1495,11 @@ export class Game {
       // No driving in the Zombies game: a car is out of the zombies' reach, and nobody runs them over at a family game.
       if (m.op === 'in' && this.modes.zombies) return this.send(player.ws, { t: 'system', text: 'No driving during Zombies.', code: 'zNoCar' });
       if (m.op === 'in' && this.fightRefused(player, 'car', Object.hasOwn(this.cars, m.id) ? this.cars[m.id] : null, now)) return;
-      if (m.op === 'in' && Object.hasOwn(this.cars, m.id) && this.vehicleDamage.out('car', m.id)) return this.tellThing(player, 'car', this.cars[m.id]); // a wreck: nobody gets in
+      if (m.op === 'in' && Object.hasOwn(this.cars, m.id) && this.vehicleDamage.out('car', m.id)) return this.tellThing(player, 'car', this.cars[m.id], true); // a wreck: nobody gets in
       const refused = m.op === 'in' && Object.hasOwn(this.cars, m.id) ? this.modes.flag?.refuseSeat?.(name, 'car', m.id) : null; // Attack and defend: the spawn truck the attackers', no seat in the break (server/assault.mjs)
       if (refused) {
         this.send(player.ws, { t: 'system', ...refused });
-        return this.tellThing(player, 'car', this.cars[m.id]);
+        return this.tellThing(player, 'car', this.cars[m.id], true);
       }
       if (m.op === 'in' && Object.hasOwn(this.cars, m.id)) this.enterCar(name, player, this.cars[m.id]);
       else if (m.op === 'out') this.carBail.out(name, player, now); // always granted; at speed a tumble, the car rolls on (server/carBail.mjs)
@@ -1519,16 +1519,24 @@ export class Game {
     } else if (m.t === 'tesla') {
       this.placeCar(name, player, m, now).catch((e) => console.error('tesla failed', String(e)));
     } else if (m.t === 'horse') {
-      if (now < (player.nextCar || 0)) return;
-      player.nextCar = now + 300;
+      // Getting on waits 300 ms after the last try (shared with the cars, bikes and helicopters); getting off never
+      // waits, as a car's 'out': an 'off' dropped by that wait (the page's "not asked for, give it back") left a saddle
+      // the page knew nothing of. An 'off' from no horse does nothing (releaseHorse).
+      if (m.op !== 'off') {
+        if (now < (player.nextCar || 0)) return;
+        player.nextCar = now + 300;
+      }
       if (m.op === 'on' && this.modes.zombies) return this.send(player.ws, { t: 'system', text: 'No riding during Zombies.', code: 'zNoHorse' });
       if (m.op === 'on' && Number.isInteger(m.i) && this.horses[m.i]) this.mountHorse(name, player, this.horses[m.i], now);
       else if (m.op === 'off') this.releaseHorse(name);
     } else if (m.t === 'bike') {
-      // On or off a bike: at most three times a second (shared with the cars and horses); on only with a known
-      // id, and the server checks the rest (mountBike). Not during Zombies, as the cars and horses.
-      if (now < (player.nextCar || 0)) return;
-      player.nextCar = now + 300;
+      // On a bike: at most three times a second (shared with the cars and horses); on only with a known id, and the
+      // server checks the rest (mountBike). Not during Zombies, as the cars and horses. Off never waits (as a horse's;
+      // an 'off' from no bike does nothing, releaseBike).
+      if (m.op !== 'off') {
+        if (now < (player.nextCar || 0)) return;
+        player.nextCar = now + 300;
+      }
       if (m.op === 'on' && this.modes.zombies) return this.send(player.ws, { t: 'system', text: 'No cycling during Zombies.', code: 'zNoBike' });
       if (m.op === 'on' && this.fightRefused(player, 'bike', typeof m.id === 'string' && Object.hasOwn(this.bikes, m.id) ? this.bikes[m.id] : null, now)) return;
       if (m.op === 'on' && typeof m.id === 'string' && Object.hasOwn(this.bikes, m.id)) this.mountBike(name, player, this.bikes[m.id], now);
@@ -1833,7 +1841,7 @@ export class Game {
     if (!this.inFight(p, now)) return false;
     if (thing && this.seenBy(p, kind, thing)) {
       this.send(p.ws, { t: 'system', text: 'Not right after a fight. Wait a few seconds.', code: 'heliFight' });
-      this.tellThing(p, kind, thing);
+      this.tellThing(p, kind, thing, true);
     }
     return true;
   }
@@ -1874,15 +1882,15 @@ export class Game {
   enterCar(name, p, car) {
     const st = p.state;
     if (!this.seenBy(p, 'car', car)) return; // standing inside a home they may not see into: not through its wall, and not a word
-    if (this.carOf(name) || this.bikeOf(name) || this.helis.of(name) || !p.alive || !st) return this.tellThing(p, 'car', car);
+    if (this.carOf(name) || this.bikeOf(name) || this.helis.of(name) || !p.alive || !st) return this.tellThing(p, 'car', car, true);
     // Close to its outline: the middle of the car plus its half diagonal and the reach.
     const spec = carSpec(car);
     const near = Math.hypot(spec.length, spec.width) / 2 + CARS.reach + 0.5;
-    if (Math.hypot(st.x - car.x, st.z - car.z) > near || Math.abs(st.y - car.y) > 1.5) return this.tellThing(p, 'car', car);
-    if (!this.gate.mayStand(p, car.x, car.y, car.z)) return this.tellThing(p, 'car', car); // a car in a home they may not enter: no way in through it
+    if (Math.hypot(st.x - car.x, st.z - car.z) > near || Math.abs(st.y - car.y) > 1.5) return this.tellThing(p, 'car', car, true);
+    if (!this.gate.mayStand(p, car.x, car.y, car.z)) return this.tellThing(p, 'car', car, true); // a car in a home they may not enter: no way in through it
     if (!car.driver) car.driver = name;
     else if (!car.passenger) car.passenger = name;
-    else return this.tellThing(p, 'car', car);
+    else return this.tellThing(p, 'car', car, true);
     this.broadcastThing({ t: 'car', car }, 'car', car);
   }
 
@@ -1902,9 +1910,9 @@ export class Game {
   mountHorse(name, p, horse, now) {
     const st = p.state;
     if (!this.seenBy(p, 'horse', horse)) return; // left inside a home they may not see into: not through its wall, and not a word
-    if (horse.rider || this.carOf(name) || this.horseOf(name) || this.bikeOf(name) || this.helis.of(name) || !p.alive || !st) return this.tellThing(p, 'horse', horse);
+    if (horse.rider || this.carOf(name) || this.horseOf(name) || this.bikeOf(name) || this.helis.of(name) || !p.alive || !st) return this.tellThing(p, 'horse', horse, true);
     const at = horse.parked ? horse : horseOnLoop(horse.i, now / 1000);
-    if (Math.hypot(st.x - at.x, st.z - at.z) > HORSES.reach + 1) return this.tellThing(p, 'horse', horse);
+    if (Math.hypot(st.x - at.x, st.z - at.z) > HORSES.reach + 1) return this.tellThing(p, 'horse', horse, true);
     Object.assign(horse, { x: at.x, z: at.z, yaw: horse.parked ? horse.yaw : at.heading, speed: 0, rider: name, parked: false });
     this.horseHomes.delete(horse.i);
     this.broadcastThing({ t: 'horse', horse }, 'horse', horse);
@@ -1932,9 +1940,9 @@ export class Game {
   mountBike(name, p, bike, now) {
     const st = p.state;
     if (!this.seenBy(p, 'bike', bike)) return; // left inside a home they may not see into: not through its wall, and not a word
-    if (bike.rider || this.carOf(name) || this.horseOf(name) || this.bikeOf(name) || this.helis.of(name) || !p.alive || !st || st.flying || this.dropping(p, now)) return this.tellThing(p, 'bike', bike);
+    if (bike.rider || this.carOf(name) || this.horseOf(name) || this.bikeOf(name) || this.helis.of(name) || !p.alive || !st || st.flying || this.dropping(p, now)) return this.tellThing(p, 'bike', bike, true);
     const near = Math.hypot(BIKES.length, BIKES.width) / 2 + BIKES.reach + 0.5;
-    if (Math.hypot(st.x - bike.x, st.z - bike.z) > near || Math.abs(st.y - bike.y) > 1.5) return this.tellThing(p, 'bike', bike);
+    if (Math.hypot(st.x - bike.x, st.z - bike.z) > near || Math.abs(st.y - bike.y) > 1.5) return this.tellThing(p, 'bike', bike, true);
     bike.rider = name;
     this.bikeHits.mounted(bike); // a lying one stands up
     this.broadcastThing({ t: 'bike', bike }, 'bike', bike);
@@ -2400,9 +2408,13 @@ export class Game {
     this.broadcastHome(msg, this.homeOf(kind, t), except);
   }
 
-  /** Tell player `p` a thing as it is (a refused mount): only when they may see it there, else nothing at all. */
-  tellThing(p, kind, t) {
-    if (this.seenBy(p, kind, t)) this.send(p.ws, { t: kind, [kind]: t });
+  /**
+   * Tell player `p` a thing as it is (a refused mount): only when they may see it there, else nothing at all. `no`: it
+   * answers their own ask with a no (`no: 1`), so the page stops waiting at once (src/carSeat.ts) instead of taking it for
+   * news of someone else and waiting out its 1.5 s. It goes to the asker alone and tells nothing about the thing.
+   */
+  tellThing(p, kind, t, no = false) {
+    if (this.seenBy(p, kind, t)) this.send(p.ws, no ? { t: kind, [kind]: t, no: 1 } : { t: kind, [kind]: t });
   }
 
   /** The door states a player may be told: no inside door of a home they have no right to. */
