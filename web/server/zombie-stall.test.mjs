@@ -531,3 +531,24 @@ test('14. the assault rifle is no stall ware: a zbuy naming it is refused, costs
   assert.equal(f.of(a, 'zgift').length, 1);
   assert.ok(z.stall.of('a') < 5000);
 });
+
+test('15. one shotgun shot is eight pellets on the zombies: a volley over that budget beats nothing, the eight split counts', () => {
+  const f = fixture();
+  const { z, a, say, zombie } = f;
+  a.weapons.add('shotgun');
+  a.state.w = 'shotgun';
+  const hp = (id) => z.horde.zombies.get(id).hp;
+  // One shot: a pellet on one zombie, the other seven on the next (server/hitCheck.mjs fireClock: one shot's pellets).
+  zombie(1, 0, 500);
+  zombie(2, 0, 500, 6);
+  say('a', { t: 'zhit', w: 'shotgun', hits: [[1, 1, 0]] });
+  say('a', { t: 'zhit', w: 'shotgun', hits: [[2, 7, 0]] }, true);
+  assert.ok(hp(1) < 500 && hp(2) < 500, 'the shot\'s eight pellets, split over two');
+  // Forged: one pellet asks the shot's clock, then a full eight more in the same moment, the gun's pace not yet come.
+  zombie(3, 0, 500);
+  zombie(4, 0, 500, 6);
+  say('a', { t: 'zhit', w: 'shotgun', hits: [[3, 1, 0]] });
+  say('a', { t: 'zhit', w: 'shotgun', hits: [[4, 8, 0]] }, true);
+  assert.ok(hp(3) < 500, 'the first pellet counts');
+  assert.equal(hp(4), 500, 'nine pellets in one shot: the eight more beat nothing');
+});

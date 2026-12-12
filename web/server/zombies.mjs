@@ -638,11 +638,9 @@ export class ZombieGame {
     if (!spec || spec.rocket || spec.lob || !Array.isArray(m.hits) || !m.hits.length || m.hits.length > (pierce > 1 ? pierce : MAX_HITS)) return;
     if (!p.alive || !p.state?.armed || !p.weapons.has(w) || p.state.w !== w || g.inCar(name) || g.calm(p)) return;
     if (this.horde.phase === 'over') return;
-    // The gun's pace, one clock for the zombies (server/hitCheck.mjs fireClock): a short burst for network jitter.
-    if (!fireClock(p, 'nextZombie', spec, w, 1, now, false)) return void g.hitCheck?.count('zombie', 'rate');
     const seen = new Set();
     let pellets = 0;
-    const hits = [];
+    const claims = [];
     for (const h of m.hits) {
       // [id, body, head], and since the leg hits a fourth: how many of the body's landed on the legs (never more than them).
       if (!Array.isArray(h) || (h.length !== 3 && h.length !== 4)) return;
@@ -652,6 +650,15 @@ export class ZombieGame {
       seen.add(id);
       pellets += body + head;
       if (pierce > 1 && body + head !== 1) return; // one bullet through each
+      claims.push([id, body, head, legs]);
+    }
+    if (pellets > spec.pellets * (pierce > 1 ? m.hits.length : 1)) return;
+    // The gun's pace, one clock for the zombies (server/hitCheck.mjs fireClock): a short burst for network jitter. The
+    // pellets are counted first: the clock is asked and charged for the same number.
+    const fired = Math.min(pellets, spec.pellets);
+    if (!fireClock(p, 'nextZombie', spec, w, fired, now, false)) return void g.hitCheck?.count('zombie', 'rate');
+    const hits = [];
+    for (const [id, body, head, legs] of claims) {
       const z = this.horde.zombies.get(id);
       if (!z || z.act === 'down') continue; // gone or down already (another player's shot came first): no harm in that
       if (g.gate.hidesAt(z.x, z.z, z.y ?? 0, p)) continue; // inside a home this player may not see into (server/homeGate.mjs)
@@ -665,7 +672,6 @@ export class ZombieGame {
       }
       hits.push({ id, amount: body * spec.body + head * spec.head, z, d, legs });
     }
-    if (pellets > spec.pellets * (pierce > 1 ? m.hits.length : 1)) return;
     hits.forEach(() => g.hitCheck?.count('zombie', 'ok'));
     if (pierce > 1 && hits.length > 1) {
       // The nearer first; the other must be behind it on the shot's line.
@@ -678,7 +684,7 @@ export class ZombieGame {
       const size = (a.z.kind === BIG ? 0.8 : 0.35) + (b.z.kind === BIG ? 0.8 : 0.35);
       if (!(along > a.d && off <= size + LINE_SLACK && Math.abs(b.z.y - a.z.y) < 2.5)) hits.length = 1;
     }
-    fireClock(p, 'nextZombie', spec, w, Math.min(pellets, spec.pellets), now);
+    fireClock(p, 'nextZombie', spec, w, fired, now);
     p.protectedUntil = 0; // shooting ends your own spawn protection
     let downs = 0;
     for (const h of hits) {
