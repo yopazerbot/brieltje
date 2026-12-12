@@ -404,6 +404,9 @@ export class Net {
     // A retry still waiting is replaced by this connection: never two sockets at once (the server would close
     // the first, and the second's welcome would reset the player).
     clearTimeout(this.retryTimer);
+    // The same for a socket still open (a guest logging in during play, main.ts followAccount): it is taken out
+    // first, or its messages would still reach the page next to the new one's.
+    this.drop('Reconnecting');
     // The room's id is no secret (anyone playing together sees the list) and grants nothing on its own: the session is the cookie.
     const url = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws?v=${PROTO}&sight=1${this.room ? `&room=${encodeURIComponent(this.room)}` : ''}${watch ? `&watch=1${watch.duel ? `&duel=${watch.duel}` : ''}` : ''}`;
     this.rtt = null;
@@ -509,18 +512,27 @@ export class Net {
   disconnect(): void {
     this.stopped = true;
     clearTimeout(this.retryTimer);
-    this.ws?.close();
-    this.ws = null;
+    this.drop('Bye');
   }
 
   /** Over to a Zombies room (`id`) or back to the open world (null): this connection ends, a new one starts there. */
   switchTo(id: string | null): void {
     this.room = id;
-    const old = this.ws;
-    this.ws = null; // its close is then no reason to reconnect (onclose)
-    old?.close(1000, 'Moving');
+    this.drop('Moving'); // its close is then no reason to reconnect
     this.retry = 1000;
     this.connect();
+  }
+
+  /**
+   * Takes the current socket out: its handlers come off first, so nothing it still receives (a tick on its way,
+   * its close) reaches the page, and it closes normally (1000).
+   */
+  private drop(why: string): void {
+    const old = this.ws;
+    this.ws = null;
+    if (!old) return;
+    old.onopen = old.onmessage = old.onclose = old.onerror = null;
+    if (old.readyState === WebSocket.CONNECTING || old.readyState === WebSocket.OPEN) old.close(1000, why);
   }
 
   send(msg: Record<string, unknown>): void {
