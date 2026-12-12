@@ -1222,10 +1222,10 @@ export class Game {
     } else if (m.t === 'door' && typeof m.id === 'string' && DOOR_ID.test(m.id) && KNOWN_DOORS.has(m.id)) {
       // Every page swings the door and plays its sound: at most five a second per player (a message
       // flood would slam doors on every page). Pressing E as fast as one can stays under it.
-      // A door refused is told back to its sender as it really is (their page swung it already; the broadcast leaves
-      // them out): shut, for a locked home's door without its right (its real state is not theirs to know).
-      // At most one answer per message, and the flood guard's 40 a second hold those.
-      if (!this.gate.door(player, m.id)) return this.send(player.ws, { t: 'door', id: m.id, open: false, dir: 1, by: '' }); // one of the code-locked homes' doors, and no right to it
+      // A door refused for being too quick is told back to its sender as it really is (their page swung it already;
+      // the broadcast leaves them out). A locked home's door without its right gets no answer at all: an answer would
+      // tell a stranger which door ids exist inside a sealed home, and an honest page never sends one (world/doors.ts).
+      if (!this.gate.door(player, m.id)) return; // one of the code-locked homes' doors, and no right to it
       if (now < (player.nextDoor || 0)) return this.send(player.ws, { t: 'door', id: m.id, open: this.doorNow(m.id), dir: this.doorDir[m.id] ?? 1, by: '' });
       player.nextDoor = now + 200;
       this.doors[m.id] = !!m.open;

@@ -4,8 +4,8 @@ import { Game, knownDoor } from './game.mjs';
 
 // A door message refused (game.mjs 'door': within 200 ms of the sender's last, or a code-locked home's door without its
 // right) was dropped without a word, and the broadcast leaves the sender out: their page had swung the door already and
-// kept it so, out of step with everyone else. Now the sender is told the door as it really is (shut, for a locked home's
-// door they have no right to: its real state is not theirs to know).
+// kept it so, out of step with everyone else. Now a door refused for being too quick is told back as it really is. A
+// locked home's door without its right stays unanswered: an answer would tell which door ids exist inside a sealed home.
 
 function setup() {
   let clock = 1_800_000_000_000;
@@ -57,7 +57,7 @@ test('two presses within 200 ms: the second is refused and the sender is told th
   assert.deepEqual(s.doors('bob').map((m) => m.open), [true, false]);
 });
 
-test("a locked home's door without its right: told it is shut, whatever it really is, and nothing changes", () => {
+test("a locked home's door without its right: no answer (which doors exist inside stays unknown), and nothing changes", () => {
   const s = setup();
   s.join('ann');
   s.join('bob');
@@ -65,7 +65,7 @@ test("a locked home's door without its right: told it is shut, whatever it reall
   s.game.gate.door = (p) => p !== s.game.players.get('ann'); // ann has no right to this door's home
   s.door('ann', ID, false, 1000);
   assert.equal(s.game.doorNow(ID), true, 'unchanged');
-  assert.deepEqual(s.doors('ann').map((m) => m.open), [false], 'shut: nothing of its real state');
+  assert.equal(s.doors('ann').length, 0, 'silent: not even that the door exists');
   assert.equal(s.doors('bob').length, 0);
 });
 
