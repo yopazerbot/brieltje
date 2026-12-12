@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
 import { addDiag } from '../ui/diag';
 import { seat } from '../seat';
+import { phone } from '../device';
 
 /**
  * The surface textures in web/public/textures, fetched in the form that costs the graphics chip least.
@@ -28,7 +29,7 @@ import { seat } from '../seat';
 
 // Also a seat of the split screen with three or four views (src/seat.ts): each is a quarter of the screen, and
 // four copies of the full-size textures would not fit a 4 GB graphics chip.
-const HALF = matchMedia('(pointer: coarse)').matches || (seat?.views ?? 1) >= 3;
+const HALF = phone || (seat?.views ?? 1) >= 3;
 const WEBP = HALF ? '/textures/half' : '/textures';
 const KTX2 = HALF ? '/textures/ktx2/half' : '/textures/ktx2';
 const SKIP_KTX2 = new URLSearchParams(location.search).has('webp');

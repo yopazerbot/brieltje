@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { Surroundings } from './houseData';
+import { phone } from '../device';
 
 /**
  * The surroundings in tiles of TILE metres, centred on the plot's middle (tools/build_house.py
@@ -33,7 +34,7 @@ import type { Surroundings } from './houseData';
  * change only shows, hides or swaps materials; a lost context is not restored, main.ts says so on screen); their LOD
  * and shadow work only moves the draw range. Static, plain (not instanced, not interleaved) attributes only.
  */
-const FREE_AFTER_UPLOAD = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
+const FREE_AFTER_UPLOAD = phone;
 const KEEP_ON_CPU = new Set(['position', 'normal', 'uv', 'uv1']);
 function dropArray(this: { array: unknown }): void {
   this.array = null;

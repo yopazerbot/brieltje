@@ -5,6 +5,7 @@ import { dayNow, noonSunHeight } from './season';
 import { Sky } from './sky';
 import { BAKE_SKY, hazeScale, skyUrl, sunnySkyFor } from './sunnySkies';
 import { warmSkyLight } from './warmShaders';
+import { phone } from '../device';
 
 /**
  * Sky and sunlight from a real photographed sky (Poly Haven HDRI, CC0).
@@ -63,7 +64,7 @@ const SUN_OUT = (16 * Math.PI) / 180;
  * a quarter of the memory, each). On a canvas some 700 pixels wide nothing shows the difference; the background keeps
  * the whole photo. An iPhone's start ran out of memory: some 56 MB less on its graphics chip, 20 MB less beside it.
  */
-const PHONE = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
+const PHONE = phone;
 const PHONE_LIGHT_WIDTH = 1024;
 /** Pixels across the photo every sky's light maps are made from on a computer (a smaller photo is stretched to it). */
 export const LIGHT_WIDTH = 2048;

@@ -3,6 +3,7 @@ import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { blockMaterial, surfaceMaterial } from './houseMeshes';
 import { halfSize } from './textureFiles';
 import { offThePhotosSun } from './season';
+import { phone } from '../device';
 import { CORNERS, CROWN, FLAT, FLAT_CAM, KEEP_MS, REPEATED, crownUniforms, duskFollowers, fadeStep, swapIn, type DuskFollower, type DuskSource } from './duskShade';
 
 /**
@@ -32,7 +33,7 @@ import { CORNERS, CROWN, FLAT, FLAT_CAM, KEEP_MS, REPEATED, crownUniforms, duskF
  */
 
 /** A phone or tablet (a coarse pointer), as world/environment.ts has it: a step every PHONE_EVERY frames. */
-const PHONE = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
+const PHONE = phone;
 const PHONE_EVERY = 3;
 /** Processor time the depth image's meshes may take a frame (ms), as the ground's (duskShade.ts). */
 const BUDGET_MS = 0.7;

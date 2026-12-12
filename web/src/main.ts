@@ -12,6 +12,7 @@ import { AimAssist } from './controls/aimAssist';
 import { NO_INPUT } from './controls/input';
 import { onPadLabels } from './controls/padFamily';
 import { FAR_PHONE, gpuName, guessFromName, loadMode, ORDER, pickQuality, PRESETS, saveMode, startQuality, timeFrames, type Mode, type Preset, type Quality } from './graphics';
+import { phone } from './device'; // a phone or tablet (src/device.ts)
 import { HEIGHT as BODY_HEIGHT, Player, STEP_UP } from './player';
 import { Hud } from './ui/hud';
 import { Speedometer } from './ui/speedometer';
@@ -500,7 +501,6 @@ const texturesReady = new Promise<void>((resolve) => {
 // Grass on the relief (world/terrain.ts), textured at real size (UVs in metres): the grid in
 // pieces of 400 m (what is behind the camera is left out), the dips cut out of it, and a skirt
 // beyond the grid out to 3 km.
-const phone = matchMedia('(pointer: coarse)').matches;
 if (phone) neverCards(); // a phone never shows the leaf-card trees: none are built (world/leafCards.ts)
 const grassMat = grassMaterial(renderer);
 // A little behind in depth: a field or yard a few millimetres above it would flicker with it far off.

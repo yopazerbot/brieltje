@@ -11,6 +11,7 @@ import { spruceShareGlsl } from './cardTrees';
 import { DuskShade, FLAT } from './duskShade';
 import { wallSun } from './wallSun';
 import { wind } from './wind';
+import { phone as PHONE } from '../device';
 
 /**
  * Light on the ground of the whole neighbourhood, worked out once when the sky
@@ -334,7 +335,7 @@ neutral.needsUpdate = true;
  * The grass's detail: 2 all of it, 1 the stripes and the rough grass without the second read of the texture
  * (phones), 0 none (for comparing).
  */
-export const grassDetail = { value: matchMedia('(pointer: coarse)').matches ? 1 : 2 };
+export const grassDetail = { value: PHONE ? 1 : 2 };
 /** The grass's winter, 0 to 1 (world/season.ts leafYear `dull`, set in main.ts): duller, darker and a little browner, the
  * ground's grass and the blades round the eye (world/grassTufts.ts) alike. */
 export const grassWinter = { value: 0 };

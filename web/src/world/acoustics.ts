@@ -1,4 +1,5 @@
 import { sound } from '../sound';
+import { phone } from '../device';
 
 /**
  * The echo of where you are, made in code (no sound files): out of doors none, a short one in a house's rooms, a long
@@ -36,7 +37,7 @@ export const PRESETS: Record<Exclude<Room, 'outdoors'>, Preset> = {
 
 const FADE = 0.5; // s between two places
 const HOLD = 0.3; // s a new place must last before the echo changes (no flicker on a doorstep)
-const PHONE = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
+const PHONE = phone;
 
 /** A small fixed random sequence, so every page makes the same echo. */
 function random(seed: number): () => number {

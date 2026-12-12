@@ -3,6 +3,7 @@ import STREETS from '../data/streets.json';
 import DETAIL from '../data/roadDetail.json';
 import type { Prism } from './houseData';
 import { terrain } from './terrain';
+import { phone } from '../device';
 
 /**
  * The hard ground that isn't road (Yoshi, 18 Nov 2026: the church square, parking places, pavements, the school's
@@ -36,7 +37,7 @@ type Pt = [number, number];
 
 /** Development only: ?nopaving leaves all of this out, to compare looks and cost. */
 const OFF = import.meta.env.DEV && new URLSearchParams(location.search).has('nopaving');
-const PHONE = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
+const PHONE = phone;
 
 // ---------------------------------------------------------------- the noise tile
 

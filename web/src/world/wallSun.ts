@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import './sunShadow'; // its patch of the light chunk first: this one changes a line of it
+import { phone } from '../device';
 
 /**
  * The sun's shadow on the village's own houses (world/surroundings.ts: their walls, gables, roofs, chimneys, frames and
@@ -53,7 +54,7 @@ const PASSES_PER_FRAME = 3;
  */
 const NIGHT_KEEP = 0.5;
 /** Phones and tablets: pictures half as fine (as the ground's bakes there) */
-const PHONE = matchMedia('(pointer: coarse)').matches;
+const PHONE = phone;
 
 /**
  * The shadow map lookup's "nothing casts here" beyond the maps (world/sunShadow.ts patchCascade), this picture's in the
