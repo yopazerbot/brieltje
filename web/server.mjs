@@ -322,7 +322,7 @@ async function api(req, res, url) {
     const b = await body(req);
     // Playing together (with its chat) is for 13 and over: the page asks, and only sends this once ticked.
     if (b.age !== true) return refuse(res, { error: 'Confirm that you are 13 or older to play together.', code: 'age', status: 400 });
-    const r = await auth.join(req, b.name, (name) => rooms.online(name), game.rules.guests, () => game.full());
+    const r = await auth.join(req, b.name, (name) => rooms.online(name), game.rules.guests, () => game.fullWhy());
     // A new guest cookie goes with the answer, a refusal too: a kick keeps that browser out by it.
     const guest = r.guest ? [auth.guestCookie(r.guest)] : [];
     if (r.error) return json(res, r.status, { error: r.error, code: r.code, args: r.args }, guest.length ? { 'Set-Cookie': guest } : {});

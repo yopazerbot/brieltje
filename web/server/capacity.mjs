@@ -11,7 +11,9 @@
 //   higher. The load still applies to it.
 //
 // Those already in are never put out for the load: this is asked only for a newcomer (game.mjs full, auth.mjs join). The
-// admin always gets in. Measured with tools/dev/crowd.mjs and tools/dev/crowdpage.mjs (DECISIONS.md, 12 Dec 2026).
+// admin always gets in. Someone who left in the last BACK_MS (a reload, a phone that slept, a dropped Wi-Fi, a move from
+// the open world into a room or the duel and back: each closes one connection and opens another) is no newcomer: they
+// pass the load and the ceiling, only the admin's number holds for them. Measured with tools/dev/crowd.mjs and tools/dev/crowdpage.mjs (DECISIONS.md, 12 Dec 2026).
 
 import { performance } from 'node:perf_hooks';
 
@@ -27,6 +29,10 @@ export const CAPACITY = {
   /** The window the load is judged over (ms), in steps of everyMs */
   windowMs: 5000,
   everyMs: 1000,
+  /** How long a name that left keeps its way back past the load and the ceiling (ms) */
+  backMs: 120_000,
+  /** The most names remembered at once (the oldest forgotten first): a bound on memory, far above any evening */
+  backMost: 5000,
 };
 
 export class Capacity {
@@ -40,6 +46,7 @@ export class Capacity {
     this.last = elu();
     this.cur = { n: 0, sum: 0 };
     this.slots = []; // the last seconds: { loop, n, sum }
+    this.back = new Map(); // name -> when it left (Date.now ms), oldest first
     if (timer) setInterval(() => this.sample(), opts.everyMs).unref();
   }
 
@@ -74,12 +81,31 @@ export class Capacity {
     return l.loop > this.opts.loopBusy || l.tickMs > this.opts.tickBusyMs;
   }
 
+  /** `name` left a game (the open world, a room, the duel) at `now`: on its way back it is no newcomer. */
+  left(name, now = Date.now()) {
+    this.back.delete(name);
+    this.back.set(name, now);
+    for (const [n, at] of this.back) {
+      if (this.back.size <= this.opts.backMost && now - at <= this.opts.backMs) break; // oldest first: the rest are newer
+      this.back.delete(n);
+    }
+  }
+
+  /** Did `name` leave within the last backMs? */
+  returning(name, now = Date.now()) {
+    const at = this.back.get(name);
+    return at !== undefined && now - at <= this.opts.backMs;
+  }
+
   /**
    * Is there no place for one more, with `count` playing? `max`: the admin's number, or 0 for none (then the ceiling).
+   * `name`: who asks; one who left a moment ago (returning) passes the load and the ceiling, not the admin's number.
    * 'number': the admin's number or the ceiling reached; 'busy': the server near its limit; null: come in.
    */
-  refuses(count, max) {
-    if (count >= (max || this.opts.ceiling)) return 'number';
+  refuses(count, max, name = null, now = Date.now()) {
+    if (max && count >= max) return 'number';
+    if (name !== null && this.returning(name, now)) return null;
+    if (!max && count >= this.opts.ceiling) return 'number';
     if (count >= this.opts.floor && this.busy()) return 'busy';
     return null;
   }

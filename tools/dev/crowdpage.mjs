@@ -40,6 +40,9 @@ try {
   await b.evaluate('briel.teleport(4.5, 34, 0, 0, -0.1)', false);
   await b.sleep(3000);
   console.log('online:', await b.evaluate("document.getElementById('tog-count')?.textContent ?? '?'", false));
+  // The page's memory: its JavaScript heap (Chromium's performance.memory) and what three.js holds on the graphics chip.
+  const mem = await b.evaluate("(() => { const m = performance.memory; const r = briel.three.renderer.info.memory; return { heapMB: Math.round(m.usedJSHeapSize / 1048576), geometries: r.geometries, textures: r.textures }; })()", false);
+  console.log(`memory: JS heap ${mem.heapMB} MB, ${mem.geometries} geometries, ${mem.textures} textures`);
   for (const q of o.quality.split(',')) {
     await b.evaluate(`briel.three.applyQuality(${JSON.stringify(q)}); briel.three.holdQuality?.(true)`, false);
     await b.sleep(2000);

@@ -721,7 +721,6 @@ export class Host {
     return { ok: true };
   }
 
-  /** A message to every page: the open world, the players' rooms and the Zombies duel's (server/rooms.mjs games). */
   /** The names playing now, in the open world and every room (the admin and the flag's guards not counted). */
   online() {
     const out = [];
@@ -756,6 +755,7 @@ export class Host {
     }
   }
 
+  /** A message to every page: the open world, the players' rooms and the Zombies duel's (server/rooms.mjs games). */
   everywhere(msg) {
     for (const x of this.game.hub?.games() ?? [this.game]) x.broadcast(msg);
   }

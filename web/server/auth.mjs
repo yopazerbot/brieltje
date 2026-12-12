@@ -739,7 +739,9 @@ export class Auth {
       return out({ error: 'Too many joins from this network. Try again in 15 minutes.', code: 'joinsTooMany', status: 429 });
     }
     // Full: said here, before a session is made (the game's connection would only be refused).
-    if (full()) return out({ error: 'The house is full right now. Try again in a little while.', code: 'full', status: 503 });
+    const why = full(); // 'number', 'busy' (the server near its limit, server/capacity.mjs), or nothing
+    if (why === 'busy') return out({ error: 'The server is busy right now. Try again in a moment.', code: 'serverBusy', status: 503 });
+    if (why) return out({ error: 'The house is full right now. Try again in a little while.', code: 'full', status: 503 });
     if (RESERVED.has(name)) return out({ error: 'That name is taken. Pick another name.', code: 'nameTaken', status: 409 });
     const until = this.blocked.get(name);
     if (until && until > now) return out(removed);

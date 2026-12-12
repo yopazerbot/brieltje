@@ -573,7 +573,7 @@ export class Game {
         const t0 = performance.now();
         this.tick();
         monitor.tick(performance.now() - t0); // how long a tick takes (server/monitor.mjs)
-        capacity.tick(performance.now() - t0); // and whether a newcomer still fits (server/capacity.mjs)
+        if (this.players.size) capacity.tick(performance.now() - t0); // and whether a newcomer still fits (server/capacity.mjs): only a game someone plays in
         metrics.tick(performance.now() - t0); // and for Prometheus (server/metrics.mjs)
       }), TICK_MS).unref(),
       setInterval(guard('mood', () => this.moodSeason(Date.now())), 60_000).unref(), // winter begins or ends: snow on Auto or not
@@ -673,11 +673,13 @@ export class Game {
     // The page asks for the ticks it reads (/ws?v=2, shared/wire.mjs); without, it is from before them.
     const v = Number(new URL(req.url, 'http://local').searchParams.get('v'));
     const proto = v >= PROTO ? PROTO : 1;
-    if (!already && this.full(session.role)) {
+    const why = already ? null : this.fullWhy(session.role, session.username);
+    if (why) {
       // A browser can't read why an upgrade was refused (it only sees a dropped connection), so the page
-      // is told in a message and a close of its own; it tries again later (src/net/client.ts).
+      // is told in a message and a close of its own; it tries again later (src/net/client.ts). `busy`: the server near
+      // its limit (server/capacity.mjs), not a number reached.
       return this.wss.handleUpgrade(req, socket, head, (ws) => {
-        this.send(ws, { t: 'full', max: this.rules.maxPlayers || this.players.size }); // without a number: how many are in
+        this.send(ws, { t: 'full', max: this.rules.maxPlayers || this.players.size, ...(why === 'busy' ? { busy: true } : {}) }); // without a number: how many are in
         ws.close(4003, 'The house is full');
       });
     }
@@ -687,11 +689,18 @@ export class Game {
   /**
    * No room for one more: the admin's number reached, or without one the server near its limit (server/capacity.mjs).
    * The admin always gets in, past it (a place for each session with the admin's password, one connection each), to
-   * change it or to kick someone from inside the game. Nobody already in is put out.
+   * change it or to kick someone from inside the game. Nobody already in is put out; `name` who left a moment ago (a
+   * reload, back from a room) passes the load and the ceiling.
    */
-  full(role = 'guest') {
-    if (this.room) return this.players.size >= this.room.max; // a room holds its few, the admin included
-    return role !== 'admin' && !!capacity.refuses(this.players.size - (this.flagGuards?.size ?? 0), this.rules.maxPlayers); // guards (server/flagGuards.mjs) take no place
+  full(role = 'guest', name = null) {
+    return !!this.fullWhy(role, name);
+  }
+
+  /** Why there is no room for one more (full): 'number' (the admin's, a room's or the ceiling), 'busy' (the load), or null. */
+  fullWhy(role = 'guest', name = null) {
+    if (this.room) return this.players.size >= this.room.max ? 'number' : null; // a room holds its few, the admin included
+    if (role === 'admin') return null;
+    return capacity.refuses(this.players.size - (this.flagGuards?.size ?? 0), this.rules.maxPlayers, name); // guards (server/flagGuards.mjs) take no place
   }
 
   join(ws, session, req, proto = 1) {
@@ -839,6 +848,7 @@ export class Game {
     const now = Date.now();
     safely('leave.heli', () => this.helis.release(name, now, true)); // aboard: their last place is on the ground under the machine, not in the sky
     if (player.state) this.lastPos.set(name, { x: player.state.x, y: player.state.y, z: player.state.z });
+    capacity.left(name, now); // on the way back (a reload, a room or the duel and back) no newcomer (server/capacity.mjs)
     safely('leave.fight', () => {
       for (const [n, f] of this.fights) if (!this.inFight(f, now)) this.fights.delete(n); // run out: forgotten
       if (this.inFight(player, now)) this.fights.set(name, this.fightOf(player)); // in a fight: it waits for them (join)

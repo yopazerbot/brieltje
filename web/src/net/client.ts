@@ -404,6 +404,8 @@ export class Net {
   private drainTimer = 0;
   /** How many may play, from the server's last 'full' message */
   private fullAt = 0;
+  /** The last 'full' was the server near its limit (server/capacity.mjs), not a number reached */
+  private fullBusy = false;
   /** A reconnect waiting after a dropped connection (connect and disconnect cancel it) */
   private retryTimer = 0;
   /** The Zombies room to connect to (server/rooms.mjs), or null for the open world */
@@ -450,7 +452,7 @@ export class Net {
       const text = String(e.data);
       this.counts.bytesIn += text.length;
       this.counts.msgsIn++;
-      let m: ServerMsg | { t: 'ping'; n: number; rtt: number | null } | { t: 'full'; max?: unknown } | { t: 'locked' };
+      let m: ServerMsg | { t: 'ping'; n: number; rtt: number | null } | { t: 'full'; max?: unknown; busy?: unknown } | { t: 'locked' };
       try {
         m = JSON.parse(text);
       } catch {
@@ -464,6 +466,7 @@ export class Net {
       if (m.t === 'full') {
         // No room in the house: the close that follows says so (see onclose).
         this.fullAt = typeof m.max === 'number' ? m.max : 0;
+        this.fullBusy = m.busy === true;
         return;
       }
       if (m.t === 'locked') {
@@ -526,7 +529,8 @@ export class Net {
       }
       // Full (4003): said, and tried again every few seconds (src/net/link.ts fullDelay), until there is room.
       const max = this.fullAt;
-      if (e.code === 4003) this.later(() => t('net.full', { n: max }), fullDelay());
+      const busy = this.fullBusy;
+      if (e.code === 4003) this.later(() => (busy ? t('net.busy') : t('net.full', { n: max })), fullDelay());
       else this.later(() => t('net.lost'));
     };
   }
