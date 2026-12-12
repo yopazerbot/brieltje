@@ -1,10 +1,9 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { Game, WALK_IN_PANES } from './game.mjs';
+import { Game, WALK_IN_PANES, SHOT_REACH, PANES_PER_S } from './game.mjs';
 import { WALK_INS } from '../shared/homes.mjs';
 import { paneSpots, PANE_SLACK } from './paneReach.mjs';
-import { VILLAGER_RANGE } from '../shared/villagers.mjs';
 import { noShoot } from '../shared/zones.mjs';
 
 // A broken pane (`glass`) was taken from anyone, from anywhere: a page could break every window of the village from
@@ -48,12 +47,12 @@ test('a pane near the shooter breaks', () => {
 
 test('a pane beyond the guns\' reach does not break; within the reach it does', () => {
   const { p, glass } = setup();
-  const far = VILLAGER_RANGE + PANE_SLACK + 5;
+  const far = SHOT_REACH + PANE_SLACK + 5;
   p.state = { ...p.state, x: AT.x + far, z: AT.z };
   assert.equal(glass(), false, 'too far');
   p.state = { ...p.state, x: AT.x, y: AT.y + far, z: AT.z };
   assert.equal(glass(), false, 'too far above it (the height counts)');
-  p.state = { ...p.state, x: AT.x + VILLAGER_RANGE - 5, y: AT.y, z: AT.z };
+  p.state = { ...p.state, x: AT.x + SHOT_REACH - 5, y: AT.y, z: AT.z };
   assert.equal(glass(), true, 'within reach');
 });
 
@@ -93,21 +92,34 @@ test('no pane from a player who is dead, unarmed, on the school grounds, or in a
   assert.equal(glass(), false, 'on the school grounds');
 });
 
-test('at most a couple of dozen panes a second from one player', () => {
+test('at most PANES_PER_S panes a second from one player', () => {
   // The windows of a walked-into house (numbers only on the server), the reach let through to see this gate alone.
   const { game, p } = setup();
   game.paneInReach = () => true;
-  const { glass: first } = WALK_INS.kapellenhoek_home;
-  const panes = Array.from({ length: 30 }, (_, k) => first + k);
-  assert.ok(WALK_IN_PANES.kapellenhoek_home.windows >= 30, 'enough panes to try');
+  // Two walked-into houses' windows together: more than one second's worth.
+  const n = PANES_PER_S + 6;
+  const panes = ['kapellenhoek_home', 'molenhoek_end'].flatMap((h) => Array.from({ length: WALK_IN_PANES[h].windows }, (_, k) => WALK_INS[h].glass + k)).slice(0, n);
+  assert.equal(panes.length, n, 'enough panes to try');
   p.window = Date.now();
   for (const i of panes) {
     p.msgs = p.others = 0;
     game.handle('anna', p, JSON.stringify({ t: 'glass', i }));
   }
-  assert.equal(game.broken.size, 24, 'the rest of that second refused');
+  assert.equal(game.broken.size, PANES_PER_S, 'the rest of that second refused');
   p.glassAt -= 1000; // a second later
   p.msgs = p.others = 0;
-  game.handle('anna', p, JSON.stringify({ t: 'glass', i: panes[29] }));
-  assert.equal(game.broken.size, 25, 'the next second, more');
+  game.handle('anna', p, JSON.stringify({ t: 'glass', i: panes[n - 1] }));
+  assert.equal(game.broken.size, PANES_PER_S + 1, 'the next second, more');
+});
+
+test('a blast still on its way breaks panes after its thrower died or holstered', () => {
+  for (const [why, set] of [
+    ['died', (p) => (p.alive = false)],
+    ['holstered', (p) => (p.state = { ...p.state, armed: false })],
+  ]) {
+    const { p, glass } = setup();
+    p.lastBlast = { x: p.state.x, y: p.state.y, z: p.state.z, w: 'grenade', at: Date.now() };
+    set(p);
+    assert.equal(glass(), true, why);
+  }
 });

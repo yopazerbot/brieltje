@@ -312,7 +312,9 @@ const PANE_HOME = makePaneHomes({ prisms: HOUSE.prisms, doors: HOUSE.doors, walk
 /** Where each pane of the house data and the café is (server/paneReach.mjs): a broken one must be within reach. */
 const PANE_SPOTS = paneSpots([...HOUSE.prisms, ...KEET.prisms], [...HOUSE.doors, ...KEET.doors]);
 /** Panes one player may break in a second: a blast against a glass front breaks a dozen or more at once. */
-const PANES_PER_S = 24;
+/** m: how far a page's shot reaches (src/weapon.ts raycaster.far): a pane it hits can be this far away. */
+export const SHOT_REACH = 200;
+export const PANES_PER_S = 40; // one rocket at the main house's glassiest corner breaks about 20, the inside's glass doors come on top
 /**
  * The cars parked along the village's streets (src/data/roads.json, drawn by src/world/traffic.ts):
  * each a block of its model's size, as the page makes it (the sizes are in public/models/traffic.glb).
@@ -1091,9 +1093,10 @@ export class Game {
         console.error(JSON.stringify({ event: 'flood_closed', username: name }));
         try {
           player.ws.close(FLOOD_CLOSE, 'Too many messages');
-        } catch {
-          player.ws.terminate?.();
-        }
+        } catch {}
+        // close() waits for the other side's answer (up to 30 s), and a flooding page need not give it: cut it off soon.
+        const ws = player.ws;
+        setTimeout(() => ws.readyState !== 3 && ws.terminate?.(), 1000).unref?.();
       }
       return metrics.drop();
     }
@@ -1293,7 +1296,9 @@ export class Game {
       if (this.broken.size >= 200 || this.broken.has(m.i) || !this.gate.glass(player, m.i)) return; // a code-locked home's pane needs the right too
       // From a player who can fire, off the school grounds, PANES_PER_S a second at most, and only a pane within reach
       // (paneInReach). Before, any pane of the map broke from anywhere.
-      if (!player.alive || !player.state?.armed || this.calm(player) || !this.paneInReach(player, m.i, now)) return;
+      // A blast still on its way (a grenade in the air, a rocket landing) breaks panes after its thrower died or holstered.
+      const blastLive = this.nadeLive(player, now) || (player.lastBlast && now - player.lastBlast.at >= 0 && now - player.lastBlast.at < BLAST_MS);
+      if ((!blastLive && (!player.alive || !player.state?.armed)) || this.calm(player) || !this.paneInReach(player, m.i, now)) return;
       if (now - (player.glassAt || 0) >= 1000) {
         player.glassAt = now;
         player.glassN = 0;
@@ -2813,13 +2818,13 @@ export class Game {
 
   /**
    * Whether pane `i`, which a page says it broke, was within reach (server/paneReach.mjs): within the guns' reach of
-   * where the server has the player (VILLAGER_RANGE, as for the villagers and the cats), or within the radius of a blast
+   * where the server has the player (SHOT_REACH, as far as a page's shot goes), or within the radius of a blast
    * the server set off for this player itself no longer than BLAST_MS ago (a rocket's may land further away). The page
    * breaks panes with a bullet, a grenade in flight or a blast (src/main.ts); each of them starts within this.
    */
   paneInReach(player, i, now) {
     const s = player.state;
-    if (paneWithin(PANE_SPOTS, PANE_HOME, i, s.x, s.y, s.z, VILLAGER_RANGE)) return true;
+    if (paneWithin(PANE_SPOTS, PANE_HOME, i, s.x, s.y, s.z, SHOT_REACH)) return true;
     const b = player.lastBlast;
     if (!b || now - b.at < 0 || now - b.at >= BLAST_MS) return false;
     return paneWithin(PANE_SPOTS, PANE_HOME, i, b.x, b.y, b.z, (b.w === 'grenade' || b.w === 'wreck' ? GRENADE : WEAPONS.bazooka.rocket).radius); // blast's radius
