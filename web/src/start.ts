@@ -134,8 +134,11 @@ if (matchMedia('(pointer: coarse)').matches && !fromHomeScreen) {
   menuFull.classList.remove('hidden');
   startFull.classList.remove('hidden');
 }
+/** An iPad's Safari draws its own close (✕) button over the top-left corner in full screen: the row there steps down (style.css). */
+const ipadSafari = navigator.maxTouchPoints > 1 && /Macintosh|iPad/.test(navigator.userAgent) && /Safari/.test(navigator.userAgent) && !/Chrome|CriOS|FxiOS|EdgiOS/.test(navigator.userAgent);
 function showFull(): void {
   fullBtn.classList.toggle('on', isFull());
+  document.body.classList.toggle('fs-corner', ipadSafari && isFull());
   fullBtn.children[1].textContent = t(isFull() ? 'btn.exitFull' : 'btn.full');
   for (const b of [menuFull, startFull]) {
     b.title = t(isFull() ? 'btn.exitFull' : 'btn.full');

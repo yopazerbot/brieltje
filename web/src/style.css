@@ -519,6 +519,10 @@ body.touch #brand { top: 21px; left: 116px; }
 body.touch:has(#full-btn.hidden) #brand { left: 66px; }
 /* Its explanation (Add to Home Screen on an iPhone) opens beside the row, clear of the buttons; the next tap closes it. */
 body.touch #full-hint { top: calc(8px + env(safe-area-inset-top, 0px)); left: calc(164px + env(safe-area-inset-left, 0px)); right: auto; max-width: min(340px, 50vw); font-size: 13px; }
+/* Full screen in an iPad's Safari: its own close (✕) button covers the top-left corner, so the row there
+   (☰, full screen, the brand, the place and who is online) steps down below it (start.ts showFull). */
+body.touch.fs-corner :is(#full-btn, #brand, #place, #online, #full-hint) { translate: 0 52px; }
+body.touch.fs-corner #touch .t-menu { translate: env(safe-area-inset-left, 0px) 52px; }
 /* A tablet: a little more room for the map and the chat. */
 @media (min-height: 600px) {
   body.touch #minimap { width: 140px; height: 140px; }
