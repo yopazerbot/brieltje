@@ -28,7 +28,9 @@ class Monitor {
     this.net = { in: 0, inBytes: 0, out: 0, outBytes: 0 };
     // Errors the server caught and went on from (server/guard.mjs), this sample and since the start.
     this.faults = 0;
-    this.totals = { faults: 0 };
+    // Pages that couldn't keep up (server/backpressure.mjs): ticks skipped for them, and those closed, too far behind.
+    this.slow = { skips: 0, closes: 0 };
+    this.totals = { faults: 0, slowSkips: 0, slowCloses: 0 };
     this.samples = [];
     /** Who is connected and their pings, given by server.mjs (rooms.mjs and the games). */
     this.people = () => ({ players: 0, watchers: 0, rooms: 0, pings: [] });
@@ -66,6 +68,18 @@ class Monitor {
     this.totals.faults++;
   }
 
+  /** A page's tick was skipped: too much still waiting to go out to it (server/backpressure.mjs). */
+  slowSkip() {
+    this.slow.skips++;
+    this.totals.slowSkips++;
+  }
+
+  /** A page was closed: too far behind to catch up (server/backpressure.mjs). */
+  slowClose() {
+    this.slow.closes++;
+    this.totals.slowCloses++;
+  }
+
   sample() {
     const now = performance.now();
     const secs = (now - this.at) / 1000 || 1;
@@ -96,6 +110,8 @@ class Monitor {
       sysFreeMB: Math.round(os.freemem() / 1048576),
       sysLoad: Math.round(os.loadavg()[0] * 100) / 100,
       faults: this.faults,
+      slowSkips: this.slow.skips,
+      slowCloses: this.slow.closes,
     };
     this.samples.push(s);
     if (this.samples.length > KEEP) this.samples.shift();
@@ -106,6 +122,7 @@ class Monitor {
     this.ticks = { n: 0, sum: 0, max: 0 };
     this.net = { in: 0, inBytes: 0, out: 0, outBytes: 0 };
     this.faults = 0;
+    this.slow = { skips: 0, closes: 0 };
     return s;
   }
 
@@ -120,7 +137,7 @@ class Monitor {
       platform: `${os.type()} ${os.arch()}`,
       inDocker: process.env.container === 'docker' || existsDockerEnv(),
       tickBudgetMs: 50,
-      totals: { ...this.totals }, // since the start: errors caught (faults)
+      totals: { ...this.totals }, // since the start: errors caught (faults), slow pages' skipped ticks and closes
       samples: this.samples,
     };
   }

@@ -76,6 +76,7 @@ import { TeamStarts } from './teamStarts.mjs';
 import { truckSpec } from '../shared/assaultFields.mjs';
 import { monitor } from './monitor.mjs';
 import { fault, guard, safely } from './guard.mjs';
+import { backlog } from './backpressure.mjs';
 import { metrics } from './metrics.mjs';
 import { links } from './linkQuality.mjs';
 import { words } from './words.mjs';
@@ -3173,8 +3174,10 @@ export class Game {
         continue;
       }
       if (p.ws.readyState !== p.ws.OPEN) continue;
+      if (backlog(p, name) !== 'send') continue; // behind on a slow link: no tick now, a full one once it caught up (server/backpressure.mjs)
       const all = p.full;
-      p.full = false;
+      const resync = p.resync; // that full tick: the page still holds what it had
+      p.full = p.resync = false;
       if (!inside && !p.unseen?.size && !p.unseenThings?.size) {
         // Nothing inside any home, nothing out of this page's sight: the shared lists, as before the homes hid anything.
         const others = players.filter((e) => e.name !== name && (all || e.due)).map((e) => e.json).join(',');
@@ -3199,7 +3202,7 @@ export class Game {
       // The things out of sight now, the same way: those newly so in `g` by list (the page takes them away).
       // Only things it had (seen in its last tick: a figure spawned inside a home it never saw is never named).
       const wasThings = p.unseenThings ?? new Set();
-      const had = all ? new Set() : (p.hadThings ?? (prevKeys ??= new Set(Object.values(this.prevThings ?? {}).flatMap((list) => list.map((e) => e.key)))));
+      const had = all && !resync ? new Set() : (p.hadThings ??(prevKeys ??= new Set(Object.values(this.prevThings ?? {}).flatMap((list) => list.map((e) => e.key)))));
       const hadNow = new Set();
       const unseenThings = new Set();
       const goneThings = {};
