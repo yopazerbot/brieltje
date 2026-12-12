@@ -274,7 +274,7 @@ export class FileStore {
   }
   /**
    * `device`: the guest cookie's id of the browser that joined (server/auth.mjs kick), if any, or 'panel' for the admin
-   * panel's session. `since`: a panel session's login time (server/auth.mjs PANEL_MS).
+   * panel's session. `since`: a session's login time (server/auth.mjs PANEL_MS, SESSION_CAP_MS).
    */
   async saveSession(key, username, role, expires, device = null, since = null) {
     this.data.sessions.push({ key, username, role, expires, ...(device ? { device } : {}), ...(since ? { since } : {}) });

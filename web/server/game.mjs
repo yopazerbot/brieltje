@@ -563,8 +563,11 @@ export class Game {
       // Sessions can end while connected (logout, password reset, account deleted or turned off,
       // kicked, expired): close those connections within a second.
       setInterval(guard('sessions', () => {
+        const t = mono();
         for (const [name, p] of this.players) {
           if (!p.guard && !this.auth.sessions.has(p.key)) p.ws.close(4002, 'Session ended'); // a guard has no session or socket (server/flagGuards.mjs)
+          // Connected and heard from in the last minute: a guest's or the admin's session doesn't end mid-evening (server/auth.mjs touchGame, capped).
+          else if (!p.guard && t - p.heard < 60_000) this.auth.touchGame?.(p.key);
         }
         // A watch view (src/watch.ts) too: only while its session lasts and is still the admin's (a logout, a new
         // admin password, the other admin sessions logged out from the admin page).

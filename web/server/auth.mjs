@@ -50,6 +50,17 @@ const TRUST_PROXY = !!process.env.RAILWAY_ENVIRONMENT || process.env.TRUST_PROXY
 export const CLOUDFLARE_ONLY = TRUST_CLOUDFLARE && TRUST_PROXY;
 export const SESSION_MS = 12 * 3600_000;
 /**
+ * A game session of SESSION_MS (a guest's, the game's admin login) no longer ends mid-evening (Yoshi, 12 Dec 2026: a LAN
+ * night that must stay "super stable"): while its player is connected and active (server/game.mjs, every second), its end
+ * moves on to SESSION_SLIDE_MS from now (touchGame), never past SESSION_CAP_MS after its login. The cookie lives that cap
+ * (cookie), so a page that reconnects late in the evening still has it; the server's own end is what counts. A player who
+ * leaves keeps it at most SESSION_SLIDE_MS more (or the 12 hours, whichever is later). Logout, kicks, a new admin password
+ * and the rest end it at once, as before. Accounts' sessions (ACCOUNT_MS, server/accounts.mjs) and the panel's are not moved.
+ */
+export const SESSION_CAP_MS = 24 * 3600_000;
+export const SESSION_SLIDE_MS = 2 * 3600_000;
+const SESSION_TOUCH_MS = 15 * 60_000; // a sliding session's end is written at most once every 15 minutes
+/**
  * The /admin panel's session (Yoshi, 8 Nov 2026: no session timeout for /admin): as long as a browser keeps a
  * cookie (Chrome caps Max-Age at 400 days). It still ends on Log out, with a new admin password (ADMIN_PASSWORD
  * changed: the admin's sessions are dropped at start), and for the other admin sessions when two-step login is
@@ -350,8 +361,8 @@ export class Auth {
       if (valid && s.role === 'admin' && s.device === 'panel') valid = Number.isFinite(s.since) && s.since > 0;
       if (valid && s.role === 'admin' && s.device === 'panel') {
         this.sessions.set(s.key, { username: s.username, role: 'admin', expires: Math.min(s.expires, s.since + PANEL_MS), panel: true, since: s.since });
-      } else if (valid && s.role === 'admin') this.sessions.set(s.key, { username: s.username, role: 'admin', expires: s.expires, panel: false, ...(s.device === 'paired' ? { device: 'paired' } : {}) });
-      else if (valid) this.sessions.set(s.key, { username: s.username, role: s.role, expires: s.expires, ...(s.device ? { device: s.device } : {}) });
+      } else if (valid && s.role === 'admin') this.sessions.set(s.key, { username: s.username, role: 'admin', expires: s.expires, panel: false, ...(s.device === 'paired' ? { device: 'paired' } : {}), ...(s.since ? { since: s.since } : {}) });
+      else if (valid) this.sessions.set(s.key, { username: s.username, role: s.role, expires: s.expires, ...(s.device ? { device: s.device } : {}), ...(s.since ? { since: s.since } : {}) });
       else await this.store.deleteSession(s.key);
     }
   }
@@ -433,10 +444,11 @@ export class Auth {
   async startSession(username, role, ms, { ip, device } = {}) {
     const token = randomBytes(32).toString('base64url');
     const key = keyOf(token);
-    const expires = Date.now() + ms;
-    this.sessions.set(key, { username, role, expires, ...(ip ? { ip } : {}), ...(device ? { device } : {}) });
+    const since = Date.now(); // its login: a sliding session's cap counts from here (touchGame)
+    const expires = since + ms;
+    this.sessions.set(key, { username, role, expires, since, ...(ip ? { ip } : {}), ...(device ? { device } : {}) });
     try {
-      await this.store.saveSession(key, username, role, expires, device ?? null);
+      await this.store.saveSession(key, username, role, expires, device ?? null, since);
     } catch (e) {
       this.sessions.delete(key);
       throw e;
@@ -548,6 +560,22 @@ export class Auth {
     this.store.touchSession(key, until).catch((e) => console.error('session touch failed', String(e)));
   }
 
+  /**
+   * A game session's player is connected and active (server/game.mjs, every second): its end moves on to SESSION_SLIDE_MS
+   * from now, never past SESSION_CAP_MS after its login, written to the store at most every SESSION_TOUCH_MS. Only the
+   * sessions of SESSION_MS (a guest's, the game's admin login); never an account's (ACCOUNT_MS), a panel's or a paired
+   * console's (its parent's end holds it), and never one that ended.
+   */
+  touchGame(key, now = Date.now()) {
+    const s = key && this.sessions.get(key);
+    if (!s || s.panel || s.expires < now || s.role === 'player' || s.device === 'paired') return;
+    const since = s.since ?? s.expires - SESSION_MS; // one from before this rule: its login from its 12 hours
+    const until = Math.min(since + SESSION_CAP_MS, now + SESSION_SLIDE_MS);
+    if (until - s.expires < SESSION_TOUCH_MS) return;
+    s.expires = until;
+    this.store.touchSession(key, until).catch((e) => console.error('session touch failed', String(e)));
+  }
+
   /** The panel's cookie. */
   panelCookie(token, maxAgeS = PANEL_MS / 1000) {
     return this.setCookie(this.names.panel, token, maxAgeS);
@@ -649,7 +677,7 @@ export class Auth {
       await this.store.deleteSession(key);
       if (panelKey) await this.store.deleteSession(panelKey);
     };
-    await this.store.saveSession(key, name, 'admin', now + SESSION_MS, null);
+    await this.store.saveSession(key, name, 'admin', now + SESSION_MS, null, now);
     if (panelKey) {
       try {
         await this.store.saveSession(panelKey, name, 'admin', panelUntil, 'panel', now);
@@ -671,10 +699,10 @@ export class Auth {
       await drop();
       return { error: 'Two-step login was just turned on. Log in again with a code.', code: 'mfaNeeded', status: 401 };
     }
-    this.sessions.set(key, { username: name, role: 'admin', expires: now + SESSION_MS, panel: false });
+    this.sessions.set(key, { username: name, role: 'admin', expires: now + SESSION_MS, panel: false, since: now });
     if (panelKey) this.sessions.set(panelKey, { username: name, role: 'admin', expires: panelUntil, panel: true, since: now });
     this.log('login_ok', req, { username: name, detail: 'admin' });
-    return { token, username: name, role: 'admin', device: this.newDevice(ADMIN_KEY), ms: SESSION_MS, ...(panelToken ? { panel: { token: panelToken, key: panelKey } } : {}) };
+    return { token, username: name, role: 'admin', device: this.newDevice(ADMIN_KEY), ms: SESSION_CAP_MS, ...(panelToken ? { panel: { token: panelToken, key: panelKey } } : {}) };
   }
 
   /**
@@ -737,7 +765,7 @@ export class Auth {
   }
 
   /** The session cookie: the normal one, or seat `seat`'s (1 to SEATS, see seatOf). */
-  cookie(token, maxAgeS = SESSION_MS / 1000, seat = 0) {
+  cookie(token, maxAgeS = SESSION_CAP_MS / 1000, seat = 0) { // a game session's cookie: its cap (SESSION_CAP_MS), the server's end counts
     const name = seat ? this.names.seats[seat - 1] : this.names.session;
     if (!name) throw new Error('no such seat');
     return this.setCookie(name, token, maxAgeS);

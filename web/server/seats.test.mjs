@@ -130,13 +130,13 @@ test('guest joins count per address, seats too, and the admin lifts the count', 
   assert.equal((await auth.join(req({ cookie: jar }, '/api/join', ip), 'seat-late', () => false)).role, 'guest');
 });
 
-test('seat cookies: __Host- prefixed, HttpOnly, Secure, SameSite=Strict, Path=/, 12 hours; only seats 1 to 4', async () => {
+test('seat cookies: __Host- prefixed, HttpOnly, Secure, SameSite=Strict, Path=/, 24 hours (SESSION_CAP_MS: the end kept by the server counts); only seats 1 to 4', async () => {
   const auth = new Auth(memoryStore(), true);
   auth.log = () => {};
   for (const n of [1, 2, 3, 4]) {
     const line = auth.cookie('t'.repeat(43), undefined, n);
     assert.equal(value(line, `__Host-briel_seat${n}`), 't'.repeat(43));
-    for (const flag of ['Path=/', 'HttpOnly', 'SameSite=Strict', 'Secure', `Max-Age=${12 * 3600}`]) assert.ok(line.includes(flag), `${flag} in ${line}`);
+    for (const flag of ['Path=/', 'HttpOnly', 'SameSite=Strict', 'Secure', `Max-Age=${24 * 3600}`]) assert.ok(line.includes(flag), `${flag} in ${line}`);
     assert.ok(!/Domain=/i.test(line));
   }
   assert.ok(auth.cookie('x'.repeat(43)).startsWith('__Host-briel_session='));
