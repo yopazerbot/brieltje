@@ -6,6 +6,7 @@ file's opening comment; run it again after adding, moving or removing a module.
 ## web/src
 
 - `web/src/aoOpaque.ts`: The ambient occlusion (GTAO, High and Ultra) on what is solid only.
+- `web/src/aoPass.ts`: The ambient occlusion (GTAO, High and Ultra), made the first time a preset asks for it (src/lazyPasses.ts): a chunk of its own, so Low and phones never...
 - `web/src/aoReach.ts`: How far the ambient occlusion (GTAO, High and Ultra) reaches: in full up to fadeFrom metres from the eye, gone at fadeTo, and not worked out at all past it.
 - `web/src/bloom.ts`: A soft glow round bright light: the street lamps and the lit windows at night, the sun's glints on cars and water, muzzle flashes, the portals.
 - `web/src/carSeat.test.mjs`: Tests for carSeat, e.g. "two at once: the passenger waits through the news of the driver and takes the seat it gets".
@@ -18,6 +19,7 @@ file's opening comment; run it again after adding, moving or removing a module.
 - `web/src/dev/brookSpiritPreview.ts`: A separate page for the brook spirit's look (web/brook-spirit-preview.html, only on the dev server: the build leaves it out).
 - `web/src/dev/parachutePreview.ts`: A separate page for the parachute's assets (web/parachute-preview.html, only on the dev server: the build leaves it out).
 - `web/src/dev/spiritInWorld.ts`: Development only (window.briel.spiritLook in main.ts, inside its import.meta.env.DEV block, so the build leaves this file out; briel.spirit is the fight's,...
+- `web/src/device.ts`: Whether this is a phone or tablet, in one place: the graphics settings, the memory a start may take and the sizes of what is fetched follow it (main.ts, the...
 - `web/src/footMove.test.mjs`: How your speed on foot follows the keys (src/footMove.ts): the build-up, the stop, turning, and never faster than the pace the keys ask for (the server's...
 - `web/src/footMove.ts`: How your speed on foot follows the keys or the stick (player.ts), so a body has a little weight (Yoshi, 21 Nov 2026: "Can the physics improve ...", then "Do...
 - `web/src/footsteps.ts`: Footsteps made in code: a short burst of filtered noise (plus a low thump on wood and tiles) that sounds different per floor.
@@ -30,6 +32,7 @@ file's opening comment; run it again after adding, moving or removing a module.
 - `web/src/i18n.ts`: The game's two languages: English and Dutch (Belgian Dutch, Flemish usage, informal "je").
 - `web/src/insideNames.test.mjs`: A home's rooms may be named in Dutch with their English names in its pack (i18n.ts addInsideNames en).
 - `web/src/keys.ts`: The letters printed on the player's keys.
+- `web/src/lazyPasses.ts`: The places in the composer of the ambient occlusion (High and Ultra) and the edge smoothing (Medium and up), as src/volumeLightPass.ts has the mist's: the...
 - `web/src/main.ts`: The spawn points round the house (the bungalow's are for its team in the teams game).
 - `web/src/music.ts`: Music, made in code like every other sound in the game (no files): a quiet theme on the start screen, and music that follows the Zombies game.
 - `web/src/net/avatars.ts`: A player's part in a party game, shown on their figure for everyone: "it" in tag, a seeker in hide and seek.
