@@ -23,7 +23,7 @@ The weather changes by itself: sun, cloud, rain, dusk, night and the odd day of 
 
 ### Cars, bikes, a horse and a helicopter
 
-Get into a car and drive the village's roads. Bikes stand in racks at the portals. Ride a horse across the fields. Take a helicopter up from its pad, and jump out with a parachute over the roofs. You arrive in the game the same way, by skydive.
+Get into a car and drive the village's roads. Bikes stand in racks at the portals. Ride a horse across the fields, seen from behind (V for the saddle's view), with a breath bar for the gallop. Whistle and the nearest free horse comes to you. A friend can sit behind you. Take a helicopter up from its pad, and jump out with a parachute over the roofs. You arrive in the game the same way, by skydive.
 
 | | |
 |---|---|
@@ -87,6 +87,7 @@ It plays best on a laptop or desktop. A graphics preset is picked for your devic
 | Jump, sprint | Space, Shift | ✕ / A, L3 | On-screen buttons |
 | Use (doors, cars, bikes, portals) | E | △ / Y | On-screen button |
 | Shoot, aim | Left click, right click | R2, L2 | On-screen buttons |
+| Whistle for a horse | H | D-pad left | Hold Use |
 | Map | M | Touchpad / View | Tap the minimap |
 | Menu | Esc | Options / Menu | Menu button |
 
