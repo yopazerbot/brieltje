@@ -100,6 +100,8 @@ const PING_MS = 2000;
 // Wi-Fi gone without a goodbye), is let go: its connection can stay open on our side for many minutes,
 // and with it its place in the house, the car it drove and its part in a game ("it" in tag).
 const SILENT_MS = 30_000;
+/** The score list for a draw or holster goes out at most this often (four a second), for all players together (armedScores). */
+const SCORES_MS = 250;
 /** The server's own clock for the ticks (ms): monotonic, unlike the wall clock. */
 const mono = () => Math.round(performance.now());
 const COLORS = ['#f2b33d', '#4fa3e0', '#e0614f', '#5cc28a', '#c77dff', '#ff8fab', '#7ae0e6', '#f4e04d', '#a0c4ff', '#ff9f43', '#b8e994', '#e66767', '#9aa5b1', '#d4a373', '#70d6ff', '#e9c46a',
@@ -539,6 +541,8 @@ export class Game {
     // The ticks (see snapshot): their count, and what each car, horse and strongman looked like in the
     // last one, kept here so the objects sent in 'car' and 'horse' messages stay as they are.
     this.tickNo = 0;
+    this.scoresAt = -Infinity; // the last score list sent for a draw or holster, and one held back (armedScores)
+    this.scoresDue = false;
     this.sent = new Map(); // 'c' + car id, 'h' + horse, 'k' + bike id, 'b' + strongman id -> its fields in the last tick
     this.carAt = {}; // car id -> when its pose was taken (the server's clock, ms)
     this.horseAt = this.horses.map(() => 0);
@@ -1175,7 +1179,7 @@ export class Game {
         Object.assign(bike, { x: next.x, y: next.y, z: next.z, yaw: next.yaw });
         this.bikeAt[bike.id] = player.stamp;
       }
-      if (player.state.armed !== wasArmed) this.broadcast({ t: 'scores', list: this.scoreList() });
+      if (player.state.armed !== wasArmed) this.armedScores(now); // at most SCORES_MS apart, the last flip always told
     } else if (m.t === 'rally') {
       const state = player.state;
       if (!player.alive || !state?.armed || now - (player.lastRally ?? 0) < 3000) return;
@@ -2993,6 +2997,22 @@ export class Game {
     this.broadcast({ t: 'scores', list: this.scoreList() });
   }
 
+  /**
+   * Someone drew or holstered (the scoreboard's "armed" mark): every page gets the score list, at most once every
+   * SCORES_MS for all players together. A flip within that is held back and sent by the tick, with the list as it is
+   * then, so the last state always arrives. Before, each flip sent the whole list to everyone at once: a page toggling
+   * 30 times a second sent 30 lists a second to every page.
+   */
+  armedScores(now = Date.now()) {
+    if (now - this.scoresAt < SCORES_MS) {
+      this.scoresDue = true;
+      return;
+    }
+    this.scoresDue = false;
+    this.scoresAt = now;
+    this.broadcast({ t: 'scores', list: this.scoreList() });
+  }
+
   /** A new fighting round, as after a won round (and after the teams game, see Modes). */
   freshRound() {
     if (this.host?.calm?.() && !this.roundOver) return this.newRound(null); // a hosted evening: the scores back to zero, no new round told (server/host.mjs calm); a round won before it, its banner ended as before
@@ -3033,6 +3053,7 @@ export class Game {
         this.broadcast({ t: 'item', i, ready: true });
       }
     }));
+    if (this.scoresDue && now - this.scoresAt >= SCORES_MS) safely('tick.scores', () => this.armedScores(now)); // a flip held back (armedScores)
     if (this.roundOver && now >= this.roundOver.until) safely('tick.round', () => this.freshRound());
     for (const [name, p] of this.players) safely('tick.respawn', () => {
       if (!p.alive && !this.roundOver && now >= p.respawnAt) {
