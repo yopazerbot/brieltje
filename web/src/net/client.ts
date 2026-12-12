@@ -314,19 +314,38 @@ export class ApiError extends Error {
 /** What went wrong, as a function that gives it in the current language (to draw again when it changes). */
 export function errorText(e: unknown): () => string {
   if (e instanceof ApiError) return () => (e.message ? serverText(e.code, e.args, e.message) : t('err.status', { n: e.status }));
+  if (e instanceof CallTimeout) return () => t('err.timeout');
   const message = e instanceof Error ? e.message : String(e);
   return () => message;
 }
 
+/** The longest a call to the server may take (ms), answer included: Join and Log in never stay stuck on a hung request. */
+const CALL_TIMEOUT_MS = 10000;
+
+/** A call that got no answer within CALL_TIMEOUT_MS. */
+class CallTimeout extends Error {}
+
 async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
-  const res = await fetch(path, {
-    method,
-    credentials: 'same-origin',
-    // In the split screen, the seat this call speaks for (src/seat.ts): the server answers from that seat's session.
-    headers: { ...seatHeaders, ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}) },
-    body: body !== undefined ? JSON.stringify(body) : undefined,
-  });
-  const data = (await res.json().catch(() => ({}))) as { error?: unknown; code?: unknown; args?: unknown };
+  // AbortSignal.timeout came in Safari 16: an older iPad calls without the limit rather than not at all.
+  const signal = typeof AbortSignal.timeout === 'function' ? AbortSignal.timeout(CALL_TIMEOUT_MS) : undefined;
+  let res: Response;
+  try {
+    res = await fetch(path, {
+      method,
+      credentials: 'same-origin',
+      // In the split screen, the seat this call speaks for (src/seat.ts): the server answers from that seat's session.
+      headers: { ...seatHeaders, ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}) },
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+      signal,
+    });
+  } catch (e) {
+    throw signal?.aborted ? new CallTimeout('timeout') : e;
+  }
+  // A body that stops halfway is cut off by the same signal: read as no answer.
+  const data = (await res.json().catch(() => {
+    if (signal?.aborted) throw new CallTimeout('timeout');
+    return {};
+  })) as { error?: unknown; code?: unknown; args?: unknown };
   if (!res.ok) throw new ApiError(typeof data.error === 'string' ? data.error : '', data.code, data.args, res.status);
   return data as T;
 }
