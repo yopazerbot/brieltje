@@ -208,11 +208,10 @@ export class Nursery {
     reflectionSkips.objects.add(this.group); // not in the reflections (world/reflections.ts)
     this.materials = [this.makeMaterial(shade, false), this.makeMaterial(shade, true)];
     for (const m of MODELS) this.reachOf.set(m, { value: 0 });
-    new GLTFLoader().loadAsync('/models/nursery.glb').then(
-      (gltf) => this.useModels(gltf.scene),
-      () => {},
-    );
   }
+
+  /** The plants' models (277 KB), fetched the first time they are shown (reaches): a phone, never on, never fetches them. */
+  private fetched = false;
 
   /** The declared nurseries of a piece of the data, and what no plant may stand on: the rest of its blocks, water, lawns, trees. */
   addFields(prisms: Prism[] | undefined, extra: { dips?: DipSpec[]; lawns?: { p: Ring[] }[]; trees?: { x: number; z: number }[] } = {}): void {
@@ -273,6 +272,13 @@ export class Nursery {
 
   /** Each model's levels' reach for this preset and its density, and each crop's reach for the fields' shader. */
   private reaches(): void {
+    if (this.on && !this.fetched) {
+      this.fetched = true;
+      new GLTFLoader().loadAsync('/models/nursery.glb').then(
+        (gltf) => this.useModels(gltf.scene),
+        () => {},
+      );
+    }
     this.last.set(Infinity, 0, 0);
     const reach = [0, 0, 0, 0, 0];
     this.group.visible = this.on && !!this.planted;

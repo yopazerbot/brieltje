@@ -169,12 +169,14 @@ function leaf(): THREE.BufferGeometry {
 export class GrassTufts {
   readonly group = new THREE.Group();
   /** The far patches (or the old tufts under ?oldgrass), and the near patches (none under ?oldgrass). */
-  private mesh: THREE.Mesh;
+  private mesh: THREE.Mesh | null = null;
   private near: THREE.Mesh | null = null;
   /** Ultra's ring of patches beyond the far ones (none under ?oldgrass). */
   private ring: THREE.Mesh | null = null;
   private makeRing: (() => THREE.Mesh) | null = null;
-  private leaves: THREE.Mesh;
+  private leaves: THREE.Mesh | null = null;
+  /** Makes the patches and the leaves (the constructor's), once. */
+  private build: (() => void) | null = null;
   private heights = new THREE.WebGLRenderTarget(SIZE, SIZE, { type: THREE.HalfFloatType, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false, depthBuffer: true });
   private cover = new THREE.WebGLRenderTarget(SIZE, SIZE, { minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false, depthBuffer: true });
   private camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 1, 600);
@@ -204,43 +206,47 @@ export class GrassTufts {
    * the world that stands still (the house, the tiles): what of them lies on the ground keeps the tufts off.
    */
   constructor(shade: GroundShadeUniforms, private grass: THREE.Material, private fixed: () => THREE.Object3D[]) {
-const scattered = (one: THREE.BufferGeometry, count: number, kind: 'tuft' | 'leaf', seed: number, tile = this.tile, reach = this.reach, inner = { value: 0 }): THREE.Mesh => {
-      const g = new THREE.InstancedBufferGeometry();
-      g.setAttribute('position', one.getAttribute('position'));
-      g.setAttribute('color', one.getAttribute('color'));
-      if (one.getAttribute('gtBlade')) g.setAttribute('gtBlade', one.getAttribute('gtBlade'));
-      g.setIndex(one.getIndex());
-      const place = new Float32Array(count * 4);
-      const make = new Float32Array(count * 4);
-      const rnd = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
-      for (let i = 0; i < count; i++) {
-        place.set([rnd() * tile.value, rnd() * tile.value, rnd() * Math.PI * 2, rnd()], i * 4);
-        make.set([0.7 + 0.6 * rnd(), rnd(), rnd(), rnd()], i * 4);
-      }
-      g.setAttribute('gtPlace', new THREE.InstancedBufferAttribute(place, 4));
-      g.setAttribute('gtMake', new THREE.InstancedBufferAttribute(make, 4));
-      g.instanceCount = count;
-      const mesh = new THREE.Mesh(g, this.material(shade, kind, tile, reach, inner));
-      mesh.frustumCulled = false; // placed round the eye in the vertex shader
-      mesh.userData.ignoreRay = true;
-      mesh.userData.noAO = true;
-      mesh.raycast = () => {};
-      mesh.visible = false;
-      this.group.add(mesh);
-      return mesh;
-    };
-    if (OLD) this.mesh = scattered(oldTuft(), COUNT, 'tuft', 99);
-    else {
-      this.mesh = scattered(patch(16, 0.7, 7), FAR_COUNT, 'tuft', 99);
-      this.near = scattered(patch(40, 0.5, 31), NEAR_COUNT, 'tuft', 577, this.nearTile, this.nearReach);
-      // Made the first time Ultra is chosen (setQuality): a phone, which never gets Ultra, never holds it.
-      this.makeRing = () => {
-        const ring = scattered(patch(16, 0.7, 7), RING_COUNT, 'tuft', 2027, this.ringTile, this.ringReach, this.ringInner);
-        ring.name = 'grassRing'; // tools/dev: switched in one page for A/B
-        return ring;
+    // The patches and the leaves are made the first time a preset shows them (setQuality): a phone, which never
+    // does, never holds their 78,000 places (some 2.5 MB).
+    this.build = () => {
+      const scattered = (one: THREE.BufferGeometry, count: number, kind: 'tuft' | 'leaf', seed: number, tile = this.tile, reach = this.reach, inner = { value: 0 }): THREE.Mesh => {
+        const g = new THREE.InstancedBufferGeometry();
+        g.setAttribute('position', one.getAttribute('position'));
+        g.setAttribute('color', one.getAttribute('color'));
+        if (one.getAttribute('gtBlade')) g.setAttribute('gtBlade', one.getAttribute('gtBlade'));
+        g.setIndex(one.getIndex());
+        const place = new Float32Array(count * 4);
+        const make = new Float32Array(count * 4);
+        const rnd = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
+        for (let i = 0; i < count; i++) {
+          place.set([rnd() * tile.value, rnd() * tile.value, rnd() * Math.PI * 2, rnd()], i * 4);
+          make.set([0.7 + 0.6 * rnd(), rnd(), rnd(), rnd()], i * 4);
+        }
+        g.setAttribute('gtPlace', new THREE.InstancedBufferAttribute(place, 4));
+        g.setAttribute('gtMake', new THREE.InstancedBufferAttribute(make, 4));
+        g.instanceCount = count;
+        const mesh = new THREE.Mesh(g, this.material(shade, kind, tile, reach, inner));
+        mesh.frustumCulled = false; // placed round the eye in the vertex shader
+        mesh.userData.ignoreRay = true;
+        mesh.userData.noAO = true;
+        mesh.raycast = () => {};
+        mesh.visible = false;
+        this.group.add(mesh);
+        return mesh;
       };
-    }
-    this.leaves = scattered(leaf(), LEAVES, 'leaf', 4242);
+      if (OLD) this.mesh = scattered(oldTuft(), COUNT, 'tuft', 99);
+      else {
+        this.mesh = scattered(patch(16, 0.7, 7), FAR_COUNT, 'tuft', 99);
+        this.near = scattered(patch(40, 0.5, 31), NEAR_COUNT, 'tuft', 577, this.nearTile, this.nearReach);
+        // Made the first time Ultra is chosen (setQuality): a phone, which never gets Ultra, never holds it.
+        this.makeRing = () => {
+          const ring = scattered(patch(16, 0.7, 7), RING_COUNT, 'tuft', 2027, this.ringTile, this.ringReach, this.ringInner);
+          ring.name = 'grassRing'; // tools/dev: switched in one page for A/B
+          return ring;
+        };
+      }
+      this.leaves = scattered(leaf(), LEAVES, 'leaf', 4242);
+    };
     reflectionSkips.objects.add(this.group);
 
     // The two passes from above. Where a point lands in the image is worked out here, not by the camera (which
@@ -541,6 +547,12 @@ ${blades ? `          // A rough plot (world/fields.ts: half green, no crop decl
   /** The graphics preset: Medium and up, not on phones; further on the higher presets. */
   setQuality(quality: string, phone: boolean): void {
     const on = !phone && quality !== 'low';
+    if (on && this.build) {
+      this.build();
+      this.build = null;
+    }
+    // Not made yet (a phone, Low): nothing shown, nothing drawn from above (update).
+    if (!this.mesh || !this.leaves) return;
     const pick = (medium: number, high: number, ultra: number) => (quality === 'medium' ? medium : quality === 'high' ? high : ultra);
     this.reach.value = pick(20, 27, 32);
     this.nearReach.value = pick(7, 9, 10);
@@ -566,7 +578,7 @@ ${blades ? `          // A rough plot (world/fields.ts: half green, no crop decl
 
   /** Each frame: the images drawn again once the eye has moved on (or every few seconds: a door, a car gone). */
   update(renderer: THREE.WebGLRenderer, scene: THREE.Scene, eye: THREE.Vector3, now: number): void {
-    if (!this.mesh.visible) return;
+    if (!this.mesh?.visible || !this.leaves) return;
     this.snow.value = mood.snow;
     const moved = Math.hypot(eye.x - this.drawnAt.x, eye.z - this.drawnAt.z);
     if (moved < STEP && now - this.drawnWhen < 15) return;
