@@ -286,6 +286,10 @@ export class Parachutes {
   private remove(key: string, f: Flight): void {
     f.mixer.stopAllAction();
     f.mixer.uncacheRoot(f.rig);
+    // The clone's own bones (make): their bone texture goes with them, as the officer's (src/net/officer.ts dispose).
+    f.rig.traverse((o) => {
+      if ((o as THREE.SkinnedMesh).isSkinnedMesh) (o as THREE.SkinnedMesh).skeleton.dispose();
+    });
     f.swing.removeFromParent();
     this.flights.delete(key);
   }
