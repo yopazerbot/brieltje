@@ -11,8 +11,8 @@
   display: flex; gap: 3px; padding: 2px 8px 3px; border-radius: 999px;
   background: rgba(22, 32, 42, 0.72); border: 1px solid rgba(245, 239, 228, 0.18);
 }
-#wanted span { color: rgba(245, 239, 228, 0.25); }
-#wanted span.on { color: #f5efe4; }
+#wanted span { color: rgba(242, 193, 78, 0.22); }
+#wanted span.on { color: #f2c14e; } /* gold when lit (Yoshi, 12 Dec 2026) */
 #wanted.search span.on { animation: wanted-blink 1.4s ease-in-out infinite; }
 @keyframes wanted-blink { 50% { opacity: 0.3; } }
 #wanted-edge {

@@ -3,7 +3,7 @@ import { homeAt } from '../../shared/homes.mjs';
 import { addHeat, cooled, heatLevel, HEAT, newHeat, newOfficer, OFFICER, officerName, seesWay, spawnSpot, stepOfficer, type Heat, type Officer } from '../../shared/police.mjs';
 import WEAPONS from '../../shared/weapons.json';
 import { noShoot } from '../../shared/zones.mjs';
-import { officerFigure } from '../net/avatars';
+import { loadOfficers, officerFigure, officersSettled } from '../net/avatars';
 import type { Body } from '../net/swat';
 import { WantedMark } from '../ui/wanted';
 
@@ -85,6 +85,7 @@ export class PolicePage {
   /** `wanted` from the server: your level and whether an officer sees you; `siren` as the first comes. */
   wanted(m: { lv?: unknown; seen?: unknown; siren?: unknown }): void {
     this.told = true;
+    if (typeof m.lv === 'number' && m.lv > 0) void loadOfficers(); // the officers' model, before the first comes (net/officer.ts)
     this.mark.set(m.lv, m.seen);
     if (m.siren === 1) this.mark.siren();
   }
@@ -127,6 +128,7 @@ export class PolicePage {
     const me = d.me();
     if (!d.alone() || !me.alive || !me.armed || noShoot(me.x, me.z) || this.soloCuffs) return;
     const now = performance.now();
+    void loadOfficers(); // the officers' model, while the heat builds (net/officer.ts)
     this.heat ??= newHeat(now);
     const before = heatLevel(this.heat.pts);
     addHeat(this.heat, HEAT[kind] * n, now);
@@ -245,7 +247,7 @@ export class PolicePage {
     this.paintSolo();
     const lv = heatLevel(this.heat.pts);
     const up = this.officers.filter((s) => s.alive).length;
-    if (lv && now >= this.spawnAt && up < OFFICER.perLevel[lv] && this.officers.length < OFFICER.max && !target.hidden) {
+    if (lv && now >= this.spawnAt && officersSettled() && up < OFFICER.perLevel[lv] && this.officers.length < OFFICER.max && !target.hidden) {
       this.spawnAt = now + OFFICER.spawnMs;
       const spot = spawnSpot(me.x, me.z, env);
       if (!spot) this.spawnAt = now + OFFICER.spawnRetryMs; // nowhere this time: a longer wait (each look costs path searches)
@@ -297,6 +299,7 @@ export class PolicePage {
     s.body.animate(dt, {
       speed: alive ? s.forward : 0, forward: alive ? s.forward : 0, side: 0, armed: true, aim: o.aim, alive, crouch: false, flying: false,
       pitch: o.pitch, weapon: 'pistol', yaw: o.yaw, air: 0, vy: 0, seat: null, far: eye.distanceTo(s.root.position),
+      gesture: (['holster', 'spot', 'cuff'] as const)[o.gs - 1] ?? null,
     });
   }
 }

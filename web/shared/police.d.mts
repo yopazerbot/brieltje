@@ -63,6 +63,9 @@ export interface Officer {
   target: string;
   speed: number;
   aim: boolean;
+  /** Its figure's gesture (GESTURE), and until when it shows `spot` */
+  gs: number;
+  spotUntil: number;
   path: { x: number; z: number }[] | null;
   pathAt: number;
   pathTo: { x: number; z: number } | null;
@@ -115,4 +118,5 @@ export declare function spawnSpot(
 ): { x: number; z: number } | null;
 export declare function newOfficer(x: number, y: number, z: number, target: string, now: number, at?: { x: number; z: number } | null): Officer;
 export declare const officerMode: (t: OfficerTarget) => 'shoot' | 'arrest';
+export declare const GESTURE: { readonly drawn: 0; readonly holster: 1; readonly spot: 2; readonly cuff: 3 };
 export declare function stepOfficer(o: Officer, t: OfficerTarget | null, env: OfficerEnv, now: number, dt: number, rand?: () => number): 'arrest' | { miss: boolean } | null;

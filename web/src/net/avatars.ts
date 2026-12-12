@@ -8,7 +8,7 @@ import { gunsReady } from '../weapon';
 import { muzzleFlash } from '../world/effects';
 import { hitBoxMaterial } from '../world/hitBox';
 import { figureShadowMesh } from '../world/figureShadows';
-import { buildSwat, hasSwat, SEAT_HIP, swatReady, type Body, type Outfit as SwatOutfit, type TeamLook } from './swat';
+import { buildSwat, hasSwat, SEAT_HIP, swatReady, type Body, type Outfit as SwatOutfit, type Pose, type TeamLook } from './swat';
 import { FLAG_COLORS } from '../../shared/flagFields.mjs';
 import type { RiderFeel } from '../world/horses';
 import { isOfficerName, onLang, playerName, t } from '../i18n';
@@ -113,10 +113,42 @@ const TEAM_LOOKS: Record<string, TeamLook> = {
  */
 export const POLICE_LOOK: TeamLook = { suit: { main: '#26324a', dark: '#141a28' }, mark: '#1b2438', vest: '#34415e', band: '#d8dde4', bandGlows: true, cap: true };
 const POLICE_COLOR = '#24324d';
+/** An officer's gesture by its number on the wire (shared/police.mjs GESTURE); a player's 0 is none. */
+const GESTURES: Record<number, Pose['gesture']> = { 1: 'holster', 2: 'spot', 3: 'cuff' };
 const teamLooks = new Map<string, TeamLook>();
 /** A team's look by its colour; a colour without one of its own: that colour, a darker vest, bands of the other lightness. */
-/** An officer's figure: the police look, whoever's page draws it (also alone: world/police.ts). */
+type OfficerModule = typeof import('./officer');
+let officerModule: OfficerModule | null = null;
+let officerLoad: Promise<boolean> | null = null;
+const officersIn: (() => void)[] = [];
+/**
+ * Starts loading the police officer's model (net/officer.ts, web/public/models/police.glb) the first time the police
+ * are needed: a wanted mark, an officer drawn, alone a misdeed. A dynamic import: a page that never meets an officer
+ * (a phone on Low included) downloads none of it. True once it is in; false if it couldn't load (the uniform stays).
+ */
+export function loadOfficers(): Promise<boolean> {
+  officerLoad ??= import('./officer')
+    .then(async (m) => {
+      if (!(await m.officerReady)) return false;
+      officerModule = m;
+      for (const f of officersIn) f();
+      return true;
+    })
+    .catch((e) => {
+      console.warn('police: model not loaded', e);
+      return false;
+    })
+    .finally(() => (officerSettled = true));
+  return officerLoad;
+}
+let officerSettled = false;
+/** Whether loading the officer's model has ended (in, or given up), so an officer alone can come now. */
+export const officersSettled = (): boolean => officerSettled;
+/** An officer's figure, whoever's page draws it (also alone: world/police.ts): the patrol officer once its model is in, till then the uniform. */
 export function officerFigure(name: string): Body {
+  const own = officerModule?.buildOfficer(name, hitMaterial, headBox, bodyBox);
+  if (own) return own;
+  void loadOfficers();
   return hasSwat() ? buildSwat(name, POLICE_COLOR, POLICE_LOOK.suit, hitMaterial, headBox, bodyBox, POLICE_LOOK) : buildFigure(name, POLICE_COLOR, OUTFITS[3]);
 }
 function teamLook(color: string): TeamLook {
@@ -492,6 +524,10 @@ export class Avatars {
     void Promise.all([swatReady, gunsReady]).then(() => {
       for (const [name, a] of this.avatars) this.remakes.set(name, this.remakes.get(name) ?? a.color);
     });
+    // Officers drawn before the police model was in: the patrol officer now.
+    officersIn.push(() => {
+      for (const [name, a] of this.avatars) if (isOfficerName(name)) this.remakes.set(name, this.remakes.get(name) ?? a.color);
+    });
     // Another language: the parts' words again.
     onLang(() => {
       for (const [name, a] of this.avatars) {
@@ -754,7 +790,7 @@ export class Avatars {
         speed: a.speed, forward: a.forward, side: a.side, armed: t.armed && !cycling && !sitting, aim: t.aim, alive, crouch: t.c && !seat, flying: t.flying,
         pitch: sitting ? seat!.pitch ?? 0 : pitch, weapon: t.w as WeaponId, yaw: cycling || sitting ? seat!.yaw + Math.PI : yaw, air: Math.max(0, y - ground), vy: a.vy,
         seat: saddle ? saddle.seat.yaw + Math.PI : seat ? seat.yaw + Math.PI : null, far, bike: cycling, car: sitting,
-        horse: saddle?.seat.horse ?? null, ride: saddle?.w ?? 1,
+        horse: saddle?.seat.horse ?? null, ride: saddle?.w ?? 1, gesture: GESTURES[t.gs] ?? null,
       });
       this.onFigure(name, a.root, a.body, a.color, !!t.chute && alive && !t.d, !!t.open, ground === y && far >= 80 ? 99 : Math.max(0, y - ground), dt); // far off the ground isn't looked up: not flaring
 

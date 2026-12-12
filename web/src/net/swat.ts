@@ -73,6 +73,8 @@ export interface Pose {
   horse?: RiderFeel | null;
   /** Getting on or off a horse (net/avatars.ts): how far into the saddle, 0 standing beside it .. 1 seated */
   ride?: number;
+  /** A village police officer's gesture (server/police.mjs, wire FLAG.gesture): seen you (a hand to the radio, pointing), or the arrest */
+  gesture?: 'holster' | 'spot' | 'cuff' | null;
 }
 
 export interface Body {
@@ -411,6 +413,8 @@ const glowOf = (team: TeamLook | null): THREE.DataTexture => {
   return tex;
 };
 const GLOW = new THREE.Color(0, 0, 0);
+/** The night's strength of the figures' own light (setTeamGlow), shared with the police officer's material (net/officer.ts) */
+export const FIGURE_GLOW = GLOW;
 const GLOW_DAY = 0.04;
 const GLOW_NIGHT = 0.36;
 

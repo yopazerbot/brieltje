@@ -3,7 +3,8 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { buildVillagers, villagerPose } from '../shared/villagers.mjs';
 import { catWalk } from '../shared/cats.mjs';
-import { findPath, heatLevel, HEAT, isOfficer, newOfficer, OFFICER, officerName, stepOfficer } from '../shared/police.mjs';
+import { playerFields, readPlayer } from '../shared/wire.mjs';
+import { findPath, GESTURE, heatLevel, HEAT, isOfficer, newOfficer, OFFICER, officerName, stepOfficer } from '../shared/police.mjs';
 import { noShoot } from '../shared/zones.mjs';
 import { homeAt } from '../shared/homes.mjs';
 import { NAME_RE } from './auth.mjs';
@@ -481,6 +482,28 @@ test('the search for a place to come in: one a tick in the whole game, a few pat
   s.police.recOf(bob).spawnAt = Infinity;
   s.tick();
   assert.ok(searched <= OFFICER.spawnSearches * 6000 * 9, `bounded (${searched} squares asked)`);
+});
+
+test('an officer\'s gesture on the wire: holstered as it comes, spot on first sight, cuffs as it takes them in; none for a player', () => {
+  const s = setup();
+  const ann = s.join('ann');
+  s.place(ann, SQUARE.x, SQUARE.z, false);
+  ann.state.armed = true;
+  s.police.crime('ann', ann, 'villager', 3, s.now());
+  ann.state.armed = false; // she gives up: the officer comes to take her in
+  s.run(2000, () => s.officers().length > 0);
+  const [o] = s.officers();
+  const seen = new Set();
+  s.run(40_000, () => (seen.add(o.state.gs), s.police.cuffs.has('ann')));
+  assert.ok(seen.has(GESTURE.holster), 'holstered while it comes');
+  assert.ok(seen.has(GESTURE.spot), 'a spot as it first sees her');
+  assert.equal(seen.has(GESTURE.drawn), false, 'never a gun drawn at someone who gave up');
+  assert.equal(o.state.gs, GESTURE.cuff, 'the cuffs');
+  const wire = readPlayer(['x', 0, ...playerFields(o.state, true, false, 0)]);
+  assert.equal(wire.gs, GESTURE.cuff, 'sent to every page');
+  assert.equal(wire.armed, true);
+  assert.equal(readPlayer(['ann', 0, ...playerFields(ann.state, true, false, 3)]).gs, 0, 'a player has none');
+  assert.equal(readPlayer(['ann', 0, ...playerFields(ann.state, true, false, 3)]).warp, 3, 'the other flags as ever');
 });
 
 test('the school grounds: no misdeed counts there, no officer comes in, and one standing there is out of sight', () => {

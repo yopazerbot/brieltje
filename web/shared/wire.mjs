@@ -36,6 +36,8 @@ export const TICK_MS = 50;
  * their eye (the figure aims, a sniper's scope glints); only for how they look.
  */
 export const FLAG = { armed: 1, flying: 2, crouch: 4, car: 8, alive: 16, safe: 32, chute: 256, open: 512, bike: 1024, aim: 2048 };
+/** Bits 12 and 13: a police officer's gesture (shared/police.mjs GESTURE: drawn, holstered, spot, cuff); 0 for a player. A page from before it reads the rest as ever. */
+const GESTURE_BIT = 4096;
 /** Bits 6 and 7 of the flags: a counter that goes up when the server moves the player (respawn, portal, start place), so the page jumps the figure there instead of sliding it. */
 const WARP = 64;
 
@@ -49,7 +51,7 @@ const n = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
 export function playerFields(s, alive, safe, warp) {
   const f = (s.armed ? FLAG.armed : 0) | (s.flying ? FLAG.flying : 0) | (s.c ? FLAG.crouch : 0) | (s.d ? FLAG.car : 0)
     | (alive ? FLAG.alive : 0) | (safe ? FLAG.safe : 0) | ((warp & 3) * WARP) | (s.chute ? FLAG.chute : 0) | (s.chute && s.open ? FLAG.open : 0)
-    | (s.bk ? FLAG.bike : 0) | (s.a ? FLAG.aim : 0);
+    | (s.bk ? FLAG.bike : 0) | (s.a ? FLAG.aim : 0) | (((s.gs ?? 0) & 3) * GESTURE_BIT);
   return [r2(s.x), r2(s.y), r2(s.z), angle(s.yaw), Math.round(s.pitch * 100) / 100, f, s.w ?? 'pistol'];
 }
 
@@ -108,6 +110,7 @@ export function readPlayer(e) {
     name: String(e[0]), age: n(e[1]), x: n(e[2]), y: n(e[3]), z: n(e[4]), yaw: n(e[5]), pitch: n(e[6]),
     armed: !!(f & FLAG.armed), flying: !!(f & FLAG.flying), c: !!(f & FLAG.crouch), d: !!(f & FLAG.car), alive: !!(f & FLAG.alive), safe: !!(f & FLAG.safe),
     warp: Math.floor(f / WARP) & 3, w: typeof e[8] === 'string' ? e[8] : 'pistol', chute: !!(f & FLAG.chute), open: !!(f & FLAG.open), bike: !!(f & FLAG.bike), aim: !!(f & FLAG.aim),
+    gs: Math.floor(f / GESTURE_BIT) & 3,
   };
 }
 

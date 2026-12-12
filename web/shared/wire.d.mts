@@ -49,6 +49,8 @@ export interface PlayerSample {
   bike: boolean;
   /** The gun at their eye: the figure aims, a sniper's scope glints */
   aim: boolean;
+  /** A police officer's gesture (shared/police.mjs GESTURE): 0 drawn, 1 holstered, 2 spot, 3 cuff; 0 for a player */
+  gs: number;
 }
 
 export interface CarSample {

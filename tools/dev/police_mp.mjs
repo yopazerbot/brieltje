@@ -162,6 +162,14 @@ try {
   }
   ok('an officer came, drawn on both pages', came);
   ok('a siren for Alice', (await got(alice)).some((m) => m.t === 'wanted' && m.siren === 1));
+  // The patrol officer's model (net/officer.ts), loaded once an officer is drawn: on Bob's page too, who was never wanted.
+  const modelled = (b) => b.evaluate(`[...briel.avatars.avatars].some(([k, a]) => /^Officer /.test(k) && !!a.body.root.getObjectByName('police_body'))`);
+  let both = false;
+  for (let t = 0; t < 15 && !both; t++) {
+    both = (await modelled(alice)) && (await modelled(bob));
+    if (!both) await alice.sleep(1000);
+  }
+  ok("the officer is the patrol officer's model on both pages", both);
   ok('the officer is no one online and has no line in the chat', !(await bob.evaluate("[...document.querySelectorAll('#chat-log *')].some((e) => /Officer/.test(e.textContent))")));
   await alice.sleep(6000);
   await shot('1_officer');

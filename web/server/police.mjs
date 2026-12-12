@@ -30,7 +30,7 @@
 // Nothing is stored or logged.
 
 import { homeAt } from '../shared/homes.mjs';
-import { addHeat, cooled, heatLevel, HEAT, newHeat, newOfficer, OFFICER, officerName, seesWay, spawnSpot, stepOfficer } from '../shared/police.mjs';
+import { addHeat, cooled, GESTURE, heatLevel, HEAT, newHeat, newOfficer, OFFICER, officerName, seesWay, spawnSpot, stepOfficer } from '../shared/police.mjs';
 import { PROTO } from '../shared/wire.mjs';
 import { noShoot } from '../shared/zones.mjs';
 import { freeFight } from './carHits.mjs';
@@ -291,6 +291,7 @@ export class Police {
       }
       if (this.cuffs.has(o.target)) {
         rec.state.a = false;
+        rec.state.gs = o.gs = GESTURE.cuff;
         dtOf(rec);
         continue;
       }
@@ -304,7 +305,7 @@ export class Police {
         hidden: noShoot(st.x, st.z) || !!g.gate.insideOf(q) || !g.gate.mayHurt(rec, q),
       };
       const did = stepOfficer(o, target, env, now, dt, this.rand);
-      Object.assign(rec.state, { x: o.x, y: o.y, z: o.z, yaw: o.yaw, pitch: o.pitch, a: o.aim, w: OFFICER.gun, armed: true });
+      Object.assign(rec.state, { x: o.x, y: o.y, z: o.z, yaw: o.yaw, pitch: o.pitch, a: o.aim, w: OFFICER.gun, armed: true, gs: o.gs });
       rec.stamp = Math.max(mono(), rec.stamp + 1);
       rec.fresh = true;
       rec.movedAt = now;

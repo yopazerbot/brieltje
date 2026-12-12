@@ -272,7 +272,7 @@ export function newOfficer(x, y, z, target, now, at = null) {
   return {
     x, y, z, yaw: 0, pitch: 0, target, speed: 0, aim: false,
     path: null, pathAt: -Infinity, pathTo: null, lastSeen: at ? { x: at.x, z: at.z } : null, seeing: false, seenAt: -Infinity, lookAt: now,
-    fireAt: 0, nextShot: 0, bornAt: now, tipAt: now,
+    fireAt: 0, nextShot: 0, bornAt: now, tipAt: now, gs: GESTURE.holster, spotUntil: 0,
   };
 }
 
@@ -283,12 +283,34 @@ export function newOfficer(x, y, z, target, now, at = null) {
 export const officerMode = (t) => (t.hostile && t.armed && t.onFoot ? 'shoot' : 'arrest');
 
 /**
+ * What an officer's figure does with its hands (shared/wire.mjs FLAG.gesture, net/officer.ts): its gun drawn (it fights),
+ * holstered (it comes to take someone in), `spot` (it just saw them: a hand to the radio, the other arm pointing; as
+ * GTA's cops call it in), `cuff` (it takes them in). Only how it looks; nothing is decided by it.
+ */
+export const GESTURE = Object.freeze({ drawn: 0, holster: 1, spot: 2, cuff: 3 });
+/** ms the spotting gesture lasts. */
+const SPOT_MS = 1800;
+
+/** One step of officer `o` (stepBrain below), and the gesture its figure shows for it (`o.gs`, GESTURE). */
+export function stepOfficer(o, t, env, now, dt, rand = Math.random) {
+  const was = o.seeing;
+  const did = stepBrain(o, t, env, now, dt, rand);
+  const mode = t ? officerMode(t) : 'arrest';
+  if (did === 'arrest') o.gs = GESTURE.cuff;
+  else {
+    if (o.seeing && !was && mode === 'arrest') o.spotUntil = now + SPOT_MS;
+    o.gs = now < (o.spotUntil ?? 0) ? GESTURE.spot : mode === 'shoot' || o.aim ? GESTURE.drawn : GESTURE.holster;
+  }
+  return did;
+}
+
+/**
  * One step of officer `o` (ms `now`, s `dt`) for its target `t` (see officerMode; `hidden`: on the school grounds or
  * inside a home, out of every officer's sight and reach). `env`: { free(x, z): room to walk, solid(x, z): blocks the
  * view, ground(x, z): the ground's height, budget: squares a path search may look at (OFFICER.pathBudget) }. Returns what it did: 'arrest' (close enough to take them in now), 'shoot'
  * ({ miss }: a shot fired, missing or not), or nothing.
  */
-export function stepOfficer(o, t, env, now, dt, rand = Math.random) {
+function stepBrain(o, t, env, now, dt, rand) {
   o.speed = 0;
   if (!t || !t.alive) {
     o.aim = false;
