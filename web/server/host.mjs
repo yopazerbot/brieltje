@@ -547,9 +547,11 @@ export class Host {
         // And everything tonight's names were kept for (Yoshi, 12 Dec 2026: "new evening" clears it all): who played, who
         // was let in, the mutes, the door lock, the teams of everyone not here now (those here keep theirs: a game being
         // played keeps its sides). The programme, the number of teams and the chat switch stay: the host's own settings.
+        // Tonight's list and who was let in, the same way: those here now keep their place, or a lock after the reset
+        // kept them out after any drop (shut).
         for (const n of Object.keys(this.teams)) if (!this.where(n)) delete this.teams[n];
-        this.evening = new Set();
-        this.admitted = new Set();
+        for (const n of this.evening) if (!this.where(n)) this.evening.delete(n);
+        for (const n of this.admitted) if (!this.where(n)) this.admitted.delete(n);
         this.muted = new Set();
         this.knocking.clear();
         if (this.locked) {

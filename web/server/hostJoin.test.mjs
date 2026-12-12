@@ -58,3 +58,22 @@ test('without teams for the evening nobody is told any', () => {
   assert.equal(s.all.some((m) => m.t === 'eveningteams'), false);
   assert.equal(s.sent.get('bob').some((m) => m.t === 'eveningteams'), false);
 });
+
+test('"New evening", then the doors locked: those playing now still come back in after a drop', () => {
+  const s = setup();
+  s.join('ann');
+  s.join('kim');
+  const h = s.game.host;
+  h.evening.add('gone'); // played earlier tonight, not here now
+  h.admitted.add('kim');
+  h.admitted.add('left'); // let in earlier, not here now
+  h.muted.add('kim');
+  h.act('admin', { op: 'reset' });
+  assert.ok(h.evening.has('ann') && !h.evening.has('gone'), "tonight's list keeps those here now only");
+  assert.ok(h.admitted.has('kim') && !h.admitted.has('left'), 'and who was let in');
+  assert.equal(h.muted.size, 0);
+  h.act('admin', { op: 'lock', on: true });
+  s.leave('ann');
+  assert.equal(h.shut({ username: 'ann', role: 'player' }), false, 'ann, inside at the reset, comes back in');
+  assert.equal(h.shut({ username: 'gone', role: 'player' }), true, 'someone from before the reset waits outside');
+});
