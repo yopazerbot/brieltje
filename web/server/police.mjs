@@ -84,7 +84,7 @@ export class Police {
     return p?.key ? this.heat.get(p.key) : undefined;
   }
 
-  /** A misdeed of `name` (`p`): `kind` one of HEAT's (villager, wreck, ram, officerHit, officerDown), `n` times. */
+  /** A misdeed of `name` (`p`): `kind` one of HEAT's (villager, animal, wreck, ram, officerHit, officerDown), `n` times. */
   crime(name, p, kind, n = 1, now = Date.now()) {
     if (!this.active() || !this.fair(p) || this.game.calm(p) || this.cuffs.has(name) || !Object.hasOwn(HEAT, kind) || typeof HEAT[kind] !== 'number') return; // nothing counts on the school grounds
     let r = this.heat.get(p.key);

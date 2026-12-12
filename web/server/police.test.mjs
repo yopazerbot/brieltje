@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { buildVillagers, villagerPose } from '../shared/villagers.mjs';
+import { catWalk } from '../shared/cats.mjs';
 import { findPath, heatLevel, HEAT, isOfficer, OFFICER, officerName } from '../shared/police.mjs';
 import { noShoot } from '../shared/zones.mjs';
 import { homeAt } from '../shared/homes.mjs';
@@ -12,6 +13,7 @@ import { Game } from './game.mjs';
 // officers that come for the wanted player only, take them in or shoot at them through Game.hit, and nothing a page
 // sends raises, clears or moves any of it. A fake clock drives the server's clock.
 
+const CATS = JSON.parse(readFileSync(new URL('../shared/cats.json', import.meta.url), 'utf8'));
 const VILLAGERS = buildVillagers(JSON.parse(readFileSync(new URL('../src/data/villagers.json', import.meta.url), 'utf8')));
 /** The church square: open ground, off the school grounds, no home. */
 const SQUARE = { x: 548, z: -768 };
@@ -111,6 +113,64 @@ test('heat: villagers knocked over raise it, as the server decided; paintball, E
   bob.nextVil = 0;
   s.game.villagersHit('bob', bob, { ids: [w.id] }, s.now());
   assert.equal(s.police.recOf(bob), undefined, 'paint is no misdeed');
+});
+
+/** A cat walking now off the school grounds and out of the homes, and a free spot 6 m from it to shoot from. */
+function catSpot(s) {
+  for (let i = 0; i < CATS.cats.length; i++) {
+    const c = catWalk(CATS, i, s.now() / 1000);
+    if (noShoot(c.x, c.z) || homeAt(c.x, c.z)) continue;
+    for (const [dx, dz] of [[6, 0], [-6, 0], [0, 6], [0, -6]]) {
+      const x = c.x + dx, z = c.z + dz;
+      if (!noShoot(x, z) && !homeAt(x, z) && s.game.free(x, z)) return { i, x, z };
+    }
+  }
+  throw new Error('no cat');
+}
+
+test('heat: an animal knocked over raises it, a little less than a villager, only as the server decided', () => {
+  const s = setup();
+  const cats = () => s.out.filter((m) => m.t === 'cat').length;
+  const shoot = (name, i) => {
+    s.game.players.get(name).nextCat = 0;
+    s.msg(name, { t: 'cat', i, w: 'pistol' });
+  };
+  assert.ok(HEAT.animal > 0 && HEAT.animal < HEAT.villager);
+  const ann = s.join('ann');
+  let c = catSpot(s);
+  s.place(ann, c.x, c.z);
+  shoot('ann', c.i);
+  assert.equal(cats(), 1, 'the cat fell');
+  assert.equal(s.police.recOf(ann).h.pts, HEAT.animal, 'one cat, its points');
+  assert.equal(s.police.recOf(ann).h.hostile, false, 'no reason to shoot at her');
+  // A page claiming a cat from far away: refused, no heat.
+  s.at(CATS.respawnSeconds * 1000 + 1000);
+  c = catSpot(s);
+  const bob = s.join('bob');
+  s.place(bob, c.x + 300, c.z);
+  shoot('bob', c.i);
+  assert.equal(s.police.recOf(bob), undefined, 'a forged cat is no misdeed');
+  // Explore (unarmed): no cat falls, no heat.
+  s.place(bob, c.x, c.z, false);
+  shoot('bob', c.i);
+  assert.equal(s.police.recOf(bob), undefined, 'Explore does no harm');
+  // Paintball: the cat is tagged, no misdeed.
+  s.game.rules.paintball = true;
+  const before = cats();
+  s.place(bob, c.x, c.z, true);
+  shoot('bob', c.i);
+  assert.equal(cats(), before + 1, 'tagged');
+  assert.equal(s.police.recOf(bob), undefined, 'paint is no misdeed');
+  s.game.rules.paintball = false;
+  // A party game: none.
+  s.at(CATS.respawnSeconds * 1000 + 1000);
+  c = catSpot(s);
+  const cid = s.join('cid');
+  s.join('dan');
+  s.game.modes.start('tag', 'admin');
+  s.place(cid, c.x, c.z);
+  shoot('cid', c.i);
+  assert.equal(s.police.recOf(cid), undefined, 'no heat in a party game');
 });
 
 test('levels 0 to 3, told only to the player; a quiet spell unseen clears it', () => {

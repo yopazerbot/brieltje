@@ -2,6 +2,7 @@
 
 export declare const HEAT: {
   readonly villager: number;
+  readonly animal: number;
   readonly wreck: number;
   readonly ram: number;
   readonly ramDent: number;

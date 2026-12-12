@@ -2028,6 +2028,7 @@ function catHit(i: number, point: THREE.Vector3, w: string): void {
   if (!cats.hit(i)) return;
   combat.hitMarker(true);
   combat.kill(youName(), t('char.cat'), false, weaponName(w));
+  police.crime('animal'); // alone: heat (world/police.ts); together the server's (server/police.mjs)
   net.send({ t: 'cat', i, w });
 }
 weapon.onCatHit = (i, point) => catHit(i, point, weapon.current);

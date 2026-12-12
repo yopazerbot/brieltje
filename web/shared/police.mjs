@@ -16,6 +16,8 @@
 export const HEAT = Object.freeze({
   /** A villager knocked over (a paintball splat is no misdeed). */
   villager: 1,
+  /** An animal (a cat) knocked over: a little less than a villager, so four make level 1 (Yoshi, 12 Dec 2026). */
+  animal: 0.75,
   /** A car or a helicopter wrecked (it exploded). */
   wreck: 3,
   /** A hard knock into a parked car: a dent of at least `ramDent` (about 30 km/h head on). */

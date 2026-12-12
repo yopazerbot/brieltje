@@ -13,7 +13,7 @@ import { WantedMark } from '../ui/wanted';
  * when an officer takes someone in (`arrest`), and holds your own moves for the cuffs' moment (the server holds them
  * too). Officers are drawn as players are (net/avatars.ts gives the name "Officer n" the police look).
  *
- * Alone it all runs here, by the same rules: heat from villagers you knock over (cars can't be wrecked alone), the
+ * Alone it all runs here, by the same rules: heat from villagers and cats you knock over (cars can't be wrecked alone), the
  * officers coming, walking a path round walls and hedges (never onto the school grounds or into a home), taking you in
  * or shooting at you, and shot down by you. Nothing of it is made before the first misdeed: a phone that never
  * misbehaves has no officer, figure or path in memory.
@@ -106,7 +106,7 @@ export class PolicePage {
   // ------------------------------------------------------------------ alone
 
   /** Alone: a misdeed of yours (`kind`: one of HEAT's), `n` times. Only alone in free play, armed, off the school grounds. */
-  crime(kind: 'villager' | 'officerHit' | 'officerDown', n = 1): void {
+  crime(kind: 'villager' | 'animal' | 'officerHit' | 'officerDown', n = 1): void {
     const d = this.deps;
     const me = d.me();
     if (!d.alone() || !me.alive || !me.armed || noShoot(me.x, me.z) || this.soloCuffs) return;
@@ -114,7 +114,7 @@ export class PolicePage {
     this.heat ??= newHeat(now);
     const before = heatLevel(this.heat.pts);
     addHeat(this.heat, HEAT[kind] * n, now);
-    if (kind !== 'villager') this.heat.hostile = true;
+    if (kind === 'officerHit' || kind === 'officerDown') this.heat.hostile = true;
     if (before === 0 && heatLevel(this.heat.pts) > 0) this.spawnAt = now + 1500;
     this.paintSolo();
   }

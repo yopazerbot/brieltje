@@ -1426,6 +1426,7 @@ export class Game {
       if (this.calm(player) || noShoot(cat.x, cat.z)) return;
       if (!this.catInReach(player, m, now)) return;
       this.catsDown[m.i] = now + CATS.respawnSeconds * 1000;
+      if (!this.shownRules().paintball) this.police?.crime(name, player, 'animal', 1, now); // knocked over: heat, as a villager (server/police.mjs)
       this.broadcastEvent({ t: 'cat', i: m.i, by: name, ms: CATS.respawnSeconds * 1000, w: m.w === 'grenade' ? 'grenade' : player.state.w }, null, name, name); // cats never walk into a home (homeSight.test.mjs)
     } else if (m.t === 'vil' && Array.isArray(m.ids)) {
       this.villagersHit(name, player, m, now);
