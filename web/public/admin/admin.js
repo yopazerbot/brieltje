@@ -1,13 +1,15 @@
 // The admin page (brieltje.be/admin): log in with the game's admin account, then five tabs, kept
 // current by a live stream (GET /api/admin/live: today's numbers, who is playing, new log lines,
-// changed sign-ups and feedback); the 60 days behind the overview are fetched again every minute.
+// changed sign-ups and feedback); the overview's period is fetched again every minute.
 // The address's hash picks the tab (#overview, #signups, #gamenight, #feedback, #logins, #online), so a tab can be
 // linked and back and forward work. The last tab, the period and the hour chart's measure are
 // remembered in this browser (localStorage, keys starting with briel.admin.), a convenience only.
 // Overview: how much the game is played (server/stats.mjs: totals per day and per hour, nothing per
-// person) for a period (today since 00:00 Belgian time, yesterday, 7 or 30 days) against the period
-// before, by the hour, per day for 30 days, and how people play. Every date comes from the server's
-// Belgian calendar: the page never takes a day from the browser's time zone.
+// person) for a period against the period before, by the hour, per day, week or month, and how people
+// play. The period: Today, 7 or 30 days at hand, and under "More" every preset (server/statsRange.mjs:
+// the server works out their dates) and a range of your own, checked here and again on the server. The
+// chosen period is remembered in this browser. Every date comes from the server's Belgian calendar:
+// the page never takes a day from the browser's time zone.
 // Sign-ups: the interest page's sign-ups (server/interest.mjs) with status, notes, plans and delete.
 // Game night: the night's place, date and time, and its registrations (server/gamenight.mjs).
 // Feedback: players' stars and comments (server/feedback.mjs) with their name, address and time.
@@ -54,7 +56,10 @@
     security: ['Security', 'Two-step login, passkeys and the admin sessions.'],
     logins: ['Login log', 'Logins, joins, failed attempts and admin actions of the last 90 days.'],
   };
-  const PERIODS = { today: 'Today', yesterday: 'Yesterday', d7: 'Last 7 days', d30: 'Last 30 days' };
+  const PERIODS = {
+    today: 'Today', yesterday: 'Yesterday', d7: 'Last 7 days', d14: 'Last 14 days', d30: 'Last 30 days', month: 'This month', lastMonth: 'Last month',
+    quarter: 'This quarter', lastQuarter: 'Last quarter', year: 'This year', all: 'All time', custom: 'Custom range',
+  };
   // The hour chart's measures: the button, and a number of them in a tooltip.
   const METRICS = {
     players: ['Players', (n) => count(n, 'player')],
@@ -86,6 +91,8 @@
   let hostNow = null; // the host page's view (what is played now, the programme), for the control panel's status line
   let tab = 'overview';
   let period = Object.hasOwn(PERIODS, saved.get('period') ?? '') ? saved.get('period') : 'today';
+  let custom = { from: saved.get('from') ?? '', to: saved.get('to') ?? '' }; // the range of your own, when period is 'custom'
+  if (period === 'custom' && !(custom.from && custom.to)) period = 'today';
   let metric = Object.hasOwn(METRICS, saved.get('hours') ?? '') ? saved.get('hours') : 'players';
   let stats = null; // the last /api/admin/stats answer, today's numbers updated live
   let playing = { together: [], alone: [] };
@@ -317,7 +324,13 @@
 
   // ---- logging in, and the tabs
   async function start() {
-    const r = await fetch('/api/admin/stats').catch(() => null);
+    let r = await fetch(statsUrl()).catch(() => null);
+    if (r?.status === 400) {
+      // A remembered period the server no longer takes (a range of your own that is too old): back to today.
+      period = 'today';
+      saved.set('period', period);
+      r = await fetch(statsUrl()).catch(() => null);
+    }
     document.body.classList.toggle('signed-out', !r?.ok);
     if (!r || r.status === 401 || r.status === 403) {
       live?.close();
@@ -366,13 +379,13 @@
     });
     live.addEventListener('today', (e) => {
       const msg = JSON.parse(e.data);
-      if (!stats) return;
-      const last = stats.days[stats.days.length - 1];
-      if (last.day !== msg.day) return void refreshStats(); // a new Belgian day: fetch the 60 days again
-      Object.assign(last, msg.counts);
+      if (!stats?.now) return;
+      if (stats.now.day !== msg.day) return void refreshStats(); // a new Belgian day: the period's dates move
+      // Today's numbers, kept apart from the period's other days, so they can be replaced as they come.
+      if (stats.today) Object.assign(stats.today, msg.counts);
       // (A server from before this page, during a redeploy's overlap, sends neither.)
       if (msg.now) stats.now = msg.now;
-      if (msg.names && stats.periods?.today) stats.periods.today.names.cur = msg.names;
+      if (msg.names && stats.range.today) stats.names.cur = { ...msg.names, approx: false };
       if (tab === 'overview') overview();
     });
     live.addEventListener('playing', (e) => {
@@ -470,13 +483,81 @@
   addEventListener('resize', debounce(() => {
     if (tab === 'overview') overview();
   }, 150));
-  for (const b of document.querySelectorAll('#period button')) {
-    b.addEventListener('click', () => {
-      period = b.dataset.period;
-      saved.set('period', period);
-      overview();
-    });
+  // ---- the period: Today, 7 and 30 days at hand; "More" opens every preset and a range of your own
+  const QUICK = ['today', 'd7', 'd30'];
+  const MAX_DAYS = 1827; // five years, as server/statsRange.mjs
+  const RANGE_ERR = {
+    badDate: 'Pick two real dates.', order: 'The start must be on or before the end.', future: "The range can't end after today.",
+    tooLong: 'At most five years at once.', badPeriod: 'That period is not known.',
+  };
+  function statsUrl() {
+    return period === 'custom'
+      ? `/api/admin/stats?from=${encodeURIComponent(custom.from)}&to=${encodeURIComponent(custom.to)}`
+      : `/api/admin/stats?period=${encodeURIComponent(period)}`;
   }
+  function drawPicker() {
+    for (const b of document.querySelectorAll('#period [data-period]')) b.setAttribute('aria-pressed', String(b.dataset.period === period));
+    const other = !QUICK.includes(period);
+    $('period-more').setAttribute('aria-pressed', String(other));
+    $('period-more-label').textContent = !other ? 'More' : period === 'custom' && stats?.range ? rangeText(stats.range.from, stats.range.to) : PERIODS[period];
+    if (stats?.now?.day) for (const id of ['pc-from', 'pc-to']) $(id).max = stats.now.day;
+  }
+  function pickerOpen(open) {
+    $('period-menu').hidden = !open;
+    $('period-more').setAttribute('aria-expanded', String(open));
+    if (!open) return;
+    const r = period === 'custom' ? custom : stats?.range;
+    $('pc-from').value = r?.from ?? '';
+    $('pc-to').value = r?.to ?? '';
+    for (const id of ['pc-from', 'pc-to']) $(id).removeAttribute('aria-invalid');
+    $('pc-err').hidden = true;
+    ($('period-menu').querySelector('[aria-pressed="true"]') ?? $('period-menu').querySelector('button')).focus();
+  }
+  /** A period chosen: remembered in this browser, and fetched. */
+  function choose(p, range) {
+    period = p;
+    if (range) {
+      custom = range;
+      saved.set('from', range.from);
+      saved.set('to', range.to);
+    }
+    saved.set('period', p);
+    pickerOpen(false);
+    drawPicker();
+    refreshStats(true);
+  }
+  /** A range of your own, checked as the server checks it (server/statsRange.mjs customRange): '' when it is fine. */
+  function rangeError(from, to) {
+    const real = (d) => /^\d{4}-\d{2}-\d{2}$/.test(d) && d >= '2000-01-01' && cal(d).toISOString().slice(0, 10) === d;
+    if (!real(from) || !real(to)) return RANGE_ERR.badDate;
+    if (from > to) return RANGE_ERR.order;
+    if (stats?.now?.day && to > stats.now.day) return RANGE_ERR.future;
+    if (daysIn(from, to) > MAX_DAYS) return RANGE_ERR.tooLong;
+    return '';
+  }
+  function checkRange() {
+    const err = rangeError($('pc-from').value, $('pc-to').value);
+    $('pc-err').textContent = err;
+    $('pc-err').hidden = !err;
+    for (const id of ['pc-from', 'pc-to']) $(id).setAttribute('aria-invalid', String(!!err));
+    return err;
+  }
+  for (const b of document.querySelectorAll('#period [data-period]')) b.addEventListener('click', () => choose(b.dataset.period));
+  $('period-more').addEventListener('click', () => pickerOpen($('period-menu').hidden));
+  addEventListener('click', (e) => {
+    if (!$('period-menu').hidden && !e.target.closest?.('#period')) pickerOpen(false);
+  });
+  $('period-menu').addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    e.stopPropagation();
+    pickerOpen(false);
+    $('period-more').focus();
+  });
+  for (const id of ['pc-from', 'pc-to']) $(id).addEventListener('change', () => $('pc-from').value && $('pc-to').value && checkRange());
+  $('period-custom').addEventListener('submit', (e) => {
+    e.preventDefault();
+    if (!checkRange()) choose('custom', { from: $('pc-from').value, to: $('pc-to').value });
+  });
   for (const b of document.querySelectorAll('#hours-metric button')) {
     b.addEventListener('click', () => {
       metric = b.dataset.metric;
@@ -484,23 +565,48 @@
       overview();
     });
   }
-  async function refreshStats() {
-    const r = await fetch('/api/admin/stats').catch(() => null);
+  let asked = 0;
+  /** The period's numbers fetched again; `changed`: a new period, shown as loading until it is in. */
+  async function refreshStats(changed) {
+    const n = ++asked;
+    if (changed) $('panel-overview').setAttribute('aria-busy', 'true');
+    const r = await fetch(statsUrl()).catch(() => null);
+    if (n !== asked) return; // a newer period was asked for meanwhile
+    $('panel-overview').removeAttribute('aria-busy');
     if (r?.status === 401 || r?.status === 403) return void start(); // the session is gone: the login form, not old numbers
-    if (!r?.ok) return;
+    if (r?.status === 400) {
+      const code = (await r.json().catch(() => ({}))).code;
+      toast(RANGE_ERR[code] ?? RANGE_ERR.badPeriod, 'bad');
+      if (period !== 'today') choose('today');
+      return;
+    }
+    if (r?.status === 429 && changed) return void toast('Too many requests. Try again in a minute.', 'bad');
+    if (!r?.ok) {
+      if (changed) toast('No connection to the server. Try again.', 'bad');
+      return;
+    }
     stats = await r.json();
     overview();
   }
   setInterval(() => { if (!$('app').hidden) refreshStats(); }, 60_000);
 
   // ---- overview
-  /** The period's days and the days before, with the days from which each number was counted whole. */
-  function windowOf(p) {
-    const P = stats.periods[p];
-    const range = (a, b) => stats.days.filter((d) => d.day >= a && d.day <= b);
+  // The server's answer for the period (server/stats.mjs report): `cur` its totals up to yesterday, `today` apart (the
+  // live stream keeps it current), `prev` the period before, `chart` its buckets, `names` the different players.
+  const daysIn = (a, b) => Math.round((cal(b) - cal(a)) / 86400_000) + 1;
+  /** A day with its year when it isn't this year's. */
+  const dayY = (d, o = { day: 'numeric', month: 'short' }) => dayFmt(d, d.slice(0, 4) === stats?.now?.day?.slice(0, 4) ? o : { ...o, year: 'numeric' });
+  /** A range in words: "3 Mar", "3 – 9 Mar", "3 Mar – 2 Apr", with years when they aren't this year's. */
+  function rangeText(a, b) {
+    if (a === b) return dayY(a);
+    if (a.slice(0, 7) === b.slice(0, 7)) return `${dayFmt(a, { day: 'numeric' })} – ${dayY(b)}`;
+    return `${dayY(a)} – ${dayY(b)}`;
+  }
+  /** The days from which each number was counted whole. */
+  function basis() {
     const detail = stats.detailSince ? { day: stats.detailSince.slice(0, 10), time: stats.detailSince.slice(11, 16) } : null;
     return {
-      p, P, cur: range(P.from, P.to), prev: range(P.prevFrom, P.prevTo), detail,
+      detail,
       // Players, hours and visitors that a restart doesn't count again: whole from this day.
       full: detail ? (detail.time === '00:00' ? detail.day : nextDay(detail.day)) : '9999-12-31',
       // Games and minutes: whole from the first day with any number.
@@ -508,8 +614,18 @@
     };
   }
   const sinceText = (s) => `${dayName(s.day)}, ${s.time}`;
-  const sum = (list, k) => list.reduce((a, d) => a + (d[k] || 0), 0);
-  const most = (list, k) => list.reduce((a, d) => Math.max(a, d[k] || 0), 0);
+  const zeroHours = () => Object.fromEntries(Object.keys(METRICS).map((m) => [m, Array(24).fill(0)]));
+  /** Totals with today's added: sums, the hours bar by bar, and the most at once as the most. */
+  function merged(base, today) {
+    const out = { ...base, hours: zeroHours() };
+    for (const m of Object.keys(METRICS)) (base?.hours?.[m] ?? []).forEach((n, i) => (out.hours[m][i] += n));
+    for (const [k, v] of Object.entries(today ?? {})) {
+      if (k === 'hours') for (const m of Object.keys(METRICS)) (v?.[m] ?? []).forEach((n, i) => (out.hours[m][i] += n));
+      else if (k === 'peak_players') out[k] = Math.max(out[k] || 0, v || 0);
+      else if (typeof v === 'number') out[k] = (out[k] || 0) + v;
+    }
+    return out;
+  }
   /** Yesterday until now's time: its hours before this one, and the part of this hour that has passed. */
   function untilNow(row, m) {
     const { hour, time } = stats.now;
@@ -518,50 +634,56 @@
     for (let i = 0; i < hour; i++) n += h[i] || 0;
     return n + (h[hour] || 0) * (Number(time.slice(3, 5)) / 60);
   }
-  /** What the period is compared with, in words. */
-  const against = (p) => ({ today: `yesterday until ${stats.now.time}`, yesterday: 'the day before', d7: 'the 7 days before', d30: 'the 30 days before' })[p];
+  /** What the period is compared with, in words (null: all time, compared with nothing). */
+  const against = () => (stats.range.today ? `yesterday until ${stats.now.time}` : stats.range.prevFrom ? rangeText(stats.range.prevFrom, stats.range.prevTo) : null);
 
-  function values(w) {
-    const { p, P, cur, prev, full, base } = w;
-    const today = p === 'today';
+  function values() {
+    const R = stats.range;
+    const { full, base } = basis();
+    const cur = merged(stats.cur, stats.today);
+    const prev = stats.prev;
+    const today = R.today;
     // The period before, only when it was counted whole: for today, yesterday until now from its hours.
-    const before = (k, hours, from) => (today ? (P.prevFrom >= full ? untilNow(prev[0], hours) : null) : (P.prevFrom >= from ? sum(prev, k) : null));
+    const before = (k, hours, from) => (!prev ? null : today ? (R.prevFrom >= full ? untilNow(stats.yesterday, hours) : null) : (R.prevFrom >= from ? prev[k] || 0 : null));
+    const n = (k) => cur[k] || 0;
     return {
-      players: sum(cur, 'game_players'), visitors: sum(cur, 'game_visitors'), starts: sum(cur, 'starts'), minutes: sum(cur, 'minutes'),
-      peak: most(cur, 'peak_players'), alone: sum(cur, 'starts_alone'), together: sum(cur, 'starts_together'), names: P.names.cur,
-      signups: sum(cur, 'signups'), rated: sum(cur, 'fb_rated'), stars: sum(cur, 'fb_stars'), comments: sum(cur, 'fb_comments'),
+      cur, players: n('game_players'), visitors: n('game_visitors'), starts: n('starts'), minutes: n('minutes'),
+      peak: n('peak_players'), alone: n('starts_alone'), together: n('starts_together'), names: stats.names.cur,
+      signups: n('signups'), rated: n('fb_rated'), stars: n('fb_stars'), comments: n('fb_comments'),
       prev: {
         players: before('game_players', 'players', full),
         visitors: before('game_visitors', 'visitors', full),
         starts: before('starts', 'starts', base),
         minutes: before('minutes', 'minutes', base),
-        peak: today || P.prevFrom < base ? null : most(prev, 'peak_players'),
-        names: P.prevFrom >= base ? P.names.prev.all : null,
-        signups: today ? P.signupsPrev : sum(prev, 'signups'),
+        peak: !prev || today || R.prevFrom < base ? null : prev.peak_players || 0,
+        names: prev && R.prevFrom >= base && stats.names.prev ? stats.names.prev.all : null,
+        signups: !prev ? null : today ? stats.signupsPrev : prev.signups || 0,
       },
     };
   }
 
   function overview() {
-    if (!stats?.periods) return;
-    for (const b of document.querySelectorAll('#period button')) b.setAttribute('aria-pressed', String(b.dataset.period === period));
+    if (!stats?.range) return;
+    drawPicker();
     for (const b of document.querySelectorAll('#hours-metric button')) b.setAttribute('aria-pressed', String(b.dataset.metric === metric));
-    const w = windowOf(period);
-    $('period-title').textContent = PERIODS[period];
-    $('period-range').textContent = period === 'today' ? 'Since 00:00, Belgian time.' : period === 'yesterday' ? `${dayLong(w.P.from)}.` : `${dayShort(w.P.from)} – today.`;
-    $('period-compare').textContent = `Compared with ${against(period)}.`;
-    kpis(w);
-    hoursChart(w);
-    dayCharts(w);
-    splits(w);
-    if (w.detail) {
+    const R = stats.range;
+    const b = basis();
+    $('period-title').textContent = PERIODS[stats.period] ?? 'Custom range';
+    $('period-range').textContent = R.today ? 'Since 00:00, Belgian time.' : R.to === stats.now.day ? `${dayY(R.from)} – today.` : `${rangeText(R.from, R.to)}.`;
+    $('period-compare').textContent = against() ? `Compared with ${against()}.` : 'Nothing before it to compare with.';
+    const v = values();
+    kpis(v, b);
+    hoursChart(v, b);
+    dayCharts(b);
+    splits(v);
+    if (b.detail) {
       $('how-since').hidden = false;
-      $('how-since').textContent = `Players and hours are counted since ${sinceText(w.detail)}.`;
-      $('how-before').hidden = !(stats.since && stats.since < w.full);
-      $('how-before').textContent = `Visitors before ${dayLong(w.full)} can be counted more than once. Each restart of the server counted them again.`;
+      $('how-since').textContent = `Players and hours are counted since ${sinceText(b.detail)}.`;
+      $('how-before').hidden = !(stats.since && stats.since < b.full);
+      $('how-before').textContent = `Visitors before ${dayLong(b.full)} can be counted more than once. Each restart of the server counted them again.`;
     }
     $('how-secret').hidden = stats.restartProof !== false;
-    $('since').textContent = stats.since ? `Counting since ${dayName(stats.since)}.` : 'Counting has just started. The numbers fill up from today.';
+    $('since').textContent = stats.since ? `Counting since ${dayY(stats.since, { weekday: 'short', day: 'numeric', month: 'short' })}.` : 'Counting has just started. The numbers fill up from today.';
     drawPlaying();
   }
 
@@ -569,23 +691,33 @@
   function change(a, b, f = fmt, eps = 0.5) {
     if (b === null || b === undefined || !Number.isFinite(b)) return null;
     const d = a - b;
-    if (Math.abs(d) < eps) return { cls: 'same', text: '±0', title: `The same as ${against(period)}` };
-    return { cls: d > 0 ? 'up' : 'down', text: `${d > 0 ? '▲' : '▼'} ${f(Math.abs(d))}`, title: `${f(Math.abs(d))} ${d > 0 ? 'more' : 'less'} than ${against(period)}` };
+    if (Math.abs(d) < eps) return { cls: 'same', text: '±0', title: `The same as ${against()}` };
+    return { cls: d > 0 ? 'up' : 'down', text: `${d > 0 ? '▲' : '▼'} ${f(Math.abs(d))}`, title: `${f(Math.abs(d))} ${d > 0 ? 'more' : 'less'} than ${against()}` };
   }
 
-  function kpis(w) {
-    const v = values(w);
-    const { cur, detail, full } = w;
-    const n = cur.length;
+  /** The days of the period on which players and hours were counted. */
+  function playerDaysOf(detail) {
+    const R = stats.range;
+    if (!detail || R.to < detail.day) return 0;
+    return daysIn(R.from > detail.day ? R.from : detail.day, R.to);
+  }
+
+  function kpis(v, { detail, full }) {
+    const R = stats.range;
+    const n = R.days;
     const multi = n > 1;
     const perDay = (x, days) => (days ? `${(x / days).toFixed(x / days < 10 ? 1 : 0)} a day on average.` : '');
-    const playerDays = detail ? cur.filter((d) => d.day >= detail.day).length : 0;
-    const partial = cur[0].day < full; // the period starts before players were counted whole
-    const inflated = cur.some((d) => d.day < full && d.game_visitors); // days whose restarts counted visitors again
+    const playerDays = playerDaysOf(detail);
+    const partial = R.from < full; // the period starts before players were counted whole
+    const inflated = partial && !!stats.since && stats.since < full && v.visitors > 0; // days whose restarts counted visitors again
     const noSecret = stats.restartProof === false ? 'No STATS_SECRET yet: restarts can count some twice.' : '';
     const games = v.alone + v.together;
     const avgNow = v.starts ? v.minutes / v.starts : null;
     const avgBefore = v.prev.starts && v.prev.minutes !== null ? v.prev.minutes / v.prev.starts : null;
+    const nm = v.names;
+    const namesNote = !nm
+      ? [`Counted from ${dayY(stats.namesFrom)}.`, 'Older days need STATS_SECRET.']
+      : [`${fmt(nm.together)} together · ${fmt(nm.alone)} alone`, nm.approx ? 'Estimated from anonymous daily counts.' : '', R.from < stats.namesFrom ? `Counted from ${dayY(stats.namesFrom)}.` : ''];
     const tiles = [
       {
         lead: true, value: playerDays ? fmt(v.players) : '–', label: multi ? 'Players (once a day each)' : 'Players',
@@ -593,15 +725,15 @@
       },
       {
         value: fmt(v.visitors), label: multi ? 'Visitors (once a day each)' : 'Visitors', delta: change(v.visitors, v.prev.visitors),
-        note: [multi ? perDay(v.visitors, n) : '', inflated ? `Before ${dayShort(full)}, restarts counted some twice.` : '', noSecret],
+        note: [multi ? perDay(v.visitors, n) : '', inflated ? `Before ${dayY(full)}, restarts counted some twice.` : '', noSecret],
       },
-      { value: fmt(v.names.all), label: 'Different players (by name)', delta: change(v.names.all, v.prev.names), note: `${fmt(v.names.together)} together · ${fmt(v.names.alone)} alone` },
+      { value: nm ? `${nm.approx ? '≈ ' : ''}${fmt(nm.all)}` : '–', label: 'Different players (by name)', delta: nm ? change(nm.all, v.prev.names) : null, note: namesNote },
       { value: fmt(v.peak), label: 'Most players at once', delta: change(v.peak, v.prev.peak) },
       { value: fmt(v.starts), label: 'Games started', delta: change(v.starts, v.prev.starts), note: multi ? perDay(v.starts, n) : '' },
       { value: dur(v.minutes), label: 'Time played', delta: change(v.minutes, v.prev.minutes, dur) },
       { value: avgNow === null ? '–' : avgDur(avgNow), label: 'Average per game', delta: avgNow === null ? null : change(avgNow, avgBefore, avgDur, 0.05) },
       { value: games ? `${Math.round((100 * v.alone) / games)}%` : '–', label: 'Games alone', note: games ? `${fmt(v.alone)} alone · ${fmt(v.together)} together` : '' },
-      { wide: true, value: fmt(v.signups), label: 'Interest sign-ups', delta: change(v.signups, v.prev.signups), note: `${fmt(stats.interest)} in all.` },
+      { wide: true, value: fmt(v.signups), label: 'Interest sign-ups', delta: change(v.signups, v.prev.signups), note: `${fmt(stats.interest)} in the list now.` },
       {
         wide: true, value: v.rated ? `${(v.stars / v.rated).toFixed(1)} ★` : '–', label: 'Feedback rating',
         note: `${count(v.rated, 'rating')} · ${count(v.comments, 'comment')}`,
@@ -623,11 +755,11 @@
   }
 
   /** When people play: 24 bars, the hours of the period's days added up (only days that have hours). */
-  function hoursChart(w) {
-    const { p, cur, detail, full } = w;
+  function hoursChart(v, { detail, full }) {
+    const R = stats.range;
     const box = $('hours');
-    const counted = detail ? cur.filter((d) => d.day >= detail.day) : [];
-    if (!counted.length) {
+    const counted = playerDaysOf(detail);
+    if (!counted) {
       $('hours-sub').replaceChildren();
       const msg = el('p', 'empty-chart');
       msg.append(el('span', '', 'No hours for this period.'), el('span', '', detail ? `Hours are counted since ${sinceText(detail)}.` : 'Hours are counted from the next start of the server.'));
@@ -635,14 +767,13 @@
       return;
     }
     const keys = Object.keys(METRICS);
-    const sums = Object.fromEntries(keys.map((m) => [m, Array(24).fill(0)]));
-    for (const d of counted) for (const m of keys) (d.hours?.[m] ?? []).forEach((n, i) => (sums[m][i] += n));
-    const today = p === 'today';
+    const sums = v.cur.hours;
+    const today = R.today;
     const nowHour = today ? stats.now.hour : 23;
     const lines = ['Belgian time.'];
     if (today) lines.push(`Until ${stats.now.time}.`);
-    else if (counted.length > 1) lines.push(`${counted.length} days added up.`);
-    if (cur[0].day < full) lines.push(`Hours are counted since ${sinceText(detail)}.`);
+    else if (counted > 1) lines.push(`${fmt(counted)} days added up.`);
+    if (R.from < full) lines.push(`Hours are counted since ${sinceText(detail)}.`);
     $('hours-sub').replaceChildren(...lines.map((t) => el('span', '', t)));
     const range = (i) => `${hh(i)}:00–${hh((i + 1) % 24)}:00`;
     box.replaceChildren();
@@ -656,19 +787,34 @@
     box.append(table(['Hour', ...keys.map((m) => METRICS[m][0])], sums.players.map((_, i) => [range(i), ...keys.map((m) => fmt(sums[m][i]))]).filter((_, i) => i <= nowHour)));
   }
 
-  /** The last 30 days as bars, the period's days lit: players with visitors behind them, games, minutes, the interest page. */
-  function dayCharts(w) {
-    const month = stats.days.slice(-30);
-    const { P, detail } = w;
-    const off = (i) => month[i].day < P.from || month[i].day > P.to;
-    const counted = (d) => !!detail && d.day >= detail.day;
-    const dayTip = (i) => {
-      const d = month[i];
-      return [dayName(d.day), [
-        [counted(d) ? count(d.game_players, 'player') : 'Players not counted yet', false],
-        [count(d.game_visitors, 'visitor'), false],
-        [count(d.starts, 'game'), false],
-        [`${dur(d.minutes || 0)} played`, false],
+  /**
+   * The period as bars (per day, per week or per month, as the server chose for its length; a short period inside
+   * its last 30 days, its own days lit): players with visitors behind them, games, minutes, the interest page.
+   */
+  function dayCharts({ detail }) {
+    const R = stats.range;
+    const C = stats.chart;
+    const list = C.buckets.map((b) => ({ ...b }));
+    if (stats.today && list.length) {
+      const last = list[list.length - 1];
+      for (const k of ['game_visitors', 'game_players', 'starts', 'minutes', 'interest_visitors']) last[k] = (last[k] || 0) + (stats.today[k] || 0);
+    }
+    const unit = { day: 'day', week: 'week', month: 'month' }[C.by] ?? 'day';
+    $('per-title').textContent = `Per ${unit}`;
+    $('per-range').textContent = rangeText(C.from, C.to);
+    const name = (b) => (C.by === 'month' ? dayFmt(b.key, { month: 'long', year: 'numeric' }) + (b.from !== b.key || b.to < nextMonthEnd(b.key) ? ` (${rangeText(b.from, b.to)})` : '')
+      : C.by === 'week' ? `Week of ${dayY(b.key)}${b.from !== b.key || daysIn(b.from, b.to) < 7 ? ` (${rangeText(b.from, b.to)})` : ''}` : dayName(b.from));
+    const short = (b) => (C.by === 'month' ? dayFmt(b.key, b.key.slice(5, 7) === '01' ? { month: 'short', year: '2-digit' } : { month: 'short' }) : dayShort(b.from));
+    const off = (i) => list[i].to < R.from || list[i].from > R.to;
+    const counted = (b) => !!detail && b.to >= detail.day;
+    const span = C.by === 'day' ? `in ${list.length} days` : 'in this period';
+    const tipOf = (i) => {
+      const b = list[i];
+      return [name(b), [
+        [counted(b) ? count(b.game_players, 'player') : 'Players not counted yet', false],
+        [count(b.game_visitors, 'visitor'), false],
+        [count(b.starts, 'game'), false],
+        [`${dur(b.minutes || 0)} played`, false],
       ]];
     };
     const charts = [
@@ -677,11 +823,11 @@
         series: [{ key: 'game_visitors', cls: 'back' }, { key: 'game_players', cls: 'front', width: 0.5, only: counted }],
         columns: ['Visitors', 'Players'],
       },
-      { title: 'Games started', series: [{ key: 'starts' }], total: (t) => `${count(t, 'game')} in 30 days.`, columns: ['Games'] },
-      { title: 'Minutes played', series: [{ key: 'minutes' }], total: (t) => `${dur(t)} in 30 days.`, columns: ['Minutes'] },
+      { title: 'Games started', series: [{ key: 'starts' }], total: (t) => `${count(t, 'game')} ${span}.`, columns: ['Games'] },
+      { title: 'Minutes played', series: [{ key: 'minutes' }], total: (t) => `${dur(t)} ${span}.`, columns: ['Minutes'] },
       {
-        title: 'Interest page visitors', series: [{ key: 'interest_visitors' }], total: (t) => `${count(t, 'visitor')} in 30 days.`, columns: ['Visitors'],
-        tip: (i) => [dayName(month[i].day), [[count(month[i].interest_visitors, 'visitor'), true]]],
+        title: 'Interest page visitors', series: [{ key: 'interest_visitors' }], total: (t) => `${count(t, 'visitor')} ${span}.`, columns: ['Visitors'],
+        tip: (i) => [name(list[i]), [[count(list[i].interest_visitors, 'visitor'), true]]],
       },
     ];
     const boxes = charts.map((c) => {
@@ -696,21 +842,27 @@
         }
         box.append(legend);
       } else {
-        box.append(el('div', 'total', c.total(sum(month, c.series[0].key))));
+        box.append(el('div', 'total', c.total(list.reduce((a, b) => a + (b[c.series[0].key] || 0), 0))));
       }
       return box;
     });
     $('charts').replaceChildren(...boxes);
+    // A label on the last bar and every so many back from it: every 7th day, or about 7 labels in all.
+    const step = C.by === 'day' && list.length <= 31 ? 7 : Math.max(1, Math.ceil(list.length / 7));
     charts.forEach((c, k) => {
-      const series = c.series.map((s) => ({ ...s, values: month.map((d) => (s.only && !s.only(d) ? null : d[s.key] || 0)) }));
+      const series = c.series.map((s) => ({ ...s, values: list.map((b) => (s.only && !s.only(b) ? null : b[s.key] || 0)) }));
       bars(boxes[k], {
-        n: month.length, series, dim: off, tip: c.tip ?? dayTip, aria: `${c.title} per day, last 30 days`,
-        // The last day (today), and every seventh day back from it.
-        label: (i) => ((month.length - 1 - i) % 7 === 0 ? dayShort(month[i].day) : null),
+        n: list.length, series, dim: C.by === 'day' ? off : null, tip: c.tip ?? tipOf, aria: `${c.title} per ${unit}, ${rangeText(C.from, C.to)}`,
+        label: (i) => ((list.length - 1 - i) % step === 0 ? short(list[i]) : null),
       });
-      boxes[k].append(table(['Day', ...c.columns], [...month].reverse().map((d) => [dayName(d.day), ...c.series.map((s) => (s.only && !s.only(d) ? '–' : fmt(d[s.key] || 0)))])));
+      boxes[k].append(table([unit[0].toUpperCase() + unit.slice(1), ...c.columns], [...list].reverse().map((b) => [name(b), ...c.series.map((s) => (s.only && !s.only(b) ? '–' : fmt(b[s.key] || 0)))])));
     });
   }
+  /** The last day of the month that starts on `first`. */
+  const nextMonthEnd = (first) => {
+    const [y, m] = first.split('-').map(Number);
+    return new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
+  };
 
   /** The numbers behind a chart, folded away. */
   function table(head, rows) {
@@ -787,9 +939,9 @@
   }
 
   /** How people play: the period's games by controls, mode, alone or together and language. */
-  function splits(w) {
-    const { cur } = w;
-    $('splits-period').textContent = `(${PERIODS[period].toLowerCase()})`;
+  function splits({ cur }) {
+    $('splits-period').textContent = `(${stats.period === 'custom' ? rangeText(stats.range.from, stats.range.to) : PERIODS[stats.period].toLowerCase()})`;
+    const sum = (_, k) => cur[k] || 0;
     const groups = [
       ['Controls', [['Keyboard and mouse', 'starts_kbm'], ['Controller', 'starts_pad'], ['Touch', 'starts_touch']]],
       ['Mode', [['Explore', 'starts_explore'], ['Paintball', 'starts_paintball'], ['Action', 'starts_action']]],

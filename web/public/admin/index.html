@@ -96,11 +96,44 @@
         <h1 id="page-title">Overview</h1>
         <p class="muted" id="page-sub"></p>
       </div>
-      <div class="seg period" id="period" role="group" aria-label="Period">
-        <button type="button" data-period="today" aria-pressed="true">Today</button>
-        <button type="button" data-period="yesterday" aria-pressed="false">Yesterday</button>
-        <button type="button" data-period="d7" aria-pressed="false">7 days</button>
-        <button type="button" data-period="d30" aria-pressed="false">30 days</button>
+      <!-- The period: three at hand, and under "More" every preset and a range of your own (admin.js drawPicker). -->
+      <div class="period-pick" id="period">
+        <div class="seg period" role="group" aria-label="Period">
+          <button type="button" data-period="today" aria-pressed="true">Today</button>
+          <button type="button" data-period="d7" aria-pressed="false">7 days</button>
+          <button type="button" data-period="d30" aria-pressed="false">30 days</button>
+          <button type="button" id="period-more" aria-pressed="false" aria-expanded="false" aria-controls="period-menu"><span id="period-more-label">More</span> <span aria-hidden="true">▾</span></button>
+        </div>
+        <div class="period-menu panel" id="period-menu" role="group" aria-label="More periods" hidden>
+          <div class="pm-presets">
+            <button type="button" data-period="today" aria-pressed="false">Today</button>
+            <button type="button" data-period="yesterday" aria-pressed="false">Yesterday</button>
+            <button type="button" data-period="d7" aria-pressed="false">Last 7 days</button>
+            <button type="button" data-period="d14" aria-pressed="false">Last 14 days</button>
+            <button type="button" data-period="d30" aria-pressed="false">Last 30 days</button>
+            <button type="button" data-period="month" aria-pressed="false">This month</button>
+            <button type="button" data-period="lastMonth" aria-pressed="false">Last month</button>
+            <button type="button" data-period="quarter" aria-pressed="false">This quarter</button>
+            <button type="button" data-period="lastQuarter" aria-pressed="false">Last quarter</button>
+            <button type="button" data-period="year" aria-pressed="false">This year</button>
+            <button type="button" data-period="all" aria-pressed="false">All time</button>
+          </div>
+          <form class="pm-custom" id="period-custom" novalidate>
+            <b>Custom range</b>
+            <div class="pm-dates">
+              <div>
+                <label class="field" for="pc-from">From</label>
+                <input type="date" id="pc-from" min="2000-01-01" aria-describedby="pc-err">
+              </div>
+              <div>
+                <label class="field" for="pc-to">To</label>
+                <input type="date" id="pc-to" min="2000-01-01" aria-describedby="pc-err">
+              </div>
+            </div>
+            <p class="field-err" id="pc-err" role="alert" hidden></p>
+            <button class="btn sm" type="submit">Show range</button>
+          </form>
+        </div>
       </div>
     </header>
 
@@ -153,7 +186,7 @@
         <div id="hours"></div>
       </div>
 
-      <h2 class="sub">Per day <span class="muted small">last 30 days</span></h2>
+      <h2 class="sub"><span id="per-title">Per day</span> <span class="muted small" id="per-range"></span></h2>
       <div class="charts" id="charts"></div>
       <h2 class="sub">How people play <span class="muted small" id="splits-period"></span></h2>
       <div class="splits" id="splits"></div>
@@ -172,6 +205,9 @@
           <li><b>Most at once</b> is the highest number playing at the same moment. The server checks every second.</li>
           <li><b>Not counted:</b> your own visits and games as admin. Browsers that ask not to be tracked. Bots and link previews. Pages loaded ahead of time.</li>
           <li><b>Today</b> starts at 00:00 Belgian time. It is compared with yesterday until the same time.</li>
+          <li><b>Other periods</b> are compared with the period just before. This month, this quarter and this year are compared with the one before until the same day.</li>
+          <li><b>Kept without a time limit:</b> the totals per day. They hold nothing about a person.</li>
+          <li><b>Different players</b> over the last 90 days are counted exactly. Further back, the count is an estimate from an anonymous count per day that keeps no names (≈).</li>
           <li id="how-secret" hidden><b>The server has no STATS_SECRET yet.</b> Until it has one, a restart can count a visitor again.</li>
           <li id="how-since" hidden></li>
           <li id="how-before" hidden></li>
