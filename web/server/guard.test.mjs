@@ -64,7 +64,7 @@ function setup() {
     told.set(name, got);
     return {
       readyState: 1, OPEN: 1, bufferedAmount: 0, send: (d) => got.push(JSON.parse(d)), close() {}, terminate() {},
-      on: (ev, fn) => ev === 'close' && closers.set(name, fn),
+      on: (ev, fn) => ev === 'close' && closers.set(name, [...(closers.get(name) ?? []), fn]), // every listener (linkQuality's too)
     };
   };
   game.wss.handleUpgrade = (req, sock, head, done) => done(socket(req.headers.cookie));
@@ -72,7 +72,7 @@ function setup() {
     sessions.set(name, { username: name, role: 'guest', key: `k-${name}` });
     game.upgrade({ url: '/ws?v=2', headers: { origin: 'http://local.test', host: 'local.test', cookie: name }, socket: {} }, { write() {}, destroy() {} }, Buffer.alloc(0));
   };
-  return { game, join, told, close: (name) => closers.get(name)() };
+  return { game, join, told, close: (name) => closers.get(name).forEach((fn) => fn()) };
 }
 
 test("a game's tick that throws: logged, and the snapshot still goes out to everyone", () => {

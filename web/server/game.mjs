@@ -75,7 +75,7 @@ import { FlagGuards } from './flagGuards.mjs';
 import { TeamStarts } from './teamStarts.mjs';
 import { truckSpec } from '../shared/assaultFields.mjs';
 import { monitor } from './monitor.mjs';
-import { guard, safely } from './guard.mjs';
+import { fault, guard, safely } from './guard.mjs';
 import { metrics } from './metrics.mjs';
 import { links } from './linkQuality.mjs';
 import { words } from './words.mjs';
@@ -718,18 +718,29 @@ export class Game {
     player.movedAt = now;
     player.budget = player.vbudget = 0.5;
     this.players.set(name, player);
-    links.add(ws, name); // its round trip, by WebSocket pings (server/linkQuality.mjs)
-    this.roles.set(name, session.role);
-    this.hub?.joined(name, this, session); // one place at a time: a connection in the open world or another room ends
-    this.auth.log('mp_join', req, { username: name, ...(this.room ? { detail: `room ${this.room.id}` } : {}) });
+    // Their leave is wired the moment they are in: a join that fails from here on (below) never leaves a player in the
+    // list for good, a figure on every page and a place taken until the server restarts.
+    safely('join.links', () => links.add(ws, name)); // its round trip, by WebSocket pings (server/linkQuality.mjs)
+    ws.on('close', () => this.left(name, player));
+    player.leaveWired = true; // (joined: not twice)
+    try {
+      this.roles.set(name, session.role);
+      this.hub?.joined(name, this, session); // one place at a time: a connection in the open world or another room ends
+      this.auth.log('mp_join', req, { username: name, ...(this.room ? { detail: `room ${this.room.id}` } : {}) });
 
-    this.send(ws, this.welcome(player, name, color, now));
-    this.send(ws, { t: 'weapons', list: [...player.weapons] }); // the guns the server hands them (shared/loadout.mjs)
-    if (back?.alive && player.hp < HEALTH) this.send(ws, { t: 'hurt', hp: player.hp, by: '' }); // back from a fight: its health
-    this.broadcast({ t: 'join', name, color }, name);
-    this.host?.joined(name, player);
-    this.modes.join(name);
-    this.joined(ws, name, player);
+      this.send(ws, this.welcome(player, name, color, now));
+      this.send(ws, { t: 'weapons', list: [...player.weapons] }); // the guns the server hands them (shared/loadout.mjs)
+      if (back?.alive && player.hp < HEALTH) this.send(ws, { t: 'hurt', hp: player.hp, by: '' }); // back from a fight: its health
+      this.broadcast({ t: 'join', name, color }, name);
+      this.host?.joined(name, player);
+      this.modes.join(name);
+      this.joined(ws, name, player);
+    } catch (e) {
+      // Logged (server/guard.mjs), taken out again as on a close, and the connection ended: the page connects again.
+      fault('join', e, { username: name });
+      this.left(name, player);
+      ws.terminate();
+    }
   }
 
   /** What a page gets on joining: the world as it is now, as this player may see it. */
@@ -782,7 +793,7 @@ export class Game {
     this.goals?.joined(name, player.role);
 
     ws.on('message', (raw) => this.receive(name, player, raw));
-    ws.on('close', () => this.left(name, player));
+    if (!player.leaveWired) ws.on('close', () => this.left(name, player)); // join wires it as soon as they are in
   }
 
   /**
