@@ -152,11 +152,13 @@ export const FLAG_BIKES = Object.fromEntries(Object.values(FIELDS).flatMap((f) =
 
 /**
  * A field's edge (a Bounds): the band round the compact field's street, its round ends round each base, every point kept
- * 2 m inside the map's edge; the village field plays on the whole map (`edges`: { map }).
+ * 2 m inside the built-up area's edge (the map without its bays, as before they opened); the village field plays on the
+ * whole map, its bays too (`edges`: { map, built }).
  */
 export function fieldEdge(field, edges) {
   const e = field.edge;
   if (!e) return edges.map;
+  const built = edges.built ?? edges.map;
   const [ax, az] = e.from;
   const [bx, bz] = e.to;
   const len = Math.hypot(bx - ax, bz - az);
@@ -168,7 +170,7 @@ export function fieldEdge(field, edges) {
       const t = from + (k / 12) * Math.PI;
       const dx = Math.cos(t) * ux - Math.sin(t) * uz, dz = Math.cos(t) * uz + Math.sin(t) * ux;
       let r = e.half;
-      while (r > 5 && edges.map.depth(cx + dx * r, cz + dz * r) < 2) r -= 1;
+      while (r > 5 && built.depth(cx + dx * r, cz + dz * r) < 2) r -= 1;
       ring.push([Math.round((cx + dx * r) * 100) / 100, Math.round((cz + dz * r) * 100) / 100]);
     }
   }

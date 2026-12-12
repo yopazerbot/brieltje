@@ -7,7 +7,7 @@ Yoshi (1 Nov 2026): nobody should roam the empty fields for ever. So the game ha
 round the built-up area, and a ceiling above it (web/shared/bounds.mjs; the game stops you at it,
 the server puts a position outside back in).
 
-`map`, the outline for normal play, is the union of
+`built`, the built-up area (the outline for normal play until 12 Dec 2026), is the union of
 - a band of STREET metres either side of every road's centre line (web/src/data/streets.json `graph`,
   and the street models' lines in data/molenhoek*.json and data/kapellenhoek.json),
 - BUILDING metres round every building: Yoshi's house with its plot and the bungalow
@@ -33,6 +33,14 @@ house and its plot, BUNGALOW metres round the bungalow, and LANE metres either s
 along the roads between the two (the shortest along the graph). The house's outside spawns, the
 coins' outside spots (modes.mjs OUTSIDE), the two home cars and the two portals must be inside it,
 PARTY_INSIDE metres from the edge.
+
+`map`, the outline for normal play, on foot, in a car, on a bike or a horse and in the air alike, is `built`
+with the bays between its arms filled (Yoshi, 12 Dec 2026: "I only want an invisible wall around the outsides of
+the map, not blocking flying from one part to another part", and "also on foot, by car, bike or horse, I want
+this to be the same"): a closing of `built` (out BAYS metres and back), which keeps every outward bend of `built`
+where it is and spans each inward bend narrower than 2 x BAYS with a smooth arc, so it never reaches past the
+convex hull and never past `built` where `built` bulges out. Holes are filled; it always holds `built` whole. The
+bays are farmland on the relief (web/shared/terrain.json covers them; world/farLand.ts paints them).
 
 `ceiling`: how high you can fly, in metres above the ground under you (the relief, not a roof).
 
@@ -66,6 +74,7 @@ SMOOTH = 12     # m: the radius the corners are rounded to
 SIMPLIFY = 3    # m: the most the simplified outline is off the smooth one
 INSIDE = 15     # m: every portal and spawn at least this far from the edge
 CEILING = 120   # m above the ground under you
+BAYS = 500      # m: the map spans every bay of the built-up area narrower than twice this
 GROUND_AROUND = 25  # m round the football ground's plot
 
 HOME = 22       # m round Yoshi's house and plot during a game
@@ -268,7 +277,8 @@ def main():
     # garden round a building on the area's edge). `shapes` stays for the check picture and the party outline's lane.
     big = outline([area], area, home, whole)
     if OUT.exists() and "--fresh" not in sys.argv:
-        big = keep_edge(Polygon(read(OUT)["map"]), big)
+        old_out = read(OUT)
+        big = keep_edge(Polygon(old_out.get("built", old_out["map"])), big)
     check(big, named, INSIDE, "map")
     # Every building with a garden round it: its corners AROUND in (less what simplifying may take).
     corners = [("building", x, z, True) for b in footprints for x, z in b.exterior.coords]
@@ -294,32 +304,52 @@ def main():
     if not big.contains(party):
         raise SystemExit("party: not inside the map")
 
+    full = bays_filled(big)
+
     out = {
         "_source": "tools/bounds.py: the streets, buildings and places of web/src/data and web/shared, grown, joined and rounded",
         "ceiling": CEILING,
-        "map": ring_out(big),
+        "map": ring_out(full),
+        "built": ring_out(big),
         "party": ring_out(party),
     }
     OUT.write_text(json.dumps(out, separators=(",", ":")) + "\n", encoding="utf-8", newline="\n")
     nearest = min(big.exterior.distance(Point(x, z)) for _n, x, z, s in named if s)
-    print(f"map: {len(out['map'])} points, {big.area / 1e6:.2f} km2, {big.length / 1000:.1f} km round, "
+    print(f"built: {len(out['built'])} points, {big.area / 1e6:.2f} km2, {big.length / 1000:.1f} km round, "
           f"x {big.bounds[0]:.0f}..{big.bounds[2]:.0f}, z {big.bounds[1]:.0f}..{big.bounds[3]:.0f}; nearest portal or spawn {nearest:.1f} m from the edge")
     print(f"party: {len(out['party'])} points, {party.area / 1e4:.2f} ha, x {party.bounds[0]:.0f}..{party.bounds[2]:.0f}, z {party.bounds[1]:.0f}..{party.bounds[3]:.0f}")
+    print(f"map: {len(out['map'])} points, {full.area / 1e6:.2f} km2 ({(full.area - big.area) / 1e4:.0f} ha of bays), "
+          f"x {full.bounds[0]:.0f}..{full.bounds[2]:.0f}, z {full.bounds[1]:.0f}..{full.bounds[3]:.0f}")
     print(f"-> {OUT} ({OUT.stat().st_size} bytes)")
-    debug(big, party, lines, footprints, named, Polygon(village["area"]))
+    debug(big, party, full, lines, footprints, named, Polygon(village["area"]))
 
 
-def debug(big, party, lines, footprints, named, area):
-    """The world area, roads, buildings, the two outlines and the places, 2 m a pixel; and round the two houses, 4 pixels a metre."""
-    picture(big, party, lines, footprints, named, area, area.bounds, 0.5, DEBUG)
-    picture(big, party, lines, footprints, named, area, party.buffer(25).bounds, 4, DEBUG.with_name("bounds_party.png"))
+def bays_filled(big):
+    """The map: `big` closed by BAYS (the bays spanned), holes filled, simplified, and never inside `big` anywhere."""
+    u = big.buffer(BAYS, 64).buffer(-BAYS, 64).union(big)
+    u = Polygon(biggest_with(u, big.representative_point()).exterior)
+    u = Polygon(u.simplify(SIMPLIFY, preserve_topology=True).exterior).union(big)  # simplifying may cut a corner of `big`
+    u = orient(Polygon(biggest_with(u, big.representative_point()).exterior), 1.0)
+    # Rounded to the centimetre as written, the built-up area's own points lie on the map's edge: allow that much.
+    if not u.buffer(0.02).contains(big):
+        raise SystemExit("map: does not hold the built-up area")
+    if u.difference(big.convex_hull.buffer(SIMPLIFY)).area > 1:
+        raise SystemExit("map: reaches past the built-up area's convex hull")
+    return u
 
 
-def picture(big, party, lines, footprints, named, area, frame, s, path):
+def debug(big, party, full, lines, footprints, named, area):
+    """The world area, roads, buildings, the three outlines and the places, 2 m a pixel; and round the two houses, 4 pixels a metre."""
+    picture(big, party, full, lines, footprints, named, area, full.bounds, 0.5, DEBUG)
+    picture(big, party, full, lines, footprints, named, area, party.buffer(25).bounds, 4, DEBUG.with_name("bounds_party.png"))
+
+
+def picture(big, party, full, lines, footprints, named, area, frame, s, path):
     x0, z0, x1, z1 = frame
     img = Image.new("RGB", (int((x1 - x0) * s) + 1, int((z1 - z0) * s) + 1), (32, 36, 30))
     d = ImageDraw.Draw(img)
     px = lambda x, z: ((x - x0) * s, (z - z0) * s)
+    d.polygon([px(*c) for c in full.exterior.coords], fill=(44, 50, 66))
     d.polygon([px(*c) for c in area.exterior.coords], fill=(60, 70, 52))
     d.polygon([px(*c) for c in big.exterior.coords], fill=(92, 112, 78))
     d.polygon([px(*c) for c in party.exterior.coords], fill=(120, 140, 96))
@@ -328,6 +358,7 @@ def picture(big, party, lines, footprints, named, area, frame, s, path):
     for b in footprints:
         if b.geom_type == "Polygon":
             d.polygon([px(*c) for c in b.exterior.coords], fill=(190, 120, 90))
+    d.line([px(*c) for c in full.exterior.coords], fill=(150, 170, 255), width=2)
     d.line([px(*c) for c in big.exterior.coords], fill=(255, 220, 0), width=2)
     d.line([px(*c) for c in party.exterior.coords], fill=(0, 220, 255), width=2)
     for _n, x, z, strict in named:

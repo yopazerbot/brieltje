@@ -1,6 +1,7 @@
-// The edge of the game (tools/bounds.py writes bounds.json): an outline round the built-up area
-// that nobody walks, rides, drives or flies past, a smaller one round the two houses while a game
-// in the house runs, and a ceiling for flying. Shared by the browser (src/world/collision.ts stops
+// The edge of the game (tools/bounds.py writes bounds.json): an outline round the built-up area with
+// the bays between its arms filled (Yoshi, 12 Dec 2026), that nobody walks, rides, drives or flies
+// past, the built-up area itself, a smaller one round the two houses while a game in the house runs,
+// and a ceiling for flying. Shared by the browser (src/world/collision.ts stops
 // you at it) and the server (server/game.mjs puts a position outside back in). Plain functions, no
 // three.js. Points are the model's (x, z).
 //
@@ -219,7 +220,12 @@ function segmentDistance(x, z, ax, az, bx, bz) {
   return { x: px, z: pz, d: Math.hypot(x - px, z - pz) };
 }
 
-/** Both outlines and the ceiling, from bounds.json. */
+/**
+ * The outlines and the ceiling, from bounds.json. `map`: the edge of the game, round the bays too; `built`: the
+ * built-up area inside it (the map without its bays, the map itself when the data has none), for what keeps to the
+ * streets and houses (the teams game's random starts).
+ */
 export function loadBounds(data) {
-  return { map: makeBounds(data.map), party: makeBounds(data.party), ceiling: data.ceiling };
+  const map = makeBounds(data.map);
+  return { map, built: data.built ? makeBounds(data.built) : map, party: makeBounds(data.party), ceiling: data.ceiling };
 }

@@ -1,10 +1,12 @@
 export interface BoundsData {
   /** Metres above the ground under you: the highest you can fly */
   ceiling: number;
-  /** The outline for normal play, model [x, z] */
+  /** The outline for normal play, model [x, z]: the built-up area with the bays between its arms filled */
   map: number[][];
   /** The outline while a game in the house runs */
   party: number[][];
+  /** The built-up area: the map without the bays between its arms */
+  built?: number[][];
 }
 
 export interface EdgePoint {
@@ -37,4 +39,4 @@ export interface Bounds {
 }
 
 export function makeBounds(ring: number[][]): Bounds;
-export function loadBounds(data: BoundsData): { map: Bounds; party: Bounds; ceiling: number };
+export function loadBounds(data: BoundsData): { map: Bounds; built: Bounds; party: Bounds; ceiling: number };

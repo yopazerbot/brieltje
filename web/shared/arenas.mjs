@@ -55,24 +55,26 @@ export function portalOf(a) {
 }
 
 /**
- * Its edge (a Bounds): the party area's at home, else the circle, kept inside the map's edge (`edges`: { map, party });
- * with `also`, the circle and that ring together as one outline (each corner of it kept inside the map's edge too).
+ * Its edge (a Bounds): the party area's at home, else the circle, kept inside the built-up area's edge (`edges`:
+ * { map, built, party }; the map without the bays between its arms, so a place plays where it did before the bays
+ * opened, 12 Dec 2026); with `also`, the circle and that ring together as one outline (each corner of it kept inside too).
  */
 export function arenaEdge(a, edges) {
   if (!a.center) return edges.party;
+  const built = edges.built ?? edges.map;
   const [cx, cz] = a.center;
   const ring = [];
   for (let k = 0; k < 40; k++) {
     const t = (k / 40) * Math.PI * 2;
     let r = a.radius;
-    while (r > 5 && edges.map.depth(cx + Math.sin(t) * r, cz + Math.cos(t) * r) < 2) r -= 1;
+    while (r > 5 && built.depth(cx + Math.sin(t) * r, cz + Math.cos(t) * r) < 2) r -= 1;
     ring.push([Math.round((cx + Math.sin(t) * r) * 100) / 100, Math.round((cz + Math.cos(t) * r) * 100) / 100]);
   }
   if (!a.also) return makeBounds(ring);
   const also = a.also.map(([x, z]) => {
     const d = Math.hypot(x - cx, z - cz);
     let s = 0;
-    while (s < d - 5 && edges.map.depth(x + ((cx - x) * s) / d, z + ((cz - z) * s) / d) < 2) s += 1;
+    while (s < d - 5 && built.depth(x + ((cx - x) * s) / d, z + ((cz - z) * s) / d) < 2) s += 1;
     return [Math.round((x + ((cx - x) * s) / d) * 100) / 100, Math.round((z + ((cz - z) * s) / d) * 100) / 100];
   });
   return makeBounds(joinRings(ring, also));
