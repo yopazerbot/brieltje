@@ -31,7 +31,7 @@ const en = {
   'tactics.call': '{name} calls you',
   'tactics.prepare': 'Reload and prepare · {n} rewards on the map',
   // ---- The page, the HUD's fixed parts
-  'page.title': 'Brieltje: Smetlede and Briel in 3D',
+  'page.title': 'Brieltje: Smetlede in 3D',
   // The small mark beside the wordmark, on the start screen and while playing
   'brand.beta': 'Beta',
   'hud.menu': 'Menu',
@@ -75,7 +75,7 @@ const en = {
 
   // ---- Start screen
   // The start screen's welcome, under the wordmark
-  'start.intro': 'Welcome to Smetlede and Briel.',
+  'start.intro': 'Welcome to Smetlede.',
   // The sign-up link under the start buttons (brieltje.be/interested): three short lines
   // The start screen's button to the game night's sign-up page (Yoshi, 8 Dec 2026), with its date and place.
   'start.invite': 'Brieltje game night: sign up!',
@@ -1671,7 +1671,7 @@ const nl = {
   'tactics.call': '{name} roept je',
   'tactics.prepare': 'Herlaad en bereid je voor · {n} beloningen op de kaart',
   // ---- The page, the HUD's fixed parts
-  'page.title': 'Brieltje: Smetlede en Briel in 3D',
+  'page.title': 'Brieltje: Smetlede in 3D',
   // Bèta: the Dutch spelling of the Greek letter and of a bètaversie (Groene Boekje, VRT Taal)
   'brand.beta': 'Bèta',
   'hud.menu': 'Menu',
@@ -1711,7 +1711,7 @@ const nl = {
   'kbd.auto': 'Automatisch',
 
   // ---- Start screen
-  'start.intro': 'Welkom in Smetlede en Briel.',
+  'start.intro': 'Welkom in Smetlede.',
   'start.invite': 'Brieltje game night: schrijf je in!',
   'start.inviteHouse': 'Zaterdag 20 februari 2027 · Veerleheem Smetlede',
   'start.inviteGo': 'Inschrijven',
