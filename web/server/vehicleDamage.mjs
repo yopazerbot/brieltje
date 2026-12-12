@@ -1,7 +1,7 @@
 // Cars and helicopters take damage, only while a team-against-team match is on (Game.modes.teamMatch; Yoshi, 16 Nov
 // 2026: "cars and helicopters must take damage and be able to get destroyed in the team v team matches"). Outside it
-// every vehicle is as before, but a car in free play (server/carHits.mjs: only one with a rider the attacker could hit,
-// the same stages and the same end). Bikes and horses never take damage, and crashing does none.
+// every vehicle is as before, but in free play a car or a helicopter with a rider the attacker could hit takes it too
+// (server/carHits.mjs: the same stages and the same end). Bikes and horses never take damage, and crashing does none.
 //
 // The server decides every hit (the numbers: shared/vehicleDamage.json):
 // - a bullet: the page says only which vehicle its shot met, with which gun and how many pellets (`vhit`). The damage is
@@ -29,7 +29,7 @@
 import { readFileSync } from 'node:fs';
 import { boxesOverlap } from '../shared/parking.mjs';
 import { noShoot } from '../shared/zones.mjs';
-import { fairRider, freeCars, struck } from './carHits.mjs';
+import { fairRider, freeFight, struck } from './carHits.mjs';
 
 const shared = (file) => JSON.parse(readFileSync(new URL(`../shared/${file}`, import.meta.url), 'utf8'));
 export const VEHICLE = shared('vehicleDamage.json');
@@ -60,9 +60,9 @@ export class VehicleDamage {
     return !!this.game.modes?.teamMatch;
   }
 
-  /** Damage counts now for vehicles of `kind`: every one in a team match, a car in free play too (server/carHits.mjs). */
-  open(kind) {
-    return this.live || (kind === 'car' && freeCars(this.game));
+  /** Damage counts now: in a team match, and in free play (server/carHits.mjs: only with a rider to fight in it). */
+  open() {
+    return this.live || freeFight(this.game);
   }
 
   /** The vehicle itself (a car of Game.cars, a machine of Helis), or null. */
@@ -178,7 +178,7 @@ export class VehicleDamage {
    */
   hit(name, p, m, now) {
     const g = this.game;
-    if (!KINDS.has(m.kind) || !this.open(m.kind) || g.roundOver || g.room) return;
+    if (!KINDS.has(m.kind) || !this.open() || g.roundOver || g.room) return;
     if (typeof m.id !== 'string' || !ID.test(m.id) || typeof m.w !== 'string' || !Object.hasOwn(this.weapons, m.w)) return;
     const spec = this.weapons[m.w];
     if (spec.rocket || spec.lob || !Number.isInteger(m.n) || m.n < 1 || m.n > spec.pellets) return; // a rocket or the launcher's grenade hurts through its blast
@@ -222,12 +222,11 @@ export class VehicleDamage {
   blast(name, at, w, now, act = null) {
     const g = this.game;
     const shooter = g.players.get(name);
-    if (!(this.live || freeCars(g)) || g.roundOver || !shooter || g.fightCalm(shooter)) return;
+    if (!this.open() || g.roundOver || !shooter || g.fightCalm(shooter)) return;
     const free = !this.live;
     const base = w === 'bazooka' ? this.weapons.bazooka.rocket : this.grenade;
     const k = VEHICLE.blast[w === 'bazooka' ? 'bazooka' : 'grenade'];
     for (const kind of KINDS) {
-      if (!this.open(kind)) continue;
       const list = kind === 'car' ? Object.values(this.game.cars) : [...this.game.helis.machines.values()];
       for (const v of list) {
         if (this.out(kind, v.id) || !this.mayDamage(name, kind, v) || this.calm(kind, v) || !g.seenBy(shooter, kind, v)) continue;
@@ -299,7 +298,10 @@ export class VehicleDamage {
     }
     r.dirty = false; // this one says it all
     this.named(r, { t: 'vdmg', k: r.kind, id: r.id, hp: 0, st: r.st, by: r.by ?? '', ...at }, 'by', g.homeOf(r.kind, v));
-    if (r.by) g.blast(r.by, at, 'wreck', new Set(), r.act); // its blast with the act of the hit that did it (Game.mayBlast)
+    // Its blast with the act of the hit that did it (Game.mayBlast); a helicopter in the air comes down burning and
+    // explodes where it lands (fall), as the big games' helicopters do.
+    if (r.by && r.fall) r.boom = true;
+    else if (r.by) g.blast(r.by, at, 'wreck', new Set(), r.act);
   }
 
   /**
@@ -390,7 +392,7 @@ export class VehicleDamage {
         this.recs.delete(key);
         continue;
       }
-      if (r.match ? !this.live : !this.open(r.kind)) {
+      if (r.match ? !this.live : !this.open()) {
         if (r.st >= STAGE.wreck && !r.homed) this.home(r, v, true);
         if (r.st >= STAGE.wreck) this.mend(r, v);
         this.recs.delete(key);
@@ -445,6 +447,11 @@ export class VehicleDamage {
     if (v.y <= floor) {
       v.g = 1;
       r.fall = null;
+      if (r.boom) { // the explosion where it came down (destroy)
+        r.boom = false;
+        const mid = this.middle(r.kind, v);
+        this.game.blast(r.by, { x: Math.round(mid.x * 100) / 100, y: Math.round(mid.y * 100) / 100, z: Math.round(mid.z * 100) / 100 }, 'wreck', new Set(), r.act);
+      }
     }
     this.game.helis.at[v.id] = this.mono();
   }

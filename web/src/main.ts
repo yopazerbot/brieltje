@@ -1072,8 +1072,8 @@ const vehicleWear = new VehicleWear(effects, (k, id) => {
   const h = helis.machines.find((q) => q.spec.id === id);
   return h ? { group: h.group, x: h.s.x, y: h.s.y, z: h.s.z, yaw: h.s.yaw, riders: [...h.seats], setGone: (on) => (h.taken = on) } : null;
 }, document.getElementById('hud')!);
-// The server's own rule (modes.teamMatch; in free play a car with someone in it, server/carHits.mjs).
-vehicleWear.live = (k, riders) => net.connected && (teamMatch(games.view) || (k === 'car' && games.view.kind === 'free' && !games.peaceful && riders.some((n) => n !== null)));
+// The server's own rule (modes.teamMatch; in free play a car or a helicopter with someone in it, server/carHits.mjs).
+vehicleWear.live = (_k, riders) => net.connected && (teamMatch(games.view) || (games.view.kind === 'free' && !games.peaceful && riders.some((n) => n !== null)));
 /** No shooting here (the school grounds, shared/zones.mjs), but in a team match together (server: Game.fightCalm). */
 const schoolCalm = (x: number, z: number): boolean => !!noShoot(x, z) && !(net.connected && teamMatch(games.view));
 vehicleWear.friendly = (name) => name === me?.username || games.friend(name);

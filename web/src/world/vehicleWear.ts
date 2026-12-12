@@ -130,7 +130,7 @@ export class VehicleWear {
   /** Its rays may pass sprites on a vehicle (a rider's name), which three.js only tests with a camera (as effects.ts does) */
   private readonly ray = Object.assign(new THREE.Raycaster(), { camera: new THREE.PerspectiveCamera() });
   /**
-   * Whether a hit of yours on this vehicle can count now (main.ts asks games): any in a team match, a car with someone in
+   * Whether a hit of yours on this vehicle can count now (main.ts asks games): any in a team match, one with someone in
    * it in free play (server/carHits.mjs; the server checks the rest).
    */
   live: (k: Kind, riders: (string | null)[]) => boolean = () => false;

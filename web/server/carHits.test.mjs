@@ -221,7 +221,7 @@ test('a party game (no shooting), the host\'s freeze, Zombies: no damage; a fire
   assert.ok(s.hp() < hp, 'let go: it burns on');
 });
 
-test('the school grounds stay free of it outside a team match; a helicopter stays out of it', () => {
+test('the school grounds stay free of it outside a team match', () => {
   const s = setup();
   s.crew();
   Object.assign(s.car, { x: 470, z: -815, yaw: 0 }); // in the middle of the school grounds
@@ -230,10 +230,82 @@ test('the school grounds stay free of it outside a team match; a helicopter stay
   s.volley('ann', ann, 2);
   s.game.blast('ann', { x: 470, y: s.car.y + 1, z: -815 }, 'bazooka');
   assert.equal(s.hp(), CAR_HP, 'on the school grounds: nothing');
-  const heli = [...s.game.helis.machines.values()][0];
-  s.at(500);
-  s.send('ann', ann, { t: 'vhit', kind: 'heli', id: heli.id, w: 'rifle', n: 1 });
-  assert.equal(s.hp('heli', heli.id), VEHICLE.health.heli, 'a helicopter: as before, only in a team match');
+});
+
+/** A helicopter 40 m up with pia at the stick and bo behind her, ann below 30 m off looking up at it. */
+function aloft(s) {
+  const h = [...s.game.helis.machines.values()][0];
+  const pia = s.player('pia', { x: h.x, y: h.y, z: h.z });
+  const bo = s.player('bo', { x: h.x, y: h.y, z: h.z });
+  h.seats[0] = 'pia';
+  h.seats[1] = 'bo';
+  const floor = s.game.helis.floor(h.x + 20, h.z);
+  Object.assign(h, { x: h.x + 20, y: floor + 40, g: 0, n: 1 });
+  for (const p of [pia, bo]) Object.assign(p.state, { x: h.x, y: h.y, z: h.z });
+  const ann = s.player('ann', { x: h.x, y: floor, z: h.z + 30 });
+  const mid = s.game.vehicleDamage.middle('heli', h);
+  ann.state.pitch = Math.atan2(mid.y - (floor + 1.6), Math.hypot(mid.x - ann.state.x, mid.z - ann.state.z));
+  const shoot = () => {
+    s.at(110);
+    s.send('ann', ann, { t: 'vhit', kind: 'heli', id: h.id, w: 'rifle', n: 1 });
+    s.game.vehicleDamage.tick(s.now());
+  };
+  return { h, pia, bo, ann, floor, shoot };
+}
+
+test('a helicopter in free play: the machine takes the bullets, those aboard never, nor do they shoot', () => {
+  const s = setup();
+  const { h, pia, bo, ann, shoot } = aloft(s);
+  shoot();
+  assert.equal(s.hp('heli', h.id), VEHICLE.health.heli - WEAPONS.rifle.body);
+  s.at(300);
+  s.send('ann', ann, { t: 'hit', target: 'pia', w: 'rifle', body: 1, head: 0 });
+  s.game.blast('ann', { x: h.x, y: h.y + 1, z: h.z }, 'grenade');
+  assert.deepEqual([pia.hp, bo.hp], [100, 100], 'never through the machine');
+  s.at(300);
+  s.send('bo', bo, { t: 'hit', target: 'ann', w: 'pistol', body: 1, head: 0 });
+  assert.equal(ann.hp, 100, 'no shooting from a seat');
+});
+
+test('a helicopter broken in the air: those aboard killed, the kills the attacker\'s; it falls burning and explodes where it lands; back on its pad', () => {
+  const s = setup();
+  const { h, pia, bo, ann, floor, shoot } = aloft(s);
+  while ((s.game.vehicleDamage.recs.get(`heli:${h.id}`)?.st ?? 0) !== STAGE.smoke) shoot();
+  while ((s.game.vehicleDamage.recs.get(`heli:${h.id}`)?.st ?? 0) !== STAGE.fire) shoot();
+  while ((s.game.vehicleDamage.recs.get(`heli:${h.id}`)?.st ?? 0) !== STAGE.wreck) shoot();
+  assert.deepEqual([pia.alive, bo.alive], [false, false], 'both aboard are killed');
+  assert.equal(ann.score.kills, 2);
+  assert.deepEqual(s.told.filter((m) => m.t === 'kill').map((k) => [k.killer, k.w]), [['ann', 'wreck'], ['ann', 'wreck']]);
+  assert.ok(h.y > floor + 30, 'still up there');
+  assert.equal(s.told.filter((m) => m.t === 'blast').length, 0, 'no explosion in the air');
+  const near = s.player('kim', { x: h.x + 2.5, y: floor, z: h.z });
+  s.ticks(4000, 50);
+  assert.ok(Math.abs(h.y - floor) < 1e-6, 'come down');
+  const boom = s.told.find((m) => m.t === 'blast' && m.w === 'wreck');
+  assert.ok(boom && Math.abs(boom.y - floor) < 4, `it explodes where it lands (${boom?.y?.toFixed(1)})`);
+  assert.ok(near.hp < 100, 'kim beside where it came down is hurt');
+  s.ticks(VEHICLE.wreckMs + VEHICLE.goneMs + 2000, 1000);
+  assert.equal(s.game.vehicleDamage.recs.has(`heli:${h.id}`), false, 'back whole');
+});
+
+test('a helicopter: no damage when empty on its pad, nor with only someone in Explore aboard', () => {
+  const s = setup();
+  const h = [...s.game.helis.machines.values()][0];
+  const ann = s.player('ann', { x: h.x, y: h.y, z: h.z + 12 });
+  const send = () => {
+    s.at(500);
+    s.send('ann', ann, { t: 'vhit', kind: 'heli', id: h.id, w: 'rifle', n: 1 });
+  };
+  send();
+  assert.equal(s.hp('heli', h.id), VEHICLE.health.heli, 'empty: nothing');
+  const pia = s.player('pia', { x: h.x, y: h.y, z: h.z });
+  h.seats[0] = 'pia';
+  pia.state.armed = false;
+  send();
+  assert.equal(s.hp('heli', h.id), VEHICLE.health.heli, 'in Explore: nothing');
+  pia.state.armed = true;
+  send();
+  assert.ok(s.hp('heli', h.id) < VEHICLE.health.heli, 'control: then it counts');
 });
 
 test('a bike gives no cover: its rider is hit by a bullet and a blast as on foot', () => {

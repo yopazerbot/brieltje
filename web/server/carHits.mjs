@@ -9,8 +9,11 @@
 //   attacker's could have counted is killed, the kill the attacker's in the kill feed, a respawn as for any death; the
 //   others get out alive; its blast hurts players round it as a grenade's (Game.blast 'wreck'); the burnt wreck goes and
 //   comes back whole at its parking place;
+// - a helicopter the same (Yoshi, 12 Dec 2026: "Helicopters should also take damage"): smoke, fire, burning down; at
+//   zero those aboard are killed, the kill the attacker's; in the air it comes down burning, spinning, and explodes
+//   where it lands (vehicleDamage.fall), on the ground at once; the wreck goes back to its pad;
 // - a bike gives no cover: its rider is hit by bullets and blasts as on foot (shielded below), and still can't shoot
-//   from the saddle. A helicopter stays as it was: out of every fight outside a team match.
+//   from the saddle.
 //
 // Hit and kill forgery: every check of vehicleDamage.hit stays (a gun carried and held, its rate on the one clock of all
 // hits, its pellets, the car within range and in front of the shooter's eyes as the server has them, the school
@@ -20,20 +23,20 @@
 // number, a death or a kill: the damage is the gun's, the explosion and who dies are the server's (destroy, downed).
 
 /**
- * Cars take damage outside a team match: in free play only (no party game, no Zombies, no team game's lobby or result),
- * not in a room's own game (a duel). The host's freeze refuses the messages themselves (game.mjs handle) and holds a
- * burning car's fire (vehicleDamage.tick).
+ * Cars and helicopters take damage outside a team match: in free play only (no party game, no Zombies, no team game's
+ * lobby or result), not in a room's own game (a duel). The host's freeze refuses the messages themselves (game.mjs
+ * handle) and holds a burning vehicle's fire (vehicleDamage.tick).
  */
-export function freeCars(game) {
+export function freeFight(game) {
   const m = game.modes;
   return !!m && m.state?.kind === 'free' && !m.teamMatch && !m.noShooting && !game.room;
 }
 
-/** The car's riders. */
-const riders = (v) => [v.driver, v.passenger].filter((n) => typeof n === 'string');
+/** Who sits in it: a car's driver and passenger, a helicopter's seats. */
+const riders = (v) => (Array.isArray(v.seats) ? v.seats : [v.driver, v.passenger]).filter((n) => typeof n === 'string');
 
 /**
- * In car `v`, someone `name` (`p`) could hit now, by Game.hit's gates on a target: alive, armed (not in Explore), out of
+ * In car or helicopter `v`, someone `name` (`p`) could hit now, by Game.hit's gates on a target: alive, armed (not in Explore), out of
  * spawn protection, not themselves or a teammate, off the school grounds, and neither inside a home the other may not
  * see into (homeGate.mayHurt).
  */
@@ -46,7 +49,7 @@ export function fairRider(game, name, p, v, now) {
 }
 
 /**
- * A hit on a car in free play counts as a fight for both sides, as a hit on a player does (Game.damage): its riders
+ * A hit on a car or a helicopter in free play counts as a fight for both sides, as a hit on a player does (Game.damage): its riders
  * can't holster to make it safe at once (Game.inPlayerFight) nor leap into another car (fightRefused), and the attacker
  * can't hop into a seat (hitAt).
  */
