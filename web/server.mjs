@@ -373,7 +373,11 @@ async function api(req, res, url) {
     if (place && !ARENAS.some((a) => a.id === place)) return json(res, 400, { error: 'No such place', code: 'roomPlace' });
     return json(res, 200, { rows: await board(place) });
   }
-  const s = auth.session(req);
+  // The host page and the hall screen (/admin/host, /admin/watch) ask /api/host: the game's admin session, or the panel's
+  // (its own login, with the two-step code). The game's lasts 12 hours and is replaced when the admin plays on the same
+  // browser, so the hall screen said "log in first" while the panel was logged in. The panel's is the stronger login.
+  const played = auth.session(req);
+  const s = path === '/api/host' && played?.role !== 'admin' ? auth.panelSession(req) ?? played : played;
   if (path === '/api/me' && method === 'GET') {
     return s ? json(res, 200, { username: s.username, role: s.role, online: rooms.count(), max: game.rules.maxPlayers }) : json(res, 401, { error: 'Not logged in', code: 'notLoggedIn' });
   }
