@@ -182,7 +182,7 @@ test('the build holds nothing of an inside: door ids, room names, the inside fil
 // everyday words of the map and drawing code, so only "plans", "drawings" and "floor plan" are looked for.
 const WORDS = [
   /keuken|kitchen|badkamer|bathroom|slaapkamer|bedroom|zithoek|living ?room|eetplaats|dining|speelruimte|playroom|nachthal|wasplaats|\binkom\b|\bberging\b|bergruimte|sanitair|zolder\w*|\battic\b|\boffice\b|\bbureau\b|jacuzzi|book ?wall|storeroom|laundry|cloakroom/gi,
-  /architect|offerte|onedrive|kadast|perceel|extract_plan|compare_plans|house\.manual|extracted\.json|supplier|window maker|lighting plan|plan pdf|vector pdf|floor ?plans?\b|\bplans\b|\bdrawings\b|swing arc|reference sheet|site survey|walkthrough video|\brenders? of the house|\bquotes?\b/gi,
+  /architect|offerte|onedrive|kadast|perceel|extract_plan|compare_plans|house\.manual|extracted\.json|supplier|window maker|lighting plan|plan pdf|vector pdf|floor ?plans?\b|\bplans\b|\bdrawings\b|swing arc|reference sheet|site survey|walkthrough video|\brenders? of the house|\bquotes?\b|pymupdf|\bfitz\b/gi,
   /\bWC\b/g, // case-sensitive: `wc` is a variable name in the tools
 ];
 const OPEN_DATA = /GRB|open data|village\.json|the survey, and the plans? |and the plans tools\/molenhoek\.py|the houses' plans|on those plans|village's plans|the plans: the/;

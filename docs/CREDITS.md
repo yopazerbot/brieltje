@@ -98,7 +98,7 @@ Our own layout (`data/garden.json`): paths, terrace, driveway, planted borders, 
 | [Vite](https://vite.dev) and [TypeScript](https://www.typescriptlang.org) | Building the game | MIT, Apache 2.0 |
 | [Octicons](https://primer.style/octicons) | The GitHub mark beside "Made by" | MIT |
 | [Blender](https://www.blender.org) | Running the model scripts in `tools/` (a tool, not shipped) | GPL |
-| [Shapely](https://shapely.readthedocs.io), [PyMuPDF](https://pymupdf.readthedocs.io), [Pillow](https://python-pillow.org), NumPy | The data tools in `tools/` (not shipped) | BSD, AGPL, MIT-CMU, BSD |
+| [Shapely](https://shapely.readthedocs.io), [Pillow](https://python-pillow.org), NumPy | The data tools in `tools/` (not shipped) | BSD, MIT-CMU, BSD |
 
 ## Typeface and wordmark
 
