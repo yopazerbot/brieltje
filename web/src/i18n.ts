@@ -905,6 +905,7 @@ const en = {
   'char.crash': 'a crash', // a helicopter that came down without a pilot (server/heliCrash.mjs): nobody's kill
   'char.guardBlue': 'Blue guard {n}',
   'char.guardRed': 'Red guard {n}',
+  'char.officer': 'Officer {n}',
   'combat.killedBy': 'Killed by {name}',
   'combat.headshot': 'Headshot · ',
   'combat.headshotTag': 'HEADSHOT',
@@ -2450,6 +2451,7 @@ const nl = {
   'char.crash': 'een crash',
   'char.guardBlue': 'Blauwe bewaker {n}',
   'char.guardRed': 'Rode bewaker {n}',
+  'char.officer': 'Agent {n}',
   'combat.killedBy': 'Gedood door {name}',
   'combat.headshot': 'Headshot · ',
   'combat.headshotTag': 'HEADSHOT',
@@ -3420,10 +3422,16 @@ export function whoName(name: string): string {
 const GUARD = /^(Blue|Red) guard ([1-6])$/;
 export const isGuard = (name: string): boolean => GUARD.test(name);
 
-/** A name on screen: a player's as it is, a guard's in the page's language ("Blauwe bewaker 1"). */
+/** The village police's officers (shared/police.mjs): "Officer 1" ..., never a player's name. */
+const OFFICER = /^Officer ([1-9])$/;
+export const isOfficerName = (name: string): boolean => OFFICER.test(name);
+
+/** A name on screen: a player's as it is, a guard's or an officer's in the page's language ("Blauwe bewaker 1", "Agent 2"). */
 export function playerName(name: string): string {
   const g = GUARD.exec(name);
-  return g ? t(g[1] === 'Blue' ? 'char.guardBlue' : 'char.guardRed', { n: Number(g[2]) }) : name;
+  if (g) return t(g[1] === 'Blue' ? 'char.guardBlue' : 'char.guardRed', { n: Number(g[2]) });
+  const o = OFFICER.exec(name);
+  return o ? t('char.officer', { n: Number(o[1]) }) : name;
 }
 
 // ---- Messages from the server

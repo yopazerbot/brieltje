@@ -1,0 +1,35 @@
+/* The wanted mark (ui/wanted.ts): small stars along the bottom of the minimap, and a faint red and blue glow along the
+   top edge while an officer sees you. Opacity animations only: nothing to lay out or paint each frame. */
+#wanted {
+  position: fixed; z-index: 16; top: calc(18px + 180px - 26px + env(safe-area-inset-top, 0px)); right: calc(24px + env(safe-area-inset-right, 0px)); width: 180px;
+  display: flex; justify-content: center; pointer-events: none;
+  font: 700 17px/1 var(--font); letter-spacing: 0;
+}
+#wanted[hidden], #wanted-edge[hidden] { display: none; }
+/* A small dark pill, as the stall's chip: the stars read over the map's light ground too. */
+#wanted > div {
+  display: flex; gap: 3px; padding: 2px 8px 3px; border-radius: 999px;
+  background: rgba(22, 32, 42, 0.72); border: 1px solid rgba(245, 239, 228, 0.18);
+}
+#wanted span { color: rgba(245, 239, 228, 0.25); }
+#wanted span.on { color: #f5efe4; }
+#wanted.search span.on { animation: wanted-blink 1.4s ease-in-out infinite; }
+@keyframes wanted-blink { 50% { opacity: 0.3; } }
+#wanted-edge {
+  position: fixed; z-index: 15; left: 0; right: 0; top: 0; height: 5px; pointer-events: none;
+}
+#wanted-edge::before, #wanted-edge::after {
+  content: ''; position: absolute; inset: 0; opacity: 0;
+  animation: wanted-pulse 1.2s ease-in-out infinite;
+}
+#wanted-edge::before { background: linear-gradient(90deg, rgba(225, 60, 60, 0.75), rgba(225, 60, 60, 0) 55%); }
+#wanted-edge::after { background: linear-gradient(270deg, rgba(60, 110, 235, 0.75), rgba(60, 110, 235, 0) 55%); animation-delay: -0.6s; }
+@keyframes wanted-pulse { 50% { opacity: 0.45; } }
+/* On a phone the minimap is smaller (style.css body.touch #minimap), and on a small screen (body.compact). */
+body.touch #wanted { top: calc(8px + 110px - 22px + env(safe-area-inset-top, 0px)); right: calc(12px + env(safe-area-inset-right, 0px)); width: 110px; font-size: 14px; }
+body.compact #wanted { top: calc(8px + 124px - 22px + env(safe-area-inset-top, 0px)); right: 12px; width: 124px; font-size: 14px; }
+body.watching #wanted, body.watching #wanted-edge { display: none !important; }
+@media (prefers-reduced-motion: reduce) {
+  #wanted.search span.on { animation: none; opacity: 0.55; }
+  #wanted-edge::before, #wanted-edge::after { animation: none; opacity: 0.3; }
+}

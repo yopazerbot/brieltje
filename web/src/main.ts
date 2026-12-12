@@ -69,6 +69,7 @@ import { Rooms } from './ui/rooms';
 import { DuelLine } from './ui/duelLine';
 import { PadNav } from './ui/padNav';
 import { StallChip } from './ui/stall';
+import { PolicePage } from './world/police';
 import { MarketStall } from './world/stall';
 import { Avatars } from './net/avatars';
 import type { Body } from './net/swat';
@@ -211,7 +212,7 @@ import { churchPrisms, makeChurch } from '../shared/church.mjs';
 import CAFE_DATA from '../shared/sparrenhof.json';
 import HUTS_DATA from '../shared/tree_huts.json';
 import { cafePrisms, makeCafe } from '../shared/sparrenhof.mjs';
-import { carName, doorName, isGuard, lang, onLang, placeName, plural, portalName, serverText, setLang, t, whoName } from './i18n';
+import { carName, doorName, isGuard, isOfficerName, lang, onLang, placeName, playerName, plural, portalName, serverText, setLang, t, whoName } from './i18n';
 import { seat, tellHost } from './seat';
 import { motionStrength } from './viewMotion';
 import { gather, pace, playBegins, StartWarm } from './startWarm';
@@ -1871,6 +1872,7 @@ weapon.onGlassHit = (i, point, from, normal, pane, w) => {
 weapon.onPlayerHit = (name, body, head, point, spot, w) => {
   if (games.friend(name)) return; // your own team in the teams game
   effects.hit(point, spot);
+  if (!net.connected && police.hit(name, body * WEAPON_SPECS[w].body + head * WEAPON_SPECS[w].head)) return combat.hitMarker(false, head > 0); // alone, an officer (world/police.ts)
   avatars.flinch(name);
   if (!avatars.canBeHit(name)) return;
   combat.hitMarker(false, head > 0);
@@ -2052,6 +2054,7 @@ function villagerHit(id: number, point: THREE.Vector3, w: string): void {
     effects.puff(point);
     combat.hitMarker(true);
     combat.kill(youName(), t('char.villager'), false, weaponName(w));
+    police.crime('villager'); // alone: heat (world/police.ts); together the server's (server/police.mjs)
   }
   // One message for all a shot or a blast caught (a shotgun's pellets, a grenade), and no sooner after the last
   // than the server takes one (VILLAGER_HIT_MS, with room for the network's jitter): held fire is gathered.
@@ -2114,6 +2117,26 @@ function soloHurt(amount: number, who = t('char.strongman'), back?: { x: number;
   }, 3000);
 }
 weapon.onClownHit = (id, point, spot) => clownHit(id, point, weapon.current, spot);
+// The village police (world/police.ts): together the server's word on your wanted mark and the cuffs; alone it runs here.
+const police = new PolicePage({
+  scene, eye: () => camera.position,
+  alone: () => !net.connected && !solo && !games.active && !games.peaceful,
+  me: () => ({
+    x: player.x, y: player.feet, z: player.z, alive: combat.alive, armed: weapon.enabled,
+    onFoot: !driving && !riding && !helis.aboard && horses.mounted < 0 && !bikes.mounted && !player.flying && player.chute === null,
+  }),
+  ground: (x, z, y) => world.groundAt(x, z, y, 0).y,
+  room: (x, z, y) => world.boxFree(x, z, 0, 0.3, 0.3, y + 0.35, y + 1.2),
+  solid: (x, z, y) => !world.boxFree(x, z, 0, 0.05, 0.05, y + 1.3, y + 1.7),
+  hurt: (hp, who, from) => (combat.hitFrom(Math.atan2(-(from.x - player.x), -(from.z - player.z)) - player.yaw), soloHurt(hp, who)),
+  shot: (from) => weapon.remoteShot(from, 'pistol'),
+  released: () => {
+    respawnAt(OUTSIDE_SPAWNS[Math.floor(Math.random() * OUTSIDE_SPAWNS.length)]);
+    if (rules.parachute !== false) beginDrop();
+  },
+  caught: (victim, officer) => combat.caught(victim, officer),
+  name: (officer) => playerName(officer),
+});
 // The Brook Spirit in the wood by the brook (world/spiritFight.ts): alone its fight runs here, together the server's is drawn.
 const spiritFight = new SpiritFight({
   scene, renderer, camera, ground: groundY, trees: house.surroundings?.trees ?? [], addBlock: (p) => world.addPrisms([p]), send: (m) => net.send(m),
@@ -2540,6 +2563,7 @@ function fire(): void {
   player.pitch += shot.pitch;
   player.yaw += shot.yaw;
   if (solo) solo.horde.noise(player.x, player.z, weapon.current, performance.now(), SOLO_ME); // gunfire draws the zombies (together the server does this)
+  if (!net.connected) police.fired(); // alone, in front of an officer: fighting on (world/police.ts)
   // Smoke at the muzzle: from every shot of the big guns, now and then from the others (not paint guns).
   if (!paintball.on && !shot.rocket && weapon.current !== 'laser' && (weapon.current === 'shotgun' || weapon.current === 'sniper' || shot.lob || Math.random() < 0.3)) effects.muzzleSmoke(weapon.muzzlePoint());
   rumble(weapon.current === 'pistol' ? 0.25 : 0.6, 0.6, weapon.current === 'rifle' ? 50 : 90);
@@ -3062,8 +3086,9 @@ net.onMessage = (m: ServerMsg) => {
         ['football', () => football.reset()], // the server's balls from its first states
         ['players', () => {
           online.clear();
+          police.reset(); // the server's wanted mark from here on (world/police.ts)
           for (const p of w.players) {
-            online.set(p.name, p.color);
+            if (!isOfficerName(p.name)) online.set(p.name, p.color); // an officer is no one online (server/police.mjs)
             if (p.name !== w.you) avatars.add(p.name, p.color);
           }
           showOnline();
@@ -3185,15 +3210,23 @@ net.onMessage = (m: ServerMsg) => {
     case 'join':
       avatars.add(m.name, m.color);
       avatars.setRole(m.name, games.roleOf(m.name));
+      if (isOfficerName(m.name)) break; // an officer (server/police.mjs): drawn, no one online, no line
       online.set(m.name, m.color);
       showOnline();
       if (!isGuard(m.name)) chat.system(() => t('chat.joined', { name: m.name })); // a flag game's guard comes without a line
       break;
     case 'leave':
       avatars.remove(m.name);
+      if (isOfficerName(m.name)) break;
       online.delete(m.name);
       showOnline();
       if (!isGuard(m.name)) chat.system(() => t('chat.left', { name: m.name }));
+      break;
+    case 'wanted': // your wanted mark (server/police.mjs): told only to you
+      police.wanted(m);
+      break;
+    case 'arrest': // an officer took someone in: a line in the feed; you: your moves held for the cuffs' moment
+      police.arrest(m, me?.username ?? null);
       break;
     case 's':
       onTick(m);
@@ -3348,7 +3381,7 @@ net.onMessage = (m: ServerMsg) => {
     case 'kill':
       // A zombie's in plain words ("A zombie caught Robin"); a player's as "killer weapon victim".
       if (m.killer === 'a zombie' || m.killer === 'a big zombie') combat.caught(m.victim, whoName(m.killer));
-      else combat.kill(whoName(m.killer), m.victim, m.head, weaponName(m.w));
+      else combat.kill(whoName(m.killer), isOfficerName(m.victim) ? playerName(m.victim) : m.victim, m.head, weaponName(m.w));
       if (paintball.on && (m.victim === me?.username || !paintCount(m.victim))) paintedBy(m.victim, m.killer); // the shot that tagged them shows
       if (m.victim === me?.username) {
         combat.died(whoName(m.killer), m.head);
@@ -3856,7 +3889,7 @@ renderer.setAnimationLoop((now: number) => {
   // The feedback card takes the keys while it shows, and for a moment after (its Esc isn't the menu's).
   const card = feedback.open || homeCard.open || now - Math.max(feedback.closedAt, homeCard.closedAt) < 250;
   // Frozen by the host: only looking round and the menu (the server keeps everyone where they stood too).
-  const frame = card || watching ? { ...NO_INPUT } : hostNotice.frozen
+  const frame = card || watching ? { ...NO_INPUT } : hostNotice.frozen || police.cuffed // or in an officer's cuffs (world/police.ts)
     ? { ...NO_INPUT, mouseX: polled.mouseX, mouseY: polled.mouseY, lookX: polled.lookX, lookY: polled.lookY, menuPressed: polled.menuPressed, scoreHeld: polled.scoreHeld, confirmPressed: polled.confirmPressed, navX: polled.navX, navY: polled.navY, tabStep: polled.tabStep, jumpPressed: player.chute !== null && polled.jumpPressed } // a drop: the parachute still opens
     : polled;
   if (feedback.open && menu.mode === 'pad') {
@@ -4520,6 +4553,7 @@ renderer.setAnimationLoop((now: number) => {
   life.update(dt, camera.position);
   villageSmoke?.follow(dt, camera.position, !phone && quality !== 'low');
   // Alone, the strongmen fight here, going for you when you fight (in multiplayer the server runs them).
+  police.tick(dt); // alone, the officers (world/police.ts); nothing before a misdeed
   if (!net.connected) clowns.stepAlone(dt, combat.alive && weapon.enabled && !driving && !riding && !helis.aboard && !games.peaceful ? { x: player.x, y: player.feet, z: player.z } : null);
   clowns.update(camera.position);
   const afoot = !driving && !riding && !helis.aboard && horses.mounted < 0 && !bikes.mounted && !player.flying && player.chute === null;
@@ -5348,6 +5382,8 @@ if (import.meta.env.DEV) {
       },
       aimAssist,
       villagers,
+      /** The village police (world/police.ts): police.mark.level, police.cuffed; alone its officers (tools/dev/police_mp.mjs). */
+      police,
       christmas,
       sinterklaas,
       sintMaarten,

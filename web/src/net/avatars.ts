@@ -11,7 +11,7 @@ import { figureShadowMesh } from '../world/figureShadows';
 import { buildSwat, hasSwat, SEAT_HIP, swatReady, type Body, type Outfit as SwatOutfit, type TeamLook } from './swat';
 import { FLAG_COLORS } from '../../shared/flagFields.mjs';
 import type { RiderFeel } from '../world/horses';
-import { onLang, playerName, t } from '../i18n';
+import { isOfficerName, onLang, playerName, t } from '../i18n';
 
 /**
  * A player's part in a party game, shown on their figure for everyone: "it" in tag, a seeker in hide
@@ -107,8 +107,18 @@ const TEAM_LOOKS: Record<string, TeamLook> = {
   [FLAG_COLORS.red]: { suit: { main: '#5e4341', dark: '#2e2020' }, mark: '#f2574d', vest: '#b9443b', band: '#2a1c1c', bandGlows: false },
   '#ff9f43': { suit: { main: '#5e4a38', dark: '#2a231c' }, mark: '#ff9f43', vest: '#c8742c', band: '#2a2018', bandGlows: false }, // server/modes.mjs TEAM_COLORS.bungalow
 };
+/**
+ * The village police's officers (server/police.mjs, world/police.ts): a plain dark-blue uniform, a navy cap with a light
+ * band and a peak, the vest a shade lighter. No badge, no lettering, no real force's insignia.
+ */
+export const POLICE_LOOK: TeamLook = { suit: { main: '#26324a', dark: '#141a28' }, mark: '#1b2438', vest: '#34415e', band: '#d8dde4', bandGlows: true, cap: true };
+const POLICE_COLOR = '#24324d';
 const teamLooks = new Map<string, TeamLook>();
 /** A team's look by its colour; a colour without one of its own: that colour, a darker vest, bands of the other lightness. */
+/** An officer's figure: the police look, whoever's page draws it (also alone: world/police.ts). */
+export function officerFigure(name: string): Body {
+  return hasSwat() ? buildSwat(name, POLICE_COLOR, POLICE_LOOK.suit, hitMaterial, headBox, bodyBox, POLICE_LOOK) : buildFigure(name, POLICE_COLOR, OUTFITS[3]);
+}
 function teamLook(color: string): TeamLook {
   const own = TEAM_LOOKS[color];
   if (own) return own;
@@ -515,6 +525,7 @@ export class Avatars {
 
   /** A player's figure in their colour and outfit, as everyone draws it; in a team game in their team's look (TEAM_LOOKS). */
   figure(name: string, color: string): Body {
+    if (isOfficerName(name)) return officerFigure(name);
     const k = outfitOf(name, color);
     const team = this.teams[name] ? teamLook(color) : null;
     return hasSwat() ? buildSwat(name, color, team?.suit ?? SWAT_OUTFITS[k], hitMaterial, headBox, bodyBox, team) : buildFigure(name, color, OUTFITS[k]);

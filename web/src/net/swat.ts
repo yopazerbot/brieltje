@@ -170,6 +170,8 @@ export interface TeamLook {
   band: string;
   /** The bands catch light at night (reflective, as the cat's eyes on a helmet band); else only the colours do */
   bandGlows: boolean;
+  /** A peak at the front of the helmet: the village police's cap (net/avatars.ts POLICE_LOOK) */
+  cap?: boolean;
 }
 
 interface Template {
@@ -333,6 +335,25 @@ export const swatReady: Promise<boolean> = new GLTFLoader().loadAsync('/models/s
 );
 
 export const hasSwat = (): boolean => !!template;
+
+/** Where the police cap's peak sits from the head bone in the rest pose (m): up, and ahead of it. */
+const CAP = { up: 0.165, ahead: 0.1 };
+let peakGeo: THREE.BufferGeometry | null = null;
+const peakMats = new Map<string, THREE.Material>();
+/** The cap's peak: a thin half disc, tilted down a little at the front. */
+function capPeak(): THREE.BufferGeometry {
+  if (!peakGeo) {
+    peakGeo = new THREE.CylinderGeometry(0.13, 0.13, 0.014, 14, 1, false, Math.PI / 2, Math.PI); // the half towards -z: ahead
+    peakGeo.scale(1, 1, 0.75);
+    peakGeo.rotateX(-0.18); // its front edge lower
+  }
+  return peakGeo;
+}
+function capMaterial(color: string): THREE.Material {
+  let m = peakMats.get(color);
+  if (!m) peakMats.set(color, (m = new THREE.MeshStandardMaterial({ color, roughness: 0.6, metalness: 0.1 })));
+  return m;
+}
 
 /** A holder on a bone whose units are metres again (bones carry the model's scale). */
 function holder(bone: THREE.Object3D, model: THREE.Object3D): THREE.Group {
@@ -546,6 +567,18 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
     scarf.userData.ignoreRay = true;
     scarf.castShadow = true;
     holder(neck, root).add(scarf);
+  }
+
+  // The police's cap: a short peak over the eyes, on the head (it turns and nods with it). One shared shape and colour.
+  if (team?.cap) {
+    const peak = new THREE.Mesh(capPeak(), capMaterial(team.mark));
+    peak.userData.ignoreRay = true;
+    peak.castShadow = true;
+    root.updateWorldMatrix(true, true);
+    const at = worldPos(head, new THREE.Vector3());
+    peak.position.set(at.x, at.y + CAP.up, at.z - CAP.ahead); // the figure faces -z
+    root.add(peak);
+    head.attach(peak);
   }
 
   // Guns: one per weapon, the one in use shown. They hang from the figure itself and are
