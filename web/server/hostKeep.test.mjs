@@ -191,13 +191,18 @@ test("the stop waits for the evening's last write, and never longer than its lim
   assert.equal(await flushing, 'written');
   assert.equal(JSON.parse(meta.get(EVENING_KEY)).evening.scores.ann.points, 7, 'the last change is in the store');
   // A store that never answers: the stop goes on after the limit.
+  a.keeper.writeMs = 200;
   a.keeper.store.setMeta = () => new Promise(() => {});
   a.h.scores.bob = { points: 1, wins: 0, played: 1 };
   const t0 = Date.now();
   assert.equal(await a.keeper.flush(50), 'late');
   assert.ok(Date.now() - t0 < 1000);
-  // Nothing changed: settled at once.
+  // The write without an answer given up (writeMs): the next look writes it again.
+  await new Promise((r) => setTimeout(r, 300));
   a.keeper.store.setMeta = async (k, v) => void meta.set(k, v);
+  assert.equal(await a.keeper.flush(2000), 'written');
+  assert.equal(JSON.parse(meta.get(EVENING_KEY)).evening.scores.bob.points, 1, 'written again');
+  // Nothing changed: settled at once.
   assert.equal(await a.keeper.flush(2000), 'written');
 });
 
@@ -302,4 +307,47 @@ test('outside a hosted evening, team entries taken back after a restart go 30 s 
   assert.ok('gone' in b.h.teams, 'taken back');
   b.h.forgetTeams(Date.now() + 60_000);
   assert.ok(!('gone' in b.h.teams), 'forgotten: they never came back');
+});
+
+test('a failed write is tried again at the next look; never two writes at once, the newest goes last', async () => {
+  const meta = new Map();
+  const a = server(meta, () => 1_800_000_000_000);
+  await a.keeper.load();
+  a.keeper.stop();
+  // The store fails once: the next look writes the same evening again (before, it counted as written and was lost).
+  let fail = true;
+  a.keeper.store.setMeta = async (k, v) => {
+    if (fail) throw new Error('the database is away');
+    meta.set(k, v);
+  };
+  a.h.scores.ann = { points: 3, wins: 0, played: 1 };
+  await a.keeper.check();
+  assert.equal(meta.get(EVENING_KEY), undefined, 'not written');
+  fail = false;
+  await a.keeper.check();
+  assert.equal(JSON.parse(meta.get(EVENING_KEY)).evening.scores.ann.points, 3, 'written at the next look');
+  // A slow store: changes while a write is on its way wait for it, and only the newest follows.
+  let open = 0;
+  let most = 0;
+  const releases = [];
+  const values = [];
+  a.keeper.store.setMeta = (k, v) => new Promise((done) => {
+    most = Math.max(most, ++open);
+    releases.push(() => (open--, values.push(v), meta.set(k, v), done()));
+  });
+  a.h.scores.ann.points = 4;
+  const first = a.keeper.check();
+  a.h.scores.ann.points = 5;
+  a.keeper.check();
+  a.h.scores.ann.points = 6;
+  const last = a.keeper.check();
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(releases.length, 1, 'one write on its way');
+  releases[0]();
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(releases.length, 2, 'then the next');
+  releases[1]();
+  await Promise.all([first, last]);
+  assert.equal(most, 1, 'never two at once');
+  assert.deepEqual(values.map((v) => JSON.parse(v).evening.scores.ann.points), [4, 6], 'the newest only, after the one on its way');
 });

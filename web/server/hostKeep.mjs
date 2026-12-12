@@ -90,12 +90,20 @@ export function restore(h, e, stale = false, at = 0) {
   h.hostedAt = Number.isFinite(e.hostedAt) && e.hostedAt > 0 ? e.hostedAt : 0; // none (an older row): from when it was written (load)
 }
 
-/** Keeps host `h`'s evening in `store` (getMeta, setMeta). `now`: the clock (tests). */
+/** ms: a write the store hasn't answered by then counts as failed (written again at the next look). */
+const WRITE_MS = 15_000;
+
+/**
+ * Keeps host `h`'s evening in `store` (getMeta, setMeta). `now`: the clock (tests). One write at a time: a change while
+ * one is on its way is written after it (only the newest). A failed write is tried again at the next look (SAVE_MS).
+ */
 export class EveningKeeper {
-  constructor(h, store, now = () => Date.now()) {
-    Object.assign(this, { h, store, now });
+  constructor(h, store, now = () => Date.now(), { writeMs = WRITE_MS } = {}) {
+    Object.assign(this, { h, store, now, writeMs });
     this.last = null; // the evening as last written (or taken back), to write only a change
     this.timer = null;
+    this.pending = null; // the evening to write once the write on its way is done
+    this.writing = null; // the writes on their way (drain), settling once the last is done
   }
 
   /** At start: the saved evening taken back, however old (a damaged one: a clean evening). Then looked at every SAVE_MS. */
@@ -119,7 +127,7 @@ export class EveningKeeper {
     this.timer.unref?.();
   }
 
-  /** Every SAVE_MS: written when it changed. Settles once that write is done. */
+  /** Every SAVE_MS: written when it changed. Settles once that write (or the one on its way) is done. */
   check() {
     try {
       const now = JSON.stringify(eveningOf(this.h));
@@ -127,7 +135,7 @@ export class EveningKeeper {
     } catch (e) {
       console.error(JSON.stringify({ event: 'host_evening_failed', error: String(e?.message ?? e).slice(0, 200) }));
     }
-    return Promise.resolve();
+    return this.writing ?? Promise.resolve();
   }
 
   /**
@@ -152,14 +160,41 @@ export class EveningKeeper {
 
   save(text) {
     this.last = text;
-    return this.write(`{"at":${this.now()},"evening":${text}}`).catch(() => {});
+    this.pending = text;
+    this.writing ??= this.drain();
+    return this.writing;
   }
 
-  async write(value) {
+  /** The writes, one after the other, until nothing waits. A failed one: `last` let go, so the next look writes it again. */
+  async drain() {
     try {
-      await this.store.setMeta(EVENING_KEY, value);
+      while (this.pending !== null) {
+        const text = this.pending;
+        this.pending = null;
+        if (!(await this.write(`{"at":${this.now()},"evening":${text}}`)) && this.last === text) this.last = null;
+      }
+    } finally {
+      this.writing = null;
+    }
+  }
+
+  /** One row written: true once the store said so, false on an error or no answer within writeMs. */
+  async write(value) {
+    let timer;
+    try {
+      await Promise.race([
+        this.store.setMeta(EVENING_KEY, value),
+        new Promise((_, fail) => {
+          timer = setTimeout(() => fail(new Error('no answer from the store')), this.writeMs);
+          timer.unref?.();
+        }),
+      ]);
+      return true;
     } catch (e) {
       console.error(JSON.stringify({ event: 'host_evening_failed', error: String(e?.message ?? e).slice(0, 200) }));
+      return false;
+    } finally {
+      clearTimeout(timer);
     }
   }
 
