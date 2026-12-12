@@ -4,6 +4,8 @@ import { Game } from './game.mjs';
 import { NO_SHOOT, noShoot } from '../shared/zones.mjs';
 import { VKIND } from '../shared/villagers.mjs';
 
+const FULL = 100; // a player's full health (game.mjs HEALTH)
+
 // The school grounds in a team match (Yoshi, 17 Nov 2026: "School zone ok to shoot in team v team"): while the teams
 // game or Steal the flag is played (modes.teamMatch) the grounds no longer stop a fight between players (Game.fightCalm:
 // a hit, a shot, a grenade, a rocket, a blast). Outside a team match everything is as before. The villagers, the cats,
@@ -40,7 +42,7 @@ function setup() {
     const b = t ? Object.keys(t).find((n) => t[n] !== t[a]) : 'bob';
     for (const [n, [x, z]] of [[a, pa], [b, pb]]) {
       const p = game.players.get(n);
-      Object.assign(p, { alive: true, hp: game.fullHealth, protectedUntil: 0, nextHit: 0, nextShot: 0, nextRocket: 0, drop: null });
+      Object.assign(p, { alive: true, hp: FULL, protectedUntil: 0, nextHit: 0, nextShot: 0, nextRocket: 0, drop: null });
       Object.assign(p.state, { x, z, y: 5, armed: true, w: 'rifle', flying: false, chute: false });
       p.weapons.add('rifle');
     }
@@ -66,9 +68,9 @@ function fight(s, pa, pb) {
   const nade = A.thrown.length > thrown;
   // A blast of a's at b's feet (as a rocket's or grenade's at the end of its flight).
   s.at(1000);
-  Object.assign(B, { hp: s.game.fullHealth, protectedUntil: 0 });
+  Object.assign(B, { hp: FULL, protectedUntil: 0 });
   s.game.blast(a, { x: B.state.x, y: B.state.y + 0.9, z: B.state.z }, 'grenade');
-  const blast = B.hp < s.game.fullHealth;
+  const blast = B.hp < FULL;
   return { hit, shot, nade, blast };
 }
 

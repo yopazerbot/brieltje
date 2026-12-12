@@ -57,7 +57,7 @@ export class Police {
     this.on = false;
   }
 
-  /** Officers now (they take no place: Game.full, the metrics). */
+  /** Officers now (they take no place: Game.fullWhy, the metrics). */
   get size() {
     return this.officers.size;
   }

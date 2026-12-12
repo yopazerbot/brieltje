@@ -98,7 +98,7 @@ test('the game: a busy server keeps newcomers out with "full", never those in, n
     assert.equal(late.full?.max, 50, 'told how many are in');
     assert.equal(late.full?.busy, true, 'told it is the load, not a number (the page says the server is busy)');
     assert.equal(game.fullWhy(), 'busy', 'the join (server/auth.mjs, through fullWhy) says so too, before a session is made');
-    assert.equal(game.full(), true);
+    assert.ok(game.fullWhy());
     assert.equal(game.players.size, 50, 'nobody already in is put out');
     assert.ok(knock('p7').inside, 'one already in, connecting again, takes their own place');
     assert.ok(knock('boss', 'admin').inside, 'the admin always gets in');

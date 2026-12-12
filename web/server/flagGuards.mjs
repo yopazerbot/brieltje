@@ -10,7 +10,7 @@
 // with every gate a player's do. What treats a player as a person leaves it out:
 // - its name ("Blue guard 1" ... "Red guard 6") can never be a username (server/auth.mjs NAME_RE: lowercase letters,
 //   digits, - and _ only): nobody logs in, joins or plays as one, and no session or socket has it;
-// - not counted for the caps (Game.full, Rooms.count), not in the host's people list or the admin's online list, never
+// - not counted for the caps (Game.fullWhy, Rooms.count), not in the host's people list or the admin's online list, never
 //   dealt into the evening's teams, kicked or muted (refused: server/host.mjs, Game.kick);
 // - nothing it does or suffers counts (Game.damage `real`): no stored stats, no score, no tag for the match's tie-break,
 //   no evening points (Modes.finish clears the guards before the host's scoreboard is given out);

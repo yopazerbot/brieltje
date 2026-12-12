@@ -431,9 +431,9 @@ test('guards take no place: the caps count people only, and the host can\'t mute
   s.set('red', 6);
   s.tick();
   s.game.rules.maxPlayers = 3;
-  assert.equal(s.game.full('guest'), false, 'two players and twelve guards: room for one more');
+  assert.equal(s.game.fullWhy('guest'), null, 'two players and twelve guards: room for one more');
   s.join('cid');
-  assert.equal(s.game.full('guest'), true);
+  assert.ok(s.game.fullWhy('guest'));
   const name = guardName('red', 2);
   const view = s.game.host.view();
   assert.equal(view.players.some((p) => p.name === name), false, 'not in the host\'s people');

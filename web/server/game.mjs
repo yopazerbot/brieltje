@@ -486,11 +486,11 @@ export class Game {
   /**
    * `room`: a Zombies room (server/rooms.mjs, Yoshi, 7 Nov 2026): { id, owner, arena, edge }. A room is a
    * game of its own, with its own players, doors, panes and zombies; it and the open world never see
-   * each other. Null for the open world.
+   * each other. Null for the open world. The second argument is not read any more (it was a list of hosts never used);
+   * it stays in its place so `room` is still the third.
    */
-  constructor(auth, allowedHosts, room = null) {
+  constructor(auth, _unused = null, room = null) {
     this.auth = auth;
-    this.allowedHosts = allowedHosts;
     this.room = room;
     this.nextRoomMode = 0; // a room's game starts or stops at most once in ROOM_MODE_MS
     this.hub = null; // server/rooms.mjs: the open world and every room (kicks, a name in one place at a time)
@@ -712,16 +712,12 @@ export class Game {
   }
 
   /**
-   * No room for one more: the admin's number reached, or without one the server near its limit (server/capacity.mjs).
-   * The admin always gets in, past it (a place for each session with the admin's password, one connection each), to
-   * change it or to kick someone from inside the game. Nobody already in is put out; `name` who left a moment ago (a
-   * reload, back from a room) passes the load and the ceiling.
+   * Why there is no room for one more: 'number' (the admin's, a room's or the ceiling), 'busy' (the load), or null.
+   * The admin's number reached, or without one the server near its limit (server/capacity.mjs). The admin always gets
+   * in, past it (a place for each session with the admin's password, one connection each), to change it or to kick
+   * someone from inside the game. Nobody already in is put out; `name` who left a moment ago (a reload, back from a
+   * room) passes the load and the ceiling.
    */
-  full(role = 'guest', name = null) {
-    return !!this.fullWhy(role, name);
-  }
-
-  /** Why there is no room for one more (full): 'number' (the admin's, a room's or the ceiling), 'busy' (the load), or null. */
   fullWhy(role = 'guest', name = null) {
     if (this.room) return this.players.size >= this.room.max ? 'number' : null; // a room holds its few, the admin included
     if (role === 'admin') return null;
@@ -788,7 +784,6 @@ export class Game {
     // list for good, a figure on every page and a place taken until the server restarts.
     safely('join.links', () => links.add(ws, name)); // its round trip, by WebSocket pings (server/linkQuality.mjs)
     ws.on('close', () => this.left(name, player));
-    player.leaveWired = true; // (joined: not twice)
     try {
       setBounded(this.roles, name, session.role, NAMES_KEPT);
       this.hub?.joined(name, this, session); // one place at a time: a connection in the open world or another room ends
@@ -860,8 +855,7 @@ export class Game {
     this.broadcast({ t: 'scores', list: this.scoreList() }, name);
     this.goals?.joined(name, player.role);
 
-    ws.on('message', (raw) => this.receive(name, player, raw));
-    if (!player.leaveWired) ws.on('close', () => this.left(name, player)); // join wires it as soon as they are in
+    ws.on('message', (raw) => this.receive(name, player, raw)); // its leave: wired by join as soon as they are in
   }
 
   /**
@@ -3125,11 +3119,6 @@ export class Game {
   standAt(x, z) {
     const y = HOUSE.ground + TERRAIN.height(x, z);
     return { y, ok: this.free(x, z) && SOLIDS.boxFree(x, z, 0, 0.35, 0.35, y + 0.3, y + 1.8) };
-  }
-
-  /** Health at the start and after a respawn. */
-  get fullHealth() {
-    return HEALTH;
   }
 
   /** A player's colour: in the teams game their team's (their outfit with it), else their own. */

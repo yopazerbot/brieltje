@@ -518,7 +518,7 @@ test('a pilot whose connection closes high up: the machine hangs still; after 20
   const handlers = {};
   const [pia, bo] = crew(s, ['pia', 'bo']);
   pia.ws = { name: 'pia', on: (ev, fn) => (handlers[ev] = fn) };
-  game.joined(pia.ws, 'pia', pia);
+  pia.ws.on('close', () => game.left('pia', pia)); // as join wires it
   const high = { x: -60, y: floor(-60, -60) + 60, z: -60, g: 0 };
   put(high);
   handlers.close();
@@ -544,7 +544,7 @@ test('a pilot whose connection closes on the ground: the machine stays, the pass
   const handlers = {};
   const [pia] = crew(s, ['pia', 'bo']);
   pia.ws = { name: 'pia', on: (ev, fn) => (handlers[ev] = fn) };
-  game.joined(pia.ws, 'pia', pia);
+  pia.ws.on('close', () => game.left('pia', pia)); // as join wires it
   put({ x: -60, y: floor(-60, -60), z: -60 });
   handlers.close();
   at(PILOTLESS_MS + 5000);

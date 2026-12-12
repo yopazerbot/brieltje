@@ -417,7 +417,7 @@ test("players' rooms are unaffected: not counted, still capped, and duel rooms a
     assert.equal(most, CAPACITY.ceiling, "no number on a fresh server: the open world's ceiling (server/capacity.mjs)");
     assert.equal(blue.game.room.max, most);
     for (let i = 0; i < most - 1; i++) red.game.players.set(`x${i}`, {});
-    assert.equal(red.game.full('admin'), true, 'the limit at most, the admin included');
+    assert.ok(red.game.fullWhy('admin'), 'the limit at most, the admin included');
     for (let i = 0; i < most - 1; i++) red.game.players.delete(`x${i}`);
     assert.ok(env.rooms.roster().some((p) => p.name === 'ann' && p.room === 'duel blue · sparrenhof'));
   } finally {

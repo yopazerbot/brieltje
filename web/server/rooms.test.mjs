@@ -89,7 +89,7 @@ test("a room is a game of its own: its place's edge always, the open world's thi
     assert.equal(touched, 0);
     // Room full at ROOM_PLAYERS, the admin too.
     for (let i = 0; i < ROOM_PLAYERS; i++) g.players.set(`p${i}`, {});
-    assert.equal(g.full('admin'), true);
+    assert.ok(g.fullWhy('admin'));
     g.players.clear();
   } finally {
     stop();
