@@ -3430,7 +3430,7 @@ const PLACES_NL: Record<string, string> = {
   'outside stair to roof terrace': 'buitentrap naar het dakterras', 'covered terrace': 'overdekt terras', 'garden shed': 'tuinhuis',
   'back terrace (uncovered)': 'terras achteraan (niet overdekt)', 'path along the outbuilding': 'pad langs het bijgebouw',
   'side path (right)': 'zijpad (rechts)', driveway: 'oprit', Driveway: 'Oprit', 'front path': 'tuinpad vooraan', 'stepping slab': 'stapsteen',
-  planting: 'beplanting', Garden: 'Tuin', street: 'straat', 'play tower': 'speeltoren',
+  planting: 'beplanting', Garden: 'Tuin', Fields: 'Velden', street: 'straat', 'play tower': 'speeltoren',
   'church-roof': 'Dakloop', 'church-pad': 'Landingsdek', 'church-pad-net': 'Landingsdek', 'church-pad-rail': 'Landingsdek',
   // the café at the church (tools/keet.py)
   'front room': 'voorste zaal', 'bar room': 'gelagzaal', 'behind the bar': 'achter de toog', 'back hall': 'gang',

@@ -4496,7 +4496,8 @@ renderer.setAnimationLoop((now: number) => {
       }
     }
 
-    const surface = player.ground.name;
+    // Open ground in the bays between the map's arms (outside the built-up outline): fields, not a garden.
+    const surface = player.ground.name === 'Garden' && !edges.built.inside(player.x, player.z) ? 'Fields' : player.ground.name;
     // Not in a drop: the floor you jumped from keeps its name until you land (it lit the parachute as a room).
     const indoors = player.chute === null && indoorName(surface, roomNames); // shared/parking.mjs: rooms, floors, stairs; never roofs, terraces, the outside stair
     inside = indoors;
