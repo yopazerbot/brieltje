@@ -206,6 +206,9 @@ export class AdminMfa {
         await this.store.deleteSession(k);
       }
     }
+    // Passkeys added before, with the password alone, go too: someone who knew the password then keeps no way in.
+    // The admin adds them again (that asks for the code now). This browser's session stays.
+    await this.auth.passkeys?.dropAll('two-step login turned on');
     this.auth.log('mfa_on', null, { username: this.auth.sessions.get(sessionKey)?.username });
     return { ok: true, recovery: codes };
   }

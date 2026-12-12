@@ -278,21 +278,46 @@ test('a passkey removed while a login with it saves its sessions: that login end
   const { auth, s } = await setUp();
   const dev = await addPasskey(auth, s);
   const id = (await auth.passkeys.list())[0].id;
-  const store = auth.passkeys.store;
-  const update = store.updatePasskey.bind(store);
+  const open = auth.adminByPasskey.bind(auth);
   const made = [];
-  // Just as the login writes its sessions to the passkey, the admin removes it (remove reads the old list).
-  store.updatePasskey = async (key, patch) => {
-    if (patch.sessions) {
-      made.push(...patch.sessions);
-      store.updatePasskey = update;
-      await auth.passkeys.remove(req(), s, id);
-    }
-    return update(key, patch);
+  let removing;
+  // Just as the login has made its sessions, before it writes them to the passkey, the admin removes it.
+  auth.adminByPasskey = async (...a) => {
+    const r = await open(...a);
+    if (!r.error) made.push(r.key, r.panel?.key);
+    removing = auth.passkeys.remove(req(), s, id);
+    return r;
   };
   const { r } = await passkeyLogin(auth, dev);
+  await removing;
   assert.equal(r.code, 'passkeyUnknown');
-  assert.ok(made.length >= 2, 'the login had made its sessions');
-  for (const k of made) assert.equal(auth.sessions.has(k), false, 'and they are gone');
+  assert.ok(made.filter(Boolean).length >= 2, 'the login had made its sessions');
+  for (const k of made.filter(Boolean)) assert.equal(auth.sessions.has(k), false, 'and they are gone');
   assert.equal(auth.sessions.has(s.key), true, 'the password login stays');
+});
+
+test('two logins at once with one passkey: removing it ends the sessions of both', async () => {
+  const { auth, s } = await setUp();
+  const dev = await addPasskey(auth, s); // a synced passkey: it always sends 0
+  const [a, b] = await Promise.all([passkeyLogin(auth, dev, { counter: 0 }, '192.0.2.5'), passkeyLogin(auth, dev, { counter: 0 }, '192.0.2.6')]);
+  assert.ok(!a.r.error && !b.r.error, 'both logged in');
+  const keys = [a.r.key, a.r.panel.key, b.r.key, b.r.panel.key];
+  const id = (await auth.passkeys.list())[0].id;
+  const gone = await auth.passkeys.remove(req(), s, id);
+  assert.equal(gone.ended, 4);
+  for (const k of keys) assert.equal(auth.sessions.has(k), false);
+});
+
+test('turning two-step login on removes passkeys added with the password alone, and the sessions they made', async () => {
+  const { auth, s } = await setUp();
+  const dev = await addPasskey(auth, s);
+  const { r } = await passkeyLogin(auth, dev);
+  auth.mfa.save = async () => {};
+  auth.mfa.start(s.key, s.username);
+  const secret = auth.mfa.pending.get(s.key).secret;
+  const on = await auth.mfa.confirm(s.key, totp(secret, Math.floor(Date.now() / 30000)));
+  assert.equal(on.ok, true);
+  assert.deepEqual(await auth.passkeys.list(), []);
+  assert.equal(auth.sessions.has(r.panel.key), false);
+  assert.equal((await passkeyLogin(auth, dev)).r.code, 'passkeyUnknown');
 });

@@ -126,6 +126,22 @@ export class AdminPasskeys {
     if (n) this.auth.log('passkeys_reset', null, { detail: `ADMIN_PASSWORD changed: ${n} passkeys removed` });
   }
 
+  /** Two-step login turned on: passkeys added before it, with the password alone, go (server/adminMfa.mjs confirm). */
+  async dropAll(why) {
+    const rows = await this.serial(async () => {
+      const all = await this.store.listPasskeys();
+      if (all.length) await this.store.deletePasskeys();
+      return all;
+    });
+    this.gen++;
+    for (const p of rows) for (const k of p.sessions ?? []) {
+      this.auth.sessions.delete(k);
+      await this.store.deleteSession(k);
+    }
+    if (rows.length) this.auth.log('passkeys_reset', null, { detail: `${why}: ${rows.length} passkeys removed` });
+    return rows.length;
+  }
+
   async userId() {
     let id = await this.store.getMeta('admin_passkey_user');
     if (!id) await this.store.setMeta('admin_passkey_user', (id = randomBytes(32).toString('base64url')));
@@ -222,8 +238,14 @@ export class AdminPasskeys {
     if (r.error) return r;
     // The sessions it made, kept with it: removing the passkey ends them (remove).
     const mine = [r.key, ...(r.panel ? [r.panel.key] : [])];
-    const live = (v.passkey.sessions ?? []).filter((k) => this.auth.sessions.has(k));
-    const kept = await this.store.updatePasskey(v.passkey.id, { sessions: [...live, ...mine] });
+    // Read again and written in the queue: two logins at once with one passkey each keep their sessions (the second
+    // write no longer overwrites the first's list), and a remove in the same queue sees both.
+    const kept = await this.serial(async () => {
+      const now = (await this.store.listPasskeys()).find((p) => p.id === v.passkey.id);
+      if (!now || this.gen !== gen) return false;
+      const live = (now.sessions ?? []).filter((k) => this.auth.sessions.has(k));
+      return this.store.updatePasskey(now.id, { sessions: [...live, ...mine] });
+    });
     // Removed while this login was saving (remove read its sessions before these were written): end them again.
     if (!kept || this.gen !== gen) {
       for (const k of mine) {
@@ -333,9 +355,13 @@ export class AdminPasskeys {
   async remove(req, s, id) {
     if (typeof id !== 'string' || !text(id, 1400)) return { error: 'No such passkey.', code: 'notFound', status: 404 };
     this.gen++; // before any await: a login with it still saving its session gets none, or has it ended again (login)
-    const p = (await this.store.listPasskeys()).find((x) => x.id === id);
+    // Read and deleted in the queue the logins write their sessions in (login): none slips in between.
+    const p = await this.serial(async () => {
+      const row = (await this.store.listPasskeys()).find((x) => x.id === id);
+      if (row) await this.store.deletePasskey(id);
+      return row;
+    });
     if (!p) return { error: 'No such passkey.', code: 'notFound', status: 404 };
-    await this.store.deletePasskey(id);
     let ended = 0;
     for (const k of p.sessions ?? []) {
       if (this.auth.sessions.delete(k)) ended++;

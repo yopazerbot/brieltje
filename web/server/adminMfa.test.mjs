@@ -24,6 +24,9 @@ function memoryStore() {
     async deleteSession(key) { this.sessions = this.sessions.filter((s) => s.key !== key); },
     async deleteSessionsOf(username) { this.sessions = this.sessions.filter((s) => s.username !== username); },
     async getAccount() { return null; },
+    passkeys: [], // turning two-step login on removes them (server/adminPasskeys.mjs dropAll)
+    async listPasskeys() { return this.passkeys; },
+    async deletePasskeys() { const n = this.passkeys.length; this.passkeys = []; return n; },
   };
 }
 const req = (ip = '192.0.2.5') => ({ headers: {}, socket: { remoteAddress: ip } });
