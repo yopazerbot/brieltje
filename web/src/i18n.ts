@@ -825,6 +825,7 @@ const en = {
   'online.countOpen': '{n} online',
   'online.you': '{name} (you)',
   'online.more': '+ {n} more',
+  'wanted.word': 'Wanted', // beside the stars under the minimap (ui/wanted.ts)
   'role.admin': '{name} (admin)',
   'place.outside': 'Outside',
   'prompt.open': '{key}  Open {door}',
@@ -2424,6 +2425,7 @@ const nl = {
   'online.countOpen': '{n} online',
   'online.you': '{name} (jij)',
   'online.more': '+ {n} anderen',
+  'wanted.word': 'Gezocht',
   'role.admin': '{name} (beheerder)',
   'place.outside': 'Buiten',
   // A colon after the key or button: "Gebruik: uitstappen" reads as Dutch, where "Gebruik Uitstappen" doesn't.

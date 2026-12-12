@@ -1,16 +1,36 @@
 /* The wanted mark (ui/wanted.ts): small stars along the bottom of the minimap, and a faint red and blue glow along the
    top edge while an officer sees you. Opacity animations only: nothing to lay out or paint each frame. */
 #wanted {
-  position: fixed; z-index: 16; top: calc(18px + 180px - 26px + env(safe-area-inset-top, 0px)); right: calc(24px + env(safe-area-inset-right, 0px)); width: 180px;
-  display: flex; justify-content: center; pointer-events: none;
-  font: 700 17px/1 var(--font); letter-spacing: 0;
+  /* Placed beside the minimap from its box (ui/wanted.ts place). */
+  position: fixed; z-index: 16; display: flex; justify-content: center; pointer-events: none;
+  font: 700 19px/1 var(--font); letter-spacing: 0;
 }
-#wanted[hidden], #wanted-edge[hidden] { display: none; }
+#wanted[hidden], #wanted-edge[hidden], #wanted-ring[hidden] { display: none; }
 /* A small dark pill, as the stall's chip: the stars read over the map's light ground too. */
 #wanted > div {
-  display: flex; gap: 3px; padding: 2px 8px 3px; border-radius: 999px;
-  background: rgba(22, 32, 42, 0.72); border: 1px solid rgba(245, 239, 228, 0.18);
+  display: flex; align-items: center; gap: 3px; padding: 3px 10px 4px; border-radius: 999px; white-space: nowrap;
+  background: rgba(22, 32, 42, 0.8); border: 1px solid rgba(245, 239, 228, 0.25);
 }
+#wanted b { font-size: 0.62em; letter-spacing: 0.08em; text-transform: uppercase; color: #f5efe4; margin-right: 5px; }
+/* A star added: the pill pops and flashes red and blue for a moment (transform and opacity only). */
+#wanted.up > div { animation: wanted-pop 0.5s cubic-bezier(0.2, 1.6, 0.4, 1); }
+#wanted.up > div::after {
+  content: ''; position: absolute; inset: -2px; border-radius: 999px; pointer-events: none;
+  background: linear-gradient(90deg, rgba(225, 60, 60, 0.9), rgba(60, 110, 235, 0.9)); opacity: 0;
+  animation: wanted-flash 0.4s ease-in-out 4;
+}
+#wanted > div { position: relative; }
+@keyframes wanted-pop { 0% { transform: scale(0.6); } 100% { transform: scale(1); } }
+@keyframes wanted-flash { 50% { opacity: 0.55; } }
+/* Round the minimap while wanted: red and blue taking turns, as a police car's lights. */
+#wanted-ring { position: fixed; z-index: 15; border-radius: 50%; pointer-events: none; }
+#wanted-ring::before, #wanted-ring::after {
+  content: ''; position: absolute; inset: -3px; border-radius: 50%; opacity: 0;
+  animation: wanted-pulse 1s ease-in-out infinite;
+}
+#wanted-ring::before { box-shadow: 0 0 0 3px rgba(225, 60, 60, 0.95), 0 0 14px 2px rgba(225, 60, 60, 0.6); }
+#wanted-ring::after { box-shadow: 0 0 0 3px rgba(60, 110, 235, 0.95), 0 0 14px 2px rgba(60, 110, 235, 0.6); animation-delay: -0.5s; }
+#wanted-ring.search::before, #wanted-ring.search::after { animation-duration: 2.4s; }
 #wanted span { color: rgba(242, 193, 78, 0.22); }
 #wanted span.on { color: #f2c14e; } /* gold when lit (Yoshi, 12 Dec 2026) */
 #wanted.search span.on { animation: wanted-blink 1.4s ease-in-out infinite; }
@@ -24,12 +44,13 @@
 }
 #wanted-edge::before { background: linear-gradient(90deg, rgba(225, 60, 60, 0.75), rgba(225, 60, 60, 0) 55%); }
 #wanted-edge::after { background: linear-gradient(270deg, rgba(60, 110, 235, 0.75), rgba(60, 110, 235, 0) 55%); animation-delay: -0.6s; }
-@keyframes wanted-pulse { 50% { opacity: 0.45; } }
-/* On a phone the minimap is smaller (style.css body.touch #minimap), and on a small screen (body.compact). */
-body.touch #wanted { top: calc(8px + 110px - 22px + env(safe-area-inset-top, 0px)); right: calc(12px + env(safe-area-inset-right, 0px)); width: 110px; font-size: 14px; }
-body.compact #wanted { top: calc(8px + 124px - 22px + env(safe-area-inset-top, 0px)); right: 12px; width: 124px; font-size: 14px; }
-body.watching #wanted, body.watching #wanted-edge { display: none !important; }
+@keyframes wanted-pulse { 50% { opacity: 0.6; } }
+body.touch #wanted, body.compact #wanted { font-size: 16px; }
+body.watching #wanted, body.watching #wanted-edge, body.watching #wanted-ring { display: none !important; }
 @media (prefers-reduced-motion: reduce) {
   #wanted.search span.on { animation: none; opacity: 0.55; }
   #wanted-edge::before, #wanted-edge::after { animation: none; opacity: 0.3; }
+  #wanted.up > div, #wanted.up > div::after { animation: none; }
+  #wanted-ring::before { animation: none; opacity: 0.7; }
+  #wanted-ring::after { animation: none; }
 }
