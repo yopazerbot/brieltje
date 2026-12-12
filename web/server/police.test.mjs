@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { buildVillagers, villagerPose } from '../shared/villagers.mjs';
 import { catWalk } from '../shared/cats.mjs';
-import { findPath, heatLevel, HEAT, isOfficer, OFFICER, officerName } from '../shared/police.mjs';
+import { findPath, heatLevel, HEAT, isOfficer, newOfficer, OFFICER, officerName, stepOfficer } from '../shared/police.mjs';
 import { noShoot } from '../shared/zones.mjs';
 import { homeAt } from '../shared/homes.mjs';
 import { NAME_RE } from './auth.mjs';
@@ -376,6 +376,25 @@ test('a game started while officers are out: they go at once and never count as 
   assert.equal(s.game.modes.state.kind, 'teams');
   assert.deepEqual(Object.keys(s.game.modes.state.teams).sort(), ['ann', 'bob'], 'no officer on a team');
   assert.equal(s.officers().length, 0);
+});
+
+test('an officer that finds no way to its player searches again only every pathMs, not every step', () => {
+  // Shut in a 4 m pen, at its side nearest the player: no way out, and no square nearer (findPath gives null).
+  // Each search asks free() about the squares it looks at.
+  let asked = 0;
+  const free = (x, z) => (asked++, Math.abs(x) < 2 && Math.abs(z) < 2);
+  const env = { free, ok: free, solid: () => false, ground: () => 0, budget: 3000 };
+  const now0 = 1_000_000;
+  const o = newOfficer(1.5, 0, 0.5, 'ann', now0, { x: 30, z: 0.5 });
+  const t = { x: 30, y: 0, z: 0.5, alive: true, armed: false, hostile: false, onFoot: true, stillMs: 0, hidden: true };
+  assert.equal(findPath(free, 1.5, 0.5, 30, 0.5), null);
+  stepOfficer(o, t, env, now0, 0.05);
+  const first = asked;
+  assert.ok(first > 0, 'searched once');
+  for (let ms = 50; ms < OFFICER.pathMs; ms += 50) stepOfficer(o, t, env, now0 + ms, 0.05);
+  assert.equal(asked, first, 'no search while the last found nothing, until pathMs');
+  stepOfficer(o, t, env, now0 + OFFICER.pathMs, 0.05);
+  assert.ok(asked > first, 'then once more');
 });
 
 test('the school grounds: no misdeed counts there, no officer comes in, and one standing there is out of sight', () => {

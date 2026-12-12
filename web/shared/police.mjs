@@ -338,9 +338,13 @@ export function stepOfficer(o, t, env, now, dt, rand = Math.random) {
   return null;
 }
 
-/** Officer `o` walks (or runs) towards (gx, gz) along a path worked out again every OFFICER.pathMs or when the goal moved. */
+/**
+ * Officer `o` walks (or runs) towards (gx, gz) along a path worked out again every OFFICER.pathMs or when the goal moved.
+ * No way found counts as a path until then too: it stands and waits (a search that finds nothing looks at the whole
+ * budget, and every step it cost a phone 15 ms an officer).
+ */
 function walkTo(o, gx, gz, env, now, dt, run) {
-  if (!o.path || now - o.pathAt >= OFFICER.pathMs || !o.pathTo || Math.hypot(o.pathTo.x - gx, o.pathTo.z - gz) > 3) {
+  if (now - o.pathAt >= OFFICER.pathMs || !o.pathTo || Math.hypot(o.pathTo.x - gx, o.pathTo.z - gz) > 3) {
     o.path = findPath(env.free, o.x, o.z, gx, gz, env.budget ? { budget: env.budget } : undefined);
     o.pathAt = now;
     o.pathTo = { x: gx, z: gz };
