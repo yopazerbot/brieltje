@@ -40,7 +40,6 @@ import { ARENAS } from '../shared/arenas.mjs';
 import { FLAG_COLORS, FLAG_TEAMS } from '../shared/flagFields.mjs';
 import { homeAt } from '../shared/homes.mjs';
 import { PORTALS } from '../shared/portals.mjs';
-import { PROTO } from '../shared/wire.mjs';
 import { noShoot } from '../shared/zones.mjs';
 
 const RIFLE = JSON.parse(readFileSync(new URL('../shared/weapons.json', import.meta.url), 'utf8')).rifle;
@@ -193,7 +192,7 @@ export class FlagGuards {
       score: { kills: 0, deaths: 0, points: 0 }, hp: 100, alive: true, respawnAt: 0, protectedUntil: 0, nextHit: 0, weapons: new Set(), joinTime: now, spawned: false,
       nades: [], thrown: [],
       // The ticks' fields (Game.snapshot): read as a page of today's protocol that never answers a ping or falls silent.
-      proto: PROTO, sight: false, stamp: t, fresh: true, warp: 0, sentKey: '', slot: (i * 3 + (team === 'red' ? 1 : 0)) % 20, full: false,
+      sight: false, stamp: t, fresh: true, warp: 0, sentKey: '', slot: (i * 3 + (team === 'red' ? 1 : 0)) % 20, full: false,
       states: 0, others: 0, pingN: 0, pingAt: 0, pingNext: Infinity, rtt: null, rttAvg: null, ctGap: null, ctAt: 0, heard: Infinity,
       movedAt: now, budget: 0.5, vbudget: 0.5,
       // Its own: the round, where it is on it, which way it goes, its gun and what it aims at.

@@ -145,21 +145,6 @@ test('the welcome lists no bike or car standing inside a home the page may not s
   assert.ok(w.cars.every((c) => homeAt(c.x, c.z, c.y) === null));
 });
 
-test('pages from before the ticks get nobody who is inside a home', () => {
-  const { game, grants, player } = setup();
-  const h = HOMES[3];
-  const { inside, outside } = spots(h);
-  player('owner', inside);
-  const old = player('old', outside);
-  old.proto = 1;
-  player('third', outside);
-  grants.add(`k-owner|${h.id}`);
-  grants.add(`k-old|${h.id}`);
-  game.oldStates(Date.now());
-  const states = old.got.find((m) => m.t === 'states');
-  assert.ok(states && !states.players.some((s) => s.name === 'owner'));
-});
-
 test('hide and seek and tag: nobody stands inside a home, with its code or not, and keeps the code', () => {
   const { game, grants, player } = setup();
   const h = HOMES[3];
@@ -210,8 +195,6 @@ for (const h of HOMES) {
     const rider = player('rider', inside);
     const friend = player('friend', outside);
     const other = player('other', outside);
-    const old = player('old', outside);
-    old.proto = 1;
     grants.add(`k-rider|${h.id}`);
     grants.add(`k-friend|${h.id}`);
     const horse = game.horses[0];
@@ -224,8 +207,6 @@ for (const h of HOMES) {
     game.snapshot(Date.now());
     assert.ok(!entries(other, 'h').some((e) => e[0] === 0), 'the ticks');
     assert.ok(entries(friend, 'h').some((e) => e[0] === 0));
-    game.oldStates(Date.now());
-    assert.ok(!old.got.find((m) => m.t === 'states').horses.some((q) => q.i === 0), 'pages from before the ticks');
     other.alive = false; // a refused mount tells the page the horse as it is: not this one
     other.got.length = 0;
     game.mountHorse('other', other, horse, Date.now());

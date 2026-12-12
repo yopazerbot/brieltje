@@ -2,8 +2,7 @@
 // Players send their position 20 times a second while they move (a few times a second standing
 // still); twenty times a second the server sends every page what moved (shared/wire.mjs: players,
 // cars, horses, strongmen), and forwards chat, door changes and shots. The admin can kick players.
-// Pages from before protocol 2 (still open during a deploy) get the old full states ten times a
-// second. Every two seconds the server pings each page and keeps the time there and back.
+// Every two seconds the server pings each page and keeps the time there and back.
 //
 // Combat (players in Action mode only): the shooter's browser reports a hit,
 // the server checks it is plausible and keeps health, kills, deaths, points,
@@ -100,7 +99,6 @@ const DEFAULT_PLAYERS = 0;
 /** The most watch views at once, the open world and the duel's rooms together (src/watch.ts: the admin's watch page shows up to four, a second screen four more). */
 const MAX_WATCHERS = 8;
 const KEYFRAME = 20; // ticks: everything goes to every page at least this often (once a second), moved or not
-const OLD_EVERY = 2; // ticks: pages from before protocol 2 get the full states every other tick (ten a second, as before)
 const PING_MS = 2000;
 // A page that sends nothing this long, not even the answer to a ping (a phone or tablet gone to sleep,
 // Wi-Fi gone without a goodbye), is let go: its connection can stay open on our side for many minutes,
@@ -655,6 +653,14 @@ export class Game {
       socket.write('HTTP/1.1 403 Forbidden\r\n\r\n');
       return socket.destroy();
     }
+    // The page names the ticks it reads (/ws?v=2, shared/wire.mjs); every page has since November 2026. A connection
+    // without is refused: it would get none of the backpressure (server/backpressure.mjs) nor the silence check
+    // (pings), so a client that reads slowly or never could hold the server's memory without end (denial of service).
+    const v = Number(new URL(req.url, 'http://local').searchParams.get('v'));
+    if (!(v >= PROTO)) {
+      socket.write('HTTP/1.1 403 Forbidden\r\n\r\n');
+      return socket.destroy();
+    }
     if (gone) {
       return this.wss.handleUpgrade(req, socket, head, (ws) => {
         this.send(ws, { t: 'roomgone' });
@@ -665,9 +671,8 @@ export class Game {
     // hall screen, server/rooms.mjs upgrade), a few at once; never in a players' room. It sees every player (a
     // wallhack, so nobody else may), and is never a player.
     if (new URL(req.url, 'http://local').searchParams.get('watch') === '1') {
-      const v = Number(new URL(req.url, 'http://local').searchParams.get('v'));
       const watching = this.hub ? this.hub.games().reduce((n, g) => n + g.watchers.size, 0) : this.watchers.size; // all places together
-      if (session.role !== 'admin' || (this.room && !this.room.duel) || watching >= MAX_WATCHERS || !(v >= PROTO)) {
+      if (session.role !== 'admin' || (this.room && !this.room.duel) || watching >= MAX_WATCHERS) {
         socket.write('HTTP/1.1 403 Forbidden\r\n\r\n');
         return socket.destroy();
       }
@@ -681,9 +686,6 @@ export class Game {
         ws.close(4005, 'The doors are locked');
       });
     }
-    // The page asks for the ticks it reads (/ws?v=2, shared/wire.mjs); without, it is from before them.
-    const v = Number(new URL(req.url, 'http://local').searchParams.get('v'));
-    const proto = v >= PROTO ? PROTO : 1;
     const why = already ? null : this.fullWhy(session.role, session.username);
     if (why) {
       // A browser can't read why an upgrade was refused (it only sees a dropped connection), so the page
@@ -694,7 +696,7 @@ export class Game {
         ws.close(4003, 'The house is full');
       });
     }
-    this.wss.handleUpgrade(req, socket, head, (ws) => this.join(ws, session, req, proto));
+    this.wss.handleUpgrade(req, socket, head, (ws) => this.join(ws, session, req));
   }
 
   /**
@@ -714,7 +716,7 @@ export class Game {
     return capacity.refuses(this.players.size - (this.flagGuards?.size ?? 0) - (this.police?.size ?? 0), this.rules.maxPlayers, name); // guards (server/flagGuards.mjs) and officers (server/police.mjs) take no place
   }
 
-  join(ws, session, req, proto = 1) {
+  join(ws, session, req) {
     const name = session.username;
     const old = this.players.get(name);
     if (old) old.ws.close(4000, 'Logged in somewhere else');
@@ -741,7 +743,7 @@ export class Game {
       // The ticks: which the page reads, when its state was taken (`stamp`, the server's clock), whether
       // it sent one since the last tick, a counter of the server's moves (respawn, portal), the state
       // in the last tick, its turn in the keyframe, and the first tick with everything.
-      proto, sight: new URL(req?.url ?? '/', 'http://local').searchParams.get('sight') === '1', stamp: mono(), fresh: false, warp: 0, sentKey: '', slot: randomInt(KEYFRAME), full: true,
+      sight: new URL(req?.url ?? '/', 'http://local').searchParams.get('sight') === '1', stamp: mono(), fresh: false, warp: 0, sentKey: '', slot: randomInt(KEYFRAME), full: true,
       states: 0, others: 0, pingN: 0, pingAt: 0, pingNext: mono() + 500, rtt: null, rttAvg: null, ctGap: null, ctAt: 0,
       heard: mono(), // the last message from the page (see SILENT_MS)
     };
@@ -815,7 +817,7 @@ export class Game {
    * thirty messages a second are even read); it goes on its close or when it falls silent (pings).
    */
   watcher(ws, session) {
-    const w = { ws, key: session.key, role: 'admin', watch: true, proto: PROTO, sight: true, full: true, heard: mono(), pingN: 0, pingAt: 0, pingNext: mono() + 500, rtt: null, msgs: 0, window: 0 };
+    const w = { ws, key: session.key, role: 'admin', watch: true, sight: true, full: true, heard: mono(), pingN: 0, pingAt: 0, pingNext: mono() + 500, rtt: null, msgs: 0, window: 0 };
     this.watchers.add(w);
     this.send(ws, { ...this.welcome(w, '', '', Date.now()), watch: true, role: 'watcher' });
     ws.on('message', (raw) => {
@@ -885,13 +887,6 @@ export class Game {
   /** A clown or a strongman (who also gets the fight in him: health, where he is, what he does). */
   character(id, x, y, z, kind) {
     return { id, x, y, z, kind, until: 0, ...(kind === 'strongman' ? { brain: newBrute(id, x, y, z, FIGHT) } : {}) };
-  }
-
-  /** The strongmen for pages from before protocol 2: where each is, what he does, his health. */
-  bruteList() {
-    return [...this.clowns.values()]
-      .filter((c) => c.brain && !this.homeOf('brute', c.brain))
-      .map(({ id, brain: b }) => ({ id, x: +b.x.toFixed(2), z: +b.z.toFixed(2), yaw: +b.yaw.toFixed(3), speed: +b.speed.toFixed(2), act: b.act, hp: b.hp }));
   }
 
   /** The strongmen take a step; what they throw lands later, a stomp hurts at once. */
@@ -3231,7 +3226,7 @@ export class Game {
    * The tick (shared/wire.mjs) for every page: what moved or changed, and each thing in its turn of
    * the keyframe; everything for a page that just connected; each page's own player left out. Each
    * entry is written once and shared by the pages, so a tick costs about one line per thing plus one
-   * list per page. Pages from before protocol 2 get the old full states every other tick.
+   * list per page.
    */
   snapshot(now) {
     const st = mono();
@@ -3307,16 +3302,11 @@ export class Game {
     const changed = rest(false);
     let everything = null;
     let shared = null; // every thing's key this tick while none is inside a home: what each page on the shared lists has (hadThings)
-    let old = false;
     for (const [name, p] of this.audience()) { // the watch views too, as a page without any home's right
       // One page's part guarded on its own: a throw in it (its view, its socket) costs that page this tick, never the
       // others theirs. Its next tick is a full one; failing for STUCK_MS in a row, it is closed and connects again fresh.
       let failed = false;
       try {
-        if (p.proto < PROTO) {
-          old = true;
-          continue;
-        }
         if (p.ws.readyState !== p.ws.OPEN) continue;
         if (backlog(p, name, now) !== 'send') continue; // behind on a slow link: no tick now, a full one once it caught up (server/backpressure.mjs)
         const all = p.full;
@@ -3390,25 +3380,10 @@ export class Game {
         if (!failed) p.snapFail = 0;
       }
     }
-    if (old && turn % OLD_EVERY === 0) this.oldStates(now);
-  }
-
-  /** Pages from before protocol 2 (still open during a deploy): the strongmen and everyone's full state, as before. */
-  oldStates(now) {
-    const send = (msg) => {
-      const data = JSON.stringify(msg);
-      for (const p of this.players.values()) if (p.proto < PROTO && p.ws.readyState === p.ws.OPEN) p.ws.send(data);
-    };
-    send({ t: 'brutes', list: this.bruteList() });
-    if (this.players.size < 2) return;
-    const states = [];
-    // Nobody inside a home (homeGate.hides): this one list goes to every old page alike.
-    for (const [name, p] of this.players) if (p.state && !this.gate.insideOf(p)) states.push({ name, ...p.state, alive: p.alive, safe: now < p.protectedUntil });
-    send({ t: 'states', players: states, cars: Object.values(this.cars).filter((c) => !this.homeOf('car', c)), horses: this.horses.filter((h) => !this.homeOf('horse', h)) });
   }
 
   /**
-   * Every two seconds a ping to each page (protocol 2), carrying the last time there and back for it
+   * Every two seconds a ping to each page, carrying the last time there and back for it
    * to show. The answer counts only for the ping asked (a random number), once: a page can't make its
    * time look shorter, and unasked answers are dropped. A page that sent nothing for SILENT_MS is let
    * go (its 'close' frees what it held); it connects again when it wakes up, back where it was.
@@ -3416,7 +3391,6 @@ export class Game {
   pings() {
     const t = mono();
     for (const p of [...this.players.values(), ...this.watchers]) {
-      if (p.proto < PROTO) continue;
       if (t - p.heard > SILENT_MS) {
         p.ws.terminate();
         continue;
