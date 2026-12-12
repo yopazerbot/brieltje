@@ -208,7 +208,7 @@ test("the lock's own list comes back only with a locked door: an open door's old
   a.keeper.stop();
   assert.equal(a.h.admitted.size, 0);
   a.h.act('admin', { op: 'lock', on: true });
-  assert.equal(a.h.shut({ username: 'old', role: 'guest' }), true);
+  assert.equal(a.h.shut({ username: 'old', role: 'guest', since: 1 }), true);
 });
 
 test("taken back more than 24 hours on, the guests come off the lock's list; accounts stay, the doors stay locked", async () => {
@@ -224,7 +224,7 @@ test("taken back more than 24 hours on, the guests come off the lock's list; acc
   old.keeper.stop();
   assert.equal(old.h.locked, true);
   assert.deepEqual([...old.h.admitted], ['acc'], 'the guest gone, the account kept');
-  assert.equal(old.h.shut({ username: 'gia', role: 'guest' }), true);
+  assert.equal(old.h.shut({ username: 'gia', role: 'guest', since: 1 }), true);
   // A row from before guests were marked: every name taken for a guest.
   const before = server(new Map([[EVENING_KEY, JSON.stringify({ at: t - 25 * 3600_000, evening: { locked: true, admitted: ['gia', 'acc'] } })]]), () => t);
   await before.keeper.load();
@@ -244,4 +244,19 @@ test("the host's last game's time comes back with the evening, so calm still end
   await b.keeper.load();
   b.keeper.stop();
   assert.equal(b.h.hostedAt, t - 5000);
+});
+
+test("the lock's times come back with it: a guest session from after the lock knocks after a restart too", async () => {
+  const t = 1_800_000_000_000;
+  const meta = new Map([[EVENING_KEY, JSON.stringify({ at: t, evening: { locked: true, admitted: ['gia'], lockGuests: ['gia'], lockAt: { gia: t - 1000 } } })]]);
+  const a = server(meta, () => t);
+  await a.keeper.load();
+  a.keeper.stop();
+  assert.equal(a.h.shut({ username: 'gia', role: 'guest', since: t - 2000 }), false);
+  assert.equal(a.h.shut({ username: 'gia', role: 'guest', since: t - 500 }), true);
+  // A row from before the times were kept: when it was written.
+  const b = server(new Map([[EVENING_KEY, JSON.stringify({ at: t, evening: { locked: true, admitted: ['gia'], lockGuests: ['gia'] } })]]), () => t);
+  await b.keeper.load();
+  b.keeper.stop();
+  assert.equal(b.h.lockAt.get('gia'), t);
 });

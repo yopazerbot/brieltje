@@ -86,12 +86,12 @@ test("locked doors: only who played at the lock (or was let in since) comes in; 
   h.teams.oldname = 0;
   h.scores.oldname = { points: 3, wins: 1, played: 1 };
   h.act('admin', { op: 'lock', on: true });
-  assert.equal(h.shut({ username: 'oldname', role: 'guest' }), true, 'a stranger using an old name is kept out');
+  assert.equal(h.shut({ username: 'oldname', role: 'guest', since: 1 }), true, 'a stranger using an old name is kept out');
   s.leave('ann');
   assert.equal(h.shut({ username: 'ann', role: 'player' }), false, 'ann, playing at the lock, back in after a drop');
-  assert.equal(h.shut({ username: 'newbie', role: 'guest' }), true);
+  assert.equal(h.shut({ username: 'newbie', role: 'guest', since: 1 }), true);
   h.act('admin', { op: 'admit', name: 'newbie' });
-  assert.equal(h.shut({ username: 'newbie', role: 'guest' }), false, 'let in by the host while locked');
+  assert.equal(h.shut({ username: 'newbie', role: 'guest', since: 1 }), false, 'let in by the host while locked');
   assert.equal(h.shut({ username: 'boss', role: 'admin' }), false, 'the admin always');
   // Opened: the lock's list goes. Locked again: who plays then.
   h.act('admin', { op: 'lock', on: false });
@@ -100,7 +100,7 @@ test("locked doors: only who played at the lock (or was let in since) comes in; 
   h.act('admin', { op: 'lock', on: true });
   assert.deepEqual([...h.admitted], ['cid'], 'only who plays at this lock');
   assert.equal(h.shut({ username: 'ann', role: 'player' }), true, 'ann, gone before this lock, waits to be let in');
-  assert.equal(h.shut({ username: 'newbie', role: 'guest' }), true);
+  assert.equal(h.shut({ username: 'newbie', role: 'guest', since: 1 }), true);
 });
 
 test("a guest whose session ended is off the locked doors' list; an account stays on it", () => {
@@ -117,14 +117,14 @@ test("a guest whose session ended is off the locked doors' list; an account stay
   h.sweepLock(new Map([['k-gia', { username: 'gia', role: 'guest', expires: now - 1 }]]), now);
   assert.ok(!h.admitted.has('gia'), 'the guest is off the list');
   assert.ok(h.admitted.has('acc'), "an account's name is its owner's alone: it stays");
-  assert.equal(h.shut({ username: 'gia', role: 'guest' }), true);
+  assert.equal(h.shut({ username: 'gia', role: 'guest', since: 1 }), true);
   assert.equal(h.shut({ username: 'acc', role: 'player' }), false);
   assert.equal(h.locked, true, 'the doors stay locked');
   // A guest the host let in is a guest too.
-  h.shut({ username: 'newbie', role: 'guest' });
+  h.shut({ username: 'newbie', role: 'guest', since: 1 });
   h.act('admin', { op: 'admit', name: 'newbie' });
   h.sweepLock(new Map(), now);
-  assert.equal(h.shut({ username: 'newbie', role: 'guest' }), true);
+  assert.equal(h.shut({ username: 'newbie', role: 'guest', since: 1 }), true);
 });
 
 test('a bring-over still on its way is on the lock\'s list; one that never arrived is not', () => {
@@ -137,7 +137,7 @@ test('a bring-over still on its way is on the lock\'s list; one that never arriv
   h.act('admin', { op: 'lock', on: true });
   assert.ok(h.admitted.has('coming'), 'still on the way');
   assert.ok(!h.admitted.has('never'), 'never arrived: knocks like anyone');
-  assert.equal(h.shut({ username: 'never', role: 'guest' }), true);
+  assert.equal(h.shut({ username: 'never', role: 'guest', since: 1 }), true);
 });
 
 test("8 hours after the host's last game free play is no longer calm; the scoreboard and teams stay", () => {
@@ -192,4 +192,38 @@ test("outside a hosted evening a player's team goes 30 s after they leave; durin
   h.act('admin', { op: 'reset' });
   assert.equal(h.teamCount, 0);
   assert.deepEqual(Object.keys(h.teams), []);
+});
+
+test('the lock passes only the session it was made for: a guest name taken over after a logout knocks, even before the sweep', () => {
+  const s = setup();
+  s.join('gia', 'guest');
+  s.join('acc', 'player');
+  const h = s.game.host;
+  const t = Date.now();
+  h.act('admin', { op: 'lock', on: true });
+  assert.equal(h.shut({ username: 'gia', role: 'guest', since: t - 60_000 }), false, 'gia, logged in before the lock, back in after a drop');
+  // Gia logged out; someone else logs in as gia a minute later, before any sweep ran.
+  assert.equal(h.shut({ username: 'gia', role: 'guest', since: t + 60_000 }), true, 'a newer session under her name knocks');
+  assert.equal(h.shut({ username: 'gia', role: 'guest' }), true, 'a session without a known start knocks too');
+  // An account's name passes only with an account's session, never a guest's.
+  assert.equal(h.shut({ username: 'acc', role: 'player', since: t + 60_000 }), false);
+  assert.equal(h.shut({ username: 'acc', role: 'guest', since: 1 }), true, "an account's name with a guest session knocks");
+});
+
+test("the host lets in ahead of a knock with the role the sessions show; nobody yet: the first session to come is bound", () => {
+  const s = setup();
+  s.join('ann');
+  const h = s.game.host;
+  const t = Date.now();
+  s.game.auth.sessions = new Map([['k-pal', { username: 'pal', role: 'player', expires: t + 1000, since: t - 5000 }]]);
+  h.act('admin', { op: 'lock', on: true });
+  h.act('admin', { op: 'admit', name: 'pal' });
+  assert.equal(h.lockGuests.has('pal'), false, "pal's session is an account's");
+  assert.equal(h.shut({ username: 'pal', role: 'guest', since: 1 }), true, 'a guest under that name knocks');
+  assert.equal(h.shut({ username: 'pal', role: 'player', since: t - 5000 }), false);
+  // Nobody has the name yet: the first to come with it is let in and bound to it.
+  h.act('admin', { op: 'admit', name: 'zoe' });
+  assert.equal(h.shut({ username: 'zoe', role: 'guest', since: t + 10 }), false, 'the first session comes in');
+  assert.equal(h.shut({ username: 'zoe', role: 'guest', since: t + 20 }), true, 'another, later session under the name knocks');
+  assert.equal(h.shut({ username: 'zoe', role: 'guest', since: t + 10 }), false, 'the bound one again: in');
 });

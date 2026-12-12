@@ -59,11 +59,11 @@ test('the host kicks and lets in by a name typed with capitals, never kicking th
   assert.equal(s.act({ op: 'kick', name: 'Admin' }).code, 'pickAnother', 'the host is not their own kick');
   // Someone knocking at the locked doors, let in as typed; someone not yet here, let in ahead.
   s.game.host.locked = true;
-  assert.equal(s.game.host.shut({ username: 'mol', role: 'guest' }), true, 'mol waits at the door');
+  assert.equal(s.game.host.shut({ username: 'mol', role: 'guest', since: 1 }), true, 'mol waits at the door');
   assert.deepEqual(s.act({ op: 'admit', name: 'Mol' }), { ok: true });
-  assert.equal(s.game.host.shut({ username: 'mol', role: 'guest' }), false, 'mol may come in');
+  assert.equal(s.game.host.shut({ username: 'mol', role: 'guest', since: 1 }), false, 'mol may come in');
   assert.deepEqual(s.act({ op: 'admit', name: 'Vos' }), { ok: true });
-  assert.equal(s.game.host.shut({ username: 'vos', role: 'guest' }), false, 'vos may come in when they arrive');
+  assert.equal(s.game.host.shut({ username: 'vos', role: 'guest', since: 1 }), false, 'vos may come in when they arrive');
 });
 
 test('two names that differ only in case match neither; a guard matches nobody; an unknown name stays unknown', () => {

@@ -90,8 +90,13 @@ export class Host {
     // organiser deletes them, and a guest can take any free name, so an old name is no key to locked doors.
     this.admitted = new Set();
     // Those on it who are guests: dropped from it when their session ends (sweepLock), since a guest's name can be taken
-    // by someone else afterwards. An account's name is its owner's alone.
+    // by someone else afterwards. An account's name is its owner's alone: it passes with an account's session only.
     this.lockGuests = new Set();
+    // When each name was put on it: a guest passes only with a session that began no later (shut), so a name taken over
+    // after a logout never passes, even before the next sweep.
+    this.lockAt = new Map();
+    // Let in by the host before anyone of that name knocked or logged in: the first session to come with it is bound to it.
+    this.lockAny = new Set();
     this.knocking = new Map(); // name -> { at, role }: tried to come in while locked
     this.leaving = new Map(); // name -> when they left: their team entry goes LEFT_MS on, outside a hosted evening (left)
     this.frozen = null; // { text } while everyone is frozen
@@ -144,12 +149,31 @@ export class Host {
 
   // ------------------------------------------------------------------ the game asks
 
-  /** A newcomer is kept outside: the doors are locked, they aren't the admin, and they aren't on the lock's own list. */
+  /** A newcomer is kept outside: the doors are locked, they aren't the admin, and the lock's own list doesn't let them pass. */
   shut(session) {
     const name = session.username;
-    if (!this.locked || session.role === 'admin' || this.admitted.has(name)) return false;
+    if (!this.locked || session.role === 'admin' || this.passes(session)) return false;
     this.knocking.set(name, { at: Date.now(), role: session.role });
     return true;
+  }
+
+  /**
+   * Whether `session` passes the locked doors on the lock's own list: its name on it, and the session the one it was put
+   * there for. An account's name only with a session that isn't a guest's; a guest's only with a guest session that
+   * began no later than the name was put on the list (one that logged in since, under a name left free, is someone else).
+   * Let in ahead of anyone (lockAny): the first session to come is bound to it.
+   */
+  passes(session) {
+    const name = session.username;
+    if (!this.admitted.has(name)) return false;
+    if (this.lockAny.has(name)) {
+      this.lockAny.delete(name);
+      this.lockIn(name, session.role, Number.isFinite(session.since) ? session.since : Date.now());
+      return true;
+    }
+    if (!this.lockGuests.has(name)) return session.role !== 'guest';
+    const at = this.lockAt.get(name);
+    return session.role === 'guest' && Number.isFinite(session.since) && Number.isFinite(at) && session.since <= at;
   }
 
   /**
@@ -470,7 +494,7 @@ export class Host {
         return { ok: true };
       case 'admit':
         if (!name) return { error: 'Who?', code: 'pickAnother' };
-        this.lockIn(name, this.knocking.get(name)?.role ?? 'guest'); // not knocking: taken for a guest (the stricter)
+        this.admit(name);
         this.knocking.delete(name);
         return { ok: true };
       case 'refuse':
@@ -518,8 +542,7 @@ export class Host {
         return { ok: true };
       case 'kick':
         if (!known(name) || name === by) return { error: 'Pick another player', code: 'pickAnother' };
-        this.admitted.delete(name);
-        this.lockGuests.delete(name);
+        this.unlock(name);
         (g.hub ? g.hub.kick(name, by, b.evening ? EVENING_KICK_MS : undefined) : g.kick(name, by, b.evening ? EVENING_KICK_MS : undefined)).catch((e) => console.error('kick failed', String(e)));
         return { ok: true };
       case 'teams': {
@@ -638,7 +661,8 @@ export class Host {
   /**
    * The name an action of the host means, however it is typed ("Uil" for uil): the name as kept when someone here or
    * knocking has it, else the one name among them that differs from it only in case, else the typed name in lower case
-   * (as every login keeps a name: server/auth.mjs NAME_RE; letting someone in before they knock). Two names here that
+   * (as every login keeps a name: server/auth.mjs NAME_RE). That last one is for letting someone in before they knock:
+   * admit then takes the role from the sessions, or binds the name to the first session to come (passes). Two names here that
    * differ only in case (none can, today) would both match: then neither does, never the wrong player. A flag game's
    * guard (server/flagGuards.mjs, names with capitals) is nobody's match.
    */
@@ -762,15 +786,38 @@ export class Host {
   }
 
   /** `name` on the lock's own list (shut); a guest marked so (sweepLock). */
-  lockIn(name, role) {
+  lockIn(name, role, at = Date.now()) {
     this.admitted.add(name);
+    this.lockAt.set(name, at);
+    this.lockAny.delete(name);
     if (role === 'guest') this.lockGuests.add(name);
     else this.lockGuests.delete(name);
+  }
+
+  /**
+   * The host lets `name` in: with the role of the session that has it (knocking, or logged in somewhere: the sessions
+   * say whether it is a guest's or an account's), or, when nobody has it yet, bound to the first session to come (passes).
+   */
+  admit(name, now = Date.now()) {
+    const role = this.knocking.get(name)?.role ?? [...(this.game.auth?.sessions?.values() ?? [])].find((x) => x.username === name && x.expires >= now)?.role;
+    if (role) return this.lockIn(name, role, now);
+    this.lockIn(name, 'guest', now);
+    this.lockAny.add(name);
+  }
+
+  /** `name` off the lock's list. */
+  unlock(name) {
+    this.admitted.delete(name);
+    this.lockGuests.delete(name);
+    this.lockAt.delete(name);
+    this.lockAny.delete(name);
   }
 
   clearLock() {
     this.admitted = new Set();
     this.lockGuests = new Set();
+    this.lockAt = new Map();
+    this.lockAny = new Set();
   }
 
   /**
@@ -781,11 +828,7 @@ export class Host {
     if (!this.lockGuests.size) return;
     const live = new Set();
     for (const s of sessions.values()) if (s.role === 'guest' && s.expires >= now) live.add(s.username);
-    for (const n of this.lockGuests) {
-      if (live.has(n)) continue;
-      this.lockGuests.delete(n);
-      this.admitted.delete(n);
-    }
+    for (const n of this.lockGuests) if (!live.has(n) && !this.lockAny.has(n)) this.unlock(n); // one let in ahead waits for its first session
   }
 
   /** A message to every page: the open world, the players' rooms and the Zombies duel's (server/rooms.mjs games). */
