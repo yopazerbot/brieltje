@@ -550,3 +550,19 @@ test('a wreck in free play and a hard knock into a parked car are misdeeds of th
   s.game.vehicleDamage.harm('car', car.id, car, 1e6, 'ann', 'rifle', s.now());
   assert.equal(s.police.recOf(ann).h.pts, HEAT.wreck);
 });
+
+test('a shot at an officer still holds a seat for a while: no shot and straight into a car, a bike or a helicopter', () => {
+  const s = setup();
+  const ann = s.join('ann');
+  s.place(ann);
+  s.police.crime('ann', ann, 'officerHit', 3, s.now());
+  s.run(2000, () => s.officers().length > 0);
+  const [o] = s.officers();
+  const oname = [...s.police.officers.keys()][0];
+  o.protectedUntil = 0;
+  // Only her shot: the officer does not hit back here.
+  s.game.damage('ann', ann, oname, o, 10, false, 'pistol', s.now());
+  assert.equal(s.game.inPlayerFight(ann, s.now()), false, 'the holster stays free');
+  assert.equal(s.game.inFight(ann, s.now()), true, 'but a seat waits');
+  assert.equal(s.game.inFight(ann, s.now() + 11_000), false, 'and then no more');
+});

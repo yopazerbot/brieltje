@@ -3832,8 +3832,10 @@ let things: ThingsBoard | null = null;
 async function openThings(fromMenu: boolean): Promise<void> {
   thingsDue.skip();
   if (!things) {
-    const { ThingsBoard } = await import('./ui/thingsBoard');
-    things ??= new ThingsBoard();
+    // Offline, or a chunk gone after a deploy: nothing opens, and the menu's button tries again next time.
+    const mod = await import('./ui/thingsBoard').catch(() => null);
+    if (!mod) return;
+    things ??= new mod.ThingsBoard();
     things.onClose = (click) => {
       if (click && !menu.open && menu.mode === 'kbm') lockMouse();
     };

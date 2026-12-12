@@ -1,7 +1,7 @@
 {
   "name": "Brieltje",
   "short_name": "Brieltje",
-  "description": "Smetlede and Briel in 3D",
+  "description": "Smetlede in 3D",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

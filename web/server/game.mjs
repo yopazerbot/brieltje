@@ -760,7 +760,7 @@ export class Game {
     this.fights.delete(name);
     const back = fight && this.inFight(fight, now) ? fight : null;
     if (back) {
-      Object.assign(player, { hurtAt: back.hurtAt, hurtByPlayerAt: back.hurtByPlayerAt, hitAt: back.hitAt });
+      Object.assign(player, { hurtAt: back.hurtAt, hurtByPlayerAt: back.hurtByPlayerAt, hitAt: back.hitAt, copHitAt: back.copHitAt });
       if (back.alive) {
         Object.assign(player, { hp: back.hp, protectedUntil: 0 });
         player.state.armed = back.armed;
@@ -1796,7 +1796,7 @@ export class Game {
    * after the trip, from where nobody shoots. Holstering has its own, players only (inPlayerFight).
    */
   inFight(p, now) {
-    return now - Math.max(p.hurtAt ?? -Infinity, p.hitAt ?? -Infinity) < HURT_CALM_MS || this.nadeLive(p, now);
+    return now - Math.max(p.hurtAt ?? -Infinity, p.hitAt ?? -Infinity, p.copHitAt ?? -Infinity) < HURT_CALM_MS || this.nadeLive(p, now);
   }
 
   /** A grenade thrown since the last respawn that may still go off (boom takes it up to GRENADE.fuse + 3 s on). */
@@ -1818,7 +1818,7 @@ export class Game {
 
   /** What of a fight a connection leaves behind (join, its close): the clocks, and the health and arms while alive. */
   fightOf(p) {
-    return { hurtAt: p.hurtAt, hurtByPlayerAt: p.hurtByPlayerAt, hitAt: p.hitAt, hp: p.hp, alive: p.alive, armed: !!p.state?.armed };
+    return { hurtAt: p.hurtAt, hurtByPlayerAt: p.hurtByPlayerAt, hitAt: p.hitAt, copHitAt: p.copHitAt, hp: p.hp, alive: p.alive, armed: !!p.state?.armed };
   }
 
   /** Get in, when the player stands next to it, is alive and in no car yet: at the wheel if nobody drives, else in the passenger seat if it's free. */
@@ -2879,6 +2879,8 @@ export class Game {
     const cop = !!shooter?.police || !!target.police;
     if (!cop) target.hurtByPlayerAt = now; // and no holster at once (inPlayerFight: a player's hit, not a strongman's or a zombie's)
     if (shooter && shooter !== target && !cop) shooter.hitAt = now; // nor a seat right after hitting someone (fightRefused)
+    // Shooting an officer frees the holster (above) but still holds a seat: no shot at an officer and straight into a car.
+    if (shooter && target.police) shooter.copHitAt = now;
     if (target.hp > 0) return this.send(target.ws, { t: 'hurt', hp: target.hp, by: name });
 
     target.alive = false;
