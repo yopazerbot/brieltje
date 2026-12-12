@@ -24,6 +24,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { Attempts, bucketOf, clientIp, SESSION_MS } from './auth.mjs';
 import { svgPath } from './qr.mjs';
+import { guard } from './guard.mjs';
 
 const TTL_MS = 5 * 60_000;
 const STARTS = 20; // pairings per address in 15 minutes
@@ -42,7 +43,7 @@ export class Pairing {
     this.byCode = new Map(); // code -> pairing
     this.starts = new Attempts(15 * 60_000);
     this.wrong = new Attempts(15 * 60_000);
-    setInterval(() => this.sweep(), 30_000).unref();
+    setInterval(guard('pairing.sweep', () => this.sweep()), 30_000).unref();
   }
 
   sweep(now = Date.now()) {

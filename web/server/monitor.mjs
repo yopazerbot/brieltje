@@ -26,10 +26,19 @@ class Monitor {
     this.started = Date.now();
     this.ticks = { n: 0, sum: 0, max: 0 };
     this.net = { in: 0, inBytes: 0, out: 0, outBytes: 0 };
+    // Errors the server caught and went on from (server/guard.mjs), this sample and since the start.
+    this.faults = 0;
+    this.totals = { faults: 0 };
     this.samples = [];
     /** Who is connected and their pings, given by server.mjs (rooms.mjs and the games). */
     this.people = () => ({ players: 0, watchers: 0, rooms: 0, pings: [] });
-    setInterval(() => this.sample(), EVERY_MS).unref();
+    setInterval(() => {
+      try {
+        this.sample();
+      } catch (e) {
+        console.error(JSON.stringify({ event: 'fault', what: 'monitor', error: String(e?.message ?? e).slice(0, 300) })); // never the end of the server
+      }
+    }, EVERY_MS).unref();
   }
 
   /** A tick of a game took `ms`. */
@@ -49,6 +58,12 @@ class Monitor {
   out(bytes, count = 1) {
     this.net.out += count;
     this.net.outBytes += bytes * count;
+  }
+
+  /** An error was caught and the server went on (server/guard.mjs). */
+  fault() {
+    this.faults++;
+    this.totals.faults++;
   }
 
   sample() {
@@ -80,6 +95,7 @@ class Monitor {
       pingHigh: pings.length ? pings[pings.length - 1] : null,
       sysFreeMB: Math.round(os.freemem() / 1048576),
       sysLoad: Math.round(os.loadavg()[0] * 100) / 100,
+      faults: this.faults,
     };
     this.samples.push(s);
     if (this.samples.length > KEEP) this.samples.shift();
@@ -89,6 +105,7 @@ class Monitor {
     this.lag.reset();
     this.ticks = { n: 0, sum: 0, max: 0 };
     this.net = { in: 0, inBytes: 0, out: 0, outBytes: 0 };
+    this.faults = 0;
     return s;
   }
 
@@ -103,6 +120,7 @@ class Monitor {
       platform: `${os.type()} ${os.arch()}`,
       inDocker: process.env.container === 'docker' || existsDockerEnv(),
       tickBudgetMs: 50,
+      totals: { ...this.totals }, // since the start: errors caught (faults)
       samples: this.samples,
     };
   }

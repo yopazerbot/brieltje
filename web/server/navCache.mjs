@@ -12,6 +12,7 @@
 //   answers meanwhile. A start before its place is warm finishes that place's part there and then, as before.
 import { performance } from 'node:perf_hooks';
 import { navBaseSteps, navOn } from '../shared/zombies.mjs';
+import { guard } from './guard.mjs';
 
 /** ms: the most one slice of the warm-up works before it lets the server go on */
 export const SLICE_MS = 4;
@@ -118,7 +119,7 @@ export class NavCache {
       }
     })(this);
     this.held = []; // how long each slice held the server (ms), for the checks
-    const tick = () => {
+    const tick = guard('navCache.warm', () => {
       const t0 = performance.now();
       for (;;) {
         const end = work.next().done;
@@ -131,7 +132,7 @@ export class NavCache {
       }
       this.timer = setTimeout(tick, gap);
       this.timer.unref?.();
-    };
+    });
     this.timer = setTimeout(tick, gap);
     this.timer.unref?.();
   }

@@ -56,6 +56,7 @@
 // security lines out of the log (it keeps 20,000 at most).
 
 import { createHash, createHmac, randomBytes } from 'node:crypto';
+import { guard } from './guard.mjs';
 
 const BOT = /bot|crawl|spider|slurp|preview|monitor|curl|wget|python|headless|lighthouse/i;
 const DAYS = 60;
@@ -206,8 +207,8 @@ export class Stats {
     this.boardAt = 0;
     this.ready = this.start().catch((e) => console.error('stats load failed', String(e)));
     setInterval(() => this.periodic().catch((e) => console.error('stats flush failed', String(e))), WRITE_MS).unref();
-    setInterval(() => this.tick(), 1000).unref();
-    setInterval(() => this.ping(), 15_000).unref();
+    setInterval(guard('stats.tick', () => this.tick()), 1000).unref(); // server/guard.mjs
+    setInterval(guard('stats.ping', () => this.ping()), 15_000).unref();
   }
 
   day() {

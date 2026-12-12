@@ -18,6 +18,7 @@
 import { randomBytes } from 'node:crypto';
 import { performance } from 'node:perf_hooks';
 import { closeKind } from './metrics.mjs';
+import { guard } from './guard.mjs';
 
 export const PING_MS = 2000;
 export const SLOW_MS = 150;
@@ -61,7 +62,7 @@ export class LinkQuality {
     this.conns.set(name, e);
     ws.on('pong', (data) => this.pong(e, data));
     ws.on('close', (code) => this.closed(e, code)); // once: closed() forgets the entry
-    if (this.auto && !this.timer) this.timer = setInterval(() => this.ping(), this.every).unref();
+    if (this.auto && !this.timer) this.timer = setInterval(guard('links.ping', () => this.ping()), this.every).unref();
   }
 
   closed(e, code) {

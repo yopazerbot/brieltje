@@ -37,6 +37,7 @@ import { BlockList, isIP, isIPv6 } from 'node:net';
 import { sameText } from './constant-time-text.mjs';
 import { AdminMfa } from './adminMfa.mjs';
 import { words } from './words.mjs';
+import { guard } from './guard.mjs';
 
 const scryptAsync = promisify(scrypt);
 const ADMIN = (process.env.ADMIN_USERNAME || 'admin').toLowerCase();
@@ -305,8 +306,8 @@ export class Auth {
     this.onLift = null; // server/accounts.mjs: its own lockouts lifted with these
     this.mfa = new AdminMfa(this, ADMIN_PASSWORD); // the admin's two-step login (server/adminMfa.mjs)
     this.codeFails = new Attempts(FAIL_WINDOW_MS); // wrong two-step codes per admin session (codeLimited)
-    setInterval(() => this.cleanup(), 60_000).unref();
-    setInterval(() => this.pruneLog(), 3600_000).unref();
+    setInterval(guard('auth.cleanup', () => this.cleanup()), 60_000).unref(); // server/guard.mjs: an error is logged, never the end of the server
+    setInterval(guard('auth.pruneLog', () => this.pruneLog()), 3600_000).unref();
   }
 
   /** Old login log entries out (their IP addresses are personal data). */

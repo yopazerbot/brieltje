@@ -35,6 +35,7 @@ import { DUEL_KINDS, SIDES as DUEL_SIDES } from './duel.mjs';
 import { FIELDS } from '../shared/flagFields.mjs';
 import { DEFAULT_STARTS, FAR_M, NEAR_M, START_PLACES, nearestPlace } from './teamStarts.mjs';
 import { linkOf, serverLoad } from './hostLink.mjs';
+import { guard } from './guard.mjs';
 
 // The first two are the evening's blue and red (Yoshi, 16 Nov 2026: "team blue vs team red").
 export const EVENING_TEAMS = [
@@ -142,7 +143,7 @@ export class Host {
     // Brought out of a room by the host (fetch): by the host now, after the duel put them back where they stood (its back).
     const fetched = this.bringing.get(name);
     this.bringing.delete(name);
-    if (fetched && Date.now() < fetched.until) setImmediate(() => this.game.players.get(name) === player && this.game.bring(fetched.by, name));
+    if (fetched && Date.now() < fetched.until) setImmediate(guard('host.fetch', () => this.game.players.get(name) === player && this.game.bring(fetched.by, name)));
   }
 
   /** Nobody but the host moves or fights while frozen (the server keeps them where they stood). */
@@ -606,15 +607,15 @@ export class Host {
     }
     if (this.countdown) this.clearTimers();
     const until = Date.now() + COUNTDOWN_MS;
-    const timer = setTimeout(() => {
+    const timer = setTimeout(guard('host.countdown', () => {
       if (this.countdown?.timer !== timer) return; // called off or replaced meanwhile: never a stale start
       this.countdown = null;
       if (!duel) return this.corked(() => this.game.modes.start(e.kind === 'assault' ? 'flag' : e.kind, by, e.place, { minutes: e.minutes, goal: e.goal, look: e.look, defend: e.defend, starts: e.kind === 'teams' ? { blue: e.blue, red: e.red } : undefined })); // Attack and defend: a flag game of its own
       const r = duel.start(e, by);
       if (r.error) this.game.broadcast({ t: 'system', text: `The Zombies duel could not start: ${r.error}`, code: r.code, args: r.args }); // its reason, in the page's language
-    }, COUNTDOWN_MS);
+    }), COUNTDOWN_MS);
     timer.unref?.();
-    const pull = setTimeout(() => this.countdown?.timer === timer && this.gather(by, !!duel), COUNTDOWN_MS - GATHER_MS);
+    const pull = setTimeout(guard('host.gather', () => this.countdown?.timer === timer && this.gather(by, !!duel)), COUNTDOWN_MS - GATHER_MS);
     pull.unref?.();
     // `open`: the teams game from starts the host chose, "Team against team" in the countdown's line.
     this.hosted = true; // a hosted evening: calm free play between the games (calm)
@@ -637,11 +638,11 @@ export class Host {
   cameIn(game, name) {
     const room = game !== this.game;
     if (!this.countdown && !(room && this.frozen)) return;
-    setImmediate(() => {
+    setImmediate(guard('host.cameIn', () => {
       const p = game.players.get(name);
       if (p && this.countdown) game.send(p.ws, this.countdownMsg(Date.now()));
       if (p && room && this.frozen) game.send(p.ws, { t: 'freeze', on: true, text: this.frozen.text });
-    });
+    }));
   }
 
   /** The game `name` plays in now: the open world, a players' room or one of the duel's (server/rooms.mjs gameOf), or null. */

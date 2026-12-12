@@ -46,6 +46,19 @@ import { monitor } from './server/monitor.mjs';
 import { metrics, startMetrics } from './server/metrics.mjs';
 import { links } from './server/linkQuality.mjs';
 import { decodePath, namesFile } from './server/paths.mjs';
+import { fault } from './server/guard.mjs';
+
+// The last net (server/guard.mjs): an error nothing else caught is logged (one JSON line, rate-limited) and counted on the
+// host's server panel, and the server goes on. On a game night a dropped evening is worse than a server that carries on
+// after one mistake; every timer and socket event is guarded where it starts, so this should never be reached. Before the
+// server listens (a port in use, a store that won't open) it still stops, so the platform starts it again.
+let listening = false;
+const lastNet = (what) => (e) => {
+  fault(what, e);
+  if (!listening) process.exit(1);
+};
+process.on('uncaughtException', lastNet('uncaught'));
+process.on('unhandledRejection', lastNet('unhandledRejection'));
 
 const DIST = resolve(import.meta.dirname, 'dist');
 const PORT = Number(process.env.PORT) || 8080;
@@ -646,6 +659,7 @@ server.on('upgrade', (req, socket, head) => {
 });
 
 server.listen(PORT, () => {
+  listening = true; // from here an uncaught error is logged and the server goes on (lastNet)
   console.log(JSON.stringify({ event: 'started', port: PORT, admin: !!process.env.ADMIN_PASSWORD, database: !!process.env.DATABASE_URL }));
   warmZombieGrounds(); // the Zombies places' grids made over the first second, a few ms at a time (server/navCache.mjs)
 });

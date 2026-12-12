@@ -25,6 +25,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { RESERVED, Attempts, bucketOf, clientIp, hashPassword, NAME_RE, Turns, verifyHash } from './auth.mjs';
 import { GuestRuns } from './keepRun.mjs';
 import { words } from './words.mjs';
+import { guard } from './guard.mjs';
 
 export const ACCOUNT_MS = 30 * 24 * 3600_000;
 const SESSIONS_PER_ACCOUNT = 10;
@@ -81,10 +82,10 @@ export class Accounts {
       this.byAccount = new Attempts(WINDOW_MS);
       return n;
     };
-    setInterval(() => {
+    setInterval(guard('accounts.cleanup', () => {
       const now = Date.now();
       for (const a of [this.byAddress, this.byAccount, this.signups]) a.cleanup(now);
-    }, 60_000).unref();
+    }), 60_000).unref();
     setInterval(() => this.prune().catch((e) => console.error('account prune failed', String(e))), 24 * 3600_000).unref();
   }
 

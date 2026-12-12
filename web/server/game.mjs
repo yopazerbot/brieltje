@@ -75,6 +75,7 @@ import { FlagGuards } from './flagGuards.mjs';
 import { TeamStarts } from './teamStarts.mjs';
 import { truckSpec } from '../shared/assaultFields.mjs';
 import { monitor } from './monitor.mjs';
+import { guard, safely } from './guard.mjs';
 import { metrics } from './metrics.mjs';
 import { links } from './linkQuality.mjs';
 import { words } from './words.mjs';
@@ -541,17 +542,18 @@ export class Game {
     this.carAt = {}; // car id -> when its pose was taken (the server's clock, ms)
     this.horseAt = this.horses.map(() => 0);
     this.football = new Football((x, z) => HOUSE.ground + TERRAIN.height(x, z)); // the footballs (server/football.mjs)
+    // Every clock guarded (server/guard.mjs): an error in one is logged and the server goes on.
     this.timers = [
-      setInterval(() => {
+      setInterval(guard('tick', () => {
         const t0 = performance.now();
         this.tick();
         monitor.tick(performance.now() - t0); // how long a tick takes (server/monitor.mjs)
         metrics.tick(performance.now() - t0); // and for Prometheus (server/metrics.mjs)
-      }, TICK_MS).unref(),
-      setInterval(() => this.moodSeason(Date.now()), 60_000).unref(), // winter begins or ends: snow on Auto or not
+      }), TICK_MS).unref(),
+      setInterval(guard('mood', () => this.moodSeason(Date.now())), 60_000).unref(), // winter begins or ends: snow on Auto or not
       // Sessions can end while connected (logout, password reset, account deleted or turned off,
       // kicked, expired): close those connections within a second.
-      setInterval(() => {
+      setInterval(guard('sessions', () => {
         for (const [name, p] of this.players) {
           if (!p.guard && !this.auth.sessions.has(p.key)) p.ws.close(4002, 'Session ended'); // a guard has no session or socket (server/flagGuards.mjs)
         }
@@ -560,7 +562,7 @@ export class Game {
         for (const w of this.watchers) {
           if (this.auth.sessions.get(w.key)?.role !== 'admin') w.ws.close(4002, 'Session ended');
         }
-      }, 1000).unref(),
+      }), 1000).unref(),
     ];
   }
 
@@ -780,24 +782,36 @@ export class Game {
     this.goals?.joined(name, player.role);
 
     ws.on('message', (raw) => this.receive(name, player, raw));
-    ws.on('close', () => {
-      if (this.players.get(name) === player) {
-        this.helis.release(name, Date.now(), true); // aboard: their last place is on the ground under the machine, not in the sky
-        if (player.state) this.lastPos.set(name, { x: player.state.x, y: player.state.y, z: player.state.z });
-        const now = Date.now();
-        for (const [n, f] of this.fights) if (!this.inFight(f, now)) this.fights.delete(n); // run out: forgotten
-        if (this.inFight(player, now)) this.fights.set(name, this.fightOf(player)); // in a fight: it waits for them (join)
-        this.players.delete(name);
-        this.goals?.left(name);
-        this.releaseCar(name);
-        this.releaseHorse(name);
-        this.releaseBike(name);
-        this.modes.leave(name, player);
-        this.broadcast({ t: 'leave', name });
-        this.broadcast({ t: 'scores', list: this.scoreList() });
-        if (player.role === 'admin') this.moodAdminLeft(Date.now());
-      }
+    ws.on('close', () => this.left(name, player));
+  }
+
+  /**
+   * A player's connection closed: they leave (unless a newer connection of theirs took their place). Each step guarded
+   * (server/guard.mjs): one that throws is logged, the player is still taken out and everyone still told, so a mistake in
+   * a game's leave never leaves a figure standing on every page (or ends the server, as an error in this event did).
+   */
+  left(name, player) {
+    if (this.players.get(name) !== player) return;
+    const now = Date.now();
+    safely('leave.heli', () => this.helis.release(name, now, true)); // aboard: their last place is on the ground under the machine, not in the sky
+    if (player.state) this.lastPos.set(name, { x: player.state.x, y: player.state.y, z: player.state.z });
+    safely('leave.fight', () => {
+      for (const [n, f] of this.fights) if (!this.inFight(f, now)) this.fights.delete(n); // run out: forgotten
+      if (this.inFight(player, now)) this.fights.set(name, this.fightOf(player)); // in a fight: it waits for them (join)
     });
+    this.players.delete(name);
+    safely('leave.goals', () => this.goals?.left(name));
+    safely('leave.rides', () => {
+      this.releaseCar(name);
+      this.releaseHorse(name);
+      this.releaseBike(name);
+    });
+    safely('leave.modes', () => this.modes.leave(name, player));
+    safely('leave.tell', () => {
+      this.broadcast({ t: 'leave', name });
+      this.broadcast({ t: 'scores', list: this.scoreList() });
+    });
+    if (player.role === 'admin') safely('leave.mood', () => this.moodAdminLeft(Date.now()));
   }
 
   /** A clown or a strongman (who also gets the fight in him: health, where he is, what he does). */
@@ -2490,7 +2504,7 @@ export class Game {
     }
     this.broadcastFrom({ t: 'rocket', name, x: from.x, y: from.y, z: from.z, tx: to.x, ty: to.y, tz: to.z }, shooter, name);
     const act = this.sight(shooter); // who could see whom when it was fired (mayBlast)
-    setTimeout(() => this.blast(name, to, 'bazooka', new Set(), act), (dist / spec.rocket.speed) * 1000);
+    setTimeout(guard('rocket', () => this.blast(name, to, 'bazooka', new Set(), act)), (dist / spec.rocket.speed) * 1000);
   }
 
   /**
@@ -2995,16 +3009,20 @@ export class Game {
     this.broadcast({ t: 'scores', list: this.scoreList() });
   }
 
+  /**
+   * Each step guarded on its own (server/guard.mjs): one that throws is logged and skipped for this tick, and the others,
+   * the snapshot above all, still run, so a mistake in one game's code never freezes everyone.
+   */
   tick() {
     const now = Date.now();
-    this.items.forEach((item, i) => {
+    safely('tick.items', () => this.items.forEach((item, i) => {
       if (item.until && now >= item.until) {
         item.until = 0;
         this.broadcast({ t: 'item', i, ready: true });
       }
-    });
-    if (this.roundOver && now >= this.roundOver.until) this.freshRound();
-    for (const [name, p] of this.players) {
+    }));
+    if (this.roundOver && now >= this.roundOver.until) safely('tick.round', () => this.freshRound());
+    for (const [name, p] of this.players) safely('tick.respawn', () => {
       if (!p.alive && !this.roundOver && now >= p.respawnAt) {
         // After a death: by parachute onto open ground. In a room (Zombies only) at its place, on the ground.
         if (this.room) this.gather([name], this.room.arena);
@@ -3013,20 +3031,20 @@ export class Game {
       }
       else if (p.drop && !this.dropping(p, now)) this.landed(p, now); // a drop that took too long (a page gone quiet)
       else if (p.drop) this.dropCheck(p, now); // or not coming down
-    }
-    this.modes.tick(now, TICK_MS);
-    this.flagGuards?.tick(now); // Steal the flag's guards walk, look and shoot (server/flagGuards.mjs)
-    this.bikeHits.home(); // a knocked bike left lying goes back to its spot
-    this.carSmash.tick(now); // broken hedges, fences and young trees mend (server/carSmash.mjs)
-    this.vehicleDamage.tick(now); // a burning vehicle burns down, a wreck goes and comes back (server/vehicleDamage.mjs)
-    this.helis.tick(now); // a game or the rule off empties the helicopters; one left without a pilot goes home (server/helis.mjs)
-    this.pings(); // the watch views too, when nobody plays (they would fall silent)
-    this.spirit?.tick(now); // the Brook Spirit (server/brookSpirit.mjs): its fighters, its attacks, `sp` to the pages near; with nobody left it mends and sleeps
+    });
+    safely('tick.modes', () => this.modes.tick(now, TICK_MS));
+    safely('tick.guards', () => this.flagGuards?.tick(now)); // Steal the flag's guards walk, look and shoot (server/flagGuards.mjs)
+    safely('tick.bikes', () => this.bikeHits.home()); // a knocked bike left lying goes back to its spot
+    safely('tick.smash', () => this.carSmash.tick(now)); // broken hedges, fences and young trees mend (server/carSmash.mjs)
+    safely('tick.damage', () => this.vehicleDamage.tick(now)); // a burning vehicle burns down, a wreck goes and comes back (server/vehicleDamage.mjs)
+    safely('tick.helis', () => this.helis.tick(now)); // a game or the rule off empties the helicopters; one left without a pilot goes home (server/helis.mjs)
+    safely('tick.pings', () => this.pings()); // the watch views too, when nobody plays (they would fall silent)
+    safely('tick.spirit', () => this.spirit?.tick(now)); // the Brook Spirit (server/brookSpirit.mjs): its fighters, its attacks, `sp` to the pages near; with nobody left it mends and sleeps
     if (!this.players.size) return;
-    this.fenceAll();
-    this.stepBrutes(now);
-    this.football.tick(this.players, now, (n) => this.onFoot(n), (p, msg) => this.send(p.ws, msg));
-    this.snapshot(now);
+    safely('tick.fence', () => this.fenceAll());
+    safely('tick.brutes', () => this.stepBrutes(now));
+    safely('tick.football', () => this.football.tick(this.players, now, (n) => this.onFoot(n), (p, msg) => this.send(p.ws, msg)));
+    safely('tick.snapshot', () => this.snapshot(now));
   }
 
   /**

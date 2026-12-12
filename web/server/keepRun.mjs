@@ -9,6 +9,8 @@
 //   that ended otherwise (kicked, expired) can't be presented any more, and its run goes within KEEP_MS.
 // - In memory only, never in the store: a restart forgets every one. At most MAX at once (the oldest go).
 
+import { guard } from './guard.mjs';
+
 export const KEEP_MS = 10 * 60_000;
 export const KEEP_MIN_WAVE = 3; // a "good wave": below it the end screen offers nothing
 const MAX = 2000;
@@ -17,7 +19,7 @@ export class GuestRuns {
   constructor(now = () => Date.now()) {
     this.now = now;
     this.runs = new Map(); // session key -> { place, wave, kills, team, until }
-    this.timer = setInterval(() => this.sweep(), 60_000);
+    this.timer = setInterval(guard('keepRun.sweep', () => this.sweep()), 60_000);
     this.timer.unref?.();
   }
 

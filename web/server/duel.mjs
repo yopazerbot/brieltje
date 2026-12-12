@@ -33,6 +33,7 @@ import { ZOMBIE } from '../shared/zombies.mjs';
 import { arenaOf } from '../shared/arenas.mjs';
 import { homeAt } from '../shared/homes.mjs';
 import { LOOKS } from './modes.mjs';
+import { guard } from './guard.mjs';
 
 /**
  * The most in each host room: the host's limit for the open world (game.mjs rules.maxPlayers), as it is when the duel
@@ -104,7 +105,7 @@ export class Duel {
     this.state = null;
     /** Name -> { key, weapons }: what a player carried in the open world when the duel took them (back) */
     this.carried = new Map();
-    this.timer = setInterval(() => this.tick(Date.now()), TICK_MS);
+    this.timer = setInterval(guard('duel.tick', () => this.tick(Date.now())), TICK_MS);
     this.timer.unref?.();
   }
 
@@ -377,16 +378,16 @@ export class Duel {
     const p = game.players.get(name);
     if (game === this.hub.main && c && p && !this.sideOf(name)) {
       this.carried.delete(name);
-      setImmediate(() => this.back(name, p, c));
+      setImmediate(guard('duel.back', () => this.back(name, p, c)));
     }
     if (this.state && game !== this.hub.main && this.games().includes(game) && !c) this.carried.set(name, { key: p?.key, weapons: null });
     for (const t of SIDES) if (this.state?.sides[t].game === game) this.state.sides[t].players.add(name);
     if (!this.state) return;
     // After the welcome (which clears the page's line): this game's line.
-    setImmediate(() => {
+    setImmediate(guard('duel.joined', () => {
       const q = game.players.get(name);
       if (q && this.state) game.send(q.ws, { t: 'duel', duel: this.view() });
-    });
+    }));
   }
 
   /**

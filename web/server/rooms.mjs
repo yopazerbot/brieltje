@@ -22,6 +22,7 @@ import { readFileSync } from 'node:fs';
 import { ARENAS, arenaEdge } from '../shared/arenas.mjs';
 import { loadBounds } from '../shared/bounds.mjs';
 import { Duel } from './duel.mjs';
+import { guard } from './guard.mjs';
 
 export const ROOM_PLAYERS = 8;
 export const MAX_ROOMS = 4;
@@ -38,7 +39,7 @@ export class Rooms {
     this.onScore = null; // server.mjs: the board changed (its cache goes)
     main.hub = this;
     this.duel = new Duel(this); // the host's Zombies duel and its two host rooms (server/duel.mjs)
-    setInterval(() => this.sweep(), 10_000).unref();
+    setInterval(guard('rooms.sweep', () => this.sweep()), 10_000).unref();
   }
 
   /** The open world and every room (the duel's host rooms too). */
