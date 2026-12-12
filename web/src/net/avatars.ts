@@ -450,7 +450,12 @@ export class Avatars {
   /** A player watched through their own eyes (src/ui/watchView.ts): their figure isn't drawn, as yours isn't. */
   hidden: string | null = null;
   private avatars = new Map<string, Avatar>();
-  /** The team game's players and their teams (setTeams) */
+  /**
+   * Figures to make again at the next tick, with their colour: a team game's start changes a player's side
+   * (setTeams) and their colour (recolor) in two messages, and each would make the figure (a skeleton, every
+   * gun) once more. Gathered here, it is made once.
+   */
+  private remakes = new Map<string, string>();
   private teams: Record<string, string> = {};
   private pose = [0, 0, 0, 0, 0];
   private shadows = shadowPatches(16);
@@ -473,7 +478,7 @@ export class Avatars {
     this.group.add(this.shadows);
     // Players who joined before the character and gun models finished loading get them now.
     void Promise.all([swatReady, gunsReady]).then(() => {
-      for (const [name, a] of [...this.avatars]) this.rebuild(name, a, a.color);
+      for (const [name, a] of this.avatars) this.remakes.set(name, this.remakes.get(name) ?? a.color);
     });
     // Another language: the parts' words again.
     onLang(() => {
@@ -525,7 +530,7 @@ export class Avatars {
   setTeams(teams: Record<string, string> | undefined): void {
     const before = this.teams;
     this.teams = teams ?? {};
-    for (const [name, a] of [...this.avatars]) if (!before[name] !== !this.teams[name]) this.rebuild(name, a, a.color);
+    for (const [name, a] of this.avatars) if (!before[name] !== !this.teams[name]) this.remakes.set(name, this.remakes.get(name) ?? a.color);
   }
 
   add(name: string, color: string): void {
@@ -558,12 +563,24 @@ export class Avatars {
   /** A player's colour changed (a team's in the teams game): the outfit that goes with it. */
   recolor(name: string, color: string): void {
     const a = this.avatars.get(name);
-    if (a && a.color !== color) this.rebuild(name, a, color);
+    if (a && (this.remakes.has(name) || a.color !== color)) this.remakes.set(name, color);
+  }
+
+  /** The figures marked to be made again (remakes), each once. */
+  private remake(): void {
+    if (!this.remakes.size) return;
+    const list = [...this.remakes];
+    this.remakes.clear();
+    for (const [name, color] of list) {
+      const a = this.avatars.get(name);
+      if (a) this.rebuild(name, a, color);
+    }
   }
 
   remove(name: string): void {
     const a = this.avatars.get(name);
     if (!a) return;
+    this.remakes.delete(name);
     for (const m of a.marks) m.removeFromParent(); // their ring shape is shared: not disposed below
     a.root.removeFromParent();
     a.body.dispose?.();
@@ -575,13 +592,14 @@ export class Avatars {
     // Block figures own their geometry; SWAT clones share the model's.
     if (!a.body.shared) {
       a.root.traverse((o) => {
-        if (o instanceof THREE.Mesh && o.geometry !== headBox && o.geometry !== bodyBox) o.geometry.dispose();
+        if (o instanceof THREE.Mesh && o.geometry !== headBox && o.geometry !== bodyBox && !o.geometry.userData.shared) o.geometry.dispose();
       });
     }
     this.avatars.delete(name);
   }
 
   clear(): void {
+    this.remakes.clear();
     for (const name of [...this.avatars.keys()]) this.remove(name);
   }
 
@@ -665,6 +683,7 @@ export class Avatars {
    * `me`: where you stand on foot, so a figure you walk into steps aside rather than wrap round you.
    */
   tick(dt: number, eye?: THREE.Vector3, me?: { x: number; z: number } | null): void {
+    this.remake();
     const now = performance.now();
     const p = this.pose;
     const k = 1 - Math.exp(-dt * 10);

@@ -93,6 +93,8 @@ const CASING: Record<string, { len: number; r: number; shell?: boolean }> = {
 
 let flashTexture: THREE.CanvasTexture | null = null;
 const flashMats: THREE.MeshBasicMaterial[] = [];
+/** The flash's planes by size, shared by every flash of that size (every figure carries one per gun): never disposed */
+const flashPlanes = new Map<number, { star: THREE.PlaneGeometry; side: THREE.PlaneGeometry }>();
 // A paint gun has no flash: every muzzle flash (yours and the others') shares these materials, so hiding them hides all.
 onPaintball((on) => flashMats.forEach((m) => (m.visible = !on)));
 
@@ -113,8 +115,14 @@ export function muzzleFlash(size: number): THREE.Group & { fire(): void } {
     }
   }
   const group = new THREE.Group() as THREE.Group & { fire(): void };
-  const star = new THREE.Mesh(new THREE.PlaneGeometry(size * 0.75, size * 0.75), flashMats[0]);
-  const side = new THREE.PlaneGeometry(size, size * 0.5).translate(size / 2, 0, 0).rotateY(Math.PI / 2); // from the muzzle forwards
+  let planes = flashPlanes.get(size);
+  if (!planes) {
+    planes = { star: new THREE.PlaneGeometry(size * 0.75, size * 0.75), side: new THREE.PlaneGeometry(size, size * 0.5).translate(size / 2, 0, 0).rotateY(Math.PI / 2) }; // the flames from the muzzle forwards
+    planes.star.userData.shared = planes.side.userData.shared = true; // a figure's dispose leaves them (net/avatars.ts remove)
+    flashPlanes.set(size, planes);
+  }
+  const star = new THREE.Mesh(planes.star, flashMats[0]);
+  const side = planes.side;
   const flames = [0, Math.PI / 2].map((roll) => {
     const m = new THREE.Mesh(side, flashMats[1]);
     m.rotation.z = roll;

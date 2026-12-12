@@ -748,6 +748,12 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       m?.map?.dispose();
       m?.dispose();
       for (const c of mats.values()) c.dispose();
+      // Each clone's own skeleton: its bone texture on the graphics chip goes with it.
+      const skeletons = new Set<THREE.Skeleton>();
+      model.traverse((o) => {
+        if ((o as THREE.SkinnedMesh).isSkinnedMesh) skeletons.add((o as THREE.SkinnedMesh).skeleton);
+      });
+      for (const s of skeletons) s.dispose();
       mixer.stopAllAction();
       mixer.uncacheRoot(model);
     },
