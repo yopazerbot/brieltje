@@ -7,10 +7,11 @@
 // - a villager it let them knock over (Game.villagersHit, after all its checks; paintball's splats are no misdeed);
 // - a car or a helicopter they wrecked (server/vehicleDamage.mjs destroy: the last attacker of record);
 // - a hard knock into a parked car (server/carSmash.mjs dentParked: the server's own speed of the driver's car);
+// - an animal (a cat) it let them knock over (Game 'cat', a little less than a villager);
 // - a hit on an officer, or one knocked down (Game.damage).
 // Only in free play (server/carHits.mjs freeFight: no party game, Zombies, team match, room or duel), never in the host's
-// calm or freeze, and only from a player who is alive and armed (Explore does no harm). Animals and other players are
-// no misdeed: a fight between players is free play's own game. Heat goes with the session (its key), not the name: a
+// calm or freeze, and only from a player who is alive and armed (Explore does no harm). A hit on another player is no
+// misdeed: a fight between players is free play's own game. Heat goes with the session (its key), not the name: a
 // reload doesn't clear it (its clock stops meanwhile, HEAT.keepMs at most), and nobody else's name carries it over.
 //
 // Officers are entries in Game.players as Steal the flag's guards are (server/flagGuards.mjs: a stub socket, `guard`
@@ -24,8 +25,9 @@
 // Guarded against: hit forgery (the officers' shots are the server's own, through Game.hit; a page's hit on an officer
 // is checked as on a player), heat forgery (no message raises or clears heat: only what the server decided), and
 // griefing (an officer chases, takes in or shoots only its own wanted player, whose heat only their own deeds made;
-// nobody can make the police chase someone else; a shot at an officer makes the shooter wanted, not the officer's
-// target). Flooding: no new message from a page. Nothing is stored or logged but a line when the officers can't come.
+// nobody can make the police chase someone else; a shot at an officer gives the shooter heat, not the officer's target,
+// and turns the officer to the shooter only once the shooter is wanted too). Flooding: no new message from a page.
+// Nothing is stored or logged.
 
 import { homeAt } from '../shared/homes.mjs';
 import { addHeat, cooled, heatLevel, HEAT, newHeat, newOfficer, OFFICER, officerName, seesWay, spawnSpot, stepOfficer } from '../shared/police.mjs';

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { homeAt } from '../../shared/homes.mjs';
 import { addHeat, cooled, heatLevel, HEAT, newHeat, newOfficer, OFFICER, officerName, seesWay, spawnSpot, stepOfficer, type Heat, type Officer } from '../../shared/police.mjs';
+import WEAPONS from '../../shared/weapons.json';
 import { noShoot } from '../../shared/zones.mjs';
 import { officerFigure } from '../net/avatars';
 import type { Body } from '../net/swat';
@@ -140,11 +141,6 @@ export class PolicePage {
     if (this.heat && this.officers.some((s) => s.alive && s.o.seeing)) this.heat.hostile = true;
   }
 
-  /** Alone: the officers' hit boxes, for your shots (weapon.ts figures). */
-  hitBoxes(out: THREE.Object3D[]): void {
-    for (const s of this.officers) if (s.alive) out.push(...s.body.hits);
-  }
-
   /** Alone: your shot hit officer `name` for `amount`: true when it was one of the police (main.ts does nothing more). */
   hit(name: string, amount: number): boolean {
     const s = this.officers.find((q) => q.name === name);
@@ -233,7 +229,7 @@ export class PolicePage {
         const from = new THREE.Vector3(s.o.x, s.o.y + 1.5, s.o.z);
         const muzzle = s.body.flash();
         d.shot(muzzle ?? from);
-        if (!did.miss) d.hurt(34, d.name(s.name), { x: s.o.x, z: s.o.z }); // the pistol's body hit (shared/weapons.json)
+        if (!did.miss) d.hurt(WEAPONS[OFFICER.gun as keyof typeof WEAPONS].body, d.name(s.name), { x: s.o.x, z: s.o.z }); // its gun's body hit, as the server's (Game.hit)
       }
     }
     if (!this.heat) return;
