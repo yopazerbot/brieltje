@@ -12,6 +12,7 @@ import { drawn } from './world/rayShown';
 import { gunSurface, handFlash, noNearCut, setGunWear } from './world/gunSurface';
 import { WIND_PUSH, windAt } from './world/wind';
 import { strideSide, strideUp } from './viewMotion';
+import { loudness, PRECISE_M, reachOf, Voices } from './shotVoices';
 
 /**
  * "Action" mode: first-person hands holding a pistol, rifle, shotgun or
@@ -679,6 +680,11 @@ const ROUND_HOLD = new THREE.Vector3(0, -0.03, 0);
 const X_AXIS = new THREE.Vector3(1, 0, 0);
 const _q = new THREE.Quaternion();
 const _r = new THREE.Quaternion();
+const _eye = new THREE.Vector3();
+/** The distance (m) at which a gun's shot is heard at full volume: the loud ones further (sound.ts at) */
+const shotRef = (w: WeaponId): number => (w === 'sniper' || w === 'shotgun' || w === 'launcher' ? 8 : w === 'bazooka' ? 14 : 4);
+/** The others' shots sounding now (src/shotVoices.ts): at most MAX_VOICES */
+const remoteVoices = new Voices();
 const _left = new THREE.Vector3();
 const _out = new THREE.Vector3();
 const _a = new THREE.Vector3();
@@ -2189,9 +2195,20 @@ export class Weapon {
     air.start(t);
   }
 
-  /** Another player's shot (or a turret's, at a lower `volume`): that weapon's sound, from where they stand. */
+  /**
+   * Another player's shot (or a turret's, at a lower `volume`): that weapon's sound, from where they stand. Not beyond
+   * its reach, at most MAX_VOICES at once, and placed with the cheaper panning far off (src/shotVoices.ts).
+   */
   remoteShot(at: THREE.Vector3, w: WeaponId = 'pistol', volume = 1): void {
-    this.sound('shot', volume, at, w);
+    const ctx = sound.context();
+    if (!ctx) return;
+    const ref = shotRef(w);
+    const far = at.distanceTo(this.camera.getWorldPosition(_eye));
+    if (far > reachOf(ref)) return;
+    const loud = loudness(far, ref, volume);
+    if (!remoteVoices.admit(loud, ctx.currentTime)) return;
+    const master = this.sound('shot', volume, at, w, VOICE[w], far <= PRECISE_M);
+    if (master) remoteVoices.add({ loud, end: ctx.currentTime + far / 343 + 2, stop: () => master.disconnect() });
   }
 
   private show(): void {
@@ -2199,10 +2216,11 @@ export class Weapon {
   }
 
   /** Short synthesized sounds: no audio files to download. */
-  private sound(kind: 'shot' | 'empty' | 'reload' | 'cycle' | 'throw' | 'vent' | 'tick', volume = 1, at?: THREE.Vector3, w: WeaponId = this.current, voice = VOICE[w]): void {
+  /** `precise`: placed with HRTF (near by), else with equalpower panning. The sound's own gain, to silence it (null: none played). */
+  private sound(kind: 'shot' | 'empty' | 'reload' | 'cycle' | 'throw' | 'vent' | 'tick', volume = 1, at?: THREE.Vector3, w: WeaponId = this.current, voice = VOICE[w], precise = true): GainNode | null {
     const ctx = sound.context();
-    const dest = at ? sound.at(at.x, at.y, at.z, w === 'sniper' || w === 'shotgun' || w === 'launcher' ? 8 : w === 'bazooka' ? 14 : 4) : sound.out();
-    if (!ctx || !dest) return;
+    const dest = at ? sound.at(at.x, at.y, at.z, shotRef(w), precise) : sound.out();
+    if (!ctx || !dest) return null;
     const t = ctx.currentTime;
     const master = ctx.createGain();
     master.gain.value = volume;
@@ -2215,14 +2233,12 @@ export class Weapon {
       // Paintball's pop: a puff of air through a band of noise, a soft thump, and a hiss after it.
       const p = POP[w];
       const len = p.len + 0.25;
-      const buf = ctx.createBuffer(1, Math.ceil(ctx.sampleRate * len), ctx.sampleRate);
-      const data = buf.getChannelData(0);
-      for (let i = 0; i < data.length; i++) {
-        const s = i / ctx.sampleRate;
-        data[i] = (Math.random() * 2 - 1) * (s < p.len ? Math.pow(1 - s / p.len, 3) : 0) + (Math.random() * 2 - 1) * 0.06 * Math.max(0, 1 - s / len);
-      }
+      // Made once per gun and kept (noiseBuffer), not for every shot: the puff, and the hiss under it.
       const noise = ctx.createBufferSource();
-      noise.buffer = buf;
+      noise.buffer = noiseBuffer(ctx, `pop:${w}`, len, (f) => {
+        const s = f * len;
+        return (s < p.len ? Math.pow(1 - s / p.len, 3) : 0) + 0.06 * (Math.random() * 2 - 1) * Math.max(0, 1 - s / len);
+      });
       const band = ctx.createBiquadFilter();
       band.type = 'bandpass';
       band.Q.value = 0.9;
@@ -2320,7 +2336,7 @@ export class Weapon {
       out.gain.value = 0.22;
       air.connect(band).connect(out);
       air.start(t + 0.05);
-      if (paintball.on) return; // a paint balloon has no pin
+      if (paintball.on) return master; // a paint balloon has no pin
       const pin = ctx.createOscillator();
       pin.type = 'square';
       pin.frequency.value = 1900;
@@ -2357,5 +2373,6 @@ export class Weapon {
       }
       if (kind === 'reload' && this.current === 'laser') laserSound(ctx, master, t + 0.72 * r, 'cell', 0); // the new cell powering up
     }
+    return master;
   }
 }

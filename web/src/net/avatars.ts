@@ -456,6 +456,8 @@ export class Avatars {
    * gun) once more. Gathered here, it is made once.
    */
   private remakes = new Map<string, string>();
+  /** Every figure's hit boxes with the figure's root, made again only when a figure comes, goes or is made again (hitBoxes) */
+  private boxes: { box: THREE.Object3D; root: THREE.Object3D; body: THREE.Object3D }[] | null = null;
   private teams: Record<string, string> = {};
   private pose = [0, 0, 0, 0, 0];
   private shadows = shadowPatches(16);
@@ -544,6 +546,7 @@ export class Avatars {
     root.visible = false;
     for (const h of body.hits) h.visible = false; // until their first position arrives
     this.group.add(root);
+    this.boxes = null;
     this.avatars.set(name, {
       body, color, root, tag, track: new Track<PlayerSample>(ANGLES, JUMP), latest: null, killed: false, hiddenWarp: null, hiddenAt: 0,
       role: null, marks: [], speed: 0, forward: 0, side: 0, steps: 0, x: NaN, y: 0, z: 0, vy: 0, push: new THREE.Vector2(), want: new THREE.Vector2(),
@@ -566,6 +569,16 @@ export class Avatars {
     if (a && (this.remakes.has(name) || a.color !== color)) this.remakes.set(name, color);
   }
 
+  /**
+   * The hit boxes of the figures drawn now, added to `out`: for another player's paint shot (world/paintOn.ts), from a
+   * kept list instead of a walk through every figure's whole model on each shot.
+   */
+  hitBoxes(out: THREE.Object3D[]): void {
+    if (!this.group.visible) return;
+    this.boxes ??= [...this.avatars.values()].flatMap((a) => a.body.hits.map((box) => ({ box, root: a.root, body: a.body.root })));
+    for (const { box, root, body } of this.boxes) if (root.visible && body.visible && box.visible) out.push(box);
+  }
+
   /** The figures marked to be made again (remakes), each once. */
   private remake(): void {
     if (!this.remakes.size) return;
@@ -581,6 +594,7 @@ export class Avatars {
     const a = this.avatars.get(name);
     if (!a) return;
     this.remakes.delete(name);
+    this.boxes = null;
     for (const m of a.marks) m.removeFromParent(); // their ring shape is shared: not disposed below
     a.root.removeFromParent();
     a.body.dispose?.();

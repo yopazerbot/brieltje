@@ -173,13 +173,14 @@ export const sound = {
   },
   /**
    * A spot in the world: connect a sound into it to hear it from there. `ref` is the distance at full volume. A spot
-   * out of doors (world/acoustics.ts tells) is heard through the walls while you are inside.
+   * out of doors (world/acoustics.ts tells) is heard through the walls while you are inside. `precise`: placed with
+   * HRTF (the ears' own filtering), else with the much cheaper equalpower panning, for sounds far off.
    */
-  at(x: number, y: number, z: number, ref = 2): AudioNode | null {
+  at(x: number, y: number, z: number, ref = 2, precise = true): AudioNode | null {
     const c = this.context();
     if (!c || !world || !outdoors) return null;
     const p = c.createPanner();
-    p.panningModel = 'HRTF';
+    p.panningModel = precise ? 'HRTF' : 'equalpower';
     p.distanceModel = 'inverse';
     p.refDistance = ref;
     p.rolloffFactor = 1.1;

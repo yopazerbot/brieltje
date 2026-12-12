@@ -284,8 +284,9 @@ export function paintFromAt(name: string, from: THREE.Vector3, at: THREE.Vector3
 
 /** What a page needs to see another player's paint shot land (main.ts). */
 export interface ShotScene {
-  /** The other players' figures (net/avatars.ts group) and the zombies' hit boxes */
-  figures: THREE.Object3D;
+  /** The hit boxes of the other players' figures drawn now, added to `out` (net/avatars.ts hitBoxes: a kept list, no walk through the models) */
+  figures: (out: THREE.Object3D[]) => void;
+  /** The zombies' hit boxes */
   zombies: THREE.Object3D;
   /** Whether a wall stands between two points (world/collision.ts blocked) */
   blocked: (a: THREE.Vector3, b: THREE.Vector3) => boolean;
@@ -320,9 +321,8 @@ export function paintFromShot(s: ShotScene, shooter: string, gun: string, eye: T
   const size = SPLAT[gun] ?? SPLAT.pistol;
   const radius = gunSplat(gun);
   _boxes.length = 0;
-  s.figures.traverseVisible((o) => {
-    if (o.userData.player !== undefined && o.userData.player !== shooter) _boxes.push(o);
-  });
+  s.figures(_boxes);
+  for (let i = _boxes.length - 1; i >= 0; i--) if (_boxes[i].userData.player === shooter) _boxes.splice(i, 1);
   for (const o of s.zombies.children) if (o.visible) _boxes.push(o);
   if (!_boxes.length) return;
   const rays = gun === 'shotgun' ? 4 : 1;

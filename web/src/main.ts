@@ -1500,7 +1500,7 @@ avatars.groundAt = (x, z, y) => world.groundAt(x, z, y + 0.3, 0.6).y;
 const teamOf = (name: string) => (games.view.kind === 'teams' || games.view.kind === 'flag' ? games.view.teams?.[name] ?? null : null);
 figurePaint.team = (name) => (teamOf(name ?? me?.username ?? '') ? online.get(name ?? me?.username ?? '') ?? null : null);
 const paintScene: ShotScene = {
-  figures: avatars.group, zombies: zombies.hits, blocked: (a, b) => world.blocked(a, b, 0.25),
+  figures: (out) => avatars.hitBoxes(out), zombies: zombies.hits, blocked: (a, b) => world.blocked(a, b, 0.25),
   target: (name, by) => avatars.canBeHit(name) && (!teamOf(name) || teamOf(name) !== teamOf(by)),
   zombie: (id, ray, color, size) => zombies.paint(id, ray, color, size),
   burst: (point, normal, color) => (effects.splash(point, normal, color, 0.45), splatSound(point)),
