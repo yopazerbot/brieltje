@@ -75,6 +75,7 @@ import { VehicleDamage } from './vehicleDamage.mjs';
 import { Host } from './host.mjs';
 import { clientIp } from './auth.mjs';
 import { FlagGuards } from './flagGuards.mjs';
+import { Police } from './police.mjs';
 import { TeamStarts } from './teamStarts.mjs';
 import { truckSpec } from '../shared/assaultFields.mjs';
 import { monitor } from './monitor.mjs';
@@ -215,7 +216,7 @@ function groundMap() {
     }
   }
   // A strongman is about 1.2 m wide: room means no marked square within a metre.
-  return (x, z) => {
+  const room = (x, z) => {
     for (let dx = -1; dx <= 1; dx++) {
       for (let dz = -1; dz <= 1; dz++) {
         const cx = Math.floor(x) + dx - ox;
@@ -225,6 +226,13 @@ function groundMap() {
     }
     return true;
   };
+  // The marked square itself: what stops the police's view (server/police.mjs).
+  room.solid = (x, z) => {
+    const cx = Math.floor(x) - ox;
+    const cz = Math.floor(z) - oz;
+    return cx < 0 || cz < 0 || cx >= nx || cz >= nz || blocked[cx * nz + cz] === 1;
+  };
+  return room;
 }
 /** groundMap's map, made with the first game and only read after: a room's game (a duel's two) no longer makes its own. */
 let GROUND_MAP = null;
@@ -549,6 +557,7 @@ export class Game {
     this.modes = new Modes(this); // hide and seek, tag, treasure hunt, the teams, Zombies (the admin starts them)
     this.host = room ? null : new Host(this); // the host's controls for a LAN night (server/host.mjs), in the open world
     this.flagGuards = room ? null : new FlagGuards(this); // the host's guards in Steal the flag (server/flagGuards.mjs)
+    this.police = room ? null : new Police(this, { ground: (x, z) => HOUSE.ground + TERRAIN.height(x, z) }); // heat and officers in free play (server/police.mjs)
     // The timed routes and the gnomes, timed and noted by the server from its own positions (server/goals.mjs), in the open world.
     this.goals = room ? null : new GoalTracker({
       ...GOALS, ground: (x, z) => HOUSE.ground + TERRAIN.height(x, z), lineFree: (...a) => SOLIDS.boxFree(...a),
@@ -701,7 +710,7 @@ export class Game {
   fullWhy(role = 'guest', name = null) {
     if (this.room) return this.players.size >= this.room.max ? 'number' : null; // a room holds its few, the admin included
     if (role === 'admin') return null;
-    return capacity.refuses(this.players.size - (this.flagGuards?.size ?? 0), this.rules.maxPlayers, name); // guards (server/flagGuards.mjs) take no place
+    return capacity.refuses(this.players.size - (this.flagGuards?.size ?? 0) - (this.police?.size ?? 0), this.rules.maxPlayers, name); // guards (server/flagGuards.mjs) and officers (server/police.mjs) take no place
   }
 
   join(ws, session, req, proto = 1) {
@@ -776,6 +785,7 @@ export class Game {
       this.broadcast({ t: 'join', name, color }, name);
       this.host?.joined(name, player);
       this.modes.join(name);
+      safely('join.police', () => this.police?.joined(name, player)); // their session's heat, kept over a reload (server/police.mjs)
       this.joined(ws, name, player);
     } catch (e) {
       // Logged (server/guard.mjs), taken out again as on a close, and the connection ended: the page connects again.
@@ -855,6 +865,7 @@ export class Game {
       if (this.inFight(player, now)) this.fights.set(name, this.fightOf(player)); // in a fight: it waits for them (join)
     });
     this.players.delete(name);
+    safely('leave.police', () => this.police?.left(name, player)); // their heat waits, their officers go (server/police.mjs)
     safely('leave.goals', () => this.goals?.left(name));
     safely('leave.rides', () => {
       this.releaseCar(name);
@@ -945,6 +956,7 @@ export class Game {
     target.hurtAt = now; // a teammate helping someone up lets go when hit (server/zombies.mjs help)
     if (target.hp > 0) return this.send(target.ws, { t: 'hurt', hp: target.hp, by, ...(from ? { from: { x: from.x, z: from.z } } : {}) });
     target.alive = false;
+    safely('npcDamage.police', () => this.police?.died(targetName, target)); // a death clears the heat (server/police.mjs)
     // In the Zombies game whoever goes down waits for the end of the wave (server/zombies.mjs revive).
     const zombies = this.modes.zombies;
     target.respawnAt = zombies ? Infinity : now + RESPAWN_MS;
@@ -1045,7 +1057,7 @@ export class Game {
   }
 
   scoreList() {
-    return [...this.players.entries()].map(([name, p]) => ({
+    return [...this.players.entries()].filter(([, p]) => !p.police).map(([name, p]) => ({ // never an officer (server/police.mjs)
       name, color: this.colorOf(name, p), kills: p.score.kills, deaths: p.score.deaths, points: p.score.points, alive: p.alive, armed: !!p.state?.armed,
       ...(p.guard ? { guard: true } : {}), // a flag game's guard (server/flagGuards.mjs), marked as one on the big screen
     }));
@@ -1081,7 +1093,7 @@ export class Game {
     if (!m || typeof m !== 'object') return;
     if (m.t === 'state' ? ++player.states > 30 : ++player.others > 40) return metrics.drop();
     metrics.message(m.t); // by type, from the server's own list (server/metrics.mjs)
-    if ((this.modes.noShooting || this.lan?.holds(player)) && ['hit', 'vhit', 'rocket', 'nade', 'boom', 'shot', 'crack', 'bauble', 'vil', 'sphit', 'gl'].includes(m.t)) return; // no fighting during a party game or a freeze
+    if ((this.modes.noShooting || this.lan?.holds(player) || this.police?.holds(player)) && ['hit', 'vhit', 'rocket', 'nade', 'boom', 'shot', 'crack', 'bauble', 'vil', 'sphit', 'gl'].includes(m.t)) return; // no fighting during a party game or a freeze
     // A room changes nothing of the open world and holds its players at its place (server/rooms.mjs).
     if (this.room && ROOM_REFUSED.has(m.t)) return;
     if (this.room?.duel && (m.t === 'mode' || m.t === 'zwave')) return; // a duel room's game is the host's alone (server/duel.mjs)
@@ -1193,7 +1205,7 @@ export class Game {
       const fell = !player.alive ? this.modes.zombies?.fell.get(name) : null;
       if (fell) Object.assign(next, fell);
       // Frozen by the host: where they stood (looking round is still theirs; a fall still comes down).
-      if (this.lan?.holds(player)) Object.assign(next, { x: prev.x, z: prev.z });
+      if (this.lan?.holds(player) || this.police?.holds(player)) Object.assign(next, { x: prev.x, z: prev.z }); // or in an officer's cuffs (server/police.mjs)
       // The pilot's machine: never under the server's floor, never with its cabin in a code-locked home (whoever flies).
       if (flyer) this.helis.pose(heli, prev, next);
       player.state = next;
@@ -1298,6 +1310,7 @@ export class Game {
       const w = player.weapons.has(m.w) ? m.w : 'pistol';
       if (!player.alive || !player.state?.armed || this.inCar(name) || now < (player.nextShot || 0)) return;
       player.nextShot = now + WEAPONS[w].delay * 700;
+      this.police?.shot(name, player, now); // in front of an officer: fighting on (server/police.mjs)
       // `tx, ty, tz`: where a tracer goes (the rifle's every third shot, the sniper rifle's each), only for the
       // others' picture. Three numbers held to the map, and to this gun's reach from where the server has the
       // shooter: a page can't draw a streak across the village. Only the two guns that have tracers, and the laser rifle's
@@ -2720,6 +2733,7 @@ export class Game {
       if (ids.includes(i) || !villagerHittable(VILLAGERS, i, now / 1000, fx, fz, reach)) continue;
       if (now < (this.vilDown.get(i) || 0)) continue;
       ids.push(i);
+      if (!paint) this.police?.crime(name, player, 'villager', 1, now); // knocked over: heat (server/police.mjs)
       if (paint) this.vilPaint.set(i, { until: now + VILLAGER_PAINT_S * 1000, w });
       else this.vilDown.set(i, now + VILLAGER_DOWN_S * 1000);
     }
@@ -2837,6 +2851,7 @@ export class Game {
   damage(name, shooter, targetName, target, amount, head, w, now, tellKill = null) {
     if (!target.alive) return;
     if (this.modes.flag?.soak) amount = this.modes.flag.soak(targetName, target, amount); // Attack and defend: a vest takes it first (server/assaultSupply.mjs)
+    if (target.police) safely('damage.police', () => this.police?.struck(name, shooter, targetName, target, target.hp - amount <= 0, now)); // an officer hit: heat (server/police.mjs)
     target.hp = Math.max(0, target.hp - amount);
     target.hurtAt = now; // no parachute out of a fight (manualDrop)
     target.hurtByPlayerAt = now; // and no holster at once (inPlayerFight: a player's hit, not a strongman's or a zombie's)
@@ -2845,6 +2860,7 @@ export class Game {
 
     target.alive = false;
     target.respawnAt = now + (this.modes.backMs ?? RESPAWN_MS); // Steal the flag: a little longer (server/flags.mjs)
+    safely('damage.police', () => this.police?.died(targetName, target)); // a death clears the heat (server/police.mjs)
     this.releaseCar(targetName);
     this.helis.release(targetName, now);
     this.releaseHorse(targetName);
@@ -3133,6 +3149,7 @@ export class Game {
     });
     safely('tick.modes', () => this.modes.tick(now, TICK_MS));
     safely('tick.guards', () => this.flagGuards?.tick(now)); // Steal the flag's guards walk, look and shoot (server/flagGuards.mjs)
+    safely('tick.police', () => this.police?.tick(now)); // the officers come, chase, take in or shoot; heat cools (server/police.mjs)
     safely('tick.bikes', () => this.bikeHits.home()); // a knocked bike left lying goes back to its spot
     safely('tick.smash', () => this.carSmash.tick(now)); // broken hedges, fences and young trees mend (server/carSmash.mjs)
     safely('tick.damage', () => this.vehicleDamage.tick(now)); // a burning vehicle burns down, a wreck goes and comes back (server/vehicleDamage.mjs)

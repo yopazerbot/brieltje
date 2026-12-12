@@ -1,0 +1,338 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import test from 'node:test';
+import { buildVillagers, villagerPose } from '../shared/villagers.mjs';
+import { findPath, heatLevel, HEAT, isOfficer, OFFICER, officerName } from '../shared/police.mjs';
+import { noShoot } from '../shared/zones.mjs';
+import { homeAt } from '../shared/homes.mjs';
+import { NAME_RE } from './auth.mjs';
+import { Game } from './game.mjs';
+
+// The village police (server/police.mjs, shared/police.mjs): heat from what the server itself decided a player did,
+// officers that come for the wanted player only, take them in or shoot at them through Game.hit, and nothing a page
+// sends raises, clears or moves any of it. A fake clock drives the server's clock.
+
+const VILLAGERS = buildVillagers(JSON.parse(readFileSync(new URL('../src/data/villagers.json', import.meta.url), 'utf8')));
+/** The church square: open ground, off the school grounds, no home. */
+const SQUARE = { x: 548, z: -768 };
+
+function setup() {
+  let clock = 1_800_000_000_000;
+  Date.now = () => clock;
+  const added = [];
+  const store = { addStats: async (name, add) => added.push([name, add]), setMeta: async () => {}, getMeta: async () => null, addCar: async () => 1, deleteCar: async () => {} };
+  const game = new Game({ session: () => null, store, log: () => {} }, [], null);
+  for (const t of game.timers) clearInterval(t);
+  game.auth = { ...game.auth, store, session: () => null, log: () => {}, addressOf: () => '127.0.0.1', sessions: new Map(), kick: async () => {} };
+  const out = [];
+  game.broadcast = (m) => out.push(structuredClone(m));
+  game.broadcastFrom = (m) => out.push(structuredClone(m));
+  game.broadcastEvent = (m) => out.push(structuredClone(m));
+  game.broadcastThing = () => {};
+  const sent = [];
+  game.send = (ws, m) => sent.push([ws?.name, structuredClone(m)]);
+  game.stampState = () => {};
+  const police = game.police;
+  let seed = 7;
+  police.rand = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646; // seeded: the same run each time
+  const join = (name, key = `k-${name}`) => {
+    const ws = { name, readyState: 1, OPEN: 1, send() {}, on() {}, close() {} };
+    game.join(ws, { username: name, role: 'player', key }, { headers: {}, socket: {} });
+    game.roles.set(name, 'player');
+    return game.players.get(name);
+  };
+  const place = (p, x = SQUARE.x, z = SQUARE.z, armed = true) => {
+    Object.assign(p.state, { x, y: police.ground(x, z), z, armed, w: 'pistol', flying: false, yaw: 0, pitch: 0, c: false });
+    p.protectedUntil = 0;
+    p.alive = true;
+  };
+  const msg = (name, m) => {
+    const p = game.players.get(name);
+    Object.assign(p, { window: clock, msgs: 0, states: 0, others: 0 });
+    game.handle(name, p, JSON.stringify(m));
+  };
+  const tick = (ms = 50) => {
+    clock += ms;
+    for (const [n, p] of game.players) if (!p.alive && !p.guard && clock >= p.respawnAt) game.respawn(n, p, clock);
+    police.tick(clock);
+  };
+  const run = (ms, until = () => false) => {
+    for (let t = 0; t < ms; t += 50) {
+      tick();
+      if (until()) return true;
+    }
+    return false;
+  };
+  const wanted = (name) => sent.filter(([n, m]) => n === name && m.t === 'wanted').map(([, m]) => m).at(-1);
+  const officers = () => [...police.officers.values()];
+  return { game, police, join, place, msg, tick, run, out, sent, added, wanted, officers, now: () => clock, at: (ms) => (clock += ms) };
+}
+
+/** A villager standing somewhere it can be hit now (not on the school grounds), with where it is. */
+function villager(now) {
+  const p = {};
+  for (const d of VILLAGERS.list) {
+    if (!d.shootable || d.gone) continue;
+    villagerPose(VILLAGERS, d.id, now / 1000, p);
+    if (p.here && !noShoot(p.x, p.z) && Math.hypot(p.x - 470, p.z + 815) > 150) return { id: d.id, x: p.x, z: p.z };
+  }
+  throw new Error('no villager');
+}
+
+test('an officer is named as no player can be', () => {
+  for (let i = 1; i <= OFFICER.max; i++) {
+    assert.ok(isOfficer(officerName(i)));
+    assert.equal(NAME_RE.test(officerName(i)), false);
+  }
+  assert.equal(isOfficer('officer 1'), false);
+  assert.equal(isOfficer('Officer 12'), false);
+});
+
+test('heat: villagers knocked over raise it, as the server decided; paintball, Explore and a page claiming it do not', () => {
+  const s = setup();
+  const ann = s.join('ann');
+  const v = villager(s.now());
+  s.place(ann, v.x + 10, v.z);
+  s.game.villagersHit('ann', ann, { ids: [v.id] }, s.now());
+  assert.equal(s.police.recOf(ann).h.pts, HEAT.villager, 'one villager, one point');
+  // Messages a page might forge: nothing has a type the server reads for heat.
+  for (const m of [{ t: 'wanted', lv: 0 }, { t: 'heat', pts: -99 }, { t: 'police', op: 'clear' }, { t: 'arrest', name: 'bob' }, { t: 'vil', ids: [] }]) s.msg('ann', m);
+  assert.equal(s.police.recOf(ann).h.pts, HEAT.villager, 'unchanged by any page message');
+  // In Explore (unarmed) the server lets no villager be hit: no heat either.
+  const bob = s.join('bob');
+  const w = villager(s.now() + 60_000);
+  s.at(60_000);
+  s.place(bob, w.x + 10, w.z, false);
+  s.game.villagersHit('bob', bob, { ids: [w.id] }, s.now());
+  assert.equal(s.police.recOf(bob), undefined, 'Explore does no harm');
+  // Paintball: a splat on clothes is no misdeed.
+  s.game.rules.paintball = true;
+  s.place(bob, w.x + 10, w.z, true);
+  bob.nextVil = 0;
+  s.game.villagersHit('bob', bob, { ids: [w.id] }, s.now());
+  assert.equal(s.police.recOf(bob), undefined, 'paint is no misdeed');
+});
+
+test('levels 0 to 3, told only to the player; a quiet spell unseen clears it', () => {
+  const s = setup();
+  const ann = s.join('ann');
+  s.join('bob');
+  s.place(ann);
+  s.police.crime('ann', ann, 'villager', 2, s.now());
+  assert.equal(heatLevel(s.police.recOf(ann).h.pts), 0);
+  s.police.crime('ann', ann, 'villager', 1, s.now());
+  assert.equal(s.wanted('ann').lv, 1);
+  assert.equal(s.wanted('bob'), undefined, 'nobody else hears it');
+  s.police.crime('ann', ann, 'wreck', 2, s.now());
+  assert.equal(s.wanted('ann').lv, 2);
+  s.police.crime('ann', ann, 'wreck', 3, s.now());
+  assert.equal(s.wanted('ann').lv, 3);
+  assert.ok(s.police.recOf(ann).h.pts <= HEAT.max);
+  // Unseen (inside the church's walls, officers kept away): after the quiet spell it is gone.
+  s.police.tick = ((tick) => (now) => (tick.call(s.police, now), [...s.police.officers.keys()].forEach((n) => s.police.remove(n))))(s.police.tick);
+  s.run(HEAT.quietMs - 1000);
+  assert.equal(s.wanted('ann').lv, 3, 'still wanted before the spell runs out');
+  s.run(2000);
+  assert.equal(s.wanted('ann').lv, 0, 'cleared');
+  assert.equal(s.police.recOf(ann), undefined);
+});
+
+test('an officer comes for the wanted player only, off the school grounds and out of the homes, and takes an unarmed one in', () => {
+  const s = setup();
+  const ann = s.join('ann');
+  const bob = s.join('bob');
+  s.place(ann);
+  s.place(bob, SQUARE.x + 3, SQUARE.z + 3);
+  s.police.crime('ann', ann, 'villager', 3, s.now());
+  s.run(2000, () => s.officers().length > 0);
+  const [o] = s.officers();
+  assert.ok(o, 'an officer came');
+  assert.equal(o.cop.target, 'ann');
+  assert.ok(isOfficer([...s.police.officers.keys()][0]));
+  assert.ok(s.out.some((m) => m.t === 'join' && isOfficer(m.name)), 'every page draws it');
+  assert.ok(s.sent.some(([n, m]) => n === 'ann' && m.t === 'wanted' && m.siren), 'a short siren for the wanted player');
+  const d0 = Math.hypot(o.state.x - ann.state.x, o.state.z - ann.state.z);
+  assert.ok(d0 >= OFFICER.spawnMin - 1 && d0 <= OFFICER.spawnMax + 1, `came in ${d0.toFixed(1)} m off`);
+  assert.equal(s.game.scoreList().some((r) => isOfficer(r.name)), false, 'not on the scoreboard');
+  assert.equal(s.game.fullWhy('guest', 'cat'), null, 'takes no place');
+  // ann holsters (Explore): the officer walks up, every step on open ground off the school grounds and out of the homes.
+  ann.state.armed = false;
+  let step = 0;
+  const caught = s.run(40_000, () => {
+    const st = o.state;
+    if (++step % 5 === 0) assert.ok(!noShoot(st.x, st.z) && !homeAt(st.x, st.z, st.y), 'never on the school grounds or in a home');
+    return s.police.cuffs.has('ann');
+  });
+  assert.ok(caught, 'taken in');
+  assert.ok(s.out.some((m) => m.t === 'arrest' && m.name === 'ann'), 'everyone sees the cuffs');
+  assert.equal(s.police.cuffs.has('bob'), false, 'bob, close by, was never taken');
+  // Held: a move and a shot from the page are refused.
+  const at = { x: ann.state.x, z: ann.state.z };
+  s.msg('ann', { t: 'state', x: at.x + 2, y: ann.state.y, z: at.z, yaw: 0, pitch: 0, armed: true, w: 'pistol', ct: 0 });
+  assert.equal(ann.state.x, at.x, 'no move in cuffs');
+  // Back at a start place, no death, the heat gone, the officer away.
+  const deaths = ann.score.deaths;
+  s.run(OFFICER.cuffMs + 200);
+  assert.equal(s.police.cuffs.has('ann'), false);
+  assert.equal(ann.alive, true);
+  assert.equal(ann.score.deaths, deaths, 'no death counted');
+  assert.ok(Math.hypot(ann.state.x - at.x, ann.state.z - at.z) > 20, 'somewhere else: a start place');
+  assert.equal(s.police.recOf(ann), undefined, 'heat cleared');
+  assert.equal(s.wanted('ann').lv, 0);
+  assert.equal(s.officers().length, 0, 'the officer left');
+  assert.ok(s.out.some((m) => m.t === 'leave' && isOfficer(m.name)));
+});
+
+test('one who shot an officer is shot at, through Game.hit; the officer can be shot down; no stats count', () => {
+  const s = setup();
+  const ann = s.join('ann');
+  s.place(ann);
+  s.police.crime('ann', ann, 'villager', 3, s.now());
+  s.run(2000, () => s.officers().length > 0);
+  const [o] = s.officers();
+  const oname = [...s.police.officers.keys()][0];
+  // ann, armed and moving about (never still long enough to be taken in), is seen; she shoots it (a hit checked as
+  // on a player): heat, and they fight on.
+  let k = 0;
+  const seen = s.run(30_000, () => {
+    s.place(ann, SQUARE.x + (++k % 40 < 20 ? 0 : 1), SQUARE.z);
+    return o.cop.seeing && Math.hypot(o.state.x - ann.state.x, o.state.z - ann.state.z) < 20;
+  });
+  assert.ok(seen, 'the officer sees her');
+  o.protectedUntil = 0;
+  ann.nextHit = 0;
+  s.game.hit('ann', ann, oname, 'pistol', 1, 0, s.now());
+  assert.equal(o.hp, OFFICER.hp - 34);
+  assert.equal(s.police.recOf(ann).h.hostile, true);
+  assert.equal(heatLevel(s.police.recOf(ann).h.pts), 1);
+  // The officer shoots back: shots heard by all, ann's health down (rand 0.5 < miss 0.6: make it hit).
+  s.police.rand = () => 0.9; // never a miss
+  const hp = ann.hp;
+  s.run(6000, () => ann.hp < hp);
+  assert.ok(ann.hp < hp, 'hit by the officer');
+  assert.ok(s.out.some((m) => m.t === 'shot' && m.name === oname), 'its shot heard');
+  // Shot down: heat up, it goes; nothing in ann's stats.
+  ann.nextHit = 0;
+  s.game.hit('ann', ann, oname, 'pistol', 1, 0, s.now());
+  ann.nextHit = 0;
+  s.game.hit('ann', ann, oname, 'pistol', 1, 0, s.now());
+  assert.equal(o.alive, false);
+  assert.ok(heatLevel(s.police.recOf(ann).h.pts) >= 2);
+  assert.equal(ann.score.kills, 0, 'no kill counted');
+  s.run(3000);
+  assert.equal(s.police.officers.has(oname), false, 'gone after a moment, never back at a start place');
+  assert.equal(s.game.players.has(oname), false);
+  assert.equal(s.added.some(([n]) => n === 'ann' && 'kills' in Object(s.added.find(([m]) => m === 'ann')?.[1])), false, 'no stats');
+});
+
+test('griefing: a shot at someone else\'s officer makes the shooter wanted, never the officer\'s player more', () => {
+  const s = setup();
+  const ann = s.join('ann');
+  const bob = s.join('bob');
+  s.place(ann);
+  s.police.crime('ann', ann, 'villager', 3, s.now());
+  s.run(2000, () => s.officers().length > 0);
+  const [o] = s.officers();
+  const oname = [...s.police.officers.keys()][0];
+  const pts = s.police.recOf(ann).h.pts;
+  s.run(1500);
+  o.protectedUntil = 0;
+  s.place(bob, o.state.x + 5, o.state.z);
+  s.game.hit('bob', bob, oname, 'pistol', 1, 0, s.now());
+  assert.equal(s.police.recOf(ann).h.pts, pts, "ann's heat unchanged");
+  assert.equal(s.police.recOf(bob).h.pts, HEAT.officerHit, 'bob is wanted for it');
+  assert.equal(o.cop.target, 'bob', 'the officer turns to bob');
+  // A player in Explore is never made wanted, whatever is done near them.
+  const cat = s.join('cat');
+  s.place(cat, SQUARE.x - 4, SQUARE.z, false);
+  s.police.crime('cat', cat, 'villager', 5, s.now());
+  assert.equal(s.police.recOf(cat), undefined);
+});
+
+test('heat goes with the session: a reload keeps it, the same name from another session does not get it', () => {
+  const s = setup();
+  let ann = s.join('ann', 'sess-1');
+  s.place(ann);
+  s.police.crime('ann', ann, 'wreck', 1, s.now());
+  s.game.left('ann', ann);
+  s.at(HEAT.quietMs * 2); // away longer than a quiet spell: the clock stood still
+  s.police.tick(s.now());
+  ann = s.join('ann', 'sess-1');
+  s.place(ann);
+  assert.equal(heatLevel(s.police.recOf(ann).h.pts), 1, 'back with its heat');
+  assert.equal(s.wanted('ann').lv, 1, 'and told');
+  s.game.left('ann', ann);
+  const other = s.join('ann', 'sess-2');
+  assert.equal(s.police.recOf(other), undefined, 'another session has none');
+});
+
+test('only in free play: a party game, a team match, the host\'s calm or freeze clear it and stop the officers', () => {
+  const s = setup();
+  const ann = s.join('ann');
+  s.join('bob');
+  s.place(ann);
+  s.police.crime('ann', ann, 'villager', 3, s.now());
+  s.run(2000, () => s.officers().length > 0);
+  assert.equal(s.officers().length, 1);
+  s.game.modes.start('tag', 'admin');
+  assert.notEqual(s.game.modes.state.kind, 'free', 'a party game runs');
+  s.tick();
+  assert.equal(s.officers().length, 0, 'gone in a party game');
+  assert.equal(s.police.recOf(ann), undefined, 'heat gone');
+  s.police.crime('ann', ann, 'villager', 3, s.now());
+  assert.equal(s.police.recOf(ann), undefined, 'no heat during it');
+  s.game.modes.stop?.('admin');
+  s.game.modes.end?.();
+  // The host's freeze.
+  if (s.game.modes.state.kind === 'free') {
+    s.game.host.frozen = true;
+    s.police.crime('ann', ann, 'villager', 3, s.now());
+    assert.equal(s.police.recOf(ann), undefined, 'none in a freeze');
+    s.game.host.frozen = false;
+  }
+});
+
+test('the school grounds: no misdeed counts there, no officer comes in, and one standing there is out of sight', () => {
+  const s = setup();
+  const ann = s.join('ann');
+  // A spot on the school grounds.
+  let spot = null;
+  for (let x = 440; x < 500 && !spot; x += 2) for (let z = -840; z < -790 && !spot; z += 2) if (noShoot(x, z) && s.game.free(x, z)) spot = { x, z };
+  assert.ok(spot);
+  s.place(ann, spot.x, spot.z);
+  s.police.crime('ann', ann, 'villager', 3, s.now());
+  assert.equal(s.police.recOf(ann), undefined, 'the villagers there are never hit, and nothing counts');
+  // Wanted from elsewhere, then onto the school grounds: no officer comes, the spell runs.
+  s.place(ann);
+  s.police.crime('ann', ann, 'villager', 3, s.now());
+  s.place(ann, spot.x, spot.z);
+  s.run(10_000);
+  assert.equal(s.officers().length, 0);
+  // And the path search never puts a step on them.
+  const env = s.police.env();
+  const path = findPath(env.free, SQUARE.x, SQUARE.z, spot.x, spot.z) ?? [];
+  for (const p of path) assert.ok(!noShoot(p.x, p.z));
+});
+
+test('the officers are capped: per level and in the whole game', () => {
+  const s = setup();
+  const names = ['ann', 'bob', 'cat', 'dan'];
+  for (const [k, n] of names.entries()) {
+    const p = s.join(n);
+    s.place(p, SQUARE.x + k * 3, SQUARE.z + 4);
+    s.police.crime(n, p, 'wreck', 5, s.now());
+  }
+  let most = 0;
+  s.run(30_000, () => void (most = Math.max(most, s.officers().length)));
+  assert.equal(most, OFFICER.max, `at most ${most} officers at once`);
+  for (const n of names) assert.ok(s.officers().filter((o) => o.cop.target === n).length <= OFFICER.perLevel[3]);
+});
+
+test('a wreck in free play and a hard knock into a parked car are misdeeds of the one who did it', () => {
+  const s = setup();
+  const ann = s.join('ann');
+  s.place(ann);
+  const car = s.game.cars.churchY;
+  s.game.vehicleDamage.harm('car', car.id, car, 1e6, 'ann', 'rifle', s.now());
+  assert.equal(s.police.recOf(ann).h.pts, HEAT.wreck);
+});

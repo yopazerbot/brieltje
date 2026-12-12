@@ -196,7 +196,7 @@ export class Metrics {
     for (const g of this.source.rooms?.games() ?? []) {
       const place = g.room ? (g.room.duel ? 'duel' : 'room') : 'house';
       w.rooms[place]++;
-      w.players[place] += g.players.size - (g.flagGuards?.size ?? 0); // not Steal the flag's guards (server/flagGuards.mjs)
+      w.players[place] += g.players.size - (g.flagGuards?.size ?? 0) - (g.police?.size ?? 0); // not Steal the flag's guards (server/flagGuards.mjs) nor officers (server/police.mjs)
       w.watchers += g.watchers?.size ?? 0;
       const s = g.modes?.state;
       if (s && s.kind !== 'free') {

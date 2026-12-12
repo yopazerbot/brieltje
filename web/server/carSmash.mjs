@@ -31,6 +31,7 @@
 // and fences whole, and no shot or hit reads the list.
 import { boxesOverlap as overlap } from '../shared/parking.mjs';
 import { gapPoint, SMASH } from '../shared/smash.mjs';
+import { HEAT } from '../shared/police.mjs';
 
 /** The page's numbers (src/world/carDamage.ts): zones round a car, steps of a zone's look, a hit's speeds (m/s). */
 const ZONES = 8;
@@ -218,6 +219,7 @@ export class CarSmash {
         [d, last.d] = [d - last.d, d];
       } else this.hits.set(other.id, { at: now, d });
       if (!(d > 0.002)) continue;
+      if (d >= HEAT.ramDent) this.game.police?.crime(car.driver, this.game.players.get(car.driver), 'ram', 1, now); // a hard knock: heat (server/police.mjs)
       // Where it was struck: the point of its box nearest the hitting car's middle, on its own model (x right, z back).
       const fx = -Math.sin(box.yaw), fz = -Math.cos(box.yaw);
       const dx = me.x - box.x, dz = me.z - box.z;

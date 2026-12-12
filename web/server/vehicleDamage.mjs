@@ -282,6 +282,7 @@ export class VehicleDamage {
     r.st = STAGE.wreck;
     r.until = now + VEHICLE.wreckMs;
     const shooter = r.by ? g.players.get(r.by) : null;
+    if (shooter && !r.match) g.police?.crime(r.by, shooter, 'wreck', 1, now); // wrecked in free play: heat (server/police.mjs)
     const mid = this.middle(r.kind, v);
     const at = { x: Math.round(mid.x * 100) / 100, y: Math.round(mid.y * 100) / 100, z: Math.round(mid.z * 100) / 100 };
     for (const n of this.riders(r.kind, v)) {
