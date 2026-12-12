@@ -69,6 +69,7 @@ import { smashPieces } from '../shared/smash.mjs';
 import { Football } from './football.mjs';
 import { GoalTracker, readGoals } from './goals.mjs';
 import { blastPoint } from './grenade.mjs';
+import { paneSpots, paneWithin } from './paneReach.mjs';
 import { HELI_DOWN, HELI_SPEED, Helis } from './helis.mjs';
 import { VehicleDamage } from './vehicleDamage.mjs';
 import { Host } from './host.mjs';
@@ -303,6 +304,10 @@ export const WALK_IN_PANES = Object.fromEntries(['molenhoek_end', 'kapellenhoek_
   return [id, { windows: shell.panes.length, doorGlass: glassLeaves(shell.doors) + glassLeaves(packFor(id)?.doors ?? []) }];
 }));
 const PANE_HOME = makePaneHomes({ prisms: HOUSE.prisms, doors: HOUSE.doors, walkIns: WALK_IN_PANES });
+/** Where each pane of the house data and the café is (server/paneReach.mjs): a broken one must be within reach. */
+const PANE_SPOTS = paneSpots([...HOUSE.prisms, ...KEET.prisms], [...HOUSE.doors, ...KEET.doors]);
+/** Panes one player may break in a second: a blast against a glass front breaks a dozen or more at once. */
+const PANES_PER_S = 24;
 /**
  * The cars parked along the village's streets (src/data/roads.json, drawn by src/world/traffic.ts):
  * each a block of its model's size, as the page makes it (the sizes are in public/models/traffic.glb).
@@ -1089,7 +1094,7 @@ export class Game {
     if (!m || typeof m !== 'object') return;
     if (m.t === 'state' ? ++player.states > 30 : ++player.others > 40) return metrics.drop();
     metrics.message(m.t); // by type, from the server's own list (server/metrics.mjs)
-    if ((this.modes.noShooting || this.lan?.holds(player) || this.police?.holds(player)) && ['hit', 'vhit', 'rocket', 'nade', 'boom', 'shot', 'crack', 'bauble', 'vil', 'sphit', 'gl'].includes(m.t)) return; // no fighting during a party game or a freeze
+    if ((this.modes.noShooting || this.lan?.holds(player) || this.police?.holds(player)) && ['hit', 'vhit', 'rocket', 'nade', 'boom', 'shot', 'crack', 'glass', 'bauble', 'vil', 'sphit', 'gl'].includes(m.t)) return; // no fighting during a party game or a freeze
     // A room changes nothing of the open world and holds its players at its place (server/rooms.mjs).
     if (this.room && ROOM_REFUSED.has(m.t)) return;
     if (this.room?.duel && (m.t === 'mode' || m.t === 'zwave')) return; // a duel room's game is the host's alone (server/duel.mjs)
@@ -1274,6 +1279,14 @@ export class Game {
       this.broadcastHome({ t: 'door', id: m.id, open: !!m.open, dir: this.doorDir[m.id] ?? 1, by: name }, homeOfDoor(m.id), name); // an inside door's state goes only to those with the right
     } else if (m.t === 'glass' && Number.isInteger(m.i) && m.i >= 0 && m.i < PANE_LIMIT && (PANE_HOME.has(m.i) || KEET.publicPane(m.i))) { // only numbers that are a pane (shared/homes.mjs)
       if (this.broken.size >= 200 || this.broken.has(m.i) || !this.gate.glass(player, m.i)) return; // a code-locked home's pane needs the right too
+      // From a player who can fire, off the school grounds, PANES_PER_S a second at most, and only a pane within reach
+      // (paneInReach). Before, any pane of the map broke from anywhere.
+      if (!player.alive || !player.state?.armed || this.calm(player) || !this.paneInReach(player, m.i, now)) return;
+      if (now - (player.glassAt || 0) >= 1000) {
+        player.glassAt = now;
+        player.glassN = 0;
+      }
+      if (++player.glassN > PANES_PER_S) return;
       this.broken.add(m.i);
       this.cracked.delete(m.i);
       this.broadcastHome({ t: 'glass', i: m.i, by: name }, PANE_HOME(m.i), name);
@@ -2772,6 +2785,20 @@ export class Game {
     const b = player.lastBlast;
     const blast = (m.w === 'grenade' || m.w === 'bazooka') && !!b && b.w === m.w && now - b.at >= 0 && now - b.at < BLAST_MS;
     return blast && catWithin(CATS, m.i, now / 1000, b.x, b.y, b.z, (m.w === 'grenade' ? GRENADE : WEAPONS.bazooka.rocket).radius, floor);
+  }
+
+  /**
+   * Whether pane `i`, which a page says it broke, was within reach (server/paneReach.mjs): within the guns' reach of
+   * where the server has the player (VILLAGER_RANGE, as for the villagers and the cats), or within the radius of a blast
+   * the server set off for this player itself no longer than BLAST_MS ago (a rocket's may land further away). The page
+   * breaks panes with a bullet, a grenade in flight or a blast (src/main.ts); each of them starts within this.
+   */
+  paneInReach(player, i, now) {
+    const s = player.state;
+    if (paneWithin(PANE_SPOTS, PANE_HOME, i, s.x, s.y, s.z, VILLAGER_RANGE)) return true;
+    const b = player.lastBlast;
+    if (!b || now - b.at < 0 || now - b.at >= BLAST_MS) return false;
+    return paneWithin(PANE_SPOTS, PANE_HOME, i, b.x, b.y, b.z, (b.w === 'grenade' || b.w === 'wreck' ? GRENADE : WEAPONS.bazooka.rocket).radius); // blast's radius
   }
 
   /** For a page that joins: the villagers that are down and those with paint on them, with the ms each has left. */

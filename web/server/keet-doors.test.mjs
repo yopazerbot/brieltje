@@ -58,11 +58,13 @@ test('a guest breaks a café window and everyone is told; a home\'s pane and a n
   const guest = player('guest', 540, -716);
   const other = player('other', 545, -740, 'player');
   send('guest', guest, { t: 'glass', i: 8000 });
+  assert.ok(!game.broken.has(8000), 'not from a player who can\'t fire');
+  guest.state.armed = true; // a pane breaks from a player who can fire (a bullet, a grenade, a blast)
+  send('guest', guest, { t: 'glass', i: 8000 });
   assert.ok(game.broken.has(8000));
   assert.deepEqual(other.got.filter((m) => m.t === 'glass').map((m) => m.i), [8000]);
   for (const i of [6000, 7000, 8004, 8500, 8999, 9000]) send('guest', guest, { t: 'glass', i });
   assert.deepEqual([...game.broken], [8000], 'only the café\'s own panes');
-  guest.state.armed = true; // a crack comes from a player who can fire
   send('guest', guest, { t: 'crack', i: 8003, x: 545, y: 7, z: -715 });
   assert.ok(game.cracked.has(8003));
 });

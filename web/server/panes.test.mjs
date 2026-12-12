@@ -11,6 +11,7 @@ import { PROTO } from '../shared/wire.mjs';
 function setup() {
   const game = new Game({ session: () => null, store: { addStats: async () => {} } }, []);
   game.homes = { granted: () => true }; // the right to every home: the numbers are all that is checked here
+  game.paneInReach = () => true; // and within reach (server/glassReach.test.mjs checks that)
   game.stats = () => {};
   const now = Date.now();
   const p = {
