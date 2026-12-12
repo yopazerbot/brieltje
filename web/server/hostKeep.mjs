@@ -4,8 +4,13 @@
 //
 // Now it is kept in the store's meta table (one row, EVENING_KEY; web/.data/store.json locally, the database on Railway):
 // looked at every SAVE_MS and written when it changed, so at most a few seconds are lost. At start it is taken back only
-// when it was written less than KEEP_MS ago: the next evening starts clean. The host's "new evening" (reset) writes the
-// cleared scoreboard at once. A copy left untouched for KEEP_MS is emptied (the names in it go from the store).
+// when it was written less than KEEP_MS ago: the next evening starts clean. A copy left untouched for KEEP_MS is emptied
+// (the names in it go from the store).
+//
+// Only a hosted evening is kept (Yoshi, 12 Dec 2026): while the host has started a game from the host page (`hosted`).
+// On an ordinary day nothing is written, a copy still there is emptied, and a restart starts clean, as before: a name
+// joining outside a hosted evening never keeps a copy alive. The host's "new evening" (reset) clears it all (host.mjs)
+// and, `hosted` off, empties the copy at once. Taken back, the lists keep their newest NAMES names.
 //
 // What is kept: names, points, wins, games played, teams, the programme, tonight's awards, mutes, who was let in, the
 // door lock. No address, no session, nothing a page sent but its name. A freeze and a countdown are not kept: after a
@@ -16,10 +21,10 @@ import { EVENING_TEAMS } from './host.mjs';
 export const EVENING_KEY = 'host_evening';
 export const KEEP_MS = 8 * 3600_000;
 export const SAVE_MS = 3000;
-const NAMES = 500; // the most names any list holds when taken back
+const NAMES = 500; // the most names any list holds when taken back: the newest (a Set and a table keep the order they were added in)
 
 const table = () => Object.create(null);
-const names = (v) => (Array.isArray(v) ? v.filter((n) => typeof n === 'string' && n.length <= 40).slice(0, NAMES) : []);
+const names = (v) => (Array.isArray(v) ? v.filter((n) => typeof n === 'string' && n.length <= 40).slice(-NAMES) : []);
 const count = (v) => (Number.isFinite(v) && v >= 0 ? Math.floor(v) : 0);
 
 /** The part of the host's state an evening keeps (a plain object). */
@@ -42,9 +47,9 @@ export function restore(h, e) {
   h.chatOff = e.chatOff === true;
   h.teamCount = [0, 2, 3, 4].includes(e.teamCount) ? e.teamCount : 0;
   h.teams = table();
-  for (const [n, i] of Object.entries(e.teams ?? {}).slice(0, NAMES)) if (Number.isInteger(i) && i >= 0 && i < EVENING_TEAMS.length) h.teams[n] = i;
+  for (const [n, i] of Object.entries(e.teams ?? {}).slice(-NAMES)) if (Number.isInteger(i) && i >= 0 && i < EVENING_TEAMS.length) h.teams[n] = i;
   h.scores = table();
-  for (const [n, s] of Object.entries(e.scores ?? {}).slice(0, NAMES)) if (s && typeof s === 'object') h.scores[n] = { points: count(s.points), wins: count(s.wins), played: count(s.played) };
+  for (const [n, s] of Object.entries(e.scores ?? {}).slice(-NAMES)) if (s && typeof s === 'object') h.scores[n] = { points: count(s.points), wins: count(s.wins), played: count(s.played) };
   h.teamPoints = Array.isArray(e.teamPoints) && e.teamPoints.length === 4 ? e.teamPoints.map(count) : [0, 0, 0, 0];
   h.history = Array.isArray(e.history) ? e.history.filter((x) => x && typeof x.kind === 'string').slice(-50).map((x) => ({ kind: x.kind, at: count(x.at), winners: names(x.winners) })) : [];
   h.awards = Array.isArray(e.awards) ? e.awards.filter((a) => a && Array.isArray(a.list)).slice(-30) : [];
@@ -68,7 +73,7 @@ export class EveningKeeper {
     this.timer = null;
   }
 
-  /** At start: the saved evening taken back when it is less than KEEP_MS old, else emptied. Then looked at every SAVE_MS. */
+  /** At start: the saved evening taken back when it is a hosted one less than KEEP_MS old, else emptied. Then looked at every SAVE_MS. */
   async load() {
     let row = null;
     try {
@@ -77,7 +82,7 @@ export class EveningKeeper {
       row = null; // a damaged row: a clean evening
     }
     const t = this.now();
-    if (row && Number.isFinite(row.at) && t - row.at < KEEP_MS && row.evening) {
+    if (row && Number.isFinite(row.at) && t - row.at < KEEP_MS && row.evening?.hosted === true) {
       restore(this.h, row.evening);
       this.savedAt = row.at;
       console.log(JSON.stringify({ event: 'host_evening_restored', players: Object.keys(this.h.scores).length, games: this.h.history.length }));
@@ -87,9 +92,13 @@ export class EveningKeeper {
     this.timer.unref?.();
   }
 
-  /** Every SAVE_MS: written when it changed; emptied when left untouched for KEEP_MS. Settles once that write is done. */
+  /**
+   * Every SAVE_MS: written when it changed, during a hosted evening only (else a copy there is emptied); emptied when left
+   * untouched for KEEP_MS. Settles once that write is done.
+   */
   check() {
     try {
+      if (!this.h.hosted) return this.forget();
       const now = JSON.stringify(eveningOf(this.h));
       if (now !== this.last) return this.save(now);
       if (this.savedAt && this.now() - this.savedAt >= KEEP_MS) {
@@ -116,9 +125,18 @@ export class EveningKeeper {
     return Promise.race([this.check().then(() => 'written'), late]).finally(() => clearTimeout(timer));
   }
 
-  /** Write now (the host's new evening: the cleared scoreboard must not come back after a restart). */
+  /** Now (the host's new evening: `hosted` is off, so the copy is emptied at once and never comes back after a restart). */
   saveNow() {
-    this.save(JSON.stringify(eveningOf(this.h)));
+    this.last = null;
+    return this.check();
+  }
+
+  /** Not a hosted evening: nothing kept. A copy of ours still in the store is emptied, once. */
+  forget() {
+    this.last = null; // the evening is written whole once the host starts one
+    if (!this.savedAt) return Promise.resolve();
+    this.savedAt = 0;
+    return this.write('').catch(() => {});
   }
 
   save(text) {

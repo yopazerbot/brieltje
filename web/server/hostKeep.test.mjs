@@ -65,6 +65,7 @@ test('a copy older than 8 hours is not taken back, and is emptied', async () => 
   let t = 1_800_000_000_000;
   const a = server(meta, () => t);
   await a.keeper.load();
+  a.h.hosted = true;
   a.h.award(['ann'], ['ann']);
   a.keeper.check();
   await new Promise((r) => setImmediate(r));
@@ -77,7 +78,7 @@ test('a copy older than 8 hours is not taken back, and is emptied', async () => 
   assert.equal(meta.get(EVENING_KEY), '', 'the names in it gone from the store');
 });
 
-test("the host's reset writes the cleared scoreboard at once; nothing changed, nothing written", async () => {
+test("the host's reset clears the evening and empties the saved copy at once; nothing changed, nothing written", async () => {
   const meta = new Map();
   const t = 1_800_000_000_000;
   const a = server(meta, () => t);
@@ -86,13 +87,65 @@ test("the host's reset writes the cleared scoreboard at once; nothing changed, n
   a.keeper.check();
   await new Promise((r) => setImmediate(r));
   assert.equal(meta.has(EVENING_KEY), false, 'a fresh evening with nothing in it writes nothing');
+  a.h.hosted = true;
   a.h.award(['ann'], ['ann']);
+  a.h.evening.add('ann');
+  a.h.admitted.add('kim');
+  a.h.muted.add('bob');
+  a.h.locked = true;
+  a.h.history.push({ kind: 'teams', at: t, winners: ['ann'] });
+  a.h.awards.push({ game: 'teams', n: 1, list: [] });
   a.keeper.check();
   await new Promise((r) => setImmediate(r));
   assert.ok(JSON.parse(meta.get(EVENING_KEY)).evening.scores.ann);
   assert.deepEqual(a.h.act('admin', { op: 'reset' }), { ok: true });
   await new Promise((r) => setImmediate(r));
-  assert.deepEqual(JSON.parse(meta.get(EVENING_KEY)).evening.scores, {}, 'at once, without waiting for the next look');
+  assert.equal(meta.get(EVENING_KEY), '', 'the copy emptied at once, without waiting for the next look');
+  const h = a.h;
+  assert.deepEqual([Object.keys(h.scores), h.history, h.awards, h.hosted, [...h.evening], [...h.admitted], [...h.muted], h.locked],
+    [[], [], [], false, [], [], [], false], 'everything of the evening cleared');
+  // A restart now starts clean.
+  const b = server(meta, () => t);
+  await b.keeper.load();
+  b.keeper.stop();
+  assert.deepEqual(Object.keys(b.h.scores), []);
+  assert.equal(b.h.locked, false);
+});
+
+test('outside a hosted evening nothing is kept: a name joining writes nothing, and a restart starts clean', async () => {
+  const meta = new Map();
+  let t = 1_800_000_000_000;
+  const a = server(meta, () => t);
+  await a.keeper.load();
+  a.keeper.stop();
+  a.h.evening.add('newcomer');
+  a.h.muted.add('kim');
+  a.h.locked = true;
+  a.keeper.check();
+  await new Promise((r) => setImmediate(r));
+  assert.equal(meta.has(EVENING_KEY), false, 'nothing written on an ordinary day');
+  // An old copy without `hosted` (or from before this rule) is not taken back, and is emptied.
+  meta.set(EVENING_KEY, JSON.stringify({ at: t, evening: { locked: true, evening: ['ann'], scores: { ann: { points: 3, wins: 0, played: 1 } } } }));
+  t += 1000;
+  const b = server(meta, () => t);
+  await b.keeper.load();
+  b.keeper.stop();
+  assert.equal(b.h.locked, false);
+  assert.deepEqual(Object.keys(b.h.scores), []);
+  assert.equal(meta.get(EVENING_KEY), '');
+});
+
+test('taken back, each list keeps its newest 500 names', async () => {
+  const many = Array.from({ length: 600 }, (_, i) => `p${i}`);
+  const scores = Object.fromEntries(many.map((n) => [n, { points: 1, wins: 0, played: 1 }]));
+  const meta = new Map([[EVENING_KEY, JSON.stringify({ at: Date.now(), evening: { hosted: true, evening: many, muted: many, scores } })]]);
+  const a = server(meta, () => Date.now());
+  await a.keeper.load();
+  a.keeper.stop();
+  assert.equal(a.h.evening.size, 500);
+  assert.ok(a.h.evening.has('p599') && !a.h.evening.has('p99'), 'the newest, not the oldest');
+  assert.ok(a.h.muted.has('p599'));
+  assert.ok('p599' in a.h.scores && !('p0' in a.h.scores));
 });
 
 test('a damaged copy: a clean evening, and the server starts', async () => {
@@ -118,6 +171,7 @@ test("the stop waits for the evening's last write, and never longer than its lim
   // A store that takes a round trip (the database): the stop's flush settles only once the row is written.
   let release;
   a.keeper.store.setMeta = (k, v) => new Promise((done) => (release = () => (meta.set(k, v), done())));
+  a.h.hosted = true;
   a.h.scores.ann = { points: 7, wins: 1, played: 1 };
   const flushing = a.keeper.flush(2000);
   let settled = false;

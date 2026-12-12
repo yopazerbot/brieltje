@@ -544,8 +544,18 @@ export class Host {
         this.history = [];
         this.awards = [];
         this.hosted = false; // a new evening: calm again once the host starts a game (or while the programme has one to come)
+        // And everything tonight's names were kept for (Yoshi, 12 Dec 2026: "new evening" clears it all): who played, who
+        // was let in, the mutes, the door lock.
+        this.evening = new Set();
+        this.admitted = new Set();
+        this.muted = new Set();
+        this.knocking.clear();
+        if (this.locked) {
+          this.locked = false;
+          g.broadcast({ t: 'system', text: 'The host opened the doors', code: 'hostOpened' });
+        }
         this.game.goals?.resetTonight();
-        this.keeper?.saveNow(); // the cleared scoreboard kept at once: a restart never brings the old one back (server/hostKeep.mjs)
+        this.keeper?.saveNow(); // not hosted now: the saved copy emptied at once, a restart never brings the old one back (server/hostKeep.mjs)
         this.calmChanged(was);
         return { ok: true };
       }
