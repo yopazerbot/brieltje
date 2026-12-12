@@ -97,6 +97,8 @@ const TABLE = {
   sound: { kbm: named('Shift+M') },
   /** A timed route's race, started and stopped (world/goals.ts): K is free on foot, in a car and on a bike, as the D-pad's right. */
   race: { kbm: place('KeyK'), pad: say('key.dpadRight'), touch: say('tctl.raceHow') },
+  /** Whistle for a horse (world/horseCall.ts): H as in the big westerns, the D-pad's left (free while playing), Use held on touch. */
+  whistle: { kbm: place('KeyH'), pad: say('key.dpadLeft'), touch: say('tctl.whistleHow') },
 } satisfies Record<string, Entry>;
 
 export type Action = keyof typeof TABLE;
@@ -180,6 +182,7 @@ function padOrKeyGroups(control: 'kbm' | 'pad', action: boolean): Group[] {
       rows: [
         [t('ctl.getOn'), k('use')], [t('ctl.faster'), k('drive')], [t('ctl.steer'), k('steer')],
         [t('ctl.gallop'), kbm ? hold('sprint') : k('sprint')], [t('ctl.jump'), k('jump')], [t('ctl.horseView'), k('horseView')],
+        [t('ctl.whistle'), k('whistle')], [t('ctl.rideBehind'), k('use')],
       ],
     },
     { title: t('ctl.bikes'), rows: [[t('ctl.getOn'), k('use')], [t('ctl.pedal'), k('drive')], [t('ctl.steer'), k('steer')], [t('ctl.bell'), k('bell')]] },
@@ -245,7 +248,7 @@ function touchGroups(action: boolean): Group[] {
     },
     {
       title: t('ctl.horses'),
-      rows: [[t('ctl.getOn'), k('use')], [t('ctl.faster'), k('drive')], [t('ctl.steer'), k('steer')], [t('ctl.gallop'), k('sprint')], [t('ctl.jump'), k('jump')], [t('ctl.horseView'), k('horseView')]],
+      rows: [[t('ctl.getOn'), k('use')], [t('ctl.faster'), k('drive')], [t('ctl.steer'), k('steer')], [t('ctl.gallop'), k('sprint')], [t('ctl.jump'), k('jump')], [t('ctl.horseView'), k('horseView')], [t('ctl.whistle'), k('whistle')], [t('ctl.rideBehind'), k('use')]],
     },
     { title: t('ctl.bikes'), rows: [[t('ctl.getOn'), k('use')], [t('ctl.pedal'), k('drive')], [t('ctl.steer'), k('steer')], [t('ctl.bell'), k('bell')]] },
     heliGroup(k),

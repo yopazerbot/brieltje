@@ -492,6 +492,8 @@ export class Avatars {
   seatOf: ((name: string) => Seat | null) | null = null;
   /** A player watched through their own eyes (src/ui/watchView.ts): their figure isn't drawn, as yours isn't. */
   hidden: string | null = null;
+  /** Whose name tag is not drawn: the rider you sit right behind (world/horseCall.ts), whose tag would fill your view */
+  tagless: string | null = null;
   private avatars = new Map<string, Avatar>();
   /**
    * Figures to make again at the next tick, with their colour: a team game's start changes a player's side
@@ -811,7 +813,7 @@ export class Avatars {
       // Just respawned: blink while they can't be hurt (not under a parachute: it shows why). In a car in their seat (world/carPeople.ts) while
       // its full model shows, else only their name, above it.
       a.body.root.visible = (!t.d || !!sitting) && (!(t.safe && alive && !t.chute) || Math.floor(now / 120) % 2 === 0) && name !== this.hidden;
-      a.tag.visible = alive && this.showNames && name !== this.hidden;
+      a.tag.visible = alive && this.showNames && name !== this.hidden && name !== this.tagless;
       // A sniper rifle aimed your way: its scope catches the light, a fair warning from 12 m out. It
       // is drawn in the world, so a wall between you hides it.
       const lookX = -Math.sin(yaw) * Math.cos(pitch);

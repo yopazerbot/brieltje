@@ -270,6 +270,8 @@ export type ServerMsg =
   | { t: 'bike'; bike: BikeState; knock?: { ms: number; v: number }; home?: boolean; no?: 1 }
   /** A rider rang the bell of bike `id` (rung where that bike is drawn) */
   | { t: 'bell'; id: string }
+  /** Someone near whistled for a horse (server/horseRide.mjs): heard from where the server has them */
+  | { t: 'whistle'; x: number; y: number; z: number }
   /** A car broke piece `id` (shared/smash.mjs) at `s` m along it, `w` m wide, heading `a`; or (`no`) this page's own report refused */
   | { t: 'smash'; id: number; s: number; w: number; a: number; by?: string; no?: boolean }
   /** Broken pieces mended: these ([piece, s]) or all */

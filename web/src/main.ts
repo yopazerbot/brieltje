@@ -49,6 +49,8 @@ import WEAPON_SPECS from '../shared/weapons.json';
 import { Horses } from './world/horses';
 import { HorseCam } from './world/horseCam';
 import { HorseFeel } from './world/horseFeel';
+import { HorseCall } from './world/horseCall';
+import { PILLION } from '../shared/horseCall.mjs';
 import { Bikes } from './world/bike';
 import { AdminPanel } from './ui/admin';
 import { Chat } from './ui/chat';
@@ -1013,6 +1015,7 @@ scene.add(townBoard.group);
 const horses = new Horses(world);
 scene.add(horses.group);
 const horseAsk = new SeatAsk<number>(); // the horse asked the server for, while its wait lasts (src/carSeat.ts)
+const horseCall = new HorseCall(horses, world, () => me?.username ?? 'you'); // the whistle, and the seat behind a rider
 let clockOffset = 0; // the shared clock minus this page's (s), for the herds in the meadows
 const sharedClock = () => performance.now() / 1000 + clockOffset; // and a home's pets (world/pets.ts)
 let countryside: import('./world/countryside').Countryside | null = null;
@@ -1126,7 +1129,7 @@ looseProps.movers = () => {
     m.halfW = 0.2;
     moverList.push(m);
   }
-  if (!driving && !riding && !bikes.mounted && horses.mounted < 0 && !player.flying && player.chute === null) {
+  if (!driving && !riding && !bikes.mounted && horses.mounted < 0 && horseCall.behind < 0 && !player.flying && player.chute === null) {
     const m = mover('me', false);
     m.x = player.x;
     m.z = player.z;
@@ -1548,7 +1551,7 @@ avatars.onFigure = (name, root, body, colour, chute, open, air, dt) => parachute
  * straight over the place instead (shared/parachute.mjs dropFrom), and the edge keeps the drop inside.
  */
 function beginDrop(at?: { x: number; z: number; yaw: number; feet?: number; sx?: number; sz?: number }, from?: { sx?: number; sz?: number }, edge = world.bounds): void {
-  if (driving || riding || horses.mounted >= 0 || bikes.mounted) return;
+  if (driving || riding || horses.mounted >= 0 || horseCall.behind >= 0 || bikes.mounted) return;
   void parachutes.load(); // in case it isn't in yet
   const [x, z, yaw] = at ? [at.x, at.z, at.yaw] : [player.x, player.z, player.yaw];
   const told = from ?? at;
@@ -1798,6 +1801,7 @@ function followAccount(account: Me | null): void {
     for (const c of cars) c.driver = c.passenger = null; // alone, the cars are yours
     helis.apart(); // and the helicopters (src/heliPilot.ts)
     horses.reset(); // and the horses back on their walks
+    horseCall.forget(); // none called by anyone now
     bikes.reset(); // and the bikes nobody else rides now
     combat.me = '';
     combat.reset([], 10, null);
@@ -2139,7 +2143,7 @@ const police = new PolicePage({
   alone: () => alone() && !solo && !games.active && !games.peaceful,
   me: () => ({
     x: player.x, y: player.feet, z: player.z, alive: combat.alive, armed: weapon.enabled,
-    onFoot: !driving && !riding && !helis.aboard && horses.mounted < 0 && !bikes.mounted && !player.flying && player.chute === null,
+    onFoot: !driving && !riding && !helis.aboard && horses.mounted < 0 && horseCall.behind < 0 && !bikes.mounted && !player.flying && player.chute === null,
   }),
   ground: (x, z, y) => world.groundAt(x, z, y, 0).y,
   room: (x, z, y) => world.boxFree(x, z, 0, 0.3, 0.3, y + 0.35, y + 1.2),
@@ -2735,6 +2739,28 @@ function getOffHorse(tell = true): void {
   player.update(0, NO_INPUT, camera);
   if (tell) net.send({ t: 'horse', op: 'off' });
 }
+/** Off from behind a horse's rider (world/horseCall.ts), by its hindquarters. `tell`: let the server know. */
+function getOffBehind(tell = true): void {
+  if (horseCall.behind < 0) return;
+  const at = horseCall.off();
+  if (at) {
+    player.place(at.x, at.z, world.groundAt(at.x, at.z, at.y + 0.3, 0.5).y, camera.rotation.y, 0);
+    player.update(0, NO_INPUT, camera);
+  }
+  if (tell) net.send({ t: 'horse', op: 'off' });
+}
+/**
+ * Whistle for a horse (world/horseCall.ts): together the server sends the nearest free one, alone the page does. Not
+ * indoors (a horse can't come in) nor in the Zombies game (nobody rides then).
+ */
+function whistle(): void {
+  if (games.zombies) return chat.system(() => t('srv.zNoHorse'));
+  if (inside || homeAt(player.x, player.z, player.feet + 0.1)) return chat.system(() => t('srv.horseCallInside'));
+  if (down()) return; // reconnecting: no horse without the server's word
+  const r = horseCall.whistle(player.x, player.feet, player.z, net.connected);
+  if (r === 'server') net.send({ t: 'whistle' });
+  else if (r === false) chat.system(() => t('srv.horseCallNone'));
+}
 /** Get on bike `id`: alone right away; in multiplayer once the server says it's yours. Not during the Zombies game (the server refuses too). */
 function getOnBike(id: string): void {
   if (games.zombies) return chat.system(() => t('srv.zNoBike'));
@@ -2762,6 +2788,7 @@ function respawnAt(i: number, at?: { x?: number; z?: number; y?: number; fx?: nu
   helis.tidy(); // a machine left where nobody can reach it goes back to its pad
   getOut(false);
   getOffHorse(false);
+  getOffBehind(false);
   getOffBike(false);
   const s = spawns[i];
   if (s) {
@@ -2903,7 +2930,7 @@ const CHUTE_WORDS = new Set(['parachute', 'chute', 'para']);
  */
 function chuteCommand(): void {
   if (rules.parachute === false) return chat.system(() => t('srv.chuteOff'));
-  if (!combat.alive || driving || riding || helis.aboard || horses.mounted >= 0 || bikes.mounted || trip || player.chute !== null || solo || soloStarting) return chat.system(() => t('srv.chuteNotNow'));
+  if (!combat.alive || driving || riding || helis.aboard || horses.mounted >= 0 || horseCall.behind >= 0 || bikes.mounted || trip || player.chute !== null || solo || soloStarting) return chat.system(() => t('srv.chuteNotNow'));
   const ground = player.ground.name;
   if (indoorName(ground, roomNames)) return chat.system(() => t('srv.chuteIndoors'));
   if (net.connected) net.send({ t: 'chute' });
@@ -3166,7 +3193,10 @@ net.onMessage = (m: ServerMsg) => {
         ['online', () => showOnline()], // again, with this place's limit (a room holds fewer than the open world)
         ['weather', () => weather.setServer(w.mood, w.moodCycle?.cycle, w.moodCycle?.time)], // the admin's weather for everyone (Auto from an older server)
         ['car', () => getOut(false)], // alone you may have been driving: the shared cars are where the server has them
-        ['horse', () => getOffHorse(false)], // or riding
+        ['horse', () => {
+          getOffHorse(false); // or riding
+          getOffBehind(false); // or behind a rider
+        }],
         ['bike', () => getOffBike(false)], // or cycling
         ['seated', () => {
           driving = riding = false; // out of the car even if getting out failed
@@ -3175,7 +3205,11 @@ net.onMessage = (m: ServerMsg) => {
           setPlaced((w.cars ?? []).filter((s) => s.kind)); // the Teslas spawned together, instead of those spawned alone
           for (const s of w.cars ?? []) carById(s.id)?.setPose(s, true);
         }],
-        ['horses', () => horses.setAll(w.horses ?? [], w.you)],
+        ['horses', () => {
+          horseCall.forget(); // the calls as the server has them now
+          for (const h of w.horses ?? []) horseCall.heard(h);
+          horses.setAll(w.horses ?? [], w.you);
+        }],
         ['bikes', () => bikes.setAll(w.bikes ?? [], w.you, true)],
         ['helis', () => helis.join((w.helis ?? []).map(heliView).filter((v) => v !== null), w.you)], // where the server has them, and who sits in them
         ['wear', () => vehicleWear.reset(w.vdmg)], // those damaged in a team match
@@ -3272,15 +3306,22 @@ net.onMessage = (m: ServerMsg) => {
     case 'horse': {
       const h = m.horse;
       // src/carSeat.ts, a saddle as a car with one seat: the wait ends with yours, someone else's, the server's no or the time.
+      // Two seats: the saddle and behind it (world/horseCall.ts), full only when both are taken, as a car's.
       const waiting = horseAsk.waits(h.i, performance.now());
-      const step = seatStep({ driver: !!me && h.rider === me.username, passenger: false, full: !!h.rider, ours: waiting || horses.mounted === h.i,
-        driving: horses.mounted === h.i, riding: false, waiting, no: m.no === 1 });
+      const step = seatStep({ driver: !!me && h.rider === me.username, passenger: !!me && h.pillion === me.username, full: !!h.rider && !!h.pillion,
+        ours: waiting || horses.mounted === h.i || horseCall.behind === h.i, driving: horses.mounted === h.i, riding: horseCall.behind === h.i, waiting, no: m.no === 1 });
       if (step === 'drive') {
         horseAsk.end();
         horses.mount(h.i, me!.username);
+      } else if (step === 'ride') {
+        horseAsk.end();
+        horseCall.sit(h.i);
       } else if (step === 'giveBack') net.send({ t: 'horse', op: 'off' }); // not asked for (an old connection's): give it back
-      else if (step === 'out') getOffHorse(false); // taken back: you died or respawned
-      else if (step === 'stopWaiting') horseAsk.end(); // refused, or someone was quicker
+      else if (step === 'out') {
+        if (horses.mounted === h.i) getOffHorse(false); // taken back: you died or respawned
+        else getOffBehind(false); // or the rider got off
+      } else if (step === 'stopWaiting') horseAsk.end(); // refused, or someone was quicker
+      horseCall.heard(h); // called with a whistle, or no longer
       horses.setAll([h], me?.username ?? '');
       break;
     }
@@ -3301,6 +3342,9 @@ net.onMessage = (m: ServerMsg) => {
     }
     case 'bell':
       bikes.ring(m.id);
+      break;
+    case 'whistle': // someone near whistled for a horse (server/horseRide.mjs)
+      horseCall.hear(m.x, m.y, m.z);
       break;
     case 'smash': // a hedge or fence a car broke, or (`no`) this page's own report refused (world/breakage.ts)
       if (m.no) breakage.refused(m.id, m.s);
@@ -4107,6 +4151,7 @@ renderer.setAnimationLoop((now: number) => {
     // Dead: the view sinks to the floor; you can look around but not move or shoot.
     const dead = !combat.alive;
     player.down += ((dead ? 1 : 0) - player.down) * (1 - Math.exp(-dt * 5));
+    if (horseCall.behind < 0) avatars.tagless = null;
     if (helis.aboard && !helis.together && (games.fenced || games.zombies)) helis.leaveNow(true); // alone a game puts you on your feet, the machine back on its pad (together the server does)
     if (helis.aboard) {
       // In the helicopter (src/heliPilot.ts): it flies as you walk, turns as you look and rises as you fly on foot; riding along (together) it takes you.
@@ -4145,6 +4190,15 @@ renderer.setAnimationLoop((now: number) => {
       // A safety net: the car well under the ground for a second (the server's copy of it went wrong): out, on the
       // ground beside it (getOut), and the server told.
       if (sunk.step(dt, world.groundAt(car.x, car.z, car.y + 0.3, 0.3).y - car.y)) getOut();
+    } else if (horseCall.behind >= 0) {
+      // Behind a rider (world/horseCall.ts): look round with the mouse or the right stick, the horse takes you.
+      avatars.tagless = horses.body(horseCall.behind)?.state.rider ?? null; // their name a hand's breadth from your eyes: not drawn
+      const [turn, tilt] = player.look(dt, frame);
+      const b = horseCall.view(camera, turn, tilt);
+      if (b) {
+        player.place(b.x, b.z, b.y, camera.rotation.y, camera.rotation.x);
+        player.ground = world.groundAt(b.x, b.z, b.y + 0.1, 0.3);
+      }
     } else if (horses.mounted >= 0) {
       // On horseback: W/S (or R2/L2) faster and slower, Shift to gallop, A/D to steer; look round from the saddle.
       const [turn, tilt] = player.look(dt, frame);
@@ -4192,7 +4246,7 @@ renderer.setAnimationLoop((now: number) => {
     }
     combat.showBoard(frame.scoreHeld && !!me);
     const onBike = bikes.mounted !== null;
-    const inCar = driving || riding || onBike || helis.aboard; // on a bike or in the helicopter as in a car: no weapons, no doors
+    const inCar = driving || riding || onBike || helis.aboard || horseCall.behind >= 0; // on a bike, in the helicopter or behind a rider as in a car: no weapons, no doors
     const onHorse = horses.mounted >= 0; // you may shoot from the saddle
     weapon.hidden = dead || inCar || games.peaceful || player.chute !== null || dropView.outside || watching || horseCam.outside; // in a drop, and until the camera is back in your eyes; behind your horse
     weapon.shotNear = horses.mounted >= 0 ? horseCam.shotNear : 0; // behind your horse a shot starts where you sit (world/horseCam.ts)
@@ -4278,6 +4332,8 @@ renderer.setAnimationLoop((now: number) => {
     const nearCar = !inCar && !onHorse && !dead && !games.zombies && carAway(car) < CARS.reach && Math.abs(player.feet - car.y) < 1;
     // The horses: E next to one gets you on it, and off again.
     const nearHorse = !inCar && !onHorse && !dead && !nearCar && !games.zombies && horseAsk.of(performance.now()) === null ? horses.nearest(player.x, player.z) : -1;
+    // Someone riding by at a walk with nobody behind them (world/horseCall.ts): E gets you on behind them; together only.
+    const nearBehind = !inCar && !onHorse && !dead && !nearCar && nearHorse < 0 && !games.zombies && net.connected && !!me && horseAsk.of(performance.now()) === null ? horses.behindNear(player.x, player.z, me.username, PILLION.maxSpeed) : -1;
     // The bikes: E next to one gets you on it, and off again.
     const nearBike = !inCar && !onHorse && !dead && !nearCar && nearHorse < 0 && !games.zombies && bikeAsk.of(performance.now()) === null ? bikes.nearest(player.x, player.z, player.feet) : null;
     const bikeTaken = !!nearBike?.rider && nearBike.rider !== me?.username;
@@ -4304,10 +4360,12 @@ renderer.setAnimationLoop((now: number) => {
       player.flying = false;
       helis.ask(nearHeli);
     } else if ((driving || riding) && frame.usePressed) getOut();
+    else if (horseCall.behind >= 0 && frame.usePressed) getOffBehind();
     else if (onHorse && frame.usePressed) getOffHorse();
     else if (onBike && frame.usePressed) getOffBike();
     else if (nearCar && !target && (!carTaken || seatFree) && !wantCar && frame.usePressed) getIn();
     else if (nearHorse >= 0 && !target && frame.usePressed) mountHorse(nearHorse);
+    else if (nearBehind >= 0 && !target && frame.usePressed) mountHorse(nearBehind); // the server seats you behind its rider
     else if (nearBike && !bikeTaken && !target && frame.usePressed) getOnBike(nearBike.id);
     else if (nearSint && frame.usePressed) nearSint.treat(player.x, player.z);
     else if (nearBoard && frame.usePressed) {
@@ -4436,6 +4494,7 @@ renderer.setAnimationLoop((now: number) => {
     if (driving) prompt = carHint <= 0 ? '' : mode === 'touch' ? t('prompt.drivingTouch', { speed: speed(car.speed), use }) : t('prompt.driving', { speed: speed(car.speed), brake: key('brake', mode), hb: key('handbrake', mode), use });
     else if (tagWho) prompt = t('prompt.tag', { use, name: tagWho });
     else if (riding) prompt = carHint > 0 ? t('prompt.riding', { name: car.driver ?? t('prompt.nobody'), speed: speed(car.speed), use }) : '';
+    else if (horseCall.behind >= 0) prompt = horseHint > 0 ? t('prompt.horseBehind', { name: horses.body(horseCall.behind)?.state.rider ?? '', use }) : '';
     else if (nearCar && !target) {
       prompt = !carTaken ? t('prompt.drive', { use, car: carLabel })
         : seatFree ? t('prompt.rideAlong', { use, name: car.driver ?? '' })
@@ -4448,6 +4507,7 @@ renderer.setAnimationLoop((now: number) => {
         : t('prompt.horse', { speed: speed(horses.ridden!.speed), gallop: key('sprint', mode), jump: key('jump', mode), view: key('horseView', mode), use });
     }
     else if (nearHorse >= 0 && !target) prompt = t('prompt.mount', { use });
+    else if (nearBehind >= 0 && !target) prompt = t('prompt.horseAlong', { use, name: horses.body(nearBehind)?.state.rider ?? '' });
     else if (onBike) {
       // The bike's speed and keys for the first few seconds on it only, as in the car.
       if (bikeHint > 0) prompt = t('prompt.cycling', { speed: speed(bikes.ridden?.speed ?? 0), bell: key('bell', mode), use });
@@ -4466,6 +4526,10 @@ renderer.setAnimationLoop((now: number) => {
     else if (!stallAim && (!inCar || onBike) && portalNear(player.x, player.z) && (onHorse || onBike || !rules.portals || games.fenced || games.flagOn)) prompt = t(onHorse ? 'prompt.horsePortal' : onBike ? 'prompt.bikePortal' : games.fenced ? 'prompt.portalGame' : games.flagOn ? 'prompt.flagPortal' : 'prompt.portalsOff');
     if (!prompt && weapon.laserHint > 0 && weapon.current === 'laser') prompt = t(`laser.hint.${mode}`, { shoot: key('shoot', mode), reload: key('reload', mode) }); // its keys, a few seconds
     hud.setPrompt(goals.prompt(prompt, mode)); // when it says nothing else: a timed route's race on offer (world/goals.ts)
+    // The whistle for a horse (world/horseCall.ts): H, the D-pad's left, or Use held with nothing to use; on foot.
+    const onFootFree = !dead && !inCar && !onHorse && !watching && !player.flying && player.chute === null;
+    const heldWhistle = horseCall.holdUse(dt, frame.useHeld, onFootFree && !prompt && !pad);
+    if (onFootFree && (frame.whistlePressed || heldWhistle)) whistle();
     const armed = action && !dead && !inCar;
     hud.setWeapon(armed, dead || inCar ? '' : weapon.status);
     hud.setSlots(armed ? weapon.slots : null);
@@ -4484,7 +4548,7 @@ renderer.setAnimationLoop((now: number) => {
     document.body.classList.toggle('drop', dropView.outside); // filmed from behind: the hints go low, clear of your figure (style.css)
     // The flying controls for the first few seconds after taking off only (Yoshi: annoying when it stays).
     if (player.flying && !wasFlying) flyHint = 4;
-    const onHorseNow = horses.mounted >= 0;
+    const onHorseNow = horses.mounted >= 0 || horseCall.behind >= 0;
     if (onHorseNow && !wasOnHorse) horseHint = 5;
     wasOnHorse = onHorseNow;
     horseHint = onHorseNow ? horseHint - dt : 0;
@@ -4524,7 +4588,7 @@ renderer.setAnimationLoop((now: number) => {
       const k = bikes.ridden;
       const cm = (v: number) => Math.round(v * 100) / 100;
       const mrad = (v: number) => Math.round(v * 1000) / 1000;
-      const where = helis.stateFields() ?? (driving || riding // in a helicopter: its pose at the stick, its place riding along (src/heliPilot.ts)
+      const where = helis.stateFields() ?? horseCall.state(player.yaw, player.pitch) ?? (driving || riding // in a helicopter: its pose at the stick, its place riding along (src/heliPilot.ts)
         ? { x: cm(car.x), y: cm(car.y), z: cm(car.z), yaw: mrad(car.yaw), pitch: 0, flying: false, c: false, d: true, s: cm(car.steer) }
         : r
           ? { x: cm(r.x), y: cm(r.y + r.jump + 1.64), z: cm(r.z), yaw: mrad(player.yaw), pitch: mrad(player.pitch), flying: false, c: true, hy: mrad(r.yaw), hs: cm(r.speed), hj: cm(r.jump) } // seated in the saddle
@@ -5522,6 +5586,10 @@ if (import.meta.env.DEV) {
       },
       mountHorse,
       getOffHorse,
+      /** The whistle and the seat behind a rider (world/horseCall.ts): tools/dev/horse2p_mp.mjs */
+      horseCall,
+      whistle,
+      getOffBehind,
       bikes,
       getOnBike,
       getOffBike,

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import HORSES from '../../shared/horses.json';
+import { PILLION } from '../../shared/horseCall.mjs';
 import type { HorseSample } from '../../shared/wire.mjs';
 import { netClock, Track } from '../net/track';
 import { sound } from '../sound';
@@ -36,6 +37,8 @@ export interface HorseState {
   rider: string | null;
   /** Got off here: it grazes where it was left */
   parked: boolean;
+  /** Who sits behind the rider (world/horseCall.ts, server/horseRide.mjs) */
+  pillion?: string | null;
 }
 
 /** What a rider's seat follows on a horse someone else rides, as it is drawn this frame (net/swat.ts). */
@@ -201,6 +204,10 @@ export class Horses {
   onSpur: (at: THREE.Vector3) => void = (at) => {
     if (Math.random() < 0.5) snort(at);
   };
+  /** A horse called with a whistle (world/horseCall.ts): where it runs at `ms` on the shared clock, or null. */
+  called: (i: number, ms: number) => { x: number; z: number; heading: number; speed: number } | null = () => null;
+  /** Whether this page may get on horse i (one called by someone else waits for them: world/horseCall.ts). */
+  mayMount: (i: number) => boolean = () => true;
 
   constructor(private world: World) {
     for (const h of this.horses) this.group.add(h.group);
@@ -221,6 +228,28 @@ export class Horses {
     return performance.now() / 1000 + this.offset;
   }
 
+  /** ms on the shared clock (the server's, once it said its time), as a call is timed (world/horseCall.ts). */
+  sharedMs(): number {
+    return this.now * 1000;
+  }
+
+  /** Horse i as it is drawn: its place, the way it faces, its speed, and its body's rise, pitch, lean and jump (null: none). */
+  body(i: number): { x: number; y: number; z: number; yaw: number; speed: number; bounce: number; rock: number; lean: number; jump: number; state: HorseState } | null {
+    const h = this.horses[i];
+    return h ? { x: h.x, y: h.y, z: h.z, yaw: h.yaw, speed: h.speed, bounce: h.bounce, rock: h.rock, lean: h.lean, jump: h.jump, state: h.state } : null;
+  }
+
+  /** A horse within reach that someone else rides at a walk or slower, with nobody behind them, or -1 (world/horseCall.ts). */
+  behindNear(x: number, z: number, me: string, slow: number): number {
+    let best = -1;
+    let bestD = HORSES.reach;
+    this.horses.forEach((h, i) => {
+      const d = Math.hypot(h.x - x, h.z - z);
+      if (h.state.rider && h.state.rider !== me && !h.state.pillion && i !== this.mounted && Math.abs(h.speed) <= slow && d < bestD) [best, bestD] = [i, d];
+    });
+    return best;
+  }
+
   /** Line up with the server's clock (ms since 1970), so all players see the horses in the same place. */
   setClock(serverMs: number): void {
     this.offset = serverMs / 1000 - performance.now() / 1000;
@@ -233,7 +262,10 @@ export class Horses {
       if (typeof index !== 'number' || !Number.isInteger(index) || index < 0 || index >= this.horses.length) continue;
       const h = this.horses[index];
       if (!h) continue;
-      if (index === this.mounted && s.rider === me) continue; // yours: you move it
+      if (index === this.mounted && s.rider === me) {
+        h.state.pillion = s.pillion ?? null; // yours: you move it, the server says who sits behind you
+        continue;
+      }
       const was = h.state;
       h.state = { ...s, i: index };
       if (!was.parked && !was.rider && (s.parked || s.rider)) Object.assign(h, { x: s.x, z: s.z, yaw: s.yaw }); // from its walk: no slide
@@ -244,7 +276,11 @@ export class Horses {
   /** The horses in a tick taken at the server's time `st`: who rides which, where the ridden ones go. */
   receive(list: HorseSample[], st: number, me: string): void {
     for (const { age, ...s } of list) {
-      if (s.i === this.mounted && s.rider === me) continue; // yours: you move it
+      if (s.i === this.mounted && s.rider === me) {
+        const h = this.horses[s.i];
+        if (h) h.state.pillion = s.pillion ?? null; // yours: you move it, the server says who sits behind you
+        continue;
+      }
       this.setAll([s], me);
       if (s.rider) this.horses[s.i]?.track.push(st - age, [s.x, s.z, s.yaw, s.speed, s.jump], null);
     }
@@ -265,7 +301,7 @@ export class Horses {
 
   /** Back to their walks (playing alone). */
   reset(): void {
-    for (const h of this.horses) h.state = { ...h.state, rider: null, parked: false, speed: 0, jump: 0 };
+    for (const h of this.horses) h.state = { ...h.state, rider: null, parked: false, speed: 0, jump: 0, pillion: null };
     this.mounted = -1;
   }
 
@@ -275,7 +311,7 @@ export class Horses {
     let bestD = HORSES.reach;
     this.horses.forEach((h, i) => {
       const d = Math.hypot(h.x - x, h.z - z);
-      if (!h.state.rider && d < bestD) [best, bestD] = [i, d];
+      if (!h.state.rider && this.mayMount(i) && d < bestD) [best, bestD] = [i, d];
     });
     return best;
   }
@@ -310,9 +346,11 @@ export class Horses {
    * world (left, right), the gait's phase and blend, and the body's rise, pitch, roll and jump.
    */
   seat(rider: string): { x: number; y: number; z: number; yaw: number; horse: RiderFeel } | null {
-    const i = this.horses.findIndex((h) => h.state.rider === rider);
-    if (i < 0 || i === this.mounted) return null;
-    return this.seatAt(i);
+    let i = this.horses.findIndex((h) => h.state.rider === rider);
+    // Behind someone's rider (world/horseCall.ts): on the horse's back, legs hanging by its flanks; on your own horse too.
+    const back = i < 0 && (i = this.horses.findIndex((h) => h.state.pillion === rider)) >= 0;
+    if (i < 0 || (i === this.mounted && !back)) return null;
+    return this.seatAt(i, back);
   }
 
   /** Your own seat on the horse you ride, as seat() gives the others' (your figure there: world/horseCam.ts); null on foot. */
@@ -330,13 +368,15 @@ export class Horses {
     return this.horses[this.mounted]?.weights[2] ?? 0;
   }
 
-  private seatAt(i: number): { x: number; y: number; z: number; yaw: number; horse: RiderFeel } {
+  /** `back`: the seat behind the saddle (world/horseCall.ts). */
+  private seatAt(i: number, back = false): { x: number; y: number; z: number; yaw: number; horse: RiderFeel } {
     const h = this.horses[i];
     h.group.updateMatrixWorld();
-    const p = this.seatPoint.set(0, SADDLE, 0.01).applyMatrix4(h.group.matrixWorld);
+    const p = this.seatPoint.set(0, back ? SADDLE + PILLION.dy : SADDLE, back ? PILLION.z : 0.01).applyMatrix4(h.group.matrixWorld);
     const f = this.feel;
-    f.stirrups[0].copy(STIRRUP).applyMatrix4(h.group.matrixWorld);
-    f.stirrups[1].set(-STIRRUP.x, STIRRUP.y, STIRRUP.z).applyMatrix4(h.group.matrixWorld);
+    const sz = back ? PILLION.z : STIRRUP.z, sy = back ? STIRRUP.y + 0.08 : STIRRUP.y;
+    f.stirrups[0].set(STIRRUP.x, sy, sz).applyMatrix4(h.group.matrixWorld);
+    f.stirrups[1].set(-STIRRUP.x, sy, sz).applyMatrix4(h.group.matrixWorld);
     Object.assign(f, { gait: h.gait, trot: h.weights[1], gallop: h.weights[2], speed: h.speed, bounce: h.bounce, pitch: h.group.rotation.x, roll: h.group.rotation.z, jump: h.jump });
     return { x: p.x, y: p.y, z: p.z, yaw: h.yaw, horse: f };
   }
@@ -413,9 +453,14 @@ export class Horses {
     this.horses.forEach((h, i) => {
       const s = h.state;
       let grazing = 0;
+      let run: { x: number; z: number; heading: number; speed: number } | null = null;
       const yawBefore = h.yaw;
       if (i === this.mounted) {
         // Yours: ride() moves it.
+      } else if (!s.rider && (run = this.called(i, now * 1000))) {
+        // Called with a whistle (world/horseCall.ts): on its way to its caller, then waiting there.
+        [h.x, h.z, h.yaw, h.speed] = [run.x, run.z, run.heading, run.speed];
+        h.y = this.world.groundAt(h.x, h.z, h.y + 0.5, 0.4).y;
       } else if (s.rider) {
         // Someone else rides it: where their states put it at the drawing time.
         if (h.track.at(netClock.time, this.drawn)) [h.x, h.z, h.yaw, h.speed, h.jump] = this.drawn;

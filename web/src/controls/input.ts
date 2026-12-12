@@ -77,6 +77,8 @@ export interface FrameInput {
   scopePressed: boolean;
   /** G, R1 or the touch grenade button held down (Zombies: held, it places a claymore) */
   throwHeld: boolean;
+  /** H or the D-pad's left while playing: whistle for a horse (world/horseCall.ts; Use held with nothing to use too) */
+  whistlePressed: boolean;
   /** Driving: accelerate (W or Up, or R2 as far as it is pressed), 0..1 */
   throttle: number;
   /** Driving: brake, then reverse (S or Down, or L2), 0..1 */
@@ -92,7 +94,7 @@ export interface FrameInput {
 export const NO_INPUT: FrameInput = {
   moveX: 0, moveY: 0, lookX: 0, lookY: 0, mouseX: 0, mouseY: 0, sprint: false,
   jumpPressed: false, jumpHeld: false, downHeld: false, clickPressed: false, usePressed: false, useHeld: false, aimHeld: false, steadyHeld: false, reloadPressed: false, reloadHeld: false,
-  menuPressed: false, fpsPressed: false, confirmPressed: false, squarePressed: false, scopePressed: false, speedStep: 0, tabStep: 0, navX: 0, navY: 0, scoreHeld: false, mapPressed: false, fireHeld: false, weaponSlot: 0, weaponCycle: 0, throwPressed: false, throwHeld: false, deletePressed: false, anyPadButton: false,
+  menuPressed: false, fpsPressed: false, confirmPressed: false, squarePressed: false, scopePressed: false, speedStep: 0, tabStep: 0, navX: 0, navY: 0, scoreHeld: false, mapPressed: false, fireHeld: false, weaponSlot: 0, weaponCycle: 0, throwPressed: false, throwHeld: false, whistlePressed: false, deletePressed: false, anyPadButton: false,
   throttle: 0, brake: 0, steer: 0,
 };
 
@@ -141,6 +143,7 @@ export class Input {
   private keyThrow = false;
   private cycle = 0;
   private keyView = false;
+  private keyWhistle = false;
   /**
    * The helicopter's extras this frame (src/heliPilot.ts; Yoshi, 15 Nov 2026: a bit more controls like the helicopters
    * in open-world driving games): `fwd` forward and back (W and S, the arrows up and down, the left stick, the touch stick) before the
@@ -170,6 +173,7 @@ export class Input {
       if (e.code === 'KeyG' && !e.repeat) this.keyThrow = true;
       if (e.code === 'KeyB' && !e.repeat) this.keyScope = true;
       if (e.code === 'KeyI' && !e.repeat) this.keyView = true;
+      if (e.code === 'KeyH' && !e.repeat) this.keyWhistle = true;
       if ((e.code === 'KeyX' || e.code === 'Delete') && !e.repeat) this.keyDelete = true;
       // While playing: no page scrolling or focus jumps. In a menu they move the keyboard's focus and the sliders.
       if (!this.menuOpen() && (e.code === 'Space' || e.code === 'Tab' || e.code.startsWith('Arrow'))) e.preventDefault();
@@ -231,9 +235,9 @@ export class Input {
       menuPressed: this.keyMenu, fpsPressed: this.keyFps, jumpPressed: this.keyJump,
       clickPressed: this.click, usePressed: this.keyUse, reloadPressed: this.keyReload, aimHeld: this.rightHeld,
       fireHeld: this.leftHeld && document.pointerLockElement === this.canvas, weaponSlot: this.slot, weaponCycle: this.cycle,
-      deletePressed: this.keyDelete, throwPressed: this.keyThrow, scopePressed: this.keyScope,
+      deletePressed: this.keyDelete, throwPressed: this.keyThrow, scopePressed: this.keyScope, whistlePressed: this.keyWhistle,
     };
-    this.keyDelete = this.keyThrow = this.keyScope = false;
+    this.keyDelete = this.keyThrow = this.keyScope = this.keyWhistle = false;
     this.slot = this.cycle = 0;
     this.mouseX = this.mouseY = 0;
     this.keyMenu = this.keyFps = this.keyJump = this.keyUse = this.keyReload = this.click = false;
@@ -312,7 +316,10 @@ export class Input {
       if (edge(BTN.down) || edge(BTN.l1)) out.weaponCycle = -1;
       if (edge(BTN.l1)) out.tabStep -= 1;
       if (edge(BTN.r1)) out.tabStep += 1;
-      if (edge(BTN.left)) out.speedStep -= 1;
+      if (edge(BTN.left)) {
+        out.speedStep -= 1;
+        out.whistlePressed = true; // in a menu the walking speed; while playing the whistle (main.ts reads each only there)
+      }
       if (edge(BTN.right)) out.speedStep += 1;
       // A step in the menu: the D-pad, or the left stick pushed one way (one axis at a time), first after a
       // moment and then every 150 ms while it is held.
