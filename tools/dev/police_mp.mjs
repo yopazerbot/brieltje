@@ -1,6 +1,7 @@
 // The village police together (server/police.mjs, shared/police.mjs, src/world/police.ts), two players on a throwaway
 // game server, through a dev server whose proxy points at it (API_PORT=<server port> npx vite --port <n>), in Action.
-// On the church square Alice knocks over villagers until she is wanted: her stars show (Bob's page shows none). An
+// On the church square Alice knocks over villagers until she is wanted: her stars show (Bob's page shows none); her
+// connection drops and they go, and come back with her. An
 // officer comes; both pages draw it. Alice holsters: the officer walks up and takes her in (the cuffs, a line in both
 // feeds), and she is back at a start place with no stars. Then wanted again, she shoots at the officer: it shoots back
 // (its shots heard on Bob's page, Alice's health down). Pictures of both pages with --out.
@@ -27,7 +28,7 @@ async function player(port, name) {
     window.__got = [];
     const send = WebSocket.prototype.send;
     WebSocket.prototype.send = function (data) {
-      if (!this.__kept) { this.__kept = true; this.addEventListener('message', (e) => { try { const m = JSON.parse(e.data); if (['wanted', 'arrest', 'kill', 'hurt', 'join', 'leave', 'respawn'].includes(m.t) || (m.t === 'shot' && /^Officer /.test(m.name))) window.__got.push(m); } catch {} }); }
+      if (!this.__kept) { this.__kept = true; window.__ws = this; this.addEventListener('message', (e) => { try { const m = JSON.parse(e.data); if (['wanted', 'arrest', 'kill', 'hurt', 'join', 'leave', 'respawn'].includes(m.t) || (m.t === 'shot' && /^Officer /.test(m.name))) window.__got.push(m); } catch {} }); }
       return send.call(this, data);
     };` });
   await b.send('Page.navigate', { url: o.url });
@@ -138,6 +139,21 @@ try {
   ok('her stars show', await alice.evaluate("!document.getElementById('wanted').hidden && document.querySelectorAll('#wanted span.on').length >= 1"));
   ok("Bob's page shows no stars", await bob.evaluate("document.getElementById('wanted').hidden"));
   ok('Bob was told nothing of it', !(await got(bob)).some((m) => m.t === 'wanted' && m.lv > 0));
+  // 1b. The connection drops: the stars go with it (nobody is after her while she is away); back, they show again.
+  // (The page connects again within half a second: watched every frame from the close.)
+  const gone = await alice.evaluate(`new Promise((done) => {
+    window.__ws.close();
+    const t0 = performance.now();
+    const look = () => document.getElementById('wanted').hidden ? done(true) : performance.now() - t0 > 1500 ? done(false) : requestAnimationFrame(look);
+    look();
+  })`);
+  ok('the stars go when the connection drops', gone);
+  let back = false;
+  for (let t = 0; t < 20 && !back; t++) {
+    await alice.sleep(1000);
+    back = await alice.evaluate("!document.getElementById('wanted').hidden");
+  }
+  ok('and show again once she is back (her session kept its heat)', back);
   // 2. An officer comes; both pages draw it.
   let came = false;
   for (let t = 0; t < 30 && !came; t++) {

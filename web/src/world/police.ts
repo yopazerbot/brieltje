@@ -62,6 +62,8 @@ const SOLO_BUDGET = 3000;
 export class PolicePage {
   readonly mark = new WantedMark();
   private cuffedUntil = 0;
+  /** The mark shown is the server's (wanted, arrest): it goes when the connection drops (dropped). */
+  private told = false;
   // Alone:
   private heat: Heat | null = null;
   private officers: SoloOfficer[] = [];
@@ -81,8 +83,20 @@ export class PolicePage {
 
   /** `wanted` from the server: your level and whether an officer sees you; `siren` as the first comes. */
   wanted(m: { lv?: unknown; seen?: unknown; siren?: unknown }): void {
+    this.told = true;
     this.mark.set(m.lv, m.seen);
     if (m.siren === 1) this.mark.siren();
+  }
+
+  /**
+   * The connection dropped (main.ts net.onStatus): the server's mark and cuffs go with it, so no stars stay up while
+   * nobody is after you (the welcome tells them again). The page's own police, alone, are left as they are.
+   */
+  dropped(): void {
+    if (!this.told) return;
+    this.told = false;
+    this.mark.set(0, false);
+    this.cuffedUntil = 0;
   }
 
   /** `arrest`: officer `by` took `name` in for `ms` (`mine`: you). */
@@ -92,6 +106,7 @@ export class PolicePage {
     this.deps.caught(mine ? '' : m.name, this.deps.name(m.by));
     if (!mine) return;
     const ms = typeof m.ms === 'number' && Number.isFinite(m.ms) ? Math.max(0, Math.min(5000, m.ms)) : OFFICER.cuffMs;
+    this.told = true;
     this.cuffedUntil = performance.now() + ms;
     this.mark.cuffs();
   }

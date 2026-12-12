@@ -2993,6 +2993,7 @@ net.onStatus = (text) => {
   netStatus.textContent = text();
   games.setOffline(!net.connected && !!me); // the game's bar greys and stops while the connection is down
   if (!net.connected) helis.apart(); // the helicopters the page's own again until the next welcome (src/heliPilot.ts)
+  if (!net.connected) police.dropped(); // the server's wanted stars and cuffs go with the connection (world/police.ts)
   zombieWaveControl.update(games.view, waveAllowed());
   followMood();
 };
