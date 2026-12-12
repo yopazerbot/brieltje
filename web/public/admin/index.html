@@ -23,6 +23,11 @@
     <img class="login-logo" src="/brand/logo-row.svg" alt="Brieltje" width="167" height="34" />
     <h1>Admin</h1>
     <p class="muted">Log in with the game's admin account.</p>
+    <!-- A passkey alone logs in (server/adminPasskeys.mjs); shown only where the browser can use one. -->
+    <div class="passkey-login" id="passkey-login" hidden>
+      <button class="btn passkey-btn" type="button" id="passkey-btn"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="7" cy="8" r="4" /><path d="M10.5 10.5 17 17M14 14l2-2M15.5 15.5l1.5-1.5" /></svg><span>Log in with a passkey</span></button>
+      <p class="passkey-or"><span>or with the password</span></p>
+    </div>
     <form id="login-form">
       <label class="field" for="user">Username</label>
       <input type="text" id="user" autocomplete="username" value="admin" required />
@@ -420,6 +425,19 @@
           <p class="muted small">Lost your phone and your recovery codes? Change ADMIN_PASSWORD in Railway. At its next start the server turns two-step login off, and you log in with the new password.</p>
         </div>
         <p class="error" id="mfa-err" role="alert" hidden></p>
+      </div>
+      <!-- The admin's passkeys (server/adminPasskeys.mjs). -->
+      <div class="panel">
+        <div class="panel-head"><h2>Passkeys</h2><span class="pill" id="pk-count" aria-live="polite"></span></div>
+        <p class="muted">A passkey logs you in to this panel on its own, without the password or the app's code: Face ID, Windows Hello, your phone or a security key. Your device checks your face, finger or PIN itself. Only a public key comes to the server.</p>
+        <div class="tablewrap" id="pk-wrap" hidden><table class="log pk"><thead><tr><th>Name</th><th>Added</th><th>Last used</th><th></th></tr></thead><tbody id="pk-rows"></tbody></table></div>
+        <form class="mfa-row" id="pk-form" autocomplete="off">
+          <input type="text" id="pk-name" maxlength="40" spellcheck="false" placeholder="Name, like iPhone" aria-label="Name for the new passkey" />
+          <button class="btn" type="submit" id="pk-add">Add a passkey</button>
+        </form>
+        <p class="muted small">Adding one asks for the admin password first (with the app's code when two-step login is on), or for a passkey you added before.</p>
+        <p class="muted small" id="pk-unsupported" hidden>This browser can't make passkeys.</p>
+        <p class="error" id="pk-err" role="alert" hidden></p>
       </div>
       <!-- Every other admin session ends (server.mjs /api/admin/sessions). -->
       <div class="panel">

@@ -95,6 +95,7 @@ Our own layout (`data/garden.json`): paths, terrace, driveway, planted borders, 
 | [Basis Universal](https://github.com/BinomialLLC/basis_universal) encoder `basisu` v2.10, built for WASI (`tools/ktx2.py` fetches it into `tools/.bin/`) | Making the compressed textures in `web/public/textures/ktx2/` (a tool, not shipped) | Apache 2.0 |
 | [ws](https://github.com/websockets/ws) | The multiplayer WebSocket server | MIT |
 | [node-postgres (pg)](https://node-postgres.com) | The player database on the server | MIT |
+| [SimpleWebAuthn](https://simplewebauthn.dev) (`@simplewebauthn/server`), with the [PeculiarVentures](https://github.com/PeculiarVentures) ASN.1 and X.509 libraries, asn1js (BSD 3-Clause), tsyringe, tslib (0BSD) and reflect-metadata (Apache 2.0) it uses | Checking the admin's passkeys on the server | MIT |
 | [Vite](https://vite.dev) and [TypeScript](https://www.typescriptlang.org) | Building the game | MIT, Apache 2.0 |
 | [Octicons](https://primer.style/octicons) | The GitHub mark beside "Made by" | MIT |
 | [Blender](https://www.blender.org) | Running the model scripts in `tools/` (a tool, not shipped) | GPL |

@@ -36,6 +36,7 @@ import { promisify } from 'node:util';
 import { BlockList, isIP, isIPv6 } from 'node:net';
 import { sameText } from './constant-time-text.mjs';
 import { AdminMfa } from './adminMfa.mjs';
+import { AdminPasskeys } from './adminPasskeys.mjs';
 import { words } from './words.mjs';
 import { guard } from './guard.mjs';
 import { setBounded } from './bounded.mjs';
@@ -319,6 +320,7 @@ export class Auth {
     this.onLift = null; // server/accounts.mjs: its own lockouts lifted with these
     this.mfa = new AdminMfa(this, ADMIN_PASSWORD); // the admin's two-step login (server/adminMfa.mjs)
     this.codeFails = new Attempts(FAIL_WINDOW_MS); // wrong two-step codes per admin session (codeLimited)
+    this.passkeys = new AdminPasskeys(this, { on: !!ADMIN_PASSWORD, secure }); // the admin's passkeys (server/adminPasskeys.mjs)
     setInterval(guard('auth.cleanup', () => this.cleanup()), 60_000).unref(); // server/guard.mjs: an error is logged, never the end of the server
     setInterval(guard('auth.pruneLog', () => this.pruneLog()), 3600_000).unref();
   }
@@ -348,6 +350,7 @@ export class Auth {
       if (!adminOk) await this.store.setMeta('admin_fp', await hashPassword(ADMIN_PASSWORD));
     }
     await this.mfa.load(changed);
+    await this.passkeys.load(changed); // a new ADMIN_PASSWORD removes every passkey too
     if (await this.store.getMeta('pin')) await this.store.setMeta('pin', ''); // the old shared PIN (Yoshi, 7 Nov 2026: gone)
     const accounts = new Map(); // name -> its account, or null: looked up once per name
     const account = async (name) => {
@@ -639,17 +642,8 @@ export class Auth {
       if (this.adminFails.count(ADMIN_KEY, now) === ADMIN_FAILS) this.log('login_admin_limited', req, { username: ADMIN_KEY });
       return { error: 'Wrong password.', code: 'wrongPassword', status: 401 };
     }
-    const until = this.blocked.get(name);
-    if (until && until > now) {
-      this.log('login_blocked_kicked', req, { username: name });
-      return { error: 'You were removed by the admin. Try again later.', code: 'removed', status: 403 };
-    }
-    if ([...this.sessions.values()].some((s) => s.username === name && s.role !== 'admin') || this.claiming.has(name)) {
-      return { error: `${name} is in use by a player. Pick another name.`, code: 'nameInUse', args: { name }, status: 409 };
-    }
-    // A player's account name stays theirs: the admin password never logs in under it. Asked only after the
-    // right admin password, so it tells a guesser nothing.
-    if (await this.store.getAccount(name)) return { error: `${name} is a player's account. Pick another name.`, code: 'nameAccount', args: { name }, status: 409 };
+    const refused = await this.adminNameRefused(req, name, now);
+    if (refused) return refused;
     // Two-step login (server/adminMfa.mjs), last, so a refused name never uses up a code. The right password
     // without a code isn't counted (every wrong password was, and the right one is no secret to whoever typed
     // it); a wrong code stays counted like a wrong password.
@@ -667,6 +661,46 @@ export class Auth {
     }
     this.failures.undo(ip, now);
     this.adminFails.undo(ADMIN_KEY, now);
+    const mfaTurnedOn = { error: 'Two-step login was just turned on. Log in again with a code.', code: 'mfaNeeded', status: 401 };
+    return this.openAdmin(req, name, now, panel, () => (panel && this.mfa.gen !== mfaGen ? mfaTurnedOn : null), 'admin');
+  }
+
+  /**
+   * Whether the admin may log in under `name` now: not a name kicked a moment ago, nor one a player uses, nor a player's
+   * account. A refusal, or null. Asked only after the admin's password (or passkey) was right, so it tells a guesser nothing.
+   */
+  async adminNameRefused(req, name, now = Date.now()) {
+    const until = this.blocked.get(name);
+    if (until && until > now) {
+      this.log('login_blocked_kicked', req, { username: name });
+      return { error: 'You were removed by the admin. Try again later.', code: 'removed', status: 403 };
+    }
+    if ([...this.sessions.values()].some((s) => s.username === name && s.role !== 'admin') || this.claiming.has(name)) {
+      return { error: `${name} is in use by a player. Pick another name.`, code: 'nameInUse', args: { name }, status: 409 };
+    }
+    // A player's account name stays theirs: the admin password never logs in under it.
+    if (await this.store.getAccount(name)) return { error: `${name} is a player's account. Pick another name.`, code: 'nameAccount', args: { name }, status: 409 };
+    return null;
+  }
+
+  /**
+   * A passkey's login (server/adminPasskeys.mjs), its signature checked: the admin's sessions under the name it was
+   * added with, as a login with the password and the code gives them. `check()`: a refusal once the sessions are saved
+   * (the passkey was removed meanwhile), or null.
+   */
+  async adminByPasskey(req, name, check) {
+    if (!ADMIN_PASSWORD || !NAME_RE.test(String(name))) return { error: 'No admin password is set.', code: 'adminOnly', status: 403 };
+    const now = Date.now();
+    const refused = await this.adminNameRefused(req, name, now);
+    if (refused) return refused;
+    return this.openAdmin(req, name, now, true, check, 'admin, passkey');
+  }
+
+  /**
+   * The admin's sessions once the login was right: the game's, and the panel's when `panel`. `check()` runs once they
+   * are saved, with no await before they count: a refusal drops them. `detail`: the login log's line.
+   */
+  async openAdmin(req, name, now, panel, check, detail) {
     const epoch = this.epoch.get(name) || 0; // kicked while the session is saved: it doesn't count
     const adminGen = this.adminGen; // every other admin session ended while it is saved: it doesn't count either
     // The game's session (SESSION_MS) for every admin login. A panel login also gets the panel's own session, for the
@@ -699,14 +733,15 @@ export class Auth {
       await drop();
       return { error: `${name} is a player's account. Pick another name.`, code: 'nameAccount', args: { name }, status: 409 };
     }
-    if (panel && this.mfa.gen !== mfaGen) {
+    const late = check(); // two-step login turned on, the passkey removed: no await between it and the sessions below
+    if (late) {
       await drop();
-      return { error: 'Two-step login was just turned on. Log in again with a code.', code: 'mfaNeeded', status: 401 };
+      return late;
     }
     this.sessions.set(key, { username: name, role: 'admin', expires: now + SESSION_MS, panel: false, since: now });
     if (panelKey) this.sessions.set(panelKey, { username: name, role: 'admin', expires: panelUntil, panel: true, since: now });
-    this.log('login_ok', req, { username: name, detail: 'admin' });
-    return { token, username: name, role: 'admin', device: this.newDevice(ADMIN_KEY), ms: SESSION_CAP_MS, ...(panelToken ? { panel: { token: panelToken, key: panelKey } } : {}) };
+    this.log('login_ok', req, { username: name, detail });
+    return { token, key, username: name, role: 'admin', device: this.newDevice(ADMIN_KEY), ms: SESSION_CAP_MS, ...(panelToken ? { panel: { token: panelToken, key: panelKey } } : {}) };
   }
 
   /**
@@ -796,13 +831,32 @@ export class Auth {
     return this.failures.count(bucketOf(clientIp(req)), now) >= MAX_FAILS || this.codeFails.count(sessionKey, now) >= SESSION_CODE_FAILS;
   }
 
-  /** A wrong two-step code: counted like a wrong admin password, per address and in all. */
-  codeWrong(req, by, sessionKey) {
+  /** A wrong two-step code (or a failed re-check before adding a passkey): counted like a wrong admin password, per address and in all. */
+  codeWrong(req, by, sessionKey, event = 'mfa_code_failed') {
     const now = Date.now();
     this.codeFails.add(sessionKey, now);
     this.failures.add(bucketOf(clientIp(req)), now);
     this.adminFails.add(ADMIN_KEY, now);
-    this.log('mfa_code_failed', req, { username: by });
+    this.log(event, req, { username: by });
+  }
+
+  /** This address is over the limit of wrong admin logins (MAX_FAILS): a passkey login from it waits too. */
+  addressLimited(req) {
+    return this.failures.count(bucketOf(clientIp(req)), Date.now()) >= MAX_FAILS;
+  }
+
+  /** A failed passkey login (server/adminPasskeys.mjs): counted like a wrong admin password, per address and in all. */
+  adminFailed(req, event, detail) {
+    const now = Date.now();
+    this.failures.add(bucketOf(clientIp(req)), now);
+    this.adminFails.add(ADMIN_KEY, now);
+    this.log(event, req, { detail });
+    if (this.adminFails.count(ADMIN_KEY, now) === ADMIN_FAILS) this.log('login_admin_limited', req, { username: ADMIN_KEY });
+  }
+
+  /** The admin password, compared in constant time (a re-check before adding a passkey). */
+  adminPasswordIs(password) {
+    return !!ADMIN_PASSWORD && sameText(String(password ?? ''), ADMIN_PASSWORD);
   }
 
   /** A player's device cookie (server/accounts.mjs). */

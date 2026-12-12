@@ -16,6 +16,8 @@
 //   METRICS_PORT       only for a LAN night's monitoring (lan/compose.yaml, profile monitor): the server's own numbers
 //                      for Prometheus on a listener of its own (server/metrics.mjs). Unset (as on Railway): none.
 //   METRICS_HOST       the address that listener binds (default 127.0.0.1)
+//   WEBAUTHN_ORIGIN    the site the admin's passkeys are bound to (server/adminPasskeys.mjs). Unset: https://brieltje.be
+//                      on Railway, http://localhost in development.
 
 import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
@@ -318,6 +320,22 @@ async function api(req, res, url) {
     // The panel's session in its own cookie; the game's admin session (12 hours) in the game's.
     return json(res, 200, { username: r.username, role: r.role }, { 'Set-Cookie': [auth.panelCookie(r.panel.token), auth.cookie(r.token, r.ms / 1000, seat), auth.deviceCookie(r.device)] });
   }
+  // Logging in to the panel with a passkey (server/adminPasskeys.mjs), before there is a session: a challenge, kept for
+  // 2 minutes under a random id in its own HttpOnly cookie, then the device's signature over it. Same-origin JSON only
+  // (body), so no other site can start or finish one; the sessions are the password login's.
+  if (path === '/api/admin/passkey/options' && method === 'POST') {
+    await body(req);
+    const r = await auth.passkeys.loginOptions(req);
+    if (r.error) return refuse(res, r);
+    return json(res, 200, r.options, { 'Set-Cookie': auth.passkeys.cookie(r.id) });
+  }
+  if (path === '/api/admin/passkey/login' && method === 'POST') {
+    const b = await body(req);
+    const r = await auth.passkeys.login(req, auth.passkeys.cookieOf(req), b.response);
+    const clear = auth.passkeys.cookie('', 0); // used or not, the challenge is gone
+    if (r.error) return json(res, r.status, { error: r.error, code: r.code, args: r.args }, { 'Set-Cookie': clear });
+    return json(res, 200, { username: r.username, role: r.role }, { 'Set-Cookie': [clear, auth.panelCookie(r.panel.token), auth.cookie(r.token, r.ms / 1000, seat), auth.deviceCookie(r.device)] });
+  }
   // The panel's own calls (brieltje.be/admin), from its own session (server/auth.mjs panelSession), never the game's
   // cookie alone (that only while two-step login is off, as before).
   if (path.startsWith('/api/admin/')) return panelApi(req, res, path, method, seat);
@@ -513,6 +531,27 @@ async function panelApi(req, res, path, method, seat) {
     const r = b.op === 'confirm' ? await auth.mfa.confirm(s.key, code) : await auth.mfa.change(b.op, code, s.username);
     if (r.code === 'wrongCode') auth.codeWrong(req, s.username, s.key);
     return r.error ? refuse(res, r) : json(res, 200, r);
+  }
+  // The admin's passkeys (server/adminPasskeys.mjs): the list; a re-check (the password with the app's code, or a passkey)
+  // before adding one; adding (the options, then the device's answer); removing one, which ends the sessions it made.
+  if (path === '/api/admin/passkeys' && method === 'GET') {
+    return json(res, 200, { passkeys: await auth.passkeys.list(), fresh: auth.passkeys.isFresh(s), mfa: auth.mfa.on });
+  }
+  if (path === '/api/admin/passkeys' && method === 'POST') {
+    const b = await body(req);
+    const pk = auth.passkeys;
+    let r;
+    if (b.op === 'reauth') r = await pk.reauthPassword(req, s, typeof b.password === 'string' ? b.password.slice(0, 200) : '', typeof b.code === 'string' ? b.code.slice(0, 20) : '');
+    else if (b.op === 'reauth-options') r = await pk.reauthOptions(req, s);
+    else if (b.op === 'reauth-passkey') r = await pk.reauthPasskey(req, s, b.response);
+    else if (b.op === 'register-options') r = await pk.registerOptions(req, s, typeof b.name === 'string' ? b.name.slice(0, 100) : '');
+    else if (b.op === 'register') r = await pk.register(req, s, b.response);
+    else if (b.op === 'remove') r = await pk.remove(req, s, b.id);
+    else return json(res, 400, { error: 'Unknown action', code: 'badOp' });
+    if (r.error) return refuse(res, r);
+    // This browser's own session was one the removed passkey made: it ended, and its cookies go.
+    if (r.self) return json(res, 200, r, { 'Set-Cookie': [auth.panelCookie('', 0)] });
+    return json(res, 200, r);
   }
   // The Zombies rooms with who opened each (server/rooms.mjs); the admin closes one: its players go back to the open world.
   if (path === '/api/admin/rooms' && method === 'GET') return json(res, 200, rooms.list(s));

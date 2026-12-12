@@ -43,7 +43,7 @@ async function replace(from, to) {
 export class FileStore {
   constructor(file) {
     this.file = file;
-    this.data = { audit: [], sessions: [], stats: {}, meta: {}, furniture: [], cars: [], interest: [], interestId: 0, daily: {}, feedback: [], feedbackId: 0, gamenight: [], gamenightId: 0, visits: null, accounts: [], zombieBest: [], homeGrants: [], raceBest: [], gnomeFound: [], gameWins: [] };
+    this.data = { audit: [], sessions: [], stats: {}, meta: {}, furniture: [], cars: [], interest: [], interestId: 0, daily: {}, feedback: [], feedbackId: 0, gamenight: [], gamenightId: 0, visits: null, accounts: [], zombieBest: [], homeGrants: [], raceBest: [], gnomeFound: [], gameWins: [], passkeys: [] };
   }
   async init() {
     await mkdir(resolve(this.file, '..'), { recursive: true });
@@ -294,6 +294,39 @@ export class FileStore {
   async deleteSessionsOf(username) {
     this.data.sessions = this.data.sessions.filter((s) => s.username !== username);
     await this.save();
+  }
+  // ---- The admin's passkeys (server/adminPasskeys.mjs): the public key, its id, a name, the dates, the signature counter
+  // and the session keys (hashes) it made. Copies out, so a caller never changes a stored row by accident.
+  async listPasskeys() {
+    return this.data.passkeys.map((p) => ({ ...p, transports: [...(p.transports ?? [])], sessions: [...(p.sessions ?? [])] }));
+  }
+  async addPasskey(p) {
+    if (this.data.passkeys.some((x) => x.id === p.id)) return false;
+    this.data.passkeys.push({ id: p.id, username: p.username, name: p.name, publicKey: p.publicKey, counter: p.counter, transports: [...p.transports], created: p.created, lastUsed: null, sessions: [] });
+    await this.save();
+    return true;
+  }
+  /** `patch`: counter, lastUsed, sessions. False when it is gone. */
+  async updatePasskey(id, patch) {
+    const row = this.data.passkeys.find((x) => x.id === id);
+    if (!row) return false;
+    for (const k of ['counter', 'lastUsed']) if (k in patch) row[k] = patch[k];
+    if ('sessions' in patch) row.sessions = [...patch.sessions];
+    await this.save();
+    return true;
+  }
+  async deletePasskey(id) {
+    const before = this.data.passkeys.length;
+    this.data.passkeys = this.data.passkeys.filter((x) => x.id !== id);
+    await this.save();
+    return this.data.passkeys.length < before;
+  }
+  /** Every passkey (a new ADMIN_PASSWORD): how many there were. */
+  async deletePasskeys() {
+    const n = this.data.passkeys.length;
+    this.data.passkeys = [];
+    await this.save();
+    return n;
   }
   async getMeta(key) {
     return this.data.meta[key] ?? null;
@@ -676,7 +709,57 @@ class PgStore {
         day text not null,
         hash text not null,
         primary key (day, hash)
+      );
+      -- The admin's passkeys (server/adminPasskeys.mjs): the public key (COSE, base64url), its id, the name the admin
+      -- gave it, the signature counter, and the keys (hashes) of the sessions it made, as JSON.
+      create table if not exists admin_passkeys (
+        id text primary key,
+        username text not null,
+        name text not null,
+        public_key text not null,
+        counter bigint not null default 0,
+        transports text not null default '',
+        sessions text not null default '[]',
+        created timestamptz not null default now(),
+        last_used timestamptz
       );`);
+  }
+  async listPasskeys() {
+    const r = await this.pool.query('select id, username, name, public_key, counter, transports, sessions, created, last_used from admin_passkeys order by created');
+    return r.rows.map((p) => {
+      let sessions = [];
+      try {
+        sessions = JSON.parse(p.sessions);
+      } catch {
+        // unreadable: no sessions to end
+      }
+      return {
+        id: p.id, username: p.username, name: p.name, publicKey: p.public_key, counter: Number(p.counter),
+        transports: p.transports ? p.transports.split(',') : [], sessions: Array.isArray(sessions) ? sessions.filter((k) => typeof k === 'string') : [],
+        created: new Date(p.created).toISOString(), lastUsed: p.last_used ? new Date(p.last_used).toISOString() : null,
+      };
+    });
+  }
+  async addPasskey(p) {
+    const r = await this.pool.query(
+      'insert into admin_passkeys (id, username, name, public_key, counter, transports, created) values ($1, $2, $3, $4, $5, $6, $7) on conflict (id) do nothing',
+      [p.id, p.username, p.name, p.publicKey, p.counter, p.transports.join(','), p.created]);
+    return r.rowCount > 0;
+  }
+  async updatePasskey(id, patch) {
+    const r = await this.pool.query(
+      `update admin_passkeys set counter = coalesce($2, counter), last_used = coalesce($3::timestamptz, last_used), sessions = coalesce($4, sessions)
+       where id = $1`,
+      [id, 'counter' in patch ? patch.counter : null, 'lastUsed' in patch ? patch.lastUsed : null, 'sessions' in patch ? JSON.stringify(patch.sessions) : null]);
+    return r.rowCount > 0;
+  }
+  async deletePasskey(id) {
+    const r = await this.pool.query('delete from admin_passkeys where id = $1', [id]);
+    return r.rowCount > 0;
+  }
+  async deletePasskeys() {
+    const r = await this.pool.query('delete from admin_passkeys');
+    return r.rowCount;
   }
   async loadSessions(now) {
     await this.pool.query('delete from sessions where expires <= $1', [now]);

@@ -31,6 +31,8 @@
     login_mfa_failed: ['Wrong two-step code at login', 'bad', 'failed'], mfa_code_failed: ['Wrong two-step code', 'bad', 'failed'],
     mfa_on: ['Two-step login turned on', '', 'admin'], mfa_off: ['Two-step login turned off', '', 'admin'], mfa_codes: ['New recovery codes', '', 'admin'],
     admin_logout_others: ['Other admin sessions logged out', '', 'admin'],
+    passkey_added: ['Passkey added', '', 'admin'], passkey_removed: ['Passkey removed', '', 'admin'], passkeys_reset: ['Passkeys removed (new admin password)', 'bad', 'admin'],
+    login_passkey_failed: ['Passkey login failed', 'bad', 'failed'], passkey_reauth_failed: ['Wrong password or passkey before adding a passkey', 'bad', 'failed'],
     mfa_recovery_used: ['Recovery code used', '', 'admin'], mfa_reset: ['Two-step login off (new admin password)', 'bad', 'admin'],
     login_failed: ['Wrong password', 'bad', 'failed'], pin_failed: ['Wrong PIN', 'bad', 'failed'], pin_limited: ['PIN guessing paused for everyone', 'bad', 'failed'],
     pin_limited_address: ['PIN guessing paused for everyone at an address', 'bad', 'failed'], pin_limited_device: ['PIN guessing paused for one browser', 'bad', 'failed'],
@@ -49,7 +51,7 @@
     signups: ['Interest sign-ups', 'People who want to play together or want their house in the game.'],
     feedback: ['Feedback', 'Stars and comments from players.'],
     homes: ['Homes', 'The code-locked homes and the accounts that keep access.'],
-    security: ['Security', 'Two-step login and the admin sessions.'],
+    security: ['Security', 'Two-step login, passkeys and the admin sessions.'],
     logins: ['Login log', 'Logins, joins, failed attempts and admin actions of the last 90 days.'],
   };
   const PERIODS = { today: 'Today', yesterday: 'Yesterday', d7: 'Last 7 days', d30: 'Last 30 days' };
@@ -452,6 +454,7 @@
     if (name === 'accounts') loadAccounts();
     if (name === 'security') {
       loadMfa();
+      loadPasskeys();
       loadSessions();
     }
     if (name === 'online') loadRooms();
@@ -1641,6 +1644,169 @@
     sessErr('');
     toast(`${count(d.ended, 'admin session')} logged out.`);
     loadSessions();
+  });
+
+  // ---- passkeys (server/adminPasskeys.mjs): logging in with one, and adding, listing and removing them under Security.
+  // The browser's own navigator.credentials API asks the device; the server sends and takes its options and answers as
+  // base64url text (WebAuthn's JSON form), so these helpers turn that into bytes and back.
+  const canPasskey = !!(window.PublicKeyCredential && navigator.credentials?.create && navigator.credentials?.get);
+  const toBytes = (s) => {
+    const t = atob(String(s).replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((String(s).length + 3) % 4));
+    return Uint8Array.from(t, (c) => c.charCodeAt(0)).buffer;
+  };
+  const toText = (buf) => {
+    let t = '';
+    for (const b of new Uint8Array(buf)) t += String.fromCharCode(b);
+    return btoa(t).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  };
+  const credList = (list) => (list ?? []).map((c) => ({ ...c, id: toBytes(c.id) }));
+  const getOptions = (o) => ({ ...o, challenge: toBytes(o.challenge), allowCredentials: credList(o.allowCredentials) });
+  const createOptions = (o) => ({ ...o, challenge: toBytes(o.challenge), user: { ...o.user, id: toBytes(o.user.id) }, excludeCredentials: credList(o.excludeCredentials) });
+  const assertionJson = (c) => ({
+    id: c.id, rawId: toText(c.rawId), type: c.type,
+    response: { clientDataJSON: toText(c.response.clientDataJSON), authenticatorData: toText(c.response.authenticatorData), signature: toText(c.response.signature), userHandle: c.response.userHandle ? toText(c.response.userHandle) : null },
+  });
+  const attestationJson = (c) => ({
+    id: c.id, rawId: toText(c.rawId), type: c.type,
+    response: { clientDataJSON: toText(c.response.clientDataJSON), attestationObject: toText(c.response.attestationObject), transports: c.response.getTransports?.() ?? [] },
+  });
+  /** What the device's refusal means, in plain words. */
+  const deviceSays = (e, creating) => {
+    if (e?.name === 'NotAllowedError' || e?.name === 'AbortError') return creating ? 'No passkey was made: cancelled, or the device did not answer in time.' : 'Cancelled, or no passkey for this site was picked in time.';
+    if (e?.name === 'InvalidStateError') return 'This device has a passkey for this panel already.';
+    if (e?.name === 'SecurityError') return 'Passkeys are not allowed on this address. Use brieltje.be.';
+    if (e?.name === 'NotSupportedError') return 'This device cannot make a passkey of the kind asked for.';
+    return 'The passkey did not work on this device. Try again, or use the password.';
+  };
+  /** A passkey call: { ok, status, d }. Never sends you back to the login (a wrong password here is not a lost session). */
+  const pkCall = async (url, data, method = 'POST') => {
+    const r = await post(url, data, method).catch(() => null);
+    return { ok: !!r?.ok, status: r?.status ?? 0, d: r ? await r.json().catch(() => ({})) : { error: 'No connection to the server. Try again.' } };
+  };
+
+  // Logging in: no name needed, the device offers the passkeys it holds for this site (discoverable).
+  const loginSays = (text) => {
+    $('login-err').textContent = text;
+    $('login-err').hidden = false;
+    toast(text, 'bad');
+  };
+  async function passkeyLogin() {
+    $('login-err').hidden = true;
+    const o = await pkCall('/api/admin/passkey/options', {});
+    if (!o.ok) return loginSays(o.d.error || 'Logging in with a passkey failed. Try again.');
+    let cred;
+    try {
+      cred = await navigator.credentials.get({ publicKey: getOptions(o.d) });
+    } catch (e) {
+      return loginSays(deviceSays(e, false));
+    }
+    if (!cred) return loginSays(deviceSays(null, false));
+    const r = await pkCall('/api/admin/passkey/login', { response: assertionJson(cred) });
+    if (!r.ok) return loginSays(r.d.error || 'That passkey was not accepted.');
+    $('pass').value = $('code').value = '';
+    $('code-box').hidden = true;
+    toast('Logged in with a passkey.');
+    start();
+  }
+  $('passkey-login').hidden = !canPasskey;
+  $('passkey-btn').addEventListener('click', () => busy($('passkey-btn'), passkeyLogin));
+
+  // Under Security: the list, adding one (after a re-check), removing one.
+  let passkeys = { passkeys: [], fresh: false, mfa: false };
+  const pkErr = (text) => {
+    $('pk-err').textContent = text || '';
+    $('pk-err').hidden = !text;
+    if (text) toast(text, 'bad');
+  };
+  async function loadPasskeys() {
+    const r = await fetch('/api/admin/passkeys').catch(() => null);
+    if (!r || !r.ok) return;
+    passkeys = await r.json();
+    const list = passkeys.passkeys;
+    $('pk-count').textContent = list.length ? count(list.length, 'passkey') : 'None yet';
+    $('pk-count').className = `pill ${list.length ? 'good' : ''}`;
+    $('pk-wrap').hidden = !list.length;
+    $('pk-unsupported').hidden = canPasskey;
+    $('pk-add').disabled = !canPasskey;
+    $('pk-rows').replaceChildren(...list.map((p) => {
+      const tr = el('tr');
+      const acts = el('td', 'acts');
+      const del = el('button', 'btn danger sm', 'Remove');
+      del.type = 'button';
+      del.addEventListener('click', () => removePasskey(p, del));
+      acts.append(del);
+      tr.append(el('td', '', p.name), timeTd(Date.parse(p.created)), p.lastUsed ? timeTd(Date.parse(p.lastUsed)) : sortTd('Never', 0, 'when'), acts);
+      return tr;
+    }));
+  }
+  /** Confirms it is the admin before a passkey is added: a passkey already added, else the password (and the app's code). */
+  async function recheck() {
+    if (passkeys.passkeys.length) {
+      const o = await pkCall('/api/admin/passkeys', { op: 'reauth-options' });
+      if (o.ok) {
+        try {
+          const cred = await navigator.credentials.get({ publicKey: getOptions(o.d.options) });
+          const r = cred && (await pkCall('/api/admin/passkeys', { op: 'reauth-passkey', response: assertionJson(cred) }));
+          if (r?.ok) return true;
+          if (r) pkErr(r.d.error || 'That passkey was not accepted.');
+        } catch (e) {
+          toast(`${deviceSays(e, false)} Confirm with the password instead.`, 'info');
+        }
+      } else if (o.status === 429) {
+        pkErr(o.d.error);
+        return false;
+      }
+    }
+    const password = await ask({ title: 'Confirm it is you', text: ['Adding a passkey lets a device log in as admin on its own. Type the admin password first.'], ok: 'Next', input: { label: 'Admin password', type: 'password', check: (v) => (v ? '' : 'Type the password.') } });
+    if (password === null) return false;
+    let code = '';
+    if (passkeys.mfa) {
+      code = await ask({ title: 'Confirm it is you', text: ['Type the 6 digits your authenticator app shows now.'], ok: 'Confirm', input: { label: 'Code from your authenticator app', check: (v) => (v.trim() ? '' : 'Type the code.') } });
+      if (code === null) return false;
+    }
+    const r = await pkCall('/api/admin/passkeys', { op: 'reauth', password, code });
+    if (!r.ok) pkErr(r.d.error || 'That was not right.');
+    return r.ok;
+  }
+  async function addPasskey() {
+    pkErr('');
+    if (!canPasskey) return pkErr('This browser cannot make passkeys.');
+    const name = $('pk-name').value.trim();
+    if (!name) {
+      $('pk-name').focus();
+      return pkErr('Give the passkey a name first, like "iPhone" or "Laptop".');
+    }
+    let o = await pkCall('/api/admin/passkeys', { op: 'register-options', name });
+    if (!o.ok && o.d.code === 'reauthNeeded') {
+      if (!(await recheck())) return;
+      o = await pkCall('/api/admin/passkeys', { op: 'register-options', name });
+    }
+    if (!o.ok) return pkErr(o.d.error || 'Adding a passkey failed. Try again.');
+    let cred;
+    try {
+      cred = await navigator.credentials.create({ publicKey: createOptions(o.d.options) });
+    } catch (e) {
+      return pkErr(deviceSays(e, true));
+    }
+    if (!cred) return pkErr(deviceSays(null, true));
+    const r = await pkCall('/api/admin/passkeys', { op: 'register', response: attestationJson(cred) });
+    if (!r.ok) return pkErr(r.d.error || 'The passkey was not accepted.');
+    $('pk-name').value = '';
+    toast(`Passkey "${r.d.passkey.name}" added. It logs you in on its own from now on.`);
+    loadPasskeys();
+  }
+  async function removePasskey(p, btn) {
+    if (!(await ask({ title: `Remove the passkey "${p.name}"?`, text: ['It can no longer log in as admin. The sessions it opened end now, this one too if it opened it.', 'Remove it from the device as well, in its passwords or passkeys settings.'], ok: 'Remove passkey', danger: true }))) return;
+    const r = await busy(btn, () => pkCall('/api/admin/passkeys', { op: 'remove', id: p.id }));
+    if (!r.ok) return pkErr(r.d.error || 'Removing it failed. Try again.');
+    toast(`Passkey "${p.name}" removed.`);
+    if (r.d.self) return start(); // this session was its own: back to the login
+    loadPasskeys();
+    loadSessions();
+  }
+  $('pk-form').addEventListener('submit', (e) => {
+    e.preventDefault();
+    busy($('pk-add'), addPasskey);
   });
 
   // ---- the Zombies rooms (GET and POST /api/admin/rooms): the admin closes one

@@ -58,6 +58,13 @@
 .login-card h1 { margin: 18px 0 4px; font-size: 28px; }
 #login-form .btn { width: 100%; }
 #login-form .actions { margin-top: 18px; }
+/* The passkey's button above the password form, and a line between them. */
+.passkey-login { margin-top: 18px; }
+.passkey-btn { display: inline-flex; align-items: center; justify-content: center; gap: 10px; width: 100%; }
+.passkey-btn svg { flex: none; width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
+.passkey-or { display: flex; align-items: center; gap: 12px; margin: 18px 0 2px; font-size: 13px; color: var(--muted); }
+.passkey-or::before, .passkey-or::after { content: ""; flex: 1; height: 1px; background: var(--edge); }
+.console .mfa-row input#pk-name { width: 15em; font-size: 16px; letter-spacing: normal; }
 .login-foot { margin-top: 16px; text-align: center; font-size: 13px; color: var(--muted); }
 .login-foot a { color: var(--muted); }
 
