@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { Game, SIGHT_PRISMS } from './game.mjs';
+import { packFor } from './insides.mjs';
 import { metrics } from './metrics.mjs';
 import { BURST_MS, fireClock, makeSight, opaque, RATE, SAME_SHOT_MS } from './hitCheck.mjs';
 import { walkInPrisms } from './sightWorld.mjs';
@@ -514,7 +515,8 @@ test('a walk-in home with its inside: its plain block goes, its own walls come i
     const door = line([lx, start], [lx, lz]);
     const through = line([lx + 1.3, start], [lx + 1.3, lz]);
     const locked = makeSight(PRISMS, height);
-    assert.equal(locked.clear(...door), false, `${id}: without its inside the plain block stands, as on every page`);
+    // With the private inside on this computer, SIGHT_PRISMS already has the home open: only without it is it a block.
+    if (!packFor(id)) assert.equal(locked.clear(...door), false, `${id}: without its inside the plain block stands, as on every page`);
     const open = makeSight(walkInPrisms(PRISMS, shell, pack), height);
     assert.equal(open.clear(...door), true, `${id}: through the door`);
     assert.equal(open.clear(...through), false, `${id}: through the wall`);
