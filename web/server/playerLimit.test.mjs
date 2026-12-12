@@ -1,12 +1,17 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Game } from './game.mjs';
+import { capacity } from './capacity.mjs';
 
-// How many may play is the admin's number, with no ceiling in the code (Yoshi, 21 Nov 2026: "Don't put any hard cap on
-// the amount of participants. It should be defined in admin dashboard"): 32 on a fresh server; the admin sets it from
-// the host page (POST /api/host, op 'limit') or the in-game menu (the 'rules' message, the admin's alone); a join past
-// it is refused with 'full'; a player's own message changes nothing; nothing is reserved for a large number; a list a
-// page sends (a grenade's cover) is never longer than the players who are in.
+// The load never refuses here: this test's own process is busy while it runs (the load's own test: capacity.test.mjs).
+capacity.busy = () => false;
+
+// How many may play: no number on a fresh server, as many as the server carries (Yoshi, 12 Dec 2026: "don't put hard cap
+// at 32 players"; server/capacity.mjs, its own test in capacity.test.mjs). The admin may still set a number (Yoshi, 21 Nov
+// 2026: "It should be defined in admin dashboard") from the host page (POST /api/host, op 'limit') or the in-game menu
+// (the 'rules' message, the admin's alone), and take it away again (0); a join past it is refused with 'full'; a
+// player's own message changes nothing; nothing is reserved for a large number; a list a page sends (a grenade's cover)
+// is never longer than the players who are in.
 
 function setup() {
   let clock = 1_800_000_000_000;
@@ -37,18 +42,14 @@ function setup() {
   return { game, knock, meta, now: () => clock, tick: (ms) => (clock += ms) };
 }
 
-test('32 on a fresh server; the host sets 60: the 33rd to the 60th come in, the 61st is told the house is full', async () => {
+test('no number on a fresh server: the 33rd comes in; the host sets 60: the 61st is told the house is full', async () => {
   const s = setup();
-  assert.equal(s.game.rules.maxPlayers, 32, 'the default stays 32');
-  for (let i = 0; i < 32; i++) assert.ok(s.knock(`p${i}`).inside);
-  const over = s.knock('p32');
-  assert.equal(over.inside, false);
-  assert.equal(over.full?.max, 32, 'told the limit');
-  assert.equal(over.code, 4003);
+  assert.equal(s.game.rules.maxPlayers, 0, 'no number: as many as the server carries');
+  for (let i = 0; i < 40; i++) assert.ok(s.knock(`p${i}`).inside, `p${i} comes in`);
   assert.deepEqual(s.game.host.act('admin', { op: 'limit', max: 60 }), { ok: true });
   await new Promise((r) => setImmediate(r)); // setRules stores, then sets
   assert.equal(s.game.rules.maxPlayers, 60);
-  for (let i = 32; i < 60; i++) assert.ok(s.knock(`p${i}`).inside, `p${i} comes in`);
+  for (let i = 40; i < 60; i++) assert.ok(s.knock(`p${i}`).inside, `p${i} comes in`);
   assert.equal(s.game.players.size, 60);
   const sixtyFirst = s.knock('p60');
   assert.equal(sixtyFirst.inside, false, 'the 61st waits');
@@ -61,6 +62,24 @@ test('32 on a fresh server; the host sets 60: the 33rd to the 60th come in, the 
   await new Promise((r) => setImmediate(r));
   assert.equal(s.game.players.size, 61);
   assert.equal(s.knock('late').inside, false);
+  // And taken away (0, the field left empty): no number again, the newcomer comes in.
+  s.tick(200); // the host's ten a second
+  assert.deepEqual(s.game.host.act('admin', { op: 'limit', max: 0 }), { ok: true });
+  await new Promise((r) => setImmediate(r));
+  assert.equal(s.game.rules.maxPlayers, 0);
+  assert.ok(s.knock('late').inside);
+});
+
+test('a 32 saved before 12 Dec 2026 (the old default) becomes no number, once; a number set after that stays', async () => {
+  const s = setup();
+  s.meta.set('rules', JSON.stringify({ ...s.game.rules, maxPlayers: 32 }));
+  s.meta.set('rules_limit16', '1');
+  await s.game.loadRules();
+  assert.equal(s.game.rules.maxPlayers, 0);
+  assert.equal(s.meta.get('rules_auto'), '1');
+  await s.game.setRules({ maxPlayers: 32 }, 'admin');
+  await s.game.loadRules();
+  assert.equal(s.game.rules.maxPlayers, 32, "the admin's 32 from now on stays");
 });
 
 test('a restart keeps the number the admin set', async () => {
@@ -77,15 +96,16 @@ test("only the admin's 'rules' changes the number: a player's own is ignored", a
   s.knock('boss', 'admin');
   s.game.handle('ann', s.game.players.get('ann'), JSON.stringify({ t: 'rules', maxPlayers: 1000 }));
   await new Promise((r) => setImmediate(r));
-  assert.equal(s.game.rules.maxPlayers, 32, "a player's rules message changes nothing");
+  assert.equal(s.game.rules.maxPlayers, 0, "a player's rules message changes nothing");
   s.game.handle('boss', s.game.players.get('boss'), JSON.stringify({ t: 'rules', maxPlayers: 100 }));
   await new Promise((r) => setImmediate(r));
   assert.equal(s.game.rules.maxPlayers, 100, "the admin's does");
 });
 
-test('2 is the least; a non-number, a negative, a fraction, a huge number and a string are handled', async () => {
+test('2 is the least (or 0, no number); a non-number, a negative, a fraction, a huge number and a string are handled', async () => {
   const s = setup();
-  for (const bad of [1, 0, -5, 2.5, '60', null, true, Number.NaN, Infinity, 1e300, [60], { n: 60 }]) {
+  await s.game.setRules({ maxPlayers: 32 }, 'admin');
+  for (const bad of [1, -5, 2.5, '60', '0', '', null, true, Number.NaN, Infinity, 1e300, [60], { n: 60 }]) {
     assert.equal(s.game.host.act('admin', { op: 'limit', max: bad }).code, 'badValue', `refused: ${String(bad)}`);
     await s.game.setRules({ maxPlayers: bad }, 'admin');
     assert.equal(s.game.rules.maxPlayers, 32, `unchanged by ${String(bad)}`);

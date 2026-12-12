@@ -739,7 +739,7 @@ export class Auth {
       return out({ error: 'Too many joins from this network. Try again in 15 minutes.', code: 'joinsTooMany', status: 429 });
     }
     // Full: said here, before a session is made (the game's connection would only be refused).
-    if (full()) return out({ error: 'The house is full right now. Ask the admin to allow more players.', code: 'full', status: 503 });
+    if (full()) return out({ error: 'The house is full right now. Try again in a little while.', code: 'full', status: 503 });
     if (RESERVED.has(name)) return out({ error: 'That name is taken. Pick another name.', code: 'nameTaken', status: 409 });
     const until = this.blocked.get(name);
     if (until && until > now) return out(removed);

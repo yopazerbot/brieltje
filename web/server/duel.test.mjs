@@ -9,6 +9,7 @@ import { duelPlayers, GATHER_MS, RESULT_MS, dice, duelDice, markOf, minuteMs, pa
 import { Horde, waveSize, ZOMBIE } from '../shared/zombies.mjs';
 import { Loot } from '../shared/loot.mjs';
 import { homeAt } from '../shared/homes.mjs';
+import { CAPACITY } from './capacity.mjs';
 
 const real = Date.now;
 
@@ -413,7 +414,7 @@ test("players' rooms are unaffected: not counted, still capped, and duel rooms a
     assert.equal(env.rooms.list().rooms.length, MAX_ROOMS);
     assert.ok(!JSON.stringify(env.rooms.list({ role: 'admin' })).includes(blue.id));
     const most = duelPlayers(env.main);
-    assert.equal(most, 32, "the host's limit, 32 on a fresh server");
+    assert.equal(most, CAPACITY.ceiling, "no number on a fresh server: the open world's ceiling (server/capacity.mjs)");
     assert.equal(blue.game.room.max, most);
     for (let i = 0; i < most - 1; i++) red.game.players.set(`x${i}`, {});
     assert.equal(red.game.full('admin'), true, 'the limit at most, the admin included');

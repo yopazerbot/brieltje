@@ -60,7 +60,7 @@ await lift();
 await act({ op: 'reset' });
 await act({ op: 'lock', on: false });
 await act({ op: 'teams', count: 0 });
-await act({ op: 'limit', max: 32 });
+await act({ op: 'limit', max: 0 }); // no number: as many as the server carries (server/capacity.mjs)
 const admin = await connect('admin', adminCookie);
 at(admin, 4.5, 14);
 const ann = await guest('ann');

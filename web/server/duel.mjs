@@ -34,13 +34,14 @@ import { arenaOf } from '../shared/arenas.mjs';
 import { homeAt } from '../shared/homes.mjs';
 import { LOOKS } from './modes.mjs';
 import { guard } from './guard.mjs';
+import { CAPACITY } from './capacity.mjs';
 
 /**
  * The most in each host room: the host's limit for the open world (game.mjs rules.maxPlayers), as it is when the duel
- * starts. Each room takes one team, half the hall when the teams are even; a team may be bigger than half, never bigger
- * than everyone allowed in.
+ * starts, or without one the open world's ceiling (server/capacity.mjs). Each room takes one team, half the hall when the
+ * teams are even; a team may be bigger than half, never bigger than everyone allowed in.
  */
-export const duelPlayers = (main) => main.rules.maxPlayers;
+export const duelPlayers = (main) => main.rules.maxPlayers || CAPACITY.ceiling;
 export const DUEL_KINDS = ['warmup', 'final'];
 export const SIDES = ['blue', 'red']; // the host's first two evening teams (server/host.mjs EVENING_TEAMS)
 export const PLACE = 'sparrenhof';

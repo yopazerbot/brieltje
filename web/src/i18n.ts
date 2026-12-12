@@ -508,6 +508,7 @@ const en = {
   'adm.parachute': 'Players arrive by parachute (respawns, the start; not in Zombies)',
   'adm.heli': 'Players may fly the helicopter',
   'adm.max': 'Players at once',
+  'adm.maxOpen': 'No limit',
   'adm.joining': 'Joining',
   'adm.guests': 'Guests can join without an account',
   'adm.accountsNote': "The players' accounts are on brieltje.be/admin.",
@@ -746,6 +747,7 @@ const en = {
   'hud.horizon': 'Horizon',
   'hud.rotor': 'Rotor speed',
   'online.count': '{n} of {max} online',
+  'online.countOpen': '{n} online',
   'online.you': '{name} (you)',
   'online.more': '+ {n} more',
   'role.admin': '{name} (admin)',
@@ -1211,6 +1213,7 @@ const en = {
   'chat.placeNone': 'No place is called “{q}”. Did you mean {list}?',
   'chat.notDown': 'Not while you are down.',
   'chat.joinedAs': 'Joined the house as {name}. {n} of {max} online.',
+  'chat.joinedAsOpen': 'Joined the house as {name}. {n} online.',
   'chat.joined': '{name} joined',
   'chat.left': '{name} left',
   'chat.repaired': '{name} repaired the windows',
@@ -1227,7 +1230,7 @@ const en = {
   'net.elsewhere': 'Logged in somewhere else.',
   'net.removed': 'You were removed by the admin.',
   'net.ended': 'Your session ended. Log in again.',
-  'net.full': 'The house is full ({n} players). The host can raise the limit. Waiting for a free place…',
+  'net.full': 'The house is full ({n} players). Waiting for a free place…',
   'net.locked': 'The host has closed the doors. Waiting to be let in…',
   'net.reload': 'The game has been updated. Reload the page to keep playing together.',
   'err.villageLoad': "The village couldn't load. Try again, or reload the page.",
@@ -1546,7 +1549,7 @@ const en = {
   'srv.roomsHostStop': 'The host stopped the games. Everyone is back in the house.',
   'srv.mfaNeeded': 'Type the 6-digit code from your authenticator app.',
   'srv.wrongCode': 'That code is not right. Type the 6 digits the app shows now.',
-  'srv.full': 'The house is full right now. Ask the host to raise the limit.',
+  'srv.full': 'The house is full right now. Try again in a little while.',
   'srv.age': "Tick that you're 13 or older to play together.",
   'srv.nameTaken': 'That name is taken. Pick another name.',
   'srv.nameOnline': 'Someone is playing as {name} right now. Pick another name.',
@@ -1569,6 +1572,7 @@ const en = {
   'rule.on': '{rule} on',
   'rule.off': '{rule} off',
   'rule.max': 'the limit to {n} players',
+  'rule.maxOpen': 'the player limit off (as many as the server carries)',
   'list.and': '{a} and {b}',
   'list.or': '{a} or {b}',
 } as const;
@@ -2040,6 +2044,7 @@ const nl = {
   'adm.parachute': 'Spelers komen binnen met een parachute (respawn, start; niet bij Zombies)',
   'adm.heli': 'Spelers mogen met de helikopter vliegen',
   'adm.max': 'Spelers tegelijk',
+  'adm.maxOpen': 'Geen limiet',
   'adm.joining': 'Meedoen',
   'adm.guests': 'Gasten mogen meedoen zonder account',
   'adm.accountsNote': 'De accounts van de spelers staan op brieltje.be/admin.',
@@ -2274,6 +2279,7 @@ const nl = {
   'hud.horizon': 'Horizon',
   'hud.rotor': 'Toerental van de rotor',
   'online.count': '{n} van {max} online',
+  'online.countOpen': '{n} online',
   'online.you': '{name} (jij)',
   'online.more': '+ {n} anderen',
   'role.admin': '{name} (beheerder)',
@@ -2730,6 +2736,7 @@ const nl = {
   'chat.placeNone': 'Geen enkele plaats heet ‘{q}’. Bedoel je {list}?',
   'chat.notDown': 'Niet zolang je dood bent.',
   'chat.joinedAs': 'Je doet mee als {name}. {n} van {max} online.',
+  'chat.joinedAsOpen': 'Je doet mee als {name}. {n} online.',
   'chat.joined': '{name} doet mee',
   'chat.left': '{name} is vertrokken',
   'chat.repaired': '{name} heeft de ramen hersteld',
@@ -2746,7 +2753,7 @@ const nl = {
   'net.elsewhere': 'Je bent ergens anders aangemeld.',
   'net.removed': 'De beheerder heeft je verwijderd.',
   'net.ended': 'Je sessie is afgelopen. Meld je opnieuw aan.',
-  'net.full': 'Het huis is vol ({n} spelers). De host kan de limiet verhogen. Even wachten op een vrije plaats…',
+  'net.full': 'Het huis is vol ({n} spelers). Even wachten op een vrije plaats…',
   'net.locked': 'De host heeft de deuren gesloten. Even wachten tot je binnen mag…',
   'net.reload': 'Het spel is bijgewerkt. Laad de pagina opnieuw om samen te blijven spelen.',
   'err.villageLoad': 'Het dorp kon niet laden. Probeer opnieuw, of laad de pagina opnieuw.',
@@ -3065,7 +3072,7 @@ const nl = {
   'srv.roomsHostStop': 'De host heeft de spellen gestopt. Iedereen is terug in het huis.',
   'srv.mfaNeeded': 'Typ de code van 6 cijfers uit je authenticator-app.',
   'srv.wrongCode': 'Die code klopt niet. Typ de 6 cijfers die de app nu toont.',
-  'srv.full': 'Het huis is nu vol. Vraag de host om de limiet te verhogen.',
+  'srv.full': 'Het huis is nu vol. Probeer het zo meteen opnieuw.',
   'srv.age': 'Vink aan dat je 13 jaar of ouder bent om samen te spelen.',
   'srv.nameTaken': 'Die naam is al bezet. Kies een andere naam.',
   'srv.nameOnline': 'Iemand speelt nu als {name}. Kies een andere naam.',
@@ -3087,6 +3094,7 @@ const nl = {
   'rule.on': '{rule} aan',
   'rule.off': '{rule} uit',
   'rule.max': 'maximaal {n} spelers tegelijk',
+  'rule.maxOpen': 'geen vaste limiet op het aantal spelers',
   'list.and': '{a} en {b}',
   'list.or': '{a} of {b}',
 } as const satisfies Record<Key, string>;
@@ -3447,7 +3455,7 @@ export function serverText(code: unknown, args: unknown, fallback: string): stri
   if (code === 'rules') {
     // The rules that changed, each on or off, and the number of players.
     const parts = RULES.filter((r) => typeof a[r] === 'boolean').map((r) => t(a[r] ? 'rule.on' : 'rule.off', { rule: t(`rule.${r}`) }));
-    if (typeof a.maxPlayers === 'number') parts.push(t('rule.max', { n: a.maxPlayers }));
+    if (typeof a.maxPlayers === 'number') parts.push(a.maxPlayers ? t('rule.max', { n: a.maxPlayers }) : t('rule.maxOpen')); // 0: no number (server/capacity.mjs)
     if (!parts.length) return fallback;
     params.list = parts.join(', ');
   }

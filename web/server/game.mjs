@@ -78,6 +78,7 @@ import { FlagGuards } from './flagGuards.mjs';
 import { TeamStarts } from './teamStarts.mjs';
 import { truckSpec } from '../shared/assaultFields.mjs';
 import { monitor } from './monitor.mjs';
+import { capacity } from './capacity.mjs';
 import { fault, GAP_MS, guard, safely, STUCK_MS, wedged } from './guard.mjs';
 import { backlog, SLOW_CLOSE } from './backpressure.mjs';
 import { metrics } from './metrics.mjs';
@@ -89,12 +90,12 @@ import { Baubles } from './baubles.mjs';
 /** /parachute (manualDrop): once every CHUTE_MS, and not within HURT_CALM_MS of being hit. */
 const CHUTE_MS = 60_000;
 const HURT_CALM_MS = 10_000;
-// How many may play at once on a fresh server, until the admin sets another number (the host page, the in-game menu). No
-// ceiling in the code (Yoshi, 21 Nov 2026: "Don't put any hard cap on the amount of participants. It should be defined in
-// admin dashboard"): only the admin sets it, a join past it is refused (full), and what is kept per player stays per
-// player. Every player's moves go to every other one, so the server's work grows with the square of it
-// (tools/dev/crowd.mjs measures it; the host page says how far it was tested).
-const DEFAULT_PLAYERS = 32;
+// How many may play at once on a fresh server: no number (0), as many as the server carries (server/capacity.mjs; Yoshi,
+// 12 Dec 2026: "don't put hard cap at 32 players"). The admin may still set one (the host page, the in-game menu; Yoshi,
+// 21 Nov 2026: "It should be defined in admin dashboard"), lower or higher; a join past it is refused (full), and what
+// is kept per player stays per player. Every player's moves go to every other one, so the server's work grows with the
+// square of it (tools/dev/crowd.mjs measures it).
+const DEFAULT_PLAYERS = 0;
 /** The most watch views at once, the open world and the duel's rooms together (src/watch.ts: the admin's watch page shows up to four, a second screen four more). */
 const MAX_WATCHERS = 8;
 const KEYFRAME = 20; // ticks: everything goes to every page at least this often (once a second), moved or not
@@ -339,8 +340,8 @@ const SPAWN_REACH = 8;
 const SPAWN_EACH = 20;
 const SPAWN_CARS = 2;
 const SPAWN_CHARACTERS = 2;
-/** A valid value for a rule: on/off, or a whole number of players from 2 up (no ceiling: a number JavaScript holds exactly). */
-const ruleOk = (k, v) => (k === 'maxPlayers' ? Number.isSafeInteger(v) && v >= 2 : typeof v === 'boolean');
+/** A valid value for a rule: on/off, or a whole number of players from 2 up (no ceiling: a number JavaScript holds exactly), or 0 for no number. */
+const ruleOk = (k, v) => (k === 'maxPlayers' ? Number.isSafeInteger(v) && (v === 0 || v >= 2) : typeof v === 'boolean');
 /** Weapons only the admin carries (the bazooka), on top of the pistol everyone starts with. */
 const ADMIN_WEAPONS = Object.keys(WEAPONS).filter((w) => WEAPONS[w].admin);
 /**
@@ -572,6 +573,7 @@ export class Game {
         const t0 = performance.now();
         this.tick();
         monitor.tick(performance.now() - t0); // how long a tick takes (server/monitor.mjs)
+        capacity.tick(performance.now() - t0); // and whether a newcomer still fits (server/capacity.mjs)
         metrics.tick(performance.now() - t0); // and for Prometheus (server/metrics.mjs)
       }), TICK_MS).unref(),
       setInterval(guard('mood', () => this.moodSeason(Date.now())), 60_000).unref(), // winter begins or ends: snow on Auto or not
@@ -673,7 +675,7 @@ export class Game {
       // A browser can't read why an upgrade was refused (it only sees a dropped connection), so the page
       // is told in a message and a close of its own; it tries again later (src/net/client.ts).
       return this.wss.handleUpgrade(req, socket, head, (ws) => {
-        this.send(ws, { t: 'full', max: this.rules.maxPlayers });
+        this.send(ws, { t: 'full', max: this.rules.maxPlayers || this.players.size }); // without a number: how many are in
         ws.close(4003, 'The house is full');
       });
     }
@@ -681,12 +683,13 @@ export class Game {
   }
 
   /**
-   * No room for one more: as many as the admin allows play. The admin always gets in, past the limit (a place for each
-   * session with the admin's password, one connection each), to raise it or to kick someone from inside the game.
+   * No room for one more: the admin's number reached, or without one the server near its limit (server/capacity.mjs).
+   * The admin always gets in, past it (a place for each session with the admin's password, one connection each), to
+   * change it or to kick someone from inside the game. Nobody already in is put out.
    */
   full(role = 'guest') {
     if (this.room) return this.players.size >= this.room.max; // a room holds its few, the admin included
-    return role !== 'admin' && this.players.size - (this.flagGuards?.size ?? 0) >= this.rules.maxPlayers; // guards (server/flagGuards.mjs) take no place
+    return role !== 'admin' && !!capacity.refuses(this.players.size - (this.flagGuards?.size ?? 0), this.rules.maxPlayers); // guards (server/flagGuards.mjs) take no place
   }
 
   join(ws, session, req, proto = 1) {
@@ -2024,6 +2027,13 @@ export class Game {
       await this.auth.store.setMeta('rules', JSON.stringify(this.rules));
       await this.auth.store.setMeta('rules_limit16', '1');
     }
+    // 32 was the number on a fresh server until 12 Dec 2026: a 32 saved before then is most likely that default, not the
+    // admin's choice. Once, it becomes no number (server/capacity.mjs). A number the admin sets from now on stays.
+    if ((await this.auth.store.getMeta('rules_auto')) !== '1') {
+      if (this.rules.maxPlayers === 32) this.rules.maxPlayers = DEFAULT_PLAYERS;
+      await this.auth.store.setMeta('rules', JSON.stringify(this.rules));
+      await this.auth.store.setMeta('rules_auto', '1');
+    }
   }
 
   /** The admin changed rules in the settings: store them and tell everyone. */
@@ -2039,7 +2049,7 @@ export class Game {
     for (const k of changed) this.rules[k] = m[k];
     await this.auth.store.setMeta('rules', JSON.stringify(this.rules));
     const label = { flying: 'flying', spawn: 'spawning things with /name', names: 'names above players', guests: 'guests joining', portals: 'the portals', travel: 'travelling from the chat', paintball: 'child-friendly for everyone', parachute: 'arriving by parachute', heli: 'the helicopter' };
-    const text = changed.map((k) => (k === 'maxPlayers' ? `the limit to ${this.rules[k]} players` : `${label[k]} ${this.rules[k] ? 'on' : 'off'}`)).join(', ');
+    const text = changed.map((k) => (k === 'maxPlayers' ? (this.rules[k] ? `the limit to ${this.rules[k]} players` : 'the player limit off') : `${label[k]} ${this.rules[k] ? 'on' : 'off'}`)).join(', ');
     this.auth.log('rules', null, { username: by, detail: text });
     this.broadcast({ t: 'rules', rules: this.shownRules() });
     // With the rules that changed and their new values (checked by ruleOk), for the page to word in its language.

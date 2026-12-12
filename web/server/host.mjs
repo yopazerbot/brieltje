@@ -428,7 +428,7 @@ export class Host {
         this.knocking.delete(name);
         return { ok: true };
       case 'limit': {
-        const max = int(b.max, 2, g.most);
+        const max = b.max === 0 ? 0 : int(b.max, 2, g.most); // 0: no number, as many as the server carries (server/capacity.mjs)
         if (max === null) return { error: 'Out of range', code: 'badValue' };
         g.setRules({ maxPlayers: max }, by).catch((e) => console.error('rules failed', String(e)));
         return { ok: true };

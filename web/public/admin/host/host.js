@@ -170,7 +170,7 @@
     const worst = last ? Math.max(...SERVER.map((k) => level(k, last[k]))) : 0;
 
     // The chips.
-    $('chip-people').textContent = `👥 ${v.players.length} / ${v.max}`;
+    $('chip-people').textContent = v.max ? `👥 ${v.players.length} / ${v.max}` : `👥 ${v.players.length}`; // 0: no number
     $('chip-doors').textContent = v.locked ? `🔒 Doors locked${v.knocking.length ? ` · ${v.knocking.length} waiting` : ''}` : '🔓 Doors open';
     $('chip-doors').className = `chip${v.locked ? ' warn' : ''}${v.knocking.length ? ' pulse' : ''}`;
     const m = v.mode;
@@ -199,7 +199,7 @@
     }
 
     // People.
-    $('people-count').textContent = `${v.players.length} / ${v.max}`;
+    $('people-count').textContent = v.max ? `${v.players.length} / ${v.max}` : String(v.players.length);
     $('knocking').hidden = !v.knocking.length;
     if (stale('knock-list', v.knocking)) {
       $('knock-list').replaceChildren(...v.knocking.map((n) => el('li', {},
@@ -702,15 +702,16 @@
     $('g-minutes').disabled = kind === 'zombies' || (kind === 'duel' && $('g-duel').value === 'final');
     $('g-duel-label').hidden = kind !== 'duel';
   };
-  // ---- How many may play at once: any whole number from 2 up, the host's alone (server/game.mjs: no ceiling in the
-  // code). Past what was measured as comfortable on the host's computer, a line says so; it never refuses a number.
-  // TESTED: tools/dev/crowd.mjs and a page among scripted players, 21 Nov 2026 (see DECISIONS.md).
-  const TESTED = 60;
-  const limitOf = (text) => (/^\s*\d+\s*$/.test(text) && Number.isSafeInteger(Number(text)) && Number(text) >= 2 ? Number(text) : null);
+  // ---- How many may play at once: empty for as many as the server carries (server/capacity.mjs: newcomers wait only
+  // when it is near its limit), or any whole number from 2 up, the host's alone. Past what was measured as comfortable
+  // for a page among the others, a line says so; it never refuses a number.
+  // TESTED: tools/dev/crowd.mjs and tools/dev/crowdpage.mjs, 12 Dec 2026 (see DECISIONS.md).
+  const TESTED = 100;
+  const limitOf = (text) => (!text.trim() ? 0 : /^\s*\d+\s*$/.test(text) && Number.isSafeInteger(Number(text)) && Number(text) >= 2 ? Number(text) : null);
   /** The field as the server has it (unless the host is typing in it), and its line. */
   function showLimit() {
     const limit = $('limit');
-    if (document.activeElement !== limit) limit.value = String(v.max);
+    if (document.activeElement !== limit) limit.value = v.max ? String(v.max) : '';
     limitNote();
   }
   /** The line under the field: past TESTED, what that means; a number the field can't take, what it takes. */
@@ -718,14 +719,14 @@
     const text = $('limit').value;
     const n = limitOf(text);
     const note = $('limit-note');
-    note.textContent = n === null ? (text.trim() ? 'A whole number, 2 or more.' : '') : n > TESTED ? `Tested up to ${TESTED} players on this PC. Above that the game may stutter.` : '';
+    note.textContent = n === null ? 'A whole number, 2 or more, or empty for no limit.' : n === 0 ? 'No limit: newcomers wait only when the server is near its limit (at most 200).' : n > TESTED ? `Tested up to ${TESTED} players. Above that the game may stutter on weaker devices.` : '';
     note.classList.toggle('bad', n === null);
     note.hidden = !note.textContent;
   }
   function setLimit() {
     const n = limitOf($('limit').value);
     if (n === null || n === v?.max) return;
-    act({ op: 'limit', max: n }, `${n} players at once`);
+    act({ op: 'limit', max: n }, n ? `${n} players at once` : 'No limit: as many as the server carries');
   }
   function announce(text) {
     act({ op: 'announce', text, secs: Number($('announce-secs').value) }, `Announced: ${text}`);

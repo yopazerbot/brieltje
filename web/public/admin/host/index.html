@@ -46,9 +46,9 @@
         <input type="text" id="freeze-text" maxlength="120" placeholder="Why everyone stands still (optional)" />
         <button class="btn ghost" type="button" id="bring-all">Bring everyone to me</button>
         <button class="btn ghost" type="button" id="chat"></button>
-        <!-- How many may play at once: any whole number from 2 up (server/game.mjs: no ceiling). A line under it past what was tested (host.js limitField). -->
+        <!-- How many may play at once: empty for as many as the server carries (server/capacity.mjs), or any whole number from 2 up. A line under it past what was tested (host.js limitField). -->
         <div class="limit-box"><label class="limit"><span>Players at once</span>
-          <input type="number" id="limit" min="2" step="1" inputmode="numeric" aria-describedby="limit-note" /></label>
+          <input type="number" id="limit" min="0" step="1" placeholder="No limit" inputmode="numeric" aria-describedby="limit-note" /></label>
           <small class="limit-note" id="limit-note" hidden></small></div>
       </div>
       <form class="bar-row announce" id="announce-form">

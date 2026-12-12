@@ -1585,7 +1585,7 @@ function showOnline(): void {
   list.replaceChildren();
   document.getElementById('tog-online')!.classList.toggle('hidden', !me || here.size === 0);
   if (!me || here.size === 0) return;
-  const count = t('online.count', { n: here.size, max: rules.maxPlayers ?? 16 });
+  const count = rules.maxPlayers === 0 ? t('online.countOpen', { n: here.size }) : t('online.count', { n: here.size, max: rules.maxPlayers ?? 16 }); // 0: no number (server/capacity.mjs)
   const title = document.createElement('div');
   title.textContent = count;
   onlineBox.append(title);
@@ -1672,7 +1672,7 @@ function applyRules(next: Rules): void {
   parachuteBox.checked = next.parachute ?? true;
   heliBox.checked = next.heli ?? true;
   menu.setChildSafe(next.paintball ?? false); // child-friendly for everyone: Action plays as Paintball
-  if (document.activeElement !== maxSlider) maxSlider.value = String(next.maxPlayers ?? 32); // a number field now: not while the admin types
+  if (document.activeElement !== maxSlider) maxSlider.value = next.maxPlayers ? String(next.maxPlayers) : ''; // a number field now: not while the admin types; empty: no number
   avatars.showNames = next.names && !games.hideOthers;
 }
 /** Spawning with /name: alone always; together the admin always, the others when the admin allows it (off at first). */
@@ -1704,11 +1704,12 @@ ruleSwitch(travelBox, 'travel');
 ruleSwitch(paintballBox, 'paintball');
 ruleSwitch(parachuteBox, 'parachute');
 ruleSwitch(heliBox, 'heli');
-// How many may play: any whole number from 2 up (server/game.mjs, no ceiling; the server checks it again). Else back to the rule.
+// How many may play: any whole number from 2 up, or empty (0) for as many as the server carries (server/capacity.mjs; the
+// server checks it again). Else back to the rule.
 maxSlider.addEventListener('change', () => {
-  const n = Number(maxSlider.value);
-  if (Number.isSafeInteger(n) && n >= 2) net.send({ t: 'rules', maxPlayers: n });
-  else maxSlider.value = String(rules.maxPlayers ?? 32);
+  const n = Number(maxSlider.value.trim());
+  if (Number.isSafeInteger(n) && (n === 0 || n >= 2)) net.send({ t: 'rules', maxPlayers: n });
+  else maxSlider.value = rules.maxPlayers ? String(rules.maxPlayers) : '';
 });
 let wasTogether = false; // playing with the others until this account change
 let homeUser: string | null = null; // the account the homes' locks were last set for
@@ -3129,7 +3130,7 @@ net.onMessage = (m: ServerMsg) => {
         ['wear', () => vehicleWear.reset(w.vdmg)], // those damaged in a team match
         ['joined', () => {
           const [n, max] = [w.players.length, rules.maxPlayers ?? 16];
-          chat.system(() => t('chat.joinedAs', { name: w.you, n, max }));
+          chat.system(() => (max ? t('chat.joinedAs', { name: w.you, n, max }) : t('chat.joinedAsOpen', { name: w.you, n })));
           if (w.proto !== PROTO) chat.system(() => t('net.reload')); // the game was updated since this page loaded
         }],
       ]);
