@@ -66,7 +66,8 @@ export class Football {
    */
   kick(name, p, m, now, onFoot) {
     const e = this.get(m.b);
-    const s = p.state;    if (!e || !s || !p.alive || !onFoot || s.flying || s.chute) return false;
+    const s = p.state;
+    if (!e || !s || !p.alive || !onFoot || s.flying || s.chute) return false;
     if (now - (p.kickedAt ?? -Infinity) < KICK.every) return false;
     if (!inReach(e.ball, s.x, s.y, s.z, SLACK)) return false;
     const max = this.pace(p) >= KICK.run ? KICK.hard : KICK.soft;
