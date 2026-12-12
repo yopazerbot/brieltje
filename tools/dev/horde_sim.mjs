@@ -34,10 +34,16 @@
 //   tick     ms the horde's own step took on average (this computer; the server runs it 20 times a second per room)
 //
 //   cd web && node ../tools/dev/horde_sim.mjs [--places church,house,bungalow,sparrenhof,cafe] [--players 1,4,8,15]
-//        [--seeds 3] [--seed 1] [--max-wave 30] [--skill 1] [--horde <path to a zombies.mjs>] [--json <file>] [--waves]
+//        [--seeds 3] [--seed 1] [--max-wave 30] [--skill 1] [--power 1] [--heal] [--end 7200] [--horde <path to a zombies.mjs>] [--json <file>] [--waves]
 // --horde: another version of the shared simulation to compare (for example main's: git show main:web/shared/zombies.mjs
 //   > <scratch>/zombies_main.mjs); the grid is always this checkout's. --skill: the players' aim, 1 an average group.
 // --waves: the table per wave too (else per game, and waves 1, 3, 5 and 10).
+// --power: what each hit takes, times this (1: the plain rifle). --heal: who is up is back at full health after each wave.
+//   Together a rough stand-in for what real players gather in a long game (the stall's first-aid kits and armour,
+//   better guns, grenades, turrets, claymores, a laser rifle) and do (keep moving, aim at heads): with --power 3 --skill
+//   1.4 --heal two scripted players reached wave 22 (the median over four places) on the rules before the late waves
+//   got harder, near the 26 two real players reached.
+// --end: s of game time at most (7200).
 // --compare <before.json> <after.json> [--wave n]: two runs' --json side by side, before / after, per place and
 //   player count (over the whole game, or wave n), as a Markdown table; nothing is simulated.
 // Nothing leaves this computer; no server is started and nothing is written but --json.
@@ -75,6 +81,9 @@ const SEEDS = Number(opt('seeds', 3));
 const SEED0 = Number(opt('seed', 1));
 const MAX_WAVE = Number(opt('max-wave', 30));
 const SKILL = Number(opt('skill', 1));
+const POWER = Number(opt('power', 1));
+const HEAL = args.includes('--heal');
+const END = Number(opt('end', 7200));
 const JSON_OUT = opt('json', null);
 const PER_WAVE = args.includes('--waves');
 const web = new URL('../../web/', import.meta.url);
@@ -179,7 +188,7 @@ function run(place, n, seed) {
   let sampleAt = 0;
   const born = new Map(); // zombie id -> { t, seenAt, reachAt, still, stillAt }
   const arrivals = [];
-  const maxT = 7200;
+  const maxT = END;
   horde.start(0);
   let over = false;
   const newWave = (e) => {
@@ -233,6 +242,7 @@ function run(place, n, seed) {
       else if (e.type === 'cleared') {
         if (w) w.len = now - w.start;
         for (const p of players) if (!p.alive) Object.assign(p, { alive: true, hp: 100, x: p.sx, y: p.sy, z: p.sz, node: p.snode, target: null });
+        else if (HEAL) p.hp = 100;
       } else if (e.type === 'over') {
         over = true;
         if (w) w.len = now - w.start;
@@ -296,7 +306,7 @@ function run(place, n, seed) {
       const chance = Math.max(0.12, Math.min(0.6, 0.6 - 0.013 * d)) * SKILL;
       if (p.rng() < chance) {
         const head = p.rng() < 0.1 * SKILL;
-        horde.hit(z.id, head ? RIFLE.head : RIFLE.body, p.name, ms);
+        horde.hit(z.id, (head ? RIFLE.head : RIFLE.body) * POWER, p.name, ms);
       }
       p.mag--;
       p.burst = (p.burst ?? 0) + 1;
@@ -416,7 +426,7 @@ function row(list) {
 const results = [];
 const cols = ['alive', 'aliveMax', 'near', 'nearMax', 'view', 'viewP', 'sight', 'seen', 'walk', 'idle', 'len', 'downs', 'group', 'sides', 'spawnD', 'cells', 'spread', 'places', 'inSight', 'stuck', 'rehomed'];
 const print = (label, r) => console.log(label.padEnd(18) + cols.map((c) => String(r[c]).padStart(c.length > 6 ? c.length + 1 : 7)).join(''));
-console.log(`horde: ${hordePath ?? 'this checkout'}; seeds ${SEED0}..${SEED0 + SEEDS - 1}; skill ${SKILL}; up to wave ${MAX_WAVE}`);
+console.log(`horde: ${hordePath ?? 'this checkout'}; seeds ${SEED0}..${SEED0 + SEEDS - 1}; skill ${SKILL}; power ${POWER}${HEAL ? ', healed after each wave' : ''}; up to wave ${MAX_WAVE}`);
 for (const place of PLACES) {
   for (const n of COUNTS) {
     const runs = [];
@@ -440,5 +450,5 @@ for (const place of PLACES) {
     results.push({ place, players: n, reached, summary, perWave, tick: mean(runs.map((r) => r.tick)) });
   }
 }
-if (JSON_OUT) writeFileSync(JSON_OUT, JSON.stringify({ horde: hordePath, seeds: SEEDS, skill: SKILL, maxWave: MAX_WAVE, results }, null, 1));
+if (JSON_OUT) writeFileSync(JSON_OUT, JSON.stringify({ horde: hordePath, seeds: SEEDS, skill: SKILL, power: POWER, heal: HEAL, maxWave: MAX_WAVE, results }, null, 1));
 process.exit(0);
