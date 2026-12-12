@@ -83,7 +83,7 @@ test('the pilot jumps high up: after the grace it comes down, explodes where it 
   assert.deepEqual([kill?.killer, kill?.w], ['a crash', 'wreck'], 'nobody\'s kill');
   assert.equal(bo.score.deaths, 1);
   assert.ok(s.told.some((m) => m.t === 'blast' && m.w === 'wreck' && m.by === ''), 'the explosion where it landed');
-  assert.ok(near.hp < 100, `kim beside it hurt (${near.hp})`);
+  assert.equal(near.hp, 100, 'kim beside it unhurt: pia, under her canopy, is out of reach (a drop\'s protection), so is her crash');
   assert.equal(far.hp, 100);
   assert.equal(pia.alive, true, 'pia floats down, spared');
   assert.ok([...s.game.players.values()].every((p) => p.score.kills === 0), 'no player credited');
@@ -297,4 +297,33 @@ test('a credited crash kill in the round break does not start the round over aga
   s.ticks(CRASH.graceMs + 5000);
   assert.equal(bo.alive, false);
   assert.equal(s.game.roundOver.winner, 'zed', 'the break as it was');
+});
+
+test('the pilot who left makes themselves unhittable before it lands (holsters): the blast hurts nobody', () => {
+  const s = setup();
+  const [pia, bo] = s.aloft();
+  const kim = s.player('kim', { x: s.h.x + 2.5, y: s.floor, z: s.h.z });
+  s.at(400);
+  s.send('pia', pia, { t: 'heli', op: 'jump' }); // armed when she leaves: fair then
+  s.ticks(CRASH.graceMs + 300);
+  assert.equal(s.rec()?.st, STAGE.wreck, 'falling');
+  pia.state.armed = false; // Explore under her parachute
+  s.ticks(5000);
+  assert.ok(s.told.some((m) => m.t === 'blast' && m.by === ''), 'the explosion is shown');
+  assert.equal(kim.hp, 100, 'kim beside it unhurt');
+  assert.equal(bo.alive, false, 'bo, a fighter aboard, still dies in the crash');
+});
+
+test('the pilot killed aboard: the crash\'s blast hurts fighters near where it lands', () => {
+  const s = setup();
+  const [pia, bo] = s.aloft();
+  const near = s.player('kim', { x: s.h.x + 2.5, y: s.floor, z: s.h.z });
+  const far = s.player('lou', { x: s.h.x + 40, y: s.floor, z: s.h.z });
+  s.at(400);
+  s.game.npcDamage('pia', pia, pia.hp, s.now(), 'a strongman'); // down at the stick
+  assert.equal(s.h.seats[0], null);
+  s.ticks(CRASH.graceMs + 5000);
+  assert.equal(bo.alive, false);
+  assert.ok(near.hp < 100, `kim beside it hurt (${near.hp})`);
+  assert.equal(far.hp, 100);
 });

@@ -14,8 +14,8 @@
 // have counted (vehicleDamage.downed); otherwise nobody's ("a crash", as a strongman's death: no player credited). So a
 // pilot never profits from leaving their own machine, and one old bullet earns nothing an hour later.
 // Its blast: with a credited attacker, theirs with every rule of Game.blast. Without one it is the crash's own, and it
-// hurts only when the pilot who left could be hit as a player at that moment: someone who can't be hit (Explore, spawn
-// protection, the school grounds) can't bomb fighters by stepping out. Then it hurts by distance only players who fight,
+// hurts only when the pilot who left could be hit as a player at that moment and still can at the landing: someone who
+// can't be hit (Explore, spawn protection, the school grounds), then or by the time it lands, can't bomb fighters. Then it hurts by distance only players who fight,
 // with the rule of a rocket from that pilot (Game.mayBlast: homeGate.mayHurt, inside a home only those who may see in);
 // otherwise the explosion is only seen.
 //
@@ -91,8 +91,11 @@ export class HeliCrash {
       if (g.helis.of(n)) g.helis.release(n, now, true); // spared: on the floor beside it, unhurt
     }
     if (shooter?.state?.armed) return g.blast(by, at, 'wreck', new Set(), r.act);
+    // Fair when they left AND still now (TOCTOU): holstering, spawn protection or calm ground under the parachute
+    // between the jump and the landing makes the blast harmless, never a safe bomb. Gone or dead: as when they left.
     const pilot = r.left?.by ? g.players.get(r.left.by) : null;
-    this.blastFree(at, now, r.left?.fair ? pilot ?? true : null);
+    const fair = r.left?.fair && (!pilot || !pilot.alive || this.fair(pilot, now));
+    this.blastFree(at, now, fair ? pilot ?? true : null);
   }
 
   /**
