@@ -342,12 +342,18 @@ export function metricsServer(m = metrics) {
   return server;
 }
 
-/** Off unless METRICS_PORT is a port; then on METRICS_HOST (default 127.0.0.1). The listener, or null. */
-export function startMetrics(env = process.env, m = metrics) {
+/** Where the listener goes: METRICS_PORT when it is a port, on METRICS_HOST (default 127.0.0.1). Null: off. */
+export function metricsAddress(env = process.env) {
   const raw = env.METRICS_PORT;
   const port = Number(raw);
   if (!raw || !Number.isInteger(port) || port < 1 || port > 65535) return null;
-  const host = env.METRICS_HOST || '127.0.0.1';
+  return { port, host: env.METRICS_HOST || '127.0.0.1' };
+}
+
+/** Off unless METRICS_PORT is a port (metricsAddress, or `at` given); then listening there. The listener, or null. */
+export function startMetrics(env = process.env, m = metrics, at = metricsAddress(env)) {
+  if (!at) return null;
+  const { port, host } = at;
   m.start();
   const server = metricsServer(m);
   server.listen(port, host, () => console.log(JSON.stringify({ event: 'metrics_started', port, host })));

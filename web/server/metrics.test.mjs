@@ -6,11 +6,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { Agent, request } from 'node:http';
-import { createServer } from 'node:net';
 import { Game } from './game.mjs';
 import { Rooms } from './rooms.mjs';
 import { LinkQuality } from './linkQuality.mjs';
-import { CLOSES, CONTENT_TYPE, GC_KINDS, KINDS, MESSAGE_TYPES, Metrics, metricsServer, PHASES, PLACES, startMetrics, STATUS, VEHICLES } from './metrics.mjs';
+import { CLOSES, CONTENT_TYPE, GC_KINDS, KINDS, MESSAGE_TYPES, Metrics, metricsAddress, metricsServer, PHASES, PLACES, startMetrics, STATUS, VEHICLES } from './metrics.mjs';
 
 const BUCKETS = ['0.001', '0.002', '0.005', '0.01', '0.02', '0.03', '0.04', '0.05', '0.075', '0.1', '0.25', '+Inf'];
 /** Every label a sample may carry, and the values it may take. */
@@ -204,13 +203,6 @@ test('the text is built at most once per 250 ms', () => {
   assert.equal(m.builds, 5, 'one at 1000, 1250, 1500, 1750 ms');
 });
 
-const freePort = () => new Promise((resolve) => {
-  const s = createServer().listen(0, '127.0.0.1', () => {
-    const { port } = s.address();
-    s.close(() => resolve(port));
-  });
-});
-
 /** One HTTP request with a Host header of our choosing (fetch doesn't let one set it). */
 const ask = (port, { method = 'GET', path = '/metrics', host = `127.0.0.1:${port}`, agent } = {}) => new Promise((resolve, reject) => {
   const req = request({ host: '127.0.0.1', port, method, path, agent, headers: { Host: host, Origin: 'https://evil.example' } }, (res) => {
@@ -224,19 +216,26 @@ const ask = (port, { method = 'GET', path = '/metrics', host = `127.0.0.1:${port
 });
 
 test('the listener is off without METRICS_PORT, and with a value that is no port', () => {
-  for (const env of [{}, { METRICS_PORT: '' }, { METRICS_PORT: '0' }, { METRICS_PORT: 'abc' }, { METRICS_PORT: '70000' }, { METRICS_PORT: '9464.5' }]) {
+  for (const env of [{}, { METRICS_PORT: '' }, { METRICS_PORT: '0' }, { METRICS_PORT: 'abc' }, { METRICS_PORT: '70000' }, { METRICS_PORT: '9464.5' }, { METRICS_PORT: '-1' }]) {
+    assert.equal(metricsAddress(env), null, JSON.stringify(env));
     assert.equal(startMetrics(env, new Metrics()), null, JSON.stringify(env));
   }
 });
 
-test('the listener binds 127.0.0.1 by default, or where METRICS_HOST says', async () => {
+test('the listener\'s place: METRICS_PORT on 127.0.0.1 by default, or where METRICS_HOST says', () => {
+  assert.deepEqual(metricsAddress({ METRICS_PORT: '9464' }), { port: 9464, host: '127.0.0.1' });
+  assert.deepEqual(metricsAddress({ METRICS_PORT: '9464', METRICS_HOST: '0.0.0.0' }), { port: 9464, host: '0.0.0.0' });
+  assert.deepEqual(metricsAddress({ METRICS_PORT: '65535', METRICS_HOST: '' }), { port: 65535, host: '127.0.0.1' });
+});
+
+test('the listener binds the host it is given (a port of the machine\'s choosing here)', async () => {
   for (const env of [{}, { METRICS_HOST: '127.0.0.1' }]) {
-    const port = await freePort();
     const m = new Metrics();
-    const server = startMetrics({ ...env, METRICS_PORT: String(port) }, m);
+    const server = startMetrics({ ...env, METRICS_PORT: '9464' }, m, { ...metricsAddress({ ...env, METRICS_PORT: '9464' }), port: 0 });
     try {
       await new Promise((r) => server.once('listening', r));
-      assert.deepEqual([server.address().address, server.address().port], ['127.0.0.1', port]);
+      assert.equal(server.address().address, '127.0.0.1');
+      assert.ok(server.address().port > 0);
     } finally {
       m.stop();
       await new Promise((r) => server.close(r));
@@ -245,7 +244,8 @@ test('the listener binds 127.0.0.1 by default, or where METRICS_HOST says', asyn
 });
 
 test('the listener answers GET /metrics only: another path is 404, a POST is refused, a Host with a dot is refused, no CORS', async () => {
-  const m = new Metrics();
+  const t = 1000; // the test holds the clock: a slow machine can't make the flood below span a new build
+  const m = new Metrics({ now: () => t });
   const server = metricsServer(m);
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   const { port } = server.address();
@@ -261,15 +261,15 @@ test('the listener answers GET /metrics only: another path is 404, a POST is ref
     }
     for (const method of ['POST', 'PUT', 'DELETE', 'OPTIONS']) assert.equal((await ask(port, { method })).status, 405, method);
     for (const host of ['evil.example', `rebind.evil.example:${port}`, 'localhost.']) assert.equal((await ask(port, { host })).status, 403, host);
-    // A hundred scrapes at once, over eight kept-alive sockets (the listener takes 16 at most): one build of the text.
+    // A hundred scrapes at once, over eight kept-alive sockets (the listener takes 16 at most): no new build, the clock held.
     const agent = new Agent({ keepAlive: true, maxSockets: 8 });
     const before = m.builds;
     const t0 = performance.now();
     const all = await Promise.all(Array.from({ length: 100 }, () => ask(port, { agent })));
     agent.destroy();
     const ms = performance.now() - t0;
-    assert.ok(all.every((a) => a.status === 200 && a.body === all[0].body));
-    assert.ok(m.builds - before <= 1, `builds: ${m.builds - before} in ${ms.toFixed(0)} ms`);
+    assert.ok(all.every((a) => a.status === 200 && a.body === all[0].body), 'every scrape the same text');
+    assert.equal(m.builds - before, 0, `builds: ${m.builds - before} in ${ms.toFixed(0)} ms (the text built before, still fresh)`);
   } finally {
     await new Promise((r) => server.close(r));
   }
