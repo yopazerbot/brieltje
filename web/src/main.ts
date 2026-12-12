@@ -5372,7 +5372,7 @@ if (import.meta.env.DEV) {
       avatars,
       football,
       /** The drawing clock for the others (net/track.ts) and the connection, for the network checks. */
-      net: () => ({ delay: netClock.delay, late: netClock.late, age: netClock.age, rate: netClock.rate, rtt: net.rtt, ...net.counts }),
+      net: () => ({ delay: netClock.delay, late: netClock.late, age: netClock.age, rate: netClock.rate, rtt: net.rtt, ...net.counts, held: net.outbox.held !== null, dropped: net.outbox.dropped }),
       combat,
       world,
       edges,
