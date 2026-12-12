@@ -17,6 +17,7 @@ const password = process.env.ADMIN_PASSWORD;
 if (!password) throw new Error('ADMIN_PASSWORD is not set');
 const host = new URL(o.api).host;
 let failed = 0;
+let ending = false; // the check closes the connections itself at its end
 const ok = (name, pass, extra = '') => {
   console.log(`${pass ? 'ok  ' : 'FAIL'} ${name} ${extra}`);
   if (!pass) failed++;
@@ -37,7 +38,12 @@ const guest = async (name) => {
   const cookie = cookieOf(j.r);
   const log = [];
   const ws = new WebSocket(`ws://${host}/ws?v=2`, { headers: { Cookie: cookie, Origin: o.api } });
-  ws.on('message', (d) => log.push(JSON.parse(String(d))));
+  ws.on('message', (d) => {
+    const m = JSON.parse(String(d));
+    if (m.t === 'ping') ws.send(JSON.stringify({ t: 'pong', n: m.n })); // as a page does, or the server lets a silent one go (SILENT_MS)
+    log.push(m);
+  });
+  ws.on('close', (code) => ending || ok(`${name}'s connection stays open to the end`, false, `closed with ${code}`));
   await new Promise((res, rej) => (ws.on('open', res), ws.on('error', rej)));
   await sleep(600);
   const me = { name, cookie, ws, log, x: 4.5, y: -0.1, z: 19, yaw: 0, send: (m) => ws.send(JSON.stringify(m)) };
@@ -238,6 +244,7 @@ b.send({ t: 'bike', op: 'off' });
 a.send({ t: 'car', op: 'out' });
 await sleep(300);
 
+ending = true;
 for (const p of [a, b, c]) p.ws.close();
 await sleep(200);
 console.log(failed ? `${failed} FAILED` : 'all passed');
