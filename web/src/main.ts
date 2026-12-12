@@ -4056,9 +4056,10 @@ renderer.setAnimationLoop((now: number) => {
     if (!seat && feedback.due && !feedback.open && document.visibilityState === 'visible' && (askClock += dt) >= ASK_AFTER
       && combat.alive && !driving && !riding && !helis.aboard && !chat.typing && !trip && !things?.open) feedback.show();
     // Things to do, once per visit after the first spawn, at a calm moment: never in a seat of the split screen, over
-    // a game (Zombies alone too), a host's announcement or freeze, a hosted evening, a drop or another card.
+    // a game (Zombies alone too), a host's announcement, countdown or freeze, while wanted, a drop or another card. A hosted
+    // evening's free play is fine: the board is the player's own choice (Yoshi, 12 Dec 2026).
     if (thingsDue.step(dt, !seat && !watching && !controlsCard.open && !feedback.open && !homeCard.open && !games.active && !solo
-      && !hostNotice.frozen && !hostNotice.showing && !(games.view.kind === 'free' && games.view.calm === true) && !eveningTeam && combat.alive && player.chute === null
+      && !hostNotice.frozen && !hostNotice.showing && police.mark.level === 0 && combat.alive && player.chute === null
       && !driving && !riding && !helis.aboard && !chat.typing && !trip && document.visibilityState === 'visible')) void openThings(false);
     // Dead: the view sinks to the floor; you can look around but not move or shoot.
     const dead = !combat.alive;
