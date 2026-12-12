@@ -7,12 +7,13 @@
 //
 // Kept until the organiser deletes it (Yoshi, 12 Dec 2026: "Don't include the data retention stuff. The player names can
 // be kept as long as until I delete them."): no time-based forgetting, on an ordinary day as on a hosted evening. The
-// host's "New evening" (reset, host.mjs) is how: it clears the evening (those playing now keep their team and their place
-// on tonight's list) and the cleared evening is written at once. Taken back, each list holds at most NAMES names, the
+// host's "New evening" (reset, host.mjs) is how: it clears the evening (those playing now keep their team) and the cleared
+// evening is written at once. Taken back, each list holds at most NAMES names, the
 // newest: a bound against abuse, far above any real evening.
 //
-// What is kept: names, points, wins, games played, teams, the programme, tonight's awards, mutes, who was let in, the
-// door lock. No address, no session, nothing a page sent but its name. A freeze and a countdown are not kept: after a
+// What is kept: the scoreboard (the names of those who finished a game or a round of free play, their points, wins and
+// games played, the games' winners and awards), the teams, the mutes, the door lock and its own list, the programme. Not
+// who merely joined. No address, no session, nothing a page sent but its name. A freeze and a countdown are not kept: after a
 // restart nobody stands frozen and nothing starts by itself.
 
 import { EVENING_TEAMS } from './host.mjs';
@@ -28,7 +29,7 @@ const count = (v) => (Number.isFinite(v) && v >= 0 ? Math.floor(v) : 0);
 /** The part of the host's state an evening keeps (a plain object). */
 export function eveningOf(h) {
   return {
-    locked: h.locked, admitted: [...h.admitted], evening: [...h.evening], muted: [...h.muted], chatOff: h.chatOff,
+    locked: h.locked, admitted: [...h.admitted], muted: [...h.muted], chatOff: h.chatOff,
     teamCount: h.teamCount, teams: { ...h.teams }, programme: h.programme, nextIndex: h.nextIndex,
     scores: { ...h.scores }, teamPoints: h.teamPoints, history: h.history, awards: h.awards,
     starts: h.starts, marks: h.marks, markN: h.markN, hosted: h.hosted,
@@ -40,7 +41,6 @@ export function restore(h, e) {
   if (!e || typeof e !== 'object') return;
   h.locked = e.locked === true;
   h.admitted = h.locked ? new Set(names(e.admitted)) : new Set(); // the current lock's own list (host.mjs shut), only while locked
-  h.evening = new Set(names(e.evening));
   h.muted = new Set(names(e.muted));
   h.chatOff = e.chatOff === true;
   h.teamCount = [0, 2, 3, 4].includes(e.teamCount) ? e.teamCount : 0;

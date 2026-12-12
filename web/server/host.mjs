@@ -85,7 +85,6 @@ export class Host {
     // since. Emptied when the doors open and on a new evening. Never the evening's kept names: those stay until the
     // organiser deletes them, and a guest can take any free name, so an old name is no key to locked doors.
     this.admitted = new Set();
-    this.evening = new Set(); // everyone who played this evening (the scoreboard's and the teams' names); no key to the doors
     this.knocking = new Map(); // name -> { at, role }: tried to come in while locked
     this.frozen = null; // { text } while everyone is frozen
     this.muted = new Set();
@@ -133,9 +132,8 @@ export class Host {
     return true;
   }
 
-  /** Someone came in (game.mjs join): one of tonight's, on a team if there are teams, frozen if all are. */
+  /** Someone came in (game.mjs join): on a team if there are teams, frozen if all are. Their name is not noted otherwise. */
   joined(name, player) {
-    this.evening.add(name);
     this.knocking.delete(name);
     const fresh = this.teamCount && !(name in this.teams) && player.role !== 'admin';
     if (fresh) this.teams[name] = this.smallestTeam();
@@ -469,7 +467,6 @@ export class Host {
         return { ok: true };
       case 'kick':
         if (!known(name) || name === by) return { error: 'Pick another player', code: 'pickAnother' };
-        this.evening.delete(name);
         this.admitted.delete(name);
         (g.hub ? g.hub.kick(name, by, b.evening ? EVENING_KICK_MS : undefined) : g.kick(name, by, b.evening ? EVENING_KICK_MS : undefined)).catch((e) => console.error('kick failed', String(e)));
         return { ok: true };
@@ -552,13 +549,11 @@ export class Host {
         this.history = [];
         this.awards = [];
         this.hosted = false; // a new evening: calm again once the host starts a game (or while the programme has one to come)
-        // And everything tonight's names were kept for (Yoshi, 12 Dec 2026: "new evening" clears it all): who played, who
-        // was let in, the mutes, the door lock, the teams of everyone not here now (those here keep theirs: a game being
-        // played keeps its sides). The programme, the number of teams and the chat switch stay: the host's own settings.
-        // Tonight's list the same way: those here now keep their place. The lock's own list goes (the doors open below);
-        // a lock after the reset takes who plays then (shut).
+        // And everything tonight's names were kept for (Yoshi, 12 Dec 2026: "new evening" clears it all): who was let in,
+        // the mutes, the door lock, the teams of everyone not here now (those here keep theirs: a game being played keeps
+        // its sides). The programme, the number of teams and the chat switch stay: the host's own settings. The lock's own
+        // list goes (the doors open below); a lock after the reset takes who plays then (shut).
         for (const n of Object.keys(this.teams)) if (!this.where(n)) delete this.teams[n];
-        for (const n of this.evening) if (!this.where(n)) this.evening.delete(n);
         this.admitted = new Set(); // the doors open below: the lock's list goes with it
         // The muted told they may chat again, as on the host's own unmute.
         for (const n of this.muted) {

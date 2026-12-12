@@ -26,7 +26,6 @@ test('an evening comes back after a restart: scores, teams, programme, awards, m
   a.h.locked = true;
   a.h.admitted.add('ann'); // the lock's own list
   a.h.muted.add('kim');
-  a.h.evening.add('ann');
   a.h.teamCount = 2;
   a.h.teams.ann = 0;
   a.h.teams.bob = 1;
@@ -47,7 +46,6 @@ test('an evening comes back after a restart: scores, teams, programme, awards, m
   b.keeper.stop();
   assert.equal(b.h.locked, true);
   assert.deepEqual([...b.h.muted], ['kim']);
-  assert.ok(b.h.evening.has('ann'), "tonight's list");
   assert.equal(b.h.shut({ username: 'ann', role: 'player' }), false, "on the lock's own list: back in through the locked doors");
   assert.equal(b.h.teamCount, 2);
   assert.deepEqual({ ...b.h.teams }, { ann: 0, bob: 1 });
@@ -95,7 +93,6 @@ test("the host's reset clears the evening and writes the cleared one at once; no
   assert.equal(meta.has(EVENING_KEY), false, 'a fresh evening with nothing in it writes nothing');
   a.h.hosted = true;
   a.h.award(['ann'], ['ann']);
-  a.h.evening.add('ann');
   a.h.admitted.add('kim');
   a.h.muted.add('bob');
   a.h.locked = true;
@@ -112,10 +109,10 @@ test("the host's reset clears the evening and writes the cleared one at once; no
   assert.deepEqual(a.h.act('admin', { op: 'reset' }), { ok: true });
   await new Promise((r) => setImmediate(r));
   const saved = JSON.parse(meta.get(EVENING_KEY)).evening;
-  assert.deepEqual([Object.keys(saved.scores), saved.evening, saved.muted, saved.locked], [[], [], [], false], 'the cleared evening written at once, without waiting for the next look');
+  assert.deepEqual([Object.keys(saved.scores), saved.muted, saved.locked], [[], [], false], 'the cleared evening written at once, without waiting for the next look');
   const h = a.h;
-  assert.deepEqual([Object.keys(h.scores), h.history, h.awards, h.hosted, [...h.evening], [...h.admitted], [...h.muted], h.locked],
-    [[], [], [], false, [], [], [], false], 'everything of the evening cleared');
+  assert.deepEqual([Object.keys(h.scores), h.history, h.awards, h.hosted, [...h.admitted], [...h.muted], h.locked],
+    [[], [], [], false, [], [], false], 'everything of the evening cleared');
   assert.deepEqual(Object.keys(h.teams), [], 'the teams too: of everyone not here now');
   assert.equal(h.teamCount, 2, "the host's own settings stay: the number of teams");
   assert.equal(h.programme.length, 1, 'the programme');
@@ -128,34 +125,35 @@ test("the host's reset clears the evening and writes the cleared one at once; no
   assert.equal(b.h.locked, false);
 });
 
-test('an ordinary day is kept too: a name joining outside a hosted evening is written and taken back', async () => {
+test('joining alone stores no name; a game finished on an ordinary day puts its players on the scoreboard, kept and taken back', async () => {
   const meta = new Map();
   const t = 1_800_000_000_000;
   const a = server(meta, () => t);
   await a.keeper.load();
   a.keeper.stop();
-  a.h.evening.add('newcomer');
-  a.h.locked = true;
+  a.h.joined('newcomer', { role: 'guest' });
   a.keeper.check();
   await new Promise((r) => setImmediate(r));
-  assert.deepEqual(JSON.parse(meta.get(EVENING_KEY)).evening.evening, ['newcomer']);
+  assert.ok(!(meta.get(EVENING_KEY) ?? '').includes('newcomer'), 'a name that only joined is not in the store');
+  a.h.award(['player'], ['player']);
+  a.keeper.check();
+  await new Promise((r) => setImmediate(r));
+  assert.ok(JSON.parse(meta.get(EVENING_KEY)).evening.scores.player, 'the scoreboard is');
   const b = server(meta, () => t + 1000);
   await b.keeper.load();
   b.keeper.stop();
-  assert.equal(b.h.locked, true);
-  assert.ok(b.h.evening.has('newcomer'));
+  assert.ok('player' in b.h.scores);
 });
 
 test('taken back, each list keeps at most its newest 5000 names (a bound against abuse only)', async () => {
   const many = Array.from({ length: 6000 }, (_, i) => `p${i}`);
   const scores = Object.fromEntries(many.map((n) => [n, { points: 1, wins: 0, played: 1 }]));
-  const meta = new Map([[EVENING_KEY, JSON.stringify({ at: Date.now(), evening: { hosted: true, evening: many, muted: many, scores } })]]);
+  const meta = new Map([[EVENING_KEY, JSON.stringify({ at: Date.now(), evening: { hosted: true, muted: many, scores } })]]);
   const a = server(meta, () => Date.now());
   await a.keeper.load();
   a.keeper.stop();
-  assert.equal(a.h.evening.size, 5000);
-  assert.ok(a.h.evening.has('p5999') && !a.h.evening.has('p999'), 'the newest, not the oldest');
-  assert.ok(a.h.muted.has('p5999'));
+  assert.equal(a.h.muted.size, 5000);
+  assert.ok(a.h.muted.has('p5999') && !a.h.muted.has('p999'), 'the newest, not the oldest');
   assert.ok('p5999' in a.h.scores && !('p0' in a.h.scores));
 });
 

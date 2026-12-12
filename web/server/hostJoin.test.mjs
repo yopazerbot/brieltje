@@ -64,12 +64,10 @@ test('"New evening", then the doors locked: those playing now still come back in
   s.join('ann');
   s.join('kim');
   const h = s.game.host;
-  h.evening.add('gone'); // played earlier tonight, not here now
   h.admitted.add('kim');
   h.admitted.add('left'); // let in earlier, not here now
   h.muted.add('kim');
   h.act('admin', { op: 'reset' });
-  assert.ok(h.evening.has('ann') && !h.evening.has('gone'), "tonight's list keeps those here now only");
   assert.equal(h.admitted.size, 0, "the lock's own list goes with the reset");
   assert.equal(h.muted.size, 0);
   assert.ok(s.sent.get('kim').some((m) => m.code === 'youUnmuted'), 'kim told the chat is open again');
@@ -84,7 +82,6 @@ test("locked doors: only who played at the lock (or was let in since) comes in; 
   s.join('ann');
   const h = s.game.host;
   // Names kept from earlier evenings (kept until the organiser deletes them): no key to the doors.
-  h.evening.add('oldname');
   h.teams.oldname = 0;
   h.scores.oldname = { points: 3, wins: 1, played: 1 };
   h.act('admin', { op: 'lock', on: true });
