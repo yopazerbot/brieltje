@@ -1,90 +1,109 @@
 # Brieltje
 
-Smetlede and Briel in 3D: a walkable model of the village of Smetlede (Lede, Belgium) and the hamlet of Briel, from the church square and the school to Molenhoek, the fields and our own house. It runs in the browser: explore it alone, or with friends in multiplayer. It is a work in progress, and more of the village is added all the time.
+**Smetlede in 3D, in your browser.** Brieltje is a real Flemish village you can walk, drive, fly and play in. Smetlede lies in Lede, in East Flanders, Belgium. The church square, the school, the streets, the fields and the woods are all there, at real scale. Play alone, or bring your friends.
 
-**Play it at [brieltje.be](https://brieltje.be).** Fancy playing together in person, or having your own house in the game? [Let us know](https://brieltje.be/interested). Best on a laptop or desktop with a keyboard and mouse or a PS5 DualSense. Phones and tablets get touch controls. brieltje.be is open to visitors in Belgium only. To play from elsewhere, email yoshi@brieltje.be, or run it yourself (below).
+Brieltje takes its name from Briel, a street in Smetlede.
 
-![Smetlede, its church and school, rendered in Blender from the game](web/public/start/town-2560.webp)
+**[Play it at brieltje.be](https://brieltje.be)**
 
-For in-person play, [express interest](https://brieltje.be/interested/) or [check game night registration](https://brieltje.be/inschrijven/).
+![Smetlede from above at dusk: the church, the Christmas tree on the square and the street running out into the fields](docs/screenshots/village-aerial.webp)
 
-During play, open the menu’s Controls tab for a quick guide or to switch between a connected controller and the keyboard.
+## What you can do
 
-At a portal, use 1–8 on the number row or numpad to pick a destination.
+### Wander around
 
-The village square's paving follows the ground under it.
+Start on the church square, or at any of the portals, and go where you like. Smetlede is built from Flemish open data and our own Blender models: some 1,400 buildings on the real relief, with roads, hedges, ponds, fields and woods. More than 80 buildings are made by hand. Birds fly off when you come near, cows and sheep graze the meadows, villagers walk their dogs, and the church bells strike the hours.
 
-In team games, press V to mark your position for teammates for eight seconds; the shortcut is listed in Controls without a permanent HUD hint. Touch players tap **Come here**. Markers show their distance and direction. While holding an equipment action in Zombies, a green preview shows where it fits. The break between waves highlights rewards nearby and gives you time to reload and prepare.
-
-![The house, rendered in Blender from the game](web/public/start/house-2560.webp)
-
-The whole project was made with AI. Yoshi Parlevliet, a cybersecurity consultant rather than a game developer, directed development and used both [OpenAI Codex](https://openai.com/codex/) and [Claude Code](https://claude.com/claude-code) to build the game, the data tools and the Blender scripts. Every choice and the reason for it is in [DECISIONS.md](DECISIONS.md).
-
-What changed lately is in the [changelog](CHANGELOG.md).
-
-## What's in it
+The weather changes by itself: sun, cloud, rain, dusk, night and the odd day of snow. The sun stands as high as it does over Smetlede that day. The trees, the grass and the fields follow the calendar.
 
 | | |
 |---|---|
-| **Smetlede** | The village centre as our own Blender models: the Sint-Pharaïldis church, the café beside its tower, the primary school with the chip shop by it, and the houses round the church square. Molenhoek from the church square to its end at Oordegemkouter, on the street as it was rebuilt in 2026, and Kapellenhoek to past Briel: more than 180 houses of our own. At Molenhoek's end you can walk into the end house of the new terrace. The village also includes a custom brick dormer house, up Oud-Smetlede the café Sparrenhof at the edge of the wood, with its forecourt and terrace, and east of the village FC Smetlede's football ground. You start on the church square, or at another portal of your choice. |
-| **Briel** | The hamlet between the fields: the houses along Briel, the bungalow, and the farms and meadows round them. |
-| **Everything else** | Built from Flemish open data (GRB, the DHM laser scan, the orthophoto): some 1,400 buildings with their roofs, roads, fields, hedges, trees, poles and ponds, on the real relief. The roads, houses and alleys continue up to about 400 m farther east, along Oud-Smetlede through the wood to the Sparrenhof, and south to the homes on Oordegemkouter. Facades follow a Street View survey (used as a reference only). |
-| **Our house** | Real scale, seen from outside. Its inside opens only with a code. Spawn more with a name in the chat: /sofa, /tesla red, /clown (together when the admin allows it). |
-| **Life** | Birds that fly off when you come near, a robot mower doing its rounds, cows and sheep in the meadows, trees in the wind, cars on the roads, and church bells striking the hours. |
-| **Getting around** | Walk, sprint, fly, drive a Tesla (with a passenger) or ride a horse. Eight portals jump between our house, the bungalow, the church, the school, three places along Molenhoek and the Sparrenhof. `/location` in the chat, or the menu's Play tab, takes you to any portal or to 36 streets. You arrive by skydive, and `/parachute` jumps again. The map (M, the menu's first tab) gives directions along the roads. |
-| **Ways to play** | Explore (just walking around), Paintball (paint guns, for everyone) or Action (a pistol, then a rifle, a shotgun, a sniper rifle and grenades, against each other, giant strongmen and clowns; no shooting on the school grounds). |
-| **Together** | Up to 16 players, as a guest with just a name or with an account of your own. Chat, party games (hide and seek, tag, a treasure hunt, Zombies), and house against bungalow. Zombies rooms: a player with an account opens one, anyone joins, and the open world plays on. A board of the best Zombies runs (accounts only), a leaderboard, and a scoreboard to project at a meetup. |
-| **Anywhere** | Graphics presets with auto-detection, keyboard and mouse, controller, or touch. In English or Dutch (Nederlands), chosen on the start screen or in the settings. Key hints follow an AZERTY or QWERTY keyboard. |
+| ![The church square with its Christmas tree, a sleigh and a portal](docs/screenshots/church-square.webp) | ![A village street in the rain, rendered in Blender from the game](web/public/start/street-rain-1280.webp) |
+| The church square in December | A street in the rain (rendered in Blender) |
 
-## Private homes
+### Cars, bikes, a horse and a helicopter
 
-Three homes in the game are locked on the inside: our house, the bungalow and the end house at Molenhoek. You can walk round all of them. To go in, you type the home's access code at the door.
-
-- **The outside is public.** It is in this repository and in the game for everyone.
-- **The inside is not.** The game files hold only the outside. The inside is stored encrypted (X25519 and AES-256-GCM) in `web/private/*.enc`. Only the production server holds the key, as a Railway variable. This repository can't open those files.
-- **A code belongs to one home.** The admin makes it on the Homes tab and sees it once. The server keeps only a scrypt hash of it, plus counters of right and wrong tries, without names or IP addresses. A right code lets your session in for 8 hours. The admin can revoke a code or make a new one at any time.
-- **The server decides.** It sends a home's inside, its furniture, its door states and its broken panes only to players who typed the right code (and to the admin).
-- **New homes are private by default.** A neighbour who wants their home in the game gets the same lock. The inside is public only if the owner explicitly chooses that on the interest page. The owner can change the choice at any time through their own link.
-
-More in the [privacy policy](web/public/legal/privacy.html) and under "Private data" in [docs/DETAILS.md](docs/DETAILS.md).
-
-## Screenshots
+Get into a car and drive the village's roads. Bikes stand in racks at the portals. Ride a horse across the fields. Take a helicopter up from its pad, and jump out with a parachute over the roofs. You arrive in the game the same way, by skydive.
 
 | | |
 |---|---|
-| ![The front of the house from the lane](docs/screenshots/house.webp) | ![The back garden with the robot mower](docs/screenshots/garden.webp) |
-| The house from the lane | The back garden, with the robot mower doing its rounds |
-| ![The café beside the church tower](docs/screenshots/cafe.webp) | ![The church of Smetlede](docs/screenshots/church.webp) |
-| The café beside the church tower | The church of Smetlede from its square |
-| ![The school playground](docs/screenshots/school.webp) | ![Cows in a meadow](docs/screenshots/meadow.webp) |
-| The primary school's playground, with covered bike stands by the gate | Cows in the meadows round the house |
-| ![A portal in front of the church](docs/screenshots/portal.webp) | ![The map in the menu](docs/screenshots/map.webp) |
-| A portal on the church square | The map, the menu's first tab: Smetlede round the church |
-| ![Molenhoek with its houses and new cycle lanes](docs/screenshots/street.webp) | |
-| Molenhoek, rebuilt in 2026 | |
-| ![Touch controls on a phone](docs/screenshots/phone.webp) | |
-| On a phone, at a portal | |
+| ![A red car on Molenhoek](docs/screenshots/car.webp) | ![A yellow helicopter over the church square](docs/screenshots/helicopter.webp) |
+| Driving down Molenhoek | The helicopter over the square |
+| ![A parachute over the church square at dusk, rendered in Blender from the game](web/public/start/parachute-1280.webp) | ![Bikes and the church at night, rendered in Blender from the game](web/public/start/square-dusk-1280.webp) |
+| A parachute over the square (rendered in Blender) | Bikes on the square at night (rendered in Blender) |
 
-## Controls
+### Zombies
 
-| Action | DualSense | Keyboard and mouse |
-|---|---|---|
-| Move, look | Left stick, right stick | W A S D (Z Q S D on AZERTY), mouse |
-| Sprint, jump | L3, ✕ | Shift, Space |
-| Fly up / down | Hold ✕ / ○ | Hold Space / Ctrl |
-| Use (doors, cars, horses, portals) | △ | E |
-| Map (the menu's first tab) | Press the touchpad | M |
-| Shoot, aim (Action, Paintball) | R2, L2 | Left click, right click |
-| Throw a grenade; hold to place a claymore (Zombies) | R1 | G |
-| Reload; hold to plant a row of stakes (Zombies) | □ | R |
-| Set up a turret (Zombies) | Hold △ | Hold E |
-| Help a teammate up (Zombies) | Hold △ for 3 s | Hold E for 3 s |
-| Free fall: steer, dive | Left stick, hold ○ | W A S D (Z Q S D), hold Ctrl |
-| Open your parachute | ✕ | Space |
-| Drive: gas, brake, steer; handbrake | R2, L2, left stick; ✕ | W, S, A D; Space |
-| Menu | Options | Esc |
+Zombies come in waves, from every side. Each wave is a little bigger and tougher than the last, and there is no last wave. Pick your place: the church square, Molenhoek, the Sparrenhof café by the wood, and more. Pick up what the zombies drop, buy gear at the market stall between waves, and help a fallen teammate back up. Play it alone, or open a Zombies room for your friends.
 
-Every control is listed in the game's menu (Controls), and in [docs/DETAILS.md](docs/DETAILS.md).
+| | |
+|---|---|
+| ![Zombies coming across the church square, with the market stall behind](docs/screenshots/zombies-church-square.webp) | ![The five zombies side by side](docs/screenshots/zombies-lineup.webp) |
+| A wave on the church square | The five zombies, our own Blender models |
+
+### Something to find, something to beat
+
+Thirty garden gnomes hide across the map. Three timed routes start at a ring of light: one on foot, one by bike and one by car. Deep in the wood by the brook lives the Brook Spirit, a creature of mist with a lantern heart. Beat it alone or together.
+
+| | |
+|---|---|
+| ![A garden gnome in the wood by the Sparrenhof, with the tree huts behind](docs/screenshots/gnome.webp) | ![The Brook Spirit among the bare trees in the snow](docs/screenshots/brook-spirit.webp) |
+| A gnome by the Sparrenhof's tree huts | The Brook Spirit in its wood |
+
+### Play together
+
+Join as a guest with just a name, or make an account. Chat, and play the party games: hide and seek, tag and a treasure hunt. There are team games too: house against bungalow, Steal the flag, Attack and defend and a Zombies duel. Paintball keeps it child-friendly. In a fight, cars and helicopters take damage and can blow up.
+
+### Game nights
+
+Brieltje was made to be played in one room, together. A host runs the evening from a panel of their own. They can lock the doors, announce on every screen, set up the teams and set a programme of games with a countdown. The evening's scoreboard goes up on a projector. A whole evening can run on the host's own computer, over the local network. Want to come to one? [Sign up for a game night](https://brieltje.be/inschrijven/).
+
+### Split screen
+
+Two to four players can share one PC, each with a controller of their own. Open [brieltje.be/splitscreen](https://brieltje.be/splitscreen) and each player gets their own part of the screen.
+
+![Four players in split screen on the church square, one still skydiving in](docs/screenshots/split-screen.webp)
+
+### The seasons
+
+Smetlede follows the calendar. Leaves turn in October and fall in November. From Advent to Epiphany a Christmas tree stands on the church square, with a small Christmas market and lights along the eaves. Sint-Maarten and Sinterklaas visit in their own weeks. Snow, when it comes, settles on the roofs and the fields.
+
+| | |
+|---|---|
+| ![The church square under snow, with the Christmas tree and Santa's sleigh](docs/screenshots/december-snow.webp) | ![The church square at night, the tree and the eaves lit](docs/screenshots/christmas-night.webp) |
+| Snow on the church square | The Christmas tree at night |
+
+Some homes in the game are private. You can walk round them, but their insides stay closed.
+
+## Play it
+
+Go to **[brieltje.be](https://brieltje.be)**. It runs in the browser, with nothing to install. brieltje.be is open to visitors in Belgium only. To play from elsewhere, email yoshi@brieltje.be, or run it yourself (below).
+
+It plays best on a laptop or desktop. A graphics preset is picked for your device, from Low on a phone up to Ultra on a strong PC. The game speaks English and Dutch.
+
+| | Keyboard and mouse | Controller | Touch |
+|---|---|---|---|
+| Move, look | W A S D (Z Q S D on AZERTY), mouse | Left stick, right stick | Drag on the left, drag on the right |
+| Jump, sprint | Space, Shift | ✕ / A, L3 | On-screen buttons |
+| Use (doors, cars, bikes, portals) | E | △ / Y | On-screen button |
+| Shoot, aim | Left click, right click | R2, L2 | On-screen buttons |
+| Map | M | Touchpad / View | Tap the minimap |
+| Menu | Esc | Options / Menu | Menu button |
+
+Every control is listed in the game's menu, under Controls. Key hints follow your keyboard: AZERTY or QWERTY. PlayStation, Xbox and Nintendo-style controllers each get their own button names.
+
+## How it's made
+
+- **The game** is written in TypeScript with [Three.js](https://threejs.org) (WebGL) and built with [Vite](https://vite.dev).
+- **Multiplayer** runs on a small Node.js server over WebSockets. The server decides every hit, every pickup and every trip, so a page can't cheat. In Zombies it also runs the horde.
+- **The world** is built from Flemish open data: building outlines, a laser scan of the ground and aerial photos. Python and Blender scripts in [`tools/`](tools) turn it into the game's files.
+- **The models** are made in Blender: the hand-made houses, the church, the cars, the helicopter, the guns, the zombies and the Brook Spirit. Their light is baked in Blender's Cycles, with the whole village round them.
+- **The sounds and the music** are made in code, in the browser. There are no sound files to download.
+- **The graphics** scale from a phone to a gaming PC. Low keeps phones and tablets smooth. Medium, High and Ultra add grass, mist, sunbeams and longer shadows. Their extra code loads only when those presets ask for it.
+- **Hosting** is on [Railway](https://railway.com), with Cloudflare in front. Every push to `main` goes live on brieltje.be.
+- **Security** comes first: scrypt password hashes, `__Host-` cookies, same-origin checks and rate limits.
+
+The whole project was made with AI. Yoshi Parlevliet, a cybersecurity consultant rather than a game developer, directs it. The game, the data tools and the Blender scripts were built with [OpenAI Codex](https://openai.com/codex/) and [Claude Code](https://claude.com/claude-code). Every choice and the reason for it is in [DECISIONS.md](DECISIONS.md).
 
 ## Run it yourself
 
@@ -96,29 +115,15 @@ npm install
 npm run dev
 ```
 
-Open http://localhost:5173. That's solo play. For multiplayer, build and start the server with an admin password of your own:
+Open http://localhost:5173 to play alone. For multiplayer, hosting and rebuilding the world's data, see [docs/DETAILS.md](docs/DETAILS.md).
 
-```
-npm run build
-ADMIN_PASSWORD=choose-one npm start
-```
+## What's new
 
-It listens on http://localhost:8080. Without `DATABASE_URL` (Postgres) it keeps its players in `web/.data/`.
-
-Pick Together on the start screen: play as a guest with a name, or make an account. The **Admin** link logs you in with your admin password. The players' accounts are on http://localhost:8080/admin.
-
-## How it's made
-
-- **The game:** Three.js (WebGL) in TypeScript, built with Vite. A small Node server with WebSockets runs multiplayer, and the server checks every move, shot and trip. In Zombies it also runs the horde: a grid of the ground and the houses' floors, a distance field the zombies walk down, and every hit and swipe.
-- **The world's data:** Python and Blender scripts in [`tools/`](tools) turn the open data and our own measurements into `web/src/data/*.json` and `web/public/models/*.glb`. Private source files are not in this repository; what the game needs is already built.
-- **Performance:** on Low on a phone the graphics chip is the limit, so most things are instanced, animated in shaders and hidden beyond a draw distance. Medium, High and Ultra may ask for a strong PC and put the look first; their extra effects load only when those presets ask for them. On the development PC (RTX 5070) High and Ultra take about 4 ms of the graphics chip a frame at 1080p.
-- **Light and textures:** the building models of our own carry light baked in Blender's Cycles with the whole village round them, and wear (dirt, streaks, green). Textures are GPU-compressed (KTX2, Basis Universal), half size on phones.
-- **Security:** scrypt password hashes, `__Host-` cookies, same-origin checks, rate limits, and the server deciding every hit and trip. Cloudflare sits in front.
-- **More:** [docs/DETAILS.md](docs/DETAILS.md) (features in depth, hosting, rebuilding the data, the folders), [DECISIONS.md](DECISIONS.md) (every decision and why) and [PROGRESS.md](PROGRESS.md).
+See the [changelog](CHANGELOG.md).
 
 ## Contributing
 
-Contributions are welcome. Bug reports, fixes, performance work, accessibility, translations and new details of the villages all help. Open an issue first for anything big. Only Yoshi merges, after a review. `main` goes live on brieltje.be.
+Contributions are welcome. Bug reports, fixes, performance work, accessibility, translations and new details of the village all help. Open an issue first for anything big. Only Yoshi merges, after a review. `main` goes live on brieltje.be.
 
 Read [CONTRIBUTING.md](CONTRIBUTING.md) before you start. It has the setup, the checks and the rules on privacy, assets and security.
 
