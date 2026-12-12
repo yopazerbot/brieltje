@@ -212,7 +212,7 @@ import CAFE_DATA from '../shared/sparrenhof.json';
 import HUTS_DATA from '../shared/tree_huts.json';
 import { cafePrisms, makeCafe } from '../shared/sparrenhof.mjs';
 import { carName, doorName, isGuard, lang, onLang, placeName, plural, portalName, serverText, setLang, t, whoName } from './i18n';
-import { seat, tellHost } from './seat';
+import { seat, seatGfx, tellHost } from './seat';
 import { motionStrength } from './viewMotion';
 import { gather, pace, playBegins, StartWarm } from './startWarm';
 import { onWatch, watch } from './watch';
@@ -285,7 +285,7 @@ function loading(share: number, text?: () => string): void {
 /** The world itself fills the bar to here; getting everything else ready (src/startWarm.ts) the rest. */
 const WORLD_SHARE = 0.75;
 function getReady(share: number, text?: () => string): void {
-  menu.progress(WORLD_SHARE + (1 - WORLD_SHARE) * Math.min(1, share), text);
+  menu.progress(WORLD_SHARE + (1 - WORLD_SHARE) * Math.min(1, share), text, 'warm');
 }
 /** About when the start was clicked (this file is fetched then): a phone waits for the rest until a minute after it. */
 const clickedAt = performance.now();
@@ -5247,7 +5247,8 @@ async function autoDetect(): Promise<void> {
   ];
   const gl = renderer.getContext();
   loading(0.85, () => t('load.gfx'));
-  const result = await pickQuality(autoGuess(), (q) => {
+  // A later seat of the split screen starts on the preset the first one's test picked (src/seat.ts seatGfx).
+  const result = seatGfx ? { quality: seatGfx, ms: 0 } : await pickQuality(autoGuess(), (q) => {
     applyQuality(q);
     loading(Math.min(0.97, loadShare + 0.05));
     let total = 0;
@@ -5264,6 +5265,7 @@ async function autoDetect(): Promise<void> {
   player.place(keep.x, keep.z, keep.feet, keep.yaw, keep.pitch);
   player.update(0, still, camera);
   if (mode === 'auto') applyQuality(result.quality);
+  if (!seatGfx) tellHost('gfx', result.quality); // the split screen hands it to the seats after this one
   menu.setGraphics(mode, quality, gpu, Math.round(result.ms));
   composer.render(0); // the front of the house, then play
   loaded();

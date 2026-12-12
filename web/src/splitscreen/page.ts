@@ -15,21 +15,25 @@
  *    header: the server gives each seat a session cookie of its own (server/auth.mjs seatOf). Each
  *    card shows how its join went; a refusal (a name taken, the game full) shows on its card and is
  *    put right in step 3 without starting over.
- * Then the copies start one by one (each loads the whole world). A copy knows its seat from its frame
- * (src/seat.ts) and tells this page how it is doing by postMessage: only messages from our own
- * origin, and from one of our own frames, count. Every text goes in with textContent.
+ * Then the copies start one by one (each loads the whole world), the next once the one before plays: they share the
+ * page's one thread and the graphics chip, so two loading at once never really overlapped, and the first player plays
+ * sooner alone. A copy knows its seat from its
+ * frame (src/seat.ts) and tells this page how it is doing by postMessage: only messages from our own origin, and
+ * from one of our own frames, count. Until it plays, a loading card covers its part of the screen
+ * (src/splitscreen/loadCard.ts). Every text goes in with textContent.
  */
 import { btnOf, familyName, familyOf, type PadFamily } from '../controls/padFamily';
 import { applyStatic, listOf, onLang, serverText, setLang, t, type Lang } from '../i18n';
 import { SEAT_COLOURS } from '../seat';
+import { LoadCard } from './loadCard';
 import '../brand.css';
 import './page.css';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const SEATS = 4;
 const NAME_RE = /^[a-z0-9_-]{2,20}$/; // the server's own rule (server/auth.mjs); it checks again
-/** How long a copy may take to start before the next one starts anyway. */
-const NEXT_AFTER_MS = 15_000;
+/** A copy loading that says nothing for this long has stopped: its card says so (with a retry), and the next one starts. */
+const STALL_MS = 60_000;
 /** Each player's colour on the cards and on the tag in their view (the game gives its own colours to the figures). */
 const COLOURS = SEAT_COLOURS;
 
@@ -483,7 +487,10 @@ requestAnimationFrame(padLoop);
 // ---- The copies of the game
 let players: Seat[] = [];
 let frames: HTMLIFrameElement[] = [];
-let nextTimer = 0;
+let cards: LoadCard[] = [];
+const stalls: number[] = [];
+/** The graphics preset the first seat's test picked: the seats after it start on it (src/seat.ts seatGfx). */
+let gfx: 'low' | 'medium' | null = null;
 
 function play(): void {
   players = playing();
@@ -495,49 +502,118 @@ function play(): void {
   grid.hidden = false;
   $('tools').hidden = false;
   frames = [];
-  for (const s of players) {
+  gfx = null;
+  cards = players.map((s, i) => new LoadCard(s.n, players.length, s.name, COLOURS[s.n - 1], () => void retry(i)));
+  players.forEach((s, i) => {
     const cell = el('div', 'cell');
     const tag = el('span', 'tag', `${s.n} · ${s.name}`); // a name the server accepted, as text
     tag.style.setProperty('--c', COLOURS[s.n - 1]);
-    cell.append(tag);
+    cell.append(tag, cards[i].root);
     grid.append(cell);
-  }
+  });
   load(0);
 }
 
 /** Start copy `i`. Its seat goes on its frame before the frame loads (src/seat.ts reads it from there). */
 function load(i: number): void {
-  window.clearTimeout(nextTimer);
   const s = players[i];
-  if (!s) return;
+  if (!s || frames[i]) return;
   const frame = document.createElement('iframe');
   frame.dataset.seat = String(s.n);
   frame.dataset.pad = s.kbm ? 'kbm' : String(s.pad);
   frame.dataset.views = String(players.length);
+  if (gfx) frame.dataset.gfx = gfx;
   frame.allow = 'autoplay; gamepad; fullscreen';
   frame.title = t('split.player', { n: s.n });
   frame.src = '/';
   frames[i] = frame;
   $('grid').children[i].prepend(frame);
   if (s.kbm) frame.addEventListener('load', () => frame.focus());
-  nextTimer = window.setTimeout(() => load(i + 1), NEXT_AFTER_MS);
+  cards[i].set('connect', 0);
+  watch(i);
 }
 
-// What the copies say (src/seat.ts tellHost): only from our own origin and our own frames.
+/** The next copy that hasn't started, after copy `i` plays or gave up. */
+function loadNext(): void {
+  const i = players.findIndex((_, k) => !frames[k]);
+  if (i >= 0) load(i);
+}
+
+/** Copy `i` said something while loading: it gets STALL_MS again before it counts as stopped. */
+function watch(i: number): void {
+  window.clearTimeout(stalls[i]);
+  stalls[i] = window.setTimeout(() => {
+    cards[i]?.set('error', cards[i].pct, t('split.lc.slow'));
+    loadNext();
+  }, STALL_MS);
+}
+
+/** The card's "Try again": joined again if its session is gone, then its copy loads afresh. */
+async function retry(i: number): Promise<void> {
+  const s = players[i];
+  const card = cards[i];
+  if (!s || !card) return;
+  card.set('connect', 0);
+  try {
+    const me = await call(s.n, 'GET', '/api/me');
+    if (!(me.ok && me.data.username === s.name)) {
+      if (me.ok) await call(s.n, 'POST', '/api/logout', {});
+      const r = await call(s.n, 'POST', '/api/join', { name: s.name, age: true });
+      if (!r.ok) return card.set('error', 0, refusal(r));
+    }
+  } catch {
+    return card.set('error', 0, t('net.lost'));
+  }
+  if (cards[i] !== card) return; // stopped meanwhile
+  const tag = $('grid').children[i]?.querySelector<HTMLElement>('.tag');
+  if (tag) {
+    tag.textContent = `${s.n} · ${s.name}`;
+    tag.classList.remove('bad');
+  }
+  frames[i]?.remove();
+  frames[i] = undefined as unknown as HTMLIFrameElement;
+  load(i);
+}
+
+const PROGRESS = new Set(['world', 'warm']);
+const STATES = new Set(['ready', 'playing', 'alone', 'ended', 'failed', 'gfx', ...PROGRESS]);
+// What the copies say (src/seat.ts tellHost): only from our own origin and our own frames, and only these keys and
+// numbers. A message can only move that seat's card and start the next copy, nothing more.
 window.addEventListener('message', (e) => {
   if (e.origin !== location.origin) return;
-  const i = frames.findIndex((f) => f.contentWindow === e.source);
-  const m = e.data as { briel?: unknown; n?: unknown; state?: unknown };
-  if (i < 0 || m?.briel !== 'seat' || m.n !== players[i]?.n) return;
-  if ((m.state === 'playing' || m.state === 'alone') && !frames[i + 1]) load(i + 1); // the next one starts
+  const i = frames.findIndex((f) => f && f.contentWindow === e.source);
+  const m = e.data as { briel?: unknown; n?: unknown; state?: unknown; pct?: unknown; q?: unknown };
+  if (i < 0 || m?.briel !== 'seat' || m.n !== players[i]?.n || typeof m.state !== 'string' || !STATES.has(m.state)) return;
+  const card = cards[i];
+  const state = m.state;
+  if (PROGRESS.has(state)) {
+    if (typeof m.pct !== 'number' || !Number.isInteger(m.pct) || m.pct < 0 || m.pct > 100) return;
+    watch(i);
+    card.set(state === 'warm' ? 'almost' : 'build', m.pct);
+    return;
+  }
+  if (state === 'gfx') {
+    if (i === 0 && (m.q === 'low' || m.q === 'medium')) gfx = m.q;
+    return;
+  }
+  if (state === 'ready') {
+    watch(i);
+    if (card.state === 'connect') card.set('build', 0);
+    return;
+  }
+  window.clearTimeout(stalls[i]);
   const tag = $('grid').children[i]?.querySelector<HTMLElement>('.tag');
-  // Once it plays, the view shows its own tag top left (src/seat.ts), clear of its HUD: this one goes.
-  if (tag && m.state === 'playing') tag.hidden = true;
-  if (tag && m.state === 'ended') {
+  if (state === 'playing') {
+    card.set('ready');
+    if (tag) tag.hidden = true; // once it plays, the view shows its own tag top left (src/seat.ts), clear of its HUD
+  } else if (state === 'failed') card.set('error', 0, t('split.lc.failed'));
+  else if (state === 'alone' || (state === 'ended' && card.state !== 'ready')) card.set('error', 0, t('split.lc.noSession'));
+  else if (state === 'ended' && tag) {
     tag.textContent = t('split.ended', { name: players[i].name });
     tag.classList.add('bad');
     tag.hidden = false;
   }
+  loadNext(); // the next one starts once this one plays, or gave up
 });
 
 // ---- Full screen and stopping
@@ -558,9 +634,11 @@ $('stop').addEventListener('click', async () => {
   }
   stopArmed = 0;
   $('stop').textContent = t('split.stop');
-  window.clearTimeout(nextTimer);
+  for (const id of stalls) window.clearTimeout(id);
+  for (const c of cards) c.stop();
   $('grid').replaceChildren(); // the copies close their connections
   frames = [];
+  cards = [];
   $('grid').hidden = true;
   $('tools').hidden = true;
   for (const s of players) await call(s.n, 'POST', '/api/logout', {}).catch(() => null);
@@ -579,6 +657,7 @@ onLang(() => {
   showPadNav();
   if (joined.size) showAgain();
   render();
+  for (const c of cards) c.show();
 });
 applyStatic();
 document.title = t('split.title');

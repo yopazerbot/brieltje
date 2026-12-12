@@ -13,6 +13,7 @@ import { num, onLang, t } from '../i18n';
 import { layout, moveKeys, onKeys, setLayout, type Layout } from '../keys';
 import { controlGroups, key, type Action, type Control } from '../shortcuts';
 import { resetDefaults, showApplicable } from './settingsPage';
+import { tellHost } from '../seat';
 
 export type ControlMode = Control;
 /** Walking around, Action with paint guns (src/paintball.ts), or Action. */
@@ -414,13 +415,20 @@ export class Menu {
   }
 
   /** How far the world has loaded (0 to 1), and what it does now; only while it loads after the first start. */
-  progress(share: number, text?: () => string): void {
+  progress(share: number, text?: () => string, phase: 'world' | 'warm' = 'world'): void {
     if (this.world !== 'loading' || !this.chosen) return;
     if (text) this.loadText = text;
     this.chosen.style.setProperty('--load', String(share));
     this.chosen.dataset.pct = `${Math.round(share * 100)}%`;
     this.showProgress();
+    // In a seat of the split screen, its page's card shows it too (src/seat.ts): once per percent.
+    const pct = Math.round(share * 100);
+    if (pct !== this.toldPct) {
+      this.toldPct = pct;
+      tellHost(phase, pct);
+    }
   }
+  private toldPct = -1;
 
   private showProgress(): void {
     const line = this.chosen?.querySelector('.load-line');
@@ -430,6 +438,7 @@ export class Menu {
   /** The world's code didn't arrive (offline, or a new version replaced it): say so on the button. */
   loadFailed(): void {
     this.progress(0, () => t('load.failed'));
+    tellHost('failed');
     this.chosen?.classList.add('failed');
   }
 
