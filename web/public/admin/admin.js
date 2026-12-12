@@ -206,7 +206,14 @@
    * from the page when the dialog closes. Resolves with the value (or true), or null when cancelled.
    */
   let asking = null;
-  function ask({ title, text = [], ok = 'OK', danger = false, cancel = 'Cancel', input = null, word = '', secret = '' }) {
+  let showing = Promise.resolve(); // a secret on show: the next dialog waits for it, so a code is never closed unseen
+  async function ask(opts) {
+    await showing;
+    const shown = askNow(opts);
+    if (opts.secret) showing = shown.then(() => {}, () => {});
+    return shown;
+  }
+  function askNow({ title, text = [], ok = 'OK', danger = false, cancel = 'Cancel', input = null, word = '', secret = '' }) {
     const d = $('ask');
     if (asking) asking(null);
     $('ask-title').textContent = title;
@@ -263,6 +270,7 @@
     e.preventDefault();
     asking?.(null);
   });
+  $('ask').addEventListener('close', () => asking?.(null)); // however it closes, a secret leaves the page with it
   $('ask-copy').addEventListener('click', async () => {
     try {
       await navigator.clipboard.writeText($('ask-code').textContent);
@@ -319,7 +327,7 @@
     }
     $('login').hidden = true;
     $('app').hidden = false;
-    selectTab(tabFromHash() ?? (TABS.includes(saved.get('tab')) ? saved.get('tab') : 'overview'), 'replace');
+    openTab(tabFromHash() ?? (TABS.includes(saved.get('tab')) ? saved.get('tab') : 'overview'), 'replace'); // its list too (a link to #accounts)
     // Each part on its own, so one that fails doesn't keep the others from loading.
     try {
       stats = await r.json();
