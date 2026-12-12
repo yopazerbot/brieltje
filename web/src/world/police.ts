@@ -237,6 +237,7 @@ export class PolicePage {
     if (lv && now >= this.spawnAt && up < OFFICER.perLevel[lv] && this.officers.length < OFFICER.max && !target.hidden) {
       this.spawnAt = now + OFFICER.spawnMs;
       const spot = spawnSpot(me.x, me.z, env);
+      if (!spot) this.spawnAt = now + OFFICER.spawnRetryMs; // nowhere this time: a longer wait (each look costs path searches)
       if (spot) {
         this.add(spot.x, spot.z, me);
         if (!up) this.mark.siren();

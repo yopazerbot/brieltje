@@ -397,6 +397,43 @@ test('an officer that finds no way to its player searches again only every pathM
   assert.ok(asked > first, 'then once more');
 });
 
+test('the search for a place to come in: one a tick in the whole game, a few path searches, a longer wait after none', () => {
+  const s = setup();
+  const ann = s.join('ann');
+  const bob = s.join('bob');
+  s.place(ann);
+  s.place(bob, SQUARE.x + 4, SQUARE.z);
+  // Nowhere to come in: every place looked at is refused, and each look is counted.
+  const env = s.police.env.bind(s.police);
+  let looks = 0;
+  let searched = 0;
+  s.police.env = () => {
+    const e = env();
+    return { ...e, ok: (x, z) => (looks++, e.ok(x, z)), sees: () => false, free: (x, z) => (searched++, e.free(x, z)) };
+  };
+  s.police.crime('ann', ann, 'villager', 3, s.now());
+  s.police.crime('bob', bob, 'villager', 3, s.now());
+  s.at(1600); // both due
+  const before = looks;
+  s.police.tick(s.now());
+  assert.ok(looks - before <= 24, `one look this tick (${looks - before} places)`);
+  const due = [s.police.recOf(ann), s.police.recOf(bob)].map((r) => r.spawnAt - s.now()).sort((a, b) => a - b);
+  assert.ok(due[0] <= 0, 'the other waits for the next tick');
+  // The next tick: the other's look. A look that found a place or not: its wait.
+  s.tick();
+  for (const r of [s.police.recOf(ann), s.police.recOf(bob)]) {
+    assert.ok(r.spawnAt > s.now(), 'both looked');
+    if (![...s.police.officers.values()].some((o) => o.cop.target === r.name)) assert.ok(r.spawnAt - s.now() >= OFFICER.spawnRetryMs - 100, 'none found: a longer wait');
+  }
+  // A look makes at most spawnSearches path searches, each within its budget.
+  s.police.env = () => ({ ...env(), sees: () => false, ok: () => true, free: (x, z) => (searched++, Math.abs(x - SQUARE.x) > 3) }); // the player walled in: no way to them
+  searched = 0;
+  s.police.recOf(ann).spawnAt = 0;
+  s.police.recOf(bob).spawnAt = Infinity;
+  s.tick();
+  assert.ok(searched <= OFFICER.spawnSearches * 6000 * 9, `bounded (${searched} squares asked)`);
+});
+
 test('the school grounds: no misdeed counts there, no officer comes in, and one standing there is out of sight', () => {
   const s = setup();
   const ann = s.join('ann');

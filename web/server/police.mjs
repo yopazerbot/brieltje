@@ -304,6 +304,7 @@ export class Police {
     }
     // Each wanted player: seen or not, the quiet spell, officers to come.
     let count = this.officers.size;
+    let tried = false; // one look for a place to come in a tick, in the whole game (each costs path searches)
     for (const [key, r] of this.heat) {
       if (r.goneAt) continue;
       const p = g.players.get(r.name);
@@ -321,8 +322,11 @@ export class Police {
       if (!lv || !p.alive || !p.state || this.cuffs.has(r.name) || now < r.spawnAt) continue;
       if (mine.filter((o) => o.alive).length >= OFFICER.perLevel[lv] || count >= OFFICER.max) continue;
       if (noShoot(p.state.x, p.state.z) || g.gate?.insideOf(p)) continue; // nobody comes for them there; the quiet spell runs
+      if (tried) continue; // their turn next tick
+      tried = true;
       r.spawnAt = now + OFFICER.spawnMs;
       const at = spawnSpot(p.state.x, p.state.z, env, this.rand);
+      if (!at) r.spawnAt = now + OFFICER.spawnRetryMs; // nowhere this time: a longer wait
       if (!at || !this.add(r.name, at.x, at.z, now)) continue;
       count++;
       if (!mine.length) this.tell(r.name, p, r, false, true); // the first comes: a short siren on their page

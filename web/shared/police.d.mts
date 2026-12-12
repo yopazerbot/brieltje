@@ -18,6 +18,8 @@ export declare const OFFICER: {
   readonly perLevel: readonly number[];
   readonly max: number;
   readonly spawnMs: number;
+  readonly spawnRetryMs: number;
+  readonly spawnSearches: number;
   readonly spawnMin: number;
   readonly spawnMax: number;
   readonly walk: number;
@@ -108,7 +110,7 @@ export declare function findPath(
 ): { x: number; z: number }[] | null;
 export declare function spawnSpot(
   px: number, pz: number,
-  env: { ok(x: number, z: number): boolean; sees(ax: number, az: number, bx: number, bz: number): boolean; free(x: number, z: number): boolean; budget?: number; tries?: number },
+  env: { ok(x: number, z: number): boolean; sees(ax: number, az: number, bx: number, bz: number): boolean; free(x: number, z: number): boolean; budget?: number; tries?: number; searches?: number },
   rand?: () => number,
 ): { x: number; z: number } | null;
 export declare function newOfficer(x: number, y: number, z: number, target: string, now: number, at?: { x: number; z: number } | null): Officer;

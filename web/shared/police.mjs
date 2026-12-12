@@ -41,8 +41,11 @@ export const OFFICER = Object.freeze({
   /** Officers per wanted player at level 0 to 3, and the most in the whole game at once. */
   perLevel: Object.freeze([0, 1, 2, 3]),
   max: 6,
-  /** ms between two officers arriving for one player. */
+  /** ms between two officers arriving for one player, and before trying again when no place to come in was found. */
   spawnMs: 4000,
+  spawnRetryMs: 12_000,
+  /** The most path searches one look for a place to come in may make (each up to `budget` squares). */
+  spawnSearches: 4,
   /** m from the player an officer comes in: out of their sight when a place allows. */
   spawnMin: 26,
   spawnMax: 42,
@@ -244,15 +247,16 @@ export function findPath(free, ax, az, bx, bz, { margin = 20, budget = OFFICER.p
  * grounds, in no private home) between spawnMin and spawnMax m off with a way to the player; out of their sight
  * (`sees`) when one is found, else any. Null for none this time (asked again later).
  */
-export function spawnSpot(px, pz, { ok, sees, free, budget = 6000, tries = 24 }, rand = Math.random) {
+export function spawnSpot(px, pz, { ok, sees, free, budget = 6000, tries = 24, searches = OFFICER.spawnSearches }, rand = Math.random) {
   let fallback = null;
-  for (let k = 0; k < tries; k++) {
+  for (let k = 0; k < tries && searches > 0; k++) {
     const a = rand() * Math.PI * 2;
     const r = OFFICER.spawnMin + rand() * (OFFICER.spawnMax - OFFICER.spawnMin);
     const x = px + Math.sin(a) * r, z = pz + Math.cos(a) * r;
     if (!ok(x, z)) continue;
     const hidden = !sees(x, z, px, pz);
     if (!hidden && fallback) continue;
+    searches--;
     const path = findPath(free, x, z, px, pz, { budget });
     if (!path || Math.hypot(path.at(-1).x - px, path.at(-1).z - pz) > 6) continue;
     if (hidden) return { x, z };
