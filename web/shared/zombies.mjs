@@ -164,6 +164,29 @@ export const ZOMBIE = {
   /** m/s: a runner's pace (a player runs 3.5) */
   runSpeed: 3.0,
   runTop: 3.4,
+  /**
+   * The late waves get steadily harder (Yoshi, 12 Dec 2026: two players reached wave 26, "think about making zombies
+   * progressively harder"). Up to wave `lateFrom` nothing changes. Each wave past it (`late`, 1 for the wave after)
+   * adds, as the big co-op games ramp a long game (more of them and quicker, then tougher and more of the hard kinds):
+   * `lateSize` x late² to the 3 + 2n of the wave's size (waveSize), a share `lateHp` of health (zombieStats, the big
+   * ones too), `lateHit` to a swipe (at most `lateHitMax` on top of its 25), a share `lateRun` more runners (up to
+   * `lateRunMax` of the wave), `lateCap` to the most up at once (at most `lateCapMax` more; never past crowdMax), and
+   * pulses a share `lateGap` sooner than gapLeast (never under `lateGapLeast`). From wave `lateBigFrom` every other wave
+   * between the fifth ones brings one big one (bigOf). A swipe still winds up and lands from where it did: what kills
+   * late is the press of them, never one blow.
+   */
+  lateFrom: 10,
+  lateSize: 0.05,
+  lateHp: 0.04,
+  lateHit: 0.5,
+  lateHitMax: 10,
+  lateRun: 0.01,
+  lateRunMax: 0.45,
+  lateCap: 0.5,
+  lateCapMax: 6,
+  lateGap: 0.015,
+  lateGapLeast: 0.3,
+  lateBigFrom: 15,
   /** ms: out of every zombie's reach this long, a player is warned; this much longer, out of the wave */
   perchWarn: 2000,
   perchMs: 10000,
@@ -246,33 +269,47 @@ function crosses(ax, az, bx, bz, cx, cz, dx, dz) {
   return s(cx, cz, dx, dz, ax, az) * s(cx, cz, dx, dz, bx, bz) < 0 && s(ax, az, bx, bz, cx, cz) * s(ax, az, bx, bz, dx, dz) < 0;
 }
 
+/** How many waves wave `n` is past ZOMBIE.lateFrom (0 up to it, and for anything not a number): what the late waves' rules go by. */
+export function lateOf(n) {
+  return n > ZOMBIE.lateFrom ? n - ZOMBIE.lateFrom : 0;
+}
+
 /**
- * How many zombies wave `n` (1, 2 ...) brings with `players` who fight: 3 + 2n, times 1 for one
- * player, 2.2 for four, 3.8 for eight; past eight ZOMBIE.crowdWave more a player (7 for sixteen, 12.6 for thirty).
- * The big ones come on top (bigOf).
+ * How many zombies wave `n` (1, 2 ...) brings with `players` who fight: 3 + 2n (and ZOMBIE.lateSize x late² past
+ * lateFrom: 4 more in wave 19, 13 more in wave 26), times 1 for one player, 2.2 for four, 3.8 for eight; past eight
+ * ZOMBIE.crowdWave more a player (7 for sixteen, 12.6 for thirty). The big ones come on top (bigOf).
  */
 export function waveSize(n, players) {
   const p = Math.max(1, players);
-  return Math.round((3 + 2 * n) * (0.6 + 0.4 * Math.min(p, ZOMBIE.crowd) + ZOMBIE.crowdWave * Math.max(0, p - ZOMBIE.crowd)));
+  const late = lateOf(n);
+  return Math.round((3 + 2 * n + ZOMBIE.lateSize * late * late) * (0.6 + 0.4 * Math.min(p, ZOMBIE.crowd) + ZOMBIE.crowdWave * Math.max(0, p - ZOMBIE.crowd)));
 }
 
-/** Big zombies in wave `n`: one every fifth wave, two every tenth, at most three. */
+/** Big zombies in wave `n`: one every fifth wave, two every tenth, at most three; from ZOMBIE.lateBigFrom one in every other wave between (17, 19, 21 ...). */
 export function bigOf(n) {
-  return n % 5 === 0 ? Math.min(3, n / 5) : 0;
+  if (n % 5 === 0) return Math.min(3, n / 5);
+  return n >= ZOMBIE.lateBigFrom && n % 2 === 1 ? 1 : 0;
 }
 
-/** Runners among the `size` regular zombies of wave `n`: none before ZOMBIE.runFrom, then 12% growing 2% a wave to 30% (at least one). */
+/**
+ * Runners among the `size` regular zombies of wave `n`: none before ZOMBIE.runFrom, then 12% growing 2% a wave to 30%
+ * (at least one); past lateFrom lateRun more a wave, up to lateRunMax (45%, from wave 25).
+ */
 export function runnersOf(n, size) {
   if (n < ZOMBIE.runFrom || size < 1) return 0;
-  const share = Math.min(ZOMBIE.runMax, ZOMBIE.runShare + ZOMBIE.runGrow * (n - ZOMBIE.runFrom));
+  const share = Math.min(ZOMBIE.lateRunMax, ZOMBIE.runMax + ZOMBIE.lateRun * lateOf(n), ZOMBIE.runShare + ZOMBIE.runGrow * (n - ZOMBIE.runFrom));
   return Math.min(size, Math.max(1, Math.round(size * share)));
 }
 
-/** The most up at once: 11 alone, 20 for four, 30 for eight; past eight (ZOMBIE.crowd) crowdCap more a player, up to crowdMax. */
-export function aliveCap(players) {
+/**
+ * The most up at once: 11 alone, 20 for four, 30 for eight; past eight (ZOMBIE.crowd) crowdCap more a player, up to
+ * crowdMax. In wave `wave` past lateFrom lateCap more a wave (rounded down, at most lateCapMax), never past crowdMax.
+ */
+export function aliveCap(players, wave = 0) {
   const p = Math.max(1, players);
-  if (p <= ZOMBIE.crowd) return Math.min(ZOMBIE.maxAlive, 8 + 3 * p);
-  return Math.min(ZOMBIE.crowdMax, Math.round(aliveCap(ZOMBIE.crowd) + ZOMBIE.crowdCap * (p - ZOMBIE.crowd)));
+  const more = Math.min(ZOMBIE.lateCapMax, Math.floor(ZOMBIE.lateCap * lateOf(wave)));
+  if (p <= ZOMBIE.crowd) return Math.min(ZOMBIE.maxAlive, 8 + 3 * p) + more;
+  return Math.min(ZOMBIE.crowdMax, Math.round(aliveCap(ZOMBIE.crowd) + ZOMBIE.crowdCap * (p - ZOMBIE.crowd)) + more);
 }
 
 /** How many more than ZOMBIE.crowd players fight (0 up to it): what the big group's rules go by. */
@@ -286,13 +323,18 @@ function past(players) {
  * about 0.95, so the walk is never played much faster than it was made), its health and its swipe.
  * The big one is slower, eight times as tough and hits much harder. A runner sprints at 3.0 to 3.4
  * (you just outrun one in a straight line) with half the health. `jitter` (0..1) spreads their speeds.
+ * Past ZOMBIE.lateFrom each wave adds a share lateHp to everyone's health (1.4 times in wave 20, 1.64 in wave 26) and
+ * lateHit to a swipe, at most lateHitMax (the big one's pound too).
  */
 export function zombieStats(n, big, jitter = 0.5, runner = false) {
   const k = n - 1;
-  if (big) return { speed: Math.min(1.2, 0.6 + 0.03 * k), hp: 8 * (50 + 12 * k), damage: 30 };
-  const damage = Math.min(25, 10 + k);
-  if (runner) return { speed: Math.min(ZOMBIE.runTop, ZOMBIE.runSpeed + 0.02 * Math.max(0, n - ZOMBIE.runFrom) + 0.2 * jitter), hp: Math.round((50 + 12 * k) / 2), damage };
-  return { speed: Math.min(2.3, 0.65 + 0.06 * k) * (0.9 + 0.2 * jitter), hp: 50 + 12 * k, damage };
+  const late = lateOf(n);
+  const tough = 1 + ZOMBIE.lateHp * late;
+  const more = Math.min(ZOMBIE.lateHitMax, Math.round(ZOMBIE.lateHit * late));
+  if (big) return { speed: Math.min(1.2, 0.6 + 0.03 * k), hp: Math.round(8 * (50 + 12 * k) * tough), damage: 30 + more };
+  const damage = Math.min(25, 10 + k) + more;
+  if (runner) return { speed: Math.min(ZOMBIE.runTop, ZOMBIE.runSpeed + 0.02 * Math.max(0, n - ZOMBIE.runFrom) + 0.2 * jitter), hp: Math.round(((50 + 12 * k) / 2) * tough), damage };
+  return { speed: Math.min(2.3, 0.65 + 0.06 * k) * (0.9 + 0.2 * jitter), hp: Math.round((50 + 12 * k) * tough), damage };
 }
 
 /**
@@ -1473,7 +1515,7 @@ export class Horde {
     this.runners = runnersOf(this.wave, this.toSpawn);
     this.bigs = bigOf(this.wave);
     this.bigAt = Math.floor(this.toSpawn * ZOMBIE.bigAt); // the big ones come once a good part of the wave is out
-    this.cap = aliveCap(this.players);
+    this.cap = aliveCap(this.players, this.wave);
     this.nextSpawn = now + 400;
     this.sides.fill(0);
     for (const [k, c] of this.worn) if (c < 0.2) this.worn.delete(k); else this.worn.set(k, c / 2);
@@ -1490,7 +1532,9 @@ export class Horde {
   plan() {
     const crowd = past(this.players);
     const size = (ZOMBIE.pulse + ZOMBIE.pulsePer * this.players + ZOMBIE.crowdPulse * crowd) * (1 + ZOMBIE.pulseGrow * (this.wave - 1));
-    const quick = Math.max(ZOMBIE.gapLeast, (1 - ZOMBIE.gapShrink * (this.wave - 1)) / (1 + ZOMBIE.crowdGap * crowd));
+    // Past lateFrom the floor itself comes down, lateGap a wave, to lateGapLeast.
+    const least = Math.max(ZOMBIE.lateGapLeast, ZOMBIE.gapLeast - ZOMBIE.lateGap * lateOf(this.wave));
+    const quick = Math.max(least, (1 - ZOMBIE.gapShrink * (this.wave - 1)) / (1 + ZOMBIE.crowdGap * crowd));
     const [g0, g1] = ZOMBIE.pulseGap.map((g) => g * quick);
     const [k0, k1] = ZOMBIE.peak;
     const out = [];

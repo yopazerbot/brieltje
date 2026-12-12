@@ -76,6 +76,18 @@ export const ZOMBIE: {
   runMax: number;
   runSpeed: number;
   runTop: number;
+  lateFrom: number;
+  lateSize: number;
+  lateHp: number;
+  lateHit: number;
+  lateHitMax: number;
+  lateRun: number;
+  lateRunMax: number;
+  lateCap: number;
+  lateCapMax: number;
+  lateGap: number;
+  lateGapLeast: number;
+  lateBigFrom: number;
   perchWarn: number;
   perchMs: number;
   shoveMs: number;
@@ -84,7 +96,8 @@ export const ZOMBIE: {
 
 export function waveSize(n: number, players: number): number;
 export function bigOf(n: number): number;
-export function aliveCap(players: number): number;
+export function aliveCap(players: number, wave?: number): number;
+export function lateOf(n: number): number;
 export function runnersOf(n: number, size: number): number;
 export function zombieStats(n: number, big: boolean, jitter?: number, runner?: boolean): { speed: number; hp: number; damage: number };
 /** ms of the break after wave `n` is beaten (0: the first break before wave 1) */

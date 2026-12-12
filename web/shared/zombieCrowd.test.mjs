@@ -30,10 +30,11 @@ const horde = (n, wave, seed = 1) => {
   return h;
 };
 
-test('up to eight players the rules are as they were: the same wave sizes and the same most up at once', () => {
+test('up to eight players the rules are as they were: the same wave sizes and the same most up at once (up to the late waves)', () => {
   for (let p = 1; p <= 8; p++) {
     assert.equal(aliveCap(p), Math.min(30, 8 + 3 * p), `${p} players: the cap`);
-    for (let n = 1; n <= 30; n++) assert.equal(waveSize(n, p), Math.round((3 + 2 * n) * (0.6 + 0.4 * p)), `${p} players, wave ${n}`);
+    for (let n = 1; n <= ZOMBIE.lateFrom; n++) assert.equal(aliveCap(p, n), aliveCap(p), `${p} players, wave ${n}: the cap`);
+    for (let n = 1; n <= ZOMBIE.lateFrom; n++) assert.equal(waveSize(n, p), Math.round((3 + 2 * n) * (0.6 + 0.4 * p)), `${p} players, wave ${n}`);
   }
   assert.equal(ZOMBIE.crowd, 8);
 });
@@ -60,7 +61,8 @@ test('past eight the pulses grow with the players and follow one another sooner,
   const gaps = (h) => h.pulses.map((p) => p.gap);
   const quick = (1 - ZOMBIE.gapShrink * 2) / (1 + ZOMBIE.crowdGap * 22);
   for (const g of gaps(h30)) assert.ok(g >= ZOMBIE.pulseGap[0] * Math.max(ZOMBIE.gapLeast, quick) - 1e-9 && g <= ZOMBIE.pulseGap[1] * Math.max(ZOMBIE.gapLeast, quick) + 1e-9);
-  for (const g of gaps(horde(30, 20))) assert.ok(g >= ZOMBIE.pulseGap[0] * ZOMBIE.gapLeast - 1e-9, 'never under gapLeast of it');
+  for (const g of gaps(horde(30, 10))) assert.ok(g >= ZOMBIE.pulseGap[0] * ZOMBIE.gapLeast - 1e-9, 'never under gapLeast of it');
+  for (const g of gaps(horde(30, 40))) assert.ok(g >= ZOMBIE.pulseGap[0] * ZOMBIE.lateGapLeast - 1e-9, 'in the late waves never under lateGapLeast of it');
   assert.ok(horde(15, 10).pulses.every((p) => p.ways >= 1 && p.ways <= 3), 'from one to three sides');
 });
 

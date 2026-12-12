@@ -55,7 +55,7 @@ test('a wave is planned as pulses: every zombie of it once, the big ones in one 
       if (bi > 0) assert.equal(h.pulses[bi - 1].rest, true, 'a rest before them');
       assert.equal(h.pulses[bi].ways, Math.min(3, bigOf(wave)), 'a side each');
     } else assert.equal(bi, -1);
-    for (const p of h.pulses) assert.ok(p.ways >= 1 && p.ways <= 3 && p.gap >= ZOMBIE.pulseGap[0] * ZOMBIE.gapLeast && p.gap <= ZOMBIE.pulseGap[1]);
+    for (const p of h.pulses) assert.ok(p.ways >= 1 && p.ways <= 3 && p.gap >= ZOMBIE.pulseGap[0] * (wave > ZOMBIE.lateFrom ? ZOMBIE.lateGapLeast : ZOMBIE.gapLeast) - 1e-9 && p.gap <= ZOMBIE.pulseGap[1]);
     assert.ok(h.pulses.some((p) => p.rest), 'a rest in every wave');
   }
 });

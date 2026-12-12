@@ -23,7 +23,7 @@ test('switching up, down or to the same wave immediately replaces the horde with
     assert.equal(h.zombies.size,0);assert.equal(h.nextId,42);assert.equal(h.beaten.admin,7);
     assert.equal(h.left,waveSize(wave,4)+bigOf(wave));
     assert.equal(h.runners,runnersOf(wave,waveSize(wave,4)));
-    assert.equal(h.cap,aliveCap(4));assert.ok(h.cap<=ZOMBIE.maxAlive);
+    assert.equal(h.cap,aliveCap(4,wave));assert.ok(h.cap<=ZOMBIE.maxAlive+ZOMBIE.lateCapMax);
     assert.deepEqual(Object.keys(h.perch),[]);assert.deepEqual(Object.keys(h.warned),[]);
     assert.deepEqual(events[0],{type:'gone',ids:[41]});
     assert.equal(events[1].type,'wave');assert.equal(events[1].wave,wave);
