@@ -12,7 +12,10 @@
 // Game night: the night's place, date and time, and its registrations (server/gamenight.mjs).
 // Feedback: players' stars and comments (server/feedback.mjs) with their name, address and time.
 // Logins: the login log. Online now.
-// Above the tabs: the game night control panel, links to every page of the night (drawNight).
+// Control panel (#night): links to every page of the night (drawNight). Accounts, Homes, Security: the players'
+// accounts, the code-locked homes, two-step login and the admin sessions.
+// The console's frame: a sidebar of sections in groups (a drawer on a phone), status cards on the overview, a toast
+// for every result (toast) and a dialog that names what a destructive action does before it is done (ask).
 // Everything a visitor typed or a server log holds is shown with textContent, never as HTML.
 (() => {
   const $ = (id) => document.getElementById(id);
@@ -35,7 +38,20 @@
     login_admin_limited: ['Admin login paused', 'bad', 'failed'], login_blocked_kicked: ['Removed player tried again', 'bad', 'failed'], lockouts_lifted: ['Lockouts lifted', '', 'admin'],
     solo_start: ['Started alone (name as typed)', '', 'solo'], kick: ['Player removed', '', 'admin'], pin_changed: ['PIN changed', '', 'admin'], rules: ['House rules changed', '', 'admin'], round_won: ['Round won', '', ''],
   };
-  const TABS = ['overview', 'signups', 'gamenight', 'feedback', 'homes', 'accounts', 'security', 'logins', 'online'];
+  const TABS = ['overview', 'online', 'night', 'gamenight', 'accounts', 'signups', 'feedback', 'homes', 'security', 'logins'];
+  // Each section's page title and the line under it.
+  const PAGES = {
+    overview: ['Overview', 'How much the game is played, and what is on now.'],
+    online: ['Online now', 'Who is playing right now, and the open Zombies rooms.'],
+    night: ['Game night control panel', 'Every page for the evening, in the order of the night.'],
+    gamenight: ['Registrations', 'Who signed up for the game night, and the mails they get.'],
+    accounts: ['Accounts', "The players' own accounts."],
+    signups: ['Interest sign-ups', 'People who want to play together or want their house in the game.'],
+    feedback: ['Feedback', 'Stars and comments from players.'],
+    homes: ['Homes', 'The code-locked homes and the accounts that keep access.'],
+    security: ['Security', 'Two-step login and the admin sessions.'],
+    logins: ['Login log', 'Logins, joins, failed attempts and admin actions of the last 90 days.'],
+  };
   const PERIODS = { today: 'Today', yesterday: 'Yesterday', d7: 'Last 7 days', d30: 'Last 30 days' };
   // The hour chart's measures: the button, and a number of them in a tooltip.
   const METRICS = {
@@ -117,22 +133,192 @@
     };
   };
 
+  // ---- the console's parts: times as "3 min ago" with the exact time on hover, toasts, the asking dialog, busy buttons
+  /** A Belgian wall-clock time from the server ('YYYY-MM-DD HH:MM:SS', server/auth.mjs beTime) as a moment. */
+  const beOffset = (ms) => {
+    const z = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Brussels', timeZoneName: 'shortOffset' }).formatToParts(new Date(ms)).find((p) => p.type === 'timeZoneName')?.value ?? '';
+    const m = /GMT([+-])(\d{1,2})(?::(\d{2}))?/.exec(z);
+    return m ? (m[1] === '-' ? -1 : 1) * (Number(m[2]) * 60 + Number(m[3] || 0)) : 0;
+  };
+  const beEpoch = (s) => {
+    const guess = Date.parse(`${String(s).replace(' ', 'T')}Z`);
+    return Number.isFinite(guess) ? guess - beOffset(guess) * 60_000 : NaN;
+  };
+  const exact = (ms) => new Date(ms).toLocaleString('en-GB', { timeZone: 'Europe/Brussels', weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+  const beToday = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Brussels' });
+  function ago(ms) {
+    const s = Math.round((Date.now() - ms) / 1000);
+    if (s < 45) return 'just now';
+    if (s < 3600) return `${Math.max(1, Math.round(s / 60))} min ago`;
+    if (s < 86400) return `${Math.round(s / 3600)} h ago`;
+    const d = Math.round(s / 86400);
+    if (d === 1) return 'yesterday';
+    if (d < 7) return `${d} days ago`;
+    return new Date(ms).toLocaleDateString('en-GB', { timeZone: 'Europe/Brussels', day: 'numeric', month: 'short', ...(new Date(ms).getFullYear() === new Date().getFullYear() ? {} : { year: 'numeric' }) });
+  }
+  /** A <time> that says how long ago, with the exact time on hover; kept current by the minute (below). */
+  function timeEl(ms) {
+    if (!Number.isFinite(ms)) return el('span', 'muted', '–');
+    const t = el('time', '', ago(ms));
+    t.dateTime = new Date(ms).toISOString();
+    t.title = exact(ms);
+    t.dataset.at = String(ms);
+    return t;
+  }
+  /** A table cell with a time: `ms` the moment, `sort` what it sorts by. */
+  const timeTd = (ms, sort) => {
+    const td = el('td', 'when');
+    td.append(timeEl(ms));
+    td.dataset.sort = String(sort ?? ms);
+    return td;
+  };
+  /** A day ('YYYY-MM-DD'): today, yesterday, so many days ago, or the date; the full date on hover. */
+  function dayEl(d) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(d || ''))) return el('span', 'muted', '–');
+    const n = Math.round((cal(beToday()) - cal(d)) / 86400_000);
+    const text = n === 0 ? 'today' : n === 1 ? 'yesterday' : n > 1 && n < 7 ? `${n} days ago` : dayFmt(d, { day: 'numeric', month: 'short', year: 'numeric' });
+    const t = el('time', '', text);
+    t.dateTime = d;
+    t.title = dayFmt(d, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+    return t;
+  }
+  setInterval(() => {
+    for (const t of document.querySelectorAll('time[data-at]')) t.textContent = ago(Number(t.dataset.at));
+  }, 60_000);
+
+  /** A short note of what happened, bottom right; `tone` 'good' (default), 'bad' or 'info'. Text only. */
+  function toast(text, tone = 'good') {
+    const t = el('div', `toast ${tone}`, text);
+    $('toasts').append(t);
+    const gone = () => {
+      t.classList.add('out');
+      setTimeout(() => t.remove(), 250);
+    };
+    setTimeout(gone, tone === 'bad' ? 7000 : 4200);
+    t.addEventListener('click', gone);
+    while ($('toasts').children.length > 4) $('toasts').firstElementChild.remove();
+  }
+
+  /**
+   * Asks before an action, in a dialog: `title`, `text` (lines), the `ok` button named after the action, red when
+   * `danger`. `input` ({ label, type, value, placeholder, check(v) → an error or '' }) asks for a value; `word` asks to
+   * type it to confirm; `secret` shows something once with a copy button (a new password, a home's code) and is gone
+   * from the page when the dialog closes. Resolves with the value (or true), or null when cancelled.
+   */
+  let asking = null;
+  function ask({ title, text = [], ok = 'OK', danger = false, cancel = 'Cancel', input = null, word = '', secret = '' }) {
+    const d = $('ask');
+    if (asking) asking(null);
+    $('ask-title').textContent = title;
+    $('ask-body').replaceChildren(...[].concat(text).filter(Boolean).map((line) => el('p', '', line)));
+    const field = input || (word ? { label: `Type ${word} to confirm`, check: (v) => (v.trim() === word ? '' : `Type ${word} exactly.`) } : null);
+    $('ask-field').hidden = !field;
+    $('ask-err').hidden = true;
+    const box = $('ask-input');
+    box.removeAttribute('aria-invalid');
+    if (field) {
+      $('ask-label').textContent = field.label;
+      box.type = field.type || 'text';
+      box.value = field.value ?? '';
+      box.placeholder = field.placeholder ?? '';
+    }
+    $('ask-secret').hidden = !secret;
+    $('ask-code').textContent = secret;
+    $('ask-ok').textContent = ok;
+    $('ask-ok').className = `btn${danger ? ' danger solid' : ''}`;
+    $('ask-cancel').hidden = cancel === null;
+    $('ask-cancel').textContent = cancel ?? '';
+    return new Promise((resolve) => {
+      const done = (v) => {
+        asking = null;
+        $('ask-form').onsubmit = null;
+        if (d.open) d.close();
+        $('ask-code').textContent = ''; // a secret stays only while the dialog shows
+        box.value = '';
+        resolve(v);
+      };
+      asking = done;
+      $('ask-form').onsubmit = (e) => {
+        e.preventDefault();
+        if (field) {
+          const err = field.check?.(box.value) || '';
+          $('ask-err').textContent = err;
+          $('ask-err').hidden = !err;
+          if (err) {
+            box.setAttribute('aria-invalid', 'true');
+            box.focus();
+            return;
+          }
+          return done(box.value);
+        }
+        done(true);
+      };
+      d.showModal();
+      if (field) box.focus();
+      else if (secret || !danger) $('ask-ok').focus();
+    });
+  }
+  $('ask-cancel').addEventListener('click', () => asking?.(null));
+  $('ask').addEventListener('cancel', (e) => {
+    e.preventDefault();
+    asking?.(null);
+  });
+  $('ask-copy').addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText($('ask-code').textContent);
+      toast('Copied.');
+    } catch {
+      toast('Select it and copy it by hand.', 'info');
+    }
+  });
+
+  /** Runs `fn` with `btn` showing that it works (disabled, a spinner) until it is done. */
+  async function busy(btn, fn) {
+    if (btn?.getAttribute('aria-busy') === 'true') return undefined;
+    btn?.setAttribute('aria-busy', 'true');
+    if (btn) btn.disabled = true;
+    try {
+      return await fn();
+    } finally {
+      btn?.removeAttribute('aria-busy');
+      if (btn) btn.disabled = false;
+    }
+  }
+  /** A request with its answer: { ok, status, d }. Never throws; a session that ended goes back to the login. */
+  async function call(url, data, method = 'POST') {
+    const r = await post(url, data, method).catch(() => null);
+    const d = r ? await r.json().catch(() => ({})) : {};
+    if (r && (r.status === 401 || r.status === 403)) {
+      toast('Your session ended. Log in again.', 'bad');
+      start();
+    } else if (!r) toast('No connection to the server. Try again.', 'bad');
+    return { ok: !!r?.ok, status: r?.status ?? 0, d };
+  }
+  /** Copies `list` (addresses) for Bcc, and says so. */
+  async function copyList(list, none) {
+    if (!list.length) return toast(none, 'info');
+    try {
+      await navigator.clipboard.writeText(list.join(', '));
+      toast(`${list.length} address${list.length === 1 ? '' : 'es'} copied. Paste them in Bcc.`);
+    } catch {
+      toast("Copying isn't allowed here. Select the addresses in the table instead.", 'bad');
+    }
+  }
+
   // ---- logging in, and the tabs
   async function start() {
     const r = await fetch('/api/admin/stats').catch(() => null);
     document.body.classList.toggle('signed-out', !r?.ok);
     if (!r || r.status === 401 || r.status === 403) {
+      live?.close();
+      live = null;
       $('login').hidden = false;
       $('app').hidden = true;
-      $('night').hidden = true;
-      $('logout').hidden = true;
       $('pass').focus();
       return;
     }
     $('login').hidden = true;
     $('app').hidden = false;
-    $('night').hidden = false;
-    $('logout').hidden = false;
     selectTab(tabFromHash() ?? (TABS.includes(saved.get('tab')) ? saved.get('tab') : 'overview'), 'replace');
     // Each part on its own, so one that fails doesn't keep the others from loading.
     try {
@@ -156,13 +342,16 @@
     live?.close();
     live = new EventSource('/api/admin/live');
     const dot = $('live');
-    live.addEventListener('open', () => {
-      dot.classList.add('on');
-      dot.title = 'Live';
-    });
+    const liveState = (on) => {
+      dot.classList.toggle('on', on);
+      $('live-dot').classList.toggle('on', on);
+      $('live-text').textContent = on ? 'Live' : 'Reconnecting…';
+      dot.title = on ? 'The numbers update by themselves' : 'The live connection dropped. Reconnecting…';
+      $('live-dot').title = dot.title;
+    };
+    live.addEventListener('open', () => liveState(true));
     live.addEventListener('error', () => {
-      dot.classList.remove('on');
-      dot.title = 'Reconnecting…';
+      liveState(false);
       if (live.readyState === EventSource.CLOSED) setTimeout(start, 3000); // refused: logged out elsewhere?
     });
     live.addEventListener('today', (e) => {
@@ -199,38 +388,53 @@
   }
 
   const nav = $('tabs');
-  const bar = $('topbar');
-  const tabButtons = [...nav.querySelectorAll('[role="tab"]')];
+  const tabButtons = [...nav.querySelectorAll('[data-tab]')];
   function tabFromHash() {
     const h = location.hash.slice(1);
     return TABS.includes(h) ? h : null;
   }
-  /** Shows a tab. `how`: 'push' (a click: a new history entry), 'replace' (the start) or 'none' (back, forward, a link). */
+  /** The drawer on a phone (admin.css, under 860 px): open or closed. */
+  function menu(open) {
+    $('app').classList.toggle('menu-open', open);
+    $('menu-btn').setAttribute('aria-expanded', String(open));
+    $('scrim').hidden = !open;
+    if (open) tabButtons.find((b) => b.dataset.tab === tab)?.focus();
+  }
+  $('menu-btn').addEventListener('click', () => menu(!$('app').classList.contains('menu-open')));
+  $('scrim').addEventListener('click', () => menu(false));
+  addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && $('app').classList.contains('menu-open')) {
+      menu(false);
+      $('menu-btn').focus();
+    }
+  });
+  /** Shows a section. `how`: 'push' (a click: a new history entry), 'replace' (the start) or 'none' (back, forward, a link). */
   function selectTab(name, how) {
     const was = tab;
     tab = name;
     for (const b of tabButtons) {
-      const on = b.dataset.tab === name;
-      b.setAttribute('aria-selected', String(on));
-      b.tabIndex = on ? 0 : -1;
+      if (b.dataset.tab === name) b.setAttribute('aria-current', 'page');
+      else b.removeAttribute('aria-current');
     }
     for (const p of document.querySelectorAll('[data-panel]')) p.hidden = p.dataset.panel !== name;
     $('period').hidden = name !== 'overview';
+    const [title, sub] = PAGES[name];
+    $('page-title').textContent = title;
+    $('page-sub').textContent = sub;
+    $('mobile-title').textContent = title;
+    document.title = `${title} · Admin · Brieltje`;
     if (location.hash !== `#${name}`) {
       if (how === 'push') history.pushState(null, '', `#${name}`);
       else if (how === 'replace') history.replaceState(null, '', `#${name}`);
     }
     saved.set('tab', name);
-    // The chosen tab in view in the bar, and the new tab from its top when the page was scrolled down a long one.
-    const b = tabButtons.find((x) => x.dataset.tab === name);
-    nav.scrollTo({ left: Math.max(0, b.offsetLeft - (nav.clientWidth - b.offsetWidth) / 2), behavior: how === 'replace' ? 'auto' : 'smooth' });
-    const top = $('app').getBoundingClientRect().top + scrollY - 4;
-    if (was !== name && scrollY > top) scrollTo({ top });
-    fades();
+    menu(false);
+    if (was !== name) scrollTo({ top: 0 });
     hideTip();
   }
   function openTab(name, how) {
     selectTab(name, how);
+    if (name === 'night') loadHost();
     if (name === 'online' || name === 'overview') refreshStats();
     if (name === 'logins') loadLog();
     if (name === 'signups') loadSignups();
@@ -245,34 +449,14 @@
     if (name === 'online') loadRooms();
   }
   for (const b of tabButtons) b.addEventListener('click', () => openTab(b.dataset.tab, 'push'));
-  nav.addEventListener('keydown', (e) => {
-    const i = tabButtons.findIndex((b) => b.dataset.tab === tab);
-    const j = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: tabButtons.length - 1 }[e.key];
-    if (j === undefined) return;
-    e.preventDefault();
-    const b = tabButtons[(j + tabButtons.length) % tabButtons.length];
-    b.focus();
-    openTab(b.dataset.tab, 'push');
-  });
   const fromHistory = () => {
     const t = tabFromHash() ?? 'overview';
     if (t !== tab && !$('app').hidden) openTab(t, 'none');
   };
   addEventListener('popstate', fromHistory);
   addEventListener('hashchange', fromHistory);
-  /** The fade on a side of the tab bar that has more tabs. */
-  function fades() {
-    const more = nav.scrollWidth - nav.clientWidth;
-    nav.classList.toggle('fade-l', nav.scrollLeft > 2);
-    nav.classList.toggle('fade-r', nav.scrollLeft < more - 2);
-  }
-  nav.addEventListener('scroll', fades, { passive: true });
-  addEventListener('scroll', () => {
-    bar.classList.toggle('stuck', scrollY > 0 && bar.getBoundingClientRect().top <= 0.5);
-    hideTip();
-  }, { passive: true });
+  addEventListener('scroll', hideTip, { passive: true });
   addEventListener('resize', debounce(() => {
-    fades();
     if (tab === 'overview') overview();
   }, 150));
   for (const b of document.querySelectorAll('#period button')) {
@@ -625,7 +809,7 @@
     const CONTROL = { kbm: 'keyboard and mouse', pad: 'controller', touch: 'touch' };
     const { together, alone } = playing;
     $('online-count').textContent = together.length || alone.length
-      ? `${together.length} playing together, ${alone.length} alone.`
+      ? `${together.length} together · ${alone.length} alone`
       : 'Nobody is playing right now.';
     const items = together.map((p) => {
       const li = el('li');
@@ -647,8 +831,8 @@
     // The overview's strip and the tab's badge follow without redrawing the charts.
     const n = together.length + alone.length;
     $('now-n').textContent = fmt(n);
-    $('now-split').textContent = n ? `${together.length} together · ${alone.length} alone` : '';
-    document.querySelector('.now').classList.toggle('on', n > 0);
+    $('now-split').textContent = n ? `${together.length} together · ${alone.length} alone` : 'Nobody right now';
+    document.querySelector('.scard.now').classList.toggle('on', n > 0);
     $('online-badge').hidden = !n;
     $('online-badge').textContent = String(n);
     drawNight();
@@ -678,7 +862,7 @@
   }
   /** The host page's view (the game's admin session, which the panel's login also opens); left out when it is refused. */
   async function loadHost() {
-    if ($('night').hidden || !$('night').open || document.hidden) return;
+    if ($('app').hidden || tab !== 'night' || document.hidden) return;
     const r = await fetch('/api/host').catch(() => null);
     hostNow = r?.ok ? await r.json().catch(() => null) : null;
     drawNight();
@@ -702,18 +886,31 @@
     }
     parts.push(`Players join on ${location.host}`);
     $('night-status').replaceChildren(...parts.map((p) => el('span', '', p)));
+    drawStatus();
   }
-  // A tab of the panel: opened here, and scrolled to, below the control panel.
+  /** The overview's status cards for the game night and the feedback (the players' card is drawPlaying's). */
+  function drawStatus() {
+    const e = night.event;
+    const date = /^\d{4}-\d{2}-\d{2}$/.test(e?.date || '') ? e.date : '';
+    $('night-card-when').textContent = date ? dayFmt(date, { weekday: 'short', day: 'numeric', month: 'short' }) : 'Not planned';
+    const days = date ? Math.round((cal(date) - cal(beToday())) / 86400_000) : null;
+    $('night-card-sub').textContent = !e ? '' : [days === null ? '' : days === 0 ? 'Tonight' : days === 1 ? 'Tomorrow' : days > 1 ? `In ${days} days` : 'Over',
+      e.open === false ? 'sign-ups closed' : 'sign-ups open'].filter(Boolean).join(' · ');
+    const all = night.entries.filter((x) => x.status !== 'cancelled');
+    const todo = all.filter((x) => x.status === 'received').length;
+    $('reg-card-n').textContent = fmt(all.length);
+    $('reg-card-sub').textContent = todo ? `${fmt(todo)} to decide` : all.length ? 'All decided' : 'None yet';
+    const rated = feedback.filter((f) => f.stars);
+    $('fb-card-n').textContent = rated.length ? `${(rated.reduce((a, f) => a + f.stars, 0) / rated.length).toFixed(1)} ★` : '–';
+    $('fb-card-sub').textContent = `${count(rated.length, 'rating')} · ${count(feedback.filter((f) => f.comment).length, 'comment')}`;
+  }
+  // A section of the console, from a link in the control panel.
   for (const a of document.querySelectorAll('#night [data-jump]')) {
     a.addEventListener('click', (ev) => {
       ev.preventDefault();
       openTab(a.dataset.jump, 'push');
-      $('app').scrollIntoView({ behavior: 'smooth', block: 'start' });
     });
   }
-  // Folded or open, remembered in this browser (a convenience): out of the way on the days without a game night.
-  if (saved.get('night') === 'closed') $('night').open = false;
-  $('night').addEventListener('toggle', () => saved.set('night', $('night').open ? 'open' : 'closed'));
 
   // ---- the tooltip: hover with a mouse, a tap on a phone (until the next tap elsewhere), or keyboard focus
   function hover(target, content) {
@@ -782,19 +979,21 @@
     const shown = entries.filter((e) =>
       (!q || [e.name, e.email, e.address, e.comments, e.note].some((v) => (v || '').toLowerCase().includes(q)))
       && (!f || (f === 'house' ? e.house : f === 'updates' ? e.updates : e.status === f)));
-    $('empty').hidden = entries.length > 0;
+    $('empty').hidden = shown.length > 0;
+    $('empty').textContent = entries.length ? 'No sign-ups match this search or filter.' : 'No sign-ups yet. They show here as people fill in brieltje.be/interested.';
     $('entries').replaceChildren(...shown.map(card));
   }
   function card(e) {
     const box = el('div', 'entry');
     const main = el('div');
-    const meta = el('div', 'meta', `${new Date(e.at).toLocaleString('nl-BE')} · ${e.lang === 'en' ? 'English' : 'Nederlands'}`);
+    const meta = el('div', 'meta');
+    meta.append('Signed up ', timeEl(Date.parse(e.at)), ` · ${e.lang === 'en' ? 'English' : 'Nederlands'}`);
     const mail = el('a', '', e.email);
     mail.href = `mailto:${encodeURIComponent(e.email).replace(/%40/g, '@')}`;
     const lines = el('div');
     lines.append(mail);
     if (e.address) lines.append(el('div', '', e.address));
-    const tags = el('div');
+    const tags = el('div', 'tags-row');
     tags.append(el('span', 'badge', `${e.party} ${e.party === 1 ? 'person' : 'people'}`));
     for (const w of e.when) tags.append(el('span', 'badge', WHEN[w] || w));
     if (e.updates) tags.append(el('span', 'badge mail', 'Email when planned'));
@@ -818,8 +1017,9 @@
       if (!e.files.length) plans.append(el('div', 'meta', 'No plans arrived (the upload may have failed).'));
       main.append(plans);
     }
-    const side = el('div', 'side');
+    const side = el('div', 'side-col');
     const status = el('select');
+    status.setAttribute('aria-label', `Status of ${e.name}`);
     for (const s of STATUS) {
       const o = el('option', '', s[0].toUpperCase() + s.slice(1));
       o.value = s;
@@ -827,32 +1027,40 @@
     }
     status.value = e.status;
     status.addEventListener('change', async () => {
-      e.status = status.value;
-      await post(`/api/admin/interest/${e.id}`, { status: status.value });
-    });
-    const del = el('button', 'btn danger', 'Delete');
-    del.type = 'button';
-    let armed = false;
-    del.addEventListener('click', async () => {
-      if (!armed) {
-        armed = true;
-        del.textContent = 'Sure? Delete with plans';
-        setTimeout(() => { armed = false; del.textContent = 'Delete'; }, 4000);
-        return;
-      }
-      const r = await post(`/api/admin/interest/${e.id}`, null, 'DELETE');
+      const was = e.status;
+      const r = await call(`/api/admin/interest/${e.id}`, { status: status.value });
       if (r.ok) {
+        e.status = status.value;
+        toast(`${e.name}: status set to ${status.value}.`);
+      } else {
+        status.value = was;
+        if (r.status) toast(`${e.name}: the status wasn't saved. Try again.`, 'bad');
+      }
+    });
+    const del = el('button', 'btn danger sm', 'Delete');
+    del.type = 'button';
+    del.addEventListener('click', async () => {
+      const files = e.files?.length ? ` and ${count(e.files.length, 'uploaded file')}` : '';
+      if (!(await ask({ title: `Delete ${e.name}'s sign-up?`, text: [`Their details, your note${files} are deleted for good.`], ok: 'Delete sign-up', danger: true }))) return;
+      await busy(del, async () => {
+        const r = await call(`/api/admin/interest/${e.id}`, null, 'DELETE');
+        if (!r.ok) return void (r.status && toast(`${e.name}'s sign-up wasn't deleted. Try again.`, 'bad'));
         entries = entries.filter((x) => x !== e);
         draw();
-      }
+        toast(`${e.name}'s sign-up deleted.`);
+      });
     });
     side.append(status, del);
     const note = el('textarea');
     note.placeholder = 'Your note (only you see it)';
+    note.setAttribute('aria-label', `Your note on ${e.name}`);
     note.value = e.note || '';
-    note.addEventListener('change', () => {
-      e.note = note.value;
-      void post(`/api/admin/interest/${e.id}`, { note: note.value });
+    note.addEventListener('change', async () => {
+      const r = await call(`/api/admin/interest/${e.id}`, { note: note.value });
+      if (r.ok) {
+        e.note = note.value;
+        toast('Note saved.');
+      } else if (r.status) toast("The note wasn't saved. Try again.", 'bad');
     });
     box.append(main, side, note);
     return box;
@@ -864,14 +1072,7 @@
     const list = entries.filter((e) => e.updates
       && (!q || [e.name, e.email, e.address, e.comments, e.note].some((v) => (v || '').toLowerCase().includes(q)))
       && (!f || (f === 'house' ? e.house : f === 'updates' ? e.updates : e.status === f))).map((e) => e.email);
-    $('copied').hidden = false;
-    if (!list.length) return ($('copied').textContent = 'Nobody shown asked for an email.');
-    try {
-      await navigator.clipboard.writeText(list.join(', '));
-      $('copied').textContent = `${list.length} address${list.length === 1 ? '' : 'es'} copied. Paste them in Bcc.`;
-    } catch {
-      $('copied').textContent = list.join(', ');
-    }
+    await copyList(list, 'Nobody shown asked for an email.');
   });
   $('search').addEventListener('input', draw);
   $('filter').addEventListener('change', draw);
@@ -902,18 +1103,32 @@
     }
     $('gn-open').checked = e.open !== false;
   }
+  /** The PCs of a part: empty or a whole number from 0 to 999, said under the part when it isn't. */
+  function checkPcs(n) {
+    const box = $(`gn-pcs${n}`);
+    const v = box.value.trim();
+    const bad = v !== '' && !(/^\d+$/.test(v) && Number(v) <= 999);
+    if (bad) box.setAttribute('aria-invalid', 'true');
+    else box.removeAttribute('aria-invalid');
+    $(`gn-err${n}`).textContent = bad ? 'PCs: a whole number from 0 to 999, or empty.' : '';
+    $(`gn-err${n}`).hidden = !bad;
+    return !bad;
+  }
+  for (const n of [1, 2]) $(`gn-pcs${n}`).addEventListener('input', () => checkPcs(n));
   $('gn-form').addEventListener('submit', async (ev) => {
     ev.preventDefault();
-    $('gn-save').disabled = true;
-    const parts = [1, 2].map((n) => ({ from: $(`gn-from${n}`).value, until: $(`gn-until${n}`).value, pcs: Math.max(0, Math.min(999, Math.round(Number($(`gn-pcs${n}`).value) || 0))) }));
-    const r = await post('/api/admin/gamenight/event', { place: $('gn-place').value.trim(), date: $('gn-date').value, doors: $('gn-doors').value, parts, open: $('gn-open').checked }).catch(() => null);
-    $('gn-save').disabled = false;
-    if (r?.ok) {
-      night.event = await r.json();
-      fillNight();
-      drawGamenight();
-    }
-    $('gn-saved').textContent = r?.ok ? `Saved at ${new Date().toLocaleTimeString('nl-BE', { hour: '2-digit', minute: '2-digit' })}. The page shows it now.` : 'Saving failed.';
+    if (![1, 2].map(checkPcs).every(Boolean)) return void toast('Check the PCs of each part.', 'bad');
+    await busy($('gn-save'), async () => {
+      const parts = [1, 2].map((n) => ({ from: $(`gn-from${n}`).value, until: $(`gn-until${n}`).value, pcs: Math.max(0, Math.min(999, Math.round(Number($(`gn-pcs${n}`).value) || 0))) }));
+      const r = await call('/api/admin/gamenight/event', { place: $('gn-place').value.trim(), date: $('gn-date').value, doors: $('gn-doors').value, parts, open: $('gn-open').checked });
+      if (r.ok) {
+        night.event = r.d;
+        fillNight();
+        drawGamenight();
+        $('gn-saved').textContent = `Saved at ${new Date().toLocaleTimeString('nl-BE', { hour: '2-digit', minute: '2-digit' })}.`;
+        toast('The night\'s details are saved. The sign-up page shows them now.');
+      } else if (r.status) toast("The night's details weren't saved. Check the fields and try again.", 'bad');
+    });
   });
   const gnShown = () => {
     const q = $('gn-search').value.trim().toLowerCase();
@@ -947,8 +1162,9 @@
       return s;
     }));
     const open = night.event?.open !== false;
-    $('gn-state').textContent = open ? 'Open' : 'Closed';
+    $('gn-state').textContent = open ? 'Sign-ups open' : 'Sign-ups closed';
     $('gn-state').classList.toggle('closed', !open);
+    $('gn-state').classList.toggle('house', open);
     const due = gnDue().length;
     $('gn-mail-state').textContent = night.mail
       ? `Mail is set up (Resend). ${due ? `${count(due, 'mail')} to send: everyone whose status changed since their last mail.` : 'No mails to send.'}`
@@ -959,9 +1175,10 @@
     $('gn-picked').textContent = picked.size ? `${count(picked.size, 'row')} ticked:` : 'Tick rows, then:';
     for (const b of document.querySelectorAll('.gn-bulk [data-set]')) b.disabled = !picked.size;
     drawNight();
-    $('gn-empty').hidden = all.length > 0;
-    $('gn-clear').hidden = !all.length;
     const shown = gnShown();
+    $('gn-empty').hidden = shown.length > 0;
+    $('gn-empty').textContent = all.length ? 'No registrations match this search or filter.' : 'No registrations yet. They show here as people sign up on brieltje.be/inschrijven.';
+    $('gn-clear').disabled = !all.length;
     $('gn-all').checked = shown.length > 0 && shown.every((e) => picked.has(e.id));
     $('gn-rows').dataset.total = String(all.length);
     $('gn-rows').replaceChildren(...shown.map((e) => {
@@ -975,13 +1192,14 @@
         else picked.delete(e.id);
         drawGamenight();
       });
-      const tickTd = el('td');
+      const tickTd = el('td', 'pick');
       tickTd.append(tick);
       const mail = el('a', '', e.email);
       mail.href = `mailto:${encodeURIComponent(e.email).replace(/%40/g, '@')}`;
       const email = el('td');
       email.append(mail);
-      const name = el('td', '', `${e.firstName} ${e.lastName}`);
+      const who = `${e.firstName} ${e.lastName}`;
+      const name = el('td', 'primary', who);
       name.append(el('span', 'tag', e.lang === 'en' ? 'English' : 'Nederlands'));
       const status = el('td');
       status.append(el('span', `gn-status ${e.status}`, GN_STATUS[e.status] || e.status));
@@ -993,28 +1211,24 @@
       if (e.reply === 'yes') notes.push('coming');
       if (e.reply === 'no') notes.push("can't come");
       if (notes.length) status.append(el('span', 'street', notes.join(', ')));
-      const del = el('button', 'btn ghost', 'Delete');
+      const del = el('button', 'btn danger sm', 'Delete');
       del.type = 'button';
-      let armed = false;
       del.addEventListener('click', async () => {
-        if (!armed) {
-          armed = true;
-          del.textContent = 'Sure?';
-          setTimeout(() => { armed = false; del.textContent = 'Delete'; }, 4000);
-          return;
-        }
-        const r = await post(`/api/admin/gamenight/${e.id}`, null, 'DELETE');
-        if (r.ok) {
+        const what = e.part ? `part ${e.part}` : 'the night';
+        if (!(await ask({ title: `Delete ${who}'s registration?`, text: [`Their registration for ${what} is deleted for good. They get no mail about it.`], ok: 'Delete registration', danger: true }))) return;
+        await busy(del, async () => {
+          const r = await call(`/api/admin/gamenight/${e.id}`, null, 'DELETE');
+          if (!r.ok) return void (r.status && toast(`${who}'s registration wasn't deleted. Try again.`, 'bad'));
           night.entries = night.entries.filter((x) => x !== e);
           drawGamenight();
-        }
+          toast(`${who}'s registration for ${what} deleted.`);
+        });
       });
-      const actions = el('td');
+      const actions = el('td', 'acts');
       actions.append(del);
       const part = el('td', 'num', e.part ? String(e.part) : e.role === 'watcher' ? '–' : '?');
-      part.dataset.label = 'Part';
       const role = el('td', '', e.role === 'watcher' ? 'Spectator' : 'Player');
-      tr.append(tickTd, sortTd(new Date(e.at).toLocaleString('nl-BE', { dateStyle: 'short', timeStyle: 'short' }), e.at), name, email, part, role, status, actions);
+      tr.append(tickTd, timeTd(Date.parse(e.at), e.at), name, email, part, role, status, actions);
       return tr;
     }));
   }
@@ -1028,21 +1242,32 @@
   for (const b of document.querySelectorAll('.gn-bulk [data-set]')) {
     b.addEventListener('click', async () => {
       if (!picked.size) return;
-      b.disabled = true;
-      const r = await post('/api/admin/gamenight/status', { ids: [...picked], status: b.dataset.set }).catch(() => null);
-      if (r?.ok) picked.clear();
-      await loadGamenight(false);
+      const n = picked.size;
+      await busy(b, async () => {
+        const r = await call('/api/admin/gamenight/status', { ids: [...picked], status: b.dataset.set });
+        if (r.ok) {
+          picked.clear();
+          toast(`${count(n, 'registration')} set to ${GN_STATUS[b.dataset.set].toLowerCase()}. Press "Send mails" to tell them.`);
+        } else if (r.status) toast('The status wasn\'t changed. Try again.', 'bad');
+        await loadGamenight(false);
+      });
+      drawGamenight();
     });
   }
-  /** A mailing's answer, in words. */
+  /** A mailing's answer, as a toast (and the line under the buttons). */
   const mailed = async (r, what) => {
     const d = r ? await r.json().catch(() => ({})) : {};
-    $('gn-sent').hidden = false;
-    if (!r) return ($('gn-sent').textContent = 'Sending failed: no connection.');
-    if (d.error === 'mail') return ($('gn-sent').textContent = 'Mail is not set up.');
-    if (d.error === 'busy') return ($('gn-sent').textContent = 'A mailing is still going. Try again in a moment.');
-    if (!r.ok) return ($('gn-sent').textContent = 'Sending failed.');
-    $('gn-sent').textContent = !d.due ? `Nobody to mail: ${what}.` : d.sent === d.due ? `${count(d.sent, 'mail')} sent.` : `${fmt(d.sent)} of ${count(d.due, 'mail')} sent. Press again later for the rest.`;
+    const say = (text, tone = 'good') => {
+      $('gn-sent').hidden = false;
+      $('gn-sent').textContent = text;
+      toast(text, tone);
+    };
+    if (!r) return say('Sending failed: no connection.', 'bad');
+    if (d.error === 'mail') return say('Mail is not set up.', 'bad');
+    if (d.error === 'busy') return say('A mailing is still going. Try again in a moment.', 'bad');
+    if (!r.ok) return say('Sending failed.', 'bad');
+    if (!d.due) return say(`Nobody to mail: ${what}.`, 'info');
+    say(d.sent === d.due ? `${count(d.sent, 'mail')} sent.` : `${fmt(d.sent)} of ${count(d.due, 'mail')} sent. Press again later for the rest.`, d.sent === d.due ? 'good' : 'info');
   };
   // The next on the waiting list of a part: whoever signed up first.
   const gnNext = (n) => night.entries.filter((e) => e.part === n && e.role === 'player' && e.status === 'waitlist').sort((a, b) => String(a.at).localeCompare(String(b.at)))[0];
@@ -1050,71 +1275,76 @@
     b.addEventListener('click', async () => {
       const n = Number(b.dataset.next);
       const e = gnNext(n);
-      $('gn-sent').hidden = false;
-      if (!e) return ($('gn-sent').textContent = `Nobody is waiting for part ${n}.`);
-      if (!confirm(`Confirm ${e.firstName} ${e.lastName} for part ${n}? They waited longest. They hear it once you press "Send mails".`)) return;
-      b.disabled = true;
-      const r = await post('/api/admin/gamenight/status', { ids: [e.id], status: 'confirmed' }).catch(() => null);
-      b.disabled = false;
-      $('gn-sent').textContent = r?.ok ? `Confirmed for part ${n}. Press "Send mails" to tell them.` : 'That failed. Try again.';
-      await loadGamenight(false);
+      if (!e) return void toast(`Nobody is waiting for part ${n}.`, 'info');
+      if (!(await ask({ title: `Confirm ${e.firstName} ${e.lastName} for part ${n}?`, text: ['They waited longest for this part.', 'They hear it once you press "Send mails".'], ok: 'Confirm' }))) return;
+      await busy(b, async () => {
+        const r = await call('/api/admin/gamenight/status', { ids: [e.id], status: 'confirmed' });
+        if (r.ok) toast(`${e.firstName} ${e.lastName} confirmed for part ${n}. Press "Send mails" to tell them.`);
+        else if (r.status) toast('That failed. Try again.', 'bad');
+        await loadGamenight(false);
+      });
     });
   }
+  const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
   $('gn-test').addEventListener('click', async () => {
-    const to = prompt('Send every kind of game night mail, with made-up details, to which address?');
+    const to = await ask({
+      title: 'Send test mails',
+      text: ['Every kind of game night mail, with made-up details. At most 5 test mailings an hour.'],
+      input: { label: 'Send them to', type: 'email', placeholder: 'you@example.com', check: (v) => (EMAIL_RE.test(v.trim()) ? '' : 'Type an email address.') },
+      ok: 'Send test mails',
+    });
     if (!to) return;
-    $('gn-test').disabled = true;
-    const r = await post('/api/admin/gamenight/testmail', { to: to.trim() }).catch(() => null);
-    $('gn-test').disabled = false;
-    $('gn-sent').hidden = false;
-    const d = r ? await r.clone().json().catch(() => ({})) : {};
-    $('gn-sent').textContent = !r ? 'Sending failed: no connection.' : d.error === 'email' ? 'That is not an email address.' : d.error === 'mail' ? 'Mail is not set up.' : d.error === 'busy' ? 'At most 5 test mailings an hour. Try again later.' : d.sent === d.due ? `${d.sent} test mails sent.` : 'Sending failed.';
+    await busy($('gn-test'), async () => {
+      const r = await post('/api/admin/gamenight/testmail', { to: to.trim() }).catch(() => null);
+      const d = r ? await r.json().catch(() => ({})) : {};
+      if (r?.ok && d.sent === d.due) toast(`${d.sent} test mails sent.`);
+      else toast(!r ? 'Sending failed: no connection.' : d.error === 'email' ? 'That is not an email address.' : d.error === 'mail' ? 'Mail is not set up.' : d.error === 'busy' ? 'At most 5 test mailings an hour. Try again later.' : 'Sending failed.', 'bad');
+    });
   });
   $('gn-send').addEventListener('click', async () => {
     const due = gnDue().length;
-    if (!due || !confirm(`Send ${count(due, 'mail')} now? Everyone confirmed, on the waiting list or declined since their last mail gets one.`)) return;
-    $('gn-send').disabled = true;
-    await mailed(await post('/api/admin/gamenight/mail', {}).catch(() => null), 'every status was mailed already');
-    await loadGamenight(false);
+    if (!due || !(await ask({ title: `Send ${count(due, 'mail')} now?`, text: ['Everyone confirmed, on the waiting list or declined since their last mail gets one.'], ok: `Send ${count(due, 'mail')}` }))) return;
+    await busy($('gn-send'), async () => {
+      await mailed(await post('/api/admin/gamenight/mail', {}).catch(() => null), 'every status was mailed already');
+      await loadGamenight(false);
+    });
+    drawGamenight();
   });
   for (const b of document.querySelectorAll('[data-remind]')) {
     b.addEventListener('click', async () => {
       // One mail per address, with one button for both of its parts (Yoshi, 8 Dec 2026).
       const who = new Set(night.entries.filter((e) => e.part && e.role === 'player' && e.status === 'confirmed' && !e.reply).map((e) => e.email)).size;
-      if (!confirm(`Ask everyone confirmed who hasn't answered yet (${fmt(who)}) whether they're still coming? Each gets one mail, for both parts. Meant for three days before the night. Whoever was asked in the last 12 hours isn't asked again.`)) return;
-      b.disabled = true;
-      await mailed(await post('/api/admin/gamenight/remind', {}).catch(() => null), 'everyone confirmed answered or was asked in the last 12 hours');
-      await loadGamenight(false);
+      if (!(await ask({
+        title: 'Ask whether they\'re still coming?',
+        text: [`Everyone confirmed who hasn't answered yet gets one mail, for both parts. That is ${fmt(who)} ${who === 1 ? 'address' : 'addresses'} now.`, 'Meant for three days before the night. Whoever was asked in the last 12 hours isn\'t asked again.'],
+        ok: 'Send the question',
+      }))) return;
+      await busy(b, async () => {
+        await mailed(await post('/api/admin/gamenight/remind', {}).catch(() => null), 'everyone confirmed answered or was asked in the last 12 hours');
+        await loadGamenight(false);
+      });
+      drawGamenight();
     });
   }
   // Everyone shown, ready for Bcc (never To: they don't see each other).
-  $('gn-copy').addEventListener('click', async () => {
-    const list = [...new Set(gnShown().map((e) => e.email))];
-    $('gn-copied').hidden = false;
-    if (!list.length) return ($('gn-copied').textContent = 'Nobody to copy.');
-    try {
-      await navigator.clipboard.writeText(list.join(', '));
-      $('gn-copied').textContent = `${list.length} address${list.length === 1 ? '' : 'es'} copied. Paste them in Bcc.`;
-    } catch {
-      $('gn-copied').textContent = list.join(', ');
-    }
-  });
-  let clearArmed = 0;
+  $('gn-copy').addEventListener('click', () => copyList([...new Set(gnShown().map((e) => e.email))], 'Nobody shown to copy.'));
   $('gn-clear').addEventListener('click', async () => {
-    const b = $('gn-clear');
-    if (!clearArmed) {
-      b.textContent = `Sure? Delete all ${night.entries.length}`;
-      clearArmed = setTimeout(() => { clearArmed = 0; b.textContent = 'Delete all'; }, 4000);
-      return;
-    }
-    clearTimeout(clearArmed);
-    clearArmed = 0;
-    b.textContent = 'Delete all';
-    const r = await post('/api/admin/gamenight', null, 'DELETE');
-    if (r.ok) {
+    const n = night.entries.length;
+    if (!n) return;
+    if (!(await ask({
+      title: `Delete all ${count(n, 'registration')}?`,
+      text: ['Every registration for the game night is deleted for good, with its name and email address. Nobody gets a mail about it.', 'Do this after the night.'],
+      word: 'delete', ok: 'Delete all registrations', danger: true,
+    }))) return;
+    await busy($('gn-clear'), async () => {
+      const r = await call('/api/admin/gamenight', null, 'DELETE');
+      if (!r.ok) return void (r.status && toast("The registrations weren't deleted. Try again.", 'bad'));
       night.entries = [];
+      picked.clear();
       drawGamenight();
-    }
+      toast(`${count(r.d.deleted ?? n, 'registration')} deleted.`);
+    });
+    drawGamenight();
   });
   for (const id of ['gn-search', 'gn-part', 'gn-status']) $(id).addEventListener('input', drawGamenight);
 
@@ -1133,38 +1363,43 @@
    * Off the boards of the routes, the gnomes and the party games, all three at once (POST /api/admin/boards, one request,
    * logged): asked twice. `btn(text, fn, cls)` makes the button.
    */
-  function clearScores(name, btn) {
+  /** A small button that runs `fn(button)`. */
+  const btn = (text, fn, cls = 'btn ghost sm') => {
+    const b = el('button', cls, text);
+    b.type = 'button';
+    b.addEventListener('click', () => fn(b));
+    return b;
+  };
+  function clearScores(name) {
     return btn('Clear board scores', async (b) => {
-      if (!b.dataset.armed) {
-        b.dataset.armed = '1';
-        b.textContent = 'Sure? Clear';
-        setTimeout(() => {
-          delete b.dataset.armed;
-          b.textContent = 'Clear board scores';
-        }, 5000);
-        return;
-      }
-      const r = await post('/api/admin/boards', { op: 'remove', name }).catch(() => null);
-      if (!r || !r.ok) {
-        $('acct-msg').textContent = `${name}: not done. Try again.`;
-        return;
-      }
-      const n = (await r.json()).removed ?? 0;
-      $('acct-msg').textContent = `${name}: ${n} board ${n === 1 ? 'row' : 'rows'} cleared (route times, gnomes, party games won).`;
-    });
+      if (!(await ask({ title: `Clear ${name}'s board scores?`, text: [`${name}'s route times, gnomes found and party games won go off every board, for good. The account itself stays.`], ok: 'Clear board scores', danger: true }))) return;
+      await busy(b, async () => {
+        const r = await call('/api/admin/boards', { op: 'remove', name });
+        if (!r.ok) return void (r.status && toast(`${name}: the board scores weren't cleared. Try again.`, 'bad'));
+        const n = r.d.removed ?? 0;
+        toast(`${name}: ${n} board ${n === 1 ? 'row' : 'rows'} cleared.`);
+      });
+    }, 'btn danger sm');
   }
   /** The admin's own reserved names (no account row of their own): a clear button each. Names as text only. */
   async function drawReserved() {
     const r = await fetch('/api/admin/boards').catch(() => null);
     if (!r || !r.ok) return;
     const names = ((await r.json()).reserved ?? []).filter((n) => typeof n === 'string');
-    const btn = (text, fn, cls = 'btn ghost') => {
-      const b = el('button', cls, text);
-      b.type = 'button';
-      b.addEventListener('click', () => fn(b));
-      return b;
-    };
-    $('acct-reserved').replaceChildren(el('span', '', "The admin's own names on the boards: "), ...names.flatMap((n) => [el('b', '', n), ' ', clearScores(n, btn), ' ']));
+    $('acct-reserved').replaceChildren(...names.map((n) => {
+      const row = el('span', 'rname');
+      row.append(el('b', '', n), clearScores(n));
+      return row;
+    }));
+  }
+  /** An action on an account (POST /api/admin/accounts): the answer, or null after saying what went wrong. */
+  async function accountOp(op, name) {
+    const r = await call('/api/admin/accounts', { op, name });
+    if (!r.ok) {
+      if (r.status) toast(r.d.error ? `${name}: ${r.d.error}` : `${name}: not done. Try again.`, 'bad');
+      return null;
+    }
+    return r.d;
   }
   function drawAccounts() {
     const q = $('acct-search').value.trim().toLowerCase();
@@ -1172,59 +1407,48 @@
     const list = accounts.filter((a) => (!q || a.username.includes(q) || String(a.email).toLowerCase().includes(q))
       && (!st || (st === 'on' ? !a.disabled : st === 'off' ? a.disabled : a.online)));
     $('acct-rows').dataset.total = String(accounts.length);
-    $('acct-empty').hidden = accounts.length > 0;
+    $('acct-empty').hidden = list.length > 0;
+    $('acct-empty').textContent = accounts.length ? 'No accounts match this search or filter.' : 'No accounts yet. Players make their own in the game.';
     $('acct-count').textContent = count(accounts.length, 'account');
     $('acct-rows').replaceChildren(...list.map((a) => {
       const tr = el('tr');
-      const btn = (text, fn, cls = 'btn ghost') => {
-        const b = el('button', cls, text);
-        b.type = 'button';
-        b.addEventListener('click', () => fn(b));
-        return b;
-      };
-      const act = async (op) => {
-        const r = await post('/api/admin/accounts', { op, name: a.username }).catch(() => null);
-        if (!r || !r.ok) {
-          $('acct-msg').textContent = `${a.username}: not done. Try again.`;
-          return null;
-        }
-        return r.json();
-      };
-      const state = el('td', '', `${a.disabled ? 'Off' : 'On'}${a.online ? ' · playing now' : ''}`);
-      const actions = el('td');
-      const shown = el('span', 'tag');
-      shown.hidden = true;
-      let armed = 0;
+      const name = a.username;
+      const state = el('td');
+      state.append(el('span', `pill ${a.disabled ? 'bad' : 'good'}`, a.disabled ? 'Off' : 'On'));
+      if (a.online) state.append(' ', el('span', 'pill', 'Playing now'));
+      const actions = el('td', 'acts');
       actions.append(
-        btn('New password', async () => {
-          const d = await act('reset');
+        btn('New password', async (b) => {
+          if (!(await ask({ title: `Give ${name} a new password?`, text: ['Their old password stops working at once, and they are logged out everywhere.', 'You see the new one once, to give to them.'], ok: 'Make a new password' }))) return;
+          const d = await busy(b, () => accountOp('reset', name));
           if (!d) return;
-          shown.textContent = d.password; // shown once, never kept
-          shown.hidden = false;
-          $('acct-msg').textContent = `${a.username} has a new password. Give it to them; it isn't shown again.`;
+          // Shown once in the dialog, never kept in the page.
+          await ask({ title: `${name}'s new password`, text: ["Give it to them. It isn't shown again."], secret: String(d.password ?? ''), ok: 'Done', cancel: null });
         }),
-        btn(a.disabled ? 'Turn on' : 'Turn off', async () => {
-          if (await act(a.disabled ? 'on' : 'off')) loadAccounts();
-        }),
-        btn('Delete', async (b) => {
-          if (!armed) {
-            b.textContent = 'Sure? Delete';
-            armed = setTimeout(() => {
-              armed = 0;
-              b.textContent = 'Delete';
-            }, 5000);
-            return;
-          }
-          clearTimeout(armed);
-          if (await act('delete')) {
-            $('acct-msg').textContent = `${a.username} deleted.`;
+        btn(a.disabled ? 'Turn on' : 'Turn off', async (b) => {
+          if (!a.disabled && !(await ask({ title: `Turn ${name}'s account off?`, text: ['They are logged out at once and can\'t log in until you turn it on again. Nothing is deleted.'], ok: 'Turn off', danger: true }))) return;
+          if (await busy(b, () => accountOp(a.disabled ? 'on' : 'off', name))) {
+            toast(`${name}'s account is ${a.disabled ? 'on' : 'off'}.`);
             loadAccounts();
           }
-        }, 'btn ghost danger'),
-        clearScores(a.username, btn),
-        shown,
+        }),
+        btn('Delete', async (b) => {
+          if (!(await ask({
+            title: `Delete ${name}'s account?`,
+            text: ['The account, its email address, its password and its scores are deleted for good. They are logged out at once.'],
+            word: name, ok: 'Delete account', danger: true,
+          }))) return;
+          if (await busy(b, () => accountOp('delete', name))) {
+            toast(`${name}'s account deleted.`);
+            loadAccounts();
+          }
+        }, 'btn danger sm'),
+        clearScores(name),
       );
-      tr.append(el('td', '', a.username), el('td', '', a.email), el('td', '', a.created), el('td', '', a.seen), state, actions);
+      const email = el('td', '', a.email);
+      tr.append(el('td', 'primary', name), email, sortTd('', a.created), sortTd('', a.seen), state, actions);
+      tr.cells[2].append(dayEl(a.created));
+      tr.cells[3].append(dayEl(a.seen));
       return tr;
     }));
   }
@@ -1243,29 +1467,46 @@
     if (!Number.isNaN(na) && !Number.isNaN(nb)) return na - nb;
     return a.localeCompare(b, 'en', { numeric: true, sensitivity: 'base' });
   };
+  // Long tables show a page of rows and a "Show more" (the feedback and the login log): how many each shows now.
+  const limits = { 'fb-rows': 100, log: 100 };
+  const more = { 'fb-rows': () => drawFeedback(), log: () => drawLog() };
   function sortable(table) {
     const body = table.tBodies[0];
     const heads = [...table.tHead.rows[0].cells];
+    const labels = heads.map((h) => h.textContent.trim());
     let by = -1;
     let dir = 1;
+    const foot = el('div', 'table-foot');
     const count = el('p', 'muted small table-count');
     count.setAttribute('aria-live', 'polite');
-    table.closest('.tablewrap').after(count);
+    const moreBtn = el('button', 'btn ghost sm more', 'Show more');
+    moreBtn.type = 'button';
+    moreBtn.hidden = true;
+    moreBtn.addEventListener('click', () => {
+      limits[body.id] += 200;
+      more[body.id]?.();
+    });
+    foot.append(count, moreBtn);
+    table.closest('.tablewrap').after(foot);
     const apply = () => {
       if (by >= 0) {
         const rows = [...body.rows].sort((a, b) => dir * compare(sortValue(a.cells[by]), sortValue(b.cells[by])));
         body.append(...rows);
       }
+      // Each cell's column name, for a phone, where a row is a card with labelled lines (admin.css).
+      for (const row of body.rows) [...row.cells].forEach((td, i) => { if (labels[i] && !td.dataset.label) td.dataset.label = labels[i]; });
       watch.takeRecords(); // our own moves are no redraw
       const n = body.rows.length;
       const total = Number(body.dataset.total);
       count.textContent = !n ? '' : Number.isFinite(total) && total > n ? `${fmt(n)} of ${fmt(total)} shown` : count1(n);
+      moreBtn.hidden = !(body.id in limits && Number.isFinite(total) && total > n);
     };
     const count1 = (n) => `${fmt(n)} shown`;
     const watch = new MutationObserver(apply);
     watch.observe(body, { childList: true });
     heads.forEach((th, i) => {
       if (!th.textContent.trim()) return; // the actions' column
+      if (th.querySelector('input')) return; // the tick-all column
       const b = el('button', 'sort', th.textContent.trim());
       b.type = 'button';
       th.replaceChildren(b);
@@ -1292,8 +1533,8 @@
     if (!r || !r.ok) return;
     const v = await r.json();
     if (!$('mfa-codes').hidden) return; // the recovery codes stay until "I have kept them"
-    $('mfa-state').textContent = v.on ? `On. ${count(v.recoveryLeft, 'recovery code')} left.` : 'Off.';
-    $('mfa-state').classList.toggle('on', v.on);
+    $('mfa-state').textContent = v.on ? `On · ${count(v.recoveryLeft, 'recovery code')} left` : 'Off';
+    $('mfa-state').className = `pill ${v.on ? 'good' : 'bad'}`;
     mfaShow(v.on ? 'mfa-on' : 'mfa-off');
     mfaErr('');
   }
@@ -1313,7 +1554,7 @@
     mfaShow('mfa-codes');
   }
   $('mfa-start').addEventListener('click', async () => {
-    const d = await mfaPost({ op: 'start' });
+    const d = await busy($('mfa-start'), () => mfaPost({ op: 'start' }));
     if (!d) return;
     const svg = $('mfa-qr');
     svg.setAttribute('viewBox', `0 0 ${d.qr.size} ${d.qr.size}`);
@@ -1327,13 +1568,15 @@
   $('mfa-cancel').addEventListener('click', loadMfa);
   $('mfa-confirm-form').addEventListener('submit', async (e) => {
     e.preventDefault();
-    const d = await mfaPost({ op: 'confirm', code: $('mfa-confirm-code').value });
+    const d = await busy(e.submitter, () => mfaPost({ op: 'confirm', code: $('mfa-confirm-code').value }));
     $('mfa-confirm-code').value = '';
-    if (d) showCodes(d.recovery);
+    if (!d) return;
+    showCodes(d.recovery);
+    toast('Two-step login is on. Keep your recovery codes now.');
   });
   $('mfa-copy').addEventListener('click', async () => {
     const text = [...$('mfa-code-list').children].map((li) => li.textContent).join('\n');
-    await navigator.clipboard?.writeText(`Brieltje admin recovery codes\n${text}\n`).then(() => ($('mfa-copied').textContent = 'Copied.'), () => ($('mfa-copied').textContent = 'Select and copy them by hand.'));
+    await navigator.clipboard?.writeText(`Brieltje admin recovery codes\n${text}\n`).then(() => toast('Recovery codes copied.'), () => toast('Select and copy them by hand.', 'info'));
   });
   $('mfa-done').addEventListener('click', () => {
     $('mfa-code-list').replaceChildren(); // gone from the page
@@ -1347,11 +1590,16 @@
       $('mfa-change-code').focus();
       return;
     }
-    const d = await mfaPost({ op, code });
+    if (op === 'off' && !(await ask({ title: 'Turn two-step login off?', text: ['Logging in as admin then asks only for the password. Your recovery codes stop working.'], ok: 'Turn off', danger: true }))) return;
+    if (op === 'codes' && !(await ask({ title: 'Make new recovery codes?', text: ['Your old recovery codes stop working. You see the new ones once.'], ok: 'Make new codes' }))) return;
+    const d = await busy($(op === 'off' ? 'mfa-turn-off' : 'mfa-new-codes'), () => mfaPost({ op, code }));
     $('mfa-change-code').value = '';
     if (!d) return;
     if (op === 'codes') showCodes(d.recovery);
-    else loadMfa();
+    else {
+      loadMfa();
+      toast('Two-step login is off.');
+    }
   };
   $('mfa-change-form').addEventListener('submit', (e) => e.preventDefault());
   $('mfa-new-codes').addEventListener('click', () => mfaChange('codes'));
@@ -1366,7 +1614,7 @@
     const r = await fetch('/api/admin/sessions').catch(() => null);
     if (!r || !r.ok) return;
     const v = await r.json();
-    $('sess-count').textContent = v.others ? `${count(v.others, 'other admin session')} now.` : 'No other admin session now.';
+    $('sess-count').textContent = v.others ? `${count(v.others, 'other session')}` : 'No other sessions';
     $('sess-code').hidden = !v.mfa;
   }
   $('sess-form').addEventListener('submit', async (e) => {
@@ -1377,13 +1625,14 @@
       $('sess-code').focus();
       return;
     }
-    if (!confirm('Log out every other admin session? This browser stays logged in.')) return;
-    const r = await post('/api/admin/sessions', { op: 'logout-others', ...(code ? { code } : {}) }).catch(() => null);
+    if (!(await ask({ title: 'Log out every other admin session?', text: ['Every admin session but this browser\'s ends, on the panel and in the game. This browser stays logged in.'], ok: 'Log out the others', danger: true }))) return;
+    const r = await busy($('sess-out'), () => post('/api/admin/sessions', { op: 'logout-others', ...(code ? { code } : {}) }).catch(() => null));
     const d = r ? await r.json().catch(() => ({})) : {};
     $('sess-code').value = '';
     if (!r || !r.ok) return sessErr(d.error || 'That didn\'t work. Try again.');
     sessErr('');
-    $('sess-count').textContent = `${count(d.ended, 'admin session')} logged out.`;
+    toast(`${count(d.ended, 'admin session')} logged out.`);
+    loadSessions();
   });
 
   // ---- the Zombies rooms (GET and POST /api/admin/rooms): the admin closes one
@@ -1394,11 +1643,14 @@
     $('room-empty').hidden = rooms.length > 0;
     $('room-list').replaceChildren(...rooms.map((room) => {
       const li = el('li');
-      const close = el('button', 'btn ghost danger', 'Close');
+      const close = el('button', 'btn danger sm', 'Close room');
       close.type = 'button';
       close.addEventListener('click', async () => {
-        const c = await post('/api/admin/rooms', { id: room.id }).catch(() => null);
-        if (c?.ok) loadRooms();
+        if (!(await ask({ title: `Close ${room.owner}'s room?`, text: [`The Zombies game at ${room.place} ends for the ${count(room.players, 'player')} in it.`], ok: 'Close room', danger: true }))) return;
+        const c = await busy(close, () => call('/api/admin/rooms', { id: room.id }));
+        if (c.ok) toast(`${room.owner}'s room closed.`);
+        else if (c.status) toast('That room is gone already.', 'info');
+        loadRooms();
       });
       li.append(el('span', '', `${room.owner} · ${room.place}`), el('span', 'muted small', `${room.players} of ${room.max} · ${room.playing ? `wave ${room.wave}` : 'waiting'}`), close);
       return li;
@@ -1426,89 +1678,87 @@
 
   function drawHomes(data) {
     $('homes-empty').hidden = data.rows.length > 0;
-    const day = (v) => (v ? String(v).slice(0, 10) : '–');
+    const ymd = (v) => (v ? String(v).slice(0, 10) : '');
+    /** A cell with a day ('–' when none), sorting by it. */
+    const dayTd = (v, extra = '') => {
+      const td = sortTd(extra, ymd(v));
+      if (v) td.prepend(dayEl(ymd(v)));
+      else if (!extra) td.textContent = '–';
+      return td;
+    };
     $('homes-rows').replaceChildren(...data.rows.map((h) => {
       const tr = el('tr');
-      const btn = (text, fn) => {
-        const b = el('button', 'btn ghost', text);
-        b.type = 'button';
-        b.addEventListener('click', fn);
-        return b;
-      };
-      const state = !h.hasCode ? 'Locked, no code made' : h.enabled ? 'Locked, opens with the code' : 'Locked, code switched off';
-      const actions = el('td');
-      const shown = el('span', 'tag');
-      shown.hidden = true;
+      const home = HOME_NAMES[h.id] ?? h.id;
+      const state = el('td', 'state');
+      state.append(el('span', `pill${h.hasCode && h.enabled ? ' good' : ''}`, !h.hasCode ? 'No code made' : h.enabled ? 'Opens with the code' : 'Code switched off'));
+      const actions = el('td', 'acts');
       actions.append(
-        btn(h.hasCode ? 'New code' : 'Make a code', async () => {
-          const r = await post(`/api/admin/homes/${h.id}/code`, {});
-          if (!r.ok) return;
-          shown.textContent = (await r.json()).code; // shown once, never kept
-          shown.hidden = false; // the row is not drawn again, so the code stays in sight until the tab is left
-        }),
-        btn(h.enabled ? 'Switch off' : 'Switch on', async () => {
-          await post(`/api/admin/homes/${h.id}`, { enabled: !h.enabled });
+        btn(h.hasCode ? 'New code' : 'Make a code', async (b) => {
+          if (h.hasCode && !(await ask({ title: `Make a new code for ${home}?`, text: ['The old code stops working. Everyone who used it loses access, accounts too.', 'You see the new code once.'], ok: 'Make a new code', danger: true }))) return;
+          const r = await busy(b, () => call(`/api/admin/homes/${h.id}/code`, {}));
+          if (!r.ok) return void (r.status && toast(`${home}: no code made. Try again.`, 'bad'));
+          // Shown once in the dialog, never kept in the page.
+          await ask({ title: `The code for ${home}`, text: ["Give it to whoever may go in. It isn't shown again."], secret: String(r.d.code ?? ''), ok: 'Done', cancel: null });
           loadHomes();
-        }),
-        btn('Expiry', async () => {
-          const v = prompt('Code works until (YYYY-MM-DD), empty for no end', h.expiresAt ?? '');
-          if (v === null) return;
-          const r = await post(`/api/admin/homes/${h.id}`, { expiresAt: v.trim() || null });
-          if (!r.ok) alert('That is not a date (YYYY-MM-DD).');
-          loadHomes();
-        }),
-        shown,
+        }, h.hasCode ? 'btn ghost sm' : 'btn sm'),
       );
       if (h.hasCode) {
-        let armed = false;
-        const del = btn('Revoke', async () => {
-          if (!armed) {
-            armed = true;
-            del.textContent = 'Sure?';
-            setTimeout(() => { armed = false; del.textContent = 'Revoke'; }, 4000);
-            return;
-          }
-          await post(`/api/admin/homes/${h.id}/code`, null, 'DELETE');
-          loadHomes();
-        });
-        actions.append(del);
+        actions.append(
+          btn(h.enabled ? 'Switch off' : 'Switch on', async (b) => {
+            if (h.enabled && !(await ask({ title: `Switch ${home}'s code off?`, text: ['The code stops opening the home, and everyone who used it loses access. You can switch it on again later.'], ok: 'Switch off', danger: true }))) return;
+            const r = await busy(b, () => call(`/api/admin/homes/${h.id}`, { enabled: !h.enabled }));
+            if (r.ok) toast(`${home}: code switched ${h.enabled ? 'off' : 'on'}.`);
+            else if (r.status) toast(`${home}: not changed. Try again.`, 'bad');
+            loadHomes();
+          }),
+          btn('Expiry', async (b) => {
+            const v = await ask({
+              title: `Until when does ${home}'s code work?`,
+              text: ['Leave it empty for no end. Changing it ends the access of everyone who used the code.'],
+              input: { label: 'Works until', type: 'date', value: ymd(h.expiresAt), check: (x) => (!x || /^\d{4}-\d{2}-\d{2}$/.test(x) ? '' : 'Pick a date, or leave it empty.') },
+              ok: 'Save expiry',
+            });
+            if (v === null) return;
+            const r = await busy(b, () => call(`/api/admin/homes/${h.id}`, { expiresAt: v.trim() || null }));
+            if (r.ok) toast(v ? `${home}: the code works until ${dayFmt(v, { day: 'numeric', month: 'long', year: 'numeric' })}.` : `${home}: the code has no end date.`);
+            else if (r.status) toast('That is not a date the server accepts.', 'bad');
+            loadHomes();
+          }),
+          btn('Revoke', async (b) => {
+            if (!(await ask({ title: `Revoke ${home}'s code?`, text: ['The code is deleted. Everyone who used it loses access, accounts too. Only you get in until you make a new code.'], ok: 'Revoke code', danger: true }))) return;
+            const r = await busy(b, () => call(`/api/admin/homes/${h.id}/code`, null, 'DELETE'));
+            if (r.ok) toast(`${home}: code revoked.`);
+            else if (r.status) toast(`${home}: not revoked. Try again.`, 'bad');
+            loadHomes();
+          }, 'btn danger sm'),
+        );
       }
-      // A label per cell for the phone's layout (admin.css: table.hm), where the table's head is hidden.
-      const cell = (label, text) => {
-        const td = el('td', '', text);
-        td.dataset.label = label;
-        return td;
-      };
-      actions.className = 'acts';
       // The accounts that keep access (server/homes.mjs, home_grants): names as text only, each with its own remove.
       const kept = h.accounts ?? [];
-      const access = cell('With account', kept.length ? '' : '–');
-      access.classList.add('access');
+      const access = el('td', 'access', kept.length ? '' : '–');
       for (const a of kept) {
         const line = el('span', 'acc');
-        line.append(el('span', '', `${a.username} · ${day(a.at)} `), btn('Remove', async () => {
-          await post(`/api/admin/homes/${h.id}/access/${encodeURIComponent(a.username)}`, null, 'DELETE');
+        line.append(el('span', '', `${a.username} · ${ymd(a.at)} `), btn('Remove', async (b) => {
+          if (!(await ask({ title: `Remove ${a.username}'s access to ${home}?`, text: ['They need the code again to go in.'], ok: 'Remove access', danger: true }))) return;
+          const r = await busy(b, () => call(`/api/admin/homes/${h.id}/access/${encodeURIComponent(a.username)}`, null, 'DELETE'));
+          if (r.ok) toast(`${a.username} no longer has access to ${home}.`);
           loadHomes();
         }));
         access.append(line);
       }
       if (kept.length > 1) {
-        let armed = false;
-        const all = btn('Remove all', async () => {
-          if (!armed) {
-            armed = true;
-            all.textContent = 'Sure?';
-            setTimeout(() => { armed = false; all.textContent = 'Remove all'; }, 4000);
-            return;
-          }
-          await post(`/api/admin/homes/${h.id}/access`, null, 'DELETE');
+        access.append(btn('Remove all', async (b) => {
+          if (!(await ask({ title: `Remove every account's access to ${home}?`, text: [`${count(kept.length, 'account')} need the code again to go in.`], ok: 'Remove all access', danger: true }))) return;
+          const r = await busy(b, () => call(`/api/admin/homes/${h.id}/access`, null, 'DELETE'));
+          if (r.ok) toast(`Every account's access to ${home} removed.`);
           loadHomes();
-        });
-        access.append(all);
+        }, 'btn danger sm'));
       }
-      tr.append(el('td', 'home', HOME_NAMES[h.id] ?? h.id), el('td', 'state', state), cell('Code set', day(h.setAt)),
-        cell('Expires', day(h.expiresAt)), cell('Opened', `${fmt(h.unlocks)}${h.lastUnlockAt ? ` · ${day(h.lastUnlockAt)}` : ''}`),
-        cell('Wrong tries', `${fmt(h.fails)}${h.lastFailAt ? ` · ${day(h.lastFailAt)}` : ''}`), access, actions);
+      const opened = dayTd(h.lastUnlockAt, `${fmt(h.unlocks)}${h.lastUnlockAt ? ' · last ' : ''}`);
+      const wrong = dayTd(h.lastFailAt, `${fmt(h.fails)}${h.lastFailAt ? ' · last ' : ''}`);
+      // The count first, then the day of the last one.
+      for (const td of [opened, wrong]) if (td.firstChild?.nodeType === 1) td.append(td.firstChild);
+      tr.append(el('td', 'primary', home), state, dayTd(h.setAt), dayTd(h.expiresAt), opened, wrong, access, actions);
       return tr;
     }));
   }
@@ -1546,36 +1796,34 @@
       row.append(el('span', '', `${n} \u2605`), track, el('span', '', String(count)));
       return row;
     }));
+    drawStatus();
     const f = $('fb-filter').value;
     const q = $('fb-search').value.trim().toLowerCase();
     const shown = feedback.filter((x) => (!f || (f === 'comment' ? !!x.comment : x.stars === Number(f)))
       && (!q || [x.name, x.ip, x.comment].some((v) => String(v || '').toLowerCase().includes(q))));
-    $('fb-empty').hidden = feedback.length > 0;
-    $('fb-rows').dataset.total = String(feedback.length);
-    $('fb-rows').replaceChildren(...shown.slice(0, 500).map((x) => {
+    $('fb-empty').hidden = shown.length > 0;
+    $('fb-empty').textContent = feedback.length ? 'No feedback matches this search or filter.' : 'No feedback yet. Players are asked after two minutes of play.';
+    $('fb-rows').dataset.total = String(shown.length);
+    $('fb-rows').replaceChildren(...shown.slice(0, limits['fb-rows']).map((x) => {
       const tr = el('tr');
       const name = el('td', '', x.name || 'No name');
       name.append(el('span', 'tag', x.typed ? 'alone, as typed' : 'together'));
-      const del = el('button', 'btn ghost', 'Delete');
+      const del = el('button', 'btn danger sm', 'Delete');
       del.type = 'button';
-      let armed = false;
       del.addEventListener('click', async () => {
-        if (!armed) {
-          armed = true;
-          del.textContent = 'Sure?';
-          setTimeout(() => { armed = false; del.textContent = 'Delete'; }, 4000);
-          return;
-        }
-        const r = await post(`/api/admin/feedback/${x.id}`, null, 'DELETE');
-        if (r.ok) {
+        if (!(await ask({ title: 'Delete this feedback?', text: [`${x.stars ? `${x.stars} stars` : 'No stars'}${x.comment ? `, "${x.comment.slice(0, 80)}${x.comment.length > 80 ? '…' : ''}"` : ''}, from ${x.name || 'no name'}.`, 'It is deleted for good and no longer counts in the rating.'], ok: 'Delete feedback', danger: true }))) return;
+        await busy(del, async () => {
+          const r = await call(`/api/admin/feedback/${x.id}`, null, 'DELETE');
+          if (!r.ok) return void (r.status && toast("The feedback wasn't deleted. Try again.", 'bad'));
           feedback = feedback.filter((y) => y !== x);
           drawFeedback();
-        }
+          toast('Feedback deleted.');
+        });
       });
-      const actions = el('td');
+      const actions = el('td', 'acts');
       actions.append(del);
       const mode = { explore: 'Explore', action: 'Action', paintball: 'Paintball' }[x.mode] ?? '';
-      tr.append(el('td', '', x.time), sortTd(starText(x.stars), x.stars ?? '', 'stars'), el('td', 'comment', x.comment || ''), name,
+      tr.append(timeTd(beEpoch(x.time), x.time), sortTd(starText(x.stars), x.stars ?? '', 'stars primary'), el('td', 'comment', x.comment || ''), name,
         el('td', '', x.ip || ''), el('td', '', [mode, x.lang?.toUpperCase()].filter(Boolean).join(' \u00b7 ')), actions);
       return tr;
     }));
@@ -1606,11 +1854,13 @@
     const f = $('log-filter').value;
     const q = $('log-search').value.trim().toLowerCase();
     const shown = log.filter((e) => (!f || kind(e) === f) && (!q || [e.username, e.ip, e.detail].some((v) => String(v || '').toLowerCase().includes(q))));
-    $('log').dataset.total = String(log.length);
-    $('log').replaceChildren(...shown.slice(0, 500).map((e) => {
+    $('log').dataset.total = String(shown.length);
+    $('log').replaceChildren(...shown.slice(0, limits.log).map((e) => {
       const [label, tone] = EVENTS[e.event] ?? [e.event, ''];
-      const tr = el('tr', tone && `ev-${tone}`); // not .bad: the form's .bad (red border) would apply
-      tr.append(el('td', '', e.time), el('td', '', label), el('td', '', e.username || ''), el('td', '', e.ip || ''), el('td', '', e.detail || ''));
+      const tr = el('tr');
+      const what = el('td', 'primary');
+      what.append(el('span', `ev${tone ? ` ${tone}` : ''}`, label));
+      tr.append(timeTd(beEpoch(e.time), e.time), what, el('td', '', e.username || ''), el('td', '', e.ip || ''), el('td', '', e.detail || ''));
       return tr;
     }));
   }
@@ -1623,7 +1873,7 @@
     $('login-err').hidden = true;
     // With two-step login on, the right password asks for the code: the password stays in its field until then.
     const code = $('code-box').hidden ? undefined : $('code').value.trim();
-    const r = await post('/api/login', { username: $('user').value.trim(), password: $('pass').value, ...(code ? { code } : {}) }).catch(() => null);
+    const r = await busy($('login-btn'), () => post('/api/login', { username: $('user').value.trim(), password: $('pass').value, ...(code ? { code } : {}) }).catch(() => null));
     if (r?.ok) {
       $('pass').value = $('code').value = '';
       $('code-box').hidden = true;
@@ -1651,7 +1901,7 @@
   $('logout').addEventListener('click', async () => {
     live?.close();
     live = null;
-    await post('/api/admin/logout', {});
+    await busy($('logout'), () => post('/api/admin/logout', {}).catch(() => null));
     entries = [];
     log = [];
     feedback = [];

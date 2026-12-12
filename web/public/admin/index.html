@@ -4,207 +4,224 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="robots" content="noindex" />
+  <meta name="theme-color" content="#0d1430" />
   <title>Admin · Brieltje</title>
   <link rel="icon" href="/icon-192.png" />
+  <link rel="stylesheet" href="/brand.css" />
   <link rel="stylesheet" href="/interested/interested.css" />
   <link rel="stylesheet" href="/admin/admin.css" />
   <link rel="stylesheet" href="/slides/slides.css" />
   <link rel="stylesheet" href="/menu-theme.css" />
 </head>
-<body class="admin signed-out">
+<!-- The admin console (admin.js): a sidebar of sections in groups, a page per section, toasts for results and a
+     dialog that names what a destructive action does. Logged out: a login card over the slideshow. -->
+<body class="admin console signed-out">
 <div class="slides bg" data-slides></div>
-<main>
-  <div class="card">
-    <header>
-      <a class="brand" href="/"><img src="/brand/wordmark.svg" alt="Brieltje" width="120" height="36" /></a>
-      <span class="head-tools">
-        <span class="live" id="live" title="Live"><i></i> Live</span>
-        <a class="btn ghost" href="/admin/host/" id="host-link">Host</a>
-        <a class="btn ghost" href="/admin/scores/" target="_blank" rel="noopener" id="scores-link"><span class="long">Scoreboard</span><span class="short">Scores</span> ↗</a>
-        <button class="btn ghost" type="button" id="logout" hidden>Log out</button>
-      </span>
+
+<div class="login-wrap" id="login-wrap">
+  <section id="login" class="card login-card" hidden>
+    <img class="login-logo" src="/brand/logo-row.svg" alt="Brieltje" width="167" height="34" />
+    <h1>Admin</h1>
+    <p class="muted">Log in with the game's admin account.</p>
+    <form id="login-form">
+      <label class="field" for="user">Username</label>
+      <input type="text" id="user" autocomplete="username" value="admin" required />
+      <label class="field" for="pass">Password</label>
+      <input type="password" id="pass" autocomplete="current-password" required />
+      <!-- Two-step login (server/adminMfa.mjs): asked for once the password was right. -->
+      <div id="code-box" hidden>
+        <label class="field" for="code">Code from your authenticator app</label>
+        <input type="text" id="code" autocomplete="one-time-code" autocapitalize="off" maxlength="11" spellcheck="false" />
+        <p class="muted small">The 6 digits the app shows now. Lost your phone? Type one of your recovery codes instead.</p>
+      </div>
+      <p class="error" id="login-err" role="alert" hidden></p>
+      <div class="actions"><button class="btn" type="submit" id="login-btn">Log in</button></div>
+    </form>
+  </section>
+  <footer class="login-foot"><a href="/interested/">The sign-up page</a> · <a href="/inschrijven/">The game night page</a> · <a href="/legal/privacy.html">Privacy</a><div class="slides-place" data-slides-controls></div></footer>
+</div>
+
+<div class="shell" id="app" hidden>
+  <!-- The sidebar: the sections in groups, the night's other pages, live or not, logging out. A drawer on a phone. -->
+  <aside class="side" id="side" aria-label="Admin">
+    <div class="side-head">
+      <a class="brand" href="/"><img src="/brand/logo-row.svg" alt="Brieltje" width="134" height="27" /></a>
+      <span class="side-tag">Admin</span>
+    </div>
+    <nav class="side-nav" id="tabs" aria-label="Sections">
+      <p class="nav-group">Live</p>
+      <button type="button" data-tab="overview" id="tab-overview"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 17V9m5 8V4m5 13v-6m4 6H2" /></svg><span>Overview</span></button>
+      <button type="button" data-tab="online" id="tab-online"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="2.5" /><path d="M5.5 5.5a6.4 6.4 0 0 0 0 9m9-9a6.4 6.4 0 0 1 0 9" /></svg><span>Online now</span><span class="count" id="online-badge" hidden></span></button>
+      <p class="nav-group">Game night</p>
+      <button type="button" data-tab="night" id="tab-night"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M15 12.5A6.5 6.5 0 0 1 7.5 5a6.5 6.5 0 1 0 7.5 7.5Z" /></svg><span>Control panel</span></button>
+      <button type="button" data-tab="gamenight" id="tab-gamenight"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 3h12v14H4zM7 7h6M7 10h6M7 13h4" /></svg><span>Registrations</span></button>
+      <p class="nav-group">People</p>
+      <button type="button" data-tab="accounts" id="tab-accounts"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="7" r="3.5" /><path d="M3.5 17c.8-3.3 3.4-5 6.5-5s5.7 1.7 6.5 5" /></svg><span>Accounts</span></button>
+      <button type="button" data-tab="signups" id="tab-signups"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 9.5 10 4l7 5.5V17H3zM8 17v-4h4v4" /></svg><span>Interest sign-ups</span></button>
+      <button type="button" data-tab="feedback" id="tab-feedback"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m10 3 2.1 4.4 4.9.6-3.6 3.3.9 4.8L10 13.8 5.7 16.1l.9-4.8L3 8l4.9-.6Z" /></svg><span>Feedback</span></button>
+      <p class="nav-group">Access and security</p>
+      <button type="button" data-tab="homes" id="tab-homes"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="4" y="9" width="12" height="8" rx="1.5" /><path d="M7 9V6.5a3 3 0 0 1 6 0V9" /></svg><span>Homes</span></button>
+      <button type="button" data-tab="security" id="tab-security"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2.5 16 5v4.5c0 3.8-2.6 6.6-6 8-3.4-1.4-6-4.2-6-8V5Z" /></svg><span>Security</span></button>
+      <button type="button" data-tab="logins" id="tab-logins"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 4h12M4 8h12M4 12h12M4 16h8" /></svg><span>Login log</span></button>
+    </nav>
+    <div class="side-links">
+      <p class="nav-group">Other pages</p>
+      <a href="/admin/host/" target="_blank" rel="noopener" id="host-link">Host page <span aria-hidden="true">↗</span></a>
+      <a href="/admin/watch/" target="_blank" rel="noopener">Hall screen <span aria-hidden="true">↗</span></a>
+      <a href="/admin/scores/" target="_blank" rel="noopener" id="scores-link">Scoreboard <span aria-hidden="true">↗</span></a>
+      <a href="/" target="_blank" rel="noopener">The game <span aria-hidden="true">↗</span></a>
+    </div>
+    <div class="side-foot">
+      <span class="live" id="live" title="Connecting"><i></i> <span id="live-text">Connecting</span></span>
+      <button class="btn ghost sm" type="button" id="logout">Log out</button>
+    </div>
+  </aside>
+  <button class="scrim" type="button" id="scrim" aria-label="Close the menu" tabindex="-1" hidden></button>
+
+  <div class="content">
+    <!-- On a phone: the menu button, the section's name, live or not. -->
+    <header class="mobilebar" id="topbar">
+      <button class="icon-btn" type="button" id="menu-btn" aria-label="Menu" aria-controls="side" aria-expanded="false"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 5h14M3 10h14M3 15h14" /></svg></button>
+      <b id="mobile-title">Overview</b>
+      <span class="live-dot" id="live-dot" aria-hidden="true"></span>
     </header>
 
-    <section id="login" hidden>
-      <h1>Admin</h1>
-      <p class="muted">Log in with the game's admin account.</p>
-      <form id="login-form">
-        <label class="field" for="user">Username</label>
-        <input type="text" id="user" autocomplete="username" value="admin" required />
-        <label class="field" for="pass">Password</label>
-        <input type="password" id="pass" autocomplete="current-password" required />
-        <!-- Two-step login (server/adminMfa.mjs): asked for once the password was right. -->
-        <div id="code-box" hidden>
-          <label class="field" for="code">Code from your authenticator app</label>
-          <input type="text" id="code" autocomplete="one-time-code" autocapitalize="off" maxlength="11" spellcheck="false" />
-          <p class="muted small">The 6 digits the app shows now. Lost your phone? Type one of your recovery codes instead.</p>
+    <header class="page-head">
+      <div>
+        <h1 id="page-title">Overview</h1>
+        <p class="muted" id="page-sub"></p>
+      </div>
+      <div class="seg period" id="period" role="group" aria-label="Period">
+        <button type="button" data-period="today" aria-pressed="true">Today</button>
+        <button type="button" data-period="yesterday" aria-pressed="false">Yesterday</button>
+        <button type="button" data-period="d7" aria-pressed="false">7 days</button>
+        <button type="button" data-period="d30" aria-pressed="false">30 days</button>
+      </div>
+    </header>
+
+    <section data-panel="overview" id="panel-overview" aria-labelledby="page-title">
+      <!-- Status cards: who plays now, the coming game night, the live connection. -->
+      <div class="status-cards">
+        <a class="scard now" href="#online">
+          <span class="scard-k"><i aria-hidden="true"></i>Playing now</span>
+          <b id="now-n">0</b>
+          <span class="muted small" id="now-split">Nobody right now</span>
+        </a>
+        <a class="scard" href="#night" id="night-card">
+          <span class="scard-k">Next game night</span>
+          <b id="night-card-when">Not planned</b>
+          <span class="muted small" id="night-card-sub"></span>
+        </a>
+        <a class="scard" href="#gamenight" id="reg-card">
+          <span class="scard-k">Registrations</span>
+          <b id="reg-card-n">0</b>
+          <span class="muted small" id="reg-card-sub"></span>
+        </a>
+        <a class="scard" href="#feedback" id="fb-card">
+          <span class="scard-k">Feedback</span>
+          <b id="fb-card-n">–</b>
+          <span class="muted small" id="fb-card-sub"></span>
+        </a>
+      </div>
+
+      <div class="period-head">
+        <div>
+          <h2 id="period-title">Today</h2>
+          <p class="muted small"><span id="period-range"></span> <span id="period-compare"></span></p>
         </div>
-        <p class="error" id="login-err" role="alert" hidden></p>
-        <div class="actions"><button class="btn" type="submit">Log in</button></div>
-      </form>
+      </div>
+      <div class="stats kpis" id="kpis"></div>
+
+      <div class="chart hours panel">
+        <div class="chart-head">
+          <div>
+            <h3>When people play</h3>
+            <div class="total" id="hours-sub"></div>
+          </div>
+          <div class="seg small" id="hours-metric" role="group" aria-label="Measure">
+            <button type="button" data-metric="players" aria-pressed="true">Players</button>
+            <button type="button" data-metric="visitors" aria-pressed="false">Visitors</button>
+            <button type="button" data-metric="starts" aria-pressed="false">Games</button>
+            <button type="button" data-metric="minutes" aria-pressed="false">Minutes</button>
+          </div>
+        </div>
+        <div id="hours"></div>
+      </div>
+
+      <h2 class="sub">Per day <span class="muted small">last 30 days</span></h2>
+      <div class="charts" id="charts"></div>
+      <h2 class="sub">How people play <span class="muted small" id="splits-period"></span></h2>
+      <div class="splits" id="splits"></div>
+      <details class="help" id="how">
+        <summary>How we count</summary>
+        <ul>
+          <li><b>Players</b> are browsers that started a game. Each one counts once a day.</li>
+          <li><b>Visitors</b> are browsers that opened the game page. Each one counts once a day.</li>
+          <li>A browser is its internet address together with the browser's name. The server hashes that pair with a code that changes every Belgian day.</li>
+          <li>Two people at home on one connection with the same browser count as one.</li>
+          <li>One person on a phone and on a laptop counts as two.</li>
+          <li>A phone that moves from Wi-Fi to mobile data can count twice.</li>
+          <li>Nobody can be recognised on a later day. A period of several days adds up each day's count.</li>
+          <li><b>Different players</b> come from the names in the login log. Players together have their name in the game. Players alone have the name they typed, which nobody checks. Players alone who typed no name are missing.</li>
+          <li><b>Time played</b> adds a minute for each full minute of play with the game in view. A game shorter than a minute adds nothing.</li>
+          <li><b>Most at once</b> is the highest number playing at the same moment. The server checks every second.</li>
+          <li><b>Not counted:</b> your own visits and games as admin. Browsers that ask not to be tracked. Bots and link previews. Pages loaded ahead of time.</li>
+          <li><b>Today</b> starts at 00:00 Belgian time. It is compared with yesterday until the same time.</li>
+          <li id="how-secret" hidden><b>The server has no STATS_SECRET yet.</b> Until it has one, a restart can count a visitor again.</li>
+          <li id="how-since" hidden></li>
+          <li id="how-before" hidden></li>
+          <li>Counted without cookies. Only totals per day and per hour are kept. The privacy policy explains it.</li>
+        </ul>
+      </details>
+      <p class="muted small" id="since"></p>
     </section>
 
-    <!-- The game night control panel: once logged in, above the tabs. Links only; each page keeps its own admin check.
-         Pages for another screen open in a new tab (rel="noopener"); the panel's own tabs open here. -->
-    <details class="night" id="night" open hidden>
-      <summary><h2>Game night control panel</h2></summary>
-      <p class="night-status" id="night-status" aria-live="polite"></p>
-      <h3 class="night-when">Before the night</h3>
+    <section data-panel="online" id="panel-online" aria-labelledby="page-title" hidden>
+      <div class="panel">
+        <div class="panel-head"><h2>Players</h2><span class="muted small" id="online-count"></span></div>
+        <ul class="online" id="online-list"></ul>
+      </div>
+      <div class="panel">
+        <div class="panel-head"><h2>Zombies rooms</h2></div>
+        <ul class="online" id="room-list"></ul>
+        <p class="empty-state" id="room-empty">No rooms open.</p>
+      </div>
+    </section>
+
+    <!-- The game night control panel: links only; each page keeps its own admin check. Pages for another screen open
+         in a new tab (rel="noopener"); the panel's own sections open here. -->
+    <section data-panel="night" id="night" aria-labelledby="page-title" hidden>
+      <div class="night-status" id="night-status" aria-live="polite"></div>
+      <h2 class="night-when">Before the night</h2>
       <div class="night-grid">
         <a class="night-btn" href="#gamenight" data-jump="gamenight"><b>Registrations</b><span>Who signed up for which part. Confirm them or put them on the waiting list, and send the mails.</span></a>
         <a class="night-btn" href="/inschrijven/" target="_blank" rel="noopener"><b>Sign-up page ↗</b><span>The public page people sign up on. Check what they see.</span></a>
       </div>
-      <h3 class="night-when">During the night</h3>
+      <h2 class="night-when">During the night</h2>
       <p class="muted small">Log in on this panel first on each PC or phone that opens these pages.</p>
       <div class="night-grid">
-        <a class="night-btn main" href="/admin/host/" target="_blank" rel="noopener"><b>Host page ↗</b><span>Plan the programme and make the teams before the night; start and stop games, lock the doors, freeze and announce during it. Keep it on your own laptop or phone.</span></a>
+        <a class="night-btn main" href="/admin/host/" target="_blank" rel="noopener"><b>Host page ↗</b><span>Plan the programme and make the teams before the night. Start and stop games, lock the doors, freeze and announce during it. Keep it on your own laptop or phone.</span></a>
         <a class="night-btn main" href="/admin/watch/" target="_blank" rel="noopener"><b>Hall screen ↗</b><span>Scores, clock and up to four player views. Open it on the beamer PC. Press H there for its keys.</span></a>
         <a class="night-btn" href="/admin/scores/" target="_blank" rel="noopener"><b>Scoreboard ↗</b><span>Live scores on a second TV. Press Tonight there for the evening's totals per team and per player, also after the night.</span></a>
         <a class="night-btn" href="/" target="_blank" rel="noopener"><b>The game ↗</b><span>Play or look around as admin. On your own laptop.</span></a>
-        <a class="night-btn" href="#online" data-jump="online"><b>Online now</b><span>Who is playing, their ping and the Zombies rooms. Here in the panel.</span></a>
+        <a class="night-btn" href="#online" data-jump="online"><b>Online now</b><span>Who is playing, their ping and the Zombies rooms.</span></a>
       </div>
-      <h3 class="night-when">After the night</h3>
+      <h2 class="night-when">After the night</h2>
       <div class="night-grid">
-        <a class="night-btn" href="#feedback" data-jump="feedback"><b>Feedback</b><span>Players' stars and comments. Here in the panel.</span></a>
+        <a class="night-btn" href="#feedback" data-jump="feedback"><b>Feedback</b><span>Players' stars and comments.</span></a>
       </div>
-    </details>
+    </section>
 
-    <section id="app" hidden>
-      <!-- Sticky: the tabs, and on the overview the period every number follows. -->
-      <div class="topbar" id="topbar">
-        <nav class="tabs" role="tablist" aria-label="Admin" id="tabs">
-          <button type="button" role="tab" id="tab-overview" aria-controls="panel-overview" data-tab="overview" aria-selected="true">Overview</button>
-          <button type="button" role="tab" id="tab-signups" aria-controls="panel-signups" data-tab="signups" aria-selected="false" tabindex="-1">Sign-ups</button>
-          <button type="button" role="tab" id="tab-gamenight" aria-controls="panel-gamenight" data-tab="gamenight" aria-selected="false" tabindex="-1">Game night</button>
-          <button type="button" role="tab" id="tab-feedback" aria-controls="panel-feedback" data-tab="feedback" aria-selected="false" tabindex="-1">Feedback</button>
-          <button type="button" role="tab" id="tab-homes" aria-controls="panel-homes" data-tab="homes" aria-selected="false" tabindex="-1">Homes</button>
-          <button type="button" role="tab" id="tab-accounts" aria-controls="panel-accounts" data-tab="accounts" aria-selected="false" tabindex="-1">Accounts</button>
-          <button type="button" role="tab" id="tab-logins" aria-controls="panel-logins" data-tab="logins" aria-selected="false" tabindex="-1">Logins</button>
-          <button type="button" role="tab" id="tab-security" aria-controls="panel-security" data-tab="security" aria-selected="false" tabindex="-1">Security</button>
-          <button type="button" role="tab" id="tab-online" aria-controls="panel-online" data-tab="online" aria-selected="false" tabindex="-1">Online now <span class="count" id="online-badge" hidden></span></button>
-        </nav>
-        <div class="seg period" id="period" role="group" aria-label="Period">
-          <button type="button" data-period="today" aria-pressed="true">Today</button>
-          <button type="button" data-period="yesterday" aria-pressed="false">Yesterday</button>
-          <button type="button" data-period="d7" aria-pressed="false">7 days</button>
-          <button type="button" data-period="d30" aria-pressed="false">30 days</button>
+    <section data-panel="gamenight" id="panel-gamenight" aria-labelledby="page-title" hidden>
+      <div class="stats" id="gn-kpis"></div>
+      <div class="panel">
+        <div class="panel-head">
+          <h2>Mails</h2>
+          <span class="badge" id="gn-state"></span>
         </div>
-      </div>
-
-      <section data-panel="overview" id="panel-overview" role="tabpanel" aria-labelledby="tab-overview">
-        <div class="now">
-          <span class="now-n"><i aria-hidden="true"></i><b id="now-n">0</b> playing now</span>
-          <span class="muted small" id="now-split"></span>
-          <span class="now-links"><a href="#online">Who is playing</a><a href="/admin/scores/" target="_blank" rel="noopener">Scoreboard ↗</a></span>
-        </div>
-        <div class="period-head">
-          <div>
-            <h2 id="period-title">Today</h2>
-            <p class="muted small" id="period-range"></p>
-            <p class="muted small" id="period-compare"></p>
-          </div>
-          <details class="how" id="how">
-            <summary>How we count</summary>
-            <ul>
-              <li><b>Players</b> are browsers that started a game. Each one counts once a day.</li>
-              <li><b>Visitors</b> are browsers that opened the game page. Each one counts once a day.</li>
-              <li>A browser is its internet address together with the browser's name. The server hashes that pair with a code that changes every Belgian day.</li>
-              <li>Two people at home on one connection with the same browser count as one.</li>
-              <li>One person on a phone and on a laptop counts as two.</li>
-              <li>A phone that moves from Wi-Fi to mobile data can count twice.</li>
-              <li>Nobody can be recognised on a later day. A period of several days adds up each day's count.</li>
-              <li><b>Different players</b> come from the names in the login log. Players together have their name in the game. Players alone have the name they typed, which nobody checks. Players alone who typed no name are missing.</li>
-              <li><b>Time played</b> adds a minute for each full minute of play with the game in view. A game shorter than a minute adds nothing.</li>
-              <li><b>Most at once</b> is the highest number playing at the same moment. The server checks every second.</li>
-              <li><b>Not counted:</b> your own visits and games as admin. Browsers that ask not to be tracked. Bots and link previews. Pages loaded ahead of time.</li>
-              <li><b>Today</b> starts at 00:00 Belgian time. It is compared with yesterday until the same time.</li>
-              <li id="how-secret" hidden><b>The server has no STATS_SECRET yet.</b> Until it has one, a restart can count a visitor again.</li>
-              <li id="how-since" hidden></li>
-              <li id="how-before" hidden></li>
-            </ul>
-          </details>
-        </div>
-        <div class="stats kpis" id="kpis"></div>
-
-        <div class="chart hours">
-          <div class="chart-head">
-            <div>
-              <h3>When people play</h3>
-              <div class="total" id="hours-sub"></div>
-            </div>
-            <div class="seg small" id="hours-metric" role="group" aria-label="Measure">
-              <button type="button" data-metric="players" aria-pressed="true">Players</button>
-              <button type="button" data-metric="visitors" aria-pressed="false">Visitors</button>
-              <button type="button" data-metric="starts" aria-pressed="false">Games</button>
-              <button type="button" data-metric="minutes" aria-pressed="false">Minutes</button>
-            </div>
-          </div>
-          <div id="hours"></div>
-        </div>
-
-        <h2 class="sub">Per day <span class="muted small">last 30 days</span></h2>
-        <div class="charts" id="charts"></div>
-        <h2 class="sub">How people play <span class="muted small" id="splits-period"></span></h2>
-        <div class="splits" id="splits"></div>
-        <p class="muted small" id="since"></p>
-        <p class="muted small">Counted without cookies. Only totals per day and per hour are kept. The privacy policy explains it.</p>
-      </section>
-
-      <section data-panel="signups" id="panel-signups" role="tabpanel" aria-labelledby="tab-signups" hidden>
-        <p class="muted small" id="storage"></p>
-        <div class="stats" id="stats"></div>
-        <div class="toolbar">
-          <input type="text" id="search" placeholder="Search name, email, street, comments" />
-          <select id="filter">
-            <option value="">Everyone</option>
-            <option value="updates">Wants an email when it's planned</option>
-            <option value="house">Wants their house in the game</option>
-            <option value="new">Status: new</option>
-            <option value="contacted">Status: contacted</option>
-            <option value="modelled">Status: modelled</option>
-            <option value="declined">Status: declined</option>
-          </select>
-          <button class="btn ghost" type="button" id="copy-emails" title="The addresses of everyone shown who wants an email, to paste in Bcc">Copy addresses</button>
-        </div>
-        <p class="muted small" id="copied" hidden></p>
-        <div id="entries"></div>
-        <p class="muted" id="empty" hidden>No sign-ups yet.</p>
-      </section>
-
-      <section data-panel="gamenight" id="panel-gamenight" role="tabpanel" aria-labelledby="tab-gamenight" hidden>
-        <form class="gn-night" id="gn-form">
-          <h2 class="sub">The night <span class="muted small">as <a href="/inschrijven/" target="_blank" rel="noopener">brieltje.be/inschrijven</a> shows it</span></h2>
-          <label class="field" for="gn-place">Place (name and address of the hall)</label>
-          <input type="text" id="gn-place" maxlength="200" placeholder="To be decided" />
-          <div class="gn-when">
-            <div><label class="field" for="gn-date">Date</label><input type="date" id="gn-date" /></div>
-            <div><label class="field" for="gn-doors">Everyone welcome from</label><input type="time" id="gn-doors" /></div>
-          </div>
-          <div class="gn-part">
-            <b>Part 1</b> <span class="muted small">child-friendly games</span>
-            <div class="gn-when">
-              <div><label class="field" for="gn-from1">From</label><input type="time" id="gn-from1" /></div>
-              <div><label class="field" for="gn-until1">Until</label><input type="time" id="gn-until1" /></div>
-              <div><label class="field" for="gn-pcs1">PCs</label><input type="number" id="gn-pcs1" min="0" max="999" inputmode="numeric" /></div>
-            </div>
-          </div>
-          <div class="gn-part">
-            <b>Part 2</b> <span class="muted small">16+ (with paint guns)</span>
-            <div class="gn-when">
-              <div><label class="field" for="gn-from2">From</label><input type="time" id="gn-from2" /></div>
-              <div><label class="field" for="gn-until2">Until</label><input type="time" id="gn-until2" /></div>
-              <div><label class="field" for="gn-pcs2">PCs</label><input type="number" id="gn-pcs2" min="0" max="999" inputmode="numeric" /></div>
-            </div>
-          </div>
-          <p class="muted small">An empty field shows "Nog te bepalen" (to be decided) on the page. The PCs per part are only for you: the page shows how many registrations came in, never the places.</p>
-          <label class="consent gn-open"><input type="checkbox" id="gn-open" checked /><span><b>Open for registrations</b><br /><span class="muted small">Untick and save to stop taking registrations. Whoever signed up can still look at or cancel theirs.</span></span></label>
-          <div class="actions"><button class="btn" type="submit" id="gn-save">Save</button><span class="muted small" id="gn-saved" aria-live="polite"></span></div>
-        </form>
-        <h2 class="sub">Registrations <span class="badge" id="gn-state"></span></h2>
-        <div class="stats" id="gn-kpis"></div>
         <p class="muted small" id="gn-mail-state"></p>
         <!-- 1. Choose rows and give them a status. 2. Send the mails. 3. Three days before, ask whether they're still coming: one mail per address, for both parts. -->
-        <div class="toolbar gn-steps">
+        <div class="btn-row gn-steps">
           <button class="btn" type="button" id="gn-send">Send mails</button>
           <button class="btn ghost" type="button" data-remind>Ask: still coming?</button>
           <!-- A place came free: the one who waits longest for that part gets it (Yoshi, 8 Dec 2026). Then "Send mails". -->
@@ -214,33 +231,128 @@
           <button class="btn ghost" type="button" id="gn-test">Send test mails to me</button>
         </div>
         <p class="muted small" id="gn-sent" aria-live="polite" hidden></p>
+      </div>
+
+      <div class="panel flush">
         <div class="toolbar">
-          <input type="text" id="gn-search" placeholder="Search name, email" />
+          <input type="search" id="gn-search" placeholder="Search name or email" aria-label="Search registrations" />
           <select id="gn-part" aria-label="Part"><option value="">Both parts</option><option value="1">Part 1</option><option value="2">Part 2</option></select>
           <select id="gn-status" aria-label="Status"><option value="">Every status</option><option value="received">Received</option><option value="confirmed">Confirmed</option><option value="waitlist">Waiting list</option><option value="declined">Declined</option><option value="cancelled">Cancelled</option></select>
+          <span class="toolbar-end">
+            <button class="btn ghost sm" type="button" id="gn-copy" title="The email addresses of everyone shown, to paste in Bcc">Copy emails</button>
+          </span>
         </div>
-        <div class="toolbar gn-bulk">
+        <div class="bulkbar gn-bulk">
           <span class="muted small" id="gn-picked">Tick rows, then:</span>
-          <button class="btn ghost" type="button" data-set="confirmed">Confirm</button>
-          <button class="btn ghost" type="button" data-set="waitlist">Waiting list</button>
-          <button class="btn ghost" type="button" data-set="declined">Decline</button>
-          <button class="btn ghost" type="button" data-set="received">Back to received</button>
-        </div>
-        <div class="toolbar">
-          <button class="btn ghost" type="button" id="gn-copy" title="The email addresses of everyone shown, to paste in Bcc">Copy emails</button>
-          <button class="btn danger" type="button" id="gn-clear">Delete all</button>
+          <button class="btn ghost sm" type="button" data-set="confirmed">Confirm</button>
+          <button class="btn ghost sm" type="button" data-set="waitlist">Waiting list</button>
+          <button class="btn ghost sm" type="button" data-set="declined">Decline</button>
+          <button class="btn ghost sm" type="button" data-set="received">Back to received</button>
         </div>
         <p class="muted small" id="gn-copied" hidden></p>
         <div class="tablewrap"><table class="log gn"><thead><tr><th><input type="checkbox" id="gn-all" aria-label="Tick every row shown" /></th><th>Signed up</th><th>Name</th><th>Email</th><th>Part</th><th>As</th><th>Status</th><th></th></tr></thead><tbody id="gn-rows"></tbody></table></div>
-        <p class="muted" id="gn-empty" hidden>No registrations yet.</p>
-        <p class="muted small">After the night, delete all registrations. The privacy policy promises that within a month.</p>
-      </section>
+        <p class="empty-state" id="gn-empty" hidden>No registrations yet. They show here as people sign up on brieltje.be/inschrijven.</p>
+      </div>
 
-      <section data-panel="feedback" id="panel-feedback" role="tabpanel" aria-labelledby="tab-feedback" hidden>
-        <div class="stats" id="fb-kpis"></div>
-        <div class="fb-spread" id="fb-spread"></div>
+      <form class="panel gn-night" id="gn-form" novalidate>
+        <div class="panel-head"><h2>The night's details</h2><span class="muted small">as <a href="/inschrijven/" target="_blank" rel="noopener">brieltje.be/inschrijven</a> shows it</span></div>
+        <label class="field" for="gn-place">Place (name and address of the hall)</label>
+        <input type="text" id="gn-place" maxlength="200" placeholder="To be decided" />
+        <div class="gn-when">
+          <div><label class="field" for="gn-date">Date</label><input type="date" id="gn-date" /></div>
+          <div><label class="field" for="gn-doors">Everyone welcome from</label><input type="time" id="gn-doors" /></div>
+        </div>
+        <div class="gn-parts">
+          <fieldset class="gn-part">
+            <legend>Part 1 <span class="muted small">child-friendly games</span></legend>
+            <div class="gn-when three">
+              <div><label class="field" for="gn-from1">From</label><input type="time" id="gn-from1" /></div>
+              <div><label class="field" for="gn-until1">Until</label><input type="time" id="gn-until1" /></div>
+              <div><label class="field" for="gn-pcs1">PCs</label><input type="number" id="gn-pcs1" min="0" max="999" inputmode="numeric" /></div>
+            </div>
+            <p class="field-err" id="gn-err1" hidden></p>
+          </fieldset>
+          <fieldset class="gn-part">
+            <legend>Part 2 <span class="muted small">16+ (with paint guns)</span></legend>
+            <div class="gn-when three">
+              <div><label class="field" for="gn-from2">From</label><input type="time" id="gn-from2" /></div>
+              <div><label class="field" for="gn-until2">Until</label><input type="time" id="gn-until2" /></div>
+              <div><label class="field" for="gn-pcs2">PCs</label><input type="number" id="gn-pcs2" min="0" max="999" inputmode="numeric" /></div>
+            </div>
+            <p class="field-err" id="gn-err2" hidden></p>
+          </fieldset>
+        </div>
+        <p class="muted small">An empty field shows "Nog te bepalen" (to be decided) on the page. The PCs per part are only for you: the page shows how many registrations came in, never the places.</p>
+        <label class="consent gn-open"><input type="checkbox" id="gn-open" checked /><span><b>Open for registrations</b><br /><span class="muted small">Untick and save to stop taking registrations. Whoever signed up can still look at or cancel theirs.</span></span></label>
+        <div class="actions"><button class="btn" type="submit" id="gn-save">Save details</button><span class="muted small" id="gn-saved" aria-live="polite"></span></div>
+      </form>
+
+      <div class="panel danger-zone">
+        <div>
+          <h2>After the night</h2>
+          <p class="muted small">Delete all registrations. The privacy policy promises that within a month.</p>
+        </div>
+        <button class="btn danger" type="button" id="gn-clear">Delete all registrations</button>
+      </div>
+    </section>
+
+    <!-- The players' accounts (server/accounts.mjs): a new password (shown once), off or on, delete. -->
+    <section data-panel="accounts" id="panel-accounts" aria-labelledby="page-title" hidden>
+      <div class="panel flush">
         <div class="toolbar">
-          <select id="fb-filter">
+          <input type="search" id="acct-search" placeholder="Search name or email" aria-label="Search accounts" />
+          <select id="acct-state" aria-label="Which accounts">
+            <option value="">All accounts</option>
+            <option value="on">On</option>
+            <option value="off">Turned off</option>
+            <option value="online">Playing now</option>
+          </select>
+          <span class="toolbar-end muted small" id="acct-count"></span>
+        </div>
+        <div class="tablewrap"><table class="log fb acct"><thead><tr><th>Name</th><th>Email</th><th>Made</th><th>Last seen</th><th>State</th><th></th></tr></thead><tbody id="acct-rows"></tbody></table></div>
+        <p class="empty-state" id="acct-empty" hidden>No accounts yet. Players make their own in the game.</p>
+      </div>
+      <p class="muted small" id="acct-msg" aria-live="polite" hidden></p>
+      <div class="panel">
+        <div class="panel-head"><h2>The admin's names on the boards</h2></div>
+        <div class="reserved" id="acct-reserved"></div>
+      </div>
+      <details class="help">
+        <summary>How accounts work</summary>
+        <p>Players make their own account with a name, an email address and a password. The email isn't checked or used yet. Only a hash of the password is kept: a forgotten one gets a new password here, shown once. Turning an account off or deleting it logs the player out at once. Deleting removes the email and the scores too. An account nobody logged in to for two years is deleted by itself.</p>
+      </details>
+    </section>
+
+    <section data-panel="signups" id="panel-signups" aria-labelledby="page-title" hidden>
+      <div class="stats" id="stats"></div>
+      <div class="toolbar plain">
+        <input type="search" id="search" placeholder="Search name, email, street, comments" aria-label="Search sign-ups" />
+        <select id="filter" aria-label="Show">
+          <option value="">Everyone</option>
+          <option value="updates">Wants an email when it's planned</option>
+          <option value="house">Wants their house in the game</option>
+          <option value="new">Status: new</option>
+          <option value="contacted">Status: contacted</option>
+          <option value="modelled">Status: modelled</option>
+          <option value="declined">Status: declined</option>
+        </select>
+        <span class="toolbar-end"><button class="btn ghost sm" type="button" id="copy-emails" title="The addresses of everyone shown who wants an email, to paste in Bcc">Copy addresses</button></span>
+      </div>
+      <p class="muted small" id="copied" hidden></p>
+      <div id="entries"></div>
+      <p class="empty-state" id="empty" hidden>No sign-ups yet. They show here as people fill in brieltje.be/interested.</p>
+      <p class="muted small" id="storage"></p>
+    </section>
+
+    <section data-panel="feedback" id="panel-feedback" aria-labelledby="page-title" hidden>
+      <div class="fb-top">
+        <div class="stats" id="fb-kpis"></div>
+        <div class="panel fb-spread-box"><div class="fb-spread" id="fb-spread"></div></div>
+      </div>
+      <div class="panel flush">
+        <div class="toolbar">
+          <input type="search" id="fb-search" placeholder="Search name, address, comment" aria-label="Search feedback" />
+          <select id="fb-filter" aria-label="Show">
             <option value="">Everything</option>
             <option value="comment">With a comment</option>
             <option value="5">5 stars</option>
@@ -249,42 +361,30 @@
             <option value="2">2 stars</option>
             <option value="1">1 star</option>
           </select>
-          <input type="text" id="fb-search" placeholder="Search name, address, comment" />
         </div>
         <div class="tablewrap"><table class="log fb"><thead><tr><th>Time</th><th>Stars</th><th>Comment</th><th>Name</th><th>Address</th><th>Playing</th><th></th></tr></thead><tbody id="fb-rows"></tbody></table></div>
-        <p class="muted" id="fb-empty" hidden>No feedback yet.</p>
-        <p class="muted small">A player alone gives the name they typed. It isn't checked. Addresses are removed after 90 days.</p>
-      </section>
+        <p class="empty-state" id="fb-empty" hidden>No feedback yet. Players are asked after two minutes of play.</p>
+      </div>
+      <p class="muted small">A player alone gives the name they typed. It isn't checked. Addresses are removed after 90 days.</p>
+    </section>
 
-      <section data-panel="homes" id="panel-homes" role="tabpanel" aria-labelledby="tab-homes" hidden>
+    <section data-panel="homes" id="panel-homes" aria-labelledby="page-title" hidden>
+      <div class="panel flush">
         <div class="tablewrap"><table class="log fb hm"><thead><tr><th>Home</th><th>State</th><th>Code set</th><th>Expires</th><th>Opened</th><th>Wrong tries</th><th>With account</th><th></th></tr></thead><tbody id="homes-rows"></tbody></table></div>
-        <p class="muted small" id="private-status"></p>
-        <p class="muted" id="homes-empty" hidden>No homes are registered yet (web/shared/homes.mjs).</p>
-        <p class="muted small">These homes are always locked, alone and together, in the Teams and Zombies games too. You always get in without a code. A code is shown once, when it is made. Only a hash of it is kept. A new code replaces the old one and ends the access of everyone who used it. Switching a code off or letting it expire does the same.</p>
-        <p class="muted small">A player who types the code while logged in to an account keeps access, on every device, without typing it again. That lasts until you make a new code, revoke it or change its settings, remove the account's access here, or the account is deleted. A switched-off account gets in nowhere while it is off. Guests keep access for their session only.</p>
-      </section>
-      <!-- The players' accounts (server/accounts.mjs): a new password (shown once), off or on, delete. -->
-      <section data-panel="accounts" id="panel-accounts" role="tabpanel" aria-labelledby="tab-accounts" hidden>
-        <div class="toolbar">
-          <input type="text" id="acct-search" placeholder="Search name or email" />
-          <select id="acct-state" aria-label="Which accounts">
-            <option value="">All accounts</option>
-            <option value="on">On</option>
-            <option value="off">Turned off</option>
-            <option value="online">Playing now</option>
-          </select>
-          <span class="muted small" id="acct-count"></span>
-        </div>
-        <div class="tablewrap"><table class="log fb"><thead><tr><th>Name</th><th>Email</th><th>Made</th><th>Last seen</th><th>State</th><th></th></tr></thead><tbody id="acct-rows"></tbody></table></div>
-        <p class="muted" id="acct-empty" hidden>No accounts yet.</p>
-        <p class="muted small" id="acct-msg" aria-live="polite"></p>
-        <p class="muted small" id="acct-reserved"></p>
-        <p class="muted small">Players make their own account with a name, an email address and a password. The email isn't checked or used yet. Only a hash of the password is kept: a forgotten one gets a new password here, shown once. Turning an account off or deleting it logs the player out at once. Deleting removes the email and the scores too. An account nobody logged in to for two years is deleted by itself.</p>
-      </section>
-      <!-- The admin's two-step login (server/adminMfa.mjs). -->
-      <section data-panel="security" id="panel-security" role="tabpanel" aria-labelledby="tab-security" hidden>
-        <h2 class="sub">Two-step login</h2>
-        <p class="mfa-state" id="mfa-state"></p>
+        <p class="empty-state" id="homes-empty" hidden>No homes are registered yet (web/shared/homes.mjs).</p>
+      </div>
+      <p class="muted small" id="private-status"></p>
+      <details class="help">
+        <summary>How home codes work</summary>
+        <p>These homes are always locked, alone and together, in the Teams and Zombies games too. You always get in without a code. A code is shown once, when it is made. Only a hash of it is kept. A new code replaces the old one and ends the access of everyone who used it. Switching a code off or letting it expire does the same.</p>
+        <p>A player who types the code while logged in to an account keeps access, on every device, without typing it again. That lasts until you make a new code, revoke it or change its settings, remove the account's access here, or the account is deleted. A switched-off account gets in nowhere while it is off. Guests keep access for their session only.</p>
+      </details>
+    </section>
+
+    <!-- The admin's two-step login (server/adminMfa.mjs). -->
+    <section data-panel="security" id="panel-security" aria-labelledby="page-title" hidden>
+      <div class="panel">
+        <div class="panel-head"><h2>Two-step login</h2><span class="pill" id="mfa-state"></span></div>
         <div id="mfa-off" hidden>
           <p class="muted">With two-step login on, logging in as admin also asks for a 6-digit code from an app on your phone: Google Authenticator, Microsoft Authenticator, 1Password, Bitwarden or any other. Someone who learns the admin password still can't get in.</p>
           <div class="actions"><button class="btn" type="button" id="mfa-start">Turn on two-step login</button></div>
@@ -299,12 +399,12 @@
             <li>
               <b>Type the 6 digits the app shows now.</b>
               <form class="mfa-row" id="mfa-confirm-form" autocomplete="off">
-                <input type="text" id="mfa-confirm-code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" spellcheck="false" placeholder="123456" />
+                <input type="text" id="mfa-confirm-code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" spellcheck="false" placeholder="123456" aria-label="Code from your authenticator app" />
                 <button class="btn" type="submit">Turn on</button>
+                <button class="btn ghost" type="button" id="mfa-cancel">Cancel</button>
               </form>
             </li>
           </ol>
-          <button class="btn ghost" type="button" id="mfa-cancel">Cancel</button>
         </div>
         <div id="mfa-codes" class="mfa-codes" hidden>
           <p><b>Your recovery codes.</b> Keep them somewhere safe, away from your phone, for example in your password manager. Each one works once instead of a code. They are shown only now.</p>
@@ -316,49 +416,65 @@
           <form class="mfa-row" id="mfa-change-form" autocomplete="off">
             <input type="text" id="mfa-change-code" autocomplete="one-time-code" autocapitalize="off" maxlength="11" spellcheck="false" placeholder="Code" aria-label="Code from your authenticator app" />
             <button class="btn ghost" type="button" id="mfa-new-codes">New recovery codes</button>
-            <button class="btn ghost danger" type="button" id="mfa-turn-off">Turn off</button>
+            <button class="btn danger" type="button" id="mfa-turn-off">Turn off</button>
           </form>
           <p class="muted small">Lost your phone and your recovery codes? Change ADMIN_PASSWORD in Railway. At its next start the server turns two-step login off, and you log in with the new password.</p>
         </div>
         <p class="error" id="mfa-err" role="alert" hidden></p>
-        <!-- Every other admin session ends (server.mjs /api/admin/sessions). -->
-        <h2 class="sub">Admin sessions</h2>
+      </div>
+      <!-- Every other admin session ends (server.mjs /api/admin/sessions). -->
+      <div class="panel">
+        <div class="panel-head"><h2>Admin sessions</h2><span class="pill" id="sess-count" aria-live="polite"></span></div>
         <p class="muted">This panel stays logged in on this browser until you log out, or after 14 days without using it. Logged in somewhere you can't reach now, like a shared or lost device? End every admin session but this browser's: on the panel and in the game.</p>
-        <p class="muted small" id="sess-count" aria-live="polite"></p>
         <form class="mfa-row" id="sess-form" autocomplete="off">
           <input type="text" id="sess-code" autocomplete="one-time-code" autocapitalize="off" maxlength="11" spellcheck="false" placeholder="Code" aria-label="Code from your authenticator app" hidden />
-          <button class="btn ghost danger" type="submit" id="sess-out">Log out every other admin session</button>
+          <button class="btn danger" type="submit" id="sess-out">Log out every other admin session</button>
         </form>
         <p class="error" id="sess-err" role="alert" hidden></p>
-      </section>
-      <section data-panel="logins" id="panel-logins" role="tabpanel" aria-labelledby="tab-logins" hidden>
-        <div class="stats" id="login-kpis"></div>
+      </div>
+    </section>
+
+    <section data-panel="logins" id="panel-logins" aria-labelledby="page-title" hidden>
+      <div class="stats" id="login-kpis"></div>
+      <div class="panel flush">
         <div class="toolbar">
-          <select id="log-filter">
+          <input type="search" id="log-search" placeholder="Search name, address, detail" aria-label="Search the log" />
+          <select id="log-filter" aria-label="Show">
             <option value="">Everything</option>
             <option value="in">Logins and joins</option>
             <option value="solo">Played alone</option>
             <option value="failed">Failed attempts</option>
             <option value="admin">Admin actions</option>
           </select>
-          <input type="text" id="log-search" placeholder="Search name, address, detail" />
         </div>
         <div class="tablewrap"><table class="log"><thead><tr><th>Time</th><th>What</th><th>Name</th><th>Address</th><th>Detail</th></tr></thead><tbody id="log"></tbody></table></div>
-        <p class="muted small">The login log keeps 90 days.</p>
-      </section>
-
-      <section data-panel="online" id="panel-online" role="tabpanel" aria-labelledby="tab-online" hidden>
-        <h2 class="sub">Zombies rooms</h2>
-        <ul class="online" id="room-list"></ul>
-        <p class="muted small" id="room-empty">No rooms open.</p>
-        <h2 class="sub">Online now</h2>
-        <p class="muted" id="online-count"></p>
-        <ul class="online" id="online-list"></ul>
-      </section>
+      </div>
+      <p class="muted small">The login log keeps 90 days.</p>
     </section>
   </div>
-  <footer><a href="/interested/">The sign-up page</a> · <a href="/inschrijven/">The game night page</a> · <a href="/legal/privacy.html">Privacy</a><div class="slides-place" data-slides-controls></div></footer>
-</main>
+</div>
+
+<!-- Results of actions (admin.js toast), and the dialog that asks before an action (admin.js ask). -->
+<div class="toasts" id="toasts" role="status" aria-live="polite"></div>
+<dialog class="ask" id="ask" aria-labelledby="ask-title">
+  <form id="ask-form" novalidate>
+    <h2 id="ask-title"></h2>
+    <div id="ask-body"></div>
+    <div class="ask-field" id="ask-field" hidden>
+      <label class="field" for="ask-input" id="ask-label"></label>
+      <input id="ask-input" autocomplete="off" spellcheck="false" />
+      <p class="field-err" id="ask-err" hidden></p>
+    </div>
+    <div class="ask-secret" id="ask-secret" hidden>
+      <code id="ask-code"></code>
+      <button class="btn ghost sm" type="button" id="ask-copy">Copy</button>
+    </div>
+    <div class="ask-actions">
+      <button class="btn ghost" type="button" id="ask-cancel">Cancel</button>
+      <button class="btn" type="submit" id="ask-ok">OK</button>
+    </div>
+  </form>
+</dialog>
 <div class="tip" id="tip" hidden></div>
 <script src="/admin/admin.js"></script>
 <script src="/slides/slides.js" defer></script>
