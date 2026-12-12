@@ -15,24 +15,17 @@ const MIN_WIDTH = 1000;
 const MIN_HEIGHT = 540;
 
 let small = false;
-const listeners: (() => void)[] = [];
 
 function check(): void {
   const on = !document.body.classList.contains('touch') && (innerWidth < MIN_WIDTH || innerHeight < MIN_HEIGHT);
   if (on === small) return;
   small = on;
   document.body.classList.toggle('compact', on);
-  for (const l of listeners) l();
 }
 
 /** The compact HUD is on. */
 export function compactHud(): boolean {
   return small;
-}
-
-/** Called each time the compact HUD comes or goes. */
-export function onCompact(fn: () => void): void {
-  listeners.push(fn);
 }
 
 addEventListener('resize', check);

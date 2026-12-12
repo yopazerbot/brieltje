@@ -44,8 +44,6 @@ html, body {
 }
 button, input, select, textarea { font-family: inherit; }
 .hidden { display: none !important; }
-/* For screen readers only. */
-.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 /* The wordmark (the <symbol id="wordmark"> in index.html): the letters in currentColor, the windows in lamplight. */
 .wordmark { display: block; width: auto; aspect-ratio: 2993 / 898; fill: currentColor; --wm-window: var(--lamp); }

@@ -71,8 +71,6 @@ function filtered(c: THREE.AnimationClip, keep: (track: string) => boolean, name
   return new THREE.AnimationClip(name, c.duration, c.tracks.filter((t) => keep(t.name)).map((t) => t.clone()));
 }
 
-export const hasOfficer = (): boolean => !!template;
-
 /** A number from a name, the same on every page: who wears a moustache, and their colouring. */
 function seed(name: string): number {
   let h = 2166136261;
