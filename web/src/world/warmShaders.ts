@@ -74,11 +74,15 @@ export function compileDrawn(renderer: THREE.WebGLRenderer, scene: THREE.Object3
 }
 
 /**
- * The ambient occlusion's and the edge smoothing's shaders (the occlusion's alone held the graphics test up for half
- * a second): the occlusion draws into textures, the smoothing's last step onto the screen (it is the last pass).
+ * The ambient occlusion's shaders (they alone held the graphics test up for half a second), as soon as its chunk is in
+ * (src/aoPass.ts): it draws into textures.
  */
-export function warmPasses(renderer: THREE.WebGLRenderer, ao: { gtaoMaterial: THREE.Material; pdMaterial: THREE.Material; copyMaterial: THREE.Material; blendMaterial: THREE.Material }, smaa: object): void {
+export function warmAO(renderer: THREE.WebGLRenderer, ao: { gtaoMaterial: THREE.Material; pdMaterial: THREE.Material; copyMaterial: THREE.Material; blendMaterial: THREE.Material }): void {
   for (const m of [ao.gtaoMaterial, ao.pdMaterial, ao.copyMaterial, ao.blendMaterial]) compileQuad(renderer, m);
+}
+
+/** The edge smoothing's shaders, as soon as its chunk is in (src/lazyPasses.ts): its last step onto the screen (it is the last pass). */
+export function warmEdges(renderer: THREE.WebGLRenderer, smaa: object): void {
   const s = smaa as { _materialEdges?: THREE.Material; _materialWeights?: THREE.Material; _materialBlend?: THREE.Material };
   for (const m of [s._materialEdges, s._materialWeights]) if (m) compileQuad(renderer, m);
   if (s._materialBlend) compileQuad(renderer, s._materialBlend, true);

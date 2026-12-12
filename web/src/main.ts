@@ -1,13 +1,11 @@
 import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
-import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js';
 import { gradedOutput } from './grade';
 import { BloomPass } from './bloom';
 import { VolumeLightPass } from './volumeLightPass';
-import { aoReach } from './aoReach';
+import { LazyAOPass, LazySMAAPass } from './lazyPasses';
 import { AimAssist } from './controls/aimAssist';
 import { NO_INPUT } from './controls/input';
 import { onPadLabels } from './controls/padFamily';
@@ -156,8 +154,6 @@ import { Weather } from './world/weather';
 import { noonSun, wallNoon } from './world/wallDusk';
 import { wind } from './world/wind';
 import { Torch } from './world/torch';
-import { warmPasses } from './world/warmShaders';
-import { aoOnOpaque } from './aoOpaque';
 import { snowOnModel } from './world/snowCover';
 import { Acoustics, acoustics } from './world/acoustics';
 import { MoodAdmin, moodNotice } from './ui/moodAdmin';
@@ -689,28 +685,16 @@ wetMirror.paused = () => menu.open && !menu.onStartScreen; // behind the pause m
 glassProbe.sun = sun; // the light it was drawn in, to tell when to draw it again
 glassProbe.views = seat?.views ?? watch?.views ?? 1; // the split screen's views each draw their own: rarely there
 composer.addPass(new RenderPass(scene, camera));
-const ao = new GTAOPass(scene, camera, window.innerWidth, window.innerHeight);
-ao.updateGtaoMaterial({ radius: 0.6, distanceExponent: 1.5, thickness: 1.5, scale: 1.2, samples: 12 });
-ao.blendIntensity = 0.9;
-aoReach(ao, 150, 300); // none far off, where the depth is too coarse for it and it speckled the land (src/aoReach.ts)
-// The ambient occlusion reads the depth the scene was just drawn with, and works the surfaces' normals out from it.
-// It used to draw the whole scene a second time for its own depth and normals (about 400 draw calls and 1.4 million
-// triangles on High, about a quarter of the frame on a weak graphics chip). This depth is also the true one: a wire
-// fence's gaps, glass, sprites and the zombies' posed bodies come out as they are drawn, where that second drawing,
-// with one plain material for everything, had to leave them out.
-ao.setGBuffer(target.depthTexture!);
-// On the solid scene only, in the middle of its drawing, so mist, smoke, glass and glows are not darkened through
-// (src/aoOpaque.ts). The scene is drawn into the composer's read buffer, which alternates between its two targets.
-const aoOpaque = aoOnOpaque(scene, camera, ao, () => [composer.readBuffer, composer.writeBuffer]);
+// The ambient occlusion, High and Ultra (src/aoPass.ts): fetched, made and compiled the first time a preset asks for it.
+const ao = new LazyAOPass(renderer, scene, camera, target.depthTexture!, () => [composer.readBuffer, composer.writeBuffer]);
 composer.addPass(ao);
 const volumeLight = new VolumeLightPass(scene, camera, sun); // mist and sun shafts, High and Ultra (src/volumeLight.ts)
 composer.addPass(volumeLight);
 const bloom = new BloomPass(); // the glow round bright light, Medium and up (src/bloom.ts)
 composer.addPass(bloom);
 composer.addPass(gradedOutput(bloom.output));
-const smaa = new SMAAPass();
+const smaa = new LazySMAAPass(renderer); // edge smoothing, Medium and up, as the ambient occlusion (src/lazyPasses.ts)
 composer.addPass(smaa);
-warmPasses(renderer, ao, smaa); // their shaders compile in the background while the world loads (world/warmShaders.ts)
 
 // Graphics quality: a preset sets resolution, soft shadows, sun shadow detail,
 // edge smoothing and texture sharpness. On top of that, the resolution can dip
@@ -764,8 +748,8 @@ function applyQuality(q: Quality): void {
   quality = q;
   preset = PRESETS[q];
   keetLife.setLights(!phone && q !== 'low'); // the café's two lights: Medium and up only (world/keet.ts)
-  ao.enabled = preset.ao !== 'off';
-  smaa.enabled = preset.smaa;
+  ao.setWanted(preset.ao !== 'off');
+  smaa.setWanted(preset.smaa);
   sun.castShadow = preset.shadowMap > 0;
   sun.shadow.radius = preset.shadowSoft; // softer edges on the bigger presets (graphics.ts)
   if (preset.shadowMap && sun.shadow.mapSize.x !== preset.shadowMap) {
@@ -809,6 +793,11 @@ function applyQuality(q: Quality): void {
 // The café's light (world/keet.ts): its two real lights are in the scene on Medium and up only (applyQuality), never on a phone.
 const keetLife = new KeetLife(scene, indoorLight);
 applyQuality(quality);
+// A computer on Auto: the graphics test may try the presets with them, so they come now, while the world loads (src/lazyPasses.ts).
+if (!phone && mode === 'auto') {
+  ao.preload();
+  smaa.preload();
+}
 
 let slowTime = 0;
 let fastTime = 0;
@@ -5531,7 +5520,7 @@ if (import.meta.env.DEV) {
         for (let i = 0; i < Math.max(1, Math.round(seconds * 60)); i++) player.update(1 / 60, { ...idle, ...partial }, camera);
         return { x: +player.x.toFixed(3), z: +player.z.toFixed(3), feet: +player.feet.toFixed(3), flying: player.flying };
       },
-      three: { renderer, scene, sun, ao, aoOpaque, volumeLight, composer, environmentReady, applyQuality, autoDetect, quality: () => quality, groundShade, weather, sunShadow, bloom, presets: PRESETS, holdQuality: (on: boolean) => (qualityHeld = on), glassProbe },
+      three: { renderer, scene, sun, ao, get aoOpaque() { return ao.opaque; }, volumeLight, composer, environmentReady, applyQuality, autoDetect, quality: () => quality, groundShade, weather, sunShadow, bloom, presets: PRESETS, holdQuality: (on: boolean) => (qualityHeld = on), glassProbe },
       /** The weather's cycle moved on by this many seconds, on this page only (world/weather.ts forward), and where it is. */
       weatherAhead: (seconds: number) => weather.forward(seconds),
       weatherState: () => weather.state(),
