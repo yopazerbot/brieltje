@@ -545,7 +545,9 @@ export class Host {
         this.awards = [];
         this.hosted = false; // a new evening: calm again once the host starts a game (or while the programme has one to come)
         // And everything tonight's names were kept for (Yoshi, 12 Dec 2026: "new evening" clears it all): who played, who
-        // was let in, the mutes, the door lock.
+        // was let in, the mutes, the door lock, the teams of everyone not here now (those here keep theirs: a game being
+        // played keeps its sides). The programme, the number of teams and the chat switch stay: the host's own settings.
+        for (const n of Object.keys(this.teams)) if (!this.where(n)) delete this.teams[n];
         this.evening = new Set();
         this.admitted = new Set();
         this.muted = new Set();

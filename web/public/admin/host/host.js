@@ -796,7 +796,7 @@
     if (!tooLong(entry)) setProgramme([...(v?.programme ?? []), entry]);
   });
   $('next').addEventListener('click', () => act({ op: 'next' }, 'Starting in 10 seconds'));
-  twice($('reset'), 'Start a new evening', 'Sure? Points, mutes and the lock go', { op: 'reset' }, 'A new evening');
+  twice($('reset'), 'Start a new evening', 'Sure? Points, teams, mutes and the lock go', { op: 'reset' }, 'A new evening');
   // Keys: / to announce, Esc to close a menu.
   addEventListener('keydown', (e) => {
     if (e.key === 'Escape') $('menu-pop').hidden = true;

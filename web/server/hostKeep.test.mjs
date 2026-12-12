@@ -93,6 +93,11 @@ test("the host's reset clears the evening and empties the saved copy at once; no
   a.h.admitted.add('kim');
   a.h.muted.add('bob');
   a.h.locked = true;
+  a.h.teamCount = 2;
+  a.h.teams.ann = 0;
+  a.h.teams.gone = 1; // played earlier, not here now
+  a.h.programme = [a.h.entry({ kind: 'hide', place: 'house' })];
+  a.h.chatOff = true;
   a.h.history.push({ kind: 'teams', at: t, winners: ['ann'] });
   a.h.awards.push({ game: 'teams', n: 1, list: [] });
   a.keeper.check();
@@ -104,6 +109,10 @@ test("the host's reset clears the evening and empties the saved copy at once; no
   const h = a.h;
   assert.deepEqual([Object.keys(h.scores), h.history, h.awards, h.hosted, [...h.evening], [...h.admitted], [...h.muted], h.locked],
     [[], [], [], false, [], [], [], false], 'everything of the evening cleared');
+  assert.deepEqual(Object.keys(h.teams), [], 'the teams too: of everyone not here now');
+  assert.equal(h.teamCount, 2, "the host's own settings stay: the number of teams");
+  assert.equal(h.programme.length, 1, 'the programme');
+  assert.equal(h.chatOff, true, 'and the chat switch');
   // A restart now starts clean.
   const b = server(meta, () => t);
   await b.keeper.load();
