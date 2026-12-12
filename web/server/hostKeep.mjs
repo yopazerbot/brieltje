@@ -87,18 +87,33 @@ export class EveningKeeper {
     this.timer.unref?.();
   }
 
-  /** Every SAVE_MS: written when it changed; emptied when left untouched for KEEP_MS. */
+  /** Every SAVE_MS: written when it changed; emptied when left untouched for KEEP_MS. Settles once that write is done. */
   check() {
     try {
       const now = JSON.stringify(eveningOf(this.h));
       if (now !== this.last) return this.save(now);
       if (this.savedAt && this.now() - this.savedAt >= KEEP_MS) {
         this.savedAt = 0;
-        this.write('').catch(() => {});
+        return this.write('').catch(() => {});
       }
     } catch (e) {
       console.error(JSON.stringify({ event: 'host_evening_failed', error: String(e?.message ?? e).slice(0, 200) }));
     }
+    return Promise.resolve();
+  }
+
+  /**
+   * The process stops (server.mjs: SIGTERM, or a tick stuck): the evening as it is now, written, waited for at most `ms`.
+   * On the database the write takes a round trip; without the wait the process could end first and lose the last
+   * seconds. Never longer than `ms`: a store that doesn't answer doesn't hold up the stop.
+   */
+  flush(ms = 2000) {
+    let timer;
+    const late = new Promise((done) => {
+      timer = setTimeout(() => done('late'), ms);
+      timer.unref?.();
+    });
+    return Promise.race([this.check().then(() => 'written'), late]).finally(() => clearTimeout(timer));
   }
 
   /** Write now (the host's new evening: the cleared scoreboard must not come back after a restart). */
@@ -109,7 +124,7 @@ export class EveningKeeper {
   save(text) {
     this.last = text;
     this.savedAt = this.now();
-    this.write(`{"at":${this.savedAt},"evening":${text}}`).catch(() => {});
+    return this.write(`{"at":${this.savedAt},"evening":${text}}`).catch(() => {});
   }
 
   async write(value) {

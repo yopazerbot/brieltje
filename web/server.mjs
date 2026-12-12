@@ -201,16 +201,18 @@ auth.onLog = (entry) => stats.logged(entry);
 interest.onChange = () => stats.signupsChanged();
 feedback.onChange = () => stats.feedbackChanged();
 gamenight.onChange = () => stats.gamenightChanged();
-// A redeploy stops the server: no new connections, then the counting that waits for the store and the day's totals written.
-// Once only (a SIGTERM during a stuck stop changes nothing).
+// A redeploy stops the server: no new connections, then the counting that waits for the store and the day's totals written,
+// and the host's evening as it is now (server/hostKeep.mjs), waited for at most 2 s: on the database that write takes a
+// round trip, and the process used to end before it was done. Once only (a SIGTERM during a stuck stop changes nothing).
 let stopping = false;
 function stop(code) {
   if (stopping) return;
   stopping = true;
   server.close();
   setTimeout(() => process.exit(code), 5000).unref(); // a store that never answers holds nothing up
-  game.host.keeper?.check(); // the host's evening as it is now (server/hostKeep.mjs)
-  stats.close().catch((e) => console.error('stats flush failed', String(e))).finally(() => process.exit(code));
+  const evening = game.host.keeper?.flush(2000) ?? Promise.resolve();
+  const day = stats.close().catch((e) => console.error('stats flush failed', String(e)));
+  Promise.allSettled([evening, day]).finally(() => process.exit(code));
 }
 process.once('SIGTERM', () => stop(0));
 // A game's tick that can't be sent to anyone for 10 s (server/guard.mjs wedged): every page froze while its pings still

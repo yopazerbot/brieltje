@@ -108,3 +108,32 @@ test('a damaged copy: a clean evening, and the server starts', async () => {
   assert.deepEqual(Object.keys(b.h.teams), []);
   assert.deepEqual(b.h.programme, []);
 });
+
+test("the stop waits for the evening's last write, and never longer than its limit", async () => {
+  const meta = new Map();
+  let t = 1_800_000_000_000;
+  const a = server(meta, () => t);
+  await a.keeper.load();
+  a.keeper.stop();
+  // A store that takes a round trip (the database): the stop's flush settles only once the row is written.
+  let release;
+  a.keeper.store.setMeta = (k, v) => new Promise((done) => (release = () => (meta.set(k, v), done())));
+  a.h.scores.ann = { points: 7, wins: 1, played: 1 };
+  const flushing = a.keeper.flush(2000);
+  let settled = false;
+  flushing.then(() => (settled = true));
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(settled, false, 'still waiting for the store');
+  release();
+  assert.equal(await flushing, 'written');
+  assert.equal(JSON.parse(meta.get(EVENING_KEY)).evening.scores.ann.points, 7, 'the last change is in the store');
+  // A store that never answers: the stop goes on after the limit.
+  a.keeper.store.setMeta = () => new Promise(() => {});
+  a.h.scores.bob = { points: 1, wins: 0, played: 1 };
+  const t0 = Date.now();
+  assert.equal(await a.keeper.flush(50), 'late');
+  assert.ok(Date.now() - t0 < 1000);
+  // Nothing changed: settled at once.
+  a.keeper.store.setMeta = async (k, v) => void meta.set(k, v);
+  assert.equal(await a.keeper.flush(2000), 'written');
+});
