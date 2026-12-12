@@ -613,9 +613,21 @@ export function outlineTriangles(p: Prism, keep = false): Pt[][] {
   return tris;
 }
 
+let clippedHedge: typeof import('./clippedHedge').clippedHedge | undefined;
+/** Load the desktop hedge profile and soften the leaf relief on its sunlit shoulders. */
+export async function prepareClippedHedges(renderer: THREE.WebGLRenderer): Promise<void> {
+  const shape = await import('./clippedHedge').catch(() => undefined);
+  if (!shape) return;
+  clippedHedge = shape.clippedHedge;
+  const leaves = blockMaterial('nb_hedge', renderer).material as THREE.MeshStandardMaterial;
+  leaves.normalScale.setScalar(0.45);
+  leaves.roughness = 0.95;
+}
+
 /** A block's geometry: extruded, or draped over the relief (p.d). UVs in metres. `steps`: rows of side faces up the extrusion. */
 export function prismGeometry(p: Prism, steps = 1): THREE.BufferGeometry {
-  const geo = p.d ? drapedGeometry(p) : extruded(p, steps);
+  const hedge = p.m === 'nb_hedge' && p.d ? clippedHedge?.(p, p.d, terrain.height) : undefined;
+  const geo = hedge ?? (p.d ? drapedGeometry(p) : extruded(p, steps));
   if (p.m === 'hedge' || p.m === 'nb_hedge') {
     // The hedge's kind, the same on every corner, for its colour through the year (world/wind.ts hedgeKind).
     const kind = hedgeKind(p);

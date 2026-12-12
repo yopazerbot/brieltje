@@ -144,7 +144,7 @@ import { World } from './world/collision';
 import { loadEnvironment } from './world/environment';
 import { house, type DipSpec, type Prism, type Ring, type VillageData } from './world/houseData';
 import { loadProps } from './world/props';
-import { blockMaterial, buildHouseMeshes, claimCovers, grassMaterial, groundFamilies, setAnisotropy, surfaceMaterial, tintedMaterial } from './world/houseMeshes';
+import { blockMaterial, buildHouseMeshes, claimCovers, grassMaterial, groundFamilies, prepareClippedHedges, setAnisotropy, surfaceMaterial, tintedMaterial } from './world/houseMeshes';
 import { useStreaks } from './world/rainStreaks';
 import { patchFields } from './world/fields';
 import { addDiag, startDiag } from './ui/diag';
@@ -4836,6 +4836,7 @@ async function buildVillage(): Promise<void> {
   // A frame between the big steps: built all at once, it stopped the game for a second just after it began.
   const between = () => new Promise((r) => setTimeout(r, 0));
   const data = (await import('./data/village.json')).default as unknown as VillageData;
+  if (!phone) await prepareClippedHedges(renderer);
   breakage.village(data); // what a car breaks, numbered from the data as it came (world/breakage.ts)
   villageTrees ??= [...data.trees]; // before the football ground's join and the models' open ground takes some
   if (!noFootball) fcGround.addToVillage(data); // the football ground's car park, lane and trees

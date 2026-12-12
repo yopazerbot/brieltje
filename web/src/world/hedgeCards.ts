@@ -45,7 +45,8 @@ const random = (seed: number) => {
 /** A patch of sprigs: `n` cards from `foot()` along `lean()`, `size` across, normals leaning out of the hedge. */
 function patch(n: number, seed: number, foot: (r: () => number) => THREE.Vector3, lean: (r: () => number, at: THREE.Vector3) => THREE.Vector3, size: number, normal: THREE.Vector3): THREE.BufferGeometry {
   const rand = random(seed);
-  const [u0, v0, s] = sprayRect(Spray.Broad);
+  const broad = sprayRect(Spray.Broad);
+  const narrow = sprayRect(Spray.Poplar);
   const pos: number[] = [];
   const nor: number[] = [];
   const uv: number[] = [];
@@ -61,6 +62,8 @@ function patch(n: number, seed: number, foot: (r: () => number) => THREE.Vector3
     const half = across.multiplyScalar(k / 2);
     const tip = along.multiplyScalar(k);
     const corners = [at.clone().sub(half), at.clone().add(half), at.clone().add(half).add(tip), at.clone().sub(half).add(tip)];
+    // Alternate dense sprays with finer upright twigs; both already share the same leaf atlas.
+    const [u0, v0, s] = i % 3 === 0 ? broad : narrow;
     const uvs = [[u0, v0], [u0 + s, v0], [u0 + s, v0 + s], [u0, v0 + s]];
     const first = pos.length / 3;
     // Darker at the sprig's foot, deep in the hedge, and lower down; its tip as light as the face's outer leaves
@@ -95,7 +98,8 @@ function patches(): { side: THREE.BufferGeometry; top: THREE.BufferGeometry } {
   // shoots of a hedge clipped a few weeks ago. They take the face's own normal, so they are lit as the face is.
   shapes ??= {
     side: patch(24, 4711, (r) => new THREE.Vector3(r(), r() * 0.94, -0.06), (r) => new THREE.Vector3((r() - 0.5) * 1.1, 0.45 + r() * 0.5, 0.2 + r() * 0.3), 0.27, new THREE.Vector3(0, 0.1, 1).normalize()),
-    top: patch(18, 815, (r) => new THREE.Vector3(r(), -0.08, (r() - 0.5) * 0.9), (r, at) => new THREE.Vector3((r() - 0.5) * 0.7, 0.9, at.z * 0.6 + (r() - 0.5) * 0.5), 0.27, new THREE.Vector3(0, 1, 0)),
+    // Shoots near a shoulder grow out across it. Those in the middle rise just above the clipped crown.
+    top: patch(18, 815, (r) => new THREE.Vector3(r(), -0.1, (r() - 0.5) * 0.72), (r, at) => new THREE.Vector3((r() - 0.5) * 1.4, 0.45 + r() * 0.35, at.z * 2.4 + (r() - 0.5) * 0.4), 0.24, new THREE.Vector3(0, 1, 0)),
   };
   return shapes;
 }
