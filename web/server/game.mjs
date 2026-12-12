@@ -379,6 +379,12 @@ const ROUND_BREAK_MS = 8000;
 const MAX_HIT_RANGE = 120; // m
 const TRACER_REACH = 210; // m: as far as a shot is followed on the page that fires it (200), and a little
 const MAX_SPEED = 16; // m/s up or down: falling off the roof is about 13
+/**
+ * m under the relief from which a player (or the car they drive) is put back on it (Game.handle state). The deepest pond
+ * or ditch floor a page walks lies 1.8 m under it (server/underGround.test.mjs), and nothing else goes lower: no cellar,
+ * no tunnel.
+ */
+export const UNDER_GROUND = 2.5;
 // m/s across, on foot or flying: running at the real pace (1.4 m/s walking, 2.5 times that running,
 // fixed together: src/main.ts REAL_WALK), with room for network jitter. Only a changed page goes faster.
 const RUN_SPEED = 1.4 * 2.5 * 1.3;
@@ -1207,6 +1213,15 @@ export class Game {
       player.vbudget = vbudget - vstep;
       player.ubudget = ubudget - (onFoot && dy > 0 ? vstep : 0);
       player.movedAt = now;
+      // Never well under the ground (UNDER_GROUND), outside a home's floors and a drop, not flying, not in a helicopter: put
+      // back on the relief there. A page's walk can't get there (its feet stay on the ground), but the server's copy could:
+      // its height followed the page at once while its way across was held to a run, so after being put out of a car far
+      // from where the page stood it ran on under the hills (likely the game night's "stayed behind under the ground"). Before
+      // the homes' gate, so a lift never lands inside a home its gate would keep out; only ever up to the ground.
+      if (!heli && !drop && !next.flying) {
+        const floor = HOUSE.ground + TERRAIN.height(next.x, next.z);
+        if (next.y < floor - UNDER_GROUND && !homeAt(next.x, next.z, next.y)) next.y = floor;
+      }
       // The edge of the game: a position outside it (only a changed page sends one) is put back just inside.
       // The ceiling too, but in a drop the one it started under (it starts over the flying ceiling).
       this.fenceIn(next, prev, drop ? player.drop.top : -Infinity);
@@ -1469,8 +1484,14 @@ export class Game {
       player.weapons.add(spot.w);
       this.broadcastEvent({ t: 'item', i: m.i, ready: false, by: name }, spot, name);
     } else if (m.t === 'car') {
-      if (now < (player.nextCar || 0)) return;
-      player.nextCar = now + 300;
+      // Getting in waits 300 ms after the last try; getting out never waits (it is never refused, server/carBail.mjs). An
+      // 'out' dropped by that wait (the page's "not asked for, give it back" right after two got in at once) left a seat
+      // the page knew nothing of: on foot there, in the car here, its walk dragging the car or pinned in it (the game
+      // night's player left under the ground). An 'out' from no seat does nothing (carBail.out).
+      if (m.op !== 'out') {
+        if (now < (player.nextCar || 0)) return;
+        player.nextCar = now + 300;
+      }
       // No driving in the Zombies game: a car is out of the zombies' reach, and nobody runs them over at a family game.
       if (m.op === 'in' && this.modes.zombies) return this.send(player.ws, { t: 'system', text: 'No driving during Zombies.', code: 'zNoCar' });
       if (m.op === 'in' && this.fightRefused(player, 'car', Object.hasOwn(this.cars, m.id) ? this.cars[m.id] : null, now)) return;

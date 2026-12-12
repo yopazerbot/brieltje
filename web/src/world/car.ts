@@ -1086,6 +1086,10 @@ export class Car {
     // (Not the hedge it is pushing through: the camera would close in on the car inside it.)
     const k = Math.max(0.15, this.world.clearance(target, want, this.key, this.wear?.brush ? this.wear.give : undefined) - 0.3 / dist);
     camera.position.set(target.x + (want.x - target.x) * k, target.y + (want.y - target.y) * k, target.z + (want.z - target.z) * k);
+    // Never under the ground there (a bank or a slope behind the car, the car in a ditch): a little over it, as a view
+    // from under the ground shows the world upside down. The ground at most the car's roof high: not a roof over it.
+    const floor = this.world.groundAt(camera.position.x, camera.position.z, target.y, 0).y + 0.3;
+    if (camera.position.y < floor) camera.position.y = floor;
     camera.lookAt(target.x, target.y, target.z);
     if (!CALM) camera.rotateZ(0.25 * this.motion.roll);
   }

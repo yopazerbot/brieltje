@@ -1,0 +1,45 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { SUNK_M, SUNK_S, Sunk, seatStep } from './carSeat.ts';
+
+const news = (o) => ({ driver: false, passenger: false, full: false, ours: true, driving: false, riding: false, waiting: false, ...o });
+
+test('two at once: the passenger waits through the news of the driver and takes the seat it gets', () => {
+  // Ben asked; Ann's 'in' came first. The first news (Ann at the wheel) is no answer for Ben: he waits on.
+  assert.equal(seatStep(news({ waiting: true })), 'none');
+  // The second (Ben beside her): his seat.
+  assert.equal(seatStep(news({ passenger: true, full: true, waiting: true })), 'ride');
+  // Ann's own: the wheel.
+  assert.equal(seatStep(news({ driver: true, waiting: true })), 'drive');
+});
+
+test('a seat never asked for, or asked too long ago, is given back; one already taken is left as it is', () => {
+  assert.equal(seatStep(news({ driver: true })), 'giveBack');
+  assert.equal(seatStep(news({ passenger: true, ours: false })), 'giveBack');
+  assert.equal(seatStep(news({ driver: true, driving: true })), 'none');
+  assert.equal(seatStep(news({ passenger: true, full: true, riding: true })), 'none');
+});
+
+test('the server took the seat back: out; a full car ends the wait; news of other cars changes nothing', () => {
+  assert.equal(seatStep(news({ riding: true })), 'out');
+  assert.equal(seatStep(news({ driving: true })), 'out');
+  assert.equal(seatStep(news({ full: true, waiting: true })), 'stopWaiting');
+  assert.equal(seatStep(news({ ours: false, riding: true })), 'none');
+  assert.equal(seatStep(news({ ours: false, waiting: false, full: true })), 'none');
+});
+
+test('a car ridden in under the ground: out after a second there, never for a moment', () => {
+  const s = new Sunk();
+  for (let i = 0; i < 50; i++) assert.equal(s.step(1 / 60, SUNK_M - 0.1), false, 'a pond or a dip: no');
+  assert.equal(s.step(0.5, SUNK_M + 1), false);
+  assert.equal(s.step(0.016, 0), false, 'back up: the clock starts again');
+  let out = false;
+  let t = 0;
+  while (!out && t < 3) {
+    out = s.step(1 / 60, SUNK_M + 0.5);
+    t += 1 / 60;
+  }
+  assert.ok(out && Math.abs(t - SUNK_S) < 0.05, `out after ${t.toFixed(2)} s`);
+  s.reset();
+  assert.equal(s.step(0.1, SUNK_M + 1), false);
+});

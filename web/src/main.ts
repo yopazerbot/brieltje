@@ -15,6 +15,7 @@ import { FAR_PHONE, gpuName, guessFromName, loadMode, ORDER, pickQuality, PRESET
 import { HEIGHT as BODY_HEIGHT, Player, STEP_UP } from './player';
 import { Hud } from './ui/hud';
 import { Speedometer } from './ui/speedometer';
+import { SEAT_WAIT_MS, seatStep, Sunk } from './carSeat';
 import { HeliPilot, heliView } from './heliPilot';
 import { heliModel, setHeliDetail } from './world/heli';
 import { fillScreen, input, joinPending, me, menu, onAccount, onSession, sessionAdmin, setAccount, startIntent } from './start';
@@ -1046,6 +1047,8 @@ const carById = (id: string) => cars.find((c) => c.id === id);
 let driving = false;
 let riding = false; // in the passenger seat (multiplayer): the car moves you, the camera follows it
 let wantCar = false; // asked the server to get in, waiting for its answer
+let wantUntil = 0; // until when (performance.now(), src/carSeat.ts SEAT_WAIT_MS): then no answer is a no
+const sunk = new Sunk(); // how long the car you ride in has been well under the ground (src/carSeat.ts)
 // The bikes (world/bike.ts): against the main house, at the bungalow, in racks by the village's portals.
 const bikes = new Bikes(world, trunks, () => avatars.figure(me?.username ?? '', myColour()));
 scene.add(bikes.group);
@@ -2674,6 +2677,7 @@ function getIn(): void {
   if (!net.connected) return startDriving();
   net.send({ t: 'car', op: 'in', id: car.id });
   wantCar = true;
+  wantUntil = performance.now() + SEAT_WAIT_MS;
 }
 function startDriving(): void {
   driving = true;
@@ -2684,6 +2688,7 @@ function startDriving(): void {
 function startRiding(): void {
   riding = true;
   wantCar = false;
+  sunk.reset();
   car.enter();
 }
 /** Out by your door (or wherever there is room), facing where the camera looked. `tell`: let the server know. */
@@ -3302,16 +3307,17 @@ net.onMessage = (m: ServerMsg) => {
       if (!c) break;
       const mine = !!me && m.car.driver === me.username;
       const seat = !!me && m.car.passenger === me.username;
-      if (mine || seat) {
-        if ((mine && !driving) || (seat && !riding)) {
-          car = c;
-          if (wantCar) (mine ? startDriving : startRiding)();
-          else net.send({ t: 'car', op: 'out' }); // not asked for (an old connection's): give it back
-        }
-      } else if (c === car && (driving || riding || wantCar)) {
+      // src/carSeat.ts: the wait for your seat ends with your seat, a full car or its time, not with news of someone else.
+      const step = seatStep({ driver: mine, passenger: seat, full: !!m.car.driver && !!m.car.passenger, ours: c === car, driving, riding,
+        waiting: wantCar && c === car && performance.now() < wantUntil });
+      if (step === 'drive' || step === 'ride') {
+        car = c;
+        (step === 'drive' ? startDriving : startRiding)();
+      } else if (step === 'giveBack') net.send({ t: 'car', op: 'out' }); // not asked for (an old connection's, or asked too long ago): give it back
+      else if (step === 'out') {
         wantCar = false;
-        getOut(false); // the server took it back (you died or respawned), or someone was quicker
-      }
+        getOut(false); // the server took it back (you died or respawned)
+      } else if (step === 'stopWaiting') wantCar = false; // someone was quicker: both seats taken
       if (!mine) c.setPose(m.car);
       else c.passenger = m.car.passenger ?? null; // who rides along with you (the ticks skip the car you drive)
       break;
@@ -4115,6 +4121,9 @@ renderer.setAnimationLoop((now: number) => {
       car.chase(camera, dt, turn, tilt);
       player.place(car.x, car.z, car.y, player.yaw, player.pitch);
       player.ground = world.groundAt(car.x, car.z, car.y + 0.1, 0.3);
+      // A safety net: the car well under the ground for a second (the server's copy of it went wrong): out, on the
+      // ground beside it (getOut), and the server told.
+      if (sunk.step(dt, world.groundAt(car.x, car.z, car.y + 0.3, 0.3).y - car.y)) getOut();
     } else if (horses.mounted >= 0) {
       // On horseback: W/S (or R2/L2) faster and slower, Shift to gallop, A/D to steer; look round from the saddle.
       const [turn, tilt] = player.look(dt, frame);
@@ -4236,6 +4245,7 @@ renderer.setAnimationLoop((now: number) => {
     // The cars: E or Triangle next to one gets you in (unless two are in it already), and out again.
     // A wreck or one gone in a team match (world/vehicleWear.ts) is none: no "get in", and the bike's and horse's prompts free.
     const carAway = (c: Car) => (vehicleWear.out('car', c.id) ? Infinity : c.distanceTo(player.x, player.z));
+    if (wantCar && performance.now() >= wantUntil) wantCar = false; // no answer in time: a no (src/carSeat.ts)
     if (!inCar && !wantCar) car = cars.reduce((a, b) => (carAway(b) < carAway(a) ? b : a));
     // Not during the Zombies game (getIn and mountHorse say why if tried anyway).
     const nearCar = !inCar && !onHorse && !dead && !games.zombies && carAway(car) < CARS.reach && Math.abs(player.feet - car.y) < 1;
