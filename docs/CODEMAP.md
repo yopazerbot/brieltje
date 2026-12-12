@@ -9,7 +9,7 @@ file's opening comment; run it again after adding, moving or removing a module.
 - `web/src/aoReach.ts`: How far the ambient occlusion (GTAO, High and Ultra) reaches: in full up to fadeFrom metres from the eye, gone at fadeTo, and not worked out at all past it.
 - `web/src/bloom.ts`: A soft glow round bright light: the street lamps and the lit windows at night, the sun's glints on cars and water, muzzle flashes, the portals.
 - `web/src/carSeat.test.mjs`: Tests for carSeat, e.g. "two at once: the passenger waits through the news of the driver and takes the seat it gets".
-- `web/src/carSeat.ts`: A car's seat on the page when people play together (main.ts getIn and the server's 'car' message; server/game.mjs enterCar decides who sits where).
+- `web/src/carSeat.ts`: A seat on the page when people play together: a car's (main.ts getIn and the server's 'car' message; server/game.mjs enterCar decides who sits where), and a...
 - `web/src/controls/aimAssist.test.mjs`: Tests for aimAssist, e.g. "range: full to 25 m, fading out to nothing at 60 m".
 - `web/src/controls/aimAssist.ts`: A subtle aim assist for controller players, against zombies only (Yoshi: "maybe a subtle aim assist for controller players?").
 - `web/src/controls/input.ts`: Combines the controller (browser Gamepad API), keyboard/mouse and the touch controls into one set of values per frame.
@@ -26,7 +26,7 @@ file's opening comment; run it again after adding, moving or removing a module.
 - `web/src/grade.ts`: The output pass (tone mapping and the screen's colour space, the last full-screen step before the edge smoothing) with a light colour grade folded in, so...
 - `web/src/graphics.test.mjs`: Auto's choice of preset (src/graphics.ts): a phone or tablet on Auto stays on Low, however fast its chip (AGENTS.md, Graphics: a phone's browser ends a page...
 - `web/src/graphics.ts`: Graphics quality presets and automatic selection.
-- `web/src/heliPilot.ts`: ms: the server lets one helicopter, car, horse or bike message through every 300 ms (server/game.mjs); a margin over it
+- `web/src/heliPilot.ts`: ms: the server lets one helicopter message through every 300 ms, on the same clock as getting into a car or onto a horse or bike (server/game.mjs; getting...
 - `web/src/i18n.ts`: The game's two languages: English and Dutch (Belgian Dutch, Flemish usage, informal "je").
 - `web/src/insideNames.test.mjs`: A home's rooms may be named in Dutch with their English names in its pack (i18n.ts addInsideNames en).
 - `web/src/keys.ts`: The letters printed on the player's keys.
@@ -37,6 +37,8 @@ file's opening comment; run it again after adding, moving or removing a module.
 - `web/src/net/grip.ts`: Wrist anchors in metres in the gun's frame: right, up, back along the barrel.
 - `web/src/net/link.test.mjs`: Checks every CHECK_MS from from to to, as the page's timer does; the last state.
 - `web/src/net/link.ts`: How the page keeps its connection to the server alive (src/net/client.ts), as logic without a socket so node can test it (link.test.mjs).
+- `web/src/net/linkMode.test.mjs`: Tests for linkMode, e.g. "never joined: alone".
+- `web/src/net/linkMode.ts`: Alone, together, or together with the connection down (main.ts link), as logic without a socket so node can test it (linkMode.test.mjs).
 - `web/src/net/officer.ts`: The village police's officer (server/police.mjs, world/police.ts): a patrol officer built in Blender by tools/police.py (web/public/models/police.glb): a...
 - `web/src/net/outbox.test.mjs`: Tests for outbox, e.g. "the kinds: the state is the newest only, shot and hit reports may drop, the rest is kept".
 - `web/src/net/outbox.ts`: What the page sends while its connection is slow (src/net/client.ts send), as logic without a socket so node can test it (outbox.test.mjs).
@@ -160,6 +162,8 @@ file's opening comment; run it again after adding, moving or removing a module.
 - `web/src/world/christmasMarketPlan.ts`: Where the small Christmas market on the church square stands (world/christmasMarket.ts builds it): four wooden chalets in a row along the long house's gable...
 - `web/src/world/churchBrick.ts`: The church's brick (tools/church.py church_brick, its tint in world/modelTints.ts), as on Yoshi's photos of 5 November: the tower a shade darker and browner...
 - `web/src/world/churchLights.ts`: The church floodlit at night (18 Nov 2026, Yoshi: the church was a dark block in the village's centre; churches in Flanders are lit from below at night).
+- `web/src/world/clippedHedge.test.mjs`: Tests for clippedHedge, e.g. "a hedge faces out from either side and both ends, whichever corner the map starts from".
+- `web/src/world/clippedHedge.ts`: A clipped garden hedge: slightly narrower and lower at its tips, with rounded shoulders.
 - `web/src/world/clowns.ts`: Characters to shoot at, our own models: clowns (tools/clown.py) strolling round a spot in the gardens, and giant strongmen (tools/strongman.py) on the...
 - `web/src/world/collision.ts`: The solid world for walking and shots: prisms, the relief and what each point stands on.
 - `web/src/world/countryside.ts`: The life of the countryside round the house, loaded once the start screen is up (its code and data are a chunk of their own, the cows and sheep a 77 KB...
@@ -529,6 +533,7 @@ file's opening comment; run it again after adding, moving or removing a module.
 - `web/server/rooms.mjs`: Zombies rooms (Yoshi, 7 Nov 2026): a player with an account opens a room for Zombies at one of the places (shared/arenas.mjs).
 - `web/server/rooms.test.mjs`: Zombies rooms (server/rooms.mjs): who may open one, one each, at most four, a game of their own that changes nothing of the open world, and closed once empty.
 - `web/server/schoolFight.test.mjs`: Tests for schoolFight, e.g. "in a team match the school grounds are open: a hit, a shot, a grenade and a blast count, on them and from them".
+- `web/server/seatAnswer.test.mjs`: The server's answer to a seat asked for (game.mjs tellThing, src/carSeat.ts).
 - `web/server/seats.test.mjs`: Split screen (/splitscreen): four seats in one browser, each with a session cookie of its own (server/auth.mjs seatOf).
 - `web/server/sendFile.mjs`: A file's bytes onto an HTTP answer (server.mjs, the static files).
 - `web/server/sendFile.test.mjs`: The static files went out with createReadStream(...).pipe(res): a download broken off left the file open until it was read to the end, and a read error left...
