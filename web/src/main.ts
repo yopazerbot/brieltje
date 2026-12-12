@@ -84,6 +84,7 @@ import { HeliPeople } from './world/heliPeople';
 import { DROP, dropFrom, dropStart, HOME_DROP } from '../shared/parachute.mjs';
 import { netClock } from './net/track';
 import { runSteps } from './net/steps';
+import { linkMode } from './net/linkMode';
 import { PROTO, readBike, readBrute, readCar, readHeli, readHorse, readPlayer, readZombie, type Tick } from '../shared/wire.mjs';
 import { sound } from './sound';
 import { music } from './music';
@@ -1202,7 +1203,7 @@ function loadLocalFurniture(): void {
 }
 /** Playing alone, a home's starting pieces go in once a visit, when its inside has come. */
 function seedLocalFurniture(pack: InsidePack): void {
-  if (net.connected) return;
+  if (!alone()) return;
   const list = aloneFurniture.seedHome(pack.id, insides.layout(), [...furnishing.pieces.values()]);
   if (!list) return;
   setLocalFurniture(list);
@@ -1215,14 +1216,14 @@ loadLocalFurniture();
 /** A new piece of furniture (spawned with /name): the server's together, this browser's alone. */
 function putFurniture(p: Omit<Piece, 'id'>): void {
   if (net.connected) net.send({ t: 'furn', op: 'put', ...p });
-  else {
+  else if (alone()) {
     furnishing.put({ ...p, id: localId-- });
     saveLocalFurniture();
   }
 }
 function removeFurniture(id: number): void {
   if (net.connected) net.send({ t: 'furn', op: 'del', id });
-  else {
+  else if (alone()) {
     furnishing.remove(id);
     saveLocalFurniture();
   }
@@ -1230,11 +1231,11 @@ function removeFurniture(id: number): void {
 /** A clown or a strongman spawned with /clown or /strongman, or taken away. */
 function addClown(at: { x: number; y: number; z: number; kind: Kind }): void {
   if (net.connected) net.send({ t: 'clown', op: 'add', ...at });
-  else clowns.setAll([...clowns.list, { id: localClown++, ...at }]);
+  else if (alone()) clowns.setAll([...clowns.list, { id: localClown++, ...at }]);
 }
 function removeClown(id: number): void {
   if (net.connected) net.send({ t: 'clown', op: 'remove', id });
-  else clowns.setAll(clowns.list.filter((c) => c.id !== id));
+  else if (alone()) clowns.setAll(clowns.list.filter((c) => c.id !== id));
 }
 
 // Teslas spawned with /tesla (shared/car.json: placed): real cars like the four above, in `cars` with a
@@ -1325,11 +1326,13 @@ let localCar = 1; // ids for the Teslas placed alone ('l1', 'l2' ...)
 /** A new Tesla of `kind` (spawned with /tesla): the server's together, this browser's alone. */
 function placeTesla(c: { kind: string; x: number; y: number; z: number; yaw: number }): void {
   if (net.connected) return net.send({ t: 'tesla', op: 'put', ...c });
+  if (!alone()) return; // reconnecting: the server would never hear of it
   addPlaced({ id: `l${localCar++}`, kind: c.kind, x: c.x, y: c.y, z: c.z, yaw: c.yaw, s: 0, driver: null });
   saveLocalCars();
 }
 function removeTesla(id: string): void {
   if (net.connected) return net.send({ t: 'tesla', op: 'del', id });
+  if (!alone()) return;
   const c = carById(id);
   if (c?.kind) removePlaced(c);
   saveLocalCars();
@@ -1380,7 +1383,7 @@ loadLocalCars();
 }
 document.getElementById('resetfurn-btn')!.addEventListener('click', () => {
   if (net.connected) net.send({ t: 'furn', op: 'reset' });
-  else {
+  else if (alone()) {
     setLocalFurniture(aloneFurniture.reset(insides.layout()));
     clowns.setAll(CLOWN_DEFAULTS); // and the characters spawned go
     for (const c of placedCars()) removePlaced(c); // and the Teslas (the four of the game stay)
@@ -1483,6 +1486,10 @@ window.addEventListener('keydown', (e) => {
 
 // ---- Multiplayer: join on the start screen; the players (16 at once unless the admin allows fewer) share the house.
 const net = new Net();
+/** Alone, live, or joined with the connection down and reconnecting (src/net/linkMode.ts): down is never alone. */
+const link = () => linkMode(!!me || watching, net.connected);
+const alone = () => link() === 'alone';
+const down = () => link() === 'down';
 helis.send = (m) => net.send(m); // together the server decides who sits in the helicopters (src/heliPilot.ts)
 // ?diag: the connection, worked out again every second (ui/diag.ts).
 let netSeen = { ...net.counts, at: performance.now() };
@@ -1728,6 +1735,7 @@ function putOutside(): void {
     // The end house's fenced garden, which is only reached through the house: together the server moves the player (its copy
     // walks under the movement budget, so a move of the page's own would be pulled back across the house); alone the page does.
     if (net.connected) return net.send({ t: 'unstuck' });
+    if (down()) return; // reconnecting: the server moves them once it is back
     home = 'molenhoek_end';
   }
   if (!home || homeLocks.isOpen(home)) return;
@@ -1877,7 +1885,8 @@ weapon.onGlassHit = (i, point, from, normal, pane, w) => {
 weapon.onPlayerHit = (name, body, head, point, spot, w) => {
   if (games.friend(name)) return; // your own team in the teams game
   effects.hit(point, spot);
-  if (!net.connected && police.hit(name, body * WEAPON_SPECS[w].body + head * WEAPON_SPECS[w].head)) return combat.hitMarker(false, head > 0); // alone, an officer (world/police.ts)
+  if (down()) return; // reconnecting: no hit is decided here, and none could be sent
+  if (alone() && police.hit(name, body * WEAPON_SPECS[w].body + head * WEAPON_SPECS[w].head)) return combat.hitMarker(false, head > 0); // alone, an officer (world/police.ts)
   avatars.flinch(name);
   if (!avatars.canBeHit(name)) return;
   combat.hitMarker(false, head > 0);
@@ -2046,6 +2055,7 @@ weapon.onCatHit = (i, point) => catHit(i, point, weapon.current);
 const villagerSent: { ids: number[]; w: string; next: number; waiting: boolean } = { ids: [], w: '', next: 0, waiting: false };
 function villagerHit(id: number, point: THREE.Vector3, w: string): void {
   if (noShoot(player.x, player.z)) return; // not from the school grounds, in a team match too (the server refuses it)
+  if (down()) return; // reconnecting: no fall the server never hears of
   // Together, no more than the server will take in its next message (a blast's few, a shot's fewer): what it would
   // drop is not shown here either, so this page never shows a fall the others don't see.
   const blast = w === 'grenade' || w === 'bazooka';
@@ -2085,7 +2095,8 @@ baubles.send = (i) => (net.send({ t: 'bauble', i }), net.connected); // the serv
 function clownHit(id: number, point: THREE.Vector3, w: string, spot?: Spot): void {
   effects.puff(point, spot); // the same cartoon puff
   if (noShoot(player.x, player.z)) return; // not from the school grounds, in a team match too (the server refuses it)
-  const result = clowns.hit(id, w, !net.connected); // a strongman takes many hits
+  if (down()) return; // reconnecting: no hit decided here
+  const result = clowns.hit(id, w, alone()); // a strongman takes many hits
   if (!result) return;
   combat.hitMarker(result === 'down');
   if (result === 'down') combat.kill(youName(), whoName(clowns.name(id)), false, weaponName(w));
@@ -2100,7 +2111,7 @@ clowns.onLand = (at, what) => {
     rumble(near, near * 0.6, 200);
   }
   // In multiplayer the server decides who is hurt; alone it's decided here.
-  if (net.connected || !combat.alive || driving || riding || helis.aboard || !weapon.enabled || Math.abs(player.feet - at.y) > 2.5) return;
+  if (!alone() || !combat.alive || driving || riding || helis.aboard || !weapon.enabled || Math.abs(player.feet - at.y) > 2.5) return;
   const f = KINDS.strongman.fight;
   const hp = what === 'stomp' ? hurtBy(Math.hypot(player.x - at.x, player.z - at.z), f.stompRadius, f.stompDamage) : hurtBy(Math.hypot(player.x - at.x, player.z - at.z), f.rockRadius, f.rockDamage);
   if (hp > 0) {
@@ -2117,7 +2128,7 @@ function soloHurt(amount: number, who = t('char.strongman'), back?: { x: number;
   combat.kill(who, t('char.you'), false, '');
   setTimeout(() => {
     // In the Zombies game alone a fall is its end: it puts you back at its start, on the ground (stopSolo).
-    if (net.connected || combat.alive || solo) return;
+    if (!alone() || combat.alive || solo) return;
     respawnAt(OUTSIDE_SPAWNS[Math.floor(Math.random() * OUTSIDE_SPAWNS.length)], back);
     if (!back && rules.parachute !== false) beginDrop();
   }, 3000);
@@ -2126,7 +2137,7 @@ weapon.onClownHit = (id, point, spot) => clownHit(id, point, weapon.current, spo
 // The village police (world/police.ts): together the server's word on your wanted mark and the cuffs; alone it runs here.
 const police = new PolicePage({
   scene, eye: () => camera.position,
-  alone: () => !net.connected && !solo && !games.active && !games.peaceful,
+  alone: () => alone() && !solo && !games.active && !games.peaceful,
   me: () => ({
     x: player.x, y: player.feet, z: player.z, alive: combat.alive, armed: weapon.enabled,
     onFoot: !driving && !riding && !helis.aboard && horses.mounted < 0 && !bikes.mounted && !player.flying && player.chute === null,
@@ -2512,7 +2523,7 @@ function explode(at: THREE.Vector3, mine: boolean, w: 'bazooka' | 'grenade' = 'b
   life.scare(at, 45);
   zombies.blast(at, radius, w); // the fallen near it thrown a little outward (only how they fall: the server decides who)
   looseProps.blast(at, radius); // bins and bikes thrown, posts bent (on this page only)
-  if (!mine) return;
+  if (!mine || down()) return; // reconnecting: nothing it breaks or fells is decided here
   spiritFight.blast(at, radius, w === 'grenade' ? GRENADE.damage : ROCKET.damage); // alone only (together the server's blast)
   for (const i of glass.near(at, radius * 0.7)) if (glass.break(i, at, at)) net.send({ t: 'glass', i });
   baubles.blast(at, radius * 0.8); // the Christmas baubles caught in it
@@ -2569,7 +2580,7 @@ function fire(): void {
   player.pitch += shot.pitch;
   player.yaw += shot.yaw;
   if (solo) solo.horde.noise(player.x, player.z, weapon.current, performance.now(), SOLO_ME); // gunfire draws the zombies (together the server does this)
-  if (!net.connected) police.fired(); // alone, in front of an officer: fighting on (world/police.ts)
+  if (alone()) police.fired(); // alone, in front of an officer: fighting on (world/police.ts)
   // Smoke at the muzzle: from every shot of the big guns, now and then from the others (not paint guns).
   if (!paintball.on && !shot.rocket && weapon.current !== 'laser' && (weapon.current === 'shotgun' || weapon.current === 'sniper' || shot.lob || Math.random() < 0.3)) effects.muzzleSmoke(weapon.muzzlePoint());
   rumble(weapon.current === 'pistol' ? 0.25 : 0.6, 0.6, weapon.current === 'rifle' ? 50 : 90);
@@ -2674,6 +2685,7 @@ function assaultTurretShot(tid: number, name: string, rounds: number): void {
 /** Get in: alone right away; in multiplayer once the server says the car is yours. Not during the Zombies game (the server refuses too). */
 function getIn(): void {
   if (games.zombies) return chat.system(() => t('srv.zNoCar'));
+  if (down()) return; // reconnecting: no seat without the server's word
   if (!net.connected) return startDriving();
   net.send({ t: 'car', op: 'in', id: car.id });
   wantCar = true;
@@ -2707,6 +2719,7 @@ function getOut(tell = true): void {
 /** Get on horse i: alone right away; in multiplayer once the server says it's yours. */
 function mountHorse(i: number): void {
   if (games.zombies) return chat.system(() => t('srv.zNoHorse'));
+  if (down()) return; // reconnecting: no saddle without the server's word
   if (!net.connected) {
     horses.mount(i, me?.username ?? 'you');
     return;
@@ -2725,6 +2738,7 @@ function getOffHorse(tell = true): void {
 /** Get on bike `id`: alone right away; in multiplayer once the server says it's yours. Not during the Zombies game (the server refuses too). */
 function getOnBike(id: string): void {
   if (games.zombies) return chat.system(() => t('srv.zNoBike'));
+  if (down()) return; // reconnecting: no saddle without the server's word
   if (!net.connected) return bikes.mount(id, me?.username ?? 'you');
   net.send({ t: 'bike', op: 'on', id });
   bikeAsk.ask(id, performance.now());
@@ -2780,7 +2794,7 @@ const warp = $('warp');
 const portalMarks = PORTALS.map((p) => ({ x: p.x, z: p.z, color: p.color }));
 travelPanel.onPick = (p) => void travel(p, 'portal');
 async function travel(to: Destination, via: 'portal' | 'chat'): Promise<void> {
-  if (trip || !combat.alive || games.blindfolded) return;
+  if (trip || !combat.alive || games.blindfolded || down()) return; // reconnecting: no trip without the server's yes
   if (games.fenced) {
     chat.system(() => t('srv.travelGame')); // a game in the house: everyone stays near it (the server refuses too)
     return;
@@ -2893,7 +2907,7 @@ function chuteCommand(): void {
   const ground = player.ground.name;
   if (indoorName(ground, roomNames)) return chat.system(() => t('srv.chuteIndoors'));
   if (net.connected) net.send({ t: 'chute' });
-  else beginDrop({ x: player.x, z: player.z, yaw: player.yaw, feet: player.feet });
+  else if (alone()) beginDrop({ x: player.x, z: player.z, yaw: player.yaw, feet: player.feet });
 }
 /** The words that list what can be spawned (/spawn) or spawn the name after them, and those that take a thing away. */
 const SPAWN_WORDS = new Set(['spawn', 'zet', 'maak']);
@@ -4303,7 +4317,7 @@ renderer.setAnimationLoop((now: number) => {
         if (net.connected) {
           net.send({ t: 'pickup', i: item });
           pickupWait = performance.now() + 600;
-        } else {
+        } else if (alone()) { // reconnecting: nothing is taken
           pickups.setReady(item, false);
           weapon.give(pickups.spots[item].w);
         }
@@ -4579,7 +4593,7 @@ renderer.setAnimationLoop((now: number) => {
   }
   effects.update(dt);
   grenades.update(dt);
-  pickups.update(dt, !net.connected);
+  pickups.update(dt, alone());
   rewards.update(dt);
   const placing = !menu.open && combat.alive && (games.zombies || games.traps)
     ? holdT > 0 ? 'claymore' : stakeT > 0 ? 'stakes' : useT > 0 ? 'turret' : null
@@ -4621,12 +4635,12 @@ renderer.setAnimationLoop((now: number) => {
   villageSmoke?.follow(dt, camera.position, !phone && quality !== 'low');
   // Alone, the strongmen fight here, going for you when you fight (in multiplayer the server runs them).
   police.tick(dt); // alone, the officers (world/police.ts); nothing before a misdeed
-  if (!net.connected) clowns.stepAlone(dt, combat.alive && weapon.enabled && !driving && !riding && !helis.aboard && !games.peaceful ? { x: player.x, y: player.feet, z: player.z } : null);
+  if (alone()) clowns.stepAlone(dt, combat.alive && weapon.enabled && !driving && !riding && !helis.aboard && !games.peaceful ? { x: player.x, y: player.feet, z: player.z } : null);
   clowns.update(camera.position);
   const afoot = !driving && !riding && !helis.aboard && horses.mounted < 0 && !bikes.mounted && !player.flying && player.chute === null;
-  spiritFight.update(dt, camera, { x: player.x, feet: player.feet, z: player.z, fighter: combat.alive && weapon.enabled && afoot && !games.peaceful, armed: weapon.enabled, flying: player.flying, connected: net.connected, game: games.active || !!solo, control: menu.mode ?? 'kbm', low: phone || quality === 'low' });
+  spiritFight.update(dt, camera, { x: player.x, feet: player.feet, z: player.z, fighter: combat.alive && weapon.enabled && afoot && !games.peaceful, armed: weapon.enabled, flying: player.flying, connected: !alone(), game: games.active || !!solo, control: menu.mode ?? 'kbm', low: phone || quality === 'low' });
   // The Zombies game: alone its horde steps here; together the server's ticks move them. Then they're drawn.
-  if (!net.connected) soloTick(dt);
+  if (alone()) soloTick(dt);
   zombies.update(dt, camera.position);
   if (!noFootball) {
     fcGround.update(dt, camera.position);
