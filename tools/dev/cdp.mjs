@@ -8,7 +8,8 @@
 //   await b.screenshot('view.png');
 //   b.close();                                              // stops Chromium and deletes its profile
 //
-// Each agent picks its own debugging port (--port), as for the dev server (AGENTS.md, "One PC, shared").
+// Each agent picks its own debugging port (--port), as for the dev server (AGENTS.md, "One PC, shared"). A port that
+// already has a browser on it is refused, and every browser launched here is stopped when the script ends.
 import { spawn } from 'node:child_process';
 import { existsSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -48,7 +49,35 @@ function sweepProfiles() {
   }
 }
 
+/**
+ * The browsers this script launched and has not closed: stopped when the script ends, however it ends (a thrown
+ * error, Ctrl+C, a timeout's kill), so none is left running on the shared PC.
+ */
+const live = new Set();
+let exitHooked = false;
+function hookExit() {
+  if (exitHooked) return;
+  exitHooked = true;
+  process.on('exit', () => {
+    for (const p of live) p.kill();
+  });
+  for (const sig of ['SIGINT', 'SIGTERM', 'SIGBREAK', 'SIGHUP']) {
+    process.once(sig, () => process.exit(130)); // through 'exit' above
+  }
+}
+
+/** Something already answers DevTools on `port`: another agent's browser, never to be driven or stopped by this one. */
+async function portTaken(port) {
+  try {
+    await fetch(`http://127.0.0.1:${port}/json/version`, { signal: AbortSignal.timeout(1000) });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export async function launch({ port = 9340, width = 1600, height = 900, swiftshader = false, extra = [], downloads } = {}) {
+  if (await portTaken(port)) throw new Error(`port ${port} already has a browser on it (not launched here): pick another --port`);
   sweepProfiles();
   const profile = mkdtempSync(join(tmpdir(), 'briel-cdp-'));
   const gpu = swiftshader ? ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] : ['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist'];
@@ -57,8 +86,15 @@ export async function launch({ port = 9340, width = 1600, height = 900, swiftsha
     '--no-first-run', '--no-default-browser-check', `--window-size=${width},${height}`, ...extra, 'about:blank',
   ];
   const proc = spawn(chromePath(), args, { stdio: 'ignore' });
+  hookExit();
+  live.add(proc);
+  let exited = false;
+  proc.once('exit', () => {
+    exited = true;
+    live.delete(proc);
+  });
   let ws;
-  for (let i = 0; i < 80 && !ws; i++) {
+  for (let i = 0; i < 80 && !ws && !exited; i++) {
     try {
       const page = (await (await fetch(`http://127.0.0.1:${port}/json`)).json()).find((t) => t.type === 'page');
       if (page) ws = new WebSocket(page.webSocketDebuggerUrl);
@@ -126,6 +162,7 @@ export async function launch({ port = 9340, width = 1600, height = 900, swiftsha
       // gone already
     }
     proc.kill();
+    live.delete(proc);
     // The profile stays locked (EPERM, EBUSY on Windows) until the browser is quite gone: try again later, never throw.
     const remove = (tries) => {
       try {
