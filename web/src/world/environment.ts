@@ -59,10 +59,9 @@ const SUN_IN = (9 * Math.PI) / 180;
 const SUN_OUT = (16 * Math.PI) / 180;
 
 /**
- * A phone or tablet (a coarse pointer): its sky photos as half floats (every value is capped under 65504 below), and
- * the sky's light maps made from the photo at 1024 pixels across instead of 2048 (768 x 1024 instead of 1536 x 2048,
- * a quarter of the memory, each). On a canvas some 700 pixels wide nothing shows the difference; the background keeps
- * the whole photo. An iPhone's start ran out of memory: some 56 MB less on its graphics chip, 20 MB less beside it.
+ * A phone or tablet (src/device.ts): the sky's light maps made from the photo at 1024 pixels across instead of 2048
+ * (768 x 1024 instead of 1536 x 2048, a quarter of the memory, each). On a canvas some 700 pixels wide nothing shows
+ * the difference; the background keeps the whole photo. An iPhone's start ran out of memory: some 56 MB less on its graphics chip, 20 MB less beside it.
  */
 const PHONE = phone;
 const PHONE_LIGHT_WIDTH = 1024;
@@ -159,8 +158,9 @@ export async function loadSky(renderer: THREE.WebGLRenderer, url: string, wanted
   for (const t of new Set([hdr, source])) {
     // Older iPads (A12/A13 chips) can't filter 32-bit float textures smoothly, and WebGL then reads
     // the sky as black: the background and, through the light maps, every shaded surface with it.
-    // Half floats filter everywhere, and after the cap above every value fits in one. Phones: always (PHONE).
-    if (!renderer.extensions.has('OES_texture_float_linear') || PHONE) toHalf(t);
+    // Half floats filter everywhere, take half the memory, and after the cap above every value fits in
+    // one: on every device, so no chip takes another path (AGENTS.md: no 32-bit float linear textures).
+    toHalf(t);
     // Turned, the photo's left and right edges meet somewhere in view (world/sky.ts): they must join, set before its first use.
     t.wrapS = THREE.RepeatWrapping;
   }
