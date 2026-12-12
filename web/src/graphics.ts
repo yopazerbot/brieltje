@@ -111,15 +111,15 @@ export function timeFrames(render: () => void, gl: WebGL2RenderingContext | WebG
  * `cap`: the highest preset to try at all. Trying a preset allocates its shadow maps, targets and sharper textures,
  * and a phone's browser ends a page that takes too much memory, however fast its chip is.
  */
-export async function pickQuality(guess: Quality, measure: (q: Quality) => number, views = 1, cap: Quality = 'ultra'): Promise<{ quality: Quality; ms: number }> {
+export async function pickQuality(guess: Quality, measure: (q: Quality) => number | Promise<number>, views = 1, cap: Quality = 'ultra'): Promise<{ quality: Quality; ms: number }> {
   const budget = BUDGET_MS / views;
   const top = Math.min(views > 1 ? ORDER.indexOf('medium') : ORDER.length - 1, ORDER.indexOf(cap));
   let i = Math.min(ORDER.indexOf(guess), top);
-  let ms = measure(ORDER[i]);
+  let ms = await measure(ORDER[i]);
   if (ms <= budget) {
     while (i < top) {
       await new Promise((r) => setTimeout(r, 0)); // keep the page responsive between tests
-      const next = measure(ORDER[i + 1]);
+      const next = await measure(ORDER[i + 1]);
       if (next > budget) break;
       i++;
       ms = next;
@@ -128,7 +128,7 @@ export async function pickQuality(guess: Quality, measure: (q: Quality) => numbe
     while (i > 0 && ms > budget) {
       await new Promise((r) => setTimeout(r, 0));
       i--;
-      ms = measure(ORDER[i]);
+      ms = await measure(ORDER[i]);
     }
   }
   return { quality: ORDER[i], ms };

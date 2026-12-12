@@ -576,6 +576,16 @@ ${blades ? `          // A rough plot (world/fields.ts: half green, no crop decl
     this.drawnAt.set(Infinity, 0, 0);
   }
 
+  /**
+   * The graphics test (main.ts autoDetect): the images drawn round `eye` now, as play has them, before its frames are
+   * timed. The test draws no frame of play, so the tufts stood on images of another place (or none yet).
+   */
+  prime(renderer: THREE.WebGLRenderer, scene: THREE.Scene, eye: THREE.Vector3): void {
+    this.drawnAt.set(Infinity, 0, 0);
+    this.waited = true; // no frame to wait for the ground round the eye: the test stands still
+    this.update(renderer, scene, eye, performance.now() / 1000);
+  }
+
   /** Each frame: the images drawn again once the eye has moved on (or every few seconds: a door, a car gone). */
   update(renderer: THREE.WebGLRenderer, scene: THREE.Scene, eye: THREE.Vector3, now: number): void {
     if (!this.mesh?.visible || !this.leaves) return;

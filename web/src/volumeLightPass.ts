@@ -17,6 +17,8 @@ export class VolumeLightPass extends Pass {
   private want = false;
   /** Ultra's finer steps: the newest preset's, read when the chunk arrives (a change during the fetch is not lost). */
   private ultra = false;
+  /** The newest fetch asked for, done (or failed); at once when none is: the graphics test waits for it (main.ts autoDetect). */
+  ready: Promise<void> = Promise.resolve();
 
   constructor(private scene: THREE.Scene, private camera: THREE.PerspectiveCamera, private sun: THREE.DirectionalLight) {
     super();
@@ -31,7 +33,7 @@ export class VolumeLightPass extends Pass {
     this.enabled = this.want && !!this.impl;
     this.impl?.setUltra(this.ultra);
     if (this.want && !this.impl && !this.loading) {
-      this.loading = import('./volumeLight').then(({ VolumeLight }) => {
+      this.loading = this.ready = import('./volumeLight').then(({ VolumeLight }) => {
         this.impl = new VolumeLight(this.scene, this.camera, this.sun);
         this.impl.setSize(this.width, this.height);
         this.impl.setUltra(this.ultra);

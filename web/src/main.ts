@@ -5338,6 +5338,14 @@ function startCamera(): void {
 }
 
 /**
+ * The current preset's parts that come later (dynamic imports: the mist, the ambient occlusion, the edge smoothing),
+ * in; at most PRESET_WAIT ms (a slow line or a failed fetch: timed without, as before).
+ */
+const PRESET_WAIT = 4000;
+function presetReady(): Promise<unknown> {
+  return Promise.race([Promise.all([volumeLight.ready, ao.ready, smaa.ready]), new Promise((r) => setTimeout(r, PRESET_WAIT))]);
+}
+/**
  * Auto: test-render the real scene from two spots (the street and the garden) at
  * different presets as the last part of loading, and keep the best one that
  * holds 60 fps. Takes one to three seconds.
@@ -5353,13 +5361,15 @@ async function autoDetect(): Promise<void> {
   ];
   const gl = renderer.getContext();
   loading(0.85, () => t('load.gfx'));
-  const result = await pickQuality(autoGuess(), (q) => {
+  const result = await pickQuality(autoGuess(), async (q) => {
     applyQuality(q);
     loading(Math.min(0.97, loadShare + 0.05));
+    await presetReady(); // its late parts in before it is timed: the passes fetched when a preset first asks for them
     let total = 0;
     for (const v of views) {
       player.place(...v);
       player.update(0, still, camera);
+      grassTufts.prime(renderer, scene, camera.position); // the grass's pictures of the ground round the spot, as in play
       total += timeFrames(() => {
         placeShadow(); // the sun's shadow drawn in each test frame, as in play
         composer.render(1 / 60);
