@@ -20,7 +20,12 @@ const EVERY_MS = 10_000;
 export const STUCK_MS = 10_000;
 const KEEP = 200; // places remembered for the rate limit at most (the oldest go)
 const last = new Map(); // what -> { at, skipped }
-const runs = new Map(); // what -> when its unbroken run of failures began (safely)
+/** A run of failures holds only while the calls come: a gap this long (ms) with no call starts it again (safely). */
+export const GAP_MS = 2000;
+// Owner (a game: each Zombies room is one of its own) -> what -> { since, at }: when its unbroken run of failures began, and
+// its last failure. Per owner: a healthy room's success must not wipe a broken room's run of the same name.
+let runs = new WeakMap();
+const ANY = {}; // the owner when none is given
 let onWedged = null; // what ends the process when the tick itself is stuck (server.mjs)
 
 /** The first few lines of an error's stack under its message, short: where it happened, for the log. */
@@ -64,23 +69,26 @@ export function guard(what, fn) {
 }
 
 /**
- * `fn()` now, guarded the same way (a step of the tick). `stuck`: the way out when `what` has failed for STUCK_MS without
- * one success in between, called once (logged as 'stuck'); a new run of failures starts the clock again.
+ * `fn()` now, guarded the same way (a step of the tick). `stuck`: the way out when `what` (of `owner`: a game) has failed
+ * call after call for STUCK_MS, without one success and without a gap of GAP_MS between two calls; called once (logged as
+ * 'stuck'), then a new run of failures starts the clock again. Two single faults an hour apart are never a run.
  */
-export function safely(what, fn, stuck = null, now = Date.now()) {
+export function safely(what, fn, stuck = null, now = Date.now(), owner = ANY) {
   try {
     const r = fn();
-    if (runs.size) runs.delete(what);
+    if (stuck) runs.get(owner)?.delete(what);
     return r;
   } catch (e) {
     fault(what, e, {}, now);
     if (!stuck) return undefined;
-    const since = runs.get(what);
-    if (since === undefined) {
-      runs.set(what, now);
-      while (runs.size > KEEP) runs.delete(runs.keys().next().value);
-    } else if (now - since >= STUCK_MS) {
-      runs.delete(what);
+    let mine = runs.get(owner);
+    if (!mine) runs.set(owner, (mine = new Map()));
+    const run = mine.get(what);
+    if (!run || now - run.at > GAP_MS) mine.set(what, { since: now, at: now });
+    else if (now - run.since < STUCK_MS) run.at = now;
+    else {
+      const since = run.since;
+      mine.delete(what);
       try {
         console.error(JSON.stringify({ event: 'stuck', what, forS: Math.round((now - since) / 1000) }));
       } catch {
@@ -109,5 +117,5 @@ export function wedged(what) {
 /** For the tests: the rate limit forgotten. */
 export function resetFaults() {
   last.clear();
-  runs.clear();
+  runs = new WeakMap();
 }

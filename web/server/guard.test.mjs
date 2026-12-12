@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { fault, guard, resetFaults, safely, setWedged, STUCK_MS } from './guard.mjs';
+import { fault, GAP_MS, guard, resetFaults, safely, setWedged, STUCK_MS } from './guard.mjs';
 import { SLOW_CLOSE } from './backpressure.mjs';
 import { monitor } from './monitor.mjs';
 import { Game } from './game.mjs';
@@ -226,4 +226,60 @@ test('the tick that every page shares keeps failing: after ten seconds the proce
     setWedged(null);
   }
   assert.deepEqual(stops, ['tick.snapshot']);
+});
+
+test("one game's run is its own: a healthy room's success never wipes a broken room's run of the same name", () => {
+  resetFaults();
+  const broken = {};
+  const healthy = {};
+  let outs = 0;
+  const boom = () => {
+    throw new Error('this room broke');
+  };
+  quiet(() => {
+    for (let t = 0; t <= STUCK_MS; t += 50) {
+      safely('tick.snapshot', boom, () => outs++, t, broken);
+      safely('tick.snapshot', () => 1, () => outs++, t, healthy);
+    }
+  });
+  assert.equal(outs, 1, 'the broken room got its way out');
+});
+
+test('single faults far apart are never a run: a gap of more than GAP_MS without a call starts it again', () => {
+  resetFaults();
+  let outs = 0;
+  const boom = () => {
+    throw new Error('now and then');
+  };
+  quiet(() => {
+    // One fault, then an hour with no call (a game with nobody in it), then another: not stuck.
+    safely('tick.snapshot', boom, () => outs++, 0);
+    safely('tick.snapshot', boom, () => outs++, 3600_000);
+    // Faults every 3 s for a minute: each gap longer than GAP_MS.
+    for (let t = 4000_000; t < 4060_000; t += GAP_MS + 1000) safely('tick.snapshot', boom, () => outs++, t);
+  });
+  assert.equal(outs, 0);
+});
+
+test("a page's tick that fails once, then again much later, is not closed", () => {
+  resetFaults();
+  const s = setup();
+  s.join('ann');
+  s.join('bob');
+  const t0 = 1_900_000_000_000;
+  const ann = s.socks.get('ann');
+  const ok = ann.send;
+  const bad = () => {
+    throw new Error('now and then');
+  };
+  quiet(() => {
+    ann.send = bad;
+    at(() => t0, () => s.game.tick());
+    ann.send = ok;
+    // Nobody ticks for a while (the room emptied and filled again), then it fails once more, after more than STUCK_MS.
+    s.game.players.get('ann').snapFail = t0; // as left by a failure whose run had no success after it
+    ann.send = bad;
+    at(() => t0 + STUCK_MS + 5000, () => s.game.tick());
+  });
+  assert.equal(ann.closed, undefined, 'a gap is no run');
 });

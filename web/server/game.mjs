@@ -75,7 +75,7 @@ import { FlagGuards } from './flagGuards.mjs';
 import { TeamStarts } from './teamStarts.mjs';
 import { truckSpec } from '../shared/assaultFields.mjs';
 import { monitor } from './monitor.mjs';
-import { fault, guard, safely, STUCK_MS, wedged } from './guard.mjs';
+import { fault, GAP_MS, guard, safely, STUCK_MS, wedged } from './guard.mjs';
 import { backlog, SLOW_CLOSE } from './backpressure.mjs';
 import { metrics } from './metrics.mjs';
 import { links } from './linkQuality.mjs';
@@ -3083,7 +3083,7 @@ export class Game {
       }
     }));
     if (this.scoresDue && now - this.scoresAt >= SCORES_MS) safely('tick.scores', () => this.armedScores(now)); // a flip held back (armedScores)
-    if (this.roundOver && now >= this.roundOver.until) safely('tick.round', () => this.freshRound(), () => this.endBreak(), now); // stuck (server/guard.mjs): the break ends anyway
+    if (this.roundOver && now >= this.roundOver.until) safely('tick.round', () => this.freshRound(), () => this.endBreak(), now, this); // stuck (server/guard.mjs): the break ends anyway
     for (const [name, p] of this.players) safely('tick.respawn', () => {
       if (!p.alive && !this.roundOver && now >= p.respawnAt) {
         // After a death: by parachute onto open ground. In a room (Zombies only) at its place, on the ground.
@@ -3106,7 +3106,7 @@ export class Game {
     safely('tick.fence', () => this.fenceAll());
     safely('tick.brutes', () => this.stepBrutes(now));
     safely('tick.football', () => this.football.tick(this.players, now, (n) => this.onFoot(n), (p, msg) => this.send(p.ws, msg)));
-    safely('tick.snapshot', () => this.snapshot(now), () => wedged('tick.snapshot'), now); // a page's own part fails on its own (snapshot); this is the part every page shares
+    safely('tick.snapshot', () => this.snapshot(now), () => wedged('tick.snapshot'), now, this); // a page's own part fails on its own (snapshot); this is the part every page shares
   }
 
   /**
@@ -3293,7 +3293,8 @@ export class Game {
         failed = true;
         fault('tick.snapshot.page', e, { username: name });
         p.full = p.resync = true;
-        p.snapFail ||= now;
+        if (!p.snapFail || now - p.snapAt > GAP_MS) p.snapFail = now; // a run only while the ticks come (guard.mjs GAP_MS)
+        p.snapAt = now;
         if (now - p.snapFail >= STUCK_MS) {
           p.snapFail = 0;
           console.error(JSON.stringify({ event: 'stuck', what: 'tick.snapshot.page', username: name }));
