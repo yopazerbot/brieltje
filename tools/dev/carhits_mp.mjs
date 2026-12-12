@@ -223,6 +223,7 @@ try {
     await bob.sleep(500);
     crashed = (await got()).find((m) => m.t === 'blast' && m.w === 'wreck');
   }
+  await bob.sleep(1500); // its last pose reaches Bob's page a moment after the blast
   await shot('4_crash');
   {
     const g = await got();
