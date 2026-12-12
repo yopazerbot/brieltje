@@ -2066,7 +2066,7 @@ function villagerHit(id: number, point: THREE.Vector3, w: string): void {
 weapon.villagerAt = (ray, max) => villagers.rayHit(ray.origin, ray.direction, max);
 weapon.onVillagerHit = (id, point, w) => villagerHit(id, point, w);
 weapon.baubleAt = (ray, max, out) => baubles.at(ray, max, out);
-weapon.onBaubleHit = (id) => baubles.hit(id);
+weapon.onBaubleHit = (id, paint) => baubles.hit(id, paint);
 baubles.send = (i) => net.send({ t: 'bauble', i }); // the server checks and tells everyone (server/baubles.mjs)
 /** A clown hit by your bullet or caught in your blast: it honks and falls over. `spot`: where paintball's paint sticks on him. */
 function clownHit(id: number, point: THREE.Vector3, w: string, spot?: Spot): void {
@@ -5312,6 +5312,7 @@ if (import.meta.env.DEV) {
       weapon,
       glass,
       baubles, // the Christmas tree's (world/baubleBreak.ts)
+      paintball, // whether the paint look is on (src/paintball.ts)
       effects,
       grenades,
       throwGrenade,

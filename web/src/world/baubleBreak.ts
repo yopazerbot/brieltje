@@ -1,6 +1,5 @@
 import * as THREE from 'three';
 import { BAUBLES } from '../../shared/baubles.mjs';
-import { paintball } from '../paintball';
 import { sound } from '../sound';
 import type { Fir } from './firTree';
 
@@ -17,8 +16,8 @@ import type { Fir } from './firTree';
  *
  * Together the server keeps which are broken (server/baubles.mjs, shared/baubles.mjs) and says so to everyone, and
  * when they are whole again. A page that joins gets the broken ones in its welcome. The numbers are the tree's own
- * order (firTree.ts), the same on every page. In paintball the baubles are left whole: the pellets and the paint
- * balloons pass through the tree as before (the paint look is the child-friendly one).
+ * order (firTree.ts), the same on every page. In paintball they break as well (Yoshi, 12 Dec 2026): a paintball's
+ * colour splashes into every third shard.
  */
 
 /** Shards in the pool, and from one bauble. */
@@ -78,12 +77,12 @@ export class BaubleBreak {
   }
 
   /**
-   * The nearest whole bauble along `ray` within `far` metres (weapon.ts asks for each bullet), or null. Not in
-   * paintball. Writes the point into `out`.
+   * The nearest whole bauble along `ray` within `far` metres (weapon.ts asks for each shot), or null. Writes the
+   * point into `out`.
    */
   at(ray: THREE.Ray, far: number, out: THREE.Vector3): number | null {
     const t = this.tree();
-    if (!t || paintball.on) return null;
+    if (!t) return null;
     t.tree.updateWorldMatrix(true, false);
     let best = -1;
     let bestD = far;
@@ -107,15 +106,15 @@ export class BaubleBreak {
     return [...this.broken.keys()];
   }
 
-  /** This page's bullet broke bauble `i`: gone at once here, the server told with the frame's others. */
-  hit(i: number): void {
-    if (this.shatter(i, true)) this.pending.push(i);
+  /** This page's shot broke bauble `i`: gone at once here, the server told with the frame's others. `paint`: a paintball's colour. */
+  hit(i: number, paint?: THREE.Color): void {
+    if (this.shatter(i, true, paint)) this.pending.push(i);
   }
 
-  /** A blast of this page's at `at`: the baubles within `radius` go. Not in paintball. Sent at once (before the blast's own message). */
+  /** A blast of this page's at `at` (a paint balloon's too): the baubles within `radius` go. Sent at once (before the blast's own message). */
   blast(at: THREE.Vector3, radius: number): void {
     const t = this.tree();
-    if (!t || paintball.on) return;
+    if (!t) return;
     t.tree.updateWorldMatrix(true, false);
     let sounded = false;
     t.baubles.at.forEach((b, i) => {
@@ -185,8 +184,11 @@ export class BaubleBreak {
     this.shards.visible = this.alive > 0;
   }
 
-  /** Hide bauble `i` with its shards and (if `loud`) its tinkle. False if it was broken already or there is no tree. */
-  private shatter(i: number, loud: boolean): boolean {
+  /**
+   * Hide bauble `i` with its shards and (if `loud`) its tinkle; `paint`: a colour for every third shard. False if it
+   * was broken already or there is no tree.
+   */
+  private shatter(i: number, loud: boolean, paint?: THREE.Color): boolean {
     if (!Number.isInteger(i) || i < 0 || i >= BAUBLES.count || this.broken.has(i)) return false;
     this.broken.set(i, performance.now() + BAUBLES.respawnMs + 10_000);
     const t = this.tree();
@@ -216,7 +218,7 @@ export class BaubleBreak {
       s[o + 7] = Math.random() * 6;
       s[o + 8] = Math.random() * 6;
       s[o + 9] = LIFE * (0.6 + Math.random() * 0.4);
-      this.shards.setColorAt(k2, n % 4 === 0 ? GLITTER : _c); // every fourth a speck of glitter
+      this.shards.setColorAt(k2, n % 4 === 0 ? GLITTER : paint && n % 3 === 1 ? paint : _c); // every fourth a speck of glitter
     }
     if (this.shards.instanceColor) this.shards.instanceColor.needsUpdate = true;
     this.alive += PER;

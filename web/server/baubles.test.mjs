@@ -84,15 +84,16 @@ test('only from a player who could have broken it: alive, armed, near, firing, o
   assert.deepEqual(game.baubles.list(), [1]);
 });
 
-test('none in the paint look or while the flag stands at the church', () => {
+test('paintball breaks them too; none while the flag stands at the church', () => {
   const { game, player, send } = setup();
   const anna = player('anna');
   game.rules.paintball = true;
   send('anna', anna, { t: 'bauble', i: [2] });
+  assert.deepEqual(game.baubles.list(), [2], 'a paintball breaks one as a bullet does');
   game.rules.paintball = false;
   game.modes.state = { kind: 'flag', phase: 'playing' };
-  send('anna', anna, { t: 'bauble', i: [2] });
-  assert.equal(game.baubles.broken.size, 0);
+  send('anna', anna, { t: 'bauble', i: [3] });
+  assert.deepEqual(game.baubles.list(), [2], 'the tree is down in Steal the flag');
 });
 
 test('at most one message per gap', () => {

@@ -10,7 +10,7 @@ import { BAUBLES } from '../shared/baubles.mjs';
  * come back by themselves. Still it is held to what a real shot could do: numbers that are a bauble, from a player
  * who is alive, armed, out of the school grounds and the drop, on foot, within a gun's reach of the tree, who fired a
  * shot, a rocket or a grenade in the last seconds (the server saw it), at most one message per GAP; none while the
- * tree is down (Steal the flag) or in the paint look (paintball leaves them whole).
+ * tree is down (Steal the flag). Paintball breaks them too (Yoshi, 12 Dec 2026).
  */
 export class Baubles {
   constructor() {
@@ -24,7 +24,7 @@ export class Baubles {
   }
 
   /**
-   * A page's message. `game`: the Game (its calm, inCar, modes, shownRules, broadcast). Returns the numbers broken
+   * A page's message. `game`: the Game (its calm, inCar, modes, broadcast). Returns the numbers broken
    * now (for the tests), or null when the message is turned down.
    */
   take(game, name, player, m, now) {
@@ -32,7 +32,7 @@ export class Baubles {
     if (!Array.isArray(ids) || ids.length < 1 || ids.length > BAUBLES.count) return null;
     if (!ids.every((i) => Number.isInteger(i) && i >= 0 && i < BAUBLES.count)) return null;
     if (!player.alive || !player.state?.armed || game.calm(player) || game.inCar(name)) return null;
-    if (game.modes?.state?.kind === 'flag' || game.shownRules().paintball) return null;
+    if (game.modes?.state?.kind === 'flag') return null;
     if (now < (player.nextBauble || 0)) return null;
     const s = player.state;
     if (Math.hypot(s.x - BAUBLES.tree.x, s.z - BAUBLES.tree.z) > BAUBLES.reach) return null;

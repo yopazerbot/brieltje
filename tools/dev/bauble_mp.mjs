@@ -5,12 +5,14 @@
 // Pictures of the tree before and after from Watcher (--out). No page errors.
 //
 //   ADMIN_PASSWORD=... node tools/dev/bauble_mp.mjs --url http://localhost:5417/ --api http://localhost:8417 \
-//     --ports 9417,9418,9419 [--out <folder>]
+//     --ports 9417,9418,9419 [--out <folder>] [--paint 1]
+//
+// --paint 1: the same with the pages playing paintball: paint pellets break them too.
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { launch, localOnly, options } from './cdp.mjs';
 
-const o = options({ url: 'http://localhost:5417/', api: 'http://localhost:8417', ports: '9417,9418,9419', out: '' });
+const o = options({ url: 'http://localhost:5417/', api: 'http://localhost:8417', ports: '9417,9418,9419', out: '', paint: '' });
 localOnly(o.url, '--url');
 localOnly(o.api); // it logs in as the admin and changes the rules: a throwaway server on this computer only
 const password = process.env.ADMIN_PASSWORD;
@@ -54,7 +56,7 @@ async function page(port, name, mobile = false) {
   await step(2);
   await b.evaluate("(() => { const a = document.getElementById('mp-age'); a.checked = true; a.dispatchEvent(new Event('change', { bubbles: true })); document.querySelector('#mp-choice [data-mp=multi]').click(); return true; })()");
   await step(3);
-  await b.evaluate("(() => { document.querySelector('#mode-start [data-play=explore]').click(); document.getElementById('choose-kbm').click(); return true; })()");
+  await b.evaluate(`(() => { document.querySelector('#mode-start [data-play=${o.paint ? 'paintball' : 'explore'}]').click(); document.getElementById('choose-kbm').click(); return true; })()`);
   await b.waitFor('!!window.briel', 300000);
   await b.waitFor("(() => { const p = document.getElementById('start-panel'); if (!p || p.offsetParent === null) return true; const s = getComputedStyle(p); return s.visibility === 'hidden' || Number(s.opacity) < 0.05; })()", 240000);
   await b.waitFor('!!briel.combat.me', 60000);
@@ -145,6 +147,7 @@ try {
   console.log('     shooter:', shot);
   const { i } = JSON.parse(shot);
   ok('the shooter broke a bauble', Number.isInteger(i));
+  if (o.paint) ok('the shooter plays paintball', await shooter.evaluate('!!briel.paintball.on', false));
   let seen = false;
   for (let t = 0; t < 5000 && !seen; t += 250) {
     seen = await watcher.evaluate(`briel.baubles.list().includes(${i})`, false);
