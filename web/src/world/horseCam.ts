@@ -20,7 +20,7 @@ import type { RiderFeel } from './horses';
 
 export type HorseView = 'third' | 'first';
 
-const KEY = 'brieltje.horseView';
+const KEY = 'briel.horseView'; // briel.*, as the privacy policy names the settings
 /** Seconds to move between the two views. */
 const SWAP_S = 0.45;
 /** The point filmed over the horse's hooves (m): about the rider's shoulders. */

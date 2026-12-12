@@ -1800,6 +1800,7 @@ function followAccount(account: Me | null): void {
     online.clear();
     for (const c of cars) c.driver = c.passenger = null; // alone, the cars are yours
     helis.apart(); // and the helicopters (src/heliPilot.ts)
+    getOffBehind(false); // off from behind a rider who is gone now
     horses.reset(); // and the horses back on their walks
     horseCall.forget(); // none called by anyone now
     bikes.reset(); // and the bikes nobody else rides now
@@ -2753,9 +2754,9 @@ function getOffBehind(tell = true): void {
  * Whistle for a horse (world/horseCall.ts): together the server sends the nearest free one, alone the page does. Not
  * indoors (a horse can't come in) nor in the Zombies game (nobody rides then).
  */
-function whistle(): void {
-  if (games.zombies) return chat.system(() => t('srv.zNoHorse'));
-  if (inside || homeAt(player.x, player.z, player.feet + 0.1)) return chat.system(() => t('srv.horseCallInside'));
+function whistle(quiet = false): void {
+  if (games.zombies) return quiet ? undefined : chat.system(() => t('srv.zNoHorse'));
+  if (inside || homeAt(player.x, player.z, player.feet + 0.1)) return quiet ? undefined : chat.system(() => t('srv.horseCallInside'));
   if (down()) return; // reconnecting: no horse without the server's word
   const r = horseCall.whistle(player.x, player.feet, player.z, net.connected);
   if (r === 'server') net.send({ t: 'whistle' });
@@ -4529,7 +4530,7 @@ renderer.setAnimationLoop((now: number) => {
     // The whistle for a horse (world/horseCall.ts): H, the D-pad's left, or Use held with nothing to use; on foot.
     const onFootFree = !dead && !inCar && !onHorse && !watching && !player.flying && player.chute === null;
     const heldWhistle = horseCall.holdUse(dt, frame.useHeld, onFootFree && !prompt && !pad);
-    if (onFootFree && (frame.whistlePressed || heldWhistle)) whistle();
+    if (onFootFree && (frame.whistlePressed || heldWhistle)) whistle(!frame.whistlePressed); // a held Use stays silent when refused
     const armed = action && !dead && !inCar;
     hud.setWeapon(armed, dead || inCar ? '' : weapon.status);
     hud.setSlots(armed ? weapon.slots : null);

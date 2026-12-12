@@ -1913,7 +1913,7 @@ export class Game {
   enterCar(name, p, car) {
     const st = p.state;
     if (!this.seenBy(p, 'car', car)) return; // standing inside a home they may not see into: not through its wall, and not a word
-    if (this.carOf(name) || this.bikeOf(name) || this.helis.of(name) || !p.alive || !st) return this.tellThing(p, 'car', car, true);
+    if (this.carOf(name) || this.horseOf(name) || this.bikeOf(name) || this.helis.of(name) || !p.alive || !st) return this.tellThing(p, 'car', car, true);
     // Close to its outline: the middle of the car plus its half diagonal and the reach.
     const spec = carSpec(car);
     const near = Math.hypot(spec.length, spec.width) / 2 + CARS.reach + 0.5;

@@ -217,6 +217,66 @@ test('no whistle from a seat, while dead, or inside a home', () => {
   assert.ok(s.game.horses.every((x) => !x.call));
 });
 
+test('a whistle out of the first horse\'s earshot: the first is let go, one horse held per player', () => {
+  let first = null;
+  let second = null;
+  // Find a spot where a whistle calls a horse, then one 180 m on where another (not the first) comes.
+  outer: for (const h of setup().game.horses) {
+    const at = setup().where(h);
+    for (const [dx, dz] of [[180, 0], [-180, 0], [0, 180], [0, -180]]) {
+      const t = setup();
+      const a = t.player('ann', at.x + 5, at.z);
+      t.send(a, { t: 'whistle' });
+      const f = t.game.horses.find((x) => x.call?.by === 'ann');
+      if (!f) continue;
+      t.at(3000);
+      a.state = { ...a.state, x: a.state.x + dx, z: a.state.z + dz };
+      t.send(a, { t: 'whistle' });
+      const g = t.game.horses.find((x) => x.call?.by === 'ann');
+      if (g && g !== f) [first, second] = [f, g];
+      if (first) {
+        assert.equal(t.game.horses.filter((x) => x.call?.by === 'ann').length, 1, 'one call per player');
+        assert.equal(first.call, null, 'the first is anyone\'s again');
+        const bob = t.player('bob', t.where(first).x + 1, t.where(first).z);
+        t.send(bob, { t: 'horse', op: 'on', i: first.i });
+        assert.equal(first.rider, 'bob');
+        break outer;
+      }
+    }
+  }
+  assert.ok(first && second, 'a spot with two horses 180 m apart');
+});
+
+test('a horse\'s rider is refused a car seat', () => {
+  const s = setup();
+  const h = s.game.horses[0];
+  const rider = s.beside('rider', h, 1);
+  ride(s, rider, h);
+  const car = s.game.cars.tesla;
+  rider.state = { ...rider.state, x: car.x - 1.5, z: car.z, y: car.y };
+  s.send(rider, { t: 'car', op: 'in', id: 'tesla' });
+  assert.equal(car.driver ?? null, null);
+  assert.equal(h.rider, 'rider');
+});
+
+test('a whistle beside a code-locked home never stops the horse inside it, at any height', () => {
+  let tried = 0;
+  for (const home of HOMES) {
+    const b = home.bands[0];
+    const q = b.box;
+    // Stand on the home's roof height just outside its band box to the east; the target 2 m short lies inside.
+    const t = setup();
+    const ann = t.player('ann', q[2] + 0.5, (q[1] + q[3]) / 2);
+    ann.state.y = home.bands.at(-1).y1 + 0.5;
+    t.send(ann, { t: 'whistle' });
+    const c = t.game.horses.find((x) => x.call?.by === 'ann')?.call;
+    if (!c) continue;
+    tried++;
+    for (const band of home.bands) assert.equal(homeAt(c.x1, c.z1, (band.y0 + band.y1) / 2), null, `${home.id}: not inside`);
+  }
+  assert.ok(tried > 0, 'a horse came to at least one home');
+});
+
 test('behind the rider: pinned to the horse, carried along, and nothing shot or taken from there', () => {
   const s = setup();
   const h = s.game.horses[0];

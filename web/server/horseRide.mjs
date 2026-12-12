@@ -24,7 +24,7 @@
 // - shooting and taking from the seat: the one behind counts as seated (carSeats.seated), so SEAT_REFUSED holds for them,
 //   as for a car's passenger.
 import { CALL, PILLION, callPos, callTarget, callTime, pillionOff } from '../shared/horseCall.mjs';
-import { homeAt } from '../shared/homes.mjs';
+import { HOMES, homeAt } from '../shared/homes.mjs';
 
 export class HorseRide {
   /**
@@ -86,13 +86,21 @@ export class HorseRide {
     const { h, at } = best;
     let to = callTarget(at.x, at.z, st.x, st.z);
     // Never into a code-locked home or outside the edge: then up to the caller's own spot (outside both, as checked above).
-    if (!g.fence().inside(to.x, to.z) || homeAt(to.x, to.z, st.y)) to = { x: st.x, z: st.z };
+    // Tested at every height band of every home, not the caller's height alone: a whistle from a roof stops no horse inside.
+    if (!g.fence().inside(to.x, to.z) || inAnyHome(to.x, to.z)) to = { x: st.x, z: st.z };
     const call = { by: name, x0: at.x, z0: at.z, x1: to.x, z1: to.z, at: now, yaw: at.yaw, until: 0 };
     call.until = now + callTime(call) + CALL.waitMs;
     const end = callPos(call, call.until);
     Object.assign(h, { x: to.x, z: to.z, yaw: end.heading, speed: 0, jump: 0, parked: true, call });
     g.horseHomes.delete(h.i); // out in the open: by the caller, who stands in no home
     g.broadcastThing({ t: 'horse', horse: h }, 'horse', h);
+    // One call per player: a horse called before by them stops where it is now and is anyone's again.
+    for (const o of g.horses) {
+      if (o === h || o.rider || o.call?.by !== name) continue;
+      const here = this.where(o, now);
+      Object.assign(o, { x: here.x, z: here.z, yaw: here.yaw, speed: 0, jump: 0, parked: true, call: null });
+      g.broadcastThing({ t: 'horse', horse: o }, 'horse', o);
+    }
   }
 
   /** The whistle's sound, from where the server has `name`, to the players within CALL.hear who may see them. */
@@ -146,8 +154,7 @@ export class HorseRide {
     if (!q?.state) return;
     const barred = g.gate.keepOut(q, prev, next);
     if (barred?.put) {
-      this.off(horse.pillion, horse);
-      horse.pillion = null;
+      g.releaseHorse(horse.pillion); // off beside the horse, and every page told (as releaseCar does)
       g.putOut(q, q.state, barred.home, now);
       return;
     }
@@ -172,4 +179,10 @@ export class HorseRide {
     const home = homeAt(p.state.x, p.state.z, p.state.y);
     if (home && !g.gate.may(p, home)) g.putOut(p, p.state, home, p.movedAt);
   }
+}
+
+/** Whether (x, z) lies in any home at any of its height bands (shared/homes.mjs). */
+function inAnyHome(x, z) {
+  for (const h of HOMES) for (const b of h.bands) if (homeAt(x, z, (b.y0 + b.y1) / 2)) return true;
+  return false;
 }
