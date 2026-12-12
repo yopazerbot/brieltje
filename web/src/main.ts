@@ -3226,6 +3226,13 @@ net.onMessage = (m: ServerMsg) => {
       showOnline();
       if (!isGuard(m.name)) chat.system(() => t('chat.left', { name: m.name }));
       break;
+    case 'officer': // an officer came or went (server/police.mjs): only drawn
+      if (!isOfficerName(m.name)) break;
+      if (m.on === 1) {
+        avatars.add(m.name, typeof m.color === 'string' ? m.color : '#24324d');
+        avatars.setRole(m.name, games.roleOf(m.name));
+      } else avatars.remove(m.name);
+      break;
     case 'wanted': // your wanted mark (server/police.mjs): told only to you
       police.wanted(m);
       break;

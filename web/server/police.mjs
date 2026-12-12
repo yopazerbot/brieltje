@@ -226,7 +226,7 @@ export class Police {
     if (q) rec.state.yaw = rec.cop.yaw = Math.atan2(-(q.x - x), -(q.z - z));
     g.players.set(name, rec);
     this.officers.set(name, rec);
-    g.broadcast({ t: 'join', name, color: OFFICER.color });
+    g.broadcast({ t: 'officer', name, color: OFFICER.color, on: 1 }); // not 'join': a page from before the police would say "Officer 1 joined"
     return true;
   }
 
@@ -235,7 +235,7 @@ export class Police {
     if (!this.officers.has(name)) return;
     this.officers.delete(name);
     if (g.players.get(name)?.police) g.players.delete(name);
-    g.broadcast({ t: 'leave', name });
+    g.broadcast({ t: 'officer', name, on: 0 });
   }
 
   // ------------------------------------------------------------------ every tick

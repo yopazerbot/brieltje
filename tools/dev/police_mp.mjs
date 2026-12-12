@@ -28,7 +28,7 @@ async function player(port, name) {
     window.__got = [];
     const send = WebSocket.prototype.send;
     WebSocket.prototype.send = function (data) {
-      if (!this.__kept) { this.__kept = true; window.__ws = this; this.addEventListener('message', (e) => { try { const m = JSON.parse(e.data); if (['wanted', 'arrest', 'kill', 'hurt', 'join', 'leave', 'respawn'].includes(m.t) || (m.t === 'shot' && /^Officer /.test(m.name))) window.__got.push(m); } catch {} }); }
+      if (!this.__kept) { this.__kept = true; window.__ws = this; this.addEventListener('message', (e) => { try { const m = JSON.parse(e.data); if (['wanted', 'arrest', 'kill', 'hurt', 'join', 'leave', 'officer', 'respawn'].includes(m.t) || (m.t === 'shot' && /^Officer /.test(m.name))) window.__got.push(m); } catch {} }); }
       return send.call(this, data);
     };` });
   await b.send('Page.navigate', { url: o.url });

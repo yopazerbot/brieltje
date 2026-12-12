@@ -209,7 +209,8 @@ test('an officer comes for the wanted player only, off the school grounds and ou
   assert.ok(o, 'an officer came');
   assert.equal(o.cop.target, 'ann');
   assert.ok(isOfficer([...s.police.officers.keys()][0]));
-  assert.ok(s.out.some((m) => m.t === 'join' && isOfficer(m.name)), 'every page draws it');
+  assert.ok(s.out.some((m) => m.t === 'officer' && m.on === 1 && isOfficer(m.name)), 'every page draws it');
+  assert.equal(s.out.some((m) => (m.t === 'join' || m.t === 'leave') && isOfficer(m.name)), false, 'never a join or leave: an older page would say it in the chat');
   assert.ok(s.sent.some(([n, m]) => n === 'ann' && m.t === 'wanted' && m.siren), 'a short siren for the wanted player');
   const d0 = Math.hypot(o.state.x - ann.state.x, o.state.z - ann.state.z);
   assert.ok(d0 >= OFFICER.spawnMin - 1 && d0 <= OFFICER.spawnMax + 1, `came in ${d0.toFixed(1)} m off`);
@@ -240,7 +241,8 @@ test('an officer comes for the wanted player only, off the school grounds and ou
   assert.equal(s.police.recOf(ann), undefined, 'heat cleared');
   assert.equal(s.wanted('ann').lv, 0);
   assert.equal(s.officers().length, 0, 'the officer left');
-  assert.ok(s.out.some((m) => m.t === 'leave' && isOfficer(m.name)));
+  assert.ok(s.out.some((m) => m.t === 'officer' && m.on === 0 && isOfficer(m.name)));
+  assert.equal(s.out.some((m) => m.t === 'leave' && isOfficer(m.name)), false);
 });
 
 test('one who shot an officer is shot at, through Game.hit; the officer can be shot down; no stats count', () => {

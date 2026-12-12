@@ -250,6 +250,8 @@ export type ServerMsg =
   | { t: 'join'; name: string; color: string }
   /** Your wanted level (0 to 3) and whether an officer sees you; `siren` as the first comes (server/police.mjs). Checked before use (world/police.ts). */
   | { t: 'wanted'; lv: number; seen: boolean; siren?: 1 }
+  /** An officer came (`on` 1) or went (0): drawn, never online or in the chat (server/police.mjs). Checked before use (main.ts). */
+  | { t: 'officer'; name: string; color?: string; on: number }
   /** Officer `by` took `name` into custody for `ms` (server/police.mjs) */
   | { t: 'arrest'; name: string; by: string; ms: number }
   | { t: 'colors'; list: { name: string; color: string; role: string }[] }
