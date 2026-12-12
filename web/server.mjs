@@ -47,6 +47,7 @@ import { metrics, startMetrics } from './server/metrics.mjs';
 import { links } from './server/linkQuality.mjs';
 import { decodePath, namesFile } from './server/paths.mjs';
 import { fault } from './server/guard.mjs';
+import { EveningKeeper } from './server/hostKeep.mjs';
 
 // The last net (server/guard.mjs): an error nothing else caught is logged (one JSON line, rate-limited) and counted on the
 // host's server panel, and the server goes on. On a game night a dropped evening is worse than a server that carries on
@@ -130,6 +131,9 @@ await auth.loadSessions();
 const game = new Game(auth);
 await game.loadFurniture();
 await game.loadRules();
+// The host's evening (server/host.mjs) over a restart: taken back when kept less than 8 hours ago (server/hostKeep.mjs).
+game.host.keeper = new EveningKeeper(game.host, store);
+await game.host.keeper.load();
 // The open world and the Zombies rooms (server/rooms.mjs); the players' accounts (server/accounts.mjs).
 const rooms = new Rooms(game, (room) => new Game(auth, undefined, room));
 // Who is connected, for the server's own figures on the host's screen (server/monitor.mjs): counts and pings only.
@@ -200,6 +204,7 @@ gamenight.onChange = () => stats.gamenightChanged();
 // A redeploy stops the server: no new connections, then the counting that waits for the store and the day's totals written.
 process.once('SIGTERM', () => {
   server.close();
+  game.host.keeper?.check(); // the host's evening as it is now (server/hostKeep.mjs)
   stats.close().catch((e) => console.error('stats flush failed', String(e))).finally(() => process.exit(0));
 });
 

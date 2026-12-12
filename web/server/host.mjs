@@ -26,7 +26,7 @@
 //   Zombies everyone also gets a point for every three waves; in the flag games a point for every 300 of a player's
 //   helpers' credit (server/flags.mjs WORTH: captures, flags brought home, carriers stopped, guards' tags, assists), three
 //   at most; a won round of free play counts as a game. A team's total is what its players scored while on it. Kept in
-//   memory: a restart begins a new evening.
+//   memory and in the store (server/hostKeep.mjs): a restart within 8 hours goes on with the evening; Reset begins a new one.
 
 import { words } from './words.mjs';
 import { ASSAULT_TITLE, KINDS, LOOKS, shuffled, TEAMS_TITLE } from './modes.mjs';
@@ -102,6 +102,7 @@ export class Host {
     this.marks = []; // the host's own spots tonight (mark): { id, x, y, z, near, team }
     this.markN = 0;
     this.hosted = false; // the host started a game from the host page tonight (startIn; `reset` begins a new evening)
+    this.keeper = null; // keeps this evening over a restart (server/hostKeep.mjs, set by server.mjs)
   }
 
   /**
@@ -544,6 +545,7 @@ export class Host {
         this.awards = [];
         this.hosted = false; // a new evening: calm again once the host starts a game (or while the programme has one to come)
         this.game.goals?.resetTonight();
+        this.keeper?.saveNow(); // the cleared scoreboard kept at once: a restart never brings the old one back (server/hostKeep.mjs)
         this.calmChanged(was);
         return { ok: true };
       }
