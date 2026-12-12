@@ -1715,3 +1715,14 @@ body.touch #flaghud .flagchip { font-size: 11px; padding: 2px 7px; }
 body.touch #flaghud .flagline { font-size: 12px; padding: 3px 10px; }
 body.touch #flaghud:not(.hidden) ~ #hud-top { top: 104px; }
 
+
+/* The connection unstable for a few seconds (src/net/link.ts): a small pill on the map's lower edge, in the corner,
+   never over the middle of the game. It follows the map's place and size in each layout (centred under it). */
+#net-note {
+  position: absolute; top: 186px; right: 114px; transform: translateX(50%); width: max-content; padding: 2px 8px;
+  font-size: 12px; color: var(--accent); background: var(--panel); pointer-events: none;
+}
+#net-note.hidden { display: none; }
+body.touch #net-note { top: 104px; right: 67px; font-size: 11px; }
+@media (min-height: 600px) { body.touch #net-note { top: 134px; right: 82px; } }
+body.compact #net-note { top: 118px; right: 74px; font-size: 11px; }

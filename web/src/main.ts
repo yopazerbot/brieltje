@@ -2945,6 +2945,12 @@ $('repair-btn').addEventListener('click', () => {
 doors.onToggle = (id, open, dir) => net.send({ t: 'door', id, open, dir });
 /** The connection's state at the top (drawn again in another language). */
 let netText: () => string = () => '';
+/** The connection unstable for a few seconds (src/net/link.ts): a small note on the map's lower edge, not over the game. */
+net.onUnstable = (on) => {
+  const note = document.getElementById('net-note')!;
+  note.textContent = on ? t('net.unstable') : '';
+  note.classList.toggle('hidden', !on);
+};
 net.onStatus = (text) => {
   netText = text;
   netStatus.textContent = text();

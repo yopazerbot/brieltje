@@ -390,7 +390,8 @@ export class Net {
   private readonly dog = new Watchdog();
   /** The watchdog's timer, started by the first connect() */
   private dogTimer = 0;
-  /** The small line says the connection is unstable (messages stopped coming for a few seconds) */
+  /** The connection is unstable (messages stopped coming for a few seconds): a small note on the HUD, never over the game */
+  onUnstable: (on: boolean) => void = () => {};
   private unstable = false;
   /** While the connection is slow: the newest state held back, shot and hit reports dropped (src/net/outbox.ts) */
   readonly outbox = new Outbox();
@@ -426,7 +427,7 @@ export class Net {
     // In the split screen, the seat in the subprotocol (src/seat.ts), never in the URL.
     const ws = new WebSocket(url, seatProtocols);
     this.ws = ws;
-    this.unstable = false;
+    this.steady();
     this.dog.heard(performance.now()); // the time it has to open
     this.watchdog();
     this.onStatus(() => t('net.connecting'));
@@ -437,10 +438,7 @@ export class Net {
     };
     ws.onmessage = (e) => {
       this.dog.heard(performance.now());
-      if (this.unstable) {
-        this.unstable = false;
-        this.onStatus(() => '');
-      }
+      this.steady();
       const text = String(e.data);
       this.counts.bytesIn += text.length;
       this.counts.msgsIn++;
@@ -533,7 +531,7 @@ export class Net {
 
   /**
    * Starts the watchdog once (src/net/link.ts): every CHECK_MS it looks how long the socket has been silent.
-   * A few seconds: the small line says the connection is unstable. Longer, or a socket that never opens:
+   * A few seconds: a small note says the connection is unstable (onUnstable). Longer, or a socket that never opens:
    * given up and replaced. A hidden tab never counts; shown again, its clock starts anew.
    */
   private watchdog(): void {
@@ -550,12 +548,19 @@ export class Net {
     const state = this.dog.check(performance.now(), document.visibilityState === 'hidden');
     if (state === 'dead') {
       this.drop('Silent');
-      this.unstable = false;
+      this.steady();
       this.later(() => t('net.lost'));
     } else if (state === 'unstable' && ws.readyState === WebSocket.OPEN && !this.unstable) {
       this.unstable = true;
-      this.onStatus(() => t('net.unstable'));
+      this.onUnstable(true);
     }
+  }
+
+  /** The note on an unstable connection goes (messages flow again, or this socket is over). */
+  private steady(): void {
+    if (!this.unstable) return;
+    this.unstable = false;
+    this.onUnstable(false);
   }
 
   /** Stopped, or ended by the server for good: nothing may connect it again but a new start (a watch view's move, main.ts). */
