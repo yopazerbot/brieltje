@@ -276,7 +276,10 @@ const DOOR_OPEN = Object.assign(Object.create(null), Object.fromEntries([...HOUS
  * walked-into houses' shells and their insides when the private data holds them. The village has no doors. A `door` message
  * for any other id is ignored, so nobody can fill the door table with made-up ids (it is never larger than this list).
  */
-const KNOWN_DOORS = new Set([...HOUSE.doors, ...['molenhoek_end', 'kapellenhoek_home'].flatMap((id) => [...houseData(`${id}_shell.json`).doors, ...(packFor(id)?.doors ?? [])]), ...KEET.doors].map((d) => d.id)); // and the café's (shared/keet.mjs)
+const ALL_DOORS = [...HOUSE.doors, ...['molenhoek_end', 'kapellenhoek_home'].flatMap((id) => [...houseData(`${id}_shell.json`).doors, ...(packFor(id)?.doors ?? [])]), ...KEET.doors]; // and the café's (shared/keet.mjs)
+const KNOWN_DOORS = new Set(ALL_DOORS.map((d) => d.id));
+/** Every door's state before anyone touched it, as the page has it (a refused door is told back as it is: doorNow). */
+const DOOR_START = Object.assign(Object.create(null), Object.fromEntries(ALL_DOORS.map((d) => [d.id, !!d.open])));
 /** Is `id` one of the doors of the game? */
 export const knownDoor = (id) => KNOWN_DOORS.has(id);
 // Which of the code-locked homes a pane belongs to (shared/homes.mjs, server/homeGate.mjs).
@@ -1216,9 +1219,12 @@ export class Game {
     } else if (m.t === 'door' && typeof m.id === 'string' && DOOR_ID.test(m.id) && KNOWN_DOORS.has(m.id)) {
       // Every page swings the door and plays its sound: at most five a second per player (a message
       // flood would slam doors on every page). Pressing E as fast as one can stays under it.
-      if (now < (player.nextDoor || 0)) return;
+      // A door refused is told back to its sender as it really is (their page swung it already; the broadcast leaves
+      // them out): shut, for a locked home's door without its right (its real state is not theirs to know).
+      // At most one answer per message, and the flood guard's 40 a second hold those.
+      if (!this.gate.door(player, m.id)) return this.send(player.ws, { t: 'door', id: m.id, open: false, dir: 1, by: '' }); // one of the code-locked homes' doors, and no right to it
+      if (now < (player.nextDoor || 0)) return this.send(player.ws, { t: 'door', id: m.id, open: this.doorNow(m.id), dir: this.doorDir[m.id] ?? 1, by: '' });
       player.nextDoor = now + 200;
-      if (!this.gate.door(player, m.id)) return; // one of the code-locked homes' doors, and no right to it
       this.doors[m.id] = !!m.open;
       if (m.dir === 1 || m.dir === -1) this.doorDir[m.id] = m.dir;
       this.broadcastHome({ t: 'door', id: m.id, open: !!m.open, dir: this.doorDir[m.id] ?? 1, by: name }, homeOfDoor(m.id), name); // an inside door's state goes only to those with the right
@@ -2260,6 +2266,11 @@ export class Game {
 
   doorDirFor(player) {
     return Object.fromEntries(Object.entries(this.doorDir).filter(([id]) => this.gate.door(player, id)));
+  }
+
+  /** Whether door `id` stands open now: as a player or a zombie left it, else as it stood at the start. */
+  doorNow(id) {
+    return this.doors[id] ?? DOOR_START[id] ?? false;
   }
 
   /** The broken panes a player may be told: none of a home they have no right to. */
