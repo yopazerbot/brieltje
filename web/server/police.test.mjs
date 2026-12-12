@@ -362,6 +362,15 @@ test('heat goes with the session: a reload keeps it, the same name from another 
   s.game.left('ann', ann);
   const other = s.join('ann', 'sess-2');
   assert.equal(s.police.recOf(other), undefined, 'another session has none');
+  assert.equal(s.police.heat.size, 0, 'and the old session\'s record under that name is gone, not kept for good');
+  // A session whose record is left without a leave (replaced): it waits keepMs, then goes.
+  s.place(other);
+  s.police.crime('ann', other, 'wreck', 1, s.now());
+  s.police.heat.set('sess-gone', { name: 'ann', h: s.police.recOf(other).h, lv: 1, seen: false, goneAt: 0, spawnAt: 0 });
+  s.tick();
+  s.at(HEAT.keepMs + 1000);
+  s.police.tick(s.now());
+  assert.equal(s.police.heat.has('sess-gone'), false, 'an orphan record goes');
 });
 
 test('only in free play: a party game, a team match, the host\'s calm or freeze clear it and stop the officers', () => {

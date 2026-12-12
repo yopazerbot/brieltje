@@ -88,7 +88,10 @@ export class Police {
   crime(name, p, kind, n = 1, now = Date.now()) {
     if (!this.active() || !this.fair(p) || this.game.calm(p) || this.cuffs.has(name) || !Object.hasOwn(HEAT, kind) || typeof HEAT[kind] !== 'number') return; // nothing counts on the school grounds
     let r = this.heat.get(p.key);
-    if (!r) this.heat.set(p.key, (r = { name, h: newHeat(now), lv: 0, seen: false, goneAt: 0, spawnAt: 0 }));
+    if (!r) {
+      this.forget(name, p);
+      this.heat.set(p.key, (r = { name, h: newHeat(now), lv: 0, seen: false, goneAt: 0, spawnAt: 0 }));
+    }
     r.name = name;
     if (addHeat(r.h, HEAT[kind] * Math.max(1, Math.min(8, n | 0)), now) && r.lv === 0) r.spawnAt = now + 1500; // the first officer a moment after
     if (kind === 'officerHit' || kind === 'officerDown') r.h.hostile = true;
@@ -131,6 +134,7 @@ export class Police {
 
   /** `name` joined (Game.join): heat of their session kept from before, its clock going again. */
   joined(name, p, now = Date.now()) {
+    this.forget(name, p);
     const r = this.recOf(p);
     if (!r) return;
     if (r.goneAt) {
@@ -142,6 +146,11 @@ export class Police {
     r.name = name;
     r.lv = -1; // told again
     this.tell(name, p, r);
+  }
+
+  /** Heat of another session under `name` goes (a second session took the name: the old one's record would stay for good). */
+  forget(name, p) {
+    for (const [key, r] of this.heat) if (r.name === name && key !== p?.key) this.heat.delete(key);
   }
 
   /** `name` left (Game.left): their heat waits (clock stopped), their officers go. */
@@ -311,7 +320,10 @@ export class Police {
     for (const [key, r] of this.heat) {
       if (r.goneAt) continue;
       const p = g.players.get(r.name);
-      if (!p || p.key !== key) continue;
+      if (!p || p.key !== key) {
+        r.goneAt = now; // its session is no longer here (not told by left): it waits HEAT.keepMs, then goes
+        continue;
+      }
       const mine = [...this.officers.values()].filter((o) => o.cop.target === r.name);
       r.seen = mine.some((o) => o.alive && o.cop.seeing);
       if (r.seen) r.h.seenAt = now;
