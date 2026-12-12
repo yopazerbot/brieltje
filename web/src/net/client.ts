@@ -243,7 +243,7 @@ export type ServerMsg =
   | { t: 'round'; winner: string; ms: number }
   | ({ t: 'newround'; text: string } & Coded)
   | { t: 'glass'; i: number; by: string }
-  | { t: 'bauble'; i?: number[]; whole?: number[]; by?: string }
+  | { t: 'bauble'; i?: number[]; whole?: number[] }
   | { t: 'crack'; i: number; x: number; y: number; z: number; by: string }
   /** `quiet`: the server put them back itself (the Zombies game began): no line in the chat */
   | { t: 'repair'; by: string; quiet?: boolean }
