@@ -21,7 +21,7 @@ import { EVENING_TEAMS } from './host.mjs';
 
 export const EVENING_KEY = 'host_evening';
 export const SAVE_MS = 3000;
-/** Older than this, a saved row's guests come off the lock's list (a guest's session lasts 12 hours at most) */
+/** Older than this (24 h), a saved row's guests come off the lock's list (a guest's session lasts 12 hours at most) */
 export const GUEST_STALE_MS = 24 * 3600_000;
 const NAMES = 5000; // the most names any list holds when taken back, the newest (a Set and a table keep the order they were added in): only a bound against abuse
 
@@ -109,6 +109,9 @@ export class EveningKeeper {
       console.log(JSON.stringify({ event: 'host_evening_restored', players: Object.keys(this.h.scores).length, games: this.h.history.length }));
     }
     this.last = JSON.stringify(eveningOf(this.h));
+    // A row from before the visitor list was dropped still holds it (`evening`: every name that joined): written back at
+    // once without it, so those names leave the store.
+    if (row?.evening && typeof row.evening === 'object' && 'evening' in row.evening) await this.save(this.last);
     this.timer = setInterval(() => this.check(), SAVE_MS);
     this.timer.unref?.();
   }

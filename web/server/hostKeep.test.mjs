@@ -260,3 +260,26 @@ test("the lock's times come back with it: a guest session from after the lock kn
   b.keeper.stop();
   assert.equal(b.h.lockAt.get('gia'), t);
 });
+
+test('an old row that still holds every visitor (`evening`) is written back once without it', async () => {
+  const t = 1_800_000_000_000;
+  const meta = new Map([[EVENING_KEY, JSON.stringify({ at: t - 1000, evening: { evening: ['visitor1', 'visitor2'], scores: { ann: { points: 2, wins: 0, played: 1 } } } })]]);
+  let writes = 0;
+  const a = server(meta, () => t);
+  const set = a.keeper.store.setMeta;
+  a.keeper.store.setMeta = (k, v) => (writes++, set(k, v));
+  await a.keeper.load();
+  a.keeper.stop();
+  const row = meta.get(EVENING_KEY);
+  assert.ok(!row.includes('visitor1'), 'the visitors are gone from the store');
+  assert.ok(JSON.parse(row).evening.scores.ann, 'the scoreboard is kept');
+  assert.equal(writes, 1, 'written once');
+  // A clean row is not written again at start.
+  const b = server(meta, () => t);
+  let again = 0;
+  const set2 = b.keeper.store.setMeta;
+  b.keeper.store.setMeta = (k, v) => (again++, set2(k, v));
+  await b.keeper.load();
+  b.keeper.stop();
+  assert.equal(again, 0);
+});
