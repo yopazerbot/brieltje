@@ -75,6 +75,8 @@ export interface Pose {
   ride?: number;
   /** A village police officer's gesture (server/police.mjs, wire FLAG.gesture): seen you (a hand to the radio, pointing), or the arrest */
   gesture?: 'holster' | 'spot' | 'cuff' | null;
+  /** Taken in by an officer (net/handsUp.ts): both hands up over the head, no gun */
+  handsUp?: boolean;
 }
 
 export interface Body {
@@ -690,6 +692,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
   let stepping = false;
   let armedW = 1;
   let aimW = 0;
+  let upW = 0; // hands up (Pose.handsUp)
   let dirW = [1, 0, 0, 0]; // forwards, backwards, right, left
   let crouchW = 0;
   let airW = 0;
@@ -815,6 +818,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       flyW += ((flying ? 1 : 0) - flyW) * k(5);
       armedW += ((p.armed ? 1 : 0) - armedW) * k(8);
       aimW += ((p.aim && p.armed && alive ? 1 : 0) - aimW) * k(10);
+      upW += ((p.handsUp && alive && !riding ? 1 : 0) - upW) * k(8);
       if (inAir) fall = Math.min(fall, p.vy);
       else {
         // Down from a jump or a fall: the knees take it, deeper the harder it was.
@@ -1045,6 +1049,19 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
         for (const f of fingers) f.bone.quaternion.copy(f.q);
         toReins(arms.l, -1, rideW);
         toReins(arms.r, 1, rideW);
+      }
+      if (upW > 0.01 && !shownGun) {
+        // Hands up (taken in): both arms up over the head, a little apart and forward, the elbows out to the sides.
+        for (let i = 0; i < armList.length; i++) {
+          const arm = armList[i];
+          const s = arm === arms.l ? -1 : 1;
+          const shoulder = worldPos(arm.upper, v);
+          worldPos(arm.wrist, _c);
+          target.copy(UP).multiplyScalar(0.92).addScaledVector(right, s * 0.32).addScaledVector(fwd, 0.18).normalize();
+          target.multiplyScalar(armLengths[i] * 0.9).add(shoulder).lerp(_c, 1 - upW);
+          pole.copy(shoulder).addScaledVector(right, s * 0.6).addScaledVector(fwd, -0.15);
+          reach(arm.upper, arm.lower, arm.wrist, target, pole);
+        }
       }
       if (!shownGun) return;
       // Far off the gun itself isn't drawn (a few pixels), its muzzle flash still is; its shadow only close by.

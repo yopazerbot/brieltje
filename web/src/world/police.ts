@@ -4,6 +4,7 @@ import { addHeat, cooled, heatLevel, HEAT, newHeat, newOfficer, OFFICER, officer
 import WEAPONS from '../../shared/weapons.json';
 import { noShoot } from '../../shared/zones.mjs';
 import { loadOfficers, officerFigure, officersSettled } from '../net/avatars';
+import { clearHands, raiseHands } from '../net/handsUp';
 import type { Body } from '../net/swat';
 import { WantedMark } from '../ui/wanted';
 
@@ -99,15 +100,17 @@ export class PolicePage {
     this.told = false;
     this.mark.set(0, false);
     this.cuffedUntil = 0;
+    clearHands();
   }
 
-  /** `arrest`: officer `by` took `name` in for `ms` (`mine`: you). */
+  /** `arrest`: officer `by` took `name` in for `ms` (`mine`: you). Their figure puts its hands up meanwhile (net/handsUp.ts). */
   arrest(m: { name?: unknown; by?: unknown; ms?: unknown }, me: string | null): void {
     if (typeof m.name !== 'string' || typeof m.by !== 'string') return;
     const mine = m.name === me;
     this.deps.caught(mine ? '' : m.name, this.deps.name(m.by));
-    if (!mine) return;
     const ms = typeof m.ms === 'number' && Number.isFinite(m.ms) ? Math.max(0, Math.min(5000, m.ms)) : OFFICER.cuffMs;
+    raiseHands(m.name, ms);
+    if (!mine) return;
     this.told = true;
     this.cuffedUntil = performance.now() + ms;
     this.mark.cuffs();
@@ -117,6 +120,7 @@ export class PolicePage {
   reset(): void {
     this.mark.set(0, false);
     this.cuffedUntil = 0;
+    clearHands();
     this.clearSolo();
   }
 

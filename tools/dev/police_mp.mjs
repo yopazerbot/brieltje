@@ -4,7 +4,8 @@
 // connection drops and they go, and come back with her. An
 // officer comes; both pages draw it. Alice holsters: the officer walks up and takes her in (the cuffs, a line in both
 // feeds), and she is back at a start place with no stars. Then wanted again, she shoots at the officer: it shoots back
-// (its shots heard on Bob's page, Alice's health down). Pictures of both pages with --out.
+// (its shots heard on Bob's page, Alice's health down). Pictures of both pages with --out. In the cuffs Alice's figure on
+// Bob's page puts both hands up over its head, and lowers them once she is back (net/handsUp.ts).
 //   node tools/dev/police_mp.mjs --url http://localhost:5461/ --ports 9725,9726 [--out <folder>]
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
@@ -28,8 +29,24 @@ async function player(port, name) {
     window.__got = [];
     const send = WebSocket.prototype.send;
     WebSocket.prototype.send = function (data) {
-      if (!this.__kept) { this.__kept = true; window.__ws = this; this.addEventListener('message', (e) => { try { const m = JSON.parse(e.data); if (['wanted', 'arrest', 'kill', 'hurt', 'join', 'leave', 'officer', 'respawn'].includes(m.t) || (m.t === 'shot' && /^Officer /.test(m.name))) window.__got.push(m); } catch {} }); }
+      if (!this.__kept) { this.__kept = true; window.__ws = this; this.addEventListener('message', (e) => { try { const m = JSON.parse(e.data); if (['wanted', 'arrest', 'kill', 'hurt', 'join', 'leave', 'officer', 'respawn'].includes(m.t) || (m.t === 'shot' && /^Officer /.test(m.name))) window.__got.push(m); if (m.t === 'arrest') window.__watchHands(m.name); } catch {} }); }
       return send.call(this, data);
+    };
+    // The arrested player's figure, as this page draws it, for the cuffs' time: how high its wrists come over its head.
+    window.__watchHands = (who) => {
+      window.__up = { who, max: -9, frames: 0 };
+      const t0 = performance.now();
+      const look = () => {
+        for (const [k, a] of (window.briel?.avatars.avatars ?? [])) {
+          if (k.toLowerCase() !== who.toLowerCase() || !a.root.visible) continue;
+          const r = a.body.root;
+          const y = (n) => { const o = r.getObjectByName(n); return o ? o.getWorldPosition(new o.position.constructor()).y : NaN; };
+          const d = Math.min(y('WristR'), y('WristL')) - y('Head');
+          if (Number.isFinite(d)) { window.__up.max = Math.max(window.__up.max, d); window.__up.frames++; }
+        }
+        if (performance.now() - t0 < 2500) requestAnimationFrame(look);
+      };
+      look();
     };` });
   await b.send('Page.navigate', { url: o.url });
   await b.waitFor("!!document.querySelector('#choose-kbm')");
@@ -116,6 +133,31 @@ async function makeWanted(alice, me) {
   return 0;
 }
 
+/**
+ * Page `b`'s view (that page only) `dist` m from the first figure whose name `k` passes `test` (an expression), looking
+ * at it: from where `b` stands, or with `front` from in front of it, `turn` rad round to its left.
+ */
+const lookAt = (b, test, dist, front = false, turn = 0) => b.evaluate(`(() => {
+  const a = [...briel.avatars.avatars].find(([k, f]) => f.root.visible && (${test}))?.[1];
+  if (!a) return 'no figure';
+  const at = a.root.position, p = briel.player;
+  let dx = p.x - at.x, dz = p.z - at.z;
+  if (${front}) [dx, dz] = [-Math.sin(a.root.rotation.y + ${turn}), -Math.cos(a.root.rotation.y + ${turn})]; // a figure faces -z
+  let L = Math.hypot(dx, dz);
+  if (L < 0.5) [dx, dz, L] = [0.6, -0.8, 1]; // both came by the same portal: from a side
+  briel.teleport(at.x + (dx / L) * ${dist}, at.z + (dz / L) * ${dist}, at.y);
+  // From where that put the view (a wall can push), turned to the figure.
+  dx = p.x - at.x;
+  dz = p.z - at.z;
+  const cam = briel.three.composer.passes.map((q) => q.camera).find(Boolean);
+  let yaw = Math.atan2(dx, dz);
+  briel.teleport(p.x, p.z, p.feet, yaw, -0.08);
+  cam.updateMatrixWorld(true);
+  const e = cam.matrixWorld.elements;
+  if (-e[8] * dx - e[10] * dz > 0) briel.teleport(p.x, p.z, p.feet, (yaw += Math.PI), -0.08); // looking away: turned round
+  return 'from ' + L.toFixed(1) + ' m to ' + Math.hypot(dx, dz).toFixed(1) + ' m';
+})()`);
+
 const tag = Math.random().toString(36).slice(2, 6);
 const A = `Alice${tag}`;
 const B = `Bob${tag}`;
@@ -176,15 +218,27 @@ try {
   // 3. Alice holsters: taken in.
   await alice.evaluate('briel.weapon.setEnabled(false)', false);
   let arrest = null;
-  for (let t = 0; t < 60 && !arrest; t++) {
+  for (let t = 0; t < 240 && !arrest; t++) {
     arrest = (await got(bob)).find((m) => m.t === 'arrest' && lower(m.name) === lower(A));
-    if (!arrest) await alice.sleep(1000);
+    if (!arrest) await alice.sleep(250);
   }
   ok('the officer took Alice in (Bob saw the cuffs)', !!arrest, JSON.stringify(arrest));
+  // Bob's view (this page only) to a few metres from Alice, looking at her: her hands up in the picture.
+  console.log('Bob looks at Alice:', await lookAt(bob, `k.toLowerCase() === '${lower(A)}'`, 3.2));
   await alice.sleep(400);
   ok("Alice's page holds her in the cuffs", await alice.evaluate('briel.police.cuffed'));
+  await alice.sleep(300);
   await shot('2_cuffs');
-  await alice.sleep(3500);
+  if (o.out) {
+    // And from the side of the officer who took her in, in front of him: his face, the lettering on his chest, her hands up.
+    console.log('Bob looks at the officer:', await lookAt(bob, `k === '${arrest?.by}'`, 3, true, 1.1));
+    await bob.sleep(150);
+    await bob.screenshot(join(o.out, '2_cuffs_officer_bob.png'));
+  }
+  await alice.sleep(1700);
+  const up = await bob.evaluate('window.__up');
+  ok("on Bob's page Alice's figure put both hands up over its head", !!up && up.frames > 5 && up.max > 0.1, JSON.stringify(up));
+  await alice.sleep(1500);
   const after = await got(alice);
   ok('back at a start place, no stars', after.filter((m) => m.t === 'wanted').at(-1)?.lv === 0 && (await alice.evaluate("document.getElementById('wanted').hidden")));
   ok('no death counted', !after.some((m) => m.t === 'kill' && lower(m.victim) === lower(A)));
@@ -193,6 +247,13 @@ try {
   await bob.evaluate('window.__got = []', false);
   const lv2 = await makeWanted(alice);
   ok('wanted again', lv2 >= 1);
+  // Back on the square, in Bob's view again: her figure's hands are down (the gun in them).
+  ok("Alice's figure on Bob's page has its hands down again", await bob.evaluate(`(() => {
+    const a = [...briel.avatars.avatars].find(([k]) => k.toLowerCase() === '${lower(A)}')?.[1];
+    if (!a?.root.visible) return false;
+    const y = (n) => { const o = a.body.root.getObjectByName(n); return o ? o.getWorldPosition(new o.position.constructor()).y : NaN; };
+    return Math.max(y('WristR'), y('WristL')) < y('Head');
+  })()`));
   let seenOfficer = null;
   for (let t = 0; t < 40 && !seenOfficer; t++) {
     seenOfficer = await alice.evaluate(OFFICER);

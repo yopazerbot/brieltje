@@ -8,6 +8,7 @@ import { gunsReady } from '../weapon';
 import { muzzleFlash } from '../world/effects';
 import { hitBoxMaterial } from '../world/hitBox';
 import { figureShadowMesh } from '../world/figureShadows';
+import { handsUp } from './handsUp';
 import { buildSwat, hasSwat, SEAT_HIP, swatReady, type Body, type Outfit as SwatOutfit, type Pose, type TeamLook } from './swat';
 import { FLAG_COLORS } from '../../shared/flagFields.mjs';
 import type { RiderFeel } from '../world/horses';
@@ -786,11 +787,12 @@ export class Avatars {
       a.root.rotation.set(cycling ? seat!.pitch ?? 0 : 0, cycling ? seat!.yaw + Math.PI : yaw, cycling ? seat!.roll ?? 0 : 0, 'YXZ');
       if (seat?.quat) a.root.quaternion.copy(seat.quat); // in a car: with it, leaning back in the seat
       const sitting = seat?.car ?? null;
+      const cuffed = alive && !seat && handsUp(name); // taken in by an officer: hands up, no gun (net/handsUp.ts)
       a.body.animate(dt, {
-        speed: a.speed, forward: a.forward, side: a.side, armed: t.armed && !cycling && !sitting, aim: t.aim, alive, crouch: t.c && !seat, flying: t.flying,
+        speed: a.speed, forward: a.forward, side: a.side, armed: t.armed && !cycling && !sitting && !cuffed, aim: t.aim && !cuffed, alive, crouch: t.c && !seat, flying: t.flying,
         pitch: sitting ? seat!.pitch ?? 0 : pitch, weapon: t.w as WeaponId, yaw: cycling || sitting ? seat!.yaw + Math.PI : yaw, air: Math.max(0, y - ground), vy: a.vy,
         seat: saddle ? saddle.seat.yaw + Math.PI : seat ? seat.yaw + Math.PI : null, far, bike: cycling, car: sitting,
-        horse: saddle?.seat.horse ?? null, ride: saddle?.w ?? 1, gesture: GESTURES[t.gs] ?? null,
+        horse: saddle?.seat.horse ?? null, ride: saddle?.w ?? 1, gesture: GESTURES[t.gs] ?? null, handsUp: cuffed,
       });
       this.onFigure(name, a.root, a.body, a.color, !!t.chute && alive && !t.d, !!t.open, ground === y && far >= 80 ? 99 : Math.max(0, y - ground), dt); // far off the ground isn't looked up: not flaring
 
