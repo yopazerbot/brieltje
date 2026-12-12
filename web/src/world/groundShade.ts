@@ -60,7 +60,9 @@ import { phone as PHONE } from '../device';
 export const bakeStandIns = new Set<(on: boolean) => void>();
 
 const HALF = 240; // metres from the centre to the edge of the shaded area
-const SIZE = 2048; // texels across the ground texture (about 23 cm each)
+// Texels across the ground texture round the house: about 23 cm each, 46 cm on a phone (5 MB of graphics memory
+// instead of 22; at a phone's resolution the gardens and the street look the same).
+const SIZE = PHONE ? 1024 : 2048;
 
 const COMBINE = /* glsl */ `
 layout(location = 0) out highp vec4 gShade; // sun, sky, slow variation, the grass's kind
