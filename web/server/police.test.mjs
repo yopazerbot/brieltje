@@ -352,6 +352,32 @@ test('only in free play: a party game, a team match, the host\'s calm or freeze 
   }
 });
 
+test('a game started while officers are out: they go at once and never count as players or join a team', () => {
+  const s = setup();
+  const ann = s.join('ann');
+  s.join('bob');
+  s.place(ann);
+  s.police.crime('ann', ann, 'villager', 3, s.now());
+  s.run(2000, () => s.officers().length > 0);
+  assert.equal(s.officers().length, 1);
+  assert.deepEqual(s.game.modes.names().sort(), ['ann', 'bob'], 'an officer is no player');
+  s.game.modes.start('tag', 'admin');
+  assert.equal(s.officers().length, 0, 'gone as the game starts, before any tick');
+  assert.equal([...s.game.players.keys()].some((n) => isOfficer(n)), false);
+  const it = s.game.modes.state.it ?? s.game.modes.state.tagger ?? null;
+  if (it) assert.equal(isOfficer(it), false, 'nobody it but a player');
+  s.game.modes.start('free', 'admin');
+  // A team game: only the players are split up.
+  s.place(ann);
+  s.police.crime('ann', ann, 'villager', 3, s.now());
+  s.run(2000, () => s.officers().length > 0);
+  assert.equal(s.officers().length, 1);
+  s.game.modes.start('teams', 'admin');
+  assert.equal(s.game.modes.state.kind, 'teams');
+  assert.deepEqual(Object.keys(s.game.modes.state.teams).sort(), ['ann', 'bob'], 'no officer on a team');
+  assert.equal(s.officers().length, 0);
+});
+
 test('the school grounds: no misdeed counts there, no officer comes in, and one standing there is out of sight', () => {
   const s = setup();
   const ann = s.join('ann');

@@ -356,8 +356,9 @@ export class Modes {
     this.game.broadcast({ t: 'system', text, code, args });
   }
 
+  /** The people playing: never a flag game's guard or a police officer (entries in game.players with `guard` set). */
   names() {
-    return [...this.game.players.keys()];
+    return [...this.game.players].filter(([, p]) => !p.guard).map(([n]) => n);
   }
 
   pick(list) {
@@ -385,6 +386,7 @@ export class Modes {
   begin(kind, by, place = 'house', opts = {}) {
     this.game.epoch = (this.game.epoch ?? 0) + 1; // a new game (or the end of one): a rocket still in flight lands in nothing (game.mjs rocket)
     this.game.flagGuards?.clear(); // Steal the flag's guards go with any change of game (server/flagGuards.mjs)
+    this.game.police?.clear(); // and the village police: no officer plays a party game or joins a team (server/police.mjs)
     const now = Date.now();
     const ms = (fixed) => (opts.minutes ? opts.minutes * 60_000 : fixed);
     if (kind === 'free') {
