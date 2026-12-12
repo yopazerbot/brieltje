@@ -13,7 +13,10 @@
 // every reward is a rifle (for example a launcher that sets LOOT.chance = 1 and LOOT.weights = [['rifle', 1]] before it
 // imports web/server.mjs); on the game's own odds it can wait a long time.
 import WebSocket from '../../web/node_modules/ws/wrapper.mjs';
+import { readFileSync } from 'node:fs';
 import { localOnly, options } from './cdp.mjs';
+import { makeSight } from '../../web/server/hitCheck.mjs';
+import { makeTerrain } from '../../web/shared/terrain.mjs';
 
 const o = options({ api: 'http://localhost:8420', rifle: false });
 localOnly(o.api); // it logs in as the admin and starts a Zombies game: a throwaway server on this computer only
@@ -36,6 +39,30 @@ const sorted = (list) => [...(list ?? [])].sort().join('+');
 
 /** Where the server has each player and each zombie, as the ticks say (a page's own player is left out of its ticks). */
 const seen = { players: new Map(), zombies: new Map() };
+/** The main house's footprint with a margin (shared/homes.mjs BANDS), and corners a little outside it. */
+const HOUSE_BOX = { x0: -0.5, x1: 9.5, z0: -3, z1: 12.5 };
+const CORNERS = [{ x: -2.5, z: -5 }, { x: 11.5, z: -5 }, { x: 11.5, z: 14.5 }, { x: -2.5, z: 14.5 }];
+/** Whether the way from a to b crosses the house's box (sampled every 20 cm). */
+const crossesHouse = (a, b) => {
+  const n = Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / 0.2);
+  for (let i = 1; i < n; i++) {
+    const x = a.x + ((b.x - a.x) * i) / n, z = a.z + ((b.z - a.z) * i) / n;
+    if (x > HOUSE_BOX.x0 && x < HOUSE_BOX.x1 && z > HOUSE_BOX.z0 && z < HOUSE_BOX.z1) return true;
+  }
+  return false;
+};
+/** Where to walk next from `a` towards `b`: straight, or the house's corner on the shortest way round it. */
+const wayRound = (a, b) => {
+  if (!crossesHouse(a, b)) return b;
+  let best = null;
+  for (const c of CORNERS) {
+    if (Math.hypot(c.x - a.x, c.z - a.z) < 0.3 || crossesHouse(a, c)) continue;
+    const rest = crossesHouse(c, b) ? Math.min(...CORNERS.filter((e) => !crossesHouse(c, e) && !crossesHouse(e, b)).map((e) => Math.hypot(e.x - c.x, e.z - c.z) + Math.hypot(b.x - e.x, b.z - e.z)), Infinity) : Math.hypot(b.x - c.x, b.z - c.z);
+    const len = Math.hypot(c.x - a.x, c.z - a.z) + rest;
+    if (len < Infinity && (!best || len < best.len)) best = { ...c, len };
+  }
+  return best ?? b;
+};
 const connect = async (name, cookie) => {
   const log = [];
   const ws = new WebSocket(`ws://${host}/ws?v=2`, { headers: { Cookie: cookie, Origin: o.api } });
@@ -52,16 +79,58 @@ const connect = async (name, cookie) => {
   });
   await new Promise((res, rej) => (ws.on('open', res), ws.on('error', rej)));
   await sleep(800);
-  const me = { name, ws, log, send: (m) => ws.send(JSON.stringify(m)) };
+  const raw = (m) => ws.send(JSON.stringify(m));
+  const me = { name, ws, log, armed: false, w: 'pistol' };
+  /**
+   * A message from the page. A hit is sent as a page sends it: looking at whom it shoots (a state with its yaw and
+   * pitch at their chest first), for the server's aim check (server/hitCheck.mjs).
+   */
+  me.send = (m) => {
+    if (m.t === 'hit') {
+      const at = seen.players.get(name), to = seen.players.get(m.target);
+      if (at && to && Math.hypot(to.x - at.x, to.z - at.z) > 0.05) {
+        const yaw = Math.atan2(-(to.x - at.x), -(to.z - at.z));
+        const pitch = Math.atan2(to.y + 1.25 - at.y - 1.6, Math.hypot(to.x - at.x, to.z - at.z));
+        raw({ t: 'state', ...at, yaw, pitch, armed: me.armed, w: me.w });
+      }
+    }
+    raw(m);
+  };
   /** Armed with `w`, where the server has them. */
   me.hold = (w) => {
     const at = seen.players.get(name) ?? { x: 4.5, y: -0.1, z: 19 };
-    me.send({ t: 'state', ...at, yaw: 0, pitch: 0, armed: true, w });
+    Object.assign(me, { armed: true, w });
+    raw({ t: 'state', ...at, yaw: 0, pitch: 0, armed: true, w });
   };
   /** Unarmed (Explore), where the server has them. */
   me.holster = () => {
     const at = seen.players.get(name) ?? { x: 4.5, y: -0.1, z: 19 };
-    me.send({ t: 'state', ...at, yaw: 0, pitch: 0, armed: false, w: 'pistol' });
+    Object.assign(me, { armed: false, w: 'pistol' });
+    raw({ t: 'state', ...at, yaw: 0, pitch: 0, armed: false, w: 'pistol' });
+  };
+  /**
+   * Walk at a run (twenty states a second) to half a metre beside `other`, where the server has them: after a respawn
+   * far off, so that a hit is one the server can believe (in sight, server/hitCheck.mjs). Round the main house (a guest
+   * may not walk through it): by its corners when the straight way crosses it.
+   */
+  me.meet = async (other) => {
+    for (let i = 0; i < 2400; i++) {
+      const at = seen.players.get(name), to = seen.players.get(other.name);
+      if (!at || !to) {
+        await sleep(100);
+        continue;
+      }
+      const goal = { x: to.x + 0.5, z: to.z };
+      if (Math.hypot(goal.x - at.x, goal.z - at.z) < 0.3) return;
+      const next = wayRound(at, goal);
+      const d = Math.hypot(next.x - at.x, next.z - at.z);
+      const step = Math.min(d, 4 / 20);
+      const pos = { x: at.x + ((next.x - at.x) / d) * step, y: at.y + Math.max(-0.8, Math.min(0.15, to.y - at.y)), z: at.z + ((next.z - at.z) / d) * step };
+      raw({ t: 'state', ...pos, yaw: 0, pitch: 0, armed: me.armed, w: me.w });
+      seen.players.set(name, pos); // as a page has itself (the ticks correct it)
+      await sleep(50);
+    }
+    console.log(`${name} could not reach ${other.name}: at ${JSON.stringify(seen.players.get(name))}, they at ${JSON.stringify(seen.players.get(other.name))}`);
   };
   me.weapons = () => log.filter((m) => m.t === 'weapons');
   return me;
@@ -90,6 +159,7 @@ await sleep(2500); // spawn protection (2 s)
 const hitsWithEach = async (label) => {
   const counted = [];
   for (const w of ['laser', 'pistol', 'rifle', 'shotgun', 'sniper']) {
+    await bob.meet(alice);
     alice.hold(w);
     bob.hold('pistol');
     await sleep(200);
@@ -117,6 +187,7 @@ await hitsWithEach('after an old \'loadout\'');
 // Holstering out of a fight (server/game.mjs state, inFight). Before, Alice hit Bob, sent one state unarmed, Bob's hit on
 // her was dropped and she armed again to hit. Now she stays armed for 10 s after the last fight (hitting or being hit).
 const hurtIn = (c, from) => c.log.slice(from).some((m) => m.t === 'hurt' || (m.t === 'kill' && m.victim === c.name));
+await bob.meet(alice); // beside her again after his last respawn
 for (const c of [alice, bob]) c.hold('pistol');
 await sleep(300);
 const holsterFrom = alice.log.length;
@@ -168,12 +239,19 @@ await sleep(10_500); // out of that fight before the Zombies game
 // The Zombies game: down to the pistol. A rifle's hit on a zombie is dropped, a pistol's counts.
 admin.send({ t: 'mode', kind: 'zombies', place: 'house' });
 const zdowns = (by, w) => [...admin.log, ...alice.log].filter((m) => m.t === 'zdown' && m.by === by && (!w || m.w === w)).length;
+/** The house data's walls, as the server weighs a hit with them (server/hitCheck.mjs): a page hits only what it sees. */
+const data = (file) => JSON.parse(readFileSync(new URL(`../../web/${file}`, import.meta.url), 'utf8'));
+const terrain = makeTerrain(data('shared/terrain.json'));
+const shell = data('src/data/house_shell.json');
+const SIGHT = makeSight([...shell.prisms, ...(shell.surroundings?.prisms ?? []), ...Object.values(data('src/data/homestreet.json').clusters).flatMap((c) => c.blocks ?? [])], (x, z) => terrain.height(x, z));
+/** The nearest zombie within `within` m of `name` that they can see. */
 const nearest = (name, within) => {
   const at = seen.players.get(name);
   if (!at) return null;
   let best = null;
   for (const z of seen.zombies.values()) {
     const d = Math.hypot(z.x - at.x, z.z - at.z);
+    if (!SIGHT.clear(at.x, at.y + 1.6, at.z, z.x, at.y + 1.1, z.z)) continue;
     if (z.hp > 0 && d < within && (!best || d < best.d)) best = { ...z, d };
   }
   return best;
