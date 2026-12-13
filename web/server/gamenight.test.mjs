@@ -390,3 +390,14 @@ test('a batch the provider refuses is sent one mail at a time, so one bad addres
   assert.deepEqual(sent, [true, false, true]);
   assert.deepEqual(calls, [3, 1, 1, 1]);
 });
+
+test('the duplicate answer can be asked at most 30 times an hour from one connection', async () => {
+  const t = await setup();
+  try {
+    assert.equal((await t.call('POST', '/api/gamenight', person())).status, 200);
+    for (let i = 0; i < 29; i++) assert.equal((await t.call('POST', '/api/gamenight', person())).status, 409, String(i));
+    assert.equal((await t.call('POST', '/api/gamenight', person({ email: 'other@example.test' }))).status, 429);
+  } finally {
+    await t.done();
+  }
+});

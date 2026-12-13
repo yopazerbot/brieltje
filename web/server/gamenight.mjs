@@ -91,6 +91,7 @@ export class GameNight {
     this.tests = new Window(3600_000); // the admin's test mails
     this.notices = new Window(3600_000); // mails to the organiser about a cancellation
     this.signups = new Window(3600_000);
+    this.lookups = new Window(3600_000); // tries that reach the duplicate check: its answer says whether an address signed up
     this.resends = new Window(3600_000); // the admin's "send the sign-up mail"
     this.daily = new Window(24 * 3600_000);
     this.receipts = new Window(24 * 3600_000); // sign-up mails per address: a stranger's address can't be flooded
@@ -214,6 +215,9 @@ export class GameNight {
     if (b.age !== true) return this.json(res, 400, { error: 'age' });
     // Part 2 is 16+ (Yoshi, 9 Dec 2026): the page then asks "I'm 16 or older", and the server wants that tick too.
     if (b.role === 'player' && parts.includes(2) && b.age16 !== true) return this.json(res, 400, { error: 'age' });
+    // The duplicate answer tells whether an address has signed up, so every try that gets this far counts, with
+    // room for a family's typos (address enumeration).
+    if (!this.lookups.hit(this.clientKey(req), 30)) return this.json(res, 429, { error: 'busy' });
     // One email address, one place per part (Yoshi: "1 e-mailadres per inschrijving mag er maximum 1 PC worden bijgebracht").
     const taken = (await this.entries()).filter((x) => x.email === email && x.status !== 'cancelled').map((x) => x.part);
     const again = parts.filter((p) => taken.includes(p));
