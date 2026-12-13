@@ -11,7 +11,7 @@
     nl: {
       name: 'Vul je naam in.', email: 'Vul een geldig e-mailadres in.', age: 'Vink aan dat je 13 jaar of ouder bent, of laat een ouder je inschrijven.', consent: 'Vink de vier vakjes aan om je plannen te sturen, of kies "Nee, bedankt".',
       noFiles: 'Kies minstens één plan, of kies "Nee, bedankt".', tooMany: 'Hoogstens 10 bestanden.', tooBig: 'is groter dan 25 MB.', badType: 'is geen PDF of afbeelding (JPG, PNG, HEIC, TIFF).',
-      busy: 'Even te veel inschrijvingen. Probeer het over een paar minuten opnieuw.', failed: 'Dat lukte niet. Controleer je verbinding en probeer opnieuw.', type: 'Dat bestand herkennen we niet als plan (PDF of afbeelding: JPG, PNG, HEIC, TIFF).',
+      busy: 'Te veel inschrijvingen vanaf deze verbinding. Probeer het binnen het uur opnieuw, of mail naar yoshi@brieltje.be.', failed: 'Dat lukte niet. Controleer je verbinding en probeer opnieuw.', type: 'Dat bestand herkennen we niet als plan (PDF of afbeelding: JPG, PNG, HEIC, TIFF).',
       sending: 'Bezig…', uploading: 'Plannen uploaden…', copied: 'Gekopieerd', gone: 'Deze inschrijving bestaat niet (meer).', withdrawn: 'Je inschrijving en je plannen zijn verwijderd.',
       sure: 'Zeker? Klik nog eens om in te trekken', name_: 'Naam', email_: 'E-mail', address_: 'Straat', when_: 'Wanneer', party_: 'Met hoeveel', comments_: 'Opmerkingen', house_: 'Huis in het spel', plans_: 'Plannen',
       when: { weekday: "weekdag 's avonds", saturday: 'zaterdag', sunday: 'zondag' }, yes: 'ja', no: 'nee',
@@ -24,7 +24,7 @@
     en: {
       name: 'Please fill in your name.', email: 'Please fill in a valid email address.', age: "Tick that you're 13 or older, or have a parent sign you up.", consent: 'Tick the four boxes to send your plans, or choose "No, thanks".',
       noFiles: 'Choose at least one plan, or choose "No, thanks".', tooMany: 'At most 10 files.', tooBig: 'is larger than 25 MB.', badType: "isn't a PDF or an image (JPG, PNG, HEIC, TIFF).",
-      busy: 'Too many sign-ups right now. Please try again in a few minutes.', failed: "That didn't work. Check your connection and try again.", type: "We don't recognise that file as a plan (a PDF or an image: JPG, PNG, HEIC, TIFF).",
+      busy: 'Too many sign-ups from this connection. Please try again within the hour, or mail yoshi@brieltje.be.', failed: "That didn't work. Check your connection and try again.", type: "We don't recognise that file as a plan (a PDF or an image: JPG, PNG, HEIC, TIFF).",
       sending: 'Sending…', uploading: 'Uploading plans…', copied: 'Copied', gone: "This sign-up doesn't exist (any more).", withdrawn: 'Your sign-up and your plans have been removed.',
       sure: 'Sure? Click again to withdraw', name_: 'Name', email_: 'Email', address_: 'Street', when_: 'When', party_: 'How many', comments_: 'Comments', house_: 'House in the game', plans_: 'Plans',
       when: { weekday: 'weekday evening', saturday: 'Saturday', sunday: 'Sunday' }, yes: 'yes', no: 'no',

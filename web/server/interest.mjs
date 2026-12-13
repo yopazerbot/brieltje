@@ -228,8 +228,10 @@ export class Interest {
 
   async signUp(req, res) {
     const b = await readJson(req, 16_384);
-    // The trap field: a bot, pretend it worked. Named so that no autofill fills it (Edge filled "website", 13 Dec 2026).
-    if (b.trap) return (console.log(JSON.stringify({ event: 'interest_trap' })), this.json(res, 200, { id: 0, token: '' }));
+    // The trap field, which people don't see. Edge's autofill filled it once (on the game night page, 13 Dec 2026)
+    // and a real sign-up was thrown away. Now it is kept with a note for the admin: a bot costs a delete, a person
+    // is never lost.
+    const suspect = !!b.trap;
     const name = clean(b.name, 80);
     const email = clean(b.email, 200).toLowerCase();
     if (!name) return this.json(res, 400, { error: 'name' });
@@ -246,7 +248,7 @@ export class Interest {
     const inside = b.inside === 'public' ? 'public' : 'private';
     if (inside === 'public' && !(house && b.consent?.inside === true)) return this.json(res, 400, { error: 'inside' });
     const who = this.clientKey(req);
-    if (!this.signups.hit(who, 5) || !this.daily.hit('all', 300)) return this.json(res, 429, { error: 'busy' });
+    if (!this.signups.hit(who, 15) || !this.daily.hit('all', 300)) return this.json(res, 429, { error: 'busy' });
     const token = randomBytes(18).toString('base64url');
     const entry = {
       name, email,
@@ -260,12 +262,12 @@ export class Interest {
       house, consent: house ? { ...consent, at: new Date().toISOString() } : null,
       inside, insideAt: inside === 'public' ? new Date().toISOString() : null,
       lang: b.lang === 'en' ? 'en' : 'nl',
-      files: [], status: 'new', note: '',
+      files: [], status: 'new', note: suspect ? 'Caught by the bot trap: check that this is a real person.' : '',
       at: new Date().toISOString(),
     };
     const id = await this.store.addInterest(entry, sha256(token));
     this.countCache.at = 0;
-    console.log(JSON.stringify({ event: 'interest', id, house }));
+    console.log(JSON.stringify({ event: suspect ? 'interest_trap' : 'interest', id, house }));
     this.changed();
     this.json(res, 200, { id, token });
   }

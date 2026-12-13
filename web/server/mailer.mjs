@@ -18,6 +18,7 @@ export class Mailer {
     this.from = from.includes('<') ? from : `Brieltje <${from}>`;
     this.replyTo = String(env.MAIL_REPLY_TO || 'yoshi@brieltje.be');
     this.fetch = fetchFn;
+    this.pause = 300; // ms between single mails after a refused batch
   }
 
   get ready() {
@@ -49,6 +50,14 @@ export class Mailer {
         console.log(JSON.stringify({ event: 'mail_failed', error: e?.name || 'error', n: part.length }));
       }
       if (ok) for (let k = 0; k < part.length; k++) sent[i + k] = true;
+      // A batch is refused whole for one address the provider won't take (a typo, a dead domain): then each mail
+      // of it goes on its own, so the others still arrive. A little apart, to stay under the provider's rate.
+      else if (part.length > 1) {
+        for (let k = 0; k < part.length; k++) {
+          await new Promise((r) => setTimeout(r, this.pause));
+          [sent[i + k]] = await this.send([part[k]]);
+        }
+      }
     }
     return sent;
   }

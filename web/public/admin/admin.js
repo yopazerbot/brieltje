@@ -1367,6 +1367,10 @@
       const status = el('td');
       status.append(el('span', `gn-status ${e.status}`, GN_STATUS[e.status] || e.status));
       const notes = [];
+      // No mail yet: the trap kept it (check it's a person), or the sign-up mail didn't go. The button sends it.
+      const noMail = e.role === 'player' && e.part && !e.receivedMail && !e.mailed && e.status !== 'cancelled';
+      if (e.suspect) notes.push('caught by the bot trap: check it is a real person');
+      if (noMail) notes.push('no sign-up mail');
       if (e.receivedMail && !e.mailed) notes.push('sign-up mail sent');
       if (e.mailed && e.mailed !== e.status) notes.push(`mailed: ${GN_STATUS[e.mailed] || e.mailed}`);
       if (e.mailed && e.mailed === e.status) notes.push('mailed');
@@ -1388,6 +1392,19 @@
         });
       });
       const actions = el('td', 'acts');
+      if (noMail && night.mail) {
+        const send = el('button', 'btn sm', 'Send sign-up mail');
+        send.type = 'button';
+        send.addEventListener('click', async () => {
+          await busy(send, async () => {
+            const r = await call('/api/admin/gamenight/receipt', { id: e.id });
+            if (r.ok) toast(`Sign-up mail sent to ${who}.`);
+            else if (r.status) toast(`The sign-up mail to ${who} didn't go. Try again later.`, 'bad');
+            await loadGamenight(false);
+          });
+        });
+        actions.append(send);
+      }
       actions.append(del);
       const part = el('td', 'num', e.part ? String(e.part) : e.role === 'watcher' ? '–' : '?');
       const role = el('td', '', e.role === 'watcher' ? 'Spectator' : 'Player');

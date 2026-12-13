@@ -307,3 +307,86 @@ test('a spectator chooses no part, gets no mail and is never asked or mailed by 
     await t.done();
   }
 });
+
+test('the trap field keeps the sign-up, marked suspect and without a mail, until the admin sends it', async () => {
+  const t = await setup();
+  try {
+    const r = await t.call('POST', '/api/gamenight', person({ parts: [1, 2], trap: 'https://example.test' }));
+    assert.equal(r.status, 200);
+    assert.equal(r.data.entries.length, 2);
+    await new Promise((ok) => setTimeout(ok, 20));
+    assert.equal(t.receipts.length, 0);
+    let list = (await t.call('GET', '/api/admin/gamenight', undefined, { admin: true })).data.entries;
+    assert.deepEqual(list.map((e) => e.suspect), [true, true]);
+    assert.equal((await t.call('POST', '/api/admin/gamenight/receipt', { id: list[0].id })).status, 403);
+    const s = await t.call('POST', '/api/admin/gamenight/receipt', { id: list[0].id }, { admin: true });
+    assert.equal(s.status, 200);
+    assert.equal(t.receipts.length, 1);
+    assert.match(t.receipts[0].text, /#mine=\d+\.[\w-]+,\d+\.[\w-]+/); // one link for both parts
+    list = (await t.call('GET', '/api/admin/gamenight', undefined, { admin: true })).data.entries;
+    assert.deepEqual(list.map((e) => e.suspect), [false, false]);
+    assert.ok(list.every((e) => e.receivedMail));
+    // The mail's fresh link opens both entries.
+    const [id, token] = tokenOf(t.receipts[0]);
+    assert.equal((await t.call('GET', `/api/gamenight/${id}`, undefined, { token })).status, 200);
+  } finally {
+    await t.done();
+  }
+});
+
+test('an address a mail cannot reach is refused; invisible characters are taken out', async () => {
+  const t = await setup();
+  try {
+    for (const email of ['jan@gmail.com.', 'jan@gmail.com,', '<jan@gmail.com>', 'jan@gmail', 'jan @gmail.com', 'jan@-gmail.com'])
+      assert.equal((await t.call('POST', '/api/gamenight', person({ email }))).status, 400, email);
+    for (const email of ['jan.de.smet+gn@gmail.com', 'an@sub.example.co.uk', 'élise@exämple.be'])
+      assert.equal((await t.call('POST', '/api/gamenight', person({ email, parts: [1] }))).status, 200, email);
+    assert.equal((await t.call('POST', '/api/gamenight', person({ email: 'zw​@example.test' }))).status, 200);
+    const list = (await t.call('GET', '/api/admin/gamenight', undefined, { admin: true })).data.entries;
+    assert.ok(list.some((e) => e.email === 'zw@example.test'));
+  } finally {
+    await t.done();
+  }
+});
+
+test('both parts or neither: a failed second insert leaves nothing behind', async () => {
+  const t = await setup();
+  try {
+    const add = t.store.addGamenight.bind(t.store);
+    let n = 0;
+    t.store.addGamenight = async (...a) => {
+      if (++n === 2) throw new Error('db down');
+      return add(...a);
+    };
+    assert.equal((await t.call('POST', '/api/gamenight', person({ parts: [1, 2] }))).status, 500);
+    t.store.addGamenight = add;
+    assert.equal((await t.call('GET', '/api/admin/gamenight', undefined, { admin: true })).data.entries.length, 0);
+    assert.equal((await t.call('POST', '/api/gamenight', person({ parts: [1, 2] }))).status, 200);
+  } finally {
+    await t.done();
+  }
+});
+
+test('one connection may sign up 15 times an hour, and refused tries do not count', async () => {
+  const t = await setup();
+  try {
+    for (let i = 0; i < 5; i++) assert.equal((await t.call('POST', '/api/gamenight', person({ email: 'bad' }))).status, 400);
+    for (let i = 0; i < 15; i++) assert.equal((await t.call('POST', '/api/gamenight', person({ email: `p${i}@example.test` }))).status, 200, String(i));
+    assert.equal((await t.call('POST', '/api/gamenight', person({ email: 'p99@example.test' }))).status, 429);
+  } finally {
+    await t.done();
+  }
+});
+
+test('a batch the provider refuses is sent one mail at a time, so one bad address blocks no one else', async () => {
+  const calls = [];
+  const mailer = new Mailer({ RESEND_API_KEY: 'k' }, async (url, opts) => {
+    const body = JSON.parse(opts.body);
+    calls.push(body.length);
+    return { ok: !body.some((m) => m.to[0] === 'bad@example.test'), status: 422 };
+  });
+  mailer.pause = 0;
+  const sent = await mailer.send(['a@example.test', 'bad@example.test', 'c@example.test'].map((to) => ({ to, subject: 's', text: 't', html: 'h' })));
+  assert.deepEqual(sent, [true, false, true]);
+  assert.deepEqual(calls, [3, 1, 1, 1]);
+});

@@ -11,7 +11,7 @@
       parts: 'Kies deel 1, deel 2 of allebei.', role: 'Kies speler of toeschouwer.',
       age: 'Vink aan dat je 13 jaar of ouder bent, of dat een meerderjarige ouder of voogd je inschrijft en meekomt.',
       duplicate: (p) => `Met dit e-mailadres is al iemand ingeschreven voor ${p}. Eén e-mailadres reserveert één plaats per deel.`,
-      busy: 'Even te veel inschrijvingen. Probeer het over een paar minuten opnieuw.', failed: 'Dat lukte niet. Controleer je verbinding en probeer opnieuw.',
+      busy: 'Te veel inschrijvingen vanaf deze verbinding. Probeer het binnen het uur opnieuw, of mail naar yoshi@brieltje.be.', failed: 'Dat lukte niet. Controleer je verbinding en probeer opnieuw.',
       sending: 'Bezig…', copied: 'Gekopieerd', copy: 'Kopieer', gone: 'Deze inschrijving bestaat niet (meer).', cancelled: 'Je inschrijving is geannuleerd. Je gegevens zijn gewist.',
       sure: 'Zeker? Klik nog eens',
       place: 'Locatie', date: 'Datum', doors: 'Onthaal', plan: 'Programma', welcomeWhat: 'Materiaal opzetten, uitleg over het spel en kennismaken', food: 'Eten en drinken', foodWhat: 'Bar en frietjes', price: 'Prijs', priceWhat: 'Gratis, maar de plaatsen zijn beperkt', welcome: (t) => `Iedereen welkom vanaf ${t}`, tbd: 'Nog te bepalen', route: 'Route',
@@ -34,7 +34,7 @@
       parts: 'Choose part 1, part 2 or both.', role: 'Choose player or spectator.',
       age: "Tick that you're 13 or older, or that an adult parent or guardian is signing you up and coming along.",
       duplicate: (p) => `Someone with this email address is already signed up for ${p}. One email address books one place per part.`,
-      busy: 'Too many sign-ups right now. Please try again in a few minutes.', failed: "That didn't work. Check your connection and try again.",
+      busy: 'Too many sign-ups from this connection. Please try again within the hour, or mail yoshi@brieltje.be.', failed: "That didn't work. Check your connection and try again.",
       sending: 'Sending…', copied: 'Copied', copy: 'Copy', gone: "This registration doesn't exist (any more).", cancelled: 'Your registration is cancelled. Your details have been removed.',
       sure: 'Sure? Click again to cancel',
       place: 'Place', date: 'Date', doors: 'Doors', plan: 'Programme', welcomeWhat: 'Setting up, how the games work, getting to know each other', food: 'Food and drinks', foodWhat: 'Bar and chips', price: 'Price', priceWhat: 'Free, but places are limited', welcome: (t) => `Everyone welcome from ${t}`, tbd: 'To be decided', route: 'Directions',
@@ -340,7 +340,8 @@
   $('bring-specs')?.addEventListener('click', () => { $('faq-laptop').open = true; });
 
   // ---- checking and sending
-  const validEmail = (v) => /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,24}$/.test(v);
+  // The server's pattern (server/gamenight.mjs): no "gmail.com.", "gmail.com," or <brackets>, and no invisible characters.
+  const validEmail = (v) => /^[^\s@<>()[\]\\,;:"]{1,64}@(?=[^@]{4,190}$)(?:[\p{L}\p{N}](?:[\p{L}\p{N}-]{0,61}[\p{L}\p{N}])?\.)+\p{L}{2,24}$/u.test(v);
   const chosen = (name) => [...document.querySelectorAll(`input[name="${name}"]:checked`)].map((x) => x.value);
   for (const k of ['last', 'first', 'email']) $(k).addEventListener('input', () => { $(k).classList.remove('bad'); error(`${k}-err`); });
   for (const x of document.querySelectorAll('input[name="part"]')) x.addEventListener('change', () => error('parts-err'));
@@ -366,6 +367,11 @@
     error('age-err');
   };
   for (const x of document.querySelectorAll('input[name="part"], input[name="role"]')) x.addEventListener('change', drawAge);
+  // A form the browser fills back in (Back, a reload, a phone that brings a closed tab back) keeps its ticks but not
+  // what they showed: draw the role's block and the age sentence again from the ticks.
+  const redraw = () => { drawRole(); drawAge(); };
+  redraw();
+  addEventListener('pageshow', redraw);
   const restore = () => {
     const send = $('send');
     send.disabled = false;
@@ -378,9 +384,10 @@
   $('form').addEventListener('submit', async (e) => {
     e.preventDefault();
     error('send-err');
+    redraw();
     const lastName = $('last').value.trim();
     const firstName = $('first').value.trim();
-    const email = $('email').value.trim();
+    const email = $('email').value.replace(/[\u00ad\u200b-\u200d\u2060\ufeff]/g, '').trim();
     const parts = chosen('part').map(Number);
     const [role] = chosen('role');
     const checks = [
@@ -416,17 +423,35 @@
           $('email').focus();
           return restore();
         }
-        // Closed while this page was open.
+        // Closed while this page was open: the note that says so, in view and read out.
         night.open = false;
         drawNight();
-        scrollTo({ top: 0, behavior: 'smooth' });
+        $('closed').tabIndex = -1;
+        $('closed').scrollIntoView({ block: 'center', behavior: 'smooth' });
+        $('closed').focus({ preventScroll: true });
         return;
+      }
+      if (r.status === 400) {
+        // The server refused one field: say which, next to it, instead of "check your connection".
+        const d = await r.json().catch(() => ({}));
+        const at = { firstName: ['first', 'firstName'], lastName: ['last', 'lastName'], email: ['email', 'email'] }[d.error];
+        if (at) {
+          $(at[0]).classList.add('bad');
+          error(`${at[0]}-err`, t(at[1]));
+          $(at[0]).focus();
+        } else if (d.error === 'age') {
+          error('age-err', AGE[ageOf][1] ?? t('age'));
+          $('age').focus();
+        } else if (d.error === 'parts' || d.error === 'role') error(`${d.error}-err`, t(d.error));
+        else throw new Error('failed');
+        return restore();
       }
       if (!r.ok) throw new Error('failed');
       const { entries } = await r.json();
       done = entries.map((x) => ({ part: x.part, link: `${location.origin}/inschrijven/#mine=${x.id}.${x.token}` }));
       if (!done.length) done = (player ? parts : [0]).map((p) => ({ part: p, link: '' })); // the trap field's answer: nothing kept
       $('done-name').textContent = firstName;
+      $('done-email').textContent = email;
       drawDone();
       show($('s-form'), false);
       show($('s-done'));

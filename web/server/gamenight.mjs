@@ -34,7 +34,11 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { Window } from './feedback.mjs';
 import { calendarFile, cancelledNotice, receivedMail, remindMail, statusMail } from './gamenightMail.mjs';
 
-const EMAIL = /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,24}$/;
+// An address a mail can reach: no spaces, brackets, commas or quotes; a domain of letters, digits and hyphens that
+// ends in letters (so no "gmail.com." or "gmail.com,"). The same pattern is on the page (inschrijven.js).
+const EMAIL = /^[^\s@<>()[\]\\,;:"]{1,64}@(?=[^@]{4,190}$)(?:[\p{L}\p{N}](?:[\p{L}\p{N}-]{0,61}[\p{L}\p{N}])?\.)+\p{L}{2,24}$/u;
+/** Invisible characters a copy and paste can bring along: they would make an address no mail reaches. */
+const INVISIBLE = /[\u00ad\u200b-\u200d\u2060\ufeff]/g;
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 const STATUSES = ['received', 'confirmed', 'waitlist', 'declined', 'cancelled'];
 const MAILED = ['confirmed', 'waitlist', 'declined']; // statuses that get a mail
@@ -75,6 +79,7 @@ const shape = (id, d) => ({
   reply: d.reply || '',
   asked: d.asked || '',
   receivedMail: d.receivedMail || '',
+  suspect: d.suspect === true,
   lang: d.lang === 'en' ? 'en' : 'nl',
   at: d.at,
 });
@@ -86,6 +91,7 @@ export class GameNight {
     this.tests = new Window(3600_000); // the admin's test mails
     this.notices = new Window(3600_000); // mails to the organiser about a cancellation
     this.signups = new Window(3600_000);
+    this.resends = new Window(3600_000); // the admin's "send the sign-up mail"
     this.daily = new Window(24 * 3600_000);
     this.receipts = new Window(24 * 3600_000); // sign-up mails per address: a stranger's address can't be flooded
     this.details = null; // the event's details, read from the store once
@@ -115,6 +121,7 @@ export class GameNight {
     if (p === '/api/admin/gamenight/mail' && m === 'POST') return (await this.mailStatus(req, res), true);
     if (p === '/api/admin/gamenight/remind' && m === 'POST') return (await this.remind(req, res), true);
     if (p === '/api/admin/gamenight/testmail' && m === 'POST') return (await this.testMail(req, res), true);
+    if (p === '/api/admin/gamenight/receipt' && m === 'POST') return (await this.resendReceipt(req, res), true);
     if (p === '/api/admin/gamenight' && m === 'DELETE') {
       await this.readJson(req);
       const n = await this.store.clearGamenight();
@@ -188,12 +195,14 @@ export class GameNight {
 
   async signUp(req, res) {
     const b = await this.readJson(req);
-    // The trap field: a bot, pretend it worked. Named so that no autofill fills it (Edge filled "website", 13 Dec 2026).
-    if (b.trap) return (console.log(JSON.stringify({ event: 'gamenight_trap' })), this.json(res, 200, { entries: [] }));
+    // The trap field, which people don't see. Edge's autofill filled it once ("website", 13 Dec 2026) and a real
+    // sign-up was thrown away. Now it is kept, marked suspect, and gets no mail until the admin sends it: a bot
+    // costs the admin a delete, a person is never lost.
+    const suspect = !!b.trap;
     if (!(await this.event()).open) return this.json(res, 409, { error: 'closed' });
     const lastName = clean(b.lastName, 80);
     const firstName = clean(b.firstName, 80);
-    const email = clean(b.email, 200).toLowerCase();
+    const email = clean(b.email, 200).replace(INVISIBLE, '').toLowerCase();
     // A spectator chooses no part and takes no place: one entry, part 0 (Yoshi, 8 Dec 2026).
     const parts = b.role === 'watcher' ? [0] : Array.isArray(b.parts) ? [...new Set(b.parts)].sort() : [];
     if (!lastName) return this.json(res, 400, { error: 'lastName' });
@@ -205,31 +214,69 @@ export class GameNight {
     if (b.age !== true) return this.json(res, 400, { error: 'age' });
     // Part 2 is 16+ (Yoshi, 9 Dec 2026): the page then asks "I'm 16 or older", and the server wants that tick too.
     if (b.role === 'player' && parts.includes(2) && b.age16 !== true) return this.json(res, 400, { error: 'age' });
-    if (!this.signups.hit(this.clientKey(req), 5) || !this.daily.hit('all', 300)) return this.json(res, 429, { error: 'busy' });
     // One email address, one place per part (Yoshi: "1 e-mailadres per inschrijving mag er maximum 1 PC worden bijgebracht").
     const taken = (await this.entries()).filter((x) => x.email === email && x.status !== 'cancelled').map((x) => x.part);
     const again = parts.filter((p) => taken.includes(p));
     if (again.length) return this.json(res, 409, { error: 'duplicate', parts: again });
+    // 15 an hour from one connection: a family, a club or a school behind one address all fit (13 Dec 2026, was 5).
+    // Counted only here, after the checks, so a refused try doesn't use up a place.
+    if (!this.signups.hit(this.clientKey(req), 15) || !this.daily.hit('all', 300)) return this.json(res, 429, { error: 'busy' });
     const at = new Date().toISOString();
     const out = [];
-    for (const part of parts) {
-      const token = randomBytes(18).toString('base64url');
-      const entry = { lastName, firstName, email, part, role: b.role, status: 'received', lang: 'nl', at }; // Dutch only (Yoshi, 8 Dec 2026), the mails too
-      const id = await this.store.addGamenight(entry, sha256(token));
-      out.push({ id, token, part });
-      console.log(JSON.stringify({ event: 'gamenight_signup', id, part, role: b.role }));
+    try {
+      for (const part of parts) {
+        const token = randomBytes(18).toString('base64url');
+        const entry = { lastName, firstName, email, part, role: b.role, status: 'received', lang: 'nl', at, ...(suspect ? { suspect: true } : {}) }; // Dutch only (Yoshi, 8 Dec 2026), the mails too
+        const id = await this.store.addGamenight(entry, sha256(token));
+        out.push({ id, token, part });
+      }
+    } catch (e) {
+      // Both parts or neither: a part kept on its own would have no mail and no link, and a second try would
+      // answer "already signed up" for it. The page says it didn't work, and the try can simply be repeated.
+      for (const { id } of out) await this.store.deleteGamenight(id).catch(() => {});
+      throw e;
     }
+    for (const { id, part } of out) console.log(JSON.stringify({ event: suspect ? 'gamenight_trap' : 'gamenight_signup', id, part, role: b.role }));
     this.changed();
     this.json(res, 200, { entries: out });
     // The mail that it came in (Yoshi, 8 Dec 2026), after the answer: a slow or failing mail never holds up the page.
     // Players only: a spectator needs no confirmation and gets no mail (Yoshi, 8 Dec 2026).
-    if (b.role === 'player' && this.mailer?.ready && this.receipts.hit(email, 3)) {
-      // One link for both parts (Yoshi, 8 Dec 2026): it carries each entry's own secret, after the #.
-      const link = `${this.site}/inschrijven/#mine=${out.map(({ id, token }) => `${id}.${token}`).join(',')}`;
-      this.mailer.send([{ to: email, ...receivedMail({ firstName, role: b.role }, out.map((x) => x.part), await this.event(), link) }])
-        .then(([ok]) => ok && Promise.all(out.map(({ id }) => this.store.updateGamenight(id, { receivedMail: new Date().toISOString() }))))
-        .catch(() => {});
-    }
+    if (b.role !== 'player') return;
+    const ids = out.map(({ id }) => id);
+    // Every way the mail doesn't go is logged with the entries' ids; the admin page shows "no sign-up mail" and
+    // can send it (resendReceipt).
+    const skip = suspect ? 'suspect' : !this.mailer?.ready ? 'mail_off' : !this.receipts.hit(email, 3) ? 'limit' : '';
+    if (skip) return console.log(JSON.stringify({ event: 'gamenight_receipt', ids, sent: false, why: skip }));
+    // One link for both parts (Yoshi, 8 Dec 2026): it carries each entry's own secret, after the #.
+    const link = `${this.site}/inschrijven/#mine=${out.map(({ id, token }) => `${id}.${token}`).join(',')}`;
+    this.mailer.send([{ to: email, ...receivedMail({ firstName, role: b.role }, out.map((x) => x.part), await this.event(), link) }])
+      .then(async ([ok]) => {
+        if (ok) await Promise.all(ids.map((id) => this.store.updateGamenight(id, { receivedMail: new Date().toISOString() })));
+        else console.log(JSON.stringify({ event: 'gamenight_receipt', ids, sent: false, why: 'failed' }));
+        if (ok) this.changed();
+      })
+      .catch(() => console.log(JSON.stringify({ event: 'gamenight_receipt', ids, sent: false, why: 'error' })));
+  }
+
+  /**
+   * The admin sends the sign-up mail again, or for the first time to an entry the trap kept: { id }. It goes to
+   * that address, for all its parts still open, with a fresh link. Sending it is the admin's yes to a suspect
+   * entry, so the mark comes off.
+   */
+  async resendReceipt(req, res) {
+    const b = await this.readJson(req);
+    if (!Number.isInteger(b.id) || b.id < 1) return this.json(res, 400, { error: 'id' });
+    if (!this.mailer?.ready) return this.json(res, 503, { error: 'mail' });
+    if (!this.resends.hit('all', 60)) return this.json(res, 429, { error: 'busy' });
+    const all = await this.entries();
+    const e = all.find((x) => x.id === b.id);
+    if (!e || e.role !== 'player' || !e.part || e.status === 'cancelled') return this.json(res, 404, { error: 'Not found' });
+    const group = all.filter((x) => x.email === e.email && x.role === 'player' && x.part && x.status !== 'cancelled').sort((x, y) => x.part - y.part);
+    const [ok] = await this.mailer.send([{ to: e.email, ...receivedMail(e, group.map((x) => x.part), await this.event(), await this.linkFor(group)) }]);
+    if (ok) for (const x of group) await this.store.updateGamenight(x.id, { receivedMail: new Date().toISOString(), suspect: false });
+    console.log(JSON.stringify({ event: 'gamenight_receipt', ids: group.map((x) => x.id), sent: ok, why: 'admin' }));
+    this.changed();
+    this.json(res, ok ? 200 : 502, { ok });
   }
 
   /** The entry the request's secret opens, or null. The sign-up's own secret, or one of its mails'. */
@@ -337,7 +384,7 @@ export class GameNight {
     for (const id of ids) {
       if (!(await this.store.getGamenight(id))) continue;
       // A new status starts its reply afresh (a cancelled one confirmed again is asked again).
-      await this.store.updateGamenight(id, { status: b.status, ...(b.status === 'confirmed' ? {} : { reply: '' }) });
+      await this.store.updateGamenight(id, { status: b.status, suspect: false, ...(b.status === 'confirmed' ? {} : { reply: '' }) }); // a status from the admin: checked, no longer suspect
       n++;
     }
     console.log(JSON.stringify({ event: 'gamenight_status', status: b.status, n }));
@@ -381,7 +428,8 @@ export class GameNight {
       const ok = await this.mailer.send(messages);
       let sent = 0;
       for (let i = 0; i < list.length; i++) if (ok[i]) { sent++; for (const e of list[i]) await this.store.updateGamenight(e.id, { mailed: e.status }); }
-      console.log(JSON.stringify({ event: 'gamenight_mailed', due: list.length, sent }));
+      const failed = list.filter((_, i) => !ok[i]).flatMap((g) => g.map((e) => e.id));
+      console.log(JSON.stringify({ event: 'gamenight_mailed', due: list.length, sent, ...(failed.length ? { failed } : {}) }));
       this.changed();
       this.json(res, 200, { ok: sent === list.length, due: list.length, sent });
     } finally {
@@ -418,7 +466,8 @@ export class GameNight {
       const at = new Date().toISOString();
       let sent = 0;
       for (let i = 0; i < list.length; i++) if (ok[i]) { sent++; for (const e of list[i]) await this.store.updateGamenight(e.id, { asked: at }); }
-      console.log(JSON.stringify({ event: 'gamenight_reminded', due: list.length, sent }));
+      const failed = list.filter((_, i) => !ok[i]).flatMap((g) => g.map((e) => e.id));
+      console.log(JSON.stringify({ event: 'gamenight_reminded', due: list.length, sent, ...(failed.length ? { failed } : {}) }));
       this.changed();
       this.json(res, 200, { ok: sent === list.length, due: list.length, sent });
     } finally {
