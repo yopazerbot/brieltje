@@ -316,6 +316,10 @@ test('the trap field keeps the sign-up, marked suspect and without a mail, until
     assert.equal(r.data.entries.length, 2);
     await new Promise((ok) => setTimeout(ok, 20));
     assert.equal(t.receipts.length, 0);
+    // The organiser hears of it, with the name escaped.
+    assert.equal(t.notices.length, 1);
+    assert.match(t.notices[0].subject, /na te kijken/);
+    assert.match(t.notices[0].text, /An Peeters voor deel 1 en deel 2/);
     let list = (await t.call('GET', '/api/admin/gamenight', undefined, { admin: true })).data.entries;
     assert.deepEqual(list.map((e) => e.suspect), [true, true]);
     assert.equal((await t.call('POST', '/api/admin/gamenight/receipt', { id: list[0].id })).status, 403);

@@ -32,7 +32,7 @@
 
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { Window } from './feedback.mjs';
-import { calendarFile, cancelledNotice, receivedMail, remindMail, statusMail } from './gamenightMail.mjs';
+import { calendarFile, cancelledNotice, receivedMail, remindMail, statusMail, suspectNotice } from './gamenightMail.mjs';
 
 // An address a mail can reach: no spaces, brackets, commas or " marks; a domain of letters, digits and hyphens that
 // ends in letters (so no "gmail.com." or "gmail.com,"). The same pattern is on the page (inschrijven.js).
@@ -90,6 +90,7 @@ export class GameNight {
     Object.assign(this, { store, json, raw, readJson, clientKey, mailer, notify, site });
     this.tests = new Window(3600_000); // the admin's test mails
     this.notices = new Window(3600_000); // mails to the organiser about a cancellation
+    this.caught = new Window(24 * 3600_000); // mails to the organiser about a sign-up the trap caught: a bot can't flood the inbox
     this.signups = new Window(3600_000);
     this.lookups = new Window(3600_000); // tries that reach the duplicate check: its answer says whether an address signed up
     this.resends = new Window(3600_000); // the admin's "send the sign-up mail"
@@ -250,6 +251,9 @@ export class GameNight {
     // Every way the mail doesn't go is logged with the entries' ids; the admin page shows "no sign-up mail" and
     // can send it (resendReceipt).
     const skip = suspect ? 'suspect' : !this.mailer?.ready ? 'mail_off' : !this.receipts.hit(email, 3) ? 'limit' : '';
+    if (suspect && this.notify && this.mailer?.ready && this.caught.hit('all', 10)) {
+      this.mailer.send([{ to: this.notify, ...suspectNotice({ firstName, lastName }, out.map((x) => x.part), `${this.site}/admin/#gamenight`) }]).catch(() => {});
+    }
     if (skip) return console.log(JSON.stringify({ event: 'gamenight_receipt', ids, sent: false, why: skip }));
     // One link for both parts (Yoshi, 8 Dec 2026): it carries each entry's own secret, after the #.
     const link = `${this.site}/inschrijven/#mine=${out.map(({ id, token }) => `${id}.${token}`).join(',')}`;

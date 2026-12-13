@@ -197,6 +197,26 @@ export function cancelledNotice(e, adminLink) {
 }
 
 /**
+ * To the organiser when the bot trap caught a sign-up (13 Dec 2026): it is kept without a mail, so a real person
+ * waits until the admin looks. The name is as typed, escaped; the address stays in the admin page.
+ */
+export function suspectNotice(e, parts, adminLink) {
+  const who = `${e.firstName} ${e.lastName}`;
+  const which = parts.map((n) => `deel ${n}`).join(' en ');
+  const subject = 'Game night: een inschrijving om na te kijken';
+  const lead = `De botval ving een inschrijving van ${who} voor ${which}. Ze is bewaard, maar kreeg nog geen mail.`;
+  const after = 'Ziet ze er echt uit? Klik in de admin op "Send sign-up mail". Een bot verwijder je.';
+  const html = shell({
+    preheader: lead,
+    head: 'Een inschrijving om na te kijken',
+    body: [pHtml(esc(lead)), pHtml(esc(after)), buttonsHtml([{ label: 'Open de admin', link: adminLink }], '')].join(''),
+    sign: 'Deze mail gaat alleen naar de organisator.',
+    ask: false,
+  });
+  return { subject, text: [lead, '', after, '', adminLink].join('\n'), html };
+}
+
+/**
  * The night as an iCalendar file for the given parts: from the first part's start to the last part's end,
  * in Belgian time. '' when the date or a time is missing. Only what the page shows: date, times, place.
  */
