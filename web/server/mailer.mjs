@@ -36,6 +36,7 @@ export class Mailer {
       const part = messages.slice(i, i + BATCH);
       const body = part.map((m) => ({ from: this.from, to: [m.to], reply_to: this.replyTo, subject: m.subject, text: m.text, html: m.html }));
       let ok = false;
+      let status = 0;
       try {
         const r = await this.fetch(API, {
           method: 'POST',
@@ -44,15 +45,17 @@ export class Mailer {
           signal: AbortSignal.timeout(20_000),
         });
         ok = r.ok;
+        status = r.status;
         // The status only: the answer may echo addresses, and the key must never reach a log.
         if (!ok) console.log(JSON.stringify({ event: 'mail_failed', status: r.status, n: part.length }));
       } catch (e) {
         console.log(JSON.stringify({ event: 'mail_failed', error: e?.name || 'error', n: part.length }));
       }
       if (ok) for (let k = 0; k < part.length; k++) sent[i + k] = true;
-      // A batch is refused whole for one address the provider won't take (a typo, a dead domain): then each mail
-      // of it goes on its own, so the others still arrive. A little apart, to stay under the provider's rate.
-      else if (part.length > 1) {
+      // A batch is refused whole for one address the provider won't take (a typo, a dead domain: 400 or 422): then
+      // each mail of it goes on its own, so the others still arrive, a little apart to stay under the provider's
+      // rate. Not on an outage, a timeout or a rate limit: the batch may have gone, and a retry would send twice.
+      else if (part.length > 1 && (status === 400 || status === 422)) {
         for (let k = 0; k < part.length; k++) {
           await new Promise((r) => setTimeout(r, this.pause));
           [sent[i + k]] = await this.send([part[k]]);

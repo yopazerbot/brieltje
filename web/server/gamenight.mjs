@@ -34,7 +34,7 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { Window } from './feedback.mjs';
 import { calendarFile, cancelledNotice, receivedMail, remindMail, statusMail } from './gamenightMail.mjs';
 
-// An address a mail can reach: no spaces, brackets, commas or quotes; a domain of letters, digits and hyphens that
+// An address a mail can reach: no spaces, brackets, commas or " marks; a domain of letters, digits and hyphens that
 // ends in letters (so no "gmail.com." or "gmail.com,"). The same pattern is on the page (inschrijven.js).
 const EMAIL = /^[^\s@<>()[\]\\,;:"]{1,64}@(?=[^@]{4,190}$)(?:[\p{L}\p{N}](?:[\p{L}\p{N}-]{0,61}[\p{L}\p{N}])?\.)+\p{L}{2,24}$/u;
 /** Invisible characters a copy and paste can bring along: they would make an address no mail reaches. */
@@ -237,7 +237,7 @@ export class GameNight {
     } catch (e) {
       // Both parts or neither: a part kept on its own would have no mail and no link, and a second try would
       // answer "already signed up" for it. The page says it didn't work, and the try can simply be repeated.
-      for (const { id } of out) await this.store.deleteGamenight(id).catch(() => {});
+      for (const { id } of out) await this.store.deleteGamenight(id).catch(() => console.log(JSON.stringify({ event: 'gamenight_undo_failed', id })));
       throw e;
     }
     for (const { id, part } of out) console.log(JSON.stringify({ event: suspect ? 'gamenight_trap' : 'gamenight_signup', id, part, role: b.role }));
@@ -272,10 +272,13 @@ export class GameNight {
     if (!Number.isInteger(b.id) || b.id < 1) return this.json(res, 400, { error: 'id' });
     if (!this.mailer?.ready) return this.json(res, 503, { error: 'mail' });
     if (!this.resends.hit('all', 60)) return this.json(res, 429, { error: 'busy' });
+    if (this.mailing) return this.json(res, 409, { error: 'busy' }); // a mailing is minting links: wait for it
     const all = await this.entries();
     const e = all.find((x) => x.id === b.id);
     if (!e || e.role !== 'player' || !e.part || e.status === 'cancelled') return this.json(res, 404, { error: 'Not found' });
-    const group = all.filter((x) => x.email === e.email && x.role === 'player' && x.part && x.status !== 'cancelled').sort((x, y) => x.part - y.part);
+    // Only the parts still waiting: a confirmed or declined part already had its own mail.
+    const group = all.filter((x) => x.email === e.email && x.role === 'player' && x.part && x.status === 'received').sort((x, y) => x.part - y.part);
+    if (!group.length) return this.json(res, 404, { error: 'Not found' });
     const [ok] = await this.mailer.send([{ to: e.email, ...receivedMail(e, group.map((x) => x.part), await this.event(), await this.linkFor(group)) }]);
     if (ok) for (const x of group) await this.store.updateGamenight(x.id, { receivedMail: new Date().toISOString(), suspect: false });
     console.log(JSON.stringify({ event: 'gamenight_receipt', ids: group.map((x) => x.id), sent: ok, why: 'admin' }));

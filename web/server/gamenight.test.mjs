@@ -337,9 +337,9 @@ test('the trap field keeps the sign-up, marked suspect and without a mail, until
 test('an address a mail cannot reach is refused; invisible characters are taken out', async () => {
   const t = await setup();
   try {
-    for (const email of ['jan@gmail.com.', 'jan@gmail.com,', '<jan@gmail.com>', 'jan@gmail', 'jan @gmail.com', 'jan@-gmail.com'])
+    for (const email of ['p@example.test.', 'p@example.test,', '<p@example.test>', 'p@example', 'p @example.test', 'p@-example.test'])
       assert.equal((await t.call('POST', '/api/gamenight', person({ email }))).status, 400, email);
-    for (const email of ['jan.de.smet+gn@gmail.com', 'an@sub.example.co.uk', 'élise@exämple.be'])
+    for (const email of ['p.q+gn@example.test', 'an@sub.example.co.uk', 'élise@exämple.test'])
       assert.equal((await t.call('POST', '/api/gamenight', person({ email, parts: [1] }))).status, 200, email);
     assert.equal((await t.call('POST', '/api/gamenight', person({ email: 'zw​@example.test' }))).status, 200);
     const list = (await t.call('GET', '/api/admin/gamenight', undefined, { admin: true })).data.entries;

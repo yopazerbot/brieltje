@@ -387,7 +387,7 @@
     redraw();
     const lastName = $('last').value.trim();
     const firstName = $('first').value.trim();
-    const email = $('email').value.replace(/[\u00ad\u200b-\u200d\u2060\ufeff]/g, '').trim();
+    const email = $('email').value.replace(/[\u00ad\u200b-\u200f\u202a-\u202e\u2060\u2066-\u2069\ufeff]/g, '').trim(); // invisible and direction marks, as the server drops them
     const parts = chosen('part').map(Number);
     const [role] = chosen('role');
     const checks = [
@@ -449,7 +449,7 @@
       if (!r.ok) throw new Error('failed');
       const { entries } = await r.json();
       done = entries.map((x) => ({ part: x.part, link: `${location.origin}/inschrijven/#mine=${x.id}.${x.token}` }));
-      if (!done.length) done = (player ? parts : [0]).map((p) => ({ part: p, link: '' })); // the trap field's answer: nothing kept
+      if (!done.length) done = (player ? parts : [0]).map((p) => ({ part: p, link: '' })); // an answer without entries: show what was sent
       $('done-name').textContent = firstName;
       $('done-email').textContent = email;
       drawDone();
