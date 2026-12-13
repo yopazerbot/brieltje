@@ -188,7 +188,8 @@ export class GameNight {
 
   async signUp(req, res) {
     const b = await this.readJson(req);
-    if (b.website) return this.json(res, 200, { entries: [] }); // the trap field: a bot, pretend it worked
+    // The trap field: a bot, pretend it worked. Named so that no autofill fills it (Edge filled "website", 13 Dec 2026).
+    if (b.trap) return (console.log(JSON.stringify({ event: 'gamenight_trap' })), this.json(res, 200, { entries: [] }));
     if (!(await this.event()).open) return this.json(res, 409, { error: 'closed' });
     const lastName = clean(b.lastName, 80);
     const firstName = clean(b.firstName, 80);

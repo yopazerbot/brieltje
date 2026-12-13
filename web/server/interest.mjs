@@ -228,7 +228,8 @@ export class Interest {
 
   async signUp(req, res) {
     const b = await readJson(req, 16_384);
-    if (b.website) return this.json(res, 200, { id: 0, token: '' }); // the trap field: a bot, pretend it worked
+    // The trap field: a bot, pretend it worked. Named so that no autofill fills it (Edge filled "website", 13 Dec 2026).
+    if (b.trap) return (console.log(JSON.stringify({ event: 'interest_trap' })), this.json(res, 200, { id: 0, token: '' }));
     const name = clean(b.name, 80);
     const email = clean(b.email, 200).toLowerCase();
     if (!name) return this.json(res, 400, { error: 'name' });

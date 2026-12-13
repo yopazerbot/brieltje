@@ -418,7 +418,7 @@
         inside: house && insidePublic() ? 'public' : 'private',
         consent: house ? { own: $('c-own').checked, model: $('c-model').checked, private: $('c-private').checked, ai: $('c-ai').checked, inside: insidePublic() && $('c-inside').checked } : null,
         lang,
-        website: $('website').value,
+        trap: $('leave-empty').value,
       };
       if (!signed) {
         const r = await fetch('/api/interest', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
