@@ -39,6 +39,9 @@ export function toneClayRoof(c: THREE.Color, key: number): THREE.Color {
   if (k < 0.45) [h, s, l] = [hue(0.78), hsl.s * 0.9, hsl.l * 0.82]; // new red-brown
   else if (k < 0.8) [h, s, l] = [hue(0.8, 0.008), hsl.s * 0.62, hsl.l * 0.85]; // weathered: duller, browner
   else [h, s, l] = [hue(0.6), hsl.s * 0.85, hsl.l * 0.68]; // dark red
+  // Fired clay is never as strong a colour as the photo's lit orange: what lies over this is mostly taken back, as on
+  // the brick walls (world/brickTone.ts).
+  if (s > 0.22) s = 0.22 + (s - 0.22) * 0.3;
   l *= 0.94 + 0.12 * stable(key, 43);
   return c.setHSL(h, Math.min(1, s), Math.min(1, l), THREE.SRGBColorSpace);
 }

@@ -5,6 +5,8 @@ import { tintedMaterial } from './houseMeshes';
 import { terrain } from './terrain';
 import { cardConifers } from './streetConifers';
 import { toneRoofGeometry } from './roofTone';
+import { toneBrickGeometry } from './brickTone';
+import { brickSurface } from './brickSurface';
 
 /**
  * Streets of houses as our own Blender models (tools/molenhoek.py), in place of the village's blocks there, which
@@ -64,6 +66,7 @@ export async function loadStreetModel(renderer: THREE.WebGLRenderer, ground: num
     const u = old.userData as { texture?: string; normalScale?: number; lod?: number; order?: number; flat?: number };
     // The roofs' clay reds as they read on the street (world/roofTone.ts).
     if (/(^|_)roof$/.test(old.name)) toneRoofGeometry(mesh.geometry, mesh.updateMatrix() ?? mesh.matrix);
+    if (/(^|_)brick$/.test(old.name)) toneBrickGeometry(mesh.geometry); // and the walls' (world/brickTone.ts)
     if (u.texture) {
       const m = tintedMaterial(u.texture, '#ffffff', renderer, THREE.FrontSide);
       m.vertexColors = true;
@@ -74,7 +77,7 @@ export async function loadStreetModel(renderer: THREE.WebGLRenderer, ground: num
         m.roughnessMap = null;
         m.roughness = 0.92;
       }
-      mesh.material = m;
+      mesh.material = u.texture === 'nb_brick' ? brickSurface(m) : m;
       old.dispose();
     }
     // A house's own garden: before the walls it mostly stands in front of, and no shadow lookups (the sun's shadow

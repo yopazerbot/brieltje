@@ -18,12 +18,12 @@ const TOWER = /* glsl */ `
     * step(abs(vChurchP.z), vChurchP.y > 6.5 ? 2.45 : 2.27);`;
 
 /**
- * The bricks of the texture (tools/textures.py standard_brick, nb_brick): a tile holds 8 bricks across and 27
+ * The bricks of the texture (tools/textures.py standard_brick, nb_brick): a tile holds 8 bricks across and 28
  * courses up, every other course shifted half a brick (the odd ones counted from v = 0, as the texture is stored
  * upside down). Each brick gets a shade of its own; it fades where a brick is under about two pixels.
  */
 const BRICKS = /* glsl */ `
-  vec2 cbU = vMapUv * vec2(8.0, 27.0);
+  vec2 cbU = vMapUv * vec2(8.0, 28.0);
   float cbCourse = floor(cbU.y);
   vec2 cbCell = vec2(floor(cbU.x + 0.5 * mod(cbCourse, 2.0)), cbCourse);
   float cbSharp = 1.0 - smoothstep(0.3, 0.6, max(fwidth(cbU.x), fwidth(cbU.y)));

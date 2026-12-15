@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { isClayRed, toneClayRoof } from './roofTone';
+import { toneBrick } from './brickTone';
 
 /**
  * Tints in our models' glTF extras that the game draws otherwise (main.ts gameTextures), without a new export of the
@@ -20,7 +21,7 @@ const TINTS: Record<string, [from: string, to: string]> = {
 };
 
 /** The tint a model's material `name` is drawn with, given the tint its extras name. */
-export function modelTint(name: string, tint: string): string {
+export function modelTint(name: string, tint: string, texture = ''): string {
   const t = TINTS[name];
   if (t && t[0] === tint.toLowerCase()) return t[1];
   // A hand-made village house's clay red roof as it reads on the street (world/roofTone.ts), keyed by its tint. The
@@ -29,8 +30,13 @@ export function modelTint(name: string, tint: string): string {
     const c = new THREE.Color(tint);
     if (isClayRed(c)) return `#${toneClayRoof(c, parseInt(tint.slice(1), 16) / 0xffffff).getHexString()}`;
   }
+  // And its brick walls (world/brickTone.ts). The landmarks' bricks, matched to Yoshi's photos, keep theirs here too.
+  if (texture === 'nb_brick' && !LANDMARK_BRICK.test(name) && /^#[0-9a-f]{6}$/i.test(tint)) return `#${toneBrick(new THREE.Color(tint)).getHexString()}`;
   return tint;
 }
+
+/** The church's, the school's and the Sparrenhof's. */
+const LANDMARK_BRICK = /^(church|school|caf)_/;
 
 /**
  * Relief from another shared texture's normal map under a model material's own colour, again without a new export.

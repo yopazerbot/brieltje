@@ -356,27 +356,51 @@ def normal_map(height, strength):
     return Image.fromarray(((n * 0.5 + 0.5) * 255).astype(np.uint8))
 
 
-def standard_brick(size=1024, seed=17):
-    """Neighbours' facades: standard bricks (21 x 5 cm, 1 cm joints) in running bond, light and
+def standard_brick(size=2048, seed=17):
+    """Neighbours' facades: standard bricks (21 x 5.3 cm, 1 cm joints) in running bond, light and
     fairly neutral so one texture can be tinted red, brown, yellow, white or grey.
-    Tile = 1.76 m: 8 bricks of 22 cm across, 27 courses of 6.5 cm up (1.755 m)."""
+    Tile = 1.76 m: 8 bricks of 22 cm across, 28 courses of 6.3 cm up (an even count, so the bond runs on over the
+    tile's edge). Each brick its own shade, sandy, pitted and worn at the edges, the sand mortar set back a little; on
+    computers the game gives the mortar its own colour and each brick a shade that never repeats (world/brickSurface.ts)."""
     rng = np.random.default_rng(seed)
-    px = size / 1.76
+    cols, courses = 8, 28
     yy, xx = np.mgrid[0:size, 0:size].astype(np.float32)
-    course_h, brick_w, joint = 0.065 * px * (1.76 / 1.755), 0.22 * px, 0.01 * px
-    course = np.floor(yy / course_h).astype(int)
+    course_h, brick_w = size / courses, size / cols
+    joint = 0.01 * size / 1.76
+    noise = lambda cell: value_noise((size, size), cell, rng)
+    # Hand-pressed edges: the outline wanders by a millimetre or two.
+    wob = joint * 0.14
+    wx, wy = xx + wob * (2 * noise(32) - 1), yy + wob * (2 * noise(64) - 1)
+    course = np.floor(yy / course_h).astype(int) % courses
     shift = (course % 2) * (brick_w / 2)
-    col = np.floor(((xx + shift) % size) / brick_w).astype(int)
-    is_brick = ((yy % course_h) < (course_h - joint)) & (((xx + shift) % brick_w) < (brick_w - joint))
-    tone = rng.random(28 * 16)[course * 16 + col]
-    base = 0.78 + 0.16 * tone[..., None] * np.array([1.0, 0.97, 0.94])
-    mottle = 0.6 * value_noise((size, size), 20, rng) + 0.4 * value_noise((size, size), 5, rng)
-    color = base * (1 - 0.14 * mottle[..., None])
-    mortar = np.array([0.86, 0.85, 0.82]) * (0.92 + 0.12 * value_noise((size, size), 4, rng))[..., None]
-    color = np.where(is_brick[..., None], color, mortar)
+    col = np.floor(((xx + shift) % size) / brick_w).astype(int) % cols
+    k = course * cols + col
+    inx, iny = (wx + shift) % brick_w, wy % course_h
+    edge = np.minimum(np.minimum(inx, brick_w - joint - inx), np.minimum(iny, course_h - joint - iny))  # pixels inside
+    face = np.clip(edge / 2.5 + 0.5, 0, 1)
+    round_ = np.clip(edge / 7, 0, 1) ** 0.5
+    n = courses * cols
+    tone = 0.86 + 0.2 * rng.random(n)
+    warm = 0.035 * (rng.random(n) - 0.5)
+    lean = rng.random((n, 2)) - 0.5  # bricks sit a hair tilted
+    cloud, mottle, grain = noise(64), noise(16), rng.random((size, size))
+    fine = 0.5 * noise(4) + 0.5 * grain
+    # Pits and drag marks of the clay, and dark grains of sand burnt on.
+    own, f1, _ = stones(size, 16, rng)
+    wide = 0.06 + 0.2 * rng.random((size // 16) ** 2)  # no two the same size, their outline broken up by the grain
+    pit = np.clip((wide[own] - f1 + 0.16 * (noise(4) - 0.5)) * 8, 0, 1) * (rng.random((size // 16) ** 2) < 0.1)[own]
+    crease = np.clip((0.035 - np.abs(noise(32) - 0.5)) * 30, 0, 1) * (noise(64) > 0.6)
+    shade = tone[k] * (0.89 + 0.13 * cloud + 0.1 * (mottle - 0.5) + 0.12 * (fine - 0.5)) * (1 - 0.24 * pit) * (1 - 0.1 * crease)
+    shade *= 0.9 + 0.1 * round_
+    hue = np.stack([1 + warm[k], np.full_like(shade, 0.975), 0.95 - warm[k]], -1)
+    sand = 0.82 + 0.1 * noise(32) + 0.16 * (fine - 0.5)
+    sand *= 0.86 + 0.14 * np.clip(-edge / 3, 0, 1)  # a thin shadow where it meets the brick
+    color = 0.87 * shade[..., None] * hue * face[..., None] + (sand[..., None] * np.array([0.97, 0.95, 0.91])) * (1 - face[..., None])
     albedo = Image.fromarray((np.clip(color, 0, 1) * 255).astype(np.uint8))
-    normal = normal_map(is_brick.astype(np.float32) + 0.15 * mottle, 2.5)
-    rough = Image.fromarray((np.where(is_brick, 0.85 + 0.1 * mottle, 0.97) * 255).astype(np.uint8))
+    tilt = lean[k, 0] * (inx / brick_w - 0.5) + lean[k, 1] * (iny / course_h - 0.5)
+    height = face * (1.6 + 1.4 * round_ + 0.5 * tilt + 0.5 * mottle + 0.35 * (fine - 0.5) - 0.9 * pit - 0.35 * crease) + (1 - face) * 0.5 * fine
+    normal = normal_map(height, 1.5)
+    rough = Image.fromarray((np.clip(np.where(face > 0.5, 0.86 + 0.09 * mottle + 0.05 * pit, 0.97), 0, 1) * 255).astype(np.uint8))
     return albedo, normal, rough
 
 
@@ -418,23 +442,23 @@ def mixed_brick(size=1024, seed=71):
 
 def roof_tiles(size=1024, seed=29):
     """Interlocking roof tiles with a rounded roll (as on most Flemish roofs), light grey so the
-    game can tint them clay red, anthracite or brown. Tile = 1.2 m: 4 tiles of 30 cm across,
-    4 rows of 30 cm down the slope; each row overlaps the one below and casts a dark lip."""
+    game can tint them clay red, anthracite or brown. Tile = 2.4 m: 8 tiles of 30 cm across,
+    8 rows of 30 cm down the slope (at 4 the few light and dark ones made a check over a whole roof); each row overlaps the one below and casts a dark lip."""
     rng = np.random.default_rng(seed)
     yy, xx = np.mgrid[0:size, 0:size].astype(np.float32)
-    cell = size / 4
+    cell = size / 8
     u = (xx % cell) / cell  # across one tile, 0..1
     v = (yy % cell) / cell  # down one tile, 0..1 (the row's lower edge at 1)
     row = np.floor(yy / cell).astype(int)
     colm = np.floor(xx / cell).astype(int)
     roll = np.sin(np.pi * np.clip((u - 0.55) / 0.45, 0, 1)) * 0.6 + np.sin(np.pi * u) * 0.25
     height = roll + v * 0.5
-    tone = rng.random(16)[(row % 4) * 4 + colm % 4]
+    tone = 0.5 + 0.55 * (rng.random(64)[(row % 8) * 8 + colm % 8] - 0.5)
     shade = 0.68 + 0.12 * tone + 0.3 * roll
     lip = np.clip((v - 0.9) / 0.1, 0, 1)  # the overlap: the row below lies in its shadow
     shade = shade * (1 - 0.45 * lip) * (1 - 0.1 * value_noise((size, size), 16, rng))
     albedo = Image.fromarray((np.clip(np.stack([shade] * 3, -1) * np.array([1.0, 0.98, 0.96]), 0, 1) * 255).astype(np.uint8))
-    normal = normal_map(height * 6, 1.5)
+    normal = normal_map(height * 6, 0.75)
     rough = Image.fromarray(((0.7 + 0.2 * value_noise((size, size), 8, rng)) * 255).astype(np.uint8))
     return albedo, normal, rough
 
@@ -628,7 +652,7 @@ def generated(sizes):
 # Generated surfaces with a colour, normal and roughness map: how they are made, the real size of
 # one texture tile in metres and the colour map's size in pixels (the floor tiles' 4.8 m need 2048);
 # a fourth number is the normal map's size where 1024 would only add download (the road's fine grit).
-SURFACES = {"nb_brick": (standard_brick, 1.76, 1024), "roof_tiles": (roof_tiles, 1.2, 1024),
+SURFACES = {"nb_brick": (standard_brick, 1.76, 2048), "roof_tiles": (roof_tiles, 2.4, 1024),
             "floor_tile": (large_tile, 4.8, 2048), "cladding": (slats, 1.8, 1024), "asphalt": (asphalt, 2.0, 2048),
             "road_concrete": (road_concrete, 2.0, 2048),
             "street_pavers": (street_pavers, 2.4, 2048), "clinker": (clinker, 2.2, 1024),
@@ -636,8 +660,8 @@ SURFACES = {"nb_brick": (standard_brick, 1.76, 1024), "roof_tiles": (roof_tiles,
             "microcement": (microcement, 2.0, 1024, 512)}
 
 
-# The streets' own, at a millimetre a pixel on a computer (halves).
-STREETS = {"asphalt", "road_concrete", "street_pavers"}
+# The streets and the houses' brick, at a millimetre a pixel on a computer (halves).
+FINE = {"asphalt", "road_concrete", "street_pavers", "nb_brick"}
 
 
 def surface(name, sizes):
@@ -668,8 +692,8 @@ def halves(names=None):
             continue
         img = Image.open(src)
         img.load()
-        # The streets' 2048 pixels are for a computer's screen: a phone keeps the 512 it had.
-        part = 4 if img.width == 2048 and src.stem.rsplit("_", 1)[0] in STREETS else 2
+        # Their 2048 pixels are for a computer's screen: a phone keeps the 512 it had.
+        part = 4 if img.width == 2048 and src.stem.rsplit("_", 1)[0] in FINE else 2
         half = img.resize((max(1, img.width // part), max(1, img.height // part)), Image.LANCZOS)
         half.save(WEB / "half" / src.name, "WEBP", quality=86, method=6, exact=True)
     total = sum(p.stat().st_size for p in (WEB / "half").glob("*.webp")) // 1024

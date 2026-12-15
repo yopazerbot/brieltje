@@ -134,9 +134,11 @@ if ( gl_FrontFacing ) {
   shade *= 1.0 + ( own - 0.5 ) * ( kind > 1.5 && kind < 2.5 ? 0.2 : kind > 2.5 ? 0.08 : 0.12 );
   vec3 own3 = vColor.rgb * diffuse * 0.6 * shade;
   diffuseColor.rgb = mix( diffuseColor.rgb, own3, rlNear );
-  // The wash: patches a few metres across and streaks down the slope, a few per cent either way.
+  // The wash: patches a few metres across and streaks down the slope, up to about 15 per cent either way.
   float wash = 0.65 * rlNoise( uv * vec2( 0.35, 0.25 ) ) + 0.35 * rlNoise( vec2( uv.x * 1.7, uv.y * 0.12 ) );
-  diffuseColor.rgb *= 0.9 + 0.2 * wash;
+  diffuseColor.rgb *= 0.84 + 0.3 * wash;
+  // Weathered tiles lose their colour before their tone: the dark patches a little greyer.
+  diffuseColor.rgb = mix( diffuseColor.rgb, vec3( dot( diffuseColor.rgb, vec3( 0.2126, 0.7152, 0.0722 ) ) ) * vec3( 1.04, 1.0, 0.95 ), 0.4 * ( 1.0 - smoothstep( 0.25, 0.65, wash ) ) );
 }
 #endif
 `;

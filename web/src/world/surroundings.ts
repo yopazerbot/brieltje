@@ -9,6 +9,7 @@ import { fieldRows } from './fields';
 import { hedgeKind, hedgeYear, sway } from './wind';
 import { paneGeometry, paneLook, paneMaterial, porchPoolMaterial, COVER } from './windows';
 import { brickLook, byteAttribute, frameColour, glazeable, Houses, isBrick, renderable, roofLook, stable } from './facadeLook';
+import { brickSurface } from './brickSurface';
 import { toneClayRoof } from './roofTone';
 import { addWater, waterClock, waterLine, waterMaterial } from './water';
 import { bankMesh, bankWater } from './banks';
@@ -115,7 +116,7 @@ for (const m of [gableMat, skylightFrame, gableFrame, gutterMat, frameMat, trimM
 /** What stands on the ground among the blocks that are not brick walls: sheds, carports, garden walls, posts. */
 const STANDING = new Set(['concrete', 'stone', 'bluestone', 'alu', 'old_wood', 'steel']);
 /** A house's brick, its render and the sun's shadow beyond the maps. */
-const wallMat = (m: THREE.Material) => sunOnWalls(renderable(m));
+const wallMat = (m: THREE.Material) => sunOnWalls(m.userData.brick ? brickSurface(renderable(m), true) : renderable(m));
 /** Materials made on first use and shared by every tile (the roof tiles, the bungalow's gables and ceilings). */
 const mats = new Map<string, THREE.Material>();
 const material = (key: string, make: () => THREE.Material) => {

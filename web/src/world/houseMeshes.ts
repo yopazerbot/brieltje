@@ -743,6 +743,7 @@ export function blockMaterial(name: string, renderer: THREE.WebGLRenderer): { ma
     mat.roughnessMap = texture(first.tex!, 'rough', renderer);
     const n = first.normalScale ?? textureNormalScale(first.tex!);
     mat.normalScale.set(n, n);
+    if (family === 'nb_brick') mat.userData.brick = true; // laid with its own mortar on the houses (world/brickSurface.ts)
     families.set(family, mat);
   }
   return { material: mat, tint: new THREE.Color(SPECS[name].tint ?? '#ffffff'), tag: FAMILIES[family][0] };

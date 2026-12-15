@@ -124,6 +124,7 @@ import { patchMeadowLook } from './world/meadowLook';
 import { woodDetail } from './world/forestFloor';
 import { modelRelief, modelTint } from './world/modelTints';
 import { churchBrick } from './world/churchBrick';
+import { brickSurface, setBrickDetail } from './world/brickSurface';
 import { forecourt } from './world/forecourt';
 import { wearLonePatches, weatherYards } from './world/yards';
 import { detailModelPaving, detailPaving, pavingMeshes, planPaving, usePavingPlan } from './world/pavingDetail';
@@ -778,6 +779,7 @@ function applyQuality(q: Quality): void {
   weather.setQuality(q, phone); // how many streaks of rain
   setWindowDetail(q !== 'low' && !phone); // rooms behind the village's windows (world/windows.ts)
   setRoofDetail(q !== 'low' && !phone); // the village's roof tiles in relief near the eye (world/roofRelief.ts)
+  setBrickDetail(q !== 'low' && !phone); // the walls' mortar and a shade per brick (world/brickSurface.ts)
   setWaterDetail(q !== 'low' && !phone); // rain rings on the ponds (world/water.ts)
   wetMirror.fine = q !== 'low' && !phone; // wet streets mirror the scene, puddles ring (world/wetGround.ts)
   wet.fine.value = wetMirror.fine ? 1 : 0;
@@ -5309,10 +5311,11 @@ function gameTextures(root: THREE.Object3D): void {
     if (u.streaks) return useStreaks(mesh); // the rain's streaks under the sills (world/rainStreaks.ts)
     if (u.texture) {
       const name = (mesh.material as THREE.Material).name;
-      const m = tintedMaterial(u.texture, modelTint(name, u.tint ?? '#ffffff'), renderer, THREE.FrontSide);
+      const m = tintedMaterial(u.texture, modelTint(name, u.tint ?? '#ffffff', u.texture), renderer, THREE.FrontSide);
       if (u.normalScale !== undefined) m.normalScale.setScalar(u.normalScale);
       const relief = modelRelief(name); // painted brick: the colour even, the courses in relief (world/modelTints.ts)
       if (relief) m.normalMap = tintedMaterial(relief, '#ffffff', renderer).normalMap;
+      if (u.texture === 'nb_brick' && name !== 'church_brick') brickSurface(m); // grey mortar, a shade per brick (world/brickSurface.ts); the church has its own
       mesh.material = m;
     } else if ((mesh.material as THREE.Material).name === 'vh_stone') {
       // The hand-made houses' sills, copings, plinths and concrete (tools/village_houses_kit.py, coloured per corner): in
