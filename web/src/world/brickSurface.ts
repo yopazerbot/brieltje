@@ -90,6 +90,16 @@ export function setBrickDetail(on: boolean): void {
   }
 }
 
+/**
+ * A copy of a brick wall's material (the baked houses', world/bakedLight.ts) that runs its shader patch: three leaves a
+ * material's defines out of its copies, and without this the copy had no brickwork at all.
+ */
+export function brickCopy(from: THREE.Material, copy: THREE.Material): void {
+  if (!done.has(from)) return;
+  done.add(copy);
+  if (detail) copy.defines = { ...copy.defines, BRICK_DETAIL: '' };
+}
+
 /** Patches a brick material once (`facade`: its walls carry the render byte, world/facadeLook.ts). Returns it. */
 export function brickSurface<T extends THREE.Material>(m: T, facade = false): T {
   if (off || done.has(m)) return m;

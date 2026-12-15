@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { brickCopy } from './brickSurface';
 import type { BakeSky } from './environment';
 import { snowOn } from './snowCover';
 import { halfSize, loadFile } from './textureFiles';
@@ -293,6 +294,7 @@ function baked(original: THREE.MeshStandardMaterial, light: THREE.Texture, wear:
   };
   m.customProgramCacheKey = () => `${programKey}|baked${sunless ? '|sunless' : ''}`;
   if (fine) m.defines = { ...m.defines, BAKE_FINE: '' };
+  brickCopy(original, m); // the brickwork's switch, which clone() leaves out (world/brickSurface.ts)
   if (sunless) m.defines = { ...m.defines, BAKE_SUNLESS: '' };
   all.push(m);
   cache.set(key, m);
