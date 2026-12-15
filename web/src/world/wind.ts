@@ -209,9 +209,9 @@ export const HEDGE_YEAR_GLSL = /* glsl */ `
   uniform vec4 hedgeYear;
   vec3 hedgeSeason(vec3 c, float kind) {
     float lum = dot(c, vec3(0.3, 0.59, 0.11));
-    if (kind < 0.4) return mix(c, vec3(0.2, 0.09, 0.03) * (lum / 0.116), hedgeYear.x * 0.85);
+    if (kind < 0.4) return mix(c, vec3(0.17, 0.1, 0.052) * (lum / 0.128), hedgeYear.x * 0.85);
     if (kind < 0.8) return c * mix(vec3(1.0), vec3(0.74, 0.78, 0.84), hedgeYear.z);
-    c = mix(c, vec3(0.2, 0.13, 0.03) * (lum / 0.14), hedgeYear.x * 0.5 * (1.0 - hedgeYear.y));
+    c = mix(c, vec3(0.175, 0.135, 0.055) * (lum / 0.14), hedgeYear.x * 0.5 * (1.0 - hedgeYear.y));
     return mix(c, vec3(0.11, 0.09, 0.075) * (lum / 0.0955) * 0.85, hedgeYear.y);
   }`;
 

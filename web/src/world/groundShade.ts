@@ -3,6 +3,7 @@ import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { terrain, terrainTexture } from './terrain';
 import { blockMaterial, surfaceMaterial } from './houseMeshes';
 import type { GrassData } from './houseData';
+import { GRASS_LOOK_GLSL } from './grassLook';
 import { snowOn } from './snowCover';
 import { wetOn } from './wetGround';
 import { compileDrawn, compileQuad } from './warmShaders';
@@ -547,7 +548,7 @@ export class GroundShade {
       shader.uniforms.grassWinter = grassWinter;
       if (hard) shader.uniforms.groundGrain = { value: groundNoise() };
       shader.vertexShader = shader.vertexShader
-        .replace('#include <common>', '#include <common>\nuniform vec3 groundArea;\nuniform vec3 groundAreaAll;\nuniform mat4 liveMatrix;\nvarying vec2 vGroundUv;\nvarying vec2 vGroundUvAll;\nvarying vec3 vGroundLive;' + (hard ? '\nvarying vec2 vGroundXZ;' : ''))
+        .replace('#include <common>', '#include <common>\nuniform vec3 groundArea;\nuniform vec3 groundAreaAll;\nuniform mat4 liveMatrix;\nvarying vec2 vGroundUv;\nvarying vec2 vGroundUvAll;\nvarying vec3 vGroundLive;' + (hard || grass ? '\nvarying vec2 vGroundXZ;' : ''))
         .replace(
           '#include <begin_vertex>',
           `#include <begin_vertex>
@@ -556,12 +557,12 @@ export class GroundShade {
           vGroundUv = (gsXZ - groundArea.xy) / groundArea.z * 0.5 + 0.5;
           vGroundUvAll = (gsXZ - groundAreaAll.xy) / groundAreaAll.z * 0.5 + 0.5;
           vGroundLive = (liveMatrix * vec4(gsWorld, 1.0)).xyz; // in the real-time shadow map: -1 to 1 inside
-          ${hard ? 'vGroundXZ = gsXZ;' : ''}`,
+          ${hard || grass ? 'vGroundXZ = gsXZ;' : ''}`,
         );
       shader.fragmentShader = shader.fragmentShader
         .replace(
           '#include <common>',
-          '#include <common>\nuniform sampler2D groundShade;\nuniform sampler2D groundShadeAll;\nuniform float groundDuskK;\nuniform float groundDuskKAll;\nuniform sampler2D groundContact;\nuniform sampler2D groundContactAll;\nuniform float liveOn;\nuniform float grassDetail;\nuniform float grassWinter;\nvarying vec2 vGroundUv;\nvarying vec2 vGroundUvAll;\nvarying vec3 vGroundLive;' + (hard ? '\nuniform sampler2D groundGrain;\nvarying vec2 vGroundXZ;' : ''),
+          '#include <common>\nuniform sampler2D groundShade;\nuniform sampler2D groundShadeAll;\nuniform float groundDuskK;\nuniform float groundDuskKAll;\nuniform sampler2D groundContact;\nuniform sampler2D groundContactAll;\nuniform float liveOn;\nuniform float grassDetail;\nuniform float grassWinter;\nvarying vec2 vGroundUv;\nvarying vec2 vGroundUvAll;\nvarying vec3 vGroundLive;' + (hard ? '\nuniform sampler2D groundGrain;\nvarying vec2 vGroundXZ;' : grass ? `\nvarying vec2 vGroundXZ;\n${GRASS_LOOK_GLSL}` : ''),
         )
         .replace(
           '#include <map_fragment>',
@@ -901,6 +902,7 @@ if (grassDetail > 0.0) {
   diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * mix(vec3(0.62, 0.6, 0.45), vec3(1.22, 1.12, 0.72), smoothstep(0.7, 1.3, gsClump)), gsWild);
   // A mown stripe: the blades laid the other way catch more light.
   diffuseColor.rgb *= vec3(1.0 + 0.07 * gsStripe, 1.0 + 0.06 * gsStripe, 1.0 + 0.04 * gsStripe); // grown out since the last cut in autumn
-  diffuseColor.rgb *= mix(vec3(1.0), vec3(0.84, 0.83, 0.72), grassWinter); // its winter
+  // Its colour through the year, with dry and thin patches on computers (world/grassLook.ts).
+  diffuseColor.rgb = grassLook(diffuseColor.rgb, vGroundXZ, grassWinter, grassDetail - 1.0);
 }
 #endif`;

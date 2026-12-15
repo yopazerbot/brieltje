@@ -7,6 +7,7 @@ import { WASH_GLSL, washUniforms } from './washShader';
 import type { GroundShadeUniforms } from './undergrowth';
 import { spruceShareGlsl } from './cardTrees';
 import { grassWinter } from './groundShade';
+import { GRASS_LOOK_GLSL } from './grassLook';
 
 /** How much the low sun shines through the blades from behind (the material's backlight); 0 for none. */
 export const grassBacklight = { value: 4 };
@@ -319,8 +320,9 @@ export class GrassTufts {
     // The lawn's own colour (its texture's mean times its tint), so the blades and the ground are one. Measured on
     // screen (14 Nov 2026), thin blades of that colour came out at about half the ground's brightness round them
     // (the ground's lighter patches and tussocks, GRASS in world/groundShade.ts, and the shading of the dense blades
-    // by the ambient occlusion), so the blades take 2.2 times it.
-    const lawn = new THREE.Color(0.086, 0.104, 0.021).multiplyScalar(blades ? 2.2 : 1);
+    // by the ambient occlusion), so the blades take 1.8 times it (2.2 until 15 Dec 2026:
+    // the lit tips then stood over the lawn as bright specks).
+    const lawn = new THREE.Color(0.086, 0.104, 0.021).multiplyScalar(blades ? 1.8 : 1);
     const m = new THREE.MeshStandardMaterial({ color: tufts ? lawn : new THREE.Color(1, 1, 1), vertexColors: true, roughness: 1, side: THREE.DoubleSide });
     m.onBeforeCompile = (shader) => {
       Object.assign(shader.uniforms, {
@@ -373,7 +375,8 @@ export class GrassTufts {
           uniform float ugDuskKAll;
           varying vec2 vGtLight;
           varying vec3 vGtTint;
-          ${WASH_GLSL}`,
+          ${WASH_GLSL}
+          ${blades ? `uniform float grassWinter;\n${GRASS_LOOK_GLSL}` : ''}`,
         )
         // Lit as the ground is: every blade's normal straight up.
         .replace('#include <beginnormal_vertex>', 'vec3 objectNormal = vec3(0.0, 1.0, 0.0);')
@@ -454,6 +457,9 @@ ${blades ? `          // A rough plot (world/fields.ts: half green, no crop decl
           // each patch a little its own, lighter on a garden's light stripe as the ground is.
           vGtTint = mix(vec3(1.06, 1.0, 0.78), vec3(0.95, 1.02, 1.1), gs.b) * mix(vec3(1.0), vec3(1.25, 1.12, 0.7), gtWild * gtMake.y)
             * (0.92 + 0.16 * gtMake.z) * mix(vec3(1.0), vec3(1.15, 1.13, 1.08), gtStripe);
+          // As the ground under it (world/grassLook.ts), and less bright further off, where a blade is drawn wider.
+          const vec3 gtLawn = vec3(0.086, 0.104, 0.021);
+          vGtTint = grassLook(gtLawn * vGtTint, gtRoot, grassWinter, 1.0) / gtLawn * mix(1.0, 0.72, smoothstep(4.0, 22.0, gtFar));
           // A rough plot's own colours (world/fields.ts): olive blades and dead straw, more straw round a tussock's edge.
           if (gtRough > 0.5) vGtTint = mix(vec3(1.0, 1.25, 2.1), vec3(2.3, 1.68, 4.5), step(gtMake.y, 0.3 + 0.35 * smoothstep(0.75, 0.4, gtTuss)))
             * (0.82 + 0.36 * gtMake.z);
@@ -516,7 +522,7 @@ ${blades ? `          // A rough plot (world/fields.ts: half green, no crop decl
       shader.fragmentShader = shader.fragmentShader
         .replace('#include <common>', '#include <common>\nvarying vec2 vGtLight;\nvarying vec3 vGtTint;\nuniform float grassWinter;\nuniform float gtBack;')
         // The blades take the grass's winter as the ground does (world/groundShade.ts grassWinter); the fallen leaves not.
-        .replace('#include <color_fragment>', `#include <color_fragment>\ndiffuseColor.rgb *= vGtTint;${tufts ? '\ndiffuseColor.rgb *= mix(vec3(1.0), vec3(0.84, 0.83, 0.72), grassWinter);' : ''}`)
+        .replace('#include <color_fragment>', `#include <color_fragment>\ndiffuseColor.rgb *= vGtTint;${tufts && OLD ? '\ndiffuseColor.rgb *= mix(vec3(1.0), vec3(0.84, 0.83, 0.72), grassWinter);' : ''}`)
         .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n#ifdef DOUBLE_SIDED\nnormal *= faceDirection;\n#endif')
         .replace(
           '#include <lights_fragment_end>',

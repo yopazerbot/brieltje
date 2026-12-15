@@ -11,7 +11,7 @@ import * as THREE from 'three';
  * gap reaches the dark twigs inside: the face has depth instead of being a flat picture. Each leaf is turned its own
  * way and folded along its rib, which the relief picture carries, so the sun catches some leaves and not others.
  *
- * The colour's average is TARGET, as bright as the old photo's and a little greener (each hedge's tint, in
+ * The colour's average is TARGET, about as bright as the old photo's, and a leaf's dull green, not a lime (each hedge's tint, in
  * world/houseMeshes.ts and the street models, multiplies it): seen from afar a hedge keeps its brightness.
  */
 
@@ -20,8 +20,11 @@ export const HEDGE_TILE = 0.6;
 /** How rough the leaves are, all over (no roughness picture): a little gloss where the sun catches them. */
 export const HEDGE_ROUGH = 0.8;
 const N = 512;
-/** The pictures' average colour (linear): as bright as the forest-floor photo the hedges had, a little greener. */
-const TARGET: [number, number, number] = [0.24, 0.185, 0.052];
+/**
+ * The pictures' average colour (linear). Times the hedges' tint it is a leaf's green: 0.8 red and 0.3 blue to 1 green (the
+ * blue was a tenth until 15 Dec 2026, which came out lime in the sun).
+ */
+const TARGET: [number, number, number] = [0.215, 0.163, 0.118];
 
 let made: { color: THREE.DataTexture; normal: THREE.DataTexture } | null = null;
 
