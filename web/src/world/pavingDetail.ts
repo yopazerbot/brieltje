@@ -84,7 +84,7 @@ let noiseTile: THREE.DataTexture | null = null;
  * Four channels of soft noise in one 128 px tile (64 KB): stretches of about 14 m (r), 6 m (g), 2.4 m (b) and
  * another of 10 m (a), when the tile is laid 41 m across.
  */
-function paveNoise(): THREE.DataTexture {
+export function paveNoise(): THREE.DataTexture {
   if (noiseTile) return noiseTile;
   const ch = [
     noiseChannel([[3, 0.75], [6, 0.25]], 1931),

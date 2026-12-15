@@ -347,7 +347,7 @@ export class DuskShade {
     s.dir.copy(dir);
     // The meshes the bake draws (groundShade.ts render: solid ones), less the flat ground covers.
     const flat = new Set<THREE.Material>();
-    for (const name of ['field_soil', 'gravel', 'pave_light', 'pave_grey', 'road', 'rd_concrete', 'rd_asphalt', 'rd_tiles']) flat.add(blockMaterial(name, s.src.renderer).material);
+    for (const name of ['field_soil', 'gravel', 'pave_light', 'pave_walk', 'pave_grey', 'road', 'rd_concrete', 'rd_asphalt', 'rd_tiles']) flat.add(blockMaterial(name, s.src.renderer).material);
     flat.add(surfaceMaterial('paving', s.src.renderer));
     const meshes: THREE.Mesh[] = [];
     const tris: number[] = [];

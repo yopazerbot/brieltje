@@ -125,7 +125,7 @@ const SILT = new THREE.Color('#6a6253');
 /** Metres: a kerbstone's length (the joints between them show). */
 const KERBSTONE = 1;
 const KH: Profile = {
-  road: 'concrete', tint: '#9f9c95', slab: 5, centreJoint: true, cracks: 0.2, gutter: { w: 0.32, tint: SETTS }, kerb: { h: 0.11, tint: KERB_TINT },
+  road: 'concrete', tint: '#a39c8e', slab: 5, centreJoint: true, cracks: 0.2, gutter: { w: 0.32, tint: SETTS }, kerb: { h: 0.11, tint: KERB_TINT },
   walk: { m: 'pavers', tint: PAVERS }, shoulder: { w: 0.4, tint: '#a19a8d' }, gullies: 24, manholes: 45, wear: 0.34,
 };
 /**
@@ -136,7 +136,7 @@ const KH: Profile = {
  * compared by eye; nothing taken from them).
  */
 const OUTER: Profile = {
-  road: 'concrete', tint: '#9d998f', slab: 5, centreJoint: true, cracks: 0.3, gutter: { w: 0.32, tint: SETTS }, kerb: { h: 0.1, tint: '#a3a5a5' },
+  road: 'concrete', tint: '#a0988a', slab: 5, centreJoint: true, cracks: 0.3, gutter: { w: 0.32, tint: SETTS }, kerb: { h: 0.1, tint: '#a3a5a5' },
   walk: { m: 'pavers', tint: '#8e8c88' }, apron: 'pavers', apronTint: '#8b8985', shoulder: { w: 0.4, tint: '#857f72' }, gullies: 25, manholes: 50, wear: 0.34,
 };
 const PROFILES: Record<string, Profile> = {
@@ -146,7 +146,7 @@ const PROFILES: Record<string, Profile> = {
   kh: KH,
   kh_dash: { ...KH, dash: true },
   // Kapelleweg: a narrow concrete lane between grass and gravel.
-  kw: { road: 'concrete', tint: '#a3a09a', slab: 5, cracks: 0.3, shoulder: { w: 0.35, tint: EARTH }, wear: 0.2 },
+  kw: { road: 'concrete', tint: '#a69f91', slab: 5, cracks: 0.3, shoulder: { w: 0.35, tint: EARTH }, wear: 0.2 },
   // Its last stretch, by the new terrace at Molenhoek's end: two pale concrete strips with dark clinkers between
   // them, the verge up to the gardens bare earth, not yet finished.
   kw_path: {
@@ -155,14 +155,14 @@ const PROFILES: Record<string, Profile> = {
   },
   // Briel: narrow concrete, widened with grey asphalt along both edges.
   briel: {
-    road: 'concrete', tint: '#a19e97', slab: 5, cracks: 0.25, core: 1.75, edge: '#78797b', gutter: { w: 0.3, tint: SETTS }, kerb: { h: 0.1, tint: KERB_TINT },
+    road: 'concrete', tint: '#a49d90', slab: 5, cracks: 0.25, core: 1.75, edge: '#87837b', gutter: { w: 0.3, tint: SETTS }, kerb: { h: 0.1, tint: KERB_TINT },
     walk: { m: 'pavers', tint: PAVERS }, shoulder: { w: 0.35, tint: EARTH }, wear: 0.26,
   },
   // Briel's old lanes (the lane by the house): cracked concrete, three metres, grass up to it.
-  lane: { road: 'concrete', tint: '#9c9992', slab: 7.5, cracks: 0.85, shoulder: { w: 0.3, tint: EARTH }, wear: 0.16 },
+  lane: { road: 'concrete', tint: '#9f988a', slab: 7.5, cracks: 0.85, shoulder: { w: 0.3, tint: EARTH }, wear: 0.16 },
   // Kerkhofstraat: dark asphalt between light setts (with or without a kerb), low kerbs, pavers.
   kerkhof: {
-    road: 'asphalt', tint: '#56585b', gutter: { w: 0.45, tint: '#a3a19b' }, setts: true, apron: 'pavers', kerb: { h: 0.06, tint: KERB_TINT }, walk: { m: 'pavers', tint: PAVERS },
+    road: 'asphalt', tint: '#78756f', gutter: { w: 0.45, tint: '#a3a19b' }, setts: true, apron: 'pavers', kerb: { h: 0.06, tint: KERB_TINT }, walk: { m: 'pavers', tint: PAVERS },
     shoulder: { w: 0.3, tint: EARTH }, gullies: 22, manholes: 40, wear: 0.1,
   },
   // The outer streets in concrete (the second Street View walk, 8 Nov 2026: Schildekensstraat, Serskampstraat,
@@ -183,7 +183,7 @@ const PROFILES: Record<string, Profile> = {
   concrete_verge_both: { ...OUTER, apron: 'gravel', apronTint: VERGE_EARTH },
   // The other streets: asphalt, setts and kerbs where the GRB has a pavement.
   asphalt: {
-    road: 'asphalt', tint: '#595b5e', gutter: { w: 0.3, tint: SETTS }, kerb: { h: 0.1, tint: KERB_TINT }, walk: { m: 'pavers', tint: PAVERS },
+    road: 'asphalt', tint: '#7e7b74', gutter: { w: 0.3, tint: SETTS }, kerb: { h: 0.1, tint: KERB_TINT }, walk: { m: 'pavers', tint: PAVERS },
     shoulder: { w: 0.35, tint: EARTH }, gullies: 25, manholes: 50, wear: 0.1,
   },
   // Smetlededorp's west end (tools/road_detail.py AREAS): the centre's grey concrete pavers (houseMeshes pave_grey, in
@@ -195,13 +195,13 @@ const PROFILES: Record<string, Profile> = {
   // Diepestraat south of its field stretch: asphalt with the kerb straight against it (no setts), pavers on the pavements
   // and on the forecourts beside it.
   asphalt_pavers: {
-    road: 'asphalt', tint: '#5f6164', kerb: { h: 0.1, tint: KERB_TINT }, walk: { m: 'pavers', tint: '#a19e98' }, apron: 'pavers',
+    road: 'asphalt', tint: '#807d76', kerb: { h: 0.1, tint: KERB_TINT }, walk: { m: 'pavers', tint: '#a19e98' }, apron: 'pavers',
     apronTint: '#9a9790', shoulder: { w: 0.35, tint: EARTH }, gullies: 25, manholes: 50, wear: 0.1,
   },
-  lane_asphalt: { road: 'asphalt', tint: '#5e6062', shoulder: { w: 0.35, tint: EARTH }, wear: 0.08 },
+  lane_asphalt: { road: 'asphalt', tint: '#827e76', shoulder: { w: 0.35, tint: EARTH }, wear: 0.08 },
   // The same lane out in the fields (Serskampstraat's south leg past its houses): the road surface the open data has
   // beside the asphalt is a rough verge of earth and gravel, so the lane reads as narrow as it is between the grass.
-  lane_verge: { road: 'asphalt', tint: '#5e6062', apron: 'gravel', apronTint: VERGE_EARTH, shoulder: { w: 0.35, tint: EARTH }, wear: 0.08 },
+  lane_verge: { road: 'asphalt', tint: '#827e76', apron: 'gravel', apronTint: VERGE_EARTH, shoulder: { w: 0.35, tint: EARTH }, wear: 0.08 },
   lane_loose: { road: 'gravel', tint: '#b2a690', shoulder: { w: 0.3, tint: EARTH }, wear: 0.12 },
   // The footpaths.
   path_tiles: { road: 'tiles', tint: '#b3b0a8', wear: 0, path: true },
@@ -472,7 +472,8 @@ class Builder {
 
   /**
    * A strip along stations k0..k1 between offsets o0(k) and o1(k) (o0 < o1), in columns at the fractions `cols`
-   * across it, lifted lift(k, o) above the relief; its colour col(k, o) and texture u across, v along (scaled).
+   * across it, lifted lift(k, o) above the relief; its colour col(k, o) and texture u across, v along
+   * (scaled); asphalt's lies on the map's own axes (stripPiece).
    */
   strip(f: Frame, k0: number, k1: number, o0: (k: number) => number, o1: (k: number) => number, surface: Surface | 'kerb',
     lift: (k: number, o: number) => number, col: (k: number, o: number, out: THREE.Color) => THREE.Color, cols = [0, 1], scale = 1,
@@ -708,6 +709,31 @@ class Builder {
     }
   }
 
+  /**
+   * A joint or a seam filled with tar by hand, from (s0, o0) to (s1, o1), about `width` wide: it wanders a centimetre or
+   * so, swells and thins, and is worn off here and there (`gaps`, the share missing). One even line read as drawn with a
+   * ruler.
+   */
+  tar(f: Frame, s0: number, o0: number, s1: number, o1: number, width: number, tint: string, lift: (s: number, o: number) => number, gaps = 0): void {
+    const len = Math.hypot(s1 - s0, o1 - o0) || 1;
+    const n = Math.max(1, Math.round(len / 0.6));
+    const at = (i: number): [number, number, number] => {
+      const s = s0 + ((s1 - s0) * i) / n;
+      const o = o0 + ((o1 - o0) * i) / n;
+      const off = i === 0 || i === n ? 0 : (hash(s, o, 31) - 0.5) * 0.026;
+      const half = (width / 2) * (0.55 + 0.95 * hash(s, o, 32));
+      return [s - ((o1 - o0) / len) * off, o + ((s1 - s0) / len) * off, half];
+    };
+    const ps = -(o1 - o0) / len;
+    const po = (s1 - s0) / len;
+    for (let i = 0; i < n; i++) {
+      const [sa, oa, ha] = at(i);
+      if (gaps && hash(sa, oa, 33) < gaps) continue;
+      const [sb, ob, hb] = at(i + 1);
+      this.flat(f, [[sa - ps * ha, oa - po * ha], [sb - ps * hb, ob - po * hb], [sb + ps * hb, ob + po * hb], [sa + ps * ha, oa + po * ha]], tint, lift);
+    }
+  }
+
   /** A walking block over stations k0..k1 between offsets o0 and o1, its top `top` above the old road. */
   block(f: Frame, k0: number, k1: number, o0: (k: number) => number, o1: (k: number) => number, top: number, m = 'pave_light'): void {
     const mid = (k0 + k1) >> 1;
@@ -798,12 +824,12 @@ class Builder {
         });
         // The joint across, sealed dark (across each concrete strip where the middle is another surface), and now
         // and then a crack sealed in black.
-        if (k0 > 0) for (const [a, b] of mid ? halves : [[lo, hi]]) this.line(f, f.s[k0], a(k0), f.s[k0], b(k0), 0.04, '#64635f', flatLift);
+        if (k0 > 0) for (const [a, b] of mid ? halves : [[lo, hi]]) this.tar(f, f.s[k0], a(k0), f.s[k0], b(k0), 0.04, '#5d5a53', flatLift, 0.06);
         if (hash(sAt, 7, seed) < (pf.cracks ?? 0)) this.crack(f, f.s[k0], f.s[k1], lo(k0), hi(k0), hash(sAt, 9, seed), crackTint);
       }
       if (!mid && !core) this.asphaltWear(f, lo, hi, false, new THREE.Color('#55575a'), seed, true);
       if (halves.length > 1 && !mid) {
-        for (let k = 0; k < n - 1; k++) this.line(f, f.s[k], 0, f.s[k + 1], 0, 0.025, '#66655f', flatLift);
+        for (let k = 0; k < n - 1; k++) this.tar(f, f.s[k], 0, f.s[k + 1], 0, 0.034, '#5a5750', flatLift, 0.05);
       }
       if (mid) {
         // The middle strip, each piece of it a shade of its own.
@@ -998,8 +1024,8 @@ class Builder {
     const TAR = tone(0.28);
     // The seam, away from the street's ends (the junctions).
     if (wide && !inConcrete) {
-      const seam = tone(0.42);
-      for (let k = 0; k < n - 1; k++) if (f.s[k] > from + 5 && f.s[k + 1] < to - 5) this.line(f, f.s[k], 0, f.s[k + 1], 0, 0.022, seam, lift);
+      const seam = tone(0.5);
+      for (let k = 0; k < n - 1; k++) if (f.s[k] > from + 5 && f.s[k + 1] < to - 5) this.tar(f, f.s[k], 0, f.s[k + 1], 0, 0.02, seam, lift, 0.4);
     }
     // Trenches across: from one edge to past the middle, or right across.
     for (let s = from + 7 + 30 * hash(seed, 1); s < to - 10; s += (18 + 36 * hash(s, 2, seed)) * (inConcrete ? 2.2 : 1)) {

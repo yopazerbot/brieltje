@@ -394,7 +394,7 @@ export class WallDusk implements DuskFollower {
     const t0 = performance.now();
     if (!job.pool) {
       const flat = new Set<THREE.Material>();
-      for (const name of ['field_soil', 'gravel', 'pave_light', 'pave_grey', 'road', 'rd_concrete', 'rd_asphalt', 'rd_tiles']) flat.add(blockMaterial(name, job.src.renderer).material);
+      for (const name of ['field_soil', 'gravel', 'pave_light', 'pave_walk', 'pave_grey', 'road', 'rd_concrete', 'rd_asphalt', 'rd_tiles']) flat.add(blockMaterial(name, job.src.renderer).material);
       flat.add(surfaceMaterial('paving', job.src.renderer));
       const pool: THREE.Mesh[] = [];
       for (const root of job.roots)

@@ -439,44 +439,132 @@ def roof_tiles(size=1024, seed=29):
     return albedo, normal, rough
 
 
-def asphalt(size=1024, seed=41):
-    """Asphalt (Molenhoek's carriageway and its red cycle lanes): fine stone in dark binder, light and
-    neutral so the game can tint it dark grey or red. Tile = 2 m: about 2 mm a pixel, the stones 4 to
-    12 mm, a faint mottle of wear over it."""
+def stones(size, cell, rng, jitter=0.9):
+    """Crushed stone packed in a tile that repeats, one stone to a cell of `cell` pixels (a Voronoi pattern of jittered
+    points): each pixel's stone (its number), the distance to that stone's middle and to the gap beside it, in cells."""
+    n = size // cell
+    px, py = 0.5 + jitter * (rng.random((n, n)) - 0.5), 0.5 + jitter * (rng.random((n, n)) - 0.5)
+    yy, xx = np.mgrid[0:size, 0:size].astype(np.float32) / cell
+    cx, cy = np.floor(xx).astype(int), np.floor(yy).astype(int)
+    f1 = np.full((size, size), 9.0, np.float32)
+    f2 = f1.copy()
+    own = np.zeros((size, size), int)
+    for dy in (-1, 0, 1):
+        for dx in (-1, 0, 1):
+            gx, gy = (cx + dx) % n, (cy + dy) % n
+            d = np.hypot(cx + dx + px[gy, gx] - xx, cy + dy + py[gy, gx] - yy).astype(np.float32)
+            near = d < f1
+            f2 = np.where(near, f1, np.minimum(f2, d))
+            own = np.where(near, gy * n + gx, own)
+            f1 = np.where(near, d, f1)
+    return own, f1, (f2 - f1) / 2
+
+
+# What crushed stone in a Belgian road looks like once the binder has worn off it: grey porphyry, brown sandstone, pale
+# quartz, dark basalt (colours next to the surface's own middle tone).
+STONES = np.array([[1.0, 1.0, 1.0], [1.12, 1.08, 1.0], [1.06, 1.0, 0.9], [0.86, 0.87, 0.89], [1.16, 1.14, 1.09], [0.95, 0.9, 0.84]])
+
+
+def aggregate(size, cells, rng):
+    """Stones of several sizes pressed into each other (`cells`: pixels and the share of stones that show), and what is
+    between them: the colour next to 1, how far each pixel stands up (0 the binder, 1 a stone's face) and the gaps."""
+    color = np.ones((size, size, 3))
+    up = np.zeros((size, size))
+    for cell, share in cells:
+        own, f1, gap = stones(size, cell, rng)
+        count = (size // cell) ** 2
+        kind = rng.choice(len(STONES), count, p=[0.38, 0.14, 0.16, 0.22, 0.03, 0.07])
+        tone = 0.84 + 0.24 * rng.random(count)
+        tall = 0.6 + 0.4 * rng.random(count)
+        shows = rng.random(count) < share
+        face = np.clip(gap * 7 - 0.25, 0, 1) * np.clip((0.62 - f1) * 6, 0, 1) * shows[own]
+        color = color * (1 - face[..., None]) + (STONES[kind] * tone[:, None])[own] * face[..., None]
+        up = np.maximum(up, face * tall[own])
+    return color, up
+
+
+def asphalt(size=2048, seed=41):
+    """Asphalt some years old (Molenhoek's carriageway and its red cycle lanes, the village's asphalt streets): crushed
+    stone of 5 to 14 mm standing out of dark binder, the binder worn off the stones' faces. Light and neutral so the game
+    can tint it grey or red. Tile = 2 m: a pixel a millimetre. The patches, stains and silt over metres come from the game
+    (web/src/world/streetSurface.ts), so they don't repeat with the texture."""
     rng = np.random.default_rng(seed)
-    fine = 0.6 * value_noise((size, size), 4, rng) + 0.4 * value_noise((size, size), 7, rng)
-    stones = np.clip((fine - 0.5) * 3.2, -1, 1)
+    color, up = aggregate(size, [(16, 0.55), (8, 0.75), (4, 0.6)], rng)
     grit = rng.random((size, size)) - 0.5
-    mottle = 0.6 * value_noise((size, size), 96, rng) + 0.4 * value_noise((size, size), 24, rng)
-    tone = 0.7 + 0.1 * stones + 0.04 * grit - 0.08 * (mottle - 0.5)
-    albedo = Image.fromarray((np.clip(np.stack([tone * 1.0, tone * 0.99, tone * 0.98], -1), 0, 1) * 255).astype(np.uint8))
-    normal = normal_map(0.5 * stones, 2.0)
-    rough = Image.fromarray(((0.86 + 0.08 * (0.5 - fine) + 0.04 * (mottle - 0.5)) * 255).clip(0, 255).astype(np.uint8))
-    return albedo, normal, rough
+    worn = 0.5 * value_noise((size, size), 128, rng) + 0.5 * value_noise((size, size), 32, rng)
+    binder = 0.47 + 0.07 * grit
+    face = 0.69 + 0.06 * grit + 0.08 * (worn - 0.5)
+    tone = binder + (face - binder) * np.clip(up * (0.75 + 0.5 * worn), 0, 1)
+    albedo = tone[..., None] * color * np.array([1.0, 0.99, 0.975])
+    albedo *= 0.694 / albedo.mean()  # as light as it was: the tints that use it keep their tone
+    rough = 0.95 - 0.13 * up + 0.04 * grit
+    return (Image.fromarray((np.clip(albedo, 0, 1) * 255).astype(np.uint8)), normal_map(up + 0.12 * grit, 1.1),
+            Image.fromarray((np.clip(rough, 0, 1) * 255).astype(np.uint8)))
 
 
-def road_concrete(size=1024, seed=53):
-    """Concrete road slabs as Kapellenhoek, Kapelleweg and Briel have them (Street View, Oct 2026): a brushed,
-    worn surface with the coarse aggregate showing through in places, small pores and grit, and only a faint
-    mottle: the slabs, joints, cracks and the darker wheel tracks come from the game (web/src/world/roadDetail.ts),
-    so they don't repeat with the texture. Light and neutral, for the game to tint. Tile = 2 m: 2 mm a pixel."""
+def road_concrete(size=2048, seed=53):
+    """Concrete road slabs as Kapellenhoek, Kapelleweg and Briel have them: after decades of traffic the cement skin is
+    gone in places and the gravel in it shows, brown, grey and pale, 4 to 16 mm, between sandy mortar with pores; brushed
+    across. Light and neutral, for the game to tint. Tile = 2 m: a pixel a millimetre. The slabs, joints and cracks come
+    from web/src/world/roadDetail.ts, the stains and bald patches over metres from web/src/world/streetSurface.ts."""
     rng = np.random.default_rng(seed)
     noise = lambda *cells: sum(w * value_noise((size, size), c, rng) for c, w in cells)
-    # The stones: patches where the cement skin has worn off show grey-brown and light chips, 3 to 10 mm.
-    chips = noise((3, 0.55), (5, 0.45))
-    worn = np.clip((noise((48, 0.6), (16, 0.4)) - 0.45) * 2.2, 0, 1)
-    stones = np.clip((chips - 0.56) * 5, 0, 1) * (0.35 + 0.65 * worn)
-    tint = (rng.random(64)[(np.floor(chips * 63)).astype(int)] - 0.5)[..., None] * np.array([0.10, 0.09, 0.07])
-    # Brushed across the slab (the finish of a concrete road): faint streaks along v.
-    streaks = np.asarray(Image.fromarray((value_noise((size, size // 64), 1, rng) * 255).astype(np.uint8)).resize((size, size), Image.BILINEAR), np.float32) / 255
-    pores = np.clip((value_noise((size, size), 2, rng) - 0.9) * 10, 0, 1)
-    grit = rng.random((size, size)) - 0.5
-    mottle = noise((128, 0.6), (64, 0.4))
-    tone = 0.78 + 0.04 * (streaks - 0.5) + 0.05 * grit - 0.1 * (mottle - 0.5) - 0.25 * pores
-    color = tone[..., None] * np.array([1.0, 0.995, 0.975]) - stones[..., None] * (0.17 - tint)
-    height = 0.6 * stones - 0.8 * pores + 0.08 * streaks + 0.015 * grit
-    rough = 0.9 - 0.08 * stones + 0.05 * (mottle - 0.5) + 0.05 * pores
-    return (Image.fromarray((np.clip(color, 0, 1) * 255).astype(np.uint8)), normal_map(height, 1.6),
+    color, up = aggregate(size, [(16, 0.5), (8, 0.55)], rng)
+    worn = np.clip((noise((128, 0.45), (32, 0.35), (16, 0.2)) - 0.36) * 2.6, 0, 1)
+    show = np.clip(up * worn * 1.25, 0, 1)
+    sand = 0.5 * value_noise((size, size), 2, rng) + 0.5 * rng.random((size, size)) - 0.5
+    streaks = np.asarray(Image.fromarray((value_noise((size, size // 64), 2, rng) * 255).astype(np.uint8)).resize((size, size), Image.BILINEAR), np.float32) / 255 - 0.5
+    pores = np.clip((noise((4, 0.6), (8, 0.4)) - 0.8) * 9, 0, 1)
+    mortar = 0.79 + 0.16 * sand + 0.05 * streaks - 0.07 * worn
+    albedo = mortar[..., None] * np.array([1.0, 0.985, 0.95])
+    albedo = albedo * (1 - show[..., None]) + 0.7 * (0.55 + 0.45 * color) * color * show[..., None]
+    albedo *= (1 - 0.4 * pores)[..., None]
+    albedo *= 0.753 / albedo.mean()
+    height = 0.7 * show - 0.9 * pores + 0.12 * streaks + 0.16 * sand
+    rough = 0.93 - 0.1 * show + 0.04 * pores
+    return (Image.fromarray((np.clip(albedo, 0, 1) * 255).astype(np.uint8)), normal_map(height, 1.3),
+            Image.fromarray((np.clip(rough, 0, 1) * 255).astype(np.uint8)))
+
+
+def street_pavers(size=2048, seed=83):
+    """The streets' pavements as most of the village has them: plain concrete pavers of 30 x 20 cm in stretcher bond, the
+    courses across the pavement (along u), weathered: fine sand and dark grains in the face, corners worn round, chips,
+    dirt creeping in from sunken joints of uneven width, every paver its own tone and lying a hair out of level. Neutral
+    and light, for the game to tint. Tile = 2.4 m: 8 pavers along u, 12 courses along v. web/src/world/streetSurface.ts
+    knows these courses: change both together."""
+    rng = np.random.default_rng(seed)
+    noise = lambda *cells: sum(w * value_noise((size, size), c, rng) for c, w in cells)
+    cols, rows = 8, 12
+    px = size / 2.4
+    yy, xx = np.mgrid[0:size, 0:size].astype(np.float32)
+    cw, ch = size / cols, size / rows
+    row = np.minimum(np.floor(yy / ch).astype(int), rows - 1)
+    u = (xx + (row % 2) * (cw / 2)) % size
+    col = np.floor(u / cw).astype(int) % cols
+    own = row * cols + col
+    iu, iv = u % cw, yy - row * ch
+    du, dv = np.minimum(iu, cw - iu), np.minimum(iv, ch - iv)
+    # The edge: a rounded corner, chipped and uneven by a millimetre or two.
+    r = 0.012 * px
+    corner = r - np.hypot(np.clip(r - du, 0, None), np.clip(r - dv, 0, None))
+    edge = np.where((du < r) & (dv < r), corner, np.minimum(du, dv)) / px * 1000  # mm
+    edge = edge - 2.4 * noise((32, 0.5), (8, 0.5)) - 5 * np.clip(noise((64, 0.5), (16, 0.5)) - 0.68, 0, 1) * 4
+    face = np.clip((edge - 0.9) / 4.0, 0, 1)
+    tone = rng.random(cols * rows)[own]
+    warm = (rng.random(cols * rows)[own] - 0.5)[..., None] * np.array([0.022, 0.0, -0.026])
+    grains = 0.5 * value_noise((size, size), 2, rng) + 0.5 * rng.random((size, size))
+    light, dark = np.clip((grains - 0.72) * 5, 0, 1), np.clip((0.27 - grains) * 5, 0, 1)
+    patina = noise((128, 0.5), (32, 0.3), (16, 0.2))
+    creep = np.exp(-np.clip(edge, 0, None) / 14) * (0.35 + 0.9 * patina)
+    top = 0.73 + 0.13 * (tone - 0.5) - 0.16 * (patina - 0.5) + 0.1 * light - 0.14 * dark + 0.05 * (grains - 0.5)
+    top = top[..., None] * (np.array([1.0, 0.985, 0.955]) + warm) * (1 - 0.3 * creep[..., None])
+    sand = (0.3 + 0.12 * noise((4, 0.6), (2, 0.4)))[..., None] * np.array([1.0, 0.94, 0.82])
+    albedo = sand * (1 - face[..., None]) + top * face[..., None]
+    albedo *= 0.66 / albedo.mean()
+    tilt = (rng.random(cols * rows)[own] - 0.5) * (iu / cw - 0.5) + (rng.random(cols * rows)[own] - 0.5) * (iv / ch - 0.5)
+    height = 2.2 * face + 2.0 * tilt * face + 0.14 * light - 0.2 * dark + 0.2 * (patina - 0.5)
+    rough = 0.97 - 0.1 * face + 0.05 * (patina - 0.5)
+    return (Image.fromarray((np.clip(albedo, 0, 1) * 255).astype(np.uint8)), normal_map(height, 1.2),
             Image.fromarray((np.clip(rough, 0, 1) * 255).astype(np.uint8)))
 
 
@@ -541,10 +629,15 @@ def generated(sizes):
 # one texture tile in metres and the colour map's size in pixels (the floor tiles' 4.8 m need 2048);
 # a fourth number is the normal map's size where 1024 would only add download (the road's fine grit).
 SURFACES = {"nb_brick": (standard_brick, 1.76, 1024), "roof_tiles": (roof_tiles, 1.2, 1024),
-            "floor_tile": (large_tile, 4.8, 2048), "cladding": (slats, 1.8, 1024), "asphalt": (asphalt, 2.0, 1024),
-            "road_concrete": (road_concrete, 2.0, 1024, 512), "clinker": (clinker, 2.2, 1024),
+            "floor_tile": (large_tile, 4.8, 2048), "cladding": (slats, 1.8, 1024), "asphalt": (asphalt, 2.0, 2048),
+            "road_concrete": (road_concrete, 2.0, 2048),
+            "street_pavers": (street_pavers, 2.4, 2048), "clinker": (clinker, 2.2, 1024),
             "mixed_brick": (mixed_brick, 3.52, 1024, 512), "rust_tile": (rust_tile, 1.2, 1024),
             "microcement": (microcement, 2.0, 1024, 512)}
+
+
+# The streets' own, at a millimetre a pixel on a computer (halves).
+STREETS = {"asphalt", "road_concrete", "street_pavers"}
 
 
 def surface(name, sizes):
@@ -575,7 +668,9 @@ def halves(names=None):
             continue
         img = Image.open(src)
         img.load()
-        half = img.resize((max(1, img.width // 2), max(1, img.height // 2)), Image.LANCZOS)
+        # The streets' 2048 pixels are for a computer's screen: a phone keeps the 512 it had.
+        part = 4 if img.width == 2048 and src.stem.rsplit("_", 1)[0] in STREETS else 2
+        half = img.resize((max(1, img.width // part), max(1, img.height // part)), Image.LANCZOS)
         half.save(WEB / "half" / src.name, "WEBP", quality=86, method=6, exact=True)
     total = sum(p.stat().st_size for p in (WEB / "half").glob("*.webp")) // 1024
     print(f"half-size textures: {total} KB")

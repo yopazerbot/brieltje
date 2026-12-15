@@ -50,7 +50,7 @@ const SPECS: Record<string, MatSpec> = {
   // Grey concrete clinkers in stretcher bond: Smetlede's church square and main street. Street View showed them dark;
   // Yoshi's photos of 5 November show a light warm grey (sunlit about 165/160/143), so lighter and a little warmer.
   pave_grey: { tex: 'clinker', tint: '#c2bdb1', normalScale: 0.8 },
-  pave_walk: { tex: 'pavers', tint: '#9e9c97', normalScale: 0.8 }, // the streets' pavements (world/roadDetail.ts): grey concrete pavers, tinted per street
+  pave_walk: { tex: 'street_pavers', tint: '#a39f96', normalScale: 1 }, // the streets' pavements (world/roadDetail.ts): plain grey concrete pavers, tinted per street
   gravel: { tex: 'gravel', tint: '#d6cab5' },
   track: { tex: 'gravel', tint: '#b7a184' }, // the wheel ruts of the field tracks
   pool_water: { tint: '#3e9fbe', rough: 0.04, metal: 0.1 },
@@ -78,8 +78,8 @@ const SPECS: Record<string, MatSpec> = {
   nb_hedge: { tex: 'hedge', tint: '#7fa06a', normalScale: 1.5 }, // between gardens (no leafy lumps: there are kilometres)
   kerb: { tex: 'concrete', tint: '#dcd8d0', normalScale: 0.5 }, // concrete edge strip along the road
   // The streets in detail (world/roadDetail.ts): concrete slabs, asphalt and concrete tiles, tinted per vertex
-  rd_concrete: { tex: 'road_concrete', tint: '#c9c6be', normalScale: 0.8 },
-  rd_asphalt: { tex: 'asphalt', tint: '#55575a', normalScale: 0.9 },
+  rd_concrete: { tex: 'road_concrete', tint: '#c9c3b5', normalScale: 1 },
+  rd_asphalt: { tex: 'asphalt', tint: '#7b7872', normalScale: 1 },
   rd_tiles: { tex: 'terrace', tint: '#bdbab2', normalScale: 0.7 },
   // The old bungalow down the lane (tools/old_house.py)
   old_brick: { tex: 'brick', tint: '#f6efe2', normalScale: 1.0 },
@@ -705,7 +705,8 @@ export function buildHouseMeshes(prisms: Prism[], renderer: THREE.WebGLRenderer,
 const FAMILIES: Record<string, string[]> = {
   nb_brick: ['nb_red', 'nb_brown', 'nb_yellow', 'nb_white', 'nb_grey', 'nb_dark'],
   field: ['field_soil', 'field_dark', 'field_crop', 'forest'],
-  pavers: ['pave_light', 'pave_warm', 'pave_walk'],
+  pavers: ['pave_light', 'pave_warm'],
+  walk: ['pave_walk'],
   clinker: ['pave_grey'],
   gravel: ['gravel', 'track'],
   concrete: ['pole', 'concrete'],
@@ -749,7 +750,7 @@ export function blockMaterial(name: string, renderer: THREE.WebGLRenderer): { ma
 
 /** The surroundings' ground covers (the road, fields, pavers, gravel, the streets' surfaces), for the ground's shading. */
 export function groundFamilies(renderer: THREE.WebGLRenderer): THREE.MeshStandardMaterial[] {
-  return ['road', 'field_soil', 'pave_light', 'gravel', 'rd_concrete', 'rd_asphalt', 'rd_tiles'].map((n) => blockMaterial(n, renderer).material as THREE.MeshStandardMaterial);
+  return ['road', 'field_soil', 'pave_light', 'pave_walk', 'gravel', 'rd_concrete', 'rd_asphalt', 'rd_tiles'].map((n) => blockMaterial(n, renderer).material as THREE.MeshStandardMaterial);
 }
 
 /** A colour on every vertex of a geometry (for the family materials), a byte per channel. */

@@ -742,7 +742,7 @@ export class GroundShade {
 
     const before = renderer.getRenderTarget();
     const flatMats = new Set<THREE.Material>([surfaceMaterial('paving', renderer)]);
-    for (const name of ['field_soil', 'gravel', 'pave_light', 'pave_grey', 'road', 'rd_concrete', 'rd_asphalt', 'rd_tiles']) flatMats.add(blockMaterial(name, renderer).material);
+    for (const name of ['field_soil', 'gravel', 'pave_light', 'pave_walk', 'pave_grey', 'road', 'rd_concrete', 'rd_asphalt', 'rd_tiles']) flatMats.add(blockMaterial(name, renderer).material);
     const flat = low ? shown.filter((o) => flatMats.has(o.material as THREE.Material) || FLAT.test(o.name)) : [];
     for (const [cam, target] of [[sunCam, sunTarget], [topCam, topTarget]] as const) {
       if (target) {
@@ -775,7 +775,7 @@ export class GroundShade {
     const asCover = new Map<THREE.Material, THREE.ShaderMaterial>([[fields, covers.fields], [tracks, covers.tracks]]);
     // Reuse a gentler path margin for paved edges too. Grass grows unevenly beside roads and paving;
     // the existing lawn mask still keeps deliberately mown gardens neat. This is baked once.
-    for (const name of ['pave_light', 'pave_grey']) asCover.set(blockMaterial(name, renderer).material, covers.roadEdges);
+    for (const name of ['pave_light', 'pave_walk', 'pave_grey']) asCover.set(blockMaterial(name, renderer).material, covers.roadEdges);
     // The streets' verges a little rougher than a garden path's edge: the mower passes them less often.
     for (const name of ['road', 'rd_concrete', 'rd_asphalt', 'rd_tiles']) asCover.set(blockMaterial(name, renderer).material, covers.streetEdges);
     asCover.set(surfaceMaterial('paving', renderer), covers.roadEdges); // the main house's own drive and paths

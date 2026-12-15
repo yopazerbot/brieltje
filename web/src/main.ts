@@ -179,6 +179,7 @@ import { ZombieWaveControl } from './ui/zombieWave';
 import { chooseSoloWave, soloRecord } from './ui/soloWave';
 import { HomeStreet, withoutModelled } from './world/homeStreet';
 import { buildRoadDetail, buildRoadDetailSoon, roadPaint, withRoadDetail } from './world/roadDetail';
+import { weatherModelStreet, weatherStreets } from './world/streetSurface';
 import { villagePlots } from './world/villagePlots';
 import { gardenProps } from './world/gardenProps';
 import { RoadLife } from './world/roadLife';
@@ -637,7 +638,9 @@ groundShade.addGrass(house.surroundings?.grass); // the gardens' stripes and the
 const softGround = new Set<THREE.Material>([blockMaterial('field_soil', renderer).material, surfaceMaterial('bed', renderer)]);
 for (const m of [...groundFamilies(renderer), roadPaint, surfaceMaterial('paving', renderer), surfaceMaterial('bed', renderer)]) groundShade.apply(m as THREE.MeshStandardMaterial, 1, false, !softGround.has(m));
 // The yards and gravel round the houses weathered, after the shading (world/yards.ts).
-weatherYards(['pave_light', 'gravel'].map((n) => blockMaterial(n, renderer).material as THREE.MeshStandardMaterial));
+weatherYards(['pave_light', ...(phone ? ['pave_walk'] : []), 'gravel'].map((n) => blockMaterial(n, renderer).material as THREE.MeshStandardMaterial));
+// The streets' own surfaces: patches, stains, silt and a shade for every paver (world/streetSurface.ts).
+weatherStreets((name) => blockMaterial(name, renderer).material as THREE.MeshStandardMaterial);
 // Ferns, brambles and shrubs on the woods' floor round the eye (world/undergrowth.ts), in the ground's shade.
 const undergrowth = new Undergrowth(groundShade.uniforms);
 undergrowth.addWoods(house.surroundings?.prisms, house.surroundings?.trees);
@@ -4986,6 +4989,7 @@ async function buildVillage(): Promise<void> {
   const modelsCut = await claimModelGroundSoon(models, house.ground, between, cutter);
   for (const m of models) snowOnModel(m); // their unbaked outdoor parts take the snow (world/snowCover.ts)
   for (const m of models) wetOnModel(m); // and their streets and yards the rain (world/wetGround.ts)
+  models.forEach(weatherModelStreet); // Molenhoek's asphalt and cycle lanes (world/streetSurface.ts)
   for (const m of models) detailModelPaving(m); // their paving without a visible repeat (world/pavingDetail.ts)
   for (const m of models) glassOnModel(m); // their windows mirror the street over a room (world/glassLook.ts)
   // The village's ground shading's shaders compile ahead of its bakes (world/groundShade.ts warm): the models' while
