@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { phone } from '../device';
 import data from '../data/roadDetail.json';
 import type { Prism, Surroundings } from './houseData';
 import type { GroundCutter } from './groundCutter';
@@ -508,7 +509,11 @@ class Builder {
         const o = a + (b - a) * t;
         const [x, z] = f.at(k, o);
         const c = col(k, o, this.c);
-        vs.push([x, z, lift(k, o), o * scale, f.s[k] * scale, c.r, c.g, c.b]);
+        // Asphalt aggregate has no laying direction. Match the junction fills' world UVs,
+        // including where a widening pinches out or a tight bend compresses the inside edge.
+        const u = surface === 'asphalt' ? x : o;
+        const v = surface === 'asphalt' ? -z : f.s[k];
+        vs.push([x, z, lift(k, o), u * scale, v * scale, c.r, c.g, c.b]);
       }
     }
     const w = cols.length;
@@ -739,23 +744,33 @@ class Builder {
     // Wheel tracks: one lane down the middle on a narrow road, two lanes on a wide one.
     const widths = Array.from({ length: n }, (_, k) => wa(k) + wb(k)).sort((a, b) => a - b);
     const wide = widths[n >> 1] >= 4.8;
-    const tracks = (k: number) => (wide ? [wa(k) / 2 - 0.85, wa(k) / 2 + 0.85, -wb(k) / 2 - 0.85, -wb(k) / 2 + 0.85] : [(wa(k) - wb(k)) / 2 - 0.85, (wa(k) - wb(k)) / 2 + 0.85]);
     const base = new THREE.Color(pf.tint);
     const edgeTint = new THREE.Color(pf.edge ?? pf.tint);
     /** A sealed crack in the slabs: half as light as the concrete (it was near black, and read as drawn on). */
     const crackTint = `#${base.clone().multiplyScalar(0.5).getHexString()}`;
     const seed = hash(r.p[0], r.p[1]);
+    // Broad, overlapping passes. Drivers follow the lane through a bend and drift a little
+    // within it. Keep the two wheel paths paired and the shade continuous across slab cuts.
+    const wear = f.s.map((s, k) => {
+      const drift = (wave(s, 17, seed + 2) - 0.5) * 0.44;
+      return {
+        left: (wide ? -wb(k) / 2 : (wa(k) - wb(k)) / 2) + drift,
+        right: wa(k) / 2 - drift,
+        tone: 0.92 + 0.13 * wave(s, 11, seed),
+        strength: pf.wear * (0.55 + 0.4 * wave(s, 23, seed + 7)),
+      };
+    });
     /** The carriageway's colour at (k, o): its tint, darker in the wheel tracks and towards the edges, slowly changing along. */
     const shade = (tint: THREE.Color, slab: number) => (k: number, o: number, out: THREE.Color) => {
-      let track = 0;
-      for (const t of tracks(k)) track = Math.max(track, Math.exp(-(((o - t) / 0.32) ** 2)));
+      const lane = wear[k];
+      let distance = Math.abs(Math.abs(o - lane.left) - 0.85);
+      if (wide) distance = Math.min(distance, Math.abs(Math.abs(o - lane.right) - 0.85));
+      const track = Math.exp(-((distance / 0.48) ** 2));
       const edge = Math.max(0, Math.min(o - inB(k), inA(k) - o));
       // Silt against the gutter or the verge: an earthy band a hand or two wide, heavier along some stretches than others.
       const silt = Math.exp(-((edge / 0.3) ** 2)) * (0.3 + 0.7 * wave(f.s[k], 7, seed + (o > 0 ? 3 : 5)));
       const dirt = (edge < 0.5 ? 0.94 + 0.12 * edge : 1) * (1 - 0.34 * silt);
-      const along = 0.95 + 0.1 * wave(f.s[k], 9, seed);
-      const blotch = 0.94 + 0.12 * hash(k, Math.round(o * 4), seed);
-      return out.copy(tint).multiplyScalar((1 - pf.wear * track) * dirt * along * slab * blotch).lerp(SILT, 0.38 * silt);
+      return out.copy(tint).multiplyScalar((1 - lane.strength * track) * dirt * lane.tone * slab).lerp(SILT, 0.38 * silt);
     };
     const flatLift = () => road;
     const surface = pf.road;
@@ -903,7 +918,17 @@ class Builder {
             : pf.apron
               ? new THREE.Color(pf.apronTint ?? pf.walk?.tint ?? PAVERS)
               : (pf.core ? edgeTint : base).clone().multiplyScalar(0.94);
-          if (!grassVerge && (q(k0) > st || q(k1) > st)) this.strip(f, k0, k1, side === 0 ? e0 : e1, side === 0 ? e1 : e0, apronSurface, flatLift, (_k, _o, out) => out.copy(apron), [0, 1]);
+          // A driveway can open and close entirely between the ends of an unkerbed stretch.
+          for (let a = k0; !grassVerge && a < k1;) {
+            const start = a;
+            while (a < k1 && (q(a) > st || q(a + 1) > st)) a++;
+            if (a > start) this.strip(f, start, a, side === 0 ? e0 : e1, side === 0 ? e1 : e0, apronSurface, flatLift,
+              (k, o, out) => {
+                const blend = Math.min(1, Math.max(0, (Math.abs(o) - Math.abs(e0(k))) / Math.max(0.1, reach(k) - st)));
+                return out.copy(apron).multiplyScalar(0.98 + 0.06 * wave(f.s[k], 6, seed + side)).lerp(SILT, 0.16 * blend);
+              }, [0, 1]);
+            else a++;
+          }
           if (pf.shoulder) {
             // The verge: under any paving the open data has there (a drive comes out on the road).
             this.rank = RANK.verge;
@@ -946,7 +971,7 @@ class Builder {
     for (let k0 = 0; k0 < f.n - 1; k0 += 10) {
       this.strip(f, k0, Math.min(f.n - 1, k0 + 10), (k) => -half(k), half, pf.road, lift, (k, o, out) => {
         const worn = pf.wear * Math.exp(-((o / 0.35) ** 2));
-        return out.copy(tint).multiplyScalar((0.94 + 0.12 * hash(k, seed)) * (1 - worn));
+        return out.copy(tint).multiplyScalar((0.94 + 0.12 * wave(f.s[k], 6, seed)) * (1 - worn));
       }, [0, 0.5, 1]);
     }
   }
@@ -1260,12 +1285,31 @@ export function withRoadDetail<T extends Surroundings>(s: T): T {
   return { ...s, prisms: s.prisms.filter((p) => !hidden.has(`${p.m}|${p.p[0][0][0]}|${p.p[0][0][1]}|${p.p[0].length}`)) };
 }
 
+/** A metre of paint and sealant picking up the grain of the aggregate underneath.
+ * The flat details already carry UVs in metres. Mipmaps average the flecks back to a solid line at driving distance. */
+function markingGrain(): THREE.DataTexture {
+  const size = 128;
+  const pixels = new Uint8Array(size * size * 4);
+  for (let i = 0; i < pixels.length; i += 4) {
+    const grit = hash(i / 4, 17);
+    const value = Math.round(252 - 9 * grit - 90 * grit ** 8);
+    pixels.set([value, value, value, 255], i);
+  }
+  const tile = new THREE.DataTexture(pixels, size, size);
+  tile.wrapS = tile.wrapT = THREE.RepeatWrapping;
+  tile.magFilter = THREE.LinearFilter;
+  tile.minFilter = THREE.LinearMipmapLinearFilter;
+  tile.generateMipmaps = true;
+  tile.needsUpdate = true;
+  return tile;
+}
+
 /**
- * The paint, joints and iron: plain colours, matte (a glossy dark line catches the sky at a low angle), a few
+ * The paint, joints and iron: matte (a glossy dark line catches the sky at a low angle), a few
  * millimetres up and pulled forward in depth so the surface under them never shows through, even far off. The
  * ground's shading darkens them in the shade of the houses and trees, as it does the road (main.ts).
  */
-export const roadPaint = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 });
+export const roadPaint = new THREE.MeshStandardMaterial({ map: phone ? null : markingGrain(), vertexColors: true, roughness: 0.95, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 });
 
 /**
  * The streets' pieces for the tiles, and their blocks for walking on: the ring's (round the plot, at the start) or
