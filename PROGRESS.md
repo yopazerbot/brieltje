@@ -1,8 +1,10 @@
 # Progress
 
-Last update: 2026-12-12
+Last update: 2026-12-15
 
 <!-- The handover: rewrite these four at the end of every session (AGENTS.md, "Working efficiently"). Keep each short. -->
+
+**15 Dec (live, with three rows in DECISIONS.md):** the streets and the houses less like a cartoon. New asphalt, concrete, pavement and brick textures (`tools/textures.py`), wear over metres on the streets (`world/streetSurface.ts`), calmer brick and clay colours (`world/brickTone.ts`, `roofTone.ts`), grey mortar and a shade per brick on Medium and up (`world/brickSurface.ts`). Compare with `?nostreet` and `?nobrick` on a dev server. **Next:** the lawns and hedges. **Open, for Yoshi:** Kerkhofstraat asphalt (the game) or concrete (a picture of 2009); a look on a real phone.
 
 **12 Dec (live, each with a row in DECISIONS.md):**
 - **Players:** no hard cap. A fresh server has no limit. The admin can set one, and a saved 4, 16 or 32 from the old defaults is cleared once (`loadRules`, `server/capacity.mjs`).
