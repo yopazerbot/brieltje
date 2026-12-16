@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { NAME_RE, RESERVED } from '../../server/auth.mjs';
-import { GUEST_WORDS, guestName } from './guestName.ts';
+import { GUEST_WORDS, guestName, ownName } from './guestName.ts';
 
 test('every ready-made guest name keeps to the server name rules, with the lowest and the highest number', () => {
   for (const word of GUEST_WORDS) {
@@ -26,4 +26,9 @@ test('guestName gives a word from the list and a number from 10 to 99', () => {
 test('the words are distinct and plain letters', () => {
   assert.equal(new Set(GUEST_WORDS).size, GUEST_WORDS.length);
   for (const w of GUEST_WORDS) assert.match(w, /^[A-Z][a-z]+$/);
+});
+
+test('a name of your own: not empty, nor the one the game gives to someone without one', () => {
+  for (const no of ['', '  ', 'Guest', 'Gast', 'gast', ' GUEST ']) assert.ok(!ownName(no), no);
+  for (const yes of ['Robin', 'Gaston', 'Guest2']) assert.ok(ownName(yes), yes);
 });

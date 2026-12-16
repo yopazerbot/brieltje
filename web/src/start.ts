@@ -33,6 +33,7 @@ import { AccountCard } from './ui/account';
 import { KeepRun } from './ui/keepRun';
 import { MenuLogout } from './ui/menuLogout';
 import { scrubFurniture } from './world/furnitureStore';
+import { ownName } from './ui/guestName';
 import { PadNav } from './ui/padNav';
 import { PadStart } from './ui/padStart';
 import { StartFlow, type ZombieStart } from './ui/startFlow';
@@ -229,6 +230,7 @@ function showAccountText(): void {
 }
 /** The session alone (the start screen's login, or the cookie found on arrival): playing together waits for step 2. */
 function setSession(account: Me | null, message: (() => string) | null = null, fromLogin = false): void {
+  const ended = !!session && !account;
   session = account;
   if (!account) me = null;
   if (!account) scrubFurniture(); // the session ended (logged out, here or elsewhere, another tab took over, expired)
@@ -242,7 +244,7 @@ function setSession(account: Me | null, message: (() => string) | null = null, f
   document.querySelectorAll('.acct-row').forEach((b) => b.classList.toggle('hidden', account?.role !== 'player'));
   if (account?.role !== 'guest') keepRun.clear();
   showAccountText();
-  flow?.sessionChanged(fromLogin);
+  flow?.sessionChanged(fromLogin, ended);
   for (const fn of sessionListeners) fn();
 }
 /** Play together as `account` (null: alone, and logged out): main.ts connects, or leaves the others. */
@@ -327,7 +329,7 @@ function join(name = ($('nick') as HTMLInputElement).value.trim(), field: HTMLEl
     return Promise.resolve(false);
   };
   if (joining) return joining;
-  if (!name || name === 'Guest') return refuse(() => t('err.nameFirst'), field);
+  if (!ownName(name)) return refuse(() => t(name ? 'err.nameOwn' : 'err.nameFirst'), field);
   // Playing together, with its chat, is for 13 and over: ticked once, remembered on this device.
   if (!ageOk()) return refuse(() => t('err.age'));
   const gen = accountGen;
@@ -515,8 +517,8 @@ if (logoutPending) {
 function nameMissing(): boolean {
   const nick = $('nick') as HTMLInputElement;
   const name = nick.value.trim();
-  if (me || session || (name && name !== 'Guest' && name !== 'Gast')) return false;
-  setAccount(null, () => t('err.nameFirst'));
+  if (me || session || ownName(name)) return false;
+  setAccount(null, () => t(name ? 'err.nameOwn' : 'err.nameFirst'));
   flow.show(1, false);
   flow.showCard('guest');
   nick.setAttribute('aria-invalid', 'true'); // outlined until typed in

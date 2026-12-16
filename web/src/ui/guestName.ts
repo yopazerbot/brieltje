@@ -14,6 +14,9 @@ export const GUEST_WORDS = [
   'Hooiberg', 'Kruiwagen', 'Bakfiets', 'Tractor', 'Wafel', 'Pannenkoek', 'Molenwiek', 'Zonnebloem',
 ] as const;
 
+/** Whether a guest typed a name of their own: not empty, nor the "Guest" or "Gast" the game calls someone without one. */
+export const ownName = (name: string): boolean => !/^(guest|gast)?$/i.test(name.trim());
+
 /** A word and a number from 10 to 99, "Kerkuil-27". `rand`: 0 <= x < 1, Math.random unless a test gives its own. */
 export function guestName(rand: () => number = Math.random): string {
   const word = GUEST_WORDS[Math.floor(rand() * GUEST_WORDS.length) % GUEST_WORDS.length];

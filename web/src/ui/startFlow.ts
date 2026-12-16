@@ -21,6 +21,7 @@
  */
 import { onLang, portalName, t } from '../i18n';
 import { api, errorText, type Me, type RoomEntry } from '../net/client';
+import { ownName } from './guestName';
 import type { ControlMode, PlayMode } from './menu';
 
 export type Step = 1 | 2 | 3;
@@ -354,10 +355,14 @@ export class StartFlow {
     this.draw();
   }
 
-  /** The session changed (logged in, out, or found on arrival): step 1 and step 2 follow. */
-  sessionChanged(fromLogin = false): void {
+  /**
+   * The session changed (logged in, out, or found on arrival): step 1 and step 2 follow. `ended`: there was one and it is
+   * gone, so back to who you are. Never for "no session" alone: the server's answer on arrival can come late, when a guest
+   * is already on step 2 or 3 (it threw them back to step 1 without a word).
+   */
+  sessionChanged(fromLogin = false, ended = false): void {
     const s = this.hooks.session();
-    if (!s && this.step > 1) this.show(1, false);
+    if (ended && this.step > 1) this.show(1, false);
     this.draw();
     if (s && fromLogin) this.show(2);
   }
@@ -375,8 +380,9 @@ export class StartFlow {
 
   /** The guest's name typed: on to step 2, or the field asks for it. */
   private asGuest(): void {
-    if (!this.nick.value.trim()) {
-      this.hooks.say(() => t('err.nameFirst'));
+    const name = this.nick.value.trim();
+    if (!ownName(name)) {
+      this.hooks.say(() => t(name ? 'err.nameOwn' : 'err.nameFirst'));
       this.nick.setAttribute('aria-invalid', 'true');
       this.nick.focus();
       return;
@@ -453,7 +459,7 @@ export class StartFlow {
     const l = this.last;
     const s = this.hooks.session();
     if (!l) return false;
-    const who: Who | null = s ? (s.role === 'guest' ? 'guest' : 'account') : this.nick.value.trim() ? 'guest' : null;
+    const who: Who | null = s ? (s.role === 'guest' ? 'guest' : 'account') : ownName(this.nick.value) ? 'guest' : null;
     // An account can do whatever its guest did (signed up since): the same choices under the account.
     if ((who !== l.who && !(who === 'account' && l.who === 'guest')) || (l.mp === 'multi' && !s && !this.hooks.ageOk())) return false;
     return !$(`choose-${this.againControl(l)}`).classList.contains('hidden');

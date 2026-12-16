@@ -1308,6 +1308,7 @@ const en = {
 
   // ---- Joining, logging in, the connection
   'err.nameFirst': 'Type your name first.',
+  'err.nameOwn': 'Pick a name of your own, not "Guest". You don\'t need an account.',
   'err.age': "Tick that you're 13 or older to play together.",
   'err.status': 'Error {n}',
   'err.timeout': 'The server took too long to answer. Try again.',
@@ -2916,6 +2917,7 @@ const nl = {
 
   // ---- Joining, logging in, the connection
   'err.nameFirst': 'Typ eerst je naam.',
+  'err.nameOwn': 'Kies een eigen naam, niet "Gast". Een account is niet nodig.',
   'err.age': 'Vink aan dat je 13 jaar of ouder bent om samen te spelen.',
   'err.status': 'Fout {n}',
   'err.timeout': 'De server antwoordde niet op tijd. Probeer het opnieuw.',
