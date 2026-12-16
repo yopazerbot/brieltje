@@ -145,9 +145,11 @@ def spoiler(k, x, y, z):
 
 
 def body_f(k):
+    low = k.get("lower", lower)  # the Teslas have a lower body of their own (tools/car_tesla.py)
+
     def f(x, y, z):
-        g = smin(lower(k, x, y, z), house(k, x, y, z), k["join"] * 3)
-        if k["name"] != "van":
+        g = smin(low(k, x, y, z), house(k, x, y, z), k["join"] * 3)
+        if k["name"] != "van" and low is lower:
             g = smin(g, spoiler(k, x, y, z), 0.03)
         return g
     return f

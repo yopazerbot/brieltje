@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { streetSpec } from '../../shared/streetCars.mjs';
 import { DOOR_OPEN, streetLamp, streetModel } from './streetCar';
@@ -29,8 +30,8 @@ import { skidMarks } from './skidMarks';
  * server's clock between the states it sends (net/track.ts), so it drives smoothly for them and for
  * the passenger.
  *
- * The models are built in Blender from the cars' published sizes and photos (tools/model_y.py,
- * tools/model_3.py), so they need no licence; both use the same material names, so each gets
+ * The models are built in Blender from the cars' published sizes (tools/tesla_cars.py),
+ * so they need no licence; both use the same material names, so each gets
  * the game's materials with its own paint. Their wheels are separate parts with their axle as
  * origin, so they roll and the front ones steer. Each model is fetched once: two cars of a kind
  * share its geometry.
@@ -189,7 +190,7 @@ function modelCopy(url: string): Promise<THREE.Group> {
   if (url === 'proc:truck') return truckModel(); // in the camp's models (world/truck.ts), a fresh copy each time
   if (url.startsWith('proc:street-')) return streetModel(url); // the traffic's own models (world/streetCar.ts)
   let scene = models.get(url);
-  if (!scene) models.set(url, (scene = new GLTFLoader().loadAsync(url).then((gltf) => gltf.scene)));
+  if (!scene) models.set(url, (scene = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(url).then((gltf) => gltf.scene)));
   return scene.then((s) => s.clone()); // the original keeps the model's material names (prepare reads them)
 }
 
@@ -198,6 +199,19 @@ function modelCopy(url: string): Promise<THREE.Group> {
 // The models carry the shade the car casts on itself as a colour per corner (tools/car_parts.py: bake_ao),
 // which the opaque materials multiply in (vertexColors).
 const shaded = { vertexColors: true } as const;
+/** The clear covers of the lamps: what lies behind shows, the sky mirrors in them, more so the flatter you look along them. */
+function lens(): THREE.MeshStandardMaterial {
+  const m = new THREE.MeshStandardMaterial({ color: '#121316', roughness: 0.03, transparent: true, opacity: 0.2, depthWrite: false, envMapIntensity: 1.5 });
+  m.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <opaque_fragment>',
+      `diffuseColor.a = mix( diffuseColor.a, 1.0, 0.04 + 0.9 * pow( 1.0 - saturate( dot( normal, normalize( vViewPosition ) ) ), 4.0 ) );
+      #include <opaque_fragment>`,
+    );
+  };
+  m.customProgramCacheKey = () => 'car-lens';
+  return m;
+}
 const MATERIALS: Record<string, THREE.Material> = {
   Glass: new THREE.MeshStandardMaterial({ color: '#07080a', roughness: 0.05, metalness: 0.3, transparent: true, opacity: 0.86, depthWrite: false, envMapIntensity: 1.6 }),
   GlassDark: new THREE.MeshStandardMaterial({ color: '#050607', roughness: 0.03, metalness: 0.3, transparent: true, opacity: 0.96, depthWrite: false, envMapIntensity: 1.6 }),
@@ -208,6 +222,7 @@ const MATERIALS: Record<string, THREE.Material> = {
   RimDark: new THREE.MeshStandardMaterial({ color: '#303237', roughness: 0.38, metalness: 0.5, ...shaded }),
   LightBar: new THREE.MeshStandardMaterial({ color: '#e4ecf5', roughness: 0.1, emissive: '#dfe9ff', emissiveIntensity: 2 }),
   LampGlass: new THREE.MeshStandardMaterial({ color: '#08090b', roughness: 0.05, metalness: 0.3 }),
+  Lens: lens(),
   Gap: new THREE.MeshStandardMaterial({ color: '#000000', roughness: 0.9 }),
   Chrome: new THREE.MeshStandardMaterial({ color: '#e6e7ea', roughness: 0.05, metalness: 1 }),
   Disc: new THREE.MeshStandardMaterial({ color: '#7a7c80', roughness: 0.45, metalness: 0.85, ...shaded }),
@@ -394,7 +409,7 @@ function prepare(scene: THREE.Group, own: Record<string, THREE.Material>, blurMa
       // Only the parts that make the shadow's outline cast one: the small ones flush with the body and
       // the wheels' insides (behind the tyre) would be 24 more draw calls a car in the shadow pass.
       o.castShadow = SHADOW_PARTS.has(name);
-      o.userData.material = name === 'Glass' || name === 'GlassDark' || name === 'LampGlass' || name === 'StreetGlass' ? 'black_glass' : 'steel'; // bullets spark off it
+      o.userData.material = name === 'Glass' || name === 'GlassDark' || name === 'LampGlass' || name === 'Lens' || name === 'StreetGlass' ? 'black_glass' : 'steel'; // bullets spark off it
       if (name === 'Glass' || name === 'GlassDark' || name === 'StreetGlass') o.renderOrder = 1; // after the cabin behind it
       o.userData.vehicle = true; // bullet holes stay on it when it drives off (see Decals)
     } else if (o instanceof THREE.LineSegments) {

@@ -37,7 +37,7 @@ def ungame(v):
 
 
 def curve(points):
-    """A smooth curve through (u, value) points without overshoot (a monotone cubic), as in model_y.py."""
+    """A smooth curve through (u, value) points without overshoot (a monotone cubic)."""
     xs = [p[0] for p in points]
     ys = [p[1] for p in points]
     n = len(points)
@@ -465,7 +465,7 @@ def ribbon(B, hits, width, mat, out=0.0025, closed=False):
 
 
 def panel(B, ray, a_vals, b_fn, mat, out=0.003, skirt=0.003):
-    """A raised panel on a surface (model_y.py's): ray(a, b) hits for each a and each b in b_fn(a), lifted by
+    """A raised panel on a surface : ray(a, b) hits for each a and each b in b_fn(a), lifted by
     `out`, with an edge that slopes down to the surface a little outside it (a bevel, not a wall)."""
     grid = [[ray(a, b) for b in b_fn(a)] for a in a_vals]
     V = [[(B.v(h[0] + h[1] * out), h) if h else None for h in row] for row in grid]

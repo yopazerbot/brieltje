@@ -1,5 +1,5 @@
 {
-  "_note": "Cars you can drive, each built in Blender from its published sizes (tools/model_y.py, tools/model_3.py): where it is parked (nose along -z turned by yaw), its size in metres, top speeds in m/s, its paint and how metallic it is. village: parked in the village (the bays by the church), in the game once the village has loaded. reach: how close to a car you get in.",
+  "_note": "Cars you can drive, each built in Blender from its published sizes (tools/tesla_cars.py): where it is parked (nose along -z turned by yaw), its size in metres, top speeds in m/s, its paint and how metallic it is. village: parked in the village (the bays by the church), in the game once the village has loaded. reach: how close to a car you get in.",
   "reach": 1.5,
   "cars": {
     "tesla": {

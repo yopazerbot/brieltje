@@ -116,7 +116,7 @@ class Car:
     def __init__(self, k, lod):
         self.k, self.lod = k, lod
         self.L = L = k["L"]
-        self.field = shapes.body(k, (0.014, 0.020, 0.034)[lod])
+        self.field = shapes.body(k, k.get("grid", (0.014, 0.020, 0.034))[lod])
         self.body = self.field.mesh(0, MAT["Paint"])
         self.parts = []
         self.side = {s: View((0, -1, 0), (0, 0, 1), (-s, 0, 0), (s * 1.35, L / 2, 0)) for s in (1, -1)}
@@ -176,7 +176,18 @@ class Car:
         c = F.set_material(F.prism(view, outline, t0, t1), MAT["Gap" if mat != "Gap" else "Seal"])
         F.boolean(h, c, "INTERSECT")
         F.remove(c)
-        return self.add(drop(h, mat), tris)
+        return self.outwards(self.add(drop(h, mat), tris))
+
+    def outwards(self, o):
+        """Every face of a sheet looking away from the body (some cuts turn a pane round: the game doesn't draw its back)."""
+        if o and o.data.polygons:
+            me = o.data
+            n = self.field.normal(np.array([p.center for p in me.polygons]))
+            for p, want in zip(me.polygons, n):
+                if np.dot(p.normal, want) < 0:
+                    p.flip()
+            me.update()
+        return o
 
     def slab(self, view, outline, over, under, mat, tris=120, t1=0.6, t0=0.0):
         """A strip with a thickness that follows the body, from `over` it to `under` it (m); its back left open."""
@@ -258,7 +269,7 @@ class Car:
         room = split(o, ("Interior", "Liner"))
         if room:
             thin(room, (1500, 500, 100)[lod])
-        thin(o, (42000, 5200, 620)[lod])
+        thin(o, k.get("tris", (42000, 5200, 620))[lod])
         if room:
             F.join([o, room], "body")
         names = [m.name for m in o.data.materials]
@@ -290,7 +301,7 @@ class Car:
         me.polygons.foreach_set("use_smooth", [True] * len(me.polygons))
         n = self.field.normal(np.array([p.co for p in me.vertices]))
         loops = []
-        narrow = {i for i, m in enumerate(me.materials) if m.name in ("Gap", "LampDark", "Seal")}
+        narrow = {i for i, m in enumerate(me.materials) if m.name in ("Gap", "LampDark", "Seal", *self.k.get("narrow", ()))}
         for p in me.polygons:
             vs = list(p.vertices)
             g = np.array(p.normal)

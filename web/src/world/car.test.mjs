@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { AIR_GAP, CarBody, groundPlane, PITCH_MAX, rideHeight, ROLL_MAX, skid, VY_MAX } from './carBody.ts';
 import * as grip from './carGrip.ts';
 import { KNOCK } from '../../shared/bikeKnock.mjs';
@@ -61,7 +62,7 @@ const brake = { ...throttle, throttle: 0, brake: 1 };
 for (const name of ['model-y', 'model-3']) {
   test(`${name}: all four wheels roll once, with both front wheels steering`, async () => {
     const bytes = readFileSync(new URL(`../../public/models/${name}.glb`, import.meta.url));
-    const { scene } = await new GLTFLoader().parseAsync(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength), '');
+    const { scene } = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).parseAsync(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength), '');
     const materials = {};
     scene.traverse(o => { if (o.isMesh) materials[o.material.name] = o.material; });
     const prepare = new Function('THREE', 'MATERIALS', 'SHADOW_PARTS', `${definition('blurDisc')}\n${definition('prepare')}\nreturn prepare;`)(THREE, materials, new Set());

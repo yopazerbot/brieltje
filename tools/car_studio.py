@@ -87,7 +87,7 @@ def previews(folder, objs, MAT, kinds):
                 for s in (-1, 1):
                     c = bpy.data.objects.new("w", w.data)
                     sc.collection.objects.link(c)
-                    c.scale = [k["wheel"] / 0.32] * 3
+                    c.scale = [k["wheel"] / k.get("wheel_made", 0.32)] * 3  # the everyday wheel is made at 0.32 m
                     c.location = (s * k["track"] / 2, L / 2 - u, k["wheel"])
                     c.rotation_euler = (0.4 * u, 0, 0 if s > 0 else math.pi)
                     on.append(c)
