@@ -77,6 +77,7 @@ export class RoadLife {
     const low = this.tiles.drawDistance < 700;
     this.traffic.reach = low ? 130 : 200;
     this.traffic.near = low ? 45 : 60;
+    this.traffic.close = low ? 0 : 16;
     this.traffic.shadows = !low;
     this.traffic.fine = !low;
     this.traffic.update(dt, eye, obstacles, cars, this.tiles.drawDistance);

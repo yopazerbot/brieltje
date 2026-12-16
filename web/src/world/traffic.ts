@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { sound } from '../sound';
 import { horizonReflection } from './car';
@@ -10,10 +11,11 @@ import { CAST_LAYER } from './tiles';
 /**
  * The traffic on the village's roads and the cars parked on the drives (tools/roads.py writes the
  * routes and the spots to web/src/data/roads.json; the cars are our own Blender models,
- * tools/traffic_cars.py: a hatchback, an estate and a van, each with a simpler copy for seeing it
- * from afar, and one wheel, 420 KB for all of them). Up close a car has clear-coated paint (on Medium
- * and up), dark glass that mirrors the sky with the seats just showing behind it, lamps, plates,
- * mirrors and five-spoke wheels; the shade it casts on itself is in its corners' colours.
+ * tools/traffic_cars.py: a hatchback, an estate and a van, each at three levels of detail). Within a
+ * few metres (Medium and up, not on phones: a file of its own, fetched once the rest is in) a car has
+ * every gap, slat and lamp unit; within `near` a fifth of those triangles; further a simple copy. It
+ * has clear-coated paint (Medium and up), glass that mirrors the sky with the cabin behind it, lamps
+ * behind clear lenses; the shade it casts on itself is in its corners' colours.
  *
  * The moving cars run on the server's shared clock, like the cats and the horses: each route has a
  * timetable (made here from its points and the highest speed at each: slower in bends, at junctions
@@ -63,19 +65,27 @@ const LOOK = 12; // points ahead (2.5 m apart) where it looks for someone in its
 const CATCH_UP = 0.25; // at most this much faster than its timetable while it is behind
 const NEAR_SOLID = 90; // m from the eye: within this a moving car is a block in the collision world
 const NEAR_SOUND = 70; // m: its engine and tyres are heard within this
+/** The parts drawn see-through, and how much of what is behind each hides (tools/car_build.py has the same) */
+const SEE_THROUGH: Record<string, number> = { Glass: 0.62, GlassDark: 0.9, Lens: 0.14, TailLens: 0.55 };
 const GLASS = 0.06; // the far model's glass: its share of the paint colour (it is in the paint mesh, so tinted dark)
 
-interface Model {
+/** A car's meshes but its wheels, at one level of detail. */
+interface Parts {
   paint: THREE.BufferGeometry;
-  /** The windows, drawn see-through over the cabin (near only) */
+  /** The windows and the lamps' lenses, drawn see-through over what is behind them */
   glass: THREE.BufferGeometry;
   rest: THREE.BufferGeometry;
   tail: THREE.BufferGeometry;
   /** The headlights (they glow at night) */
   lamp: THREE.BufferGeometry;
+}
+
+interface Model extends Parts {
+  /** Everything there is, for within a few metres, once it is in (fetchClose) */
+  close: Parts | null;
   /** Where its headlights and tail lights are (world/carLights.ts) */
   spots: LampSpots;
-  /** Seen from afar: a fifth of the triangles, the glass in the paint, the lamps and plain wheels in the rest */
+  /** Seen from afar: a tenth of the triangles, the glass in the paint, the lamps and plain wheels in the rest */
   far: { paint: THREE.BufferGeometry; rest: THREE.BufferGeometry };
   axles: [number, number];
   track: number;
@@ -120,8 +130,8 @@ interface Mover {
   brake: boolean;
   /** Its slot for its lights at night (world/carLights.ts) */
   slot: number;
-  /** Drawn with the simple model (far from the eye) */
-  far: boolean;
+  /** Its level of detail: 0 everything, 1 near, 2 the simple model */
+  level: number;
   leg: number;
   s: number;
   v: number;
@@ -206,22 +216,32 @@ function speedAt(leg: Leg, s: number): number {
 
 /**
  * The geometry of one material's part of a model, each vertex in `color` (linear) times the shade baked into
- * the model's corners, and with the part's roughness and metalness (`finish`, see finished).
+ * the model's corners, and with the part's roughness and metalness (`finish`, see finished). `alpha`: how much of
+ * what is behind it it hides (the glass; the other materials don't read it).
  */
-function coloured(g: THREE.BufferGeometry, color: THREE.Color, finish: [number, number]): THREE.BufferGeometry {
-  const out = g.index ? g.toNonIndexed() : g.clone();
-  const shade = out.attributes.color;
-  for (const name of Object.keys(out.attributes)) if (name !== 'position' && name !== 'normal') out.deleteAttribute(name);
-  const n = out.attributes.position.count;
-  const c = new Float32Array(n * 3);
-  const f = new Float32Array(n * 2);
+function coloured(g: THREE.BufferGeometry, matrix: THREE.Matrix4, color: THREE.Color, alpha: number, finish: [number, number]): THREE.BufferGeometry {
+  const { position, normal, color: shade } = g.attributes; // packed in the file (meshopt): read value by value
+  const n = position.count;
+  const p = new Float32Array(n * 3);
+  const d = new Int8Array(n * 4);
+  const c = new Uint16Array(n * 4);
+  const f = new Uint8Array(n * 4);
+  const v = new THREE.Vector3();
+  const turn = new THREE.Matrix3().getNormalMatrix(matrix);
   for (let i = 0; i < n; i++) {
+    v.fromBufferAttribute(position, i).applyMatrix4(matrix).toArray(p, i * 3);
+    v.fromBufferAttribute(normal, i).applyMatrix3(turn).normalize().multiplyScalar(127);
+    d.set([Math.round(v.x), Math.round(v.y), Math.round(v.z)], i * 4);
     const s = shade ? shade.getX(i) : 1;
-    c.set([color.r * s, color.g * s, color.b * s], i * 3);
-    f.set(finish, i * 2);
+    c.set([color.r * s * 65535, color.g * s * 65535, color.b * s * 65535, alpha * 65535], i * 4);
+    f.set([finish[0] * 255, finish[1] * 255], i * 4);
   }
-  out.setAttribute('color', new THREE.BufferAttribute(c, 3));
-  out.setAttribute('finish', new THREE.BufferAttribute(f, 2));
+  const out = new THREE.BufferGeometry();
+  out.setAttribute('position', new THREE.BufferAttribute(p, 3));
+  out.setAttribute('normal', new THREE.BufferAttribute(d, 4, true));
+  out.setAttribute('color', new THREE.BufferAttribute(c, 4, true));
+  out.setAttribute('finish', new THREE.BufferAttribute(f, 4, true));
+  out.setIndex([...(g.index ? (g.index.array as Iterable<number>) : Array.from({ length: n }, (_, i) => i))]);
   return out;
 }
 
@@ -234,8 +254,8 @@ const merge = (list: THREE.BufferGeometry[]) => (list.length ? mergeGeometries(l
 function finished<T extends THREE.MeshStandardMaterial>(m: T): T {
   m.onBeforeCompile = (shader) => {
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec2 finish;\nvarying vec2 vFinish;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvFinish = finish;');
+      .replace('#include <common>', '#include <common>\nattribute vec4 finish;\nvarying vec2 vFinish;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvFinish = finish.xy;');
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', '#include <common>\nvarying vec2 vFinish;')
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = vFinish.x;')
@@ -256,6 +276,27 @@ function coatedPaint(color: THREE.ColorRepresentation = '#ffffff'): THREE.MeshPh
 function plainPaint(color: THREE.ColorRepresentation = '#ffffff'): THREE.MeshStandardMaterial {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, color, roughness: 0.25, metalness: 0.3, envMapIntensity: 1.3 });
   horizonReflection(m);
+  return m;
+}
+
+/**
+ * The windows and the lenses: each part's own colour and alpha in its corners. Real glass mirrors more the flatter you
+ * look along it, whatever its tint (Fresnel), so there it also hides more of what is behind it.
+ */
+function glassPaint(): THREE.MeshStandardMaterial {
+  const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.04, metalness: 0, transparent: true, depthWrite: false, envMapIntensity: 1.5 });
+  horizonReflection(m);
+  const before = m.onBeforeCompile;
+  m.onBeforeCompile = (shader, renderer) => {
+    before.call(m, shader, renderer);
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <opaque_fragment>',
+      `float gpFacing = saturate( dot( normal, normalize( vViewPosition ) ) );
+      diffuseColor.a = mix( diffuseColor.a, 1.0, 0.04 + 0.9 * pow( 1.0 - gpFacing, 4.0 ) );
+      #include <opaque_fragment>`,
+    );
+  };
+  m.customProgramCacheKey = () => 'traffic-glass';
   return m;
 }
 
@@ -321,11 +362,13 @@ export class Traffic {
   private offset = Date.now() / 1000 - performance.now() / 1000; // shared clock minus local, in seconds
   private models = new Map<Kind, Model>();
   private wheelGeo = new THREE.BufferGeometry();
+  private wheelClose: THREE.BufferGeometry | null = null;
+  private fetching = false;
   private rest = finished(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, metalness: 0.1 }));
   /** The moving cars' headlights: as the rest by day, glowing at night */
   private lampMat = finished(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, metalness: 0.1, emissive: '#ffdcaa', emissiveIntensity: 0 }));
   /** Tinted glass you can just see the cabin through, mirroring the sky (as the Teslas', world/car.ts) */
-  private glassMat = new THREE.MeshStandardMaterial({ color: '#07080a', roughness: 0.05, metalness: 0.3, transparent: true, opacity: 0.86, depthWrite: false, envMapIntensity: 1.6 });
+  private glassMat = glassPaint();
   /** The parked cars' paint: near in full (clear-coated or plain by the preset), far always plain */
   private parkedPaint: [THREE.MeshPhysicalMaterial, THREE.MeshStandardMaterial] = [coatedPaint(), plainPaint()];
   /** Clear-coated paint (Medium and up, not on phones): roadLife sets it each frame */
@@ -335,12 +378,13 @@ export class Traffic {
   private plane = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
   private movers: Mover[] = [];
   private parked: { kind: number; matrix: THREE.Matrix4; color: THREE.Color; x: number; z: number; wheels: THREE.Matrix4[]; patch: THREE.Matrix4 }[] = [];
-  /** Per model, near and far (kind * 2 + far); the glass only near */
+  /** Per model, close by, near and far (kind * 3 + level); the glass not far */
   private parkedMeshes: { paint: THREE.InstancedMesh; rest: THREE.InstancedMesh; glass: THREE.InstancedMesh | null }[] = [];
   /** Per model, the parked cars' shadow: the simple model, only in the sun's map (not on Low and phones) */
   private parkedCasters: THREE.InstancedMesh[] = [];
   private casterMat = new THREE.MeshBasicMaterial();
-  private parkedWheels: THREE.InstancedMesh | null = null;
+  /** The wheels close by and near (far ones are in the simple model) */
+  private parkedWheels: THREE.InstancedMesh[] = [];
   private parkedShadows: THREE.InstancedMesh | null = null;
   private wait = 0;
   private last = 0; // the shared clock at the last update
@@ -351,11 +395,12 @@ export class Traffic {
   reach = 200;
   /** m: closer than this a car is drawn in full, with its wheels; further, the simple model */
   near = 60;
+  /** m: closer than this with everything there is (0 on Low and phones, which never fetch it) */
+  close = 0;
   /** Contact shadows under the cars (not on Low and phones) */
   shadows = true;
 
   constructor(private world: World, private groundAt: (x: number, z: number) => number, private roadAt: (x: number, z: number) => number) {
-    horizonReflection(this.glassMat);
   }
 
   /** Line up with the server's clock (ms since 1970), so all players see the cars in the same place. */
@@ -367,41 +412,76 @@ export class Traffic {
     return performance.now() / 1000 + this.offset;
   }
 
-  /** The models and the routes (fetched now), the parked cars and their blocks. */
-  async load(data: RoadsData): Promise<void> {
-    const gltf = await new GLTFLoader().loadAsync('/models/traffic.glb');
-    /** A node's parts by material, in vertex colours (the paint white, to be tinted) with their finish. */
-    const partsOf = (name: string) => {
+  /** A file of models: a node's parts by material, in vertex colours (the paint white, to be tinted) with their finish. */
+  private async read(url: string) {
+    const gltf = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(url);
+    return (name: string) => {
       const parts: Record<string, THREE.BufferGeometry[]> = {};
       const node = gltf.scene.getObjectByName(name);
-      node?.updateMatrixWorld(true);
+      node?.updateWorldMatrix(true, true);
       node?.traverse((o) => {
         const mesh = o as THREE.Mesh;
         if (!mesh.isMesh) return;
         const mat = mesh.material as THREE.MeshStandardMaterial;
-        const g = mesh.geometry.clone().applyMatrix4(mesh.matrixWorld);
-        const color = mat.name === 'Paint' ? new THREE.Color(1, 1, 1) : mat.name === 'Glass' ? new THREE.Color(GLASS, GLASS, GLASS * 1.15) : mat.color.clone();
-        (parts[mat.name] ??= []).push(coloured(g, color, [mat.roughness, mat.metalness]));
+        const wheel = name.startsWith('wheel');
+        const close = name.endsWith('_close');
+        const far = name.endsWith('_far') && mat.name in SEE_THROUGH; // in with the paint
+        // The gaps between the panels in the paint, in a dark shade of its own colour: black ones break into dots.
+        const color = mat.name === 'Gap' && !wheel ? new THREE.Color().setScalar(close ? 0.06 : 0.45) : mat.name === 'Paint' ? new THREE.Color(1, 1, 1) : far ? new THREE.Color(GLASS, GLASS, GLASS * 1.15) : mat.color;
+        (parts[mat.name] ??= []).push(coloured(mesh.geometry, mesh.matrixWorld, color, far ? 1 : SEE_THROUGH[mat.name] ?? 1, [mat.roughness, mat.metalness]));
       });
       const pick = (...names: string[]) => merge(names.flatMap((n) => parts[n] ?? []));
       /** Every part but these */
       const others = (...names: string[]) => pick(...Object.keys(parts).filter((n) => !names.includes(n)));
-      return { node, pick, others };
+      const seeThrough = Object.keys(SEE_THROUGH);
+      const all = (): Parts => ({ paint: pick('Paint', 'Gap'), glass: pick(...seeThrough), rest: others('Paint', 'Gap', 'Tail', 'Lamp', ...seeThrough), tail: pick('Tail'), lamp: pick('Lamp') });
+      return { node, pick, others, all };
     };
+  }
+
+  /** The full models, once, for the cars close by: after the rest is in, and only where they are drawn. */
+  private async fetchClose(): Promise<void> {
+    if (this.fetching || !this.parkedMeshes.length) return;
+    this.fetching = true;
+    try {
+      const partsOf = await this.read('/models/traffic_close.glb');
+      const wheel = partsOf('wheel_close').others();
+      for (const [k, kind] of KINDS.entries()) {
+        const parts = partsOf(`${kind}_close`).all();
+        this.models.get(kind)!.close = parts;
+        const { paint, rest, glass } = this.parkedMeshes[k * 3];
+        paint.geometry = parts.paint;
+        rest.geometry = merge([parts.rest, parts.tail, parts.lamp]);
+        glass!.geometry = parts.glass;
+      }
+      this.parkedWheels[0].geometry = wheel;
+      this.wheelClose = wheel;
+      this.wait = 0;
+    } catch {
+      // Without them the cars close by stay the near ones.
+    }
+  }
+
+  /** How a car this far off is drawn: 0 everything, 1 near, 2 the simple model. */
+  private levelAt(d: number): number {
+    return d < this.close && this.wheelClose ? 0 : d < this.near ? 1 : 2;
+  }
+
+  /** The models and the routes (fetched now), the parked cars and their blocks. */
+  async load(data: RoadsData): Promise<void> {
+    const partsOf = await this.read('/models/traffic.glb');
     this.wheelGeo = partsOf('wheel').others();
     for (const kind of KINDS) {
-      const { node, pick, others } = partsOf(kind);
+      const { node, all } = partsOf(kind);
       const far = partsOf(kind + '_far');
+      const parts = all();
       if (!node) continue;
       const u = node.userData as { axles: number[]; track: number; wheel: number; length: number; width: number; height: number };
       this.models.set(kind, {
-        paint: pick('Paint'),
-        glass: pick('Glass'),
-        rest: others('Paint', 'Glass', 'Tail', 'Lamp'),
-        tail: pick('Tail'),
-        lamp: pick('Lamp'),
-        spots: spotsFrom(pointsOf(pick('Lamp')), pointsOf(pick('Tail')), boxSpots(u.length, u.width)),
-        far: { paint: far.pick('Paint', 'Glass'), rest: far.others('Paint', 'Glass') },
+        ...parts,
+        close: null,
+        spots: spotsFrom(pointsOf(parts.lamp), pointsOf(parts.tail), boxSpots(u.length, u.width)),
+        far: { paint: far.pick('Paint', ...Object.keys(SEE_THROUGH)), rest: far.others('Paint', ...Object.keys(SEE_THROUGH)) },
         axles: [-u.axles[0], -u.axles[1]], // the nose is at +y in Blender, -z here
         track: u.track,
         wheel: u.wheel,
@@ -471,7 +551,7 @@ export class Traffic {
         group.visible = false;
         this.group.add(group);
         this.movers.push({
-          route, phase, model, group, body, wheels, front, tail, paints, parts: meshes, far: false, leg: -1, s: 0, v: 0, spin: 0, hidden: true, gap: Infinity, blocker: null, id: this.movers.length, waited: 0, honkAt: 3, quiet: false,
+          route, phase, model, group, body, wheels, front, tail, paints, parts: meshes, level: 1, leg: -1, s: 0, v: 0, spin: 0, hidden: true, gap: Infinity, blocker: null, id: this.movers.length, waited: 0, honkAt: 3, quiet: false,
           key: `traffic-${this.movers.length}`, solid: false, x: 0, z: 0, yaw: 0, audio: null, brake: false, slot: carLights.reserve(),
         });
       }
@@ -507,7 +587,8 @@ export class Traffic {
     const count = (k: number) => Math.max(1, this.parked.filter((p) => p.kind === k).length);
     this.parkedMeshes = KINDS.flatMap((kind, k) => {
       const model = this.models.get(kind)!;
-      return [model, model.far].map((g) => {
+      // Close by the near one's shapes until the full ones are in (fetchClose).
+      return [model, model, model.far].map((g) => {
         const near = g === model;
         const paint = new THREE.InstancedMesh(g.paint, this.parkedPaint[near && this.fine ? 0 : 1], count(k));
         paint.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(count(k) * 3), 3);
@@ -526,7 +607,8 @@ export class Traffic {
     this.casterMat.visible = this.fine;
     this.parkedCasters = KINDS.map((kind, k) => {
       const far = this.models.get(kind)!.far;
-      const shape = new THREE.BufferGeometry().setAttribute('position', merge([far.paint, far.rest]).getAttribute('position'));
+      const whole = merge([far.paint, far.rest]);
+      const shape = new THREE.BufferGeometry().setAttribute('position', whole.getAttribute('position')).setIndex(whole.index);
       const mesh = new THREE.InstancedMesh(shape, this.casterMat, count(k));
       mesh.count = 0;
       mesh.castShadow = true;
@@ -535,13 +617,15 @@ export class Traffic {
       this.group.add(mesh);
       return mesh;
     });
-    this.parkedWheels = new THREE.InstancedMesh(this.wheelGeo, this.rest, this.parked.length * 4 || 1);
-    this.parkedWheels.userData.ignoreRay = true;
-    this.parkedWheels.receiveShadow = true;
+    this.parkedWheels = [0, 1].map(() => new THREE.InstancedMesh(this.wheelGeo, this.rest, this.parked.length * 4 || 1));
+    for (const mesh of this.parkedWheels) {
+      mesh.userData.ignoreRay = true;
+      mesh.receiveShadow = true;
+    }
     this.parkedShadows = new THREE.InstancedMesh(this.plane, this.shadow, this.parked.length || 1);
     this.parkedShadows.userData.ignoreRay = true;
     this.parkedShadows.renderOrder = 2;
-    for (const mesh of [this.parkedWheels, this.parkedShadows]) {
+    for (const mesh of [...this.parkedWheels, this.parkedShadows]) {
       mesh.count = 0;
       this.group.add(mesh);
     }
@@ -553,13 +637,13 @@ export class Traffic {
   private refreshParked(eye: THREE.Vector3): void {
     const counts = this.parkedMeshes.map(() => 0);
     const casts = this.parkedCasters.map(() => 0);
-    let wheels = 0;
+    const wheels = [0, 0];
     let shadows = 0;
     for (const p of this.parked) {
       const d2 = (p.x - eye.x) ** 2 + (p.z - eye.z) ** 2;
       if (d2 > this.reach ** 2) continue;
-      const near = d2 < this.near ** 2;
-      const k = p.kind * 2 + (near ? 0 : 1);
+      const level = this.levelAt(Math.sqrt(d2));
+      const k = p.kind * 3 + level;
       const { paint, rest, glass } = this.parkedMeshes[k];
       const i = counts[k]++;
       paint.setMatrixAt(i, p.matrix);
@@ -567,7 +651,7 @@ export class Traffic {
       rest.setMatrixAt(i, p.matrix);
       glass?.setMatrixAt(i, p.matrix);
       this.parkedCasters[p.kind].setMatrixAt(casts[p.kind]++, p.matrix);
-      if (near) for (const w of p.wheels) this.parkedWheels!.setMatrixAt(wheels++, w);
+      if (level < 2) for (const w of p.wheels) this.parkedWheels[level].setMatrixAt(wheels[level]++, w);
       if (this.shadows) this.parkedShadows!.setMatrixAt(shadows++, p.patch);
     }
     // An empty one is hidden: no draw call for it.
@@ -584,7 +668,7 @@ export class Traffic {
       if (paint.instanceColor) paint.instanceColor.needsUpdate = true;
     });
     this.parkedCasters.forEach((mesh, k) => show(mesh, casts[k]));
-    show(this.parkedWheels!, wheels);
+    this.parkedWheels.forEach((mesh, level) => show(mesh, wheels[level]));
     show(this.parkedShadows!, shadows);
   }
 
@@ -615,9 +699,12 @@ export class Traffic {
       // The graphics preset changed: clear-coated paint on Medium and up, plain on Low and phones.
       this.dressed = this.fine;
       this.casterMat.visible = this.fine; // the parked cars' shadow: Medium and up, as the posts' (world/surroundings.ts)
-      for (let k = 0; k < this.parkedMeshes.length; k += 2) this.parkedMeshes[k].paint.material = this.parkedPaint[this.fine ? 0 : 1];
-      for (const c of this.movers) c.parts[0].material = c.paints[this.fine && !c.far ? 0 : 1];
+      this.parkedMeshes.forEach(({ paint }, k) => {
+        if (k % 3 < 2) paint.material = this.parkedPaint[this.fine ? 0 : 1];
+      });
+      for (const c of this.movers) c.parts[0].material = c.paints[this.fine && c.level < 2 ? 0 : 1];
     }
+    if (this.close > 0) void this.fetchClose();
     this.wait -= dt;
     if (this.parked.length && (this.wait <= 0 || eye.distanceToSquared(this.lastEye) > 400)) {
       this.wait = 0.4;
@@ -742,16 +829,22 @@ export class Traffic {
     const yr = this.roadAt(x - (fx * wb) / 2, z - (fz * wb) / 2);
     const y = (yf + yr) / 2;
     if (c.group.visible) {
-      const far = dist > this.near + 10;
-      if (far !== c.far) {
-        c.far = far;
-        c.parts[0].geometry = far ? c.model.far.paint : c.model.paint;
+      const level = this.levelAt(dist - (dist > this.near ? 10 : 0));
+      if (level !== c.level) {
+        c.level = level;
+        const far = level === 2;
+        const g = level === 0 ? c.model.close! : c.model;
+        c.parts[0].geometry = far ? c.model.far.paint : g.paint;
         c.parts[0].material = c.paints[far || !this.fine ? 1 : 0];
-        c.parts[1].geometry = far ? c.model.far.rest : c.model.rest;
-        c.parts[2].visible = !far;
-        c.parts[3].visible = !far; // the simple model has its headlights in the rest
-        c.parts[4].visible = !far; // and its glass in the paint
-        for (const w of c.wheels) w.visible = !far; // and plain wheels of its own
+        c.parts[1].geometry = far ? c.model.far.rest : g.rest;
+        c.parts[2].geometry = g.tail;
+        c.parts[3].geometry = g.lamp;
+        c.parts[4].geometry = g.glass;
+        for (const m of c.parts.slice(2)) m.visible = !far; // the simple model has its lamps in the rest and its glass in the paint
+        for (const w of c.wheels) {
+          w.visible = !far; // and plain wheels of its own
+          (w.children[0] as THREE.Mesh).geometry = level === 0 ? this.wheelClose! : this.wheelGeo;
+        }
       }
       c.group.position.set(x, y, z);
       c.group.rotation.y = c.yaw;

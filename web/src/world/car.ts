@@ -249,15 +249,53 @@ const cars = new Set<Car>();
 let fineDetail = true;
 
 /**
+ * The line of roofs, hedges and trees a car's body mirrors: how much of it stands in the way looking along `dir` from
+ * `at`, m from the car's middle plus a share of where it drives (0 open sky, 1 covered). Made up, not the real street:
+ * 28 plots round the car, each a gable, a tree or a hedge, taken to stand some 18 m off, so they shift with the place
+ * on the body. Where they would be finer than a few pixels they melt into one even edge. It is what makes paint read as lacquer: the
+ * sky's light broken by a dark, ragged edge (the light cards and baked street cubes racing games use do the same).
+ */
+const SKYLINE = /* glsl */ `
+varying vec2 vOnCar;
+float skylineHash( float n ) { return fract( sin( mod( n, 28.0 ) * 127.1 + 11.7 ) * 4375.85 ); }
+float skyline( vec3 dir, vec2 at, float soft ) {
+	vec2 d = normalize( dir.xz + vec2( 1e-5, 0.0 ) );
+	float turn = atan( d.y, d.x ) / 6.2831853 * 28.0 + dot( at, vec2( - d.y, d.x ) ) * 28.0 / ( 6.2831853 * 18.0 );
+	float plot = floor( turn );
+	float x = abs( fract( turn ) - 0.5 ) * 2.0;
+	float kind = skylineHash( plot );
+	float size = skylineHash( plot + 9.0 );
+	float gable = ( 0.17 + 0.07 * size + 0.14 * ( 1.0 - x ) ) * ( 1.0 - smoothstep( 0.80, 0.90, x ) );
+	float tree = ( 0.20 + 0.22 * size ) * sqrt( max( 0.0, 1.0 - x * x ) ) + 0.012 * sin( turn * 61.0 );
+	float top = max( 0.07 + 0.02 * sin( turn * 9.0 ), kind < 0.5 ? gable : kind < 0.8 ? tree : 0.0 );
+	float fine = length( fwidth( d ) ) * 28.0 / 6.2831853;
+	top = mix( top, 0.19, smoothstep( 0.1, 0.5, fine ) );
+	soft += 0.06 * smoothstep( 0.1, 0.5, fine );
+	float up = dir.y / max( length( dir.xz ), 1e-3 );
+	return 1.0 - smoothstep( top - soft, top + soft, up );
+}
+`;
+
+/**
  * The paint mirrors the ground below the horizon darker than the sky above it, with the horizon's haze a bright
  * band between: the sky's light map (world/environment.ts) is bright all round, so without this a car's side
  * mirrored one even grey and looked matt. The band is as soft as the layer is rough. A few sums per pixel.
  */
 export function horizonReflection(m: THREE.MeshStandardMaterial): void {
   m.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vOnCar;').replace(
+      '#include <project_vertex>',
+      `#include <project_vertex>
+      mat4 carPlace = modelMatrix;
+      #ifdef USE_INSTANCING
+        carPlace = modelMatrix * instanceMatrix;
+      #endif
+      // Back and forth over 36 m, so the line slides as it drives and never jumps.
+      vOnCar = ( mat3( carPlace ) * transformed ).xz + abs( mod( carPlace[ 3 ].xz, 72.0 ) - 36.0 ) - 18.0;`,
+    );
     shader.fragmentShader = shader.fragmentShader.replace(
       '#include <envmap_physical_pars_fragment>',
-      THREE.ShaderChunk.envmap_physical_pars_fragment.replace(
+      SKYLINE + THREE.ShaderChunk.envmap_physical_pars_fragment.replace(
         /vec4 envMapColor = textureCubeUV\( envMap, envMapRotation \* reflectVec, roughness \);\s*return envMapColor\.rgb \* envMapIntensity;/,
         `vec4 envMapColor = textureCubeUV( envMap, envMapRotation * reflectVec, roughness );
 			// Above the horizon the sky, lifted a little so the band at the horizon is the bright haze over it;
@@ -268,6 +306,9 @@ export function horizonReflection(m: THREE.MeshStandardMaterial): void {
 			float above = smoothstep( - soft, soft, reflectVec.y );
 			vec3 seen = mix( envMapColor.rgb * 0.3, mix( sky, envMapColor.rgb, smoothstep( 0.15, 0.4, reflectVec.y ) ), above );
 			seen *= 1.0 + 1.4 * exp( - pow( reflectVec.y / ( 0.04 + soft ), 2.0 ) ) * above;
+			// What stands round the car, dark against that sky, sliding over the body as either moves.
+			float stands = skyline( reflectVec, vOnCar, 0.012 + 0.5 * roughness );
+			seen = mix( seen, sky * vec3( 0.30, 0.27, 0.23 ), stands * above * 0.85 );
 			return seen * envMapIntensity;`,
       ),
     );
