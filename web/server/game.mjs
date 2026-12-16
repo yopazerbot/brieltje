@@ -65,6 +65,7 @@ import { HorseRide } from './horseRide.mjs';
 import { CarSmash } from './carSmash.mjs';
 import { shielded } from './carHits.mjs';
 import { CarBail } from './carBail.mjs';
+import { CarPush } from './carPush.mjs';
 import { HeliCrash } from './heliCrash.mjs';
 import { smashPieces } from '../shared/smash.mjs';
 import { Football } from './football.mjs';
@@ -493,6 +494,11 @@ export class Game {
   /** Jumping out of a moving car: the tumble and the car rolling on (server/carBail.mjs), made on first use. */
   get carBail() {
     return (this._carBail ??= new CarBail(this, { solids: SOLIDS, map: BOUNDS.map, carSpec, mono, ground: (x, z) => HOUSE.ground + TERRAIN.height(x, z) }));
+  }
+
+  /** Cars that push each other (server/carPush.mjs), made on first use. */
+  get carPush() {
+    return (this._carPush ??= new CarPush(this, this.bikeHits.env)); // the same world as a knocked bike's
   }
 
   /** The village's everyday cars, taken (server/streetCars.mjs), made on first use. */
@@ -1559,6 +1565,8 @@ export class Game {
       if (car.dm && car.dm.every((v, i) => v === m.dm[i])) return;
       car.dm = m.dm.slice();
       this.broadcastThing({ t: 'car', car }, 'car', car);
+    } else if (m.t === 'ram') {
+      this.carPush.ram(name, player, m, now); // the driver's car ran into another (server/carPush.mjs checks it all)
     } else if (m.t === 'smash') {
       this.carSmash.smash(name, player, m, now); // a hedge, a fence or a young tree the driver's car broke (server/carSmash.mjs checks it all)
     } else if (m.t === 'tesla') {
@@ -3377,6 +3385,7 @@ export class Game {
     safely('tick.smash', () => this.carSmash.tick(now)); // broken hedges, fences and young trees mend (server/carSmash.mjs)
     safely('tick.damage', () => this.vehicleDamage.tick(now)); // a burning vehicle burns down, a wreck goes and comes back (server/vehicleDamage.mjs)
     safely('tick.carBail', () => this._carBail?.tick(now)); // a car whose driver jumped out rolls on (server/carBail.mjs)
+    safely('tick.carPush', () => this._carPush?.tick(now)); // pushed cars slide on until they rest (server/carPush.mjs)
     safely('tick.street', () => this._streetCars?.tick(now)); // the village's cars left alone go back (server/streetCars.mjs)
     safely('tick.heliCrash', () => this.heliCrash.tick(now)); // a helicopter left without a pilot high up comes down (server/heliCrash.mjs)
     safely('tick.helis', () => this.helis.tick(now)); // a game or the rule off empties the helicopters; one left without a pilot goes home (server/helis.mjs)

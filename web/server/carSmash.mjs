@@ -209,24 +209,36 @@ export class CarSmash {
       const box = this.box(other);
       if (!box || Math.hypot(box.x - me.x, box.z - me.z) > me.halfL + box.halfL + PARK.gap + 0.5 || !overlap(me, box, PARK.gap)) continue;
       speed ??= this.speedOf(car, now);
-      // How fast it came at the parked car: its speed towards the other's middle (sliding past it dents little).
+      // How fast it came at the parked car: its speed towards the other's middle (sliding past it dents little), less
+      // what that one slides away at already (server/carPush.mjs: pushed along, it is not hit anew).
       const tx = box.x - me.x, tz = box.z - me.z, tl = Math.hypot(tx, tz) || 1;
-      const v = speed.v * Math.max(0, (speed.dx * tx + speed.dz * tz) / tl);
-      let d = Math.min(1, Math.max(0, (v - HIT_FROM) / (HIT_FULL - HIT_FROM)));
-      const last = this.hits.get(other.id);
-      if (last && now - last.at < PARK.again && now >= last.at) {
-        if (d <= last.d) continue;
-        [d, last.d] = [d - last.d, d];
-      } else this.hits.set(other.id, { at: now, d });
-      if (!(d > 0.002)) continue;
-      if (d >= HEAT.ramDent) this.game.police?.crime(car.driver, this.game.players.get(car.driver), 'ram', 1, now); // a hard knock: heat (server/police.mjs)
-      // Where it was struck: the point of its box nearest the hitting car's middle, on its own model (x right, z back).
-      const fx = -Math.sin(box.yaw), fz = -Math.cos(box.yaw);
-      const dx = me.x - box.x, dz = me.z - box.z;
-      const mx = Math.max(-box.halfW, Math.min(box.halfW, -dx * fz + dz * fx));
-      const mz = Math.max(-box.halfL, Math.min(box.halfL, -(dx * fx + dz * fz)));
-      if (this.dent(other, mx, mz, d)) this.game.broadcastThing({ t: 'car', car: other }, 'car', other);
+      const [ox, oz] = this.game._carPush?.speedOf(other.id) ?? [0, 0];
+      const v = Math.max(0, ((speed.dx * speed.v - ox) * tx + (speed.dz * speed.v - oz) * tz) / tl);
+      this.struck(other, me.x, me.z, v, car.driver, now);
     }
+  }
+
+  /**
+   * `other` (nobody drives it) was struck at `v` m/s by what is at (x, z): dented at the point of its box nearest that,
+   * once for all the knocks of one crash. `name`: the driver who did it (heat for a hard knock), or null.
+   */
+  struck(other, x, z, v, name, now) {
+    const box = this.box(other);
+    if (!box) return;
+    let d = Math.min(1, Math.max(0, (v - HIT_FROM) / (HIT_FULL - HIT_FROM)));
+    const last = this.hits.get(other.id);
+    if (last && now - last.at < PARK.again && now >= last.at) {
+      if (d <= last.d) return;
+      [d, last.d] = [d - last.d, d];
+    } else this.hits.set(other.id, { at: now, d });
+    if (!(d > 0.002)) return;
+    if (name && d >= HEAT.ramDent) this.game.police?.crime(name, this.game.players.get(name), 'ram', 1, now); // a hard knock: heat (server/police.mjs)
+    // Where it was struck: the point of its box nearest (x, z), on its own model (x right, z back).
+    const fx = -Math.sin(box.yaw), fz = -Math.cos(box.yaw);
+    const dx = x - box.x, dz = z - box.z;
+    const mx = Math.max(-box.halfW, Math.min(box.halfW, -dx * fz + dz * fx));
+    const mz = Math.max(-box.halfL, Math.min(box.halfL, -(dx * fx + dz * fz)));
+    if (this.dent(other, mx, mz, d)) this.game.broadcastThing({ t: 'car', car: other }, 'car', other);
   }
 
   /** Dent `car` by `d` (0 to 1) at (x, z) on its model; true when its look changed. */

@@ -33,6 +33,9 @@ export const STREET = {
   /** Left empty this long it goes back unless somebody stands right by it (m) */
   late: 240_000,
   by: 8,
+  /** Left where the traffic drives: back after this long (ms) with nobody within `laneClear` m, after twice that unless somebody is right by it */
+  lane: 45_000,
+  laneClear: 25,
 };
 
 /** A parked car (n of roads.json's list) or one of the traffic (n counted through its routes): its id as a car of the game. */
@@ -51,10 +54,14 @@ export function streetSpec(kind) {
   return { ...k, model: `proc:street-${m[1]}`, paint: `#${m[2]}`, metal: 0.5, reverseSpeed: 6 };
 }
 
-/** Whether a taken car left empty for `left` ms goes back: the nearest player `d` m away, `there`: it stands on its own parking place. */
-export function goesBack(left, d, there) {
+/**
+ * Whether a taken car left empty for `left` ms goes back: the nearest player `d` m away, `there`: it stands on its own
+ * parking place, `lane`: it stands where the traffic drives (pushed or left there: sooner, so the road is never shut for long).
+ */
+export function goesBack(left, d, there, lane = false) {
   if (left < STREET.home) return false;
   if (there) return d > 3;
+  if (lane && ((left > STREET.lane && d > STREET.laneClear) || (left > 2 * STREET.lane && d > STREET.by))) return true;
   return (left > STREET.idle && d > STREET.clear) || (left > STREET.late && d > STREET.by);
 }
 
@@ -118,6 +125,21 @@ export function speedAt(leg, s) {
   const i = below(leg.s, Math.min(Math.max(s, 0), leg.length));
   const f = (s - leg.s[i]) / Math.max(1e-6, leg.s[i + 1] - leg.s[i]);
   return leg.v[i] + (leg.v[i + 1] - leg.v[i]) * Math.min(1, Math.max(0, f));
+}
+
+/** Whether (x, z) lies within `d` m of where one of `routes` drives. */
+export function onRoute(routes, x, z, d = 2.4) {
+  for (const { legs } of routes) {
+    for (const leg of legs) {
+      for (let i = 1; i < leg.x.length; i++) {
+        const ax = leg.x[i - 1], az = leg.z[i - 1], dx = leg.x[i] - ax, dz = leg.z[i] - az;
+        if (Math.min(Math.abs(x - ax), Math.abs(x - leg.x[i])) > d + Math.abs(dx) || Math.min(Math.abs(z - az), Math.abs(z - leg.z[i])) > d + Math.abs(dz)) continue;
+        const f = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
+        if (Math.hypot(ax + dx * f - x, az + dz * f - z) < d) return true;
+      }
+    }
+  }
+  return false;
 }
 
 /** A route of roads.json with its legs' timetables. */

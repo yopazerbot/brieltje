@@ -16,7 +16,7 @@
 // - another player's seat: only the village's own drivers are ever pulled out. A car with a player in it is never offered.
 import { boxesOverlap } from '../shared/parking.mjs';
 import { STAGE } from './vehicleDamage.mjs';
-import { goesBack, jackRoll, jackTimes, makeRoute, mayBe, poseAt, STREET, STREET_ORDER, STREET_PAINTS, streetId, streetKind, streetOf } from '../shared/streetCars.mjs';
+import { goesBack, jackRoll, jackTimes, makeRoute, mayBe, onRoute, poseAt, STREET, STREET_ORDER, STREET_PAINTS, streetId, streetKind, streetOf } from '../shared/streetCars.mjs';
 
 /** m a page's height for a car may differ from the server's ground (a kerb, a paved drive). */
 const LIFT = 0.6;
@@ -33,6 +33,8 @@ export class StreetCars {
     });
     /** Car id -> since when nobody sits in it (the game's clock). */
     this.idle = new Map();
+    /** Car id -> { x, z, on }: whether it stands on the traffic's way there (inLane). */
+    this.lanes = new Map();
     /** Car id -> until when its driver is still being pulled out. */
     this.jacks = new Map();
   }
@@ -157,10 +159,20 @@ export class StreetCars {
     delete g.cars[car.id];
     delete g.carAt[car.id];
     this.idle.delete(car.id);
+    this.lanes.delete(car.id);
     this.jacks.delete(car.id);
     if (g.vehicleDamage.recs.delete(`car:${car.id}`)) g.broadcastThing({ t: 'vdmg', k: 'car', id: car.id, hp: 100, st: STAGE.whole }, 'car', car); // the next one to take it has it whole
     g.sendPlaced();
     return true;
+  }
+
+  /** Whether `car` stands where the traffic drives (worked out again only when it stands elsewhere). */
+  inLane(car) {
+    const was = this.lanes.get(car.id);
+    if (was && was.x === car.x && was.z === car.z) return was.on;
+    const on = onRoute(new Set(this.traffic.map((t) => t.route)), car.x, car.z);
+    this.lanes.set(car.id, { x: car.x, z: car.z, on });
+    return on;
   }
 
   /** Every tick: the ones left alone long enough go back; all of them when nobody plays or a match starts. */
@@ -183,7 +195,7 @@ export class StreetCars {
       const at = streetOf(car.id);
       const p = at.what === 'parked' ? this.parked[at.n] : null;
       const there = !!p && Math.hypot(car.x - p.x, car.z - p.z) < 0.3 && Math.abs(Math.sin(car.yaw - p.yaw)) < 0.05 && Math.cos(car.yaw - p.yaw) > 0;
-      if (goesBack(left, this.nearest(car), there)) this.back(car);
+      if (goesBack(left, this.nearest(car), there, this.inLane(car))) this.back(car);
     }
   }
 }
