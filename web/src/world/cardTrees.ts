@@ -54,7 +54,7 @@ export const HEIGHT = [1.15, 1.7, 4, 2.6, 0.75];
 /** Where the trunk meets the crown (and the trunk's own copy ends), up from the crown's middle in its units. */
 export const FORK = [-0.62, -1.0, -3.5, -2.35, -0.42];
 /** How thick the stem is where it leaves the trunk (radius, in the crown's units): the trunk's copy takes its girth from it (world/surroundings.ts). */
-export const TOP = [0.048, 0.042, 0.075, 0.07, 0.058];
+export const TOP = [0.04, 0.042, 0.075, 0.07, 0.058];
 /** The trunks' shapes: furrowed bark, a poplar's grey, a spruce's red-brown, a birch's white. */
 export const TRUNK_OF = [0, 3, 1, 2, 0];
 export const TRUNKS = 4;
