@@ -34,6 +34,9 @@ export type Spray = (typeof Spray)[keyof typeof Spray];
 /** The bare twigs' atlas (world/leafCards.ts twigAtlas), laid out as the leaves': its four sprays, 2 x 2. */
 export const Twig = { Broad: 0, Birch: 1, Fruit: 2, Poplar: 3 } as const;
 
+/** The clipped hedges' atlas (world/leafCards.ts hedgeAtlas), laid out as the leaves': two sprigs of beech or hornbeam, one of privet, and a hawthorn's bare twigs. */
+export const Sprig = { Beech: 0, Beech2: 1, Privet: 2, Bare: 3 } as const;
+
 /** A spray's square in the atlas: u0, v0 (its corner) and its size, inset two texels so its neighbours don't bleed in. */
 export function sprayRect(kind: number): [number, number, number] {
   const inset = 2 / ATLAS;

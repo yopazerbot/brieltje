@@ -9,6 +9,7 @@ import { inside, stable } from './houseKeys';
 import { COVER, lampGlassLook, paneGeometry, porchPool, type PaneLook } from './windows';
 // The game's own south (its map's), so the panels face the sun at midday.
 import { SOUTH } from '../ui/bigmap';
+import type { DoorPot } from './doorPots';
 
 /**
  * The details that make an open-data house (world/surroundings.ts) read as a house and not a block, built in code from
@@ -823,7 +824,7 @@ export interface OpeningContext {
  * `n`: the wall's direction (d x up = n) and its outside; `mid` the opening's middle. `back`: how far the window sits
  * back from the wall's face (world/housePlan.ts `planReveals`): the roller shutter goes with it, in front of the glass.
  */
-export function openingTrim(o: Opening, d: THREE.Vector3, n: THREE.Vector3, w: number, mid: THREE.Vector3, ctx: OpeningContext, back = 0): { flat: THREE.BufferGeometry[]; solid: THREE.BufferGeometry[]; glass?: THREE.BufferGeometry[]; pool?: THREE.BufferGeometry; style?: HouseStyle } {
+export function openingTrim(o: Opening, d: THREE.Vector3, n: THREE.Vector3, w: number, mid: THREE.Vector3, ctx: OpeningContext, back = 0): { flat: THREE.BufferGeometry[]; solid: THREE.BufferGeometry[]; glass?: THREE.BufferGeometry[]; pool?: THREE.BufferGeometry; pots?: DoorPot[]; style?: HouseStyle } {
   // The wall block the opening is in (a house is often blocks stacked on each other: the one at its height).
   const [wx, wz] = [mid.x - n.x * 0.3, mid.z - n.z * 0.3];
   const house = ctx.houses.wallAt(wx, wz, mid.y);
@@ -880,7 +881,7 @@ export function openingTrim(o: Opening, d: THREE.Vector3, n: THREE.Vector3, w: n
  * is in the way. Adds to `flat` and `solid`; returns the lamp's glass and pool.
  */
 function doorExtras(o: Opening, d: THREE.Vector3, n: THREE.Vector3, w: number, mid: THREE.Vector3, ctx: OpeningContext, back: number, style: HouseStyle,
-  flat: THREE.BufferGeometry[], solid: THREE.BufferGeometry[]): { glass: THREE.BufferGeometry[]; pool?: THREE.BufferGeometry } {
+  flat: THREE.BufferGeometry[], solid: THREE.BufferGeometry[]): { glass: THREE.BufferGeometry[]; pool?: THREE.BufferGeometry; pots?: DoorPot[] } {
   const [y0, y1] = o.y;
   const glass: THREE.BufferGeometry[] = [];
   const ground = ctx.groundAt(mid.x + n.x * 1.2, mid.z + n.z * 1.2);
@@ -918,18 +919,15 @@ function doorExtras(o: Opening, d: THREE.Vector3, n: THREE.Vector3, w: number, m
       break;
     }
   }
-  // Two flower pots either side of the door, on the ground, clear of the step.
+  // Two clipped box balls in pots either side of the door, on the ground, clear of the step (world/doorPots.ts).
+  const pots: DoorPot[] = [];
   if (style.door.pots) {
     for (const side of [-1, 1]) {
       const at = out(0.3, 0).addScaledVector(d, side * (w / 2 + 0.45));
       const g = ctx.groundAt(at.x, at.z);
       if (!ctx.houses.holds(at.x - n.x * 0.45, at.z - n.z * 0.45, g + 0.5) || blocked(ctx.list, o, at, d, n, 0.4, g, g + 1)) continue;
       const big = 0.28 + 0.1 * stable(at.x, at.z, 6);
-      solid.push(box(at.clone().setY(g + big * 0.55), d, n, big, big * 1.1, big, new THREE.Color(stable(at.x, at.z, 7) < 0.6 ? '#9c5137' : '#4a4d50')));
-      const leaves = new THREE.IcosahedronGeometry(big * 0.72, 0).toNonIndexed();
-      leaves.deleteAttribute('uv');
-      leaves.scale(1, 0.8 + 0.6 * stable(at.x, at.z, 8), 1).translate(at.x, g + big * 1.1 + big * 0.35, at.z);
-      solid.push(colourAll(leaves, new THREE.Color(stable(at.x, at.z, 9) < 0.7 ? '#3d5e2f' : '#556b2a')));
+      pots.push({ x: at.x, y: g, z: at.z, turn: Math.atan2(n.x, n.z), size: big, tall: 0.9 + 0.35 * stable(at.x, at.z, 8), grey: stable(at.x, at.z, 7) >= 0.6, pale: stable(at.x, at.z, 9) >= 0.7 });
     }
   }
   // Now and then a wooden bench against the wall, on the side away from the lamp.
@@ -945,7 +943,7 @@ function doorExtras(o: Opening, d: THREE.Vector3, n: THREE.Vector3, w: number, m
       for (const k of [-0.55, 0.55]) solid.push(box(at.clone().addScaledVector(d, k).setY(g + 0.21), d, n, 0.06, 0.44, 0.34, new THREE.Color('#2f3032')));
     }
   }
-  return { glass, pool };
+  return { glass, pool, pots };
 }
 
 /** Whether another opening on the same wall overlaps a leaf shutter `width` wide, centred at `at`, between heights y0 and y1. */

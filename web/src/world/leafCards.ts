@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { leafLight } from './leaves';
-import { sway, wind } from './wind';
+import { hedgeSprigs, sway, wind } from './wind';
 import { ATLAS } from './cardTrees';
 import { swappedMaterials } from './rayShown';
 
@@ -372,6 +372,42 @@ function* paintBarePoplar(c: Canvas, rand: Rand): Steps {
   }
 }
 
+/**
+ * A sprig off a clipped hedge, filling its square: a few short shoots out of one foot, their leaves as big as life on a
+ * card of about a hand (world/hedgeCards.ts). `curl`: how many of them are dead and rolled up, seen narrow, as a beech
+ * hedge's are all winter.
+ */
+function* paintSprig(c: Canvas, rand: Rand, o: { shoots: number; leaves: number; length: number; wide: number; curl: number; outline: (u: number) => number }): Steps {
+  const shoots: [number, number, number][][] = [];
+  for (let k = 0; k < o.shoots; k++) {
+    const s = o.shoots > 1 ? k / (o.shoots - 1) - 0.5 : 0;
+    const t = path(TILE / 2 + s * 60, 6, Math.PI / 2 - s * 1.5 + (rand() - 0.5) * 0.25, TILE * (0.8 - Math.abs(s) * 0.35) * (0.85 + rand() * 0.15), (rand() - 0.5) * 0.1);
+    drawPath(c, t, 7, 2.5);
+    shoots.push(t);
+  }
+  yield;
+  // From the foot outwards, the deep ones in the shade of those over them.
+  for (let i = 0; i < o.leaves; i++) {
+    const t = 0.08 + (0.92 * (i + rand() * 0.6)) / o.leaves;
+    for (const s of shoots) {
+      const [x, y, a] = along(s, t);
+      const side = (i + shoots.indexOf(s)) % 2 ? 1 : -1;
+      const len = o.length * (0.75 + rand() * 0.45);
+      const wide = rand() < o.curl ? 0.2 + rand() * 0.2 : o.wide * (0.8 + rand() * 0.3);
+      c.leaf(x, y, a + side * (0.45 + rand() * 0.7), len, len * wide, o.outline, 0.45 + 0.35 * t + rand() * 0.3, (rand() - 0.5) * 0.22);
+    }
+    yield;
+  }
+}
+const beechSprig = (c: Canvas, rand: Rand) => paintSprig(c, rand, { shoots: 4, leaves: 11, length: 88, wide: 0.58, curl: 0.35, outline: ovate });
+const privetSprig = (c: Canvas, rand: Rand) => paintSprig(c, rand, { shoots: 5, leaves: 15, length: 66, wide: 0.46, curl: 0.1, outline: ovate });
+/** A hawthorn hedge's winter twigs: short, stiff and tangled, thick enough to be seen on a small card. */
+function* bareSprig(c: Canvas, rand: Rand): Steps {
+  for (let k = 0; k < 5; k++) {
+    twigTree(c, rand, TILE / 2 + (k - 2) * 26, 6, Math.PI / 2 - (k - 2) * 0.28, TILE * (0.6 + rand() * 0.3), 9, 2, { spread: 0.9, kids: 5, zig: 0.5, shrink: 0.75, spurs: 0.7 });
+    yield;
+  }
+}
 
 /** Make the pixels of a spray: paint it, then lift its leaves to an average light of `mean`; `grey`: no tint of its own (the bare twigs take theirs per corner). */
 function* paint(painter: (c: Canvas, rand: Rand) => Steps, seed: number, mean: number, grey = false): Generator<void, Canvas> {
@@ -528,6 +564,7 @@ function* build(sprays: Canvas[], cut: number, average = false): Generator<void,
 export const CUT = 0.5;
 let atlas: THREE.DataTexture | null = null;
 let twigs: THREE.DataTexture | null = null;
+let sprigs: THREE.DataTexture | null = null;
 
 /** The leaf atlas's pixels, painted a step at a time (paintSoon). */
 function* leafSteps(): Generator<void, THREE.DataTexture> {
@@ -542,6 +579,12 @@ function* leafSteps(): Generator<void, THREE.DataTexture> {
 function* twigSteps(): Generator<void, THREE.DataTexture> {
   const sprays = [yield* paint(paintBareBroad, 515, 0.6, true), yield* paint(paintBareBirch, 616, 0.6, true), yield* paint(paintBareFruit, 717, 0.6, true), yield* paint(paintBarePoplar, 818, 0.6, true)];
   return yield* atlasTexture(sprays, true);
+}
+
+/** The clipped hedges' sprigs' atlas (world/cardTrees.ts Sprig, world/hedgeCards.ts). */
+function* hedgeSteps(): Generator<void, THREE.DataTexture> {
+  const sprays = [yield* paint(beechSprig, 1201, 0.78), yield* paint(beechSprig, 3407, 0.78), yield* paint(privetSprig, 5501, 0.78), yield* paint(bareSprig, 6607, 0.6, true)];
+  return yield* atlasTexture(sprays, false);
 }
 
 /** Four painted sprays as one atlas with its copies, ready for the chip. */
@@ -578,8 +621,14 @@ export function twigAtlas(): THREE.DataTexture {
   return twigs;
 }
 
-/** The atlas a card material takes: the bark's, the bare twigs' or the leaves'. */
-const mapFor = (m: THREE.Material) => (m.userData.bark ? barkAtlas() : m.userData.twig ? twigAtlas() : leafAtlas());
+/** The hedges' atlas: painted already (paintSoon), or now at once. */
+export function hedgeAtlas(): THREE.DataTexture {
+  sprigs ??= drainNow(hedgeSteps());
+  return sprigs;
+}
+
+/** The atlas a card material takes: the bark's, the bare twigs', the hedges' or the leaves'. */
+const mapFor = (m: THREE.Material) => (m.userData.bark ? barkAtlas() : m.userData.twig ? twigAtlas() : m.userData.sprig ? hedgeAtlas() : leafAtlas());
 
 /** Value noise's corner values, repeating every `px` by `py` cells. */
 function hash(i: number, j: number, px: number, py: number, seed: number): number {
@@ -776,6 +825,7 @@ const trees = {
 /** Draw the cards (`full`) or the plain trees. */
 function show(full: boolean): void {
   trees.full = full;
+  hedgeSprigs.value = full ? 1 : 0;
   for (const m of trees.cards) m.visible = full;
   for (const m of trees.plain) m.visible = !full;
   for (const f of trees.swaps) f(full);
@@ -795,12 +845,13 @@ function paintSoon(): void {
       atlas ??= await sliced(leafSteps());
       bark ??= await sliced(barkSteps());
       twigs ??= await sliced(twigSteps());
+      sprigs ??= await sliced(hedgeSteps());
       for (const m of trees.cards) {
         m.map = mapFor(m);
         m.needsUpdate = true;
       }
       trees.ready = true;
-      await trees.prepare?.([atlas, bark, twigs]).catch(() => undefined);
+      await trees.prepare?.([atlas, bark, twigs, sprigs]).catch(() => undefined);
     } catch (e) {
       if (!paintWarned) console.warn('Leaf cards: painting failed, the plain trees stay', e);
       paintWarned = true;
@@ -1036,9 +1087,11 @@ function cardDepth(kind: 'leaves' | 'twigs', bareCap = 1): THREE.MeshDepthMateri
  * shadow material takes the map and the cut from it, and for the crowns that turn and lose their leaves the leaf
  * fall too (userData.depth, cardDepth). The map (leafAtlas) is put on once it is painted, after play
  * has begun and only when a preset asks for the cards (paintSoon): on Low and phones it is never painted.
+ * `sprig`: the clipped hedges' atlas instead (hedgeAtlas).
  */
-export function leafCardMaterial(lean: number, flutter: number, turning: boolean, through: number, bareCap = 1): THREE.MeshStandardMaterial {
+export function leafCardMaterial(lean: number, flutter: number, turning: boolean, through: number, bareCap = 1, sprig = false): THREE.MeshStandardMaterial {
   const material = new THREE.MeshStandardMaterial({ alphaTest: CUT, side: THREE.DoubleSide, vertexColors: true, roughness: 0.9 });
+  if (sprig) material.userData.sprig = true;
   sway(material, lean, flutter, turning);
   if (turning) material.userData.depth = cardDepth('leaves', bareCap);
   const before = material.onBeforeCompile;

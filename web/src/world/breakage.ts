@@ -565,7 +565,7 @@ export class Breakage implements Breaker {
    * Hide the instances of the tiles' meshes `pick` takes that stand in the gaps of `h` (within `across` m of its line),
    * keeping them for `unlook`; `seen(x, z, matrix)` hears of each.
    */
-  private hideInstances(h: Held, look: Look, pick: (m: THREE.InstancedMesh) => boolean, across: number, seen?: (x: number, z: number, m: THREE.Matrix4, mesh: THREE.InstancedMesh) => void): void {
+  private hideInstances(h: Held, look: Look, pick: (m: THREE.InstancedMesh) => boolean, across: number, seen?: (x: number, z: number, m: THREE.Matrix4, mesh: THREE.InstancedMesh) => void, mid = 0): void {
     this.showInstances(look);
     const p = h.piece;
     const m4 = new THREE.Matrix4();
@@ -575,8 +575,10 @@ export class Breakage implements Breaker {
         const x = src[k * 16 + 12], z = src[k * 16 + 14];
         const dx = x - p.cx, dz = z - p.cz;
         if (Math.abs(-dx * p.uz + dz * p.ux) > across) continue;
-        const s = dx * p.ux + dz * p.uz;
-        if (!h.gaps.some((g) => Math.abs(s - g.s) <= g.w / 2)) continue;
+        // `mid`: a piece placed by its end (a metre of sprigs), counted by the middle of its length, and a
+        // metre past the gap: the hedge is torn lower there.
+        const s = (dx + mid * src[k * 16]) * p.ux + (dz + mid * src[k * 16 + 2]) * p.uz;
+        if (!h.gaps.some((g) => Math.abs(s - g.s) <= g.w / 2 + mid * 2)) continue;
         look.hidden.push({ mesh, k, saved: src.slice(k * 16, k * 16 + 16) });
         if (seen) seen(x, z, m4.fromArray(src, k * 16), mesh);
         for (let c = 0; c < 15; c++) src[k * 16 + c] = 0; // scaled to nothing
@@ -722,7 +724,7 @@ export class Breakage implements Breaker {
     this.addLike(look, geos);
     this.addBoxes(look, [...stems, ...splinters], WOOD, 'wood', [...stems.map(() => BARK), ...splinters.map(() => PALE)]);
     // The leaf sprigs (Medium and up) in the gaps.
-    this.hideInstances(h, look, isSprigs, p.thick / 2 + 0.7);
+    this.hideInstances(h, look, isSprigs, p.thick / 2 + 0.7, undefined, 0.5); // none left hanging in the air at its ends
   }
 
   /** A fence with gaps: its parts standing, each gap's span lying flat the way it was pushed, its posts snapped. */

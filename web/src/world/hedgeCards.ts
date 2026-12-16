@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { Prism } from './houseData';
-import { Spray, sprayRect } from './cardTrees';
+import { Sprig, sprayRect } from './cardTrees';
 import { cardsBuilt, leafCardMaterial } from './leafCards';
 import { hedgeMean } from './hedgeLeaves';
 import { reflectionSkips } from './reflections';
@@ -8,29 +8,57 @@ import { terrain } from './terrain';
 import { HEDGE_KINDS, hedgeKind, hedgeYear } from './wind';
 
 /**
- * Leaves sticking out of the clipped hedges on Medium and up: sprigs of the leaf cards (world/leafCards.ts) all
- * over their sides and along their tops, so a hedge's outline is ragged with leaves and its sides have depth,
- * instead of a box with a picture of leaves on it. The box stays, behind them, as the hedge's dense inside.
+ * The leaves of the clipped hedges on Medium and up: sprigs of leaf cards (world/leafCards.ts hedgeAtlas) all over their
+ * sides and tops, close enough together that they are the hedge you see: overlapping leaves with dark gaps between
+ * them, an uneven face, a ragged top. The box stays, behind them, as the hedge's dense inside. Until 16 Dec 2026 the
+ * sprigs were a tree's sprays, a few to a metre, and a hedge read as a brown box with feathers stuck on it.
  *
- * Two small shapes, a patch of a hedge's side (a metre along and a metre up, its sprigs leaning out and up) and a
- * patch of its top (a metre along, the sprigs standing up out of it), each copied over every hedge: there are
- * kilometres of hedge, so the patches are drawn only in the tiles round the eye (world/tiles.ts Piece `lod`).
+ * Small shapes, a patch of a hedge's side (a metre along and a metre up, its sprigs leaning out and up) and a patch of
+ * its top (a metre along, short shoots growing out of it, the odd long one), with beech's leaves or privet's, each copied
+ * over every hedge: there are kilometres of hedge, so the patches are drawn only in the tiles round the eye
+ * (world/tiles.ts Piece `lod`), and fewer of their sprigs from some fifteen metres on (`hcSprig`).
  */
 
 /**
  * The sprigs' colour: that of the hedge's face behind them (its tint, world/houseMeshes.ts, times the average of its
- * leaves, world/hedgeLeaves.ts), divided by the broad spray's average grey (world/leafCards.ts paints it to 0.78), so a
+ * leaves, world/hedgeLeaves.ts), divided by the sprigs' average grey (world/leafCards.ts paints them to 0.78), so a
  * sprig is the same green as the leaves it grows out of.
  */
 const GREEN = new THREE.Color('#7fa06a').multiply(new THREE.Color().setRGB(...hedgeMean())).multiplyScalar(1 / 0.78);
 
-let shapes: { side: THREE.BufferGeometry; top: THREE.BufferGeometry } | null = null;
+interface Shapes { side: THREE.BufferGeometry; top: THREE.BufferGeometry; ball: THREE.BufferGeometry }
+const shapes = new Map<'beech' | 'privet', Shapes>();
+
+/** Drop most of the sprigs further off (the face behind them has their colour), and give a hawthorn its bare twigs in the winter. */
+function thinned(m: THREE.MeshStandardMaterial, bare: boolean): void {
+  const before = m.onBeforeCompile;
+  m.onBeforeCompile = (shader, renderer) => {
+    before.call(m, shader, renderer);
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute float hcSprig;')
+      .replace('#include <project_vertex>', `#ifdef USE_INSTANCING
+        if (hcSprig > mix(1.0, 0.3, smoothstep(14.0, 55.0, distance(instanceMatrix[3].xz, cameraPosition.xz)))) transformed = vec3(0.0);
+        #endif
+        #include <project_vertex>`);
+    if (bare) {
+      // Hawthorn drops its leaves: the same cards show twigs (the atlas's last square) while the date has it bare.
+      shader.vertexShader = shader.vertexShader.replace('#include <uv_vertex>', `#include <uv_vertex>
+        #ifdef USE_MAP
+        if (hcSprig < hedgeYear.y) vMapUv.x += 0.5;
+        #endif`);
+    }
+  };
+  const key = m.customProgramCacheKey.bind(m);
+  m.customProgramCacheKey = () => `${key()}|sprigs${bare ? 'Bare' : ''}`;
+}
+
 // Hardly any light through them from behind: the face behind them doesn't glow either.
 // One material per kind of hedge (world/wind.ts HEDGE_KINDS: beech brown, privet darker, hawthorn bare in the winter, as
 // the hedge behind them), the same shader: the copies of a hedge's sprigs go with its kind.
-const materials = HEDGE_KINDS.map((kind) => {
-  const m = leafCardMaterial(0.04, 0.02, false, 0.12);
+const materials = HEDGE_KINDS.map((kind, i) => {
+  const m = leafCardMaterial(0.015, 0.012, false, 0.16, 1, true);
   hedgeYear(m, kind);
+  thinned(m, i === 2);
   reflectionSkips.materials.add(m); // the reflections leave the sprigs out (world/reflections.ts)
   return m;
 });
@@ -42,39 +70,53 @@ const random = (seed: number) => {
   return () => ((s = (s * 16807) % 2147483647) / 2147483647);
 };
 
-/** A patch of sprigs: `n` cards from `foot()` along `lean()`, `size` across, normals leaning out of the hedge. */
-function patch(n: number, seed: number, foot: (r: () => number) => THREE.Vector3, lean: (r: () => number, at: THREE.Vector3) => THREE.Vector3, size: number, normal: THREE.Vector3): THREE.BufferGeometry {
+interface Grow {
+  foot: THREE.Vector3;
+  along: THREE.Vector3;
+  size: number;
+  /** The face's own way out there: the light on the sprig is mostly the face's */
+  out: THREE.Vector3;
+  /** 0 in the hedge's shade to 1 at its face */
+  light: number;
+}
+
+/** A patch of `n` sprigs, each as `grow` says. */
+function patch(n: number, seed: number, rects: [number, number, number][], grow: (r: () => number, i: number) => Grow): THREE.BufferGeometry {
   const rand = random(seed);
-  const broad = sprayRect(Spray.Broad);
-  const narrow = sprayRect(Spray.Poplar);
   const pos: number[] = [];
   const nor: number[] = [];
   const uv: number[] = [];
   const col: number[] = [];
+  const own: number[] = [];
   const idx: number[] = [];
   const c = new THREE.Color();
+  const normal = new THREE.Vector3();
   for (let i = 0; i < n; i++) {
-    const at = foot(rand);
-    const along = lean(rand, at).normalize();
-    const other = Math.abs(along.y) > 0.9 ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(0, 1, 0);
-    const across = other.cross(along).normalize().applyAxisAngle(along, (rand() - 0.5) * 2.4);
+    const { foot: at, along, size, out, light } = grow(rand, i);
+    along.normalize();
+    // The card's face turned towards the way out of the hedge, give or take: its leaves are seen, not its edge.
+    const across = along.clone().cross(out).normalize().applyAxisAngle(along, (rand() - 0.5) * 1.7);
+    const faced = across.clone().cross(along);
+    if (faced.dot(out) < 0) faced.negate();
     const k = size * (0.8 + rand() * 0.4);
     const half = across.multiplyScalar(k / 2);
-    const tip = along.multiplyScalar(k);
+    const tip = along.clone().multiplyScalar(k);
     const corners = [at.clone().sub(half), at.clone().add(half), at.clone().add(half).add(tip), at.clone().sub(half).add(tip)];
-    // Alternate dense sprays with finer upright twigs; both already share the same leaf atlas.
-    const [u0, v0, s] = i % 3 === 0 ? broad : narrow;
+    const [u0, v0, s] = rects[i % rects.length];
     const uvs = [[u0, v0], [u0 + s, v0], [u0 + s, v0 + s], [u0, v0 + s]];
     const first = pos.length / 3;
-    // Darker at the sprig's foot, deep in the hedge, and lower down; its tip as light as the face's outer leaves
-    // (lighter than the face's average, which takes in the shade between them).
-    const tone = 0.85 + rand() * 0.3;
+    // Darker at the sprig's foot, deep in the hedge; some redder or paler than others.
+    const tone = (0.78 + rand() * 0.44) * (0.6 + 0.4 * light);
+    const warm = (rand() - 0.5) * 0.16;
+    normal.copy(out).multiplyScalar(1.3).add(faced).addScaledVector(along, 0.35).normalize();
+    const seed01 = rand();
     corners.forEach((p, k2) => {
       pos.push(p.x, p.y, p.z);
       nor.push(normal.x, normal.y, normal.z);
       uv.push(uvs[k2][0], uvs[k2][1]);
-      c.copy(GREEN).multiplyScalar(tone * (k2 < 2 ? 1.35 : 2.3) * (0.8 + 0.2 * Math.min(1, Math.max(0, p.y))));
-      col.push(c.r, c.g, c.b);
+      c.copy(GREEN).multiplyScalar(tone * (k2 < 2 ? 0.8 : 2.35));
+      col.push(c.r * (1 + warm), c.g, c.b * (1 - warm));
+      own.push(seed01);
     });
     idx.push(first, first + 1, first + 2, first, first + 2, first + 3);
   }
@@ -83,25 +125,57 @@ function patch(n: number, seed: number, foot: (r: () => number) => THREE.Vector3
   g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
   g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  g.setAttribute('hcSprig', new THREE.Float32BufferAttribute(own, 1));
   g.setIndex(idx);
   g.computeBoundingSphere();
   return g;
 }
 
 /**
- * The two patches, in their own space: x along the hedge (0 to 1), y up, z out of its side (the side patch, y 0 to
- * 1 up the side) or across its top (the top patch, z -0.5 to 0.5 across, y 0 on the top).
+ * A kind's patches, in their own space: x along the hedge (0 to 1), y up, z out of its side (the side patch, y 0 to
+ * 1 up the side) or across its top (the top patch, z -0.5 to 0.5 across, y 0 on the top); and a clipped ball's, 1 in radius.
  */
-function patches(): { side: THREE.BufferGeometry; top: THREE.BufferGeometry } {
-  // Small sprigs (leaves of 2 to 4 cm, as on the face) whose foot is a few centimetres inside the hedge and which
-  // lean out only a little, mostly up and sideways along the face: their tips stand 3 to 8 cm proud of it, as the
-  // shoots of a hedge clipped a few weeks ago. They take the face's own normal, so they are lit as the face is.
-  shapes ??= {
-    side: patch(24, 4711, (r) => new THREE.Vector3(r(), r() * 0.94, -0.06), (r) => new THREE.Vector3((r() - 0.5) * 1.1, 0.45 + r() * 0.5, 0.2 + r() * 0.3), 0.27, new THREE.Vector3(0, 0.1, 1).normalize()),
-    // Shoots near a shoulder grow out across it. Those in the middle rise just above the clipped crown.
-    top: patch(18, 815, (r) => new THREE.Vector3(r(), -0.1, (r() - 0.5) * 0.72), (r, at) => new THREE.Vector3((r() - 0.5) * 1.4, 0.45 + r() * 0.35, at.z * 2.4 + (r() - 0.5) * 0.4), 0.24, new THREE.Vector3(0, 1, 0)),
+function patches(of: 'beech' | 'privet'): Shapes {
+  let made = shapes.get(of);
+  if (made) return made;
+  const rects = of === 'beech' ? [sprayRect(Sprig.Beech), sprayRect(Sprig.Beech2)] : [sprayRect(Sprig.Privet)];
+  const size = of === 'beech' ? 0.21 : 0.18;
+  const side = new THREE.Vector3(0, 0.15, 1).normalize();
+  const up = new THREE.Vector3(0, 1, 0);
+  made = {
+    // Rooted a few centimetres inside the face, some deeper than others, mostly lying along it, every way but down: their
+    // tips stand 1 to 8 cm proud of it, as the shoots of a hedge clipped in the autumn.
+    side: patch(64, 4711, rects, (r, i) => {
+      const deep = r();
+      return {
+        // On a jittered grid, so no metre of hedge has a bare patch: 8 along, 8 up.
+        foot: new THREE.Vector3(((i % 8) + r()) / 8, ((Math.floor(i / 8) + r()) / 8) * 0.98 - 0.05, 0.025 - 0.055 * deep),
+        along: new THREE.Vector3((r() - 0.5) * 1.9, -0.2 + r() * 1.1, 0.1 + r() * 0.5),
+        size, out: side, light: 1 - deep,
+      };
+    }),
+    // The top: short shoots lying over it, those at its edges out over them, and here and there a longer one standing up.
+    top: patch(54, 815, rects, (r, i) => {
+      const z = ((i % 6) + r()) / 6 - 0.5;
+      const long = i % 13 === 5;
+      return {
+        foot: new THREE.Vector3((Math.floor(i / 6) + r()) / 9, -0.035 - r() * 0.04, z * 0.94),
+        along: new THREE.Vector3((r() - 0.5) * 2, long ? 1.1 : 0.12 + r() * 0.4, z * 2 + (r() - 0.5) * 1.2),
+        size: size * (long ? 1 : 0.85), out: up, light: 0.5 + 0.5 * r(),
+      };
+    }),
+    // A box ball: sprigs all round it, close, so its outline is leaves and not the ball inside.
+    ball: patch(170, 2203, rects, (r, i) => {
+      const y = 1 - (2 * (i + 0.5)) / 170;
+      const a = i * 2.39996 + r() * 0.5;
+      const out = new THREE.Vector3(Math.cos(a) * Math.sqrt(1 - y * y), y, Math.sin(a) * Math.sqrt(1 - y * y));
+      const way = new THREE.Vector3(r() - 0.5, r() - 0.2, r() - 0.5).multiplyScalar(1.5);
+      way.addScaledVector(out, 0.3 - way.dot(out)); // lying over the ball, its tip a little off it
+      return { foot: out.clone().multiplyScalar(0.95 + 0.1 * r()).addScaledVector(way.clone().normalize(), -0.2), along: way, size: 0.46, out, light: 0.35 + 0.4 * (y + 1) * 0.5 + 0.25 * r() };
+    }),
   };
-  return shapes;
+  shapes.set(of, made);
+  return made;
 }
 
 /** The copies of the patches over a set of hedge blocks (their outline on the map, from y0 to y1, over the relief if draped). */
@@ -199,15 +273,19 @@ export const isSprigs = (mesh: THREE.Mesh): boolean => materials.includes(mesh.m
 export function hedgeCardPieces(prisms: Prism[]): { material: THREE.Material; geometry: THREE.BufferGeometry; at: THREE.Matrix4[] }[] {
   const hedges = prisms.filter((p) => p.m === 'hedge' || p.m === 'nb_hedge');
   if (!hedges.length || !cardsBuilt()) return []; // never shown on a phone: not built there
-  const shape = patches();
   return materials.flatMap((material, k) => {
     const { side, top } = hedgeCardPlaces(hedges.filter((p) => band(hedgeKind(p)) === k));
+    if (!side.length && !top.length) return [];
+    const shape = patches(k === 0 ? 'beech' : 'privet');
     return [
       ...(side.length ? [{ material, geometry: shape.side, at: side }] : []),
       ...(top.length ? [{ material, geometry: shape.top, at: top }] : []),
     ];
   });
 }
+
+/** The leaves round clipped box balls (the pots at front doors, world/doorPots.ts), each placed by a matrix that takes a ball of radius 1 to its own. */
+export const ballSprigs = (): { material: THREE.Material; geometry: THREE.BufferGeometry } => ({ material: materials[1], geometry: patches('privet').ball });
 
 /** The same as one mesh of its own (the main house's hedges, outside the tiles). */
 export function hedgeCardMesh(prisms: Prism[]): THREE.Object3D {

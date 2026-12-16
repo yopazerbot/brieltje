@@ -55,8 +55,9 @@ export function clippedHedge(p: Prism, step: number, ground: (x: number, z: numb
     const trim = tip ? 0.08 : 0;
     const shoulder = Math.min(0.10, width * 0.18);
     // A few centimetres of uneven clipping on either side, fixed in world space.
-    const leftTop = p.y1 - (tip ? 0.065 : 0) + 0.025 * Math.sin(lx + 1.7 * lz);
-    const rightTop = p.y1 - (tip ? 0.065 : 0) + 0.025 * Math.sin(rx + 1.7 * rz);
+    const uneven = (x: number, z: number) => 0.025 * Math.sin(x + 1.7 * z) + 0.016 * Math.sin(2.9 * x - 2.3 * z + 1);
+    const leftTop = p.y1 - (tip ? 0.065 : 0) + uneven(lx, lz);
+    const rightTop = p.y1 - (tip ? 0.065 : 0) + uneven(rx, rz);
     const point = (fraction: number, height: number): Vertex => {
       const x = lerp(lx, rx, fraction), z = lerp(lz, rz, fraction);
       return [x, ground(x, z) + height, z];

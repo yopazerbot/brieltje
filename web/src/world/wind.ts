@@ -209,7 +209,12 @@ export const HEDGE_YEAR_GLSL = /* glsl */ `
   uniform vec4 hedgeYear;
   vec3 hedgeSeason(vec3 c, float kind) {
     float lum = dot(c, vec3(0.3, 0.59, 0.11));
-    if (kind < 0.4) return mix(c, vec3(0.17, 0.1, 0.052) * (lum / 0.128), hedgeYear.x * 0.85);
+    if (kind < 0.4) {
+      // Dead beech leaves: copper, the deep ones umber, the bleached ones tan, no two the same.
+      float pale = smoothstep(0.03, 0.2, lum);
+      vec3 dead = mix(vec3(0.16, 0.097, 0.057) / 0.112, vec3(0.185, 0.129, 0.08) / 0.14, pale);
+      return mix(c, dead * lum, hedgeYear.x * 0.9);
+    }
     if (kind < 0.8) return c * mix(vec3(1.0), vec3(0.74, 0.78, 0.84), hedgeYear.z);
     c = mix(c, vec3(0.175, 0.135, 0.055) * (lum / 0.14), hedgeYear.x * 0.5 * (1.0 - hedgeYear.y));
     return mix(c, vec3(0.11, 0.09, 0.075) * (lum / 0.0955) * 0.85, hedgeYear.y);
@@ -219,6 +224,9 @@ export const HEDGE_YEAR_GLSL = /* glsl */ `
 export function hedgeUniforms(uniforms: Record<string, THREE.IUniform>): void {
   uniforms.hedgeYear = wind.yearD;
 }
+
+/** 1 while the sprigs stand on the hedges (world/hedgeCards.ts; set with the leaf cards): near by the face behind them is their shaded inside. */
+export const hedgeSprigs = { value: 0 };
 
 /** A number in each kind's band (beech, privet, hawthorn), for the sprigs' material per kind (world/hedgeCards.ts). */
 export const HEDGE_KINDS = [0.2, 0.6, 0.9];
@@ -316,6 +324,7 @@ export function rustle(material: THREE.MeshStandardMaterial): void {
     before.call(material, shader, renderer);
     windUniforms(shader.uniforms);
     hedgeUniforms(shader.uniforms);
+    shader.uniforms.hedgeSprigs = hedgeSprigs;
     const offset = (chunk: string, uv: string) => THREE.ShaderChunk[chunk as keyof typeof THREE.ShaderChunk].split(uv).join(`(${uv} + rustleUv)`);
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>\n${WIND_GLSL}\nvarying vec3 vRustleAt;\nvarying float vRustleGust;\nattribute float hedgeKind;\nflat varying float vHedgeKind;`)
@@ -327,11 +336,18 @@ export function rustle(material: THREE.MeshStandardMaterial): void {
         vRustleGust = windStrength * min(windGust(vRustleAt.xz), 1.6);`,
       );
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\nuniform float windTime;\nvarying vec3 vRustleAt;\nvarying float vRustleGust;\nflat varying float vHedgeKind;\n${HEDGE_YEAR_GLSL}`)
+      .replace('#include <common>', `#include <common>\nuniform float windTime;\nuniform float hedgeSprigs;\nvarying vec3 vRustleAt;\nvarying float vRustleGust;\nflat varying float vHedgeKind;\n${HEDGE_YEAR_GLSL}`)
       .replace(
         '#include <map_fragment>',
         `vec2 rustleUv = vRustleGust * 0.002 * vec2(sin(dot(vRustleAt, vec3(31.0, 23.0, 27.0)) + windTime * 6.3), sin(dot(vRustleAt, vec3(-19.0, 29.0, 35.0)) + windTime * 4.9));
         ${offset('map_fragment', 'vMapUv')}
+        if (hedgeSprigs > 0.5) {
+          // Thicker and thinner places, a hand to a metre across: the face is not one even sheet of leaves.
+          vec3 hA = vRustleAt * 4.1 + sin(vRustleAt.yzx * 2.3) * 1.3;
+          float hLump = sin(hA.x) * sin(hA.y * 1.2 + 1.0) * sin(hA.z * 0.9 + 2.0) + 0.5 * sin(hA.x * 2.3 + hA.y) * sin(hA.z * 2.1 - hA.y * 1.7);
+          diffuseColor.rgb *= 0.9 + 0.32 * hLump;
+          diffuseColor.rgb *= 1.0 - 0.45 * (1.0 - smoothstep(10.0, 45.0, vViewPosition.z));
+        }
         diffuseColor.rgb = hedgeSeason(diffuseColor.rgb, vHedgeKind);`,
       )
       .replace('#include <roughnessmap_fragment>', offset('roughnessmap_fragment', 'vRoughnessMapUv'))

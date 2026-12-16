@@ -19,6 +19,7 @@ import { spaceTrees } from './treeSpacing';
 import { bakeStandIns } from './groundShade';
 import { cardCrown, cardTrunk, crownFit, FORK, HEIGHT, Kind, KINDS, spotHash, TOP, TRUNK_OF, TRUNKS, treeKind, VARIANTS } from './cardTrees';
 import { hedgeCardMesh, hedgeCardPieces } from './hedgeCards';
+import { potPieces, type DoorPot } from './doorPots';
 import { hedgeMean } from './hedgeLeaves';
 import { barkMaterial, cardsBuilt, enlist, leafCardMaterial, plainForBake, switchTrees, twigCardMaterial } from './leafCards';
 import { reflectionSkips } from './reflections';
@@ -460,6 +461,7 @@ function buildOpenings(list: Opening[], ground: number, houses: Houses, pitched:
   const flat: THREE.BufferGeometry[] = [];
   const glass: THREE.BufferGeometry[] = [];
   const pools: THREE.BufferGeometry[] = [];
+  const pots: DoorPot[] = [];
   const sill = new THREE.Color('#d8d3c7');
   const trim: OpeningContext = { houses, groundAt: (x, z) => ground + terrain.height(x, z), pitched, list };
   list.forEach((o, i) => {
@@ -491,6 +493,7 @@ function buildOpenings(list: Opening[], ground: number, houses: Houses, pitched:
     solid.push(...round.solid);
     flat.push(...round.flat);
     if (round.glass) glass.push(...round.glass); // a porch lamp's (world/houseTrim.ts)
+    if (round.pots) pots.push(...round.pots); // beside a front door (world/doorPots.ts)
     if (round.pool) pools.push(round.pool);
     // A stone threshold in the hole under a door (bluestone, as the steps; concrete under a garage door), level with its
     // foot and reaching 2 cm out of the wall.
@@ -547,6 +550,7 @@ function buildOpenings(list: Opening[], ground: number, houses: Houses, pitched:
   add(solid, frameMat, 'alu');
   add(flat, trimMat, 'alu');
   add(glass, paneMat, 'black_glass');
+  out.push(...potPieces(pots, frameMat));
   // The porch lamps' light round them at night (world/windows.ts): after the glass, added to what is there.
   if (pools.length) {
     out.push({ material: porchPoolMaterial(), geometry: mergeGeometries(pools), tag: 'glass', shadow: false, small: true, order: 2 });
