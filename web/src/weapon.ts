@@ -1268,6 +1268,8 @@ export class Weapon {
    * the camera is behind you, and a shot starts where you sit, so nothing between the camera and you is hit.
    */
   shotNear = 0;
+  /** The muzzle of your figure's gun while you are filmed from behind on foot (world/footCam.ts), else null: what leaves the gun leaves there. */
+  figureMuzzle: () => THREE.Vector3 | null = () => null;
 
   /** Hidden while you are dead. */
   set hidden(v: boolean) {
@@ -1747,6 +1749,8 @@ export class Weapon {
    * middle of the view when aimed.
    */
   muzzlePoint(): THREE.Vector3 {
+    const figure = this.figureMuzzle();
+    if (figure) return figure;
     const q = this.camera.getWorldQuaternion(new THREE.Quaternion());
     const loose = 1 - this.aim;
     return this.camera.getWorldPosition(new THREE.Vector3())

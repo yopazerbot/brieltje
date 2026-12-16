@@ -34,7 +34,7 @@ const BUTTONS: [Button, Partial<Record<TouchState, PlainKey | '⇄' | '☰'>>][]
   ['jump', { walk: 'touch.jump', fight: 'touch.jump', drive: 'touch.handbrake', bike: 'touch.bell', fall: 'touch.open', heli: 'touch.up' }], // the handbrake at the wheel, the bell on a bike, the canopy in a free fall, up in the helicopter
   ['use', { walk: 'touch.use', fight: 'touch.use', drive: 'touch.use', car: 'touch.use', bike: 'touch.use', heli: 'touch.use' }],
   ['down', { walk: 'touch.down', fight: 'touch.down', fall: 'touch.dive', heli: 'touch.down' }],
-  ['view', { heli: 'touch.view' }], // the helicopter: behind it or from the pilot's seat
+  ['view', { walk: 'touch.view', fight: 'touch.view', heli: 'touch.view' }], // on foot: your eyes or behind you (world/footCam.ts); the helicopter: behind it or from the pilot's seat
   ['run', { walk: 'touch.run', fight: 'touch.run' }],
   ['menu', { walk: '☰', fight: '☰', drive: '☰', car: '☰', bike: '☰', fall: '☰', canopy: '☰', heli: '☰' }],
 ];
@@ -224,7 +224,7 @@ export class TouchControls {
     out.throwPressed ||= has('nade');
     out.throwHeld ||= holds('nade');
     if (has('weapon')) out.weaponCycle = 1;
-    if (has('view')) out.scopePressed = true; // the helicopter's view (src/heliPilot.ts), a horse's (world/horseCam.ts), as R3
+    if (has('view')) out.scopePressed = out.viewPressed = true; // the helicopter's view (src/heliPilot.ts), a horse's (world/horseCam.ts), yours on foot, as R3
     out.menuPressed ||= has('menu');
     this.pressed.clear();
   }

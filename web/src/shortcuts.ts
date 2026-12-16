@@ -74,6 +74,8 @@ const TABLE = {
   heliView: { kbm: () => `${keyName('KeyI')} / ${keyName('KeyB')}`, pad: pad('r3'), touch: say('touch.view') },
   /** On a horse: behind it, or the saddle's own view (world/horseCam.ts). */
   horseView: { kbm: place('KeyV'), pad: pad('r3'), touch: say('touch.view') },
+  /** On foot: from behind you, or your own eyes; while aiming from behind, the other shoulder (world/footCam.ts). P too, for the team game, where V calls for help. */
+  footView: { kbm: () => `${keyName('KeyV')} / ${keyName('KeyP')}`, pad: pad('r3'), touch: say('touch.view') },
   /** A place in a portal's list (digits pick only places while it shows: src/ui/travel.ts). */
   portal: {
     kbm: (): string => t('travel.pickKbm', { n: PORTALS.length, use: key('use', 'kbm') }),
@@ -142,6 +144,8 @@ function padOrKeyGroups(control: 'kbm' | 'pad', action: boolean): Group[] {
     [t('ctl.jump'), k('jump')],
   ];
   if (action) moving.push([t('ctl.crouch'), hold('down')]);
+  moving.push([t('ctl.footView'), k('footView')]);
+  if (action) moving.push([t('ctl.shoulder'), t('ctl.shoulderHow', { aim: k('aim'), key: k('footView') })]);
   moving.push([t('ctl.flyUp'), hold('jump')], [t('ctl.flyDown'), k('down')], [t('ctl.stopFlying'), t('key.double', { key: k('jump') })]);
   const groups: Group[] = [{ title: t('ctl.moving'), rows: moving }];
   if (action) {
@@ -227,7 +231,7 @@ function touchGroups(action: boolean): Group[] {
   const k = (a: Action) => key(a, 'touch', action);
   const groups: Group[] = [{
     title: t('ctl.moving'),
-    rows: [[t('ctl.move'), k('move')], [t('ctl.look'), k('look')], [t('tctl.run'), t('tctl.runHow')], [t('tctl.jump'), k('jump')], [t('tctl.crouch'), k('down')]],
+    rows: [[t('ctl.move'), k('move')], [t('ctl.look'), k('look')], [t('tctl.run'), t('tctl.runHow')], [t('tctl.jump'), k('jump')], [t('tctl.crouch'), k('down')], [t('ctl.footView'), k('footView')]],
   }];
   if (action) {
     groups.push({

@@ -1,0 +1,49 @@
+// The third-person view on foot (src/footView.ts): the framing, how walls bring it in, and which way your figure faces.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { backOff, facing, frameFor, turnOf, viewKey } from './footView.ts';
+
+const DO = { alive: true, armed: false, aiming: false, flying: false, speed: 0, touch: false };
+
+test('closer with a gun, closest when aiming, further off on the run', () => {
+  const free = frameFor(DO), armed = frameFor({ ...DO, armed: true }), aim = frameFor({ ...DO, armed: true, aiming: true });
+  assert.ok(free.dist > armed.dist && armed.dist > aim.dist);
+  assert.ok(armed.side > free.side, 'over the shoulder with a gun');
+  assert.ok(frameFor({ ...DO, speed: 5 }).dist > free.dist);
+  assert.equal(frameFor({ ...DO, armed: true, aiming: true, speed: 5 }).dist, aim.dist, 'aiming on the move keeps its place');
+  assert.ok(frameFor({ ...DO, touch: true }).dist < free.dist);
+});
+
+test('empty-handed the figure turns to where it walks, the short way, and keeps its way standing still', () => {
+  let a = 3;
+  for (let i = 0; i < 60; i++) a = facing(a, 0, 1.4 * -Math.sin(-3), 1.4 * -Math.cos(-3), false, 1 / 60);
+  assert.ok(Math.abs(turnOf(a - -3)) < 0.01, `${a}`);
+  let far = 0;
+  let b = 3;
+  for (let i = 0; i < 60; i++) {
+    b = facing(b, 0, 1.4 * -Math.sin(-3), 1.4 * -Math.cos(-3), false, 1 / 60);
+    far = Math.max(far, Math.abs(turnOf(b - Math.PI)));
+  }
+  assert.ok(far < 0.2, 'over the back, not all the way round');
+  assert.equal(facing(1, 2, 0, 0, false, 1 / 60), 1);
+});
+
+test('with a gun up it faces where you look, also walking backwards', () => {
+  let a = 0;
+  for (let i = 0; i < 60; i++) a = facing(a, 1, 0, 2, true, 1 / 60);
+  assert.ok(Math.abs(a - 1) < 0.01);
+});
+
+test('a wall brings the camera in front of it, never through', () => {
+  assert.equal(backOff(() => true), 1);
+  const k = backOff((v) => v < 0.4);
+  assert.ok(k < 0.4 && k > 0.37, `${k}`);
+  assert.equal(backOff(() => false), 0);
+});
+
+test('the view key: the other view, or the other shoulder while aiming', () => {
+  assert.deepEqual(viewKey(false, false, 1), { third: true, side: 1 });
+  assert.deepEqual(viewKey(false, true, 1), { third: true, side: 1 });
+  assert.deepEqual(viewKey(true, true, 1), { third: true, side: -1 });
+  assert.deepEqual(viewKey(true, false, -1), { third: false, side: -1 });
+});

@@ -75,6 +75,8 @@ export interface FrameInput {
   throwPressed: boolean;
   /** The found scope on or off (Zombies): B, or a click of the right stick */
   scopePressed: boolean;
+  /** R3 or the touch View button (with scopePressed): on foot the view from behind you (world/footCam.ts) */
+  viewPressed: boolean;
   /** G, R1 or the touch grenade button held down (Zombies: held, it places a claymore) */
   throwHeld: boolean;
   /** H or the D-pad's left while playing: whistle for a horse (world/horseCall.ts; Use held with nothing to use too) */
@@ -94,7 +96,7 @@ export interface FrameInput {
 export const NO_INPUT: FrameInput = {
   moveX: 0, moveY: 0, lookX: 0, lookY: 0, mouseX: 0, mouseY: 0, sprint: false,
   jumpPressed: false, jumpHeld: false, downHeld: false, clickPressed: false, usePressed: false, useHeld: false, aimHeld: false, steadyHeld: false, reloadPressed: false, reloadHeld: false,
-  menuPressed: false, fpsPressed: false, confirmPressed: false, squarePressed: false, scopePressed: false, speedStep: 0, tabStep: 0, navX: 0, navY: 0, scoreHeld: false, mapPressed: false, fireHeld: false, weaponSlot: 0, weaponCycle: 0, throwPressed: false, throwHeld: false, whistlePressed: false, deletePressed: false, anyPadButton: false,
+  menuPressed: false, fpsPressed: false, confirmPressed: false, squarePressed: false, scopePressed: false, viewPressed: false, speedStep: 0, tabStep: 0, navX: 0, navY: 0, scoreHeld: false, mapPressed: false, fireHeld: false, weaponSlot: 0, weaponCycle: 0, throwPressed: false, throwHeld: false, whistlePressed: false, deletePressed: false, anyPadButton: false,
   throttle: 0, brake: 0, steer: 0,
 };
 
@@ -235,7 +237,7 @@ export class Input {
       menuPressed: this.keyMenu, fpsPressed: this.keyFps, jumpPressed: this.keyJump,
       clickPressed: this.click, usePressed: this.keyUse, reloadPressed: this.keyReload, aimHeld: this.rightHeld,
       fireHeld: this.leftHeld && document.pointerLockElement === this.canvas, weaponSlot: this.slot, weaponCycle: this.cycle,
-      deletePressed: this.keyDelete, throwPressed: this.keyThrow, scopePressed: this.keyScope, whistlePressed: this.keyWhistle,
+      deletePressed: this.keyDelete, throwPressed: this.keyThrow, scopePressed: this.keyScope, viewPressed: false, whistlePressed: this.keyWhistle,
     };
     this.keyDelete = this.keyThrow = this.keyScope = this.keyWhistle = false;
     this.slot = this.cycle = 0;
@@ -311,7 +313,7 @@ export class Input {
       if (edge(BTN.circle)) out.deletePressed = true;
       if (edge(BTN.up)) out.weaponCycle = 1;
       if (edge(BTN.r1)) out.throwPressed = true;
-      if (edge(BTN.r3)) out.scopePressed = true;
+      if (edge(BTN.r3)) out.scopePressed = out.viewPressed = true;
       out.throwHeld ||= !!pressed[BTN.r1];
       if (edge(BTN.down) || edge(BTN.l1)) out.weaponCycle = -1;
       if (edge(BTN.l1)) out.tabStep -= 1;

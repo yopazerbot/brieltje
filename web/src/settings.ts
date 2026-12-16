@@ -28,6 +28,8 @@ export interface Settings {
   /** Baked lighting for the house (test): light bounced between walls, cheaper on weak graphics */
   /** The minimap top right (N) */
   minimap: boolean;
+  /** On foot filmed from behind instead of from your eyes (world/footCam.ts; V) */
+  thirdPerson: boolean;
   /** The FPS counter (F, or Create on the controller) */
   fps: boolean;
   /** The weather and time of day when playing alone (shared/moods.mjs): a mood, or 'auto' */
@@ -37,8 +39,8 @@ export interface Settings {
 }
 
 const KEY = 'briel.settings';
-const DEFAULTS: Settings = { mouse: 1, stick: 1, fov: 72, volume: 0.8, music: 0.5, invert: false, vibration: true, aimAssist: true, minimap: true, fps: false, mood: DEFAULT_CHOICE, motion: defaultMotion() };
-const BOXES = [['set-invert', 'invert'], ['set-vibration', 'vibration'], ['set-aimassist', 'aimAssist'], ['set-minimap', 'minimap'], ['set-fps', 'fps']] as const;
+const DEFAULTS: Settings = { mouse: 1, stick: 1, fov: 72, volume: 0.8, music: 0.5, invert: false, vibration: true, aimAssist: true, minimap: true, thirdPerson: false, fps: false, mood: DEFAULT_CHOICE, motion: defaultMotion() };
+const BOXES = [['set-invert', 'invert'], ['set-vibration', 'vibration'], ['set-aimassist', 'aimAssist'], ['set-minimap', 'minimap'], ['set-thirdperson', 'thirdPerson'], ['set-fps', 'fps']] as const;
 
 function load(): Settings {
   try {
@@ -179,9 +181,9 @@ export class SettingsPanel {
   }
 
   /** A setting's shortcut (N for the minimap, F for the FPS counter): on or off, as its tick box. */
-  toggle(key: 'minimap' | 'fps'): void {
+  toggle(key: 'minimap' | 'fps' | 'thirdPerson'): void {
     this.value[key] = !this.value[key];
-    $(`set-${key}`).checked = this.value[key];
+    $(`set-${key.toLowerCase()}`).checked = this.value[key];
     this.changed();
   }
 

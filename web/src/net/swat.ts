@@ -87,6 +87,8 @@ export interface Body {
   animate(dt: number, pose: Pose): void;
   /** Muzzle flash; returns where the muzzle is */
   flash(): THREE.Vector3 | null;
+  /** Where the muzzle of the gun they hold is now; null without one in view */
+  muzzle?(): THREE.Vector3 | null;
   /** A short flinch when hit */
   flinch?(): void;
   /** Geometry shared with other figures (not to be disposed) */
@@ -780,6 +782,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       f.fire();
       return f.getWorldPosition(new THREE.Vector3());
     },
+    muzzle: () => (shownGun ? (shownGun.userData.flash as THREE.Object3D).getWorldPosition(new THREE.Vector3()) : null),
     flinch() {
       flinch?.reset().setEffectiveWeight(0.9).play();
     },

@@ -1,0 +1,304 @@
+import * as THREE from 'three';
+import { typing } from '../keys';
+import { backOff, facing, frameFor, viewKey, type Frame } from '../footView';
+import { hasSwat, type Body } from '../net/swat';
+import type { WeaponId } from '../weapon';
+import type { World } from './collision';
+
+/**
+ * On foot filmed from behind (Yoshi, 16 Dec 2026: "implement a good looking third-person view with great controls"), as
+ * the open-world and over-the-shoulder games do it. V (or P; the controller's R3, the View button on a phone) switches
+ * between your own eyes and behind you, kept with the settings. Empty-handed the camera goes round you freely and your
+ * figure walks the way you steer it; with a gun it faces where you look and the camera sits over its shoulder; aiming
+ * brings it close, and the same key then changes shoulder. Through a scope you look from your eyes.
+ *
+ * Controls: the camera turns exactly with the mouse or the stick (nothing is eased there, so aim is as sharp as from your
+ * eyes); only its distance, its side and your figure's turn are eased. A wall brings it in at once and lets it out
+ * gently; squeezed right up to you it goes into your eyes. A shot starts where you stand, along the crosshair's line
+ * (weapon.ts shotNear), so nothing between the camera and you is hit.
+ *
+ * Your figure is the one the others see (net/avatars.ts). Cheap: one skinned figure, and a few look-ups along a line a frame.
+ */
+
+/** Seconds between the two views, and from another camera (a car's, a horse's) to this one. */
+const SWAP_S = 0.32;
+const HAND_S = 0.45;
+/** The camera keeps this far from walls, and this far over the ground (m). */
+const SKIN = 0.14;
+const CLEAR = 0.22;
+/** Nearer to your eyes than this it goes into them; out again from the second (m). */
+const TIGHT = [0.55, 0.8];
+
+const ease = (u: number) => (u <= 0 ? 0 : u >= 1 ? 1 : u * u * (3 - 2 * u));
+const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
+const soft = (dt: number, k: number) => 1 - Math.exp(-dt * k);
+
+export interface OnFoot {
+  x: number;
+  z: number;
+  feet: number;
+  /** The height of your eyes, eased over steps and crouching (player.ts) */
+  eyeY: number;
+  yaw: number;
+  pitch: number;
+  crouching: boolean;
+  flying: boolean;
+  /** Feet over the ground (m) */
+  air: number;
+  alive: boolean;
+  armed: boolean;
+  aiming: boolean;
+  /** The gun in your hands has a scope: aiming looks through it, from your eyes */
+  scope: boolean;
+  weapon: WeaponId;
+  touch: boolean;
+}
+
+export class FootCam {
+  /** Filmed from behind (the setting, settings.ts thirdPerson): main.ts sets it and is told when the key changes it */
+  third = false;
+  onThird: (third: boolean) => void = () => {};
+  /** V is another key's now (the team game's call for help): only P switches the view then */
+  vTaken: () => boolean = () => false;
+  /** Metres from the camera to you along the view: a shot starts there (weapon.ts shotNear) */
+  shotNear = 0;
+  /** The view widens a little on the run (main.ts weapon.baseFov) */
+  fovScale = 1;
+  /** Over your right shoulder (1) or your left (-1) */
+  side: 1 | -1 = 1;
+  private active = false;
+  /** 0 in your eyes, 1 behind you */
+  private mix = 0;
+  private open = true;
+  private f: Frame = { dist: 3, side: 0.3, lift: 0.1 };
+  /** The share of the way back the walls leave, eased outwards only */
+  private room = 1;
+  private shoulder = 1;
+  private key = false;
+  // Your figure: which way it faces, its speed from where it was, its height eased over steps.
+  private face = 0;
+  private at = { x: NaN, y: 0, z: 0 };
+  private v = { x: 0, y: 0, z: 0 };
+  private body: Body | null = null;
+  private look = '';
+  private root = new THREE.Group();
+  // Where the camera was last drawn, for coming from another one.
+  private last = { p: new THREE.Vector3(NaN, 0, 0), q: new THREE.Quaternion() };
+  private hand = 0;
+  private from = { p: new THREE.Vector3(), q: new THREE.Quaternion() };
+  private readonly eyes = new THREE.PerspectiveCamera();
+  private readonly eye = new THREE.Vector3();
+  private readonly p = new THREE.Vector3();
+  private readonly q = new THREE.Quaternion();
+  private readonly e = new THREE.Euler(0, 0, 0, 'YXZ');
+  private readonly d = new THREE.Vector3();
+
+  /** `figure` builds your figure as the others see it, `looks` names its look (made again when that changes); `holder` carries it. */
+  constructor(private figure: () => Body, private looks: () => string, holder: THREE.Object3D, private world: World) {
+    this.root.visible = false;
+    holder.add(this.root);
+    window.addEventListener('keydown', (e) => {
+      if (e.repeat || e.ctrlKey || e.altKey || e.metaKey || typing(e) || !this.active) return;
+      if (e.code === 'KeyP' || (e.code === 'KeyV' && !this.vTaken())) this.key = true;
+    });
+  }
+
+  /** The view key was pressed since the last frame (on foot). */
+  takeKey(): boolean {
+    const k = this.key;
+    this.key = false;
+    return k;
+  }
+
+  /** The view key: behind you or your eyes; aiming from behind, the other shoulder. */
+  press(aiming: boolean): void {
+    const was = this.third;
+    ({ third: this.third, side: this.side } = viewKey(this.third, aiming && this.outside, this.side));
+    if (this.third !== was) this.onThird(this.third);
+  }
+
+  /** Filmed from outside now: your figure shows, the gun in your hands doesn't. */
+  get outside(): boolean {
+    return this.active && this.mix > 0.45;
+  }
+
+  /** Where your eyes are (the camera is elsewhere). */
+  get eyePoint(): THREE.Vector3 {
+    return this.eye;
+  }
+
+  /**
+   * What you look at from your own eyes: at the point under the crosshair `reach` m ahead of you. For doors and things
+   * within arm's length; the camera itself while it is in your eyes.
+   */
+  sight(camera: THREE.PerspectiveCamera, reach = 2): THREE.PerspectiveCamera {
+    if (!this.outside) return camera;
+    camera.getWorldDirection(this.d);
+    this.p.copy(camera.position).addScaledVector(this.d, this.shotNear + reach);
+    this.eyes.position.copy(this.eye);
+    this.eyes.up.set(0, 1, 0);
+    this.eyes.lookAt(this.p);
+    this.eyes.updateMatrixWorld();
+    return this.eyes;
+  }
+
+  /** Each frame on foot, after the player has set the camera in their eyes (player.ts): films you from behind instead, or eases between. */
+  follow(dt: number, camera: THREE.PerspectiveCamera, s: OnFoot): void {
+    if (!this.active) {
+      this.active = true;
+      this.key = false;
+      this.mix = this.third ? 1 : 0;
+      this.room = 1;
+      this.open = true;
+      this.face = s.yaw;
+      this.at.x = NaN;
+      Object.assign(this.f, frameFor({ ...s, speed: 0 }));
+      // From a car's or a horse's camera close by: eased over, no cut.
+      if (this.third && this.last.p.distanceTo(camera.position) < 14) {
+        this.hand = HAND_S;
+        this.from.p.copy(this.last.p);
+        this.from.q.copy(this.last.q);
+      }
+    }
+    this.eye.copy(camera.position);
+    const speed = Math.hypot(this.v.x, this.v.z);
+    const want = frameFor({ ...s, speed });
+    const k = soft(dt, s.aiming ? 14 : 7);
+    this.f.dist += (want.dist - this.f.dist) * k;
+    this.f.side += (want.side - this.f.side) * k;
+    this.f.lift += (want.lift - this.f.lift) * k;
+    this.fovScale += (1 + 0.06 * clamp((speed - 2.5) / 3, 0, 1) * (s.aiming ? 0 : 1) * (this.third ? 1 : 0) - this.fovScale) * soft(dt, 4);
+
+    // Down, you see yourself lying there: filmed over your figure, not from the eyes that sink with you.
+    const pivotY = s.alive ? s.eyeY + this.f.lift : s.feet + 0.9 + this.f.lift;
+    const pitch = s.alive ? s.pitch : Math.min(s.pitch, -0.25);
+    const cp = Math.cos(pitch);
+    const dx = -Math.sin(s.yaw) * cp, dy = Math.sin(pitch), dz = -Math.cos(s.yaw) * cp;
+    const rx = Math.cos(s.yaw), rz = -Math.sin(s.yaw);
+    const head = { x: s.x, y: Math.max(s.feet + 0.5, pivotY), z: s.z };
+    this.shoulder += (this.side - this.shoulder) * soft(dt, 9);
+    const off = this.f.side * this.shoulder;
+    const spot = (v: number, side: number) => ({ x: head.x + rx * side - dx * v * this.f.dist, y: head.y - dy * v * this.f.dist, z: head.z + rz * side - dz * v * this.f.dist });
+    // Beside your head first: a wall at your shoulder brings it back over you.
+    const clearSide = backOff((v) => {
+      const p = spot(0, off * v);
+      return !this.world.blocked(head, p, 0.07) && !this.world.touching(p.x, p.z, p.y - 0.1, p.y + 0.1, 0.1);
+    }, 4);
+    const side = off * clearSide;
+    const base = spot(0, side);
+    const room = backOff((v) => {
+      const p = spot(v, side);
+      if (p.y < this.world.groundAt(p.x, p.z, p.y + 0.6, 0).y + CLEAR) return false;
+      return !this.world.blocked(base, p, 0.08) && !this.world.touching(p.x, p.z, p.y - SKIN, p.y + SKIN, SKIN);
+    });
+    // In at once, out gently.
+    this.room = room < this.room ? room : this.room + (room - this.room) * soft(dt, 5);
+    const b = spot(this.room, side);
+    const near = Math.hypot(b.x - head.x, b.y - head.y, b.z - head.z);
+    this.open = near > (this.open ? TIGHT[0] : TIGHT[1]);
+    const out = this.third && this.open && !(s.aiming && s.scope && s.alive) ? 1 : 0;
+    this.mix = clamp(this.mix + Math.sign(out - this.mix) * (dt / SWAP_S), 0, 1);
+    const m = ease(this.mix);
+    this.shotNear = 0;
+    if (m <= 0) {
+      this.hand = 0;
+      return;
+    }
+    this.p.set(b.x, b.y, b.z);
+    this.q.setFromEuler(this.e.set(pitch, s.yaw, 0));
+    camera.position.lerp(this.p, m);
+    camera.quaternion.slerp(this.q, m);
+    if (this.hand > 0) {
+      this.hand = Math.max(0, this.hand - dt);
+      const h = ease(1 - this.hand / HAND_S);
+      this.p.copy(camera.position);
+      camera.position.copy(this.from.p).lerp(this.p, h);
+      this.q.copy(camera.quaternion);
+      camera.quaternion.copy(this.from.q).slerp(this.q, h);
+    }
+    this.shotNear = Math.max(0, (s.x - camera.position.x) * dx + (this.eye.y - camera.position.y) * dy + (s.z - camera.position.z) * dz);
+  }
+
+  /**
+   * Every frame, after the camera is where it will be drawn from: your figure where you stand (`s`), or away with it
+   * (`s` null: not on foot). `elsewhere`: the drop's camera films you, with a figure of its own.
+   */
+  pose(dt: number, camera: THREE.PerspectiveCamera, s: OnFoot | null, elsewhere = false): void {
+    this.last.p.copy(camera.position);
+    this.last.q.copy(camera.quaternion);
+    if (!s) return this.release();
+    // Its speed from where it was (a teleport isn't a run), as the others' figures take it.
+    const jumped = Number.isNaN(this.at.x) || Math.hypot(s.x - this.at.x, s.z - this.at.z) > 3;
+    const k = soft(dt, 12);
+    const per = jumped || dt <= 0 ? 0 : 1 / dt;
+    this.v.x += ((s.x - this.at.x || 0) * per - this.v.x) * k;
+    this.v.z += ((s.z - this.at.z || 0) * per - this.v.z) * k;
+    this.v.y += (clamp((s.feet - this.at.y) * per, -20, 20) - this.v.y) * Math.min(1, k * 2);
+    this.at.x = s.x;
+    this.at.y = s.feet;
+    this.at.z = s.z;
+    if (!this.third && !this.outside) {
+      this.root.visible = false;
+      this.face = s.yaw;
+      return;
+    }
+    const withView = s.armed || s.aiming || s.flying;
+    if (s.alive) this.face = jumped ? s.yaw : facing(this.face, s.yaw, this.v.x, this.v.z, withView, dt);
+    const look = `${this.looks()}|${hasSwat()}`;
+    if (!this.body || look !== this.look) this.build(look);
+    this.root.visible = this.outside && !elsewhere;
+    if (!this.root.visible) return;
+    // Over a kerb or a stair its feet go up with your eyes, not in one frame.
+    const gap = s.feet - this.root.position.y;
+    const y = jumped || s.air > 0.1 || Math.abs(gap) > 0.6 ? s.feet : this.root.position.y + gap * soft(dt, 20);
+    this.root.position.set(s.x, y, s.z);
+    this.root.rotation.set(0, this.face, 0, 'YXZ');
+    const speed = Math.min(8, Math.hypot(this.v.x, this.v.z));
+    const sin = Math.sin(this.face), cos = Math.cos(this.face);
+    this.body!.animate(dt, {
+      speed, forward: -this.v.x * sin - this.v.z * cos, side: this.v.x * cos - this.v.z * sin, armed: s.armed, aim: s.aiming, alive: s.alive,
+      crouch: s.crouching, flying: s.flying, pitch: withView ? s.pitch : 0, weapon: s.weapon, yaw: this.face, air: s.air, vy: this.v.y,
+      seat: null, far: camera.position.distanceTo(this.root.position),
+    });
+  }
+
+  /** Your figure's muzzle flash, when filmed from outside: where the muzzle is (for the smoke), else null. */
+  flash(): THREE.Vector3 | null {
+    return this.outside && this.body ? this.body.flash() : null;
+  }
+
+  /** Where your figure's muzzle is while filmed from outside (weapon.ts: tracers, rockets and beams leave it), else null. */
+  muzzle(): THREE.Vector3 | null {
+    return this.outside ? (this.body?.muzzle?.() ?? null) : null;
+  }
+
+  private build(look: string): void {
+    this.drop();
+    const body = this.figure();
+    // Never in the way of a shot or a look-up: no hit boxes (you are never hit by your own shots).
+    for (const hit of body.hits) hit.removeFromParent();
+    body.hits.length = 0;
+    body.root.traverse((o) => (o.userData.ignoreRay = true));
+    this.root.add(body.root);
+    this.body = body;
+    this.look = look;
+  }
+
+  private drop(): void {
+    if (!this.body) return;
+    this.body.root.removeFromParent();
+    this.body.dispose?.();
+    if (!this.body.shared) this.body.root.traverse((o) => o instanceof THREE.Mesh && o.geometry.dispose());
+    this.body = null;
+  }
+
+  private release(): void {
+    this.active = false;
+    this.mix = 0;
+    this.fovScale = 1;
+    this.shotNear = 0;
+    this.key = false;
+    this.hand = 0;
+    this.root.visible = false;
+  }
+}

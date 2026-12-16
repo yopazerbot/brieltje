@@ -26,6 +26,6 @@
 body.touch #horse-breath { bottom: calc(50px + env(safe-area-inset-bottom, 0px)); font-size: 10px; }
 body.touch .hb-track { width: 96px; height: 4px; }
 
-/* On horseback on touch: the View button (behind the horse or from the saddle) over the Run button, on the left. */
-body.touch #touch.horse .t-view { left: 12px; right: auto; bottom: 236px; width: 50px; height: 50px; font-size: 11px; translate: env(safe-area-inset-left, 0px) 0; }
-@media (max-height: 380px) { body.touch #touch.horse .t-view { bottom: 232px; width: 44px; height: 44px; } }
+/* On foot and on horseback on touch: the View button (from behind, or your own eyes) over the Run button, on the left. */
+body.touch #touch:not(.heli) .t-view { left: 12px; right: auto; bottom: 236px; width: 50px; height: 50px; font-size: 11px; translate: env(safe-area-inset-left, 0px) 0; }
+@media (max-height: 380px) { body.touch #touch:not(.heli) .t-view { bottom: 232px; width: 44px; height: 44px; } }

@@ -30,6 +30,10 @@ export class Tactics {
   private nextCall = 0;
   /** V is taken by something else now (on horseback it switches the view: world/horseCam.ts); the button still calls. */
   keyTaken: () => boolean = () => false;
+  /** The call for help is on offer: V is its key (world/footCam.ts: P switches the view then). */
+  get calling(): boolean {
+    return !this.ping.hidden;
+  }
 
   constructor(scene: THREE.Scene, send: () => void) {
     const material = new THREE.MeshBasicMaterial({ color: '#69f0ae', wireframe: true, depthTest: true });

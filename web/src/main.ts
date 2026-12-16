@@ -48,6 +48,7 @@ import { Rewards } from './world/rewards';
 import WEAPON_SPECS from '../shared/weapons.json';
 import { Horses } from './world/horses';
 import { HorseCam } from './world/horseCam';
+import { FootCam, type OnFoot } from './world/footCam';
 import { HorseFeel } from './world/horseFeel';
 import { HorseCall } from './world/horseCall';
 import { PILLION } from '../shared/horseCall.mjs';
@@ -1030,6 +1031,20 @@ horses.onSpur = (at) => horseFeel.spur(at);
 // On horseback filmed from behind, V to the saddle's view (world/horseCam.ts); your figure is the one the others see.
 const horseCam = new HorseCam(() => avatars.figure(me?.username ?? '', myColour()), scene, world);
 tactics.keyTaken = () => horses.mounted >= 0; // V switches the horse's view while you ride
+// On foot filmed from behind (world/footCam.ts): V, P, R3 or the View button, kept with the settings.
+const footCam = new FootCam(() => avatars.figure(me?.username ?? '', myColour()), () => `${me?.username}|${myColour()}|${avatars.suit(me?.username ?? '', myColour())}`, scene, world);
+footCam.vTaken = () => tactics.calling;
+footCam.onThird = (on) => settings.value.thirdPerson !== on && settings.toggle('thirdPerson');
+weapon.figureMuzzle = () => footCam.muzzle();
+/** You on foot, for the camera behind you. */
+const footNow = (aimHeld: boolean): OnFoot => {
+  const armed = weapon.enabled && !games.peaceful;
+  return {
+    x: player.x, z: player.z, feet: player.feet, eyeY: player.eyeY, yaw: player.yaw, pitch: player.pitch, crouching: player.crouching, flying: player.flying,
+    air: Math.max(0, player.feet - player.ground.y), alive: combat.alive, armed, aiming: armed && aimHeld && combat.alive,
+    scope: weapon.current === 'sniper' || weapon.hasScope(weapon.current), weapon: weapon.current, touch: menu.mode === 'touch',
+  };
+};
 // The cars (the Tesla on our driveway, the Model 3 at the bungalow, a Model Y and a Model 3 by the
 // church, there once the village is); they stop against tree trunks too: these circles, which hold the trunks' blocks
 // (trunkBlocks), so a car or a bike meets a tree as before and its crash is a tree's.
@@ -2550,11 +2565,13 @@ function explode(at: THREE.Vector3, mine: boolean, w: 'bazooka' | 'grenade' = 'b
  */
 function throwGrenade(): void {
   camera.updateMatrixWorld();
-  const eye = camera.getWorldPosition(new THREE.Vector3());
-  const q = camera.getWorldQuaternion(new THREE.Quaternion());
+  const own = footCam.outside; // filmed from behind on foot: from your own eyes, to what is under the crosshair
+  const from3 = footCam.sight(camera, 12);
+  const eye = from3.getWorldPosition(new THREE.Vector3());
+  const q = from3.getWorldQuaternion(new THREE.Quaternion());
   const ahead = new THREE.Vector3(0, 0, -1).applyQuaternion(q);
   const right = new THREE.Vector3(1, 0, 0).applyQuaternion(q);
-  let from = eye.clone().addScaledVector(ahead, 0.35 + weapon.shotNear).addScaledVector(right, 0.15).add(new THREE.Vector3(0, -0.12, 0)); // behind your horse: from where you sit
+  let from = eye.clone().addScaledVector(ahead, 0.35 + (own ? 0 : weapon.shotNear)).addScaledVector(right, 0.15).add(new THREE.Vector3(0, -0.12, 0)); // behind your horse: from where you sit
   if (world.blocked(eye, from) || world.collide(eye, from, 0.05)) from = eye; // up against a wall: from the eye
   const run = player.velocity;
   const vel = ahead.multiplyScalar(GRENADE.speed).add(new THREE.Vector3(run.x, 2.2, run.z));
@@ -2591,7 +2608,7 @@ function fire(): void {
   if (solo) solo.horde.noise(player.x, player.z, weapon.current, performance.now(), SOLO_ME); // gunfire draws the zombies (together the server does this)
   if (alone()) police.fired(); // alone, in front of an officer: fighting on (world/police.ts)
   // Smoke at the muzzle: from every shot of the big guns, now and then from the others (not paint guns).
-  const figureMuzzle = horseCam.flash(); // behind your horse: the flash and the smoke at your figure's gun (world/horseCam.ts)
+  const figureMuzzle = horseCam.flash() ?? footCam.flash(); // filmed from behind: the flash and the smoke at your figure's gun (world/horseCam.ts, world/footCam.ts)
   if (!paintball.on && !shot.rocket && weapon.current !== 'laser' && (weapon.current === 'shotgun' || weapon.current === 'sniper' || shot.lob || Math.random() < 0.3)) effects.muzzleSmoke(figureMuzzle ?? weapon.muzzlePoint());
   rumble(weapon.current === 'pistol' ? 0.25 : 0.6, 0.6, weapon.current === 'rifle' ? 50 : 90);
   if (shot.rocket) fireRocket(shot.rocket.from, shot.rocket.to);
@@ -2996,7 +3013,7 @@ function removeThing(): void {
   const ray = new THREE.Raycaster();
   ray.far = 12;
   camera.updateMatrixWorld();
-  ray.setFromCamera(new THREE.Vector2(0, 0), camera);
+  ray.setFromCamera(new THREE.Vector2(0, 0), footCam.sight(camera, 6));
   const furn = furnishing.pickHit(ray);
   const tesla = pickTesla(ray);
   const character = ray.intersectObject(clowns.group, true).find((h) => h.object.userData.clown !== undefined);
@@ -4239,6 +4256,14 @@ renderer.setAnimationLoop((now: number) => {
       aimAssist.shape(frame, dt, player, camera.position, settings.value.aimAssist && menu.mode === 'pad' && (games.zombies || spiritFight.assisting) && weapon.enabled && !dead, weapon.current === 'sniper');
       const still = games.blindfolded ? NO_INPUT : { ...NO_INPUT, mouseX: frame.mouseX, mouseY: frame.mouseY, lookX: frame.lookX, lookY: frame.lookY };
       player.update(dt, dead || games.blindfolded ? still : frame, camera);
+      // From behind you or your own eyes (world/footCam.ts). R3 stays the found scope's while you aim with that gun.
+      const ownScope = frame.viewPressed && weapon.scopeOwned && frame.aimHeld;
+      if (footCam.takeKey() || (frame.viewPressed && !ownScope)) {
+        footCam.press(frame.aimHeld && weapon.enabled);
+        if (frame.viewPressed) frame.scopePressed = false;
+      }
+      footCam.third = settings.value.thirdPerson;
+      footCam.follow(dt, camera, footNow(frame.aimHeld));
     }
     filmDrop(dt); // in a drop: filmed from behind
     // A blast nearby shakes the view for a moment (on top of where you look, so aim comes back).
@@ -4254,8 +4279,9 @@ renderer.setAnimationLoop((now: number) => {
     const onBike = bikes.mounted !== null;
     const inCar = driving || riding || onBike || helis.aboard || horseCall.behind >= 0; // on a bike, in the helicopter or behind a rider as in a car: no weapons, no doors
     const onHorse = horses.mounted >= 0; // you may shoot from the saddle
-    weapon.hidden = dead || inCar || games.peaceful || player.chute !== null || dropView.outside || watching || horseCam.outside; // in a drop, and until the camera is back in your eyes; behind your horse
-    weapon.shotNear = horses.mounted >= 0 ? horseCam.shotNear : 0; // behind your horse a shot starts where you sit (world/horseCam.ts)
+    weapon.hidden = dead || inCar || games.peaceful || player.chute !== null || dropView.outside || watching || horseCam.outside || footCam.outside; // in a drop, and until the camera is back in your eyes; behind your horse or yourself
+    weapon.shotNear = horses.mounted >= 0 ? horseCam.shotNear : footCam.shotNear; // filmed from behind a shot starts where you are (world/horseCam.ts, world/footCam.ts)
+    const sight = footCam.sight(camera); // what you reach for: from your eyes, also when filmed from behind
 
     // The portals: on a pad (or stopped on one in the car) the list of places opens, and takes the
     // number keys, the wheel or D-pad and E. Not on horseback, nor from the passenger seat.
@@ -4293,7 +4319,7 @@ renderer.setAnimationLoop((now: number) => {
       net.send({ t: 'revive', name: helping.name, on: false });
       helping = null;
     }
-    const target = inCar || onHorse || tagWho || downed ? null : doors.lookedAt(camera) ?? keetDoorway(camera, doors); // an open café door: its doorway (world/keet.ts)
+    const target = inCar || onHorse || tagWho || downed ? null : doors.lookedAt(sight) ?? keetDoorway(sight, doors); // an open café door: its doorway (world/keet.ts)
     // A football within reach (world/football.ts): Use kicks it where you look, harder on the run; a click too where it
     // doesn't shoot (Explore, the school grounds). Before the cars and horses; a door you look at goes first.
     const ball = inCar || onHorse || tagWho || downed || target || dead || player.flying || player.chute !== null ? null : football.near(player.x, player.feet, player.z);
@@ -4470,7 +4496,7 @@ renderer.setAnimationLoop((now: number) => {
       }
     }
     // In a car the view widens a little at speed (world/car.ts: fovScale), from the player's own field of view.
-    weapon.baseFov = settings.value.fov * (driving || riding ? car.fovScale : horses.mounted >= 0 ? horseCam.fovScale : helis.fovScale); // a horse's at a gallop: world/horseCam.ts
+    weapon.baseFov = settings.value.fov * (driving || riding ? car.fovScale : horses.mounted >= 0 ? horseCam.fovScale : helis.fovScale * footCam.fovScale); // a horse's at a gallop: world/horseCam.ts
     if (!weapon.enabled && Math.abs(camera.fov - weapon.baseFov) > 0.01) {
       camera.fov = weapon.baseFov;
       camera.updateProjectionMatrix();
@@ -4483,11 +4509,11 @@ renderer.setAnimationLoop((now: number) => {
     });
     // The view moving with your body on foot (viewMotion.ts; the setting Camera movement): only the drawing, below.
     player.motion.strength = motionStrength(settings.value.motion, menu.mode === 'touch');
-    player.motion.step(dt, !dead && !inCar && !onHorse && !watching && !seat && !watch && !dropView.outside, weapon.enabled ? weapon.aimAmount : 0, weapon.scoped);
+    player.motion.step(dt, !dead && !inCar && !onHorse && !watching && !seat && !watch && !dropView.outside && !footCam.outside, weapon.enabled ? weapon.aimAmount : 0, weapon.scoped);
     player.pitch -= weapon.takeRecover(); // the recoil's climb comes back down after the burst
     player.carry = weapon.carrySpeed; // a heavy gun slows your walk, aiming more
     // The torch: from dusk on, with a gun in your hands and on your feet.
-    torch?.update(camera, weapon.enabled && !dead && !inCar ? Math.max(0, Math.min(1, (mood.night - 0.35) / 0.35)) : 0, dt);
+    torch?.update(footCam.sight(camera, 12), weapon.enabled && !dead && !inCar ? Math.max(0, Math.min(1, (mood.night - 0.35) / 0.35)) : 0, dt);
     // The keys in the prompts come from the one table (src/shortcuts.ts). In Explore a click opens doors too.
     const doorKey = key(action ? 'use' : 'click', mode);
     const use = key('use', mode);
@@ -4550,7 +4576,7 @@ renderer.setAnimationLoop((now: number) => {
     stallChip.update({ on: armed && games.zombies, brk: games.view.phase === 'break' });
     hud.setScope(weapon.scoped, inCar || dropView.outside, weapon.scoped ? weapon.scopeView : undefined);
     touch.setScoped(weapon.scoped);
-    if (armed) hud.setSpread(weapon.spread, weapon.current === 'bazooka' ? 0 : weapon.aimAmount); // the bazooka aims with the crosshair
+    if (armed) hud.setSpread(weapon.spread, weapon.current === 'bazooka' || footCam.outside ? 0 : weapon.aimAmount); // the bazooka aims with the crosshair, as everything does from behind
     document.body.classList.toggle('drop', dropView.outside); // filmed from behind: the hints go low, clear of your figure (style.css)
     // The flying controls for the first few seconds after taking off only (Yoshi: annoying when it stays).
     if (player.flying && !wasFlying) flyHint = 4;
@@ -4734,6 +4760,8 @@ renderer.setAnimationLoop((now: number) => {
   horses.update(dt, camera.position);
   // Your figure in the saddle while filmed from behind (world/horseCam.ts), where the horse is drawn this frame.
   horseCam.pose(dt, horses.mySeat(), { yaw: camera.rotation.y, pitch: horses.look.pitch, armed: weapon.enabled && !games.peaceful, aim: false, weapon: weapon.current, eye: camera.position });
+  // Your figure on foot while filmed from behind (world/footCam.ts).
+  footCam.pose(dt, camera, driving || riding || helis.aboard || horses.mounted >= 0 || horseCall.behind >= 0 || bikes.mounted || watching ? null : footNow(weapon.aimAmount > 0.5 || (frame.aimHeld && !menu.open)), dropView.outside);
   bikes.update(dt, camera.position);
   christmas.update(dt, seasonNow().christmas, camera, renderer.domElement.height);
   sinterklaas.update(dt, camera, driving || riding || horses.mounted >= 0 || bikes.mounted ? null : { x: player.x, z: player.z }, !menu.open, { w: window.innerWidth, h: window.innerHeight });
@@ -5560,6 +5588,7 @@ if (import.meta.env.DEV) {
       getIn,
       getOut,
       horses,
+      footCam, // on foot from behind or from your eyes (world/footCam.ts)
       horseCam, // behind the horse or in the saddle (world/horseCam.ts)
       clowns,
       zombies,
