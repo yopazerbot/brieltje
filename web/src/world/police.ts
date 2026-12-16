@@ -127,7 +127,7 @@ export class PolicePage {
   // ------------------------------------------------------------------ alone
 
   /** Alone: a misdeed of yours (`kind`: one of HEAT's), `n` times. Only alone in free play, armed, off the school grounds. */
-  crime(kind: 'villager' | 'animal' | 'officerHit' | 'officerDown', n = 1): void {
+  crime(kind: 'villager' | 'animal' | 'carjack' | 'officerHit' | 'officerDown', n = 1): void {
     const d = this.deps;
     const me = d.me();
     if (!d.alone() || !me.alive || !me.armed || noShoot(me.x, me.z) || this.soloCuffs) return;

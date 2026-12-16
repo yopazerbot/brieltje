@@ -20,8 +20,16 @@ interface Cabin {
   short: number;
   /** The passenger's wrists over the thighs: from the seat's point, up and forward (m); the figure's arms are short */
   lap: { up: number; ahead: number };
+  /** m from the car's middle to each seat's, when not SEAT_X */
+  x?: number;
+  /** rad the steering wheel's plane leans back from upright, when not the Teslas' */
+  tilt?: number;
 }
 const CABINS: Record<string, Cabin> = {
+  // The village's everyday cars (world/streetCar.ts; their seats and wheels: tools/car_details.py, tools/car_van.py).
+  'proc:street-hatch': { seat: { y: 0.41, z: 0.2, recline: 0.36 }, ankle: { y: 0.36, z: -0.62, spread: 0.12 }, hub: new THREE.Vector3(-0.37, 0.92, -0.325), rim: 0.182, grip: 0, short: 0.06, lap: { up: 0.24, ahead: 0.28 }, x: 0.36 },
+  'proc:street-estate': { seat: { y: 0.41, z: 0.04, recline: 0.36 }, ankle: { y: 0.36, z: -0.78, spread: 0.12 }, hub: new THREE.Vector3(-0.37, 0.92, -0.475), rim: 0.182, grip: 0, short: 0.06, lap: { up: 0.24, ahead: 0.28 }, x: 0.36 },
+  'proc:street-van': { seat: { y: 0.96, z: -0.78, recline: 0.12 }, ankle: { y: 0.62, z: -1.45, spread: 0.12 }, hub: new THREE.Vector3(-0.47, 1.22, -1.205), rim: 0.182, grip: 0, short: 0.06, lap: { up: 0.24, ahead: 0.28 }, x: 0.47, tilt: 0.838 },
   '/models/model-y.glb': { seat: { y: 0.53, z: 0, recline: 0.15 }, ankle: { y: 0.45, z: -0.76, spread: 0.12 }, hub: new THREE.Vector3(-0.37, 0.905, -0.375), rim: 0.185, grip: 0, short: 0.06, lap: { up: 0.24, ahead: 0.08 } },
   '/models/model-3.glb': { seat: { y: 0.38, z: 0.1, recline: 0.3 }, ankle: { y: 0.39, z: -0.66, spread: 0.12 }, hub: new THREE.Vector3(-0.37, 0.86, -0.26), rim: 0.18, grip: 0, short: 0.06, lap: { up: 0.26, ahead: 0.05 } },
 };
@@ -73,6 +81,8 @@ const _p = new THREE.Vector3();
 const _s = new THREE.Vector3();
 const _v = new THREE.Vector3();
 const _w = new THREE.Vector3();
+const _up = new THREE.Vector3();
+const _back = new THREE.Vector3();
 
 function place(i: number): Place {
   return {
@@ -106,7 +116,7 @@ function seatPlaces(places: [Place, Place], cabin: Cabin, m: THREE.Matrix4, yaw:
   _tilt.setFromAxisAngle(X_AXIS, s.recline); // leaning back: the head goes to the back (+z)
   for (let i = 0; i < 2; i++) {
     const { seat, head } = places[i];
-    const x = i ? SEAT_X : -SEAT_X;
+    const x = (i ? 1 : -1) * (cabin.x ?? SEAT_X);
     _w.set(x, s.y, s.z);
     _v.copy(_w).applyMatrix4(m);
     seat.x = _v.x;
@@ -125,10 +135,12 @@ function seatPlaces(places: [Place, Place], cabin: Cabin, m: THREE.Matrix4, yaw:
     c.feet[1].set(x + a.spread, a.y, a.z).applyMatrix4(m);
     c.head = look;
     if (i === 0) {
+      const up = cabin.tilt === undefined ? WHEEL_UP : _up.set(0, Math.cos(cabin.tilt), -Math.sin(cabin.tilt));
+      const back = cabin.tilt === undefined ? WHEEL_BACK : _back.set(0, Math.sin(cabin.tilt), Math.cos(cabin.tilt));
       // The driver's wrists just behind the rim at nine and three o'clock, going round it with the wheel.
       for (let h = 0; h < 2; h++) {
         const at = (h ? -cabin.grip : Math.PI + cabin.grip) + HAND_TURN * turn;
-        c.hands[h].copy(cabin.hub).addScaledVector(X_AXIS, cabin.rim * Math.cos(at)).addScaledVector(WHEEL_UP, cabin.rim * Math.sin(at)).addScaledVector(WHEEL_BACK, cabin.short).applyMatrix4(m);
+        c.hands[h].copy(cabin.hub).addScaledVector(X_AXIS, cabin.rim * Math.cos(at)).addScaledVector(up, cabin.rim * Math.sin(at)).addScaledVector(back, cabin.short).applyMatrix4(m);
       }
     } else {
       // The passenger's on the lap.
@@ -162,6 +174,8 @@ export class CarPeople {
   readonly group = new THREE.Group();
   private occupied = new Map<Car, Occupied>();
   private own: Body | null = null;
+  /** Whoever is still on their way into their seat (world/carJack.ts): not sitting yet */
+  boarding: (name: string) => boolean = () => false;
   private ownColour = '';
   private ownSwat = false;
   /** The car and seat your figure sits in this frame */
@@ -254,6 +268,7 @@ export class CarPeople {
 
   /** Where a player sits in a car drawn this frame (its `driver` or `passenger`, as the server says); null in none. */
   seat(name: string): Seat | null {
+    if (this.boarding(name)) return null;
     for (const o of this.occupied.values()) {
       if (!o.ok) continue;
       if (o.car.driver === name) return o.places[0].seat;

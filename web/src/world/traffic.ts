@@ -5,8 +5,9 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { sound } from '../sound';
 import { horizonReflection } from './car';
 import { boxSpots, carLights, pointsOf, spotsFrom, type LampSpots } from './carLights';
-import { makeRoute, pointAt, scheduled, speedAt, STREET_ORDER, STREET_PAINTS, type Route } from '../../shared/streetCars.mjs';
+import { makeRoute, pointAt, poseAt, streetOf, scheduled, speedAt, STREET, streetId, streetKind, STREET_ORDER, STREET_PAINTS, type Route } from '../../shared/streetCars.mjs';
 import type { World } from './collision';
+import { finished, streetSource, type StreetParts } from './streetCar';
 import { CAST_LAYER } from './tiles';
 
 /**
@@ -45,6 +46,8 @@ export interface Obstacle {
 
 /** A player's car (car.ts), for the traffic to stop behind. */
 export interface OtherCar {
+  /** Nobody drives it: it only stops them standing in the middle of their lane */
+  empty?: boolean;
   x: number;
   z: number;
   yaw: number;
@@ -58,6 +61,19 @@ interface RoadsData {
 
 const KINDS = STREET_ORDER;
 type Kind = (typeof KINDS)[number];
+/** One of the village's own cars next to you, as you can take it (main.ts): parked, or driving by at `v` m/s. */
+export interface StreetNear {
+  id: string;
+  kind: string;
+  /** m from you to its outline */
+  d: number;
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  /** Of the traffic: how fast, and where on its route (the server works its place out from that) */
+  move: { v: number; leg: number; s: number } | null;
+}
 const PAINTS = STREET_PAINTS;
 const ACCEL = 1.5; // m/s2, a calm driver
 const STOP = 5; // m/s2 at most, for someone in the way
@@ -136,6 +152,11 @@ interface Mover {
   x: number;
   z: number;
   yaw: number;
+  y: number;
+  kind: string;
+  /** Taken by a player (setOut); then `away` until its place on the road is out of sight */
+  out: boolean;
+  away: boolean;
   audio: { at: PannerNode; engine: OscillatorNode; hum: GainNode; road: GainNode; filter: BiquadFilterNode; src: AudioBufferSourceNode } | null;
 }
 
@@ -172,24 +193,6 @@ function coloured(g: THREE.BufferGeometry, matrix: THREE.Matrix4, color: THREE.C
 
 const merge = (list: THREE.BufferGeometry[]) => (list.length ? mergeGeometries(list) : new THREE.BufferGeometry());
 
-/**
- * One material for many parts, each with its own roughness and metalness from the vertex attribute `finish`
- * (the lamps glossy, the tyres matt, the rims metal), so they stay one draw call. Two lines more per pixel.
- */
-function finished<T extends THREE.MeshStandardMaterial>(m: T): T {
-  m.onBeforeCompile = (shader) => {
-    shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec4 finish;\nvarying vec2 vFinish;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvFinish = finish.xy;');
-    shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec2 vFinish;')
-      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = vFinish.x;')
-      .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor = vFinish.y;');
-  };
-  m.customProgramCacheKey = () => 'traffic-finish';
-  return m;
-}
-
 /** A car's paint: clear-coated, the sides mirroring the sky over a darker ground (world/car.ts), for Medium and up. */
 function coatedPaint(color: THREE.ColorRepresentation = '#ffffff'): THREE.MeshPhysicalMaterial {
   const m = new THREE.MeshPhysicalMaterial({ vertexColors: true, color, roughness: 0.32, metalness: 0.3, clearcoat: 1, clearcoatRoughness: 0.05, envMapIntensity: 1.4 });
@@ -209,7 +212,7 @@ function plainPaint(color: THREE.ColorRepresentation = '#ffffff'): THREE.MeshSta
  * look along it, whatever its tint (Fresnel), so there it also hides more of what is behind it.
  */
 function glassPaint(): THREE.MeshStandardMaterial {
-  const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.04, metalness: 0, transparent: true, depthWrite: false, envMapIntensity: 1.5 });
+  const m = new THREE.MeshStandardMaterial({ name: 'StreetGlass', vertexColors: true, roughness: 0.04, metalness: 0, transparent: true, depthWrite: false, envMapIntensity: 1.5 });
   horizonReflection(m);
   const before = m.onBeforeCompile;
   m.onBeforeCompile = (shader, renderer) => {
@@ -289,7 +292,7 @@ export class Traffic {
   private wheelGeo = new THREE.BufferGeometry();
   private wheelClose: THREE.BufferGeometry | null = null;
   private fetching = false;
-  private rest = finished(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, metalness: 0.1 }));
+  private rest = finished(new THREE.MeshStandardMaterial({ name: 'Street', vertexColors: true, roughness: 0.6, metalness: 0.1 }));
   /** The moving cars' headlights: as the rest by day, glowing at night */
   private lampMat = finished(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, metalness: 0.1, emissive: '#ffdcaa', emissiveIntensity: 0 }));
   /** Tinted glass you can just see the cabin through, mirroring the sky (as the Teslas', world/car.ts) */
@@ -302,7 +305,10 @@ export class Traffic {
   private shadow = shadowMaterial();
   private plane = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
   private movers: Mover[] = [];
-  private parked: { kind: number; matrix: THREE.Matrix4; color: THREE.Color; x: number; z: number; wheels: THREE.Matrix4[]; patch: THREE.Matrix4 }[] = [];
+  private parked: { kind: number; matrix: THREE.Matrix4; color: THREE.Color; x: number; y: number; z: number; yaw: number; paint: string; wheels: THREE.Matrix4[]; patch: THREE.Matrix4; out: boolean }[] = [];
+  /** The first parked car's block in the collision world */
+  private blocks = 0;
+  private outs = '';
   /** Per model, close by, near and far (kind * 3 + level); the glass not far */
   private parkedMeshes: { paint: THREE.InstancedMesh; rest: THREE.InstancedMesh; glass: THREE.InstancedMesh | null }[] = [];
   /** Per model, the parked cars' shadow: the simple model, only in the sun's map (not on Low and phones) */
@@ -416,8 +422,90 @@ export class Traffic {
       });
     }
     if (!this.wheelGeo.attributes.position || this.models.size < KINDS.length) return;
+    streetSource((kind) => this.partsFor(kind));
     this.addRoutes(data.routes);
     this.addParked(data.parked);
+  }
+
+  /** A model's shapes for a car somebody drives (world/streetCar.ts): everything there is where that is drawn at all. */
+  private async partsFor(kind: Kind): Promise<StreetParts> {
+    if (this.close > 0) await this.fetchClose();
+    const m = this.models.get(kind)!;
+    const g = (this.close > 0 && m.close) || m;
+    return { paint: g.paint, rest: g.rest, glass: g.glass, tail: g.tail, lamp: g.lamp, wheel: (g === m.close && this.wheelClose) || this.wheelGeo, far: m.far, restMat: this.rest, glassMat: this.glassMat, axles: m.axles, track: m.track, wheelR: m.wheel };
+  }
+
+  /**
+   * The village's cars players have now (their ids, shared/streetCars.mjs): not drawn here, nothing to bump into, until
+   * they are back. One of the traffic comes back on its route where you don't see it appear.
+   */
+  setOut(ids: readonly string[]): void {
+    const key = ids.join();
+    if (key === this.outs) return;
+    this.outs = key;
+    const out = new Set(ids);
+    this.parked.forEach((p, n) => {
+      const o = out.has(streetId('parked', n));
+      if (o === p.out) return;
+      p.out = o;
+      this.world.setSolid(this.blocks + n, !o);
+      this.wait = 0;
+    });
+    this.movers.forEach((c, n) => {
+      const o = out.has(streetId('traffic', n));
+      if (o && !c.out) this.hide(c);
+      if (!o && c.out) c.away = true;
+      c.out = o;
+    });
+  }
+
+  /** The village's car nearest to you that you can take now: parked within `reach` m, or driving by slowly enough. */
+  nearest(x: number, z: number, feet: number, reach: number): StreetNear | null {
+    let best: StreetNear | null = null;
+    const far = (o: { x: number; z: number; yaw: number }, length: number, width: number) => {
+      const fx = -Math.sin(o.yaw);
+      const fz = -Math.cos(o.yaw);
+      const dx = x - o.x;
+      const dz = z - o.z;
+      return Math.hypot(Math.max(0, Math.abs(dx * fx + dz * fz) - length / 2), Math.max(0, Math.abs(-dx * fz + dz * fx) - width / 2));
+    };
+    for (const [n, p] of this.parked.entries()) {
+      if (p.out || Math.abs(p.x - x) > 6 || Math.abs(p.z - z) > 6 || Math.abs(p.y - feet) > 1) continue;
+      const m = this.models.get(KINDS[p.kind])!;
+      const d = far(p, m.length, m.width);
+      if (d < reach && (!best || d < best.d)) best = { id: streetId('parked', n), kind: streetKind(KINDS[p.kind], p.paint), d, x: p.x, y: p.y, z: p.z, yaw: p.yaw, move: null };
+    }
+    for (const [n, c] of this.movers.entries()) {
+      if (c.hidden || c.out || c.v > STREET.jackSpeed || Math.abs(c.y - feet) > 1.2) continue;
+      const d = far(c, c.model.length, c.model.width);
+      if (d < STREET.jackReach && (!best || d < best.d)) best = { id: streetId('traffic', n), kind: c.kind, d, x: c.x, y: c.y, z: c.z, yaw: c.yaw, move: { v: c.v, leg: c.leg, s: c.s } };
+    }
+    return best;
+  }
+
+  /** Car `n` of the traffic as it drives here now, for the people in it and for stopping it; null while it isn't on the road. */
+  mover(n: number): { body: THREE.Object3D; kind: string; x: number; y: number; z: number; yaw: number; v: number; near: boolean } | null {
+    const c = this.movers[n];
+    return c && !c.hidden ? { body: c.body, kind: c.kind, x: c.x, y: c.y, z: c.z, yaw: c.yaw, v: c.v, near: c.group.visible && c.level < 2 } : null;
+  }
+
+  /** Where car `id` of the traffic stands once it has rolled on `m` metres; null when it isn't on the road. */
+  stopsAt(id: string, m: number): { x: number; y: number; z: number; yaw: number } | null {
+    const at = streetOf(id);
+    const c = at?.what === 'traffic' ? this.movers[at.n] : null;
+    if (!c || c.hidden) return null;
+    const p = poseAt(c.route.legs[c.leg], c.s + m);
+    return { ...p, y: this.roadAt(p.x, p.z) };
+  }
+
+  /** A parked car's own place; null for one of the traffic. */
+  homeOf(id: string): { x: number; z: number; yaw: number } | null {
+    const at = streetOf(id);
+    return at?.what === 'parked' ? this.parked[at.n] ?? null : null;
+  }
+
+  get moverCount(): number {
+    return this.movers.length;
   }
 
   private addRoutes(routes: RoadsData['routes']): void {
@@ -476,7 +564,7 @@ export class Traffic {
         this.group.add(group);
         this.movers.push({
           route, phase, model, group, body, wheels, front, tail, paints, parts: meshes, level: 1, leg: -1, s: 0, v: 0, spin: 0, hidden: true, gap: Infinity, blocker: null, id: this.movers.length, waited: 0, honkAt: 3, quiet: false,
-          key: `traffic-${this.movers.length}`, solid: false, x: 0, z: 0, yaw: 0, audio: null, brake: false, slot: carLights.reserve(),
+          key: `traffic-${this.movers.length}`, solid: false, x: 0, z: 0, yaw: 0, y: 0, kind: streetKind(kind as Kind, paint), out: false, away: false, audio: null, brake: false, slot: carLights.reserve(),
         });
       }
     }
@@ -498,7 +586,7 @@ export class Traffic {
         return matrix.clone().multiply(m.compose(new THREE.Vector3((side * model.track) / 2, model.wheel, az), outwards[side < 0 ? 0 : 1], new THREE.Vector3(sc, sc, sc)));
       }));
       const patch = new THREE.Matrix4().compose(new THREE.Vector3(x, y + 0.03, z), q, new THREE.Vector3(model.width + 0.7, 1, model.length + 0.7));
-      this.parked.push({ kind, matrix, color: new THREE.Color(PAINTS[paint]), x, z, wheels, patch });
+      this.parked.push({ kind, matrix, color: new THREE.Color(PAINTS[paint]), x, y, z, yaw, paint: PAINTS[paint], wheels, patch, out: false });
       // A block to walk and drive into, its outline the car's.
       const fx = -Math.sin(yaw);
       const fz = -Math.cos(yaw);
@@ -507,7 +595,7 @@ export class Traffic {
       const ring = [[1, 1], [1, -1], [-1, -1], [-1, 1]].map(([a, b]): [number, number] => [x + fx * hl * a - fz * hw * b, z + fz * hl * a + fx * hw * b]);
       blocks.push({ m: 'car', y0: y + 0.2, y1: y + model.height - 0.05, p: [ring], n: 'Car' });
     }
-    this.world.addPrisms(blocks);
+    this.blocks = this.world.addPrisms(blocks);
     const count = (k: number) => Math.max(1, this.parked.filter((p) => p.kind === k).length);
     this.parkedMeshes = KINDS.flatMap((kind, k) => {
       const model = this.models.get(kind)!;
@@ -564,6 +652,7 @@ export class Traffic {
     const wheels = [0, 0];
     let shadows = 0;
     for (const p of this.parked) {
+      if (p.out) continue;
       const d2 = (p.x - eye.x) ** 2 + (p.z - eye.z) ** 2;
       if (d2 > this.reach ** 2) continue;
       const level = this.levelAt(Math.sqrt(d2));
@@ -627,6 +716,10 @@ export class Traffic {
     for (const c of cars) {
       const fx = -Math.sin(c.yaw);
       const fz = -Math.cos(c.yaw);
+      if (c.empty) {
+        circles.push({ x: c.x, z: c.z, r: 0.5, quiet: true });
+        continue;
+      }
       const r = c.spec.width / 2;
       const d = c.spec.length / 2 - r;
       circles.push({ x: c.x + fx * d, z: c.z + fz * d, r }, { x: c.x - fx * d, z: c.z - fz * d, r });
@@ -646,12 +739,19 @@ export class Traffic {
   }
 
   private step(c: Mover, dt: number, eye: THREE.Vector3, circles: (Obstacle & { own?: Mover })[], far: number): void {
+    if (c.out) return;
     const plan = scheduled(c.route, c.phase, this.now);
     if (!plan) {
       this.hide(c);
+      c.away = false;
       return;
     }
     const leg = c.route.legs[plan.leg];
+    if (c.away) {
+      const at = pointAt(leg, plan.s, this.p);
+      if (Math.hypot(at.x - eye.x, at.z - eye.z) < 130) return; // it was taken and is back: not out of thin air before your eyes
+      c.away = false;
+    }
     // How far it is behind its timetable (round a loop, the way round to it).
     let behind = plan.s - c.s;
     if (leg.loop) behind = (((behind % leg.length) + leg.length) % leg.length + 5) % leg.length - 5;
@@ -734,6 +834,7 @@ export class Traffic {
     const yf = this.roadAt(x + (fx * wb) / 2, z + (fz * wb) / 2);
     const yr = this.roadAt(x - (fx * wb) / 2, z - (fz * wb) / 2);
     const y = (yf + yr) / 2;
+    c.y = y;
     if (c.group.visible) {
       const level = this.levelAt(dist - (dist > this.near ? 10 : 0));
       if (level !== c.level) {

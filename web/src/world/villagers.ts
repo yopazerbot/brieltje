@@ -47,10 +47,10 @@ const URL_GLB = '/models/villagers.glb';
 const KINDS = ['man', 'woman', 'elder', 'teen', 'child', 'cyclist', 'dog'] as const;
 const MAN = 0, WOMAN = 1, ELDER = 2, TEEN = 3, CHILD = 4, BIKE = 5, DOG = 6;
 const MAX = [16, 16, 10, 10, 12, 12, 8];
-/** Room for the figures someone else moves (`setExtras`: world/footballLife.ts, the training and the spectators), on top of MAX */
-const EXTRA = [10, 10, 2, 6, 16, 0, 0];
+/** Room for the figures someone else moves (`addExtras`: world/footballLife.ts, the training and the spectators), on top of MAX */
+const EXTRA = [16, 16, 8, 6, 16, 0, 0];
 const ALL = MAX.map((n, k) => n + EXTRA[k]);
-/** The kinds' numbers, for `setExtras` and `dressRow`. */
+/** The kinds' numbers, for `addExtras` and `dressRow`. */
 export const VILLAGER_KIND = { man: 0, woman: 1, elder: 2, teen: 3, child: 4, cyclist: 5, dog: 6 } as const;
 /** Bits of a figure's extras (`flags`): its umbrella up, a cap. */
 export const VILLAGER_UMBRELLA = 1;
@@ -72,6 +72,8 @@ export interface Extra {
   pal: number;
   fade: number;
   flags: number;
+  /** Its whole turn, when it isn't just upright facing `yaw` (a driver pulled out of their car, world/carJack.ts) */
+  quat?: THREE.Quaternion;
 }
 /** How tall each kind stands (m, tools/villagers.py), for what they hold (eachHand) */
 const TALL = [1.79, 1.67, 1.66, 1.71, 1.18, 1.75, 0.6];
@@ -383,7 +385,7 @@ export class Villagers {
   private hubLen: number[] = [];
   private hubDone: boolean[] = [];
   private hubTried: number[] = [];
-  private extras: (() => readonly Extra[]) | null = null;
+  private extras: (() => readonly Extra[])[] = [];
   private prevCars: { x: number; z: number }[] = [];
   private carSpeed: number[] = [];
 
@@ -596,9 +598,14 @@ export class Villagers {
     }
     return out;
   }
-  /** The figures someone else moves, asked for each frame they are drawn (world/footballLife.ts); null for none. */
-  setExtras(fn: (() => readonly Extra[]) | null): void {
-    this.extras = fn;
+  /** The figures someone else moves, asked for each frame they are drawn (world/footballLife.ts, world/carJack.ts). */
+  addExtras(fn: () => readonly Extra[]): void {
+    this.extras.push(fn);
+  }
+
+  /** A short fright from (x, y, z), as a villager's of `kind`. */
+  shout(x: number, y: number, z: number, kind: number): void {
+    cry(x, y, z, kind, true);
   }
 
   /**
@@ -1396,11 +1403,11 @@ export class Villagers {
         leads++;
       }
     }
-    for (const e of this.extras?.() ?? []) {
+    for (const e of this.extras.flatMap((fn) => fn())) {
       if (!this.kinds[e.kind] || counts[e.kind] >= ALL[e.kind]) continue;
       counts[e.kind]++;
       const [k, i] = pickLod(e.kind, e.x, e.z);
-      _m.compose(_v.set(e.x, e.y, e.z), _q.setFromAxisAngle(UP, e.yaw), _s.setScalar(e.scale));
+      _m.compose(_v.set(e.x, e.y, e.z), e.quat ?? _q.setFromAxisAngle(UP, e.yaw), _s.setScalar(e.scale));
       k.mesh.setMatrixAt(i, _m);
       const [rA, rB, mix] = this.rows(k.clips.get(e.clip), e.time);
       k.anim.setXYZW(i, rA, rB, mix, e.pal);

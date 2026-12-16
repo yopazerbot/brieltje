@@ -1,3 +1,4 @@
+import type { JackMsg } from '../world/carJack';
 import type { CarState } from '../world/car';
 import type { Piece } from '../world/furnishing';
 import { serverText, t } from '../i18n';
@@ -171,6 +172,7 @@ export type ServerMsg =
   | { t: 'heli'; heli: unknown; home?: unknown; fix?: unknown }
   /** The spawned Teslas, after one was spawned, moved or taken away (each with its kind) */
   | { t: 'teslas'; list: CarState[] }
+  | JackMsg
   /**
    * A car or a helicopter took damage in a team match (server/vehicleDamage.mjs): `hp` in whole percent, `st` its stage
    * (0 whole, 1 smoke, 2 fire, 3 wreck, 4 gone); on its destruction `by` (a name, for textContent only) and where. Checked as

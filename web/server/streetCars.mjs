@@ -16,7 +16,7 @@
 // - another player's seat: only the village's own drivers are ever pulled out. A car with a player in it is never offered.
 import { boxesOverlap } from '../shared/parking.mjs';
 import { STAGE } from './vehicleDamage.mjs';
-import { jackRoll, jackTimes, makeRoute, mayBe, poseAt, STREET, STREET_ORDER, STREET_PAINTS, streetId, streetKind, streetOf } from '../shared/streetCars.mjs';
+import { goesBack, jackRoll, jackTimes, makeRoute, mayBe, poseAt, STREET, STREET_ORDER, STREET_PAINTS, streetId, streetKind, streetOf } from '../shared/streetCars.mjs';
 
 /** m a page's height for a car may differ from the server's ground (a kerb, a paved drive). */
 const LIFT = 0.6;
@@ -180,12 +180,10 @@ export class StreetCars {
       }
       if (!this.idle.has(car.id)) this.idle.set(car.id, now);
       const left = now - this.idle.get(car.id);
-      if (left < STREET.home) continue;
       const at = streetOf(car.id);
       const p = at.what === 'parked' ? this.parked[at.n] : null;
       const there = !!p && Math.hypot(car.x - p.x, car.z - p.z) < 0.3 && Math.abs(Math.sin(car.yaw - p.yaw)) < 0.05 && Math.cos(car.yaw - p.yaw) > 0;
-      const d = this.nearest(car);
-      if (there ? d > 3 : (left > STREET.idle && d > STREET.clear) || (left > STREET.late && d > STREET.by)) this.back(car);
+      if (goesBack(left, this.nearest(car), there)) this.back(car);
     }
   }
 }

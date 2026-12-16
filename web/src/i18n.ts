@@ -850,6 +850,7 @@ const en = {
   'prompt.riding': 'Riding with {name}  ·  {speed} km/h  ·  {use}  Get out',
   'prompt.nobody': 'nobody',
   'prompt.drive': '{use}  Drive {car}',
+  'prompt.hijack': '{use}  Pull the driver out and take {car}',
   'prompt.rideAlong': '{use}  Ride along with {name}',
   'prompt.carFull': '{a} and {b} are in {car}',
   'prompt.horse': '{speed} km/h  ·  {gallop} gallop  ·  {jump} jump  ·  {view} view  ·  {use}  Get off',
@@ -1432,6 +1433,7 @@ const en = {
   'srv.chuteNotNow': "You can't jump now: only on foot, alive and outside a game.",
   'srv.chuteFight': 'Not right after a fight. Wait a few seconds.',
   'srv.heliFight': 'Not right after a fight. Wait a few seconds.',
+  'srv.streetFull': 'Too many cars are out. Take one of those.',
   'srv.holsterFight': 'Still in the fight for a few seconds: you can be hit until then.',
   'srv.chuteWait': 'Your next parachute in {s} s.',
   'srv.chuteIndoors': 'Go outside first: from up there you would land on the roof.',
@@ -2466,6 +2468,7 @@ const nl = {
   'prompt.riding': 'Je rijdt mee met {name}  ·  {speed} km/u  ·  {use}: uitstappen',
   'prompt.nobody': 'niemand',
   'prompt.drive': '{use}: met {car} rijden',
+  'prompt.hijack': '{use}: trek de bestuurder eruit en neem {car}',
   'prompt.rideAlong': '{use}: meerijden met {name}',
   'prompt.carFull': '{a} en {b} zitten in {car}',
   'prompt.horse': '{speed} km/u  ·  {gallop}: galopperen  ·  {jump}: springen  ·  {view}: zicht  ·  {use}: afstappen',
@@ -3036,6 +3039,7 @@ const nl = {
   'srv.chuteNotNow': 'Nu kan je niet springen: alleen te voet, levend en buiten een spel.',
   'srv.chuteFight': 'Niet vlak na een gevecht. Wacht een paar seconden.',
   'srv.heliFight': 'Niet vlak na een gevecht. Wacht een paar seconden.',
+  'srv.streetFull': "Er zijn te veel auto's weg. Neem een van die.",
   'srv.holsterFight': 'Nog een paar seconden in het gevecht: tot dan kan je nog geraakt worden.',
   'srv.chuteWait': 'Je volgende parachute over {s} s.',
   'srv.chuteIndoors': 'Ga eerst naar buiten: van daarboven zou je op het dak landen.',
@@ -3521,10 +3525,11 @@ const CARS_NL: Record<string, string> = {
   tesla: 'de Tesla', model3: 'de Model 3', churchY: 'de witte Model Y', church3: 'de rode Model 3',
   'modelY-white': 'de witte Model Y', 'modelY-black': 'de zwarte Model Y', 'modelY-grey': 'de grijze Model Y', 'modelY-blue': 'de blauwe Model Y', 'modelY-red': 'de rode Model Y',
   'model3-white': 'de witte Model 3', 'model3-black': 'de zwarte Model 3', 'model3-grey': 'de grijze Model 3', 'model3-blue': 'de blauwe Model 3', 'model3-red': 'de rode Model 3',
+  hatch: 'de hatchback', estate: 'de stationwagen', van: 'de bestelwagen', // the village's everyday cars, in any paint (shared/streetCars.mjs)
   'truck-blue': 'de legertruck', 'truck-red': 'de legertruck', // Attack and defend (shared/assaultFields.mjs)
 };
 export function carName(id: string, fallback: string): string {
-  return current === 'en' ? fallback : CARS_NL[id] ?? fallback;
+  return current === 'en' ? fallback : CARS_NL[id] ?? CARS_NL[id.split('-')[0]] ?? fallback;
 }
 
 /** A Tesla's line in the planner's list, by its kind (shared/car.json keeps the English one). */

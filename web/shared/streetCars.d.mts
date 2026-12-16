@@ -11,6 +11,7 @@ export function streetId(what: 'parked' | 'traffic', n: number): string;
 export function streetOf(id: unknown): { what: 'parked' | 'traffic'; n: number } | null;
 export function streetKind(model: StreetModel, paint: string): string;
 export function streetSpec(kind: unknown): (StreetKind & { model: string; paint: string; metal: number; reverseSpeed: number }) | null;
+export function goesBack(left: number, d: number, there: boolean): boolean;
 /** A route's leg as a timetable: points (x, z), distance along it, the speed and the time at each. */
 export interface Leg {
   x: Float64Array; z: Float64Array; s: Float64Array; v: Float64Array; t: Float64Array;

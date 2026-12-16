@@ -84,7 +84,11 @@ import type { Body } from './net/swat';
 import { setTeamGlow } from './net/swat';
 import { Parachutes } from './world/parachutes';
 import { DropView } from './world/dropView';
+import { CarJacks } from './world/carJack';
 import { CarPeople } from './world/carPeople';
+import { isStreet, StreetRide } from './streetRide';
+import { STREET_KINDS } from '../shared/streetCars.mjs';
+import type { StreetNear } from './world/traffic';
 import { HeliPeople } from './world/heliPeople';
 import { DROP, dropFrom, dropStart, HOME_DROP } from '../shared/parachute.mjs';
 import { netClock } from './net/track';
@@ -1179,6 +1183,13 @@ football.onGoal = (g) => {
 };
 const roadLife = new RoadLife(world, tiles, groundY); // the traffic, parked cars, street signs and the church bells
 scene.add(roadLife.group);
+// The village's everyday cars, taken by a player (src/streetRide.ts), and the scene of one being stopped (world/carJack.ts).
+const jacks = new CarJacks({ villagers, traffic: () => roadLife.traffic, world, holder: scene, figure: (name) => avatars.figure(name, name === me?.username || !name ? myColour() : online.get(name) ?? myColour()), ground: (x, z, y) => world.groundAt(x, z, y, 0).y });
+carPeople.boarding = (name) => jacks.boarding(name);
+const streetRide = new StreetRide({
+  traffic: () => roadLife.traffic, cars: () => cars, mine: () => (driving || riding ? car : null), add: (st) => addPlaced(st), remove: (c) => removePlaced(c),
+  send: (m) => net.send(m as Parameters<typeof net.send>[0]), jack: (m, c) => jacks.start(m, c, true, { x: player.x, z: player.z, yaw: player.yaw }),
+});
 const travelPanel = new TravelPanel();
 const bigMap = new BigMap(document.getElementById('map-mount')!, house.prisms, house.surroundings, house.rooms, house.dips ?? []);
 // The inside of a home arrives with its right (a code, the admin, or a session the server says has it): world/insides.ts.
@@ -1266,12 +1277,13 @@ function removeClown(id: number): void {
 let indoorsAt = makeIndoors([...house.prisms, ...(house.surroundings?.prisms ?? [])], []);
 // The echo of where you are and the walls between you and the sounds of out of doors (world/acoustics.ts).
 const roomSound = (acoustics.now = new Acoustics({ ...CHURCH_DATA, ground: churchAccess.point([0, 0, 0]).y }, (x, z, y) => indoorsAt(x, z, y)));
-const placedCars = () => cars.filter((c) => c.kind);
+const placedCars = () => cars.filter((c) => c.kind && !isStreet(c)); // not the village's own, taken (src/streetRide.ts)
 /** The ids of Steal the flag's parked cars seen so far (addPlaced): not counted as spawned Teslas. */
 const fieldCars = new Set<string>();
 /** A placed Tesla taken away: if you sit in it, you get out first. */
 function removePlaced(c: Car): void {
   if (c === car && (driving || riding)) getOut(false);
+  jacks.end(c.id);
   if (c === car) {
     wantCar = false;
     car = cars[0];
@@ -1284,7 +1296,7 @@ function addPlaced(st: CarState): Car | null {
   const spec = placedSpec(st.kind ?? '', st);
   // Steal the flag's cars (server/flags.mjs, `flag`) don't count against the spawned Teslas' most, as on the server.
   if (st.flag) fieldCars.add(st.id);
-  if (!spec || (!st.flag && placedCars().filter((c) => !fieldCars.has(c.id)).length >= PLACED_MAX)) return null;
+  if (!spec || (!st.flag && !isStreet(st) && placedCars().filter((c) => !fieldCars.has(c.id)).length >= PLACED_MAX)) return null;
   const c = new Car(world, trunks, st.id, spec, st.kind);
   cars.push(c);
   scene.add(c.group);
@@ -1297,10 +1309,11 @@ function addPlaced(st: CarState): Car | null {
  */
 function setPlaced(list: CarState[]): void {
   const want = new Map(list.filter((st) => typeof st.id === 'string' && st.kind).map((st) => [st.id, st]));
-  for (const c of placedCars()) if (want.get(c.id)?.kind !== c.kind) removePlaced(c);
+  for (const c of cars.filter((o) => o.kind)) if (want.get(c.id)?.kind !== c.kind) removePlaced(c);
   for (const st of want.values()) {
     const c = carById(st.id) ?? addPlaced(st);
     if (!c) continue;
+    if (st.id === streetRide.asked && wantCar) car = c; // the village's car you asked for
     c.driver = st.driver ?? null;
     c.passenger = st.passenger ?? null;
     c.park = { x: st.x, y: st.y, z: st.z, yaw: st.yaw };
@@ -1371,7 +1384,7 @@ function loadLocalCars(): void {
   } catch {
     // unreadable, or a private window: none
   }
-  for (const c of placedCars()) removePlaced(c); // all of them anew, where they were put
+  for (const c of cars.filter((o) => o.kind)) removePlaced(c); // all of them anew, where they were put
   setPlaced(list);
   localCar = Math.max(0, ...list.map((st) => Number(st.id.slice(1)))) + 1;
 }
@@ -2718,10 +2731,27 @@ function getIn(): void {
   wantCar = true;
   wantUntil = performance.now() + SEAT_WAIT_MS;
 }
+/** One of the village's own cars (src/streetRide.ts): a parked one you get into, one driving by you stop and pull its driver out of. */
+function takeStreet(n: StreetNear): void {
+  if (down()) return; // reconnecting: no seat without the server's word
+  if (n.move && !net.connected) police.crime('carjack');
+  if (net.connected) {
+    streetRide.ask(n);
+    wantCar = true;
+    wantUntil = performance.now() + SEAT_WAIT_MS;
+    return;
+  }
+  const c = streetRide.take(n, me?.username ?? '');
+  if (!c) return chat.system(() => t('srv.streetFull'));
+  car = c;
+  startDriving();
+}
 function startDriving(): void {
   driving = true;
   wantCar = false;
+  streetRide.asked = null;
   car.enter();
+  if (!jacks.mine(car)) car.openDoor(true, 0.5);
 }
 /** In the passenger seat: the car (someone else drives) carries you, the camera behind it. */
 function startRiding(): void {
@@ -2734,7 +2764,10 @@ function startRiding(): void {
 function getOut(tell = true): void {
   if (!driving && !riding) return;
   const wasRiding = riding;
+  jacks.end(car.id); // still pulling its driver out: left at that
   if (driving) car.leave();
+  car.driver = driving ? null : car.driver;
+  if (!wasRiding) car.openDoor(true, 0.45);
   driving = riding = false;
   const at = car.exitSpot(wasRiding);
   const yaw = Math.atan2(camera.position.x - car.x, camera.position.z - car.z);
@@ -3413,6 +3446,16 @@ net.onMessage = (m: ServerMsg) => {
     case 'heli': { // a helicopter (src/heliPilot.ts): who sits in it, your answer, back on its pad, your step put back
       const v = heliView(m.heli);
       if (v && helis.fromServer(v, { home: m.home === 1, fix: m.fix === 1 })) chat.system(() => t('srv.heliHome'));
+      break;
+    }
+    case 'jack': { // someone stopped one of the village's cars and pulls its driver out (server/streetCars.mjs)
+      const c = carById(m.car.id) ?? addPlaced(m.car);
+      if (!c) break;
+      const mine = m.by === me?.username;
+      if (mine) car = c;
+      c.driver = m.by;
+      const at = mine ? null : avatars.position(m.by);
+      jacks.start(m, c, mine, mine || !at ? { x: mine ? player.x : c.doorSide(m.far).x, z: mine ? player.z : c.doorSide(m.far).z, yaw: player.yaw } : { x: at.x, z: at.z, yaw: 0 });
       break;
     }
     case 'teslas': // one was placed, moved or taken away (and whoever sat in a car taken away got out first, in a 'car')
@@ -4190,7 +4233,7 @@ renderer.setAnimationLoop((now: number) => {
     } else if (driving) {
       // At the wheel: W/S or R2/L2, steer with A/D or the left stick, Space or Cross for the handbrake.
       const [turn, tilt] = player.look(dt, frame);
-      const hit = car.drive(dt, { throttle: frame.throttle, brake: frame.brake, steer: frame.steer, handbrake: frame.jumpHeld }, avatars.obstacles());
+      const hit = jacks.mine(car) ? 0 : car.drive(dt, { throttle: frame.throttle, brake: frame.brake, steer: frame.steer, handbrake: frame.jumpHeld }, avatars.obstacles());
       if (hit > 2.5) {
         car.bump(hit);
         rumble(Math.min(1, hit / 10), 0.6, 140);
@@ -4361,27 +4404,30 @@ renderer.setAnimationLoop((now: number) => {
     if (wantCar && performance.now() >= wantUntil) wantCar = false; // no answer in time: a no (src/carSeat.ts)
     if (!inCar && !wantCar) car = cars.reduce((a, b) => (carAway(b) < carAway(a) ? b : a));
     // Not during the Zombies game (getIn and mountHorse say why if tried anyway).
-    const nearCar = !inCar && !onHorse && !dead && !games.zombies && carAway(car) < CARS.reach && Math.abs(player.feet - car.y) < 1;
+    // One of the village's own, parked or driving by (src/streetRide.ts), when it is nearer; not in a match or a room of its own.
+    const nearStreet = !inCar && !onHorse && !onBike && !dead && !wantCar && !target && !ball && !games.zombies && !games.flagOn && !helis.aboard && !player.flying && player.chute === null && !watching && !rooms.current
+      ? streetRide.near(player.x, player.z, player.feet, CARS.reach, carAway(car)) : null;
+    const nearCar = !inCar && !onHorse && !dead && !games.zombies && !nearStreet && carAway(car) < CARS.reach && Math.abs(player.feet - car.y) < 1;
     // The horses: E next to one gets you on it, and off again.
-    const nearHorse = !inCar && !onHorse && !dead && !nearCar && !games.zombies && horseAsk.of(performance.now()) === null ? horses.nearest(player.x, player.z) : -1;
+    const nearHorse = !inCar && !onHorse && !dead && !nearStreet && !nearCar && !games.zombies && horseAsk.of(performance.now()) === null ? horses.nearest(player.x, player.z) : -1;
     // Someone riding by at a walk with nobody behind them (world/horseCall.ts): E gets you on behind them; together only.
-    const nearBehind = !inCar && !onHorse && !dead && !nearCar && nearHorse < 0 && !games.zombies && net.connected && !!me && horseAsk.of(performance.now()) === null ? horses.behindNear(player.x, player.z, me.username, PILLION.maxSpeed) : -1;
+    const nearBehind = !inCar && !onHorse && !dead && !nearStreet && !nearCar && nearHorse < 0 && !games.zombies && net.connected && !!me && horseAsk.of(performance.now()) === null ? horses.behindNear(player.x, player.z, me.username, PILLION.maxSpeed) : -1;
     // The bikes: E next to one gets you on it, and off again.
-    const nearBike = !inCar && !onHorse && !dead && !nearCar && nearHorse < 0 && !games.zombies && bikeAsk.of(performance.now()) === null ? bikes.nearest(player.x, player.z, player.feet) : null;
+    const nearBike = !inCar && !onHorse && !dead && !nearStreet && !nearCar && nearHorse < 0 && !games.zombies && bikeAsk.of(performance.now()) === null ? bikes.nearest(player.x, player.z, player.feet) : null;
     const bikeTaken = !!nearBike?.rider && nearBike.rider !== me?.username;
     // Sinterklaas or Sint-Maarten on the church square in their days (world/sinterklaas.ts): E next to him, and he hands out a treat.
-    const nearSint = !inCar && !onHorse && !dead && !nearCar && nearHorse < 0 && !nearBike && !target ? [sinterklaas, sintMaarten.rider].find((s) => s.near(player.x, player.z, player.feet)) : undefined;
+    const nearSint = !inCar && !onHorse && !dead && !nearStreet && !nearCar && nearHorse < 0 && !nearBike && !target ? [sinterklaas, sintMaarten.rider].find((s) => s.near(player.x, player.z, player.feet)) : undefined;
     // In front of the notice board on the square (world/townBoard.ts): E opens the menu's whole leaderboard.
-    const nearBoard = !inCar && !onHorse && !dead && !nearCar && nearHorse < 0 && !nearBike && !target && !nearSint && !games.zombies && townBoard.near(player.x, player.z, player.feet);
+    const nearBoard = !inCar && !onHorse && !dead && !nearStreet && !nearCar && nearHorse < 0 && !nearBike && !target && !nearSint && !games.zombies && townBoard.near(player.x, player.z, player.feet);
     const carTaken = !!car.driver && car.driver !== me?.username;
     const seatFree = carTaken && !car.passenger;
     // The helicopter (src/heliPilot.ts): E or Triangle beside it gets you in (together the server says which seat), outside a game; out on a floor.
     // On the way to the others (an account, a join pending, the welcome not come yet) nobody boards.
-    const nearHeli = !inCar && !onHorse && !dead && !nearCar && nearHorse < 0 && !nearBike && !target && (helis.together || !(me || joinPending() || net.connected)) ? helis.near(player.x, player.z, player.feet, (m) => !vehicleWear.out('heli', m.spec.id)) : null;
+    const nearHeli = !inCar && !onHorse && !dead && !nearStreet && !nearCar && nearHorse < 0 && !nearBike && !target && (helis.together || !(me || joinPending() || net.connected)) ? helis.near(player.x, player.z, player.feet, (m) => !vehicleWear.out('heli', m.spec.id)) : null;
     const heliWhy = games.carrying ? 'prompt.flagHeli' : helis.why((games.fenced && !games.teamsOn) || games.zombies || games.flagNoHeli, rules.heli === false); // the teams game flies, as Steal the flag
     // Attack and defend: Use at a crate or vehicle of your side takes what it gives (the id only; the server checks the
     // rest). Getting in wins: by a car or a helicopter Use takes the seat, a step back it takes the ammo.
-    const supply = action && !watching && !dead && !inCar && !onHorse && !onBike && !tagWho && !downed && !target && !ball && net.connected ? supplyAim(nearCar || !!nearHeli) : null;
+    const supply = action && !watching && !dead && !inCar && !onHorse && !onBike && !tagWho && !downed && !target && !ball && net.connected ? supplyAim(nearCar || !!nearStreet || !!nearHeli) : null;
     if (supply && frame.usePressed && performance.now() > supplyWait) {
       supplyWait = performance.now() + 400;
       net.send({ t: 'asup', id: supply.id });
@@ -4395,6 +4441,7 @@ renderer.setAnimationLoop((now: number) => {
     else if (horseCall.behind >= 0 && frame.usePressed) getOffBehind();
     else if (onHorse && frame.usePressed) getOffHorse();
     else if (onBike && frame.usePressed) getOffBike();
+    else if (nearStreet && frame.usePressed) takeStreet(nearStreet);
     else if (nearCar && !target && (!carTaken || seatFree) && !wantCar && frame.usePressed) getIn();
     else if (nearHorse >= 0 && !target && frame.usePressed) mountHorse(nearHorse);
     else if (nearBehind >= 0 && !target && frame.usePressed) mountHorse(nearBehind); // the server seats you behind its rider
@@ -4523,11 +4570,14 @@ renderer.setAnimationLoop((now: number) => {
     let prompt = target ? t(target.home ? 'home.door' : target.locked ? 'prompt.locked' : target.open ? 'prompt.close' : 'prompt.open', { key: doorKey, door: doorName(target.name) }) : '';
     if (target && homeLocks.accountDoor(target.id)) prompt += `  ·  ${t('home.byAccount')}`; // a home the account opens for good
     // The car's speed and keys for the first few seconds in it only (Yoshi, as on a horse).
-    if (driving) prompt = carHint <= 0 ? '' : mode === 'touch' ? t('prompt.drivingTouch', { speed: speed(car.speed), use }) : t('prompt.driving', { speed: speed(car.speed), brake: key('brake', mode), hb: key('handbrake', mode), use });
+    if (driving) prompt = carHint <= 0 || jacks.mine(car) ? '' : mode === 'touch' ? t('prompt.drivingTouch', { speed: speed(car.speed), use }) : t('prompt.driving', { speed: speed(car.speed), brake: key('brake', mode), hb: key('handbrake', mode), use });
     else if (tagWho) prompt = t('prompt.tag', { use, name: tagWho });
     else if (riding) prompt = carHint > 0 ? t('prompt.riding', { name: car.driver ?? t('prompt.nobody'), speed: speed(car.speed), use }) : '';
     else if (horseCall.behind >= 0) prompt = horseHint > 0 ? t('prompt.horseBehind', { name: horses.body(horseCall.behind)?.state.rider ?? '', use }) : '';
-    else if (nearCar && !target) {
+    else if (nearStreet) {
+      const of = nearStreet.kind.split('-')[0] as keyof typeof STREET_KINDS;
+      prompt = t(nearStreet.move ? 'prompt.hijack' : 'prompt.drive', { use, car: carName(nearStreet.kind, STREET_KINDS[of].name) });
+    } else if (nearCar && !target) {
       prompt = !carTaken ? t('prompt.drive', { use, car: carLabel })
         : seatFree ? t('prompt.rideAlong', { use, name: car.driver ?? '' })
         : t('prompt.carFull', { a: car.driver ?? '', b: car.passenger ?? '', car: carLabel });
@@ -4557,7 +4607,7 @@ renderer.setAnimationLoop((now: number) => {
     if (pad) prompt = ''; // the list says it all
     else if (!stallAim && (!inCar || onBike) && portalNear(player.x, player.z) && (onHorse || onBike || !rules.portals || games.fenced || games.flagOn)) prompt = t(onHorse ? 'prompt.horsePortal' : onBike ? 'prompt.bikePortal' : games.fenced ? 'prompt.portalGame' : games.flagOn ? 'prompt.flagPortal' : 'prompt.portalsOff');
     if (!prompt && weapon.laserHint > 0 && weapon.current === 'laser') prompt = t(`laser.hint.${mode}`, { shoot: key('shoot', mode), reload: key('reload', mode) }); // its keys, a few seconds
-    hud.setPrompt(goals.prompt(prompt, mode)); // when it says nothing else: a timed route's race on offer (world/goals.ts)
+    hud.setPrompt(jacks.mine(car) ? '' : goals.prompt(prompt, mode)); // when it says nothing else: a timed route's race on offer (world/goals.ts)
     // The whistle for a horse (world/horseCall.ts): H, the D-pad's left, or Use held with nothing to use; on foot.
     const onFootFree = !dead && !inCar && !onHorse && !watching && !player.flying && player.chute === null;
     const heldWhistle = horseCall.holdUse(dt, frame.useHeld, onFootFree && !prompt && !pad);
@@ -4657,8 +4707,17 @@ renderer.setAnimationLoop((now: number) => {
     gunIndoors(dt, indoors); // the guns mirror a room indoors, not the sky (world/gunSurface.ts)
   }
   netClock.frame(now); // the time the others are drawn at (net/track.ts)
+  // The traffic stops for people and for cars someone drives, never for a parked car (Yoshi: a Tesla on the drive held it up);
+  // one of the village's own left in the middle of its lane does hold it up.
+  streetRide.step(dt, alone(), player.x, player.z);
+  roadLife.update(dt, camera.position, [...avatars.obstacles(), { x: player.x, z: player.z, r: 0.35 }, ...villagers.obstacles(), ...helis.standing()], [
+    ...cars.filter((c) => (driving && c === car) || !!c.driver),
+    ...cars.filter((c) => isStreet(c) && !c.driver && c !== car).map((c) => ({ x: c.x, z: c.z, yaw: c.yaw, spec: c.spec, empty: true })),
+  ]);
+  jacks.update(dt, camera.position); // a car being taken, and the village's drivers at their wheels (world/carJack.ts)
   for (const c of cars) c.update(dt, driving && c === car, camera.position);
-  carPeople.update(dt, cars, driving || riding ? { car, passenger: riding } : null, myColour(), camera); // seated as the cars are drawn
+  jacks.shoot(dt, camera);
+  carPeople.update(dt, cars, (driving || riding) && !jacks.mine(car) ? { car, passenger: riding } : null, myColour(), camera); // seated as the cars are drawn
   helis.update(dt, camera, !menu.open && combat.alive); // the helicopters and, flying, their instruments
   rotorWash.update(dt, helis.machines, camera.position, !phone && quality !== 'low'); // their downwash (world/rotorWash.ts): on Low and phones the dust only
   heliPeople.update(dt, helis.machines, helis.heli ? { heli: helis.heli, seat: helis.seat ?? 0 } : null, myColour(), camera); // seated as the machines are drawn
@@ -4796,8 +4855,6 @@ renderer.setAnimationLoop((now: number) => {
   parachutes.sweep();
   countryside?.update(dt, camera);
   portals.update(dt, camera, renderer.domElement.height);
-  // The traffic stops for people and for cars someone drives, never for a parked car (Yoshi: a Tesla on the drive held it up).
-  roadLife.update(dt, camera.position, [...avatars.obstacles(), { x: player.x, z: player.z, r: 0.35 }, ...villagers.obstacles(), ...helis.standing()], cars.filter((c) => (driving && c === car) || !!c.driver));
   looseProps.low = phone || quality === 'low';
   looseProps.update(dt, camera);
   gardenProps.update(camera, phone || quality === 'low');
@@ -5579,6 +5636,8 @@ if (import.meta.env.DEV) {
       car,
       cars,
       carPeople,
+      jacks,
+      streetRide,
       /** What cars break (world/breakage.ts): breakage.nearest('hedge', x, z), breakage.count. */
       breakage,
       /** The people in the helicopters (world/heliPeople.ts): heliPeople.dummy(helis.machines[0], 1, '#d8452f') fills a seat, heliPeople.report(m) the fit. */

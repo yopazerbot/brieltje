@@ -13,7 +13,7 @@ import { VILLAGER_KIND as K, VILLAGER_UMBRELLA, type Extra, type Villagers } fro
  * - The coach watches the shooting and blows the whistle now and then; an assistant watches the rondo.
  * - Parents and grandparents along the rail in front of the canteen, a few sitting in the low stand; fewer at night
  *   and in the rain (umbrellas up), a wave and a cheer at a goal.
- * The figures are the villagers' (world/villagers.ts `setExtras`: the same models and clips, no extra draw calls), the
+ * The figures are the villagers' (world/villagers.ts `addExtras`: the same models and clips, no extra draw calls), the
  * balls ours (one instanced mesh). Everything here is for show and runs on each page on its own: nothing goes over the
  * network, nothing is a target, and the player's own ball (shared/ball.mjs 'fc', the near half) is the server's.
  * Sounds made in code from where they happen: the kicks, the whistle, the children calling, the cheering; quieter at
@@ -117,7 +117,7 @@ export class FootballLife {
     this.ballMesh.raycast = () => {};
     this.ballMesh.userData.noAO = true;
     this.group.add(this.ballMesh);
-    villagers.setExtras(() => (this.shown > 0 ? this.actors : []));
+    villagers.addExtras(() => (this.shown > 0 ? this.actors : []));
   }
 
   /** Each frame: `eye` where the camera is. */

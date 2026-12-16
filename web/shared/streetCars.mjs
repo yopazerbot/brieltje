@@ -5,9 +5,9 @@
 
 /** Each model: its size (tools/traffic_cars.py writes the same into traffic.glb), top speed (m/s), how it pulls away (m/s2). */
 export const STREET_KINDS = {
-  hatch: { name: 'Hatchback', length: 4.25, width: 1.79, height: 1.46, maxSpeed: 47, accel: 3.6 },
-  estate: { name: 'Estate car', length: 4.69, width: 1.83, height: 1.47, maxSpeed: 52, accel: 3.9 },
-  van: { name: 'Van', length: 5.53, width: 2, height: 2.5, maxSpeed: 42, accel: 2.6 },
+  hatch: { name: 'the hatchback', length: 4.25, width: 1.79, height: 1.46, maxSpeed: 47, accel: 3.6 },
+  estate: { name: 'the estate car', length: 4.69, width: 1.83, height: 1.47, maxSpeed: 52, accel: 3.9 },
+  van: { name: 'the van', length: 5.53, width: 2, height: 2.5, maxSpeed: 42, accel: 2.6 },
 };
 /** In the order of roads.json's parked cars, and their paints. */
 export const STREET_ORDER = ['hatch', 'estate', 'van'];
@@ -49,6 +49,13 @@ export function streetSpec(kind) {
   if (!m) return null;
   const k = STREET_KINDS[m[1]];
   return { ...k, model: `proc:street-${m[1]}`, paint: `#${m[2]}`, metal: 0.5, reverseSpeed: 6 };
+}
+
+/** Whether a taken car left empty for `left` ms goes back: the nearest player `d` m away, `there`: it stands on its own parking place. */
+export function goesBack(left, d, there) {
+  if (left < STREET.home) return false;
+  if (there) return d > 3;
+  return (left > STREET.idle && d > STREET.clear) || (left > STREET.late && d > STREET.by);
 }
 
 // ------------------------------------------------------------------ the traffic's timetable

@@ -32,6 +32,8 @@ interface Loop {
   whine: OscillatorNode;
   whine2: OscillatorNode;
   motor: GainNode;
+  /** The petrol engine's dullness */
+  tone: BiquadFilterNode;
   roll: BiquadFilterNode;
   road: GainNode;
   windBand: BiquadFilterNode;
@@ -53,6 +55,8 @@ export interface CarNoise {
   z: number;
   /** m/s, either way */
   speed: number;
+  /** Someone is at the wheel: a petrol engine idles */
+  on?: boolean;
   /** 0 to 1: how hard the motor pulls (the pedal, or for others' cars how fast it speeds up) */
   load: number;
   /** 0 to 1: how hard it slows down on the motor */
@@ -75,8 +79,16 @@ export interface CarNoise {
   dead?: boolean;
 }
 
+/** Up to which speed (m/s) each gear pulls, and the engine's revolutions a minute idling and where it changes up. */
+const GEARS = [4.5, 9, 15, 23, 33, 60];
+const REVS = [850, 3600];
+
 export class CarSound {
   private loop: Loop | null = null;
+  private revs = REVS[0];
+
+  /** `engine`: a petrol engine with gears (the village's everyday cars), instead of the electric motor's whine. */
+  constructor(private engine = false) {}
 
   /** Every frame the car is in the game. */
   update(n: CarNoise): void {
@@ -91,10 +103,23 @@ export class CarSound {
     a.at.positionZ.setTargetAtTime(n.z, t, 0.03);
     // The motor: about 80 Hz at a crawl to 1.5 kHz flat out, its second note a little off three times higher.
     const f = 80 + v * 26;
-    a.whine.frequency.setTargetAtTime(f, t, 0.05);
-    a.whine2.frequency.setTargetAtTime(f * 3.02, t, 0.05);
     const pull = 0.35 + 0.65 * Math.max(n.load, 0.6 * n.regen);
-    a.motor.gain.setTargetAtTime(Math.min(0.035, 0.002 + v * 0.0012) * pull * (v > 0.3 && !n.dead ? 1 : 0), t, n.dead ? 0.25 : 0.08);
+    if (this.engine) {
+      // Four cylinders: two bangs a turn, and their half as a rougher note under it; up through the gears, down to idle.
+      const g = GEARS.findIndex((top) => v < top);
+      const from = g > 0 ? GEARS[g - 1] * 0.55 : 0;
+      const rpm = Math.max(REVS[0] + 900 * n.load * (v < 3 ? 1 : 0), REVS[0] + (REVS[1] - REVS[0]) * Math.min(1, (v - from) / (GEARS[Math.max(0, g)] - from)));
+      this.revs += (rpm - this.revs) * 0.12;
+      const hz = (this.revs / 60) * 2;
+      a.whine.frequency.setTargetAtTime(hz, t, 0.04);
+      a.whine2.frequency.setTargetAtTime(hz / 2, t, 0.04);
+      a.tone.frequency.setTargetAtTime(160 + 500 * n.load + v * 14, t, 0.08);
+      a.motor.gain.setTargetAtTime(n.dead || !(n.on || v > 0.3) ? 0 : 0.045 + 0.06 * n.load + Math.min(0.03, v * 0.0015), t, 0.12);
+    } else {
+      a.whine.frequency.setTargetAtTime(f, t, 0.05);
+      a.whine2.frequency.setTargetAtTime(f * 3.02, t, 0.05);
+      a.motor.gain.setTargetAtTime(Math.min(0.035, 0.002 + v * 0.0012) * pull * (v > 0.3 && !n.dead ? 1 : 0), t, n.dead ? 0.25 : 0.08);
+    }
     // The tyres: a low rush that opens up with speed; off the paving louder and duller. In the air they fade out
     // (about a tenth of a second) and come back as it lands (the thump is world/car.ts landed).
     a.roll.frequency.setTargetAtTime((n.rough ? 160 : 250) + v * (n.rough ? 45 : 70), t, 0.1);
@@ -145,12 +170,13 @@ export class CarSound {
     };
     // The motor's two notes.
     const motor = gain();
-    const whine = osc('triangle', 80);
-    const whine2 = osc('sine', 240);
-    const second = gain(0.25);
+    const whine = osc(this.engine ? 'sawtooth' : 'triangle', 80);
+    const whine2 = osc(this.engine ? 'sawtooth' : 'sine', 240);
+    const second = gain(this.engine ? 0.6 : 0.25);
+    const tone = filter('lowpass', this.engine ? 220 : 20000, 0.8);
     whine.connect(motor);
     whine2.connect(second).connect(motor);
-    motor.connect(at);
+    motor.connect(tone).connect(at);
     // One noise for the tyres, the wind and the scrub, each through its own filter.
     const roll = filter('lowpass', 250, 0.7);
     const road = gain();
@@ -194,7 +220,7 @@ export class CarSound {
     src.connect(filter('lowpass', 650, 0.8)).connect(washAmp).connect(wash).connect(at);
     const sources = [src, whine, whine2, squeal, squeal2, wobble, flick, slosh];
     for (const s of sources) s.start();
-    return { at, sources, whine, whine2, motor, roll, road, windBand, wind, squeal, squealGain, squeal2, squeal2Gain, scrub, grind, rustle, wash };
+    return { at, sources, whine, whine2, motor, tone, roll, road, windBand, wind, squeal, squealGain, squeal2, squeal2Gain, scrub, grind, rustle, wash };
   }
 
   /** A thump from (x, y, z): `strength` about the speed of the knock (m/s), 1 a kerb, 10 a crash. */

@@ -77,6 +77,8 @@ export interface Pose {
   gesture?: 'holster' | 'spot' | 'cuff' | null;
   /** Taken in by an officer (net/handsUp.ts): both hands up over the head, no gun */
   handsUp?: boolean;
+  /** On foot, taking hold of something (world/carJack.ts): where the wrists go, left then right, in the world, and how much (0 to 1) */
+  grab?: { hands: [THREE.Vector3, THREE.Vector3]; w: number } | null;
 }
 
 export interface Body {
@@ -1052,6 +1054,13 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
         for (const f of fingers) f.bone.quaternion.copy(f.q);
         toReins(arms.l, -1, rideW);
         toReins(arms.r, 1, rideW);
+      }
+      if (p.grab && p.grab.w > 0.01 && !shownGun && !riding) {
+        for (const [arm, hand, s] of [[arms.l, p.grab.hands[0], -1], [arms.r, p.grab.hands[1], 1]] as const) {
+          target.copy(worldPos(arm.wrist, _c)).lerp(hand, p.grab.w);
+          worldPos(arm.upper, pole).addScaledVector(UP, -0.5).addScaledVector(right, s * 0.35).addScaledVector(fwd, -0.1);
+          reach(arm.upper, arm.lower, arm.wrist, target, pole);
+        }
       }
       if (upW > 0.01 && !shownGun) {
         // Hands up (taken in): both arms up over the head, a little apart and forward, the elbows out to the sides.

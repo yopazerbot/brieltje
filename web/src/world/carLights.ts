@@ -273,8 +273,8 @@ export class CarLamps {
   /** Each lamp lit (1) or broken (0): the headlights left and right, the tail lights left and right (world/carDamage.ts) */
   lit = LIT;
 
-  /** `bar`: this car's own copy of the light bar's material (car.ts gives it to the model). */
-  constructor(readonly bar: THREE.MeshStandardMaterial, length: number, width: number, lift: number) {
+  /** `day`: how bright the bar is by day (0: dark lamps that only glow at night). `bar`: this car's own copy of the light bar's material (car.ts gives it to the model). */
+  constructor(readonly bar: THREE.MeshStandardMaterial, length: number, width: number, lift: number, private day = 2) {
     this.spots = boxSpots(length, width, lift);
     this.dayBar = bar.emissive.clone();
   }
@@ -304,7 +304,7 @@ export class CarLamps {
     this.on += ((lit ? 1 : 0) - this.on) * (1 - Math.exp(-dt * 8));
     const k = carLights.night * this.on;
     tail.emissiveIntensity = braking ? 2.5 + 0.5 * k : 0.5 + 1.1 * k; // by day as before: 2.5 braking, else 0.5
-    this.bar.emissiveIntensity = 2 + 3 * k;
+    this.bar.emissiveIntensity = this.day + (this.day ? 3 : 2.5) * k;
     this.bar.emissive.copy(this.dayBar).lerp(HEAD, k);
     if (!shown || k < 0.01) {
       carLights.hide(this.slot);

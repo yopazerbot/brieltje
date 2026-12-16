@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { streetSpec } from '../../shared/streetCars.mjs';
+import { DOOR_OPEN, streetLamp, streetModel } from './streetCar';
 import CARS from '../../shared/car.json';
 import { KNOCK } from '../../shared/bikeKnock.mjs';
 import { truckSpec } from '../../shared/assaultFields.mjs';
@@ -42,7 +44,8 @@ import { skidMarks } from './skidMarks';
  * is taken away again with dispose().
  */
 
-export type CarSpec = (typeof CARS.cars)[keyof typeof CARS.cars];
+/** `accel`: how it pulls away (m/s2, else the Teslas' ACCEL); the village's everyday cars also run on petrol (shared/streetCars.mjs). */
+export type CarSpec = (typeof CARS.cars)[keyof typeof CARS.cars] & { accel?: number };
 type Kind = keyof typeof CARS.placed.kinds;
 /** The most placed Teslas at once. */
 export const PLACED_MAX = CARS.placed.max;
@@ -52,6 +55,8 @@ export function placedSpec(kind: string, at: { x: number; y: number; z: number; 
   // Attack and defend's spawn truck (shared/assaultFields.mjs, world/truck.ts), in its team's colour: never a spawnable kind.
   const truck = truckSpec(kind);
   if (truck) return { ...truck, paint: FLAG_COLORS[kind === 'truck-blue' ? 'blue' : 'red'], village: false, park: { x: at.x, y: at.y, z: at.z, yaw: at.yaw } };
+  const street = streetSpec(kind); // one of the village's everyday cars (world/streetCar.ts)
+  if (street) return { ...street, village: false, park: { x: at.x, y: at.y, z: at.z, yaw: at.yaw } };
   if (!Object.hasOwn(CARS.placed.kinds, kind)) return null;
   const k = CARS.placed.kinds[kind as Kind];
   const base = CARS.cars[k.base as keyof typeof CARS.cars];
@@ -159,6 +164,8 @@ const SPIN_DAMP = 8;      // 1/s: how firmly it stops there
 const CAM_FOLLOW = 5;     // 1/s: how fast the camera follows the car's heading
 const CAM_SLIDE = 3.5;    // 1/s: and while it slides
 const CAM_SWING = 2.5;    // rad/s: the fastest the camera swings round the car (about 140 degrees a second)
+/** m the camera behind the car needs at least; with less it looks for room higher up. */
+const CAM_ROOM = 3.6;
 const CLEAR = 0.3;      // m: lower things (kerbs, paving, a step) don't stop the car
 const SPIN_STEP = 0.3;  // rad: the most a wheel turns per frame on screen (faster, the spokes seem to stand or run back)
 const DRAW = 250;       // m from the eye: further off a car isn't drawn (about 30 draw calls each; the village's parked cars go at 200 m)
@@ -180,6 +187,7 @@ const CALM = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-mo
 const models = new Map<string, Promise<THREE.Group>>();
 function modelCopy(url: string): Promise<THREE.Group> {
   if (url === 'proc:truck') return truckModel(); // in the camp's models (world/truck.ts), a fresh copy each time
+  if (url.startsWith('proc:street-')) return streetModel(url); // the traffic's own models (world/streetCar.ts)
   let scene = models.get(url);
   if (!scene) models.set(url, (scene = new GLTFLoader().loadAsync(url).then((gltf) => gltf.scene)));
   return scene.then((s) => s.clone()); // the original keeps the model's material names (prepare reads them)
@@ -236,7 +244,7 @@ function towardsEye(m: THREE.LineBasicMaterial): THREE.LineBasicMaterial {
   return m;
 }
 /** The parts that cast the car's shadow: the body, its glass and trim, the seats, the tyres. */
-const SHADOW_PARTS = new Set(['Paint', 'Glass', 'GlassDark', 'Trim', 'Interior', 'Tyre', 'Drab']);
+const SHADOW_PARTS = new Set(['Paint', 'Glass', 'GlassDark', 'Trim', 'Interior', 'Tyre', 'Drab', 'Street']);
 /** m from the eye: further off a car shows its simple copy ("Far" in the model), nearer again its full model. */
 const FAR_OUT = 60;
 const FAR_IN = 50;
@@ -381,13 +389,13 @@ function prepare(scene: THREE.Group, own: Record<string, THREE.Material>, blurMa
   scene.traverse((o) => {
     if (o instanceof THREE.Mesh) {
       const name = (o.material as THREE.Material).name;
-      o.material = own[name] ?? MATERIALS[name] ?? MATERIALS.Trim;
+      if (!/^Street/.test(name)) o.material = own[name] ?? MATERIALS[name] ?? MATERIALS.Trim; // the everyday cars' shared ones stay
       o.userData.part = name;
       // Only the parts that make the shadow's outline cast one: the small ones flush with the body and
       // the wheels' insides (behind the tyre) would be 24 more draw calls a car in the shadow pass.
       o.castShadow = SHADOW_PARTS.has(name);
-      o.userData.material = name === 'Glass' || name === 'GlassDark' || name === 'LampGlass' ? 'black_glass' : 'steel'; // bullets spark off it
-      if (name === 'Glass' || name === 'GlassDark') o.renderOrder = 1; // after the cabin behind it
+      o.userData.material = name === 'Glass' || name === 'GlassDark' || name === 'LampGlass' || name === 'StreetGlass' ? 'black_glass' : 'steel'; // bullets spark off it
+      if (name === 'Glass' || name === 'GlassDark' || name === 'StreetGlass') o.renderOrder = 1; // after the cabin behind it
       o.userData.vehicle = true; // bullet holes stay on it when it drives off (see Decals)
     } else if (o instanceof THREE.LineSegments) {
       o.material = (o.name === 'BarLine' ? own.BarLine : own.GapLines) ?? o.material; // the light bar's line, the panel gaps' lines
@@ -528,7 +536,14 @@ export class Car {
   private knock = 0; // s until the next thump over a kerb
   /** Where each tyre's skid mark got to, or null while it grips. */
   private trail: ({ x: number; y: number; z: number } | null)[] = [null, null, null, null];
-  private noise = new CarSound();
+  private noise: CarSound;
+  /** The driver's door of the everyday cars (world/streetCar.ts): how far open it is, and where it goes (0 shut, 1 open) */
+  private door: THREE.Object3D | null = null;
+  private doorAt = 0;
+  private doorTo = 0;
+  private doorShut = 0; // s until it goes shut again by itself
+  /** Moved by a scene (world/carJack.ts) instead of its driver or the server: where it is now */
+  stage: { x: number; y: number; z: number; yaw: number; speed: number } | null = null;
   private spin = 0;
   // Someone else drives it (or it stands where it was left): its states from the server, drawn a little behind.
   private track = new Track<null>([false, false, false, true, false], 10); // x, y, z, yaw, steer
@@ -539,6 +554,7 @@ export class Car {
   private camPitch = 0.22;
   private lookIdle = 0;
   private camBack = 0;
+  private camUp = 0; // how much steeper it looks down for want of room behind the car
   private camSide = 0;
   /** The view a little wider at speed (main.ts multiplies the player's field of view by it). */
   fovScale = 1;
@@ -572,10 +588,16 @@ export class Car {
     this.group.add(this.body, this.chassis, contactShadow(spec));
     this.group.rotation.order = 'YXZ'; // its heading, then the ground's slope under it
     this.body.position.y = ROLL_H;
-    this.lamps = new CarLamps((MATERIALS.LightBar as THREE.MeshStandardMaterial).clone(), spec.length, spec.width, ROLL_H);
+    const street = spec.model.startsWith('proc:street-');
+    this.noise = new CarSound(street);
+    this.lamps = new CarLamps(street ? streetLamp() : (MATERIALS.LightBar as THREE.MeshStandardMaterial).clone(), spec.length, spec.width, ROLL_H, street ? 0 : 2);
     // Less metal than car.json's figure under the clear coat: the base keeps its colour, the coat does the mirroring.
     const paint = (this.paint = new THREE.MeshPhysicalMaterial({ color: spec.paint, metalness: spec.metal * 0.6, roughness: 0.28, clearcoat: 1, clearcoatRoughness: 0.03, envMapIntensity: 2, vertexColors: true }));
     this.plainPaint = new THREE.MeshStandardMaterial({ color: spec.paint, metalness: spec.metal * 0.6, roughness: 0.18, envMapIntensity: 1.6, vertexColors: true });
+    if (street) { // as the traffic's paint (world/traffic.ts), so it looks the same once it is yours
+      Object.assign(paint, { roughness: 0.32, clearcoatRoughness: 0.05, envMapIntensity: 1.4 });
+      Object.assign(this.plainPaint, { roughness: 0.25, envMapIntensity: 1.3 });
+    }
     horizonReflection(paint);
     horizonReflection(this.plainPaint);
     const own: Record<string, THREE.Material> = { Paint: paint, TailLight: this.taillight, LightBar: this.lamps.bar, GapLines: this.gapLine, BarLine: this.barLine };
@@ -630,11 +652,41 @@ export class Car {
       this.wear?.damage.attach(scene); // the parts that dent: the body without its wheels and its far copy
       scene.position.y = -ROLL_H;
       this.body.add(scene);
+      this.door = scene.getObjectByName('Door_L') ?? null;
       this.front = front;
       this.wheels = wheels;
       this.dress();
     }, () => {});
     this.update(0, true);
+  }
+
+  /** Its model is in: before that the traffic still draws it (world/traffic.ts setOut). */
+  get shown(): boolean {
+    return !!this.near;
+  }
+
+  /** The driver's door open or shut; with `s`, open and shut again after so many seconds. */
+  openDoor(open: boolean, s = 0): void {
+    this.doorTo = open ? 1 : 0;
+    this.doorShut = open ? s : 0;
+  }
+
+  /** `d` m out from its driver's door: where someone must have stood whose figure isn't drawn. */
+  doorSide(d: number): { x: number; z: number } {
+    const [fx, fz] = this.forward;
+    const r = -(this.halfW + 0.5 + d);
+    return { x: this.x - fz * r, z: this.z + fx * r };
+  }
+
+  /** m from its middle forward to the driver's door's hinges. */
+  get hingeAhead(): number {
+    return this.door ? -this.door.position.z : this.spec.height > 2 ? 1.3 : 0.8;
+  }
+
+  /** The model's own frame as it stands now, drawn or not (world/carJack.ts). */
+  frame(out: THREE.Matrix4): THREE.Matrix4 {
+    this.body.updateWorldMatrix(true, false);
+    return out.makeTranslation(0, -ROLL_H, 0).premultiply(this.body.matrixWorld);
   }
 
   private get forward(): [number, number] {
@@ -709,6 +761,7 @@ export class Car {
    * from where it is drawn (through a portal), it is there at once; otherwise the ticks move it.
    */
   setPose(s: CarState, snap = false): void {
+    if (this.driver !== s.driver && !this.stage && !snap) this.openDoor(true, 0.5); // someone in or out by it
     this.driver = s.driver;
     this.passenger = s.passenger ?? null;
     if (s.dm) {
@@ -896,7 +949,7 @@ export class Car {
       if (this.pedal > 0) {
         // Keep the same pull away from rest, easing to 35% power near the cap so the higher top speed is reachable.
         if (u < -0.3) brake += BRAKE * this.pedal * MASS;
-        else drive += ACCEL * this.pedal * Math.max(0, 1 - 0.65 * (u / max) ** 2) * MASS;
+        else drive += (this.spec.accel ?? ACCEL) * this.pedal * Math.max(0, 1 - 0.65 * (u / max) ** 2) * MASS;
       }
       if (this.brakePedal > 0) {
         if (u > 0.3 || !this.reverse) brake += BRAKE * this.brakePedal * MASS;
@@ -1118,14 +1171,28 @@ export class Car {
     const dist = 6.5 + this.camBack;
     // It rides the bumps a little, and dips with the body as the car lands (world/carBody.ts land).
     const target: Point = { x: this.x, y: this.y + this.ride.lift + 1.4 + (CALM ? 0 : 0.5 * this.motion.heave + 0.8 * this.motion.sink), z: this.z };
-    const want: Point = {
-      x: target.x + Math.sin(h) * Math.cos(this.camPitch) * dist + Math.cos(h) * this.camSide,
-      y: target.y + Math.sin(this.camPitch) * dist,
-      z: target.z + Math.cos(h) * Math.cos(this.camPitch) * dist - Math.sin(h) * this.camSide,
-    };
+    const from = (pitch: number): Point => ({
+      x: target.x + Math.sin(h) * Math.cos(pitch) * dist + Math.cos(h) * this.camSide,
+      y: target.y + Math.sin(pitch) * dist,
+      z: target.z + Math.cos(h) * Math.cos(pitch) * dist - Math.sin(h) * this.camSide,
+    });
+    const give = this.wear?.brush ? this.wear.give : undefined;
+    const roomAt = (pitch: number) => this.world.clearance(target, from(pitch), this.key, give);
+    // Its back to a wall or a garage door: from higher up, as far as that gives room, not from inside its own boot.
+    let up = 0;
+    if (roomAt(this.camPitch) * dist < CAM_ROOM) {
+      let best = 0;
+      for (let p = this.camPitch + 0.2; p < 1.25; p += 0.2) {
+        const r = roomAt(p);
+        if (r > best + 0.02) [best, up] = [r, p - this.camPitch];
+        if (r * dist >= CAM_ROOM) break;
+      }
+    }
+    this.camUp += (up - this.camUp) * (1 - Math.exp(-d * 6));
+    const want = from(this.camPitch + this.camUp);
     // Something between the car and the camera (a wall, a hedge): come closer.
     // (Not the hedge it is pushing through: the camera would close in on the car inside it.)
-    const k = Math.max(0.15, this.world.clearance(target, want, this.key, this.wear?.brush ? this.wear.give : undefined) - 0.3 / dist);
+    const k = Math.max(0.15, this.world.clearance(target, want, this.key, give) - 0.3 / dist);
     camera.position.set(target.x + (want.x - target.x) * k, target.y + (want.y - target.y) * k, target.z + (want.z - target.z) * k);
     // Never under the ground there (a bank or a slope behind the car, the car in a ditch): a little over it, as a view
     // from under the ground shows the world upside down. The ground at most the car's roof high: not a roof over it.
@@ -1160,7 +1227,19 @@ export class Car {
       this.world.setMoving(this.key, null); // nothing to walk or drive into before it is there
       return;
     }
-    if (!local && this.track.at(netClock.time, this.pose)) {
+    if (this.door) {
+      if (this.doorShut > 0 && (this.doorShut -= dt) <= 0) this.doorTo = 0;
+      const go = Math.sign(this.doorTo - this.doorAt) * dt * (this.doorTo ? 3.4 : 2.8);
+      this.doorAt = Math.abs(this.doorTo - this.doorAt) <= Math.abs(go) ? this.doorTo : this.doorAt + go;
+      if (go && this.doorAt === 0) this.noise.thump(this.x, this.y, this.z, 1.6); // it falls shut
+      this.door.rotation.y = -DOOR_OPEN * this.doorAt * this.doorAt * (3 - 2 * this.doorAt);
+    }
+    if (this.stage) {
+      const { x, y, z, yaw, speed } = this.stage;
+      this.braking = speed < this.speed;
+      Object.assign(this, { x, y, z, yaw, speed, steer: 0 });
+      this.track.clear();
+    } else if (!local && this.track.at(netClock.time, this.pose)) {
       const [x, y, z, yaw, steer] = this.pose;
       // Its speed along its heading from how far it moved this frame, smoothed for the wheels and the sound.
       const v = dt > 0 ? ((x - this.x) * -Math.sin(yaw) + (z - this.z) * -Math.cos(yaw)) / dt : 0;
@@ -1267,6 +1346,7 @@ export class Car {
     const worn = wear ? this.worn(wear, dt, local) : null;
     this.noise.update({
       ...worn,
+      on: local || !!this.driver,
       x: this.x, y: this.y, z: this.z, speed: Math.abs(this.speed),
       load: local ? Math.min(1, this.pushing) : Math.min(1, Math.max(0, this.along / 5)),
       regen: Math.min(1, Math.max(0, (-this.along * Math.sign(this.speed)) / 6)),

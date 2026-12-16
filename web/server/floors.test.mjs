@@ -23,7 +23,7 @@ test('the page\'s numbers copied here are still the page\'s (src/world/bike.ts, 
   assert.match(bike, /return PEDAL \* \(1 - clamp\(slope \* 8, -0\.3, 0\.35\)\);/, 'bike.ts pedalCap');
   const car = text('../src/world/car.ts');
   for (const k of ['ACCEL', 'BRAKE', 'TYRE']) assert.equal(constant(car, k), CAR[k], `car.ts ${k}`);
-  assert.match(car, /ACCEL \* this\.pedal \* Math\.max\(0, 1 - 0\.65 \* \(u \/ max\) \*\* 2\)/, 'car.ts: the pull less towards the top');
+  assert.match(car, /\(this\.spec\.accel \?\? ACCEL\) \* this\.pedal \* Math\.max\(0, 1 - 0\.65 \* \(u \/ max\) \*\* 2\)/, 'car.ts: the pull less towards the top');
   assert.match(text('../src/main.ts'), /REAL_WALK = 1\.4\b/, 'main.ts REAL_WALK');
   assert.equal(RUN, 3.5);
 });
