@@ -15,6 +15,11 @@ const LONG_MS = 18;
 /** A warm-up view is done once nothing new comes and two frames in a row take under QUICK_MS; at most MAX_FRAMES. */
 const QUICK_MS = 20;
 const MAX_FRAMES = 12;
+/** Calm (StartWarm.calm): this long without a frame over FROZEN_MS, CALM_MAX at most; each view for CALM_VIEW frames. */
+const CALM_MS = 1500;
+const FROZEN_MS = 150;
+const CALM_MAX = 6000;
+const CALM_VIEW = 8;
 
 let begun = false;
 /** The last frame's length (ms) and the usual one, from the page's own frames; kept once play has begun and a job asks */
@@ -109,13 +114,14 @@ export class StartWarm {
   }
 
   /**
-   * After the warm-up, until play begins: the camera where play begins (`view`), not drawn. Back at the start screen's
+   * After the warm-up, until play begins: the camera where play begins (`view`), drawn when `drawn` (after `calm`: a
+   * pause in the drawing let the freezes come back). Back at the start screen's
    * view for those last frames, everything placed round the eye (the tiles, the grass, what is shown near) went back
    * to the house and was placed again in the first frame of play, and things near the house went into its shadow.
    */
-  hold(view: (() => void) | null): void {
+  hold(view: (() => void) | null, drawn = false): void {
     this.view = view;
-    this.drawn = null;
+    this.drawn = drawn ? () => undefined : null;
   }
 
   /** The frame loop on the start screen: the camera for this frame, the view being warmed or else `still` (the start screen's). */
@@ -160,6 +166,32 @@ export class StartWarm {
           if (performance.now() >= until) break;
         }
         step(i + 1);
+      }
+    } finally {
+      clearTimeout(timer);
+      this.view = null;
+      this.drawn = null;
+    }
+  }
+
+  /**
+   * Goes on drawing the views in turn until the frames have been calm for CALM_MS. A graphics driver (NVIDIA's, on
+   * Windows) makes faster versions of the shaders once they have been drawn a while, and every drawing waits for it:
+   * freezes of 0.2 to 2.8 s with nothing new on the page, until now in the first seconds of play. Here they pass unseen.
+   */
+  async calm(views: (() => void)[], until: number): Promise<void> {
+    const end = Math.min(until, performance.now() + CALM_MAX);
+    let timer = 0;
+    const late = new Promise<null>((r) => (timer = window.setTimeout(() => r(null), Math.max(0, end - performance.now()))));
+    try {
+      let last = performance.now();
+      let since = last;
+      for (let n = 0; views.length && last < end && last - since < CALM_MS && !this.cancelled; n++) {
+        this.view = views[Math.floor(n / CALM_VIEW) % views.length];
+        if ((await Promise.race([new Promise<number>((r) => (this.drawn = r)), late])) === null) return;
+        const now = performance.now();
+        if (now - last > FROZEN_MS) since = now;
+        last = now;
       }
     } finally {
       clearTimeout(timer);

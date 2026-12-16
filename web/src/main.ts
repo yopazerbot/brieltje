@@ -469,6 +469,7 @@ async function getEverythingReady(at: Portal | null, zombiesStart: boolean): Pro
   helis.warm(true); // and the helicopter with its blur, blades and far copy, its shadows' programs too (src/heliPilot.ts)
   try {
     await warm.frames(views, renderer.info, () => glassProbe.midSet, until, (done) => getReady(0.85 + (0.15 * done) / views.length, () => t('load.ready')));
+    if (!phone) await warm.calm(views, until); // the driver's freezes pass behind the start screen (src/startWarm.ts)
   } finally {
     goals.warming(false);
     carPeople.warming(false);
@@ -484,7 +485,7 @@ async function getEverythingReady(at: Portal | null, zombiesStart: boolean): Pro
     if (!movedAway) player.place(keep.x, keep.z, keep.feet, keep.yaw, keep.pitch);
     player.update(0, NO_INPUT, camera);
     // Until play begins, the camera stays where play begins (in your eyes, as begin places you), not on the house.
-    warm.hold(() => player.update(0, NO_INPUT, camera));
+    warm.hold(() => player.update(0, NO_INPUT, camera), !phone);
     performance.mark('briel:play');
   }
 }
