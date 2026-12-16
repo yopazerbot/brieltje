@@ -482,9 +482,9 @@ const POPLAR = 3;
 
 /**
  * The cells of the trees' picture sheet (tools/far_trees.py renders it: 4 x 4, row by row from the top) for each kind:
- * broad crowns turning (dull green, olive, ochre, ochre and rust, rust, brown, two thinning), bare ones, spruces, poplars.
+ * broad crowns turning (dull green, olive, ochre, ochre and rust, rust, brown, two thinning), bare ones, a bare poplar, spruces, poplars.
  */
-const CELLS = { broad: [0, 1, 2, 3, 4, 5, 6, 7], bare: [8, 9, 10], conifer: [11, 12, 13], poplar: [14, 15] };
+const CELLS = { broad: [0, 1, 2, 3, 4, 5, 6, 7], bare: [8, 9], barePoplar: 10, conifer: [11, 12, 13], poplar: [14, 15] };
 const GRID = 4;
 const SHEET = '/textures/far_trees_color.webp';
 const SHEET_NORMAL = '/textures/far_trees_normal.webp';
@@ -496,7 +496,7 @@ const SHEET_NORMAL = '/textures/far_trees_normal.webp';
  * poplars), its height and is mirrored or not. A broad-leaved tree has three pictures, its green one, its autumn one
  * (a row keeps to a colour, as one farm's trees or one wood's edge turn alike) and its bare one, and a number of its
  * own (`pick` w, 0 to 1) that says when it turns and when it stands bare: the vertex shader picks the picture by the
- * date (FarTrees). A spruce's w is 2 (never bare); a poplar's is 4 plus its number (its picture tinted by the date).
+ * date (FarTrees). A spruce's w is 2 (never bare); a poplar's is 4 plus its number (its leafy picture tinted by the date).
  *
  * Each tree is a square of four corners with the tree's foot at `centre` (its picture's bottom middle), `corner` (x
  * from -0.5 to 0.5, y from 0 up to 1) and `size` (its width and height, metres); `uv` is the place in its picture's
@@ -546,7 +546,7 @@ function treeCards(rows: TreeRow[]): THREE.BufferGeometry {
       const leafy = kind === CONIFER || kind === POPLAR;
       const green = leafy ? first : rand2() < 0.65 ? rowGreen : pickGreen();
       const autumn = leafy || !novemberBare ? first : rand2() < 0.65 ? rowAutumn : pickAutumn(rand2());
-      const bare = leafy ? first : novemberBare ? first : CELLS.bare[Math.floor(rand2() * CELLS.bare.length)];
+      const bare = kind === POPLAR ? CELLS.barePoplar : leafy ? first : novemberBare ? first : CELLS.bare[Math.floor(rand2() * CELLS.bare.length)];
       if (kind === POPLAR) own = rand2();
       const w0 = kind === CONIFER ? 2 : kind === POPLAR ? 4 + own : own;
       // The picture is a square as tall as the tree; a broad crown's width a little over its height (an oak in a field).
@@ -660,16 +660,16 @@ ${FAR_LAND_GLSL}`)
         );
       shader.fragmentShader = shader.fragmentShader
         .replace('#include <common>', '#include <common>\nvarying float vFtPoplar;\nvarying float vFtTurn;\nvarying float vFtBare;')
-        // The poplars' pictures are of the end of November, yellow: green before they turn; bare, grey-brown and
-        // thinned to their twigs (a hash per texel of the picture, so it keeps to the tree).
+        // The poplars' pictures are of the end of November, yellow: green before they turn. Bare trees' twigs are
+        // thinner than a texel further off: their share of it counts for more, or they would drop out of the cut.
         .replace(
           '#include <map_fragment>',
           `#include <map_fragment>
           #ifdef USE_MAP
-          if (vFtPoplar > 0.5) {
+          if (vFtBare > 0.5) diffuseColor.a = min(1.0, diffuseColor.a * 1.8);
+          else if (vFtPoplar > 0.5) {
             float ftLum = dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11));
-            diffuseColor.rgb = vFtBare > 0.5 ? ftLum * vec3(1.08, 0.96, 0.86) : mix(ftLum * vec3(0.72, 1.16, 0.48), diffuseColor.rgb, vFtTurn);
-            if (vFtBare > 0.5 && fract(sin(dot(floor(vMapUv * 1024.0), vec2(12.9898, 78.233))) * 43758.5453) > 0.42) discard;
+            diffuseColor.rgb = mix(ftLum * vec3(0.72, 1.16, 0.48), diffuseColor.rgb, vFtTurn);
           }
           #endif`,
         )

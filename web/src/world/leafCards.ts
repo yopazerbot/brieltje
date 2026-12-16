@@ -324,36 +324,42 @@ function twigTree(c: Canvas, rand: Rand, x: number, y: number, angle: number, le
   }
 }
 
-/** Bare twigs of an oak, lime or beech: a dense fan of fine twigs that fork and fork again, each zigzagging a little. */
+/**
+ * Bare twigs of an oak, lime or beech: one shoot that carries on the branch it stands on, side twigs either way that
+ * fork and fork again to a pixel across, each zigzagging a little from bud to bud.
+ */
 function* paintBareBroad(c: Canvas, rand: Rand): Steps {
-  for (let k = 0; k < 3; k++) {
-    const a = Math.PI / 2 - (k - 1) * 0.38 + (rand() - 0.5) * 0.12;
-    twigTree(c, rand, TILE / 2 + (k - 1) * 14, 6, a, TILE * (k === 1 ? 0.88 : 0.7), k === 1 ? 6.5 : 5, 3, { spread: 0.55, kids: 4, zig: 0.3, shrink: 0.92, spurs: 0.25 });
+  twigTree(c, rand, TILE / 2, 6, Math.PI / 2, TILE * 0.9, 5.2, 3, { spread: 0.72, kids: 6, zig: 0.22, shrink: 0.8, spurs: 0.15 });
+  yield;
+  // Two thinner ones beside it, from the same knot.
+  for (const side of [-1, 1]) {
+    twigTree(c, rand, TILE / 2 + side * 4, 10, Math.PI / 2 - side * (0.5 + rand() * 0.15), TILE * 0.6, 3.4, 2, { spread: 0.62, kids: 5, zig: 0.24, shrink: 0.75, spurs: 0.15 });
     yield;
   }
 }
 
-/** A birch's bare twigs: a few thin branches out of the foot, long fine whips hanging from them, purple-brown (per corner). */
+/** A birch's bare twigs: thin shoots out of the foot with long fine whips hanging from them, hardly forked, purple-brown (per corner). */
 function* paintBareBirch(c: Canvas, rand: Rand): Steps {
-  for (let k = 0; k < 4; k++) {
-    const a = Math.PI / 2 - (k - 1.5) * 0.5 + (rand() - 0.5) * 0.2;
-    twigTree(c, rand, TILE / 2 + (k - 1.5) * 12, 6, a, TILE * (0.75 + rand() * 0.15), 4, 2, { spread: 0.5, kids: 5, zig: 0.12, shrink: 1.15, droop: 0.07 });
+  for (let k = 0; k < 5; k++) {
+    const a = Math.PI / 2 - (k - 2) * 0.3 + (rand() - 0.5) * 0.15;
+    twigTree(c, rand, TILE / 2 + (k - 2) * 10, 6, a, TILE * (0.72 + rand() * 0.2), 2.8, 2, { spread: 0.42, kids: 6, zig: 0.1, shrink: 0.9, droop: 0.06 });
     yield;
   }
 }
 
-/** A fruit tree's bare wood: short, thick and crooked, with fruiting spurs all along and the odd straight shoot upwards. */
+/** A fruit tree's bare wood: thicker and crooked, with fruiting spurs all along and the odd straight shoot upwards. */
 function* paintBareFruit(c: Canvas, rand: Rand): Steps {
-  for (let k = 0; k < 3; k++) {
-    const a = Math.PI / 2 - (k - 1) * 0.55 + (rand() - 0.5) * 0.2;
-    twigTree(c, rand, TILE / 2 + (k - 1) * 16, 6, a, TILE * (0.62 + rand() * 0.15), 8, 3, { spread: 0.8, kids: 3, zig: 0.7, shrink: 0.85, spurs: 0.9 });
+  twigTree(c, rand, TILE / 2, 6, Math.PI / 2, TILE * 0.82, 6.5, 3, { spread: 0.8, kids: 6, zig: 0.5, shrink: 0.72, spurs: 0.9 });
+  yield;
+  for (const side of [-1, 1]) {
+    twigTree(c, rand, TILE / 2 + side * 4, 10, Math.PI / 2 - side * 0.6, TILE * 0.55, 4, 2, { spread: 0.75, kids: 5, zig: 0.5, shrink: 0.75, spurs: 0.9 });
     yield;
   }
   // Water shoots: long, thin and straight up from the older wood.
   for (let i = 0; i < 4; i++) {
     const x = TILE * (0.3 + rand() * 0.4);
     const y = TILE * (0.2 + rand() * 0.3);
-    c.twig(x, y, x + (rand() - 0.5) * 30, y + TILE * (0.2 + rand() * 0.15), 2.4, 1.2);
+    c.twig(x, y, x + (rand() - 0.5) * 30, y + TILE * (0.2 + rand() * 0.15), 2.2, 1.2);
   }
   yield;
 }
@@ -361,10 +367,11 @@ function* paintBareFruit(c: Canvas, rand: Rand): Steps {
 /** A Lombardy poplar's bare twigs: steep shoots close along the main one, all reaching up. */
 function* paintBarePoplar(c: Canvas, rand: Rand): Steps {
   for (let k = 0; k < 3; k++) {
-    twigTree(c, rand, TILE / 2 + (k - 1) * 30, 6, Math.PI / 2 - (k - 1) * 0.12, TILE * (0.85 - Math.abs(k - 1) * 0.12), 5, 3, { spread: 0.26, kids: 5, zig: 0.1, shrink: 1.05 });
+    twigTree(c, rand, TILE / 2 + (k - 1) * 20, 6, Math.PI / 2 - (k - 1) * 0.14, TILE * (0.88 - Math.abs(k - 1) * 0.14), 4, 3, { spread: 0.3, kids: 5, zig: 0.12, shrink: 0.85 });
     yield;
   }
 }
+
 
 /** Make the pixels of a spray: paint it, then lift its leaves to an average light of `mean`; `grey`: no tint of its own (the bare twigs take theirs per corner). */
 function* paint(painter: (c: Canvas, rand: Rand) => Steps, seed: number, mean: number, grey = false): Generator<void, Canvas> {
@@ -614,26 +621,26 @@ function* barkSteps(): Generator<void, THREE.DataTexture> {
   const data = new Uint8Array(W * BARK_H * 4);
   const rand = random(2024);
   const marks: [number, number, number, number][] = [];
-  for (let i = 0; i < 70; i++) marks.push([rand() * BARK_W, rand() * BARK_H, 10 + rand() * 40, 1.5 + rand() * 3]);
+  for (let i = 0; i < 70; i++) marks.push([rand() * BARK_W, rand() * BARK_H, 10 + rand() * 40, 1 + rand() * 2]);
   const patches: [number, number, number][] = [];
-  for (let i = 0; i < 9; i++) patches.push([rand() * BARK_W, rand() * BARK_H, 12 + rand() * 22]);
+  for (let i = 0; i < 7; i++) patches.push([rand() * BARK_W, rand() * BARK_H, 6 + rand() * 13]);
   // The birch's white and relief, before its marks and patches.
   const white = new Float64Array(BARK_W * BARK_H);
   const relief = new Float64Array(BARK_W * BARK_H).fill(0.8);
   for (let y = 0; y < BARK_H; y++) {
     for (let x = 0; x < BARK_W; x++) {
-      // Furrowed: twenty narrow plates round the trunk between deep cracks that wander as they run up, now and then
+      // Furrowed: some two dozen narrow plates round the trunk between deep cracks that wander as they run up, now and then
       // joining or splitting, the plates broken across into blocks, stringy along their length; grey-green lichen
       // on some of them. (Every noise's cells divide the atlas, so it repeats without a seam.)
       const wander = noise(x / 32, y / 64, BARK_W / 32, BARK_H / 64, 1) * 2.6 + noise(x / 8, y / 16, BARK_W / 8, BARK_H / 16, 9) * 0.7;
-      const ridge = Math.abs(Math.sin(((x / BARK_W) * 20 + wander) * Math.PI));
+      const ridge = Math.abs(Math.sin(((x / BARK_W) * 26 + wander) * Math.PI));
       const plate = Math.pow(ridge, 0.32);
       const grain = noise(x / 2, y / 8, BARK_W / 2, BARK_H / 8, 2);
       const blotch = noise(x / 32, y / 32, BARK_W / 32, BARK_H / 32, 3);
       const breaks = 1 - 0.55 * THREE.MathUtils.smoothstep(noise(x / 8, y / 4, BARK_W / 8, BARK_H / 4, 4), 0.66, 0.78);
       const height = clamp01(plate * breaks * (0.76 + 0.24 * grain));
       const lichen = THREE.MathUtils.smoothstep(noise(x / 16, y / 16, BARK_W / 16, BARK_H / 16, 8), 0.64, 0.8) * height;
-      const lit = 0.2 + 0.52 * height + 0.1 * (blotch - 0.5);
+      const lit = 0.34 + 0.34 * height + 0.12 * (blotch - 0.5) + 0.08 * (grain - 0.5);
       const o = (y * W + x) * 4;
       data[o] = Math.round(clamp01(lit * 1.02 * (1 + 0.04 * lichen)) * 255);
       data[o + 1] = Math.round(clamp01(lit * 0.95 * (1 + 0.16 * lichen)) * 255);
@@ -906,6 +913,9 @@ function crownBareGlsl(cap = 1): string {
           float crownBare = bAmount <= 0.62 ? bBase * bAmount : mix(bBase * 0.62, 0.985, (bAmount - 0.62) / 0.38);`;
 }
 
+/** GLSL before project_vertex: a crown that has lost all but the odd leaf has its leaf cards folded to a point: what was left of them hung in the bare crown as dark specks, and they cost their cards' pixels. */
+const LEAF_FOLD = 'if (vLeafBare > 0.97) transformed = vec3(0.0);\n#include <project_vertex>';
+
 /** GLSL after the alpha test: the fallen leaves cut away, in clusters (soft noise over the sprays, a few leaves across). */
 const LEAF_FALL = `#ifdef USE_MAP
         if (vLeafBare > 0.0) {
@@ -957,6 +967,30 @@ const TWIG_CUT = `#ifdef USE_MAP
         }
         #endif`;
 
+/** GLSL after the alpha test for the near and far crowns' bare twigs: how much of the pixel they cover, and the crown's own share cut. */
+const TWIG_SOFT = `#ifdef USE_MAP
+        {
+          // Twigs a pixel across or less are laid over what is behind them as far as they cover it: a crown further off
+          // is an even haze, finer towards its edge, and doesn't sparkle as you walk. Up close a twig's edge is sharp.
+          vec2 tTex = vMapUv * ${SIZE.toFixed(1)};
+          float tLod = 0.5 * log2(max(dot(dFdx(tTex), dFdx(tTex)), dot(dFdy(tTex), dFdy(tTex))));
+          float tSharp = clamp(-tLod, 0.0, 2.0);
+          diffuseColor.a = clamp((diffuseColor.a - 0.5) * exp2(tSharp) + 0.5, 0.0, 1.0);
+          if (diffuseColor.a < 0.012) discard;
+          // Laid over a bright sky a thin dark veil only dims it, and the sky's blue came through as violet: real twigs
+          // scatter a warm light of their own between them.
+          diffuseColor.rgb *= mix(vec3(1.0), vec3(1.7, 1.45, 1.1), smoothstep(-1.0, 1.5, tLod));
+        }
+        if (vTwig < 1.0) {
+          vec2 tc = vMapUv * 9.0;
+          vec2 ti = floor(tc);
+          vec2 tf = fract(tc);
+          tf = tf * tf * (3.0 - 2.0 * tf);
+          vec4 th = fract(sin(vec4(dot(ti, vec2(127.1, 311.7)), dot(ti + vec2(1.0, 0.0), vec2(127.1, 311.7)), dot(ti + vec2(0.0, 1.0), vec2(127.1, 311.7)), dot(ti + 1.0, vec2(127.1, 311.7)))) * 43758.5453);
+          if (mix(mix(th.x, th.y, tf.x), mix(th.z, th.w, tf.x), tf.y) > vTwig) discard;
+        }
+        #endif`;
+
 /**
  * The sun's shadow of cards whose cut changes with the date (tiles.ts puts it on as the meshes' customDepthMaterial):
  * three.js's own depth material, which takes the map and the alpha test from the card's material each pass, with the
@@ -980,7 +1014,7 @@ function cardDepth(kind: 'leaves' | 'twigs', bareCap = 1): THREE.MeshDepthMateri
           vLeafBare = crownBare;
         }
         #endif`,
-      );
+      ).replace('#include <project_vertex>', LEAF_FOLD);
       shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vLeafBare;').replace('#include <alphatest_fragment>', `#include <alphatest_fragment>\n${LEAF_FALL}`);
     } else {
       shader.vertexShader = shader.vertexShader
@@ -1044,7 +1078,7 @@ export function leafCardMaterial(lean: number, flutter: number, turning: boolean
           #endif
         }
         #endif`,
-      );
+      ).replace('#include <project_vertex>', LEAF_FOLD);
       shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vLeafBare;').replace('#include <alphatest_fragment>', `#include <alphatest_fragment>\n${LEAF_FALL}`);
     }
   };
@@ -1063,8 +1097,9 @@ export function leafCardMaterial(lean: number, flutter: number, turning: boolean
  * Their shadow the same (userData.depth, cardDepth): a bare crown's is a lacy one of its twigs.
  */
 export function twigCardMaterial(lean: number, flutter: number): THREE.MeshStandardMaterial {
-  // A low cut here: the real one is the shader's own (below).
-  const material = new THREE.MeshStandardMaterial({ alphaTest: 0.02, side: THREE.DoubleSide, vertexColors: true, roughness: 0.95 });
+  // Blended, not cut: they are all much of one colour, so the order they are drawn in hardly shows, and they leave no
+  // depth (the ambient occlusion made a grey fog of a crown's twigs).
+  const material = new THREE.MeshStandardMaterial({ transparent: true, depthWrite: false, forceSinglePass: true, side: THREE.DoubleSide, vertexColors: true, roughness: 0.95 });
   material.userData.twig = true;
   material.userData.depth = cardDepth('twigs');
   sway(material, lean, flutter, false);
@@ -1079,7 +1114,7 @@ export function twigCardMaterial(lean: number, flutter: number): THREE.MeshStand
     shader.fragmentShader = leafLight(shader.fragmentShader, 0)
       .replace('#include <common>', '#include <common>\nvarying float vTwig;')
       .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n#ifdef DOUBLE_SIDED\nnormal *= faceDirection;\nnonPerturbedNormal = normal;\n#endif')
-      .replace('#include <alphatest_fragment>', `#include <alphatest_fragment>\nif (vViewPosition.z < 0.3) discard;\n${TWIG_CUT}`);
+      .replace('#include <alphatest_fragment>', `#include <alphatest_fragment>\nif (vViewPosition.z < 0.3) discard;\n${TWIG_SOFT}`);
   };
   const key = material.customProgramCacheKey.bind(material);
   material.customProgramCacheKey = () => `${key()}|twigCards`;
@@ -1092,12 +1127,27 @@ export function twigCardMaterial(lean: number, flutter: number): THREE.MeshStand
  * colour per corner (each kind of tree its own bark). Up the trunk the bark repeats every two trunk-widths
  * whatever the tree's height (the instance's own stretch, in the vertex shader), so a tall trunk's bark isn't drawn out;
  * each trunk starts it at a place of its own, and a second, slower read varies its tone so the repeat doesn't show.
- * Its map (barkAtlas) too is put on once painted (paintSoon).
+ * Its map (barkAtlas) too is put on once painted (paintSoon). `lean`: the branches of the near crowns lean with the wind
+ * as their leaves and twigs do (world/wind.ts sway), so the sprays stay on their wood; 0 for the trunks.
  */
-export function barkMaterial(): THREE.MeshStandardMaterial {
+export function barkMaterial(lean = 0): THREE.MeshStandardMaterial {
   const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 });
   material.userData.bark = true;
-  material.onBeforeCompile = (shader) => {
+  if (lean) sway(material, lean, 0);
+  const before = material.onBeforeCompile;
+  material.onBeforeCompile = (shader, renderer) => {
+    before.call(material, shader, renderer);
+    if (lean) {
+      // A branch thinner than a pixel is drawn a pixel wide (else it breaks up into dots), the thinnest left out: the
+      // twigs' cards stand for those.
+      shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nattribute float woodR;').replace('#include <project_vertex>', `#ifdef USE_INSTANCING
+        if (woodR > 0.0) {
+          float wWant = 0.0008 * distance(cameraPosition, (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz) / length(instanceMatrix[0].xyz);
+          transformed += normalize(objectNormal) * (wWant > 3.2 * woodR ? -woodR : max(0.0, wWant - woodR));
+        }
+        #endif
+        #include <project_vertex>`);
+    }
     shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vBarkAt;').replace(
       '#include <uv_vertex>',
       `#include <uv_vertex>
@@ -1123,7 +1173,7 @@ export function barkMaterial(): THREE.MeshStandardMaterial {
       {
         vec3 barkN = normalize((vec4(normalize(vNormal), 0.0) * viewMatrix).xyz);
         float barkNorth = smoothstep(0.0, 0.8, dot(barkN.xz, vec2(-0.666, 0.746)));
-        float barkLow = smoothstep(1.8, 0.2, vBarkAt.y);
+        float barkLow = ${lean ? '0.0' : 'smoothstep(1.8, 0.2, vBarkAt.y)'};
         float barkGreen = max(barkNorth * 0.55, barkLow * 0.75) * (1.0 - barkHigh * 0.7) * smoothstep(0.2, 0.6, barkSlow.a + vBarkAt.x * 0.3);
         barkGreen *= vMapUv.x > 0.5 ? 0.3 : 1.0;
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.05, 0.075, 0.025) * (0.7 + 0.6 * barkHigh), barkGreen * 0.7);
@@ -1139,14 +1189,14 @@ export function barkMaterial(): THREE.MeshStandardMaterial {
         vec3 barkR1 = cross(barkY, normal);
         vec3 barkR2 = cross(normal, barkX);
         float barkDet = dot(barkX, barkR1);
-        vec3 barkGrad = sign(barkDet) * (barkSlope.x * barkR1 + barkSlope.y * barkR2) * 2.4;
+        vec3 barkGrad = sign(barkDet) * (barkSlope.x * barkR1 + barkSlope.y * barkR2) * 1.7;
         normal = normalize(abs(barkDet) * normal - barkGrad);
       }
       #endif`,
     );
   };
   const key = material.customProgramCacheKey.bind(material);
-  material.customProgramCacheKey = () => `${key()}|cardBark`;
+  material.customProgramCacheKey = () => `${key()}|cardBark${lean ? 'Branch' : ''}`;
   enlist([material], []);
   return material;
 }

@@ -17,7 +17,7 @@ import { leafy } from './leaves';
 import { treeCrown, treeTrunk } from './vegetation';
 import { spaceTrees } from './treeSpacing';
 import { bakeStandIns } from './groundShade';
-import { cardCrown, cardTrunk, crownFit, FORK, HEIGHT, Kind, KINDS, spotHash, TRUNK_OF, TRUNKS, treeKind, VARIANTS } from './cardTrees';
+import { cardCrown, cardTrunk, crownFit, FORK, HEIGHT, Kind, KINDS, spotHash, TOP, TRUNK_OF, TRUNKS, treeKind, VARIANTS } from './cardTrees';
 import { hedgeCardMesh, hedgeCardPieces } from './hedgeCards';
 import { hedgeMean } from './hedgeLeaves';
 import { barkMaterial, cardsBuilt, enlist, leafCardMaterial, plainForBake, switchTrees, twigCardMaterial } from './leafCards';
@@ -80,7 +80,7 @@ const cardBarkMat = barkMaterial();
 // and show those trees' lighter crowns instead (world/reflections.ts).
 const nearLeafMat = leafCardMaterial(0.03, 0.012, true, 0.6);
 const nearNeedleMat = leafCardMaterial(0.02, 0.008, false, 0.25);
-const branchMat = barkMaterial();
+const branchMat = barkMaterial(0.03); // swaying as the sprays on them do
 const nearTwigMat = twigCardMaterial(0.03, 0.006);
 for (const m of [nearLeafMat, nearNeedleMat, branchMat, nearTwigMat]) reflectionSkips.materials.add(m);
 enlist([], [leafMat, barkMat]);
@@ -1048,7 +1048,10 @@ function buildCardTrees(trees: Surroundings['trees'], share: Map<Surroundings['t
     middle.set(0, -FORK[kind] * stretch, 0).applyQuaternion(lean).add(new THREE.Vector3(t.x, t.y + fork, t.z));
     const size = new THREE.Vector3(fit.radius * (0.9 + 0.2 * spotHash(t.x, t.z, 1)), stretch * (0.94 + 0.12 * spotHash(t.x, t.z, 6)), fit.radius * (0.9 + 0.2 * spotHash(t.x, t.z, 2)));
     crownsAt(crowns, `${kind}|${variant}`, new THREE.Matrix4().compose(middle.clone(), lean.clone(), size));
-    const girth = Math.max(1, t.h / 6.5) * (kind === Kind.Birch ? 0.7 : kind === Kind.Broad || kind === Kind.Fruit ? 1 : 0.85);
+    // The trunk as thick at its top as the stem that carries on in the crown (world/cardTrees.ts TOP; a trunk is 0.065
+    // there), so the two meet without a step; a spruce's as it was, which the tree huts are built round (tools/tree_huts.py).
+    const usual = Math.max(1, t.h / 6.5) * (kind === Kind.Birch ? 0.7 : kind === Kind.Broad || kind === Kind.Fruit ? 1 : 0.85);
+    const girth = kind === Kind.Spruce ? usual : (fit.radius * TOP[kind]) / 0.065;
     trunkAt[TRUNK_OF[kind]].push(new THREE.Matrix4().compose(new THREE.Vector3(t.x, t.y, t.z), turn.clone(), new THREE.Vector3(girth, Math.max(0.5, fork + 0.05), girth)));
   }
   const out: Piece[] = [];
@@ -1061,8 +1064,14 @@ function buildCardTrees(trees: Surroundings['trees'], share: Map<Surroundings['t
     out.push({ material: leaves, geometry: shapes.far[kind][variant].cards, tag: 'hedge', shadow: true, at, order: TREE_ORDER, lod: 'near', shadowOnly: true });
     if (near.branches) out.push({ material: branchMat, geometry: near.branches, tag: 'hedge', shadow: false, at, order: TREE_ORDER, lod: 'near' });
     if (near.twigs) out.push({ material: nearTwigMat, geometry: near.twigs, tag: 'hedge', shadow: false, at, order: TREE_ORDER, lod: 'near' });
-    out.push({ material: leaves, geometry: shapes.far[kind][variant].cards, tag: 'hedge', shadow: false, at, order: TREE_ORDER, lod: 'far' });
-    const farTwigs = shapes.far[kind][variant].twigs;
+    const { cards: farCards, twigs: farTwigs, branches: farWood } = shapes.far[kind][variant];
+    out.push({ material: leaves, geometry: farCards, tag: 'hedge', shadow: false, at, order: TREE_ORDER, lod: 'far' });
+    // The far crown's limbs, of the same skeleton as the near one's: the tree keeps its shape where one takes over from
+    // the other. And the near ones' limbs into the sun's shadow.
+    if (farWood) {
+      out.push({ material: branchMat, geometry: farWood, tag: 'hedge', shadow: false, at, order: TREE_ORDER, lod: 'far' });
+      out.push({ material: branchMat, geometry: farWood, tag: 'hedge', shadow: true, at, lod: 'near', castOnly: true });
+    }
     if (farTwigs) out.push({ material: cardTwigMat, geometry: farTwigs, tag: 'hedge', shadow: false, at, order: TREE_ORDER, lod: 'far' });
     // And the lighter crown's bare twigs into the shadow, cut as the leaves fall (folded away in full leaf): a bare
     // crown throws a lacy shadow of twigs instead of none, a crown in leaf its leaves' (world/leafCards.ts cardDepth).

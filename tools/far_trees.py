@@ -5,9 +5,9 @@ Run (Blender 5, no window):
 
 Big games draw trees far off as pictures of real trees that turn to face the eye ("impostors"); this makes those
 pictures. Sixteen trees, each built here, as they stand at the end of November: seven broad-leaved crowns turning
-(dull green, olive, ochre, rust, brown, two thinning), three bare ones (a haze of twigs), three spruces and three
-Lombardy poplars. Each tree is a trunk, branches that fork in two levels (bare ones three), and for the leafy ones
-thousands of small leaf cards in clumps round the branches' ends.
+(dull green, olive, ochre, rust, brown, two thinning), two bare ones (forking down to a haze of fine twigs), a bare
+Lombardy poplar, three spruces and two Lombardy poplars in leaf. Each tree is a trunk, branches that fork, and for the
+leafy ones tens of thousands of small leaves in clumps round the branches' ends.
 
 Each tree is rendered from the side with an orthographic camera into one cell of a 4 x 4 sheet: its foot at the cell's
 bottom middle, its top at the cell's top (the game scales a square picture to the tree's height). Three renders a tree
@@ -112,7 +112,7 @@ class Tree:
                 p = tip + Vector((R.gauss(0, clump), R.gauss(0, clump), R.gauss(lift, clump * 0.8)))
                 q = Matrix.Rotation(R.uniform(0, math.pi), 3, "Z") @ Matrix.Rotation(R.uniform(0, math.pi), 3, "X")
                 s = size * R.uniform(0.7, 1.3)
-                vs = [self.leaf.verts.new(p + q @ Vector((x * s, y * s, 0))) for x, y in ((-0.5, -0.5), (0.5, -0.5), (0.5, 0.5), (-0.5, 0.5))]
+                vs = [self.leaf.verts.new(p + q @ Vector((x * s, y * s, 0))) for x, y in ((-0.6, 0), (0, -0.4), (0.6, 0), (0, 0.4))]
                 f = self.leaf.faces.new(vs)
                 k = R.uniform(0.8, 1.15)
                 c = (*l2s(base * k), 1.0)
@@ -143,7 +143,7 @@ class Tree:
 
 
 BARK = lin("#5d5047")
-TWIG = lin("#6e6262")
+TWIG = lin("#6b6056")
 
 
 def broad(seed, palette, density=1.0):
@@ -158,23 +158,64 @@ def broad(seed, palette, density=1.0):
         el = R.uniform(math.radians(28), math.radians(60))
         d = Vector((math.cos(az) * math.cos(el), math.sin(az) * math.cos(el), math.sin(el)))
         start = trunk_top + Vector((0, 0, R.uniform(-0.08, 0.05)))
-        t.branch(start, d, R.uniform(0.28, 0.36) * H, 0.016, 1, 0.9, droop=0.02, kids=5)
+        t.branch(start, d, R.uniform(0.28, 0.36) * H, 0.016, 1, 0.9, droop=0.02, kids=7)
+    # The leader and its boughs: the crown's dome, not a flat plate of boughs.
+    t.branch(trunk_top, Vector((R.uniform(-0.12, 0.12), 0, 1)), R.uniform(0.4, 0.46), 0.02, 1, 0.9, kids=9)
     if density > 0:
-        t.leaves(Vector((0, 0, 0.55)), int(10000 * density), 0.05, 0.026, palette, Vector((0, 0, 0.52)), lift=0.01)
+        t.leaves(Vector((0, 0, 0.55)), int(34000 * density), 0.036, 0.015, palette, Vector((0, 0, 0.52)), lift=0.008)
     return t
+
+
+def fork(t, start, direction, length, radius, level, spread, rise):
+    """A bare branch that tapers, bends up by `rise` and forks along its length, `level` times more, to fine twigs."""
+    R = t.rand
+    seg = 4 if level else 2
+    pts = [start.copy()]
+    d = direction.normalized()
+    for _ in range(seg):
+        d = (d + Vector((R.uniform(-0.13, 0.13), R.uniform(-0.13, 0.13), rise + R.uniform(-0.06, 0.06)))).normalized()
+        pts.append(pts[-1] + d * (length / seg))
+    t.tube(pts, radius, max(0.0012, radius * 0.4), BARK if radius > 0.006 else TWIG, 6 if radius > 0.006 else 3)
+    if not level:
+        return
+    kids = R.randint(5, 7)
+    for k in range(kids):
+        u = 0.25 + 0.75 * (k + R.random() * 0.8) / kids
+        i = min(seg - 1, int(u * seg))
+        at = pts[i].lerp(pts[i + 1], min(1.0, u * seg - i))
+        side = d.orthogonal()
+        side.rotate(Matrix.Rotation(k * 2.4 + R.uniform(-0.5, 0.5), 3, d))
+        nd = d * R.uniform(0.75, 1.0) + side.normalized() * spread
+        fork(t, at, nd, length * (0.72 - 0.34 * u) * R.uniform(0.8, 1.15), max(0.0013, radius * (0.62 - 0.22 * u)), level - 1, spread, rise)
 
 
 def bare(seed):
     t = Tree(seed)
     t.bark_colour = TWIG
     R = t.rand
-    trunk_top = Vector((0, 0, 0.27))
-    t.tube([Vector((0, 0, -0.02)), Vector((0, 0, 0.14)), trunk_top], 0.032, 0.024, BARK)
-    for k in range(R.randint(7, 9)):
-        az = 2 * math.pi * k / 8 + R.uniform(-0.4, 0.4)
-        el = R.uniform(math.radians(35), math.radians(70))
+    trunk_top = Vector((R.uniform(-0.02, 0.02), 0, 0.3))
+    t.tube([Vector((0, 0, -0.02)), Vector((0, 0, 0.04)), Vector((0.004, 0, 0.16)), trunk_top], 0.027, 0.02, BARK, 8)
+    fork(t, trunk_top, Vector((R.uniform(-0.1, 0.1), 0, 1)), 0.46, 0.017, 3, 0.75, 0.06)
+    n = R.randint(5, 6)
+    for k in range(n):
+        az = 2 * math.pi * k / n + R.uniform(-0.4, 0.4)
+        el = R.uniform(math.radians(32), math.radians(58))
         d = Vector((math.cos(az) * math.cos(el), math.sin(az) * math.cos(el), math.sin(el)))
-        t.branch(trunk_top, d, R.uniform(0.36, 0.46), 0.016, 2, 0.9, droop=0.0, kids=5, keep_tips=False)
+        fork(t, trunk_top - Vector((0, 0, R.uniform(0, 0.08))), d, R.uniform(0.38, 0.46), 0.013, 3, 0.75, 0.07)
+    return t
+
+
+def bare_poplar(seed):
+    t = Tree(seed)
+    t.bark_colour = TWIG
+    R = t.rand
+    t.tube([Vector((0, 0, -0.02)), Vector((0.004, 0, 0.45)), Vector((0, 0, 0.97))], 0.02, 0.002, BARK)
+    for k in range(64):
+        z = 0.1 + 0.8 * (k + R.random()) / 64
+        az = k * 2.4 + R.uniform(-0.4, 0.4)
+        el = R.uniform(math.radians(62), math.radians(74))
+        d = Vector((math.cos(az) * math.cos(el), math.sin(az) * math.cos(el), math.sin(el)))
+        fork(t, Vector((0, 0, z)), d, min(0.26, 1.02 - z) * R.uniform(0.75, 1.0), 0.005, 1, 0.3, 0.12)
     return t
 
 
@@ -185,14 +226,15 @@ def spruce(seed):
     t.tube([Vector((0, 0, -0.02)), Vector((0, 0, 0.5)), Vector((0, 0, 0.98))], 0.022, 0.003, BARK)
     z = 0.12
     while z < 0.94:
-        r = 0.23 * (1 - (z - 0.1) / 0.9) ** 0.95 + 0.02
+        r = 0.23 * (1 - (z - 0.1) / 0.9) ** 0.95 * R.uniform(0.82, 1.1) + 0.006
         for k in range(R.randint(6, 8)):
             az = 2 * math.pi * k / 7 + R.uniform(-0.3, 0.3)
             d = Vector((math.cos(az), math.sin(az), R.uniform(-0.15, 0.05)))
             t.branch(Vector((0, 0, z)), d, r * R.uniform(0.85, 1.1), 0.006, 0, 0.0, droop=0.06, kids=0)
-        z += R.uniform(0.045, 0.06)
-    palette = [lin("#3c4c34"), lin("#46583a"), lin("#384830")]
-    t.leaves(Vector((0, 0, 0.5)), 9000, 0.035, 0.025, palette, Vector((0, 0, 0.45)))
+        z += R.uniform(0.03, 0.042) * (1.25 - 0.5 * z)
+    palette = [lin("#3a4533"), lin("#434f38"), lin("#353f2e")]
+    t.tips.append((Vector((0, 0, 0.965)), 0.1))  # its pointed top
+    t.leaves(Vector((0, 0, 0.5)), 30000, 0.02, 0.014, palette, Vector((0, 0, 0.45)))
     return t
 
 
@@ -207,7 +249,7 @@ def poplar(seed, palette):
         el = R.uniform(math.radians(70), math.radians(84))
         d = Vector((math.cos(az) * math.cos(el), math.sin(az) * math.cos(el), math.sin(el)))
         t.branch(Vector((0, 0, z)), d, R.uniform(0.1, 0.18), 0.006, 0, 0.0, kids=0)
-    t.leaves(Vector((0, 0, 0.55)), 8000, 0.03, 0.022, palette, Vector((0, 0, 0.55)), lift=0.01)
+    t.leaves(Vector((0, 0, 0.55)), 26000, 0.022, 0.013, palette, Vector((0, 0, 0.55)), lift=0.01)
     return t
 
 
@@ -223,7 +265,7 @@ POPL = [lin("#6e6436"), lin("#5c5a34"), lin("#7a6e3a")]
 TREES = [
     lambda: broad(1, GREEN), lambda: broad(2, OLIVE), lambda: broad(3, OCHRE), lambda: broad(4, OCHRE + RUST),
     lambda: broad(5, RUST), lambda: broad(6, BROWN), lambda: broad(7, MIXED, 0.55), lambda: broad(8, OCHRE + BROWN, 0.4),
-    lambda: bare(9), lambda: bare(10), lambda: bare(11), lambda: spruce(12),
+    lambda: bare(9), lambda: bare(10), lambda: bare_poplar(11), lambda: spruce(12),
     lambda: spruce(13), lambda: spruce(14), lambda: poplar(15, POPL), lambda: poplar(16, POPL[1:] + OCHRE[:1]),
 ]
 

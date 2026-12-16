@@ -1,6 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { CAFE_WOOD, cardCrown, cardTrunk, columnConifer, COLUMN_HEIGHT, crownFit, HEIGHT, Kind, KINDS, TRUNKS, treeKind, VARIANTS } from './cardTrees.ts';
+import { registerHooks } from 'node:module';
+
+registerHooks({ // the modules import each other without extensions, as Vite has them: add .ts here
+  resolve(specifier, context, next) {
+    if (/^\.\.?\//.test(specifier) && !/\.(m?js|ts|json)$/.test(specifier)) specifier += '.ts';
+    return next(specifier, context);
+  },
+});
+const { CAFE_WOOD, cardCrown, cardTrunk, columnConifer, COLUMN_HEIGHT, crownFit, HEIGHT, Kind, KINDS, TRUNKS, treeKind, VARIANTS } = await import('./cardTrees.ts');
 
 const finite = (g, name) => [...g.getAttribute(name).array].every(Number.isFinite);
 
@@ -14,10 +22,11 @@ test('every kind of crown is finite, within its triangle budget, its cards insid
     assert.ok([...cards.getAttribute('uv').array].every((u) => u >= 0 && u <= 1));
     const box = cards.boundingBox;
     // The crown stays within its design: 1 across (with lumps), HEIGHT up and down from its middle.
-    assert.ok(box.max.y <= HEIGHT[kind] * 1.25 && box.min.y >= -HEIGHT[kind] * 1.3, `kind ${kind} height ${box.min.y}..${box.max.y}`);
+    assert.ok(box.max.y <= HEIGHT[kind] * 1.2 + 0.15 && box.min.y >= -HEIGHT[kind] * 1.3, `kind ${kind} height ${box.min.y}..${box.max.y}`);
     assert.ok(Math.max(-box.min.x, box.max.x, -box.min.z, box.max.z) <= 1.45, `kind ${kind} width`);
-    assert.equal(branches === null, far, 'branches only on the near crowns');
-    if (branches) assert.ok(finite(branches, 'position') && branches.index.count / 3 <= 900);
+    // A near crown's wood down to its branchlets (drawn within some sixty metres); a far one's limbs only, or none.
+    if (!far) assert.ok(branches, `kind ${kind} has branches`);
+    if (branches) assert.ok(finite(branches, 'position') && branches.index.count / 3 <= (far ? 320 : 5000), `kind ${kind} ${far ? 'far' : 'near'}: ${branches.index.count / 3} wood triangles`);
   }
 });
 
@@ -29,14 +38,14 @@ test('every crown that loses its leaves has bare twig cards within its outline, 
       continue;
     }
     const triangles = twigs.index.count / 3;
-    assert.ok(triangles >= (far ? 40 : 100) && triangles <= (far ? 120 : 300), `kind ${kind} ${far ? 'far' : 'near'}: ${triangles} twig triangles`);
+    assert.ok(triangles >= (far ? 40 : 100) && triangles <= (far ? 280 : 1000), `kind ${kind} ${far ? 'far' : 'near'}: ${triangles} twig triangles`);
     for (const name of ['position', 'normal', 'uv', 'color']) assert.ok(finite(twigs, name), `${name} of kind ${kind}`);
     assert.ok([...twigs.getAttribute('uv').array].every((u) => u >= 0 && u <= 1));
     // The bare crown keeps about the leafy one's size: not past it by more than a little, not shrunk to a third.
     const t = twigs.boundingBox;
     const c = cards.boundingBox;
-    assert.ok(t.max.y <= c.max.y + 0.35 && t.min.y >= c.min.y - 0.35 && t.max.y - t.min.y > (c.max.y - c.min.y) * 0.6, `kind ${kind} twigs ${t.min.y}..${t.max.y}`);
-    assert.ok(Math.max(-t.min.x, t.max.x, -t.min.z, t.max.z) <= 1.3, `kind ${kind} twigs width`);
+    assert.ok(t.max.y <= c.max.y + Math.max(0.45, HEIGHT[kind] * 0.15) && t.min.y >= c.min.y - 0.35 && t.max.y - t.min.y > (c.max.y - c.min.y) * 0.6, `kind ${kind} twigs ${t.min.y}..${t.max.y}`);
+    assert.ok(Math.max(-t.min.x, t.max.x, -t.min.z, t.max.z) <= 1.55, `kind ${kind} twigs width`);
   }
 });
 
