@@ -1,0 +1,649 @@
+"""The skeleton, the movements and the model file of the players' figure (tools/player.py makes the rest).
+
+    python tools/player_rig.py [--work tools/.bin/player] [--out web/public/models/player.glb]
+
+Needs numpy only, so the movements can be worked on without baking anything again.
+
+The bones have the names and the axes of the SWAT character's rig (Quaternius, CC0), which the game poses by hand on
+horses, bikes, in cars and at the guns (web/src/net/swat.ts), with a person's own joints. The movements are our own: a
+gait is made from what a person's feet do (the heel lands, the sole rolls, the toes push off, the foot swings through)
+and the pelvis, the back and the arms that go with it; the legs then reach their feet. So the planted foot stands still
+on the ground at the speed the gait is made for (the same numbers as swat.ts GAIT). Only the fall, the flinch and the
+hand on a gun come from the old character's clips.
+
+glTF axes: x his left, y up, z ahead; metres.
+"""
+import argparse
+import json
+import math
+import os
+import struct
+
+import numpy as np
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+OLD = os.path.join(HERE, "..", "web", "public", "models", "swat.glb")
+X, Y, Z = np.eye(3)
+FPS = 30
+SLOTS = 16  # the palette's columns (swat.ts)
+
+
+# ---- Rotations as 3 x 3 matrices, angles in degrees.
+def rot(axis, deg):
+    x, y, z = axis
+    c, s = math.cos(math.radians(deg)), math.sin(math.radians(deg))
+    k = 1 - c
+    return np.array([[c + x * x * k, x * y * k - z * s, x * z * k + y * s], [y * x * k + z * s, c + y * y * k, y * z * k - x * s], [z * x * k - y * s, z * y * k + x * s, c + z * z * k]])
+
+
+def rx(d):
+    return rot(X, d)
+
+
+def ry(d):
+    return rot(Y, d)
+
+
+def rz(d):
+    return rot(Z, d)
+
+
+def unit(v):
+    return np.asarray(v, float) / max(1e-12, np.linalg.norm(v))
+
+
+def align(a, b):
+    """The smallest turn that brings direction `a` onto `b`."""
+    a, b = unit(a), unit(b)
+    c = np.cross(a, b)
+    s = np.linalg.norm(c)
+    return np.eye(3) if s < 1e-9 else rot(c / s, math.degrees(math.atan2(s, float(a @ b))))
+
+
+def from_quat(q):
+    x, y, z, w = unit(q)
+    return np.array([[1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)], [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)], [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)]])
+
+
+def to_quat(m):
+    t = np.trace(m)
+    if t > 0:
+        s = math.sqrt(t + 1) * 2
+        return unit([(m[2, 1] - m[1, 2]) / s, (m[0, 2] - m[2, 0]) / s, (m[1, 0] - m[0, 1]) / s, s / 4])
+    i = int(np.argmax(np.diag(m)))
+    j, k = (i + 1) % 3, (i + 2) % 3
+    s = math.sqrt(max(1e-12, 1 + m[i, i] - m[j, j] - m[k, k])) * 2
+    q = [0, 0, 0, (m[k, j] - m[j, k]) / s]
+    q[i], q[j], q[k] = s / 4, (m[j, i] + m[i, j]) / s, (m[k, i] + m[i, k]) / s
+    return unit(q)
+
+
+def part(m, k):
+    """A share `k` of a rotation."""
+    q = to_quat(m)
+    q = -q if q[3] < 0 else q
+    a = 2 * math.degrees(math.acos(min(1, q[3])))
+    return np.eye(3) if a < 1e-4 else rot(unit(q[:3]), a * k)
+
+
+def ease(x):
+    x = min(1.0, max(0.0, x))
+    return x * x * (3 - 2 * x)
+
+
+# ---- The old character: its axes and the few clips kept.
+COMP = {5126: np.float32, 5123: np.uint16, 5121: np.uint8, 5125: np.uint32, 5122: np.int16, 5120: np.int8}
+SIZE = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4, "MAT4": 16}
+
+
+class Glb:
+    def __init__(self, path):
+        with open(path, "rb") as f:
+            d = f.read()
+        n = struct.unpack("<I", d[12:16])[0]
+        self.j, self.b = json.loads(d[20:20 + n]), d[20 + n + 8:]
+        self.names = [x.get("name", "").replace(".", "") for x in self.j["nodes"]]
+        self.parent = [-1] * len(self.names)
+        for i, x in enumerate(self.j["nodes"]):
+            for c in x.get("children", []):
+                self.parent[c] = i
+
+    def read(self, i):
+        a = self.j["accessors"][i]
+        v = self.j["bufferViews"][a["bufferView"]]
+        t, n = np.dtype(COMP[a["componentType"]]), SIZE[a["type"]]
+        step = v.get("byteStride", t.itemsize * n)
+        o = v.get("byteOffset", 0) + a.get("byteOffset", 0)
+        return np.array([np.frombuffer(self.b, t, n, o + k * step) for k in range(a["count"])])
+
+    def clip(self, name):
+        """A clip sampled at FPS: for each moment every node's place and rotation in the world."""
+        a = next(a for a in self.j["animations"] if a["name"].split("|")[-1] == name)
+        tracks, end = {}, 0
+        for c in a["channels"]:
+            s = a["samplers"][c["sampler"]]
+            t, v = self.read(s["input"])[:, 0], self.read(s["output"])
+            end = max(end, float(t[-1]))
+            tracks[(c["target"]["node"], c["target"]["path"])] = (t, v)
+        return [self.pose({key: self.at(t, v, min(end, k / FPS), key[1]) for key, (t, v) in tracks.items()}) for k in range(int(round(end * FPS)) + 1)]
+
+    @staticmethod
+    def at(t, v, now, path):
+        if len(t) == 1:
+            return v[0]
+        i = int(np.clip(np.searchsorted(t, now) - 1, 0, len(t) - 2))
+        f = float(np.clip((now - t[i]) / max(1e-9, t[i + 1] - t[i]), 0, 1))
+        a, b = v[i].astype(float), v[i + 1].astype(float)
+        if path == "rotation" and a @ b < 0:
+            b = -b
+        return a + (b - a) * f
+
+    def pose(self, tracks):
+        P, R, S = {}, {}, {}
+
+        def place(k):
+            if k in P:
+                return
+            x = self.j["nodes"][k]
+            t = np.array(tracks.get((k, "translation"), x.get("translation", [0, 0, 0])), float)
+            r = from_quat(tracks.get((k, "rotation"), x.get("rotation", [0, 0, 0, 1])))
+            s = float(x.get("scale", [1])[0])
+            p = self.parent[k]
+            if p == -1:
+                P[k], R[k], S[k] = t, r, s
+            else:
+                place(p)
+                P[k], R[k], S[k] = P[p] + R[p] @ (t * S[p]), R[p] @ r, S[p] * s
+
+        for k in range(len(self.names)):
+            place(k)
+        return {self.names[k]: (P[k], R[k]) for k in P}
+
+    def bind(self):
+        """Each bone's rotation as the old figure stands, its arms out."""
+        out = {}
+        for s in self.j["skins"]:
+            m = self.read(s["inverseBindMatrices"]).reshape(-1, 4, 4).transpose(0, 2, 1)
+            for n, q in zip(s["joints"], m):
+                r = np.linalg.inv(q)[:3, :3]
+                out[self.names[n]] = rx(-90) @ r / np.cbrt(np.linalg.det(r))  # the skin is bound with z up
+        return out
+
+
+# ---- The skeleton.
+class Rig:
+    """`T`: each bone's axes with the arms out (the old rig's); `Q`: from there to how the sculpt stands; `bind`: both."""
+
+    def __init__(self, d, old):
+        def g(v):  # Blender's axes to glTF's
+            return np.stack([v[:, 0], v[:, 2], -v[:, 1]], 1)
+
+        self.names = [str(b) for b in d["bones"]]
+        self.parent = {b: str(p) for b, p in zip(self.names, d["parents"])}
+        self.order = sorted(self.names, key=lambda b: b.startswith(("Foot", "Toe")))  # the feet after the shins they follow
+        J, E = g(d["joints"]), g(d["ends"])
+        self.J = dict(zip(self.names, J))
+        bind = old.bind()
+        self.T, self.Q = {}, {}
+        for b, e in zip(self.names, E):
+            s = b[-1]
+            if b.startswith("Ankle"):  # the shin's far end: it turns with the shin
+                self.T[b], self.Q[b] = self.T["LowerLeg" + s], self.Q["LowerLeg" + s]
+                continue
+            self.T[b] = bind.get("Foot" + s if b.startswith("Toe") else b, np.eye(3))
+            up = self.Q.get(self.parent[b], np.eye(3))
+            a, c = self.T[b] @ Y, e - self.J[b]
+            if b.startswith("Foot"):  # flat on the ground in both: only turned out a little
+                self.Q[b] = align(a * [1, 0, 1], c * [1, 0, 1])
+            elif b.startswith("Toe"):
+                self.Q[b] = self.Q["Foot" + s]
+            elif b[-1] in "LR" and not b.startswith("Shoulder"):
+                self.Q[b] = align(up @ a, c) @ up
+            else:
+                self.Q[b] = np.eye(3)
+        self.bind = {b: self.Q[b] @ self.T[b] for b in self.names}
+        self.off = {b: (self.bind[p].T @ (self.J[b] - self.J[p]) if p else self.J[b]) for b, p in self.parent.items()}
+        self.len = {b: float(np.linalg.norm(v)) for b, v in self.off.items()}
+        # The turn that points the sculpt's foot straight ahead.
+        self.ahead = {s: ry(-math.degrees(math.atan2(self.J["Toe" + s][0] - self.J["Ankle" + s][0], self.J["Toe" + s][2] - self.J["Ankle" + s][2]))) for s in "LR"}
+
+    def way(self, b):
+        """Where bone `b` points with the arms out."""
+        return unit(self.T[b] @ Y)
+
+    def child_way(self, b, c):
+        """Where the joint `c` lies from bone `b` with the arms out."""
+        return unit(self.T[b] @ self.off[c])
+
+
+class Moment:
+    """One moment: how far each bone is turned from standing with the arms out (`D`, in the world), and where it is."""
+
+    def __init__(self, rig, pelvis):
+        self.r, self.D, self.P = rig, {"Root": np.eye(3)}, {"Root": np.zeros(3), "Body": np.asarray(pelvis, float)}
+
+    def W(self, b):
+        return self.D[b] @ self.r.T[b]
+
+    def place(self, b):
+        p = self.r.parent[b]
+        self.P[b] = self.P[p] + self.W(p) @ self.r.off[b]
+        return self.P[b]
+
+    def set(self, b, D):
+        self.D[b] = D
+        if b not in self.P:
+            self.place(b)
+
+    def leg(self, s, ankle, knee):
+        """Thigh and shin to an ankle, the knee towards `knee` (a direction). Returns where the ankle came."""
+        r = self.r
+        h = self.place("UpperLeg" + s)
+        a, b = r.len["LowerLeg" + s], r.len["Ankle" + s]
+        d = np.asarray(ankle, float) - h
+        n = min(np.linalg.norm(d), (a + b) * 0.998)
+        d = unit(d)
+        c = (a * a + n * n - b * b) / (2 * a * n)
+        k = unit(np.asarray(knee, float) - d * (np.asarray(knee, float) @ d))
+        kn = h + d * a * c + k * a * math.sqrt(max(0, 1 - c * c))
+        for bone, nxt, way in (("UpperLeg", "LowerLeg", kn - h), ("LowerLeg", "Ankle", h + d * n - kn)):
+            way = unit(way)
+            fore = unit(k - way * (k @ way))
+            D = np.stack([np.cross(-way, fore), -way, fore], 1)  # down goes along the bone, ahead goes to the knee's side
+            self.set(bone + s, align(D @ r.child_way(bone + s, nxt + s), way) @ D)
+        self.set("Ankle" + s, self.D["LowerLeg" + s])
+        return self.P["Ankle" + s]
+
+    def foot(self, s, at, turn, toes=None):
+        """The foot, turned from how the sculpt's stands when it points straight ahead; the toes by themselves."""
+        F = self.r.ahead[s] @ self.r.Q["Foot" + s]
+        self.P["Foot" + s] = np.asarray(at, float)
+        self.D["Foot" + s] = turn @ F
+        self.set("Toe" + s, (turn if toes is None else toes) @ F)
+
+    def back(self, pelvis, chest, neck, head, shrug=0.0):
+        """The pelvis, the spine shared out up to the chest, the neck and the head: all turned in the world."""
+        self.D["Body"] = pelvis
+        between = pelvis.T @ chest
+        for b, k in (("Hips", 0.1), ("Abdomen", 0.4), ("Torso", 0.75), ("Chest", 1.0)):
+            self.set(b, pelvis @ part(between, k))
+        self.set("Neck", neck)
+        self.set("Head", head)
+        for s, g in (("L", 1), ("R", -1)):
+            self.set("Shoulder" + s, chest @ rz(g * shrug))
+
+    def arm(self, s, swing, out, bend, chest, turn_in=0.0, hand=0.0):
+        """An arm hanging: swung ahead by `swing`, held `out`, the elbow bent (degrees)."""
+        g = 1 if s == "L" else -1
+        upper, hang = chest @ rx(-swing), rz(-g * (90 - out))
+        inward = ry(-g * turn_in)
+        self.set("UpperArm" + s, upper @ hang)
+        self.set("LowerArm" + s, upper @ inward @ rx(-bend) @ hang)
+        self.set("Wrist" + s, upper @ inward @ rx(-bend - hand) @ hang)
+
+    def locals(self):
+        """Each bone's own rotation, and its place where it moves by itself."""
+        out = {}
+        for b in self.r.names:
+            if b not in self.D:
+                continue
+            p = self.r.parent[b]
+            m = self.W(p).T if p else np.eye(3)
+            out[b] = (to_quat(m @ self.W(b)), m @ (self.P[b] - self.P[p]) if b == "Body" or b.startswith("Foot") else None)
+        return out
+
+
+# ---- The gaits.
+# speed (m/s) and period (s): the same numbers stand in swat.ts GAIT. `duty`: the part of the stride a foot is down;
+# `land`, `push`: the foot's pitch as it lands and leaves (toes up +); `lift`: how high the ankle swings (m); `low`, `bob`,
+# `sway`: the pelvis (m); `yaw`, `drop`: its turns; `arms`: swing, out, bend, how much more it bends ahead; `ahead`: the
+# part of the stance before the foot passes under the hip; `width`: of the track, 1 is the hips'; `way`: where to
+# (90: to his left); `hips`: how far the legs turn towards it, the chest staying square.
+GAITS = dict(
+    Walk=dict(speed=1.4, period=1.06, duty=0.62, land=20, push=-48, lift=0.075, low=0.030, bob=0.017, sway=0.020, yaw=6, drop=3.0, lean=3, chest=5, arms=(20, 12, 14, 14), ahead=0.53, width=0.80),
+    Walk_Slow=dict(speed=0.7, period=1.35, duty=0.68, land=12, push=-30, lift=0.055, low=0.020, bob=0.010, sway=0.024, yaw=4, drop=2.0, lean=3, chest=3, arms=(9, 12, 14, 6), ahead=0.52, width=0.95),
+    Walk_Back=dict(speed=1.2, period=1.05, duty=0.64, land=-24, push=12, lift=0.06, low=0.035, bob=0.012, sway=0.022, yaw=4, drop=2.0, lean=5, chest=3, arms=(10, 13, 18, 8), ahead=0.52, width=0.95, way=180),
+    Walk_Left=dict(speed=1.2, period=1.0, duty=0.63, land=8, push=-26, lift=0.06, low=0.040, bob=0.012, sway=0.012, yaw=4, drop=1.5, lean=4, chest=2, arms=(8, 14, 20, 6), ahead=0.5, width=0.80, way=90, hips=48),
+    Run=dict(speed=3.5, period=0.70, duty=0.36, land=8, push=-58, lift=0.30, low=0.055, bob=0.032, sway=0.012, yaw=10, drop=4.5, lean=9, chest=12, arms=(34, 9, 88, 12), ahead=0.42, width=0.45),
+    Run_Shoot=dict(speed=3.5, period=0.68, duty=0.38, land=8, push=-54, lift=0.25, low=0.075, bob=0.024, sway=0.014, yaw=7, drop=3.5, lean=13, chest=5, arms=(12, 12, 70, 6), ahead=0.42, width=0.55),
+    Run_Back=dict(speed=2.6, period=0.70, duty=0.44, land=-30, push=4, lift=0.14, low=0.075, bob=0.020, sway=0.016, yaw=5, drop=2.5, lean=7, chest=4, arms=(12, 12, 50, 8), ahead=0.5, width=0.80, way=180),
+    Run_Left=dict(speed=3.0, period=0.68, duty=0.42, land=6, push=-40, lift=0.17, low=0.075, bob=0.022, sway=0.010, yaw=6, drop=2.5, lean=8, chest=4, arms=(12, 12, 55, 8), ahead=0.48, width=0.60, way=90, hips=55),
+)
+MIRROR = dict(Walk_Right="Walk_Left", Run_Right="Run_Left")
+
+
+def hermite(a, b, va, vb, u):
+    u2, u3 = u * u, u * u * u
+    return a * (2 * u3 - 3 * u2 + 1) + va * (u3 - 2 * u2 + u) + b * (3 * u2 - 2 * u3) + vb * (u3 - u2)
+
+
+def gait(rig, g, u):
+    """The figure at moment `u` (0..1) of a stride: 0 is the left foot landing."""
+    J, tau = rig.J, math.tau
+    duty, stride = g["duty"], g["speed"] * g["period"]
+    way, hips = g.get("way", 0), g.get("hips", 0)
+    go, side, back = ry(way) @ Z, ry(hips) @ X, way == 180
+    runs, rev = duty < 0.5, -1 if back else 1
+    # The pelvis is highest over the standing foot walking, and in the air between two running.
+    mid = duty / 2
+    high = math.cos(tau * 2 * (u - mid)) * (-1 if runs else 1)
+    over = math.cos(tau * (u - mid))  # +1 over the left foot
+    step = math.cos(tau * u) * rev  # +1 as the left foot is furthest ahead
+    pelvis = J["Body"] + Y * (-g["low"] + g["bob"] * high) + side * g["sway"] * over
+    tilt = rz(g["drop"] * math.cos(tau * (u - mid * 0.8)))  # the free side drops a little
+    lean = rot(unit(np.cross(Y, Z if back or not way else unit(go + Z * 0.8))), g["lean"] + (2.0 if runs else 0.8) * high)
+    body = ry(hips - g["yaw"] * step) @ part(lean, 0.55) @ tilt
+    chest = ry(g["chest"] * step) @ lean @ part(tilt, -0.35)
+    p = Moment(rig, pelvis)
+    p.back(body, chest, part(chest, 0.55), part(lean, 0.25), shrug=1.5 * high)
+    for s, at, sg in (("L", 0.0, 1), ("R", 0.5, -1)):
+        f = (u - at) % 1.0
+        ank = J["Ankle" + s]
+        heading = ry(hips * 0.92 + sg * 4)
+        across = heading @ X
+        to_ball = heading @ rig.ahead[s] @ (J["Toe" + s] - ank)
+        to_heel = heading @ np.array([0, -ank[1], -0.055])
+        base = side * (J["UpperLeg" + s][0] * g["width"]) + Y * ank[1]
+
+        def stance(k):
+            """`k` 0..1 over the stance: the ankle, and the pitch of the foot and of its toes."""
+            flat = base + go * (stride * duty * (g["ahead"] - k))
+            early, late = (0.16, 0.45) if runs else (0.2, 0.52)
+            pitch = g["land"] * (1 - ease(k / early)) + g["push"] * ease((k - late) / (1 - late)) ** 1.25
+            hinge = to_heel if pitch >= 0 else to_ball  # on the heel, or on the ball with the toes flat
+            return flat + hinge - rot(across, -pitch) @ hinge, pitch, pitch if pitch >= 0 else pitch * 0.12
+
+        if f < duty:
+            ankle, pitch, toes = stance(f / duty)
+        else:
+            k = (f - duty) / (1 - duty)
+            (a0, p0, t0), (a1, p1, _) = stance(1.0), stance(0.0)
+            e, span = 1e-3, (1 - duty) / duty
+            va, vb = (a0 - stance(1 - e)[0]) / e * span, (stance(e)[0] - a1) / e * span
+            peak = 0.40
+            h = math.sin(math.pi * (0.5 * k / peak if k < peak else 0.5 + 0.5 * (k - peak) / (1 - peak))) ** 1.5
+            ankle = hermite(a0, a1, va * 0.8, vb * 0.85, k) + Y * g["lift"] * h
+            # The toes hang as the foot leaves and come up before it lands.
+            hang = 1 + (0.35 * math.sin(math.pi * min(1, k / 0.62)) if runs and not back else 0)
+            pitch = p0 * (1 - ease(k / 0.62)) * hang + p1 * ease((k - 0.5) / 0.5) + 5 * math.sin(math.pi * k) ** 2
+            toes = pitch + (t0 - p0) * (1 - ease(k / 0.3))
+        got = p.leg(s, ankle, heading @ ry(sg * 5) @ Z)
+        p.foot(s, got, rot(across, -pitch) @ heading, rot(across, -toes) @ heading)
+    swing, out, bend, more = g["arms"]
+    for s, sg in (("L", 1), ("R", -1)):
+        a = -sg * math.cos(tau * (u - 0.02)) * rev  # against its own leg
+        p.arm(s, swing * a + (-6 if runs else 4), out, bend + more * a, chest, turn_in=18 if runs else 8, hand=6)
+    return p
+
+
+def standing(rig, t, T, armed):
+    """Standing: breathing, the weight on one leg and now and then a little more or less."""
+    J = rig.J
+    slow = math.sin(math.tau * t / T)
+    br = slow if armed else math.sin(2 * math.tau * t / T)
+    if armed:  # braced: the left foot ahead, the knees soft, leaning a little into the gun
+        pelvis = J["Body"] + np.array([0.004 * slow, -0.045 + 0.002 * br, 0.01])
+        body, chest = ry(-24) @ rx(5), ry(-4) @ rx(8 + 0.7 * br)
+        feet = dict(L=(0.125, 0.135, 4), R=(-0.13, -0.15, -30))
+    else:
+        pelvis = J["Body"] + np.array([-0.032 + 0.008 * slow, -0.014 + 0.001 * br, 0.0])
+        body, chest = ry(-4 + slow) @ rz(-2.6 + 0.5 * slow) @ rx(1), ry(1.5 + slow) @ rx(0.5 + 0.8 * br) @ rz(1.4 - 0.5 * slow)
+        feet = dict(L=(0.155, 0.055, 17), R=(-0.082, -0.015, -9))
+    p = Moment(rig, pelvis)
+    p.back(body, chest, part(chest, 0.6), ry(1.2 * slow) @ rx(1), shrug=1 + br)
+    for s, sg in (("L", 1), ("R", -1)):
+        x, z, yaw = feet[s]
+        p.foot(s, p.leg(s, (x, J["Ankle" + s][1], z), ry(yaw * 0.8) @ Z), ry(yaw))
+        if armed:
+            p.arm(s, 18, 14, 60, chest, 10, 5)
+        else:
+            p.arm(s, 2 + 1.2 * slow * sg, 13 + 0.8 * br, 15 + 2 * br, chest, 10, 8)
+    return p
+
+
+def old_moment(rig, pose, base):
+    """A moment of one of the old character's clips on this skeleton: its turns, its pelvis' way at our size."""
+    p = Moment(rig, rig.J["Body"] + (pose["Body"][0] - base) * (rig.J["Body"][1] / base[1]))
+    for b in rig.names:
+        if b == "Root" or b.startswith(("Ankle", "Toe", "Foot")):
+            continue
+        p.set(b, pose[b][1] @ rig.T[b].T)
+    for s in "LR":
+        p.set("Ankle" + s, p.D["LowerLeg" + s])
+        D = pose["Foot" + s][1] @ rig.T["Foot" + s].T
+        p.P["Foot" + s], p.D["Foot" + s] = p.P["Ankle" + s], D
+        p.set("Toe" + s, D)
+    return p
+
+
+def on_ground(rig, p):
+    """Keeps a falling body's arms and hands over the ground, and its back with the pack a little off it."""
+    down = ease((0.75 - p.P["Body"][1]) / 0.5)
+    for b in p.P:
+        if b != "Root":
+            p.P[b] = p.P[b] + [0, 0.05 * down, 0]
+    for s in "LR":
+        hand = [b for b in rig.order if b[-1] == s and b[:-1].rstrip("123") in ("Thumb", "Index", "Middle", "Ring", "Pinky")]
+        for bone, nxt, low, after in (("UpperArm", "LowerArm", 0.065, ["LowerArm", "Wrist"]), ("LowerArm", "Wrist", 0.05, ["Wrist"]), ("Wrist", "Middle1", 0.04, [])):
+            way = p.P[nxt + s] - p.P[bone + s]
+            n = np.linalg.norm(way)
+            if p.P[nxt + s][1] >= low:
+                continue
+            y = min(0.95, (low - p.P[bone + s][1]) / n)
+            flat = unit(way * [1, 0, 1]) * math.sqrt(1 - y * y)
+            turn = align(way, flat + [0, y, 0])
+            for b in [bone + s] + [x + s for x in after] + hand:
+                p.D[b] = turn @ p.D[b]
+            for b in [x + s for x in ["LowerArm", "Wrist"] if x in after] + hand:
+                p.place(b)
+    return p
+
+
+def mirrored(rig, p):
+    """The same moment in a mirror: left and right changed over."""
+    M = np.diag([-1.0, 1, 1])
+    q = Moment(rig, M @ p.P["Body"])
+
+    def other(b):
+        return b[:-1] + ("R" if b[-1] == "L" else "L") if b[-1] in "LR" else b
+
+    for b in rig.order:
+        if b != "Root" and other(b) in p.D:
+            q.D[b] = M @ p.D[other(b)] @ M
+            if b.startswith("Foot"):
+                q.P[b] = q.P["Ankle" + b[-1]].copy()
+            elif b != "Body":
+                q.place(b)
+    return q
+
+
+# A hand closed round a handle (the first finger along the trigger), and one held under a gun's fore-end: how far each
+# finger's three bones are bent from the hand's line (degrees); the thumb's are directions: along the hand, towards the
+# little finger, out of the palm.
+FIST = dict(Index=(22, 62, 88), Middle=(38, 122, 172), Ring=(40, 124, 174), Pinky=(44, 126, 172), Thumb=((0.45, -0.25, 0.85), (0.88, 0.15, 0.45), (0.95, 0.2, 0.05)))
+CUP = dict(Index=(28, 72, 104), Middle=(30, 76, 108), Ring=(32, 78, 110), Pinky=(36, 80, 110), Thumb=((0.7, -0.5, 0.5), (0.85, -0.1, 0.5), (0.9, 0.05, 0.4)))
+
+
+def close_hand(rig, p, s, curls):
+    """Bends a hand's fingers (FIST, CUP); the wrist stays as it is."""
+    w = "Wrist" + s
+    at = {b: rig.bind[w].T @ (rig.J[b + s] - rig.J[w]) for b in ("Middle1", "Index1", "Pinky1")}
+    a = unit(at["Middle1"])
+    r = at["Pinky1"] - at["Index1"]
+    r = unit(r - a * (r @ a))
+    frame = p.W(w) @ np.stack([a, r, np.cross(r, a) if s == "L" else np.cross(a, r)], 1)
+    for f, bends in curls.items():
+        up = p.D[w]
+        for i, k in enumerate(bends):
+            b = f"{f}{i + 1}{s}"
+            way = frame @ unit(k if f == "Thumb" else (math.cos(math.radians(k)), 0, math.sin(math.radians(k))))
+            up = align(up @ rig.way(b), way) @ up
+            p.D[b] = up
+            p.place(b)
+
+
+def movements(rig, old):
+    clips = {}
+    for n, g in GAITS.items():
+        k = max(16, int(round(g["period"] * FPS)) // 2 * 2)
+        clips[n] = (g["period"], [gait(rig, g, i / k) for i in range(k)] + [gait(rig, g, 0.0)])
+    for n, src in MIRROR.items():  # half a stride on, so the left foot lands at 0 here too
+        T, ps = clips[src]
+        k = len(ps) - 1
+        clips[n] = (T, [mirrored(rig, ps[(i + k // 2) % k]) for i in range(k + 1)])
+    for n, armed, T in (("Idle_Neutral", False, 7.0), ("Idle_Gun_Pointing", True, 4.0)):
+        k = int(T * 8)
+        clips[n] = (T, [standing(rig, T * i / k, T, armed) for i in range(k + 1)])
+    base = old.clip("Idle_Neutral")[0]["Body"][0]
+    for n in ("Death", "HitRecieve"):
+        ps = [old_moment(rig, q, base) for q in old.clip(n)]
+        clips[n] = ((len(ps) - 1) / FPS, [on_ground(rig, p) for p in ps] if n == "Death" else ps)
+    for n, curls in (("Grip", FIST), ("Hold", CUP)):
+        p = standing(rig, 0.0, 7.0, False)
+        for s in "LR":
+            close_hand(rig, p, s, curls)
+        clips[n] = (1.0, [p] * 2)
+    return clips
+
+
+# ---- The model file.
+class Writer:
+    def __init__(self):
+        ext = ["KHR_mesh_quantization"]
+        self.j = {"asset": {"version": "2.0", "generator": "tools/player_rig.py"}, "extensionsUsed": ext, "extensionsRequired": ext, "accessors": [], "bufferViews": [], "buffers": []}
+        self.b = bytearray()
+
+    def add(self, a, kind, normalized=False, target=None, bounds=False):
+        a = np.ascontiguousarray(a)
+        self.b += b"\0" * (-len(self.b) % 4)
+        view = {"buffer": 0, "byteOffset": len(self.b), "byteLength": a.nbytes}
+        if target:
+            view["target"] = target
+        if target == 34962:
+            view["byteStride"] = a.nbytes // len(a)
+        self.b += a.tobytes()
+        self.j["bufferViews"].append(view)
+        acc = {"bufferView": len(self.j["bufferViews"]) - 1, "componentType": next(k for k, v in COMP.items() if v == a.dtype), "count": len(a), "type": kind}
+        if normalized:
+            acc["normalized"] = True
+        if bounds:
+            acc["min"], acc["max"] = a.min(0).astype(float).tolist(), a.max(0).astype(float).tolist()
+        self.j["accessors"].append(acc)
+        return len(self.j["accessors"]) - 1
+
+    def save(self, path):
+        self.b += b"\0" * (-len(self.b) % 4)
+        self.j["buffers"] = [{"byteLength": len(self.b)}]
+        s = json.dumps(self.j, separators=(",", ":")).encode()
+        s += b" " * (-len(s) % 4)
+        with open(path, "wb") as f:
+            f.write(struct.pack("<III", 0x46546C67, 2, 28 + len(s) + len(self.b)) + struct.pack("<II", len(s), 0x4E4F534A) + s + struct.pack("<II", len(self.b), 0x004E4942) + self.b)
+        return 28 + len(s) + len(self.b)
+
+
+def mesh(w, d, k, order):
+    """One of the two meshes: its points, the place in the baked pictures (uv 0) and in the palette (uv 1)."""
+    P, N, U, S = (d[f"{k}_{c}"] for c in "PNUS")
+    P, N = (np.stack([v[:, 0], v[:, 2], -v[:, 1]], 1) for v in (P, N))
+    N = np.round(N / np.linalg.norm(N, axis=1, keepdims=True) * 127).astype(np.int8)
+    wt = np.round(d[k + "_W"] / d[k + "_W"].sum(1, keepdims=True) * 255).astype(int)
+    wt[np.arange(len(wt)), wt.argmax(1)] += 255 - wt.sum(1)
+    uv = np.stack([U[:, 0], 1 - U[:, 1]], 1)
+    slot = np.stack([(S + 0.5) / SLOTS, np.full(len(S), 0.5)], 1)
+    at = {"POSITION": w.add(P.astype(np.float32), "VEC3", target=34962, bounds=True),
+          "NORMAL": w.add(np.concatenate([N, np.zeros((len(N), 1), np.int8)], 1), "VEC3", True, 34962),
+          "TEXCOORD_0": w.add(np.round(np.clip(uv, 0, 1) * 65535).astype(np.uint16), "VEC2", True, 34962),
+          "TEXCOORD_1": w.add(np.round(slot * 65535).astype(np.uint16), "VEC2", True, 34962),
+          "JOINTS_0": w.add(order[d[k + "_J"]].astype(np.uint8), "VEC4", target=34962),
+          "WEIGHTS_0": w.add(wt.astype(np.uint8), "VEC4", True, 34962)}
+    return {"name": "Figure_" + k, "primitives": [{"attributes": at, "indices": w.add(d[k + "_I"].astype(np.uint16), "SCALAR", target=34963)}]}
+
+
+# How far each joint of a hand at rest is closed (degrees), from the palm out.
+CURL = dict(Index=(16, 24, 16), Middle=(21, 28, 18), Ring=(25, 31, 20), Pinky=(28, 32, 20), Thumb=(4, 10, 14))
+
+
+def at_rest(rig):
+    """What a bone does that no movement moves: the arms out, the hands half closed."""
+    p = Moment(rig, rig.J["Body"])
+    for b in rig.order[1:]:
+        D = np.eye(3) if b == "Body" or b.startswith("Foot") else p.D[rig.parent[b]]
+        if b[:-2] in CURL:
+            D = D @ rot(unit(np.cross(rig.way(b), -Y)), CURL[b[:-2]][int(b[-2]) - 1])
+        if b.startswith("Foot"):
+            p.P[b] = p.P["Ankle" + b[-1]]
+        p.set(b, D)
+    return p
+
+
+def write(rig, d, clips, path):
+    w = Writer()
+    j = w.j
+    skin = [b for b in rig.names if not b.startswith("Ankle")]
+    at = {b: i for i, b in enumerate(rig.names)}
+    rest = at_rest(rig)
+    nodes = []
+    for b, (q, _) in rest.locals().items():
+        p = rig.parent[b]
+        t = rest.W(p).T @ (rest.P[b] - rest.P[p]) if p else np.zeros(3)
+        n = {"name": f"LowerLeg{b[-1]}_end" if b.startswith("Ankle") else b, "translation": [round(float(x), 6) for x in t], "rotation": [round(float(x), 6) for x in q]}
+        kids = [at[c] for c in rig.names if rig.parent[c] == b]
+        if kids:
+            n["children"] = kids
+        nodes.append(n)
+    ibm = []
+    for b in skin:
+        m = np.eye(4)
+        m[:3, :3], m[:3, 3] = rig.bind[b].T, -rig.bind[b].T @ rig.J[b]
+        ibm.append(m.T.ravel())
+    j["skins"] = [{"joints": [at[b] for b in skin], "skeleton": 0, "inverseBindMatrices": w.add(np.array(ibm, np.float32), "MAT4")}]
+    order = np.array([skin.index("LowerLeg" + b[-1] if b.startswith("Ankle") else b) for b in rig.names])
+    j["meshes"] = [mesh(w, d, k, order) for k in ("near", "far")]
+    top = len(nodes)
+    nodes += [{"name": m["name"], "mesh": i, "skin": 0} for i, m in enumerate(j["meshes"])] + [{"name": "Player", "children": [0, top, top + 1]}]
+    j.update(nodes=nodes, scenes=[{"nodes": [top + 2]}], scene=0, animations=[])
+    for name, (length, ps) in clips.items():
+        times = np.linspace(0, length, len(ps)).astype(np.float32)[:, None]
+        keys = w.add(times, "SCALAR", bounds=True)
+        ends = w.add(times[[0, -1]], "SCALAR", bounds=True) if len(ps) > 2 else keys
+        L = [p.locals() for p in ps]
+        a = {"name": name, "samplers": [], "channels": []}
+
+        def track(b, path, inp, out):
+            a["samplers"].append({"input": inp, "output": out})
+            a["channels"].append({"sampler": len(a["samplers"]) - 1, "target": {"node": at[b], "path": path}})
+
+        for b in L[0]:
+            if b == "Root" or b.startswith("Ankle"):
+                continue
+            q = np.array([x[b][0] for x in L])
+            for i in range(1, len(q)):
+                if q[i] @ q[i - 1] < 0:
+                    q[i] = -q[i]
+            held = len(q) > 2 and np.abs(q - q[0]).max() < 1e-4
+            track(b, "rotation", ends if held else keys, w.add(np.round((q[[0, -1]] if held else q) * 32767).astype(np.int16), "VEC4", True))
+            if L[0][b][1] is not None:
+                track(b, "translation", keys, w.add(np.array([x[b][1] for x in L], np.float32), "VEC3"))
+        j["animations"].append(a)
+    return w.save(path)
+
+
+def load(work):
+    d = dict(np.load(os.path.join(work, "figure.npz")))
+    old = Glb(OLD)
+    rig = Rig(d, old)
+    return d, rig, movements(rig, old)
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--work", default=os.path.join(HERE, ".bin", "player"))
+    ap.add_argument("--out", default=os.path.join(HERE, "..", "web", "public", "models", "player.glb"))
+    a = ap.parse_args()
+    d, rig, clips = load(a.work)
+    n = write(rig, d, clips, a.out)
+    print(f"{n / 1024:.0f} KB, {len(rig.names)} bones, {len(clips)} movements; near {len(d['near_I']) // 3} triangles, far {len(d['far_I']) // 3}")
+
+
+if __name__ == "__main__":
+    main()

@@ -1,24 +1,25 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { gunModel, WEAPON_IDS, type WeaponId } from '../weapon';
 import { muzzleFlash } from '../world/effects';
 import { wearPaint } from '../world/paintOn';
-import { GRIPS, gripPose, fitGrip, slideBack, alignHand } from './grip';
+import { halfSize, loadFile } from '../world/textureFiles';
+import { gripPose, fitGrip, slideBack, alignHand } from './grip';
 import type { RiderFeel } from '../world/horses';
 
 /**
- * Other players as a rigged, animated character: the "SWAT" model by
- * Quaternius (CC0, poly.pizza/m/Btfn3G5Xv4), recoloured per player, with a
- * helmet in their colour and the gun they hold.
+ * The players' figures: a rigged, animated person in combat clothes and gear (public/models/player.glb, our own:
+ * tools/player.py sculpts, dresses and bakes it, tools/player_rig.py gives it its skeleton and its movements), with a
+ * helmet in the player's colour and the gun they hold.
  *
- * One mesh, one draw: the model's nine parts are merged into one skinned mesh
- * when it loads. Each part's colour comes from a small picture per player (the
- * palette: suit, gear, skin, visor, helmet, and a team game's marks), so a figure costs one draw and one
- * shadow draw, and every figure shares one shader. Its bounds are set by hand
- * (an animated body isn't where its rest pose is), so figures out of view and
- * out of the sun's shadow area cost nothing.
+ * One mesh, one draw. The relief of the cloth and the gear, the shade the figure casts on itself, how rough each thing
+ * is and the wear of the cloth are baked pictures all figures share (FigureMaps); the colours come from a small picture
+ * per player (the palette: suit, gear, skin, visor, helmet, and a team game's marks) through a second set of texture
+ * coordinates. So a figure costs one draw and one shadow draw, and every figure shares one shader. Two meshes share the
+ * skeleton: the full one near by, a lighter one further off (setFigureDetail: from nearer on Low and phones). Its bounds
+ * are set by hand (an animated body isn't where its rest pose is), so figures out of view and out of the sun's shadow
+ * area cost nothing.
  *
  * Moving: the walk, run, strafe and run-back clips are blended by speed and
  * direction and all played at one shared phase of the stride, which advances
@@ -35,8 +36,7 @@ import type { RiderFeel } from '../world/horses';
  * Both hands hold the gun: after the animation has posed the body, each arm
  * is bent (two-bone IK) so the hands land on the gun's grip and fore-end.
  * Long guns sit in the right shoulder, with the chest turned a little so the
- * left hand reaches (the model's arms are short); the pistol is held out in
- * front with both hands. A shot pushes the gun back and up, and the hands
+ * left hand reaches; the pistol is held out in front with both hands. A shot pushes the gun back and up, and the hands
  * go with it.
  */
 
@@ -108,7 +108,6 @@ export interface Outfit {
   dark: string;
 }
 
-const HEIGHT = 1.8;
 /** How far the hips sit under the saddle's point when riding (m, from where the feet would be standing). */
 export const SEAT_HIP = 0.8;
 /**
@@ -128,44 +127,32 @@ const RIDE = {
  */
 export const CLIPS = { armedIdle: 'Idle_Gun_Pointing', armedRun: 'Run_Shoot' };
 /**
- * The locomotion clips: how fast each carries the body when played at its own pace (m/s, from
- * the planted foot, at the figure's 1.8 m) and where in it (0..1) the left foot comes down.
- * They are all played at one phase of the stride, so the feet stay planted in any blend.
- * The walk played backwards is the walk back: there its left foot lands where it lifted.
+ * The locomotion clips: how fast each carries the body when played at its own pace (m/s: tools/player_rig.py GAITS,
+ * which makes them, has the same numbers). In all of them the left foot comes down at 0, and they are all played at one
+ * phase of the stride, so the feet stay planted in any blend.
  */
-const GAIT: Record<string, { speed: number; left: number }> = {
-  Walk: { speed: 1.35, left: 0.03 },
-  Walk_Back: { speed: 1.35, left: 0.63 },
-  Run: { speed: 2.96, left: 0.46 },
-  Run_Shoot: { speed: 2.93, left: 0.44 },
-  Run_Back: { speed: 2.97, left: 0.32 },
-  Run_Left: { speed: 2.97, left: 0 },
-  Run_Right: { speed: 2.97, left: 0.46 },
-};
+const GAIT = {
+  Walk: 1.4, Walk_Slow: 0.7, Walk_Back: 1.2, Walk_Left: 1.2, Walk_Right: 1.2,
+  Run: 3.5, Run_Shoot: 3.5, Run_Back: 2.6, Run_Left: 3, Run_Right: 3,
+} as const;
 /** A long gun's butt ahead of the shoulder's joint (m: on the vest, not in it), and how far the left hand may slide back along the gun. */
 const BUTT = 0.085;
 const SLIDE = 0.2;
 const CROUCH_DROP = 0.3; // m the hips go down crouching (the head ends near a crouching player's eye)
 const CROUCH_LEAN = 0.45; // rad the upper body leans forward crouching
+const LEAN = 0.11; // rad the body leans at most into a turn, a start or a stop
 const TWIST = 1.05; // rad the upper body turns before the legs step round (standing)
 const MAX_TWIST = 1.4;
-/** Long guns are drawn a little smaller in the figures' hands: the model's arms are short. */
-const GUN_SCALE: Record<WeaponId, number> = { pistol: 1, rifle: 0.85, shotgun: 0.85, sniper: 0.82, bazooka: 0.85, launcher: 0.85, laser: 0.85 };
 /**
- * The palette's columns: what each part of the model is painted with. The upper arms, the bands round them, the plate
- * carrier and the band round the helmet have columns of their own for a team game's marks (TeamLook); outside one they
- * are painted as the suit, the gear and the helmet around them.
+ * The palette's columns: what each part of the model is painted with (tools/player_gear.py has the same numbers). The
+ * upper arms, the bands round them, the plate carrier and the band round the helmet have columns of their own for a team
+ * game's marks (TeamLook); outside one they are painted as the suit and the gear. Then the boots' soles and the webbing.
+ * main 0, dark 1, skin 2, visor 3, helmet 4, sleeve 5, arm band 6, vest 7, helmet band 8, sole 9, webbing 10.
  */
-const SLOT = { main: 0, dark: 1, skin: 2, visor: 3, helmet: 4, sleeve: 5, armBand: 6, vest: 7, helmetBand: 8 } as const;
 const SLOTS = 16;
-const SKIN = '#7e5e48';
-const VISOR = '#151515';
-/**
- * Where the team's marks are on the model as it stands in its rest pose (m; arms out sideways along x, facing +z): a
- * band round the middle of each upper arm (|x|), the plate carrier above the belt (y), and round the helmet a band
- * above the visor's middle (y from it), on its sides and back only (z: the front is the visor's).
- */
-const MARKS = { armBand: [0.2, 0.245], vestFrom: 1.1, helmetBand: [0.025, 0.07], helmetBandBack: 0.12 } as const;
+const SKIN = '#a87c62';
+const VISOR = '#0c0d10';
+const SOLE = '#1a1917';
 
 /**
  * A team's look in a team game (net/avatars.ts): its suit for everyone on it instead of their own outfit, its colour on
@@ -189,144 +176,17 @@ interface Template {
   scene: THREE.Group;
   clips: Map<string, THREE.AnimationClip>;
   flinch: THREE.AnimationClip | null;
-  scale: number;
-  lift: number;
-  /** The nine parts merged into one skinned mesh painted from a palette (false: the parts as loaded) */
-  merged: boolean;
+  /** The full mesh and the lighter one, on one skeleton */
+  near: THREE.BufferGeometry;
+  far: THREE.BufferGeometry;
   grip: ReturnType<typeof gripPose>;
 }
 let template: Template | null = null;
 
-/** A copy of an attribute as a plain array (the loader's may be interleaved), in `Kind`: the vertices `from` lists, in its order. */
-function plain(a: THREE.BufferAttribute | THREE.InterleavedBufferAttribute, Kind: Float32ArrayConstructor | Uint16ArrayConstructor, from: number[]): THREE.BufferAttribute {
-  const s = a.itemSize;
-  const out = new Kind(from.length * s);
-  const get = [a.getX, a.getY, a.getZ, a.getW];
-  for (let i = 0; i < from.length; i++) for (let c = 0; c < s; c++) out[i * s + c] = get[c].call(a, from[i]);
-  return new THREE.BufferAttribute(out, s);
-}
-
-const near = (a: THREE.Matrix4, b: THREE.Matrix4) => a.elements.every((v, i) => Math.abs(v - b.elements[i]) <= 1e-4 * Math.max(1, Math.abs(v)));
-
-/**
- * The model's parts (legs, feet, body, head; each one to three materials) as one skinned mesh.
- * Each part keeps its colour through its texture coordinates, which point at a column of the
- * palette; the helmet (the gear's part of the head above the middle of the visor) gets a column
- * of its own, for the player's colour, and so do the places of a team game's marks (MARKS). Returns false (the parts stay) if they don't share one
- * skeleton and bind pose.
- */
-function mergeParts(scene: THREE.Group): boolean {
-  const parts: THREE.SkinnedMesh[] = [];
-  scene.traverse((o) => {
-    if ((o as THREE.SkinnedMesh).isSkinnedMesh) parts.push(o as THREE.SkinnedMesh);
-  });
-  scene.updateMatrixWorld(true);
-  const first = parts[0];
-  if (!first) return false;
-  const one = parts.every((p) => {
-    const a = p.skeleton;
-    const b = first.skeleton;
-    return a.bones.length === b.bones.length && a.bones.every((bone, i) => bone === b.bones[i]) && a.boneInverses.every((m, i) => near(m, b.boneInverses[i]))
-      && near(p.bindMatrix, first.bindMatrix) && near(p.matrixWorld, first.matrixWorld) && !Array.isArray(p.material);
-  });
-  if (!one) return false;
-  // The middle of the visor, in the rest pose: above it the head's gear is the helmet.
-  const v = new THREE.Vector3();
-  let visorY = NaN;
-  const visor = parts.find((p) => (p.material as THREE.Material).name === 'Visor');
-  if (visor) {
-    const box = new THREE.Box3();
-    const pos = visor.geometry.attributes.position;
-    for (let i = 0; i < pos.count; i++) box.expandByPoint(v.fromBufferAttribute(pos, i).applyMatrix4(visor.matrixWorld));
-    visorY = (box.min.y + box.max.y) / 2;
-  }
-  const geos: THREE.BufferGeometry[] = [];
-  const mid = new THREE.Vector3();
-  for (const p of parts) {
-    const name = (p.material as THREE.Material).name;
-    const base = name === 'Swat' ? SLOT.main : name === 'Skin' ? SLOT.skin : name === 'Visor' ? SLOT.visor : SLOT.dark;
-    const head = /head/i.test(p.name) || /head/i.test(p.parent?.name ?? '');
-    const src = p.geometry;
-    const pos = src.attributes.position;
-    const si = src.attributes.skinIndex;
-    const sw = src.attributes.skinWeight;
-    const corner = (t: number) => (src.index ? src.index.getX(t) : t);
-    const corners = src.index ? src.index.count : pos.count;
-    /** The bone that moves a vertex most. */
-    const boneOf = (i: number) => {
-      let best = 0;
-      for (let k = 1; k < 4; k++) if (sw.getComponent(i, k) > sw.getComponent(i, best)) best = k;
-      return p.skeleton.bones[si.getComponent(i, best)]?.name ?? '';
-    };
-    // Each triangle's column, from where it is in the rest pose and the bone that moves it (two of its corners agree,
-    // or the middle one's): the head's gear above the visor's middle is the helmet, and the team's marks (MARKS).
-    const slotOf = (t: number): number => {
-      mid.set(0, 0, 0);
-      for (let k = 0; k < 3; k++) mid.add(v.fromBufferAttribute(pos, corner(t + k)).applyMatrix4(p.matrixWorld));
-      mid.divideScalar(3);
-      const [b0, b1, b2] = [0, 1, 2].map((k) => boneOf(corner(t + k)));
-      const bone = b0 === b1 || b0 === b2 ? b0 : b1;
-      const x = Math.abs(mid.x);
-      if (base === SLOT.main && /^(UpperArm|Shoulder)/.test(bone)) return x > MARKS.armBand[0] && x < MARKS.armBand[1] ? SLOT.armBand : SLOT.sleeve;
-      if (base === SLOT.dark && head && !Number.isNaN(visorY) && mid.y > visorY) {
-        const up = mid.y - visorY;
-        return up > MARKS.helmetBand[0] && up < MARKS.helmetBand[1] && mid.z < MARKS.helmetBandBack ? SLOT.helmetBand : SLOT.helmet;
-      }
-      if (base === SLOT.dark && !head && /^(Chest|Torso|Abdomen|Shoulder)/.test(bone) && mid.y > MARKS.vestFrom) return SLOT.vest;
-      return base;
-    };
-    // A vertex shared by triangles of two columns is copied, one for each: every triangle is one colour.
-    const kept = new Map<number, number>();
-    const from: number[] = [];
-    const cols: number[] = [];
-    const index: number[] = [];
-    for (let t = 0; t < corners; t += 3) {
-      const s = slotOf(t);
-      for (let k = 0; k < 3; k++) {
-        const i = corner(t + k);
-        let j = kept.get(i * SLOTS + s);
-        if (j === undefined) {
-          j = from.length;
-          kept.set(i * SLOTS + s, j);
-          from.push(i);
-          cols.push(s);
-        }
-        index.push(j);
-      }
-    }
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', plain(pos, Float32Array, from));
-    g.setAttribute('normal', plain(src.attributes.normal, Float32Array, from));
-    g.setAttribute('skinIndex', plain(si, Uint16Array, from));
-    g.setAttribute('skinWeight', plain(sw, Float32Array, from));
-    const uv = new Float32Array(from.length * 2);
-    for (let i = 0; i < from.length; i++) uv.set([(cols[i] + 0.5) / SLOTS, 0.5], i * 2);
-    g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
-    g.setIndex(index);
-    geos.push(g);
-  }
-  const geometry = mergeGeometries(geos);
-  if (!geometry) return false;
-  const mesh = new THREE.SkinnedMesh(geometry, new THREE.MeshStandardMaterial());
-  mesh.name = 'SwatFigure';
-  mesh.position.copy(first.position);
-  mesh.quaternion.copy(first.quaternion);
-  mesh.scale.copy(first.scale);
-  first.parent!.add(mesh);
-  mesh.bind(first.skeleton, first.bindMatrix);
-  for (const p of parts) p.removeFromParent();
-  return true;
-}
-
 /** Starts loading at once; resolves false if the model can't be loaded (block figures are used then). */
-export const swatReady: Promise<boolean> = new GLTFLoader().loadAsync('/models/swat.glb').then(
+export const swatReady: Promise<boolean> = new GLTFLoader().loadAsync('/models/player.glb').then(
   (gltf) => {
-    const box = new THREE.Box3().setFromObject(gltf.scene);
-    const scale = HEIGHT / (box.max.y - box.min.y);
-    const clips = new Map(gltf.animations.map((c) => [c.name.split('|').pop()!, c]));
-    // The walk backwards is the walk played in reverse: a clip of its own, so it can blend with the walk.
-    const walk = clips.get('Walk');
-    if (walk) clips.set('Walk_Back', Object.assign(walk.clone(), { name: 'Walk_Back' }));
+    const clips = new Map(gltf.animations.map((c) => [c.name, c]));
     // The hit reaction, played on top of whatever the body is doing (rotations only, so it doesn't slide).
     const hit = clips.get('HitRecieve');
     let flinch: THREE.AnimationClip | null = null;
@@ -335,11 +195,14 @@ export const swatReady: Promise<boolean> = new GLTFLoader().loadAsync('/models/s
       flinch.tracks = flinch.tracks.filter((tr) => tr.name.endsWith('.quaternion'));
       THREE.AnimationUtils.makeClipAdditive(flinch);
     }
-    const merged = mergeParts(gltf.scene);
+    const mesh = gltf.scene.getObjectByName('Figure_near') as THREE.SkinnedMesh;
+    const light = gltf.scene.getObjectByName('Figure_far') as THREE.SkinnedMesh;
+    mesh.name = 'SwatFigure';
+    mesh.material = new THREE.MeshStandardMaterial();
+    light.removeFromParent(); // only its shape is used, on the same skeleton
     const reference = SkeletonUtils.clone(gltf.scene);
     reference.rotation.y = Math.PI;
-    const grip = gripPose(reference, clips.get('Run_Shoot') ?? clips.get(CLIPS.armedIdle)!);
-    template = { scene: gltf.scene, clips, flinch, scale, lift: -box.min.y * scale, merged, grip };
+    template = { scene: gltf.scene, clips, flinch, near: mesh.geometry, far: light.geometry, grip: gripPose(reference, clips.get('Grip')!, clips.get('Hold')!) };
     return true;
   },
   () => false,
@@ -347,14 +210,45 @@ export const swatReady: Promise<boolean> = new GLTFLoader().loadAsync('/models/s
 
 export const hasSwat = (): boolean => !!template;
 
+/**
+ * The baked pictures every figure shares (tools/player_maps.py), laid out as glTF's coordinates: the normals; and the
+ * shade the figure casts on itself (R), how rough it is (G) and how light the cloth is (B). 2048 pixels, 1024 on phones.
+ */
+interface FigureMaps { normal: THREE.Texture; aos: THREE.Texture }
+let maps: FigureMaps | null = null;
+let light = false;
+function figureMaps(renderer?: THREE.WebGLRenderer): FigureMaps {
+  const one = (name: string): THREE.Texture => {
+    const webp = `/models/player/${name}.webp`;
+    const t = renderer
+      ? loadFile(`/models/player/ktx2${halfSize ? '/half' : ''}/${name}.ktx2`, webp, false, renderer, { flipY: false }).texture
+      : new THREE.TextureLoader().load(webp);
+    t.flipY = false;
+    t.anisotropy = 4;
+    return t;
+  };
+  return (maps ??= { normal: one('normal'), aos: one('aos') });
+}
+
+/**
+ * How the figures are drawn (main.ts, with the graphics settings): fetches their pictures the first time; `low` (Low and
+ * phones): the lighter mesh from a few metres off.
+ */
+export function setFigureDetail(renderer: THREE.WebGLRenderer, low: boolean): void {
+  figureMaps(renderer);
+  light = low;
+}
+/** From how far (m) the lighter mesh is drawn: your own figure, 3 m ahead of the camera, is always the full one. */
+const FAR_FROM = { full: 16, low: 5 };
+
 /** Where the police cap's peak sits from the head bone in the rest pose (m): up, and ahead of it. */
-const CAP = { up: 0.165, ahead: 0.1 };
+const CAP = { up: 0.118, ahead: 0.15 };
 let peakGeo: THREE.BufferGeometry | null = null;
 const peakMats = new Map<string, THREE.Material>();
 /** The cap's peak: a thin half disc, tilted down a little at the front. */
 function capPeak(): THREE.BufferGeometry {
   if (!peakGeo) {
-    peakGeo = new THREE.CylinderGeometry(0.13, 0.13, 0.014, 14, 1, false, Math.PI / 2, Math.PI); // the half towards -z: ahead
+    peakGeo = new THREE.CylinderGeometry(0.1, 0.1, 0.012, 14, 1, false, Math.PI / 2, Math.PI); // the half towards -z: ahead
     peakGeo.scale(1, 1, 0.75);
     peakGeo.rotateX(-0.18); // its front edge lower
   }
@@ -377,13 +271,15 @@ function holder(bone: THREE.Object3D, model: THREE.Object3D): THREE.Group {
 }
 
 /**
- * A player's palette: one pixel per part (see SLOT), sRGB, read without filtering. In a team game the team's suit and
+ * A player's palette: one pixel per part (see SLOTS), sRGB, read without filtering. In a team game the team's suit and
  * marks; else their own outfit, the helmet in their colour, the marks' places painted as what is round them.
  */
 function palette(outfit: Outfit, color: string, team: TeamLook | null = null): THREE.DataTexture {
+  const suit = team?.suit ?? outfit;
+  const webbing = `#${new THREE.Color(suit.dark).lerp(new THREE.Color(suit.main), 0.25).getHexString()}`;
   return paletteOf(team
-    ? [team.suit.main, team.suit.dark, SKIN, VISOR, team.mark, team.mark, team.band, team.vest, team.band]
-    : [outfit.main, outfit.dark, SKIN, VISOR, color, outfit.main, outfit.main, outfit.dark, color]);
+    ? [suit.main, suit.dark, SKIN, VISOR, team.mark, team.mark, team.band, team.vest, team.band, SOLE, webbing]
+    : [suit.main, suit.dark, SKIN, VISOR, color, suit.main, suit.main, suit.dark, suit.dark, SOLE, webbing]);
 }
 
 /** One pixel per column, sRGB (`k` scales the colours: a glow's strength), the rest black. */
@@ -399,6 +295,7 @@ function paletteOf(cols: (string | null)[], k: number[] = []): THREE.DataTexture
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.magFilter = tex.minFilter = THREE.NearestFilter;
   tex.generateMipmaps = false;
+  tex.channel = 1; // the second set of texture coordinates
   tex.needsUpdate = true;
   return tex;
 }
@@ -441,6 +338,7 @@ const _p = new THREE.Quaternion();
 const _r = new THREE.Quaternion();
 const _ray = new THREE.Ray();
 const _m = new THREE.Matrix4();
+const _e = new THREE.Euler();
 const _box = new THREE.Box3();
 const _sphere = new THREE.Sphere();
 
@@ -503,47 +401,28 @@ const smooth = (a: number, b: number, x: number) => {
   return t * t * (3 - 2 * t);
 };
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
-const LOCO = ['Walk', 'Walk_Back', 'Run', 'Run_Shoot', 'Run_Back', 'Run_Left', 'Run_Right'] as const;
-type Loco = (typeof LOCO)[number];
+type Loco = keyof typeof GAIT;
+const LOCO = Object.keys(GAIT) as Loco[];
 
 export function buildSwat(name: string, color: string, outfit: Outfit, hitMaterial: THREE.Material, headBox: THREE.BufferGeometry, bodyBox: THREE.BufferGeometry, team: TeamLook | null = null): Body {
   const t = template!;
   const model = SkeletonUtils.clone(t.scene) as THREE.Group;
-  model.scale.setScalar(t.scale);
-  model.position.y = t.lift;
   model.rotation.y = Math.PI; // the model faces +z; players face -z
   const root = new THREE.Group();
   root.add(model);
 
-  // Paint: one material with the player's palette (merged), or the parts recoloured (as loaded).
-  const mats = new Map<string, THREE.Material>();
-  let figure: THREE.SkinnedMesh | null = null;
-  model.traverse((o) => {
-    o.userData.ignoreRay = true;
-    if (!(o instanceof THREE.Mesh)) return;
-    o.castShadow = true;
-    if (t.merged && o.name === 'SwatFigure') {
-      figure = o as THREE.SkinnedMesh;
-      const m = new THREE.MeshStandardMaterial({ map: palette(outfit, color, team), emissiveMap: glowOf(team), roughness: 0.85, metalness: 0.4 });
-      m.emissive = GLOW; // shared by every figure: the night's strength (setTeamGlow)
-      o.material = m;
-      return;
-    }
-    o.frustumCulled = false; // animated: the bind-pose bounds are not where the body is
-    const recolour = (m: THREE.Material) => {
-      if (!mats.has(m.name)) {
-        const c = (m as THREE.MeshStandardMaterial).clone();
-        if (m.name === 'Swat') c.color.set(outfit.main);
-        if (m.name === 'Swat_Black') c.color.set(outfit.dark);
-        c.roughness = 0.85;
-        mats.set(m.name, c);
-      }
-      return mats.get(m.name)!;
-    };
-    o.material = Array.isArray(o.material) ? o.material.map(recolour) : recolour(o.material);
+  // One material: the player's palette, and the baked pictures all figures share.
+  const { normal, aos } = figureMaps();
+  const figure = model.getObjectByName('SwatFigure') as THREE.SkinnedMesh;
+  const paint = new THREE.MeshStandardMaterial({
+    map: palette(outfit, color, team), emissiveMap: glowOf(team), normalMap: normal, aoMap: aos, roughnessMap: aos, roughness: 1, metalness: 0,
   });
+  paint.normalScale.y = -1; // the pictures are laid out as glTF's, their rows from the top
+  paint.emissive = GLOW; // shared by every figure: the night's strength (setTeamGlow)
+  figure.material = paint;
+  figure.castShadow = true;
+  model.traverse((o) => (o.userData.ignoreRay = true));
 
-  // The loader drops the dot from bone names: 'Wrist.R' becomes 'WristR'.
   const bone = (n: string) => model.getObjectByName(n)!;
   const head = bone('Head');
   const neck = bone('Neck');
@@ -562,7 +441,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
   });
   // The feet hang from the root, not from the shins: lowering the hips leaves them planted.
   const legs = (['L', 'R'] as const).map((s) => ({
-    upper: bone(`UpperLeg${s}`), lower: bone(`LowerLeg${s}`), ankle: bone(`LowerLeg${s}_end`), foot: bone(`Foot${s}`),
+    upper: bone(`UpperLeg${s}`), lower: bone(`LowerLeg${s}`), ankle: bone(`LowerLeg${s}_end`), foot: bone(`Foot${s}`), toe: bone(`Toe${s}`),
     sign: s === 'L' ? -1 : 1, // the model's left is the player's left: -x in the root
     planted: new THREE.Vector3(), target: new THREE.Vector3(),
   }));
@@ -570,17 +449,9 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
   // The bones posed here after the clips, and their pose straight from the clips. The mixer only
   // writes a bone whose value changed (and never one no clip moves, like the abdomen), so each
   // frame they are put back to the clips' pose first: what is done here never adds up.
-  const fingers = [...t.grip.fingers].map(([name, q]) => ({ bone: bone(name), q })).filter((f) => !!f.bone);
-  const touched = [hips, ...spine, neck, head, ...legs.flatMap((l) => [l.upper, l.lower, l.foot]), arms.r.upper, arms.r.lower, arms.r.wrist, arms.l.upper, arms.l.lower, arms.l.wrist, ...fingers.map((f) => f.bone)].filter(Boolean);
+  const fingers = [...t.grip.fingers].map(([name, q]) => ({ bone: bone(name), q, cup: name.endsWith('L') ? t.grip.cupped.get(name)! : q })).filter((f) => !!f.bone);
+  const touched = [hips, ...spine, neck, head, ...legs.flatMap((l) => [l.upper, l.lower, l.foot, l.toe]), arms.r.upper, arms.r.lower, arms.r.wrist, arms.l.upper, arms.l.lower, arms.l.wrist, ...fingers.map((f) => f.bone)].filter(Boolean);
   const clipPose = touched.map((b) => ({ b, q: b.quaternion.clone(), p: b.position.clone() }));
-
-  // Without the merged figure, the player's colour goes on a scarf round the neck.
-  if (!figure) {
-    const scarf = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.095, 0.07, 14), new THREE.MeshStandardMaterial({ color, roughness: 0.9 }));
-    scarf.userData.ignoreRay = true;
-    scarf.castShadow = true;
-    holder(neck, root).add(scarf);
-  }
 
   // The police's cap: a short peak over the eyes, on the head (it turns and nods with it). One shared shape and colour.
   if (team?.cap) {
@@ -599,7 +470,6 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
   const guns = new Map<WeaponId, THREE.Group>();
   for (const w of WEAPON_IDS) {
     const g = gunModel(w);
-    g.scale.setScalar(GUN_SCALE[w]);
     const box = new THREE.Box3().setFromObject(g); // in the gun's own frame: barrel along -z, grip at 0
     g.userData.bounds = box;
     g.traverse((o) => (o.userData.ignoreRay = true));
@@ -609,7 +479,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
     });
     const muzzle = g.getObjectByName('muzzle');
     const flash = muzzleFlash(w === 'pistol' ? 0.18 : 0.3);
-    flash.position.copy(muzzle ? muzzle.position : new THREE.Vector3(0, 0, box.min.z / GUN_SCALE[w]));
+    flash.position.copy(muzzle ? muzzle.position : new THREE.Vector3(0, 0, box.min.z));
     g.add(flash);
     g.userData.flash = flash;
     g.visible = g.matrixWorldAutoUpdate = false;
@@ -627,30 +497,27 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
   hitBody.userData = { player: name, part: 'body' };
   root.add(hitBody);
 
-  if (figure) {
-    const mesh = figure as THREE.SkinnedMesh;
-    // Bounds for the camera's (and the sun's) culling: a ball round the body that holds every
-    // pose, lying down included, in the mesh's own units.
-    root.updateMatrixWorld(true);
-    const inv = _m.copy(mesh.matrixWorld).invert();
-    mesh.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0.9, 0).applyMatrix4(inv), 1.9 / mesh.matrixWorld.getMaxScaleOnAxis());
-    mesh.frustumCulled = true;
-    // A ray is tried against the body (for paintball's paint) only when it passes through one of
-    // the hit boxes: everything else that passes near costs nothing.
-    const skinnedRaycast = THREE.SkinnedMesh.prototype.raycast;
-    const crosses = (box: THREE.Mesh, ray: THREE.Ray) => {
-      const g = box.geometry;
-      _ray.copy(ray).applyMatrix4(_m.copy(box.matrixWorld).invert());
-      if (g.boundingBox === null) g.computeBoundingBox();
-      if (g.boundingSphere === null) g.computeBoundingSphere();
-      return box === hitHead ? _ray.intersectsSphere(_sphere.copy(g.boundingSphere!)) : _ray.intersectsBox(_box.copy(g.boundingBox!));
-    };
-    mesh.raycast = function (raycaster, intersects) {
-      if (!crosses(hitBody, raycaster.ray) && !crosses(hitHead, raycaster.ray)) return;
-      skinnedRaycast.call(this, raycaster, intersects);
-    };
-    wearPaint(mesh, name, root); // the paint look's splats on the body (world/paintOn.ts)
-  }
+  // Bounds for the camera's (and the sun's) culling: a ball round the body that holds every
+  // pose, lying down included, in the mesh's own units.
+  root.updateMatrixWorld(true);
+  const inv = _m.copy(figure.matrixWorld).invert();
+  figure.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0.9, 0).applyMatrix4(inv), 1.9 / figure.matrixWorld.getMaxScaleOnAxis());
+  figure.frustumCulled = true;
+  // A ray is tried against the body (for paintball's paint) only when it passes through one of
+  // the hit boxes: everything else that passes near costs nothing.
+  const skinnedRaycast = THREE.SkinnedMesh.prototype.raycast;
+  const crosses = (box: THREE.Mesh, ray: THREE.Ray) => {
+    const g = box.geometry;
+    _ray.copy(ray).applyMatrix4(_m.copy(box.matrixWorld).invert());
+    if (g.boundingBox === null) g.computeBoundingBox();
+    if (g.boundingSphere === null) g.computeBoundingSphere();
+    return box === hitHead ? _ray.intersectsSphere(_sphere.copy(g.boundingSphere!)) : _ray.intersectsBox(_box.copy(g.boundingBox!));
+  };
+  figure.raycast = function (raycaster, intersects) {
+    if (!crosses(hitBody, raycaster.ray) && !crosses(hitHead, raycaster.ray)) return;
+    skinnedRaycast.call(this, raycaster, intersects);
+  };
+  wearPaint(figure, name, root); // the paint look's splats on the body (world/paintOn.ts)
 
   const mixer = new THREE.AnimationMixer(model);
   const actions = new Map<string, THREE.AnimationAction>();
@@ -670,11 +537,11 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
     return a;
   };
   // The strides: each locomotion clip held still, its time set from the shared phase.
-  const loco = new Map<Loco, { a: THREE.AnimationAction; stride: number; left: number; back: boolean; w: number }>();
+  const loco = new Map<Loco, { a: THREE.AnimationAction; stride: number; w: number }>();
   for (const n of LOCO) {
     const a = action(n);
     a.timeScale = 0;
-    loco.set(n, { a, stride: GAIT[n].speed * a.getClip().duration, left: GAIT[n].left, back: n === 'Walk_Back', w: 0 });
+    loco.set(n, { a, stride: GAIT[n] * a.getClip().duration, w: 0 });
   }
   const idleArmed = action(CLIPS.armedIdle);
   const idleFree = action('Idle_Neutral');
@@ -710,6 +577,11 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
   let landT = -1; // s since landing hard
   let landDepth = 0;
   let jumpWas = 0; // the horse's jump height a frame ago: going up or coming down
+  // Leaning into a turn (rad, to the left) and into a start or a stop (rad, ahead)
+  let bank = 0;
+  let surge = 0;
+  let yawWas = NaN;
+  let speedWas = 0;
   let clock = 0;
   let skip = 0;
   let pending = 0;
@@ -793,10 +665,8 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       flinch?.reset().setEffectiveWeight(0.9).play();
     },
     dispose() {
-      const m = (figure as THREE.SkinnedMesh | null)?.material as THREE.MeshStandardMaterial | undefined;
-      m?.map?.dispose();
-      m?.dispose();
-      for (const c of mats.values()) c.dispose();
+      paint.map!.dispose(); // the baked pictures stay: every figure shares them
+      paint.dispose();
       // Each clone's own skeleton: its bone texture on the graphics chip goes with it.
       const skeletons = new Set<THREE.Skeleton>();
       model.traverse((o) => {
@@ -818,6 +688,8 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       clock += dt;
       const k = (rate: number) => 1 - Math.exp(-dt * rate);
       const alive = p.alive;
+      const edge = light ? FAR_FROM.low : FAR_FROM.full;
+      figure.geometry = p.far > (figure.geometry === t.far ? edge * 0.9 : edge) ? t.far : t.near;
       const riding = p.seat !== null && alive;
       const flying = p.flying && alive && !riding;
       const inAir = alive && !flying && !riding && (p.air > 0.2 || (p.air > 0.06 && Math.abs(p.vy) > 1.5));
@@ -866,7 +738,16 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
         if (Math.abs(left) > MAX_TWIST) legYaw = p.yaw - Math.sign(left) * MAX_TWIST;
       }
       const twist = wrap(p.yaw - legYaw) * (1 - deathW);
-      model.rotation.y = Math.PI - twist;
+      // The whole body leans into a turn taken at speed, ahead as it sets off and back as it stops.
+      const onFoot = alive && !flying && !riding && !inAir;
+      const rate = Number.isNaN(yawWas) ? 0 : wrap(p.yaw - yawWas) / dt;
+      const gain = (p.forward - speedWas) / dt;
+      yawWas = p.yaw;
+      speedWas += (p.forward - speedWas) * k(12);
+      bank += ((onFoot ? Math.max(-LEAN, Math.min(LEAN, rate * p.speed * 0.02)) : 0) - bank) * k(6);
+      surge += ((onFoot ? Math.max(-LEAN, Math.min(LEAN, gain * 0.012)) : 0) - surge) * k(7);
+      model.rotation.set(0, Math.PI - twist, 0);
+      if (Math.abs(bank) + Math.abs(surge) > 1e-3) model.quaternion.premultiply(_q.setFromEuler(_e.set(-surge, 0, bank)));
 
       // The blend of the strides: by direction (relative to the legs) and by speed (walk to run).
       const len = Math.hypot(p.forward, p.side);
@@ -877,22 +758,26 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
         const want = [Math.max(0, c) / sum, Math.max(0, -c) / sum, Math.max(0, s) / sum, Math.max(0, -s) / sum];
         dirW = dirW.map((w, i) => w + (want[i] - w) * k(9));
       }
-      const run = smooth(1.9, 2.9, p.speed);
+      const run = smooth(1.7, 2.8, p.speed);
+      const slow = 1 - smooth(0.75, 1.2, p.speed); // short steps: crouching, creeping
       const [fw, bw, rw, lw] = dirW;
       const stepW = stepping ? Math.min(0.55, Math.abs(turned) / dt / 6) : 0; // turning on the spot: a few small steps
       const go = Math.max(moving, stepW) * (1 - deathW);
       const wantLoco: Record<Loco, number> = {
-        Walk: fw * (1 - run),
+        Walk: fw * (1 - run) * (1 - slow),
+        Walk_Slow: fw * slow,
         Walk_Back: bw * (1 - run),
+        Walk_Left: lw * (1 - run),
+        Walk_Right: rw * (1 - run),
         Run: fw * run * (1 - armedW),
         Run_Shoot: fw * run * armedW,
         Run_Back: bw * run,
-        Run_Left: lw,
-        Run_Right: rw,
+        Run_Left: lw * run,
+        Run_Right: rw * run,
       };
       if (moving < stepW) {
         // On the spot: the walk only, its feet stepping round.
-        for (const n of LOCO) wantLoco[n] = n === 'Walk' ? 1 : 0;
+        for (const n of LOCO) wantLoco[n] = n === 'Walk_Slow' ? 1 : 0;
       }
       let stride = 0;
       let total = 0;
@@ -910,8 +795,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       if (go > 0.3 && airW < 0.5 && (Math.floor(before * 2) !== Math.floor(phase * 2) || phase < before)) body.footfall = true;
       for (const n of LOCO) {
         const l = loco.get(n)!;
-        const u = l.back ? l.left - phase : phase + l.left;
-        l.a.time = (((u % 1) + 1) % 1) * l.a.getClip().duration;
+        l.a.time = phase * l.a.getClip().duration;
         weigh(l.a, l.w * go);
       }
       const still = (1 - go) * (1 - deathW);
@@ -955,7 +839,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
         }
         // Leaning: forward crouching, into the flight when flying.
         const cycling = riding && p.bike ? p.bike : null;
-        let lean = CROUCH_LEAN * crouchW * live + flyW * 0.35 * Math.max(0, Math.min(1, p.forward / 3)) + (cycling ? 0.3 : 0); // on a bike, over the bars
+        let lean = CROUCH_LEAN * crouchW * live + flyW * 0.35 * Math.max(0, Math.min(1, p.forward / 3)) + (cycling ? 0.3 : 0) + dip * 1.5; // on a bike, over the bars; landing, over the knees
         const seatLean = saddle ? seatOnHorse(saddle, rideW) : 0; // on a horse, as its gait asks
         lean += seatLean;
         rotateWorld(spine[0], right, -lean);
@@ -966,7 +850,8 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
         }
         // Feet: where the clip put them; in the air drawn up (less as they drop fast), flying
         // hanging back, on a horse in the stirrups.
-        const tuck = airW * 0.22 * (1 - 0.6 * smooth(-1, -5, p.vy)) + flyW * 0.09;
+        const tuck = airW * (1 - 0.6 * smooth(-1, -5, p.vy));
+        const kneel = crouchW * (1 - go) * live; // crouching still: the back foot up on its ball
         const trail = flyW * 0.2;
         for (const l of legs) {
           l.target.copy(l.planted);
@@ -981,7 +866,10 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
           } else if (ride) {
             l.target.copy(worldPos(hips, v)).addScaledVector(UP, -0.6).addScaledVector(right, l.sign * 0.27).addScaledVector(fwd, 0.1);
           } else {
-            l.target.addScaledVector(UP, tuck).addScaledVector(fwd, airW * 0.05 - trail);
+            // Jumping, one knee comes up ahead and the other leg trails.
+            const lead = l.sign < 0;
+            l.target.addScaledVector(UP, tuck * (lead ? 0.32 : 0.14) + flyW * 0.09).addScaledVector(fwd, airW * (lead ? 0.16 : -0.16) - trail);
+            if (!lead) l.target.addScaledVector(UP, 0.06 * kneel).addScaledVector(fwd, -0.05 * kneel);
           }
           // The knees forward and out (in the stirrups wide; on a bike forward and up, over the pedals; in a car as wide as the seat says).
           if (saddle) worldPos(l.upper, pole).addScaledVector(fwd, 0.7).addScaledVector(right, l.sign * (0.04 + 0.2 * rideW)).addScaledVector(UP, -0.25); // along the saddle's flap
@@ -993,6 +881,17 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
             worldPos(l.foot, _c).add(v);
             l.foot.position.copy(l.foot.parent!.worldToLocal(_c));
             l.foot.updateMatrixWorld(true);
+          }
+          if (!riding) {
+            // In the air the toes hang; up on the ball of the foot the toes stay flat.
+            const heel = l.sign > 0 ? 0.6 * kneel : 0;
+            const hang = -(heel + airW * (l.sign < 0 ? 0.25 : 0.7));
+            if (hang < -1e-3) {
+              rotateWorld(l.foot, right, hang);
+              l.foot.updateMatrixWorld(true);
+              if (heel > 1e-3) rotateWorld(l.toe, right, heel);
+              l.foot.updateMatrixWorld(true);
+            }
           }
           if (saddle) {
             // In the stirrup: the heel down, the toes a little out.
@@ -1029,7 +928,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       }
       spine[0].updateMatrixWorld(true); // the upper body (arms and head with it) as turned
 
-      if (figure) (figure as THREE.SkinnedMesh).castShadow = !sitting; // in a car, the car casts the shadow
+      figure.castShadow = !sitting; // in a car, the car casts the shadow
       // The body's hit box goes down with the hips.
       const low = 1 - 0.25 * crouchW;
       hitBody.scale.y = low;
@@ -1107,37 +1006,38 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       // front between the shoulders. A shot pushes it back.
       const box = shownGun.userData.bounds as THREE.Box3;
       const shoulder = worldPos(arms.r.upper, v);
-      if (shownGun === guns.get('bazooka')) gunAt.copy(shoulder).addScaledVector(upAxis, 0.04).addScaledVector(barrel, 0.12).addScaledVector(side, 0.02);
+      if (shownGun === guns.get('bazooka')) gunAt.copy(shoulder).addScaledVector(upAxis, 0.05).addScaledVector(barrel, 0.27).addScaledVector(side, 0.01);
       else if (long) gunAt.copy(shoulder).addScaledVector(side, -0.05).addScaledVector(upAxis, -0.02).addScaledVector(barrel, box.max.z + BUTT);
-      else gunAt.copy(shoulder).addScaledVector(side, -0.14).addScaledVector(upAxis, 0.02).addScaledVector(barrel, 0.36);
+      else gunAt.copy(shoulder).addScaledVector(side, -0.16).addScaledVector(upAxis, 0.03).addScaledVector(barrel, 0.5);
       gunAt.addScaledVector(barrel, -kick * (long ? 0.05 : 0.04));
+      gunAt.addScaledVector(UP, Math.cos(phase * Math.PI * 4) * 0.008 * go * (1 - 0.6 * aimW)); // carried along with each step
       basis.makeBasis(side, upAxis, back);
       gripFrame.setFromRotationMatrix(basis);
-      const anchors = GRIPS[p.weapon];
-      gripOffsets[0].copy(anchors.right).applyQuaternion(gripFrame);
-      gripOffsets[1].copy(anchors.left).applyQuaternion(gripFrame);
+      const anchors = t.grip.guns[p.weapon];
+      gripOffsets[0].copy(anchors.right.at).applyQuaternion(gripFrame);
+      gripOffsets[1].copy(anchors.left.at).applyQuaternion(gripFrame);
       for (let i = 0; i < armList.length; i++) worldPos(armList[i].upper, shoulders[i]);
       // The butt stays in front of the shoulder: the left hand comes back along the gun as far as its arm asks.
-      if (long && p.weapon !== 'bazooka') gripOffsets[1].addScaledVector(back, slideBack(v2.copy(gunAt).add(gripOffsets[1]), shoulders[1], back, armLengths[1] * 0.97, SLIDE));
+      if (long && anchors.left.cup) gripOffsets[1].addScaledVector(back, slideBack(v2.copy(gunAt).add(gripOffsets[1]), shoulders[1], back, armLengths[1] * 0.97, SLIDE));
       else fitGrip(gunAt, gripOffsets, shoulders, armLengths);
       shownGun.quaternion.copy(gripFrame).premultiply(rootQ.clone().invert());
       shownGun.position.copy(root.worldToLocal(gunAt.clone()));
       shownGun.updateMatrixWorld(true);
 
-      // Hands: on a long gun the right wrist just behind and above the grip, the left under
-      // the fore-end; on the pistol the left hand cups the right. Elbows point down and out.
-      for (const f of fingers) f.bone.quaternion.copy(f.q);
+      // Hands: the right closed round the grip, the left under the fore-end or round the front grip; on the pistol the
+      // left hand cups the right. Elbows point down and out.
+      for (const f of fingers) f.bone.quaternion.copy(anchors.left.cup ? f.cup : f.q);
       target.copy(gunAt).add(gripOffsets[0]);
       pole.copy(shoulder).addScaledVector(UP, -0.5).addScaledVector(side, 0.35).addScaledVector(back, 0.2);
       reach(arms.r.upper, arms.r.lower, arms.r.wrist, target, pole);
-      alignHand(arms.r.wrist, gripFrame, t.grip.right);
+      alignHand(arms.r.wrist, gripFrame, anchors.right.turn);
       // On a horse the pistol is held in the right hand alone: the left keeps the reins.
       if (saddle && !long && rideW > 0.5) return toReins(arms.l, -1, rideW);
       target.copy(gunAt).add(gripOffsets[1]);
       const left = worldPos(arms.l.upper, new THREE.Vector3());
       pole.copy(left).addScaledVector(UP, -0.5).addScaledVector(side, -0.3).addScaledVector(back, 0.1);
       reach(arms.l.upper, arms.l.lower, arms.l.wrist, target, pole);
-      alignHand(arms.l.wrist, gripFrame, t.grip.left);
+      alignHand(arms.l.wrist, gripFrame, anchors.left.turn);
     },
   };
   return body;

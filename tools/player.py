@@ -1,0 +1,535 @@
+"""The players' figure: a person in combat clothes and gear, sculpted, dressed and baked by this script alone.
+
+    blender -b -P tools/player.py -- [--work <folder>] [--size 2048] [--samples 24] [--keep]
+
+What it does, in this order:
+1. The body (tools/player_body.py): the CC0 sculpt in tools/assets/people, its joints, and Blender's bone heat on it.
+2. The clothes (tools/player_clothes.py), hung on it as cloth, and the gear (tools/player_gear.py, player_limbs.py).
+3. The light meshes the game draws: every piece's `lo`, its weights, its place in one texture, and a lighter copy for far
+   off and for phones.
+4. The baked pictures of the dense pieces on the light ones: the normals, and one picture of three numbers: the shade
+   the figure casts on itself (R), how rough it is (G) and how light the cloth is (B: folds, seams, wear; 0.5 is the
+   palette's own colour).
+5. tools/player_rig.py writes web/public/models/player.glb (both meshes on one skeleton, with its movements) from that.
+
+The colours are not in the pictures: they are each player's own (web/src/net/swat.ts: the palette).
+"""
+import argparse
+import math
+import os
+import sys
+import time
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+import bmesh  # noqa: E402
+import bpy  # noqa: E402
+import numpy as np  # noqa: E402
+from mathutils import Vector  # noqa: E402
+from mathutils.kdtree import KDTree  # noqa: E402
+
+import player_body as B  # noqa: E402
+import player_clothes as C  # noqa: E402
+import player_gear as G  # noqa: E402
+import player_limbs as L  # noqa: E402
+from player_clothes import apply, arrays, blurred, normals, put, smooth  # noqa: E402
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+SIDES = (("L", 1), ("R", -1))
+# Which bones may move a piece, by what it hangs on; the nearest skin says how much each.
+HANG = dict(
+    torso=("Chest", "Torso", "Abdomen"), hips=("Body", "Hips", "Abdomen"), neck=("Neck", "Chest", "Head"), head=("Head",),
+    thighL=("UpperLegL",), thighR=("UpperLegR",), kneeL=("UpperLegL", "LowerLegL"), kneeR=("UpperLegR", "LowerLegR"),
+    bootL=("LowerLegL", "FootL", "ToeL"), bootR=("LowerLegR", "FootR", "ToeR"), any=("",),
+    **{f"hand{s}": ("LowerArm" + s, "Wrist" + s, *(f + str(n) + s for f in ("Thumb", "Index", "Middle", "Ring", "Pinky") for n in (1, 2, 3))) for s in "LR"},
+)
+# How much sharper (or coarser) than the rest a piece is in the texture.
+FINER = dict(face=1.7, helmet=1.15, pack=1.15, pack_pocket=1.15, plate_back=1.0, soleL=0.6, soleR=0.6, gloveL=1.2, gloveR=1.2, lens=0.7)
+# Too small to see far off.
+NEAR_ONLY = ("strap", "handle", "aerial", "buckle", "admin", "rail", "shroud", "band_clip", "chin", "mic_end", "knuckle", "thigh", "kneeband", "kneecap", "lens", "mag0", "mag1", "mag2", "small", "pack_pocket")
+
+
+def tris(o):
+    return sum(len(p.vertices) - 2 for p in o.data.polygons)
+
+
+def seam_planes(o, planes):
+    """Cut the mesh along planes (point, normal, where) and mark the cut as a seam."""
+    bm = bmesh.new()
+    bm.from_mesh(o.data)
+    for p, n, near in planes:
+        geom = [f for f in bm.faces if near(f.calc_center_median())]
+        geom += list({e for f in geom for e in f.edges}) + list({v for f in geom for v in f.verts})
+        bmesh.ops.bisect_plane(bm, geom=geom, plane_co=p, plane_no=n, dist=0.0012)
+    for e in bm.edges:
+        m = (e.verts[0].co + e.verts[1].co) / 2
+        for p, n, near in planes:
+            nn = Vector(n).normalized()
+            if near(m) and all(abs((v.co - Vector(p)).dot(nn)) < 0.0014 for v in e.verts):
+                e.seam = True
+    bm.to_mesh(o.data)
+    bm.free()
+    o.data.update()
+
+
+def seam_edges(o, test):
+    for e in o.data.edges:
+        e.use_seam = bool(test(*e.vertices))
+
+
+def unwrap(o, how):
+    bpy.ops.object.select_all(action="DESELECT")
+    o.select_set(True)
+    bpy.context.view_layer.objects.active = o
+    while o.data.uv_layers:
+        o.data.uv_layers.remove(o.data.uv_layers[0])
+    o.data.uv_layers.new(name="UVMap")
+    bpy.ops.object.mode_set(mode="EDIT")
+    bpy.ops.mesh.select_all(action="SELECT")
+    if how == "smart":
+        bpy.ops.uv.smart_project(angle_limit=math.radians(60), island_margin=0.002)
+    else:
+        bpy.ops.uv.unwrap(method="ANGLE_BASED", margin=0.002)
+        bpy.ops.uv.average_islands_scale()
+    bpy.ops.object.mode_set(mode="OBJECT")
+
+
+def uv_of(o):
+    uv = np.empty(len(o.data.loops) * 2)
+    o.data.uv_layers[0].data.foreach_get("uv", uv)
+    return uv.reshape(-1, 2)
+
+
+def size_uv(o, k):
+    """The piece's place in the texture as large as the piece itself (m), times `k`."""
+    uv = uv_of(o)
+    o.data.calc_loop_triangles()
+    t = np.array([x.loops for x in o.data.loop_triangles])
+    a, b, c = uv[t[:, 0]], uv[t[:, 1]], uv[t[:, 2]]
+    area = np.abs((b[:, 0] - a[:, 0]) * (c[:, 1] - a[:, 1]) - (b[:, 1] - a[:, 1]) * (c[:, 0] - a[:, 0])).sum() / 2
+    real = sum(x.area for x in o.data.loop_triangles)
+    uv *= k * math.sqrt(real / max(area, 1e-12))
+    o.data.uv_layers[0].data.foreach_set("uv", uv.ravel())
+
+
+def pack(objs):
+    bpy.ops.object.select_all(action="DESELECT")
+    for o in objs:
+        o.select_set(True)
+    bpy.context.view_layer.objects.active = objs[0]
+    bpy.ops.object.mode_set(mode="EDIT")
+    bpy.ops.mesh.select_all(action="SELECT")
+    bpy.ops.uv.select_all(action="SELECT")
+    bpy.ops.uv.pack_islands(rotate=True, scale=True, margin_method="FRACTION", margin=0.0022, shape_method="CONCAVE")
+    bpy.ops.object.mode_set(mode="OBJECT")
+
+
+def sew(o, J, kind):
+    """The clothes' seams on a dense garment: along the sides, round the cuffs and hems, a yoke, a fly, pocket mouths."""
+    apply(o, "SUBSURF", levels=1, render_levels=1)
+    p, n = arrays(o), normals(o)
+    x, y, z = np.abs(p[:, 0]), p[:, 1], p[:, 2]
+    d = np.zeros(len(p))
+
+    def groove(dist, where, deep=0.0016, half=0.0026):
+        # A flat-felled seam: a groove with a raised edge beside it.
+        nonlocal d
+        d += np.where(where, -deep * (1 - smooth(np.abs(dist) / half)) + deep * 0.7 * (1 - smooth(np.abs(np.abs(dist) - half * 2) / half)), 0)
+
+    if kind == "trousers":
+        groove(y - (-0.01 + 0.05 * (0.9 - z) * 0), (np.abs(n[:, 0]) > 0.6) & (z > 0.24) & (z < 0.96))
+        groove(p[:, 0], (np.abs(n[:, 0]) < 0.8) & (z > 0.80) & (z < 0.97))
+        groove(z - 0.965, np.ones(len(p), bool))
+        groove((z - 0.93) + 0.9 * (x - 0.115), (y < 0) & (x > 0.08) & (x < 0.16) & (z > 0.85), 0.0024, 0.003)
+    else:
+        el, sh, wr = (np.array(J[k + "L"]) for k in ("LowerArm", "UpperArm", "Wrist"))
+        q = np.stack([x, y, z], 1)
+        fore = (q - el) @ (wr - el) / ((wr - el) @ (wr - el))
+        up = (q - sh) @ (el - sh) / ((el - sh) @ (el - sh))
+        groove((fore - 0.72) * 0.25, x > 0.3)
+        groove((up + 0.02) * 0.33, (x > 0.14) & (z > 1.2))
+        groove(z - 1.02, x < 0.22)
+        groove(z - 1.40 - 0.1 * (x - 0.1), (x < 0.17) & (y > 0))
+    weave = 0.00012 * np.sin(x * 2600) * np.sin(z * 2600)
+    put(o, p + n * (d + weave)[:, None])
+    # Cloth is worn lighter on the ridges of its folds and darker down in them.
+    tall = p - blurred(o, 6)
+    k = (tall * n).sum(1)
+    G.shade(o, 1 + np.clip(k * 45, -0.16, 0.13) + np.minimum(d, 0) * 70)
+
+
+def garment_pieces(tr, sh, J, vest):
+    """The light shirt and trousers, cut where their colours and their seams are; nothing of them under the vest."""
+    out = []
+    lo = L.thin(L.copy_of(tr, "trousers_lo"), 2300)
+    slope = (J["AnkleL"].y - J["UpperLegL"].y) / (J["AnkleL"].z - J["UpperLegL"].z)
+    seam_planes(lo, [((0, J["UpperLegL"].y, J["UpperLegL"].z), (0, 1, -slope), lambda p: True)])
+    sew(tr, J, "trousers")
+    out.append(G.Piece("trousers", G.MAIN, "any", tr, lo, 0.92, 0.02))
+
+    lo = L.thin(L.copy_of(sh, "shirt_lo"), 2600)
+    planes, cuts = [], []
+    for s, g in SIDES:
+        a, b, w = J["UpperArm" + s], J["LowerArm" + s], J["Wrist" + s]
+        d = (w - a).normalized()
+        n = d.cross(Vector((0, 1, 0))).cross(d).normalized()  # holds the arm's line, faces forwards
+        planes.append((tuple(a), tuple(n), lambda p, g=g: p.x * g > -1e-4))
+        for t in (0.0, 0.44, 0.60, 0.93):
+            cuts.append((tuple(a.lerp(b, t)), tuple((b - a).normalized()), lambda p, g=g: p.x * g > 0.15 and p.z > 1.08))
+    seam_planes(lo, planes)
+    seams = len(lo.data.edges)
+    bm = bmesh.new()
+    bm.from_mesh(lo.data)
+    for p, n, near in cuts:
+        geom = [f for f in bm.faces if near(f.calc_center_median())]
+        geom += list({e for f in geom for e in f.edges}) + list({v for f in geom for v in f.verts})
+        bmesh.ops.bisect_plane(bm, geom=geom, plane_co=p, plane_no=n, dist=0.0012)
+    # What the vest hides is not drawn.
+    cover = G.bvh(*[p.lo for p in vest])
+    bm.faces.ensure_lookup_table()
+    bm.normal_update()
+
+    def under(q, n):
+        hit = cover.ray_cast(q + n * 0.001, n, 0.1)
+        return hit[0] is not None
+
+    hid = {f.index for f in bm.faces if abs(f.calc_center_median().x) < 0.1 and abs(f.normal.y) > 0.8 and all(under(v.co, v.normal) for v in f.verts)}
+    inner = [f for f in bm.faces if f.index in hid and all(g.index in hid for v in f.verts for g in v.link_faces)]
+    bmesh.ops.delete(bm, geom=inner, context="FACES")
+    bm.to_mesh(lo.data)
+    bm.free()
+    lo.data.update()
+    sew(sh, J, "shirt")
+    piece = G.Piece("shirt", G.MAIN, "any", sh, lo, 0.92, 0.02)
+    a, b = np.array(J["UpperArmL"]), np.array(J["LowerArmL"])
+
+    def slot(c):
+        q = np.array([abs(c[0]), c[1], c[2]])
+        t = (q - a) @ (b - a) / ((b - a) @ (b - a))
+        if q[0] < 0.15 or q[2] < 1.08 or not 0 < t < 0.93:
+            return G.MAIN
+        return G.ARM_BAND if 0.44 < t < 0.60 else G.SLEEVE
+    piece.slot_of = slot
+    out.append(piece)
+    print("shirt", tris(lo), "under the vest and left out", len(inner), "seam edges", seams)
+    return out
+
+
+def cargo(tr, J):
+    """A pocket on the outside of his left thigh (the holster hangs on the right), and one on each upper sleeve."""
+    hp, kn = J["UpperLegL"], J["LowerLegL"]
+    ax = (hp - kn).normalized()
+    return [G.patch("cargo", G.MAIN, "thighL", G.bvh(tr), hp.lerp(kn, 0.52) + Vector((0.09, 0.01, 0)), (1, 0.05, 0), 0.155, 0.185, 0.013, up=ax, bevel=0.006, corner=0.012, rows=(3, 3), fit=0.35, rough=0.92,
+                    detail=G.stitched(0.155, 0.185, 0.006, lambda x, y: (0.003 if y > 0.048 else -0.0015 if y > 0.044 else 0) - (0.0022 if abs(x) < 0.0022 and y < 0.044 else 0)), reach=0.016)]
+
+
+def seams_of(p, J):
+    """Where a piece opens to lie flat, and how."""
+    o, n = p.lo, p.name
+    if n in ("trousers", "shirt"):
+        return "seams"
+    if n.startswith("boot"):
+        s = n[-1]
+        a, b = J["Ankle" + s], J["Ball" + s]
+        way = Vector((b.x - a.x, b.y - a.y, 0)).normalized()
+        seam_planes(o, [(tuple(a), (-way.y, way.x, 0), lambda q: True)])
+        return "seams"
+    if n.startswith("glove"):
+        s = n[-1]
+        along = (J["Middle1" + s] - J["Wrist" + s]).normalized()
+        back = (J["Index1" + s] - J["Pinky1" + s]).cross(along).normalized()
+        mid = (J["Index1" + s] + J["Pinky1" + s]) / 2
+        seam_planes(o, [(tuple(mid), tuple(back), lambda q: True)])
+        return "seams"
+    if n == "face":
+        seam_planes(o, [((0, 0, 1.6), (1, 0, 0), lambda q: q.y > -0.02)])
+        return "seams"
+    if n == "gaiter":
+        seam_edges(o, lambda a, b: a % 20 == 0 and b % 20 == 0)
+        return "seams"
+    if n in ("belt", "helmet_band", "thigh0", "thigh1") or n.startswith("kneeband"):
+        seam_edges(o, lambda a, b: a < 6 and b < 6)
+        return "seams"
+    if n.startswith("sole") or n in ("aerial", "mic"):
+        return "smart"
+    return "disc"
+
+
+def weights(p, o, tree, W):
+    """Each point's weights: those of the nearest skin, of the bones its piece may follow."""
+    allow = HANG[p.hang]
+    if p.name == "face":
+        allow = ("Head", "Neck", "Chest")
+    res = []
+    for q in arrays(o):
+        t = {}
+        # The shirt on the trunk stays under the vest: an arm pulls only its own sleeve along.
+        mine = float(smooth((abs(q[0]) - 0.125) / 0.075)) if p.name == "shirt" else 1.0
+        for _, i, dist in tree.find_n(q, 6):
+            k = 1 / (dist + 0.004)
+            for b, x in W[i].items():
+                if allow == ("",) or b in allow:
+                    own = mine if b.startswith(("UpperArm", "LowerArm")) else 1.0
+                    t[b] = t.get(b, 0) + x * k * own
+                    if own < 1:
+                        t["Chest"] = t.get("Chest", 0) + x * k * (1 - own)
+        if not t:
+            t = {allow[0]: 1.0}
+        best = sorted(t.items(), key=lambda e: -e[1])[:4]
+        s = sum(x for _, x in best)
+        res.append({b: x / s for b, x in best if x / s > 0.01})
+    return res
+
+
+# ---- The bake.
+def bake_material(p):
+    m = bpy.data.materials.new("bake")
+    m.use_nodes = True
+    nt = m.node_tree
+    nt.nodes.clear()
+    out = nt.nodes.new("ShaderNodeOutputMaterial")
+    em = nt.nodes.new("ShaderNodeEmission")
+    at = nt.nodes.new("ShaderNodeAttribute")
+    at.attribute_name = "shade"
+    geo = nt.nodes.new("ShaderNodeNewGeometry")
+    cloth = p.slot in (G.MAIN, G.SLEEVE)
+
+    def noise(scale, lo, hi, detail=3.0):
+        n = nt.nodes.new("ShaderNodeTexNoise")
+        n.inputs["Scale"].default_value = scale
+        n.inputs["Detail"].default_value = detail
+        nt.links.new(geo.outputs["Position"], n.inputs["Vector"])
+        r = nt.nodes.new("ShaderNodeMapRange")
+        r.inputs["From Min"].default_value, r.inputs["From Max"].default_value = (0.47, 0.53) if cloth and scale < 20 else (0.3, 0.7)
+        r.inputs["To Min"].default_value, r.inputs["To Max"].default_value = lo, hi
+        nt.links.new(n.outputs["Fac" if "Fac" in n.outputs else 0], r.inputs["Value"])
+        return r.outputs[0]
+
+    def times(a, b):
+        n = nt.nodes.new("ShaderNodeMath")
+        n.operation = "MULTIPLY"
+        nt.links.new(a, n.inputs[0])
+        nt.links.new(b, n.inputs[1])
+        return n.outputs[0]
+
+    skin = p.slot in (G.SKIN, G.VISOR)
+    v = at.outputs["Fac"]
+    if cloth:  # two soft layers of a woodland print, close to the cloth's own colour, and wear
+        v = times(v, noise(9, 0.80, 1.08, 2.5))
+        v = times(v, noise(17, 0.86, 1.05, 2.0))
+        v = times(v, noise(420, 0.93, 1.07, 1.0))
+    elif not skin:
+        v = times(v, noise(22, 0.92, 1.07))
+        v = times(v, noise(480, 0.94, 1.06, 1.0))
+    else:
+        v = times(v, noise(60, 0.96, 1.04))
+    half = nt.nodes.new("ShaderNodeMath")
+    half.operation = "MULTIPLY"
+    half.inputs[1].default_value = 0.5
+    nt.links.new(v, half.inputs[0])
+    nt.links.new(half.outputs[0], em.inputs["Color"])
+    nt.links.new(em.outputs[0], out.inputs["Surface"])
+    return m
+
+
+def picture(name, size, fill):
+    img = bpy.data.images.new(name, size, size, alpha=True, float_buffer=True, is_data=True)
+    img.colorspace_settings.name = "Non-Color"
+    img.pixels.foreach_set(np.tile(np.array(fill, dtype=np.float32), size * size))
+    return img
+
+
+def bake(pieces, size, samples):
+    sc = bpy.context.scene
+    sc.render.engine = "CYCLES"
+    sc.cycles.device = "CPU"
+    sc.world = sc.world or bpy.data.worlds.new("w")
+    sc.world.light_settings.distance = 0.22
+    b = sc.render.bake
+    b.use_selected_to_active, b.use_clear, b.margin, b.margin_type = True, False, 3, "EXTEND"
+    imgs = {"NORMAL": picture("normal", size, (0.5, 0.5, 1, 0)), "EMIT": picture("shade", size, (0.5, 0.5, 0.5, 0)), "AO": picture("ao", size, (1, 1, 1, 0))}
+    for p in pieces:
+        p.hi.data.materials.clear()
+        p.hi.data.materials.append(bake_material(p))
+        p.hi.hide_render = False
+        if p.lo:
+            p.lo.hide_render = True
+            m = bpy.data.materials.new("target")
+            m.use_nodes = True
+            n = m.node_tree.nodes.new("ShaderNodeTexImage")
+            m.node_tree.nodes.active = n
+            p.lo.data.materials.clear()
+            p.lo.data.materials.append(m)
+            p.target = n
+    for p in pieces:
+        if not p.lo:
+            continue
+        src = [p.hi] + [q.hi for q in pieces if q.onto == p.name]
+        bpy.ops.object.select_all(action="DESELECT")
+        for o in src:
+            o.select_set(True)
+        p.lo.hide_render = False
+        p.lo.select_set(True)
+        bpy.context.view_layer.objects.active = p.lo
+        b.cage_extrusion, b.max_ray_distance = p.reach, p.reach * 2.5
+        for kind, img in imgs.items():
+            sc.cycles.samples = samples if kind == "AO" else 4
+            p.target.image = img
+            bpy.ops.object.bake(type=kind)
+        p.lo.hide_render = True
+    out = {}
+    for k, img in imgs.items():
+        a = np.empty(size * size * 4, dtype=np.float32)
+        img.pixels.foreach_get(a)
+        out[k] = a.reshape(size, size, 4)
+    return out
+
+
+def grow(a, filled, n):
+    """Fill the empty pixels round the pieces from their neighbours, so the small mipmaps stay clean."""
+    a, filled = a.copy(), filled.copy()
+    for _ in range(n):
+        s, k = np.zeros_like(a), np.zeros(filled.shape, dtype=np.float32)
+        for d, ax in ((1, 0), (-1, 0), (1, 1), (-1, 1)):
+            f = np.roll(filled, d, ax)
+            s += np.roll(a, d, ax) * f[..., None]
+            k += f
+        new = ~filled & (k > 0)
+        a[new] = s[new] / k[new][:, None]
+        filled |= new
+    return a
+
+
+def save(path, a):
+    """A picture (rows from the bottom, 0..1) as a PNG of 8 bits."""
+    h, w, _ = a.shape
+    img = bpy.data.images.new("out", w, h, alpha=False, is_data=True)
+    img.colorspace_settings.name = "Non-Color"
+    img.pixels.foreach_set(np.concatenate([np.clip(a, 0, 1), np.ones((h, w, 1))], 2).astype(np.float32).ravel())
+    img.filepath_raw, img.file_format = path, "PNG"
+    img.save()
+
+
+# ---- What the game draws.
+def flat(pieces, los, tree, W):
+    """The light pieces as one mesh: points shared only where their place in the texture, normal and colour are the same."""
+    P, N, U, S, wts, idx = [], [], [], [], [], []
+    for p, o in zip(pieces, los):
+        me = o.data
+        me.calc_loop_triangles()
+        co, uv = arrays(o), uv_of(o)
+        nn = normals(o)
+        w = weights(p, o, tree, W)
+        slot_of = getattr(p, "slot_of", None)
+        kept = {}
+        for t in me.loop_triangles:
+            c = co[list(t.vertices)]
+            if np.linalg.norm(np.cross(c[1] - c[0], c[2] - c[0])) < 1e-10:
+                continue
+            s = slot_of(c.mean(0)) if slot_of else p.slot
+            for v, l in zip(t.vertices, t.loops):
+                key = (v, s, round(uv[l][0] * 8192), round(uv[l][1] * 8192))
+                if key not in kept:
+                    kept[key] = len(P)
+                    P.append(co[v])
+                    N.append(nn[v])
+                    U.append(uv[l])
+                    S.append(s)
+                    wts.append(w[v])
+                idx.append(kept[key])
+    return dict(P=np.array(P), N=np.array(N), U=np.array(U), S=np.array(S), I=np.array(idx), W=wts)
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--work", default=os.path.join(HERE, ".bin", "player"))
+    ap.add_argument("--size", type=int, default=2048)
+    ap.add_argument("--samples", type=int, default=24)
+    ap.add_argument("--clothes", help="a .blend with the hung clothes (trousers, shirt), to skip the cloth")
+    a = ap.parse_args(sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else [])
+    os.makedirs(a.work, exist_ok=True)
+    t0 = time.time()
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    hung = a.clothes or os.path.join(a.work, "clothes.blend")
+    if a.clothes and os.path.exists(hung):
+        bpy.ops.wm.open_mainfile(filepath=hung)
+    parts = B.load()
+    J = B.skeleton(parts)
+    co, faces = parts["Body"]
+    W = B.heat_weights(co, faces, J)
+    if not a.clothes:
+        C.garments(parts, J, W)
+        bpy.ops.wm.save_as_mainfile(filepath=hung)
+    tr, sh = bpy.data.objects["trousers"], bpy.data.objects["shirt"]
+    for o in list(bpy.data.objects):
+        if o not in (tr, sh):
+            bpy.data.objects.remove(o, do_unlink=True)
+    trunk = C.trunk_of(sh, co, W)
+    vest = G.carrier(trunk)
+    pieces = vest + G.waist(trunk, tr, J) + cargo(tr, J) + L.boots(parts, J) + L.gloves(parts, J) + L.head(parts)
+    bpy.data.objects.remove(trunk, do_unlink=True)
+    pieces += garment_pieces(tr, sh, J, [p for p in vest if p.name.startswith(("plate", "side", "shoulder"))])
+    print(f"made {len(pieces)} pieces in {time.time() - t0:.0f} s")
+
+    drawn = [p for p in pieces if p.lo]
+    for p in drawn:
+        unwrap(p.lo, seams_of(p, J))
+        size_uv(p.lo, FINER.get(p.name, 1.0))
+    pack([p.lo for p in drawn])
+    tree = KDTree(len(co))
+    for i, q in enumerate(co):
+        tree.insert(q, i)
+    tree.balance()
+    near = flat(drawn, [p.lo for p in drawn], tree, W)
+    # The lighter copy, its pieces thinned where they stand in the texture.
+    far_pieces = [p for p in drawn if not p.name.startswith(NEAR_ONLY) or p.name in ("thigh",)]
+    far_lo = []
+    for p in far_pieces:
+        o = L.copy_of(p.lo, p.lo.name + "_far")
+        o.data.uv_layers.new(name="UVMap").data.foreach_set("uv", uv_of(p.lo).ravel())
+        L.thin(o, max(16, tris(p.lo) * (0.34 if tris(p.lo) > 400 else 0.30)))
+        far_lo.append(o)
+    far = flat(far_pieces, far_lo, tree, W)
+    for o in far_lo:
+        bpy.data.objects.remove(o, do_unlink=True)
+    print("triangles near", len(near["I"]) // 3, "points", len(near["P"]), "; far", len(far["I"]) // 3, "points", len(far["P"]))
+
+    names = [b for b in B.bones(J)]
+    data = {"bones": np.array(names), "parents": np.array([B.parent_of(b) or "" for b in names]), "joints": np.array([tuple(J[b]) for b in names])}
+    E = B.ends(J)
+    data["ends"] = np.array([tuple(E[b]) for b in names])
+    for k, m in (("near", near), ("far", far)):
+        ji, jw = np.zeros((len(m["P"]), 4), np.uint8), np.zeros((len(m["P"]), 4), np.float32)
+        for i, w in enumerate(m["W"]):
+            for j, (b, x) in enumerate(w.items()):
+                ji[i, j], jw[i, j] = names.index(b), x
+        data.update({f"{k}_P": m["P"], f"{k}_N": m["N"], f"{k}_U": m["U"], f"{k}_S": m["S"], f"{k}_I": m["I"], f"{k}_J": ji, f"{k}_W": jw})
+    np.savez(os.path.join(a.work, "figure.npz"), **data)
+    bpy.ops.wm.save_as_mainfile(filepath=os.path.join(a.work, "figure.blend"))
+
+    t1 = time.time()
+    got = bake(pieces, a.size, a.samples)
+    filled = got["NORMAL"][..., 3] > 0.5
+    rough = np.full(filled.shape, 0.85, np.float32)
+    # Each piece's roughness over its own place: its triangles drawn into the picture.
+    for p in drawn:
+        uv = uv_of(p.lo) * a.size
+        for t in p.lo.data.loop_triangles:
+            q = uv[list(t.loops)]
+            x0, y0 = np.floor(q.min(0)).astype(int) - 1
+            x1, y1 = np.ceil(q.max(0)).astype(int) + 1
+            x0, y0 = max(x0, 0), max(y0, 0)
+            gx, gy = np.meshgrid(np.arange(x0, min(x1, a.size)) + 0.5, np.arange(y0, min(y1, a.size)) + 0.5)
+            e = [(q[(k + 1) % 3][0] - q[k][0]) * (gy - q[k][1]) - (q[(k + 1) % 3][1] - q[k][1]) * (gx - q[k][0]) for k in range(3)]
+            s = 1 if (q[1][0] - q[0][0]) * (q[2][1] - q[0][1]) - (q[1][1] - q[0][1]) * (q[2][0] - q[0][0]) > 0 else -1
+            m = np.all([s * v > -1.5 * a.size / 512 for v in e], 0)
+            rough[y0:y0 + m.shape[0], x0:x0 + m.shape[1]][m] = p.rough
+    n = got["NORMAL"][..., :3]
+    aos = np.stack([0.15 + 0.85 * got["AO"][..., 0], rough, got["EMIT"][..., 0]], 2)
+    save(os.path.join(a.work, "player_normal.png"), grow(n, filled, 12))
+    save(os.path.join(a.work, "player_aos.png"), grow(aos, filled, 12))
+    print(f"baked in {time.time() - t1:.0f} s; {filled.mean() * 100:.0f} % of the picture used; all in {time.time() - t0:.0f} s")
+
+
+if __name__ == "__main__":
+    main()

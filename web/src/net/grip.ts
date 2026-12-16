@@ -2,40 +2,74 @@ import * as THREE from 'three';
 import type { WeaponId } from '../weapon';
 
 /**
- * Wrist anchors in metres in the gun's frame: right, up, back along the barrel. The left wrist sits
- * under where the first-person hand holds the gun (weapons.glb), at the size the figures hold it
- * (swat.ts GUN_SCALE): the handguard, the pump, the fore-end, the bazooka's and the grenade launcher's front grips,
- * the laser rifle's handguard (lasergun.glb).
+ * How a hand holds a gun, in the gun's frame (right, up, back along the barrel; metres): the middle of what it closes
+ * round, where the hand points (from wrist to knuckles) and where its palm faces. A fist goes round a grip, a cup lies
+ * under a fore-end (and over the other hand on the pistol).
  */
-export const GRIPS: Record<WeaponId, { right: THREE.Vector3; left: THREE.Vector3 }> = {
-  pistol: { right: new THREE.Vector3(0, 0.02, 0.05), left: new THREE.Vector3(-0.035, -0.015, 0.065) },
-  rifle: { right: new THREE.Vector3(0, 0.02, 0.05), left: new THREE.Vector3(0, -0.016, -0.24) },
-  shotgun: { right: new THREE.Vector3(0, 0.02, 0.05), left: new THREE.Vector3(0, -0.05, -0.33) },
-  sniper: { right: new THREE.Vector3(0, 0.02, 0.05), left: new THREE.Vector3(0, -0.028, -0.22) },
-  bazooka: { right: new THREE.Vector3(0, -0.06, 0.02), left: new THREE.Vector3(0, -0.07, -0.27) },
-  launcher: { right: new THREE.Vector3(0, 0.02, 0.05), left: new THREE.Vector3(0, -0.07, -0.24) },
-  laser: { right: new THREE.Vector3(0, 0.02, 0.05), left: new THREE.Vector3(0, -0.02, -0.17) }, // under the handguard, behind its hand stop (lasergun.glb)
+interface Hold { at: THREE.Vector3; along: THREE.Vector3; palm: THREE.Vector3; cup: boolean }
+const at = (x: number, y: number, z: number): THREE.Vector3 => new THREE.Vector3(x, y, z);
+const TRIGGER: Hold = { at: at(0, -0.05, -0.005), along: at(-0.12, -0.25, -0.96), palm: at(-1, 0, 0), cup: false };
+/** The left hand round a front grip. */
+const front = (y: number, z: number): Hold => ({ at: at(0, y, z), along: at(0.12, -0.15, -0.98), palm: at(1, 0, 0), cup: false });
+/** The left hand under a fore-end, the fingers up its far side. */
+const under = (y: number, z: number): Hold => ({ at: at(0, y, z), along: at(0.5, 0.08, -0.85), palm: at(0.3, 0.95, 0), cup: true });
+const HOLDS: Record<WeaponId, { right: Hold; left: Hold }> = {
+  pistol: { right: TRIGGER, left: { at: at(-0.012, -0.06, -0.03), along: at(0.3, -0.35, -0.88), palm: at(1, 0.1, 0), cup: true } },
+  rifle: { right: TRIGGER, left: under(0.003, -0.38) },
+  shotgun: { right: TRIGGER, left: under(-0.004, -0.45) },
+  sniper: { right: TRIGGER, left: under(0.006, -0.22) },
+  bazooka: { right: TRIGGER, left: front(-0.02, -0.3) },
+  launcher: { right: TRIGGER, left: front(-0.01, -0.3) },
+  laser: { right: TRIGGER, left: under(0.022, -0.22) }, // behind the handguard's hand stop (lasergun.glb)
 };
 
-/** Sample the model's closed-hand shooting pose once, independent of walking animations. */
-export function gripPose(model: THREE.Object3D, clip: THREE.AnimationClip) {
+/** Where a wrist goes and how it is turned, in the gun's frame, and whether the hand is a cup. */
+export interface Wrist { at: THREE.Vector3; turn: THREE.Quaternion; cup: boolean }
+
+/** From the wrist to the middle of what the hand holds (m): along the hand, out of the palm, towards the little finger. */
+const HELD = { along: 0.088, palm: 0.036, down: 0.018 };
+
+/** The hand's frame: along it, out of its palm, and square to both. */
+const frameOf = (along: THREE.Vector3, palm: THREE.Vector3): THREE.Matrix4 => {
+  const x = along.clone().normalize();
+  const y = palm.clone().addScaledVector(x, -palm.dot(x)).normalize();
+  return new THREE.Matrix4().makeBasis(x, y, new THREE.Vector3().crossVectors(x, y));
+};
+
+/** The model's two closed hands (its clips Grip and Hold), and from them where each gun wants its wrists. */
+export function gripPose(model: THREE.Object3D, fist: THREE.AnimationClip, cup: THREE.AnimationClip) {
   const mixer = new THREE.AnimationMixer(model);
-  mixer.clipAction(clip).play();
-  mixer.update(0);
+  const fingersOf = (clip: THREE.AnimationClip): Map<string, THREE.Quaternion> => {
+    mixer.stopAllAction();
+    mixer.clipAction(clip).play();
+    mixer.update(0);
+    const fingers = new Map<string, THREE.Quaternion>();
+    model.traverse((bone) => {
+      if (/^(Index|Middle|Ring|Pinky|Thumb)\d[LR]$/.test(bone.name)) fingers.set(bone.name, bone.quaternion.clone());
+    });
+    return fingers;
+  };
+  const cupped = fingersOf(cup);
+  const fingers = fingersOf(fist);
   model.updateMatrixWorld(true);
-  const right = model.getObjectByName('WristR')!.getWorldQuaternion(new THREE.Quaternion());
-  // The support palm faces up, with its fingers along the fore-end. The authored run pose
-  // points this wrist down; keeping that rotation makes the hand hang below the magazine.
-  const left = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(
-    new THREE.Vector3(-1, 0, 0), new THREE.Vector3(0, 0, -1), new THREE.Vector3(0, -1, 0),
-  ));
-  const fingers = new Map<string, THREE.Quaternion>();
-  model.traverse((bone) => {
-    if (/^(Index|Middle|Ring|Pinky|Thumb)\d[LR]$/.test(bone.name)) fingers.set(bone.name, bone.quaternion.clone());
-  });
+  const hand = (s: 'L' | 'R') => {
+    const wrist = model.getObjectByName(`Wrist${s}`)!;
+    const joint = (name: string): THREE.Vector3 => wrist.worldToLocal(model.getObjectByName(name + s)!.getWorldPosition(new THREE.Vector3()));
+    const along = joint('Middle1');
+    const down = joint('Pinky1').sub(joint('Index1'));
+    const palm = s === 'L' ? down.clone().cross(along) : along.clone().cross(down);
+    return new THREE.Quaternion().setFromRotationMatrix(frameOf(along, palm)).invert();
+  };
+  const own = { right: hand('R'), left: hand('L') };
+  const wrist = (side: 'right' | 'left', h: Hold): Wrist => {
+    const frame = frameOf(h.along, h.palm);
+    const held = new THREE.Vector3(HELD.along, HELD.palm, side === 'left' ? HELD.down : -HELD.down).applyMatrix4(frame);
+    return { at: h.at.clone().sub(held), turn: new THREE.Quaternion().setFromRotationMatrix(frame).multiply(own[side]), cup: h.cup };
+  };
+  const guns = Object.fromEntries(Object.entries(HOLDS).map(([w, h]) => [w, { right: wrist('right', h.right), left: wrist('left', h.left) }])) as Record<WeaponId, { right: Wrist; left: Wrist }>;
   mixer.stopAllAction();
   mixer.uncacheRoot(model);
-  return { right, left, fingers };
+  return { guns, fingers, cupped };
 }
 
 /** Move the gun just enough for both wrists to remain inside their arm's reach. */

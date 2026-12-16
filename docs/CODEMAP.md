@@ -40,7 +40,7 @@ file's opening comment; run it again after adding, moving or removing a module.
 - `web/src/net/avatars.ts`: A player's part in a party game, shown on their figure for everyone: "it" in tag, a seeker in hide and seek.
 - `web/src/net/client.ts`: Talking to the server: login and admin calls (HTTP), and the shared house (WebSocket).
 - `web/src/net/grip.test.mjs`: How a figure holds a long gun (src/net/grip.ts): the left hand comes to where its arm reaches, the gun stays put.
-- `web/src/net/grip.ts`: Wrist anchors in metres in the gun's frame: right, up, back along the barrel.
+- `web/src/net/grip.ts`: How a hand holds a gun, in the gun's frame (right, up, back along the barrel; metres): the middle of what it closes round, where the hand points (from wrist...
 - `web/src/net/handsUp.ts`: Who has their hands up: a player an officer took in (the server's arrest, world/police.ts), for the cuffs' time.
 - `web/src/net/link.test.mjs`: Checks every CHECK_MS from from to to, as the page's timer does; the last state.
 - `web/src/net/link.ts`: How the page keeps its connection to the server alive (src/net/client.ts), as logic without a socket so node can test it (link.test.mjs).
@@ -51,7 +51,7 @@ file's opening comment; run it again after adding, moving or removing a module.
 - `web/src/net/outbox.ts`: What the page sends while its connection is slow (src/net/client.ts send), as logic without a socket so node can test it (outbox.test.mjs).
 - `web/src/net/steps.test.mjs`: Tests for steps, e.g. "every step runs, in order, even after one throws".
 - `web/src/net/steps.ts`: Runs a list of steps one by one, each on its own: one that throws is logged by its name and the others still run.
-- `web/src/net/swat.ts`: Other players as a rigged, animated character: the "SWAT" model by Quaternius (CC0, poly.pizza/m/Btfn3G5Xv4), recoloured per player, with a helmet in their...
+- `web/src/net/swat.ts`: The players' figures: a rigged, animated person in combat clothes and gear (public/models/player.glb, our own: tools/player.py sculpts, dresses and bakes...
 - `web/src/net/track.ts`: Drawing the others smoothly (shared/wire.mjs).
 - `web/src/paintball.ts`: Paintball: Action with paint guns, for everyone.
 - `web/src/places.ts`: Where /location goes (Yoshi, 1 Nov 2026): the portals (shared/portals.mjs) and a spot on every named street (shared/places.json, tools/places.py).
@@ -800,6 +800,13 @@ file's opening comment; run it again after adding, moving or removing a module.
 - `tools/parachute/renders.py`: Review renders for tools/parachute/parachute.py, which imports this file (it is not run on its own).
 - `tools/people_assets.py`: Prepare the villagers' sculpted parts in tools/assets/people/ from two public domain (CC0) downloads.
 - `tools/places.py`: The streets you can go to from the chat (/location Kapellenhoek) and the menu's list: one spot on each.
+- `tools/player.py`: The players' figure: a person in combat clothes and gear, sculpted, dressed and baked by this script alone.
+- `tools/player_body.py`: The body and the skeleton of the players' figure (tools/player.py).
+- `tools/player_clothes.py`: The clothes of the players' figure (tools/player.py): a combat shirt and trousers, hung on the body by Blender's cloth.
+- `tools/player_gear.py`: How the gear of the players' figure is made (tools/player.py): raised pieces, straps, and what hangs on the trunk.
+- `tools/player_limbs.py`: The boots, the gloves and the head of the players' figure (tools/player.py): the helmet, the goggles, the headset and his face under them.
+- `tools/player_maps.py`: The baked pictures of the players' figure (tools/player.py) as the game loads them, in web/public/models/player/.
+- `tools/player_rig.py`: The skeleton, the movements and the model file of the players' figure (tools/player.py makes the rest).
 - `tools/police.py`: Build the village police officer in Blender: a generic patrol officer, rigged and animated.
 - `tools/private_data.mjs`: Seal the private data for the public repository.
 - `tools/road_detail.py`: The streets' surfaces in detail: carriageways in concrete slabs or asphalt, the gutters, kerbs and pavements beside them, the verges where there are none,...

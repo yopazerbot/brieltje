@@ -83,7 +83,7 @@ import { PolicePage } from './world/police';
 import { MarketStall } from './world/stall';
 import { Avatars } from './net/avatars';
 import type { Body } from './net/swat';
-import { setTeamGlow } from './net/swat';
+import { setFigureDetail, setTeamGlow } from './net/swat';
 import { Parachutes } from './world/parachutes';
 import { DropView } from './world/dropView';
 import { CarCrashes } from './world/carCrashes';
@@ -814,6 +814,7 @@ function applyQuality(q: Quality): void {
   setTreeDetail(q !== 'low' && !phone); // the near trees' crowns and the trunks (world/surroundings.ts)
   homeStreet.setWires(q !== 'low' && !phone); // the orchard's and the meadow fence's wires (world/homeStreet.ts)
   setCarDetail(q !== 'low' && !phone); // the Teslas' clear-coated paint (world/car.ts)
+  setFigureDetail(renderer, q === 'low' || phone); // the players' figures: their pictures, their lighter mesh from nearer (net/swat.ts)
   setHeliDetail(q === 'low' || phone); // the helicopter's simple copy from nearer (world/heli.ts)
   tiles.drawDistance = phone ? Math.min(FAR_PHONE, preset.far) : preset.far;
   undergrowth.setQuality(q, phone);

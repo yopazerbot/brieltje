@@ -92,8 +92,13 @@ uniform int uPaintN;
 varying vec3 vPaintP;
 varying vec3 vPaintN;
 ${PAINT_SPLAT_GLSL}`;
-// After the palette's colour: each spot's splat over it.
+// After the palette's colour: how light the cloth is there and the folds' shade (net/swat.ts FigureMaps), then each spot's
+// splat over it.
 const FRAG_PAINT = `
+#ifdef USE_ROUGHNESSMAP
+vec4 figureAos = texture2D(roughnessMap, vRoughnessMapUv);
+diffuseColor.rgb *= 2.0 * figureAos.b * mix(0.45, 1.0, figureAos.r);
+#endif
 float paintA = 0.0;
 if (uPaintN > 0) {
   vec3 pn = normalize(vPaintN);

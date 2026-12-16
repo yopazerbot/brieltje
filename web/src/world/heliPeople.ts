@@ -22,9 +22,9 @@ export const SEATS = 4;
 /**
  * How a figure sits in each seat: the hips `drop` m under the seat's point, the body leaning back by `recline` about
  * it (the figure's root SEAT_HIP under the hips, as on a horse), the knees `knees` m either side of the seat's middle,
- * the head turned `out` to its window (rad, to the left). The figure's arms are short (0.41 m) and the grips low, so
- * the pilot also leans its upper body forward over the sticks, as a rider over the bars (net/swat.ts), sits nearly
- * upright and 5.5 cm into the cushion. The pilot's ankles go `heel` from each pedal's point and the wrists `wristCyclic` and
+ * the head turned `out` to its window (rad, to the left), PACK m ahead of the seat's point for the pack on its back.
+ * The grips are low, so the pilot also leans its upper body forward over the sticks, as a rider over the bars
+ * (net/swat.ts), sits nearly upright and 6.5 cm into the cushion. The pilot's ankles go `heel` from each pedal's point and the wrists `wristCyclic` and
  * `wristCollective` from the grips (towards the shoulders: the fist round the grip); the passengers' ankles on the floor
  * `ahead` of the hips and `spread` either side, the wrists over the thighs (`lap`).
  */
@@ -35,9 +35,10 @@ export interface Fit {
   out: number;
 }
 export const PILOT = { heel: [0, 0.07, 0.1], wristCyclic: [0.03, 0.07, 0.06], wristCollective: [0.02, 0.06, 0.02] } as const;
-export const PASSENGER = { ahead: 0.44, spread: 0.12, ankle: 0.09, lap: { up: 0.26, ahead: 0.12, side: 0.12 } } as const;
+export const PASSENGER = { ahead: 0.38, spread: 0.085, ankle: 0.09, lap: { up: 0.26, ahead: 0.12, side: 0.12 } } as const;
+const PACK = [0.03, 0.05, 0.05, 0.05];
 export const FITS: readonly Fit[] = [
-  { recline: 0.07, drop: 0.055, knees: 0.14, out: 0 },
+  { recline: 0.07, drop: 0.065, knees: 0.155, out: 0 },
   { recline: 0.14, drop: 0.04, knees: 0.14, out: 0.4 },
   { recline: 0.14, drop: 0.04, knees: 0.14, out: -0.4 },
   { recline: 0.14, drop: 0.04, knees: 0.14, out: 0.4 },
@@ -142,6 +143,7 @@ export function seatPlaces(places: Place[], seatAt: (i: number) => THREE.Vector3
     const hip = seatAt(i);
     const at = _w.copy(hip);
     at.y -= fit.drop;
+    at.z -= PACK[i];
     _tilt.setFromAxisAngle(X_AXIS, fit.recline); // leaning back: the head goes to the back (+z)
     _v.copy(at).applyMatrix4(m);
     seat.x = _v.x;
