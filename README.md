@@ -23,7 +23,7 @@ The weather changes by itself: sun, cloud, rain, dusk, night and the odd day of 
 
 ### Cars, bikes, a horse and a helicopter
 
-Get into a car and drive the village's roads. Bikes stand in racks at the portals. Ride a horse across the fields, seen from behind (V for the saddle's view), with a breath bar for the gallop. Whistle and the nearest free horse comes to you. A friend can sit behind you. Take a helicopter up from its pad, and jump out with a parachute over the roofs. You arrive in the game the same way, by skydive.
+Get into any car, parked or driving by, and take it over the village's roads. See yourself from behind on foot with V. Bikes stand in racks at the portals. Ride a horse across the fields, seen from behind (V for the saddle's view), with a breath bar for the gallop. Whistle and the nearest free horse comes to you. A friend can sit behind you. Take a helicopter up from its pad, and jump out with a parachute over the roofs. You arrive in the game the same way, by skydive.
 
 | | |
 |---|---|
