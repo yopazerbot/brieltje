@@ -11,12 +11,13 @@ export interface Frame {
 }
 
 /**
- * Empty-handed it hangs back and nearly behind you, as open-world games film a walk; with a gun it comes closer and over
- * the shoulder, so the crosshair is clear of you; aiming it is close by the shoulder. Running and flying back off.
+ * You are in the middle, as open-world games film you on foot: straight behind you and looking over your head, so the
+ * crosshair is clear of you with a gun too (Yoshi, 16 Dec 2026: off to one side all the time "feels wrong"). Only aiming
+ * moves it over the shoulder, close by. Running and flying back off.
  */
 export const FRAMES = {
-  free: { dist: 3.1, side: 0.3, lift: 0.12 },
-  armed: { dist: 2.5, side: 0.52, lift: 0.06 },
+  free: { dist: 3.2, side: 0, lift: 0.32 },
+  armed: { dist: 3, side: 0, lift: 0.34 },
   aim: { dist: 1.3, side: 0.5, lift: 0 },
   down: { dist: 3.6, side: 0, lift: 0.5 },
 } as const satisfies Record<string, Frame>;

@@ -39,6 +39,7 @@ file's opening comment; run it again after adding, moving or removing a module.
 - `web/src/music.ts`: Music, made in code like every other sound in the game (no files): a quiet theme on the start screen, and music that follows the Zombies game.
 - `web/src/net/avatars.ts`: A player's part in a party game, shown on their figure for everyone: "it" in tag, a seeker in hide and seek.
 - `web/src/net/client.ts`: Talking to the server: login and admin calls (HTTP), and the shared house (WebSocket).
+- `web/src/net/grip.test.mjs`: How a figure holds a long gun (src/net/grip.ts): the left hand comes to where its arm reaches, the gun stays put.
 - `web/src/net/grip.ts`: Wrist anchors in metres in the gun's frame: right, up, back along the barrel.
 - `web/src/net/handsUp.ts`: Who has their hands up: a player an officer took in (the server's arrest, world/police.ts), for the cuffs' time.
 - `web/src/net/link.test.mjs`: Checks every CHECK_MS from from to to, as the page's timer does; the last state.

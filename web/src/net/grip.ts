@@ -58,6 +58,21 @@ export function fitGrip(origin: THREE.Vector3, offsets: THREE.Vector3[], shoulde
   }
 }
 
+/**
+ * A long gun stays with its butt at the shoulder, and a left arm too short for the fore-end holds it further back: how far
+ * (m) the left hand slides towards you along the barrel (`back`, a unit vector) to come within `length` of its shoulder,
+ * at most `most`. Pulling the whole gun back instead pushed the stock out through the figure's back.
+ */
+export function slideBack(hand: THREE.Vector3, shoulder: THREE.Vector3, back: THREE.Vector3, length: number, most: number): number {
+  const dx = hand.x - shoulder.x, dy = hand.y - shoulder.y, dz = hand.z - shoulder.z;
+  const along = dx * back.x + dy * back.y + dz * back.z;
+  const over = dx * dx + dy * dy + dz * dz - length * length;
+  if (over <= 0) return 0;
+  const root = along * along - over;
+  // Never in reach along this line: to where it comes closest.
+  return Math.min(most, Math.max(0, root < 0 ? -along : -along - Math.sqrt(root)));
+}
+
 const handParent = new THREE.Quaternion();
 
 /** Hold a hand's grip orientation in the gun's aiming frame, rather than the animation's. */

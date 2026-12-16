@@ -8,7 +8,9 @@ const DO = { alive: true, armed: false, aiming: false, flying: false, speed: 0, 
 test('closer with a gun, closest when aiming, further off on the run', () => {
   const free = frameFor(DO), armed = frameFor({ ...DO, armed: true }), aim = frameFor({ ...DO, armed: true, aiming: true });
   assert.ok(free.dist > armed.dist && armed.dist > aim.dist);
-  assert.ok(armed.side > free.side, 'over the shoulder with a gun');
+  assert.ok(free.side === 0 && armed.side === 0, 'in the middle of the picture, with a gun too');
+  assert.ok(aim.side > 0.3, 'over the shoulder only when aiming');
+  assert.ok(1.65 + armed.lift > 1.85, 'the crosshair passes over your head');
   assert.ok(frameFor({ ...DO, speed: 5 }).dist > free.dist);
   assert.equal(frameFor({ ...DO, armed: true, aiming: true, speed: 5 }).dist, aim.dist, 'aiming on the move keeps its place');
   assert.ok(frameFor({ ...DO, touch: true }).dist < free.dist);

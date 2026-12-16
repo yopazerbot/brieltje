@@ -5,7 +5,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { gunModel, WEAPON_IDS, type WeaponId } from '../weapon';
 import { muzzleFlash } from '../world/effects';
 import { wearPaint } from '../world/paintOn';
-import { GRIPS, gripPose, fitGrip, alignHand } from './grip';
+import { GRIPS, gripPose, fitGrip, slideBack, alignHand } from './grip';
 import type { RiderFeel } from '../world/horses';
 
 /**
@@ -142,6 +142,9 @@ const GAIT: Record<string, { speed: number; left: number }> = {
   Run_Left: { speed: 2.97, left: 0 },
   Run_Right: { speed: 2.97, left: 0.46 },
 };
+/** A long gun's butt ahead of the shoulder's joint (m: on the vest, not in it), and how far the left hand may slide back along the gun. */
+const BUTT = 0.085;
+const SLIDE = 0.2;
 const CROUCH_DROP = 0.3; // m the hips go down crouching (the head ends near a crouching player's eye)
 const CROUCH_LEAN = 0.45; // rad the upper body leans forward crouching
 const TWIST = 1.05; // rad the upper body turns before the legs step round (standing)
@@ -719,6 +722,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
   const basis = new THREE.Matrix4();
   const gunAt = new THREE.Vector3();
   const v = new THREE.Vector3();
+  const v2 = new THREE.Vector3();
   const target = new THREE.Vector3();
   const pole = new THREE.Vector3();
   const gripFrame = new THREE.Quaternion();
@@ -1104,7 +1108,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       const box = shownGun.userData.bounds as THREE.Box3;
       const shoulder = worldPos(arms.r.upper, v);
       if (shownGun === guns.get('bazooka')) gunAt.copy(shoulder).addScaledVector(upAxis, 0.04).addScaledVector(barrel, 0.12).addScaledVector(side, 0.02);
-      else if (long) gunAt.copy(shoulder).addScaledVector(side, -0.05).addScaledVector(upAxis, -0.02).addScaledVector(barrel, box.max.z + 0.02);
+      else if (long) gunAt.copy(shoulder).addScaledVector(side, -0.05).addScaledVector(upAxis, -0.02).addScaledVector(barrel, box.max.z + BUTT);
       else gunAt.copy(shoulder).addScaledVector(side, -0.14).addScaledVector(upAxis, 0.02).addScaledVector(barrel, 0.36);
       gunAt.addScaledVector(barrel, -kick * (long ? 0.05 : 0.04));
       basis.makeBasis(side, upAxis, back);
@@ -1113,7 +1117,9 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       gripOffsets[0].copy(anchors.right).applyQuaternion(gripFrame);
       gripOffsets[1].copy(anchors.left).applyQuaternion(gripFrame);
       for (let i = 0; i < armList.length; i++) worldPos(armList[i].upper, shoulders[i]);
-      fitGrip(gunAt, gripOffsets, shoulders, armLengths);
+      // The butt stays in front of the shoulder: the left hand comes back along the gun as far as its arm asks.
+      if (long && p.weapon !== 'bazooka') gripOffsets[1].addScaledVector(back, slideBack(v2.copy(gunAt).add(gripOffsets[1]), shoulders[1], back, armLengths[1] * 0.97, SLIDE));
+      else fitGrip(gunAt, gripOffsets, shoulders, armLengths);
       shownGun.quaternion.copy(gripFrame).premultiply(rootQ.clone().invert());
       shownGun.position.copy(root.worldToLocal(gunAt.clone()));
       shownGun.updateMatrixWorld(true);
