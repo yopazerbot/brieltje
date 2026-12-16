@@ -482,7 +482,8 @@ export function patchFields(material: THREE.MeshStandardMaterial): void {
         }
         // Weeds and grass along the edge, ragged (the ground's shading: world/groundShade.ts).
         float weeds = clamp(1.0 - gs.a * 2.0, 0.0, 1.0);
-        vec3 weed = mix(vec3(0.1, 0.13, 0.035), vec3(0.2, 0.19, 0.07), smoothstep(0.07, 0.19, texelLum));
+        weeds = smoothstep(0.2, 0.65, weeds + (texelLum - 0.13) * 2.5 * step(0.02, weeds));
+        vec3 weed = mix(vec3(0.045, 0.056, 0.022), vec3(0.13, 0.122, 0.056), smoothstep(0.07, 0.19, texelLum)); // the verge's own olive, not a lime
         diffuseColor.rgb = mix(diffuseColor.rgb, weed, weeds);
         fieldSlope *= 1.0 - weeds;
         fieldPlant = mix(fieldPlant, 1.0, weeds);`,

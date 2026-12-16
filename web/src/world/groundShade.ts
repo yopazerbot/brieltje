@@ -243,7 +243,7 @@ void main() {
 
   // Slow variation in colour, in patches of several metres.
   float macro = noise(xz / 23.0) * 0.6 + noise(xz / 7.0) * 0.4;
-  gl_FragColor = vec4(lit * (1.0 - 0.5 * contact), ao * (1.0 - 0.8 * contact), macro, grass);
+  gl_FragColor = vec4(lit * (1.0 - 0.5 * contact), ao * (1.0 - 0.62 * contact), macro, grass);
   gContact = vec4(1.0 - 0.5 * contact, 0.0, 0.0, 1.0);
 }`;
 
@@ -318,15 +318,19 @@ const grassCover = new THREE.ShaderMaterial({
 const HARD = /* glsl */ `
           float gsGrain = texture2D(groundGrain, vGroundXZ / 2.9).r;
           float gsCrumb = texture2D(groundGrain, vGroundXZ / 0.63 + 0.41).r; // tufts and crumbs of a hand's width
+          float gsFleck = grassDetail > 1.5 ? texture2D(groundGrain, vGroundXZ.yx / 0.17 + 0.23).r : gsGrain; // and of a finger's (not on a phone)
           // Only where the fine texture is read: the whole map's coarse one smears an edge over metres.
           float gsNear = clamp(1.0 - gs.a * 2.0, 0.0, 1.0) * gsFine;
           float gsEarth = smoothstep(0.1, 0.6, gsNear + (gsGrain - 0.5) * 0.5 * step(0.02, gsNear));
-          float gsGreen = smoothstep(0.6, 0.7, (gsNear - 0.4) * 1.5 + gsCrumb * 0.45 + (gsGrain - 0.5) * 0.25); // within a foot or so of the edge
+          // The green comes in single tufts and runs of moss, thick at the grass and fewer over the paving, never a sheet of
+          // one colour with an outline: how near the grass is only says how much of the fine noise is under.
+          float gsReach = (gsNear - 0.5) * 2.1 + (gsGrain - 0.5) * 0.6;
+          float gsGreen = smoothstep(0.0, 0.16, gsReach - 1.0 + 0.62 * gsCrumb + 0.5 * gsFleck);
           float gsDamp = (1.0 - smoothstep(0.35, 0.8, gs.g)) * (0.5 + 0.5 * gsGrain);
           diffuseColor.rgb *= 0.94 + 0.12 * gsGrain;
           diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.7, 0.64, 0.54), gsEarth * 0.6);
           diffuseColor.rgb *= 1.0 - 0.3 * gsDamp;
-          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.088, 0.106, 0.03) * (0.75 + 0.5 * gsCrumb), gsGreen * 0.9);`;
+          diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.046, 0.052, 0.022), vec3(0.07, 0.108, 0.032), gsFleck) * (0.6 + 0.8 * gsCrumb), gsGreen * 0.85);`;
 
 /** Development only: ?nogrime leaves the hard ground clean, for comparing looks and cost. */
 const NO_GRIME = import.meta.env.DEV && new URLSearchParams(location.search).has('nogrime');
