@@ -6,6 +6,7 @@ export declare const HEAT: {
   readonly wreck: number;
   readonly ram: number;
   readonly ramDent: number;
+  readonly carjack: number;
   readonly officerHit: number;
   readonly officerDown: number;
   readonly levels: readonly number[];

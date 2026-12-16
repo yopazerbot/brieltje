@@ -23,6 +23,8 @@ export const HEAT = Object.freeze({
   /** A hard knock into a parked car: a dent of at least `ramDent` (about 30 km/h head on). */
   ram: 0.5,
   ramDent: 0.3,
+  /** One of the village's drivers pulled out of their car. */
+  carjack: 1.5,
   /** A hit on an officer, and one knocked down. */
   officerHit: 1,
   officerDown: 3,

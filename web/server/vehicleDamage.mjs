@@ -355,6 +355,10 @@ export class VehicleDamage {
   home(r, v, force = false) {
     const g = this.game;
     if (r.kind === 'heli') return g.helis.home(v, Date.now()) || force;
+    if (v.street) { // the village's own car (server/streetCars.mjs): back where the village has it, once that is free
+      if (g.streetCars.back(v)) return true;
+      return force;
+    }
     const park = this.cars.cars[r.id]?.park ?? this.game.modes?.flag?.parkOf?.(r.kind, r.id); // Attack and defend's spawn truck: its camp (server/assault.mjs)
     if (park && !this.clear(v, park)) return force;
     for (const n of this.riders('car', v)) g.releaseCar(n);

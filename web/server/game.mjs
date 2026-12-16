@@ -90,6 +90,8 @@ import { words } from './words.mjs';
 import { makeKeet } from '../shared/keet.mjs';
 import { sightPrisms } from './sightWorld.mjs';
 import { Baubles } from './baubles.mjs';
+import { StreetCars } from './streetCars.mjs';
+import { streetOf, streetSpec } from '../shared/streetCars.mjs';
 import { fireClock, HitCheck, makeSight, note, notedAt, WAIT } from './hitCheck.mjs';
 
 /** /parachute (manualDrop): once every CHUTE_MS, and not within HURT_CALM_MS of being hit. */
@@ -247,7 +249,7 @@ const CARS = shared('car.json'); // the cars: where each is parked, its size and
 /** The Teslas spawned with /tesla (shared/car.json): how many at most, the kinds (a car above in a paint of its own). */
 const PLACED = CARS.placed;
 /** A car's size and speeds: its own, or for a placed one its kind's base car's. */
-const carSpec = (car) => CARS.cars[car.id] ?? CARS.cars[PLACED.kinds[car.kind]?.base] ?? truckSpec(car.kind); // Attack and defend's spawn truck (shared/assaultFields.mjs)
+const carSpec = (car) => CARS.cars[car.id] ?? CARS.cars[PLACED.kinds[car.kind]?.base] ?? truckSpec(car.kind) ?? streetSpec(car.kind); // Attack and defend's spawn truck (shared/assaultFields.mjs); the village's own cars (shared/streetCars.mjs)
 // A car's look (`dent`, src/world/carDamage.ts): eight zones round it and its mud, and how often its driver may change it.
 const DENT_LENGTH = 9;
 const DENT_MS = 800;
@@ -338,9 +340,9 @@ const PARKED = (() => {
     const nodes = JSON.parse(glb.subarray(20, 20 + glb.readUInt32LE(12)).toString('utf8')).nodes;
     const size = Object.fromEntries(nodes.filter((n) => n.extras?.length).map((n) => [n.name, n.extras]));
     const kinds = ['hatch', 'estate', 'van']; // as in traffic.ts
-    return houseData('roads.json').parked.flatMap(([x, z, yaw, k]) => {
+    return houseData('roads.json').parked.flatMap(([x, z, yaw, k], n) => {
       const s = size[kinds[k]];
-      return s ? [{ x, z, yaw, halfL: s.length / 2 - 0.05, halfW: s.width / 2 - 0.02 }] : [];
+      return s ? [{ n, x, z, yaw, halfL: s.length / 2 - 0.05, halfW: s.width / 2 - 0.02 }] : [];
     });
   } catch (e) {
     console.error(JSON.stringify({ event: 'parked_cars_unread', error: String(e) }));
@@ -493,6 +495,16 @@ export class Game {
     return (this._carBail ??= new CarBail(this, { solids: SOLIDS, map: BOUNDS.map, carSpec, mono, ground: (x, z) => HOUSE.ground + TERRAIN.height(x, z) }));
   }
 
+  /** The village's everyday cars, taken (server/streetCars.mjs), made on first use. */
+  get streetCars() {
+    return (this._streetCars ??= new StreetCars(this, { roads: houseData('roads.json'), carSpec, mono, ground: (x, z) => HOUSE.ground + TERRAIN.height(x, z) }));
+  }
+
+  /** The street's parked cars that nobody has taken. */
+  parkedNow() {
+    return this._streetCars ? PARKED.filter((p) => this._streetCars.stands(p.n)) : PARKED;
+  }
+
   /** Whether a page's claimed hit could be true: walls, aim, reach (server/hitCheck.mjs), made on first use. */
   get hitCheck() {
     return (this._hitCheck ??= new HitCheck({ sight: SIGHT, maxRange: MAX_HIT_RANGE, count: (on, result) => metrics.hit(on, result) }));
@@ -584,8 +596,9 @@ export class Game {
     this.bikes = Object.fromEntries(Object.entries(BIKES.bikes).map(([id, k]) => [id, { id, ...k.park, rider: null, lie: 0 }]));
     this.bikeAt = {}; // bike id -> when its pose was taken (the server's clock, ms)
     // A car driven into a free bike knocks it over or throws it aside (server/bikeHits.mjs), with the server's own world.
+    const game = this;
     this.bikeHits = new BikeHits(this, {
-      bikes: BIKES, solids: SOLIDS, indoors: INDOORS, parked: PARKED, dips: [...(HOUSE.dips ?? []), ...(VILLAGE.dips ?? [])],
+      bikes: BIKES, solids: SOLIDS, indoors: INDOORS, get parked() { return game.parkedNow(); }, dips: [...(HOUSE.dips ?? []), ...(VILLAGE.dips ?? [])],
       ground: (x, z) => HOUSE.ground + TERRAIN.height(x, z), area: AREA, map: BOUNDS.map, carSpec, mono,
       inside: indoorBlocks([...HOUSE.prisms, ...(HOUSE.surroundings?.prisms ?? [])], HOUSE.rooms.map((r) => r.name)),
     });
@@ -664,7 +677,7 @@ export class Game {
   copyWorldFrom(main) {
     for (const [id, f] of main.furniture) this.furniture.set(id, f);
     this.furnitureEdited = main.furnitureEdited;
-    for (const [id, c] of Object.entries(main.cars)) if (c.kind && !c.flag) this.cars[id] = { ...c, driver: null, passenger: null }; // not Steal the flag's (server/flags.mjs)
+    for (const [id, c] of Object.entries(main.cars)) if (c.kind && !c.flag && !c.street) this.cars[id] = { ...c, driver: null, passenger: null }; // not Steal the flag's (server/flags.mjs)
     this.rules = { ...main.rules, maxPlayers: this.room.max };
     this.mood = main.mood;
     this.moodCycle = main.moodCycle;
@@ -1187,6 +1200,7 @@ export class Game {
       if (heli && !flyer) this.helis.pin(heli, next);
       if (inCar && !driving) this.carSeats.pin(car, next); // a car's passenger: where the car is, never their own position
       if (behind) this.horseRide.pin(behind, next); // behind a horse's rider likewise
+      if (driving && this._streetCars?.held(car, now)) Object.assign(next, { x: car.x, y: car.y, z: car.z, yaw: car.yaw, s: 0 }); // its old driver is still being pulled out (server/streetCars.mjs)
       // Never faster than anyone can move: a movement budget refills at MAX_SPEED (the car's
       // speed for its driver; at most half a second's worth stored) and each update spends it,
       // however often updates come. A faked jump only gets as far as running would; a lagging
@@ -1523,6 +1537,8 @@ export class Game {
       }
       // No driving in the Zombies game: a car is out of the zombies' reach, and nobody runs them over at a family game.
       if (m.op === 'in' && this.modes.zombies) return this.send(player.ws, { t: 'system', text: 'No driving during Zombies.', code: 'zNoCar' });
+      if ((m.op === 'in' || m.op === 'jack') && typeof m.id === 'string' && !Object.hasOwn(this.cars, m.id) && streetOf(m.id)) return this.streetCars.take(name, player, m, now); // one of the village's own
+      if (m.op === 'jack') return Object.hasOwn(this.cars, m.id) ? this.tellThing(player, 'car', this.cars[m.id], true) : undefined; // someone was quicker
       if (m.op === 'in' && this.fightRefused(player, 'car', Object.hasOwn(this.cars, m.id) ? this.cars[m.id] : null, now)) return;
       if (m.op === 'in' && Object.hasOwn(this.cars, m.id) && this.vehicleDamage.out('car', m.id)) return this.tellThing(player, 'car', this.cars[m.id], true); // a wreck: nobody gets in
       const refused = m.op === 'in' && Object.hasOwn(this.cars, m.id) ? this.modes.flag?.refuseSeat?.(name, 'car', m.id) : null; // Attack and defend: the spawn truck the attackers', no seat in the break (server/assault.mjs)
@@ -1911,18 +1927,23 @@ export class Game {
 
   /** Get in, when the player stands next to it, is alive and in no car yet: at the wheel if nobody drives, else in the passenger seat if it's free. */
   enterCar(name, p, car) {
-    const st = p.state;
     if (!this.seenBy(p, 'car', car)) return; // standing inside a home they may not see into: not through its wall, and not a word
-    if (this.carOf(name) || this.horseOf(name) || this.bikeOf(name) || this.helis.of(name) || !p.alive || !st) return this.tellThing(p, 'car', car, true);
-    // Close to its outline: the middle of the car plus its half diagonal and the reach.
-    const spec = carSpec(car);
-    const near = Math.hypot(spec.length, spec.width) / 2 + CARS.reach + 0.5;
-    if (Math.hypot(st.x - car.x, st.z - car.z) > near || Math.abs(st.y - car.y) > 1.5) return this.tellThing(p, 'car', car, true);
-    if (!this.gate.mayStand(p, car.x, car.y, car.z)) return this.tellThing(p, 'car', car, true); // a car in a home they may not enter: no way in through it
+    if (!this.maySeat(name, p, car)) return this.tellThing(p, 'car', car, true);
     if (!car.driver) car.driver = name;
     else if (!car.passenger) car.passenger = name;
     else return this.tellThing(p, 'car', car, true);
     this.broadcastThing({ t: 'car', car }, 'car', car);
+  }
+
+  /** Whether `name` can get into `car` from where they are: alive, on foot, next to it (`more` m further off at most), and not in a home they may not enter. */
+  maySeat(name, p, car, more = 0) {
+    const st = p.state;
+    if (this.carOf(name) || this.horseOf(name) || this.bikeOf(name) || this.helis.of(name) || !p.alive || !st) return false;
+    // Close to its outline: the middle of the car plus its half diagonal and the reach.
+    const spec = carSpec(car);
+    const near = Math.hypot(spec.length, spec.width) / 2 + CARS.reach + 0.5 + more;
+    if (Math.hypot(st.x - car.x, st.z - car.z) > near || Math.abs(st.y - car.y) > 1.5) return false;
+    return this.gate.mayStand(p, car.x, car.y, car.z); // a car in a home they may not enter: no way in through it
   }
 
   /** The driver or the passenger got out, left, died or respawned: the car stays where it is. */
@@ -2557,7 +2578,7 @@ export class Game {
     const admin = player.role === 'admin';
     const store = this.auth.store;
     const placed = typeof m.id === 'string' && Object.hasOwn(this.cars, m.id) && this.cars[m.id].kind ? this.cars[m.id] : null;
-    if (placed?.flag) return; // Steal the flag's (server/flags.mjs): never moved or taken away, never stored
+    if (placed?.flag || placed?.street) return; // Steal the flag's (server/flags.mjs) and the village's own (server/streetCars.mjs): never moved or taken away, never stored
     if (m.op === 'del') {
       if (!placed) return;
       if (!admin && this.owners.get(`t${placed.id}`) !== player.key) return no(['spawnNotYours', 'You can only take away what you spawned yourself.']);
@@ -2588,7 +2609,7 @@ export class Game {
       await store.updateCar(Number(placed.id.slice(1)), { ...spot, by: name });
       return;
     }
-    if (this.placedList().filter((c) => !c.flag).length + this.placing >= PLACED.max) return no(['teslaFull', `${PLACED.max} Teslas is the most.`]);
+    if (this.placedList().filter((c) => !c.flag && !c.street).length + this.placing >= PLACED.max) return no(['teslaFull', `${PLACED.max} Teslas is the most.`]);
     this.placing++;
     let row;
     try {
@@ -2626,7 +2647,7 @@ export class Game {
     if (boxPoints(x, z, yaw, halfL, halfW, 0.5).some(([px, pz]) => INDOORS(px, pz) || homeAt(px, pz, y + 0.5))) return ['teslaInside', 'Cars stay outdoors.'];
     if (!SOLIDS.boxFree(x, z, yaw, halfL, halfW, y + 0.3, y + spec.height)) return room; // 0.3: kerbs and paving don't count, as for driving
     const box = { x, z, yaw, halfL, halfW };
-    if (PARKED.some((p) => boxesOverlap(box, p))) return room;
+    if (this.parkedNow().some((p) => boxesOverlap(box, p))) return room;
     for (const c of Object.values(this.cars)) {
       const s = carSpec(c);
       if (c.id !== self && boxesOverlap(box, { x: c.x, z: c.z, yaw: c.yaw, halfL: s.length / 2, halfW: s.width / 2 }, 0.1)) return room;
@@ -3356,6 +3377,7 @@ export class Game {
     safely('tick.smash', () => this.carSmash.tick(now)); // broken hedges, fences and young trees mend (server/carSmash.mjs)
     safely('tick.damage', () => this.vehicleDamage.tick(now)); // a burning vehicle burns down, a wreck goes and comes back (server/vehicleDamage.mjs)
     safely('tick.carBail', () => this._carBail?.tick(now)); // a car whose driver jumped out rolls on (server/carBail.mjs)
+    safely('tick.street', () => this._streetCars?.tick(now)); // the village's cars left alone go back (server/streetCars.mjs)
     safely('tick.heliCrash', () => this.heliCrash.tick(now)); // a helicopter left without a pilot high up comes down (server/heliCrash.mjs)
     safely('tick.helis', () => this.helis.tick(now)); // a game or the rule off empties the helicopters; one left without a pilot goes home (server/helis.mjs)
     safely('tick.pings', () => this.pings()); // the watch views too, when nobody plays (they would fall silent)

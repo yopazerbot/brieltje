@@ -5,6 +5,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { sound } from '../sound';
 import { horizonReflection } from './car';
 import { boxSpots, carLights, pointsOf, spotsFrom, type LampSpots } from './carLights';
+import { makeRoute, pointAt, scheduled, speedAt, STREET_ORDER, STREET_PAINTS, type Route } from '../../shared/streetCars.mjs';
 import type { World } from './collision';
 import { CAST_LAYER } from './tiles';
 
@@ -55,11 +56,10 @@ interface RoadsData {
   parked: [number, number, number, number, number][];
 }
 
-const KINDS = ['hatch', 'estate', 'van'] as const;
+const KINDS = STREET_ORDER;
 type Kind = (typeof KINDS)[number];
-const PAINTS = ['#2b2d31', '#e8e9eb', '#8b8f94', '#4a4e54', '#1f3555', '#b5b8bc', '#7b1d1d', '#2f3d33', '#5b6470', '#eceeef'];
+const PAINTS = STREET_PAINTS;
 const ACCEL = 1.5; // m/s2, a calm driver
-const DECEL = 2.2; // m/s2 for bends and junctions on the timetable
 const STOP = 5; // m/s2 at most, for someone in the way
 const LOOK = 12; // points ahead (2.5 m apart) where it looks for someone in its lane
 const CATCH_UP = 0.25; // at most this much faster than its timetable while it is behind
@@ -93,24 +93,6 @@ interface Model extends Parts {
   length: number;
   width: number;
   height: number;
-}
-
-/** A route's leg as a timetable: points (x, z), distance along it, the speed and the time at each. */
-interface Leg {
-  x: Float64Array;
-  z: Float64Array;
-  s: Float64Array;
-  v: Float64Array;
-  t: Float64Array;
-  loop: boolean;
-  length: number;
-  time: number;
-}
-
-interface Route {
-  legs: Leg[];
-  gap: number;
-  period: number;
 }
 
 interface Mover {
@@ -155,63 +137,6 @@ interface Mover {
   z: number;
   yaw: number;
   audio: { at: PannerNode; engine: OscillatorNode; hum: GainNode; road: GainNode; filter: BiquadFilterNode; src: AudioBufferSourceNode } | null;
-}
-
-/** The leg's timetable: the fastest it may go at each point, braking ahead of bends in time. */
-function makeLeg(p: number[], kmh: number[], loop: boolean): Leg {
-  const n = kmh.length + (loop ? 1 : 0);
-  const x = new Float64Array(n);
-  const z = new Float64Array(n);
-  const cap = new Float64Array(n);
-  for (let i = 0; i < n; i++) {
-    const k = i % kmh.length;
-    x[i] = p[k * 2];
-    z[i] = p[k * 2 + 1];
-    cap[i] = kmh[k] / 3.6;
-  }
-  const s = new Float64Array(n);
-  for (let i = 1; i < n; i++) s[i] = s[i - 1] + Math.hypot(x[i] - x[i - 1], z[i] - z[i - 1]);
-  const v = Float64Array.from(cap);
-  for (let round = 0; round < (loop ? 2 : 1); round++) {
-    for (let i = 1; i < n; i++) v[i] = Math.min(v[i], Math.sqrt(v[i - 1] ** 2 + 2 * ACCEL * (s[i] - s[i - 1])));
-    if (loop) v[0] = v[n - 1] = Math.min(v[0], v[n - 1]);
-    for (let i = n - 2; i >= 0; i--) v[i] = Math.min(v[i], Math.sqrt(v[i + 1] ** 2 + 2 * DECEL * (s[i + 1] - s[i])));
-    if (loop) v[0] = v[n - 1] = Math.min(v[0], v[n - 1]);
-  }
-  const t = new Float64Array(n);
-  for (let i = 1; i < n; i++) t[i] = t[i - 1] + (2 * (s[i] - s[i - 1])) / Math.max(0.5, v[i - 1] + v[i]);
-  return { x, z, s, v, t, loop, length: s[n - 1], time: t[n - 1] };
-}
-
-/** The index of the last entry of a sorted array at or below `value`. */
-function below(a: Float64Array, value: number): number {
-  let lo = 0;
-  let hi = a.length - 2;
-  while (lo < hi) {
-    const mid = (lo + hi + 1) >> 1;
-    if (a[mid] <= value) lo = mid;
-    else hi = mid - 1;
-  }
-  return lo;
-}
-
-/** Where on a leg a point `s` metres along lies. */
-function pointAt(leg: Leg, s: number, out: { x: number; z: number }): { x: number; z: number } {
-  if (leg.loop) s = ((s % leg.length) + leg.length) % leg.length;
-  else s = Math.min(Math.max(s, 0), leg.length);
-  const i = below(leg.s, s);
-  const f = (s - leg.s[i]) / Math.max(1e-6, leg.s[i + 1] - leg.s[i]);
-  out.x = leg.x[i] + (leg.x[i + 1] - leg.x[i]) * f;
-  out.z = leg.z[i] + (leg.z[i + 1] - leg.z[i]) * f;
-  return out;
-}
-
-/** The timetable's speed `s` metres along a leg. */
-function speedAt(leg: Leg, s: number): number {
-  if (leg.loop) s = ((s % leg.length) + leg.length) % leg.length;
-  const i = below(leg.s, Math.min(Math.max(s, 0), leg.length));
-  const f = (s - leg.s[i]) / Math.max(1e-6, leg.s[i + 1] - leg.s[i]);
-  return leg.v[i] + (leg.v[i + 1] - leg.v[i]) * Math.min(1, Math.max(0, f));
 }
 
 /**
@@ -497,8 +422,7 @@ export class Traffic {
 
   private addRoutes(routes: RoadsData['routes']): void {
     for (const r of routes) {
-      const legs = r.legs.map((l) => makeLeg(l.p, l.v, r.loop));
-      const route: Route = { legs, gap: r.gap, period: legs.reduce((a, l) => a + l.time + r.gap, 0) };
+      const route = makeRoute(r);
       for (const [kind, paint, phase] of r.cars) {
         const model = this.models.get(kind as Kind)!;
         const group = new THREE.Group();
@@ -672,24 +596,6 @@ export class Traffic {
     show(this.parkedShadows!, shadows);
   }
 
-  /** Where a car's route has it now on the timetable: the leg and how far along, its speed; or hidden between legs. */
-  private scheduled(c: Mover): { leg: number; s: number; v: number } | null {
-    const r = c.route;
-    let t = (((this.now + c.phase * r.period) % r.period) + r.period) % r.period;
-    for (let k = 0; k < r.legs.length; k++) {
-      const leg = r.legs[k];
-      if (t < leg.time) {
-        const i = below(leg.t, t);
-        const f = (t - leg.t[i]) / Math.max(1e-6, leg.t[i + 1] - leg.t[i]);
-        return { leg: k, s: leg.s[i] + (leg.s[i + 1] - leg.s[i]) * f, v: leg.v[i] + (leg.v[i + 1] - leg.v[i]) * f };
-      }
-      t -= leg.time;
-      if (t < r.gap) return null;
-      t -= r.gap;
-    }
-    return null;
-  }
-
   /**
    * Every frame: each car along its timetable, stopping for what is in its lane (`obstacles`: the
    * players; `cars`: the players' cars); the parked cars near the eye now and then.
@@ -740,7 +646,7 @@ export class Traffic {
   }
 
   private step(c: Mover, dt: number, eye: THREE.Vector3, circles: (Obstacle & { own?: Mover })[], far: number): void {
-    const plan = this.scheduled(c);
+    const plan = scheduled(c.route, c.phase, this.now);
     if (!plan) {
       this.hide(c);
       return;
