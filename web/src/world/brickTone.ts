@@ -31,14 +31,25 @@ export function toneBrick(c: THREE.Color): THREE.Color {
   return c.setHSL(hue, top + over * KEEP, l * (1 - 0.22 * Math.min(0.5, over)), THREE.SRGBColorSpace);
 }
 
-/** The same for a model's walls coloured per corner; `scale`: what its material multiplies the stored colours by. */
-export function toneBrickGeometry(g: THREE.BufferGeometry, scale = 1): void {
+/**
+ * The same for a model's walls coloured per corner; `scale`: what its material multiplies the stored colours by;
+ * `mean`: its brick picture's mean colour (linear), where that isn't a grey: the wall is toned as it is seen, picture and
+ * all (the town's picture is a red brick itself, so its reds and yellows passed for calm ones); `calm`: the share of the
+ * strength left after that, a red going as much lighter and browner (the square's walls, dark red in the shade they stand in).
+ */
+export function toneBrickGeometry(g: THREE.BufferGeometry, scale = 1, mean: readonly [number, number, number] = [1, 1, 1], calm = 1): void {
   const col = g.getAttribute('color') as THREE.BufferAttribute | undefined;
   if (!col) return;
   const c = new THREE.Color();
   for (let i = 0; i < col.count; i++) {
-    toneBrick(c.setRGB(col.getX(i) * scale, col.getY(i) * scale, col.getZ(i) * scale)).multiplyScalar(1 / scale);
-    col.setXYZ(i, c.r, c.g, c.b);
+    toneBrick(c.setRGB(col.getX(i) * scale * mean[0], col.getY(i) * scale * mean[1], col.getZ(i) * scale * mean[2]));
+    if (calm < 1) {
+      const { h, s, l } = c.getHSL(hsl, THREE.SRGBColorSpace);
+      const red = h < 0.17 || h > 0.94 ? Math.min(1, s / 0.15) * (1 - calm) : 0;
+      if (red) c.setHSL(h < 0.05 ? h + (0.05 - h) * 1.5 * red : h, s * (1 - red), Math.min(1, l * (1 + (h < 0.07 ? 0.45 : 0) * red)), THREE.SRGBColorSpace);
+    }
+    c.multiplyScalar(1 / scale);
+    col.setXYZ(i, c.r / mean[0], c.g / mean[1], c.b / mean[2]);
   }
   col.needsUpdate = true;
 }

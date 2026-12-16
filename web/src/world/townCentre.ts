@@ -34,6 +34,8 @@ import { toneBrickGeometry } from './brickTone';
 const TILE: Record<string, number> = { town_brick: 1.4, town_roof: 3.6, plaster: 3.2 };
 /** The model stores its vertex colours divided by this (painted brick is lighter than the brick texture's mean). */
 const COLOR_SCALE = 1.6;
+/** town_brick's mean colour, linear (tools/town/town.py TEXMEAN) */
+const BRICK_MEAN = [0.891, 0.728, 0.626] as const;
 
 /** The game's textures (world/houseMeshes.ts), fetched once for the town and the rest: at the town's tile size. */
 function texture(name: string, kind: 'color' | 'normal' | 'rough', renderer: THREE.WebGLRenderer): THREE.Texture {
@@ -107,7 +109,7 @@ export async function loadTown(renderer: THREE.WebGLRenderer, ground: (x: number
     mesh.castShadow = mesh.receiveShadow = false;
     if (!mesh.geometry.getAttribute('normal')) mesh.geometry.computeVertexNormals(); // an older model without normals
     if (key === 'roof') toneRoofGeometry(mesh.geometry, mesh.updateMatrix() ?? mesh.matrix); // clay reds as on the street (world/roofTone.ts)
-    if (key === 'brick') toneBrickGeometry(mesh.geometry, COLOR_SCALE); // and the walls (world/brickTone.ts)
+    if (key === 'brick') toneBrickGeometry(mesh.geometry, COLOR_SCALE, BRICK_MEAN, 0.65); // and the walls (world/brickTone.ts)
     // Shots and other rays take the near copy, however far: its hidden far copy's walls have no openings, and stood in
     // front of the café's windows (world/rayShown.ts looks at the mesh's own visibility, not its LOD's).
     if (name.startsWith('far_')) mesh.userData.ignoreRay = true;

@@ -725,6 +725,19 @@ let mode: Mode = loadMode();
 const autoTop: Quality = phone ? 'low' : 'ultra';
 const autoGuess = (): Quality => ORDER[Math.min(ORDER.indexOf(guessFromName(gpu)), ORDER.indexOf(autoTop))];
 let quality: Quality = startQuality(gpu, phone);
+// The houses' sashes, door mouldings, lamps and pipes near the eye (world/houseDetail.ts): fetched the first time Medium or up is on, never on a phone.
+let houseDetail: import('./world/houseDetail').HouseDetail | null = null;
+let houseDetailAsked = false;
+let villageModelsIn: (models: THREE.Object3D[]) => void = () => undefined;
+const villageModels = new Promise<THREE.Object3D[]>((resolve) => (villageModelsIn = resolve));
+async function detailHouses(): Promise<void> {
+  if (phone || houseDetailAsked || (import.meta.env.DEV && location.search.includes('nohousedetail'))) return;
+  houseDetailAsked = true;
+  const [{ houseDetail: made }, models] = await Promise.all([import('./world/houseDetail'), villageModels, homeStreet.ready]);
+  await made.prepare([...models, homeStreet.group], precompile);
+  scene.add(made.group);
+  houseDetail = made;
+}
 let preset: Preset = PRESETS[quality];
 let dynScale = 1;
 
@@ -795,6 +808,7 @@ function applyQuality(q: Quality): void {
   glassProbe.fine = wetMirror.fine; // glass mirrors the street, rooms behind the models' windows (world/glassLook.ts)
   glassProbe.perFrame = q === 'ultra' ? 3 : q === 'high' ? 2 : 1; // views of the street's picture each frame: it keeps up
   glassLook.fine.value = wet.fine.value;
+  if (q !== 'low') void detailHouses().catch(() => undefined); // the houses' small parts near the eye (world/houseDetail.ts)
   setTreeDetail(q !== 'low' && !phone); // the near trees' crowns and the trunks (world/surroundings.ts)
   homeStreet.setWires(q !== 'low' && !phone); // the orchard's and the meadow fence's wires (world/homeStreet.ts)
   setCarDetail(q !== 'low' && !phone); // the Teslas' clear-coated paint (world/car.ts)
@@ -4928,6 +4942,7 @@ renderer.setAnimationLoop((now: number) => {
   horizon.position.x = camera.position.x;
   horizon.position.z = camera.position.z;
   tiles.update(dt, camera.position);
+  houseDetail?.update(camera.position, quality !== 'low');
   undergrowth.update(camera.position);
   nursery.update(camera.position);
   bankPlants.update(camera.position);
@@ -5119,6 +5134,7 @@ async function buildVillage(): Promise<void> {
   models.forEach(weatherModelStreet); // Molenhoek's asphalt and cycle lanes (world/streetSurface.ts)
   for (const m of models) detailModelPaving(m); // their paving without a visible repeat (world/pavingDetail.ts)
   for (const m of models) glassOnModel(m); // their windows mirror the street over a room (world/glassLook.ts)
+  villageModelsIn(models); // their windows and doors are read for the detail near the eye (world/houseDetail.ts)
   // The village's ground shading's shaders compile ahead of its bakes (world/groundShade.ts warm): the models' while
   // its tiles are built, then the tiles' and the ponds' once they are in.
   const loose = models.filter((m) => !m.parent);

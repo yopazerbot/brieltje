@@ -21,6 +21,7 @@ import { cardCrown, cardTrunk, crownFit, FORK, HEIGHT, Kind, KINDS, spotHash, TO
 import { hedgeCardMesh, hedgeCardPieces } from './hedgeCards';
 import { potPieces, type DoorPot } from './doorPots';
 import { hedgeMean } from './hedgeLeaves';
+import { houseSpots, planeAt, type Light } from './houseOpenings';
 import { barkMaterial, cardsBuilt, enlist, leafCardMaterial, plainForBake, switchTrees, twigCardMaterial } from './leafCards';
 import { reflectionSkips } from './reflections';
 import { houseIndex } from './houseIndex';
@@ -292,11 +293,13 @@ function gutters(r: RoofSpec, c: THREE.Vector2[], L: number, W: number, along: T
     const eave = far ? far.far - ((r.ridge - far.far) / Math.max(0.01, W - far.at)) * o : eaves;
     const base = far ? far.foot : foot;
     out.push(box(v3(p.clone().add(q).multiplyScalar(0.5).addScaledVector(n, 0.07), eave - 0.06), d, nn, length, 0.1, 0.13));
+    if (cardsBuilt()) houseSpots.gutters.push({ a: [p.x + n.x * 0.07, p.y + n.y * 0.07], b: [q.x + n.x * 0.07, q.y + n.y * 0.07], y0: eave - 0.11, y1: eave - 0.01, half: 0.065, color: [color.r, color.g, color.b] });
     if (k > 1 || eave - base < 1.5) return; // downpipes on the two long sides only
     // Near one end (opposite ends on the two sides): along the wall, then a short bend out to the gutter.
     const at = k === 0 ? p.clone().addScaledVector(q.clone().sub(p).normalize(), o + 0.3) : q.clone().addScaledVector(p.clone().sub(q).normalize(), o + 0.3);
     const wall = at.clone().addScaledVector(n, -o + 0.06);
     out.push(box(v3(wall, (base + eave - 0.2) / 2), d, nn, 0.08, eave - 0.2 - base, 0.08));
+    if (cardsBuilt()) houseSpots.pipes.push({ x: wall.x, z: wall.y, y0: base, y1: eave - 0.2, r: 0.0566, square: true, nx: n.x, nz: n.y, wall: 0.06, color: [color.r, color.g, color.b] });
     out.push(box(v3(wall.clone().addScaledVector(n, (o + 0.01) / 2), eave - 0.17), d, nn, 0.08, 0.07, o + 0.07));
   });
   const g = mergeGeometries(out);
@@ -495,6 +498,12 @@ function buildOpenings(list: Opening[], ground: number, houses: Houses, pitched:
     const frame = frameColour(o.f, home);
     solid.push(slab(out(0.02), d, n, w + 0.1, h + 0.1, 0.05, frame));
     const round = openingTrim(o, d, n, w, mid, trim, back);
+    // For the sashes and the doors' mouldings near the eye (world/houseDetail.ts), in the measures of the parts below.
+    const spot = (k: number) => {
+      const at = out(k);
+      return planeAt(at.x, at.z, n.x, n.z);
+    };
+    const light = (s0: number, s1: number, b: number, t: number, sides: number[]): Light => ({ s0, s1, y0: b, y1: t, sides: sides.map((e) => ({ w: e, d: -0.008 })) as Light['sides'] });
     solid.push(...round.solid);
     flat.push(...round.flat);
     if (round.glass) glass.push(...round.glass); // a porch lamp's (world/houseTrim.ts)
@@ -509,6 +518,16 @@ function buildOpenings(list: Opening[], ground: number, houses: Houses, pitched:
       const upper = y0 - (ground + terrain.height(mid.x, mid.z)) > 2;
       glass.push(paneGeometry(out(0.053), d, n, w, h, { ...paneLook(mid.x, mid.z, n.x, n.z, upper, i, h >= 1.9), home }, mid.x + mid.y + mid.z * 1.7));
       if (w > 1.3) solid.push(slab(out(0.056), d, n, 0.06, h, 0.02, frame));
+      if (cardsBuilt()) {
+        const q = spot(0.053);
+        const bar = round.style?.transom && h >= 1.25 && h < 1.9 && w >= 0.45 ? y1 - Math.min(0.5, 0.3 * h) : 0;
+        const across = w > 1.3 ? [[q.s - w / 2, q.s - 0.03, 0.05, 0.03], [q.s + 0.03, q.s + w / 2, 0.03, 0.05]] : [[q.s - w / 2, q.s + w / 2, 0.05, 0.05]];
+        const up = bar ? [[y0, bar - 0.03, 0.05, 0.03], [bar + 0.03, y1, 0.03, 0.05]] : [[y0, y1, 0.05, 0.05]];
+        houseSpots.windows.push({
+          ...q, s0: q.s - w / 2 - 0.05, s1: q.s + w / 2 + 0.05, y0: y0 - 0.05, y1: y1 + 0.05, color: [frame.r, frame.g, frame.b], rise: 0.036,
+          lights: across.flatMap(([a, c, l, r]) => up.map(([e, f, u, v]) => light(a, c, e, f, [l, r, u, v]))),
+        });
+      }
       // On some houses a transom under a top light in the taller windows (world/houseStyle.ts).
       // Not in a garden door (1.9 m or more: world/windows.ts paneLook), where it would cross at chest height.
       if (round.style?.transom && h >= 1.25 && h < 1.9 && w >= 0.45) {
@@ -526,6 +545,15 @@ function buildOpenings(list: Opening[], ground: number, houses: Houses, pitched:
       solid.push(slab(out(0.05), d, n, w, h, 0.02, panel));
       glass.push(paneGeometry(out(0.067).setY(y0 + h * 0.72), d, n, w * 0.3, h * 0.35, { ...paneLook(mid.x, mid.z, n.x, n.z, false, i), cell: COVER.none, sill: h * 0.545, home }, mid.x + mid.z * 1.7));
       solid.push(slab(out(0.07).addScaledVector(d, w * 0.38).setY(y0 + 1.05), d, n, 0.03, 0.18, 0.03, new THREE.Color('#9a9a96')));
+      if (cardsBuilt()) {
+        const [q, g] = [spot(0.06), spot(0.067)];
+        const hand = q.s + (d.x * q.ax + d.z * q.az) * w * 0.38;
+        const [pane, top] = [[g.s - w * 0.15, g.s + w * 0.15, y0 + h * 0.545, y0 + h * 0.895], [panel.r, panel.g, panel.b] as [number, number, number]];
+        houseSpots.doors.push({
+          door: { ...q, s0: q.s - w / 2, s1: q.s + w / 2, y0, y1, color: top, on: [[hand - 0.015, hand + 0.015, y0 + 0.96, y0 + 1.14, 0.025]] },
+          panes: [{ ...g, s0: pane[0], s1: pane[1], y0: pane[2], y1: pane[3], color: top, inDoor: true, lights: [light(pane[0], pane[1], pane[2], pane[3], [0, 0, 0, 0])] }],
+        });
+      }
     } else {
       // Garage door: horizontal sections with a groove between them.
       threshold('#9d9a94');
@@ -574,6 +602,7 @@ function downpipe(p: Downpipe): THREE.BufferGeometry {
   const d = new THREE.Vector3(p.d[0], 0, p.d[1]);
   if (d.clone().cross(new THREE.Vector3(0, 1, 0)).dot(n) < 0) d.negate(); // right-handed, so faces point out
   const at = (out: number, y: number) => new THREE.Vector3(p.x + n.x * out, y, p.z + n.z * out);
+  if (cardsBuilt()) houseSpots.pipes.push({ x: p.x, z: p.z, y0: p.bottom, y1: p.top - 0.18, r: 0.0566, square: true, nx: n.x, nz: n.z, wall: 0.07, color: [zinc.r, zinc.g, zinc.b] });
   const parts = [
     slab(at(0, (p.bottom + p.top - 0.18) / 2), d, n, 0.08, p.top - 0.18 - p.bottom, 0.08, zinc),
     slab(at(0, p.top - 0.1), d, n, 0.16, 0.16, 0.14, zinc),

@@ -14,10 +14,13 @@ import { toneBrick } from './brickTone';
  *   a lighter, warmer orange-brown (sunlit about 165/140/118, in shade 86/73/67 on the tower). The square's side of the
  *   church faces away from the game's fixed sun, so it is compared in shade: about twice as light and less purple.
  *   The tower a shade darker and the bricks' own variation: world/churchBrick.ts.
+ * - school_brick (tools/school.py): a red tint over the town's brick picture, itself a red brick: the long wall by the
+ *   playground stood there in signal red. A red-brown brick now, as calm as the houses' (world/brickTone.ts).
  */
 const TINTS: Record<string, [from: string, to: string]> = {
   school_yard: ['#e3e1db', '#a19e97'],
   church_brick: ['#905d4c', '#bc9478'],
+  school_brick: ['#a26454', '#a98a7c'],
 };
 
 /** The tint a model's material `name` is drawn with, given the tint its extras name. */
