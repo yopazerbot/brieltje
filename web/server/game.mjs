@@ -467,7 +467,7 @@ const ROOM_REFUSED = new Set(['furn', 'tesla', 'clown', 'rules', 'mood', 'moodsk
  * when a type Game.handle reads is in neither list.
  */
 export const HELI_REFUSED = new Set(['hit', 'rocket', 'nade', 'boom', 'shot', 'crack', 'bauble', 'vil', 'cat', 'clownhit', 'zhit', 'zitem', 'zbuy', 'revive', 'pickup', 'coin', 'tag', 'kickball',
-  'glass', 'door', 'furn', 'tesla', 'clown', 'claymore', 'turret', 'stakes', 'placement', 'car', 'dent', 'smash', 'horse', 'bike', 'bell', 'spawn', 'chute', 'unstuck', 'vhit', 'asup', 'sphit', 'gl', 'whistle']);
+  'glass', 'door', 'furn', 'tesla', 'clown', 'claymore', 'turret', 'stakes', 'placement', 'car', 'dent', 'smash', 'ram', 'horse', 'bike', 'bell', 'spawn', 'chute', 'unstuck', 'vhit', 'asup', 'sphit', 'gl', 'whistle']);
 
 /** The ids a `door` message may carry: the house data's and the end house's door ids (letters, digits, dots and dashes), at most 40 characters. */
 export const DOOR_ID = /^[A-Za-z0-9.-]{1,40}$/;
@@ -498,7 +498,7 @@ export class Game {
 
   /** Cars that push each other (server/carPush.mjs), made on first use. */
   get carPush() {
-    return (this._carPush ??= new CarPush(this, this.bikeHits.env)); // the same world as a knocked bike's
+    return (this._carPush ??= new CarPush(this, { ...this.bikeHits.env, trees: [...(HOUSE.surroundings?.trees ?? []), ...(VILLAGE.trees ?? [])] })); // the same world as a knocked bike's, and the trees
   }
 
   /** The village's everyday cars, taken (server/streetCars.mjs), made on first use. */

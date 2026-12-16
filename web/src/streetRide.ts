@@ -18,6 +18,8 @@ interface Deps {
   remove: (c: Car) => void;
   send: (m: Record<string, unknown>) => void;
   jack: (m: JackMsg, c: Car) => void;
+  /** One of the traffic out with nobody at its wheel: somebody ran into it (world/carJack.ts hit) */
+  hit: (c: Car) => void;
 }
 
 export const isStreet = (c: { id: string }) => streetOf(c.id) !== null;
@@ -44,12 +46,7 @@ export class StreetRide {
 
   /** Alone: it is yours at once; `far`: how far you are from its door. Null when too many are out. */
   take(n: StreetNear, name: string): Car | null {
-    const out = this.d.cars().filter(isStreet);
-    if (out.length >= STREET.max) {
-      const oldest = [...this.idle].sort((a, b) => a[1] - b[1]).map(([id]) => out.find((c) => c.id === id)).find((c) => c);
-      if (!oldest) return null;
-      this.d.remove(oldest);
-    }
+    if (!this.room()) return null;
     const st: CarState = { id: n.id, kind: n.kind, x: n.x, y: n.y, z: n.z, yaw: n.yaw, s: 0, driver: name };
     if (n.move) Object.assign(st, this.d.traffic().stopsAt(n.id, jackRoll(n.move.v)) ?? {});
     const c = this.d.add(st);
@@ -59,9 +56,20 @@ export class StreetRide {
     return c;
   }
 
+  /** Alone: room for one more of the village's cars, the one left alone the longest going back for it; false when none can. */
+  room(): boolean {
+    const out = this.d.cars().filter(isStreet);
+    if (out.length < STREET.max) return true;
+    const oldest = [...this.idle].sort((a, b) => a[1] - b[1]).map(([id]) => out.find((c) => c.id === id)).find((c) => c);
+    if (!oldest) return false;
+    this.d.remove(oldest);
+    return true;
+  }
+
   /** Every frame: the traffic leaves out what is taken; alone, what is left alone goes back. */
   step(dt: number, alone: boolean, x: number, z: number): void {
     const taken = this.d.cars().filter(isStreet);
+    for (const c of taken) if (c.shown && !c.driver && streetOf(c.id)?.what === 'traffic') this.d.hit(c);
     this.d.traffic().setOut(taken.filter((c) => c.shown).map((c) => c.id));
     if (!alone || (this.wait -= dt) > 0) return;
     this.wait = 1;
@@ -76,7 +84,7 @@ export class StreetRide {
       if (!this.idle.has(c.id)) this.idle.set(c.id, now);
       const home = this.d.traffic().homeOf(c.id);
       const there = !!home && Math.hypot(home.x - c.x, home.z - c.z) < 0.3 && Math.cos(home.yaw - c.yaw) > 0.998;
-      if (goesBack(now - this.idle.get(c.id)!, Math.hypot(c.x - x, c.z - z), there)) this.d.remove(c);
+      if (goesBack(now - this.idle.get(c.id)!, Math.hypot(c.x - x, c.z - z), there, this.d.traffic().inLane(c.x, c.z))) this.d.remove(c);
     }
   }
 }

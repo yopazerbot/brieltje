@@ -75,6 +75,9 @@ interface Scene {
 /** A driver pulled out, running off. */
 interface Runner { who: Driver; t: number; yaw: number; speed: number }
 
+/** A driver whose car somebody ran into: still at the wheel until it stands, then out by themselves. */
+interface Leaver { who: Driver; car: Car; t: number; still: number; out: number; side: number; seat: Spot & { y: number } }
+
 interface Deps {
   villagers: Villagers;
   traffic: () => Traffic;
@@ -95,6 +98,7 @@ const HALF = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0),
 export class CarJacks {
   private scenes = new Map<string, Scene>();
   private runners: Runner[] = [];
+  private leavers: Leaver[] = [];
   /** The drivers at the wheel, by the car's number in the traffic */
   private drivers = new Map<number, Driver>();
   private shownNow: Driver[] = [];
@@ -161,6 +165,59 @@ export class CarJacks {
     if (!s.body.shared) s.body.root.traverse((o) => o instanceof THREE.Mesh && o.geometry.dispose());
   }
 
+  /**
+   * Somebody ran into `car`, one of the traffic (world/carCrashes.ts): its driver sits it out and gets out by themselves
+   * once it stands, shaken but unhurt, and is off. Asked every frame while nobody is at its wheel; only the one who drove it
+   * here gets out, once.
+   */
+  hit(car: Car): void {
+    const n = streetOf(car.id)?.n ?? -1;
+    const who = this.drivers.get(n);
+    if (!who || this.scenes.has(car.id)) return;
+    this.drivers.delete(n);
+    this.leavers.push({ who, car, t: 0, still: 0, out: 0, side: 0, seat: { x: 0, y: 0, z: 0 } });
+  }
+
+  private leave(l: Leaver, dt: number): boolean {
+    const { who, car } = l;
+    l.t += dt;
+    l.still = Math.abs(car.speed) < 0.3 ? l.still + dt : 0;
+    const to = { x: car.x, y: car.y, z: car.z, yaw: car.yaw };
+    if (!l.out && (l.t < 1 || l.still < 0.7) && l.t < 12 && !car.driver) {
+      car.frame(_m);
+      this.sit(who, car.kind ?? 'hatch-', _m);
+      l.seat = { x: who.x, y: who.y, z: who.z };
+      this.shownNow.push(who);
+      return true;
+    }
+    if (!l.out) {
+      // Out on their own side, or where there is room.
+      const room = (side: number) => {
+        const p = this.beside(car, to, side > 0 ? 0.6 : -car.spec.width - 0.6, 0.9);
+        return !this.d.world.touching(p.x, p.z, car.y + 0.5, car.y + 1.5, 0.25, `car-${car.id}`);
+      };
+      l.side = room(1) || !room(-1) ? 1 : -1;
+      if (l.side > 0) car.openDoor(true, 1.6);
+      who.yaw = to.yaw + Math.PI;
+    }
+    l.out += dt;
+    const q = clamp(l.out / 1.1, 0, 1);
+    const p = this.beside(car, to, l.side > 0 ? 0.6 : -car.spec.width - 0.6, 0.9);
+    const go = ease((q - 0.2) / 0.8);
+    who.x = lerp(l.seat.x, p.x, go);
+    who.z = lerp(l.seat.z, p.z, go);
+    who.y = lerp(l.seat.y, this.d.ground(who.x, who.z, car.y + 0.6), ease((q - 0.2) / 0.5));
+    who.yaw = turnTo(to.yaw, to.yaw + (l.side * Math.PI) / 2, ease(q / 0.6)) + Math.PI;
+    who.quat.setFromEuler(_e.set(0.35 * Math.sin(Math.PI * q), who.yaw, 0));
+    who.clip = q < 0.3 ? 'Sit' : 'Walk';
+    who.time += dt * 1.2;
+    who.scale = lerp(SIT_SCALE, 1, q);
+    this.shownNow.push(who);
+    if (q < 1) return true;
+    this.runOff(who, to.yaw + l.side * Math.PI * 0.42);
+    return false;
+  }
+
   /** The way from `at` to the driver's door: straight, or round the nearer end of the car. */
   private way(car: Car, to: Scene['to'], at: Spot): Spot[] {
     const fx = -Math.sin(to.yaw);
@@ -200,6 +257,7 @@ export class CarJacks {
       if (s.car.driver !== s.by && s.t > 0.5) this.end(s.car.id); // they got out again, or never got it
       else this.play(s, dt, eye);
     }
+    this.leavers = this.leavers.filter((l) => this.leave(l, dt));
     for (const r of this.runners) this.run(r, dt);
     this.runners = this.runners.filter((r) => {
       if (r.t < RUN) return true;

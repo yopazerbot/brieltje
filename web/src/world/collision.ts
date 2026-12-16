@@ -756,10 +756,10 @@ export class World {
   /**
    * Whether a rectangle on the plan (the car: its middle, heading, half length and half
    * width) is clear of every block between y0 and y1. The moving part `skip` (the car
-   * itself) doesn't count. A fixed block that `give` lets in (a hedge, world/carDamage.ts) doesn't stop it either: it
+   * itself; or every one it says yes to) doesn't count. A fixed block that `give` lets in (a hedge, world/carDamage.ts) doesn't stop it either: it
    * goes into `met`.
    */
-  boxFree(cx: number, cz: number, yaw: number, halfL: number, halfW: number, y0: number, y1: number, skip?: string, give?: (b: Brush) => boolean, met?: Brush[]): boolean {
+  boxFree(cx: number, cz: number, yaw: number, halfL: number, halfW: number, y0: number, y1: number, skip?: string | ((key: string) => boolean), give?: (b: Brush) => boolean, met?: Brush[]): boolean {
     const fx = -Math.sin(yaw);
     const fz = -Math.cos(yaw);
     const box = [[1, 1], [1, -1], [-1, -1], [-1, 1]].map(([a, b]): [number, number] => [cx + fx * halfL * a - fz * halfW * b, cz + fz * halfL * a + fx * halfW * b]);
@@ -789,7 +789,8 @@ export class World {
       if (!give?.(brushOf(s))) return false;
       met?.push(brushOf(s));
     }
-    for (const [key, s] of this.moving) if (key !== skip && hits(s)) return false;
+    const out = typeof skip === 'function' ? skip : (key: string) => key === skip;
+    for (const [key, s] of this.moving) if (!out(key) && hits(s)) return false;
     return true;
   }
 

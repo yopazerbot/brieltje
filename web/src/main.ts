@@ -84,9 +84,11 @@ import type { Body } from './net/swat';
 import { setTeamGlow } from './net/swat';
 import { Parachutes } from './world/parachutes';
 import { DropView } from './world/dropView';
+import { CarCrashes } from './world/carCrashes';
 import { CarJacks } from './world/carJack';
 import { CarPeople } from './world/carPeople';
 import { isStreet, StreetRide } from './streetRide';
+import { warmStreet } from './world/streetCar';
 import { STREET_KINDS } from '../shared/streetCars.mjs';
 import type { StreetNear } from './world/traffic';
 import { HeliPeople } from './world/heliPeople';
@@ -1132,7 +1134,7 @@ const mover = (key: string, vehicle: boolean, bump?: (s: number) => void): Mover
 looseProps.movers = () => {
   moverList.length = 0;
   for (const c of cars) {
-    if (!c.ready || !((driving && c === car) || !!c.driver)) continue;
+    if (!c.ready || !((driving && c === car) || !!c.driver || (!!c.loose && Math.abs(c.loose.speed) > 0.5))) continue;
     const m = moverOf.get(c.id) ?? mover(c.id, true, (s) => c.bump(s));
     m.x = c.x;
     m.z = c.z;
@@ -1190,7 +1192,14 @@ carPeople.boarding = (name) => jacks.boarding(name);
 const streetRide = new StreetRide({
   traffic: () => roadLife.traffic, cars: () => cars, mine: () => (driving || riding ? car : null), add: (st) => addPlaced(st), remove: (c) => removePlaced(c),
   send: (m) => net.send(m as Parameters<typeof net.send>[0]), jack: (m, c) => jacks.start(m, c, true, { x: player.x, z: player.z, yaw: player.yaw }),
+  hit: (c) => jacks.hit(c),
 });
+// Cars that run into each other push each other (world/carCrashes.ts); in a match, the Zombies or a room they are walls as before.
+const carCrashes = (Car.rams = new CarCrashes({
+  world, traffic: () => roadLife.traffic, cars: () => cars, mine: () => (driving ? car : null), open: () => !games.zombies && !games.flagOn && !rooms.current,
+  add: (st) => addPlaced(st), remove: (c) => removePlaced(c), room: () => streetRide.room(), together: () => net.connected, send: (m) => net.send(m),
+  people: () => [...avatars.obstacles(), ...(driving || riding ? [] : [{ x: player.x, z: player.z, r: 0.35 }])], trees: trunks,
+}));
 const travelPanel = new TravelPanel();
 const bigMap = new BigMap(document.getElementById('map-mount')!, house.prisms, house.surroundings, house.rooms, house.dips ?? []);
 // The inside of a home arrives with its right (a code, the admin, or a session the server says has it): world/insides.ts.
@@ -1299,6 +1308,7 @@ function addPlaced(st: CarState): Car | null {
   if (st.flag) fieldCars.add(st.id);
   if (!spec || (!st.flag && !isStreet(st) && placedCars().filter((c) => !fieldCars.has(c.id)).length >= PLACED_MAX)) return null;
   const c = new Car(world, trunks, st.id, spec, st.kind);
+  c.wear?.damage.unpack(st.dm, true); // dented before you came
   cars.push(c);
   scene.add(c.group);
   return c;
@@ -1310,8 +1320,9 @@ function addPlaced(st: CarState): Car | null {
  */
 function setPlaced(list: CarState[]): void {
   const want = new Map(list.filter((st) => typeof st.id === 'string' && st.kind).map((st) => [st.id, st]));
-  for (const c of cars.filter((o) => o.kind)) if (want.get(c.id)?.kind !== c.kind) removePlaced(c);
+  for (const c of cars.filter((o) => o.kind)) if (want.get(c.id)?.kind !== c.kind && !carCrashes.keeps(c.id)) removePlaced(c);
   for (const st of want.values()) {
+    carCrashes.sure(st.id);
     const c = carById(st.id) ?? addPlaced(st);
     if (!c) continue;
     if (st.id === streetRide.asked && wantCar) car = c; // the village's car you asked for
@@ -1319,7 +1330,10 @@ function setPlaced(list: CarState[]): void {
     c.passenger = st.passenger ?? null;
     c.park = { x: st.x, y: st.y, z: st.z, yaw: st.yaw };
     const turned = Math.abs(Math.atan2(Math.sin(c.yaw - st.yaw), Math.cos(c.yaw - st.yaw))) > 0.002;
-    const moved = Math.hypot(c.x - st.x, c.z - st.z) > 0.02 || Math.abs(c.y - st.y) > 0.02;
+    const off = Math.hypot(c.x - st.x, c.z - st.z);
+    const moved = off > 0.02 || Math.abs(c.y - st.y) > 0.02;
+    // Together, one a little off is sliding after a knock (world/carCrashes.ts): its ticks take it there, dents and all.
+    if (net.connected && off < 4) continue;
     if (!st.driver && !(driving && c === car) && (moved || turned)) c.place(st.x, st.y, st.z, st.yaw);
   }
 }
@@ -2751,6 +2765,7 @@ function startDriving(): void {
   driving = true;
   wantCar = false;
   streetRide.asked = null;
+  warmStreet(); // the village's cars you may run into (world/carCrashes.ts) are put together before you do
   car.enter();
   if (!jacks.mine(car)) car.openDoor(true, 0.5);
 }
@@ -3259,6 +3274,7 @@ net.onMessage = (m: ServerMsg) => {
           driving = riding = false; // out of the car even if getting out failed
         }],
         ['cars', () => {
+          carCrashes.reset();
           setPlaced((w.cars ?? []).filter((s) => s.kind)); // the Teslas spawned together, instead of those spawned alone
           for (const s of w.cars ?? []) carById(s.id)?.setPose(s, true);
         }],
@@ -3403,6 +3419,18 @@ net.onMessage = (m: ServerMsg) => {
     case 'whistle': // someone near whistled for a horse (server/horseRide.mjs)
       horseCall.hear(m.x, m.y, m.z);
       break;
+    case 'ram': // the server didn't take this page's word for a crash (server/carPush.mjs)
+      if (m.no) carCrashes.refused(m.id);
+      break;
+    case 'shove': { // another player ran into your car
+      const hit = driving && !jacks.mine(car) ? carCrashes.shoved(m) : 0;
+      if (hit > 2.5) {
+        car.bump(hit);
+        rumble(Math.min(1, hit / 10), 0.6, 140);
+        shake = Math.max(shake, Math.min(0.5, hit / 20));
+      }
+      break;
+    }
     case 'smash': // a hedge or fence a car broke, or (`no`) this page's own report refused (world/breakage.ts)
       if (m.no) breakage.refused(m.id, m.s);
       else breakage.heard(m.id, m.s, m.w, m.a);
@@ -4715,6 +4743,7 @@ renderer.setAnimationLoop((now: number) => {
     ...cars.filter((c) => (driving && c === car) || !!c.driver),
     ...cars.filter((c) => isStreet(c) && !c.driver && c !== car).map((c) => ({ x: c.x, z: c.z, yaw: c.yaw, spec: c.spec, empty: true })),
   ]);
+  carCrashes.update(dt); // the cars that slide after a knock
   jacks.update(dt, camera.position); // a car being taken, and the village's drivers at their wheels (world/carJack.ts)
   for (const c of cars) c.update(dt, driving && c === car, camera.position);
   jacks.shoot(dt, camera);
@@ -5637,7 +5666,7 @@ if (import.meta.env.DEV) {
       car,
       cars,
       carPeople,
-      jacks,
+      jacks, carCrashes,
       streetRide,
       /** What cars break (world/breakage.ts): breakage.nearest('hedge', x, z), breakage.count. */
       breakage,

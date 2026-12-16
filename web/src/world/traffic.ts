@@ -5,7 +5,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { sound } from '../sound';
 import { horizonReflection } from './car';
 import { boxSpots, carLights, pointsOf, spotsFrom, type LampSpots } from './carLights';
-import { makeRoute, pointAt, poseAt, streetOf, scheduled, speedAt, STREET, streetId, streetKind, STREET_ORDER, STREET_PAINTS, type Route } from '../../shared/streetCars.mjs';
+import { makeRoute, onRoute, pointAt, poseAt, streetOf, scheduled, speedAt, STREET, streetId, streetKind, STREET_ORDER, STREET_PAINTS, type Route } from '../../shared/streetCars.mjs';
 import type { World } from './collision';
 import { finished, streetSource, type StreetParts } from './streetCar';
 import { CAST_LAYER } from './tiles';
@@ -481,6 +481,24 @@ export class Traffic {
       if (d < STREET.jackReach && (!best || d < best.d)) best = { id: streetId('traffic', n), kind: c.kind, d, x: c.x, y: c.y, z: c.z, yaw: c.yaw, move: { v: c.v, leg: c.leg, s: c.s } };
     }
     return best;
+  }
+
+  /** The village's cars with their middle within `r` m along x and z, parked and driving (world/carCrashes.ts). */
+  around(x: number, z: number, r: number): StreetNear[] {
+    const list: StreetNear[] = [];
+    const by = (o: { x: number; z: number }) => Math.abs(o.x - x) < r && Math.abs(o.z - z) < r;
+    for (const [n, p] of this.parked.entries()) {
+      if (!p.out && by(p)) list.push({ id: streetId('parked', n), kind: streetKind(KINDS[p.kind], p.paint), d: 0, x: p.x, y: p.y, z: p.z, yaw: p.yaw, move: null });
+    }
+    for (const [n, c] of this.movers.entries()) {
+      if (!c.hidden && !c.out && by(c)) list.push({ id: streetId('traffic', n), kind: c.kind, d: 0, x: c.x, y: c.y, z: c.z, yaw: c.yaw, move: { v: c.v, leg: c.leg, s: c.s } });
+    }
+    return list;
+  }
+
+  /** Whether (x, z) lies where the traffic drives: a car left there goes back sooner (shared goesBack). */
+  inLane(x: number, z: number): boolean {
+    return onRoute(new Set(this.movers.map((c) => c.route)), x, z);
   }
 
   /** Car `n` of the traffic as it drives here now, for the people in it and for stopping it; null while it isn't on the road. */

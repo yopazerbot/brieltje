@@ -24,7 +24,7 @@ type Surface = 'metal' | 'masonry' | 'wood' | 'hedge';
 function surfaceOf(what: string): Surface {
   if (what === 'tree' || what === 'sapling' || /wood|oak|walnut|cladding|timber|plank/.test(what)) return 'wood';
   if (/hedge|leaves|shrub|bush/.test(what)) return 'hedge';
-  if (/^car-|^bike|steel|rail|alu|fence|metal|lamp|gate|glass/.test(what)) return 'metal'; // the village's poles are concrete: dust
+  if (/^car|^traffic-|^bike|steel|rail|alu|fence|metal|lamp|gate|glass/.test(what)) return 'metal'; // the village's poles are concrete: dust
   return 'masonry';
 }
 

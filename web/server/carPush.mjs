@@ -41,7 +41,7 @@ const turned = (a, b) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
 export class CarPush {
   /**
    * `game`: the Game. `env`: `solids`, `map` (the edge), `carSpec(car)`, `mono()`, `ground(x, z)`, `inside` (the indoor
-   * floors as blocks) and `dips` (ponds and ditches), as server/bikeHits.mjs has them.
+   * floors as blocks) and `dips` (ponds and ditches), as server/bikeHits.mjs has them, and the `trees`.
    */
   constructor(game, env) {
     this.game = game;
@@ -253,6 +253,7 @@ export class CarPush {
       if (st && p.alive && by(st, 14) && Math.abs(st.y - car.y) < 2.5 && !g.carOf(n)) soft.push({ x: st.x, z: st.z, yaw: 0, halfL: 0.35, halfW: 0.35 });
     }
     for (const k of Object.values(g.bikes ?? {})) if (by(k, 14) && Math.abs(k.y - car.y) < 2) soft.push({ x: k.x, z: k.z, yaw: k.yaw ?? 0, halfL: 0.9, halfW: 0.3 });
+    for (const t of this.env.trees ?? []) if (by(t, 14)) soft.push({ x: t.x, z: t.z, yaw: 0, halfL: 0.3, halfW: 0.3 });
     const dips = (g.bikeHits.dips ?? []).filter((d) => b.x > d.x0 - 14 && b.x < d.x1 + 14 && b.z > d.z0 - 14 && b.z < d.z1 + 14);
     const portals = PORTALS.filter((q) => by(q, 25) || Math.hypot(q.out[0] - b.x, q.out[1] - b.z) < 25 || Math.hypot(q.car[0] - b.x, q.car[1] - b.z) < 25);
     return { cars, soft, dips, portals };

@@ -16,9 +16,10 @@ import { crackSound, CarWear } from './carDamage';
 import { G, MASS, surfaceGrip, tyreForces, YAW_INERTIA } from './carGrip';
 import { CarLamps } from './carLights';
 import { CarSound } from './carSound';
-import type { Point, World } from './collision';
+import type { Brush, Point, World } from './collision';
 import { mood } from './mood';
 import { skidMarks } from './skidMarks';
+import type { Body } from '../../shared/carCrash.mjs';
 
 /**
  * The cars you can drive (shared/car.json): the black Tesla Model Y on our driveway, the blue
@@ -121,6 +122,18 @@ export interface Obstacle {
   piece?: number;
 }
 
+/**
+ * Cars that run into each other (world/carCrashes.ts): with it the other cars are no walls to the one you drive but push
+ * and are pushed. `begin` a frame at the wheel gives the car's body to fill in (null: cars are walls now, as in a match);
+ * `meet` after each small step changes its speeds and place by what it touched.
+ */
+export interface Rams {
+  soft(key: string): boolean;
+  gives(b: Brush): boolean;
+  begin(car: Car, vx: number, vz: number, dt: number): Body | null;
+  meet(car: Car, dt: number, can: (x: number, z: number) => boolean): CrashHit | null;
+}
+
 /** A car in a pond or a ditch this frame (world/crash.ts water): where, the water's surface, its way and speed (m/s). */
 export interface CarWater {
   x: number;
@@ -169,6 +182,7 @@ const CAM_SWING = 2.5;    // rad/s: the fastest the camera swings round the car 
 const CAM_ROOM = 3.6;
 const CLEAR = 0.3;      // m: lower things (kerbs, paving, a step) don't stop the car
 const SPIN_STEP = 0.3;  // rad: the most a wheel turns per frame on screen (faster, the spokes seem to stand or run back)
+const SPIN_MOST = 3;    // rad/s a knock turns it at most
 const DRAW = 250;       // m from the eye: further off a car isn't drawn (about 30 draw calls each; the village's parked cars go at 200 m)
 const ROLL_H = 0.45;    // m: the height the body pitches and rolls about, between the axles and the sills
 const TILT = 0.2;       // rad: the most the ground under the wheels tilts the car
@@ -459,6 +473,8 @@ export class Car {
   static onCrash: (hit: CrashHit) => void = () => {};
   /** The leaves, water and steam a car throws (world/crash.ts carFx): main.ts sets it. */
   static fx: CarFx | null = null;
+  /** Cars push each other (world/carCrashes.ts): main.ts sets it. */
+  static rams: Rams | null = null;
   /** Its dents, scratches and mud, and how hedges and water hold it (world/carDamage.ts); none on the spawn truck. */
   readonly wear: CarWear | null = null;
   /** Its own glass's and trim's materials, which show its cracks, scrapes and mud (with wear) */
@@ -559,6 +575,10 @@ export class Car {
   private doorShut = 0; // s until it goes shut again by itself
   /** Moved by a scene (world/carJack.ts) instead of its driver or the server: where it is now */
   stage: { x: number; y: number; z: number; yaw: number; speed: number } | null = null;
+  /** Sliding on by itself after a knock (world/carCrashes.ts): where it is now, ahead of the server's word */
+  loose: { x: number; y: number; z: number; yaw: number; speed: number } | null = null;
+  /** The car you drive as a body other cars push against, this frame (world/carCrashes.ts) */
+  private ram: Body | null = null;
   private spin = 0;
   // Someone else drives it (or it stands where it was left): its states from the server, drawn a little behind.
   private track = new Track<null>([false, false, false, true, false], 10); // x, y, z, yaw, steer
@@ -806,6 +826,38 @@ export class Car {
     this.track.push(t, [s.x, s.y, s.z, s.yaw, s.s], null, false, !s.driver);
   }
 
+  /** Where the server has it now: x, y, z, yaw; null when it hasn't told yet (world/carCrashes.ts). */
+  serverPose(): readonly number[] | null {
+    return this.track.at(netClock.time, this.pose) ? this.pose : null;
+  }
+
+  /** Something struck it at (x, z) at `speed` m/s: dented there (parked, the server's look follows), and it rocks on its springs. */
+  struck(x: number, z: number, speed: number): void {
+    const [fx, fz] = this.forward;
+    const dx = x - this.x;
+    const dz = z - this.z;
+    this.wear?.damage.hit(-dx * fz + dz * fx, -(dx * fx + dz * fz), speed);
+    const k = Math.min(1, speed / 10);
+    if (speed > 1) this.motion.kick(0, 0.5 * k * (Math.random() - 0.5), 0.2 * k);
+  }
+
+  /** A crash it is in, shown and heard. */
+  clash(hit: CrashHit): void {
+    Car.onCrash(hit);
+    this.noise.thump(this.x, this.y, this.z, Math.min(10, hit.speed));
+  }
+
+  /** Another player's car ran into the one you drive (world/carCrashes.ts shoved): (dx, dz) m/s and dw rad/s more. */
+  shove(dx: number, dz: number, dw: number, hit: CrashHit): void {
+    this.vx += dx;
+    this.vz += dz;
+    this.spinKick = Math.max(-SPIN_MOST, Math.min(SPIN_MOST, this.spinKick + dw));
+    const [fx, fz] = this.forward;
+    this.speed = this.vx * fx + this.vz * fz;
+    this.struck(hit.x, hit.z, hit.speed);
+    if (hit.speed > 2.5) Car.onCrash(hit);
+  }
+
   /** One frame at the wheel; `others` are the players around. Returns how hard it hit something (m/s), 0 if it didn't. */
   drive(dt: number, input: DriveInput, others: Obstacle[]): number {
     const reach = 8 + this.spec.maxSpeed * dt;
@@ -828,6 +880,7 @@ export class Car {
     let impact = 0;
     this.atEdge = false;
     this.hit = null;
+    this.ram = Car.rams?.begin(this, this.vx, this.vz, dt) ?? null; // the cars near it, which it pushes
     const wear = this.wear;
     wear?.water(this.wheelSpots(), this.groundUnder, dt); // a pond or a ditch holds it back and may drown its motor (step)
     for (let i = 0; i < steps; i++) impact = Math.max(impact, this.step(dt / steps, input, near));
@@ -925,7 +978,9 @@ export class Car {
     // A hedge lets it in (world/carDamage.ts): a thin one all the way, a thick one only so far.
     const wear = this.wear;
     if (wear) wear.sawThick = false;
-    if (!this.world.boxFree(x, z, yaw, this.halfL, this.halfW, this.y + CLEAR, this.y + this.spec.height, this.key, wear?.give)) return false;
+    const rams = this.ram ? Car.rams : null; // other cars give: they are met after the step (meet)
+    const give = rams ? (b: Brush) => rams.gives(b) || !!wear?.give(b) : wear?.give;
+    if (!this.world.boxFree(x, z, yaw, this.halfL, this.halfW, this.y + CLEAR, this.y + this.spec.height, rams ? rams.soft : this.key, give)) return false;
     if (wear?.held(this.world, x, z, yaw, this.halfL, this.halfW, this.y + CLEAR, this.y + this.spec.height, this.key)) return false;
     const fx = -Math.sin(yaw);
     const fz = -Math.cos(yaw);
@@ -1106,6 +1161,22 @@ export class Car {
       if (left !== right) this.spinKick += (right ? -1 : 1) * Math.sign(un || 1) * Math.min(1.1, impact * 0.07);
     }
     if (impact > 1) this.turn *= 0.3; // what it hit holds it: its own spin mostly stops (the knock above turns it)
+    const ram = this.ram;
+    if (ram) {
+      // The other cars: it loses the speed it gives them, and turns by where they touched (world/carCrashes.ts).
+      const w = this.spinKick - this.turn;
+      Object.assign(ram, { x: this.x, z: this.z, yaw: this.yaw, vx, vz, w });
+      const met = Car.rams!.meet(this, dt, (x, z) => fenced(x, z, this.yaw) && (stuck || this.free(x, z, this.yaw, others)));
+      this.x = ram.x;
+      this.z = ram.z;
+      vx = ram.vx;
+      vz = ram.vz;
+      this.spinKick = Math.max(-SPIN_MOST, Math.min(SPIN_MOST, this.spinKick + ram.w - w));
+      if (met) {
+        impact = Math.max(impact, met.speed);
+        if (met.speed > (this.hit?.speed ?? 0)) this.hit = met;
+      }
+    }
     wear?.brushAt(this.world, this.x, this.z, this.yaw, this.halfL, this.halfW, this.y + CLEAR, this.y + this.spec.height, this.key); // in a hedge now?
     // Through a hedge or a fence at speed: it breaks, and takes much of the car's speed (world/carDamage.ts plough).
     const through = wear?.plough(this.x, this.z, this.yaw, Math.hypot(vx, vz), others) ?? 1;
@@ -1249,7 +1320,11 @@ export class Car {
       if (go && this.doorAt === 0) this.noise.thump(this.x, this.y, this.z, 1.6); // it falls shut
       this.door.rotation.y = -DOOR_OPEN * this.doorAt * this.doorAt * (3 - 2 * this.doorAt);
     }
-    if (this.stage) {
+    if (this.loose && !local && !this.stage) {
+      // Pushed by you a moment ago: as this page works it out; the server's states are kept for the end (serverPose).
+      this.braking = false;
+      Object.assign(this, this.loose, { steer: 0 });
+    } else if (this.stage) {
       const { x, y, z, yaw, speed } = this.stage;
       this.braking = speed < this.speed;
       Object.assign(this, { x, y, z, yaw, speed, steer: 0 });

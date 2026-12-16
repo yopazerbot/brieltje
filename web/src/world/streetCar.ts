@@ -299,6 +299,18 @@ export function streetSource(fn: (kind: StreetModel) => Promise<StreetParts>): v
   source = fn;
   ready();
 }
+let warm = false;
+/** The three models put together ahead (cutting a door out takes a moment), one at a time while the page has nothing to do. */
+export function warmStreet(): void {
+  if (warm) return;
+  warm = true;
+  const idle = (fn: () => void) => ('requestIdleCallback' in window ? window.requestIdleCallback(fn, { timeout: 4000 }) : setTimeout(fn, 400));
+  const next = (kinds: StreetModel[]) => {
+    const [kind, ...rest] = kinds;
+    if (kind) idle(() => void source(kind).then((p) => cutDoor(kind, p)).finally(() => next(rest)));
+  };
+  void loaded.then(() => next(['hatch', 'estate', 'van']));
+}
 /** The model of `proc:street-…` (shared/streetCars.mjs streetSpec), a fresh car each call. */
 export async function streetModel(url: string): Promise<THREE.Group> {
   await loaded;

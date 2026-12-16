@@ -276,6 +276,10 @@ export type ServerMsg =
   | { t: 'whistle'; x: number; y: number; z: number }
   /** A car broke piece `id` (shared/smash.mjs) at `s` m along it, `w` m wide, heading `a`; or (`no`) this page's own report refused */
   | { t: 'smash'; id: number; s: number; w: number; a: number; by?: string; no?: boolean }
+  /** The server didn't take this page's word for running into car `id` (server/carPush.mjs) */
+  | { t: 'ram'; id: string; no?: boolean }
+  /** Car `by` ran into yours at (x, z) at `v` m/s: (dx, dz) m/s and `dw` rad/s more for yours (world/carCrashes.ts) */
+  | { t: 'shove'; by: string; x: number; z: number; dx: number; dz: number; dw: number; v: number }
   /** Broken pieces mended: these ([piece, s]) or all */
   | { t: 'mend'; all?: boolean; list?: [number, number][] }
   | { t: 'flag'; ev: 'taken' | 'dropped' | 'returned' | 'captured' | 'safe'; team: 'blue' | 'red'; name: string; why?: 'zone' | 'home' }
