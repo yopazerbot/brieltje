@@ -314,7 +314,10 @@ export class CarDamage {
 
   /** Cracks in this car's glass (its own copies of the windscreen's and the dark glass's materials). */
   glass(m: THREE.MeshStandardMaterial): void {
-    m.onBeforeCompile = (shader) => {
+    const before = m.onBeforeCompile;
+    const key = m.customProgramCacheKey();
+    m.onBeforeCompile = (shader, renderer) => {
+      before.call(m, shader, renderer);
       Object.assign(shader.uniforms, { uDmgZone: this.uZone, uDmgSize: this.uSize, uCrack: this.uCrack, uCrackMap: { value: crackTexture() }, uFront: this.uFront, uSide: this.uSide, uRear: this.uRear });
       shader.vertexShader = shader.vertexShader.replace('#include <common>', VERTEX_COMMON).replace('#include <begin_vertex>', VERTEX_POS);
       shader.fragmentShader = shader.fragmentShader
@@ -341,13 +344,16 @@ export class CarDamage {
         .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
         roughnessFactor = mix( roughnessFactor, 0.5, dmgCrack );`);
     };
-    m.customProgramCacheKey = () => 'car-glass-dmg';
+    m.customProgramCacheKey = () => `${key}-glass-dmg`;
   }
 
   /** A lamp's glow out on the side it broke: `tail` the tail lights' material, else the light bar's (the headlights). */
   lamp(m: THREE.MeshStandardMaterial, tail: boolean): void {
     const out = tail ? this.uTailOut : this.uHeadOut;
-    m.onBeforeCompile = (shader) => {
+    const before = m.onBeforeCompile;
+    const key = m.customProgramCacheKey();
+    m.onBeforeCompile = (shader, renderer) => {
+      before.call(m, shader, renderer); // an everyday car's lamps have their finish per corner (world/streetCar.ts finished)
       shader.uniforms.uLampOut = out;
       shader.vertexShader = shader.vertexShader.replace('#include <common>', VERTEX_COMMON).replace('#include <begin_vertex>', VERTEX_POS);
       shader.fragmentShader = shader.fragmentShader
@@ -357,7 +363,7 @@ export class CarDamage {
         totalEmissiveRadiance *= lampOn;
         diffuseColor.rgb *= 0.4 + 0.6 * lampOn;`);
     };
-    m.customProgramCacheKey = () => 'car-lamp-dmg';
+    m.customProgramCacheKey = () => `${key}-lamp-dmg`;
   }
 
   // --- the model -----------------------------------------------------------------------------------------------------
@@ -376,10 +382,13 @@ export class CarDamage {
       const part = o.userData.part as string | undefined;
       if (part === 'Interior' || part === 'Screen') return;
       this.parts.push({ obj: o, src: o.geometry, own: null });
-      if ((part === 'Glass' || part === 'GlassDark') && o.geometry.attributes.normal) {
+      // An everyday car's glass has its lamps' lenses in it too: only what is above its waist is a window.
+      const from = part === 'StreetGlass' ? 0.9 : -Infinity;
+      if ((part === 'Glass' || part === 'GlassDark' || part === 'StreetGlass') && o.geometry.attributes.normal) {
         const p = o.geometry.attributes.position;
         const n = o.geometry.attributes.normal;
         for (let i = 0; i < p.count; i++) {
+          if (p.getY(i) < from) continue;
           glass.push(new THREE.Vector3().fromBufferAttribute(p, i));
           glassN.push(new THREE.Vector3().fromBufferAttribute(n, i));
         }
@@ -700,14 +709,18 @@ export class CarDamage {
     const orig = src.attributes.normal.array as Float32Array;
     const n = own.attributes.normal as THREE.BufferAttribute;
     const out = n.array as Float32Array;
-    for (let i = 0; i < out.length; i += 3) {
-      const x = orig[i] + now[i] - made[i];
-      const y = orig[i + 1] + now[i + 1] - made[i + 1];
-      const z = orig[i + 2] + now[i + 2] - made[i + 2];
+    // An everyday car's are whole numbers to 127, four to a point (world/traffic.ts); a Tesla's are as they are.
+    const step = n.itemSize;
+    const one = n.normalized ? 127 : 1;
+    const put = n.normalized ? Math.round : (v: number) => v;
+    for (let i = 0, o = 0; o < out.length; i += 3, o += step) {
+      const x = orig[o] / one + now[i] - made[i];
+      const y = orig[o + 1] / one + now[i + 1] - made[i + 1];
+      const z = orig[o + 2] / one + now[i + 2] - made[i + 2];
       const len = Math.hypot(x, y, z) || 1;
-      out[i] = x / len;
-      out[i + 1] = y / len;
-      out[i + 2] = z / len;
+      out[o] = put((x / len) * one);
+      out[o + 1] = put((y / len) * one);
+      out[o + 2] = put((z / len) * one);
     }
     n.needsUpdate = true;
     tmp.deleteAttribute('normal');
@@ -834,7 +847,7 @@ interface Tree {
 const raining = () => (mood.current === 'rain' ? 1 - mood.blend : 0) + (mood.next === 'rain' && mood.next !== mood.current ? mood.blend : 0);
 
 /**
- * A Tesla's wear (world/car.ts): its damage (CarDamage), and how the world gives way to it.
+ * A car's wear (world/car.ts; the everyday cars' too): its damage (CarDamage), and how the world gives way to it.
  *
  * - A garden hedge or a light fence that breaks (world/breakage.ts) is a soft wall to a slow car (no bounce, a rustle);
  *   at its breaking speed the car ploughs through, leaves a gap its width for everyone and keeps only part of its
@@ -949,7 +962,7 @@ export class CarWear {
   private readonly notThick = (b: Brush): boolean => !(isHedge(b) && b.thick >= THICK);
 
   /** After a free test with `give`: whether a thick hedge holds the car at (x, z, yaw), its box THICK_IN shorter. */
-  held(world: World, x: number, z: number, yaw: number, halfL: number, halfW: number, y0: number, y1: number, skip: string): boolean {
+  held(world: World, x: number, z: number, yaw: number, halfL: number, halfW: number, y0: number, y1: number, skip: string | ((key: string) => boolean)): boolean {
     if (!this.sawThick) return false;
     this.sawThick = false;
     return !world.boxFree(x, z, yaw, halfL - THICK_IN, halfW - THICK_IN * 0.6, y0, y1, skip, this.notThick);

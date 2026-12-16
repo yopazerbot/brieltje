@@ -636,7 +636,7 @@ export class Car {
     horizonReflection(paint);
     horizonReflection(this.plainPaint);
     const own: Record<string, THREE.Material> = { Paint: paint, TailLight: this.taillight, LightBar: this.lamps.bar, GapLines: this.gapLine, BarLine: this.barLine };
-    if (!spec.model.startsWith('proc:')) {
+    if (street || !spec.model.startsWith('proc:')) {
       const wear = (this.wear = new CarWear(this.halfL, this.halfW));
       const d = wear.damage;
       d.paint(paint);
@@ -644,7 +644,7 @@ export class Car {
       d.lamp(this.lamps.bar, false);
       d.lamp(this.taillight, true);
       this.lamps.lit = d.lamps;
-      this.glass = ['Glass', 'GlassDark', 'Trim'].map((name) => {
+      this.glass = (street ? [] : ['Glass', 'GlassDark', 'Trim']).map((name) => {
         const m = (MATERIALS[name] as THREE.MeshStandardMaterial).clone();
         if (name === 'Trim') d.paint(m); // the black cladding over the arches and along the sills: scraped and muddy too
         else d.glass(m);
@@ -684,6 +684,7 @@ export class Car {
         this.axle = { at: at.map((p) => [p!.x, p!.z]), base: Math.abs(rl.z - fl.z), track: Math.abs(fr.x - fl.x), hub: at.map((p) => p!.y) };
         this.wear?.damage.axles(fl.z, rl.z);
       }
+      if (street) this.ownGlass(scene);
       this.wear?.damage.attach(scene); // the parts that dent: the body without its wheels and its far copy
       scene.position.y = -ROLL_H;
       this.body.add(scene);
@@ -693,6 +694,23 @@ export class Car {
       this.dress();
     }, () => {});
     this.update(0, true);
+  }
+
+  /** An everyday car's windows in a glass of its own, which can crack (the traffic's is shared: world/traffic.ts). */
+  private ownGlass(scene: THREE.Object3D): void {
+    let own: THREE.MeshStandardMaterial | null = null;
+    scene.traverse((o) => {
+      if (!(o instanceof THREE.Mesh) || o.userData.part !== 'StreetGlass') return;
+      if (!own) {
+        const shared = o.material as THREE.MeshStandardMaterial;
+        own = shared.clone();
+        own.onBeforeCompile = shared.onBeforeCompile; // a clone loses its look's shader
+        own.customProgramCacheKey = shared.customProgramCacheKey;
+        this.wear?.damage.glass(own);
+        this.glass.push(own);
+      }
+      o.material = own;
+    });
   }
 
   /** Its model is in: before that the traffic still draws it (world/traffic.ts setOut). */
@@ -981,7 +999,7 @@ export class Car {
     const rams = this.ram ? Car.rams : null; // other cars give: they are met after the step (meet)
     const give = rams ? (b: Brush) => rams.gives(b) || !!wear?.give(b) : wear?.give;
     if (!this.world.boxFree(x, z, yaw, this.halfL, this.halfW, this.y + CLEAR, this.y + this.spec.height, rams ? rams.soft : this.key, give)) return false;
-    if (wear?.held(this.world, x, z, yaw, this.halfL, this.halfW, this.y + CLEAR, this.y + this.spec.height, this.key)) return false;
+    if (wear?.held(this.world, x, z, yaw, this.halfL, this.halfW, this.y + CLEAR, this.y + this.spec.height, rams ? rams.soft : this.key)) return false;
     const fx = -Math.sin(yaw);
     const fz = -Math.cos(yaw);
     return !others.some((o) => {
