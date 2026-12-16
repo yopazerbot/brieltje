@@ -618,9 +618,13 @@ file's opening comment; run it again after adding, moving or removing a module.
 - `tools/car_build.py`: The bench the everyday cars are made on (tools/traffic_cars.py): the materials, and Car, which takes a body (tools/car_shapes.py) at a level of detail and...
 - `tools/car_details.py`: What sits on and in the everyday cars (tools/traffic_cars.py): windows, seats, mirrors, plates, and the hatchback's and the estate's own lamps, grilles,...
 - `tools/car_field.py`: A car's body as one smooth shape given by a formula (a distance-like field, negative inside), for Blender 5.
-- `tools/car_parts.py`: Shared parts of the two Tesla models (tools/model_y.py and tools/model_3.py), for Blender 5.
+- `tools/car_parts.py`: Steps the Blender scripts for the cars and the helicopter share (tools/car_build.py, tools/tesla_cars.py, tools/traffic_cars.py, tools/helicopter.py), for...
 - `tools/car_shapes.py`: The bodies of the village's everyday cars as smooth shapes (tools/car_field.py), for tools/traffic_cars.py.
 - `tools/car_studio.py`: Cycles pictures of the everyday cars (tools/traffic_cars.py, with a preview folder): each on its wheels on a grey floor, under one of the game's own skies...
+- `tools/car_tesla.py`: What sits on and in the two Teslas (tools/tesla_cars.py), on the bodies of tools/car_tesla_shapes.py: the glass from the bonnet to the tailgate, lamps,...
+- `tools/car_tesla_door.py`: The Teslas' driver's door, cut out of the finished body (tools/tesla_cars.py): every triangle over the door's outline in the side view is split along it,...
+- `tools/car_tesla_shapes.py`: The bodies of the game's two Teslas, the Model Y (2025) and the Model 3 (2024), as smooth shapes (tools/car_field.py), for tools/tesla_cars.py.
+- `tools/car_tesla_wheel.py`: The two Teslas' wheels (tools/tesla_cars.py), axle along x, the face towards +x: a tyre with a rounded shoulder and grooves, an alloy face cut out of a...
 - `tools/car_van.py`: The panel van's own parts (tools/traffic_cars.py), as tools/car_details.py has the cars'.
 - `tools/car_wheel.py`: The everyday cars' wheel (tools/traffic_cars.py), radius 0.32 m, axle along x, its face towards +x.
 - `tools/cattle.py`: Build a low-poly cow and a sheep for the meadows round the house in Blender, to be drawn many times over (web/src/world/herds.ts).
@@ -770,9 +774,7 @@ file's opening comment; run it again after adding, moving or removing a module.
 - `tools/ktx2.py`: GPU-compressed copies (KTX2, Basis Universal) of every surface texture in web/public/textures/.
 - `tools/lasergun.py`: Build the laser rifle in Blender, with the gloved hands that hold it in first person.
 - `tools/market_stall.py`: Build the market stall of the Zombies game (web/src/world/stall.ts) in Blender, its textures baked.
-- `tools/model_3.py`: Build the Tesla Model 3 (Highland facelift, 2024+, Deep Blue Metallic) for the game in Blender, from its real sizes.
 - `tools/model_doors.mjs`: The doors and garage doors of our house models and street models, and their own drives and yards, for the front gardens' boundaries (web/src/world/plots.ts...
-- `tools/model_y.py`: Build the Tesla Model Y (2025 refresh, black) for the game in Blender, from its real sizes.
 - `tools/molenhoek.py`: Build the street Molenhoek round its portal in Blender: its houses and the rebuilt street.
 - `tools/molenhoek_end_survey.py`: Molenhoek past the junction where the map used to end, along the branch to its end at Oordegemkouter: the survey, and the plans tools/molenhoek.py builds...
 - `tools/molenhoek_survey.py`: The street Molenhoek round its portal: the survey, and the plan tools/molenhoek.py builds on.
@@ -802,6 +804,7 @@ file's opening comment; run it again after adding, moving or removing a module.
 - `tools/streets.py`: Street names for the big map (web/src/ui/bigmap.ts): where to write each street's name.
 - `tools/strongman.py`: Build the game's strongman in Blender: a friend of ours as an old-time circus strongman, in separate parts.
 - `tools/terrain.py`: The relief of the surroundings, from the laser scan's terrain (DHM Vlaanderen II, DTM 1 m).
+- `tools/tesla_cars.py`: Build the game's two Teslas in Blender: the Model Y (2025) and the Model 3 (2024).
 - `tools/test_building_ground.py`: Tests for building_ground, e.g. "level floor clears both entrances on a slope".
 - `tools/test_house_location.py`: Tests for house_location, e.g. "detailed house occupies the marked plot only".
 - `tools/test_map_extension.py`: Checks for joining the geographic strips.
