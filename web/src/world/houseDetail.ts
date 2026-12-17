@@ -489,7 +489,7 @@ export class HouseDetail {
     }
   }
 
-  /** Now and then a vent in the wall beside a window: a bathroom's or a kitchen's fan. */
+  /** Now and then a vent in the wall beside a window: an extractor fan's. */
   private vent(w: WindowSpot, covers: RectField, walls: WallField): void {
     const key = stable(w.off, w.s0, w.y0, 13);
     if (key > 0.14 || w.y1 - w.y0 > 1.6) return;
