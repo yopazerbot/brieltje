@@ -300,14 +300,15 @@ export function streetSource(fn: (kind: StreetModel) => Promise<StreetParts>): v
   ready();
 }
 let warm = false;
-/** The three models put together ahead (cutting a door out takes a moment), one at a time while the page has nothing to do. */
-export function warmStreet(): void {
+/** The three models put together ahead (cutting a door out takes a moment), one at a time while the page has nothing to do; then `after`, once. */
+export function warmStreet(after: () => void): void {
   if (warm) return;
   warm = true;
   const idle = (fn: () => void) => ('requestIdleCallback' in window ? window.requestIdleCallback(fn, { timeout: 4000 }) : setTimeout(fn, 400));
   const next = (kinds: StreetModel[]) => {
     const [kind, ...rest] = kinds;
-    if (kind) idle(() => void source(kind).then((p) => cutDoor(kind, p)).finally(() => next(rest)));
+    if (!kind) return after();
+    idle(() => void source(kind).then((p) => cutDoor(kind, p)).finally(() => next(rest)));
   };
   void loaded.then(() => next(['hatch', 'estate', 'van']));
 }

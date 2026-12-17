@@ -2761,11 +2761,21 @@ function takeStreet(n: StreetNear): void {
   car = c;
   startDriving();
 }
+/** One everyday car kept out of the scene, its shaders made in the background: at the first crash the game would stop for them. */
+function spareStreet(): void {
+  const kind = 'hatch-b3261e';
+  const spec = placedSpec(kind, { x: 0, y: -60, z: 0, yaw: 0 });
+  if (!spec) return;
+  const c = new Car(world, trunks, 'spare', spec, kind);
+  c.ready = false; // nothing to drive into
+  c.update(0, true);
+  setTimeout(() => void precompile(c.group), 500); // its model is in by then
+}
 function startDriving(): void {
   driving = true;
   wantCar = false;
   streetRide.asked = null;
-  warmStreet(); // the village's cars you may run into (world/carCrashes.ts) are put together before you do
+  warmStreet(spareStreet); // the village's cars you may run into (world/carCrashes.ts) are put together before you do
   car.enter();
   if (!jacks.mine(car)) car.openDoor(true, 0.5);
 }
