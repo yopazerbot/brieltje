@@ -47,7 +47,8 @@ function planter(colour: THREE.Color): THREE.BufferGeometry {
 
 /** The ball, 1 in radius: round, a little lumpy as clipping leaves it, dark below and in its hollows. */
 function ball(colour: THREE.Color): THREE.BufferGeometry {
-  const g = new THREE.SphereGeometry(1, 18, 12);
+  // A phone (no sprigs) takes a coarser ball: 80 triangles (the twenty-faced one before it had 20; the round one 432).
+  const g = cardsBuilt() ? new THREE.SphereGeometry(1, 18, 12) : new THREE.IcosahedronGeometry(1, 1);
   const p = g.getAttribute('position');
   const lump = (x: number, y: number, z: number) => Math.sin(x * 7 + y * 3) * Math.sin(y * 8 - z * 2) * Math.sin(z * 7 + x * 2 + 1);
   for (let i = 0; i < p.count; i++) {
