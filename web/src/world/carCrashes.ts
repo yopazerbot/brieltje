@@ -375,12 +375,18 @@ export class CarCrashes implements Rams {
     this.unsure.delete(id);
   }
 
-  /** The server didn't take your word for it: the car goes back to where the server has it. */
+  /**
+   * The server didn't take your word for it: the car stops and goes to where the server has it. One still sliding that
+   * the server hasn't had yet waits for its list (UNSURE): a later word may have been taken (dropped at once, it went back
+   * and came again a moment later, a jump).
+   */
   refused(id: unknown): void {
     if (typeof id !== 'string') return;
-    if (this.unsure.delete(id)) return this.drop(id);
     const l = this.loose.get(id);
-    if (!l) return;
+    if (!l) {
+      if (this.unsure.delete(id)) this.drop(id);
+      return;
+    }
     Object.assign(l.b, { vx: 0, vz: 0, w: 0 });
     l.since = 1;
   }
