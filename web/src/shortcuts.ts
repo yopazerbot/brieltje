@@ -208,6 +208,7 @@ function padOrKeyGroups(control: 'kbm' | 'pad', action: boolean): Group[] {
         // A football (world/football.ts): Use next to it; in Explore a click too, as for doors.
         [t('ctl.kick'), t('ctl.kickHow', { use: action ? k('use') : t('key.or', { a: k('click'), b: k('use') }), run: k('sprint') })],
         [t('ctl.race'), k('race')],
+        [t('ctl.report'), kbm ? 'F1' : t('ctl.reportHow')], // ui/report.ts
       ],
     },
   );
@@ -266,6 +267,7 @@ function touchGroups(action: boolean): Group[] {
         [t('ctl.menu'), k('menu')], [t('tctl.bigMap'), k('map')], [t('ctl.kick'), t('ctl.kickHow', { use: k('use'), run: k('sprint') })],
         [t('tctl.soundFull'), t('tctl.soundFullHow')], [t('tctl.best'), t('tctl.bestHow')],
         [t('ctl.race'), k('race')],
+        [t('ctl.report'), t('ctl.reportHow')],
       ],
     },
   );

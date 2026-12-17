@@ -406,7 +406,28 @@
         <p class="empty-state" id="fb-empty" hidden>No feedback yet. Players are asked after two minutes of play.</p>
       </div>
       <p class="muted small">A player alone gives the name they typed. It isn't checked. Addresses are removed after 90 days.</p>
+      <!-- Reports from the game (F1 or the menu: server/feedback.mjs, src/ui/report.ts): a note, a picture and the game's state. -->
+      <div class="panel flush" id="rp-panel">
+        <div class="panel-head"><h2>Reports from the game</h2><span class="muted small" id="rp-count"></span></div>
+        <div class="toolbar">
+          <input type="search" id="rp-search" placeholder="Search name, note, place" aria-label="Search reports" />
+          <select id="rp-filter" aria-label="Show">
+            <option value="new">Open</option>
+            <option value="done">Done</option>
+            <option value="">Everything</option>
+          </select>
+          <span class="toolbar-end"><button class="btn sm" type="button" id="rp-download" title="One JSON file with the pictures, for tools/dev/feedback-unpack.mjs">Download open</button></span>
+        </div>
+        <div class="tablewrap"><table class="log fb rp"><thead><tr><th><input type="checkbox" id="rp-all" aria-label="Select all shown" /></th><th>Time</th><th>Picture</th><th>Note</th><th>Game</th><th>Name</th><th>Status</th><th></th></tr></thead><tbody id="rp-rows"></tbody></table></div>
+        <p class="empty-state" id="rp-empty" hidden>No reports yet. Players send them with F1 or from the menu.</p>
+      </div>
+      <p class="muted small">Pictures and addresses are removed after 90 days. The download leaves addresses out.</p>
     </section>
+    <!-- A report's picture at full size (admin.js). -->
+    <dialog id="rp-view" class="rp-view" aria-label="Picture">
+      <form method="dialog"><button class="btn ghost sm" type="submit">Close</button></form>
+      <img id="rp-view-img" alt="" />
+    </dialog>
 
     <section data-panel="homes" id="panel-homes" aria-labelledby="page-title" hidden>
       <div class="panel flush">

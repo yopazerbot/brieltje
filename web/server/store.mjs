@@ -2,14 +2,14 @@
 // interest page's sign-ups (server/interest.mjs), the daily totals of how much the game is played
 // (server/stats.mjs; kept without a time limit, with each day's sketches of different players, which hold no
 // name) with the day's visitor codes (kept for that Belgian day only), players'
-// feedback (server/feedback.mjs) and the game night's sign-ups (server/gamenight.mjs).
+// feedback and reports from the game (server/feedback.mjs) and the game night's sign-ups (server/gamenight.mjs).
 // Railway: Postgres via DATABASE_URL. Local development without it: a JSON
 // file in web/.data/ (not in git).
 // Sessions are stored by a hash of their token, never the token itself.
 
 const STAT_KEYS = ['kills', 'deaths', 'headshots', 'wins'];
 
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { bucketStart } from './statsRange.mjs';
 
@@ -45,7 +45,7 @@ async function replace(from, to) {
 export class FileStore {
   constructor(file) {
     this.file = file;
-    this.data = { audit: [], sessions: [], stats: {}, meta: {}, furniture: [], cars: [], interest: [], interestId: 0, daily: {}, sketches: {}, feedback: [], feedbackId: 0, gamenight: [], gamenightId: 0, visits: null, accounts: [], zombieBest: [], homeGrants: [], raceBest: [], gnomeFound: [], gameWins: [], passkeys: [] };
+    this.data = { audit: [], sessions: [], stats: {}, meta: {}, furniture: [], cars: [], interest: [], interestId: 0, daily: {}, sketches: {}, feedback: [], feedbackId: 0, reports: [], reportId: 0, gamenight: [], gamenightId: 0, visits: null, accounts: [], zombieBest: [], homeGrants: [], raceBest: [], gnomeFound: [], gameWins: [], passkeys: [] };
   }
   async init() {
     await mkdir(resolve(this.file, '..'), { recursive: true });
@@ -571,6 +571,69 @@ export class FileStore {
     for (const r of this.data.feedback) if (r.at < old && r.ip) delete r.ip, n++;
     if (n) await this.save();
   }
+  // ---- Reports from the game (server/feedback.mjs): the notes in the JSON file, each picture in a file of its own
+  // under .data/report-pictures/, named by the report's number only (never by anything a page sent).
+  picFile(id) {
+    return resolve(this.file, '..', 'report-pictures', `${Math.trunc(Number(id))}.jpg`);
+  }
+  async addReport(entry) {
+    const id = ++this.data.reportId;
+    this.data.reports.push({ id, at: Date.now(), ...entry });
+    this.data.reports = this.data.reports.slice(-5000);
+    await this.save();
+    return id;
+  }
+  async addReportPicture(id, jpeg) {
+    await mkdir(resolve(this.file, '..', 'report-pictures'), { recursive: true });
+    await writeFile(this.picFile(id), jpeg);
+    const r = this.data.reports.find((x) => x.id === id);
+    if (r) (r.pic = true), await this.save();
+  }
+  async countReportPictures() {
+    return this.data.reports.filter((r) => r.pic).length;
+  }
+  async listReports(limit) {
+    return this.data.reports.slice(-limit).reverse().map(({ at, ...row }) => ({ ...row, pic: !!row.pic }));
+  }
+  async getReports(ids) {
+    return this.data.reports.filter((r) => ids.includes(r.id)).map(({ at, pic, ...row }) => row);
+  }
+  async openReportIds(limit) {
+    return this.data.reports.filter((r) => r.status !== 'done').slice(0, limit).map((r) => r.id);
+  }
+  async getReportPicture(id) {
+    const r = this.data.reports.find((x) => x.id === id);
+    return r?.pic ? readFile(this.picFile(id)).catch(() => null) : null;
+  }
+  async setReportStatus(id, status) {
+    const r = this.data.reports.find((x) => x.id === id);
+    if (!r) return false;
+    r.status = status;
+    await this.save();
+    return true;
+  }
+  async deleteReport(id) {
+    this.data.reports = this.data.reports.filter((r) => r.id !== id);
+    await rm(this.picFile(id), { force: true });
+    await this.save();
+  }
+  /** The addresses go after `ipDays`, the pictures after `picDays` (and any picture file of a report that is gone). */
+  async pruneReports(ipDays, picDays, noteDays = Infinity) {
+    const now = Date.now();
+    let n = 0;
+    const before = this.data.reports.length;
+    this.data.reports = this.data.reports.filter((r) => !(r.at < now - noteDays * 86400_000));
+    n += before - this.data.reports.length;
+    for (const r of this.data.reports) {
+      if (r.at < now - ipDays * 86400_000 && r.ip) delete r.ip, n++;
+      if (r.at < now - picDays * 86400_000 && r.pic) await rm(this.picFile(r.id), { force: true }), delete r.pic, n++;
+    }
+    const keep = new Set(this.data.reports.filter((r) => r.pic).map((r) => `${r.id}.jpg`));
+    for (const name of await readdir(resolve(this.file, '..', 'report-pictures')).catch(() => [])) {
+      if (!keep.has(name)) await rm(resolve(this.file, '..', 'report-pictures', name), { force: true });
+    }
+    if (n) await this.save();
+  }
   async addGamenight(data, tokenHash) {
     const id = ++this.data.gamenightId;
     this.data.gamenight.push({ id, data, tokenHash });
@@ -741,6 +804,18 @@ class PgStore {
         id serial primary key,
         at timestamptz not null default now(),
         data jsonb not null
+      );
+      -- Reports from the game (server/feedback.mjs): the note and the game's state, and its picture in a table of its
+      -- own, so the lists stay light. The picture goes with its report, or after 90 days.
+      create table if not exists feedback_report (
+        id serial primary key,
+        at timestamptz not null default now(),
+        data jsonb not null
+      );
+      create table if not exists feedback_report_picture (
+        report_id integer primary key references feedback_report (id) on delete cascade,
+        at timestamptz not null default now(),
+        jpeg bytea not null
       );
       create table if not exists gamenight (
         id serial primary key,
@@ -1085,6 +1160,51 @@ class PgStore {
   async pruneFeedbackIps(days) {
     const r = await this.pool.query("update feedback set data = data - 'ip' where at < now() - make_interval(days => $1::int) and data ? 'ip'", [days]);
     if (r.rowCount) console.log(JSON.stringify({ event: 'feedback_ips_pruned', n: r.rowCount }));
+  }
+  async addReport(entry) {
+    const r = await this.pool.query('insert into feedback_report (data) values ($1) returning id', [entry]);
+    return r.rows[0].id;
+  }
+  async addReportPicture(id, jpeg) {
+    await this.pool.query('insert into feedback_report_picture (report_id, jpeg) values ($1, $2) on conflict (report_id) do nothing', [id, jpeg]);
+  }
+  async countReportPictures() {
+    const r = await this.pool.query('select count(*)::int as n from feedback_report_picture');
+    return r.rows[0].n;
+  }
+  async listReports(limit) {
+    const r = await this.pool.query(`select f.id, f.data, (p.report_id is not null) as pic from feedback_report f
+      left join feedback_report_picture p on p.report_id = f.id order by f.id desc limit $1`, [limit]);
+    return r.rows.map(({ id, data, pic }) => ({ id, ...data, pic }));
+  }
+  async getReports(ids) {
+    const r = await this.pool.query('select id, data from feedback_report where id = any($1::int[]) order by id', [ids]);
+    return r.rows.map(({ id, data }) => ({ id, ...data }));
+  }
+  async openReportIds(limit) {
+    const r = await this.pool.query("select id from feedback_report where coalesce(data->>'status', 'new') <> 'done' order by id limit $1", [limit]);
+    return r.rows.map((x) => x.id);
+  }
+  async getReportPicture(id) {
+    const r = await this.pool.query('select jpeg from feedback_report_picture where report_id = $1', [id]);
+    return r.rows[0]?.jpeg ?? null;
+  }
+  async setReportStatus(id, status) {
+    const r = await this.pool.query("update feedback_report set data = data || jsonb_build_object('status', $2::text) where id = $1", [id, status]);
+    return r.rowCount > 0;
+  }
+  async deleteReport(id) {
+    await this.pool.query('delete from feedback_report where id = $1', [id]); // its picture with it (on delete cascade)
+  }
+  /** The addresses go after `ipDays`, the pictures after `picDays`; the notes stay until the admin deletes them. */
+  async pruneReports(ipDays, picDays, noteDays = null) {
+    if (noteDays) {
+      const c = await this.pool.query('delete from feedback_report where at < now() - make_interval(days => $1::int)', [noteDays]);
+      if (c.rowCount) console.log(JSON.stringify({ event: 'reports_pruned', notes: c.rowCount }));
+    }
+    const a = await this.pool.query("update feedback_report set data = data - 'ip' where at < now() - make_interval(days => $1::int) and data ? 'ip'", [ipDays]);
+    const b = await this.pool.query('delete from feedback_report_picture where at < now() - make_interval(days => $1::int)', [picDays]);
+    if (a.rowCount || b.rowCount) console.log(JSON.stringify({ event: 'reports_pruned', ips: a.rowCount, pictures: b.rowCount }));
   }
   async addInterest(data, tokenHash) {
     const r = await this.pool.query('insert into interest (data, token_hash) values ($1, $2) returning id', [data, tokenHash]);

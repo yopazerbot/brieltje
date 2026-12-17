@@ -65,6 +65,8 @@ import { HomeLocks } from './world/homeLocks';
 import { barrierHeights, findHome, homeAt, inEndGarden } from '../shared/homes.mjs';
 import { ControlsCard } from './ui/controlsCard';
 import type { ThingsBoard } from './ui/thingsBoard';
+import type { ReportPanel } from './ui/report';
+import { errorLog, FrameLog, grabFrame, watchErrors } from './ui/reportLog';
 import { ThingsDue } from './ui/thingsDue';
 import spawns from '../shared/spawns.json';
 
@@ -4046,13 +4048,76 @@ async function openThings(fromMenu: boolean): Promise<void> {
   things.show(menu.mode ?? 'kbm', fromMenu);
 }
 $('menu-things').addEventListener('click', () => void openThings(true));
+// Report a problem or idea (ui/report.ts, loaded on its first opening; Yoshi, 17 Dec 2026): F1, or the menu's buttons
+// (its header, and the Controls page, which a controller reaches). The frame is taken first, in this task, so nothing
+// that opens is in it; then the panel, over the game, which plays on as it does behind the menu. Not in a seat of the
+// split screen. ui/reportLog.ts keeps the last 10 s of frame times and the last errors for it.
+const frameLog = new FrameLog();
+watchErrors();
+let report: ReportPanel | null = null;
+let reportLoading = false; // the panel's code on its way: the mouse let go is no pause
+const reporting = (): boolean => reportLoading || !!report?.open;
+/** What a report says about the game when it was taken; the server keeps only the fields on its list (server/feedback.mjs). */
+function reportState(): Record<string, unknown> {
+  let near: Destination | null = null;
+  let nearM = Infinity;
+  for (const d of DESTINATIONS) {
+    const m = Math.hypot(d.x - player.x, d.z - player.z);
+    if (m < nearM) [near, nearM] = [d, m];
+  }
+  const frames = frameLog.stats();
+  const small = Math.min(screen.width, screen.height);
+  return {
+    x: player.x, z: player.z, feet: player.feet, yaw: Math.atan2(Math.sin(player.yaw), Math.cos(player.yaw)), pitch: player.pitch,
+    place: near?.id, placeM: near ? Math.round(nearM) : undefined,
+    aim: $('prompt').textContent ?? '', // what the prompt under the crosshair says (a door, a car, a horse)
+    mode: weapon.enabled ? (paintball.on ? 'paintball' : 'action') : 'explore', game: games.view.kind,
+    on: helis.aboard ? 'helicopter' : driving ? 'car' : riding ? 'passenger' : horses.mounted >= 0 || horseCall.behind >= 0 ? 'horse'
+      : bikes.mounted ? 'bike' : player.chute !== null ? 'parachute' : player.flying ? 'flying' : 'foot',
+    together: net.connected, admin: me?.role === 'admin',
+    weather: weather.shownMood, weatherPick: weather.chosen, day: (({ y, m, d }) => `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`)(dayNow()),
+    season: Object.entries(seasonNow()).filter(([, on]) => on).map(([k]) => k),
+    quality, device: phone ? (small >= 600 ? 'tablet' : 'phone') : 'desktop',
+    screenW: innerWidth, screenH: innerHeight, dpr: devicePixelRatio,
+    input: menu.mode ?? 'kbm', lang: lang(),
+    frameAvg: frames?.avg, frameMax: frames?.max, errors: [...errorLog],
+  };
+}
+async function openReport(): Promise<void> {
+  if (seat || reporting() || chat.typing || feedback.open || homeCard.open || things?.open) return;
+  const frame = grabFrame(canvas, () => composer.render(0));
+  const state = reportState();
+  const control = menu.mode ?? 'kbm';
+  reportLoading = true;
+  if (document.pointerLockElement) document.exitPointerLock();
+  if (!report) {
+    // Offline, or a part gone after a deploy: nothing opens, and the next press tries again.
+    const mod = await import('./ui/report').catch(() => null);
+    if (mod) {
+      report ??= new mod.ReportPanel();
+      report.onClose = (click) => {
+        if (click && !menu.open && menu.mode === 'kbm') lockMouse();
+      };
+    }
+  }
+  reportLoading = false;
+  report?.show({ frame, state, name: me ? '' : menu.nickname, control });
+}
+// F1 in the browser is its help page: here it is the report, whenever the game has the keyboard.
+window.addEventListener('keydown', (e) => {
+  if (e.code !== 'F1') return;
+  e.preventDefault();
+  if (!e.repeat) void openReport();
+}, true);
+$('menu-report').addEventListener('click', () => void openReport());
+$('ctl-report').addEventListener('click', () => void openReport());
 let resumedAt = -1e9; // when play last resumed (the menu closed)
 document.addEventListener('pointerlockchange', () => {
   // Esc releases the mouse in the browser: treat that as pausing. When the game let it go itself (M,
   // the menu opening), the menu is open already and stays on its tab. Not just after the menu closed:
   // the Esc that closed it can still take back the capture asked for on closing, and the menu (on
   // the map) came straight back, as if Esc didn't close the map (Yoshi). The click hint shows then.
-  if (!document.pointerLockElement && menu.mode === 'kbm' && !menu.open && !chat.typing && !feedback.open && !homeCard.open && !things?.open && performance.now() - resumedAt > 800) openMenu();
+  if (!document.pointerLockElement && menu.mode === 'kbm' && !menu.open && !chat.typing && !feedback.open && !homeCard.open && !things?.open && !reporting() && performance.now() - resumedAt > 800) openMenu();
 });
 
 window.addEventListener('resize', resize);
@@ -4117,10 +4182,12 @@ let devHold: Partial<typeof NO_INPUT> | null = null;
 renderer.setAnimationLoop((now: number) => {
   const dt = Math.min((now - last) / 1000, 0.05);
   last = now;
+  frameLog.tick(now); // the last 10 s of frame times, for a report (ui/reportLog.ts)
   const polled = import.meta.env.DEV && devHold ? { ...input.poll(), ...devHold } : input.poll();
   // The feedback card takes the keys while it shows, and for a moment after (its Esc isn't the menu's).
-  const card = feedback.open || homeCard.open || !!things?.open || now - Math.max(feedback.closedAt, homeCard.closedAt, things?.closedAt ?? -1e9) < 250;
+  const card = feedback.open || homeCard.open || !!things?.open || reporting() || now - Math.max(feedback.closedAt, homeCard.closedAt, things?.closedAt ?? -1e9, report?.closedAt ?? -1e9) < 250;
   if (things?.open && menu.mode === 'pad') things.pad(polled); // the D-pad between its buttons, ✕ presses, ○ closes
+  if (report?.open && menu.mode === 'pad') report.pad(polled); // the same on the report
   // Frozen by the host: only looking round and the menu (the server keeps everyone where they stood too).
   const frame = card || watching ? { ...NO_INPUT } : hostNotice.frozen || police.cuffed // or in an officer's cuffs (world/police.ts)
     ? { ...NO_INPUT, mouseX: polled.mouseX, mouseY: polled.mouseY, lookX: polled.lookX, lookY: polled.lookY, menuPressed: polled.menuPressed, scoreHeld: polled.scoreHeld, confirmPressed: polled.confirmPressed, navX: polled.navX, navY: polled.navY, tabStep: polled.tabStep, jumpPressed: player.chute !== null && polled.jumpPressed } // a drop: the parachute still opens
@@ -4212,11 +4279,12 @@ renderer.setAnimationLoop((now: number) => {
   player.canFly = rules.flying && !games.zombies && !games.flagOn;
   if (!player.canFly) player.flying = false;
   combat.waiting = games.view.kind !== 'zombies' ? null : games.zombies && !solo ? () => (helpedBy ? t('z.helping', { name: helpedBy }) : t('z.downWait')) : () => '';
-  if (menu.open) {
+  // A report open (ui/report.ts) holds the game as the menu does: you stay where you were, the world plays on.
+  if (menu.open || reporting()) {
     travelPanel.hide();
     stallChip.hide(); // the menu or the big map came up: the coins' chip goes
     if (menu.onStartScreen) warm.place(startCamera); // or the warm-up's view (src/startWarm.ts)
-    else if (menu.tab === 'play') placesList.show(driving ? car.x : player.x, driving ? car.z : player.z, menu.mode ?? 'kbm', travelBlock());
+    else if (menu.open && menu.tab === 'play') placesList.show(driving ? car.x : player.x, driving ? car.z : player.z, menu.mode ?? 'kbm', travelBlock());
     // Controller in a menu: ✕ picks the controller on the start screen. In the pause menu Options
     // or ○ resumes, and ✕ too except on the map, where it sets a waypoint at the cross; L1 and R1
     // change tabs. Esc resumes (not the Esc that just opened it).
@@ -4951,7 +5019,7 @@ renderer.setAnimationLoop((now: number) => {
   homeStreet.update(dt, camera.position);
   groundShade.follow(camera.position);
   placeShadow();
-  if (!menu.open) adaptQuality(dt, now); // before drawing (see there)
+  if (!menu.open && !reporting()) adaptQuality(dt, now); // before drawing (see there); not behind a report either
   if (bigMap.open) {
     const marks: Mark[] = [
       ...cars.filter((c) => c.ready && !c.taken).map((c) => ({ x: c.x, z: c.z, yaw: c.yaw, color: c.spec.paint, kind: 'car' as const })),

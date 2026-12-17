@@ -355,6 +355,7 @@
     loadGamenight();
     loadHost();
     loadFeedback();
+    loadReports();
     loadLog();
     connect();
   }
@@ -398,6 +399,7 @@
     });
     live.addEventListener('feedback', () => {
       loadFeedback();
+      loadReports();
       soon();
     });
     // Not while the night's details are being typed: they would be drawn over.
@@ -462,7 +464,7 @@
     if (name === 'logins') loadLog();
     if (name === 'signups') loadSignups();
     if (name === 'gamenight') loadGamenight();
-    if (name === 'feedback') loadFeedback();
+    if (name === 'feedback') loadFeedback(), loadReports();
     if (name === 'homes') loadHomes();
     if (name === 'accounts') loadAccounts();
     if (name === 'security') {
@@ -1648,8 +1650,8 @@
     return a.localeCompare(b, 'en', { numeric: true, sensitivity: 'base' });
   };
   // Long tables show a page of rows and a "Show more" (the feedback and the login log): how many each shows now.
-  const limits = { 'fb-rows': 100, log: 100 };
-  const more = { 'fb-rows': () => drawFeedback(), log: () => drawLog() };
+  const limits = { 'fb-rows': 100, 'rp-rows': 100, log: 100 };
+  const more = { 'fb-rows': () => drawFeedback(), 'rp-rows': () => drawReports(), log: () => drawLog() };
   function sortable(table) {
     const body = table.tBodies[0];
     const heads = [...table.tHead.rows[0].cells];
@@ -2174,6 +2176,134 @@
   $('fb-filter').addEventListener('change', drawFeedback);
   $('fb-search').addEventListener('input', drawFeedback);
 
+  // ---- reports from the game (server/feedback.mjs report): a note, a picture and the game's state. Everything drawn
+  // as text; a picture only from this site's own admin path, as an <img>.
+  let reports = [];
+  const rpPicked = new Set();
+  async function loadReports() {
+    const r = await fetch('/api/admin/feedback/reports').catch(() => null);
+    if (!r?.ok) return;
+    reports = (await r.json()).rows;
+    for (const id of [...rpPicked]) if (!reports.some((x) => x.id === id)) rpPicked.delete(id);
+    drawReports();
+  }
+  const RP_ON = { foot: 'on foot', flying: 'flying', car: 'in a car', passenger: 'riding along', horse: 'on a horse', bike: 'on a bike', helicopter: 'in a helicopter', parachute: 'on a parachute' };
+  /** The state in a few words: where, doing what, on what. */
+  function rpSummary(s = {}) {
+    const where = [s.place ? `${s.place}${Number.isFinite(s.placeM) ? ` (${s.placeM} m)` : ''}` : '', Number.isFinite(s.x) ? `x ${s.x} z ${s.z}` : ''].filter(Boolean).join(' · ');
+    const doing = [s.mode, s.game && s.game !== 'free' ? s.game : '', RP_ON[s.on] ?? '', s.together ? 'together' : s.together === false ? 'alone' : ''].filter(Boolean).join(', ');
+    const how = [s.quality, s.device, s.input, s.screenW ? `${s.screenW}×${s.screenH}` : '', s.lang?.toUpperCase(), Number.isFinite(s.frameAvg) ? `${s.frameAvg} ms avg, ${s.frameMax} worst` : ''].filter(Boolean).join(' · ');
+    const world = [s.weather, s.day, ...(s.season ?? [])].filter(Boolean).join(' · ');
+    return [where, doing, world, how, s.aim ? `prompt: ${s.aim}` : '', ...(s.errors ?? []).map((e) => `error: ${e}`), s.build ? `build ${s.build}` : ''].filter(Boolean);
+  }
+  const rpShown = () => {
+    const f = $('rp-filter').value;
+    const q = $('rp-search').value.trim().toLowerCase();
+    return reports.filter((x) => (!f || (x.status || 'new') === f)
+      && (!q || [x.name, x.ip, x.text, x.state?.place].some((v) => String(v || '').toLowerCase().includes(q))));
+  };
+  function drawReports() {
+    const open = reports.filter((x) => (x.status || 'new') !== 'done').length;
+    $('rp-count').textContent = `${count(open, 'open report')} · ${fmt(reports.length)} in all`;
+    const shown = rpShown();
+    $('rp-empty').hidden = shown.length > 0;
+    $('rp-empty').textContent = reports.length ? 'No reports match this search or filter.' : 'No reports yet. Players send them with F1 or from the menu.';
+    $('rp-all').checked = shown.length > 0 && shown.every((x) => rpPicked.has(x.id));
+    $('rp-download').textContent = rpPicked.size ? `Download ${count(rpPicked.size, 'ticked report')}` : 'Download open';
+    $('rp-rows').dataset.total = String(shown.length);
+    $('rp-rows').replaceChildren(...shown.slice(0, limits['rp-rows']).map((x) => {
+      const tr = el('tr');
+      const tick = el('input');
+      tick.type = 'checkbox';
+      tick.checked = rpPicked.has(x.id);
+      tick.setAttribute('aria-label', `Tick report ${x.id}`);
+      tick.addEventListener('change', () => {
+        if (tick.checked) rpPicked.add(x.id);
+        else rpPicked.delete(x.id);
+        drawReports();
+      });
+      const pick = el('td', 'pick');
+      pick.append(tick);
+      const picTd = el('td', 'rp-pic');
+      if (x.pic) {
+        const b = el('button', 'rp-thumb');
+        b.type = 'button';
+        b.title = 'Open the picture at full size';
+        const img = el('img');
+        img.loading = 'lazy';
+        img.alt = `Picture of report ${x.id}`;
+        img.src = `/api/admin/feedback/reports/${Number(x.id)}/picture`;
+        b.append(img);
+        b.addEventListener('click', () => {
+          $('rp-view-img').src = img.src;
+          $('rp-view-img').alt = img.alt;
+          $('rp-view').showModal();
+        });
+        picTd.append(b);
+      } else picTd.append(el('span', 'muted', '–'));
+      const note = el('td', 'comment', x.text || '');
+      note.append(el('span', 'tag', { typed: 'typed', spoken: 'spoken', both: 'spoken and typed' }[x.how] ?? ''));
+      const game = el('td', 'rp-state');
+      for (const line of rpSummary(x.state)) game.append(el('span', 'tag', line));
+      const name = el('td', '', x.name || 'No name');
+      name.append(el('span', 'tag', x.typed ? 'alone, as typed' : 'session'), el('span', 'tag', x.ip || ''));
+      const done = (x.status || 'new') === 'done';
+      const status = sortTd(done ? 'Done' : 'New', done ? 1 : 0, done ? 'muted' : 'primary');
+      const toggle = el('button', 'btn ghost sm', done ? 'Open again' : 'Mark done');
+      toggle.type = 'button';
+      toggle.addEventListener('click', () => busy(toggle, async () => {
+        const r = await call(`/api/admin/feedback/reports/${Number(x.id)}`, { status: done ? 'new' : 'done' });
+        if (!r.ok) return void (r.status && toast("The report wasn't changed. Try again.", 'bad'));
+        x.status = done ? 'new' : 'done';
+        drawReports();
+      }));
+      const del = el('button', 'btn danger sm', 'Delete');
+      del.type = 'button';
+      del.addEventListener('click', async () => {
+        if (!(await ask({ title: 'Delete this report?', text: [`"${(x.text || 'No note').slice(0, 80)}${(x.text || '').length > 80 ? '…' : ''}", from ${x.name || 'no name'}.`, 'The note and its picture are deleted for good.'], ok: 'Delete report', danger: true }))) return;
+        await busy(del, async () => {
+          const r = await call(`/api/admin/feedback/reports/${Number(x.id)}`, null, 'DELETE');
+          if (!r.ok) return void (r.status && toast("The report wasn't deleted. Try again.", 'bad'));
+          reports = reports.filter((y) => y !== x);
+          rpPicked.delete(x.id);
+          drawReports();
+          toast('Report deleted.');
+        });
+      });
+      const actions = el('td', 'acts');
+      actions.append(toggle, del);
+      tr.append(pick, timeTd(beEpoch(x.time), x.time), picTd, note, game, name, status, actions);
+      return tr;
+    }));
+  }
+  $('rp-filter').addEventListener('change', drawReports);
+  $('rp-search').addEventListener('input', drawReports);
+  $('rp-all').addEventListener('change', () => {
+    for (const x of rpShown()) {
+      if ($('rp-all').checked) rpPicked.add(x.id);
+      else rpPicked.delete(x.id);
+    }
+    drawReports();
+  });
+  $('rp-view').addEventListener('close', () => $('rp-view-img').removeAttribute('src'));
+  // One JSON file of the ticked reports (or the open ones, the oldest first), pictures inside, for
+  // tools/dev/feedback-unpack.mjs. Made in this page from the answer: nothing is opened, only saved.
+  $('rp-download').addEventListener('click', () => busy($('rp-download'), async () => {
+    const ids = [...rpPicked];
+    const r = await post('/api/admin/feedback/reports/download', ids.length ? { ids } : {}).catch(() => null);
+    if (!r?.ok) return void toast("The download didn't work. Try again.", 'bad');
+    const data = await r.json();
+    if (!data.reports?.length) return void toast('There are no open reports to download.', 'info');
+    const a = el('a');
+    a.href = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: 'application/json' }));
+    a.download = `brieltje-reports-${beToday()}.json`;
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
+    toast(`${count(data.reports.length, 'report')} downloaded.${data.more ? ' There are more open: mark these done, then download again.' : ''}`);
+  }));
+
   async function loadLog() {
     const r = await fetch('/api/admin/audit?limit=1000').catch(() => null);
     if (!r?.ok) return;
@@ -2248,6 +2378,8 @@
     entries = [];
     log = [];
     feedback = [];
+    reports = [];
+    rpPicked.clear();
     night = { event: null, entries: [] };
     start();
   });

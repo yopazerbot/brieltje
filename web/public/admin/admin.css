@@ -191,6 +191,18 @@ table.gn td:first-child, table.gn th:first-child { width: 36px; }
 table.gn input[type="checkbox"], #gn-all { width: 17px; height: 17px; accent-color: var(--accent); }
 table.fb td.stars { color: var(--accent); white-space: nowrap; letter-spacing: 1px; }
 table.fb td.comment { white-space: pre-wrap; overflow-wrap: anywhere; min-width: 240px; max-width: 520px; }
+/* Reports from the game: a thumbnail that opens the picture, the state in short lines. */
+#rp-panel { margin-top: 18px; }
+table.rp td:first-child, table.rp th:first-child { width: 36px; }
+table.rp input[type="checkbox"] { width: 17px; height: 17px; accent-color: var(--accent); }
+table.rp .rp-thumb { display: block; padding: 0; border: 1px solid var(--edge); border-radius: 8px; background: #000; cursor: zoom-in; overflow: hidden; }
+table.rp .rp-thumb img { display: block; width: 160px; height: auto; max-height: 120px; object-fit: contain; }
+table.rp td.rp-state { min-width: 220px; max-width: 360px; font-size: 13px; }
+table.rp td.rp-state .tag { overflow-wrap: anywhere; }
+dialog.rp-view { max-width: calc(100vw - 24px); max-height: calc(100vh - 24px); padding: 10px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
+dialog.rp-view::backdrop { background: rgba(5, 8, 22, 0.8); }
+dialog.rp-view form { display: flex; justify-content: flex-end; margin: 0 0 8px; }
+dialog.rp-view img { display: block; max-width: calc(100vw - 48px); max-height: calc(100vh - 90px); }
 table.hm td.access .acc { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 2px 0; font-size: 14px; white-space: nowrap; }
 table.hm td.access .btn { margin-top: 4px; }
 
@@ -465,6 +477,9 @@ dialog.ask::backdrop { background: rgba(5, 8, 22, 0.66); }
   table.log td.acts .tag { flex-basis: 100%; }
   table.gn tr { position: relative; padding-left: 46px; }
   table.gn td.pick { position: absolute; left: 14px; top: 13px; }
+  table.rp tr { position: relative; padding-left: 46px; }
+  table.rp td.pick { position: absolute; left: 14px; top: 13px; }
+  table.rp td.rp-state { min-width: 0; max-width: none; }
   table.gn td.num { text-align: left; color: var(--ink); }
   table.fb td.comment { min-width: 0; max-width: none; }
   table.hm td.access .acc { white-space: normal; }

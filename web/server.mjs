@@ -117,6 +117,11 @@ const FRAMEABLE = {
   ...HEADERS,
   'X-Frame-Options': 'SAMEORIGIN',
   'Content-Security-Policy': HEADERS['Content-Security-Policy'].replace("frame-ancestors 'none'", "frame-ancestors 'self'"),
+  // The microphone for this page itself only (Yoshi, 17 Dec 2026): a spoken report (src/ui/report.ts) goes through the
+  // browser's own speech recognition, which needs it, and the browser asks the player first. No frame inside it gets
+  // it (no allow attribute anywhere), the split screen's page keeps microphone=() for its copies, and every other
+  // page keeps it off. No sound reaches this server.
+  'Permissions-Policy': HEADERS['Permissions-Policy'].replace('microphone=()', 'microphone=(self)'),
 };
 
 const store = await openStore();
@@ -187,7 +192,7 @@ const formKey = (req) => formBucketOf(clientIp(req));
 const interest = new Interest(store, { json: (...a) => json(...a), clientKey: formKey });
 // STATS_SECRET locks the day's visitor seed in the store (server/stats.mjs): a Railway variable of its own, never in the database.
 const stats = new Stats(store, { json: (...a) => json(...a), clientKey: (req) => bucketOf(clientIp(req)), game: rooms, readJson: (req) => body(req), isAdmin: (req) => auth.panelAdmin(req), log: (event, req, extra) => auth.log(event, req, extra), secret: process.env.STATS_SECRET });
-const feedback = new Feedback(store, { json: (...a) => json(...a), readJson: (req) => body(req), clientKey: formKey, clientIp, session: (req) => auth.session(req), time: beTime });
+const feedback = new Feedback(store, { json: (...a) => json(...a), raw: (...a) => send(...a), readJson: (req, max) => body(req, max), clientKey: formKey, clientIp, session: (req) => auth.session(req), time: beTime });
 // The game night's mails go through Resend (server/mailer.mjs): RESEND_API_KEY, a Railway variable; without it nothing is sent.
 // SITE_URL: the address the mails' links start with.
 const gamenight = new GameNight(store, { json: (...a) => json(...a), raw: (...a) => send(...a), readJson: (req) => body(req), clientKey: formKey, mailer: new Mailer(), notify: process.env.MAIL_NOTIFY || process.env.MAIL_REPLY_TO || 'yoshi@brieltje.be', site: /^https?:\/\/[\w.:-]+$/.test(process.env.SITE_URL || '') ? process.env.SITE_URL : 'https://brieltje.be' });
@@ -240,8 +245,11 @@ function json(res, status, data, headers = {}) {
   send(res, status, JSON.stringify(data), { 'Content-Type': 'application/json', 'Cache-Control': 'no-store, no-transform', ...headers });
 }
 
-/** Read a small JSON body. Only same-origin JSON requests are accepted (no cross-site form posts). */
-async function body(req) {
+/**
+ * Read a small JSON body. Only same-origin JSON requests are accepted (no cross-site form posts). `max`: 4 KB, unless
+ * a caller asks more (a report from the game with its picture, server/feedback.mjs: 1 MB, on that path only).
+ */
+async function body(req, max = 4096) {
   const origin = String(req.headers.origin || '');
   let host = '';
   try {
@@ -255,7 +263,7 @@ async function body(req) {
   const chunks = [];
   for await (const c of req) {
     size += c.length;
-    if (size > 4096) throw Object.assign(new Error('Too large'), { status: 413 });
+    if (size > max) throw Object.assign(new Error('Too large'), { status: 413 });
     chunks.push(c);
   }
   try {
@@ -297,8 +305,8 @@ async function api(req, res, url) {
   // The interest page: its public calls, and the admin's list of sign-ups (server/interest.mjs).
   if ((path.startsWith('/api/interest') || path === '/api/address' || path.startsWith('/api/admin/interest'))
     && await interest.handle(req, res, url, auth.panelAdmin(req))) return;
-  // Players' stars and comments (server/feedback.mjs), and the admin's list of them.
-  if ((path === '/api/feedback' || path.startsWith('/api/admin/feedback'))
+  // Players' stars and comments and their reports from the game (server/feedback.mjs), and the admin's lists of them.
+  if ((path === '/api/feedback' || path === '/api/feedback/report' || path.startsWith('/api/admin/feedback'))
     && await feedback.handle(req, res, url, auth.panelAdmin(req))) return;
   // The private homes: the code at a door, and the admin's list of them (server/homes.mjs).
   if ((path === '/api/home/unlock' || /^\/api\/home\/[a-z][a-z0-9_]{1,20}\/inside$/.test(path) || path.startsWith('/api/admin/homes'))

@@ -58,6 +58,9 @@ function brandCss(): Plugin {
 
 export default defineConfig({
   plugins: [brotli(), brandCss()],
+  // The build a report from the game names (src/ui/report.ts, the only module that reads it, so no other part's name
+  // changes with it): the commit Railway built from, and the minute of the build.
+  define: { __BRIEL_BUILD__: JSON.stringify(`${(process.env.RAILWAY_GIT_COMMIT_SHA ?? '').slice(0, 7) || 'local'}.${new Date().toISOString().slice(0, 16)}`) },
   // The game, and the split screen (/splitscreen: up to four copies of it on one page, src/splitscreen/).
   // The lazy parts' names are `name.hash.js` (they were `name-hash.js` until 21 Nov 2026): on that day browsers kept the
   // app's page for hours under some of the old names (server/paths.mjs namesFile), and a new name is never in a cache.

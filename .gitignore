@@ -3,6 +3,9 @@
 # Yoshi's own site photos (iPhone photos contain GPS location)
 /images/
 
+# Reports from the game unpacked for working on them (tools/dev/feedback-unpack.mjs): players' pictures and notes stay local
+/feedback/
+
 # Generated debug images
 /data/debug/
 
