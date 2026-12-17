@@ -90,6 +90,11 @@ bakeStandIns.add(plainForBake);
 const gutterMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.4, metalness: 0.55 });
 // Snow lies on what faces up: sills, chimney caps, doorsteps (world/snowCover.ts).
 const frameMat = snowy(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55 }));
+// The box balls by the front doors (world/doorPots.ts): leaves have no sheen, and the frames' gloss made a grey, shiny
+// globe of the ball under its sprigs. With the sprigs (Medium and up) it is their dark inside; without them (Low, a
+// phone) it is the ball's own green, lighter. A colour, no other shader.
+const potBallMat = snowy(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 }));
+enlist([], [], (full) => potBallMat.color.setScalar(full ? 0.45 : 3.5));
 // The same for the houses' flat parts a few centimetres off a wall or roof (lintels, shutters, edge trims, roof-window
 // frames: world/houseTrim.ts), drawn 2 depth steps nearer: with the view's near plane at 5 cm a step is 3 cm at 160 m
 // and 5 cm at 220 m, and they fought with the wall behind from there. (Not the window frames: their panes lie 8 mm in
@@ -113,7 +118,7 @@ const panelEdgeMat = new THREE.MeshStandardMaterial({ color: '#8f9398', roughnes
 let panelMat: THREE.MeshStandardMaterial | null = null;
 // The sun's shadow beyond the real-time maps, from the heights round them (world/wallSun.ts): on the houses' walls,
 // gables, roofs and what sits on them, the posts and the lamps; not on the ground (its own bake) nor the trees.
-for (const m of [gableMat, skylightFrame, gableFrame, gutterMat, frameMat, trimMat, paneMat, postMat, steelPostMat, woodPostMat, lampMat, panelEdgeMat]) sunOnWalls(m);
+for (const m of [gableMat, skylightFrame, gableFrame, gutterMat, frameMat, potBallMat, trimMat, paneMat, postMat, steelPostMat, woodPostMat, lampMat, panelEdgeMat]) sunOnWalls(m);
 /** What stands on the ground among the blocks that are not brick walls: sheds, carports, garden walls, posts. */
 const STANDING = new Set(['concrete', 'stone', 'bluestone', 'alu', 'old_wood', 'steel']);
 /** A house's brick, its render and the sun's shadow beyond the maps. */
@@ -550,7 +555,7 @@ function buildOpenings(list: Opening[], ground: number, houses: Houses, pitched:
   add(solid, frameMat, 'alu');
   add(flat, trimMat, 'alu');
   add(glass, paneMat, 'black_glass');
-  out.push(...potPieces(pots, frameMat));
+  out.push(...potPieces(pots, frameMat, potBallMat));
   // The porch lamps' light round them at night (world/windows.ts): after the glass, added to what is there.
   if (pools.length) {
     out.push({ material: porchPoolMaterial(), geometry: mergeGeometries(pools), tag: 'glass', shadow: false, small: true, order: 2 });

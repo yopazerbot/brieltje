@@ -60,21 +60,21 @@ function ball(colour: THREE.Color): THREE.BufferGeometry {
 
 let shapes: { pots: THREE.BufferGeometry[]; balls: THREE.BufferGeometry[] } | null = null;
 
-/** The pots of a tile as copied pieces; `material` coloured per corner (the window frames'). */
-export function potPieces(pots: DoorPot[], material: THREE.Material): Piece[] {
+/** The pots of a tile as copied pieces; `material` coloured per corner (the window frames'), `ballMaterial` the same for the balls (world/surroundings.ts potBallMat). */
+export function potPieces(pots: DoorPot[], material: THREE.Material, ballMaterial: THREE.Material): Piece[] {
   if (!pots.length) return [];
   shapes ??= { pots: POT.map((c) => planter(new THREE.Color(c))), balls: LEAF.map((c) => ball(new THREE.Color(c))) };
   const up = new THREE.Vector3(0, 1, 0);
   const put = (p: DoorPot, y: number, sx: number, sy: number) =>
     new THREE.Matrix4().compose(new THREE.Vector3(p.x, y, p.z), new THREE.Quaternion().setFromAxisAngle(up, p.turn), new THREE.Vector3(sx, sy, sx));
   const round = (p: DoorPot) => put(p, p.y + p.size * (1.1 + 0.42 * p.tall), p.size * BALL, p.size * BALL * p.tall);
-  const inner = new THREE.Vector3(0.88, 0.88, 0.88);
+  const inner = new THREE.Vector3(0.8, 0.8, 0.8);
   const out: Piece[] = [];
-  const add = (geometry: THREE.BufferGeometry, at: THREE.Matrix4[]) => at.length && out.push({ material, geometry, tag: 'concrete', shadow: cardsBuilt(), at, small: true });
+  const add = (geometry: THREE.BufferGeometry, at: THREE.Matrix4[], m = material) => at.length && out.push({ material: m, geometry, tag: 'concrete', shadow: cardsBuilt(), at, small: true });
   for (const k of [0, 1]) {
     add(shapes.pots[k], pots.filter((p) => p.grey === (k === 1)).map((p) => put(p, p.y, p.size, p.size)));
     // Under its sprigs the ball itself is the dark inside, a little smaller.
-    add(shapes.balls[k], pots.filter((p) => p.pale === (k === 1)).map((p) => (cardsBuilt() ? round(p).scale(inner) : round(p))));
+    add(shapes.balls[k], pots.filter((p) => p.pale === (k === 1)).map((p) => (cardsBuilt() ? round(p).scale(inner) : round(p))), ballMaterial);
   }
   if (cardsBuilt()) out.push({ ...ballSprigs(), tag: 'hedge', shadow: false, at: pots.map(round), lod: 'near' });
   return out;

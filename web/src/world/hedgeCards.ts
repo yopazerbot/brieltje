@@ -171,7 +171,7 @@ function patches(of: 'beech' | 'privet'): Shapes {
       const out = new THREE.Vector3(Math.cos(a) * Math.sqrt(1 - y * y), y, Math.sin(a) * Math.sqrt(1 - y * y));
       const way = new THREE.Vector3(r() - 0.5, r() - 0.2, r() - 0.5).multiplyScalar(1.5);
       way.addScaledVector(out, 0.3 - way.dot(out)); // lying over the ball, its tip a little off it
-      return { foot: out.clone().multiplyScalar(0.95 + 0.1 * r()).addScaledVector(way.clone().normalize(), -0.2), along: way, size: 0.46, out, light: 0.35 + 0.4 * (y + 1) * 0.5 + 0.25 * r() };
+      return { foot: out.clone().multiplyScalar(0.98 + 0.08 * r()).addScaledVector(way.clone().normalize(), -0.2), along: way, size: 0.46, out, light: 0.35 + 0.4 * (y + 1) * 0.5 + 0.25 * r() };
     }),
   };
   shapes.set(of, made);
