@@ -47,6 +47,8 @@ HANG = dict(
 FINER = dict(face=1.7, helmet=1.15, pack=1.15, pack_pocket=1.15, plate_back=1.0, soleL=0.6, soleR=0.6, gloveL=1.2, gloveR=1.2, lens=0.7)
 # Too small to see far off.
 NEAR_ONLY = ("strap", "handle", "aerial", "buckle", "admin", "rail", "shroud", "band_clip", "chin", "mic_end", "knuckle", "thigh", "kneeband", "kneecap", "lens", "mag0", "mag1", "mag2", "small", "pack_pocket")
+# What hangs on the back: drawn last, so that the game can leave it off in a seat.
+BEHIND = ("pack", "strap", "handle", "aerial", "dump", "util")
 
 
 def tris(o):
@@ -158,8 +160,8 @@ def sew(o, J, kind):
     G.shade(o, 1 + np.clip(k * 45, -0.16, 0.13) + np.minimum(d, 0) * 70)
 
 
-def garment_pieces(tr, sh, J, vest):
-    """The light shirt and trousers, cut where their colours and their seams are; nothing of them under the vest."""
+def garment_pieces(tr, sh, J):
+    """The light shirt and trousers, cut where their colours and their seams are."""
     out = []
     lo = L.thin(L.copy_of(tr, "trousers_lo"), 2300)
     slope = (J["AnkleL"].y - J["UpperLegL"].y) / (J["AnkleL"].z - J["UpperLegL"].z)
@@ -167,10 +169,12 @@ def garment_pieces(tr, sh, J, vest):
     sew(tr, J, "trousers")
     out.append(G.Piece("trousers", G.MAIN, "any", tr, lo, 0.92, 0.02))
 
-    lo = L.thin(L.copy_of(sh, "shirt_lo"), 2600)
+    # The shirt's light mesh is thinned and cut with the arms held out, as it was hung (POSED).
+    lo, ref = thin_out(sh, "shirt_lo", 2600, J)
+    out_ = {k: Vector(v) for k, v in zip(("LowerArmL", "WristL", "LowerArmR", "WristR"), C.arms_out(np.array([J[k] for k in ("LowerArmL", "WristL", "LowerArmR", "WristR")]), np.ones(4), J))}
     planes, cuts = [], []
     for s, g in SIDES:
-        a, b, w = J["UpperArm" + s], J["LowerArm" + s], J["Wrist" + s]
+        a, b, w = J["UpperArm" + s], out_["LowerArm" + s], out_["Wrist" + s]
         d = (w - a).normalized()
         n = d.cross(Vector((0, 1, 0))).cross(d).normalized()  # holds the arm's line, faces forwards
         planes.append((tuple(a), tuple(n), lambda p, g=g: p.x * g > -1e-4))
@@ -184,24 +188,13 @@ def garment_pieces(tr, sh, J, vest):
         geom = [f for f in bm.faces if near(f.calc_center_median())]
         geom += list({e for f in geom for e in f.edges}) + list({v for f in geom for v in f.verts})
         bmesh.ops.bisect_plane(bm, geom=geom, plane_co=p, plane_no=n, dist=0.0012)
-    # What the vest hides is not drawn.
-    cover = G.bvh(*[p.lo for p in vest])
-    bm.faces.ensure_lookup_table()
-    bm.normal_update()
-
-    def under(q, n):
-        hit = cover.ray_cast(q + n * 0.001, n, 0.1)
-        return hit[0] is not None
-
-    hid = {f.index for f in bm.faces if abs(f.calc_center_median().x) < 0.1 and abs(f.normal.y) > 0.8 and all(under(v.co, v.normal) for v in f.verts)}
-    inner = [f for f in bm.faces if f.index in hid and all(g.index in hid for v in f.verts for g in v.link_faces)]
-    bmesh.ops.delete(bm, geom=inner, context="FACES")
     bm.to_mesh(lo.data)
     bm.free()
     lo.data.update()
+    back_to_rest(lo, ref, J)
     sew(sh, J, "shirt")
     piece = G.Piece("shirt", G.MAIN, "any", sh, lo, 0.92, 0.02)
-    a, b = np.array(J["UpperArmL"]), np.array(J["LowerArmL"])
+    a, b = np.array(J["UpperArmL"]), np.array(out_["LowerArmL"])  # the colours are laid out with the arms out (flat)
 
     def slot(c):
         q = np.array([abs(c[0]), c[1], c[2]])
@@ -211,7 +204,7 @@ def garment_pieces(tr, sh, J, vest):
         return G.ARM_BAND if 0.44 < t < 0.60 else G.SLEEVE
     piece.slot_of = slot
     out.append(piece)
-    print("shirt", tris(lo), "under the vest and left out", len(inner), "seam edges", seams)
+    print("shirt", tris(lo), "seam edges", seams)
     return out
 
 
@@ -255,29 +248,132 @@ def seams_of(p, J):
     return "disc"
 
 
-def weights(p, o, tree, W):
+ARM = C.ARM
+# The shirt's light meshes with the arms held out, as it was hung (player_clothes.ARMS_OUT), by object name: their points
+# there and how much each follows its arm. Their weights, their colours and their bake are made in that pose.
+POSED = {}
+
+
+def share(o):
+    """The shirt's "arm" (player_clothes.garments): how much each point follows its arm."""
+    a = np.empty(len(o.data.vertices))
+    o.data.attributes["arm"].data.foreach_get("value", a)
+    return a
+
+
+def thin_out(src, name, tris_, J, posed=None):
+    """A light copy of the shirt `src` (its points `posed` with the arms out, else from its "arm"), thinned and cut with
+    the arms held out, then back in the rest pose; POSED keeps it as it was."""
+    if posed is None:
+        posed = (C.arms_out(arrays(src), share(src), J), share(src))
+    o = L.copy_of(src, name)
+    if src.data.uv_layers:
+        o.data.uv_layers.new(name="UVMap").data.foreach_set("uv", uv_of(src).ravel())
+    put(o, posed[0])
+    L.thin(o, tris_)
+    return o, posed
+
+
+def back_to_rest(o, ref, J):
+    """`o`, made with the arms out from points `ref` (POSED's pair): its own share of the arm, and back in the rest pose."""
+    p = arrays(o)
+    a = C.share_of(p, ref[0], ref[1], k=3)
+    put(o, C.arms_out(p, a, J, back=True))
+    POSED[o.name] = (p, a)
+
+
+HARD = ("radio", "med", "mag")
+
+
+class Skin:
+    """The sculpt's skin with its weights: as a whole, without the arms, and with the arms held out; how wide the ribs are."""
+
+    def __init__(self, co, W, J):
+        self.W, self.vest = W, None
+        own = np.array([sum(x for b, x in w.items() if b.startswith(ARM)) for w in W])
+        self.all, self.trunk = self.tree(co, range(len(co))), self.tree(co, np.flatnonzero(own < 0.15))
+        self.out = self.tree(C.arms_out(co, own, J), range(len(co)))  # the arms held out, as the shirt was hung
+        ribs = co[own < 0.3]
+        self.z = np.arange(0.96, 1.40, 0.02)
+        self.half = np.array([np.abs(ribs[np.abs(ribs[:, 2] - z) < 0.015][:, 0]).max() for z in self.z])
+        self.half = np.minimum(self.half, 0.165)
+
+    @staticmethod
+    def tree(co, which):
+        t = KDTree(len(which))
+        for i in which:
+            t.insert(co[i], int(i))
+        t.balance()
+        return t
+
+    def near(self, tree, q, allow):
+        t = {}
+        for _, i, dist in tree.find_n(q, 6):
+            for b, x in self.W[i].items():
+                if allow == ("",) or b in allow:
+                    t[b] = t.get(b, 0) + x / (dist + 0.004)
+        s = sum(t.values())
+        return {b: x / s for b, x in t.items()} if s else {}
+
+
+def tuck(cloth, skin, over=0.006, arm=None):
+    """The shirt close to the ribs, where the vest lies on it. `arm`: how much each point follows its arm (the shirt's
+    "arm"): that much of it stays. Without it everything is pressed in, the sleeves too (what the vest is laid on)."""
+    p = arrays(cloth)
+    for i, q in enumerate(p):
+        wide = float(np.clip(np.interp(q[2], skin.z, skin.half), 0.15, 0.16)) + over
+        out = abs(q[0]) - wide + 0.008
+        if out > 0 and q[2] > 1.04:
+            k = float(smooth((q[2] - 1.04) / 0.06)) * (1 - (arm[i] if arm is not None else 0))
+            p[i, 0] -= np.sign(q[0]) * k * (out - 0.008 * (1 - np.exp(-out / 0.008)))
+    put(cloth, p)
+
+
+def even(o, res, rounds):
+    """The weights smoothed over the cloth: each point's halfway to its neighbours', `rounds` times."""
+    e = np.array([tuple(x.vertices) for x in o.data.edges])
+    names = sorted({b for t in res for b in t})
+    w = np.array([[t.get(b, 0) for b in names] for t in res])
+    w /= w.sum(1, keepdims=True)
+    for _ in range(rounds):
+        s, k = np.zeros_like(w), np.zeros((len(w), 1))
+        for a, b in ((0, 1), (1, 0)):
+            np.add.at(s, e[:, a], w[e[:, b]])
+            np.add.at(k, e[:, a], 1)
+        w = (w + s / np.maximum(k, 1)) / 2
+    return [{b: x for b, x in zip(names, row) if x > 0.004} for row in w]
+
+
+def weights(p, o, skin):
     """Each point's weights: those of the nearest skin, of the bones its piece may follow."""
     allow = HANG[p.hang]
     if p.name == "face":
         allow = ("Head", "Neck", "Chest")
     res = []
-    for q in arrays(o):
-        t = {}
-        # The shirt on the trunk stays under the vest: an arm pulls only its own sleeve along.
-        mine = float(smooth((abs(q[0]) - 0.125) / 0.075)) if p.name == "shirt" else 1.0
-        for _, i, dist in tree.find_n(q, 6):
-            k = 1 / (dist + 0.004)
-            for b, x in W[i].items():
-                if allow == ("",) or b in allow:
-                    own = mine if b.startswith(("UpperArm", "LowerArm")) else 1.0
-                    t[b] = t.get(b, 0) + x * k * own
-                    if own < 1:
-                        t["Chest"] = t.get("Chest", 0) + x * k * (1 - own)
-        if not t:
-            t = {allow[0]: 1.0}
+    posed = POSED.get(o.name)
+    for i, q in enumerate(arrays(o)):
+        t = skin.near(skin.trunk if p.hang == "torso" else skin.all, q, allow)  # the hanging arm is no part of the vest
+        if posed is not None:  # the shirt: from the body with its arms out, as it was hung, where a sleeve and a side are apart
+            t = skin.near(skin.out, posed[0][i], allow)
+            if skin.vest and q[2] > 1.06:  # and under the plates and the straps over the shoulders it goes with those
+                k = float(smooth((skin.vest.find_nearest(Vector(q))[3] - 0.015) / 0.04))
+                k = max(k, float(smooth((posed[1][i] - 0.55) / 0.3)))  # but not the sleeve under the arm
+                still = skin.near(skin.trunk, q, HANG["torso"]) or t
+                t = {b: t.get(b, 0) * k + still.get(b, 0) * (1 - k) for b in {**t, **still}}
+        res.append(t or {allow[0]: 1.0})
+    if p.name == "shirt":  # no point jumps ahead of its neighbours: no ragged edge where the sleeve leaves the ribs
+        res = even(o, res, 5)
+    for i, t in enumerate(res):
         best = sorted(t.items(), key=lambda e: -e[1])[:4]
         s = sum(x for _, x in best)
-        res.append({b: x / s for b, x in best if x / s > 0.01})
+        res[i] = {b: x / s for b, x in best if x / s > 0.01}
+    if p.name.startswith(HARD):  # full of hard things: it doesn't bend
+        t = {}
+        for w in res:
+            for b, x in w.items():
+                t[b] = t.get(b, 0) + x / len(res)
+        best = sorted(t.items(), key=lambda e: -e[1])[:4]
+        res = [{b: x / sum(x for _, x in best) for b, x in best}] * len(res)
     return res
 
 
@@ -339,7 +435,11 @@ def picture(name, size, fill):
     return img
 
 
-def bake(pieces, size, samples):
+def bake(pieces, size, samples, ribs):
+    """`ribs`: the shirt without sleeves; the vest's shade is made against that, not under the hanging arms."""
+    vest = ("plate", "side", "shoulder", "mag", "admin", "radio", "med")
+    shirt = next(p for p in pieces if p.name == "shirt")
+    ribs.hide_render = True
     sc = bpy.context.scene
     sc.render.engine = "CYCLES"
     sc.cycles.device = "CPU"
@@ -375,6 +475,8 @@ def bake(pieces, size, samples):
         for kind, img in imgs.items():
             sc.cycles.samples = samples if kind == "AO" else 4
             p.target.image = img
+            bare = kind == "AO" and p.name.startswith(vest)
+            shirt.hi.hide_render, ribs.hide_render = bare, not bare
             bpy.ops.object.bake(type=kind)
         p.lo.hide_render = True
     out = {}
@@ -411,22 +513,26 @@ def save(path, a):
 
 
 # ---- What the game draws.
-def flat(pieces, los, tree, W):
+def flat(pieces, los, skin):
     """The light pieces as one mesh: points shared only where their place in the texture, normal and colour are the same."""
     P, N, U, S, wts, idx = [], [], [], [], [], []
+    front = None
     for p, o in zip(pieces, los):
+        if front is None and p.name.startswith(BEHIND):
+            front = (len(P), len(idx))
         me = o.data
         me.calc_loop_triangles()
         co, uv = arrays(o), uv_of(o)
         nn = normals(o)
-        w = weights(p, o, tree, W)
+        w = weights(p, o, skin)
         slot_of = getattr(p, "slot_of", None)
+        at = POSED[o.name][0] if o.name in POSED else co
         kept = {}
         for t in me.loop_triangles:
             c = co[list(t.vertices)]
             if np.linalg.norm(np.cross(c[1] - c[0], c[2] - c[0])) < 1e-10:
                 continue
-            s = slot_of(c.mean(0)) if slot_of else p.slot
+            s = slot_of(at[list(t.vertices)].mean(0)) if slot_of else p.slot
             for v, l in zip(t.vertices, t.loops):
                 key = (v, s, round(uv[l][0] * 8192), round(uv[l][1] * 8192))
                 if key not in kept:
@@ -437,7 +543,7 @@ def flat(pieces, los, tree, W):
                     S.append(s)
                     wts.append(w[v])
                 idx.append(kept[key])
-    return dict(P=np.array(P), N=np.array(N), U=np.array(U), S=np.array(S), I=np.array(idx), W=wts)
+    return dict(P=np.array(P), N=np.array(N), U=np.array(U), S=np.array(S), I=np.array(idx), W=wts, F=np.array(front))
 
 
 def main():
@@ -464,32 +570,39 @@ def main():
     for o in list(bpy.data.objects):
         if o not in (tr, sh):
             bpy.data.objects.remove(o, do_unlink=True)
+    skin = Skin(co, W, J)
+    tuck(sh, skin, arm=share(sh))
     trunk = C.trunk_of(sh, co, W)
-    vest = G.carrier(trunk)
+    ribs = L.copy_of(sh, "ribs")  # the sleeves pressed flat on it: no holes under the arms
+    tuck(ribs, skin, 0.01)
+    vest = G.carrier(ribs)
+    skin.vest = G.bvh(*[p.lo for p in vest if p.name.startswith(("plate", "shoulder"))])
+    print("side panel out to", round(max(np.abs(arrays(p.lo)[:, 0]).max() for p in vest if p.name.startswith("side")), 3))
     pieces = vest + G.waist(trunk, tr, J) + cargo(tr, J) + L.boots(parts, J) + L.gloves(parts, J) + L.head(parts)
     bpy.data.objects.remove(trunk, do_unlink=True)
-    pieces += garment_pieces(tr, sh, J, [p for p in vest if p.name.startswith(("plate", "side", "shoulder"))])
+    pieces += garment_pieces(tr, sh, J)
     print(f"made {len(pieces)} pieces in {time.time() - t0:.0f} s")
 
-    drawn = [p for p in pieces if p.lo]
+    drawn = sorted((p for p in pieces if p.lo), key=lambda p: p.name.startswith(BEHIND))
     for p in drawn:
         unwrap(p.lo, seams_of(p, J))
         size_uv(p.lo, FINER.get(p.name, 1.0))
     pack([p.lo for p in drawn])
-    tree = KDTree(len(co))
-    for i, q in enumerate(co):
-        tree.insert(q, i)
-    tree.balance()
-    near = flat(drawn, [p.lo for p in drawn], tree, W)
+    near = flat(drawn, [p.lo for p in drawn], skin)
     # The lighter copy, its pieces thinned where they stand in the texture.
     far_pieces = [p for p in drawn if not p.name.startswith(NEAR_ONLY) or p.name in ("thigh",)]
     far_lo = []
     for p in far_pieces:
-        o = L.copy_of(p.lo, p.lo.name + "_far")
-        o.data.uv_layers.new(name="UVMap").data.foreach_set("uv", uv_of(p.lo).ravel())
-        L.thin(o, max(16, tris(p.lo) * (0.34 if tris(p.lo) > 400 else 0.30)))
+        n = max(16, tris(p.lo) * (0.34 if tris(p.lo) > 400 else 0.30))
+        if p.lo.name in POSED:
+            o, ref = thin_out(p.lo, p.lo.name + "_far", n, J, POSED[p.lo.name])
+            back_to_rest(o, ref, J)
+        else:
+            o = L.copy_of(p.lo, p.lo.name + "_far")
+            o.data.uv_layers.new(name="UVMap").data.foreach_set("uv", uv_of(p.lo).ravel())
+            L.thin(o, n)
         far_lo.append(o)
-    far = flat(far_pieces, far_lo, tree, W)
+    far = flat(far_pieces, far_lo, skin)
     for o in far_lo:
         bpy.data.objects.remove(o, do_unlink=True)
     print("triangles near", len(near["I"]) // 3, "points", len(near["P"]), "; far", len(far["I"]) // 3, "points", len(far["P"]))
@@ -503,14 +616,20 @@ def main():
         for i, w in enumerate(m["W"]):
             for j, (b, x) in enumerate(w.items()):
                 ji[i, j], jw[i, j] = names.index(b), x
-        data.update({f"{k}_P": m["P"], f"{k}_N": m["N"], f"{k}_U": m["U"], f"{k}_S": m["S"], f"{k}_I": m["I"], f"{k}_J": ji, f"{k}_W": jw})
+        data.update({f"{k}_P": m["P"], f"{k}_N": m["N"], f"{k}_U": m["U"], f"{k}_S": m["S"], f"{k}_I": m["I"], f"{k}_J": ji, f"{k}_W": jw, f"{k}_F": m["F"]})
+    assert all(np.allclose(data[k + "_W"].sum(1), 1, atol=0.02) for k in ("near", "far")), "a point without its weights"
     np.savez(os.path.join(a.work, "figure.npz"), **data)
     bpy.ops.wm.save_as_mainfile(filepath=os.path.join(a.work, "figure.blend"))
 
     t1 = time.time()
-    got = bake(pieces, a.size, a.samples)
+    # Baked with the shirt's arms held out, as it was hung: in the rest pose the sleeves lie in its sides.
+    shirt = next(p for p in pieces if p.name == "shirt")
+    put(shirt.hi, C.arms_out(arrays(shirt.hi), share(shirt.hi), J))
+    put(shirt.lo, POSED[shirt.lo.name][0])
+    got = bake(pieces, a.size, a.samples, ribs)
     filled = got["NORMAL"][..., 3] > 0.5
     rough = np.full(filled.shape, 0.85, np.float32)
+    cloth = np.zeros(filled.shape, bool)
     # Each piece's roughness over its own place: its triangles drawn into the picture.
     for p in drawn:
         uv = uv_of(p.lo) * a.size
@@ -524,8 +643,11 @@ def main():
             s = 1 if (q[1][0] - q[0][0]) * (q[2][1] - q[0][1]) - (q[1][1] - q[0][1]) * (q[2][0] - q[0][0]) > 0 else -1
             m = np.all([s * v > -1.5 * a.size / 512 for v in e], 0)
             rough[y0:y0 + m.shape[0], x0:x0 + m.shape[1]][m] = p.rough
+            cloth[y0:y0 + m.shape[0], x0:x0 + m.shape[1]][m] = p.name == "shirt"
     n = got["NORMAL"][..., :3]
-    aos = np.stack([0.15 + 0.85 * got["AO"][..., 0], rough, got["EMIT"][..., 0]], 2)
+    shade = 0.15 + 0.85 * got["AO"][..., 0]
+    shade[cloth] = np.maximum(shade[cloth], 0.5)  # under the arms too: they come up
+    aos = np.stack([shade, rough, got["EMIT"][..., 0]], 2)
     save(os.path.join(a.work, "player_normal.png"), grow(n, filled, 12))
     save(os.path.join(a.work, "player_aos.png"), grow(aos, filled, 12))
     print(f"baked in {time.time() - t1:.0f} s; {filled.mean() * 100:.0f} % of the picture used; all in {time.time() - t0:.0f} s")

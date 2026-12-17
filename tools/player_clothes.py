@@ -140,6 +140,50 @@ def drape(o, body, pinned, grow, frames=45, stiff=6.0, bend=0.4, gravity=0.6, th
     put(o, co)
 
 
+# The arms held out while the shirt is hung (rad, from hanging): its sleeves and its sides are then cloth of their own. In
+# the rest pose the arms hang against the ribs, and a shirt hung there is one bulge of both, which stretches into a web
+# under the arm as soon as the arm comes up. Games model their figures in such an "A pose" for the same reason.
+ARMS_OUT = math.radians(40)
+ARM = ("UpperArm", "LowerArm", "Wrist", "Thumb", "Index", "Middle", "Ring", "Pinky")
+
+
+def arm_share(W):
+    """How much each point of the body follows its arm (0..1)."""
+    return np.array([sum(x for b, x in w.items() if b.startswith(ARM)) for w in W])
+
+
+def arms_out(p, arm, J, back=False):
+    """Points `p`, each following its arm by `arm` (0..1), with the arms held out by ARMS_OUT about the shoulder joint
+    (blended as skinning blends: (1 - arm) of the rest and `arm` of the turned point); `back`: from there to the rest."""
+    p = np.asarray(p, float)
+    q = p.copy()
+    for s, g in (("L", 1), ("R", -1)):
+        j = np.array(J["UpperArm" + s])
+        c, n = math.cos(ARMS_OUT), math.sin(ARMS_OUT) * g
+        turn = np.array([[c, 0, -n], [0, 1, 0], [n, 0, c]])  # about the front-back axis: the hand out to its side
+        side = (p[:, 0] * g > 0) & (arm > 1e-4)
+        a = np.asarray(arm)[side][:, None, None]
+        m = (1 - a) * np.eye(3) + a * turn
+        d = p[side] - j
+        d = np.linalg.solve(m, d[..., None])[..., 0] if back else np.einsum("nij,nj->ni", m, d)
+        q[side] = d + j
+    return q
+
+
+def share_of(p, co, arm, k=6):
+    """The arm share of points `p` from the nearest of the body's points `co` (in the same pose)."""
+    t = KDTree(len(co))
+    for i, q in enumerate(co):
+        t.insert(q, i)
+    t.balance()
+    out = np.empty(len(p))
+    for n, q in enumerate(p):
+        near = t.find_n(q, k)
+        w = np.array([1 / (d + 0.004) for _, _, d in near])
+        out[n] = (w * arm[[i for _, i, _ in near]]).sum() / w.sum()
+    return out
+
+
 def shell(co, faces, region, out, name, voxel=0.0075, soften=10):
     """The body's surface smoothed and stood out by `out` (per point, m) as an even mesh of small squares."""
     o = mesh_object(name, co, faces)
@@ -179,10 +223,15 @@ def garments(parts, J, W):
         p[:, 1] += (c[1] - p[:, 1]) * 0.12 * t
     put(tr, p)
     drape(tr, col, pin, 0.11, bend=1.6, stiff=10)
+    col.modifiers.remove(col.modifiers["hit"])
 
-    # ---- The shirt: closer to the chest (the vest goes over it), full sleeves, cuffs at the wrist.
+    # ---- The shirt: closer to the chest (the vest goes over it), full sleeves, cuffs at the wrist. Hung with the arms
+    # held out (ARMS_OUT), then brought back to the rest pose; its points keep how much they follow the arm ("arm").
+    co = arms_out(co, arm, J)
+    col = mesh_object("under_out", co, faces)
+    relax(col, clad, 6)
     hem = 0.985
-    el, wr = np.array(J["LowerArmL"]), np.array(J["WristL"])
+    el, wr = arms_out(np.array([J["LowerArmL"], J["WristL"]]), np.ones(2), J)
     d = wr - el
     q = np.abs(co[:, 0])[:, None] * [1, 0, 0] + co * [0, 1, 1]
     t = np.where(arm > 0.5, (q - el) @ d / (d @ d), -1)
@@ -205,6 +254,11 @@ def garments(parts, J, W):
         mend(o)
         finer(o)
         relax(o, np.ones(len(o.data.vertices), bool), 1, 0.4)
+    p = arrays(sh)
+    share = share_of(p, co, arm)
+    put(sh, arms_out(p, share, J, back=True))
+    sh.data.attributes.new("arm", "FLOAT", "POINT").data.foreach_set("value", share)
+    print("shirt hung with the arms out; back in the rest pose, its points within", round(float(np.abs(arms_out(arrays(sh), share, J) - p).max()), 6), "of where they hung")
     return tr, sh, col
 
 

@@ -559,7 +559,7 @@ landscape();
 applyQuality();
 label();
 Promise.all([new GLTFLoader().loadAsync('/models/parachute.glb'), swatReady]).then(([g, ok]) => {
-  if (!ok) throw new Error('swat.glb did not load');
+  if (!ok) throw new Error('player.glb did not load');
   gltf = g;
   build();
   tick();

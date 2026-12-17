@@ -66,9 +66,10 @@ export interface Pose {
   bike?: { pedals: [THREE.Vector3, THREE.Vector3]; grips: [THREE.Vector3, THREE.Vector3] } | null;
   /**
    * In a car's seat (world/carPeople.ts, with `seat`): where the ankles and the wrists go, left then right, in the world;
-   * how far the head turns (rad, to the left); how far apart the knees go (m)
+   * how far the head turns (rad, to the left); how far apart the knees go (m); `frame`: the turn of a seat that leans with
+   * what it is in (a helicopter), its nose to -z: the knees and the lean over the sticks go by it instead of the world's up
    */
-  car?: { feet: [THREE.Vector3, THREE.Vector3]; hands: [THREE.Vector3, THREE.Vector3]; head: number; knees: number } | null;
+  car?: { feet: [THREE.Vector3, THREE.Vector3]; hands: [THREE.Vector3, THREE.Vector3]; head: number; knees: number; frame?: THREE.Quaternion } | null;
   /** On a horse (world/horses.ts, with `seat`): its stirrups and how its saddle moves */
   horse?: RiderFeel | null;
   /** Getting on or off a horse (net/avatars.ts): how far into the saddle, 0 standing beside it .. 1 seated */
@@ -179,9 +180,24 @@ interface Template {
   /** The full mesh and the lighter one, on one skeleton */
   near: THREE.BufferGeometry;
   far: THREE.BufferGeometry;
+  /** The same two without what hangs on the back, for a seat */
+  seated: { near: THREE.BufferGeometry; far: THREE.BufferGeometry };
   grip: ReturnType<typeof gripPose>;
 }
 let template: Template | null = null;
+
+/** A figure's mesh without the pack and the pouches behind: they come last in it (tools/player.py BEHIND). */
+function withoutPack(mesh: THREE.Mesh): THREE.BufferGeometry {
+  const { points, corners } = mesh.userData as { points: number; corners: number };
+  const g = new THREE.BufferGeometry();
+  for (const [name, a] of Object.entries(mesh.geometry.attributes)) {
+    const part = new THREE.BufferAttribute(new (a.array.constructor as Float32ArrayConstructor)(points * a.itemSize), a.itemSize, a.normalized);
+    for (let i = 0; i < points; i++) for (let k = 0; k < a.itemSize; k++) part.setComponent(i, k, a.getComponent(i, k));
+    g.setAttribute(name, part);
+  }
+  g.setIndex(new THREE.BufferAttribute(mesh.geometry.index!.array.slice(0, corners), 1));
+  return g;
+}
 
 /** Starts loading at once; resolves false if the model can't be loaded (block figures are used then). */
 export const swatReady: Promise<boolean> = new GLTFLoader().loadAsync('/models/player.glb').then(
@@ -202,7 +218,7 @@ export const swatReady: Promise<boolean> = new GLTFLoader().loadAsync('/models/p
     light.removeFromParent(); // only its shape is used, on the same skeleton
     const reference = SkeletonUtils.clone(gltf.scene);
     reference.rotation.y = Math.PI;
-    template = { scene: gltf.scene, clips, flinch, near: mesh.geometry, far: light.geometry, grip: gripPose(reference, clips.get('Grip')!, clips.get('Hold')!) };
+    template = { scene: gltf.scene, clips, flinch, near: mesh.geometry, far: light.geometry, seated: { near: withoutPack(mesh), far: withoutPack(light) }, grip: gripPose(reference, clips.get('Grip')!, clips.get('Hold')!) };
     return true;
   },
   () => false,
@@ -212,7 +228,7 @@ export const hasSwat = (): boolean => !!template;
 
 /**
  * The baked pictures every figure shares (tools/player_maps.py), laid out as glTF's coordinates: the normals; and the
- * shade the figure casts on itself (R), how rough it is (G) and how light the cloth is (B). 2048 pixels, 1024 on phones.
+ * shade the figure casts on itself (R), how rough it is (G) and how light the cloth is (B). 2048 pixels, 512 on phones.
  */
 interface FigureMaps { normal: THREE.Texture; aos: THREE.Texture }
 let maps: FigureMaps | null = null;
@@ -418,6 +434,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
     map: palette(outfit, color, team), emissiveMap: glowOf(team), normalMap: normal, aoMap: aos, roughnessMap: aos, roughness: 1, metalness: 0,
   });
   paint.normalScale.y = -1; // the pictures are laid out as glTF's, their rows from the top
+  paint.shadowSide = THREE.DoubleSide; // the side to the sun casts too: no light leaks onto the cloth behind it
   paint.emissive = GLOW; // shared by every figure: the night's strength (setTeamGlow)
   figure.material = paint;
   figure.castShadow = true;
@@ -582,6 +599,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
   let surge = 0;
   let yawWas = NaN;
   let speedWas = 0;
+  let distant = false;
   let clock = 0;
   let skip = 0;
   let pending = 0;
@@ -603,6 +621,9 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
   const fwd = new THREE.Vector3();
   const right = new THREE.Vector3();
   const UP = new THREE.Vector3(0, 1, 0);
+  const seatFwd = new THREE.Vector3();
+  const seatRight = new THREE.Vector3();
+  const seatUp = new THREE.Vector3();
 
   // On a horse: how far the seat is in a half seat (the gallop) and in the fold over a jump, for the hands.
   let seatGallop = 0;
@@ -689,7 +710,9 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       const k = (rate: number) => 1 - Math.exp(-dt * rate);
       const alive = p.alive;
       const edge = light ? FAR_FROM.low : FAR_FROM.full;
-      figure.geometry = p.far > (figure.geometry === t.far ? edge * 0.9 : edge) ? t.far : t.near;
+      distant = p.far > (distant ? edge * 0.9 : edge);
+      const shape = p.seat !== null && p.car ? t.seated : t; // no pack between the back and a seat
+      figure.geometry = distant ? shape.far : shape.near;
       const riding = p.seat !== null && alive;
       const flying = p.flying && alive && !riding;
       const inAir = alive && !flying && !riding && (p.air > 0.2 || (p.air > 0.06 && Math.abs(p.vy) > 1.5));
@@ -825,6 +848,17 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       const sitting = riding && p.car ? p.car : null; // in a car's seat
       const saddle = riding && !p.bike && !sitting && p.horse ? p.horse : null; // on a horse
       const rideW = saddle ? Math.max(0, Math.min(1, p.ride ?? 1)) : 0;
+      // In a seat that leans with what it is in (a helicopter in a turn): its own forward, right and up; else the world's.
+      const tilted = sitting?.frame;
+      if (tilted) {
+        seatFwd.set(0, 0, -1).applyQuaternion(tilted);
+        seatUp.set(0, 1, 0).applyQuaternion(tilted);
+        seatRight.crossVectors(seatFwd, seatUp).normalize();
+      } else {
+        seatFwd.copy(fwd);
+        seatRight.copy(right);
+        seatUp.copy(UP);
+      }
       if (ikLegs && deathW < 0.99 && (crouchW > 0.005 || airW > 0.005 || flyW > 0.005 || riding || dip > 0)) {
         const live = 1 - deathW;
         for (const l of legs) worldPos(l.ankle, l.planted);
@@ -842,7 +876,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
         let lean = CROUCH_LEAN * crouchW * live + flyW * 0.35 * Math.max(0, Math.min(1, p.forward / 3)) + (cycling ? 0.3 : 0) + dip * 1.5; // on a bike, over the bars; landing, over the knees
         const seatLean = saddle ? seatOnHorse(saddle, rideW) : 0; // on a horse, as its gait asks
         lean += seatLean;
-        rotateWorld(spine[0], right, -lean);
+        rotateWorld(spine[0], seatRight, -lean);
         if (seatLean > 0) {
           // Leaning over the horse the head stays up, looking ahead.
           rotateWorld(neck, right, seatLean * 0.4);
@@ -873,7 +907,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
           }
           // The knees forward and out (in the stirrups wide; on a bike forward and up, over the pedals; in a car as wide as the seat says).
           if (saddle) worldPos(l.upper, pole).addScaledVector(fwd, 0.7).addScaledVector(right, l.sign * (0.04 + 0.2 * rideW)).addScaledVector(UP, -0.25); // along the saddle's flap
-          else worldPos(hips, pole).addScaledVector(fwd, 0.8).addScaledVector(right, l.sign * (sitting ? sitting.knees : 0.12 + ride * (cycling ? 0.04 : 0.3))).addScaledVector(UP, cycling || sitting ? 0.4 : -0.3);
+          else worldPos(hips, pole).addScaledVector(seatFwd, 0.8).addScaledVector(seatRight, l.sign * (sitting ? sitting.knees : 0.12 + ride * (cycling ? 0.04 : 0.3))).addScaledVector(seatUp, cycling || sitting ? 0.4 : -0.3);
           reach(l.upper, l.lower, l.ankle, l.target, pole);
           // The foot (hung from the root) follows its ankle when the ankle moved.
           v.copy(l.target).sub(l.planted);
@@ -948,7 +982,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       if (grips) {
         // On a bike: both hands on the grips, the elbows bent down and a little out (in a car on the wheel, or the lap).
         for (const [arm, grip, s] of [[arms.l, grips[0], -1], [arms.r, grips[1], 1]] as const) {
-          worldPos(arm.upper, pole).addScaledVector(UP, -0.45).addScaledVector(right, s * 0.3).addScaledVector(fwd, -0.15);
+          worldPos(arm.upper, pole).addScaledVector(seatUp, -0.45).addScaledVector(seatRight, s * 0.3).addScaledVector(seatFwd, -0.15);
           reach(arm.upper, arm.lower, arm.wrist, grip, pole);
         }
       }

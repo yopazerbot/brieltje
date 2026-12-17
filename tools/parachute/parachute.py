@@ -7,7 +7,7 @@ Run (Blender 5.2, no window), from the repository root:
   blender -b -P tools/parachute/parachute.py -- --renders <dir>       # also the review renders
   blender -b -P tools/parachute/parachute.py -- --variants <dir>      # only the design variations
 Options: --out <glb> (web/public/models/parachute.glb), --manifest <json> (docs/parachute/manifest.json),
---avatar <glb> (web/public/models/swat.glb), --variant A|B|C (B), --samples <n> (Cycles, 64),
+--avatar <glb> (tools/assets/swat.glb), --variant A|B|C (B), --samples <n> (Cycles, 64),
 --turntable (with --renders: a turntable video, needs ffmpeg), --no-export.
 
 Our own design, made for Brieltje: a soft rectangular ram-air canopy of nine inflated cells (cream with
@@ -79,7 +79,7 @@ def args():
     ap = argparse.ArgumentParser(prog="blender -b -P tools/parachute/parachute.py --")
     ap.add_argument("--out", default=os.path.join(REPO, "web", "public", "models", "parachute.glb"))
     ap.add_argument("--manifest", default=os.path.join(REPO, "docs", "parachute", "manifest.json"))
-    ap.add_argument("--avatar", default=os.path.join(REPO, "web", "public", "models", "swat.glb"))
+    ap.add_argument("--avatar", default=os.path.join(REPO, "tools", "assets", "swat.glb"))
     ap.add_argument("--blend", default="")
     ap.add_argument("--renders", default="")
     ap.add_argument("--variants", default="")
@@ -173,7 +173,7 @@ GLOW = 0.28                        # the canopy's faint emissive: light through 
                                    # underside still reads (glTF emissiveFactor = colour x GLOW)
 
 
-# ======== The figure: the game's swat.glb, scaled to 1.8 m and turned to face +Y (the GLB's -Z).
+# ======== The figure: tools/assets/swat.glb, scaled to 1.8 m and turned to face +Y (the GLB's -Z).
 def game_scale(path):
     """The scale and lift net/swat.ts gives the figure: 1.8 m over the height of its skinned meshes as three.js
     loads them (Box3.setFromObject skins them in the pose of the file's nodes, which isn't the bind pose:
@@ -1346,7 +1346,7 @@ def manifest(path, info, variant):
             "Pilot": "pelvis: the figure's Body bone follows its change from rest",
             "Thigh_X / Shin_X / Foot_X": "heads at the figure's hip, knee and ankle; the legs reach the ankle by two-bone IK with the knee as pole; Foot.X follows Foot_X's change",
             "Grip_X": "the palm's centre: the wrist goes 5 cm short of it towards the shoulder (two-bone IK, Elbow_X as pole)",
-            "figure_scale": round(AV_SCALE, 5), "figure": "web/public/models/swat.glb (Quaternius, CC0), not included in this file",
+            "figure_scale": round(AV_SCALE, 5), "figure": "tools/assets/swat.glb (Quaternius, CC0), not included in this file",
         },
         "dimensions": {
             "span_flat_m": SPAN, "span_projected_m": round(2 * ARC_R * math.sin(HALF / ARC_R), 3),

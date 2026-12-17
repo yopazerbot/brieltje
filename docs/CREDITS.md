@@ -50,7 +50,8 @@ Drawn in code at start-up, no image files: smoke, fire, sparks and debris sprite
 
 | Asset | Author | Licence | Source |
 |---|---|---|---|
-| SWAT (rigged, 24 animations), `web/public/models/swat.glb`, recoloured per player in the game | Quaternius | CC0 1.0 | https://poly.pizza/m/Btfn3G5Xv4 |
+| The players' figures (`web/public/models/player.glb` and its baked pictures in `web/public/models/player/`): made by `tools/player.py`, `tools/player_rig.py` and `tools/player_maps.py` from the male body of the "Human Base Meshes" (below); the clothes, the gear, the textures and the movements are our own, but for two | Blender Studio, our own | CC0 1.0 | (as below) |
+| SWAT (rigged, 24 animations), `tools/assets/swat.glb`: no longer in the game itself; the axes of its skeleton and two of its movements, the fall and the flinch, are carried over into `player.glb` | Quaternius | CC0 1.0 | https://poly.pizza/m/Btfn3G5Xv4 |
 | Cat (animated), `web/public/models/cat.glb` | Quaternius | CC0 1.0 | https://poly.pizza/m/2f54vbV0In |
 | "Shiba Inu" (rigged, animated), `tools/assets/shiba_inu.glb`, made into the small dog `web/public/models/dog.glb` (ears folded, a short tail, new sitting and lying poses, a coat the game colours) by `tools/dog.py` | Quaternius | CC0 1.0 | https://poly.pizza/m/y4wdQpg767 |
 | The villagers' bodies: the realistic male and female bodies with their eyes from the "Human Base Meshes" bundle v1.2.0 (`human-base-meshes-bundle-v1.2.0.zip`, 49.7 MB), thinned into `tools/assets/people/body_male.glb` and `body_female.glb` by `tools/people_assets.py`, then rigged, posed, given each kind's proportions and dressed by `tools/villagers.py` | Blender Studio | CC0 1.0 | https://download.blender.org/demo/asset-bundles/human-base-meshes/human-base-meshes-bundle-v1.2.0.zip |

@@ -22,7 +22,7 @@ import struct
 import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-OLD = os.path.join(HERE, "..", "web", "public", "models", "swat.glb")
+OLD = os.path.join(HERE, "assets", "swat.glb")
 X, Y, Z = np.eye(3)
 FPS = 30
 SLOTS = 16  # the palette's columns (swat.ts)
@@ -556,7 +556,8 @@ def mesh(w, d, k, order):
           "TEXCOORD_1": w.add(np.round(slot * 65535).astype(np.uint16), "VEC2", True, 34962),
           "JOINTS_0": w.add(order[d[k + "_J"]].astype(np.uint8), "VEC4", target=34962),
           "WEIGHTS_0": w.add(wt.astype(np.uint8), "VEC4", True, 34962)}
-    return {"name": "Figure_" + k, "primitives": [{"attributes": at, "indices": w.add(d[k + "_I"].astype(np.uint16), "SCALAR", target=34963)}]}
+    front = dict(zip(("points", "corners"), (int(x) for x in d[k + "_F"])))  # all but what hangs on the back comes first
+    return {"name": "Figure_" + k, "extras": front, "primitives": [{"attributes": at, "indices": w.add(d[k + "_I"].astype(np.uint16), "SCALAR", target=34963)}]}
 
 
 # How far each joint of a hand at rest is closed (degrees), from the palm out.

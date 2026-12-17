@@ -19,8 +19,8 @@ This folder holds the assets, their animation and an isolated preview, and since
 | `docs/parachute/*.jpg`, `turntable.mp4` | Review images |
 
 `web/public/` is copied into the build, so the GLB ships with the game but nothing loads it yet
-(0.13 MB over the wire if something does). The figure is not in the GLB. The preview and the renders use the game's own `swat.glb` (Quaternius,
-CC0, already in `docs/CREDITS.md`). Everything else is our own work, made for Brieltje, with no brand
+(0.13 MB over the wire if something does). The figure is not in the GLB. The preview uses the game's own player figure
+(`player.glb`); the renders use `tools/assets/swat.glb` (Quaternius, CC0, in `docs/CREDITS.md`). Everything else is our own work, made for Brieltje, with no brand
 marks, so no new credits are needed.
 
 ## Design
@@ -417,4 +417,4 @@ list as it was:
 ## Licence
 
 The parachute, its generator and the preview code are our own work under the project's licence
-(CC BY-NC 4.0). The preview and the renders use `swat.glb` by Quaternius (CC0), already credited.
+(CC BY-NC 4.0). The renders use `tools/assets/swat.glb` by Quaternius (CC0), already credited.

@@ -22,9 +22,10 @@ export const SEATS = 4;
 /**
  * How a figure sits in each seat: the hips `drop` m under the seat's point, the body leaning back by `recline` about
  * it (the figure's root SEAT_HIP under the hips, as on a horse), the knees `knees` m either side of the seat's middle,
- * the head turned `out` to its window (rad, to the left), PACK m ahead of the seat's point for the pack on its back.
+ * the head turned `out` to its window (rad, to the left), `vest` m ahead of the seat's point for the plate on its back (the pack itself is left off in a seat: net/swat.ts).
  * The grips are low, so the pilot also leans its upper body forward over the sticks, as a rider over the bars
- * (net/swat.ts), sits nearly upright and 6.5 cm into the cushion. The pilot's ankles go `heel` from each pedal's point and the wrists `wristCyclic` and
+ * (net/swat.ts), sits nearly upright and 6.5 cm into the cushion. The pilot's ankles go `heel` from each pedal's point (the left
+ * `out` further to its outer side), and the wrists `wristCyclic` and
  * `wristCollective` from the grips (towards the shoulders: the fist round the grip); the passengers' ankles on the floor
  * `ahead` of the hips and `spread` either side, the wrists over the thighs (`lap`).
  */
@@ -32,16 +33,16 @@ export interface Fit {
   recline: number;
   drop: number;
   knees: number;
+  vest: number;
   out: number;
 }
-export const PILOT = { heel: [0, 0.07, 0.1], wristCyclic: [0.03, 0.07, 0.06], wristCollective: [0.02, 0.06, 0.02] } as const;
-export const PASSENGER = { ahead: 0.38, spread: 0.085, ankle: 0.09, lap: { up: 0.26, ahead: 0.12, side: 0.12 } } as const;
-const PACK = [0.03, 0.05, 0.05, 0.05];
+export const PILOT = { heel: [0, 0.07, 0.1], out: 0.02, wristCyclic: [0.03, 0.07, 0.06], wristCollective: [0.02, 0.06, 0.02] } as const;
+export const PASSENGER = { ahead: 0.38, spread: 0.07, ankle: 0.09, lap: { up: 0.26, ahead: 0.12, side: 0.12 } } as const;
 export const FITS: readonly Fit[] = [
-  { recline: 0.07, drop: 0.065, knees: 0.155, out: 0 },
-  { recline: 0.14, drop: 0.04, knees: 0.14, out: 0.4 },
-  { recline: 0.14, drop: 0.04, knees: 0.14, out: -0.4 },
-  { recline: 0.14, drop: 0.04, knees: 0.14, out: 0.4 },
+  { recline: 0.07, drop: 0.065, knees: 0.155, vest: 0.012, out: 0 },
+  { recline: 0.14, drop: 0.04, knees: 0.14, vest: 0.035, out: 0.4 },
+  { recline: 0.14, drop: 0.04, knees: 0.14, vest: 0.035, out: -0.4 },
+  { recline: 0.14, drop: 0.04, knees: 0.14, vest: 0.035, out: 0.4 },
 ];
 /** The pilot's head: how far it turns with the machine's turn (per rad/s) and towards where it flies, the most (rad), how fast it follows (1/s) */
 const LOOK_TURN = 0.25;
@@ -107,7 +108,7 @@ const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 const angle = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 
 function place(i: number): Place {
-  const car: SeatCar = { feet: [new THREE.Vector3(), new THREE.Vector3()], hands: [new THREE.Vector3(), new THREE.Vector3()], head: 0, knees: FITS[i].knees };
+  const car: SeatCar = { feet: [new THREE.Vector3(), new THREE.Vector3()], hands: [new THREE.Vector3(), new THREE.Vector3()], head: 0, knees: FITS[i].knees, frame: new THREE.Quaternion() };
   return {
     seat: {
       x: 0, y: 0, z: 0, yaw: 0, pitch: 0, root: { x: 0, y: 0, z: 0 }, quat: new THREE.Quaternion(), tagUp: i, car,
@@ -143,7 +144,7 @@ export function seatPlaces(places: Place[], seatAt: (i: number) => THREE.Vector3
     const hip = seatAt(i);
     const at = _w.copy(hip);
     at.y -= fit.drop;
-    at.z -= PACK[i];
+    at.z -= fit.vest;
     _tilt.setFromAxisAngle(X_AXIS, fit.recline); // leaning back: the head goes to the back (+z)
     _v.copy(at).applyMatrix4(m);
     seat.x = _v.x;
@@ -158,9 +159,14 @@ export function seatPlaces(places: Place[], seatAt: (i: number) => THREE.Vector3
     seat.pitch = -fit.recline; // the head nods forward again
     head.set(0, 0.72, 0).applyQuaternion(_tilt).add(at).applyMatrix4(m);
     const c = seat.car;
+    c.frame?.copy(_q); // the machine's turn: the knees bend and the pilot leans by it in a banked turn
     if (i === 0) {
       // The pilot: the feet on the pedals, the left hand on the lever's grip, the right on the cyclic's.
-      for (let f = 0; f < 2; f++) c.feet[f].copy(vec(POINTS.pedals[f])).add(vec(PILOT.heel)).applyMatrix4(m);
+      for (let f = 0; f < 2; f++) {
+        c.feet[f].copy(vec(POINTS.pedals[f])).add(vec(PILOT.heel));
+        if (f === 0) c.feet[f].x -= PILOT.out; // the left on its pedal's outer half: that knee clear of the cyclic beside it
+        c.feet[f].applyMatrix4(m);
+      }
       gripAt('collective', sticks, c.hands[0]).add(vec(PILOT.wristCollective)).applyMatrix4(m);
       gripAt('cyclic', sticks, c.hands[1]).add(vec(PILOT.wristCyclic)).applyMatrix4(m);
       c.head = look;

@@ -54,7 +54,7 @@ function roleLabel(role: Role): THREE.SpriteMaterial {
 }
 
 /**
- * Other players. Normally the rigged SWAT character (see swat.ts); if that
+ * Other players. Normally the rigged figure of swat.ts; if that
  * model can't be loaded, these block figures stand in.
  *
  * Block figures: masked fighters in tactical gear (balaclava, vest with
@@ -86,7 +86,7 @@ const OUTFITS: Outfit[] = [
 // The server hands out these colours in order; each gets its own outfit, so everyone sees the same one.
 const COLORS = ['#f2b33d', '#4fa3e0', '#e0614f', '#5cc28a'];
 const SKIN = '#b5876a';
-/** The SWAT suit recoloured per player colour: olive, brown, desert, black. */
+/** The suit, recoloured per player colour: olive, brown, desert, black. */
 const SWAT_OUTFITS: SwatOutfit[] = [
   { main: '#4b4c3b', dark: '#25261f' },
   { main: '#5a4632', dark: '#2a241d' },
@@ -386,8 +386,8 @@ export interface Seat {
   roll?: number;
   pitch?: number;
   bike?: { pedals: [THREE.Vector3, THREE.Vector3]; grips: [THREE.Vector3, THREE.Vector3] };
-  /** In a car (world/carPeople.ts, with `root`): the root's turn in the world (the car's, the seat's lean back), the head's nod that undoes the lean (`pitch`), where the feet and hands go, and how many lines up the name goes */
-  car?: { feet: [THREE.Vector3, THREE.Vector3]; hands: [THREE.Vector3, THREE.Vector3]; head: number; knees: number };
+  /** In a car (world/carPeople.ts, with `root`): the root's turn in the world (the car's, the seat's lean back), the head's nod that undoes the lean (`pitch`), where the feet and hands go, and how many lines up the name goes; `frame`: a helicopter's turn (net/swat.ts) */
+  car?: { feet: [THREE.Vector3, THREE.Vector3]; hands: [THREE.Vector3, THREE.Vector3]; head: number; knees: number; frame?: THREE.Quaternion };
   quat?: THREE.Quaternion;
   tagUp?: number;
   /** On a horse (world/horses.ts): the stirrups, the gait and how the saddle moves, for the rider's seat (net/swat.ts) */
@@ -653,7 +653,7 @@ export class Avatars {
     const tagMat = a.tag.material as THREE.SpriteMaterial;
     tagMat.map?.dispose();
     tagMat.dispose();
-    // Block figures own their geometry; SWAT clones share the model's.
+    // Block figures own their geometry; rigged ones share the model's.
     if (!a.body.shared) {
       a.root.traverse((o) => {
         if (o instanceof THREE.Mesh && o.geometry !== headBox && o.geometry !== bodyBox && !o.geometry.userData.shared) o.geometry.dispose();
