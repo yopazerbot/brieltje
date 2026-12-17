@@ -330,3 +330,27 @@ test('a car somebody gets into stops being pushed; the numbers stay sane', () =>
   for (const k of ['x', 'y', 'z', 'yaw']) assert.ok(Number.isFinite(other[k]));
   assert.ok(PUSH.burst * 2 < 40, 'the flood guard of every message stands over it');
 });
+
+test('a claimed place on the far side of a wall from where the server had the car moves nothing', () => {
+  const run = (wall) => {
+    const { send, word, ticks, tesla, other, push } = onRoad(10);
+    // A thin wall along the road, between the Tesla and a place 1.5 m to its side, which still touches the parked car.
+    const zw = tesla.z + 0.7;
+    const solid = push.env.solids.boxFree;
+    if (wall) {
+      push.env.solids = {
+        ...push.env.solids,
+        boxFree(cx, cz, yaw, hl, hw, y0, y1) {
+          const f = [-Math.sin(yaw), -Math.cos(yaw)], r = [f[1], -f[0]];
+          const zs = [[1, 1], [1, -1], [-1, -1], [-1, 1]].map(([u, v]) => cz + f[1] * hl * u + r[1] * hw * v);
+          return Math.min(...zs) < zw && Math.max(...zs) > zw ? false : solid.call(this, cx, cz, yaw, hl, hw, y0, y1);
+        },
+      };
+    }
+    send('ann', word(tesla, 'model3', 10, { z: tesla.z + 1.5 }));
+    ticks(6000);
+    return Math.hypot(ROAD.x - other.x, ROAD.z - other.z);
+  };
+  assert.ok(run(false) > 2, 'the same claim without the wall pushes it');
+  assert.equal(run(true), 0);
+});

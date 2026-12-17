@@ -7,8 +7,8 @@
 // What a page could forge, and why it gets nowhere:
 // - hit forgery (pushing a car from across the map, through a wall, or one it never touched): only the driver of a car,
 //   alive and free to move; its claimed place must be where the server had that car within the last moments (PUSH.near
-//   and a little more the faster it goes), the two boxes must touch by the server's own place of the other car, and
-//   nothing the server knows stands between them;
+//   and a little more the faster it goes) with nothing solid between there and the claim, the two boxes must touch by the
+//   server's own place of the other car, and nothing the server knows stands where they touch;
 // - a hard push from a standstill: the claimed speed counts only as far as the server saw the car go (speedOf: its own
 //   clock, no lurch), else the server's own figure is used; never over the car's top speed;
 // - position forgery (a car sent into a house, a pond, a portal, over somebody): no place of a pushed car is ever read
@@ -105,7 +105,9 @@ export class CarPush {
     }
     const reach = PUSH.near + 0.12 * seen.v;
     const spots = [car, ...(smash.trails.get(car.id)?.points.filter((q) => q.t >= now - 500) ?? [])];
-    if (!spots.some((q) => Math.hypot(q.x - m.x, q.z - m.z) <= reach) || turned(m.yaw, car.yaw) > 0.8) return null;
+    // The nearest place the server had it, and nothing solid between there and where it says it was (not through a wall).
+    const q = spots.reduce((p, n) => (Math.hypot(n.x - m.x, n.z - m.z) < Math.hypot(p.x - m.x, p.z - m.z) ? n : p));
+    if (Math.hypot(q.x - m.x, q.z - m.z) > reach || turned(m.yaw, car.yaw) > 0.8 || !this.between(q.x, q.z, m.x, m.z, car.y)) return null;
     let [vx, vz] = [m.vx, m.vz];
     const top = Math.min(spec.maxSpeed, seen.v + 3);
     // Its own word where that is close to what the server saw (a moment newer), else the server's.
@@ -155,6 +157,13 @@ export class CarPush {
     if (homeAt(state.x, state.z, state.y + 0.5)) return null;
     const b = bodyOf(this.env.carSpec(state), state, -Math.sin(state.yaw) * v, -Math.cos(state.yaw) * v);
     return { car: state, b, fresh: true, traffic: at.what === 'traffic' };
+  }
+
+  /** Nothing solid on the straight line from (ax, az) to (bx, bz), between the kerbs and the roof of a car at height y. */
+  between(ax, az, bx, bz, y) {
+    const len = Math.hypot(bx - ax, bz - az);
+    if (len < 0.05) return true;
+    return this.env.solids.boxFree((ax + bx) / 2, (az + bz) / 2, Math.atan2(ax - bx, az - bz), len / 2, 0.05, y + 0.4, y + 1);
   }
 
   /** Nothing the server knows stands where the two touch. */
