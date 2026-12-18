@@ -649,6 +649,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
   let flashTime = 0;
   let recoil = 0;
   let lowW = 0; // CARRY: how far the gun is carried low
+  const under = new THREE.Vector3(); // a jump from standing: the hips, the feet drawn up under them
   let sinceShot = 9; // s since this figure last fired
   let shownGun: THREE.Group | null = null;
   // The legs and how they move
@@ -1050,6 +1051,10 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
         // Feet: where the clip put them; in the air drawn up (less as they drop fast), flying
         // hanging back, on a horse in the stirrups.
         const tuck = airW * (1 - 0.6 * smooth(-1, -5, p.vy));
+        // A running jump leads with one knee; one from standing brings both up together, the feet under the hips (it
+        // took the stance's feet, one ahead of the other, and the running jump's lead: Yoshi, 18 Dec 2026).
+        const hop = smooth(0.8, 2.2, p.speed);
+        if (airW > 0.01) worldPos(hips, under);
         const kneel = crouchW * (1 - go) * live; // crouching still: the back foot up on its ball
         const trail = flyW * 0.2;
         // LOCK: each foot down in the clips holds its place; standing, the one furthest off steps first, one at a time.
@@ -1113,7 +1118,12 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
           } else {
             // Jumping, both knees come up (a hop, not a glide): the leading one higher and ahead, the other under the body.
             const lead = l.sign < 0;
-            l.target.addScaledVector(UP, tuck * (lead ? 0.4 : 0.28) + flyW * 0.09).addScaledVector(fwd, airW * (lead ? 0.16 : -0.08) - trail);
+            if (airW > 0.01 && hop < 1) {
+              const w = airW * (1 - hop) * 0.85;
+              l.target.x += (under.x + right.x * l.sign * 0.13 - l.target.x) * w;
+              l.target.z += (under.z + right.z * l.sign * 0.13 - l.target.z) * w;
+            }
+            l.target.addScaledVector(UP, tuck * (0.34 + hop * (lead ? 0.06 : -0.06)) + flyW * 0.09).addScaledVector(fwd, airW * (hop * (lead ? 0.16 : -0.08) + (1 - hop) * 0.05) - trail);
             if (!lead) l.target.addScaledVector(UP, 0.06 * kneel).addScaledVector(fwd, -0.05 * kneel);
             l.target.y += l.off * live; // on its own step
             if (held && l.w > 0) {
