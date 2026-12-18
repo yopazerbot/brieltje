@@ -4532,6 +4532,7 @@ renderer.setAnimationLoop((now: number) => {
       aimAssist.shape(frame, dt, player, camera.position, settings.value.aimAssist && menu.mode === 'pad' && (games.zombies || spiritFight.assisting) && weapon.enabled && !dead, weapon.current === 'sniper');
       const still = games.blindfolded ? NO_INPUT : { ...NO_INPUT, mouseX: frame.mouseX, mouseY: frame.mouseY, lookX: frame.lookX, lookY: frame.lookY };
       player.facing = footCam.facing; // seen from behind: a climb standing still goes the way your figure faces
+      player.ownWay = footCam.facing !== null; // from behind, not aiming: the figure runs every way at full pace
       player.update(dt, dead || games.blindfolded ? still : frame, camera);
       // From behind you or your own eyes (world/footCam.ts). R3 stays the found scope's while you aim with that gun.
       const ownScope = frame.viewPressed && weapon.scopeOwned && frame.aimHeld;

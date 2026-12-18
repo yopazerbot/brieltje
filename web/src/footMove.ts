@@ -15,6 +15,8 @@
  * - Never faster than the larger of where you were and where the keys go: never past today's top speed.
  * - The full sprint only forward (the tactical sprint in recent Call of Duty games; Warzone cut its sideways and
  *   backwards sprint): within 45 degrees of straight ahead, eased over the next 45 down to 70 % of it (`sprintShare`).
+ *   Filmed from behind and not aiming, the figure turns to run where the keys go (GTA), so every way is forward there
+ *   and the cap is off (player.ts `ownWay`); aiming, it keeps facing the aim and the cap holds.
  */
 
 /** The build-up and the stop at walking pace (m/s2 and 1/s; for another pace times as much as it is faster). */

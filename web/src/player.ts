@@ -82,6 +82,11 @@ export class Player {
   turbo = 1;
   /** How much the gun in your hands slows you (1: not at all; main.ts sets it from weapon.ts WEIGHT, less again while aiming) */
   carry = 1;
+  /**
+   * Filmed from behind and not aiming: the figure turns to run where the keys go (world/footCam.ts `facing`, as in GTA), so
+   * every way is its forward and gets the full jog and sprint. Set by main.ts each frame.
+   */
+  ownWay = false;
   flying = false;
   /** Off when the admin has turned flying off in multiplayer */
   canFly = true;
@@ -269,8 +274,8 @@ export class Player {
     this.stooped = !this.flying && !!this.tower?.underRoof(this.x, this.z, this.feet); // under the play tower's little roof
     this.crouching = !this.flying && (input.downHeld || this.stooped) && !w?.swimming;
     this.crouchT += ((this.crouching ? 1 : 0) - this.crouchT) * (1 - Math.exp(-dt * 12));
-    // The full sprint only forward; sideways and backwards 70 % of it (footMove.ts sprintShare).
-    const share = w?.swimming ? 1 : sprintShare(input.moveX, input.moveY);
+    // The full sprint only forward; sideways and backwards 70 % of it (footMove.ts sprintShare). Running your own way, every way.
+    const share = w?.swimming || this.ownWay ? 1 : sprintShare(input.moveX, input.moveY);
     const sprint = !w ? 1 + (SPRINT_FACTOR - 1) * share : w.swimming ? 1.4 : 1 + (SPRINT_FACTOR - 1) * share * Math.max(0, 1 - w.depth / 0.6);
     const wade = !w ? 1 : w.swimming ? SWIM : 1 / (1 + 1.1 * w.depth);
     // Just after a hard landing: slowed for a moment while you find your feet.
