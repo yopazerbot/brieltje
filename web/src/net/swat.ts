@@ -166,7 +166,7 @@ const CARRY = { quiet: 1.2, pistol: 0.7, long: 0.5, in: 0.12, down: 5, up: 22 };
  * (`spring` 1/s^2, `damping` of the critical): a little past and settling, as a body does after a stop. The full
  * physical lean reads as too much on a figure that already runs in an exaggerated way: half of it.
  */
-const LEAN = { share: 0.5, bend: 0.22, start: 0.016, surge: 0.18, spread: [0.4, 0.35, 0.25], spring: 110, damping: 0.55 };
+const LEAN = { share: 0.5, bend: 0.22, path: 0.6, start: 0.016, surge: 0.18, spread: [0.4, 0.35, 0.25], spring: 110, damping: 0.55 };
 const TWIST = 1.05; // rad the upper body turns before the legs step round (standing)
 /** Looking round (Pose.look): the most the head, neck and chest turn together (rad), past where the head comes back to the front, and how fast (1/s). */
 const LOOK = { max: 1.3, behind: 2.1, ease: 6 };
@@ -688,6 +688,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
   let glanceLeft = 0;
   let glanceYaw = 0;
   let yawWas = NaN;
+  let headingWas = NaN; // LEAN: the way they went last frame
   let speedWas = 0;
   let distant = false;
   let clock = 0;
@@ -877,11 +878,18 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       const twist = wrap(p.yaw - legYaw) * (1 - deathW);
       // The whole body leans into a turn taken at speed, ahead as it sets off and back as it stops.
       const onFoot = alive && !flying && !riding && !inAir;
-      const rate = Number.isNaN(yawWas) ? 0 : wrap(p.yaw - yawWas) / dt;
+      // Into a bend by how fast the way they go turns (the path's curve), not the way they face: turning round, the
+      // figure swings to face the other way while the body brakes and sets off along a line, and banked hard as if in a
+      // tight bend (Yoshi, 18 Dec 2026). Below `LEAN.path` m/s the way isn't measured (it flips as the speed goes through 0).
+      const vx = -p.forward * Math.sin(p.yaw) + p.side * Math.cos(p.yaw);
+      const vz = -p.forward * Math.cos(p.yaw) - p.side * Math.sin(p.yaw);
+      const heading = Math.atan2(-vx, -vz); // as a yaw: grows to the left
+      const pathRate = p.speed > LEAN.path && !Number.isNaN(headingWas) ? wrap(heading - headingWas) / dt : 0;
+      headingWas = p.speed > LEAN.path ? heading : NaN;
       const gain = (p.forward - speedWas) / dt;
       yawWas = p.yaw;
       speedWas += (p.forward - speedWas) * k(12);
-      const bankTo = onFoot ? Math.max(-LEAN.bend, Math.min(LEAN.bend, Math.atan((rate * p.speed) / 9.81) * LEAN.share)) : 0;
+      const bankTo = onFoot ? Math.max(-LEAN.bend, Math.min(LEAN.bend, Math.atan((pathRate * p.speed) / 9.81) * LEAN.share)) : 0;
       const surgeTo = onFoot ? Math.max(-LEAN.surge, Math.min(LEAN.surge, gain * LEAN.start)) : 0;
       // The spring, in steps of at most 1/60 s (far figures are updated less often).
       const damp = 2 * Math.sqrt(LEAN.spring) * LEAN.damping;
