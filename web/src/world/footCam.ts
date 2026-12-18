@@ -69,6 +69,8 @@ export interface OnFoot {
   swimming?: boolean;
   /** On the play tower's ladder (PlayTower.onLadder): the figure faces it and climbs */
   ladder?: LadderHold | null;
+  /** Going down the play tower's slide (PlayTower.onSlide): the figure faces down it and sits */
+  slide?: { slope: number; yaw: number } | null;
 }
 
 export class FootCam {
@@ -285,14 +287,14 @@ export class FootCam {
     const withView = s.aiming || s.firing || s.flying;
     this.own = !withView && s.alive;
     if (s.alive) this.face = jumped ? s.yaw : facing(this.face, s.yaw, this.v.x, this.v.z, withView, dt);
-    if (s.alive && s.ladder) this.face = s.ladder.yaw; // on the ladder, facing it
+    if (s.alive && (s.ladder || s.slide)) this.face = (s.ladder ?? s.slide)!.yaw; // on the ladder facing it, on the slide down it
     const look = `${this.looks()}|${hasSwat()}`;
     if (!this.body || look !== this.look) this.build(look);
     this.root.visible = this.outside && !elsewhere;
     if (!this.root.visible) return;
     // Over a kerb or a stair its feet go up with your eyes, not in one frame.
     const gap = s.feet - this.root.position.y;
-    const y = jumped || s.air > 0.1 || Math.abs(gap) > 0.6 ? s.feet : this.root.position.y + gap * soft(dt, 20);
+    const y = jumped || s.air > 0.1 || Math.abs(gap) > 0.6 || s.ladder || s.slide ? s.feet : this.root.position.y + gap * soft(dt, 20); // on the ladder or slide exactly: eased it lags
     this.root.position.set(s.x, y, s.z);
     this.root.rotation.set(0, this.face, 0, 'YXZ');
     const speed = Math.min(8, Math.hypot(this.v.x, this.v.z));
@@ -304,6 +306,7 @@ export class FootCam {
       ground: this.footing,
       swim: !!s.swimming && !s.flying,
       ladder: s.ladder ?? null,
+      slide: s.slide ?? null,
       grab: s.ledge ? this.hold(s.ledge) : null,
       seat: null, far: camera.position.distanceTo(this.root.position),
     });

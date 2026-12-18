@@ -183,6 +183,21 @@ export class PlayTower {
     return { up: L.rise, hold: 1 - clamp((dw - w1) / (edge - w1), 0, 1), ...shape };
   }
 
+  /**
+   * Someone at (x, z) with their feet at `feet` going down the slide: its slope there (rad) and the heading down it;
+   * null off it. `sure`: their own page, which knows (Player.ride); the others are read from where they are: over the
+   * slide's sheet (not the platform's edge) with their feet on it.
+   */
+  onSlide(x: number, z: number, feet: number, sure = false): { slope: number; yaw: number } | null {
+    const [dv, dw] = this.local(x, z);
+    const [a, b, c] = this.sl;
+    if (dw > c[0] + 0.1 || Math.abs(dv) > this.t.slide.half + 0.1 || dw < a[0] + (sure ? -0.1 : 0.05)) return null;
+    const [p, q] = dw <= b[0] ? [a, b] : [b, c];
+    const surface = this.y + p[1] + ((q[1] - p[1]) * clamp((dw - p[0]) / (q[0] - p[0]), 0, 1));
+    if (!sure && Math.abs(feet - surface) > 0.12) return null;
+    return { slope: Math.atan2(p[1] - q[1], q[0] - p[0]), yaw: this.yaw };
+  }
+
   /** The ladder's whole line (m): up the rails, then over the edge onto the platform. */
   get ladderLength(): number {
     return this.ladLen[0] + this.ladLen[1];

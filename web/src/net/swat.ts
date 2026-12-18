@@ -89,6 +89,8 @@ export interface Pose {
   swim?: boolean;
   /** On the play tower's ladder (world/playground.ts onLadder), facing it: climbing (LADDER) */
   ladder?: { up: number; hold: number; rung: number; slant: number; off: number; rail: number; top: number } | null;
+  /** Going down the play tower's slide (world/playground.ts onSlide), facing down it: sitting (SIT), its slope (rad) */
+  slide?: { slope: number } | null;
   /** On foot, taking hold of something (world/carJack.ts): where the wrists go, left then right, in the world, and how much (0 to 1) */
   grab?: { hands: [THREE.Vector3, THREE.Vector3]; w: number } | null;
 }
@@ -204,6 +206,13 @@ const SWIM = { lie: 1.15, tread: 0.12, pivot: 1.38, rate: [0.45, 0.45], scull: 0
  * tilts back `head` of the lean to look up the ladder. The gun put away.
  */
 const LADDER = { lean: 0.42, hands: 1.3, lift: 0.08, ankle: 0.1, head: 0.6 };
+/**
+ * Going down the play tower's slide (world/playground.ts onSlide): sitting, as a body goes down one (Yoshi, 18 Dec 2026;
+ * filmed, the figure went down it in the crouch): the hips `hips` m over the slide, the legs out ahead down its slope
+ * (the ankles `legs` m from the hips), the knees a little up, the back `back` rad back, the hands on its sides `hands`
+ * m over it. Facing down it; the gun put away.
+ */
+const SIT = { hips: 0.14, legs: 0.84, back: 0.15, hands: 0.2 };
 /** SWIM's breaststroke, each key: [where in the stroke, m ahead, down, out to the side]. The hands from the shoulders. */
 const STROKE_ARM: readonly (readonly [number, number, number, number])[] = [
   [0, 0.56, 0.1, -0.1], // reaching ahead, the hands together
@@ -751,6 +760,9 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
   let stroke = 0; // SWIM: where in the stroke, 0..1
   let lie = 0; // SWIM: how far the body lies forward now (rad)
   let ladW = 0; // LADDER: how much they hold on
+  let sitW = 0; // SIT: how much they sit on the slide
+  let sitSlope = 0; // SIT: its slope where they last were (rad)
+  const slopeFwd = new THREE.Vector3(); // SIT: ahead, down the slope
   const ladS = { up: 0, rung: 0.26, slant: 0.54, off: 0.3, rail: 0.3, top: 2 }; // LADDER: the last one held (for letting go)
   const bodyAx = new THREE.Vector3(); // SWIM: along the body to the head, in the world
   const bodyFr = new THREE.Vector3(); // SWIM: the body's front
@@ -885,11 +897,14 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       swimGo += ((swimming ? smooth(0.15, 0.6, p.speed) : 0) - swimGo) * k(3);
       if (swimW > 0.001) stroke = (stroke + dt * (swimGo > 0.3 ? SWIM.rate[0] + SWIM.rate[1] * p.speed : SWIM.scull)) % 1;
       const lad = alive && !flying && !riding ? p.ladder ?? null : null;
+      const sit = alive && !flying && !riding ? p.slide ?? null : null;
+      sitW += ((sit ? 1 : 0) - sitW) * k(12);
+      if (sit) sitSlope = sit.slope;
       ladW += ((lad ? lad.hold : 0) - ladW) * k(10);
       if (lad) Object.assign(ladS, { up: lad.up, rung: lad.rung, slant: lad.slant, off: lad.off, rail: lad.rail, top: lad.top });
-      const inAir = alive && !flying && !riding && !swimming && !lad && (p.air > 0.2 || (p.air > 0.06 && Math.abs(p.vy) > 1.5));
+      const inAir = alive && !flying && !riding && !swimming && !lad && !sit && (p.air > 0.2 || (p.air > 0.06 && Math.abs(p.vy) > 1.5));
       const wasInAir = airW > 0.5;
-      crouchW += ((p.crouch && alive && !riding ? 1 : 0) - crouchW) * k(10);
+      crouchW += ((p.crouch && alive && !riding && !sit ? 1 : 0) - crouchW) * k(10); // on the slide they sit (SIT), not crouch
       airW += ((inAir ? 1 : 0) - airW) * k(inAir ? 14 : 20);
       flyW += ((flying ? 1 : 0) - flyW) * k(5);
       armedW += ((p.armed ? 1 : 0) - armedW) * k(8);
@@ -1013,7 +1028,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       const [fw, bw, rw, lw] = dirW;
       // Turning on the spot: a few small steps. With legs that reach their feet, the held feet step round instead (LOCK).
       const stepW = stepping && !ikLegs ? Math.min(0.55, Math.abs(turned) / dt / 6) : 0;
-      const go = Math.max(moving, stepW) * (1 - deathW) * (1 - swimW) * (1 - ladW); // no stride in the water or on a ladder
+      const go = Math.max(moving, stepW) * (1 - deathW) * (1 - swimW) * (1 - ladW) * (1 - sitW); // no stride in the water, on a ladder or a slide
       const wantLoco: Record<Loco, number> = {
         Walk: fw * (1 - jogIn) * (1 - slow),
         Jog: fw * jogIn * (1 - jogOut),
@@ -1108,7 +1123,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
         seatUp.copy(UP);
       }
       // LOCK: on its feet, alive and on the ground, the feet hold their places.
-      const lockable = ikLegs && alive && !riding && !flying && airW < 0.2 && flyW < 0.2 && swimW < 0.2 && ladW < 0.2 && deathW < 0.01 && !distant;
+      const lockable = ikLegs && alive && !riding && !flying && airW < 0.2 && flyW < 0.2 && swimW < 0.2 && ladW < 0.2 && sitW < 0.2 && deathW < 0.01 && !distant;
       lockW += ((lockable ? 1 : 0) - lockW) * k(lockable ? 12 : 25);
       if (lockW < 0.01) for (const l of legs) Object.assign(l, { held: false, w: 0, step: -1, lift: 0 });
       const idle = lockable && go < 0.05 && crouchW < 0.3 && aimW < 0.1 && !p.handsUp && !p.gesture && !p.grab;
@@ -1116,7 +1131,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       // Each foot on the ground under it (a kerb, a stair, a slope): its target up or down by the difference from the
       // floor the figure stands on, the hips down as far as the lower foot needs. On the ground only, walking or standing.
       let footing = false;
-      if (ikLegs && p.ground && alive && !riding && !flying && airW < 0.5 && swimW < 0.5 && ladW < 0.5) {
+      if (ikLegs && p.ground && alive && !riding && !flying && airW < 0.5 && swimW < 0.5 && ladW < 0.5 && sitW < 0.5) {
         const floor = root.matrixWorld.elements[13];
         for (const l of legs) {
           worldPos(l.ankle, l.planted);
@@ -1126,10 +1141,11 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
           if (Math.abs(l.off) > 0.005) footing = true;
         }
       } else for (const l of legs) l.off += (0 - l.off) * k(FOOTING.ease);
-      if (ikLegs && deathW < 0.99 && (crouchW > 0.005 || airW > 0.005 || flyW > 0.005 || swimW > 0.005 || ladW > 0.005 || riding || dip > 0 || footing || lockW > 0.01)) {
+      if (ikLegs && deathW < 0.99 && (crouchW > 0.005 || airW > 0.005 || flyW > 0.005 || swimW > 0.005 || ladW > 0.005 || sitW > 0.005 || riding || dip > 0 || footing || lockW > 0.01)) {
         const live = 1 - deathW;
         for (const l of legs) worldPos(l.ankle, l.planted);
-        const drop = (CROUCH_DROP * crouchW + dip + (footing ? Math.max(0, -Math.min(legs[0].off, legs[1].off)) : 0)) * live;
+        const sitDrop = sitW > 0.005 ? sitW * Math.max(0, worldPos(hips, v).y - root.matrixWorld.elements[13] - SIT.hips) : 0; // SIT: down onto the slide
+        const drop = (CROUCH_DROP * crouchW + dip + sitDrop + (footing ? Math.max(0, -Math.min(legs[0].off, legs[1].off)) : 0)) * live;
         const ride = riding ? 1 : 0;
         const bob = flyW * Math.sin(clock * 1.7) * 0.04;
         // IDLE: the weight from one leg to the other, the hips a little lower over the one that takes it.
@@ -1143,7 +1159,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
         }
         // Leaning: forward crouching, into the flight when flying.
         const cycling = riding && p.bike ? p.bike : null;
-        let lean = CROUCH_LEAN * crouchW * live + flyW * 0.35 * Math.max(0, Math.min(1, p.forward / 3)) + (cycling ? 0.3 : 0) + dip * 1.5; // on a bike, over the bars; landing, over the knees
+        let lean = CROUCH_LEAN * crouchW * live - SIT.back * sitW + flyW * 0.35 * Math.max(0, Math.min(1, p.forward / 3)) + (cycling ? 0.3 : 0) + dip * 1.5; // on a bike, over the bars; landing, over the knees
         const seatLean = saddle ? seatOnHorse(saddle, rideW) : 0; // on a horse, as its gait asks
         lean += seatLean;
         rotateWorld(spine[0], seatRight, -lean);
@@ -1256,6 +1272,12 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
               worldPos(root, swimT).addScaledVector(UP, l.rest + rel + LADDER.lift * arc).addScaledVector(fwd, ladS.off + ladS.slant * rel - LADDER.ankle - 0.1 * arc).addScaledVector(right, l.sign * 0.13);
               l.target.lerp(swimT, ladW * live);
             }
+            if (sitW > 0.005) {
+              // SIT: the legs out ahead down the slide, the heels on it.
+              slopeFwd.copy(fwd).multiplyScalar(Math.cos(sitSlope)).addScaledVector(UP, -Math.sin(sitSlope));
+              swimT.copy(worldPos(l.upper, v)).addScaledVector(slopeFwd, SIT.legs).addScaledVector(right, l.sign * 0.1).addScaledVector(UP, 0.04);
+              l.target.lerp(swimT, sitW * live);
+            }
           }
           // The knees forward and out (in the stirrups wide; on a bike forward and up, over the pedals; in a car as wide as the seat says).
           if (saddle) worldPos(l.upper, pole).addScaledVector(fwd, 0.7).addScaledVector(right, l.sign * (0.04 + 0.2 * rideW)).addScaledVector(UP, -0.25); // along the saddle's flap
@@ -1269,6 +1291,11 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
             // LADDER: the knees towards the ladder.
             swimT.copy(worldPos(l.upper, v)).addScaledVector(fwd, 0.8).addScaledVector(right, l.sign * 0.1).addScaledVector(UP, -0.2);
             pole.lerp(swimT, ladW);
+          }
+          if (sitW > 0.005 && !riding) {
+            // SIT: the knees a little up.
+            swimT.copy(worldPos(l.upper, v)).addScaledVector(slopeFwd, 0.5).addScaledVector(UP, 0.6).addScaledVector(right, l.sign * 0.1);
+            pole.lerp(swimT, sitW);
           }
           reach(l.upper, l.lower, l.ankle, l.target, pole);
           // The foot (hung from the root) follows its ankle when the ankle moved.
@@ -1377,7 +1404,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       hitBody.position.y = 0.73 * low;
       body.crouched = crouchW;
 
-      const gun = p.armed && alive && swimW < 0.5 && ladW < 0.3 ? guns.get(p.weapon) ?? guns.get('pistol')! : null; // swimming, climbing: put away
+      const gun = p.armed && alive && swimW < 0.5 && ladW < 0.3 && sitW < 0.3 ? guns.get(p.weapon) ?? guns.get('pistol')! : null; // swimming, climbing: put away
       if (gun !== shownGun) {
         // A gun put away isn't kept up to date either (the renderer would every frame).
         if (shownGun) shownGun.visible = shownGun.matrixWorldAutoUpdate = false;
@@ -1429,6 +1456,17 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
           target.copy(shoulder).addScaledVector(armAx, swimA.x).addScaledVector(armFr, swimA.y).addScaledVector(right, s * swimA.z);
           target.lerp(worldPos(arm.wrist, swimT), 1 - swimW);
           pole.copy(shoulder).addScaledVector(right, s * 0.5).addScaledVector(armFr, 0.1).addScaledVector(armAx, -0.1 - 0.2 * (1 - swimGo));
+          reach(arm.upper, arm.lower, arm.wrist, target, pole);
+        }
+      }
+      if (sitW > 0.01 && !shownGun) {
+        // SIT: the hands on the slide's sides, a little ahead of the hips, the fingers round them.
+        for (const f of fingers) f.bone.quaternion.slerp(f.q, sitW);
+        for (const [arm, s] of [[arms.l, -1], [arms.r, 1]] as const) {
+          target.copy(worldPos(hips, swimT)).addScaledVector(right, s * 0.3).addScaledVector(fwd, 0.1);
+          target.y = root.matrixWorld.elements[13] + SIT.hands;
+          target.lerp(worldPos(arm.wrist, swimA), 1 - sitW);
+          worldPos(arm.upper, pole).addScaledVector(UP, -0.3).addScaledVector(right, s * 0.4).addScaledVector(fwd, -0.3);
           reach(arm.upper, arm.lower, arm.wrist, target, pole);
         }
       }

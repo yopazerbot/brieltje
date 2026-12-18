@@ -500,6 +500,8 @@ export class Avatars {
   swimAt: ((x: number, z: number, y: number) => boolean) | null = null;
   /** Whether someone with their feet at (x, y, z) is on the play tower's ladder, and how (main.ts, world/playground.ts onLadder) */
   ladderAt: ((x: number, z: number, y: number) => LadderHold | null) | null = null;
+  /** Whether someone with their feet at (x, y, z) is going down the play tower's slide (main.ts, world/playground.ts onSlide) */
+  slideAt: ((x: number, z: number, y: number) => { slope: number; yaw: number } | null) | null = null;
   /** The saddle of the horse a player rides (drawn this frame), or null on foot. */
   seatOf: ((name: string) => Seat | null) | null = null;
   /** A player watched through their own eyes (src/ui/watchView.ts): their figure isn't drawn, as yours isn't. */
@@ -819,7 +821,8 @@ export class Avatars {
       // Filmed from behind and walking their own way (`fy`), their figure faces that way, not where they look (as on their own screen).
       const own = t.fy !== null && t.fy !== undefined;
       const ladder = this.ladderAt?.(x, z, y) ?? null; // on the play tower's ladder: facing it
-      const yaw = ladder ? ladder.yaw : own ? face : look;
+      const slide = ladder ? null : this.slideAt?.(x, z, y) ?? null; // going down its slide: facing down it
+      const yaw = ladder ? ladder.yaw : slide ? slide.yaw : own ? face : look;
       const pitch = own ? 0 : lookPitch;
       if (a.hiddenWarp === null) a.root.visible = true;
       // Velocity, and how much of it is forwards and sideways (for walk, strafe and run-back animations),
@@ -862,6 +865,7 @@ export class Avatars {
         ground: far < 25 && !seat ? this.groundAt : null, // each foot on its own step, near enough to see it
         swim: alive && !seat && !saddle && !t.flying && !!this.swimAt?.(x, z, y),
         ladder: !seat && !saddle ? ladder : null,
+        slide: !seat && !saddle ? slide : null,
       });
       this.onFigure(name, a.root, a.body, a.color, !!t.chute && alive && !t.d, !!t.open, ground === y && far >= 80 ? 99 : Math.max(0, y - ground), dt); // far off the ground isn't looked up: not flaring
 
