@@ -113,6 +113,8 @@ export interface Body {
   muzzle?(): THREE.Vector3 | null;
   /** A short flinch when hit */
   flinch?(): void;
+  /** Throwing a grenade (THROW) */
+  throwNade?(): void;
   /** Geometry shared with other figures (not to be disposed) */
   shared?: boolean;
   /** A foot came down in the last animate (the footsteps follow the legs) */
@@ -296,6 +298,15 @@ const START = { right: 0.3, left: 0.8 };
  */
 const RELOAD = { pitch: -0.3, in: 0.15, roll: 0.35, well: [0.12, 0.07], pouch: [0.22, 0.2, 0.12], push: 0.03, shells: 4, look: [-0.45, -0.15], ease: 10 };
 // The left hand's way: [time, 0 fore-end, 1 well, 2 pouch, 3 well pushed in] (RELOAD).
+/**
+ * Throwing a grenade (Yoshi, 19 Dec 2026: high end): the left hand leaves the gun, winds up over and behind the
+ * shoulder, throws overarm and comes down across the body before it goes back, `time` s in all (THROW_WAY: when it is
+ * where), the chest turning with it (`twist` rad: back, then through). The grenade leaves as the key is pressed, so the
+ * wind-up is short.
+ */
+const THROW = { time: 0.6, twist: [0.3, -0.25] };
+// [s, 0 on the gun, 1 wound up, 2 thrown, 3 through] (THROW).
+const THROW_WAY: [number, number][] = [[0, 0], [0.09, 1], [0.22, 2], [0.4, 3], [0.6, 0]];
 const MAG_WAY: [number, number][] = [[0, 0], [0.15, 1], [0.38, 2], [0.6, 1], [0.66, 3], [0.72, 1], [0.9, 0], [1, 0]];
 const SHELL_WAY: [number, number][] = (() => {
   const out: [number, number][] = [[0, 0], [0.1, 1]];
@@ -836,6 +847,10 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
   let noticeW = 0; // NOTICE: how much the head is turned to someone
   let reloadW = 0; // RELOAD: how much the reload pose shows
   let reloadR = 0; // RELOAD: how far it has got
+  let throwT: number = THROW.time; // THROW: s since a throw began
+  const throwPts = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()]; // THROW: on the gun, wound up, thrown, through
+  const throwF = new THREE.Vector3(); // THROW: ahead, flat
+  const throwL = new THREE.Vector3(); // THROW: to the left, flat
   const wayPts = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()]; // RELOAD: fore-end, well, pouch, well pushed
   let puff = 0; // PUFF: how out of breath
   let puffShown = 0; // PUFF: how much it shows
@@ -954,6 +969,9 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
     muzzle: () => (shownGun ? (shownGun.userData.flash as THREE.Object3D).getWorldPosition(new THREE.Vector3()) : null),
     flinch() {
       flinch?.reset().setEffectiveWeight(0.9).play();
+    },
+    throwNade() {
+      throwT = 0;
     },
     dispose() {
       paint.map!.dispose(); // the baked pictures stay: every figure shares them
@@ -1721,11 +1739,14 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       const kick = recoil * recoil; // quick back, eased return
       // CARRY: not aiming or firing, the gun low in front of the body.
       sinceShot += dt;
+      // THROW: under way, the left hand off the gun for it.
+      throwT = Math.min(THROW.time, throwT + dt);
+      const throwW = alive && !riding && throwT < THROW.time ? smooth(0, 0.05, throwT) * (1 - smooth(THROW.time - 0.1, THROW.time, throwT)) : 0;
       const lowWant = alive && !riding && aimW < 0.1 && sinceShot > CARRY.quiet && wadeW < 0.5 && reloadW < 0.05 ? 1 : 0; // wading deep: up, over the water (WADE); reloading, up (RELOAD)
       lowW += (lowWant - lowW) * k(lowWant > lowW ? CARRY.down : CARRY.up);
       const long = shownGun !== guns.get('pistol');
       const one = !long ? lowW : 0; // ONE_HAND
-      const free = Math.max(one, swapW); // the left hand off the gun: ONE_HAND, or changing guns (SWAP)
+      const free = Math.max(one, swapW) * (1 - throwW); // the left hand off the gun: ONE_HAND, or changing guns (SWAP); throwing, it throws (THROW)
       const aimNow = Math.max(-1.4, pitch + kick * 0.12 + (-(long ? CARRY.long : CARRY.pistol + (ONE_HAND.down - CARRY.pistol) * one) - pitch) * lowW - SWAP.tip * swapW);
       const aim = aimNow + (RELOAD.pitch - aimNow) * reloadW; // RELOAD: in front of the chest
       // Aiming frame: barrel where they look, `side` to their right, `upAxis` the top of the gun.
@@ -1743,6 +1764,13 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       // Upper body: lean with the aim, and for a long gun turn the chest so the left shoulder comes forward.
       q.setFromAxisAngle(side, (pitch + kick * 0.12) * (1 - lowW) * 0.25);
       if (long) q.multiply(_p.setFromAxisAngle(UP, -0.55));
+      if (throwW > 0) {
+        // THROW: the chest turns the left shoulder back to wind up, then through.
+        const [w1, w2] = [THROW_WAY[1][0], THROW_WAY[2][0]];
+        const [back1, through] = THROW.twist;
+        const tw = throwT < w1 ? back1 * smooth(0, w1, throwT) : throwT < w2 ? back1 + (through - back1) * smooth(w1, w2, throwT) : through * (1 - smooth(w2, THROW.time, throwT));
+        q.multiply(_p.setFromAxisAngle(UP, tw * throwW));
+      }
       chest.getWorldQuaternion(_q);
       chest.quaternion.multiply(_q.clone().invert().multiply(q).multiply(_q));
       chest.updateMatrixWorld(true);
@@ -1810,8 +1838,29 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       }
       const left = worldPos(arms.l.upper, new THREE.Vector3());
       pole.copy(left).addScaledVector(UP, -0.5).addScaledVector(side, -0.3).addScaledVector(back, 0.1);
+      if (throwW > 0.001) {
+        // THROW: over and behind the shoulder, out ahead and up, down across the body; the elbow out to the side.
+        throwF.set(0, 0, -1).applyQuaternion(rootQ).setY(0).normalize();
+        throwL.set(throwF.z, 0, -throwF.x);
+        throwPts[0].copy(target);
+        throwPts[1].copy(left).addScaledVector(UP, 0.18).addScaledVector(throwF, -0.15).addScaledVector(throwL, 0.05);
+        throwPts[2].copy(left).addScaledVector(UP, 0.12).addScaledVector(throwF, 0.5);
+        throwPts[3].copy(left).addScaledVector(UP, -0.35).addScaledVector(throwF, 0.35).addScaledVector(throwL, -0.2);
+        let i = 1;
+        while (i < THROW_WAY.length - 1 && THROW_WAY[i][0] < throwT) i++;
+        const [t0, a] = THROW_WAY[i - 1];
+        const [t1, b] = THROW_WAY[i];
+        v2.copy(throwPts[a]).lerp(throwPts[b], smooth(t0, t1, throwT));
+        target.lerp(v2, throwW);
+        pole.lerp(v2.copy(left).addScaledVector(throwL, 0.5).addScaledVector(UP, 0.1).addScaledVector(throwF, -0.1), throwW);
+      }
       reach(arms.l.upper, arms.l.lower, arms.l.wrist, target, pole);
+      const wristWas = throwW > 0.001 ? _q.copy(arms.l.wrist.quaternion) : null; // THROW: the hand as the arm carries it
       alignHand(arms.l.wrist, gripFrame, anchors.left.turn);
+      if (wristWas) {
+        arms.l.wrist.quaternion.slerp(wristWas, throwW);
+        arms.l.wrist.updateMatrixWorld(true);
+      }
       if (free > 0.001) {
         for (let i = 0; i < 3; i++) leftArm[i].quaternion.slerp(freeArm[i], free);
         arms.l.upper.updateMatrixWorld(true);

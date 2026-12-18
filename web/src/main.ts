@@ -2661,6 +2661,7 @@ function throwGrenade(): void {
     applyKit(solo.loot.kit(SOLO_ME));
   }
   weapon.throwing();
+  footCam.throwNade();
   net.send({ t: 'nade', x: from.x, y: from.y, z: from.z, vx: vel.x, vy: vel.y, vz: vel.z });
 }
 grenades.onWater = (at, speed) => effects.splashes.plop(at.x, at.y, at.z, speed); // into a pond or a ditch (world/splashes.ts)
@@ -3416,6 +3417,7 @@ net.onMessage = (m: ServerMsg) => {
       } else {
         grenades.thrown(m.name, from, vel);
         weapon.remoteThrow(from);
+        avatars.threw(m.name);
       }
       break;
     }

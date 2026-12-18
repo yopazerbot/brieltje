@@ -810,6 +810,11 @@ export class Avatars {
     this.avatars.get(name)?.body.flinch?.();
   }
 
+  /** A player threw a grenade: their figure throws (net/swat.ts THROW). */
+  threw(name: string): void {
+    this.avatars.get(name)?.body.throwNade?.();
+  }
+
   /** Can this player be shot right now (fighting, alive, not just respawned, not in the car)? */
   canBeHit(name: string): boolean {
     const a = this.avatars.get(name);

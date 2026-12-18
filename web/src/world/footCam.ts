@@ -326,6 +326,11 @@ export class FootCam {
     return this.outside && this.body ? this.body.flash() : null;
   }
 
+  /** You threw a grenade: your figure throws (net/swat.ts THROW). */
+  throwNade(): void {
+    this.body?.throwNade?.();
+  }
+
   /** Where your figure's muzzle is while filmed from outside (weapon.ts: tracers, rockets and beams leave it), else null. */
   muzzle(): THREE.Vector3 | null {
     return this.outside ? (this.body?.muzzle?.() ?? null) : null;
