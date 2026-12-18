@@ -1,0 +1,278 @@
+/**
+ * Your character (Yoshi, 18 Dec 2026: "give people more characters and genders to choose from. There should be some
+ * kind of a character choice that they can make at the beginning of the game, and they can reopen whenever they want"):
+ * a panel with your figure turning slowly on the left (drag to turn it yourself) and the choices on the right: the
+ * body, the outfit, its colours and the skin (shared/look.mjs lists them). Each choice shows at once, on the preview
+ * and on your own figure in the game; others see it as soon as the server has it (main.ts: the `look` message).
+ *
+ * main.ts opens it by itself once, after your first spawn, while no look is chosen yet, and the menu's "Character"
+ * button opens it again. Esc, ○ (B) or Options closes it, as Done does; the D-pad moves between its buttons and ✕ (A)
+ * presses one (ui/padNav.ts). Loaded only when it first opens; every text goes in with textContent.
+ */
+import './character.css';
+import * as THREE from 'three';
+import { BODIES, OUTFITS, SKINS, SUITS, type Look } from '../../shared/look.mjs';
+import { onLang, t, type PlainKey as Key } from '../i18n';
+import type { Body } from '../net/swat';
+import { PadNav } from './padNav';
+
+export type Control = 'kbm' | 'pad' | 'touch';
+
+/** The choices' names, by list (the order of shared/look.mjs). */
+const BODY_NAMES: Key[] = ['look.man', 'look.woman'];
+const OUTFIT_NAMES: Key[] = ['look.combat'];
+const SUIT_NAMES: Key[] = ['look.olive', 'look.brown', 'look.sand', 'look.charcoal', 'look.navy', 'look.maroon', 'look.lightGrey', 'look.stone'];
+const SKIN_NAMES: Key[] = ['look.skin1', 'look.skin2', 'look.skin3', 'look.skin4', 'look.skin5', 'look.skin6'];
+
+export class CharacterPanel {
+  open = false;
+  /** When it closed (performance.now()): the Esc or ○ that closed it must not open or close the menu too. */
+  closedAt = -1e9;
+  /** A choice was made: the look as it is now. */
+  onChange: (look: Look) => void = () => {};
+  /** Closed; `click`: by a click or tap (the mouse can be captured again then). */
+  onClose: (click: boolean) => void = () => {};
+  private root = document.createElement('div');
+  private look: Look = { body: 0, skin: 3, outfit: 0, suit: 0 };
+  private color = '#e0733a';
+  private control: Control = 'kbm';
+  private first = false;
+  private nav = new PadNav(() => (this.open ? this.root : null));
+  // The preview: its own small renderer, made when it opens and let go when it closes.
+  private canvas = document.createElement('canvas');
+  private renderer: THREE.WebGLRenderer | null = null;
+  private scene = new THREE.Scene();
+  private camera = new THREE.PerspectiveCamera(28, 3 / 4, 0.1, 20);
+  private figure: Body | null = null;
+  private turn = 0.5;
+  private drag: number | null = null;
+  private last = 0;
+  private frame = 0;
+
+  /** `make`: a figure in a look and a colour (net/avatars.ts preview), or null before the model is in. */
+  constructor(private make: (look: Look, color: string) => Body | null) {
+    this.root.id = 'char';
+    this.root.className = 'hidden';
+    this.root.setAttribute('role', 'dialog');
+    this.root.setAttribute('aria-modal', 'true');
+    this.root.setAttribute('aria-labelledby', 'char-title');
+    document.body.append(this.root);
+    window.addEventListener('keydown', (e) => {
+      if (!this.open || e.key !== 'Escape') return;
+      e.stopImmediatePropagation();
+      e.preventDefault();
+      this.close(false);
+    }, true);
+    // Keys typed here are the panel's: the game's shortcuts never see them.
+    for (const type of ['keydown', 'keyup'] as const) this.root.addEventListener(type, (e) => e.key !== 'Escape' && e.stopPropagation());
+    this.root.addEventListener('click', (e) => {
+      if (e.target === this.root) this.close(true);
+    });
+    // Turning the figure: drag across it (a mouse or a finger).
+    this.canvas.addEventListener('pointerdown', (e) => {
+      this.drag = e.clientX;
+      this.canvas.setPointerCapture(e.pointerId);
+    });
+    this.canvas.addEventListener('pointermove', (e) => {
+      if (this.drag === null) return;
+      this.turn += (e.clientX - this.drag) * 0.012;
+      this.drag = e.clientX;
+    });
+    for (const type of ['pointerup', 'pointercancel'] as const) this.canvas.addEventListener(type, () => (this.drag = null));
+    this.scene.add(new THREE.HemisphereLight(0xdfe8ff, 0x3a3026, 1.6));
+    const key = new THREE.DirectionalLight(0xfff1e0, 2.6);
+    key.position.set(1.5, 3, 2.5);
+    const rim = new THREE.DirectionalLight(0x9fb8ff, 1.4);
+    rim.position.set(-2, 2, -2.5);
+    this.scene.add(key, rim);
+    this.camera.position.set(0, 1.05, 5.2);
+    this.camera.lookAt(0, 0.92, 0);
+    onLang(() => this.open && this.build());
+  }
+
+  /** Open with `look` (yours now) in your colour; `first`: by itself, before a look was chosen (a word above, no ×). */
+  show(look: Look, color: string, control: Control, first = false): void {
+    this.look = { ...look };
+    this.color = color;
+    this.control = control;
+    this.first = first;
+    this.build();
+    this.open = true;
+    if (document.pointerLockElement) document.exitPointerLock();
+    this.root.classList.remove('hidden');
+    this.root.classList.toggle('touch', control === 'touch');
+    this.startPreview();
+    this.nav.reset();
+    const done = this.root.querySelector<HTMLElement>('.char-done');
+    if (control === 'pad') this.nav.focus(done);
+    else if (control === 'kbm') done?.focus({ preventScroll: true });
+  }
+
+  close(click: boolean): void {
+    if (!this.open) return;
+    this.open = false;
+    this.closedAt = performance.now();
+    this.nav.reset();
+    this.root.classList.add('hidden');
+    this.stopPreview();
+    if (this.root.contains(document.activeElement)) (document.activeElement as HTMLElement).blur();
+    this.onClose(click);
+  }
+
+  /** A controller while it shows (main.ts, every frame): the D-pad between the buttons, ✕ presses, ○ or Options closes. */
+  pad(p: { navX: number; navY: number; confirmPressed: boolean; deletePressed: boolean; menuPressed: boolean }): void {
+    if (!this.open) return;
+    if (p.deletePressed || p.menuPressed) return this.close(false);
+    if (p.navX || p.navY) this.nav.step(p.navX, p.navY);
+    else if (p.confirmPressed) this.nav.press();
+  }
+
+  private choose(patch: Partial<Look>): void {
+    this.look = { ...this.look, ...patch };
+    this.onChange({ ...this.look });
+    this.mark();
+    this.remakeFigure();
+  }
+
+  /** The panel for the language and the choices (text only, with textContent). */
+  private build(): void {
+    const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', text = ''): HTMLElementTagNameMap[K] => {
+      const e = document.createElement(tag);
+      if (cls) e.className = cls;
+      if (text) e.textContent = text;
+      return e;
+    };
+    const panel = el('div', 'char-panel');
+    const head = el('header', 'char-head');
+    const title = el('h2', '', t('look.title'));
+    title.id = 'char-title';
+    head.append(title, el('p', 'char-sub', t(this.first ? 'look.firstSub' : 'look.sub')));
+    if (!this.first) {
+      const x = el('button', 'char-x', '×');
+      x.type = 'button';
+      x.tabIndex = -1;
+      x.setAttribute('aria-label', t('look.close'));
+      x.addEventListener('click', () => this.close(true));
+      head.append(x);
+    }
+    const stage = el('div', 'char-stage');
+    stage.append(this.canvas, el('p', 'char-turn', t(this.control === 'touch' ? 'look.turnTouch' : 'look.turn')));
+    const opts = el('div', 'char-opts');
+    const group = (label: Key, row: HTMLElement) => {
+      const s = el('section', 'char-group');
+      s.append(el('h3', '', t(label)), row);
+      opts.append(s);
+    };
+    const chips = (names: Key[], n: number, key: keyof Look) => {
+      const row = el('div', 'char-row');
+      for (let i = 0; i < n; i++) {
+        const b = el('button', 'char-chip', t(names[i]));
+        b.type = 'button';
+        b.dataset.key = key;
+        b.dataset.i = String(i);
+        b.addEventListener('click', () => this.choose({ [key]: i }));
+        row.append(b);
+      }
+      return row;
+    };
+    const swatches = (cols: { main: string; dark?: string }[], names: Key[], key: keyof Look) => {
+      const row = el('div', 'char-row swatches');
+      cols.forEach((c, i) => {
+        const b = el('button', 'char-swatch');
+        b.type = 'button';
+        b.dataset.key = key;
+        b.dataset.i = String(i);
+        b.style.setProperty('--main', c.main);
+        b.style.setProperty('--dark', c.dark ?? c.main);
+        b.setAttribute('aria-label', t(names[i]));
+        b.title = t(names[i]);
+        b.addEventListener('click', () => this.choose({ [key]: i }));
+        row.append(b);
+      });
+      return row;
+    };
+    group('look.body', chips(BODY_NAMES, BODIES.length, 'body'));
+    group('look.outfit', chips(OUTFIT_NAMES, OUTFITS.length, 'outfit'));
+    group('look.colours', swatches(SUITS, SUIT_NAMES, 'suit'));
+    group('look.skin', swatches(SKINS.map((main) => ({ main })), SKIN_NAMES, 'skin'));
+    opts.append(el('p', 'char-more', t('look.more')));
+    const foot = el('footer', 'char-foot');
+    const done = el('button', 'char-done', t('look.done'));
+    done.type = 'button';
+    done.addEventListener('click', () => this.close(true));
+    foot.append(done);
+    const body = el('div', 'char-body');
+    body.append(stage, opts);
+    panel.append(head, body, foot);
+    this.root.replaceChildren(panel);
+    this.mark();
+  }
+
+  /** Which choice is the look's in each group. */
+  private mark(): void {
+    this.root.querySelectorAll<HTMLButtonElement>('[data-key]').forEach((b) => {
+      const on = this.look[b.dataset.key as keyof Look] === Number(b.dataset.i);
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-pressed', String(on));
+    });
+  }
+
+  private startPreview(): void {
+    if (!this.renderer) {
+      try {
+        this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: true, alpha: true });
+      } catch {
+        this.canvas.hidden = true; // no WebGL left for a second view: the choices work without the preview
+        return;
+      }
+      this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+      this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    }
+    this.remakeFigure();
+    this.last = performance.now();
+    const tick = (now: number) => {
+      if (!this.open || !this.renderer) return;
+      const dt = Math.min(0.05, (now - this.last) / 1000);
+      this.last = now;
+      const w = this.canvas.clientWidth;
+      const h = this.canvas.clientHeight;
+      if (w && h && (this.canvas.width !== Math.round(w * devicePixelRatio) || this.canvas.height !== Math.round(h * devicePixelRatio))) {
+        this.renderer.setPixelRatio(Math.min(2, devicePixelRatio));
+        this.renderer.setSize(w, h, false);
+        this.camera.aspect = w / h;
+        this.camera.updateProjectionMatrix();
+      }
+      if (this.drag === null) this.turn += dt * 0.35;
+      if (this.figure) {
+        this.figure.root.rotation.y = this.turn;
+        this.figure.animate(dt, {
+          speed: 0, forward: 0, side: 0, armed: false, alive: true, crouch: false, flying: false, pitch: 0, weapon: 'pistol', yaw: this.turn, air: 0, vy: 0, seat: null, far: 5,
+        });
+      }
+      this.renderer.render(this.scene, this.camera);
+      this.frame = requestAnimationFrame(tick);
+    };
+    this.frame = requestAnimationFrame(tick);
+  }
+
+  private stopPreview(): void {
+    cancelAnimationFrame(this.frame);
+    this.dropFigure();
+    this.renderer?.dispose();
+    this.renderer?.forceContextLoss();
+    this.renderer = null;
+  }
+
+  private remakeFigure(): void {
+    this.dropFigure();
+    this.figure = this.make(this.look, this.color);
+    if (this.figure) this.scene.add(this.figure.root);
+  }
+
+  private dropFigure(): void {
+    if (!this.figure) return;
+    this.scene.remove(this.figure.root);
+    this.figure.dispose?.();
+    this.figure = null;
+  }
+}

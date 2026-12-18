@@ -140,7 +140,7 @@ export type ServerMsg =
       t: 'welcome'; watch?: boolean; cracked?: [number, number, number, number][]; proto?: number; you: string; role: string; color: string; room?: { id: string; owner: string; place: string; duel?: 'blue' | 'red' } | null; doors: Record<string, boolean>; doorDir?: Record<string, number>; broken: number[]; homes?: string[];
       /** Of `homes`, those this player's account opens for good (server/homes.mjs byAccount) */
       accountHomes?: string[];
-      players: { name: string; color: string; role: string }[]; scores: Score[]; limit: number; round: { winner: string; ms: number } | null; items: boolean[];
+      players: { name: string; color: string; role: string; look?: string | null }[]; scores: Score[]; limit: number; round: { winner: string; ms: number } | null; items: boolean[];
       time: number; cats: number[]; vils?: [number, number][]; vilPaint?: [number, string, number][]; clowns?: ClownSpec[]; furniture: Piece[]; rules?: Rules; cars?: CarState[]; horses?: HorseState[]; bikes?: BikeState[]; mode?: ModeView;
       /** The helicopters as the server has them (server/helis.mjs view), checked as they arrive (src/heliPilot.ts heliView) */
       helis?: unknown[];
@@ -249,6 +249,8 @@ export type ServerMsg =
   /** `quiet`: the server put them back itself (the Zombies game began): no line in the chat */
   | { t: 'repair'; by: string; quiet?: boolean }
   | { t: 'join'; name: string; color: string }
+  /** A player's own look changed (shared/look.mjs code; checked again by net/avatars.ts setLook) */
+  | { t: 'look'; name: string; l: string }
   /** Your wanted level (0 to 3) and whether an officer sees you; `siren` as the first comes (server/police.mjs). Checked before use (world/police.ts). */
   | { t: 'wanted'; lv: number; seen: boolean; siren?: 1 }
   /** An officer came (`on` 1) or went (0): drawn, never online or in the chat (server/police.mjs). Checked before use (main.ts). */
@@ -378,7 +380,9 @@ export const api = {
   keepRun: () => call<{ run: (KeptRun & { kills: number; team: number; ms: number }) | null }>('GET', '/api/account/keep-run'),
   /** Players and the admin alike (the admin with the admin password; the game never asks the two-step code). */
   accountLogin: (username: string, password: string) => call<Me>('POST', '/api/account/login', { username, password }),
-  account: () => call<{ username: string; email: string; confirmed: boolean; created: string }>('GET', '/api/account'),
+  account: () => call<{ username: string; email: string; confirmed: boolean; created: string; look?: string | null }>('GET', '/api/account'),
+  /** Keep your look (shared/look.mjs code) with your account: the character screen (ui/character.ts). */
+  setLook: (look: string) => call<{ ok: boolean; look: string }>('POST', '/api/account/look', { look }),
   changePassword: (old: string, password: string) => call<{ ok: boolean }>('POST', '/api/account/password', { old, password }),
   deleteAccount: (password: string) => call<{ ok: boolean }>('POST', '/api/account/delete', { password }),
   /** Logging in with the phone (server/pairing.mjs): a pairing for this screen, and asking how it goes. */

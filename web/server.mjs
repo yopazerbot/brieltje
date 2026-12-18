@@ -476,6 +476,13 @@ async function api(req, res, url) {
     const mine = await accounts.mine(s);
     return mine ? json(res, 200, mine) : json(res, 404, { error: 'No account', code: 'noAccount' });
   }
+  // The player's look from the character screen (shared/look.mjs code), kept with the account: only a code the
+  // server reads as one, behind the session and body()'s same-origin JSON check, at most one a second.
+  if (path === '/api/account/look' && method === 'POST') {
+    const b = await body(req);
+    const r = await accounts.setLook(s, b);
+    return r.error ? refuse(res, r) : json(res, 200, r);
+  }
   // Every session of this account ends, this one too: a screen logged in by mistake, a lost phone.
   if (path === '/api/account/logout-all' && method === 'POST') {
     await body(req);

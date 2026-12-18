@@ -33,11 +33,13 @@
 //   turns one off or on, and deletes one.
 
 import { createHash, randomBytes } from 'node:crypto';
+import { lookCode, parseLook } from '../shared/look.mjs';
 import { changedMail, confirmMail, deletedMail, mailLang, movedMail, resetMail, unusedMail, welcomeMail } from './accountMail.mjs';
 import { RESERVED, Attempts, bucketOf, clientIp, formBucketOf, hashPassword, NAME_RE, Turns, verifyHash } from './auth.mjs';
 import { GuestRuns } from './keepRun.mjs';
 import { words } from './words.mjs';
 import { guard } from './guard.mjs';
+import { setBounded } from './bounded.mjs';
 
 export const ACCOUNT_MS = 30 * 24 * 3600_000;
 const SESSIONS_PER_ACCOUNT = 10;
@@ -96,6 +98,7 @@ export class Accounts {
     this.signups = new Attempts(3600_000); // sign-ups per address, and 'all'
     this.turns = new Turns(HASHING, QUEUE); // password checks running, and waiting for one of those
     this.seenToday = new Map(); // name -> the day their last use was noted (see seen)
+    this.lookAt = new Map(); // name -> when their look was last kept (setLook)
     this.guestRuns = new GuestRuns(); // a guest's last good Zombies run, for an account made from that session (server/keepRun.mjs)
     // Mails (server.mjs sets them): server/mailer.mjs, and the site's own address the links start with (never the Host
     // a request names: a forged Host would put someone else's site in a mail of ours).
@@ -306,7 +309,22 @@ export class Accounts {
   /** The player's own account: name, email, when it was made. */
   async mine(session) {
     const row = session?.role === 'player' ? await this.store.getAccount(session.username) : null;
-    return row ? { username: row.username, email: row.email, confirmed: !!row.confirmed, created: new Date(row.created).toISOString().slice(0, 10) } : null;
+    return row ? { username: row.username, email: row.email, confirmed: !!row.confirmed, created: new Date(row.created).toISOString().slice(0, 10), look: parseLook(row.look) ? row.look : null } : null;
+  }
+
+  /**
+   * The player's own look from the character screen (`b.look`: a shared/look.mjs code), kept with the account so it is
+   * theirs on every device. Only a code parseLook reads is kept; at most one a second per account.
+   */
+  async setLook(session, b) {
+    if (session?.role !== 'player') return { error: 'No account', code: 'noAccount', status: 403 };
+    const look = parseLook(b?.look);
+    if (!look) return { error: 'Not a look.', code: 'badLook', status: 400 };
+    const now = Date.now();
+    if (now - (this.lookAt.get(session.username) ?? 0) < 1000) return { error: 'Too many changes. Try again in a moment.', code: 'tooFast', status: 429 };
+    setBounded(this.lookAt, session.username, now, 10000);
+    await this.store.updateAccount(session.username, { look: lookCode(look) });
+    return { ok: true, look: lookCode(look) };
   }
 
   /** Check the player's current password (`b.password`): null when right, else the refusal. */

@@ -1,4 +1,5 @@
 import { BOARD_NEAR, BOARD_S, boarded, copySeat, seatCopy, type CarSeat } from '../world/carBoard';
+import { lookCode, parseLook, SKINS, SUITS, type Look } from '../../shared/look.mjs';
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -507,6 +508,8 @@ export class Avatars {
    * gun) once more. Gathered here, it is made once.
    */
   private remakes = new Map<string, string>();
+  /** The players' own looks (setLook), by name */
+  private looks = new Map<string, Look>();
   /** Every figure's hit boxes with the figure's root, made again only when a figure comes, goes or is made again (hitBoxes) */
   private boxes: { box: THREE.Object3D; root: THREE.Object3D; body: THREE.Object3D }[] | null = null;
   private teams: Record<string, string> = {};
@@ -573,12 +576,56 @@ export class Avatars {
     if (isOfficerName(name)) return officerFigure(name);
     const k = outfitOf(name, color);
     const team = this.teams[name] ? teamLook(color) : null;
-    return hasSwat() ? buildSwat(name, color, team?.suit ?? SWAT_OUTFITS[k], hitMaterial, headBox, bodyBox, team) : buildFigure(name, color, OUTFITS[k]);
+    const look = this.looks.get(name);
+    const suit = team?.suit ?? (look ? SUITS[look.suit] : SWAT_OUTFITS[k]);
+    return hasSwat() ? buildSwat(name, color, suit, hitMaterial, headBox, bodyBox, team, look ? SKINS[look.skin] : undefined) : buildFigure(name, color, OUTFITS[k]);
+  }
+
+  /** A figure in `look` alone, for the character screen's preview (ui/character.ts); null before the model is in. */
+  preview(look: Look, color: string): Body | null {
+    if (!hasSwat()) return null;
+    const body = buildSwat('', color, SUITS[look.suit], hitMaterial, headBox, bodyBox, null, SKINS[look.skin]);
+    // The preview draws with a renderer of its own, and the compressed detail pictures (normals, shade) can't go to a
+    // second one: its own material without them, the palette's colours as they are.
+    body.root.traverse((o) => {
+      const m = (o as THREE.Mesh).material;
+      if (!(m instanceof THREE.MeshStandardMaterial) || !(m.normalMap || m.aoMap)) return;
+      const plain = m.clone();
+      plain.normalMap = plain.aoMap = plain.roughnessMap = null;
+      plain.roughness = 0.85;
+      (o as THREE.Mesh).material = plain;
+    });
+    return body;
   }
 
   /** The suit's colour of a player's figure: your sleeves in first person (weapon.ts). */
   suit(name: string, color: string): string {
-    return this.teams[name] ? teamLook(color).suit.main : SWAT_OUTFITS[outfitOf(name, color)].main;
+    const look = this.looks.get(name);
+    return this.teams[name] ? teamLook(color).suit.main : look ? SUITS[look.suit].main : SWAT_OUTFITS[outfitOf(name, color)].main;
+  }
+
+  /**
+   * A player's own look (shared/look.mjs code from the server's roster or its `look` message, or your own from the
+   * character screen; null: none chosen). Their figure is made again in it; anything parseLook doesn't read is none.
+   */
+  setLook(name: string, code: string | null | undefined): void {
+    const look = parseLook(code);
+    const was = this.looks.get(name);
+    if (look && was && lookCode(look) === lookCode(was)) return;
+    if (!look && !was) return;
+    if (look) {
+      if (!this.looks.has(name) && this.looks.size >= 400) this.looks.delete(this.looks.keys().next().value!); // the oldest: a long evening's comings and goings
+      this.looks.set(name, look);
+    }
+    else this.looks.delete(name);
+    const a = this.avatars.get(name);
+    if (a) this.remakes.set(name, this.remakes.get(name) ?? a.color);
+  }
+
+  /** A player's look as its code, or '' (none): what your own figure is made from (world/footCam.ts). */
+  lookOf(name: string): string {
+    const l = this.looks.get(name);
+    return l ? lookCode(l) : '';
   }
 
   /**

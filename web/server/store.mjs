@@ -70,7 +70,7 @@ export class FileStore {
   async updateAccount(username, patch) {
     const row = this.data.accounts.find((r) => r.username === username);
     if (!row) return false;
-    for (const k of ['pass', 'disabled', 'email', 'lang', 'confirmed', 'warned']) if (k in patch) row[k] = patch[k] ?? null;
+    for (const k of ['pass', 'disabled', 'email', 'lang', 'confirmed', 'warned', 'look']) if (k in patch) row[k] = patch[k] ?? null;
     if (patch.seen) {
       row.seen = new Date().toISOString();
       row.warned = null; // used again: a warning before deletion starts over (server/accounts.mjs warn)
@@ -788,6 +788,8 @@ class PgStore {
       alter table accounts add column if not exists lang text;
       alter table accounts add column if not exists confirmed timestamptz;
       alter table accounts add column if not exists warned timestamptz;
+      -- The player's own look (shared/look.mjs code, from the character screen; server/accounts.mjs setLook).
+      alter table accounts add column if not exists look text;
       create index if not exists accounts_email on accounts (email);
       create table if not exists mail_tokens (
         hash text primary key,
@@ -1037,7 +1039,7 @@ class PgStore {
     for (const table of ['race_best', 'gnome_found', 'game_wins']) await this.pool.query(`delete from ${table} where username = any($1::text[])`, [names]);
   }
   async getAccount(username) {
-    const r = await this.pool.query('select username, email, pass, created, seen, disabled, lang, confirmed, warned from accounts where username = $1', [username]);
+    const r = await this.pool.query('select username, email, pass, created, seen, disabled, lang, confirmed, warned, look from accounts where username = $1', [username]);
     return r.rows[0] ?? null;
   }
   async updateAccount(username, patch) {
@@ -1045,7 +1047,7 @@ class PgStore {
     const vals = [username];
     if ('pass' in patch) sets.push(`pass = $${vals.push(patch.pass)}`);
     if ('disabled' in patch) sets.push(`disabled = $${vals.push(!!patch.disabled)}`);
-    for (const k of ['email', 'lang', 'confirmed', 'warned']) if (k in patch) sets.push(`${k} = $${vals.push(patch[k] ?? null)}`);
+    for (const k of ['email', 'lang', 'confirmed', 'warned', 'look']) if (k in patch) sets.push(`${k} = $${vals.push(patch[k] ?? null)}`);
     if (patch.seen) sets.push('seen = now()', 'warned = null'); // used again: a warning before deletion starts over
     if (!sets.length) return false;
     const r = await this.pool.query(`update accounts set ${sets.join(', ')} where username = $1`, vals);

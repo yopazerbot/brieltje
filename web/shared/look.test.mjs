@@ -1,0 +1,17 @@
+// A look's code (shared/look.mjs): only the lists' own choices are read; anything else is no look.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { FIRST, SUITS, lookCode, parseLook } from './look.mjs';
+
+test('a code and back', () => {
+  const l = { body: 0, skin: 5, outfit: 0, suit: SUITS.length - 1 };
+  assert.deepEqual(parseLook(lookCode(l)), l);
+  assert.deepEqual(parseLook(lookCode(FIRST)), FIRST);
+  assert.deepEqual(parseLook('c2o0s1b0'), { body: 0, skin: 1, outfit: 0, suit: 2 }, 'in any order');
+});
+
+test('anything else is no look', () => {
+  for (const bad of [null, 3, {}, '', 'b0s3o0', 'b0s3o0c99', 'b9s3o0c0', 'b0s3o0c0x1', 'b0b0s3o0c0', 'b0s03o0c0', 'b0s3o0c0 ', 'B0s3o0c0', 'b0s-1o0c0', 'b0s3o0c0'.repeat(4), '<script>']) {
+    assert.equal(parseLook(bad), null, String(bad));
+  }
+});

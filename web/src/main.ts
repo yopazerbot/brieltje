@@ -19,7 +19,7 @@ import { HorseBreath } from './ui/horseBreath';
 import { SEAT_WAIT_MS, SeatAsk, seatStep, Sunk } from './carSeat';
 import { HeliPilot, heliView } from './heliPilot';
 import { heliModel, setHeliDetail } from './world/heli';
-import { fillScreen, input, joinPending, me, menu, onAccount, onSession, sessionAdmin, setAccount, startIntent } from './start';
+import { fillScreen, input, joinPending, me, menu, onAccount, onSession, sessionAccount, sessionAdmin, setAccount, startIntent } from './start';
 import { TouchControls } from './controls/touch';
 import { Games, type ModeView } from './ui/games';
 import { FlagHud } from './ui/flagHud';
@@ -66,6 +66,8 @@ import { HomeLocks } from './world/homeLocks';
 import { barrierHeights, findHome, homeAt, inEndGarden } from '../shared/homes.mjs';
 import { ControlsCard } from './ui/controlsCard';
 import type { ThingsBoard } from './ui/thingsBoard';
+import type { CharacterPanel } from './ui/character';
+import { FIRST, lookCode, parseLook, type Look } from '../shared/look.mjs';
 import type { ReportPanel } from './ui/report';
 import { errorLog, FrameLog, grabFrame, watchErrors } from './ui/reportLog';
 import { ThingsDue } from './ui/thingsDue';
@@ -1057,7 +1059,7 @@ horses.onSpur = (at) => horseFeel.spur(at);
 const horseCam = new HorseCam(() => avatars.figure(me?.username ?? '', myColour()), scene, world);
 tactics.keyTaken = () => horses.mounted >= 0; // V switches the horse's view while you ride
 // On foot filmed from behind (world/footCam.ts): V, P, R3 or the View button, kept with the settings.
-const footCam = new FootCam(() => avatars.figure(me?.username ?? '', myColour()), () => `${me?.username}|${myColour()}|${avatars.suit(me?.username ?? '', myColour())}`, scene, world);
+const footCam = new FootCam(() => avatars.figure(me?.username ?? '', myColour()), () => `${me?.username}|${myColour()}|${avatars.suit(me?.username ?? '', myColour())}|${avatars.lookOf(me?.username ?? '')}`, scene, world);
 footCam.onThird = (on) => settings.value.thirdPerson !== on && settings.toggle('thirdPerson');
 weapon.figureMuzzle = () => footCam.muzzle();
 /** You on foot, for the camera behind you. */
@@ -3261,7 +3263,9 @@ net.onMessage = (m: ServerMsg) => {
           for (const p of w.players) {
             if (!isOfficerName(p.name)) online.set(p.name, p.color); // an officer is no one online (server/police.mjs)
             if (p.name !== w.you) avatars.add(p.name, p.color);
+            if (p.name !== w.you) avatars.setLook(p.name, p.look);
           }
+          sendLook(); // yours, for everyone (the server checks it again)
           showOnline();
         }],
         ['doors', () => {
@@ -3386,6 +3390,9 @@ net.onMessage = (m: ServerMsg) => {
       }
       break;
     }
+    case 'look':
+      avatars.setLook(m.name, m.l);
+      break;
     case 'join':
       avatars.add(m.name, m.color);
       avatars.setRole(m.name, games.roleOf(m.name));
@@ -4048,6 +4055,86 @@ homeCard.onClose = (click) => {
 // (ui/thingsDue.ts says when), and from the menu's button whenever a player wants.
 const thingsDue = new ThingsDue();
 let things: ThingsBoard | null = null;
+
+// Your character (ui/character.ts, loaded the first time it opens; Yoshi, 18 Dec 2026): your look, chosen on its panel,
+// kept on this device (LOOK_STORE) and with your account (POST /api/account/look), sent to the others (the `look`
+// message, which the server checks with shared/look.mjs and passes on). It opens by itself once after the first spawn
+// while no look is chosen yet (lookDue), and from the menu's Character button whenever a player wants.
+const LOOK_STORE = 'briel.look';
+let myLook: Look | null = (() => {
+  try {
+    return parseLook(localStorage.getItem(LOOK_STORE));
+  } catch {
+    return null;
+  }
+})();
+/** No look chosen yet: the panel opens by itself, once, at a calm moment after the first spawn. */
+let lookDue = myLook === null;
+/** Whether the account's own look has been asked for (or there is no account): until then nothing opens by itself. */
+let lookKnown = !sessionAccount();
+let lookWait = 0;
+let character: CharacterPanel | null = null;
+let lookSave: ReturnType<typeof setTimeout> | undefined;
+/** Your look on your own figure (alone your name is ''), and to the others when playing together. */
+function showMyLook(): void {
+  const code = myLook ? lookCode(myLook) : null;
+  avatars.setLook(me?.username ?? '', code);
+  if (me?.username) avatars.setLook('', code); // and the figure alone
+}
+function sendLook(): void {
+  showMyLook();
+  if (myLook && net.connected) net.send({ t: 'look', l: lookCode(myLook) });
+}
+/** A new look: here, to the others, and (a moment after the last change) with the account. */
+function setMyLook(look: Look): void {
+  myLook = look;
+  lookDue = false;
+  try {
+    localStorage.setItem(LOOK_STORE, lookCode(look));
+  } catch {}
+  sendLook();
+  clearTimeout(lookSave);
+  if (sessionAccount()) lookSave = setTimeout(() => void api.setLook(lookCode(look)).catch(() => {}), 1200);
+}
+// An account's look comes with it to every device: asked for on each session; the device's own when it has none yet.
+let lookAsked = '';
+onSession(() => {
+  if (!sessionAccount()) {
+    lookKnown = true;
+    return;
+  }
+  const who = me?.username ?? 'alone';
+  if (lookAsked === who) return;
+  lookAsked = who;
+  lookKnown = false;
+  void api.account().then((a) => {
+    const kept = parseLook(a.look);
+    if (kept) {
+      myLook = kept;
+      lookDue = false;
+      try {
+        localStorage.setItem(LOOK_STORE, lookCode(kept));
+      } catch {}
+      sendLook();
+    } else if (myLook) void api.setLook(lookCode(myLook)).catch(() => {});
+  }).catch(() => {}).finally(() => (lookKnown = true));
+});
+showMyLook();
+async function openCharacter(first: boolean): Promise<void> {
+  lookDue = false;
+  if (!character) {
+    const mod = await import('./ui/character').catch(() => null);
+    if (!mod) return;
+    character ??= new mod.CharacterPanel((look, color) => avatars.preview(look, color));
+    character.onChange = (look) => setMyLook(look);
+    character.onClose = (click) => {
+      if (!myLook) setMyLook({ ...FIRST }); // closed as it came: that is the choice, and it doesn't open by itself again
+      if (click && !menu.open && menu.mode === 'kbm') lockMouse();
+    };
+  }
+  character.show(myLook ?? { ...FIRST }, myColour(), menu.mode ?? 'kbm', first);
+}
+$('menu-character').addEventListener('click', () => void openCharacter(false));
 async function openThings(fromMenu: boolean): Promise<void> {
   thingsDue.skip();
   if (!things) {
@@ -4206,7 +4293,8 @@ renderer.setAnimationLoop((now: number) => {
   frameLog.tick(now); // the last 10 s of frame times, for a report (ui/reportLog.ts)
   const polled = import.meta.env.DEV && devHold ? { ...input.poll(), ...devHold } : input.poll();
   // The feedback card takes the keys while it shows, and for a moment after (its Esc isn't the menu's).
-  const card = feedback.open || homeCard.open || !!things?.open || reporting() || now - Math.max(feedback.closedAt, homeCard.closedAt, things?.closedAt ?? -1e9, report?.closedAt ?? -1e9) < 250;
+  const card = feedback.open || homeCard.open || !!things?.open || !!character?.open || reporting() || now - Math.max(feedback.closedAt, homeCard.closedAt, things?.closedAt ?? -1e9, report?.closedAt ?? -1e9, character?.closedAt ?? -1e9) < 250;
+  if (character?.open && menu.mode === 'pad') character.pad(polled); // the D-pad between its buttons, ✕ presses, ○ closes
   if (things?.open && menu.mode === 'pad') things.pad(polled); // the D-pad between its buttons, ✕ presses, ○ closes
   if (report?.open && menu.mode === 'pad') report.pad(polled); // the same on the report
   // Frozen by the host: only looking round and the menu (the server keeps everyone where they stood too).
@@ -4353,7 +4441,10 @@ renderer.setAnimationLoop((now: number) => {
     // Things to do, once per visit after the first spawn, at a calm moment: never in a seat of the split screen, over
     // a game (Zombies alone too), a host's announcement, countdown or freeze, while wanted, a drop or another card. A hosted
     // evening's free play is fine: the board is the player's own choice (Yoshi, 12 Dec 2026).
-    if (thingsDue.step(dt, !seat && !watching && !controlsCard.open && !feedback.open && !homeCard.open && !games.active && !solo
+    if (lookDue && lookKnown && !seat && !watching && !controlsCard.open && !feedback.open && !homeCard.open && !things?.open && !character?.open && !games.active
+      && !hostNotice.frozen && !hostNotice.showing && combat.alive && player.chute === null && !driving && !riding && !helis.aboard && !chat.typing && !trip
+      && document.visibilityState === 'visible' && (lookWait += dt) > 1.5) void openCharacter(true);
+    if (thingsDue.step(dt, !lookDue && !character?.open && !seat && !watching && !controlsCard.open && !feedback.open && !homeCard.open && !games.active && !solo
       && !hostNotice.frozen && !hostNotice.showing && police.mark.level === 0 && combat.alive && player.chute === null
       && !driving && !riding && !helis.aboard && !chat.typing && !trip && document.visibilityState === 'visible')) void openThings(false);
     // Dead: the view sinks to the floor; you can look around but not move or shoot.

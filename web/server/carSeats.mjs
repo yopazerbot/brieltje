@@ -37,7 +37,7 @@ export const SEAT_REFUSED = new Set([
  * moodspeed, kick).
  */
 export const SEAT_ALLOWED = [
-  'state', 'car', 'dent', 'smash', 'ram', 'horse', 'bike', 'heli', 'bell', 'chat', 'pong', 'rally', 'travel', 'spawn', 'chute', 'unstuck',
+  'state', 'car', 'dent', 'smash', 'ram', 'horse', 'bike', 'heli', 'bell', 'look', 'chat', 'pong', 'rally', 'travel', 'spawn', 'chute', 'unstuck',
   'repair', 'furn', 'tesla', 'clown', 'mode', 'zwave', 'team', 'newround', 'rules', 'mood', 'moodskip', 'moodspeed', 'kick',
   'whistle', // calling a horse (server/horseRide.mjs): refused from any seat by its own check
   'teamstart', // the admin's "Blue starts here" (server/host.mjs mark: where the server has the admin, a car's place too)

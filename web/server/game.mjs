@@ -30,6 +30,7 @@
 // From the chat (or the menu's list) also to a street: /location kapellenhoek (shared/places.json).
 
 import { randomInt } from 'node:crypto';
+import { lookCode, parseLook } from '../shared/look.mjs';
 import { readFileSync } from 'node:fs';
 import { WebSocketServer } from 'ws';
 import { KINDS, Modes } from './modes.mjs';
@@ -120,6 +121,8 @@ const SILENT_MS = 30_000;
 const SCORES_MS = 250;
 /** The server's own clock for the ticks (ms): monotonic, unlike the wall clock. */
 const mono = () => Math.round(performance.now());
+/** ms between two `look` messages one player may send (the character screen's changes) */
+const LOOK_MS = 1000;
 const COLORS = ['#f2b33d', '#4fa3e0', '#e0614f', '#5cc28a', '#c77dff', '#ff8fab', '#7ae0e6', '#f4e04d', '#a0c4ff', '#ff9f43', '#b8e994', '#e66767', '#9aa5b1', '#d4a373', '#70d6ff', '#e9c46a',
   '#c9184a', '#2a9d8f', '#8338ec', '#fb8500', '#06d6a0', '#ef476f', '#118ab2', '#ffd166', '#9b5de5', '#f15bb5', '#00bbf9', '#80b918', '#bc6c25', '#ff006e', '#3a86ff', '#e5989b'];
 
@@ -463,7 +466,7 @@ const ROOM_REFUSED = new Set(['furn', 'tesla', 'clown', 'rules', 'mood', 'moodsk
 /**
  * What nobody sends from a helicopter's seat (server/helis.mjs): every fighting and taking message, every other vehicle,
  * every trip. Aboard is out of every fight and game. Let through: state heli chat pong rally team mode rules mood
- * moodskip moodspeed newround zwave kick repair travel (travel answers with its refusal). server/helis.test.mjs fails
+ * moodskip moodspeed newround zwave kick repair travel look (travel answers with its refusal). server/helis.test.mjs fails
  * when a type Game.handle reads is in neither list.
  */
 export const HELI_REFUSED = new Set(['hit', 'rocket', 'nade', 'boom', 'shot', 'crack', 'bauble', 'vil', 'cat', 'clownhit', 'zhit', 'zitem', 'zbuy', 'revive', 'pickup', 'coin', 'tag', 'kickball',
@@ -1093,7 +1096,7 @@ export class Game {
   }
 
   roster() {
-    return [...this.players.entries()].map(([name, p]) => ({ name, color: this.colorOf(name, p), role: p.role }));
+    return [...this.players.entries()].map(([name, p]) => ({ name, color: this.colorOf(name, p), role: p.role, look: p.look ?? null }));
   }
 
   /** What the admin's scoreboard (web/public/admin/scores/) shows: the scores, the round, the game being played. */
@@ -1609,6 +1612,14 @@ export class Game {
       }
       if ((m.op === 'in' || m.op === 'fly') && this.flagNoHeli(name, player, m.id)) return; // Steal the flag (server/flags.mjs)
       this.helis.ask(name, player, m, now);
+    } else if (m.t === 'look') {
+      // The player's own look (shared/look.mjs, the character screen): only a code parseLook reads, at most one a
+      // second, to everyone as the roster has it. It carries no place, so a player out of sight is no nearer for it.
+      const look = parseLook(m.l);
+      if (!look || now < (player.nextLook || 0)) return;
+      player.nextLook = now + LOOK_MS;
+      player.look = lookCode(look);
+      this.broadcast({ t: 'look', name, l: player.look }, name);
     } else if (m.t === 'bell') {
       // A bike's bell: only from its rider, at most every BELL_MS. The others ring it where the server has
       // that bike (the message carries no place of its own), so nobody rings it from somewhere else.

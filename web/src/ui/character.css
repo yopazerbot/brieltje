@@ -1,0 +1,72 @@
+/* Your character (src/ui/character.ts): loaded with the panel, never at the start. Over the live 3D view, so solid and
+   without blur, in the menu's colours (style.css :root), as the Things to do board. */
+#char {
+  position: fixed; inset: 0; z-index: 42; display: grid; place-items: center; padding: 16px;
+  background: rgba(6, 10, 26, 0.55);
+}
+#char.hidden { display: none; }
+#char .char-panel {
+  position: relative; display: flex; flex-direction: column; width: min(860px, 100%); max-height: calc(100vh - 32px); max-height: calc(100dvh - 32px);
+  color: var(--ink); background: var(--dusk); border-radius: var(--r-panel);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  animation: char-in 0.22s ease-out;
+}
+@keyframes char-in { from { opacity: 0; transform: translateY(10px) scale(0.985); } }
+#char .char-head { position: relative; padding: 22px 64px 10px 26px; }
+#char h2 { margin: 0; font-family: var(--display); font-size: 30px; font-weight: 800; line-height: 1.1; }
+#char .char-sub { margin: 6px 0 0; font-size: 15.5px; color: var(--ink-soft); }
+#char .char-x {
+  position: absolute; top: 14px; right: 14px; width: 40px; height: 40px; padding: 0; border: 0; border-radius: 50%;
+  background: transparent; color: var(--ink-soft); font: 400 28px/1 var(--font); cursor: pointer;
+}
+#char .char-x:hover { color: var(--ink); background: var(--dusk-raised); }
+
+/* The figure on the left, the choices on the right; one above the other on a narrow screen. */
+#char .char-body { display: grid; grid-template-columns: minmax(220px, 300px) 1fr; gap: 18px; min-height: 0; padding: 6px 26px 14px; overflow-y: auto; overscroll-behavior: contain; }
+#char .char-stage {
+  display: flex; flex-direction: column; align-items: center; border-radius: var(--r-field);
+  background: radial-gradient(ellipse at 50% 85%, rgba(247, 185, 40, 0.14), transparent 60%), var(--dusk-raised);
+}
+#char canvas { display: block; width: 100%; aspect-ratio: 3 / 4; touch-action: none; cursor: grab; }
+#char canvas:active { cursor: grabbing; }
+#char .char-turn { margin: 0 0 10px; font-size: 13px; color: var(--ink-faint); }
+#char .char-opts { display: flex; flex-direction: column; gap: 14px; }
+#char .char-group h3 { margin: 0 0 8px; font-size: 15px; font-weight: 800; color: var(--ink-soft); }
+#char .char-row { display: flex; flex-wrap: wrap; gap: 8px; }
+#char .char-chip {
+  min-height: 40px; padding: 8px 16px; font: 700 15.5px/1.2 var(--font); color: var(--ink); cursor: pointer;
+  background: var(--dusk-raised); border: 1px solid var(--line-strong); border-radius: 999px;
+}
+#char .char-chip:hover { border-color: var(--lamp-line); }
+#char .char-chip.on { color: #1a1406; background: var(--lamp); border-color: var(--lamp); }
+#char .char-swatch {
+  width: 40px; height: 40px; padding: 0; cursor: pointer; border-radius: 50%;
+  background: linear-gradient(135deg, var(--main) 55%, var(--dark) 55%); border: 2px solid var(--line-strong);
+}
+#char .char-swatch:hover { border-color: var(--lamp-line); }
+#char .char-swatch.on { border-color: var(--lamp); box-shadow: 0 0 0 3px var(--lamp-soft), 0 0 0 1px var(--dusk) inset; }
+#char .char-chip:focus-visible, #char .char-swatch:focus-visible, #char .char-done:focus-visible { outline: 2px solid var(--lamp); outline-offset: 2px; }
+#char .pad-focus { outline: 3px solid var(--lamp); outline-offset: 2px; }
+#char .char-more { margin: 2px 0 0; font-size: 13.5px; color: var(--ink-faint); }
+#char .char-foot { display: flex; justify-content: flex-end; padding: 12px 26px 18px; border-top: 1px solid var(--line); }
+#char .char-done {
+  min-height: 44px; padding: 10px 26px; font: 800 16px/1.2 var(--font); color: #1a1406; cursor: pointer;
+  background: var(--lamp); border: 0; border-radius: 999px;
+}
+#char .char-done:hover { background: var(--lamp-bright); }
+@media (max-width: 640px) {
+  #char { padding: 8px; }
+  #char .char-head { padding: 16px 56px 6px 18px; }
+  #char h2 { font-size: 24px; }
+  #char .char-body { grid-template-columns: 1fr; padding: 6px 18px 12px; }
+  #char canvas { width: min(220px, 60vw); margin: 0 auto; }
+  #char .char-foot { padding: 10px 18px 14px; }
+  #char .char-done { flex: 1; }
+}
+@media (max-height: 520px) {
+  #char .char-body { grid-template-columns: 200px 1fr; }
+  #char .char-sub { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  #char .char-panel { animation: none; }
+}

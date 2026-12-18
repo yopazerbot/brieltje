@@ -14,6 +14,8 @@ Brieltje takes its name from Briel, a street in Smetlede.
 
 Start on the church square, or at any of the portals, and go where you like. Smetlede is built from Flemish open data and our own Blender models: some 1,400 buildings on the real relief, with roads, hedges, ponds, fields and woods. More than 80 buildings are made by hand. Birds fly off when you come near, cows and sheep graze the meadows, villagers walk their dogs, and the church bells strike the hours.
 
+Choose how you look before you set off: the outfit's colours and your skin tone. Change it whenever you like with the menu's Character button. With an account your look follows you to every device.
+
 The weather changes by itself: sun, cloud, rain, dusk, night and the odd day of snow. The sun stands as high as it does over Smetlede that day. The trees, the grass and the fields follow the calendar.
 
 | | |

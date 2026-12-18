@@ -215,6 +215,8 @@ export function onSession(fn: () => void): void {
 }
 /** The session is the admin's, alone too. Its role comes from the server (/api/me, the login's answer), never from this device. */
 export const sessionAdmin = (): boolean => session?.role === 'admin';
+/** The session is an account's (not a guest's, not the admin's), alone too: its look is kept with it (ui/character.ts). */
+export const sessionAccount = (): boolean => session?.role === 'player';
 /**
  * Whether a guest may play together now: the admin's rule (game.rules.guests), asked on arrival (/api/guests) and
  * corrected by a guest join's refusal (guestsTogether, at the top).
