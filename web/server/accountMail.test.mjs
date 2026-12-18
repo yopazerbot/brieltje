@@ -127,7 +127,7 @@ test('a new password through the link: sessions end, the link works once, the ad
   await settle();
   const token = linkIn(sent.at(-1), 'reset');
   assert.equal((await accounts.resetCheck(req(), { token })).username, 'liesl');
-  assert.equal((await accounts.resetPassword(req(), { token, password: 'short' })).code, 'passShort');
+  assert.equal((await accounts.resetPassword(req(), { token, password: '' })).code, 'passEmpty');
   const r = await accounts.resetPassword(req(), { token, password: 'another long walk' });
   assert.ok(r.ok && r.token && r.device, JSON.stringify(r));
   assert.equal(auth.session({ headers: { cookie: `${auth.names.session}=${before}` }, socket: {} }), null, 'the old session ended');

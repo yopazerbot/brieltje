@@ -124,6 +124,7 @@ export class AccountCard {
     // A click on the dimmed backdrop closes it, as the ✕ does.
     this.dlg.addEventListener('click', (e) => e.target === this.dlg && this.close());
     for (const input of [this.name, this.email, this.pass, this.pass2, this.old, this.who]) input.addEventListener('input', () => input.removeAttribute('aria-invalid'));
+    for (const input of [this.pass, this.name]) input.addEventListener('input', () => this.passTip());
     // The eye in a password field shows or hides what is typed, in every password field of the card at once.
     this.dlg.querySelectorAll<HTMLButtonElement>('[data-eye]').forEach((b) => b.addEventListener('click', () => {
       this.reveal = !this.reveal;
@@ -250,6 +251,20 @@ export class AccountCard {
   }
 
   /** Every text and which parts show, for the view and the language. */
+  /**
+   * A new password that is short (under 8) or has the name in it: a word under the field that it is easy to guess. Only
+   * advice (Yoshi, 18 Dec 2026: recommend a strong password, enforce none); the button works all the same.
+   */
+  private passTip(): void {
+    const tip = document.getElementById('acct-pass-tip')!;
+    const fresh = this.view === 'signup' || this.view === 'password' || this.view === 'reset';
+    const p = this.pass.value.toLowerCase();
+    const name = (this.view === 'signup' ? this.name.value : this.view === 'reset' ? this.resetName : '').trim().toLowerCase();
+    const say = !fresh || !p ? null : name.length > 1 && p.includes(name) ? 'acct.passTipName' : p.length < 8 ? 'acct.passTipShort' : null;
+    tip.hidden = say === null;
+    tip.textContent = say ? t(say) : '';
+  }
+
   private draw(): void {
     const v = this.view;
     this.dlg.querySelectorAll<HTMLElement>('[data-show]').forEach((el) => (el.hidden = !el.dataset.show!.split(' ').includes(v)));
@@ -265,6 +280,7 @@ export class AccountCard {
     // The password field: the one you have (logging in), or a new one (signing up, a new password).
     document.getElementById('acct-pass-label')!.textContent = t(v === 'password' || v === 'reset' ? 'acct.newPass' : 'acct.pass');
     this.pass.autocomplete = v === 'login' ? 'current-password' : 'new-password';
+    this.passTip();
     this.email.autocomplete = 'email';
     for (const input of [this.pass, this.pass2, this.old]) input.type = this.reveal ? 'text' : 'password';
     this.dlg.querySelectorAll<HTMLButtonElement>('[data-eye]').forEach((b) => {

@@ -63,10 +63,8 @@ test('signing up: the checks, one name each, the email kept as typed in lower ca
   assert.equal((await accounts.register(req(), { ...good, username: 'a b' })).code, 'nameFormat');
   assert.equal((await accounts.register(req(), { ...good, email: 'nope' })).code, 'emailFormat');
   assert.equal((await accounts.register(req(), { ...good, email: 'a@b.c<script>' })).code, 'emailFormat');
-  assert.equal((await accounts.register(req(), { ...good, password: 'short' })).code, 'passShort');
+  assert.equal((await accounts.register(req(), { ...good, password: '' })).code, 'passEmpty');
   assert.equal((await accounts.register(req(), { ...good, password: 'x'.repeat(201) })).code, 'passLong');
-  assert.equal((await accounts.register(req(), { ...good, password: 'wachtwoord' })).code, 'passCommon');
-  assert.equal((await accounts.register(req(), { ...good, password: 'liesbeth1' })).code, 'passCommon');
   assert.equal((await accounts.register(req(), { ...good, username: 'admin' })).code, 'nameTaken');
   assert.equal((await accounts.register(req(), { ...good, username: 'Yoshi' })).code, 'nameTaken', "the admin's own name");
   assert.equal((await auth.join(req('192.0.2.98'), 'yoshi', () => false)).code, 'nameTaken');
@@ -137,7 +135,7 @@ test('a new password ends every other session; deleting needs the password and e
   const second = await accounts.login(req(), { username: 'otto', password: good.password });
   const session = auth.session(req('192.0.2.30', `${auth.names.session}=${first.token}`));
   assert.equal((await accounts.changePassword(req(), session, { old: 'not it at all', password: 'another long one' })).code, 'wrongPassword2');
-  assert.equal((await accounts.changePassword(req(), session, { old: good.password, password: 'otto123' })).code, 'passShort');
+  assert.equal((await accounts.changePassword(req(), session, { old: good.password, password: '' })).code, 'passEmpty');
   const changed = await accounts.changePassword(req(), session, { old: good.password, password: 'another long one' });
   assert.ok(changed.token);
   assert.ok(changed.device, 'a new own-account cookie for the new password');
@@ -250,4 +248,13 @@ test('password checks: two at once, a few more wait, the rest hear the server is
   await Promise.all(runs);
   assert.equal(results.filter((v) => v?.value === true).length, 18);
   assert.equal(accounts.active, 0);
+});
+
+test('any password goes (Yoshi, 18 Dec 2026): short, common or with the name in it; only empty and past 200 are refused', async () => {
+  const { accounts } = await ready();
+  for (const [username, password] of [['kort', 'a'], ['gewoon', 'wachtwoord'], ['naampje', 'naampje1']]) {
+    const r = await accounts.register(req(), { ...good, username, email: username + '@example.org', password });
+    assert.ok(r.token, username + ': ' + JSON.stringify(r));
+    assert.ok((await accounts.login(req('192.0.2.77'), { username, password })).token, username + ' logs in');
+  }
 });

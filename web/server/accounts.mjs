@@ -14,7 +14,8 @@
 //   password ends every reset link. Asking for a link answers the same whether the name or address has an account or
 //   not, before anything is looked up; asks count per address (FORGOT_ADDRESS) and per account (FORGOT_ACCOUNT, one in
 //   FORGOT_GAP), and every mail together counts (MAILS_HOUR), so nobody can flood someone's inbox through us.
-// - Passwords: 8 to 200 characters, not the name, not one of the most common ones. Kept as a scrypt hash
+// - Passwords: any you like, 1 to 200 characters (Yoshi, 18 Dec 2026: recommend a strong one, enforce none; the page
+//   says when one is short or has the name in it). The 200 only keeps a check's hashing bounded. Kept as a scrypt hash
 //   (server/auth.mjs hashPassword, 16 MB of memory a check). At most HASHING checks run at once and
 //   QUEUE wait; more are told the server is busy, so a flood can't stall the site.
 // - Logging in: "Wrong name or password." whether the name exists or not, and an unknown name costs the
@@ -47,7 +48,6 @@ const SIGNUPS_ALL = 300; // sign-ups in an hour, everyone together
 const HASHING = 2; // password checks at once
 const QUEUE = 16; // and waiting
 const KEEP_DAYS = 730; // an account unused this long is deleted
-const PASS_MIN = 8;
 const PASS_MAX = 200;
 const EMAIL_MAX = 254;
 const CONFIRM_MS = 7 * 24 * 3600_000; // a link to confirm the address works this long
@@ -75,16 +75,6 @@ const EMAIL_RE = /^[^\s@<>"'`]{1,64}@[^\s@<>"'`]+\.[^\s@<>"'`.]{2,}$/;
  */
 const deviceFor = (row) => `#acct:${row.username}:${new Date(row.created).getTime()}:${createHash('sha256').update(String(row.pass)).digest('base64url').slice(0, 16)}`;
 
-// The most common passwords (from the public lists of leaked ones, English and Dutch), refused outright.
-const COMMON = new Set(`
-123456 123456789 12345678 1234567890 1234567 12345 password password1 password12 password123 qwerty qwerty123
-qwertyuiop azerty azertyuiop abc123 abcd1234 111111 000000 123123 123321 654321 666666 777777 888888 121212
-112233 11111111 00000000 87654321 iloveyou princess sunshine football baseball monkey dragon letmein welcome
-welcome1 admin admin123 administrator login master secret shadow superman batman trustno1 starwars passw0rd
-p@ssword p@ssw0rd changeme whatever freedom computer internet michael jessica charlie minecraft fortnite
-roblox pokemon wachtwoord wachtwoord1 welkom welkom01 welkom123 geheim voetbal hallo hallo123 hallo1234
-azerty123 brieltje briel smetlede zombies zombie
-`.split(/\s+/).filter(Boolean));
 
 /** A link that no longer works: used, expired, or the account's address changed since. */
 const LINK_OLD = { error: 'This link has expired or was already used. Ask for a new one.', code: 'linkOld', status: 410 };
@@ -161,14 +151,10 @@ export class Accounts {
     return this.turns.run(fn);
   }
 
-  /** What is wrong with a new password for `name`, or null. */
-  passwordProblem(password, name) {
-    if (password.length < PASS_MIN) return { error: `Your password: at least ${PASS_MIN} characters.`, code: 'passShort', args: { n: PASS_MIN }, status: 400 };
+  /** What is wrong with a new password, or null: only an empty one or one past PASS_MAX (no strength rules, see the top). */
+  passwordProblem(password) {
+    if (!password) return { error: 'Type a password.', code: 'passEmpty', status: 400 };
     if (password.length > PASS_MAX) return { error: `Your password: at most ${PASS_MAX} characters.`, code: 'passLong', args: { n: PASS_MAX }, status: 400 };
-    const low = password.toLowerCase();
-    if (COMMON.has(low) || low === name || (low.includes(name) && low.length - name.length < 4)) {
-      return { error: 'That password is too easy to guess. Pick another one.', code: 'passCommon', status: 400 };
-    }
     return null;
   }
 
@@ -211,7 +197,7 @@ export class Accounts {
     const email = String(b.email ?? '').trim().toLowerCase();
     if (email.length > EMAIL_MAX || !EMAIL_RE.test(email)) return { error: 'That email address doesn\'t look right.', code: 'emailFormat', status: 400 };
     const password = typeof b.password === 'string' ? b.password : '';
-    const weak = this.passwordProblem(password, name);
+    const weak = this.passwordProblem(password);
     if (weak) return weak;
     const now = Date.now();
     const epoch = this.auth.epoch.get(name) || 0; // a kick from here on ends this sign-up's session
@@ -346,7 +332,7 @@ export class Accounts {
   async changePassword(req, session, b) {
     const name = session.username;
     const password = typeof b?.password === 'string' ? b.password : '';
-    const weak = this.passwordProblem(password, name);
+    const weak = this.passwordProblem(password);
     if (weak) return weak;
     const ended = { error: 'Not logged in', code: 'notLoggedIn', status: 401 };
     const before = this.auth.epoch.get(name) || 0; // turned off, reset or kicked meanwhile: no new password, no session
@@ -515,7 +501,7 @@ export class Accounts {
     if (!it) return LINK_OLD;
     const name = it.row.username;
     const password = typeof b?.password === 'string' ? b.password : '';
-    const weak = this.passwordProblem(password, name);
+    const weak = this.passwordProblem(password);
     if (weak) return weak;
     const hashed = await this.hashing(() => hashPassword(password));
     if (!hashed) return { error: 'The server is busy. Try again in a moment.', code: 'busy', status: 503 };
