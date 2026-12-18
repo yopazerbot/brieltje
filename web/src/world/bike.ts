@@ -809,7 +809,7 @@ export class Bikes {
    * it swings back behind the bike as you ride. It leans a little with the bike (not with reduced
    * motion asked for).
    */
-  chase(camera: THREE.PerspectiveCamera, dt: number, turnX: number, turnY: number): void {
+  chase(camera: THREE.PerspectiveCamera, dt: number, turnX: number, turnY: number, back = false): void {
     const k = this.mounted ? this.byId.get(this.mounted) : undefined;
     if (!k) return;
     this.camYaw = angle(this.camYaw - turnX);
@@ -821,7 +821,7 @@ export class Bikes {
       this.camPitch += (CAM_PITCH - this.camPitch) * f;
     }
     this.camHeading += angle(k.yaw - this.camHeading) * (1 - Math.exp(-Math.min(dt, 0.1) * 4));
-    const h = this.camHeading + this.camYaw;
+    const h = this.camHeading + this.camYaw + (back ? Math.PI : 0); // C or R3 held: behind you at once (as in a car)
     // Over the rider's head: the road ahead shows above it.
     const dist = 3.6 + 0.07 * Math.abs(k.speed);
     const target: Point = { x: k.x, y: k.y + 1.7, z: k.z };

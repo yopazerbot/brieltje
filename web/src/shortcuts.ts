@@ -196,7 +196,7 @@ function padOrKeyGroups(control: 'kbm' | 'pad', action: boolean): Group[] {
         [t('ctl.whistle'), k('whistle')], [t('ctl.rideBehind'), k('use')],
       ],
     },
-    { title: t('ctl.bikes'), rows: [[t('ctl.getOn'), k('use')], [t('ctl.pedal'), k('drive')], [t('ctl.steer'), k('steer')], [t('ctl.bell'), k('bell')]] },
+    { title: t('ctl.bikes'), rows: [[t('ctl.getOn'), k('use')], [t('ctl.pedal'), k('drive')], [t('ctl.steer'), k('steer')], [t('ctl.bell'), k('bell')], [t('ctl.lookBack'), t('key.hold', { key: k('lookBack') })]] },
     heliGroup(k),
     {
       title: t('ctl.other'),
@@ -262,7 +262,7 @@ function touchGroups(action: boolean): Group[] {
       title: t('ctl.horses'),
       rows: [[t('ctl.getOn'), k('use')], [t('ctl.faster'), k('drive')], [t('ctl.steer'), k('steer')], [t('ctl.gallop'), k('sprint')], [t('ctl.jump'), k('jump')], [t('ctl.horseView'), k('horseView')], [t('ctl.whistle'), k('whistle')], [t('ctl.rideBehind'), k('use')]],
     },
-    { title: t('ctl.bikes'), rows: [[t('ctl.getOn'), k('use')], [t('ctl.pedal'), k('drive')], [t('ctl.steer'), k('steer')], [t('ctl.bell'), k('bell')]] },
+    { title: t('ctl.bikes'), rows: [[t('ctl.getOn'), k('use')], [t('ctl.pedal'), k('drive')], [t('ctl.steer'), k('steer')], [t('ctl.bell'), k('bell')], [t('ctl.lookBack'), t('key.hold', { key: k('lookBack') })]] },
     heliGroup(k),
     {
       title: t('ctl.portals'),

@@ -4432,7 +4432,7 @@ renderer.setAnimationLoop((now: number) => {
         bikes.bell();
         net.send({ t: 'bell' });
       }
-      bikes.chase(camera, dt, turn, tilt);
+      bikes.chase(camera, dt, turn, tilt, frame.lookBackHeld);
       const k = bikes.ridden!;
       player.place(k.x, k.z, k.y, player.yaw, player.pitch);
       player.ground = world.groundAt(k.x, k.z, k.y + 0.1, 0.3);

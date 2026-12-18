@@ -34,7 +34,7 @@ export interface FrameInput {
   jumpHeld: boolean;
   /** Fly down is held (C, or Circle on the controller) */
   downHeld: boolean;
-  /** C or R3 held: in a car or on a bike, the view looks behind you */
+  /** C or R3 held: in a car or on a bike, the view looks behind you (car.ts, bike.ts chase) */
   lookBackHeld: boolean;
   /** Left click (mouse captured) or R2: opens doors in Explore, shoots in Action */
   clickPressed: boolean;
