@@ -147,6 +147,13 @@ export class PilotPose {
     b.updateMatrixWorld(true);
   }
 
+  /** Move a bone (keeping its turn) so that its origin is where `ankle` is now. */
+  private onAnkle(foot: THREE.Object3D, ankle: THREE.Object3D): void {
+    ankle.getWorldPosition(_a);
+    foot.position.copy(foot.parent!.worldToLocal(_a));
+    foot.updateMatrixWorld(true);
+  }
+
   /** Turn a bone round its own origin so that the world direction `from` points along `to`. */
   private turn(b: THREE.Object3D, from: THREE.Vector3, to: THREE.Vector3): void {
     _q.setFromUnitVectors(from.normalize(), to.normalize());
@@ -203,6 +210,10 @@ export class PilotPose {
       const knee = at(`Shin_${s}`);
       this.reach(this.bone(`UpperLeg${s}`), this.bone(`LowerLeg${s}`), this.bone(`LowerLeg${s}_end`), ankle, knee);
       this.follow(`Foot${s}`, `Foot_${s}`);
+      // The foot (hung from the root, not the shin) on the end of its shin: in a free fall the legs reach for the fall's
+      // pose while the guide stays where the canopy's clip has it, and a foot left there stretched the boot (Yoshi,
+      // 18 Dec 2026: "still looks very weird when dropping"); likewise when a leg can't quite reach.
+      this.onAnkle(this.bone(`Foot${s}`), this.bone(`LowerLeg${s}_end`));
       const grip = at(`Grip_${s}`);
       const shoulder = this.bone(`UpperArm${s}`).getWorldPosition(new THREE.Vector3());
       const wrist = grip.clone().addScaledVector(grip.clone().sub(shoulder).normalize(), -0.05);
