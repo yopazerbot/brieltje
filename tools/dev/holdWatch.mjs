@@ -5,7 +5,7 @@
 // this computer (Windows: often 15 ms). tools/dev/gamenight_ws_check.mjs --holds <file> reads it.
 // HOLD_PROFILE_S: also a CPU profile of the server's first so many seconds, written next to HOLD_FILE (.cpuprofile).
 //
-//   HOLD_FILE=<scratch>/holds.jsonl PORT=8870 ADMIN_PASSWORD=... node --import ./tools/dev/holdWatch.mjs web/server.mjs
+//   BRIEL_GUESTS_TOGETHER=1 HOLD_FILE=<scratch>/holds.jsonl PORT=8870 ADMIN_PASSWORD=... node --import ./tools/dev/holdWatch.mjs web/server.mjs
 import { createHook } from 'node:async_hooks';
 import { appendFileSync, writeFileSync } from 'node:fs';
 import { Session } from 'node:inspector';

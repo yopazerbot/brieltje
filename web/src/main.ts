@@ -1697,13 +1697,12 @@ function showOnline(): void {
 
 const $ = (id: string) => document.getElementById(id)!;
 /** House rules in multiplayer, set by the admin in the settings; alone everything is allowed. */
-const ANYTHING_GOES: Rules = { flying: true, spawn: true, names: true, maxPlayers: 16, guests: true, portals: true, travel: true, paintball: false, parachute: true, heli: true };
+const ANYTHING_GOES: Rules = { flying: true, spawn: true, names: true, maxPlayers: 16, portals: true, travel: true, paintball: false, parachute: true, heli: true };
 let rules = ANYTHING_GOES;
 const flyBox = $('set-flying') as HTMLInputElement;
 const spawnBox = $('set-spawn') as HTMLInputElement;
 const namesBox = $('set-names') as HTMLInputElement;
 const maxSlider = $('set-max') as HTMLInputElement;
-const guestsBox = $('set-guests') as HTMLInputElement;
 const portalsBox = $('set-portals') as HTMLInputElement;
 const travelBox = $('set-travel') as HTMLInputElement;
 const paintballBox = $('set-paintball') as HTMLInputElement;
@@ -1745,7 +1744,6 @@ function applyRules(next: Rules): void {
   flyBox.checked = next.flying;
   spawnBox.checked = next.spawn ?? false;
   namesBox.checked = next.names;
-  guestsBox.checked = next.guests ?? true;
   portalsBox.checked = next.portals ?? true;
   travelBox.checked = next.travel ?? true;
   paintballBox.checked = next.paintball ?? false;
@@ -1778,7 +1776,6 @@ function ruleSwitch(box: HTMLInputElement, rule: keyof Rules): void {
 ruleSwitch(flyBox, 'flying');
 ruleSwitch(spawnBox, 'spawn');
 ruleSwitch(namesBox, 'names');
-ruleSwitch(guestsBox, 'guests');
 ruleSwitch(portalsBox, 'portals');
 ruleSwitch(travelBox, 'travel');
 ruleSwitch(paintballBox, 'paintball');

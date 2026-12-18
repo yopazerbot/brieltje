@@ -95,8 +95,6 @@ export interface Rules {
   names: boolean;
   /** How many may play at once (the admin chooses, 16 to start with) */
   maxPlayers: number;
-  /** Guests (a name, no account) can join; missing from an older server */
-  guests?: boolean;
   /** The portals take players from place to place */
   portals: boolean;
   /** Players can travel from the chat (/church); the admin always can */
@@ -367,12 +365,20 @@ export const api = {
   /** `age`: "I'm 13 or older" ticked (src/start.ts); sent only then. */
   join: (name: string, age = false) => call<Me>('POST', '/api/join', age ? { name, age: true } : { name }),
   /** Accounts (server/accounts.mjs, src/ui/account.ts). */
-  register: (username: string, email: string, password: string) => call<Me & { kept?: KeptRun }>('POST', '/api/account/register', { username, email, password, age: true }),
+  register: (username: string, email: string, password: string, lang: string) => call<Me & { kept?: KeptRun }>('POST', '/api/account/register', { username, email, password, age: true, lang }),
+  /** A link for a new password, to the address of the account named (or of every account on the address typed). */
+  forgot: (who: string, lang: string) => call<{ ok: boolean }>('POST', '/api/account/forgot', { who, lang }),
+  resetCheck: (token: string) => call<{ ok: boolean; username: string }>('POST', '/api/account/reset/check', { token }),
+  /** The new password through the link; `login`: this browser is logged in with it. */
+  reset: (token: string, password: string) => call<Me & { login: boolean }>('POST', '/api/account/reset', { token, password }),
+  confirmEmail: (token: string) => call<{ ok: boolean; username: string }>('POST', '/api/account/confirm', { token }),
+  confirmAgain: () => call<{ ok: boolean; already?: boolean }>('POST', '/api/account/confirm-again', {}),
+  changeEmail: (password: string, email: string) => call<{ ok: boolean }>('POST', '/api/account/email', { password, email }),
   /** Keep this run: the run waiting for this guest session, if any (src/ui/keepRun.ts). */
   keepRun: () => call<{ run: (KeptRun & { kills: number; team: number; ms: number }) | null }>('GET', '/api/account/keep-run'),
   /** Players and the admin alike (the admin with the admin password; the game never asks the two-step code). */
   accountLogin: (username: string, password: string) => call<Me>('POST', '/api/account/login', { username, password }),
-  account: () => call<{ username: string; email: string; created: string }>('GET', '/api/account'),
+  account: () => call<{ username: string; email: string; confirmed: boolean; created: string }>('GET', '/api/account'),
   changePassword: (old: string, password: string) => call<{ ok: boolean }>('POST', '/api/account/password', { old, password }),
   deleteAccount: (password: string) => call<{ ok: boolean }>('POST', '/api/account/delete', { password }),
   /** Logging in with the phone (server/pairing.mjs): a pairing for this screen, and asking how it goes. */

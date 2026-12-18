@@ -9,7 +9,7 @@
 // Start the server with the test-only settings (server/brookSpirit.mjs testTuning, never read in production) for a
 // short fight, from web/ after `npm run build`:
 //
-//   ADMIN_PASSWORD=... SPIRIT_TEST_SCALE=0.2 SPIRIT_TEST_BACK_S=300 PORT=8610 node server.mjs
+//   BRIEL_GUESTS_TOGETHER=1 ADMIN_PASSWORD=... SPIRIT_TEST_SCALE=0.2 SPIRIT_TEST_BACK_S=300 PORT=8610 node server.mjs
 //   ADMIN_PASSWORD=... node tools/dev/spirit_launcher_ws_check.mjs --api http://localhost:8610
 //
 // One line per check; exit 1 when any fails.

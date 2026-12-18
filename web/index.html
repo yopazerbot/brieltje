@@ -143,33 +143,44 @@
         <p class="acct-sub" data-show="signup" data-i18n="acct.why">An account keeps your name for you, puts your Zombies runs on the board and lets you open a room.</p>
         <div data-show="account" class="acct-mine">
           <p><b id="acct-me"></b></p>
-          <p class="note" id="acct-email"></p>
+          <p class="note"><span id="acct-email"></span> <span id="acct-email-state" class="acct-chip"></span></p>
+          <p class="acct-confirm-row" id="acct-confirm-row" hidden><button type="button" class="textbtn" id="acct-confirm-again" data-i18n="acct.confirmAgain">Send the link again</button></p>
           <p class="note" id="acct-since"></p>
         </div>
+        <!-- A link for a new password (server/accounts.mjs forgot), and the new password through it (reset). -->
+        <p class="acct-sub" data-show="forgot" data-i18n="acct.forgotHow">Type your name or your email address. We mail you a link to choose a new password.</p>
+        <label class="field" for="acct-who" data-show="forgot" data-i18n="acct.who">Name or email address</label>
+        <input id="acct-who" data-show="forgot" maxlength="254" autocomplete="username" spellcheck="false" autocapitalize="off" />
+        <p class="acct-sub" data-show="reset" id="acct-reset-for"></p>
+        <!-- What a link from a mail did (confirmed, or no longer working), with the way on. -->
+        <p class="acct-sub" data-show="notice" id="acct-notice"></p>
         <label class="field" for="acct-name" data-show="login signup" data-i18n="acct.name">Name</label>
         <input id="acct-name" data-show="login signup" maxlength="20" autocomplete="username" spellcheck="false" autocapitalize="off" />
-        <label class="field" for="acct-email-in" data-show="signup" data-i18n="acct.email">Email address</label>
-        <input id="acct-email-in" data-show="signup" type="email" maxlength="254" autocomplete="email" spellcheck="false" autocapitalize="off" />
+        <label class="field" for="acct-email-in" data-show="signup email" id="acct-email-label" data-i18n="acct.email">Email address</label>
+        <input id="acct-email-in" data-show="signup email" type="email" maxlength="254" autocomplete="email" spellcheck="false" autocapitalize="off" />
         <p class="note" data-show="signup" data-i18n="acct.emailNote">Only for your account. We don't send email yet, and other players never see it.</p>
-        <label class="field" for="acct-old" data-show="password delete" data-i18n="acct.curPass">Current password</label>
-        <div class="pw-wrap" data-show="password delete"><input id="acct-old" type="password" maxlength="200" spellcheck="false" autocorrect="off" autocapitalize="off" data-gramm="false" autocomplete="current-password" /><button type="button" class="pw-eye" data-eye aria-pressed="false" aria-label="Show password" data-i18n-aria="acct.showPass"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="eye-open" d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle class="eye-open" cx="12" cy="12" r="3"/><path class="eye-shut" d="M3 3l18 18M10.6 5.1A10.4 10.4 0 0 1 12 5c6.4 0 10 7 10 7a17 17 0 0 1-3.2 4.1M6.6 6.6C3.8 8.4 2 12 2 12s3.6 7 10 7a9.7 9.7 0 0 0 4.4-1"/></svg></button></div>
-        <label class="field" for="acct-pass" data-show="login signup password" id="acct-pass-label" data-i18n="acct.pass">Password</label>
-        <div class="pw-wrap" data-show="login signup password"><input id="acct-pass" type="password" maxlength="200" spellcheck="false" autocorrect="off" autocapitalize="off" data-gramm="false" autocomplete="current-password" /><button type="button" class="pw-eye" data-eye aria-pressed="false" aria-label="Show password" data-i18n-aria="acct.showPass"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="eye-open" d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle class="eye-open" cx="12" cy="12" r="3"/><path class="eye-shut" d="M3 3l18 18M10.6 5.1A10.4 10.4 0 0 1 12 5c6.4 0 10 7 10 7a17 17 0 0 1-3.2 4.1M6.6 6.6C3.8 8.4 2 12 2 12s3.6 7 10 7a9.7 9.7 0 0 0 4.4-1"/></svg></button></div>
-        <p class="note" data-show="signup password" data-i18n="acct.passNote">At least 8 characters. A few words in a row are easy to remember.</p>
+        <label class="field" for="acct-old" data-show="password delete email" data-i18n="acct.curPass">Current password</label>
+        <div class="pw-wrap" data-show="password delete email"><input id="acct-old" type="password" maxlength="200" spellcheck="false" autocorrect="off" autocapitalize="off" data-gramm="false" autocomplete="current-password" /><button type="button" class="pw-eye" data-eye aria-pressed="false" aria-label="Show password" data-i18n-aria="acct.showPass"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="eye-open" d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle class="eye-open" cx="12" cy="12" r="3"/><path class="eye-shut" d="M3 3l18 18M10.6 5.1A10.4 10.4 0 0 1 12 5c6.4 0 10 7 10 7a17 17 0 0 1-3.2 4.1M6.6 6.6C3.8 8.4 2 12 2 12s3.6 7 10 7a9.7 9.7 0 0 0 4.4-1"/></svg></button></div>
+        <label class="field" for="acct-pass" data-show="login signup password reset" id="acct-pass-label" data-i18n="acct.pass">Password</label>
+        <div class="pw-wrap" data-show="login signup password reset"><input id="acct-pass" type="password" maxlength="200" spellcheck="false" autocorrect="off" autocapitalize="off" data-gramm="false" autocomplete="current-password" /><button type="button" class="pw-eye" data-eye aria-pressed="false" aria-label="Show password" data-i18n-aria="acct.showPass"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="eye-open" d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle class="eye-open" cx="12" cy="12" r="3"/><path class="eye-shut" d="M3 3l18 18M10.6 5.1A10.4 10.4 0 0 1 12 5c6.4 0 10 7 10 7a17 17 0 0 1-3.2 4.1M6.6 6.6C3.8 8.4 2 12 2 12s3.6 7 10 7a9.7 9.7 0 0 0 4.4-1"/></svg></button></div>
+        <p class="note" data-show="signup password reset" data-i18n="acct.passNote">At least 8 characters. A few words in a row are easy to remember.</p>
         <!-- Typed twice when it is a new password (Yoshi, 7 Nov 2026), so a typo never locks anyone out. -->
-        <label class="field" for="acct-pass2" data-show="signup password" data-i18n="acct.pass2">Repeat the password</label>
-        <div class="pw-wrap" data-show="signup password"><input id="acct-pass2" type="password" maxlength="200" spellcheck="false" autocorrect="off" autocapitalize="off" data-gramm="false" autocomplete="new-password" /><button type="button" class="pw-eye" data-eye aria-pressed="false" aria-label="Show password" data-i18n-aria="acct.showPass"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="eye-open" d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle class="eye-open" cx="12" cy="12" r="3"/><path class="eye-shut" d="M3 3l18 18M10.6 5.1A10.4 10.4 0 0 1 12 5c6.4 0 10 7 10 7a17 17 0 0 1-3.2 4.1M6.6 6.6C3.8 8.4 2 12 2 12s3.6 7 10 7a9.7 9.7 0 0 0 4.4-1"/></svg></button></div>
+        <label class="field" for="acct-pass2" data-show="signup password reset" data-i18n="acct.pass2">Repeat the password</label>
+        <div class="pw-wrap" data-show="signup password reset"><input id="acct-pass2" type="password" maxlength="200" spellcheck="false" autocorrect="off" autocapitalize="off" data-gramm="false" autocomplete="new-password" /><button type="button" class="pw-eye" data-eye aria-pressed="false" aria-label="Show password" data-i18n-aria="acct.showPass"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="eye-open" d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle class="eye-open" cx="12" cy="12" r="3"/><path class="eye-shut" d="M3 3l18 18M10.6 5.1A10.4 10.4 0 0 1 12 5c6.4 0 10 7 10 7a17 17 0 0 1-3.2 4.1M6.6 6.6C3.8 8.4 2 12 2 12s3.6 7 10 7a9.7 9.7 0 0 0 4.4-1"/></svg></button></div>
         <label class="check" data-show="signup"><input type="checkbox" data-age13 /> <span data-i18n="start.age13">I'm 13 or older</span></label>
         <p class="note acct-warn" data-show="delete" data-i18n="acct.deleteWarn">This deletes your account, your email address and your scores for good. Type your password to confirm.</p>
         <p id="acct-msg" class="mp-msg" role="alert"></p>
         <div class="acct-actions">
-          <button id="acct-go" class="mini go" type="submit" data-show="login signup password delete"></button>
+          <button id="acct-go" class="mini go" type="submit" data-show="login signup password delete forgot reset email"></button>
           <button class="mini" type="button" data-show="account" data-go="password" data-i18n="acct.changePass">Change password</button>
+          <button class="mini" type="button" data-show="account" data-go="email" data-i18n="acct.changeEmail">Change email address</button>
           <button class="mini danger" type="button" data-show="account" data-go="delete" data-i18n="acct.delete">Delete account</button>
           <button class="mini" type="button" data-show="account" id="acct-out-all" data-i18n="acct.outAll">Log out on every device</button>
-          <button class="mini" type="button" data-show="password delete" data-go="account" data-i18n="acct.back">Back</button>
+          <button class="mini" type="button" data-show="password delete email" data-go="account" data-i18n="acct.back">Back</button>
+          <button class="mini" type="button" data-show="forgot" data-go="login" data-i18n="acct.back">Back</button>
+          <button class="mini go" type="button" data-show="notice" id="acct-notice-go"></button>
         </div>
-        <p class="note" data-show="login" data-i18n="acct.forgot">Forgot your password? Ask the admin for a new one.</p>
+        <p class="card-links" data-show="login"><button type="button" class="textbtn" data-go="forgot" data-i18n="acct.titleForgot">Forgot your password?</button></p>
         <button class="mini acct-phone-btn" type="button" data-show="login signup" data-go="phone" data-i18n="acct.phone">Log in with your phone</button>
         <!-- Logging in with the phone (server/pairing.mjs): a QR code and a short code, then waiting for the phone's yes. -->
         <div class="acct-phone" data-show="phone">
@@ -523,7 +534,7 @@
                         </label>
                         <button id="room-open-btn" class="mini go" type="button" data-i18n="room.open">Open a room</button>
                       </div>
-                      <p id="room-guest" class="note hidden" data-i18n="room.guest">Log in or make an account to open a room. As a guest you can join one.</p>
+                      <p id="room-guest" class="note hidden" data-i18n="room.guest">Log in or make an account to open a room.</p>
                     </div>
                     <p id="room-msg" class="mp-msg"></p>
                   </section>
@@ -727,7 +738,6 @@
                     </div>
                   </div>
                   <h2 class="adm-together" data-i18n="adm.joining">Joining</h2>
-                  <label class="check adm-together"><input type="checkbox" id="set-guests" checked /> <span data-i18n="adm.guests">Guests can join without an account</span></label>
                   <p class="note adm-together" data-i18n="adm.accountsNote">The players' accounts are on brieltje.be/admin.</p>
                   <!-- Lockouts after a kick, many joins or wrong passwords (server/auth.mjs, server/accounts.mjs), lifted for everyone at once. -->
                   <div class="setting adm-together">

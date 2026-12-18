@@ -38,10 +38,14 @@ export const buttonHtml = (label, link) => buttonsHtml([{ label, link }], link);
 
 export const pHtml = (html) => `<p style="margin:0 0 16px;color:${C.chalk};font-size:16px;line-height:1.55">${html}</p>`;
 
-/** The whole mail around `body` (HTML already escaped). `head`: the big line under the title. */
-export function shell({ preheader, head, body, sign, lang = 'nl', ask = true, site = '' }) {
+/**
+ * The whole mail around `body` (HTML already escaped). `head`: the big line under the title. `badge`: the yellow pill
+ * under BRIELTJE (the game night's, or the account mails': server/accountMail.mjs). `privacy`: the privacy policy's
+ * part the footer links to; `askText`: the line above the signature, in the mail's language.
+ */
+export function shell({ preheader, head, body, sign, lang = 'nl', ask = true, site = '', badge = 'GAME NIGHT', privacy = 'nl-gamenight', askText = ASK }) {
   // The privacy policy and the terms, as under the pages (Yoshi, 9 Dec 2026).
-  const legal = site ? `<p style="margin:10px 0 0;font-size:12px"><a href="${esc(site)}/legal/privacy.html?lang=nl#nl-gamenight" style="color:${C.soft}">Privacy</a> &middot; <a href="${esc(site)}/legal/terms.html?lang=nl" style="color:${C.soft}">Voorwaarden</a></p>` : '';
+  const legal = site ? `<p style="margin:10px 0 0;font-size:12px"><a href="${esc(site)}/legal/privacy.html?lang=${lang}#${esc(privacy)}" style="color:${C.soft}">Privacy</a> &middot; <a href="${esc(site)}/legal/terms.html?lang=${lang}" style="color:${C.soft}">${lang === 'en' ? 'Terms' : 'Voorwaarden'}</a></p>` : '';
   return `<!doctype html><html lang="${lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="dark"><meta name="supported-color-schemes" content="dark"><title>${esc(head)}</title></head>`
     + `<body style="margin:0;padding:0;background:${C.night};${FONT}">`
     + `<div style="display:none;max-height:0;overflow:hidden;opacity:0;color:${C.night}">${esc(preheader)}</div>`
@@ -49,10 +53,10 @@ export function shell({ preheader, head, body, sign, lang = 'nl', ask = true, si
     + `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:580px;background:${C.card};border-radius:22px;border:1px solid ${C.line}">`
     + `<tr><td align="center" bgcolor="${C.top}" style="padding:28px 24px 22px;background:${C.top};background-image:linear-gradient(180deg,${C.top},${C.card});border-radius:22px 22px 0 0">`
     + `<div style="color:${C.chalk};font-size:34px;font-weight:bold;letter-spacing:3px;line-height:1">BRIELTJE</div>`
-    + `<table role="presentation" cellpadding="0" cellspacing="0" style="margin:10px auto 0"><tr><td bgcolor="${C.sun}" style="background:${C.sun};border-radius:12px;border-bottom:4px solid #d99a0e;padding:6px 18px;color:${C.ink};font-size:26px;font-weight:bold;letter-spacing:1px;line-height:1.1">GAME NIGHT</td></tr></table>`
+    + `<table role="presentation" cellpadding="0" cellspacing="0" style="margin:10px auto 0"><tr><td bgcolor="${C.sun}" style="background:${C.sun};border-radius:12px;border-bottom:4px solid #d99a0e;padding:6px 18px;color:${C.ink};font-size:26px;font-weight:bold;letter-spacing:1px;line-height:1.1">${esc(badge)}</td></tr></table>`
     + `<div style="margin-top:18px;color:${C.sun};font-size:22px;font-weight:bold;line-height:1.25">${esc(head)}</div>`
     + `</td></tr><tr><td style="padding:22px 26px 8px">${body}</td></tr>`
-    + `<tr><td style="padding:6px 26px 24px;border-top:1px solid ${C.line};color:${C.soft};font-size:13px;line-height:1.5">${ask ? `<p style="margin:14px 0 0;color:${C.chalk};font-size:14px">${esc(ASK)}</p><p style="margin:6px 0 0">${sign}</p>` : `<p style="margin:14px 0 0">${sign}</p>`}${legal}</td></tr>`
+    + `<tr><td style="padding:6px 26px 24px;border-top:1px solid ${C.line};color:${C.soft};font-size:13px;line-height:1.5">${ask ? `<p style="margin:14px 0 0;color:${C.chalk};font-size:14px">${esc(askText)}</p><p style="margin:6px 0 0">${sign}</p>` : `<p style="margin:14px 0 0">${sign}</p>`}${legal}</td></tr>`
     + `</table></td></tr></table></body></html>`;
 }
 

@@ -45,7 +45,7 @@ async function replace(from, to) {
 export class FileStore {
   constructor(file) {
     this.file = file;
-    this.data = { audit: [], sessions: [], stats: {}, meta: {}, furniture: [], cars: [], interest: [], interestId: 0, daily: {}, sketches: {}, feedback: [], feedbackId: 0, reports: [], reportId: 0, gamenight: [], gamenightId: 0, visits: null, accounts: [], zombieBest: [], homeGrants: [], raceBest: [], gnomeFound: [], gameWins: [], passkeys: [] };
+    this.data = { audit: [], sessions: [], stats: {}, meta: {}, furniture: [], cars: [], interest: [], interestId: 0, daily: {}, sketches: {}, feedback: [], feedbackId: 0, mailTokens: [], reports: [], reportId: 0, gamenight: [], gamenightId: 0, visits: null, accounts: [], zombieBest: [], homeGrants: [], raceBest: [], gnomeFound: [], gameWins: [], passkeys: [] };
   }
   async init() {
     await mkdir(resolve(this.file, '..'), { recursive: true });
@@ -56,7 +56,7 @@ export class FileStore {
   async createAccount(a) {
     if (this.data.accounts.some((r) => r.username === a.username)) return false;
     const now = new Date().toISOString();
-    this.data.accounts.push({ username: a.username, email: a.email, pass: a.pass, created: now, seen: now, disabled: false });
+    this.data.accounts.push({ username: a.username, email: a.email, pass: a.pass, created: now, seen: now, disabled: false, lang: a.lang ?? null, confirmed: null, warned: null });
     delete this.data.stats[`u:${a.username}`]; // a new account starts at nothing
     this.data.zombieBest = this.data.zombieBest.filter((r) => r.username !== a.username); // nor any run left under the name
     this.data.homeGrants = this.data.homeGrants.filter((r) => r.username !== a.username); // nor a home's access
@@ -70,8 +70,11 @@ export class FileStore {
   async updateAccount(username, patch) {
     const row = this.data.accounts.find((r) => r.username === username);
     if (!row) return false;
-    for (const k of ['pass', 'disabled']) if (k in patch) row[k] = patch[k];
-    if (patch.seen) row.seen = new Date().toISOString();
+    for (const k of ['pass', 'disabled', 'email', 'lang', 'confirmed', 'warned']) if (k in patch) row[k] = patch[k] ?? null;
+    if (patch.seen) {
+      row.seen = new Date().toISOString();
+      row.warned = null; // used again: a warning before deletion starts over (server/accounts.mjs warn)
+    }
     await this.save();
     return true;
   }
@@ -80,6 +83,7 @@ export class FileStore {
     this.data.accounts = this.data.accounts.filter((r) => r.username !== username);
     this.data.zombieBest = this.data.zombieBest.filter((r) => r.username !== username);
     this.data.homeGrants = this.data.homeGrants.filter((r) => r.username !== username); // its access to the homes goes with it
+    this.data.mailTokens = this.data.mailTokens.filter((r) => r.username !== username); // and its mail links
     delete this.data.stats[`u:${username}`];
     this.dropScores(username); // its route times, gnomes and games won
     await this.save();
@@ -115,6 +119,38 @@ export class FileStore {
   }
   async listAccounts() {
     return this.data.accounts.map(({ pass, ...r }) => r).sort((a, b) => (a.created < b.created ? 1 : -1));
+  }
+  /** The accounts with email address `email` (two may share one), at most `max`, the newest first. */
+  async accountsByEmail(email, max) {
+    return this.data.accounts.filter((r) => r.email === email).sort((a, b) => (a.created < b.created ? 1 : -1)).slice(0, max);
+  }
+  /** Accounts unused for `days` and not warned since (server/accounts.mjs warn), at most `max`. */
+  async accountsToWarn(days, max) {
+    const cut = new Date(Date.now() - days * 86400_000).toISOString();
+    return this.data.accounts.filter((r) => r.seen < cut && !r.warned && !r.disabled).slice(0, max);
+  }
+  // ---- Mail links (server/accounts.mjs): a one-time link's hash, never the link itself.
+  async saveMailToken(t) {
+    this.data.mailTokens.push({ hash: t.hash, username: t.username, kind: t.kind, email: t.email, until: new Date(t.until).toISOString(), made: new Date().toISOString() });
+    await this.save();
+  }
+  async getMailToken(hash) {
+    const now = new Date().toISOString();
+    return this.data.mailTokens.find((r) => r.hash === hash && r.until > now) ?? null;
+  }
+  /** The link used: gone. True when it was there (two uses at once: one wins). */
+  async takeMailToken(hash) {
+    const before = this.data.mailTokens.length;
+    this.data.mailTokens = this.data.mailTokens.filter((r) => r.hash !== hash);
+    if (this.data.mailTokens.length === before) return false;
+    await this.save();
+    return true;
+  }
+  /** Every link of `username` of `kind` (all kinds without), and the expired ones of everyone. */
+  async dropMailTokens(username, kind = null) {
+    const now = new Date().toISOString();
+    this.data.mailTokens = this.data.mailTokens.filter((r) => r.until > now && !(r.username === username && (!kind || r.kind === kind)));
+    await this.save();
   }
   /** Accounts nobody logged in to for `days`: removed with their scores; their names. */
   async pruneAccounts(days) {
@@ -744,6 +780,21 @@ class PgStore {
         seen timestamptz not null default now(),
         disabled boolean not null default false
       );
+      -- The account's mails (server/accounts.mjs): their language, when the address was confirmed, when the warning
+      -- before deleting an unused account went. Mail links: only a hash of each, kept until used or expired.
+      alter table accounts add column if not exists lang text;
+      alter table accounts add column if not exists confirmed timestamptz;
+      alter table accounts add column if not exists warned timestamptz;
+      create index if not exists accounts_email on accounts (email);
+      create table if not exists mail_tokens (
+        hash text primary key,
+        username text not null,
+        kind text not null,
+        email text not null,
+        until timestamptz not null,
+        made timestamptz not null default now()
+      );
+      create index if not exists mail_tokens_user on mail_tokens (username);
       create table if not exists zombie_best (
         username text not null,
         place text not null,
@@ -969,7 +1020,7 @@ class PgStore {
   // ---- Accounts (server/accounts.mjs)
   /** False when the name is taken (the primary key decides, so two sign-ups at once can't both get it). */
   async createAccount(a) {
-    const r = await this.pool.query('insert into accounts (username, email, pass) values ($1, $2, $3) on conflict (username) do nothing', [a.username, a.email, a.pass]);
+    const r = await this.pool.query('insert into accounts (username, email, pass, lang) values ($1, $2, $3, $4) on conflict (username) do nothing', [a.username, a.email, a.pass, a.lang ?? null]);
     if (r.rowCount === 1) {
       await this.pool.query('delete from stats where username = $1', [a.username]); // a new account starts at nothing
       await this.pool.query('delete from zombie_best where username = $1', [a.username]); // nor any run left under the name
@@ -983,7 +1034,7 @@ class PgStore {
     for (const table of ['race_best', 'gnome_found', 'game_wins']) await this.pool.query(`delete from ${table} where username = any($1::text[])`, [names]);
   }
   async getAccount(username) {
-    const r = await this.pool.query('select username, email, pass, created, seen, disabled from accounts where username = $1', [username]);
+    const r = await this.pool.query('select username, email, pass, created, seen, disabled, lang, confirmed, warned from accounts where username = $1', [username]);
     return r.rows[0] ?? null;
   }
   async updateAccount(username, patch) {
@@ -991,7 +1042,8 @@ class PgStore {
     const vals = [username];
     if ('pass' in patch) sets.push(`pass = $${vals.push(patch.pass)}`);
     if ('disabled' in patch) sets.push(`disabled = $${vals.push(!!patch.disabled)}`);
-    if (patch.seen) sets.push('seen = now()');
+    for (const k of ['email', 'lang', 'confirmed', 'warned']) if (k in patch) sets.push(`${k} = $${vals.push(patch[k] ?? null)}`);
+    if (patch.seen) sets.push('seen = now()', 'warned = null'); // used again: a warning before deletion starts over
     if (!sets.length) return false;
     const r = await this.pool.query(`update accounts set ${sets.join(', ')} where username = $1`, vals);
     return r.rowCount === 1;
@@ -1001,8 +1053,31 @@ class PgStore {
     await this.pool.query('delete from zombie_best where username = $1', [username]); // its best runs go with it
     await this.pool.query('delete from home_grants where username = $1', [username]); // and its access to the homes (the key would too)
     await this.dropScores([username]); // its route times, gnomes and games won
+    await this.pool.query('delete from mail_tokens where username = $1', [username]); // and its mail links
     const r = await this.pool.query('delete from accounts where username = $1', [username]);
     return r.rowCount === 1;
+  }
+  async accountsByEmail(email, max) {
+    const r = await this.pool.query('select username, email, created, disabled, lang, confirmed from accounts where email = $1 order by created desc limit $2', [email, max]);
+    return r.rows;
+  }
+  async accountsToWarn(days, max) {
+    const r = await this.pool.query('select username, email, seen, lang from accounts where seen < now() - make_interval(days => $1::int) and warned is null and not disabled limit $2', [days, max]);
+    return r.rows;
+  }
+  async saveMailToken(t) {
+    await this.pool.query('insert into mail_tokens (hash, username, kind, email, until) values ($1, $2, $3, $4, $5)', [t.hash, t.username, t.kind, t.email, new Date(t.until)]);
+  }
+  async getMailToken(hash) {
+    const r = await this.pool.query('select hash, username, kind, email, until from mail_tokens where hash = $1 and until > now()', [hash]);
+    return r.rows[0] ?? null;
+  }
+  async takeMailToken(hash) {
+    const r = await this.pool.query('delete from mail_tokens where hash = $1', [hash]);
+    return r.rowCount === 1;
+  }
+  async dropMailTokens(username, kind = null) {
+    await this.pool.query('delete from mail_tokens where until <= now() or (username = $1 and ($2::text is null or kind = $2))', [username, kind]);
   }
   // ---- Accounts' lasting access to the code-locked homes (server/homes.mjs)
   async listHomeGrants() {
@@ -1034,6 +1109,7 @@ class PgStore {
       await this.pool.query('delete from stats where username = any($1)', [gone]);
       await this.pool.query('delete from zombie_best where username = any($1)', [gone]);
       await this.pool.query('delete from home_grants where username = any($1)', [gone]); // gone with the accounts already (the key)
+      await this.pool.query('delete from mail_tokens where username = any($1)', [gone]);
       await this.dropScores(gone);
     }
     return gone;

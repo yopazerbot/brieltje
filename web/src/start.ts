@@ -195,8 +195,8 @@ menu.onGraphics = (next) => {
 // too. `me` is who plays together: the session once Together is picked, null while playing alone.
 export let me: Me | null = null;
 let session: Me | null = null;
-/** Whether a guest may play together now (setGuests); until the server answers, as its default: yes. */
-let guestsTogether = true;
+/** Whether a guest may play together now (setGuests: a hosted game night); until the server answers, no. */
+let guestsTogether = false;
 /** The message under the steps (start screen) and in the Together tab, as a function: drawn again in another language. */
 let accountMsg: (() => string) | null = null;
 /** That message is news, not a complaint (logged out): not in the complaint's colour. */
@@ -530,6 +530,8 @@ if (logoutPending) {
   api.guests().then((r) => setGuests(r.together !== false)).catch(() => undefined); // no answer: as before, the join says it
   // A session from before (its cookie): the welcome back on step 1, and nothing joined until step 2 says so.
   api.me().then((account) => setSession({ username: account.username, role: account.role })).catch(() => setSession(null));
+  accountCard.fromLink(); // a link from an account mail (#reset=, #confirm=, #forgot=): src/ui/account.ts
+  addEventListener('hashchange', () => accountCard.fromLink()); // the same, opened in a tab that has the game already
 }
 /** A name is needed to play, alone too (Yoshi, 1 Nov 2026): back to step 1, the field outlined and focused, the message under it. */
 function nameMissing(): boolean {

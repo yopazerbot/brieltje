@@ -35,6 +35,7 @@ function memoryStore() {
       return true;
     },
     async getAccount(name) { return this.accounts.get(name) ?? null; },
+    async dropMailTokens() {}, // the mail links: server/accountMail.test.mjs
     async updateAccount(name, patch) {
       const a = this.accounts.get(name);
       if (!a) return false;

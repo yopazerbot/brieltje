@@ -67,6 +67,8 @@ process.on('unhandledRejection', lastNet('unhandledRejection'));
 const DIST = resolve(import.meta.dirname, 'dist');
 const PORT = Number(process.env.PORT) || 8080;
 const SECURE = process.env.NODE_ENV === 'production' || !!process.env.RAILWAY_ENVIRONMENT;
+/** The site's own address, for the links in mails: SITE_URL when it is a bare origin, else brieltje.be (never a request's Host). */
+const SITE = /^https?:\/\/[\w.:-]+$/.test(process.env.SITE_URL || '') ? process.env.SITE_URL : 'https://brieltje.be';
 
 const TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -195,7 +197,11 @@ const stats = new Stats(store, { json: (...a) => json(...a), clientKey: (req) =>
 const feedback = new Feedback(store, { json: (...a) => json(...a), raw: (...a) => send(...a), readJson: (req, max) => body(req, max), clientKey: formKey, clientIp, session: (req) => auth.session(req), time: beTime });
 // The game night's mails go through Resend (server/mailer.mjs): RESEND_API_KEY, a Railway variable; without it nothing is sent.
 // SITE_URL: the address the mails' links start with.
-const gamenight = new GameNight(store, { json: (...a) => json(...a), raw: (...a) => send(...a), readJson: (req) => body(req), clientKey: formKey, mailer: new Mailer(), notify: process.env.MAIL_NOTIFY || process.env.MAIL_REPLY_TO || 'yoshi@brieltje.be', site: /^https?:\/\/[\w.:-]+$/.test(process.env.SITE_URL || '') ? process.env.SITE_URL : 'https://brieltje.be' });
+// The account mails (server/accounts.mjs, server/accountMail.mjs): the same provider, a sender of their own
+// (MAIL_FROM_ACCOUNT, on the domain verified in Resend), and the site's own address for their links.
+accounts.mailer = new Mailer({ ...process.env, MAIL_FROM: process.env.MAIL_FROM_ACCOUNT || 'Brieltje <account@brieltje.be>' });
+accounts.site = SITE;
+const gamenight = new GameNight(store, { json: (...a) => json(...a), raw: (...a) => send(...a), readJson: (req) => body(req), clientKey: formKey, mailer: new Mailer(), notify: process.env.MAIL_NOTIFY || process.env.MAIL_REPLY_TO || 'yoshi@brieltje.be', site: SITE });
 // The three homes with an access code (server/homes.mjs): who typed a home's code, and the admin's list of them.
 // Senders counted per IPv6 /56 (as the forms), so one attacker's many addresses count as few; accounts wait apart.
 const homes = new Homes(store, { list: HOMES, json: (...a) => json(...a), readJson: (req) => body(req), clientKey: (req) => formBucketOf(clientIp(req)), account: (req) => ['player', 'admin'].includes(auth.session(req)?.role), pack: packFor,
@@ -279,6 +285,21 @@ async function body(req, max = 4096) {
  */
 const refuse = (res, r) => json(res, r.status, { error: r.error, code: r.code, args: r.args });
 
+/**
+ * Why a guest may not join together now, or null when they may (Yoshi, 18 Dec 2026): guests play alone, and playing
+ * together needs an account. Two exceptions, both decided here and never by what a page claims: a hosted game night
+ * (the host page's programme or a game from it in the last hours: host.calm), and split screen's seats while this
+ * browser's own page is logged in to an account (auth.ownerAccount), the friends on that computer's couch. A seat's
+ * header alone is no way in: anyone can send it, an account's cookie they can't. BRIEL_GUESTS_TOGETHER=1, for a
+ * throwaway test server only (the dev tools join as guests), lets every guest in, as before.
+ */
+const GUESTS_ANYWAY = process.env.BRIEL_GUESTS_TOGETHER === '1' && !SECURE; // never on the live site
+function guestsWhy(req, seat) {
+  if (GUESTS_ANYWAY || game.host?.calm()) return null;
+  if (seat > 0) return auth.ownerAccount(req) ? null : { error: 'Log in with an account on this computer first. Your friends then join as guests.', code: 'splitAccount', status: 403 };
+  return { error: 'Playing together needs an account. Make one for free, or log in.', code: 'guestsOff', status: 403 };
+}
+
 async function api(req, res, url) {
   const path = url.pathname;
   const method = req.method;
@@ -351,7 +372,11 @@ async function api(req, res, url) {
     const b = await body(req);
     // Playing together (with its chat) is for 13 and over: the page asks, and only sends this once ticked.
     if (b.age !== true) return refuse(res, { error: 'Confirm that you are 13 or older to play together.', code: 'age', status: 400 });
-    const r = await auth.join(req, b.name, (name) => rooms.online(name), game.rules.guests, () => game.fullWhy());
+    // Guests play alone (Yoshi, 18 Dec 2026: "I want guests to always play alone. Playing together requires signup"),
+    // except at a hosted game night, and on split screen next to an account logged in on that computer (guestsWhy).
+    const why = guestsWhy(req, seat);
+    if (why) return refuse(res, why);
+    const r = await auth.join(req, b.name, (name) => rooms.online(name), true, () => game.fullWhy());
     // A new guest cookie goes with the answer, a refusal too: a kick keeps that browser out by it.
     const guest = r.guest ? [auth.guestCookie(r.guest)] : [];
     if (r.error) return json(res, r.status, { error: r.error, code: r.code, args: r.args }, guest.length ? { 'Set-Cookie': guest } : {});
@@ -379,6 +404,26 @@ async function api(req, res, url) {
     if (r.kept) rooms.scored(); // the board's cache goes
     return json(res, 200, { username: r.username, role: r.role, ...(r.kept ? { kept: r.kept } : {}) }, { 'Set-Cookie': [auth.cookie(r.token, ACCOUNT_MS / 1000, seat), auth.accountDeviceCookie(r.device)] });
   }
+  // Mail links (server/accounts.mjs): asking for one for a new password, whose a link is, the new password through it
+  // (this browser is then logged in, as a login is), and confirming the address. No session needed: the link is the key.
+  if (path === '/api/account/forgot' && method === 'POST') {
+    const r = accounts.forgot(req, await body(req));
+    return r.error ? refuse(res, r) : json(res, 200, r);
+  }
+  if (path === '/api/account/reset/check' && method === 'POST') {
+    const r = await accounts.resetCheck(req, await body(req));
+    return r.error ? refuse(res, r) : json(res, 200, r);
+  }
+  if (path === '/api/account/reset' && method === 'POST') {
+    const r = await accounts.resetPassword(req, await body(req));
+    if (r.error) return refuse(res, r);
+    if (!r.token) return json(res, 200, { ok: true, username: r.username, role: r.role, login: false });
+    return json(res, 200, { ok: true, username: r.username, role: r.role, login: true }, { 'Set-Cookie': [auth.cookie(r.token, ACCOUNT_MS / 1000, seat), auth.accountDeviceCookie(r.device)] });
+  }
+  if (path === '/api/account/confirm' && method === 'POST') {
+    const r = await accounts.confirmEmail(req, await body(req));
+    return r.error ? refuse(res, r) : json(res, 200, r);
+  }
   // Logging in on a console with the phone (server/pairing.mjs): the console starts a pairing and asks how it
   // goes with its secret; the phone, logged in to its account, says yes (below, with a session).
   if (path === '/api/pair/start' && method === 'POST') {
@@ -392,10 +437,10 @@ async function api(req, res, url) {
     if (r.state !== 'done') return json(res, 200, { state: r.state });
     return json(res, 200, { state: 'done', username: r.username, role: r.role }, { 'Set-Cookie': auth.cookie(r.token, Math.ceil((r.role === 'admin' ? r.ms ?? SESSION_MS : ACCOUNT_MS) / 1000), seat) });
   }
-  // Whether a guest may play together now (the admin's rule, game.rules.guests): the start screen says so before a
-  // guest chooses Together, instead of a refusal after it. The refusal of a guest's join tells the same, so nothing new
-  // is disclosed. json() sends it uncached: the admin can switch it at any time.
-  if (path === '/api/guests' && method === 'GET') return json(res, 200, { together: game.rules.guests !== false });
+  // Whether a guest may play together now (a hosted game night: guestsWhy): the start screen says so before a guest
+  // chooses Together, instead of a refusal after it. The refusal of a guest's join tells the same, so nothing new is
+  // disclosed. json() sends it uncached: an evening starts and ends.
+  if (path === '/api/guests' && method === 'GET') return json(res, 200, { together: GUESTS_ANYWAY || !!game.host?.calm() });
   // The board of best Zombies runs (accounts only): public, like the names in the game. `place`: one of
   // the places, or none for each account's best anywhere.
   if (path === '/api/scores' && method === 'GET') {
@@ -438,6 +483,13 @@ async function api(req, res, url) {
     await auth.endSessionsOf(s.username);
     auth.log('account_logout_all', req, { username: s.username });
     return json(res, 200, { ok: true }, { 'Set-Cookie': auth.cookie('', 0, seat) });
+  }
+  // The address: its link once more, or a new address (with the current password).
+  if ((path === '/api/account/confirm-again' || path === '/api/account/email') && method === 'POST') {
+    const b = await body(req);
+    if (s.role !== 'player') return json(res, 403, { error: 'No account', code: 'noAccount' });
+    const r = path.endsWith('email') ? await accounts.changeEmail(req, s, b) : await accounts.confirmAgain(req, s);
+    return r.error ? refuse(res, r) : json(res, 200, r);
   }
   if ((path === '/api/account/password' || path === '/api/account/delete') && method === 'POST') {
     const b = await body(req);

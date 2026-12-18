@@ -108,7 +108,7 @@ export class Rooms {
    */
   create(session, place) {
     if (session?.role !== 'player' && session?.role !== 'admin') {
-      return { error: 'Make an account or log in to open a room. You can join one as a guest.', code: 'roomAccount', status: 403 };
+      return { error: 'Make an account or log in to open a room.', code: 'roomAccount', status: 403 };
     }
     const arena = ARENAS.find((a) => a.id === place);
     if (!arena) return { error: 'Pick a place for the room.', code: 'roomPlace', status: 400 };

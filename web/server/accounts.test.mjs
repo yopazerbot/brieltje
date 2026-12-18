@@ -38,6 +38,7 @@ function memoryStore() {
     async listAccounts() { return [...this.accounts.values()]; },
     async pruneAccounts() { return []; },
     async statsForAccountsOnly() { this.stats.clear(); },
+    async dropMailTokens() {}, // the mail links: server/accountMail.test.mjs
   };
 }
 

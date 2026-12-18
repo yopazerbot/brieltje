@@ -531,6 +531,16 @@ export class Auth {
     return { key, ...s };
   }
 
+  /**
+   * The account logged in on this browser's own page (the normal session cookie, whatever seat the request names): a
+   * player's or the admin's, or null. Split screen's guest seats play together only next to one (guestsTogether).
+   */
+  ownerAccount(req, now = Date.now()) {
+    const key = this.tokenKey(req, this.names.session);
+    const s = key && this.sessions.get(key);
+    return s && !s.panel && s.expires > now && (s.role === 'player' || s.role === 'admin') ? s : null;
+  }
+
   /** The stored key (hash) of the token in cookie `name`, or null. */
   tokenKey(req, name) {
     const m = String(req.headers.cookie || '').match(new RegExp(`(?:^|;\\s*)${name}=([A-Za-z0-9_-]{20,})`));

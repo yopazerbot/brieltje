@@ -363,7 +363,7 @@ const LAYOUT_RESTORE = String(defaultLayout?.restore ?? 0);
  * House rules the admin sets in the settings, with their defaults. `paintball` (child-friendly for
  * everyone) only changes what the pages show: Action as Paintball, with the same hits and scores.
  */
-const RULES = { flying: true, spawn: false, names: true, maxPlayers: DEFAULT_PLAYERS, guests: true, portals: true, travel: true, paintball: false, parachute: true, heli: true };
+const RULES = { flying: true, spawn: false, names: true, maxPlayers: DEFAULT_PLAYERS, portals: true, travel: true, paintball: false, parachute: true, heli: true };
 /**
  * Spawning with /name (Yoshi, 2 Nov 2026: everyone may, unless the admin has it off, as it is at first):
  * how far from where the server has you a thing may appear (m), and how many each player may have out
@@ -2234,7 +2234,7 @@ export class Game {
     }
     for (const k of changed) this.rules[k] = m[k];
     await this.auth.store.setMeta('rules', JSON.stringify(this.rules));
-    const label = { flying: 'flying', spawn: 'spawning things with /name', names: 'names above players', guests: 'guests joining', portals: 'the portals', travel: 'travelling from the chat', paintball: 'child-friendly for everyone', parachute: 'arriving by parachute', heli: 'the helicopter' };
+    const label = { flying: 'flying', spawn: 'spawning things with /name', names: 'names above players', portals: 'the portals', travel: 'travelling from the chat', paintball: 'child-friendly for everyone', parachute: 'arriving by parachute', heli: 'the helicopter' };
     const text = changed.map((k) => (k === 'maxPlayers' ? (this.rules[k] ? `the limit to ${this.rules[k]} players` : 'the player limit off') : `${label[k]} ${this.rules[k] ? 'on' : 'off'}`)).join(', ');
     this.auth.log('rules', null, { username: by, detail: text });
     this.broadcast({ t: 'rules', rules: this.shownRules() });

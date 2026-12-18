@@ -1,10 +1,19 @@
-// Player accounts (Yoshi, 7 Nov 2026): playing together needs no account (a guest has a name only), but
-// an account keeps your name for you, puts your Zombies runs on the board and lets you open a room.
+// Player accounts (Yoshi, 7 Nov 2026): an account keeps your name for you, puts your Zombies runs on the board and
+// lets you open a room; since 18 Dec 2026 playing together needs one (guests play alone, server.mjs guestsWhy).
 //
 // - Signing up: a unique name (the guests' rules: 2 to 20 of a-z, 0-9, - and _, in lower case, so "Yoshi"
-//   and "yoshi" are one name), an email address and a password, and "I'm 13 or older". The email is
-//   only kept (no mail is sent yet) and never shown to other players. Two accounts may share one: a
-//   unique email would let anyone block someone's address, and its refusal would say who has an account.
+//   and "yoshi" are one name), an email address and a password, and "I'm 13 or older". The email is never
+//   shown to other players. Two accounts may share one: a unique email would let anyone block someone's
+//   address, and its refusal would say who has an account.
+// - Mails (server/accountMail.mjs, through server/mailer.mjs; Yoshi, 18 Dec 2026): a welcome with a link to confirm the
+//   address (the account works at once), a link for a new password (asked by name or by address: one mail with a link
+//   per account on it), a word when the password or the address changed (to the old address), a goodbye when deleted,
+//   and a warning a month before an unused account is deleted. A link is 32 random bytes in the URL's fragment (never
+//   sent to a server, never in a Referer); only its SHA-256 is stored, with its account, its kind, the address it went
+//   to and its end (CONFIRM_MS, RESET_MS). It works once, only while the account still has that address, and a new
+//   password ends every reset link. Asking for a link answers the same whether the name or address has an account or
+//   not, before anything is looked up; asks count per address (FORGOT_ADDRESS) and per account (FORGOT_ACCOUNT, one in
+//   FORGOT_GAP), and every mail together counts (MAILS_HOUR), so nobody can flood someone's inbox through us.
 // - Passwords: 8 to 200 characters, not the name, not one of the most common ones. Kept as a scrypt hash
 //   (server/auth.mjs hashPassword, 16 MB of memory a check). At most HASHING checks run at once and
 //   QUEUE wait; more are told the server is busy, so a flood can't stall the site.
@@ -22,6 +31,7 @@
 //   turns one off or on, and deletes one.
 
 import { createHash, randomBytes } from 'node:crypto';
+import { changedMail, confirmMail, deletedMail, mailLang, movedMail, resetMail, unusedMail, welcomeMail } from './accountMail.mjs';
 import { RESERVED, Attempts, bucketOf, clientIp, hashPassword, NAME_RE, Turns, verifyHash } from './auth.mjs';
 import { GuestRuns } from './keepRun.mjs';
 import { words } from './words.mjs';
@@ -40,7 +50,19 @@ const KEEP_DAYS = 730; // an account unused this long is deleted
 const PASS_MIN = 8;
 const PASS_MAX = 200;
 const EMAIL_MAX = 254;
-// Something@something.something: no spaces, and none of these: " ' ` < >. Not checked any further (no mail is sent).
+const CONFIRM_MS = 7 * 24 * 3600_000; // a link to confirm the address works this long
+const RESET_MS = 3600_000; // a link for a new password works this long
+const FORGOT_ADDRESS = 5; // asks for a link per address in WINDOW_MS
+const FORGOT_ACCOUNT = 5; // links sent per account in a day (a new address's confirmation counts too)
+const FORGOT_GAP = 2 * 60_000; // at most one link per account in this time
+const MAILS_HOUR = 300; // account mails in an hour, everyone together; links for a new password may use them all,
+const OTHER_MAILS_HOUR = 240; // every other kind only this many, so a flood of sign-ups never blocks a reset link
+const MAILS_PER_ADDRESS = 6; // mails to one address in a day, whatever their kind (no inbox flooded through us)
+const EMAIL_CHANGES = 3; // address changes per account in a day
+const LINK_TRIES = 30; // links tried per address in WINDOW_MS (a link is 256 bits: no guessing, only noise)
+const LINK_RE = /^[A-Za-z0-9_-]{43}$/;
+const WARN_DAYS = 30; // the warning goes this long before an unused account is deleted
+// Something@something.something: no spaces, and none of these: " ' ` < >. Not checked any further (a mail tells).
 const EMAIL_RE = /^[^\s@<>"'`]{1,64}@[^\s@<>"'`]+\.[^\s@<>"'`.]{2,}$/;
 /**
  * What a player's device cookie is signed for: the account as it is now, so the cookie stops counting once
@@ -60,6 +82,9 @@ roblox pokemon wachtwoord wachtwoord1 welkom welkom01 welkom123 geheim voetbal h
 azerty123 brieltje briel smetlede zombies zombie
 `.split(/\s+/).filter(Boolean));
 
+/** A link that no longer works: used, expired, or the account's address changed since. */
+const LINK_OLD = { error: 'This link has expired or was already used. Ask for a new one.', code: 'linkOld', status: 410 };
+
 export class Accounts {
   /**
    * `auth`: server/auth.mjs (sessions, cookies, the log, kicks); `online(name)`: someone plays under that
@@ -76,6 +101,17 @@ export class Accounts {
     this.turns = new Turns(HASHING, QUEUE); // password checks running, and waiting for one of those
     this.seenToday = new Map(); // name -> the day their last use was noted (see seen)
     this.guestRuns = new GuestRuns(); // a guest's last good Zombies run, for an account made from that session (server/keepRun.mjs)
+    // Mails (server.mjs sets them): server/mailer.mjs, and the site's own address the links start with (never the Host
+    // a request names: a forged Host would put someone else's site in a mail of ours).
+    this.mailer = null;
+    this.site = 'https://brieltje.be';
+    this.forgotByAddress = new Attempts(WINDOW_MS);
+    this.linksByAccount = new Attempts(24 * 3600_000);
+    this.lastLink = new Map(); // name -> when its last link went (FORGOT_GAP)
+    this.mailsAll = new Attempts(3600_000);
+    this.mailsTo = new Attempts(24 * 3600_000); // per address, by its hash (MAILS_PER_ADDRESS)
+    this.emailChanges = new Attempts(24 * 3600_000);
+    this.linkTries = new Attempts(WINDOW_MS);
     auth.onLift = () => {
       const n = this.byAddress.map.size + this.byAccount.map.size;
       this.byAddress = new Attempts(WINDOW_MS);
@@ -84,7 +120,8 @@ export class Accounts {
     };
     setInterval(guard('accounts.cleanup', () => {
       const now = Date.now();
-      for (const a of [this.byAddress, this.byAccount, this.signups]) a.cleanup(now);
+      for (const a of [this.byAddress, this.byAccount, this.signups, this.forgotByAddress, this.linksByAccount, this.mailsAll, this.mailsTo, this.emailChanges, this.linkTries]) a.cleanup(now);
+      for (const [k, at] of this.lastLink) if (now - at > FORGOT_GAP) this.lastLink.delete(k);
     }), 60_000).unref();
     setInterval(() => this.prune().catch((e) => console.error('account prune failed', String(e))), 24 * 3600_000).unref();
   }
@@ -101,6 +138,8 @@ export class Accounts {
 
   /** Accounts unused for KEEP_DAYS: deleted with their scores, their sessions ended. */
   async prune() {
+    await this.warn().catch((e) => console.error('account warning failed', String(e)));
+    await this.store.dropMailTokens?.('').catch((e) => console.error('mail link prune failed', String(e))); // the expired links of everyone
     const gone = await this.store.pruneAccounts(KEEP_DAYS);
     for (const name of gone) {
       await this.auth.endSessionsOf(name);
@@ -195,12 +234,17 @@ export class Accounts {
       this.signups.add('all', now);
       const hashed = await this.hashing(() => hashPassword(password));
       if (!hashed) return { error: 'The server is busy. Try again in a moment.', code: 'busy', status: 503 };
-      if (!(await this.store.createAccount({ username: name, email, pass: hashed.value }))) return taken; // two sign-ups at once: the store decides
+      const lang = mailLang(b.lang);
+      if (!(await this.store.createAccount({ username: name, email, pass: hashed.value, lang }))) return taken; // two sign-ups at once: the store decides
       this.auth.log('account_created', req, { username: name });
       const row = await this.store.getAccount(name);
       const token = row && (await this.session(req, name, epoch));
       if (!token) return { error: 'You were removed by the admin. Try again later.', code: 'removed', status: 403 };
       this.seen(name, true);
+      if (this.mailer?.ready) this.later(async () => {
+        const link = await this.link(row, 'confirm', CONFIRM_MS);
+        await this.post(email, welcomeMail({ name, email, link, lang, site: this.site }));
+      });
       const kept = guest ? await this.keepRun(req, guest, name) : null;
       return { token, username: name, role: 'player', device: this.auth.newDevice(deviceFor(row)), ...(kept ? { kept } : {}) };
     } finally {
@@ -270,7 +314,7 @@ export class Accounts {
   /** The player's own account: name, email, when it was made. */
   async mine(session) {
     const row = session?.role === 'player' ? await this.store.getAccount(session.username) : null;
-    return row ? { username: row.username, email: row.email, created: new Date(row.created).toISOString().slice(0, 10) } : null;
+    return row ? { username: row.username, email: row.email, confirmed: !!row.confirmed, created: new Date(row.created).toISOString().slice(0, 10) } : null;
   }
 
   /** Check the player's current password (`b.password`): null when right, else the refusal. */
@@ -320,6 +364,8 @@ export class Accounts {
     if (!token) return ended;
     // A new device cookie too: the old one was signed for the old password (deviceFor) and stopped counting.
     const row = await this.store.getAccount(name);
+    await this.store.dropMailTokens(name, 'reset'); // a link asked before no longer counts
+    if (row) this.tellChanged(row, false);
     return { ok: true, token, ...(row ? { device: this.auth.newDevice(deviceFor(row)) } : {}) };
   }
 
@@ -327,11 +373,17 @@ export class Accounts {
   async deleteMine(req, session, b) {
     const refused = await this.confirm(req, session, b?.password);
     if (refused) return refused;
+    const row = await this.store.getAccount(session.username);
     this.auth.revoke(session.username);
     await this.store.deleteAccount(session.username);
     this.onGone?.(session.username);
     await this.auth.endSessionsOf(session.username);
     this.auth.log('account_deleted', req, { username: session.username, detail: 'by the player' });
+    // The goodbye, to the address the account had: after this nothing of it is kept, the address neither.
+    if (row?.confirmed) { // only to an address that is its owner's: no mails to someone else's through a made-up account
+      const { email, username: name, lang } = row;
+      this.later(() => this.post(email, deletedMail({ name, lang: mailLang(lang), site: this.site })));
+    }
     return { ok: true };
   }
 
@@ -342,6 +394,201 @@ export class Accounts {
     this.seenToday.set(name, day);
     if (this.seenToday.size > 5000) this.seenToday.delete(this.seenToday.keys().next().value);
     this.store.updateAccount(name, { seen: true }).catch((e) => console.error('account seen failed', String(e)));
+  }
+
+  // ---- Mails (server/accountMail.mjs)
+
+  /** `fn` after the answer has gone: a mail never holds up a page, and its failure only reaches the log. */
+  later(fn) {
+    setImmediate(() => Promise.resolve().then(fn).catch((e) => console.error('account mail failed', String(e))));
+  }
+
+  /**
+   * One mail to `to` (`reset`: a link for a new password, which may use the hour's last mails); false when mail isn't
+   * set up, the hour's mails or the address's day are spent, or the provider refused.
+   */
+  async post(to, m, reset = false) {
+    if (!this.mailer?.ready) return false;
+    const now = Date.now();
+    const box = createHash('sha256').update(String(to).toLowerCase()).digest('base64url');
+    if (this.mailsAll.count('all', now) >= (reset ? MAILS_HOUR : OTHER_MAILS_HOUR) || this.mailsTo.count(box, now) >= MAILS_PER_ADDRESS) {
+      console.log(JSON.stringify({ event: 'account_mail_capped' }));
+      return false;
+    }
+    this.mailsAll.add('all', now);
+    this.mailsTo.add(box, now);
+    const [ok] = await this.mailer.send([{ to, ...m }]);
+    return ok;
+  }
+
+  /** A one-time link of `kind` ('confirm', 'reset') for `row`, to its address now: only the token's hash is kept. */
+  async link(row, kind, ms) {
+    const token = randomBytes(32).toString('base64url');
+    await this.store.saveMailToken({ hash: createHash('sha256').update(token).digest('base64url'), username: row.username, kind, email: row.email, until: Date.now() + ms });
+    return `${this.site}/#${kind}=${token}`;
+  }
+
+  /** The stored link behind `token` of `kind`, with its account; null when unknown, used, expired or the address changed since. */
+  async linkOf(token, kind) {
+    if (typeof token !== 'string' || !LINK_RE.test(token)) return null;
+    const hash = createHash('sha256').update(token).digest('base64url');
+    const t = await this.store.getMailToken(hash);
+    if (!t || t.kind !== kind) return null;
+    const row = await this.store.getAccount(t.username);
+    if (!row || row.disabled || row.email !== t.email) return null;
+    return { hash, row };
+  }
+
+  /** An account may get another link now (FORGOT_GAP, FORGOT_ACCOUNT); counted when it may. */
+  mayLink(name, now = Date.now()) {
+    if (now - (this.lastLink.get(name) ?? 0) < FORGOT_GAP || this.linksByAccount.count(name, now) >= FORGOT_ACCOUNT) return false;
+    this.lastLink.set(name, now);
+    this.linksByAccount.add(name, now);
+    return true;
+  }
+
+  /** Links tried from this address: false (and counted) past LINK_TRIES. */
+  tryLink(req, now = Date.now()) {
+    const ip = bucketOf(clientIp(req));
+    if (this.linkTries.count(ip, now) >= LINK_TRIES) return false;
+    this.linkTries.add(ip, now);
+    return true;
+  }
+
+  /**
+   * A link for a new password (`b.who`: a name or an email address; `b.lang`: the page's language). The answer is the
+   * same whatever is behind it, and comes before anything is looked up; the mail, if any, goes afterwards.
+   */
+  forgot(req, b) {
+    const who = String(b?.who ?? '').trim().toLowerCase().slice(0, EMAIL_MAX + 1);
+    if (!who) return { error: 'Type your name or your email address.', code: 'forgotEmpty', status: 400 };
+    const ip = bucketOf(clientIp(req));
+    const now = Date.now();
+    if (this.forgotByAddress.count(ip, now) >= FORGOT_ADDRESS) return { error: 'Too many attempts. Try again in 15 minutes.', code: 'tooMany', status: 429 };
+    this.forgotByAddress.add(ip, now);
+    this.later(() => this.sendReset(who, mailLang(b?.lang), req));
+    return { ok: true };
+  }
+
+  async sendReset(who, lang, req) {
+    const byEmail = who.includes('@');
+    const rows = byEmail
+      ? (who.length <= EMAIL_MAX && EMAIL_RE.test(who) ? await this.store.accountsByEmail(who, 5) : [])
+      : (NAME_RE.test(who) ? [await this.store.getAccount(who)].filter(Boolean) : []);
+    const now = Date.now();
+    if (!this.mailer?.ready) return;
+    const ok = rows.filter((r) => !r.disabled && this.mayLink(r.username, now));
+    if (!ok.length) return;
+    const links = [];
+    for (const r of ok) links.push({ name: r.username, link: await this.link(r, 'reset', RESET_MS) });
+    // The address's own language when one account asks; the page's when it is a list.
+    const sent = await this.post(ok[0].email, resetMail({ links, lang: ok.length === 1 && ok[0].lang ? mailLang(ok[0].lang) : lang, site: this.site }), true);
+    this.auth.log('account_reset_link', req, { username: ok.map((r) => r.username).join(' '), detail: sent ? 'sent' : 'not sent' });
+  }
+
+  /** Whose link for a new password `b.token` is, before the new password is typed; null when it no longer works. */
+  async resetCheck(req, b) {
+    if (!this.tryLink(req)) return { error: 'Too many attempts. Try again in 15 minutes.', code: 'tooMany', status: 429 };
+    const it = await this.linkOf(b?.token, 'reset');
+    return it ? { ok: true, username: it.row.username } : LINK_OLD;
+  }
+
+  /**
+   * A new password through a link (`b.token`, `b.password`): every session ends, every reset link of the account
+   * goes, the address counts as confirmed (the link reached it), and this browser is logged in.
+   */
+  async resetPassword(req, b) {
+    if (!this.tryLink(req)) return { error: 'Too many attempts. Try again in 15 minutes.', code: 'tooMany', status: 429 };
+    const it = await this.linkOf(b?.token, 'reset');
+    if (!it) return LINK_OLD;
+    const name = it.row.username;
+    const password = typeof b?.password === 'string' ? b.password : '';
+    const weak = this.passwordProblem(password, name);
+    if (weak) return weak;
+    const hashed = await this.hashing(() => hashPassword(password));
+    if (!hashed) return { error: 'The server is busy. Try again in a moment.', code: 'busy', status: 503 };
+    if (!(await this.store.takeMailToken(it.hash))) return LINK_OLD; // used meanwhile: one of the two wins
+    this.auth.revoke(name); // first: every session ends, and a login checked against the old password gets none
+    await this.store.updateAccount(name, { pass: hashed.value, confirmed: it.row.confirmed ?? new Date().toISOString() });
+    this.auth.revoke(name);
+    const epoch = this.auth.epoch.get(name);
+    await this.store.deleteSessionsOf(name);
+    await this.store.dropMailTokens(name, 'reset');
+    this.auth.log('account_password_link', req, { username: name });
+    const token = await this.session(req, name, epoch);
+    const row = await this.store.getAccount(name);
+    if (row) this.tellChanged(row, false);
+    if (!token || !row) return { ok: true, username: name, role: 'player' }; // changed; logging in is left to the player
+    this.seen(name, true);
+    return { ok: true, token, username: name, role: 'player', device: this.auth.newDevice(deviceFor(row)) };
+  }
+
+  /** The address confirmed through its link (`b.token`). No login needed: the link is the proof. */
+  async confirmEmail(req, b) {
+    if (!this.tryLink(req)) return { error: 'Too many attempts. Try again in 15 minutes.', code: 'tooMany', status: 429 };
+    const it = await this.linkOf(b?.token, 'confirm');
+    if (!it) return LINK_OLD;
+    if (!(await this.store.takeMailToken(it.hash))) return LINK_OLD;
+    await this.store.updateAccount(it.row.username, { confirmed: new Date().toISOString() });
+    this.auth.log('account_email_confirmed', req, { username: it.row.username });
+    return { ok: true, username: it.row.username };
+  }
+
+  /** The link to confirm the address once more, for the player logged in (counted as a reset link is). */
+  async confirmAgain(req, session) {
+    const row = await this.store.getAccount(session.username);
+    if (!row) return { error: 'Not logged in', code: 'notLoggedIn', status: 401 };
+    if (row.confirmed) return { ok: true, already: true };
+    if (!this.mailer?.ready) return { error: 'Mail is not set up on this server.', code: 'noMail', status: 503 };
+    if (!this.mayLink(row.username)) return { error: 'A link went a moment ago. Look in your mail, or try again in a few minutes.', code: 'linkSoon', status: 429 };
+    this.later(async () => this.post(row.email, confirmMail({ name: row.username, link: await this.link(row, 'confirm', CONFIRM_MS), lang: mailLang(row.lang), site: this.site })));
+    return { ok: true };
+  }
+
+  /**
+   * A new address (`b.email`), with the current password (`b.password`): unconfirmed until its link is used, every
+   * link to the old one ends, and the old address is told (shown half), in case it wasn't its owner.
+   */
+  async changeEmail(req, session, b) {
+    const email = String(b?.email ?? '').trim().toLowerCase();
+    if (email.length > EMAIL_MAX || !EMAIL_RE.test(email)) return { error: 'That email address doesn\'t look right.', code: 'emailFormat', status: 400 };
+    if (this.emailChanges.count(session.username, Date.now()) >= EMAIL_CHANGES) return { error: 'Too many attempts. Try again tomorrow.', code: 'tooManyDay', status: 429 };
+    const refused = await this.confirm(req, session, b?.password);
+    if (refused) return refused;
+    const row = await this.store.getAccount(session.username);
+    if (!row) return { error: 'Not logged in', code: 'notLoggedIn', status: 401 };
+    if (row.email === email) return { error: 'That is the address you have already.', code: 'sameEmail', status: 400 };
+    const old = row.email; // before the change: a store may hand out the row itself
+    const told = !!row.confirmed; // the old address is told only when it was its owner's
+    this.emailChanges.add(row.username, Date.now());
+    await this.store.updateAccount(row.username, { email, confirmed: null });
+    await this.store.dropMailTokens(row.username);
+    this.auth.log('account_email', req, { username: row.username });
+    const lang = mailLang(row.lang);
+    const now = Date.now();
+    this.later(async () => {
+      if (told) await this.post(old, movedMail({ name: row.username, to: email, at: now, lang, site: this.site }));
+      if (this.mailer?.ready && this.mayLink(row.username, now)) await this.post(email, confirmMail({ name: row.username, link: await this.link({ ...row, email }, 'confirm', CONFIRM_MS), lang, site: this.site }));
+    });
+    return { ok: true };
+  }
+
+  /** The word that the password changed (`admin`: the admin set it), to the account's address. */
+  tellChanged(row, admin) {
+    if (!row.confirmed) return; // only to an address that is its owner's (a reset by link has just confirmed it)
+    const lang = mailLang(row.lang);
+    const at = Date.now();
+    const { email, username: name } = row; // as they are now
+    this.later(() => this.post(email, changedMail({ name, at, admin, link: `${this.site}/#forgot=${name}`, lang, site: this.site })));
+  }
+
+  /** Accounts unused for KEEP_DAYS less WARN_DAYS: a mail each, once (using the account again starts it over). */
+  async warn() {
+    if (!this.mailer?.ready) return;
+    for (const r of await this.store.accountsToWarn(KEEP_DAYS - WARN_DAYS, 200)) {
+      const on = new Date(r.seen).getTime() + KEEP_DAYS * 86400_000;
+      if (await this.post(r.email, unusedMail({ name: r.username, on, lang: mailLang(r.lang), site: this.site }))) await this.store.updateAccount(r.username, { warned: new Date().toISOString() });
+    }
   }
 
   // ---- The admin (brieltje.be/admin)
@@ -369,6 +616,8 @@ export class Accounts {
       await this.store.updateAccount(name, { pass: hashed.value });
       await this.auth.endSessionsOf(name);
       this.auth.log('account_reset', req, { username: by, detail: name });
+      await this.store.dropMailTokens(name, 'reset');
+      this.tellChanged(row, true);
       return { ok: true, password };
     }
     if (op === 'off' || op === 'on') {

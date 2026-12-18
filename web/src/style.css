@@ -822,8 +822,8 @@ body.on-start #overlay { background: linear-gradient(180deg, rgba(9, 14, 19, 0.2
 
 /* "Log in · Make an account to keep your name ...": the two words as links in a line of text. */
 .acct-links { margin: 6px 0 0; font-size: 13.5px; line-height: 1.45; color: var(--ink-soft); }
-.acct-links .textbtn { padding: 0; font: inherit; font-weight: 800; color: var(--lamp); background: none; border: 0; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
-.acct-links .textbtn:hover { color: var(--lamp-bright); }
+.acct-links .textbtn, #acct-form .textbtn { padding: 0; font: inherit; font-weight: 800; color: var(--lamp); background: none; border: 0; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+.acct-links .textbtn:hover, #acct-form .textbtn:hover { color: var(--lamp-bright); }
 .acct-row { margin: 8px 0 0; }
 
 /* The account card (src/ui/account.ts): a native dialog over everything, the start screen's look. */
@@ -1741,3 +1741,8 @@ body.touch #flaghud:not(.hidden) ~ #hud-top { top: 104px; }
 body.touch #net-note { top: 104px; right: 67px; font-size: 11px; }
 @media (min-height: 600px) { body.touch #net-note { top: 134px; right: 82px; } }
 body.compact #net-note { top: 118px; right: 74px; font-size: 11px; }
+/* The address's state in Your account (src/ui/account.ts): confirmed in green, not yet in sun yellow. */
+#acct-form .acct-chip { display: inline-block; margin-left: 6px; padding: 1px 8px; border-radius: 999px; font-size: 12.5px; font-weight: 700; background: rgba(247, 185, 40, 0.18); color: var(--ink); }
+#acct-form .acct-chip:empty { display: none; }
+#acct-form .acct-chip.ok { background: rgba(60, 170, 90, 0.18); }
+#acct-form .acct-confirm-row { margin: 0 0 8px; }
