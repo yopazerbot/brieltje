@@ -339,7 +339,9 @@ export class Parachutes {
     f.bank += (-SLIDE_BANK * Math.max(-1, Math.min(1, side / DROP.slide)) * (1 - dive) - f.bank) * k;
     const up = f.openT === null ? 0 : ease((f.openT - 0.1) / 0.9);
     f.tilt.rotation.x = inAir ? (FALL_TILT + f.lean) * (1 - up) : 0;
-    f.tilt.rotation.z = inAir ? f.bank * (1 - up) : 0;
+    // Rolled round its own length (the shoulder on the side it slides to goes down), as a skydiver slides: round z it
+    // swept round flat like a wiper (Yoshi, 18 Dec 2026: the tilt to the right looked weird).
+    f.tilt.rotation.y = inAir ? -f.bank * (1 - up) : 0;
     if (inAir && !f.surged && f.openT !== null && f.openT >= DROP.open + 0.45) {
       f.surged = true;
       f.pitch.v -= 0.55;
