@@ -89,6 +89,8 @@ export interface Pose {
   swim?: boolean;
   /** Wading: how deep the water they stand in is (m; 0 on dry land). Deep, the hands and the gun come up out of it (WADE) */
   wade?: number;
+  /** Someone close by (their eyes, world): the head turns to them now and then (NOTICE) */
+  notice?: { x: number; y: number; z: number } | null;
   /** On the play tower's ladder (world/playground.ts onLadder), facing it: climbing (LADDER) */
   ladder?: { up: number; hold: number; rung: number; slant: number; off: number; rail: number; top: number } | null;
   /** Going down the play tower's slide (world/playground.ts onSlide), facing down it: sitting (SIT), its slope (rad) */
@@ -185,6 +187,13 @@ const LEAN = { share: 0.5, bend: 0.22, path: 0.6, start: 0.016, surge: 0.18, spr
 const TWIST = 1.05; // rad the upper body turns before the legs step round (standing)
 /** Looking round (Pose.look): the most the head, neck and chest turn together (rad), past where the head comes back to the front, and how fast (1/s). */
 const LOOK = { max: 1.3, behind: 2.1, ease: 6 };
+/**
+ * Noticing people (Yoshi, 18 Dec 2026: high end; in GTA and Red Dead people look at those they pass): someone within
+ * `far` m and in front (within `front` rad of the way the figure faces; Pose.notice, the nearest), the head and neck
+ * turn to them, `look` s at a time (from .. to) with `away` s between. Turning the camera away (Pose.look past `cam`
+ * rad) wins; never aiming, riding, swimming or on a ladder. The villagers already look at you (world/villagers.ts).
+ */
+export const NOTICE = { far: 7, front: 1.2, look: [2.5, 4], away: [2, 5], ease: 4, cam: [0.2, 0.45], most: 1.0 } as const;
 /**
  * A hard landing (Yoshi: "polished AAA game"): from faster than `from` m/s down (about 2 m; the fall speed is eased), the hips go down up to
  * `most` m in `down` s, the body over the knees and a hand to the ground, and up again over the rest of `time` s.
@@ -788,6 +797,11 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
   let glanceIn = IDLE.every[0] + Math.random() * (IDLE.every[1] - IDLE.every[0]);
   let glanceLeft = 0;
   let glanceYaw = 0;
+  let noticeW = 0; // NOTICE: how much the head is turned to someone
+  let noticing = false;
+  let noticeT = 0; // NOTICE: s left looking at them, or away
+  let noticeYaw = 0;
+  let noticePitch = 0;
   let yawWas = NaN;
   let headingWas = NaN; // LEAN: the way they went last frame
   let swimW = 0; // SWIM: in the water out of their depth
@@ -1436,9 +1450,35 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
         }
       } else glanceLeft = 0;
       const glance = glanceLeft > 0 ? glanceYaw * idleW : 0;
-      const wantYaw = lk && Math.abs(lk.yaw) < LOOK.behind ? Math.max(-LOOK.max, Math.min(LOOK.max, lk.yaw)) : glance;
+      // NOTICE: someone close by, in front, now and then.
+      const nt = alive && !riding && aimW < 0.1 && swimW < 0.5 && ladW < 0.5 && sitW < 0.5 && !p.handsUp && !p.gesture ? p.notice ?? null : null;
+      let inView = false;
+      if (nt) {
+        const e = root.matrixWorld.elements;
+        const dx = nt.x - e[12];
+        const dz = nt.z - e[14];
+        const d = Math.hypot(dx, dz);
+        const rel = wrap(Math.atan2(-dx, -dz) - p.yaw);
+        inView = d > 0.4 && d < NOTICE.far && Math.abs(rel) < NOTICE.front;
+        if (inView) {
+          noticeYaw = Math.max(-NOTICE.most, Math.min(NOTICE.most, rel));
+          noticePitch = Math.max(-0.4, Math.min(0.3, Math.atan2(nt.y - (e[13] + 1.6 - 0.3 * crouchW), d)));
+        }
+      }
+      if (!inView) (noticing = false), (noticeT = Math.min(noticeT, 0.5));
+      noticeT -= dt;
+      if (noticeT <= 0) {
+        noticing = inView && !noticing;
+        const [a, b] = noticing ? NOTICE.look : NOTICE.away;
+        noticeT = a + Math.random() * (b - a);
+      }
+      const camFree = lk ? 1 - smooth(NOTICE.cam[0], NOTICE.cam[1], Math.abs(lk.yaw)) : 1;
+      noticeW += ((noticing ? camFree : 0) - noticeW) * k(NOTICE.ease);
+      let wantYaw = lk && Math.abs(lk.yaw) < LOOK.behind ? Math.max(-LOOK.max, Math.min(LOOK.max, lk.yaw)) : glance;
+      wantYaw += (noticeYaw - wantYaw) * noticeW;
       lookYaw += (wantYaw - lookYaw) * k(LOOK.ease);
-      lookPitch += ((lk ? Math.max(-0.6, Math.min(0.5, lk.pitch)) : 0) - lookPitch) * k(LOOK.ease);
+      const wantPitch = lk ? Math.max(-0.6, Math.min(0.5, lk.pitch)) : 0;
+      lookPitch += (wantPitch + (noticePitch - wantPitch) * noticeW - lookPitch) * k(LOOK.ease);
       if (Math.abs(lookYaw) > 1e-3) {
         rotateWorld(spine[2], UP, lookYaw * 0.15);
         rotateWorld(neck, UP, lookYaw * 0.35);

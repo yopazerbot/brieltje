@@ -86,7 +86,7 @@ import { PolicePage } from './world/police';
 import { MarketStall } from './world/stall';
 import { Avatars } from './net/avatars';
 import type { Body } from './net/swat';
-import { setFigureDetail, setTeamGlow } from './net/swat';
+import { NOTICE, setFigureDetail, setTeamGlow } from './net/swat';
 import { Parachutes } from './world/parachutes';
 import { DropView } from './world/dropView';
 import { CarCrashes } from './world/carCrashes';
@@ -1065,6 +1065,17 @@ weapon.figureMuzzle = () => footCam.muzzle();
 /** You on foot, for the camera behind you. */
 /** When you last fired (performance.now): from the hip your figure turns to where you look for a moment (world/footCam.ts). */
 let lastShotAt = -Infinity;
+// Someone close by for your figure to look at now and then (net/swat.ts NOTICE): the nearest other player or villager
+// within reach and in front of the camera (behind you, the figure couldn't see them).
+const noticeA = new THREE.Vector3();
+const noticeB = new THREE.Vector3();
+const noticeFor = (): THREE.Vector3 | null => {
+  const ok = (x: number, z: number) => Math.abs(Math.atan2(Math.sin(Math.atan2(player.x - x, player.z - z) - player.yaw), Math.cos(Math.atan2(player.x - x, player.z - z) - player.yaw))) < NOTICE.front + 0.2;
+  const a = avatars.nearestEyes(player.x, player.z, NOTICE.far, ok, noticeA);
+  const v = villagers.nearestEyes(player.x, player.z, NOTICE.far, ok, noticeB);
+  if (!a || !v) return a ?? v;
+  return Math.hypot(a.x - player.x, a.z - player.z) <= Math.hypot(v.x - player.x, v.z - player.z) ? a : v;
+};
 const footNow = (aimHeld: boolean): OnFoot => {
   const armed = weapon.enabled && !games.peaceful;
   return {
@@ -1077,6 +1088,7 @@ const footNow = (aimHeld: boolean): OnFoot => {
     wade: player.water && !player.water.swimming ? player.water.depth : 0,
     ladder: player.ride?.kind === 'ladder' ? playTower.onLadder(player.x, player.z, player.feet, true) : null,
     slide: player.ride?.kind === 'slide' ? playTower.onSlide(player.x, player.z, player.feet, true) : null,
+    notice: noticeFor(),
   };
 };
 // The cars (the Tesla on our driveway, the Model 3 at the bungalow, a Model Y and a Model 3 by the

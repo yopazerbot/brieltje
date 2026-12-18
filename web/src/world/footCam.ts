@@ -69,6 +69,8 @@ export interface OnFoot {
   swimming?: boolean;
   /** Wading: how deep the water you stand in is (m; 0 on dry land) */
   wade?: number;
+  /** Someone close by, their eyes (net/swat.ts NOTICE): the figure looks at them now and then */
+  notice?: THREE.Vector3 | null;
   /** On the play tower's ladder (PlayTower.onLadder): the figure faces it and climbs */
   ladder?: LadderHold | null;
   /** Going down the play tower's slide (PlayTower.onSlide): the figure faces down it and sits */
@@ -308,6 +310,7 @@ export class FootCam {
       ground: this.footing,
       swim: !!s.swimming && !s.flying,
       wade: s.flying ? 0 : s.wade ?? 0,
+      notice: s.notice ?? null,
       ladder: s.ladder ?? null,
       slide: s.slide ?? null,
       grab: s.ledge ? this.hold(s.ledge) : null,

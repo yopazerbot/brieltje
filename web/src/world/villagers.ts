@@ -736,6 +736,22 @@ export class Villagers {
     return false;
   }
 
+  /**
+   * The nearest one shown within `radius` m of (x, z) that `ok` lets through, at eye height: someone your figure looks
+   * at now and then (main.ts, net/swat.ts NOTICE).
+   */
+  nearestEyes(x: number, z: number, radius: number, ok: (px: number, pz: number) => boolean, out: THREE.Vector3): THREE.Vector3 | null {
+    if (this.shown < 0.5) return null;
+    let best = radius;
+    let found: V | null = null;
+    for (const v of this.order) {
+      if (!v.drawn || v.fade < 0.5 || v.away || v.downAt >= 0) continue;
+      const d = Math.hypot(v.x - x, v.z - z);
+      if (d < best && ok(v.x, v.z)) (best = d), (found = v);
+    }
+    return found ? out.set(found.x, found.y + (found.sit ? 1.25 : TALL[found.kind]) * found.scale * 0.93, found.z) : null;
+  }
+
   /** Where villager `id` stands (its feet), or null when it isn't near. */
   where(id: number): THREE.Vector3 | null {
     const v = this.active.get(id);

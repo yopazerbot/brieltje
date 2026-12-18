@@ -400,6 +400,7 @@ const _tagQ = new THREE.Quaternion();
 const _foot = new THREE.Vector3();
 const _stood = new THREE.Vector3();
 const _saddle = new THREE.Vector3();
+const noticeMe = new THREE.Vector3(); // NOTICE: your eyes, for a figure close by to look at
 /** s to get on or off a horse: the figure goes between the ground beside it and the saddle, no pop */
 const MOUNT_S = 0.4;
 const smoothstep = (a: number, b: number, x: number) => {
@@ -511,6 +512,22 @@ export class Avatars {
   /** Whose name tag is not drawn: the rider you sit right behind (world/horseCall.ts), whose tag would fill your view */
   tagless: string | null = null;
   private avatars = new Map<string, Avatar>();
+
+  /**
+   * The nearest other player's figure shown within `radius` m of (x, z) that `ok` lets through, at eye height: someone
+   * your figure looks at now and then (main.ts, net/swat.ts NOTICE).
+   */
+  nearestEyes(x: number, z: number, radius: number, ok: (px: number, pz: number) => boolean, out: THREE.Vector3): THREE.Vector3 | null {
+    let best = radius;
+    let found: Avatar | null = null;
+    for (const a of this.avatars.values()) {
+      if (!a.root.visible || a.away || a.killed) continue;
+      const p = a.root.position;
+      const d = Math.hypot(p.x - x, p.z - z);
+      if (d < best && ok(p.x, p.z)) (best = d), (found = a);
+    }
+    return found ? out.set(found.root.position.x, found.root.position.y + (found.look?.crouch ? 1.05 : 1.6), found.root.position.z) : null;
+  }
   /**
    * Figures to make again at the next tick, with their colour: a team game's start changes a player's side
    * (setTeams) and their colour (recolor) in two messages, and each would make the figure (a skeleton, every
@@ -867,6 +884,7 @@ export class Avatars {
         ground: far < 25 && !seat ? this.groundAt : null, // each foot on its own step, near enough to see it
         swim: alive && !seat && !saddle && !t.flying && !!this.swimAt?.(x, z, y),
         wade: !seat && !saddle && !t.flying ? this.wadeAt?.(x, z, y) ?? 0 : 0,
+        notice: me && !seat && !saddle ? noticeMe.set(me.x, y + 1.6, me.z) : null, // you, if close by and in front (NOTICE)
         ladder: !seat && !saddle ? ladder : null,
         slide: !seat && !saddle ? slide : null,
       });
