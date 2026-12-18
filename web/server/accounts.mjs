@@ -32,7 +32,7 @@
 
 import { createHash, randomBytes } from 'node:crypto';
 import { changedMail, confirmMail, deletedMail, mailLang, movedMail, resetMail, unusedMail, welcomeMail } from './accountMail.mjs';
-import { RESERVED, Attempts, bucketOf, clientIp, hashPassword, NAME_RE, Turns, verifyHash } from './auth.mjs';
+import { RESERVED, Attempts, bucketOf, clientIp, formBucketOf, hashPassword, NAME_RE, Turns, verifyHash } from './auth.mjs';
 import { GuestRuns } from './keepRun.mjs';
 import { words } from './words.mjs';
 import { guard } from './guard.mjs';
@@ -53,13 +53,15 @@ const EMAIL_MAX = 254;
 const CONFIRM_MS = 7 * 24 * 3600_000; // a link to confirm the address works this long
 const RESET_MS = 3600_000; // a link for a new password works this long
 const FORGOT_ADDRESS = 5; // asks for a link per address in WINDOW_MS
-const FORGOT_ACCOUNT = 3; // links per account in a day asked from one IP address (a new address's confirmation counts too)
-const FORGOT_ACCOUNT_ALL = 20; // and from every address together: what a stranger asks never uses up the owner's own
-const FORGOT_GAP = 2 * 60_000; // at most one link per account and IP address in this time
+const FORGOT_ACCOUNT = 3; // links per account in a day asked from one network (a /56; a new address's confirmation counts too)
+const FORGOT_ACCOUNT_ALL = 8; // and from everyone together: a stranger cannot use up the owner's own from one network,
+// and each link a stranger asks for reaches the owner and works, so none of them locks the owner out
+const FORGOT_GAP = 2 * 60_000; // at most one link per account and network in this time
+const FORGOT_GAP_ALL = 60_000; // and per account from everyone, so switching networks gets no faster
 const MAILS_HOUR = 300; // account mails in an hour, everyone together; links for a new password may use them all,
 const OTHER_MAILS_HOUR = 240; // every other kind only this many, so a flood of sign-ups never blocks a reset link
 const MAILS_PER_ADDRESS = 6; // mails to one address in a day (no inbox flooded through us); reset links count apart
-const RESETS_PER_ADDRESS = 20; // reset mails to one address in a day: sign-ups with someone's address never block them
+const RESETS_PER_ADDRESS = 8; // reset mails to one address in a day: sign-ups with someone's address never block them
 const EMAIL_CHANGES = 3; // address changes per account in a day
 const LINK_TRIES = 30; // links tried per address in WINDOW_MS (a link is 256 bits: no guessing, only noise)
 const LINK_RE = /^[A-Za-z0-9_-]{43}$/;
@@ -442,13 +444,15 @@ export class Accounts {
   }
 
   /**
-   * An account may get another link now, asked from `from` (an IP address's bucket; '' for the logged-in owner):
-   * FORGOT_GAP and FORGOT_ACCOUNT per account and asker, FORGOT_ACCOUNT_ALL per account. Counted when it may.
+   * An account may get another link now, asked from `from` (a network's bucket; '' for the logged-in owner):
+   * FORGOT_GAP and FORGOT_ACCOUNT per account and asker, FORGOT_GAP_ALL and FORGOT_ACCOUNT_ALL per account. Counted when it may.
    */
   mayLink(name, now = Date.now(), from = '') {
     const key = `${name} ${from}`;
-    if (now - (this.lastLink.get(key) ?? 0) < FORGOT_GAP || this.linksByAccount.count(key, now) >= FORGOT_ACCOUNT || this.linksByAccount.count(name, now) >= FORGOT_ACCOUNT_ALL) return false;
+    if (now - (this.lastLink.get(key) ?? 0) < FORGOT_GAP || now - (this.lastLink.get(name) ?? 0) < FORGOT_GAP_ALL) return false;
+    if (this.linksByAccount.count(key, now) >= FORGOT_ACCOUNT || this.linksByAccount.count(name, now) >= FORGOT_ACCOUNT_ALL) return false;
     this.lastLink.set(key, now);
+    this.lastLink.set(name, now);
     this.linksByAccount.add(key, now);
     this.linksByAccount.add(name, now);
     return true;
@@ -484,7 +488,7 @@ export class Accounts {
       : (NAME_RE.test(who) ? [await this.store.getAccount(who)].filter(Boolean) : []);
     const now = Date.now();
     if (!this.mailer?.ready) return;
-    const from = bucketOf(clientIp(req));
+    const from = formBucketOf(clientIp(req)); // a /56 for IPv6: a whole home's or provider's block counts as one asker
     const ok = rows.filter((r) => !r.disabled && this.mayLink(r.username, now, from));
     if (!ok.length) return;
     const links = [];
