@@ -152,6 +152,12 @@ const LEAN = 0.11; // rad the body leans at most into a turn, a start or a stop
 const TWIST = 1.05; // rad the upper body turns before the legs step round (standing)
 /** Looking round (Pose.look): the most the head, neck and chest turn together (rad), past where the head comes back to the front, and how fast (1/s). */
 const LOOK = { max: 1.3, behind: 2.1, ease: 6 };
+/**
+ * A hard landing (Yoshi: "polished AAA game"): from faster than `from` m/s down (about 2 m; the fall speed is eased), the hips go down up to
+ * `most` m in `down` s, the body over the knees and a hand to the ground, and up again over the rest of `time` s.
+ * Lighter landings keep their quick dip.
+ */
+const HARD_LAND = { from: 6, most: 0.45, down: 0.12, time: 0.8, bend: 0.75 };
 /** A foot on a step or a slope (Pose.ground): at most this far over or under the figure's floor (m; past it, a ledge: the foot stays as it is), and how fast it follows (1/s). */
 const FOOTING = { most: 0.4, ease: 18 };
 const MAX_TWIST = 1.4;
@@ -608,6 +614,9 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
   let fall = 0; // the fastest fall of this time in the air (m/s, negative)
   let landT = -1; // s since landing hard
   let landDepth = 0;
+  /** A hard landing (HARD_LAND): deeper and longer, a hand to the ground */
+  let hardLand = false;
+  let landLen = 0.36;
   let jumpWas = 0; // the horse's jump height a frame ago: going up or coming down
   // Leaning into a turn (rad, to the left) and into a start or a stop (rad, ahead)
   let bank = 0;
@@ -743,12 +752,26 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
         // Down from a jump or a fall: the knees take it, deeper the harder it was.
         if (wasInAir && fall < -2.5) {
           landT = 0;
-          landDepth = Math.min(0.2, -fall * 0.03);
+          hardLand = fall < -HARD_LAND.from;
+          landLen = hardLand ? HARD_LAND.time : 0.36;
+          landDepth = hardLand ? Math.min(HARD_LAND.most, 0.25 + (-fall - HARD_LAND.from) * 0.03) : Math.min(0.2, -fall * 0.03);
         }
         fall = 0;
       }
-      if (landT >= 0) landT = landT + dt > 0.36 ? -1 : landT + dt;
-      const dip = landT >= 0 ? landDepth * Math.sin((Math.PI * landT) / 0.36) : 0;
+      if (landT >= 0) landT = landT + dt > landLen ? -1 : landT + dt;
+      // Hard: down at once (HARD_LAND.down), up again slowly; else a quick dip and back.
+      const dip = landT < 0 ? 0 : hardLand ? landDepth * (landT < HARD_LAND.down ? smooth(0, HARD_LAND.down, landT) : 1 - smooth(HARD_LAND.down, landLen, landT)) : landDepth * Math.sin((Math.PI * landT) / 0.36);
+      const plantW = hardLand && landT >= 0 && alive && !riding ? dip / landDepth : 0;
+      /** Landing hard: the left hand to the ground ahead and to the side, as the knees take it (after any gun's hold). */
+      const plant = () => {
+        if (plantW <= 0.01 || !arms.l.upper || !arms.l.lower || !arms.l.wrist) return;
+        worldPos(arms.l.wrist, _c);
+        target.copy(worldPos(hips!, v)).addScaledVector(fwd, 0.38).addScaledVector(right, -0.34);
+        target.y = root.matrixWorld.elements[13] + 0.06;
+        target.copy(_c.lerp(target, plantW));
+        pole.copy(worldPos(arms.l.upper, v)).addScaledVector(right, -0.4).addScaledVector(fwd, -0.2);
+        reach(arms.l.upper, arms.l.lower, arms.l.wrist, target, pole);
+      };
 
       // Dying: the fall plays from its start and takes over in a sixth of a second.
       if (!alive && !wasDead) death.reset().play();
@@ -1004,6 +1027,12 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
           rotateWorld(neck, side, -0.1 * aimW);
         }
       }
+      if (plantW > 0.01) {
+        // Landing hard: the body over the knees, down to the hand; the head up, the eyes ahead.
+        side.set(0, 0, -1).applyQuaternion(rootQ).setY(0).normalize().cross(UP).normalize();
+        rotateWorld(spine[0], side, -HARD_LAND.bend * plantW);
+        rotateWorld(neck, side, HARD_LAND.bend * 0.5 * plantW);
+      }
       spine[0].updateMatrixWorld(true); // the upper body (arms and head with it) as turned
 
       figure.castShadow = !sitting; // in a car, the car casts the shadow
@@ -1056,7 +1085,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
           reach(arm.upper, arm.lower, arm.wrist, target, pole);
         }
       }
-      if (!shownGun) return;
+      if (!shownGun) return plant();
       // Far off the gun itself isn't drawn (a few pixels), its muzzle flash still is; its shadow only close by.
       for (const m of shownGun.userData.meshes as THREE.Mesh[]) {
         m.visible = p.far < 50;
@@ -1116,6 +1145,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       pole.copy(left).addScaledVector(UP, -0.5).addScaledVector(side, -0.3).addScaledVector(back, 0.1);
       reach(arms.l.upper, arms.l.lower, arms.l.wrist, target, pole);
       alignHand(arms.l.wrist, gripFrame, anchors.left.turn);
+      plant();
     },
   };
   return body;
