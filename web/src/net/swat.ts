@@ -170,6 +170,13 @@ const MAX_TWIST = 1.4;
  * the clips lift it, as a planted foot does when setting off, and steps only once it is `stretch` times that far off
  * (turning round). On the ground: the ankle under `ground` m over its standing height.
  */
+/**
+ * Standing still, not aiming: the weight goes slowly from one leg to the other (the hips `sway` m to the side over a
+ * `period` of s, a little lower over the leg that takes it; the held feet stay, LOCK), and a figure that looks nowhere in
+ * particular (no Pose.look: others' figures, the villagers) glances aside now and then: every `every` s (from .. to), up
+ * to `most` rad, held `hold` s (from .. to).
+ */
+const IDLE = { sway: 0.02, period: 7, ease: 1.5, every: [4, 9], most: 0.6, hold: [0.8, 1.8] } as const;
 const LOCK = { reach: 0.16, turn: 0.5, time: 0.22, lift: 0.07, ground: 0.035, release: 0.1, still: 0.3, stretch: 2.5 };
 /**
  * The palette's columns: what each part of the model is painted with (tools/player_gear.py has the same numbers). The
@@ -640,6 +647,11 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
   let bank = 0;
   let surge = 0;
   let lockW = 0; // LOCK: how much the feet may hold their places (on foot, on the ground)
+  let idleW = 0; // IDLE: how still they stand
+  const idleSeed = Math.random() * 10; // not all in step
+  let glanceIn = IDLE.every[0] + Math.random() * (IDLE.every[1] - IDLE.every[0]);
+  let glanceLeft = 0;
+  let glanceYaw = 0;
   let yawWas = NaN;
   let speedWas = 0;
   let distant = false;
@@ -925,6 +937,8 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       const lockable = ikLegs && alive && !riding && !flying && airW < 0.2 && flyW < 0.2 && deathW < 0.01 && !distant;
       lockW += ((lockable ? 1 : 0) - lockW) * k(lockable ? 12 : 25);
       if (lockW < 0.01) for (const l of legs) Object.assign(l, { held: false, w: 0, step: -1, lift: 0 });
+      const idle = lockable && go < 0.05 && crouchW < 0.3 && aimW < 0.1 && !p.handsUp && !p.gesture && !p.grab;
+      idleW += ((idle ? 1 : 0) - idleW) * k(idle ? IDLE.ease : 6);
       // Each foot on the ground under it (a kerb, a stair, a slope): its target up or down by the difference from the
       // floor the figure stands on, the hips down as far as the lower foot needs. On the ground only, walking or standing.
       let footing = false;
@@ -944,9 +958,12 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
         const drop = (CROUCH_DROP * crouchW + dip + (footing ? Math.max(0, -Math.min(legs[0].off, legs[1].off)) : 0)) * live;
         const ride = riding ? 1 : 0;
         const bob = flyW * Math.sin(clock * 1.7) * 0.04;
-        if (drop > 1e-3 || bob !== 0) {
+        // IDLE: the weight from one leg to the other, the hips a little lower over the one that takes it.
+        const sway = idleW > 0.01 && lockW > 0.5 ? Math.sin((Math.PI * 2 * clock) / IDLE.period + idleSeed) * IDLE.sway * idleW : 0;
+        if (drop > 1e-3 || bob !== 0 || sway !== 0) {
           worldPos(hips, v);
-          v.y -= drop - bob;
+          v.y -= drop - bob + Math.abs(sway) * 0.3;
+          v.addScaledVector(right, sway);
           hips.position.copy(hips.parent!.worldToLocal(v));
           hips.updateMatrixWorld(true);
         }
@@ -1084,7 +1101,18 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       // Looking round while walking its own way (as in the open-world games): the head, the neck and the chest share
       // the turn up to LOOK.max; further round, behind it, the head comes back to the front instead of twisting off.
       const lk = p.look && alive && !riding ? p.look : null;
-      const wantYaw = lk && Math.abs(lk.yaw) < LOOK.behind ? Math.max(-LOOK.max, Math.min(LOOK.max, lk.yaw)) : 0;
+      // IDLE: looking nowhere in particular, a glance aside now and then.
+      if (!lk && idleW > 0.5) {
+        glanceLeft -= dt;
+        glanceIn -= dt;
+        if (glanceIn <= 0) {
+          glanceYaw = (Math.random() * 2 - 1) * IDLE.most;
+          glanceLeft = IDLE.hold[0] + Math.random() * (IDLE.hold[1] - IDLE.hold[0]);
+          glanceIn = glanceLeft + IDLE.every[0] + Math.random() * (IDLE.every[1] - IDLE.every[0]);
+        }
+      } else glanceLeft = 0;
+      const glance = glanceLeft > 0 ? glanceYaw * idleW : 0;
+      const wantYaw = lk && Math.abs(lk.yaw) < LOOK.behind ? Math.max(-LOOK.max, Math.min(LOOK.max, lk.yaw)) : glance;
       lookYaw += (wantYaw - lookYaw) * k(LOOK.ease);
       lookPitch += ((lk ? Math.max(-0.6, Math.min(0.5, lk.pitch)) : 0) - lookPitch) * k(LOOK.ease);
       if (Math.abs(lookYaw) > 1e-3) {
