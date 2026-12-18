@@ -52,7 +52,11 @@ export function playerFields(s, alive, safe, warp) {
   const f = (s.armed ? FLAG.armed : 0) | (s.flying ? FLAG.flying : 0) | (s.c ? FLAG.crouch : 0) | (s.d ? FLAG.car : 0)
     | (alive ? FLAG.alive : 0) | (safe ? FLAG.safe : 0) | ((warp & 3) * WARP) | (s.chute ? FLAG.chute : 0) | (s.chute && s.open ? FLAG.open : 0)
     | (s.bk ? FLAG.bike : 0) | (s.a ? FLAG.aim : 0) | (((s.gs ?? 0) & 3) * GESTURE_BIT);
-  return [r2(s.x), r2(s.y), r2(s.z), angle(s.yaw), Math.round(s.pitch * 100) / 100, f, s.w ?? 'pistol'];
+  const out = [r2(s.x), r2(s.y), r2(s.z), angle(s.yaw), Math.round(s.pitch * 100) / 100, f, s.w ?? 'pistol'];
+  // `fy`: the way their figure faces when not where they look (filmed from behind, walking its own way: src/world/footCam.ts);
+  // last, and only then, so a page from before reads the rest.
+  if (typeof s.fy === 'number' && Number.isFinite(s.fy)) out.push(angle(s.fy));
+  return out;
 }
 
 /** A car without its id and age: [x, y, z, yaw, steer, driver, passenger]. */
@@ -111,6 +115,7 @@ export function readPlayer(e) {
     armed: !!(f & FLAG.armed), flying: !!(f & FLAG.flying), c: !!(f & FLAG.crouch), d: !!(f & FLAG.car), alive: !!(f & FLAG.alive), safe: !!(f & FLAG.safe),
     warp: Math.floor(f / WARP) & 3, w: typeof e[8] === 'string' ? e[8] : 'pistol', chute: !!(f & FLAG.chute), open: !!(f & FLAG.open), bike: !!(f & FLAG.bike), aim: !!(f & FLAG.aim),
     gs: Math.floor(f / GESTURE_BIT) & 3,
+    fy: typeof e[9] === 'number' && Number.isFinite(e[9]) ? e[9] : null,
   };
 }
 

@@ -476,7 +476,7 @@ interface Avatar {
   stood?: THREE.Vector3;
 }
 
-const ANGLES = [false, false, false, true, true] as const; // x, y, z, yaw, pitch
+const ANGLES = [false, false, false, true, true, true] as const; // x, y, z, yaw, pitch, the way the figure faces
 const JUMP = 60; // m between two states: a teleport (the admin's turbo covers 12 m in one)
 const APART = 0.6; // m: two figures closer than this are drawn nudged apart
 const MAX_PUSH = 0.35; // m the most a figure is drawn aside
@@ -510,7 +510,7 @@ export class Avatars {
   /** Every figure's hit boxes with the figure's root, made again only when a figure comes, goes or is made again (hitBoxes) */
   private boxes: { box: THREE.Object3D; root: THREE.Object3D; body: THREE.Object3D }[] | null = null;
   private teams: Record<string, string> = {};
-  private pose = [0, 0, 0, 0, 0];
+  private pose = [0, 0, 0, 0, 0, 0];
   private shadows = shadowPatches(16);
   private m = new THREE.Matrix4();
 
@@ -683,7 +683,7 @@ export class Avatars {
       // The server moved them (respawn, portal), or they come back in sight: jump there instead of sliding across the map.
       const warped = (!!a.latest && s.warp !== a.latest.warp) || !!a.away;
       a.away = false;
-      a.track.push(st - s.age, [s.x, s.y, s.z, s.yaw, s.pitch], s, warped);
+      a.track.push(st - s.age, [s.x, s.y, s.z, s.yaw, s.pitch, s.fy ?? s.yaw], s, warped);
       if (warped) a.killed = false; // back in the game
       if (a.hiddenWarp !== null && (s.warp !== a.hiddenWarp || now - a.hiddenAt > 1500)) a.hiddenWarp = null;
       a.latest = s;
@@ -763,7 +763,11 @@ export class Avatars {
     for (const [name, a] of this.avatars) {
       if (a.away || !a.track.at(netClock.time, p) || !a.track.shown) continue;
       const t = a.track.shown;
-      const [x, y, z, yaw, pitch] = p;
+      const [x, y, z, look, lookPitch, face] = p;
+      // Filmed from behind and walking their own way (`fy`), their figure faces that way, not where they look (as on their own screen).
+      const own = t.fy !== null && t.fy !== undefined;
+      const yaw = own ? face : look;
+      const pitch = own ? 0 : lookPitch;
       if (a.hiddenWarp === null) a.root.visible = true;
       // Velocity, and how much of it is forwards and sideways (for walk, strafe and run-back animations),
       // from where their states put them (a teleport or the first state isn't a run).

@@ -32,6 +32,8 @@ export interface PlayerSample {
   y: number;
   z: number;
   yaw: number;
+  /** The way the figure faces when it walks its own way, not where they look (filmed from behind); null: where they look */
+  fy?: number | null;
   pitch: number;
   armed: boolean;
   flying: boolean;

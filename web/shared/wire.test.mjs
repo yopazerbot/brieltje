@@ -56,3 +56,17 @@ test('a helicopter with huge numbers is held within reach, in a tick and in a me
   const h = { x: 512.54, y: 18.59, z: -750.51, yaw: -0.617, p: 0.9, r: -0.9, n: 1, g: 1, seats: ['a', 'b', null, 'c'] };
   assert.deepEqual(heliOf('church', h), { id: 'church', ...h });
 });
+
+test("a figure walking its own way (filmed from behind) sends that way last, and only then; pages from before read the rest", () => {
+  const s = { x: 1, y: 2, z: 3, yaw: 0.5, pitch: -0.2, armed: true, w: 'rifle' };
+  const plain = playerFields(s, true, false, 0);
+  assert.equal(plain.length, 7, 'no facing: as before');
+  assert.equal(readPlayer(['A', 0, ...plain]).fy, null);
+  const own = playerFields({ ...s, fy: 2 * Math.PI + 1.25 }, true, false, 0);
+  assert.equal(own.length, 8);
+  const back = readPlayer(['A', 0, ...own]);
+  assert.equal(back.fy, 1.25, 'wrapped');
+  assert.equal(back.yaw, 0.5, 'where they look stays as it is');
+  assert.equal(back.w, 'rifle');
+  assert.equal(readPlayer(['A', 0, ...own.slice(0, 7), 'junk']).fy, null, 'not a number: none');
+});

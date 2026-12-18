@@ -88,6 +88,12 @@ export class FootCam {
   private key = false;
   // Your figure: which way it faces, its speed from where it was, its height eased over steps.
   private face = 0;
+  /** The figure faces its own way now (not where you look): the others are told it (main.ts, the state's `fy`) */
+  private own = false;
+  /** The way your figure faces while it walks its own way (filmed from behind, not aiming): null when it faces where you look. */
+  get facing(): number | null {
+    return this.own ? this.face : null;
+  }
   private at = { x: NaN, y: 0, z: 0 };
   private v = { x: 0, y: 0, z: 0 };
   private body: Body | null = null;
@@ -253,12 +259,14 @@ export class FootCam {
     this.at.x = s.x;
     this.at.y = s.feet;
     this.at.z = s.z;
+    this.own = false;
     if (!this.third && !this.outside) {
       this.root.visible = false;
       this.face = s.yaw;
       return;
     }
     const withView = s.aiming || s.firing || s.flying;
+    this.own = !withView && s.alive;
     if (s.alive) this.face = jumped ? s.yaw : facing(this.face, s.yaw, this.v.x, this.v.z, withView, dt);
     const look = `${this.looks()}|${hasSwat()}`;
     if (!this.body || look !== this.look) this.build(look);

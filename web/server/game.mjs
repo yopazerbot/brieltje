@@ -1196,6 +1196,9 @@ export class Game {
         yaw: num(Number.isFinite(m.yaw) ? Math.atan2(Math.sin(m.yaw), Math.cos(m.yaw)) : m.yaw, -100, 100), pitch: num(m.pitch, -2, 2), armed: !!m.armed || kept, flying: !!m.flying && this.rules.flying && !inCar && !bike && !heli && !this.modes.zombies && !this.modes.flag, // nor in Steal the flag (over the stands)
         // `a`: the gun at their eye. Only how the figure looks to the others (it aims, a sniper's scope glints); nothing is decided by it.
         a: !!m.a && !!m.armed && !inCar && !bike && !heli,
+        // `fy`: the way the figure faces when it walks its own way (filmed from behind): only how it is drawn for the others;
+        // the aim checks keep to `yaw`, where they look.
+        fy: Number.isFinite(m.fy) && !inCar && !bike && !heli ? num(Math.atan2(Math.sin(m.fy), Math.cos(m.fy)), -4, 4) : null,
         w: player.weapons.has(m.w) ? m.w : 'pistol', c: !!m.c && !inCar && !bike && !heli, d: inCar || !!heli, s: driving ? num(m.s, -1, 1) : 0, bk: !!bike,
         // In a drop, and its canopy out: only while the server has them dropping (a page can't claim one, see drop).
         chute: !!m.pc && this.dropping(player, now),
