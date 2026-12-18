@@ -227,6 +227,13 @@ const WADE = { from: 0.7, full: 1.05, over: 0.1 };
  * other gun at the bottom and comes back up; the left hand lets go on the way down and takes the new one on the way up.
  */
 const SWAP = { time: 0.45, drop: 0.28, out: 0.1, tip: 0.9 };
+/**
+ * Falling from a height (Yoshi, 18 Dec 2026; filmed, a 4,5 m drop held the jump's tuck all the way down, the arms at
+ * the sides): dropping faster than `from` m/s, fully at `full`, the legs reach down for the ground a little apart, one
+ * knee up, pedalling slowly; free arms go out and up for balance, waving `wave` m at `rate` rad/s; the body leans back
+ *  `back` rad. A jump lands at 3,1 m/s (player.ts JUMP_HEIGHT), under `from`.
+ */
+const FALL = { from: -4, full: -6.5, wave: 0.07, rate: 7, back: 0.14 };
 /** SWIM's breaststroke, each key: [where in the stroke, m ahead, down, out to the side]. The hands from the shoulders. */
 const STROKE_ARM: readonly (readonly [number, number, number, number])[] = [
   [0, 0.56, 0.1, -0.1], // reaching ahead, the hands together
@@ -745,6 +752,11 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
   let quarter = 0; // WARP: the stride the legs play, in quarter turns to the right of where they look (0 ahead, 2 back)
   let crouchW = 0;
   let airW = 0;
+  let fallW = 0; // FALL: how much they fall from a height
+  let fallT = 0; // FALL: its pedalling and waving (rad)
+  const fallS = new THREE.Vector3(); // FALL: a shoulder
+  const fallH = new THREE.Vector3(); // FALL: the hand's way out
+  const fallP = new THREE.Vector3(); // FALL: its elbow's pole
   let lookYaw = 0;
   let lookPitch = 0;
   let flyW = 0;
@@ -927,6 +939,9 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       const wasInAir = airW > 0.5;
       crouchW += ((p.crouch && alive && !riding && !sit ? 1 : 0) - crouchW) * k(10); // on the slide they sit (SIT), not crouch
       airW += ((inAir ? 1 : 0) - airW) * k(inAir ? 14 : 20);
+      const falling = inAir ? smooth(-FALL.from, -FALL.full, -p.vy) : 0;
+      fallW += (falling - fallW) * k(falling > fallW ? 8 : 20);
+      fallT = fallW > 0.01 ? fallT + dt * FALL.rate : 0;
       flyW += ((flying ? 1 : 0) - flyW) * k(5);
       armedW += ((p.armed ? 1 : 0) - armedW) * k(8);
       aimW += ((p.aim && p.armed && alive ? 1 : 0) - aimW) * k(10);
@@ -1182,7 +1197,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
         }
         // Leaning: forward crouching, into the flight when flying.
         const cycling = riding && p.bike ? p.bike : null;
-        let lean = CROUCH_LEAN * crouchW * live - SIT.back * sitW + flyW * 0.35 * Math.max(0, Math.min(1, p.forward / 3)) + (cycling ? 0.3 : 0) + dip * 1.5; // on a bike, over the bars; landing, over the knees
+        let lean = CROUCH_LEAN * crouchW * live - SIT.back * sitW - FALL.back * fallW + flyW * 0.35 * Math.max(0, Math.min(1, p.forward / 3)) + (cycling ? 0.3 : 0) + dip * 1.5; // on a bike, over the bars; landing, over the knees
         const seatLean = saddle ? seatOnHorse(saddle, rideW) : 0; // on a horse, as its gait asks
         lean += seatLean;
         rotateWorld(spine[0], seatRight, -lean);
@@ -1193,7 +1208,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
         }
         // Feet: where the clip put them; in the air drawn up (less as they drop fast), flying
         // hanging back, on a horse in the stirrups.
-        const tuck = airW * (1 - 0.6 * smooth(-1, -5, p.vy));
+        const tuck = airW * (1 - 0.6 * smooth(-1, -5, p.vy)) * (1 - fallW); // FALL: reaching down instead
         // A running jump leads with one knee; one from standing brings both up together, the feet under the hips (it
         // took the stance's feet, one ahead of the other, and the running jump's lead: Yoshi, 18 Dec 2026).
         const hop = smooth(0.8, 2.2, p.speed);
@@ -1268,6 +1283,11 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
             }
             l.target.addScaledVector(UP, tuck * (0.34 + hop * (lead ? 0.06 : -0.06)) + flyW * 0.09).addScaledVector(fwd, airW * (hop * (lead ? 0.16 : -0.08) + (1 - hop) * 0.05) - trail);
             if (!lead) l.target.addScaledVector(UP, 0.06 * kneel).addScaledVector(fwd, -0.05 * kneel);
+            if (fallW > 0.01) {
+              // FALL: a little apart, one knee up, pedalling slowly.
+              const c = fallT * 0.6 + (lead ? 0 : Math.PI);
+              l.target.addScaledVector(right, l.sign * 0.07 * fallW).addScaledVector(UP, (0.08 + 0.07 * Math.sin(c)) * fallW).addScaledVector(fwd, (0.04 + 0.07 * Math.cos(c)) * fallW);
+            }
             l.target.y += l.off * live; // on its own step
             if (held && l.w > 0) {
               // LOCK: held where it stood (its height from the clips), or stepping
@@ -1467,6 +1487,20 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
           reach(arm.upper, arm.lower, arm.wrist, target, pole);
         }
       }
+      // FALL: an arm out and up for balance, waving (`w` of the way from where it is).
+      const flail = (i: number, w: number) => {
+        if (w < 0.01) return;
+        const arm = armList[i];
+        const s = arm === arms.l ? -1 : 1;
+        worldPos(arm.upper, fallS);
+        const wave = Math.sin(fallT + (s > 0 ? 0 : 2.1));
+        fallH.copy(right).multiplyScalar(s * 0.82).addScaledVector(UP, 0.32 + wave * FALL.wave * 2).addScaledVector(fwd, 0.22).normalize();
+        fallH.multiplyScalar(armLengths[i] * 0.9).add(fallS).addScaledVector(fwd, wave * FALL.wave).lerp(worldPos(arm.wrist, fallP), 1 - w);
+        fallP.copy(fallS).addScaledVector(UP, -0.4).addScaledVector(fwd, -0.3);
+        reach(arm.upper, arm.lower, arm.wrist, fallH, fallP);
+      };
+      const armAt = (arm: (typeof armList)[number]) => armList.indexOf(arm);
+      if (!shownGun) for (let i = 0; i < armList.length; i++) flail(i, fallW);
       if (upW > 0.01 && !shownGun) {
         // Hands up (taken in): both arms up over the head, a little apart and forward, the elbows out to the sides.
         for (let i = 0; i < armList.length; i++) {
@@ -1578,7 +1612,9 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       // The butt stays in front of the shoulder: the left hand comes back along the gun as far as its arm asks.
       if (long && anchors.left.cup) gripOffsets[1].addScaledVector(back, slideBack(v2.copy(gunAt).add(gripOffsets[1]), shoulders[1], back, armLengths[1] * 0.97, SLIDE));
       else fitGrip(gunAt, gripOffsets, shoulders, armLengths);
-      // ONE_HAND: the grip where the clip has the right hand (its swing with the stride), the gun hanging from it.
+      // ONE_HAND: the grip where the clip has the right hand (its swing with the stride), the gun hanging from it. Falling
+      // (FALL), that hand out to the side with it.
+      flail(armAt(arms.r), fallW * one);
       if (one > 0.001) gunAt.lerp(worldPos(arms.r.wrist, v2).sub(gripOffsets[0]), one);
       shownGun.quaternion.copy(gripFrame).premultiply(rootQ.clone().invert());
       shownGun.position.copy(root.worldToLocal(gunAt.clone()));
@@ -1597,7 +1633,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       alignHand(arms.r.wrist, gripFrame, anchors.right.turn);
       // On a horse the pistol is held in the right hand alone: the left keeps the reins.
       if (saddle && !long && rideW > 0.5) return toReins(arms.l, -1, rideW);
-      if (free > 0.999) return plant(); // ONE_HAND, SWAP: the left arm as the clip swings it
+      if (free > 0.999) return flail(armAt(arms.l), fallW), plant(); // ONE_HAND, SWAP: the left arm as the clip swings it (FALL: waving)
       if (free > 0.001) for (let i = 0; i < 3; i++) freeArm[i].copy(leftArm[i].quaternion);
       target.copy(gunAt).add(gripOffsets[1]);
       const left = worldPos(arms.l.upper, new THREE.Vector3());
@@ -1607,6 +1643,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       if (free > 0.001) {
         for (let i = 0; i < 3; i++) leftArm[i].quaternion.slerp(freeArm[i], free);
         arms.l.upper.updateMatrixWorld(true);
+        flail(armAt(arms.l), fallW * free);
       }
       plant();
     },
