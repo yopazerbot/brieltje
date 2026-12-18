@@ -259,6 +259,11 @@ test('reports: 10 an hour per sender, 200 a day in all', async () => {
   assert.equal(reports.length, 200);
 });
 
+test('reports: a body of JSON null, a number or a list is an empty report, not a crash', async () => {
+  const { call } = reportSetup();
+  for (const raw of ['null', '7', '[]']) assert.equal((await call('POST', '/api/feedback/report', undefined, { ip: '198.51.100.9', raw: Buffer.from(raw) })).status, 400, raw);
+});
+
 test('reports: refused bodies count too, so nobody streams megabytes for free', async () => {
   const { reports, call } = reportSetup();
   const got = [];

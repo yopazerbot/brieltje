@@ -259,6 +259,7 @@ export class Feedback {
     let b;
     try {
       b = await this.readJson(req, REPORT_BODY);
+      if (!b || typeof b !== 'object' || Array.isArray(b)) b = {}; // JSON null, a number or a list: an empty report
     } finally {
       const left = (this.reading.get(key) ?? 1) - 1;
       if (left > 0) this.reading.set(key, left);

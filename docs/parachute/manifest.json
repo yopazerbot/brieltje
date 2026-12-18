@@ -923,7 +923,7 @@
   "Thigh_X / Shin_X / Foot_X": "heads at the figure's hip, knee and ankle; the legs reach the ankle by two-bone IK with the knee as pole; Foot.X follows Foot_X's change",
   "Grip_X": "the palm's centre: the wrist goes 5 cm short of it towards the shoulder (two-bone IK, Elbow_X as pole)",
   "figure_scale": 0.98922,
-  "figure": "web/public/models/swat.glb (Quaternius, CC0), not included in this file"
+  "figure": "tools/assets/swat.glb (Quaternius, CC0), not included in this file"
  },
  "dimensions": {
   "span_flat_m": 6.0,
