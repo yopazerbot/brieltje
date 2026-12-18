@@ -140,7 +140,7 @@ export const CLIPS = { armedIdle: 'Idle_Gun_Pointing', armedRun: 'Run_Shoot' };
  * phase of the stride, so the feet stay planted in any blend.
  */
 const GAIT = {
-  Walk: 1.4, Walk_Slow: 0.7, Walk_Back: 1.2, Walk_Left: 1.2, Walk_Right: 1.2,
+  Walk: 1.4, Walk_Slow: 0.7, Walk_Back: 1.2, Walk_Left: 1.2, Walk_Right: 1.2, Jog: 2.45,
   Run: 3.5, Run_Shoot: 3.5, Run_Back: 2.6, Run_Left: 3, Run_Right: 3,
 } as const;
 /** A long gun's butt ahead of the shoulder's joint (m: on the vest, not in it), and how far the left hand may slide back along the gun. */
@@ -554,7 +554,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
   const action = (n: string) => {
     let a = actions.get(n);
     if (!a) {
-      a = mixer.clipAction(t.clips.get(n) ?? t.clips.get('Idle')!);
+      a = mixer.clipAction(t.clips.get(n) ?? (n === 'Jog' ? t.clips.get('Run') : undefined) ?? t.clips.get('Idle')!); // a model from before the jog: its run
       if (n === 'Death') {
         a.setLoop(THREE.LoopOnce, 1);
         a.clampWhenFinished = true;
@@ -797,18 +797,22 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
         dirW = dirW.map((w, i) => w + (want[i] - w) * k(9));
       }
       const run = smooth(1.7, 2.8, p.speed);
+      // Ahead the jog sits between (the move keys' own pace, 2.45 m/s): walk to jog, jog to the run (the sprint).
+      const jogIn = smooth(1.45, 1.9, p.speed); // a gun in your hands slows the jog to about 1.95 (player.ts carry): still a jog
+      const jogOut = smooth(2.75, 3.3, p.speed);
       const slow = 1 - smooth(0.75, 1.2, p.speed); // short steps: crouching, creeping
       const [fw, bw, rw, lw] = dirW;
       const stepW = stepping ? Math.min(0.55, Math.abs(turned) / dt / 6) : 0; // turning on the spot: a few small steps
       const go = Math.max(moving, stepW) * (1 - deathW);
       const wantLoco: Record<Loco, number> = {
-        Walk: fw * (1 - run) * (1 - slow),
+        Walk: fw * (1 - jogIn) * (1 - slow),
+        Jog: fw * jogIn * (1 - jogOut),
         Walk_Slow: fw * slow,
         Walk_Back: bw * (1 - run),
         Walk_Left: lw * (1 - run),
         Walk_Right: rw * (1 - run),
-        Run: fw * run * (1 - armedW),
-        Run_Shoot: fw * run * armedW,
+        Run: fw * jogOut * (1 - armedW),
+        Run_Shoot: fw * jogOut * armedW,
         Run_Back: bw * run,
         Run_Left: lw * run,
         Run_Right: rw * run,

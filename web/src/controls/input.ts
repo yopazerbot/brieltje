@@ -26,6 +26,8 @@ export interface FrameInput {
   mouseX: number;
   mouseY: number;
   sprint: boolean;
+  /** Alt held: walk instead of the jog the move keys give (on a controller or the touch stick: tilted a little) */
+  walk: boolean;
   /** Jump was pressed this frame (Space, or Cross on the controller) */
   jumpPressed: boolean;
   /** Jump button is held down (hold to fly up) */
@@ -94,7 +96,7 @@ export interface FrameInput {
 }
 
 export const NO_INPUT: FrameInput = {
-  moveX: 0, moveY: 0, lookX: 0, lookY: 0, mouseX: 0, mouseY: 0, sprint: false,
+  moveX: 0, moveY: 0, lookX: 0, lookY: 0, mouseX: 0, mouseY: 0, sprint: false, walk: false,
   jumpPressed: false, jumpHeld: false, downHeld: false, clickPressed: false, usePressed: false, useHeld: false, aimHeld: false, steadyHeld: false, reloadPressed: false, reloadHeld: false,
   menuPressed: false, fpsPressed: false, confirmPressed: false, squarePressed: false, scopePressed: false, viewPressed: false, speedStep: 0, tabStep: 0, navX: 0, navY: 0, scoreHeld: false, mapPressed: false, fireHeld: false, weaponSlot: 0, weaponCycle: 0, throwPressed: false, throwHeld: false, whistlePressed: false, deletePressed: false, anyPadButton: false,
   throttle: 0, brake: 0, steer: 0,
@@ -249,6 +251,7 @@ export class Input {
     out.moveY += (k('KeyW') || k('ArrowUp') ? 1 : 0) - (k('KeyS') || k('ArrowDown') ? 1 : 0);
     out.moveX += (k('KeyD') || k('ArrowRight') ? 1 : 0) - (k('KeyA') || k('ArrowLeft') ? 1 : 0);
     out.sprint = k('ShiftLeft') || k('ShiftRight');
+    out.walk = k('AltLeft') || k('AltRight');
     out.steadyHeld = out.sprint;
     out.jumpHeld = k('Space');
     out.downHeld = k('KeyC') || k('ControlLeft') || k('ControlRight');

@@ -341,6 +341,7 @@ GAITS = dict(
     Walk_Slow=dict(speed=0.7, period=1.35, duty=0.68, land=12, push=-30, lift=0.09, low=0.035, bob=0.010, sway=0.024, yaw=4, drop=2.0, lean=3, chest=3, arms=(9, 12, 14, 6), ahead=0.52, width=0.95),
     Walk_Back=dict(speed=1.2, period=1.05, duty=0.64, land=-24, push=12, lift=0.10, low=0.035, bob=0.012, sway=0.022, yaw=4, drop=2.0, lean=5, chest=3, arms=(10, 13, 18, 8), ahead=0.52, width=0.95, way=180),
     Walk_Left=dict(speed=1.2, period=1.0, duty=0.63, land=8, push=-26, lift=0.09, low=0.040, bob=0.012, sway=0.012, yaw=4, drop=1.5, lean=4, chest=2, arms=(8, 14, 20, 6), ahead=0.5, width=0.80, way=90, hips=48),
+    Jog=dict(speed=2.45, period=0.76, duty=0.42, land=10, push=-52, lift=0.20, low=0.050, bob=0.026, sway=0.014, yaw=8, drop=3.5, lean=6, chest=9, arms=(26, 10, 72, 10), ahead=0.45, width=0.55),
     Run=dict(speed=3.5, period=0.70, duty=0.36, land=8, push=-58, lift=0.30, low=0.055, bob=0.032, sway=0.012, yaw=10, drop=4.5, lean=9, chest=12, arms=(34, 9, 88, 12), ahead=0.42, width=0.45),
     Run_Shoot=dict(speed=3.5, period=0.68, duty=0.38, land=8, push=-54, lift=0.25, low=0.075, bob=0.024, sway=0.014, yaw=7, drop=3.5, lean=13, chest=5, arms=(12, 12, 70, 6), ahead=0.42, width=0.55),
     Run_Back=dict(speed=2.6, period=0.70, duty=0.44, land=-30, push=4, lift=0.14, low=0.075, bob=0.020, sway=0.016, yaw=5, drop=2.5, lean=7, chest=4, arms=(12, 12, 50, 8), ahead=0.5, width=0.80, way=180),

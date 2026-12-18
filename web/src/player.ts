@@ -12,6 +12,11 @@ export const HEIGHT = 1.8;        // m, body height for head clearance
 const RADIUS = 0.25;       // m, body radius
 export const STEP_UP = 0.5;       // m, highest edge you walk onto without jumping (two stair risers)
 const SPRINT_FACTOR = 2.5; // sprint speed = walking speed x this
+/**
+ * The move keys' own pace on land = walking speed x this, a jog (2.45 m/s together); Alt walks (Yoshi: "This really needs to
+ * feel like a polished AAA game"; the open-world games jog by default and walk on a key). The sprint is as it was.
+ */
+const JOG_FACTOR = 1.75;
 const GRAVITY = 9.81;      // m/s2
 const JUMP_HEIGHT = 0.5;   // m
 const RISE = 4;            // m/s: lifted out of a roof that came in round you
@@ -232,7 +237,8 @@ export class Player {
     const wade = !w ? 1 : w.swimming ? SWIM : 1 / (1 + 1.1 * w.depth);
     // Just after a hard landing: slowed for a moment while you find your feet.
     const shaken = this.stumble > 0 && this.stumbleT < STUMBLE ? 1 - 0.6 * this.stumble * (1 - this.stumbleT / STUMBLE) : 1;
-    const speed = (this.crouching ? this.walkSpeed * 0.45 : this.walkSpeed * (input.sprint ? sprint : 1)) * wade * this.turbo * shaken * this.carry;
+    const jog = !w ? 1 + (JOG_FACTOR - 1) * share : 1; // in the water as before: wading and swimming keep their pace
+    const speed = (this.crouching ? this.walkSpeed * 0.45 : this.walkSpeed * (input.sprint ? sprint : input.walk ? 1 : jog)) * wade * this.turbo * shaken * this.carry;
     if (this.chute !== null) {
       // The skydive (shared/parachute.mjs): in the free fall the move keys track and slide and the dive key
       // dives; jump opens the canopy. Under it left and right turn (picked up and let go of gently), forward

@@ -38,6 +38,8 @@ const TABLE = {
   look: { kbm: say('key.mouse'), pad: say('key.rightStick'), touch: say('tctl.look') },
   /** Sprint on foot, gallop on a horse. */
   sprint: { kbm: named('Shift'), pad: pad('l3'), touch: say('touch.run') },
+  /** Walk instead of jog: Alt held; on a stick, tilted a little. */
+  walk: { kbm: named('Alt'), pad: say('key.tiltLittle'), touch: say('touch.walkLittle') },
   /** Jump, fly up (held), the handbrake in a car. */
   jump: { kbm: say('key.space'), pad: pad('south'), touch: say('touch.jump') },
   /** Crouch (held) in Action mode, fly down. */
@@ -142,6 +144,7 @@ function padOrKeyGroups(control: 'kbm' | 'pad', action: boolean): Group[] {
     [t('ctl.move'), k('move')],
     [t('ctl.look'), k('look')],
     [t('ctl.sprint'), kbm ? hold('sprint') : t('key.l3', { key: k('sprint') })], // L3 switches sprint on until the stick is let go
+    [t('ctl.walk'), kbm ? hold('walk') : k('walk')],
     [t('ctl.jump'), k('jump')],
   ];
   if (action) moving.push([t('ctl.crouch'), hold('down')]);
