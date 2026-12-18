@@ -279,6 +279,13 @@ const MAX_TWIST = 1.4;
  */
 const WARP = { hold: 0.17, from: 0.5, turning: 3 };
 /**
+ * Setting off from standing (Yoshi, 19 Dec 2026: high end; games play a start or begin the cycle there): the stride
+ * begins where one foot swings past the other (the phase, measured on the walk: the right foot at `right`, the left at
+ * `left`), both feet under the body as they stand. The one not carrying the weight (IDLE's sway) goes first. It began
+ * where the last stop left it: a foot could be planted far ahead, which LOCK held until it slid there.
+ */
+const START = { right: 0.3, left: 0.8 };
+/**
  * Standing still, not aiming: the weight goes slowly from one leg to the other (the hips `sway` m to the side over a
  * `period` of s, a little lower over the leg that takes it; the held feet stay, LOCK), and a figure that looks nowhere in
  * particular (no Pose.look: others' figures, the villagers) glances aside now and then: every `every` s (from .. to), up
@@ -765,6 +772,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
   let shownGun: THREE.Group | null = null;
   // The legs and how they move
   let phase = 0;
+  let goLast = 0; // START: the stride's weight the frame before
   let legYaw = NaN;
   let stepping = false;
   let armedW = 1;
@@ -1124,6 +1132,13 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       }
       stride = total > 0 ? stride / total : 1.8;
       // The phase goes on with the ground covered (not in the air), so the planted foot stays put.
+      if (goLast === 0 && go > 0 && moving >= stepW) {
+        // START: from standing, one foot swings past the other.
+        const sway = Math.sin((Math.PI * 2 * clock) / IDLE.period + idleSeed) * idleW; // over to the right foot (+) or the left
+        const near = (a: number) => Math.min(Math.abs(phase - a), 1 - Math.abs(phase - a));
+        phase = Math.abs(sway) > 0.3 ? (sway > 0 ? START.left : START.right) : near(START.left) < near(START.right) ? START.left : START.right;
+      }
+      goLast = go;
       const before = phase;
       const ground = moving >= stepW ? p.speed * dt * (1 - airW) : Math.abs(turned) * 0.3;
       phase = (((phase + ground / stride) % 1) + 1) % 1;
