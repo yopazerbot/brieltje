@@ -157,6 +157,13 @@ const CROUCH_LEAN = 0.45; // rad the upper body leans forward crouching
  */
 const CARRY = { quiet: 1.2, pistol: 0.7, long: 0.5, in: 0.12, down: 5, up: 22 };
 /**
+ * The pistol carried low in the right hand alone, as GTA has it: the hand where the walk, run or idle clip swings it, the
+ * barrel `down` rad below level, and the left arm free to swing with the stride (both hands held it in front of the
+ * belly, the arms still while the legs ran: Yoshi, 18 Dec 2026, "I really need this to be high end"). Standing, the
+ * relaxed idle instead of the pointing one, so the free arm hangs. Long guns stay in both hands.
+ */
+const ONE_HAND = { down: 1.2 };
+/**
  * Leaning, as the third-person games do it (an additive on the clips, the feet left where they are): into a bend the
  * whole body by `share` of what a runner's balance asks (atan(speed x turn / g)), up to `bend` rad, turned about the
  * ground between the feet as a runner leans, so a planted foot stays put (turned about the hips the feet swung out up
@@ -513,6 +520,8 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
     l: { upper: bone('UpperArmL'), lower: bone('LowerArmL'), wrist: bone('WristL') },
   };
   const armList = [arms.r, arms.l];
+  const leftArm = [arms.l.upper, arms.l.lower, arms.l.wrist];
+  const freeArm = leftArm.map(() => new THREE.Quaternion()); // ONE_HAND: the left arm as the clip had it
   root.updateWorldMatrix(true, true);
   const armLengths = armList.map((arm) => {
     const elbow = worldPos(arm.lower, new THREE.Vector3());
@@ -538,7 +547,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
   // The bones posed here after the clips, and their pose straight from the clips. The mixer only
   // writes a bone whose value changed (and never one no clip moves, like the abdomen), so each
   // frame they are put back to the clips' pose first: what is done here never adds up.
-  const fingers = [...t.grip.fingers].map(([name, q]) => ({ bone: bone(name), q, cup: name.endsWith('L') ? t.grip.cupped.get(name)! : q })).filter((f) => !!f.bone);
+  const fingers = [...t.grip.fingers].map(([name, q]) => ({ bone: bone(name), q, cup: name.endsWith('L') ? t.grip.cupped.get(name)! : q, left: name.endsWith('L') })).filter((f) => !!f.bone);
   const touched = [hips, ...spine, neck, head, ...legs.flatMap((l) => [l.upper, l.lower, l.foot, l.toe]), arms.r.upper, arms.r.lower, arms.r.wrist, arms.l.upper, arms.l.lower, arms.l.wrist, ...fingers.map((f) => f.bone)].filter(Boolean);
   const clipPose = touched.map((b) => ({ b, q: b.quaternion.clone(), p: b.position.clone() }));
 
@@ -964,8 +973,9 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
         weigh(l.a, l.w * go);
       }
       const still = (1 - go) * (1 - deathW);
-      weigh(idleArmed, still * armedW);
-      weigh(idleFree, still * (1 - armedW));
+      const relaxed = armedW * (p.weapon === 'pistol' ? lowW : 0); // ONE_HAND: the free arm hangs
+      weigh(idleArmed, still * (armedW - relaxed));
+      weigh(idleFree, still * (1 - armedW + relaxed));
       weigh(death, deathW);
       recoil = Math.max(0, recoil - dt * 8);
       for (const s of clipPose) {
@@ -1298,7 +1308,8 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       const lowWant = alive && !riding && aimW < 0.1 && sinceShot > CARRY.quiet ? 1 : 0;
       lowW += (lowWant - lowW) * k(lowWant > lowW ? CARRY.down : CARRY.up);
       const long = shownGun !== guns.get('pistol');
-      const aim = pitch + kick * 0.12 + (-(long ? CARRY.long : CARRY.pistol) - pitch) * lowW;
+      const one = !long ? lowW : 0; // ONE_HAND
+      const aim = pitch + kick * 0.12 + (-(long ? CARRY.long : CARRY.pistol + (ONE_HAND.down - CARRY.pistol) * one) - pitch) * lowW;
       // Aiming frame: barrel where they look, `side` to their right, `upAxis` the top of the gun.
       barrel.set(0, 0, -1).applyQuaternion(rootQ).setY(0).normalize();
       side.crossVectors(barrel, UP).normalize();
@@ -1331,24 +1342,36 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       // The butt stays in front of the shoulder: the left hand comes back along the gun as far as its arm asks.
       if (long && anchors.left.cup) gripOffsets[1].addScaledVector(back, slideBack(v2.copy(gunAt).add(gripOffsets[1]), shoulders[1], back, armLengths[1] * 0.97, SLIDE));
       else fitGrip(gunAt, gripOffsets, shoulders, armLengths);
+      // ONE_HAND: the grip where the clip has the right hand (its swing with the stride), the gun hanging from it.
+      if (one > 0.001) gunAt.lerp(worldPos(arms.r.wrist, v2).sub(gripOffsets[0]), one);
       shownGun.quaternion.copy(gripFrame).premultiply(rootQ.clone().invert());
       shownGun.position.copy(root.worldToLocal(gunAt.clone()));
       shownGun.updateMatrixWorld(true);
 
       // Hands: the right closed round the grip, the left under the fore-end or round the front grip; on the pistol the
       // left hand cups the right. Elbows point down and out.
-      for (const f of fingers) f.bone.quaternion.copy(anchors.left.cup ? f.cup : f.q);
+      for (const f of fingers) {
+        const want = anchors.left.cup ? f.cup : f.q;
+        if (f.left && one > 0.001) f.bone.quaternion.slerp(want, 1 - one); // ONE_HAND: the free hand as the clip has it
+        else f.bone.quaternion.copy(want);
+      }
       target.copy(gunAt).add(gripOffsets[0]);
       pole.copy(shoulder).addScaledVector(UP, -0.5).addScaledVector(side, 0.35).addScaledVector(back, 0.2);
       reach(arms.r.upper, arms.r.lower, arms.r.wrist, target, pole);
       alignHand(arms.r.wrist, gripFrame, anchors.right.turn);
       // On a horse the pistol is held in the right hand alone: the left keeps the reins.
       if (saddle && !long && rideW > 0.5) return toReins(arms.l, -1, rideW);
+      if (one > 0.999) return plant(); // ONE_HAND: the left arm as the clip swings it
+      if (one > 0.001) for (let i = 0; i < 3; i++) freeArm[i].copy(leftArm[i].quaternion);
       target.copy(gunAt).add(gripOffsets[1]);
       const left = worldPos(arms.l.upper, new THREE.Vector3());
       pole.copy(left).addScaledVector(UP, -0.5).addScaledVector(side, -0.3).addScaledVector(back, 0.1);
       reach(arms.l.upper, arms.l.lower, arms.l.wrist, target, pole);
       alignHand(arms.l.wrist, gripFrame, anchors.left.turn);
+      if (one > 0.001) {
+        for (let i = 0; i < 3; i++) leftArm[i].quaternion.slerp(freeArm[i], one);
+        arms.l.upper.updateMatrixWorld(true);
+      }
       plant();
     },
   };
