@@ -146,6 +146,7 @@ function padOrKeyGroups(control: 'kbm' | 'pad', action: boolean): Group[] {
     [t('ctl.sprint'), kbm ? hold('sprint') : t('key.l3', { key: k('sprint') })], // L3 switches sprint on until the stick is let go
     [t('ctl.walk'), kbm ? hold('walk') : k('walk')],
     [t('ctl.jump'), k('jump')],
+    [t('ctl.climb'), t('ctl.climbHow', { key: k('jump') })],
   ];
   if (action) moving.push([t('ctl.crouch'), hold('down')]);
   moving.push([t('ctl.footView'), k('footView')]);

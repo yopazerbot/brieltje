@@ -43,6 +43,15 @@ const FLY_HOLD = 0.25;     // s holding jump before you start flying
  * edge still jumps (s). Pressed a moment too early or too late, a jump was lost, and the controls felt like they missed
  * presses; action games all forgive it this way.
  */
+/**
+ * Up onto a ledge (Yoshi: "This really needs to feel like a polished AAA game"): jump facing an edge higher than a jump
+ * takes you (`low`) and at most `most` m above your feet, with room to stand on it, and you pull yourself up: the
+ * feet rise first (`up` of the time), then you move onto it. Takes `time` s plus `per` s a metre. Within the server's
+ * budget for going up on foot (game.mjs FOOT_RISE: 3 m/s, 5 m stored). In the air too, while still rising or at the top.
+ */
+const MANTLE = { low: 0.6, most: 1.6, reach: 0.45, up: 0.6, time: 0.3, per: 0.2 };
+/** Tops you don't climb onto: hedges give way under you. */
+const SOFT_TOPS = new Set(['hedge', 'nb_hedge']);
 const JUMP_EARLY = 0.15;
 const JUMP_LATE = 0.12;
 const FLY_SPEED = 3.0;     // m/s up or down while flying
@@ -143,6 +152,21 @@ export class Player {
   private vx = 0;
   private vz = 0;
   private vy = 0;
+  /** Pulling yourself up onto a ledge (MANTLE): from where to where, s gone and s it takes */
+  private mantle: { x0: number; z0: number; y0: number; x1: number; z1: number; y1: number; t: number; len: number; hx: number; hz: number; dx: number; dz: number } | null = null;
+  /** Pulling yourself up onto a ledge (for the figure: hands on the edge) */
+  /** The way your own figure faces, seen from behind with the view turned free of it (world/footCam.ts facing); else null */
+  facing: number | null = null;
+  get climbing(): boolean {
+    return this.mantle !== null;
+  }
+  /** Climbing: the middle of the edge the hands hold (x, y, z), the way onto it (dx, dz) and how firmly (w: let go at the end) */
+  get ledgeHold(): { x: number; y: number; z: number; dx: number; dz: number; w: number } | null {
+    const m = this.mantle;
+    if (!m) return null;
+    const k = m.t / m.len;
+    return { x: m.hx, y: m.y1, z: m.hz, dx: m.dx, dz: m.dz, w: 1 - Math.max(0, (k - 0.75) / 0.25) };
+  }
   eyeY: number;
   /**
    * The stride's clock, in steps: a heel strikes (and a footstep sounds) at each whole number. The view's movement
@@ -173,7 +197,7 @@ export class Player {
 
   /** Put the player somewhere directly, camera included (used by the dev test hook). */
   place(x: number, z: number, feet: number, yaw: number, pitch: number): void {
-    Object.assign(this, { x, z, feet, yaw, pitch, vx: 0, vz: 0, vy: 0, eyeY: feet + EYE, flying: false, chute: null, canopy: null, openAfter: undefined, openSoon: undefined, dip: -1, stumble: 0, water: null, wetHere: null, ride: null, towerHint: null, glide: 0, offLadder: false, jumpFrom: null });
+    Object.assign(this, { x, z, feet, yaw, pitch, vx: 0, vz: 0, vy: 0, eyeY: feet + EYE, flying: false, chute: null, canopy: null, openAfter: undefined, openSoon: undefined, dip: -1, stumble: 0, water: null, wetHere: null, ride: null, towerHint: null, glide: 0, offLadder: false, jumpFrom: null, mantle: null });
   }
 
   /** Going down the play tower's slide: how fast (m/s along it); 0 off it. */
@@ -186,7 +210,7 @@ export class Player {
    * the helicopter (shared/parachute.mjs jumpStart): its speed along and the canopy opening by itself after a moment.
    */
   startDrop(jump?: { vx: number; vz: number; vy: number; openAfter: number; openSoon: number }): void {
-    Object.assign(this, { chute: 0, canopy: null, flying: false, vy: jump?.vy ?? 0, vx: jump?.vx ?? 0, vz: jump?.vz ?? 0, steer: 0, autoLook: true, lastStep: performance.now(), openAfter: jump?.openAfter, openSoon: jump?.openSoon });
+    Object.assign(this, { chute: 0, canopy: null, flying: false, mantle: null, vy: jump?.vy ?? 0, vx: jump?.vx ?? 0, vz: jump?.vz ?? 0, steer: 0, autoLook: true, lastStep: performance.now(), openAfter: jump?.openAfter, openSoon: jump?.openSoon });
     this.air = Math.max(0, this.feet - this.world.groundAt(this.x, this.z, this.feet, 0).y);
   }
   /** After a jump from the helicopter: the canopy opens by itself this many seconds in (else at DROP.openAt only). */
@@ -274,6 +298,7 @@ export class Player {
       this.glide = Math.max(0, this.glide - dt);
     }
 
+    if (this.mantle) this.vx = this.vz = 0; // climbing: vertical() moves you
     // Move in small steps so fast movement can't skip through thin glass. The edge of the game
     // stops you like a wall, after the walls (none of them can push you over it).
     this.atEdge = false;
@@ -519,6 +544,68 @@ export class Player {
   }
 
   /** Jumping, falling, and Minecraft-style flying (hold jump to rise, C or Circle to sink). */
+  /**
+   * An edge ahead (the way you move, standing still the way you look) between MANTLE.low and MANTLE.most above the feet,
+   * with room to stand on it and nothing in the way up or across: starts the climb and says so. Walls, roofs and the
+   * homes' barriers all count (World.resolve), so it never takes you anywhere walking couldn't be.
+   */
+  private ledge(): boolean {
+    if (this.flying || this.chute !== null || this.crouching) return false;
+    const sp = Math.hypot(this.vx, this.vz);
+    const yaw = this.facing ?? this.yaw;
+    const dx = sp > 0.3 ? this.vx / sp : -Math.sin(yaw);
+    const dz = sp > 0.3 ? this.vz / sp : -Math.cos(yaw);
+    for (const d of [RADIUS + 0.12, RADIUS + 0.3]) {
+      const edge = this.world.groundAt(this.x + dx * d, this.z + dz * d, this.feet, MANTLE.most);
+      if (edge.mat && SOFT_TOPS.has(edge.mat)) return false; // a hedge: nothing to stand on
+      const top = edge.y;
+      const rise = top - this.feet;
+      if (rise < MANTLE.low || rise > MANTLE.most) continue;
+      // Where you stand afterwards: a body's width past the edge, on the same top.
+      const land = d + RADIUS + 0.1;
+      const x1 = this.x + dx * land;
+      const z1 = this.z + dz * land;
+      if (Math.abs(this.world.groundAt(x1, z1, top, 0.1).y - top) > 0.08) return false;
+      // Nothing over your head on the way up, nothing across the top on the way in, nothing where you end.
+      if (this.world.ceilingAbove(this.x, this.z, RADIUS, this.feet + HEIGHT, top + HEIGHT + 0.05) !== null) return false;
+      const p = { x: this.x, z: this.z };
+      for (let i = 1; i <= 6; i++) {
+        const wx = this.x + (x1 - this.x) * (i / 6);
+        const wz = this.z + (z1 - this.z) * (i / 6);
+        p.x = wx;
+        p.z = wz;
+        this.world.resolve(p, top + 0.02, RADIUS, 0.05, HEIGHT);
+        if (Math.hypot(p.x - wx, p.z - wz) > 0.01) return false;
+      }
+      if (this.world.roofBlocks(x1, z1, top, STEP_UP, HEIGHT) || this.world.keepIn({ x: x1, z: z1 }, RADIUS)) return false;
+      this.mantle = { x0: this.x, z0: this.z, y0: this.feet, x1, z1, y1: top, t: 0, len: MANTLE.time + MANTLE.per * rise, hx: this.x + dx * (d - 0.06), hz: this.z + dz * (d - 0.06), dx, dz };
+      this.vx = this.vz = this.vy = 0;
+      this.jumpFrom = null;
+      return true;
+    }
+    return false;
+  }
+
+  /** A frame of the climb onto a ledge: up first, then across onto it; at the end on your feet there. */
+  private climb(dt: number): void {
+    const m = this.mantle!;
+    m.t = Math.min(m.len, m.t + dt);
+    const k = m.t / m.len;
+    const ease = (a: number) => a * a * (3 - 2 * a);
+    const up = ease(Math.min(1, k / MANTLE.up));
+    const across = ease(Math.max(0, (k - MANTLE.up * 0.7) / (1 - MANTLE.up * 0.7)));
+    this.feet = m.y0 + (m.y1 + 0.02 - m.y0) * up;
+    this.x = m.x0 + (m.x1 - m.x0) * across;
+    this.z = m.z0 + (m.z1 - m.z0) * across;
+    this.vy = 0;
+    if (k >= 1) {
+      this.mantle = null;
+      this.feet = m.y1;
+      this.groundAt = this.clock;
+    }
+    this.ground = this.world.groundAt(this.x, this.z, this.feet, STEP_UP);
+  }
+
   /** Feet going up to `floor`: a block's step at once, onto a drawn roof at most what is left of LIFT_MAX this frame. */
   private lifted(floor: number): number {
     if (floor <= this.feet || !this.ground.drawn) return floor;
@@ -528,6 +615,7 @@ export class Player {
   }
 
   private vertical(dt: number, input: FrameInput): void {
+    if (this.mantle) return this.climb(dt);
     // Feet inside a roof's solid that walls stand under (a model's roof came in round you after you stood there:
     // world/modelRoofs.ts; or you were put there): up out of it at RISE. Under a roof with no wall you stay on your floor.
     const out = this.flying ? null : this.world.roofOut(this.x, this.z, this.feet, STEP_UP);
@@ -546,8 +634,12 @@ export class Player {
     if (input.jumpPressed || waiting) {
       if (input.jumpPressed && this.flying && this.clock - this.lastJumpPress < DOUBLE_TAP) {
         this.flying = false; // double tap: stop flying and drop
+      } else if (!footing && !this.flying && input.jumpPressed && this.vy > -2 && !this.water && this.ledge()) {
+        this.jumpWant = this.groundAt = -Infinity; // in the air at an edge: up onto it
       } else if (!footing && !this.flying && input.jumpPressed) {
         this.jumpWant = this.clock; // in the air: jumps as you land, if that is soon
+      } else if (footing && !this.water && !this.stooped && this.ledge()) {
+        this.jumpWant = this.groundAt = -Infinity; // facing an edge: up onto it, no jump
       } else if (footing && !this.water?.swimming && !this.stooped) { // no jumping into the play tower's roof
         this.jumpWant = this.groundAt = -Infinity;
         // Wading: the water holds you back, lower the deeper it is. Afloat there is nothing to jump off.

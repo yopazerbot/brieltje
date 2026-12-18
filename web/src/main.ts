@@ -1070,6 +1070,7 @@ const footNow = (aimHeld: boolean): OnFoot => {
     air: Math.max(0, player.feet - player.ground.y), alive: combat.alive, armed, aiming: armed && aimHeld && combat.alive,
     firing: armed && performance.now() - lastShotAt < 1200,
     scope: weapon.current === 'sniper' || weapon.hasScope(weapon.current), weapon: weapon.current, touch: menu.mode === 'touch',
+    ledge: player.ledgeHold,
   };
 };
 // The cars (the Tesla on our driveway, the Model 3 at the bungalow, a Model Y and a Model 3 by the
@@ -4439,6 +4440,7 @@ renderer.setAnimationLoop((now: number) => {
       // Dead: only looking around. The seeker in hide and seek: eyes shut, not even that.
       aimAssist.shape(frame, dt, player, camera.position, settings.value.aimAssist && menu.mode === 'pad' && (games.zombies || spiritFight.assisting) && weapon.enabled && !dead, weapon.current === 'sniper');
       const still = games.blindfolded ? NO_INPUT : { ...NO_INPUT, mouseX: frame.mouseX, mouseY: frame.mouseY, lookX: frame.lookX, lookY: frame.lookY };
+      player.facing = footCam.facing; // seen from behind: a climb standing still goes the way your figure faces
       player.update(dt, dead || games.blindfolded ? still : frame, camera);
       // From behind you or your own eyes (world/footCam.ts). R3 stays the found scope's while you aim with that gun.
       const ownScope = frame.viewPressed && weapon.scopeOwned && frame.aimHeld;

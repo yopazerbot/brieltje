@@ -62,6 +62,8 @@ export interface OnFoot {
   scope: boolean;
   weapon: WeaponId;
   touch: boolean;
+  /** Pulling yourself up onto a ledge (Player.ledgeHold): both hands on its edge, the gun put away meanwhile */
+  ledge?: { x: number; y: number; z: number; dx: number; dz: number; w: number } | null;
 }
 
 export class FootCam {
@@ -89,6 +91,14 @@ export class FootCam {
   // Your figure: which way it faces, its speed from where it was, its height eased over steps.
   private face = 0;
   /** The ground under each of your figure's feet (net/swat.ts FOOTING) */
+  private hands: [THREE.Vector3, THREE.Vector3] = [new THREE.Vector3(), new THREE.Vector3()];
+  /** Both hands on a ledge's edge, a shoulder's width apart across the way onto it. */
+  private hold(l: NonNullable<OnFoot['ledge']>): { hands: [THREE.Vector3, THREE.Vector3]; w: number } {
+    // Across the way onto it: (dz, -dx) is to the left of (dx, dz), the left hand.
+    this.hands[0].set(l.x + l.dz * 0.22, l.y + 0.03, l.z - l.dx * 0.22);
+    this.hands[1].set(l.x - l.dz * 0.22, l.y + 0.03, l.z + l.dx * 0.22);
+    return { hands: this.hands, w: l.w };
+  }
   private footing = (x: number, z: number, y: number) => this.world.groundAt(x, z, y + 0.3, 0.6).y;
   /** The figure faces its own way now (not where you look): the others are told it (main.ts, the state's `fy`) */
   private own = false;
@@ -282,10 +292,11 @@ export class FootCam {
     const speed = Math.min(8, Math.hypot(this.v.x, this.v.z));
     const sin = Math.sin(this.face), cos = Math.cos(this.face);
     this.body!.animate(dt, {
-      speed, forward: -this.v.x * sin - this.v.z * cos, side: this.v.x * cos - this.v.z * sin, armed: s.armed, aim: s.aiming, alive: s.alive,
+      speed, forward: -this.v.x * sin - this.v.z * cos, side: this.v.x * cos - this.v.z * sin, armed: s.armed && !s.ledge, aim: s.aiming && !s.ledge, alive: s.alive,
       crouch: s.crouching, flying: s.flying, pitch: withView ? s.pitch : 0, weapon: s.weapon, yaw: this.face, air: s.air, vy: this.v.y,
       look: withView ? null : { yaw: turnOf(s.yaw - this.face), pitch: s.pitch },
       ground: this.footing,
+      grab: s.ledge ? this.hold(s.ledge) : null,
       seat: null, far: camera.position.distanceTo(this.root.position),
     });
   }
