@@ -155,12 +155,16 @@ const CROUCH_LEAN = 0.45; // rad the upper body leans forward crouching
  */
 const CARRY = { from: 1.6, full: 2.4, quiet: 1.2, pistol: 0.7, long: 0.5, in: 0.12, down: 5, up: 22 };
 /**
- * The whole body leans over its feet: into a bend by `share` of what a runner's balance asks (atan(speed x turn / g)),
- * up to `bend` rad; ahead setting off and back stopping by `start` rad per m/s^2, up to `surge` rad. It follows on a
- * spring (`spring` 1/s^2, `damping` of the critical), so it goes a little past and settles, as a body does after a stop.
- * It turns about the hips, `pivot` m up.
+ * Leaning, as the third-person games do it (an additive on the clips, the feet left where they are): into a bend the
+ * whole body by `share` of what a runner's balance asks (atan(speed x turn / g)), up to `bend` rad, turned about the
+ * ground between the feet as a runner leans, so a planted foot stays put (turned about the hips the feet swung out up
+ * to 22 cm; Yoshi, 18 Dec 2026: "the tilt to the right is really weird"); ahead setting off and back stopping by
+ * `start` rad per m/s^2, up to `surge` rad, in the spine only (`spread` of it in the hips, the belly, the chest), so
+ * the legs keep their stride and a foot swinging forward isn't pressed into the ground. Both follow a spring
+ * (`spring` 1/s^2, `damping` of the critical): a little past and settling, as a body does after a stop. The full
+ * physical lean reads as too much on a figure that already runs in an exaggerated way: half of it.
  */
-const LEAN = { pivot: 0.9, share: 0.6, bend: 0.26, start: 0.016, surge: 0.18, spring: 110, damping: 0.55 };
+const LEAN = { share: 0.5, bend: 0.22, start: 0.016, surge: 0.18, spread: [0.4, 0.35, 0.25], spring: 110, damping: 0.55 };
 const TWIST = 1.05; // rad the upper body turns before the legs step round (standing)
 /** Looking round (Pose.look): the most the head, neck and chest turn together (rad), past where the head comes back to the front, and how fast (1/s). */
 const LOOK = { max: 1.3, behind: 2.1, ease: 6 };
@@ -492,6 +496,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
   const neck = bone('Neck');
   const chest = bone('Chest');
   const spine = [bone('Abdomen'), bone('Torso'), chest];
+  const leanBones = [bone('Hips'), bone('Abdomen'), bone('Torso')]; // the spine's lower half: the legs hang from Body
   const hips = bone('Body'); // the pelvis: the upper body and both thighs hang from it
   const arms = {
     r: { upper: bone('UpperArmR'), lower: bone('LowerArmR'), wrist: bone('WristR') },
@@ -868,13 +873,9 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
         surge += surgeV * h;
       }
       model.rotation.set(0, Math.PI - twist, 0);
-      // Leaning about the hips (LEAN.pivot): the feet go behind setting off, ahead stopping and out in a bend, and a foot
-      // swinging forward is not pressed into the ground.
+      // Into a bend about the ground between the feet (the model's origin); setting off and stopping, in the spine below.
       model.position.set(0, 0, 0);
-      if (Math.abs(bank) + Math.abs(surge) > 1e-3) {
-        model.quaternion.premultiply(_q.setFromEuler(_e.set(-surge, 0, bank)));
-        model.position.set(0, LEAN.pivot, 0).sub(_c.set(0, LEAN.pivot, 0).applyQuaternion(_q));
-      }
+      if (Math.abs(bank) > 1e-3) model.quaternion.premultiply(_q.setFromEuler(_e.set(0, 0, bank)));
 
       // The blend of the strides: by direction (relative to the legs) and by speed (walk to run).
       const len = Math.hypot(p.forward, p.side);
@@ -951,6 +952,16 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       const legsQ = model.getWorldQuaternion(_q);
       fwd.set(0, 0, 1).applyQuaternion(legsQ).setY(0).normalize(); // the model's forward is +z
       right.crossVectors(fwd, UP).normalize();
+      // LEAN ahead or back: the spine's lower half bends over the hips, each bone its share (about the legs' right).
+      if (Math.abs(surge) > 1e-3) {
+        for (let i = 0; i < leanBones.length; i++) {
+          const b = leanBones[i];
+          q.setFromAxisAngle(right, surge * LEAN.spread[i]);
+          b.getWorldQuaternion(_p);
+          b.quaternion.multiply(_p.clone().invert().multiply(q).multiply(_p));
+          b.updateMatrixWorld(true);
+        }
+      }
 
       // Lower body: hips down (crouching, landing), legs reaching their feet (or tucked, hanging, in
       // the stirrups). Standing, walking and running the clips' legs are left as they are.
