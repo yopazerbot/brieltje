@@ -1074,6 +1074,7 @@ const footNow = (aimHeld: boolean): OnFoot => {
     scope: weapon.current === 'sniper' || weapon.hasScope(weapon.current), weapon: weapon.current, touch: menu.mode === 'touch',
     ledge: player.ledgeHold,
     swimming: !!player.water?.swimming,
+    wade: player.water && !player.water.swimming ? player.water.depth : 0,
     ladder: player.ride?.kind === 'ladder' ? playTower.onLadder(player.x, player.z, player.feet, true) : null,
     slide: player.ride?.kind === 'slide' ? playTower.onSlide(player.x, player.z, player.feet, true) : null,
   };
@@ -1595,6 +1596,11 @@ avatars.groundAt = (x, z, y) => world.groundAt(x, z, y + 0.3, 0.6).y;
 // Out of their depth: their feet as low under a pond's level as a swimmer floats (world/water.ts FLOAT); they swim.
 avatars.ladderAt = (x, z, y) => playTower.onLadder(x, z, y); // on the play tower's ladder: facing it, climbing
 avatars.slideAt = (x, z, y) => playTower.onSlide(x, z, y); // going down its slide: sitting, facing down it
+// Standing in a pond or ditch: how deep the water is over their feet (the hands and the gun come up out of it).
+avatars.wadeAt = (x, z, y) => {
+  const level = waterLevel(x, z);
+  return level === null ? 0 : Math.max(0, level - y);
+};
 avatars.swimAt = (x, z, y) => {
   const level = waterLevel(x, z);
   return level !== null && level - y > FLOAT - 0.1;

@@ -67,6 +67,8 @@ export interface OnFoot {
   ledge?: { x: number; y: number; z: number; dx: number; dz: number; w: number } | null;
   /** Out of your depth in a pond or ditch (Player.water): the figure swims */
   swimming?: boolean;
+  /** Wading: how deep the water you stand in is (m; 0 on dry land) */
+  wade?: number;
   /** On the play tower's ladder (PlayTower.onLadder): the figure faces it and climbs */
   ladder?: LadderHold | null;
   /** Going down the play tower's slide (PlayTower.onSlide): the figure faces down it and sits */
@@ -305,6 +307,7 @@ export class FootCam {
       look: withView ? null : { yaw: turnOf(s.yaw - this.face), pitch: s.pitch },
       ground: this.footing,
       swim: !!s.swimming && !s.flying,
+      wade: s.flying ? 0 : s.wade ?? 0,
       ladder: s.ladder ?? null,
       slide: s.slide ?? null,
       grab: s.ledge ? this.hold(s.ledge) : null,

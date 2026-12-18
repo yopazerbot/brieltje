@@ -498,6 +498,8 @@ export class Avatars {
   groundAt: ((x: number, z: number, y: number) => number) | null = null;
   /** Whether someone with their feet at (x, y, z) is out of their depth in a pond or ditch (main.ts): they swim */
   swimAt: ((x: number, z: number, y: number) => boolean) | null = null;
+  /** How deep the water is over feet at (x, y, z), 0 on dry land (main.ts) */
+  wadeAt: ((x: number, z: number, y: number) => number) | null = null;
   /** Whether someone with their feet at (x, y, z) is on the play tower's ladder, and how (main.ts, world/playground.ts onLadder) */
   ladderAt: ((x: number, z: number, y: number) => LadderHold | null) | null = null;
   /** Whether someone with their feet at (x, y, z) is going down the play tower's slide (main.ts, world/playground.ts onSlide) */
@@ -864,6 +866,7 @@ export class Avatars {
         look: own && !seat ? { yaw: Math.atan2(Math.sin(look - face), Math.cos(look - face)), pitch: lookPitch } : null,
         ground: far < 25 && !seat ? this.groundAt : null, // each foot on its own step, near enough to see it
         swim: alive && !seat && !saddle && !t.flying && !!this.swimAt?.(x, z, y),
+        wade: !seat && !saddle && !t.flying ? this.wadeAt?.(x, z, y) ?? 0 : 0,
         ladder: !seat && !saddle ? ladder : null,
         slide: !seat && !saddle ? slide : null,
       });

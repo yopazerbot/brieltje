@@ -87,6 +87,8 @@ export interface Pose {
   ground?: ((x: number, z: number, y: number) => number) | null;
   /** Out of their depth in a pond or ditch (world/water.ts FLOAT): swimming (SWIM), not walking on the bottom */
   swim?: boolean;
+  /** Wading: how deep the water they stand in is (m; 0 on dry land). Deep, the hands and the gun come up out of it (WADE) */
+  wade?: number;
   /** On the play tower's ladder (world/playground.ts onLadder), facing it: climbing (LADDER) */
   ladder?: { up: number; hold: number; rung: number; slant: number; off: number; rail: number; top: number } | null;
   /** Going down the play tower's slide (world/playground.ts onSlide), facing down it: sitting (SIT), its slope (rad) */
@@ -213,6 +215,12 @@ const LADDER = { lean: 0.42, hands: 1.3, lift: 0.08, ankle: 0.1, head: 0.6 };
  * m over it. Facing down it; the gun put away.
  */
 const SIT = { hips: 0.14, legs: 0.84, back: 0.15, hands: 0.2 };
+/**
+ * Wading deep, as GTA's figure does (Yoshi, 18 Dec 2026; filmed, the arms and the gun carried low swung through the
+ * water): from `from` m deep, fully at `full`, the free hands come up `over` m above the surface, a little ahead and
+ * out, the elbows out; a gun comes up in both hands, over the water.
+ */
+const WADE = { from: 0.7, full: 1.05, over: 0.1 };
 /** SWIM's breaststroke, each key: [where in the stroke, m ahead, down, out to the side]. The hands from the shoulders. */
 const STROKE_ARM: readonly (readonly [number, number, number, number])[] = [
   [0, 0.56, 0.1, -0.1], // reaching ahead, the hands together
@@ -761,6 +769,8 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
   let lie = 0; // SWIM: how far the body lies forward now (rad)
   let ladW = 0; // LADDER: how much they hold on
   let sitW = 0; // SIT: how much they sit on the slide
+  let wadeW = 0; // WADE: how much the hands keep out of the water
+  let wadeLine = 0; // WADE: the water's height over their feet (m)
   let sitSlope = 0; // SIT: its slope where they last were (rad)
   const slopeFwd = new THREE.Vector3(); // SIT: ahead, down the slope
   const ladS = { up: 0, rung: 0.26, slant: 0.54, off: 0.3, rail: 0.3, top: 2 }; // LADDER: the last one held (for letting go)
@@ -898,6 +908,9 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       if (swimW > 0.001) stroke = (stroke + dt * (swimGo > 0.3 ? SWIM.rate[0] + SWIM.rate[1] * p.speed : SWIM.scull)) % 1;
       const lad = alive && !flying && !riding ? p.ladder ?? null : null;
       const sit = alive && !flying && !riding ? p.slide ?? null : null;
+      const deep = alive && !flying && !riding && !p.swim ? smooth(WADE.from, WADE.full, p.wade ?? 0) : 0;
+      wadeW += (deep - wadeW) * k(6);
+      if (deep > 0) wadeLine = p.wade ?? 0;
       sitW += ((sit ? 1 : 0) - sitW) * k(12);
       if (sit) sitSlope = sit.slope;
       ladW += ((lad ? lad.hold : 0) - ladW) * k(10);
@@ -1024,7 +1037,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       // Ahead the jog sits between (the move keys' own pace, 2.45 m/s): walk to jog, jog to the run (the sprint).
       const jogIn = smooth(1.45, 1.9, p.speed); // a gun in your hands slows the jog to about 1.95 (player.ts carry): still a jog
       const jogOut = smooth(2.75, 3.3, p.speed);
-      const slow = 1 - smooth(0.75, 1.2, p.speed); // short steps: crouching, creeping
+      const slow = (1 - smooth(0.75, 1.2, p.speed)) * (1 - wadeW); // short steps: crouching, creeping (wading deep: a slow upright walk)
       const [fw, bw, rw, lw] = dirW;
       // Turning on the spot: a few small steps. With legs that reach their feet, the held feet step round instead (LOCK).
       const stepW = stepping && !ikLegs ? Math.min(0.55, Math.abs(turned) / dt / 6) : 0;
@@ -1131,7 +1144,9 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       // Each foot on the ground under it (a kerb, a stair, a slope): its target up or down by the difference from the
       // floor the figure stands on, the hips down as far as the lower foot needs. On the ground only, walking or standing.
       let footing = false;
-      if (ikLegs && p.ground && alive && !riding && !flying && airW < 0.5 && swimW < 0.5 && ladW < 0.5 && sitW < 0.5) {
+      // Not in water over half a metre deep: past the bed you see a pond goes on down unseen (world/water.ts), so the bed
+      // under a foot is over the floor they walk on and would bend the knees.
+      if (ikLegs && p.ground && alive && !riding && !flying && airW < 0.5 && swimW < 0.5 && ladW < 0.5 && sitW < 0.5 && (p.wade ?? 0) < 0.5) {
         const floor = root.matrixWorld.elements[13];
         for (const l of legs) {
           worldPos(l.ankle, l.planted);
@@ -1459,6 +1474,17 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
           reach(arm.upper, arm.lower, arm.wrist, target, pole);
         }
       }
+      if (wadeW > 0.01 && !shownGun) {
+        // WADE: the hands up out of the water, a little ahead and out, the elbows out.
+        for (const [arm, s] of [[arms.l, -1], [arms.r, 1]] as const) {
+          worldPos(arm.wrist, target);
+          swimT.copy(target).addScaledVector(fwd, 0.12).addScaledVector(right, s * 0.08);
+          swimT.y = Math.max(target.y, root.matrixWorld.elements[13] + wadeLine + WADE.over);
+          target.lerp(swimT, wadeW);
+          worldPos(arm.upper, pole).addScaledVector(UP, -0.3).addScaledVector(right, s * 0.5).addScaledVector(fwd, -0.2);
+          reach(arm.upper, arm.lower, arm.wrist, target, pole);
+        }
+      }
       if (sitW > 0.01 && !shownGun) {
         // SIT: the hands on the slide's sides, a little ahead of the hips, the fingers round them.
         for (const f of fingers) f.bone.quaternion.slerp(f.q, sitW);
@@ -1495,7 +1521,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       const kick = recoil * recoil; // quick back, eased return
       // CARRY: not aiming or firing, the gun low in front of the body.
       sinceShot += dt;
-      const lowWant = alive && !riding && aimW < 0.1 && sinceShot > CARRY.quiet ? 1 : 0;
+      const lowWant = alive && !riding && aimW < 0.1 && sinceShot > CARRY.quiet && wadeW < 0.5 ? 1 : 0; // wading deep: up, over the water (WADE)
       lowW += (lowWant - lowW) * k(lowWant > lowW ? CARRY.down : CARRY.up);
       const long = shownGun !== guns.get('pistol');
       const one = !long ? lowW : 0; // ONE_HAND
