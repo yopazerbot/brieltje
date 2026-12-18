@@ -95,3 +95,21 @@ test('aiming is kept only for an armed player', () => {
   assert.equal(state({ armed: true, a: 'yes' }), true, 'read as yes or no, whatever was sent');
   assert.equal(typeof anna.state.a, 'boolean');
 });
+
+test('reloading is kept only for an armed player, as yes or no', () => {
+  const { game, player } = setup();
+  const anna = player('anna', 'rifle');
+  const state = (extra) => {
+    anna.movedAt = Date.now() - 500;
+    anna.window = Date.now();
+    anna.states = 0;
+    anna.msgs = 0;
+    game.handle('anna', anna, JSON.stringify({ t: 'state', x: 5, y: 0, z: 5, yaw: 0, pitch: 0, w: 'rifle', ...extra }));
+    return anna.state.rl;
+  };
+  assert.equal(state({ armed: true, rl: 1 }), true);
+  assert.equal(state({ armed: true }), false);
+  assert.equal(state({ armed: false, rl: 1 }), false, 'no reload without a gun in hand');
+  assert.equal(state({ armed: true, rl: { x: 1 } }), true, 'read as yes or no, whatever was sent');
+  assert.equal(typeof anna.state.rl, 'boolean');
+});

@@ -4941,7 +4941,7 @@ renderer.setAnimationLoop((now: number) => {
           : k
             ? { x: cm(k.x), y: cm(k.y), z: cm(k.z), yaw: mrad(k.yaw), pitch: mrad(player.pitch), flying: false, c: false } // on the bike: its place and its way
           : { x: cm(player.x), y: cm(player.feet), z: cm(player.z), yaw: mrad(player.yaw), pitch: mrad(player.pitch), ...(footCam.facing !== null ? { fy: mrad(footCam.facing) } : {}), flying: player.flying, c: player.crouching, ...(player.chute !== null ? { pc: 1, ...(player.canopy !== null ? { po: 1 } : {}) } : {}) });
-      const state = { t: 'state', ...where, armed: weapon.enabled, w: weapon.current, ...(weapon.enabled && weapon.aimAmount > 0.6 ? { a: 1 } : {}) }; // `a`: the gun at your eye, for how the others see you
+      const state = { t: 'state', ...where, armed: weapon.enabled, w: weapon.current, ...(weapon.enabled && weapon.aimAmount > 0.6 ? { a: 1 } : {}), ...(weapon.enabled && weapon.reloadDone !== null ? { rl: 1 } : {}) }; // `a`: the gun at your eye, `rl` reloading: for how the others see you
       const key = JSON.stringify(state);
       const changed = key !== sent.key;
       const every = changed || sent.moved ? 50 : 300;

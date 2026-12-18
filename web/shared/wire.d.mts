@@ -2,7 +2,7 @@
 
 export const PROTO: number;
 export const TICK_MS: number;
-export const FLAG: { armed: number; flying: number; crouch: number; car: number; alive: number; safe: number; chute: number; open: number; bike: number };
+export const FLAG: { armed: number; flying: number; crouch: number; car: number; alive: number; safe: number; chute: number; open: number; bike: number; aim: number; reload: number };
 
 /** One entry of a tick's list, as it travels. */
 export type Entry = unknown[];
@@ -53,6 +53,8 @@ export interface PlayerSample {
   aim: boolean;
   /** A police officer's gesture (shared/police.mjs GESTURE): 0 drawn, 1 holstered, 2 spot, 3 cuff; 0 for a player */
   gs: number;
+  /** Reloading: the figure shows it (src/net/swat.ts RELOAD) */
+  rl: boolean;
 }
 
 export interface CarSample {

@@ -24,6 +24,21 @@ test('the aim bit leaves every older flag and the teleport counter alone', () =>
   assert.equal(FLAG.aim, 2048);
 });
 
+// The `reload` flag: reloading, for how the others see them (src/net/swat.ts RELOAD).
+test('reloading travels in the flags and leaves every other flag, the gesture and the teleport counter alone', () => {
+  const full = { ...state, flying: true, c: true, d: true, chute: true, open: true, bk: true, a: true, gs: 3 };
+  for (const warp of [0, 1, 2, 3]) {
+    const without = readPlayer(['a', 0, ...playerFields(full, true, true, warp)]);
+    const withReload = readPlayer(['a', 0, ...playerFields({ ...full, rl: true }, true, true, warp)]);
+    assert.equal(withReload.rl, true);
+    assert.equal(without.rl, false);
+    assert.deepEqual({ ...withReload, rl: false }, without);
+  }
+  assert.equal(FLAG.reload, 16384);
+  // An entry from before it (no such bit) reads as not reloading.
+  assert.equal(readPlayer(['a', 0, 1, 2, 3, 0, 0, FLAG.armed | FLAG.aim, 'rifle']).rl, false);
+});
+
 // A bike knocked over by a car (shared/bikeKnock.mjs): the side it lies on, last in its entry.
 test('a lying bike travels in the tick; an entry from before it reads as standing', () => {
   const bike = { x: 1.234, y: 0.5, z: -3.456, yaw: 0.7, rider: null };

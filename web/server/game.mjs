@@ -1199,6 +1199,8 @@ export class Game {
         yaw: num(Number.isFinite(m.yaw) ? Math.atan2(Math.sin(m.yaw), Math.cos(m.yaw)) : m.yaw, -100, 100), pitch: num(m.pitch, -2, 2), armed: !!m.armed || kept, flying: !!m.flying && this.rules.flying && !inCar && !bike && !heli && !this.modes.zombies && !this.modes.flag, // nor in Steal the flag (over the stands)
         // `a`: the gun at their eye. Only how the figure looks to the others (it aims, a sniper's scope glints); nothing is decided by it.
         a: !!m.a && !!m.armed && !inCar && !bike && !heli,
+        // `rl`: reloading. Only how the figure looks to the others (it reloads); nothing is decided by it.
+        rl: !!m.rl && !!m.armed && !inCar && !bike && !heli,
         // `fy`: the way the figure faces when it walks its own way (filmed from behind): only how it is drawn for the others;
         // the aim checks keep to `yaw`, where they look.
         fy: Number.isFinite(m.fy) && !inCar && !bike && !heli ? num(Math.atan2(Math.sin(m.fy), Math.cos(m.fy)), -4, 4) : null,

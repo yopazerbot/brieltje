@@ -6,7 +6,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { WeaponId } from '../weapon';
 import type { PlayerSample } from '../../shared/wire.mjs';
 import { netClock, Track } from './track';
-import { gunsReady } from '../weapon';
+import { gunsReady, SPECS } from '../weapon';
 import { muzzleFlash } from '../world/effects';
 import { hitBoxMaterial } from '../world/hitBox';
 import { figureShadowMesh } from '../world/figureShadows';
@@ -447,6 +447,8 @@ interface Avatar {
   /** Respawned or through a portal: hidden until a state from their new place (its teleport counter then) comes, or a moment has passed */
   hiddenWarp: number | null;
   hiddenAt: number;
+  /** When their reload began (ms, performance.now; -1: none): its progress for the figure (swat.ts RELOAD) */
+  reloadAt: number;
   /** Out of sight (inside a home this page has no right to, the server says): not drawn, not hit, until a state comes */
   away?: boolean;
   /** Their part in a party game, its ring and its word (see Role) */
@@ -677,7 +679,7 @@ export class Avatars {
     this.group.add(root);
     this.boxes = null;
     this.avatars.set(name, {
-      body, color, root, tag, track: new Track<PlayerSample>(ANGLES, JUMP), latest: null, killed: false, hiddenWarp: null, hiddenAt: 0,
+      body, color, root, tag, track: new Track<PlayerSample>(ANGLES, JUMP), latest: null, killed: false, hiddenWarp: null, hiddenAt: 0, reloadAt: -1,
       role: null, marks: [], speed: 0, forward: 0, side: 0, steps: 0, x: NaN, y: 0, z: 0, vy: 0, push: new THREE.Vector2(), want: new THREE.Vector2(),
     });
   }
@@ -875,11 +877,18 @@ export class Avatars {
       if (seat?.quat) a.root.quaternion.copy(seat.quat); // in a car: with it, leaning back in the seat
       const sitting = seat?.car ?? null;
       const cuffed = alive && !seat && handsUp(name); // taken in by an officer: hands up, no gun (net/handsUp.ts)
+      // Reloading: the page says only that it is, so the way through it is counted from when it began, at about the
+      // weapon's own pace (a magazine with rounds left comes out a little quicker: weapon.ts reload).
+      if (t.rl && t.armed && alive) {
+        if (a.reloadAt < 0) a.reloadAt = performance.now();
+      } else a.reloadAt = -1;
+      const reloadFor = (SPECS[t.w as WeaponId]?.reload ?? 2) * 0.9 * 1000;
+      const reload = a.reloadAt >= 0 ? Math.min(0.97, (performance.now() - a.reloadAt) / reloadFor) : null;
       a.body.animate(dt, {
         speed: a.speed, forward: a.forward, side: a.side, armed: t.armed && !cycling && !sitting && !cuffed, aim: t.aim && !cuffed, alive, crouch: t.c && !seat, flying: t.flying,
         pitch: sitting ? seat!.pitch ?? 0 : pitch, weapon: t.w as WeaponId, yaw: cycling || sitting ? seat!.yaw + Math.PI : yaw, air: Math.max(0, y - ground), vy: a.vy,
         seat: saddle ? saddle.seat.yaw + Math.PI : seat ? seat.yaw + Math.PI : null, far, bike: cycling, car: sitting,
-        horse: saddle?.seat.horse ?? null, ride: saddle?.w ?? 1, gesture: GESTURES[t.gs] ?? null, handsUp: cuffed,
+        horse: saddle?.seat.horse ?? null, ride: saddle?.w ?? 1, gesture: GESTURES[t.gs] ?? null, handsUp: cuffed, reload,
         look: own && !seat ? { yaw: Math.atan2(Math.sin(look - face), Math.cos(look - face)), pitch: lookPitch } : null,
         ground: far < 25 && !seat ? this.groundAt : null, // each foot on its own step, near enough to see it
         swim: alive && !seat && !saddle && !t.flying && !!this.swimAt?.(x, z, y),
