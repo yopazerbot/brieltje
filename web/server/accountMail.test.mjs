@@ -105,8 +105,8 @@ test('forgot: the same answer whatever is behind it, one mail per address with a
   assert.match(sent[0].text, /anna/);
   assert.match(sent[0].text, /bert/);
   assert.equal((sent[0].text.match(/#reset=/g) ?? []).length, 2);
-  // At once again: no second link per account (FORGOT_GAP), and the answer is the same.
-  assert.deepEqual(accounts.forgot(req('192.0.2.44'), { who: 'anna', lang: 'en' }), { ok: true });
+  // At once again from the same place: no second link per account (FORGOT_GAP), and the answer is the same.
+  assert.deepEqual(accounts.forgot(req('192.0.2.41'), { who: 'anna', lang: 'en' }), { ok: true });
   await settle();
   assert.equal(sent.length, 1);
 });
@@ -216,4 +216,20 @@ test('no flood: an unconfirmed address hears nothing of changes, one address get
   assert.equal(sent.filter((m) => m.to === 'victim2@example.org').length, 6);
   for (let i = 0; i < 3; i++) assert.ok((await accounts.changeEmail(req(), s, { password: 'another long walk', email: `n${i}@example.org` })).ok);
   assert.equal((await accounts.changeEmail(req(), s, { password: 'another long walk', email: 'n9@example.org' })).code, 'tooManyDay');
+});
+
+test('a stranger asking again and again does not use up the owner\'s own links', async () => {
+  const { accounts, sent } = await ready();
+  await signUp(accounts, 'liesl', 'liesl@example.org');
+  await settle();
+  sent.length = 0;
+  let t = 1_000_000;
+  for (let i = 0; i < 6; i++) { assert.ok(accounts.mayLink('liesl', t, 'stranger') === (i < 3)); t += 3 * 60_000; }
+  assert.ok(accounts.mayLink('liesl', t, 'owner'), 'the owner, from elsewhere, still gets one');
+  // And many sign-ups with someone's address use up its other mails, never its reset mails.
+  for (let i = 0; i < 8; i++) await signUp(accounts, `fill${i}`, 'liesl@example.org');
+  await settle();
+  accounts.forgot(req('192.0.2.77'), { who: 'liesl' });
+  await settle();
+  assert.ok(sent.some((m) => /#reset=/.test(m.text)), 'the reset mail still goes');
 });

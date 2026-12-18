@@ -778,7 +778,15 @@ server.on('upgrade', (req, socket, head) => {
     if (CLOUDFLARE_ONLY && !viaCloudflare(req)) {
       socket.write('HTTP/1.1 403 Forbidden\r\n\r\n');
       socket.destroy();
-    } else if (new URL(req.url, 'http://local').pathname === '/ws') rooms.upgrade(req, socket, head); // the open world, or a room
+    } else if (new URL(req.url, 'http://local').pathname === '/ws') {
+      // A guest's session outlives the moment it was let in (12 hours): the rule of guestsWhy holds at every connection
+      // too, so a guest let in during an evening, or as a seat next to an account since logged out, plays alone again.
+      const s = auth.session(req);
+      if (s?.role === 'guest' && guestsWhy(req, seatOf(req))) {
+        socket.write('HTTP/1.1 403 Forbidden\r\n\r\n');
+        socket.destroy();
+      } else rooms.upgrade(req, socket, head); // the open world, or a room
+    }
     else socket.destroy();
   } catch (err) {
     console.error(JSON.stringify({ event: 'upgrade_error', ip: clientIp(req), message: String(err).slice(0, 200) }));

@@ -53,11 +53,13 @@ const EMAIL_MAX = 254;
 const CONFIRM_MS = 7 * 24 * 3600_000; // a link to confirm the address works this long
 const RESET_MS = 3600_000; // a link for a new password works this long
 const FORGOT_ADDRESS = 5; // asks for a link per address in WINDOW_MS
-const FORGOT_ACCOUNT = 5; // links sent per account in a day (a new address's confirmation counts too)
-const FORGOT_GAP = 2 * 60_000; // at most one link per account in this time
+const FORGOT_ACCOUNT = 3; // links per account in a day asked from one IP address (a new address's confirmation counts too)
+const FORGOT_ACCOUNT_ALL = 20; // and from every address together: what a stranger asks never uses up the owner's own
+const FORGOT_GAP = 2 * 60_000; // at most one link per account and IP address in this time
 const MAILS_HOUR = 300; // account mails in an hour, everyone together; links for a new password may use them all,
 const OTHER_MAILS_HOUR = 240; // every other kind only this many, so a flood of sign-ups never blocks a reset link
-const MAILS_PER_ADDRESS = 6; // mails to one address in a day, whatever their kind (no inbox flooded through us)
+const MAILS_PER_ADDRESS = 6; // mails to one address in a day (no inbox flooded through us); reset links count apart
+const RESETS_PER_ADDRESS = 20; // reset mails to one address in a day: sign-ups with someone's address never block them
 const EMAIL_CHANGES = 3; // address changes per account in a day
 const LINK_TRIES = 30; // links tried per address in WINDOW_MS (a link is 256 bits: no guessing, only noise)
 const LINK_RE = /^[A-Za-z0-9_-]{43}$/;
@@ -410,8 +412,8 @@ export class Accounts {
   async post(to, m, reset = false) {
     if (!this.mailer?.ready) return false;
     const now = Date.now();
-    const box = createHash('sha256').update(String(to).toLowerCase()).digest('base64url');
-    if (this.mailsAll.count('all', now) >= (reset ? MAILS_HOUR : OTHER_MAILS_HOUR) || this.mailsTo.count(box, now) >= MAILS_PER_ADDRESS) {
+    const box = (reset ? 'r:' : '') + createHash('sha256').update(String(to).toLowerCase()).digest('base64url');
+    if (this.mailsAll.count('all', now) >= (reset ? MAILS_HOUR : OTHER_MAILS_HOUR) || this.mailsTo.count(box, now) >= (reset ? RESETS_PER_ADDRESS : MAILS_PER_ADDRESS)) {
       console.log(JSON.stringify({ event: 'account_mail_capped' }));
       return false;
     }
@@ -439,10 +441,15 @@ export class Accounts {
     return { hash, row };
   }
 
-  /** An account may get another link now (FORGOT_GAP, FORGOT_ACCOUNT); counted when it may. */
-  mayLink(name, now = Date.now()) {
-    if (now - (this.lastLink.get(name) ?? 0) < FORGOT_GAP || this.linksByAccount.count(name, now) >= FORGOT_ACCOUNT) return false;
-    this.lastLink.set(name, now);
+  /**
+   * An account may get another link now, asked from `from` (an IP address's bucket; '' for the logged-in owner):
+   * FORGOT_GAP and FORGOT_ACCOUNT per account and asker, FORGOT_ACCOUNT_ALL per account. Counted when it may.
+   */
+  mayLink(name, now = Date.now(), from = '') {
+    const key = `${name} ${from}`;
+    if (now - (this.lastLink.get(key) ?? 0) < FORGOT_GAP || this.linksByAccount.count(key, now) >= FORGOT_ACCOUNT || this.linksByAccount.count(name, now) >= FORGOT_ACCOUNT_ALL) return false;
+    this.lastLink.set(key, now);
+    this.linksByAccount.add(key, now);
     this.linksByAccount.add(name, now);
     return true;
   }
@@ -477,7 +484,8 @@ export class Accounts {
       : (NAME_RE.test(who) ? [await this.store.getAccount(who)].filter(Boolean) : []);
     const now = Date.now();
     if (!this.mailer?.ready) return;
-    const ok = rows.filter((r) => !r.disabled && this.mayLink(r.username, now));
+    const from = bucketOf(clientIp(req));
+    const ok = rows.filter((r) => !r.disabled && this.mayLink(r.username, now, from));
     if (!ok.length) return;
     const links = [];
     for (const r of ok) links.push({ name: r.username, link: await this.link(r, 'reset', RESET_MS) });
