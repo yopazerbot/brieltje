@@ -836,6 +836,42 @@ export class Villagers {
     return this.world.groundAt(x, z, (hint ?? bare) + 0.6, 0).y;
   }
 
+  /**
+   * The floor under a figure; a sitter's where its shins come down, 30 cm in front of the seat (further out it can be
+   * off the café's raised floor). The seat is solid and within the 60 cm a step reaches: looked up on the seat itself,
+   * a bench was the floor and the Sit clip sat them a bench higher (Yoshi, 18 Dec 2026: "these people are sitting weird").
+   */
+  private floor(x: number, z: number, yaw: number, sit: boolean): number {
+    return sit ? this.ground(x + Math.sin(yaw) * 0.3, z + Math.cos(yaw) * 0.3, null) : this.ground(x, z, null);
+  }
+
+  /** Benches already checked for the side they are sat on (seat → turned round). */
+  private seatWay = new Map<number, boolean>();
+
+  /**
+   * tools/villager_paths.py faces a stone bench away from a back it doesn't have, and on the church square that put
+   * four sitters facing a planter wall a hand's width from their knees. A bench is sat on the other way round, once
+   * and for good, when the side it is faced to is blocked within 60 cm and the other side is open. Checked once the
+   * bench itself is in (solid); the café's chairs face their tables.
+   */
+  private turnSeat(def: VillagerDef, p: VillagerPose): void {
+    const seat = this.set!.seats[def.seat];
+    if (!seat || seat[4] === 1 || this.seatWay.has(def.seat)) return;
+    const d = def as VillagerDef & { face: number };
+    const [x, z] = seat;
+    const bare = this.world.groundAt(x, z, -1e4, 0).y;
+    const top = (dx: number, dz: number) => this.world.groundAt(x + dx, z + dz, bare + 0.6, 0).y - bare;
+    if (top(0, 0) < 0.2) return; // the bench isn't in yet
+    const fx = Math.sin(d.face) * 0.6;
+    const fz = Math.cos(d.face) * 0.6;
+    const turn = top(fx, fz) > 0.25 && top(-fx, -fz) < 0.15;
+    this.seatWay.set(def.seat, turn);
+    if (!turn) return;
+    d.face += Math.PI;
+    seat[2] = d.face;
+    p.yaw = d.face;
+  }
+
   /** A spot free for a body: nothing in the way from the knees to the head. */
   private free(x: number, z: number, y: number): boolean {
     return this.world.boxFree(x, z, 0, 0.25, 0.25, y + 0.35, y + 1.6);
@@ -844,6 +880,7 @@ export class Villagers {
   private make(def: VillagerDef, p: VillagerPose): V | null {
     const pal = this.palFree.pop();
     if (pal === undefined) return null;
+    if (p.sit) this.turnSeat(def, p);
     const r = dice(def.seed + 1);
     const kind = def.kind;
     const v: V = {
@@ -858,7 +895,7 @@ export class Villagers {
     if (def.what === 'cafe') v.flags &= ~(BAG | UMB); // the café's people hold nothing
     // Some walk with their hands in their pockets (not with a handbag, a lead or a child to hold).
     v.pk = (kind === MAN || kind === WOMAN || kind === TEEN) && !def.jog && !def.lead && !def.guards && !(kind === WOMAN && v.flags & BAG) && r() < 0.4;
-    v.ground = this.ground(p.x, p.z, null);
+    v.ground = this.floor(p.x, p.z, p.yaw, p.sit);
     v.y = p.sit ? v.ground + ((this.set!.seats[def.seat]?.[3] ?? 0.45) - 0.45) : v.ground;
     const paint = this.paints.get(def.id);
     if (paint) this.paintOn(v, paint.color);
@@ -1173,7 +1210,7 @@ export class Villagers {
       v.yaw = p.yaw;
       v.speed = p.speed;
       v.placed = true;
-      v.ground = this.ground(v.x, v.z, null);
+      v.ground = this.floor(v.x, v.z, v.yaw, v.sit);
       v.y = v.ground;
     } else {
       // It walks after where the clock has it: at that pace when it is there, quicker to catch up.
@@ -1219,7 +1256,7 @@ export class Villagers {
       // Still (a sitter, someone standing): looked up again every two seconds, as when it came, for a floor that came
       // in after it (the café's rooms, built in idle time once playing: before them it stood on the ground beneath).
       // Only ever up: one that walked onto something higher stays on it.
-      v.ground = Math.max(v.ground, this.ground(v.x, v.z, null));
+      v.ground = Math.max(v.ground, this.floor(v.x, v.z, v.yaw, v.sit));
       v.groundAt = this.clock;
     }
     // A sitter is on its seat: the Sit clip sits on 45 cm, so it goes up or down by the seat's own height.
