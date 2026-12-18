@@ -384,7 +384,7 @@ test("at start only the accounts' access made with the code in use counts", asyn
   assert.equal(homes.granted('kb', H1), false, 'an older code');
   assert.deepEqual([...homes.lasting.keys()], ['anna']);
   const rows = (await call('GET', '/api/admin/homes', undefined, { admin: true })).res.data.rows;
-  assert.deepEqual(rows.find((r) => r.id === H1).accounts, [{ username: 'anna', at }]);
+  assert.deepEqual(rows.find((r) => r.id === H1).accounts, [{ username: 'anna', at, by: 'code' }]);
   sessions.set('ka', { ...sessions.get('ka'), expires: Date.now() - 1 });
   assert.equal(homes.granted('ka', H1), false, 'a session that has ended');
 });

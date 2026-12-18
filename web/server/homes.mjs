@@ -8,6 +8,11 @@
 // code, on any device. It ends when the admin makes a new code, revokes it or changes the home's settings (the generation
 // goes up: a leaked code cuts off everyone who used it), removes it in /admin, or the account is deleted. While the
 // account is switched off it has no session, so no access. Guests keep the session's grant only.
+// The admin can also give an account access without any code (Yoshi, 18 Dec 2026: "give people access to homes easily,
+// or withdraw their access ... without having to exchange the code with them manually"): a home_grants row with the
+// generation BY_ADMIN. It does not depend on a code: it holds while the home is switched on and not past its end, also
+// with no code at all, and a new or revoked code leaves it. It ends when the admin withdraws it or the account is
+// deleted; switched off, the account has no session and so no access. Typing the code never turns it into a code's access.
 //
 // Public:  POST /api/home/unlock {id, code} -> {ok: true, inside} (with a session: that session now has the grant; `inside`
 //          is the home's inside pack, see shared/insideData.mjs, when the private data holds it), or 403 {code:'home_denied'},
@@ -18,6 +23,7 @@
 // Admin:   GET /api/admin/homes (the list), POST /api/admin/homes/:id/code (a new code, shown once),
 //          DELETE /api/admin/homes/:id/code (revoke), POST /api/admin/homes/:id {enabled, expiresAt} (settings),
 //          DELETE /api/admin/homes/:id/access (every account's lasting access) and /access/:name (one account's).
+//          POST /api/admin/homes/:id/access/:name gives account :name access (BY_ADMIN); its live sessions are let in now.
 //          The admin needs no code: POST /api/home/unlock {id} as the admin answers {ok: true}.
 //
 // Guarded against:
@@ -65,6 +71,10 @@ const BLANK = { enabled: false, hash: null, setAt: null, expiresAt: null, unlock
 
 /** Does this home's record open with a code now: switched on, with a code, not past its end? */
 const isLive = (h) => !!(h?.enabled && h.hash && (!h.expiresAt || Date.now() <= Date.parse(`${h.expiresAt}T23:59:59Z`)));
+/** May anyone but the admin go in at all: switched on and not past its end (with or without a code). Access the admin gave asks only this. */
+const isOpen = (h) => !!(h?.enabled && (!h.expiresAt || Date.now() <= Date.parse(`${h.expiresAt}T23:59:59Z`)));
+/** The generation of a home_grants row the admin gave (no code involved): no code's generation is ever negative. */
+export const BY_ADMIN = -1;
 /** The generation of a home's code: up by one with every change the admin makes (a new code, revoked, its settings). */
 const genOf = (h) => (Number.isInteger(h?.gen) ? h.gen : 0);
 
@@ -126,7 +136,7 @@ export class Homes {
       if (!this.state) {
         this.state = s;
         // Only rows made with the home's current code count (an older one is left from a change made while it was written).
-        for (const r of rows) if (findHome(r.home, this.list) && r.gen === genOf(s[r.home])) this.lastingOf(r.username).set(r.home, { gen: r.gen, at: r.at });
+        for (const r of rows) if (findHome(r.home, this.list) && (r.gen === BY_ADMIN || r.gen === genOf(s[r.home]))) this.lastingOf(r.username).set(r.home, { gen: r.gen, at: r.at });
       }
     }
     return this.state;
@@ -186,10 +196,10 @@ export class Homes {
    */
   granted(key, id) {
     if (!key) return false;
-    if (!isLive(this.state?.[id])) return false; // a code that is revoked, replaced, switched off or past its end takes the grants with it (see forget)
     if (!this.who(key)) return false; // the session ended (logged out, a new password, kicked, switched off): nothing, at once
-    // Only a grant made with the code in use now: one given after a code change (a try still on its way) opens nothing.
-    const g = this.grants.get(`${key}|${id}`);
+    // A code that is revoked, replaced, switched off or past its end takes the session grants with it (see forget). Only a
+    // grant made with the code in use now: one given after a code change (a try still on its way) opens nothing.
+    const g = isLive(this.state?.[id]) && this.grants.get(`${key}|${id}`);
     return (!!g && g.until > Date.now() && g.gen === genOf(this.state?.[id])) || this.byAccount(key, id);
   }
 
@@ -199,9 +209,12 @@ export class Homes {
    */
   byAccount(key, id) {
     const h = this.state?.[id];
-    if (!key || !isLive(h)) return false;
+    if (!key) return false;
     const s = this.who(key);
-    return s?.role === 'player' && this.lasting.get(s.username)?.get(id)?.gen === genOf(h);
+    if (s?.role !== 'player') return false;
+    const g = this.lasting.get(s.username)?.get(id);
+    if (g?.gen === BY_ADMIN) return isOpen(h); // given by the admin: no code needed
+    return !!g && isLive(h) && g.gen === genOf(h);
   }
 
   /** The home's grants end (its code or settings changed). */
@@ -209,26 +222,47 @@ export class Homes {
     for (const k of this.grants.keys()) if (k.endsWith(`|${id}`)) this.grants.delete(k);
   }
 
-  /** Every right to home `id` ends: the sessions' and the accounts' (the admin made a new code, revoked it or changed its settings). */
+  /**
+   * Every right to home `id` made with a code ends: the sessions' and the accounts' (the admin made a new code, revoked it
+   * or changed its settings). The access the admin gave stays: it never came from a code.
+   */
   async cut(id) {
     this.forget(id);
-    await this.drop(id, null);
+    await this.drop(id, null, true);
   }
 
   /**
    * Accounts' lasting access to home `id` ends: account `name`'s, or every account's (null). Their sessions' grants of
    * it end too, so they are out now, not in 8 hours. How many accounts had it.
    */
-  async drop(id, name) {
+  async drop(id, name, codeOnly = false) {
     let n = 0;
     for (const u of name === null ? [...this.lasting.keys()] : [name]) {
       const m = this.lasting.get(u);
+      if (codeOnly && m?.get(id)?.gen === BY_ADMIN) continue; // given by the admin: stays, and so does what its sessions hold
       if (m?.delete(id)) n++;
       if (m && !m.size) this.lasting.delete(u);
       for (const k of this.keysOf(u)) this.grants.delete(`${k}|${id}`);
     }
-    await this.store.deleteHomeGrants(id, name);
+    await this.store.deleteHomeGrants(id, name, codeOnly);
     return n;
+  }
+
+  /**
+   * The admin gives account `name` access to home `id` (BY_ADMIN): in the store, here, and to its sessions playing now.
+   * False when there is no such account (the store writes only for one that exists).
+   */
+  async give(id, name) {
+    let saved = false;
+    try {
+      saved = await this.store.saveHomeGrant(name, id, BY_ADMIN);
+    } catch (e) {
+      console.error('home access not written', String(e));
+    }
+    if (!saved) return false;
+    this.lastingOf(name).set(id, { gen: BY_ADMIN, at: new Date().toISOString() });
+    for (const k of this.keysOf(name)) this.onGrant?.(k, id); // in now: its pages get the inside and the doors open
+    return true;
   }
 
   /** Account `name` is gone (deleted by the player or the admin, or unused too long): its lasting access with it (server/accounts.mjs onGone). The store's rows went with the account. */
@@ -244,6 +278,7 @@ export class Homes {
     const s = this.who(key);
     if (s?.role !== 'player') return false;
     const name = s.username;
+    if (this.lasting.get(name)?.get(id)?.gen === BY_ADMIN) return true; // given by the admin already: the code never makes it less
     let saved = false;
     try {
       saved = await this.store.saveHomeGrant(name, id, gen); // false: the account is no longer there
@@ -286,6 +321,14 @@ export class Homes {
     if (acc) {
       const home = findHome(acc[1], this.list);
       if (!home) return (await this.json(res, 404, { error: 'Not found' }), true);
+      if (req.method === 'POST' && acc[2]) {
+        await this.readJson(req); // the same-origin check, as below
+        await this.load();
+        const given = await this.give(home.id, acc[2]);
+        if (!given) return (await this.json(res, 404, { error: 'No account with that name', code: 'noAccount' }), true);
+        console.log(JSON.stringify({ event: 'home_access_given', id: home.id })); // no name
+        return (await this.json(res, 200, { ok: true }), true);
+      }
       if (req.method !== 'DELETE') return (await this.json(res, 405, { error: 'Not allowed' }), true);
       await this.readJson(req); // the same-origin check, as below
       await this.load();
@@ -336,11 +379,11 @@ export class Homes {
       const accounts = [];
       for (const [username, m] of this.lasting) {
         const g = m.get(h.id);
-        if (g && g.gen === genOf(x)) accounts.push({ username, at: g.at ?? null });
+        if (g && (g.gen === BY_ADMIN || g.gen === genOf(x))) accounts.push({ username, at: g.at ?? null, by: g.gen === BY_ADMIN ? 'admin' : 'code' });
       }
       accounts.sort((a, b) => (a.username < b.username ? -1 : 1));
       rows.push({
-        id: h.id, enabled: !!x.enabled, hasCode: !!x.hash, setAt: x.setAt ?? null, expiresAt: x.expiresAt ?? null,
+        id: h.id, open: isOpen(x), enabled: !!x.enabled, hasCode: !!x.hash, setAt: x.setAt ?? null, expiresAt: x.expiresAt ?? null,
         unlocks: x.unlocks ?? 0, fails: (x.fails ?? 0) + (f?.n ?? 0), lastUnlockAt: x.lastUnlockAt ?? null, lastFailAt: f?.at ?? x.lastFailAt ?? null,
         accounts,
       });

@@ -237,6 +237,10 @@
       box.type = field.type || 'text';
       box.value = field.value ?? '';
       box.placeholder = field.placeholder ?? '';
+      // Suggestions under the field (names as option values, never as markup).
+      $('ask-list').replaceChildren(...(field.list ?? []).map((v) => Object.assign(document.createElement('option'), { value: v })));
+      if (field.list?.length) box.setAttribute('list', 'ask-list');
+      else box.removeAttribute('list');
     }
     $('ask-secret').hidden = !secret;
     $('ask-code').textContent = secret;
@@ -1535,9 +1539,10 @@
   // delete (asked twice). Every name and email goes in as text.
   let accounts = [];
   async function loadAccounts() {
-    const r = await fetch('/api/admin/accounts').catch(() => null);
+    const [r, h] = await Promise.all([fetch('/api/admin/accounts').catch(() => null), fetch('/api/admin/homes').catch(() => null)]);
     if (!r || !r.ok) return;
     accounts = (await r.json()).accounts ?? [];
+    if (h?.ok) homeRows = (await h.json()).rows ?? [];
     drawAccounts();
     drawReserved();
   }
@@ -1583,6 +1588,47 @@
     }
     return r.d;
   }
+  // ---- access to the code-locked homes, given by the admin (server/homes.mjs give): no code to pass on. Used by the
+  // Accounts table (a button per home on each row) and the Homes table (Give access).
+  let homeRows = [];
+  const HOME_NAMES = { house: 'Main house (Briel)', bungalow: 'Bungalow', molenhoek_end: 'End house (Molenhoek)', kapellenhoek_home: 'Brick house (Kapellenhoek)' };
+  const homeName = (id) => HOME_NAMES[id] ?? id;
+  /** Account `name`'s access to home `h` (a row of GET /api/admin/homes): null, or { by: 'admin' | 'code', at }. */
+  const accessOf = (h, name) => (h.accounts ?? []).find((a) => a.username === name) ?? null;
+  /** Both tables again after a change: they show the same access. */
+  const reloadAccess = () => { loadHomes(); loadAccounts(); };
+  /** Give account `name` access to home `h`, after asking; a home switched off is switched on with it. True when given. */
+  async function giveHome(b, h, name) {
+    const home = homeName(h.id);
+    const text = [`${name} can go in on any device, without a code, until you withdraw it. A new code doesn't change that.`];
+    if (!h.open) text.push(h.enabled ? 'The home is past its end date: change the expiry to let them in.' : `${home} is switched off now: giving access switches it on (for the accounts you chose${h.hasCode ? ' and the code' : ''}).`);
+    if (!(await ask({ title: `Give ${name} access to ${home}?`, text, ok: 'Give access' }))) return false;
+    return busy(b, async () => {
+      if (!h.enabled) {
+        const on = await call(`/api/admin/homes/${h.id}`, { enabled: true });
+        if (!on.ok) return void (on.status && toast(`${home}: not switched on. Try again.`, 'bad'));
+      }
+      const r = await call(`/api/admin/homes/${h.id}/access/${encodeURIComponent(name)}`, {});
+      if (!r.ok) return void (r.status && toast(r.status === 404 ? `There is no account called ${name}.` : `${name}: not given. Try again.`, 'bad'));
+      toast(`${name} has access to ${home}. If they're playing, they can go in now.`);
+      reloadAccess();
+      return true;
+    });
+  }
+  /** Withdraw account `name`'s access to home `h`, after asking. */
+  async function withdrawHome(b, h, name) {
+    const home = homeName(h.id);
+    const a = accessOf(h, name);
+    const text = [a?.by === 'code' ? `${name} got in with the code. They need the code again to go in.` : `${name} can no longer go in. Anyone inside now is put outside within a second.`];
+    if (!(await ask({ title: `Withdraw ${name}'s access to ${home}?`, text, ok: 'Withdraw access', danger: true }))) return;
+    await busy(b, async () => {
+      const r = await call(`/api/admin/homes/${h.id}/access/${encodeURIComponent(name)}`, null, 'DELETE');
+      if (r.ok) toast(`${name} no longer has access to ${home}.`);
+      else if (r.status) toast(`${name}: not withdrawn. Try again.`, 'bad');
+      reloadAccess();
+    });
+  }
+
   function drawAccounts() {
     const q = $('acct-search').value.trim().toLowerCase();
     const st = $('acct-state').value;
@@ -1628,7 +1674,18 @@
         clearScores(name),
       );
       const email = el('td', '', a.email);
-      tr.append(el('td', 'primary', name), email, sortTd('', a.created), sortTd('', a.seen), state, actions);
+      // A button per home: filled when the account has access (a click withdraws it), plain when not (a click gives it).
+      const homes = el('td', 'homes');
+      for (const h of homeRows) {
+        const has = accessOf(h, name);
+        const label = `${has ? '\u2713 ' : '+ '}${homeName(h.id)}`;
+        const b = btn(label, (x) => (has ? withdrawHome(x, h, name) : giveHome(x, h, name)), has ? 'btn sm' : 'btn ghost sm');
+        b.title = has ? (has.by === 'admin' ? 'Given by you. Click to withdraw.' : 'Got in with the code. Click to withdraw.') : 'No access. Click to give access, no code needed.';
+        b.setAttribute('aria-pressed', String(!!has));
+        homes.append(b);
+      }
+      homes.dataset.sort = String(homeRows.filter((h) => accessOf(h, name)).length);
+      tr.append(el('td', 'primary', name), email, sortTd('', a.created), sortTd('', a.seen), state, homes, actions);
       tr.cells[2].append(dayEl(a.created));
       tr.cells[3].append(dayEl(a.seen));
       return tr;
@@ -2002,12 +2059,13 @@
     }));
   }
 
-  // ---- the code-locked homes (server/homes.mjs): a code for each, shown once
-  const HOME_NAMES = { house: 'Main house (Briel)', bungalow: 'Bungalow', molenhoek_end: 'End house (Molenhoek)', kapellenhoek_home: 'Brick house (Kapellenhoek)' };
+  // ---- the code-locked homes (server/homes.mjs): a code for each, shown once, and the accounts given access
   async function loadHomes() {
     const r = await fetch('/api/admin/homes').catch(() => null);
     if (!r || !r.ok) return;
-    drawHomes(await r.json());
+    const data = await r.json();
+    homeRows = data.rows ?? [];
+    drawHomes(data);
     loadPrivate();
   }
 
@@ -2035,11 +2093,12 @@
       const tr = el('tr');
       const home = HOME_NAMES[h.id] ?? h.id;
       const state = el('td', 'state');
-      state.append(el('span', `pill${h.hasCode && h.enabled ? ' good' : ''}`, !h.hasCode ? 'No code made' : h.enabled ? 'Opens with the code' : 'Code switched off'));
+      const shown = !h.enabled ? 'Switched off' : h.hasCode ? 'Opens with the code' : 'Only the accounts you chose';
+      state.append(el('span', `pill${h.enabled ? ' good' : ''}`, shown));
       const actions = el('td', 'acts');
       actions.append(
         btn(h.hasCode ? 'New code' : 'Make a code', async (b) => {
-          if (h.hasCode && !(await ask({ title: `Make a new code for ${home}?`, text: ['The old code stops working. Everyone who used it loses access, accounts too.', 'You see the new code once.'], ok: 'Make a new code', danger: true }))) return;
+          if (h.hasCode && !(await ask({ title: `Make a new code for ${home}?`, text: ['The old code stops working. Everyone who used it loses access, accounts too. The accounts you gave access keep it.', 'You see the new code once.'], ok: 'Make a new code', danger: true }))) return;
           const r = await busy(b, () => call(`/api/admin/homes/${h.id}/code`, {}));
           if (!r.ok) return void (r.status && toast(`${home}: no code made. Try again.`, 'bad'));
           // Shown once in the dialog, never kept in the page.
@@ -2047,15 +2106,31 @@
           loadHomes();
         }, h.hasCode ? 'btn ghost sm' : 'btn sm'),
       );
-      if (h.hasCode) {
+      actions.append(btn('Give access', async (b) => {
+        if (!accounts.length) await loadAccounts();
+        const names = accounts.filter((a) => !a.disabled && !accessOf(h, a.username)).map((a) => a.username);
+        const v = await ask({
+          title: `Give an account access to ${home}`,
+          text: ['They go in on any device, without a code, until you withdraw it.'],
+          input: { label: 'Account name', placeholder: 'Start typing a name', list: names, check: (x) => (names.includes(x.trim().toLowerCase()) ? '' : 'Pick an account from the list.') },
+          ok: 'Next',
+        });
+        if (v === null) return;
+        await giveHome(b, h, v.trim().toLowerCase());
+      }, 'btn sm'));
+      if (h.hasCode || h.enabled) {
         actions.append(
           btn(h.enabled ? 'Switch off' : 'Switch on', async (b) => {
-            if (h.enabled && !(await ask({ title: `Switch ${home}'s code off?`, text: ['The code stops opening the home, and everyone who used it loses access. You can switch it on again later.'], ok: 'Switch off', danger: true }))) return;
+            if (h.enabled && !(await ask({ title: `Switch ${home} off?`, text: ['Nobody but you goes in, the accounts you gave access neither, until you switch it on again.', 'Everyone who used the code loses that access. The access you gave comes back when you switch it on.'], ok: 'Switch off', danger: true }))) return;
             const r = await busy(b, () => call(`/api/admin/homes/${h.id}`, { enabled: !h.enabled }));
-            if (r.ok) toast(`${home}: code switched ${h.enabled ? 'off' : 'on'}.`);
+            if (r.ok) toast(`${home}: switched ${h.enabled ? 'off' : 'on'}.`);
             else if (r.status) toast(`${home}: not changed. Try again.`, 'bad');
             loadHomes();
           }),
+        );
+      }
+      if (h.hasCode) {
+        actions.append(
           btn('Expiry', async (b) => {
             const v = await ask({
               title: `Until when does ${home}'s code work?`,
@@ -2070,7 +2145,7 @@
             loadHomes();
           }),
           btn('Revoke', async (b) => {
-            if (!(await ask({ title: `Revoke ${home}'s code?`, text: ['The code is deleted. Everyone who used it loses access, accounts too. Only you get in until you make a new code.'], ok: 'Revoke code', danger: true }))) return;
+            if (!(await ask({ title: `Revoke ${home}'s code?`, text: ['The code is deleted. Everyone who used it loses access, accounts too.', 'The accounts you gave access keep it.'], ok: 'Revoke code', danger: true }))) return;
             const r = await busy(b, () => call(`/api/admin/homes/${h.id}/code`, null, 'DELETE'));
             if (r.ok) toast(`${home}: code revoked.`);
             else if (r.status) toast(`${home}: not revoked. Try again.`, 'bad');
@@ -2083,20 +2158,15 @@
       const access = el('td', 'access', kept.length ? '' : '–');
       for (const a of kept) {
         const line = el('span', 'acc');
-        line.append(el('span', '', `${a.username} · ${ymd(a.at)} `), btn('Remove', async (b) => {
-          if (!(await ask({ title: `Remove ${a.username}'s access to ${home}?`, text: ['They need the code again to go in.'], ok: 'Remove access', danger: true }))) return;
-          const r = await busy(b, () => call(`/api/admin/homes/${h.id}/access/${encodeURIComponent(a.username)}`, null, 'DELETE'));
-          if (r.ok) toast(`${a.username} no longer has access to ${home}.`);
-          loadHomes();
-        }));
+        line.append(el('span', '', `${a.username} · ${a.by === 'admin' ? 'given by you' : 'with the code'} · ${ymd(a.at)} `), btn('Withdraw', (b) => withdrawHome(b, h, a.username)));
         access.append(line);
       }
       if (kept.length > 1) {
-        access.append(btn('Remove all', async (b) => {
-          if (!(await ask({ title: `Remove every account's access to ${home}?`, text: [`${count(kept.length, 'account')} need the code again to go in.`], ok: 'Remove all access', danger: true }))) return;
+        access.append(btn('Withdraw all', async (b) => {
+          if (!(await ask({ title: `Withdraw every account's access to ${home}?`, text: [`${count(kept.length, 'account')} can no longer go in, the ones you gave access too.`], ok: 'Withdraw all access', danger: true }))) return;
           const r = await busy(b, () => call(`/api/admin/homes/${h.id}/access`, null, 'DELETE'));
-          if (r.ok) toast(`Every account's access to ${home} removed.`);
-          loadHomes();
+          if (r.ok) toast(`Every account's access to ${home} withdrawn.`);
+          reloadAccess();
         }, 'btn danger sm'));
       }
       const opened = dayTd(h.lastUnlockAt, `${fmt(h.unlocks)}${h.lastUnlockAt ? ' · last ' : ''}`);

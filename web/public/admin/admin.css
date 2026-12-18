@@ -167,6 +167,7 @@ table.log tbody tr:hover td { background: rgba(220, 228, 255, 0.03); }
 table.log td.when { white-space: nowrap; color: var(--soft); }
 table.log td.acts { text-align: right; }
 table.log td.acts .btn { margin: 3px 0 3px 6px; white-space: nowrap; }
+table.log td.homes .btn { margin: 3px 6px 3px 0; white-space: nowrap; }
 table.log .tag { display: block; padding: 0; border: 0; background: none; font-size: 13px; color: var(--muted); }
 table.log a { overflow-wrap: anywhere; }
 time[title] { cursor: help; text-decoration: underline dotted rgba(195, 201, 226, 0.35); text-underline-offset: 3px; }

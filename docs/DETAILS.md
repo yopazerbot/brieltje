@@ -410,7 +410,7 @@ Every home that is in the game is private by default. For a new one:
 1. Register it in `web/shared/homes.mjs` (`BANDS`: one ring for each floor and height range; its doors are found by their id prefix, and the inside's doors are registered from its pack). The registry is code, not admin data. `web/shared/homes.test.mjs` checks the ids.
 2. Build its outside as a public shell and its inside as a private pack with the tools in the private repository (`private-src/`). The inside is written to `web/.private/`.
 3. Seal it: `node tools/private_data.mjs seal`. Commit `web/private/<name>.enc` and `manifest.json`. Never commit the plain file. `web/shared/publicClean.test.mjs` fails on an inside in a public file.
-4. After the deploy, open the admin's Homes tab and make a code for the home. It is shown once. Give it to the owner. The server keeps a scrypt hash only. Revoke it or make a new one there at any time.
+4. After the deploy, open the admin's Homes tab and make a code for the home. It is shown once. Give it to the owner. The server keeps a scrypt hash only. Revoke it or make a new one there at any time. Or, without a code: "Give access" there (or the home buttons on an account in Accounts) lets chosen accounts in until withdrawn; a new code leaves that access.
 
 ### A sign-up's inside choice
 

@@ -110,10 +110,13 @@ export class FileStore {
     await this.save();
     return true;
   }
-  /** One account's access to `home` (`username`), or every account's (null): how many rows went. */
-  async deleteHomeGrants(home, username = null) {
+  /**
+   * One account's access to `home` (`username`), or every account's (null): how many rows went. `codeOnly`: only the
+   * access made with a code, not the access the admin gave (gen -1, server/homes.mjs BY_ADMIN).
+   */
+  async deleteHomeGrants(home, username = null, codeOnly = false) {
     const before = this.data.homeGrants.length;
-    this.data.homeGrants = this.data.homeGrants.filter((r) => r.home !== home || (username !== null && r.username !== username));
+    this.data.homeGrants = this.data.homeGrants.filter((r) => r.home !== home || (username !== null && r.username !== username) || (codeOnly && r.gen === -1));
     if (this.data.homeGrants.length < before) await this.save();
     return before - this.data.homeGrants.length;
   }
@@ -1092,10 +1095,11 @@ class PgStore {
       [username, home, gen]);
     return r.rowCount === 1;
   }
-  async deleteHomeGrants(home, username = null) {
+  async deleteHomeGrants(home, username = null, codeOnly = false) {
+    const keep = codeOnly ? ' and gen <> -1' : ''; // the access the admin gave stays (server/homes.mjs BY_ADMIN)
     const r = username === null
-      ? await this.pool.query('delete from home_grants where home = $1', [home])
-      : await this.pool.query('delete from home_grants where home = $1 and username = $2', [home, username]);
+      ? await this.pool.query(`delete from home_grants where home = $1${keep}`, [home])
+      : await this.pool.query(`delete from home_grants where home = $1 and username = $2${keep}`, [home, username]);
     return r.rowCount;
   }
   async listAccounts() {

@@ -56,9 +56,9 @@ function memoryStore() {
       this.grants = [...this.grants.filter((r) => r.username !== username || r.home !== home), { username, home, gen, at: new Date().toISOString() }];
       return true;
     },
-    async deleteHomeGrants(home, username = null) {
+    async deleteHomeGrants(home, username = null, codeOnly = false) {
       const before = this.grants.length;
-      this.grants = this.grants.filter((r) => r.home !== home || (username !== null && r.username !== username));
+      this.grants = this.grants.filter((r) => r.home !== home || (username !== null && r.username !== username) || (codeOnly && r.gen === -1));
       return before - this.grants.length;
     },
   };
@@ -226,7 +226,9 @@ test('the admin sees the accounts with access and removes one or all; nobody els
   assert.deepEqual(rows.find((r) => r.id === H2).accounts.map((a) => a.username), ['bert']);
   assert.equal((await call('DELETE', `/api/admin/homes/${H1}/access/anna`, undefined, { admin: false, user: bert })).status, 403, 'a player can\'t remove anyone');
   assert.equal((await call('GET', '/api/admin/homes', undefined, { admin: false, user: bert })).status, 403, 'nor see the list');
-  assert.equal((await call('POST', `/api/admin/homes/${H1}/access/anna`, {}, { admin: true })).status, 405);
+  assert.equal((await call('PUT', `/api/admin/homes/${H1}/access/anna`, {}, { admin: true })).status, 405);
+  assert.equal((await call('POST', `/api/admin/homes/${H1}/access/anna`, {}, { admin: false, user: bert })).status, 403, 'a player can\'t give anyone access');
+  assert.equal((await call('POST', `/api/admin/homes/${H1}/access`, {}, { admin: true })).status, 405, 'giving needs a name');
   assert.equal((await call('DELETE', '/api/admin/homes/nowhere/access/anna', undefined, { admin: true })).status, 404);
   assert.equal((await call('DELETE', `/api/admin/homes/${H1}/access/An%20na`, undefined, { admin: true })).status, 404, 'not a name');
   const one = await call('DELETE', `/api/admin/homes/${H1}/access/anna`, undefined, { admin: true });
@@ -277,4 +279,51 @@ test('the limits on guessing are the same for an account', async () => {
   for (let i = 0; i < 9; i++) statuses.push((await unlock(key, 'BBBBB-BBBBB')).status);
   assert.deepEqual(statuses, [403, 403, 403, 403, 403, 403, 403, 403, 429], 'eight tries at a home in ten minutes from one sender');
   assert.equal((await unlock(key, c)).status, 429, 'even the right code, as for anyone');
+});
+
+test('the admin gives an account access without a code: in at once, through code changes and a restart, until withdrawn', async () => {
+  const store = memoryStore();
+  const { homes, call, code, signUp } = await ready(store);
+  const told = [];
+  homes.onGrant = (key, id) => told.push([key, id]);
+  const liesl = await signUp('liesl');
+  const anna = await signUp('anna');
+  // A home switched on with a code, and then the code revoked: nobody but the admin's chosen accounts gets in.
+  await code(H1);
+  assert.equal(homes.granted(liesl, H1), false);
+  assert.equal((await call('POST', `/api/admin/homes/${H1}/access/liesl`, {}, { admin: false })).status, 403, 'admin only');
+  assert.equal((await call('POST', `/api/admin/homes/${H1}/access/nobody`, {}, { admin: true })).status, 404, 'only an account that exists');
+  assert.equal((await call('POST', `/api/admin/homes/${H1}/access/liesl`, {}, { admin: true })).status, 200);
+  assert.ok(homes.granted(liesl, H1), 'in at once');
+  assert.deepEqual(told, [[liesl, H1]], 'the page playing now is told');
+  assert.equal(homes.granted(anna, H1), false);
+  assert.equal(homes.granted(liesl, H2), false, 'that home only');
+  await code(H1); // a new code
+  assert.ok(homes.granted(liesl, H1), 'a new code leaves it');
+  assert.equal((await call('DELETE', `/api/admin/homes/${H1}/code`, {}, { admin: true })).status, 200); // no code at all
+  assert.ok(homes.granted(liesl, H1), 'no code needed');
+  const list = (await call('GET', '/api/admin/homes', null, { admin: true })).data.rows.find((r) => r.id === H1);
+  assert.deepEqual(list.accounts.map((a) => [a.username, a.by]), [['liesl', 'admin']]);
+  // Switched off: nobody, the admin's chosen too; on again: back.
+  await call('POST', `/api/admin/homes/${H1}`, { enabled: false }, { admin: true });
+  assert.equal(homes.granted(liesl, H1), false, 'a home switched off opens for nobody');
+  await call('POST', `/api/admin/homes/${H1}`, { enabled: true }, { admin: true });
+  assert.ok(homes.granted(liesl, H1));
+  // After a restart, from the store.
+  const again = await ready(store);
+  const k2 = await again.logIn('liesl');
+  assert.ok(again.homes.granted(k2, H1), 'kept across a restart');
+  // Withdrawn: out at once.
+  assert.equal((await again.call('DELETE', `/api/admin/homes/${H1}/access/liesl`, null, { admin: true })).status, 200);
+  assert.equal(again.homes.granted(k2, H1), false);
+});
+
+test('typing the code never turns the admin\'s access into a code\'s', async () => {
+  const { homes, call, code, signUp } = await ready();
+  const liesl = await signUp('liesl');
+  const c = await code(H1);
+  await call('POST', `/api/admin/homes/${H1}/access/liesl`, {}, { admin: true });
+  assert.equal((await call('POST', '/api/home/unlock', { id: H1, code: c }, { user: liesl })).status, 200);
+  await code(H1); // a new code
+  assert.ok(homes.granted(liesl, H1), 'still given by the admin');
 });
