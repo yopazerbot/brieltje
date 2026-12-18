@@ -900,9 +900,9 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
           } else if (ride) {
             l.target.copy(worldPos(hips, v)).addScaledVector(UP, -0.6).addScaledVector(right, l.sign * 0.27).addScaledVector(fwd, 0.1);
           } else {
-            // Jumping, one knee comes up ahead and the other leg trails.
+            // Jumping, both knees come up (a hop, not a glide): the leading one higher and ahead, the other under the body.
             const lead = l.sign < 0;
-            l.target.addScaledVector(UP, tuck * (lead ? 0.32 : 0.14) + flyW * 0.09).addScaledVector(fwd, airW * (lead ? 0.16 : -0.16) - trail);
+            l.target.addScaledVector(UP, tuck * (lead ? 0.4 : 0.28) + flyW * 0.09).addScaledVector(fwd, airW * (lead ? 0.16 : -0.08) - trail);
             if (!lead) l.target.addScaledVector(UP, 0.06 * kneel).addScaledVector(fwd, -0.05 * kneel);
           }
           // The knees forward and out (in the stirrups wide; on a bike forward and up, over the pedals; in a car as wide as the seat says).

@@ -26,6 +26,12 @@ const HAND_S = 0.45;
 /** The camera keeps this far from walls, and this far over the ground (m). */
 const SKIN = 0.14;
 const CLEAR = 0.22;
+/**
+ * In a jump the camera rises this part of the way only (of the height over where you left the ground), so your figure
+ * is seen leave the ground: followed all the way, only the world moved and the jump read as floating (Yoshi: "the
+ * jumping looks like flying"). Down past where you left it, it follows all the way (off a wall you stay in view).
+ */
+const HOP_FOLLOW = 0.3;
 /** Nearer to your eyes than this it goes into them; out again from the second (m). */
 const TIGHT = [0.55, 0.8];
 
@@ -71,6 +77,9 @@ export class FootCam {
   private f: Frame = { dist: 3, side: 0.3, lift: 0.1 };
   /** The share of the way back the walls leave, eased outwards only */
   private room = 1;
+  /** Your eyes' height where you left the ground, and how far the camera stays under them in a jump (HOP_FOLLOW) */
+  private rest = NaN;
+  private hop = 0;
   private shoulder = 1;
   private key = false;
   // Your figure: which way it faces, its speed from where it was, its height eased over steps.
@@ -167,8 +176,13 @@ export class FootCam {
     this.f.lift += (want.lift - this.f.lift) * k;
     this.fovScale += (1 + 0.06 * clamp((speed - 2.5) / 3, 0, 1) * (s.aiming ? 0 : 1) * (this.third ? 1 : 0) - this.fovScale) * soft(dt, 4);
 
+    // A jump: the camera stays behind a little (HOP_FOLLOW), and catches up gently once you land.
+    const grounded = s.air < 0.03 || s.flying || !s.alive;
+    if (grounded || !Number.isFinite(this.rest)) this.rest = s.eyeY;
+    const hop = grounded ? 0 : (1 - HOP_FOLLOW) * clamp(s.eyeY - this.rest, 0, 1.5);
+    this.hop += (hop - this.hop) * (grounded ? soft(dt, 8) : 1);
     // Down, you see yourself lying there: filmed over your figure, not from the eyes that sink with you.
-    const pivotY = s.alive ? s.eyeY + this.f.lift : s.feet + 0.9 + this.f.lift;
+    const pivotY = (s.alive ? s.eyeY + this.f.lift : s.feet + 0.9 + this.f.lift) - this.hop;
     const pitch = s.alive ? s.pitch : Math.min(s.pitch, -0.25);
     const cp = Math.cos(pitch);
     const dx = -Math.sin(s.yaw) * cp, dy = Math.sin(pitch), dz = -Math.cos(s.yaw) * cp;
