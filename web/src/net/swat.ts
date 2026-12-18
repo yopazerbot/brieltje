@@ -221,6 +221,12 @@ const SIT = { hips: 0.14, legs: 0.84, back: 0.15, hands: 0.2 };
  * out, the elbows out; a gun comes up in both hands, over the water.
  */
 const WADE = { from: 0.7, full: 1.05, over: 0.1 };
+/**
+ * Changing guns (Yoshi, 18 Dec 2026; filmed, one gun model swapped for the next from one frame to the other): the gun
+ * in their hands goes down `drop` m and out `out` m to the right, the muzzle `tip` rad down, in `time` s it is the
+ * other gun at the bottom and comes back up; the left hand lets go on the way down and takes the new one on the way up.
+ */
+const SWAP = { time: 0.45, drop: 0.28, out: 0.1, tip: 0.9 };
 /** SWIM's breaststroke, each key: [where in the stroke, m ahead, down, out to the side]. The hands from the shoulders. */
 const STROKE_ARM: readonly (readonly [number, number, number, number])[] = [
   [0, 0.56, 0.1, -0.1], // reaching ahead, the hands together
@@ -725,6 +731,8 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
   let lowW = 0; // CARRY: how far the gun is carried low
   const under = new THREE.Vector3(); // a jump from standing: the hips, the feet drawn up under them
   let sinceShot = 9; // s since this figure last fired
+  let held: WeaponId | null = null; // SWAP: the gun in their hands (p.weapon once changed over)
+  let swapT = 1; // SWAP: how far through changing guns (1: done)
   let shownGun: THREE.Group | null = null;
   // The legs and how they move
   let phase = 0;
@@ -1081,7 +1089,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
         weigh(l.a, l.w * go);
       }
       const still = (1 - go) * (1 - deathW);
-      const relaxed = armedW * (p.weapon === 'pistol' ? lowW : 0); // ONE_HAND: the free arm hangs
+      const relaxed = armedW * Math.max((held ?? p.weapon) === 'pistol' ? lowW : 0, swapT < 1 ? Math.sin(Math.PI * swapT) ** 2 : 0); // ONE_HAND, SWAP: the free arm hangs
       weigh(idleArmed, still * (armedW - relaxed));
       weigh(idleFree, still * (1 - armedW + relaxed));
       weigh(death, deathW);
@@ -1419,7 +1427,17 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       hitBody.position.y = 0.73 * low;
       body.crouched = crouchW;
 
-      const gun = p.armed && alive && swimW < 0.5 && ladW < 0.3 && sitW < 0.3 ? guns.get(p.weapon) ?? guns.get('pistol')! : null; // swimming, climbing: put away
+      const armedNow = p.armed && alive && swimW < 0.5 && ladW < 0.3 && sitW < 0.3; // swimming, climbing: put away
+      // SWAP: another gun asked for while one is in their hands: down, changed over at the bottom, back up. Drawn from
+      // nothing, it is just there.
+      if (!armedNow || held === null) (held = p.weapon), (swapT = 1);
+      else if (held !== p.weapon && swapT >= 1) swapT = 0;
+      if (swapT < 1) {
+        swapT = Math.min(1, swapT + dt / SWAP.time);
+        if (swapT >= 0.5) held = p.weapon;
+      }
+      const swapW = swapT < 1 ? Math.sin(Math.PI * swapT) ** 2 : 0;
+      const gun = armedNow ? guns.get(held) ?? guns.get('pistol')! : null;
       if (gun !== shownGun) {
         // A gun put away isn't kept up to date either (the renderer would every frame).
         if (shownGun) shownGun.visible = shownGun.matrixWorldAutoUpdate = false;
@@ -1525,7 +1543,8 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       lowW += (lowWant - lowW) * k(lowWant > lowW ? CARRY.down : CARRY.up);
       const long = shownGun !== guns.get('pistol');
       const one = !long ? lowW : 0; // ONE_HAND
-      const aim = pitch + kick * 0.12 + (-(long ? CARRY.long : CARRY.pistol + (ONE_HAND.down - CARRY.pistol) * one) - pitch) * lowW;
+      const free = Math.max(one, swapW); // the left hand off the gun: ONE_HAND, or changing guns (SWAP)
+      const aim = Math.max(-1.4, pitch + kick * 0.12 + (-(long ? CARRY.long : CARRY.pistol + (ONE_HAND.down - CARRY.pistol) * one) - pitch) * lowW - SWAP.tip * swapW);
       // Aiming frame: barrel where they look, `side` to their right, `upAxis` the top of the gun.
       barrel.set(0, 0, -1).applyQuaternion(rootQ).setY(0).normalize();
       side.crossVectors(barrel, UP).normalize();
@@ -1549,9 +1568,10 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       else gunAt.copy(shoulder).addScaledVector(side, -0.16).addScaledVector(upAxis, 0.03).addScaledVector(barrel, 0.5 - CARRY.in * lowW);
       gunAt.addScaledVector(barrel, -kick * (long ? 0.05 : 0.04));
       gunAt.addScaledVector(UP, Math.cos(phase * Math.PI * 4) * 0.008 * go * (1 - 0.6 * aimW)); // carried along with each step
+      gunAt.addScaledVector(UP, -SWAP.drop * swapW).addScaledVector(side, SWAP.out * swapW); // SWAP: down and out
       basis.makeBasis(side, upAxis, back);
       gripFrame.setFromRotationMatrix(basis);
-      const anchors = t.grip.guns[p.weapon];
+      const anchors = t.grip.guns[held ?? p.weapon];
       gripOffsets[0].copy(anchors.right.at).applyQuaternion(gripFrame);
       gripOffsets[1].copy(anchors.left.at).applyQuaternion(gripFrame);
       for (let i = 0; i < armList.length; i++) worldPos(armList[i].upper, shoulders[i]);
@@ -1568,7 +1588,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       // left hand cups the right. Elbows point down and out.
       for (const f of fingers) {
         const want = anchors.left.cup ? f.cup : f.q;
-        if (f.left && one > 0.001) f.bone.quaternion.slerp(want, 1 - one); // ONE_HAND: the free hand as the clip has it
+        if (f.left && free > 0.001) f.bone.quaternion.slerp(want, 1 - free); // ONE_HAND, SWAP: the free hand as the clip has it
         else f.bone.quaternion.copy(want);
       }
       target.copy(gunAt).add(gripOffsets[0]);
@@ -1577,15 +1597,15 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       alignHand(arms.r.wrist, gripFrame, anchors.right.turn);
       // On a horse the pistol is held in the right hand alone: the left keeps the reins.
       if (saddle && !long && rideW > 0.5) return toReins(arms.l, -1, rideW);
-      if (one > 0.999) return plant(); // ONE_HAND: the left arm as the clip swings it
-      if (one > 0.001) for (let i = 0; i < 3; i++) freeArm[i].copy(leftArm[i].quaternion);
+      if (free > 0.999) return plant(); // ONE_HAND, SWAP: the left arm as the clip swings it
+      if (free > 0.001) for (let i = 0; i < 3; i++) freeArm[i].copy(leftArm[i].quaternion);
       target.copy(gunAt).add(gripOffsets[1]);
       const left = worldPos(arms.l.upper, new THREE.Vector3());
       pole.copy(left).addScaledVector(UP, -0.5).addScaledVector(side, -0.3).addScaledVector(back, 0.1);
       reach(arms.l.upper, arms.l.lower, arms.l.wrist, target, pole);
       alignHand(arms.l.wrist, gripFrame, anchors.left.turn);
-      if (one > 0.001) {
-        for (let i = 0; i < 3; i++) leftArm[i].quaternion.slerp(freeArm[i], one);
+      if (free > 0.001) {
+        for (let i = 0; i < 3; i++) leftArm[i].quaternion.slerp(freeArm[i], free);
         arms.l.upper.updateMatrixWorld(true);
       }
       plant();
