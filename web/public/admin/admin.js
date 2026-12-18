@@ -118,6 +118,7 @@
     fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: data ? JSON.stringify(data) : undefined });
   const fmt = (n) => Math.round(n).toLocaleString('en-GB');
   const count = (n, one) => `${fmt(n || 0)} ${Math.round(n || 0) === 1 ? one : `${one}s`}`;
+  const addrs = (n) => `${fmt(n || 0)} ${Math.round(n || 0) === 1 ? 'address' : 'addresses'}`;
   const hh = (i) => String(i).padStart(2, '0');
   // Dates as the server's Belgian calendar gives them (YYYY-MM-DD), drawn at noon UTC in UTC: no time zone can shift them.
   const cal = (d) => {
@@ -1338,6 +1339,12 @@
     $('gn-mail-state').textContent = night.mail
       ? `Mail is set up (Resend). ${due ? `${count(due, 'mail')} to send: everyone whose status changed since their last mail.` : 'No mails to send.'}`
       : 'Mail is not set up: add RESEND_API_KEY (and MAIL_FROM, on a domain verified in Resend) to the Railway variables.';
+    // The invitation to the interest list: who ticked "mail me", hasn't signed up yet and hasn't had it.
+    const inv = night.invite ?? { due: 0, sent: 0 };
+    $('gn-invite-state').textContent = `People on the interest page who asked for a mail once the meetup is planned and haven't signed up for the night yet. ${inv.due ? `${addrs(inv.due)} to invite.` : 'Nobody left to invite.'}${inv.sent ? ` ${addrs(inv.sent)} invited already.` : ''}`;
+    $('gn-invite').disabled = !night.mail || !inv.due;
+    $('gn-invite').textContent = inv.due ? `Invite the interest list (${inv.due})` : 'Invite the interest list';
+    $('gn-invite-test').disabled = !night.mail;
     $('gn-send').disabled = !night.mail || !due;
     $('gn-send').textContent = due ? `Send mails (${due})` : 'Send mails';
     for (const b of document.querySelectorAll('[data-remind]')) b.disabled = !night.mail;
@@ -1486,6 +1493,32 @@
       if (r?.ok && d.sent === d.due) toast(`${d.sent} test mails sent.`);
       else toast(!r ? 'Sending failed: no connection.' : d.error === 'email' ? 'That is not an email address.' : d.error === 'mail' ? 'Mail is not set up.' : d.error === 'busy' ? 'At most 5 test mailings an hour. Try again later.' : 'Sending failed.', 'bad');
     });
+  });
+  $('gn-invite-test').addEventListener('click', async () => {
+    const to = await ask({
+      title: 'Send the invitation to yourself',
+      text: ['The mail the interest list gets, with "Sam" as the name, to see it in your mail program. At most 5 test mailings an hour.'],
+      input: { label: 'Send it to', type: 'email', placeholder: 'you@example.com', check: (v) => (EMAIL_RE.test(v.trim()) ? '' : 'Type an email address.') },
+      ok: 'Send the test',
+    });
+    if (!to) return;
+    await busy($('gn-invite-test'), async () => {
+      const r = await post('/api/admin/gamenight/invite/test', { to: to.trim() }).catch(() => null);
+      const d = r ? await r.json().catch(() => ({})) : {};
+      if (r?.ok && d.sent === 1) toast('Test invitation sent.');
+      else toast(!r ? 'Sending failed: no connection.' : d.error === 'email' ? 'That is not an email address.' : d.error === 'mail' ? 'Mail is not set up.' : d.error === 'busy' ? 'At most 5 test mailings an hour. Try again later.' : 'Sending failed.', 'bad');
+    });
+  });
+  $('gn-invite').addEventListener('click', async () => {
+    const due = night.invite?.due ?? 0;
+    if (!due || !(await ask({ title: `Send the invitation to ${addrs(due)}?`, text: ['Everyone on the interest page who asked for a mail once the meetup is planned and hasn\'t signed up for the night yet. Each address gets it once.', 'Send it to yourself first to check it.'], ok: `Send ${count(due, 'mail')}`, word: 'invite' }))) return;
+    await busy($('gn-invite'), async () => {
+      const r = await post('/api/admin/gamenight/invite', { expect: due }).catch(() => null);
+      if (r?.status === 409) toast('The list changed in the meantime. Check the number and press again.', 'info');
+      else await mailed(r, 'everyone was invited already');
+      await loadGamenight(false);
+    });
+    drawGamenight();
   });
   $('gn-send').addEventListener('click', async () => {
     const due = gnDue().length;

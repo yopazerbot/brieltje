@@ -405,3 +405,42 @@ test('the duplicate answer can be asked at most 30 times an hour from one connec
     await t.done();
   }
 });
+
+test('the invitation goes once to the interest list, to who asked for it and has not signed up yet', async () => {
+  const t = await setup();
+  try {
+    const add = (email, updates, name = 'Jo Janssens') => t.store.addInterest({ name, email, updates, when: [], party: 1, comments: '', files: [] }, 'h');
+    await add('a@example.test', true, 'An <b>Peeters</b>');
+    await add('b@example.test', false); // did not ask for the mail
+    await add('c@example.test', true); // signs up for the night below
+    await add('A@example.test', true); // the same address again: one mail
+    await t.call('POST', '/api/gamenight', person({ email: 'c@example.test' }));
+    assert.equal((await t.call('POST', '/api/admin/gamenight/invite', { expect: 1 })).status, 403);
+    let r = await t.call('GET', '/api/admin/gamenight', undefined, { admin: true });
+    assert.deepEqual(r.data.invite, { due: 1, sent: 0 });
+    assert.equal((await t.call('POST', '/api/admin/gamenight/invite', { expect: 2 }, { admin: true })).status, 409);
+    const n = t.mails.length;
+    r = await t.call('POST', '/api/admin/gamenight/invite', { expect: 1 }, { admin: true });
+    assert.deepEqual(r.data, { ok: true, due: 1, sent: 1 });
+    const sent = t.mails.slice(n);
+    assert.equal(sent.length, 1);
+    assert.equal(sent[0].to[0], 'a@example.test');
+    assert.match(sent[0].subject, /inschrijvingen .* zijn open/);
+    assert.match(sent[0].text, /^Dag An,/);
+    assert.match(sent[0].text, /Gezinsbond Smetlede-Impe-Papegem/);
+    assert.match(sent[0].text, /https:\/\/brieltje\.test\/inschrijven\//);
+    assert.ok(!sent[0].html.includes('<b>Peeters'));
+    r = await t.call('GET', '/api/admin/gamenight', undefined, { admin: true });
+    assert.deepEqual(r.data.invite, { due: 0, sent: 1 });
+    assert.deepEqual((await t.call('POST', '/api/admin/gamenight/invite', { expect: 0 }, { admin: true })).data, { ok: true, due: 0, sent: 0 });
+    assert.equal(t.mails.length, n + 1);
+    // the test goes only to the address given, marked [Test], and marks nobody
+    r = await t.call('POST', '/api/admin/gamenight/invite/test', { to: 'me@example.test' }, { admin: true });
+    assert.equal(r.data.sent, 1);
+    assert.equal(t.mails.at(-1).to[0], 'me@example.test');
+    assert.match(t.mails.at(-1).subject, /^\[Test\] /);
+    assert.equal((await t.call('POST', '/api/admin/gamenight/invite/test', { to: 'nope' }, { admin: true })).status, 400);
+  } finally {
+    await t.done();
+  }
+});

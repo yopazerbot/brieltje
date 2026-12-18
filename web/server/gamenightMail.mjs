@@ -258,3 +258,39 @@ export function calendarFile(night, parts, site) {
   };
   return `${lines.map(fold).join('\r\n')}\r\n`;
 }
+
+/**
+ * The invitation to everyone who said on the interest page that they'd like to play together and ticked "Mail me
+ * zodra de ontmoeting gepland is" (Yoshi, 18 Dec 2026: "inform them that the registrations are now open ... co-
+ * organized with Gezinsbond ... thank them for expressing their interest before ... they should still register ...
+ * be quick because the seats are limited"). Dutch only, as the sign-up page. `name`: as typed on the interest page;
+ * only its first word is used. No own link: the interest page keeps only a hash of its secret.
+ */
+export function inviteMail({ name }, night, site = 'https://brieltje.be') {
+  const first = String(name ?? '').trim().split(/\s+/)[0] || '';
+  const hello = first ? `Dag ${first},` : 'Dag,';
+  const link = `${site}/inschrijven/`;
+  const subject = 'De inschrijvingen voor de Brieltje game night zijn open';
+  const lead = 'Een tijdje geleden liet je ons weten dat je graag eens samen Brieltje wilt spelen. Bedankt daarvoor! Het is zover: de Brieltje game night komt eraan, samen met ' + PARTNER + '.';
+  const register = 'Je interesse doorgeven was nog geen inschrijving. Wil je erbij zijn? Schrijf je dan nog in op brieltje.be/inschrijven.';
+  const quick = 'Wees er snel bij: het aantal plaatsen is beperkt.';
+  const parts = 'Deel 1 heeft kindvriendelijke spellen, deel 2 is voor 16 jaar en ouder. Je kiest bij het inschrijven welk deel je wilt spelen. Deelnemen is gratis. Breng je eigen laptop of pc mee.';
+  const why = 'Je krijgt deze mail omdat je op de interessepagina van brieltje.be aanvinkte dat we je mochten mailen zodra de ontmoeting gepland was. Liever geen mails meer van ons? Antwoord dan gewoon op deze mail.';
+  const rows = nightRows([1, 2], night);
+  const lines = [hello, '', lead, '', ...rows.map(([k, v]) => `${k}: ${v}`), '', register, quick, '', parts, '', 'Inschrijven:', link, '', why, '', ASK, SIGN, `Privacy: ${site}/legal/privacy.html?lang=nl#nl-interest`, `Voorwaarden: ${site}/legal/terms.html?lang=nl`];
+  const html = shell({
+    preheader: `${longDate(night.date, 'nl')}. Schrijf je snel in: de plaatsen zijn beperkt.`,
+    head: 'De inschrijvingen zijn open!',
+    body: [
+      pHtml(esc(hello)), pHtml(esc(lead)), factsHtml(rows),
+      noteHtml(`<b>${esc(register)}</b><br>${esc(quick)}`),
+      pHtml(esc(parts)),
+      buttonHtml('Schrijf je in', link),
+      `<p style="margin:0 0 4px;color:#c3c9e2;font-size:13px;line-height:1.5">${esc(why)}</p>`,
+    ].join(''),
+    sign: esc(SIGN),
+    site,
+    privacy: 'nl-interest',
+  });
+  return { subject, text: lines.join('\n'), html };
+}

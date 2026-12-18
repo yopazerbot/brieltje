@@ -21,7 +21,9 @@
 // Admin only: GET /api/admin/gamenight, POST /api/admin/gamenight/event (the details), POST
 // /api/admin/gamenight/status (statuses of chosen entries), POST /api/admin/gamenight/mail (the status
 // mails not yet sent), POST /api/admin/gamenight/remind (the reminder, one mail per address), DELETE
-// /api/admin/gamenight/:id (one entry), DELETE /api/admin/gamenight (all of them, after the night).
+// /api/admin/gamenight/:id (one entry), DELETE /api/admin/gamenight (all of them, after the night), POST
+// /api/admin/gamenight/invite/test (the invitation to the interest list, to the admin's own address) and POST
+// /api/admin/gamenight/invite (the invitation to everyone on the interest list who asked for the mail, once each).
 //
 // Guarded against: cross-site posts (same-origin JSON bodies of at most 4 KB, server.mjs; the deletes
 // go through the same check), spam and floods (a trap field, 5 sign-ups an hour per address, 300 a
@@ -32,7 +34,7 @@
 
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { Window } from './feedback.mjs';
-import { calendarFile, cancelledNotice, receivedMail, remindMail, statusMail, suspectNotice } from './gamenightMail.mjs';
+import { calendarFile, cancelledNotice, inviteMail, receivedMail, remindMail, statusMail, suspectNotice } from './gamenightMail.mjs';
 
 // An address a mail can reach: no spaces, brackets, commas or " marks; a domain of letters, digits and hyphens that
 // ends in letters (so no "gmail.com." or "gmail.com,"). The same pattern is on the page (inschrijven.js).
@@ -123,6 +125,8 @@ export class GameNight {
     if (p === '/api/admin/gamenight/mail' && m === 'POST') return (await this.mailStatus(req, res), true);
     if (p === '/api/admin/gamenight/remind' && m === 'POST') return (await this.remind(req, res), true);
     if (p === '/api/admin/gamenight/testmail' && m === 'POST') return (await this.testMail(req, res), true);
+    if (p === '/api/admin/gamenight/invite/test' && m === 'POST') return (await this.inviteTest(req, res), true);
+    if (p === '/api/admin/gamenight/invite' && m === 'POST') return (await this.invite(req, res), true);
     if (p === '/api/admin/gamenight/receipt' && m === 'POST') return (await this.resendReceipt(req, res), true);
     if (p === '/api/admin/gamenight' && m === 'DELETE') {
       await this.readJson(req);
@@ -382,7 +386,65 @@ export class GameNight {
   }
 
   async list(res) {
-    this.json(res, 200, { event: await this.event(), entries: await this.entries(), mail: this.mailer?.ready === true });
+    const { due, invited } = await this.invitees();
+    this.json(res, 200, { event: await this.event(), entries: await this.entries(), mail: this.mailer?.ready === true, invite: { due: due.length, sent: invited } });
+  }
+
+  /**
+   * Who gets the invitation (Yoshi, 18 Dec 2026): everyone on the interest page (server/interest.mjs) who ticked
+   * "Mail me zodra de ontmoeting gepland is" and hasn't had it yet, one per address, but not whoever signed up for
+   * the night already (any status). `due`: [{ email, name, ids }]; `invited`: the addresses mailed before.
+   */
+  async invitees() {
+    const signed = new Set((await this.store.listGamenight()).map(({ data }) => String(data?.email ?? '').toLowerCase()));
+    const rows = (await this.store.listInterest())
+      .map(({ id, data }) => ({ id, data, email: String(data?.email ?? '').trim().toLowerCase() }))
+      .filter((r) => r.data?.updates === true && EMAIL.test(r.email))
+      .sort((x, y) => x.id - y.id);
+    const done = new Set(rows.filter((r) => r.data.invitedAt).map((r) => r.email));
+    const byMail = new Map();
+    for (const r of rows) {
+      if (done.has(r.email) || signed.has(r.email)) continue;
+      if (byMail.has(r.email)) byMail.get(r.email).ids.push(r.id);
+      else byMail.set(r.email, { email: r.email, name: String(r.data.name ?? ''), ids: [r.id] });
+    }
+    return { due: [...byMail.values()], invited: done.size };
+  }
+
+  /** The invitation, with made-up details, to one address the admin gives: to see it in a real mail program. */
+  async inviteTest(req, res) {
+    const b = await this.readJson(req);
+    const to = typeof b.to === 'string' ? b.to.trim().toLowerCase() : '';
+    if (!EMAIL.test(to) || to.length > 200) return this.json(res, 400, { error: 'email' });
+    if (!this.mailer?.ready) return this.json(res, 503, { error: 'mail' });
+    if (!this.tests.hit('all', 5)) return this.json(res, 429, { error: 'busy' });
+    const m = inviteMail({ name: 'Sam' }, await this.event(), this.site);
+    const [ok] = await this.mailer.send([{ to, ...m, subject: `[Test] ${m.subject}` }]);
+    console.log(JSON.stringify({ event: 'gamenight_invite_test', ok }));
+    this.json(res, ok ? 200 : 502, { ok, due: 1, sent: ok ? 1 : 0 });
+  }
+
+  /**
+   * The invitation to the interest list: { expect } must be the number the admin saw (so a double press, or a list
+   * that changed in between, sends nothing). Each address gets it once: its sign-ups are marked invitedAt.
+   */
+  async invite(req, res) {
+    const b = await this.readJson(req);
+    if (!this.mailer?.ready) return this.json(res, 503, { error: 'mail' });
+    const { due } = await this.invitees();
+    if (!Number.isInteger(b.expect) || b.expect !== due.length) return this.json(res, 409, { error: 'changed', due: due.length });
+    if (!due.length) return this.json(res, 200, { ok: true, due: 0, sent: 0 });
+    const night = await this.event();
+    const ok = await this.mailer.send(due.map((x) => ({ to: x.email, ...inviteMail(x, night, this.site) })));
+    const at = new Date().toISOString();
+    let sent = 0;
+    for (let i = 0; i < due.length; i++) {
+      if (!ok[i]) continue;
+      sent++;
+      for (const id of due[i].ids) await this.store.updateInterest(id, { invitedAt: at });
+    }
+    console.log(JSON.stringify({ event: 'gamenight_invite', due: due.length, sent }));
+    this.json(res, 200, { ok: sent === due.length, due: due.length, sent });
   }
 
   /** The admin sets the status of chosen entries: { ids: [..], status }. */
