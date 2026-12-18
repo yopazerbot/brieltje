@@ -80,3 +80,48 @@ test('a low step is still walked or jumped, never climbed', () => {
   p.update(DT, PRESS, camera);
   assert.ok(!p.climbing);
 });
+
+/** Standing at (0, 14) looking at -z, a fence 0.1 m thick 0.4 m ahead, `high` m over the feet, of `mat`; `more` as before. */
+function fence(high, mat = 'wood', more = () => []) {
+  const ground = new Player(new World([], 0), { x: 0, z: 14, yaw: 0 });
+  for (let i = 0; i < 30; i++) ground.update(DT, NONE, camera);
+  const g = ground.feet;
+  const p = new Player(new World([{ ...box(-3, 13.5, 3, 13.6, g - 1, g + high), m: mat }, ...more(g)], 0), { x: 0, z: 14, yaw: 0 });
+  p.canFly = false;
+  for (let i = 0; i < 30; i++) p.update(DT, NONE, camera);
+  return { p, g };
+}
+
+test('over a 1 m fence: hands on it, over and down on the far side, at no more than a sprint along', () => {
+  const { p, g } = fence(1.0);
+  p.update(DT, PRESS, camera);
+  assert.ok(p.climbing, 'vaulting');
+  let fastest = 0;
+  let was = { x: p.x, z: p.z };
+  for (let i = 0; i < 60; i++) {
+    p.update(DT, NONE, camera);
+    fastest = Math.max(fastest, Math.hypot(p.x - was.x, p.z - was.z) / DT);
+    was = { x: p.x, z: p.z };
+  }
+  assert.ok(!p.climbing, 'done within a second');
+  assert.ok(p.z < 13.5 - 0.25, `past it: z ${p.z}`);
+  assert.ok(Math.abs(p.feet - p.ground.y) < 0.02 && Math.abs(p.feet - g) < 0.2, `on the ground beyond: ${p.feet - g}`);
+  assert.ok(fastest < 1.4 * 2.5 * 1.3, `along within the server's pace on foot (game.mjs RUN_SPEED): ${fastest.toFixed(2)} m/s`);
+});
+
+test('no vault where you could not land: something standing just past the fence', () => {
+  const { p } = fence(1.0, 'wood', (g) => [box(-3, 12.8, 3, 13.35, g - 1, g + 2.5)]);
+  p.update(DT, PRESS, camera);
+  assert.ok(!p.climbing);
+});
+
+test('no vault over a hedge, nor over a fence too high for it', () => {
+  for (const [high, mat] of [[1.0, 'hedge'], [1.5, 'wood']]) {
+    const { p, g } = fence(high, mat);
+    p.update(DT, PRESS, camera);
+    assert.ok(!p.climbing, `${mat} ${high}`);
+    run(p, 1.5);
+    assert.ok(p.z > 13.6, `still on this side: ${mat} ${high}`);
+    assert.ok(p.feet < g + 0.1);
+  }
+});

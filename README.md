@@ -86,7 +86,7 @@ It plays best on a laptop or desktop. A graphics preset is picked for your devic
 | Move, look | W A S D (Z Q S D on AZERTY), mouse | Left stick, right stick | Drag on the left, drag on the right |
 | Jump, sprint | Space, Shift | ✕ / A, L3 | On-screen buttons |
 | Walk (the move keys jog) | Alt | Stick tilted a little | Stick pushed a little |
-| Climb onto a ledge (up to 1.6 m) | Space facing it | ✕ / A facing it | Jump button facing it |
+| Climb onto a ledge (up to 1.6 m), over a fence or low wall (up to 1.3 m) | Space facing it | ✕ / A facing it | Jump button facing it |
 | Use (doors, cars, bikes, portals) | E | △ / Y | On-screen button |
 | Shoot, aim | Left click, right click | R2, L2 | On-screen buttons |
 | Whistle for a horse | H | D-pad left | Hold Use |
