@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { typing } from '../keys';
-import { backOff, facing, frameFor, viewKey, type Frame } from '../footView';
+import { backOff, facing, frameFor, turnOf, viewKey, type Frame } from '../footView';
 import { hasSwat, type Body } from '../net/swat';
 import type { WeaponId } from '../weapon';
 import type { World } from './collision';
@@ -282,6 +282,7 @@ export class FootCam {
     this.body!.animate(dt, {
       speed, forward: -this.v.x * sin - this.v.z * cos, side: this.v.x * cos - this.v.z * sin, armed: s.armed, aim: s.aiming, alive: s.alive,
       crouch: s.crouching, flying: s.flying, pitch: withView ? s.pitch : 0, weapon: s.weapon, yaw: this.face, air: s.air, vy: this.v.y,
+      look: withView ? null : { yaw: turnOf(s.yaw - this.face), pitch: s.pitch },
       seat: null, far: camera.position.distanceTo(this.root.position),
     });
   }

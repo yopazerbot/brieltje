@@ -78,6 +78,11 @@ export interface Pose {
   gesture?: 'holster' | 'spot' | 'cuff' | null;
   /** Taken in by an officer (net/handsUp.ts): both hands up over the head, no gun */
   handsUp?: boolean;
+  /**
+   * Where they look from the way the figure faces (rad: `yaw` to the left, `pitch` up), when the figure walks its own way
+   * (filmed from behind, world/footCam.ts): the head, the neck and a little of the chest turn to it (LOOK).
+   */
+  look?: { yaw: number; pitch: number } | null;
   /** On foot, taking hold of something (world/carJack.ts): where the wrists go, left then right, in the world, and how much (0 to 1) */
   grab?: { hands: [THREE.Vector3, THREE.Vector3]; w: number } | null;
 }
@@ -143,6 +148,8 @@ const CROUCH_DROP = 0.3; // m the hips go down crouching (the head ends near a c
 const CROUCH_LEAN = 0.45; // rad the upper body leans forward crouching
 const LEAN = 0.11; // rad the body leans at most into a turn, a start or a stop
 const TWIST = 1.05; // rad the upper body turns before the legs step round (standing)
+/** Looking round (Pose.look): the most the head, neck and chest turn together (rad), past where the head comes back to the front, and how fast (1/s). */
+const LOOK = { max: 1.3, behind: 2.1, ease: 6 };
 const MAX_TWIST = 1.4;
 /**
  * The palette's columns: what each part of the model is painted with (tools/player_gear.py has the same numbers). The
@@ -587,6 +594,8 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
   let dirW = [1, 0, 0, 0]; // forwards, backwards, right, left
   let crouchW = 0;
   let airW = 0;
+  let lookYaw = 0;
+  let lookPitch = 0;
   let flyW = 0;
   let deathW = 0;
   let wasDead = false;
@@ -944,12 +953,23 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
         rotateWorld(neck, UP, twist * 0.15);
         rotateWorld(head, UP, twist * 0.15);
       }
+      // Looking round while walking its own way (as in the open-world games): the head, the neck and the chest share
+      // the turn up to LOOK.max; further round, behind it, the head comes back to the front instead of twisting off.
+      const lk = p.look && alive && !riding ? p.look : null;
+      const wantYaw = lk && Math.abs(lk.yaw) < LOOK.behind ? Math.max(-LOOK.max, Math.min(LOOK.max, lk.yaw)) : 0;
+      lookYaw += (wantYaw - lookYaw) * k(LOOK.ease);
+      lookPitch += ((lk ? Math.max(-0.6, Math.min(0.5, lk.pitch)) : 0) - lookPitch) * k(LOOK.ease);
+      if (Math.abs(lookYaw) > 1e-3) {
+        rotateWorld(spine[2], UP, lookYaw * 0.15);
+        rotateWorld(neck, UP, lookYaw * 0.35);
+        rotateWorld(head, UP, lookYaw * 0.5);
+      }
       if (sitting && Math.abs(sitting.head) > 1e-3) {
         // In a car: the head turns a little into the corner.
         rotateWorld(neck, UP, sitting.head * 0.4);
         rotateWorld(head, UP, sitting.head * 0.6);
       }
-      const pitch = Math.max(-1.2, Math.min(1.2, p.pitch)) * (1 - deathW);
+      const pitch = Math.max(-1.2, Math.min(1.2, p.pitch + lookPitch)) * (1 - deathW);
       if (Math.abs(pitch) > 0.005 || aimW > 0.01) {
         side.set(0, 0, -1).applyQuaternion(rootQ).setY(0).normalize().cross(UP).normalize();
         rotateWorld(neck, side, pitch * (p.armed ? 0.2 : 0.3));
