@@ -54,8 +54,8 @@ const SLIDE_BANK = 0.4;
 const v3 = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 const LIMBS = ['Grip_L', 'Grip_R', 'Elbow_L', 'Elbow_R', 'Foot_L', 'Foot_R', 'Shin_L', 'Shin_R'] as const;
 const BOX: FallPose = {
-  Grip_L: v3(-0.55, 1.62, 0.14), Grip_R: v3(0.55, 1.62, 0.14), Elbow_L: v3(-0.6, 1.3, 0.3), Elbow_R: v3(0.6, 1.3, 0.3),
-  Foot_L: v3(-0.26, 0.34, 0.4), Foot_R: v3(0.26, 0.34, 0.4), Shin_L: v3(-0.2, 0.45, -0.35), Shin_R: v3(0.2, 0.45, -0.35),
+  Grip_L: v3(-0.62, 1.66, 0.1), Grip_R: v3(0.62, 1.66, 0.1), Elbow_L: v3(-0.7, 1.36, 0.18), Elbow_R: v3(0.7, 1.36, 0.18),
+  Foot_L: v3(-0.3, 0.22, 0.3), Foot_R: v3(0.3, 0.22, 0.3), Shin_L: v3(-0.25, 0.48, -0.32), Shin_R: v3(0.25, 0.48, -0.32),
 };
 const TRACK: FallPose = {
   Grip_L: v3(-0.42, 0.95, 0.2), Grip_R: v3(0.42, 0.95, 0.2), Elbow_L: v3(-0.5, 1.2, 0.25), Elbow_R: v3(0.5, 1.2, 0.25),
@@ -263,7 +263,9 @@ export class Parachutes {
       // By night the glow goes altogether, and the cloth takes less of the moon: high in the open, facing it
       // square on, the white panels were over ten times as bright as the moonlit house walls in the same frame
       // (the houses' light is baked, the canopy's is the moon's full light). Now about twice as bright.
-      const light = daylight() * (1 - mood.night);
+      // Gone at dusk too (the sun low): in the dark scene the bloom made the pack's coloured flap a glowing disc.
+      const dusk = (mood.current === 'dusk' ? 1 - mood.blend : 0) + (mood.next === 'dusk' ? mood.blend : 0);
+      const light = daylight() * (1 - mood.night) * (1 - dusk);
       const cloth = 1 - CLOTH_NIGHT * mood.night;
       for (const m of this.glowing) {
         m.emissiveIntensity = light;

@@ -17,7 +17,7 @@ import type { Body } from '../net/swat';
 const OUT_S = 0.9;
 const IN_S = 0.6;
 /** The point filmed, over your feet (m), and how far the camera is from it: in the free fall, under the canopy. */
-const FALL = { height: 0.9, dist: 3.6 };
+const FALL = { height: 1.3, dist: 4.5 };
 const CANOPY = { height: 3, dist: 7.5 };
 /** The camera this much above the line it looks along (times its distance): the figure a little below the middle. */
 const LIFT = 0.17;
