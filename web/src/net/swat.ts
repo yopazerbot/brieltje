@@ -162,22 +162,23 @@ const HARD_LAND = { from: 6, most: 0.45, down: 0.12, time: 0.8, bend: 0.75 };
 const FOOTING = { most: 0.4, ease: 18 };
 const MAX_TWIST = 1.4;
 /**
- * Feet that stay where they are put (Yoshi, 18 Dec 2026: "really smooth and triple-A worthy"). A foot the clips have on
- * the ground holds its place and its heading, as a real foot does, instead of gliding with the blend of the strides
- * (setting off, stopping, a change of pace); when the clips lift it, it follows them again over `release` s. Standing
- * (under `still` m/s), a foot the body has moved or turned away from (past `reach` m or `turn` rad from where the clips
- * want it) lifts and takes a short step there, one foot at a time (`time` s, `lift` m high). Moving, it stays put until
- * the clips lift it, as a planted foot does when setting off, and steps only once it is `stretch` times that far off
- * (turning round). On the ground: the ankle under `ground` m over its standing height.
- */
-/**
  * Standing still, not aiming: the weight goes slowly from one leg to the other (the hips `sway` m to the side over a
  * `period` of s, a little lower over the leg that takes it; the held feet stay, LOCK), and a figure that looks nowhere in
  * particular (no Pose.look: others' figures, the villagers) glances aside now and then: every `every` s (from .. to), up
  * to `most` rad, held `hold` s (from .. to).
  */
 const IDLE = { sway: 0.02, period: 7, ease: 1.5, every: [4, 9], most: 0.6, hold: [0.8, 1.8] } as const;
-const LOCK = { reach: 0.16, turn: 0.5, time: 0.22, lift: 0.07, ground: 0.035, release: 0.1, still: 0.3, stretch: 2.5 };
+/**
+ * Feet that stay where they are put (Yoshi, 18 Dec 2026: "really smooth and triple-A worthy"). A foot the clips have on
+ * the ground holds its place and its heading, as a real foot does, instead of gliding with the blend of the strides
+ * (setting off, stopping, a change of pace); when the clips lift it, it follows them again over `release` s. Standing
+ * (under `still` m/s and not speeding up), a foot the body has moved or turned away from (past `reach` m or `turn` rad
+ * from where the clips want it) lifts and takes a short step there, one foot at a time (`time` s, `lift` m high); past
+ * `going` m/s such a step gives way to the stride. Moving, a foot stays put until the clips lift it, as a planted foot
+ * does when setting off, and steps only once it is `stretch` times that far off (turning round). On the ground: the
+ * ankle under `ground` m over its standing height.
+ */
+const LOCK = { reach: 0.16, turn: 0.5, time: 0.22, lift: 0.07, ground: 0.035, release: 0.1, still: 0.3, going: 0.6, stretch: 2.5 };
 /**
  * The palette's columns: what each part of the model is painted with (tools/player_gear.py has the same numbers). The
  * upper arms, the bands round them, the plate carrier and the band round the helmet have columns of their own for a team
@@ -498,7 +499,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
     /** How far the ground under this foot is above (+) or below the figure's floor (m, eased: FOOTING) */
     off: 0,
     /** LOCK: held in place (where, and the way the legs faced then), or stepping from `from` (`step` 0..1, -1 not stepping) */
-    held: false, w: 0, at: new THREE.Vector3(), atYaw: 0, from: new THREE.Vector3(), fromYaw: 0, step: -1, lift: 0,
+    held: false, stand: false, w: 0, at: new THREE.Vector3(), atYaw: 0, from: new THREE.Vector3(), fromYaw: 0, step: -1, lift: 0,
     /** The ankle's height over the floor standing (m, from the model as it is made) */
     rest: 0,
   }));
@@ -647,6 +648,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
   let bank = 0;
   let surge = 0;
   let lockW = 0; // LOCK: how much the feet may hold their places (on foot, on the ground)
+  let lockSpeed = 0; // LOCK: the speed a frame ago (setting off: no standing step)
   let idleW = 0; // IDLE: how still they stand
   const idleSeed = Math.random() * 10; // not all in step
   let glanceIn = IDLE.every[0] + Math.random() * (IDLE.every[1] - IDLE.every[0]);
@@ -988,7 +990,9 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
         const legsYaw = Math.atan2(fwd.x, fwd.z);
         const held = lockW > 0.01 && !riding;
         if (held) {
-          const still = p.speed < LOCK.still;
+          // Standing: slow and not setting off. A standing step under way when they set off gives way to the stride.
+          const still = p.speed < LOCK.still && p.speed <= lockSpeed + 0.02;
+          if (p.speed > LOCK.going) for (const l of legs) if (l.step >= 0 && l.stand) Object.assign(l, { step: -1, lift: 0, held: false });
           const off = (l: (typeof legs)[number]) => Math.max(Math.hypot(l.at.x - l.planted.x, l.at.z - l.planted.z) / LOCK.reach, Math.abs(wrap(legsYaw - l.atYaw)) / LOCK.turn);
           for (const l of legs) {
             if (l.step >= 0) continue;
@@ -1006,6 +1010,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
             const far = off(legs[0]) >= off(legs[1]) ? legs[0] : legs[1];
             if (far.held && (still ? legs.every((l) => l.held) && off(far) > 1 : off(far) > LOCK.stretch)) {
               far.step = 0;
+              far.stand = still;
               far.from.copy(far.at);
               far.fromYaw = far.atYaw;
             }
@@ -1025,6 +1030,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
             }
           }
         }
+        lockSpeed = p.speed;
         for (const l of legs) {
           l.target.copy(l.planted);
           if (cycling) {
