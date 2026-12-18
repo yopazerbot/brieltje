@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import type { Car } from './car';
 import type { Seat } from '../net/avatars';
 import { SEAT_HIP, hasSwat, type Body, type Pose } from '../net/swat';
+import { boarded, seatCopy, type CarSeat as BoardSeat } from './carBoard';
 
 /**
  * Where the people sit in each model, in the model's own frame (Car.cabin: x to the car's right, y up from the ground,
@@ -180,6 +181,8 @@ export class CarPeople {
   private ownSwat = false;
   /** The car and seat your figure sits in this frame */
   private ownIn: { car: Car; seat: number } | null = null;
+  /** Your seat on the way in or out (world/carBoard.ts) */
+  private ownBoard: Place | null = null;
   /** The lighter dark glass (one for every car) and the dark one it stands in for */
   private litGlass: THREE.Material | null = null;
   private dark: THREE.Material | null = null;
@@ -197,9 +200,10 @@ export class CarPeople {
   /**
    * Every frame, after the cars are placed and before the others are posed (net/avatars.ts tick): each car's seats where
    * its full model is drawn, your figure in yours (`mine`: the car you are in, and whether in the passenger seat), the
-   * lighter glass on the cars with someone in them.
+   * lighter glass on the cars with someone in them. `mine.board`: on the way in or out, how far in (0..1) from where you
+   * stand (`from`, on the ground).
    */
-  update(dt: number, cars: readonly Car[], mine: { car: Car; passenger: boolean } | null, colour: string, camera: THREE.Camera): void {
+  update(dt: number, cars: readonly Car[], mine: { car: Car; passenger: boolean; board?: { w: number; from: THREE.Vector3 } } | null, colour: string, camera: THREE.Camera): void {
     const eye = camera.position;
     for (const [car, o] of this.occupied) {
       if (cars.includes(car)) continue;
@@ -233,6 +237,14 @@ export class CarPeople {
       }
       if (mine?.car === car) {
         ownAt = o.places[mine.passenger ? 1 : 0];
+        if (mine.board && mine.board.w < 1) {
+          const at: Place = ownAt;
+          this.ownBoard ??= { seat: seatCopy(at.seat as BoardSeat), head: new THREE.Vector3() };
+          boarded(this.ownBoard.seat as BoardSeat, at.seat as BoardSeat, mine.board.from, mine.board.w);
+          const r = this.ownBoard.seat.root;
+          this.ownBoard.head.set(r.x, r.y + 1.6, r.z);
+          ownAt = this.ownBoard;
+        }
         ownFar = far;
         this.ownIn = { car, seat: mine.passenger ? 1 : 0 };
       }

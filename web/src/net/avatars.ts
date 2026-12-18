@@ -1,3 +1,4 @@
+import { BOARD_NEAR, BOARD_S, boarded, copySeat, seatCopy, type CarSeat } from '../world/carBoard';
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -395,6 +396,7 @@ export interface Seat {
 }
 const _tagQ = new THREE.Quaternion();
 const _foot = new THREE.Vector3();
+const _stood = new THREE.Vector3();
 const _saddle = new THREE.Vector3();
 /** s to get on or off a horse: the figure goes between the ground beside it and the saddle, no pop */
 const MOUNT_S = 0.4;
@@ -468,6 +470,10 @@ interface Avatar {
    * and the last saddle (its place, way and stirrups) for the way down.
    */
   ride?: { w: number; ground: THREE.Vector3; seat: Seat & { horse: RiderFeel } };
+  /** Getting into a car's seat or out of it (world/carBoard.ts): how far in, the seat as last drawn, where they stood, the seat to draw */
+  board?: { w: number; seat: CarSeat; from: THREE.Vector3; out: CarSeat };
+  /** Where they last stood on their feet (not seated): where a step into a car starts */
+  stood?: THREE.Vector3;
 }
 
 const ANGLES = [false, false, false, true, true] as const; // x, y, z, yaw, pitch
@@ -778,7 +784,7 @@ export class Avatars {
       // The ground under them: for jumps and falls, and for their shadow patch (only near enough to see).
       const ground = this.groundAt && !t.d && far < 80 ? this.groundAt(x, z, y) : y;
       // On a horse: in its saddle as it is drawn (it bounces and rocks), facing its way.
-      const seat = alive && this.seatOf ? this.seatOf(name) : null;
+      const seat = this.boardCar(a, alive && this.seatOf ? this.seatOf(name) : null, alive, dt, jumped, _stood.set(x + a.push.x, y, z + a.push.y)); // in a car's seat, or on the way in or out
       const saddle = this.mounting(a, seat, alive, dt, jumped, _foot.set(x + a.push.x, y, z + a.push.y)); // on or off a horse
       if (seat?.root) a.root.position.set(seat.root.x, seat.root.y, seat.root.z); // on a bike: leaning with it
       else if (saddle) a.root.position.copy(saddle.at);
@@ -910,6 +916,37 @@ export class Avatars {
     _saddle.set(r.seat.x, r.seat.y - SEAT_HIP, r.seat.z);
     const at = foot.set(r.ground.x + (_saddle.x - r.ground.x) * over, r.ground.y + (_saddle.y - r.ground.y) * up, r.ground.z + (_saddle.z - r.ground.z) * over);
     return { at, seat: r.seat, w: w * w * (3 - 2 * w) };
+  }
+
+  /**
+   * Into a car's seat (not a helicopter's) over BOARD_S from where they last stood beside it, and out of it to where they
+   * then stand (world/carBoard.ts). Seen already seated (just joined, a teleport) or standing far from it, at once.
+   * Returns the seat to draw them in (one on the way in or out), or `seat` as it is.
+   */
+  private boardCar(a: Avatar, seat: Seat | null, alive: boolean, dt: number, jumped: boolean, foot: THREE.Vector3): Seat | null {
+    const inCar = alive && seat?.car && !seat.car.frame && seat.root && seat.quat ? (seat as CarSeat) : null;
+    if (!seat) (a.stood ??= new THREE.Vector3()).copy(foot);
+    if (!a.board) {
+      if (!inCar) return seat;
+      const near = !jumped && !!a.stood && Math.hypot(a.stood.x - inCar.root.x, a.stood.z - inCar.root.z) < BOARD_NEAR;
+      a.board = { w: near ? 0 : 1, seat: seatCopy(inCar), from: near ? a.stood!.clone() : new THREE.Vector3(), out: seatCopy(inCar) };
+    }
+    const b = a.board;
+    if (inCar) {
+      copySeat(b.seat, inCar);
+      b.w = Math.min(1, b.w + dt / BOARD_S);
+      if (b.w >= 1) return inCar;
+    } else {
+      // Out: from the seat as it was left to where they stand now, when that is by it; else on their feet at once.
+      b.from.copy(foot);
+      const by = Math.hypot(foot.x - b.seat.root.x, foot.z - b.seat.root.z) < BOARD_NEAR;
+      b.w = alive && by && !seat ? Math.max(0, b.w - dt / BOARD_S) : 0;
+      if (b.w <= 0) {
+        a.board = undefined;
+        return seat;
+      }
+    }
+    return boarded(b.out, b.seat, b.from, b.w);
   }
 
   private apart(walkers: Avatar[], dt: number, me?: { x: number; z: number } | null): void {

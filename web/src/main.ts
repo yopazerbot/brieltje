@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { BOARD_NEAR, BOARD_S } from './world/carBoard';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -2788,7 +2789,20 @@ function spareStreet(): void {
   c.update(0, true);
   setTimeout(() => void precompile(c.group), 500); // its model is in by then
 }
+/**
+ * Your figure on its way into the seat (world/carBoard.ts): from where you stood, if that is by the car; and on its way
+ * out, to where you then stand (`leftCar`, while your figure on foot is not drawn).
+ */
+const boardIn = { t: BOARD_S, from: new THREE.Vector3() };
+let leftCar: { car: Car; passenger: boolean; t: number; x: number; z: number } | null = null;
+const _leftFrom = new THREE.Vector3();
+function boardStart(): void {
+  boardIn.from.set(player.x, player.feet, player.z);
+  boardIn.t = Math.hypot(player.x - car.x, player.z - car.z) < BOARD_NEAR + 1 ? 0 : BOARD_S;
+  leftCar = null;
+}
 function startDriving(): void {
+  boardStart();
   driving = true;
   wantCar = false;
   streetRide.asked = null;
@@ -2798,6 +2812,7 @@ function startDriving(): void {
 }
 /** In the passenger seat: the car (someone else drives) carries you, the camera behind it. */
 function startRiding(): void {
+  boardStart();
   riding = true;
   wantCar = false;
   sunk.reset();
@@ -2808,6 +2823,7 @@ function getOut(tell = true): void {
   if (!driving && !riding) return;
   const wasRiding = riding;
   jacks.end(car.id); // still pulling its driver out: left at that
+  const rolling = Math.abs(car.speed) > 2.5; // out of a moving car: on the ground at once (and tumbling)
   if (driving) car.leave();
   car.driver = driving ? null : car.driver;
   if (!wasRiding) car.openDoor(true, 0.45);
@@ -2816,6 +2832,7 @@ function getOut(tell = true): void {
   const yaw = Math.atan2(camera.position.x - car.x, camera.position.z - car.z);
   player.place(at.x, at.z, world.groundAt(at.x, at.z, car.y + 0.3, 0.5).y, yaw, 0);
   player.update(0, NO_INPUT, camera);
+  leftCar = rolling || jacks.mine(car) ? null : { car, passenger: wasRiding, t: 0, x: player.x, z: player.z };
   if (tell) net.send({ t: 'car', op: 'out' });
 }
 
@@ -4840,7 +4857,12 @@ renderer.setAnimationLoop((now: number) => {
   jacks.update(dt, camera.position); // a car being taken, and the village's drivers at their wheels (world/carJack.ts)
   for (const c of cars) c.update(dt, driving && c === car, camera.position);
   jacks.shoot(dt, camera);
-  carPeople.update(dt, cars, (driving || riding) && !jacks.mine(car) ? { car, passenger: riding } : null, myColour(), camera); // seated as the cars are drawn
+  if (boardIn.t < BOARD_S) boardIn.t += dt;
+  if (leftCar && ((leftCar.t += dt) >= BOARD_S || driving || riding || !combat.alive || Math.hypot(player.x - leftCar.x, player.z - leftCar.z) > 0.6)) leftCar = null; // walked off: on your feet at once
+  const mySeat = (driving || riding) && !jacks.mine(car)
+    ? { car, passenger: riding, board: { w: boardIn.t / BOARD_S, from: boardIn.from } }
+    : leftCar ? { car: leftCar.car, passenger: leftCar.passenger, board: { w: 1 - leftCar.t / BOARD_S, from: _leftFrom.set(player.x, player.feet, player.z) } } : null;
+  carPeople.update(dt, cars, mySeat, myColour(), camera); // seated as the cars are drawn, or on the way in or out
   helis.update(dt, camera, !menu.open && combat.alive); // the helicopters and, flying, their instruments
   rotorWash.update(dt, helis.machines, camera.position, !phone && quality !== 'low'); // their downwash (world/rotorWash.ts): on Low and phones the dust only
   heliPeople.update(dt, helis.machines, helis.heli ? { heli: helis.heli, seat: helis.seat ?? 0 } : null, myColour(), camera); // seated as the machines are drawn
@@ -4943,7 +4965,7 @@ renderer.setAnimationLoop((now: number) => {
   // Your figure in the saddle while filmed from behind (world/horseCam.ts), where the horse is drawn this frame.
   horseCam.pose(dt, horses.mySeat(), { yaw: camera.rotation.y, pitch: horses.look.pitch, armed: weapon.enabled && !games.peaceful, aim: false, weapon: weapon.current, eye: camera.position });
   // Your figure on foot while filmed from behind (world/footCam.ts).
-  footCam.pose(dt, camera, driving || riding || helis.aboard || horses.mounted >= 0 || horseCall.behind >= 0 || bikes.mounted || watching ? null : footNow(weapon.aimAmount > 0.5 || (frame.aimHeld && !menu.open)), dropView.outside);
+  footCam.pose(dt, camera, driving || riding || helis.aboard || horses.mounted >= 0 || horseCall.behind >= 0 || bikes.mounted || watching ? null : footNow(weapon.aimAmount > 0.5 || (frame.aimHeld && !menu.open)), dropView.outside || leftCar !== null);
   bikes.update(dt, camera.position);
   christmas.update(dt, seasonNow().christmas, camera, renderer.domElement.height);
   sinterklaas.update(dt, camera, driving || riding || horses.mounted >= 0 || bikes.mounted ? null : { x: player.x, z: player.z }, !menu.open, { w: window.innerWidth, h: window.innerHeight });
