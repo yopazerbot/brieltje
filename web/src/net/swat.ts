@@ -83,6 +83,8 @@ export interface Pose {
    * (filmed from behind, world/footCam.ts): the head, the neck and a little of the chest turn to it (LOOK).
    */
   look?: { yaw: number; pitch: number } | null;
+  /** The ground's height under a point (x, z) near the floor `y` the figure stands on: each foot on its own step or slope (FOOTING). Null: the floor under both. */
+  ground?: ((x: number, z: number, y: number) => number) | null;
   /** On foot, taking hold of something (world/carJack.ts): where the wrists go, left then right, in the world, and how much (0 to 1) */
   grab?: { hands: [THREE.Vector3, THREE.Vector3]; w: number } | null;
 }
@@ -150,6 +152,8 @@ const LEAN = 0.11; // rad the body leans at most into a turn, a start or a stop
 const TWIST = 1.05; // rad the upper body turns before the legs step round (standing)
 /** Looking round (Pose.look): the most the head, neck and chest turn together (rad), past where the head comes back to the front, and how fast (1/s). */
 const LOOK = { max: 1.3, behind: 2.1, ease: 6 };
+/** A foot on a step or a slope (Pose.ground): at most this far over or under the figure's floor (m; past it, a ledge: the foot stays as it is), and how fast it follows (1/s). */
+const FOOTING = { most: 0.4, ease: 18 };
 const MAX_TWIST = 1.4;
 /**
  * The palette's columns: what each part of the model is painted with (tools/player_gear.py has the same numbers). The
@@ -468,6 +472,8 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
     upper: bone(`UpperLeg${s}`), lower: bone(`LowerLeg${s}`), ankle: bone(`LowerLeg${s}_end`), foot: bone(`Foot${s}`), toe: bone(`Toe${s}`),
     sign: s === 'L' ? -1 : 1, // the model's left is the player's left: -x in the root
     planted: new THREE.Vector3(), target: new THREE.Vector3(),
+    /** How far the ground under this foot is above (+) or below the figure's floor (m, eased: FOOTING) */
+    off: 0,
   }));
   const ikLegs = legs.every((l) => l.upper && l.lower && l.ankle && l.foot) && !!hips;
   // The bones posed here after the clips, and their pose straight from the clips. The mixer only
@@ -868,10 +874,23 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
         seatRight.copy(right);
         seatUp.copy(UP);
       }
-      if (ikLegs && deathW < 0.99 && (crouchW > 0.005 || airW > 0.005 || flyW > 0.005 || riding || dip > 0)) {
+      // Each foot on the ground under it (a kerb, a stair, a slope): its target up or down by the difference from the
+      // floor the figure stands on, the hips down as far as the lower foot needs. On the ground only, walking or standing.
+      let footing = false;
+      if (ikLegs && p.ground && alive && !riding && !flying && airW < 0.5) {
+        const floor = root.matrixWorld.elements[13];
+        for (const l of legs) {
+          worldPos(l.ankle, l.planted);
+          const d = p.ground(l.planted.x, l.planted.z, floor) - floor;
+          const want = Math.abs(d) <= FOOTING.most ? d : 0; // past it a ledge: the foot as the clip has it
+          l.off += (want - l.off) * k(FOOTING.ease);
+          if (Math.abs(l.off) > 0.005) footing = true;
+        }
+      } else for (const l of legs) l.off += (0 - l.off) * k(FOOTING.ease);
+      if (ikLegs && deathW < 0.99 && (crouchW > 0.005 || airW > 0.005 || flyW > 0.005 || riding || dip > 0 || footing)) {
         const live = 1 - deathW;
         for (const l of legs) worldPos(l.ankle, l.planted);
-        const drop = (CROUCH_DROP * crouchW + dip) * live;
+        const drop = (CROUCH_DROP * crouchW + dip + (footing ? Math.max(0, -Math.min(legs[0].off, legs[1].off)) : 0)) * live;
         const ride = riding ? 1 : 0;
         const bob = flyW * Math.sin(clock * 1.7) * 0.04;
         if (drop > 1e-3 || bob !== 0) {
@@ -913,6 +932,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
             const lead = l.sign < 0;
             l.target.addScaledVector(UP, tuck * (lead ? 0.4 : 0.28) + flyW * 0.09).addScaledVector(fwd, airW * (lead ? 0.16 : -0.08) - trail);
             if (!lead) l.target.addScaledVector(UP, 0.06 * kneel).addScaledVector(fwd, -0.05 * kneel);
+            l.target.y += l.off * live; // on its own step
           }
           // The knees forward and out (in the stirrups wide; on a bike forward and up, over the pedals; in a car as wide as the seat says).
           if (saddle) worldPos(l.upper, pole).addScaledVector(fwd, 0.7).addScaledVector(right, l.sign * (0.04 + 0.2 * rideW)).addScaledVector(UP, -0.25); // along the saddle's flap

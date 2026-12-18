@@ -88,6 +88,8 @@ export class FootCam {
   private key = false;
   // Your figure: which way it faces, its speed from where it was, its height eased over steps.
   private face = 0;
+  /** The ground under each of your figure's feet (net/swat.ts FOOTING) */
+  private footing = (x: number, z: number, y: number) => this.world.groundAt(x, z, y + 0.3, 0.6).y;
   /** The figure faces its own way now (not where you look): the others are told it (main.ts, the state's `fy`) */
   private own = false;
   /** The way your figure faces while it walks its own way (filmed from behind, not aiming): null when it faces where you look. */
@@ -283,6 +285,7 @@ export class FootCam {
       speed, forward: -this.v.x * sin - this.v.z * cos, side: this.v.x * cos - this.v.z * sin, armed: s.armed, aim: s.aiming, alive: s.alive,
       crouch: s.crouching, flying: s.flying, pitch: withView ? s.pitch : 0, weapon: s.weapon, yaw: this.face, air: s.air, vy: this.v.y,
       look: withView ? null : { yaw: turnOf(s.yaw - this.face), pitch: s.pitch },
+      ground: this.footing,
       seat: null, far: camera.position.distanceTo(this.root.position),
     });
   }
