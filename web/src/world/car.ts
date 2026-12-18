@@ -1244,7 +1244,7 @@ export class Car {
    * It looks a touch into a turn, and while the car slides it looks where the car goes.
    * With reduced motion asked for (the system's setting) it doesn't sway, lean or widen.
    */
-  chase(camera: THREE.PerspectiveCamera, dt: number, turnX: number, turnY: number): void {
+  chase(camera: THREE.PerspectiveCamera, dt: number, turnX: number, turnY: number, back = false): void {
     this.camYaw = angle(this.camYaw - turnX);
     this.camPitch = Math.max(-0.1, Math.min(1.1, this.camPitch + turnY));
     this.lookIdle = turnX || turnY ? 0 : this.lookIdle + dt;
@@ -1264,7 +1264,8 @@ export class Car {
     const swing = angle(heading - this.camHeading) * (1 - Math.exp(-dt * (CAM_FOLLOW - (CAM_FOLLOW - CAM_SLIDE) * Math.min(1, Math.abs(slip) * 3))));
     const most = CAM_SWING * Math.max(0, dt);
     this.camHeading += Math.max(-most, Math.min(most, swing));
-    const h = this.camHeading + this.camYaw;
+    // Looking behind (C or R3 held): at once, as in the driving games; let go and it is behind the car again.
+    const h = this.camHeading + this.camYaw + (back ? Math.PI : 0);
     const d = Math.min(Math.max(dt, 0), 0.1);
     const lag = 1 - Math.exp(-d * 3);
     const v = Math.abs(this.speed);

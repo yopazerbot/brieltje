@@ -34,6 +34,8 @@ export interface FrameInput {
   jumpHeld: boolean;
   /** Fly down is held (C, or Circle on the controller) */
   downHeld: boolean;
+  /** C or R3 held: in a car or on a bike, the view looks behind you */
+  lookBackHeld: boolean;
   /** Left click (mouse captured) or R2: opens doors in Explore, shoots in Action */
   clickPressed: boolean;
   /** E or Triangle: opens doors in both modes */
@@ -97,7 +99,7 @@ export interface FrameInput {
 
 export const NO_INPUT: FrameInput = {
   moveX: 0, moveY: 0, lookX: 0, lookY: 0, mouseX: 0, mouseY: 0, sprint: false, walk: false,
-  jumpPressed: false, jumpHeld: false, downHeld: false, clickPressed: false, usePressed: false, useHeld: false, aimHeld: false, steadyHeld: false, reloadPressed: false, reloadHeld: false,
+  jumpPressed: false, jumpHeld: false, downHeld: false, lookBackHeld: false, clickPressed: false, usePressed: false, useHeld: false, aimHeld: false, steadyHeld: false, reloadPressed: false, reloadHeld: false,
   menuPressed: false, fpsPressed: false, confirmPressed: false, squarePressed: false, scopePressed: false, viewPressed: false, speedStep: 0, tabStep: 0, navX: 0, navY: 0, scoreHeld: false, mapPressed: false, fireHeld: false, weaponSlot: 0, weaponCycle: 0, throwPressed: false, throwHeld: false, whistlePressed: false, deletePressed: false, anyPadButton: false,
   throttle: 0, brake: 0, steer: 0,
 };
@@ -255,6 +257,7 @@ export class Input {
     out.steadyHeld = out.sprint;
     out.jumpHeld = k('Space');
     out.downHeld = k('KeyC') || k('ControlLeft') || k('ControlRight');
+    out.lookBackHeld = k('KeyC');
     out.useHeld = k('KeyE');
     out.reloadHeld = k('KeyR');
     out.throwHeld = k('KeyG');
@@ -297,6 +300,7 @@ export class Input {
       }
       out.jumpHeld ||= !!pressed[BTN.cross];
       out.downHeld ||= !!pressed[BTN.circle];
+      out.lookBackHeld ||= !!pressed[BTN.r3];
       if (edge(BTN.r2)) out.clickPressed = true;
       if (edge(BTN.triangle)) out.usePressed = true;
       out.useHeld ||= !!pressed[BTN.triangle];

@@ -61,6 +61,8 @@ const TABLE = {
   /** The brake in a car (held at a standstill it reverses); on touch its own button at the wheel. */
   brake: { kbm: place('KeyS'), pad: pad('l2'), touch: say('touch.brake') },
   handbrake: { kbm: say('key.space'), pad: pad('south'), touch: say('touch.handbrake') },
+  /** In a car: look behind while held. */
+  lookBack: { kbm: place('KeyC'), pad: pad('r3') },
   /** A bike's bell (the jump key, as the car's handbrake). */
   bell: { kbm: say('key.space'), pad: pad('south'), touch: say('touch.bell') },
   /**
@@ -176,7 +178,7 @@ function padOrKeyGroups(control: 'kbm' | 'pad', action: boolean): Group[] {
     },
     {
       title: t('ctl.cars'),
-      rows: [[t('ctl.getIn'), k('use')], [t('ctl.drive'), k('drive')], [t('ctl.reverse'), t('ctl.reverseHow', { key: k('brake') })], [t('ctl.steer'), k('steer')], [t('ctl.handbrake'), k('handbrake')]],
+      rows: [[t('ctl.getIn'), k('use')], [t('ctl.drive'), k('drive')], [t('ctl.reverse'), t('ctl.reverseHow', { key: k('brake') })], [t('ctl.steer'), k('steer')], [t('ctl.handbrake'), k('handbrake')], [t('ctl.lookBack'), t('key.hold', { key: k('lookBack') })]],
     },
     {
       title: t('ctl.portals'),

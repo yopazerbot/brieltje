@@ -4385,14 +4385,14 @@ renderer.setAnimationLoop((now: number) => {
       if (look) net.send({ t: 'dent', dm: look });
       const knocked = bikes.struck(car, dt, indoorsAt); // a free bike in its way is knocked aside (world/bike.ts): the car drives on
       if (knocked) { car.nudge(knocked); rumble(0.3, 0.3, 90); shake = Math.max(shake, 0.06); }
-      car.chase(camera, dt, turn, tilt);
+      car.chase(camera, dt, turn, tilt, frame.lookBackHeld);
       // You are where the car is: for the map, the place name, and what the others see.
       player.place(car.x, car.z, car.y, player.yaw, player.pitch);
       player.ground = world.groundAt(car.x, car.z, car.y + 0.1, 0.3);
     } else if (riding) {
       // Riding along: look around with the mouse or the right stick, the car takes you.
       const [turn, tilt] = player.look(dt, frame);
-      car.chase(camera, dt, turn, tilt);
+      car.chase(camera, dt, turn, tilt, frame.lookBackHeld);
       player.place(car.x, car.z, car.y, player.yaw, player.pitch);
       player.ground = world.groundAt(car.x, car.z, car.y + 0.1, 0.3);
       // A safety net: the car well under the ground for a second (the server's copy of it went wrong): out, on the
