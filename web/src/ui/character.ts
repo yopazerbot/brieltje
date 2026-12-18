@@ -243,6 +243,11 @@ export class CharacterPanel {
         this.camera.updateProjectionMatrix();
       }
       if (this.drag === null) this.turn += dt * 0.35;
+      // Opened before the figure's model was in (from the map at the start): made as soon as it is, else the preview stays empty.
+      if (!this.figure && now - this.retried > 500) {
+        this.retried = now;
+        this.remakeFigure();
+      }
       if (this.figure) {
         this.figure.root.rotation.y = this.turn;
         this.figure.animate(dt, {
@@ -262,6 +267,8 @@ export class CharacterPanel {
     this.renderer?.forceContextLoss();
     this.renderer = null;
   }
+
+  private retried = 0;
 
   private remakeFigure(): void {
     this.dropFigure();
