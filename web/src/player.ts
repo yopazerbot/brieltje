@@ -33,6 +33,13 @@ export function landingFeel(speed: number): { depth: number; time: number; stumb
   };
 }
 const FLY_HOLD = 0.25;     // s holding jump before you start flying
+/**
+ * A jump pressed this long before you land still jumps as you land, and one pressed this long after you walked off an
+ * edge still jumps (s). Pressed a moment too early or too late, a jump was lost, and the controls felt like they missed
+ * presses; action games all forgive it this way.
+ */
+const JUMP_EARLY = 0.15;
+const JUMP_LATE = 0.12;
 const FLY_SPEED = 3.0;     // m/s up or down while flying
 const DOUBLE_TAP = 0.3;    // s between two jump presses that ends flying
 const YAW_SPEED = 2.6;     // rad/s at full right stick
@@ -141,6 +148,9 @@ export class Player {
   readonly motion = new ViewMotion();
   private holdTime = 0;
   private lastJumpPress = -1;
+  /** When you last stood on the ground, and when a jump was pressed in the air (this.clock, s): JUMP_LATE, JUMP_EARLY */
+  private groundAt = -Infinity;
+  private jumpWant = -Infinity;
   private clock = 0;
 
   constructor(private world: World, spawn: { x: number; z: number; yaw: number }) {
@@ -522,17 +532,24 @@ export class Player {
       return;
     }
     const grounded = !this.flying && this.vy <= 0 && this.feet <= this.ground.y + 0.001;
+    if (grounded) this.groundAt = this.clock;
+    // Just off an edge (falling, not from a jump of your own), or a press waiting for the ground (JUMP_EARLY, JUMP_LATE).
+    const footing = grounded || (!this.flying && this.vy <= 0 && this.clock - this.groundAt < JUMP_LATE);
+    const waiting = !input.jumpPressed && grounded && this.clock - this.jumpWant < JUMP_EARLY;
 
-    if (input.jumpPressed) {
-      if (this.flying && this.clock - this.lastJumpPress < DOUBLE_TAP) {
+    if (input.jumpPressed || waiting) {
+      if (input.jumpPressed && this.flying && this.clock - this.lastJumpPress < DOUBLE_TAP) {
         this.flying = false; // double tap: stop flying and drop
-      } else if (grounded && !this.water?.swimming && !this.stooped) { // no jumping into the play tower's roof
+      } else if (!footing && !this.flying && input.jumpPressed) {
+        this.jumpWant = this.clock; // in the air: jumps as you land, if that is soon
+      } else if (footing && !this.water?.swimming && !this.stooped) { // no jumping into the play tower's roof
+        this.jumpWant = this.groundAt = -Infinity;
         // Wading: the water holds you back, lower the deeper it is. Afloat there is nothing to jump off.
         this.vy = Math.sqrt(2 * GRAVITY * JUMP_HEIGHT * (this.water ? Math.max(0.3, 1 - this.water.depth / FLOAT) : 1));
         this.jumpFrom = this.ground.drawn ? { x: this.x, z: this.z } : null;
         this.motion.jumped(); // the knees give a little as you go (only the drawing)
       }
-      this.lastJumpPress = this.clock;
+      if (input.jumpPressed) this.lastJumpPress = this.clock;
     }
     this.holdTime = input.jumpHeld ? this.holdTime + dt : 0;
     if (!this.flying && this.canFly && this.holdTime > FLY_HOLD) this.flying = true;
