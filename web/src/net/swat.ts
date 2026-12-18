@@ -178,6 +178,14 @@ const HARD_LAND = { from: 6, most: 0.45, down: 0.12, time: 0.8, bend: 0.75 };
 const FOOTING = { most: 0.4, ease: 18 };
 const MAX_TWIST = 1.4;
 /**
+ * Orientation warping (as Lyra does it with its four directions): moving at an angle to where they look, the legs play
+ * the one stride nearest that way (ahead, back, left, right) and turn by the rest, up to an eighth of a turn and
+ * `hold` rad more before the next stride takes over (so it doesn't flick between two); the spine turns the chest back
+ * to the aim. Blending two strides for a diagonal crossed the legs. Not while they turn faster than `turning` rad/s (a
+ * runner swinging round to a new way: the way sweeps through the side strides, and the legs went with it).
+ */
+const WARP = { hold: 0.17, from: 0.5, turning: 3 };
+/**
  * Standing still, not aiming: the weight goes slowly from one leg to the other (the hips `sway` m to the side over a
  * `period` of s, a little lower over the leg that takes it; the held feet stay, LOCK), and a figure that looks nowhere in
  * particular (no Pose.look: others' figures, the villagers) glances aside now and then: every `every` s (from .. to), up
@@ -649,6 +657,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
   let aimW = 0;
   let upW = 0; // hands up (Pose.handsUp)
   let dirW = [1, 0, 0, 0]; // forwards, backwards, right, left
+  let quarter = 0; // WARP: the stride the legs play, in quarter turns to the right of where they look (0 ahead, 2 back)
   let crouchW = 0;
   let airW = 0;
   let lookYaw = 0;
@@ -841,7 +850,15 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       let turned = 0;
       if (riding) legYaw = p.seat!;
       else if (alive) {
-        const tw = wrap(p.yaw - legYaw);
+        // WARP: on the ground, the legs turned towards the way they go (the yaw grows to the left).
+        let warp = 0;
+        const turning = Number.isNaN(yawWas) ? 0 : Math.abs(wrap(p.yaw - yawWas)) / Math.max(dt, 1e-3);
+        if (moving > 0.3 && flyW < 0.5 && airW < 0.5 && turning < WARP.turning && Math.hypot(p.forward, p.side) > WARP.from) {
+          const way = Math.atan2(p.side, p.forward); // to the right of where they look
+          if (Math.abs(wrap(way - (quarter * Math.PI) / 2)) > Math.PI / 4 + WARP.hold) quarter = (Math.round(way / (Math.PI / 2)) + 4) % 4;
+          warp = wrap(way - (quarter * Math.PI) / 2);
+        } else quarter = 0;
+        const tw = wrap(p.yaw - warp - legYaw);
         if (moving > 0.3 || flyW > 0.5 || airW > 0.5) legYaw += tw * k(10);
         else {
           if (Math.abs(tw) > TWIST) stepping = true;
@@ -880,8 +897,10 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       // The blend of the strides: by direction (relative to the legs) and by speed (walk to run).
       const len = Math.hypot(p.forward, p.side);
       if (len > 0.1) {
-        const c = p.forward / len;
-        const s = p.side / len;
+        // The way they go as the legs face now (WARP turns them; the yaw grows to the left).
+        const rel = Math.atan2(p.side, p.forward) - wrap(p.yaw - legYaw);
+        const c = Math.cos(rel);
+        const s = Math.sin(rel);
         const sum = Math.abs(c) + Math.abs(s);
         const want = [Math.max(0, c) / sum, Math.max(0, -c) / sum, Math.max(0, s) / sum, Math.max(0, -s) / sum];
         dirW = dirW.map((w, i) => w + (want[i] - w) * k(9));
