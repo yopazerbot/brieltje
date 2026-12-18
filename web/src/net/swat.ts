@@ -149,11 +149,13 @@ const SLIDE = 0.2;
 const CROUCH_DROP = 0.3; // m the hips go down crouching (the head ends near a crouching player's eye)
 const CROUCH_LEAN = 0.45; // rad the upper body leans forward crouching
 /**
- * The gun carried low while running (as in the open-world games): past `from` .. `full` m/s, not aiming and not having
- * fired for `quiet` s, the barrel tips down `pistol` / `long` rad in front of the body (a long gun's butt stays in the
- * shoulder) and the pistol comes `in` m closer; it goes down at `down` 1/s and comes up at once to aim or fire (`up` 1/s).
+ * The gun carried low (as in the open-world games): not aiming and not having fired for `quiet` s, standing, walking or
+ * running, the barrel tips down `pistol` / `long` rad in front of the body (a long gun's butt stays in the shoulder) and
+ * the pistol comes `in` m closer; it goes down at `down` 1/s and comes up at once to aim or fire (`up` 1/s). It was low
+ * only from a jog on: walking and standing the pistol was held out at arm's length, and stopping raised it (Yoshi,
+ * 18 Dec 2026, "another check of the character").
  */
-const CARRY = { from: 1.6, full: 2.4, quiet: 1.2, pistol: 0.7, long: 0.5, in: 0.12, down: 5, up: 22 };
+const CARRY = { quiet: 1.2, pistol: 0.7, long: 0.5, in: 0.12, down: 5, up: 22 };
 /**
  * Leaning, as the third-person games do it (an additive on the clips, the feet left where they are): into a bend the
  * whole body by `share` of what a runner's balance asks (atan(speed x turn / g)), up to `bend` rad, turned about the
@@ -1273,9 +1275,9 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       }
 
       const kick = recoil * recoil; // quick back, eased return
-      // CARRY: running and not aiming or firing, the gun low in front of the body.
+      // CARRY: not aiming or firing, the gun low in front of the body.
       sinceShot += dt;
-      const lowWant = alive && !riding && aimW < 0.1 && sinceShot > CARRY.quiet ? smooth(CARRY.from, CARRY.full, p.speed) * go : 0;
+      const lowWant = alive && !riding && aimW < 0.1 && sinceShot > CARRY.quiet ? 1 : 0;
       lowW += (lowWant - lowW) * k(lowWant > lowW ? CARRY.down : CARRY.up);
       const long = shownGun !== guns.get('pistol');
       const aim = pitch + kick * 0.12 + (-(long ? CARRY.long : CARRY.pistol) - pitch) * lowW;
