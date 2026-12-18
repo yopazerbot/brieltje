@@ -326,6 +326,11 @@ export class FootCam {
     return this.outside && this.body ? this.body.flash() : null;
   }
 
+  /** You were hurt: your figure flinches, as the others' do when hit. */
+  flinch(): void {
+    this.body?.flinch?.();
+  }
+
   /** You threw a grenade: your figure throws (net/swat.ts THROW). */
   throwNade(): void {
     this.body?.throwNade?.();

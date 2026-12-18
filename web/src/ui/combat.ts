@@ -65,6 +65,8 @@ export class Combat {
   private winner = '';
   /** Down in the Zombies game: back once the wave is beaten, not after a countdown (its line, or null) */
   waiting: (() => string) | null = null;
+  /** You lost health (a shot, a blast, a bite, a fall): main.ts has your figure flinch */
+  onDamage: (() => void) | null = null;
   /** The Zombies game for the scoreboard: the wave, everyone's zombies beaten and times down, who is down now; null outside it */
   private zombies: { wave: number; beaten: Record<string, number>; downs: Record<string, number>; down: string[]; best: number | null } | null = null;
 
@@ -113,6 +115,7 @@ export class Combat {
       return;
     }
     this.flash = 1;
+    this.onDamage?.();
     this.drawHealth();
     if (paintball.on) {
       document.body.style.setProperty('--paint', anyPaint()); // each hit its own colour at the edge of the screen

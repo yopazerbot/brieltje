@@ -1985,6 +1985,7 @@ weapon.onGlassHit = (i, point, from, normal, pane, w) => {
     lockKey = homeLocks.homeOfPane(i) ? 'prompt.locked' : 'prompt.multiplayerOnly';
   }
 };
+combat.onDamage = () => footCam.flinch(); // your figure flinches when you are hurt, as others' do when you hit them
 weapon.onPlayerHit = (name, body, head, point, spot, w) => {
   if (games.friend(name)) return; // your own team in the teams game
   effects.hit(point, spot);
