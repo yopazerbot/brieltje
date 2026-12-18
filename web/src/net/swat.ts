@@ -921,8 +921,10 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
         Walk_Back: bw * (1 - run),
         Walk_Left: lw * (1 - run),
         Walk_Right: rw * (1 - run),
-        Run: fw * jogOut * (1 - armedW),
-        Run_Shoot: fw * jogOut * armedW,
+        // The shooting run (low, the knees deep) only with the gun up; carried low (CARRY) the plain run's longer, upright
+        // stride (Yoshi, 18 Dec 2026: the sprint looked like a lunge).
+        Run: fw * jogOut * (1 - armedW * (1 - lowW)),
+        Run_Shoot: fw * jogOut * armedW * (1 - lowW),
         Run_Back: bw * run,
         Run_Left: lw * run,
         Run_Right: rw * run,
