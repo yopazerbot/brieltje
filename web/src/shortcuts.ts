@@ -71,11 +71,11 @@ const TABLE = {
   heliLook: { kbm: say('key.mouse'), pad: say('key.rightStick'), touch: say('tctl.look') },
   heliUp: { kbm: say('key.space'), pad: pads('r2', 'south'), touch: say('touch.up') },
   heliDown: { kbm: () => t('key.or', { a: keyName('KeyC'), b: t('key.ctrlC') }), pad: pads('l2', 'east'), touch: say('touch.down') }, // C first: Ctrl with W closes the tab
-  heliView: { kbm: () => `${keyName('KeyI')} / ${keyName('KeyB')}`, pad: pad('r3'), touch: say('touch.view') },
+  heliView: { kbm: place('KeyV'), pad: pad('r3'), touch: say('touch.view') },
   /** On a horse: behind it, or the saddle's own view (world/horseCam.ts). */
   horseView: { kbm: place('KeyV'), pad: pad('r3'), touch: say('touch.view') },
-  /** On foot: from behind you, or your own eyes; while aiming from behind, the other shoulder (world/footCam.ts). P too, for the team game, where V calls for help. */
-  footView: { kbm: () => `${keyName('KeyV')} / ${keyName('KeyP')}`, pad: pad('r3'), touch: say('touch.view') },
+  /** On foot: from behind you, or your own eyes; while aiming from behind, the other shoulder (world/footCam.ts). V is the view key everywhere: on foot, on a horse, in the helicopter (Yoshi, 18 Dec 2026: "one simple way to change it"). */
+  footView: { kbm: place('KeyV'), pad: pad('r3'), touch: say('touch.view') },
   /** A place in a portal's list (digits pick only places while it shows: src/ui/travel.ts). */
   portal: {
     kbm: (): string => t('travel.pickKbm', { n: PORTALS.length, use: key('use', 'kbm') }),
@@ -94,7 +94,8 @@ const TABLE = {
   speed: { kbm: say('key.menuSettings'), pad: say('key.speedPad') },
   graphics: { kbm: say('key.menuSettings'), pad: () => t('key.squareInMenu', { key: btn('west') }) },
   chat: { kbm: () => t('key.or', { a: keyName('KeyT'), b: 'Enter' }) },
-  ping: { kbm: place('KeyV') },
+  /** The team game's call for help: the middle mouse button, as team shooters ping (V is the view's). */
+  ping: { kbm: say('key.middleClick') },
   scores: { kbm: () => t('key.hold', { key: 'Tab' }), pad: () => (hasTouchpad() ? t('key.holdTouchpad') : t('key.hold', { key: btn('select') })) },
   sound: { kbm: named('Shift+M') },
   /** A timed route's race, started and stopped (world/goals.ts): K is free on foot, in a car and on a bike, as the D-pad's right. */
@@ -124,7 +125,7 @@ export function essentials(control: Control, action: boolean): [string, string][
     [t('cc.use'), action || control === 'touch' ? k('use') : t('key.or', { a: k('click'), b: k('use') })],
   ];
   if (action) rows.push([t('cc.shoot'), k('shoot')]);
-  rows.push([t('cc.map'), k('map')], [t('ctl.menu'), k('menu')]);
+  rows.push([t('cc.view'), k('footView')], [t('cc.map'), k('map')], [t('ctl.menu'), k('menu')]);
   return rows;
 }
 

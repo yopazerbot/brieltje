@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { playerName, t } from '../i18n';
+import { key } from '../shortcuts';
 import { paintball } from '../paintball';
 import { compactHud } from './compact';
 
@@ -53,9 +54,9 @@ export class Tactics {
       send();
     };
     this.ping.addEventListener('click', request);
-    window.addEventListener('keydown', (event) => {
-      if (event.code !== 'KeyV' || event.repeat || this.ping.hidden || event.ctrlKey || event.altKey || event.metaKey || this.keyTaken()) return;
-      if ((event.target as HTMLElement | null)?.closest('input, textarea, [contenteditable=true]')) return;
+    // The middle mouse button calls (V is the view key: shortcuts.ts ping), only while playing with the mouse captured.
+    document.addEventListener('mousedown', (event) => {
+      if (event.button !== 1 || this.ping.hidden || !document.pointerLockElement || this.keyTaken()) return;
       event.preventDefault();
       request();
     });
@@ -95,7 +96,7 @@ export class Tactics {
     this.ping.hidden = !canPing || !visible;
     this.ping.disabled = performance.now() < this.nextCall;
     const touch = document.body.classList.contains('touch');
-    this.ping.textContent = t(this.ping.disabled ? 'tactics.sent' : 'tactics.ping') + (touch ? '' : ' · V');
+    this.ping.textContent = t(this.ping.disabled ? 'tactics.sent' : 'tactics.ping') + (touch ? '' : ` · ${key('ping', 'kbm')}`);
     const board = !document.getElementById('scoreboard')?.classList.contains('hidden');
     this.markers.hidden = !visible || board;
     if (!visible) this.calls.clear();

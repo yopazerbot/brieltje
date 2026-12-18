@@ -80,7 +80,7 @@ export class ControlsCard {
     // strip low in the view instead of a card over a third of it (style.css #controls-card.brief).
     this.root.classList.toggle('brief', !!seat && !this.fromMenu);
     if (seat && !this.fromMenu) {
-      const keep = new Set([t('ctl.move'), t('cc.jumpFly'), t('cc.shoot'), t('ctl.menu')]);
+      const keep = new Set([t('ctl.move'), t('cc.jumpFly'), t('cc.shoot'), t('cc.view'), t('ctl.menu')]);
       rows = rows.filter(([what]) => keep.has(what));
     }
     this.rows.replaceChildren(

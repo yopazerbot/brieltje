@@ -1,4 +1,4 @@
-// The third-person view on foot (world/footCam.ts), alone, on a running dev server: V from your eyes to behind you and
+// The third-person view on foot (world/footCam.ts), alone, on a running dev server: starting behind you, V to your eyes and
 // back, the figure shown and the gun in your hands put away, walking towards the camera (the figure turns), over the
 // shoulder with a gun, aiming, the other shoulder, a shot starting at you, a door opened from behind you, your back to
 // a wall (the camera comes in, never through), and down. Pictures of each with --out.
@@ -47,7 +47,17 @@ try {
   await at(640, 165, 0.15);
   await b.sleep(9000);
   let s = await state();
-  check(!s.outside && !s.figure, 'starts in your own eyes', JSON.stringify(s));
+  check(s.third && s.outside && s.figure, 'starts behind you (the default since 18 Dec 2026)', JSON.stringify(s));
+  await shot('0-start');
+  const view = async () => {
+    if (o.phone) {
+      await run("document.querySelector('#touch .t-view').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 5, clientX: 5, clientY: 5 })); document.querySelector('#touch .t-view').dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 5, clientX: 5, clientY: 5 }))");
+    } else await press('KeyV');
+  };
+  await view();
+  await b.sleep(1500);
+  s = await state();
+  check(!s.third && !s.outside && !s.figure, 'the view key: your own eyes', JSON.stringify(s));
   if (o.phone) {
     await run("document.querySelector('#touch .t-view').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 5, clientX: 5, clientY: 5 })); document.querySelector('#touch .t-view').dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 5 }))");
   } else await press('KeyV');

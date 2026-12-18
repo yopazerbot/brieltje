@@ -174,7 +174,7 @@ export class Input {
       if (e.code === 'KeyQ' && !e.repeat) this.cycle = 2;
       if (e.code === 'KeyG' && !e.repeat) this.keyThrow = true;
       if (e.code === 'KeyB' && !e.repeat) this.keyScope = true;
-      if (e.code === 'KeyI' && !e.repeat) this.keyView = true;
+      if ((e.code === 'KeyV' || e.code === 'KeyI') && !e.repeat) this.keyView = true; // V everywhere; I as before
       if (e.code === 'KeyH' && !e.repeat) this.keyWhistle = true;
       if ((e.code === 'KeyX' || e.code === 'Delete') && !e.repeat) this.keyDelete = true;
       // While playing: no page scrolling or focus jumps. In a menu they move the keyboard's focus and the sliders.

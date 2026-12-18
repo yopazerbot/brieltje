@@ -39,7 +39,7 @@ export interface Settings {
 }
 
 const KEY = 'briel.settings';
-const DEFAULTS: Settings = { mouse: 1, stick: 1, fov: 72, volume: 0.8, music: 0.5, invert: false, vibration: true, aimAssist: true, minimap: true, thirdPerson: false, fps: false, mood: DEFAULT_CHOICE, motion: defaultMotion() };
+const DEFAULTS: Settings = { mouse: 1, stick: 1, fov: 72, volume: 0.8, music: 0.5, invert: false, vibration: true, aimAssist: true, minimap: true, thirdPerson: true, fps: false, mood: DEFAULT_CHOICE, motion: defaultMotion() };
 const BOXES = [['set-invert', 'invert'], ['set-vibration', 'vibration'], ['set-aimassist', 'aimAssist'], ['set-minimap', 'minimap'], ['set-thirdperson', 'thirdPerson'], ['set-fps', 'fps']] as const;
 
 function load(): Settings {
@@ -47,6 +47,9 @@ function load(): Settings {
     const s = { ...DEFAULTS, ...JSON.parse(localStorage.getItem(KEY) || '{}') } as Settings;
     if (!isChoice(s.mood)) s.mood = DEFAULT_CHOICE; // stored by a later version with a mood this one lacks
     if (!MOTION_LEVELS.includes(s.motion)) s.motion = DEFAULTS.motion;
+    // Third person became the default (Yoshi, 18 Dec 2026): a saved first-person view from before is switched once;
+    // a choice made after that stays (`views`, kept with the settings).
+    if ((s as { views?: number }).views !== 2) Object.assign(s, { thirdPerson: true, views: 2 });
     return s;
   } catch {
     return { ...DEFAULTS };

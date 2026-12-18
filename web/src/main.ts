@@ -1057,7 +1057,6 @@ const horseCam = new HorseCam(() => avatars.figure(me?.username ?? '', myColour(
 tactics.keyTaken = () => horses.mounted >= 0; // V switches the horse's view while you ride
 // On foot filmed from behind (world/footCam.ts): V, P, R3 or the View button, kept with the settings.
 const footCam = new FootCam(() => avatars.figure(me?.username ?? '', myColour()), () => `${me?.username}|${myColour()}|${avatars.suit(me?.username ?? '', myColour())}`, scene, world);
-footCam.vTaken = () => tactics.calling;
 footCam.onThird = (on) => settings.value.thirdPerson !== on && settings.toggle('thirdPerson');
 weapon.figureMuzzle = () => footCam.muzzle();
 /** You on foot, for the camera behind you. */

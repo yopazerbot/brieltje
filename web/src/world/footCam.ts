@@ -7,7 +7,7 @@ import type { World } from './collision';
 
 /**
  * On foot filmed from behind (Yoshi, 16 Dec 2026: "implement a good looking third-person view with great controls"), as
- * the open-world and over-the-shoulder games do it. V (or P; the controller's R3, the View button on a phone) switches
+ * the open-world and over-the-shoulder games do it. V (the controller's R3, the View button on a phone) switches
  * between your own eyes and behind you, kept with the settings. Empty-handed the camera goes round you freely and your
  * figure walks the way you steer it; with a gun it faces where you look and the camera sits over its shoulder; aiming
  * brings it close, and the same key then changes shoulder. Through a scope you look from your eyes.
@@ -58,8 +58,6 @@ export class FootCam {
   /** Filmed from behind (the setting, settings.ts thirdPerson): main.ts sets it and is told when the key changes it */
   third = false;
   onThird: (third: boolean) => void = () => {};
-  /** V is another key's now (the team game's call for help): only P switches the view then */
-  vTaken: () => boolean = () => false;
   /** Metres from the camera to you along the view: a shot starts there (weapon.ts shotNear) */
   shotNear = 0;
   /** The view widens a little on the run (main.ts weapon.baseFov) */
@@ -99,7 +97,7 @@ export class FootCam {
     holder.add(this.root);
     window.addEventListener('keydown', (e) => {
       if (e.repeat || e.ctrlKey || e.altKey || e.metaKey || typing(e) || !this.active) return;
-      if (e.code === 'KeyP' || (e.code === 'KeyV' && !this.vTaken())) this.key = true;
+      if (e.code === 'KeyV') this.key = true;
     });
   }
 
