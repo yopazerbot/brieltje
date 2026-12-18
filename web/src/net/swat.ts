@@ -621,7 +621,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
     /** The ankle's height over the floor standing (m, from the model as it is made) */
     rest: 0,
     /** LOCK, moving: the ball of the foot held (where), how much, the toes' height standing and where the clips have them */
-    toeHeld: false, toeW: 0, toeAt: new THREE.Vector3(), toeRest: 0, clipToe: new THREE.Vector3(),
+    toeHeld: false, toeNew: false, toeW: 0, toeAt: new THREE.Vector3(), toeRest: 0, clipToe: new THREE.Vector3(),
   }));
   const ikLegs = legs.every((l) => l.upper && l.lower && l.ankle && l.foot) && !!hips;
   if (ikLegs) {
@@ -1235,21 +1235,25 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
           if (p.speed > LOCK.going) for (const l of legs) if (l.step >= 0 && l.stand) Object.assign(l, { step: -1, lift: 0, held: false });
           const off = (l: (typeof legs)[number]) => Math.max(Math.hypot(l.at.x - l.planted.x, l.at.z - l.planted.z) / LOCK.reach, Math.abs(wrap(legsYaw - l.atYaw)) / LOCK.turn);
           for (const l of legs) {
-            if (l.step >= 0) continue;
+            if (l.step >= 0) continue; // stepping: its toes let go when the step began
             const down = l.planted.y - floorY - l.rest < LOCK.ground;
             if (down && !l.held) {
               // Down again: held where it is drawn now (still part held where it was, if it had only just let go).
               l.held = true;
               l.at.set(l.planted.x + (l.at.x - l.planted.x) * l.w, 0, l.planted.z + (l.at.z - l.planted.z) * l.w);
+              // Its toes held (as in a turn round: the toes hold through it, the heel comes down as they slow): where they
+              // put the ankle, not where the clips have it.
+              if (l.toeW > 0) l.at.lerp(swimT.set(l.planted.x + l.toeAt.x - l.clipToe.x, 0, l.planted.z + l.toeAt.z - l.clipToe.z), l.toeW);
               l.atYaw = legsYaw + wrap(l.atYaw - legsYaw) * l.w;
             } else if (!down) l.held = false; // the clips lift it: it follows them again
             l.w = l.held ? 1 : Math.max(0, l.w - dt / LOCK.release);
             // Moving: the ball of the foot held where it is drawn as the toes come down; the heel comes up about it.
-            const toeDown = !!l.toe && p.speed > LOCK.still && l.clipToe.y - floorY - l.toeRest < LOCK.ground;
-            if (toeDown && !l.toeHeld) {
-              l.toeHeld = true;
-              l.toeAt.set(l.clipToe.x + (l.at.x - l.planted.x) * l.w, 0, l.clipToe.z + (l.at.z - l.planted.z) * l.w);
-            } else if (!toeDown) l.toeHeld = false;
+            // They let go when the clips lift the toes, or slowing down once the heel holds the foot (standing, the heel's
+            // hold alone, which turns the foot about the ankle).
+            const toesDown = !!l.toe && l.clipToe.y - floorY - l.toeRest < LOCK.ground;
+            const moving = p.speed > LOCK.still;
+            if (!l.toeHeld && toesDown && moving) l.toeHeld = l.toeNew = true; // held where it is drawn this frame (below)
+            else if (l.toeHeld && (!toesDown || (!moving && l.held))) l.toeHeld = false;
             l.toeW = l.toeHeld ? 1 : Math.max(0, l.toeW - dt / LOCK.release);
           }
           // One foot steps at a time: standing, the one furthest off; moving, one left far behind.
@@ -1258,6 +1262,9 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
             if (far.held && (still ? legs.every((l) => l.held) && off(far) > 1 : off(far) > LOCK.stretch)) {
               far.step = 0;
               far.stand = still;
+              // The toes let go with it (held, they would pull the foot back where it stood once the step is done).
+              far.toeHeld = far.toeNew = false;
+              far.toeW = 0;
               far.from.copy(far.at);
               far.fromYaw = far.atYaw;
             }
@@ -1316,9 +1323,16 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
             if (held && l.toeW > 0 && l.step < 0) {
               // LOCK, the toes: the ankle where it puts the ball of the foot back where it came down (the drawn toes
               // follow the ankle).
+              // The toes from the ankle as drawn: as the clips have them, turned with the foot's held heading (below).
+              const toeRel = swimT.set(l.clipToe.x - l.planted.x, 0, l.clipToe.z - l.planted.z);
+              if (l.w > 0) toeRel.applyAxisAngle(UP, wrap(l.atYaw - legsYaw) * l.w * lockW * live);
+              // Taken where the toes are drawn as they come down: with the ankle as placed so far (a held ankle letting go of
+              // where it stood still part held), not where the ankle last stood.
+              if (l.toeNew) l.toeAt.set(l.target.x + toeRel.x, 0, l.target.z + toeRel.z);
+              l.toeNew = false;
               const w = l.toeW * lockW * live;
-              l.target.x += (l.toeAt.x - l.clipToe.x - (l.target.x - l.planted.x)) * w;
-              l.target.z += (l.toeAt.z - l.clipToe.z - (l.target.z - l.planted.z)) * w;
+              l.target.x += (l.toeAt.x - toeRel.x - l.target.x) * w;
+              l.target.z += (l.toeAt.z - toeRel.z - l.target.z) * w;
             }
             if (swimW > 0.005) {
               // SWIM: the frog kick in time with the arms; treading water, the legs nearly straight, a slow scissor kick.
