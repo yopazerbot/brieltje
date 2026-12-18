@@ -4,6 +4,7 @@ import { backOff, facing, frameFor, turnOf, viewKey, type Frame } from '../footV
 import { hasSwat, type Body } from '../net/swat';
 import type { WeaponId } from '../weapon';
 import type { World } from './collision';
+import type { LadderHold } from './playground';
 
 /**
  * On foot filmed from behind (Yoshi, 16 Dec 2026: "implement a good looking third-person view with great controls"), as
@@ -66,6 +67,8 @@ export interface OnFoot {
   ledge?: { x: number; y: number; z: number; dx: number; dz: number; w: number } | null;
   /** Out of your depth in a pond or ditch (Player.water): the figure swims */
   swimming?: boolean;
+  /** On the play tower's ladder (PlayTower.onLadder): the figure faces it and climbs */
+  ladder?: LadderHold | null;
 }
 
 export class FootCam {
@@ -282,6 +285,7 @@ export class FootCam {
     const withView = s.aiming || s.firing || s.flying;
     this.own = !withView && s.alive;
     if (s.alive) this.face = jumped ? s.yaw : facing(this.face, s.yaw, this.v.x, this.v.z, withView, dt);
+    if (s.alive && s.ladder) this.face = s.ladder.yaw; // on the ladder, facing it
     const look = `${this.looks()}|${hasSwat()}`;
     if (!this.body || look !== this.look) this.build(look);
     this.root.visible = this.outside && !elsewhere;
@@ -299,6 +303,7 @@ export class FootCam {
       look: withView ? null : { yaw: turnOf(s.yaw - this.face), pitch: s.pitch },
       ground: this.footing,
       swim: !!s.swimming && !s.flying,
+      ladder: s.ladder ?? null,
       grab: s.ledge ? this.hold(s.ledge) : null,
       seat: null, far: camera.position.distanceTo(this.root.position),
     });

@@ -14,6 +14,7 @@ import { handsUp } from './handsUp';
 import { buildSwat, hasSwat, SEAT_HIP, swatReady, type Body, type Outfit as SwatOutfit, type Pose, type TeamLook } from './swat';
 import { FLAG_COLORS } from '../../shared/flagFields.mjs';
 import type { RiderFeel } from '../world/horses';
+import type { LadderHold } from '../world/playground';
 import { isOfficerName, onLang, playerName, t } from '../i18n';
 
 /**
@@ -497,6 +498,8 @@ export class Avatars {
   groundAt: ((x: number, z: number, y: number) => number) | null = null;
   /** Whether someone with their feet at (x, y, z) is out of their depth in a pond or ditch (main.ts): they swim */
   swimAt: ((x: number, z: number, y: number) => boolean) | null = null;
+  /** Whether someone with their feet at (x, y, z) is on the play tower's ladder, and how (main.ts, world/playground.ts onLadder) */
+  ladderAt: ((x: number, z: number, y: number) => LadderHold | null) | null = null;
   /** The saddle of the horse a player rides (drawn this frame), or null on foot. */
   seatOf: ((name: string) => Seat | null) | null = null;
   /** A player watched through their own eyes (src/ui/watchView.ts): their figure isn't drawn, as yours isn't. */
@@ -815,7 +818,8 @@ export class Avatars {
       const [x, y, z, look, lookPitch, face] = p;
       // Filmed from behind and walking their own way (`fy`), their figure faces that way, not where they look (as on their own screen).
       const own = t.fy !== null && t.fy !== undefined;
-      const yaw = own ? face : look;
+      const ladder = this.ladderAt?.(x, z, y) ?? null; // on the play tower's ladder: facing it
+      const yaw = ladder ? ladder.yaw : own ? face : look;
       const pitch = own ? 0 : lookPitch;
       if (a.hiddenWarp === null) a.root.visible = true;
       // Velocity, and how much of it is forwards and sideways (for walk, strafe and run-back animations),
@@ -857,6 +861,7 @@ export class Avatars {
         look: own && !seat ? { yaw: Math.atan2(Math.sin(look - face), Math.cos(look - face)), pitch: lookPitch } : null,
         ground: far < 25 && !seat ? this.groundAt : null, // each foot on its own step, near enough to see it
         swim: alive && !seat && !saddle && !t.flying && !!this.swimAt?.(x, z, y),
+        ladder: !seat && !saddle ? ladder : null,
       });
       this.onFigure(name, a.root, a.body, a.color, !!t.chute && alive && !t.d, !!t.open, ground === y && far >= 80 ? 99 : Math.max(0, y - ground), dt); // far off the ground isn't looked up: not flaring
 

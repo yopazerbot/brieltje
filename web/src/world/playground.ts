@@ -63,6 +63,26 @@ export interface Slide {
 
 export type Ride = Climb | Slide;
 
+/** Someone on the ladder (PlayTower.onLadder): how far up its rails, how much they hold on, and the ladder's shape (net/swat.ts LADDER). */
+export interface LadderHold {
+  /** m their feet are over the ladder's foot */
+  up: number;
+  /** 1 on the rails, down to 0 as they step over the edge onto the platform */
+  hold: number;
+  /** m between the rungs */
+  rung: number;
+  /** m the rails go towards the tower for each metre up */
+  slant: number;
+  /** m their feet's line is out from the rails */
+  off: number;
+  /** m from the middle to each rail */
+  rail: number;
+  /** m the rails' tops are over the ladder's foot (they go on up beside the platform as handles) */
+  top: number;
+  /** the heading that faces the ladder */
+  yaw: number;
+}
+
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 const finite = (v: number) => (Number.isFinite(v) ? v : 0);
 
@@ -139,6 +159,28 @@ export class PlayTower {
     const [dv, dw] = this.local(x, z);
     const h = this.t.roof.half;
     return Math.abs(dv) < h && Math.abs(dw) < h + 0.1 && feet > this.y + this.t.platform.y0;
+  }
+
+  /**
+   * Someone at (x, z) with their feet at `feet` on the ladder's line: how far up and how much they hold on; null off it.
+   * `sure`: their own page, which knows they are on it (Player.ride), even at its foot. The others are read from where
+   * they are: on the line, over the ground.
+   */
+  onLadder(x: number, z: number, feet: number, sure = false): LadderHold | null {
+    const [dv, dw] = this.local(x, z);
+    const L = this.t.ladder;
+    const up = feet - this.y;
+    if (Math.abs(dv) > L.half + 0.15 || up > this.t.platform.y1 + 0.1 || (!sure && up < 0.04)) return null;
+    const [[w0], [w1]] = this.lad;
+    const shape = { rung: L.rise / (L.rungs + 1), slant: (L.top - L.foot) / L.rise, off: OFF, rail: L.half, top: this.t.boards.y1, yaw: this.yaw };
+    if (up < L.rise - 0.02) {
+      const line = w0 + (w1 - w0) * clamp(up / L.rise, 0, 1);
+      return sure || Math.abs(dw - line) < 0.2 ? { up: Math.max(0, up), hold: 1, ...shape } : null;
+    }
+    // Over the top: holding on less and less from the rails' top to the platform's edge.
+    const edge = -this.t.platform.half;
+    if (dw < w1 - 0.2 || (!sure && dw > edge)) return null;
+    return { up: L.rise, hold: 1 - clamp((dw - w1) / (edge - w1), 0, 1), ...shape };
   }
 
   /** The ladder's whole line (m): up the rails, then over the edge onto the platform. */

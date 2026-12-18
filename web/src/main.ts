@@ -1074,6 +1074,7 @@ const footNow = (aimHeld: boolean): OnFoot => {
     scope: weapon.current === 'sniper' || weapon.hasScope(weapon.current), weapon: weapon.current, touch: menu.mode === 'touch',
     ledge: player.ledgeHold,
     swimming: !!player.water?.swimming,
+    ladder: player.ride?.kind === 'ladder' ? playTower.onLadder(player.x, player.z, player.feet, true) : null,
   };
 };
 // The cars (the Tesla on our driveway, the Model 3 at the bungalow, a Model Y and a Model 3 by the
@@ -1591,6 +1592,7 @@ avatars.onStep = (_name, at, speed) => {
 };
 avatars.groundAt = (x, z, y) => world.groundAt(x, z, y + 0.3, 0.6).y;
 // Out of their depth: their feet as low under a pond's level as a swimmer floats (world/water.ts FLOAT); they swim.
+avatars.ladderAt = (x, z, y) => playTower.onLadder(x, z, y); // on the play tower's ladder: facing it, climbing
 avatars.swimAt = (x, z, y) => {
   const level = waterLevel(x, z);
   return level !== null && level - y > FLOAT - 0.1;
