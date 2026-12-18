@@ -1089,6 +1089,7 @@ const footNow = (aimHeld: boolean): OnFoot => {
     ladder: player.ride?.kind === 'ladder' ? playTower.onLadder(player.x, player.z, player.feet, true) : null,
     slide: player.ride?.kind === 'slide' ? playTower.onSlide(player.x, player.z, player.feet, true) : null,
     notice: noticeFor(),
+    reload: armed ? weapon.reloadDone : null,
   };
 };
 // The cars (the Tesla on our driveway, the Model 3 at the bungalow, a Model Y and a Model 3 by the

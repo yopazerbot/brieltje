@@ -1051,6 +1051,10 @@ export class Weapon {
   private bullets: { pos: THREE.Vector3; vel: THREE.Vector3; left: number; clear: number; pass: { free: number; left: number } }[] = [];
   /** How long the reload under way takes in all (s) */
   private reloadTime = 1;
+  /** How far the reload under way has got (0 to 1), or null: your figure's reload (net/swat.ts RELOAD). */
+  get reloadDone(): number | null {
+    return this.reloading > 0 && this.reloadTime > 0 ? Math.min(1, Math.max(0, 1 - this.reloading / this.reloadTime)) : null;
+  }
   /** Your suit's colour, for the sleeves */
   private sleeve = '#4b4c3b';
 

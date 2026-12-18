@@ -89,6 +89,8 @@ export interface Pose {
   swim?: boolean;
   /** Wading: how deep the water they stand in is (m; 0 on dry land). Deep, the hands and the gun come up out of it (WADE) */
   wade?: number;
+  /** A reload under way: how far it has got (0 to 1; RELOAD). Null: none */
+  reload?: number | null;
   /** Someone close by (their eyes, world): the head turns to them now and then (NOTICE) */
   notice?: { x: number; y: number; z: number } | null;
   /** On the play tower's ladder (world/playground.ts onLadder), facing it: climbing (LADDER) */
@@ -285,6 +287,26 @@ const WARP = { hold: 0.17, from: 0.5, turning: 3 };
  * where the last stop left it: a foot could be planted far ahead, which LOCK held until it slid there.
  */
 const START = { right: 0.3, left: 0.8 };
+/**
+ * Reloading (Yoshi, 19 Dec 2026: high end; third-person shooters show it): the gun comes up in front of the chest
+ * (`pitch` rad, the pistol `in` m nearer), canted `roll` rad (the magazine towards the left hand), the eyes on it. The
+ * left hand goes from the fore-end to the magazine well (`well`: m ahead of the grip, m under it), down to a pouch on
+ * the vest (`pouch`: m up from the hips, m ahead, m to the left), back up, seats it with a push and returns. The shotgun
+ * takes `shells` trips, a shell at a time. Pose.reload: how far it has got.
+ */
+const RELOAD = { pitch: -0.3, in: 0.15, roll: 0.35, well: [0.12, 0.07], pouch: [0.22, 0.2, 0.12], push: 0.03, shells: 4, look: [-0.45, -0.15], ease: 10 };
+// The left hand's way: [time, 0 fore-end, 1 well, 2 pouch, 3 well pushed in] (RELOAD).
+const MAG_WAY: [number, number][] = [[0, 0], [0.15, 1], [0.38, 2], [0.6, 1], [0.66, 3], [0.72, 1], [0.9, 0], [1, 0]];
+const SHELL_WAY: [number, number][] = (() => {
+  const out: [number, number][] = [[0, 0], [0.1, 1]];
+  for (let i = 0; i < RELOAD.shells; i++) {
+    const a = 0.1 + (i * 0.8) / RELOAD.shells;
+    const d = 0.8 / RELOAD.shells;
+    out.push([a + d * 0.45, 2], [a + d * 0.85, 3], [a + d, 1]);
+  }
+  out.push([1, 0]);
+  return out;
+})();
 /**
  * Standing still, not aiming: the weight goes slowly from one leg to the other (the hips `sway` m to the side over a
  * `period` of s, a little lower over the leg that takes it; the held feet stay, LOCK), and a figure that looks nowhere in
@@ -812,6 +834,9 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
   let glanceLeft = 0;
   let glanceYaw = 0;
   let noticeW = 0; // NOTICE: how much the head is turned to someone
+  let reloadW = 0; // RELOAD: how much the reload pose shows
+  let reloadR = 0; // RELOAD: how far it has got
+  const wayPts = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()]; // RELOAD: fore-end, well, pouch, well pushed
   let puff = 0; // PUFF: how out of breath
   let puffShown = 0; // PUFF: how much it shows
   let breath = 0; // PUFF: the breath's phase (rad)
@@ -1498,11 +1523,18 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       }
       const camFree = lk ? 1 - smooth(NOTICE.cam[0], NOTICE.cam[1], Math.abs(lk.yaw)) : 1;
       noticeW += ((noticing ? camFree : 0) - noticeW) * k(NOTICE.ease);
+      // RELOAD: under way, the eyes on the gun.
+      const rl = alive && !riding && p.armed && swimW < 0.5 && ladW < 0.5 && sitW < 0.5 && p.reload != null ? p.reload : null;
+      reloadW += ((rl !== null ? 1 : 0) - reloadW) * k(RELOAD.ease);
+      if (rl !== null) reloadR = rl;
       let wantYaw = lk && Math.abs(lk.yaw) < LOOK.behind ? Math.max(-LOOK.max, Math.min(LOOK.max, lk.yaw)) : glance;
       wantYaw += (noticeYaw - wantYaw) * noticeW;
+      wantYaw += (RELOAD.look[1] - wantYaw) * reloadW * 0.8;
       lookYaw += (wantYaw - lookYaw) * k(LOOK.ease);
-      const wantPitch = lk ? Math.max(-0.6, Math.min(0.5, lk.pitch)) : 0;
-      lookPitch += (wantPitch + (noticePitch - wantPitch) * noticeW - lookPitch) * k(LOOK.ease);
+      let wantPitch = lk ? Math.max(-0.6, Math.min(0.5, lk.pitch)) : 0;
+      wantPitch += (noticePitch - wantPitch) * noticeW;
+      wantPitch += (RELOAD.look[0] - wantPitch) * reloadW * 0.8;
+      lookPitch += (wantPitch - lookPitch) * k(LOOK.ease);
       if (Math.abs(lookYaw) > 1e-3) {
         rotateWorld(spine[2], UP, lookYaw * 0.15);
         rotateWorld(neck, UP, lookYaw * 0.35);
@@ -1689,17 +1721,23 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       const kick = recoil * recoil; // quick back, eased return
       // CARRY: not aiming or firing, the gun low in front of the body.
       sinceShot += dt;
-      const lowWant = alive && !riding && aimW < 0.1 && sinceShot > CARRY.quiet && wadeW < 0.5 ? 1 : 0; // wading deep: up, over the water (WADE)
+      const lowWant = alive && !riding && aimW < 0.1 && sinceShot > CARRY.quiet && wadeW < 0.5 && reloadW < 0.05 ? 1 : 0; // wading deep: up, over the water (WADE); reloading, up (RELOAD)
       lowW += (lowWant - lowW) * k(lowWant > lowW ? CARRY.down : CARRY.up);
       const long = shownGun !== guns.get('pistol');
       const one = !long ? lowW : 0; // ONE_HAND
       const free = Math.max(one, swapW); // the left hand off the gun: ONE_HAND, or changing guns (SWAP)
-      const aim = Math.max(-1.4, pitch + kick * 0.12 + (-(long ? CARRY.long : CARRY.pistol + (ONE_HAND.down - CARRY.pistol) * one) - pitch) * lowW - SWAP.tip * swapW);
+      const aimNow = Math.max(-1.4, pitch + kick * 0.12 + (-(long ? CARRY.long : CARRY.pistol + (ONE_HAND.down - CARRY.pistol) * one) - pitch) * lowW - SWAP.tip * swapW);
+      const aim = aimNow + (RELOAD.pitch - aimNow) * reloadW; // RELOAD: in front of the chest
       // Aiming frame: barrel where they look, `side` to their right, `upAxis` the top of the gun.
       barrel.set(0, 0, -1).applyQuaternion(rootQ).setY(0).normalize();
       side.crossVectors(barrel, UP).normalize();
       barrel.multiplyScalar(Math.cos(aim)).setY(Math.sin(aim));
       upAxis.crossVectors(side, barrel).normalize();
+      if (reloadW > 0.001) {
+        // RELOAD: canted, the magazine towards the left hand.
+        side.applyAxisAngle(barrel, RELOAD.roll * reloadW);
+        upAxis.applyAxisAngle(barrel, RELOAD.roll * reloadW);
+      }
       back.copy(barrel).negate();
 
       // Upper body: lean with the aim, and for a long gun turn the chest so the left shoulder comes forward.
@@ -1715,7 +1753,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       const shoulder = worldPos(arms.r.upper, v);
       if (shownGun === guns.get('bazooka')) gunAt.copy(shoulder).addScaledVector(upAxis, 0.05).addScaledVector(barrel, 0.27).addScaledVector(side, 0.01);
       else if (long) gunAt.copy(shoulder).addScaledVector(side, -0.05).addScaledVector(upAxis, -0.02).addScaledVector(barrel, box.max.z + BUTT);
-      else gunAt.copy(shoulder).addScaledVector(side, -0.16).addScaledVector(upAxis, 0.03).addScaledVector(barrel, 0.5 - CARRY.in * lowW);
+      else gunAt.copy(shoulder).addScaledVector(side, -0.16).addScaledVector(upAxis, 0.03).addScaledVector(barrel, 0.5 - CARRY.in * lowW - RELOAD.in * reloadW);
       gunAt.addScaledVector(barrel, -kick * (long ? 0.05 : 0.04));
       gunAt.addScaledVector(UP, Math.cos(phase * Math.PI * 4) * 0.008 * go * (1 - 0.6 * aimW)); // carried along with each step
       gunAt.addScaledVector(UP, -SWAP.drop * swapW).addScaledVector(side, SWAP.out * swapW); // SWAP: down and out
@@ -1752,6 +1790,24 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       if (free > 0.999) return flail(armAt(arms.l), fallW), plant(); // ONE_HAND, SWAP: the left arm as the clip swings it (FALL: waving)
       if (free > 0.001) for (let i = 0; i < 3; i++) freeArm[i].copy(leftArm[i].quaternion);
       target.copy(gunAt).add(gripOffsets[1]);
+      if (reloadW > 0.001) {
+        // RELOAD: the left hand to the magazine well, down to the vest's pouch and back (the shotgun, shell by shell).
+        const [wa, wd] = RELOAD.well;
+        const [pu, pa, pl] = RELOAD.pouch;
+        wayPts[0].copy(target);
+        wayPts[1].copy(gunAt).add(gripOffsets[0]).addScaledVector(barrel, long ? wa : 0).addScaledVector(upAxis, -(long ? wd : 0.1));
+        wayPts[3].copy(wayPts[1]).addScaledVector(upAxis, RELOAD.push);
+        swimT.set(0, 0, -1).applyQuaternion(rootQ).setY(0).normalize(); // ahead, flat
+        wayPts[2].copy(worldPos(hips, v2)).addScaledVector(UP, pu).addScaledVector(swimT, pa).addScaledVector(swimT.set(swimT.z, 0, -swimT.x), pl);
+        const way = (held ?? p.weapon) === 'shotgun' ? SHELL_WAY : MAG_WAY;
+        let i = 1;
+        while (i < way.length - 1 && way[i][0] < reloadR) i++;
+        const [t0, a] = way[i - 1];
+        const [t1, b] = way[i];
+        const e = smooth(t0, t1, reloadR);
+        v2.copy(wayPts[a]).lerp(wayPts[b], e);
+        target.lerp(v2, reloadW);
+      }
       const left = worldPos(arms.l.upper, new THREE.Vector3());
       pole.copy(left).addScaledVector(UP, -0.5).addScaledVector(side, -0.3).addScaledVector(back, 0.1);
       reach(arms.l.upper, arms.l.lower, arms.l.wrist, target, pole);
