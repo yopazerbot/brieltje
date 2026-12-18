@@ -154,7 +154,13 @@ const CROUCH_LEAN = 0.45; // rad the upper body leans forward crouching
  * shoulder) and the pistol comes `in` m closer; it goes down at `down` 1/s and comes up at once to aim or fire (`up` 1/s).
  */
 const CARRY = { from: 1.6, full: 2.4, quiet: 1.2, pistol: 0.7, long: 0.5, in: 0.12, down: 5, up: 22 };
-const LEAN = 0.11; // rad the body leans at most into a turn, a start or a stop
+/**
+ * The whole body leans over its feet: into a bend by `share` of what a runner's balance asks (atan(speed x turn / g)),
+ * up to `bend` rad; ahead setting off and back stopping by `start` rad per m/s^2, up to `surge` rad. It follows on a
+ * spring (`spring` 1/s^2, `damping` of the critical), so it goes a little past and settles, as a body does after a stop.
+ * It turns about the hips, `pivot` m up.
+ */
+const LEAN = { pivot: 0.9, share: 0.6, bend: 0.26, start: 0.016, surge: 0.18, spring: 110, damping: 0.55 };
 const TWIST = 1.05; // rad the upper body turns before the legs step round (standing)
 /** Looking round (Pose.look): the most the head, neck and chest turn together (rad), past where the head comes back to the front, and how fast (1/s). */
 const LOOK = { max: 1.3, behind: 2.1, ease: 6 };
@@ -655,6 +661,8 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
   // Leaning into a turn (rad, to the left) and into a start or a stop (rad, ahead)
   let bank = 0;
   let surge = 0;
+  let bankV = 0; // how fast the lean changes (rad/s): LEAN's spring
+  let surgeV = 0;
   let lockW = 0; // LOCK: how much the feet may hold their places (on foot, on the ground)
   let lockSpeed = 0; // LOCK: the speed a frame ago (setting off: no standing step)
   let idleW = 0; // IDLE: how still they stand
@@ -848,10 +856,25 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       const gain = (p.forward - speedWas) / dt;
       yawWas = p.yaw;
       speedWas += (p.forward - speedWas) * k(12);
-      bank += ((onFoot ? Math.max(-LEAN, Math.min(LEAN, rate * p.speed * 0.02)) : 0) - bank) * k(6);
-      surge += ((onFoot ? Math.max(-LEAN, Math.min(LEAN, gain * 0.012)) : 0) - surge) * k(7);
+      const bankTo = onFoot ? Math.max(-LEAN.bend, Math.min(LEAN.bend, Math.atan((rate * p.speed) / 9.81) * LEAN.share)) : 0;
+      const surgeTo = onFoot ? Math.max(-LEAN.surge, Math.min(LEAN.surge, gain * LEAN.start)) : 0;
+      // The spring, in steps of at most 1/60 s (far figures are updated less often).
+      const damp = 2 * Math.sqrt(LEAN.spring) * LEAN.damping;
+      for (let left = dt; left > 1e-5; left -= 1 / 60) {
+        const h = Math.min(left, 1 / 60);
+        bankV += (LEAN.spring * (bankTo - bank) - damp * bankV) * h;
+        surgeV += (LEAN.spring * (surgeTo - surge) - damp * surgeV) * h;
+        bank += bankV * h;
+        surge += surgeV * h;
+      }
       model.rotation.set(0, Math.PI - twist, 0);
-      if (Math.abs(bank) + Math.abs(surge) > 1e-3) model.quaternion.premultiply(_q.setFromEuler(_e.set(-surge, 0, bank)));
+      // Leaning about the hips (LEAN.pivot): the feet go behind setting off, ahead stopping and out in a bend, and a foot
+      // swinging forward is not pressed into the ground.
+      model.position.set(0, 0, 0);
+      if (Math.abs(bank) + Math.abs(surge) > 1e-3) {
+        model.quaternion.premultiply(_q.setFromEuler(_e.set(-surge, 0, bank)));
+        model.position.set(0, LEAN.pivot, 0).sub(_c.set(0, LEAN.pivot, 0).applyQuaternion(_q));
+      }
 
       // The blend of the strides: by direction (relative to the legs) and by speed (walk to run).
       const len = Math.hypot(p.forward, p.side);
