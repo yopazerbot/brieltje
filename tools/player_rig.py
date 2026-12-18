@@ -1,8 +1,11 @@
 """The skeleton, the movements and the model file of the players' figure (tools/player.py makes the rest).
 
     python tools/player_rig.py [--work tools/.bin/player] [--out web/public/models/player.glb]
+    python tools/player_rig.py --from web/public/models/player.glb [--out web/public/models/player.glb]
 
-Needs numpy only, so the movements can be worked on without baking anything again.
+Needs numpy only, so the movements can be worked on without baking anything again. With --from it needs not even the
+baked figure (tools/.bin/player): the skeleton is read back from a model file this script wrote, its meshes are kept
+byte for byte and only the movements are made again.
 
 The bones have the names and the axes of the SWAT character's rig (Quaternius, CC0), which the game poses by hand on
 horses, bikes, in cars and at the guns (web/src/net/swat.ts), with a person's own joints. The movements are our own: a
@@ -207,6 +210,40 @@ class Rig:
         # The turn that points the sculpt's foot straight ahead.
         self.ahead = {s: ry(-math.degrees(math.atan2(self.J["Toe" + s][0] - self.J["Ankle" + s][0], self.J["Toe" + s][2] - self.J["Ankle" + s][2]))) for s in "LR"}
 
+    @classmethod
+    def from_model(cls, m, old):
+        """The skeleton of a model file this script wrote (`m`: a Glb): the joints and the bind from its skin, the
+        ankles from their nodes (the shin is at rest in `at_rest`, so a node's place is its offset `off`)."""
+        rig = cls.__new__(cls)
+        bones = [i for i, x in enumerate(m.j["nodes"]) if "mesh" not in x and x.get("name") != "Player"]
+        rig.names = ["Ankle" + m.names[i][-5] if m.names[i].endswith("_end") else m.names[i] for i in bones]
+        rig.parent = {rig.names[i]: (rig.names[m.parent[i]] if m.parent[i] in bones else "") for i in bones}  # Root hangs from Player
+        rig.order = sorted(rig.names, key=lambda b: b.startswith(("Foot", "Toe")))
+        skin = m.j["skins"][0]
+        ibm = m.read(skin["inverseBindMatrices"]).reshape(-1, 4, 4).astype(float)
+        rig.J, rig.bind = {}, {}
+        for n, q in zip(skin["joints"], ibm):
+            q = q.T
+            b = rig.names[n]
+            rig.bind[b] = q[:3, :3].T
+            rig.J[b] = -rig.bind[b] @ q[:3, 3]
+        for s in "LR":
+            sh, t = "LowerLeg" + s, m.j["nodes"][rig.names.index("Ankle" + s)]["translation"]
+            rig.J["Ankle" + s], rig.bind["Ankle" + s] = rig.J[sh] + rig.bind[sh] @ np.array(t, float), rig.bind[sh]
+        bind = old.bind()
+        rig.T = {}
+        for b in rig.names:
+            if b.startswith("Ankle"):
+                continue
+            rig.T[b] = bind.get("Foot" + b[-1] if b.startswith("Toe") else b, np.eye(3))
+        for s in "LR":
+            rig.T["Ankle" + s] = rig.T["LowerLeg" + s]
+        rig.Q = {b: rig.bind[b] @ np.linalg.inv(rig.T[b]) for b in rig.names}
+        rig.off = {b: (rig.bind[p].T @ (rig.J[b] - rig.J[p]) if p else rig.J[b]) for b, p in rig.parent.items()}
+        rig.len = {b: float(np.linalg.norm(v)) for b, v in rig.off.items()}
+        rig.ahead = {s: ry(-math.degrees(math.atan2(rig.J["Toe" + s][0] - rig.J["Ankle" + s][0], rig.J["Toe" + s][2] - rig.J["Ankle" + s][2]))) for s in "LR"}
+        return rig
+
     def way(self, b):
         """Where bone `b` points with the arms out."""
         return unit(self.T[b] @ Y)
@@ -300,10 +337,10 @@ class Moment:
 # part of the stance before the foot passes under the hip; `width`: of the track, 1 is the hips'; `way`: where to
 # (90: to his left); `hips`: how far the legs turn towards it, the chest staying square.
 GAITS = dict(
-    Walk=dict(speed=1.4, period=1.06, duty=0.62, land=20, push=-48, lift=0.075, low=0.030, bob=0.017, sway=0.020, yaw=6, drop=3.0, lean=3, chest=5, arms=(20, 12, 14, 14), ahead=0.53, width=0.80),
-    Walk_Slow=dict(speed=0.7, period=1.35, duty=0.68, land=12, push=-30, lift=0.055, low=0.020, bob=0.010, sway=0.024, yaw=4, drop=2.0, lean=3, chest=3, arms=(9, 12, 14, 6), ahead=0.52, width=0.95),
-    Walk_Back=dict(speed=1.2, period=1.05, duty=0.64, land=-24, push=12, lift=0.06, low=0.035, bob=0.012, sway=0.022, yaw=4, drop=2.0, lean=5, chest=3, arms=(10, 13, 18, 8), ahead=0.52, width=0.95, way=180),
-    Walk_Left=dict(speed=1.2, period=1.0, duty=0.63, land=8, push=-26, lift=0.06, low=0.040, bob=0.012, sway=0.012, yaw=4, drop=1.5, lean=4, chest=2, arms=(8, 14, 20, 6), ahead=0.5, width=0.80, way=90, hips=48),
+    Walk=dict(speed=1.4, period=1.06, duty=0.62, land=20, push=-48, lift=0.13, low=0.045, bob=0.022, sway=0.020, yaw=6, drop=3.0, lean=3, chest=5, arms=(20, 12, 14, 14), ahead=0.53, width=0.80),
+    Walk_Slow=dict(speed=0.7, period=1.35, duty=0.68, land=12, push=-30, lift=0.09, low=0.035, bob=0.010, sway=0.024, yaw=4, drop=2.0, lean=3, chest=3, arms=(9, 12, 14, 6), ahead=0.52, width=0.95),
+    Walk_Back=dict(speed=1.2, period=1.05, duty=0.64, land=-24, push=12, lift=0.10, low=0.035, bob=0.012, sway=0.022, yaw=4, drop=2.0, lean=5, chest=3, arms=(10, 13, 18, 8), ahead=0.52, width=0.95, way=180),
+    Walk_Left=dict(speed=1.2, period=1.0, duty=0.63, land=8, push=-26, lift=0.09, low=0.040, bob=0.012, sway=0.012, yaw=4, drop=1.5, lean=4, chest=2, arms=(8, 14, 20, 6), ahead=0.5, width=0.80, way=90, hips=48),
     Run=dict(speed=3.5, period=0.70, duty=0.36, land=8, push=-58, lift=0.30, low=0.055, bob=0.032, sway=0.012, yaw=10, drop=4.5, lean=9, chest=12, arms=(34, 9, 88, 12), ahead=0.42, width=0.45),
     Run_Shoot=dict(speed=3.5, period=0.68, duty=0.38, land=8, push=-54, lift=0.25, low=0.075, bob=0.024, sway=0.014, yaw=7, drop=3.5, lean=13, chest=5, arms=(12, 12, 70, 6), ahead=0.42, width=0.55),
     Run_Back=dict(speed=2.6, period=0.70, duty=0.44, land=-30, push=4, lift=0.14, low=0.075, bob=0.020, sway=0.016, yaw=5, drop=2.5, lean=7, chest=4, arms=(12, 12, 50, 8), ahead=0.5, width=0.80, way=180),
@@ -602,7 +639,15 @@ def write(rig, d, clips, path):
     j["meshes"] = [mesh(w, d, k, order) for k in ("near", "far")]
     top = len(nodes)
     nodes += [{"name": m["name"], "mesh": i, "skin": 0} for i, m in enumerate(j["meshes"])] + [{"name": "Player", "children": [0, top, top + 1]}]
-    j.update(nodes=nodes, scenes=[{"nodes": [top + 2]}], scene=0, animations=[])
+    j.update(nodes=nodes, scenes=[{"nodes": [top + 2]}], scene=0)
+    animations(w, at, clips)
+    return w.save(path)
+
+
+def animations(w, at, clips):
+    """The movements, into the writer `w` (`at`: each bone's node)."""
+    j = w.j
+    j["animations"] = []
     for name, (length, ps) in clips.items():
         times = np.linspace(0, length, len(ps)).astype(np.float32)[:, None]
         keys = w.add(times, "SCALAR", bounds=True)
@@ -626,6 +671,29 @@ def write(rig, d, clips, path):
             if L[0][b][1] is not None:
                 track(b, "translation", keys, w.add(np.array([x[b][1] for x in L], np.float32), "VEC3"))
         j["animations"].append(a)
+
+
+def rewrite(m, rig, clips, path):
+    """A model file this script wrote (`m`), its meshes, skin and nodes as they are, with new movements."""
+    w = Writer()
+    j = w.j
+    keep = {}
+
+    def copy(i):
+        if i not in keep:
+            a, v = m.j["accessors"][i], m.j["bufferViews"][m.j["accessors"][i]["bufferView"]]
+            data = m.read(i).astype(COMP[a["componentType"]])
+            keep[i] = w.add(data, a["type"], a.get("normalized", False), v.get("target"), "min" in a)
+        return keep[i]
+
+    j["meshes"] = json.loads(json.dumps(m.j["meshes"]))
+    for me in j["meshes"]:
+        for p in me["primitives"]:
+            p["attributes"] = {k: copy(i) for k, i in p["attributes"].items()}
+            p["indices"] = copy(p["indices"])
+    j["skins"] = [dict(s, inverseBindMatrices=copy(s["inverseBindMatrices"])) for s in m.j["skins"]]
+    j.update(nodes=m.j["nodes"], scenes=m.j["scenes"], scene=m.j["scene"])
+    animations(w, {b: i for i, b in enumerate(rig.names)}, clips)
     return w.save(path)
 
 
@@ -640,7 +708,14 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--work", default=os.path.join(HERE, ".bin", "player"))
     ap.add_argument("--out", default=os.path.join(HERE, "..", "web", "public", "models", "player.glb"))
+    ap.add_argument("--from", dest="model", help="a model file this script wrote: keep its figure, make the movements again")
     a = ap.parse_args()
+    if a.model:
+        m, old = Glb(a.model), Glb(OLD)
+        rig = Rig.from_model(m, old)
+        n = rewrite(m, rig, movements(rig, old), a.out)
+        print(f"{n / 1024:.0f} KB, {len(rig.names)} bones, movements made again on the figure of {a.model}")
+        return
     d, rig, clips = load(a.work)
     n = write(rig, d, clips, a.out)
     print(f"{n / 1024:.0f} KB, {len(rig.names)} bones, {len(clips)} movements; near {len(d['near_I']) // 3} triangles, far {len(d['far_I']) // 3}")
