@@ -428,6 +428,7 @@ test('the invitation goes once to the interest list, to who asked for it and has
     assert.match(sent[0].subject, /inschrijvingen .* zijn open/);
     assert.match(sent[0].text, /^Dag An,/);
     assert.match(sent[0].text, /Gezinsbond Smetlede-Impe-Papegem/);
+    assert.match(sent[0].text, /deel 1, deel 2 of allebei/);
     assert.match(sent[0].text, /https:\/\/brieltje\.test\/inschrijven\//);
     assert.ok(!sent[0].html.includes('<b>Peeters'));
     r = await t.call('GET', '/api/admin/gamenight', undefined, { admin: true });

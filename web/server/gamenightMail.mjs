@@ -274,7 +274,7 @@ export function inviteMail({ name }, night, site = 'https://brieltje.be') {
   const lead = 'Een tijdje geleden liet je ons weten dat je graag eens samen Brieltje wilt spelen. Bedankt daarvoor! Het is zover: de Brieltje game night komt eraan, samen met ' + PARTNER + '.';
   const register = 'Je interesse doorgeven was nog geen inschrijving. Wil je erbij zijn? Schrijf je dan nog in op brieltje.be/inschrijven.';
   const quick = 'Wees er snel bij: het aantal plaatsen is beperkt.';
-  const parts = 'Deel 1 heeft kindvriendelijke spellen, deel 2 is voor 16 jaar en ouder. Je kiest bij het inschrijven welk deel je wilt spelen. Deelnemen is gratis. Breng je eigen laptop of pc mee.';
+  const parts = 'Deel 1 heeft kindvriendelijke spellen, deel 2 is voor 16 jaar en ouder. Bij het inschrijven kies je deel 1, deel 2 of allebei. Echt fanatiek? Schrijf je dan gewoon in voor beide delen. Deelnemen is gratis. Breng je eigen laptop of pc mee.';
   const why = 'Je krijgt deze mail omdat je op de interessepagina van brieltje.be aanvinkte dat we je mochten mailen zodra de ontmoeting gepland was. Liever geen mails meer van ons? Antwoord dan gewoon op deze mail.';
   const rows = nightRows([1, 2], night);
   const lines = [hello, '', lead, '', ...rows.map(([k, v]) => `${k}: ${v}`), '', register, quick, '', parts, '', 'Inschrijven:', link, '', why, '', ASK, SIGN, `Privacy: ${site}/legal/privacy.html?lang=nl#nl-interest`, `Voorwaarden: ${site}/legal/terms.html?lang=nl`];
