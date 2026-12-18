@@ -1536,6 +1536,8 @@ player.onLand = (speed) => {
   const level = waterLevel(player.x, player.z); // a jump into the water (the ground under you is its floor)
   if (level !== null && (player.ground.mat === 'water' || player.ground.mat === 'swim')) effects.splashes.plunge(player.x, player.z, level, speed);
   weapon.land(speed);
+  // A drop you feel in your hands: from 4 m/s (about a metre) a short thump on the controller, heavier the harder.
+  if (speed > 4) rumble(Math.min(1, (speed - 4) / 8), Math.min(0.6, speed / 15), Math.min(220, 60 + speed * 12));
 };
 menu.onSpeed = (v) => (player.walkSpeed = me ? REAL_WALK : v);
 // Paintball is Action with paint guns: the same weapon and fight, shown the friendly way (src/paintball.ts).
