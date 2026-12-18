@@ -1060,11 +1060,14 @@ const footCam = new FootCam(() => avatars.figure(me?.username ?? '', myColour())
 footCam.onThird = (on) => settings.value.thirdPerson !== on && settings.toggle('thirdPerson');
 weapon.figureMuzzle = () => footCam.muzzle();
 /** You on foot, for the camera behind you. */
+/** When you last fired (performance.now): from the hip your figure turns to where you look for a moment (world/footCam.ts). */
+let lastShotAt = -Infinity;
 const footNow = (aimHeld: boolean): OnFoot => {
   const armed = weapon.enabled && !games.peaceful;
   return {
     x: player.x, z: player.z, feet: player.feet, eyeY: player.eyeY, yaw: player.yaw, pitch: player.pitch, crouching: player.crouching, flying: player.flying,
     air: Math.max(0, player.feet - player.ground.y), alive: combat.alive, armed, aiming: armed && aimHeld && combat.alive,
+    firing: armed && performance.now() - lastShotAt < 1200,
     scope: weapon.current === 'sniper' || weapon.hasScope(weapon.current), weapon: weapon.current, touch: menu.mode === 'touch',
   };
 };
@@ -2644,6 +2647,7 @@ grenades.onExplode = (at, lob) => {
 function fire(): void {
   const shot = weapon.shoot();
   if (!shot) return;
+  lastShotAt = performance.now();
   player.pitch += shot.pitch;
   player.yaw += shot.yaw;
   if (solo) solo.horde.noise(player.x, player.z, weapon.current, performance.now(), SOLO_ME); // gunfire draws the zombies (together the server does this)

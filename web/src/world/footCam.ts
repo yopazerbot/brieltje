@@ -8,9 +8,11 @@ import type { World } from './collision';
 /**
  * On foot filmed from behind (Yoshi, 16 Dec 2026: "implement a good looking third-person view with great controls"), as
  * the open-world and over-the-shoulder games do it. V (the controller's R3, the View button on a phone) switches
- * between your own eyes and behind you, kept with the settings. Empty-handed the camera goes round you freely and your
- * figure walks the way you steer it; with a gun it faces where you look and the camera sits over its shoulder; aiming
- * brings it close, and the same key then changes shoulder. Through a scope you look from your eyes.
+ * between your own eyes and behind you, kept with the settings. The mouse only turns the camera, round you; the keys
+ * move your figure, which turns the way it walks, with or without a gun (Yoshi: "more like GTA, so the mouse is not
+ * turning the person, but only changing the view"). Aiming, a shot from the hip (for a moment) and flying turn it to where
+ * you look; aiming brings the camera close over a shoulder, and the same key then changes shoulder. Through a scope you
+ * look from your eyes.
  *
  * Controls: the camera turns exactly with the mouse or the stick (nothing is eased there, so aim is as sharp as from your
  * eyes); only its distance, its side and your figure's turn are eased. A wall brings it in at once and lets it out
@@ -54,6 +56,8 @@ export interface OnFoot {
   alive: boolean;
   armed: boolean;
   aiming: boolean;
+  /** Shot in the last moment (main.ts): the figure turns to where you look, as aiming */
+  firing: boolean;
   /** The gun in your hands has a scope: aiming looks through it, from your eyes */
   scope: boolean;
   weapon: WeaponId;
@@ -254,7 +258,7 @@ export class FootCam {
       this.face = s.yaw;
       return;
     }
-    const withView = s.armed || s.aiming || s.flying;
+    const withView = s.aiming || s.firing || s.flying;
     if (s.alive) this.face = jumped ? s.yaw : facing(this.face, s.yaw, this.v.x, this.v.z, withView, dt);
     const look = `${this.looks()}|${hasSwat()}`;
     if (!this.body || look !== this.look) this.build(look);
