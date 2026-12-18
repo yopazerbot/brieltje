@@ -14,8 +14,9 @@
 //   password ends every reset link. Asking for a link answers the same whether the name or address has an account or
 //   not, before anything is looked up; asks count per address (FORGOT_ADDRESS) and per account (FORGOT_ACCOUNT, one in
 //   FORGOT_GAP), and every mail together counts (MAILS_HOUR), so nobody can flood someone's inbox through us.
-// - Passwords: any you like, 1 to 200 characters (Yoshi, 18 Dec 2026: recommend a strong one, enforce none; the page
-//   says when one is short or has the name in it). The 200 only keeps a check's hashing bounded. Kept as a scrypt hash
+// - Passwords: 6 to 200 characters, nothing more enforced (Yoshi, 18 Dec 2026: no complexity rules, a strong one
+//   recommended, 6 the hard minimum; the page says when one is short or has the name in it). The 200 only keeps a
+//   check's hashing bounded. Kept as a scrypt hash
 //   (server/auth.mjs hashPassword, 16 MB of memory a check). At most HASHING checks run at once and
 //   QUEUE wait; more are told the server is busy, so a flood can't stall the site.
 // - Logging in: "Wrong name or password." whether the name exists or not, and an unknown name costs the
@@ -48,6 +49,7 @@ const SIGNUPS_ALL = 300; // sign-ups in an hour, everyone together
 const HASHING = 2; // password checks at once
 const QUEUE = 16; // and waiting
 const KEEP_DAYS = 730; // an account unused this long is deleted
+const PASS_MIN = 6;
 const PASS_MAX = 200;
 const EMAIL_MAX = 254;
 const CONFIRM_MS = 7 * 24 * 3600_000; // a link to confirm the address works this long
@@ -151,9 +153,9 @@ export class Accounts {
     return this.turns.run(fn);
   }
 
-  /** What is wrong with a new password, or null: only an empty one or one past PASS_MAX (no strength rules, see the top). */
+  /** What is wrong with a new password, or null: only one under PASS_MIN or past PASS_MAX (no complexity rules, see the top). */
   passwordProblem(password) {
-    if (!password) return { error: 'Type a password.', code: 'passEmpty', status: 400 };
+    if (password.length < PASS_MIN) return { error: `Your password: at least ${PASS_MIN} characters.`, code: 'passShort', args: { n: PASS_MIN }, status: 400 };
     if (password.length > PASS_MAX) return { error: `Your password: at most ${PASS_MAX} characters.`, code: 'passLong', args: { n: PASS_MAX }, status: 400 };
     return null;
   }

@@ -252,15 +252,15 @@ export class AccountCard {
 
   /** Every text and which parts show, for the view and the language. */
   /**
-   * A new password that is short (under 8) or has the name in it: a word under the field that it is easy to guess. Only
-   * advice (Yoshi, 18 Dec 2026: recommend a strong password, enforce none); the button works all the same.
+   * A new password under 6 (the server's hard minimum): that it needs 6. Short (under 8) or with the name in it: a word
+   * under the field that it is easy to guess, only advice (Yoshi, 18 Dec 2026: recommend a strong password, enforce only 6).
    */
   private passTip(): void {
     const tip = document.getElementById('acct-pass-tip')!;
     const fresh = this.view === 'signup' || this.view === 'password' || this.view === 'reset';
     const p = this.pass.value.toLowerCase();
     const name = (this.view === 'signup' ? this.name.value : this.view === 'reset' ? this.resetName : '').trim().toLowerCase();
-    const say = !fresh || !p ? null : name.length > 1 && p.includes(name) ? 'acct.passTipName' : p.length < 8 ? 'acct.passTipShort' : null;
+    const say = !fresh || !p ? null : name.length > 1 && p.includes(name) ? 'acct.passTipName' : p.length < 6 ? 'acct.passTipMin' : p.length < 8 ? 'acct.passTipShort' : null;
     tip.hidden = say === null;
     tip.textContent = say ? t(say) : '';
   }

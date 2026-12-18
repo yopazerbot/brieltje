@@ -136,9 +136,9 @@ test('a guest may make their own guest name an account, but never a name someone
   const r = await accounts.register(req(), signup('joris'), s);
   assert.ok(r.token);
   assert.equal(auth.sessions.has(s.key), false);
-  // The rules stay: reserved names, an empty password, the age tick.
+  // The rules stay: reserved names, a password under 6, the age tick.
   const t = await guest('tess', '192.0.2.91');
-  assert.equal((await accounts.register(req(), { ...signup('tess'), password: '' }, t)).code, 'passEmpty');
+  assert.equal((await accounts.register(req(), { ...signup('tess'), password: 'abcde' }, t)).code, 'passShort');
   assert.equal((await accounts.register(req(), { ...signup('tess'), age: false }, t)).code, 'age');
   assert.equal((await accounts.register(req(), signup('admin'), t)).code, 'nameTaken');
 });
