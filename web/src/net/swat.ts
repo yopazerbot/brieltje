@@ -243,6 +243,12 @@ const SWAP = { time: 0.45, drop: 0.28, out: 0.1, tip: 0.9 };
  *  `back` rad. A jump lands at 3,1 m/s (player.ts JUMP_HEIGHT), under `from`.
  */
 const FALL = { from: -4, full: -6.5, wave: 0.07, rate: 7, back: 0.14 };
+/**
+ * Out of breath (Yoshi, 18 Dec 2026: high end; as in Red Dead): sprinting (over `fast` m/s) for `build` s fills it, it
+ * ebbs over `rest` s after. Slowed down to a walk or standing it shows: the chest heaves `chest` rad, from `rate[0]` up
+ * to `rate[0] + rate[1]` breaths a second, the upper body a little over (`bend` rad), the head nodding with each breath.
+ */
+const PUFF = { fast: 3.0, build: 5, rest: 8, rate: [0.45, 0.6], chest: 0.05, bend: 0.1, head: 0.04 };
 /** SWIM's breaststroke, each key: [where in the stroke, m ahead, down, out to the side]. The hands from the shoulders. */
 const STROKE_ARM: readonly (readonly [number, number, number, number])[] = [
   [0, 0.56, 0.1, -0.1], // reaching ahead, the hands together
@@ -798,6 +804,9 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
   let glanceLeft = 0;
   let glanceYaw = 0;
   let noticeW = 0; // NOTICE: how much the head is turned to someone
+  let puff = 0; // PUFF: how out of breath
+  let puffShown = 0; // PUFF: how much it shows
+  let breath = 0; // PUFF: the breath's phase (rad)
   let noticing = false;
   let noticeT = 0; // NOTICE: s left looking at them, or away
   let noticeYaw = 0;
@@ -1505,6 +1514,20 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
         side.set(0, 0, -1).applyQuaternion(rootQ).setY(0).normalize().cross(UP).normalize();
         rotateWorld(spine[0], side, -HARD_LAND.bend * plantW);
         rotateWorld(neck, side, HARD_LAND.bend * 0.5 * plantW);
+      }
+      // PUFF: out of breath after a sprint, shown once slowed down.
+      puff = Math.max(0, Math.min(1, puff + (alive && !riding && p.speed > PUFF.fast && airW < 0.5 ? dt / PUFF.build : -dt / PUFF.rest)));
+      const puffWant = alive && !riding && swimW < 0.5 && ladW < 0.5 && sitW < 0.5 && aimW < 0.5 ? puff * (1 - smooth(1.6, 2.8, p.speed)) : 0;
+      puffShown += (puffWant - puffShown) * k(3);
+      if (puffShown > 0.01) {
+        breath += dt * Math.PI * 2 * (PUFF.rate[0] + PUFF.rate[1] * puffShown);
+        const b = Math.sin(breath); // in (+) and out (-)
+        // About `right` a positive turn tilts back: over a little at the waist, the chest up as it breathes in, the
+        // eyes kept ahead.
+        rotateWorld(spine[0], right, -PUFF.bend * puffShown);
+        rotateWorld(spine[2], right, PUFF.chest * puffShown * b);
+        rotateWorld(neck, right, PUFF.bend * 0.6 * puffShown);
+        rotateWorld(head, right, PUFF.head * puffShown * b);
       }
       if (lie > 0.01) {
         // SWIM: lying in the water the head tilts back to look ahead.
