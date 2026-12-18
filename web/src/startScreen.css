@@ -247,6 +247,9 @@
 }
 .mp-card[data-mp='solo'] { --splat: var(--st-sky); --c: var(--st-sky); }
 .mp-card[data-mp='multi'] { --splat: var(--st-lime); --c: var(--st-lime); }
+/* A new guest while guests play alone (src/ui/startFlow.ts): Together leads to an account; it stays clickable, its colour calm. */
+.mp-card.needs-acct { --splat: rgba(255, 255, 255, 0.18); --c: rgba(255, 255, 255, 0.55); }
+.mp-card.needs-acct span { color: var(--st-lime); }
 .mp-card .card-ico { width: 46px; height: 46px; margin-bottom: 6px; stroke: var(--c); stroke-width: 2.4; }
 .mp-card b { font-family: var(--st-display); font-size: 27px; font-weight: 700; line-height: 1.1; }
 .mp-card span { font-size: 15.5px; line-height: 1.35; color: var(--st-chalk-soft); }

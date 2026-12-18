@@ -65,6 +65,10 @@ export interface FlowHooks {
   logout: () => void;
   /** "I'm 13 or older" ticked on this device. */
   ageOk: () => boolean;
+  /** Whether a guest may play together now (the admin's rule, /api/guests); true until the server says otherwise. */
+  guestsTogether: () => boolean;
+  /** The account card at its sign-up. */
+  signup: () => void;
   /** Press a start button: play with these controls (src/ui/menu.ts begin). */
   start: (mode: ControlMode, from?: HTMLButtonElement) => void;
   /** The message under the steps, or none. */
@@ -438,6 +442,8 @@ export class StartFlow {
   /** Alone or together picked: on to the game. A new guest ticks the age box for Together first. */
   private pickMp(b: HTMLButtonElement): void {
     const multi = b.dataset.mp === 'multi';
+    // A guest while guests play alone: Together is an account's, so its sign-up opens instead of a refusal.
+    if (multi && !this.hooks.session() && !this.hooks.guestsTogether()) return this.hooks.signup();
     this.selectMp(multi ? 'multi' : 'solo');
     if (multi && !this.hooks.session()) {
       if (!this.hooks.ageOk()) {
@@ -461,7 +467,7 @@ export class StartFlow {
     if (!l) return false;
     const who: Who | null = s ? (s.role === 'guest' ? 'guest' : 'account') : ownName(this.nick.value) ? 'guest' : null;
     // An account can do whatever its guest did (signed up since): the same choices under the account.
-    if ((who !== l.who && !(who === 'account' && l.who === 'guest')) || (l.mp === 'multi' && !s && !this.hooks.ageOk())) return false;
+    if ((who !== l.who && !(who === 'account' && l.who === 'guest')) || (l.mp === 'multi' && !s && (!this.hooks.ageOk() || !this.hooks.guestsTogether()))) return false;
     return !$(`choose-${this.againControl(l)}`).classList.contains('hidden');
   }
 
@@ -488,9 +494,14 @@ export class StartFlow {
       $('welcome-switch').classList.toggle('hidden', s.role === 'guest');
       $('mp-logout').textContent = t(s.role === 'guest' ? 'start.notYou' : 'start.logout');
     }
-    // Step 2: what Together gives an account; the age tick for a new guest only.
-    $('together-sub').textContent = t(s && s.role !== 'guest' ? 'start.togetherRoom' : 'start.togetherSub');
-    $('mp-age-row').classList.toggle('hidden', !!s);
+    // A new guest while the admin lets guests play alone only: said on the guest card, and on Together in step 2.
+    const solo = !s && !this.hooks.guestsTogether();
+    $('guest-note').textContent = t(solo ? 'start.guestNoteSolo' : 'start.guestNote');
+    document.querySelector('.guest-acct')?.classList.toggle('hidden', !solo);
+    // Step 2: what Together gives an account (or that it needs one); the age tick for a new guest only.
+    $('together-sub').textContent = t(s && s.role !== 'guest' ? 'start.togetherRoom' : solo ? 'start.togetherAcct' : 'start.togetherSub');
+    document.querySelector('#mp-choice [data-mp=multi]')?.classList.toggle('needs-acct', solo);
+    $('mp-age-row').classList.toggle('hidden', !!s || solo);
     // The login card.
     this.loginGo.textContent = this.busy ? t('acct.busy') : t('acct.goLogin');
     this.loginGo.disabled = this.busy;

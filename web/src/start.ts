@@ -195,6 +195,8 @@ menu.onGraphics = (next) => {
 // too. `me` is who plays together: the session once Together is picked, null while playing alone.
 export let me: Me | null = null;
 let session: Me | null = null;
+/** Whether a guest may play together now (setGuests); until the server answers, as its default: yes. */
+let guestsTogether = true;
 /** The message under the steps (start screen) and in the Together tab, as a function: drawn again in another language. */
 let accountMsg: (() => string) | null = null;
 /** That message is news, not a complaint (logged out): not in the complaint's colour. */
@@ -213,6 +215,16 @@ export function onSession(fn: () => void): void {
 }
 /** The session is the admin's, alone too. Its role comes from the server (/api/me, the login's answer), never from this device. */
 export const sessionAdmin = (): boolean => session?.role === 'admin';
+/**
+ * Whether a guest may play together now: the admin's rule (game.rules.guests), asked on arrival (/api/guests) and
+ * corrected by a guest join's refusal (guestsTogether, at the top).
+ */
+function setGuests(together: boolean): void {
+  if (together === guestsTogether) return;
+  guestsTogether = together;
+  showAccountText();
+  flow?.draw();
+}
 /** The texts that depend on the account: the message, the note in the Together tab, joining there under the session. */
 function showAccountText(): void {
   const message = accountMsg?.() ?? '';
@@ -221,11 +233,13 @@ function showAccountText(): void {
     $(id).classList.toggle('bad', !!message && !me && !session && !accountMsgCalm);
   }
   const withRole = (account: Me) => (account.role === 'admin' ? t('role.admin', { name: account.username }) : account.username);
-  $('mp-note').textContent = me ? t('tog.noteTogether', { name: withRole(me) }) : t('tog.noteAlone');
+  $('mp-note').textContent = me ? t('tog.noteTogether', { name: withRole(me) }) : t(guestsTogether || session ? 'tog.noteAlone' : 'tog.noteAloneAcct');
   // Playing alone with a session (an account, or a guest from before): together under it in one press.
   const under = !me && session ? session : null;
   $('mp-acct-row').classList.toggle('hidden', !under);
   document.querySelectorAll('.mp-guest-only').forEach((el) => el.classList.toggle('hidden', !!under));
+  // Guests play alone now (the admin's rule): no guest join in the Together tab, only the account's way.
+  if (!guestsTogether) document.querySelectorAll('.guest-join').forEach((el) => el.classList.add('hidden'));
   if (under) $('mp-join-acct').textContent = t('tog.joinAcct', { name: under.username });
 }
 /** The session alone (the start screen's login, or the cookie found on arrival): playing together waits for step 2. */
@@ -351,6 +365,7 @@ function join(name = ($('nick') as HTMLInputElement).value.trim(), field: HTMLEl
       const code = String((e as { code?: unknown }).code ?? '');
       if (NAME_CODES.test(code)) return refuse(errorText(e), field);
       if (code === 'age') return refuse(errorText(e));
+      if (code === 'guestsOff') setGuests(false); // switched off since the page asked: say so where it is chosen
       setAccount(null, errorText(e));
       return false;
     })
@@ -416,7 +431,7 @@ const beginLogin = (signup: boolean) => {
   };
 };
 // Accounts (src/ui/account.ts): logging in and signing up answer like a join, so leaving meanwhile still wins.
-new AccountCard({
+const accountCard = new AccountCard({
   me: () => session,
   typedName: () => (session?.role === 'guest' ? session.username : session ? '' : ($('login-name') as HTMLInputElement).value.trim() || ($('nick') as HTMLInputElement).value.trim() || ($('mp-nick2') as HTMLInputElement).value.trim()),
   ageOk,
@@ -465,6 +480,8 @@ const flow: StartFlow = new StartFlow({
   begin: () => beginLogin(false),
   logout: () => leave(),
   ageOk,
+  guestsTogether: () => guestsTogether,
+  signup: () => accountCard.open('signup'),
   start: (mode, from) => menu.begin(mode, from),
   say: (text) => {
     accountMsg = text;
@@ -510,6 +527,7 @@ if (logoutPending) {
     tellHost('alone');
   });
 } else {
+  api.guests().then((r) => setGuests(r.together !== false)).catch(() => undefined); // no answer: as before, the join says it
   // A session from before (its cookie): the welcome back on step 1, and nothing joined until step 2 says so.
   api.me().then((account) => setSession({ username: account.username, role: account.role })).catch(() => setSession(null));
 }

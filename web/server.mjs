@@ -392,6 +392,10 @@ async function api(req, res, url) {
     if (r.state !== 'done') return json(res, 200, { state: r.state });
     return json(res, 200, { state: 'done', username: r.username, role: r.role }, { 'Set-Cookie': auth.cookie(r.token, Math.ceil((r.role === 'admin' ? r.ms ?? SESSION_MS : ACCOUNT_MS) / 1000), seat) });
   }
+  // Whether a guest may play together now (the admin's rule, game.rules.guests): the start screen says so before a
+  // guest chooses Together, instead of a refusal after it. The refusal of a guest's join tells the same, so nothing new
+  // is disclosed. json() sends it uncached: the admin can switch it at any time.
+  if (path === '/api/guests' && method === 'GET') return json(res, 200, { together: game.rules.guests !== false });
   // The board of best Zombies runs (accounts only): public, like the names in the game. `place`: one of
   // the places, or none for each account's best anywhere.
   if (path === '/api/scores' && method === 'GET') {
