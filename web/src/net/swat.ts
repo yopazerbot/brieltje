@@ -148,6 +148,12 @@ const BUTT = 0.085;
 const SLIDE = 0.2;
 const CROUCH_DROP = 0.3; // m the hips go down crouching (the head ends near a crouching player's eye)
 const CROUCH_LEAN = 0.45; // rad the upper body leans forward crouching
+/**
+ * The gun carried low while running (as in the open-world games): past `from` .. `full` m/s, not aiming and not having
+ * fired for `quiet` s, the barrel tips down `pistol` / `long` rad in front of the body (a long gun's butt stays in the
+ * shoulder) and the pistol comes `in` m closer; it goes down at `down` 1/s and comes up at once to aim or fire (`up` 1/s).
+ */
+const CARRY = { from: 1.6, full: 2.4, quiet: 1.2, pistol: 0.7, long: 0.5, in: 0.12, down: 5, up: 22 };
 const LEAN = 0.11; // rad the body leans at most into a turn, a start or a stop
 const TWIST = 1.05; // rad the upper body turns before the legs step round (standing)
 /** Looking round (Pose.look): the most the head, neck and chest turn together (rad), past where the head comes back to the front, and how fast (1/s). */
@@ -621,6 +627,8 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
 
   let flashTime = 0;
   let recoil = 0;
+  let lowW = 0; // CARRY: how far the gun is carried low
+  let sinceShot = 9; // s since this figure last fired
   let shownGun: THREE.Group | null = null;
   // The legs and how they move
   let phase = 0;
@@ -731,6 +739,8 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
     footfall: false,
     crouched: 0,
     flash() {
+      sinceShot = 0;
+      lowW = 0; // up at once to fire
       flashTime = 0.06;
       recoil = 1;
       if (!shownGun) return null;
@@ -1208,7 +1218,12 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       }
 
       const kick = recoil * recoil; // quick back, eased return
-      const aim = pitch + kick * 0.12;
+      // CARRY: running and not aiming or firing, the gun low in front of the body.
+      sinceShot += dt;
+      const lowWant = alive && !riding && aimW < 0.1 && sinceShot > CARRY.quiet ? smooth(CARRY.from, CARRY.full, p.speed) * go : 0;
+      lowW += (lowWant - lowW) * k(lowWant > lowW ? CARRY.down : CARRY.up);
+      const long = shownGun !== guns.get('pistol');
+      const aim = pitch + kick * 0.12 + (-(long ? CARRY.long : CARRY.pistol) - pitch) * lowW;
       // Aiming frame: barrel where they look, `side` to their right, `upAxis` the top of the gun.
       barrel.set(0, 0, -1).applyQuaternion(rootQ).setY(0).normalize();
       side.crossVectors(barrel, UP).normalize();
@@ -1217,8 +1232,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       back.copy(barrel).negate();
 
       // Upper body: lean with the aim, and for a long gun turn the chest so the left shoulder comes forward.
-      const long = shownGun !== guns.get('pistol');
-      q.setFromAxisAngle(side, aim * 0.25);
+      q.setFromAxisAngle(side, (pitch + kick * 0.12) * (1 - lowW) * 0.25);
       if (long) q.multiply(_p.setFromAxisAngle(UP, -0.55));
       chest.getWorldQuaternion(_q);
       chest.quaternion.multiply(_q.clone().invert().multiply(q).multiply(_q));
@@ -1230,7 +1244,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       const shoulder = worldPos(arms.r.upper, v);
       if (shownGun === guns.get('bazooka')) gunAt.copy(shoulder).addScaledVector(upAxis, 0.05).addScaledVector(barrel, 0.27).addScaledVector(side, 0.01);
       else if (long) gunAt.copy(shoulder).addScaledVector(side, -0.05).addScaledVector(upAxis, -0.02).addScaledVector(barrel, box.max.z + BUTT);
-      else gunAt.copy(shoulder).addScaledVector(side, -0.16).addScaledVector(upAxis, 0.03).addScaledVector(barrel, 0.5);
+      else gunAt.copy(shoulder).addScaledVector(side, -0.16).addScaledVector(upAxis, 0.03).addScaledVector(barrel, 0.5 - CARRY.in * lowW);
       gunAt.addScaledVector(barrel, -kick * (long ? 0.05 : 0.04));
       gunAt.addScaledVector(UP, Math.cos(phase * Math.PI * 4) * 0.008 * go * (1 - 0.6 * aimW)); // carried along with each step
       basis.makeBasis(side, upAxis, back);
