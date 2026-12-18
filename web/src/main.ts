@@ -5050,7 +5050,7 @@ renderer.setAnimationLoop((now: number) => {
   zombies.update(dt, camera.position);
   if (!noFootball) {
     fcGround.update(dt, camera.position);
-    fcLife.update(dt, camera.position); // its figures are drawn with the villagers
+    fcLife.update(dt, camera.position, driving || riding || horses.mounted >= 0 ? null : { x: player.x, z: player.z, feet: player.feet }); // its figures are drawn with the villagers; they make room for you on foot
   }
   villagers.update(dt, camera.position, camera.getWorldDirection(villagerLook), driving || riding || horses.mounted >= 0 ? null : { x: player.x, z: player.z, feet: player.feet }, [
     ...roadLife.traffic.cars,

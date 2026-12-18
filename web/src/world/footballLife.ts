@@ -21,6 +21,13 @@ import { VILLAGER_KIND as K, VILLAGER_UMBRELLA, type Extra, type Villagers } fro
  */
 
 const NEAR = 230; // m from the centre spot: closer than this the training is on
+/**
+ * Room round each of them (Yoshi, 18 Dec 2026: improve the dynamics and the feel): a player on foot closer than `kid` /
+ * `adult` m (where you will be `ahead` s on) pushes them aside (they step out of the way, `out` 1/s, and back once you
+ * have gone, `back` 1/s); standing,
+ * they look at you within `look` m (the children in a drill only within `lookKid` m, so the drills keep their focus).
+ */
+const ROOM = { kid: 0.75, adult: 0.9, ahead: 0.25, out: 16, back: 1.5, stay: 0.4, look: 3, lookKid: 1.6, walk: 0.35 };
 const BALL_R = 0.11;
 const GROUND = 0.012; // the pitch's paint over the lawn
 
@@ -37,6 +44,9 @@ interface Actor extends Extra {
   /** Plays this clip until `until` (a wave, the swing of a kick), else what it does */
   once: Clip | '';
   until: number;
+  /** ROOM: where it has stepped aside to, from its place in the drill (m, world) */
+  ox: number;
+  oz: number;
   /** Standing clip */
   rest: Clip;
   moving: boolean;
@@ -121,7 +131,23 @@ export class FootballLife {
   }
 
   /** Each frame: `eye` where the camera is. */
-  update(dt: number, eye: THREE.Vector3): void {
+  /** The player on foot (ROOM), or null in a car or on a horse */
+  private me: { x: number; z: number; feet: number } | null = null;
+  private meWas = { x: 0, z: 0 };
+
+  update(dt: number, eye: THREE.Vector3, me: { x: number; z: number; feet: number } | null = null): void {
+    // ROOM: where you will be a moment on, from how you moved since the last frame.
+    const was = this.me;
+    this.me = me && { ...me };
+    if (me && was && dt > 0) {
+      const vx = (me.x - this.meWas.x) / dt;
+      const vz = (me.z - this.meWas.z) / dt;
+      if (Math.hypot(vx, vz) < 12) {
+        this.me!.x += vx * ROOM.ahead;
+        this.me!.z += vz * ROOM.ahead;
+      }
+    }
+    if (me) this.meWas = { x: me.x, z: me.z };
     const d = Math.hypot(eye.x - S.centre[0], eye.z - S.centre[1]);
     // The preset changed since it was built (fewer of them on Low): it fades out, and comes back as the new one has it.
     const stale = this.built && this.cheap() !== this.builtCheap;
@@ -180,7 +206,7 @@ export class FootballLife {
       const [x, z] = fcAt(u, w);
       const a: Actor = {
         role, kind, x, y: this.y, z, yaw: TO_PITCH, scale: kind === K.child ? rand(0.86, 1.04) : rand(0.96, 1.04), clip: 'Idle', time: Math.random() * 4, pal: 0, fade: 0,
-        flags: 0, u, w, tu: u, tw: w, speed: 0, face: TO_PITCH, once: '', until: 0, rest: 'Idle', moving: false, floor: GROUND, dressed: false, cols, want: flags,
+        flags: 0, u, w, tu: u, tw: w, speed: 0, face: TO_PITCH, once: '', until: 0, ox: 0, oz: 0, rest: 'Idle', moving: false, floor: GROUND, dressed: false, cols, want: flags,
       };
       this.actors.push(a);
       return a;
@@ -503,16 +529,51 @@ export class FootballLife {
       a.w += (dw / d) * moved;
       a.face = heading(du, dw);
     }
-    a.yaw += wrap(a.face - a.yaw) * Math.min(1, dt * 8);
     const [x, z] = fcAt(a.u, a.w);
-    a.x = x;
-    a.z = z;
+    // ROOM: a player on foot too close pushes them aside; they stay aside while you are there, then go back.
+    const me = this.me && Math.abs(this.me.feet - this.y) < 2 ? this.me : null;
+    let tx = 0;
+    let tz = 0;
+    let pushed = false;
+    let meAt = Infinity;
+    if (me) {
+      const room = a.kind === K.child ? ROOM.kid : ROOM.adult;
+      let dx = x + a.ox - me.x;
+      let dz = z + a.oz - me.z;
+      meAt = Math.hypot(dx, dz);
+      if (meAt < 0.05) [dx, dz, meAt] = [Math.sin(a.yaw + Math.PI / 2) * 0.05, Math.cos(a.yaw + Math.PI / 2) * 0.05, 0.05];
+      if (meAt < room) {
+        const s = (room - meAt) / meAt;
+        tx = a.ox + dx * s;
+        tz = a.oz + dz * s;
+        pushed = true;
+      } else if (Math.hypot(x - me.x, z - me.z) < room + ROOM.stay) {
+        tx = a.ox;
+        tz = a.oz;
+        pushed = true;
+      }
+    }
+    const ox = a.ox;
+    const oz = a.oz;
+    const ease = 1 - Math.exp(-dt * (pushed ? ROOM.out : ROOM.back));
+    a.ox += (tx - a.ox) * ease;
+    a.oz += (tz - a.oz) * ease;
+    const aside = Math.hypot(a.ox - ox, a.oz - oz);
+    const stepping = !a.moving && aside > ROOM.walk * dt; // stepping aside: the walk, for as far as it goes
+    // Standing, it looks at you when you are close; else where it is going or its drill has it look.
+    let face = a.face;
+    if (!a.moving && me && meAt < (a.role === 'kid' || a.role === 'keeper' ? ROOM.lookKid : ROOM.look)) face = Math.atan2(me.x - (x + a.ox), me.z - (z + a.oz));
+    a.yaw += wrap(face - a.yaw) * Math.min(1, dt * (face === a.face ? 8 : 5));
+    a.x = x + a.ox;
+    a.z = z + a.oz;
     a.y = this.y + a.floor;
+    if (stepping) moved = aside;
     let clip: Clip;
     if (a.once && this.clock < a.until) clip = a.once;
     else {
       a.once = '';
-      if (a.moving) clip = a.kind === K.child || a.kind === K.teen ? (a.speed > 2 ? 'Jog' : 'Walk') : a.speed > 2.5 ? 'Jog' : 'Walk';
+      if (stepping) clip = 'Walk';
+      else if (a.moving) clip = a.kind === K.child || a.kind === K.teen ? (a.speed > 2 ? 'Jog' : 'Walk') : a.speed > 2.5 ? 'Jog' : 'Walk';
       else if (a.flags & VILLAGER_UMBRELLA && a.rest !== 'Sit') clip = 'WalkUmb';
       else clip = a.rest;
     }
@@ -522,7 +583,7 @@ export class FootballLife {
     }
     const c = this.villagers.clipOf(a.kind, a.clip);
     if (c?.dist) {
-      if (a.moving) a.time += (moved / (c.dist * a.scale)) * c.duration;
+      if (a.moving || stepping) a.time += (moved / (c.dist * a.scale)) * c.duration;
       else if (a.once) a.time += dt;
     } else a.time += dt;
   }
