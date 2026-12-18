@@ -64,6 +64,8 @@ export interface OnFoot {
   touch: boolean;
   /** Pulling yourself up onto a ledge (Player.ledgeHold): both hands on its edge, the gun put away meanwhile */
   ledge?: { x: number; y: number; z: number; dx: number; dz: number; w: number } | null;
+  /** Out of your depth in a pond or ditch (Player.water): the figure swims */
+  swimming?: boolean;
 }
 
 export class FootCam {
@@ -296,6 +298,7 @@ export class FootCam {
       crouch: s.crouching, flying: s.flying, pitch: withView ? s.pitch : 0, weapon: s.weapon, yaw: this.face, air: s.air, vy: this.v.y,
       look: withView ? null : { yaw: turnOf(s.yaw - this.face), pitch: s.pitch },
       ground: this.footing,
+      swim: !!s.swimming && !s.flying,
       grab: s.ledge ? this.hold(s.ledge) : null,
       seat: null, far: camera.position.distanceTo(this.root.position),
     });

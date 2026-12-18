@@ -495,6 +495,8 @@ export class Avatars {
   onStep: (name: string, at: THREE.Vector3, speed: number) => void = () => {};
   /** The height of the ground under a point (m), looking down from `y`: for jumps, falls and the shadow patch. */
   groundAt: ((x: number, z: number, y: number) => number) | null = null;
+  /** Whether someone with their feet at (x, y, z) is out of their depth in a pond or ditch (main.ts): they swim */
+  swimAt: ((x: number, z: number, y: number) => boolean) | null = null;
   /** The saddle of the horse a player rides (drawn this frame), or null on foot. */
   seatOf: ((name: string) => Seat | null) | null = null;
   /** A player watched through their own eyes (src/ui/watchView.ts): their figure isn't drawn, as yours isn't. */
@@ -854,6 +856,7 @@ export class Avatars {
         horse: saddle?.seat.horse ?? null, ride: saddle?.w ?? 1, gesture: GESTURES[t.gs] ?? null, handsUp: cuffed,
         look: own && !seat ? { yaw: Math.atan2(Math.sin(look - face), Math.cos(look - face)), pitch: lookPitch } : null,
         ground: far < 25 && !seat ? this.groundAt : null, // each foot on its own step, near enough to see it
+        swim: alive && !seat && !saddle && !t.flying && !!this.swimAt?.(x, z, y),
       });
       this.onFigure(name, a.root, a.body, a.color, !!t.chute && alive && !t.d, !!t.open, ground === y && far >= 80 ? 99 : Math.max(0, y - ground), dt); // far off the ground isn't looked up: not flaring
 

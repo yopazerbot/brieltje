@@ -129,7 +129,7 @@ import CARS from '../shared/car.json';
 import BIKES_DATA from '../shared/bike.json';
 import { buildHedges, buildTile, dipMesh, onTreesLeftOut, setTreeDetail, treeKey, treesLeftOut, waterMesh } from './world/surroundings';
 import { neverCards, treesMayPaint, unpaintedOut } from './world/leafCards';
-import { setWaterDetail, waterLevel, wetGround } from './world/water';
+import { FLOAT, setWaterDetail, waterLevel, wetGround } from './world/water';
 import { buildHorizon } from './world/horizon';
 import { FarTrees, patchFarLand, setArea as setFarArea } from './world/farLand';
 import { patchMeadowLook } from './world/meadowLook';
@@ -1073,6 +1073,7 @@ const footNow = (aimHeld: boolean): OnFoot => {
     firing: armed && performance.now() - lastShotAt < 1200,
     scope: weapon.current === 'sniper' || weapon.hasScope(weapon.current), weapon: weapon.current, touch: menu.mode === 'touch',
     ledge: player.ledgeHold,
+    swimming: !!player.water?.swimming,
   };
 };
 // The cars (the Tesla on our driveway, the Model 3 at the bungalow, a Model Y and a Model 3 by the
@@ -1589,6 +1590,11 @@ avatars.onStep = (_name, at, speed) => {
   if (wet) effects.splashes.step(at.x, at.z, wet, speed);
 };
 avatars.groundAt = (x, z, y) => world.groundAt(x, z, y + 0.3, 0.6).y;
+// Out of their depth: their feet as low under a pond's level as a swimmer floats (world/water.ts FLOAT); they swim.
+avatars.swimAt = (x, z, y) => {
+  const level = waterLevel(x, z);
+  return level !== null && level - y > FLOAT - 0.1;
+};
 // The paint look's paint on the players' figures and the zombies (world/paintOn.ts): in a team match the shooter's team's colour.
 const teamOf = (name: string) => (games.view.kind === 'teams' || games.view.kind === 'flag' ? games.view.teams?.[name] ?? null : null);
 figurePaint.team = (name) => (teamOf(name ?? me?.username ?? '') ? online.get(name ?? me?.username ?? '') ?? null : null);
