@@ -524,9 +524,9 @@ def bake(pieces, size, samples, ribs):
             p.target.image = img
             bare = kind == "AO" and p.name.startswith(vest)
             shirt.hi.hide_render, ribs.hide_render = bare, not bare
-            # The short hair is shaded by the head alone: closed in by the helmet's rim and the collar its shade came out
-            # near black, and hair times that is black whatever its colour.
-            alone = [q.hi for q in pieces if kind == "AO" and p.name == "crop" and q.name not in ("crop", "face") and not q.hi.hide_render]
+            # The short hair is shaded by the head and the helmet's rim alone: with the collar, the cups and the pack round
+            # it as well it comes out dark all over, and hair times that reads as black whatever its colour.
+            alone = [q.hi for q in pieces if kind == "AO" and p.name == "crop" and q.name not in ("crop", "face", "helmet") and not q.hi.hide_render]
             for o in alone:
                 o.hide_render = True
             bpy.ops.object.bake(type=kind)
