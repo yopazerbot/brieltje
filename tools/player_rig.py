@@ -520,6 +520,170 @@ def close_hand(rig, p, s, curls):
             p.place(b)
 
 
+# ---- Gaits from motion capture.
+# A person recorded walking and running (tools/mocap_extract.py reads the clips; they are not ours to hand on, so they
+# stay in tools/.bin and only the movements made from them on this skeleton are in the model file). Without them the
+# gaits above are used. Per movement: the pack and the clip, the speed (m/s) and the period (s) it is made for (the
+# speeds of swat.ts GAIT: a recorded stride is made longer or shorter to fit, the feet still planted), whether the
+# arms are the recording's (a pack recorded with a rifle held: the arms swing as the gaits above have them), `deep`:
+# how much of the recording's bend of the standing knee is kept, and `lean`: how much of its lean (a recorded run is a
+# sprinter's, low and far forward: the jog made from it stands up more).
+MOCAP = os.path.join(HERE, ".bin", "mixamo")
+CAPTURED = dict(
+    Walk=dict(src=("male", "walking"), speed=1.4, period=1.06),
+    Walk_Slow=dict(src=("male", "walking"), speed=0.7, period=1.30),
+    Walk_Back=dict(src=("rifle", "walk_backward"), speed=1.2, period=1.02, arms=False, deep=0.5),
+    Walk_Left=dict(src=("male", "left_strafe_walking"), speed=1.2, period=1.0),
+    Walk_Right=dict(src=("male", "right_strafe_walking"), speed=1.2, period=1.0),
+    Jog=dict(src=("male", "standard_run"), speed=2.45, period=0.74, deep=0.45, lean=0.45),
+    Run=dict(src=("male", "standard_run"), speed=3.5, period=0.70, deep=0.75, lean=0.75),
+    Run_Shoot=dict(src=("rifle", "run_forward"), speed=3.5, period=0.62),
+    Run_Back=dict(src=("rifle", "run_backward"), speed=2.6, period=0.60, arms=False, deep=0.7),
+    Run_Left=dict(src=("male", "left_strafe"), speed=3.0, period=0.66, deep=0.7, lean=0.7),
+    Run_Right=dict(src=("male", "right_strafe"), speed=3.0, period=0.66, deep=0.7, lean=0.7),
+)
+SPINE = dict(Body="Hips", Hips="Hips", Abdomen="Spine", Torso="Spine1", Chest="Spine2", Neck="Neck", Head="Head")
+ARM = dict(Shoulder="Shoulder", UpperArm="Arm", LowerArm="ForeArm", Wrist="Hand")
+SIDE = dict(L="Left", R="Right")
+
+
+def angle(m):
+    return math.degrees(math.acos(float(np.clip((np.trace(m) - 1) / 2, -1, 1))))
+
+
+class Capture:
+    """One recorded stride, going round: `Q` each joint's place with the way covered taken out, `R` each bone's turn
+    from standing with the arms out, `v` the speed it was walked at (m/s, a vector), `T` its period; frame 0 is the
+    left foot landing."""
+
+    def __init__(self, d, clip):
+        self.i = {str(b): k for k, b in enumerate(d["bones"])}
+        self.rest = d["rest_P"].astype(float)
+        P, R = d["P_" + clip].astype(float), d["R_" + clip].astype(float)
+        n, hips = len(P), P[:, self.i["Hips"]]
+        # The last frame is the first again, or the stride ends one frame before it.
+        closed = max(angle(R[-1, k] @ R[0, k].T) for k in (self.i["LeftUpLeg"], self.i["RightUpLeg"], self.i["Spine2"])) < 4
+        N = n - 1 if closed else n
+        way = (hips[-1] - hips[0]) * (1 if closed else n / (n - 1)) * [1, 0, 1]
+        step = way / N
+        Q = P[:N] - step * np.arange(N)[:, None, None]
+        Q = Q - Q[:, self.i["Hips"]].mean(0) * [1, 0, 1]
+        # The left foot lands: slow over the ground and low, after it swung.
+        f = Q[:, self.i["LeftFoot"]]
+        over = np.linalg.norm(np.roll(f, -1, 0) - f + step, axis=1)
+        down = (over < 0.45 * np.linalg.norm(step)) & (f[:, 1] < f[:, 1].min() + 0.06)
+        starts = [k for k in range(N) if down[k] and not down[k - 1]]
+        length = lambda k: next((j for j in range(N) if not down[(k + j) % N]), N)
+        k0 = max(starts, key=length) if starts else int(np.argmax(f @ unit(way)))
+        self.Q, self.R = np.roll(Q, -k0, 0), np.roll(R[:N], -k0, 0)
+        self.v, self.T, self.N = step * FPS, N / FPS, N
+        r, i = self.rest, self.i
+        self.leg = {s: float(np.linalg.norm(r[i[n + "UpLeg"]] - r[i[n + "Leg"]]) + np.linalg.norm(r[i[n + "Leg"]] - r[i[n + "Foot"]])) for s, n in SIDE.items()}
+
+    def at(self, k, b):
+        return self.Q[k % self.N, self.i[b]]
+
+    def turn(self, k, b):
+        return self.R[k % self.N, self.i[b]]
+
+
+def upright(D, k):
+    """A turn with `k` of its lean: how far it tips over is cut, its turn about its own length kept."""
+    if k >= 1:
+        return D
+    tip = align(Y, D @ Y)
+    return part(tip, k) @ tip.T @ D
+
+
+def captured(rig, cap, k, c, g, rise=0.0):
+    """Moment `k` of a recorded stride on this skeleton, made as `c` (CAPTURED) says, the pelvis `rise` m higher. Also
+    returns, per leg: how far the pelvis has to rise for the leg to be as stretched as the recorded one, how much it
+    stands on that foot (0..1), where the ankle came and how far that is from where it was to go."""
+    J, i = rig.J, cap.i
+    size = (J["UpperLegL"][1] - J["AnkleL"][1]) / (cap.rest[i["LeftUpLeg"]][1] - cap.rest[i["LeftFoot"]][1])
+    w = c["speed"] / (float(np.linalg.norm(cap.v)) * size * cap.T / c["period"])  # the stride longer or shorter
+    go = unit(cap.v)
+    high = min(1.0, 0.45 + 0.55 * w)  # a shorter stride lifts the feet and the pelvis less
+    lean, deep = c.get("lean", 1.0), c.get("deep", 1.0)
+
+    def fit(q, base, rest):
+        """A recorded place at our size: along the way by the stride, up and down by `high`."""
+        d = q - rest * [0, 1, 0]
+        d = d + go * float(d @ go) * (w - 1)
+        return np.array([d[0] * size, base + d[1] * size * high, d[2] * size])
+
+    p = Moment(rig, fit(cap.at(k, "Hips"), J["Body"][1], cap.rest[i["Hips"]]) + Y * rise)
+    p.D["Body"] = upright(cap.turn(k, "Hips"), lean)
+    for b in ("Hips", "Abdomen", "Torso", "Chest", "Neck", "Head"):
+        p.set(b, upright(cap.turn(k, SPINE[b]), lean))
+    chest, legs = p.D["Chest"], {}
+    for s in "LR":
+        side = SIDE[s]
+        ank = J["Ankle" + s]
+        turn = part(cap.turn(k, side + "Foot"), min(1.0, 0.5 + 0.5 * w))
+        toes = part(cap.turn(k, side + "ToeBase"), min(1.0, 0.5 + 0.5 * w))
+        ankle = fit(cap.at(k, side + "Foot"), ank[1], cap.rest[i[side + "Foot"]])
+        # The sole on the ground, never in it: the heel, the ball and the tip of the toes as the foot is turned.
+        A = rig.ahead[s]
+        ball = turn @ A @ (J["Toe" + s] - ank)
+        heel = turn @ A @ np.array([0, -ank[1], -0.055])
+        under = turn @ A @ ((J["Toe" + s] - ank) * [1, 0, 1] + [0, -ank[1], 0])
+        tip = ball + toes @ A @ np.array([0, -J["Toe" + s][1], 0.07])
+        sole = min(heel[1], under[1], tip[1])
+        lowest = ankle[1] + sole
+        stands = 1 - ease(max(0.0, lowest) / 0.05)
+        ankle[1] += -lowest if lowest < 0 else -lowest * (1 - ease(lowest / 0.03))
+        # As stretched as the recorded leg (a standing knee's bend cut to `deep` of it): how far up the hip has to be.
+        hip = p.place("UpperLeg" + s)
+        far = float(np.linalg.norm(cap.at(k, side + "UpLeg") - cap.at(k, side + "Foot"))) / cap.leg[s]
+        far = min(0.995, 1 - (1 - far) * deep) * (rig.len["LowerLeg" + s] + rig.len["Ankle" + s])
+        flat = float(np.linalg.norm((ankle - hip) * [1, 0, 1]))
+        need = ankle[1] + math.sqrt(max(0.0, far * far - flat * flat)) - hip[1]
+        got = p.leg(s, ankle, upright(cap.turn(k, side + "UpLeg"), 1.0) @ Z)
+        p.foot(s, got, turn, toes)
+        legs[s] = (need, stands, got.copy(), float(np.linalg.norm(got - ankle)), ankle[1] + sole)
+        if c.get("arms", True):
+            for b, src in ARM.items():
+                p.set(b + s, cap.turn(k, side + src))
+    if not c.get("arms", True):
+        runs, rev = g["duty"] < 0.5, -1 if g.get("way", 0) == 180 else 1
+        swing, out, bend, more = g["arms"]
+        for s, sg in (("L", 1), ("R", -1)):
+            p.set("Shoulder" + s, chest)
+            a = -sg * math.cos(math.tau * (k / cap.N - 0.02)) * rev
+            p.arm(s, swing * a + (-6 if runs else 4), out, bend + more * a, chest, turn_in=18 if runs else 8, hand=6)
+    return p, legs
+
+
+def recorded(rig):
+    """The gaits made from the recordings, or none where a pack is not on this machine."""
+    out, packs = {}, {}
+    for n, c in CAPTURED.items():
+        pack, clip = c["src"]
+        path = os.path.join(MOCAP, pack + ".npz")
+        if not os.path.exists(path):
+            continue
+        packs.setdefault(pack, np.load(path))
+        cap, g = Capture(packs[pack], clip), GAITS.get(n, GAITS[MIRROR.get(n, "Walk")])
+        # The pelvis as high as the leg it stands on needs, eased round the stride; in the air as recorded.
+        first = [captured(rig, cap, k, c, g)[1] for k in range(cap.N)]
+        rise = np.array([sum(l[0] * l[1] for l in f.values()) / max(1.0, sum(l[1] for l in f.values())) for f in first])
+        for _ in range(2):
+            rise = (np.roll(rise, 1) + 2 * rise + np.roll(rise, -1)) / 4
+        made = [captured(rig, cap, k, c, g, rise[k]) for k in range(cap.N)]
+        ps = [m[0] for m in made]
+        out[n] = (c["period"], ps + [ps[0]])
+        # How well the feet stand: the planted foot's slide over the ground (m/s), how far a foot was out of reach.
+        dt, slide = c["period"] / cap.N, []
+        for s in "LR":
+            at = [m[1][s] for m in made]
+            for a, b in zip(at, at[1:] + at[:1]):
+                if a[4] < 0.004 and b[4] < 0.004:
+                    slide.append(float(np.linalg.norm(((b[2] - a[2]) / dt + unit(cap.v) * c["speed"]) * [1, 0, 1])))
+        print(f"  {n:10s} from {pack}/{clip}: {cap.N} frames, recorded at {np.linalg.norm(cap.v):.2f} m/s over {cap.T:.2f} s; pelvis {min(p.P['Body'][1] for p in ps):.2f} to {max(p.P['Body'][1] for p in ps):.2f} m; planted foot slides {np.mean(slide) if slide else 0:.2f} m/s; out of reach {max(l[3] for m in made for l in m[1].values()) * 100:.1f} cm")
+    return out
+
+
 def movements(rig, old):
     clips = {}
     for n, g in GAITS.items():
@@ -529,6 +693,7 @@ def movements(rig, old):
         T, ps = clips[src]
         k = len(ps) - 1
         clips[n] = (T, [mirrored(rig, ps[(i + k // 2) % k]) for i in range(k + 1)])
+    clips.update(recorded(rig))
     for n, armed, T in (("Idle_Neutral", False, 7.0), ("Idle_Gun_Pointing", True, 4.0)):
         k = int(T * 8)
         clips[n] = (T, [standing(rig, T * i / k, T, armed) for i in range(k + 1)])

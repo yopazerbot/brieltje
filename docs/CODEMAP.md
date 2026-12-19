@@ -807,6 +807,7 @@ file's opening comment; run it again after adding, moving or removing a module.
 - `tools/ktx2.py`: GPU-compressed copies (KTX2, Basis Universal) of every surface texture in web/public/textures/.
 - `tools/lasergun.py`: Build the laser rifle in Blender, with the gloved hands that hold it in first person.
 - `tools/market_stall.py`: Build the market stall of the Zombies game (web/src/world/stall.ts) in Blender, its textures baked.
+- `tools/mocap_extract.py`: Read motion-capture clips (FBX files, one clip each) into one packed number file for tools/player_rig.py.
 - `tools/model_doors.mjs`: The doors and garage doors of our house models and street models, and their own drives and yards, for the front gardens' boundaries (web/src/world/plots.ts...
 - `tools/molenhoek.py`: Build the street Molenhoek round its portal in Blender: its houses and the rebuilt street.
 - `tools/molenhoek_end_survey.py`: Molenhoek past the junction where the map used to end, along the branch to its end at Oordegemkouter: the survey, and the plans tools/molenhoek.py builds...
