@@ -15,6 +15,7 @@
  */
 import { t, lang, onLang, type PlainKey } from '../i18n';
 import { api, errorText, type Me } from '../net/client';
+import { keepLogin } from './keepLogin';
 import { PhonePair } from './phonePair';
 
 type View = 'login' | 'signup' | 'account' | 'password' | 'delete' | 'phone' | 'forgot' | 'reset' | 'email' | 'notice';
@@ -328,7 +329,7 @@ export class AccountCard {
     try {
       if (v === 'login' || v === 'signup') {
         const finish = this.hooks.begin(v === 'signup');
-        const account = v === 'login' ? await api.accountLogin(name, this.pass.value) : await api.register(name, this.email.value.trim(), this.pass.value, lang());
+        const account = v === 'login' ? await api.accountLogin(name, this.pass.value, keepLogin()) : await api.register(name, this.email.value.trim(), this.pass.value, lang());
         this.pass.value = this.pass2.value = '';
         if (finish(account)) this.close();
       } else if (v === 'password') {

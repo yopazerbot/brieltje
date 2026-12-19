@@ -379,7 +379,8 @@ export const api = {
   /** Keep this run: the run waiting for this guest session, if any (src/ui/keepRun.ts). */
   keepRun: () => call<{ run: (KeptRun & { kills: number; team: number; ms: number }) | null }>('GET', '/api/account/keep-run'),
   /** Players and the admin alike (the admin with the admin password; the game never asks the two-step code). */
-  accountLogin: (username: string, password: string) => call<Me>('POST', '/api/account/login', { username, password }),
+  /** `remember` false: "Keep me logged in" unticked, the login ends with the browser (server/accounts.mjs BRIEF_MS). */
+  accountLogin: (username: string, password: string, remember = true) => call<Me>('POST', '/api/account/login', { username, password, remember }),
   account: () => call<{ username: string; email: string; confirmed: boolean; created: string; look?: string | null }>('GET', '/api/account'),
   /** Keep your look (shared/look.mjs code) with your account: the character screen (ui/character.ts). */
   setLook: (look: string) => call<{ ok: boolean; look: string }>('POST', '/api/account/look', { look }),

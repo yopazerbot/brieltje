@@ -42,6 +42,8 @@ import { guard } from './guard.mjs';
 import { setBounded } from './bounded.mjs';
 
 export const ACCOUNT_MS = 30 * 24 * 3600_000;
+/** A login without "Keep me logged in": it ends with the browser (its cookie has no end date), and here after this at the latest. */
+export const BRIEF_MS = 12 * 3600_000;
 const SESSIONS_PER_ACCOUNT = 10;
 const WINDOW_MS = 15 * 60_000;
 const LOGIN_FAILS_ADDRESS = 20; // wrong passwords per address in WINDOW_MS (a meetup's Wi-Fi is one address)
@@ -167,13 +169,13 @@ export class Accounts {
    * A new session for a player, and at most SESSIONS_PER_ACCOUNT of theirs (the oldest go). `epoch`: the
    * account's revocation count when the login or sign-up began (server/auth.mjs revoke).
    */
-  async session(req, name, epoch) {
+  async session(req, name, epoch, ms = ACCOUNT_MS) {
     const ip = bucketOf(clientIp(req));
     if ((this.auth.epoch.get(name) || 0) !== epoch) return null;
     // As it is now: gone or turned off by now, no session (the revocation count covers the admin's own steps; this, anything else).
     const row = await this.store.getAccount(name);
     if (!row || row.disabled || (this.auth.epoch.get(name) || 0) !== epoch) return null;
-    const { token, key } = await this.auth.startSession(name, 'player', ACCOUNT_MS, { ip });
+    const { token, key } = await this.auth.startSession(name, 'player', ms, { ip });
     // Turned off, deleted, given a new password or kicked since the login began: it doesn't count.
     if ((this.auth.epoch.get(name) || 0) !== epoch || (this.auth.blocked.get(name) || 0) > Date.now()) {
       this.auth.sessions.delete(key);
@@ -299,11 +301,13 @@ export class Accounts {
     undo();
     if (row.disabled) return { error: 'The admin has turned this account off.', code: 'accountOff', status: 403 };
     if ((this.auth.blocked.get(name) || 0) > now) return { error: 'You were removed by the admin. Try again later.', code: 'removed', status: 403 };
-    const token = await this.session(req, name, epoch);
+    // "Keep me logged in" unticked (`remember: false`, nothing else counts): a short session. It can only shorten one.
+    const brief = b?.remember === false;
+    const token = await this.session(req, name, epoch, brief ? BRIEF_MS : ACCOUNT_MS);
     if (!token) return { error: 'You were removed by the admin. Try again later.', code: 'removed', status: 403 };
     this.auth.log('account_login', req, { username: name });
     this.seen(name, true);
-    return { token, username: name, role: 'player', device: this.auth.newDevice(deviceFor(row)) };
+    return { token, username: name, role: 'player', device: this.auth.newDevice(deviceFor(row)), ...(brief ? { brief } : {}) };
   }
 
   /** The player's own account: name, email, when it was made. */

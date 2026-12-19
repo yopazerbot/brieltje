@@ -402,7 +402,7 @@ async function api(req, res, url) {
     const r = path.endsWith('register') ? await accounts.register(req, b, auth.session(req)) : await accounts.login(req, b);
     if (r.error) return refuse(res, r);
     if (r.kept) rooms.scored(); // the board's cache goes
-    return json(res, 200, { username: r.username, role: r.role, ...(r.kept ? { kept: r.kept } : {}) }, { 'Set-Cookie': [auth.cookie(r.token, ACCOUNT_MS / 1000, seat), auth.accountDeviceCookie(r.device)] });
+    return json(res, 200, { username: r.username, role: r.role, ...(r.kept ? { kept: r.kept } : {}) }, { 'Set-Cookie': [auth.cookie(r.token, r.brief ? null : ACCOUNT_MS / 1000, seat), auth.accountDeviceCookie(r.device)] });
   }
   // Mail links (server/accounts.mjs): asking for one for a new password, whose a link is, the new password through it
   // (this browser is then logged in, as a login is), and confirming the address. No session needed: the link is the key.

@@ -97,6 +97,13 @@ test('logging in: one answer for a wrong password and an unknown name; limits pe
   assert.equal((await accounts.login(req('192.0.2.50'), { username: 'mira', password: 'nope nope nope' })).code, 'wrongLogin');
   assert.equal((await accounts.login(req('192.0.2.50'), { username: 'nobody', password: 'nope nope nope' })).code, 'wrongLogin');
   const ok = await accounts.login(req('192.0.2.51'), { username: 'MIRA', password: good.password });
+  // "Keep me logged in" unticked: a session of 12 hours, said to the route (its cookie gets no end date). Anything else: 30 days.
+  const brief = await accounts.login(req('192.0.2.52'), { username: 'mira', password: good.password, remember: false });
+  assert.equal(brief.brief, true);
+  const ends = (r) => [...auth.sessions.values()].filter((s) => s.username === 'mira').map((s) => s.expires - Date.now());
+  assert.ok(ends().some((ms) => ms > 11 * 3600_000 && ms <= 12 * 3600_000), 'the short one');
+  for (const remember of [true, 'false', 0, null, undefined]) assert.equal((await accounts.login(req('192.0.2.53'), { username: 'mira', password: good.password, remember })).brief, undefined, String(remember));
+  assert.ok(ends().filter((ms) => ms > 29 * 24 * 3600_000).length >= 5, 'the long ones');
   assert.equal(ok.role, 'player');
   // Ten wrong ones from other addresses lock the name for others, never for her own browser.
   for (let i = 0; i < 9; i++) await accounts.login(req(`198.51.100.${i}`), { username: 'mira', password: `wrong ${i} guess` });

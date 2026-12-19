@@ -22,6 +22,7 @@
 import { onLang, portalName, t } from '../i18n';
 import { api, errorText, type Me, type RoomEntry } from '../net/client';
 import { ownName } from './guestName';
+import { keepLogin } from './keepLogin';
 import type { ControlMode, PlayMode } from './menu';
 
 export type Step = 1 | 2 | 3;
@@ -413,7 +414,7 @@ export class StartFlow {
     let wrong = false;
     try {
       const finish = this.hooks.begin();
-      const account = await api.accountLogin(name, this.loginPass.value);
+      const account = await api.accountLogin(name, this.loginPass.value, keepLogin());
       this.loginPass.value = '';
       finish(account);
     } catch (e) {

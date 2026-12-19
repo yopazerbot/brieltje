@@ -812,7 +812,8 @@ export class Auth {
   }
 
   setCookie(name, value, maxAgeS) {
-    return `${name}=${value}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${maxAgeS}${this.secure ? '; Secure' : ''}`;
+    // `maxAgeS` null: no end date, so the browser drops it when it closes (a login without "Keep me logged in").
+    return `${name}=${value}; Path=/; HttpOnly; SameSite=Strict${maxAgeS === null ? '' : `; Max-Age=${maxAgeS}`}${this.secure ? '; Secure' : ''}`;
   }
 
   /** The session cookie: the normal one, or seat `seat`'s (1 to SEATS, see seatOf). */
