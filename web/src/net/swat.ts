@@ -363,10 +363,11 @@ const IDLE = { sway: 0.02, period: 7, ease: 1.5, every: [4, 9], most: 0.6, hold:
  * came up and the ankle let go): once the heel lifts, or a foot comes down on its ball (sprinting), the ball of the foot
  * holds its place until the clips lift the toes, the heel rising about it, and lets go over `release` s.
  *
- * Letting go, a foot goes on with the stride from where it was held: the gap to where the clips have it is carried along
- * with them and closes at no more than `catch` m/s, eased in and out (Yoshi, 19 Dec 2026; measured: turning at a jog,
- * the legs turned over a held foot until it stood 50 cm out and behind, and the fixed `release` s pulled it back 55 cm
- * in five frames, the knee flipping forward 30° in a frame).
+ * Letting go, a foot goes over to the stride from where it was held, as the body carries that place along (not left
+ * where it was in the world: running on, the gap grew), over the time it takes at `catch` m/s (at least `release` s),
+ * eased in and out (Yoshi, 19 Dec 2026; measured: turning at a jog, the legs turned over a held foot until it stood 50 cm
+ * out and behind, and the fixed `release` s pulled it back 55 cm in five frames, the knee flipping forward 30° in a
+ * frame). Carried with the stride instead, a foot let go as the figure stopped slid along with the clips' change of pose.
  */
 const LOCK = { reach: 0.16, turn: 0.5, time: 0.22, lift: 0.07, ground: 0.035, release: 0.1, catch: 2, still: 0.3, going: 0.6, stretch: 2.5 };
 /**
@@ -742,8 +743,8 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
     off: 0,
     /** LOCK: held in place (where, and the way the legs faced then), or stepping from `from` (`step` 0..1, -1 not stepping) */
     held: false, stand: false, w: 0, at: new THREE.Vector3(), atYaw: 0, from: new THREE.Vector3(), fromYaw: 0, step: -1, lift: 0,
-    /** LOCK, letting go: the gap from where the clips have it to where it was held (m, and its heading, rad) */
-    lag: new THREE.Vector3(), lagYaw: 0, toeLag: new THREE.Vector3(),
+    /** LOCK, letting go: where it was held, in the body's frame (and its heading from the legs', rad), over `fade` s */
+    lag: new THREE.Vector3(), lagYaw: 0, fade: 0.1, toeLag: new THREE.Vector3(), toeFade: 0.1,
     /** The ankle's height over the floor standing (m, from the model as it is made) */
     rest: 0,
     /** LOCK, moving: the ball of the foot held (where), how much, the toes' height standing and where the clips have them */
@@ -1449,7 +1450,8 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
           const still = p.speed < LOCK.still && p.speed <= lockSpeed + 0.02;
           const letGo = (l: (typeof legs)[number]) => {
             l.held = false;
-            l.lag.set(l.at.x - l.planted.x, 0, l.at.z - l.planted.z);
+            l.fade = Math.max(LOCK.release, Math.hypot(l.at.x - l.planted.x, l.at.z - l.planted.z) / LOCK.catch);
+            model.worldToLocal(l.lag.set(l.at.x, floorY, l.at.z));
             l.lagYaw = wrap(l.atYaw - legsYaw);
           };
           if (p.speed > LOCK.going) for (const l of legs) if (l.step >= 0 && l.stand) Object.assign(l, { step: -1, lift: 0 }), letGo(l);
@@ -1468,10 +1470,10 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
               l.atYaw = legsYaw + wrap(l.atYaw - legsYaw) * was;
             } else if (!down && l.held) letGo(l); // the clips lift it: it follows them again
             if (!l.held && l.w > 0) {
-              l.at.set(l.planted.x + l.lag.x, 0, l.planted.z + l.lag.z);
+              model.localToWorld(l.at.copy(l.lag)).setY(0);
               l.atYaw = legsYaw + l.lagYaw;
             }
-            l.w = l.held ? 1 : Math.max(0, l.w - dt / Math.max(LOCK.release, l.lag.length() / LOCK.catch));
+            l.w = l.held ? 1 : Math.max(0, l.w - dt / l.fade);
             // Moving: the ball of the foot held where it is drawn as the toes come down; the heel comes up about it.
             // They let go when the clips lift the toes, or slowing down once the heel holds the foot (standing, the heel's
             // hold alone, which turns the foot about the ankle).
@@ -1480,10 +1482,11 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
             if (!l.toeHeld && toesDown && moving) l.toeHeld = l.toeNew = true; // held where it is drawn this frame (below)
             else if (l.toeHeld && (!toesDown || (!moving && l.held))) {
               l.toeHeld = false;
-              l.toeLag.set(l.toeAt.x - l.clipToe.x, 0, l.toeAt.z - l.clipToe.z);
+              l.toeFade = Math.max(LOCK.release, Math.hypot(l.toeAt.x - l.clipToe.x, l.toeAt.z - l.clipToe.z) / LOCK.catch);
+              model.worldToLocal(l.toeLag.set(l.toeAt.x, floorY, l.toeAt.z));
             }
-            if (!l.toeHeld && l.toeW > 0) l.toeAt.set(l.clipToe.x + l.toeLag.x, 0, l.clipToe.z + l.toeLag.z);
-            l.toeW = l.toeHeld ? 1 : Math.max(0, l.toeW - dt / Math.max(LOCK.release, l.toeLag.length() / LOCK.catch));
+            if (!l.toeHeld && l.toeW > 0) model.localToWorld(l.toeAt.copy(l.toeLag)).setY(0);
+            l.toeW = l.toeHeld ? 1 : Math.max(0, l.toeW - dt / l.toeFade);
           }
           // One foot steps at a time: standing, the one furthest off; moving, one left far behind.
           if (legs.every((l) => l.step < 0)) {
