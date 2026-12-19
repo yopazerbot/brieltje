@@ -165,11 +165,12 @@ const CROUCH_LEAN = 0.45; // rad the upper body leans forward crouching
 /**
  * The gun carried low (as in the open-world games): not aiming and not having fired for `quiet` s, standing, walking or
  * running, the barrel tips down `pistol` / `long` rad in front of the body (a long gun's butt stays in the shoulder) and
- * the pistol comes `in` m closer; it goes down at `down` 1/s and comes up at once to aim or fire (`up` 1/s). It was low
+ * the pistol comes `in` m closer; it goes down at `down` 1/s and comes up quickly to aim (`up` 1/s, both critically
+ * damped: eased straight up, the arms moved a third of the way in the first frame, 12 to 14 rad/s), at once to fire. It was low
  * only from a jog on: walking and standing the pistol was held out at arm's length, and stopping raised it (Yoshi,
  * 18 Dec 2026, "another check of the character").
  */
-const CARRY = { quiet: 1.2, pistol: 0.7, long: 0.5, in: 0.12, down: 5, up: 22 };
+const CARRY = { quiet: 1.2, pistol: 0.7, long: 0.5, in: 0.12, down: 9, up: 36 };
 /**
  * The pistol carried low in the right hand alone, as GTA has it: the hand where the walk, run or idle clip swings it, the
  * barrel `down` rad below level, and the left arm free to swing with the stride (both hands held it in front of the
@@ -335,6 +336,21 @@ const LEAP = { hold: 0.06, ease: 8, vy: 1 };
  */
 const AIR = { up: 20, down: 26 };
 /**
+ * Aiming, reloading and crouching come in and go the same way, critically damped at `ease` 1/s (eased straight at the
+ * target, the arms or legs moved most in the first frame: measured 10 to 14 rad/s for one frame at the start of an aim,
+ * a reload and a crouch, against 1 to 3 around it). About as quick overall as before.
+ */
+const POSE = { ease: 18 };
+/** A weight `s` ({w, v}: its value and rate) on to `to` (0 or 1), critically damped at `K` 1/s, over `dt` s. */
+function settle(s: { w: number; v: number }, to: number, K: number, dt: number): number {
+  for (let left = dt; left > 1e-6; left -= 1 / 120) {
+    const h = Math.min(left, 1 / 120);
+    s.v += (K * K * (to - s.w) - 2 * K * s.v) * h;
+    s.w = Math.min(1, Math.max(0, s.w + s.v * h));
+  }
+  return s.w;
+}
+/**
  * Reloading (Yoshi, 19 Dec 2026: high end; third-person shooters show it): the gun comes up in front of the chest
  * (`pitch` rad, the pistol `in` m nearer), canted `roll` rad (the magazine towards the left hand), the eyes on it. The
  * left hand goes from the fore-end to the magazine well (`well`: m ahead of the grip, m under it), down to a pouch on
@@ -343,7 +359,7 @@ const AIR = { up: 20, down: 26 };
  * out with the hand at the well and goes with it to the pouch and back, home again at the well (`mag`: from when to
  * when; filmed, the hand went to the pouch and back with nothing in it).
  */
-const RELOAD = { pitch: -0.3, in: 0.15, roll: 0.35, well: [0.12, 0.07], pouch: [0.22, 0.2, 0.12], push: 0.03, shells: 4, look: [-0.45, -0.15], ease: 10, mag: [0.15, 0.6] };
+const RELOAD = { pitch: -0.3, in: 0.15, roll: 0.35, well: [0.12, 0.07], pouch: [0.22, 0.2, 0.12], push: 0.03, shells: 4, look: [-0.45, -0.15], mag: [0.15, 0.6] };
 // The left hand's way: [time, 0 fore-end, 1 well, 2 pouch, 3 well pushed in] (RELOAD).
 /**
  * Throwing a grenade (Yoshi, 19 Dec 2026: high end): the left hand leaves the gun, winds up over and behind the
@@ -990,6 +1006,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
   let glanceYaw = 0;
   let noticeW = 0; // NOTICE: how much the head is turned to someone
   let reloadW = 0; // RELOAD: how much the reload pose shows
+  const reloadS = { w: 0, v: 0 }, aimS = { w: 0, v: 0 }, crouchS = { w: 0, v: 0 }, lowS = { w: 0, v: 0 }; // POSE, CARRY: the weights' state
   const footToe = new THREE.Vector3(); // FOOTING: where a foot's toes are
   const footWay = new THREE.Vector3(); // FOOTING: the way they move, flat
   let reloadR = 0; // RELOAD: how far it has got
@@ -1105,7 +1122,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
     crouched: 0,
     flash() {
       sinceShot = 0;
-      lowW = 0; // up at once to fire
+      lowW = lowS.w = lowS.v = 0; // up at once to fire
       flashTime = 0.06;
       recoil = 1;
       if (!shownGun) return null;
@@ -1165,7 +1182,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       if (lad) Object.assign(ladS, { up: lad.up, rung: lad.rung, slant: lad.slant, off: lad.off, rail: lad.rail, top: lad.top });
       const inAir = alive && !flying && !riding && !swimming && !lad && !sit && (p.air > 0.2 || (p.air > 0.06 && Math.abs(p.vy) > 1.5));
       const wasInAir = airW > 0.5;
-      crouchW += ((p.crouch && alive && !riding && !sit ? 1 : 0) - crouchW) * k(10); // on the slide they sit (SIT), not crouch
+      crouchW = settle(crouchS, p.crouch && alive && !riding && !sit ? 1 : 0, POSE.ease, dt); // on the slide they sit (SIT), not crouch
       for (let left = dt, K = inAir ? AIR.up : AIR.down; left > 1e-6; left -= 1 / 120) {
         const h = Math.min(left, 1 / 120);
         airV += (K * K * ((inAir ? 1 : 0) - airW) - 2 * K * airV) * h;
@@ -1176,7 +1193,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       fallT = fallW > 0.01 ? fallT + dt * FALL.rate : 0;
       flyW += ((flying ? 1 : 0) - flyW) * k(5);
       armedW += ((p.armed ? 1 : 0) - armedW) * k(8);
-      aimW += ((p.aim && p.armed && alive ? 1 : 0) - aimW) * k(10);
+      aimW = settle(aimS, p.aim && p.armed && alive ? 1 : 0, POSE.ease, dt);
       upW += ((p.handsUp && alive && !riding ? 1 : 0) - upW) * k(8);
       if (inAir) fall = Math.min(fall, p.vy);
       else {
@@ -1766,7 +1783,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       noticeW += ((noticing ? camFree : 0) - noticeW) * k(NOTICE.ease);
       // RELOAD: under way, the eyes on the gun.
       const rl = alive && !riding && p.armed && swimW < 0.5 && ladW < 0.5 && sitW < 0.5 && p.reload != null ? p.reload : null;
-      reloadW += ((rl !== null ? 1 : 0) - reloadW) * k(RELOAD.ease);
+      reloadW = settle(reloadS, rl !== null ? 1 : 0, POSE.ease, dt);
       if (rl !== null) reloadR = rl;
       let wantYaw = lk && Math.abs(lk.yaw) < LOOK.behind ? Math.max(-LOOK.max, Math.min(LOOK.max, lk.yaw)) : glance;
       wantYaw += (noticeYaw - wantYaw) * noticeW;
@@ -2012,7 +2029,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       throwT = Math.min(THROW.time, throwT + dt);
       const throwW = alive && !riding && throwT < THROW.time ? smooth(0, 0.05, throwT) * (1 - smooth(THROW.time - 0.1, THROW.time, throwT)) : 0;
       const lowWant = alive && !riding && aimW < 0.1 && sinceShot > CARRY.quiet && wadeW < 0.5 && reloadW < 0.05 ? 1 : 0; // wading deep: up, over the water (WADE); reloading, up (RELOAD)
-      lowW += (lowWant - lowW) * k(lowWant > lowW ? CARRY.down : CARRY.up);
+      lowW = settle(lowS, lowWant, lowWant ? CARRY.down : CARRY.up, dt);
       const long = shownGun !== guns.get('pistol');
       const one = !long ? lowW : 0; // ONE_HAND
       const free = Math.max(one, swapW) * (1 - throwW); // the left hand off the gun: ONE_HAND, or changing guns (SWAP); throwing, it throws (THROW)
