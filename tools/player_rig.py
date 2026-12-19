@@ -539,7 +539,7 @@ CAPTURED = dict(
     Walk_Back=dict(src=("rifle", "walk_backward"), speed=1.2, period=1.02, arms=False, deep=0.5, lean=0.3, stance=GUN),
     Walk_Left=dict(src=("rifle", "walk_left"), speed=1.2, period=1.0, arms=False, lean=0.3, stance=GUN),
     Walk_Right=dict(src=("rifle", "walk_right"), speed=1.2, period=1.0, arms=False, lean=0.3, stance=GUN),
-    Jog=dict(src=("jog", "jogging"), cut=(6, 32), speed=2.45, period=0.74, tuck=(9, 0.5)),  # a recorded jog (1,98 m/s): one of its three strides
+    Jog=dict(src=("jog", "jogging"), cut=(6, 32), speed=2.45, period=0.74, tuck=(9, 0.5), bob=0.73),  # 0,87 s recorded: (0,74 / 0,87) squared  # a recorded jog (1,98 m/s): one of its three strides
     Run=dict(src=("male", "standard_run"), speed=3.5, period=0.70, deep=0.75, lean=0.75, tuck=(9, 0.5)),
     Run_Shoot=dict(src=("rifle", "run_forward"), speed=3.5, period=0.62, lean=0.3, stance=GUN),
     Run_Back=dict(src=("rifle", "run_backward"), speed=2.6, period=0.60, arms=False, deep=0.7, lean=0.3, stance=GUN),
@@ -778,6 +778,11 @@ def recorded(rig):
         for _ in range(2):
             rise = (np.roll(rise, 1) + 2 * rise + np.roll(rise, -1)) / 4
         made = [captured(rig, cap, k, c, g, rise[i]) for i, k in enumerate(ks)]
+        if "bob" in c:
+            # The pelvis up and down by `bob` of what it came to: a stride played quicker than it was recorded leaves the
+            # ground for a shorter time, and rises less (by the square of the time).
+            y = np.array([m[0].P["Body"][1] for m in made])
+            made = [captured(rig, cap, k, c, g, rise[i] + (c["bob"] - 1) * (y[i] - y.mean())) for i, k in enumerate(ks)]
         ps = [m[0] for m in made]
         out[n] = (T, ps + [ps[0]])
         # How well the feet stand: the planted foot's slide over the ground (m/s), how far a foot was out of reach.
