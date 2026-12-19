@@ -11,7 +11,7 @@ import { muzzleFlash } from '../world/effects';
 import { hitBoxMaterial } from '../world/hitBox';
 import { figureShadowMesh } from '../world/figureShadows';
 import { handsUp } from './handsUp';
-import { buildSwat, hasSwat, SEAT_HIP, swatReady, type Body, type Outfit as SwatOutfit, type Pose, type TeamLook } from './swat';
+import { bodyReady, buildSwat, hasBody, hasSwat, SEAT_HIP, swatReady, type Body, type Outfit as SwatOutfit, type Pose, type TeamLook } from './swat';
 import { FLAG_COLORS } from '../../shared/flagFields.mjs';
 import type { RiderFeel } from '../world/horses';
 import type { LadderHold } from '../world/playground';
@@ -606,13 +606,20 @@ export class Avatars {
     const team = this.teams[name] ? teamLook(color) : null;
     const look = this.looks.get(name);
     const suit = team?.suit ?? (look ? SUITS[look.suit] : SWAT_OUTFITS[k]);
-    return hasSwat() ? buildSwat(name, color, suit, hitMaterial, headBox, bodyBox, team, look ? SKINS[look.skin] : undefined) : buildFigure(name, color, OUTFITS[k]);
+    const body = look?.body ?? 0;
+    // Their body's model not in yet: fetched, and the figure made again in it then.
+    if (body && !hasBody(body)) void bodyReady(body).then((ok) => {
+      const a = this.avatars.get(name);
+      if (ok && a) this.remakes.set(name, this.remakes.get(name) ?? a.color);
+    });
+    return hasSwat() ? buildSwat(name, color, suit, hitMaterial, headBox, bodyBox, team, look ? SKINS[look.skin] : undefined, body) : buildFigure(name, color, OUTFITS[k]);
   }
 
   /** A figure in `look` alone, for the character screen's preview (ui/character.ts); null before the model is in. */
   preview(look: Look, color: string): Body | null {
     if (!hasSwat()) return null;
-    const body = buildSwat('', color, SUITS[look.suit], hitMaterial, headBox, bodyBox, null, SKINS[look.skin]);
+    if (!hasBody(look.body)) return void bodyReady(look.body), null; // fetched: the screen asks again
+    const body = buildSwat('', color, SUITS[look.suit], hitMaterial, headBox, bodyBox, null, SKINS[look.skin], look.body);
     // The preview draws with a renderer of its own, and the compressed detail pictures (normals, shade) can't go to a
     // second one: its own material without them, the palette's colours as they are.
     body.root.traverse((o) => {

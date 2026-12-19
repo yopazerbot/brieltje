@@ -8,6 +8,8 @@ test('a code and back', () => {
   assert.deepEqual(parseLook(lookCode(l)), l);
   assert.deepEqual(parseLook(lookCode(FIRST)), FIRST);
   assert.deepEqual(parseLook('c2o0s1b0'), { body: 0, skin: 1, outfit: 0, suit: 2 }, 'in any order');
+  assert.deepEqual(parseLook('b1s3o0c0'), { body: 1, skin: 3, outfit: 0, suit: 0 }, 'the woman');
+  assert.equal(parseLook('b2s3o0c0'), null, 'no third body');
 });
 
 test('anything else is no look', () => {

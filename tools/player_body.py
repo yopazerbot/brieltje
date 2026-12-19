@@ -1,7 +1,8 @@
 """The body and the skeleton of the players' figure (tools/player.py).
 
 The body is the villagers' sculpted public domain man (tools/assets/people/body_male.glb, Blender Studio's Human Base
-Meshes, CC0), scaled to the game's height, in the A pose it comes in. The skeleton has the bone names and the bone axes
+Meshes, CC0) or, with BRIEL_BODY=woman, their woman (body_female.glb, the same bundle), scaled to the game's height, in
+the A pose it comes in. The skeleton has the bone names and the bone axes
 of the figure the game animates (web/src/net/swat.ts: the rig of Quaternius' SWAT character, CC0), but a person's own
 proportions: the joints are the sculpt's, fingers and toes included. Blender axes: x its left, -y ahead, z up, metres.
 """
@@ -14,7 +15,10 @@ import numpy as np
 from mathutils import Matrix, Quaternion, Vector
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-SCALE = 1.06  # the sculpt is 1.685 m; with it his eyes are 1.667 m up
+# Which body: "man" or "woman" (the environment's BRIEL_BODY; tools/player.py --body sets it). Each is its own sculpt
+# with its own joints; the woman's is scaled to the man's leg length, so both stand and stride alike.
+BODY = os.environ.get("BRIEL_BODY", "man")
+SCALE = 1.085 if BODY == "woman" else 1.06  # the man's sculpt is 1.685 m (his eyes 1.667 m up), the woman's 1.641 m
 SIDES = (("L", 1), ("R", -1))
 FINGERS = ("Thumb", "Index", "Middle", "Ring", "Pinky")
 
@@ -23,6 +27,11 @@ JOINTS = dict(
     Body=(0, -0.005, 0.89), Hips=(0, 0.0, 0.92), Abdomen=(0, 0.0, 1.0), Torso=(0, 0.005, 1.12), Chest=(0, 0.01, 1.27), Neck=(0, 0.012, 1.43), Head=(0, 0.0, 1.50),
     Shoulder=(0.03, 0.0, 1.395), UpperArm=(0.17, 0.01, 1.378), LowerArm=(0.293, -0.002, 1.077), Wrist=(0.377, -0.067, 0.877),
     UpperLeg=(0.088, -0.005, 0.875), LowerLeg=(0.129, 0.0, 0.48), Ankle=(0.176, 0.045, 0.08), Ball=(0.217, -0.075, 0.025), ToeTip=(0.236, -0.134, 0.015))
+if BODY == "woman":  # tools/villagers.py JOINTS "female", the spine's joints placed as the man's are along his
+    JOINTS = dict(
+        Body=(0, -0.005, 0.865), Hips=(0, 0.0, 0.895), Abdomen=(0, 0.0, 0.973), Torso=(0, 0.005, 1.09), Chest=(0, 0.01, 1.236), Neck=(0, 0.01, 1.39), Head=(0, 0.0, 1.46),
+        Shoulder=(0.028, 0.0, 1.355), UpperArm=(0.163, 0.012, 1.335), LowerArm=(0.24, 0.02, 1.055), Wrist=(0.347, -0.04, 0.84),
+        UpperLeg=(0.084, 0.0, 0.853), LowerLeg=(0.103, 0.0, 0.468), Ankle=(0.125, 0.035, 0.08), Ball=(0.152, -0.085, 0.025), ToeTip=(0.165, -0.146, 0.015))
 PARENT = dict(Body="Root", Hips="Body", Abdomen="Hips", Torso="Abdomen", Chest="Torso", Neck="Chest", Head="Neck", Shoulder="Chest", UpperArm="Shoulder",
               LowerArm="UpperArm", Wrist="LowerArm", UpperLeg="Body", LowerLeg="UpperLeg", Ankle="LowerLeg", Foot="Root", Toe="Foot")
 
@@ -30,7 +39,7 @@ PARENT = dict(Body="Root", Hips="Body", Abdomen="Hips", Torso="Abdomen", Chest="
 def load():
     """The sculpt's parts: {name: (points as an array, faces)}, scaled."""
     before = set(bpy.data.objects)
-    bpy.ops.import_scene.gltf(filepath=os.path.join(HERE, "assets", "people", "body_male.glb"))
+    bpy.ops.import_scene.gltf(filepath=os.path.join(HERE, "assets", "people", "body_female.glb" if BODY == "woman" else "body_male.glb"))
     out = {}
     for o in [o for o in bpy.data.objects if o not in before]:
         if o.type == "MESH":

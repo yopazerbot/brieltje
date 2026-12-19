@@ -30,7 +30,10 @@ HOW = {
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--work", default=str(ROOT / "tools/.bin/player"))
+    ap.add_argument("--out", default=str(OUT), help="the folder the game loads them from (the woman: web/public/models/player_woman)")
     a = ap.parse_args()
+    out = Path(a.out)
+    (out / "ktx2" / "half").mkdir(parents=True, exist_ok=True)
     wasm = fetch_encoder()
     total = phone = 0
     for name, how in HOW.items():
@@ -41,14 +44,14 @@ def main():
                 run = subprocess.run(["node", "--no-warnings", str(RUNNER), str(wasm), t, *how, "-ktx2", "-mipmap", "-file", "in.png", "-output_file", "out.ktx2"], capture_output=True, text=True, stdin=subprocess.DEVNULL)
                 if run.returncode or not (Path(t) / "out.ktx2").exists():
                     sys.exit(f"{name}: basisu failed\n{run.stdout[-1500:]}\n{run.stderr[-1500:]}")
-                to = OUT / sub / f"{name}.ktx2"
+                to = out / sub / f"{name}.ktx2"
                 to.parent.mkdir(parents=True, exist_ok=True)
                 to.write_bytes((Path(t) / "out.ktx2").read_bytes())
                 print(f"{sub}/{name}.ktx2 {to.stat().st_size / 1024:.0f} KB")
                 total += to.stat().st_size if sub == "ktx2" else 0
                 phone += to.stat().st_size if sub != "ktx2" else 0
-        im.resize((1024, 1024), Image.LANCZOS).save(OUT / f"{name}.webp", quality=88 if name == "normal" else 82, method=6)
-        print(f"{name}.webp {(OUT / f'{name}.webp').stat().st_size / 1024:.0f} KB")
+        im.resize((1024, 1024), Image.LANCZOS).save(out / f"{name}.webp", quality=88 if name == "normal" else 82, method=6)
+        print(f"{name}.webp {(out / f'{name}.webp').stat().st_size / 1024:.0f} KB")
     print(f"a computer fetches {total / 1e6:.2f} MB of these, a phone {phone / 1e6:.2f} MB")
 
 

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { typing } from '../keys';
 import { backOff, facing, frameFor, turnOf, viewKey, type Frame, type Spin } from '../footView';
-import { hasSwat, type Body } from '../net/swat';
+import { bodiesIn, type Body } from '../net/swat';
 import type { WeaponId } from '../weapon';
 import type { World } from './collision';
 import type { LadderHold } from './playground';
@@ -298,7 +298,7 @@ export class FootCam {
     if (s.alive) this.face = jumped ? s.yaw : facing(this.face, s.yaw, this.v.x, this.v.z, withView, dt, this.spin);
     if (s.alive && (s.ladder || s.slide)) this.face = (s.ladder ?? s.slide)!.yaw; // on the ladder facing it, on the slide down it
     if (jumped || s.ladder || s.slide) this.spin = { v: 0, to: NaN };
-    const look = `${this.looks()}|${hasSwat()}`;
+    const look = `${this.looks()}|${bodiesIn()}`;
     if (!this.body || look !== this.look) this.build(look);
     this.root.visible = this.outside && !elsewhere;
     if (!this.root.visible) return;

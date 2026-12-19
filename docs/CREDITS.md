@@ -50,7 +50,7 @@ Drawn in code at start-up, no image files: smoke, fire, sparks and debris sprite
 
 | Asset | Author | Licence | Source |
 |---|---|---|---|
-| The players' figures (`web/public/models/player.glb` and its baked pictures in `web/public/models/player/`): made by `tools/player.py`, `tools/player_rig.py` and `tools/player_maps.py` from the male body of the "Human Base Meshes" (below); the clothes, the gear, the textures and the movements are our own, but for two | Blender Studio, our own | CC0 1.0 | (as below) |
+| The players' figures (`web/public/models/player.glb` and `player_woman.glb`, and their baked pictures in `web/public/models/player/` and `player_woman/`): made by `tools/player.py`, `tools/player_rig.py` and `tools/player_maps.py` from the male and the female body of the "Human Base Meshes" (below); the clothes, the gear, the textures and the movements are our own, but for two | Blender Studio, our own | CC0 1.0 | (as below) |
 | SWAT (rigged, 24 animations), `tools/assets/swat.glb`: no longer in the game itself; the axes of its skeleton and two of its movements, the fall and the flinch, are carried over into `player.glb` | Quaternius | CC0 1.0 | https://poly.pizza/m/Btfn3G5Xv4 |
 | Cat (animated), `web/public/models/cat.glb` | Quaternius | CC0 1.0 | https://poly.pizza/m/2f54vbV0In |
 | "Shiba Inu" (rigged, animated), `tools/assets/shiba_inu.glb`, made into the small dog `web/public/models/dog.glb` (ears folded, a short tail, new sitting and lying poses, a coat the game colours) by `tools/dog.py` | Quaternius | CC0 1.0 | https://poly.pizza/m/y4wdQpg767 |

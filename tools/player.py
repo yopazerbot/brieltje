@@ -366,7 +366,8 @@ def weights(p, o, skin):
     for i, t in enumerate(res):
         best = sorted(t.items(), key=lambda e: -e[1])[:4]
         s = sum(x for _, x in best)
-        res[i] = {b: x / s for b, x in best if x / s > 0.01}
+        kept = {b: x for b, x in best if x / s > 0.01}
+        res[i] = {b: x / sum(kept.values()) for b, x in kept.items()}  # whole again without the dropped ones
     if p.name.startswith(HARD):  # full of hard things: it doesn't bend
         t = {}
         for w in res:
@@ -552,7 +553,9 @@ def main():
     ap.add_argument("--size", type=int, default=2048)
     ap.add_argument("--samples", type=int, default=24)
     ap.add_argument("--clothes", help="a .blend with the hung clothes (trousers, shirt), to skip the cloth")
+    ap.add_argument("--body", default=B.BODY, help="written for the record: the body is the environment's BRIEL_BODY (man or woman), read by tools/player_body.py")
     a = ap.parse_args(sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else [])
+    a.work = os.path.abspath(a.work)  # Blender saves a picture at a relative path somewhere else
     os.makedirs(a.work, exist_ok=True)
     t0 = time.time()
     bpy.ops.wm.read_factory_settings(use_empty=True)

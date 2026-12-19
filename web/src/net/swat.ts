@@ -9,7 +9,8 @@ import { gripPose, fitGrip, slideBack, alignHand } from './grip';
 import type { RiderFeel } from '../world/horses';
 
 /**
- * The players' figures: a rigged, animated person in combat clothes and gear (public/models/player.glb, our own:
+ * The players' figures: a rigged, animated person in combat clothes and gear (public/models/player.glb and, the woman,
+ * player_woman.glb, fetched when someone is one; our own:
  * tools/player.py sculpts, dresses and bakes it, tools/player_rig.py gives it its skeleton and its movements), with a
  * helmet in the player's colour and the gun they hold.
  *
@@ -459,7 +460,10 @@ interface Template {
   seated: { near: THREE.BufferGeometry; far: THREE.BufferGeometry };
   grip: ReturnType<typeof gripPose>;
 }
-let template: Template | null = null;
+/** The bodies' figures as they come in (shared/look.mjs BODIES: the man, the woman), each its own model on the same bones. */
+const templates: (Template | null)[] = [null, null];
+/** Where each body's model and pictures are (public/models). */
+const BODY_FILES = ['player', 'player_woman'];
 
 /** A figure's mesh without the pack and the pouches behind: they come last in it (tools/player.py BEHIND). */
 function withoutPack(mesh: THREE.Mesh): THREE.BufferGeometry {
@@ -474,8 +478,13 @@ function withoutPack(mesh: THREE.Mesh): THREE.BufferGeometry {
   return g;
 }
 
-/** Starts loading at once; resolves false if the model can't be loaded (block figures are used then). */
-export const swatReady: Promise<boolean> = new GLTFLoader().loadAsync('/models/player.glb').then(
+const bodyLoads: (Promise<boolean> | undefined)[] = [];
+/**
+ * Body `i`'s model, fetched the first time it is asked for (the man at once, below; the woman when someone is one);
+ * resolves false if it can't be loaded (the man's figure is drawn then; without his, block figures).
+ */
+export function bodyReady(i: number): Promise<boolean> {
+  return (bodyLoads[i] ??= new GLTFLoader().loadAsync(`/models/${BODY_FILES[i]}.glb`).then(
   (gltf) => {
     const clips = new Map(gltf.animations.map((c) => [c.name, c]));
     // The hit reaction, played on top of whatever the body is doing (rotations only, so it doesn't slide).
@@ -493,32 +502,43 @@ export const swatReady: Promise<boolean> = new GLTFLoader().loadAsync('/models/p
     light.removeFromParent(); // only its shape is used, on the same skeleton
     const reference = SkeletonUtils.clone(gltf.scene);
     reference.rotation.y = Math.PI;
-    template = { scene: gltf.scene, clips, flinch, near: mesh.geometry, far: light.geometry, seated: { near: withoutPack(mesh), far: withoutPack(light) }, grip: gripPose(reference, clips.get('Grip')!, clips.get('Hold')!) };
+    templates[i] = { scene: gltf.scene, clips, flinch, near: mesh.geometry, far: light.geometry, seated: { near: withoutPack(mesh), far: withoutPack(light) }, grip: gripPose(reference, clips.get('Grip')!, clips.get('Hold')!) };
     return true;
   },
   () => false,
-);
+  ));
+}
+/** Starts loading at once; resolves false if the model can't be loaded (block figures are used then). */
+export const swatReady: Promise<boolean> = bodyReady(0);
 
-export const hasSwat = (): boolean => !!template;
+export const hasSwat = (): boolean => !!templates[0];
+/** Body `i`'s model is in. */
+export const hasBody = (i: number): boolean => !!templates[i];
+/** How many bodies' models are in: a figure made before its own was is made again when this changes (world/footCam.ts). */
+export const bodiesIn = (): number => templates.filter(Boolean).length;
 
 /**
  * The baked pictures every figure shares (tools/player_maps.py), laid out as glTF's coordinates: the normals; and the
  * shade the figure casts on itself (R), how rough it is (G) and how light the cloth is (B). 2048 pixels, 512 on phones.
  */
 interface FigureMaps { normal: THREE.Texture; aos: THREE.Texture }
-let maps: FigureMaps | null = null;
+const maps: (FigureMaps | undefined)[] = [];
+let mapRenderer: THREE.WebGLRenderer | undefined;
 let light = false;
-function figureMaps(renderer?: THREE.WebGLRenderer): FigureMaps {
+/** Body `body`'s pictures, fetched the first time (with the renderer setFigureDetail gave, the compressed ones). */
+function figureMaps(body = 0): FigureMaps {
+  const renderer = mapRenderer;
+  const dir = `/models/${BODY_FILES[body]}`;
   const one = (name: string): THREE.Texture => {
-    const webp = `/models/player/${name}.webp`;
+    const webp = `${dir}/${name}.webp`;
     const t = renderer
-      ? loadFile(`/models/player/ktx2${halfSize ? '/half' : ''}/${name}.ktx2`, webp, false, renderer, { flipY: false }).texture
+      ? loadFile(`${dir}/ktx2${halfSize ? '/half' : ''}/${name}.ktx2`, webp, false, renderer, { flipY: false }).texture
       : new THREE.TextureLoader().load(webp);
     t.flipY = false;
     t.anisotropy = 4;
     return t;
   };
-  return (maps ??= { normal: one('normal'), aos: one('aos') });
+  return (maps[body] ??= { normal: one('normal'), aos: one('aos') });
 }
 
 /**
@@ -526,7 +546,8 @@ function figureMaps(renderer?: THREE.WebGLRenderer): FigureMaps {
  * phones): the lighter mesh from a few metres off.
  */
 export function setFigureDetail(renderer: THREE.WebGLRenderer, low: boolean): void {
-  figureMaps(renderer);
+  mapRenderer = renderer;
+  figureMaps();
   light = low;
 }
 /** From how far (m) the lighter mesh is drawn: your own figure, 3 m ahead of the camera, is always the full one. */
@@ -756,15 +777,16 @@ function track(keys: readonly (readonly [number, number, number, number])[], u: 
 type Loco = keyof typeof GAIT;
 const LOCO = Object.keys(GAIT) as Loco[];
 
-export function buildSwat(name: string, color: string, outfit: Outfit, hitMaterial: THREE.Material, headBox: THREE.BufferGeometry, bodyBox: THREE.BufferGeometry, team: TeamLook | null = null, skin?: string): Body {
-  const t = template!;
+export function buildSwat(name: string, color: string, outfit: Outfit, hitMaterial: THREE.Material, headBox: THREE.BufferGeometry, bodyBox: THREE.BufferGeometry, team: TeamLook | null = null, skin?: string, shape = 0): Body {
+  if (!templates[shape]) shape = 0; // not in yet (bodyReady): the man's, made again when it is
+  const t = templates[shape]!;
   const model = SkeletonUtils.clone(t.scene) as THREE.Group;
   model.rotation.y = Math.PI; // the model faces +z; players face -z
   const root = new THREE.Group();
   root.add(model);
 
   // One material: the player's palette, and the baked pictures all figures share.
-  const { normal, aos } = figureMaps();
+  const { normal, aos } = figureMaps(shape);
   const figure = model.getObjectByName('SwatFigure') as THREE.SkinnedMesh;
   const paint = new THREE.MeshStandardMaterial({
     map: palette(outfit, color, team, skin), emissiveMap: glowOf(team), normalMap: normal, aoMap: aos, roughnessMap: aos, roughness: 1, metalness: 0,

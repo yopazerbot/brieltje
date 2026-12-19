@@ -9,7 +9,7 @@
 // Lists only grow at their end (a kept code must keep meaning the same).
 
 /** The bodies; each has its own model (tools/player.py) on one skeleton, so every movement is shared. */
-export const BODIES = ['man'];
+export const BODIES = ['man', 'woman'];
 /** Skin tones, light to dark (sRGB). */
 export const SKINS = ['#f3d6c4', '#e2b597', '#c99572', '#a87c62', '#7b5440', '#4e3327'];
 /** The outfits; each is clothes of its own on every body. */
