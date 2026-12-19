@@ -386,8 +386,10 @@ const IDLE = { sway: 0.02, period: 7, ease: 1.5, every: [4, 9], most: 0.6, hold:
  * eased in and out (Yoshi, 19 Dec 2026; measured: turning at a jog, the legs turned over a held foot until it stood 50 cm
  * out and behind, and the fixed `release` s pulled it back 55 cm in five frames, the knee flipping forward 30° in a
  * frame). Carried with the stride instead, a foot let go as the figure stopped slid along with the clips' change of pose.
+ * Its heading turns back to the legs' at no more than `spin` rad/s in that time (setting off, a standing foot 48° out
+ * turned back in a tenth of a second, the foot at 17 to 20 rad/s).
  */
-const LOCK = { reach: 0.16, turn: 0.5, time: 0.22, lift: 0.07, ground: 0.035, release: 0.1, catch: 2, still: 0.3, going: 0.6, stretch: 2.5 };
+const LOCK = { reach: 0.16, turn: 0.5, time: 0.22, lift: 0.07, ground: 0.035, release: 0.1, catch: 2, spin: 4, still: 0.3, going: 0.6, stretch: 2.5 };
 /**
  * The palette's columns: what each part of the model is painted with (tools/player_gear.py has the same numbers). The
  * upper arms, the bands round them, the plate carrier and the band round the helmet have columns of their own for a team
@@ -1499,9 +1501,9 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
           const still = p.speed < LOCK.still && p.speed <= lockSpeed + 0.02;
           const letGo = (l: (typeof legs)[number]) => {
             l.held = false;
-            l.fade = Math.max(LOCK.release, Math.hypot(l.at.x - l.planted.x, l.at.z - l.planted.z) / LOCK.catch);
             model.worldToLocal(l.lag.set(l.at.x, floorY, l.at.z));
             l.lagYaw = wrap(l.atYaw - legsYaw);
+            l.fade = Math.max(LOCK.release, Math.hypot(l.at.x - l.planted.x, l.at.z - l.planted.z) / LOCK.catch, Math.abs(l.lagYaw) / LOCK.spin);
           };
           if (p.speed > LOCK.going) for (const l of legs) if (l.step >= 0 && l.stand) Object.assign(l, { step: -1, lift: 0 }), letGo(l);
           const off = (l: (typeof legs)[number]) => Math.max(Math.hypot(l.at.x - l.planted.x, l.at.z - l.planted.z) / LOCK.reach, Math.abs(wrap(legsYaw - l.atYaw)) / LOCK.turn);
