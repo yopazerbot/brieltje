@@ -312,9 +312,11 @@ const LEAP = { hold: 0.06, ease: 8, vy: 1 };
  * (`pitch` rad, the pistol `in` m nearer), canted `roll` rad (the magazine towards the left hand), the eyes on it. The
  * left hand goes from the fore-end to the magazine well (`well`: m ahead of the grip, m under it), down to a pouch on
  * the vest (`pouch`: m up from the hips, m ahead, m to the left), back up, seats it with a push and returns. The shotgun
- * takes `shells` trips, a shell at a time. Pose.reload: how far it has got.
+ * takes `shells` trips, a shell at a time. Pose.reload: how far it has got. The magazine (the gun's part `mag`) comes
+ * out with the hand at the well and goes with it to the pouch and back, home again at the well (`mag`: from when to
+ * when; filmed, the hand went to the pouch and back with nothing in it).
  */
-const RELOAD = { pitch: -0.3, in: 0.15, roll: 0.35, well: [0.12, 0.07], pouch: [0.22, 0.2, 0.12], push: 0.03, shells: 4, look: [-0.45, -0.15], ease: 10 };
+const RELOAD = { pitch: -0.3, in: 0.15, roll: 0.35, well: [0.12, 0.07], pouch: [0.22, 0.2, 0.12], push: 0.03, shells: 4, look: [-0.45, -0.15], ease: 10, mag: [0.15, 0.6] };
 // The left hand's way: [time, 0 fore-end, 1 well, 2 pouch, 3 well pushed in] (RELOAD).
 /**
  * Throwing a grenade (Yoshi, 19 Dec 2026: high end): the left hand leaves the gun, winds up over and behind the
@@ -747,6 +749,9 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       if (o instanceof THREE.Mesh) (g.userData.meshes as THREE.Mesh[]).push(o);
     });
     const muzzle = g.getObjectByName('muzzle');
+    const mag = g.getObjectByName('mag') ?? null; // RELOAD: it comes out
+    if (mag) mag.userData.rest = mag.position.clone();
+    g.userData.mag = mag;
     const flash = muzzleFlash(w === 'pistol' ? 0.18 : 0.3);
     flash.position.copy(muzzle ? muzzle.position : new THREE.Vector3(0, 0, box.min.z));
     g.add(flash);
@@ -1720,6 +1725,8 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       else if (shownGun && !dropGun) {
         dropGun = shownGun;
         dropRest = false;
+        const mag = shownGun.userData.mag as THREE.Object3D | null; // RELOAD: back in
+        if (mag) mag.position.copy(mag.userData.rest);
         shownGun.getWorldPosition(dropAt);
         shownGun.getWorldQuaternion(dropQ);
         dropV.copy(fwd).multiplyScalar(DROP.ahead + Math.max(0, p.forward) * DROP.carry).addScaledVector(UP, DROP.up);
@@ -1971,6 +1978,13 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
         const e = smooth(t0, t1, reloadR);
         v2.copy(wayPts[a]).lerp(wayPts[b], e);
         target.lerp(v2, reloadW);
+      }
+      const mag = shownGun.userData.mag as THREE.Object3D | null;
+      if (mag) {
+        // RELOAD: out with the hand from the well, as far from where it rests as the hand is from the well.
+        const [out, home] = RELOAD.mag;
+        mag.position.copy(mag.userData.rest);
+        if (reloadW > 0.5 && reloadR > out && reloadR < home && (held ?? p.weapon) !== 'shotgun') mag.position.add(shownGun.worldToLocal(v2.copy(target))).sub(shownGun.worldToLocal(v.copy(wayPts[1])));
       }
       const left = worldPos(arms.l.upper, new THREE.Vector3());
       pole.copy(left).addScaledVector(UP, -0.5).addScaledVector(side, -0.3).addScaledVector(back, 0.1);

@@ -216,7 +216,9 @@ class GunLod extends THREE.LOD {
 
 /**
  * The gun merged into one mesh per material (not the parts' moving): a few draws per player who holds it. With its
- * light copy `far` (tools/guns/farcopy.py), the two in a GunLod: the full gun only close by.
+ * light copy `far` (tools/guns/farcopy.py), the two in a GunLod: the full gun only close by. The full gun's magazine
+ * (the laser rifle's cell) is a part of its own, `mag`, to come out in a reload (net/swat.ts RELOAD); the light copy
+ * keeps its own in.
  */
 function liteGun(gun: THREE.Object3D, muzzle: THREE.Vector3, far?: THREE.Object3D): THREE.Group {
   const named = new Map<string, THREE.Material>();
@@ -232,12 +234,13 @@ function liteGun(gun: THREE.Object3D, muzzle: THREE.Vector3, far?: THREE.Object3
     }
     return m;
   };
-  const merged = (root: THREE.Object3D): THREE.Group => {
+  const merged = (root: THREE.Object3D, skip: THREE.Object3D | null = null): THREE.Group => {
     root.updateMatrixWorld(true);
     const inv = root.matrixWorld.clone().invert();
     const byMat = new Map<THREE.Material, THREE.BufferGeometry[]>();
     root.traverse((o) => {
       if (!(o instanceof THREE.Mesh)) return;
+      for (let a: THREE.Object3D | null = o; a; a = a.parent) if (a === skip) return;
       const g = new THREE.BufferGeometry();
       for (const name of ['position', 'normal']) {
         const a = o.geometry.getAttribute(name); // 16- and 8-bit in the file: floats here, as merging wants one kind
@@ -264,13 +267,25 @@ function liteGun(gun: THREE.Object3D, muzzle: THREE.Vector3, far?: THREE.Object3
     }
     return group;
   };
+  const mags: THREE.Object3D[] = [];
+  gun.traverse((o) => {
+    if (/_(mag|cell)$/.test(o.name)) mags.push(o);
+  });
+  const near = merged(gun, mags[0] ?? null);
+  if (mags[0]) {
+    const part = merged(mags[0]);
+    gun.updateMatrixWorld(true);
+    new THREE.Matrix4().copy(gun.matrixWorld).invert().multiply(mags[0].matrixWorld).decompose(part.position, part.quaternion, part.scale);
+    part.name = 'mag';
+    near.add(part);
+  }
   const lite = new THREE.Group();
   if (far) {
     const lod = new GunLod();
-    lod.addLevel(merged(gun), 0);
+    lod.addLevel(near, 0);
     lod.addLevel(merged(far), FAR_GUN, 0.1);
     lite.add(lod);
-  } else lite.add(merged(gun));
+  } else lite.add(near);
   const tip = new THREE.Object3D();
   tip.name = 'muzzle';
   tip.position.copy(muzzle);
@@ -559,6 +574,7 @@ function buildViewModel(id: WeaponId): ViewModel {
     ads = new THREE.Vector3(0, -0.03, -0.1);
   }
   if (mag) {
+    mag.name = 'mag'; // the others' copies take it out in a reload (net/swat.ts RELOAD)
     mag.userData.rest = mag.position.clone();
     gun.add(mag);
   }
