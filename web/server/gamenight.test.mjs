@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import test from 'node:test';
-import { GameNight } from './gamenight.mjs';
+import { GameNight, trapped } from './gamenight.mjs';
 import { Mailer } from './mailer.mjs';
 import { FileStore } from './store.mjs';
 
@@ -444,4 +444,20 @@ test('the invitation goes once to the interest list, to who asked for it and has
   } finally {
     await t.done();
   }
+});
+
+test('the trap marks what a bot does, not what a browser fills in by itself', () => {
+  // A browser or a password manager fills the unseen field with the person's own details: no bot.
+  for (const trap of ['', 'Jo', 'De Smet', 'Dorpsstraat 12', '0470 12 34 56', 'Bakkerij Peeters', '9340 Lede', 'jo@example.com']) assert.equal(trapped({ trap, box: false, ms: 41000 }), false, trap);
+  // A bot: a link, markup, a long text, the unseen box ticked, or a form sent at once.
+  for (const trap of ['https://example.test', 'www.example.test', 'buy now example.com', 'jo@example.com see www.example.test', '<a href=x>', '[url=x]', 'x'.repeat(81)]) assert.equal(trapped({ trap, box: false, ms: 41000 }), true, trap);
+  assert.equal(trapped({ trap: '', box: true, ms: 41000 }), true);
+  assert.equal(trapped({ trap: '', box: false, ms: 900 }), true);
+  assert.equal(trapped({ trap: '', box: false, ms: 2000 }), false);
+  // A page from before this sends only the field; odd values are no crash and no person lost.
+  assert.equal(trapped({ trap: 'Jo' }), false);
+  assert.equal(trapped({ trap: '', box: 'yes', ms: 'fast' }), false);
+  assert.equal(trapped({ trap: { a: 1 } }), true);
+  assert.equal(trapped({}), false);
+  assert.equal(trapped(null), false);
 });

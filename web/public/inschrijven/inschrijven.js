@@ -412,7 +412,7 @@
     send.disabled = true;
     send.textContent = t('sending');
     try {
-      const body = { lastName, firstName, email, parts: player ? parts : [], role, age: true, age16: ageOf === 16, lang, trap: $('leave-empty').value };
+      const body = { lastName, firstName, email, parts: player ? parts : [], role, age: true, age16: ageOf === 16, lang, trap: $('leave-empty').value, box: $('leave-off').checked, ms: Math.round(performance.now()) };
       const r = await fetch('/api/gamenight', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
       if (r.status === 429) throw new Error('busy');
       if (r.status === 409) {

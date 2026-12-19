@@ -26,7 +26,7 @@
 // /api/admin/gamenight/invite (the invitation to everyone on the interest list who asked for the mail, once each).
 //
 // Guarded against: cross-site posts (same-origin JSON bodies of at most 4 KB, server.mjs; the deletes
-// go through the same check), spam and floods (a trap field, 5 sign-ups an hour per address, 300 a
+// go through the same check), spam and floods (a trap: an unseen field and tick box and the time the form took, `trapped`; 5 sign-ups an hour per address, 300 a
 // day in all; the mail after a sign-up has fixed words, carries only the typed first name, escaped, and
 // goes at most 3 times a day to one address, so the form can't be used to flood a stranger's mailbox), stored XSS (plain text, drawn with textContent; escaped in
 // the mails' HTML) and guessing someone's entry (144-bit secrets, stored only as hashes and compared
@@ -85,6 +85,21 @@ const shape = (id, d) => ({
   lang: d.lang === 'en' ? 'en' : 'nl',
   at: d.at,
 });
+
+/**
+ * Whether a sign-up looks like a bot's (Yoshi, 19 Dec 2026: "the bot protection is too strong, 2 false positives
+ * today": a browser or a password manager fills the unseen text field with a name, a street or a phone number, and
+ * that alone marked a person). A filled field now counts only when what is in it is what a bot writes: a link, markup,
+ * or a long text (one mail address alone is the person's own). The other signs: the unseen tick box ticked (autofill never ticks one), and a form sent within
+ * 2 s of the page loading. A page from before this sends neither of those, and is judged on the field alone.
+ */
+export function trapped(b) {
+  let t = typeof b?.trap === 'string' ? b.trap.trim() : b?.trap ? 'x'.repeat(200) : '';
+  if (/^[^\s@<>]+@[^\s@<>]+\.[a-z]{2,}$/i.test(t)) t = ''; // one mail address and nothing else: autofill puts the person's own there
+  if (/https?:|www\.|\[url|<[a-z/!]|\.(com|ru|cn|xyz|top|info|biz)\b/i.test(t) || t.length > 80) return true;
+  if (b?.box === true) return true;
+  return typeof b?.ms === 'number' && Number.isFinite(b.ms) && b.ms >= 0 && b.ms < 2000;
+}
 
 export class GameNight {
   /** `readJson`: a same-origin JSON body; `clientKey`: who counts as one sender; `mailer`: server/mailer.mjs. */
@@ -201,10 +216,10 @@ export class GameNight {
 
   async signUp(req, res) {
     const b = await this.readJson(req);
-    // The trap field, which people don't see. Edge's autofill filled it once ("website", 13 Dec 2026) and a real
+    // The trap, which people don't see. Edge's autofill filled the field once ("website", 13 Dec 2026) and a real
     // sign-up was thrown away. Now it is kept, marked suspect, and gets no mail until the admin sends it: a bot
     // costs the admin a delete, a person is never lost.
-    const suspect = !!b.trap;
+    const suspect = trapped(b);
     if (!(await this.event()).open) return this.json(res, 409, { error: 'closed' });
     const lastName = clean(b.lastName, 80);
     const firstName = clean(b.firstName, 80);
