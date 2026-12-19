@@ -277,7 +277,9 @@ const STROKE_LEG: readonly (readonly [number, number, number, number])[] = [
  * measured, the toes cut up to 14 cm into the next riser), the foot goes up onto that step, the heel over the edge
  * (Yoshi, 19 Dec 2026). A foot in the air looks `ahead` m past its toes the way they move, and goes up `up` times
  * quicker than it comes down, so it is over the step before it gets there. `most` is the player's own step up
- * (player.ts STEP_UP): a stride reaches two risers up (35 cm) while the figure still stands lower than the feet.
+ * (player.ts STEP_UP): a stride reaches two risers up (35 cm) while the figure still stands lower than the feet. A foot
+ * LOCK holds is on the ground where it is held, not where the clips have it (setting off down stairs it stood on the
+ * tread above and was pushed 18 cm into it).
  */
 const FOOTING = { most: 0.5, ease: 18, ahead: 0.12, up: 2.5 };
 const MAX_TWIST = 1.4;
@@ -1270,11 +1272,17 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
         const floor = root.matrixWorld.elements[13];
         for (const l of legs) {
           worldPos(l.ankle, l.planted);
-          const d = p.ground(l.planted.x, l.planted.z, floor) - floor;
+          // Held (LOCK, as it was last frame): where it is held.
+          const hw = lockW > 0.01 ? l.w : 0;
+          const ax = l.planted.x + (l.at.x - l.planted.x) * hw;
+          const az = l.planted.z + (l.at.z - l.planted.z) * hw;
+          const d = p.ground(ax, az, floor) - floor;
           let want = Math.abs(d) <= FOOTING.most ? d : 0; // past it a ledge: the foot as the clip has it
           if (l.toe) {
             // The toes over a higher step: the foot up onto it. In the air, a little ahead of them too.
             worldPos(l.toe, footToe);
+            footToe.x += ax - l.planted.x;
+            footToe.z += az - l.planted.z;
             const toeUp = p.ground(footToe.x, footToe.z, floor) - floor;
             if (toeUp > want && toeUp <= FOOTING.most) want = toeUp;
             if (l.planted.y - floor - l.rest > LOCK.ground && p.speed > LOCK.still) {
