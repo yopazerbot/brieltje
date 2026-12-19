@@ -271,8 +271,15 @@ const STROKE_LEG: readonly (readonly [number, number, number, number])[] = [
   [0.9, -0.84, 0.02, 0.1],
   [1, -0.84, 0.02, 0.09],
 ];
-/** A foot on a step or a slope (Pose.ground): at most this far over or under the figure's floor (m; past it, a ledge: the foot stays as it is), and how fast it follows (1/s). */
-const FOOTING = { most: 0.4, ease: 18 };
+/**
+ * A foot on a step or a slope (Pose.ground): at most this far over or under the figure's floor (m; past it, a ledge: the
+ * foot stays as it is), and how fast it follows (1/s). Its toes over a higher step than its heel (going up stairs:
+ * measured, the toes cut up to 14 cm into the next riser), the foot goes up onto that step, the heel over the edge
+ * (Yoshi, 19 Dec 2026). A foot in the air looks `ahead` m past its toes the way they move, and goes up `up` times
+ * quicker than it comes down, so it is over the step before it gets there. `most` is the player's own step up
+ * (player.ts STEP_UP): a stride reaches two risers up (35 cm) while the figure still stands lower than the feet.
+ */
+const FOOTING = { most: 0.5, ease: 18, ahead: 0.12, up: 2.5 };
 const MAX_TWIST = 1.4;
 /**
  * Orientation warping (as Lyra does it with its four directions): moving at an angle to where they look, the legs play
@@ -846,6 +853,8 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
   let glanceYaw = 0;
   let noticeW = 0; // NOTICE: how much the head is turned to someone
   let reloadW = 0; // RELOAD: how much the reload pose shows
+  const footToe = new THREE.Vector3(); // FOOTING: where a foot's toes are
+  const footWay = new THREE.Vector3(); // FOOTING: the way they move, flat
   let reloadR = 0; // RELOAD: how far it has got
   let throwT: number = THROW.time; // THROW: s since a throw began
   const throwPts = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()]; // THROW: on the gun, wound up, thrown, through
@@ -1262,8 +1271,20 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
         for (const l of legs) {
           worldPos(l.ankle, l.planted);
           const d = p.ground(l.planted.x, l.planted.z, floor) - floor;
-          const want = Math.abs(d) <= FOOTING.most ? d : 0; // past it a ledge: the foot as the clip has it
-          l.off += (want - l.off) * k(FOOTING.ease);
+          let want = Math.abs(d) <= FOOTING.most ? d : 0; // past it a ledge: the foot as the clip has it
+          if (l.toe) {
+            // The toes over a higher step: the foot up onto it. In the air, a little ahead of them too.
+            worldPos(l.toe, footToe);
+            const toeUp = p.ground(footToe.x, footToe.z, floor) - floor;
+            if (toeUp > want && toeUp <= FOOTING.most) want = toeUp;
+            if (l.planted.y - floor - l.rest > LOCK.ground && p.speed > LOCK.still) {
+              footWay.copy(fwd).multiplyScalar(p.forward).addScaledVector(right, p.side).setY(0);
+              if (footWay.lengthSq() > 1e-4) footToe.addScaledVector(footWay.normalize(), FOOTING.ahead);
+              const aheadUp = p.ground(footToe.x, footToe.z, floor) - floor;
+              if (aheadUp > want && aheadUp <= FOOTING.most) want = aheadUp;
+            }
+          }
+          l.off += (want - l.off) * k(FOOTING.ease * (want > l.off ? FOOTING.up : 1));
           if (Math.abs(l.off) > 0.005) footing = true;
         }
       } else for (const l of legs) l.off += (0 - l.off) * k(FOOTING.ease);
