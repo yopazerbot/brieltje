@@ -51,6 +51,9 @@ export class CharacterPanel {
   private renderer: THREE.WebGLRenderer | null = null;
   private scene = new THREE.Scene();
   private camera = new THREE.PerspectiveCamera(28, 3 / 4, 0.1, 20);
+  /** The camera and its two lamps go round the figure, which stands where it is: turned itself, its feet held their
+   * place on the floor (as in the game) and it shuffled a foot every three seconds to keep up with its stand. */
+  private rig = new THREE.Group();
   private figure: Body | null = null;
   private turn = Math.PI - 0.6; // the face first (the figure stands with its back to the picture at 0), turning through the front
   private drag: number | null = null;
@@ -92,7 +95,8 @@ export class CharacterPanel {
     key.position.set(1.5, 3, 2.5);
     const rim = new THREE.DirectionalLight(0x9fb8ff, 1.4);
     rim.position.set(-2, 2, -2.5);
-    this.scene.add(key, rim);
+    this.rig.add(this.camera, key, rim);
+    this.scene.add(this.rig);
     this.camera.position.set(0, 1.05, 4.15); // the figure fills the picture's height
     this.camera.lookAt(0, 0.92, 0);
     onLang(() => this.open && this.build());
@@ -297,10 +301,8 @@ export class CharacterPanel {
         this.remakeFigure();
       }
       if (this.figure) {
-        this.figure.root.rotation.y = this.turn;
-        this.figure.animate(dt, {
-          speed: 0, forward: 0, side: 0, armed: false, alive: true, crouch: false, flying: false, pitch: 0, weapon: 'pistol', yaw: this.turn, air: 0, vy: 0, seat: null, far: 5,
-        });
+        this.rig.rotation.y = -this.turn;
+        this.figure.animate(dt, this.standing());
       }
       this.renderer.render(this.scene, this.camera);
       this.frame = requestAnimationFrame(tick);
@@ -322,7 +324,13 @@ export class CharacterPanel {
     if (this.still) return void (this.stale = true);
     this.dropFigure();
     this.figure = this.make(this.look, this.color);
-    if (this.figure) this.scene.add(this.figure.root);
+    if (!this.figure) return;
+    this.scene.add(this.figure.root);
+  }
+
+  /** Standing, no gun in hand. */
+  private standing(): Parameters<Body['animate']>[1] {
+    return { speed: 0, forward: 0, side: 0, armed: false, alive: true, crouch: false, flying: false, pitch: 0, weapon: 'pistol', yaw: 0, air: 0, vy: 0, seat: null, far: 5 };
   }
 
   private dropFigure(): void {
