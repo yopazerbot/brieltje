@@ -326,6 +326,9 @@ export class CharacterPanel {
     this.figure = this.make(this.look, this.color);
     if (!this.figure) return;
     this.scene.add(this.figure.root);
+    // A new figure begins with its arms as for a gun and lets them hang over its first frames. While the game loads those
+    // frames come seconds apart, and the visitor looked at a figure with both arms held out: a second of them at once.
+    for (let i = 0; i < 30; i++) this.figure.animate(1 / 30, this.standing());
   }
 
   /** Standing, no gun in hand. */

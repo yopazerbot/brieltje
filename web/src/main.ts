@@ -5853,9 +5853,11 @@ function presetReady(): Promise<unknown> {
  * holds 60 fps. Takes one to three seconds.
  */
 async function autoDetect(): Promise<void> {
-  loadTiming = !worldReady;
   menu.setGraphics('auto', null, gpu);
   await compileWorld();
+  // From here the frames are timed. Not before the wait above: that is all of the world's loading, and the character
+  // screen's preview stood still through it on the one frame it had drawn (a black figure, its pictures not in yet).
+  loadTiming = !worldReady;
   const keep = { x: player.x, z: player.z, feet: player.feet, yaw: player.yaw, pitch: player.pitch };
   const still = NO_INPUT;
   const views: [number, number, number, number, number][] = [
