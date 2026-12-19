@@ -126,8 +126,11 @@ button, input, select, textarea { font-family: inherit; }
 #ring .track { stroke: rgba(0, 0, 0, 0.35); }
 #ring .arc { stroke: var(--accent); stroke-linecap: round; transition: stroke-dashoffset 0.1s linear; }
 
+/* What a key does here ("K  Start the timed route"): low on the screen, over the health. Under the crosshair it lay
+   across your own figure, which the camera films from behind (Yoshi, 19 Dec 2026: "in the middle of the screen and
+   quite interfering"). */
 #prompt {
-  position: absolute; left: 50%; top: calc(50% + 40px); transform: translateX(-50%);
+  position: absolute; left: 50%; bottom: 96px; transform: translateX(-50%);
   padding: 6px 14px; font-size: 15px; background: var(--panel); border-left: 3px solid var(--accent);
   display: none; white-space: nowrap;
 }
@@ -355,16 +358,14 @@ body.paintball #killfeed .kf.me { border-color: var(--paint); }
 /* A Tesla only the admin may place (multiplayer): greyed out, with the reason under it. */
 
 #capture-hint {
-  position: absolute; left: 50%; top: calc(50% + 40px); transform: translateX(-50%);
+  position: absolute; left: 50%; bottom: 96px; transform: translateX(-50%);
   padding: 6px 14px; font-size: 15px; background: var(--panel); border-left: 3px solid var(--accent);
   display: none; white-space: nowrap;
 }
 #capture-hint.show { display: block; }
-/* Both at once: the hint goes under the prompt, and beside the portal's list instead of under it. */
-#prompt.show + #capture-hint { top: calc(50% + 80px); }
-/* In a drop, filmed from behind (src/world/dropView.ts): the hints low on the screen, clear of your figure in the middle. */
-body.drop #prompt { top: auto; bottom: 96px; }
-body.drop #capture-hint, body.drop #prompt.show + #capture-hint { top: auto; bottom: 56px; }
+/* Both at once: the prompt goes over the hint (under it the hint lay across the health), and beside the portal's list
+   instead of under it. */
+#prompt:has(+ #capture-hint.show) { bottom: 136px; }
 body:has(#travel:not(.hidden)) #capture-hint { left: auto; right: calc(50% - 60px); transform: none; }
 /* A short window (a laptop's browser): the kill feed stands left of who is online, clear of the weapons. */
 @media (max-height: 720px) {
@@ -490,16 +491,15 @@ body.touch:has(#scoreboard:not(.hidden)) #hud-top > :is(#death, #killfeed, #toas
 @media (max-height: 350px) {
   body.touch #score-table tr:first-child { display: none; }
 }
-/* Between the thumbs: the prompt under the crosshair and the health at the bottom, each clear of
+/* Between the thumbs: the prompt low on the screen and the health under it, each clear of
    the stick on the left and of the buttons of this state on the right (walking and in a car the
-   prompt is centred under the crosshair). */
+   prompt is centred). */
 body.touch #prompt, body.touch #health { left: 210px; right: 320px; width: -webkit-fit-content; width: fit-content; margin: 0 auto; transform: none; }
 body.touch #prompt { right: 258px; }
 body.touch[data-touch=walk] #prompt, body.touch[data-touch=car] #prompt, body.touch[data-touch=fall] #prompt, body.touch[data-touch=canopy] #prompt { right: 210px; }
 body.touch[data-touch=walk] #health { right: 180px; }
 body.touch[data-touch=car] #health { right: 110px; }
-body.touch #prompt { top: calc(50% + 26px); white-space: normal; text-align: center; font-size: 14px; }
-body.touch.drop #prompt { top: auto; bottom: calc(64px + env(safe-area-inset-bottom, 0px)); }
+body.touch #prompt { bottom: calc(64px + env(safe-area-inset-bottom, 0px)); white-space: normal; text-align: center; font-size: 14px; }
 body.touch #health { bottom: calc(14px + env(safe-area-inset-bottom, 0px)); gap: 8px; font-size: 22px; }
 body.touch .hp-bar { width: 72px; }
 /* Sound and full screen while playing: icons in the row beside ☰. */
@@ -1687,11 +1687,8 @@ body.compact #chat-log .line { padding: 2px 6px; }
 body.compact #chat-log:not(.active) .line.old { display: none; }
 body.compact #chat-log.active { bottom: 40px; width: min(360px, calc(100% - 24px)); max-height: calc(100% - 150px); }
 body.compact #chat-input { left: 12px; bottom: 8px; width: min(360px, calc(100% - 24px)); padding: 4px 8px; font-size: 13px; }
-/* The hints under the crosshair: one line each, smaller (a refusal keeps its two). */
-body.compact :is(#prompt, #capture-hint) { top: calc(50% + 26px); max-width: calc(100% - 40px); padding: 3px 10px; font-size: 13px; overflow: hidden; text-overflow: ellipsis; }
-body.compact #prompt.show + #capture-hint { top: calc(50% + 54px); }
-body.compact.drop #prompt { top: auto; bottom: 96px; }
-body.compact.drop #capture-hint, body.compact.drop #prompt.show + #capture-hint { top: auto; bottom: 68px; }
+/* The hints low on the screen: one line each, smaller (a refusal keeps its two). */
+body.compact :is(#prompt, #capture-hint) { max-width: calc(100% - 40px); padding: 3px 10px; font-size: 13px; overflow: hidden; text-overflow: ellipsis; }
 body.compact .placement-guide { padding: 5px 10px; font-size: 13px; }
 body.compact .tactical-markers span { max-width: 130px; padding: 2px 6px; font-size: 11px; }
 body.compact #blindfold { font-size: 18px; }

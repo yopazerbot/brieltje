@@ -4897,7 +4897,6 @@ renderer.setAnimationLoop((now: number) => {
     hud.setScope(weapon.scoped, inCar || dropView.outside, weapon.scoped ? weapon.scopeView : undefined);
     touch.setScoped(weapon.scoped);
     if (armed) hud.setSpread(weapon.spread, weapon.current === 'bazooka' || footCam.outside ? 0 : weapon.aimAmount); // the bazooka aims with the crosshair, as everything does from behind
-    document.body.classList.toggle('drop', dropView.outside); // filmed from behind: the hints go low, clear of your figure (style.css)
     // The flying controls for the first few seconds after taking off only (Yoshi: annoying when it stays).
     if (player.flying && !wasFlying) flyHint = 4;
     const onHorseNow = horses.mounted >= 0 || horseCall.behind >= 0;
