@@ -300,6 +300,13 @@ const WARP = { hold: 0.17, from: 0.5, turning: 3 };
  * where the last stop left it: a foot could be planted far ahead, which LOCK held until it slid there.
  */
 const START = { right: 0.3, left: 0.8 };
+/**
+ * The stride's weight against standing comes up at `rise` and goes at `fall` per second (Yoshi, 19 Dec 2026; measured:
+ * turning round on the run, the speed went through nought in a few frames, the stride dropped to standing in two frames
+ * and the hips turned 27°, then START began it again from standing and they turned back). A short dip in speed leaves
+ * the stride going; stopping, it goes over to standing in a quarter of a second.
+ */
+const GO = { rise: 8, fall: 4 };
 
 /**
  * A running jump is one long stride (Yoshi, 19 Dec 2026; filmed, the stride stopped in the air wherever the jump caught
@@ -915,6 +922,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
   // The legs and how they move
   let phase = 0;
   let goLast = 0; // START: the stride's weight the frame before
+  let goEase = 0; // GO: the stride's weight from the speed, eased
   let leapTo = -1; // LEAP: the stride's phase a running jump holds in the air (-1: none)
   let leapSign = -1; // LEAP: the leading foot's side (-1 left, 1 right)
   let airLast = false; // LEAP: in the air the frame before
@@ -1270,7 +1278,9 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       const [fw, bw, rw, lw] = dirW;
       // Turning on the spot: a few small steps. With legs that reach their feet, the held feet step round instead (LOCK).
       const stepW = stepping && !ikLegs ? Math.min(0.55, Math.abs(turned) / dt / 6) : 0;
-      const go = Math.max(moving, stepW) * (1 - deathW) * (1 - swimW) * (1 - ladW) * (1 - sitW); // no stride in the water, on a ladder or a slide
+      const goWant = Math.max(moving, stepW);
+      goEase = goWant > goEase ? Math.min(goWant, goEase + dt * GO.rise) : Math.max(goWant, goEase - dt * GO.fall);
+      const go = goEase * (1 - deathW) * (1 - swimW) * (1 - ladW) * (1 - sitW); // no stride in the water, on a ladder or a slide
       const wantLoco: Record<Loco, number> = {
         Walk: fw * (1 - jogIn) * (1 - slow),
         Jog: fw * jogIn * (1 - jogOut),
