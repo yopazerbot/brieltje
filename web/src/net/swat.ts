@@ -881,8 +881,9 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
   // The bones posed here after the clips, and their pose straight from the clips. The mixer only
   // writes a bone whose value changed (and never one no clip moves, like the abdomen), so each
   // frame they are put back to the clips' pose first: what is done here never adds up.
+  // (The bone over the pelvis with them: a recorded gait holds it still, and the lean setting off added up in it.)
   const fingers = [...t.grip.fingers].map(([name, q]) => ({ bone: bone(name), q, cup: name.endsWith('L') ? t.grip.cupped.get(name)! : q, left: name.endsWith('L') })).filter((f) => !!f.bone);
-  const touched = [hips, ...spine, neck, head, ...legs.flatMap((l) => [l.upper, l.lower, l.foot, l.toe]), arms.r.upper, arms.r.lower, arms.r.wrist, arms.l.upper, arms.l.lower, arms.l.wrist, ...fingers.map((f) => f.bone)].filter(Boolean);
+  const touched = [hips, leanBones[0], ...spine, neck, head, ...legs.flatMap((l) => [l.upper, l.lower, l.foot, l.toe]), arms.r.upper, arms.r.lower, arms.r.wrist, arms.l.upper, arms.l.lower, arms.l.wrist, ...fingers.map((f) => f.bone)].filter(Boolean);
   const clipPose = touched.map((b) => ({ b, q: b.quaternion.clone(), p: b.position.clone() }));
 
   // The police's cap: a short peak over the eyes, on the head (it turns and nods with it). One shared shape and colour.
