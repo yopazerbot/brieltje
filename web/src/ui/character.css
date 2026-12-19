@@ -69,9 +69,24 @@
   #char .char-foot { padding: 10px 18px 14px; }
   #char .char-done { flex: 1; }
 }
+/* A low screen (a phone on its side, a small laptop): the figure whole, as tall as the room there is, and the choices
+   scroll beside it. Before, the two scrolled as one and the buttons' bar cut the figure off at the knees (a phone) or the
+   feet (a laptop). The picture fills its box whatever the box's shape: the camera shows the figure's whole height. */
+@media (max-height: 700px) and (min-width: 480px) {
+  #char .char-body { grid-template-columns: minmax(150px, 28%) 1fr; grid-template-rows: minmax(0, 1fr); overflow: hidden; }
+  #char .char-stage { position: relative; min-height: 0; }
+  #char canvas { position: absolute; inset: 0 0 22px; width: 100%; height: calc(100% - 22px); margin: 0; aspect-ratio: auto; }
+  #char .char-turn { position: absolute; left: 0; right: 0; bottom: 5px; margin: 0; text-align: center; pointer-events: none; }
+  #char .char-opts { min-height: 0; padding: 2px 4px 2px 2px; overflow-y: auto; overscroll-behavior: contain; }
+}
 @media (max-height: 520px) {
-  #char .char-body { grid-template-columns: 200px 1fr; }
+  #char { padding: 8px; }
+  #char .char-panel { max-height: calc(100vh - 16px); max-height: calc(100dvh - 16px); }
+  #char .char-head { padding: 12px 56px 4px 18px; }
+  #char h2 { font-size: 24px; }
   #char .char-sub { display: none; }
+  #char .char-body { padding: 4px 18px 8px; }
+  #char .char-foot { padding: 8px 18px 10px; }
 }
 @media (prefers-reduced-motion: reduce) {
   #char .char-panel { animation: none; }
