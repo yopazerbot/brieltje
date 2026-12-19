@@ -279,7 +279,8 @@ const STROKE_LEG: readonly (readonly [number, number, number, number])[] = [
  * quicker than it comes down, so it is over the step before it gets there. `most` is the player's own step up
  * (player.ts STEP_UP): a stride reaches two risers up (35 cm) while the figure still stands lower than the feet. A foot
  * LOCK holds is on the ground where it is held, not where the clips have it (setting off down stairs it stood on the
- * tread above and was pushed 18 cm into it).
+ * tread above and was pushed 18 cm into it). So is one up on its held toes: walking down, the heel let go and the
+ * foot went down to the tread the clips had moved on to, the toes still held on the one above and 16 cm into it.
  */
 const FOOTING = { most: 0.5, ease: 18, ahead: 0.12, up: 2.5 };
 const MAX_TWIST = 1.4;
@@ -1431,13 +1432,19 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
           worldPos(l.ankle, l.planted);
           // Held (LOCK, as it was last frame): where it is held.
           const hw = lockW > 0.01 ? smooth(0, 1, l.w) : 0;
-          const ax = l.planted.x + (l.at.x - l.planted.x) * hw;
-          const az = l.planted.z + (l.at.z - l.planted.z) * hw;
+          let ax = l.planted.x + (l.at.x - l.planted.x) * hw;
+          let az = l.planted.z + (l.at.z - l.planted.z) * hw;
+          // Up on its held toes (LOCK, last frame): the ankle where it puts them, the toes where they are held.
+          const tw = lockW > 0.01 && l.toe && l.step < 0 ? smooth(0, 1, l.toeW) : 0;
+          if (l.toe) worldPos(l.toe, footToe);
+          if (tw > 0) {
+            ax += (l.toeAt.x - (footToe.x - l.planted.x) - ax) * tw;
+            az += (l.toeAt.z - (footToe.z - l.planted.z) - az) * tw;
+          }
           const d = p.ground(ax, az, floor) - floor;
           let want = Math.abs(d) <= FOOTING.most ? d : 0; // past it a ledge: the foot as the clip has it
           if (l.toe) {
             // The toes over a higher step: the foot up onto it. In the air, a little ahead of them too.
-            worldPos(l.toe, footToe);
             footToe.x += ax - l.planted.x;
             footToe.z += az - l.planted.z;
             const toeUp = p.ground(footToe.x, footToe.z, floor) - floor;
