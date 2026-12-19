@@ -539,7 +539,7 @@ CAPTURED = dict(
     Walk_Back=dict(src=("rifle", "walk_backward"), speed=1.2, period=1.02, arms=False, deep=0.5, lean=0.3, stance=GUN),
     Walk_Left=dict(src=("rifle", "walk_left"), speed=1.2, period=1.0, arms=False, lean=0.3, stance=GUN),
     Walk_Right=dict(src=("rifle", "walk_right"), speed=1.2, period=1.0, arms=False, lean=0.3, stance=GUN),
-    Jog=dict(src=("male", "standard_run"), speed=2.45, period=0.74, deep=0.45, lean=0.45),
+    Jog=dict(src=("jog", "jogging"), cut=(6, 32), speed=2.45, period=0.74),  # a recorded jog (1,98 m/s): one of its three strides
     Run=dict(src=("male", "standard_run"), speed=3.5, period=0.70, deep=0.75, lean=0.75),
     Run_Shoot=dict(src=("rifle", "run_forward"), speed=3.5, period=0.62, lean=0.3, stance=GUN),
     Run_Back=dict(src=("rifle", "run_backward"), speed=2.6, period=0.60, arms=False, deep=0.7, lean=0.3, stance=GUN),
@@ -576,10 +576,21 @@ class Capture:
     from standing with the arms out, `v` the speed it was walked at (m/s, a vector), `T` its period; frame 0 is the
     left foot landing."""
 
-    def __init__(self, d, clip, still=False):
+    def __init__(self, d, clip, still=False, cut=None):
         self.i = {str(b): k for k, b in enumerate(d["bones"])}
         self.rest = d["rest_P"].astype(float)
         P, R = d["P_" + clip].astype(float), d["R_" + clip].astype(float)
+        if cut:
+            # One stride out of a longer recording (frames `cut[0]` to `cut[1]`, the same moment of two strides), closed:
+            # what the last frame differs from the first is taken out evenly over the stride.
+            P, R = P[cut[0]:cut[1] + 1].copy(), R[cut[0]:cut[1] + 1].copy()
+            way = (P[-1, self.i["Hips"]] - P[0, self.i["Hips"]]) * [1, 0, 1]
+            gap, back = P[0] + way - P[-1], [R[0, j] @ R[-1, j].T for j in range(R.shape[1])]
+            for k in range(len(P)):
+                t = k / (len(P) - 1)
+                P[k] += gap * t
+                for j in range(R.shape[1]):
+                    R[k, j] = part(back[j], t) @ R[k, j]
         n, hips = len(P), P[:, self.i["Hips"]]
         # The last frame is the first again, or the stride ends one frame before it.
         closed = max(angle(R[-1, k] @ R[0, k].T) for k in (self.i["LeftUpLeg"], self.i["RightUpLeg"], self.i["Spine2"])) < 4
@@ -745,7 +756,7 @@ def recorded(rig):
         if not os.path.exists(path):
             continue
         packs.setdefault(pack, np.load(path))
-        cap, g = Capture(packs[pack], clip, c.get("still", False)), GAITS.get(n, GAITS[MIRROR.get(n, "Walk")])
+        cap, g = Capture(packs[pack], clip, c.get("still", False), c.get("cut")), GAITS.get(n, GAITS[MIRROR.get(n, "Walk")])
         T = c.get("period") or cap.T
         ks = [int(round(i * cap.N / c["keys"])) % cap.N for i in range(c["keys"])] if c.get("keys") else list(range(cap.N))
         # The pelvis as high as the leg it stands on needs, eased round the stride; in the air as recorded.
