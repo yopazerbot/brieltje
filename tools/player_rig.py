@@ -703,6 +703,39 @@ def captured(rig, cap, k, c, g, rise=0.0):
     return p, legs
 
 
+# In the air: one moment going up and one coming down. Each is a clip of the upper body only (PART), so the legs stay
+# the game's own (drawn up under the hips, a running jump's knee leading), and the game weighs it heavily over the stride
+# and the standing clips (swat.ts ALOFT). The back is a recorded jump's, `lean` of it. The arms are written (`arms`:
+# swung ahead, held out, the elbow bent, in degrees): the recording is a high tuck jump that throws the arms up level
+# with the shoulders, which on the game's half-metre hop read as a figure with its arms stuck out.
+AIR = dict(
+    Air_Up=dict(src=("male", "jump"), frame=26, lean=0.7, arms=(24, 14, 62)),  # the arms lifted with the jump
+    Air_Down=dict(src=("male", "jump"), frame=35, lean=0.7, arms=(6, 26, 38)),  # out a little, for the landing
+)
+LEGS = ("Root", "Body", "Hips", "UpperLeg", "LowerLeg", "Ankle", "Foot", "Toe")
+PART = {}  # a clip that moves only part of the figure: the bones it has
+
+
+def airborne(rig):
+    """The moments in the air, or none where the pack is not on this machine."""
+    out = {}
+    for n, c in AIR.items():
+        pack, clip = c["src"]
+        path = os.path.join(MOCAP, pack + ".npz")
+        if not os.path.exists(path):
+            continue
+        cap, k = Capture(np.load(path), clip, True), c["frame"]
+        p = standing(rig, 0.0, 7.0, False)
+        for b in ("Abdomen", "Torso", "Chest", "Neck", "Head"):
+            p.set(b, upright(cap.turn(k, SPINE[b]), c["lean"]))
+        for s in "LR":
+            p.set("Shoulder" + s, p.D["Chest"])
+            p.arm(s, *c["arms"], p.D["Chest"], turn_in=14, hand=6)
+        out[n] = (1.0, [p, p])
+        PART[n] = [b for b in rig.names if not b.startswith(LEGS)]
+    return out
+
+
 def recorded(rig):
     """The gaits made from the recordings, or none where a pack is not on this machine."""
     out, packs = {}, {}
@@ -747,6 +780,7 @@ def movements(rig, old):
         k = int(T * 8)
         clips[n] = (T, [standing(rig, T * i / k, T, armed) for i in range(k + 1)])
     clips.update(recorded(rig))
+    clips.update(airborne(rig))
     # The hands at rest in every gait and standing (a gun in them is the game's own grip): not held flat and spread.
     seen = set()
     for T, ps in clips.values():
@@ -884,7 +918,7 @@ def animations(w, at, clips):
             a["channels"].append({"sampler": len(a["samplers"]) - 1, "target": {"node": at[b], "path": path}})
 
         for b in L[0]:
-            if b == "Root" or b.startswith("Ankle"):
+            if b == "Root" or b.startswith("Ankle") or (name in PART and b not in PART[name]):
                 continue
             q = np.array([x[b][0] for x in L])
             for i in range(1, len(q)):

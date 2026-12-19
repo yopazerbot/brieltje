@@ -345,6 +345,8 @@ const AIR = { up: 20, down: 26 };
  * the game films it, hopping about: the feet came up 0,30 m, a squat in the air on each hop, and a running jump spread
  * them 1,16 m). The feet come in under the hips: `under` of the way from standing, `leap` of it running.
  */
+/** ALOFT: the upper body in the air. `over`: its weight over the other clips' in a jump from standing; `leap`: in a running jump, where the run's own arms mostly stay (one ahead, one back); `turn`: the climb or fall (m/s) at which it is all the moment going up or the one coming down. */
+const ALOFT = { over: 12, leap: 0.6, turn: 1.5 };
 const TUCK = { up: 0.05, lead: 0.03, ahead: 0.06, behind: 0.03, under: 0.85, leap: 0.25 };
 /**
  * Aiming, reloading and crouching come in and go the same way, critically damped at `ease` 1/s (eased straight at the
@@ -986,6 +988,10 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
   const crouchClips = ['Crouch_Idle', 'Crouch_Walk', 'Crouch_Back', 'Crouch_Left', 'Crouch_Right'].every((n) => t.clips.has(n));
   const idleCrouch = crouchClips ? action('Crouch_Idle') : null;
   const ownCrouch = crouchClips ? 0 : 1;
+  // ALOFT: the back and the arms in the air, going up and coming down (clips of the upper body only; a model without
+  // them keeps the arms as the stride or the standing clip has them).
+  const airUp = t.clips.has('Air_Up') && t.clips.has('Air_Down') ? action('Air_Up') : null;
+  const airDown = airUp ? action('Air_Down') : null;
   const death = action('Death');
   /** An action's share of the pose; one with none is switched off, so the mixer skips it. */
   const weigh = (a: THREE.AnimationAction, w: number) => {
@@ -1474,6 +1480,16 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       weigh(idleFree, still * (1 - armedW + relaxed) * (1 - duck));
       if (idleCrouch) weigh(idleCrouch, still * duck); // down on one knee
       weigh(death, deathW);
+      if (airUp && airDown) {
+        // Without a gun (a gun's arms are the grip's). Weighed ALOFT.over times the other clips: they keep their weights for
+        // the legs, which these clips leave alone.
+        const aloft = airW * (1 - armedW) * (1 - flyW) * (1 - swimW) * (1 - ladW) * (1 - sitW) * (1 - deathW) * (riding ? 0 : 1);
+        const rising = smooth(-ALOFT.turn, ALOFT.turn, p.vy);
+        const leap = smooth(0.8, 2.2, p.speed);
+        const share = (ALOFT.over + (ALOFT.leap - ALOFT.over) * leap) * aloft;
+        weigh(airUp, share * rising);
+        weigh(airDown, share * (1 - rising));
+      }
       recoil = Math.max(0, recoil - dt * 8);
       for (const s of clipPose) {
         s.b.quaternion.copy(s.q);
