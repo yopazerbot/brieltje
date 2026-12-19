@@ -317,6 +317,12 @@ const GO = { rise: 8, fall: 4 };
  */
 const LEAP = { hold: 0.06, ease: 8, vy: 1 };
 /**
+ * Into the air and out of it (the jump's tuck and reach), critically damped at `up` and `down` 1/s (Yoshi, 19 Dec 2026;
+ * measured, eased straight at the target the pose moved most in the first frame: a fifth of the way at take-off, the
+ * leading thigh turning 27 rad/s). It builds up over a few frames and is about as quick overall.
+ */
+const AIR = { up: 20, down: 26 };
+/**
  * Reloading (Yoshi, 19 Dec 2026: high end; third-person shooters show it): the gun comes up in front of the chest
  * (`pitch` rad, the pistol `in` m nearer), canted `roll` rad (the magazine towards the left hand), the eyes on it. The
  * left hand goes from the fore-end to the magazine well (`well`: m ahead of the grip, m under it), down to a pouch on
@@ -935,6 +941,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
   let quarter = 0; // WARP: the stride the legs play, in quarter turns to the right of where they look (0 ahead, 2 back)
   let crouchW = 0;
   let airW = 0;
+  let airV = 0; // AIR: how fast airW changes (1/s)
   let fallW = 0; // FALL: how much they fall from a height
   let fallT = 0; // FALL: its pedalling and waving (rad)
   const fallS = new THREE.Vector3(); // FALL: a shoulder
@@ -1142,7 +1149,11 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       const inAir = alive && !flying && !riding && !swimming && !lad && !sit && (p.air > 0.2 || (p.air > 0.06 && Math.abs(p.vy) > 1.5));
       const wasInAir = airW > 0.5;
       crouchW += ((p.crouch && alive && !riding && !sit ? 1 : 0) - crouchW) * k(10); // on the slide they sit (SIT), not crouch
-      airW += ((inAir ? 1 : 0) - airW) * k(inAir ? 14 : 20);
+      for (let left = dt, K = inAir ? AIR.up : AIR.down; left > 1e-6; left -= 1 / 120) {
+        const h = Math.min(left, 1 / 120);
+        airV += (K * K * ((inAir ? 1 : 0) - airW) - 2 * K * airV) * h;
+        airW = Math.min(1, Math.max(0, airW + airV * h));
+      }
       const falling = inAir ? smooth(-FALL.from, -FALL.full, -p.vy) : 0;
       fallW += (falling - fallW) * k(falling > fallW ? 8 : 20);
       fallT = fallW > 0.01 ? fallT + dt * FALL.rate : 0;
