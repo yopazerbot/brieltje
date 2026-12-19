@@ -339,6 +339,13 @@ const LEAP = { hold: 0.06, ease: 8, vy: 1 };
  */
 const AIR = { up: 20, down: 26 };
 /**
+ * The legs in a jump (0,5 m high): the feet come up `up` m under the hips, in a running jump the leading one `lead` m
+ * more and `ahead` m forward, the other `behind` m back (Yoshi, 19 Dec 2026: "look at these legs"; filmed from above as
+ * the game films it, hopping about: the feet came up 0,30 m, a squat in the air on each hop, and a running jump spread
+ * them 1,16 m). The feet come in under the hips: `under` of the way from standing, `leap` of it running.
+ */
+const TUCK = { up: 0.05, lead: 0.03, ahead: 0.06, behind: 0.03, under: 0.85, leap: 0.25 };
+/**
  * Aiming, reloading and crouching come in and go the same way, critically damped at `ease` 1/s (eased straight at the
  * target, the arms or legs moved most in the first frame: measured 10 to 14 rad/s for one frame at the start of an aim,
  * a reload and a crouch, against 1 to 3 around it). About as quick overall as before.
@@ -1646,12 +1653,12 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
             // Jumping, both knees come up (a hop, not a glide): the leading one higher and ahead, the other under the body.
             const lead = l.sign < 0;
             const ahead = l.sign * leapSign > 0; // LEAP: the foot that lands first
-            if (airW > 0.01 && hop < 1) {
-              const w = airW * (1 - hop) * 0.85;
+            if (airW > 0.01) {
+              const w = airW * (TUCK.under + (TUCK.leap - TUCK.under) * hop);
               l.target.x += (under.x + right.x * l.sign * 0.13 - l.target.x) * w;
               l.target.z += (under.z + right.z * l.sign * 0.13 - l.target.z) * w;
             }
-            l.target.addScaledVector(UP, tuck * (0.34 + hop * (ahead ? 0.06 : -0.06)) + flyW * 0.09).addScaledVector(fwd, airW * (hop * (ahead ? 0.16 : -0.08) + (1 - hop) * 0.05) - trail);
+            l.target.addScaledVector(UP, tuck * (TUCK.up + hop * (ahead ? TUCK.lead : -TUCK.lead)) + flyW * 0.09).addScaledVector(fwd, airW * (hop * (ahead ? TUCK.ahead : -TUCK.behind) + (1 - hop) * 0.05) - trail);
             if (!lead) l.target.addScaledVector(UP, 0.06 * kneel).addScaledVector(fwd, -0.05 * kneel);
             if (fallW > 0.01) {
               // FALL: a little apart, one knee up, pedalling slowly.
