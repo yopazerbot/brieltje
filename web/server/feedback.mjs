@@ -27,6 +27,16 @@
 // the lists below; the admin page draws them with textContent), path tricks (no file name from the page: a
 // picture is kept under the report's own number), and reading another's picture (admin only, as image/jpeg with
 // nosniff and a sandboxing CSP). The IP address and the picture go after 90 days. Logs never get the text.
+//
+// Automatic reports (Yoshi, 19 Dec 2026, after a player's game froze on a car crash and left no trace: "do the error
+// reporting"): the page itself tells of an error nobody caught, a frame that took seconds, a page that stopped
+// answering and a lost graphics context (src/ui/faultReport.ts). Public: POST /api/feedback/fault. Kept as a report
+// among the others (how: 'auto'), with what happened as its note and the same listed state, and without a name, an
+// address or a picture: nothing of it says who played. Guarded against: cross-site posts (same-origin JSON, 8 KB),
+// floods (6 an hour per sender, 150 a day in all, counted apart so they can never use up the players' own reports;
+// the sender's key is only held in memory for the count), stored XSS (the kind from a list, the message and the
+// stack's lines as plain one-line text of a set length; the admin page draws them with textContent), and automated
+// browsers by their name (answered, not kept). Logs get the kind only.
 
 const COMMENT = 600; // characters (the text box's maxlength too)
 const IP_DAYS = 90;
@@ -82,6 +92,13 @@ const READING_SENDER = 2; // reports read at once from one sender
 const READING_ALL = 8; // and from everyone together
 const NOTE_DAYS = 365; // a report's note and state, once its picture (90 days) and address (90 days) are gone
 const PIC_DAYS = 90;
+const FAULT_BODY = 8192; // bytes of JSON: the state, a message and a few lines of stack
+const FAULTS_HOUR = 6;
+const FAULTS_DAY = 150;
+/** What an automatic report can tell of (src/ui/faultReport.ts). */
+export const FAULT_KINDS = ['error', 'promise', 'freeze', 'hang', 'context'];
+const FAULT_SAYS = { error: 'error', promise: 'rejected promise', freeze: 'the game stood still', hang: 'the page stopped answering', context: 'the graphics context was lost' };
+const BOT = /bot|crawl|spider|slurp|preview|monitor|curl|wget|python|headless|lighthouse/i; // as server/stats.mjs
 export const DOWNLOAD_MAX = 50; // reports with pictures in one download, so one file stays some tens of MB
 const STATUSES = ['new', 'done'];
 const HOW = ['typed', 'spoken', 'both'];
@@ -192,6 +209,8 @@ export class Feedback {
     this.reportDaily = new Window(24 * 3600_000);
     this.reportTries = new Window(3600_000); // every report started, refused or not
     this.reading = new Map(); // sender: reports being read now
+    this.faultSender = new Window(3600_000); // the automatic ones count apart
+    this.faultDaily = new Window(24 * 3600_000);
     this.picQueue = Promise.resolve(); // one picture stored at a time, so the cap holds
     this.onChange = () => {}; // the admin page's live view (server/stats.mjs)
     const prune = () => Promise.all([this.store.pruneFeedbackIps(IP_DAYS), this.store.pruneReports(IP_DAYS, PIC_DAYS, NOTE_DAYS)])
@@ -206,6 +225,7 @@ export class Feedback {
     const m = req.method;
     if (p === '/api/feedback' && m === 'POST') return (await this.submit(req, res), true);
     if (p === '/api/feedback/report' && m === 'POST') return (await this.report(req, res), true);
+    if (p === '/api/feedback/fault' && m === 'POST') return (await this.fault(req, res), true);
     if (!p.startsWith('/api/admin/feedback')) return false;
     if (!admin) return (await this.json(res, 403, { error: 'Admin only' }), true);
     if (p.startsWith('/api/admin/feedback/reports')) return (await this.reports(req, res, p, m), true);
@@ -299,6 +319,34 @@ export class Feedback {
     console.log(JSON.stringify({ event: 'report', id, how: entry.how, chars: note.length, picture: pic ? pic.length : 0, kept }));
     this.onChange();
     this.json(res, 200, { ok: true, picture: kept });
+  }
+
+  /** An automatic report of a fault (src/ui/faultReport.ts): what happened and the game's state, nothing of who. */
+  async fault(req, res) {
+    const key = this.clientKey(req);
+    if (this.faultDaily.full('all', FAULTS_DAY) || this.faultSender.full(key, FAULTS_HOUR)) return this.json(res, 429, { error: 'Enough for now' });
+    let b = await this.readJson(req, FAULT_BODY);
+    if (!b || typeof b !== 'object' || Array.isArray(b)) b = {};
+    const kind = FAULT_KINDS.includes(b.kind) ? b.kind : null;
+    if (!kind) return this.json(res, 400, { error: 'Bad kind' });
+    if (BOT.test(String(req.headers['user-agent'] ?? ''))) return this.json(res, 200, { ok: true }); // a test or a crawler: not kept
+    if (!this.faultSender.hit(key, FAULTS_HOUR)) return this.json(res, 429, { error: 'Enough for now' });
+    this.faultDaily.hit('all', FAULTS_DAY);
+    const msg = line(b.msg, 300);
+    const ms = int(0, 3600_000)(b.ms);
+    const stack = listOf(text(200), 6)(b.stack) ?? [];
+    const entry = {
+      time: this.time(),
+      status: 'new',
+      text: [`Automatic: ${FAULT_SAYS[kind]}${ms !== undefined ? ` for ${(ms / 1000).toFixed(1)} s` : ''}${msg ? `: ${msg}` : ''}`, ...stack].join('\n').slice(0, REPORT_TEXT),
+      how: 'auto',
+      kind,
+      state: reportState(b.state),
+    };
+    const id = await this.store.addReport(entry);
+    console.log(JSON.stringify({ event: 'fault_report', id, kind }));
+    this.onChange();
+    this.json(res, 200, { ok: true });
   }
 
   /** The admin's paths for the reports (the caller checked the admin's session). */

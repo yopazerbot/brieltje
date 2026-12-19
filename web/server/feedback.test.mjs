@@ -134,10 +134,10 @@ function reportSetup({ session = null } = {}) {
     session: () => session,
     time: () => 'now',
   });
-  const call = async (method, path, body, { ip = '192.0.2.1', origin = `http://${HOST}`, admin = false, type = 'application/json', raw = null } = {}) => {
+  const call = async (method, path, body, { ip = '192.0.2.1', origin = `http://${HOST}`, admin = false, type = 'application/json', raw = null, agent = '' } = {}) => {
     const data = raw ?? (body === undefined ? null : Buffer.from(JSON.stringify(body)));
     const req = Object.assign(data instanceof Readable ? data : Readable.from(data ? [data] : []), {
-      method, ip, headers: { host: HOST, ...(origin ? { origin } : {}), 'content-type': type },
+      method, ip, headers: { host: HOST, ...(origin ? { origin } : {}), 'content-type': type, ...(agent ? { 'user-agent': agent } : {}) },
     });
     const res = {};
     try {
@@ -330,4 +330,53 @@ test('past PIC_KEEP pictures a report is kept without its picture', async () => 
   assert.equal(r.data.picture, false);
   assert.equal(reports.length, 1);
   assert.equal(pics.size, PIC_KEEP);
+});
+
+test('an automatic report keeps what happened and the listed state, and nothing of who', async () => {
+  const { reports, call } = reportSetup({ session: { username: 'jo' } });
+  const r = await call('POST', '/api/feedback/fault', {
+    kind: 'error', msg: `x is\nundefined<script>${'m'.repeat(400)}`, ms: 'no', name: 'Jo', text: 'typed', picture: 'abc',
+    stack: ['at step (/assets/main-abc.js:10:5)', 7, 'b\u0000c', ...Array.from({ length: 12 }, (_, i) => `at f${i} (/a.js:${i}:1)`), 's'.repeat(400)],
+    state: { on: 'car', together: true, x: 12.345, secret: 'dropped', errors: ['a'] },
+  });
+  assert.equal(r.status, 200);
+  assert.equal(reports.length, 1);
+  const e = reports[0];
+  assert.deepEqual(Object.keys(e).sort(), ['how', 'id', 'kind', 'state', 'status', 'text', 'time']); // no name, no address, no picture
+  assert.equal(e.how, 'auto');
+  assert.equal(e.kind, 'error');
+  const lines = e.text.split('\n');
+  assert.equal(lines.length, 7); // the message and six lines of stack at most
+  assert.ok(lines[0].startsWith('Automatic: error: x is undefined<script>mmm'));
+  assert.equal(lines[0].length, 'Automatic: error: '.length + 300);
+  assert.deepEqual(lines.slice(1, 3), ['at step (/assets/main-abc.js:10:5)', 'b c']);
+  assert.deepEqual(e.state, { x: 12.35, on: 'car', together: true, errors: ['a'] });
+  const f = await call('POST', '/api/feedback/fault', { kind: 'freeze', ms: 4321, state: {} });
+  assert.equal(f.status, 200);
+  assert.equal(reports[1].text, 'Automatic: the game stood still for 4.3 s');
+});
+
+test('automatic reports: a kind from the list only, same-origin JSON of 8 KB, not from automated browsers', async () => {
+  const { reports, call } = reportSetup();
+  assert.equal((await call('POST', '/api/feedback/fault', { kind: 'other' })).status, 400);
+  assert.equal((await call('POST', '/api/feedback/fault', null)).status, 400);
+  assert.equal((await call('POST', '/api/feedback/fault', { kind: 'hang' }, { origin: 'https://evil.example' })).status, 403);
+  assert.equal((await call('POST', '/api/feedback/fault', { kind: 'hang' }, { type: 'text/plain' })).status, 415);
+  assert.equal((await call('POST', '/api/feedback/fault', { kind: 'hang', msg: 'x'.repeat(9000) })).status, 413);
+  assert.equal(reports.length, 0);
+  assert.equal((await call('POST', '/api/feedback/fault', { kind: 'hang' }, { agent: 'Mozilla/5.0 HeadlessChrome/140' })).status, 200);
+  assert.equal(reports.length, 0); // answered, not kept
+  assert.equal((await call('POST', '/api/feedback/fault', { kind: 'hang' }, { agent: 'Mozilla/5.0 Chrome/140' })).status, 200);
+  assert.equal(reports.length, 1);
+});
+
+test("automatic reports: 6 an hour per sender, 150 a day in all, apart from the players' own reports", async () => {
+  const { reports, call } = reportSetup();
+  for (let i = 0; i < 6; i++) assert.equal((await call('POST', '/api/feedback/fault', { kind: 'context' })).status, 200);
+  assert.equal((await call('POST', '/api/feedback/fault', { kind: 'context' })).status, 429);
+  assert.equal((await call('POST', '/api/feedback/report', { text: 'still mine to send' })).status, 200); // their own report still goes
+  for (let n = 0; n < 24; n++) for (let i = 0; i < 6; i++) await call('POST', '/api/feedback/fault', { kind: 'context' }, { ip: `198.51.100.${n + 1}` });
+  assert.equal(reports.filter((r) => r.how === 'auto').length, 150);
+  assert.equal((await call('POST', '/api/feedback/fault', { kind: 'context' }, { ip: '203.0.113.9' })).status, 429);
+  assert.equal((await call('POST', '/api/feedback/report', { text: 'and another sender too' }, { ip: '203.0.113.9' })).status, 200);
 });

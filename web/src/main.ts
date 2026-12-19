@@ -69,6 +69,7 @@ import type { ThingsBoard } from './ui/thingsBoard';
 import type { CharacterPanel } from './ui/character';
 import { FIRST, lookCode, parseLook, type Look } from '../shared/look.mjs';
 import type { ReportPanel } from './ui/report';
+import { watchFaults } from './ui/faultReport';
 import { errorLog, FrameLog, grabFrame, watchErrors } from './ui/reportLog';
 import { ThingsDue } from './ui/thingsDue';
 import spawns from '../shared/spawns.json';
@@ -4223,6 +4224,8 @@ function reportState(): Record<string, unknown> {
     frameAvg: frames?.avg, frameMax: frames?.max, errors: [...errorLog],
   };
 }
+// The game tells of its own faults, with the same state (ui/faultReport.ts): an error, a freeze, a lost context.
+watchFaults({ state: reportState, active: () => countedStart && !seat, canvas });
 async function openReport(): Promise<void> {
   if (seat || reporting() || chat.typing || feedback.open || homeCard.open || things?.open) return;
   const frame = grabFrame(canvas, () => composer.render(0));

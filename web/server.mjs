@@ -327,7 +327,7 @@ async function api(req, res, url) {
   if ((path.startsWith('/api/interest') || path === '/api/address' || path.startsWith('/api/admin/interest'))
     && await interest.handle(req, res, url, auth.panelAdmin(req))) return;
   // Players' stars and comments and their reports from the game (server/feedback.mjs), and the admin's lists of them.
-  if ((path === '/api/feedback' || path === '/api/feedback/report' || path.startsWith('/api/admin/feedback'))
+  if ((path === '/api/feedback' || path === '/api/feedback/report' || path === '/api/feedback/fault' || path.startsWith('/api/admin/feedback'))
     && await feedback.handle(req, res, url, auth.panelAdmin(req))) return;
   // The private homes: the code at a door, and the admin's list of them (server/homes.mjs).
   if ((path === '/api/home/unlock' || /^\/api\/home\/[a-z][a-z0-9_]{1,20}\/inside$/.test(path) || path.startsWith('/api/admin/homes'))

@@ -2316,7 +2316,7 @@
     $('rp-count').textContent = `${count(open, 'open report')} · ${fmt(reports.length)} in all`;
     const shown = rpShown();
     $('rp-empty').hidden = shown.length > 0;
-    $('rp-empty').textContent = reports.length ? 'No reports match this search or filter.' : 'No reports yet. Players send them with F1 or from the menu.';
+    $('rp-empty').textContent = reports.length ? 'No reports match this search or filter.' : 'No reports yet. Players send them with F1 or from the menu; the game sends one by itself when it fails.';
     $('rp-all').checked = shown.length > 0 && shown.every((x) => rpPicked.has(x.id));
     $('rp-download').textContent = rpPicked.size ? `Download ${count(rpPicked.size, 'ticked report')}` : 'Download open';
     $('rp-rows').dataset.total = String(shown.length);
@@ -2351,11 +2351,11 @@
         picTd.append(b);
       } else picTd.append(el('span', 'muted', '–'));
       const note = el('td', 'comment', x.text || '');
-      note.append(el('span', 'tag', { typed: 'typed', spoken: 'spoken', both: 'spoken and typed' }[x.how] ?? ''));
+      note.append(el('span', 'tag', { typed: 'typed', spoken: 'spoken', both: 'spoken and typed', auto: 'automatic' }[x.how] ?? ''));
       const game = el('td', 'rp-state');
       for (const line of rpSummary(x.state)) game.append(el('span', 'tag', line));
       const name = el('td', '', x.name || 'No name');
-      name.append(el('span', 'tag', x.typed ? 'alone, as typed' : 'session'), el('span', 'tag', x.ip || ''));
+      name.append(el('span', 'tag', x.how === 'auto' ? 'sent by the game, no name or address kept' : x.typed ? 'alone, as typed' : 'session'), el('span', 'tag', x.ip || ''));
       const done = (x.status || 'new') === 'done';
       const status = sortTd(done ? 'Done' : 'New', done ? 1 : 0, done ? 'muted' : 'primary');
       const toggle = el('button', 'btn ghost sm', done ? 'Open again' : 'Mark done');
