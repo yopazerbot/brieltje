@@ -220,7 +220,7 @@ const ALLOWED = [
 ];
 test('no word of a home\'s inside or of the source of the main house is left in tracked prose or code', { skip: NO_GIT }, () => {
   const hits = [];
-  const skip = /\.(png|jpe?g|webp|ktx2|glb|gltf|hdr|woff2?|wasm|br|ico|enc|lock|bin|mp3|ogg|wav|mp4|svg)$/;
+  const skip = /\.(png|jpe?g|webp|ktx2|glb|gltf|hdr|woff2?|wasm|br|ico|enc|lock|bin|npz|mp3|ogg|wav|mp4|svg)$/; // npz: packed arrays of numbers (tools/assets/people), no text
   for (const f of files) {
     if (skip.test(f) || f.endsWith('package-lock.json')) continue;
     const s = text(f);
