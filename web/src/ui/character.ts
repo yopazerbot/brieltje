@@ -288,8 +288,11 @@ export class CharacterPanel {
       if (this.still) return void (this.frame = requestAnimationFrame(tick)); // nothing drawn beside the game's timed frames
       const w = this.canvas.clientWidth;
       const h = this.canvas.clientHeight;
-      if (w && h && (this.canvas.width !== Math.round(w * devicePixelRatio) || this.canvas.height !== Math.round(h * devicePixelRatio))) {
-        this.renderer.setPixelRatio(Math.min(2, devicePixelRatio));
+      // The size the renderer gives the picture (at most 2 pixels a point, rounded down): compared with the screen's own
+      // ratio, a phone at 3 never matched and the picture was made again every frame.
+      const ratio = Math.min(2, devicePixelRatio);
+      if (w && h && (this.canvas.width !== Math.floor(w * ratio) || this.canvas.height !== Math.floor(h * ratio))) {
+        this.renderer.setPixelRatio(ratio);
         this.renderer.setSize(w, h, false);
         this.camera.aspect = w / h;
         this.camera.updateProjectionMatrix();
