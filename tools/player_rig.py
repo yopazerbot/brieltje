@@ -547,6 +547,15 @@ CAPTURED = dict(
     Run_Right=dict(src=("rifle", "run_right"), speed=3.0, period=0.6, arms=False, lean=0.3, stance=GUN),
     # Standing: `still`, nothing covered; `keys`: so many moments of it, evenly spread (it moves slowly).
     Idle_Neutral=dict(src=("male", "idle"), still=True, keys=100),
+    # Crouching (the game's own was the hips let down over the walk: a deep squat, the arms hanging): down on one knee
+    # standing still, and the low walk in four directions at the crouching speed. `low`: the pelvis as recorded, that much
+    # lower (the head comes where the game's own crouch had it, 37 cm under standing). `hands`: the arms without a gun, held
+    # ahead over the knees (swing, out, bend in degrees) instead of the pack's rifle.
+    Crouch_Idle=dict(src=("rifle", "idle_crouching"), still=True, keys=32, arms=False, hands=(26, 8, 78), lean=0.6, stance=GUN),
+    Crouch_Walk=dict(src=("rifle", "walk_crouching_forward"), speed=0.63, period=1.3, arms=False, hands=(-12, 10, 68), low=0.06, lean=0.7, stance=GUN),
+    Crouch_Back=dict(src=("rifle", "walk_crouching_backward"), speed=0.63, period=1.3, arms=False, hands=(-12, 10, 68), low=0.06, lean=0.7, stance=GUN),
+    Crouch_Left=dict(src=("rifle", "walk_crouching_left"), speed=0.63, period=1.3, arms=False, hands=(-12, 10, 68), low=0.06, lean=0.7, stance=GUN),
+    Crouch_Right=dict(src=("rifle", "walk_crouching_right"), speed=0.63, period=1.3, arms=False, hands=(-12, 10, 68), low=0.06, lean=0.7, stance=GUN),
 )
 # Sideways and backwards a figure without a gun turns and walks forward (swat.ts), so those gaits show with a gun up:
 # from the pack recorded with a rifle held, the same stance in every direction (the other pack's strafes turn the pelvis

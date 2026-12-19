@@ -157,6 +157,7 @@ export const CLIPS = { armedIdle: 'Idle_Gun_Pointing', armedRun: 'Run_Shoot' };
 const GAIT = {
   Walk: 1.4, Walk_Slow: 0.7, Walk_Back: 1.2, Walk_Left: 1.2, Walk_Right: 1.2, Jog: 2.45,
   Run: 3.5, Run_Shoot: 3.5, Run_Back: 2.6, Run_Left: 3, Run_Right: 3,
+  Crouch_Walk: 0.63, Crouch_Back: 0.63, Crouch_Left: 0.63, Crouch_Right: 0.63, // crouching: a recorded low walk (0.45 of the walk's speed)
 } as const;
 /** A long gun's butt ahead of the shoulder's joint (m: on the vest, not in it), and how far the left hand may slide back along the gun. */
 const BUTT = 0.085;
@@ -981,6 +982,10 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
   }
   const idleArmed = action(CLIPS.armedIdle);
   const idleFree = action('Idle_Neutral');
+  // Crouching from recorded clips (down on one knee, a low walk); a model without them keeps the hips let down over the walk.
+  const crouchClips = ['Crouch_Idle', 'Crouch_Walk', 'Crouch_Back', 'Crouch_Left', 'Crouch_Right'].every((n) => t.clips.has(n));
+  const idleCrouch = crouchClips ? action('Crouch_Idle') : null;
+  const ownCrouch = crouchClips ? 0 : 1;
   const death = action('Death');
   /** An action's share of the pose; one with none is switched off, so the mixer skips it. */
   const weigh = (a: THREE.AnimationAction, w: number) => {
@@ -1404,10 +1409,20 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
         Run_Back: bw * run,
         Run_Left: lw * run,
         Run_Right: rw * run,
+        Crouch_Walk: 0, Crouch_Back: 0, Crouch_Left: 0, Crouch_Right: 0,
       };
+      // Crouching: the recorded low walk takes over from every other stride (a model without it keeps the hips let down).
+      const duck = crouchClips ? crouchW : 0;
+      if (duck > 0) {
+        for (const n of LOCO) wantLoco[n] *= 1 - duck;
+        wantLoco.Crouch_Walk = fw * duck;
+        wantLoco.Crouch_Back = bw * duck;
+        wantLoco.Crouch_Left = lw * duck;
+        wantLoco.Crouch_Right = rw * duck;
+      }
       if (moving < stepW) {
         // On the spot: the walk only, its feet stepping round.
-        for (const n of LOCO) wantLoco[n] = n === 'Walk_Slow' ? 1 : 0;
+        for (const n of LOCO) wantLoco[n] = n === 'Walk_Slow' ? 1 - duck : n === 'Crouch_Walk' ? duck : 0;
       }
       let stride = 0;
       let total = 0;
@@ -1455,8 +1470,9 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       }
       const still = (1 - go) * (1 - deathW);
       const relaxed = armedW * Math.max((held ?? p.weapon) === 'pistol' ? lowW : 0, swapT < 1 ? Math.sin(Math.PI * swapT) ** 2 : 0); // ONE_HAND, SWAP: the free arm hangs
-      weigh(idleArmed, still * (armedW - relaxed));
-      weigh(idleFree, still * (1 - armedW + relaxed));
+      weigh(idleArmed, still * (armedW - relaxed) * (1 - duck));
+      weigh(idleFree, still * (1 - armedW + relaxed) * (1 - duck));
+      if (idleCrouch) weigh(idleCrouch, still * duck); // down on one knee
       weigh(death, deathW);
       recoil = Math.max(0, recoil - dt * 8);
       for (const s of clipPose) {
@@ -1561,7 +1577,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
           if (l.toe) worldPos(l.toe, l.clipToe);
         }
         const sitDrop = sitW > 0.005 ? sitW * Math.max(0, worldPos(hips, v).y - root.matrixWorld.elements[13] - SIT.hips) : 0; // SIT: down onto the slide
-        const drop = (CROUCH_DROP * crouchW + dip + sitDrop + (footing ? Math.max(0, -Math.min(legs[0].off, legs[1].off)) : 0)) * live;
+        const drop = (CROUCH_DROP * crouchW * ownCrouch + dip + sitDrop + (footing ? Math.max(0, -Math.min(legs[0].off, legs[1].off)) : 0)) * live;
         const ride = riding ? 1 : 0;
         const bob = flyW * Math.sin(clock * 1.7) * 0.04;
         // IDLE: the weight from one leg to the other, the hips a little lower over the one that takes it.
@@ -1575,7 +1591,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
         }
         // Leaning: forward crouching, into the flight when flying.
         const cycling = riding && p.bike ? p.bike : null;
-        let lean = CROUCH_LEAN * crouchW * live - SIT.back * sitW - FALL.back * fallW + flyW * 0.35 * Math.max(0, Math.min(1, p.forward / 3)) + (cycling ? 0.3 : 0) + dip * 1.5; // on a bike, over the bars; landing, over the knees
+        let lean = CROUCH_LEAN * crouchW * ownCrouch * live - SIT.back * sitW - FALL.back * fallW + flyW * 0.35 * Math.max(0, Math.min(1, p.forward / 3)) + (cycling ? 0.3 : 0) + dip * 1.5; // on a bike, over the bars; landing, over the knees
         const seatLean = saddle ? seatOnHorse(saddle, rideW) : 0; // on a horse, as its gait asks
         lean += seatLean;
         rotateWorld(spine[0], seatRight, -lean);
@@ -1591,7 +1607,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
         // took the stance's feet, one ahead of the other, and the running jump's lead: Yoshi, 18 Dec 2026).
         const hop = smooth(0.8, 2.2, p.speed);
         if (airW > 0.01) worldPos(hips, under);
-        const kneel = crouchW * (1 - go) * live; // crouching still: the back foot up on its ball
+        const kneel = crouchW * (1 - go) * live * ownCrouch; // crouching still: the back foot up on its ball
         const trail = flyW * 0.2;
         // LOCK: each foot down in the clips holds its place; standing, the one furthest off steps first, one at a time.
         const floorY = root.matrixWorld.elements[13];
@@ -1641,9 +1657,10 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
             l.toeW = l.toeHeld ? 1 : Math.max(0, l.toeW - dt / l.toeFade);
           }
           // One foot steps at a time: standing, the one furthest off; moving, one left far behind.
+          // (Crouching, sooner: getting up off one knee, the back foot stayed down until it trailed 90 cm behind.)
           if (legs.every((l) => l.step < 0)) {
             const far = off(legs[0]) >= off(legs[1]) ? legs[0] : legs[1];
-            if (far.held && (still ? legs.every((l) => l.held) && off(far) > 1 : off(far) > LOCK.stretch)) {
+            if (far.held && (still ? legs.every((l) => l.held) && off(far) > 1 : off(far) > LOCK.stretch - 1.3 * duck)) {
               far.step = 0;
               far.stand = still;
               // The toes let go with it (held, they would pull the foot back where it stood once the step is done).
