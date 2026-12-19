@@ -286,9 +286,12 @@ const STROKE_LEG: readonly (readonly [number, number, number, number])[] = [
  * foot went down to the tread the clips had moved on to, the toes still held on the one above and 16 cm into it.
  * Past `most` the toes still take the foot up one step (`rise` m over the step the foot is on): walking up, a foot
  * coming down on the second step had its toes over the third, 55 cm over the figure's floor, and they went up to 8 cm
- * into its riser. A wall rises more than a step over the foot, so it stays a ledge.
+ * into its riser. A wall rises more than a step over the foot, so it stays a ledge. The ground a foot is on already it
+ * keeps `keep` m further up: running down a stair the body is three steps lower (51 cm and more) before the back foot
+ * leaves its own, and counted a ledge the foot went 12 to 24 cm into the tread it stood on (another player's more than
+ * your own: their figure goes down each stair in 50 ms, yours eases down it).
  */
-const FOOTING = { most: 0.5, ease: 18, ahead: 0.12, up: 2.5, rise: 0.25 };
+const FOOTING = { most: 0.5, ease: 18, ahead: 0.12, up: 2.5, rise: 0.25, keep: 0.3 };
 const MAX_TWIST = 1.4;
 /** How far short of straight a leg starts to stretch more slowly (m: `reach`'s `soft`) */
 const LEG_SOFT = 0.025;
@@ -871,6 +874,8 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
     planted: new THREE.Vector3(), target: new THREE.Vector3(),
     /** How far the ground under this foot is above (+) or below the figure's floor (m, eased: FOOTING) */
     off: 0,
+    /** FOOTING: how high the ground is that this foot is on (m in the world; NaN on none: in the air, or past a ledge) */
+    stood: NaN,
     /** LOCK: held in place (where, and the way the legs faced then), or stepping from `from` (`step` 0..1, -1 not stepping) */
     held: false, stand: false, w: 0, at: new THREE.Vector3(), atYaw: 0, from: new THREE.Vector3(), fromYaw: 0, step: -1, lift: 0,
     /** LOCK, letting go: where it was held, in the body's frame (and its heading from the legs', rad), over `fade` s */
@@ -1588,8 +1593,13 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
             ax += (l.toeAt.x - (footToe.x - l.planted.x) - ax) * tw;
             az += (l.toeAt.z - (footToe.z - l.planted.z) - az) * tw;
           }
-          const d = p.ground(ax, az, floor) - floor;
-          let want = Math.abs(d) <= FOOTING.most ? d : 0; // past it a ledge: the foot as the clip has it
+          const tread = p.ground(ax, az, floor);
+          const d = tread - floor;
+          // Past `most` a ledge: the foot as the clip has it. Not the ground it is on already, or lower ground than that:
+          // there the body went down, the foot not up.
+          const on = Math.abs(d) <= FOOTING.most || (d > 0 && d <= FOOTING.most + FOOTING.keep && tread <= l.stood + 0.02);
+          l.stood = on ? tread : NaN;
+          let want = on ? d : 0;
           const top = Math.max(FOOTING.most, want + FOOTING.rise); // the toes: one step over the foot's own
           if (l.toe) {
             // The toes over a higher step: the foot up onto it. In the air, a little ahead of them too.
@@ -1607,7 +1617,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
           l.off += (want - l.off) * k(FOOTING.ease * (want > l.off ? FOOTING.up : 1));
           if (Math.abs(l.off) > 0.005) footing = true;
         }
-      } else for (const l of legs) l.off += (0 - l.off) * k(FOOTING.ease);
+      } else for (const l of legs) (l.off += (0 - l.off) * k(FOOTING.ease)), (l.stood = NaN);
       if (ikLegs && deathW < 0.99 && (crouchW > 0.005 || airW > 0.005 || flyW > 0.005 || swimW > 0.005 || ladW > 0.005 || sitW > 0.005 || riding || dip > 0 || footing || lockW > 0.01)) {
         const live = 1 - deathW;
         for (const l of legs) {
