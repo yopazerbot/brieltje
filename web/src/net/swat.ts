@@ -479,7 +479,8 @@ const FAR_FROM = { full: 16, low: 5 };
 
 /**
  * Dying (Yoshi, 19 Dec 2026; filmed, the gun was gone and the arms and chest out of its hold from one frame to the
- * next, the shoulders 31° round): the body goes over from the pose it had into the fall in `time` s.
+ * next, the shoulders 31° round): the body goes over from the pose it had into the fall in `time` s. Back alive, the
+ * same from the pose it lay in (measured, the arms went to the gun in one frame).
  */
 const LETGO = { time: 0.25 };
 
@@ -872,7 +873,8 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
   // LETGO: the bones the fall takes over and their pose the last frame alive
   const letBones = [...spine, neck, head, arms.l.upper, arms.l.lower, arms.l.wrist, arms.r.upper, arms.r.lower, arms.r.wrist, ...legs.flatMap((l) => [l.upper, l.lower, l.foot])].filter((b) => !!b);
   const letSnap = letBones.map((b) => b.quaternion.clone());
-  let letT = 0;
+  let letT: number = LETGO.time; // from the last pose so far (s); LETGO.time: not now
+  let letAlive = true; // LETGO: alive the frame before
   // DROP: the gun falling from their hands, where it is (world), its way and its turn
   let dropGun: THREE.Group | null = null;
   let dropRest = false;
@@ -1144,14 +1146,12 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       // The last of the pose: the hand down on a hard landing, then LETGO.
       const plant = () => {
         plantHand();
-        if (alive) {
-          for (let i = 0; i < letBones.length; i++) letSnap[i].copy(letBones[i].quaternion);
-          letT = 0;
-        } else if (letT < LETGO.time) {
+        if (alive !== letAlive) (letAlive = alive), (letT = 0); // dying, or back: from the pose of the frame before
+        if (letT < LETGO.time) {
           letT += dt;
           const w = 1 - smooth(0, LETGO.time, letT);
           for (let i = 0; i < letBones.length; i++) letBones[i].quaternion.slerp(letSnap[i], w);
-        }
+        } else for (let i = 0; i < letBones.length; i++) letSnap[i].copy(letBones[i].quaternion);
       };
 
       // Dying: the fall plays from its start and takes over in a sixth of a second.
