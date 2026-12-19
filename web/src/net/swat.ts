@@ -471,6 +471,19 @@ export function setFigureDetail(renderer: THREE.WebGLRenderer, low: boolean): vo
 /** From how far (m) the lighter mesh is drawn: your own figure, 3 m ahead of the camera, is always the full one. */
 const FAR_FROM = { full: 16, low: 5 };
 
+/**
+ * Dying (Yoshi, 19 Dec 2026; filmed, the gun was gone and the arms and chest out of its hold from one frame to the
+ * next, the shoulders 31° round): the body goes over from the pose it had into the fall in `time` s.
+ */
+const LETGO = { time: 0.25 };
+
+/**
+ * Dying with a gun in their hands, it drops: `ahead` m/s forward plus `carry` of their own speed, `up` m/s up, turning
+^ * `spin` rad/s, the muzzle going down. Its lowest point (its box, turned as it is) lands on the ground; it tips over
+ * onto its side (`settle`), resting on it, and lies there till they are back.
+ */
+const DROP = { ahead: 0.4, carry: 0.5, up: 0.4, spin: 1.8, g: 9.8, settle: 10 };
+
 /** Where the police cap's peak sits from the head bone in the rest pose (m): up, and ahead of it. */
 const CAP = { up: 0.118, ahead: 0.15 };
 let peakGeo: THREE.BufferGeometry | null = null;
@@ -821,6 +834,23 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
   let held: WeaponId | null = null; // SWAP: the gun in their hands (p.weapon once changed over)
   let swapT = 1; // SWAP: how far through changing guns (1: done)
   let shownGun: THREE.Group | null = null;
+  // LETGO: the bones the fall takes over and their pose the last frame alive
+  const letBones = [...spine, neck, head, arms.l.upper, arms.l.lower, arms.l.wrist, arms.r.upper, arms.r.lower, arms.r.wrist, ...legs.flatMap((l) => [l.upper, l.lower, l.foot])].filter((b) => !!b);
+  const letSnap = letBones.map((b) => b.quaternion.clone());
+  let letT = 0;
+  // DROP: the gun falling from their hands, where it is (world), its way and its turn
+  let dropGun: THREE.Group | null = null;
+  let dropRest = false;
+  const dropAt = new THREE.Vector3();
+  const dropV = new THREE.Vector3();
+  const dropQ = new THREE.Quaternion();
+  const dropAxis = new THREE.Vector3();
+  const dropTurn = new THREE.Quaternion();
+  const dropLie = new THREE.Quaternion(); // DROP: how it lies once down
+  const dropM = new THREE.Matrix4();
+  const dropX = new THREE.Vector3();
+  const dropY = new THREE.Vector3();
+  const dropZ = new THREE.Vector3();
   // The legs and how they move
   let phase = 0;
   let goLast = 0; // START: the stride's weight the frame before
@@ -1066,7 +1096,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       const dip = landT < 0 ? 0 : hardLand ? landDepth * (landT < HARD_LAND.down ? smooth(0, HARD_LAND.down, landT) : 1 - smooth(HARD_LAND.down, landLen, landT)) : landDepth * Math.sin((Math.PI * landT) / 0.36);
       const plantW = hardLand && landT >= 0 && alive && !riding ? dip / landDepth : 0;
       /** Landing hard: the left hand to the ground ahead and to the side, as the knees take it (after any gun's hold). */
-      const plant = () => {
+      const plantHand = () => {
         if (plantW <= 0.01 || !arms.l.upper || !arms.l.lower || !arms.l.wrist) return;
         worldPos(arms.l.wrist, _c);
         target.copy(worldPos(hips!, v)).addScaledVector(fwd, 0.38).addScaledVector(right, -0.34);
@@ -1074,6 +1104,18 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
         target.copy(_c.lerp(target, plantW));
         pole.copy(worldPos(arms.l.upper, v)).addScaledVector(right, -0.4).addScaledVector(fwd, -0.2);
         reach(arms.l.upper, arms.l.lower, arms.l.wrist, target, pole);
+      };
+      // The last of the pose: the hand down on a hard landing, then LETGO.
+      const plant = () => {
+        plantHand();
+        if (alive) {
+          for (let i = 0; i < letBones.length; i++) letSnap[i].copy(letBones[i].quaternion);
+          letT = 0;
+        } else if (letT < LETGO.time) {
+          letT += dt;
+          const w = 1 - smooth(0, LETGO.time, letT);
+          for (let i = 0; i < letBones.length; i++) letBones[i].quaternion.slerp(letSnap[i], w);
+        }
       };
 
       // Dying: the fall plays from its start and takes over in a sixth of a second.
@@ -1673,12 +1715,56 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
         if (swapT >= 0.5) held = p.weapon;
       }
       const swapW = swapT < 1 ? Math.sin(Math.PI * swapT) ** 2 : 0;
-      const gun = armedNow ? guns.get(held) ?? guns.get('pistol')! : null;
+      // DROP: dying with a gun in their hands, it falls from them.
+      if (alive) dropGun = null;
+      else if (shownGun && !dropGun) {
+        dropGun = shownGun;
+        dropRest = false;
+        shownGun.getWorldPosition(dropAt);
+        shownGun.getWorldQuaternion(dropQ);
+        dropV.copy(fwd).multiplyScalar(DROP.ahead + Math.max(0, p.forward) * DROP.carry).addScaledVector(UP, DROP.up);
+        dropAxis.copy(right).negate().addScaledVector(UP, (Math.random() - 0.5) * 0.6).normalize(); // the muzzle down
+      }
+      const gun = armedNow ? guns.get(held) ?? guns.get('pistol')! : dropGun;
       if (gun !== shownGun) {
         // A gun put away isn't kept up to date either (the renderer would every frame).
         if (shownGun) shownGun.visible = shownGun.matrixWorldAutoUpdate = false;
         if (gun) gun.visible = gun.matrixWorldAutoUpdate = true;
         shownGun = gun;
+      }
+      if (dropGun) {
+        // How far its lowest point is under where it is held from (its box turned as the gun is).
+        const box = dropGun.userData.bounds as THREE.Box3;
+        const under = () =>
+          -v.copy(box.min).add(box.max).multiplyScalar(0.5).applyQuaternion(dropQ).y +
+          Math.abs(v.set(1, 0, 0).applyQuaternion(dropQ).y) * (box.max.x - box.min.x) * 0.5 +
+          Math.abs(v.set(0, 1, 0).applyQuaternion(dropQ).y) * (box.max.y - box.min.y) * 0.5 +
+          Math.abs(v.set(0, 0, 1).applyQuaternion(dropQ).y) * (box.max.z - box.min.z) * 0.5;
+        const ground = p.ground ? p.ground(dropAt.x, dropAt.z, dropAt.y) : root.matrixWorld.elements[13];
+        if (!dropRest) {
+          dropV.y -= DROP.g * dt;
+          dropAt.addScaledVector(dropV, dt);
+          dropQ.premultiply(dropTurn.setFromAxisAngle(dropAxis, DROP.spin * dt));
+          if (dropAt.y - under() <= ground) {
+            dropAt.y = ground + under();
+            dropRest = true;
+            // How it will lie, chosen as it lands: on its side (its x up or down, whichever is nearer), the barrel
+            // level the way it points (stood on end, the way they faced).
+            dropX.set(1, 0, 0).applyQuaternion(dropQ);
+            dropZ.set(0, 0, 1).applyQuaternion(dropQ).setY(0);
+            if (dropZ.lengthSq() < 0.04) dropZ.copy(fwd).negate();
+            dropZ.normalize();
+            dropX.set(0, dropX.y < 0 ? -1 : 1, 0);
+            dropY.crossVectors(dropZ, dropX);
+            dropLie.setFromRotationMatrix(dropM.makeBasis(dropX, dropY, dropZ));
+          }
+        } else {
+          dropQ.slerp(dropLie, k(DROP.settle));
+          dropAt.y = ground + under(); // tipping over, on the ground
+        }
+        dropGun.position.copy(root.worldToLocal(v.copy(dropAt)));
+        dropGun.quaternion.copy(dropQ).premultiply(root.getWorldQuaternion(dropTurn).invert());
+        dropGun.updateMatrixWorld(true);
       }
       flashTime -= dt;
       for (const g of guns.values()) (g.userData.flash as THREE.Object3D).visible = g === shownGun && flashTime > 0 && g !== guns.get('laser'); // a laser has no flame: its beam's glow (effects.ts)
@@ -1779,7 +1865,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
           reach(arm.upper, arm.lower, arm.wrist, target, pole);
         }
       }
-      if (!shownGun) return plant();
+      if (!shownGun || dropGun) return plant();
       // Far off the gun itself isn't drawn (a few pixels), its muzzle flash still is; its shadow only close by.
       for (const m of shownGun.userData.meshes as THREE.Mesh[]) {
         m.visible = p.far < 50;
@@ -1864,7 +1950,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       reach(arms.r.upper, arms.r.lower, arms.r.wrist, target, pole);
       alignHand(arms.r.wrist, gripFrame, anchors.right.turn);
       // On a horse the pistol is held in the right hand alone: the left keeps the reins.
-      if (saddle && !long && rideW > 0.5) return toReins(arms.l, -1, rideW);
+      if (saddle && !long && rideW > 0.5) return toReins(arms.l, -1, rideW), plant();
       if (free > 0.999) return flail(armAt(arms.l), fallW), plant(); // ONE_HAND, SWAP: the left arm as the clip swings it (FALL: waving)
       if (free > 0.001) for (let i = 0; i < 3; i++) freeArm[i].copy(leftArm[i].quaternion);
       target.copy(gunAt).add(gripOffsets[1]);
