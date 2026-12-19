@@ -1041,7 +1041,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
   let rateWas = 0; // LEAP: the stride's rate the frame before (strides/s)
   let legYaw = NaN;
   let stepping = false;
-  let armedW = 1;
+  let armedW = NaN; // how far a gun is in the hands; from the first pose on (below)
   let aimW = 0;
   let upW = 0; // hands up (Pose.handsUp)
   let dirW = [1, 0, 0, 0]; // forwards, backwards, right, left
@@ -1267,6 +1267,10 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       fallW += (falling - fallW) * k(falling > fallW ? 8 : 20);
       fallT = fallW > 0.01 ? fallT + dt * FALL.rate : 0;
       flyW += ((flying ? 1 : 0) - flyW) * k(5);
+      // A new figure begins as its first pose has it. It began with a gun in its hands whatever the pose: without one,
+      // its first frame stood in the gun's stance (the left foot 28 cm ahead of the right) and the feet held their place
+      // from there (LOCK), under a figure standing at ease (Yoshi, 19 Dec 2026, of the character screen: "wtf these legs?").
+      if (Number.isNaN(armedW)) armedW = p.armed ? 1 : 0;
       armedW += ((p.armed ? 1 : 0) - armedW) * k(8);
       aimW = settle(aimS, p.aim && p.armed && alive ? 1 : 0, POSE.ease, dt);
       upW += ((p.handsUp && alive && !riding ? 1 : 0) - upW) * k(8);
