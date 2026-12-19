@@ -264,6 +264,41 @@ def tail(skin):
     return Piece("tail", HAIR, "neck", make(72, 80, True), make(10, 9, False), 0.6, 0.012)
 
 
+def crop(skin):
+    """Short hair on the back and the sides of the head, from under the helmet's rim down to the nape (19 Dec 2026: from
+    behind the head was bare skin under the helmet). A thin shell on the skin, sunk into it along its lower and side edges;
+    its front edges end under the headset's cups."""
+    wide = 1.85  # rad from the back of the head to each side
+
+    def make(n, rows, dense):
+        vs, tones = [], []
+        for r in range(rows + 1):
+            v = r / rows
+            for k in range(n + 1):
+                u = k / n * 2 - 1
+                a = u * wide
+                low = 1.560 + 0.022 * u * u  # the hairline: lowest in the nape
+                z = low + (1.725 - low) * v
+                d = Vector((math.sin(a), math.cos(a), 0))
+                c = Vector((0, -0.02, z))
+                hit = skin.ray_cast(c + d * 0.25, -d, 0.25)
+                q = hit[0] if hit[0] else c + d * 0.09
+                edge = min(1.0, v / 0.14, (1 - abs(u)) / 0.1)
+                strand = math.sin(a * 85 + 2.2 * math.sin(z * 190)) * math.sin(z * 260 + a * 9) if dense else 0
+                vs.append(q + d * (-0.002 + 0.0058 * float(smooth(edge)) + 0.0005 * strand))
+                tones.append(1 + 0.2 * strand)
+        w = n + 1
+        fs = [(r * w + k, r * w + k + 1, (r + 1) * w + k + 1, (r + 1) * w + k) for r in range(rows) for k in range(n)]
+        i, j, m = fs[(rows // 2) * n + n // 2][:3]
+        if (vs[j] - vs[i]).cross(vs[m] - vs[i]).y < 0:  # the middle of it faces the back
+            fs = [f[::-1] for f in fs]
+        o = mesh_object("crop" + ("_hi" if dense else ""), vs, fs)
+        if dense:
+            shade(o, tones)
+        return o
+    return Piece("crop", HAIR, "head", make(150, 60, True), make(14, 5, False), 0.75, 0.008)
+
+
 def head(parts):
     """The face (his own skin), a neck gaiter, goggles, the headset, the helmet and its strap."""
     out = []
@@ -298,6 +333,7 @@ def head(parts):
     whole = mesh_object("neck_under", co, faces)
     out.append(gaiter(bvh(whole)))
     bpy.data.objects.remove(whole, do_unlink=True)
+    out.append(crop(skin))
     if BODY == "woman":
         out.append(tail(skin))
     out.append(helmet())

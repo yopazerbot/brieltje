@@ -25,7 +25,7 @@ export const SUITS = [
   { main: '#7d8287', dark: '#3b3e42' }, // light grey
   { main: '#c6c0b2', dark: '#5c584f' }, // stone
 ];
-/** The hair's colours (sRGB): what shows of it under the helmet (the woman's tail). */
+/** The hair's colours (sRGB): what shows of it under the helmet (short at the back and the sides, and the woman's tail). */
 export const HAIRS = ['#3b2a1e', '#15110f', '#6f4a2c', '#b8925a', '#8a3a1e', '#a3a29d'];
 const LISTS = { b: BODIES, s: SKINS, o: OUTFITS, c: SUITS, h: HAIRS };
 /** Before a choice: the suit is the name's (net/avatars.ts), the rest these. */

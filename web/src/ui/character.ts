@@ -35,8 +35,6 @@ export class CharacterPanel {
   onClose: (click: boolean) => void = () => {};
   private root = document.createElement('div');
   private look: Look = { body: 0, skin: 3, outfit: 0, suit: 0, hair: 0 };
-  /** The hair's group: shown for a body whose hair shows (the woman's tail under the helmet) */
-  private hairGroup: HTMLElement | null = null;
   private color = '#e0733a';
   private control: Control = 'kbm';
   private first = false;
@@ -199,7 +197,7 @@ export class CharacterPanel {
     group('look.outfit', chips(OUTFIT_NAMES, OUTFITS.length, 'outfit'));
     group('look.colours', swatches(SUITS, SUIT_NAMES, 'suit'));
     group('look.skin', swatches(SKINS.map((main) => ({ main })), SKIN_NAMES, 'skin'));
-    this.hairGroup = group('look.hair', swatches(HAIRS.map((main) => ({ main })), HAIR_NAMES, 'hair'));
+    group('look.hair', swatches(HAIRS.map((main) => ({ main })), HAIR_NAMES, 'hair'));
     opts.append(el('p', 'char-more', t('look.more')));
     const foot = el('footer', 'char-foot');
     const done = el('button', 'char-done', t('look.done'));
@@ -215,7 +213,6 @@ export class CharacterPanel {
 
   /** Which choice is the look's in each group. */
   private mark(): void {
-    if (this.hairGroup) this.hairGroup.hidden = this.look.body !== 1;
     this.root.querySelectorAll<HTMLButtonElement>('[data-key]').forEach((b) => {
       const on = this.look[b.dataset.key as keyof Look] === Number(b.dataset.i);
       b.classList.toggle('on', on);
