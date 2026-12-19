@@ -7,6 +7,7 @@ of the figure the game animates (web/src/net/swat.ts: the rig of Quaternius' SWA
 proportions: the joints are the sculpt's, fingers and toes included. Blender axes: x its left, -y ahead, z up, metres.
 """
 import heapq
+import json
 import os
 
 import bmesh
@@ -32,12 +33,31 @@ if BODY == "woman":  # tools/villagers.py JOINTS "female", the spine's joints pl
         Body=(0, -0.005, 0.865), Hips=(0, 0.0, 0.895), Abdomen=(0, 0.0, 0.973), Torso=(0, 0.005, 1.09), Chest=(0, 0.01, 1.236), Neck=(0, 0.01, 1.39), Head=(0, 0.0, 1.46),
         Shoulder=(0.028, 0.0, 1.355), UpperArm=(0.163, 0.012, 1.335), LowerArm=(0.24, 0.02, 1.055), Wrist=(0.347, -0.04, 0.84),
         UpperLeg=(0.084, 0.0, 0.853), LowerLeg=(0.103, 0.0, 0.468), Ankle=(0.125, 0.035, 0.08), Ball=(0.152, -0.085, 0.025), ToeTip=(0.165, -0.146, 0.015))
+# The body from MPFB (tools/people_mpfb.py), when it is there: at the game's size already, its own joints, and the fit of
+# its head to the head the helmet was made round. BRIEL_SOURCE=sculpt: the sculpted body as before.
+MPFB = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets", "people", f"mpfb_{BODY}.npz")
+FIT = None
+EXTRA = {}
+if os.environ.get("BRIEL_SOURCE") != "sculpt" and os.path.exists(MPFB):
+    _d = np.load(MPFB)
+    SCALE = 1.0
+    JOINTS = {b: tuple(q) for b, q in json.loads(str(_d["joints"])).items()}
+    FIT = json.loads(str(_d["fit"]))
 PARENT = dict(Body="Root", Hips="Body", Abdomen="Hips", Torso="Abdomen", Chest="Torso", Neck="Chest", Head="Neck", Shoulder="Chest", UpperArm="Shoulder",
               LowerArm="UpperArm", Wrist="LowerArm", UpperLeg="Body", LowerLeg="UpperLeg", Ankle="LowerLeg", Foot="Root", Toe="Foot")
 
 
 def load():
     """The sculpt's parts: {name: (points as an array, faces)}, scaled."""
+    if FIT:
+        d = np.load(MPFB)
+        out = {}
+        for name in ("Body", "Eyes", "Brows", "Lashes"):
+            sizes, loops = d[name + "_sizes"], d[name + "_loops"]
+            at = np.concatenate([[0], np.cumsum(sizes)])
+            out[name] = (d[name + "_co"].astype(float), [tuple(int(i) for i in loops[at[k]:at[k + 1]]) for k in range(len(sizes))])
+            EXTRA[name] = dict(uv=d[name + "_uv"], mats=d[name + "_mats"], names=[str(x) for x in d[name + "_names"]])
+        return out
     before = set(bpy.data.objects)
     bpy.ops.import_scene.gltf(filepath=os.path.join(HERE, "assets", "people", "body_female.glb" if BODY == "woman" else "body_male.glb"))
     out = {}

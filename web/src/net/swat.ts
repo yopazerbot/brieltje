@@ -529,7 +529,7 @@ export const bodiesIn = (): number => templates.filter(Boolean).length;
  * The baked pictures every figure shares (tools/player_maps.py), laid out as glTF's coordinates: the normals; and the
  * shade the figure casts on itself (R), how rough it is (G) and how light the cloth is (B). 2048 pixels, 512 on phones.
  */
-interface FigureMaps { normal: THREE.Texture; aos: THREE.Texture }
+interface FigureMaps { normal: THREE.Texture; aos: THREE.Texture; tint: THREE.Texture }
 const maps: (FigureMaps | undefined)[] = [];
 let mapRenderer: THREE.WebGLRenderer | undefined;
 let light = false;
@@ -546,7 +546,22 @@ function figureMaps(body = 0): FigureMaps {
     t.anisotropy = 4;
     return t;
   };
-  return (maps[body] ??= { normal: one('normal'), aos: one('aos') });
+  return (maps[body] ??= { normal: one('normal'), aos: one('aos'), tint: one('tint') });
+}
+
+/**
+ * The colours' own detail on a figure's material: the palette's colour of each point times the tint picture there (the
+ * skin's photograph, the cloth's print and wear; kept halved, 0.5 is the colour as it is). The picture goes by the
+ * normals' coordinates. One program for every figure; each material has its own picture.
+ */
+export function tinted(m: THREE.MeshStandardMaterial, tint: THREE.Texture): void {
+  m.onBeforeCompile = (shader) => {
+    shader.uniforms.tintMap = { value: tint };
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <map_pars_fragment>', '#include <map_pars_fragment>\nuniform sampler2D tintMap;')
+      .replace('#include <map_fragment>', '#include <map_fragment>\n#ifdef USE_NORMALMAP\n\tdiffuseColor.rgb *= texture2D( tintMap, vNormalMapUv ).rgb * 2.0;\n#endif');
+  };
+  m.customProgramCacheKey = () => 'figure-tint';
 }
 
 /**
@@ -794,12 +809,13 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
   root.add(model);
 
   // One material: the player's palette, and the baked pictures all figures share.
-  const { normal, aos } = figureMaps(shape);
+  const { normal, aos, tint } = figureMaps(shape);
   const figure = model.getObjectByName('SwatFigure') as THREE.SkinnedMesh;
   const paint = new THREE.MeshStandardMaterial({
     map: palette(outfit, color, team, skin, hair), emissiveMap: glowOf(team), normalMap: normal, aoMap: aos, roughnessMap: aos, roughness: 1, metalness: 0,
   });
   paint.normalScale.y = -1; // the pictures are laid out as glTF's, their rows from the top
+  tinted(paint, tint);
   paint.shadowSide = THREE.DoubleSide; // the side to the sun casts too: no light leaks onto the cloth behind it
   paint.emissive = GLOW; // shared by every figure: the night's strength (setTeamGlow)
   figure.material = paint;

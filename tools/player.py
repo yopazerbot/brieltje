@@ -410,6 +410,7 @@ def bake_material(p):
         return n.outputs[0]
 
     skin = p.slot in (G.SKIN, G.VISOR)
+    photo = getattr(p, "skin", None)
     v = at.outputs["Fac"]
     if cloth:  # two soft layers of a woodland print, close to the cloth's own colour, and wear
         v = times(v, noise(9, 0.80, 1.08, 2.5))
@@ -418,13 +419,58 @@ def bake_material(p):
     elif not skin:
         v = times(v, noise(22, 0.92, 1.07))
         v = times(v, noise(480, 0.94, 1.06, 1.0))
-    else:
+    elif not photo:
         v = times(v, noise(60, 0.96, 1.04))
     half = nt.nodes.new("ShaderNodeMath")
     half.operation = "MULTIPLY"
     half.inputs[1].default_value = 0.5
     nt.links.new(v, half.inputs[0])
     nt.links.new(half.outputs[0], em.inputs["Color"])
+    if photo:  # the photographed skin by its own mean colour: what the palette's skin tone is multiplied by, each colour apart
+        img = bpy.data.images.load(photo)
+        w, h = img.size
+        px = np.empty(w * h * 4, np.float32)
+        img.pixels.foreach_get(px)
+        px = px.reshape(h, w, 4)[..., :3]
+        px = np.where(px <= 0.04045, px / 12.92, ((px + 0.055) / 1.055) ** 2.4)  # as light, not as the file's numbers
+        uv = np.empty(len(p.hi.data.loops) * 2, np.float32)
+        p.hi.data.uv_layers["skin"].data.foreach_get("uv", uv)
+        uv = uv.reshape(-1, 2)
+        # By the surface each corner stands for: the mouth's inside and the eyes' rims are many small faces, and counted
+        # by corner they made the mean red and dark (the face baked cyan).
+        polys = p.hi.data.polygons
+        area, total = np.empty(len(polys), np.float32), np.empty(len(polys), np.int32)
+        polys.foreach_get("area", area)
+        polys.foreach_get("loop_total", total)
+        # Only the front of the head counts (the face is what is seen; the scalp and the nape are redder).
+        at = np.empty(len(p.hi.data.vertices) * 3, np.float32)
+        p.hi.data.vertices.foreach_get("co", at)
+        of = np.empty(len(p.hi.data.loops), np.int32)
+        p.hi.data.loops.foreach_get("vertex_index", of)
+        y = at.reshape(-1, 3)[:, 1]
+        front = y[of] < np.median(y)
+        # The middle value, not the mean: the mouth's inside is a large red surface nobody sees.
+        got_px = px[np.clip((uv[:, 1] * h).astype(int), 0, h - 1), np.clip((uv[:, 0] * w).astype(int), 0, w - 1)]
+        wt = np.repeat(area / total, total) * front
+        mean = np.empty(3)
+        for c in range(3):
+            order = np.argsort(got_px[:, c])
+            mean[c] = got_px[order, c][np.searchsorted(np.cumsum(wt[order]), wt.sum() / 2)]
+        print("skin mean", mean)
+        tex = nt.nodes.new("ShaderNodeTexImage")
+        tex.image = img
+        um = nt.nodes.new("ShaderNodeUVMap")
+        um.uv_map = "skin"
+        nt.links.new(um.outputs[0], tex.inputs["Vector"])
+        by = nt.nodes.new("ShaderNodeVectorMath")
+        by.operation = "MULTIPLY"
+        by.inputs[1].default_value = tuple(1 / mean)
+        nt.links.new(tex.outputs["Color"], by.inputs[0])
+        sc = nt.nodes.new("ShaderNodeVectorMath")
+        sc.operation = "SCALE"
+        nt.links.new(by.outputs[0], sc.inputs[0])
+        nt.links.new(half.outputs[0], sc.inputs["Scale"])
+        nt.links.new(sc.outputs[0], em.inputs["Color"])
     nt.links.new(em.outputs[0], out.inputs["Surface"])
     return m
 
@@ -653,6 +699,8 @@ def main():
     aos = np.stack([shade, rough, got["EMIT"][..., 0]], 2)
     save(os.path.join(a.work, "player_normal.png"), grow(n, filled, 12))
     save(os.path.join(a.work, "player_aos.png"), grow(aos, filled, 12))
+    # The colours' own detail: what the palette's colour is multiplied by, halved (0.5: as it is; the skin's photograph, the cloth's print and wear).
+    save(os.path.join(a.work, "player_tint.png"), grow(np.ascontiguousarray(got["EMIT"][..., :3]), filled, 12))
     print(f"baked in {time.time() - t1:.0f} s; {filled.mean() * 100:.0f} % of the picture used; all in {time.time() - t0:.0f} s")
 
 

@@ -7,7 +7,9 @@ import bpy
 import numpy as np
 from mathutils import Vector
 
-from player_body import BODY, mesh_object
+import os
+
+from player_body import BODY, EXTRA, FIT, MPFB, mesh_object
 from player_clothes import apply, arrays, cut, largest, normals, put, relax, smooth
 from player_gear import DARK, HAIR, HELMET, HELMET_BAND, SKIN, SOLE, VISOR, WEB, Piece, around, bvh, patch, shade, strap
 
@@ -266,8 +268,16 @@ def head(parts):
     """The face (his own skin), a neck gaiter, goggles, the headset, the helmet and its strap."""
     out = []
     co, faces = parts["Body"]
+    if FIT:  # another head than the one all this was made round: made round this one laid where that one was, then moved over
+        co = (co - np.array(FIT["at"])) / FIT["k"] + np.array(FIT["ref"])
     hi = mesh_object("face_hi", co, faces)
+    if FIT:  # each corner's place in the photographed skin, kept through the cuts: baked as the skin's own colours
+        hi.data.uv_layers.new(name="skin").data.foreach_set("uv", EXTRA["Body"]["uv"].ravel())
     cut(hi, [((0, 0.0, 1.505), (0, 0, 1), EVERYWHERE)])
+    # Only the neck goes down to the cut: the tops of the shoulders beside and behind it are the shirt's (Yoshi, 19 Dec
+    # 2026: "some neck visible on the left side"; a strip of skin lay over the collar out to the shoulder).
+    low = lambda q: q.z < 1.58  # noqa: E731
+    cut(hi, [((0.065, 0, 1.505), (-0.6, 0, 0.8), low), ((-0.065, 0, 1.505), (0.6, 0, 0.8), low), ((0, 0.075, 1.505), (0, -0.6, 0.8), low)])
     largest(hi)
     skin = bvh(hi)
     lo = copy_of(hi, "face")
@@ -281,8 +291,10 @@ def head(parts):
     # A day's beard, the lips a little darker.
     jaw = smooth((1.60 - p[:, 2]) / 0.03) * smooth((-0.02 - p[:, 1]) / 0.03) * smooth((p[:, 2] - 1.515) / 0.02)
     mouth = (np.abs(p[:, 0]) < 0.027) & (np.abs(p[:, 2] - 1.5915) < 0.008) & (p[:, 1] < -0.12)
-    shade(hi, 1 - 0.2 * jaw * (0.92 + 0.16 * np.random.default_rng(4).random(len(p))) - 0.16 * mouth)
+    shade(hi, 1.0 if FIT else 1 - 0.2 * jaw * (0.92 + 0.16 * np.random.default_rng(4).random(len(p))) - 0.16 * mouth)  # a photographed skin has its own
     out.append(Piece("face", SKIN, "head", hi, lo, 0.55, 0.008))
+    if FIT:
+        out[-1].skin = MPFB[:-4] + "_skin.jpg"
     whole = mesh_object("neck_under", co, faces)
     out.append(gaiter(bvh(whole)))
     bpy.data.objects.remove(whole, do_unlink=True)
@@ -327,4 +339,8 @@ def head(parts):
     out.append(strap("mic", DARK, "head", [(0.098, -0.05, 1.64), (0.09, -0.075, 1.605), (0.07, -0.1, 1.588), (0.04, -0.137, 1.585)], [(1, 0, 0.1), (1, -0.3, 0), (0.8, -0.7, 0), (0.3, -1, 0)],
                      0.006, 0.006, seg=(30, 6), round_=True, rough=0.5))
     out.append(patch("mic_end", DARK, "head", skin, (0.036, -0.15, 1.585), (0.15, -1, 0), 0.026, 0.016, 0.014, bevel=0.005, corner=0.007, rows=(1, 1), fit=1, rough=0.9))
+    if FIT:
+        for p in out:
+            for o in {p.hi, p.lo} - {None}:
+                put(o, (arrays(o) - np.array(FIT["ref"])) * FIT["k"] + np.array(FIT["at"]))
     return out

@@ -24,6 +24,7 @@ OUT = ROOT / "web/public/models/player"
 HOW = {
     "normal": ["-uastc", "-uastc_level", "2", "-uastc_rdo_l", "8", "-normal_map", "-mip_renorm", "-ktx2_zstandard_level", "18"],
     "aos": ["-etc1s", "-linear", "-quality", "100"],
+    "tint": ["-etc1s", "-linear", "-quality", "160"],
 }
 
 
