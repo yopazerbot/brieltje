@@ -4,11 +4,15 @@ import assert from 'node:assert/strict';
 import { FIRST, SUITS, lookCode, parseLook } from './look.mjs';
 
 test('a code and back', () => {
-  const l = { body: 0, skin: 5, outfit: 0, suit: SUITS.length - 1 };
+  const l = { body: 0, skin: 5, outfit: 0, suit: SUITS.length - 1, hair: 0 };
   assert.deepEqual(parseLook(lookCode(l)), l);
   assert.deepEqual(parseLook(lookCode(FIRST)), FIRST);
-  assert.deepEqual(parseLook('c2o0s1b0'), { body: 0, skin: 1, outfit: 0, suit: 2 }, 'in any order');
-  assert.deepEqual(parseLook('b1s3o0c0'), { body: 1, skin: 3, outfit: 0, suit: 0 }, 'the woman');
+  assert.deepEqual(parseLook('c2o0s1b0'), { body: 0, skin: 1, outfit: 0, suit: 2, hair: 0 }, 'in any order');
+  assert.deepEqual(parseLook('b1s3o0c0'), { body: 1, skin: 3, outfit: 0, suit: 0, hair: 0 }, 'the woman');
+  assert.deepEqual(parseLook('b1s3o0c0h4'), { body: 1, skin: 3, outfit: 0, suit: 0, hair: 4 }, 'her hair');
+  assert.equal(lookCode({ body: 1, skin: 3, outfit: 0, suit: 0, hair: 4 }), 'b1s3o0c0h4');
+  assert.equal(lookCode({ body: 1, skin: 3, outfit: 0, suit: 0, hair: 0 }), 'b1s3o0c0', 'the first hair: the code of before');
+  assert.equal(parseLook('b1s3o0c0h6'), null, 'no seventh hair');
   assert.equal(parseLook('b2s3o0c0'), null, 'no third body');
 });
 

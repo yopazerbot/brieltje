@@ -430,6 +430,7 @@ const SLOTS = 16;
 const SKIN = '#a87c62';
 const VISOR = '#0c0d10';
 const SOLE = '#1a1917';
+const HAIR = '#3b2a1e'; // shared/look.mjs HAIRS, its first
 
 /**
  * A team's look in a team game (net/avatars.ts): its suit for everyone on it instead of their own outfit, its colour on
@@ -600,12 +601,12 @@ function holder(bone: THREE.Object3D, model: THREE.Object3D): THREE.Group {
  * A player's palette: one pixel per part (see SLOTS), sRGB, read without filtering. In a team game the team's suit and
  * marks; else their own outfit, the helmet in their colour, the marks' places painted as what is round them.
  */
-function palette(outfit: Outfit, color: string, team: TeamLook | null = null, skin = SKIN): THREE.DataTexture {
+function palette(outfit: Outfit, color: string, team: TeamLook | null = null, skin = SKIN, hair = HAIR): THREE.DataTexture {
   const suit = team?.suit ?? outfit;
   const webbing = `#${new THREE.Color(suit.dark).lerp(new THREE.Color(suit.main), 0.25).getHexString()}`;
   return paletteOf(team
-    ? [suit.main, suit.dark, skin, VISOR, team.mark, team.mark, team.band, team.vest, team.band, SOLE, webbing]
-    : [suit.main, suit.dark, skin, VISOR, color, suit.main, suit.main, suit.dark, suit.dark, SOLE, webbing]);
+    ? [suit.main, suit.dark, skin, VISOR, team.mark, team.mark, team.band, team.vest, team.band, SOLE, webbing, hair]
+    : [suit.main, suit.dark, skin, VISOR, color, suit.main, suit.main, suit.dark, suit.dark, SOLE, webbing, hair]);
 }
 
 /** One pixel per column, sRGB (`k` scales the colours: a glow's strength), the rest black. */
@@ -777,7 +778,7 @@ function track(keys: readonly (readonly [number, number, number, number])[], u: 
 type Loco = keyof typeof GAIT;
 const LOCO = Object.keys(GAIT) as Loco[];
 
-export function buildSwat(name: string, color: string, outfit: Outfit, hitMaterial: THREE.Material, headBox: THREE.BufferGeometry, bodyBox: THREE.BufferGeometry, team: TeamLook | null = null, skin?: string, shape = 0): Body {
+export function buildSwat(name: string, color: string, outfit: Outfit, hitMaterial: THREE.Material, headBox: THREE.BufferGeometry, bodyBox: THREE.BufferGeometry, team: TeamLook | null = null, skin?: string, shape = 0, hair?: string): Body {
   if (!templates[shape]) shape = 0; // not in yet (bodyReady): the man's, made again when it is
   const t = templates[shape]!;
   const model = SkeletonUtils.clone(t.scene) as THREE.Group;
@@ -789,7 +790,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
   const { normal, aos } = figureMaps(shape);
   const figure = model.getObjectByName('SwatFigure') as THREE.SkinnedMesh;
   const paint = new THREE.MeshStandardMaterial({
-    map: palette(outfit, color, team, skin), emissiveMap: glowOf(team), normalMap: normal, aoMap: aos, roughnessMap: aos, roughness: 1, metalness: 0,
+    map: palette(outfit, color, team, skin, hair), emissiveMap: glowOf(team), normalMap: normal, aoMap: aos, roughnessMap: aos, roughness: 1, metalness: 0,
   });
   paint.normalScale.y = -1; // the pictures are laid out as glTF's, their rows from the top
   paint.shadowSide = THREE.DoubleSide; // the side to the sun casts too: no light leaks onto the cloth behind it

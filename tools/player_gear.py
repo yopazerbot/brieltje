@@ -14,7 +14,7 @@ from player_body import mesh_object
 from player_clothes import arrays, smooth
 
 # The palette's columns (web/src/net/swat.ts SLOT).
-MAIN, DARK, SKIN, VISOR, HELMET, SLEEVE, ARM_BAND, VEST, HELMET_BAND, SOLE, WEB = range(11)
+MAIN, DARK, SKIN, VISOR, HELMET, SLEEVE, ARM_BAND, VEST, HELMET_BAND, SOLE, WEB, HAIR = range(12)
 
 
 def bvh(*objs):

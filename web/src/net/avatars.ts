@@ -1,5 +1,5 @@
 import { BOARD_NEAR, BOARD_S, boarded, copySeat, seatCopy, type CarSeat } from '../world/carBoard';
-import { lookCode, parseLook, SKINS, SUITS, type Look } from '../../shared/look.mjs';
+import { HAIRS, lookCode, parseLook, SKINS, SUITS, type Look } from '../../shared/look.mjs';
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -612,14 +612,14 @@ export class Avatars {
       const a = this.avatars.get(name);
       if (ok && a) this.remakes.set(name, this.remakes.get(name) ?? a.color);
     });
-    return hasSwat() ? buildSwat(name, color, suit, hitMaterial, headBox, bodyBox, team, look ? SKINS[look.skin] : undefined, body) : buildFigure(name, color, OUTFITS[k]);
+    return hasSwat() ? buildSwat(name, color, suit, hitMaterial, headBox, bodyBox, team, look ? SKINS[look.skin] : undefined, body, look ? HAIRS[look.hair] : undefined) : buildFigure(name, color, OUTFITS[k]);
   }
 
   /** A figure in `look` alone, for the character screen's preview (ui/character.ts); null before the model is in. */
   preview(look: Look, color: string): Body | null {
     if (!hasSwat()) return null;
     if (!hasBody(look.body)) return void bodyReady(look.body), null; // fetched: the screen asks again
-    const body = buildSwat('', color, SUITS[look.suit], hitMaterial, headBox, bodyBox, null, SKINS[look.skin], look.body);
+    const body = buildSwat('', color, SUITS[look.suit], hitMaterial, headBox, bodyBox, null, SKINS[look.skin], look.body, HAIRS[look.hair]);
     // The preview draws with a renderer of its own, and the compressed detail pictures (normals, shade) can't go to a
     // second one: its own material without them, the palette's colours as they are.
     body.root.traverse((o) => {

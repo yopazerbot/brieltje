@@ -11,7 +11,7 @@
  */
 import './character.css';
 import * as THREE from 'three';
-import { BODIES, OUTFITS, SKINS, SUITS, type Look } from '../../shared/look.mjs';
+import { BODIES, HAIRS, OUTFITS, SKINS, SUITS, type Look } from '../../shared/look.mjs';
 import { onLang, t, type PlainKey as Key } from '../i18n';
 import type { Body } from '../net/swat';
 import { PadNav } from './padNav';
@@ -22,6 +22,7 @@ export type Control = 'kbm' | 'pad' | 'touch';
 const BODY_NAMES: Key[] = ['look.man', 'look.woman'];
 const OUTFIT_NAMES: Key[] = ['look.combat'];
 const SUIT_NAMES: Key[] = ['look.olive', 'look.brown', 'look.sand', 'look.charcoal', 'look.navy', 'look.maroon', 'look.lightGrey', 'look.stone'];
+const HAIR_NAMES: Key[] = ['look.hair1', 'look.hair2', 'look.hair3', 'look.hair4', 'look.hair5', 'look.hair6'];
 const SKIN_NAMES: Key[] = ['look.skin1', 'look.skin2', 'look.skin3', 'look.skin4', 'look.skin5', 'look.skin6'];
 
 export class CharacterPanel {
@@ -33,7 +34,9 @@ export class CharacterPanel {
   /** Closed; `click`: by a click or tap (the mouse can be captured again then). */
   onClose: (click: boolean) => void = () => {};
   private root = document.createElement('div');
-  private look: Look = { body: 0, skin: 3, outfit: 0, suit: 0 };
+  private look: Look = { body: 0, skin: 3, outfit: 0, suit: 0, hair: 0 };
+  /** The hair's group: shown for a body whose hair shows (the woman's tail under the helmet) */
+  private hairGroup: HTMLElement | null = null;
   private color = '#e0733a';
   private control: Control = 'kbm';
   private first = false;
@@ -162,6 +165,7 @@ export class CharacterPanel {
       const s = el('section', 'char-group');
       s.append(el('h3', '', t(label)), row);
       opts.append(s);
+      return s;
     };
     const chips = (names: Key[], n: number, key: keyof Look) => {
       const row = el('div', 'char-row');
@@ -195,6 +199,7 @@ export class CharacterPanel {
     group('look.outfit', chips(OUTFIT_NAMES, OUTFITS.length, 'outfit'));
     group('look.colours', swatches(SUITS, SUIT_NAMES, 'suit'));
     group('look.skin', swatches(SKINS.map((main) => ({ main })), SKIN_NAMES, 'skin'));
+    this.hairGroup = group('look.hair', swatches(HAIRS.map((main) => ({ main })), HAIR_NAMES, 'hair'));
     opts.append(el('p', 'char-more', t('look.more')));
     const foot = el('footer', 'char-foot');
     const done = el('button', 'char-done', t('look.done'));
@@ -210,6 +215,7 @@ export class CharacterPanel {
 
   /** Which choice is the look's in each group. */
   private mark(): void {
+    if (this.hairGroup) this.hairGroup.hidden = this.look.body !== 1;
     this.root.querySelectorAll<HTMLButtonElement>('[data-key]').forEach((b) => {
       const on = this.look[b.dataset.key as keyof Look] === Number(b.dataset.i);
       b.classList.toggle('on', on);

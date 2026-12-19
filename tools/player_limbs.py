@@ -7,9 +7,9 @@ import bpy
 import numpy as np
 from mathutils import Vector
 
-from player_body import mesh_object
+from player_body import BODY, mesh_object
 from player_clothes import apply, arrays, cut, largest, normals, put, relax, smooth
-from player_gear import DARK, HELMET, HELMET_BAND, SKIN, SOLE, VISOR, WEB, Piece, around, bvh, patch, shade, strap
+from player_gear import DARK, HAIR, HELMET, HELMET_BAND, SKIN, SOLE, VISOR, WEB, Piece, around, bvh, patch, shade, strap
 
 SIDES = (("L", 1), ("R", -1))
 EVERYWHERE = lambda p: True  # noqa: E731
@@ -219,6 +219,49 @@ def gaiter(under):
     return Piece("gaiter", DARK, "neck", make(120, 36, True), make(20, 5, False), 0.9, 0.012)
 
 
+def tail(skin):
+    """The woman's hair, tied: a tail from under the helmet's rim at the back, down over the nape to the collar."""
+    def back(z):  # the back of the head at this height
+        hit = skin.ray_cast(Vector((0, 0.4, z)), Vector((0, -1, 0)), 0.6)
+        return hit[0].y if hit[0] else 0.06
+    y = back(1.64)
+    knots = [Vector((0, y - 0.012, 1.652)), Vector((0, y + 0.03, 1.638)), Vector((0, y + 0.052, 1.598)), Vector((0, y + 0.05, 1.548)), Vector((0, y + 0.04, 1.502)), Vector((0, y + 0.034, 1.472))]
+    radii = [0.017, 0.019, 0.024, 0.021, 0.014, 0.004]
+
+    def along(t):  # a smooth line through the knots (Catmull-Rom), and how thick the tail is there
+        x = t * (len(knots) - 1)
+        i = min(len(knots) - 2, int(x))
+        u = x - i
+        p = [knots[max(0, min(len(knots) - 1, i + k))] for k in (-1, 0, 1, 2)]
+        q = 0.5 * ((2 * p[1]) + (p[2] - p[0]) * u + (2 * p[0] - 5 * p[1] + 4 * p[2] - p[3]) * u * u + (3 * p[1] - p[0] - 3 * p[2] + p[3]) * u ** 3)
+        return q, radii[i] + (radii[i + 1] - radii[i]) * float(smooth(u))
+
+    def make(n, rows, dense):
+        vs, tones = [], []
+        for r in range(rows + 1):
+            t = r / rows
+            q, rad = along(t)
+            d = (along(min(1, t + 0.01))[0] - along(max(0, t - 0.01))[0]).normalized()
+            side = Vector((1, 0, 0))
+            up = d.cross(side).normalized()
+            for k in range(n):
+                a = math.tau * k / n
+                strand = math.sin(a * 11 + 5 * t + 1.3 * math.sin(a * 3 + 7 * t)) if dense else 0
+                tie = float(smooth(1 - abs(t - 0.2) / 0.035)) if dense else 0  # the band round it
+                rr = rad * (1 + 0.05 * strand - 0.16 * tie)
+                vs.append(q + (side * math.cos(a) * 1.25 + up * math.sin(a) * 0.85) * rr)
+                tones.append(1 + 0.22 * strand - 0.45 * tie)
+        vs += [along(0)[0], along(1)[0]]
+        tones += [1, 1]
+        fs = [(r * n + k, r * n + (k + 1) % n, (r + 1) * n + (k + 1) % n, (r + 1) * n + k) for r in range(rows) for k in range(n)]
+        fs += [(len(vs) - 2, (k + 1) % n, k) for k in range(n)] + [(len(vs) - 1, rows * n + k, rows * n + (k + 1) % n) for k in range(n)]
+        o = mesh_object("tail" + ("_hi" if dense else ""), vs, fs)
+        if dense:
+            shade(o, tones)
+        return o
+    return Piece("tail", HAIR, "neck", make(72, 80, True), make(10, 9, False), 0.6, 0.012)
+
+
 def head(parts):
     """The face (his own skin), a neck gaiter, goggles, the headset, the helmet and its strap."""
     out = []
@@ -243,6 +286,8 @@ def head(parts):
     whole = mesh_object("neck_under", co, faces)
     out.append(gaiter(bvh(whole)))
     bpy.data.objects.remove(whole, do_unlink=True)
+    if BODY == "woman":
+        out.append(tail(skin))
     out.append(helmet())
     hm = bvh(out[-1].lo)
     for s in (1, -1):

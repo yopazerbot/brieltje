@@ -3,7 +3,7 @@
 // and both the server and the page read it with parseLook here, so only these choices ever reach anyone's screen.
 //
 // The code is letters each followed by a number: b the body, s the skin, o the outfit, c the outfit's colours, e.g.
-// "b0s3o0c2". A number past a list's end, an unknown letter, a letter twice or anything else: no look (null), and the
+// "b0s3o0c2"; and h the hair's colour, left out for the first one (so a code from before there was hair reads the same). A number past a list's end, an unknown letter, a letter twice or anything else: no look (null), and the
 // figure is drawn as before a choice (net/avatars.ts: a suit from the name).
 //
 // Lists only grow at their end (a kept code must keep meaning the same).
@@ -25,9 +25,11 @@ export const SUITS = [
   { main: '#7d8287', dark: '#3b3e42' }, // light grey
   { main: '#c6c0b2', dark: '#5c584f' }, // stone
 ];
-const LISTS = { b: BODIES, s: SKINS, o: OUTFITS, c: SUITS };
+/** The hair's colours (sRGB): what shows of it under the helmet (the woman's tail). */
+export const HAIRS = ['#3b2a1e', '#15110f', '#6f4a2c', '#b8925a', '#8a3a1e', '#a3a29d'];
+const LISTS = { b: BODIES, s: SKINS, o: OUTFITS, c: SUITS, h: HAIRS };
 /** Before a choice: the suit is the name's (net/avatars.ts), the rest these. */
-export const FIRST = { body: 0, skin: 3, outfit: 0, suit: 0 };
+export const FIRST = { body: 0, skin: 3, outfit: 0, suit: 0, hair: 0 };
 
 /** The look in `code`, or null when it is not one (see above). */
 export function parseLook(code) {
@@ -40,10 +42,10 @@ export function parseLook(code) {
     got[k] = i;
   }
   if (!('b' in got && 's' in got && 'o' in got && 'c' in got)) return null;
-  return { body: got.b, skin: got.s, outfit: got.o, suit: got.c };
+  return { body: got.b, skin: got.s, outfit: got.o, suit: got.c, hair: got.h ?? 0 };
 }
 
 /** The code of a look (its numbers are taken as they are: give parseLook's or FIRST's). */
 export function lookCode(l) {
-  return `b${l.body}s${l.skin}o${l.outfit}c${l.suit}`;
+  return `b${l.body}s${l.skin}o${l.outfit}c${l.suit}${l.hair ? `h${l.hair}` : ''}`;
 }
