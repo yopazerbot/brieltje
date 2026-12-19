@@ -534,13 +534,13 @@ MOCAP = os.path.join(HERE, ".bin", "mixamo")
 # rifle; with the game's own turn on top the shoulders stood square to the side and the figure leaned over sideways.
 GUN = (-24.0, -4.0)
 CAPTURED = dict(
-    Walk=dict(src=("male", "walking"), speed=1.4, period=1.06),
-    Walk_Slow=dict(src=("male", "walking"), speed=0.7, period=1.30),
+    Walk=dict(src=("male", "walking"), speed=1.4, period=1.06, tuck=(9, 0.5)),
+    Walk_Slow=dict(src=("male", "walking"), speed=0.7, period=1.30, tuck=(9, 0.5)),
     Walk_Back=dict(src=("rifle", "walk_backward"), speed=1.2, period=1.02, arms=False, deep=0.5, lean=0.3, stance=GUN),
     Walk_Left=dict(src=("rifle", "walk_left"), speed=1.2, period=1.0, arms=False, lean=0.3, stance=GUN),
     Walk_Right=dict(src=("rifle", "walk_right"), speed=1.2, period=1.0, arms=False, lean=0.3, stance=GUN),
-    Jog=dict(src=("jog", "jogging"), cut=(6, 32), speed=2.45, period=0.74),  # a recorded jog (1,98 m/s): one of its three strides
-    Run=dict(src=("male", "standard_run"), speed=3.5, period=0.70, deep=0.75, lean=0.75),
+    Jog=dict(src=("jog", "jogging"), cut=(6, 32), speed=2.45, period=0.74, tuck=(9, 0.5)),  # a recorded jog (1,98 m/s): one of its three strides
+    Run=dict(src=("male", "standard_run"), speed=3.5, period=0.70, deep=0.75, lean=0.75, tuck=(9, 0.5)),
     Run_Shoot=dict(src=("rifle", "run_forward"), speed=3.5, period=0.62, lean=0.3, stance=GUN),
     Run_Back=dict(src=("rifle", "run_backward"), speed=2.6, period=0.60, arms=False, deep=0.7, lean=0.3, stance=GUN),
     Run_Left=dict(src=("rifle", "run_left"), speed=3.0, period=0.6, arms=False, lean=0.3, stance=GUN),
@@ -701,6 +701,19 @@ def captured(rig, cap, k, c, g, rise=0.0):
         if c.get("arms", True):
             for b, src in ARM.items():
                 p.set(b + s, cap.turn(k, side + src))
+            if "tuck" in c:
+                # The arm nearer the body: what the upper arm points out to the side beyond `tuck[0]` degrees (how far
+                # it hangs out standing) is cut to `tuck[1]` of it, the whole arm turned with it. The recordings are of
+                # a broad figure: walking, our arms hung 17 to 20 degrees out (9 standing); sprinting, the elbow came
+                # 18 cm outside the shoulder and over it on the back swing.
+                g = 1 if s == "L" else -1
+                d = unit(chest.T @ (p.place("LowerArm" + s) - p.place("UpperArm" + s)))
+                keep = math.sin(math.radians(c["tuck"][0]))
+                if g * d[0] > keep:
+                    turn = chest @ align(d, [g * (keep + (g * d[0] - keep) * c["tuck"][1]), d[1], d[2]]) @ chest.T
+                    for b in ("UpperArm", "LowerArm", "Wrist"):
+                        p.D[b + s] = turn @ p.D[b + s]
+                    p.place("LowerArm" + s), p.place("Wrist" + s)
     if not c.get("arms", True):
         runs, rev = g["duty"] < 0.5, -1 if g.get("way", 0) == 180 else 1
         swing, out, bend, more = g["arms"]
