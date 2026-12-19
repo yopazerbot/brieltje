@@ -322,11 +322,15 @@ const RELOAD = { pitch: -0.3, in: 0.15, roll: 0.35, well: [0.12, 0.07], pouch: [
  * Throwing a grenade (Yoshi, 19 Dec 2026: high end): the left hand leaves the gun, winds up over and behind the
  * shoulder, throws overarm and comes down across the body before it goes back, `time` s in all (THROW_WAY: when it is
  * where), the chest turning with it (`twist` rad: back, then through). The grenade leaves as the key is pressed, so the
- * wind-up is short.
+ * wind-up is short. On its way up the hand goes out to the side first, the arm half open: straight up from the gun it
+ * passed by the shoulder, the arm folded shut and the elbow flipped across (measured, the forearm turned 150° a frame
+ * for three frames). The hand goes through the points in one curve (`along`), not stopping at each, and the elbow
+ * with it: down and back as the hand comes out to the side, up and out wound up, so it never points where the hand
+ * is (there the arm has no side to bend to: measured, the elbow dropped 15 cm for a frame).
  */
 const THROW = { time: 0.6, twist: [0.3, -0.25] };
-// [s, 0 on the gun, 1 wound up, 2 thrown, 3 through] (THROW).
-const THROW_WAY: [number, number][] = [[0, 0], [0.09, 1], [0.22, 2], [0.4, 3], [0.6, 0]];
+// [s, 0 on the gun, 4 out to the side, 1 wound up, 2 thrown, 3 through] (THROW).
+const THROW_WAY: [number, number][] = [[0, 0], [0.05, 4], [0.12, 1], [0.23, 2], [0.4, 3], [0.6, 0]];
 const MAG_WAY: [number, number][] = [[0, 0], [0.15, 1], [0.38, 2], [0.6, 1], [0.66, 3], [0.72, 1], [0.9, 0], [1, 0]];
 const SHELL_WAY: [number, number][] = (() => {
   const out: [number, number][] = [[0, 0], [0.1, 1]];
@@ -646,6 +650,32 @@ const smooth = (a: number, b: number, x: number) => {
   return t * t * (3 - 2 * t);
 };
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
+const _va = new THREE.Vector3();
+const _vb = new THREE.Vector3();
+/**
+ * Where a hand is `t` s along a way of [s, point] knots: one smooth curve through the points (each knot's speed from
+ * the knots either side of it, by their times), at rest only at its two ends.
+ */
+function along(way: readonly (readonly [number, number])[], pts: readonly THREE.Vector3[], t: number, out: THREE.Vector3): THREE.Vector3 {
+  let i = 1;
+  while (i < way.length - 1 && way[i][0] < t) i++;
+  const [t0, a] = way[i - 1];
+  const [t1, b] = way[i];
+  const h = t1 - t0;
+  const u = Math.min(1, Math.max(0, (t - t0) / h));
+  const speed = (k: number, o: THREE.Vector3) =>
+    k <= 0 || k >= way.length - 1 ? o.set(0, 0, 0) : o.copy(pts[way[k + 1][1]]).sub(pts[way[k - 1][1]]).divideScalar(way[k + 1][0] - way[k - 1][0]);
+  speed(i - 1, _va);
+  speed(i, _vb);
+  const u2 = u * u;
+  const u3 = u2 * u;
+  return out
+    .copy(pts[a])
+    .multiplyScalar(2 * u3 - 3 * u2 + 1)
+    .addScaledVector(pts[b], 3 * u2 - 2 * u3)
+    .addScaledVector(_va, h * (u3 - 2 * u2 + u))
+    .addScaledVector(_vb, h * (u3 - u2));
+}
 /** Where a SWIM track is at `u` (0..1): x along the body, y to its front, z out to the side (m), eased between its keys. */
 function track(keys: readonly (readonly [number, number, number, number])[], u: number, out: THREE.Vector3): THREE.Vector3 {
   let i = 0;
@@ -906,7 +936,8 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
   const footWay = new THREE.Vector3(); // FOOTING: the way they move, flat
   let reloadR = 0; // RELOAD: how far it has got
   let throwT: number = THROW.time; // THROW: s since a throw began
-  const throwPts = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()]; // THROW: on the gun, wound up, thrown, through
+  const throwPts = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()]; // THROW: on the gun, wound up, thrown, through, out to the side
+  const throwPoles = throwPts.map(() => new THREE.Vector3()); // THROW: where the elbow points at each
   const throwF = new THREE.Vector3(); // THROW: ahead, flat
   const throwL = new THREE.Vector3(); // THROW: to the left, flat
   const wayPts = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()]; // RELOAD: fore-end, well, pouch, well pushed
@@ -1996,13 +2027,14 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
         throwPts[1].copy(left).addScaledVector(UP, 0.18).addScaledVector(throwF, -0.15).addScaledVector(throwL, 0.05);
         throwPts[2].copy(left).addScaledVector(UP, 0.12).addScaledVector(throwF, 0.5);
         throwPts[3].copy(left).addScaledVector(UP, -0.35).addScaledVector(throwF, 0.35).addScaledVector(throwL, -0.2);
-        let i = 1;
-        while (i < THROW_WAY.length - 1 && THROW_WAY[i][0] < throwT) i++;
-        const [t0, a] = THROW_WAY[i - 1];
-        const [t1, b] = THROW_WAY[i];
-        v2.copy(throwPts[a]).lerp(throwPts[b], smooth(t0, t1, throwT));
-        target.lerp(v2, throwW);
-        pole.lerp(v2.copy(left).addScaledVector(throwL, 0.5).addScaledVector(UP, 0.1).addScaledVector(throwF, -0.1), throwW);
+        throwPts[4].copy(left).addScaledVector(UP, -0.1).addScaledVector(throwF, 0.2).addScaledVector(throwL, 0.3);
+        throwPoles[0].copy(pole);
+        throwPoles[1].copy(left).addScaledVector(throwL, 0.5).addScaledVector(UP, 0.1).addScaledVector(throwF, -0.1);
+        throwPoles[2].copy(left).addScaledVector(throwL, 0.4).addScaledVector(UP, -0.1);
+        throwPoles[3].copy(left).addScaledVector(throwL, 0.3).addScaledVector(UP, -0.4);
+        throwPoles[4].copy(left).addScaledVector(throwL, 0.3).addScaledVector(UP, -0.35).addScaledVector(throwF, -0.25);
+        target.lerp(along(THROW_WAY, throwPts, throwT, v2), throwW);
+        pole.lerp(along(THROW_WAY, throwPoles, throwT, v2), throwW);
       }
       reach(arms.l.upper, arms.l.lower, arms.l.wrist, target, pole);
       const wristWas = throwW > 0.001 ? _q.copy(arms.l.wrist.quaternion) : null; // THROW: the hand as the arm carries it
