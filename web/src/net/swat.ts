@@ -289,7 +289,9 @@ const STROKE_LEG: readonly (readonly [number, number, number, number])[] = [
  * into its riser. A wall rises more than a step over the foot, so it stays a ledge. The ground a foot is on already it
  * keeps `keep` m further up: running down a stair the body is three steps lower (51 cm and more) before the back foot
  * leaves its own, and counted a ledge the foot went 12 to 24 cm into the tread it stood on (another player's more than
- * your own: their figure goes down each stair in 50 ms, yours eases down it).
+ * your own: their figure goes down each stair in 50 ms, yours eases down it). When the figure itself goes down or up
+ * (a stair, a kerb), each foot starts from where it was in the world: counted from the floor, a foot standing on its
+ * tread went down with the figure and eased back up, 4 to 5 cm into the tread at each stair.
  */
 const FOOTING = { most: 0.5, ease: 18, ahead: 0.12, up: 2.5, rise: 0.25, keep: 0.3 };
 const MAX_TWIST = 1.4;
@@ -1086,6 +1088,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
   let surgeV = 0;
   let lockW = 0; // LOCK: how much the feet may hold their places (on foot, on the ground)
   let lockSpeed = 0; // LOCK: the speed a frame ago (setting off: no standing step)
+  let floorWas = NaN; // FOOTING: how high the figure stood a frame ago (m in the world; NaN: its feet were not on steps then)
   let idleW = 0; // IDLE: how still they stand
   const idleSeed = Math.random() * 10; // not all in step
   let glanceIn = IDLE.every[0] + Math.random() * (IDLE.every[1] - IDLE.every[0]);
@@ -1580,7 +1583,12 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       // under a foot is over the floor they walk on and would bend the knees.
       if (ikLegs && p.ground && alive && !riding && !flying && airW < 0.5 && swimW < 0.5 && ladW < 0.5 && sitW < 0.5 && (p.wade ?? 0) < 0.5) {
         const floor = root.matrixWorld.elements[13];
+        // The figure a stair lower or higher than a frame ago: each foot starts from where it was in the world, not
+        // from as far over the floor as it was.
+        const sunk = Math.abs(floorWas - floor) <= FOOTING.most ? floorWas - floor : 0;
+        floorWas = floor;
         for (const l of legs) {
+          l.off += sunk;
           worldPos(l.ankle, l.planted);
           // Held (LOCK, as it was last frame): where it is held.
           const hw = lockW > 0.01 ? smooth(0, 1, l.w) : 0;
@@ -1617,7 +1625,10 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
           l.off += (want - l.off) * k(FOOTING.ease * (want > l.off ? FOOTING.up : 1));
           if (Math.abs(l.off) > 0.005) footing = true;
         }
-      } else for (const l of legs) (l.off += (0 - l.off) * k(FOOTING.ease)), (l.stood = NaN);
+      } else {
+        floorWas = NaN;
+        for (const l of legs) (l.off += (0 - l.off) * k(FOOTING.ease)), (l.stood = NaN);
+      }
       if (ikLegs && deathW < 0.99 && (crouchW > 0.005 || airW > 0.005 || flyW > 0.005 || swimW > 0.005 || ladW > 0.005 || sitW > 0.005 || riding || dip > 0 || footing || lockW > 0.01)) {
         const live = 1 - deathW;
         for (const l of legs) {
