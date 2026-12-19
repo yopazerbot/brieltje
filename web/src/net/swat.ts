@@ -311,9 +311,10 @@ const GO = { rise: 8, fall: 4 };
 /**
  * A running jump is one long stride (Yoshi, 19 Dec 2026; filmed, the stride stopped in the air wherever the jump caught
  * it, often with the feet passing each other, and both came up into a tuck: a hop, not a leap). Taking off (going up
- * faster than `vy` m/s), the stride goes on, `ease` per second, to `hold` before the next foot comes down: the legs
- * apart, that foot ahead. It holds there in the air and that foot leads, so it is the one that lands and the stride
- * goes on from there.
+ * faster than `vy` m/s), the stride goes on to `hold` before the next foot comes down: the legs apart, that foot ahead.
+ * It holds there in the air and that foot leads, so it is the one that lands and the stride goes on from there. It goes
+ * on at the rate it had and settles there critically damped (`ease` 1/s), never past it (eased straight at it, the legs
+ * ran at two and a half times their sprint for the first frames: a thigh at 25 to 31 rad/s).
  */
 const LEAP = { hold: 0.06, ease: 8, vy: 1 };
 /**
@@ -932,6 +933,8 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
   let leapTo = -1; // LEAP: the stride's phase a running jump holds in the air (-1: none)
   let leapSign = -1; // LEAP: the leading foot's side (-1 left, 1 right)
   let airLast = false; // LEAP: in the air the frame before
+  let leapV = 0; // LEAP: the stride's rate in the air (strides/s)
+  let rateWas = 0; // LEAP: the stride's rate the frame before (strides/s)
   let legYaw = NaN;
   let stepping = false;
   let armedW = 1;
@@ -1329,16 +1332,25 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       }
       goLast = go;
       const before = phase;
-      const ground = moving >= stepW ? p.speed * dt * (1 - airW) : Math.abs(turned) * 0.3;
-      phase = (((phase + ground / stride) % 1) + 1) % 1;
       if (inAir && !airLast && go > 0.5 && p.vy > LEAP.vy) {
-        // LEAP: on to just before the next footfall (never back).
+        // LEAP: on to just before the next footfall (never back), from the rate it had.
         leapSign = phase < 0.5 ? 1 : -1;
         leapTo = Math.max(phase, (phase < 0.5 ? 0.5 : 1) - LEAP.hold);
+        leapV = Math.max(0, rateWas);
       }
       airLast = inAir;
-      if (inAir && leapTo >= 0) phase += (leapTo - phase) * k(LEAP.ease);
-      else leapTo = -1;
+      if (!inAir) leapTo = -1;
+      if (leapTo >= 0) {
+        for (let left = dt; left > 1e-6 && phase < leapTo; left -= 1 / 120) {
+          const h = Math.min(left, 1 / 120);
+          leapV += (LEAP.ease * LEAP.ease * (leapTo - phase) - 2 * LEAP.ease * leapV) * h;
+          phase = Math.min(leapTo, phase + leapV * h);
+        }
+      } else {
+        const ground = moving >= stepW ? p.speed * dt * (1 - airW) : Math.abs(turned) * 0.3;
+        phase = (((phase + ground / stride) % 1) + 1) % 1;
+      }
+      rateWas = dt > 0 ? ((((phase - before) % 1) + 1.5) % 1 - 0.5) / dt : 0;
       if (go > 0.3 && airW < 0.5 && (Math.floor(before * 2) !== Math.floor(phase * 2) || phase < before)) body.footfall = true;
       for (const n of LOCO) {
         const l = loco.get(n)!;
