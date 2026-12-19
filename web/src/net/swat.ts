@@ -549,6 +549,21 @@ function figureMaps(body = 0): FigureMaps {
   return (maps[body] ??= { normal: one('normal'), aos: one('aos'), tint: one('tint') });
 }
 
+const plainMaps: (FigureMaps | undefined)[] = [];
+/**
+ * Body `body`'s pictures as plain images (the small .webp ones), for a second renderer: the character screen's preview
+ * (the compressed ones belong to the game's renderer). Fetched the first time the screen shows that body.
+ */
+export function previewMaps(body = 0): FigureMaps {
+  const one = (name: string): THREE.Texture => {
+    const t = new THREE.TextureLoader().load(`/models/${BODY_FILES[body]}/${name}.webp`);
+    t.flipY = false;
+    t.anisotropy = 4;
+    return t;
+  };
+  return (plainMaps[body] ??= { normal: one('normal'), aos: one('aos'), tint: one('tint') });
+}
+
 /**
  * The colours' own detail on a figure's material: the palette's colour of each point times the tint picture there (the
  * skin's photograph, the cloth's print and wear; kept halved, 0.5 is the colour as it is). The picture goes by the

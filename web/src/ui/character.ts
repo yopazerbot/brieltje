@@ -82,13 +82,13 @@ export class CharacterPanel {
       this.drag = e.clientX;
     });
     for (const type of ['pointerup', 'pointercancel'] as const) this.canvas.addEventListener(type, () => (this.drag = null));
-    this.scene.add(new THREE.HemisphereLight(0xdfe8ff, 0x3a3026, 1.6));
+    this.scene.add(new THREE.HemisphereLight(0xdfe8ff, 0x3a3026, 2.1));
     const key = new THREE.DirectionalLight(0xfff1e0, 2.6);
     key.position.set(1.5, 3, 2.5);
     const rim = new THREE.DirectionalLight(0x9fb8ff, 1.4);
     rim.position.set(-2, 2, -2.5);
     this.scene.add(key, rim);
-    this.camera.position.set(0, 1.05, 5.2);
+    this.camera.position.set(0, 1.05, 4.15); // the figure fills the picture's height
     this.camera.lookAt(0, 0.92, 0);
     onLang(() => this.open && this.build());
   }

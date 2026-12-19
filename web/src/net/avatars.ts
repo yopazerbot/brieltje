@@ -11,7 +11,7 @@ import { muzzleFlash } from '../world/effects';
 import { hitBoxMaterial } from '../world/hitBox';
 import { figureShadowMesh } from '../world/figureShadows';
 import { handsUp } from './handsUp';
-import { bodyReady, buildSwat, hasBody, hasSwat, SEAT_HIP, swatReady, type Body, type Outfit as SwatOutfit, type Pose, type TeamLook } from './swat';
+import { bodyReady, buildSwat, hasBody, hasSwat, previewMaps, SEAT_HIP, swatReady, tinted, type Body, type Outfit as SwatOutfit, type Pose, type TeamLook } from './swat';
 import { FLAG_COLORS } from '../../shared/flagFields.mjs';
 import type { RiderFeel } from '../world/horses';
 import type { LadderHold } from '../world/playground';
@@ -620,14 +620,17 @@ export class Avatars {
     if (!hasSwat()) return null;
     if (!hasBody(look.body)) return void bodyReady(look.body), null; // fetched: the screen asks again
     const body = buildSwat('', color, SUITS[look.suit], hitMaterial, headBox, bodyBox, null, SKINS[look.skin], look.body, HAIRS[look.hair]);
-    // The preview draws with a renderer of its own, and the compressed detail pictures (normals, shade) can't go to a
-    // second one: its own material without them, the palette's colours as they are.
+    // The preview draws with a renderer of its own, and the compressed detail pictures (normals, shade, tint) can't go
+    // to a second one: its own material with the same pictures as plain images (Yoshi, 19 Dec 2026: the preview stood
+    // flat and dark beside the figure in the game).
+    const pictures = previewMaps(look.body);
     body.root.traverse((o) => {
       const m = (o as THREE.Mesh).material;
       if (!(m instanceof THREE.MeshStandardMaterial) || !(m.normalMap || m.aoMap)) return;
       const plain = m.clone();
-      plain.normalMap = plain.aoMap = plain.roughnessMap = null;
-      plain.roughness = 0.85;
+      plain.normalMap = pictures.normal;
+      plain.aoMap = plain.roughnessMap = pictures.aos;
+      tinted(plain, pictures.tint); // a copy doesn't take the tint along
       (o as THREE.Mesh).material = plain;
     });
     return body;
