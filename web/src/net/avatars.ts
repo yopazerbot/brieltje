@@ -493,6 +493,12 @@ export class Avatars {
    * Each frame for each figure after it is posed: whether they are in a drop, whether its canopy is out, and how
    * high over the ground (world/parachutes.ts draws it and poses the figure in its harness).
    */
+  /**
+   * How far the view is zoomed in: the tangent of half its angle against that of the view not zoomed (1; a sniper's
+   * scope about 0,2). A figure gets the detail of the distance it looks to be at: its distance times this. Without it a
+   * player 80 m off, seen through a scope as if at 17 m, was the lighter mesh posed every fourth frame, its feet not held.
+   */
+  zoom = 1;
   onFigure: (name: string, root: THREE.Group, body: Body, colour: string, chute: boolean, open: boolean, air: number, dt: number) => void = () => {};
   readonly group = new THREE.Group();
   /** A footstep of another player at their feet (speed in m/s) */
@@ -843,6 +849,7 @@ export class Avatars {
    * `me`: where you stand on foot, so a figure you walk into steps aside rather than wrap round you.
    */
   tick(dt: number, eye?: THREE.Vector3, me?: { x: number; z: number } | null): void {
+    const zoom = Math.min(1, Math.max(0.05, this.zoom));
     this.remake();
     const now = performance.now();
     const p = this.pose;
@@ -877,8 +884,9 @@ export class Avatars {
       const alive = t.alive && !a.killed;
       a.look = { yaw, pitch, crouch: !!t.c, car: !!t.d, alive };
       const far = eye ? Math.hypot(x - eye.x, y - eye.y, z - eye.z) : 0;
+      const seen = far * zoom; // how far off they look to be: what their figure's detail goes by
       // The ground under them: for jumps and falls, and for their shadow patch (only near enough to see).
-      const ground = this.groundAt && !t.d && far < 80 ? this.groundAt(x, z, y) : y;
+      const ground = this.groundAt && !t.d && seen < 80 ? this.groundAt(x, z, y) : y;
       // On a horse: in its saddle as it is drawn (it bounces and rocks), facing its way.
       const seat = this.boardCar(a, alive && this.seatOf ? this.seatOf(name) : null, alive, dt, jumped, _stood.set(x + a.push.x, y, z + a.push.y)); // in a car's seat, or on the way in or out
       const saddle = this.mounting(a, seat, alive, dt, jumped, _foot.set(x + a.push.x, y, z + a.push.y)); // on or off a horse
@@ -902,17 +910,17 @@ export class Avatars {
       a.body.animate(dt, {
         speed: a.speed, forward: a.forward, side: a.side, armed: t.armed && !cycling && !sitting && !cuffed, aim: t.aim && !cuffed, alive, crouch: t.c && !seat, flying: t.flying,
         pitch: sitting ? seat!.pitch ?? 0 : pitch, weapon: t.w as WeaponId, yaw: cycling || sitting ? seat!.yaw + Math.PI : yaw, air: Math.max(0, y - ground), vy: a.vy,
-        seat: saddle ? saddle.seat.yaw + Math.PI : seat ? seat.yaw + Math.PI : null, far, bike: cycling, car: sitting,
+        seat: saddle ? saddle.seat.yaw + Math.PI : seat ? seat.yaw + Math.PI : null, far: seen, bike: cycling, car: sitting,
         horse: saddle?.seat.horse ?? null, ride: saddle?.w ?? 1, gesture: GESTURES[t.gs] ?? null, handsUp: cuffed, reload,
         look: own && !seat ? { yaw: Math.atan2(Math.sin(look - face), Math.cos(look - face)), pitch: lookPitch } : null,
-        ground: far < 25 && !seat ? this.groundAt : null, // each foot on its own step, near enough to see it
+        ground: seen < 25 && !seat ? this.groundAt : null, // each foot on its own step, near enough to see it
         swim: alive && !seat && !saddle && !t.flying && !!this.swimAt?.(x, z, y),
         wade: !seat && !saddle && !t.flying ? this.wadeAt?.(x, z, y) ?? 0 : 0,
         notice: me && !seat && !saddle ? noticeMe.set(me.x, y + 1.6, me.z) : null, // you, if close by and in front (NOTICE)
         ladder: !seat && !saddle ? ladder : null,
         slide: !seat && !saddle ? slide : null,
       });
-      this.onFigure(name, a.root, a.body, a.color, !!t.chute && alive && !t.d, !!t.open, ground === y && far >= 80 ? 99 : Math.max(0, y - ground), dt); // far off the ground isn't looked up: not flaring
+      this.onFigure(name, a.root, a.body, a.color, !!t.chute && alive && !t.d, !!t.open, ground === y && seen >= 80 ? 99 : Math.max(0, y - ground), dt); // far off the ground isn't looked up: not flaring
 
       // A footstep as each foot comes down (the block figures: one per stride, about 0.85 m walking, 1.2 m running).
       let step = false;
