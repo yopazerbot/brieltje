@@ -333,6 +333,8 @@ const RELOAD = { pitch: -0.3, in: 0.15, roll: 0.35, well: [0.12, 0.07], pouch: [
 const THROW = { time: 0.6, twist: [0.3, -0.25] };
 // [s, 0 on the gun, 4 out to the side, 1 wound up, 2 thrown, 3 through] (THROW).
 const THROW_WAY: [number, number][] = [[0, 0], [0.05, 4], [0.12, 1], [0.23, 2], [0.4, 3], [0.6, 0]];
+/** THROW: when the arm is wound up and when it has thrown (s), for the chest's turn */
+const THROW_AT = [1, 2].map((i) => THROW_WAY.find((k) => k[1] === i)![0]);
 const MAG_WAY: [number, number][] = [[0, 0], [0.15, 1], [0.38, 2], [0.6, 1], [0.66, 3], [0.72, 1], [0.9, 0], [1, 0]];
 const SHELL_WAY: [number, number][] = (() => {
   const out: [number, number][] = [[0, 0], [0.1, 1]];
@@ -1978,7 +1980,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       if (long) q.multiply(_p.setFromAxisAngle(UP, -0.55));
       if (throwW > 0) {
         // THROW: the chest turns the left shoulder back to wind up, then through.
-        const [w1, w2] = [THROW_WAY[1][0], THROW_WAY[2][0]];
+        const [w1, w2] = THROW_AT;
         const [back1, through] = THROW.twist;
         const tw = throwT < w1 ? back1 * smooth(0, w1, throwT) : throwT < w2 ? back1 + (through - back1) * smooth(w1, w2, throwT) : through * (1 - smooth(w2, THROW.time, throwT));
         q.multiply(_p.setFromAxisAngle(UP, tw * throwW));
