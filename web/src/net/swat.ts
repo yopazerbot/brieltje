@@ -1559,8 +1559,11 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
         seatRight.copy(right);
         seatUp.copy(UP);
       }
-      // LOCK: on its feet, alive and on the ground, the feet hold their places.
-      const lockable = ikLegs && alive && !riding && !flying && airW < 0.2 && flyW < 0.2 && swimW < 0.2 && ladW < 0.2 && sitW < 0.2 && deathW < 0.01 && !distant;
+      // LOCK: on its feet, alive and on the ground, the feet hold their places. Every figure posed each frame: it went
+      // with the lighter mesh (16 m off, 5 m on a phone), and from there another player's feet slid 0,3 to 0,5 m/s as they
+      // walked and as they stood still after a stop (measured at 22 m, 19 Dec 2026). It costs nothing to measure (0,145 ms a
+      // figure with it, 0,144 without).
+      const lockable = ikLegs && alive && !riding && !flying && airW < 0.2 && flyW < 0.2 && swimW < 0.2 && ladW < 0.2 && sitW < 0.2 && deathW < 0.01 && every === 1;
       lockW += ((lockable ? 1 : 0) - lockW) * k(lockable ? 12 : 25);
       if (lockW < 0.01) for (const l of legs) Object.assign(l, { held: false, w: 0, step: -1, lift: 0, toeHeld: false, toeW: 0 });
       const idle = lockable && go < 0.05 && crouchW < 0.3 && aimW < 0.1 && !p.handsUp && !p.gesture && !p.grab;
