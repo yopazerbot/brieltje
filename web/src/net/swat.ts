@@ -308,6 +308,13 @@ const START = { right: 0.3, left: 0.8 };
  * the stride going; stopping, it goes over to standing in a quarter of a second.
  */
 const GO = { rise: 8, fall: 4 };
+/**
+ * The strides' mix (walk, jog, run, and to the side and back) goes over to the one for the speed at `ease` per second,
+ * all at the same rate, so the mix stays whole and the stride's length stays the one of the pose shown. Taken straight
+ * from the speed, slowing hard (turning round on the run, 0,22 m/s a frame) went from the jog to the walk in two frames;
+ * at the same point of the stride they put the foot 10 cm apart, and the thigh turned at 17 to 21 rad/s.
+ */
+const MIX = { ease: 10 };
 
 /**
  * A running jump is one long stride (Yoshi, 19 Dec 2026; filmed, the stride stopped in the air wherever the jump caught
@@ -944,6 +951,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
   let aimW = 0;
   let upW = 0; // hands up (Pose.handsUp)
   let dirW = [1, 0, 0, 0]; // forwards, backwards, right, left
+  let mixed = false; // MIX: the strides' mix set (the first frame takes it whole: a mix that is not yet whole shows the bind pose)
   let quarter = 0; // WARP: the stride the legs play, in quarter turns to the right of where they look (0 ahead, 2 back)
   let crouchW = 0;
   let airW = 0;
@@ -1321,11 +1329,12 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       let total = 0;
       for (const n of LOCO) {
         const l = loco.get(n)!;
-        l.w = wantLoco[n];
+        l.w = mixed ? l.w + (wantLoco[n] - l.w) * k(MIX.ease) : wantLoco[n];
         stride += l.w * l.stride;
         total += l.w;
       }
       stride = total > 0 ? stride / total : 1.8;
+      mixed = true;
       // The phase goes on with the ground covered (not in the air), so the planted foot stays put.
       if (goLast === 0 && go > 0 && moving >= stepW) {
         // START: from standing, one foot swings past the other.
