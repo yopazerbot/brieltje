@@ -298,6 +298,15 @@ const WARP = { hold: 0.17, from: 0.5, turning: 3 };
  * where the last stop left it: a foot could be planted far ahead, which LOCK held until it slid there.
  */
 const START = { right: 0.3, left: 0.8 };
+
+/**
+ * A running jump is one long stride (Yoshi, 19 Dec 2026; filmed, the stride stopped in the air wherever the jump caught
+ * it, often with the feet passing each other, and both came up into a tuck: a hop, not a leap). Taking off (going up
+ * faster than `vy` m/s), the stride goes on, `ease` per second, to `hold` before the next foot comes down: the legs
+ * apart, that foot ahead. It holds there in the air and that foot leads, so it is the one that lands and the stride
+ * goes on from there.
+ */
+const LEAP = { hold: 0.06, ease: 8, vy: 1 };
 /**
  * Reloading (Yoshi, 19 Dec 2026: high end; third-person shooters show it): the gun comes up in front of the chest
  * (`pitch` rad, the pistol `in` m nearer), canted `roll` rad (the magazine towards the left hand), the eyes on it. The
@@ -815,6 +824,9 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
   // The legs and how they move
   let phase = 0;
   let goLast = 0; // START: the stride's weight the frame before
+  let leapTo = -1; // LEAP: the stride's phase a running jump holds in the air (-1: none)
+  let leapSign = -1; // LEAP: the leading foot's side (-1 left, 1 right)
+  let airLast = false; // LEAP: in the air the frame before
   let legYaw = NaN;
   let stepping = false;
   let armedW = 1;
@@ -1196,6 +1208,14 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       const before = phase;
       const ground = moving >= stepW ? p.speed * dt * (1 - airW) : Math.abs(turned) * 0.3;
       phase = (((phase + ground / stride) % 1) + 1) % 1;
+      if (inAir && !airLast && go > 0.5 && p.vy > LEAP.vy) {
+        // LEAP: on to just before the next footfall (never back).
+        leapSign = phase < 0.5 ? 1 : -1;
+        leapTo = Math.max(phase, (phase < 0.5 ? 0.5 : 1) - LEAP.hold);
+      }
+      airLast = inAir;
+      if (inAir && leapTo >= 0) phase += (leapTo - phase) * k(LEAP.ease);
+      else leapTo = -1;
       if (go > 0.3 && airW < 0.5 && (Math.floor(before * 2) !== Math.floor(phase * 2) || phase < before)) body.footfall = true;
       for (const n of LOCO) {
         const l = loco.get(n)!;
@@ -1410,12 +1430,13 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
           } else {
             // Jumping, both knees come up (a hop, not a glide): the leading one higher and ahead, the other under the body.
             const lead = l.sign < 0;
+            const ahead = l.sign * leapSign > 0; // LEAP: the foot that lands first
             if (airW > 0.01 && hop < 1) {
               const w = airW * (1 - hop) * 0.85;
               l.target.x += (under.x + right.x * l.sign * 0.13 - l.target.x) * w;
               l.target.z += (under.z + right.z * l.sign * 0.13 - l.target.z) * w;
             }
-            l.target.addScaledVector(UP, tuck * (0.34 + hop * (lead ? 0.06 : -0.06)) + flyW * 0.09).addScaledVector(fwd, airW * (hop * (lead ? 0.16 : -0.08) + (1 - hop) * 0.05) - trail);
+            l.target.addScaledVector(UP, tuck * (0.34 + hop * (ahead ? 0.06 : -0.06)) + flyW * 0.09).addScaledVector(fwd, airW * (hop * (ahead ? 0.16 : -0.08) + (1 - hop) * 0.05) - trail);
             if (!lead) l.target.addScaledVector(UP, 0.06 * kneel).addScaledVector(fwd, -0.05 * kneel);
             if (fallW > 0.01) {
               // FALL: a little apart, one knee up, pedalling slowly.
