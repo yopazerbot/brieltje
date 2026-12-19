@@ -48,12 +48,18 @@
 #char .char-chip:focus-visible, #char .char-swatch:focus-visible, #char .char-done:focus-visible { outline: 2px solid var(--lamp); outline-offset: 2px; }
 #char .pad-focus { outline: 3px solid var(--lamp); outline-offset: 2px; }
 #char .char-more { margin: 2px 0 0; font-size: 13.5px; color: var(--ink-faint); }
-#char .char-foot { display: flex; justify-content: flex-end; padding: 12px 26px 18px; border-top: 1px solid var(--line); }
+#char .char-foot { display: flex; justify-content: flex-end; gap: 10px; padding: 12px 26px 18px; border-top: 1px solid var(--line); }
 #char .char-done {
   min-height: 44px; padding: 10px 26px; font: 800 16px/1.2 var(--font); color: #1a1406; cursor: pointer;
   background: var(--lamp); border: 0; border-radius: 999px;
 }
 #char .char-done:hover { background: var(--lamp-bright); }
+#char .char-done:disabled { background: var(--line); color: var(--ink); cursor: progress; font-variant-numeric: tabular-nums; }
+#char .char-any {
+  min-height: 44px; padding: 10px 20px; font: 700 15px/1.2 var(--font); color: var(--ink); cursor: pointer;
+  background: transparent; border: 1px solid var(--line); border-radius: 999px;
+}
+#char .char-any:hover, #char .char-any:focus-visible { border-color: var(--lamp); outline: none; }
 @media (max-width: 640px) {
   #char { padding: 8px; }
   #char .char-head { padding: 16px 56px 6px 18px; }

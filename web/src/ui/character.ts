@@ -5,8 +5,9 @@
  * body, the outfit, its colours and the skin (shared/look.mjs lists them). Each choice shows at once, on the preview
  * and on your own figure in the game; others see it as soon as the server has it (main.ts: the `look` message).
  *
- * main.ts opens it by itself once, after your first spawn, while no look is chosen yet, and the menu's "Character"
- * button opens it again. Esc, ○ (B) or Options closes it, as Done does; the D-pad moves between its buttons and ✕ (A)
+ * main.ts opens it by itself once, while the game loads after the first start and no look is chosen yet (Yoshi, 19 Dec
+ * 2026: "shouldn't we let people pick their character before the game loads?"): its button shows how far loading is
+ * and then begins play. The menu's "Character" button opens it again. Esc, ○ (B) or Options closes it, as Done does; the D-pad moves between its buttons and ✕ (A)
  * presses one (ui/padNav.ts). Loaded only when it first opens; every text goes in with textContent.
  */
 import './character.css';
@@ -38,6 +39,12 @@ export class CharacterPanel {
   private color = '#e0733a';
   private control: Control = 'kbm';
   private first = false;
+  /** Opened before play: the button reads Play, and until the game has loaded (`waiting`: how far, 0 to 1) it can't close. */
+  private before = false;
+  private waiting: number | null = null;
+  /** The game times its own drawing (the end of loading): the preview stands still, a new figure waits (`stale`). */
+  private still = false;
+  private stale = false;
   private nav = new PadNav(() => (this.open ? this.root : null));
   // The preview: its own small renderer, made when it opens and let go when it closes.
   private canvas = document.createElement('canvas');
@@ -45,7 +52,7 @@ export class CharacterPanel {
   private scene = new THREE.Scene();
   private camera = new THREE.PerspectiveCamera(28, 3 / 4, 0.1, 20);
   private figure: Body | null = null;
-  private turn = 0.5;
+  private turn = Math.PI - 0.6; // the face first (the figure stands with its back to the picture at 0), turning through the front
   private drag: number | null = null;
   private last = 0;
   private frame = 0;
@@ -92,11 +99,13 @@ export class CharacterPanel {
   }
 
   /** Open with `look` (yours now) in your colour; `first`: by itself, before a look was chosen (a word above, no ×). */
-  show(look: Look, color: string, control: Control, first = false): void {
+  show(look: Look, color: string, control: Control, first = false, before = false): void {
     this.look = { ...look };
     this.color = color;
     this.control = control;
     this.first = first;
+    this.before = before;
+    this.waiting = before ? 0 : null;
     this.build();
     this.open = true;
     if (document.pointerLockElement) document.exitPointerLock();
@@ -110,7 +119,7 @@ export class CharacterPanel {
   }
 
   close(click: boolean): void {
-    if (!this.open) return;
+    if (!this.open || this.waiting !== null) return; // before play it stays until the game has loaded
     this.open = false;
     this.closedAt = performance.now();
     this.nav.reset();
@@ -126,6 +135,33 @@ export class CharacterPanel {
     if (p.deletePressed || p.menuPressed) return this.close(false);
     if (p.navX || p.navY) this.nav.step(p.navX, p.navY);
     else if (p.confirmPressed) this.nav.press();
+  }
+
+  /** Before play (main.ts): how far the game has loaded (0 to 1), or null once it is ready: the button then begins play. */
+  setLoading(share: number | null): void {
+    if (!this.before || share === this.waiting) return;
+    this.waiting = share;
+    this.showDone();
+    if (share !== null || !this.open) return;
+    const done = this.root.querySelector<HTMLElement>('.char-done');
+    if (this.control === 'pad') this.nav.focus(done);
+    else if (this.control === 'kbm') done?.focus({ preventScroll: true });
+  }
+
+  /** The game times its own drawing, or no longer: the preview stands still meanwhile and a new figure waits for the end. */
+  hold(on: boolean): void {
+    if (this.still === on) return;
+    this.still = on;
+    if (on || !this.stale) return;
+    this.stale = false;
+    this.remakeFigure();
+  }
+
+  private showDone(): void {
+    const done = this.root.querySelector<HTMLButtonElement>('.char-done');
+    if (!done) return;
+    done.disabled = this.waiting !== null;
+    done.textContent = this.waiting !== null ? `${t('look.loading')} ${Math.round(this.waiting * 100)}%` : t(this.before ? 'look.play' : 'look.done');
   }
 
   private choose(patch: Partial<Look>): void {
@@ -203,12 +239,20 @@ export class CharacterPanel {
     const done = el('button', 'char-done', t('look.done'));
     done.type = 'button';
     done.addEventListener('click', () => this.close(true));
-    foot.append(done);
+    // Surprise me: any body, skin and hair, and another colour than now, so something always changes.
+    const any = el('button', 'char-any', t('look.random'));
+    any.type = 'button';
+    any.addEventListener('click', () => {
+      const one = (n: number) => Math.floor(Math.random() * n);
+      this.choose({ body: one(BODIES.length), skin: one(SKINS.length), hair: one(HAIRS.length), suit: (this.look.suit + 1 + one(SUITS.length - 1)) % SUITS.length });
+    });
+    foot.append(any, done);
     const body = el('div', 'char-body');
     body.append(stage, opts);
     panel.append(head, body, foot);
     this.root.replaceChildren(panel);
     this.mark();
+    this.showDone();
   }
 
   /** Which choice is the look's in each group. */
@@ -237,6 +281,7 @@ export class CharacterPanel {
       if (!this.open || !this.renderer) return;
       const dt = Math.min(0.05, (now - this.last) / 1000);
       this.last = now;
+      if (this.still) return void (this.frame = requestAnimationFrame(tick)); // nothing drawn beside the game's timed frames
       const w = this.canvas.clientWidth;
       const h = this.canvas.clientHeight;
       if (w && h && (this.canvas.width !== Math.round(w * devicePixelRatio) || this.canvas.height !== Math.round(h * devicePixelRatio))) {
@@ -274,6 +319,7 @@ export class CharacterPanel {
   private retried = 0;
 
   private remakeFigure(): void {
+    if (this.still) return void (this.stale = true);
     this.dropFigure();
     this.figure = this.make(this.look, this.color);
     if (this.figure) this.scene.add(this.figure.root);

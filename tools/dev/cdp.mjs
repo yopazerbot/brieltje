@@ -181,7 +181,10 @@ export async function launch({ port = 9340, width = 1600, height = 900, swiftsha
  * `phone`), then wait for `window.briel` (dev server only). `village`: also wait until the village is in. `noAsk`: the
  * feedback card (ui/feedback.ts) held back for this page, as asked before, so it never covers a picture.
  */
-export async function startGame(b, url, { phone = false, village = false, noAsk = false } = {}) {
+export async function startGame(b, url, { phone = false, village = false, noAsk = false, look = 'b0s3o0c4' } = {}) {
+  // A look chosen before, so the character screen does not open while the game loads and wait for its Play button
+  // (src/ui/character.ts); `look: null` for a first visit.
+  if (look) await b.send('Page.addScriptToEvaluateOnNewDocument', { source: `try { if (!localStorage.getItem('briel.look')) localStorage.setItem('briel.look', ${JSON.stringify(look)}); } catch {}` });
   if (phone) {
     await b.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
     await b.send('Emulation.setDeviceMetricsOverride', { width: 844, height: 390, deviceScaleFactor: 1, mobile: true });
