@@ -213,6 +213,9 @@ table.hm td.access .btn { margin-top: 4px; }
 .console .stat b { display: block; font-size: 28px; font-weight: 600; line-height: 1.15; color: var(--ink); }
 .console .stat .muted.small, .console .stat .label { font-size: 14px; color: var(--soft); }
 .console .stat .gn-note, .kpi-note { font-size: 13px; color: var(--muted); line-height: 1.35; }
+/* The game night's one number: the unique players. */
+#gn-kpis .stat.lead { border-color: rgba(247, 185, 40, 0.5); }
+#gn-kpis .stat.lead b { font-size: 36px; color: var(--accent); }
 
 /* Overview: status cards on top, then the period's numbers and the charts. */
 .status-cards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin: 0 0 24px; }

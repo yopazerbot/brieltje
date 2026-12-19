@@ -1325,8 +1325,14 @@
     const watchers = all.filter((e) => e.role === 'watcher' && e.status !== 'cancelled').length;
     const old = all.filter((e) => !e.part && e.role === 'player').length;
     kpis.push(['Spectators', fmt(watchers), old ? `${fmt(old)} players from before the two parts` : '']);
-    $('gn-kpis').replaceChildren(...kpis.map(([label, value, note]) => {
-      const s = el('div', 'stat');
+    // First, the one number (Yoshi, 19 Dec 2026): the people who signed up to play in either part, each counted once
+    // (one email address is one player). A cancelled sign-up and one the bot trap caught don't count.
+    const inPart = (n) => new Set(all.filter((e) => e.part === n && e.role === 'player' && e.status !== 'cancelled' && !e.suspect).map((e) => e.email));
+    const [p1, p2] = [inPart(1), inPart(2)];
+    const both = [...p1].filter((m) => p2.has(m)).length;
+    kpis.unshift(['Unique players signed up', fmt(p1.size + p2.size - both), `${fmt(both)} in both parts, ${fmt(p1.size - both)} only part 1, ${fmt(p2.size - both)} only part 2`, 'lead']);
+    $('gn-kpis').replaceChildren(...kpis.map(([label, value, note, cls]) => {
+      const s = el('div', cls ? `stat ${cls}` : 'stat');
       s.append(el('b', '', value), el('span', 'muted small', label));
       if (note) s.append(el('span', 'muted small gn-note', note));
       return s;
