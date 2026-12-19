@@ -30,6 +30,26 @@ test('empty-handed the figure turns to where it walks, the short way, and keeps 
   assert.equal(facing(1, 2, 0, 0, false, 1 / 60), 1);
 });
 
+test('turning round on the run it speeds up into the turn and out of it', () => {
+  const spin = { v: 0, to: NaN };
+  let a = 0;
+  let fastest = 0;
+  const first = [];
+  for (let i = 0; i < 30; i++) {
+    const b = facing(a, 0, 3 * -Math.sin(3.1), 3 * -Math.cos(3.1), false, 1 / 60, spin);
+    const turn = Math.abs(turnOf(b - a));
+    if (i < 3) first.push(turn);
+    fastest = Math.max(fastest, turn * 60);
+    a = b;
+  }
+  assert.ok(first[0] < 0.2 && first[0] < first[1] && first[1] < first[2], `eases in (was 0,52 rad in the first frame): ${first}`);
+  assert.ok(fastest < 20, `at most about 18 rad/s: ${fastest}`);
+  assert.ok(Math.abs(turnOf(a - 3.1)) < 0.1, `turned round in half a second: ${a}`);
+  const stop = facing(a, 0, 0, 0, false, 1 / 60, spin);
+  for (let i = 0, b = stop; i < 60; i++) b = facing(b, 0, 0, 0, false, 1 / 60, spin), (a = b);
+  assert.ok(Math.abs(turnOf(a - 3.1)) < 0.01, 'stopped, it finishes the turn and stays');
+});
+
 test('with a gun up it faces where you look, also walking backwards', () => {
   let a = 0;
   for (let i = 0; i < 60; i++) a = facing(a, 1, 0, 2, true, 1 / 60);

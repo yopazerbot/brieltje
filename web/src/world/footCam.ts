@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { typing } from '../keys';
-import { backOff, facing, frameFor, turnOf, viewKey, type Frame } from '../footView';
+import { backOff, facing, frameFor, turnOf, viewKey, type Frame, type Spin } from '../footView';
 import { hasSwat, type Body } from '../net/swat';
 import type { WeaponId } from '../weapon';
 import type { World } from './collision';
@@ -103,6 +103,7 @@ export class FootCam {
   private key = false;
   // Your figure: which way it faces, its speed from where it was, its height eased over steps.
   private face = 0;
+  private spin: Spin = { v: 0, to: NaN };
   /** The ground under each of your figure's feet (net/swat.ts FOOTING) */
   private hands: [THREE.Vector3, THREE.Vector3] = [new THREE.Vector3(), new THREE.Vector3()];
   /** Both hands on a ledge's edge, a shoulder's width apart across the way onto it. */
@@ -193,6 +194,7 @@ export class FootCam {
       this.room = 1;
       this.open = true;
       this.face = s.yaw;
+      this.spin = { v: 0, to: NaN };
       this.at.x = NaN;
       Object.assign(this.f, frameFor({ ...s, speed: 0 }));
       // From a car's or a horse's camera close by: eased over, no cut.
@@ -288,12 +290,14 @@ export class FootCam {
     if (!this.third && !this.outside) {
       this.root.visible = false;
       this.face = s.yaw;
+      this.spin = { v: 0, to: NaN };
       return;
     }
     const withView = s.aiming || s.firing || s.flying;
     this.own = !withView && s.alive;
-    if (s.alive) this.face = jumped ? s.yaw : facing(this.face, s.yaw, this.v.x, this.v.z, withView, dt);
+    if (s.alive) this.face = jumped ? s.yaw : facing(this.face, s.yaw, this.v.x, this.v.z, withView, dt, this.spin);
     if (s.alive && (s.ladder || s.slide)) this.face = (s.ladder ?? s.slide)!.yaw; // on the ladder facing it, on the slide down it
+    if (jumped || s.ladder || s.slide) this.spin = { v: 0, to: NaN };
     const look = `${this.looks()}|${hasSwat()}`;
     if (!this.body || look !== this.look) this.build(look);
     this.root.visible = this.outside && !elsewhere;

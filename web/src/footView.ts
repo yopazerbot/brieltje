@@ -43,14 +43,39 @@ export function frameFor(d: Doing): Frame {
 /** The angle the short way round (-PI..PI). */
 export const turnOf = (a: number): number => Math.atan2(Math.sin(a), Math.cos(a));
 
+/** A figure's turn under way (`facing`): its rate (rad/s) and the way it turns to (NaN: none yet). */
+export interface Spin {
+  v: number;
+  to: number;
+}
+/**
+ * Turning to the way it walks, with `spin` (Yoshi, 19 Dec 2026; measured, turning round on the run the figure swung 30°
+ * in the first frame, its fastest, and the body jumped against the legs): the turn speeds up and slows down into the new
+ * way like a body with weight (critically damped, `SPIN` 1/s: most of a turn in about a quarter of a second, at most
+ * about 18 rad/s turning round). Stopping, it finishes the turn it was in.
+ */
+const SPIN = 16;
 /**
  * The way your figure faces (a camera's yaw): with a gun up or in the air, where you look; empty-handed the way you walk,
  * and standing still it stays as it was, so you can look at it from all sides.
  */
-export function facing(was: number, look: number, vx: number, vz: number, withView: boolean, dt: number): number {
+export function facing(was: number, look: number, vx: number, vz: number, withView: boolean, dt: number, spin?: Spin): number {
   const moving = Math.hypot(vx, vz) > 0.35;
+  if (spin && !withView) {
+    if (moving) spin.to = Math.atan2(-vx, -vz);
+    else if (Number.isNaN(spin.to)) spin.to = was;
+    let yaw = was;
+    for (let left = dt; left > 1e-6; left -= 1 / 120) {
+      const h = Math.min(left, 1 / 120);
+      spin.v += (SPIN * SPIN * turnOf(spin.to - yaw) - 2 * SPIN * spin.v) * h;
+      yaw += spin.v * h;
+    }
+    return turnOf(yaw);
+  }
   const want = withView ? look : moving ? Math.atan2(-vx, -vz) : was;
-  return turnOf(was + turnOf(want - was) * (1 - Math.exp(-dt * (withView ? 18 : 11))));
+  const yaw = turnOf(was + turnOf(want - was) * (1 - Math.exp(-dt * (withView ? 18 : 11))));
+  if (spin) Object.assign(spin, { v: dt > 0 ? turnOf(yaw - was) / dt : 0, to: yaw });
+  return yaw;
 }
 
 /**
