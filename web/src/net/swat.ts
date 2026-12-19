@@ -290,6 +290,8 @@ const FOOTING = { most: 0.5, ease: 18, ahead: 0.12, up: 2.5, rise: 0.25 };
 const MAX_TWIST = 1.4;
 /** How far short of straight a leg starts to stretch more slowly (m: `reach`'s `soft`) */
 const LEG_SOFT = 0.025;
+/** The same for the arms on the gun (changing guns it goes down and out: an arm met its full stretch in one frame, 12 to 14 rad/s). */
+const ARM_SOFT = 0.03;
 /**
  * Orientation warping (as Lyra does it with its four directions): moving at an angle to where they look, the legs play
  * the one stride nearest that way (ahead, back, left, right) and turn by the rest, up to an eighth of a turn and
@@ -2097,7 +2099,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       }
       target.copy(gunAt).add(gripOffsets[0]);
       pole.copy(shoulder).addScaledVector(UP, -0.5).addScaledVector(side, 0.35).addScaledVector(back, 0.2);
-      reach(arms.r.upper, arms.r.lower, arms.r.wrist, target, pole);
+      reach(arms.r.upper, arms.r.lower, arms.r.wrist, target, pole, ARM_SOFT);
       alignHand(arms.r.wrist, gripFrame, anchors.right.turn);
       // On a horse the pistol is held in the right hand alone: the left keeps the reins.
       if (saddle && !long && rideW > 0.5) return toReins(arms.l, -1, rideW), plant();
@@ -2148,7 +2150,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
         target.lerp(along(THROW_WAY, throwPts, throwT, v2), throwW);
         pole.lerp(along(THROW_WAY, throwPoles, throwT, v2), throwW);
       }
-      reach(arms.l.upper, arms.l.lower, arms.l.wrist, target, pole);
+      reach(arms.l.upper, arms.l.lower, arms.l.wrist, target, pole, ARM_SOFT);
       const wristWas = throwW > 0.001 ? _q.copy(arms.l.wrist.quaternion) : null; // THROW: the hand as the arm carries it
       alignHand(arms.l.wrist, gripFrame, anchors.left.turn);
       if (wristWas) {
