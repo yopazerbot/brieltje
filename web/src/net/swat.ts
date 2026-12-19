@@ -281,8 +281,11 @@ const STROKE_LEG: readonly (readonly [number, number, number, number])[] = [
  * LOCK holds is on the ground where it is held, not where the clips have it (setting off down stairs it stood on the
  * tread above and was pushed 18 cm into it). So is one up on its held toes: walking down, the heel let go and the
  * foot went down to the tread the clips had moved on to, the toes still held on the one above and 16 cm into it.
+ * Past `most` the toes still take the foot up one step (`rise` m over the step the foot is on): walking up, a foot
+ * coming down on the second step had its toes over the third, 55 cm over the figure's floor, and they went up to 8 cm
+ * into its riser. A wall rises more than a step over the foot, so it stays a ledge.
  */
-const FOOTING = { most: 0.5, ease: 18, ahead: 0.12, up: 2.5 };
+const FOOTING = { most: 0.5, ease: 18, ahead: 0.12, up: 2.5, rise: 0.25 };
 const MAX_TWIST = 1.4;
 /** How far short of straight a leg starts to stretch more slowly (m: `reach`'s `soft`) */
 const LEG_SOFT = 0.025;
@@ -1452,17 +1455,18 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
           }
           const d = p.ground(ax, az, floor) - floor;
           let want = Math.abs(d) <= FOOTING.most ? d : 0; // past it a ledge: the foot as the clip has it
+          const top = Math.max(FOOTING.most, want + FOOTING.rise); // the toes: one step over the foot's own
           if (l.toe) {
             // The toes over a higher step: the foot up onto it. In the air, a little ahead of them too.
             footToe.x += ax - l.planted.x;
             footToe.z += az - l.planted.z;
             const toeUp = p.ground(footToe.x, footToe.z, floor) - floor;
-            if (toeUp > want && toeUp <= FOOTING.most) want = toeUp;
+            if (toeUp > want && toeUp <= top) want = toeUp;
             if (l.planted.y - floor - l.rest > LOCK.ground && p.speed > LOCK.still) {
               footWay.copy(fwd).multiplyScalar(p.forward).addScaledVector(right, p.side).setY(0);
               if (footWay.lengthSq() > 1e-4) footToe.addScaledVector(footWay.normalize(), FOOTING.ahead);
               const aheadUp = p.ground(footToe.x, footToe.z, floor) - floor;
-              if (aheadUp > want && aheadUp <= FOOTING.most) want = aheadUp;
+              if (aheadUp > want && aheadUp <= top) want = aheadUp;
             }
           }
           l.off += (want - l.off) * k(FOOTING.ease * (want > l.off ? FOOTING.up : 1));
