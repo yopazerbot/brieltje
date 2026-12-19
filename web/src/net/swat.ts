@@ -331,8 +331,13 @@ const MIX = { ease: 10 };
  * It holds there in the air and that foot leads, so it is the one that lands and the stride goes on from there. It goes
  * on at the rate it had and settles there critically damped (`ease` 1/s), never past it (eased straight at it, the legs
  * ran at two and a half times their sprint for the first frames: a thigh at 25 to 31 rad/s).
+ *
+ * Coming down, the leading leg reaches for the ground: over the last `reach` s before they land (from their height and
+ * their fall, at `g` m/s2) the stride goes on from the hold to `land` past that footfall, and the leading foot's lift
+ * goes. Held to the end, the pose stood still for 0,3 to 0,45 s of a 0,65 s jump, and the leading foot was still 21 cm
+ * up as they touched down: it came down a tenth of a second after the body (measured at a jog, 19 Dec 2026).
  */
-const LEAP = { hold: 0.06, ease: 8, vy: 1 };
+const LEAP = { hold: 0.06, ease: 8, vy: 1, reach: 0.3, land: 0.03, g: 9.81 };
 /**
  * Into the air and out of it (the jump's tuck and reach), critically damped at `up` and `down` 1/s (Yoshi, 19 Dec 2026;
  * measured, eased straight at the target the pose moved most in the first frame: a fifth of the way at take-off, the
@@ -1038,6 +1043,8 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
   let leapSign = -1; // LEAP: the leading foot's side (-1 left, 1 right)
   let airLast = false; // LEAP: in the air the frame before
   let leapV = 0; // LEAP: the stride's rate in the air (strides/s)
+  let leapAt = 0; // LEAP: the stride's phase on its way to the hold, without the reach for the ground
+  let leapReach = 0; // LEAP: how far the leading leg reaches for the ground (0 to 1)
   let rateWas = 0; // LEAP: the stride's rate the frame before (strides/s)
   let legYaw = NaN;
   let stepping = false;
@@ -1458,15 +1465,23 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
         leapSign = phase < 0.5 ? 1 : -1;
         leapTo = Math.max(phase, (phase < 0.5 ? 0.5 : 1) - LEAP.hold);
         leapV = Math.max(0, rateWas);
+        leapAt = phase;
+        leapReach = 0;
       }
       airLast = inAir;
       if (!inAir) leapTo = -1;
       if (leapTo >= 0) {
-        for (let left = dt; left > 1e-6 && phase < leapTo; left -= 1 / 120) {
+        for (let left = dt; left > 1e-6 && leapAt < leapTo; left -= 1 / 120) {
           const h = Math.min(left, 1 / 120);
-          leapV += (LEAP.ease * LEAP.ease * (leapTo - phase) - 2 * LEAP.ease * leapV) * h;
-          phase = Math.min(leapTo, phase + leapV * h);
+          leapV += (LEAP.ease * LEAP.ease * (leapTo - leapAt) - 2 * LEAP.ease * leapV) * h;
+          leapAt = Math.min(leapTo, leapAt + leapV * h);
         }
+        // The reach for the ground, from the time left in the air. (Kept after they land: the lift it takes away goes
+        // out with the pose in the air.)
+        const fall = (p.vy + Math.sqrt(Math.max(0, p.vy * p.vy + 2 * LEAP.g * p.air))) / LEAP.g;
+        leapReach += (1 - smooth(0.03, LEAP.reach, fall) - leapReach) * k(40);
+        const footfall = leapTo < 0.5 ? 0.5 : 1;
+        phase = (leapAt + Math.max(0, footfall + LEAP.land - leapAt) * leapReach) % 1;
       } else {
         const ground = moving >= stepW ? p.speed * dt * (1 - airW) : Math.abs(turned) * 0.3;
         phase = (((phase + ground / stride) % 1) + 1) % 1;
@@ -1727,7 +1742,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
               l.target.x += (under.x + right.x * l.sign * 0.13 - l.target.x) * w;
               l.target.z += (under.z + right.z * l.sign * 0.13 - l.target.z) * w;
             }
-            l.target.addScaledVector(UP, tuck * (TUCK.up + hop * (ahead ? TUCK.lead : -TUCK.lead)) + flyW * 0.09).addScaledVector(fwd, airW * (hop * (ahead ? TUCK.ahead : -TUCK.behind) + (1 - hop) * 0.05) - trail);
+            l.target.addScaledVector(UP, tuck * (TUCK.up + hop * (ahead ? TUCK.lead : -TUCK.lead)) * (ahead ? 1 - leapReach * hop : 1) + flyW * 0.09).addScaledVector(fwd, airW * (hop * (ahead ? TUCK.ahead : -TUCK.behind) + (1 - hop) * 0.05) - trail);
             if (!lead) l.target.addScaledVector(UP, 0.06 * kneel).addScaledVector(fwd, -0.05 * kneel);
             if (fallW > 0.01) {
               // FALL: a little apart, one knee up, pedalling slowly.
