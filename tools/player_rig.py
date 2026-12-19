@@ -628,7 +628,12 @@ def captured(rig, cap, k, c, g, rise=0.0):
         d = d + go * float(d @ go) * (w - 1)
         return np.array([d[0] * size, base + d[1] * size * high, d[2] * size])
 
-    p = Moment(rig, fit(cap.at(k, "Hips"), J["Body"][1], cap.rest[i["Hips"]]) + Y * rise)
+    pelvis = fit(cap.at(k, "Hips"), J["Body"][1], cap.rest[i["Hips"]]) + Y * rise
+    if "low" in c:
+        # Crouching: the pelvis as low as recorded, less `low` m. (Fitted to the legs' stretch as the other gaits are, a
+        # shorter stride raised it and it bobbed 17 cm a step; recorded, 3 cm.)
+        pelvis[1] = J["Body"][1] + (cap.at(k, "Hips")[1] - cap.rest[i["Hips"]][1]) * size - c["low"]
+    p = Moment(rig, pelvis)
     # `stance`: the pelvis and the chest turned to stand as that says over the stride, the back between them its share.
     lo, hi = (c["stance"][0] - cap.yaw["Hips"], c["stance"][1] - cap.yaw["Spine2"]) if "stance" in c else (0.0, 0.0)
     round_ = dict(Body=lo, Hips=lo, Abdomen=lo + 0.4 * (hi - lo), Torso=lo + 0.75 * (hi - lo), Chest=hi, Neck=0.0, Head=0.0)
@@ -655,10 +660,15 @@ def captured(rig, cap, k, c, g, rise=0.0):
         # trailing half a metre behind a figure stepping sideways.
         over = float(np.linalg.norm(((cap.at(k + 1, side + "Foot") - cap.at(k - 1, side + "Foot")) * FPS / 2 + cap.v) * [1, 0, 1]))
         planted = 1.0 if still else 1 - ease(over / max(1e-6, 0.4 * float(np.linalg.norm(cap.v))))
+        # The ball of the foot the same, by the recorded toes' own speed: pushing off it stays down while the heel comes
+        # up, and swinging it clears the ground by 5 cm too (toes hanging in a low swing counted as down in the game, which
+        # held the ball of the trailing foot: stepping to the left the right foot was left 64 cm behind).
+        over = float(np.linalg.norm(((cap.at(k + 1, side + "ToeBase") - cap.at(k - 1, side + "ToeBase")) * FPS / 2 + cap.v) * [1, 0, 1]))
+        on = max(planted, 1.0 if still else 1 - ease(over / max(1e-6, 0.4 * float(np.linalg.norm(cap.v)))))
         lowest = ankle[1] + sole
         stands = 1 - ease(max(0.0, lowest) / 0.05)
-        ankle[1] += -lowest if lowest < 0 else -lowest * planted * (1 - ease(lowest / 0.03))
-        ankle[1] = max(ankle[1], ank[1] + 0.05 * (1 - planted))
+        ankle[1] += -lowest if lowest < 0 else -lowest * on * (1 - ease(lowest / 0.03))
+        ankle[1] = max(ankle[1], ank[1] + 0.05 * (1 - planted) * (1 - on), J["Toe" + s][1] + 0.05 * (1 - on) - ball[1])
         # As stretched as the recorded leg (a standing knee's bend cut to `deep` of it): how far up the hip has to be.
         hip = p.place("UpperLeg" + s)
         far = float(np.linalg.norm(cap.at(k, side + "UpLeg") - cap.at(k, side + "Foot"))) / cap.leg[s]
@@ -676,8 +686,11 @@ def captured(rig, cap, k, c, g, rise=0.0):
         swing, out, bend, more = g["arms"]
         for s, sg in (("L", 1), ("R", -1)):
             p.set("Shoulder" + s, chest)
-            a = -sg * math.cos(math.tau * (k / cap.N - 0.02)) * rev
-            p.arm(s, swing * a + (-6 if runs else 4), out, bend + more * a, chest, turn_in=18 if runs else 8, hand=6)
+            a = 0.0 if still else -sg * math.cos(math.tau * (k / cap.N - 0.02)) * rev
+            if "hands" in c:
+                p.arm(s, c["hands"][0] + 5 * a, c["hands"][1], c["hands"][2] + 4 * a, chest, turn_in=22, hand=6)
+            else:
+                p.arm(s, swing * a + (-6 if runs else 4), out, bend + more * a, chest, turn_in=18 if runs else 8, hand=6)
     return p, legs
 
 
