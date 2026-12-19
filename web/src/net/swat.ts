@@ -283,6 +283,8 @@ const STROKE_LEG: readonly (readonly [number, number, number, number])[] = [
  */
 const FOOTING = { most: 0.5, ease: 18, ahead: 0.12, up: 2.5 };
 const MAX_TWIST = 1.4;
+/** How far short of straight a leg starts to stretch more slowly (m: `reach`'s `soft`) */
+const LEG_SOFT = 0.025;
 /**
  * Orientation warping (as Lyra does it with its four directions): moving at an angle to where they look, the legs play
  * the one stride nearest that way (ahead, back, left, right) and turn by the rest, up to an eighth of a turn and
@@ -632,15 +634,27 @@ function rotateWorld(bone: THREE.Object3D, axis: THREE.Vector3, angle: number): 
 /**
  * Two-bone IK: bend upper arm and forearm so the wrist reaches `target` (as far as the
  * arm can), with the elbow pointing towards `pole`. Legs too: thigh, shin, ankle, knee.
+ *
+ * With `soft` (m), the last of the reach is eased: past `soft` short of straight, the limb stretches ever more slowly
+ * and never locks, and `target` is moved to where it reaches (Yoshi, 19 Dec 2026). Hard, a joint snaps out of line as a
+ * target comes back in from out of reach (measured: a foot pulled in from trailing behind a turn, the knee swung 40 cm
+ * in two frames); and a foot hung from the root was drawn at a target the leg could not reach, up to 13 cm off the end
+ * of the shin.
  */
-function reach(upper: THREE.Object3D, lower: THREE.Object3D, wrist: THREE.Object3D, target: THREE.Vector3, pole: THREE.Vector3): void {
+function reach(upper: THREE.Object3D, lower: THREE.Object3D, wrist: THREE.Object3D, target: THREE.Vector3, pole: THREE.Vector3, soft = 0): void {
   const a = worldPos(upper, _a);
   const b = worldPos(lower, _b);
   const c = worldPos(wrist, _c);
   const lab = a.distanceTo(b);
   const lbc = b.distanceTo(c);
   const dir = _d.copy(target).sub(a);
-  const lat = Math.min(Math.max(dir.length(), 0.01), (lab + lbc) * 0.999);
+  let want = Math.max(dir.length(), 0.01);
+  const from = lab + lbc - soft;
+  if (soft > 0 && want > from) {
+    want = from + soft * (1 - Math.exp((from - want) / soft));
+    target.copy(a).addScaledVector(dir, want / dir.length());
+  }
+  const lat = Math.min(want, (lab + lbc) * 0.999);
   dir.normalize();
   const cosA = Math.min(1, Math.max(-1, (lab * lab + lat * lat - lbc * lbc) / (2 * lab * lat)));
   const bend = pole.clone().sub(a);
@@ -1611,7 +1625,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
             swimT.copy(worldPos(l.upper, v)).addScaledVector(slopeFwd, 0.5).addScaledVector(UP, 0.6).addScaledVector(right, l.sign * 0.1);
             pole.lerp(swimT, sitW);
           }
-          reach(l.upper, l.lower, l.ankle, l.target, pole);
+          reach(l.upper, l.lower, l.ankle, l.target, pole, LEG_SOFT);
           // The foot (hung from the root) follows its ankle when the ankle moved.
           v.copy(l.target).sub(l.planted);
           if (v.lengthSq() > 1e-6) {
