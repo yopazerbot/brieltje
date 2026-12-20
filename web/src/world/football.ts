@@ -246,8 +246,8 @@ function noRay(o: THREE.Object3D): void {
  * white, coloured per vertex (no texture, no logo). About 1,300 triangles.
  */
 function ballGeometry(): THREE.BufferGeometry {
-  const geo = new THREE.IcosahedronGeometry(BALL.r, 4).toNonIndexed();
-  const corners = new THREE.IcosahedronGeometry(1, 0).toNonIndexed().getAttribute('position');
+  const geo = new THREE.IcosahedronGeometry(BALL.r, 4); // a polyhedron has no index: a corner per triangle already
+  const corners = new THREE.IcosahedronGeometry(1, 0).getAttribute('position');
   const dirs: THREE.Vector3[] = [];
   for (let i = 0; i < corners.count; i++) {
     const d = new THREE.Vector3().fromBufferAttribute(corners, i).normalize();
