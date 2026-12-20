@@ -295,14 +295,21 @@ const STROKE_LEG: readonly (readonly [number, number, number, number])[] = [
  * higher than `fold` m under the hips: sprinting down a stair the back foot, kicked up behind in the clip and over a
  * tread up to 40 cm over the floor, went 20 cm higher than the hips (which are down for the front foot), and the knee
  * bent up over them for three frames each stride. The treads under the foot and under its toes still count: neither
- * is put into one.
+ * is put into one. Crouched, the hips go down after the lower foot only as far as a knee's joint stays `knee` m over
+ * the ground under it, and up by `rise` at the most where a knee is over a higher step: down on one knee on a stair
+ * the back foot is a step lower, and the hips went 20 to 38 cm into the treads after it. A figure that has stayed
+ * where it is (within `stay` m) for `settle` s keeps each knee over the highest ground it has been over since: a
+ * knee at the edge of a step moves over the edge as the hips come up, and went from the one step to the other and
+ * back with them (3,6 to 7 cm, without end). Not sooner: going down on the knee, the knees pass over other steps.
  */
-const FOOTING = { most: 0.5, ease: 18, ahead: 0.12, up: 2.5, rise: 0.25, keep: 0.3, fold: 0.22 };
+const FOOTING = { most: 0.5, ease: 18, ahead: 0.12, up: 2.5, rise: 0.25, keep: 0.3, fold: 0.22, knee: 0, stay: 0.03, settle: 0.6 };
 const MAX_TWIST = 1.4;
 /** How far short of straight a leg starts to stretch more slowly (m: `reach`'s `soft`) */
 const LEG_SOFT = 0.025;
 /** The same for the arms on the gun (changing guns it goes down and out: an arm met its full stretch in one frame, 12 to 14 rad/s). */
 const ARM_SOFT = 0.03;
+/** The knee bends to the front of the line from the hip to the ankle: the point it bends towards at least this far (m) over that line, where the foot is ahead of the hip. */
+const KNEE_OVER = 0.35;
 /**
  * Orientation warping (as Lyra does it with its four directions): moving at an angle to where they look, the legs play
  * the one stride nearest that way (ahead, back, left, right) and turn by the rest, up to an eighth of a turn and
@@ -789,6 +796,18 @@ function reach(upper: THREE.Object3D, lower: THREE.Object3D, wrist: THREE.Object
   turnBone(lower, _c.clone().sub(_b), target.clone().sub(_b));
 }
 
+/**
+ * The knee to the front of the leg, never back under it: lifts the point it bends towards (`to`) KNEE_OVER clear of the
+ * line from the hip to the foot's `target`, where the foot is ahead of the hip (`fwd`: the way the figure faces). With a
+ * foot as high as the hips ahead of them (down on one knee on a stair, the front foot two steps up) the knee pointed
+ * down into the steps.
+ */
+function kneeFront(hip: THREE.Vector3, target: THREE.Vector3, to: THREE.Vector3, fwd: THREE.Vector3): void {
+  const ahead = (target.x - hip.x) * fwd.x + (target.z - hip.z) * fwd.z;
+  const far = (to.x - hip.x) * fwd.x + (to.z - hip.z) * fwd.z;
+  if (ahead > 0.05 && far > 0.2) to.y = Math.max(to.y, hip.y + Math.min(2, (target.y - hip.y) / ahead) * far + KNEE_OVER);
+}
+
 const smooth = (a: number, b: number, x: number) => {
   const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
   return t * t * (3 - 2 * t);
@@ -882,6 +901,8 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
     off: 0,
     /** FOOTING: how high the ground is that this foot is on (m in the world; NaN on none: in the air, or past a ledge) */
     stood: NaN,
+    /** FOOTING, crouched: the ground this knee is over (m in the world; still, the highest it has been over) */
+    kneeOn: 0,
     /** LOCK: held in place (where, and the way the legs faced then), or stepping from `from` (`step` 0..1, -1 not stepping) */
     held: false, stand: false, w: 0, at: new THREE.Vector3(), atYaw: 0, from: new THREE.Vector3(), fromYaw: 0, step: -1, lift: 0,
     /** LOCK, letting go: where it was held, in the body's frame (and its heading from the legs', rad), over `fade` s */
@@ -1094,6 +1115,9 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
   let lockSpeed = 0; // LOCK: the speed a frame ago (setting off: no standing step)
   let foldY = Infinity; // FOOTING: as high as a step takes an ankle (m in the world: `fold` under the hips, as they were drawn last)
   let floorWas = NaN; // FOOTING: how high the figure stood a frame ago (m in the world; NaN: its feet were not on steps then)
+  let kneeMost = Infinity; // FOOTING, crouched: as far down as the hips go after the feet before a knee is in the ground under it (m; under 0: up)
+  const kneeAt = { x: NaN, z: NaN, yaw: 0 }; // FOOTING: where the figure was, and faced, when it last moved
+  let kneeStill = 0; // FOOTING: how long it has been there, crouched (s)
   let idleW = 0; // IDLE: how still they stand
   const idleSeed = Math.random() * 10; // not all in step
   let glanceIn = IDLE.every[0] + Math.random() * (IDLE.every[1] - IDLE.every[0]);
@@ -1584,12 +1608,14 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       // Each foot on the ground under it (a kerb, a stair, a slope): its target up or down by the difference from the
       // floor the figure stands on, the hips down as far as the lower foot needs. On the ground only, walking or standing.
       let footing = false;
+      let treads = false; // the feet take the ground under them this frame
       const fold = foldY;
       foldY = Infinity; // none, until the legs are placed again (below)
       // Not in water over half a metre deep: past the bed you see a pond goes on down unseen (world/water.ts), so the bed
       // under a foot is over the floor they walk on and would bend the knees.
       if (ikLegs && p.ground && alive && !riding && !flying && airW < 0.5 && swimW < 0.5 && ladW < 0.5 && sitW < 0.5 && (p.wade ?? 0) < 0.5) {
         const floor = root.matrixWorld.elements[13];
+        treads = true;
         // The figure a stair lower or higher than a frame ago: each foot starts from where it was in the world, not
         // from as far over the floor as it was.
         const sunk = Math.abs(floorWas - floor) <= FOOTING.most ? floorWas - floor : 0;
@@ -1647,12 +1673,17 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
           if (l.toe) worldPos(l.toe, l.clipToe);
         }
         const sitDrop = sitW > 0.005 ? sitW * Math.max(0, worldPos(hips, v).y - root.matrixWorld.elements[13] - SIT.hips) : 0; // SIT: down onto the slide
-        const drop = (CROUCH_DROP * crouchW * ownCrouch + dip + sitDrop + (footing ? Math.max(0, -Math.min(legs[0].off, legs[1].off)) : 0)) * live;
+        // FOOTING: the hips down as far as the lower foot needs. Crouched, no further than a knee has room over the ground
+        // under it, and up where a knee is over a higher step: down on one knee on a stair the hips went 20 to 38 cm into
+        // the treads after the back foot, the knees with them (measured 20 Dec 2026).
+        let step = footing ? Math.max(0, -Math.min(legs[0].off, legs[1].off)) : 0;
+        if (crouchW > 0.01 && kneeMost < step) step += (kneeMost - step) * crouchW;
+        const drop = (CROUCH_DROP * crouchW * ownCrouch + dip + sitDrop + step) * live;
         const ride = riding ? 1 : 0;
         const bob = flyW * Math.sin(clock * 1.7) * 0.04;
         // IDLE: the weight from one leg to the other, the hips a little lower over the one that takes it.
         const sway = idleW > 0.01 && lockW > 0.5 ? Math.sin((Math.PI * 2 * clock) / IDLE.period + idleSeed) * IDLE.sway * idleW : 0;
-        if (drop > 1e-3 || bob !== 0 || sway !== 0) {
+        if (Math.abs(drop) > 1e-3 || bob !== 0 || sway !== 0) {
           worldPos(hips, v);
           v.y -= drop - bob + Math.abs(sway) * 0.3;
           v.addScaledVector(right, sway);
@@ -1757,6 +1788,13 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
         }
         lockSpeed = p.speed;
         foldY = worldPos(hips, v).y - FOOTING.fold;
+        let kneeRoom = Infinity;
+        const rx = root.matrixWorld.elements[12];
+        const rz = root.matrixWorld.elements[14];
+        if (!(Math.hypot(rx - kneeAt.x, rz - kneeAt.z) < FOOTING.stay) || Math.abs(wrap(legsYaw - kneeAt.yaw)) > 0.1 || crouchW < 0.9) {
+          Object.assign(kneeAt, { x: rx, z: rz, yaw: legsYaw });
+          kneeStill = 0;
+        } else kneeStill += dt;
         for (const l of legs) {
           l.target.copy(l.planted);
           if (cycling) {
@@ -1851,7 +1889,16 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
             swimT.copy(worldPos(l.upper, v)).addScaledVector(slopeFwd, 0.5).addScaledVector(UP, 0.6).addScaledVector(right, l.sign * 0.1);
             pole.lerp(swimT, sitW);
           }
+          if (!riding) kneeFront(worldPos(l.upper, v), l.target, pole, fwd);
           reach(l.upper, l.lower, l.ankle, l.target, pole, LEG_SOFT);
+          if (treads && crouchW > 0.01) {
+            // FOOTING: the room this knee has left, as it is drawn (past `most` over the floor a wall, not a step).
+            worldPos(l.lower, v);
+            const g = p.ground!(v.x, v.z, floorY);
+            const on = g - floorY <= FOOTING.most ? g : floorY;
+            l.kneeOn = kneeStill > FOOTING.settle ? Math.max(l.kneeOn, on) : on;
+            kneeRoom = Math.min(kneeRoom, v.y - l.kneeOn - FOOTING.knee);
+          }
           // The foot (hung from the root) follows its ankle when the ankle moved.
           v.copy(l.target).sub(l.planted);
           if (v.lengthSq() > 1e-6) {
@@ -1885,7 +1932,12 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
             l.foot.updateMatrixWorld(true);
           }
         }
-      }
+        if (kneeRoom < Infinity) {
+          // Up by a step at the most; quicker as the room goes than as it comes.
+          const most = Math.max(-FOOTING.rise, step + kneeRoom);
+          kneeMost = kneeMost < Infinity ? kneeMost + (most - kneeMost) * k(FOOTING.ease * (most < kneeMost ? FOOTING.up : 1)) : most;
+        } else kneeMost = Infinity;
+      } else kneeMost = Infinity;
 
       // Upper body: turned back to where they look (shared down the spine and neck), and the head
       // looking up and down with them.
