@@ -540,9 +540,15 @@ CAPTURED = dict(
     # its stride made 14% and 47% shorter.
     Walk=dict(src=("walk", "std_s77_t46_o51"), speed=1.4, period=1.055, tuck=(9, 0.5), floor=True),
     Walk_Slow=dict(src=("walk", "std_s18_t13_o55"), speed=0.7, period=1.45, tuck=(9, 0.5), floor=True),
-    Walk_Back=dict(src=("rifle", "walk_backward"), speed=1.2, period=1.02, arms=False, deep=0.5, lean=0.3, stance=GUN),
-    Walk_Left=dict(src=("rifle", "walk_left"), speed=1.2, period=1.0, arms=False, lean=0.3, stance=GUN),
-    Walk_Right=dict(src=("rifle", "walk_right"), speed=1.2, period=1.0, arms=False, lean=0.3, stance=GUN),
+    # Backwards and sideways from the pack `side`: the library's walk with a rifle held, fitted to this figure, its speed,
+    # stride and pace set in the library's own tool near the game's 1,2 m/s (backwards recorded at 1,24 m/s, a stride of
+    # 1,28 m in 1,03 s; sideways 1,27 m/s, 1,27 m in 1,00 s, the step to the right the same one in a mirror), played at
+    # the recorded stride. Before, from a 1,94 m/s pack on another body, the strides made a third shorter: sideways the
+    # legs bowed out, backwards the knees stayed bent. `bob`: the pelvis rises and falls 60% of what it came to (5 cm at
+    # the head, as before; the recordings' own came to 8).
+    Walk_Back=dict(src=("side", "back_st100_sp25_o85"), speed=1.2, period=1.07, arms=False, lean=0.3, bob=0.6, stance=GUN),
+    Walk_Left=dict(src=("side", "left_h100_s50_o70"), speed=1.2, period=1.06, arms=False, lean=0.3, bob=0.6, stance=GUN),
+    Walk_Right=dict(src=("side", "leftmirror_h100_s50_o70"), speed=1.2, period=1.06, arms=False, lean=0.3, bob=0.6, stance=GUN),
     # The jog and the run from the pack `own`: the same library's clips fitted by its maker to this figure's own body
     # (the figure was handed to it in its rest pose), and picked for their speed. The jog is recorded at 2,57 m/s and
     # the run at 4,64: the stride is 3% and 10% shorter than recorded. Before, the jog came from a 1,94 m/s clip made
@@ -557,18 +563,23 @@ CAPTURED = dict(
     # Standing: `still`, nothing covered; `keys`: so many moments of it, evenly spread (it moves slowly).
     Idle_Neutral=dict(src=("male", "idle"), still=True, keys=100),
     # Crouching (the game's own was the hips let down over the walk: a deep squat, the arms hanging): down on one knee
-    # standing still, and the low walk in four directions at the crouching speed. `low`: the pelvis as recorded, that much
-    # lower (the head comes where the game's own crouch had it, 37 cm under standing). `hands`: the arms without a gun, held
-    # ahead over the knees (swing, out, bend in degrees) instead of the pack's rifle.
+    # standing still (the pack `rifle`), and the low walk in four directions from the pack `side`: the library's crouched
+    # walk set near its slowest (ahead recorded at 0,59 m/s, a stride of 1,26 m in 2,13 s; sideways 0,59 m/s, 1,13 m in
+    # 1,90 s, to the right in a mirror; backwards 0,67 m/s, 1,12 m in 1,67 s), each played at its recorded stride at the
+    # crouching speed, so over its own period. Before, the rifle pack's 2 m strides were made 60% shorter: a shuffle, the
+    # knees together. `low`: the pelvis as recorded, that much lower, the four at one height (the head comes where the
+    # game's own crouch had it, 37 cm under standing). `bob`: its rise and fall 60% of the recorded one. `hands`: the arms
+    # without a gun, held ahead over the knees (swing, out, bend in degrees) instead of the pack's rifle.
     Crouch_Idle=dict(src=("rifle", "idle_crouching"), still=True, keys=32, arms=False, hands=(26, 8, 78), low=-0.045, lean=0.6, stance=GUN),  # 4,5 cm up: the knee on the ground, not in it
-    Crouch_Walk=dict(src=("rifle", "walk_crouching_forward"), speed=0.63, period=1.3, arms=False, hands=(-2, 10, 88), low=0.06, lean=0.7, stance=GUN),
-    Crouch_Back=dict(src=("rifle", "walk_crouching_backward"), speed=0.63, period=1.3, arms=False, hands=(-2, 10, 88), low=0.06, lean=0.7, stance=GUN),
-    Crouch_Left=dict(src=("rifle", "walk_crouching_left"), speed=0.63, period=1.3, arms=False, hands=(-2, 10, 88), low=0.06, lean=0.7, stance=GUN),
-    Crouch_Right=dict(src=("rifle", "walk_crouching_right"), speed=0.63, period=1.3, arms=False, hands=(-2, 10, 88), low=0.06, lean=0.7, stance=GUN),
+    Crouch_Walk=dict(src=("side", "cfwd_st0_sp7_o50"), speed=0.63, period=2.0, arms=False, hands=(-2, 10, 88), low=0.07, lean=0.55, bob=0.6, stance=GUN),
+    Crouch_Back=dict(src=("side", "cback_st0_sp10_o50"), speed=0.63, period=1.78, arms=False, hands=(-2, 10, 88), low=0.15, lean=0.55, bob=0.6, stance=GUN),
+    Crouch_Left=dict(src=("side", "cleft_h0_s11_o50"), speed=0.63, period=1.79, arms=False, hands=(-2, 10, 88), low=0.115, lean=0.55, bob=0.6, stance=GUN),
+    Crouch_Right=dict(src=("side", "cleftmirror_h0_s11_o50"), speed=0.63, period=1.79, arms=False, hands=(-2, 10, 88), low=0.11, lean=0.55, bob=0.6, stance=GUN),
 )
 # Sideways and backwards a figure without a gun turns and walks forward (swat.ts), so those gaits show with a gun up:
-# from the pack recorded with a rifle held, the same stance in every direction (the other pack's strafes turn the pelvis
-# 70 degrees to the way and lean over, which read as falling sideways behind a gun that points ahead).
+# from recordings with a rifle held (the packs `rifle` and `side`), the same stance in every direction (the other pack's
+# strafes turn the pelvis 70 degrees to the way and lean over, which read as falling sideways behind a gun that points
+# ahead).
 # A hand at rest: the fingers a little bent (degrees per bone), the thumb beside the first finger.
 LOOSE = dict(Index=(8, 24, 34), Middle=(12, 32, 44), Ring=(16, 38, 50), Pinky=(20, 42, 54), Thumb=((0.8, -0.4, 0.45), (0.9, -0.2, 0.4), (0.95, -0.1, 0.3)))
 SPINE = dict(Body="Hips", Hips="Hips", Abdomen="Spine", Torso="Spine1", Chest="Spine2", Neck="Neck", Head="Head")
@@ -672,8 +683,13 @@ def captured(rig, cap, k, c, g, rise=0.0):
     pelvis = fit(cap.at(k, "Hips"), J["Body"][1], cap.rest[i["Hips"]]) + Y * rise
     if "low" in c:
         # Crouching: the pelvis as low as recorded, less `low` m. (Fitted to the legs' stretch as the other gaits are, a
-        # shorter stride raised it and it bobbed 17 cm a step; recorded, 3 cm.)
-        pelvis[1] = J["Body"][1] + (cap.at(k, "Hips")[1] - cap.rest[i["Hips"]][1]) * size - c["low"]
+        # shorter stride raised it and it bobbed 17 cm a step; recorded, 3 cm.) `bob`: its rise and fall that much of the
+        # recorded one, about the same middle height.
+        y = cap.at(k, "Hips")[1]
+        if "bob" in c:
+            m = float(cap.Q[:, i["Hips"], 1].mean())
+            y = m + (y - m) * c["bob"]
+        pelvis[1] = J["Body"][1] + (y - cap.rest[i["Hips"]][1]) * size - c["low"]
     p = Moment(rig, pelvis)
     # `stance`: the pelvis and the chest turned to stand as that says over the stride, the back between them its share.
     lo, hi = (c["stance"][0] - cap.yaw["Hips"], c["stance"][1] - cap.yaw["Spine2"]) if "stance" in c else (0.0, 0.0)
@@ -799,7 +815,7 @@ def recorded(rig):
         for _ in range(2):
             rise = (np.roll(rise, 1) + 2 * rise + np.roll(rise, -1)) / 4
         made = [captured(rig, cap, k, c, g, rise[i]) for i, k in enumerate(ks)]
-        if "bob" in c:
+        if "bob" in c and "low" not in c:  # (crouching: captured() takes it from the recording)
             # The pelvis up and down by `bob` of what it came to: a stride played quicker than it was recorded leaves the
             # ground for a shorter time, and rises less (by the square of the time).
             y = np.array([m[0].P["Body"][1] for m in made])
