@@ -2,10 +2,11 @@
 // has no right, Bob types the code (and the admin is the third). Every WebSocket message is logged, and the check proves
 // that Alice is sent nothing of the inside (door states, broken panes), that she is held at the door and told so, that
 // Bob walks in, and that when the admin revokes the code Bob is put out on the home's own spot (its portal's arrival
-// spot for a home with a portal: --home friends_house). Then, from one sender:
+// spot for a home with a portal: --home friends_house, --home molenhoek_home). Then, from one sender:
 // the inside endpoint refuses, and wrong codes for the home, for a made-up id and for a home without a code give the same
 // refusal after the same work (times compared), the ninth in ten minutes a 429.
 //
+//   BRIEL_GUESTS_TOGETHER=1 ADMIN_PASSWORD=... PORT=8457 node server.mjs      (in web/: its two players are guests)
 //   ADMIN_PASSWORD=... node tools/dev/walkin_ws_check.mjs --api http://localhost:8457 [--home kapellenhoek_home]
 //
 // The password comes from the environment and is never printed; nor is the code. Each run needs a fresh server (the
@@ -25,10 +26,12 @@ if (!password) throw new Error('ADMIN_PASSWORD is not set');
 const H = o.home;
 const home = findHome(H);
 // Per home: its doors' prefix, its front door, the chat trip that brings a player near it (a street's spot or its own
-// portal), how far under its floor the ground in front lies, and a spot inside in its shell's frame (for a forged position).
+// portal), how far under its floor the ground in front lies, and a spot inside in its shell's frame (for a forged position:
+// on its upper floor, or at `forgedY` over the floor for a home whose upper floor is not made).
 const SPEC = {
   kapellenhoek_home: { prefix: 'kh-home-', front: 'kh-home-front', travel: 'street:kapellenhoek', ground: -0.4, forged: [-8, 5] },
   friends_house: { prefix: 'fh-', front: 'fh-front', travel: 'friends_house', ground: -0.2, forged: [-6, 9] },
+  molenhoek_home: { prefix: 'mh-home-', front: 'mh-home-front', travel: 'molenhoek_home', ground: -0.15, forged: [-3, 4], forgedY: 1 },
 }[H];
 const outSpot = home?.out ?? PORTALS.find((p) => p.id === H)?.out;
 if (!SPEC || !outSpot || !WALK_INS[H]) throw new Error(`${H} is not a walked-into home this check knows`);
@@ -189,7 +192,7 @@ await walk(a, ix, iz, floor);
 await sleep(500);
 ok('a: an open door is no way in', a.log.some((m) => m.t === 'homelock' && m.id === H));
 // A forged position deep inside (a changed page): held where she was.
-at(a, toWorld(SPEC.forged)[0], toWorld(SPEC.forged)[1], floor + 3.15);
+at(a, toWorld(SPEC.forged)[0], toWorld(SPEC.forged)[1], floor + (SPEC.forgedY ?? 3.15));
 await sleep(600);
 const aNow = (() => {
   for (let i = b.log.length - 1; i >= 0; i--) {

@@ -25,7 +25,7 @@ const call = async (method, path, body, cookie = '') => {
 const login = await call('POST', '/api/login', { username: 'admin', password });
 const cookie = login.r.headers.getSetCookie().map((c) => c.split(';')[0]).join('; ');
 const codes = {};
-for (const id of ['house', 'bungalow', 'molenhoek_end', 'kapellenhoek_home', 'friends_house']) codes[id] = (await call('POST', `/api/admin/homes/${id}/code`, {}, cookie)).data.code;
+for (const id of ['house', 'bungalow', 'molenhoek_end', 'kapellenhoek_home', 'friends_house', 'molenhoek_home']) codes[id] = (await call('POST', `/api/admin/homes/${id}/code`, {}, cookie)).data.code;
 
 const b = await launch({ port: Number(o.port) });
 const ok = (name, pass, extra = '') => console.log(`${pass ? 'ok  ' : 'FAIL'} ${name} ${extra}`);
@@ -134,6 +134,20 @@ try {
   ok('friends\' house inside installed', (await ev("briel.insides.packs.has('friends_house')")) === true);
   await shot('friends-open-front', fox, foz, ff.floor - 0.2, fLook, 0.02);
   for (const [name, y] of [['gf', 0.02], ['f1', friendsShell.levels[1].floor + 0.02]]) await shot(`friends-${name}`, ...friendsWorld([-6, 9]), ff.floor + y, 2.2, -0.05);
+  // 4d. Home 6 on Molenhoek: locked from its lawn, then open, then a picture on its ground floor.
+  const home6Shell = JSON.parse(readFileSync(new URL('../../web/src/data/molenhoek_home_shell.json', import.meta.url), 'utf8'));
+  const hf = home6Shell.frame;
+  const home6World = ([x, z]) => [hf.o[0] + x * Math.cos(hf.a) + z * Math.sin(hf.a), hf.o[1] - x * Math.sin(hf.a) + z * Math.cos(hf.a)];
+  const [hox, hoz] = home6World([-7, -9]); // on its lawn, before its front door
+  const [hcx, hcz] = home6World([-7, 4]);
+  const hLook = Math.atan2(-(hcx - hox), -(hcz - hoz));
+  ok('home 6: no inside before its code', (await ev("briel.insides.packs.has('molenhoek_home')")) === false);
+  await shot('home6-locked-front', hox, hoz, hf.floor - 0.15, hLook, 0.02);
+  ok('home 6 unlocked', (await ev(`briel.homeLocks.unlock('molenhoek_home', ${JSON.stringify(codes.molenhoek_home)})`)) === '');
+  await b.sleep(3000);
+  ok('home 6 inside installed', (await ev("briel.insides.packs.has('molenhoek_home')")) === true);
+  await shot('home6-open-front', hox, hoz, hf.floor - 0.15, hLook, 0.02);
+  await shot('home6-gf', ...home6World([-3, 4]), hf.floor + 0.02, 2.2, -0.05);
   // 5. The Zombies game alone starts at the house (its grid is built from the shell and the installed insides).
   await b.evaluate("briel.zombiesSolo.start('house')", false);
   await b.sleep(4000);
