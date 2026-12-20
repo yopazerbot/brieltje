@@ -59,6 +59,13 @@ export const PORTALS = [
     id: 'football', name: 'Football ground', sub: 'Smetlede', color: '#e53935', words: ['voetbal', 'voetbalveld', 'soccer', 'pitch', 'fc', 'fcsmetlede', 'terrein', 'wellebeek'], village: true,
     x: -288.54, z: -1195.52, yaw: 1.297, out: [-292.15, -1191.52, 1.297], car: [-282.5, -1222.0, Math.PI],
   },
+  // The friends' house, on open ground by the country road west of Briel (Yoshi, 20 Dec 2026: a friend's house, not a
+  // house of the village; tools/friends_house.py): the pad on the grass in front, right of the drive; you come out
+  // facing the front door; the car on the drive, its nose to the carport.
+  {
+    id: 'friends_house', name: "Friends' house", sub: 'Briel', color: '#80cbc4', words: ['friends', 'friend', 'vrienden', 'vriend', 'vriendenhuis'], village: true,
+    x: -435.83, z: -399.34, yaw: -2.772, out: [-434.89, -396.91, -2.772], car: [-430.08, -399.73, -2.772],
+  },
 ];
 
 /** The portal a word in the chat names: its id or one of its words, else the first whose name starts with it. */

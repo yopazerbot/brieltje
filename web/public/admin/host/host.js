@@ -14,7 +14,7 @@
   const $ = (id) => document.getElementById(id);
   const KINDS = { hide: 'Hide and seek', tag: 'Tag', treasure: 'Treasure hunt', teams: 'Team against team', zombies: 'Zombies', duel: 'Zombies duel', flag: 'Steal the flag', assault: 'Attack and defend' };
   // Where a team of the teams game can start (server/teamStarts.mjs START_PLACES: the portals' places), besides your own spots.
-  const START_NAMES = { house: 'the house', bungalow: 'the bungalow', church: 'the church square', school: 'the school', molenhoek: 'Molenhoek', molenhoek_mid: 'the middle of Molenhoek', molenhoek_end: 'the end of Molenhoek', sparrenhof: 'the Sparrenhof', football: 'the football ground' };
+  const START_NAMES = { house: 'the house', bungalow: 'the bungalow', church: 'the church square', school: 'the school', molenhoek: 'Molenhoek', molenhoek_mid: 'the middle of Molenhoek', molenhoek_end: 'the end of Molenhoek', sparrenhof: 'the Sparrenhof', football: 'the football ground', friends_house: 'the friends\' house' };
   // Steal the flag's fields (shared/flagFields.mjs): blue always at the church.
   const FIELDS = { compact: 'Compact: church and Molenhoek', village: 'Village: church and Sparrenhof' };
   const PLACES = { house: 'The house', bungalow: 'The bungalow', church: 'The church square', molenhoek: 'Molenhoek', molenhoek_mid: 'Molenhoek, middle', molenhoek_end: 'Molenhoek, end', sparrenhof: 'Sparrenhof' };

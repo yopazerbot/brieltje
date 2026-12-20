@@ -5426,6 +5426,8 @@ async function buildVillage(): Promise<void> {
   for (const m of models) clearFences(data, m.userData.fencesGone as [number, number][][] | undefined); // the cemetery's hedges in place of the data's fences
   for (const m of models) data.trees.push(...((m.userData.trees as VillageData['trees'] | undefined) ?? [])); // their own trees (home 4's young birches), drawn as the village's
   if (brickModel) uplights.add(brickModel); // their spotlights and the door's lantern at night (world/uplights.ts)
+  const friendsModel = models.find((m) => m.userData.landmark === 'friends_house');
+  if (friendsModel) uplights.add(friendsModel); // the friends' house: its young trees' spotlights and the light by its front door
   const kept = withoutLandmarks(data, models.map((m) => m.userData.landmark as string), models.flatMap((m) => (m.userData.replaces as Ring[] | undefined) ?? []));
   kept.unfiltered = data; // the roofs look behind them in the whole village, with the houses our models stand in for (world/roofPlan.ts)
   const drawn = withRoadDetail(kept);
@@ -5621,6 +5623,16 @@ async function buildVillage(): Promise<void> {
     for (const m of models) m.visible = true;
     const at = new THREE.Vector3(cafe.x, house.ground + terrain.height(cafe.x, cafe.z), cafe.z);
     groundShade.bakeVillage(renderer, scene, sun, [tiles.group], house.ground, at, 180, phone ? 1024 : 2048, 'sparrenhof');
+  }
+  // And so has the friends' house on its open ground west of Briel (its portal), 120 m round: without one its shadow on
+  // the grass would come from the coarse image of the whole map, where a house is a few texels.
+  const friends = PORTALS.find((p) => p.id === 'friends_house');
+  if (friends && friendsModel) {
+    await between();
+    tiles.showAll();
+    for (const m of models) m.visible = true;
+    const at = new THREE.Vector3(friends.x, house.ground + terrain.height(friends.x, friends.z), friends.z);
+    groundShade.bakeVillage(renderer, scene, sun, [tiles.group], house.ground, at, 120, phone ? 512 : 1024, 'friends_house');
   }
   await between();
   tiles.showAll();
