@@ -368,8 +368,10 @@ export function roomGlass<T extends THREE.MeshStandardMaterial>(m: T): T {
 /**
  * Glass with a real inside behind it (see-through): it mirrors the street, and lets through what it does not reflect,
  * instead of thinning its reflection with its opacity as three.js's blending would.
+ * `f0`: what one drawn face mirrors seen straight on. 0.08 is double glazing (about twice one surface's 4%); a single
+ * sheet indoors, whose two faces are both drawn, takes 0.04 a face.
  */
-export function clearGlass<T extends THREE.MeshStandardMaterial>(m: T): T {
+export function clearGlass<T extends THREE.MeshStandardMaterial>(m: T, f0 = 0.08): T {
   if (patched.has(m)) return m;
   patched.add(m);
   probeUsers.add(m);
@@ -379,21 +381,20 @@ export function clearGlass<T extends THREE.MeshStandardMaterial>(m: T): T {
     before.call(m, shader, renderer);
     probeOn(shader);
     shader.fragmentShader = shader.fragmentShader
-      // Double glazing: about twice one surface's reflection.
-      .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\nmaterial.specularColor = vec3( 0.08 );\nmaterial.specularColorBlended = material.specularColor;')
+      .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>\nmaterial.specularColor = vec3( ${f0.toFixed(3)} );\nmaterial.specularColorBlended = material.specularColor;`)
       .replace(
         '#include <opaque_fragment>',
         `#include <opaque_fragment>
         {
           // As much is covered as is reflected (fresnel, with the glass's own tint on top); the rest shows through.
           float gcNV = saturate( dot( geometryNormal, geometryViewDir ) );
-          float gcF = 0.08 + 0.92 * pow( 1.0 - gcNV, 5.0 );
+          float gcF = ${f0.toFixed(3)} + ${(1 - f0).toFixed(3)} * pow( 1.0 - gcNV, 5.0 );
           float gcA = clamp( diffuseColor.a + ( 1.0 - diffuseColor.a ) * gcF + 0.25 * glassWater, 0.0, 1.0 );
           gl_FragColor = vec4( ( totalDiffuse * diffuseColor.a + totalSpecular + totalEmissiveRadiance ) / max( gcA, 0.01 ), gcA );
         }`,
       );
   };
-  m.customProgramCacheKey = () => `${key}|clearGlass`;
+  m.customProgramCacheKey = () => `${key}|clearGlass${f0 === 0.08 ? '' : f0}`;
   m.needsUpdate = true;
   return m;
 }

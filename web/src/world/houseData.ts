@@ -19,6 +19,8 @@ export interface Prism {
   k?: string;
   /** Frosted glass */
   matte?: boolean;
+  /** One sheet of clear glass indoors (a stairwell's glass wall, a balustrade): hardly a tint, half a window's reflection */
+  sheet?: boolean;
   /**
    * Out on the relief (a ground cover, hedge or fence): y0 and y1 are above the ground there, and
    * the browser cuts the shape along a grid of this many metres and lifts each corner onto it.

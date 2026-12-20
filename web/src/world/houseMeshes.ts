@@ -111,6 +111,7 @@ const SPECS: Record<string, MatSpec> = {
   alu_out: { tint: '#45322e', rough: 0.5, metal: 0.3 }, // window frames outside: RAL 8017 chocolate brown
   alu_in: { tint: '#f1ece1', rough: 0.5, metal: 0.05 }, // window frames inside: RAL 9010 white
   brass: { tint: '#c9a35c', rough: 0.28, metal: 1 },
+  champagne: { tint: '#ecc88f', rough: 0.4, metal: 0.5 }, // light gold anodised metal: the frames of the stair's glass
   mirror: { tint: '#e9eef2', rough: 0.02, metal: 1 },
   niche: { tint: '#c79a6a', emissive: '#ffcf8f', rough: 0.6 },
 };
@@ -659,6 +660,25 @@ function extruded(p: Prism, steps: number): THREE.BufferGeometry {
 }
 
 /**
+ * One sheet of clear glass indoors (a block with `sheet`): a room on both sides, and often a second sheet behind it. As a
+ * window (opacity 0.18, double glazing's reflection, both faces drawn) two sheets in a row let a third of the stair
+ * behind them through and read as white fog. This one has hardly a tint and one surface's reflection a face, so it shows
+ * by what it mirrors, more the flatter it is seen, and by its edge.
+ */
+function sheetGlass(): THREE.Material {
+  return clearGlass(new THREE.MeshPhysicalMaterial({
+    color: '#dfeff5',
+    roughness: 0.03,
+    metalness: 0,
+    transparent: true,
+    opacity: 0.03,
+    envMapIntensity: 1,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  }), 0.04);
+}
+
+/**
  * Build one merged mesh per material: a handful of draw calls for the whole
  * house. Window panes stay separate meshes so they can break one by one;
  * each remembers its block number in `userData.glassIndex`. `shell`: the outside of a home (src/data/house_shell.json),
@@ -670,9 +690,11 @@ export function buildHouseMeshes(prisms: Prism[], renderer: THREE.WebGLRenderer,
   const panes = new Map<number, THREE.Mesh>();
   const glass = makeMaterial('glass', renderer);
   const frosted = new THREE.MeshPhysicalMaterial({ color: '#c3d0d6', roughness: 0.45, transparent: true, opacity: 0.86, side: THREE.DoubleSide });
+  let sheet: THREE.Material | null = null;
   prisms.forEach((p, i) => {
     if (p.m === 'glass') {
-      const pane = new THREE.Mesh(prismGeometry(p), p.matte ? frosted : glass);
+      if (p.sheet) sheet ??= sheetGlass();
+      const pane = new THREE.Mesh(prismGeometry(p), p.matte ? frosted : p.sheet ? sheet! : glass);
       pane.userData.glassIndex = p.glass ?? i;
       pane.renderOrder = 1;
       panes.set(p.glass ?? i, pane);

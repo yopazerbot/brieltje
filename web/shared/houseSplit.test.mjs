@@ -30,7 +30,7 @@ const SKIP = havePrivate ? false : 'web/.private/ is absent (cloud clone or CI):
 // Materials that only occur inside a home (tools/house_split.py INSIDE_MATERIALS). 'ceiling' is the slabs' material.
 const INSIDE_MATERIALS = [
   'floor_wood', 'floor_bath', 'floor_tile', 'terrazzo', 'rust_tile', 'pink', 'pink_tile', 'oak', 'walnut',
-  'veneer', 'terracotta', 'ceramic', 'brass', 'mirror', 'niche', 'black_glass', 'steel', 'stair', 'rail',
+  'veneer', 'terracotta', 'ceramic', 'brass', 'champagne', 'mirror', 'niche', 'black_glass', 'steel', 'stair', 'rail',
 ];
 // The names the shell's blocks may carry: floors and roofs seen from outside, the garden's surfaces.
 const SHELL_NAMES = new Set([
