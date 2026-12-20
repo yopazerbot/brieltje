@@ -546,6 +546,21 @@ export function bodyReady(i: number): Promise<boolean> {
 export const swatReady: Promise<boolean> = bodyReady(0);
 
 export const hasSwat = (): boolean => !!templates[0];
+
+let standIn: THREE.SkinnedMesh | null = null;
+/**
+ * A figure that stands in for every figure's shadow: never drawn, only handed to the renderer to have its shader built
+ * (main.ts, before the warm-up frames). three builds the shader that draws a caster into the shadow maps the first time
+ * the caster is drawn, inside a frame, and asks the chip about it at once: the page stopped 1.4 to 2.5 s at the first
+ * figure in view (measured, 20 Dec 2026). The material is what three makes for a figure there (its depth material with
+ * the caster's shadow side and map: WebGLShadowMap getDepthMaterial), so the shader built for this one is the one three
+ * then finds. Kept for good: the shader goes when its last material does. Null until the man's model is in.
+ */
+export function shadowStandIn(): THREE.Object3D | null {
+  const t = templates[0];
+  if (!t) return null;
+  return (standIn ??= new THREE.SkinnedMesh(t.near, new THREE.MeshDepthMaterial({ side: THREE.DoubleSide, map: NO_GLOW })));
+}
 /** Body `i`'s model is in. */
 export const hasBody = (i: number): boolean => !!templates[i];
 /** How many bodies' models are in: a figure made before its own was is made again when this changes (world/footCam.ts). */

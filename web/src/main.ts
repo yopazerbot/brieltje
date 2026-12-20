@@ -87,7 +87,7 @@ import { PolicePage } from './world/police';
 import { MarketStall } from './world/stall';
 import { Avatars } from './net/avatars';
 import type { Body } from './net/swat';
-import { hasSwat, NOTICE, setFigureDetail, setTeamGlow } from './net/swat';
+import { hasSwat, NOTICE, setFigureDetail, setTeamGlow, shadowStandIn } from './net/swat';
 import { Parachutes } from './world/parachutes';
 import { DropView } from './world/dropView';
 import { CarCrashes } from './world/carCrashes';
@@ -269,6 +269,22 @@ canvas.addEventListener('webglcontextlost', () => {
 
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(72, window.innerWidth / window.innerHeight, 0.05, 2000);
+// three draws a render's shadow maps with the light counts of the scene's render before it (WebGLRenderer.render: the
+// shadow maps come before the render's own lights are counted), and those counts are part of a shader's key. After a
+// helper picture of the scene through a camera that sees no lights (the grass's relief: world/grassTufts.ts, the dusk
+// shade) the next frame so looked for every shadow shader under another key, and built what it did not find inside
+// the frame: the page stopped 1 to 3 s at the first figure drawn in such a frame (measured, 20 Dec 2026). Before each
+// render of the scene its lights are counted for that render's own camera (a compile of nothing: no shader is built,
+// nothing is drawn; 0.06 ms measured), so the shadow shaders have one key. Not for a render inside another: the
+// count would empty the outer render's lists.
+const NOTHING = new THREE.Object3D();
+let sceneRenders = 0;
+scene.onBeforeRender = (_renderer, _scene, through) => {
+  if (sceneRenders++ === 0) renderer.compile(NOTHING, through, scene);
+};
+scene.onAfterRender = () => {
+  sceneRenders = Math.max(0, sceneRenders - 1);
+};
 startDiag(renderer, scene, () => quality); // only with ?diag in the address
 scene.environmentIntensity = 0.9;
 
@@ -492,7 +508,7 @@ async function getEverythingReady(at: Portal | null, zombiesStart: boolean): Pro
   helis.warm(true); // and the helicopter with its blur, blades and far copy, its shadows' programs too (src/heliPilot.ts)
   // What those four brought out has its shaders built now, beside the page's work: a shader first met inside a frame
   // stops the page until the chip has done all of that frame before it (measured: 4.8 s for one pane of glass).
-  await Promise.race([precompile(scene), new Promise((r) => setTimeout(r, Math.max(0, until - performance.now())))]);
+  await Promise.race([Promise.all([precompile(scene), precompileFigureShadow()]), new Promise((r) => setTimeout(r, Math.max(0, until - performance.now())))]);
   try {
     await warm.frames(views, renderer.info, () => glassProbe.midSet, until, (done) => getReady(0.85 + (0.15 * done) / views.length, () => t('load.ready')));
     if (!phone) await warm.calm(views, until); // the driver's freezes pass behind the start screen (src/startWarm.ts)
@@ -5354,6 +5370,21 @@ function precompile(root: THREE.Object3D): Promise<unknown> {
   back();
   renderer.setRenderTarget(was);
   return done.catch(() => undefined);
+}
+/**
+ * The shader a figure's shadow is drawn with, built beside the page's work (net/swat.ts shadowStandIn). Compiled as the
+ * shadow maps draw it: three draws those through a scene of its own without fog, and the fog is part of a shader's key.
+ */
+function precompileFigureShadow(): Promise<unknown> {
+  const standIn = renderer.shadowMap.enabled ? shadowStandIn() : null;
+  if (!standIn) return Promise.resolve();
+  const fog = scene.fog;
+  scene.fog = null;
+  try {
+    return precompile(standIn);
+  } finally {
+    scene.fog = fog;
+  }
 }
 async function buildVillage(): Promise<void> {
   village = 'loading';
