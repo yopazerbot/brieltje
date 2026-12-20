@@ -68,6 +68,14 @@ export const PORTALS = [
     id: 'friends_house', name: "Isa and Mike's house", sub: 'Briel', color: '#80cbc4', words: ['friends', 'friend', 'vrienden', 'vriend', 'vriendenhuis', 'isa', 'mike'], village: true,
     x: -440.89, z: -413.25, yaw: -2.772, out: [-439.95, -410.82, -2.772], car: [-430.08, -399.73, -2.772],
   },
+  // A friends' home on Molenhoek's far stretch, a model of its own in place of the plain house there (Yoshi, 20 Dec 2026;
+  // tools/molenhoek_home.py): the pad at the mouth of its drive, by the street and to the right of the house, so it
+  // stands clear of the view of the front; you come out on the drive facing the house; the car on the drive's left half
+  // by the street, its nose to the garage, clear of the car parked before it. Its label carries its residents' first names (AGENTS.md, Privacy).
+  {
+    id: 'molenhoek_home', name: "Maxim and Ilse's house", sub: 'Smetlede', color: '#aed581', words: ['maxim', 'ilse', 'molenhoekhuis'], village: true,
+    x: 1271.91, z: -432.98, yaw: 3.018, out: [1273.65, -430.75, 3.018], car: [1276.84, -429.65, 3.018],
+  },
 ];
 
 /** The portal a word in the chat names: its id or one of its words, else the first whose name starts with it. */

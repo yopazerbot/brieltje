@@ -203,7 +203,7 @@ import { Crash } from './world/crash';
 import { Breakage } from './world/breakage';
 import { CarWear } from './world/carDamage';
 import { TyreSpray } from './world/tyreSpray';
-import { clearFences, clearOpenGround, cutOut, fitStreetModel, loadStreetModel } from './world/streetModel';
+import { clearCovers, clearFences, clearOpenGround, cutBlocks, cutOut, fitStreetModel, loadStreetModel } from './world/streetModel';
 import { TrunkBlocks } from './world/trunkBlocks';
 import { SPIRIT, SpiritFight, spiritDev } from './world/spiritFight';
 import { render as spiritSound } from './world/spiritSound';
@@ -5427,6 +5427,12 @@ async function buildVillage(): Promise<void> {
       // Home 4's model stands where the street model had a house of its own: that one's triangles go (world/streetModel.ts cutOut).
       const home4 = street.userData.landmark === 'kapellenhoek' ? models.find((m) => m.userData.landmark === 'kapellenhoek_home') : undefined;
       for (const ring of (home4?.userData.replaces as [number, number][][] | undefined) ?? []) cutOut(street, ring, 0.9);
+      // And home 6's, on Molenhoek's far stretch (tools/molenhoek_home.py), with that house's blocks: the model has its own.
+      const home6 = street.userData.landmark === 'molenhoek_end2' ? models.find((m) => m.userData.landmark === 'molenhoek_home') : undefined;
+      for (const ring of (home6?.userData.replaces as [number, number][][] | undefined) ?? []) {
+        cutOut(street, ring, 0.9);
+        cutBlocks(data, ring);
+      }
       models.push(street);
       if (street.userData.landmark === 'molenhoek_end3') endHouse = await loadWalkIn(renderer, { id: 'molenhoek_end', model: street, village: 'molenhoek_end3', open: () => homeLocks.isOpen('molenhoek_end'), clock: sharedClock, prepare: precompile, viewer: () => camera.position }).catch(() => null);
     }
@@ -5472,9 +5478,12 @@ async function buildVillage(): Promise<void> {
   streetBakes = playing.then(() => Promise.all(models.filter(later).map((m) => bakeLight(m, renderer, Infinity, precompile))));
   for (const m of models) clearOpenGround(data, m.userData.clear as [number, number][][] | undefined); // their forecourts free of trees
   for (const m of models) clearFences(data, m.userData.fencesGone as [number, number][][] | undefined); // the cemetery's hedges in place of the data's fences
+  for (const m of models) clearCovers(data, m.userData.coversGone as [number, number][][] | undefined); // home 6 draws its own drive and terrace
   for (const m of models) data.trees.push(...((m.userData.trees as VillageData['trees'] | undefined) ?? [])); // their own trees (home 4's young birches), drawn as the village's
   if (brickModel) uplights.add(brickModel); // their spotlights and the door's lantern at night (world/uplights.ts)
   if (friendsModel) uplights.add(friendsModel); // the friends' house: its young trees' spotlights and the light by its front door
+  const home6Model = models.find((m) => m.userData.landmark === 'molenhoek_home');
+  if (home6Model) uplights.add(home6Model); // home 6 on Molenhoek: the lantern by its front door
   const kept = withoutLandmarks(data, models.map((m) => m.userData.landmark as string), models.flatMap((m) => (m.userData.replaces as Ring[] | undefined) ?? []));
   kept.unfiltered = data; // the roofs look behind them in the whole village, with the houses our models stand in for (world/roofPlan.ts)
   const drawn = withRoadDetail(kept);
@@ -5766,7 +5775,7 @@ async function loadModel(url: string): Promise<THREE.Object3D> {
   if (scene.userData.landmark === 'sparrenhof') forecourt(scene); // its gravel worn, its tracks and old setts (world/forecourt.ts)
   scene.userData.replaces = root.userData.replaces;
   scene.userData.clear = root.userData.clear; // open ground the village's trees give way on (clearOpenGround)
-  for (const k of ['trees', 'uplights', 'lantern', 'fencesGone', 'blocksOff']) scene.userData[k] = root.userData[k]; // its own trees and their lights (world/uplights.ts)
+  for (const k of ['trees', 'uplights', 'lantern', 'fencesGone', 'coversGone', 'blocksOff']) scene.userData[k] = root.userData[k]; // its own trees and their lights (world/uplights.ts)
   // Blocks measured from the origin's ground (`blocksOnGround`: tools/sparrenhof.py) go up with it.
   const lift = root.userData.blocksOnGround ? scene.position.y : 0;
   scene.userData.blocks = ((root.userData.blocks as Prism[] | undefined) ?? []).map((p) => ({ ...p, y0: p.y0 + lift, y1: p.y1 + lift }));

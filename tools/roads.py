@@ -781,6 +781,16 @@ def main():
         own = unary_union([Polygon(p) for p in json.loads(custom_garden.read_text(encoding="utf-8"))["clear"]])
         roadside_houses = [b for b in buildings_list if not own.contains(Polygon(b["p"]).centroid)]
     out["boxes"], out["bikes"] = roadside(road, roadside_houses, buildings, st["pavings"], hedges, area)
+    # A home that draws its own terrace (tools/molenhoek_home.py): no guessed car behind its front, where one would
+    # stand on the terrace in the garden (Yoshi, 20 Dec 2026). The one on its drive, before the garage, stays.
+    own_plot = ROOT / "web/src/data/molenhoek_home_shell.json"
+    if own_plot.exists():
+        shell = json.loads(own_plot.read_text(encoding="utf-8"))
+        plot = Polygon(shell["plot"]).buffer(0)
+        frame = json.loads((ROOT / "data/molenhoek_home.json").read_text(encoding="utf-8"))["frame"]
+        (ax, az), (nx, nz) = frame["A"], frame["N"]  # N: from its front into the house
+        out["parked"] = [c for c in out["parked"]
+                         if not (plot.contains(Point(c[0], c[1])) and (c[0] - ax) * nx + (c[1] - az) * nz > 0)]
     centre = unary_union([model(LineString([p[:2] for p in f["geometry"]["coordinates"]])) for f in features("Wegsegment")
                           if f["geometry"]["type"] == "LineString"]).intersection(area.buffer(60))
     taken = [Point(q[0], q[1]) for key in ("plates", "boxes", "bikes") for q in out[key]]

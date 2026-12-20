@@ -780,6 +780,7 @@ file's opening comment; run it again after adding, moving or removing a module.
 - `tools/football.py`: Build FC Smetlede's ground in Blender: the goals, the rails, fences and ball-stop nets, the floodlights, the dugouts, the clubhouse with its covered terrace...
 - `tools/football_site.py`: FC Smetlede's ground (Yoshi, 8 Nov 2026: "research the soccer field of the town.
 - `tools/friends_house.py`: The friends' house: a modern flat-roofed house on open ground by the country road west of Briel, a model of its own.
+- `tools/molenhoek_home.py`: Home 6, a friends' home on Molenhoek's far stretch: a long brick house under a steep tile roof with two dormers, its garage forward under a gable, a canopy, a conservatory and a terrace behind; a model of its own in place of the street model's plain house there.
 - `tools/garden.py`: The garden (data/garden.json sets): paving and paths, stepping slabs in the lawn, planted borders, and the wadi, a shallow grassy basin in the front garden...
 - `tools/garden_life.py`: Build the everyday things round the main house and the bungalow, in Blender.
 - `tools/geodata.py`: Download the open data of the surroundings into source/geo/ (not in git).

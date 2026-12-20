@@ -235,6 +235,37 @@ export function clearFences(data: VillageData, rings: [number, number][][] | und
   });
 }
 
+/**
+ * The same house's blocks for walking into, after fitStreetModel: the street model's own and the data's it tagged as
+ * its own, where their middle lies inside `ring` or within half a metre of it. The model that replaces the house
+ * brings its own blocks (home 6 on Molenhoek: under its canopy and in its conservatory the old plain block stood in
+ * the way). Ground covers stay. The server still has the old block (as for a `blocksOff` model, world/villageHouses.ts).
+ */
+export function cutBlocks(data: VillageData, ring: [number, number][]): number {
+  const before = (data.prisms ?? []).length;
+  data.prisms = (data.prisms ?? []).filter((p) => {
+    if (p.lm === undefined || p.d !== undefined) return true;
+    const r = p.p[0];
+    return !near(ring, r.reduce((s, q) => s + q[0], 0) / r.length, r.reduce((s, q) => s + q[1], 0) / r.length, 0.5);
+  });
+  return before - (data.prisms ?? []).length;
+}
+
+/**
+ * A model that draws its own drive and terrace (its root's `coversGone`: rings on the plan, tools/molenhoek_home.py): the
+ * village's ground covers whose middle lies in one aren't drawn there. Hedges and fences stay. In place, as clearFences.
+ */
+export function clearCovers(data: VillageData, rings: [number, number][][] | undefined): void {
+  if (!rings?.length) return;
+  data.prisms = (data.prisms ?? []).filter((p) => {
+    if (p.d === undefined || /hedge|fence/.test(p.m)) return true;
+    const ring = p.p[0];
+    const x = ring.reduce((s, q) => s + q[0], 0) / ring.length;
+    const z = ring.reduce((s, q) => s + q[1], 0) / ring.length;
+    return !rings.some((r) => near(r, x, z, 0));
+  });
+}
+
 /** An outline's box on the plan: min x, min z, max x, max z. */
 type Box = [number, number, number, number];
 function boxOf(ring: [number, number][]): Box {

@@ -117,6 +117,7 @@ export const VILLAGE_HOUSES: readonly (readonly [name: string, reach: number])[]
   ['fb_hall_1030', 350], // x 1033.2, z 47.7: a storage hall, its lean-to and an older brick wing
   ['cemetery', 350], // x 420.1, z -625.6 (its gate): the village cemetery behind the church, standing in for no house (tools/cemetery.py)
   ['friends_house', 350], // x -430.7, z -388.2: the friends' house, a pale grey brick flat-roofed house on open ground by the country road west of Briel, standing in for no house (tools/friends_house.py)
+  ['molenhoek_home', 350], // x 1290.2, z -415.4: a long brick house of one and a half storeys on Molenhoek, two dormers in its roof, its garage forward under a gable, a canopy and a conservatory behind; stands in for one house, which the street model drew plain (tools/molenhoek_home.py)
 ];
 
 /**
