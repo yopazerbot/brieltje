@@ -76,7 +76,8 @@
 #home-code .hc-actions button:not(.hc-go):hover:not(:disabled), #pause-panel .icon-btn:hover, #bigmap .bm-tools button:hover {
   background: var(--dusk-high);
 }
-#pause-panel .icon-btn { border-radius: 50%; }
+/* Round with an icon alone; with its word beside it a pill, as the other buttons (50% made those ellipses). */
+#pause-panel .icon-btn:not(.labelled) { border-radius: 50%; }
 #pause-panel .icon-btn.off { color: var(--ink-faint); }
 :where(#pause-panel, #feedback, #home-code) .mini { font-weight: 600; font-size: 15px; padding: 8px 16px; }
 /* Pressed: the button sinks onto its edge. */
