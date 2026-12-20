@@ -223,6 +223,7 @@ import { Uplights } from './world/uplights';
 import { ChurchLights } from './world/churchLights';
 import { loadWalkIn, type WalkIn } from './world/walkIn';
 import { isKeetPane, keetDoorway, keetForZombies, KeetLife, keetRooms, loadKeet } from './world/keet';
+import { inside as insideRing } from './world/houseKeys';
 import { Insides, type InsidePack } from './world/insides';
 import { CAR_REACH, CAR_SLOW, findPortal, PORTALS, portalNear, REACH, type Portal } from '../shared/portals.mjs';
 import { noShoot } from '../shared/zones.mjs';
@@ -5434,6 +5435,12 @@ async function buildVillage(): Promise<void> {
         cutOut(street, ring, 0.9);
         cutBlocks(data, ring);
       }
+      // A hand-made house where the street model drew one of its own (its root's `streetModel`, tools/village_houses_b27.py):
+      // that one's triangles go; the village's block there stays for walking into, as under every hand-made house.
+      for (const m of models) {
+        if (m.userData.streetModel !== street.userData.landmark) continue;
+        for (const ring of (m.userData.replaces as [number, number][][] | undefined) ?? []) cutOut(street, ring, 0.9);
+      }
       models.push(street);
       if (street.userData.landmark === 'molenhoek_end3') endHouse = await loadWalkIn(renderer, { id: 'molenhoek_end', model: street, village: 'molenhoek_end3', open: () => homeLocks.isOpen('molenhoek_end'), clock: sharedClock, prepare: precompile, viewer: () => camera.position }).catch(() => null);
     }
@@ -5717,7 +5724,9 @@ async function buildVillage(): Promise<void> {
   bikes.villageReady(); // and the bikes in its racks (shared/bike.json)
   goals.villageReady(); // the gnomes and gates of the village (world/goals.ts)
   // What comes with the village: a start waits for it too (getEverythingReady).
-  villageAfter = Promise.all([mapped, indexed, roadLife.load(renderer, scene, camera, precompile, (x, z) => !!brickHouse?.inPlot(x, z)), townBoard.load(renderer, precompile)].map((j) => j.catch(() => undefined)));
+  // The street's letterboxes and bikes in home 4's plot, and in the rings a hand-made house names (its root's `boxesGone`): gone with the house they stood for.
+  const boxesGone = models.flatMap((m) => (m.userData.boxesGone as [number, number][][] | undefined) ?? []);
+  villageAfter = Promise.all([mapped, indexed, roadLife.load(renderer, scene, camera, precompile, (x, z) => !!brickHouse?.inPlot(x, z) || boxesGone.some((r) => insideRing(r, x, z))), townBoard.load(renderer, precompile)].map((j) => j.catch(() => undefined)));
 }
 
 /** The countryside's life (world/countryside.ts): herds, birds, bales, field rows, wind and sounds; a chunk of its own. */
@@ -5784,7 +5793,7 @@ async function loadModel(url: string): Promise<THREE.Object3D> {
   if (scene.userData.landmark === 'sparrenhof') forecourt(scene); // its gravel worn, its tracks and old setts (world/forecourt.ts)
   scene.userData.replaces = root.userData.replaces;
   scene.userData.clear = root.userData.clear; // open ground the village's trees give way on (clearOpenGround)
-  for (const k of ['trees', 'uplights', 'lantern', 'fencesGone', 'coversGone', 'blocksOff']) scene.userData[k] = root.userData[k]; // its own trees and their lights (world/uplights.ts)
+  for (const k of ['trees', 'uplights', 'lantern', 'fencesGone', 'coversGone', 'blocksOff', 'streetModel', 'boxesGone']) scene.userData[k] = root.userData[k]; // its own trees and their lights (world/uplights.ts)
   // Blocks measured from the origin's ground (`blocksOnGround`: tools/sparrenhof.py) go up with it.
   const lift = root.userData.blocksOnGround ? scene.position.y : 0;
   scene.userData.blocks = ((root.userData.blocks as Prism[] | undefined) ?? []).map((p) => ({ ...p, y0: p.y0 + lift, y1: p.y1 + lift }));
