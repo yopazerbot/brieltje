@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { StartWarm } from './startWarm.ts';
+import { chipDone, StartWarm } from './startWarm.ts';
 
 globalThis.window ??= globalThis;
 const gl = { readPixels() {} };
@@ -50,4 +50,67 @@ test('calm: stops at its time limit, with no frames drawn at all too (a hidden p
   await warm.calm([() => {}], t0 + 300);
   assert.ok(performance.now() - t0 < 1500);
   assert.equal(warm.on, false);
+});
+
+/** A chip that is done after `looks` looks at its fence; what was called is counted. */
+function chip(looks) {
+  const c = { fences: 0, flushed: 0, looked: 0, deleted: 0, read: 0 };
+  return {
+    c,
+    gl: {
+      RGBA: 6408,
+      UNSIGNED_BYTE: 5121,
+      fenceSync: () => (c.fences++, {}),
+      flush: () => c.flushed++,
+      getSyncParameter: () => (++c.looked >= looks ? 0x9119 : 0x9118),
+      deleteSync: () => c.deleted++,
+      readPixels: () => c.read++,
+    },
+  };
+}
+
+test('chipDone: waits for the fence with a pause before each look, and reads no pixel back', async () => {
+  const { c, gl } = chip(4);
+  let pauses = 0;
+  await chipDone(gl, async () => void pauses++);
+  assert.deepEqual(c, { fences: 1, flushed: 1, looked: 4, deleted: 1, read: 0 });
+  assert.equal(pauses, 4, 'a fence changes only between two tasks of the page');
+});
+
+test('chipDone: without fences (WebGL 1) the pixel is read back, as before', async () => {
+  const c = { read: 0 };
+  await chipDone({ RGBA: 6408, UNSIGNED_BYTE: 5121, flush() {}, readPixels: () => c.read++ });
+  assert.equal(c.read, 1);
+  // A lost context gives no fence either.
+  const lost = chip(1);
+  lost.gl.fenceSync = () => null;
+  await chipDone(lost.gl);
+  assert.equal(lost.c.read, 1);
+  assert.equal(lost.c.looked, 0);
+});
+
+test('draw: no frame is drawn while the chip is at the last one, and the frame lasts until the chip is done', async () => {
+  const warm = new StartWarm();
+  const { c, gl } = chip(1e9); // not done until the test says so
+  let renders = 0;
+  const frame = warm.frames([() => {}], { programs: [], memory: { textures: 0 } }, () => false, performance.now() + 5000, () => {});
+  const t0 = performance.now();
+  warm.place(() => {});
+  warm.draw(() => renders++, gl);
+  warm.place(() => {});
+  warm.draw(() => renders++, gl); // the loop's next frames: nothing drawn
+  warm.draw(() => renders++, gl);
+  assert.equal(renders, 1);
+  await new Promise((r) => setTimeout(r, 120));
+  assert.equal(renders, 1);
+  gl.getSyncParameter = () => 0x9119; // the chip is done
+  await new Promise((r) => setTimeout(r, 30));
+  warm.place(() => {});
+  warm.draw(() => renders++, gl);
+  assert.equal(renders, 2, 'the next frame is drawn once the chip is done');
+  assert.ok(performance.now() - t0 >= 120);
+  assert.equal(c.read, 0);
+  warm.cancel();
+  await new Promise((r) => setTimeout(r, 30));
+  await Promise.race([frame, new Promise((r) => setTimeout(r, 200))]);
 });

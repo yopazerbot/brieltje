@@ -238,7 +238,7 @@ import { carName, doorName, isGuard, isOfficerName, lang, onLang, placeName, pla
 import { seat, tellHost } from './seat';
 import { motionStrength } from './viewMotion';
 import { afterInView, inView, soon } from './pause';
-import { gather, pace, playBegins, restWith, StartWarm } from './startWarm';
+import { chipDone, gather, pace, playBegins, restWith, StartWarm, type ChipQueue } from './startWarm';
 import { onWatch, watch } from './watch';
 import { WatchView } from './ui/watchView';
 
@@ -417,7 +417,12 @@ async function getEverythingReady(at: Portal | null, zombiesStart: boolean): Pro
   // The walls' shadow pictures' shaders too: the noon ones are made as play begins (world/wallDusk.ts warm).
   await Promise.race([Promise.all([precompile(scene), wallNoon.warm(renderer, scene)]), new Promise((r) => setTimeout(r, Math.max(0, until - performance.now())))]);
   // Every caster drawn once into the sun's maps from the day's sun (world/sunShadow.ts), unless the start's time is up.
-  if (performance.now() < until) sunShadow.warm(renderer, scene, camera);
+  if (performance.now() < until) {
+    sunShadow.warm(renderer, scene, camera);
+    // The chip is at those maps for seconds: waited for with the page going on, or the next thing that asks the chip a
+    // question (the first warm-up frame's first new shader) stops the page until it is done (src/startWarm.ts).
+    await Promise.race([chipDone(renderer.getContext() as unknown as ChipQueue), new Promise((r) => setTimeout(r, Math.max(0, until - performance.now())))]);
+  }
   helis.warm(false);
   performance.mark('briel:warm');
   if (!menu.onStartScreen || performance.now() >= until) {
@@ -485,6 +490,9 @@ async function getEverythingReady(at: Portal | null, zombiesStart: boolean): Pro
   carPeople.warming(true); // and your figure seated, with the lighter glass (world/carPeople.ts)
   heliPeople.warming(true); // and as the helicopter's pilot (world/heliPeople.ts)
   helis.warm(true); // and the helicopter with its blur, blades and far copy, its shadows' programs too (src/heliPilot.ts)
+  // What those four brought out has its shaders built now, beside the page's work: a shader first met inside a frame
+  // stops the page until the chip has done all of that frame before it (measured: 4.8 s for one pane of glass).
+  await Promise.race([precompile(scene), new Promise((r) => setTimeout(r, Math.max(0, until - performance.now())))]);
   try {
     await warm.frames(views, renderer.info, () => glassProbe.midSet, until, (done) => getReady(0.85 + (0.15 * done) / views.length, () => t('load.ready')));
     if (!phone) await warm.calm(views, until); // the driver's freezes pass behind the start screen (src/startWarm.ts)

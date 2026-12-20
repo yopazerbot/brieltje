@@ -103,6 +103,43 @@ export async function gather(jobs: (Promise<unknown> | null | undefined)[], unti
   }
 }
 
+/** What `chipDone` needs of a WebGL 2 context (a WebGL 1 context has no fences: `fenceSync` is missing there). */
+export interface ChipQueue {
+  fenceSync?(condition: number, flags: number): unknown;
+  getSyncParameter?(sync: never, name: number): unknown;
+  deleteSync?(sync: never): void;
+  flush(): void;
+  readPixels(x: number, y: number, w: number, h: number, format: number, type: number, into: ArrayBufferView): void;
+  readonly RGBA: number;
+  readonly UNSIGNED_BYTE: number;
+}
+const SYNC_GPU_COMMANDS_COMPLETE = 0x9117;
+const SYNC_STATUS = 0x9114;
+const SIGNALED = 0x9119;
+/** At most this long for the chip (ms): then the wait is over all the same (a lost context never signals). */
+const CHIP_MAX = 15000;
+const onePixel = new Uint8Array(4);
+
+/**
+ * Resolves once the graphics chip has done all that was asked of it so far, the page going on meanwhile: a fence in the
+ * chip's queue, looked at between the page's other work (`pause`). Reading a pixel back, as before, waits for the
+ * same moment but stops the page until then: 2 to 5 s at a time while the chip builds shaders for what was just drawn
+ * (Yoshi, 20 Dec 2026: "this freezes, I can't click"). Without fences (WebGL 1) the pixel is read as before.
+ */
+export async function chipDone(gl: ChipQueue, pause: () => Promise<unknown> = rest): Promise<void> {
+  const sync = gl.fenceSync?.(SYNC_GPU_COMMANDS_COMPLETE, 0) ?? null;
+  if (!sync || !gl.getSyncParameter) return void gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, onePixel);
+  gl.flush(); // or the fence may wait in the page's own queue
+  const end = performance.now() + CHIP_MAX;
+  try {
+    // A fence changes only between two of the page's tasks: a pause before each look.
+    do await pause();
+    while (gl.getSyncParameter(sync as never, SYNC_STATUS) !== SIGNALED && performance.now() < end);
+  } finally {
+    gl.deleteSync?.(sync as never);
+  }
+}
+
 /**
  * The warm-up frames behind the start screen. The frame loop (main.ts) asks `place` for the camera each frame on the
  * start screen and, while a view is being warmed, has `draw` draw it; `frames` goes through the views.
@@ -112,7 +149,8 @@ export class StartWarm {
   private view: (() => void) | null = null;
   private began = 0;
   private drawn: ((ms: number) => void) | null = null;
-  private px = new Uint8Array(4);
+  /** A frame was drawn and the chip is still at it: none drawn meanwhile */
+  private waiting = false;
 
   /** Being drawn now, or held until play (hold): the villagers and the like come out for it (main.ts). */
   get on(): boolean {
@@ -136,12 +174,20 @@ export class StartWarm {
     (this.view ?? still)();
   }
 
-  /** The frame loop on the start screen, after everything is placed: draws the view being warmed, and waits for the chip. */
+  /**
+   * The frame loop on the start screen, after everything is placed: draws the view being warmed, then waits for the
+   * chip with the page going on (chipDone): no frame is drawn until the chip is done with this one, and the frame's
+   * time runs until then, as it did.
+   */
   draw(render: () => void, gl: WebGLRenderingContext | WebGL2RenderingContext): void {
-    if (!this.view || !this.drawn) return;
+    if (!this.view || !this.drawn || this.waiting) return;
+    const began = this.began;
     render();
-    gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, this.px);
-    this.drawn(performance.now() - this.began);
+    this.waiting = true;
+    void chipDone(gl as unknown as ChipQueue).catch(() => undefined).then(() => {
+      this.waiting = false;
+      this.drawn?.(performance.now() - began);
+    });
   }
 
   /**
