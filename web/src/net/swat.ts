@@ -318,8 +318,16 @@ const KNEE_OVER = 0.35;
  * `hold` rad more before the next stride takes over (so it doesn't flick between two); the spine turns the chest back
  * to the aim. Blending two strides for a diagonal crossed the legs. Not while they turn faster than `turning` rad/s (a
  * runner swinging round to a new way: the way sweeps through the side strides, and the legs went with it).
+ *
+ * On a diagonal the stride ahead or back plays, not the side one (20 Dec 2026). Two keys held, both are an eighth of a
+ * turn off and the rounding chose: going back and to the right it took the side stride, turned 45° back; sprinting, the
+ * side run's steps cross over and the feet crossed (3 cm apart on average, pointing 125° off the legs' way, the soles
+ * up). Picking anew, a side stride takes the way only when it is `side` rad nearer; one already playing holds as before
+ * (taking over sooner, going from the side round to the back, another player's figure slid more as the way swept
+ * round), unless the way stays within an eighth of a turn and half of `hold` of the stride ahead or back for `settle`
+ * s (that one then holds it: they don't hand it back and forth).
  */
-const WARP = { hold: 0.17, from: 0.5, turning: 3 };
+const WARP = { hold: 0.17, from: 0.5, turning: 3, side: 0.25, settle: 0.3 };
 /**
  * Setting off from standing (Yoshi, 19 Dec 2026: high end; games play a start or begin the cycle there): the stride
  * begins where one foot swings past the other (the phase, measured on the walk: the right foot at `right`, the left at
@@ -1108,6 +1116,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
   let dirW = [1, 0, 0, 0]; // forwards, backwards, right, left
   let mixed = false; // MIX: the strides' mix set (the first frame takes it whole: a mix that is not yet whole shows the bind pose)
   let quarter = 0; // WARP: the stride the legs play, in quarter turns to the right of where they look (0 ahead, 2 back)
+  let sideFor = 0; // WARP: how long a side stride has played on a diagonal (s)
   let crouchW = 0;
   let airW = 0;
   let airV = 0; // AIR: how fast airW changes (1/s)
@@ -1393,7 +1402,12 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
         const turning = Number.isNaN(yawWas) ? 0 : Math.abs(wrap(p.yaw - yawWas)) / Math.max(dt, 1e-3);
         if (moving > 0.3 && flyW < 0.5 && airW < 0.5 && turning < WARP.turning && Math.hypot(p.forward, p.side) > WARP.from) {
           const way = Math.atan2(p.side, p.forward); // to the right of where they look
-          if (Math.abs(wrap(way - (quarter * Math.PI) / 2)) > Math.PI / 4 + WARP.hold) quarter = (Math.round(way / (Math.PI / 2)) + 4) % 4;
+          const off = (q: number) => Math.abs(wrap(way - (q * Math.PI) / 2));
+          const pick = (q: number) => off(q) + (q % 2 ? WARP.side : 0); // picking anew, the side strides farther
+          if (off(quarter) > Math.PI / 4 + WARP.hold) quarter = [1, 2, 3].reduce((best, q) => (pick(q) < pick(best) ? q : best), 0);
+          const to = off(0) < off(2) ? 0 : 2; // a side stride kept on a diagonal: the stride ahead or back takes over
+          sideFor = quarter % 2 && off(to) < Math.PI / 4 + WARP.hold / 2 ? sideFor + dt : 0;
+          if (sideFor > WARP.settle) quarter = to;
           warp = wrap(way - (quarter * Math.PI) / 2);
         } else quarter = 0;
         const tw = wrap(p.yaw - warp - legYaw);
