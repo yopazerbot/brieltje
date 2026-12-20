@@ -291,9 +291,13 @@ const STROKE_LEG: readonly (readonly [number, number, number, number])[] = [
  * leaves its own, and counted a ledge the foot went 12 to 24 cm into the tread it stood on (another player's more than
  * your own: their figure goes down each stair in 50 ms, yours eases down it). When the figure itself goes down or up
  * (a stair, a kerb), each foot starts from where it was in the world: counted from the floor, a foot standing on its
- * tread went down with the figure and eased back up, 4 to 5 cm into the tread at each stair.
+ * tread went down with the figure and eased back up, 4 to 5 cm into the tread at each stair. A step takes an ankle no
+ * higher than `fold` m under the hips: sprinting down a stair the back foot, kicked up behind in the clip and over a
+ * tread up to 40 cm over the floor, went 20 cm higher than the hips (which are down for the front foot), and the knee
+ * bent up over them for three frames each stride. The treads under the foot and under its toes still count: neither
+ * is put into one.
  */
-const FOOTING = { most: 0.5, ease: 18, ahead: 0.12, up: 2.5, rise: 0.25, keep: 0.3 };
+const FOOTING = { most: 0.5, ease: 18, ahead: 0.12, up: 2.5, rise: 0.25, keep: 0.3, fold: 0.22 };
 const MAX_TWIST = 1.4;
 /** How far short of straight a leg starts to stretch more slowly (m: `reach`'s `soft`) */
 const LEG_SOFT = 0.025;
@@ -1088,6 +1092,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
   let surgeV = 0;
   let lockW = 0; // LOCK: how much the feet may hold their places (on foot, on the ground)
   let lockSpeed = 0; // LOCK: the speed a frame ago (setting off: no standing step)
+  let foldY = Infinity; // FOOTING: as high as a step takes an ankle (m in the world: `fold` under the hips, as they were drawn last)
   let floorWas = NaN; // FOOTING: how high the figure stood a frame ago (m in the world; NaN: its feet were not on steps then)
   let idleW = 0; // IDLE: how still they stand
   const idleSeed = Math.random() * 10; // not all in step
@@ -1579,6 +1584,8 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       // Each foot on the ground under it (a kerb, a stair, a slope): its target up or down by the difference from the
       // floor the figure stands on, the hips down as far as the lower foot needs. On the ground only, walking or standing.
       let footing = false;
+      const fold = foldY;
+      foldY = Infinity; // none, until the legs are placed again (below)
       // Not in water over half a metre deep: past the bed you see a pond goes on down unseen (world/water.ts), so the bed
       // under a foot is over the floor they walk on and would bend the knees.
       if (ikLegs && p.ground && alive && !riding && !flying && airW < 0.5 && swimW < 0.5 && ladW < 0.5 && sitW < 0.5 && (p.wade ?? 0) < 0.5) {
@@ -1609,19 +1616,23 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
           l.stood = on ? tread : NaN;
           let want = on ? d : 0;
           const top = Math.max(FOOTING.most, want + FOOTING.rise); // the toes: one step over the foot's own
+          let most = Math.max(fold, tread + l.rest) - l.planted.y; // up to the fold of the leg, or onto its tread
           if (l.toe) {
             // The toes over a higher step: the foot up onto it. In the air, a little ahead of them too.
             footToe.x += ax - l.planted.x;
             footToe.z += az - l.planted.z;
             const toeUp = p.ground(footToe.x, footToe.z, floor) - floor;
+            most = Math.max(most, floor + toeUp + l.toeRest - footToe.y); // or its toes, as the clip points them, onto theirs
             if (toeUp > want && toeUp <= top) want = toeUp;
             if (l.planted.y - floor - l.rest > LOCK.ground && p.speed > LOCK.still) {
               footWay.copy(fwd).multiplyScalar(p.forward).addScaledVector(right, p.side).setY(0);
               if (footWay.lengthSq() > 1e-4) footToe.addScaledVector(footWay.normalize(), FOOTING.ahead);
               const aheadUp = p.ground(footToe.x, footToe.z, floor) - floor;
+              most = Math.max(most, floor + aheadUp + l.toeRest - footToe.y); // and over the step they are coming to
               if (aheadUp > want && aheadUp <= top) want = aheadUp;
             }
           }
+          if (want > 0) want = Math.min(want, Math.max(0, most));
           l.off += (want - l.off) * k(FOOTING.ease * (want > l.off ? FOOTING.up : 1));
           if (Math.abs(l.off) > 0.005) footing = true;
         }
@@ -1745,6 +1756,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
           }
         }
         lockSpeed = p.speed;
+        foldY = worldPos(hips, v).y - FOOTING.fold;
         for (const l of legs) {
           l.target.copy(l.planted);
           if (cycling) {
