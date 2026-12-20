@@ -451,8 +451,13 @@ const IDLE = { sway: 0.02, period: 7, ease: 1.5, every: [4, 9], most: 0.6, hold:
  * frame). Carried with the stride instead, a foot let go as the figure stopped slid along with the clips' change of pose.
  * Its heading turns back to the legs' at no more than `spin` rad/s in that time (setting off, a standing foot 48° out
  * turned back in a tenth of a second, the foot at 17 to 20 rad/s).
+ *
+ * Kneeling (crouched and still), the back foot stands on its ball, its ankle 9 cm over its standing height: it counts
+ * as on the ground up to `ball` m more, in step with the crouch (20 Dec 2026; measured turning on one knee, it never
+ * counted, so no standing step began: the figure turned on the spot like a statue, the back foot spinning with it at
+ * 200°/s and the front one held while the legs turned 77° away over it).
  */
-const LOCK = { reach: 0.16, turn: 0.5, time: 0.22, lift: 0.07, ground: 0.035, release: 0.1, catch: 2, spin: 4, still: 0.3, going: 0.6, stretch: 2.5 };
+const LOCK = { reach: 0.16, turn: 0.5, time: 0.22, lift: 0.07, ground: 0.035, ball: 0.12, release: 0.1, catch: 2, spin: 4, still: 0.3, going: 0.6, stretch: 2.5 };
 /**
  * The palette's columns: what each part of the model is painted with (tools/player_gear.py has the same numbers). The
  * upper arms, the bands round them, the plate carrier and the band round the helmet have columns of their own for a team
@@ -1755,7 +1760,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
           const off = (l: (typeof legs)[number]) => Math.max(Math.hypot(l.at.x - l.planted.x, l.at.z - l.planted.z) / LOCK.reach, Math.abs(wrap(legsYaw - l.atYaw)) / LOCK.turn);
           for (const l of legs) {
             if (l.step >= 0) continue; // stepping: its toes let go when the step began
-            const down = l.planted.y - floorY - l.rest < LOCK.ground;
+            const down = l.planted.y - floorY - l.rest < LOCK.ground + (still ? LOCK.ball * duck : 0);
             if (down && !l.held) {
               // Down again: held where it is drawn now (still part held where it was, if it had only just let go).
               l.held = true;
