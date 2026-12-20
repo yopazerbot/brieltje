@@ -60,11 +60,12 @@ export const PORTALS = [
     x: -288.54, z: -1195.52, yaw: 1.297, out: [-292.15, -1191.52, 1.297], car: [-282.5, -1222.0, Math.PI],
   },
   // The friends' house, on open ground by the country road west of Briel (Yoshi, 20 Dec 2026: a friend's house, not a
-  // house of the village; tools/friends_house.py): the pad on the grass in front, right of the drive; you come out
-  // facing the front door; the car on the drive, its nose to the carport.
+  // house of the village; tools/friends_house.py): the pad on the far verge of the country road, opposite the front
+  // door, 21 m before the house's front (Yoshi, 20 Dec 2026: on the grass in front it stood in the view of the house);
+  // you come out 2 m off the road, facing the house across it; the car on the drive, its nose to the carport.
   {
     id: 'friends_house', name: "Friends' house", sub: 'Briel', color: '#80cbc4', words: ['friends', 'friend', 'vrienden', 'vriend', 'vriendenhuis'], village: true,
-    x: -435.83, z: -399.34, yaw: -2.772, out: [-434.89, -396.91, -2.772], car: [-430.08, -399.73, -2.772],
+    x: -440.89, z: -413.25, yaw: -2.772, out: [-439.95, -410.82, -2.772], car: [-430.08, -399.73, -2.772],
   },
 ];
 
