@@ -539,8 +539,13 @@ CAPTURED = dict(
     Walk_Back=dict(src=("rifle", "walk_backward"), speed=1.2, period=1.02, arms=False, deep=0.5, lean=0.3, stance=GUN),
     Walk_Left=dict(src=("rifle", "walk_left"), speed=1.2, period=1.0, arms=False, lean=0.3, stance=GUN),
     Walk_Right=dict(src=("rifle", "walk_right"), speed=1.2, period=1.0, arms=False, lean=0.3, stance=GUN),
-    Jog=dict(src=("jog", "jogging"), cut=(6, 32), speed=2.45, period=0.74, tuck=(9, 0.5), bob=0.73),  # 0,87 s recorded: (0,74 / 0,87) squared  # a recorded jog (1,98 m/s): one of its three strides
-    Run=dict(src=("male", "standard_run"), speed=3.5, period=0.70, deep=0.75, lean=0.75, tuck=(9, 0.5)),
+    # The jog and the run from the pack `own`: the same library's clips fitted by its maker to this figure's own body
+    # (the figure was handed to it in its rest pose), and picked for their speed. The jog is recorded at 2,57 m/s and
+    # the run at 4,64: the stride is 3% and 10% shorter than recorded. Before, the jog came from a 1,94 m/s clip made
+    # 12% longer and the run from a 4,42 m/s sprint made 21% shorter, on another body: the knee landed 21 and 6 degrees
+    # more bent than recorded (now 3 and 1) and the planted foot slid 0,11 m/s (now 0,05 and 0,03).
+    Jog=dict(src=("own", "jog_forward"), speed=2.45, period=0.85, tuck=(9, 0.5)),
+    Run=dict(src=("own", "medium_run"), speed=3.5, period=0.68, tuck=(9, 0.5)),
     Run_Shoot=dict(src=("rifle", "run_forward"), speed=3.5, period=0.62, lean=0.3, stance=GUN),
     Run_Back=dict(src=("rifle", "run_backward"), speed=2.6, period=0.60, arms=False, deep=0.7, lean=0.3, stance=GUN),
     Run_Left=dict(src=("rifle", "run_left"), speed=3.0, period=0.6, arms=False, lean=0.3, stance=GUN),
