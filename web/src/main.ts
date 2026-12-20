@@ -401,7 +401,7 @@ async function getEverythingReady(at: Portal | null, zombiesStart: boolean): Pro
     drop ? parachutes.load() : null,
     zombiesStart ? null : villagers.preload(),
     !zombiesStart && seasonNow().sinterklaas ? sinterklaas.prepare() : null,
-    !zombiesStart && seasonNow().santa && !weapon.enabled ? santa.prepare() : null,
+    !zombiesStart && seasonNow().santa ? santa.prepare() : null,
     // The leaf cards' pictures, when the preset asks for them (world/leafCards.ts).
     treesMayPaint((textures) => {
       for (const t of textures) renderer.initTexture(t);
@@ -4460,7 +4460,9 @@ renderer.setAnimationLoop((now: number) => {
   villagers.setActive(villagersOut);
   sinterklaas.setActive(villagersOut && seasonNow().sinterklaas); // the same rule
   sintMaarten.setActive(villagersOut && seasonNow().sintMaarten, seasonNow().sintMaartenEve);
-  santa.setActive(villagersOut && seasonNow().santa && !weapon.enabled && !games.active); // only in Explore (Yoshi)
+  // Santa in Explore, and in a fight with guns or paintballs too (Yoshi, 20 Dec 2026); never in a game of the Games menu
+  // or in Zombies. No shot or paintball finds him or his team (world/santa.ts): they pass through.
+  santa.setActive(villagersOut && seasonNow().santa && !games.active);
   christmas.setSolid(games.zombies ? 'off' : weapon.enabled ? 'walk' : 'full'); // the tree, as the server knows the world
   christmas.setMarket(!weapon.enabled && !games.zombies && !games.flagOn); // the Christmas market only in Explore
   christmas.setTree(!games.flagOn); // no tree in a flag game: the church's flag stands a metre from it (world/christmas.ts)

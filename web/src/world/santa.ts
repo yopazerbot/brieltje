@@ -26,8 +26,9 @@ import { along, buildPath, FLIGHT, flightNow, flightPhase, PARK, pointAt, type F
  * nose glows at night and two lanterns burn on the sleigh, so it is seen from below; a far version of each figure
  * is drawn beyond a few tens of metres.
  *
- * Only in Explore (main.ts): never in a game with weapons or in Zombies, so never a target. His meshes take no rays;
- * the team and he are in the way for walking only. Local and for show: nothing goes over the network or is stored.
+ * In Explore and in a fight with guns or paintballs (main.ts; Yoshi, 20 Dec 2026), never in a game of the Games menu or
+ * in Zombies. Never a target: his meshes take no rays, so a shot or a paintball passes through him and his team, and
+ * they are in the way for walking only. Local and for show: nothing goes over the network or is stored.
  */
 
 const URL_GLB = '/models/santa.glb';
@@ -120,7 +121,7 @@ export class Santa {
     this.group.add(this.team);
   }
 
-  /** In Explore during his days (main.ts): there, else gone (and out of the way). */
+  /** During his days, in Explore and in a fight with guns or paintballs (main.ts): there, else gone (and out of the way). */
   setActive(on: boolean): void {
     if (on && this.loaded === 'no' && performance.now() - this.failedAt > 30_000) this.load(); // after a failed fetch, not again at once
     this.active = on;
