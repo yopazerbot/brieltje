@@ -557,7 +557,12 @@ CAPTURED = dict(
     Jog=dict(src=("own", "jog_forward"), speed=2.45, period=0.85, tuck=(9, 0.5)),
     Run=dict(src=("own", "medium_run"), speed=3.5, period=0.68, tuck=(9, 0.5)),
     Run_Shoot=dict(src=("rifle", "run_forward"), speed=3.5, period=0.62, lean=0.3, stance=GUN),
-    Run_Back=dict(src=("rifle", "run_backward"), speed=2.6, period=0.60, arms=False, deep=0.7, lean=0.3, stance=GUN),
+    # The backward run from the pack `run`: the library's run backwards fitted to this figure (recorded at 2,74 m/s, a
+    # stride of 1,46 m in 0,53 s; the game's backward sprint is 2,45), at its recorded stride. Before, the rifle pack's
+    # 4,84 m/s run, its 2,4 m stride made a third shorter and its knees kept 70% bent: a lunge; the planted foot slid
+    # 0,12 m/s in it (now 0,03). The sideways runs stay from the rifle pack: the library's strafe run near this pace
+    # slides its planted foot 0,15 m/s as recorded (the rifle pack's 0,00) and filmed at 2,45 m/s twice as much.
+    Run_Back=dict(src=("run", "back_st100_sp50_o50"), speed=2.6, period=0.56, arms=False, lean=0.3, stance=GUN),
     Run_Left=dict(src=("rifle", "run_left"), speed=3.0, period=0.6, arms=False, lean=0.3, stance=GUN),
     Run_Right=dict(src=("rifle", "run_right"), speed=3.0, period=0.6, arms=False, lean=0.3, stance=GUN),
     # Standing: `still`, nothing covered; `keys`: so many moments of it, evenly spread (it moves slowly).
