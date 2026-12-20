@@ -228,12 +228,36 @@ def arch_bars(h, W, N, T, o, color):
         h.poly("vh_frames_small", [W(p0[0] - n[0], p0[1] - n[1], d), W(p1[0] - n[0], p1[1] - n[1], d), W(p1[0] + n[0], p1[1] + n[1], d), W(p0[0] + n[0], p0[1] + n[1], d)], N, color)
 
 
+def lumpy(h, mesh, u, d, y, radii, seed, color=None, rings=5, steps=10):
+    """A blob whose radius swells and dips with the direction (a shrub's clumps), the same at every shared corner."""
+    def at(i, j):
+        a, b = i * math.tau / steps, j * math.pi / rings  # noqa: F405
+        k = 1 + .16 * math.sin(3 * a + seed) * math.sin(2 * b + .7 * seed) + .09 * math.sin(5 * a + 2 * b + 1.3 * seed)  # noqa: F405
+        return (u + radii[0] * k * math.cos(a) * math.sin(b), d + radii[1] * k * math.sin(a) * math.sin(b), y + radii[2] * k * math.cos(b))  # noqa: F405
+    for j in range(rings):
+        for i in range(steps):
+            pts = [at(i, j), at(i + 1, j), at(i + 1, j + 1), at(i, j + 1)]
+            a, b = (i + .5) * math.tau / steps, (j + .5) * math.pi / rings  # noqa: F405
+            h.poly(mesh, pts, (math.cos(a) * math.sin(b), math.sin(a) * math.sin(b), math.cos(b)), color)  # noqa: F405
+
+
+def tuft(h, u, d, y, tall, seed, color="#a38c62"):
+    """A tuft of ornamental grass gone straw-coloured: thin blades fanning out from one foot."""
+    rng = random.Random(seed)  # noqa: F405
+    for _ in range(16):
+        a = rng.uniform(0, math.tau)  # noqa: F405
+        r = rng.uniform(.05, .28)
+        top = (u + r * math.cos(a), d + r * math.sin(a), y + tall * rng.uniform(.75, 1.05))  # noqa: F405
+        h.rod("vh_frames_small", (u + .03 * math.cos(a), d + .03 * math.sin(a), y), top, .012, 3, color)  # noqa: F405
+
+
 # ======================================================================================================================
 # 96. x 1282.9, z -458.2: on Molenhoek's far stretch, across the road from home 6: a house of pale buff brick under one
 # steep roof of brown clay tiles, gabled at both ends. Its tall front gable stands forward of the rooms, between two brick
 # pilasters, the dark green front door under an arched window; the garage at the left under the same roof, a metre below
 # the rooms, its green sectional door under a toothed course; at the right the rooms set back, two tall windows in white
-# frames onto a raised terrace with low walls and a wide flight of steps; a planter and a clipped box hedge by the door.
+# frames onto a raised terrace with a wide flight of steps; the door on a landing behind a low wall, a clipped box hedge
+# before it and three steps down to the terrace; a stepped path up beside the garage to the garden behind.
 class Seamed(Roof):  # noqa: F405
     """A Roof that runs on in another over the line u = `seam` (the same planes): no board along that line."""
 
@@ -251,9 +275,10 @@ def arched_bay():
     BRICK = "#d6c7a4"  # pale buff brick with grey in it
     h = House("vh_arched_bay", [1280.7, -462.43], ([1275.13, -453.19], [1281.1, -452.76]), 0, {
         "vh_brick": {"texture": "nb_brick", "tint": BRICK, "normalScale": .8},
-        "vh_roof": {"texture": "roof_tiles", "tint": "#8e5a46", "normalScale": .6},
+        "vh_roof": {"texture": "roof_tiles", "tint": "#86563f", "normalScale": .6},
         "vh_paving": {"texture": "pavers", "tint": "#a6a59f"},
         "vh_hedge": {"texture": "hedge", "tint": "#6f8f52"},
+        "vh_shrub_small": {"texture": "hedge", "tint": "#7b5446"},
         **MATS})
     gy = h.ground
     DARK = "#34373a"  # fascias, gutters and downpipes, the arched window's frame, lanterns
@@ -385,61 +410,94 @@ def arched_bay():
     # --- before the house -----------------------------------------------------------------------------------------
     # The street's back edge runs askew to the front (6 m before the garage, 8.8 m before the rooms' gable).
     street = lambda u: -5.88 - .245 * u
-    # The landing before the door, a step down to the terrace before the bay and the rooms, its low walls with copings
-    # and a wide flight of steps down to the drive; a planter by the door with a clipped box hedge before it.
-    LAND, TER = F - .02, F - .34
-    land = [(4.35, -1.0), (UB1 + .45, -1.0), (UB1 + .45, DR_), (UB1, DR_), (UB1, DB), (4.35, DB)]
-    tread = [(4.35, -1.32), (UB1 + .77, -1.32), (UB1 + .77, DR_), (UB1 + .45, DR_), (UB1 + .45, -1.0), (4.35, -1.0)]
-    TF = -2.85  # the terrace's front
-    terrace = [(4.35, TF), (11.6, TF), (11.6, DR_), (UB1 + .77, DR_), (UB1 + .77, -1.32), (4.35, -1.32)]
-    low = lambda ring: min(gy(u, d) for u, d in ring) - .2
+    # The landing at the door, behind a low wall with a coping over the drive; three steps down from it to the terrace
+    # before the bay and the rooms, its edges coped, and a wide flight of five steps from the terrace down to the drive; a
+    # clipped box hedge before the landing's wall, on the drive.
+    LAND = F - .02
+    TER = LAND - .42
     stone = "#c5bba3"  # the terrace's and the landing's pale slabs
+    low = lambda ring: min(gy(u, d) for u, d in ring) - .2
+    LF, LL, SR = -1.5, 3.3, 7.6  # the landing's front and its left side; the right end of the landing and its steps
+    UPS = 5.45  # where the steps down from the landing begin
+    upper = [(LL, LF), (SR, LF), (SR, R[7][1]), R[7], R[6], R[5], R[4], (LL, R[4][1])]
+    TF = -2.85  # the terrace's front
+    terrace = [(UPS, TF), (11.6, TF), (11.6, DR_), (SR, DR_), (SR, LF - .6), (UPS, LF - .6)]
     h.prism("vh_brick", terrace, low(terrace), TER - .04)
     h.poly("vh_stone", [(u, d, TER) for u, d in terrace], (0, 0, 1), stone)
-    h.prism("vh_brick", tread, low(tread), LAND - .18)
-    h.prism("vh_stone", tread, LAND - .2, LAND - .16, COPING)
-    h.prism("vh_brick", land, low(land), LAND - .04)
-    h.poly("vh_stone", [(u, d, LAND) for u, d in land], (0, 0, 1), stone)
-    for ring, top in ((terrace, TER), (tread, LAND - .16), (land, LAND)):
+    h.block("nb", terrace, low(terrace), TER)
+    h.prism("vh_brick", upper, low(upper), LAND - .04)
+    h.poly("vh_stone", [(u, d, LAND) for u, d in upper], (0, 0, 1), stone)
+    h.block("nb", upper, low(upper), LAND)
+    for k in (1, 2):  # the steps down from the landing, 30 cm deep
+        ring = [(UPS, LF - .3 * k), (SR, LF - .3 * k), (SR, LF - .3 * (k - 1)), (UPS, LF - .3 * (k - 1))]
+        top = LAND - .14 * k
+        h.prism("vh_brick", ring, low(ring), top - .05)
+        h.box("vh_stone", UPS, SR, LF - .3 * k - .02, LF - .3 * (k - 1), top - .05, top, COPING)
         h.block("nb", ring, low(ring), top)
+    # The landing's wall over the drive, its coping a hand above the landing.
+    for a, b in (((LL, R[4][1]), (LL, LF)), ((LL, LF), (UPS, LF))):
+        h.seg("vh_brick", a, b, .22, low([a, b]), LAND + .06, BRICK)
+        h.seg("vh_stone", a, b, .3, LAND + .06, LAND + .12, COPING)
+        h.seg_block("nb", a, b, .22, low([a, b]), LAND + .12)
     # The wide flight: from the terrace's front down to the drive, treads of 32 cm.
-    S0, S1 = 6.2, 10.4
+    S0, S1 = 6.8, 10.4
     g_front = max(gy(u, TF - 1.6) for u in (S0, S1))
-    n = max(2, round((TER - g_front) / .16))
+    n = max(2, round((TER - g_front) / .15))
     for k in range(n - 1):
         d1 = TF - k * .32
         top = TER - (k + 1) * (TER - g_front) / n
         ring = [(S0, d1 - .32), (S1, d1 - .32), (S1, d1), (S0, d1)]
-        h.box("vh_brick", S0, S1, d1 - .32, d1, low(ring), top - .04)
-        h.box("vh_stone", S0 - .02, S1 + .02, d1 - .34, d1, top - .04, top, COPING)
+        h.box("vh_brick", S0, S1, d1 - .32, d1, low(ring), top - .05)
+        h.box("vh_stone", S0 - .02, S1 + .02, d1 - .34, d1, top - .05, top, COPING)
         h.block("nb", ring, low(ring), top)
-    # The terrace's low walls either side of the flight, on its right, and on its left over the drive.
-    PW = .42
-    for a, b in (((4.35, TF), (S0, TF)), ((S1, TF), (11.6, TF)), ((11.6, TF), (11.6, DR_ - .02)), ((4.35, TF), (4.35, -1.62))):
-        h.seg("vh_brick", a, b, .24, low([a, b]), TER + PW - .06, BRICK)
-        h.seg("vh_stone", a, b, .3, TER + PW - .06, TER + PW, COPING)
-        h.seg_block("nb", a, b, .24, low([a, b]), TER + PW)
-    # The planter by the door, against the bay and the garage's end: a brick box with a coping, its earth a little lower.
-    pl = [(UB0 - .17, -1.62), (4.35, -1.62), (4.35, DB), (UB0 - .17, DB)]
-    h.prism("vh_brick", pl, low(pl), F + .04)
-    h.prism("vh_stone", [(UB0 - .2, -1.65), (4.38, -1.65), (4.38, DB), (UB0 - .2, DB)], F + .04, F + .1, COPING)
-    h.poly("vh_trim", [(UB0 + .1, -1.38, F + .11), (4.1, -1.38, F + .11), (4.1, DB - .02, F + .11), (UB0 + .1, DB - .02, F + .11)], (0, 0, 1), "#4a3c30")
-    h.block("nb", pl, low(pl), F + .1)
-    hb = gy(3.6, -1.95)  # a clipped box hedge before it, on the drive
-    h.box("vh_hedge", 2.95, 4.3, -2.22, -1.68, hb - .05, hb + .5)
-    h.box("vh_hedge", 2.99, 4.26, -2.18, -1.72, hb + .5, hb + .56)
-    h.block("nb", [(2.95, -2.25), (4.3, -2.25), (4.3, -1.65), (2.95, -1.65)], gy(3.6, -1.95) - .1, gy(3.6, -1.95) + .58)
-    # On the terrace: an urn with a small shrub by the first window, a copper-leaved shrub before the second.
-    h.box("vh_stone", 7.6, 7.98, .7, 1.08, TER, TER + .55, "#b59e74")
-    h.blob("vh_frames_small", 7.79, .89, TER + .78, (.3, .3, .26), rings=3, steps=7, color="#5f6f45")
-    # A hydrangea gone brown for the winter, in clumps.
-    for u, d, r in ((10.4, .5, .5), (10.95, -.05, .48), (9.85, -.1, .45), (10.5, -.75, .42), (11.15, .75, .4), (9.6, .7, .38), (11.2, -.7, .36)):
-        h.blob("vh_frames_small", u, d, TER + r * .95, (r, r * .95, r * .9), rings=5, steps=10, color="#5b3d35")
-    # The drive: grey pavers from the street to the garage and the terrace; a narrow path up beside the garage.
-    drives = [[(-3.75, street(-3.75)), (UB0, street(UB0)), (UB0, 0), (-3.75, 0)],
-              [(UB0, street(UB0)), (4.35, street(4.35)), (4.35, -2.25), (UB0, -2.25)],
-              [(4.35, street(4.35)), (11.6, street(11.6)), (11.6, TF), (4.35, TF)],
-              [(-3.75, 0), (UL - .05, 0), (UL - .05, 7.4), (-3.75, 7.4)]]
+    # The terrace's edges either side of the flight and at its ends: copings a little over its slabs.
+    for a, b in (((UPS, TF), (S0, TF)), ((S1, TF), (11.6, TF)), ((11.6, TF), (11.6, DR_ - .02)), ((UPS, TF), (UPS, LF - .6))):
+        h.seg("vh_stone", a, b, .3, TER - .04, TER + .08, COPING)
+        h.seg_block("nb", a, b, .3, low([a, b]), TER + .08)
+    hb = gy(4.4, -1.85)  # the box hedge before the landing's wall
+    h.box("vh_hedge", LL + .1, UPS - .05, -2.15, -1.62, hb - .05, hb + .66)
+    h.box("vh_hedge", LL + .14, UPS - .09, -2.11, -1.66, hb + .66, hb + .72)
+    h.block("nb", [(LL + .1, -2.15), (UPS - .05, -2.15), (UPS - .05, -1.62), (LL + .1, -1.62)], hb - .1, hb + .72)
+    # On the landing an urn with a small shrub by the first window; on the terrace a dark planter, two tufts of grass and
+    # a hydrangea gone brown for the winter, before the second window.
+    h.box("vh_stone", 7.1, 7.48, .7, 1.08, LAND, LAND + .55, "#b59e74")
+    lumpy(h, "vh_hedge", 7.29, .89, LAND + .8, (.3, .3, .26), 1)
+    h.box("vh_frames_small", 8.95, 9.7, -1.0, -.4, TER, TER + .45, "#262729")
+    tuft(h, 6.05, -2.45, TER, .55, 3)
+    tuft(h, 8.05, -1.25, TER, .5, 4)
+    rng = random.Random("hydrangea")  # noqa: F405  (its dry flower heads in many small clumps, highest in its middle)
+    for i in range(26):
+        a, f = rng.uniform(0, math.tau), math.sqrt(rng.random())  # noqa: F405
+        u, d = 10.45 + 1.0 * f * math.cos(a), .15 + .95 * f * math.sin(a)  # noqa: F405
+        r = rng.uniform(.2, .3)
+        y = TER + .25 + (1 - f * f) * .75 + rng.uniform(-.08, .08)
+        lumpy(h, "vh_shrub_small", u, d, y, (r, r * .95, r * .8), i + 2, rings=4, steps=7)
+    # The path up beside the garage: five steps between the garage and the hedge, then level to the garden behind.
+    PL0, PL1 = -4.05, UL - .06
+    gs = gy((PL0 + PL1) / 2, 0)
+    PTOP, NS = .82, 5
+    for k in range(1, NS + 1):
+        ring = [(PL0, .3 * (k - 1)), (PL1, .3 * (k - 1)), (PL1, .3 * k), (PL0, .3 * k)]
+        top = gs + (PTOP - gs) * k / NS
+        h.prism("vh_brick", ring, low(ring), top - .05)
+        h.box("vh_stone", PL0, PL1, .3 * (k - 1) - .02, .3 * k, top - .05, top, COPING)
+        h.block("nb", ring, low(ring), top)
+    P_END = 9.3
+    walk = [(PL0, .3 * NS), (PL1, .3 * NS), (PL1, P_END), (PL0, P_END)]
+    h.prism("vh_brick", walk, low(walk), PTOP - .04)
+    h.poly("vh_paving", [(u, d, PTOP) for u, d in walk], (0, 0, 1))
+    h.block("nb", walk, low(walk), PTOP)
+    g_end = gy((PL0 + PL1) / 2, P_END + .5)
+    if PTOP - g_end > .12:  # a step down into the garden
+        ring = [(PL0, P_END), (PL1, P_END), (PL1, P_END + .3), (PL0, P_END + .3)]
+        top = (PTOP + g_end) / 2
+        h.prism("vh_brick", ring, low(ring), top - .05)
+        h.box("vh_stone", PL0, PL1, P_END, P_END + .32, top - .05, top, COPING)
+        h.block("nb", ring, low(ring), top)
+    # The drive: grey pavers from the street to the garage, the landing's wall and the terrace.
+    drives = [[(-3.75, street(-3.75)), (LL, street(LL)), (LL, 0), (PL1, 0), (PL1, -.05), (-3.75, -.05)],
+              [(LL, street(LL)), (UPS, street(UPS)), (UPS, -2.15), (LL, -2.15)],
+              [(UPS, street(UPS)), (11.6, street(11.6)), (11.6, TF), (UPS, TF)]]
     for ring in drives:
         h.pave(ring)
     print(f"{h.name}: ground at the garage door {gy(.1, -.3):.2f}, at the bay {gy(BM, -1.0):.2f}, before the flight {g_front:.2f}, "
@@ -447,7 +505,7 @@ def arched_bay():
     world = lambda ring: [[round(p.x, 3), round(p.y, 3)] for p in (h.world(u, d) for u, d in ring)]
     h.export({
         "streetModel": "molenhoek_end2",
-        "coversGone": [world(r) for r in drives] + [world(terrace), world(land), world(pl)],
+        "coversGone": [world(r) for r in drives] + [world(terrace), world(upper), world(walk)],
         "clear": [world([(-3.75, street(-3.75)), (11.6, street(11.6)), (11.6, DR_), (-3.75, DR_)])],
         "boxesGone": [world([(-3.75, street(-3.75) - 1.2), (11.6, street(11.6) - 1.2), (11.6, DR_), (-3.75, DR_)])],
     })
