@@ -25,7 +25,7 @@ const call = async (method, path, body, cookie = '') => {
 const login = await call('POST', '/api/login', { username: 'admin', password });
 const cookie = login.r.headers.getSetCookie().map((c) => c.split(';')[0]).join('; ');
 const codes = {};
-for (const id of ['house', 'bungalow', 'molenhoek_end', 'kapellenhoek_home']) codes[id] = (await call('POST', `/api/admin/homes/${id}/code`, {}, cookie)).data.code;
+for (const id of ['house', 'bungalow', 'molenhoek_end', 'kapellenhoek_home', 'friends_house']) codes[id] = (await call('POST', `/api/admin/homes/${id}/code`, {}, cookie)).data.code;
 
 const b = await launch({ port: Number(o.port) });
 const ok = (name, pass, extra = '') => console.log(`${pass ? 'ok  ' : 'FAIL'} ${name} ${extra}`);
@@ -120,6 +120,20 @@ try {
     await shot(`brick-room-${p.y1 > 1 ? 'f1' : 'gf'}-${k}`, x, z, bf.floor + p.y1 + 0.02, (k * 1.3) % (Math.PI * 2), -0.05);
   }
   ok('brick house: a picture in every room the pack names, on both floors', missing.length === 0 && levels.size === 2, missing.length ? `${missing.length} without a floor found` : ''); // no count, no name: the inside's own
+  // 4c. The friends' house west of Briel: locked from the road side, then open, then a picture on each of its floors.
+  const friendsShell = JSON.parse(readFileSync(new URL('../../web/src/data/friends_house_shell.json', import.meta.url), 'utf8'));
+  const ff = friendsShell.frame;
+  const friendsWorld = ([x, z]) => [ff.o[0] + x * Math.cos(ff.a) + z * Math.sin(ff.a), ff.o[1] - x * Math.sin(ff.a) + z * Math.cos(ff.a)];
+  const [fox, foz] = friendsWorld([-9.8, -9]); // on the road side, before its front door
+  const [fcx, fcz] = friendsWorld([-9, 7]);
+  const fLook = Math.atan2(-(fcx - fox), -(fcz - foz));
+  ok('friends\' house: no inside before its code', (await ev("briel.insides.packs.has('friends_house')")) === false);
+  await shot('friends-locked-front', fox, foz, ff.floor - 0.2, fLook, 0.02);
+  ok('friends\' house unlocked', (await ev(`briel.homeLocks.unlock('friends_house', ${JSON.stringify(codes.friends_house)})`)) === '');
+  await b.sleep(3000);
+  ok('friends\' house inside installed', (await ev("briel.insides.packs.has('friends_house')")) === true);
+  await shot('friends-open-front', fox, foz, ff.floor - 0.2, fLook, 0.02);
+  for (const [name, y] of [['gf', 0.02], ['f1', friendsShell.levels[1].floor + 0.02]]) await shot(`friends-${name}`, ...friendsWorld([-6, 9]), ff.floor + y, 2.2, -0.05);
   // 5. The Zombies game alone starts at the house (its grid is built from the shell and the installed insides).
   await b.evaluate("briel.zombiesSolo.start('house')", false);
   await b.sleep(4000);

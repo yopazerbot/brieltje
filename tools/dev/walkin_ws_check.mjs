@@ -1,7 +1,8 @@
 // A walked-into home (default: the brick house on Kapellenhoek) against a throwaway game server, with two players: Alice
 // has no right, Bob types the code (and the admin is the third). Every WebSocket message is logged, and the check proves
 // that Alice is sent nothing of the inside (door states, broken panes), that she is held at the door and told so, that
-// Bob walks in, and that when the admin revokes the code Bob is put out on the home's own spot. Then, from one sender:
+// Bob walks in, and that when the admin revokes the code Bob is put out on the home's own spot (its portal's arrival
+// spot for a home with a portal: --home friends_house). Then, from one sender:
 // the inside endpoint refuses, and wrong codes for the home, for a made-up id and for a home without a code give the same
 // refusal after the same work (times compared), the ninth in ten minutes a 429.
 //
@@ -14,15 +15,23 @@
 import { readFileSync } from 'node:fs';
 import WebSocket from '../../web/node_modules/ws/wrapper.mjs';
 import { findHome, homeAt, WALK_INS } from '../../web/shared/homes.mjs';
+import { PORTALS } from '../../web/shared/portals.mjs';
 import { localOnly, options } from './cdp.mjs';
 
-const o = options({ api: 'http://localhost:8457', home: 'kapellenhoek_home' });
+const o = options({ api: 'http://localhost:8457', home: 'kapellenhoek_home', alice: 'Alice', bob: 'Bob' }); // --alice and --bob: other names for a second run on the same web/.data
 localOnly(o.api); // it makes and revokes a home's code: a throwaway server on this computer only
 const password = process.env.ADMIN_PASSWORD;
 if (!password) throw new Error('ADMIN_PASSWORD is not set');
 const H = o.home;
 const home = findHome(H);
-if (!home?.out || !WALK_INS[H]) throw new Error(`${H} is not a walked-into home with a spot of its own`);
+// Per home: its doors' prefix, its front door, the chat trip that brings a player near it (a street's spot or its own
+// portal), how far under its floor the ground in front lies, and a spot inside in its shell's frame (for a forged position).
+const SPEC = {
+  kapellenhoek_home: { prefix: 'kh-home-', front: 'kh-home-front', travel: 'street:kapellenhoek', ground: -0.4, forged: [-8, 5] },
+  friends_house: { prefix: 'fh-', front: 'fh-front', travel: 'friends_house', ground: -0.2, forged: [-6, 9] },
+}[H];
+const outSpot = home?.out ?? PORTALS.find((p) => p.id === H)?.out;
+if (!SPEC || !outSpot || !WALK_INS[H]) throw new Error(`${H} is not a walked-into home this check knows`);
 const shell = JSON.parse(readFileSync(new URL(`../../web/src/data/${H}_shell.json`, import.meta.url), 'utf8'));
 const host = new URL(o.api).host;
 let failed = 0;
@@ -57,7 +66,7 @@ const guest = async (asked) => {
 // The home's frame: floor coordinates (u along the front, v into the house) for the walks, from its first band's ring.
 const { o: fo, a: fa, floor } = shell.frame;
 const toWorld = ([x, z]) => [fo[0] + x * Math.cos(fa) + z * Math.sin(fa), fo[1] - x * Math.sin(fa) + z * Math.cos(fa)];
-const [ox, oz] = home.out;
+const [ox, oz] = outSpot;
 
 const admin = cookieOf((await call('POST', '/api/login', { username: 'admin', password })).r);
 const made = await call('POST', `/api/admin/homes/${H}/code`, {}, admin);
@@ -70,19 +79,20 @@ const pack = packRes.data;
 const insideDoor = pack.doors[0].id;
 const window0 = WALK_INS[H].glass; // the shell's first window
 
-const a = await guest('Alice'); // no right
-const b = await guest('Bob'); // types the code
+const a = await guest(o.alice); // no right
+const b = await guest(o.bob); // types the code, weapon drawn (a pane breaks only from a player who can fire)
+b.armed = true;
 const root = await connect(admin);
 const welcomeA = a.log.find((m) => m.t === 'welcome');
 ok('both joined', !!welcomeA && !!b.log.find((m) => m.t === 'welcome'));
-const ofHome = (m) => (m.t === 'door' && (m.id.startsWith('kh-home-') || m.id === insideDoor)) || (m.t === 'glass' && m.i >= WALK_INS[H].glass && m.i < WALK_INS[H].doorGlass + WALK_INS[H].size) || m.t === 'inside';
-ok('a: no door of the home in the welcome', !Object.keys(welcomeA.doors).some((id) => id.startsWith('kh-home-')));
+const ofHome = (m) => (m.t === 'door' && (m.id.startsWith(SPEC.prefix) || m.id === insideDoor)) || (m.t === 'glass' && m.i >= WALK_INS[H].glass && m.i < WALK_INS[H].doorGlass + WALK_INS[H].size) || m.t === 'inside';
+ok('a: no door of the home in the welcome', !Object.keys(welcomeA.doors).some((id) => id.startsWith(SPEC.prefix)));
 
 // Both go to the street by chat travel, then walk to the drive (the server's speed budget: small steps).
-const pos = { Alice: null, Bob: null };
+const pos = {};
 const at = (p, x, z, y) => {
   pos[p.name] = { x, z, y };
-  p.send({ t: 'state', x, y, z, yaw: 0, pitch: 0 });
+  p.send({ t: 'state', x, y, z, yaw: 0, pitch: 0, armed: !!p.armed }); // armed: only a player who can fire breaks a pane
 };
 const walk = async (p, x, z, y) => {
   const from = pos[p.name];
@@ -94,13 +104,13 @@ const walk = async (p, x, z, y) => {
   }
 };
 for (const p of [a, b]) {
-  p.send({ t: 'travel', to: 'street:kapellenhoek', via: 'chat' });
+  p.send({ t: 'travel', to: SPEC.travel, via: 'chat' });
   await sleep(600);
   const t = p.log.find((m) => m.t === 'travel' && m.name === p.name);
-  ok(`${p.name} travelled to the street`, t?.ok === true, JSON.stringify(t ?? p.log.filter((m) => m.t !== 's').map((m) => m.t)));
+  ok(`${p.name} travelled to it`, t?.ok === true, JSON.stringify(t ?? p.log.filter((m) => m.t !== 's').map((m) => m.t)));
 }
-const street = JSON.parse(readFileSync(new URL('../../web/shared/places.json', import.meta.url), 'utf8')).places.find((q) => q.id === 'street:kapellenhoek');
-const groundAt = floor - 0.4;
+const street = JSON.parse(readFileSync(new URL('../../web/shared/places.json', import.meta.url), 'utf8')).places.find((q) => q.id === SPEC.travel) ?? { x: ox, z: oz }; // a portal's trip ends on its spot
+const groundAt = floor + SPEC.ground;
 for (const p of [a, b]) {
   pos[p.name] = { x: street.x, z: street.z, y: groundAt };
   at(p, street.x, street.z, groundAt);
@@ -118,7 +128,7 @@ const seen = (who) => {
   return null;
 };
 // The front door: its leaf's middle, from 1 m outside to 1.2 m in.
-const front = shell.doors.find((d) => d.id === 'kh-home-front');
+const front = shell.doors.find((d) => d.id === SPEC.front);
 const fa0 = toWorld(front.panels[0].a);
 const fb0 = toWorld(front.panels[0].b);
 const mid = [(fa0[0] + fb0[0]) / 2, (fa0[1] + fb0[1]) / 2];
@@ -144,7 +154,7 @@ const aSeen = (() => {
 })();
 ok('a: the others see her outside, never in', aSeen && homeAt(aSeen.x, aSeen.z, aSeen.y) === null, JSON.stringify(aSeen));
 // Without the right Bob's door and glass messages for the home do nothing, and the inside is refused.
-b.send({ t: 'door', id: 'kh-home-front', open: true, dir: 1 });
+b.send({ t: 'door', id: SPEC.front, open: true, dir: 1 });
 b.send({ t: 'glass', i: window0 });
 await sleep(500);
 ok('without the right a door or pane message does nothing', !a.log.some(ofHome) && !root.log.some(ofHome));
@@ -156,7 +166,7 @@ const unlock = await call('POST', '/api/home/unlock', { id: H, code }, b.cookie)
 ok('the right code answers with the inside', unlock.r.status === 200 && Array.isArray(unlock.data.inside?.prisms));
 ok('the answer is never cached', /no-store/.test(unlock.r.headers.get('cache-control')) && /private/.test(unlock.r.headers.get('cache-control')));
 await sleep(500);
-for (const id of ['kh-home-front', insideDoor]) {
+for (const id of [SPEC.front, insideDoor]) {
   b.send({ t: 'door', id, open: true, dir: 1 });
   await sleep(1100); // one door message a second
 }
@@ -179,7 +189,7 @@ await walk(a, ix, iz, floor);
 await sleep(500);
 ok('a: an open door is no way in', a.log.some((m) => m.t === 'homelock' && m.id === H));
 // A forged position deep inside (a changed page): held where she was.
-at(a, toWorld([-8, 5])[0], toWorld([-8, 5])[1], floor + 2.95);
+at(a, toWorld(SPEC.forged)[0], toWorld(SPEC.forged)[1], floor + 3.15);
 await sleep(600);
 const aNow = (() => {
   for (let i = b.log.length - 1; i >= 0; i--) {
