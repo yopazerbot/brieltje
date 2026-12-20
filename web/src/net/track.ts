@@ -127,6 +127,9 @@ export class Track<T> {
   private tmp: number[];
   /** The data of the state drawn by the last `at` */
   shown: T | undefined;
+  /** The data of the two states the last `at` drew between or on from (the same one twice at or before the first) */
+  from: T | undefined;
+  to: T | undefined;
 
   /**
    * `angles`: which of the values are angles (they go the short way round); `jump`: a move this far
@@ -238,6 +241,8 @@ export class Track<T> {
       f = (r - a.t) / (b.t - a.t);
       this.shown = a.d;
     }
+    this.from = a.d;
+    this.to = b.d;
     for (let j = 0; j < out.length; j++) out[j] = this.angles[j] ? a.v[j] + turn(a.v[j], b.v[j]) * f : a.v[j] + (b.v[j] - a.v[j]) * f;
   }
 }

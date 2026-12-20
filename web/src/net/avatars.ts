@@ -485,6 +485,7 @@ const ANGLES = [false, false, false, true, true, true] as const; // x, y, z, yaw
 const JUMP = 60; // m between two states: a teleport (the admin's turbo covers 12 m in one)
 const APART = 0.6; // m: two figures closer than this are drawn nudged apart
 const MAX_PUSH = 0.35; // m the most a figure is drawn aside
+const STAIR = 0.6; // m: the most a figure is over the ground on its way from one stair to the next (player.ts STEP_UP is 0.5)
 
 export class Avatars {
   /** Names above players: the admin can turn them off (they show through walls). */
@@ -546,6 +547,8 @@ export class Avatars {
   private looks = new Map<string, Look>();
   /** Every figure's hit boxes with the figure's root, made again only when a figure comes, goes or is made again (hitBoxes) */
   private boxes: { box: THREE.Object3D; root: THREE.Object3D; body: THREE.Object3D }[] | null = null;
+  /** Whether a state has them standing on the ground (their feet within 3 cm of it): looked up once a state, when asked */
+  private stood = new WeakMap<PlayerSample, boolean>();
   private teams: Record<string, string> = {};
   private pose = [0, 0, 0, 0, 0, 0];
   private shadows = shadowPatches(16);
@@ -907,9 +910,13 @@ export class Avatars {
       } else a.reloadAt = -1;
       const reloadFor = (SPECS[t.w as WeaponId]?.reload ?? 2) * 0.9 * 1000;
       const reload = a.reloadAt >= 0 ? Math.min(0.97, (performance.now() - a.reloadAt) / reloadFor) : null;
+      // Over the ground between two states that both have them standing on it: on a stair, not in a jump or a fall.
+      // (Taken for in the air, a frame at a stair, their figure let its feet go: sprinting on one its legs jerked.)
+      const up = Math.max(0, y - ground);
+      const stair = up > 0.03 && up <= STAIR && this.stands(a.track.from) && this.stands(a.track.to);
       a.body.animate(dt, {
         speed: a.speed, forward: a.forward, side: a.side, armed: t.armed && !cycling && !sitting && !cuffed, aim: t.aim && !cuffed, alive, crouch: t.c && !seat, flying: t.flying,
-        pitch: sitting ? seat!.pitch ?? 0 : pitch, weapon: t.w as WeaponId, yaw: cycling || sitting ? seat!.yaw + Math.PI : yaw, air: Math.max(0, y - ground), vy: a.vy,
+        pitch: sitting ? seat!.pitch ?? 0 : pitch, weapon: t.w as WeaponId, yaw: cycling || sitting ? seat!.yaw + Math.PI : yaw, air: stair ? 0 : up, vy: a.vy,
         seat: saddle ? saddle.seat.yaw + Math.PI : seat ? seat.yaw + Math.PI : null, far: seen, bike: cycling, car: sitting,
         horse: saddle?.seat.horse ?? null, ride: saddle?.w ?? 1, gesture: GESTURES[t.gs] ?? null, handsUp: cuffed, reload,
         look: own && !seat ? { yaw: Math.atan2(Math.sin(look - face), Math.cos(look - face)), pitch: lookPitch } : null,
@@ -989,6 +996,17 @@ export class Avatars {
     this.shadows.count = patches;
     this.shadows.instanceMatrix.needsUpdate = true;
     this.apart(walkers, dt, me);
+  }
+
+  /**
+   * Whether a state has them standing on the ground. Drawn between two such states they are on a stair or a kerb (their
+   * own page keeps them on its steps: player.ts), however far over the ground the line from one state to the next is.
+   */
+  private stands(s: PlayerSample | undefined): boolean {
+    if (!s || !this.groundAt) return false;
+    let on = this.stood.get(s);
+    if (on === undefined) this.stood.set(s, (on = Math.abs(s.y - this.groundAt(s.x, s.z, s.y)) < 0.03));
+    return on;
   }
 
   /**
