@@ -5,7 +5,7 @@
 //   as the zombies' grid there does). Its open door is a gap in them.
 // - The walk-in homes (world/walkIn.ts): once a page has the home's inside, the village's plain block of the house
 //   (a standing block whose middle lies in the shell's outline) goes and the inside's walls come in; the roof slabs of
-//   the brick house and the friends' house (their shells' solids from ROOF_SLABS over the floor) stay. The friends' house
+//   the brick house, the friends' house and home 6 (their shells' solids from ROOF_SLABS over the floor) stay. The friends' house
 //   has no block in the village: its shell's lump is in `solid` (game.mjs ALONE_SOLIDS) and goes the same way. Without
 //   the inside on this server nobody walks in (the home stays locked), and the plain block stays, as on every page.
 import { keetPrisms } from '../shared/keet.mjs';

@@ -283,11 +283,11 @@
    "wall": "front",
    "kind": "door",
    "a": [
-    6.03,
+    5.895,
     0.0
    ],
    "b": [
-    8.23,
+    7.855,
     0.0
    ],
    "y0": 0,
@@ -328,7 +328,7 @@
    "depth": 0.16
   },
   {
-   "id": "kitchen-door",
+   "id": "back-door",
    "wall": "back",
    "kind": "door",
    "a": [
@@ -344,7 +344,7 @@
    "depth": 0.18
   },
   {
-   "id": "kitchen-window",
+   "id": "back-window-1",
    "wall": "back",
    "kind": "window",
    "a": [
@@ -360,7 +360,7 @@
    "depth": 0.16
   },
   {
-   "id": "bath-window",
+   "id": "back-window-2",
    "wall": "back",
    "kind": "window",
    "a": [

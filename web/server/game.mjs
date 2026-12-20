@@ -266,7 +266,7 @@ const BELL_MS = 400; // ms: a rider's bell rings for the others at most this oft
  * and the bungalow (indoors).
  */
 /** The homes walked into (world/walkIn.ts), each with its public shell and, when the private data holds it, its inside. */
-const WALK_IN_HOMES = ['molenhoek_end', 'kapellenhoek_home', 'friends_house'].map((id) => ({ id, shell: houseData(`${id}_shell.json`), pack: packFor(id) }));
+const WALK_IN_HOMES = ['molenhoek_end', 'kapellenhoek_home', 'friends_house', 'molenhoek_home'].map((id) => ({ id, shell: houseData(`${id}_shell.json`), pack: packFor(id) }));
 /**
  * The friends' house stands where the village's data has no house: its shell's lumps (the house itself, its roof and
  * the roof's edge) are its blocks here, as on a page that has no code for it (world/walkIn.ts).

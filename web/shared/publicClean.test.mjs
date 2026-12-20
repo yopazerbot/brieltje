@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { brotliDecompressSync, gunzipSync } from 'node:zlib';
 import { WALK_IN_FILES } from './insideData.mjs';
 import { makeKeet } from './keet.mjs';
-import { brickInside, brickShell, endShell, friendsInside, friendsShell, HAVE_PRIVATE, inside, endInside, shell, SKIP } from './testData.mjs';
+import { brickInside, brickShell, endShell, friendsInside, friendsShell, HAVE_PRIVATE, home6Inside, home6Shell, inside, endInside, shell, SKIP } from './testData.mjs';
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 let files = null;
@@ -72,7 +72,7 @@ test("the public café's rooms file is the café's alone: its doors keet-, its p
   assert.deepEqual(makeKeet(cafeShell, rooms).panes, [8000, 8001, 8002, 8003]);
   if (!HAVE_PRIVATE) return; // without web/.private/ there are no homes' names to compare with
   const { names } = insideWords();
-  const homeRooms = new Set([...endInside.rooms, ...brickInside.rooms, ...friendsInside.rooms, ...[inside.house, inside.bungalow].flatMap((h) => (h.rooms ?? []).map((r) => r.name))]);
+  const homeRooms = new Set([...endInside.rooms, ...brickInside.rooms, ...friendsInside.rooms, ...home6Inside.rooms, ...[inside.house, inside.bungalow].flatMap((h) => (h.rooms ?? []).map((r) => r.name))]);
   for (const r of rooms.rooms) assert.ok(!names.has(r) && !homeRooms.has(r), `the café's room "${r}" is named as a home's`);
   for (const d of rooms.doors) assert.ok(!names.has(d.name), `the café's door "${d.name}" is named as a home's`);
 });
@@ -100,14 +100,14 @@ function insideWords() {
     (home.rooms ?? []).forEach((r) => names.add(r.name));
     home.prisms.forEach((p) => p.n && !p.k && names.add(p.n));
   }
-  for (const walkIn of [endInside, brickInside, friendsInside]) {
+  for (const walkIn of [endInside, brickInside, friendsInside, home6Inside]) {
     walkIn.doors.forEach((d) => ids.add(d.id));
     walkIn.rooms.forEach((r) => names.add(r));
   }
   for (const home of [inside.house, inside.bungalow]) for (const name of [...Object.keys(home.names?.places ?? {}), ...Object.keys(home.names?.doors ?? {})]) names.add(name);
   // Names that are plain words the outside needs as well (a floor is a floor) are not an inside's.
   for (const common of ['ground floor', '1st floor', '2nd floor', 'Garden']) names.delete(common);
-  for (const d of [...shell.doors, ...endShell.doors, ...brickShell.doors, ...friendsShell.doors]) names.delete(d.name); // the names of outside doors are the shell's own
+  for (const d of [...shell.doors, ...endShell.doors, ...brickShell.doors, ...friendsShell.doors, ...home6Shell.doors]) names.delete(d.name); // the names of outside doors are the shell's own
   return { ids, names };
 }
 
@@ -149,10 +149,10 @@ const DIST = join(REPO, 'web', 'dist');
 const NO_DIST = existsSync(DIST) ? false : 'web/dist is absent: run `npm run build` first';
 test('the build holds nothing of an inside: door ids, room names, the inside files\' names', { skip: NO_DIST || SKIP }, () => {
   const { ids } = insideWords();
-  const rooms = new Set([...endInside.rooms, ...brickInside.rooms, ...friendsInside.rooms]);
+  const rooms = new Set([...endInside.rooms, ...brickInside.rooms, ...friendsInside.rooms, ...home6Inside.rooms]);
   // And the names a pack brings for its rooms and doors in the other language (names.en, names.doors).
-  for (const walkIn of [endInside, brickInside, friendsInside]) for (const map of [walkIn.names?.en, walkIn.names?.doors]) for (const n of Object.values(map ?? {})) rooms.add(n);
-  for (const d of [...shell.doors, ...endShell.doors, ...brickShell.doors, ...friendsShell.doors]) rooms.delete(d.name);
+  for (const walkIn of [endInside, brickInside, friendsInside, home6Inside]) for (const map of [walkIn.names?.en, walkIn.names?.doors]) for (const n of Object.values(map ?? {})) rooms.add(n);
+  for (const d of [...shell.doors, ...endShell.doors, ...brickShell.doors, ...friendsShell.doors, ...home6Shell.doors]) rooms.delete(d.name);
   const files = [];
   const walk = (dir) => {
     for (const e of readdirSync(dir, { withFileTypes: true })) {
@@ -169,7 +169,7 @@ test('the build holds nothing of an inside: door ids, room names, the inside fil
     const raw = readFileSync(f);
     const s = (f.endsWith('.br') ? brotliDecompressSync(raw) : f.endsWith('.gz') ? gunzipSync(raw) : raw).toString('latin1');
     for (const id of ids) if (s.includes(`"${id}"`) || s.includes(`'${id}'`) || s.includes(`\`${id}\``)) hits.push(`${f}: door id ${id}`);
-    if (s.includes('kh-home-in-') || s.includes('fh-in-')) hits.push(`${f}: an inside door's id`);
+    if (s.includes('kh-home-in-') || s.includes('fh-in-') || s.includes('mh-home-in-')) hits.push(`${f}: an inside door's id`);
     for (const n of rooms) if (s.includes(`"${n}"`) || s.includes(`'${n}'`)) hits.push(`${f}: room ${n}`);
     for (const name of [...Object.values(WALK_IN_FILES), 'house_inside.json']) if (s.includes(name.replace(/\.json$/, ''))) hits.push(`${f}: ${name}`);
   }

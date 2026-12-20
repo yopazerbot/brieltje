@@ -57,13 +57,14 @@ const SHELLS: Record<string, () => Promise<{ default: unknown }>> = {
   molenhoek_end: () => import('../data/molenhoek_end_shell.json'),
   kapellenhoek_home: () => import('../data/kapellenhoek_home_shell.json'),
   friends_house: () => import('../data/friends_house_shell.json'),
+  molenhoek_home: () => import('../data/molenhoek_home_shell.json'),
   keet: () => import('../data/keet_shell.json'), // the café at the church: public, no home (world/keet.ts)
 };
 
 /** Which house to walk into, and how. */
 export interface WalkInSpec {
   /** The home's id (shared/homes.mjs) */
-  id: 'molenhoek_end' | 'kapellenhoek_home' | 'friends_house' | 'keet';
+  id: 'molenhoek_end' | 'kapellenhoek_home' | 'friends_house' | 'molenhoek_home' | 'keet';
   /** The model whose `shut` meshes (its panes and outside doors) stand in the openings from afar; null: none */
   model: THREE.Object3D | null;
   /**

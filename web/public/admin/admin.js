@@ -1630,7 +1630,7 @@
   // ---- access to the code-locked homes, given by the admin (server/homes.mjs give): no code to pass on. Used by the
   // Accounts table (a button per home on each row) and the Homes table (Give access).
   let homeRows = [];
-  const HOME_NAMES = { house: 'Main house (Briel)', bungalow: 'Bungalow', molenhoek_end: 'End house (Molenhoek)', kapellenhoek_home: 'Brick house (Kapellenhoek)', friends_house: "Friends' house (west of Briel)" };
+  const HOME_NAMES = { house: 'Main house (Briel)', bungalow: 'Bungalow', molenhoek_end: 'End house (Molenhoek)', kapellenhoek_home: 'Brick house (Kapellenhoek)', friends_house: "Friends' house (west of Briel)", molenhoek_home: 'Long brick house (Molenhoek)' };
   const homeName = (id) => HOME_NAMES[id] ?? id;
   /** Account `name`'s access to home `h` (a row of GET /api/admin/homes): null, or { by: 'admin' | 'code', at }. */
   const accessOf = (h, name) => (h.accounts ?? []).find((a) => a.username === name) ?? null;

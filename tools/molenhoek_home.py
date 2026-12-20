@@ -26,8 +26,8 @@ is A + u T + v N. The shell file uses world/walkIn.ts's frame: x = -u, z = v, tu
 
 Mesh names follow world/villageHouses.ts (snow, wet ground and glass know them). The panes (`vh_glass`) and the
 leaves of the outside doors (`vh_doors`) have `shut` in their material's extras: near the house the walk-in shows its
-own glass and doors in their place. While LUMPS_IN_MODEL is set the house has no inside: it is shut for everyone and
-its lumps are the model's own blocks.
+own glass and doors in their place. The house as lumps is the shell's `solids`: the walk-in puts them in the world
+and takes the lump that fills the house away once its inside has come (the roofs' stay).
 """
 import json
 import math
@@ -46,7 +46,7 @@ SHELL_OUT = ROOT / "web/src/data/molenhoek_home_shell.json"
 VILLAGE = json.loads((ROOT / "web/src/data/village.json").read_text(encoding="utf-8"))
 SIZES = json.loads((ROOT / "web/public/textures/sizes.json").read_text(encoding="utf-8"))
 GROUND = json.loads((ROOT / "web/src/data/house_shell.json").read_text(encoding="utf-8"))["ground"]  # the game's flat ground (-0.1)
-LUMPS_IN_MODEL = True  # no inside yet: the house's lumps are the model's blocks (False once the walk-in reads the shell)
+LUMPS_IN_MODEL = False  # the walk-in reads the shell's lumps (True: the model's own blocks, a house nobody walks into)
 
 # --- the looks: one constant each, so a colour changes in one line --------------------------------------------------
 BRICK = "#b78d7f"  # a calm rose-brown brick (nb_brick, the village houses' own), paler than the red ones of the street
@@ -154,8 +154,8 @@ WTOP = EAVE + WP * HS
 FV = .06  # its tiles' edge beyond the gable
 VE = (WTOP - EAVE) / PITCH  # where its ridge dies into the main roof's front slope
 STOREYS = {"ceiling": 2.69, "first": 2.95, "firstCeiling": 5.35}
-DOOR_S = 7.13  # the front door's middle
-DORMERS = (DOOR_S - 2.8, DOOR_S + 2.8)  # the two dormers' middles, either side of the door
+DOOR_S = 6.875  # the front door's middle
+DORMERS = (4.33, 9.93)  # the two dormers' middles, either side of the door
 CON = (.4, 8.4, 3.6)  # the conservatory: from, to along the rear wall, and its depth
 CE, CR = 2.2, 2.64  # the conservatory's eaves and ridge, under the house's gutter
 
@@ -731,28 +731,29 @@ wr_h = lambda u, v: EAVE + WP * (UL - u)
 BAND = (.27, .13)
 fwin = lambda name, s, y, w, top: Opening(name, s, y, w, top - y, band=BAND)
 front = [fwin("front-1", 1.98, .36, 1.37, 2.25), fwin("front-2", 4.30, .05, 1.50, 2.25), fwin("front-3", 9.83, .05, 1.32, 2.28), fwin("front-4", 12.5, .05, 1.1, 2.28),
-         Opening("front-door", DOOR_S, 0, 2.2, 2.2, "door", reveal=.2, lintel=False, arch=.34, sides=.56, surround=True, door=("mh-home-front", "front door"), leaf=CREAM)]
+         Opening("front-door", DOOR_S, 0, 1.96, 2.2, "door", reveal=.2, lintel=False, arch=.34, sides=.5, surround=True, door=("mh-home-front", "front door"), leaf=CREAM)]
 h.wall("front", (0, 0), (UM, 0), (0, -1), EAVE - .02, front)
 # Under the eaves a band of bricks on end, a little proud, front and back.
 h.box("vh_soldier", 0, UM, -.015, 0, EAVE - .3, EAVE - .08)
 h.box("vh_soldier", 0, UL, VM, VM + .015, EAVE - .3, EAVE - .08)
 # A wall lantern either side of the front door; the right one's glass glows at night (world/uplights.ts).
-for s in (DOOR_S - 1.55, DOOR_S + 1.55):
+for s in (DOOR_S - 1.25, DOOR_S + 1.52):
     h.box("vh_metal_small", s - .05, s + .05, -.09, 0, 1.95, 2.0, "#2a2c2e")
     h.box("vh_frames_small", s - .06, s + .06, -.2, -.08, 1.78, 2.0, "#e9e2cf")
     h.box("vh_metal_small", s - .08, s + .08, -.22, -.06, 2.0, 2.04, "#2a2c2e")
-lx, lz = wpt(DOOR_S + 1.55, -.14)
+lx, lz = wpt(DOOR_S + 1.52, -.14)
 lantern = [lx, round(F + 1.89, 3), lz]
 # The left end: a brick gable, one window downstairs; on it a small flat canopy.
 h.wall("left", (0, 0), (0, VM), (-1, 0), [(0, EAVE - .03), (VR, RIDGE - .03), (VM, EAVE - .03)], [Opening("left-window", 2.96, .65, 1.27, 1.62)])
 h.box("vh_trim", -1.6, 0, .4, 4.4, 2.5, 2.58, ALU, bottom=True)
 h.block("steel", [(-1.6, .4), (0, .4), (0, 4.4), (-1.6, 4.4)], 2.5, 2.58)
-# The back, of the house and the garage in one line: the sliding door and the kitchen's door (both inside the
-# conservatory), the kitchen's and the bathroom's windows, the garage's glazed double door and its narrow window.
+# The back, of the house and the garage in one line: the sliding door and the back door (both inside the
+# conservatory), two high windows, the garage's glazed double door and its narrow window. The names say where an
+# opening is, never what lies behind it.
 back = [Opening("terrace-door", 2.92, 0, 4.0, 2.19, "slide", leaves=2, sill=False, lintel=False, door=("mh-home-terrace", "sliding door"), leaf=BLACK),
-        Opening("kitchen-door", 6.27, 0, 1.15, 2.26, "door", reveal=.18, door=("mh-home-kitchen", "back door"), leaf=CREAM),
-        Opening("kitchen-window", 9.11, 1.18, 1.38, 1.13),
-        Opening("bath-window", 11.36, 1.11, .96, 1.14, cols=1),
+        Opening("back-door", 6.27, 0, 1.15, 2.26, "door", reveal=.18, door=("mh-home-back", "back door"), leaf=CREAM),
+        Opening("back-window-1", 9.11, 1.18, 1.38, 1.13),
+        Opening("back-window-2", 11.36, 1.11, .96, 1.14, cols=1),
         Opening("garage-glass-door", 16.4, 0, 1.7, 2.2, "french", reveal=.18, door=("mh-home-garage-back", "glass door"), leaf=CREAM),
         Opening("garage-window", 19.5, 1.0, .6, 1.2, cols=1)]
 h.wall("back", (0, VM), (UL, VM), (0, 1), EAVE - .02, back)
@@ -840,7 +841,7 @@ for u in (10.45, 15.0, K1 - .15):
     h.prism("vh_trim", ring, TER, KU, ALU)
     h.block("steel", ring, TER, KU)
 
-# The conservatory: grey-green aluminium and glass against the rear wall, over the sliding door and the kitchen's
+# The conservatory: grey-green aluminium and glass against the rear wall, over the sliding door and the back
 # door; a low glass roof in two slopes, its ridge square to the house. Its glass is see-through and does not break;
 # its two side doors are drawn shut.
 C0, C1, CD = CON
@@ -930,6 +931,7 @@ trees = [{"x": tx, "z": tz, "y": round(F + bed + .07, 3), "h": 6.5, "r": 4.0, "k
 # --- the house as lumps for walking into (heights over the floor) --------------------------------------------------------
 FOOT = [(0, 0), (UM, 0), (UM, VW), (UL, VW), (UL, VM), (0, VM)]
 lumps = [("nb_red", FOOT, LOW, EAVE)]
+SLAB = max(EAVE, 3.31)  # the roofs' lumps start here: from 3.3 m over the floor a lump stays when the inside comes (world/walkIn.ts ROOF_SLABS)
 # The roofs in bands, each at its middle's height: within a third of a metre of the tiles wherever one lands.
 BANDS = 6  # a slope of the main roof
 bw = VR / BANDS
@@ -937,15 +939,15 @@ for k in range(2 * BANDS):
     v0 = k * bw
     top = main_h(0, v0 + bw / 2)
     end = UL - (min(main_h(0, v0), main_h(0, v0 + bw)) - EAVE) / PITCH  # the hip, at the band's low edge
-    lumps.append(("nb_roof", [(-VG, v0), (end, v0), (end, v0 + bw), (-VG, v0 + bw)], EAVE, top))
+    lumps.append(("nb_roof", [(-VG, v0), (end, v0), (end, v0 + bw), (-VG, v0 + bw)], SLAB, max(top, SLAB + .05)))
 WBANDS = 5  # the garage's gable, in from its two eaves
 ws = HS / WBANDS
 for j in range(WBANDS):
     half, top = HS - j * ws, EAVE + WP * (j + .5) * ws
     back = (top - EAVE) / PITCH + .2
-    lumps.append(("nb_roof", [(UC - half, VW), (UC + half, VW), (UC + half, back), (UC - half, back)], EAVE, top))
+    lumps.append(("nb_roof", [(UC - half, VW), (UC + half, VW), (UC + half, back), (UC - half, back)], SLAB, max(top, SLAB + .05)))
 for c in DORMERS:
-    lumps.append(("nb_red", [(c - DW, DV), (c + DW, DV), (c + DW, (DE - EAVE) / PITCH), (c - DW, (DE - EAVE) / PITCH)], EAVE, DE + .35))
+    lumps.append(("nb_red", [(c - DW, DV), (c + DW, DV), (c + DW, (DE - EAVE) / PITCH), (c - DW, (DE - EAVE) / PITCH)], SLAB, DE + .35))
 for c in CHIMNEYS:
     lumps.append(("nb_red", [(c - .3, VR - .38), (c + .3, VR - .38), (c + .3, VR + .38), (c - .3, VR + .38)], RIDGE - .45, CH + .07))
 solids = [{"m": m, "y0": round(F + y0, 3), "y1": round(F + y1, 3), "p": [[wpt(u, v) for u, v in ring]]} for m, ring, y0, y1 in lumps]
