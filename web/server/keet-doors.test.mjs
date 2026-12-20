@@ -63,7 +63,7 @@ test('a guest breaks a café window and everyone is told; a home\'s pane and a n
   send('guest', guest, { t: 'glass', i: 8000 });
   assert.ok(game.broken.has(8000));
   assert.deepEqual(other.got.filter((m) => m.t === 'glass').map((m) => m.i), [8000]);
-  for (const i of [6000, 7000, 8004, 8500, 8999, 9000]) send('guest', guest, { t: 'glass', i });
+  for (const i of [6000, 7000, 8004, 8500, 8999, 9000, 10000, 11000]) send('guest', guest, { t: 'glass', i });
   assert.deepEqual([...game.broken], [8000], 'only the café\'s own panes');
   send('guest', guest, { t: 'crack', i: 8003, x: 545, y: 7, z: -715 });
   assert.ok(game.cracked.has(8003));

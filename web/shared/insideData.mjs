@@ -9,7 +9,7 @@
 // `replaces`: keys (`k`) of shell blocks the pack's own blocks stand in for (a holed slab for a solid one).
 
 /** The houses walked into (src/world/walkIn.ts): each one's inside file in the private data. */
-export const WALK_IN_FILES = { molenhoek_end: 'molenhoek_end_inside.json', kapellenhoek_home: 'kapellenhoek_home_inside.json' };
+export const WALK_IN_FILES = { molenhoek_end: 'molenhoek_end_inside.json', kapellenhoek_home: 'kapellenhoek_home_inside.json', friends_house: 'friends_house_inside.json' };
 
 /** The home ids that have a pack. */
 export const PACK_IDS = ['house', 'bungalow', ...Object.keys(WALK_IN_FILES)];

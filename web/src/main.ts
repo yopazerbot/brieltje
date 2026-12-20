@@ -1255,7 +1255,7 @@ const bigMap = new BigMap(document.getElementById('map-mount')!, house.prisms, h
 const insides = new Insides({
   renderer, home, scene, world, doors, glass, locks: homeLocks, minimap, bigMap, keyed: keyedMeshes,
   roofs: house.surroundings?.roofs ?? [],
-  walkIn: (id) => (id === 'molenhoek_end' ? endHouse : id === 'kapellenhoek_home' ? brickHouse : null),
+  walkIn: (id) => (id === 'molenhoek_end' ? endHouse : id === 'kapellenhoek_home' ? brickHouse : id === 'friends_house' ? friendsHouse : null),
   installed: (pack) => insideInstalled(pack),
 });
 homeLocks.onOpen = (id, pack) => void insides.open(id, pack);
@@ -4009,7 +4009,7 @@ menu.onGraphics = (next) => {
 };
 
 function levelName(feet: number): string {
-  const own = endHouse?.level(player.x, player.z, feet) ?? brickHouse?.level(player.x, player.z, feet) ?? keet?.level(player.x, player.z, feet); // a walked-into house: its own floors, at its own height
+  const own = endHouse?.level(player.x, player.z, feet) ?? brickHouse?.level(player.x, player.z, feet) ?? friendsHouse?.level(player.x, player.z, feet) ?? keet?.level(player.x, player.z, feet); // a walked-into house: its own floors, at its own height
   if (own) return own;
   let name = house.levels[0].name;
   for (const lv of house.levels) if (feet >= lv.floor - 0.3) name = lv.name;
@@ -5205,7 +5205,7 @@ renderer.setAnimationLoop((now: number) => {
     if (bigMap.waypoint && (routeTimer += 0.05) > 0.5) updateRoute();
     minimap.race = bigMap.race = goals.nav(); // a timed race's way along the roads (world/goals.ts)
     minimap.facing = helis.heli ? helis.heli.s.yaw : driving || riding ? car.yaw : bikes.mounted ? bikes.ridden?.yaw ?? null : horses.mounted >= 0 ? (horses.ridden?.yaw ?? 0) + Math.PI : null; // your arrow: the way your car, bike or horse points
-    minimap.draw(player.x, player.z, player.feet - (endHouse?.floorAt(player.x, player.z) ?? brickHouse?.floorAt(player.x, player.z) ?? keet?.floorAt(player.x, player.z) ?? terrain.height(player.x, player.z)), minimap.heading(camera), weapon.enabled ? blips : blips.filter((b) => b.kind !== 'item'), shapes, [...(rules.portals ? portalMarks : []), ...helis.padMarks()], bigMap.waypoint, bigMap.route, inside);
+    minimap.draw(player.x, player.z, player.feet - (endHouse?.floorAt(player.x, player.z) ?? brickHouse?.floorAt(player.x, player.z) ?? friendsHouse?.floorAt(player.x, player.z) ?? keet?.floorAt(player.x, player.z) ?? terrain.height(player.x, player.z)), minimap.heading(camera), weapon.enabled ? blips : blips.filter((b) => b.kind !== 'item'), shapes, [...(rules.portals ? portalMarks : []), ...helis.padMarks()], bigMap.waypoint, bigMap.route, inside);
   }
   horizon.position.x = camera.position.x;
   horizon.position.z = camera.position.z;
@@ -5258,6 +5258,8 @@ let villageAfter: Promise<unknown> = Promise.resolve();
 let endHouse: WalkIn | null = null;
 /** The brick house on Kapellenhoek, to walk into the same way, once its model is in. */
 let brickHouse: WalkIn | null = null;
+/** The friends' house west of Briel (world/walkIn.ts): a home behind a code, as the brick house. */
+let friendsHouse: WalkIn | null = null;
 /** The café at the church, to walk into for everyone, no code (world/keet.ts), once the town's model is in. */
 let keet: WalkIn | null = null;
 /** The café's floors once its rooms are in: indoors there (makeIndoors). */
@@ -5392,6 +5394,9 @@ async function buildVillage(): Promise<void> {
   const brickModel = models.find((m) => m.userData.landmark === 'kapellenhoek_home');
   if (brickModel) brickHouse = await loadWalkIn(renderer, { id: 'kapellenhoek_home', model: brickModel, village: 'outline', open: () => homeLocks.isOpen('kapellenhoek_home'), clock: sharedClock, prepare: precompile, viewer: () => camera.position }).catch(() => null);
   brickHouse?.clearPlot(data); // its garden lies level, not on the relief: the village's covers there give way
+  // The friends' house: no block of the village stands there, and its garden lies on the relief (nothing to clear).
+  const friendsModel = models.find((m) => m.userData.landmark === 'friends_house');
+  if (friendsModel) friendsHouse = await loadWalkIn(renderer, { id: 'friends_house', model: friendsModel, village: 'outline', open: () => homeLocks.isOpen('friends_house'), clock: sharedClock, prepare: precompile, viewer: () => camera.position }).catch(() => null);
   keet = await loadKeet(renderer, models.find((m) => m.userData.landmark === 'town'), sharedClock, precompile, () => camera.position); // the café at the church (world/keet.ts)
   // Their ground over the village's covers and streets, and each one's own surfaces one over another cut (world/modelGround.ts).
   // The cuts are worked out in a worker while the page goes on building (world/groundCutter.ts).
@@ -5428,7 +5433,6 @@ async function buildVillage(): Promise<void> {
   for (const m of models) clearFences(data, m.userData.fencesGone as [number, number][][] | undefined); // the cemetery's hedges in place of the data's fences
   for (const m of models) data.trees.push(...((m.userData.trees as VillageData['trees'] | undefined) ?? [])); // their own trees (home 4's young birches), drawn as the village's
   if (brickModel) uplights.add(brickModel); // their spotlights and the door's lantern at night (world/uplights.ts)
-  const friendsModel = models.find((m) => m.userData.landmark === 'friends_house');
   if (friendsModel) uplights.add(friendsModel); // the friends' house: its young trees' spotlights and the light by its front door
   const kept = withoutLandmarks(data, models.map((m) => m.userData.landmark as string), models.flatMap((m) => (m.userData.replaces as Ring[] | undefined) ?? []));
   kept.unfiltered = data; // the roofs look behind them in the whole village, with the houses our models stand in for (world/roofPlan.ts)
@@ -5516,7 +5520,7 @@ async function buildVillage(): Promise<void> {
   // The end house's own walls, floors and doors take the place of its plain block once its inside has come (until then
   // the plain block stands, and its doors, windows and lawn are the shell's).
   const off = switchedOff(models); // a model's open side: its data block not solid either (world/villageHouses.ts)
-  const villageBlocks = cafePrisms(churchPrisms(data.prisms ?? [], churchAccess), cafeAccess).filter((p) => (!endHouse?.replaces(p) || endHouse.standIn(p)) && !brickHouse?.replaces(p) && !keet?.replaces(p) && !off(p));
+  const villageBlocks = cafePrisms(churchPrisms(data.prisms ?? [], churchAccess), cafeAccess).filter((p) => (!endHouse?.replaces(p) || endHouse.standIn(p)) && !brickHouse?.replaces(p) && !friendsHouse?.replaces(p) && !keet?.replaces(p) && !off(p));
   const drawnBlocks = new Set([...(kept.prisms ?? []), ...churchAccess.prisms, ...cafeAccess.prisms]);
   const firstBlock = world.addPrisms(villageBlocks, (p) => !drawnBlocks.has(p)); // the rest: a model stands for it
   breakage.addBlocks(firstBlock, villageBlocks, kept.prisms ?? []); // its hedges and light fences break (those the tiles draw)
@@ -5536,6 +5540,11 @@ async function buildVillage(): Promise<void> {
     insides.walkInReady('kapellenhoek_home');
     data.groundCuts.cells.push(...brickHouse.groundCuts.cells);
     data.groundCuts.tris.push(...brickHouse.groundCuts.tris);
+  }
+  if (friendsHouse) { // the friends' house: its shell's solids stand in until its inside comes
+    friendsHouse.install(world, doors, glass);
+    scene.add(friendsHouse.group);
+    insides.walkInReady('friends_house');
   }
   if (keet) { // the café at the church: its shell's lump stands in until its rooms come, in idle time once playing
     keet.install(world, doors, glass);
@@ -6086,6 +6095,7 @@ if (import.meta.env.DEV) {
       loadVillage,
       endHouse: () => endHouse,
       brickHouse: () => brickHouse,
+      friendsHouse: () => friendsHouse,
       keet: () => keet,
       keetLife, // the café's light and sounds (world/keet.ts)
       countryside: () => countryside,

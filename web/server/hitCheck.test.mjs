@@ -482,7 +482,7 @@ test('the café at the church: a hit through its open front door counts, a hit t
 
 test('a walk-in home with its inside: its plain block goes, its own walls come in; a line through its door is clear, through its wall it is not', () => {
   const height = (x, z) => TERRAIN.height(x, z);
-  for (const id of ['molenhoek_end', 'kapellenhoek_home']) {
+  for (const id of ['molenhoek_end', 'kapellenhoek_home', 'friends_house']) { // the friends' house's plain block is its shell's lump (game.mjs ALONE_SOLIDS)
     const shell = json(`../src/data/${id}_shell.json`);
     const { o, a, floor } = shell.frame;
     const c = Math.cos(a), s = Math.sin(a);

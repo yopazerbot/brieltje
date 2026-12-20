@@ -265,16 +265,24 @@ const BELL_MS = 400; // ms: a rider's bell rings for the others at most this oft
  * walls and fences, and the village (the same as the page's collision), and the floors of the house
  * and the bungalow (indoors).
  */
+/** The homes walked into (world/walkIn.ts), each with its public shell and, when the private data holds it, its inside. */
+const WALK_IN_HOMES = ['molenhoek_end', 'kapellenhoek_home', 'friends_house'].map((id) => ({ id, shell: houseData(`${id}_shell.json`), pack: packFor(id) }));
+/**
+ * The friends' house stands where the village's data has no house: its shell's lumps (the house itself, its roof and
+ * the roof's edge) are its blocks here, as on a page that has no code for it (world/walkIn.ts).
+ */
+const ALONE_SOLIDS = WALK_IN_HOMES.find((h) => h.id === 'friends_house').shell.solids.map((b) => ({ m: 'nb_white', y0: b.y0, y1: b.y1, p: b.p }));
 const SOLID_PRISMS = [
   ...HOUSE.prisms, ...(HOUSE.surroundings?.prisms ?? []), ...cafePrisms(churchPrisms(VILLAGE.prisms ?? [], CHURCH), CAFE),
   ...Object.values(houseData('homestreet.json').clusters).flatMap((c) => c.blocks ?? []),
+  ...ALONE_SOLIDS,
 ];
 const SOLIDS = makeSolids(SOLID_PRISMS, (x, z) => TERRAIN.height(x, z));
 /**
  * The walls for whether a page's claimed hit could have been seen (server/hitCheck.mjs): the same blocks, with the café
  * and the walk-in homes opened as the page opens them (server/sightWorld.mjs).
  */
-export const SIGHT_PRISMS = sightPrisms(SOLID_PRISMS, KEET, ['molenhoek_end', 'kapellenhoek_home'].map((id) => ({ shell: houseData(`${id}_shell.json`), pack: packFor(id) })));
+export const SIGHT_PRISMS = sightPrisms(SOLID_PRISMS, KEET, WALK_IN_HOMES);
 const SIGHT = makeSight(SIGHT_PRISMS, (x, z) => TERRAIN.height(x, z));
 const INDOORS = makeIndoors([...HOUSE.prisms, ...(HOUSE.surroundings?.prisms ?? [])], HOUSE.rooms.map((r) => r.name));
 /**
@@ -309,7 +317,7 @@ const DOOR_OPEN = Object.assign(Object.create(null), Object.fromEntries([...HOUS
  * walked-into houses' shells and their insides when the private data holds them. The village has no doors. A `door` message
  * for any other id is ignored, so nobody can fill the door table with made-up ids (it is never larger than this list).
  */
-const ALL_DOORS = [...HOUSE.doors, ...['molenhoek_end', 'kapellenhoek_home'].flatMap((id) => [...houseData(`${id}_shell.json`).doors, ...(packFor(id)?.doors ?? [])]), ...KEET.doors]; // and the café's (shared/keet.mjs)
+const ALL_DOORS = [...HOUSE.doors, ...WALK_IN_HOMES.flatMap(({ shell, pack }) => [...shell.doors, ...(pack?.doors ?? [])]), ...KEET.doors]; // and the café's (shared/keet.mjs)
 const KNOWN_DOORS = new Set(ALL_DOORS.map((d) => d.id));
 /** Every door's state before anyone touched it, as the page has it (a refused door is told back as it is: doorNow). */
 const DOOR_START = Object.assign(Object.create(null), Object.fromEntries(ALL_DOORS.map((d) => [d.id, !!d.open])));
@@ -320,10 +328,7 @@ export const knownDoor = (id) => KNOWN_DOORS.has(id);
 // glass (the inside's only with the private data on this server). A number past them is no pane: it would only fill the
 // broken list.
 const glassLeaves = (doors) => doors.reduce((n, d) => n + d.panels.filter((p) => p.glass).length, 0);
-export const WALK_IN_PANES = Object.fromEntries(['molenhoek_end', 'kapellenhoek_home'].map((id) => {
-  const shell = houseData(`${id}_shell.json`);
-  return [id, { windows: shell.panes.length, doorGlass: glassLeaves(shell.doors) + glassLeaves(packFor(id)?.doors ?? []) }];
-}));
+export const WALK_IN_PANES = Object.fromEntries(WALK_IN_HOMES.map(({ id, shell, pack }) => [id, { windows: shell.panes.length, doorGlass: glassLeaves(shell.doors) + glassLeaves(pack?.doors ?? []) }]));
 const PANE_HOME = makePaneHomes({ prisms: HOUSE.prisms, doors: HOUSE.doors, walkIns: WALK_IN_PANES });
 /** Where each pane of the house data and the café is (server/paneReach.mjs): a broken one must be within reach. */
 const PANE_SPOTS = paneSpots([...HOUSE.prisms, ...KEET.prisms], [...HOUSE.doors, ...KEET.doors]);

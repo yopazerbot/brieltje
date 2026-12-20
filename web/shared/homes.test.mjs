@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { barrierHeights, DOOR_GLASS, distanceToHome, END_DOOR_GLASS, findHome, HOMES, homeAt, homeOfDoor, inEndGarden, makePaneHomes, PANE_LIMIT, WALK_IN_GLASS, WALK_INS } from './homes.mjs';
-import { brick, brickInside, end, HAVE_PRIVATE, house, packs, pickupsInside, SKIP, spawnsInside } from './testData.mjs';
+import { brick, brickInside, end, friends, friendsInside, HAVE_PRIVATE, house, packs, pickupsInside, SKIP, spawnsInside } from './testData.mjs';
 import { loadBounds } from './bounds.mjs';
 import { PUBLIC_WALK_INS } from './keet.mjs';
 import { makeSolids } from './parking.mjs';
@@ -23,9 +23,12 @@ const frameOf = (data) => {
 };
 const { floor, toWorld } = frameOf(end);
 const { floor: brickFloor, toWorld: brickWorld } = frameOf(brick);
-const wallPoints = (d) => d.panels.flatMap((p) => (d.id.startsWith('mh-end-') ? [toWorld(p.a), toWorld(p.b)] : d.id.startsWith('kh-home-') ? [brickWorld(p.a), brickWorld(p.b)] : [p.a, p.b]));
+const { floor: friendsFloor, toWorld: friendsWorld } = frameOf(friends);
+const wallPoints = (d) => d.panels.flatMap((p) => (d.id.startsWith('mh-end-') ? [toWorld(p.a), toWorld(p.b)] : d.id.startsWith('kh-home-') ? [brickWorld(p.a), brickWorld(p.b)] : d.id.startsWith('fh-') ? [friendsWorld(p.a), friendsWorld(p.b)] : [p.a, p.b]));
 /** A point of the brick house in its floor coordinates (u along the front, v into the house), in the world. */
 const brickAt = (u, v) => [613.14 + u * -0.26634 + v * 0.96384, -361.86 + u * 0.96384 + v * 0.26634];
+/** A point of the friends' house in its floor coordinates (u along the front, v into the house), in the world. */
+const friendsAt = (u, v) => [-424.45 + u * -0.932604 + v * 0.360902, -397.09 + u * 0.360902 + v * 0.932604];
 
 /** Whether any height holds the point inside a home (a person flying over it, or standing under it). */
 const anyHeight = (x, z) => {
@@ -65,9 +68,9 @@ function samples(ring, margin = 0.45) {
 /** Points over a polygon, its edges and corners too. */
 const outlinePoints = (ring) => [...ring, ...samples(ring, 0)];
 
-test('four homes, with a few bands each', () => {
-  assert.deepEqual(HOMES.map((h) => h.id), ['house', 'bungalow', 'molenhoek_end', 'kapellenhoek_home']);
-  assert.deepEqual(HOMES.map((h) => h.bands.length), [3, 2, 1, 2]);
+test('five homes, with a few bands each', () => {
+  assert.deepEqual(HOMES.map((h) => h.id), ['house', 'bungalow', 'molenhoek_end', 'kapellenhoek_home', 'friends_house']);
+  assert.deepEqual(HOMES.map((h) => h.bands.length), [3, 2, 1, 2, 2]);
   for (const h of HOMES) for (const b of h.bands) assert.ok(b.ring.length >= 4 && b.ring.length <= 12 && b.y1 > b.y0, h.id);
   assert.equal(findHome('bungalow')?.id, 'bungalow');
   assert.equal(findHome('home-01'), null);
@@ -75,8 +78,8 @@ test('four homes, with a few bands each', () => {
 });
 
 test('every door of the data belongs to a home, exactly', { skip: SKIP }, () => {
-  const owners = { house: [], bungalow: [], molenhoek_end: [], kapellenhoek_home: [] };
-  for (const d of [...house.doors, ...end.doors, ...brick.doors]) {
+  const owners = { house: [], bungalow: [], molenhoek_end: [], kapellenhoek_home: [], friends_house: [] };
+  for (const d of [...house.doors, ...end.doors, ...brick.doors, ...friends.doors]) {
     const home = homeOfDoor(d.id);
     assert.ok(home, `${d.id} has no home`);
     owners[home].push(d.id);
@@ -86,15 +89,17 @@ test('every door of the data belongs to a home, exactly', { skip: SKIP }, () => 
   assert.deepEqual(owners.molenhoek_end, end.doors.map((d) => d.id));
   assert.deepEqual(owners.kapellenhoek_home, brick.doors.map((d) => d.id));
   assert.ok(brick.doors.length > 10, 'the shell\'s outside doors and the pack\'s inside ones');
+  assert.deepEqual(owners.friends_house, friends.doors.map((d) => d.id));
+  assert.ok(friends.doors.length > 10, 'the shell\'s four outside doors and the pack\'s inside ones');
   assert.deepEqual(owners.house, [...house.doors.filter((d) => d.id.startsWith('house-out-')).map((d) => d.id), ...ids('house')]);
   assert.ok(owners.house.length > 15);
-  for (const id of ['', 'nope', 'door-x', 'house-out', 'mh-end', 'kh-home', 'kh-hom-x', null, undefined, 7, {}]) assert.equal(homeOfDoor(id), null, String(id));
+  for (const id of ['', 'nope', 'door-x', 'house-out', 'mh-end', 'kh-home', 'kh-hom-x', 'fh', 'fhx-front', null, undefined, 7, {}]) assert.equal(homeOfDoor(id), null, String(id));
 });
 
 test('each home\'s doors lie on a band\'s ring or inside it, at their own heights', () => {
-  for (const d of [...house.doors, ...end.doors, ...brick.doors]) {
+  for (const d of [...house.doors, ...end.doors, ...brick.doors, ...friends.doors]) {
     const home = homeOfDoor(d.id);
-    const [y0, y1] = d.id.startsWith('mh-end-') ? [d.y0 + floor, d.y1 + floor] : d.id.startsWith('kh-home-') ? [d.y0 + brickFloor, d.y1 + brickFloor] : [d.y0, d.y1];
+    const [y0, y1] = d.id.startsWith('mh-end-') ? [d.y0 + floor, d.y1 + floor] : d.id.startsWith('kh-home-') ? [d.y0 + brickFloor, d.y1 + brickFloor] : d.id.startsWith('fh-') ? [d.y0 + friendsFloor, d.y1 + friendsFloor] : [d.y0, d.y1];
     const far = Math.min(...wallPoints(d).map(([x, z]) => distanceToHome(home, x, z, y0 + 0.1, y1 - 0.1)));
     assert.ok(far <= 0.5, `${d.id} is ${far.toFixed(2)} m from the ${home}`);
   }
@@ -142,6 +147,19 @@ test('rooms of every floor are inside their home, sampled all over, standing and
     }
   }
   assert.ok(brickRooms >= 15, `${brickRooms} rooms of the brick house`);
+  // The friends' house: the floors of its rooms (the pack's, in its own frame), both floors.
+  let friendsRooms = 0;
+  for (const p of friendsInside.prisms) {
+    if (!friendsInside.rooms.includes(p.n) || !['wood', 'tile', 'bath'].includes(p.m) || p.y1 - p.y0 < 0.05) continue;
+    friendsRooms++;
+    for (const [x, z] of samples(p.p[0].map(friendsWorld))) {
+      for (const dy of [0.05, 1, 1.8]) {
+        assert.equal(homeAt(x, z, friendsFloor + p.y1 + dy), 'friends_house', `friends ${p.n} ${x},${z} +${dy}`);
+        n++;
+      }
+    }
+  }
+  assert.ok(friendsRooms >= 15, `${friendsRooms} rooms of the friends' house`);
   assert.ok(n > 3000, `${n} samples`);
 });
 
@@ -185,6 +203,30 @@ test('outside stays free: the roof terrace and its stair, the carport, terraces,
   // 3.5), and a metre over each: the bands end below them.
   const roofs = [['main roof', grid(0, 11.91, 0, 9), 5.65], ['flat roof', grid(4.98, 11.67, 9, 11.47), 3.1], ['wing roof', grid(11.92, 15.96, 0, 11.47), 3.5]];
   for (const [name, pts, y] of roofs) for (const [x, z] of pts) for (const dy of [0, 0.5, 1, 30]) assert.equal(homeAt(x, z, brickFloor + y + dy), null, `brick ${name} ${x},${z} +${y + dy}`);
+});
+
+test('the friends\' house: its recess under the canopy, its paving, terrace and garden, its canopy and its roof stay free', () => {
+  const grid = (u0, u1, v0, v1) => {
+    const out = [];
+    for (let u = u0; u <= u1 + 1e-9; u += 0.25) for (let v = v0; v <= v1 + 1e-9; v += 0.25) out.push(friendsAt(u, v));
+    return out;
+  };
+  // Floor coordinates (u along the front, v into the house), at the ground's heights: what lies outside its walls.
+  const outside = [
+    ['recess, left', grid(-1, 2.38, -8, 7.33)],
+    ['recess, middle', grid(2.4, 7.18, -8, 4.98)],
+    ['before the front door', grid(7.2, 11.93, -8, 1.18)],
+    ['road side', grid(11.95, 19, -8, -0.02)],
+    ['terrace', grid(-1, 12.58, 12.02, 20)],
+    ['garden', grid(12.62, 19, 10.02, 20)],
+    ['left side', grid(-4, -0.02, 7.4, 12)],
+    ['right side', grid(18.12, 21, 0, 10)],
+  ];
+  for (const [name, pts] of outside) for (const [x, z] of pts) for (const dy of [-0.4, 0, 1, 1.75, 2.85, 4]) assert.equal(homeAt(x, z, friendsFloor + dy), null, `friends ${name} ${x},${z} +${dy}`);
+  // On its flat roof (5.95) and over it: the bands end below it.
+  for (const [x, z] of outlinePoints(findHome('friends_house').bands[1].ring)) for (const dy of [5.95, 6.3, 8, 30]) assert.equal(homeAt(x, z, friendsFloor + dy), null, `friends roof +${dy}`);
+  // And inside the walls it is the home, on both floors.
+  for (const [u, v] of [[6, 9], [1, 10], [15, 5], [10.85, 3], [4, 6]]) for (const dy of [0.05, 1.7, 3.15, 4.8]) assert.equal(homeAt(...friendsAt(u, v), friendsFloor + dy), 'friends_house', `friends inside ${u},${v} +${dy}`);
 });
 
 test('start places, pickups, portals and travel places are outside, at any height; the private ones are inside their home', () => {
@@ -252,8 +294,14 @@ test('panes: windows by where they stand, the end house by range, door glass by 
   assert.ok(brick.panes.length > 10 && brick.panes.length < k.size, `${brick.panes.length} windows`);
   for (let i = k.glass; i < k.glass + brick.panes.length; i++) assert.equal(pane(i), 'kapellenhoek_home');
   for (const i of [k.doorGlass, k.doorGlass + k.size - 1, k.glass + k.size - 1]) assert.equal(pane(i), 'kapellenhoek_home', String(i));
-  assert.ok(k.doorGlass + k.size <= PUBLIC_WALK_INS.keet.glass, 'the homes\' numbers end before the café\'s (shared/keet.mjs)');
-  assert.equal(PANE_LIMIT, PUBLIC_WALK_INS.keet.doorGlass + PUBLIC_WALK_INS.keet.size);
+  assert.ok(k.doorGlass + k.size <= PUBLIC_WALK_INS.keet.glass, 'the first four homes\' numbers end before the café\'s (shared/keet.mjs)');
+  // The friends' house: its windows and its door glass by range, after the café's numbers, up to the server's limit.
+  const fr = WALK_INS.friends_house;
+  assert.equal(fr.glass, PUBLIC_WALK_INS.keet.doorGlass + PUBLIC_WALK_INS.keet.size, 'its numbers begin where the café\'s end');
+  assert.equal(PANE_LIMIT, fr.doorGlass + fr.size);
+  assert.ok(friends.panes.length > 10 && friends.panes.length < fr.size, `${friends.panes.length} windows`);
+  for (let i = fr.glass; i < fr.glass + friends.panes.length; i++) assert.equal(pane(i), 'friends_house');
+  for (const i of [fr.doorGlass, fr.doorGlass + fr.size - 1, fr.glass + fr.size - 1]) assert.equal(pane(i), 'friends_house', String(i));
   assert.equal(pane(5999), null, 'the insides\' own range ends where the brick house begins');
   for (const bad of [8000, 8001, 1e9]) assert.equal(pane.has(bad), false, String(bad));
   // Door glass: the number each leaf carries, in its door's home.

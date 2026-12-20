@@ -1,9 +1,10 @@
 // The homes that open only with an access code (Yoshi, 6 Nov 2026): the main house, the bungalow, the end house at
-// Molenhoek and the brick house on Kapellenhoek (15 Nov 2026). They are fixed here, in code. The admin only makes and
+// Molenhoek, the brick house on Kapellenhoek (15 Nov 2026) and the friends' house west of Briel (20 Dec 2026). They are
+// fixed here, in code. The admin only makes and
 // revokes their codes (server/homes.mjs); nothing about where they are comes from the admin page.
 //
 // What belongs to a home is worked out from the game's own data, never listed by hand:
-// - its DOORS by id: `house-out-`, `bungalow-out-`, `mh-end-` and `kh-home-` in the shell; the doors of an inside are named by
+// - its DOORS by id: `house-out-`, `bungalow-out-`, `mh-end-`, `kh-home-` and `fh-` in the shell; the doors of an inside are named by
 //   its pack, which the server and the page register once they hold it (registerDoors; shared/homes.test.mjs checks every id);
 // - its PANES (the breakable glass) by their number: the house's own blocks by where the window stands, the walked-into
 //   houses' windows and door glass by their ranges (WALK_INS), the glass in door leaves by the door they are in (makePaneHomes);
@@ -20,6 +21,7 @@
 
 const END_FLOOR = 9.468; // the end house's ground floor, in the game's heights (frame.floor in molenhoek_end_shell.json)
 const KH_FLOOR = 3.45; // the brick house's ground floor, in the game's heights (frame.floor in kapellenhoek_home_shell.json)
+const FH_FLOOR = 5.95; // the friends' house's ground floor, in the game's heights (frame.floor in friends_house_shell.json)
 const BANDS = {
   house: [
     { y0: -5, y1: 2.6, ring: [[0.2, 0.2], [1.99, 0.2], [1.99, -2.52], [3.12, -2.52], [3.12, 0.2], [8.82, 0.2], [8.82, 11.82], [4.54, 11.82], [4.54, 10.64], [0.2, 10.64]] }, // ground floor (floor 0, ceiling 2.7)
@@ -39,6 +41,13 @@ const BANDS = {
   kapellenhoek_home: [
     { y0: KH_FLOOR - 3, y1: KH_FLOOR + 2.6, ring: [[613.28, -361.61], [609.14, -346.62], [619.8, -343.67], [622.62, -353.87], [620.24, -354.52], [621.57, -359.32]] }, // ground floor (0), under the flat roofs (3.1) and the wing's eaves (3.5)
     { y0: KH_FLOOR + 2.6, y1: KH_FLOOR + 5.45, ring: [[613.28, -361.61], [610.21, -350.52], [618.5, -348.23], [621.57, -359.32]] }, // 1st floor (2.9), under its ceiling slab (5.4 to 5.65) and the roof
+  ],
+  // Both floors have the house's whole footprint, 20 cm in from the outer faces (the recess under the canopy is outside it).
+  // Its own frame: the front's left end [-424.45, -397.09], along the front [-0.932604, 0.360902], into the house
+  // [0.360902, 0.932604].
+  friends_house: [
+    { y0: FH_FLOOR - 3, y1: FH_FLOOR + 2.6, ring: [[-420.38, -386.01], [-431.76, -381.61], [-432.48, -383.48], [-437.61, -381.49], [-441.07, -390.44], [-435.71, -392.52], [-435.28, -391.4], [-430.85, -393.11], [-429.47, -389.57], [-425.0, -391.3], [-424.15, -389.11], [-421.91, -389.98]] }, // ground floor (0), under its ceiling (2.7)
+    { y0: FH_FLOOR + 2.6, y1: FH_FLOOR + 5.55, ring: [[-420.38, -386.01], [-431.76, -381.61], [-432.48, -383.48], [-437.61, -381.49], [-441.07, -390.44], [-435.71, -392.52], [-435.28, -391.4], [-430.85, -393.11], [-429.47, -389.57], [-425.0, -391.3], [-424.15, -389.11], [-421.91, -389.98]] }, // 1st floor (3.1), under its ceiling (5.6) and the flat roof
   ],
 };
 
@@ -133,7 +142,7 @@ export function distanceToHome(id, x, z, y0 = -Infinity, y1 = Infinity) {
 /**
  * The doors of the inside of a home are named by the private data only (the page and the server register them once they
  * hold it, registerDoors). The shell's own are `house-out-N` and `bungalow-out-N`, the end house's all `mh-end-...`, the
- * brick house's all `kh-home-...`.
+ * brick house's all `kh-home-...`, the friends' house's all `fh-...` (its inside's `fh-in-...`).
  */
 const DOOR_HOMES = new Map();
 /** Name the doors of home `home`'s inside (the ids in its pack). */
@@ -148,20 +157,22 @@ export function homeOfDoor(id) {
   if (id.startsWith('bungalow-out-')) return 'bungalow';
   if (id.startsWith('mh-end-')) return 'molenhoek_end';
   if (id.startsWith('kh-home-')) return 'kapellenhoek_home';
+  if (id.startsWith('fh-')) return 'friends_house';
   return DOOR_HOMES.get(id) ?? null;
 }
 
 /**
  * The numbers of breakable panes (the `glass` message): the shell's blocks from 0, the end house's windows from
  * WALK_IN_GLASS, the door glass from DOOR_GLASS, the end house's door glass from END_DOOR_GLASS, the insides' panes and
- * door glass from 5000 (their packs' numbers), the brick house's windows from 6000 and its door glass from 7000. Every
+ * door glass from 5000 (their packs' numbers), the brick house's windows from 6000 and its door glass from 7000, the
+ * friends' house's windows from 9000 and its door glass from 10000. Every
  * pane block carries its number in `glass`, every glass leaf of a door its number in `glassNo`.
  */
 export const WALK_IN_GLASS = 2000;
 export const DOOR_GLASS = 3000;
 export const END_DOOR_GLASS = 4000;
 /** One past the highest pane number (the server's limit): the café at the church's are from 8000 (shared/keet.mjs), no home's */
-export const PANE_LIMIT = 9000;
+export const PANE_LIMIT = 11000;
 /**
  * The houses walked into (src/world/walkIn.ts): their windows' numbers from `glass` (the shell's panes in order), their door
  * glass from `doorGlass` (the shell's doors first, then the pack's, in order), each range `size` long. The same on the page
@@ -170,6 +181,7 @@ export const PANE_LIMIT = 9000;
 export const WALK_INS = {
   molenhoek_end: { glass: WALK_IN_GLASS, doorGlass: END_DOOR_GLASS, size: 1000 },
   kapellenhoek_home: { glass: 6000, doorGlass: 7000, size: 1000 },
+  friends_house: { glass: 9000, doorGlass: 10000, size: 1000 },
 };
 /** m outside a home's ring where a window of the house data still counts as the home's (the wall's thickness) */
 const WINDOW_REACH = 0.7;

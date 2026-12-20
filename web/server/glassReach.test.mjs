@@ -98,7 +98,7 @@ test('at most PANES_PER_S panes a second from one player', () => {
   game.paneInReach = () => true;
   // Two walked-into houses' windows together: more than one second's worth.
   const n = PANES_PER_S + 6;
-  const panes = ['kapellenhoek_home', 'molenhoek_end'].flatMap((h) => Array.from({ length: WALK_IN_PANES[h].windows }, (_, k) => WALK_INS[h].glass + k)).slice(0, n);
+  const panes = ['kapellenhoek_home', 'molenhoek_end', 'friends_house'].flatMap((h) => Array.from({ length: WALK_IN_PANES[h].windows }, (_, k) => WALK_INS[h].glass + k)).slice(0, n);
   assert.equal(panes.length, n, 'enough panes to try');
   p.window = Date.now();
   for (const i of panes) {

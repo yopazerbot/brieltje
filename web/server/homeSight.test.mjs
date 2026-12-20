@@ -325,7 +325,7 @@ test('things that can never be inside a home: cats, villagers, pickups and the f
 });
 
 test('pets and chat carry no place: the dog lives in a home\'s sealed pack only, a chat line has no position', () => {
-  for (const f of ['house_shell.json', 'kapellenhoek_home_shell.json', 'molenhoek_end_shell.json']) assert.equal(json(`../src/data/${f}`).pets, undefined, f);
+  for (const f of ['house_shell.json', 'kapellenhoek_home_shell.json', 'molenhoek_end_shell.json', 'friends_house_shell.json']) assert.equal(json(`../src/data/${f}`).pets, undefined, f);
   const { game, player } = setup();
   const h = HOMES[3];
   const { inside, outside } = spots(h);

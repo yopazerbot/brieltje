@@ -3,7 +3,7 @@ import test from 'node:test';
 import { Game } from './game.mjs';
 import { findHome, homeAt, homeOfDoor, WALK_INS } from '../shared/homes.mjs';
 import { PORTALS } from '../shared/portals.mjs';
-import { brick, house, HAVE_PRIVATE, packs, SKIP } from '../shared/testData.mjs';
+import { brick, friends, house, HAVE_PRIVATE, packs, SKIP } from '../shared/testData.mjs';
 
 // The game server's side of the three code-locked homes (server/homeGate.mjs): doors, panes and standing inside.
 function setup() {
@@ -322,6 +322,75 @@ test('the brick house on Kapellenhoek: doors, panes and standing inside only wit
   step('a', a, ix, iz, F);
   assert.deepEqual([a.state.x, a.state.z], [ix, iz]);
   // Revoked while inside: put out on the house's own spot, on the ground, as the page does.
+  grants.delete(`k-a|${H}`);
+  a.nextHomeTell = 0;
+  step('a', a, ix + 0.1, iz, F);
+  assert.deepEqual([a.state.x, a.state.z], [out[0], out[1]]);
+  assert.equal(homeAt(a.state.x, a.state.z, a.state.y), null);
+  assert.ok(game.gate.mayStand(a, ix, F, iz) === false && game.gate.mayStand(a, out[0], F, out[1]) === true);
+});
+
+test('the friends\' house west of Briel: doors, panes and standing inside only with its right; put out at its portal', () => {
+  const { game, sent, grants, player, send, step } = setup();
+  const H = 'friends_house';
+  const at = (u, v) => [-424.45 + u * -0.932604 + v * 0.360902, -397.09 + u * 0.360902 + v * 0.932604]; // its floor coordinates
+  const F = friends.frame.floor;
+  assert.equal(findHome(H).out, undefined, 'no spot of its own: its portal brings you out');
+  const out = PORTALS.find((p) => p.id === H).out;
+  const a = player('a', out[0], out[1]);
+  const b = player('b', out[0], out[1]);
+  a.state.y = b.state.y = F - 0.2;
+  const door = (p, name, id) => {
+    p.nextDoor = 0;
+    send(name, p, { t: 'door', id, open: true, dir: 1 });
+  };
+  // Its doors: the shell's four (and the pack's) are known, refused without the right and told to nobody.
+  const ids = friends.doors.map((d) => d.id);
+  for (const id of ['fh-front', 'fh-side', 'fh-back', 'fh-garden']) assert.ok(ids.includes(id), id);
+  for (const id of ids) {
+    assert.equal(homeOfDoor(id), H, id);
+    door(a, 'a', id);
+  }
+  assert.deepEqual(Object.keys(game.doors), [], 'not applied');
+  assert.equal(b.got.length, 0, 'not told');
+  // Its glass: a window and a door's glass, refused without the right.
+  const k = WALK_INS[H];
+  for (const i of [k.glass, k.glass + 3, k.doorGlass]) {
+    a.nextGlass = 0;
+    send('a', a, { t: 'glass', i });
+  }
+  assert.deepEqual(game.brokenFor(a), [], 'nothing broken');
+  // Walking in from just outside: the front door, the side door, the sliding door at the back, the garden door, the
+  // glass in its left end, and two windows upstairs (a ladder, a jump, flying).
+  const walks = [[10.85, 0.9, 10.85, 2, 0], [4.5, 4.7, 4.5, 5.8, 0], [6.3, 12.3, 6.3, 11.2, 0], [13.1, 10.3, 13.1, 9.2, 0], [-0.3, 9.6, 0.9, 9.6, 0], [6.3, 12.3, 6.3, 11.2, 3.15], [18.4, 5, 17.4, 5, 3.15]];
+  for (const [u0, v0, u, v, dy] of walks) {
+    const [x0, z0] = at(u0, v0);
+    Object.assign(a.state, { x: x0, z: z0, y: F + dy });
+    a.nextHomeTell = 0;
+    const [x, z] = at(u, v);
+    step('a', a, x, z, F + dy);
+    assert.deepEqual([a.state.x, a.state.z], [x0, z0], `held at ${u},${v} +${dy}`);
+    assert.deepEqual(sent.at(-1), { t: 'homelock', id: H });
+  }
+  // Free: on its flat roof, on the canopy and under it, on the terrace behind.
+  for (const [u, v, dy] of [[8, 8, 6], [9, 0.4, 2.85], [5, 3, 0], [6, 13, 0]]) {
+    const [x, z] = at(u, v);
+    Object.assign(a.state, { x: x + 0.5, z, y: F + dy });
+    step('a', a, x, z, F + dy);
+    assert.deepEqual([a.state.x, a.state.z], [x, z], `free at ${u},${v} +${dy}`);
+  }
+  // With the right: its doors open (and only its own are told to its holders), standing inside is free.
+  grants.add(`k-a|${H}`);
+  grants.add(`k-b|house`);
+  door(a, 'a', 'fh-front');
+  assert.equal(game.doors['fh-front'], true);
+  assert.equal(b.got.filter((m) => m.t === 'door').length, 0, 'the right to another home brings none of its door states');
+  const [ix, iz] = at(10.85, 2);
+  const [sx, sz] = at(10.85, 0.9);
+  Object.assign(a.state, { x: sx, z: sz, y: F });
+  step('a', a, ix, iz, F);
+  assert.deepEqual([a.state.x, a.state.z], [ix, iz]);
+  // Revoked while inside: put out at its portal, as the page does.
   grants.delete(`k-a|${H}`);
   a.nextHomeTell = 0;
   step('a', a, ix + 0.1, iz, F);

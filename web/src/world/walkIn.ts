@@ -40,7 +40,8 @@ import { addInsideNames } from '../i18n';
  * the ground's own material, which takes its look from where it lies. The brick house's plot is levelled the same way.
  *
  * What stands in for its inside until the inside comes: the end house keeps the village's plain block of it; the brick
- * house has its shell's `solids` (the house as lumps, and the slabs under its roofs). Those of the lumps that fill the
+ * house and the friends' house have their shell's `solids` (the house as lumps, and the slabs under its roofs). The
+ * friends' house stands on the relief, its floor over the grass: it has no dip, no lawn and no ground cut out. Those of the lumps that fill the
  * inside go when the inside comes, whose own walls, floors, ceilings and roof slabs close the house again; the roof
  * slabs stay. While the home is locked a plain dark lining stands just inside its outer walls, so a pane without a
  * curtain shows no sky through the empty house.
@@ -55,13 +56,14 @@ const ROOF_SLABS = 3.3;
 const SHELLS: Record<string, () => Promise<{ default: unknown }>> = {
   molenhoek_end: () => import('../data/molenhoek_end_shell.json'),
   kapellenhoek_home: () => import('../data/kapellenhoek_home_shell.json'),
+  friends_house: () => import('../data/friends_house_shell.json'),
   keet: () => import('../data/keet_shell.json'), // the café at the church: public, no home (world/keet.ts)
 };
 
 /** Which house to walk into, and how. */
 export interface WalkInSpec {
   /** The home's id (shared/homes.mjs) */
-  id: 'molenhoek_end' | 'kapellenhoek_home' | 'keet';
+  id: 'molenhoek_end' | 'kapellenhoek_home' | 'friends_house' | 'keet';
   /** The model whose `shut` meshes (its panes and outside doors) stand in the openings from afar; null: none */
   model: THREE.Object3D | null;
   /**
@@ -118,9 +120,10 @@ interface Shell {
   doors: DoorSpec[];
   panes: { p: Ring[]; y0: number; y1: number; matte?: number }[];
   groundCuts: GroundCuts;
-  dip: DipSpec;
-  /** The garden inside its fences, at the lawn's height (world x, z) */
-  lawn: { p: [number, number][]; y: number };
+  /** The ground for walking set at the lawn's height (none for a house that stands on the relief) */
+  dip?: DipSpec;
+  /** The garden inside its fences, at the lawn's height (world x, z); none for a house whose garden lies on the relief */
+  lawn?: { p: [number, number][]; y: number };
   /** The house's plot: the village's ground covers, hedges and fences in it give way to the garden */
   plot: [number, number][];
   /** The house as lumps for walking into until its inside comes, and its roofs' slabs (world x, z; the game's heights) */
@@ -673,7 +676,7 @@ export async function loadWalkIn(renderer: THREE.WebGLRenderer, spec: WalkInSpec
       );
     },
     install(w, doors, glass) {
-      w.addDips([data.dip]);
+      if (data.dip) w.addDips([data.dip]);
       if (solids.length) firstSolid = w.addPrisms(solids);
       const first = w.addPrisms(paneBlocks);
       glass.add(panes, (i, gone) => {
@@ -747,11 +750,12 @@ export async function loadWalkIn(renderer: THREE.WebGLRenderer, spec: WalkInSpec
     },
     contains,
     inPlot: (x, z) => outlined && inside(x, z, data.plot),
-    encloses: (x, z) => contains(x, z) || inside(x, z, data.lawn.p),
+    encloses: (x, z) => contains(x, z) || (!!data.lawn && inside(x, z, data.lawn.p)),
     lawn(material) {
-      const shape = new THREE.Shape(data.lawn.p.map(([x, z]) => new THREE.Vector2(x, -z)));
+      const lawn = data.lawn ?? { p: [], y: floor };
+      const shape = new THREE.Shape(lawn.p.map(([x, z]) => new THREE.Vector2(x, -z)));
       // As the ground's pieces: positions in the world, texture coordinates (x, -z) in metres.
-      const g = new THREE.ShapeGeometry(shape).rotateX(-Math.PI / 2).translate(0, data.lawn.y, 0);
+      const g = new THREE.ShapeGeometry(shape).rotateX(-Math.PI / 2).translate(0, lawn.y, 0);
       const mesh = new THREE.Mesh(g, material);
       mesh.name = 'end house lawn';
       mesh.receiveShadow = true;

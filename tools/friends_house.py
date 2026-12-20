@@ -59,8 +59,9 @@ STONE = "#8d8d88"  # thresholds
 MEMBRANE = "#45474a"  # the roofs' membrane
 STEEL = "#2c2f32"  # the canopy's posts
 WOOD = "#6e4a32"
-# Until the house is walked into (world/walkIn.ts takes the shell's solids), its lumps are the model's own blocks.
-LUMPS_IN_MODEL = True
+# The house is walked into: world/walkIn.ts takes the shell's solids (the lump while it is locked, the roof and its edge
+# always), so the model carries no blocks of its own. True puts them back in the model (a house that is only looked at).
+LUMPS_IN_MODEL = False
 
 # --- the ground: the same centimetre grid and triangle diagonal as shared/terrain.mjs --------------------------------
 GRID = json.loads((ROOT / "web/shared/terrain.json").read_text(encoding="utf-8"))

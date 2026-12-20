@@ -15,14 +15,16 @@ const privateFile = (name) => {
 export const shell = readJson(`${WEB}src/data/house_shell.json`);
 export const endShell = readJson(`${WEB}src/data/molenhoek_end_shell.json`);
 export const brickShell = readJson(`${WEB}src/data/kapellenhoek_home_shell.json`);
+export const friendsShell = readJson(`${WEB}src/data/friends_house_shell.json`);
 export const inside = privateFile('house_inside.json');
 export const endInside = privateFile(WALK_IN_FILES.molenhoek_end);
 export const brickInside = privateFile(WALK_IN_FILES.kapellenhoek_home);
-export const HAVE_PRIVATE = !!(inside && endInside && brickInside);
+export const friendsInside = privateFile(WALK_IN_FILES.friends_house);
+export const HAVE_PRIVATE = !!(inside && endInside && brickInside && friendsInside);
 export const SKIP = HAVE_PRIVATE ? false : 'web/.private/ is absent (cloud clone or CI): this check needs the private inside';
 
 /** The packs as a page gets them. */
-export const packs = PACK_IDS.map((id) => packOf(id, inside, { molenhoek_end: endInside, kapellenhoek_home: brickInside })).filter(Boolean);
+export const packs = PACK_IDS.map((id) => packOf(id, inside, { molenhoek_end: endInside, kapellenhoek_home: brickInside, friends_house: friendsInside })).filter(Boolean);
 for (const p of packs) registerDoors(p.id, p.doors.map((d) => d.id));
 
 /** The shell with the main house's and the bungalow's insides (the server's house data). */
@@ -33,6 +35,8 @@ const walkIn = (s, i) => ({ ...s, doors: [...s.doors, ...(i?.doors ?? [])], room
 export const end = walkIn(endShell, endInside);
 /** The brick house on Kapellenhoek. */
 export const brick = walkIn(brickShell, brickInside);
+/** The friends' house west of Briel. */
+export const friends = walkIn(friendsShell, friendsInside);
 /** What the private files hold besides the packs (spawns and pickups inside the homes). */
 const extras = privateFile('extras.json');
 export const spawnsInside = extras?.spawns ?? [];
