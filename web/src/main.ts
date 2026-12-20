@@ -237,7 +237,8 @@ import { cafePrisms, makeCafe } from '../shared/sparrenhof.mjs';
 import { carName, doorName, isGuard, isOfficerName, lang, onLang, placeName, playerName, plural, portalName, serverText, setLang, t, whoName } from './i18n';
 import { seat, tellHost } from './seat';
 import { motionStrength } from './viewMotion';
-import { gather, pace, playBegins, StartWarm } from './startWarm';
+import { afterInView, inView, soon } from './pause';
+import { gather, pace, playBegins, restWith, StartWarm } from './startWarm';
 import { onWatch, watch } from './watch';
 import { WatchView } from './ui/watchView';
 
@@ -324,6 +325,7 @@ const START_WAIT = 20000;
 // The server takes a 'spawn' (the start place, the drop) only in the first 90 s after joining (server/game.mjs): this
 // leaves 30 s to spare. Raise both or neither.
 const PHONE_WAIT = 60000;
+restWith(soon); // the jobs before play go on in a hidden tab (src/pause.ts)
 const warm = new StartWarm();
 /** In the warm-up's views where you stand on the ground: the gun in your hands drawn too. */
 let warmGun = false;
@@ -505,7 +507,7 @@ async function getEverythingReady(at: Portal | null, zombiesStart: boolean): Pro
     performance.mark('briel:play');
   }
 }
-setTimeout(loaded, 25000); // never keep the player waiting forever
+afterInView(25000, loaded); // never keep the player waiting forever; of a tab in view: none begins play unseen (src/pause.ts)
 /** The start place picked on the start screen (the church by default), or null for the main house, where the world itself starts. */
 let spawnPending: Portal | 'home' | null = null; // sent with the server's welcome: a start place, or the house's start by parachute
 let welcomed = false; // the server's welcome has come (a start place can be sent straight away)
@@ -5348,7 +5350,7 @@ function precompile(root: THREE.Object3D): Promise<unknown> {
 async function buildVillage(): Promise<void> {
   village = 'loading';
   // A frame between the big steps: built all at once, it stopped the game for a second just after it began.
-  const between = () => new Promise((r) => setTimeout(r, 0));
+  const between = soon; // in a hidden tab too: a timer there goes off once a second (src/pause.ts)
   const data = (await import('./data/village.json')).default as unknown as VillageData;
   if (!phone) await prepareClippedHedges(renderer);
   breakage.village(data); // what a car breaks, numbered from the data as it came (world/breakage.ts)
@@ -5467,7 +5469,7 @@ async function buildVillage(): Promise<void> {
     const [key, t] = villageTiles[i];
     await cuts[i];
     made.push({ key, pieces: buildTile(t, poles, renderer, house.ground, detail, drawnRoofs) });
-    await new Promise((r) => setTimeout(r, 0)); // one tile at a time, between frames
+    await soon(); // one tile at a time, between frames
   }
   const roads = await roadsJob;
   // A set of its own, apart from the ring's (no shadow pass: the sun's shadow is round the house); Molenhoek's far
@@ -5894,6 +5896,7 @@ async function autoDetect(): Promise<void> {
     applyQuality(q);
     loading(Math.min(0.97, loadShare + 0.05));
     await presetReady(); // its late parts in before it is timed: the passes fetched when a preset first asks for them
+    await inView(); // a hidden tab's frames are served last: timed there, a test stopped the page for 8 to 52 s (src/pause.ts)
     let total = 0;
     for (const v of views) {
       player.place(...v);
@@ -5949,6 +5952,7 @@ async function compileWorld(): Promise<void> {
 if (mode === 'auto') void autoDetect().catch(loaded);
 else {
   void compileWorld()
+    .then(inView) // as on Auto: the first frame and the start once the tab is in view (src/pause.ts)
     .then(() => {
       placeShadow();
       composer.render(0);

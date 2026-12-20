@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { nextFrame } from '../pause';
 import { snowy } from './snowCover';
 
 /**
@@ -221,7 +222,7 @@ let levels: ReturnType<typeof mipmaps> | null = null;
 /** The shoot's picture painted ahead, its painting and its smaller copies in frames of their own (some 60 ms in all). */
 export async function paintFir(): Promise<void> {
   if (levels || shootTexture) return;
-  const frame = () => new Promise<void>((done) => requestAnimationFrame(() => done()));
+  const frame = nextFrame; // in a hidden tab, where no frame comes, at once (src/pause.ts)
   await frame();
   const image = paintShoot(seeded(2412));
   await frame();

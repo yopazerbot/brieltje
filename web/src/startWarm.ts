@@ -22,6 +22,12 @@ const CALM_MAX = 6000;
 const CALM_VIEW = 8;
 
 let begun = false;
+/** The pause between two slices before play: a zero timer, or the one main.ts gives (`restWith`). */
+let rest: () => Promise<unknown> = () => new Promise((r) => setTimeout(r, 0));
+/** Another pause before play: src/pause.ts's, which goes on in a hidden tab (a timer there goes off once a second). */
+export function restWith(pause: () => Promise<unknown>): void {
+  rest = pause;
+}
 /** The last frame's length (ms) and the usual one, from the page's own frames; kept once play has begun and a job asks */
 let gap = 0;
 let usual = 1000 / 60;
@@ -52,7 +58,7 @@ let sliceFrame = -1;
  */
 export async function pace(): Promise<number> {
   if (!begun) {
-    await new Promise((r) => setTimeout(r, 0));
+    await rest();
     return FLAT_MS;
   }
   if (!ticking) {

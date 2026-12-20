@@ -3,6 +3,7 @@ import { doorsOf, houseSpots, RectField, rainGoodsOf, seenFrom, WallField, windo
 import { stable } from './houseKeys';
 import { mood } from './mood';
 import { reflectionSkips } from './reflections';
+import { soon } from '../pause';
 import { sunOnWalls } from './wallSun';
 
 /**
@@ -365,7 +366,7 @@ export class HouseDetail {
   async prepare(roots: THREE.Object3D[], compile: (root: THREE.Object3D) => Promise<unknown>): Promise<void> {
     for (const r of roots) {
       this.read(r);
-      await new Promise((done) => setTimeout(done, 0));
+      await soon(); // in a hidden tab too (src/pause.ts)
     }
     const shape = new Shape(0, 0, 0);
     shape.quad([0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0], [0, 0, 1], DARK);

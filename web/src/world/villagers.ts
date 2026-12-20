@@ -3,6 +3,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mood } from './mood';
 import type { World } from './collision';
 import type { Obstacle } from './traffic';
+import { nextFrame } from '../pause';
 import { sound } from '../sound';
 import { figureShadowMesh } from './figureShadows';
 import { noShoot } from '../../shared/zones.mjs';
@@ -446,7 +447,7 @@ export class Villagers {
     try {
       // A frame between the steps: the model unpacked, the paths, the figures and the shaders in one go
       // stopped the game for 80 ms.
-      const frame = () => new Promise<void>((r) => requestAnimationFrame(() => setTimeout(r, 0)));
+      const frame = nextFrame; // in a hidden tab, where no frame comes, at once (src/pause.ts)
       const [gltf, data] = await Promise.all([new GLTFLoader().loadAsync(URL_GLB), import('../data/villagers.json')]);
       await frame();
       this.data = (data.default ?? data) as unknown as VillagerPaths;

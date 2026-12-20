@@ -4,6 +4,7 @@ import type { World } from './collision';
 import { facesUp, inBoxes, RoofField } from './roofField';
 import { terrain } from './terrain';
 import { distanceToHome, END_GARDEN, HOMES } from '../../shared/homes.mjs';
+import { nextFrame } from '../pause';
 
 /**
  * Our models' roofs as floors and solids (world/roofField.ts), from their meshes as drawn, once a model is in place: the
@@ -29,8 +30,6 @@ const SLICE = 2;
 /** Corners or triangles looked at between two looks at the clock. */
 const CHUNK = 64;
 
-/** The next frame drawn and done with: a pause between two slices of work. */
-export const nextFrame = (): Promise<void> => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
 
 const a = new THREE.Vector3();
 
