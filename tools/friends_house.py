@@ -7,13 +7,14 @@ of no real home). It stands on grass that the village's data leaves empty, 230 m
 fails if a block, a roof, a tree or a cover of the village comes to lie in its plot, and the model's root says it
 stands `alone` (it takes the place of no house of the data, as the cemetery).
 
-A two-storey house of white render under a flat roof, 18.10 m along its front and 12.00 m deep: a long wing across the
+A two-storey house of pale grey brick under a flat roof, 18.10 m along its front and 12.00 m deep: a long wing across the
 back with three bays of glass to the garden, a deeper part on the right, and between them, in front, a recess under a
 flat canopy for two cars and the way to the front door. Its sizes are from the reference images (private source
 files, not in the repository); nothing of them is stored here but the numbers below, and nothing personal is modelled
-(no number, name, letterbox or plate). The reference images give sizes and openings, not materials: the white render,
-the anthracite frames, the slatted timber by the front door and the garden are this tool's own. Materials are the
-game's own textures by name and tint, or flat colours per corner: no image is in the file.
+(no number, name, letterbox or plate). The reference images give sizes and openings, the pale grey brick, the slim
+posts in the long glass wall at the back and the steel of the canopy. The anthracite frames, the slatted timber by the
+front door and the garden are this tool's own.
+Materials are the game's own textures by name and tint, or flat colours per corner: no image is in the file.
 
 It writes three files, with outside facts only: the model, data/friends_house.json (the frame, the floor, the storeys,
 the outer walls and every opening: what a tool for an inside needs) and web/src/data/friends_house_shell.json (the
@@ -47,11 +48,11 @@ SIZES = json.loads((ROOT / "web/public/textures/sizes.json").read_text(encoding=
 GROUND = json.loads((ROOT / "web/src/data/house_shell.json").read_text(encoding="utf-8"))["ground"]  # the game's flat ground (-0.1)
 
 # --- the looks: one constant each, so a colour changes in one line --------------------------------------------------
-RENDER = "#f3f1eb"  # the white render
+BRICK = "#d9d7d1"  # the pale grey facing brick (the neighbours' brick texture, tinted)
 FRAME = "#2f3337"  # anthracite window and door frames, the doors
 SILL = "#34383c"  # thin anthracite sills
 COPING = "#2c2f32"  # the roof edge's coping
-FASCIA = "#eceae4"  # the canopy's edge: pale, as the render
+FASCIA = "#2c2f32"  # the canopy's edge: anthracite, as the coping
 SOFFIT = "#b18b64"  # its underside: timber boards
 SLAT = "#a67d56"  # the slatted panel by the front door
 STONE = "#8d8d88"  # thresholds
@@ -297,7 +298,7 @@ class Home:
             self.poly(mesh, rb, axis, color)
 
     # --- walls -----------------------------------------------------------------------------------------------------
-    def wall(self, name, a, b, out, top, openings=(), bottom=None, mesh="vh_render", color=None):
+    def wall(self, name, a, b, out, top, openings=(), bottom=None, mesh="vh_brick", color=None):
         """The outer face of a wall on the plan line a to b, facing `out`, cut round its openings. `top`, `bottom`:
         metres over the floor, or (s, y) points along it (s from a)."""
         a, b = Vector(a), Vector(b)
@@ -559,7 +560,7 @@ class Home:
 
 # ======================================================================================================================
 MESHES = {
-    "vh_render": {"texture": "plaster", "tint": RENDER, "normalScale": .35},
+    "vh_brick": {"texture": "nb_brick", "tint": BRICK, "normalScale": .7},
     "vh_paving": {"texture": "pavers", "tint": "#8b8984"},
     "vh_gravel": {"texture": "terrace", "tint": "#d2d0ca"},  # the terrace's large pale slabs (wet and snow as gravel)
     "vh_hedge": {"texture": "hedge", "tint": "#5d7a45", "normalScale": .8},
@@ -596,11 +597,14 @@ glass = lambda name, height=HEAD, **kw: Opening(name, 0, 0, 0, height, "glazing"
 # The back wing: three bays of glass to the garden, the middle one sliding (its leaf on the left, seen from the garden,
 # runs to the right); three windows upstairs.
 wall("back", (0, 0), (XW, 0), [
-    (glass("back-glass-1"), 1.80, 4.60),
-    (Opening("back-door", 0, 0, 0, HEAD, "slide", leaves=2, move=1, door=("fh-back", "sliding door")), 4.90, 7.70),
-    (glass("back-glass-2"), 8.00, 10.80),
+    (glass("back-glass-1"), 1.80, 4.73),
+    (Opening("back-door", 0, 0, 0, HEAD, "slide", leaves=2, move=1, door=("fh-back", "sliding door")), 4.87, 7.73),
+    (glass("back-glass-2"), 7.87, 10.80),
     (win("back-f1-1", 2), 1.80, 3.80), (win("back-f1-2", 2), 5.30, 7.30), (win("back-f1-3", 2), 8.80, 10.80),
 ])
+for x in (4.80, 7.80):  # between the bays: slim posts, anthracite as the frames (brick shows only above the glass)
+    pu, pv = PLAN(x, 0)
+    h.box("vh_metal_small", pu - .075, pu + .075, pv, pv + .015, 0, HEAD, FRAME)
 wall("wing-end", (XW, 0), (XW, YR))
 # The right part's back: a glass door beside the wing and two fixed panes; a long window upstairs.
 wall("back-right", (XW, YR), (LEN, YR), [
@@ -640,7 +644,7 @@ LU = 10.12
 h.box("vh_metal_small", LU - .04, LU + .04, vd - .06, vd, 1.75, 2.05, FRAME)
 h.box("vh_frames_small", LU - .03, LU + .03, vd - .075, vd - .06, 1.78, 2.02, "#e9e2cf")
 
-# --- the roof: a membrane inside a rendered edge under an anthracite coping ---------------------------------------------
+# --- the roof: a membrane inside a brick edge under an anthracite coping --- ---------------------------------------------
 for x0, x1, y0, y1 in BANDS:
     (u0, v1), (u1, v0) = PLAN(x0, y0), PLAN(x1, y1)
     h.poly("vh_stone", [(u0, v0, DECK), (u1, v0, DECK), (u1, v1, DECK), (u0, v1, DECK)], (0, 0, 1), MEMBRANE)
@@ -648,10 +652,10 @@ INNER, OUTER, LIP = offset(FOOT, .30), offset(FOOT, -.025), offset(FOOT, .31)
 for i in range(len(FOOT)):
     j = (i + 1) % len(FOOT)
     t = (Vector(FOOT[j]) - Vector(FOOT[i])).normalized()
-    h.poly("vh_render", [(*INNER[i], DECK), (*INNER[j], DECK), (*INNER[j], TOP - .04), (*INNER[i], TOP - .04)], (t.y, -t.x, 0))
+    h.poly("vh_brick", [(*INNER[i], DECK), (*INNER[j], DECK), (*INNER[j], TOP - .04), (*INNER[i], TOP - .04)], (t.y, -t.x, 0))
     h.prism("vh_trim", [OUTER[i], OUTER[j], LIP[j], LIP[i]], TOP - .04, TOP + .02, COPING, bottom=True)
 
-# --- the canopy over the recess: a pale edge, timber under it, three slim steel posts ---------------------------------
+# --- the canopy over the recess: an anthracite edge, timber under it, three slim steel posts ---------------------------------
 for x0, x1, y0, y1 in CANOPY:
     (u0, v1), (u1, v0) = PLAN(x0, y0), PLAN(x1, y1)
     h.poly("vh_stone", [(u0, v0, CAN1), (u1, v0, CAN1), (u1, v1, CAN1), (u0, v1, CAN1)], (0, 0, 1), MEMBRANE)
