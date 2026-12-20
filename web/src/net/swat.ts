@@ -301,8 +301,10 @@ const STROKE_LEG: readonly (readonly [number, number, number, number])[] = [
  * where it is (within `stay` m) for `settle` s keeps each knee over the highest ground it has been over since: a
  * knee at the edge of a step moves over the edge as the hips come up, and went from the one step to the other and
  * back with them (3,6 to 7 cm, without end). Not sooner: going down on the knee, the knees pass over other steps.
+ * A foot in the air `behind` m or more behind the body, the way it goes, does not take the hips down (less than that
+ * behind, in part).
  */
-const FOOTING = { most: 0.5, ease: 18, ahead: 0.12, up: 2.5, rise: 0.25, keep: 0.3, fold: 0.22, knee: 0, stay: 0.03, settle: 0.6 };
+const FOOTING = { most: 0.5, ease: 18, ahead: 0.12, up: 2.5, rise: 0.25, keep: 0.3, fold: 0.22, knee: 0, stay: 0.03, settle: 0.6, behind: 0.15 };
 const MAX_TWIST = 1.4;
 /** How far short of straight a leg starts to stretch more slowly (m: `reach`'s `soft`) */
 const LEG_SOFT = 0.025;
@@ -1676,7 +1678,18 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
         // FOOTING: the hips down as far as the lower foot needs. Crouched, no further than a knee has room over the ground
         // under it, and up where a knee is over a higher step: down on one knee on a stair the hips went 20 to 38 cm into
         // the treads after the back foot, the knees with them (measured 20 Dec 2026).
-        let step = footing ? Math.max(0, -Math.min(legs[0].off, legs[1].off)) : 0;
+        // A foot behind the body that the clip has in the air has that far to come down before the hips have to: sprinting
+        // up a stair the back foot is over a lower tread while it is kicked up behind, and the hips went down after it
+        // each stride (0,55 to 0,92 m over the floor, a knee and the toes 4 cm into a tread; measured 20 Dec 2026).
+        // Behind, the way the figure goes: going down, the lower foot is the one ahead and about to land, and the hips
+        // go down to it as they did. Not crouched: there the knees decide (below).
+        footWay.copy(fwd).multiplyScalar(p.forward).addScaledVector(right, p.side).setY(0);
+        const going = footing && crouchW < 1 && footWay.lengthSq() > LOCK.still * LOCK.still;
+        if (going) footWay.normalize();
+        const e0 = root.matrixWorld.elements;
+        const lift = (l: (typeof legs)[number]): number =>
+          going ? Math.max(0, l.planted.y - e0[13] - l.rest) * (1 - crouchW) * smooth(0, FOOTING.behind, (e0[12] - l.planted.x) * footWay.x + (e0[14] - l.planted.z) * footWay.z) : 0;
+        let step = footing ? Math.max(0, -legs[0].off - lift(legs[0]), -legs[1].off - lift(legs[1])) : 0;
         if (crouchW > 0.01 && kneeMost < step) step += (kneeMost - step) * crouchW;
         const drop = (CROUCH_DROP * crouchW * ownCrouch + dip + sitDrop + step) * live;
         const ride = riding ? 1 : 0;
