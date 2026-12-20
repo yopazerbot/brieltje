@@ -534,8 +534,12 @@ MOCAP = os.path.join(HERE, ".bin", "mixamo")
 # rifle; with the game's own turn on top the shoulders stood square to the side and the figure leaned over sideways.
 GUN = (-24.0, -4.0)
 CAPTURED = dict(
-    Walk=dict(src=("male", "walking"), speed=1.4, period=1.06, tuck=(9, 0.5)),
-    Walk_Slow=dict(src=("male", "walking"), speed=0.7, period=1.30, tuck=(9, 0.5)),
+    # The walk and the slow walk from the pack `walk`: the library's standard walk fitted to this figure, its speed, stride
+    # and pace set in the library's own tool to the game's walk (recorded 1,38 m/s, a stride of 1,47 m in 1,07 s) and to
+    # a slow walk (0,75 m/s, 1,05 m in 1,40 s). Before, both came from one walk recorded at 1,67 m/s on another body,
+    # its stride made 14% and 47% shorter.
+    Walk=dict(src=("walk", "std_s77_t46_o51"), speed=1.4, period=1.055, tuck=(9, 0.5), floor=True),
+    Walk_Slow=dict(src=("walk", "std_s18_t13_o55"), speed=0.7, period=1.45, tuck=(9, 0.5), floor=True),
     Walk_Back=dict(src=("rifle", "walk_backward"), speed=1.2, period=1.02, arms=False, deep=0.5, lean=0.3, stance=GUN),
     Walk_Left=dict(src=("rifle", "walk_left"), speed=1.2, period=1.0, arms=False, lean=0.3, stance=GUN),
     Walk_Right=dict(src=("rifle", "walk_right"), speed=1.2, period=1.0, arms=False, lean=0.3, stance=GUN),
@@ -581,7 +585,7 @@ class Capture:
     from standing with the arms out, `v` the speed it was walked at (m/s, a vector), `T` its period; frame 0 is the
     left foot landing."""
 
-    def __init__(self, d, clip, still=False, cut=None):
+    def __init__(self, d, clip, still=False, cut=None, floor=False):
         self.i = {str(b): k for k, b in enumerate(d["bones"])}
         self.rest = d["rest_P"].astype(float)
         P, R = d["P_" + clip].astype(float), d["R_" + clip].astype(float)
@@ -604,6 +608,18 @@ class Capture:
         step = way / N
         Q = P[:N] - step * np.arange(N)[:, None, None]
         Q = Q - Q[:, self.i["Hips"]].mean(0) * [1, 0, 1]
+        self.floor = 0.0
+        if floor:
+            # The recording's own floor: how high its toes' joints stand while they stand still, over where the rest pose
+            # has them (some fittings keep a planted sole up to 2 cm over the ground, more than captured() lets down).
+            # Every place is let down by it.
+            up = []
+            for b in ("LeftToeBase", "RightToeBase"):
+                t = Q[:, self.i[b]]
+                over = np.linalg.norm((np.roll(t, -1, 0) - t + step) * [1, 0, 1], axis=1)
+                up += list(t[over < 0.1 * np.linalg.norm(step), 1] - self.rest[self.i[b], 1])
+            self.floor = float(np.median(up)) if up else 0.0
+            Q = Q - Y * self.floor
         # The left foot lands: slow over the ground and low, after it swung.
         f = Q[:, self.i["LeftFoot"]]
         over = np.linalg.norm(np.roll(f, -1, 0) - f + step, axis=1)
@@ -774,7 +790,7 @@ def recorded(rig):
         if not os.path.exists(path):
             continue
         packs.setdefault(pack, np.load(path))
-        cap, g = Capture(packs[pack], clip, c.get("still", False), c.get("cut")), GAITS.get(n, GAITS[MIRROR.get(n, "Walk")])
+        cap, g = Capture(packs[pack], clip, c.get("still", False), c.get("cut"), c.get("floor", False)), GAITS.get(n, GAITS[MIRROR.get(n, "Walk")])
         T = c.get("period") or cap.T
         ks = [int(round(i * cap.N / c["keys"])) % cap.N for i in range(c["keys"])] if c.get("keys") else list(range(cap.N))
         # The pelvis as high as the leg it stands on needs, eased round the stride; in the air as recorded.
@@ -797,7 +813,7 @@ def recorded(rig):
             for a, b in zip(at, at[1:] + at[:1]):
                 if a[4] < 0.004 and b[4] < 0.004:
                     slide.append(float(np.linalg.norm(((b[2] - a[2]) / dt + unit(cap.v) * c.get("speed", 0)) * [1, 0, 1])))
-        print(f"  {n:10s} from {pack}/{clip}: {cap.N} frames, recorded at {np.linalg.norm(cap.v):.2f} m/s over {cap.T:.2f} s; pelvis {min(p.P['Body'][1] for p in ps):.2f} to {max(p.P['Body'][1] for p in ps):.2f} m; planted foot slides {np.mean(slide) if slide else 0:.2f} m/s; out of reach {max(l[3] for m in made for l in m[1].values()) * 100:.1f} cm")
+        print(f"  {n:10s} from {pack}/{clip}: {cap.N} frames, recorded at {np.linalg.norm(cap.v):.2f} m/s over {cap.T:.2f} s{f", its floor {cap.floor * 100:.1f} cm up" if c.get("floor") else ""}; pelvis {min(p.P['Body'][1] for p in ps):.2f} to {max(p.P['Body'][1] for p in ps):.2f} m; planted foot slides {np.mean(slide) if slide else 0:.2f} m/s; out of reach {max(l[3] for m in made for l in m[1].values()) * 100:.1f} cm")
     return out
 
 
