@@ -166,6 +166,14 @@ export class CharacterPanel {
     if (!done) return;
     done.disabled = this.waiting !== null;
     done.textContent = this.waiting !== null ? `${t('look.loading')} ${Math.round(this.waiting * 100)}%` : t(this.before ? 'look.play' : 'look.done');
+    // While it loads it is a bar that fills, not a button that does nothing (character.css).
+    if (this.waiting !== null) {
+      done.setAttribute('aria-busy', 'true');
+      done.style.setProperty('--share', String(Math.min(1, Math.max(0, this.waiting))));
+    } else {
+      done.removeAttribute('aria-busy');
+      done.style.removeProperty('--share');
+    }
   }
 
   private choose(patch: Partial<Look>): void {

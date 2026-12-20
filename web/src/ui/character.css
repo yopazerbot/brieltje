@@ -54,7 +54,20 @@
   background: var(--lamp); border: 0; border-radius: 999px;
 }
 #char .char-done:hover { background: var(--lamp-bright); }
-#char .char-done:disabled { background: var(--line); color: var(--ink); cursor: progress; font-variant-numeric: tabular-nums; }
+#char .char-done:disabled { position: relative; isolation: isolate; overflow: hidden; background: var(--line); color: var(--ink); cursor: progress; font-variant-numeric: tabular-nums; }
+/* While the game loads the button is a bar: it fills with the share loaded, and a sheen runs over it. Both are
+   transforms on layers of their own, which the browser moves beside the page's work: the sheen goes on while the page
+   is busy building the village, so the bar never looks stuck (Yoshi, 20 Dec 2026: "this freezes, and I can't click it"). */
+#char .char-done:disabled::before {
+  content: ''; position: absolute; inset: 0; z-index: -1; background: rgba(247, 185, 40, 0.3);
+  transform-origin: left; transform: scaleX(var(--share, 0)); transition: transform 0.4s linear;
+}
+#char .char-done:disabled::after {
+  content: ''; position: absolute; inset: 0 auto 0 0; z-index: -1; width: 45%;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.16), transparent);
+  animation: char-sheen 1.5s linear infinite;
+}
+@keyframes char-sheen { from { transform: translateX(-100%); } to { transform: translateX(325%); } }
 #char .char-any {
   min-height: 44px; padding: 10px 20px; font: 700 15px/1.2 var(--font); color: var(--ink); cursor: pointer;
   background: transparent; border: 1px solid var(--line); border-radius: 999px;
@@ -90,4 +103,6 @@
 }
 @media (prefers-reduced-motion: reduce) {
   #char .char-panel { animation: none; }
+  #char .char-done:disabled::after { animation: none; display: none; }
+  #char .char-done:disabled::before { transition: none; }
 }
