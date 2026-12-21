@@ -3051,7 +3051,10 @@ async function travel(to: Destination, via: 'portal' | 'chat'): Promise<void> {
       await loadVillage();
     }
     // Molenhoek's and Kapellenhoek's baked light, if it is still coming (buildVillage); never more than a few seconds.
-    if (to.village) await Promise.race([streetBakes, new Promise((r) => setTimeout(r, 6000))]);
+    if (to.village) {
+      streetBakesNow();
+      await Promise.race([streetBakes, new Promise((r) => setTimeout(r, 6000))]);
+    }
     await new Promise((r) => setTimeout(r, 180)); // the flash at its brightest (together too: the answer came before it)
     ready = true;
   } catch (e) {
@@ -5344,9 +5347,21 @@ function followMusic(): void {
 }
 /**
  * The baked light of the streets away from where you start (Molenhoek's and Kapellenhoek's pages, about 4 MB): fetched
- * once play has begun, not before. They keep real-time light until it is in; a trip into the village waits for it.
+ * STREET_BAKES_AFTER seconds into play, or at once for a trip into the village (streetBakesNow), not before. They keep
+ * real-time light until it is in; a trip into the village waits for it. Fetched with the first frames of play (until
+ * 21 Dec 2026), they stopped the page for 1,8 and 2,2 s in two of three starts measured on this PC on Ultra: the chip
+ * uploaded their pages and built their shaders while it drew the first frames without the start screen. 8 s in, no
+ * frame of three starts took over 50 ms. On Medium they cost a frame of 0,07 to 2,2 s either way.
  */
+const STREET_BAKES_AFTER = 8;
 let streetBakes: Promise<unknown> = Promise.resolve();
+let bakesAsked = false;
+let askBakes: (() => void) | null = null;
+/** The street bakes now, not STREET_BAKES_AFTER into play: a trip into the village waits for them. */
+function streetBakesNow(): void {
+  bakesAsked = true;
+  askBakes?.();
+}
 /** Wood smoke from two chimneys by the church square (world/smoke.ts), once the town's model is in. */
 let villageSmoke: Smoke | null = null;
 /** The village, once: later calls wait for the same load (a trip through a portal to it). */
@@ -5487,7 +5502,13 @@ async function buildVillage(): Promise<void> {
   // Their shaders, with the baked light on, compile while the tiles are built (the compile of what the village adds,
   // below, then finds them ready: it waited a quarter of a second for them).
   const modelsCompiled = bakes.then(() => Promise.all(models.map((m) => precompile(m))));
-  streetBakes = playing.then(() => Promise.all(models.filter(later).map((m) => bakeLight(m, renderer, Infinity, precompile))));
+  // The rest STREET_BAKES_AFTER seconds into play, not with its first frames, or at once for a trip (see there).
+  const due = new Promise<void>((r) => {
+    if (bakesAsked) return r();
+    askBakes = r;
+    void playing.then(() => setTimeout(r, STREET_BAKES_AFTER * 1000));
+  });
+  streetBakes = due.then(() => Promise.all(models.filter(later).map((m) => bakeLight(m, renderer, Infinity, precompile))));
   for (const m of models) clearOpenGround(data, m.userData.clear as [number, number][][] | undefined); // their forecourts free of trees
   for (const m of models) clearFences(data, m.userData.fencesGone as [number, number][][] | undefined); // the cemetery's hedges in place of the data's fences
   for (const m of models) clearCovers(data, m.userData.coversGone as [number, number][][] | undefined); // home 6 draws its own drive and terrace
