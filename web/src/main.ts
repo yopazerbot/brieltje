@@ -887,7 +887,7 @@ const SETTLE = 4;
  */
 function adaptQuality(dt: number, now: number): void {
   // The first seconds load and compile the world round you: hitches once, not a slow computer. (Held: a measurement's, below.)
-  if (now - resumedAt < SETTLE * 1000 || qualityHeld) {
+  if (now - resumedAt < SETTLE * 1000 || now < lowWarmHold || qualityHeld) {
     slowTime = fastTime = 0;
     return;
   }
@@ -907,6 +907,7 @@ function adaptQuality(dt: number, now: number): void {
     } else if (mode === 'auto' && quality !== 'low') {
       applyQuality(ORDER[ORDER.indexOf(quality) - 1]);
       menu.setGraphics(mode, quality, gpu);
+      warmLowSoon(); // now on Medium: Low's shaders, before a next step needs them
     }
   } else if (fastTime > 4 && dynScale < 1) {
     fastTime = 0;
@@ -5981,16 +5982,32 @@ async function autoDetect(): Promise<void> {
   menu.setGraphics(mode, quality, gpu, Math.round(result.ms));
   composer.render(0); // the front of the house, then play
   loaded();
-  // A computer on Auto may step down to Low in play (adaptQuality): Low's own shaders compiled ahead, a little after
-  // play begins and within its first SETTLE seconds, where a slow frame does not step down (world/warmShaders.ts).
-  // Not on a phone: it is on Low already, with nothing to step down to.
-  if (!phone) {
-    setTimeout(() => {
-      if (mode !== 'auto' || quality === 'low') return;
-      const back = quality;
-      warmLowVariants(renderer, scene, camera, (low) => applyQuality(low ? 'low' : back));
-    }, 2000);
-  }
+  warmLowSoon(); // a start on Medium: Low's shaders while the start's last part goes on (behind the start screen)
+}
+/**
+ * A computer on Auto steps down one preset at a time when frames run long in play (adaptQuality): Ultra, High, Medium,
+ * Low. The step from Medium to Low changes the shaders of most of the world, so Low's own are compiled ahead
+ * (world/warmShaders.ts), 2 s after the computer is on Medium: a start on Medium, or a step down to it in play. A start
+ * on High or Ultra no longer builds them while it loads: its next step is to Medium. Measured on this PC (Ultra), they
+ * were 118 programs built while the start's last part went on, and the start took 19,3 to 27,4 s from the click
+ * (19,3 to 21,7 s without them). After a step in play, the quality is left alone for LOW_WARM_HOLD seconds: the chip
+ * builds them then (a freeze of 2,5 to 2,9 s measured, about 2,5 s after they were asked for), and that is not a slow
+ * computer. Not on a phone: it is on Low already.
+ */
+let lowWarm: ReturnType<typeof setTimeout> | undefined;
+let lowWarmed = false;
+/** Until then (the page's clock, ms) adaptQuality leaves the quality alone: the chip is building Low's shaders. */
+let lowWarmHold = -1e9;
+const LOW_WARM_HOLD = 6;
+function warmLowSoon(): void {
+  if (phone || lowWarmed || lowWarm !== undefined || mode !== 'auto' || quality !== 'medium') return;
+  lowWarm = setTimeout(() => {
+    lowWarm = undefined;
+    if (lowWarmed || mode !== 'auto' || quality !== 'medium') return;
+    lowWarmed = true;
+    warmLowVariants(renderer, scene, camera, (low) => applyQuality(low ? 'low' : 'medium'));
+    lowWarmHold = performance.now() + LOW_WARM_HOLD * 1000;
+  }, 2000);
 }
 /**
  * The world's shaders, compiled before it is shown, in the background where the browser can (KHR_parallel_shader_compile):
