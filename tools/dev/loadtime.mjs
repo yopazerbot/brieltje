@@ -39,7 +39,8 @@ async function once(url, round) {
     await b.send('Network.setCacheDisabled', { cacheDisabled: true });
     await b.send('Page.navigate', { url });
     await b.waitFor("!!document.querySelector('#choose-kbm')", 60000);
-    await b.evaluate(`(() => { localStorage.setItem('briel.spawn', ${JSON.stringify(o.spawn)}); localStorage.setItem('briel.playMode', ${JSON.stringify(o.play)}); ${o.gfx ? `localStorage.setItem('briel.graphics', ${JSON.stringify(o.gfx)});` : ''} })()`, false);
+    // A look chosen already: with none, the character screen opens while the game loads and play waits for it (src/main.ts holdStart).
+    await b.evaluate(`(() => { localStorage.setItem('briel.look', 'b0s3o0c4'); localStorage.setItem('briel.spawn', ${JSON.stringify(o.spawn)}); localStorage.setItem('briel.playMode', ${JSON.stringify(o.play)}); ${o.gfx ? `localStorage.setItem('briel.graphics', ${JSON.stringify(o.gfx)});` : ''} })()`, false);
     await b.send('Page.reload');
     await b.sleep(500);
     await b.waitFor("!!document.querySelector('#choose-kbm') && !document.getElementById('overlay').classList.contains('hidden')", 60000);
