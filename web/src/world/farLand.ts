@@ -479,13 +479,17 @@ function toWorld(x: number, y: number): [number, number] {
 const BROAD = 0;
 const CONIFER = 2;
 const POPLAR = 3;
+const POLLARD = 4;
 
 /**
- * The cells of the trees' picture sheet (tools/far_trees.py renders it: 4 x 4, row by row from the top) for each kind:
- * broad crowns turning (dull green, olive, ochre, ochre and rust, rust, brown, two thinning), bare ones, a bare poplar, spruces, poplars.
+ * The cells of the trees' picture sheet (tools/far_trees.py renders it: 5 x 5, row by row from the top) for each kind:
+ * broad crowns turning (dull green, olive, ochre, ochre and rust, rust, brown, two thinning), spruces, poplars, then in
+ * winter broad ones, poplars and pollard willows, and a pollard willow in leaf.
  */
-const CELLS = { broad: [0, 1, 2, 3, 4, 5, 6, 7], bare: [8, 9], barePoplar: 10, conifer: [11, 12, 13], poplar: [14, 15] };
-const GRID = 4;
+const CELLS = { broad: [0, 1, 2, 3, 4, 5, 6, 7], conifer: [8, 9, 10], poplar: [11, 12], bare: [13, 14, 15, 16, 17, 18, 19], barePoplar: [20, 21], barePollard: [22, 23], pollard: 24 };
+const GRID = 5;
+/** How much of its cell a tree's height takes (tools/far_trees.py). */
+const FILL = 0.92;
 const SHEET = '/textures/far_trees_color.webp';
 const SHEET_NORMAL = '/textures/far_trees_normal.webp';
 
@@ -516,6 +520,8 @@ function treeCards(rows: TreeRow[]): THREE.BufferGeometry {
   const rand = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
   let seed2 = 7919;
   const rand2 = () => ((seed2 = (seed2 * 16807) % 2147483647) / 2147483647);
+  let seed3 = 4231; // and one for the rows of pollard willows
+  const rand3 = () => ((seed3 = (seed3 * 16807) % 2147483647) / 2147483647);
   const pickGreen = (): number => CELLS.broad[rand2() < 0.55 ? 0 : 1];
   const pickAutumn = (r: number): number =>
     CELLS.broad[r < 0.18 ? 0 : r < 0.32 ? 1 : r < 0.52 ? 2 : r < 0.66 ? 3 : r < 0.75 ? 4 : r < 0.84 ? 5 : r < 0.92 ? 6 : 7];
@@ -527,6 +533,7 @@ function treeCards(rows: TreeRow[]): THREE.BufferGeometry {
     const rowGreen = pickGreen();
     const poplars = !row.closed && !row.inner && rand() < 0.12;
     const wood = (row.closed && row.tall >= 15) || !!row.inner;
+    const pollards = !poplars && !row.closed && !row.inner && rand3() < 0.2;
     for (const c of row.crowns) {
       if (!row.closed && !row.inner && rand() < 0.08) continue; // a gap in the row
       let kind: number;
@@ -540,14 +547,21 @@ function treeCards(rows: TreeRow[]): THREE.BufferGeometry {
         novemberBare = kind === BROAD && r < NOVEMBER_BARE;
         own = novemberBare ? ((r - conifer) / (NOVEMBER_BARE - conifer)) * NOVEMBER_BARE : r;
       }
-      const tall = row.tall * (kind === POPLAR ? 1.55 : kind === CONIFER ? 1.1 : 1) * (rand() < 0.2 ? 0.5 + rand() * 0.3 : 0.75 + rand() * 0.45);
+      let tall = row.tall * (kind === POPLAR ? 1.55 : kind === CONIFER ? 1.1 : 1) * (rand() < 0.2 ? 0.5 + rand() * 0.3 : 0.75 + rand() * 0.45);
       const cells = kind === CONIFER ? CELLS.conifer : kind === POPLAR ? CELLS.poplar : novemberBare ? CELLS.bare : null;
       const first = cells ? cells[Math.floor(rand() * cells.length)] : rand() < 0.65 ? rowAutumn : pickAutumn(rand());
       const leafy = kind === CONIFER || kind === POPLAR;
-      const green = leafy ? first : rand2() < 0.65 ? rowGreen : pickGreen();
-      const autumn = leafy || !novemberBare ? first : rand2() < 0.65 ? rowAutumn : pickAutumn(rand2());
-      const bare = kind === POPLAR ? CELLS.barePoplar : leafy ? first : novemberBare ? first : CELLS.bare[Math.floor(rand2() * CELLS.bare.length)];
+      let green = leafy ? first : rand2() < 0.65 ? rowGreen : pickGreen();
+      let autumn = leafy || !novemberBare ? first : rand2() < 0.65 ? rowAutumn : pickAutumn(rand2());
+      let bare = kind === POPLAR ? CELLS.barePoplar[Math.floor(rand3() * CELLS.barePoplar.length)] : leafy ? first : CELLS.bare[Math.floor(rand2() * CELLS.bare.length)];
       if (kind === POPLAR) own = rand2();
+      if (pollards) {
+        kind = POLLARD;
+        tall = 4.6 + rand3() * 1.6;
+        green = autumn = CELLS.pollard;
+        bare = CELLS.barePollard[Math.floor(rand3() * CELLS.barePollard.length)];
+        own = rand3();
+      }
       const w0 = kind === CONIFER ? 2 : kind === POPLAR ? 4 + own : own;
       // The picture is a square as tall as the tree; a broad crown's width a little over its height (an oak in a field).
       const w = kind === BROAD && !novemberBare ? tall * (1.05 + rand() * 0.2) : tall;
@@ -558,7 +572,7 @@ function treeCards(rows: TreeRow[]): THREE.BufferGeometry {
       for (const [sx, sy] of [[-0.5, -0.03], [0.5, -0.03], [0.5, 1], [-0.5, 1]] as const) {
         centre.push(x, 0, z);
         corner.push(sx, sy);
-        size.push(w, tall);
+        size.push(w / FILL, tall / FILL);
         const u = flip ? 0.5 - sx : sx + 0.5;
         uv.push(u / GRID, Math.max(0, sy) / GRID);
         col.push(k, k, k);
@@ -581,14 +595,16 @@ function treeCards(rows: TreeRow[]): THREE.BufferGeometry {
 /**
  * The far land's rows of trees, its woods' edges (and some trees inside them) and its farmsteads' rings: a picture of
  * a tree rendered in Blender for each (tools/far_trees.py: its colour with its own shade, and its normals, so the sun
- * lights one side of every crown), turned to the eye about the upright, on the ground's relief. Cut out (alpha
- * tested, nothing blended), one draw call: one tile of them, copied (instanced) to where the tile repeats round the
+ * lights one side of every crown), turned to the eye about the upright, on the ground's relief. What a tree
+ * covers whole is cut out (alpha tested); what it covers partly, its fine twigs and its outline, is laid over what is
+ * behind it as far as it covers it (`veil`): a row of bare trees is a haze the sky shows through, not a row of brown
+ * lumps. Two draw calls: one tile of them, copied (instanced) to where the tile repeats round the
  * eye. Only outside the data's area: inside it the vertex shader shrinks them to nothing, as the mask says, so they
  * never stand among the real hedges and trees. The pictures are fetched when the tree lines first show (show).
  */
 export class FarTrees {
   readonly mesh: THREE.InstancedMesh;
-  private material: THREE.MeshStandardMaterial;
+  private materials: THREE.MeshStandardMaterial[];
   private wanted = false;
   private loaded: 'no' | 'loading' | 'yes' = 'no';
 
@@ -598,9 +614,7 @@ export class FarTrees {
     const terrainMap = terrainTexture();
     const terrainBox = new THREE.Vector4(terrain.x0 - terrain.step / 2, terrain.z0 - terrain.step / 2, terrain.nx * terrain.step, terrain.nz * terrain.step);
     const geometry = treeCards(treeRows);
-    const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, alphaTest: 0.4 });
-    this.material = material;
-    material.onBeforeCompile = (shader) => {
+    const patch = (shader: THREE.WebGLProgramParametersWithUniforms, veil: boolean) => {
       Object.assign(shader.uniforms, farLandUniforms, { ftTerrain: { value: terrainMap }, ftBox: { value: terrainBox }, ftAutumn: wind.autumn, ftLeafBare: wind.bare });
       shader.vertexShader = shader.vertexShader
         .replace('#include <common>', `#include <common>
@@ -614,6 +628,7 @@ uniform float ftLeafBare;
 varying float vFtPoplar;
 varying float vFtTurn;
 varying float vFtBare;
+varying float vFtOak;
 ${FAR_LAND_GLSL}`)
         // The picture by the date (world/season.ts leafYear, through world/wind.ts): each broad-leaved tree turns from
         // its green picture to its autumn one by its own number as the crowns turn (late September to the end of
@@ -630,6 +645,7 @@ ${FAR_LAND_GLSL}`)
             vFtTurn = step(fract(ftOwn * 91.7 + 0.37), ftAutumn - 0.001);
             vFtBare = !ftConifer && ftOwn < ftBareTop ? 1.0 : 0.0;
             vFtPoplar = pick.w > 3.0 ? 1.0 : 0.0;
+            vFtOak = pick.w < 1.5 ? 1.0 - vFtBare : 0.0;
             float ftCellIndex = vFtBare > 0.5 ? pick.z : vFtTurn > 0.5 ? pick.y : pick.x;
             vec2 ftCell = vec2(mod(ftCellIndex, ${GRID.toFixed(1)}), ${(GRID - 1).toFixed(1)} - floor(ftCellIndex / ${GRID.toFixed(1)})) / ${GRID.toFixed(1)};
             #ifdef USE_MAP
@@ -659,15 +675,18 @@ ${FAR_LAND_GLSL}`)
           transformed.y += texture2D(ftTerrain, clamp((ftFoot.xz - ftBox.xy) / ftBox.zw, 0.0, 1.0)).r;`,
         );
       shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', '#include <common>\nvarying float vFtPoplar;\nvarying float vFtTurn;\nvarying float vFtBare;')
-        // The poplars' pictures are of the end of November, yellow: green before they turn. Bare trees' twigs are
-        // thinner than a texel further off: their share of it counts for more, or they would drop out of the cut.
+        .replace('#include <common>', '#include <common>\nvarying float vFtPoplar;\nvarying float vFtTurn;\nvarying float vFtBare;\nvarying float vFtOak;\nuniform float ftLeafBare;')
+        // The poplars' pictures are of the end of November, yellow: green before they turn. A bare tree's crown is cut
+        // out only where wood fills the picture; the rest is the veil's.
         .replace(
           '#include <map_fragment>',
           `#include <map_fragment>
           #ifdef USE_MAP
-          if (vFtBare > 0.5) diffuseColor.a = min(1.0, diffuseColor.a * 1.8);
-          else if (vFtPoplar > 0.5) {
+          float ftWhole = vFtBare > 0.5 ? 0.85 : 0.55;
+          ${veil ? 'if (diffuseColor.a >= ftWhole || diffuseColor.a < 0.02) discard;' : 'if (diffuseColor.a < ftWhole) discard;\n          diffuseColor.a = 1.0;'}
+          // The odd oak that keeps its leaves into the winter: dead ones, a dull brown.
+          if (vFtOak > 0.5) diffuseColor.rgb = mix(diffuseColor.rgb, dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11)) * vec3(1.35, 0.92, 0.6), smoothstep(0.62, 0.85, ftLeafBare));
+          if (vFtBare < 0.5 && vFtPoplar > 0.5) {
             float ftLum = dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11));
             diffuseColor.rgb = mix(ftLum * vec3(0.72, 1.16, 0.48), diffuseColor.rgb, vFtTurn);
           }
@@ -699,8 +718,14 @@ ${FAR_LAND_GLSL}`)
           #endif`,
         );
     };
-    material.customProgramCacheKey = () => 'farTrees';
-    this.mesh = new THREE.InstancedMesh(geometry, material, 9);
+    const lay = (veil: boolean) => {
+      const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, transparent: veil, depthWrite: !veil });
+      m.onBeforeCompile = (shader) => patch(shader, veil);
+      m.customProgramCacheKey = () => `farTrees${veil ? 'Veil' : ''}`;
+      return m;
+    };
+    this.materials = [lay(false), lay(true)];
+    this.mesh = new THREE.InstancedMesh(geometry, this.materials[0], 9);
     const m = new THREE.Matrix4();
     for (let i = 0; i < 9; i++) {
       const [x, z] = toWorld((Math.floor(i / 3) - 1) * S, ((i % 3) - 1) * S);
@@ -712,6 +737,14 @@ ${FAR_LAND_GLSL}`)
     this.mesh.userData.ignoreRay = true;
     this.mesh.raycast = () => {};
     this.mesh.onBeforeRender = (_r, _s, camera) => this.follow(camera.position);
+    // The veil: the same copies, before anything else that is blended (it is the furthest off).
+    const veil = new THREE.InstancedMesh(geometry, this.materials[1], 9);
+    veil.instanceMatrix = this.mesh.instanceMatrix;
+    veil.frustumCulled = false;
+    veil.renderOrder = -1;
+    veil.userData.ignoreRay = true;
+    veil.raycast = () => {};
+    this.mesh.add(veil);
   }
 
   /** Whether the tree lines show (Medium and up, not on a phone: applyQuality); the pictures are fetched the first time. */
@@ -724,9 +757,11 @@ ${FAR_LAND_GLSL}`)
     void Promise.all([loader.loadAsync(SHEET), loader.loadAsync(SHEET_NORMAL)]).then(([map, normal]) => {
       map.colorSpace = THREE.SRGBColorSpace;
       for (const t of [map, normal]) t.anisotropy = 4;
-      this.material.map = map;
-      this.material.normalMap = normal;
-      this.material.needsUpdate = true;
+      for (const m of this.materials) {
+        m.map = map;
+        m.normalMap = normal;
+        m.needsUpdate = true;
+      }
       this.loaded = 'yes';
       this.mesh.visible = this.wanted;
     }, () => {

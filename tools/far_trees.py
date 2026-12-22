@@ -4,13 +4,15 @@ Run (Blender 5, no window):
   blender -b -P tools/far_trees.py -- web/public/textures [--cpu] [--size 256] [--png]
 
 Big games draw trees far off as pictures of real trees that turn to face the eye ("impostors"); this makes those
-pictures. Sixteen trees, each built here, as they stand at the end of November: seven broad-leaved crowns turning
-(dull green, olive, ochre, rust, brown, two thinning), two bare ones (forking down to a haze of fine twigs), a bare
-Lombardy poplar, three spruces and two Lombardy poplars in leaf. Each tree is a trunk, branches that fork, and for the
-leafy ones tens of thousands of small leaves in clumps round the branches' ends.
+pictures. Twenty-five trees, each built here: eight broad-leaved crowns turning (dull green, olive, ochre, rust, brown,
+two thinning), three spruces and two Lombardy poplars in leaf, and as they stand in winter seven broad-leaved ones
+(broad oaks, upright limes, a vase of an elm, a slender alder), two Lombardy poplars and two pollard willows, forking
+down to a haze of fine twigs; and a pollard willow in leaf. Each tree is a trunk, branches that fork, and for the leafy
+ones tens of thousands of small leaves in clumps round the branches' ends.
 
-Each tree is rendered from the side with an orthographic camera into one cell of a 4 x 4 sheet: its foot at the cell's
-bottom middle, its top at the cell's top (the game scales a square picture to the tree's height). Three renders a tree
+Each tree is rendered from the side with an orthographic camera into one cell of a 5 x 5 sheet: its foot at the cell's
+bottom middle, its top at FILL of the cell's height (world/farLand.ts scales the picture to the tree's height); what is
+left over it keeps the trunk of the tree above from showing over its crown when it is drawn small. Three renders a tree
 (Cycles): its colour (lit by nothing), its ambient occlusion (white under an even sky, multiplied into the colour) and
 its normals (the leaves' tipped out from the crown's middle, as foliage in games is, so the sun lights one side of the
 crown as a whole). Written as WebP: <out_dir>/far_trees_color.webp (sRGB colour, alpha the outline) and
@@ -31,7 +33,8 @@ argv = sys.argv[sys.argv.index("--") + 1:]
 CPU = "--cpu" in argv
 SIZE = int(argv[argv.index("--size") + 1]) if "--size" in argv else 256
 OUT = os.path.abspath([a for a in argv if not a.startswith("--") and not a.isdigit()][0])  # Blender saves relative paths elsewhere
-GRID = 4
+GRID = 5
+FILL = 0.92  # how much of its cell a tree's height takes (world/farLand.ts)
 bpy.ops.wm.read_factory_settings(use_empty=True)
 
 
@@ -144,6 +147,7 @@ class Tree:
 
 BARK = lin("#5d5047")
 TWIG = lin("#6b6056")
+WILLOW = lin("#77603f")
 
 
 def broad(seed, palette, density=1.0):
@@ -166,42 +170,58 @@ def broad(seed, palette, density=1.0):
     return t
 
 
-def fork(t, start, direction, length, radius, level, spread, rise):
+def fork(t, start, direction, length, radius, level, spread, rise, kids=(5, 6)):
     """A bare branch that tapers, bends up by `rise` and forks along its length, `level` times more, to fine twigs."""
     R = t.rand
-    seg = 4 if level else 2
+    seg = 4 if level > 1 else 3
     pts = [start.copy()]
     d = direction.normalized()
     for _ in range(seg):
         d = (d + Vector((R.uniform(-0.13, 0.13), R.uniform(-0.13, 0.13), rise + R.uniform(-0.06, 0.06)))).normalized()
         pts.append(pts[-1] + d * (length / seg))
-    t.tube(pts, radius, max(0.0012, radius * 0.4), BARK if radius > 0.006 else TWIG, 6 if radius > 0.006 else 3)
+    t.tube(pts, radius, max(0.0005, radius * 0.4), BARK if radius > 0.005 else TWIG, 6 if radius > 0.005 else 3)
     if not level:
         return
-    kids = R.randint(5, 7)
-    for k in range(kids):
-        u = 0.25 + 0.75 * (k + R.random() * 0.8) / kids
+    n = R.randint(*kids)
+    for k in range(n):
+        u = 0.22 + 0.78 * (k + R.random() * 0.8) / n
         i = min(seg - 1, int(u * seg))
         at = pts[i].lerp(pts[i + 1], min(1.0, u * seg - i))
         side = d.orthogonal()
         side.rotate(Matrix.Rotation(k * 2.4 + R.uniform(-0.5, 0.5), 3, d))
         nd = d * R.uniform(0.75, 1.0) + side.normalized() * spread
-        fork(t, at, nd, length * (0.72 - 0.34 * u) * R.uniform(0.8, 1.15), max(0.0013, radius * (0.62 - 0.22 * u)), level - 1, spread, rise)
+        fork(t, at, nd, length * (0.74 - 0.34 * u) * R.uniform(0.75, 1.2), max(0.0006, radius * (0.6 - 0.24 * u)), level - 1, spread, rise, kids)
 
 
-def bare(seed):
+def bare(seed, trunk=0.26, reach=(0.36, 0.44), steep=(26, 56), limbs=(6, 7), spread=0.75, rise=0.06, leader=0.4, thick=0.026):
+    """A broad-leaved tree in winter: `reach` how long its limbs are and `steep` how far up they point (degrees)."""
     t = Tree(seed)
     t.bark_colour = TWIG
     R = t.rand
-    trunk_top = Vector((R.uniform(-0.02, 0.02), 0, 0.3))
-    t.tube([Vector((0, 0, -0.02)), Vector((0, 0, 0.04)), Vector((0.004, 0, 0.16)), trunk_top], 0.027, 0.02, BARK, 8)
-    fork(t, trunk_top, Vector((R.uniform(-0.1, 0.1), 0, 1)), 0.46, 0.017, 3, 0.75, 0.06)
-    n = R.randint(5, 6)
+    top = Vector((R.uniform(-0.02, 0.02), 0, trunk))
+    t.tube([Vector((0, 0, -0.02)), Vector((0, 0, 0.03)), Vector((0.004, 0, trunk * 0.5)), top], thick, thick * 0.72, BARK, 8)
+    fork(t, top, Vector((R.uniform(-0.12, 0.12), 0, 1)), leader, thick * 0.6, 4, spread, rise)
+    n = R.randint(*limbs)
     for k in range(n):
         az = 2 * math.pi * k / n + R.uniform(-0.4, 0.4)
-        el = R.uniform(math.radians(32), math.radians(58))
+        el = math.radians(R.uniform(*steep))
         d = Vector((math.cos(az) * math.cos(el), math.sin(az) * math.cos(el), math.sin(el)))
-        fork(t, trunk_top - Vector((0, 0, R.uniform(0, 0.08))), d, R.uniform(0.38, 0.46), 0.013, 3, 0.75, 0.07)
+        fork(t, top + Vector((0, 0, R.uniform(-0.07, 0.1))), d, R.uniform(*reach), thick * R.uniform(0.42, 0.56), 4, spread, rise)
+    return t
+
+
+def slender(seed):
+    """An alder or a young ash: a stem to the top with short limbs all the way up it."""
+    t = Tree(seed)
+    t.bark_colour = TWIG
+    R = t.rand
+    t.tube([Vector((0, 0, -0.02)), Vector((0.006, 0, 0.35)), Vector((-0.004, 0, 0.7)), Vector((0, 0, 0.95))], 0.018, 0.002, BARK, 8)
+    for k in range(30):
+        z = 0.2 + 0.7 * (k + R.random()) / 30
+        az = k * 2.4 + R.uniform(-0.4, 0.4)
+        el = math.radians(R.uniform(25, 50))
+        d = Vector((math.cos(az) * math.cos(el), math.sin(az) * math.cos(el), math.sin(el)))
+        fork(t, Vector((0, 0, z)), d, 0.27 * (1 - ((z - 0.2) / 0.85) ** 1.4) * R.uniform(0.75, 1.1) + 0.03, 0.006, 2, 0.7, 0.07)
     return t
 
 
@@ -209,13 +229,40 @@ def bare_poplar(seed):
     t = Tree(seed)
     t.bark_colour = TWIG
     R = t.rand
-    t.tube([Vector((0, 0, -0.02)), Vector((0.004, 0, 0.45)), Vector((0, 0, 0.97))], 0.02, 0.002, BARK)
-    for k in range(64):
-        z = 0.1 + 0.8 * (k + R.random()) / 64
+    t.tube([Vector((0, 0, -0.02)), Vector((0.004, 0, 0.45)), Vector((0, 0, 0.95))], 0.018, 0.0015, BARK)
+    for k in range(80):
+        z = 0.09 + 0.78 * (k + R.random()) / 80
         az = k * 2.4 + R.uniform(-0.4, 0.4)
-        el = R.uniform(math.radians(62), math.radians(74))
+        el = math.radians(R.uniform(60, 74))
         d = Vector((math.cos(az) * math.cos(el), math.sin(az) * math.cos(el), math.sin(el)))
-        fork(t, Vector((0, 0, z)), d, min(0.26, 1.02 - z) * R.uniform(0.75, 1.0), 0.005, 1, 0.3, 0.12)
+        fork(t, Vector((0, 0, z)), d, min(0.26, 0.98 - z) * R.uniform(0.75, 1.0), 0.0042, 2, 0.3, 0.12, (4, 5))
+    return t
+
+
+def pollard(seed, leaf=None):
+    """A pollard willow, as they stand in rows along Flemish ditches: a short thick trunk, a knobbly head, straight shoots."""
+    t = Tree(seed)
+    t.bark_colour = BARK
+    R = t.rand
+    lean = R.uniform(-0.03, 0.03)
+    t.tube([Vector((0, 0, -0.02)), Vector((0, 0, 0.05)), Vector((lean * 0.4, 0, 0.2)), Vector((lean, 0, 0.36)), Vector((lean, 0, 0.42))], 0.062, 0.05, BARK, 10)
+    head = Vector((lean, 0, 0.42))
+    for _ in range(26):  # its knobs
+        az, el = R.uniform(0, 2 * math.pi), R.uniform(-0.3, 1.3)
+        d = Vector((math.cos(az) * math.cos(el), math.sin(az) * math.cos(el), math.sin(el) * 0.6))
+        t.tube([head + d * 0.02, head + d * 0.055, head + d * 0.085], 0.034, 0.02, BARK, 6)
+    for _ in range(230):
+        az = R.uniform(0, 2 * math.pi)
+        el = math.radians(20 + 70 * R.random() ** 0.7)
+        d = Vector((math.cos(az) * math.cos(el), math.sin(az) * math.cos(el), math.sin(el)))
+        n = R.uniform(0.3, 0.52) * (0.72 + 0.28 * math.sin(el))
+        a = head + Vector((d.x, d.y, d.z * 0.6)) * 0.08
+        b = a + d * n * 0.5
+        c = b + (d + Vector((R.uniform(-0.1, 0.1), R.uniform(-0.1, 0.1), 0.18))).normalized() * n * 0.5
+        t.tube([a, b, c], 0.0032, 0.0006, WILLOW, 3)
+        t.tips += [(b, n), (b.lerp(c, 0.5), n), (c, n * 0.5)]
+    if leaf:
+        t.leaves(head, 24000, 0.024, 0.012, leaf, Vector((0, 0, 0.55)))
     return t
 
 
@@ -259,14 +306,18 @@ OCHRE = [lin("#70602f"), lin("#7d6a34"), lin("#66582e")]
 RUST = [lin("#6a4c2c"), lin("#7a5430"), lin("#5e4428")]
 BROWN = [lin("#5a462e"), lin("#644e32"), lin("#4e3e2a")]
 MIXED = [lin("#70602f"), lin("#6a4c2c"), lin("#565630"), lin("#5a462e")]
+SALIX = [lin("#5d6b42"), lin("#6c7a50"), lin("#55633a")]
 POPL = [lin("#6e6436"), lin("#5c5a34"), lin("#7a6e3a")]
 
-# The sheet, row by row (stall.ts reads the cells by these numbers: world/farLand.ts CELLS).
+# The sheet, row by row (world/farLand.ts CELLS reads the cells by these numbers).
 TREES = [
     lambda: broad(1, GREEN), lambda: broad(2, OLIVE), lambda: broad(3, OCHRE), lambda: broad(4, OCHRE + RUST),
     lambda: broad(5, RUST), lambda: broad(6, BROWN), lambda: broad(7, MIXED, 0.55), lambda: broad(8, OCHRE + BROWN, 0.4),
-    lambda: bare(9), lambda: bare(10), lambda: bare_poplar(11), lambda: spruce(12),
-    lambda: spruce(13), lambda: spruce(14), lambda: poplar(15, POPL), lambda: poplar(16, POPL[1:] + OCHRE[:1]),
+    lambda: spruce(12), lambda: spruce(13), lambda: spruce(14), lambda: poplar(15, POPL), lambda: poplar(16, POPL[1:] + OCHRE[:1]),
+    lambda: bare(9), lambda: bare(10), lambda: bare(21, 0.22, (0.4, 0.46), (18, 48)),
+    lambda: bare(22, 0.24, (0.34, 0.42), (48, 72), (7, 8), 0.6, 0.09, 0.42), lambda: bare(23, 0.3, (0.3, 0.38), (44, 68), (7, 8), 0.62, 0.08, 0.4),
+    lambda: bare(24, 0.3, (0.42, 0.48), (44, 62), (5, 6), 0.7, 0.03, 0.34), lambda: slender(25),
+    lambda: bare_poplar(11), lambda: bare_poplar(26), lambda: pollard(27), lambda: pollard(28), lambda: pollard(29, SALIX),
 ]
 
 # ------------------------------------------------------------------------------------------------ materials, camera
@@ -335,15 +386,15 @@ MAT = {k: emission_material(k, k) for k in ("albedo", "ao", "normal")}
 bpy.ops.object.camera_add()
 cam = bpy.context.active_object
 cam.data.type = "ORTHO"
-cam.data.ortho_scale = 1.0
-cam.location = (0, -5, 0.5)
+cam.data.ortho_scale = 1 / FILL
+cam.location = (0, -5, 0.5 / FILL)
 cam.rotation_euler = (math.radians(90), 0, 0)  # looking along +y: x right, z up in the picture
 scene.camera = cam
 
 
 def render(kind, path):
     scene.view_layers[0].material_override = MAT[kind]
-    scene.cycles.samples = {"albedo": 16, "ao": 96, "normal": 16}[kind]
+    scene.cycles.samples = {"albedo": 64, "ao": 96, "normal": 32}[kind]
     scene.render.filepath = path
     bpy.ops.render.render(write_still=True)
     img = bpy.data.images.load(path)
@@ -366,6 +417,9 @@ for i, make in enumerate(TREES):
             bpy.data.objects.remove(o)
     tree = make()
     objs = tree.objects()
+    top = max(max(v.co.z, abs(v.co.x) * 2.15 * FILL) for o in objs for v in o.data.vertices)
+    for o in objs:  # 1 high, or as wide as its picture holds
+        o.scale = (1 / top,) * 3
     tris = sum(len(o.data.polygons) for o in objs)
     alb = render("albedo", os.path.join(tmp, f"{i}_albedo.exr"))
     ao = render("ao", os.path.join(tmp, f"{i}_ao.exr"))
