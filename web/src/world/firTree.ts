@@ -98,9 +98,9 @@ function paintShoot(rand: () => number): ImageData {
   }
   // Then the needles: two combed rows out to the sides, and a shorter layer over the twig, pointing forward.
   const needle = (x: number, y: number, a: number, len: number, light: number, fresh: number) => {
-    const r = Math.round((22 + 24 * light) * (1 + fresh * 0.45));
-    const g = Math.round((54 + 42 * light) * (1 + fresh * 0.3));
-    const b = Math.round((30 + 14 * light) * (1 + fresh * 0.05));
+    const r = Math.round((33 + 25 * light) * (1 + fresh * 0.45));
+    const g = Math.round((52 + 34 * light) * (1 + fresh * 0.3));
+    const b = Math.round((33 + 17 * light) * (1 + fresh * 0.05));
     const ex = x + Math.sin(a) * len;
     const ey = y + Math.cos(a) * len;
     c.strokeStyle = `rgb(${r}, ${g}, ${b})`;
