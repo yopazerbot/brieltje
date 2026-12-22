@@ -191,6 +191,9 @@ file's opening comment; run it again after adding, moving or removing a module.
 - `web/src/world/churchLights.ts`: The church floodlit at night (18 Nov 2026, Yoshi: the church was a dark block in the village's centre; churches in Flanders are lit from below at night).
 - `web/src/world/clippedHedge.test.mjs`: Tests for clippedHedge, e.g. "a hedge faces out from either side and both ends, whichever corner the map starts from".
 - `web/src/world/clippedHedge.ts`: A clipped garden hedge: slightly narrower and lower at its tips, with rounded shoulders.
+- `web/src/world/cloudNoise.test.mjs`: The whole block, as the game makes it a slice at a time.
+- `web/src/world/cloudNoise.ts`: The fair-weather clouds' block of noise (world/clouds.ts).
+- `web/src/world/clouds.ts`: Fair-weather clouds on a sunny day and at dusk (22 Dec 2026): the winter's sky photos are clear, so half the screen was an empty gradient.
 - `web/src/world/clowns.ts`: Characters to shoot at, our own models: clowns (tools/clown.py) strolling round a spot in the gardens, and giant strongmen (tools/strongman.py) on the...
 - `web/src/world/collision.ts`: The solid world for walking and shots: prisms, the relief and what each point stands on.
 - `web/src/world/countryside.ts`: The life of the countryside round the house, loaded once the start screen is up (its code and data are a chunk of their own, the cows and sheep a 77 KB...

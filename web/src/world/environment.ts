@@ -75,8 +75,8 @@ export type BakeSky = Pick<SkyLook, 'bright' | 'irradiance' | 'sun'>;
  * The sunny sky and the background drawn from it, once loaded (world/weather.ts swaps other skies in); `bake`: the
  * photo the bakes were made under (the 48-degree one), measured when it is the sunny sky, else from its numbers.
  */
-export const environment: { sunny: SkyLook | null; sky: Sky | null; sunDir: THREE.Vector3 | null; bake: BakeSky | null } = {
-  sunny: null, sky: null, sunDir: null, bake: null,
+export const environment: { sunny: SkyLook | null; sky: Sky | null; sunDir: THREE.Vector3 | null; bake: BakeSky | null; clouds: number } = {
+  sunny: null, sky: null, sunDir: null, bake: null, clouds: 1, // clouds: see SunnySky.clouds, the day's photo's
 };
 
 /** A direction on `dir`'s compass side, `h` radians over the horizon. */
@@ -368,6 +368,7 @@ export async function loadEnvironment(
   environment.sunny = look;
   environment.sky = sky;
   environment.sunDir = sunDir.clone();
+  environment.clouds = pick.clouds;
   // The bakes' photo's numbers (the 48-degree photo at 2048 across, as measured there), whatever photo shows.
   environment.bake = { bright: onSide(look.bright, (BAKE_SKY.height * Math.PI) / 180), irradiance: BAKE_SKY.irradiance, sun: BAKE_SKY.sun };
 

@@ -4,6 +4,7 @@ import {
   skipCycle, winterAt,
 } from '../../shared/moods.mjs';
 import { bakeMood, setBakeSkySun } from './bakedLight';
+import type { Clouds } from './clouds';
 import type { World } from './collision';
 import { CoverMap, type CoverCrown } from './coverMap';
 import { environment, LIGHT_WIDTH, loadSky, type SkyLook } from './environment';
@@ -52,6 +53,10 @@ import { windStep } from './wind';
  * and crowns turn white where they face up), building up slowly while it falls and melting slowly after. On Auto
  * snow only comes in winter (shared/moods.mjs).
  */
+
+/** The fair-weather clouds' light (world/clouds.ts): the sun's strength onto a bright cloud's side, the haze's (its brightness, in the sky's blue-grey) onto its shade. */
+const CLOUD_SUN = 0.36;
+const CLOUD_SKY = 0.8;
 
 export { MOODS, type Mood };
 export { mood, onMoodChange, type MoodState } from './mood';
@@ -278,6 +283,11 @@ export class Weather {
   private tmp: Look = blendLook(look('sunny', { ...LOOKS.sunny }, ['#fff', '#fff', '#fff', '#fff']), LOOKS.sunny, LOOKS.sunny, 0);
   private coverMap: CoverMap | null = null;
   private haze = new THREE.Color();
+  /** The fair-weather clouds once a preset has fetched them (setFairClouds), whether this preset has them, and in the finer size */
+  private clouds: { of: Clouds; on: boolean; big: boolean } | null = null;
+  private cloudSun = new THREE.Color();
+  private cloudSky = new THREE.Color();
+  private cloudShade = new THREE.Color();
   /** The hemisphere's colours times strength of the second mood, for blending them as one (blendLight.ts) */
   private hemiB = new THREE.Color();
   private hazeB = new THREE.Color();
@@ -416,6 +426,7 @@ export class Weather {
     this.rain.setCount(RAIN_COUNT[phone ? 'low' : quality] ?? RAIN_COUNT.medium, phone ? 'low' : quality);
     this.snowfall.setCount(SNOW_COUNT[phone ? 'low' : quality] ?? SNOW_COUNT.medium);
     this.lamps.setQuality(quality, phone);
+    void this.setFairClouds(quality !== 'low' && !phone, quality !== 'medium').catch(() => undefined); // not fetched: a clear sky, as before
   }
 
   /** The cycle at this moment: alone the page's, together the server's on the server's clock. */
@@ -447,6 +458,18 @@ export class Weather {
       );
     }
     return null;
+  }
+
+  /** The preset's fair-weather clouds: none on Low and on a phone, where the module isn't even fetched. */
+  private async setFairClouds(on: boolean, big: boolean): Promise<void> {
+    if (this.clouds) {
+      if (this.clouds.on && !on) this.clouds.of.drop();
+      this.clouds.on = on;
+      this.clouds.big = big;
+    } else if (on) {
+      const { Clouds } = await import('./clouds');
+      this.clouds ??= { of: new Clouds(this.renderer), on, big };
+    }
   }
 
   /** Each frame: the pair of moods shown and how far, blended into every light, the rain round the eye and the lamps. */
@@ -486,6 +509,15 @@ export class Weather {
     windStep(Date.now() + (this.server !== null ? this.serverOffset : 0), wk(0), wk(1), wk(2), wk(3));
     // Under a grey sky, cloud decks drifting with that wind instead of a flat white; darker in the rain (world/sky.ts).
     environment.sky?.setClouds(this.now.overcast * (1 - this.now.night), this.now.rain, dt);
+    // Fair-weather clouds in the sun and at dusk (world/clouds.ts), gone by night and under a grey sky.
+    if (this.clouds && environment.sky) {
+      const n = this.now;
+      const amount = this.clouds.on ? (1 - n.overcast) * (1 - THREE.MathUtils.smoothstep(n.night, 0.45, 0.9)) * (environment.clouds ?? 0) : 0;
+      this.cloudSun.copy(n.sunColor).multiplyScalar(n.sun * CLOUD_SUN);
+      const h = this.cloudSky.copy(this.haze).lerp(this.hazeB, pair.k);
+      h.lerp(this.cloudShade.copy(n.hemiSky).multiplyScalar((h.r * 0.2126 + h.g * 0.7152 + h.b * 0.0722) * 1.15), 0.7).multiplyScalar(CLOUD_SKY);
+      this.clouds.of.update(dt, environment.sky, this.clouds.big, amount, { sun: this.cloudSun, sky: this.cloudSky, dir: this.sunDir });
+    }
 
     // Wet: on Auto as the cycle has it (the same on every page); else towards the mood's, quickly up, slowly dry.
     const want = blendLook(this.tmp, LOOKS[pair.a], LOOKS[pair.b], pair.k).wet;

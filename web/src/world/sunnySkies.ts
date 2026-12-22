@@ -22,6 +22,8 @@ export interface SunnySky {
   height: number;
   light: number;
   gain: number;
+  /** How much of the painted fair-weather clouds goes over it (world/clouds.ts): none where the photo has its own */
+  clouds: number;
 }
 
 /**
@@ -49,11 +51,11 @@ export function hazeScale(lum: number): number {
 }
 
 export const SUNNY_SKIES: readonly SunnySky[] = [
-  { name: 'sunny19', height: 19.2, light: 0.4012, gain: 1.02 }, // qwantani_late_afternoon_puresky: clear, hazy at the horizon
-  { name: 'sunny28', height: 27.9, light: 0.1479, gain: 2 }, // qwantani_puresky: clear
-  { name: 'sunny38', height: 37.8, light: 0.3847, gain: 1.07 }, // kloofendal_38d_partly_cloudy_puresky: fleecy clouds
-  { name: 'sky', height: BAKE_SKY.height, light: BAKE_SKY.irradiance, gain: 1 }, // kloofendal_48d_partly_cloudy_puresky
-  { name: 'sunny58', height: 58.5, light: 0.5472, gain: 0.75 }, // kloppenheim_03_puresky: cirrus, a veiled sun
+  { name: 'sunny19', height: 19.2, light: 0.4012, gain: 1.02, clouds: 1 }, // qwantani_late_afternoon_puresky: clear, hazy at the horizon
+  { name: 'sunny28', height: 27.9, light: 0.1479, gain: 2, clouds: 1 }, // qwantani_puresky: clear
+  { name: 'sunny38', height: 37.8, light: 0.3847, gain: 1.07, clouds: 0 }, // kloofendal_38d_partly_cloudy_puresky: fleecy clouds
+  { name: 'sky', height: BAKE_SKY.height, light: BAKE_SKY.irradiance, gain: 1, clouds: 0 }, // kloofendal_48d_partly_cloudy_puresky
+  { name: 'sunny58', height: 58.5, light: 0.5472, gain: 0.75, clouds: 0 }, // kloppenheim_03_puresky: cirrus, a veiled sun
 ];
 
 /** Where a sky photo is: 2048 pixels across, or 1024 when `small` (a phone, or Low). */

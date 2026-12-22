@@ -60,6 +60,16 @@ const fragmentShader = /* glsl */ `
   uniform sampler2D cloudNoise;
   uniform vec2 clouds;
   uniform vec4 cloudMove;
+  #ifdef FAIR
+  // Fair-weather clouds (world/clouds.ts, Medium and up): two maps of the sky's upper half, crossfading. Red how much
+  // sun a cloud sends on, green how much of the sky's light, blue the high veils, alpha how much it covers.
+  uniform sampler2D fairA;
+  uniform sampler2D fairB;
+  uniform vec2 fair; // how much of them, and how far from A to B
+  uniform vec3 fairSun;
+  uniform vec3 fairSky;
+  uniform vec3 fairDir; // to the sun that lights them
+  #endif
   varying vec3 vDir;
   vec3 photo(sampler2D map, vec3 d, float around, vec3 sun) {
     // The drift: none at the sun or the horizon, the full amount from 24 degrees off the sun and halfway up.
@@ -87,6 +97,22 @@ const fragmentShader = /* glsl */ `
       vec3 tint = mix(vec3(1.0), vec3(0.94, 0.97, 1.04), thick * clouds.y);
       c *= mix(vec3(1.0), light * tint, clouds.x * smoothstep(0.0, 0.3, d.y));
     }
+    #ifdef FAIR
+    if (fair.x > 0.0 && d.y > 0.0) {
+      vec2 q = d.xz / (1.0 + d.y) * 0.5 + 0.5;
+      vec4 f = mix(texture2D(fairA, q), texture2D(fairB, q), fair.y);
+      float mu = dot(d, fairDir);
+      // Light goes on through a cloud mostly forwards: bright rims towards the sun, a little back at you away from it.
+      float ahead = 0.72 + 0.28 * mu * mu + 1.5 * pow(max(mu, 0.0), 14.0);
+      // Far off they melt into the haze, and round the sun they thin out: it keeps shining, as the shadows say.
+      float near = smoothstep(0.015, 0.2, d.y);
+      float open = 1.0 - 0.85 * smoothstep(0.965, 0.995, mu);
+      c += (fairSun * 0.45 * (0.6 + 0.8 * pow(max(mu, 0.0), 6.0)) + fairSky * 0.35) * f.b * near * open * fair.x;
+      // Alpha is weighted into the light already, so light and cover come down together.
+      float k = near * open * fair.x;
+      c = c * (1.0 - f.a * k) + (fairSun * f.r * ahead + fairSky * f.g) * k;
+    }
+    #endif
     gl_FragColor = vec4(c, 1.0);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
@@ -109,6 +135,15 @@ export class Sky {
     cloudMove: { value: new THREE.Vector4() },
   };
   private noiseMade = false;
+  /** The fair-weather clouds (setFair); a blank picture until they are there */
+  private fair = {
+    fairA: { value: this.cloud.cloudNoise.value },
+    fairB: { value: this.cloud.cloudNoise.value },
+    fair: { value: new THREE.Vector2() },
+    fairSun: { value: new THREE.Vector3() },
+    fairSky: { value: new THREE.Vector3() },
+    fairDir: { value: new THREE.Vector3(0, 1, 0) },
+  };
   /** What it shows (read by the horizon's ring, world/horizon.ts, to melt its haze into the sky just above it) */
   readonly uniforms: Record<'sky' | 'sky2', { value: THREE.Texture }> & Record<'turn' | 'gain' | 'turn2' | 'gain2' | 'mix2', { value: number }> &
     Record<'sunDir' | 'sunDir2', { value: THREE.Vector3 }>;
@@ -125,7 +160,7 @@ export class Sky {
       sky2: { value: photo }, turn2: { value: turn }, sunDir2: { value: sunDir.clone().normalize() }, gain2: { value: 1 }, mix2: { value: 0 },
     };
     const material = new THREE.ShaderMaterial({
-      uniforms: { ...this.uniforms, drift: this.drift, ...this.cloud },
+      uniforms: { ...this.uniforms, drift: this.drift, ...this.cloud, ...this.fair },
       vertexShader,
       fragmentShader,
       depthWrite: false,
@@ -159,6 +194,27 @@ export class Sky {
     u.gain2.value = b.gain;
     u.mix2.value = a.photo === b.photo && a.turn === b.turn ? 0 : k;
     if (u.mix2.value === 0 && k > 0) u.gain.value = a.gain + (b.gain - a.gain) * k; // one photo: only its brightness blends
+  }
+
+  /**
+   * The fair-weather clouds (world/clouds.ts, each frame): their two maps and how far from one to the other, how much of
+   * them (0: not a texture read more), and the light on them: the sun's, the sky's and where the sun stands.
+   */
+  setFair(a: THREE.Texture, b: THREE.Texture, k: number, amount: number, sun: THREE.Color, sky: THREE.Color, dir: THREE.Vector3): void {
+    const m = this.mesh.material as THREE.ShaderMaterial;
+    if (!m.defines.FAIR) m.defines.FAIR = 1, (m.needsUpdate = true); // Low's sky never carries them
+    const u = this.fair;
+    u.fairA.value = a;
+    u.fairB.value = b;
+    u.fair.value.set(amount, k);
+    u.fairSun.value.set(sun.r, sun.g, sun.b);
+    u.fairSky.value.set(sky.r, sky.g, sky.b);
+    u.fairDir.value.copy(dir);
+  }
+
+  /** No fair-weather clouds (Low). */
+  noFair(): void {
+    this.fair.fair.value.x = 0;
   }
 
   /**
