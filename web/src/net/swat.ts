@@ -193,8 +193,13 @@ const ONE_HAND = { down: 1.2 };
  * the legs keep their stride and a foot swinging forward isn't pressed into the ground. Both follow a spring
  * (`spring` 1/s^2, `damping` of the critical): a little past and settling, as a body does after a stop. The full
  * physical lean reads as too much on a figure that already runs in an exaggerated way: half of it.
+ *
+ * Until 22 Dec 2026 it went the wrong way round: measured from the hips to the neck, the trunk straightened from 9 to 1
+ * degree setting off and went over to 31 stopping. Now over the toes setting off, upright braking. The neck takes `head`
+ * of it back, so the eyes stay on the way. In a running jump the chest comes up as they rise and goes over the landing
+ * as they come down: `air` rad per m/s.
  */
-const LEAN = { share: 0.5, bend: 0.22, path: 0.6, start: 0.016, surge: 0.18, spread: [0.4, 0.35, 0.25], spring: 110, damping: 0.55 };
+const LEAN = { share: 0.5, bend: 0.22, path: 0.6, start: 0.012, surge: 0.13, spread: [0.4, 0.35, 0.25], spring: 110, damping: 0.55, head: 0.6, air: 0.03 };
 const TWIST = 1.05; // rad the upper body turns before the legs step round (standing)
 /** Looking round (Pose.look): the most the head, neck and chest turn together (rad), past where the head comes back to the front, and how fast (1/s). */
 const LOOK = { max: 1.3, behind: 2.1, ease: 6 };
@@ -378,11 +383,13 @@ const AIR = { up: 20, down: 26 };
  * The legs in a jump (0,5 m high): the feet come up `up` m under the hips, in a running jump the leading one `lead` m
  * more and `ahead` m forward, the other `behind` m back (Yoshi, 19 Dec 2026: "look at these legs"; filmed from above as
  * the game films it, hopping about: the feet came up 0,30 m, a squat in the air on each hop, and a running jump spread
- * them 1,16 m). The feet come in under the hips: `under` of the way from standing, `leap` of it running.
+ * them 1,16 m). The feet come in under the hips: `under` of the way from standing, `leap` of it running. Over the top of a
+ * running jump the leading knee drives `drive` m up and the other foot comes `through` m under the body, both back by
+ * the landing (22 Dec 2026: the legs hung still for 0,3 s of it).
  */
 /** ALOFT: the upper body in the air. `over`: its weight over the other clips' in a jump from standing; `leap`: in a running jump, where the run's own arms mostly stay (one ahead, one back); `turn`: the climb or fall (m/s) at which it is all the moment going up or the one coming down. */
-const ALOFT = { over: 12, leap: 0.6, turn: 1.5 };
-const TUCK = { up: 0.05, lead: 0.03, ahead: 0.06, behind: 0.03, under: 0.85, leap: 0.25 };
+const ALOFT = { over: 12, leap: 1.6, turn: 1.5 };
+const TUCK = { up: 0.05, lead: 0.03, ahead: 0.06, behind: 0.03, under: 0.85, leap: 0.25, drive: 0.09, through: 0.14 };
 /**
  * Aiming, reloading and crouching come in and go the same way, critically damped at `ease` 1/s (eased straight at the
  * target, the arms or legs moved most in the first frame: measured 10 to 14 rad/s for one frame at the start of an aim,
@@ -1494,7 +1501,8 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       yawWas = p.yaw;
       speedWas += (p.forward - speedWas) * k(12);
       const bankTo = onFoot ? Math.max(-LEAN.bend, Math.min(LEAN.bend, Math.atan((pathRate * p.speed) / 9.81) * LEAN.share)) : 0;
-      const surgeTo = onFoot ? Math.max(-LEAN.surge, Math.min(LEAN.surge, gain * LEAN.start)) : 0;
+      const surgeTo = onFoot ? Math.max(-LEAN.surge, Math.min(LEAN.surge, gain * LEAN.start))
+        : inAir ? Math.max(-LEAN.surge, Math.min(LEAN.surge, -p.vy * LEAN.air * smooth(1, 2.5, p.forward))) : 0;
       // The spring, in steps of at most 1/60 s (far figures are updated less often).
       const damp = 2 * Math.sqrt(LEAN.spring) * LEAN.damping;
       for (let left = dt; left > 1e-5; left -= 1 / 60) {
@@ -1665,11 +1673,12 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       if (Math.abs(surge) > 1e-3) {
         for (let i = 0; i < leanBones.length; i++) {
           const b = leanBones[i];
-          q.setFromAxisAngle(right, surge * LEAN.spread[i]);
+          q.setFromAxisAngle(right, -surge * LEAN.spread[i]); // minus: over the toes
           b.getWorldQuaternion(_p);
           b.quaternion.multiply(_p.clone().invert().multiply(q).multiply(_p));
           b.updateMatrixWorld(true);
         }
+        rotateWorld(neck, right, surge * LEAN.head);
       }
 
       // Lower body: hips down (crouching, landing), legs reaching their feet (or tucked, hanging, in
@@ -1920,6 +1929,8 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
               l.target.z += (under.z + right.z * l.sign * 0.13 - l.target.z) * w;
             }
             l.target.addScaledVector(UP, tuck * (TUCK.up + hop * (ahead ? TUCK.lead : -TUCK.lead)) * (ahead ? 1 - leapReach * hop : 1) + flyW * 0.09).addScaledVector(fwd, airW * (hop * (ahead ? TUCK.ahead : -TUCK.behind) + (1 - hop) * 0.05) - trail);
+            const top = airW * hop * Math.max(0, 1 - (p.vy / 2.9) ** 2); // 1 at the top of the jump, 0 at both ends
+            if (top > 0.01) l.target.addScaledVector(UP, top * TUCK.drive).addScaledVector(fwd, top * (ahead ? 0.3 * TUCK.through : TUCK.through));
             if (!lead) l.target.addScaledVector(UP, 0.06 * kneel).addScaledVector(fwd, -0.05 * kneel);
             if (fallW > 0.01) {
               // FALL: a little apart, one knee up, pedalling slowly.
