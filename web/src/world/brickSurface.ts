@@ -13,8 +13,12 @@ import { phone } from '../device';
  * mortar at the back or the side of the brick next to it, so a wall seen along its length closes its joints as a real
  * one does, and the sun leaves the upper edge's shadow in them. No geometry and no texture lookup.
  *
- * Only the brick's and mortar's own colour: no dirt band at the foot and no moss (Yoshi, 18 Nov 2026). White painted
- * and black walls take little of it, rendered ones nothing. No texture lookup. Medium
+ * A wall without baked light (whose wear page has it, world/bakedLight.ts) also shows its years: stretches bleached and
+ * stretches gone greyer, and faint upright runs where rain comes down it, on plaster and paint as on brick. A generated
+ * house stood in one clean colour from corner to corner beside them.
+ *
+ * No dirt band at the foot and no moss (Yoshi, 18 Nov 2026). White painted
+ * and black walls take little of the mortar, rendered ones nothing. No texture lookup. Medium
  * and up (setBrickDetail: on Low it took 0.3 ms of a frame of 3), not on phones. ?nobrick turns it off
  * in development, for comparing.
  */
@@ -131,6 +135,21 @@ const SURFACE = /* glsl */ `
       }
     }
     diffuseColor.rgb = mix(diffuseColor.rgb, brMortar, brJoint * brPointed * mix(0.85, 1.0, brDeep));
+    #ifndef BAKE_FINE
+    {
+      // In metres along the wall and up it. The runs waver a little and come and go; each stretch of wall its own.
+      float brOld = 0.6 * brNoise(brM * vec2(0.31, 0.42) + 3.1) + 0.4 * brNoise(brM * vec2(0.9, 1.1) + 11.7);
+      float brWay = brM.x + 0.12 * brNoise(brM * 0.8 + 5.0);
+      float brFall = 0.6 * brNoise(vec2(brWay * 2.1, brM.y * 0.22)) + 0.4 * brNoise(vec2(brWay * 6.3 + 9.0, brM.y * 0.45));
+      float brWet = smoothstep(0.45, 0.75, brFall) * smoothstep(0.25, 0.65, brNoise(brM * vec2(0.23, 0.3) + 21.0));
+      float brPale = smoothstep(0.62, 0.9, 1.0 - brFall) * brOld;
+      // Dark walls hide it; on white ones a little goes a long way.
+      float brShow = mix(1.0, 0.85, BR_RENDER);
+      diffuseColor.rgb *= mix(vec3(1.0), mix(vec3(0.72, 0.715, 0.71), vec3(1.12, 1.11, 1.09), smoothstep(0.22, 0.72, brOld)), brShow);
+      diffuseColor.rgb *= mix(vec3(1.0), vec3(0.68, 0.67, 0.65), brWet * brShow);
+      diffuseColor.rgb *= 1.0 + 0.08 * brPale;
+    }
+    #endif
   }`;
 
 const done = new Set<THREE.Material>();
