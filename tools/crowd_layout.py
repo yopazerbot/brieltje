@@ -55,9 +55,11 @@ SKINS = {
     "old_m": "old_caucasian_male", "old_f": "old_caucasian_female",
 }
 SKIN_LAYER = {k: 10 + i for i, k in enumerate(SKINS)}
+SKIN_LAYER["dead"] = 18
 HAIR_AT = {"short01": (16, 0, 0, 0.5), "short02": (16, 0.5, 0, 0.5), "short03": (16, 0, 0.5, 0.5), "short04": (16, 0.5, 0.5, 0.5),
            "ponytail01": (17, 0, 0, 0.5), "long01": (17, 0.5, 0, 0.5), "bob02": (17, 0, 0.5, 0.5), "bob01": (17, 0.5, 0.5, 0.5)}
-LAYERS, NORMALS = 18, 10
+DEAD, DIRT = 18, 19  # the zombies' skin (an old skin gone grey and blotchy) and a repeating picture of dirt
+LAYERS, NORMALS = 20, 10
 # The parts of MakeHuman's skin picture that show (u0, v0, u1, v1) and where they go; the eyes', brows' and lashes' own pictures beside them.
 SKIN_RECTS = {
     "head": ((0.638, 0.146, 0.997, 0.821), (0.002, 0.002, 0.535, 0.998)),

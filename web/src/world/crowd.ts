@@ -58,7 +58,7 @@ vSky = cShade;
 vFade = aLook.x;
 `;
 
-const FRAG = /* glsl */ `
+export const CROWD_FRAG = /* glsl */ `
 uniform highp sampler2D uPal;
 uniform mediump sampler2DArray uColour;
 uniform mediump sampler2DArray uNormal;
@@ -71,7 +71,7 @@ varying float vFade;
 float figSkin = 0.0, figFuzz = 0.0;
 `;
 
-const COLOUR = /* glsl */ `
+export const CROWD_COLOUR = /* glsl */ `
 int cSlot = int(vSlot + 0.5);
 vec3 cBase = cSlot == 31 ? vec3(0.5) : texelFetch(uPal, ivec2(cSlot, int(vRow + 0.5)), 0).rgb;
 if (vLayer > -0.5) {
@@ -95,10 +95,10 @@ bool cCloth = cSlot == 2 || cSlot == 3 || cSlot == 5 || cSlot == 6;
 figSkin = cSlot == 0 ? 1.0 : 0.0;
 figFuzz = cCloth ? 1.0 : 0.0;
 `;
-const ROUGH = /* glsl */ `
+export const CROWD_ROUGH = /* glsl */ `
 roughnessFactor = cSlot == 0 ? 0.5 : cSlot == 1 ? 0.52 : cSlot == 4 ? 0.55 : cSlot == 31 ? (vLayer > 9.5 ? 0.1 : 0.8) : cSlot == 10 ? 0.4 : cSlot == 11 || cSlot == 8 ? 0.35 : 0.9;
 `;
-const NORMAL = /* glsl */ `
+export const CROWD_NORMAL = /* glsl */ `
 if (vLayer > -0.5 && vLayer < 9.5) {
   vec3 cN = texture(uNormal, vec3(vAt, vLayer)).xyz * 2.0 - 1.0;
   // The picture's own ways over the surface, from how it runs across the pixels (as three.js does it); v runs down in it.
@@ -112,7 +112,7 @@ if (vLayer > -0.5 && vLayer < 9.5) {
 }
 `;
 /** What of the sky a point sees past its own body: all of what comes from all round, and a little of a lamp's or the sun's (their shadows aren't drawn on it). */
-const SKY = /* glsl */ `
+export const CROWD_SKY = /* glsl */ `
 reflectedLight.indirectDiffuse *= vSky;
 reflectedLight.indirectSpecular *= vSky * vSky;
 reflectedLight.directDiffuse *= 0.55 + 0.45 * vSky;
@@ -130,29 +130,63 @@ function crowdMaterial(base: CrowdBase, colour: THREE.Texture, normal: THREE.Tex
       .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>\n${SKIN}`)
       .replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed = vHidden ? vec3(0.0) : (vSkin * vec4(transformed, 1.0)).xyz;');
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\n${FRAG}`)
+      .replace('#include <common>', `#include <common>\n${CROWD_FRAG}`)
       .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
 if (vFade < 0.999 && fract(sin(dot(floor(gl_FragCoord.xy), vec2(12.9898, 78.233))) * 43758.5453) > vFade) discard;`)
-      .replace('#include <color_fragment>', `#include <color_fragment>\n${COLOUR}`)
-      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\n${ROUGH}`)
-      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${NORMAL}`)
+      .replace('#include <color_fragment>', `#include <color_fragment>\n${CROWD_COLOUR}`)
+      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\n${CROWD_ROUGH}`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${CROWD_NORMAL}`)
       .replace('#include <lights_physical_pars_fragment>', figureLights)
-      .replace('#include <aomap_fragment>', `#include <aomap_fragment>\n${SKY}`);
+      .replace('#include <aomap_fragment>', `#include <aomap_fragment>\n${CROWD_SKY}`);
   };
   m.customProgramCacheKey = () => 'crowd';
   return m;
 }
 
+let pictures: Promise<{ colour: THREE.Texture; normal: THREE.Texture } | null> | null = null;
+/** The stack of pictures (tools/crowd_maps.py), once for the villagers and the zombies (world/horde.ts); null where it can't be used. */
+export function crowdPictures(renderer: THREE.WebGLRenderer): Promise<{ colour: THREE.Texture; normal: THREE.Texture } | null> {
+  pictures ??= Promise.all([loadArray(URL_COLOUR, renderer), loadArray(URL_NORMAL, renderer)]).then(([colour, normal]) => {
+    if (!colour || !normal) return null;
+    for (const t of [colour, normal]) {
+      t.wrapS = t.wrapT = THREE.RepeatWrapping; // the knitting repeats
+      t.anisotropy = 4;
+      t.needsUpdate = true;
+    }
+    return { colour, normal };
+  });
+  return pictures;
+}
+
+/** A figure's shape from the file (tools/crowd.py): `bone` gives a bone's number in the bone picture for its name in the file. */
+export function crowdGeometry(src: THREE.Mesh, bone: (name: string) => number): THREE.BufferGeometry {
+  const from = src.geometry.attributes;
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', from.position);
+  geo.setAttribute('normal', from.normal);
+  geo.setAttribute('cAt', from.uv);
+  geo.setAttribute('cWhat', from.uv1);
+  const n = from.position.count;
+  const shade = new Uint8Array(n * 4);
+  const map = (src.userData.bones as string[]).map((b) => Math.max(0, bone(b)));
+  const ids = new Uint8Array(n * 4);
+  const joint = (from.skinIndex ?? from.joints_0) as THREE.BufferAttribute;
+  for (let i = 0; i < n; i++) {
+    shade[i * 4] = Math.round(from.color.getX(i) * 255);
+    for (let c = 0; c < 4; c++) ids[i * 4 + c] = map[joint.getComponent(i, c)] ?? 0;
+  }
+  geo.setAttribute('cShade', new THREE.InterleavedBufferAttribute(new THREE.InterleavedBuffer(shade, 4), 1, 0, true));
+  geo.setAttribute('skinIndex', new THREE.BufferAttribute(ids, 4));
+  geo.setAttribute('skinWeight', from.skinWeight);
+  geo.setIndex(src.geometry.index);
+  return geo;
+}
+
 /** The crowd's looks per kind of villager (its name), or null where the pictures can't be used. */
 export async function loadCrowd(base: CrowdBase, renderer: THREE.WebGLRenderer): Promise<{ looks: Map<string, Look[]>; group: THREE.Group } | null> {
-  const [gltf, colour, normal] = await Promise.all([new GLTFLoader().loadAsync(URL_GLB), loadArray(URL_COLOUR, renderer), loadArray(URL_NORMAL, renderer)]);
-  if (!colour || !normal) return null;
-  for (const t of [colour, normal]) {
-    t.wrapS = t.wrapT = THREE.RepeatWrapping; // the knitting repeats
-    t.anisotropy = 4;
-    t.needsUpdate = true;
-  }
-  const material = crowdMaterial(base, colour, normal);
+  const [gltf, pictures] = await Promise.all([new GLTFLoader().loadAsync(URL_GLB), crowdPictures(renderer)]);
+  if (!pictures) return null;
+  const material = crowdMaterial(base, pictures.colour, pictures.normal);
   const group = new THREE.Group();
   group.name = 'crowd';
   const looks = new Map<string, Look[]>();
@@ -165,26 +199,7 @@ export async function loadCrowd(base: CrowdBase, renderer: THREE.WebGLRenderer):
     const kind = src.userData.kind as string;
     const of = base.kinds.get(kind);
     if (!of) continue;
-    const from = src.geometry.attributes;
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', from.position);
-    geo.setAttribute('normal', from.normal);
-    geo.setAttribute('cAt', from.uv);
-    geo.setAttribute('cWhat', from.uv1);
-    const n = from.position.count;
-    const shade = new Uint8Array(n * 4);
-    // Its points name their bones by the file's own list; the picture has them in the villagers' order.
-    const map = (src.userData.bones as string[]).map((b) => Math.max(0, of.bones.indexOf(`${kind}_${b}`)));
-    const ids = new Uint8Array(n * 4);
-    const joint = (from.skinIndex ?? from.joints_0) as THREE.BufferAttribute;
-    for (let i = 0; i < n; i++) {
-      shade[i * 4] = Math.round(from.color.getX(i) * 255);
-      for (let c = 0; c < 4; c++) ids[i * 4 + c] = map[joint.getComponent(i, c)] ?? 0;
-    }
-    geo.setAttribute('cShade', new THREE.InterleavedBufferAttribute(new THREE.InterleavedBuffer(shade, 4), 1, 0, true));
-    geo.setAttribute('skinIndex', new THREE.BufferAttribute(ids, 4));
-    geo.setAttribute('skinWeight', from.skinWeight);
-    geo.setIndex(src.geometry.index);
+    const geo = crowdGeometry(src, (b) => of.bones.indexOf(`${kind}_${b}`));
     const anim = new THREE.InstancedBufferAttribute(new Float32Array(of.room * 4), 4).setUsage(THREE.DynamicDrawUsage);
     const look = new THREE.InstancedBufferAttribute(new Float32Array(of.room * 4), 4).setUsage(THREE.DynamicDrawUsage);
     geo.setAttribute('aAnim', anim);

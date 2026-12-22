@@ -1,6 +1,6 @@
 """The villagers seen close by: people made with MPFB, dressed, on the villagers' own skeletons.
 
-    blender -b -P tools/crowd.py -- [--pack tools/.bin/mpfb_pack/data] [--only man_jacket ...] [--out web/public/models/crowd.glb] [--preview <folder>]
+    blender -b -P tools/crowd.py -- [--horde] [--pack tools/.bin/mpfb_pack/data] [--only man_jacket ...] [--out web/public/models/crowd.glb]
 
 world/villagers.ts draws the villagers of tools/villagers.py: seven kinds, each on its own skeleton with its own clips.
 This makes the people that stand in for them near the eye on Medium and up (world/crowd.ts): a body, a photographed skin,
@@ -15,6 +15,9 @@ As a crowd is made in big games: a few people (LOOKS), all on the shared movemen
 3. What one villager has and another hasn't is made round it (a knitted hat over this very hair, a scarf, glasses) or
    taken from the villagers' own figure (the bag, the umbrella, the stick, the bike and the helmet).
 4. Each point's own shade (what of the sky it sees) is worked out; the mesh is written twice: `<look>` and `<look>_mid`.
+
+With --horde it makes the zombies' people in the same way (HORDE, web/src/world/horde.ts), on the skeletons in
+web/public/models/zombies.glb, without the things of step 3.
 
 Each corner carries: uv (its place in its picture), uv1 (colour slot + 16 * group as tools/villagers.py has them, 31 for a
 colour of its own; the picture's number, -1 for none), and the shade in the vertex colour's alpha-less red.
@@ -60,7 +63,16 @@ LOOKS = {
     "child_jacket": ("child", dict(W, age=0.14, gender=0.3, muscle=0.5), "young_f", "jacket", "shoes06", "ponytail01", "eyebrow009"),
     "cyclist_jacket": ("cyclist", dict(M, age=0.55), "mid_m", "jacket", "shoes02", "short01", "eyebrow001"),
 }
-HEAD = {"child": 1.13, "teen": 1.05}  # how much bigger a head is made: a child's is a larger part of it
+# The zombies of tools/zombies.py the same way, on their own skeletons (web/public/models/zombies.glb): shabby, no wounds.
+HORDE = {
+    "zombie_shirt": ("shirt", dict(M, age=0.6, weight=0.3, muscle=0.35), "dead", "suit", "shoes03", "short02", "eyebrow001"),
+    "zombie_hoodie": ("hoodie", dict(M, age=0.42, weight=0.32, muscle=0.4), "dead", "jumper", "shoes05", "short03", "eyebrow004"),
+    "zombie_overall": ("overall", dict(M, age=0.75, weight=0.68), "dead", "work", "shoes02", "short04", "eyebrow001"),
+    "zombie_farmer": ("farmer", dict(M, age=0.8, weight=0.95, muscle=0.4), "dead", "stripes", "shoes01", "short01", "eyebrow002"),
+    "zombie_big": ("big", dict(M, age=0.6, weight=0.72, muscle=0.95), "dead", "jacket", "shoes02", "short01", "eyebrow001"),
+}
+BROAD = {"big": 1.3, "overall": 1.06, "farmer": 1.04}  # how much broader than its own height asks for a trunk is
+HEAD = {"child": 1.13, "teen": 1.05, "big": 1.16}  # how much bigger a head is made: a child's is a larger part of it
 NEAR_TRIS, MID_TRIS = 15000, 4200
 # The bone of ours each of MPFB's belongs to (its share, for one between two).
 TO = {"Root": {"Hips": 1}, "pelvis": {"Hips": 1}, "spine_01": {"Hips": 0.35, "Spine": 0.65}, "spine_02": {"Spine": 0.6, "Chest": 0.4}, "spine_03": {"Chest": 1},
@@ -94,6 +106,23 @@ class Mesh:
 
 
 # ---- The villagers' own figures: their joints, and what is taken over from them.
+def horde():
+    """The zombies' joints by our bones' names; their feet have no toes, so those are put straight ahead."""
+    before = set(bpy.data.objects)
+    bpy.ops.import_scene.gltf(filepath=os.path.join(ROOT, "web/public/models/zombies.glb"))
+    new = [o for o in bpy.data.objects if o not in before]
+    bpy.context.view_layer.update()
+    out = {}
+    for rig in [o for o in new if o.type == "ARMATURE"]:
+        T = {b.name.replace(".", "").replace("Shoulder", "Clavicle"): rig.matrix_world @ b.head_local for b in rig.data.bones}
+        for s, _, sg in SIDES:
+            T["Toe" + s] = T["Foot" + s] + Vector((sg * 0.015, -0.12, -0.05)) * (T["Head"].z / 1.594)
+        out[rig.name.split("_")[1]] = dict(joints=T, faces=[], co=[], w=[])
+    for o in new:
+        bpy.data.objects.remove(o, do_unlink=True)
+    return out
+
+
 def villagers():
     """Per kind its joints (Blender axes) and its near mesh: points, bone weights, faces with their slot, group and shade."""
     before = set(bpy.data.objects)
@@ -127,7 +156,7 @@ def person(look, pack):
     from bl_ext.blender_org.mpfb.services.humanservice import HumanService
     from bl_ext.blender_org.mpfb.services.targetservice import TargetService
 
-    kind, sliders, skin, suit, shoes, hair, brow = LOOKS[look]
+    kind, sliders, skin, suit, shoes, hair, brow = {**globals()["LOOKS"], **HORDE}[look]
     before = set(bpy.data.objects)
     m = TargetService.get_default_macro_info_dict()
     m.update(sliders)
@@ -213,15 +242,16 @@ def fit(got, S, tips, T, kind):
     tall = max(p.z for p in body)
     # How big it is made: by its legs and trunk together, so the head keeps the size its height asks for.
     size = (T["Head"].z / S["head"].z) if kind != "child" else 1.18 / tall
+    broad = BROAD.get(kind, 1.0)
     # Our shoulders' joints lie some 6 cm higher than a person's: its shoulders go where its own body has them, under the
     # neck. The arm then turns about a point just above its shoulder, which shows as a shrug when it is lifted.
     T = dict(T)
     for s, l, _ in SIDES:
         drop = max(0.0, T["UpperArm" + s].z - (T["Neck"].z - (S["neck_01"].z - S["upperarm_" + l].z) * size))
-        wide = min(1.0, abs(S["upperarm_" + l].x * size * (0.94 if kind == "child" else 1.0) / T["UpperArm" + s].x))
+        wide = min(1.0, abs(S["upperarm_" + l].x * size * broad * (0.94 if kind == "child" else 1.0) / T["UpperArm" + s].x))
         for b, k in (("Clavicle", 1.0), ("UpperArm", 1.0), ("LowerArm", 0.25)):
             p = T[b + s].copy()
-            p.z -= min(drop, 0.06) * k
+            p.z -= min(drop, 0.17 if kind == "big" else 0.06) * k
             p.x *= 1 + (wide - 1) * k
             T[b + s] = p
     # Our spine's and chest's joints on its spine: as far between the hips and the neck as ours are.
@@ -256,6 +286,13 @@ def fit(got, S, tips, T, kind):
                 along = size
             d = ds.normalized()
             stretch = Matrix.Identity(3) * size + Matrix([[d[i] * d[j] * (along - size) for j in range(3)] for i in range(3)])
+            if broad != 1:  # broader in the trunk (wholly at the chest, half at the hips), thicker in the limbs
+                k = {"Hips": 0.5, "Spine": 0.75, "Neck": 0.6}.get(b, 1.0) * (broad - 1)
+                if b in ("Hips", "Spine", "Chest", "Neck") or b.startswith("Clavicle"):
+                    stretch = Matrix.Diagonal((1 + k, 1 + k * 0.7, 1)) @ stretch
+                else:
+                    side = Matrix.Identity(3) - Matrix([[d[i] * d[j] for j in range(3)] for i in range(3)])
+                    stretch = stretch + side * size * k * 0.6
             a = q @ stretch
         else:
             q = X["LowerArm" + b[-1]][2] if b.startswith("Hand") else Matrix.Identity(3)
@@ -569,7 +606,7 @@ def picture(pack, asset, n=256):
 
 def dress(look, got, pack):
     """The parts in one mesh, each face with its colour slot and its place in its picture."""
-    kind, _, skin, suit, shoes, hair, _ = LOOKS[look]
+    kind, _, skin, suit, shoes, hair, _ = {**LOOKS, **HORDE}[look]
     F = Mesh()
     b = got["body"]
     faces, uv, layer, slot = [], [], [], []
@@ -799,20 +836,29 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--pack", default=os.path.join(HERE, ".bin", "mpfb_pack", "data"))
     ap.add_argument("--only", nargs="*")
-    ap.add_argument("--out", default=os.path.join(ROOT, "web/public/models/crowd.glb"))
+    ap.add_argument("--horde", action="store_true", help="the zombies instead, into web/public/models/horde.glb")
+    ap.add_argument("--out", default="")
     a = ap.parse_args(sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else [])
     pack = os.path.abspath(a.pack)
     bpy.ops.wm.read_factory_settings(use_empty=True)
-    kinds = villagers()
+    kinds = horde() if a.horde else villagers()
+    looks = HORDE if a.horde else LOOKS
+    a.out = a.out or os.path.join(ROOT, "web/public/models", "horde.glb" if a.horde else "crowd.glb")
     meshes = []
-    for look in a.only or LOOKS:
-        kind = LOOKS[look][0]
+    for look in a.only or looks:
+        kind = looks[look][0]
         base = kinds[kind]
         T = base["joints"]
         got, S, tips = person(look, pack)
         size = fit(got, S, tips, T, kind)
         F = dress(look, got, pack)
-        things(F, got, T, base, kind)
+        if a.horde:  # without toes; the names as in its own file
+            for w in F.w:
+                for s in "LR":
+                    if "Toe" + s in w:
+                        w["Foot" + s] = w.get("Foot" + s, 0) + w.pop("Toe" + s)
+        else:
+            things(F, got, T, base, kind)
         o = build(look, F)
         full = tris(o)
         if full > NEAR_TRIS:

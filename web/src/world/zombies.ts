@@ -9,9 +9,13 @@ import { daylight } from './daylight';
 import { hitBoxMaterial } from './hitBox';
 import { figureSplat, PAINT_SPLAT_GLSL, paintSheet, splatLook } from './paintOn';
 import { figureShadowMesh } from './figureShadows';
+import type { HordeKind } from './horde';
 import { HEAD_UP, PART_BONES, PARTS, Ragdoll, segmentOf, SEGS, type RagdollWorld } from './ragdoll';
 
 /**
+ * On Medium and up they are drawn as real-looking people gone grey (world/horde.ts, fetched as a game begins): other
+ * shapes and another material on the same instanced meshes, so all of the below holds for them too.
+ *
  * The Zombies game's zombies on screen (shared/zombies.mjs runs them: the server together, the page
  * alone). Our own Blender models (tools/zombies.py, web/public/models/zombies.glb): four kinds and
  * a big one, each rigged, with their clips (walk, lurch, idle, swipe, flinch, fall; the runners'
@@ -46,6 +50,7 @@ const URL_GLB = '/models/zombies.glb';
 const KINDS = [...VARIANTS, 'big'];
 const FPS = 30; // the clips are sampled this often
 const LOD_FAR = 24; // m: beyond this, the simpler model
+const SETS = 4; // sets of colours a kind has on Medium and up (world/horde.ts HORDE_SETS)
 const MAX = 32; // zombies of one kind at once (the game keeps at most 45 up, shared/zombies.mjs crowdMax, over five kinds)
 const SPOTS = 8; // paint spots per zombie
 const SLOTS = 64; // zombies with paint at once (rows of the paint picture)
@@ -222,6 +227,22 @@ const SKIN_MATRIX = /* glsl */ `
 mat4 zSkin = zSkinAt(aAnim.x) * (1.0 - aAnim.z) + zSkinAt(aAnim.y) * aAnim.z;
 `;
 
+const PAINT = /* glsl */ `
+// Paintball: its paint spots, splats of the paint sheet laid on the body as it stood (so they move with it), as on the players (world/paintOn.ts).
+float px = length(fwidth(vRest));
+if (vLook.z > 0.5) {
+  vec3 pn = normalize(vRestN);
+  for (int i = 0; i < ${SPOTS}; i++) {
+    if (float(i) >= vLook.z) break;
+    vec4 s = texelFetch(uPaint, ivec2(i * 3, int(vLook.w)), 0);
+    vec4 c = texelFetch(uPaint, ivec2(i * 3 + 1, int(vLook.w)), 0);
+    vec4 o = texelFetch(uPaint, ivec2(i * 3 + 2, int(vLook.w)), 0);
+    vec2 a = paintSplat(vRest, pn, px, s, o);
+    diffuseColor.rgb = mix(diffuseColor.rgb, c.rgb * a.y, a.x);
+  }
+}
+`;
+
 function skinnedStandard(base: THREE.Material, bones: THREE.Texture, paint: THREE.Texture): THREE.MeshStandardMaterial {
   const src = base as THREE.MeshStandardMaterial;
   const m = new THREE.MeshStandardMaterial({ color: src.color ?? new THREE.Color('#ffffff'), map: src.map ?? null, vertexColors: !!src.vertexColors, roughness: src.roughness ?? 0.85, metalness: 0 });
@@ -249,19 +270,7 @@ if (vLook.y < 0.999) {
   if (n > vLook.y) discard;
 }`)
       .replace('#include <color_fragment>', `#include <color_fragment>
-// Paintball: its paint spots, splats of the paint sheet laid on the body as it stood (so they move with it), as on the players (world/paintOn.ts).
-float px = length(fwidth(vRest));
-if (vLook.z > 0.5) {
-  vec3 pn = normalize(vRestN);
-  for (int i = 0; i < ${SPOTS}; i++) {
-    if (float(i) >= vLook.z) break;
-    vec4 s = texelFetch(uPaint, ivec2(i * 3, int(vLook.w)), 0);
-    vec4 c = texelFetch(uPaint, ivec2(i * 3 + 1, int(vLook.w)), 0);
-    vec4 o = texelFetch(uPaint, ivec2(i * 3 + 2, int(vLook.w)), 0);
-    vec2 a = paintSplat(vRest, pn, px, s, o);
-    diffuseColor.rgb = mix(diffuseColor.rgb, c.rgb * a.y, a.x);
-  }
-}`)
+${PAINT}`)
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vec3(0.55, 0.5, 0.4) * vLook.x * uFlashLight;');
   };
   m.customProgramCacheKey = () => 'zombie-skin';
@@ -505,7 +514,7 @@ export class Zombies {
    * `world`: the blocks a fallen one lands on and against (world/collision.ts); `cheap`: whether to
    * spare the processor (a phone, or Low): fewer ragdolls falling at once, fewer passes.
    */
-  constructor(private floorAt: (x: number, z: number, y: number) => number, private world?: RagdollWorld, private cheap: () => boolean = () => false) {
+  constructor(private floorAt: (x: number, z: number, y: number) => number, private world?: RagdollWorld, private cheap: () => boolean = () => false, private renderer?: THREE.WebGLRenderer, private compile?: (root: THREE.Object3D) => Promise<unknown>) {
     this.group.name = 'zombies';
     this.group.add(this.patches);
     this.hits.name = 'zombie-hits';
@@ -680,6 +689,71 @@ export class Zombies {
         skinIndex: near.attributes.skinIndex as THREE.BufferAttribute, skinWeight: near.attributes.skinWeight as THREE.BufferAttribute, height: p.height,
       };
     }
+  }
+
+  /** On Medium and up: real-looking zombies (world/horde.ts), fetched when a game's first zombie comes, worn from when their shaders are built. */
+  private horde: HordeKind[] | null = null;
+  private hordeJob: Promise<void> | null = null;
+  private worn = false;
+  private nearM = LOD_FAR;
+  /** Per kind, its plain shapes, material and rest pose, for when the preset goes down to Low. */
+  private plain: { shapes: THREE.BufferGeometry[]; materials: THREE.Material[] }[] = [];
+
+  /** Fetches them ahead (a Zombies game is about to begin). Low and phones never do. */
+  bringHorde(): void {
+    if (this.hordeJob || this.cheap() || !this.renderer) return;
+    const renderer = this.renderer;
+    this.hordeJob = this.ready.then(async (ok) => {
+      if (!ok || !this.boneTex) return;
+      try {
+        const { HORDE_NEAR_M, loadHorde } = await import('./horde');
+        const got = await loadHorde({
+          kinds: KINDS.map((name, k) => ({ name, bones: this.kinds[k].rigs[0].bones.map((b) => b.name) })),
+          uniforms: { uBones: { value: this.boneTex }, uPaint: { value: this.paintTex }, uPaintMap: { value: paintSheet() }, uFlashLight: flashLight },
+          skinPars: SKIN_PARS, skinMatrix: SKIN_MATRIX, paintPars: `uniform highp sampler2D uPaint;\n${PAINT_SPLAT_GLSL}`, paint: PAINT,
+        }, renderer);
+        if (!got) return;
+        this.plain = this.kinds.map((k) => ({ shapes: k.meshes.map((m) => m.geometry), materials: k.meshes.map((m) => m.material as THREE.Material) }));
+        got.forEach((h, k) => h.shapes.forEach((geo, lod) => {
+          const was = this.plain[k].shapes[lod];
+          geo.setAttribute('aAnim', was.attributes.aAnim);
+          geo.setAttribute('aLook', was.attributes.aLook);
+          geo.boundingSphere = was.boundingSphere;
+        }));
+        if (this.compile) {
+          const stand = new THREE.Group();
+          const one = new THREE.InstancedMesh(got[0].shapes[1], got[0].material, 1);
+          one.receiveShadow = true;
+          one.frustumCulled = false;
+          stand.add(one);
+          await this.compile(stand);
+        }
+        this.nearHorde = HORDE_NEAR_M;
+        this.horde = got;
+      } catch (e) {
+        console.warn('zombies: the real-looking ones not loaded', e);
+      }
+    });
+  }
+  private nearHorde = LOD_FAR;
+
+  /** Puts them on, or the plain ones back (Low). */
+  private wear(real: boolean): void {
+    if (!this.horde || real === this.worn) return;
+    this.worn = real;
+    this.nearM = real ? this.nearHorde : LOD_FAR;
+    this.kinds.forEach((k, i) => {
+      k.meshes.forEach((m, lod) => {
+        m.geometry = real ? this.horde![i].shapes[lod] : this.plain[i].shapes[lod];
+        m.material = real ? this.horde![i].material : this.plain[i].materials[lod];
+      });
+      // Where a shot's paint lands is looked up on the shape that is seen.
+      const near = k.meshes[0].geometry;
+      k.rest = near.attributes.position as THREE.BufferAttribute;
+      k.index = near.index?.array ?? k.index;
+      k.skinIndex = near.attributes.skinIndex as THREE.BufferAttribute;
+      k.skinWeight = near.attributes.skinWeight as THREE.BufferAttribute;
+    });
   }
 
   /** The pictures the shaders read (the bone matrices, the paint), to upload before a wave comes. */
@@ -1185,6 +1259,8 @@ export class Zombies {
       this.groans = 0;
     }
     if (!this.boneTex) return;
+    if (this.zs.size) this.bringHorde();
+    this.wear(!this.lite);
     const counts = this.kinds.map(() => [0, 0]);
     let patches = 0;
     const now = performance.now();
@@ -1253,7 +1329,7 @@ export class Zombies {
       }
       const [cx, cy, cz] = rag ? [rag.body.p[0], rag.body.p[1], rag.body.p[2]] : [z.x, z.y, z.z];
       const far = Math.hypot(cx - eye.x, cy - eye.y, cz - eye.z);
-      z.lod = far > LOD_FAR ? 1 : 0;
+      z.lod = far > this.nearM ? 1 : 0;
       [z.rowA, z.rowB, z.mix] = this.pick(z, k.rigs[0]);
       z.drawn = true;
       let [dA, dB, dMix] = z.lod === 0 || k.rigs[1] === k.rigs[0] ? [z.rowA, z.rowB, z.mix] : this.pick(z, k.rigs[1]);
@@ -1269,7 +1345,7 @@ export class Zombies {
       const anim = mesh.geometry.attributes.aAnim as THREE.InstancedBufferAttribute;
       anim.setXYZW(i, dA, dB, dMix, 0);
       const look = mesh.geometry.attributes.aLook as THREE.InstancedBufferAttribute;
-      look.setXYZW(i, z.flash, z.fade, z.slot >= 0 ? z.spots.length : 0, Math.max(0, z.slot));
+      look.setXYZW(i, z.flash, z.fade, z.slot >= 0 ? z.spots.length : 0, Math.max(0, z.slot) + ((z.id % SETS) + 0.5) / SETS); // behind the point: its set of colours
       // The hit boxes: the body upright where it stands, the head on its head bone (near model's rig at this frame).
       z.body.visible = z.head.visible = !z.downAt; // a fallen one takes no more shots
       if (!z.downAt) this.placeHits(z, k, _m);

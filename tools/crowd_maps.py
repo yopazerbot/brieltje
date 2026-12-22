@@ -4,7 +4,7 @@
 
 From the MakeHuman system assets (CC0; `makehuman_system_assets_cc0.zip`, unpacked, not in the repository), laid out as
 tools/crowd_layout.py says, as two texture arrays compressed for the graphics chip (KTX2, Basis Universal):
-`colour.ktx2` (18 pictures) and `normal.ktx2` (the first 10).
+`colour.ktx2` (20 pictures) and `normal.ktx2` (the first 10).
 
 A villager's colours are its own (the palette), so a picture holds how much lighter or darker, and for skin how much
 redder, each point is than its garment's (or the skin's) own middle: half of that, so that twice as light still fits.
@@ -21,9 +21,10 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from crowd_layout import CLOTH, FACE_AT, FIXED, HAIR_AT, KNIT, LAYERS, NORMALS, PATCH, SHOE_AT, SKIN_LAYER, SKIN_RECTS, SKINS, TOP  # noqa: E402
+from crowd_layout import CLOTH, DEAD, DIRT, FACE_AT, FIXED, HAIR_AT, KNIT, LAYERS, NORMALS, PATCH, SHOE_AT, SKIN_LAYER, SKIN_RECTS, SKINS, TOP  # noqa: E402
 from ktx2 import RUNNER, fetch_encoder  # noqa: E402
 
+EYES_AT = ((0.837, 0.5225), (0.837, 0.453))  # the eyes in MakeHuman's skin picture (u, v)
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "web/public/models/crowd"
 
@@ -103,6 +104,26 @@ def knitting(size, across, up):
     strand = np.sqrt(np.clip(1 - ((w - 0.5) / 0.52) ** 2, 0, 1)) * np.sqrt(np.clip(1 - ((s - 0.5) / 0.56) ** 2, 0, 1))
     twist = 0.06 * np.sin((w * 3 + s * 2) * 2 * np.pi)
     return np.clip(strand + twist * strand, 0, 1)
+
+
+def cloud(size, cells, octaves, seed=7):
+    """Repeating smooth noise, 0 to 1."""
+    rnd = np.random.default_rng(seed + cells)
+    out, amp, tot = np.zeros((size, size), np.float32), 1.0, 0.0
+    for o in range(octaves):
+        n = cells * 2**o
+        g = rnd.random((n, n), np.float32)
+        p = np.arange(size) / size * n
+        i, f = np.floor(p).astype(int), (p % 1).astype(np.float32)
+        f = f * f * (3 - 2 * f)
+        a = g[np.ix_(i, i)] * (1 - f)[None] + g[np.ix_(i, (i + 1) % n)] * f[None]
+        b = g[np.ix_((i + 1) % n, i)] * (1 - f)[None] + g[np.ix_((i + 1) % n, (i + 1) % n)] * f[None]
+        out += amp * (a * (1 - f)[:, None] + b * f[:, None])
+        tot += amp
+        amp *= 0.55
+    out /= tot
+    lo, hi = np.percentile(out, (1, 99))
+    return np.clip((out - lo) / (hi - lo), 0, 1)
 
 
 def put(a, part, x, y, w, h):
@@ -209,6 +230,27 @@ def main():
         for key, pic in (("brow", brow), ("lash", lash)):
             x, y, s = FACE_AT[key]
             put(col[layer], np.dstack([np.full(pic.shape[:2] + (3,), 0.4, np.float32), pic[..., 3]]), x, y, s, s)
+
+    # The zombies' skin: the old man's, nearly without its red, blotchy, dark round the eyes; its irises pale. No wounds.
+    blot, fine_ = cloud(N, 5, 3), cloud(N, 23, 4)
+    d = col[SKIN_LAYER["old_m"]].copy()
+    grey = lum(d[..., :3])[..., None]
+    skin = (d[..., :3] * 0.35 + grey * 0.65) * (0.72 + 0.5 * blot[..., None]) * (0.86 + 0.28 * fine_[..., None])
+    (sx0, sy0, sx1, sy1), (tx0, ty0, tx1, ty1) = SKIN_RECTS["head"]
+    for u, v in EYES_AT:
+        x, y = tx0 + (u - sx0) / (sx1 - sx0) * (tx1 - tx0), ty0 + (v - sy0) / (sy1 - sy0) * (ty1 - ty0)
+        r2 = ((xx - x) / 0.034) ** 2 + ((1 - yy - y) / 0.05) ** 2
+        skin *= 1 - 0.62 * np.exp(-r2)[..., None]
+    x, y, s = FACE_AT["eye"]
+    box = (xx > x) & (xx < x + s) & (1 - yy > y) & (1 - yy < y + s)
+    pale = grey[..., 0] ** 0.75
+    skin[box] = (pale[..., None] * np.array([0.98, 0.95, 0.78]))[box]
+    for key in ("brow", "lash"):
+        x, y, s = FACE_AT[key]
+        box = (xx > x) & (xx < x + s) & (1 - yy > y) & (1 - yy < y + s)
+        skin[box] = d[box][:, :3]
+    col[DEAD, ..., :3], col[DEAD, ..., 3] = skin, d[..., 3]
+    col[DIRT, ..., :3] = np.clip(0.55 * cloud(N, 4, 5) + 0.45 * cloud(N, 11, 4), 0, 1)[..., None]
 
     for name, (layer, x, y, s) in HAIR_AT.items():
         d = pack / "hair" / name
