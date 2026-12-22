@@ -3,6 +3,7 @@ import { leafLight } from './leaves';
 import { hedgeSprigs, sway, wind } from './wind';
 import { ATLAS } from './cardTrees';
 import { swappedMaterials } from './rayShown';
+import { loadFile } from './textureFiles';
 
 /**
  * The leaves of the trees and hedges as cards on Medium and up: small flat sprays of leaves, cut out
@@ -17,7 +18,7 @@ import { swappedMaterials } from './rayShown';
  * each spray solid as up close: left to the chip, the outline thins out with distance until a crown far
  * off is a few specks.
  *
- * The bark is a second, smaller atlas: furrowed bark and a birch's white bark with its dark marks.
+ * The bark is not painted: scans of real bark (tools/bark.py), furrowed and a birch's.
  */
 
 /** Pixels per spray in the leaf atlas (2 x 2 of them: world/cardTrees.ts Spray). */
@@ -627,144 +628,30 @@ export function hedgeAtlas(): THREE.DataTexture {
   return sprigs;
 }
 
-/** The atlas a card material takes: the bark's, the bare twigs', the hedges' or the leaves'. */
-const mapFor = (m: THREE.Material) => (m.userData.bark ? barkAtlas() : m.userData.twig ? twigAtlas() : m.userData.sprig ? hedgeAtlas() : leafAtlas());
+/** The atlas a card material takes: the bare twigs', the hedges' or the leaves'. */
+const mapFor = (m: THREE.Material) => (m.userData.twig ? twigAtlas() : m.userData.sprig ? hedgeAtlas() : leafAtlas());
 
-/** Value noise's corner values, repeating every `px` by `py` cells. */
-function hash(i: number, j: number, px: number, py: number, seed: number): number {
-  const ii = ((i % px) + px) % px;
-  const jj = ((j % py) + py) % py;
-  const v = Math.sin(ii * 127.1 + jj * 311.7 + seed * 74.7) * 43758.5453;
-  return v - Math.floor(v);
+/** The pictures on a tree's material: its atlas, or the bark's two. */
+function dress(m: THREE.MeshStandardMaterial): void {
+  if (m.userData.bark) {
+    m.map = bark!.map;
+    m.normalMap = bark!.normal;
+  } else m.map = mapFor(m);
+  m.needsUpdate = true;
 }
 
-/** Value noise that repeats every `period` cells (for bark that tiles). */
-function noise(x: number, y: number, px: number, py: number, seed: number): number {
-  const i = Math.floor(x);
-  const j = Math.floor(y);
-  const fx = x - i;
-  const fy = y - j;
-  const sx = fx * fx * (3 - 2 * fx);
-  const sy = fy * fy * (3 - 2 * fy);
-  return (hash(i, j, px, py, seed) * (1 - sx) + hash(i + 1, j, px, py, seed) * sx) * (1 - sy) + (hash(i, j + 1, px, py, seed) * (1 - sx) + hash(i + 1, j + 1, px, py, seed) * sx) * sy;
-}
+/** The bark's colour and relief (tools/bark.py): furrowed bark on the left, a birch's on the right, from scans of real trees. */
+let bark: { map: THREE.Texture; normal: THREE.Texture } | null = null;
 
-const BARK_W = 256;
-const BARK_H = 512;
-let bark: THREE.DataTexture | null = null;
-
-/** The pixels from x0 to x1 (whole numbers, any range up to a width), wrapped round into 0 to `w`. */
-function* wrapped(x0: number, x1: number, w: number): Generator<number> {
-  for (let x = x0; x <= x1 && x < x0 + w; x++) yield ((x % w) + w) % w;
-}
-
-/**
- * The bark atlas, 512 x 512: on the left furrowed bark (deep cracks running up the trunk between long plates,
- * in a brownish grey; the trunks' colours per corner make it oak, lime, poplar or spruce), on the right a birch's
- * (white, with dark marks across the trunk and black patches). Both repeat up and round the trunk. Colour, with
- * how high each point stands (the cracks deep) in the alpha, for the material's relief. Each mark and patch is laid
- * on over its own small box of pixels, round the trunk and up it as the bark repeats.
- */
-function* barkSteps(): Generator<void, THREE.DataTexture> {
-  const W = BARK_W * 2;
-  const data = new Uint8Array(W * BARK_H * 4);
-  const rand = random(2024);
-  const marks: [number, number, number, number][] = [];
-  for (let i = 0; i < 70; i++) marks.push([rand() * BARK_W, rand() * BARK_H, 10 + rand() * 40, 1 + rand() * 2]);
-  const patches: [number, number, number][] = [];
-  for (let i = 0; i < 7; i++) patches.push([rand() * BARK_W, rand() * BARK_H, 6 + rand() * 13]);
-  // The birch's white and relief, before its marks and patches.
-  const white = new Float64Array(BARK_W * BARK_H);
-  const relief = new Float64Array(BARK_W * BARK_H).fill(0.8);
-  for (let y = 0; y < BARK_H; y++) {
-    for (let x = 0; x < BARK_W; x++) {
-      // Furrowed: some two dozen narrow plates round the trunk between deep cracks that wander as they run up, now and then
-      // joining or splitting, the plates broken across into blocks, stringy along their length; grey-green lichen
-      // on some of them. (Every noise's cells divide the atlas, so it repeats without a seam.)
-      const wander = noise(x / 32, y / 64, BARK_W / 32, BARK_H / 64, 1) * 2.6 + noise(x / 8, y / 16, BARK_W / 8, BARK_H / 16, 9) * 0.7;
-      const ridge = Math.abs(Math.sin(((x / BARK_W) * 26 + wander) * Math.PI));
-      const plate = Math.pow(ridge, 0.32);
-      const grain = noise(x / 2, y / 8, BARK_W / 2, BARK_H / 8, 2);
-      const blotch = noise(x / 32, y / 32, BARK_W / 32, BARK_H / 32, 3);
-      const breaks = 1 - 0.55 * THREE.MathUtils.smoothstep(noise(x / 8, y / 4, BARK_W / 8, BARK_H / 4, 4), 0.66, 0.78);
-      const height = clamp01(plate * breaks * (0.76 + 0.24 * grain));
-      const lichen = THREE.MathUtils.smoothstep(noise(x / 16, y / 16, BARK_W / 16, BARK_H / 16, 8), 0.64, 0.8) * height;
-      const lit = 0.34 + 0.34 * height + 0.12 * (blotch - 0.5) + 0.08 * (grain - 0.5);
-      const o = (y * W + x) * 4;
-      data[o] = Math.round(clamp01(lit * 1.02 * (1 + 0.04 * lichen)) * 255);
-      data[o + 1] = Math.round(clamp01(lit * 0.95 * (1 + 0.16 * lichen)) * 255);
-      data[o + 2] = Math.round(clamp01(lit * 0.86 * (1 + 0.1 * lichen)) * 255);
-      data[o + 3] = Math.round(height * 255);
-      // Birch: white with a faint sheen across.
-      white[y * BARK_W + x] = 0.86 + 0.08 * noise(x / 30, y / 6, BARK_W / 30, BARK_H / 6, 5) - 0.05 * noise(x / 4, y / 2, BARK_W / 4, BARK_H / 2, 6);
-    }
-    if ((y & 15) === 15) yield;
+/** Fetches the bark's pictures; throws when they can't be had (the plain trees then stay). */
+async function loadBark(renderer: THREE.WebGLRenderer): Promise<{ map: THREE.Texture; normal: THREE.Texture }> {
+  const [map, normal] = ['colour', 'normal'].map((n) => loadFile(`/textures/bark/${n}.ktx2`, `/textures/bark/${n}.webp`, n === 'colour', renderer, { flipY: true }));
+  for (const { texture } of [map, normal]) {
+    texture.wrapT = THREE.RepeatWrapping;
+    texture.anisotropy = 8;
   }
-  // Dark lenticels across the trunk.
-  for (const [mx, my, len, thick] of marks) {
-    for (const y of wrapped(Math.floor(my - thick), Math.ceil(my + thick), BARK_H)) {
-      let dy = Math.abs(y - my);
-      dy = Math.min(dy, BARK_H - dy);
-      if (dy >= thick) continue;
-      for (const x of wrapped(Math.floor(mx - len / 2), Math.ceil(mx + len / 2), BARK_W)) {
-        let dx = Math.abs(x - mx);
-        dx = Math.min(dx, BARK_W - dx);
-        if (dx >= len / 2) continue;
-        const k = (1 - dy / thick) * (1 - Math.pow((2 * dx) / len, 4));
-        const p = y * BARK_W + x;
-        white[p] = white[p] * (1 - 0.8 * k);
-        relief[p] = Math.min(relief[p], 0.8 - 0.6 * k);
-      }
-    }
-  }
-  yield;
-  // The odd black patch, its edge ragged (the raggedness reaches 0.175 of its radius either way).
-  for (const [px, py, r] of patches) {
-    const rx = (1.175 * r) / 1.2;
-    const ry = (1.175 * r) / 0.8;
-    for (const y of wrapped(Math.floor(py - ry), Math.ceil(py + ry), BARK_H)) {
-      let dy = Math.abs(y - py);
-      dy = Math.min(dy, BARK_H - dy);
-      for (const x of wrapped(Math.floor(px - rx), Math.ceil(px + rx), BARK_W)) {
-        let dx = Math.abs(x - px);
-        dx = Math.min(dx, BARK_W - dx);
-        const ragged = 0.35 * (noise(x / 5, y / 5, BARK_W / 5, BARK_H / 5, 7) - 0.5);
-        const d = Math.hypot(dx * 1.2, dy * 0.8) / r + ragged;
-        if (d < 1) {
-          const p = y * BARK_W + x;
-          white[p] *= 0.12 + 0.88 * clamp01((d - 0.75) / 0.25);
-          relief[p] = Math.min(relief[p], 0.3 + 0.5 * d);
-        }
-      }
-    }
-  }
-  yield;
-  for (let y = 0; y < BARK_H; y++) {
-    for (let x = 0; x < BARK_W; x++) {
-      const p = y * BARK_W + x;
-      const o = (y * W + x + BARK_W) * 4;
-      data[o] = Math.round(clamp01(white[p]) * 255);
-      data[o + 1] = Math.round(clamp01(white[p] * 0.985) * 255);
-      data[o + 2] = Math.round(clamp01(white[p] * 0.95) * 255);
-      data[o + 3] = Math.round(relief[p] * 255);
-    }
-  }
-  const t = new THREE.DataTexture(data, W, BARK_H, THREE.RGBAFormat, THREE.UnsignedByteType);
-  t.wrapS = THREE.ClampToEdgeWrapping;
-  t.wrapT = THREE.RepeatWrapping;
-  t.magFilter = THREE.LinearFilter;
-  t.minFilter = THREE.LinearMipmapLinearFilter;
-  t.generateMipmaps = true;
-  t.anisotropy = 4;
-  t.colorSpace = THREE.SRGBColorSpace;
-  t.needsUpdate = true;
-  return t;
-}
-
-/** The bark atlas: painted already (paintSoon), or now at once. */
-export function barkAtlas(): THREE.DataTexture {
-  bark ??= drainNow(barkSteps());
-  return bark;
+  if (!(await map.ready) || !(await normal.ready)) throw new Error('no bark pictures');
+  return { map: map.texture, normal: normal.texture };
 }
 
 /** Wait for a moment the page is idle (or a frame, where the browser can't say). */
@@ -815,6 +702,8 @@ const trees = {
   prepare: null as ((textures: THREE.Texture[]) => Promise<unknown>) | null,
   /** When the next slice of painting may run and for how long (ms); null: in idle moments */
   pace: null as (() => Promise<number>) | null,
+  /** For the bark's pictures */
+  renderer: null as THREE.WebGLRenderer | null,
   cards: new Set<THREE.MeshStandardMaterial>(),
   plain: new Set<THREE.Material>(),
   swaps: new Set<(full: boolean) => void>(),
@@ -842,16 +731,15 @@ function paintSoon(): void {
   if (trees.painting || trees.ready || !trees.may || !trees.want) return;
   trees.painting = (async () => {
     try {
+      const barkIn = bark ? null : loadBark(trees.renderer!);
+      barkIn?.catch(() => undefined); // told below, once the painting is done
       atlas ??= await sliced(leafSteps());
-      bark ??= await sliced(barkSteps());
       twigs ??= await sliced(twigSteps());
       sprigs ??= await sliced(hedgeSteps());
-      for (const m of trees.cards) {
-        m.map = mapFor(m);
-        m.needsUpdate = true;
-      }
+      if (barkIn) bark = await barkIn;
+      for (const m of trees.cards) dress(m);
       trees.ready = true;
-      await trees.prepare?.([atlas, bark, twigs, sprigs]).catch(() => undefined);
+      await trees.prepare?.([atlas, bark!.map, bark!.normal, twigs, sprigs]).catch(() => undefined);
     } catch (e) {
       if (!paintWarned) console.warn('Leaf cards: painting failed, the plain trees stay', e);
       paintWarned = true;
@@ -876,8 +764,9 @@ export function switchTrees(full: boolean): void {
  * them and compiles the cards' shaders (in the background where the browser can) before the cards show; `pace` says
  * when each slice of painting runs and for how long. Resolves once the painting asked for now is over (at once if none).
  */
-export function treesMayPaint(prepare: (textures: THREE.Texture[]) => Promise<unknown>, pace?: () => Promise<number>): Promise<void> {
+export function treesMayPaint(renderer: THREE.WebGLRenderer, prepare: (textures: THREE.Texture[]) => Promise<unknown>, pace?: () => Promise<number>): Promise<void> {
   trees.may = true;
+  trees.renderer = renderer;
   trees.prepare = prepare;
   trees.pace = pace ?? null;
   paintSoon();
@@ -922,10 +811,7 @@ export function enlist(cards: THREE.MeshStandardMaterial[], plain: THREE.Materia
     trees.cards.add(m);
     swappedMaterials.add(m); // hidden, shots pass it (world/rayShown.ts)
     m.visible = trees.full;
-    if (trees.ready && !m.map) {
-      m.map = mapFor(m);
-      m.needsUpdate = true;
-    }
+    if (trees.ready && !m.map) dress(m);
   }
   for (const m of plain) {
     trees.plain.add(m);
@@ -1176,30 +1062,39 @@ export function twigCardMaterial(lean: number, flutter: number): THREE.MeshStand
 }
 
 /**
- * The bark of the trunks and branches on Medium and up: the bark atlas, its relief from the atlas's alpha, the
- * colour per corner (each kind of tree its own bark). Up the trunk the bark repeats every two trunk-widths
+ * The bark of the trunks and branches on Medium and up: scans of real bark, their colour and their relief (loadBark), the
+ * colour per corner over them (each kind of tree its own). Up the trunk the bark repeats every two trunk-widths
  * whatever the tree's height (the instance's own stretch, in the vertex shader), so a tall trunk's bark isn't drawn out;
  * each trunk starts it at a place of its own, and a second, slower read varies its tone so the repeat doesn't show.
- * Its map (barkAtlas) too is put on once painted (paintSoon). `lean`: the branches of the near crowns lean with the wind
- * as their leaves and twigs do (world/wind.ts sway), so the sprays stay on their wood; 0 for the trunks.
+ * Its pictures too are put on once the atlases are painted (paintSoon). `lean`: the branches of the near crowns lean with
+ * the wind as their leaves and twigs do (world/wind.ts sway), so the sprays stay on their wood; 0 for the trunks.
  */
 export function barkMaterial(lean = 0): THREE.MeshStandardMaterial {
   const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 });
   material.userData.bark = true;
-  if (lean) sway(material, lean, 0);
+  if (lean) {
+    material.transparent = true; // for the branches thinner than a pixel; it leaves its depth, as solid wood does
+    sway(material, lean, 0);
+  }
   const before = material.onBeforeCompile;
   material.onBeforeCompile = (shader, renderer) => {
     before.call(material, shader, renderer);
     if (lean) {
-      // A branch thinner than a pixel is drawn a pixel wide (else it breaks up into dots), the thinnest left out: the
-      // twigs' cards stand for those.
-      shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nattribute float woodR;').replace('#include <project_vertex>', `#ifdef USE_INSTANCING
+      // A branch thinner than a pixel is drawn a pixel wide and laid over what is behind it only as far as it would
+      // cover that pixel, as games draw telephone wires far off: a thin line that fades, not a row of dots. The thinnest
+      // are left out: the twigs' cards stand for those.
+      shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nattribute float woodR;\nvarying float vWoodCover;').replace('#include <project_vertex>', `vWoodCover = 1.0;
+        #ifdef USE_INSTANCING
         if (woodR > 0.0) {
           float wWant = 0.0008 * distance(cameraPosition, (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz) / length(instanceMatrix[0].xyz);
-          transformed += normalize(objectNormal) * (wWant > 3.2 * woodR ? -woodR : max(0.0, wWant - woodR));
+          vWoodCover = min(1.0, woodR / wWant);
+          transformed += normalize(objectNormal) * (wWant > 12.0 * woodR ? -woodR : max(0.0, wWant - woodR));
         }
         #endif
         #include <project_vertex>`);
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', '#include <common>\nvarying float vWoodCover;')
+        .replace('#include <alphatest_fragment>', '#include <alphatest_fragment>\ndiffuseColor.a *= vWoodCover;');
     }
     shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vBarkAt;').replace(
       '#include <uv_vertex>',
@@ -1210,40 +1105,28 @@ export function barkMaterial(lean = 0): THREE.MeshStandardMaterial {
       vBarkAt = vec3(fract(sin(dot(instanceMatrix[3].xz, vec2(12.9898, 78.233))) * 43758.5453), uv.y * length(instanceMatrix[1].xyz), 0.0);
       vMapUv.y *= length(instanceMatrix[1].xyz) / max(0.05, length(instanceMatrix[0].xyz));
       vMapUv.y += vBarkAt.x * 7.0; // each trunk's bark starts at a place of its own
+      #ifdef USE_NORMALMAP
+      vNormalMapUv = vMapUv;
+      #endif
       #endif`,
     );
-    // Relief from the alpha: the cracks darker where the light falls across them. The bark once more, a third the
-    // rate up the trunk, for its tone: the repeat up a tall trunk no longer lines up. Green algae and moss low down
+    // The bark once more, a third the rate up the trunk, for its tone: the repeat up a tall trunk no longer lines up.
+    // How high a point stands is told by how light it is: the cracks are dark. Green algae and moss low down
     // and on the trunk's north side, in its cracks (where it stays damp), less on a birch.
     shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vBarkAt;').replace(
       '#include <map_fragment>',
       `#include <map_fragment>
       #ifdef USE_MAP
-      float barkHigh = texture2D(map, vMapUv).a;
-      vec2 barkSlope = vec2(dFdx(barkHigh), dFdy(barkHigh));
-      vec4 barkSlow = texture2D(map, vec2(vMapUv.x, vMapUv.y * 0.31 + 0.43));
-      diffuseColor.rgb *= (0.75 + 0.25 * barkHigh) * (0.8 + 0.5 * dot(barkSlow.rgb, vec3(0.3, 0.55, 0.15)));
+      float barkHigh = smoothstep(0.03, 0.32, dot(sampledDiffuseColor.rgb, vec3(0.3, 0.55, 0.15)));
+      float barkSlow = dot(texture2D(map, vec2(vMapUv.x, vMapUv.y * 0.31 + 0.43), 3.0).rgb, vec3(0.3, 0.55, 0.15));
+      diffuseColor.rgb *= 0.72 + 0.8 * barkSlow;
       {
         vec3 barkN = normalize((vec4(normalize(vNormal), 0.0) * viewMatrix).xyz);
         float barkNorth = smoothstep(0.0, 0.8, dot(barkN.xz, vec2(-0.666, 0.746)));
         float barkLow = ${lean ? '0.0' : 'smoothstep(1.8, 0.2, vBarkAt.y)'};
-        float barkGreen = max(barkNorth * 0.55, barkLow * 0.75) * (1.0 - barkHigh * 0.7) * smoothstep(0.2, 0.6, barkSlow.a + vBarkAt.x * 0.3);
+        float barkGreen = max(barkNorth * 0.55, barkLow * 0.75) * (1.0 - barkHigh * 0.7) * smoothstep(0.15, 0.5, barkSlow + vBarkAt.x * 0.3);
         barkGreen *= vMapUv.x > 0.5 ? 0.3 : 1.0;
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.05, 0.075, 0.025) * (0.7 + 0.6 * barkHigh), barkGreen * 0.7);
-      }
-      #endif`,
-    ).replace(
-      '#include <normal_fragment_maps>',
-      `#include <normal_fragment_maps>
-      #ifdef USE_MAP
-      {
-        vec3 barkX = normalize(dFdx(-vViewPosition));
-        vec3 barkY = normalize(dFdy(-vViewPosition));
-        vec3 barkR1 = cross(barkY, normal);
-        vec3 barkR2 = cross(normal, barkX);
-        float barkDet = dot(barkX, barkR1);
-        vec3 barkGrad = sign(barkDet) * (barkSlope.x * barkR1 + barkSlope.y * barkR2) * 1.7;
-        normal = normalize(abs(barkDet) * normal - barkGrad);
       }
       #endif`,
     );

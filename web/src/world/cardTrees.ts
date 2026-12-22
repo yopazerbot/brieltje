@@ -43,8 +43,8 @@ export function sprayRect(kind: number): [number, number, number] {
   return [(kind % 2) / 2 + inset, Math.floor(kind / 2) / 2 + inset, 0.5 - inset * 2];
 }
 
-/** The bark atlas's halves in u (world/leafCards.ts): furrowed bark and birch, inset from where they meet. */
-export const BARK_U: Record<'bark' | 'birch', [number, number]> = { bark: [0.002, 0.498], birch: [0.502, 0.998] };
+/** The bark picture's halves in u (tools/bark.py): furrowed bark and birch, each once round without the gutters at its sides (32 of 2048). */
+export const BARK_U: Record<'bark' | 'birch', [number, number]> = { bark: [1 / 64, 31 / 64], birch: [33 / 64, 63 / 64] };
 
 export const Kind = { Broad: 0, Birch: 1, Poplar: 2, Spruce: 3, Fruit: 4 } as const;
 export type Kind = (typeof Kind)[keyof typeof Kind];
@@ -623,31 +623,48 @@ export const VARIANTS = [3, 1, 1, 1, 1];
 /**
  * A trunk of a kind, 1 high, from the ground to where it meets the crown: 0.1 across at its flared foot, 0.065
  * at its top, a little bent (a spruce's and a poplar's straight). Its bark repeats up it (world/leafCards.ts).
+ * `near`: the one in the tiles round the eye, rounder, not quite round, its foot spreading into the ground in roots.
  */
-export function cardTrunk(shape: number): THREE.BufferGeometry {
+export function cardTrunk(shape: number, near = false): THREE.BufferGeometry {
   const out = new Parts();
   const birch = shape === 3;
   const straight = shape === 1 || shape === 2;
-  const sides = 8;
-  const rows = 6;
+  const sides = near ? 20 : 8;
+  // Up it, closer together at the foot; the near one starts a little under the ground (on a slope one side shows).
+  const rows = near ? [-0.03, 0, 0.012, 0.028, 0.05, 0.08, 0.13, 0.22, 0.4, 0.6, 0.8, 1] : [0, 1 / 6, 1 / 3, 1 / 2, 2 / 3, 5 / 6, 1];
   const colour = new THREE.Color(BARK[shape]);
   const u = birch ? BARK_U.birch : BARK_U.bark;
   const c = new THREE.Color();
-  const rings: number[][] = [];
-  for (let j = 0; j <= rows; j++) {
-    const y = j / rows;
-    const r = (0.1 - 0.035 * y) * (1 + 0.35 * Math.pow(1 - y, 8));
+  const roots = birch ? 0.18 : straight ? 0.35 : 0.75; // how far they reach, as a share of the trunk
+  const at = (y: number, a: number): V => {
+    let r = (0.1 - 0.035 * y) * (1 + 0.35 * Math.pow(1 - Math.max(0, y), 8));
+    if (near) {
+      const root = Math.pow(0.5 + 0.5 * Math.cos(5 * a + 0.9 * Math.sin(a + shape) + shape), 1.6);
+      const low = Math.exp(-Math.max(0, y) / 0.035);
+      const mid = Math.exp(-Math.max(0, y) / 0.16);
+      r *= 1 + roots * root * (0.75 * low + 0.2 * mid) + 0.035 * (1 - y) * (Math.cos(2 * a + 1 + 2 * y) + 0.7 * Math.cos(3 * a + 2 - 3 * y));
+    }
     const bend = straight ? 0 : 0.045 * Math.sin(y * Math.PI) * y; // back under the crown's stem at its top
+    return v3(Math.cos(a) * r + bend, y, Math.sin(a) * r);
+  };
+  const rings = rows.map((y) => {
     // A birch's foot is dark and cracked; any trunk is a little darker at the bottom (splashed, mossy).
     const foot = birch ? 0.35 + 0.65 * THREE.MathUtils.smoothstep(y, 0.02, 0.12) : 0.8 + 0.2 * THREE.MathUtils.smoothstep(y, 0, 0.15);
     c.copy(colour).multiplyScalar(foot);
-    rings.push(Array.from({ length: sides + 1 }, (_, i) => {
+    return Array.from({ length: sides + 1 }, (_, i) => {
       const a = (i / sides) * Math.PI * 2;
-      const n = v3(Math.cos(a), 0.04, Math.sin(a)).normalize();
-      return out.vertex(v3(Math.cos(a) * r + bend, y, Math.sin(a) * r), n, u[0] + (u[1] - u[0]) * (i / sides), y, c);
-    }));
-  }
-  for (let j = 0; j < rows; j++) {
+      let n = v3(Math.cos(a), 0.04, Math.sin(a)).normalize();
+      if (near) {
+        const e = 0.004;
+        n = at(Math.min(1, y + e), a).sub(at(y - e, a)).cross(at(y, a + 0.05).sub(at(y, a - 0.05))).normalize();
+        // The trunk is stretched up several times over: the slope the foot has in the world, not in this squat copy of it.
+        n.y *= 0.5;
+        n.normalize();
+      }
+      return out.vertex(at(y, a), n, u[0] + (u[1] - u[0]) * (i / sides), y, c);
+    });
+  });
+  for (let j = 0; j < rings.length - 1; j++) {
     for (let i = 0; i < sides; i++) out.idx.push(rings[j][i], rings[j + 1][i], rings[j + 1][i + 1], rings[j][i], rings[j + 1][i + 1], rings[j][i + 1]);
   }
   return out.geometry();

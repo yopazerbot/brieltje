@@ -23,6 +23,7 @@ From [Poly Haven](https://polyhaven.com), released as CC0 (public domain). Thank
 | Concrete stairs and beams | `concrete_wall_008` |
 | Oak veneer stair treads | `oak_veneer_01` |
 | Hedges | `forest_leaves_02` |
+| The bark of the trees on Medium and up (`web/public/textures/bark/`, made by `tools/bark.py`): furrowed bark, and the fine lines under a birch's painted white | `bark_willow_02`, `sakura_bark` (both by Charlotte Baglioni) |
 | Brick of the houses round Smetlede's church square and of the school's long block (made lighter and greyer, then coloured per house) | `red_brick` |
 | Roof tiles of the houses round Smetlede's church square (made nearly grey, then coloured per roof) | `roof_tiles` |
 | Sky and daylight (`web/public/env/sky_2k.hdr`, `sky_1k.hdr` on phones and Low; the sun at 48 degrees: April, mid-August to mid-September) | `kloofendal_48d_partly_cloudy_puresky` (2k and 1k) |

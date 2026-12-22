@@ -645,6 +645,7 @@ file's opening comment; run it again after adding, moving or removing a module.
 - `tools/bake/export_scene.js`: The game's world for baking the light of the building models (tools/bake/bake_buildings.py).
 - `tools/bake/lightmap_uv.py`: Give a building model a second UV map (TEXCOORD_1) for baked light, in place.
 - `tools/bank_plants.py`: Build the plants that grow along the ponds, ditches and creeks, in Blender.
+- `tools/bark.py`: The trees' bark on Medium and up (web/src/world/leafCards.ts barkMaterial): one picture of its colour and one of its relief.
 - `tools/basisu.mjs`: Runs the Basis Universal command-line encoder (basisu, built for WASI: tools/.bin/basisu/basisu_st.wasm) in Node's own WebAssembly runtime, so no native...
 - `tools/bike.py`: Build the city bike you can ride (web/src/world/bike.ts) in Blender, from a city bike's usual sizes.
 - `tools/blender_kit.py`: Shared parts of the Blender tools that build baked props (tools/market_stall.py, tools/zombie_items.py).

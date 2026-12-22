@@ -424,7 +424,7 @@ async function getEverythingReady(at: Portal | null, zombiesStart: boolean): Pro
     !zombiesStart && seasonNow().sinterklaas ? sinterklaas.prepare() : null,
     !zombiesStart && seasonNow().santa ? santa.prepare() : null,
     // The leaf cards' pictures, when the preset asks for them (world/leafCards.ts).
-    treesMayPaint((textures) => {
+    treesMayPaint(renderer, (textures) => {
       for (const t of textures) renderer.initTexture(t);
       return precompile(scene);
     }, pace),
