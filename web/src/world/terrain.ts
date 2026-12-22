@@ -17,6 +17,42 @@ export interface GroundCuts {
   tris: number[];
 }
 
+/** Round a grid point, the corners of the six triangles that meet there (the squares are split from low to high x and z). */
+const ROUND = [[1, 0], [1, 1], [0, 1], [-1, 0], [-1, -1], [0, -1]] as const;
+
+/** The ground's normal at grid point (i, j), not made one long: the six triangles round it, as three.js adds them up. */
+function gridNormal(i: number, j: number): [number, number, number] {
+  const { nx, nz, step } = terrain;
+  const at = (a: number, b: number) => terrain.at(Math.min(nx - 1, Math.max(0, a)), Math.min(nz - 1, Math.max(0, b)));
+  const h = at(i, j);
+  let x = 0, y = 0, z = 0;
+  for (let k = 0; k < 6; k++) {
+    const [ax, az] = ROUND[k], [bx, bz] = ROUND[(k + 1) % 6];
+    const ah = at(i + ax, j + az) - h, bh = at(i + bx, j + bz) - h;
+    // b cross a: up for corners going round from x to z.
+    x += bh * az * step - bz * step * ah;
+    y += bz * step * ax * step - bx * step * az * step;
+    z += bx * step * ah - bh * ax * step;
+  }
+  return [x, y, z];
+}
+
+/**
+ * The ground's smooth normal at (x, z): the grid points' over the triangle it lies in, as the shader blends them over a
+ * whole square. For corners that lie inside a square (a dip's rim, the remains of a cut square).
+ */
+export function groundNormal(x: number, z: number): [number, number, number] {
+  const { x0, z0, step, nx, nz } = terrain;
+  const u = Math.min(nx - 1.001, Math.max(0, (x - x0) / step)), v = Math.min(nz - 1.001, Math.max(0, (z - z0) / step));
+  const i = Math.floor(u), j = Math.floor(v), fu = u - i, fv = v - j;
+  const a = gridNormal(i, j), c = gridNormal(i + 1, j + 1);
+  const m = fu >= fv ? gridNormal(i + 1, j) : gridNormal(i, j + 1);
+  const ka = 1 - Math.max(fu, fv), kc = Math.min(fu, fv), km = Math.abs(fu - fv);
+  const n = [0, 1, 2].map((q) => a[q] * ka + m[q] * km + c[q] * kc);
+  const l = Math.hypot(n[0], n[1], n[2]);
+  return [n[0] / l, n[1] / l, n[2] / l];
+}
+
 /** Squares of the grid along each side of a piece of the ground (400 m). */
 export const PIECE = 100;
 
@@ -157,6 +193,18 @@ export function groundPiece(ground: number, cuts: GroundCuts, pi: number, pj: nu
   g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   g.setIndex(index);
   g.computeVertexNormals();
+  // Each triangle left of a cut square has corners of its own, so it was lit as one flat facet: under a low sun hard-edged
+  // dark triangles lay in the grass round every ditch (seen 22 Dec 2026). They, the corners of the cut squares and the
+  // piece's edge (each short of the triangles missing there) take the whole relief's normal.
+  const n = g.attributes.normal as THREE.BufferAttribute;
+  const smooth = (v: number) => n.setXYZ(v, ...groundNormal(pos[v * 3], pos[v * 3 + 2]));
+  for (let v = w * (j1 - j0 + 1); v < n.count; v++) smooth(v);
+  for (const k of cuts.cells) {
+    const i = (k % (nx - 1)) - i0, j = Math.floor(k / (nx - 1)) - j0;
+    for (const [a, b] of [[i, j], [i + 1, j], [i, j + 1], [i + 1, j + 1]]) if (a >= 0 && b >= 0 && a < w && b <= j1 - j0) smooth(b * w + a);
+  }
+  for (let a = 0; a < w; a++) smooth(a), smooth((j1 - j0) * w + a);
+  for (let b = 0; b <= j1 - j0; b++) smooth(b * w), smooth(b * w + w - 1);
   return solidNormals(g); // a cut's remains can hold a sliver with no area
 }
 

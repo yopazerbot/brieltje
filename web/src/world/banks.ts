@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { bankOf } from './bankShape';
 import type { DipSpec } from './houseData';
-import { terrain } from './terrain';
+import { groundNormal, terrain } from './terrain';
 import { addWater, waterClock, waterMaterial } from './water';
 
 /**
@@ -69,15 +69,6 @@ function bankMaterial(lawn: THREE.MeshStandardMaterial): THREE.MeshStandardMater
   return m;
 }
 
-/** The relief's normal at (x, z): the lawn's beside the rim. */
-function reliefNormal(x: number, z: number): [number, number, number] {
-  const e = 0.02;
-  const dx = (terrain.height(x + e, z) - terrain.height(x - e, z)) / (2 * e);
-  const dz = (terrain.height(x, z + e) - terrain.height(x, z - e)) / (2 * e);
-  const l = Math.hypot(dx, 1, dz);
-  return [-dx / l, 1 / l, -dz / l];
-}
-
 /** A pond's or ditch's banks (null for a dip without water: the garden's wadi). */
 export function bankMesh(d: DipSpec, ground: number, lawn: THREE.Material): THREE.Mesh | null {
   const b = bankOf(d, ground, terrain.height);
@@ -102,7 +93,7 @@ export function bankMesh(d: DipSpec, ground: number, lawn: THREE.Material): THRE
   for (let j = 0; j < b.stations; j++) {
     for (const k of [0, b.across - 1]) {
       const v = j * b.across + k;
-      normal.setXYZ(v, ...reliefNormal(b.x[v], b.z[v]));
+      normal.setXYZ(v, ...groundNormal(b.x[v], b.z[v]));
     }
   }
   const mesh = new THREE.Mesh(g, bankMaterial(lawn as THREE.MeshStandardMaterial));
