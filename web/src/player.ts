@@ -57,6 +57,8 @@ const MANTLE = { low: 0.6, most: 1.6, reach: 0.45, up: 0.6, time: 0.3, per: 0.2 
  * keep going the way you went.
  */
 const VAULT = { most: 1.3, thick: 0.5, drop: 1.0, rise: 0.3, time: 0.75 };
+/** The longest step main.ts hands on (s): a frame that took longer is cut off to it. */
+const DT_MOST = 0.05;
 /** Down under a parachute: a few steps on (s, and m/s as they begin, a walk's pace, dying away to nothing). */
 const RUN_OUT = { time: 1.1, speed: 2 };
 /** Tops you don't climb onto or over: hedges give way under you. */
@@ -167,6 +169,10 @@ export class Player {
   private stumbleT = 0;
   private stumbleSide = 1;
   private lastStep = 0;
+  /** How fast you go through the air, down and across (m/s): the wind in a drop (world/dropSound.ts) */
+  get airSpeed(): number {
+    return Math.hypot(this.vx, this.vy, this.vz);
+  }
   private vx = 0;
   private vz = 0;
   private vy = 0;
@@ -263,8 +269,10 @@ export class Player {
     this.liftLeft = LIFT_MAX;
     // A drop keeps to the clock, not to the frames: the server ends it after DROP.maxMs whatever the page
     // does, so slow frames (the village loading behind it, a slow phone) must not stretch it. Steps of at most 0.5 s.
+    // Only those: `dt` is the time between two pictures, cut off at DT_MOST. This clock is read somewhere in a frame's
+    // work, a few ms earlier or later each time, and taken every frame it made the whole fall tremble.
     const wall = performance.now();
-    if (this.chute !== null && dt > 0) dt = Math.min(0.5, Math.max(dt, (wall - this.lastStep) / 1000));
+    if (this.chute !== null && dt >= DT_MOST) dt = Math.min(0.5, Math.max(dt, (wall - this.lastStep) / 1000));
     if (dt > 0) this.lastStep = wall;
     this.clock += dt;
 
