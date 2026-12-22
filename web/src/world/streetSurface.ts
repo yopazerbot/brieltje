@@ -54,8 +54,10 @@ const ASPHALT = /* glsl */ `
   ssC *= mix(0.84, 1.16, ssWide.r) * mix(0.93, 1.07, ssMid.g) * mix(0.94, 1.06, ssFine.g) * mix(0.93, 1.07, ssTiny.r);
   ssC *= mix(1.0, ssBig / 0.45, 0.4);
   ssC *= mix(vec3(1.04, 1.0, 0.94), vec3(0.97, 1.0, 1.03), ssMid.r);
-  ssC = mix(ssC, vec3(0.27, 0.24, 0.19), 0.34 * ssSilt);
-  ssC *= (1.0 - 0.26 * ssStain) * (1.0 - 0.28 * ssDrip);
+  // Silt a shade lighter than the asphalt it lies on, whatever that one's own shade: one fixed colour stood out on dark
+  // asphalt as camouflage.
+  ssC *= mix(vec3(1.0), vec3(1.24, 1.17, 1.05), 0.6 * ssSilt);
+  ssC *= (1.0 - 0.16 * ssStain) * (1.0 - 0.28 * ssDrip);
   ssR = mix(1.04, 0.9, ssWide.r) - 0.12 * ssStain;`;
 
 const LOOK: Record<Kind, string> = {
@@ -75,6 +77,8 @@ const LOOK: Record<Kind, string> = {
   ssC *= mix(vec3(1.05, 1.0, 0.92), vec3(0.97, 1.0, 1.02), ssMid.r);
   ssC = mix(ssC, vec3(0.3, 0.26, 0.2), 0.26 * ssSilt);
   ssC *= (1.0 - 0.22 * ssStain) * (1.0 - 0.22 * ssDrip);
+  // Yellow under a blue sky reads as green: less of it, and a shade lighter, as old concrete bleaches.
+  ssC = mix(vec3(dot(ssC, vec3(0.2126, 0.7152, 0.0722))), ssC, 0.6) * vec3(1.14, 1.11, 1.06);
   ssR = mix(1.04, 0.9, ssWide.r) - 0.1 * ssStain;`,
   pavers: /* glsl */ `
   // The courses as tools/textures.py street_pavers lays them: 8 pavers along u, 12 courses along v, each other one shifted.
