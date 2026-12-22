@@ -49,6 +49,8 @@ CLOTH = {
 }
 # (its picture, x, y (up), size)
 SHOE_AT = {"shoes01": (7, 0, 0, 0.5), "shoes02": (7, 0.5, 0, 0.5), "shoes03": (7, 0, 0.5, 0.5), "shoes04": (7, 0.5, 0.5, 0.5), "shoes05": (8, 0, 0, 0.5), "shoes06": (8, 0.5, 0, 0.5)}
+# A football kit's shirt and shorts, in what the shoes leave free (picture, x, y (up), size, the asset): a white T-shirt and trousers
+KIT_AT = (8, 0, 0.5, 0.5, "male_casualsuit06")
 KNIT = 9  # a repeating picture of knitting
 SKINS = {
     "young_m": "young_caucasian_male", "young_f": "young_caucasian_female", "mid_m": "middleage_caucasian_male", "mid_f": "middleage_caucasian_female",

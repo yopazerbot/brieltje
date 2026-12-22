@@ -21,10 +21,15 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from crowd_layout import CLOTH, DEAD, DIRT, FACE_AT, FIXED, HAIR_AT, KNIT, LAYERS, NORMALS, PATCH, SHOE_AT, SKIN_LAYER, SKIN_RECTS, SKINS, TOP  # noqa: E402
+from crowd_layout import CLOTH, DEAD, DIRT, FACE_AT, FIXED, HAIR_AT, KIT_AT, KNIT, LAYERS, NORMALS, PATCH, SHOE_AT, SKIN_LAYER, SKIN_RECTS, SKINS, TOP  # noqa: E402
 from ktx2 import RUNNER, fetch_encoder  # noqa: E402
 
 EYES_AT = ((0.837, 0.5225), (0.837, 0.453))  # the eyes in MakeHuman's skin picture (u, v)
+# Makers' marks on MakeHuman's shoes: where (left, top, right, bottom of the picture) and how dark to how light they are.
+MARKS = {
+    "shoes05": ((0.205, 0.545, 0.392, 0.72, 0, 0.42), (0.585, 0.545, 0.79, 0.70, 0, 0.42), (0.265, 0.155, 0.325, 0.215, 0, 1)),
+    "shoes06": ((0.462, 0.798, 0.52, 0.824, 0.0, 1), (0.45, 0.385, 0.565, 0.455, 0, 1)),
+}
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "web/public/models/crowd"
 
@@ -126,6 +131,22 @@ def cloud(size, cells, octaves, seed=7):
     return np.clip((out - lo) / (hi - lo), 0, 1)
 
 
+def unbranded(c, name):
+    """A shoe's picture without its maker's marks (no brands in the game): the marks filled in from what lies round them."""
+    n = c.shape[0]
+    yy, xx = (np.mgrid[0:n, 0:n] + 0.5) / n
+    L, mark = c.mean(-1), np.zeros((n, n), bool)
+    for x0, y0, x1, y1, lo, hi in MARKS.get(name, ()):
+        mark |= (xx > x0) & (xx < x1) & (yy > y0) & (yy < y1) & (L >= lo) & (L <= hi)
+    if not mark.any():
+        return c
+    mark = np.asarray(Image.fromarray((mark * 255).astype(np.uint8)).filter(ImageFilter.MaxFilter(7))) > 0
+    a = spread(c, ~mark, n // 8)
+    soft = np.dstack([np.asarray(Image.fromarray((a[..., i] * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(n / 170)), np.float32) / 255 for i in range(3)])
+    grain = np.random.default_rng(5).normal(0, 0.02, (n, n, 1))
+    return np.where(mark[..., None], np.clip(soft + grain, 0, 1), c)
+
+
 def put(a, part, x, y, w, h):
     """`part` into the square picture `a` at (x, y up) with its size, as fractions."""
     n = a.shape[0]
@@ -194,7 +215,7 @@ def main():
 
     for name, (layer, x, y, s) in SHOE_AT.items():
         d = pack / "clothes" / name
-        c = lin(load(only(d, "diffuse"), N))
+        c = lin(unbranded(load(only(d, "diffuse"), N), name))
         mask = used(d / f"{name}.obj", N)
         L = lum(c)
         out = spread(np.repeat((np.clip(L / L[mask].mean(), 0, 4) ** 0.8 * 0.5)[..., None], 3, 2), mask)
@@ -202,6 +223,22 @@ def main():
         n = spread(load(nm, N) * 2 - 1 if nm else to_normal(np.clip(L / L[mask].mean(), 0, 3), 0.8), mask)
         put(col[layer, ..., :3], out, x, y, s, s)
         put(nor[layer], n / np.maximum(1e-4, np.linalg.norm(n, axis=-1, keepdims=True)), x, y, s, s)
+
+    # The kit: a plain cloth's folds and shadows only (no emblem, no denim), in a fine mesh weave; the shorts' folds are drawn.
+    layer, x, y, s, asset = KIT_AT
+    d = pack / "clothes" / asset
+    mask, legs = used(d / f"{asset}.obj", N), yy > 0.43
+    light = 0.35 + 0.65 * load(only(d, "_ao"), N, "L")
+    folds = cloud(N, 6, 3, 11)
+    light = np.where(legs, light * (0.9 + 0.16 * folds), light)
+    for part in (legs, ~legs):
+        light = np.where(part, light / light[part & mask].mean(), light)
+    weave = 0.5 + 0.5 * np.sin(xx * 2 * np.pi * 170) * np.sin(yy * 2 * np.pi * 170)
+    out = np.repeat((np.clip(light, 0, 2) ** 0.8 * 0.5 * (0.97 + 0.05 * weave))[..., None], 3, 2)
+    n = np.where(legs[..., None], to_normal(folds, N / 60), load(only(d, "normal"), N) * 2 - 1)
+    n = spread(n, mask)
+    put(col[layer, ..., :3], spread(out, mask), x, y, s, s)
+    put(nor[layer], n / np.maximum(1e-4, np.linalg.norm(n, axis=-1, keepdims=True)), x, y, s, s)
 
     col[KNIT, ..., :3] = ((0.55 + 0.62 * stitch) * 0.5)[..., None]
     nor[KNIT] = to_normal(stitch, 14)
