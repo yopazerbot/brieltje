@@ -24,8 +24,8 @@ import FC from '../../shared/football.json';
  * ground at their foot (darker at the foot, so they grow out of it), and sink away as snow comes to lie.
  *
  * Only on Medium and up, never on phones. Two draw calls of real geometry: nothing cut out, nothing blended, so no
- * pixel is shaded twice for nothing. A dense near layer of small patches (40 blades) within about ten metres, a
- * sparser far one (16 blades) out to 20 to 32 metres that thins and widens with distance and fades out softly. The
+ * pixel is shaded twice for nothing. A dense near layer of small patches (48 blades) within about ten metres, a
+ * sparser far one (36 blades) out to 20 to 32 metres that thins and widens with distance and fades out softly. The
  * patches are the same few thousand copies everywhere: each has a place in a square of tile metres and is drawn at
  * the copy of that square nearest the eye (worked out in the vertex shader), so the grass stands still as you walk
  * and nothing is gathered on the CPU. In the dev build `?oldgrass` shows the tufts as they were before.
@@ -51,8 +51,11 @@ const TILE = 72;
 /** Metres: the square the near patches' places repeat over (more than twice their reach). */
 const NEAR_TILE = 22;
 /** Patches in their square at most (Ultra): the far ones, then the near ones; thinned with distance. */
-const FAR_COUNT = 26000;
-const NEAR_COUNT = 12000;
+const FAR_COUNT = 20000;
+const NEAR_COUNT = 11000;
+/** Blades in a far patch and in a near one. */
+const FAR_BLADES = 36;
+const NEAR_BLADES = 48;
 /**
  * Ultra only: a ring of patches beyond the far ones, from where they fade out to RING_REACH metres, over a square of
  * RING_TILE (more than twice its reach), RING_COUNT patches in it at most. Big games draw grass far further on their
@@ -257,8 +260,8 @@ export class GrassTufts {
       };
       if (OLD) this.mesh = scattered(oldTuft(), COUNT, 'tuft', 99);
       else {
-        this.mesh = scattered(patch(16, 0.7, 7), FAR_COUNT, 'tuft', 99);
-        this.near = scattered(patch(32, 0.5, 31, true), NEAR_COUNT, 'tuft', 577, this.nearTile, this.nearReach);
+        this.mesh = scattered(patch(FAR_BLADES, 0.7, 7), FAR_COUNT, 'tuft', 99);
+        this.near = scattered(patch(NEAR_BLADES, 0.5, 31, true), NEAR_COUNT, 'tuft', 577, this.nearTile, this.nearReach);
         // Made the first time Ultra is chosen (setQuality): a phone, which never gets Ultra, never holds it.
         this.makeRing = () => {
           const ring = scattered(patch(16, 0.7, 7), RING_COUNT, 'tuft', 2027, this.ringTile, this.ringReach, this.ringInner);
@@ -341,8 +344,8 @@ export class GrassTufts {
     // screen (14 Nov 2026), thin blades of that colour came out at about half the ground's brightness round them
     // (the ground's lighter patches and tussocks, GRASS in world/groundShade.ts, and the shading of the dense blades
     // by the ambient occlusion), so the blades take 1.8 times it (2.2 until 15 Dec 2026:
-    // the lit tips then stood over the lawn as bright specks).
-    const lawn = new THREE.Color(0.086, 0.104, 0.021).multiplyScalar(blades ? 1.8 : 1);
+    // the lit tips then stood over the lawn as bright specks; 1.8 until 22 Dec 2026, when there were fewer, wider ones).
+    const lawn = new THREE.Color(0.086, 0.104, 0.021).multiplyScalar(blades ? 1.55 : 1);
     const m = new THREE.MeshStandardMaterial({ color: tufts ? lawn : new THREE.Color(1, 1, 1), vertexColors: true, roughness: 1, side: THREE.DoubleSide });
     m.onBeforeCompile = (shader) => {
       Object.assign(shader.uniforms, {
@@ -483,8 +486,9 @@ ${blades ? `          // A rough plot (world/fields.ts: half green, no crop decl
             * (1.0 - smoothstep(-0.25, 0.25, gtInPitch))
             * step(fract(gtStray * 5.7), mix(1.0, mix(0.35, 1.0, smoothstep(0.2, 0.55, gtTuft)), 1.0 - gtRough)) // thinner between the clumps
             * (1.0 - gtRough * step(gtTuss, 0.3 + 0.25 * fract(gtPlace.w * 3.7)));
-          // Wider further off: a blade a pixel wide or less flickers, and fewer of them have to cover as much.
-          float gtWide = min(1.0 + gtFar / 8.0, 4.5) * mix(1.0, 0.62, smoothstep(0.15, 0.6, gtWild)); // long grass is finer than it looks
+          // Wider further off: a blade a pixel wide or less flickers, and fewer of them have to cover as much. Not by much: at
+          // over twice its width a short blade was a grain of rice lying on the lawn (22 Dec 2026; more blades instead).
+          float gtWide = (gtInner > 0.0 ? min(1.0 + gtFar / 8.0, 4.5) : min(0.85 + gtFar / 15.0, 2.6)) * mix(1.0, 0.62, smoothstep(0.15, 0.6, gtWild)); // long grass is finer than it looks
           transformed = vec3(0.0, position.y * gtTall, 0.0);
           transformed.xz = gtTurn(position.xz, gtPlace.z) * gtTall + gtTurn(gtBlade.zw, gtPlace.z) * gtWide;
           transformed *= gtShow;
@@ -507,14 +511,14 @@ ${blades ? `          // A rough plot (world/fields.ts: half green, no crop decl
           // a clump yellower or bluer than the next. Further off, where a blade is a pixel, they draw together to the
           // lawn's own colour: single pale blades read as specks strewn evenly over it.
           {
-            float gtNear = 1.0 - smoothstep(3.0, 16.0, gtFar);
+            float gtNear = 1.0 - smoothstep(2.0, 11.0, gtFar);
             float gtLum = dot(gtLawn * vGtTint, vec3(0.2126, 0.7152, 0.0722));
             float gtDead = step(fract(gtStray * 17.9), mix(0.08, 0.2, grassWinter) + 0.25 * gtWild);
-            vec3 gtOwn = mix(vGtTint * mix(vec3(0.9, 0.97, 1.12), vec3(1.14, 1.04, 0.8), gtNoise(gtRoot / 0.5 - 9.0)), gtLum * vec3(1.62, 1.22, 0.72) / gtLawn, gtDead * 0.8);
+            vec3 gtOwn = mix(vGtTint * mix(vec3(0.9, 0.97, 1.12), vec3(1.14, 1.04, 0.8), gtNoise(gtRoot / 0.5 - 9.0)), gtLum * vec3(1.42, 1.1, 0.68) / gtLawn, gtDead * 0.7);
             gtOwn *= vec3(1.1, 1.04, 0.82); // in the shade the sky alone lights them, and they went slate-grey
-            vGtTint = mix(vGtTint, gtOwn * (0.75 + 0.5 * fract(gtStray * 29.3)), 0.25 + 0.75 * gtNear);
+            vGtTint = mix(vGtTint, gtOwn * (0.8 + 0.36 * fract(gtStray * 29.3)), 0.15 + 0.85 * gtNear);
             // Dark down between the blades, light at the tips; drawn together further off for the same reason.
-            vGtTint *= mix(1.0, mix(0.5, 1.2, position.y), 0.2 + 0.8 * gtNear);
+            vGtTint *= mix(1.0, mix(0.55, 1.12, position.y), 0.2 + 0.8 * gtNear);
           }
           // A rough plot's own colours (world/fields.ts): olive blades and dead straw, more straw round a tussock's edge.
           if (gtRough > 0.5) vGtTint = mix(vec3(1.0, 1.25, 2.1), vec3(2.3, 1.68, 4.5), step(gtMake.y, 0.3 + 0.35 * smoothstep(0.75, 0.4, gtTuss)))
@@ -623,8 +627,8 @@ ${blades ? `          // A rough plot (world/fields.ts: half green, no crop decl
     this.reach.value = pick(20, 27, 32);
     this.nearReach.value = pick(7, 9, 10);
     // The places are scattered evenly: the first so many of them are a thinner lawn.
-    (this.mesh.geometry as THREE.InstancedBufferGeometry).instanceCount = OLD ? pick(26000, 46000, COUNT) : pick(11000, 16000, FAR_COUNT);
-    if (this.near) (this.near.geometry as THREE.InstancedBufferGeometry).instanceCount = pick(5000, 9000, NEAR_COUNT);
+    (this.mesh.geometry as THREE.InstancedBufferGeometry).instanceCount = OLD ? pick(26000, 46000, COUNT) : pick(5000, 13000, FAR_COUNT);
+    if (this.near) (this.near.geometry as THREE.InstancedBufferGeometry).instanceCount = pick(3400, 8500, NEAR_COUNT);
     if (on && quality === 'ultra' && !this.ring && this.makeRing) this.ring = this.makeRing();
     this.ringReach.value = quality === 'ultra' ? RING_REACH : 0;
     this.ringInner.value = this.reach.value;
