@@ -1016,6 +1016,7 @@ def ochre_band():
 
 HOUSES = {"vh_red_oculus": red_oculus, "vh_low_cottage": low_cottage, "vh_red_gable": red_gable, "vh_long_farm": long_farm,
           "vh_red_doors": red_doors, "vh_front_chimney": front_chimney, "vh_topiary_hip": topiary_hip, "vh_ochre_band": ochre_band}
-for _name, _build in HOUSES.items():
-    if not ONLY or _name in ONLY:  # noqa: F405
-        _build()
+if __name__ == "__main__":  # tools/village_houses_b29.py takes the helpers from here without building these
+    for _name, _build in HOUSES.items():
+        if not ONLY or _name in ONLY:  # noqa: F405
+            _build()
