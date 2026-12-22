@@ -144,6 +144,18 @@ export const VILLAGE_HOUSES: readonly (readonly [name: string, reach: number])[]
   ['vh_black_band', 350], // x 732, z 682: a white modern house behind a garden wall, black slats before the upper windows (tools/village_houses_b30.py)
   ['vh_tile_cottage', 350], // x 729, z 717: a long whitewashed cottage under old pantiles, an arched door and garage (tools/village_houses_b30.py)
   ['vh_long_pair', 350], // x 726, z 656: a long flat-roofed pair in brown-grey brick, boxes of dark slats, trained trees (tools/village_houses_b30.py)
+  ['vh_farm_barn', 350], // x -225.0, z -968.0: the long white barn of a farm, its gable to the street (tools/village_houses_b31.py)
+  ['vh_ivy_front', 350], // x -236.0, z -961.0: the house of that farm under ivy, an arched gate beside it
+  ['vh_cream_front', 350], // x -243.0, z -957.0: a tall narrow house of cream painted brick
+  ['vh_glass_porch', 350], // x -227.0, z -1017.0: a white bungalow under black hipped roofs, a bulging wall of glass bricks
+  ['vh_quoin_corner', 350], // x -266.0, z -966.0: an old brick cottage on the corner under slates
+  ['vh_pointed_gable', 350], // x -271.0, z -932.0: a long orange-red house, a pointed gable over its oak door
+  ['vh_grey_slab', 350], // x -283.0, z -917.0: a tall plain house of long pale grey bricks
+  ['vh_four_dormers', 350], // x -141.0, z -1052.0: the long corner house with four white dormers
+  ['vh_stone_dormer', 350], // x -154.0, z -1083.0: a tall rosy house, a stone dormer over its front door
+  ['vh_clinker_solar', 350], // x -202.0, z -1054.0: a beige villa under low violet-brown roofs, solar panels over its garage
+  ['vh_balcony_hip', 350], // x -187.0, z -1069.0: a square villa with a loggia under a wide hipped roof
+  ['vh_corner_plaster', 350], // x -125.0, z -1067.0: a low house of worn white plaster on the corner
   ['kapellenhoek_home', 350], // x 616.5, z -352.6: home 4, the brick house on Kapellenhoek (tools/kapellenhoek_home.py, world/walkIn.ts)
   ['fb_stables_1255', 350], // x 1254.8, z -569.5: a cow stable of three halls with an open bay (tools/farm_buildings.py)
   ['fb_shed_31', 350], // x 30.5, z -956.4: a long machine shed with an open bay
