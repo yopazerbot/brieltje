@@ -199,6 +199,11 @@ float bakeOpen = 1.0;
     #else
       bakeLum = max( bakeLum - bakePhotoSun * bakeSkySunShare, 0.2 * bakeLum );
     #endif
+    // Never less than about a quarter of what open ground gets from the sky: by day a wall in the shade still gets light off
+    // the street and the walls across it. The bakes had some at nothing (a neighbour's block against the wall, a
+    // garden's conifers as closed cones), and those stood pitch black in the middle of the day.
+    float bakeLeast = 0.28 * max( bakeWholeSky - bakeSkySun.w * bakeSkySun.y, 0.0 );
+    bakeLum = sqrt( bakeLum * bakeLum + bakeLeast * bakeLeast );
     bakeIrradiance *= bakeLum / bakeWhole;
   }
   // The weather's sky (bakeMood above): its contrast round the pivot, then its strength.
