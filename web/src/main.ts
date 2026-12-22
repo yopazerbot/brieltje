@@ -214,7 +214,7 @@ import { addModelRoofs, privateHomes, villageRoofs } from './world/modelRoofs';
 import { type TreeSpot, zombieTrunks } from '../shared/trees.mjs';
 import { claimModelGround, claimModelGroundSoon } from './world/modelGround';
 import { GroundCutter, releaseGroundClaims } from './world/groundCutter';
-import { bakeLight, setBakeDetail } from './world/bakedLight';
+import { bakeLight, bakeShaders, setBakeDetail } from './world/bakedLight';
 import { setWindowDetail, setWindowNight } from './world/windows';
 import { setRoofDetail } from './world/roofRelief';
 import { wet, WetMirror, wetOnModel } from './world/wetGround';
@@ -5522,7 +5522,7 @@ async function buildVillage(): Promise<void> {
   const bakes = Promise.all(models.filter((m) => !later(m)).map((m) => bakeLight(m, renderer)));
   // Their shaders, with the baked light on, compile while the tiles are built (the compile of what the village adds,
   // below, then finds them ready: it waited a quarter of a second for them).
-  const modelsCompiled = bakes.then(() => Promise.all(models.map((m) => precompile(m))));
+  const modelsCompiled = bakes.then(() => Promise.all([...models.map((m) => precompile(m)), ...models.filter(later).map((m) => bakeShaders(m, precompile))]));
   // The rest STREET_BAKES_AFTER seconds into play, not with its first frames, or at once for a trip (see there).
   const due = new Promise<void>((r) => {
     if (bakesAsked) return r();

@@ -336,6 +336,49 @@ function unbakedSun(root: THREE.Object3D): void {
   });
 }
 
+/** A model's surfaces that have a light layout, by the bake they belong to. */
+function bakedMeshes(root: THREE.Object3D): Map<string, THREE.Mesh[]> {
+  const byModel = new Map<string, THREE.Mesh[]>();
+  root.traverse((o) => {
+    const mesh = o as THREE.Mesh;
+    const u = mesh.userData as { lmModel?: string };
+    if (!mesh.isMesh || !u.lmModel || !mesh.geometry.attributes.uv1) return;
+    if (!(mesh.material as THREE.MeshStandardMaterial).isMeshStandardMaterial) return;
+    byModel.set(u.lmModel, [...(byModel.get(u.lmModel) ?? []), mesh]);
+  });
+  return byModel;
+}
+
+/**
+ * The shaders of a bake that comes in during play (main.ts STREET_BAKES_AFTER), built behind the start screen: its
+ * materials are made once over with a one-pixel page and compiled, and never disposed, so the real ones find their
+ * shaders ready. Only the bake's small list is fetched, not its pages. Built when the pages came in, 8 s into play and
+ * so in the middle of a parachute drop, two new shaders held the graphics driver up for 0.5 to 2 s and the game stopped.
+ */
+export async function bakeShaders(root: THREE.Object3D, prepare: (o: THREE.Object3D) => Promise<unknown>): Promise<void> {
+  if (import.meta.env.DEV && new URLSearchParams(location.search).has('nobake')) return;
+  const blank = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1);
+  blank.channel = 1;
+  blank.needsUpdate = true;
+  const swaps: [THREE.Mesh, THREE.Material, THREE.Material][] = [];
+  for (const [model, meshes] of bakedMeshes(root)) {
+    const info = await fetch(`/baked/${model}.json`).then((r) => (r.ok ? (r.json() as Promise<BakeInfo>) : null)).catch(() => null);
+    if (!info) continue;
+    const cache = new Map<string, THREE.Material>();
+    for (const mesh of meshes) {
+      if (mesh.userData.lmId !== info.id) continue;
+      const was = mesh.material as THREE.MeshStandardMaterial;
+      swaps.push([mesh, was, baked(was, blank, blank, info, cache)]);
+    }
+  }
+  if (!swaps.length) return;
+  // On for the compile only, as in bakeLight.
+  for (const [mesh, , next] of swaps) mesh.material = next;
+  const ready = prepare(root);
+  for (const [mesh, was] of swaps) mesh.material = was;
+  await ready.catch(() => undefined);
+}
+
 /**
  * Put the baked light on a loaded model's surfaces that have a light layout. Resolves once done (or when there
  * is no bake for it, or it doesn't match: those surfaces keep the real-time light). `until` (performance.now()
@@ -346,14 +389,7 @@ function unbakedSun(root: THREE.Object3D): void {
  */
 export async function bakeLight(root: THREE.Object3D, renderer: THREE.WebGLRenderer, until = Infinity, prepare?: (o: THREE.Object3D) => Promise<unknown>): Promise<void> {
   if (import.meta.env.DEV && new URLSearchParams(location.search).has('nobake')) return; // for comparing
-  const byModel = new Map<string, THREE.Mesh[]>();
-  root.traverse((o) => {
-    const mesh = o as THREE.Mesh;
-    const u = mesh.userData as { lmModel?: string };
-    if (!mesh.isMesh || !u.lmModel || !mesh.geometry.attributes.uv1) return;
-    if (!(mesh.material as THREE.MeshStandardMaterial).isMeshStandardMaterial) return;
-    byModel.set(u.lmModel, [...(byModel.get(u.lmModel) ?? []), mesh]);
-  });
+  const byModel = bakedMeshes(root);
   if (!byModel.size) unbakedSun(root);
   await Promise.all(
     [...byModel].map(async ([model, meshes]) => {
