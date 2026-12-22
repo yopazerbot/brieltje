@@ -6,6 +6,7 @@ import { mood } from './mood';
 import { terrain } from './terrain';
 import { washWaterOn } from './washShader';
 import { wind } from './wind';
+import { wet } from './wetGround';
 
 /**
  * The ponds' and ditches' water: a dark green mirror of the sky, now ruffled by the wind. Five
@@ -25,6 +26,10 @@ import { wind } from './wind';
  *
  * In the rain, on Medium and up, drops dot the water near you with small rings (the same shader: one
  * drop at a time in each half-metre cell, two layers of cells), nothing on Low or on a phone.
+ *
+ * On Medium and up the water near you also mirrors what stands round it (the trees, the houses, the sky as it is over
+ * them): the puddles' mirror (world/wetGround.ts WetMirror) lies on the water's level while the streets are dry
+ * (`mirrorPlane`), and the waves bend its picture. Further off, on Low and in the rain it is the sky's photo, as before.
  *
  * Also where the water is, for walking into it (player.ts): each pond and ditch with its banks (world/bankShape.ts):
  * its level and the bed under it read off them point by point. A ditch is as deep as it is drawn (about half a
@@ -69,6 +74,8 @@ const windNow = { value: new THREE.Vector3(1, 0, 1) };
 /** How hard it rains on the water now (0 to 1), 0 on Low */
 const rain = { value: 0 };
 let detail = true;
+/** The mirror lying on the water (world/wetGround.ts): its height (m), and how much of it shows (0 to 1) */
+export const waterMirror = { value: new THREE.Vector2(-1e4, 0) };
 
 /** Clear in the shallows (Medium and up): blended over the bank, its reflection added in full. */
 function clearWater(m: THREE.MeshStandardMaterial, on: boolean): void {
@@ -92,14 +99,17 @@ export function waterMaterial(): THREE.MeshStandardMaterial {
     shader.uniforms.waterTime = time;
     shader.uniforms.waterRain = rain;
     shader.uniforms.waterWind = windNow;
+    shader.uniforms.waterMirror = waterMirror;
+    shader.uniforms.mirrorPic = wet.mirror;
+    shader.uniforms.mirrorMatrix = wet.mirrorMatrix;
     shader.vertexShader = shader.vertexShader
       .replace(
         '#include <common>',
-        '#include <common>\nattribute float waterDepth;\nattribute vec4 waterFlow;\nvarying vec2 vWater;\nvarying float vWaterDepth;\nvarying vec4 vWaterFlow;',
+        '#include <common>\nattribute float waterDepth;\nattribute vec4 waterFlow;\nvarying vec2 vWater;\nvarying float vWaterDepth;\nvarying vec4 vWaterFlow;\nvarying float vWaterY;\nvarying vec2 vWaterLens;',
       )
       .replace(
         '#include <worldpos_vertex>',
-        '#include <worldpos_vertex>\nvWater = (modelMatrix * vec4(transformed, 1.0)).xz;\nvWaterDepth = waterDepth;\nvWaterFlow = waterFlow;',
+        '#include <worldpos_vertex>\nvec3 waterAt = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvWater = waterAt.xz;\nvWaterY = waterAt.y;\nvWaterLens = vec2(projectionMatrix[0][0], projectionMatrix[1][1]);\nvWaterDepth = waterDepth;\nvWaterFlow = waterFlow;',
       );
     shader.fragmentShader = shader.fragmentShader
       .replace(
@@ -111,6 +121,12 @@ export function waterMaterial(): THREE.MeshStandardMaterial {
         varying vec2 vWater;
         varying float vWaterDepth;
         varying vec4 vWaterFlow;
+        varying float vWaterY;
+        varying vec2 vWaterLens;
+        uniform vec2 waterMirror;
+        uniform sampler2D mirrorPic;
+        uniform mat4 mirrorMatrix;
+        vec2 waterBend = vec2(0.0);
         float waterAlpha = 1.0;
         // One train of waves: adds its slope at p to grad, and how much of it is drawn to fade.
         void ripple(vec2 p, vec2 k, float w, float a, float phase, float px, inout vec2 grad, inout float fade) {
@@ -194,8 +210,29 @@ export function waterMaterial(): THREE.MeshStandardMaterial {
             }
           }
           normal = normalize((viewMatrix * vec4(-grad.x, 1.0, -grad.y, 0.0)).xyz);
+          waterBend = grad;
           roughnessFactor = mix(0.11, roughnessFactor, fade / ${WAVES.length.toFixed(1)}) + 0.06 * waterRain;
         }`,
+      )
+      .replace(
+        '#include <lights_fragment_maps>',
+        `#include <lights_fragment_maps>
+        #if defined( USE_ENVMAP ) && defined( RE_IndirectSpecular )
+        {
+          // What stands round the water, where the mirror lies on this water's level (a ditch falls along its length).
+          float on = waterMirror.y * (1.0 - smoothstep(0.08, 0.3, abs(vWaterY - waterMirror.x)));
+          if (on > 0.0) {
+            vec4 at = mirrorMatrix * vec4(vWater.x, vWaterY, vWater.y, 1.0);
+            // A wave that leans by a turns the ray by 2a: on the picture that is a times the lens, mostly up and down.
+            vec2 ahead = normalize(vWater - cameraPosition.xz + 1e-4);
+            float lean = dot(waterBend, ahead), aside = dot(waterBend, vec2(-ahead.y, ahead.x));
+            vec2 uv = at.xy / at.w + vec2(aside * vWaterLens.x * 0.4, lean * vWaterLens.y);
+            vec2 in2 = smoothstep(vec2(0.0), vec2(0.04), uv) * smoothstep(vec2(0.0), vec2(0.04), 1.0 - uv);
+            vec3 seen = min(textureLod(mirrorPic, clamp(uv, 0.001, 0.999), roughnessFactor * 8.0).rgb, vec3(20000.0));
+            radiance = mix(radiance, seen, on * in2.x * in2.y);
+          }
+        }
+        #endif`,
       )
       .replace(
         '#include <opaque_fragment>',
@@ -325,6 +362,44 @@ function bodyAt(x: number, z: number): Body | null {
     }
   }
   return null;
+}
+
+/** How near (m) a pond and a ditch must be for the mirror to lie on them (a ditch shows little of it further off). */
+const MIRROR_NEAR = { pond: 45, ditch: 14 };
+const _p = new THREE.Vector3();
+
+/**
+ * The level (m) of the water nearest to `eye` in view, for the mirror to lie on; null where none is near enough.
+ * `now`: the level it lies on, kept unless other water is clearly nearer (two ponds don't take turns).
+ */
+export function mirrorPlane(eye: THREE.Vector3, view: THREE.Frustum, now: number | null): number | null {
+  let best = Infinity;
+  let level: number | null = null;
+  const take = (x: number, y: number, z: number, near: number): void => {
+    if (y > eye.y - 0.2) return;
+    let d = Math.hypot(x - eye.x, z - eye.z);
+    if (d > near) return;
+    if (now !== null && Math.abs(y - now) < 0.05) d *= 0.7;
+    if (d < best && view.containsPoint(_p.set(x, y, z))) {
+      best = d;
+      level = y;
+    }
+  };
+  for (const b of bodies) {
+    const near = b.pond ? MIRROR_NEAR.pond : MIRROR_NEAR.ditch;
+    if (eye.x < b.minX - near || eye.x > b.maxX + near || eye.z < b.minZ - near || eye.z > b.maxZ + near) continue;
+    if (b.bank) {
+      // The middle and both sides of each cross-section.
+      const { stations, across, x, z, y, level: at } = b.bank;
+      for (let j = 0; j < stations; j++) {
+        for (let k = 0; k < across; k++) {
+          const i = j * across + k;
+          if (y[i] < at[j]) take(x[i], at[j], z[i], near);
+        }
+      }
+    } else for (const [x, z] of b.ring) take(x, b.level, z, near);
+  }
+  return level;
 }
 
 /** The water's surface at (x, z), or null on dry land. */

@@ -3,6 +3,7 @@ import { Pass } from 'three/addons/postprocessing/Pass.js';
 import { reflectionLayers, withoutDetail } from './reflections';
 import { shelter, shelterOn } from './shelterMap';
 import { terrain } from './terrain';
+import { mirrorPlane, waterMaterial, waterMirror } from './water';
 
 /**
  * Wet ground in the rain and for a while after (world/weather.ts sets how wet: quickly up while it rains, drying over
@@ -268,6 +269,9 @@ const LOOKING_UP = 0.03;
  * ground. The eye's own things (the weapon in the hands), the rain and the snow round it, and the small or near things
  * the reflections leave out (world/reflections.ts) are not in it.
  *
+ * With the streets dry the same mirror lies on the nearest pond or ditch in view instead (world/water.ts), so the
+ * scene is never drawn more than once for a mirror.
+ *
  * Not drawn while the whole view is above the horizon (no ground in it), and not again while the pause menu is open
  * (`paused`: the view stands still, the last picture stays). On Low it lets go of its picture (`fine` false).
  */
@@ -337,13 +341,47 @@ export class WetMirror extends Pass {
     this.drawn = false;
   }
 
+  /** On the water (world/water.ts mirrorPlane): its level now, when it was last looked for, and the last frame's time. */
+  private level: number | null = null;
+  private sought = 0;
+  private last = 0;
+  private frustum = new THREE.Frustum();
+  private pv = new THREE.Matrix4();
+
+  /**
+   * The streets dry: the height of the water nearest in view, or null. Looked for a few times a second; its picture
+   * comes up over half a second on other water (waterMirror), so nothing jumps.
+   */
+  private onWater(eye: THREE.Vector3): number | null {
+    const now = performance.now();
+    const show = waterMirror.value;
+    const dt = Math.min(0.1, (now - this.last) / 1000);
+    this.last = now;
+    if (now - this.sought > 150) {
+      this.sought = now;
+      this.frustum.setFromProjectionMatrix(this.pv.multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse));
+      this.level = mirrorPlane(eye, this.frustum, show.y > 0 ? show.x : null);
+    }
+    if (this.level === null || Math.abs(this.level - show.x) > 0.05) {
+      show.y = Math.max(0, show.y - dt * 4); // the old water's first goes, then the new one's comes
+      if (show.y > 0) return show.x;
+      if (this.level === null) return null;
+    }
+    show.x = this.level;
+    show.y = Math.min(1, show.y + dt * 2);
+    return this.level;
+  }
+
   render(renderer: THREE.WebGLRenderer): void {
     wet.time.value = (performance.now() / 1000) % WRAP;
     const cam = this.camera;
     cam.updateMatrixWorld();
     const eye = this.v.setFromMatrixPosition(cam.matrixWorld);
-    const y0 = this.ground + terrain.height(eye.x, eye.z) + 0.02;
-    if (!this.on || wet.amount.value < 0.03 || wetState.indoors || eye.y < y0 + 0.2) {
+    const streets = wet.amount.value >= 0.03; // wet: the mirror lies on the ground, for the puddles
+    if (streets || !this.on || wetState.indoors) waterMirror.value.y = 0;
+    const water = this.on && !streets && !wetState.indoors ? this.onWater(eye) : null;
+    const y0 = water ?? this.ground + terrain.height(eye.x, eye.z) + 0.02;
+    if (!this.on || (!streets && water === null) || wetState.indoors || eye.y < y0 + (water === null ? 0.2 : 0.05)) {
       this.off();
       return;
     }
@@ -403,7 +441,10 @@ export class WetMirror extends Pass {
     renderer.state.buffers.depth.setMask(true);
     renderer.clear();
     this.renderer = renderer;
+    const sea = waterMaterial();
+    sea.visible = water === null; // the water the mirror lies on isn't in its own picture
     withoutDetail(this.hide, this.drawView);
+    sea.visible = true;
     renderer.setRenderTarget(was);
     renderer.shadowMap.needsUpdate = shadows;
     wet.mirror.value = this.target.texture;
