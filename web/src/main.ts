@@ -833,6 +833,7 @@ function applyQuality(q: Quality): void {
     renderer.shadowMap.needsUpdate = true;
   }
   sunShadow.setup(preset.shadowReach, preset.shadowMap, phone ? 0 : preset.shadowFar, preset.shadowFarMap, preset.shadowFarEvery); // no far map on phones
+  if (preset.shadowContact && !phone) sun.shadow.radius = sunShadow.contactRadius; // softer the further from what casts them
   placeShadow();
   bloom.setDivisor(preset.bloom);
   volumeLight.setQuality(q, phone);

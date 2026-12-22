@@ -47,6 +47,67 @@ const FAR_NORMAL = 0.8;
 const UP = new THREE.Vector3(0, 1, 0);
 
 /**
+ * A shadow as sharp as the thing that throws it is near (High and Ultra, graphics.ts `shadowContact`): crisp at a
+ * post's foot, soft under a tree's crown, as the sun's disc makes it (percentage-closer soft shadows, Fernando 2005).
+ * The map can only be asked "is something nearer the sun than this?" (a comparing sampler), and a second sampler on
+ * its raw depths would cost a texture slot in every material. So the caster's distance is asked for as well: the same
+ * question again for points 1, 4 and 14 m up the sun's ray. Where the middle and four points round it agree, fully lit
+ * or fully in shade (nearly every pixel), it ends there: no dearer than three's own five reads.
+ */
+const CONTACT = /* glsl */ `
+#if defined( USE_SHADOWMAP ) && defined( SHADOWMAP_TYPE_PCF ) && NUM_DIR_LIGHT_SHADOWS > 0
+// spread: the penumbra's radius in texels per metre between the caster and the surface.
+float sunContact( sampler2DShadow map, float texel, float intensity, float bias, float spread, vec3 at, vec3 dx, vec3 dy ) {
+  if ( at.x < 0.0 || at.x > 1.0 || at.y < 0.0 || at.y > 1.0 || at.z > 1.0 ) return 1.0;
+  // The surface's own slope in the map, so a wide filter doesn't shade a wall or a roof with itself.
+  float det = dx.x * dy.y - dx.y * dy.x;
+  vec2 lean = abs( det ) > 1e-14 ? vec2( dy.y * dx.z - dx.y * dy.z, dx.x * dy.z - dy.x * dx.z ) / det : vec2( 0.0 );
+  lean = clamp( lean, vec2( - SUN_LEAN ), vec2( SUN_LEAN ) );
+  float z = at.z + bias;
+  float noise = interleavedGradientNoise( gl_FragCoord.xy );
+  float phi = noise * PI2;
+  float wide = 20.0 * spread * texel;
+  vec4 lit;
+  vec2 o[ 4 ];
+  for ( int i = 0; i < 4; i ++ ) {
+    o[ i ] = vogelDiskSample( i, 4, phi ) * wide;
+    lit[ i ] = texture( map, vec3( at.xy + o[ i ], z + dot( lean, o[ i ] ) - 0.02 / SUN_DEPTH ) );
+  }
+  float mid = texture( map, vec3( at.xy, z ) );
+  float sum = mid + dot( lit, vec4( 1.0 ) );
+  if ( sum > 4.99 ) return 1.0;
+  if ( sum < 0.01 ) return 1.0 - intensity;
+  // How far up the ray the casters are: of the points in shade, the share still in shade that much nearer the sun.
+  float far = 0.0;
+  float shade = 1.0 - mid;
+  float jit = 0.7 + 0.6 * fract( noise * 7.0 + 0.37 );
+  vec3 up = vec3( 1.0, 4.0, 14.0 ) * jit;
+  for ( int i = 0; i < 5; i ++ ) {
+    float s = i < 4 ? 1.0 - lit[ i ] : 1.0 - mid;
+    if ( i < 4 ) shade += s;
+    if ( s < 0.01 ) continue;
+    vec2 p = i < 4 ? o[ i ] : vec2( 0.0 );
+    float zp = z + dot( lean, p );
+    float a = 1.0 - texture( map, vec3( at.xy + p, zp - up.x / SUN_DEPTH ) );
+    float b = a > 0.01 ? 1.0 - texture( map, vec3( at.xy + p, zp - up.y / SUN_DEPTH ) ) : 0.0;
+    float c = b > 0.01 ? 1.0 - texture( map, vec3( at.xy + p, zp - up.z / SUN_DEPTH ) ) : 0.0;
+    far += s * ( 0.4 * up.x + a * 0.6 * up.y + b * 0.5 * up.z + c * 9.0 );
+  }
+  far /= max( shade, 0.01 );
+  float r = clamp( far * spread, 0.9, 20.0 * spread ) * texel;
+  float got = 0.0;
+  for ( int i = 0; i < 10; i ++ ) {
+    vec2 p = vogelDiskSample( i, 10, phi ) * r;
+    got += texture( map, vec3( at.xy + p, z + dot( lean, p ) ) );
+  }
+  return mix( 1.0, got * 0.1, intensity );
+}
+#endif
+`
+  .replaceAll('SUN_DEPTH', (FAR - NEAR).toFixed(1))
+  .replaceAll('SUN_LEAN', '0.6');
+
+/**
  * The sun's shadow lookup in three's light chunk, for every lit material (once, at the start, before anything
  * compiles): the sun (light 0) reads its sharp map, and beyond it the far map of light 1 (SunShadow.far), blended
  * over the sharp map's outer band (0.82 to 0.96 of the way to its side, the ground's hand-over band in
@@ -56,6 +117,11 @@ const UP = new THREE.Vector3(0, 1, 0);
  * world/lampLight.ts) find the lines they look for as before.
  */
 function patchCascade(): void {
+  const pars = THREE.ShaderChunk.shadowmap_pars_fragment;
+  if (!pars.includes('vec2 vogelDiskSample( int sampleIndex, int samplesCount, float phi )')) {
+    console.warn('sunShadow: three.js shadow chunk changed; no far shadow map');
+    return;
+  }
   const chunk = THREE.ShaderChunk.lights_fragment_begin;
   const start = chunk.indexOf('#if ( NUM_DIR_LIGHTS > 0 ) && defined( RE_Direct )');
   const end = chunk.indexOf('#pragma unroll_loop_end', start);
@@ -72,6 +138,11 @@ function patchCascade(): void {
 			vec3 scNear = abs( vDirectionalShadowCoord[ 0 ].xyz - 0.5 ) * 2.0;
 			float scOut = smoothstep( 0.82, 0.96, max( max( scNear.x, scNear.y ), scNear.z ) );
 			float scLit = 1.0;
+			#ifdef SHADOWMAP_TYPE_PCF
+			vec3 scDx = dFdx( vDirectionalShadowCoord[ 0 ].xyz ), scDy = dFdy( vDirectionalShadowCoord[ 0 ].xyz );
+			if ( scOut < 1.0 && directionalLightShadow.shadowRadius < 0.0 ) scLit = sunContact( directionalShadowMap[ 0 ], 1.0 / directionalLightShadow.shadowMapSize.x, directionalLightShadow.shadowIntensity, directionalLightShadow.shadowBias, - directionalLightShadow.shadowRadius, vDirectionalShadowCoord[ 0 ].xyz, scDx, scDy );
+			else
+			#endif
 			if ( scOut < 1.0 ) scLit = getShadow( directionalShadowMap[ 0 ], directionalLightShadow.shadowMapSize, directionalLightShadow.shadowIntensity, directionalLightShadow.shadowBias, directionalLightShadow.shadowRadius, vDirectionalShadowCoord[ 0 ] );
 			if ( scOut > 0.0 ) {
 				float scFar = 1.0;
@@ -91,6 +162,7 @@ function patchCascade(): void {
     .replace(pick, `#if UNROLLED_LOOP_INDEX == 0 || NUM_DIR_LIGHT_SHADOWS < 2\n\t\t${pick}`)
     .replace(look, cascade)
     .replace(direct, `${direct}\n\t\t#endif`);
+  THREE.ShaderChunk.shadowmap_pars_fragment = `${pars}\n${CONTACT}`;
   THREE.ShaderChunk.lights_fragment_begin = chunk.slice(0, start) + patched + chunk.slice(end);
 }
 patchCascade();
@@ -230,6 +302,15 @@ export class SunShadow {
     f.needsUpdate = true;
     // A preset raised from Low after the start (its map then follows the eye): the warm-up skipped there, run now.
     if (this.reach > 0 && !this.warmed && this.warmWith) this.warmDue = true;
+  }
+
+  /**
+   * The sun's shadow radius for shadows that soften with their caster's distance (CONTACT): negative, which is how the
+   * shader knows. In texels per metre: the sun's disc makes 0.0047 m of penumbra radius for each metre, here twice that,
+   * as a slightly hazy sky does (and the map's texels are too coarse to show less).
+   */
+  get contactRadius(): number {
+    return -0.0094 / this.texel;
   }
 
   /** Each frame, before drawing: the map round the eye (or on the house), the far map round it, and the ground's matrix. */
