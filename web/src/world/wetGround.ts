@@ -262,6 +262,12 @@ const WRAP = 1000;
 const LOOKING_UP = 0.03;
 
 /**
+ * The mirror sees a little more than the eye: its picture fades to the sky's photo over its outer 4 %, and with the eye's
+ * own view that fade lay on the screen, a bright rim along the bottom and the sides of every wet street.
+ */
+const OVERSCAN = 0.88;
+
+/**
  * The mirrored scene for the puddles, drawn before the scene each frame (the composer's first pass) while the ground
  * is wet, the eye outdoors and the preset Medium or up. The ground's plane is the relief's height under the eye; the
  * picture is clipped to what lies above it (an oblique near plane, as three.js's Reflector does), at half the scene's
@@ -405,7 +411,7 @@ export class WetMirror extends Pass {
     // The eye's view, but nothing further than MIRROR_FAR (the sky is drawn whatever the distance).
     m.fov = cam.fov;
     m.aspect = cam.aspect;
-    m.zoom = cam.zoom;
+    m.zoom = cam.zoom * OVERSCAN;
     m.near = cam.near;
     m.far = Math.min(cam.far, MIRROR_FAR);
     m.updateProjectionMatrix();
