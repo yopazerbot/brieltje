@@ -347,6 +347,7 @@ file's opening comment; run it again after adding, moving or removing a module.
 - `web/src/world/sintmaarten.ts`: Sint-Maarten in Smetlede (Yoshi), from 4 November up to and with his feast on the 11th (world/season.ts).
 - `web/src/world/skidMarks.ts`: Dark tyre marks on the road where a car slid hard (world/car.ts: the handbrake, a sharp turn at speed, a hard stop).
 - `web/src/world/sky.ts`: The photographed sky as the background, drawn by a shader of our own instead of the scene's background, for two reasons.
+- `web/src/world/skydive.ts`: How a body moves in a drop (world/parachutes.ts flies it, world/parachutePilot.ts puts it on the figure's bones).
 - `web/src/world/smoke.ts`: Wood smoke from chimneys: at home the house across the street from the main house and the bungalow (world/homeLife.ts), in the village two chimneys by the...
 - `web/src/world/snow.ts`: Falling snow (world/weather.ts turns it on), round the eye like the rain (world/rain.ts): flakes drifting down slowly, swaying, each its own way.
 - `web/src/world/snowCover.ts`: Snow lying on the world (world/weather.ts sets how much): the ground, the roofs, the hedges and the tree crowns turn white where they face up, in patches at...
