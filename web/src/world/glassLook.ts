@@ -430,6 +430,8 @@ const MIN_FRAMES = 12;
  */
 const SLOW = 25;
 const SLOW_FRAMES = 24;
+/** Views a frame coming down by parachute (three whole sets a second): at the full rate the last 25 m lost every fifth frame or so. */
+const SPARING = 1 / 3;
 /** Metres of the world's grid that the glass near the eye is looked up in. */
 const CELL = 10;
 
@@ -472,6 +474,8 @@ export class GlassProbe extends Pass {
   sun: THREE.Object3D | null = null;
   /** The split screen's views on this chip (src/seat.ts): with more than one, a view every eighth frame */
   views = 1;
+  /** In your own drop (main.ts): you come down past the windows, moving all the time, and hardly look at them: SPARING views a frame */
+  sparing = false;
   /** Whole sets drawn so far (for the checks: tools/dev/bench.mjs) */
   sets = 0;
   /**
@@ -567,8 +571,8 @@ export class GlassProbe extends Pass {
       return;
     }
     const slow = this.frameMs > SLOW;
-    const rate = this.views60 - this.eased;
-    this.budget = Math.min(slow ? 1 : rate, this.budget + (rate * 60 * ms) / 1000);
+    const rate = this.sparing ? SPARING : this.views60 - this.eased;
+    this.budget = Math.min(slow ? 1 : Math.max(1, rate), this.budget + (rate * 60 * ms) / 1000);
     while (this.budget > 0.5) { // whole views, the rest carried on (the frames are never quite a sixtieth)
       if (!this.drawView(renderer, slow)) return;
       this.budget--;

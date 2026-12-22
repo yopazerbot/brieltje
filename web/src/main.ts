@@ -5226,6 +5226,7 @@ renderer.setAnimationLoop((now: number) => {
   parachutes.fly('', myChute, ownFigure, myColour(), player.chute !== null, player.canopy !== null, player.air, dt, camera.position, player.canopy, dropView.outside);
   parachutes.sweep();
   countryside?.update(dt, camera);
+  glassProbe.sparing = player.chute !== null || dropView.outside; // fewer reflections drawn while coming down
   portals.aside = dropView.outside; // a drop onto a start place: its ring out of the picture
   portals.update(dt, camera, renderer.domElement.height);
   looseProps.low = phone || quality === 'low';
