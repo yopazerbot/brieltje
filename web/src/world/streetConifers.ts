@@ -124,9 +124,11 @@ export function cardConifers(scene: THREE.Object3D, at: [number, number]): TreeS
   cones.forEach((c, k) => {
     q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), (c.x * 7.1 + c.z * 3.3) % (Math.PI * 2));
     conifers.setMatrixAt(k, new THREE.Matrix4().compose(new THREE.Vector3(c.x, c.foot, c.z), q, new THREE.Vector3(c.r, (c.tip - c.foot) / COLUMN_HEIGHT, c.r)));
-    // A dying one stays brown; the others take their cone's green.
+    // A dying one stays brown; the others take a little of their cone's green: the fronds have their own, and both at
+    // full strength made them the green of a plastic tree.
     const lum = c.colour.r * 0.3 + c.colour.g * 0.59 + c.colour.b * 0.11;
-    conifers.setColorAt(k, c.colour.clone().multiplyScalar(lum > 0 ? 0.55 / lum : 1).lerp(new THREE.Color(1, 1, 1), 0.35));
+    const green = c.colour.g > c.colour.r;
+    conifers.setColorAt(k, c.colour.clone().multiplyScalar(lum > 0 ? 0.55 / lum : 1).lerp(green ? new THREE.Color(0.66, 0.5, 0.8) : new THREE.Color(1, 1, 1), green ? 0.75 : 0.35));
   });
   conifers.castShadow = true;
   conifers.receiveShadow = true;
