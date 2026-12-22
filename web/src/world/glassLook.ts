@@ -471,7 +471,7 @@ export class GlassProbe extends Pass {
   private renderer: THREE.WebGLRenderer | null = null;
   private drawFace = () => this.renderer!.render(this.scene, this.cams.children[this.face] as THREE.Camera);
   /** The sun, whose turn through the day changes what the glass mirrors (main.ts) */
-  sun: THREE.Object3D | null = null;
+  sun: THREE.DirectionalLight | null = null;
   /** The split screen's views on this chip (src/seat.ts): with more than one, a view every eighth frame */
   views = 1;
   /** In your own drop (main.ts): you come down past the windows, moving all the time, and hardly look at them: SPARING views a frame */
@@ -565,6 +565,8 @@ export class GlassProbe extends Pass {
     }
     // `perFrame` views a sixtieth of a second, at most a frame's worth (one every eighth frame in the split screen).
     if (wetState.indoors) return;
+    // Before the sun's shadow map is there (the first frame) the browser throws most of a view's draw calls away.
+    if (renderer.shadowMap.enabled && this.sun?.castShadow && !this.sun.shadow.map) return;
     if (this.views > 1) {
       if (this.tick++ % 8) return;
       this.drawView(renderer, false);
