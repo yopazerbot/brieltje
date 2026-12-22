@@ -38,7 +38,7 @@ import { FootballLife } from './world/footballLife';
 import { Christmas } from './world/christmas';
 import { dayNow, fakeDay, leafYear, seasonNow } from './world/season';
 import { Sinterklaas } from './world/sinterklaas';
-import { Santa } from './world/santa';
+import { Santa, SANTA_VIEW } from './world/santa';
 import { SintMaarten } from './world/sintmaarten';
 import { TownBoard } from './world/townBoard';
 import { BIG as BIG_ZOMBIE, bigOf, Horde, houseAreas, makeNav } from '../shared/zombies.mjs';
@@ -473,6 +473,13 @@ async function getEverythingReady(at: Portal | null, zombiesStart: boolean): Pro
     player.place(x, z, feet, yaw + (k * Math.PI) / 2, 0);
     player.update(0, NO_INPUT, camera);
   }));
+  // Santa's square in his days, on Medium and up: his fur's and his sleigh's shaders used once (world/santaTeam.ts).
+  if (!phone && quality !== 'low' && !zombiesStart && seasonNow().santa) {
+    views.push(ours(() => {
+      player.place(SANTA_VIEW.x, SANTA_VIEW.z, groundY(SANTA_VIEW.x, SANTA_VIEW.z), SANTA_VIEW.yaw, -0.1);
+      player.update(0, NO_INPUT, camera);
+    }));
+  }
   if (drop) {
     let dropping = false;
     // From your eyes as the drop begins, then from behind as it goes on.
@@ -1082,7 +1089,7 @@ const sintMaarten = new SintMaarten(world, (x, z) => house.ground + terrain.heig
 scene.add(christmas.group, sinterklaas.group, sintMaarten.group);
 const baubles = new BaubleBreak(scene, () => christmas.baubleTree(), (root) => precompile(root)); // the tree's baubles shot to pieces (world/baubleBreak.ts)
 // From 7 December to 6 January: Santa, his sleigh and reindeer on the square, and at night his flight (world/santa.ts).
-const santa = new Santa(world, (x, z) => house.ground + terrain.height(x, z), (root) => precompile(root), () => quality === 'low' || phone);
+const santa = new Santa(world, (x, z) => house.ground + terrain.height(x, z), (root) => precompile(root), () => quality === 'low' || phone, renderer);
 scene.add(santa.group);
 // The notice board on the church square with the best Zombies runs behind its glass (world/townBoard.ts); its blocks from the start, its model with the village.
 const townBoard = new TownBoard(world, (x, z) => house.ground + terrain.height(x, z));

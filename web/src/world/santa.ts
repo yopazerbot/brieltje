@@ -1,5 +1,7 @@
 import * as THREE from 'three';
+import type { SantaPerson } from './santaPerson';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { t, type PlainKey } from '../i18n';
 import { sound } from '../sound';
@@ -54,6 +56,11 @@ const TURN = 1.25; // rad: as far as he turns from there to face you
 const STOP = 8; // m: a player this near and he turns to them
 const TALK = 10; // m: his speech bubble shows within this
 const NEAR_M = [42, 24]; // beyond this (m) the figures are drawn with far fewer triangles: [desktop, Low or phone]
+/** Where the warm-up behind the start screen looks at him and his team from (main.ts). */
+export const SANTA_VIEW = { x: 533.4, z: -762.2, yaw: -2.1 };
+const PERSON_M = 150; // the real-looking Santa and team (Medium and up): fetched before play (prepare), or else once you are this near (m)
+const PERSON_NEAR_M = 9; // and drawn with all his triangles within this
+const FUR_M = 16; // the reindeer's fur stands out within this (m)
 const TEAM_HALF = { x: 0.95, back: 1.5, front: 6.0 }; // the team's outline for walking (m, its frame)
 const BLEND = 0.35; // s from one clip to the next
 
@@ -83,6 +90,13 @@ export class Santa {
   private man: THREE.Object3D | null = null;
   private manNear: THREE.SkinnedMesh[] = [];
   private manFar: THREE.SkinnedMesh[] = [];
+  /** Near the eye on Medium and up: a real-looking person on the same skeleton (world/santaPerson.ts); null until he is in. */
+  private person: SantaPerson | null = null;
+  private personJob: Promise<void> | null = null;
+  /** And the sleigh and the reindeer there (world/santaTeam.ts): what they wear near by, and the reindeer's fur. */
+  private fine: { sleigh: THREE.Material; coat: THREE.Material; fur: THREE.SkinnedMesh[] } | null = null;
+  private plain: { sleigh: THREE.Material; coat: THREE.Material } | null = null;
+  private sleigh: THREE.Mesh | null = null;
   private manMixer: THREE.AnimationMixer | null = null;
   private manActions = new Map<string, THREE.AnimationAction>();
   private manClip = '';
@@ -115,7 +129,7 @@ export class Santa {
   private groundY = 0;
   private failedAt = -Infinity;
 
-  constructor(private world: World, private groundAt: (x: number, z: number) => number, private precompile: (root: THREE.Object3D) => unknown = () => {}, private cheap: () => boolean = () => false) {
+  constructor(private world: World, private groundAt: (x: number, z: number) => number, private precompile: (root: THREE.Object3D) => unknown = () => {}, private cheap: () => boolean = () => false, private renderer?: THREE.WebGLRenderer) {
     this.group.name = 'santa';
     this.group.visible = false;
     this.group.add(this.team);
@@ -130,7 +144,11 @@ export class Santa {
   /** Loaded and his shaders built, without bringing him out (before play: main.ts). True once he is in. */
   prepare(): Promise<boolean> {
     if (this.loaded === 'no') this.load();
-    return this.job;
+    // The detailed ones too where they are drawn: their shaders, built during play, would hold the game up a moment.
+    return this.job.then(async (ok) => {
+      if (ok && this.renderer && !this.cheap()) await (this.personJob ??= this.bringPerson(this.renderer));
+      return ok;
+    });
   }
 
   /** Line up with the server's clock (ms since 1970), so everyone sees the flight at the same moment. */
@@ -176,6 +194,42 @@ export class Santa {
     });
   }
 
+  /** The real-looking Santa, fetched and his shaders built; the plain one stays until then, and for good where it fails. */
+  private async bringPerson(renderer: THREE.WebGLRenderer): Promise<void> {
+    try {
+      const figure = this.manNear[0];
+      const [{ loadSantaPerson }, { sleighMaterial, deerLook }] = await Promise.all([import('./santaPerson'), import('./santaTeam')]);
+      const deer = this.deer.map((d) => d.near[0]).filter(Boolean);
+      if (this.sleigh && deer.length) {
+        // Worn for the moment the shaders are gathered only, as the person below.
+        const plain = { sleigh: this.sleigh.material as THREE.Material, coat: deer[0].material as THREE.Material };
+        const look = deerLook(plain.coat as THREE.MeshStandardMaterial);
+        const fine = { sleigh: sleighMaterial(), coat: look.coat, fur: deer.map((m) => look.fur(m)) };
+        const show = (on: boolean) => {
+          this.sleigh!.material = on ? fine.sleigh : plain.sleigh;
+          for (const m of deer) m.material = on ? fine.coat : plain.coat;
+          for (const m of fine.fur) m.visible = on;
+        };
+        show(true);
+        const done = this.precompile(this.team);
+        show(false);
+        await done;
+        this.plain = plain;
+        this.fine = fine;
+      }
+      const got = figure ? await loadSantaPerson(figure, renderer) : null;
+      if (!got) return;
+      // Seen for the moment the shaders are gathered (nothing is drawn), as `load` does.
+      got.near.visible = true;
+      const done = this.precompile(got.near);
+      got.near.visible = false;
+      await done;
+      this.person = got;
+    } catch (e) {
+      console.warn('santa: the person near by not loaded', e);
+    }
+  }
+
   private build(scene: THREE.Object3D, clips: THREE.AnimationClip[]): void {
     const sleigh = scene.getObjectByName('sleigh') as THREE.Mesh | undefined;
     const man = scene.getObjectByName('santa');
@@ -190,6 +244,7 @@ export class Santa {
     if (seat) this.seat.set(seat[0], seat[1], seat[2]);
     const spots = (sleigh.userData.team as number[][] | undefined) ?? [[-0.62, 0, 2.8], [0.62, 0, 2.8], [-0.62, 0, 5], [0.62, 0, 5]];
     this.team.add(sleigh);
+    this.sleigh = sleigh;
     // Santa: his colours by slot, the near and far figures on one skeleton.
     const santaMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, metalness: 0 });
     man.traverse((o) => {
@@ -241,21 +296,24 @@ export class Santa {
 
   /** Two lanterns on the sleigh's front corners and the glows (the lanterns', the leader's nose): one draw for the glows. */
   private buildLights(): void {
-    const frame = new THREE.MeshStandardMaterial({ color: '#c9962f', roughness: 0.35, metalness: 0.6 });
+    const frame = new THREE.MeshStandardMaterial({ color: '#c08a35', roughness: 0.3, metalness: 0.9 });
     const flame = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.6, 1.05, 0.45) });
     const lanterns = new THREE.Group();
-    const box = new THREE.BoxGeometry(0.11, 0.16, 0.11);
-    const core = new THREE.BoxGeometry(0.075, 0.11, 0.075);
-    const post = new THREE.CylinderGeometry(0.012, 0.012, 0.2, 6);
+    // A brass lantern: a foot, four posts, a rim, a pointed roof and a ring, open round a candle's flame.
+    const parts: THREE.BufferGeometry[] = [new THREE.CylinderGeometry(0.014, 0.02, 0.2, 8).translate(0, -0.17, 0)];
+    for (const [w, h, y] of [[0.13, 0.016, -0.078], [0.1, 0.02, -0.062], [0.13, 0.014, 0.066]]) parts.push(new THREE.BoxGeometry(w, h, w).translate(0, y, 0));
+    for (const [x, z] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) parts.push(new THREE.BoxGeometry(0.01, 0.13, 0.01).translate(x * 0.054, 0, z * 0.054));
+    parts.push(new THREE.CylinderGeometry(0.022, 0.092, 0.05, 4).rotateY(Math.PI / 4).translate(0, 0.098, 0), new THREE.TorusGeometry(0.02, 0.004, 6, 14).translate(0, 0.142, 0));
+    const box = mergeGeometries(parts);
+    const wax = new THREE.CylinderGeometry(0.016, 0.018, 0.06, 10).translate(0, -0.028, 0);
+    const core = new THREE.SphereGeometry(0.013, 10, 8).scale(1, 2.3, 1).translate(0, 0.03, 0);
+    const candle = new THREE.MeshStandardMaterial({ color: '#efe3c8', roughness: 0.6, emissive: '#ff9a3c', emissiveIntensity: 0.25 });
     for (const sx of [-1, 1]) {
       const at = new THREE.Vector3(sx * 0.66, 1.3, 1.05);
-      const f = new THREE.Mesh(box, frame);
-      f.position.copy(at);
-      const c = new THREE.Mesh(core, flame);
-      c.position.copy(at);
-      const p = new THREE.Mesh(post, frame);
-      p.position.set(at.x, at.y - 0.17, at.z);
-      lanterns.add(f, c, p);
+      for (const m of [new THREE.Mesh(box, frame), new THREE.Mesh(core, flame), new THREE.Mesh(wax, candle)]) {
+        m.position.copy(at);
+        lanterns.add(m);
+      }
       this.glowSpots.push(at.clone());
     }
     lanterns.traverse((o) => (o.userData.ignoreRay = true));
@@ -335,11 +393,26 @@ export class Santa {
     this.team.updateMatrixWorld(true);
     const eye = camera.position;
     this.team.getWorldPosition(_w);
-    const far = Math.hypot(eye.x - _w.x, eye.y - _w.y, eye.z - _w.z) > NEAR_M[this.cheap() ? 1 : 0];
-    for (const m of this.manNear) m.visible = !far;
+    const off = Math.hypot(eye.x - _w.x, eye.y - _w.y, eye.z - _w.z);
+    const far = off > NEAR_M[this.cheap() ? 1 : 0];
+    const real = !this.cheap() && this.renderer;
+    if (real && off < PERSON_M && !this.personJob) this.personJob = this.bringPerson(this.renderer!);
+    const person = real && !far ? this.person : null;
+    if (this.person) {
+      this.person.near.visible = !!person && off < PERSON_NEAR_M;
+      this.person.mid.visible = !!person && off >= PERSON_NEAR_M;
+    }
+    for (const m of this.manNear) m.visible = !far && !person;
     for (const m of this.manFar) m.visible = far;
+    if (this.fine && this.plain && this.sleigh) {
+      this.sleigh.material = real ? this.fine.sleigh : this.plain.sleigh;
+      this.fine.fur.forEach((m) => (m.visible = !!real && off < FUR_M));
+    }
     for (const d of this.deer) {
-      for (const m of d.near) m.visible = !far;
+      for (const m of d.near) {
+        m.visible = !far;
+        if (this.fine && this.plain) m.material = real ? this.fine.coat : this.plain.coat;
+      }
       for (const m of d.far) m.visible = far;
     }
     // The man: turns to a player near, laughs and waves as they come, talks; seated, he waves now and then in flight.
