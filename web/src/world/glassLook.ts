@@ -464,7 +464,7 @@ export class GlassProbe extends Pass {
   /** The glass that reads the probe, found in the scene now and then, and where each lies on the world's grid */
   private glassFound = -Infinity;
   private glass: THREE.Mesh[] = [];
-  private cells = new WeakMap<THREE.Mesh, { shape: THREE.BufferGeometry; cells: Set<number> }>();
+  private cells = new WeakMap<THREE.Mesh, { shape: THREE.BufferGeometry; cells: Map<number, [number, number]> }>();
   private v = new THREE.Vector3();
   private renderer: THREE.WebGLRenderer | null = null;
   private drawFace = () => this.renderer!.render(this.scene, this.cams.children[this.face] as THREE.Camera);
@@ -644,7 +644,11 @@ export class GlassProbe extends Pass {
     return true;
   }
 
-  /** Whether glass that reads the probe lies within NEAR metres of the eye (its corners on a grid of CELL metres). */
+  /**
+   * Whether glass that reads the probe lies within NEAR metres of the eye (its corners on a grid of CELL metres, with how
+   * low and how high they are there). Height counts: high over the village in a drop, a helicopter or flying, no window
+   * is near, and the whole village was drawn twice more each frame for nothing (22 Dec 2026).
+   */
   private glassNear(now: number): boolean {
     if (now - this.glassFound > 2) {
       // The scene's glass again every two seconds: tiles, models and the village come and go.
@@ -665,28 +669,34 @@ export class GlassProbe extends Pass {
       const cells = this.cellsOf(mesh);
       for (let i = ci - reach; i <= ci + reach; i++) {
         for (let j = cj - reach; j <= cj + reach; j++) {
-          if (!cells.has(i * 65536 + j)) continue;
+          const span = cells.get(i * 65536 + j);
+          if (!span) continue;
           // The cell's nearest point within NEAR (in plan).
           const dx = Math.max(i * CELL - this.at.x, 0, this.at.x - (i + 1) * CELL);
           const dz = Math.max(j * CELL - this.at.z, 0, this.at.z - (j + 1) * CELL);
-          if (dx * dx + dz * dz < NEAR * NEAR) return true;
+          const dy = Math.max(span[0] - this.at.y, 0, this.at.y - span[1]);
+          if (dx * dx + dy * dy + dz * dz < NEAR * NEAR) return true;
         }
       }
     }
     return false;
   }
 
-  /** The cells of the grid that a glass mesh's corners lie in, worked out once per mesh and shape (the glass doesn't move). */
-  private cellsOf(mesh: THREE.Mesh): Set<number> {
+  /** The cells of the grid that a glass mesh's corners lie in, with their lowest and highest there (m), worked out once per mesh and shape (the glass doesn't move). */
+  private cellsOf(mesh: THREE.Mesh): Map<number, [number, number]> {
     const known = this.cells.get(mesh);
     if (known?.shape === mesh.geometry) return known.cells;
-    const cells = new Set<number>();
+    const cells = new Map<number, [number, number]>();
     mesh.updateWorldMatrix(true, false);
     const pos = mesh.geometry.getAttribute('position');
     if (pos) {
       for (let k = 0; k < pos.count; k++) {
         this.v.fromBufferAttribute(pos, k).applyMatrix4(mesh.matrixWorld);
-        cells.add(Math.floor(this.v.x / CELL) * 65536 + Math.floor(this.v.z / CELL));
+        const key = Math.floor(this.v.x / CELL) * 65536 + Math.floor(this.v.z / CELL);
+        const span = cells.get(key);
+        if (!span) cells.set(key, [this.v.y, this.v.y]);
+        else if (this.v.y < span[0]) span[0] = this.v.y;
+        else if (this.v.y > span[1]) span[1] = this.v.y;
       }
     }
     this.cells.set(mesh, { shape: mesh.geometry, cells });
