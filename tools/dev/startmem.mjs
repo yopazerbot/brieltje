@@ -494,7 +494,8 @@ const samples = [];
 let exit = 0;
 try {
   workers = await workerWatch(Number(o.port));
-  const settings = { 'briel.graphics': quality, 'briel.spawn': o.start, 'briel.feedback': 'later', 'briel.settings': JSON.stringify({ mood: o.mood }) };
+  // briel.look: a look chosen before, as startGame, so the character screen does not wait for its Play button
+  const settings = { 'briel.graphics': quality, 'briel.spawn': o.start, 'briel.feedback': 'later', 'briel.look': 'b0s3o0c4', 'briel.settings': JSON.stringify({ mood: o.mood }) };
   await b.send('Page.addScriptToEvaluateOnNewDocument', { source: `try { for (const [k, v] of Object.entries(${JSON.stringify(settings)})) localStorage.setItem(k, v); } catch {}` });
   await b.send('Page.addScriptToEvaluateOnNewDocument', { source: `(${pageProbe.toString()})();` });
   await b.send('HeapProfiler.enable');
