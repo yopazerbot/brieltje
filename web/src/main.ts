@@ -109,6 +109,7 @@ import { music } from './music';
 import { footstep, surfaceOf } from './footsteps';
 import { PlayTower, TOWER } from './world/playground';
 import { creak, SlideSound } from './world/playgroundSound';
+import { DropSound } from './world/dropSound';
 import { towerPrompt } from './world/playgroundHint';
 import { SettingsPanel, type Settings } from './settings';
 import { SPECS, Weapon, type WeaponId } from './weapon';
@@ -935,6 +936,7 @@ world.addPrisms(playTower.prisms());
 const trunkBlocks = new TrunkBlocks(world);
 trunkBlocks.add(house.surroundings?.trees ?? []);
 const slideSound = new SlideSound();
+const dropSound = new DropSound(); // the wind and the canopy in your own drop
 world.setDips(house.dips ?? []);
 bankPlants.addBodies(house.dips ?? [], world, house.surroundings?.grass?.lawns);
 // The edge of the game (shared/bounds.json): round the built-up area, or round the two houses while a game in the house runs.
@@ -5209,6 +5211,7 @@ renderer.setAnimationLoop((now: number) => {
     if (at) player.place(at.x, at.z, at.y, player.yaw, 0);
   }
   slideSound.update(player.slideSpeed); // the whoosh down the play tower's slide
+  dropSound.update(dt, player.chute !== null, player.airSpeed, player.canopy, player.steer);
   myChute.position.set(player.x, player.feet, player.z);
   myChute.rotation.y = player.yaw;
   parachutes.far = quality === 'low' ? 15 : 35;
