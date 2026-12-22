@@ -202,6 +202,14 @@ export function textureReady(texture: THREE.Texture): Promise<boolean> {
 /** Whether this is a phone or tablet, which gets the half-size files (here and in world/bakedLight.ts). */
 export const halfSize = HALF;
 
+/** A stack of pictures (a KTX2 texture array, laid out as glTF's UVs), or null where it can't be transcoded: there is no WebP copy of one. */
+export async function loadArray(url: string, renderer: THREE.WebGLRenderer): Promise<THREE.CompressedArrayTexture | null> {
+  const l = loader(renderer);
+  if (!l || !(await working)) return null;
+  const t = (await l.loadAsync(url)) as THREE.CompressedTexture;
+  return (t as THREE.CompressedArrayTexture).isCompressedArrayTexture ? (t as THREE.CompressedArrayTexture) : null;
+}
+
 /**
  * Any texture with a KTX2 file and a WebP file of the same picture (the baked light's pages, world/bakedLight.ts):
  * the KTX2 one where it can be transcoded, the WebP one otherwise. `flipY`: how the WebP file is uploaded (true,

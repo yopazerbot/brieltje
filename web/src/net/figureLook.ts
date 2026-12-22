@@ -109,6 +109,9 @@ const SKIN_SPEC = /* glsl */ `
   }
   ${SPEC}`;
 
+/** The light's sums with skin and cloth in them, for another shader that says what is which in `figSkin` and `figFuzz` (world/crowd.ts). */
+export const figureLights = fits ? LIGHTS.replace(SPEC, SKIN_SPEC).replace(SUM, SKIN_SUM) : LIGHTS;
+
 /** Puts the look into a figure's shader (net/swat.ts tinted, after the tint). */
 export function figureLook(shader: THREE.WebGLProgramParametersWithUniforms): void {
   shader.vertexShader = shader.vertexShader
@@ -119,5 +122,5 @@ export function figureLook(shader: THREE.WebGLProgramParametersWithUniforms): vo
     .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${DETAIL}`)
     // Skin a little oilier than baked; the visor a coated lens: more mirror than plain plastic.
     .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\nif ( figSlot == 2.0 ) material.roughness = clamp( material.roughness * 0.8, 0.36, 0.62 );\nif ( figSlot == 3.0 ) { material.specularColor = vec3( 0.09, 0.095, 0.11 ); material.specularColorBlended = material.specularColor; }');
-  if (fits) shader.fragmentShader = shader.fragmentShader.replace('#include <lights_physical_pars_fragment>', LIGHTS.replace(SPEC, SKIN_SPEC).replace(SUM, SKIN_SUM));
+  if (fits) shader.fragmentShader = shader.fragmentShader.replace('#include <lights_physical_pars_fragment>', figureLights);
 }

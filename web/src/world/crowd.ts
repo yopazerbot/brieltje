@@ -1,0 +1,213 @@
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { figureLights } from '../net/figureLook';
+import { loadArray } from './textureFiles';
+import type { Kind } from './villagers';
+
+/**
+ * The villagers near the eye, on Medium and up: people with a photographed skin, eyes, hair and clothes, in place of the
+ * plain figures (Yoshi, 22 Dec 2026: photorealistic everywhere). Low and phones never fetch this module or its files.
+ *
+ * As big games make a crowd: a few people (`LOOKS` in tools/crowd.py), several per kind of villager, all moving by the
+ * villagers' own clips (the same picture of bones, world/villagers.ts), all drawn with one material from one stack of
+ * pictures (tools/crowd_maps.py), and coloured by the villager's own row of the palette. So who walks where, what a
+ * villager wears in which colour and everything the server knows stay as they were; only what is drawn near you
+ * changes. Each look is one instanced mesh near and one with fewer triangles further off; beyond CROWD_M (villagers.ts) the plain
+ * far figures go on.
+ */
+const URL_GLB = '/models/crowd.glb';
+const URL_COLOUR = '/models/crowd/colour.ktx2';
+const URL_NORMAL = '/models/crowd/normal.ktx2';
+
+/** What of the villagers the crowd is drawn with. */
+export interface CrowdBase {
+  bones: THREE.Texture;
+  palette: THREE.Texture;
+  /** How many frames lie side by side in the bone picture, and how many of its texels one takes */
+  wrap: number;
+  rowW: number;
+  /** Per kind (its name): its number, its bones in the picture's order, and how many can be drawn */
+  kinds: Map<string, { bones: string[]; clips: Kind['clips']; room: number }>;
+  vertPars: string;
+}
+export interface Look {
+  near: Kind;
+  mid: Kind;
+}
+
+const VERT = /* glsl */ `
+attribute vec2 cAt;
+attribute vec2 cWhat;
+attribute float cShade;
+varying vec2 vAt;
+flat varying float vLayer;
+varying float vSky;
+`;
+const SKIN = /* glsl */ `
+mat4 vSkin = vSkinAt(aAnim.x) * (1.0 - aAnim.z) + vSkinAt(aAnim.y) * aAnim.z;
+objectNormal = normalize(mat3(vSkin) * objectNormal);
+// 31 is a colour of its own, in no group (tools/crowd_layout.py FIXED)
+float vGroup = cWhat.x > 30.5 && cWhat.x < 31.5 ? 0.0 : floor(cWhat.x / 16.0);
+// 9 is hair that a hat covers: the other way round, gone while the hat is on
+bool vHidden = vGroup > 8.5 ? (int(aLook.y + 0.5) & 4) != 0 : vGroup > 0.5 && ((int(aLook.y + 0.5) >> (int(vGroup) - 1)) & 1) == 0;
+vSlot = cWhat.x > 30.5 && cWhat.x < 31.5 ? 31.0 : mod(cWhat.x, 16.0);
+vRow = aAnim.w;
+vAt = cAt;
+vLayer = cWhat.y;
+vSky = cShade;
+vFade = aLook.x;
+`;
+
+const FRAG = /* glsl */ `
+uniform highp sampler2D uPal;
+uniform mediump sampler2DArray uColour;
+uniform mediump sampler2DArray uNormal;
+flat varying float vSlot;
+flat varying float vRow;
+flat varying float vLayer;
+varying vec2 vAt;
+varying float vSky;
+varying float vFade;
+float figSkin = 0.0, figFuzz = 0.0;
+`;
+
+const COLOUR = /* glsl */ `
+int cSlot = int(vSlot + 0.5);
+vec3 cBase = cSlot == 31 ? vec3(0.5) : texelFetch(uPal, ivec2(cSlot, int(vRow + 0.5)), 0).rgb;
+if (vLayer > -0.5) {
+  vec4 cPic = texture(uColour, vec3(vAt, vLayer));
+  // Hair and lashes: cut at their edge, which a smaller copy of the picture would thin.
+  vec2 cPx = fwidth(vAt) * 1024.0;
+  if (vLayer > 9.5 && cPic.a * (1.0 + 0.3 * max(0.0, log2(max(cPx.x, cPx.y)))) < 0.42) discard;
+  cBase *= cPic.rgb * 2.0;
+  // The eyes' picture has blue-green irises: brown ones for a dark skin and for half of the others, grey-blue for the rest.
+  if (cSlot == 31 && vLayer > 9.5) {
+    float cIris = smoothstep(0.02, 0.09, cBase.g - cBase.r);
+    float cLum = dot(cBase, vec3(0.3, 0.6, 0.1));
+    bool cBrown = texelFetch(uPal, ivec2(0, int(vRow + 0.5)), 0).g < 0.28 || fract(vRow * 0.618) < 0.5;
+    cBase = mix(cBase, cBrown ? cLum * vec3(0.85, 0.42, 0.18) : mix(cBase, vec3(cLum), 0.55) * 0.8, cIris);
+  }
+}
+// The palette's light skins were picked for the plain figures: a real one sends back about half of the light at most.
+if (cSlot == 0) cBase *= mix(1.0, 0.68, smoothstep(0.08, 0.6, dot(cBase, vec3(0.3, 0.6, 0.1))));
+diffuseColor.rgb = cBase;
+bool cCloth = cSlot == 2 || cSlot == 3 || cSlot == 5 || cSlot == 6;
+figSkin = cSlot == 0 ? 1.0 : 0.0;
+figFuzz = cCloth ? 1.0 : 0.0;
+`;
+const ROUGH = /* glsl */ `
+roughnessFactor = cSlot == 0 ? 0.5 : cSlot == 1 ? 0.52 : cSlot == 4 ? 0.55 : cSlot == 31 ? (vLayer > 9.5 ? 0.1 : 0.8) : cSlot == 10 ? 0.4 : cSlot == 11 || cSlot == 8 ? 0.35 : 0.9;
+`;
+const NORMAL = /* glsl */ `
+if (vLayer > -0.5 && vLayer < 9.5) {
+  vec3 cN = texture(uNormal, vec3(vAt, vLayer)).xyz * 2.0 - 1.0;
+  // The picture's own ways over the surface, from how it runs across the pixels (as three.js does it); v runs down in it.
+  vec3 q0 = dFdx(-vViewPosition), q1 = dFdy(-vViewPosition);
+  vec2 st0 = dFdx(vAt) * vec2(1.0, -1.0), st1 = dFdy(vAt) * vec2(1.0, -1.0);
+  vec3 q1p = cross(q1, normal), q0p = cross(normal, q0);
+  vec3 cT = q1p * st0.x + q0p * st1.x, cB = q1p * st0.y + q0p * st1.y;
+  float cD = max(dot(cT, cT), dot(cB, cB));
+  float cS = cD == 0.0 ? 0.0 : inversesqrt(cD) * faceDirection;
+  normal = normalize(cT * cS * cN.x + cB * cS * cN.y + normal * max(cN.z, 0.2));
+}
+`;
+/** What of the sky a point sees past its own body: all of what comes from all round, and a little of a lamp's or the sun's (their shadows aren't drawn on it). */
+const SKY = /* glsl */ `
+reflectedLight.indirectDiffuse *= vSky;
+reflectedLight.indirectSpecular *= vSky * vSky;
+reflectedLight.directDiffuse *= 0.55 + 0.45 * vSky;
+reflectedLight.directSpecular *= vSky;
+`;
+
+function crowdMaterial(base: CrowdBase, colour: THREE.Texture, normal: THREE.Texture): THREE.MeshStandardMaterial {
+  const m = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.85, metalness: 0, side: THREE.DoubleSide });
+  m.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, {
+      uBones: { value: base.bones }, uWrap: { value: base.wrap }, uRowW: { value: base.rowW }, uPal: { value: base.palette }, uColour: { value: colour }, uNormal: { value: normal },
+    });
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', `#include <common>\n${base.vertPars}\n${VERT}`)
+      .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>\n${SKIN}`)
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed = vHidden ? vec3(0.0) : (vSkin * vec4(transformed, 1.0)).xyz;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>\n${FRAG}`)
+      .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
+if (vFade < 0.999 && fract(sin(dot(floor(gl_FragCoord.xy), vec2(12.9898, 78.233))) * 43758.5453) > vFade) discard;`)
+      .replace('#include <color_fragment>', `#include <color_fragment>\n${COLOUR}`)
+      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\n${ROUGH}`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${NORMAL}`)
+      .replace('#include <lights_physical_pars_fragment>', figureLights)
+      .replace('#include <aomap_fragment>', `#include <aomap_fragment>\n${SKY}`);
+  };
+  m.customProgramCacheKey = () => 'crowd';
+  return m;
+}
+
+/** The crowd's looks per kind of villager (its name), or null where the pictures can't be used. */
+export async function loadCrowd(base: CrowdBase, renderer: THREE.WebGLRenderer): Promise<{ looks: Map<string, Look[]>; group: THREE.Group } | null> {
+  const [gltf, colour, normal] = await Promise.all([new GLTFLoader().loadAsync(URL_GLB), loadArray(URL_COLOUR, renderer), loadArray(URL_NORMAL, renderer)]);
+  if (!colour || !normal) return null;
+  for (const t of [colour, normal]) {
+    t.wrapS = t.wrapT = THREE.RepeatWrapping; // the knitting repeats
+    t.anisotropy = 4;
+    t.needsUpdate = true;
+  }
+  const material = crowdMaterial(base, colour, normal);
+  const group = new THREE.Group();
+  group.name = 'crowd';
+  const looks = new Map<string, Look[]>();
+  const made = new Map<string, Kind>();
+  const nodes: THREE.Mesh[] = [];
+  gltf.scene.traverse((o) => {
+    if ((o as THREE.Mesh).isMesh) nodes.push(o as THREE.Mesh);
+  });
+  for (const src of nodes) {
+    const kind = src.userData.kind as string;
+    const of = base.kinds.get(kind);
+    if (!of) continue;
+    const from = src.geometry.attributes;
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', from.position);
+    geo.setAttribute('normal', from.normal);
+    geo.setAttribute('cAt', from.uv);
+    geo.setAttribute('cWhat', from.uv1);
+    const n = from.position.count;
+    const shade = new Uint8Array(n * 4);
+    // Its points name their bones by the file's own list; the picture has them in the villagers' order.
+    const map = (src.userData.bones as string[]).map((b) => Math.max(0, of.bones.indexOf(`${kind}_${b}`)));
+    const ids = new Uint8Array(n * 4);
+    const joint = (from.skinIndex ?? from.joints_0) as THREE.BufferAttribute;
+    for (let i = 0; i < n; i++) {
+      shade[i * 4] = Math.round(from.color.getX(i) * 255);
+      for (let c = 0; c < 4; c++) ids[i * 4 + c] = map[joint.getComponent(i, c)] ?? 0;
+    }
+    geo.setAttribute('cShade', new THREE.InterleavedBufferAttribute(new THREE.InterleavedBuffer(shade, 4), 1, 0, true));
+    geo.setAttribute('skinIndex', new THREE.BufferAttribute(ids, 4));
+    geo.setAttribute('skinWeight', from.skinWeight);
+    geo.setIndex(src.geometry.index);
+    const anim = new THREE.InstancedBufferAttribute(new Float32Array(of.room * 4), 4).setUsage(THREE.DynamicDrawUsage);
+    const look = new THREE.InstancedBufferAttribute(new Float32Array(of.room * 4), 4).setUsage(THREE.DynamicDrawUsage);
+    geo.setAttribute('aAnim', anim);
+    geo.setAttribute('aLook', look);
+    geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0.8, 0), kind === 'cyclist' ? 1.5 : 1.3);
+    const mesh = new THREE.InstancedMesh(geo, material, of.room);
+    mesh.count = 0;
+    mesh.visible = false;
+    mesh.castShadow = false; // a patch on the ground instead (world/figureShadows.ts)
+    mesh.receiveShadow = true;
+    mesh.userData.ignoreRay = true;
+    mesh.userData.noAO = true;
+    mesh.raycast = () => {};
+    mesh.name = `crowd-${src.name}`;
+    group.add(mesh);
+    made.set(src.name, { mesh, clips: of.clips, anim, look });
+  }
+  for (const src of nodes) {
+    const near = made.get(src.name);
+    const mid = made.get(`${src.name}_mid`);
+    if (!near || !mid) continue;
+    const kind = src.userData.kind as string;
+    looks.set(kind, [...(looks.get(kind) ?? []), { near, mid }]);
+  }
+  return { looks, group };
+}

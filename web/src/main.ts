@@ -1060,7 +1060,7 @@ function prepareZombies(): void {
 }
 prepareZombies();
 // Villagers walking and cycling round the village, in every mode but Zombies (world/villagers.ts); loaded the first time they are needed.
-const villagers = new Villagers(world, () => quality === 'low' || phone, (root) => precompile(root));
+const villagers = new Villagers(world, () => quality === 'low' || phone, (root) => precompile(root), renderer);
 const villagerLook = new THREE.Vector3();
 scene.add(villagers.group);
 // FC Smetlede's football ground (world/footballGround.ts) and its training and watchers (world/footballLife.ts).

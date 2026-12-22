@@ -1,0 +1,252 @@
+"""The pictures of the villagers seen close by (tools/crowd.py makes their meshes), in web/public/models/crowd/.
+
+    tools/.venv/Scripts/python.exe tools/crowd_maps.py [--pack tools/.bin/mpfb_pack/data] [--size 1024] [--keep <folder>]
+
+From the MakeHuman system assets (CC0; `makehuman_system_assets_cc0.zip`, unpacked, not in the repository), laid out as
+tools/crowd_layout.py says, as two texture arrays compressed for the graphics chip (KTX2, Basis Universal):
+`colour.ktx2` (18 pictures) and `normal.ktx2` (the first 10).
+
+A villager's colours are its own (the palette), so a picture holds how much lighter or darker, and for skin how much
+redder, each point is than its garment's (or the skin's) own middle: half of that, so that twice as light still fits.
+What keeps its own colour (eyes, a tie) is there as it is. Alpha: the hair's, the brows' and the lashes' edges.
+MakeHuman's emblem and stripes on the jumper are taken out, and it is knitted.
+"""
+import argparse
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+import numpy as np
+from PIL import Image, ImageDraw, ImageFilter
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from crowd_layout import CLOTH, FACE_AT, FIXED, HAIR_AT, KNIT, LAYERS, NORMALS, PATCH, SHOE_AT, SKIN_LAYER, SKIN_RECTS, SKINS, TOP  # noqa: E402
+from ktx2 import RUNNER, fetch_encoder  # noqa: E402
+
+ROOT = Path(__file__).resolve().parent.parent
+OUT = ROOT / "web/public/models/crowd"
+
+
+def lin(c):
+    return np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4)
+
+
+def srgb(c):
+    c = np.clip(c, 0, 1)
+    return np.where(c <= 0.0031308, c * 12.92, 1.055 * c ** (1 / 2.4) - 0.055)
+
+
+def lum(c):
+    return c[..., 0] * 0.2126 + c[..., 1] * 0.7152 + c[..., 2] * 0.0722
+
+
+def load(path, size, mode="RGB"):
+    im = Image.open(path)
+    if mode == "RGB" and im.mode == "RGBA":
+        im = im.convert("RGBA").split()
+        im = Image.merge("RGB", im[:3])
+    return np.asarray(im.convert(mode).resize((size, size), Image.LANCZOS), np.float32) / 255
+
+
+def only(folder, word):
+    got = sorted(p for p in folder.glob("*.png") if word in p.name)
+    return got[0] if got else None
+
+
+def used(obj, size):
+    """Which pixels of its picture an asset uses (its faces drawn in it)."""
+    vt, im = [], Image.new("L", (size, size))
+    d = ImageDraw.Draw(im)
+    for line in open(obj, encoding="utf-8"):
+        if line.startswith("vt "):
+            u, v = line.split()[1:3]
+            vt.append((float(u) * size, (1 - float(v)) * size))
+        elif line.startswith("f "):
+            d.polygon([vt[int(c.split("/")[1]) - 1] for c in line.split()[1:]], fill=255, outline=255)
+    return np.asarray(im) > 0
+
+
+def spread(a, mask, n=14):
+    """The colours at an island's edge carried outward, so that a smaller copy of the picture doesn't mix in the ground."""
+    a, m = a.copy(), mask.copy()
+    for _ in range(n):
+        tot, cnt = np.zeros_like(a), np.zeros(m.shape, np.float32)
+        for dy, dx in ((0, 1), (0, -1), (1, 0), (-1, 0)):
+            s = np.roll(m, (dy, dx), (0, 1))
+            tot += np.roll(a, (dy, dx), (0, 1)) * s[..., None]
+            cnt += s
+        new = ~m & (cnt > 0)
+        a[new] = tot[new] / cnt[new][:, None]
+        m |= new
+    rest = a[mask].mean(0) if mask.any() else 0
+    a[~m] = rest
+    return a
+
+
+def to_normal(h, k):
+    """A height (in pixels) as a normal map, u to the right and v up."""
+    gx = (np.roll(h, -1, 1) - np.roll(h, 1, 1)) * 0.5 * k
+    gy = (np.roll(h, 1, 0) - np.roll(h, -1, 0)) * 0.5 * k  # up the picture
+    n = np.dstack([-gx, -gy, np.ones_like(h)])
+    return n / np.linalg.norm(n, axis=-1, keepdims=True)
+
+
+def knitting(size, across, up):
+    """Stocking stitch: columns of V's. Its height, 0 to 1."""
+    y, x = np.mgrid[0:size, 0:size].astype(np.float32) + 0.5
+    u, v = x / size * across, y / size * up
+    f = u % 1
+    left = f < 0.5
+    s = np.where(left, f * 2, 2 - f * 2)  # 0 at a column's side, 1 in its middle
+    w = (v + 0.75 * s) % 1  # the strands lean down to the middle
+    strand = np.sqrt(np.clip(1 - ((w - 0.5) / 0.52) ** 2, 0, 1)) * np.sqrt(np.clip(1 - ((s - 0.5) / 0.56) ** 2, 0, 1))
+    twist = 0.06 * np.sin((w * 3 + s * 2) * 2 * np.pi)
+    return np.clip(strand + twist * strand, 0, 1)
+
+
+def put(a, part, x, y, w, h):
+    """`part` into the square picture `a` at (x, y up) with its size, as fractions."""
+    n = a.shape[0]
+    x0, x1, y0, y1 = round(x * n), round((x + w) * n), round((1 - y - h) * n), round((1 - y) * n)
+    chans = [np.asarray(Image.fromarray(part[..., i].astype(np.float32), "F").resize((x1 - x0, y1 - y0), Image.LANCZOS)) for i in range(part.shape[2])]
+    a[y0:y1, x0:x1] = np.dstack(chans)
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--pack", default=str(ROOT / "tools/.bin/mpfb_pack/data"))
+    ap.add_argument("--size", type=int, default=1024)
+    ap.add_argument("--keep", default="", help="leave the pictures here as PNG")
+    ap.add_argument("--only", choices=("colour", "normal"), help="write one of the two (they can be made side by side)")
+    a = ap.parse_args()
+    N, pack = a.size, Path(a.pack)
+    col = np.full((LAYERS, N, N, 4), 0.5, np.float32)  # linear; alpha
+    col[..., 3] = 1
+    nor = np.zeros((NORMALS, N, N, 3), np.float32)
+    nor[..., 2] = 1
+    yy, xx = (np.mgrid[0:N, 0:N].astype(np.float32) + 0.5) / N
+    stitch = knitting(N, 12, 16)
+    fine = knitting(N, 150, 190)
+
+    for name, (layer, asset, rule) in CLOTH.items():
+        d = pack / "clothes" / asset
+        c = load(only(d, "diffuse"), N)
+        if name == "jumper":
+            # The emblem on the front: the back's cloth in its place. The orange stripes: the cloth beside them.
+            back = np.roll(c, round(0.392 * N), 1)
+            r = np.hypot(xx - 0.558, yy - 0.168)
+            k = np.clip((0.082 - r) / 0.012, 0, 1)[..., None]
+            c = c * (1 - k) + back * k
+            for _ in range(12):
+                odd = (c[..., 0] > c[..., 2] * 0.62) & (rule(xx, yy, c) == TOP)
+                odd = np.asarray(Image.fromarray((odd * 255).astype(np.uint8)).filter(ImageFilter.MaxFilter(5))) > 0
+                c = np.where(odd[..., None], np.roll(c, 9, 1), c)
+        soft = np.dstack([np.asarray(Image.fromarray((c[..., i] * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(N / 100)), np.float32) / 255 for i in range(3)])
+        slot = rule(xx, yy, c if name == "suit" else soft)
+        mask = used(d / f"{asset}.obj", N)
+        ao = only(d, "_ao")
+        light = lin(c) * (0.35 + 0.65 * load(ao, N, "L")[..., None] if ao else 1)
+        L = lum(light)
+        out = light.copy()
+        for s in np.unique(slot):
+            m = (slot == s) & mask
+            if s == -1 or not m.any() or (s == FIXED and name != "jacket"):
+                continue
+            rel = np.clip(L[slot == s] / L[m].mean(), 0, 4)
+            if s == FIXED:  # the shirt under the jacket: off-white with soft grey stripes, whatever the jacket's colour
+                out[slot == s] = (0.36 * rel[:, None] ** 0.4) * np.array([1.0, 0.97, 0.9])
+                continue
+            # The two-tone shirts' stripes are softened: any colour of the palette goes with them then.
+            out[slot == s] = (rel ** (0.35 if name in ("stripes", "skirt") and s == TOP else 0.8) * 0.5)[:, None]
+        nm = only(d, "normal")
+        n = load(nm, N) * 2 - 1 if nm else to_normal(L / max(1e-4, L[mask].mean()), 0.5)
+        if name == "jumper":
+            wool = (slot == TOP) & mask
+            out[wool] *= (0.74 + 0.4 * fine[wool])[:, None]
+            f = to_normal(fine, 1.6)
+            n = np.where(wool[..., None], np.dstack([n[..., 0] + f[..., 0], n[..., 1] + f[..., 1], n[..., 2]]), n)
+        col[layer, ..., :3] = spread(out, mask)
+        n = spread(n, mask)
+        nor[layer] = n / np.maximum(1e-4, np.linalg.norm(n, axis=-1, keepdims=True))
+        print(name, "used %.0f %%" % (100 * mask.mean()), {int(s): round(float(((slot == s) & mask).mean()), 3) for s in np.unique(slot)})
+
+    for name, (layer, x, y, s) in SHOE_AT.items():
+        d = pack / "clothes" / name
+        c = lin(load(only(d, "diffuse"), N))
+        mask = used(d / f"{name}.obj", N)
+        L = lum(c)
+        out = spread(np.repeat((np.clip(L / L[mask].mean(), 0, 4) ** 0.8 * 0.5)[..., None], 3, 2), mask)
+        nm = only(d, "normal")
+        n = spread(load(nm, N) * 2 - 1 if nm else to_normal(np.clip(L / L[mask].mean(), 0, 3), 0.8), mask)
+        put(col[layer, ..., :3], out, x, y, s, s)
+        put(nor[layer], n / np.maximum(1e-4, np.linalg.norm(n, axis=-1, keepdims=True)), x, y, s, s)
+
+    col[KNIT, ..., :3] = ((0.55 + 0.62 * stitch) * 0.5)[..., None]
+    nor[KNIT] = to_normal(stitch, 14)
+
+    lash = load(only(pack / "eyelashes/eyelashes01", ".png"), 512, "RGBA")
+    eye = lin(load(pack / "eyes/materials/bluegreen_eye.png", 512))
+    brow = load(only(pack / "eyebrows/eyebrow001", ".png"), 512, "RGBA")
+    for name, asset in SKINS.items():
+        layer = SKIN_LAYER[name]
+        c = lin(load(only(pack / "skins" / asset, "diffuse"), 2048))
+
+        def crop(r):
+            return c[round((1 - r[3]) * 2048):round((1 - r[1]) * 2048), round(r[0] * 2048):round(r[2] * 2048)]
+
+        # MakeHuman's web address, in a corner no face uses: plain skin over it.
+        c[round(0.735 * 2048):, round(0.968 * 2048):] = c[round(0.4 * 2048), round(0.8 * 2048)]
+        head = crop(SKIN_RECTS["head"][0])
+        h, w = L.shape
+        ref = np.median(head[round(0.32 * h):round(0.68 * h), round(0.52 * w):round(0.8 * w)].reshape(-1, 3), 0)  # the face's own colour: the palette's skin
+        for src, to in SKIN_RECTS.values():
+            put(col[layer, ..., :3], np.clip(crop(src) / ref, 0, 2) * 0.45, to[0], to[1], to[2] - to[0], to[3] - to[1])
+        n = N
+        col[layer, round((1 - PATCH[3]) * n):round((1 - PATCH[1]) * n), round(PATCH[0] * n):round(PATCH[2] * n), :3] = 0.48
+        x, y, s = FACE_AT["eye"]
+        put(col[layer, ..., :3], eye, x, y, s, s)
+        for key, pic in (("brow", brow), ("lash", lash)):
+            x, y, s = FACE_AT[key]
+            put(col[layer], np.dstack([np.full(pic.shape[:2] + (3,), 0.4, np.float32), pic[..., 3]]), x, y, s, s)
+
+    for name, (layer, x, y, s) in HAIR_AT.items():
+        d = pack / "hair" / name
+        p = load(only(d, "diffuse"), N, "RGBA")
+        near = Image.fromarray((used(d / f"{name}.obj", N) * 255).astype(np.uint8)).filter(ImageFilter.MaxFilter(9))
+        p[..., 3] *= np.asarray(near) > 0  # only what the hair uses: the maker's web address goes
+        L, m = lum(lin(p[..., :3])), p[..., 3] > 0.5
+        v = spread(np.repeat((np.clip(L / L[m].mean(), 0, 6) ** 0.95 * 0.42)[..., None], 3, 2), m, 20)
+        put(col[layer], np.dstack([v, p[..., 3]]), x, y, s, s)
+
+    OUT.mkdir(parents=True, exist_ok=True)
+    wasm = fetch_encoder()
+    how = {
+        "colour": ["-etc1s", "-quality", "170"],
+        "normal": ["-uastc", "-uastc_level", "2", "-uastc_rdo_l", "6", "-normal_map", "-mip_renorm", "-ktx2_zstandard_level", "18"],
+    }
+    with tempfile.TemporaryDirectory(prefix="crowd-") as t:
+        for what, flags in how.items():
+            if a.only not in (None, what):
+                continue
+            files = []
+            for i in range(LAYERS if what == "colour" else NORMALS):
+                if what == "colour":
+                    im = Image.fromarray(np.round(np.dstack([srgb(col[i, ..., :3]), np.clip(col[i, ..., 3], 0, 1)]) * 255).astype(np.uint8), "RGBA")
+                else:
+                    im = Image.fromarray(np.round((nor[i] * 0.5 + 0.5).clip(0, 1) * 255).astype(np.uint8), "RGB")
+                im.save(Path(t) / f"{what}{i:02d}.png", compress_level=1)
+                if a.keep:
+                    Path(a.keep).mkdir(parents=True, exist_ok=True)
+                    im.save(Path(a.keep) / f"{what}{i:02d}.png")
+                files += ["-file", f"{what}{i:02d}.png"]
+            run = subprocess.run(["node", "--no-warnings", str(RUNNER), str(wasm), t, *flags, "-ktx2", "-mipmap", "-tex_type", "2darray", *files, "-output_file", f"{what}.ktx2"], capture_output=True, text=True,
+                                 stdin=subprocess.DEVNULL)
+            if run.returncode or not (Path(t) / f"{what}.ktx2").exists():
+                sys.exit(f"{what}: basisu failed\n{run.stdout[-2500:]}\n{run.stderr[-1500:]}")
+            (OUT / f"{what}.ktx2").write_bytes((Path(t) / f"{what}.ktx2").read_bytes())
+            print(f"{what}.ktx2 {(OUT / f'{what}.ktx2').stat().st_size / 1024:.0f} KB")
+
+
+if __name__ == "__main__":
+    main()

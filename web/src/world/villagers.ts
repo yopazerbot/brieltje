@@ -6,6 +6,7 @@ import type { Obstacle } from './traffic';
 import { nextFrame } from '../pause';
 import { sound } from '../sound';
 import { figureShadowMesh } from './figureShadows';
+import type { CrowdBase, Look } from './crowd';
 import { noShoot } from '../../shared/zones.mjs';
 import { buildVillagers, dice, rebuildHub, villagerPose, VILLAGER_DOWN_S, type VillagerDef, type VillagerPaths, type VillagerPose, type VillagerSet } from '../../shared/villagers.mjs';
 
@@ -85,6 +86,12 @@ const IDLES = ['Idle', 'Idle2', 'Idle3'];
 const IDLE_S = 8;
 /** Beyond this far (m) a villager is drawn with far fewer triangles: [desktop, phone or Low]. */
 const FAR_M = [26, 18];
+/** Up to how far off (m) the people of world/crowd.ts are drawn on Medium and up, and up to how far with all their triangles. */
+const CROWD_M = 42;
+const CROWD_NEAR_M = 9;
+const PLAIN = 255; // no look: always the plain figure
+/** s after the page's start of the villagers before they are fetched: play has begun by then. */
+const CROWD_AFTER = 4;
 const FADE = 0.9; // s to fade in or out
 /** How far off they are drawn: [desktop, phone or Low]; and the share of them a phone or Low shows. */
 const REACH = [105, 65];
@@ -104,7 +111,7 @@ interface Clip {
   dist: number;
 }
 
-interface Kind {
+export interface Kind {
   mesh: THREE.InstancedMesh;
   clips: Map<string, Clip>;
   anim: THREE.InstancedBufferAttribute;
@@ -367,6 +374,12 @@ export class Villagers {
   private palData = new Uint8Array(16 * PALETTE_ROWS * 4);
   private palTex: THREE.DataTexture;
   private palFree: number[] = [];
+  /** Near the eye on Medium and up: people with skin, eyes and real clothes (world/crowd.ts), by kind; null until they are in. */
+  private crowd: Look[][] | null = null;
+  private crowdJob: Promise<void> | null = null;
+  private crowdBase: CrowdBase | null = null;
+  /** Which of its kind's looks each palette row's villager has. */
+  private lookOf = new Uint8Array(PALETTE_ROWS);
   private patches = shadowPatches(96);
   private leashes: THREE.LineSegments;
   /** Those near enough to draw, by number; `order` the same, nearest first */
@@ -387,6 +400,8 @@ export class Villagers {
   private hubDone: boolean[] = [];
   private hubTried: number[] = [];
   private extras: (() => readonly Extra[])[] = [];
+  /** Every mesh drawn so far, and how many figures it holds this frame. */
+  private used = new Map<Kind, number>();
   private prevCars: { x: number; z: number }[] = [];
   private carSpeed: number[] = [];
 
@@ -394,7 +409,7 @@ export class Villagers {
    * `cheap`: Low or a phone (fewer, nearer). `compile`: builds a group's shaders ahead (src/main.ts precompile), so the
    * first villagers to appear don't stop the game for a moment.
    */
-  constructor(private world: World, private cheap: () => boolean = () => false, private compile?: (root: THREE.Object3D) => Promise<unknown>) {
+  constructor(private world: World, private cheap: () => boolean = () => false, private compile?: (root: THREE.Object3D) => Promise<unknown>, private renderer?: THREE.WebGLRenderer) {
     this.group.name = 'villagers';
     this.group.visible = false;
     this.group.add(this.patches);
@@ -556,6 +571,10 @@ export class Villagers {
     this.boneTex.generateMipmaps = false;
     this.boneTex.needsUpdate = true;
     const material = villagerMaterial(this.boneTex, this.palTex, wrap, width);
+    this.crowdBase = {
+      bones: this.boneTex, palette: this.palTex, wrap, rowW: width, vertPars: VERT_PARS,
+      kinds: new Map(found.map((f, k) => [KINDS[k], { bones: f.mesh.skeleton.bones.map((b) => b.name), clips: f.clips, room: ALL[k] }])),
+    };
     const lod = (src: THREE.SkinnedMesh, k: number, clips: Map<string, Clip>, bones: THREE.Bone[], label: string): Kind => {
       const geo = new THREE.BufferGeometry();
       for (const a of ['position', 'normal', 'uv', 'skinWeight']) if (src.geometry.attributes[a]) geo.setAttribute(a, src.geometry.attributes[a]);
@@ -587,6 +606,28 @@ export class Villagers {
       this.kinds[k] = lod(src, k, clips, src.skeleton.bones, '');
       this.fars[k] = far ? lod(far, k, clips, src.skeleton.bones, '-far') : null;
     });
+  }
+
+  /** The people near the eye, fetched once the villagers have been out for a while (`CROWD_AFTER`), and shown when their shaders are built. */
+  private async bringCrowd(): Promise<void> {
+    if (!this.crowdBase || !this.renderer) return;
+    try {
+      const { loadCrowd } = await import('./crowd');
+      const got = await loadCrowd(this.crowdBase, this.renderer);
+      if (!got) return;
+      this.group.add(got.group);
+      if (this.compile) {
+        // Shown for the moment the shaders are gathered (nothing is drawn), as `load` does.
+        const all = got.group.children;
+        for (const m of all) m.visible = true;
+        const done = this.compile(got.group);
+        for (const m of all) m.visible = false;
+        await done;
+      }
+      this.crowd = KINDS.map((k) => got.looks.get(k) ?? []);
+    } catch (e) {
+      console.warn('villagers: the people near by not loaded', e);
+    }
   }
 
   /** What the traffic stops for: villagers on a carriageway (crossing, cycling on the road). */
@@ -1075,6 +1116,9 @@ export class Villagers {
     const skin = pickW(SKINS, SKIN_W);
     cols[0] = skin;
     cols[1] = k === ELDER ? pick(GREYS) : pick(HAIRS);
+    // Fair or red hair doesn't go with a brown skin: a dark one in its place (no dice, so the rest stays as it was).
+    const tone = SKINS.indexOf(skin);
+    if (k !== ELDER && tone > 3) cols[1] = HAIRS[tone % 3];
     cols[2] = pickW(TOPS, TOP_W);
     cols[3] = pickW(BOTTOMS, BOTTOM_W);
     // A dark top over dark trousers reads as one black shape: throw again for the trousers, twice at most.
@@ -1113,6 +1157,9 @@ export class Villagers {
       for (const [bit, p] of extras) if (chance(p)) f |= bit;
     }
     if (set) for (const [i, col] of Object.entries(set)) cols[Number(i)] = col;
+    // Which of its kind's people it is near by (world/crowd.ts): the last of its dice, so all it had before stays as it
+    // was. A football kit (it names the socks' colour) only the plain figure has.
+    this.lookOf[v.pal] = set && 7 in set ? PLAIN : Math.floor(rnd() * PLAIN);
     // Flags given for someone else's figure keep a head of hair: its own pick when they name none.
     v.flags = flags === undefined ? f : flags & (HAIR_A | HAIR_B) ? flags : flags | (f & (HAIR_A | HAIR_B));
     for (let i = 0; i < 16; i++) {
@@ -1379,14 +1426,24 @@ export class Villagers {
   private draw(eye: THREE.Vector3): void {
     this.umbrellas();
     const counts = this.kinds.map(() => 0);
-    const nears = this.kinds.map(() => 0);
-    const fars = this.kinds.map(() => 0);
-    const farFrom = FAR_M[this.cheap() ? 1 : 0];
+    const cheap = this.cheap();
+    const farFrom = FAR_M[cheap ? 1 : 0];
+    if (!cheap && !this.crowdJob && this.order.length && this.clock > CROWD_AFTER) this.crowdJob = this.bringCrowd();
+    const crowd = cheap ? null : this.crowd;
+    const used = this.used;
+    for (const k of used.keys()) used.set(k, 0);
     // The near figure or, further off, the one with far fewer triangles; and its place in that mesh.
-    const pickLod = (kind: number, x: number, z: number): [Kind, number] => {
-      const far = this.fars[kind];
-      if (far && Math.hypot(x - eye.x, z - eye.z) > farFrom) return [far, fars[kind]++];
-      return [this.kinds[kind], nears[kind]++];
+    const pickLod = (kind: number, x: number, z: number, pal: number): [Kind, number] => {
+      const d = Math.hypot(x - eye.x, z - eye.z);
+      const looks = crowd?.[kind];
+      let k = this.kinds[kind];
+      if (looks?.length && d < CROWD_M && this.lookOf[pal] !== PLAIN) {
+        const look = looks[this.lookOf[pal] % looks.length];
+        k = d < CROWD_NEAR_M ? look.near : look.mid;
+      } else if (d > farFrom) k = this.fars[kind] ?? k;
+      const i = used.get(k) ?? 0;
+      used.set(k, i + 1);
+      return [k, i];
     };
     let patches = 0;
     const lead = this.leashes.geometry.attributes.position as THREE.BufferAttribute;
@@ -1397,7 +1454,7 @@ export class Villagers {
       if (counts[v.kind] >= MAX[v.kind]) continue;
       v.drawn = true;
       counts[v.kind]++;
-      const [k, i] = pickLod(v.kind, v.x, v.z);
+      const [k, i] = pickLod(v.kind, v.x, v.z, v.pal);
       const fade = Math.min(v.fade, this.shown);
       _q.setFromAxisAngle(UP, v.yaw);
       let y = v.y;
@@ -1460,7 +1517,7 @@ export class Villagers {
     for (const e of this.extras.flatMap((fn) => fn())) {
       if (!this.kinds[e.kind] || counts[e.kind] >= ALL[e.kind]) continue;
       counts[e.kind]++;
-      const [k, i] = pickLod(e.kind, e.x, e.z);
+      const [k, i] = pickLod(e.kind, e.x, e.z, e.pal);
       _m.compose(_v.set(e.x, e.y, e.z), e.quat ?? _q.setFromAxisAngle(UP, e.yaw), _s.setScalar(e.scale));
       k.mesh.setMatrixAt(i, _m);
       const [rA, rB, mix] = this.rows(k.clips.get(e.clip), e.time);
@@ -1473,20 +1530,15 @@ export class Villagers {
         this.patches.setMatrixAt(patches++, _m);
       }
     }
-    const show = (k: Kind | null, n: number, kind: number) => {
-      if (!k) return;
-      k.mesh.count = Math.min(ALL[kind], n);
-      k.mesh.visible = k.mesh.count > 0;
-      if (!k.mesh.count) return;
+    for (const [k, n] of used) {
+      k.mesh.count = n;
+      k.mesh.visible = n > 0;
+      if (!n) continue;
       k.mesh.instanceMatrix.needsUpdate = true;
       k.anim.needsUpdate = true;
       k.look.needsUpdate = true;
       k.mesh.computeBoundingSphere();
-    };
-    this.kinds.forEach((k, kind) => {
-      show(k, nears[kind], kind);
-      show(this.fars[kind], fars[kind], kind);
-    });
+    }
     this.patches.count = patches;
     this.patches.instanceMatrix.needsUpdate = true;
     this.leashes.geometry.setDrawRange(0, leads * 6);
