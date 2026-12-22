@@ -6,6 +6,7 @@ import { muzzleFlash } from '../world/effects';
 import { wearPaint } from '../world/paintOn';
 import { halfSize, loadFile } from '../world/textureFiles';
 import { gripPose, fitGrip, slideBack, alignHand } from './grip';
+import { Jolt, limping, type Blow } from './limp';
 import type { RiderFeel } from '../world/horses';
 
 /**
@@ -112,8 +113,12 @@ export interface Body {
   flash(): THREE.Vector3 | null;
   /** Where the muzzle of the gun they hold is now; null without one in view */
   muzzle?(): THREE.Vector3 | null;
-  /** A short flinch when hit */
-  flinch?(): void;
+  /** A short flinch when hit; `by`: where the hit came from (they rock away from it) */
+  flinch?(by?: Blow): void;
+  /** What puts them down now, or just did: which way they fall (net/limp.ts) */
+  fell?(by: Blow): void;
+  /** Down: where the body has come to lie, away from its root (net/limp.ts); null: at the root */
+  lies?: { x: number; y: number; z: number } | null;
   /** Throwing a grenade (THROW) */
   throwNade?(): void;
   /** Down from a glide (a parachute): the knees give `depth` m and are straight again `time` s later */
@@ -1121,6 +1126,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
     flinch.setLoop(THREE.LoopOnce, 1);
   }
 
+  const jolt = new Jolt();
   let flashTime = 0;
   let recoil = 0;
   let lowW = 0; // CARRY: how far the gun is carried low
@@ -1342,8 +1348,9 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       const w = (paint.userData.figWind ??= { value: new THREE.Vector2() }).value as THREE.Vector2;
       w.set(strength, strength > 0 ? (performance.now() / 1000) % 1000 : 0);
     },
-    flinch() {
-      flinch?.reset().setEffectiveWeight(0.9).play();
+    flinch(by) {
+      flinch?.reset().setEffectiveWeight(by ? 0.45 : 0.9).play(); // the rest of it is the jolt's
+      if (by) jolt.push(root.matrixWorld.elements[12] - by.x, root.matrixWorld.elements[14] - by.z, by.power);
     },
     throwNade() {
       throwT = 0;
@@ -2132,6 +2139,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
           rotateWorld(neck, side, -0.1 * aimW);
         }
       }
+      jolt.pose(dt, spine, neck, head, rotateWorld);
       if (plantW > 0.01) {
         // Landing hard: the body over the knees, down to the hand; the head up, the eyes ahead.
         side.set(0, 0, -1).applyQuaternion(rootQ).setY(0).normalize().cross(UP).normalize();
@@ -2481,5 +2489,5 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       plant();
     },
   };
-  return body;
+  return limping(body, figure, () => lowDetail, () => shownGun);
 }

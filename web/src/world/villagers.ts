@@ -7,6 +7,7 @@ import { nextFrame } from '../pause';
 import { sound } from '../sound';
 import { figureShadowMesh } from './figureShadows';
 import type { CrowdBase, Look } from './crowd';
+import { LimpCrowd, limpRig, type Fallen, type LimpRig } from './limpCrowd';
 import { noShoot } from '../../shared/zones.mjs';
 import { buildVillagers, dice, rebuildHub, villagerPose, VILLAGER_DOWN_S, type VillagerDef, type VillagerPaths, type VillagerPose, type VillagerSet } from '../../shared/villagers.mjs';
 
@@ -99,6 +100,10 @@ const CHEAP_SHARE = 0.6;
 /** A villager that is hit: how long it takes to tip over (s), and how long it lies before it fades away. */
 const FALL = 0.45;
 const LIE = 1.7;
+/** Medium and up: how many may lie limp at once (world/limpCrowd.ts), how many of them falling, and how long one lies before it fades (s). */
+const LIMP_ROWS = 12;
+const LIMP_FALLING = 6;
+const LIMP_LIE = 3.2;
 
 const UMB = 1, BAG = 2, HAT = 4, SCARF = 8, SPECS = 16, HAIR_A = 32, HAIR_B = 64, BEARD = 128;
 
@@ -168,6 +173,11 @@ interface V {
   downAt: number;
   fallX: number;
   fallZ: number;
+  /** Limp (world/limpCrowd.ts), else it tips over; the rows it was last drawn from */
+  limp: Fallen | null;
+  rowA: number;
+  rowB: number;
+  rowMix: number;
   away: boolean;
   /** A little jump (paint, a fright): when it started */
   hopAt: number;
@@ -373,6 +383,9 @@ export class Villagers {
   private boneTex: THREE.DataTexture | null = null;
   private palData = new Uint8Array(16 * PALETTE_ROWS * 4);
   private palTex: THREE.DataTexture;
+  /** Those hit go limp (world/limpCrowd.ts), by kind (null: it tips over) */
+  private limp: LimpCrowd | null = null;
+  private limpRigs: (LimpRig | null)[] = [];
   private palFree: number[] = [];
   /** Near the eye on Medium and up: people with skin, eyes and real clothes (world/crowd.ts), by kind; null until they are in. */
   private crowd: Look[][] | null = null;
@@ -558,18 +571,23 @@ export class Villagers {
     }
     // Several frames to a line of the picture when there are many (the walks, the standing loops): WebGL 2 only
     // promises pictures 2048 high.
-    const wrap = Math.ceil(rows.length / 2048);
-    const lines = Math.ceil(rows.length / wrap);
+    const all = rows.length + LIMP_ROWS; // and a row for each limp one
+    const wrap = Math.ceil(all / 2048);
+    const lines = Math.ceil(all / wrap);
     const rowFloats = width * 4 * wrap;
     const out = new Uint16Array(rowFloats * lines);
+    const place = (r: number) => Math.floor(r / wrap) * rowFloats + (r % wrap) * width * 4;
     rows.forEach((line, r) => {
-      const at = Math.floor(r / wrap) * rowFloats + (r % wrap) * width * 4;
+      const at = place(r);
       for (let i = 0; i < line.length; i++) out[at + i] = THREE.DataUtils.toHalfFloat(line[i]);
     });
     this.boneTex = new THREE.DataTexture(out, width * wrap, lines, THREE.RGBAFormat, THREE.HalfFloatType);
     this.boneTex.minFilter = this.boneTex.magFilter = THREE.NearestFilter;
     this.boneTex.generateMipmaps = false;
     this.boneTex.needsUpdate = true;
+    this.boneTex.onUpdate = (tex: THREE.Texture) => (tex.userData.up = true);
+    this.limp = new LimpCrowd({ tex: this.boneTex, at: place }, Array.from({ length: LIMP_ROWS }, (_, i) => rows.length + i), this.world, LIMP_FALLING);
+    this.limpRigs = found.map((f, k) => (k === BIKE || k === DOG ? null : limpRig(f.mesh, `${KINDS[k]}_`, TALL[k])));
     const material = villagerMaterial(this.boneTex, this.palTex, wrap, width);
     this.crowdBase = {
       bones: this.boneTex, palette: this.palTex, wrap, rowW: width, vertPars: VERT_PARS,
@@ -801,7 +819,7 @@ export class Villagers {
   }
 
   /** Your shot or blast hit villager `id` (`from`: where it came from): true if it could be hit, and then it falls. */
-  hit(id: number, from?: { x: number; z: number }): boolean {
+  hit(id: number, from?: { x: number; z: number; power?: number }): boolean {
     const v = this.active.get(id);
     if (!v || !this.canHit(v)) return false;
     this.down(id, VILLAGER_DOWN_S, from);
@@ -809,7 +827,7 @@ export class Villagers {
   }
 
   /** Villager `id` is down (someone hit it, or it was down when you joined: then `quiet`), back in `seconds`. */
-  down(id: number, seconds: number, from?: { x: number; z: number }, quiet = false): void {
+  down(id: number, seconds: number, from?: { x: number; z: number; power?: number }, quiet = false): void {
     if (!Number.isInteger(id) || id < 0 || id >= (this.set ? this.set.list.length : MOST) || !(seconds > 0)) return;
     this.downs.set(id, this.now + Math.min(seconds, 600));
     const v = this.active.get(id);
@@ -828,8 +846,20 @@ export class Villagers {
     fz /= L;
     v.fallX = fx;
     v.fallZ = fz;
+    const rig = this.limpRigs[v.kind];
+    if (rig && v.drawn && !this.cheap()) {
+      const power = from?.power ?? 1.8;
+      _m.compose(_v.set(v.x, v.y, v.z), _q.setFromAxisAngle(UP, v.yaw), _s.setScalar(v.scale));
+      v.limp = this.limp?.fall(rig, v.rowA, v.rowB, v.rowMix, _m, v.yaw, v.sit ? 0 : Math.min(3, v.speed), fx * power, fz * power) ?? null;
+    }
     v.once = '';
     cry(v.x, v.y, v.z, v.kind, false);
+  }
+
+  /** No longer limp: its row of the bones' picture is free again. */
+  private stand(v: V): void {
+    if (v.limp) this.limp?.release(v.limp);
+    v.limp = null;
   }
 
   /** Those down when you join: [number, ms until it is back] each. */
@@ -838,6 +868,7 @@ export class Villagers {
     for (const v of this.order) {
       if (v.away) v.placed = false;
       v.away = false;
+      this.stand(v);
       v.downAt = -1;
     }
     if (!Array.isArray(list)) return;
@@ -945,7 +976,7 @@ export class Villagers {
       id: def.id, def, kind, x: p.x, y: 0, z: p.z, yaw: p.yaw, scale: kind === DOG ? 0.72 + r() * 0.36 : kind === CHILD ? 0.9 + r() * 0.18 : 0.95 + r() * 0.1, ground: 0, gx: p.x, gz: p.z,
       speed: p.speed, sit: p.sit, talk: p.talk, road: p.road, placed: false, still: 0, groundAt: this.clock + (def.id % 20) * 0.1,
       clip: kind === BIKE ? 'Ride' : p.sit ? 'Sit' : 'Idle', time: r() * IDLE_S, from: '', fromTime: 0, blend: 1, once: '', onceEnd: 0, fade: 0, pal, flags: 0, waved: -1e9,
-      holdUntil: 0, avoid: 0, dodgeUntil: 0, dodgeX: 0, dodgeZ: 0, downAt: -1, fallX: 0, fallZ: 1, away: false, hopAt: -1e9, topWas: null, drawn: false, dist: 0, pk: false,
+      holdUntil: 0, avoid: 0, dodgeUntil: 0, dodgeX: 0, dodgeZ: 0, downAt: -1, fallX: 0, fallZ: 1, limp: null, rowA: 0, rowB: 0, rowMix: 0, away: false, hopAt: -1e9, topWas: null, drawn: false, dist: 0, pk: false,
     };
     this.dress(v);
     if (def.jog) v.flags &= ~(BAG | SCARF | UMB);
@@ -962,6 +993,7 @@ export class Villagers {
   }
 
   private remove(v: V): void {
+    this.stand(v);
     v.topWas = null;
     this.palFree.push(v.pal);
     this.active.delete(v.id);
@@ -1194,8 +1226,10 @@ export class Villagers {
     let show = p.here && this.out(d) && v.dist < R + 15 && !v.away && this.want && !(d.kind === DOG && this.downs.has(d.leader));
     if (v.downAt >= 0) {
       // Falling, lying a moment, then it fades away.
-      show = this.clock - v.downAt < LIE;
+      show = this.clock - v.downAt < (v.limp ? LIMP_LIE : LIE);
+      if (v.limp) this.limp!.step(v.limp, this.limpRigs[v.kind]!, dt);
       if (!show && v.fade <= 0) {
+        this.stand(v);
         v.downAt = -1;
         v.away = true;
       }
@@ -1461,7 +1495,7 @@ export class Villagers {
       const hop = this.clock - v.hopAt;
       if (hop < 0.4) y += 0.3 * Math.sin((Math.PI * hop) / 0.4);
       const down = v.downAt >= 0;
-      if (down) {
+      if (down && !v.limp) {
         // Tipping over, away from the shot, with a little bounce as it lands; it lies on the ground, not in it.
         const ft = this.clock - v.downAt;
         const f = Math.min(1, ft / FALL);
@@ -1470,7 +1504,8 @@ export class Villagers {
         _q.premultiply(_q2.setFromAxisAngle(_v.set(v.fallZ, 0, -v.fallX), ang));
         y += 0.14 * Math.sin(ang) * v.scale;
       }
-      _m.compose(_v.set(v.x, y, v.z), _q, _s.setScalar(v.scale));
+      if (v.limp) _m.copy(v.limp.inst);
+      else _m.compose(_v.set(v.x, y, v.z), _q, _s.setScalar(v.scale));
       k.mesh.setMatrixAt(i, _m);
       const [a0, a1, af] = this.rows(k.clips.get(v.clip), v.time);
       let [rA, rB, mix] = [a0, a1, af];
@@ -1478,6 +1513,8 @@ export class Villagers {
         const [f0] = this.rows(k.clips.get(v.from), v.fromTime);
         [rA, rB, mix] = [f0, a0, v.blend];
       }
+      if (v.limp) rA = rB = v.limp.row;
+      else if (!down) (v.rowA = rA), (v.rowB = rB), (v.rowMix = mix);
       k.anim.setXYZW(i, rA, rB, mix, v.pal);
       k.look.setXYZW(i, fade, v.flags, 0, 0);
       const d = Math.hypot(v.x - eye.x, v.z - eye.z);

@@ -198,3 +198,8 @@ test('fewer iterations (phones) still settle', () => {
   assert.equal(rd.awake, false);
   assert.ok(finite(rd) && rd.lowest() > -0.01);
 });
+
+test('the villagers\' and the players\' own bones go with the right part', () => {
+  for (const [bone, like] of [['ClavicleL', 'Chest'], ['ClavicleR', 'Chest'], ['ToeL', 'LowerLegL'], ['ToeR', 'LowerLegR'], ['FootR', 'LowerLegR'], ['HandL', 'LowerArmL']])
+    assert.equal(segmentOf(bone), segmentOf(like), bone);
+});

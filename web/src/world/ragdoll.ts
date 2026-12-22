@@ -50,12 +50,12 @@ export function segmentOf(name: string): number {
   const n = name.replace(/_\d+$/, '').replace(/[._\s]/g, '').toLowerCase();
   const table: Record<string, number> = {
     root: S_PELVIS, hips: S_PELVIS, spine: S_PELVIS,
-    chest: S_CHEST, shoulderl: S_CHEST, shoulderr: S_CHEST,
+    chest: S_CHEST, shoulderl: S_CHEST, shoulderr: S_CHEST, clavicle: S_CHEST, claviclel: S_CHEST, clavicler: S_CHEST,
     neck: S_HEAD, head: S_HEAD,
     upperarml: S_UARM_L, lowerarml: S_LARM_L, handl: S_LARM_L,
     upperarmr: S_UARM_R, lowerarmr: S_LARM_R, handr: S_LARM_R,
-    upperlegl: S_THIGH_L, lowerlegl: S_SHIN_L, footl: S_SHIN_L,
-    upperlegr: S_THIGH_R, lowerlegr: S_SHIN_R, footr: S_SHIN_R,
+    upperlegl: S_THIGH_L, lowerlegl: S_SHIN_L, footl: S_SHIN_L, toel: S_SHIN_L,
+    upperlegr: S_THIGH_R, lowerlegr: S_SHIN_R, footr: S_SHIN_R, toer: S_SHIN_R,
   };
   return table[n] ?? S_PELVIS;
 }

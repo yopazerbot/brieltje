@@ -1,0 +1,254 @@
+import * as THREE from 'three';
+import { HEAD_UP, PART_BONES, PARTS, Ragdoll, segmentOf, SEGS, type RagdollWorld } from '../world/ragdoll';
+import type { Body, Pose } from './swat';
+
+/**
+ * A player's figure going down (net/swat.ts). Big games let physics take over from the pose the body is in, pushed the
+ * way the hit went, so no two falls are alike; one recorded fall, the same whichever way you were hit, reads as a
+ * puppet. Here the solver of the fallen zombies (world/ragdoll.ts) moves the figure's own bones: `limping` wraps a
+ * figure's `animate`. On Low, in deep water, or for someone already down when first seen, the recorded fall plays.
+ *
+ * And a hit that doesn't put them down (`Jolt`): the upper body rocks away from it on a spring, the head a little late.
+ *
+ * Only what is drawn: the server decides every hit, and where a player is stays where their states say.
+ */
+
+/** Where a blow came from (the world, m), how hard it pushes (m/s) and how much of that goes up (a blast). */
+export interface Blow {
+  x: number;
+  z: number;
+  power?: number;
+  up?: number;
+}
+
+let world: RagdollWorld | null = null;
+/** The blocks they fall on (main.ts, once). */
+export function limpWorld(w: RagdollWorld): void {
+  world = w;
+}
+
+const LATE = 0.5; // s after the fall began: a push that arrives later than this comes too late
+const KEEP = 1; // s a blow is kept for the fall it may cause (the word that they are down comes a little later)
+const UP_AGAIN = 0.45; // s from where they lay to the pose they get up in
+const FAR = 90; // m: further off the recorded fall does
+
+/** The solver's names for this skeleton's joints (PART_BONES' order). */
+const JOINTS: Record<string, string> = {
+  hips: 'Body', chest: 'Chest', neck: 'Neck', head: 'Head',
+  upperarml: 'UpperArmL', lowerarml: 'LowerArmL', handl: 'WristL', upperarmr: 'UpperArmR', lowerarmr: 'LowerArmR', handr: 'WristR',
+  upperlegl: 'UpperLegL', lowerlegl: 'LowerLegL', footl: 'FootL', upperlegr: 'UpperLegR', lowerlegr: 'LowerLegR', footr: 'FootR',
+};
+/** The bones the solver moves, a parent before its children: [name, its part's name, the part it bends towards, how far]. */
+const DRIVEN: [string, string, string?, number?][] = [
+  ['Body', 'hips'], ['Hips', 'hips'], ['Abdomen', 'hips', 'chest', 0.33], ['Torso', 'hips', 'chest', 0.67], ['Chest', 'chest'], ['Neck', 'head', 'chest', 0.5], ['Head', 'head'],
+  ['ShoulderL', 'chest'], ['UpperArmL', 'upperarml'], ['LowerArmL', 'lowerarml'], ['WristL', 'lowerarml'],
+  ['ShoulderR', 'chest'], ['UpperArmR', 'upperarmr'], ['LowerArmR', 'lowerarmr'], ['WristR', 'lowerarmr'],
+  ['UpperLegL', 'upperlegl'], ['LowerLegL', 'lowerlegl'], ['FootL', 'lowerlegl'],
+  ['UpperLegR', 'upperlegr'], ['LowerLegR', 'lowerlegr'], ['FootR', 'lowerlegr'],
+];
+
+interface Moved {
+  bone: THREE.Object3D;
+  seg: number;
+  to: number;
+  bend: number;
+  /** In the world as it fell, and now */
+  start: THREE.Matrix4;
+  now: THREE.Matrix4;
+  /** Its own place and turn as `animate` left them (put back before the next one: the mixer only writes what changes) */
+  p: THREE.Vector3;
+  q: THREE.Quaternion;
+  /** As it lay when they got up */
+  lieP: THREE.Vector3;
+  lieQ: THREE.Quaternion;
+}
+
+const _m = new THREE.Matrix4();
+const _p = new THREE.Vector3();
+const _p2 = new THREE.Vector3();
+const _q = new THREE.Quaternion();
+const _q2 = new THREE.Quaternion();
+const _s = new THREE.Vector3();
+
+/** `body`'s animate, with the fall of `figure` (its skinned mesh) left to physics. `low`: whether the plain fall must do.
+ * `gun`: the one in their hands now. */
+export function limping(body: Body, figure: THREE.SkinnedMesh, low: () => boolean, gun: () => THREE.Object3D | null): Body {
+  const byName = new Map(figure.skeleton.bones.map((b) => [b.name, b]));
+  const joints = PART_BONES.map((n) => byName.get(JOINTS[n]));
+  const moved: Moved[] = [];
+  for (const [name, part, to, bend] of DRIVEN) {
+    const bone = byName.get(name);
+    if (bone) moved.push({ bone, seg: segmentOf(part), to: segmentOf(to ?? part), bend: bend ?? 0, start: new THREE.Matrix4(), now: new THREE.Matrix4(), p: new THREE.Vector3(), q: new THREE.Quaternion(), lieP: new THREE.Vector3(), lieQ: new THREE.Quaternion() });
+  }
+  if (joints.some((j) => !j)) return body;
+  const at = new Map(moved.map((m) => [m.bone, m]));
+  const frames = new Float32Array(SEGS * 16);
+  const segs = Array.from({ length: SEGS }, () => new THREE.Matrix4());
+  const pose = body.animate.bind(body);
+  let rag: Ragdoll | null = null;
+  let pushed = false; // it fell with a blow known
+  let held = false; // the bones are where the solver put them, not where `animate` did
+  let was: boolean | null = null; // alive the frame before
+  let upT = UP_AGAIN;
+  let blow: (Blow & { left: number }) | null = null;
+  let away: THREE.Object3D | null = null; // the gun, out of sight till the hands are where it is held
+  const from = new THREE.Vector3(); // where the root was the frame before, for its speed
+  const speed = new THREE.Vector3();
+
+  const shove = (b: Blow) => {
+    if (!rag) return;
+    const [x, y, z] = rag.p;
+    const dx = x - b.x, dz = z - b.z;
+    const l = Math.hypot(dx, dz) || 1;
+    const k = b.power ?? 1.8;
+    const side = (Math.random() - 0.5) * 0.5 * k; // not all alike
+    rag.push((dx / l) * k - (dz / l) * side, 0.3 + (b.up ?? 0) * k, (dz / l) * k + (dx / l) * side, b.up ? null : { x, y: y + 0.35, z }, 0.5);
+  };
+
+  const start = (p: Pose): void => {
+    const root = body.root;
+    if (!world || low() || p.swim || (p.wade ?? 0) > 0.6 || p.far > FAR) return;
+    const pts = new Float64Array(PARTS * 3);
+    joints.forEach((j, i) => {
+      const e = j!.matrixWorld.elements;
+      _p.set(e[12], e[13], e[14]);
+      if (i === 3) _p.addScaledVector(_p2.set(e[4], e[5], e[6]).normalize(), HEAD_UP * 1.75);
+      pts.set([_p.x, _p.y, _p.z], i * 3);
+    });
+    root.getWorldPosition(_p);
+    if (!(Math.hypot(pts[0] - _p.x, pts[1] - _p.y, pts[2] - _p.z) < 3)) return; // not drawn where they are now
+    for (const m of moved) m.start.copy(m.bone.matrixWorld);
+    _p.set(0, 0, -1).transformDirection(root.matrixWorld);
+    const fx = _p.x, fz = _p.z;
+    if (speed.length() > 6) speed.setLength(6);
+    const vel = new Float64Array(PARTS * 3);
+    for (let i = 0; i < PARTS; i++) vel.set([speed.x, Math.max(-6, Math.min(3, speed.y)), speed.z], i * 3);
+    rag = new Ragdoll(pts, { fwd: [fx, fz], vel });
+    pushed = !!blow;
+    shove(blow ?? { x: pts[0] + fx, z: pts[2] + fz, power: 1.2 });
+    blow = null;
+    // The knees give, so the body doesn't stand balanced on stiff legs.
+    rag.push(fx * 0.8, 0, fz * 0.8, { x: pts[0], y: pts[1] - 0.45, z: pts[2] }, 0.25, 0);
+    figure.frustumCulled = false; // it may come to lie outside its ball
+  };
+
+  /** The bones to where the solver has their parts. */
+  const lay = (): void => {
+    rag!.frames(frames);
+    segs.forEach((s, i) => s.fromArray(frames, i * 16));
+    moved[0].bone.parent!.updateWorldMatrix(true, false);
+    for (const m of moved) {
+      m.now.multiplyMatrices(segs[m.seg], m.start);
+      if (m.bend) {
+        _m.multiplyMatrices(segs[m.to], m.start).decompose(_p2, _q2, _s);
+        m.now.decompose(_p, _q, _s);
+        m.now.compose(_p.lerp(_p2, m.bend), _q.slerp(_q2, m.bend), _s);
+      }
+      const parent = m.bone.parent!;
+      const up = at.get(parent)?.now ?? (parent.updateWorldMatrix(true, false), parent.matrixWorld);
+      _m.copy(up).invert().multiply(m.now).decompose(m.bone.position, m.bone.quaternion, _s);
+    }
+  };
+
+  body.animate = (dt, p) => {
+    if (blow && (blow.left -= dt) <= 0) blow = null;
+    if (held) {
+      for (const m of moved) m.bone.position.copy(m.p), m.bone.quaternion.copy(m.q);
+      held = false;
+    }
+    if (away) (away.visible = away === gun()), (away = null);
+    if (was === true && !p.alive) start(p); // from the bones as they were last drawn
+    if (p.alive && rag) {
+      // Helped up where they lay: from there into the pose they get up in. Back somewhere else: at once.
+      body.root.getWorldPosition(_p);
+      upT = Math.hypot(rag.p[0] - _p.x, rag.p[2] - _p.z) < 2.5 ? 0 : UP_AGAIN;
+      rag = null;
+      figure.frustumCulled = true;
+      body.lies = null;
+    }
+    was = p.alive;
+    pose(dt, p);
+    if (rag) {
+      if (rag.awake && world) rag.step(dt, world, 6, 4);
+    } else if (upT >= UP_AGAIN) {
+      if (dt > 0) {
+        body.root.getWorldPosition(_p);
+        speed.copy(_p).sub(from).divideScalar(dt);
+        from.copy(_p);
+      }
+      return;
+    }
+    for (const m of moved) m.p.copy(m.bone.position), m.q.copy(m.bone.quaternion);
+    held = true;
+    if (rag) {
+      lay();
+      for (const m of moved) m.lieP.copy(m.bone.position), m.lieQ.copy(m.bone.quaternion);
+      body.lies = { x: rag.p[0], y: rag.lowest(), z: rag.p[2] };
+      return;
+    }
+    upT += dt;
+    const w = 1 - THREE.MathUtils.smoothstep(upT, 0, UP_AGAIN);
+    if (w > 0.12 && (away = gun())) away.visible = false;
+    for (const m of moved) m.bone.position.lerp(m.lieP, w), m.bone.quaternion.slerp(m.lieQ, w);
+  };
+  body.fell = (b) => {
+    if (!rag) blow = { ...b, left: KEEP };
+    else if (!pushed && rag.age < LATE) (pushed = true), shove(b); // their states were first
+  };
+  const flinch = body.flinch?.bind(body);
+  body.flinch = (by) => {
+    flinch?.(by);
+    if (by) body.fell!(by); // the last one, perhaps
+  };
+  return body;
+}
+
+/** The upper body rocked by a hit: a spring, pushed the way the hit went. */
+export class Jolt {
+  private x = 0;
+  private z = 0;
+  private vx = 0;
+  private vz = 0;
+  /** The head's own lean, a moment behind the shoulders' */
+  private hx = 0;
+  private hz = 0;
+
+  /** Pushed towards (dx, dz), as hard as `power` (m/s: a pistol 1.8, a shotgun 3.6). */
+  push(dx: number, dz: number, power = 1.8): void {
+    const l = Math.hypot(dx, dz);
+    if (!(l > 1e-3)) return;
+    const v = 3.6 + Math.min(4.5, power) * 1.3;
+    this.vx += (dx / l) * v;
+    this.vz += (dz / l) * v;
+    const most = Math.hypot(this.vx, this.vz) / 10; // many hits at once don't fold them in two
+    if (most > 1) (this.vx /= most), (this.vz /= most);
+  }
+
+  /** A step on, and the bones turned (`turn`: net/swat.ts rotateWorld). */
+  pose(dt: number, spine: THREE.Object3D[], neck: THREE.Object3D, head: THREE.Object3D, turn: (bone: THREE.Object3D, axis: THREE.Vector3, angle: number) => void): void {
+    if (this.x === 0 && this.z === 0 && this.vx === 0 && this.vz === 0) return;
+    for (let left = Math.min(dt, 0.1); left > 1e-6; left -= 1 / 120) {
+      const h = Math.min(left, 1 / 120);
+      this.vx += (-170 * this.x - 13 * this.vx) * h;
+      this.vz += (-170 * this.z - 13 * this.vz) * h;
+      this.x += this.vx * h;
+      this.z += this.vz * h;
+      this.hx += (this.x - this.hx) * Math.min(1, h * 16);
+      this.hz += (this.z - this.hz) * Math.min(1, h * 16);
+    }
+    if (Math.hypot(this.x, this.z) < 1e-3 && Math.hypot(this.vx, this.vz) < 0.02) {
+      this.x = this.z = this.vx = this.vz = this.hx = this.hz = 0;
+      return;
+    }
+    const lean = (bone: THREE.Object3D, x: number, z: number, k: number) => {
+      const a = Math.hypot(x, z);
+      if (a > 1e-4) turn(bone, _p.set(z / a, 0, -x / a), a * k);
+    };
+    lean(spine[0], this.x, this.z, 0.25);
+    lean(spine[1], this.x, this.z, 0.35);
+    lean(spine[2], this.x, this.z, 0.4);
+    // The head stays behind for a moment, then comes along.
+    lean(neck, this.hx - this.x, this.hz - this.z, 0.5);
+    lean(head, this.hx - this.x, this.hz - this.z, 0.5);
+  }
+}

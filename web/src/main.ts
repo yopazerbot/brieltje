@@ -31,7 +31,7 @@ import { FLAG_COLORS, fieldEdge, fieldOf, vehicleTeam } from '../shared/flagFiel
 import { CLOWN_DEFAULTS, Clowns, KINDS, type Kind } from './world/clowns';
 import { bruteDamage, hurtBy } from '../shared/brutes.mjs';
 import { prepareShotRaycasts } from './world/shotRaycast';
-import { Zombies } from './world/zombies';
+import { PUSH, Zombies } from './world/zombies';
 import { Villagers } from './world/villagers';
 import { FootballGround } from './world/footballGround';
 import { FootballLife } from './world/footballLife';
@@ -86,6 +86,7 @@ import { StallChip } from './ui/stall';
 import { PolicePage } from './world/police';
 import { MarketStall } from './world/stall';
 import { Avatars } from './net/avatars';
+import { limpWorld, type Blow } from './net/limp';
 import type { Body } from './net/swat';
 import { hasSwat, NOTICE, setFigureDetail, setTeamGlow, shadowStandIn } from './net/swat';
 import { Parachutes } from './world/parachutes';
@@ -1636,6 +1637,7 @@ addDiag(() => {
   return line;
 });
 const avatars = new Avatars();
+limpWorld(world);
 scene.add(avatars.group);
 avatars.onStep = (_name, at, speed) => {
   const ground = world.groundAt(at.x, at.z, at.y + 0.3, 0.6);
@@ -2025,13 +2027,19 @@ weapon.onGlassHit = (i, point, from, normal, pane, w) => {
     lockKey = homeLocks.homeOfPane(i) ? 'prompt.locked' : 'prompt.multiplayerOnly';
   }
 };
-combat.onDamage = () => footCam.flinch(); // your figure flinches when you are hurt, as others' do when you hit them
+/** A blow by `who` (a player, an officer, a zombie) with `w`, from where they are: which way a figure rocks or falls (net/limp.ts). */
+function blowBy(who: string, w?: string): Blow | undefined {
+  const at = who === me?.username ? player : who === 'a zombie' || who === 'a big zombie' ? zombies.nearest(player.x, player.z) : avatars.position(who);
+  return at ? { x: at.x, z: at.z, power: PUSH[w ?? ''], up: w === 'bazooka' || w === 'grenade' || w === 'claymore' ? 0.5 : 0 } : undefined;
+}
+let blowFrom: Blow | undefined; // where the hurt that comes next is from
+combat.onDamage = () => (footCam.flinch(blowFrom), (blowFrom = undefined)); // your figure flinches when you are hurt, as others' do when you hit them
 weapon.onPlayerHit = (name, body, head, point, spot, w) => {
   if (games.friend(name)) return; // your own team in the teams game
   effects.hit(point, spot);
   if (down()) return; // reconnecting: no hit is decided here, and none could be sent
   if (alone() && police.hit(name, body * WEAPON_SPECS[w].body + head * WEAPON_SPECS[w].head)) return combat.hitMarker(false, head > 0); // alone, an officer (world/police.ts)
-  avatars.flinch(name);
+  avatars.flinch(name, { x: player.x, z: player.z, power: PUSH[w] });
   if (!avatars.canBeHit(name)) return;
   combat.hitMarker(false, head > 0);
   net.send({ t: 'hit', target: name, w, body, head }); // `w`: the gun that fired it (a sniper's bullet lands a moment later)
@@ -2210,7 +2218,7 @@ function villagerHit(id: number, point: THREE.Vector3, w: string): void {
     effects.puff(point);
     combat.hitMarker(false);
   } else {
-    if (!villagers.hit(id, { x: player.x, z: player.z })) return;
+    if (!villagers.hit(id, { x: player.x, z: player.z, power: PUSH[w] })) return;
     effects.puff(point);
     combat.hitMarker(true);
     combat.kill(youName(), t('char.villager'), false, weaponName(w));
@@ -2603,6 +2611,7 @@ function soloZombieHurt(amount: number, big: boolean, from?: { x: number; z: num
   if (!combat.alive) return;
   const left = raw || !solo ? amount : solo.loot.soak(SOLO_ME, amount);
   if (solo && left !== amount) applyKit(solo.loot.kit(SOLO_ME));
+  blowFrom = from;
   combat.hurt(Math.max(0, combat.hp - left));
   rumble(0.8, 0.5, 180);
   if (from) combat.hitFrom(Math.atan2(-(from.x - player.x), -(from.z - player.z)) - player.yaw);
@@ -3676,7 +3685,9 @@ net.onMessage = (m: ServerMsg) => {
       break;
     case 'hurt':
       if (!finite(m.hp)) break;
+      blowFrom = m.from && finite(m.from.x) && finite(m.from.z) ? { x: m.from.x, z: m.from.z } : blowBy(m.by);
       combat.hurt(m.hp);
+      blowFrom = undefined;
       rumble(0.8, 0.5, 180);
       if (m.from && finite(m.from.x) && finite(m.from.z)) combat.hitFrom(Math.atan2(-(m.from.x - player.x), -(m.from.z - player.z)) - player.yaw);
       else if (hitAngle(m.by) !== null) combat.hitFrom(hitAngle(m.by)!);
@@ -3694,11 +3705,12 @@ net.onMessage = (m: ServerMsg) => {
       else combat.kill(whoName(m.killer), isOfficerName(m.victim) ? playerName(m.victim) : m.victim, m.head, weaponName(m.w));
       if (paintball.on && (m.victim === me?.username || !paintCount(m.victim))) paintedBy(m.victim, m.killer); // the shot that tagged them shows
       if (m.victim === me?.username) {
+        footCam.flinch(blowBy(m.killer, m.w)); // and falls that way
         combat.died(whoName(m.killer), m.head);
         rumble(1, 1, 450);
         if (hitAngle(m.killer) !== null) combat.hitFrom(hitAngle(m.killer)!);
       }
-      else avatars.kill(m.victim);
+      else avatars.kill(m.victim, blowBy(m.killer, m.w));
       break;
     case 'cat':
       cats.down(m.i, m.ms / 1000);
@@ -3710,7 +3722,7 @@ net.onMessage = (m: ServerMsg) => {
       for (const id of Array.isArray(m.ids) ? m.ids.slice(0, VILLAGER_HIT_MAX) : []) {
         if (m.paint) villagers.splat(id, GUN_PAINT[m.w] ?? GUN_PAINT.pistol, m.ms / 1000);
         else {
-          villagers.down(id, m.ms / 1000, from ? { x: from.x, z: from.z } : undefined);
+          villagers.down(id, m.ms / 1000, from ? { x: from.x, z: from.z, power: PUSH[m.w] } : undefined);
           const at = villagers.where(id);
           if (at) effects.impact(at.setY(at.y + 1.1), new THREE.Vector3(0, 1, 0), 'cat');
           if (m.by) combat.kill(m.by, t('char.villager'), false, weaponName(m.w));

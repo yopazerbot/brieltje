@@ -67,7 +67,7 @@ const RAG_PASSES = [6, 3]; // the solver's passes a step (desktop, phone or Low)
 const RAG_LIE = 3; // s a ragdoll lies before it fades (it needs about 1.5 s to come down)
 const STRIKE_S = 1; // s a shot's push is kept for the fall it may cause (the server says so a little later)
 /** How hard a shot pushes the one it beats (m/s, near where it hit): a shotgun or a sniper more. */
-const PUSH: Record<string, number> = { pistol: 1.8, rifle: 2.2, shotgun: 3.6, sniper: 4.2, bazooka: 3, turret: 1.6 };
+export const PUSH: Record<string, number> = { pistol: 1.8, rifle: 2.2, shotgun: 3.6, sniper: 4.2, bazooka: 3, turret: 1.6 };
 const BIG_PUSH = 1.8; // the big one is heavier: pushed this much less
 
 type Clip = { row: number; frames: number; loop: boolean; duration: number; stride: number };

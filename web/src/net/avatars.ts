@@ -11,6 +11,7 @@ import { muzzleFlash } from '../world/effects';
 import { hitBoxMaterial } from '../world/hitBox';
 import { figureShadowMesh } from '../world/figureShadows';
 import { handsUp } from './handsUp';
+import type { Blow } from './limp';
 import { bodyReady, buildSwat, hasBody, hasSwat, previewMaps, SEAT_HIP, swatReady, tinted, type Body, type Outfit as SwatOutfit, type Pose, type TeamLook } from './swat';
 import { FLAG_COLORS } from '../../shared/flagFields.mjs';
 import type { RiderFeel } from '../world/horses';
@@ -797,10 +798,11 @@ export class Avatars {
     }
   }
 
-  /** Show a player dying right away (their next states confirm it). */
-  kill(name: string): void {
+  /** Show a player dying right away (their next states confirm it); `by`: where from, so which way they fall. */
+  kill(name: string, by?: Blow): void {
     const a = this.avatars.get(name);
     if (a) a.killed = true;
+    if (by) a?.body.fell?.(by);
   }
 
   /** Helped up where they lay (Zombies): they get up there (their states say so too). */
@@ -825,8 +827,8 @@ export class Avatars {
   }
 
   /** A player was hit by one of your shots: they flinch. */
-  flinch(name: string): void {
-    this.avatars.get(name)?.body.flinch?.();
+  flinch(name: string, by?: Blow): void {
+    this.avatars.get(name)?.body.flinch?.(by);
   }
 
   /** A player threw a grenade: their figure throws (net/swat.ts THROW). */
@@ -986,7 +988,7 @@ export class Avatars {
       if (a.root.visible && a.body.root.visible && !seat && air < 2.5 && far < 140 && patches < this.shadows.instanceMatrix.count) {
         const s = (alive ? 0.85 : 1.25) * (1 - air / 3.2);
         const tall = alive ? 1.8 - 0.6 * (a.body.crouched ?? 0) : 0.35; // the shadow's length (world/figureShadows.ts)
-        this.m.makeScale(s, tall, s).setPosition(a.root.position.x, ground + 0.03, a.root.position.z);
+        this.m.makeScale(s, tall, s).setPosition(a.body.lies?.x ?? a.root.position.x, (a.body.lies ? Math.min(ground, a.body.lies.y) : ground) + 0.03, a.body.lies?.z ?? a.root.position.z);
         this.shadows.setMatrixAt(patches++, this.m);
       }
       if (alive && !t.d && !seat && !t.flying && a.root.visible) walkers.push(a);

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { typing } from '../keys';
 import { backOff, facing, frameFor, turnOf, viewKey, type Frame, type Spin } from '../footView';
+import type { Blow } from '../net/limp';
 import { bodiesIn, type Body } from '../net/swat';
 import type { WeaponId } from '../weapon';
 import type { World } from './collision';
@@ -330,10 +331,11 @@ export class FootCam {
     return this.outside && this.body ? this.body.flash() : null;
   }
 
-  /** You were hurt: your figure flinches, as the others' do when hit. */
-  flinch(): void {
-    this.body?.flinch?.();
+  /** You were hurt (`by`: from where): your figure flinches, as the others' do when hit; and falls that way if it was the last. */
+  flinch(by?: Blow): void {
+    this.body?.flinch?.(by);
   }
+
 
   /** You threw a grenade: your figure throws (net/swat.ts THROW). */
   throwNade(): void {
