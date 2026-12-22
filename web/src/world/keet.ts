@@ -48,6 +48,19 @@ export async function loadKeet(renderer: THREE.WebGLRenderer, town: THREE.Object
  */
 export function keetRooms(keet: WalkIn, deps: { world: World; doors: Doors; glass: Glass; prepare: (o: THREE.Object3D) => Promise<unknown>; after: Promise<unknown>; done: (rooms: string[], floors: Prism[], keet: Keet) => void }): void {
   const idle = () => new Promise<void>((r) => ('requestIdleCallback' in window ? requestIdleCallback(() => r(), { timeout: 3000 }) : setTimeout(r, 300)));
+  // The rooms' one new shader now, behind the start screen, on a stand-in for their walls: built as play began, in the
+  // first moments of a drop, it could hold the graphics driver up for a second and more.
+  const early = new THREE.Group();
+  keet.group.traverse((o) => {
+    const m = o as THREE.Mesh;
+    if (!m.isMesh || m.geometry.getAttribute('position')) return;
+    const box = new THREE.BoxGeometry(0.1, 0.1, 0.1);
+    const n = box.attributes.position.count;
+    box.setAttribute('color', new THREE.BufferAttribute(new Float32Array(n * 3), 3));
+    box.setAttribute('look', new THREE.BufferAttribute(new Float32Array(n * 2), 2));
+    early.add(new THREE.Mesh(box, m.material));
+  });
+  if (early.children.length) void deps.prepare(early).catch(() => undefined);
   void deps.after.then(async () => {
     const [rooms, shell] = await Promise.all([import('../data/keet_rooms.json'), import('../data/keet_shell.json')]);
     const pack = rooms.default as unknown as EndInside; // as a home's pack, public (tools/keet.py)

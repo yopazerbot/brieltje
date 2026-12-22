@@ -420,7 +420,7 @@ async function getEverythingReady(at: Portal | null, zombiesStart: boolean): Pro
     heliModel(), // the helicopter's model: the machine shows only once it is in (world/heli.ts)
     startCountryside(),
     drop ? parachutes.load() : null,
-    zombiesStart ? null : villagers.preload(),
+    zombiesStart ? null : villagers.preloadAll(),
     !zombiesStart && seasonNow().sinterklaas ? sinterklaas.prepare() : null,
     !zombiesStart && seasonNow().santa ? santa.prepare() : null,
     // The leaf cards' pictures, when the preset asks for them (world/leafCards.ts).
@@ -505,6 +505,7 @@ async function getEverythingReady(at: Portal | null, zombiesStart: boolean): Pro
       }));
     }
   }
+  villagers.warming(true, new THREE.Vector3(x + Math.sin(yaw) * 3, feet, z + Math.cos(yaw) * 3)); // one of the people near the eye
   goals.warming(true); // the routes' rings and the golden gnome drawn once too (world/goals.ts)
   carPeople.warming(true); // and your figure seated, with the lighter glass (world/carPeople.ts)
   heliPeople.warming(true); // and as the helicopter's pilot (world/heliPeople.ts)
@@ -516,6 +517,7 @@ async function getEverythingReady(at: Portal | null, zombiesStart: boolean): Pro
     await warm.frames(views, renderer.info, () => glassProbe.midSet, until, (done) => getReady(0.85 + (0.15 * done) / views.length, () => t('load.ready')));
     if (!phone) await warm.calm(views, until); // the driver's freezes pass behind the start screen (src/startWarm.ts)
   } finally {
+    villagers.warming(false);
     goals.warming(false);
     carPeople.warming(false);
     heliPeople.warming(false);

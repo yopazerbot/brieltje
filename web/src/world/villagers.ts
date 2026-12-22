@@ -390,6 +390,7 @@ export class Villagers {
   /** Near the eye on Medium and up: people with skin, eyes and real clothes (world/crowd.ts), by kind; null until they are in. */
   private crowd: Look[][] | null = null;
   private crowdJob: Promise<void> | null = null;
+  private standIn: THREE.InstancedMesh | null = null;
   private crowdBase: CrowdBase | null = null;
   /** Which of its kind's looks each palette row's villager has. */
   private lookOf = new Uint8Array(PALETTE_ROWS);
@@ -454,6 +455,29 @@ export class Villagers {
   /** The model and the paths loaded, the figures built and their shaders compiled, without bringing them out (before play: main.ts). */
   preload(): Promise<boolean> {
     return (this.ready ??= this.load());
+  }
+  /** `preload`, and on Medium and up the people near the eye too: before play, so their shader isn't built during it. */
+  async preloadAll(): Promise<void> {
+    if ((await this.preload()) && !this.cheap()) await (this.crowdJob ??= this.bringCrowd());
+  }
+  /**
+   * The warm-up frames behind the start screen (main.ts): while on, one of the people near the eye stands at `at`, so
+   * their shader is drawn for the first time there and not in play. Off takes it away.
+   */
+  warming(on: boolean, at?: THREE.Vector3): void {
+    this.standIn?.removeFromParent();
+    this.standIn?.dispose();
+    this.standIn = null;
+    const near = this.crowd?.find((l) => l.length)?.[0].near;
+    if (!on || !near || !at || !this.group.parent) return;
+    const m = new THREE.InstancedMesh(near.mesh.geometry, near.mesh.material, 1);
+    m.setMatrixAt(0, _m.makeTranslation(at.x, at.y, at.z));
+    near.look.setXYZW(0, 1, 0, 0, 0);
+    near.look.needsUpdate = true;
+    m.frustumCulled = false;
+    m.raycast = () => {};
+    this.standIn = m;
+    this.group.parent.add(m);
   }
 
   /** How many are about, for the diagnostics. */
