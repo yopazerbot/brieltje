@@ -9,7 +9,7 @@
 // A whole fight at the real health takes minutes: start the server with the test-only settings (server/brookSpirit.mjs
 // testTuning, never read in production) for a short one, from web/ after `npm run build`:
 //
-//   BRIEL_GUESTS_TOGETHER=1 ADMIN_PASSWORD=... SPIRIT_TEST_SCALE=0.2 SPIRIT_TEST_BACK_S=20 PORT=8410 node server.mjs
+//   ADMIN_PASSWORD=... SPIRIT_TEST_SCALE=0.2 SPIRIT_TEST_BACK_S=20 PORT=8410 node server.mjs
 //   ADMIN_PASSWORD=... node tools/dev/spirit_ws_check.mjs --api http://localhost:8410 [--back 20]
 //
 // One line per check; exit 1 when any fails.

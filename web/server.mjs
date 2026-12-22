@@ -285,21 +285,6 @@ async function body(req, max = 4096) {
  */
 const refuse = (res, r) => json(res, r.status, { error: r.error, code: r.code, args: r.args });
 
-/**
- * Why a guest may not join together now, or null when they may (Yoshi, 18 Dec 2026): guests play alone, and playing
- * together needs an account. Two exceptions, both decided here and never by what a page claims: a hosted game night
- * (the host page's programme or a game from it in the last hours: host.calm), and split screen's seats while this
- * browser's own page is logged in to an account (auth.ownerAccount), the friends on that computer's couch. A seat's
- * header alone is no way in: anyone can send it, an account's cookie they can't. BRIEL_GUESTS_TOGETHER=1, for a
- * throwaway test server only (the dev tools join as guests), lets every guest in, as before.
- */
-const GUESTS_ANYWAY = process.env.BRIEL_GUESTS_TOGETHER === '1' && !SECURE; // never on the live site
-function guestsWhy(req, seat) {
-  if (GUESTS_ANYWAY || game.host?.calm()) return null;
-  if (seat > 0) return auth.ownerAccount(req) ? null : { error: 'Log in with an account on this computer first. Your friends then join as guests.', code: 'splitAccount', status: 403 };
-  return { error: 'Playing together needs an account. Make one for free, or log in.', code: 'guestsOff', status: 403 };
-}
-
 async function api(req, res, url) {
   const path = url.pathname;
   const method = req.method;
@@ -372,11 +357,9 @@ async function api(req, res, url) {
     const b = await body(req);
     // Playing together (with its chat) is for 13 and over: the page asks, and only sends this once ticked.
     if (b.age !== true) return refuse(res, { error: 'Confirm that you are 13 or older to play together.', code: 'age', status: 400 });
-    // Guests play alone (Yoshi, 18 Dec 2026: "I want guests to always play alone. Playing together requires signup"),
-    // except at a hosted game night, and on split screen next to an account logged in on that computer (guestsWhy).
-    const why = guestsWhy(req, seat);
-    if (why) return refuse(res, why);
-    const r = await auth.join(req, b.name, (name) => rooms.online(name), true, () => game.fullWhy());
+    // Guests play together too, chat included (Yoshi, 22 Dec 2026); only opening a Zombies room takes an account
+    // (server/rooms.mjs create). Split screen's seats join the same way.
+    const r = await auth.join(req, b.name, (name) => rooms.online(name), () => game.fullWhy());
     // A new guest cookie goes with the answer, a refusal too: a kick keeps that browser out by it.
     const guest = r.guest ? [auth.guestCookie(r.guest)] : [];
     if (r.error) return json(res, r.status, { error: r.error, code: r.code, args: r.args }, guest.length ? { 'Set-Cookie': guest } : {});
@@ -437,10 +420,6 @@ async function api(req, res, url) {
     if (r.state !== 'done') return json(res, 200, { state: r.state });
     return json(res, 200, { state: 'done', username: r.username, role: r.role }, { 'Set-Cookie': auth.cookie(r.token, Math.ceil((r.role === 'admin' ? r.ms ?? SESSION_MS : ACCOUNT_MS) / 1000), seat) });
   }
-  // Whether a guest may play together now (a hosted game night: guestsWhy): the start screen says so before a guest
-  // chooses Together, instead of a refusal after it. The refusal of a guest's join tells the same, so nothing new is
-  // disclosed. json() sends it uncached: an evening starts and ends.
-  if (path === '/api/guests' && method === 'GET') return json(res, 200, { together: GUESTS_ANYWAY || !!game.host?.calm() });
   // The board of best Zombies runs (accounts only): public, like the names in the game. `place`: one of
   // the places, or none for each account's best anywhere.
   if (path === '/api/scores' && method === 'GET') {
@@ -785,15 +764,7 @@ server.on('upgrade', (req, socket, head) => {
     if (CLOUDFLARE_ONLY && !viaCloudflare(req)) {
       socket.write('HTTP/1.1 403 Forbidden\r\n\r\n');
       socket.destroy();
-    } else if (new URL(req.url, 'http://local').pathname === '/ws') {
-      // A guest's session outlives the moment it was let in (12 hours): the rule of guestsWhy holds at every connection
-      // too, so a guest let in during an evening, or as a seat next to an account since logged out, plays alone again.
-      const s = auth.session(req);
-      if (s?.role === 'guest' && guestsWhy(req, seatOf(req))) {
-        socket.write('HTTP/1.1 403 Forbidden\r\n\r\n');
-        socket.destroy();
-      } else rooms.upgrade(req, socket, head); // the open world, or a room
-    }
+    } else if (new URL(req.url, 'http://local').pathname === '/ws') rooms.upgrade(req, socket, head); // the open world, or a room
     else socket.destroy();
   } catch (err) {
     console.error(JSON.stringify({ event: 'upgrade_error', ip: clientIp(req), message: String(err).slice(0, 200) }));

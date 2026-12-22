@@ -101,6 +101,9 @@ export class Host {
     this.leaving = new Map(); // name -> when they left: their team entry goes LEFT_MS on, outside a hosted evening (left)
     this.frozen = null; // { text } while everyone is frozen
     this.muted = new Set();
+    // The browsers of muted guests (their guest cookie's id, server/auth.mjs) -> the name muted: a guest can come back
+    // under another name in a second, an account can't. In memory only; the names are kept (server/hostKeep.mjs).
+    this.mutedBrowsers = new Map();
     this.chatOff = false;
     this.teamCount = 0;
     this.teams = table(); // name -> index into EVENING_TEAMS
@@ -223,10 +226,29 @@ export class Host {
     return !!this.frozen && player.role !== 'admin';
   }
 
+  /** Muted by the host: by name, and a guest by the browser they play in too. */
+  isMuted(name, player) {
+    return this.muted.has(name) || (player?.role === 'guest' && !!player.device && this.mutedBrowsers.has(player.device));
+  }
+
+  /** Mute or unmute `name`, who plays as `player`. Unmuting a guest also lifts what their browser was muted for. */
+  setMuted(name, player, on) {
+    const browser = player?.role === 'guest' ? player.device : null;
+    if (on) {
+      this.muted.add(name);
+      if (browser) this.mutedBrowsers.set(browser, name);
+      return;
+    }
+    this.muted.delete(name);
+    if (!browser) return;
+    this.muted.delete(this.mutedBrowsers.get(browser));
+    this.mutedBrowsers.delete(browser);
+  }
+
   /** A player's chat line refused: muted, or the chat off for all but the host. The reason, or ''. */
   silenced(name, player) {
     if (player.role === 'admin') return '';
-    if (this.muted.has(name)) return 'muted';
+    if (this.isMuted(name, player)) return 'muted';
     if (this.chatOff) return 'chatOff';
     return '';
   }
@@ -421,7 +443,7 @@ export class Host {
     const load = links ? serverLoad() : null;
     const person = (x, name, p) => ({
       ...(load ? { link: linkOf(name, p, load, now) } : {}),
-      name, role: p.role, team: this.teamIdOf(name), muted: this.muted.has(name), alive: p.alive, ping: p.rttAvg === null ? null : Math.round(p.rttAvg),
+      name, role: p.role, team: this.teamIdOf(name), muted: this.isMuted(name, p), alive: p.alive, ping: p.rttAvg === null ? null : Math.round(p.rttAvg),
       points: this.scores[name]?.points ?? 0, kills: p.score.kills, deaths: p.score.deaths,
       inside: !!x.gate.insideOf(p), // inside a private home: the hall screen shows a card, never the picture
       ...(addresses ? connectionOf(p) : {}),
@@ -527,9 +549,8 @@ export class Host {
       }
       case 'mute': {
         if (!known(name)) return { error: 'Not here', code: 'notHere' };
-        if (b.on) this.muted.add(name);
-        else this.muted.delete(name);
         const x = this.where(name);
+        this.setMuted(name, x.players.get(name), !!b.on);
         x.send(x.players.get(name).ws, { t: 'system', text: b.on ? 'The host muted your chat' : 'You can chat again', code: b.on ? 'youMuted' : 'youUnmuted' });
         return { ok: true };
       }
@@ -641,6 +662,7 @@ export class Host {
           if (x) x.send(x.players.get(n).ws, { t: 'system', text: 'You can chat again', code: 'youUnmuted' });
         }
         this.muted = new Set();
+        this.mutedBrowsers.clear();
         this.knocking.clear();
         if (this.locked) {
           this.locked = false;

@@ -10,7 +10,7 @@
 // --two: Alice and Bob alone (two browser windows: when the graphics chip is wanted elsewhere).
 //
 // From web/ after `npm run build` (a short fight: the server's test-only settings, server/brookSpirit.mjs):
-//   BRIEL_GUESTS_TOGETHER=1 ADMIN_PASSWORD=... SPIRIT_TEST_SCALE=0.2 SPIRIT_TEST_BACK_S=60 PORT=8420 node server.mjs
+//   ADMIN_PASSWORD=... SPIRIT_TEST_SCALE=0.2 SPIRIT_TEST_BACK_S=60 PORT=8420 node server.mjs
 //   API_PORT=8420 npx vite --port 5421 --strictPort
 //   ADMIN_PASSWORD=... node tools/dev/spirit_mp.mjs --url http://localhost:5421/ --api http://localhost:8420 [--out <folder>]
 //

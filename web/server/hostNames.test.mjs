@@ -19,9 +19,9 @@ function setup() {
   game.broadcast = () => {};
   game.send = () => {};
   game.stampState = () => {};
-  const join = (name, role = 'player') => {
+  const join = (name, role = 'player', device = null) => {
     const ws = { name, readyState: 1, OPEN: 1, send() {}, on: () => {}, close: () => {} };
-    game.join(ws, { username: name, role, key: `k-${name}` }, { headers: {}, socket: {} });
+    game.join(ws, { username: name, role, key: `k-${name}`, device }, { headers: {}, socket: {} });
     return game.players.get(name);
   };
   /** One host action, each a second after the last (the host's limit of ten a second is not what is tested here). */
@@ -48,6 +48,25 @@ test('the host moves, mutes and brings a player whose name is typed with capital
   assert.deepEqual(s.act({ op: 'mute', name: 'DaS', on: true }), { ok: true });
   assert.ok(s.game.host.muted.has('das') && !s.game.host.muted.has('DaS'));
   assert.deepEqual(s.act({ op: 'bring', name: 'Das' }), { ok: true });
+});
+
+test('a muted guest stays muted under another name in the same browser; another guest and an account there do not', () => {
+  const s = setup();
+  s.join('admin', 'admin');
+  s.join('fox', 'guest', 'browser-1');
+  const chat = (name) => s.game.host.silenced(name, s.game.players.get(name));
+  assert.equal(chat('fox'), '', 'a guest chats');
+  assert.deepEqual(s.act({ op: 'mute', name: 'fox', on: true }), { ok: true });
+  assert.equal(chat('fox'), 'muted');
+  s.join('owl', 'guest', 'browser-1');
+  s.join('hen', 'guest', 'browser-2');
+  s.join('anna', 'player', 'browser-1');
+  assert.equal(chat('owl'), 'muted', 'back under another name');
+  assert.equal(chat('hen'), '', 'another browser');
+  assert.equal(chat('anna'), '', 'an account goes by its name');
+  assert.deepEqual(s.act({ op: 'mute', name: 'owl', on: false }), { ok: true });
+  assert.equal(chat('owl'), '');
+  assert.equal(chat('fox'), '', 'unmuted under the one name, unmuted under both');
 });
 
 test('the host kicks and lets in by a name typed with capitals, never kicking themselves', () => {

@@ -156,9 +156,9 @@ test('the join over HTTP: the load says the server is busy (serverBusy), a numbe
   auth.log = () => {};
   await auth.loadSessions();
   const req = { headers: {}, socket: { remoteAddress: '192.0.2.10' } };
-  const busy = await auth.join(req, 'guest-busy', () => false, true, () => 'busy');
+  const busy = await auth.join(req, 'guest-busy', () => false, () => 'busy');
   assert.equal(busy.code, 'serverBusy');
   assert.equal(busy.status, 503);
-  assert.equal((await auth.join(req, 'guest-full', () => false, true, () => 'number')).code, 'full');
-  assert.equal((await auth.join(req, 'guest-in', () => false, true, () => null)).role, 'guest');
+  assert.equal((await auth.join(req, 'guest-full', () => false, () => 'number')).code, 'full');
+  assert.equal((await auth.join(req, 'guest-in', () => false, () => null)).role, 'guest');
 });

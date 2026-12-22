@@ -1,5 +1,5 @@
 // Player accounts (Yoshi, 7 Nov 2026): an account keeps your name for you, puts your Zombies runs on the board and
-// lets you open a room; since 18 Dec 2026 playing together needs one (guests play alone, server.mjs guestsWhy).
+// lets you open a room. Playing together and chatting need none (Yoshi, 22 Dec 2026).
 //
 // - Signing up: a unique name (the guests' rules: 2 to 20 of a-z, 0-9, - and _, in lower case, so "Yoshi"
 //   and "yoshi" are one name), an email address and a password, and "I'm 13 or older". The email is never

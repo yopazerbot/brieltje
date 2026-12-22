@@ -225,7 +225,7 @@ async function main() {
   const hadData = existsSync(dataDir);
   const password = randomBytes(18).toString('base64url');
   const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(DATABASE_URL|PG|RAILWAY_|NODE_ENV$|STATS_SECRET$|PRIVATE_DATA_KEY$|ADMIN_)/.test(k)));
-  Object.assign(env, { PORT: String(PORT), ADMIN_PASSWORD: password, BRIEL_GUESTS_TOGETHER: '1', ...(testMinute ? { DUEL_TEST_MINUTE_MS: String(minuteMs) } : {}), ...(o['lift-cap'] ? { NIGHT_LOAD_CAP: String(PLAYERS + 4) } : {}) });
+  Object.assign(env, { PORT: String(PORT), ADMIN_PASSWORD: password, ...(testMinute ? { DUEL_TEST_MINUTE_MS: String(minuteMs) } : {}), ...(o['lift-cap'] ? { NIGHT_LOAD_CAP: String(PLAYERS + 4) } : {}) });
   const execArgv = ['--expose-gc', ...(o.prof ? ['--cpu-prof', '--cpu-prof-dir', o.prof] : [])];
   const child = fork(fileURLToPath(import.meta.url), ['--serve'], { env, execArgv, stdio: ['ignore', 'pipe', 'pipe', 'ipc'] });
   console.log(`server: process ${child.pid} on port ${PORT}${o['lift-cap'] ? `, the open world's limit lifted to ${PLAYERS + 4} in this process only` : ''}`);

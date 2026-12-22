@@ -43,7 +43,6 @@ test('guests join with a name only; reserved and account names stay out; the old
   assert.equal((await auth.join(request, 'admin', () => false)).code, 'nameTaken');
   assert.equal((await auth.join(request, 'x', () => false)).code, 'nameFormat');
   assert.equal((await auth.join(request, 'guest-two', () => true)).code, 'nameOnline');
-  assert.equal((await auth.join(request, 'guest-two', () => false, false)).code, 'guestsOff');
   // A name being made into an account right now can't be taken.
   auth.claiming.add('guest-three');
   assert.equal((await auth.join(request, 'guest-three', () => false)).code, 'nameToday');

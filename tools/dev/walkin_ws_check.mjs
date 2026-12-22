@@ -6,7 +6,7 @@
 // the inside endpoint refuses, and wrong codes for the home, for a made-up id and for a home without a code give the same
 // refusal after the same work (times compared), the ninth in ten minutes a 429.
 //
-//   BRIEL_GUESTS_TOGETHER=1 ADMIN_PASSWORD=... PORT=8457 node server.mjs      (in web/: its two players are guests)
+//   ADMIN_PASSWORD=... PORT=8457 node server.mjs      (in web/: its two players are guests)
 //   ADMIN_PASSWORD=... node tools/dev/walkin_ws_check.mjs --api http://localhost:8457 [--home kapellenhoek_home]
 //
 // The password comes from the environment and is never printed; nor is the code. Each run needs a fresh server (the

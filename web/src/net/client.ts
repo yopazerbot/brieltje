@@ -361,8 +361,6 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
 }
 
 export const api = {
-  /** Whether a guest may play together now (the admin's rule). */
-  guests: () => call<{ together: boolean }>('GET', '/api/guests'),
   me: () => call<Me & { online: number; max: number }>('GET', '/api/me'),
   /** `age`: "I'm 13 or older" ticked (src/start.ts); sent only then. */
   join: (name: string, age = false) => call<Me>('POST', '/api/join', age ? { name, age: true } : { name }),

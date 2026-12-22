@@ -5,7 +5,7 @@
 // back in the open world where they stood. Also the server's load with two hordes at once (--load).
 //
 // Start the server with a short warm-up minute (never a setting a page can send; off in production):
-//   BRIEL_GUESTS_TOGETHER=1 DUEL_TEST_MINUTE_MS=15000 ADMIN_PASSWORD=... PORT=8231 node server.mjs
+//   DUEL_TEST_MINUTE_MS=15000 ADMIN_PASSWORD=... PORT=8231 node server.mjs
 //   ADMIN_PASSWORD=... node tools/dev/duel_ws_check.mjs --api http://localhost:8231 [--side 2] [--load 0]
 // --side: players a side (2 or more). --load N: instead of the checks, N a side through a warm-up of a few minutes,
 // printing the server's own figures (server/monitor.mjs) every five seconds.

@@ -21,8 +21,9 @@
 //   meetup's Wi-Fi is one address for everyone there) and in all (GUEST_SESSIONS), so nobody can
 //   take every name or fill the database. Kicking a guest also keeps their browser (a guest
 //   cookie), and new browsers at their address, out for those 10 minutes (else they would be back
-//   at once under another name), not the rest of the venue. The admin can switch guest joining
-//   off (the rule `guests`), and can lift every lockout at once from the game's admin tab.
+//   at once under another name), not the rest of the venue. The admin can lift every
+//   lockout at once from the game's admin tab. Guests play together and chat (Yoshi, 22 Dec 2026); opening a
+//   Zombies room takes an account (server/rooms.mjs create).
 // - Split screen (/splitscreen, Yoshi, 7 Nov 2026): up to four players in one browser, each in a
 //   frame of the game. They share one cookie jar, so each seat gets a session cookie of its own
 //   (`__Host-briel_seat1` to 4), and the page says which seat it speaks for: the X-Briel-Seat
@@ -531,16 +532,6 @@ export class Auth {
     return { key, ...s };
   }
 
-  /**
-   * The account logged in on this browser's own page (the normal session cookie, whatever seat the request names): a
-   * player's or the admin's, or null. Split screen's guest seats play together only next to one (guestsTogether).
-   */
-  ownerAccount(req, now = Date.now()) {
-    const key = this.tokenKey(req, this.names.session);
-    const s = key && this.sessions.get(key);
-    return s && !s.panel && s.expires > now && (s.role === 'player' || s.role === 'admin') ? s : null;
-  }
-
   /** The stored key (hash) of the token in cookie `name`, or null. */
   tokenKey(req, name) {
     const m = String(req.headers.cookie || '').match(new RegExp(`(?:^|;\\s*)${name}=([A-Za-z0-9_-]{20,})`));
@@ -756,12 +747,11 @@ export class Auth {
 
   /**
    * Join multiplayer as a guest: a name, no account (Yoshi, 7 Nov 2026: no PIN). `online(name)`: someone
-   * plays under that name right now (taking it would throw them out). `allowed`: the admin's rule lets
-   * guests in. `full()`: as many play as the admin allows. Joins count per address (GUEST_JOINS) and
+   * plays under that name right now (taking it would throw them out). `full()`: as many
+   * play as the admin allows. Joins count per address (GUEST_JOINS) and
    * the guest sessions in all (GUEST_SESSIONS). `guest` in the answer: a new guest cookie to set.
    */
-  async join(req, nickname, online, allowed = true, full = () => false) {
-    if (!allowed) return { error: 'Joining as a guest is switched off right now. Log in with an account.', code: 'guestsOff', status: 403 };
+  async join(req, nickname, online, full = () => false) {
     const ip = bucketOf(clientIp(req));
     const now = Date.now();
     // The browser's guest cookie, or a new one (set with this answer, a refusal too): its id is what a
