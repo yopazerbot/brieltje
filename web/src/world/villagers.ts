@@ -81,6 +81,9 @@ export interface Extra {
 /** How tall each kind stands (m, tools/villagers.py), for what they hold (eachHand) */
 const TALL = [1.79, 1.67, 1.66, 1.71, 1.18, 1.75, 0.6];
 const PALETTE_ROWS = 128;
+/** How near two people on foot come to each other (m), and how far one steps aside for it at most (makeRoom). */
+const ROOM = 0.68;
+const ASIDE = 0.5;
 const BLEND = 0.25; // s to change from one clip to the next
 /** The ways of standing about (tools/villagers.py idles), each a loop of IDLE_S seconds; the talk loop is as long. */
 const IDLES = ['Idle', 'Idle2', 'Idle3'];
@@ -166,6 +169,9 @@ interface V {
   holdUntil: number;
   /** How far to the right of its way it steps round the player */
   avoid: number;
+  /** Metres it stands aside of its place for someone else in it (makeRoom) */
+  roomX: number;
+  roomZ: number;
   /** Stepping out of a car's way: until when, and which way */
   dodgeUntil: number;
   dodgeX: number;
@@ -352,6 +358,19 @@ const _s = new THREE.Vector3();
 const _q2 = new THREE.Quaternion();
 const _p: VillagerPose = { x: 0, z: 0, yaw: 0, hx: 0, hz: 1, speed: 0, here: true, road: false, sit: false, talk: false };
 const UP = new THREE.Vector3(0, 1, 0);
+/** On foot, up and here: one who makes room for another (makeRoom). */
+const keepsRoom = (v: V) => v.kind !== DOG && v.kind !== BIKE && !v.sit && !v.away && v.downAt < 0 && v.fade > 0;
+/** Out together (friends, a parent with children): they keep the places they have beside each other. */
+const together = (a: V, b: V) => a.def.leader === b.id || b.def.leader === a.id || (a.def.leader >= 0 && a.def.leader === b.def.leader);
+/** A little further aside, ASIDE metres at most. */
+function push(v: V, x: number, z: number): void {
+  v.roomX += x;
+  v.roomZ += z;
+  const far = Math.hypot(v.roomX, v.roomZ);
+  if (far <= ASIDE) return;
+  v.roomX *= ASIDE / far;
+  v.roomZ *= ASIDE / far;
+}
 const wrapAngle = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 
 /** A car near the villagers: where, which way it faces (forward is (-sin yaw, -cos yaw)), its size. */
@@ -1008,7 +1027,7 @@ export class Villagers {
       id: def.id, def, kind, x: p.x, y: 0, z: p.z, yaw: p.yaw, scale: kind === DOG ? 0.72 + r() * 0.36 : kind === CHILD ? 0.9 + r() * 0.18 : 0.95 + r() * 0.1, ground: 0, gx: p.x, gz: p.z,
       speed: p.speed, sit: p.sit, talk: p.talk, road: p.road, placed: false, still: 0, groundAt: this.clock + (def.id % 20) * 0.1,
       clip: kind === BIKE ? 'Ride' : p.sit ? 'Sit' : 'Idle', time: r() * IDLE_S, from: '', fromTime: 0, blend: 1, once: '', onceEnd: 0, fade: 0, pal, flags: 0, waved: -1e9,
-      holdUntil: 0, avoid: 0, dodgeUntil: 0, dodgeX: 0, dodgeZ: 0, downAt: -1, fallX: 0, fallZ: 1, limp: null, rowA: 0, rowB: 0, rowMix: 0, away: false, hopAt: -1e9, topWas: null, drawn: false, dist: 0, pk: false,
+      holdUntil: 0, avoid: 0, roomX: 0, roomZ: 0, dodgeUntil: 0, dodgeX: 0, dodgeZ: 0, downAt: -1, fallX: 0, fallZ: 1, limp: null, rowA: 0, rowB: 0, rowMix: 0, away: false, hopAt: -1e9, topWas: null, drawn: false, dist: 0, pk: false,
     };
     this.dress(v);
     if (def.jog) v.flags &= ~(BAG | SCARF | UMB);
@@ -1153,6 +1172,7 @@ export class Villagers {
     this.lastT = T;
     const near = this.cheap() ? 30 : 45;
     let gone = false;
+    this.makeRoom(real);
     for (const v of this.order) {
       villagerPose(this.set, v.id, T, _p);
       v.dist = Math.hypot(v.x - eye.x, v.z - eye.z);
@@ -1244,6 +1264,36 @@ export class Villagers {
     this.prevCars = cars.map((c) => ({ x: c.x, z: c.z }));
   }
 
+  /**
+   * Two on the same spot (the people of a busy place take their stops from one list): each makes room, away from the
+   * other, and goes back once there is none in its way. For show, on this page: the shared clock's places stay.
+   */
+  private makeRoom(dt: number): void {
+    const l = this.order;
+    const n = Math.min(l.length, 60); // nearest first
+    for (let i = 0; i < n; i++) {
+      const a = l[i];
+      a.roomX *= 1 - Math.min(1, dt * 0.5);
+      a.roomZ *= 1 - Math.min(1, dt * 0.5);
+      if (!keepsRoom(a)) continue;
+      for (let j = i + 1; j < n; j++) {
+        const b = l[j];
+        let dx = a.x - b.x;
+        let dz = a.z - b.z;
+        if (Math.abs(dx) > ROOM || Math.abs(dz) > ROOM || !keepsRoom(b) || Math.abs(a.y - b.y) > 1 || together(a, b)) continue;
+        let d = Math.hypot(dx, dz);
+        if (d >= ROOM) continue;
+        if (d < 0.05) { // right in one another: a way of their own to part
+          dx = Math.cos(a.id * 2.4);
+          dz = Math.sin(a.id * 2.4);
+          d = 1;
+        }
+        const k = ((ROOM - Math.min(d, ROOM)) || ROOM * 0.5) * Math.min(1, dt * 3) / d;
+        push(a, dx * k, dz * k);
+        push(b, -dx * k, -dz * k);
+      }
+    }
+  }
 
   /** One villager, one frame: `p` where the shared clock has it now. */
   private step(v: V, p: VillagerPose, dt: number, real: number, T: number, eye: THREE.Vector3, look: THREE.Vector3, me: Me | null, cars: CarNear[], near: boolean): void {
@@ -1302,8 +1352,8 @@ export class Villagers {
       }
     }
     v.avoid += (aside - v.avoid) * Math.min(1, dt * 2.5);
-    tx += -p.hz * v.avoid;
-    tz += p.hx * v.avoid;
+    tx += -p.hz * v.avoid + v.roomX;
+    tz += p.hx * v.avoid + v.roomZ;
     // A car coming at it: step out of its way, quickly.
     if (d.role !== 'follow') {
       cars.forEach((c, i) => {
