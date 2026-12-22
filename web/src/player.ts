@@ -57,6 +57,8 @@ const MANTLE = { low: 0.6, most: 1.6, reach: 0.45, up: 0.6, time: 0.3, per: 0.2 
  * keep going the way you went.
  */
 const VAULT = { most: 1.3, thick: 0.5, drop: 1.0, rise: 0.3, time: 0.75 };
+/** Down under a parachute: a few steps on (s, and m/s as they begin, a walk's pace, dying away to nothing). */
+const RUN_OUT = { time: 1.1, speed: 2 };
 /** Tops you don't climb onto or over: hedges give way under you. */
 const SOFT_TOPS = new Set(['hedge', 'nb_hedge']);
 const JUMP_EARLY = 0.15;
@@ -93,6 +95,10 @@ export class Player {
   /** Holding C / Circle on the ground: lower, slower, steadier aim, quieter steps */
   crouching = false;
   private crouchT = 0;
+  /** Seconds left of running out a parachute's landing, and its speed (m/s across, world) */
+  private runOut = 0;
+  private outX = 0;
+  private outZ = 0;
   /** 0..1: lowers and tilts the view when you die */
   down = 0;
   /** Look settings: mouse and stick multipliers, inverted up/down, and a factor while zoomed in */
@@ -297,8 +303,14 @@ export class Player {
       this.steer = 0;
       const sin = Math.sin(this.yaw);
       const cos = Math.cos(this.yaw);
-      const tx = (-sin * input.moveY + cos * input.moveX) * speed;
-      const tz = (-cos * input.moveY - sin * input.moveX) * speed;
+      let tx = (-sin * input.moveY + cos * input.moveX) * speed;
+      let tz = (-cos * input.moveY - sin * input.moveX) * speed;
+      // Just out of a parachute: a few steps run the glide out, until you walk yourself.
+      if (this.runOut > 0) {
+        const left = this.runOut / RUN_OUT.time;
+        this.runOut = Math.hypot(input.moveX, input.moveY) > 0.1 || this.flying || w?.swimming ? 0 : Math.max(0, this.runOut - dt);
+        if (this.runOut > 0) [tx, tz] = [this.outX * left, this.outZ * left];
+      }
       // On your feet the speed builds up and stops as a body's does (footMove.ts). Flying, swimming and just off the
       // slide keep their own; so does a speed past any pace on foot (just out of a drop): it dies away as it did.
       const top = this.walkSpeed * SPRINT_FACTOR * this.turbo;
@@ -405,7 +417,7 @@ export class Player {
     // The drop's look, until you look round yourself: down at the ground below in the free fall, ahead and
     // down to where you are going under the canopy, nearly level for the touchdown.
     if (this.chute !== null && this.autoLook) {
-      const look = this.canopy === null ? -0.6 : this.air < 12 ? -0.18 : -0.32;
+      const look = this.canopy === null ? -0.6 : this.air < 12 ? -0.16 : -0.26;
       this.pitch += (look - this.pitch) * (1 - Math.exp(-dt * 1.5));
     }
     // Touching down: the knees give and straighten again, deeper and slower the harder you came down. With the
@@ -542,6 +554,8 @@ export class Player {
       next = Math.max(next, this.ground.y);
       this.vy = 0;
       this.chute = this.canopy = null;
+      const sp = Math.hypot(this.vx, this.vz);
+      if (sp > 0.4) Object.assign(this, { runOut: RUN_OUT.time, outX: (this.vx / sp) * RUN_OUT.speed, outZ: (this.vz / sp) * RUN_OUT.speed });
       this.onChuteLand();
     }
     this.feet = next;

@@ -5,7 +5,8 @@ import type { Body } from '../net/swat';
 import { DROP } from '../../shared/parachute.mjs';
 import { daylight } from './daylight';
 import { mood } from './mood';
-import { PilotPose, type FallPose } from './parachutePilot';
+import { PilotPose } from './parachutePilot';
+import { LIMBS, Skydive } from './skydive';
 
 /**
  * Parachutes being flown (shared/parachute.mjs, docs/parachute/README.md): yours, on your own figure while the
@@ -44,28 +45,7 @@ const FALL_TILT = -1.42;
 /** Further head down at full track (rad), and head first in a full dive; banked this far at full slide. */
 const TRACK_TILT = -0.22;
 const DIVE_TILT = -0.85;
-const SLIDE_BANK = 0.4;
-/**
- * The free fall's limbs (world/parachutePilot.ts FallPose), in the parachute's space with the figure upright (m,
- * forward -z, so +z is the sky once it lies face down): the box (belly to earth: hands out level with the head
- * and up off the back, elbows out, knees bent, feet up), tracking (arms back along the sides, legs nearly
- * straight) and the dive (arms in along the body, legs straight, head first).
- */
-const v3 = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
-const LIMBS = ['Grip_L', 'Grip_R', 'Elbow_L', 'Elbow_R', 'Foot_L', 'Foot_R', 'Shin_L', 'Shin_R'] as const;
-const BOX: FallPose = {
-  Grip_L: v3(-0.62, 1.66, 0.1), Grip_R: v3(0.62, 1.66, 0.1), Elbow_L: v3(-0.7, 1.36, 0.18), Elbow_R: v3(0.7, 1.36, 0.18),
-  Foot_L: v3(-0.3, 0.22, 0.3), Foot_R: v3(0.3, 0.22, 0.3), Shin_L: v3(-0.25, 0.48, -0.32), Shin_R: v3(0.25, 0.48, -0.32),
-};
-const TRACK: FallPose = {
-  Grip_L: v3(-0.42, 0.95, 0.2), Grip_R: v3(0.42, 0.95, 0.2), Elbow_L: v3(-0.5, 1.2, 0.25), Elbow_R: v3(0.5, 1.2, 0.25),
-  Foot_L: v3(-0.2, 0.08, 0.16), Foot_R: v3(0.2, 0.08, 0.16), Shin_L: v3(-0.16, 0.45, -0.3), Shin_R: v3(0.16, 0.45, -0.3),
-};
-const DIVE: FallPose = {
-  Grip_L: v3(-0.22, 0.82, 0.1), Grip_R: v3(0.22, 0.82, 0.1), Elbow_L: v3(-0.35, 1.15, 0.2), Elbow_R: v3(0.35, 1.15, 0.2),
-  Foot_L: v3(-0.1, 0.04, 0.06), Foot_R: v3(0.1, 0.04, 0.06), Shin_L: v3(-0.12, 0.45, -0.3), Shin_R: v3(0.12, 0.45, -0.3),
-};
-const fallPose = Object.fromEntries(LIMBS.map((n) => [n, new THREE.Vector3()])) as FallPose;
+const SLIDE_BANK = 0.5;
 /**
  * Your own once the camera is back in your eyes (after landing): only the canopy and its lines, so the view
  * stays free (Yoshi: "keep the view obstruction by the parachute harness as limited as possible"). The harness
@@ -107,9 +87,13 @@ interface Flight {
   /** The free fall's lean forward round the hips (rad, on top of FALL_TILT), and its bank */
   lean: number;
   bank: number;
-  /** How much the free fall is tracking, and diving (0..1, eased): the limbs follow */
+  /** How much the free fall is tracking, diving and braking (0..1, eased), and sliding to the right (-1..1) */
   trk: number;
   dv: number;
+  brk: number;
+  sld: number;
+  /** The body's own movement: the limbs on the wind, the legs under the canopy (world/skydive.ts) */
+  dive: Skydive;
   /** Each change of clip's progress, 0..1 (eased when used) */
   p: { glide: number; flare: number; land: number };
   steer: number;
@@ -198,6 +182,7 @@ export class Parachutes {
     if (!dropping && f.phase !== 'land') {
       f.phase = 'land';
       f.t = 0;
+      body?.land?.(0.2, 0.75); // the knees take it as they step out of the glide
       f.act.Land_Collapse.reset().setEffectiveTimeScale(LAND_RATE).play();
     }
     const fade = (now: number, over: number) => Math.min(1, now + dt / over);
@@ -245,12 +230,16 @@ export class Parachutes {
     f.holder.updateMatrixWorld(true);
     // Their figure in the harness while in the air, handed back to its own animation after landing.
     if (f.pilot) {
-      const w = f.phase === 'land' ? 1 - ease((f.t - 0.45) / 0.7) : 1;
-      if (fall > 0) {
-        const box = Math.max(0, 1 - f.trk - f.dv);
-        for (const n of LIMBS) fallPose[n].copy(BOX[n]).multiplyScalar(box).addScaledVector(TRACK[n], f.trk).addScaledVector(DIVE[n], f.dv);
-      }
-      if (w > 0) f.pilot.apply(false, w, fall, fallPose);
+      const w = f.phase === 'land' ? 1 - ease((f.t - 0.03) / 0.32) : 1;
+      const d = f.dive;
+      d.step({
+        track: f.trk, dive: f.dv, brake: f.brk, slide: f.sld, turn: f.steer, down: -f.vel.y, openT: f.openT,
+        pitch: f.pitch.a, roll: f.roll.a, flare: ease(f.p.flare), landed: f.phase === 'land' ? f.t : null,
+      }, fall, dt);
+      if (fall > 0) for (const n of LIMBS) d.live.off[n].addScaledVector(d.shake[n], fall);
+      if (w > 0) f.pilot.apply(false, w, fall, d.limbs, d.live);
+      // The suit flaps on the wind (net/figureLook.ts): hardest in the free fall, a little under the canopy.
+      body?.wind?.(f.phase === 'land' ? 0 : Math.min(1.2, f.vel.length() / DROP.fallDown) * (0.25 + 0.75 * fall));
     }
     if (f.phase === 'land' && f.t >= LAND) f.done = true; // stowed: taken away in sweep
   }
@@ -330,18 +319,25 @@ export class Parachutes {
     const yaw = f.holder.rotation.y;
     const forward = -f.vel.x * Math.sin(yaw) - f.vel.z * Math.cos(yaw);
     const side = f.vel.x * Math.cos(yaw) - f.vel.z * Math.sin(yaw);
-    const track = Math.max(0, Math.min(1, forward / DROP.track));
-    const dive = Math.max(0, Math.min(1, (-f.vel.y - DROP.trackDown - 0.3) / (DROP.diveDown - DROP.trackDown - 0.3)));
-    const k = 1 - Math.exp(-dt * 3);
+    // The body goes first and the speed follows, as on the wind itself: each posture is full well before its speed is.
+    const track = Math.max(0, Math.min(1, (forward * 1.5) / DROP.track));
+    // Falling faster than tracking this far forward would: head down.
+    const flat = DROP.fallDown + (DROP.trackDown - DROP.fallDown) * Math.max(0, Math.min(1, forward / DROP.track));
+    const dive = f.openT === null ? Math.max(0, Math.min(1, (-f.vel.y - flat - 0.25) / 1.5)) : 0;
+    const k = 1 - Math.exp(-dt * 4.5);
     f.trk += (track * (1 - dive) - f.trk) * k;
+    f.brk += (Math.max(0, Math.min(1, -forward / DROP.backDrift)) * (1 - dive) - f.brk) * k;
+    f.sld += (Math.max(-1, Math.min(1, side / DROP.slide)) * (1 - dive) - f.sld) * k;
     f.dv += (dive - f.dv) * k;
     f.lean += (TRACK_TILT * track * (1 - dive) + DIVE_TILT * dive - f.lean) * k;
     f.bank += (-SLIDE_BANK * Math.max(-1, Math.min(1, side / DROP.slide)) * (1 - dive) - f.bank) * k;
     const up = f.openT === null ? 0 : ease((f.openT - 0.1) / 0.9);
-    f.tilt.rotation.x = inAir ? (FALL_TILT + f.lean) * (1 - up) : 0;
+    const wind = f.dive.body; // the wind's own, from the last frame
+    f.tilt.rotation.x = inAir ? (FALL_TILT + f.lean + wind.pitch) * (1 - up) : 0;
+    f.tilt.position.y = HIP - CANOPY + (inAir ? wind.lift * (1 - up) : 0);
     // Rolled round its own length (the shoulder on the side it slides to goes down), as a skydiver slides: round z it
     // swept round flat like a wiper (Yoshi, 18 Dec 2026: the tilt to the right looked weird).
-    f.tilt.rotation.y = inAir ? -f.bank * (1 - up) : 0;
+    f.tilt.rotation.y = inAir ? (-f.bank + wind.roll + 0.3 * f.steer) * (1 - up) : 0;
     if (inAir && !f.surged && f.openT !== null && f.openT >= DROP.open + 0.45) {
       f.surged = true;
       f.pitch.v -= 0.55;
@@ -394,7 +390,7 @@ export class Parachutes {
     }
     const f: Flight = {
       holder, swing, tilt, rig, harness: rig.getObjectByName('Pilot') ?? null, mixer, act, lods, lod: -1, pilot, body, phase: 'pack', t: 0, openT,
-      at: holder.getWorldPosition(new THREE.Vector3()), vel: new THREE.Vector3(), lean: 0, bank: 0, trk: 0, dv: 0,
+      at: holder.getWorldPosition(new THREE.Vector3()), vel: new THREE.Vector3(), lean: 0, bank: 0, trk: 0, dv: 0, brk: 0, sld: 0, dive: new Skydive(),
       p: { glide: 0, flare: 0, land: 0 }, steer: 0, yaw: holder.rotation.y, pitch: { a: 0, v: 0 }, roll: { a: 0, v: 0 }, surged: false,
       seen: performance.now(), done: false,
     };
@@ -419,6 +415,7 @@ export class Parachutes {
     f.t = 0;
     f.openT = openT;
     f.surged = openT !== null && openT > DROP.open + 0.45;
+    f.dive.restart();
     f.harness?.scale.setScalar(1);
     const open = openT ?? -1;
     if (open >= DROP.deploy) {

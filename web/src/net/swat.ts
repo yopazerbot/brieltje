@@ -116,6 +116,10 @@ export interface Body {
   flinch?(): void;
   /** Throwing a grenade (THROW) */
   throwNade?(): void;
+  /** Down from a glide (a parachute): the knees give `depth` m and are straight again `time` s later */
+  land?(depth: number, time: number): void;
+  /** How hard the wind tears at the suit (0 none, 1 a free fall): it flaps, on Medium and up (net/figureLook.ts) */
+  wind?(strength: number): void;
   /** Geometry shared with other figures (not to be disposed) */
   shared?: boolean;
   /** A foot came down in the last animate (the footsteps follow the legs) */
@@ -642,6 +646,7 @@ export function previewMaps(body = 0): FigureMaps {
 export function tinted(m: THREE.MeshStandardMaterial, tint: THREE.Texture): void {
   m.onBeforeCompile = (shader) => {
     if (look && !lowDetail) look(shader);
+    shader.uniforms.figWind = m.userData.figWind ??= { value: new THREE.Vector2() };
     shader.uniforms.tintMap = { value: tint };
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <map_pars_fragment>', '#include <map_pars_fragment>\n#define FIGURE_TINT\nuniform sampler2D tintMap;')
@@ -1320,6 +1325,16 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       return f.getWorldPosition(new THREE.Vector3());
     },
     muzzle: () => (shownGun ? (shownGun.userData.flash as THREE.Object3D).getWorldPosition(new THREE.Vector3()) : null),
+    land(depth, time) {
+      landT = 0;
+      hardLand = false;
+      landLen = time;
+      landDepth = depth;
+    },
+    wind(strength) {
+      const w = (paint.userData.figWind ??= { value: new THREE.Vector2() }).value as THREE.Vector2;
+      w.set(strength, strength > 0 ? (performance.now() / 1000) % 1000 : 0);
+    },
     flinch() {
       flinch?.reset().setEffectiveWeight(0.9).play();
     },
@@ -1403,7 +1418,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       }
       if (landT >= 0) landT = landT + dt > landLen ? -1 : landT + dt;
       // Hard: down at once (HARD_LAND.down), up again slowly; else a quick dip and back.
-      const dip = landT < 0 ? 0 : hardLand ? landDepth * (landT < HARD_LAND.down ? smooth(0, HARD_LAND.down, landT) : 1 - smooth(HARD_LAND.down, landLen, landT)) : landDepth * Math.sin((Math.PI * landT) / 0.36);
+      const dip = landT < 0 ? 0 : hardLand ? landDepth * (landT < HARD_LAND.down ? smooth(0, HARD_LAND.down, landT) : 1 - smooth(HARD_LAND.down, landLen, landT)) : landDepth * Math.sin(Math.PI * Math.pow(landT / landLen, 0.65));
       const plantW = hardLand && landT >= 0 && alive && !riding ? dip / landDepth : 0;
       /** Landing hard: the left hand to the ground ahead and to the side, as the knees take it (after any gun's hold). */
       const plantHand = () => {

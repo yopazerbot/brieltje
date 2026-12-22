@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { Live } from './skydive';
 
 /**
  * The game's player figure (net/swat.ts) posed on the parachute's pose guides after the parachute's clip
@@ -13,6 +14,7 @@ import * as THREE from 'three';
  *   UpperArmX, LowerArmX   two-bone IK: the wrist reaches 5 cm short of Grip_X (towards the shoulder), the
  *                          elbow bends towards Elbow_X
  *   Index/Middle/Ring/Pinky 1-3, Thumb 1-2   curled round the toggle (a fixed turn from rest)
+ *   Abdomen, Torso, Chest, Neck and the wrists, fingers and feet: the body's own movement in a drop (world/skydive.ts)
  *   Head                   shrunk to nothing for a first-person camera
  * The same pose is made in Blender for the review renders (tools/parachute/renders.py).
  */
@@ -53,6 +55,15 @@ interface Rest {
  */
 export type FallPose = Record<'Grip_L' | 'Grip_R' | 'Elbow_L' | 'Elbow_R' | 'Foot_L' | 'Foot_R' | 'Shin_L' | 'Shin_R', THREE.Vector3>;
 const _f = new THREE.Vector3();
+const _g = new THREE.Vector3();
+const _u = new THREE.Quaternion();
+const _r = new THREE.Quaternion();
+const X = new THREE.Vector3(1, 0, 0);
+const Y = new THREE.Vector3(0, 1, 0);
+const Z = new THREE.Vector3(0, 0, 1);
+/** How the back's and the neck's turn is shared over their bones. */
+const BACK = [['Abdomen', 0.3], ['Torso', 0.35], ['Chest', 0.35]] as const;
+const NECK = [['Neck', 0.4], ['Head', 0.6]] as const;
 
 export class PilotPose {
   private rest = new Map<THREE.Object3D, Rest>();
@@ -62,7 +73,9 @@ export class PilotPose {
   private restH = new Map<THREE.Object3D, THREE.Matrix4>();
   private guides = new Map<string, THREE.Object3D>();
   private bones = new Map<string, THREE.Object3D>();
-  private curl: { bone: THREE.Object3D; q: THREE.Quaternion }[] = [];
+  private curl: { bone: THREE.Object3D; open: THREE.Quaternion; q: THREE.Quaternion }[] = [];
+  /** The bones' turn at rest, in the holder's space */
+  private restQ = new Map<THREE.Object3D, THREE.Quaternion>();
   private head: THREE.Object3D;
   /** How far the guides are from the figure's own joints at rest (m): 0 means the fit is exact. */
   readonly fitError: number;
@@ -83,7 +96,7 @@ export class PilotPose {
       this.guides.set(n, g);
       this.restH.set(g, inHolder(g));
     }
-    const names = ['Body', 'Head'];
+    const names = ['Body', 'Head', 'Neck', 'Abdomen', 'Torso', 'Chest'];
     for (const [s] of SIDES) {
       names.push(`UpperLeg${s}`, `LowerLeg${s}`, `LowerLeg${s}_end`, `Foot${s}`, `UpperArm${s}`, `LowerArm${s}`, `Wrist${s}`);
       for (const f of FINGERS) names.push(`${f}${s}`);
@@ -95,6 +108,7 @@ export class PilotPose {
       this.rest.set(b, { p: b.position.clone(), q: b.quaternion.clone(), s: b.scale.clone() });
       this.keep.set(b, { p: new THREE.Vector3(), q: new THREE.Quaternion(), s: new THREE.Vector3() });
       this.restH.set(b, inHolder(b));
+      this.restQ.set(b, new THREE.Quaternion().setFromRotationMatrix(_m.extractRotation(this.restH.get(b)!)));
     }
     this.head = this.bone('Head');
     // Fingers along -x/+x, palms down at rest: curl them towards the palm, round the holder's z axis.
@@ -106,7 +120,7 @@ export class PilotPose {
         if (!b) continue;
         const k = (CURL[f.slice(-1)] ?? 0.6) * (f.startsWith('Thumb') ? 0.45 : 1);
         const local = axis.clone().applyQuaternion(b.getWorldQuaternion(new THREE.Quaternion()).invert());
-        this.curl.push({ bone: b, q: b.quaternion.clone().multiply(new THREE.Quaternion().setFromAxisAngle(local, k)) });
+        this.curl.push({ bone: b, open: b.quaternion.clone(), q: b.quaternion.clone().multiply(new THREE.Quaternion().setFromAxisAngle(local, k)) });
       }
     }
     // The guides were placed on the figure's joints in Blender: check that they still are here.
@@ -163,6 +177,43 @@ export class PilotPose {
     b.updateMatrixWorld(true);
   }
 
+  /** Turn a bone from its rest by this much round the figure's own right, up and back (rad). */
+  private lean(name: string, x: number, y: number, z: number): void {
+    const b = this.bones.get(name);
+    if (!b) return;
+    // T in the holder's space, taken into the bone's: rest^-1 T rest.
+    const r = this.restQ.get(b)!;
+    _u.setFromAxisAngle(X, x).multiply(_r.setFromAxisAngle(Y, y)).multiply(_r.setFromAxisAngle(Z, z));
+    b.quaternion.multiply(_r.copy(r).invert().multiply(_u).multiply(r));
+  }
+
+  /** The foot hung from its shin as at rest, its toes pointed by `point` rad; `weight` of it over what it is now. */
+  private hang(foot: THREE.Object3D, shin: THREE.Object3D, point: number, weight: number): void {
+    // In the world: (the shin's turn from its rest) * the foot's rest, then the toes down round the figure's right.
+    shin.getWorldQuaternion(_q).multiply(_r.copy(this.restQ.get(shin)!).invert());
+    _q.multiply(_r.setFromAxisAngle(X, -point)).multiply(this.restQ.get(foot)!);
+    foot.parent!.getWorldQuaternion(_qp).invert();
+    foot.quaternion.slerp(_qp.multiply(_q), weight);
+    foot.updateMatrixWorld(true);
+  }
+
+  /** Roll a forearm and its hand round the forearm so that the palm faces the world direction `to`. */
+  private palm(lower: THREE.Object3D, wrist: THREE.Object3D, to: THREE.Vector3, weight: number): void {
+    const axis = _b.setFromMatrixPosition(wrist.matrixWorld).sub(_a.setFromMatrixPosition(lower.matrixWorld)).normalize();
+    // The palm looks down at rest.
+    _c.set(0, -1, 0).applyQuaternion(wrist.getWorldQuaternion(_q).multiply(_r.copy(this.restQ.get(wrist)!).invert()));
+    _c.addScaledVector(axis, -_c.dot(axis));
+    _p.copy(to).addScaledVector(axis, -to.dot(axis));
+    if (_c.lengthSq() < 1e-4 || _p.lengthSq() < 1e-4) return;
+    const angle = Math.atan2(_t.crossVectors(_c, _p).dot(axis), _c.dot(_p)) * weight;
+    // Most of it in the forearm, as its two bones turn; the rest at the wrist.
+    for (const [b, k] of [[lower, 0.6], [wrist, 0.4]] as const) {
+      b.getWorldQuaternion(_qp).premultiply(_u.setFromAxisAngle(axis, angle * k));
+      b.quaternion.copy(b.parent!.getWorldQuaternion(_r).invert().multiply(_qp));
+      b.updateMatrixWorld(true);
+    }
+  }
+
   /** Two-bone IK: bend upper and lower so the effector reaches the target, the middle joint towards the pole. */
   private reach(upper: THREE.Object3D, lower: THREE.Object3D, effector: THREE.Object3D, target: THREE.Vector3, pole: THREE.Vector3): void {
     upper.getWorldPosition(_a);
@@ -190,8 +241,9 @@ export class PilotPose {
    * Pose the figure on the guides. Call after the parachute's mixer has run and its matrices are current.
    * `weight` below 1 mixes that pose with the one the figure had (its own animation): to hand it back gently.
    * `fall` moves the hands, elbows, ankles and knees that much (0..1) towards `fallPose` instead (a free fall).
+   * `live`: the back, neck, hands and feet, and what each limb's end moves on top (world/skydive.ts).
    */
-  apply(hideHead = false, weight = 1, fall = 0, fallPose: FallPose | null = null): void {
+  apply(hideHead = false, weight = 1, fall = 0, fallPose: FallPose | null = null, live: Live | null = null): void {
     const mix = weight < 1;
     if (mix) for (const [b, k] of this.keep) k.p.copy(b.position), k.q.copy(b.quaternion), k.s.copy(b.scale);
     for (const [b, r] of this.rest) {
@@ -202,14 +254,21 @@ export class PilotPose {
     this.holder.updateMatrixWorld(true);
     const at = (n: keyof FallPose): THREE.Vector3 => {
       const p = this.guide(n).getWorldPosition(new THREE.Vector3());
-      return fallPose && fall > 0 ? p.lerp(_f.copy(fallPose[n]).applyMatrix4(this.chute.matrixWorld), fall) : p;
+      if (fallPose && fall > 0) p.lerp(_f.copy(fallPose[n]).applyMatrix4(this.chute.matrixWorld), fall);
+      return live ? p.add(_g.copy(live.off[n]).applyMatrix4(_m2.extractRotation(this.chute.matrixWorld))) : p;
     };
     this.follow('Body', 'Pilot');
+    if (live) {
+      for (const [n, k] of BACK) this.lean(n, live.arch * k, live.twist * k, -live.bend * k);
+      for (const [n, k] of NECK) this.lean(n, live.nod * k, live.look * k, 0);
+      this.bone('Body').updateMatrixWorld(true);
+    }
     for (const [s] of SIDES) {
       const ankle = at(`Foot_${s}`);
       const knee = at(`Shin_${s}`);
       this.reach(this.bone(`UpperLeg${s}`), this.bone(`LowerLeg${s}`), this.bone(`LowerLeg${s}_end`), ankle, knee);
       this.follow(`Foot${s}`, `Foot_${s}`);
+      if (live && live.hang > 0) this.hang(this.bone(`Foot${s}`), this.bone(`LowerLeg${s}`), live.point, live.hang);
       // The foot (hung from the root, not the shin) on the end of its shin: in a free fall the legs reach for the fall's
       // pose while the guide stays where the canopy's clip has it, and a foot left there stretched the boot (Yoshi,
       // 18 Dec 2026: "still looks very weird when dropping"); likewise when a leg can't quite reach.
@@ -219,8 +278,9 @@ export class PilotPose {
       const wrist = grip.clone().addScaledVector(grip.clone().sub(shoulder).normalize(), -0.05);
       const elbow = at(`Elbow_${s}`);
       this.reach(this.bone(`UpperArm${s}`), this.bone(`LowerArm${s}`), this.bone(`Wrist${s}`), wrist, elbow);
+      if (live && live.palms > 0) this.palm(this.bone(`LowerArm${s}`), this.bone(`Wrist${s}`), _f.set(0, 0, -1).transformDirection(this.chute.matrixWorld), live.palms);
     }
-    for (const c of this.curl) c.bone.quaternion.copy(c.q);
+    for (const c of this.curl) c.bone.quaternion.copy(c.open).slerp(c.q, live ? live.grip : 1);
     const hr = this.rest.get(this.head)!;
     this.head.scale.copy(hr.s).multiplyScalar(hideHead ? 0.001 : 1);
     if (mix) {

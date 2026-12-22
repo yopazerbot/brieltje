@@ -1681,6 +1681,8 @@ parachutes.prepare = precompile; // its shaders built before it shows
 const myChute = new THREE.Group();
 scene.add(myChute);
 const dropView = new DropView((colour) => avatars.figure(me?.username ?? '', colour), myChute, (x, z, y) => world.groundAt(x, z, y, 0).y);
+dropView.motion = () => player.motion.strength; // the camera's movement, as the settings have it
+dropView.fov = () => (weapon.enabled ? 0 : weapon.baseFov); // the view set back each frame (above) while no gun is up
 avatars.onFigure = (name, root, body, colour, chute, open, air, dt) => parachutes.fly(name, root, body, colour, chute, open, air, dt, camera.position);
 /**
  * Start a drop onto where you stand now (on the ground there, facing your way), or onto `at` facing its

@@ -51,6 +51,20 @@ float figHeight( vec2 p, float slot ) {
 }
 `;
 
+const FLAP = /* glsl */ `
+// Cloth flapping on the wind (figWind: how hard, and the time in s): folds a hand's width long running down the body
+// and the limbs, in metres. The same in both shaders, so the light follows the folds.
+uniform vec2 figWind;
+float figFlap( vec3 p ) {
+  float t = figWind.y;
+  float run = p.y * 58.0 + t * 46.0;
+  float a = sin( run + sin( p.x * 31.0 + t * 9.0 ) * 1.7 + p.z * 24.0 );
+  float b = sin( run * 1.73 - p.x * 41.0 + t * 17.0 );
+  float gust = 0.6 + 0.4 * sin( t * 5.3 + p.y * 3.0 + p.x * 4.0 );
+  return figWind.x * gust * ( 0.0032 * a + 0.0014 * b );
+}
+`;
+
 const DETAIL = /* glsl */ `
 float figSlot = floor( vMapUv.x * 16.0 );
 {
@@ -65,6 +79,11 @@ float figSlot = floor( vMapUv.x * 16.0 );
     vec3 grad = sign( det ) * ( dFdx( h ) * r1 + dFdy( h ) * r2 ) * deep;
     normal = normalize( abs( det ) * normal - grad );
     if ( figSlot != 2.0 ) diffuseColor.rgb *= 1.0 + 0.09 * h;
+    if ( figWind.x > 0.0 && ( figSlot == 0.0 || figSlot == 1.0 || figSlot == 5.0 || figSlot == 6.0 ) ) {
+      float f = figFlap( vRest );
+      vec3 fold = sign( det ) * ( dFdx( f ) * r1 + dFdy( f ) * r2 );
+      normal = normalize( abs( det ) * normal - fold * figFade( vRest.xy, 0.05 ) );
+    }
   }
   if ( figSlot == 3.0 ) normal = nonPerturbedNormal; // the lens is smooth: the compressed picture's blocks showed in what it mirrors
   figSkin = figSlot == 2.0 ? 1.0 : 0.0;
@@ -93,10 +112,10 @@ const SKIN_SPEC = /* glsl */ `
 /** Puts the look into a figure's shader (net/swat.ts tinted, after the tint). */
 export function figureLook(shader: THREE.WebGLProgramParametersWithUniforms): void {
   shader.vertexShader = shader.vertexShader
-    .replace('#include <common>', '#include <common>\nvarying vec3 vRest;\nvarying vec3 vRestN;')
-    .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRest = position;\nvRestN = normal;');
+    .replace('#include <common>', '#include <common>\nvarying vec3 vRest;\nvarying vec3 vRestN;' + FLAP)
+    .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRest = position;\nvRestN = normal;\n#ifdef USE_MAP\nfloat figPart = floor( vMapUv.x * 16.0 );\nif ( figWind.x > 0.0 && ( figPart == 0.0 || figPart == 1.0 || figPart == 5.0 || figPart == 6.0 ) ) transformed += objectNormal * ( figFlap( position ) + 0.002 * figWind.x );\n#endif');
   shader.fragmentShader = shader.fragmentShader
-    .replace('#include <common>', `#include <common>\n${PARS}`)
+    .replace('#include <common>', `#include <common>\n${PARS}\n${FLAP}`)
     .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${DETAIL}`)
     // Skin a little oilier than baked; the visor a coated lens: more mirror than plain plastic.
     .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\nif ( figSlot == 2.0 ) material.roughness = clamp( material.roughness * 0.8, 0.36, 0.62 );\nif ( figSlot == 3.0 ) { material.specularColor = vec3( 0.09, 0.095, 0.11 ); material.specularColorBlended = material.specularColor; }');
