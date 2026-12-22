@@ -16,6 +16,8 @@ import type { Kind } from './villagers';
  * far figures go on.
  */
 const URL_GLB = '/models/crowd.glb';
+/** The young footballers in their kits (`KIT` in tools/crowd.py), for world/footballLife.ts */
+export const URL_KIT = '/models/crowd_kit.glb';
 const URL_COLOUR = '/models/crowd/colour.ktx2';
 const URL_NORMAL = '/models/crowd/normal.ktx2';
 
@@ -183,8 +185,8 @@ export function crowdGeometry(src: THREE.Mesh, bone: (name: string) => number): 
 }
 
 /** The crowd's looks per kind of villager (its name), or null where the pictures can't be used. */
-export async function loadCrowd(base: CrowdBase, renderer: THREE.WebGLRenderer): Promise<{ looks: Map<string, Look[]>; group: THREE.Group } | null> {
-  const [gltf, pictures] = await Promise.all([new GLTFLoader().loadAsync(URL_GLB), crowdPictures(renderer)]);
+export async function loadCrowd(base: CrowdBase, renderer: THREE.WebGLRenderer, url = URL_GLB): Promise<{ looks: Map<string, Look[]>; group: THREE.Group } | null> {
+  const [gltf, pictures] = await Promise.all([new GLTFLoader().loadAsync(url), crowdPictures(renderer)]);
   if (!pictures) return null;
   const material = crowdMaterial(base, pictures.colour, pictures.normal);
   const group = new THREE.Group();

@@ -1,6 +1,6 @@
 """The villagers seen close by: people made with MPFB, dressed, on the villagers' own skeletons.
 
-    blender -b -P tools/crowd.py -- [--horde] [--pack tools/.bin/mpfb_pack/data] [--only man_jacket ...] [--out web/public/models/crowd.glb]
+    blender -b -P tools/crowd.py -- [--horde | --kit] [--pack tools/.bin/mpfb_pack/data] [--only man_jacket ...] [--out web/public/models/crowd.glb]
 
 world/villagers.ts draws the villagers of tools/villagers.py: seven kinds, each on its own skeleton with its own clips.
 This makes the people that stand in for them near the eye on Medium and up (world/crowd.ts): a body, a photographed skin,
@@ -17,7 +17,8 @@ As a crowd is made in big games: a few people (LOOKS), all on the shared movemen
 4. Each point's own shade (what of the sky it sees) is worked out; the mesh is written twice: `<look>` and `<look>_mid`.
 
 With --horde it makes the zombies' people in the same way (HORDE, web/src/world/horde.ts), on the skeletons in
-web/public/models/zombies.glb, without the things of step 3.
+web/public/models/zombies.glb, without the things of step 3. With --kit the young footballers (KIT, crowd_kit.glb,
+world/footballLife.ts): a shirt, shorts cut from trousers and made wider, bare knees and knitted socks (`kit`).
 
 Each corner carries: uv (its place in its picture), uv1 (colour slot + 16 * group as tools/villagers.py has them, 31 for a
 colour of its own; the picture's number, -1 for none), and the shade in the vertex colour's alpha-less red.
@@ -38,7 +39,7 @@ from mathutils.bvhtree import BVHTree
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.join(HERE, "..")
 sys.path.insert(0, HERE)
-from crowd_layout import CLOTH, FIXED, HAIR_AT, KNIT, PLAIN, SHOE_AT, SKIN_LAYER, skin_place  # noqa: E402
+from crowd_layout import CLOTH, FIXED, HAIR_AT, KIT_AT, KNIT, PLAIN, SHOE_AT, SKIN_LAYER, skin_place  # noqa: E402
 
 SKIN, HAIR, TOP, BOTTOM, SHOES, ACC, ACC2, LEGS, FRAME, WHITE, DARK, METAL, TYRE, LEATHER, LIPS, SOLE = range(16)
 UMB, BAG, HAT, SCARF, SPECS = 1, 2, 3, 4, 5
@@ -71,6 +72,15 @@ HORDE = {
     "zombie_farmer": ("farmer", dict(M, age=0.8, weight=0.95, muscle=0.4), "dead", "stripes", "shoes01", "short01", "eyebrow002"),
     "zombie_big": ("big", dict(M, age=0.6, weight=0.72, muscle=0.95), "dead", "jacket", "shoes02", "short01", "eyebrow001"),
 }
+# The young footballers: the same people in a kit (`kit`), for a figure whose colours name its socks' (villagers.ts lookOf).
+KIT = {
+    "child_kit_a": ("child", dict(M, age=0.14, gender=0.6, muscle=0.5), "young_m", "kit", "shoes05", "short02", "eyebrow004"),
+    "child_kit_b": ("child", dict(W, age=0.14, gender=0.3, muscle=0.5), "young_f", "kit", "shoes05", "ponytail01", "eyebrow009"),
+    "child_kit_c": ("child", dict(M, age=0.15, gender=0.6, muscle=0.5, weight=0.42), "young_m", "kit", "shoes05", "short01", "eyebrow002"),
+    "teen_kit_a": ("teen", dict(M, age=0.38, muscle=0.5, weight=0.4, height=0.6), "young_m", "kit", "shoes05", "short04", "eyebrow004"),
+    "teen_kit_b": ("teen", dict(W, age=0.38, weight=0.4, height=0.7), "young_f", "kit", "shoes05", "ponytail01", "eyebrow009"),
+}
+EVERY = {**LOOKS, **HORDE, **KIT}
 BROAD = {"big": 1.3, "overall": 1.06, "farmer": 1.04}  # how much broader than its own height asks for a trunk is
 HEAD = {"child": 1.13, "teen": 1.05, "big": 1.16}  # how much bigger a head is made: a child's is a larger part of it
 NEAR_TRIS, MID_TRIS = 15000, 4200
@@ -156,7 +166,7 @@ def person(look, pack):
     from bl_ext.blender_org.mpfb.services.humanservice import HumanService
     from bl_ext.blender_org.mpfb.services.targetservice import TargetService
 
-    kind, sliders, skin, suit, shoes, hair, brow = {**globals()["LOOKS"], **HORDE}[look]
+    kind, sliders, skin, suit, shoes, hair, brow = EVERY[look]
     before = set(bpy.data.objects)
     m = TargetService.get_default_macro_info_dict()
     m.update(sliders)
@@ -166,10 +176,14 @@ def person(look, pack):
     rig = next(o for o in bpy.data.objects if o not in before and o.type == "ARMATURE")
     parts = {"body": h}
     for name, sort, path in (("eyes", "Eyes", "eyes/low-poly/low-poly"), ("brows", "Eyebrows", f"eyebrows/{brow}/{brow}"), ("lashes", "Eyelashes", "eyelashes/eyelashes01/eyelashes01"),
-                             ("hair", "Hair", f"hair/{hair}/{hair}"), ("cloth", "Clothes", "clothes/{0}/{0}".format(CLOTH[suit][1])), ("shoes", "Clothes", f"clothes/{shoes}/{shoes}")):
+                             ("hair", "Hair", f"hair/{hair}/{hair}"), ("cloth", "Clothes", "clothes/{0}/{0}".format(KIT_AT[4] if suit == "kit" else CLOTH[suit][1])), ("shoes", "Clothes", f"clothes/{shoes}/{shoes}")):
         had = set(bpy.data.objects)
         HumanService.add_mhclo_asset(os.path.join(pack, path + ".mhclo"), h, asset_type=sort, material_type="MAKESKIN", set_up_rigging=True, interpolate_weights=True, import_weights=True, subdiv_levels=0)
         parts[name] = next(o for o in bpy.data.objects if o not in had and o.type == "MESH")
+    if suit == "kit":  # the trousers' and the shoes' own masks would take away the legs under the shorts and in the socks
+        for m in h.modifiers:
+            if m.type == "MASK" and any(x in (m.vertex_group + m.name).lower() for x in ("casualsuit", "shoes")):
+                m.show_viewport = False
     bpy.context.view_layer.update()
     # The fingers a little bent, as a hand hangs: each finger's bones turned about the hand's own width.
     mw = rig.matrix_world
@@ -604,9 +618,140 @@ def picture(pack, asset, n=256):
     return a
 
 
-def dress(look, got, pack):
+def cut(co, w, faces, uv, field, at):
+    """The part of a surface where `field` (a number for each point) is under `at`, cut straight. Also its new edge."""
+    co, w, val = list(co), list(w), list(field)
+    new, out, out_uv, edge = {}, [], [], []
+    for f, u in zip(faces, uv):
+        g, gu, on = [], [], []
+        for k, i in enumerate(f):
+            j, m = f[(k + 1) % len(f)], (k + 1) % len(f)
+            if val[i] <= at:
+                g.append(i)
+                gu.append(u[k])
+            if (val[i] <= at) != (val[j] <= at):
+                t = (at - val[i]) / (val[j] - val[i])
+                key = (min(i, j), max(i, j))
+                if key not in new:
+                    new[key] = len(co)
+                    co.append(co[i].lerp(co[j], t))
+                    w.append({b: w[i].get(b, 0) * (1 - t) + w[j].get(b, 0) * t for b in {*w[i], *w[j]}})
+                    val.append(at)
+                g.append(new[key])
+                on.append(new[key])
+                gu.append(tuple(a + (b - a) * t for a, b in zip(u[k], u[m])))
+        if len(g) > 2:
+            out.append(g)
+            out_uv.append(gu)
+            if len(on) == 2:
+                edge.append(on)
+    return co, w, out, out_uv, edge
+
+
+def turned_in(co, w, edge, axis, deep, up):
+    """A hem: the edge's points once more, moved toward the leg's middle and up, so that the cloth has a thickness."""
+    ids = sorted({i for e in edge for i in e})
+    at = {i: n for n, i in enumerate(ids)}
+    c2, n = [], len(ids)
+    for lift in (0, 1):
+        for i in ids:
+            mid = axis(co[i])
+            d = Vector((co[i].x - mid.x, co[i].y - mid.y, 0))
+            c2.append(co[i] - d.normalized() * deep * lift + Vector((0, 0, up * lift)))
+    return c2, [w[i] for i in ids] * 2, [[at[a], at[b], n + at[b], n + at[a]] for a, b in edge]
+
+
+def kit(F, got, T, skin_faces, skin_uv, skin):
+    """The kit: the T-shirt, the trousers cut to shorts and hanging wider, the socks round the calves, and the skin left bare."""
+    layer, x0, y0, size, _ = KIT_AT
+    c, b = got["cloth"], got["body"]
+
+    def side(p):
+        return "L" if p.x * T["UpperLegL"].x > 0 else "R"
+
+    def down(p, a, z):  # 0 at the upper joint, 1 at the lower
+        return (T[a + side(p)].z - p.z) / (T[a + side(p)].z - T[z + side(p)].z)
+
+    def thigh(p):
+        s, t = side(p), down(p, "UpperLeg", "LowerLeg")
+        return T["UpperLeg" + s].lerp(T["LowerLeg" + s], t)
+
+    def calf(p):
+        s, t = side(p), down(p, "LowerLeg", "Foot")
+        return T["LowerLeg" + s].lerp(T["Foot" + s], t)
+
+    def place(u):
+        return [(x0 + size * min(1, max(0, a)), y0 + size * min(1, max(0, v))) for a, v in u]
+
+    tall = T["Head"].z / 1.6
+    shirt = [i for i, u in enumerate(c["uv"]) if sum(v for _, v in u) / len(u) > 0.58]
+    legs = [i for i, u in enumerate(c["uv"]) if sum(v for _, v in u) / len(u) <= 0.58]
+    F.add(c["co"], c["w"], [c["faces"][i] for i in shirt], [place(c["uv"][i]) for i in shirt], TOP, layer)
+    HEM = 0.76
+    wide = []
+    for p in c["co"]:
+        t = down(p, "UpperLeg", "LowerLeg")
+        k = smooth((t + 0.15) / (HEM + 0.15))
+        mid = thigh(p)
+        d = p - mid
+        if t < 0.12:  # the waist well under the shirt
+            waist = (T["UpperLegL"] + T["UpperLegR"]) / 2
+            tuck = 1 - 0.14 * smooth((0.12 - t) / 0.2)
+            p = Vector((waist.x + (p.x - waist.x) * tuck, waist.y + (p.y - waist.y) * tuck, p.z))
+            d = p - mid
+        out = d.x * mid.x > 0
+        wide.append(Vector((mid.x + d.x * (1 + k * (0.34 if out else 0.1)), mid.y + d.y * (1 + k * 0.32), p.z)))
+    co, w, faces, uv, edge = cut(wide, c["w"], [c["faces"][i] for i in legs], [c["uv"][i] for i in legs], [down(p, "UpperLeg", "LowerLeg") for p in wide], HEM)
+    F.add(co, w, faces, [place(u) for u in uv], BOTTOM, layer)
+    shorts = (co, faces)
+    hem = turned_in(co, w, edge, thigh, 0.012 * tall, 0.03 * tall)
+    F.add(*hem, [[(0.02, 0.98)] * 4] * len(hem[2]), BOTTOM, PLAIN)
+
+    # The socks: the calves' own skin a little further out, from under the knee into the shoes, with a turned-over top.
+    TOP_AT = 0.14
+    nrm = [Vector() for _ in b["co"]]
+    for f in b["faces"]:
+        p = [b["co"][i] for i in f]
+        n = (p[1] - p[0]).cross(p[2] - p[0])
+        for i in f:
+            nrm[i] += n
+    low = [down(p, "LowerLeg", "Foot") for p in b["co"]]
+    leg = [sum(x.get(q + s, 0) for q in ("LowerLeg", "Foot", "Toe") for s in "LR") for x in b["w"]]
+    around = [f for f in skin_faces if all(leg[i] > 0.02 and low[i] > -0.2 for i in f)]
+    fat = []
+    for p, n, l in zip(b["co"], nrm, low):
+        thick = 0.0045 + 0.003 * (1 - smooth((l - TOP_AT - 0.07) / 0.02))
+        thick = -0.002 + (thick + 0.002) * smooth((p.z / T["Foot" + side(p)].z - 1.25) / 0.35)  # thin inside the shoe
+        fat.append(p + n.normalized() * thick * tall if n.length else p.copy())
+    co, w, faces, _, edge = cut(fat, b["w"], around, [[(0.0, 0.0)] * len(f) for f in around], [-l for l in low], -TOP_AT)
+    co, w, faces, _, _ = cut(co, w, faces, [[(0.0, 0.0)] * len(f) for f in faces], [down(p, "LowerLeg", "Foot") for p in co], 1.06)
+    uv = []
+    for f in faces:
+        mid = calf(co[f[0]])
+        uv += knit_uv(co, [f], mid, 0.05)
+    F.add(co, w, faces, uv, LEGS, KNIT)
+    top = turned_in(co, w, edge, calf, 0.008 * tall, -0.004 * tall)
+    F.add(*top, [[(0.0, 0.0), (0.2, 0.0), (0.2, 0.1), (0.0, 0.1)]] * len(top[2]), LEGS, KNIT)
+
+    # Bare: what neither the shirt nor the shorts hide, down to just inside the socks.
+    calves = {id(f) for f in around}
+    trunk = [sum(x.get(q, 0) for q in ("Hips", "Spine", "Chest")) > 0.75 and p.z < T["Neck"].z - 0.07 * tall for x, p in zip(b["w"], b["co"])]
+    rest = [(f, u) for f, u in zip(skin_faces, skin_uv) if id(f) not in calves and not all(trunk[i] for i in f)]
+    knees = [(f, u) for f, u in zip(skin_faces, skin_uv) if id(f) in calves]
+    for part in (rest, knees):
+        co, w, faces, uv = b["co"], b["w"], [f for f, _ in part], [u for _, u in part]
+        if part is knees:
+            co, w, faces, uv, _ = cut(co, w, faces, uv, low, TOP_AT + 0.1)
+        under = covered(co, faces, (c["co"], [c["faces"][i] for i in shirt]), 0.05, 0.9)
+        faces, uv = ([x for x, u in zip(a, under) if not u] for a in (faces, uv))
+        under = covered(co, faces, shorts, 0.09, 0.5)
+        faces, uv = ([x for x, u in zip(a, under) if not u] for a in (faces, uv))
+        F.add(co, w, faces, uv, SKIN, SKIN_LAYER[skin])
+
+
+def dress(look, got, pack, T):
     """The parts in one mesh, each face with its colour slot and its place in its picture."""
-    kind, _, skin, suit, shoes, hair, _ = {**LOOKS, **HORDE}[look]
+    kind, _, skin, suit, shoes, hair, _ = EVERY[look]
     F = Mesh()
     b = got["body"]
     faces, uv, layer, slot = [], [], [], []
@@ -623,24 +768,32 @@ def dress(look, got, pack):
         for i, f in enumerate(faces):
             if all(b["co"][v].z < 0.6 for v in f) and all(sum(b["w"][v].get(x + s, 0) for x in ("UpperLeg", "LowerLeg", "Foot", "Toe") for s in "LR") > 0.5 for v in f):
                 slot[i] = DARK
-    under = covered(b["co"], faces, (got["cloth"]["co"], got["cloth"]["faces"]), 0.05, 0.9)
-    faces, uv, slot = ([x for x, u in zip(a, under) if not u] for a in (faces, uv, slot))
-    F.add(b["co"], b["w"], faces, uv, slot, SKIN_LAYER[skin])
+    if suit == "kit":
+        kit(F, got, T, faces, uv, skin)
+    else:
+        under = covered(b["co"], faces, (got["cloth"]["co"], got["cloth"]["faces"]), 0.05, 0.9)
+        faces, uv, slot = ([x for x, u in zip(a, under) if not u] for a in (faces, uv, slot))
+        F.add(b["co"], b["w"], faces, uv, slot, SKIN_LAYER[skin])
     for part, s, place in (("eyes", FIXED, "eye"), ("brows", HAIR, "brow"), ("lashes", DARK, "lash")):
         p = got[part]
         F.add(p["co"], p["w"], p["faces"], [skin_place(u, place) for u in p["uv"]], s, SKIN_LAYER[skin])
-    layer, asset, rule = CLOTH[suit]
-    p = got["cloth"]
-    pic = picture(pack, asset)
-    n = pic.shape[0]
-    at = np.array([np.mean(u, 0) for u in p["uv"]])
-    col = np.array([np.mean([pic[min(n - 1, max(0, int(v * n))), min(n - 1, max(0, int(u * n)))] for u, v in list(f) + [m]], 0) for f, m in zip(p["uv"], at)])
-    which = rule(at[:, 0], 1 - at[:, 1], col)
-    keep = [(f, u, int(s)) for f, u, s in zip(p["faces"], p["uv"], which) if s >= 0]
-    outer = [x[0] for x in keep if x[2] != FIXED]
-    under = covered(p["co"], [x[0] for x in keep], (p["co"], outer), 0.06, 0.4)
-    keep = [x for x, u in zip(keep, under) if not (x[2] == FIXED and u)]
-    F.add(p["co"], p["w"], [x[0] for x in keep], [x[1] for x in keep], [x[2] for x in keep], layer)
+    if suit != "kit":
+        layer, asset, rule = CLOTH[suit]
+        p = got["cloth"]
+        pic = picture(pack, asset)
+        n = pic.shape[0]
+        at = np.array([np.mean(u, 0) for u in p["uv"]])
+        col = np.array([np.mean([pic[min(n - 1, max(0, int(v * n))), min(n - 1, max(0, int(u * n)))] for u, v in list(f) + [m]], 0) for f, m in zip(p["uv"], at)])
+        which = rule(at[:, 0], 1 - at[:, 1], col)
+        keep = [(f, u, int(s)) for f, u, s in zip(p["faces"], p["uv"], which) if s >= 0]
+        outer = [x[0] for x in keep if x[2] != FIXED]
+        under = covered(p["co"], [x[0] for x in keep], (p["co"], outer), 0.06, 0.4)
+        keep = [x for x, u in zip(keep, under) if not (x[2] == FIXED and u)]
+        F.add(p["co"], p["w"], [x[0] for x in keep], [x[1] for x in keep], [x[2] for x in keep], layer)
+    if suit == "kit":  # the shoe without the ankle sock it was made with
+        p = got["shoes"]
+        up = [v.z / (T["FootL"].z + T["FootR"].z) * 2 for v in p["co"]]
+        p["co"], p["w"], p["faces"], p["uv"], _ = cut(p["co"], p["w"], p["faces"], p["uv"], up, 1.3)
     for part, table, s in (("shoes", SHOE_AT, SHOES), ("hair", HAIR_AT, HAIR)):
         p = got[part]
         layer, x0, y0, size = table[shoes if part == "shoes" else hair]
@@ -838,12 +991,13 @@ def main():
     ap.add_argument("--only", nargs="*")
     ap.add_argument("--horde", action="store_true", help="the zombies instead, into web/public/models/horde.glb")
     ap.add_argument("--out", default="")
+    ap.add_argument("--kit", action="store_true", help="the young footballers, into web/public/models/crowd_kit.glb")
     a = ap.parse_args(sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else [])
     pack = os.path.abspath(a.pack)
     bpy.ops.wm.read_factory_settings(use_empty=True)
     kinds = horde() if a.horde else villagers()
-    looks = HORDE if a.horde else LOOKS
-    a.out = a.out or os.path.join(ROOT, "web/public/models", "horde.glb" if a.horde else "crowd.glb")
+    looks = HORDE if a.horde else KIT if a.kit else LOOKS
+    a.out = a.out or os.path.join(ROOT, "web/public/models", "horde.glb" if a.horde else "crowd_kit.glb" if a.kit else "crowd.glb")
     meshes = []
     for look in a.only or looks:
         kind = looks[look][0]
@@ -851,13 +1005,13 @@ def main():
         T = base["joints"]
         got, S, tips = person(look, pack)
         size = fit(got, S, tips, T, kind)
-        F = dress(look, got, pack)
+        F = dress(look, got, pack, T)
         if a.horde:  # without toes; the names as in its own file
             for w in F.w:
                 for s in "LR":
                     if "Toe" + s in w:
                         w["Foot" + s] = w.get("Foot" + s, 0) + w.pop("Toe" + s)
-        else:
+        elif not a.kit:
             things(F, got, T, base, kind)
         o = build(look, F)
         full = tris(o)

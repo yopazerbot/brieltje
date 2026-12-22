@@ -90,7 +90,8 @@ const FAR_M = [26, 18];
 /** Up to how far off (m) the people of world/crowd.ts are drawn on Medium and up, and up to how far with all their triangles. */
 const CROWD_M = 42;
 const CROWD_NEAR_M = 9;
-const PLAIN = 255; // no look: always the plain figure
+/** From how far off (m) a footballer in kit has the people in kit fetched (tools/crowd.py KIT). */
+const KIT_M = 160;
 /** s after the page's start of the villagers before they are fetched: play has begun by then. */
 const CROWD_AFTER = 4;
 const FADE = 0.9; // s to fade in or out
@@ -390,10 +391,15 @@ export class Villagers {
   /** Near the eye on Medium and up: people with skin, eyes and real clothes (world/crowd.ts), by kind; null until they are in. */
   private crowd: Look[][] | null = null;
   private crowdJob: Promise<void> | null = null;
+  /** The same in a football kit, fetched once one is near (KIT_M) */
+  private kits: Look[][] | null = null;
+  private kitJob: Promise<void> | null = null;
   private standIn: THREE.InstancedMesh | null = null;
   private crowdBase: CrowdBase | null = null;
   /** Which of its kind's looks each palette row's villager has. */
   private lookOf = new Uint8Array(PALETTE_ROWS);
+  /** Which rows are a football kit's (they name the socks' colour) */
+  private inKit = new Uint8Array(PALETTE_ROWS);
   private patches = shadowPatches(96);
   private leashes: THREE.LineSegments;
   /** Those near enough to draw, by number; `order` the same, nearest first */
@@ -651,11 +657,11 @@ export class Villagers {
   }
 
   /** The people near the eye, fetched once the villagers have been out for a while (`CROWD_AFTER`), and shown when their shaders are built. */
-  private async bringCrowd(): Promise<void> {
+  private async bringCrowd(kit = false): Promise<void> {
     if (!this.crowdBase || !this.renderer) return;
     try {
-      const { loadCrowd } = await import('./crowd');
-      const got = await loadCrowd(this.crowdBase, this.renderer);
+      const { loadCrowd, URL_KIT } = await import('./crowd');
+      const got = await loadCrowd(this.crowdBase, this.renderer, kit ? URL_KIT : undefined);
       if (!got) return;
       this.group.add(got.group);
       if (this.compile) {
@@ -666,7 +672,9 @@ export class Villagers {
         for (const m of all) m.visible = false;
         await done;
       }
-      this.crowd = KINDS.map((k) => got.looks.get(k) ?? []);
+      const looks = KINDS.map((k) => got.looks.get(k) ?? []);
+      if (kit) this.kits = looks;
+      else this.crowd = looks;
     } catch (e) {
       console.warn('villagers: the people near by not loaded', e);
     }
@@ -1214,8 +1222,9 @@ export class Villagers {
     }
     if (set) for (const [i, col] of Object.entries(set)) cols[Number(i)] = col;
     // Which of its kind's people it is near by (world/crowd.ts): the last of its dice, so all it had before stays as it
-    // was. A football kit (it names the socks' colour) only the plain figure has.
-    this.lookOf[v.pal] = set && 7 in set ? PLAIN : Math.floor(rnd() * PLAIN);
+    // was. A football kit (it names the socks' colour) has people of its own.
+    this.lookOf[v.pal] = Math.floor(rnd() * 255);
+    this.inKit[v.pal] = set && 7 in set ? 1 : 0;
     // Flags given for someone else's figure keep a head of hair: its own pick when they name none.
     v.flags = flags === undefined ? f : flags & (HAIR_A | HAIR_B) ? flags : flags | (f & (HAIR_A | HAIR_B));
     for (let i = 0; i < 16; i++) {
@@ -1493,9 +1502,11 @@ export class Villagers {
     // The near figure or, further off, the one with far fewer triangles; and its place in that mesh.
     const pickLod = (kind: number, x: number, z: number, pal: number): [Kind, number] => {
       const d = Math.hypot(x - eye.x, z - eye.z);
-      const looks = crowd?.[kind];
+      const kit = this.inKit[pal] === 1;
+      if (kit && !cheap && d < KIT_M) this.kitJob ??= this.bringCrowd(true);
+      const looks = kit ? (cheap ? null : this.kits?.[kind]) : crowd?.[kind];
       let k = this.kinds[kind];
-      if (looks?.length && d < CROWD_M && this.lookOf[pal] !== PLAIN) {
+      if (looks?.length && d < CROWD_M) {
         const look = looks[this.lookOf[pal] % looks.length];
         k = d < CROWD_NEAR_M ? look.near : look.mid;
       } else if (d > farFrom) k = this.fars[kind] ?? k;

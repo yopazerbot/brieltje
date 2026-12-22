@@ -74,6 +74,8 @@ const RED = '#c62828';
 const WHITE = '#f1f1ee';
 const BIB = '#f4a300';
 const SKINS = ['#f3cfb3', '#eac0a0', '#e2b08d', '#d29e7b', '#a46c4c', '#64402b'];
+/** The skins of SKINS that go with dark hair only (a figure's own hair colour is drawn from all of them) */
+const DARK = SKINS.slice(4);
 const pick = <T>(l: readonly T[]): T => l[Math.floor(Math.random() * l.length)];
 const rand = (a: number, b: number) => a + Math.random() * (b - a);
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
@@ -201,7 +203,8 @@ export class FootballLife {
     this.built = true;
     const cheap = this.cheap();
     this.builtCheap = cheap;
-    const kit = (bib: boolean, skin: string): Record<number, string> => ({ 0: skin, 2: bib ? BIB : RED, 3: WHITE, 4: pick(['#1c1c1e', '#f2f2f2', '#2a2826']), 7: RED });
+    const hair = (skin: string): Record<number, string> => (DARK.includes(skin) ? { 1: pick(['#17120f', '#241812']) } : {});
+    const kit = (bib: boolean, skin: string): Record<number, string> => ({ 0: skin, 2: bib ? BIB : RED, 3: WHITE, 4: pick(['#1c1c1e', '#f2f2f2', '#2a2826']), 7: RED, ...hair(skin) });
     const make = (role: Actor['role'], kind: number, u: number, w: number, cols: Record<number, string>, flags?: number): Actor => {
       const [x, z] = fcAt(u, w);
       const a: Actor = {
