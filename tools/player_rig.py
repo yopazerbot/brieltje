@@ -586,7 +586,7 @@ CAPTURED = dict(
 # strafes turn the pelvis 70 degrees to the way and lean over, which read as falling sideways behind a gun that points
 # ahead).
 # A hand at rest: the fingers a little bent (degrees per bone), the thumb beside the first finger.
-LOOSE = dict(Index=(8, 24, 34), Middle=(12, 32, 44), Ring=(16, 38, 50), Pinky=(20, 42, 54), Thumb=((0.8, -0.4, 0.45), (0.9, -0.2, 0.4), (0.95, -0.1, 0.3)))
+LOOSE = dict(Index=(20, 52, 74), Middle=(26, 62, 86), Ring=(31, 68, 94), Pinky=(35, 72, 98), Thumb=((0.78, -0.42, 0.46), (0.9, -0.12, 0.42), (0.93, 0.08, 0.36)))
 SPINE = dict(Body="Hips", Hips="Hips", Abdomen="Spine", Torso="Spine1", Chest="Spine2", Neck="Neck", Head="Head")
 ARM = dict(Shoulder="Shoulder", UpperArm="Arm", LowerArm="ForeArm", Wrist="Hand")
 SIDE = dict(L="Left", R="Right")
@@ -973,6 +973,16 @@ def write(rig, d, clips, path):
     return w.save(path)
 
 
+def write_hero(d, rig, path):
+    """The finest mesh in a file of its own (fetched on Medium and up): its shape alone, for the skeleton of the other file."""
+    w = Writer()
+    skin = [b for b in rig.names if not b.startswith("Ankle")]
+    order = np.array([skin.index("LowerLeg" + b[-1] if b.startswith("Ankle") else b) for b in rig.names])
+    w.j["meshes"] = [mesh(w, d, "hero", order)]
+    w.j.update(nodes=[{"name": "Figure_hero", "mesh": 0}], scenes=[{"nodes": [0]}], scene=0)
+    return w.save(path)
+
+
 def animations(w, at, clips):
     """The movements, into the writer `w` (`at`: each bone's node)."""
     j = w.j
@@ -1047,6 +1057,9 @@ def main():
         return
     d, rig, clips = load(a.work)
     n = write(rig, d, clips, a.out)
+    if "hero_P" in d:
+        h = write_hero(d, rig, a.out.replace(".glb", "_hero.glb"))
+        print(f"the finest mesh: {h / 1024:.0f} KB, {len(d['hero_I']) // 3} triangles")
     print(f"{n / 1024:.0f} KB, {len(rig.names)} bones, {len(clips)} movements; near {len(d['near_I']) // 3} triangles, far {len(d['far_I']) // 3}")
 
 

@@ -92,12 +92,15 @@ uniform int uPaintN;
 varying vec3 vPaintP;
 varying vec3 vPaintN;
 ${PAINT_SPLAT_GLSL}`;
-// After the palette's colour: how light the cloth is there and the folds' shade (net/swat.ts FigureMaps), then each spot's
-// splat over it.
+// After the palette's colour: how light the cloth is there (unless the tint picture has said so already, net/swat.ts
+// tinted) and the folds' shade (FigureMaps), then each spot's splat over it.
 const FRAG_PAINT = `
 #ifdef USE_ROUGHNESSMAP
 vec4 figureAos = texture2D(roughnessMap, vRoughnessMapUv);
-diffuseColor.rgb *= 2.0 * figureAos.b * mix(0.45, 1.0, figureAos.r);
+#ifndef FIGURE_TINT
+diffuseColor.rgb *= 2.0 * figureAos.b;
+#endif
+diffuseColor.rgb *= mix(0.45, 1.0, figureAos.r);
 #endif
 float paintA = 0.0;
 if (uPaintN > 0) {
@@ -128,6 +131,7 @@ export const splatLook = (): number => Math.floor(Math.random() * 4) + Math.rand
 export function wearPaint(mesh: THREE.SkinnedMesh, name: string, root: THREE.Object3D): void {
   const set = setOf(name);
   mesh.userData.paintName = name;
+  shapes.set(mesh, mesh.geometry);
   root.userData.paintMesh = mesh;
   if (!rest) {
     root.updateMatrixWorld(true);
@@ -139,7 +143,12 @@ export function wearPaint(mesh: THREE.SkinnedMesh, name: string, root: THREE.Obj
   }
   paintSheet();
   const m = mesh.material as THREE.MeshStandardMaterial;
-  m.onBeforeCompile = (shader) => {
+  // On top of what the material already does to its shader (net/swat.ts tinted: the skin's photograph, the cloth's print,
+  // the close look): this used to take its place, and the figures in the game went without all of it.
+  const under = m.onBeforeCompile.bind(m);
+  const key = m.customProgramCacheKey.bind(m);
+  m.onBeforeCompile = (shader, renderer) => {
+    under(shader, renderer);
     shader.uniforms.uPaintAt = set.at;
     shader.uniforms.uPaintDir = set.dir;
     shader.uniforms.uPaintCol = set.col;
@@ -155,7 +164,7 @@ export function wearPaint(mesh: THREE.SkinnedMesh, name: string, root: THREE.Obj
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.32, paintA);')
       .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor = mix(metalnessFactor, 0.0, paintA);');
   };
-  m.customProgramCacheKey = () => 'swat-paint';
+  m.customProgramCacheKey = () => `${key()}-paint`;
 }
 
 const _ray = new THREE.Raycaster();
@@ -197,12 +206,19 @@ function spotFrom(set: PaintSet, geo: THREE.BufferGeometry, hit: THREE.Intersect
   set.col.value[i].copy(color);
 }
 
+/** The mesh a figure was built with: rays go by that one, not by the finest one drawn close by (a ray poses every point). */
+const shapes = new WeakMap<THREE.SkinnedMesh, THREE.BufferGeometry>();
+const shapeOf = (mesh: THREE.SkinnedMesh): THREE.BufferGeometry => shapes.get(mesh) ?? mesh.geometry;
+
 /** A ray on the posed figure `mesh`: the first hit on its body, or null. */
 function onFigure(mesh: THREE.SkinnedMesh, origin: THREE.Vector3, dir: THREE.Vector3, far: number): THREE.Intersection | null {
   _ray.set(origin, dir);
   _ray.far = far;
   _hits.length = 0;
+  const drawn = mesh.geometry;
+  mesh.geometry = shapeOf(mesh);
   mesh.raycast(_ray, _hits);
+  mesh.geometry = drawn;
   _hits.sort((p, q) => p.distance - q.distance);
   return _hits[0] ?? null;
 }
@@ -245,7 +261,7 @@ export function paintHitBox(on: THREE.Object3D, point: THREE.Vector3, normal: TH
   // Back out a little along the surface and in again: the first point of the body there.
   const back = normal.clone().normalize();
   const hit = onFigure(mesh, point.clone().addScaledVector(back, 0.3), back.clone().negate(), 0.7);
-  if (hit) spotFrom(setOf(name), mesh.geometry, hit, color, radius);
+  if (hit) spotFrom(setOf(name), shapeOf(mesh), hit, color, radius);
   return !!hit;
 }
 
@@ -257,7 +273,7 @@ export function paintRay(mesh: THREE.SkinnedMesh, from: THREE.Vector3, dir: THRE
   const name = mesh.userData.paintName as string | undefined;
   if (name === undefined) return null;
   const hit = onFigure(mesh, from, dir, far);
-  if (hit) spotFrom(setOf(name), mesh.geometry, hit, color, radius);
+  if (hit) spotFrom(setOf(name), shapeOf(mesh), hit, color, radius);
   return hit;
 }
 

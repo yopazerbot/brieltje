@@ -116,7 +116,9 @@ def patch(name, slot, hang, under, at, normal, w, h, high, up=(0, 0, 1), bevel=0
         return o
 
     hi = make(max(4, int(w / fine)), max(4, int(h / fine)), 4, True)
-    return Piece(name, slot, hang, hi, make(rows[0], rows[1], 1, False), rough, reach)
+    small = max(w, h) < 0.07  # a clip, a strap's end: its edge is a pixel wide
+    lo = make(rows[0], rows[1], 1, False) if small else make(rows[0] * 2, rows[1] * 2, 2 if bevel > 0.003 else 1, False)
+    return Piece(name, slot, hang, hi, lo, rough, reach)
 
 
 def strap(name, slot, hang, path, outward, width, thick, seg=(40, 10), closed=False, rough=0.85, round_=False, only_hi=False):
@@ -139,7 +141,7 @@ def strap(name, slot, hang, path, outward, width, thick, seg=(40, 10), closed=Fa
 
     def make(n, dense):
         if round_:
-            k = 10 if dense else 5
+            k = 10 if dense else 7
             prof = [(math.cos(math.tau * q / k) * width / 2, math.sin(math.tau * q / k) * thick / 2 + thick / 2) for q in range(k)]
         else:
             b = min(thick * 0.45, 0.002)
@@ -171,7 +173,7 @@ def strap(name, slot, hang, path, outward, width, thick, seg=(40, 10), closed=Fa
             shade(o, tones)
         return o
 
-    return Piece(name, slot, hang, make(max(seg[0], int(length / 0.003)), True), None if only_hi else make(seg[1], False), rough, 0.006)
+    return Piece(name, slot, hang, make(max(seg[0], int(length / 0.003)), True), None if only_hi else make(seg[1] * 2, False), rough, 0.006)
 
 
 def around(under, centre, axis, radius, n, start=(0, -1, 0), off=0.0, most=1.6):

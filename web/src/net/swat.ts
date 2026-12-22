@@ -503,8 +503,10 @@ interface Template {
   /** The full mesh and the lighter one, on one skeleton */
   near: THREE.BufferGeometry;
   far: THREE.BufferGeometry;
+  /** The finest mesh, close by on Medium and up (a file of its own, `fetchHero`); null until it is in */
+  hero: THREE.BufferGeometry | null;
   /** The same two without what hangs on the back, for a seat */
-  seated: { near: THREE.BufferGeometry; far: THREE.BufferGeometry };
+  seated: { near: THREE.BufferGeometry; far: THREE.BufferGeometry; hero: THREE.BufferGeometry | null };
   grip: ReturnType<typeof gripPose>;
 }
 /** The bodies' figures as they come in (shared/look.mjs BODIES: the man, the woman), each its own model on the same bones. */
@@ -549,11 +551,24 @@ export function bodyReady(i: number): Promise<boolean> {
     light.removeFromParent(); // only its shape is used, on the same skeleton
     const reference = SkeletonUtils.clone(gltf.scene);
     reference.rotation.y = Math.PI;
-    templates[i] = { scene: gltf.scene, clips, flinch, near: mesh.geometry, far: light.geometry, seated: { near: withoutPack(mesh), far: withoutPack(light) }, grip: gripPose(reference, clips.get('Grip')!, clips.get('Hold')!) };
+    templates[i] = { scene: gltf.scene, clips, flinch, near: mesh.geometry, far: light.geometry, hero: null, seated: { near: withoutPack(mesh), far: withoutPack(light), hero: null }, grip: gripPose(reference, clips.get('Grip')!, clips.get('Hold')!) };
+    if (mapRenderer && !lowDetail) fetchHero(i);
     return true;
   },
   () => false,
   ));
+}
+const heroes: boolean[] = [];
+/** Body `i`'s finest mesh (three times the full one's triangles), fetched once; without it the full one stays. */
+function fetchHero(i: number): void {
+  const t = templates[i];
+  if (!t || heroes[i]) return;
+  heroes[i] = true;
+  new GLTFLoader().loadAsync(`/models/${BODY_FILES[i]}_hero.glb`).then((gltf) => {
+    const mesh = gltf.scene.getObjectByName('Figure_hero') as THREE.Mesh;
+    t.seated.hero = withoutPack(mesh);
+    t.hero = mesh.geometry;
+  }, () => undefined);
 }
 /** Starts loading at once; resolves false if the model can't be loaded (block figures are used then). */
 export const swatReady: Promise<boolean> = bodyReady(0);
@@ -586,7 +601,8 @@ export const bodiesIn = (): number => templates.filter(Boolean).length;
 interface FigureMaps { normal: THREE.Texture; aos: THREE.Texture; tint: THREE.Texture }
 const maps: (FigureMaps | undefined)[] = [];
 let mapRenderer: THREE.WebGLRenderer | undefined;
-let light = false;
+/** Low and phones (setFigureDetail) */
+let lowDetail = false;
 /** Body `body`'s pictures, fetched the first time (with the renderer setFigureDetail gave, the compressed ones). */
 function figureMaps(body = 0): FigureMaps {
   const renderer = mapRenderer;
@@ -625,25 +641,46 @@ export function previewMaps(body = 0): FigureMaps {
  */
 export function tinted(m: THREE.MeshStandardMaterial, tint: THREE.Texture): void {
   m.onBeforeCompile = (shader) => {
+    if (look && !lowDetail) look(shader);
     shader.uniforms.tintMap = { value: tint };
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <map_pars_fragment>', '#include <map_pars_fragment>\nuniform sampler2D tintMap;')
+      .replace('#include <map_pars_fragment>', '#include <map_pars_fragment>\n#define FIGURE_TINT\nuniform sampler2D tintMap;')
       .replace('#include <map_fragment>', '#include <map_fragment>\n#ifdef USE_NORMALMAP\n\tdiffuseColor.rgb *= texture2D( tintMap, vNormalMapUv ).rgb * 2.0;\n#endif');
   };
-  m.customProgramCacheKey = () => 'figure-tint';
+  m.customProgramCacheKey = () => (look && !lowDetail ? 'figure-look' : 'figure-tint');
 }
 
+/** The close look (net/figureLook.ts), once it is in: fetched on Medium and up only. */
+let look: ((shader: THREE.WebGLProgramParametersWithUniforms) => void) | null = null;
+let looking = false;
+/** The materials of the figures there are now: made again when the look comes in or goes (setFigureDetail). */
+const paints = new Set<THREE.Material>();
+const repaint = (): void => paints.forEach((m) => (m.needsUpdate = true));
+
 /**
- * How the figures are drawn (main.ts, with the graphics settings): fetches their pictures the first time; `low` (Low and
- * phones): the lighter mesh from a few metres off.
+ * How the figures are drawn (main.ts, with the graphics settings): fetches their pictures the first time; `light` (Low
+ * and phones): the lighter mesh from a few metres off, never the finest one, and the plain material.
  */
-export function setFigureDetail(renderer: THREE.WebGLRenderer, low: boolean): void {
+export function setFigureDetail(renderer: THREE.WebGLRenderer, light: boolean): void {
   mapRenderer = renderer;
   figureMaps();
-  light = low;
+  if (light !== lowDetail) {
+    lowDetail = light;
+    repaint();
+  }
+  if (lowDetail) return;
+  templates.forEach((t, i) => t && fetchHero(i));
+  if (looking) return;
+  looking = true;
+  void import('./figureLook').then((m) => {
+    look = m.figureLook;
+    repaint();
+  }, () => (looking = false));
 }
 /** From how far (m) the lighter mesh is drawn: your own figure, 3 m ahead of the camera, is always the full one. */
 const FAR_FROM = { full: 16, low: 5 };
+/** Up to how far (m) the finest mesh is drawn, on Medium and up. */
+const HERO = 8;
 
 /**
  * Dying (Yoshi, 19 Dec 2026; filmed, the gun was gone and the arms and chest out of its hold from one frame to the
@@ -900,6 +937,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
   paint.shadowSide = THREE.DoubleSide; // the side to the sun casts too: no light leaks onto the cloth behind it
   paint.emissive = GLOW; // shared by every figure: the night's strength (setTeamGlow)
   figure.material = paint;
+  paints.add(paint);
   figure.castShadow = true;
   model.traverse((o) => (o.userData.ignoreRay = true));
 
@@ -1197,6 +1235,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
   const swimX = new THREE.Vector3(1, 0, 0);
   let speedWas = 0;
   let distant = false;
+  let close = false; // the finest mesh (HERO)
   let clock = 0;
   let skip = 0;
   let pending = 0;
@@ -1290,6 +1329,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
     dispose() {
       paint.map!.dispose(); // the baked pictures stay: every figure shares them
       paint.dispose();
+      paints.delete(paint);
       // Each clone's own skeleton: its bone texture on the graphics chip goes with it.
       const skeletons = new Set<THREE.Skeleton>();
       model.traverse((o) => {
@@ -1311,10 +1351,11 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       clock += dt;
       const k = (rate: number) => 1 - Math.exp(-dt * rate);
       const alive = p.alive;
-      const edge = light ? FAR_FROM.low : FAR_FROM.full;
+      const edge = lowDetail ? FAR_FROM.low : FAR_FROM.full;
       distant = p.far > (distant ? edge * 0.9 : edge);
       const shape = p.seat !== null && p.car ? t.seated : t; // no pack between the back and a seat
-      figure.geometry = distant ? shape.far : shape.near;
+      close = !lowDetail && !!shape.hero && p.far < (close ? HERO * 1.1 : HERO);
+      figure.geometry = distant ? shape.far : close ? shape.hero! : shape.near;
       const riding = p.seat !== null && alive;
       const flying = p.flying && alive && !riding;
       const swimming = !!p.swim && alive && !flying && !riding;

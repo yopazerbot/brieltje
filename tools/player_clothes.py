@@ -10,6 +10,7 @@ import bmesh
 import bpy
 import numpy as np
 from mathutils import Vector
+from mathutils.bvhtree import BVHTree
 from mathutils.kdtree import KDTree
 
 from player_body import mesh_object
@@ -260,6 +261,52 @@ def garments(parts, J, W):
     sh.data.attributes.new("arm", "FLOAT", "POINT").data.foreach_set("value", share)
     print("shirt hung with the arms out; back in the rest pose, its points within", round(float(np.abs(arms_out(arrays(sh), share, J) - p).max()), 6), "of where they hung")
     return tr, sh, col
+
+
+def cuffs(shirt, co, faces, J, off=0.0075, hem=0.0045):
+    """The sleeves stand clear of the gloves (their last hand's breadth at least `off` m from the arm), and the cuffs and the
+    collar get a hem: their edge turns in to `hem` m from the skin, so cloth has a thickness where it ends."""
+    under = BVHTree.FromPolygons([tuple(p) for p in co], [tuple(f) for f in faces])
+    el, wr = np.array(J["LowerArmL"]), np.array(J["WristL"])
+    d = wr - el
+    p = arrays(shirt).copy()
+    q = p * [1, 1, 1]
+    q[:, 0] = np.abs(q[:, 0])
+    t = (q - el) @ d / (d @ d)
+    near = np.flatnonzero((t > 0.66) & (t < 1.1) & (q[:, 0] > 0.2) & (share_values(shirt) > 0.9))
+    for i in near:
+        at, n, _, _ = under.find_nearest(Vector(p[i]))
+        if at is None:
+            continue
+        away = (Vector(p[i]) - at).dot(n)
+        k = float(smooth((t[i] - 0.66) / 0.18))
+        if away < off:
+            p[i] += np.array(n) * (off - away) * k
+    put(shirt, p)
+    bm = bmesh.new()
+    bm.from_mesh(shirt.data)
+    rim = [e for e in bm.edges if e.is_boundary and (e.verts[0].co.z > 1.40 or (abs(e.verts[0].co.x) > 0.25))]
+    if rim:
+        for deep, up in ((hem, 0.0), (hem - 0.0015, 0.010)):  # in to the arm, then back up inside the sleeve
+            new = bmesh.ops.extrude_edge_only(bm, edges=rim)["geom"]
+            for v in (v for v in new if isinstance(v, bmesh.types.BMVert)):
+                at, n, _, _ = under.find_nearest(v.co)
+                v.co = at + n * deep
+                way = Vector((0, 0, -1)) if v.co.z > 1.40 else Vector((-d[0] * (1 if v.co.x > 0 else -1), -d[1], -d[2])).normalized()
+                v.co += way * up
+            rim = [e for e in new if isinstance(e, bmesh.types.BMEdge) and e.is_boundary]
+        bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    bm.to_mesh(shirt.data)
+    bm.free()
+    shirt.data.update()
+    print("cuffs: points moved", len(near), "hem edges", len(rim))
+
+
+def share_values(o):
+    """The shirt's "arm": how much each point follows its arm."""
+    a = np.empty(len(o.data.vertices))
+    o.data.attributes["arm"].data.foreach_get("value", a)
+    return a
 
 
 def trunk_of(shirt, co, W):

@@ -1,0 +1,104 @@
+/**
+ * The close look of the players' figures, on Medium and up (net/swat.ts fetches it there; Low and phones keep the plain
+ * material): skin that light goes into, cloth with its weave and its fuzz, nylon with its ribs, a deep glossy visor.
+ *
+ * How games do it, and what is taken from it: skin has two highlights, a broad one and a tight one of its oily layer, and
+ * light that goes in comes out a little further on, red furthest, so the edge of a shadow on it is soft and warm (d'Eon
+ * and Luebke, GPU Gems 3, ch. 14; here the cheap form, a wrap per colour in the light's own sum). Cloth has fine fibres
+ * that light up at a grazing angle. Weave and pores are far finer than a baked picture can hold: a pattern repeated over
+ * the surface, laid by the place in the rest pose so that it moves with the cloth, faded out before it gets as fine as a
+ * pixel. Everything goes by the palette's column (swat.ts SLOTS), in the one material a figure has: still one draw.
+ */
+import * as THREE from 'three';
+
+const LIGHTS = THREE.ShaderChunk.lights_physical_pars_fragment;
+const SUM = 'reflectedLight.directDiffuse += irradiance * BRDF_Lambert( material.diffuseContribution )';
+const SPEC = 'reflectedLight.directSpecular += irradiance * specularBRDF * material.multiScatteringCompensation;';
+const fits = LIGHTS.split(SUM).length === 2 && LIGHTS.split(SPEC).length === 2;
+if (!fits) console.warn('figureLook: three.js light chunk changed, skin and cloth keep the plain light');
+
+const PARS = /* glsl */ `
+varying vec3 vRest;
+varying vec3 vRestN;
+float figSkin = 0.0, figFuzz = 0.0;
+float figHash( vec2 p ) { p = fract( p * vec2( 123.34, 456.21 ) ); p += dot( p, p + 45.32 ); return fract( p.x * p.y ); }
+float figNoise( vec2 p ) {
+  vec2 i = floor( p ), f = fract( p ); f = f * f * ( 3.0 - 2.0 * f );
+  return mix( mix( figHash( i ), figHash( i + vec2( 1, 0 ) ), f.x ), mix( figHash( i + vec2( 0, 1 ) ), figHash( i + 1.0 ), f.x ), f.y );
+}
+// How much of a pattern of \`size\` metres is left at this distance: none once it is about two pixels.
+float figFade( vec2 p, float size ) { vec2 w = fwidth( p ) / size; return 1.0 - smoothstep( 0.2, 0.5, max( w.x, w.y ) ); }
+// Ripstop: a plain weave with a thicker thread every 6 mm.
+float figCloth( vec2 p ) {
+  vec2 g = abs( fract( p / 0.006 ) - 0.5 );
+  float rip = ( smoothstep( 0.41, 0.48, g.x ) + smoothstep( 0.41, 0.48, g.y ) ) * figFade( p, 0.003 );
+  vec2 t = p / 0.0011 * 3.14159;
+  return rip * 0.6 + sin( t.x ) * sin( t.y ) * 0.55 * figFade( p, 0.0011 );
+}
+// Heavy nylon: coarse ribs in both ways.
+float figNylon( vec2 p ) { vec2 t = p / 0.0019 * 3.14159; return ( abs( sin( t.x ) ) * abs( cos( t.y ) ) * 2.0 - 0.8 ) * figFade( p, 0.0019 ); }
+// Pores and fine lines.
+float figPores( vec2 p ) { return ( figNoise( p / 0.0009 ) - 0.5 ) * 1.1 * figFade( p, 0.0009 ) + ( figNoise( p / 0.0031 ) - 0.5 ) * 0.9 * figFade( p, 0.0031 ); }
+// Grained leather and rubber.
+float figGrain( vec2 p ) { return ( figNoise( p / 0.0013 ) - 0.5 ) * figFade( p, 0.0013 ); }
+float figHeight( vec2 p, float slot ) {
+  float h = 0.0;
+  if ( slot == 2.0 ) h = figPores( p );
+  else if ( slot == 0.0 || slot == 5.0 || slot == 6.0 ) h = figCloth( p );
+  else if ( slot == 7.0 || slot == 8.0 || slot == 10.0 ) h = figNylon( p );
+  else h = figGrain( p );
+  return h;
+}
+`;
+
+const DETAIL = /* glsl */ `
+float figSlot = floor( vMapUv.x * 16.0 );
+{
+  float deep = figSlot == 2.0 ? 0.00006 : figSlot == 1.0 ? 0.00007 : 0.00011;
+  if ( figSlot != 3.0 && figSlot != 4.0 && figSlot < 10.5 ) {
+    vec3 b = pow( abs( normalize( vRestN ) ), vec3( 6.0 ) );
+    b /= b.x + b.y + b.z;
+    float h = figHeight( vRest.zy, figSlot ) * b.x + figHeight( vRest.xz, figSlot ) * b.y + figHeight( vRest.xy, figSlot ) * b.z;
+    vec3 sx = dFdx( - vViewPosition ), sy = dFdy( - vViewPosition );
+    vec3 r1 = cross( sy, normal ), r2 = cross( normal, sx );
+    float det = dot( sx, r1 );
+    vec3 grad = sign( det ) * ( dFdx( h ) * r1 + dFdy( h ) * r2 ) * deep;
+    normal = normalize( abs( det ) * normal - grad );
+    if ( figSlot != 2.0 ) diffuseColor.rgb *= 1.0 + 0.09 * h;
+  }
+  if ( figSlot == 3.0 ) normal = nonPerturbedNormal; // the lens is smooth: the compressed picture's blocks showed in what it mirrors
+  figSkin = figSlot == 2.0 ? 1.0 : 0.0;
+  figFuzz = figSlot == 0.0 || figSlot == 5.0 || figSlot == 6.0 ? 1.0 : figSlot == 7.0 || figSlot == 10.0 || figSlot == 8.0 ? 0.5 : 0.0;
+}
+`;
+
+/** Per light, already in shade where the sun's shadow falls: so no glow on a face in the shade. */
+const SKIN_SUM = /* glsl */ `
+  float figNL = dot( geometryNormal, directLight.direction );
+  vec3 figIn = irradiance;
+  if ( figSkin > 0.5 ) figIn = saturate( ( vec3( figNL ) + vec3( 0.32, 0.12, 0.06 ) ) / vec3( 1.32, 1.12, 1.06 ) ) * directLight.color;
+  if ( figFuzz > 0.0 ) {
+    float rim = pow( 1.0 - saturate( dot( geometryNormal, geometryViewDir ) ), 4.0 );
+    reflectedLight.directDiffuse += irradiance * figFuzz * rim * 0.16 * RECIPROCAL_PI * ( material.diffuseContribution + 0.06 );
+  }
+  reflectedLight.directDiffuse += figIn * BRDF_Lambert( material.diffuseContribution )`;
+const SKIN_SPEC = /* glsl */ `
+  if ( figSkin > 0.5 ) { // the oily layer's tighter highlight beside the broad one
+    PhysicalMaterial oil = material;
+    oil.roughness = max( 0.2, material.roughness * 0.62 );
+    specularBRDF = specularBRDF * 0.7 + BRDF_GGX( directLight.direction, geometryViewDir, geometryNormal, oil ) * 0.3;
+  }
+  ${SPEC}`;
+
+/** Puts the look into a figure's shader (net/swat.ts tinted, after the tint). */
+export function figureLook(shader: THREE.WebGLProgramParametersWithUniforms): void {
+  shader.vertexShader = shader.vertexShader
+    .replace('#include <common>', '#include <common>\nvarying vec3 vRest;\nvarying vec3 vRestN;')
+    .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRest = position;\nvRestN = normal;');
+  shader.fragmentShader = shader.fragmentShader
+    .replace('#include <common>', `#include <common>\n${PARS}`)
+    .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${DETAIL}`)
+    // Skin a little oilier than baked; the visor a coated lens: more mirror than plain plastic.
+    .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\nif ( figSlot == 2.0 ) material.roughness = clamp( material.roughness * 0.8, 0.36, 0.62 );\nif ( figSlot == 3.0 ) { material.specularColor = vec3( 0.09, 0.095, 0.11 ); material.specularColorBlended = material.specularColor; }');
+  if (fits) shader.fragmentShader = shader.fragmentShader.replace('#include <lights_physical_pars_fragment>', LIGHTS.replace(SPEC, SKIN_SPEC).replace(SUM, SKIN_SUM));
+}

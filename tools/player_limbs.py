@@ -3,9 +3,11 @@ his face under them. Made as the rest of the gear (tools/player_gear.py): each p
 light for the game. Invented, nobody's in particular; no maker's mark, no lettering."""
 import math
 
+import bmesh
 import bpy
 import numpy as np
 from mathutils import Vector
+from mathutils.bvhtree import BVHTree
 
 import os
 
@@ -39,7 +41,7 @@ def boots(parts, J):
         cut(hi, [((0, 0, 0.024), (0, 0, 1), EVERYWHERE), ((0, 0, 0.262), (0, 0, -1), EVERYWHERE), ((0, 0, 0), (g, 0, 0), EVERYWHERE)])
         largest(hi)
         relax(hi, arrays(hi)[:, 2] > 0.03, 5)
-        lo = thin(copy_of(hi, f"boot{s}"), 430)
+        lo = thin(copy_of(hi, f"boot{s}"), 1100)
         a, b = np.array(J["Ankle" + s]), np.array(J["Ball" + s])
         way = np.array([b[0] - a[0], b[1] - a[1], 0])
         way /= np.linalg.norm(way)
@@ -103,11 +105,12 @@ def sole(s, ring, a, way, side):
 
     hi = make(96, True)
     shade(hi, 1.0)
-    return Piece(f"sole{s}", SOLE, "boot" + s, hi, make(16, False), 0.8, 0.012)
+    return Piece(f"sole{s}", SOLE, "boot" + s, hi, make(32, False), 0.8, 0.012)
 
 
 def gloves(parts, J):
-    """Gloves: the hand's own shape a size larger, a strap at the wrist, padded knuckles."""
+    """Gloves: the hand's own shape a size larger, a strap at the wrist, padded knuckles. The end lies close to the arm, under
+    the sleeve's cuff (player_clothes.cuffs): the two surfaces used to lie in one place and cut through each other."""
     co, faces = parts["Body"]
     out = []
     for s, g in SIDES:
@@ -117,10 +120,10 @@ def gloves(parts, J):
         hi = mesh_object(f"glove{s}_hi", co, faces)
         t = (co - wr) @ d
         relax(hi, (co[:, 0] * g > 0.3) & (t > -0.07), 1, 0.4)
-        put(hi, arrays(hi) + normals(hi) * (0.0016 + 0.0025 * smooth(-t / 0.03))[:, None])
+        put(hi, arrays(hi) + normals(hi) * (0.0016 + 0.0008 * smooth((t + 0.03) / 0.02))[:, None])
         cut(hi, [(wr - d * 0.045, d, EVERYWHERE), ((0.3 * g, 0, 0), (g, 0, 0), EVERYWHERE)])
         largest(hi)
-        lo = thin(copy_of(hi, f"glove{s}"), 640)
+        lo = thin(copy_of(hi, f"glove{s}"), 2200)
         apply(hi, "SUBSURF", levels=2, render_levels=2)
         p = arrays(hi)
         t = (p - wr) @ d
@@ -190,35 +193,56 @@ def helmet():
                 tones.append(1.0 if h >= 0 else 0.55)
         vs.append(HELM + Vector((0, 0, RZ)))
         tones.append(1.0)
+        vs.append(HELM + Vector((0, 0, 0.04)))  # its lining, a dark ceiling: past the temples one looked right through it
+        tones.append(0.35)
         rings = len(inner) + rows + 1
         fs = [(r * n + k, r * n + (k + 1) % n, (r + 1) * n + (k + 1) % n, (r + 1) * n + k) for r in range(rings - 1) for k in range(n)]
-        fs += [((rings - 1) * n + k, (rings - 1) * n + (k + 1) % n, len(vs) - 1) for k in range(n)]
+        fs += [((rings - 1) * n + k, (rings - 1) * n + (k + 1) % n, len(vs) - 2) for k in range(n)]
+        fs += [((k + 1) % n, k, len(vs) - 1) for k in range(n)]
         o = mesh_object("helmet" + ("_hi" if dense else ""), vs, fs)
         if dense:
             shade(o, tones)
         return o
-    return Piece("helmet", HELMET, "head", make(220, 90, True), make(28, 8, False), 0.5, 0.012)
+    return Piece("helmet", HELMET, "head", make(220, 90, True), make(HELMET_N, 15, False), 0.5, 0.012)
 
 
-def gaiter(under):
-    """A tube of cloth bunched round the neck, up to the chin."""
+HELMET_N = 56  # points round the helmet in the light mesh: its lining is cut off along the first ring (tools/player.py)
+GAITER, TAIL = 40, 18  # points round the neck cloth and the ponytail in the light mesh (tools/player.py opens each along its first)
+
+
+def gaiter(under, shirt):
+    """A tube of cloth bunched round the neck, up to the chin; its lower end is tucked into the shirt's collar (`shirt`)."""
+    tall = 0.080 if BODY == "woman" else 0.092  # a shorter neck under the jaw
+
     def make(n, rows, dense):
         vs, tones = [], []
-        for r in range(rows + 1):
-            t = r / rows
-            pts, outs = around(under, (0, 0.022 - 0.022 * t, 1.475 + 0.098 * t), (0, -0.28, 1), 0.16, n, most=1.12)
+        for r in range(rows + 2):  # the last ring is the hem: the edge turned in to the skin
+            t = min(1.0, r / rows)
+            hem = r > rows
+            pts, outs = around(under, (0, 0.022 - 0.022 * t, 1.475 + tall * t), (0, -0.28, 1), 0.16, n, most=1.3)
+            clear = []  # never through the skin: how far that stands out past the ring here (the throat), evened round it
+            for q, d in zip(pts, outs):
+                hit = under.ray_cast(q + d * 0.025, -d, 0.03)
+                clear.append((hit[0] - q).dot(d) + 0.0025 if hit[0] and hit[1].z > -0.5 else 0.0)  # the jaw's underside isn't the neck
+            clear = np.array(clear)
+            for _ in range(n // 8):
+                clear = np.maximum(clear, (np.roll(clear, 1) + np.roll(clear, -1)) / 2)
             for k, (q, d) in enumerate(zip(pts, outs)):
                 a = math.tau * k / n
-                fold = 0.0035 * math.sin(t * 13 + 1.6 * math.sin(a * 2 + 0.7) + 0.6 * math.sin(a * 5)) if dense else 0
-                puff = 0.007 + 0.006 * math.sin(math.pi * min(1, t * 1.08)) + 0.006 * (1 - t) ** 2 - (0.008 if r == rows else 0)
-                vs.append(q + d * (puff + fold))
-                tones.append(1 + fold * 40)
-        fs = [(r * n + k, r * n + (k + 1) % n, (r + 1) * n + (k + 1) % n, (r + 1) * n + k) for r in range(rows) for k in range(n)]
+                fold = 0.0035 * math.sin(t * 13 + 1.6 * math.sin(a * 2 + 0.7) + 0.6 * math.sin(a * 5)) * (1 - t ** 4) if dense else 0
+                puff = 0.007 + 0.006 * math.sin(math.pi * min(1, t * 1.08)) + 0.006 * (1 - t) ** 2 - 0.0035 * t ** 4
+                high = max(puff + fold, float(clear[k]))
+                over = shirt.ray_cast(q - d * 0.01, d, 0.05)  # the collar lies over it: under the shirt it stays 4 mm inside
+                if over[0]:
+                    high = min(high, (over[0] - q).dot(d) - 0.004)
+                vs.append(q + d * (high - (0.007 if hem else 0)) - Vector((0, 0, 0.004 if hem else 0)))
+                tones.append(0.7 if hem else 1 + fold * 40)
+        fs = [(r * n + k, r * n + (k + 1) % n, (r + 1) * n + (k + 1) % n, (r + 1) * n + k) for r in range(rows + 1) for k in range(n)]
         o = mesh_object("gaiter" + ("_hi" if dense else ""), vs, fs)
         if dense:
             shade(o, tones)
         return o
-    return Piece("gaiter", DARK, "neck", make(120, 36, True), make(20, 5, False), 0.9, 0.012)
+    return Piece("gaiter", DARK, "neck", make(120, 36, True), make(GAITER, 12, False), 0.9, 0.012)
 
 
 def tail(skin):
@@ -261,7 +285,7 @@ def tail(skin):
         if dense:
             shade(o, tones)
         return o
-    return Piece("tail", HAIR, "neck", make(72, 80, True), make(10, 9, False), 0.6, 0.012)
+    return Piece("tail", HAIR, "neck", make(72, 80, True), make(TAIL, 18, False), 0.6, 0.012)
 
 
 def crop(skin):
@@ -296,15 +320,54 @@ def crop(skin):
         if dense:
             shade(o, tones)
         return o
-    return Piece("crop", HAIR, "head", make(150, 60, True), make(14, 5, False), 0.75, 0.008)
+    return Piece("crop", HAIR, "head", make(150, 60, True), make(28, 10, False), 0.75, 0.008)
 
 
-def head(parts):
-    """The face (his own skin), a neck gaiter, goggles, the headset, the helmet and its strap."""
+def unseen(o):
+    """The faces of `o` nobody can see from outside (the mouth's inside, the depths of the nose) go, and the openings left
+    are closed. Thinned with them the lips came apart, and the mouth stood open as a slit with a hole behind it."""
+    p = arrays(o)
+    tree = BVHTree.FromPolygons([tuple(q) for q in p], [tuple(f.vertices) for f in o.data.polygons])
+    ways = []
+    for k in range(48):  # evenly over the sphere
+        z = 1 - (2 * k + 1) / 48
+        a = k * math.pi * (3 - math.sqrt(5))
+        ways.append(Vector((math.cos(a) * math.sqrt(1 - z * z), math.sin(a) * math.sqrt(1 - z * z), z)))
+    bm = bmesh.new()
+    bm.from_mesh(o.data)
+    bm.normal_update()
+    gone = []
+    for f in bm.faces:
+        c = f.calc_center_median() + f.normal * 0.0004
+        if c.y > -0.08 or c.z > 1.70:  # the face alone: the neck's cut stays open
+            continue
+        if all(tree.ray_cast(c, d, 0.4)[0] for d in ways if d.dot(f.normal) > 0.05):
+            gone.append(f)
+    n = len(gone)
+    bmesh.ops.delete(bm, geom=gone, context="FACES")
+    rim = [e for e in bm.edges if e.is_boundary and e.verts[0].co.y < -0.08 and 1.56 < e.verts[0].co.z < 1.70]
+    bmesh.ops.holes_fill(bm, edges=rim, sides=0)
+    bmesh.ops.triangulate(bm, faces=[f for f in bm.faces if len(f.verts) > 4])
+    bm.to_mesh(o.data)
+    bm.free()
+    o.data.update()
+    print("face: unseen faces left out", n, "openings' edges closed", len(rim))
+
+
+def sink(o, cover, deep=0.005):
+    """The skin of `o` that lies under `cover` goes in a little: thinned, the two would cut through each other."""
+    p, n = arrays(o).copy(), normals(o).copy()
+    under = np.array([cover.ray_cast(Vector(q) - Vector(m) * 0.002, Vector(m), 0.03)[0] is not None for q, m in zip(p, n)])
+    put(o, p - n * (under * deep)[:, None])
+
+
+def head(parts, shirt):
+    """The face (his own skin), a neck gaiter, goggles, the headset, the helmet and its strap. `shirt`: the hung shirt."""
     out = []
+    collar = arrays(shirt)
     co, faces = parts["Body"]
     if FIT:  # another head than the one all this was made round: made round this one laid where that one was, then moved over
-        co = (co - np.array(FIT["at"])) / FIT["k"] + np.array(FIT["ref"])
+        co, collar = ((c - np.array(FIT["at"])) / FIT["k"] + np.array(FIT["ref"]) for c in (co, collar))
     hi = mesh_object("face_hi", co, faces)
     if FIT:  # each corner's place in the photographed skin, kept through the cuts: baked as the skin's own colours
         hi.data.uv_layers.new(name="skin").data.foreach_set("uv", EXTRA["Body"]["uv"].ravel())
@@ -317,23 +380,28 @@ def head(parts):
     skin = bvh(hi)
     lo = copy_of(hi, "face")
     cut(lo, [((0, 0, 1.742), (0, -0.25, -1), EVERYWHERE)])  # the skull under the helmet isn't drawn
+    unseen(lo)
+    # The front of the face keeps its points; the lips and the nose keep them in the lighter copies too (tools/player.py).
     g = lo.vertex_groups.new(name="keep")
     for i, q in enumerate(arrays(lo)):
-        g.add([i], 0.12 if q[1] < -0.06 and q[2] < 1.69 else 1.0, "REPLACE")
-    thin(lo, 900, vertex_group="keep", vertex_group_factor=1.0)
+        lips = q[1] < -0.09 and 1.565 < q[2] < 1.645 and abs(q[0]) < 0.036
+        g.add([i], 0.3 if lips else 0.5 if q[1] < -0.06 and q[2] < 1.69 else 1.0, "REPLACE")
+    thin(lo, 5200, vertex_group="keep", vertex_group_factor=1.0)
     apply(hi, "SUBSURF", levels=1, render_levels=1)
     p = arrays(hi)
     # A day's beard, the lips a little darker.
     jaw = smooth((1.60 - p[:, 2]) / 0.03) * smooth((-0.02 - p[:, 1]) / 0.03) * smooth((p[:, 2] - 1.515) / 0.02)
     mouth = (np.abs(p[:, 0]) < 0.027) & (np.abs(p[:, 2] - 1.5915) < 0.008) & (p[:, 1] < -0.12)
     shade(hi, 1.0 if FIT else 1 - 0.2 * jaw * (0.92 + 0.16 * np.random.default_rng(4).random(len(p))) - 0.16 * mouth)  # a photographed skin has its own
-    out.append(Piece("face", SKIN, "head", hi, lo, 0.55, 0.008))
+    out.append(Piece("face", SKIN, "head", hi, lo, 0.55, 0.0022))
     if FIT:
         out[-1].skin = MPFB[:-4] + "_skin.jpg"
     whole = mesh_object("neck_under", co, faces)
-    out.append(gaiter(bvh(whole)))
+    under = [tuple(f.vertices) for f in shirt.data.polygons]
+    out.append(gaiter(bvh(whole), BVHTree.FromPolygons([tuple(q) for q in collar], under)))
     bpy.data.objects.remove(whole, do_unlink=True)
     out.append(crop(skin))
+    sink(lo, bvh(*[p.lo for p in out if p.name in ("gaiter", "crop")]))
     if BODY == "woman":
         out.append(tail(skin))
     out.append(helmet())

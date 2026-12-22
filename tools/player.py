@@ -26,6 +26,7 @@ import bmesh  # noqa: E402
 import bpy  # noqa: E402
 import numpy as np  # noqa: E402
 from mathutils import Vector  # noqa: E402
+from mathutils.bvhtree import BVHTree  # noqa: E402
 from mathutils.kdtree import KDTree  # noqa: E402
 
 import player_body as B  # noqa: E402
@@ -163,14 +164,14 @@ def sew(o, J, kind):
 def garment_pieces(tr, sh, J):
     """The light shirt and trousers, cut where their colours and their seams are."""
     out = []
-    lo = L.thin(L.copy_of(tr, "trousers_lo"), 2300)
+    lo = L.thin(L.copy_of(tr, "trousers_lo"), 5500)
     slope = (J["AnkleL"].y - J["UpperLegL"].y) / (J["AnkleL"].z - J["UpperLegL"].z)
     seam_planes(lo, [((0, J["UpperLegL"].y, J["UpperLegL"].z), (0, 1, -slope), lambda p: True)])
     sew(tr, J, "trousers")
     out.append(G.Piece("trousers", G.MAIN, "any", tr, lo, 0.92, 0.02))
 
     # The shirt's light mesh is thinned and cut with the arms held out, as it was hung (POSED).
-    lo, ref = thin_out(sh, "shirt_lo", 2600, J)
+    lo, ref = thin_out(sh, "shirt_lo", 8500, J)
     out_ = {k: Vector(v) for k, v in zip(("LowerArmL", "WristL", "LowerArmR", "WristR"), C.arms_out(np.array([J[k] for k in ("LowerArmL", "WristL", "LowerArmR", "WristR")]), np.ones(4), J))}
     planes, cuts = [], []
     for s, g in SIDES:
@@ -238,7 +239,13 @@ def seams_of(p, J):
         seam_planes(o, [((0, 0, 1.6), (1, 0, 0), lambda q: q.y > -0.02)])
         return "seams"
     if n == "gaiter":
-        seam_edges(o, lambda a, b: a % 20 == 0 and b % 20 == 0)
+        seam_edges(o, lambda a, b: a % L.GAITER == 0 and b % L.GAITER == 0)
+        return "seams"
+    if n == "helmet":  # closed by its lining: that comes off as a piece of its own
+        seam_edges(o, lambda a, b: a < L.HELMET_N and b < L.HELMET_N)
+        return "seams"
+    if n == "tail":  # closed all round: opened along its first line of points
+        seam_edges(o, lambda a, b: a % L.TAIL == 0 and b % L.TAIL == 0)
         return "seams"
     if n in ("belt", "helmet_band", "thigh0", "thigh1") or n.startswith("kneeband"):
         seam_edges(o, lambda a, b: a < 6 and b < 6)
@@ -567,17 +574,17 @@ def save(path, a):
 
 
 # ---- What the game draws.
-def flat(pieces, los, skin):
+def flat(pieces, los, skin, normal=None):
     """The light pieces as one mesh: points shared only where their place in the texture, normal and colour are the same."""
     P, N, U, S, wts, idx = [], [], [], [], [], []
     front = None
-    for p, o in zip(pieces, los):
+    for k, (p, o) in enumerate(zip(pieces, los)):
         if front is None and p.name.startswith(BEHIND):
             front = (len(P), len(idx))
         me = o.data
         me.calc_loop_triangles()
         co, uv = arrays(o), uv_of(o)
-        nn = normals(o)
+        nn = normals(o) if normal is None else normal[k]
         w = weights(p, o, skin)
         slot_of = getattr(p, "slot_of", None)
         at = POSED[o.name][0] if o.name in POSED else co
@@ -600,12 +607,77 @@ def flat(pieces, los, skin):
     return dict(P=np.array(P), N=np.array(N), U=np.array(U), S=np.array(S), I=np.array(idx), W=wts, F=np.array(front))
 
 
+# About how many triangles the two lighter meshes have.
+NEAR_TRIS, FAR_TRIS = 15600, 4700
+# Kept finer than their share in the lighter meshes: what the eye goes to.
+KEEP = dict(near=dict(face=2.0, helmet=1.5, crop=2.0, mic_end=2.0, gloveL=1.2, gloveR=1.2, shirt=0.85, trousers=0.85), far=dict(face=1.3))
+
+
+def lighter(pieces, count, skin, J, name):
+    """The pieces thinned to about `count` triangles together, their places in the texture kept. Their normals are those of the full
+    piece at the nearest place: the baked normals were made for those, so the light falls on both alike."""
+    keep = KEEP[name]
+    k = count / sum(tris(p.lo) * keep.get(p.name, 1.0) for p in pieces)
+    los = []
+    normal = []
+    for p in pieces:
+        n = max(16, tris(p.lo) * k * keep.get(p.name, 1.0))
+        if p.lo.name in POSED:
+            o, ref = thin_out(p.lo, f"{p.lo.name}_{name}", n, J, POSED[p.lo.name])
+            back_to_rest(o, ref, J)
+        else:
+            o = L.copy_of(p.lo, f"{p.lo.name}_{name}")
+            o.data.uv_layers.new(name="UVMap").data.foreach_set("uv", uv_of(p.lo).ravel())
+            kw = {}
+            if p.lo.vertex_groups:  # the lips and the nose
+                g = o.vertex_groups.new(name="keep")
+                for v in p.lo.data.vertices:
+                    g.add([v.index], v.groups[0].weight if v.groups else 1.0, "REPLACE")
+                kw = dict(vertex_group="keep", vertex_group_factor=1.0)
+            L.thin(o, n, **kw)
+        los.append(o)
+        normal.append(normals_from(p.lo, o))
+    out = flat(pieces, los, skin, normal)
+    for o in los:
+        bpy.data.objects.remove(o, do_unlink=True)
+    return out
+
+
+def normals_from(src, o):
+    """The normals of `src` at the points of `o`, where the two face the same way (else its own)."""
+    src.data.calc_loop_triangles()
+    p, n = arrays(src), normals(src)
+    t = np.array([x.vertices[:] for x in src.data.loop_triangles])
+    tree = BVHTree.FromPolygons([tuple(q) for q in p], [tuple(int(i) for i in x) for x in t])
+    points = KDTree(len(p))
+    for i, q in enumerate(p):
+        points.insert(q, i)
+    points.balance()
+    own = normals(o).copy()
+    for i, q in enumerate(arrays(o)):
+        _, j, off = points.find(q)
+        if off < 1e-6:  # a point of the full piece: its own (between the lips the nearest face may be the other lip's)
+            own[i] = n[j]
+            continue
+        at, _, f, _ = tree.find_nearest(Vector(q))
+        if at is None:
+            continue
+        a, b, c = p[t[f]]
+        m = np.linalg.lstsq(np.stack([b - a, c - a], 1), np.array(at) - a, rcond=None)[0]
+        got = n[t[f]].T @ np.array([1 - m.sum(), m[0], m[1]])
+        size = np.linalg.norm(got)
+        if size > 0.1 and got @ own[i] / size > 0.3:
+            own[i] = got / size
+    return own
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--work", default=os.path.join(HERE, ".bin", "player"))
     ap.add_argument("--size", type=int, default=2048)
     ap.add_argument("--samples", type=int, default=24)
     ap.add_argument("--clothes", help="a .blend with the hung clothes (trousers, shirt), to skip the cloth")
+    ap.add_argument("--shape", action="store_true", help="only the meshes, without the bake (a look at the shape)")
     ap.add_argument("--body", default=B.BODY, help="written for the record: the body is the environment's BRIEL_BODY (man or woman), read by tools/player_body.py")
     a = ap.parse_args(sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else [])
     a.work = os.path.abspath(a.work)  # Blender saves a picture at a relative path somewhere else
@@ -627,6 +699,7 @@ def main():
         if o not in (tr, sh):
             bpy.data.objects.remove(o, do_unlink=True)
     skin = Skin(co, W, J)
+    C.cuffs(sh, co, faces, J)
     tuck(sh, skin, arm=share(sh))
     trunk = C.trunk_of(sh, co, W)
     ribs = L.copy_of(sh, "ribs")  # the sleeves pressed flat on it: no holes under the arms
@@ -634,7 +707,7 @@ def main():
     vest = G.carrier(ribs)
     skin.vest = G.bvh(*[p.lo for p in vest if p.name.startswith(("plate", "shoulder"))])
     print("side panel out to", round(max(np.abs(arrays(p.lo)[:, 0]).max() for p in vest if p.name.startswith("side")), 3))
-    pieces = vest + G.waist(trunk, tr, J) + cargo(tr, J) + L.boots(parts, J) + L.gloves(parts, J) + L.head(parts)
+    pieces = vest + G.waist(trunk, tr, J) + cargo(tr, J) + L.boots(parts, J) + L.gloves(parts, J) + L.head(parts, sh)
     bpy.data.objects.remove(trunk, do_unlink=True)
     pieces += garment_pieces(tr, sh, J)
     print(f"made {len(pieces)} pieces in {time.time() - t0:.0f} s")
@@ -644,38 +717,30 @@ def main():
         unwrap(p.lo, seams_of(p, J))
         size_uv(p.lo, FINER.get(p.name, 1.0))
     pack([p.lo for p in drawn])
-    near = flat(drawn, [p.lo for p in drawn], skin)
-    # The lighter copy, its pieces thinned where they stand in the texture.
-    far_pieces = [p for p in drawn if not p.name.startswith(NEAR_ONLY) or p.name in ("thigh",)]
-    far_lo = []
-    for p in far_pieces:
-        n = max(16, tris(p.lo) * (0.34 if tris(p.lo) > 400 else 0.30))
-        if p.lo.name in POSED:
-            o, ref = thin_out(p.lo, p.lo.name + "_far", n, J, POSED[p.lo.name])
-            back_to_rest(o, ref, J)
-        else:
-            o = L.copy_of(p.lo, p.lo.name + "_far")
-            o.data.uv_layers.new(name="UVMap").data.foreach_set("uv", uv_of(p.lo).ravel())
-            L.thin(o, n)
-        far_lo.append(o)
-    far = flat(far_pieces, far_lo, skin)
-    for o in far_lo:
-        bpy.data.objects.remove(o, do_unlink=True)
-    print("triangles near", len(near["I"]) // 3, "points", len(near["P"]), "; far", len(far["I"]) // 3, "points", len(far["P"]))
+    # Three meshes on one skeleton and one set of pictures: `hero`, as made, for a strong computer near by (a file of its
+    # own); `near`, for phones and Low, and further off; `far`. The lighter two are the first with its pieces thinned where
+    # they stand in the texture.
+    hero = flat(drawn, [p.lo for p in drawn], skin)
+    near = lighter(drawn, NEAR_TRIS, skin, J, "near")
+    far = lighter([p for p in drawn if not p.name.startswith(NEAR_ONLY)], FAR_TRIS, skin, J, "far")
+    print("; ".join(f"{k}: {len(m['I']) // 3} triangles, {len(m['P'])} points" for k, m in (("hero", hero), ("near", near), ("far", far))))
+    assert len(hero["P"]) < 65536, "more points than a 16-bit index reaches"
 
     names = [b for b in B.bones(J)]
     data = {"bones": np.array(names), "parents": np.array([B.parent_of(b) or "" for b in names]), "joints": np.array([tuple(J[b]) for b in names])}
     E = B.ends(J)
     data["ends"] = np.array([tuple(E[b]) for b in names])
-    for k, m in (("near", near), ("far", far)):
+    for k, m in (("hero", hero), ("near", near), ("far", far)):
         ji, jw = np.zeros((len(m["P"]), 4), np.uint8), np.zeros((len(m["P"]), 4), np.float32)
         for i, w in enumerate(m["W"]):
             for j, (b, x) in enumerate(w.items()):
                 ji[i, j], jw[i, j] = names.index(b), x
         data.update({f"{k}_P": m["P"], f"{k}_N": m["N"], f"{k}_U": m["U"], f"{k}_S": m["S"], f"{k}_I": m["I"], f"{k}_J": ji, f"{k}_W": jw, f"{k}_F": m["F"]})
-    assert all(np.allclose(data[k + "_W"].sum(1), 1, atol=0.02) for k in ("near", "far")), "a point without its weights"
+    assert all(np.allclose(data[k + "_W"].sum(1), 1, atol=0.02) for k in ("hero", "near", "far")), "a point without its weights"
     np.savez(os.path.join(a.work, "figure.npz"), **data)
     bpy.ops.wm.save_as_mainfile(filepath=os.path.join(a.work, "figure.blend"))
+    if a.shape:
+        return
 
     t1 = time.time()
     # Baked with the shirt's arms held out, as it was hung: in the rest pose the sleeves lie in its sides.
