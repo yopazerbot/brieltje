@@ -217,7 +217,7 @@ export async function loadCrowd(base: CrowdBase, renderer: THREE.WebGLRenderer, 
     mesh.raycast = () => {};
     mesh.name = `crowd-${src.name}`;
     group.add(mesh);
-    made.set(src.name, { mesh, clips: of.clips, anim, look });
+    made.set(src.name, { mesh, clips: of.clips, anim, look, ways: [] });
   }
   for (const src of nodes) {
     const near = made.get(src.name);

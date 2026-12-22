@@ -75,6 +75,10 @@ export interface Extra {
   pal: number;
   fade: number;
   flags: number;
+  /** The clip it changes from (and where in it), and how far it is into the change (0 to 1); without them it changes at once */
+  from?: string;
+  fromTime?: number;
+  blend?: number;
   /** Its whole turn, when it isn't just upright facing `yaw` (a driver pulled out of their car, world/carJack.ts) */
   quat?: THREE.Quaternion;
 }
@@ -85,9 +89,11 @@ const PALETTE_ROWS = 128;
 const ROOM = 0.68;
 const ASIDE = 0.5;
 const BLEND = 0.25; // s to change from one clip to the next
-/** The ways of standing about (tools/villagers.py idles), each a loop of IDLE_S seconds; the talk loop is as long. */
-const IDLES = ['Idle', 'Idle2', 'Idle3'];
-const IDLE_S = 8;
+export const EXTRA_BLEND = BLEND;
+/** A villager appears somewhere in the first seconds of its clip, so two side by side don't move as one. */
+const START_S = 8;
+/** Clips with quick hands, sampled more often than the other long ones. */
+const BUSY = /^(Talk|Wave|Cheer)/;
 /** Beyond this far (m) a villager is drawn with far fewer triangles: [desktop, phone or Low]. */
 const FAR_M = [26, 18];
 /** Up to how far off (m) the people of world/crowd.ts are drawn on Medium and up, and up to how far with all their triangles. */
@@ -125,6 +131,8 @@ export interface Kind {
   clips: Map<string, Clip>;
   anim: THREE.InstancedBufferAttribute;
   look: THREE.InstancedBufferAttribute;
+  /** Its recorded walks and strolls, by clip name (walkOf) */
+  ways: string[];
 }
 /** A villager near enough to draw: what this page shows of it. */
 interface V {
@@ -232,6 +240,18 @@ function pickW<T>(list: readonly T[], w: readonly number[]): T {
   return list[list.length - 1];
 }
 const chance = (p: number) => rnd() < p;
+
+/**
+ * After this way of standing (or sitting): mostly a calm one (the first two), now and then a gesture, never the same
+ * gesture twice running. They all begin and end in the same stand (tools/villagers.py MOVES), so any can follow any.
+ */
+function after(k: Kind, family: string, clip: string): string {
+  const all = [...k.clips.keys()].filter((n) => n.startsWith(family));
+  const calm = all.slice(0, family === 'Idle' ? 2 : 1);
+  const rest = all.filter((n) => !calm.includes(n) && n !== clip);
+  const from = rest.length && Math.random() < 0.4 ? rest : calm;
+  return from[Math.floor(Math.random() * from.length)] ?? family;
+}
 
 /**
  * A colour into the palette picture as sRGB bytes (the picture is read as sRGB). `Color.set` gives it linear, as
@@ -596,8 +616,8 @@ export class Villagers {
       for (const c of gltf.animations) {
         if (!c.name.startsWith(`${name}_`)) continue;
         const clipName = c.name.slice(name.length + 1);
-        // Short loops (steps, a wave) 30 times a second, the slow standing ones 10.
-        const fps = c.duration > 2 ? 10 : 30;
+        // Steps 30 times a second, talking and waving 15, the slow standing ones 10.
+        const fps = c.duration <= 2 ? 30 : BUSY.test(clipName) ? 15 : 10;
         const frames = Math.max(2, Math.round(c.duration * fps));
         clips.set(clipName, { row: rows.length, frames, duration: c.duration, dist: dist[clipName] ?? 0 });
         toRest();
@@ -605,7 +625,7 @@ export class Villagers {
         action.reset().play();
         for (let f = 0; f < frames; f++) {
           mixer.setTime((f * c.duration) / frames);
-          scene.updateMatrixWorld(true);
+          root!.updateMatrixWorld(true);
           const line = new Float32Array(bones.length * 12);
           bones.forEach((b, i) => {
             _m.copy(b.matrixWorld).multiply(sk.skeleton.boneInverses[i]).multiply(sk.bindMatrix);
@@ -667,7 +687,7 @@ export class Villagers {
       mesh.raycast = () => {};
       mesh.name = `villagers-${KINDS[k]}${label}`;
       this.group.add(mesh);
-      return { mesh, clips, anim, look };
+      return { mesh, clips, anim, look, ways: [...clips.keys()].filter((n) => /^(Walk|Stroll)\d?(Pk)?$/.test(n)) };
     };
     found.forEach(({ mesh: src, far, clips }, k) => {
       this.kinds[k] = lod(src, k, clips, src.skeleton.bones, '');
@@ -735,6 +755,12 @@ export class Villagers {
 
   freeRow(pal: number): void {
     if (!this.palFree.includes(pal)) this.palFree.push(pal);
+  }
+
+  /** What a figure of `kind` that stands or sits does when `clip` is over (`family` itself if it wasn't doing so). */
+  next(kind: number, family: 'Idle' | 'Sit', clip: string): string {
+    const k = this.kinds[kind];
+    return k && clip.startsWith(family) ? after(k, family, clip) : family;
   }
 
   /** A clip's length (s) and the metres a loop of it covers (0 for one that stays put), or null without it. */
@@ -1026,7 +1052,7 @@ export class Villagers {
     const v: V = {
       id: def.id, def, kind, x: p.x, y: 0, z: p.z, yaw: p.yaw, scale: kind === DOG ? 0.72 + r() * 0.36 : kind === CHILD ? 0.9 + r() * 0.18 : 0.95 + r() * 0.1, ground: 0, gx: p.x, gz: p.z,
       speed: p.speed, sit: p.sit, talk: p.talk, road: p.road, placed: false, still: 0, groundAt: this.clock + (def.id % 20) * 0.1,
-      clip: kind === BIKE ? 'Ride' : p.sit ? 'Sit' : 'Idle', time: r() * IDLE_S, from: '', fromTime: 0, blend: 1, once: '', onceEnd: 0, fade: 0, pal, flags: 0, waved: -1e9,
+      clip: kind === BIKE ? 'Ride' : p.sit ? 'Sit' : 'Idle', time: r() * START_S, from: '', fromTime: 0, blend: 1, once: '', onceEnd: 0, fade: 0, pal, flags: 0, waved: -1e9,
       holdUntil: 0, avoid: 0, roomX: 0, roomZ: 0, dodgeUntil: 0, dodgeX: 0, dodgeZ: 0, downAt: -1, fallX: 0, fallZ: 1, limp: null, rowA: 0, rowB: 0, rowMix: 0, away: false, hopAt: -1e9, topWas: null, drawn: false, dist: 0, pk: false,
     };
     this.dress(v);
@@ -1453,8 +1479,9 @@ export class Villagers {
     v.waved = this.clock;
     if (!chance(v.kind === CHILD ? 0.55 : 0.3)) return;
     v.once = 'Wave';
-    v.onceEnd = this.clock + 2.4;
-    if (moving && v.def.role !== 'follow') v.holdUntil = this.clock + 2.6;
+    const L = this.clipOf(v.kind, 'Wave')?.duration ?? 2.4;
+    v.onceEnd = this.clock + L - BLEND;
+    if (moving && v.def.role !== 'follow') v.holdUntil = this.clock + L;
   }
 
   /** Which clip it plays and how far along, blending a change over BLEND. */
@@ -1465,7 +1492,7 @@ export class Villagers {
     let want: string;
     if (v.kind === BIKE) want = 'Ride';
     else if (v.once && !moving) want = v.once;
-    else if (v.sit) want = 'Sit';
+    else if (v.sit) want = this.goOn(v, k, 'Sit');
     else if (moving) {
       if (v.kind === DOG || v.kind === CHILD || v.kind === ELDER) want = v.kind === CHILD && speed > 2 ? 'Jog' : this.walkOf(v, k, '');
       else if (v.def.jog || speed > 2.3) want = 'Jog';
@@ -1474,49 +1501,53 @@ export class Villagers {
       else want = this.walkOf(v, k, v.pk ? 'Pk' : '');
     } else if (v.flags & UMB) want = 'WalkUmb';
     else if (v.kind === DOG && v.still > 4) want = 'Sit';
-    else if (v.talk && v.kind !== CHILD) want = 'Talk';
-    else {
-      // Standing about: one way of standing for a loop of it, then (perhaps) another, each villager its own order.
-      const loop = Math.floor(v.time / IDLE_S);
-      want = IDLES[((Math.imul(v.id + 1, 2654435761) ^ Math.imul(loop + 7, 40503)) >>> 0) % IDLES.length];
-    }
+    else if (v.talk && v.kind !== CHILD) want = v.id & 1 && k.clips.has('Talk2') ? 'Talk2' : 'Talk';
+    else want = this.goOn(v, k, 'Idle');
     if (!k.clips.has(want)) want = k.clips.has('Idle') ? 'Idle' : 'Ride';
     if (want !== v.clip) {
       v.from = v.clip;
       v.fromTime = v.time;
       v.blend = 0;
       v.clip = want;
-      if (want === 'Wave') v.time = 0;
+      if (want === 'Wave' || /^(Idle|Sit)/.test(want)) v.time = 0;
     }
     const c = k.clips.get(v.clip);
-    if (v.clip === 'Talk') {
-      // Two friends take turns: the talk loop has one talking for its first half and listening for the other, on the
-      // shared clock, the one who follows half a loop later.
-      v.time = this.now + (v.def.role === 'follow' ? IDLE_S / 2 : 0);
+    if (c && v.clip.startsWith('Talk')) {
+      // Two friends take turns: the talk loops (all as long) have one talking for the first half and listening for the
+      // other, on the shared clock, the one who follows half a loop later.
+      v.time = this.now + (v.def.role === 'follow' ? c!.duration / 2 : 0);
     } else if (c?.dist) {
       // Walking and riding go at the pace of the ground covered, so the feet (and wheels) don't slide; standing still it holds.
       v.time += (speed * dt / (c.dist * v.scale)) * c.duration;
-    } else v.time += dt;
-    // From one way of standing to another slowly; anything else quickly.
-    const slow = IDLES.includes(v.clip) && IDLES.includes(v.from);
-    v.blend = Math.min(1, v.blend + dt / (slow ? 0.9 : BLEND));
+    } else v.time += dt * (0.92 + (v.id % 9) * 0.02); // nobody breathes and shifts at quite the same pace
+    v.blend = Math.min(1, v.blend + dt / BLEND);
+  }
+
+  /** Standing or sitting on: the same clip until it is over, then what comes next. */
+  private goOn(v: V, k: Kind, family: 'Idle' | 'Sit'): string {
+    if (!v.clip.startsWith(family)) return family;
+    if (v.time < (k.clips.get(v.clip)?.duration ?? 0)) return v.clip;
+    v.time = 0;
+    return after(k, family, v.clip);
   }
 
   /**
-   * The walk whose own pace is nearest this villager's (tools/villagers.py bakes a walk and a stroll: shorter, slower
-   * steps), so its feet keep to the ground without long slow strides; `style` 'Pk' for hands in the pockets.
+   * This villager's own way of walking: one of the recorded walks or of the slower strolls, the one whose own pace is
+   * nearest its own, so its feet keep to the ground without long slow strides; `style` 'Pk' for hands in the pockets.
    */
   private walkOf(v: V, k: Kind, style: string): string {
     const pace = v.def.pace || 1.3;
     let best = 'Walk';
     let err = Infinity;
-    for (const name of ['Walk', 'Stroll']) {
-      const c = k.clips.get(name + style) ?? k.clips.get(name);
+    for (const base of ['Walk', 'Stroll']) {
+      const own = k.ways.filter((n) => n.startsWith(base) && n.endsWith('Pk') === (style === 'Pk'));
+      const name = own.length ? own[(v.id >> 1) % own.length] : base;
+      const c = k.clips.get(name);
       if (!c?.dist) continue;
       const e = Math.abs(Math.log((c.dist * v.scale) / c.duration / pace));
       if (e < err) {
         err = e;
-        best = k.clips.has(name + style) ? name + style : name;
+        best = name;
       }
     }
     return best;
@@ -1642,7 +1673,8 @@ export class Villagers {
       const [k, i] = pickLod(e.kind, e.x, e.z, e.pal);
       _m.compose(_v.set(e.x, e.y, e.z), e.quat ?? _q.setFromAxisAngle(UP, e.yaw), _s.setScalar(e.scale));
       k.mesh.setMatrixAt(i, _m);
-      const [rA, rB, mix] = this.rows(k.clips.get(e.clip), e.time);
+      let [rA, rB, mix] = this.rows(k.clips.get(e.clip), e.time);
+      if (e.from && (e.blend ?? 1) < 1) [rA, rB, mix] = [this.rows(k.clips.get(e.from), e.fromTime ?? 0)[0], rA, e.blend!];
       k.anim.setXYZW(i, rA, rB, mix, e.pal);
       const fade = Math.min(e.fade, this.shown);
       k.look.setXYZW(i, fade, e.flags, 0, 0);

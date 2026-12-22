@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { sound } from '../sound';
 import { FC_SITE as S, fcAt } from './footballGround';
 import { mood } from './mood';
-import { VILLAGER_KIND as K, VILLAGER_UMBRELLA, type Extra, type Villagers } from './villagers';
+import { EXTRA_BLEND, VILLAGER_KIND as K, VILLAGER_UMBRELLA, type Extra, type Villagers } from './villagers';
 
 /**
  * Life at FC Smetlede's ground (world/footballGround.ts; Yoshi, 8 Nov 2026: "make this a hotspot that is really nice and
@@ -31,7 +31,7 @@ const ROOM = { kid: 0.75, adult: 0.9, ahead: 0.25, out: 16, back: 1.5, stay: 0.4
 const BALL_R = 0.11;
 const GROUND = 0.012; // the pitch's paint over the lawn
 
-type Clip = 'Idle' | 'Talk' | 'Jog' | 'Walk' | 'Sit' | 'Wave' | 'WalkUmb';
+type Clip = 'Idle' | 'Talk' | 'Jog' | 'Walk' | 'Sit' | 'Wave' | 'Cheer' | 'WalkUmb';
 
 interface Actor extends Extra {
   role: 'kid' | 'keeper' | 'coach' | 'helper' | 'fan' | 'sitter';
@@ -484,16 +484,12 @@ export class FootballLife {
     const at = fcAt(25, S.rail.w1 + 1);
     crowd(new THREE.Vector3(at[0], this.y + 1.5, at[1]), goal, this.fans.length, this.night());
     if (!goal) return;
-    for (const a of this.fans) {
-      if (a.role === 'sitter' || Math.random() < 0.3) continue;
-      a.once = 'Wave';
-      a.until = this.clock + 1.2;
-      a.time = 0;
-    }
-    for (const a of this.queue) {
-      a.once = 'Wave';
-      a.until = this.clock + 1.2;
-      a.time = 0;
+    for (const a of [...this.fans, ...this.queue]) {
+      if (a.role === 'sitter' || Math.random() < 0.2) continue;
+      // Up go the arms, not all at the same moment.
+      a.once = this.villagers.clipOf(a.kind, 'Cheer') ? 'Cheer' : 'Wave';
+      a.time = Math.random() * 0.7;
+      a.until = this.clock + (this.villagers.clipOf(a.kind, a.once)?.duration ?? 1.9) * rand(0.5, 0.95) - a.time;
     }
   }
 
@@ -571,19 +567,28 @@ export class FootballLife {
     a.z = z + a.oz;
     a.y = this.y + a.floor;
     if (stepping) moved = aside;
-    let clip: Clip;
+    let clip: string;
     if (a.once && this.clock < a.until) clip = a.once;
     else {
       a.once = '';
       if (stepping) clip = 'Walk';
       else if (a.moving) clip = a.kind === K.child || a.kind === K.teen ? (a.speed > 2 ? 'Jog' : 'Walk') : a.speed > 2.5 ? 'Jog' : 'Walk';
       else if (a.flags & VILLAGER_UMBRELLA && a.rest !== 'Sit') clip = 'WalkUmb';
-      else clip = a.rest;
+      else if (a.rest !== 'Idle' && a.rest !== 'Sit') clip = a.rest;
+      else if (a.clip.startsWith(a.rest) && a.time < (this.villagers.clipOf(a.kind, a.clip)?.duration ?? 0)) clip = a.clip;
+      else {
+        clip = this.villagers.next(a.kind, a.rest, a.clip);
+        if (clip === a.clip) a.time = 0;
+      }
     }
     if (clip !== a.clip) {
+      a.from = a.clip;
+      a.fromTime = a.time;
+      a.blend = 0;
       a.clip = clip;
-      if (clip !== 'Jog' || !a.once) a.time = Math.random() * 0.5;
+      if (!a.once) a.time = clip === 'Talk' ? Math.random() * 24 : clip.startsWith(a.rest) ? 0 : Math.random() * 0.5;
     }
+    a.blend = Math.min(1, (a.blend ?? 1) + dt / EXTRA_BLEND);
     const c = this.villagers.clipOf(a.kind, a.clip);
     if (c?.dist) {
       if (a.moving || stepping) a.time += (moved / (c.dist * a.scale)) * c.duration;

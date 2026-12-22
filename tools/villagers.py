@@ -26,21 +26,17 @@ previews.
 Skinning: the sculpted bodies by Blender's bone heat; the extras as tools/zombies.py does it (each piece
 names the bones it may follow, and a point is pulled by each of them by (distance / thickness) ** -5).
 
-The clips are made here, frame by frame, from how people move. Twenty-two bones: a collarbone a side (the
-shoulders go with the arms) and a foot in two (heel to ball, the toes). A step: the heel strikes with the
-toes up, the foot rolls flat and stays where it is on the ground, the heel lifts and the foot pushes off from
-the ball while the toes stay down, the swinging foot comes through low (legs by two-bone IK). The hips rise
-over the planted leg and sink with both feet down, shift over the planted foot, tilt down on the swinging
-side and turn with the leg; the chest turns against them, the arms swing against the legs, the head stays
-level. A planted foot moves back at exactly the walking speed, so the distance a loop covers is known (the
-armature's `clips` property, exported as the node's extras: the game plays a walk at the pace the villager
-goes, so the feet don't slide). Each kind walks its own way (GAIT). Clips for the people: Walk and Stroll
-(a slower pace with shorter steps; the game plays the nearer one), WalkPk and StrollPk (hands in the
-pockets) for the man, the woman and the teen, Jog, WalkUmb (an umbrella held up), WalkLead (a dog's lead),
-three ways of standing about (Idle, Idle2, Idle3: weight from leg to leg, a look round, a glance at the
-watch, rubbing the hands against the cold), Talk (talking for half the loop and listening for the other, so
-two friends take turns), Wave and Sit; Ride for the cyclist (one turn of the cranks, two of the wheels);
-Walk, Idle and Sit for the dog.
+The clips are recordings of real people (tools/recorded.py, which says where they come from and has to have run
+first), laid on each kind's own skeleton; MOVES says which. Twenty-two bones: a collarbone a side (the shoulders go
+with the arms) and a foot in two (heel to ball, the toes). A planted foot moves back at exactly the walking speed, so
+the distance a loop covers is known (the armature's `clips` property, exported as the node's extras: the game plays a
+walk at the pace the villager goes, so the feet don't slide). Clips for the people: Walk, Walk2, Walk3 and the slower
+Stroll, Stroll2 (each villager has a way of walking of its own), some with Pk (hands in the pockets), Jog, WalkUmb (an
+umbrella held up), WalkLead (a dog's lead), Idle to Idle6 (standing still, a look round, touching the hair, shaking the
+arms loose), Talk and Talk2 (talking for half the loop and listening for the other, so two friends take turns), Wave,
+Cheer, Sit and Sit2. Made by formula, frame by frame: the arms with the hands in the pockets, on the umbrella, the lead and the stick,
+Ride for the cyclist (one turn of the cranks, two of the wheels) and Walk, Idle and Sit for the dog. The formula walks,
+stands and talks below (gait, jog, idles, talk_clip, wave_clip) are still what tools/santa.py and tools/police.py borrow.
 
 Output: one GLB (Y up, metres). Per kind k a node vil_<k> holding its armature vil_<k>_rig and the skinned
 mesh vil_<k>_body, and vil_<k>_far: the same figure in about 1,500 triangles on the same bones, for those
@@ -805,13 +801,13 @@ def thin_piece(v, f, tris):
 
 KINDS = {
     "man": dict(H=1.79, sh=0.205, hip=0.096, girth=1.0, chest=(0.165, 0.11), waist=(0.15, 0.10), head=1.0, sleeve="long", clips="adult", lead=True, umb=True,
-                walk=1.38, T=1.06, jog=2.8, hair="short", collar=True, base="male"),
+                walk=1.38, T=1.06, jog=2.8, hair="short", collar=True, base="male", out=-6),
     "woman": dict(H=1.67, sh=0.185, hip=0.1, girth=0.94, chest=(0.15, 0.105), waist=(0.13, 0.092), head=0.97, sleeve="long", clips="adult", lead=True, umb=True,
                   walk=1.32, T=1.0, jog=2.6, hair="long", base="female"),
     "elder": dict(H=1.66, sh=0.19, hip=0.098, girth=1.04, chest=(0.165, 0.12), waist=(0.16, 0.115), head=0.98, sleeve="long", clips="elder", walk=0.95, T=1.16,
                   hair="ring", cane=True, base="male"),
     "teen": dict(H=1.71, sh=0.185, hip=0.09, girth=0.9, chest=(0.15, 0.1), waist=(0.13, 0.088), head=0.96, sleeve="hoodie", clips="adult", umb=True, walk=1.42,
-                 T=0.98, jog=3.0, hair="fringe", base="male"),
+                 T=0.98, jog=3.0, hair="fringe", base="male", out=-5),
     "child": dict(H=1.18, sh=0.15, hip=0.072, girth=0.86, chest=(0.12, 0.085), waist=(0.115, 0.085), head=1.0, sleeve="short", clips="child", walk=1.25, T=0.78,
                   jog=2.4, hair="short", child=True, base="female"),
     "cyclist": dict(H=1.76, sh=0.2, hip=0.096, girth=0.98, chest=(0.16, 0.11), waist=(0.145, 0.1), head=1.0, sleeve="long", clips="bike", hair="short", bike=True, base="male"),
@@ -1941,47 +1937,150 @@ def wave_clip(B, stoop=0.0):
     return pose
 
 
+# What each kind does, from recordings of people (tools/recorded.py). Walks: name -> recording; the game gives every
+# villager one way of walking of its own (Walk, Walk2, Walk3: brisk; Stroll, Stroll2: slower) and plays the one nearest
+# its pace. Idle to Idle6: ways of standing about, one after another; all begin and end in the same stand (Sit, Sit2 the
+# same, sitting). Talk, Talk2: talking from this second of a recording, then listening from this second of another, so
+# two friends half a loop apart take turns. `mirror`: left and right changed over (another person from the same recording).
+MOVES = {
+    "man": dict(g="m", walks=dict(Walk="m_walk_neutral", Walk2="m_walk_neutral_02", Walk3="m_walk_cool_02", Stroll="m_walk_slow_01", Stroll2="m_walk_neutral_01"),
+                pockets=("Walk", "Stroll2"), jog="m_run_slow_01", wave=("m_wave_01",), cheer=("m_cheer_01", 0.8, 8.8),
+                idles=["m_idle_neutral_01", "m_idle_neutral_02", "m_idle_look_around_01", "m_idle_look_around_02", "m_idle_shake_arms_01", "m_idle_dust_01"],
+                talks=[(("m_gestic_talk_neutral_01", 1.0), ("m_gestic_listen_relaxed_01", 3.0)), (("m_gestic_talk_relaxed_01", 1.0), ("m_gestic_listen_neutral_01", 3.0))],
+                sits=["m_sit_chair_breathe_01", "m_sit_chair_idle_look_around"]),
+    "woman": dict(g="f", walks=dict(Walk="f_walk_neutral", Walk2="f_walk_neutral_02", Walk3="f_walk_neutral_01", Stroll="f_walk_slow_01", Stroll2="f_walk_neutral_03"),
+                  pockets=("Walk", "Stroll2"), jog="f_run_slow_01", wave=("f_wave_01", 0.6, 3.6), cheer=("f_cheer_01", 0.8, 8.8),
+                  idles=["f_idle_neutral_01", "f_idle_neutral_02", "f_idle_look_around_01", "f_idle_look_around_02", "f_idle_touch_hair_01", "f_idle_move_leg_01"],
+                  talks=[(("f_gestic_talk_neutral_01", 1.0), ("f_gestic_listen_relaxed_01", 3.0)), (("f_gestic_talk_relaxed_01", 1.0), ("f_gestic_listen_neutral_02", 3.0))],
+                  sits=["f_sit_chair_breathe_01", "f_sit_chair_idle_look_around"]),
+    "elder": dict(g="m", walks=dict(Walk="m_walk_slow_01", Stroll="m_walk_stroll_01"), wave=("m_wave_01",),
+                  idles=["m_idle_neutral_02", "m_idle_neutral_01", "m_idle_look_around_01", "m_idle_look_around_02"],
+                  talks=[(("m_gestic_talk_neutral_02", 1.0), ("m_gestic_listen_neutral_01", 3.0))], sits=["m_sit_chair_breathe_01", "m_sit_chair_idle_look_around"]),
+    "teen": dict(g="m", mirror=True, walks=dict(Walk="m_walk_cool_02", Walk2="m_walk_neutral_02", Stroll="m_walk_cool_01", Stroll2="m_walk_slow_02"), pockets=("Walk", "Stroll"),
+                 jog="m_run_slow_02", wave=("m_wave_01",), cheer=("m_cheer_01", 0.8, 8.8),
+                 idles=["m_idle_neutral_02", "m_idle_neutral_01", "m_idle_shake_arms_01", "m_idle_look_around_02", "m_idle_touch_face_01"],
+                 talks=[(("m_gestic_talk_excited_01", 1.0), ("m_gestic_listen_relaxed_01", 10.0))], sits=["m_sit_chair_breathe_01", "m_sit_chair_idle_look_around"]),
+    "child": dict(g="f", walks=dict(Walk="f_walk_fast_01", Stroll="f_walk_neutral_04"), jog="f_run_neutral_02", wave=("f_wave_01", 0.6, 3.6), cheer=("f_cheer_01", 0.8, 8.8),
+                  idles=["f_idle_neutral_02", "f_idle_neutral_01", "f_idle_move_01", "f_idle_look_around_01", "f_idle_shake_arms_01"], talks=[],
+                  sits=["f_sit_chair_breathe_01", "f_sit_chair_idle_look_around"]),
+}
+TALK_S = 12.0  # one talks this long, then the other
+_moves = None
+
+
+def recorded_moves():
+    global _moves
+    if _moves is None:
+        sys.path.insert(0, os.path.join(ROOT, "tools"))
+        import recorded
+        if not os.path.exists(recorded.FILE):
+            sys.exit("no recordings: run tools/recorded.py fetch, then dump (see there)")
+        _moves = recorded.Moves(solve)
+    return _moves
+
+
 def clips_for(B):
     """name -> (frames, pose(t), loop distance or 0)."""
     P = B.P
     out = {}
-    stoop = 14.0 if B.k == "elder" else 0.0
     if P.get("bike"):
         out["Ride"] = (FPS, ride(B), 2 * TAU * WHEEL_R)
         return out
-    st = GAIT[B.k]
+    M, W, n = recorded_moves(), MOVES[B.k], B.n
     elder = B.k == "elder"
-    # Two paces each: a normal walk and a stroll (shorter, slower steps), so a villager's feet keep to the ground at its
-    # own pace without long slow strides; the game plays the nearer one (world/villagers.ts).
-    paces = [("Walk", P["walk"], P["T"]), ("Stroll", P["walk"] * 0.78, P["T"] * 1.14)]
-    for name, v, T0 in paces:
-        T = even(T0)
-        arms = "cane" if elder else "swing"
-        w, D = gait(B, v, T, st, arms, stoop)
-        out[name] = (round(T * FPS), w, D)
-        if not elder and B.k != "child":
-            # Hands in the pockets: the cold of November.
-            wp, Dp = gait(B, v, T, dict(st, swing=st["swing"] * 0.3, lean=st["lean"] + 1, hunch=4), "pockets", stoop)
-            out[name + "Pk"] = (round(T * FPS), wp, Dp)
-    T = even(P["T"])
-    if P.get("jog"):
-        Tj = even(T * 0.66)
-        jg, Dj = jog(B, P["jog"], Tj)
-        out["Jog"] = (round(Tj * FPS), jg, Dj)
+    kw = dict(stoop=12.0 if elder else 0.0, out=P.get("out", 0.0))
+    small = math.sqrt((B.thigh + B.shin) / 0.8)  # a shorter leg swings quicker
+
+    def add(name, clip, T=None, **more):
+        T = even(T or clip.seconds)
+        f, D = M.fit(B, clip, W["g"], Pose, **{**kw, **more})
+        out[name] = (round(T * FPS), lambda t, f=f, T=T: f(t / T), D)
+
+    def right_arm(made):
+        """The left arm as recorded, the right one made by `made(p, u)` (an umbrella, a lead, a stick)."""
+        def arms(p, u, D):
+            for b, q in D.items():
+                if b[-1] == "L":
+                    p.abs[n(b)] = q
+            made(p, u)
+        return arms
+
+    def pockets(p, u, D):
+        """Hands in the jacket's pockets: the wrists at the pockets, going with the hips, the elbows out behind."""
+        for s in "LR":
+            p.abs[n("Clavicle" + s)] = D["Clavicle" + s]
+        _, G = solve(B, p)
+        s9 = B.H / 1.79
+        for s, sg in SIDES:
+            at = Vector((sg * (P["waist"][0] + 0.03 * s9), -0.075 * s9, B.j["UpperLegL"].z + 0.1 * s9))
+            into = Vector((-sg * 0.42, -0.3, -0.85)).normalized()
+            hand = (B.j["HandTip" + s] - B.j["Hand" + s]).normalized()
+            p.abs[n("Hand" + s)] = G[n("Hips")].to_quaternion() @ hand.rotation_difference(into)
+            p.ik[n("UpperArm" + s)] = (G[n("Hips")] @ at, Vector((sg * 0.55, 1.0, 0)), n("LowerArm" + s), n("Hand" + s))
+
+    def cane(p, u):
+        # The stick goes forward with the left foot (the right hand swings with it) and comes down as that foot does.
+        c = math.cos(TAU * (u + 0.5))
+        p.rel[n("UpperArmR")] = euler(pitch=-6 + 10 * c, roll=6)
+        p.rel[n("LowerArmR")] = euler(pitch=-24 - 6 * max(0.0, -c))
+        p.rel[n("HandR")] = euler(pitch=8 - 10 * c)
+
+    def umbrella(p, u):
+        p.rel[n("ClavicleR")] = euler(roll=3)
+        p.rel[n("UpperArmR")] = euler(pitch=-38 + 1.5 * math.sin(2 * TAU * u), roll=8, yaw=-10)
+        p.rel[n("LowerArmR")] = euler(pitch=-95)
+        p.rel[n("HandR")] = euler(pitch=40, roll=-10)
+
+    def lead(p, u):
+        p.rel[n("UpperArmR")] = euler(pitch=-20 + 3 * math.sin(TAU * u), roll=8)
+        p.rel[n("LowerArmR")] = euler(pitch=-34)
+
+    held = {}
+
+    def still_cane(p, u):
+        """Standing, the hand rests on the stick and the stick stays where it is, its end on the ground, however the body moves."""
+        if not held:
+            q = Pose()
+            q.rel.update(p.rel), q.abs.update(p.abs), q.off.update(p.off), q.ik.update(p.ik)
+            cane(q, 0.25)
+            _, G = solve(B, q)
+            wrist = G[n("HandR")] @ B.j["HandR"]
+            tip = B.j["HandR"].lerp(B.j["HandTipR"], 0.5) + Vector((0, -0.015, 0))
+            tip.z = 0.0  # the stick's end in the rest pose (build_person)
+            turn = rot((1, 0, 0), 4)
+            ahead = Vector((-0.05, -0.1, 0))  # a little out and ahead, to lean on
+            at = Vector((wrist.x, wrist.y, 0)) + ahead + turn @ (B.j["HandR"] - tip)
+            held.update(at=at, turn=turn)
+        s = B.H / 1.79
+        p.abs[n("HandR")] = held["turn"]
+        p.ik[n("UpperArmR")] = (held["at"], Vector((-0.45, 1.0, 0)) * s, n("LowerArmR"), n("HandR"))
+
+    for name, src in W["walks"].items():
+        clip = M.whole(src)
+        add(name, clip, clip.seconds * small, arms=right_arm(cane) if elder else None)
+        if name in W.get("pockets", ()):  # hands in the pockets: the cold of November
+            add(name + "Pk", clip, clip.seconds * small, arms=pockets)
+    if W.get("jog"):
+        clip = M.whole(W["jog"])
+        add("Jog", clip, clip.seconds * small)
     if P.get("umb"):
-        wu, Du = gait(B, P["walk"] * 0.9, T, dict(st, swing=st["swing"] * 0.8), "umbrella")
-        out["WalkUmb"] = (round(T * FPS), wu, Du)
+        clip = M.whole(W["walks"]["Walk"])
+        add("WalkUmb", clip, clip.seconds * small, arms=right_arm(umbrella))
     if P.get("lead"):
-        Tl = even(P["T"] * 1.14)
-        wl, Dl = gait(B, P["walk"] * 0.78, Tl, st, "lead")
-        out["WalkLead"] = (round(Tl * FPS), wl, Dl)
-    L = round(IDLE_S * FPS)
-    for i, f in enumerate(idles(B, stoop)):
-        out["Idle" if i == 0 else f"Idle{i + 1}"] = (L, f, 0)
-    if B.k != "child":
-        out["Talk"] = (L, talk_clip(B, stoop), 0)
-    out["Wave"] = (round(1.2 * FPS), wave_clip(B, stoop), 0)
-    out["Sit"] = (L, sitting(B), 0)
+        clip = M.whole(W["walks"]["Stroll2"])
+        add("WalkLead", clip, clip.seconds * small, arms=right_arm(lead))
+    stick = dict(arms=right_arm(still_cane)) if elder else {}
+    way = M.mirrored if W.get("mirror") else lambda clip: clip
+    for i, src in enumerate(W["idles"]):
+        add("Idle" + (str(i + 1) if i else ""), way(M.whole(src)), **stick)
+    for i, (say, hear) in enumerate(W["talks"]):
+        add("Talk" + (str(i + 1) if i else ""), way(M.join((*say, TALK_S), (*hear, TALK_S))), **stick)
+    wave = M.whole(*W["wave"])
+    add("Wave", M.mirrored(wave) if elder else wave, **stick)  # the elder with the left hand: the stick is in the right
+    if W.get("cheer"):
+        add("Cheer", M.whole(*W["cheer"]))
+    for i, src in enumerate(W["sits"]):
+        add("Sit" + (str(i + 1) if i else ""), way(M.whole(src)), seat=SEAT_H + 0.07 * B.H / 1.79, stoop=0.0)
     return out
 
 
@@ -2256,7 +2355,7 @@ def write_glb(path, j, bin_):
         fh.write(struct.pack("<II", len(bin_), 0x004E4942) + bin_)
 
 
-COMP = {5126: np.float32, 5123: np.uint16, 5121: np.uint8, 5125: np.uint32}
+COMP = {5126: np.float32, 5122: np.int16, 5123: np.uint16, 5121: np.uint8, 5125: np.uint32}
 NCOMP = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4, "MAT4": 16}
 
 
@@ -2337,7 +2436,13 @@ def repack(j, bin_):
     for a in j.get("animations", []):
         for sm in a["samplers"]:
             sm["input"] = store(sm["input"])
-            sm["output"] = store(sm["output"])
+            out = accessor(j, bin_, sm["output"])
+            if out.shape[1] == 4:
+                # Turns as normalised shorts in steps of 1/8192 (0.014 degrees): a third of the size once compressed.
+                q = np.clip(np.round(out * 8192) * 4, -32767, 32767).astype(np.int16)
+                sm["output"] = store(sm["output"], q, 5122, True)
+            else:
+                sm["output"] = store(sm["output"], (np.round(out * 8192) / 8192).astype(np.float32))
     j["accessors"], j["bufferViews"] = accs, views
     j["buffers"] = [{"byteLength": len(blob)}]
     return j, bytes(blob)
