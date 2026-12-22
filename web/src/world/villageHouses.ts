@@ -2,7 +2,7 @@ import * as THREE from 'three';
 
 /**
  * The hand-made houses among the generated ones: each a Blender model of our own (tools/village_houses_b1.py, _b2,
- * _b3, _b4, _b5, _b6, _b7, _b8, _b9, _b10, _b11, _b12, _b13, _b14, _b15, _b16, _b17, _b18, _b19, _b20, _b21, _b22, _b23, _b24, _b25, _b26, _b27, _b28, _b29) at /models/<name>.glb, standing in for one generated house (its root's `replaces`: the outline of that house's
+ * _b3, _b4, _b5, _b6, _b7, _b8, _b9, _b10, _b11, _b12, _b13, _b14, _b15, _b16, _b17, _b18, _b19, _b20, _b21, _b22, _b23, _b24, _b25, _b26, _b27, _b28, _b29, _b30) at /models/<name>.glb, standing in for one generated house (its root's `replaces`: the outline of that house's
  * wall blocks, which stay in the data for walking into and for the server). A name is added here in the commit that
  * adds its file (villageHouses.test.mjs checks that every listed file is there and stands in properly): a missing file
  * would still leave the generated house standing, but every load would fetch it for nothing. Each is named by its
@@ -131,6 +131,19 @@ export const VILLAGE_HOUSES: readonly (readonly [name: string, reach: number])[]
   ['vh_red_slot', 350], // x 715, z 462: narrow and dark red, one tall slot of a window over black ribs (tools/village_houses_b29.py)
   ['vh_corner_dormer', 350], // x 754, z 466: a brown gable with brown shutters, a long white dormer on the yard side (tools/village_houses_b29.py)
   ['vh_hedge_long', 350], // x 765, z 479: joined to it a low house of pale red-brown brick behind a tall hedge (tools/village_houses_b29.py)
+  ['vh_side_dormers', 350], // x 742, z 498: a tall gable of rosy grey-brown brick, two dormers on each slope, a chimney down its front (tools/village_houses_b30.py)
+  ['vh_blue_doors', 350], // x 758, z 502: long and low in pale brick, a black roof with clipped gables, bright blue doors (tools/village_houses_b30.py)
+  ['vh_strip_hip', 350], // x 780, z 505: modern, pale rose-grey brick, a dark strip of windows under wide wooden eaves (tools/village_houses_b30.py)
+  ['vh_yellow_gable', 350], // x 797, z 508: a bungalow of yellow brick, toothed dark bricks round its door, grasses (tools/village_houses_b30.py)
+  ['vh_stone_stack', 350], // x 814, z 507: a tan bungalow, a broad chimney of ochre and dark stones up its gable (tools/village_houses_b30.py)
+  ['vh_metal_cube', 350], // x 838, z 504: a box of dark standing-seam metal, one long strip of windows, black gravel (tools/village_houses_b30.py)
+  ['vh_hip_cottage', 350], // x 748, z 621: a square cottage of red-brown brick, three white windows, a dark hipped roof (tools/village_houses_b30.py)
+  ['vh_painted_gable', 350], // x 742, z 636: a steep white painted gable on the pavement, iron wall anchors, a black iron gate (tools/village_houses_b30.py)
+  ['vh_orange_brick', 350], // x 746, z 645: orange brick under white shutters, a lower garage, slates on the gable over it (tools/village_houses_b30.py)
+  ['vh_pale_villa', 350], // x 682, z 522: a villa of whitish brick, broad brown hipped roofs, a stone frame round the door (tools/village_houses_b30.py)
+  ['vh_black_band', 350], // x 732, z 682: a white modern house behind a garden wall, black slats before the upper windows (tools/village_houses_b30.py)
+  ['vh_tile_cottage', 350], // x 729, z 717: a long whitewashed cottage under old pantiles, an arched door and garage (tools/village_houses_b30.py)
+  ['vh_long_pair', 350], // x 726, z 656: a long flat-roofed pair in brown-grey brick, boxes of dark slats, trained trees (tools/village_houses_b30.py)
   ['kapellenhoek_home', 350], // x 616.5, z -352.6: home 4, the brick house on Kapellenhoek (tools/kapellenhoek_home.py, world/walkIn.ts)
   ['fb_stables_1255', 350], // x 1254.8, z -569.5: a cow stable of three halls with an open bay (tools/farm_buildings.py)
   ['fb_shed_31', 350], // x 30.5, z -956.4: a long machine shed with an open bay

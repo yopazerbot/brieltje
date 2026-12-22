@@ -901,6 +901,7 @@ file's opening comment; run it again after adding, moving or removing a module.
 - `tools/village_houses_b28.py`: Hand-made houses among the generated ones, package B28: eight houses along the road by the main house and by its bend at the hamlet's middle.
 - `tools/village_houses_b29.py`: Hand-made houses among the generated ones, package B29: fifteen houses round the junction at Oud-Smetlede.
 - `tools/village_houses_b3.py`: Hand-made houses among the generated ones, package B3: four houses out east, on the way to the Sparrenhof and past the end of Molenhoek.
+- `tools/village_houses_b30.py`: Hand-made houses among the generated ones, package B30: thirteen houses in the rest of Oud-Smetlede.
 - `tools/village_houses_b4.py`: Hand-made houses among the generated ones, package B4: four houses across the open ground from the football ground's portal, the row a player sees on...
 - `tools/village_houses_b5.py`: Hand-made houses among the generated ones, package B5: six houses on the street that runs from behind the church north-west toward the cemetery.
 - `tools/village_houses_b6.py`: Hand-made houses among the generated ones, package B6: the house just north of the church, on the street behind it.
