@@ -7,6 +7,7 @@ import { cardConifers } from './streetConifers';
 import { toneRoofGeometry } from './roofTone';
 import { toneBrickGeometry } from './brickTone';
 import { brickSurface } from './brickSurface';
+import { kerbStones } from './kerbStones';
 
 /**
  * Streets of houses as our own Blender models (tools/molenhoek.py), in place of the village's blocks there, which
@@ -167,6 +168,7 @@ function streetGroundUnbaked(scene: THREE.Object3D, ground: number, street: [num
     const { lmModel: _model, lmId: _id, lm: _page, lmSize: _size, ...userData } = mesh.userData as Record<string, unknown>;
     part.userData = userData;
     mesh.parent!.add(part);
+    kerbStones(part); // laid stone by stone (world/kerbStones.ts)
   }
 }
 

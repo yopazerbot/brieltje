@@ -11,6 +11,7 @@ import { HEDGE_ROUGH, HEDGE_TILE, hedgeTexture } from './hedgeLeaves';
 import { snowy } from './snowCover';
 import { clearGlass } from './glassLook';
 import { claimOf, clipDiagonal, clipToBox, coverPieces, coverRank, groundLayers, markClaimed, RANK, takeCoverCuts, type CoverAsk, type Pt } from './groundLayers';
+import { evenConcrete } from './concreteTone';
 
 export { clipDiagonal, clipToBox };
 
@@ -54,7 +55,7 @@ const SPECS: Record<string, MatSpec> = {
   gravel: { tex: 'gravel', tint: '#d6cab5' },
   track: { tex: 'gravel', tint: '#b7a184' }, // the wheel ruts of the field tracks
   pool_water: { tint: '#3e9fbe', rough: 0.04, metal: 0.1 },
-  pole: { tex: 'concrete', tint: '#c2cbe6', normalScale: 0.6 }, // the concrete poles along the road: weathered grey as on Street View (3 Dec 2026); the tint offsets the texture's yellow (avg 141, 134, 111), which made them tan
+  pole: { tex: 'concrete', tint: '#c8cbc5', normalScale: 0.6 }, // the concrete poles along the road: weathered grey as on Street View (3 Dec 2026)
   // The fields round about, as the aerial photo shows them (tools/street.py)
   field_soil: { tex: 'field', tint: '#d9c6a6' }, // light ploughed soil
   field_dark: { tex: 'field', tint: '#9c8064' }, // darker, damp soil
@@ -233,6 +234,7 @@ function roofMaterial(name: string, renderer: THREE.WebGLRenderer): THREE.Materi
 /** A material with one of the textures, tinted (roof tiles per house, for example). */
 export function tintedMaterial(tex: string, tint: string, renderer: THREE.WebGLRenderer, side: THREE.Side = THREE.FrontSide): THREE.MeshStandardMaterial {
   const mat = new THREE.MeshStandardMaterial({ color: tint, roughness: 1, side });
+  evenConcrete(mat.color, tex);
   mat.map = texture(tex, 'color', renderer);
   mat.normalMap = texture(tex, 'normal', renderer);
   if (tex === 'hedge') mat.roughness = HEDGE_ROUGH;
@@ -262,6 +264,7 @@ function makeMaterial(name: string, renderer: THREE.WebGLRenderer): THREE.Materi
     roughness: spec.rough ?? 1,
     metalness: spec.metal ?? 0,
   });
+  evenConcrete(mat.color, spec.color ?? spec.tex);
   if (spec.tex) {
     mat.map = texture(spec.color ?? spec.tex, 'color', renderer, spec.rotate);
     if (!spec.colorOnly) {
@@ -760,6 +763,7 @@ export function blockMaterial(name: string, renderer: THREE.WebGLRenderer): { ma
   if (!mat) {
     const first = SPECS[FAMILIES[family][0]];
     mat = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: first.rough ?? 1, metalness: first.metal ?? 0, vertexColors: true });
+    evenConcrete(mat.color, first.tex);
     mat.map = texture(first.tex!, 'color', renderer);
     mat.normalMap = texture(first.tex!, 'normal', renderer);
     mat.roughnessMap = texture(first.tex!, 'rough', renderer);
