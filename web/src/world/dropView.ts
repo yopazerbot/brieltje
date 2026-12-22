@@ -1,13 +1,15 @@
 import * as THREE from 'three';
+import { backOff } from '../footView';
 import type { Body } from '../net/swat';
+import { ease, filmedFrom, framing, softMax } from './dropFrame';
 
 /**
  * Your own drop seen from behind (shared/parachute.mjs, docs/parachute/README.md): while you jump the camera
  * leaves your eyes and films your figure from behind and a little above, the map below (Yoshi: as in a
  * battle-royale skydive). Your figure is the one the others see (net/avatars.ts), posed by the parachute as
  * theirs are (world/parachutes.ts). The camera turns with you and your look (the mouse, the look stick or a
- * drag): where you look up and down swings it round you. It frames the figure in the free fall and backs off
- * for the canopy as it opens, stays clear of the ground, and on landing goes back into your eyes.
+ * drag): where you look up and down swings it round you. It keeps the figure in the middle in the free fall
+ * and backs off to hold the whole canopy as it opens (world/dropFrame.ts), stays clear of the ground and walls, and on landing goes back into your eyes.
  *
  * Cheap: no extra pass and nothing on the graphics chip besides the figure and its parachute (one skinned
  * mesh each), and one ground look-up a frame.
@@ -16,33 +18,30 @@ import type { Body } from '../net/swat';
 /** Seconds to leave your eyes at the start, and to come back into them after landing. */
 const OUT_S = 0.9;
 const IN_S = 0.6;
-/** The point filmed, over your feet (m), and how far the camera is from it: in the free fall, under the canopy. */
-const FALL = { height: 1.15, dist: 3.9 };
-const CANOPY = { height: 1.9, dist: 5.5 };
-/** The camera this much above the line it looks along (times its distance): the figure a little below the middle. */
-const LIFT = { fall: 0.13, canopy: 0.04 };
 /**
- * Under the canopy the camera stays about level with you when you look down (this share of the look moves it): over the
- * canopy, as it used to be, the canopy hid you.
+ * The air on the camera (the settings' camera movement scales it: player.motion.strength): its slow drift round you (rad)
+ * and the view's widening in a full fall; the jolt of the opening (m/s down, and its spring). The drift turns the camera
+ * round the point it films, so you stay in the middle. No quick shaking: at ten times a second it read as stutter (Yoshi,
+ * 22 Dec 2026).
  */
-const LEVEL = 0.45;
-/**
- * The air on the camera (the settings' camera movement scales it: player.motion.strength): its slow drift (m), its quick
- * shaking (m, rad) and the view's widening in a full fall; the jolt of the opening (m/s down, and its spring).
- */
-const AIR = { drift: 0.09, shake: 0.011, turn: 0.0022, wide: 0.13, jolt: 3.6, spring: 7, damping: 0.32 };
-/** At least this far over the ground under the camera (m). */
-const CLEAR = 0.8;
+const AIR = { drift: 0.022, wide: 0.13, jolt: 3.2, spring: 6.5, damping: 0.5 };
+/** Under the canopy the camera trails a turn by this much at full steering (rad), and tips into it. */
+const TRAIL = 0.16;
+const TIP = 0.08;
+/** At least this far over the ground under the camera (m), reached softly; and never nearer than the second. */
+const CLEAR = 0.9;
+const LEAST = 0.3;
+/** Lower than this over the ground (m) the camera looks out for walls between you and it. */
+const WALLS = 16;
 /** Seconds from another camera (the helicopter's, at a jump) to the drop's, eased; and the swing round from the side. */
 const HAND_S = 0.45;
 const SWING_S = 1.8;
 
-const ease = (u: number) => (u <= 0 ? 0 : u >= 1 ? 1 : u * u * (3 - 2 * u));
-const lerp = (a: number, b: number, u: number) => a + (b - a) * u;
 const _q = new THREE.Quaternion();
 const _e = new THREE.Euler(0, 0, 0, 'YXZ');
 const _p = new THREE.Vector3();
 const _from = new THREE.Vector3();
+const _c = new THREE.Vector3();
 
 export interface DropState {
   x: number;
@@ -65,9 +64,13 @@ export class DropView {
   spin = 0;
   /** 0: your own eyes, 1: from behind (eased in and out) */
   private mix = 0;
-  private height = FALL.height;
-  private dist = FALL.dist;
-  private roll = 0;
+  private height = framing(0, 99).height;
+  private dist = framing(0, 99).dist;
+  /** Held up off the ground (m), and how much of the distance is free of walls (0 to 1): both eased */
+  private lift = 0;
+  private room = 1;
+  /** The steering under the canopy, eased for the camera */
+  private steer = 0;
   /** How much the camera moves with the air (0 to 1), and the view's own angle (degrees): set by main.ts */
   motion: () => number = () => 1;
   fov: () => number = () => 0;
@@ -88,12 +91,14 @@ export class DropView {
 
   /**
    * `figure` builds your figure in a colour (net/avatars.ts: the one the others see); `holder` is the group at
-   * your feet that carries it and your parachute; `groundAt` the ground under a point, looking down from y.
+   * your feet that carries it and your parachute; `groundAt` the ground under a point, looking down from y; `blocked`
+   * whether a wall stands between two points.
    */
   constructor(
     private figure: (colour: string) => Body,
     private holder: THREE.Object3D,
     private groundAt: (x: number, z: number, y: number) => number,
+    private blocked: (a: THREE.Vector3, b: THREE.Vector3) => boolean = () => false,
   ) {}
 
   /**
@@ -116,10 +121,10 @@ export class DropView {
     return this.mix > 0.45;
   }
 
-  private nod = 0;
-  private sway = 0;
+  private driftYaw = 0;
+  private driftPitch = 0;
 
-  /** The air and the opening's jolt on the camera (AIR): moves `_p`, sets the shaking's turn. */
+  /** The air and the opening's jolt on the camera (AIR): the drift, the view's widening and `jolt.y`. */
   private air(dt: number, s: DropState, open: number, b: number): void {
     const k = this.motion();
     this.t += dt;
@@ -129,12 +134,8 @@ export class DropView {
     const want = s.chute === null ? 0 : Math.min(1.3, down / 12) * (1 - open);
     this.rush += (want - this.rush) * (1 - Math.exp(-dt * 2.5));
     const r = this.rush * k;
-    const quick = (n: number): number => Math.sin(t * 61 + n * 2.1) * (0.5 + 0.5 * Math.sin(t * 7.7 + n * 3.3));
-    _p.x += r * (AIR.drift * Math.sin(t * 1.13) + AIR.shake * quick(1));
-    _p.y += r * (AIR.drift * 0.7 * Math.sin(t * 1.57 + 1) + AIR.shake * quick(2));
-    _p.z += r * (AIR.drift * Math.sin(t * 0.97 + 2) + AIR.shake * quick(3));
-    this.nod = r * AIR.turn * quick(4);
-    this.sway = r * AIR.turn * quick(5);
+    this.driftYaw = r * AIR.drift * Math.sin(t * 0.83);
+    this.driftPitch = r * AIR.drift * 0.7 * Math.sin(t * 1.17 + 1);
     // The canopy catches: you are pulled up out of the picture, and the camera catches up.
     if (s.canopy === null) this.jolted = false;
     else if (!this.jolted && s.canopy > 0.6) {
@@ -146,7 +147,6 @@ export class DropView {
       this.jolt.v += (-AIR.spring * AIR.spring * this.jolt.y - 2 * AIR.damping * AIR.spring * this.jolt.v) * h;
       this.jolt.y += this.jolt.v * h;
     }
-    _p.y += this.jolt.y * k;
     this.wide = 1 + AIR.wide * r * b;
   }
 
@@ -162,24 +162,37 @@ export class DropView {
     this.mix = Math.max(0, Math.min(1, this.mix + (dropping ? dt / OUT_S : -dt / IN_S)));
     const b = ease(this.mix);
     if (b > 0) {
-      // Framing: close behind the figure in the free fall, further back and higher for the canopy, a little
-      // closer near the ground. Eased, so nothing jumps.
+      // Framing (world/dropFrame.ts), eased, so nothing jumps. The camera looks at the point it turns round, whatever
+      // moves it: you stay in the middle.
       const open = s.canopy === null ? 0 : ease(s.canopy / 1.6);
-      const near = lerp(0.65, 1, Math.min(1, s.air / 12));
+      const to = framing(open, dropping ? s.air : 0, camera.aspect);
       const k = 1 - Math.exp(-dt * 3);
-      this.height += (lerp(FALL.height, CANOPY.height, open) - this.height) * k;
-      this.dist += (lerp(FALL.dist, CANOPY.dist, open) * (dropping ? near : 1) - this.dist) * k;
-      this.roll += ((s.canopy === null ? 0 : -s.steer * 0.08) - this.roll) * k;
+      this.height += (to.height - this.height) * k;
+      this.dist += (to.dist - this.dist) * k;
+      this.steer += ((s.canopy === null ? 0 : s.steer) - this.steer) * k;
+      this.air(dt, s, open, b);
       const pitch = Math.max(-1.35, Math.min(0.6, s.pitch));
-      const from = pitch * lerp(1, LEVEL, open); // where it films from; it looks along `pitch`
+      const from = filmedFrom(pitch, open) + this.driftPitch;
       const cp = Math.cos(from);
       if (this.swingT > 0) this.swingT = Math.max(0, this.swingT - dt);
-      const yaw = s.yaw + this.spin + this.swing * ease(this.swingT / SWING_S);
+      const yaw = s.yaw + this.spin + this.swing * ease(this.swingT / SWING_S) + this.driftYaw + this.steer * TRAIL;
       const dx = -Math.sin(yaw) * cp, dy = Math.sin(from), dz = -Math.cos(yaw) * cp;
-      _p.set(s.x - dx * this.dist, s.feet + this.height - dy * this.dist + lerp(LIFT.fall, LIFT.canopy, open) * this.dist, s.z - dz * this.dist);
-      this.air(dt, s, open, b);
-      _p.y = Math.max(_p.y, this.groundAt(_p.x, _p.z, _p.y + 2) + CLEAR);
-      _q.setFromEuler(_e.set(pitch + this.nod, yaw + this.sway, this.roll));
+      _c.set(s.x, s.feet + this.height, s.z);
+      const spot = (v: number) => _p.set(_c.x - dx * this.dist * v, _c.y - dy * this.dist * v, _c.z - dz * this.dist * v);
+      // Low down: in front of a wall that would come between, in quickly and out gently.
+      const free = s.air < WALLS && this.blocked(_c, spot(1)) ? Math.max(0.25, backOff((v) => !this.blocked(_c, spot(v)), 4)) : 1;
+      this.room += (free - this.room) * (1 - Math.exp(-dt * (free < this.room ? 12 : 2.5)));
+      spot(this.room);
+      // Off the ground and the roofs under it, softly; a roof's edge passing under the camera doesn't kick it up.
+      const floor = this.groundAt(_p.x, _p.z, _p.y + 2);
+      const lift = softMax(_p.y, floor + CLEAR, 1.2) - _p.y;
+      this.lift += (lift - this.lift) * (1 - Math.exp(-dt * (lift > this.lift ? 9 : 3)));
+      _p.y = Math.max(_p.y + this.lift, floor + LEAST);
+      // Held up, it looks down at you by as much more; the opening's jolt only moves it (you are pulled up in the picture).
+      const flat = Math.max(0.5, Math.hypot(_c.x - _p.x, _c.z - _p.z));
+      const look = pitch + this.driftPitch + Math.atan2(_c.y - _p.y, flat) - from;
+      _p.y += this.jolt.y * this.motion();
+      _q.setFromEuler(_e.set(look, yaw, -this.steer * TIP));
       camera.position.lerp(_p, b);
       camera.quaternion.slerp(_q, b);
       const fov = this.fov() * this.wide;
@@ -195,9 +208,9 @@ export class DropView {
         camera.quaternion.copy(_q.copy(this.handQ).slerp(camera.quaternion, k));
       }
     } else {
-      this.height = FALL.height;
-      this.dist = FALL.dist;
-      this.roll = 0;
+      ({ height: this.height, dist: this.dist } = framing(0, 99));
+      this.steer = this.lift = 0;
+      this.room = 1;
       this.hand = 0;
       this.feet = NaN;
       this.rush = this.jolt.y = this.jolt.v = 0;

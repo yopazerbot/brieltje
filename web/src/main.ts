@@ -1682,7 +1682,7 @@ const parachutes = new Parachutes();
 parachutes.prepare = precompile; // its shaders built before it shows
 const myChute = new THREE.Group();
 scene.add(myChute);
-const dropView = new DropView((colour) => avatars.figure(me?.username ?? '', colour), myChute, (x, z, y) => world.groundAt(x, z, y, 0).y);
+const dropView = new DropView((colour) => avatars.figure(me?.username ?? '', colour), myChute, (x, z, y) => world.groundAt(x, z, y, 0).y, (a, b) => world.blocked(a, b, 0.25));
 dropView.motion = () => player.motion.strength; // the camera's movement, as the settings have it
 dropView.fov = () => (weapon.enabled ? 0 : weapon.baseFov); // the view set back each frame (above) while no gun is up
 avatars.onFigure = (name, root, body, colour, chute, open, air, dt) => parachutes.fly(name, root, body, colour, chute, open, air, dt, camera.position);
@@ -5223,6 +5223,7 @@ renderer.setAnimationLoop((now: number) => {
   parachutes.fly('', myChute, ownFigure, myColour(), player.chute !== null, player.canopy !== null, player.air, dt, camera.position, player.canopy, dropView.outside);
   parachutes.sweep();
   countryside?.update(dt, camera);
+  portals.aside = dropView.outside; // a drop onto a start place: its ring out of the picture
   portals.update(dt, camera, renderer.domElement.height);
   looseProps.low = phone || quality === 'low';
   looseProps.update(dt, camera);

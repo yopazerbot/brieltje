@@ -126,6 +126,8 @@ interface Item {
   pad: THREE.Mesh;
   label: THREE.Sprite;
   uniforms: Uniforms;
+  /** How much of it stands there (1: all; near 0 out of a drop's picture: `aside`) */
+  out: number;
   y: number;
 }
 
@@ -214,7 +216,7 @@ export class Portals {
       noRay(pad);
       noRay(label);
       for (const o of [root, pad, label]) this.group.add(o);
-      this.items.push({ p, root, pad, label, uniforms, y: 0 });
+      this.items.push({ p, root, pad, label, uniforms, out: 1, y: 0 });
     }
     this.settle();
     // Another language: the names above the portals drawn again.
@@ -251,12 +253,20 @@ export class Portals {
     return this.items.find((it) => it.p === p)?.y ?? this.ground(p.x, p.z);
   }
 
+  /** Your own drop is being filmed (main.ts): rings near the camera draw in, out of the picture's way */
+  aside = false;
+
   update(dt: number, camera: THREE.PerspectiveCamera, viewHeight: number): void {
     this.time.value += dt;
     this.scale.value = viewHeight / (2 * Math.tan((camera.fov * Math.PI) / 360));
     for (const it of this.items) {
       const d = Math.hypot(camera.position.x - it.p.x, camera.position.z - it.p.z);
       const shown = d < SHOWN;
+      // Coming down onto a start place you are filmed from behind, where its ring stands: near the camera it draws in, its name sooner.
+      const far = this.aside ? Math.hypot(d, camera.position.y - it.y) : Infinity;
+      const out = far === Infinity ? 1 : THREE.MathUtils.smoothstep(far, 9, 20);
+      it.out += (out - it.out) * (1 - Math.exp(-dt * 5));
+      it.root.scale.setScalar(Math.max(0.001, it.out));
       it.root.visible = it.pad.visible = it.label.visible = shown;
       if (!shown) continue;
       it.uniforms.uFade.value = 1 - THREE.MathUtils.smoothstep(d, SHOWN * 0.55, SHOWN);
@@ -265,7 +275,7 @@ export class Portals {
       // The name stays readable from afar: it grows with the distance beyond 25 m.
       const k = Math.min(6, Math.max(1, d / 25));
       it.label.scale.set(2.9 * k, 0.725 * k, 1);
-      (it.label.material as THREE.SpriteMaterial).opacity = it.uniforms.uFade.value;
+      (it.label.material as THREE.SpriteMaterial).opacity = it.uniforms.uFade.value * it.out * (far === Infinity ? 1 : THREE.MathUtils.smoothstep(far, 20, 36));
     }
     for (const p of this.pulses) {
       if (!p.mesh.visible) continue;
