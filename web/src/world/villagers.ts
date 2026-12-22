@@ -7,6 +7,7 @@ import { nextFrame } from '../pause';
 import { sound } from '../sound';
 import { figureShadowMesh } from './figureShadows';
 import type { CrowdBase, Look } from './crowd';
+import { hear, held, lot, STRAY_M, type Fright, type Hearer } from './fright';
 import { LimpCrowd, limpRig, type Fallen, type LimpRig } from './limpCrowd';
 import { noShoot } from '../../shared/zones.mjs';
 import { buildVillagers, dice, rebuildHub, villagerPose, VILLAGER_DOWN_S, type VillagerDef, type VillagerPaths, type VillagerPose, type VillagerSet } from '../../shared/villagers.mjs';
@@ -31,7 +32,8 @@ import { buildVillagers, dice, rebuildHub, villagerPose, VILLAGER_DOWN_S, type V
  *
  * What a page adds of its own, for show: close to the player a villager steps aside or stops, looks at you,
  * and now and then waves, then catches up with where the clock has it; it steps out of the way of a car
- * coming at it; walls keep it out (world/collision.ts). Cars and the player still pass through them.
+ * coming at it; walls keep it out (world/collision.ts). Cars and the player still pass through them. At a shot or
+ * an explosion near by people run off or duck, further off they look up (world/fright.ts), and then walk back.
  *
  * In Action a grown-up or a teen can be shot (Yoshi, 14 Nov 2026): a short cry, a puff of dust, it tips over
  * and fades away, cartoon style and no blood, and it is back after a while. In Paintball the paint sticks to
@@ -194,6 +196,11 @@ interface V {
   rowB: number;
   rowMix: number;
   away: boolean;
+  /** A bang near by (world/fright.ts), and after it on its way back to where the clock has it: since when (-1 not) */
+  fright: Fright | null;
+  backAt: number;
+  /** When it last cried out */
+  cried: number;
   /** A little jump (paint, a fright): when it started */
   hopAt: number;
   /** Paint on its clothes: the colour its top had before */
@@ -378,8 +385,11 @@ const _s = new THREE.Vector3();
 const _q2 = new THREE.Quaternion();
 const _p: VillagerPose = { x: 0, z: 0, yaw: 0, hx: 0, hz: 1, speed: 0, here: true, road: false, sit: false, talk: false };
 const UP = new THREE.Vector3(0, 1, 0);
+/** Getting up from a seat takes this long (s) */
+const RISE_S = 0.4;
+const _h: Hearer = { id: 0, x: 0, z: 0, can: 'all', pace: 4 };
 /** On foot, up and here: one who makes room for another (makeRoom). */
-const keepsRoom = (v: V) => v.kind !== DOG && v.kind !== BIKE && !v.sit && !v.away && v.downAt < 0 && v.fade > 0;
+const keepsRoom = (v: V) => v.kind !== DOG && v.kind !== BIKE && !v.sit && !v.away && v.downAt < 0 && v.fade > 0 && !v.fright;
 /** Out together (friends, a parent with children): they keep the places they have beside each other. */
 const together = (a: V, b: V) => a.def.leader === b.id || b.def.leader === a.id || (a.def.leader >= 0 && a.def.leader === b.def.leader);
 /** A little further aside, ASIDE metres at most. */
@@ -915,6 +925,8 @@ export class Villagers {
       return;
     }
     v.downAt = this.clock;
+    v.fright = null;
+    v.backAt = -1;
     // It tips away from where the shot came from (backwards when that isn't known).
     let fx = from ? v.x - from.x : -Math.sin(v.yaw);
     let fz = from ? v.z - from.z : -Math.cos(v.yaw);
@@ -950,6 +962,57 @@ export class Villagers {
     }
     if (!Array.isArray(list)) return;
     for (const e of list.slice(0, 600)) if (Array.isArray(e) && typeof e[1] === 'number') this.down(Number(e[0]), e[1] / 1000, undefined, true);
+  }
+
+  /**
+   * A bang at (x, z): a shot from gun `what`, an explosion ('blast') or a bullet striking there ('impact'). Those near
+   * run off or duck, those further off look up (world/fright.ts); the nearest two or three cry out.
+   */
+  alarm(x: number, z: number, what: string): void {
+    let cries = 0;
+    for (const v of this.order) {
+      if (v.away || v.downAt >= 0 || v.kind === BIKE || v.fade < 0.5) continue;
+      const d = v.def;
+      const led = d.leader >= 0;
+      const lead = led ? this.set!.list[d.leader] : d;
+      const alone = v.kind === CHILD && !led;
+      const with3 = lead.guards || lead.lead || v.kind === DOG || v.kind === CHILD;
+      _h.id = led ? d.leader : v.id;
+      _h.x = v.x;
+      _h.z = v.z;
+      _h.can = alone || d.what === 'cafe' || noShoot(v.x, v.z) ? 'look' : with3 || v.sit || v.kind === ELDER ? 'run' : 'all';
+      _h.pace = v.kind === ELDER ? 1.9 : with3 ? 3.2 : 4.2 + lot(_h.id, 7);
+      const was = v.fright;
+      v.fright = hear(_h, was, what, x, z, this.clock);
+      if (!v.fright || v.fright === was || v.fright.way === 'look') continue;
+      v.once = '';
+      if (v.sit && v.fright.way === 'run') {
+        // Up off the seat first, forwards, and not off over its back.
+        const f = v.fright;
+        const sx = Math.sin(v.yaw);
+        const sz = Math.cos(v.yaw);
+        f.up = RISE_S;
+        if (f.dx * sx + f.dz * sz < 0.35) {
+          const L = Math.hypot(sx + f.dx * 0.6, sz + f.dz * 0.6) || 1;
+          f.dx = (sx + f.dx * 0.6) / L;
+          f.dz = (sz + f.dz * 0.6) / L;
+        }
+      }
+      if (cries < 3 && v.kind !== CHILD && v.kind !== DOG && this.clock - v.cried > 9 && lot(v.id, Math.floor(this.clock)) < 0.5) {
+        cries++;
+        v.cried = this.clock;
+        const { x: cx, y: cy, z: cz, kind } = v;
+        setTimeout(() => cry(cx, cy, cz, kind, true), (v.fright.at - this.clock) * 1000);
+      }
+    }
+  }
+
+  /** How far villager `id` is from where the shared clock, and so the server, has it (m); 0 when it isn't about. */
+  strayed(id: number): number {
+    const v = this.active.get(id);
+    if (!v || !this.set) return 0;
+    villagerPose(this.set, id, this.now, _p);
+    return Math.hypot(_p.x - v.x, _p.z - v.z);
   }
 
   /** Whether your paint may land on villager `id` (the same ones a shot may hit). */
@@ -1053,7 +1116,7 @@ export class Villagers {
       id: def.id, def, kind, x: p.x, y: 0, z: p.z, yaw: p.yaw, scale: kind === DOG ? 0.72 + r() * 0.36 : kind === CHILD ? 0.9 + r() * 0.18 : 0.95 + r() * 0.1, ground: 0, gx: p.x, gz: p.z,
       speed: p.speed, sit: p.sit, talk: p.talk, road: p.road, placed: false, still: 0, groundAt: this.clock + (def.id % 20) * 0.1,
       clip: kind === BIKE ? 'Ride' : p.sit ? 'Sit' : 'Idle', time: r() * START_S, from: '', fromTime: 0, blend: 1, once: '', onceEnd: 0, fade: 0, pal, flags: 0, waved: -1e9,
-      holdUntil: 0, avoid: 0, roomX: 0, roomZ: 0, dodgeUntil: 0, dodgeX: 0, dodgeZ: 0, downAt: -1, fallX: 0, fallZ: 1, limp: null, rowA: 0, rowB: 0, rowMix: 0, away: false, hopAt: -1e9, topWas: null, drawn: false, dist: 0, pk: false,
+      holdUntil: 0, avoid: 0, roomX: 0, roomZ: 0, dodgeUntil: 0, dodgeX: 0, dodgeZ: 0, downAt: -1, fallX: 0, fallZ: 1, limp: null, rowA: 0, rowB: 0, rowMix: 0, away: false, fright: null, backAt: -1, cried: -1e9, hopAt: -1e9, topWas: null, drawn: false, dist: 0, pk: false,
     };
     this.dress(v);
     if (def.jog) v.flags &= ~(BAG | SCARF | UMB);
@@ -1349,10 +1412,18 @@ export class Villagers {
       return;
     }
     if (v.away || v.downAt >= 0) return;
-    v.sit = p.sit;
-    v.talk = p.talk;
+    if (v.fright && this.clock >= v.fright.at) {
+      if (this.clock < v.fright.until) return this.frightened(v, v.fright, p, dt, real, near);
+      v.fright = null;
+      v.backAt = this.clock;
+    }
+    // On its way back after a bang: it walks there, however far (for half a minute; then as anyone too far off, below).
+    const back = v.backAt >= 0;
+    if (back && (Math.hypot(p.x - v.x, p.z - v.z) < 0.4 || this.clock - v.backAt > 30)) v.backAt = -1;
+    v.sit = p.sit && v.backAt < 0;
+    v.talk = p.talk && v.backAt < 0;
     v.road = p.road && p.speed > 0;
-    if (p.sit) {
+    if (v.sit) {
       v.x = p.x;
       v.z = p.z;
       v.yaw = p.yaw;
@@ -1409,7 +1480,7 @@ export class Villagers {
     const gz = tz - v.z;
     const gap = Math.hypot(gx, gz);
     let moved = 0;
-    if (!v.placed || gap > 14) {
+    if (!v.placed || gap > (back ? 60 : 14)) {
       // Too far to walk there (the page slept, it came back): put there, faded in again.
       if (v.placed) v.fade = 0;
       v.x = tx;
@@ -1438,6 +1509,59 @@ export class Villagers {
     v.still = moving ? 0 : v.still + dt;
     this.lookAndWave(v, me, moving);
     this.animate(v, real, v.speed, moving);
+    this.ground1(v, dt);
+  }
+
+  /** One villager in a fright, one frame: it runs, ducks or looks towards the bang (world/fright.ts). */
+  private frightened(v: V, f: Fright, p: VillagerPose, dt: number, real: number, near: boolean): void {
+    if (f.way === 'look' && p.sit && v.sit) {
+      this.animate(v, dt, 0, false); // a sitter stays seated
+      this.ground1(v, dt);
+      return;
+    }
+    if (f.up > 0) {
+      // Getting up from a seat: the body comes forward over the feet, on the ground in front of it.
+      if (v.sit) v.ground = this.floor(v.x, v.z, v.yaw, true);
+      v.sit = v.talk = false;
+      f.up -= dt;
+      v.x += Math.sin(v.yaw) * (0.55 / RISE_S) * dt;
+      v.z += Math.cos(v.yaw) * (0.55 / RISE_S) * dt;
+      v.y += (v.ground - v.y) * Math.min(1, dt * 12);
+      v.gx = v.x;
+      v.gz = v.z;
+      this.animate(v, dt, 0, false);
+      return;
+    }
+    v.sit = false;
+    v.talk = false;
+    v.road = false;
+    v.placed = true;
+    const strayed = Math.hypot(v.x - p.x, v.z - p.z);
+    const further = (v.x - p.x) * f.dx + (v.z - p.z) * f.dz > 0;
+    const runs = f.way === 'run' && !(strayed > (v.kind === ELDER ? STRAY_M / 2 : STRAY_M) && further);
+    let want = Math.atan2(f.x - v.x, f.z - v.z);
+    const pace = runs ? f.pace : 0;
+    v.speed += (pace - v.speed) * Math.min(1, dt * (runs ? 5 : 8));
+    if (f.way === 'duck') want = v.yaw;
+    if (runs) {
+      want = Math.atan2(f.dx, f.dz);
+      const step = v.speed * real;
+      const x = v.x;
+      const z = v.z;
+      // A planter's wall, a step down into a ditch: nobody runs over it. Looked up a stride ahead, eight times a second.
+      if (this.clock > f.look) {
+        f.look = this.clock + 0.12;
+        const rise = this.ground(x + f.dx * 0.7, z + f.dz * 0.7, v.ground) - v.ground;
+        f.shut = rise > 0.24 || rise < -0.5;
+      }
+      if (!f.shut) this.move(v, f.dx * step, f.dz * step, near);
+      if (held(f, v.x, v.z, (v.x - x) * f.dx + (v.z - z) * f.dz, step, f.shut ? real * 3 : real)) f.look = 0;
+    }
+    v.yaw += wrapAngle(want - v.yaw) * Math.min(1, dt * (runs ? 9 : 5));
+    v.still = runs ? 0 : v.still + dt;
+    if (f.way === 'duck') v.once = 'Duck';
+    this.animate(v, real, v.speed, v.speed > 0.4 && f.way !== 'duck');
+    v.once = '';
     this.ground1(v, dt);
   }
 
@@ -1488,13 +1612,14 @@ export class Villagers {
   private animate(v: V, dt: number, speed: number, moving: boolean): void {
     const k = this.kinds[v.kind];
     if (!k) return;
-    if (v.once && this.clock > v.onceEnd) v.once = '';
+    if (v.once && v.once !== 'Duck' && this.clock > v.onceEnd) v.once = '';
     let want: string;
     if (v.kind === BIKE) want = 'Ride';
     else if (v.once && !moving) want = v.once;
     else if (v.sit) want = this.goOn(v, k, 'Sit');
     else if (moving) {
-      if (v.kind === DOG || v.kind === CHILD || v.kind === ELDER) want = v.kind === CHILD && speed > 2 ? 'Jog' : this.walkOf(v, k, '');
+      if (v.kind === DOG || v.kind === CHILD || v.kind === ELDER) want = v.kind === CHILD && speed > 2 ? (speed > 2.8 ? 'Run' : 'Jog') : this.walkOf(v, k, '');
+      else if (speed > 3) want = 'Run';
       else if (v.def.jog || speed > 2.3) want = 'Jog';
       else if (v.flags & UMB) want = 'WalkUmb';
       else if (v.def.lead) want = 'WalkLead';
@@ -1557,7 +1682,7 @@ export class Villagers {
   private umbrellas(): void {
     const up = this.raining;
     for (const v of this.order) {
-      const can = (v.kind === MAN || v.kind === WOMAN || v.kind === TEEN) && !v.def.jog && !v.def.lead && !v.sit && v.def.what !== 'cafe';
+      const can = (v.kind === MAN || v.kind === WOMAN || v.kind === TEEN) && !v.def.jog && !v.def.lead && !v.sit && v.def.what !== 'cafe' && !(v.fright && v.fright.way !== 'look');
       if (up && can) v.flags |= UMB;
       else v.flags &= ~UMB;
     }

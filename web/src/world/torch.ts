@@ -13,6 +13,10 @@ import * as THREE from 'three';
  * 0.35 to 0.65 s as night fell, which is worse than the cost it saved.
  *
  * Only your own torch is a real light. Others see your figure as ever.
+ *
+ * For the twentieth of a second a shot's flame lasts the same light is the flame's: warm, wide, at the muzzle, so a
+ * shot lights the walls and the street round you, at night most of all, at no cost to any other frame (its angle,
+ * colour and strength are plain numbers to the shaders).
  */
 
 /**
@@ -25,9 +29,15 @@ import * as THREE from 'three';
 const POWER = 20;
 const DECAY = 1;
 const REACH = 46;
+const BEAM = 0.4;
+/** A shot's flame: its strength by day and at night (near the beam's own, so the dark street ahead hardly blinks), and its width. */
+const FLAME = [4.5, 9];
+const FLAME_WIDE = 1.35;
 
 export class Torch {
-  readonly light = new THREE.SpotLight('#fff1d6', 0, REACH, 0.4, 0.6, DECAY);
+  readonly light = new THREE.SpotLight('#fff1d6', 0, REACH, BEAM, 0.6, DECAY);
+  private warm = new THREE.Color('#ffb066');
+  private white = new THREE.Color('#fff1d6');
   private level = 0;
   private ahead = new THREE.Vector3();
 
@@ -36,15 +46,22 @@ export class Torch {
     scene.add(this.light, this.light.target);
   }
 
-  /** `on` 0..1: how dark it is, with a gun in your hands (0: by day, or unarmed). Follows the eye. */
-  update(camera: THREE.Camera, on: number, dt: number): void {
+  /**
+   * `on` 0..1: how dark it is, with a gun in your hands (0: by day, or unarmed). Follows the eye. `flame` 0..1: a
+   * shot's flame now, at `muzzle`, `night` 0..1.
+   */
+  update(camera: THREE.Camera, on: number, dt: number, flame = 0, muzzle?: THREE.Vector3, night = 0): void {
     this.level += (on - this.level) * (1 - Math.exp(-dt * 3));
-    this.light.intensity = this.level < 0.01 ? 0 : POWER * this.level;
+    const lit = flame > 0 && muzzle;
+    this.light.intensity = lit ? (FLAME[0] + (FLAME[1] - FLAME[0]) * night) * flame : this.level < 0.01 ? 0 : POWER * this.level;
+    this.light.color.copy(lit ? this.warm : this.white);
+    this.light.angle = lit ? FLAME_WIDE : BEAM;
     if (this.light.intensity === 0) return;
     camera.getWorldPosition(this.light.position);
     camera.getWorldDirection(this.ahead);
     // A little ahead of and under the eye, where the gun is held, so the beam's edge shows on what is close.
     this.light.position.addScaledVector(this.ahead, 0.25).y -= 0.12;
+    if (lit) this.light.position.copy(muzzle);
     this.light.target.position.copy(this.light.position).addScaledVector(this.ahead, 12);
     this.light.target.updateMatrixWorld();
   }

@@ -1539,6 +1539,7 @@ window.addEventListener('keydown', (e) => {
 const HOLE_SIZE: Partial<Record<WeaponId, number>> = { pistol: 0.9, rifle: 1, shotgun: 0.6, sniper: 1.5 };
 weapon.onImpact = (point, normal, material, on, w) => {
   if (w !== 'laser') effects.shot(point, normal, material, on, HOLE_SIZE[w] ?? 1); // a laser's mark is its beam's (onBeam)
+  alarm(point, 'impact');
   looseProps.shot(point, normal, on); // a post rings, a bin rocks
   vehicleWear.shot(on, w); // a car or a helicopter in a team match: the server is told
 };
@@ -2223,6 +2224,7 @@ function villagerHit(id: number, point: THREE.Vector3, w: string): void {
   // drop is not shown here either, so this page never shows a fall the others don't see.
   const blast = w === 'grenade' || w === 'bazooka';
   if (net.connected && !villagerSent.ids.includes(id) && villagerSent.ids.length >= (blast ? VILLAGER_HIT_MAX : VILLAGER_SHOT_MAX)) return;
+  if (net.connected && blast && villagers.strayed(id) > 9) return; // run off (world/fright.ts): the server counts a blast from where its clock has them
   if (paintball.on) {
     if (!villagers.canPaint(id)) return;
     villagers.splat(id, GUN_PAINT[w] ?? GUN_PAINT.pistol, VILLAGER_PAINT_S);
@@ -2309,7 +2311,7 @@ const police = new PolicePage({
   room: (x, z, y) => world.boxFree(x, z, 0, 0.3, 0.3, y + 0.35, y + 1.2),
   solid: (x, z, y) => !world.boxFree(x, z, 0, 0.05, 0.05, y + 1.3, y + 1.7),
   hurt: (hp, who, from) => (combat.hitFrom(Math.atan2(-(from.x - player.x), -(from.z - player.z)) - player.yaw), soloHurt(hp, who)),
-  shot: (from) => weapon.remoteShot(from, 'pistol'),
+  shot: (from) => (weapon.remoteShot(from, 'pistol'), alarm(from, 'pistol')),
   released: () => {
     respawnAt(OUTSIDE_SPAWNS[Math.floor(Math.random() * OUTSIDE_SPAWNS.length)]);
     if (rules.parachute !== false) beginDrop();
@@ -2686,6 +2688,7 @@ function explode(at: THREE.Vector3, mine: boolean, w: 'bazooka' | 'grenade' = 'b
     rumble(near, near, 300);
   }
   life.scare(at, 45);
+  alarm(at, 'blast');
   zombies.blast(at, radius, w); // the fallen near it thrown a little outward (only how they fall: the server decides who)
   looseProps.blast(at, radius); // bins and bikes thrown, posts bent (on this page only)
   if (!mine || down()) return; // reconnecting: nothing it breaks or fells is decided here
@@ -2762,6 +2765,11 @@ function fire(): void {
     net.send({ t: 'gl', x: at.x, y: at.y, z: at.z, vx: v.x, vy: v.y, vz: v.z });
   } else net.send({ t: 'shot', w: weapon.current, x: player.x, y: player.feet + 1.5, z: player.z, ...(shot.tracer ? { tx: Math.round(shot.tracer.x * 100) / 100, ty: Math.round(shot.tracer.y * 100) / 100, tz: Math.round(shot.tracer.z * 100) / 100 } : {}) }); // `tx`..: where a tracer goes, for the others to see
   life.scare(camera.getWorldPosition(new THREE.Vector3()));
+  alarm(player, weapon.current);
+}
+/** A bang the people about run or duck from (world/fright.ts): real guns only, paint frightens nobody. */
+function alarm(at: { x: number; z: number }, what: string): void {
+  if (!paintball.on) villagers.alarm(at.x, at.z, what);
 }
 /** The bazooka is the admin's, and anyone's playing alone; in Steal the flag nobody's but the rack's (server/flagBazooka.mjs). */
 function adminWeapons(): WeaponId[] {
@@ -3668,6 +3676,7 @@ net.onMessage = (m: ServerMsg) => {
       const aim = paintball.on && m.w in GUN_PAINT ? avatars.view(m.name) : null; // their paint on whoever their aim meets (world/paintOn.ts)
       if (aim) paintFromShot(paintScene, m.name, m.w, from, aim.yaw, aim.pitch);
       life.scare(from);
+      alarm(from, m.w);
       const muzzle = avatars.flash(m.name);
       if (muzzle && m.w !== 'laser') effects.muzzleSmoke(muzzle);
       if (m.tx !== undefined && m.ty !== undefined && m.tz !== undefined) {
@@ -4934,7 +4943,7 @@ renderer.setAnimationLoop((now: number) => {
     player.pitch -= weapon.takeRecover(); // the recoil's climb comes back down after the burst
     player.carry = weapon.carrySpeed; // a heavy gun slows your walk, aiming more
     // The torch: from dusk on, with a gun in your hands and on your feet.
-    torch?.update(footCam.sight(camera, 12), weapon.enabled && !dead && !inCar ? Math.max(0, Math.min(1, (mood.night - 0.35) / 0.35)) : 0, dt);
+    torch?.update(footCam.sight(camera, 12), weapon.enabled && !dead && !inCar ? Math.max(0, Math.min(1, (mood.night - 0.35) / 0.35)) : 0, dt, weapon.flame, weapon.flame > 0 ? weapon.muzzlePoint() : undefined, mood.night);
     // The keys in the prompts come from the one table (src/shortcuts.ts). In Explore a click opens doors too.
     const doorKey = key(action ? 'use' : 'click', mode);
     const use = key('use', mode);

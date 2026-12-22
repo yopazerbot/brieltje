@@ -9,6 +9,7 @@ import WEAPONS from '../shared/weapons.json';
 import { LOOT } from '../shared/loot.mjs';
 import { t } from './i18n';
 import { drawn } from './world/rayShown';
+import { mood } from './world/mood';
 import { gunSurface, handFlash, noNearCut, setGunWear } from './world/gunSurface';
 import { WIND_PUSH, windAt } from './world/wind';
 import { strideSide, strideUp } from './viewMotion';
@@ -98,7 +99,7 @@ const BULLET_LOOK = 20;
 const COVER: Record<string, number> = { hedge: 1.6, nb_hedge: 1.6, oak: 0.2, walnut: 0.2, fence: 0.2 };
 
 /** Muzzle flash length per gun, in metres. */
-const FLASH: Record<WeaponId, number> = { pistol: 0.16, rifle: 0.26, shotgun: 0.34, sniper: 0.32, bazooka: 0.45, launcher: 0.2, laser: 0.1 }; // the laser's never shows: it has no flame (its glow is the beam's, effects.ts)
+const FLASH: Record<WeaponId, number> = { pistol: 0.22, rifle: 0.34, shotgun: 0.46, sniper: 0.44, bazooka: 0.5, launcher: 0.24, laser: 0.1 }; // the laser's never shows: it has no flame (its glow is the beam's, effects.ts)
 
 /**
  * Paintball's toy look: each gun in bright colours instead of black metal. Each of the models'
@@ -1763,6 +1764,11 @@ export class Weapon {
     return (spread * this.spreadMul * this.rest + this.bloom[this.current]) * 1.3;
   }
 
+  /** 0..1: how much of the last shot's flame is left (0: none, paint guns and the laser have none). */
+  get flame(): number {
+    return this.enabled && !paintball.on ? this.flashTime / 0.05 : 0;
+  }
+
   /**
    * Where the muzzle would be at the gun's real size (the gun in your hands is drawn small and
    * close): what leaves it starts here, smoke and tracers. Lower right from the hip, in the
@@ -1855,7 +1861,7 @@ export class Weapon {
     // It closes again once you let go. (It used to close faster than held fire could open it, so it never showed.)
     if (this.sinceShot > 0.15) for (const w of WEAPON_IDS) this.bloom[w] = Math.max(0, this.bloom[w] - dt * 0.06);
     this.flashTime = Math.max(0, this.flashTime - dt);
-    handFlash.value = this.enabled && !this.hiddenFlag && !paintball.on ? this.flashTime / 0.05 : 0; // the flash on your hands (world/gunSurface.ts)
+    handFlash.value = this.hiddenFlag ? 0 : this.flame * (0.3 + 0.7 * mood.night); // the flash on your hands (world/gunSurface.ts)
     // Switching: the gun in your hands drops away (a tenth of a second), then the next comes up.
     if (this.shown !== this.current) {
       this.raise -= dt * 10;

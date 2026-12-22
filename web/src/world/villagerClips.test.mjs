@@ -26,6 +26,7 @@ test('a walk covers ground at a walking pace, a stand none', () => {
     if (/^(dog|cyclist)_/.test(n)) continue;
     const v = metres.get(n) / s;
     if (/_Walk|_Stroll/.test(n)) assert.ok(v > 0.6 && v < 1.6, `${n} ${v.toFixed(2)} m/s`);
+    else if (/_Run/.test(n)) assert.ok(v > 3 && v < 7, `${n} ${v.toFixed(2)} m/s`);
     else if (/_Jog/.test(n)) assert.ok(v > 1.5 && v < 3.2, `${n} ${v.toFixed(2)} m/s`);
     else assert.equal(metres.get(n), 0, n);
   }

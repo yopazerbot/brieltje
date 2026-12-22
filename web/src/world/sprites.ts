@@ -126,61 +126,60 @@ export function particleSheet(): THREE.CanvasTexture {
 
 /** Muzzle flash sheet: left a star seen down the barrel, right the flame seen from the side. */
 export function flashSheet(): THREE.CanvasTexture {
-  const S = 256;
+  const S = 128;
   const [c, g] = canvas(S * 2, S);
   const rand = random(5);
-  const hot = (grad: CanvasGradient) => {
-    grad.addColorStop(0, 'rgba(255,255,240,1)');
-    grad.addColorStop(0.25, 'rgba(255,220,140,0.95)');
-    grad.addColorStop(0.6, 'rgba(255,140,40,0.5)');
-    grad.addColorStop(1, 'rgba(255,90,20,0)');
+  const img = g.createImageData(S * 2, S);
+  // Smooth noise round a circle and along a line: burning gas has uneven lobes and ragged streaks, no spikes.
+  const row = (n: number) => Array.from({ length: n }, () => rand());
+  const wave = (l: number[], u: number) => {
+    const f = (((u % 1) + 1) % 1) * l.length;
+    const i = Math.floor(f);
+    const k = (f - i) * (f - i) * (3 - 2 * (f - i));
+    return l[i % l.length] * (1 - k) + l[(i + 1) % l.length] * k;
   };
-
-  // Star: spikes of different lengths around a bright core.
-  g.save();
-  g.translate(S / 2, S / 2);
-  const spikes = 7;
-  for (let i = 0; i < spikes; i++) {
-    const a = (i / spikes) * Math.PI * 2 + rand() * 0.5;
-    const len = S * (0.3 + rand() * 0.2);
-    const w = 0.16 + rand() * 0.1;
-    const grad = g.createRadialGradient(0, 0, 0, 0, 0, len);
-    hot(grad);
-    g.fillStyle = grad;
-    g.beginPath();
-    g.moveTo(Math.cos(a - w) * S * 0.06, Math.sin(a - w) * S * 0.06);
-    g.lineTo(Math.cos(a) * len, Math.sin(a) * len);
-    g.lineTo(Math.cos(a + w) * S * 0.06, Math.sin(a + w) * S * 0.06);
-    g.fill();
+  const [big, small, fine, along, across] = [row(5), row(11), row(29), row(9), row(13)];
+  /** Heat 0..1 as colour: white-hot, yellow, orange, gone. */
+  const put = (x: number, y: number, heat: number) => {
+    const h = Math.max(0, Math.min(1, heat));
+    const o = (y * S * 2 + x) * 4;
+    img.data[o] = 255;
+    img.data[o + 1] = 95 + 160 * Math.min(1, h * 1.25);
+    img.data[o + 2] = 25 + 215 * Math.max(0, h * 1.5 - 0.5);
+    img.data[o + 3] = 255 * Math.min(1, h * 1.35) ** 1.3;
+  };
+  for (let y = 0; y < S; y++) {
+    for (let x = 0; x < S; x++) {
+      // From the front: a ball of fire with lobes blown out of it.
+      const dx = (x + 0.5) / S - 0.5;
+      const dy = (y + 0.5) / S - 0.5;
+      const r = Math.hypot(dx, dy) * 2;
+      const a = Math.atan2(dy, dx) / (Math.PI * 2);
+      const reach = 0.3 + 0.42 * wave(big, a) ** 1.5 + 0.2 * wave(small, a) + 0.08 * wave(fine, a + r * 0.15);
+      put(x, y, 1.15 * Math.max(0, 1 - r / reach) ** 0.8 * (0.8 + 0.2 * wave(fine, a * 2 + r)));
+      // From the side: out of the muzzle (the left edge), widening, then torn apart.
+      const u = (x + 0.5) / S;
+      const mid = 0.05 * (wave(along, u * 0.8) - 0.5) * u;
+      const half = (0.05 + 0.3 * u ** 0.7 * (1 - u) ** 0.5) * (0.65 + 0.6 * wave(along, u + 0.35 + (dy > 0 ? 0.5 : 0)));
+      const v = Math.abs(dy - mid) / half;
+      const torn = 0.55 + 0.6 * wave(across, dy * 1.6 + 0.5 + 0.12 * wave(along, u * 1.5)) - 0.75 * u;
+      put(x + S, y, Math.max(0, 1 - v * v) * Math.max(0, 1.25 * (1 - u) ** 0.8) * Math.min(1, 0.45 + Math.max(0, torn)));
+    }
   }
-  const core = g.createRadialGradient(0, 0, 0, 0, 0, S * 0.2);
-  hot(core);
-  g.fillStyle = core;
-  g.beginPath();
-  g.arc(0, 0, S * 0.2, 0, Math.PI * 2);
-  g.fill();
-  g.restore();
+  g.putImageData(img, 0, 0);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
 
-  // Side: a flame cone from the muzzle (left edge) outwards, with a few tongues.
-  g.save();
-  g.translate(S, S / 2);
-  for (let i = 0; i < 6; i++) {
-    const len = S * (0.55 + rand() * 0.4);
-    const half = S * (0.08 + rand() * 0.1);
-    const tilt = (rand() - 0.5) * 0.25;
-    const grad = g.createLinearGradient(0, 0, len, 0);
-    grad.addColorStop(0, 'rgba(255,250,230,1)');
-    grad.addColorStop(0.3, 'rgba(255,200,110,0.85)');
-    grad.addColorStop(1, 'rgba(255,110,30,0)');
-    g.fillStyle = grad;
-    g.beginPath();
-    g.moveTo(0, -S * 0.05);
-    g.quadraticCurveTo(len * 0.4, -half + tilt * len, len, tilt * len);
-    g.quadraticCurveTo(len * 0.4, half + tilt * len, 0, S * 0.05);
-    g.fill();
-  }
-  g.restore();
-  return texture(c);
+/** The glow round a muzzle flash: soft, gone at the edge. */
+export function glowDot(): THREE.CanvasTexture {
+  const [c, g] = canvas(64, 64);
+  const grad = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  for (let i = 0; i <= 8; i++) grad.addColorStop(i / 8, `rgba(255,255,255,${((1 - i / 8) ** 2.4).toFixed(3)})`);
+  g.fillStyle = grad;
+  g.fillRect(0, 0, 64, 64);
+  return new THREE.CanvasTexture(c);
 }
 
 /**

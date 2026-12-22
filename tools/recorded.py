@@ -4,7 +4,7 @@ sitting and running, laid on each villager's own skeleton.
 The recordings are Microsoft Rocketbox's (github.com/microsoft/Microsoft-Rocketbox, Assets/Animations, MIT licence,
 credited in docs/CREDITS.md). They stay out of the repository, in tools/.bin/rocketbox (git-ignored):
 
-  python tools/recorded.py fetch                       fetches the files of WANTED (about 150 MB, no login)
+  python tools/recorded.py fetch                       fetches the files of WANTED (about 157 MB, no login)
   blender -b -P tools/recorded.py -- dump              reads their joints out into tools/.bin/rocketbox/moves.npz
 
 `Moves` then gives tools/villagers.py a pose per moment. A bone's turn is taken from a figure standing straight with its
@@ -31,10 +31,11 @@ WANTED = {
             "m_gestic_listen_neutral_01", "f_gestic_talk_neutral_01", "f_gestic_talk_neutral_03", "f_gestic_talk_relaxed_01", "f_gestic_talk_excited_01",
             "f_gestic_listen_relaxed_01", "f_gestic_listen_neutral_02", "m_wave_01", "f_wave_01", "m_cheer_01", "f_cheer_01",
             "m_sit_chair_breathe_01", "m_sit_chair_idle_look_around", "m_sit_chair_idle_neutral_02", "f_sit_chair_breathe_01", "f_sit_chair_idle_look_around",
-            "f_sit_chair_idle_neutral_02"],
+            "f_sit_chair_idle_neutral_02", "m_crouch_idle", "f_crouch_idle"],
     GOING: ["m_walk_neutral", "m_walk_neutral_01", "m_walk_neutral_02", "m_walk_cool_01", "m_walk_cool_02", "m_walk_slow_01", "m_walk_slow_02",
             "m_walk_stroll_01", "f_walk_neutral", "f_walk_neutral_01", "f_walk_neutral_02", "f_walk_neutral_03", "f_walk_neutral_04", "f_walk_fast_01",
-            "f_walk_slow_01", "f_walk_slow_02", "f_walk_stroll_01", "m_run_slow_01", "m_run_slow_02", "f_run_slow_01", "f_run_neutral_02"],
+            "f_walk_slow_01", "f_walk_slow_02", "f_walk_stroll_01", "m_run_slow_01", "m_run_slow_02", "f_run_slow_01", "f_run_neutral_02",
+            "m_run_fast_01", "m_run_fast_02", "f_run_fast_01"],
 }
 BONES = ["Pelvis", "Spine", "Spine1", "Spine2", "Neck", "Head"] + [f"{s} {b}" for s in "LR" for b in
                                                                  ("Clavicle", "UpperArm", "Forearm", "Hand", "Thigh", "Calf", "Foot", "Toe0")]

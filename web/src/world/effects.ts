@@ -6,7 +6,7 @@ import { Decals } from './decals';
 import { Particles, type Spawn } from './particles';
 import { Splashes } from './splashes';
 import { splatSound, Splats, type Paint } from './splats';
-import { flashSheet, HOLE, PARTICLE } from './sprites';
+import { flashSheet, glowDot, HOLE, PARTICLE } from './sprites';
 import { waterLevel } from './water';
 import { drawn } from './rayShown';
 import { LaserBeams } from './laserBeam';
@@ -101,7 +101,7 @@ const flashPlanes = new Map<number, { star: THREE.PlaneGeometry; side: THREE.Pla
 onPaintball((on) => flashMats.forEach((m) => (m.visible = !on)));
 
 /**
- * A muzzle flash: a star facing down the barrel and two crossed flames along it,
+ * A muzzle flash: a ball of burning gas facing down the barrel, two crossed flames along it and a soft glow round it,
  * `size` metres long. Hidden until `fire()`, which gives each shot its own turn and size.
  * The barrel points along -z.
  */
@@ -116,6 +116,7 @@ export function muzzleFlash(size: number): THREE.Group & { fire(): void } {
       flashMats.push(new THREE.MeshBasicMaterial({ map, color: new THREE.Color(3.2, 2.6, 1.9), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, visible: !paintball.on }));
     }
   }
+  if (flashMats.length < 3) flashMats.push(new THREE.MeshBasicMaterial({ map: glowDot(), color: new THREE.Color(0.75, 0.36, 0.13), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, toneMapped: false }));
   const group = new THREE.Group() as THREE.Group & { fire(): void };
   let planes = flashPlanes.get(size);
   if (!planes) {
@@ -131,7 +132,11 @@ export function muzzleFlash(size: number): THREE.Group & { fire(): void } {
     return m;
   });
   const turn = new THREE.Group();
-  turn.add(star, ...flames);
+  // The glow: the same plane, wider, just ahead of the star.
+  const glow = new THREE.Mesh(planes.star, flashMats[2]);
+  glow.scale.setScalar(3.4);
+  glow.position.z = -size * 0.12;
+  turn.add(star, glow, ...flames);
   group.add(turn);
   group.traverse((o) => {
     o.userData.ignoreRay = true;

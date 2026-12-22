@@ -1944,12 +1944,12 @@ def wave_clip(B, stoop=0.0):
 # two friends half a loop apart take turns. `mirror`: left and right changed over (another person from the same recording).
 MOVES = {
     "man": dict(g="m", walks=dict(Walk="m_walk_neutral", Walk2="m_walk_neutral_02", Walk3="m_walk_cool_02", Stroll="m_walk_slow_01", Stroll2="m_walk_neutral_01"),
-                pockets=("Walk", "Stroll2"), jog="m_run_slow_01", wave=("m_wave_01",), cheer=("m_cheer_01", 0.8, 8.8),
+                pockets=("Walk", "Stroll2"), jog="m_run_slow_01", run="m_run_fast_01", wave=("m_wave_01",), cheer=("m_cheer_01", 0.8, 8.8),
                 idles=["m_idle_neutral_01", "m_idle_neutral_02", "m_idle_look_around_01", "m_idle_look_around_02", "m_idle_shake_arms_01", "m_idle_dust_01"],
                 talks=[(("m_gestic_talk_neutral_01", 1.0), ("m_gestic_listen_relaxed_01", 3.0)), (("m_gestic_talk_relaxed_01", 1.0), ("m_gestic_listen_neutral_01", 3.0))],
                 sits=["m_sit_chair_breathe_01", "m_sit_chair_idle_look_around"]),
     "woman": dict(g="f", walks=dict(Walk="f_walk_neutral", Walk2="f_walk_neutral_02", Walk3="f_walk_neutral_01", Stroll="f_walk_slow_01", Stroll2="f_walk_neutral_03"),
-                  pockets=("Walk", "Stroll2"), jog="f_run_slow_01", wave=("f_wave_01", 0.6, 3.6), cheer=("f_cheer_01", 0.8, 8.8),
+                  pockets=("Walk", "Stroll2"), jog="f_run_slow_01", run="f_run_fast_01", wave=("f_wave_01", 0.6, 3.6), cheer=("f_cheer_01", 0.8, 8.8),
                   idles=["f_idle_neutral_01", "f_idle_neutral_02", "f_idle_look_around_01", "f_idle_look_around_02", "f_idle_touch_hair_01", "f_idle_move_leg_01"],
                   talks=[(("f_gestic_talk_neutral_01", 1.0), ("f_gestic_listen_relaxed_01", 3.0)), (("f_gestic_talk_relaxed_01", 1.0), ("f_gestic_listen_neutral_02", 3.0))],
                   sits=["f_sit_chair_breathe_01", "f_sit_chair_idle_look_around"]),
@@ -1957,10 +1957,10 @@ MOVES = {
                   idles=["m_idle_neutral_02", "m_idle_neutral_01", "m_idle_look_around_01", "m_idle_look_around_02"],
                   talks=[(("m_gestic_talk_neutral_02", 1.0), ("m_gestic_listen_neutral_01", 3.0))], sits=["m_sit_chair_breathe_01", "m_sit_chair_idle_look_around"]),
     "teen": dict(g="m", mirror=True, walks=dict(Walk="m_walk_cool_02", Walk2="m_walk_neutral_02", Stroll="m_walk_cool_01", Stroll2="m_walk_slow_02"), pockets=("Walk", "Stroll"),
-                 jog="m_run_slow_02", wave=("m_wave_01",), cheer=("m_cheer_01", 0.8, 8.8),
+                 jog="m_run_slow_02", run="m_run_fast_02", wave=("m_wave_01",), cheer=("m_cheer_01", 0.8, 8.8),
                  idles=["m_idle_neutral_02", "m_idle_neutral_01", "m_idle_shake_arms_01", "m_idle_look_around_02", "m_idle_touch_face_01"],
                  talks=[(("m_gestic_talk_excited_01", 1.0), ("m_gestic_listen_relaxed_01", 10.0))], sits=["m_sit_chair_breathe_01", "m_sit_chair_idle_look_around"]),
-    "child": dict(g="f", walks=dict(Walk="f_walk_fast_01", Stroll="f_walk_neutral_04"), jog="f_run_neutral_02", wave=("f_wave_01", 0.6, 3.6), cheer=("f_cheer_01", 0.8, 8.8),
+    "child": dict(g="f", walks=dict(Walk="f_walk_fast_01", Stroll="f_walk_neutral_04"), jog="f_run_neutral_02", run="f_run_fast_01", wave=("f_wave_01", 0.6, 3.6), cheer=("f_cheer_01", 0.8, 8.8),
                   idles=["f_idle_neutral_02", "f_idle_neutral_01", "f_idle_move_01", "f_idle_look_around_01", "f_idle_shake_arms_01"], talks=[],
                   sits=["f_sit_chair_breathe_01", "f_sit_chair_idle_look_around"]),
 }
@@ -2035,6 +2035,25 @@ def clips_for(B):
         p.rel[n("UpperArmR")] = euler(pitch=-20 + 3 * math.sin(TAU * u), roll=8)
         p.rel[n("LowerArmR")] = euler(pitch=-34)
 
+    def cover(sides):
+        """Ducking from a bang: the head down, the hands over the back of it, the elbows drawn in before the face."""
+        def arms(p, u, D):
+            for s in sides:
+                p.abs[n("Clavicle" + s)] = D["Clavicle" + s]
+            for b, k in (("Chest", 10), ("Neck", 22), ("Head", 34)):
+                p.abs[n(b)] = Quaternion((1, 0, 0), math.radians(k)) @ p.abs[n(b)]
+            _, G = solve(B, p)
+            s9, H = B.H / 1.79, G[n("Head")]
+            for s, sg in SIDES:
+                if s not in sides:
+                    continue
+                at = H @ (B.j["Head"] + Vector((sg * 0.125, 0.075, 0.12)) * s9)
+                into = (H.to_quaternion() @ Vector((-sg * 0.93, 0.16, 0.22))).normalized()
+                hand = (B.j["HandTip" + s] - B.j["Hand" + s]).normalized()
+                p.abs[n("Hand" + s)] = hand.rotation_difference(into)
+                p.ik[n("UpperArm" + s)] = (at, Vector((sg * 0.55, -1.0, -0.5)), n("LowerArm" + s), n("Hand" + s))
+        return arms
+
     held = {}
 
     def still_cane(p, u):
@@ -2063,6 +2082,11 @@ def clips_for(B):
     if W.get("jog"):
         clip = M.whole(W["jog"])
         add("Jog", clip, clip.seconds * small)
+    if W.get("run"):  # away from a bang (world/fright.ts)
+        clip = M.whole(W["run"])
+        add("Run", clip, clip.seconds * small)
+        if B.k != "child":  # it runs along with whoever it walks with
+            add("Duck", M.whole(W["g"] + "_crouch_idle"), arms=cover("LR"))
     if P.get("umb"):
         clip = M.whole(W["walks"]["Walk"])
         add("WalkUmb", clip, clip.seconds * small, arms=right_arm(umbrella))
