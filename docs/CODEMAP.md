@@ -41,6 +41,7 @@ file's opening comment; run it again after adding, moving or removing a module.
 - `web/src/music.ts`: Music, made in code like every other sound in the game (no files): a quiet theme on the start screen, and music that follows the Zombies game.
 - `web/src/net/avatars.ts`: A player's part in a party game, shown on their figure for everyone: "it" in tag, a seeker in hide and seek.
 - `web/src/net/client.ts`: Talking to the server: login and admin calls (HTTP), and the shared house (WebSocket).
+- `web/src/net/figureLook.ts`: The close look of the players' figures, on Medium and up (net/swat.ts fetches it there; Low and phones keep the plain material): skin that light goes into,...
 - `web/src/net/grip.test.mjs`: How a figure holds a long gun (src/net/grip.ts): the left hand comes to where its arm reaches, the gun stays put.
 - `web/src/net/grip.ts`: How a hand holds a gun, in the gun's frame (right, up, back along the barrel; metres): the middle of what it closes round, where the hand points (from wrist...
 - `web/src/net/handsUp.ts`: Who has their hands up: a player an officer took in (the server's arrest, world/police.ts), for the cuffs' time.
@@ -621,13 +622,6 @@ file's opening comment; run it again after adding, moving or removing a module.
 
 ## tools
 
-- `tools/.bin/cs_probe.py`: (no description)
-- `tools/.bin/mpfb_probe.py`: (no description)
-- `tools/.bin/mpfb_render.py`: Trial: portrait and figure renders of the MPFB woman, and of the current sculpt in one flat skin colour, same light and camera.
-- `tools/.bin/mpfb_test.py`: Trial (not in the repository): an MPFB woman with a CC0 skin, rendered as a portrait and a figure.
-- `tools/.bin/mpfb_unzip.py`: (no description)
-- `tools/.bin/px_probe.py`: (no description)
-- `tools/.bin/uv_probe.py`: (no description)
 - `tools/aeron.py`: Build the office chair (after the classic Herman Miller Aeron, size B, graphite) for the game in Blender.
 - `tools/bake/bake_buildings.py`: Bake the light of the building models in Blender (Cycles, on the graphics card when there is one).
 - `tools/bake/bake_model.mjs`: Bake the light of one building model again, in one command, from a running dev server (the steps of docs/DETAILS.md "Baked light and wear" for a single model):
