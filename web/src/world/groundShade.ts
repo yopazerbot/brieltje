@@ -678,6 +678,21 @@ export class GroundShade {
   }
 
   /**
+   * Whether the whole map's bake is really there, asked of the graphics chip without waiting for it. Under a heavy load
+   * a chip can drop that one very large draw call without an error (seen in the software renderer, one start in ten): the
+   * image is then only cleared, and all grass beyond the fine areas pitch black. A real one never is: some sky light
+   * always gets through (COMBINE). True when it can't be told.
+   */
+  async allThere(renderer: THREE.WebGLRenderer): Promise<boolean> {
+    const all = this.all;
+    if (!all) return true;
+    const px = new Uint8Array(4);
+    const read = renderer.readRenderTargetPixelsAsync(all, all.width >> 1, all.height >> 1, 1, 1, px).then(() => true, () => false);
+    const told = await Promise.race([read, new Promise<boolean>((r) => setTimeout(() => r(false), 5000))]);
+    return !told || px[0] + px[1] + px[2] > 0;
+  }
+
+  /**
    * A bake's shaders compiled ahead, in the background where the browser can (world/warmShaders.ts): the same steps
    * as a bake of these casters with nothing drawn. Made at the bake itself, they held the loading up for about half a
    * second (the depth images' shaders for each kind of mesh, the cover image's and the pass that puts it together).

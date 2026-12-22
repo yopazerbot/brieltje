@@ -5763,11 +5763,13 @@ async function buildVillage(): Promise<void> {
     const at = new THREE.Vector3(friends.x, house.ground + terrain.height(friends.x, friends.z), friends.z);
     groundShade.bakeVillage(renderer, scene, sun, [tiles.group], house.ground, at, 120, phone ? 512 : 1024, 'friends_house');
   }
-  await between();
-  tiles.showAll();
-  for (const m of models) m.visible = true;
-  // And the whole map, coarse, for the ground beyond those areas.
-  groundShade.bakeAll(renderer, scene, sun, [built.group, hedgeLumps, tiles.group], house.ground, phone ? 1024 : 2048);
+  // And the whole map, coarse, for the ground beyond those areas; again if the chip dropped it (allThere).
+  for (let i = 0; i < 3 && (i === 0 || !(await groundShade.allThere(renderer))); i++) {
+    await between();
+    tiles.showAll();
+    for (const m of models) m.visible = true;
+    groundShade.bakeAll(renderer, scene, sun, [built.group, hedgeLumps, tiles.group], house.ground, phone ? 1024 : 2048);
+  }
   village = 'ready';
   void homeBakeReady.then(releaseGroundClaims); // every surface is cut: the ground's claims go, but round the homes
   const indexed = prepareShotRaycasts(scene, 4, pace); // the shot index, before play flat out (until then three's raycast)
