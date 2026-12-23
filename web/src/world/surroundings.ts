@@ -34,6 +34,7 @@ import { roofRelief, TILE_BYTE } from './roofRelief';
 import type { RoofField } from './roofField';
 import { inHomes } from './modelRoofs';
 import { snowy } from './snowCover';
+import { wireGeometry, wireMaterial } from './thinWires';
 import { sunOnWalls } from './wallSun';
 
 /**
@@ -112,7 +113,8 @@ const woodPostMat = new THREE.MeshStandardMaterial({ color: '#6b5f50', roughness
 // The near posts' shadow (world/tiles.ts Piece `castOnly`): Medium and up only, as the trees' (setTreeDetail).
 const postCastMat = new THREE.MeshStandardMaterial();
 const lampMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45, metalness: 0.5 });
-const cableMat = new THREE.MeshStandardMaterial({ color: '#1d1e20', roughness: 0.6 });
+const CABLE = 0.028; // m across
+const cableMat = wireMaterial(new THREE.MeshStandardMaterial({ color: '#1d1e20', roughness: 0.6 }), CABLE);
 // Not in the ground's baked shade (world/groundShade.ts): a wire is thinner than a texel there, and its shadow came
 // out as a row of dark smudges along the pavement under it.
 cableMat.userData.noGroundShade = true;
@@ -1213,7 +1215,6 @@ function buildLamps(poles: Pole[], ids: number[], wires: [number, number][], gro
   }
   // Cables: thin boxes along a sagging curve, ten pieces a span, merged.
   const cables: THREE.BufferGeometry[] = [];
-  const piece = new THREE.BoxGeometry(1, 0.028, 0.028);
   for (const [i, j] of wires) {
     const a = poles[i];
     const b = poles[j];
@@ -1231,14 +1232,7 @@ function buildLamps(poles: Pole[], ids: number[], wires: [number, number][], gro
         const yb = (b.y ?? ground) + h;
         pts.push(new THREE.Vector3(a.x + ax + (b.x + bx - a.x - ax) * t, ya + (yb - ya) * t - span * 0.012 * 4 * t * (1 - t), a.z + az + (b.z + bz - a.z - az) * t));
       }
-      for (let k = 0; k < 10; k++) {
-        const d = pts[k + 1].clone().sub(pts[k]);
-        const g = piece.clone();
-        g.scale(d.length(), 1, 1);
-        g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(1, 0, 0), d.clone().normalize()));
-        g.translate((pts[k].x + pts[k + 1].x) / 2, (pts[k].y + pts[k + 1].y) / 2, (pts[k].z + pts[k + 1].z) / 2);
-        cables.push(g);
-      }
+      cables.push(wireGeometry(pts, CABLE));
     }
   }
   if (cables.length) {
