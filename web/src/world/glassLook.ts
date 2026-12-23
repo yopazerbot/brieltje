@@ -1,7 +1,10 @@
 import * as THREE from 'three';
 import { Pass } from 'three/addons/postprocessing/Pass.js';
+import { cardsBuilt } from './leafCards';
 import { mood } from './mood';
+import { paneRooms } from './paneRooms';
 import { reflectionLayers, withoutDetail } from './reflections';
+import { seasonNow } from './season';
 import { wet, wetState } from './wetGround';
 
 /**
@@ -12,7 +15,9 @@ import { wet, wetState } from './wetGround';
  *   the houses at home), which have no inside: `glassOnModel` turns their flat dark glass into double glazing over a
  *   room. The room is worked out per pixel of glass from the view ray (interior mapping), in boxes of the world's own
  *   grid along the wall (3.6 m wide, a storey 3 m high, 2.5 to 5 m deep), so no window needs anything of its own: walls,
- *   a floor and a ceiling, a blind half down in some, and at night a warm lamp in about two rooms in five. The church's
+ *   a floor and a ceiling, a blind half down in some, and at night a warm lamp in about two rooms in five. But on a phone
+ *   each window has a room of its own, laid out from its middle, foot and size (world/paneRooms.ts): the floor under it,
+ *   furniture at the back, a table under a lamp, things on the sill, and lights in the weeks round Christmas. The church's
  *   stained glass keeps its colours, dim by day and softly lit from inside at night. Low and phones: a flat back wall.
  * - Glass with a real inside behind it (the main house's windows and doors, the bus shelter's and the school's clear
  *   glass): `clearGlass` keeps it see-through, but the reflection is no longer thinned with the glass's opacity: as
@@ -38,6 +43,8 @@ export const glass = {
   night: { value: 0 },
   /** 1 on Medium and up: the rooms and the drops (a branch on a uniform, the same for every pixel) */
   fine: { value: 1 },
+  /** 1 while the Christmas things stand out (world/season.ts): candle arches, stars and strings of lights in some windows */
+  xmas: { value: 0 },
 };
 
 const PARS = /* glsl */ `
@@ -187,6 +194,24 @@ float grShut = 0.0; // 1 where a roller shutter outside covers the glass: lit by
   vec3 grD = vec3( dot( grV, grAlong ), grV.y, max( dot( grV, grIn ), 0.02 ) );
   vec3 grO = vec3( dot( grP, grAlong ), grP.y, 0.0 );
   vec2 grCell = floor( vec2( grO.x / 3.6, grO.y / 3.0 ) );
+  float grFloor = grCell.y * 3.0;
+  float grCeil = grFloor + 3.0;
+  float grTop = grCeil; // what the coverings hang from
+  float grLeft = grCell.x * 3.6;
+  float grWide = 3.6;
+  #ifdef GLASS_ROOMS
+    // The window's own room: its floor 2.35 m under the window's head (a door's and a window's heads are in line).
+    float grMid = dot( vPaneAt, grAlong );
+    bool grPane = vPaneSize.x > 0.0;
+    if ( grPane ) {
+      grTop = vPaneAt.y + vPaneSize.y;
+      grCell = floor( vec2( grMid / 3.6, grTop / 3.0 ) );
+      grFloor = min( vPaneAt.y, grTop - 2.35 );
+      grCeil = max( grTop + 0.2, grFloor + 2.6 );
+      grWide = max( 3.2, vPaneSize.x + 1.0 );
+      grLeft = grMid - 0.5 * grWide + ( glassHash( grCell + 5.7 ) - 0.5 ) * ( grWide - vPaneSize.x - 0.3 );
+    }
+  #endif
   float grWall = floor( grIn.x * 4.0 + 0.5 ) * 7.0 + floor( grIn.z * 4.0 + 0.5 ) * 13.0; // the wall's side
   vec4 grH = vec4( glassHash( grCell + grWall * 1.31 ), glassHash( grCell * 1.7 + grWall + 4.1 ), glassHash( grCell + grWall + 8.3 ), glassHash( grCell * 0.7 + grWall + 2.9 ) );
   bool grLit = grH.y < 0.4;
@@ -204,8 +229,8 @@ float grShut = 0.0; // 1 where a roller shutter outside covers the glass: lit by
     float grGlow = 0.5;
     if ( glassFine > 0.5 ) {
       float depth = mix( 2.5, 5.0, grH.x );
-      vec3 lo = vec3( grCell.x * 3.6, grCell.y * 3.0, 0.0 );
-      vec3 hi = vec3( lo.x + 3.6, lo.y + 3.0, depth );
+      vec3 lo = vec3( grLeft, grFloor, 0.0 );
+      vec3 hi = vec3( lo.x + grWide, grCeil, depth );
       vec3 d = vec3( abs( grD.x ) < 1e-4 ? 1e-4 : grD.x, abs( grD.y ) < 1e-4 ? 1e-4 : grD.y, grD.z );
       vec3 t3 = ( mix( lo, hi, step( 0.0, d ) ) - grO ) / d;
       float t = min( min( t3.x, t3.y ), t3.z );
@@ -215,6 +240,10 @@ float grShut = 0.0; // 1 where a roller shutter outside covers the glass: lit by
       if ( t == t3.z ) {
         grAlbedo = grWallC;
         corner = min( e.x, e.y );
+        #ifdef GLASS_ROOMS
+        if ( grPane ) glassFurnish( vec2( q.x - 0.5 * ( lo.x + hi.x ), q.y - lo.y ), grWide, grH, grAlbedo );
+        else
+        #endif
         // A cupboard or a desk against the back wall in some rooms.
         if ( grH.w > 0.4 && q.y - lo.y < 0.85 && abs( q.x - lo.x - 1.8 + ( grH.w - 0.7 ) * 2.0 ) < 0.9 ) grAlbedo = mix( vec3( 0.25, 0.17, 0.1 ), vec3( 0.55, 0.53, 0.5 ), fract( grH.w * 7.0 ) );
       } else if ( t == t3.x ) {
@@ -231,11 +260,27 @@ float grShut = 0.0; // 1 where a roller shutter outside covers the glass: lit by
       grFar = ( 1.0 - 0.55 * q.z / depth ) * ao;
       vec3 toLamp = vec3( 0.5 * ( lo.x + hi.x ), hi.y - 0.3, depth * 0.5 ) - q;
       grGlow = ao / ( 1.0 + 0.4 * dot( toLamp, toLamp ) );
+      #ifdef GLASS_ROOMS
+      if ( grPane && fract( grH.z * 5.3 ) > 0.4 && t > 0.5 * depth / d.z ) {
+        // Halfway into the room: a table with a lamp hanging over it.
+        vec3 a = grO + d * ( 0.5 * depth / d.z );
+        vec2 m = vec2( abs( a.x - 0.5 * ( lo.x + hi.x ) ), a.y - lo.y );
+        if ( m.y < 0.76 && m.x < 0.72 && ( m.y > 0.715 || abs( m.x - 0.62 ) < 0.03 ) ) {
+          grAlbedo = mix( vec3( 0.3, 0.19, 0.1 ), vec3( 0.62, 0.6, 0.56 ), step( 0.6, fract( grH.y * 11.1 ) ) );
+          grFar = 0.7;
+          grGlow = 0.5;
+        } else if ( m.y > 1.62 && ( m.y < 1.84 ? m.x < mix( 0.21, 0.05, ( m.y - 1.62 ) / 0.22 ) : m.x < 0.008 ) ) {
+          grAlbedo = mix( vec3( 0.1 ), vec3( 0.75, 0.68, 0.55 ), step( 0.45, fract( grH.x * 7.9 ) ) );
+          grFar = 0.75;
+          grGlow = m.y < 1.84 ? 1.6 : 0.1; // the shade glows
+        }
+      }
+      #endif
     } else {
       grAlbedo = grWallC * 0.8;
     }
     // A blind half down in some rooms, right behind the glass.
-    float grBlind = glassBlind( grO.y, grCell.y, grH.w );
+    float grBlind = glassBlind( grO.y, grTop / 3.0 - 1.0, grH.w );
     vec3 grBlindC = mix( vec3( 0.85, 0.83, 0.78 ), vec3( 0.42, 0.42, 0.44 ), step( 0.6, grH.x ) );
     // The model's own pane colour: lighter where it has net curtains (tools/town/town.py, tools/molenhoek.py).
     float grModelNets = smoothstep( 0.1, 0.18, dot( diffuseColor.rgb, vec3( 0.3333 ) ) );
@@ -247,8 +292,8 @@ float grShut = 0.0; // 1 where a roller shutter outside covers the glass: lit by
       // some more rooms, a curtain drawn to one side, venetian blinds part way down, or a roller shutter outside,
       // part way or all the way down. The rest stay open onto the room.
       float grS = glassHash( grCell * 2.3 + grWall + 17.7 );
-      float grUp = grO.y - grCell.y * 3.0; // metres up the storey's cell
-      float grAlong = grO.x - grCell.x * 3.6; // and along it
+      float grUp = grO.y - grTop + 3.0; // metres up a storey whose top is the window's
+      float grAlong = grO.x - grLeft; // and along it
       vec3 grCover = vec3( 0.0 ); // the covering's colour by day
       float grCoverA = 0.0;       // how much of the pane it covers
       float grThrough = 0.0;      // how much of a lamp behind it shows through at night
@@ -263,11 +308,28 @@ float grShut = 0.0; // 1 where a roller shutter outside covers the glass: lit by
         grCover = vec3( 0.42, 0.41, 0.39 ) * gather;
         grCoverA = 0.82 * grNets;
         grThrough = 0.6;
+        #ifdef GLASS_ROOMS
+        if ( grPane ) {
+          // Not a sheet of white: wide soft folds, and hung in one of three ways, the same in a household's windows.
+          grCover *= 0.8 + 0.14 * cos( grO.x * 9.0 + 2.0 * sin( grO.x * 3.1 ) );
+          float up = ( grO.y - vPaneAt.y ) / vPaneSize.y;
+          float off = abs( grO.x - grMid ) / ( 0.5 * vPaneSize.x );
+          float way = fract( grS * 57.1 );
+          float hem = 0.012 * abs( sin( grO.x * 26.0 ) );
+          if ( vPaneSize.y < 1.9 && way < 0.4 ) grCoverA *= step( up, 0.52 + hem ); // over the lower half
+          else if ( vPaneSize.x > 0.7 && way < 0.7 ) grCoverA *= max( step( 0.86 * pow( max( 1.0 - up, 0.0 ), 0.55 ), off ), step( 0.93, up ) ); // swept to the sides
+          else grCoverA *= step( 0.03 + hem, up );
+        }
+        #endif
       }
       if ( grS > 0.12 && grS < 0.3 ) {
         // A curtain drawn back to one side: a panel half a metre to a metre wide in soft folds, in a muted colour.
         float c = 3.6 * fract( grS * 7.3 );
         float half_ = mix( 0.25, 0.45, fract( grS * 13.1 ) );
+        #ifdef GLASS_ROOMS
+        // At one side of its window.
+        if ( grPane ) c = grMid - grLeft + ( fract( grS * 7.3 ) < 0.5 ? -1.0 : 1.0 ) * ( 0.5 * vPaneSize.x - 0.7 * half_ );
+        #endif
         if ( abs( grAlong - c ) < half_ ) {
           float k = fract( grS * 29.7 );
           vec3 cloth = k < 0.3 ? vec3( 0.55, 0.5, 0.42 ) : k < 0.5 ? vec3( 0.2, 0.22, 0.27 ) : k < 0.65 ? vec3( 0.36, 0.12, 0.1 ) : k < 0.8 ? vec3( 0.42, 0.42, 0.4 ) : vec3( 0.24, 0.3, 0.22 );
@@ -307,9 +369,23 @@ float grShut = 0.0; // 1 where a roller shutter outside covers the glass: lit by
       diffuseColor.rgb = mix( diffuseColor.rgb, grCover, grCoverA );
       // At night a lit room's lamp shines through nets and curtains, dimly through blinds, not through a shutter.
       glassRoomLight = mix( glassRoomLight, ( grCover * 2.0 + vec3( 0.06 ) ) * grThrough, grCoverA );
+      #ifdef GLASS_ROOMS
+      if ( grPane && grShut < 0.5 && vPaneSize.x > 0.45 && vPaneSize.y > 0.5 ) {
+        // On the sill, 10 cm behind the glass, and in front of what hangs there.
+        vec2 s = vec2( grO.x - grMid, grO.y - vPaneAt.y ) + grD.xy / grD.z * 0.1;
+        float k = glassHash( vec2( floor( grMid * 7.0 ), floor( vPaneAt.y * 5.0 ) ) + grWall );
+        vec4 thing = glassOnSill( s, vPaneSize, k );
+        diffuseColor.rgb = mix( diffuseColor.rgb, thing.rgb * 0.42, thing.a );
+        glassRoomLight *= 1.0 - 0.94 * thing.a; // dark against a lit room
+      }
+      #endif
     }
   #endif
   glassRoomLight *= grLamp * glassNight * ( grLit ? 1.0 : 0.0 );
+  #ifdef GLASS_ROOMS
+    glassRoomLight *= 0.4; // at full strength the room burnt out to one cream colour, its furniture gone
+    glassRoomLight += glassFestive * mix( 0.35, 1.0, glassNight );
+  #endif
 }
 `;
 const ROOM_PARS = /* glsl */ `
@@ -318,6 +394,132 @@ float glassBlind( float y, float storey, float h ) {
   if ( h > 0.25 ) return 0.0;
   float bottom = storey * 3.0 + 3.0 - ( 0.9 + 1.4 * fract( h * 13.0 ) );
   return step( bottom, y );
+}
+`;
+
+/** Not on a phone: what stands in the rooms and on the sills. In metres, drawn flat on the back wall or a hand behind the glass. */
+const THINGS = /* glsl */ `
+float glassHash( vec2 p ); // PARS has it
+uniform float glassXmas;
+flat varying vec3 vPaneAt;   // the window's middle at its foot, in the world
+flat varying vec2 vPaneSize; // its width (0: no window) and its height
+vec3 glassFestive = vec3( 0.0 ); // the Christmas lights' own light
+// Against the back wall: m.x from the room's middle, m.y up from its floor; h the room's own numbers.
+void glassFurnish( vec2 m, float wide, vec4 h, inout vec3 c ) {
+  float kind = fract( h.w * 23.7 );
+  float px = ( fract( h.x * 17.3 ) - 0.5 ) * ( wide - 1.5 );
+  vec2 ps = fract( h.z * 9.7 ) < 0.5 ? vec2( 0.2, 0.27 ) : vec2( 0.42, 0.28 );
+  vec2 pd = ps - abs( m - vec2( px, 1.55 ) );
+  if ( kind > 0.15 && min( pd.x, pd.y ) > 0.0 ) {
+    // A picture: hills under a sky, in a dark frame.
+    float hill = step( m.y - 1.55, 0.06 * sin( m.x * 11.0 + h.x * 40.0 ) - 0.03 );
+    c = min( pd.x, pd.y ) < 0.028 ? vec3( 0.06, 0.05, 0.04 ) : mix( mix( vec3( 0.45, 0.55, 0.62 ), vec3( 0.75, 0.6, 0.42 ), fract( h.y * 31.0 ) ), vec3( 0.2, 0.26, 0.16 ), hill );
+  }
+  float x = m.x - ( fract( h.y * 13.9 ) - 0.5 ) * ( wide - 2.0 );
+  float a = abs( x );
+  if ( kind < 0.35 ) {
+    // A sofa: its seat, back and arms.
+    if ( a < 0.95 && m.y < ( a > 0.78 ? 0.6 : 0.82 ) && m.y > 0.07 ) {
+      vec3 cloth = kind < 0.12 ? vec3( 0.2, 0.24, 0.3 ) : kind < 0.24 ? vec3( 0.42, 0.38, 0.32 ) : vec3( 0.3, 0.14, 0.09 );
+      c = cloth * ( a > 0.78 ? 0.85 : m.y < 0.43 ? 1.0 : 0.72 ) * ( abs( m.y - 0.43 ) < 0.012 || ( a < 0.01 && m.y > 0.2 ) ? 0.5 : 1.0 );
+    }
+  } else if ( kind < 0.62 ) {
+    // A bookcase.
+    if ( a < 0.52 && m.y < 1.95 ) {
+      vec3 wood = mix( vec3( 0.3, 0.2, 0.12 ), vec3( 0.66, 0.65, 0.62 ), step( 0.5, fract( h.x * 5.1 ) ) );
+      float shelf = m.y / 0.325;
+      float book = floor( x / 0.042 );
+      float r = glassHash( vec2( book, floor( shelf ) ) + h.w * 37.0 );
+      float up = fract( shelf );
+      c = wood * 0.45;
+      if ( a > 0.49 || up < 0.08 ) c = wood;
+      else if ( r > 0.22 && up < 0.6 + 0.3 * r ) c = r < 0.4 ? vec3( 0.36, 0.1, 0.08 ) : r < 0.55 ? vec3( 0.1, 0.17, 0.28 ) : r < 0.7 ? vec3( 0.6, 0.56, 0.46 ) : r < 0.85 ? vec3( 0.13, 0.22, 0.15 ) : vec3( 0.55, 0.36, 0.12 );
+    }
+  } else if ( kind < 0.82 ) {
+    // A low cupboard with a dark screen on it.
+    if ( a < 0.85 && m.y < 0.55 && m.y > 0.08 ) c = mix( vec3( 0.34, 0.22, 0.13 ), vec3( 0.6, 0.6, 0.58 ), step( 0.5, fract( h.z * 3.3 ) ) ) * ( abs( fract( x / 0.57 + 0.5 ) - 0.5 ) < 0.012 ? 0.5 : 1.0 );
+    else if ( a < 0.53 && m.y > 0.62 && m.y < 1.24 ) c = vec3( 0.025 );
+  } else if ( a < 0.46 && m.y < 2.08 ) {
+    // A door in its frame.
+    c = a > 0.4 || m.y > 2.02 ? vec3( 0.72, 0.71, 0.68 ) : ( abs( x - 0.33 ) < 0.03 && abs( m.y - 1.03 ) < 0.012 ? vec3( 0.2 ) : vec3( 0.58, 0.55, 0.5 ) );
+  }
+}
+// One pot plant of long leaves, its pot's middle at 0.
+void glassPlant( vec2 m, float k, float size, inout vec4 c ) {
+  if ( m.y < 0.0 || abs( m.x ) > 0.32 * size || m.y > 0.6 * size ) return;
+  for ( int i = 0; i < 9; i ++ ) {
+    float r = fract( k * ( 17.3 + float( i ) * 5.9 ) );
+    float t = ( ( float( i ) + r ) / 9.0 - 0.5 ) * 2.3;
+    float high = ( 0.2 + 0.17 * fract( r * 7.7 ) ) * size;
+    vec2 q = m - vec2( 0.0, 0.1 * size );
+    q.x -= 0.6 * t * q.y * q.y / size; // each bends over to its own side
+    vec2 b = vec2( q.x * cos( t ) - q.y * sin( t ), q.x * sin( t ) + q.y * cos( t ) );
+    float along = b.y / high;
+    if ( along > 0.0 && along < 1.0 && abs( b.x ) < 0.026 * size * sin( 3.1416 * pow( along, 0.7 ) ) )
+      c = vec4( mix( vec3( 0.07, 0.15, 0.05 ), vec3( 0.2, 0.32, 0.11 ), r ) * ( 0.6 + 0.6 * along ), 1.0 );
+  }
+  if ( m.y < 0.13 * size && abs( m.x ) < ( 0.055 + 0.18 * m.y ) * size ) {
+    vec3 pot = fract( k * 91.0 ) < 0.45 ? vec3( 0.5, 0.22, 0.12 ) : fract( k * 91.0 ) < 0.75 ? vec3( 0.72, 0.71, 0.68 ) : vec3( 0.16, 0.18, 0.2 );
+    c = vec4( pot * ( 1.0 - 5.0 * abs( m.x ) / size ) * ( m.y > 0.108 * size ? 1.15 : 0.95 ), 1.0 );
+  }
+}
+// What stands on a window's sill: s from its middle at its foot, size its width and height, k its own number.
+vec4 glassOnSill( vec2 s, vec2 size, float k ) {
+  vec4 c = vec4( 0.0 );
+  float j = fract( k * 57.3 );
+  float side = ( j - 0.5 ) * max( size.x - 0.5, 0.0 );
+  if ( glassXmas > 0.5 && k > 0.62 ) {
+    vec3 warm = vec3( 1.0, 0.62, 0.26 );
+    if ( k < 0.78 ) {
+      // A candle arch: seven lights on a stepped wooden foot.
+      if ( abs( s.x ) < 0.24 && s.y > 0.0 && s.y < 0.34 ) {
+        float n = floor( s.x / 0.066 + 0.5 );
+        float x = s.x - n * 0.066;
+        float top = 0.27 - 0.045 * abs( n );
+        if ( abs( n ) < 3.5 ) {
+          if ( s.y < 0.03 || ( abs( abs( s.x ) * 0.68 + s.y - 0.185 ) < 0.009 ) ) c = vec4( 0.5, 0.33, 0.18, 1.0 );
+          if ( s.y > 0.03 && s.y < top - 0.02 && abs( x ) < 0.0075 ) c = vec4( 0.8, 0.77, 0.7, 1.0 );
+          float d = length( vec2( x, ( s.y - top ) * 0.6 ) );
+          glassFestive += warm * ( 5.0 * smoothstep( 0.011, 0.006, d ) + 0.5 * exp( - d * 46.0 ) );
+        }
+      }
+    } else if ( k < 0.87 && size.y > 0.8 ) {
+      // A paper star hanging, lit from inside.
+      vec2 p = s - vec2( side * 0.6, size.y - 0.38 );
+      float r = length( p );
+      float a = abs( mod( atan( p.x, p.y ) + 0.6283, 1.2566 ) - 0.6283 ) / 0.6283;
+      float edge = mix( 0.2, 0.08, pow( a, 0.62 ) );
+      if ( r < edge ) {
+        c = vec4( vec3( 0.85, 0.72, 0.5 ), 1.0 );
+        glassFestive += vec3( 1.0, 0.55, 0.22 ) * 1.5 * ( 1.0 - 0.55 * r / edge ) * ( 0.75 + 0.25 * step( 0.05, a ) );
+      }
+      if ( abs( p.x ) < 0.004 && p.y > 0.15 ) c = vec4( vec3( 0.1 ), 1.0 );
+    } else {
+      // A string of small lights round the window.
+      vec2 e = vec2( 0.5 * size.x - 0.09 - abs( s.x ), min( s.y - 0.06, size.y - 0.1 - s.y ) );
+      vec2 at = e.x < e.y ? vec2( e.x, fract( s.y / 0.11 ) * 0.11 - 0.055 ) : vec2( e.y, fract( s.x / 0.11 ) * 0.11 - 0.055 );
+      float d = length( at );
+      glassFestive += warm * ( 4.0 * smoothstep( 0.009, 0.004, d ) + 0.35 * exp( - d * 60.0 ) );
+    }
+    return c;
+  }
+  if ( k < 0.26 ) glassPlant( s - vec2( side, 0.0 ), k * 3.7, 1.0, c );
+  else if ( k < 0.36 ) {
+    glassPlant( s - vec2( - 0.22 * size.x, 0.0 ), k * 2.9, 0.75, c );
+    glassPlant( s - vec2( 0.2 * size.x, 0.0 ), k * 5.3, 0.9, c );
+  } else if ( k < 0.46 ) {
+    // A vase.
+    vec2 m = s - vec2( side, 0.0 );
+    float y = m.y / 0.27;
+    if ( y > 0.0 && y < 1.0 ) {
+      float r = 0.03 + 0.042 * sin( 3.1416 * pow( y, 0.75 ) ) + 0.012 * smoothstep( 0.86, 1.0, y );
+      if ( abs( m.x ) < r ) {
+        float f = m.x / r;
+        c = vec4( ( j < 0.35 ? vec3( 0.16, 0.27, 0.36 ) : j < 0.7 ? vec3( 0.7, 0.68, 0.62 ) : vec3( 0.42, 0.2, 0.12 ) ) * ( 1.05 - 0.6 * f * f - 0.2 * f ), 1.0 );
+      }
+    }
+  }
+  return c;
 }
 `;
 
@@ -336,6 +538,8 @@ export function roomGlass<T extends THREE.MeshStandardMaterial>(m: T): T {
   patched.add(m);
   probeUsers.add(m);
   const stained = !!m.map;
+  const rooms = !stained && cardsBuilt(); // not on a phone
+  glass.xmas.value = seasonNow().santa ? 1 : 0;
   m.roughness = 0.03;
   m.metalness = 0;
   m.envMapIntensity = 1.5;
@@ -345,8 +549,15 @@ export function roomGlass<T extends THREE.MeshStandardMaterial>(m: T): T {
     before.call(m, shader, renderer);
     probeOn(shader);
     if (stained) shader.fragmentShader = `#define GLASS_STAINED\n${shader.fragmentShader}`;
+    if (rooms) {
+      shader.uniforms.glassXmas = glass.xmas;
+      shader.fragmentShader = `#define GLASS_ROOMS\n${shader.fragmentShader}`;
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', '#include <common>\nattribute vec4 aPane;\nattribute float aPaneWidth;\nflat varying vec3 vPaneAt;\nflat varying vec2 vPaneSize;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvPaneAt = ( modelMatrix * vec4( aPane.xyz, 1.0 ) ).xyz;\nvPaneSize = vec2( aPaneWidth, aPane.w );');
+    }
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\n${ROOM_PARS}`)
+      .replace('#include <common>', `#include <common>\n${ROOM_PARS}${rooms ? THINGS : ''}`)
       .replace('#include <color_fragment>', `#include <color_fragment>\n${ROOM}`)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix( 0.03, 0.6, grShut );')
       // Two panes and their coating: about three times one surface's reflection; less at night, so the lit rooms show.
@@ -360,7 +571,7 @@ export function roomGlass<T extends THREE.MeshStandardMaterial>(m: T): T {
         '#include <lights_fragment_end>\nreflectedLight.directDiffuse *= grShut;\nreflectedLight.indirectDiffuse *= 1.0 - 0.5 * glassWater;\ntotalEmissiveRadiance += glassRoomLight;',
       );
   };
-  m.customProgramCacheKey = () => `${key}|roomGlass${stained ? 's' : ''}`;
+  m.customProgramCacheKey = () => `${key}|roomGlass${stained ? 's' : ''}${rooms ? 'r' : ''}`;
   m.needsUpdate = true;
   return m;
 }
@@ -399,6 +610,23 @@ export function clearGlass<T extends THREE.MeshStandardMaterial>(m: T, f0 = 0.08
   return m;
 }
 
+/** Tell each corner of a model's glass which window it is of (world/paneRooms.ts). */
+function giveRooms(mesh: THREE.Mesh): void {
+  const g = mesh.geometry;
+  if (g.attributes.aPane) return;
+  mesh.updateWorldMatrix(true, false);
+  const pos = g.attributes.position;
+  const v = new THREE.Vector3();
+  const xyz = new Float32Array(pos.count * 3);
+  for (let i = 0; i < pos.count; i++) v.fromBufferAttribute(pos, i).applyMatrix4(mesh.matrixWorld).toArray(xyz, i * 3);
+  const { at, width } = paneRooms(xyz, g.index ? g.index.array : Uint32Array.from({ length: pos.count }, (_, i) => i));
+  // The place goes back into the mesh's own space: it moves with the mesh. The sizes stay metres.
+  const back = mesh.matrixWorld.clone().invert();
+  for (let i = 0; i < pos.count; i++) v.fromArray(at, i * 4).applyMatrix4(back).toArray(at, i * 4);
+  g.setAttribute('aPane', new THREE.BufferAttribute(at, 4));
+  g.setAttribute('aPaneWidth', new THREE.BufferAttribute(width, 1));
+}
+
 /** Give a loaded model's glass its look: `_glass` over a room, `_clear` see-through (see the module's comment). */
 export function glassOnModel(root: THREE.Object3D): void {
   root.traverse((o) => {
@@ -407,7 +635,10 @@ export function glassOnModel(root: THREE.Object3D): void {
     for (const m of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
       if (!(m as THREE.MeshStandardMaterial).isMeshStandardMaterial) continue;
       const name = `${mesh.name} ${m.name}`;
-      if (/(^|_)glass(\s|$)/.test(name)) roomGlass(m as THREE.MeshStandardMaterial);
+      if (/(^|_)glass(\s|$)/.test(name)) {
+        roomGlass(m as THREE.MeshStandardMaterial);
+        if (cardsBuilt() && !(m as THREE.MeshStandardMaterial).map) giveRooms(mesh);
+      }
       else if (/(^|_)clear(\s|$)/.test(name)) clearGlass(m as THREE.MeshStandardMaterial);
     }
   });
