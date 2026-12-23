@@ -89,9 +89,10 @@ function onSide(dir: THREE.Vector3, h: number): THREE.Vector3 {
  * Load and prepare a sky photo. `gain` scales its light (the night's photo is far brighter than a night); `width`:
  * a smaller photo is stretched to this many pixels across first, so its light maps come out the same size for every
  * photo (LIGHT_WIDTH; their size is part of every surface's shader: another size would compile them all again).
- * `wantedDir`: the compass direction its brightest spot is turned to.
+ * `wantedDir`: the compass direction its brightest spot is turned to. `clear`: the night's: the background loses its
+ * smudged stars and its moon (world/nightSky.ts draws them).
  */
-export async function loadSky(renderer: THREE.WebGLRenderer, url: string, wantedDir: THREE.Vector3, gain = 1, width = 0): Promise<SkyLook> {
+export async function loadSky(renderer: THREE.WebGLRenderer, url: string, wantedDir: THREE.Vector3, gain = 1, width = 0, clear = false): Promise<SkyLook> {
   const loader = new HDRLoader().setDataType(THREE.FloatType);
   const hdr = await loader.loadAsync(url);
   hdr.mapping = THREE.EquirectangularReflectionMapping;
@@ -155,6 +156,7 @@ export async function loadSky(renderer: THREE.WebGLRenderer, url: string, wanted
     paintOutSun((source.image as { data: Float32Array }).data, lw, lh, photoSun);
     irradiance = irradianceOf((source.image as { data: Float32Array }).data, lw, lh);
   }
+  if (clear) clearNight(data, w, h, photoSun); // the light maps have their own copy by now: the light stays as it was
   for (const t of new Set([hdr, source])) {
     // Older iPads (A12/A13 chips) can't filter 32-bit float textures smoothly, and WebGL then reads
     // the sky as black: the background and, through the light maps, every shaded surface with it.
@@ -233,6 +235,61 @@ function paintOutSun(data: Float32Array, w: number, h: number, sun: THREE.Vector
       const k = t * t * (3 - 2 * t);
       const i = (y * w + x) * 4;
       for (let c = 0; c < 3; c++) data[i + c] += (mean[c] - data[i + c]) * k;
+    }
+  }
+}
+
+/**
+ * The night photo without its moon and stars: each row through the moon and its glow drawn from the sky left of it to
+ * the sky right of it (a round patch of one colour, as for the light, showed), and every spot of the sky that stands out against a ring of eight points round it (a star was 3 or 4 of the photo's pixels wide) set to that ring's
+ * darker half. In place, some 30 ms, once.
+ */
+function clearNight(data: Float32Array, w: number, h: number, moon: THREE.Vector3): void {
+  const rows = Math.floor(h * 0.52);
+  const before = data.slice(0, (rows + 8) * w * 4);
+  const [mx, my] = [(Math.atan2(moon.z, moon.x) / (Math.PI * 2) + 0.5) * w, (0.5 - Math.asin(moon.y) / Math.PI) * h];
+  const reach = (36 / 180) * h;
+  for (let y = Math.max(0, Math.ceil(my - reach)); y < Math.min(rows, my + reach); y++) {
+    const squeeze = Math.cos((0.5 - (y + 0.5) / h) * Math.PI);
+    const half = Math.min(w * 0.3, Math.sqrt(Math.max(0, reach * reach - (y - my) ** 2)) / squeeze);
+    // The sky just outside on both sides, over a patch wide enough to smooth its grain and stars.
+    const side = (at: number, c: number) => {
+      let sum = 0;
+      for (let j = -4; j <= 4; j++) for (let i = -4; i <= 4; i++) {
+        sum += before[(Math.max(0, Math.min(rows, y + j)) * w + ((Math.round(at + i) + w * 2) % w)) * 4 + c];
+      }
+      return sum / 81;
+    };
+    const ends = [0, 1, 2].map((c) => [side(mx - half - 4, c), side(mx + half + 4, c)]);
+    for (let x = Math.ceil(mx - half); x <= mx + half; x++) {
+      const t = (x - mx + half) / Math.max(1, 2 * half);
+      const near = Math.min(1, Math.max(0, 2 - (2 * Math.hypot((x - mx) * squeeze, y - my)) / reach));
+      const edge = near * near * (3 - 2 * near); // whole within 18 degrees, then slowly into the photo: no ring
+      const i = (y * w + ((x + w * 2) % w)) * 4;
+      for (let c = 0; c < 3; c++) data[i + c] += (ends[c][0] + (ends[c][1] - ends[c][0]) * t - data[i + c]) * edge;
+    }
+  }
+  const was = before; // the same rows, the moon gone, as the stars are looked for
+  was.set(data.subarray(0, was.length));
+  const lum = new Float32Array((rows + 8) * w);
+  for (let i = 0; i < lum.length; i++) lum[i] = was[i * 4] * 0.2126 + was[i * 4 + 1] * 0.7152 + was[i * 4 + 2] * 0.0722;
+  const ring = new Int32Array(8); // the ring's points, darkest first
+  const turns = [0, 1, 2, 3, 4, 5, 6, 7].map((k) => (k / 4) * Math.PI);
+  const down = turns.map((a) => Math.round(Math.sin(a) * 5.5));
+  for (let y = 0; y < rows; y++) {
+    const across = Math.min(w / 4, 5.5 / Math.max(0.02, Math.cos((0.5 - (y + 0.5) / h) * Math.PI))); // near the zenith a round spot is wide in the photo
+    const over = turns.map((a) => Math.round(Math.cos(a) * across));
+    for (let x = 0; x < w; x++) {
+      for (let k = 0; k < 8; k++) {
+        const p = Math.max(0, y + down[k]) * w + ((x + over[k] + w) % w);
+        let j = k;
+        for (; j > 0 && lum[ring[j - 1]] > lum[p]; j--) ring[j] = ring[j - 1];
+        ring[j] = p;
+      }
+      const i = y * w + x;
+      const middle = (lum[ring[3]] + lum[ring[4]]) / 2;
+      if (lum[i] < middle * 1.04) continue;
+      for (let c = 0; c < 3; c++) data[i * 4 + c] = (was[ring[1] * 4 + c] + was[ring[2] * 4 + c] + was[ring[3] * 4 + c] + was[ring[4] * 4 + c]) / 4;
     }
   }
 }

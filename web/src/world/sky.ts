@@ -83,7 +83,12 @@ const fragmentShader = /* glsl */ `
   void main() {
     vec3 d = normalize(vDir);
     vec3 c = photo(sky, d, turn, sunDir) * gain;
-    if (mix2 > 0.0) c = mix(c, photo(sky2, d, turn2, sunDir2) * gain2, mix2); // only while two skies blend
+    if (mix2 > 0.0) { // only while two skies blend
+      // A photo's sun is tens of thousands of times as bright as its sky: at a thousandth of the blend it still stood in
+      // the night as a white dot. What a sky may shine at most comes down as it goes, and up as it comes.
+      vec2 most = 60000.0 * pow(vec2(1.0 - mix2, mix2), vec2(8.0)) + 1.5;
+      c = mix(min(c, most.x), min(photo(sky2, d, turn2, sunDir2) * gain2, most.y), mix2);
+    }
     if (clouds.x > 0.0 && d.y > 0.0) {
       // Two decks of cloud over the grey photo, seen in perspective (on a plane overhead: far off they crowd to the
       // horizon, where the photo's own haze takes over): high slow billows and low scud racing under them. Thick parts

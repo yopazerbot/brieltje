@@ -9,6 +9,7 @@ import type { World } from './collision';
 import { CoverMap, type CoverCrown } from './coverMap';
 import { environment, LIGHT_WIDTH, loadSky, type SkyLook } from './environment';
 import { blendProduct } from './blendLight';
+import { NightSky } from './nightSky';
 import { duskSunHeight } from './season';
 import { groundSun } from './groundShade';
 import type { IndoorLight } from './indoorLight';
@@ -277,6 +278,7 @@ export class Weather {
   private shown: Pair = { a: DEFAULT_MOOD, b: DEFAULT_MOOD, k: 0 };
   private fade: { from: Pair; t0: number | null } | null = null;
   /** The Zombies game's fog wave over whatever the weather is (setMist): wanted, and as thick as it is now, 0 to 1 */
+  private stars: NightSky | null = null;
   private mistWant = 0;
   private mist = 0;
   private wet = 0;
@@ -457,7 +459,7 @@ export class Weather {
     if (have) return have;
     if (!this.skies.has(name) && name !== 'sunny') {
       const { url, gain } = SKIES[name];
-      const p = this.ready.then(() => loadSky(this.renderer, url, environment.sunDir!, gain, LIGHT_WIDTH));
+      const p = this.ready.then(() => loadSky(this.renderer, url, environment.sunDir!, gain, LIGHT_WIDTH, name === 'night'));
       this.skies.set(name, p);
       p.then(
         (s) => this.loaded.set(name, s),
@@ -602,6 +604,10 @@ export class Weather {
       { photo: sb.photo, turn: sb.turn, sunDir: sb.bright, gain: lb.skyGain },
       p.k,
     );
+    // The stars and the moon over the night's photo (world/nightSky.ts): once the sky is dark, as far as the fog lets them.
+    const night = (la.sky === 'night' ? 1 - p.k : 0) + (lb.sky === 'night' ? p.k : 0);
+    if (night > 0 && !this.stars && environment.sky) environment.sky.mesh.add((this.stars = new NightSky()).group);
+    this.stars?.show(THREE.MathUtils.smoothstep(night, 0.7, 1) * (1 - Math.min(1, this.mist * 1.5)), (la.sky === 'night' ? sa : sb).bright);
     const lit = p.k < 0.5 ? sa : sb;
     // Each of these is a product of a mood's numbers, blended as one (world/blendLight.ts): blended apart and multiplied
     // after, it peaked in the middle of a blend (night to sunny: the street 1.74 times its end, a milky dawn).
