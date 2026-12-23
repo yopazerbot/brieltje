@@ -145,3 +145,14 @@ export function warmSkyLight(renderer: THREE.WebGLRenderer, width: number): () =
     pmrem.dispose();
   };
 }
+
+/**
+ * Resolves once every program asked for up to now is built (not those asked for meanwhile: the village goes on adding
+ * its own), the page going on (`pause` between the looks), or after `max` ms. What is drawn before then waits on the page's own thread for all that stands before it in the queue.
+ */
+export async function programsBuilt(renderer: THREE.WebGLRenderer, pause: () => Promise<unknown>, max = 8000): Promise<void> {
+  const until = performance.now() + max;
+  const built = (p: unknown) => (p as { isReady?: () => boolean }).isReady?.() ?? true; // three's own, over KHR_parallel_shader_compile
+  let left: unknown[] = [...(renderer.info.programs ?? [])];
+  while ((left = left.filter((p) => !built(p))).length && performance.now() < until) await pause();
+}

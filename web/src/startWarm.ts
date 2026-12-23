@@ -12,8 +12,12 @@ const FLAT_MS = 50;
 /** After play: this much a frame, and nothing in a frame that follows one longer than LONG_MS (see `long`). */
 const SLICE_MS = 2;
 const LONG_MS = 18;
-/** A warm-up view is done once nothing new comes and two frames in a row take under QUICK_MS; at most MAX_FRAMES. */
-const QUICK_MS = 20;
+/**
+ * A warm-up view is done once nothing new comes and two frames in a row take under QUICK_MS; at most MAX_FRAMES. A
+ * frame's time runs until the chip is seen to be done (chipDone), one or two of a 60 Hz screen's frames later: 20 to 50 ms
+ * with nothing wrong. At 20 ms no view was ever done, and each start drew all 12 frames of all 8 views: 3 s for nothing.
+ */
+const QUICK_MS = 70;
 const MAX_FRAMES = 12;
 /** Calm (StartWarm.calm): this long without a frame over FROZEN_MS, CALM_MAX at most; each view for CALM_VIEW frames. */
 const CALM_MS = 1500;

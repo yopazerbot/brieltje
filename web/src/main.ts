@@ -176,7 +176,7 @@ import { Weather } from './world/weather';
 import { noonSun, wallNoon } from './world/wallDusk';
 import { wind } from './world/wind';
 import { Torch } from './world/torch';
-import { warmLowVariants } from './world/warmShaders';
+import { programsBuilt, warmLowVariants } from './world/warmShaders';
 import { snowOnModel } from './world/snowCover';
 import { Acoustics, acoustics } from './world/acoustics';
 import { MoodAdmin, moodNotice } from './ui/moodAdmin';
@@ -445,6 +445,7 @@ async function getEverythingReady(at: Portal | null, zombiesStart: boolean): Pro
   }
   helis.warm(false);
   performance.mark('briel:warm');
+  warmingUp();
   if (!menu.onStartScreen || performance.now() >= until) {
     warm.hold(() => player.update(0, NO_INPUT, camera)); // no warm-up, but the camera where play begins (see below)
     performance.mark('briel:play');
@@ -732,9 +733,14 @@ applyLeafYear();
 // The fields' rows (world/fields.ts) from the start: their large shader is compiled while loading. Added when the
 // countryside came, the fields waited for it, and the game stopped for up to two seconds just after it began.
 patchFields(blockMaterial('field_soil', renderer).material as THREE.MeshStandardMaterial);
-void Promise.all([environmentReady, homeStreet.ready]).then(() => {
+/** The shading round the house: its shaders first, beside the page's work (the village is built meanwhile), then the bake. */
+const homeShaded = Promise.all([environmentReady, homeStreet.ready]).then(async () => {
+  const casters = [built.group, hedgeLumps, doors.group, tiles.group];
+  tiles.showAll();
+  groundShade.warm(renderer, scene, sun, casters, house.ground);
+  await programsBuilt(renderer, soon);
   tiles.showAll(); // the ring's tiles beyond the draw distance throw shadows too
-  groundShade.bake(renderer, scene, sun, [built.group, hedgeLumps, doors.group, tiles.group], house.ground);
+  groundShade.bake(renderer, scene, sun, casters, house.ground);
 });
 
 // Post-processing: ambient occlusion darkens corners and contact areas the
@@ -759,7 +765,7 @@ composer.addPass(new RenderPass(scene, camera));
 // The ambient occlusion, High and Ultra (src/aoPass.ts): fetched, made and compiled the first time a preset asks for it.
 const ao = new LazyAOPass(renderer, scene, camera, target.depthTexture!, () => [composer.readBuffer, composer.writeBuffer]);
 composer.addPass(ao);
-const volumeLight = new VolumeLightPass(scene, camera, sun); // mist and sun shafts, High and Ultra (src/volumeLight.ts)
+const volumeLight = new VolumeLightPass(renderer, scene, camera, sun); // mist and sun shafts, High and Ultra (src/volumeLight.ts)
 composer.addPass(volumeLight);
 const bloom = new BloomPass(); // the glow round bright light, Medium and up (src/bloom.ts)
 composer.addPass(bloom);
@@ -781,12 +787,16 @@ let quality: Quality = startQuality(gpu, phone);
 // The houses' sashes, door mouldings, lamps and pipes near the eye (world/houseDetail.ts): fetched the first time Medium or up is on, never on a phone.
 let houseDetail: import('./world/houseDetail').HouseDetail | null = null;
 let houseDetailAsked = false;
+/** The start's warm-up has begun (getEverythingReady): the page's own work is done, the chip's goes on. */
+let warmingUp = () => {};
+const warming = new Promise<void>((r) => (warmingUp = r));
 let villageModelsIn: (models: THREE.Object3D[]) => void = () => undefined;
 const villageModels = new Promise<THREE.Object3D[]>((resolve) => (villageModelsIn = resolve));
 async function detailHouses(): Promise<void> {
   if (phone || houseDetailAsked || (import.meta.env.DEV && location.search.includes('nohousedetail'))) return;
   houseDetailAsked = true;
-  const [{ houseDetail: made }, models] = await Promise.all([import('./world/houseDetail'), villageModels, homeStreet.ready]);
+  // Read during the warm-up's frames, while the page waits for the chip: beside the village's building it took half a second of the start.
+  const [{ houseDetail: made }, models] = await Promise.all([import('./world/houseDetail'), villageModels, homeStreet.ready, warming]);
   await made.prepare([...models, homeStreet.group], precompile);
   scene.add(made.group);
   houseDetail = made;
@@ -5290,7 +5300,7 @@ renderer.setAnimationLoop((now: number) => {
   undergrowth.update(camera.position);
   nursery.update(camera.position);
   bankPlants.update(camera.position);
-  grassTufts.update(renderer, scene, camera.position, performance.now() / 1000);
+  if (worldReady) grassTufts.update(renderer, scene, camera.position, performance.now() / 1000); // not while the world loads: its first images waited half a second for their shaders
   groundDetail(camera.position);
   homeStreet.update(dt, camera.position);
   groundShade.follow(camera.position);
@@ -5787,7 +5797,7 @@ async function buildVillage(): Promise<void> {
   }
   village = 'ready';
   void homeBakeReady.then(releaseGroundClaims); // every surface is cut: the ground's claims go, but round the homes
-  const indexed = prepareShotRaycasts(scene, 4, pace); // the shot index, before play flat out (until then three's raycast)
+  void prepareShotRaycasts(scene, pace); // the shot index, in a worker beside the rest (until then three's raycast)
   christmas.villageReady();
   for (const c of cars) c.ready = true; // the cars parked in the village (shared/car.json) with it
   bikes.villageReady(); // and the bikes in its racks (shared/bike.json)
@@ -5795,7 +5805,7 @@ async function buildVillage(): Promise<void> {
   // What comes with the village: a start waits for it too (getEverythingReady).
   // The street's letterboxes and bikes in home 4's plot, and in the rings a hand-made house names (its root's `boxesGone`): gone with the house they stood for.
   const boxesGone = models.flatMap((m) => (m.userData.boxesGone as [number, number][][] | undefined) ?? []);
-  villageAfter = Promise.all([mapped, indexed, roadLife.load(renderer, scene, camera, precompile, (x, z) => !!brickHouse?.inPlot(x, z) || boxesGone.some((r) => insideRing(r, x, z))), townBoard.load(renderer, precompile)].map((j) => j.catch(() => undefined)));
+  villageAfter = Promise.all([mapped, roadLife.load(renderer, scene, camera, precompile, (x, z) => !!brickHouse?.inPlot(x, z) || boxesGone.some((r) => insideRing(r, x, z))), townBoard.load(renderer, precompile)].map((j) => j.catch(() => undefined)));
 }
 
 /** The countryside's life (world/countryside.ts): herds, birds, bales, field rows, wind and sounds; a chunk of its own. */
@@ -6090,7 +6100,7 @@ const firstCompile = environmentReady.then(() => precompile(scene));
  */
 const earlyVillage = startPlace()?.village ? loadVillage().catch(() => undefined) : null;
 async function compileWorld(): Promise<void> {
-  await Promise.all([environmentReady, texturesReady, homeBakeReady, firstCompile, earlyVillage]);
+  await Promise.all([environmentReady, texturesReady, homeBakeReady, homeShaded.catch(() => undefined), firstCompile, earlyVillage]);
   // With a figure like yours under the parachute at the first drop (skinned: shaders of its own), kept out of the
   // scene and never disposed, so its shaders stay compiled for yours and the others'.
   const figure = new THREE.Group();

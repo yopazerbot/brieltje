@@ -20,7 +20,7 @@ export class VolumeLightPass extends Pass {
   /** The newest fetch asked for, done (or failed); at once when none is: the graphics test waits for it (main.ts autoDetect). */
   ready: Promise<void> = Promise.resolve();
 
-  constructor(private scene: THREE.Scene, private camera: THREE.PerspectiveCamera, private sun: THREE.DirectionalLight) {
+  constructor(private renderer: THREE.WebGLRenderer, private scene: THREE.Scene, private camera: THREE.PerspectiveCamera, private sun: THREE.DirectionalLight) {
     super();
     this.enabled = false;
     this.needsSwap = false;
@@ -37,6 +37,7 @@ export class VolumeLightPass extends Pass {
         this.impl = new VolumeLight(this.scene, this.camera, this.sun);
         this.impl.setSize(this.width, this.height);
         this.impl.setUltra(this.ultra);
+        this.impl.warm(this.renderer);
         this.enabled = this.want;
       }).catch(() => {
         this.loading = null; // tried again with the next change of preset

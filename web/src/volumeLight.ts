@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { mood } from './world/mood';
+import { compileQuad } from './world/warmShaders';
 
 /**
  * Light in the air, High and Ultra on a computer (src/volumeLightPass.ts loads this chunk; Yoshi, 5 Dec 2026: "I want
@@ -166,6 +167,11 @@ export class VolumeLight {
     const h = Math.max(1, Math.round(height / 4));
     this.a.setSize(w, h);
     this.b.setSize(w, h);
+  }
+
+  /** Its shaders built ahead, beside the page's work: at the first frame they held it up for over a second. */
+  warm(renderer: THREE.WebGLRenderer): void {
+    for (const q of [this.compose, this.mask, this.blurs[this.ultra ? 1 : 0]]) compileQuad(renderer, q.material as THREE.Material);
   }
 
   /** Draws the scene with the light in the air into `write`; false (nothing drawn) when there is no depth to read. */

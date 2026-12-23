@@ -440,13 +440,17 @@ export function rainGoodsOf(t: Tris, walls: WallField): { pipes: PipeSpot[]; gut
     while (up[i] !== i) i = up[i] = up[up[i]];
     return i;
   };
-  const corners = new Map<string, number>();
+  // Corners on the same spot (4 mm) belong together. A table of numbers, not a Map of texts: a street model has some
+  // 100,000 corners, and the texts took a fifth of a second of every start.
+  const at = Int32Array.from({ length: n * 9 }, (_, k) => Math.round(p[k] * 250));
+  const size = 2 ** Math.ceil(Math.log2(n * 6 + 2));
+  const table = new Int32Array(size).fill(-1); // each spot's first corner, by its place in `at`
   for (let i = 0; i < n; i++)
-    for (let k = 0; k < 9; k += 3) {
-      const key = `${Math.round(p[i * 9 + k] * 250)},${Math.round(p[i * 9 + k + 1] * 250)},${Math.round(p[i * 9 + k + 2] * 250)}`;
-      const j = corners.get(key);
-      if (j === undefined) corners.set(key, i);
-      else up[root(i)] = root(j);
+    for (let k = i * 9; k < i * 9 + 9; k += 3) {
+      let h = (Math.imul(at[k], 73856093) ^ Math.imul(at[k + 1], 19349663) ^ Math.imul(at[k + 2], 83492791)) & (size - 1);
+      while (table[h] >= 0 && (at[table[h]] !== at[k] || at[table[h] + 1] !== at[k + 1] || at[table[h] + 2] !== at[k + 2])) h = (h + 1) & (size - 1);
+      if (table[h] < 0) table[h] = k;
+      else up[root(i)] = root(Math.floor(table[h] / 9));
     }
   const parts = new Map<number, number[]>();
   for (let i = 0; i < n; i++) {
@@ -458,14 +462,14 @@ export function rainGoodsOf(t: Tris, walls: WallField): { pipes: PipeSpot[]; gut
   const gutters: GutterSpot[] = [];
   for (const list of parts.values()) {
     if (list.length < 8 || list.length > 64) continue; // a box (12) or a tube
-    const pts = new Map<string, [number, number]>();
+    const pts = new Map<number, [number, number]>();
     let [y0, y1] = [Infinity, -Infinity];
     for (const i of list)
       for (let k = 0; k < 9; k += 3) {
         const [x, y, z] = [p[i * 9 + k], p[i * 9 + k + 1], p[i * 9 + k + 2]];
         y0 = Math.min(y0, y);
         y1 = Math.max(y1, y);
-        pts.set(`${Math.round(x * 200)},${Math.round(z * 200)}`, [x, z]);
+        pts.set(Math.round(x * 200) * 2 ** 24 + Math.round(z * 200), [x, z]);
       }
     const plan = [...pts.values()];
     const c = [plan.reduce((s, q) => s + q[0], 0) / plan.length, plan.reduce((s, q) => s + q[1], 0) / plan.length];

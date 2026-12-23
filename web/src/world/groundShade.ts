@@ -842,6 +842,7 @@ export class GroundShade {
     for (const [o, v] of keep) o.visible = v;
     if (dry) {
       compileQuad(renderer, this.combiner());
+      wallSun.warm(renderer);
       return null;
     }
 

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import './sunShadow'; // its patch of the light chunk first: this one changes a line of it
 import { phone } from '../device';
+import { compileQuad } from './warmShaders';
 
 /**
  * The sun's shadow on the village's own houses (world/surroundings.ts: their walls, gables, roofs, chimneys, frames and
@@ -262,6 +263,16 @@ class WallSun {
     return this.areas.reduce((t, a) => t + (a.picture ? (a.size * a.size * 4) / 1048576 : 0), 0);
   }
 
+  /** The first pass, made once and kept. */
+  private first(): FullScreenQuad {
+    return (this.heights ??= quad(HEIGHTS, ['topDepth', 'solidDepth', 'topMatrix', 'topRange', 'area', 'tap']));
+  }
+
+  /** Its shader built ahead (world/groundShade.ts warm). */
+  warm(renderer: THREE.WebGLRenderer): void {
+    compileQuad(renderer, this.first().material as THREE.Material);
+  }
+
   /**
    * A ground bake's heights from above (world/groundShade.ts render), while its depth pictures still exist: made into
    * heights here, one pass, and the rest worked out in the frames after. The whole map's (too coarse for a wall) and the
@@ -280,8 +291,8 @@ class WallSun {
     const area: Area = { centre: new THREE.Vector2(centre.x, centre.z), half, size: n, base: centre.y - BELOW, ping: target(), pong: target(), pass: 0, passes: 0, picture: null };
     const texel = (2 * half) / n;
     area.passes = Math.ceil(Math.log2(REACH / texel + 1)); // 1, 2, 4 ... texels: together the reach
-    this.heights ??= quad(HEIGHTS, ['topDepth', 'solidDepth', 'topMatrix', 'topRange', 'area', 'tap']);
-    set(this.heights, {
+    const heights = this.first();
+    set(heights, {
       topDepth,
       solidDepth,
       topMatrix: new THREE.Matrix4().multiplyMatrices(topCam.projectionMatrix, topCam.matrixWorldInverse),
@@ -291,9 +302,9 @@ class WallSun {
     });
     const before = renderer.getRenderTarget();
     renderer.setRenderTarget(area.ping);
-    this.heights.render(renderer);
+    heights.render(renderer);
     renderer.setRenderTarget(before);
-    set(this.heights, { topDepth: null, solidDepth: null }); // they are thrown away after the bake
+    set(heights, { topDepth: null, solidDepth: null }); // they are thrown away after the bake
     this.areas.push(area);
   }
 
