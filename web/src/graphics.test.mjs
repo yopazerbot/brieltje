@@ -2,7 +2,7 @@
 // (AGENTS.md, Graphics: a phone's browser ends a page that holds too much memory).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { pickQuality, startQuality } from './graphics.ts';
+import { keepAuto, lastAuto, pickQuality, startQuality } from './graphics.ts';
 
 /** A measure that finds every preset fast, and remembers which ones it tried. */
 function fast() {
@@ -30,4 +30,38 @@ test('a computer on Auto with a fast chip goes up to Ultra', async () => {
   const m = fast();
   assert.equal((await pickQuality('medium', m.measure)).quality, 'ultra');
   assert.equal(startQuality('NVIDIA GeForce RTX 4090', false), 'ultra');
+});
+
+test('what an earlier start chose: kept, and the preset above tried again only with time to spare', async () => {
+  const run = async (ms) => {
+    const tried = [];
+    const { quality } = await pickQuality('high', (q) => (tried.push(q), q === 'ultra' ? 20 : ms), 1, 'ultra', true);
+    return `${quality}: ${tried}`;
+  };
+  assert.equal(await run(10), 'high: high');
+  assert.equal(await run(5), 'high: high,ultra');
+  assert.equal(await run(16), 'low: high,medium,low');
+});
+
+test('it is remembered for the same chip and about the same screen, two weeks', () => {
+  const store = new Map();
+  globalThis.localStorage = { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v) };
+  try {
+    const px = (n) => () => n, day = 864e5;
+    assert.equal(lastAuto('A', px(1e6), 0), null);
+    keepAuto('A', 'high', 9, px(1e6), 0);
+    assert.equal(lastAuto('A', px(1.1e6), day), 'high');
+    assert.equal(lastAuto('B', px(1e6), day), null);
+    assert.equal(lastAuto('A', px(4e6), day), null);
+    assert.equal(lastAuto('A', px(1e6), 15 * day), null);
+    keepAuto('A', 'low', 18, px(1e6), 0); // too slow on Low as well: a day
+    assert.equal(lastAuto('A', px(1e6), day / 2), 'low');
+    assert.equal(lastAuto('A', px(1e6), 2 * day), null);
+    for (const bad of ['x', '[]', '{"gpu":"A","q":"best","px":1000000,"at":0,"days":14}', '{"gpu":"A","q":"high","px":"1","at":0,"days":14}']) {
+      store.set('briel.auto', bad);
+      assert.equal(lastAuto('A', px(1e6), day), null, bad);
+    }
+  } finally {
+    delete globalThis.localStorage;
+  }
 });

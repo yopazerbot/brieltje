@@ -10,7 +10,8 @@ import { LazyAOPass, LazySMAAPass } from './lazyPasses';
 import { AimAssist } from './controls/aimAssist';
 import { NO_INPUT } from './controls/input';
 import { onPadLabels } from './controls/padFamily';
-import { FAR_PHONE, gpuName, guessFromName, loadMode, ORDER, pickQuality, PRESETS, saveMode, startQuality, timeFrames, type Mode, type Preset, type Quality } from './graphics';
+import { timeFrames } from './frameTest';
+import { BUDGET_MS, FAR_PHONE, gpuName, guessFromName, keepAuto, lastAuto, loadMode, ORDER, pickQuality, PRESETS, saveMode, startQuality, type Mode, type Preset, type Quality } from './graphics';
 import { phone } from './device'; // a phone or tablet (src/device.ts)
 import { HEIGHT as BODY_HEIGHT, Player, STEP_UP } from './player';
 import { Hud } from './ui/hud';
@@ -6057,35 +6058,53 @@ async function autoDetect(): Promise<void> {
   // From here the frames are timed. Not before the wait above: that is all of the world's loading, and the character
   // screen's preview stood still through it on the one frame it had drawn (a black figure, its pictures not in yet).
   loadTiming = !worldReady;
-  const keep = { x: player.x, z: player.z, feet: player.feet, yaw: player.yaw, pitch: player.pitch };
   const still = NO_INPUT;
+  const home: [number, number, number, number, number] = [player.x, player.z, player.feet, player.yaw, player.pitch];
+  const stand = (at: [number, number, number, number, number]) => {
+    player.place(...at);
+    player.update(0, still, camera);
+  };
   const views: [number, number, number, number, number][] = [
     [house.spawn.x, house.spawn.z, -0.02, house.spawn.yaw, 0.1],
     [4.5, -8, -0.1, Math.PI, 0.1], // the garden side, out of doors (the inside is not in the game until a code opens it)
   ];
   const gl = renderer.getContext();
   loading(0.85, () => t('load.gfx'));
-  const result = await pickQuality(autoGuess(), async (q) => {
+  const sharing = seat?.views ?? watch?.views ?? 1;
+  const known = !worldReady && !phone && sharing === 1 ? lastAuto(gpu) : null; // Auto chosen again in the settings: tested afresh
+  const px = new Uint8Array(4);
+  const result = await pickQuality(known ?? autoGuess(), async (q) => {
     applyQuality(q);
     loading(Math.min(0.97, loadShare + 0.05));
     await presetReady(); // its late parts in before it is timed: the passes fetched when a preset first asks for them
     await inView(); // a hidden tab's frames are served last: timed there, a test stopped the page for 8 to 52 s (src/pause.ts)
     let total = 0;
     for (const v of views) {
-      player.place(...v);
-      player.update(0, still, camera);
+      stand(v);
       grassTufts.prime(renderer, scene, camera.position); // the grass's pictures of the ground round the spot, as in play
-      total += timeFrames(() => {
+      const frame = () => {
         placeShadow(); // the sun's shadow drawn in each test frame, as in play
         composer.render(1 / 60);
-      }, gl, 5);
+      };
+      const drawn = () => gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); // until the chip is really done
+      if (phone) {
+        frame(); // it stays on Low whatever the time: drawn once for the shaders and textures, not timed
+        drawn();
+        continue;
+      }
+      total += await timeFrames({ frame, drawn, limit: BUDGET_MS / sharing, news: () => renderer.info.programs?.at(-1)?.id ?? 0, settled: async () => {
+        stand(home); // the page goes on meanwhile: chosen again in play, the others see you where you were
+        await programsBuilt(renderer, soon);
+        await chipDone(gl as unknown as ChipQueue);
+        stand(v);
+      } });
     }
     return total / views.length;
-  }, seat?.views ?? watch?.views ?? 1, autoTop); // the split screen's (or the watch page's) views share the chip (src/seat.ts, src/watch.ts); a phone stays on Low
-  player.place(keep.x, keep.z, keep.feet, keep.yaw, keep.pitch);
-  player.update(0, still, camera);
-  if (mode === 'auto') applyQuality(result.quality);
-  menu.setGraphics(mode, quality, gpu, Math.round(result.ms));
+  }, sharing, autoTop, known !== null); // the split screen's (or the watch page's) views share the chip (src/seat.ts, src/watch.ts); a phone stays on Low
+  if (!phone && sharing === 1) keepAuto(gpu, result.quality, result.ms);
+  stand(home);
+  applyQuality(mode === 'auto' ? result.quality : mode); // a preset picked by hand meanwhile stays
+  menu.setGraphics(mode, quality, gpu, phone ? undefined : Math.round(result.ms));
   composer.render(0); // the front of the house, then play
   loaded();
   warmLowSoon(); // a start on Medium: Low's shaders while the start's last part goes on (behind the start screen)

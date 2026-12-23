@@ -213,6 +213,7 @@ const ALLOWED = [
   { file: /^web\/src\/ui\/minimap\.ts$/, line: /this\.plans|private plans = |join the plans/, words: /^plans$/, why: 'the minimap\'s level images' },
   { file: /^web\/src\/world\/sprites\.ts$/, line: /so the drawings look the same/, words: /^drawings$/, why: 'pictures drawn on a canvas' },
   { file: /^web\/src\/controls\/input\.ts$/, line: /'Quote'/, words: /^quote$/i, why: 'a key name' },
+  { file: /^web\/src\/ownKeys\.ts$/, line: /Semicolon\|Quote\|Comma/, words: /^Quote$/, why: 'a key name' },
   // the sign-up page: neighbours may upload plans of their own home, with their consent
   { file: /^(web\/server\/(interest|store)\.mjs|web\/public\/(interested\/[\w.]+|admin\/admin\.js|legal\/(privacy|terms)\.html))$/, line: SIGN_UP, words: /^(plans|floor ?plans?)$/i, why: 'the sign-up page: neighbours\' own plans, with consent' },
   { file: /^(DECISIONS|PROGRESS)\.md$/, line: /sign-up|sign up|their home|their house|neighbours' own plans|Plans in a private|house plans 18|of a house needs|plans stay private|plans never|plans go to|deletes the plans|plans as five-minute|aren't plans|their plan|plan whose delete|its plans after|the plans (and|stay)/, words: /^plans$/i, why: 'the sign-up page: neighbours\' own plans, with consent' },

@@ -69,7 +69,8 @@ export const PRESETS: Record<Quality, Preset> = {
 export const FAR_PHONE = 450;
 export const ORDER: Quality[] = ['low', 'medium', 'high', 'ultra'];
 
-const BUDGET_MS = 14; // test frames must fit in this to count as "60 fps with room to spare"
+/** Test frames (src/frameTest.ts) must fit in this to count as "60 fps with room to spare". */
+export const BUDGET_MS = 14;
 
 /** The graphics chip's name, when the browser shares it. */
 export function gpuName(renderer: THREE.WebGLRenderer): string {
@@ -91,19 +92,6 @@ export function guessFromName(name: string): Quality {
   return 'medium'; // other integrated graphics
 }
 
-/** Time one frame of rendering, waiting until the graphics chip is really done. */
-export function timeFrames(render: () => void, gl: WebGL2RenderingContext | WebGLRenderingContext, frames: number): number {
-  const px = new Uint8Array(4);
-  render(); // warm-up: shaders compile on the first frame
-  gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
-  const t0 = performance.now();
-  for (let i = 0; i < frames; i++) {
-    render();
-    gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
-  }
-  return (performance.now() - t0) / frames;
-}
-
 /**
  * Pick the best preset by testing. Starts at the guess from the chip's name,
  * then moves up while there is room, or down while it is too slow.
@@ -112,14 +100,16 @@ export function timeFrames(render: () => void, gl: WebGL2RenderingContext | WebG
  * and none goes above Medium: Low by default, Medium on a fast chip.
  * `cap`: the highest preset to try at all. Trying a preset allocates its shadow maps, targets and sharper textures,
  * and a phone's browser ends a page that takes too much memory, however fast its chip is.
+ * `known`: the guess is what an earlier start tested (lastAuto). The preset above was too slow then: it is only tried
+ * again, with all its shaders to build, when this one takes less than half the time it may.
  */
-export async function pickQuality(guess: Quality, measure: (q: Quality) => number | Promise<number>, views = 1, cap: Quality = 'ultra'): Promise<{ quality: Quality; ms: number }> {
+export async function pickQuality(guess: Quality, measure: (q: Quality) => number | Promise<number>, views = 1, cap: Quality = 'ultra', known = false): Promise<{ quality: Quality; ms: number }> {
   const budget = BUDGET_MS / views;
   const top = Math.min(views > 1 ? ORDER.indexOf('medium') : ORDER.length - 1, ORDER.indexOf(cap));
   let i = Math.min(ORDER.indexOf(guess), top);
   let ms = await measure(ORDER[i]);
   if (ms <= budget) {
-    while (i < top) {
+    while (i < top && (!known || ms <= budget / 2)) {
       await new Promise((r) => setTimeout(r, 0)); // keep the page responsive between tests
       const next = await measure(ORDER[i + 1]);
       if (next > budget) break;
@@ -137,6 +127,34 @@ export async function pickQuality(guess: Quality, measure: (q: Quality) => numbe
 }
 
 const KEY = 'briel.graphics';
+/** What Auto's test chose last time, on which chip and for how many pixels: the next start loads that preset at once. */
+const AUTO_KEY = 'briel.auto';
+const AUTO_DAYS = 14;
+/** A Low that was too slow as well: a slow computer, or a busy moment. A day, so a busy moment doesn't stay. */
+const AUTO_UNSURE_DAYS = 1;
+const pixels = () => window.innerWidth * window.innerHeight * window.devicePixelRatio ** 2;
+
+/** The preset an earlier start's test chose here: the same chip, about as many pixels, not too long ago; else null. */
+export function lastAuto(gpu: string, px = pixels, now = Date.now()): Quality | null {
+  try {
+    const was = JSON.parse(localStorage.getItem(AUTO_KEY) ?? 'null') as { gpu?: unknown; q?: unknown; px?: unknown; at?: unknown; days?: unknown } | null;
+    if (!was || was.gpu !== gpu || typeof was.px !== 'number' || typeof was.at !== 'number' || typeof was.days !== 'number' || !ORDER.includes(was.q as Quality)) return null;
+    const share = px() / was.px;
+    const age = now - was.at;
+    return share > 0.8 && share < 1.25 && age >= 0 && age < Math.min(AUTO_DAYS, was.days) * 864e5 ? (was.q as Quality) : null;
+  } catch {
+    return null; // storage blocked, or not ours: the test starts from the chip's name
+  }
+}
+
+/** `ms`: what its test frames took. */
+export function keepAuto(gpu: string, q: Quality, ms: number, px = pixels, now = Date.now()): void {
+  try {
+    localStorage.setItem(AUTO_KEY, JSON.stringify({ gpu, q, px: Math.round(px()), at: now, days: ms <= BUDGET_MS ? AUTO_DAYS : AUTO_UNSURE_DAYS }));
+  } catch {
+    // ignore: tested in full again next time
+  }
+}
 
 export function loadMode(): Mode {
   try {
@@ -149,12 +167,13 @@ export function loadMode(): Mode {
 }
 
 /**
- * The preset a start begins on: the one chosen in the menu, or on Auto the chip's guess, a phone or tablet never above
- * Low (main.ts; world/environment.ts picks the sky photo's size by it before the game's own setup runs).
+ * The preset a start begins on: the one chosen in the menu, or on Auto what it chose last time or the chip's guess, a
+ * phone or tablet never above Low (main.ts; world/environment.ts picks the sky photo's size by it before the game's own setup runs).
  */
 export function startQuality(gpu: string, phone: boolean): Quality {
   const mode = loadMode();
-  return mode === 'auto' ? ORDER[Math.min(ORDER.indexOf(guessFromName(gpu)), ORDER.indexOf(phone ? 'low' : 'ultra'))] : mode;
+  if (mode !== 'auto') return mode;
+  return phone ? 'low' : (lastAuto(gpu) ?? guessFromName(gpu));
 }
 
 export function saveMode(mode: Mode): void {
