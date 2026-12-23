@@ -133,12 +133,12 @@ void main() {
   vec2 out2 = vP / max(r, 1e-3);
   // Gusts that run outward, no two alike and none in a fixed place: wide ones, and finer ones quicker over them.
 #ifdef SIMPLE
-  float gust = 0.5 + 0.26 * sin(dot(out2, vec2(9.1, 4.3)) + r * 13.0 - time * 6.0 + 1.5 * sin(dot(out2, vec2(-5.7, 7.9)) + time * 1.1))
-    + 0.2 * sin(dot(out2, vec2(3.7, -11.3)) + r * 21.0 - time * 9.0);
+  float gust = 0.5 + 0.13 * sin(dot(vP, vec2(17.0, 9.0)) + r * 9.0 - time * 6.0) + 0.13 * sin(dot(vP, vec2(-11.0, 19.0)) + r * 15.0 - time * 8.0)
+    + 0.1 * sin(dot(vP, vec2(29.0, -23.0)) + r * 24.0 - time * 11.0);
 #else
   float gust = 0.55 * noise(vec3(out2 * 4.5, r * 7.0 - time * 3.0)) + 0.45 * noise(vec3(out2 * 13.0 + 20.0, r * 16.0 - time * 7.0));
-#endif
   gust = smoothstep(0.3, 0.72, gust);
+#endif
   // The blades lie outward: those that lie away from the eye shine, as a mown stripe does, those that lie towards it show dark.
   float lies = -dot(out2, normalize(vToEye.xz + 1e-4)) * smoothstep(0.05, 0.3, r);
   float ring = smoothstep(0.02, 0.28, r) * (1.0 - smoothstep(0.4, 1.0, r));
