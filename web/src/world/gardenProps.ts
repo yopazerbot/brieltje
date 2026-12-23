@@ -22,7 +22,7 @@ const DRAW = 320;
 type V3 = [number, number, number];
 
 /** A part's geometry with only its position, normal and a colour per vertex (one byte a channel). */
-function part(g: THREE.BufferGeometry, color: string, m?: THREE.Matrix4): THREE.BufferGeometry {
+export function part(g: THREE.BufferGeometry, color: string, m?: THREE.Matrix4): THREE.BufferGeometry {
   for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal') g.deleteAttribute(k);
   if (m) g.applyMatrix4(m);
   const c = new THREE.Color(color);
@@ -34,12 +34,12 @@ function part(g: THREE.BufferGeometry, color: string, m?: THREE.Matrix4): THREE.
 }
 
 /** A box w x h x d with its middle at (x, y, z). */
-function box(w: number, h: number, d: number, at: V3, color: string): THREE.BufferGeometry {
+export function box(w: number, h: number, d: number, at: V3, color: string): THREE.BufferGeometry {
   return part(new THREE.BoxGeometry(w, h, d), color, new THREE.Matrix4().makeTranslation(...at));
 }
 
 /** A square bar `thick` thick from a to b. */
-function bar(a: V3, b: V3, thick: number, color: string, round = false): THREE.BufferGeometry {
+export function bar(a: V3, b: V3, thick: number, color: string, round = false): THREE.BufferGeometry {
   const d = new THREE.Vector3(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
   const len = d.length();
   const g = round ? new THREE.CylinderGeometry(thick / 2, thick / 2, len, 6, 1, true) : new THREE.BoxGeometry(thick, len, thick);

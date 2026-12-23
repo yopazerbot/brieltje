@@ -714,6 +714,7 @@ const undergrowth = new Undergrowth(groundShade.uniforms);
 undergrowth.addWoods(house.surroundings?.prisms, house.surroundings?.trees);
 scene.add(undergrowth.group);
 let frontPlants: typeof import('./world/frontPlants').frontPlants | null = null;
+let schoolYard: typeof import('./world/schoolYard').schoolYard | null = null;
 // The declared tree nurseries' young trees and shrubs, standing in the fields' rows (world/nursery.ts).
 const nursery = new Nursery(groundShade.uniforms);
 nursery.addFields(house.surroundings?.prisms, { dips: house.dips, lawns: house.surroundings?.grass?.lawns, trees: house.surroundings?.trees });
@@ -5290,6 +5291,7 @@ renderer.setAnimationLoop((now: number) => {
   looseProps.update(dt, camera);
   gardenProps.update(camera, phone || quality === 'low');
   frontPlants?.update(camera.position, quality === 'low');
+  schoolYard?.update(camera.position, quality === 'low');
   mapTimer += dt;
   if (mapTimer > 0.05) {
     mapTimer = 0;
@@ -5661,6 +5663,11 @@ async function buildVillage(): Promise<void> {
   const before = new Set([...scene.children, ...tiles.group.children]);
   scene.add(gardenProps.group); // compiled with what the village adds (below)
   if (frontMod) scene.add((frontPlants = frontMod.frontPlants).group);
+  const yardMod = phone ? null : await import('./world/schoolYard').catch(() => null); // signs of children at the school (Medium and up)
+  if (yardMod) {
+    yardMod.schoolYard.build((x, z) => house.ground + terrain.height(x, z), [12, 1, 2].includes(dayNow().m));
+    scene.add((schoolYard = yardMod.schoolYard).group);
+  }
   const paving = await pavingPlan;
   if (paving) {
     usePavingPlan(paving);
