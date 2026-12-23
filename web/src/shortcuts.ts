@@ -80,6 +80,8 @@ const TABLE = {
   heliUp: { kbm: own('Space', say('key.space')), pad: pads('r2', 'south'), touch: say('touch.up') },
   heliDown: { kbm: () => t('key.or', { a: keyName('KeyC'), b: t('key.ctrlC') }), pad: pads('l2', 'east'), touch: say('touch.down') }, // C first: Ctrl with W closes the tab
   heliView: { kbm: place('KeyV'), pad: pad('r3'), touch: say('touch.view') },
+  /** In a car: behind it, or from your seat (world/carCockpit.ts); R3 looks behind there. */
+  carView: { kbm: place('KeyV'), pad: pad('west') },
   /** On a horse: behind it, or the saddle's own view (world/horseCam.ts). */
   horseView: { kbm: place('KeyV'), pad: pad('r3'), touch: say('touch.view') },
   /** On foot: from behind you, or your own eyes; while aiming from behind, the other shoulder (world/footCam.ts). V is the view key everywhere: on foot, on a horse, in the helicopter (Yoshi, 18 Dec 2026: "one simple way to change it"). */
@@ -182,7 +184,7 @@ function padOrKeyGroups(control: 'kbm' | 'pad', action: boolean): Group[] {
     },
     {
       title: t('ctl.cars'),
-      rows: [[t('ctl.getIn'), k('use')], [t('ctl.drive'), k('drive')], [t('ctl.reverse'), t('ctl.reverseHow', { key: k('brake') })], [t('ctl.steer'), k('steer')], [t('ctl.handbrake'), k('handbrake')], [t('ctl.lookBack'), t('key.hold', { key: k('lookBack') })]],
+      rows: [[t('ctl.getIn'), k('use')], [t('ctl.drive'), k('drive')], [t('ctl.reverse'), t('ctl.reverseHow', { key: k('brake') })], [t('ctl.steer'), k('steer')], [t('ctl.handbrake'), k('handbrake')], [t('ctl.lookBack'), t('key.hold', { key: k('lookBack') })], [t('ctl.carView'), k('carView')]],
     },
     {
       title: t('ctl.portals'),

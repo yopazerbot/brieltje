@@ -503,6 +503,16 @@ export class Car {
   get wheelTurn(): number {
     return this.steer / STEER;
   }
+  /** You look out of it from its seat (world/carCockpit.ts): the street is heard through its shell. */
+  inside = false;
+  /** m/s2 along itself and to its right, as its body feels it (world/carCockpit.ts: the head's lean). */
+  get pull(): [number, number] {
+    return [this.along, this.speed * this.yawRate];
+  }
+  /** A pedal is down. */
+  get pulling(): boolean {
+    return this.pushing > 0.02;
+  }
   /** m/s along its heading (negative backwards) */
   speed = 0;
   /** m/s up, at the wheel (world/carBody.ts rideHeight) */
@@ -1291,8 +1301,9 @@ export class Car {
     const v = Math.abs(this.speed);
     this.camBack += (0.5 * (this.motion.pitch / PITCH_MAX) + 0.6 * Math.min(1, v / this.spec.maxSpeed) - this.camBack) * lag;
     this.camSide += ((CALM ? 0 : -0.3 * (this.motion.roll / ROLL_MAX)) - this.camSide) * lag;
-    const wide = CALM ? 0 : Math.min(1, Math.max(0, (v - 12) / 40));
-    this.fovScale += (1 + 0.1 * wide * wide * (3 - 2 * wide) - this.fovScale) * (1 - Math.exp(-d * 1.5));
+    // Wider with speed from 25 km/h on: at the village's own speeds (50 to 90 km/h) it hardly was before (Yoshi, 23 Dec 2026: driving).
+    const wide = CALM ? 0 : Math.min(1, Math.max(0, (v - 7) / 30));
+    this.fovScale += (1 + 0.14 * wide * wide * (3 - 2 * wide) - this.fovScale) * (1 - Math.exp(-d * 1.5));
     const dist = 6.5 + this.camBack;
     // It rides the bumps a little, and dips with the body as the car lands (world/carBody.ts land).
     const target: Point = { x: this.x, y: this.y + this.ride.lift + 1.4 + (CALM ? 0 : 0.5 * this.motion.heave + 0.8 * this.motion.sink), z: this.z };
@@ -1487,6 +1498,7 @@ export class Car {
       skid: Math.max(paved, rough), rough: rough > paved || this.rough.filter(Boolean).length > 2,
       slide: local ? Math.max(this.slideF, this.slideR) : Math.abs(this.side),
       air: this.flying,
+      inside: this.inside,
     });
     this.lastX = this.x;
     this.lastY = this.y;

@@ -12,7 +12,7 @@ import { boarded, seatCopy, type CarSeat as BoardSeat } from './carBoard';
  * steering wheel's hub and rim. The driver's wrists go `short` behind the rim, `grip` rad below nine and three o'clock.
  * The cabins were built to be looked at (their wheels are further off than an arm): see the fit in DECISIONS.md.
  */
-interface Cabin {
+export interface Cabin {
   seat: { y: number; z: number; recline: number };
   ankle: { y: number; z: number; spread: number };
   hub: THREE.Vector3;
@@ -35,12 +35,14 @@ const CABINS: Record<string, Cabin> = {
   '/models/model-3.glb': { seat: { y: 0.38, z: 0.1, recline: 0.3 }, ankle: { y: 0.39, z: -0.66, spread: 0.12 }, hub: new THREE.Vector3(-0.37, 0.86, -0.26), rim: 0.18, grip: 0, short: 0.06, lap: { up: 0.26, ahead: 0.05 } },
 };
 /** m from the car's middle to each seat's (the driver on the left) */
-const SEAT_X = 0.37;
+export const SEAT_X = 0.37;
 /** The wheel's plane (both models): its up, and its face towards the driver. */
 const WHEEL_UP = new THREE.Vector3(0, 0.914, -0.407);
 const WHEEL_BACK = new THREE.Vector3(0, 0.407, 0.914);
 /** rad the hands go round the rim at full lock (35 degrees), the heads turn (10 degrees), and how fast the heads follow (1/s) */
 const HAND_TURN = 0.6;
+/** The same with the wheel itself turning before your eyes (world/carCockpit.ts): further round. */
+export const HAND_TURN_IN = 1.15;
 const HEAD_TURN = 0.17;
 const HEAD_EASE = 6;
 /** m from the seat's middle to each knee: the driver's outside the rim, the passenger's closer */
@@ -51,6 +53,20 @@ const LAP_SIDE = 0.12;
 export const GLASS_LIT = 0.82;
 /** Closer than this to your own figure's head (m), the camera (pushed in by a wall) would be inside it: not drawn. */
 const TOO_CLOSE = 1;
+
+/** The cabin of a car's model, if it has seats we know. */
+export const cabinOf = (car: Car): Cabin | null => CABINS[car.spec.model] ?? null;
+
+/** The steering wheel's plane in a cabin: up along it, and its axis towards the driver. */
+export function wheelAxes(cabin: Cabin, up: THREE.Vector3, back: THREE.Vector3): void {
+  if (cabin.tilt === undefined) {
+    up.copy(WHEEL_UP);
+    back.copy(WHEEL_BACK);
+  } else {
+    up.set(0, Math.cos(cabin.tilt), -Math.sin(cabin.tilt));
+    back.set(0, Math.sin(cabin.tilt), Math.cos(cabin.tilt));
+  }
+}
 
 type SeatCar = NonNullable<Seat['car']>;
 type CarSeat = Seat & { root: { x: number; y: number; z: number }; quat: THREE.Quaternion; car: SeatCar };
@@ -111,7 +127,7 @@ function darkGlass(car: Car): THREE.Mesh[] | null {
 }
 
 /** Both seats of a cabin drawn in frame `m` (the model's frame in the world), the wheel turned by `turn`, the heads by `look`. */
-function seatPlaces(places: [Place, Place], cabin: Cabin, m: THREE.Matrix4, yaw: number, turn: number, look: number): void {
+function seatPlaces(places: [Place, Place], cabin: Cabin, m: THREE.Matrix4, yaw: number, turn: number, look: number, round = HAND_TURN): void {
   m.decompose(_p, _q, _s);
   const { seat: s, ankle: a } = cabin;
   _tilt.setFromAxisAngle(X_AXIS, s.recline); // leaning back: the head goes to the back (+z)
@@ -136,12 +152,11 @@ function seatPlaces(places: [Place, Place], cabin: Cabin, m: THREE.Matrix4, yaw:
     c.feet[1].set(x + a.spread, a.y, a.z).applyMatrix4(m);
     c.head = look;
     if (i === 0) {
-      const up = cabin.tilt === undefined ? WHEEL_UP : _up.set(0, Math.cos(cabin.tilt), -Math.sin(cabin.tilt));
-      const back = cabin.tilt === undefined ? WHEEL_BACK : _back.set(0, Math.sin(cabin.tilt), Math.cos(cabin.tilt));
+      wheelAxes(cabin, _up, _back);
       // The driver's wrists just behind the rim at nine and three o'clock, going round it with the wheel.
       for (let h = 0; h < 2; h++) {
-        const at = (h ? -cabin.grip : Math.PI + cabin.grip) + HAND_TURN * turn;
-        c.hands[h].copy(cabin.hub).addScaledVector(X_AXIS, cabin.rim * Math.cos(at)).addScaledVector(up, cabin.rim * Math.sin(at)).addScaledVector(back, cabin.short).applyMatrix4(m);
+        const at = (h ? -cabin.grip : Math.PI + cabin.grip) + round * turn;
+        c.hands[h].copy(cabin.hub).addScaledVector(X_AXIS, cabin.rim * Math.cos(at)).addScaledVector(_up, cabin.rim * Math.sin(at)).addScaledVector(_back, cabin.short).applyMatrix4(m);
       }
     } else {
       // The passenger's on the lap.
@@ -227,7 +242,7 @@ export class CarPeople {
       this.occupied.set(car, o);
       o.ok = true;
       o.look += (HEAD_TURN * car.wheelTurn - o.look) * (1 - Math.exp(-dt * HEAD_EASE));
-      seatPlaces(o.places, cabin, frame, car.yaw, car.wheelTurn, o.look);
+      seatPlaces(o.places, cabin, frame, car.yaw, car.wheelTurn, o.look, car.inside ? HAND_TURN_IN : HAND_TURN);
       if (someone !== o.lit) this.light(o, someone);
       const r = o.places[0].seat.root;
       const far = eye.distanceTo(_v.set(r.x, r.y, r.z));
@@ -274,7 +289,10 @@ export class CarPeople {
     if (ownAt) {
       if (!this.own || colour !== this.ownColour || (!this.ownSwat && hasSwat()) || this.ownWears !== this.wears()) this.build(colour);
       this.seatBody(this.own!, ownAt, ownAt.seat.yaw + Math.PI, ownFar, dt);
-      if (eye.distanceTo(ownAt.head) < TOO_CLOSE) this.own!.root.visible = false;
+      // Seen through your own eyes (world/carCockpit.ts) your figure stays, without its head.
+      const eyes = !!this.ownIn?.car.inside && ownAt !== this.ownBoard;
+      this.own!.root.getObjectByName('Head')?.scale.setScalar(eyes ? 1e-4 : 1);
+      if (!eyes && eye.distanceTo(ownAt.head) < TOO_CLOSE) this.own!.root.visible = false;
     } else if (this.own) this.own.root.visible = false;
   }
 

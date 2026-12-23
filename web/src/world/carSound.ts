@@ -28,6 +28,8 @@ function noiseBuffer(c: AudioContext): AudioBuffer {
 
 interface Loop {
   at: PannerNode;
+  /** The car's shell, when you sit in it */
+  shell: BiquadFilterNode;
   sources: AudioScheduledSourceNode[];
   whine: OscillatorNode;
   whine2: OscillatorNode;
@@ -77,6 +79,8 @@ export interface CarNoise {
   wade?: number;
   /** Its motor drowned in the water: no whine */
   dead?: boolean;
+  /** Heard from its own seat: duller, all but the wind quieter */
+  inside?: boolean;
 }
 
 /** Up to which speed (m/s) each gear pulls, and the engine's revolutions a minute idling and where it changes up. */
@@ -101,6 +105,7 @@ export class CarSound {
     a.at.positionX.setTargetAtTime(n.x, t, 0.03);
     a.at.positionY.setTargetAtTime(n.y + 0.5, t, 0.03);
     a.at.positionZ.setTargetAtTime(n.z, t, 0.03);
+    a.shell.frequency.setTargetAtTime(n.inside ? 950 : 20000, t, 0.06);
     // The motor: about 80 Hz at a crawl to 1.5 kHz flat out, its second note a little off three times higher.
     const f = 80 + v * 26;
     const pull = 0.35 + 0.65 * Math.max(n.load, 0.6 * n.regen);
@@ -126,7 +131,7 @@ export class CarSound {
     a.road.gain.setTargetAtTime(n.air ? 0 : Math.min(n.rough ? 0.2 : 0.14, v * (n.rough ? 0.011 : 0.0065)), t, n.air ? 0.04 : 0.1);
     // The wind: only at speed, rising with its square.
     a.windBand.frequency.setTargetAtTime(500 + v * 18, t, 0.2);
-    a.wind.gain.setTargetAtTime(0.07 * Math.min(1, (v / 55) ** 2), t, 0.2);
+    a.wind.gain.setTargetAtTime((n.inside ? 0.12 : 0.07) * Math.min(1, (v / 55) ** 2), t, 0.2);
     // Sliding: a squeal on paving, a scrub on grass or gravel. The faster the rubber slides over the road,
     // the louder it screeches and the lower and rougher it gets (a locked wheel's long howl), its upper note
     // coming in as it gets hard.
@@ -146,7 +151,13 @@ export class CarSound {
   }
 
   private start(c: AudioContext, n: CarNoise): Loop {
-    const at = sound.at(n.x, n.y + 0.5, n.z, 4) as PannerNode;
+    const out = sound.at(n.x, n.y + 0.5, n.z, 4) as PannerNode;
+    // Everything through the car's shell when you sit in it: open outside, closed to a dull rumble inside.
+    const at = c.createBiquadFilter();
+    at.type = 'lowpass';
+    at.frequency.value = 20000;
+    at.Q.value = 0.5;
+    at.connect(out);
     const src = c.createBufferSource();
     src.buffer = noiseBuffer(c);
     src.loop = true;
@@ -220,7 +231,7 @@ export class CarSound {
     src.connect(filter('lowpass', 650, 0.8)).connect(washAmp).connect(wash).connect(at);
     const sources = [src, whine, whine2, squeal, squeal2, wobble, flick, slosh];
     for (const s of sources) s.start();
-    return { at, sources, whine, whine2, motor, tone, roll, road, windBand, wind, squeal, squealGain, squeal2, squeal2Gain, scrub, grind, rustle, wash };
+    return { at: out, shell: at, sources, whine, whine2, motor, tone, roll, road, windBand, wind, squeal, squealGain, squeal2, squeal2Gain, scrub, grind, rustle, wash };
   }
 
   /** A thump from (x, y, z): `strength` about the speed of the knock (m/s), 1 a kerb, 10 a crash. */

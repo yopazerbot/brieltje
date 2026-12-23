@@ -95,6 +95,7 @@ import { DropView } from './world/dropView';
 import { CarCrashes } from './world/carCrashes';
 import { CarJacks } from './world/carJack';
 import { CarPeople } from './world/carPeople';
+import type { CarCockpit } from './world/carCockpit';
 import { isStreet, StreetRide } from './streetRide';
 import { warmStreet } from './world/streetCar';
 import { STREET_KINDS } from '../shared/streetCars.mjs';
@@ -1194,6 +1195,7 @@ const bikes = new Bikes(world, trunks, () => avatars.figure(me?.username ?? '', 
 scene.add(bikes.group);
 const carPeople = new CarPeople((c) => avatars.figure(me?.username ?? '', c)); // who sits in the Teslas (world/carPeople.ts)
 scene.add(carPeople.group);
+let cockpit: CarCockpit | null = null; // V in a car: from its seat (world/carCockpit.ts), fetched the first time you get into one; a phone keeps the view from behind
 const heliPeople = new HeliPeople((c) => avatars.figure(me?.username ?? '', c)); // who sits in the helicopters (world/heliPeople.ts)
 scene.add(heliPeople.group);
 // The helicopter on the meadow beside the main house (src/heliPilot.ts, world/heli.ts); the trees' crowns slow it.
@@ -2927,6 +2929,9 @@ const boardIn = { t: BOARD_S, from: new THREE.Vector3() };
 let leftCar: { car: Car; passenger: boolean; t: number; x: number; z: number } | null = null;
 const _leftFrom = new THREE.Vector3();
 function boardStart(): void {
+  if (!phone && !cockpit) {
+    void import('./world/carCockpit').then((m) => (cockpit ??= new m.CarCockpit(() => settings.value.motion === 'off' || matchMedia('(prefers-reduced-motion: reduce)').matches)));
+  }
   boardIn.from.set(player.x, player.feet, player.z);
   boardIn.t = Math.hypot(player.x - car.x, player.z - car.z) < BOARD_NEAR + 1 ? 0 : BOARD_S;
   leftCar = null;
@@ -2947,6 +2952,15 @@ function startRiding(): void {
   wantCar = false;
   sunk.reset();
   car.enter();
+}
+/** The camera in a car: behind it, or from your seat (V, the square button: world/carCockpit.ts), once you sit in it. */
+function carView(frame: typeof NO_INPUT, viewKey: boolean, dt: number, turn: number, tilt: number): void {
+  if (viewKey || frame.squarePressed) cockpit?.toggle();
+  const seated = !!cockpit && boardIn.t >= BOARD_S && !jacks.mine(car);
+  const inside = seated && cockpit!.look(car, dt, turn, tilt, frame.lookBackHeld);
+  car.chase(camera, dt, inside ? 0 : turn, inside ? 0 : tilt, frame.lookBackHeld);
+  // From the seat: near it now (so its full model shows), at your eyes once the cars are drawn (below).
+  if (inside) camera.position.set(car.x, car.y + 1.2, car.z);
 }
 /** Out by your door (or wherever there is room), facing where the camera looked. `tell`: let the server know. */
 function getOut(tell = true): void {
@@ -4660,14 +4674,14 @@ renderer.setAnimationLoop((now: number) => {
       if (look) net.send({ t: 'dent', dm: look });
       const knocked = bikes.struck(car, dt, indoorsAt); // a free bike in its way is knocked aside (world/bike.ts): the car drives on
       if (knocked) { car.nudge(knocked); rumble(0.3, 0.3, 90); shake = Math.max(shake, 0.06); }
-      car.chase(camera, dt, turn, tilt, frame.lookBackHeld);
+      carView(frame, frame === polled && input.heli.view, dt, turn, tilt);
       // You are where the car is: for the map, the place name, and what the others see.
       player.place(car.x, car.z, car.y, player.yaw, player.pitch);
       player.ground = world.groundAt(car.x, car.z, car.y + 0.1, 0.3);
     } else if (riding) {
       // Riding along: look around with the mouse or the right stick, the car takes you.
       const [turn, tilt] = player.look(dt, frame);
-      car.chase(camera, dt, turn, tilt, frame.lookBackHeld);
+      carView(frame, frame === polled && input.heli.view, dt, turn, tilt);
       player.place(car.x, car.z, car.y, player.yaw, player.pitch);
       player.ground = world.groundAt(car.x, car.z, car.y + 0.1, 0.3);
       // A safety net: the car well under the ground for a second (the server's copy of it went wrong): out, on the
@@ -4991,7 +5005,7 @@ renderer.setAnimationLoop((now: number) => {
     let prompt = target ? t(target.home ? 'home.door' : target.locked ? 'prompt.locked' : target.open ? 'prompt.close' : 'prompt.open', { key: doorKey, door: doorName(target.name) }) : '';
     if (target && homeLocks.accountDoor(target.id)) prompt += `  ·  ${t('home.byAccount')}`; // a home the account opens for good
     // The car's speed and keys for the first few seconds in it only (Yoshi, as on a horse).
-    if (driving) prompt = carHint <= 0 || jacks.mine(car) ? '' : mode === 'touch' ? t('prompt.drivingTouch', { speed: speed(car.speed), use }) : t('prompt.driving', { speed: speed(car.speed), brake: key('brake', mode), hb: key('handbrake', mode), use });
+    if (driving) prompt = carHint <= 0 || jacks.mine(car) ? '' : mode === 'touch' ? t('prompt.drivingTouch', { speed: speed(car.speed), use }) : t('prompt.driving', { speed: speed(car.speed), brake: key('brake', mode), hb: key('handbrake', mode), view: key('carView', mode), use });
     else if (tagWho) prompt = t('prompt.tag', { use, name: tagWho });
     else if (riding) prompt = carHint > 0 ? t('prompt.riding', { name: car.driver ?? t('prompt.nobody'), speed: speed(car.speed), use }) : '';
     else if (horseCall.behind >= 0) prompt = horseHint > 0 ? t('prompt.horseBehind', { name: horses.body(horseCall.behind)?.state.rider ?? '', use }) : '';
@@ -5146,6 +5160,8 @@ renderer.setAnimationLoop((now: number) => {
   const mySeat = (driving || riding) && !jacks.mine(car)
     ? { car, passenger: riding, board: { w: boardIn.t / BOARD_S, from: boardIn.from } }
     : leftCar ? { car: leftCar.car, passenger: leftCar.passenger, board: { w: 1 - leftCar.t / BOARD_S, from: _leftFrom.set(player.x, player.feet, player.z) } } : null;
+  if (!driving && !riding) cockpit?.leave();
+  else if (cockpit?.on && boardIn.t >= BOARD_S && !jacks.mine(car)) cockpit.place(camera, dt, riding, shake); // your eyes in the cabin, as it is drawn now
   carPeople.update(dt, cars, mySeat, myColour(), camera); // seated as the cars are drawn, or on the way in or out
   helis.update(dt, camera, !menu.open && combat.alive); // the helicopters and, flying, their instruments
   rotorWash.update(dt, helis.machines, camera.position, !phone && quality !== 'low'); // their downwash (world/rotorWash.ts): on Low and phones the dust only
@@ -6208,6 +6224,9 @@ if (import.meta.env.DEV) {
       car,
       cars,
       carPeople,
+      get cockpit() {
+        return cockpit;
+      },
       jacks, carCrashes,
       streetRide,
       /** What cars break (world/breakage.ts): breakage.nearest('hedge', x, z), breakage.count. */
