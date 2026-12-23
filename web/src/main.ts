@@ -726,6 +726,20 @@ nursery.addFields(house.surroundings?.prisms, { dips: house.dips, lawns: house.s
 scene.add(nursery.group);
 const bankPlants = new BankPlants(groundShade.uniforms); // reed, rushes and grass along the water (world/bankPlants.ts)
 scene.add(bankPlants.group);
+// Rush, tussocks, dead dock and molehills on the meadows (world/pasture.ts): only fetched on Medium and up.
+let pasture: import('./world/pasture').Pasture | null = null;
+let pastureJob: Promise<void> | null = null;
+const meadowGround: import('./world/pasture').MeadowGround[] = phone ? [] : [{ ...house.surroundings, dips: house.dips }];
+function showPasture(q: string): void {
+  if (q !== 'low' && !phone) {
+    pastureJob ??= import('./world/pasture').then((m) => {
+      pasture = m.growPasture(meadowGround, (x, z) => house.ground + terrain.height(x, z), groundShade.uniforms);
+      pasture.setQuality(quality, phone);
+      scene.add(pasture.group);
+    }, () => void (pastureJob = null)); // offline for a moment: the next change of preset tries again
+  }
+  pasture?.setQuality(q, phone);
+}
 // Blades of grass round the eye on Medium and up (world/grassTufts.ts).
 const grassTufts = new GrassTufts(groundShade.uniforms, grassMat, () => [built.group, hedgeLumps, doors.group, tiles.group, helis.pads]);
 scene.add(grassTufts.group);
@@ -898,6 +912,7 @@ function applyQuality(q: Quality): void {
   undergrowth.setQuality(q, phone);
   nursery.setQuality(q, phone);
   bankPlants.setQuality(q, phone);
+  showPasture(q);
   farTrees.show(q !== 'low' && !phone); // the far land's trees: pictures of trees, fetched the first time
   woodDetail.value = q !== 'low' && !phone ? 1 : 0; // the woods' fallen leaves and sun flecks near by (world/forestFloor.ts)
   grassTufts.setQuality(q, phone);
@@ -5385,6 +5400,7 @@ renderer.setAnimationLoop((now: number) => {
   undergrowth.update(camera.position);
   nursery.update(camera.position);
   bankPlants.update(camera.position);
+  pasture?.update(camera.position);
   if (worldReady) grassTufts.update(renderer, scene, camera.position, performance.now() / 1000); // not while the world loads: its first images waited half a second for their shaders
   groundDetail(camera.position);
   homeStreet.update(dt, camera.position);
@@ -5561,6 +5577,10 @@ async function buildVillage(): Promise<void> {
   const pavedStreets = new Streets([...streetRuns()]);
   tidyPaving(data, (x, z) => !!pavedStreets.at(x, z), !phone); // no loose scraps on the lawns, no slanting cuts (world/pavingTidy.ts)
   undergrowth.addWoods(data.prisms, data.trees);
+  if (!phone) {
+    meadowGround.push({ grass: data.grass, prisms: data.prisms, dips: data.dips });
+    pasture?.add(meadowGround[meadowGround.length - 1]);
+  }
   nursery.addFields(data.prisms, { dips: data.dips, lawns: data.grass?.lawns, trees: data.trees });
   const first = poles.length;
   poles.push(...(data.poles ?? []));

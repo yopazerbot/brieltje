@@ -351,6 +351,9 @@ file's opening comment; run it again after adding, moving or removing a module.
 - `web/src/world/parachutes.ts`: Parachutes being flown (shared/parachute.mjs, docs/parachute/README.md): yours, on your own figure while the camera films you from behind...
 - `web/src/world/parkedCars.test.mjs`: The cars parked on the drives (tools/roads.py writes them to roads.json; world/traffic.ts draws them).
 - `web/src/world/particles.ts`: Soft particles for smoke, dust, fire, sparks and debris: camera-facing squares cut from one sprite sheet (sprites.ts).
+- `web/src/world/pasture.ts`: What stands on the meadows: rush in the damp hollows, the tussocks cattle graze round, dead dock, a mole's heaps, and the long fringe along the fence.
+- `web/src/world/pasturePlan.test.mjs`: Tests for pasturePlan, e.g. "plants stand on the meadow only, in the square that made them, and off what is kept clear".
+- `web/src/world/pasturePlan.ts`: What stands on the meadows (world/pasture.ts draws it), worked out per square of ground from its place alone, the same for everyone.
 - `web/src/world/pavingDetail.ts`: The hard ground that isn't road (Yoshi, 18 Nov 2026: the church square, parking places, pavements, the school's yard): on foot the paving fills a third of...
 - `web/src/world/pavingTidy.ts`: The village's yards and drives as somebody laid them (tools/street.py traces them from the light patches of the aerial photo).
 - `web/src/world/pets.ts`: Pets in a home's inside: a small dog (web/public/models/dog.glb, tools/dog.py, from the "Shiba Inu" by Quaternius, CC0) that lies on its spot most of the...
