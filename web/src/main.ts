@@ -199,6 +199,9 @@ import { buildRoadDetail, buildRoadDetailSoon, roadPaint, withRoadDetail } from 
 import { weatherModelStreet, weatherStreets } from './world/streetSurface';
 import { villagePlots } from './world/villagePlots';
 import { gardenProps } from './world/gardenProps';
+import { tidyPaving } from './world/pavingTidy';
+import { Streets } from './world/plots';
+import { streetRuns } from './world/roadDetail';
 import { RoadLife } from './world/roadLife';
 import { looseProps, type Mover } from './world/looseProps';
 import { RotorWash } from './world/rotorWash';
@@ -699,7 +702,7 @@ groundShade.addGrass(house.surroundings?.grass); // the gardens' stripes and the
 // The garden's own paths, drive and planted borders too (not the terraces: one is on the roof).
 // The hard ones (all but the fields' soil and the borders' earth) take earth and green where they meet the grass.
 const softGround = new Set<THREE.Material>([blockMaterial('field_soil', renderer).material, surfaceMaterial('bed', renderer)]);
-for (const m of [...groundFamilies(renderer), roadPaint, surfaceMaterial('paving', renderer), surfaceMaterial('bed', renderer)]) groundShade.apply(m as THREE.MeshStandardMaterial, 1, false, !softGround.has(m));
+for (const m of [...groundFamilies(renderer), ...(phone ? [] : [blockMaterial('bed_soil', renderer).material]), roadPaint, surfaceMaterial('paving', renderer), surfaceMaterial('bed', renderer)]) groundShade.apply(m as THREE.MeshStandardMaterial, 1, false, !softGround.has(m));
 // The yards and gravel round the houses weathered, after the shading (world/yards.ts).
 weatherYards(['pave_light', ...(phone ? ['pave_walk'] : []), 'gravel'].map((n) => blockMaterial(n, renderer).material as THREE.MeshStandardMaterial));
 // The streets' own surfaces: patches, stains, silt and a shade for every paver (world/streetSurface.ts).
@@ -708,6 +711,7 @@ weatherStreets((name) => blockMaterial(name, renderer).material as THREE.MeshSta
 const undergrowth = new Undergrowth(groundShade.uniforms);
 undergrowth.addWoods(house.surroundings?.prisms, house.surroundings?.trees);
 scene.add(undergrowth.group);
+let frontPlants: typeof import('./world/frontPlants').frontPlants | null = null;
 // The declared tree nurseries' young trees and shrubs, standing in the fields' rows (world/nursery.ts).
 const nursery = new Nursery(groundShade.uniforms);
 nursery.addFields(house.surroundings?.prisms, { dips: house.dips, lawns: house.surroundings?.grass?.lawns, trees: house.surroundings?.trees });
@@ -5281,6 +5285,7 @@ renderer.setAnimationLoop((now: number) => {
   looseProps.low = phone || quality === 'low';
   looseProps.update(dt, camera);
   gardenProps.update(camera, phone || quality === 'low');
+  frontPlants?.update(camera.position, quality === 'low');
   mapTimer += dt;
   if (mapTimer > 0.05) {
     mapTimer = 0;
@@ -5484,6 +5489,8 @@ async function buildVillage(): Promise<void> {
   villageTrees ??= [...data.trees]; // before the football ground's join and the models' open ground takes some
   if (!noFootball) fcGround.addToVillage(data); // the football ground's car park, lane and trees
   wearLonePatches(data); // light patches away from the buildings: worn ground (world/yards.ts)
+  const pavedStreets = new Streets([...streetRuns()]);
+  tidyPaving(data, (x, z) => !!pavedStreets.at(x, z), !phone); // no loose scraps on the lawns, no slanting cuts (world/pavingTidy.ts)
   undergrowth.addWoods(data.prisms, data.trees);
   nursery.addFields(data.prisms, { dips: data.dips, lawns: data.grass?.lawns, trees: data.trees });
   const first = poles.length;
@@ -5592,7 +5599,9 @@ async function buildVillage(): Promise<void> {
   const drawn = withRoadDetail(kept);
   const pavingPlan = planPaving(kept.prisms ?? [], between); // the church square's use, iron and weeds (world/pavingDetail.ts)
   // Paths and drives, drawn only; the front gardens' boundaries; the back gardens (their sheds and props: world/gardenProps.ts; no props on a phone).
-  const plotted = await villagePlots(kept, drawn, models, house.ground, between, { light: phone, props: (list, sheds) => {
+  const frontMod = phone ? null : await import('./world/frontPlants').catch(() => null); // what grows in the front gardens (Medium and up)
+  const plotted = await villagePlots(kept, drawn, models, house.ground, between, { light: phone, props: (list, sheds, plants) => {
+    frontMod?.frontPlants.build(plants, (x, z) => house.ground + terrain.height(x, z), blockMaterial('bed_soil', renderer).material);
     if (!phone) gardenProps.build(list, (x, z) => house.ground + terrain.height(x, z));
     gardenProps.buildSheds(sheds, (x, z) => house.ground + terrain.height(x, z), phone);
     world.addPrisms(sheds.map((s) => s.solid)); // walked against
@@ -5647,6 +5656,7 @@ async function buildVillage(): Promise<void> {
   // What the village adds to the scene from here on is drawn once its shaders are compiled (below).
   const before = new Set([...scene.children, ...tiles.group.children]);
   scene.add(gardenProps.group); // compiled with what the village adds (below)
+  if (frontMod) scene.add((frontPlants = frontMod.frontPlants).group);
   const paving = await pavingPlan;
   if (paving) {
     usePavingPlan(paving);

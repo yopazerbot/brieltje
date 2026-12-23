@@ -506,7 +506,7 @@ function spruceCrown(seed: number, far: boolean): CardCrown {
     for (let k = 0; k < per; k++) {
       const a = i * 2.39996 + (k / per) * Math.PI * 2 + rand() * 0.5;
       const out = v3(Math.cos(a), 0, Math.sin(a));
-      const length = r * (0.92 + rand() * 0.16);
+      const length = r * (0.8 + rand() * 0.34); // uneven: a spruce isn't turned on a lathe
       const droop = -0.15 - rand() * 0.15;
       const from = v3(0, y, 0);
       const end = from.clone().add(heading(a, droop).multiplyScalar(length));
@@ -520,7 +520,7 @@ function spruceCrown(seed: number, far: boolean): CardCrown {
         const base = from.clone().lerp(end, j / pieces).addScaledVector(out, -step * 0.15);
         const along = end.clone().sub(from).normalize();
         const bank = tangent.clone().addScaledVector(UP, (rand() - 0.5) * 0.5).normalize();
-        const s = step * 1.35;
+        const s = step * 1.55;
         const tone = green.clone().multiplyScalar(0.88 + rand() * 0.24);
         card(leaves, base, along, bank, s, s * 0.95, rect, tone, shape, shade);
         // The hanging fringe under the shelf.
@@ -754,6 +754,7 @@ export function crownFit(kind: Kind, t: TreeSpot, crownR: number, wood: boolean)
     radius = crownR;
     half = Math.min(t.h * 0.75, Math.max(crownR * 2.2, t.h * 0.6)) * 0.6;
   }
-  radius = Math.min(radius, crownR * 1.15);
+  // The open data gives a spruce the crown of its bare tip: never narrower than a third of its height across.
+  radius = Math.min(radius, kind === Kind.Spruce ? Math.max(crownR * 1.15, Math.min(t.h * 0.165, crownR * 2.2)) : crownR * 1.15);
   return { middle: t.h - half, radius, half };
 }

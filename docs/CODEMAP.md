@@ -237,6 +237,8 @@ file's opening comment; run it again after adding, moving or removing a module.
 - `web/src/world/forestFloor.ts`: The woods' floor at the end of November, in the fields' shader (world/fields.ts, the woods' kind): what lies on it and the sun that reaches it through the...
 - `web/src/world/fright.test.mjs`: What a bang does to the people about: node --test src/world/fright.test.mjs
 - `web/src/world/fright.ts`: What a bang does to the people about (world/villagers.ts alarm): a shot, an explosion, a bullet striking near them.
+- `web/src/world/frontGardens.ts`: What grows in the front gardens of the village's houses, in numbers only (world/backGardens.ts calls this for each home; world/frontPlants.ts draws it).
+- `web/src/world/frontPlants.ts`: The plants of the front gardens' beds (world/frontGardens.ts says which and where): one instanced mesh a kind, holding the plants within REACH metres of the...
 - `web/src/world/furnishing.ts`: Furniture spawned with /name (src/spawn.ts): simple shapes at real sizes (a bed is 160 x 200 cm), coloured per part.
 - `web/src/world/furnitureStore.test.mjs`: A localStorage of its own for each test.
 - `web/src/world/furnitureStore.ts`: The furniture played alone, and what of it this browser keeps (localStorage briel.furnitureAlone).
@@ -318,6 +320,7 @@ file's opening comment; run it again after adding, moving or removing a module.
 - `web/src/world/parkedCars.test.mjs`: The cars parked on the drives (tools/roads.py writes them to roads.json; world/traffic.ts draws them).
 - `web/src/world/particles.ts`: Soft particles for smoke, dust, fire, sparks and debris: camera-facing squares cut from one sprite sheet (sprites.ts).
 - `web/src/world/pavingDetail.ts`: The hard ground that isn't road (Yoshi, 18 Nov 2026: the church square, parking places, pavements, the school's yard): on foot the paving fills a third of...
+- `web/src/world/pavingTidy.ts`: The village's yards and drives as somebody laid them (tools/street.py traces them from the light patches of the aerial photo).
 - `web/src/world/pets.ts`: Pets in a home's inside: a small dog (web/public/models/dog.glb, tools/dog.py, from the "Shiba Inu" by Quaternius, CC0) that lies on its spot most of the...
 - `web/src/world/pickups.ts`: Weapons lying in the house (Action mode): a slowly turning gun above a glowing ring.
 - `web/src/world/playground.test.mjs`: Tests for playground, e.g. "the frame: the tower data has the parts the game needs, its directions at right angles and of unit length".

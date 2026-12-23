@@ -762,7 +762,7 @@ export class GroundShade {
 
     const before = renderer.getRenderTarget();
     const flatMats = new Set<THREE.Material>([surfaceMaterial('paving', renderer)]);
-    for (const name of ['field_soil', 'gravel', 'pave_light', 'pave_walk', 'pave_grey', 'road', 'rd_concrete', 'rd_asphalt', 'rd_tiles']) flatMats.add(blockMaterial(name, renderer).material);
+    for (const name of ['field_soil', 'gravel', 'bed_soil', 'pave_light', 'pave_walk', 'pave_grey', 'road', 'rd_concrete', 'rd_asphalt', 'rd_tiles']) flatMats.add(blockMaterial(name, renderer).material);
     const flat = low ? shown.filter((o) => flatMats.has(o.material as THREE.Material) || FLAT.test(o.name)) : [];
     for (const [cam, target] of [[sunCam, sunTarget], [topCam, topTarget]] as const) {
       if (target) {

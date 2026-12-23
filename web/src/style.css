@@ -98,6 +98,8 @@ button, input, select, textarea { font-family: inherit; }
   color: var(--ink); opacity: 0; transition: opacity 0.6s ease;
 }
 #toast.show { opacity: 1; }
+/* Over the tips in the middle, not across them ("Click to look around", the parachute's); in a fight the ammunition stands there. */
+body:not(.touch):has(#ammo:empty):has(:is(#prompt, #capture-hint).show) #toast { bottom: 180px; }
 #toast small {
   display: block; text-align: right; font-size: 16px; font-style: normal;
   letter-spacing: 0.25em; text-transform: uppercase; color: var(--accent);

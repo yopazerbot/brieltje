@@ -56,6 +56,7 @@ const COVERS: Record<string, number> = {
   track: RANK.track,
   field_soil: RANK.field,
   field_dark: RANK.field,
+  bed_soil: RANK.field,
   field_crop: RANK.field,
   forest: RANK.field,
   // The football ground's car park and lane (world/footballGround.ts), laid as the village's covers

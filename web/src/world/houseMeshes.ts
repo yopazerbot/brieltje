@@ -54,6 +54,7 @@ const SPECS: Record<string, MatSpec> = {
   pave_walk: { tex: 'street_pavers', tint: '#a39f96', normalScale: 1 }, // the streets' pavements (world/roadDetail.ts): plain grey concrete pavers, tinted per street
   gravel: { tex: 'gravel', tint: '#d6cab5' },
   track: { tex: 'gravel', tint: '#b7a184' }, // the wheel ruts of the field tracks
+  bed_soil: { tex: 'gravel', tint: '#58442f' }, // the bark on the front gardens' beds (world/frontGardens.ts)
   pool_water: { tint: '#3e9fbe', rough: 0.04, metal: 0.1 },
   pole: { tex: 'concrete', tint: '#c8cbc5', normalScale: 0.6 }, // the concrete poles along the road: weathered grey as on Street View (3 Dec 2026)
   // The fields round about, as the aerial photo shows them (tools/street.py)
@@ -327,7 +328,7 @@ function insideRings(x: number, z: number, rings: [number, number][][]): boolean
 }
 
 /** Thin ground covers that lie just over the grass: kept on the ground's own surface (hugGround). */
-const HUGGING = new Set(['pave_light', 'pave_warm', 'pave_walk', 'gravel', 'track', 'road', 'forecourt']);
+const HUGGING = new Set(['pave_light', 'pave_warm', 'pave_walk', 'gravel', 'track', 'bed_soil', 'road', 'forecourt']);
 /**
  * The woods' floor, laid square by square on the grass's own grid and its diagonals, as the church square's clinkers:
  * draped only every 16 m it lay up to 30 cm off the grass's 4 m grid, the lawn rose through the leaf litter in green
@@ -734,6 +735,7 @@ const FAMILIES: Record<string, string[]> = {
   walk: ['pave_walk'],
   clinker: ['pave_grey'],
   gravel: ['gravel', 'track'],
+  bark: ['bed_soil'],
   concrete: ['pole', 'concrete'],
   rdconcrete: ['rd_concrete'],
   rdasphalt: ['rd_asphalt'],
@@ -770,6 +772,11 @@ export function blockMaterial(name: string, renderer: THREE.WebGLRenderer): { ma
     const n = first.normalScale ?? textureNormalScale(first.tex!);
     mat.normalScale.set(n, n);
     if (family === 'nb_brick') mat.userData.brick = true; // laid with its own mortar on the houses (world/brickSurface.ts)
+    if (family === 'bark') {
+      // Of its own, not the gravel's: loose bark doesn't shine in a low sun, and Low leaves it out (world/frontPlants.ts).
+      mat.roughnessMap = null;
+      mat.envMapIntensity = 0.35;
+    }
     families.set(family, mat);
   }
   return { material: mat, tint: new THREE.Color(SPECS[name].tint ?? '#ffffff'), tag: FAMILIES[family][0] };

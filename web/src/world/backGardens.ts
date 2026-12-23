@@ -1,3 +1,4 @@
+import { edgeBeds, frontGarden, type FrontPlant } from './frontGardens';
 import type { Prism } from './houseData';
 import { inside, isBrick, stable } from './houseKeys';
 import { PANEL_TOP } from './panelFences';
@@ -139,6 +140,9 @@ export interface BackGardens {
   trees: GardenTree[];
   props: GardenProp[];
   gardens: Garden[];
+  /** The front gardens' beds (their covers are in `covers`) and what grows in them (world/frontGardens.ts) */
+  beds: Pt[][];
+  plants: FrontPlant[];
 }
 export interface GardenOptions {
   /** A phone: the terraces and the sheds only */
@@ -146,7 +150,7 @@ export interface GardenOptions {
   /** The gardens' lawns and the declared meadows (data/village.json grass): a garden ends at a meadow; a paddock is left */
   grass?: { lawns: { p: Pt[][] }[]; meadows: { p: Pt[][] }[] };
   /** The front plots' paths and drives, and the front gardens' boundaries (world/plots.ts) */
-  plots?: Pick<Plots, 'covers' | 'fronts' | 'ways'>;
+  plots?: Pick<Plots, 'covers' | 'fronts' | 'ways'> & Partial<Pick<Plots, 'lines'>>;
   /**
    * Our hand-made houses among the generated ones (world/villageHouses.ts): each its `replaces` rings (the generated
    * house's wall blocks and roofs it stands in for). A home as a generated house is, with a back garden of its own.
@@ -382,7 +386,27 @@ export function* gardenSteps(input: PlotInput, options: GardenOptions = {}, slic
     return stable(Math.round(x * 10) / 10, Math.round(z * 10) / 10, 211);
   };
 
-  const out: BackGardens = { covers: [], blocks: [], sheds: [], posts: [], trees: [], props: [], gardens: [] };
+  const out: BackGardens = { covers: [], blocks: [], sheds: [], posts: [], trees: [], props: [], gardens: [], beds: [], plants: [] };
+  const planted = (g: { beds: Pt[][]; plants: FrontPlant[] }) => {
+    for (const b of g.beds) {
+      out.covers.push(cover('bed_soil', b));
+      flat.add(b, 0, 'ours');
+    }
+    out.beds.push(...g.beds);
+    out.plants.push(...g.plants);
+  };
+  // The openings on the ground floor, by the block they are in.
+  const openingsOf = new Map<Prism, { a: Pt; b: Pt; k: string; sill: number }[]>();
+  if (!light) {
+    for (const o of input.openings) {
+      const [mx, mz] = [(o.a[0] + o.b[0]) / 2, (o.a[1] + o.b[1]) / 2];
+      const sill = o.y[0] - groundAt(mx, mz);
+      if (sill > 2) continue;
+      const l = Math.hypot(o.n[0], o.n[1]) || 1;
+      const p = ground.at(mx - (o.n[0] / l) * 0.3, mz - (o.n[1] / l) * 0.3);
+      if (p) openingsOf.set(p, [...(openingsOf.get(p) ?? []), { a: o.a, b: o.b, k: o.k, sill }]);
+    }
+  }
   const cover = (m: string, ring: Pt[]): Prism => ({ m, y0: -0.15, y1: -0.075, d: 8, p: [clockwise(ring)] });
   const block = (m: string, y0: number, y1: number, ring: Pt[]): Prism => ({ m, y0, y1, d: 8, p: [clockwise(ring)] });
   const put = (p: Prism) => {
@@ -445,6 +469,9 @@ export function* gardenSteps(input: PlotInput, options: GardenOptions = {}, slic
     const O: Pt = [cx + u[0] * back, cz + u[1] * back];
     const at = (du: number, ds: number): Pt => [O[0] + u[0] * du + s[0] * ds, O[1] + u[1] * du + s[1] * ds];
     const rect = (u0: number, u1: number, a0: number, a1: number): Pt[] => [at(u0, a0), at(u1, a0), at(u1, a1), at(u0, a1)].map(([x, z]) => [round(x), round(z)] as Pt);
+
+    // The front: its beds and plants. Not before a hand-made house: its windows and doors are its model's own.
+    if (!light && main.m !== 'model') planted(frontGarden({ key, rings: feet.map((p) => p.p[0]), front: f, openings: feet.flatMap((p) => openingsOf.get(p) ?? []), clear }));
 
     // The rays: how deep the garden runs behind each column, and what stopped it.
     const cols: { a: number; depth: number; by: Stop | 'open' }[] = [];
@@ -680,5 +707,6 @@ export function* gardenSteps(input: PlotInput, options: GardenOptions = {}, slic
     }
     if (garden.items.length) out.gardens.push(garden);
   }
+  if (!light) planted(edgeBeds(plots?.lines ?? [], clear, onStreet));
   return out;
 }

@@ -15,6 +15,8 @@ registerHooks({
 });
 const { plotCovers, frontClear, overlaps, Streets, toRing } = await import('./plots.ts');
 const { backGardens } = await import('./backGardens.ts');
+const { onBed } = await import('./frontGardens.ts');
+const { tidyPaving } = await import('./pavingTidy.ts');
 const { PANEL_FENCES } = await import('./panelFences.ts');
 const { Houses, inside, isBrick } = await import('./houseKeys.ts');
 const { VILLAGE_HOUSES } = await import('./villageHouses.ts');
@@ -81,6 +83,8 @@ const plots = plotCovers(input);
 const options = { plots, grass: village.grass, modelHomes: houseModels.map((m) => m.replaces) };
 const gardens = backGardens(input, options);
 const items = gardens.gardens.flatMap((g) => g.items.map((i) => ({ ...i, key: g.key })));
+// The front gardens' beds (world/frontGardens.ts) keep off all the back gardens' things keep off.
+items.push(...gardens.beds.map((ring) => ({ what: 'bed', ring })));
 const middle = (ring) => [ring.reduce((s, q) => s + q[0], 0) / ring.length, ring.reduce((s, q) => s + q[1], 0) / ring.length];
 const near = (a, b, m) => overlaps(a, b) || a.some(([x, z]) => toRing(b, x, z) < m) || b.some(([x, z]) => toRing(a, x, z) < m);
 
@@ -214,3 +218,33 @@ if (process.env.HOUSE_SETS) {
     }
   });
 }
+
+test('the front gardens: beds with plants on them, none on a phone', () => {
+  assert.ok(gardens.beds.length > 250, `${gardens.beds.length} beds`);
+  assert.ok(gardens.plants.length > 1500, `${gardens.plants.length} plants`);
+  for (const p of gardens.plants) {
+    assert.ok([p.x, p.z, p.h, p.w, p.turn, p.tone].every(Number.isFinite) && p.h > 0.15 && p.h < 3 && p.w > 0.15 && p.w < 1.5, JSON.stringify(p));
+  }
+  const cells = new Map();
+  for (const b of gardens.beds) for (const [x, z] of [middle(b), ...b]) (cells.get(`${Math.floor(x / 12)}|${Math.floor(z / 12)}`) ?? cells.set(`${Math.floor(x / 12)}|${Math.floor(z / 12)}`, []).get(`${Math.floor(x / 12)}|${Math.floor(z / 12)}`)).push(b);
+  for (const p of gardens.plants) {
+    const around = [-1, 0, 1].flatMap((i) => [-1, 0, 1].flatMap((j) => cells.get(`${Math.floor(p.x / 12) + i}|${Math.floor(p.z / 12) + j}`) ?? []));
+    assert.ok(onBed(around, p.x, p.z), `a plant off its bed at ${p.x}, ${p.z}`);
+  }
+  const phone = backGardens(input, { ...options, light: true });
+  assert.equal(phone.beds.length + phone.plants.length, 0);
+});
+
+test('paving scraps go, slanting corners are rounded, square ones and those at a wall stay', () => {
+  const wall = { m: 'nb_red', y0: 0, y1: 3, p: [[[0, 0], [10, 0], [10, 8], [0, 8]]] };
+  const cover = (p) => ({ m: 'pave_light', y0: -0.1, y1: -0.05, d: 8, p: [p] });
+  const yard = cover([[0, 8.1], [10, 8.1], [10, 14], [8, 17], [0, 17]]);
+  const scrap = cover([[30, 30], [33, 30], [33, 33], [30, 33]]);
+  const atStreet = cover([[50, 30], [53, 30], [53, 33], [50, 33]]);
+  const data = { prisms: [wall, yard, scrap, atStreet] };
+  assert.deepEqual(tidyPaving(data, (x) => x > 53.2 && x < 60), { scraps: 1, rounded: 1 });
+  assert.ok(!data.prisms.includes(scrap) && data.prisms.includes(atStreet));
+  const ring = yard.p[0];
+  for (const c of [[0, 8.1], [10, 8.1], [0, 17]]) assert.ok(ring.some((q) => q[0] === c[0] && q[1] === c[1]), `${c} stays`);
+  assert.ok(!ring.some((q) => q[0] === 10 && q[1] === 14) && ring.length > 5);
+});

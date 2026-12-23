@@ -712,7 +712,7 @@ const TREE_ORDER = 0.4;
 /** The trees' branches: blended where they are thinner than a pixel (world/leafCards.ts barkMaterial), so before the window panes and the twigs over them. */
 const WOOD_ORDER = -0.5;
 const COVER_ORDER = 0.5;
-const GROUND_COVERS = new Set(['road', 'field_soil', 'field_dark', 'field_crop', 'forest', 'pave_light', 'pave_warm', 'pave_grey', 'pave_walk', 'gravel', 'track']);
+const GROUND_COVERS = new Set(['road', 'bed_soil', 'field_soil', 'field_dark', 'field_crop', 'forest', 'pave_light', 'pave_warm', 'pave_grey', 'pave_walk', 'gravel', 'track']);
 
 /**
  * Three connected crowns in full and simplified forms, and a forked trunk; made once. `full` and `trunk` are the shapes
