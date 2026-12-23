@@ -9,7 +9,7 @@
 //   (Game.hit): a gun they carry and hold, alive and armed, not seated, off the school grounds, its fire rate on a clock
 //   of its own, its pellet count, the vehicle within MAX_HIT_RANGE of where the server has them and in front of their
 //   eyes (their yaw and pitch, within the vehicle's own size and aimSlack), and a vehicle they may see (not in a home
-//   they may not see into). Against hit forgery: a page can at most send a hit its own player could have shot;
+//   they may not see into), and some part of it in sight, no wall between (HitCheck.vehicle). Against hit forgery: a page can at most send a hit its own player could have shot;
 //   against flooding: the one clock of a player's hits (server/hitCheck.mjs fireClock, as Game.hit's), so one shot counts
 //   once, on a player or on a vehicle (a shotgun's pellets split between them within one shot's); on top of the message guard;
 // - a blast: the server's own rocket or grenade blast (Game.blast), by distance to the vehicle's box;
@@ -31,6 +31,7 @@ import { boxesOverlap } from '../shared/parking.mjs';
 import { noShoot } from '../shared/zones.mjs';
 import { fairRider, freeFight, struck } from './carHits.mjs';
 import { fireClock } from './hitCheck.mjs';
+import { metrics } from './metrics.mjs';
 
 const shared = (file) => JSON.parse(readFileSync(new URL(`../shared/${file}`, import.meta.url), 'utf8'));
 export const VEHICLE = shared('vehicleDamage.json');
@@ -119,6 +120,27 @@ export class VehicleDamage {
     return { x: v.x + lz * s, y: v.y + (b.y0 + b.y1) / 2, z: v.z + lz * c, r: Math.hypot(b.hx, (b.z1 - b.z0) / 2, (b.y1 - b.y0) / 2) };
   }
 
+  /**
+   * Where a bullet may meet it, for whether a shooter could see it (HitCheck.vehicle): points all over its box, from
+   * nose to tail and side to side at three heights (a fender past a corner is enough). World points, the ones seen most
+   * often first: on the real map 3 of 1102 shooters who saw a sliver of one
+   * were told no, standing still; the eyes' and its own last moments take care of most of those.
+   */
+  points(kind, v) {
+    const b = this.box(kind, v);
+    const c = Math.cos(v.yaw), s = Math.sin(v.yaw);
+    const out = [];
+    for (const up of [0.92, 0.6, 0.3]) {
+      for (const along of [0.5, 0.02, 0.98, 0.14, 0.86, 0.26, 0.74, 0.38, 0.62]) {
+        for (const side of [0, -0.96, 0.96, -0.5, 0.5]) {
+          const lx = side * b.hx, lz = b.z0 + (b.z1 - b.z0) * along;
+          out.push([v.x + lx * c + lz * s, v.y + b.y0 + (b.y1 - b.y0) * up, v.z - lx * s + lz * c]);
+        }
+      }
+    }
+    return out;
+  }
+
   rec(kind, id) {
     const key = `${kind}:${id}`;
     let r = this.recs.get(key);
@@ -191,7 +213,9 @@ export class VehicleDamage {
     if (this.calm(m.kind, v) || this.hidden(p, m.kind, v) || !this.aimedAt(p, m.kind, v)) return;
     const free = !this.live; // free play: only a car with someone in it they could hit (server/carHits.mjs)
     if (free && !fairRider(g, name, p, v, now)) return;
-    fireClock(p, 'nextHit', spec, m.w, m.n, now); // the gun's pace, a short burst for network jitter (Game.hit's rule)
+    fireClock(p, 'nextHit', spec, m.w, m.n, now); // the gun's pace, a short burst for network jitter (Game.hit's rule); a refused shot counts too, so forged ones can't keep the server summing
+    if (!g.hitCheck.vehicle(p, this.points(m.kind, v), g.players.get(this.riders(m.kind, v)[0]) ?? null, m.w, now)) return void metrics.hit('vehicle', 'wall');
+    metrics.hit('vehicle', 'ok');
     p.protectedUntil = 0; // shooting ends your own spawn protection
     if (free) struck(g, name, v, now);
     this.harm(m.kind, m.id, v, m.n * spec.body, name, m.w, now, g.sight(p)); // who could see whom at the shot (Game.sight)

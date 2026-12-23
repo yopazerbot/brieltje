@@ -269,6 +269,24 @@ function carried(p, ms) {
   return [s.x, s.y, s.z, (Number(s.yaw) || 0) + dyaw * k, Math.max(-1.6, Math.min(1.6, (Number(s.pitch) || 0) + (tr.buf[a + 5] - tr.buf[b + 5]) * k)), s.c ? 1 : 0, 0];
 }
 
+/** ms a shooter is carried on for a vehicle's claim, and m/s at most (a sprint; faster is a trip or a ride) */
+const AHEAD_MS = 150;
+const AHEAD_FASTEST = 9;
+
+/** Where the shooter stands `ms` on at the pace of their last two states, or null (standing, or no two states near each other). */
+function ahead(p, ms) {
+  const tr = p.trail;
+  if (!tr || tr.n < 2) return null;
+  const a = ((tr.n - 1) % TRAIL) * F, b = ((tr.n - 2) % TRAIL) * F;
+  const dt = tr.buf[a] - tr.buf[b];
+  if (dt <= 0 || dt > 400) return null;
+  const dx = tr.buf[a + 1] - tr.buf[b + 1], dz = tr.buf[a + 3] - tr.buf[b + 3];
+  const pace = (Math.hypot(dx, dz) / dt) * 1000;
+  if (pace < 0.2 || pace > AHEAD_FASTEST) return null;
+  const s = p.state;
+  return [s.x + (dx * ms) / dt, s.y, s.z + (dz * ms) / dt, 0, 0, s.c ? 1 : 0, 0];
+}
+
 /** Eye height over a state's feet. */
 const eyeOf = (q) => (q[5] ? 1.15 : 1.6);
 /** A player's points a shot may meet, over their feet: head, chest, legs (crouched or seated lower). */
@@ -387,6 +405,32 @@ export class HitCheck {
       }
     }
     return 'wall';
+  }
+
+  /**
+   * Whether `shooter`'s shot of gun `w`, told at `now`, could have met a vehicle: `points` on it ([x, y, z] each, where the
+   * server has it), any one of them in sight of some eye of the last moments, or of the eye a step further on the way they
+   * went (they may just have come round a corner, and that state is still under way: a vehicle's claim is not held).
+   * `rider`: someone in it, whose own past says where it drove over the shooter's round trip; null: it stands.
+   */
+  vehicle(shooter, points, rider, w, now) {
+    const flight = w === 'sniper' ? FLIGHT_MS : 0;
+    const eyes = past(shooter, now - SHOOTER_MS - flight, 4);
+    const next = ahead(shooter, AHEAD_MS);
+    if (next) eyes.push(next);
+    const shifts = [[0, 0, 0]];
+    if (rider?.state) {
+      const rtt = Math.min(RTT_MAX, Number.isFinite(shooter.rttAvg) ? shooter.rttAvg : RTT_NONE);
+      const were = past(rider, now - rtt - DRAWN_MS - flight, 4);
+      for (const q of were.slice(1)) shifts.push([q[0] - were[0][0], q[1] - were[0][1], q[2] - were[0][2]]);
+    }
+    for (const [sx, sy, sz] of shifts) {
+      for (const e of eyes) {
+        const ey = e[1] + eyeOf(e);
+        for (const [x, y, z] of points) if (this.sight.clear(e[0], ey, e[2], x + sx, y + sy, z + sz)) return true;
+      }
+    }
+    return false;
   }
 
   /** Hold `claim` for `p` until its next state (false: too many held). */

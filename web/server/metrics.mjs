@@ -38,8 +38,8 @@ export const VEHICLES = ['car', 'bike', 'horse', 'heli'];
 export const CLOSES = ['normal', 'server', 'lost'];
 export const STATUS = ['1xx', '2xx', '3xx', '4xx', '5xx'];
 export const GC_KINDS = ['minor', 'major', 'incremental', 'weakcb'];
-/** A page's hit claim (server/hitCheck.mjs): on a player or a zombie; counted, a headshot counted on the body, or refused and why. */
-export const HIT_ON = ['player', 'zombie'];
+/** A page's hit claim (server/hitCheck.mjs): on a player, a zombie or a vehicle; counted, a headshot counted on the body, or refused and why. */
+export const HIT_ON = ['player', 'zombie', 'vehicle'];
 export const HIT_RESULTS = ['ok', 'body', 'rate', 'range', 'aim', 'wall'];
 const GC_OF = {
   [constants.NODE_PERFORMANCE_GC_MINOR]: 'minor', [constants.NODE_PERFORMANCE_GC_MAJOR]: 'major',
