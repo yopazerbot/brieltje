@@ -6,6 +6,8 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { gradedOutput } from './grade';
 import { BloomPass } from './bloom';
 import { VolumeLightPass } from './volumeLightPass';
+import { MotionBlurPass } from './motionBlurPass';
+import { rideFrame, ridesNear } from './rideFrames';
 import { LazyAOPass, LazySMAAPass } from './lazyPasses';
 import { AimAssist } from './controls/aimAssist';
 import { NO_INPUT } from './controls/input';
@@ -775,6 +777,8 @@ const ao = new LazyAOPass(renderer, scene, camera, target.depthTexture!, () => [
 composer.addPass(ao);
 const volumeLight = new VolumeLightPass(renderer, scene, camera, sun); // mist and sun shafts, High and Ultra (src/volumeLight.ts)
 composer.addPass(volumeLight);
+const motionBlur = new MotionBlurPass(renderer, camera, volumeLight); // the road smears at speed, in a car or a helicopter, High and Ultra (src/motionBlur.ts)
+composer.addPass(motionBlur);
 const bloom = new BloomPass(); // the glow round bright light, Medium and up (src/bloom.ts)
 composer.addPass(bloom);
 composer.addPass(gradedOutput(bloom.output));
@@ -867,6 +871,7 @@ function applyQuality(q: Quality): void {
   placeShadow();
   bloom.setDivisor(preset.bloom);
   volumeLight.setQuality(q, phone);
+  motionBlur.setQuality(q, phone);
   setAnisotropy(preset.anisotropy);
   setBakeDetail(q !== 'low'); // the baked wear's fine pattern (world/bakedLight.ts)
   weather.setQuality(q, phone); // how many streaks of rain
@@ -1599,6 +1604,7 @@ function applySettings(s: Settings): void {
   document.getElementById('minimap')!.classList.toggle('hidden', !s.minimap);
   mapBtn.classList.toggle('hidden', !s.minimap);
   hud.showFps(s.fps);
+  motionBlur.wanted = s.motionBlur;
   weather.setSolo(s.mood); // alone; together the admin's holds
 }
 settings.onChange = applySettings;
@@ -5164,6 +5170,7 @@ renderer.setAnimationLoop((now: number) => {
   else if (cockpit?.on && boardIn.t >= BOARD_S && !jacks.mine(car)) cockpit.place(camera, dt, riding, shake); // your eyes in the cabin, as it is drawn now
   carPeople.update(dt, cars, mySeat, myColour(), camera); // seated as the cars are drawn, or on the way in or out
   helis.update(dt, camera, !menu.open && combat.alive); // the helicopters and, flying, their instruments
+  motionBlur.follow(dt, rideFrame(driving || riding ? car : null, helis.heli), () => ridesNear(camera.position, cars, car, roadLife.traffic));
   rotorWash.update(dt, helis.machines, camera.position, !phone && quality !== 'low'); // their downwash (world/rotorWash.ts): on Low and phones the dust only
   heliPeople.update(dt, helis.machines, helis.heli ? { heli: helis.heli, seat: helis.seat ?? 0 } : null, myColour(), camera); // seated as the machines are drawn
   vehicleWear.update(dt, camera.position, driving || riding ? { k: 'car', id: car.id } : helis.heli ? { k: 'heli', id: helis.heli.spec.id } : null); // smoke, fire, wrecks, your vehicle's health
@@ -6071,7 +6078,7 @@ function startCamera(): void {
  */
 const PRESET_WAIT = 4000;
 function presetReady(): Promise<unknown> {
-  return Promise.race([Promise.all([volumeLight.ready, ao.ready, smaa.ready]), new Promise((r) => setTimeout(r, PRESET_WAIT))]);
+  return Promise.race([Promise.all([volumeLight.ready, motionBlur.ready, ao.ready, smaa.ready]), new Promise((r) => setTimeout(r, PRESET_WAIT))]);
 }
 /**
  * Auto: test-render the real scene from two spots (the street and the garden) at
@@ -6320,7 +6327,7 @@ if (import.meta.env.DEV) {
         for (let i = 0; i < Math.max(1, Math.round(seconds * 60)); i++) player.update(1 / 60, { ...idle, ...partial }, camera);
         return { x: +player.x.toFixed(3), z: +player.z.toFixed(3), feet: +player.feet.toFixed(3), flying: player.flying };
       },
-      three: { renderer, scene, sun, ao, get aoOpaque() { return ao.opaque; }, volumeLight, composer, environmentReady, applyQuality, autoDetect, quality: () => quality, groundShade, weather, sunShadow, bloom, presets: PRESETS, holdQuality: (on: boolean) => (qualityHeld = on), glassProbe },
+      three: { renderer, scene, sun, ao, get aoOpaque() { return ao.opaque; }, volumeLight, motionBlur, composer, environmentReady, applyQuality, autoDetect, quality: () => quality, groundShade, weather, sunShadow, bloom, presets: PRESETS, holdQuality: (on: boolean) => (qualityHeld = on), glassProbe },
       /** The weather's cycle moved on by this many seconds, on this page only (world/weather.ts forward), and where it is. */
       weatherAhead: (seconds: number) => weather.forward(seconds),
       weatherState: () => weather.state(),

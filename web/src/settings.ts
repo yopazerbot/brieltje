@@ -37,11 +37,13 @@ export interface Settings extends Comfort {
   mood: Choice;
   /** How much the view moves with your body on foot (src/viewMotion.ts): Subtle, or Off where the device asks for less motion */
   motion: MotionLevel;
+  /** The road smears at speed in a car or a helicopter, High and Ultra (src/motionBlurPass.ts); off where the device asks for less motion */
+  motionBlur: boolean;
 }
 
 const KEY = 'briel.settings';
-const DEFAULTS: Settings = { ...COMFORT, mouse: 1, stick: 1, fov: 72, volume: 0.8, music: 0.5, invert: false, vibration: true, aimAssist: true, minimap: true, thirdPerson: true, fps: false, mood: DEFAULT_CHOICE, motion: defaultMotion() };
-const BOXES = [['set-invert', 'invert'], ['set-vibration', 'vibration'], ['set-aimassist', 'aimAssist'], ['set-minimap', 'minimap'], ['set-thirdperson', 'thirdPerson'], ['set-fps', 'fps'],
+const DEFAULTS: Settings = { ...COMFORT, mouse: 1, stick: 1, fov: 72, volume: 0.8, music: 0.5, invert: false, vibration: true, aimAssist: true, minimap: true, thirdPerson: true, fps: false, mood: DEFAULT_CHOICE, motion: defaultMotion(), motionBlur: defaultMotion() !== 'off' };
+const BOXES = [['set-invert', 'invert'], ['set-vibration', 'vibration'], ['set-aimassist', 'aimAssist'], ['set-minimap', 'minimap'], ['set-thirdperson', 'thirdPerson'], ['set-fps', 'fps'], ['set-motionblur', 'motionBlur'],
   ['set-crossbig', 'crossBig'], ['set-sprintonce', 'sprintOnce'], ['set-aimonce', 'aimOnce']] as const;
 
 function load(): Settings {
