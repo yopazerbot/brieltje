@@ -21,6 +21,7 @@ import { StreetLights } from './streetLights';
 import { noonSun } from './wallDusk';
 import { wet as wetGround, wetState } from './wetGround';
 import { windStep } from './wind';
+import { cloudShadows } from './cloudShadow';
 
 /**
  * The weather and the time of day: sunny (as it always was), overcast, rain and night (shared/moods.mjs), or Auto,
@@ -517,7 +518,8 @@ export class Weather {
       const h = this.cloudSky.copy(this.haze).lerp(this.hazeB, pair.k);
       h.lerp(this.cloudShade.copy(n.hemiSky).multiplyScalar((h.r * 0.2126 + h.g * 0.7152 + h.b * 0.0722) * 1.15), 0.7).multiplyScalar(CLOUD_SKY);
       this.clouds.of.update(dt, environment.sky, this.clouds.big, amount, { sun: this.cloudSun, sky: this.cloudSky, dir: this.sunDir });
-    }
+      cloudShadows(amount, dt); // and their shadows over the land
+    } else cloudShadows(0, dt);
 
     // Wet: on Auto as the cycle has it (the same on every page); else towards the mood's, quickly up, slowly dry.
     const want = blendLook(this.tmp, LOOKS[pair.a], LOOKS[pair.b], pair.k).wet;

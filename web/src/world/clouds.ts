@@ -15,7 +15,7 @@ import { wind } from './wind';
  * frame to the next. So it is painted into a map of the sky's upper half, one tile of 64 a frame (about a second for the
  * whole), and the sky (world/sky.ts) reads the last two maps and goes smoothly from one to the other: two reads a pixel.
  *
- * Only what is drawn: the clouds throw no shadow, and they thin out round the sun, which keeps shining as the shadows
+ * Only what is drawn: their shadows over the land are a pattern of their own (world/cloudShadow.ts), and they thin out round the sun, which keeps shining as the shadows
  * say. Medium and up on a computer; the module is fetched by the first preset that has it. The maps hold shares of light
  * (8 bits), not light itself, so nothing here can run over in a half-float picture.
  */
