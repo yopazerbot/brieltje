@@ -42,7 +42,7 @@ function setup() {
     game.modes.tick(clock, ms);
   };
   /** Stand `name` at (x, z) on the ground `y`, on foot. */
-  const put = (name, x, z, y) => Object.assign(game.players.get(name).state, { x, y, z, flying: false });
+  const put = (name, x, z, y) => Object.assign(game.players.get(name).state, { x, y, z, flying: false, armed: true });
   const lines = (name) => sent.get(name).filter((m) => m.t === 'system' || m.t === 'travel').map((m) => m.code);
   const events = () => out.filter((m) => m.t === 'flag').map((m) => `${m.ev}:${m.team}:${m.name}`);
   return { game, join, msg, tick, put, lines, events, out, sent, leave: (name) => closers.get(name)(), at: (ms) => (clock += ms), now: () => clock };
@@ -450,6 +450,39 @@ test('everyone in their team\'s colour: figures, scoreboard, kill feed and name 
   assert.ok(after.every((c) => c.color !== '#4fa3e0' || !s.blue.includes(c.name) || c.color === s.game.players.get(c.name).color), 'own colours back after it');
 });
 
+test('exploring (no gun, so nobody can hit them) a player takes, returns and keeps no flag, and is told why', () => {
+  const s = four();
+  const [r] = s.red;
+  const [b] = s.blue;
+  s.onStand(r, 'blue');
+  s.game.players.get(r).state.armed = false;
+  s.tick();
+  assert.equal(s.flag().flags.blue.at, 'home', 'unarmed: not taken');
+  s.tick();
+  assert.equal(s.lines(r).filter((c) => c === 'flagExplore').length, 1, 'one line, not one a tick');
+  s.game.players.get(r).state.armed = true;
+  s.tick();
+  assert.equal(s.flag().flags.blue.by, r);
+  s.put(r, 600, -740, 6);
+  s.tick();
+  // Holstered out of a fight (in one the server keeps them armed: holsterFight): where they stand it falls.
+  s.game.players.get(r).state.armed = false;
+  s.game.players.get(r).state.x = 601;
+  s.tick();
+  assert.equal(s.flag().flags.blue.at, 'ground');
+  assert.deepEqual([s.flag().flags.blue.x, s.flag().flags.blue.z], [601, -740]);
+  assert.ok(s.events().includes(`dropped:blue:${r}`));
+  assert.ok(s.lines(r).includes('flagHolster'));
+  // Its own team exploring does not bring it home either.
+  s.put(b, 601, -740, 6);
+  s.game.players.get(b).state.armed = false;
+  s.tick();
+  assert.equal(s.flag().flags.blue.at, 'ground');
+  s.game.players.get(b).state.armed = true;
+  s.tick();
+  assert.equal(s.flag().flags.blue.at, 'home');
+});
+
 test('logging in again drops the flag where the old connection was, no fresh start with it', () => {
   const s = four();
   const [r] = s.red;
@@ -465,6 +498,9 @@ test('logging in again drops the flag where the old connection was, no fresh sta
   assert.notEqual(s.flag().flags.blue.by, r, 'not straight back: they would carry it with a reconnect\'s fresh protection');
   assert.ok(s.game.players.get(r).protectedUntil <= s.now() + 5000);
   s.at(5000);
+  s.tick();
+  assert.equal(s.flag().flags.blue.by, null, 'not before their page says they carry a gun again');
+  s.game.players.get(r).state.armed = true;
   s.tick();
   assert.equal(s.flag().flags.blue.by, r, 'after REGRAB_MS (past any protection) it is theirs again by touch');
 });

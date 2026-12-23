@@ -21,10 +21,10 @@ const MAX_LOG = 500;
 const boardNames = (store) => (Array.isArray(store.boardNames) ? store.boardNames : []);
 const NAMED = ['join_ok', 'mp_join', 'solo_start', 'login_ok']; // the login log's lines with a player's (or the admin's) name
 /** The party games on the board of games won (server/host.mjs gameOver), each a column. */
-export const GAME_KINDS = ['hide', 'tag', 'treasure', 'teams'];
+export const GAME_KINDS = ['hide', 'tag', 'treasure', 'teams', 'flag'];
 /** One account's wins per party game, and their sum, from rows of { kind, wins }. */
 const winsOf = (rows) => {
-  const out = { wins: 0, hide: 0, tag: 0, treasure: 0, teams: 0 };
+  const out = { wins: 0, hide: 0, tag: 0, treasure: 0, teams: 0, flag: 0 };
   for (const r of rows) if (GAME_KINDS.includes(r.kind)) (out[r.kind] += r.wins), (out.wins += r.wins);
   return out;
 };

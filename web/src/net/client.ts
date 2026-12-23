@@ -56,6 +56,8 @@ export interface GameWins {
   tag: number;
   treasure: number;
   teams: number;
+  /** Steal the flag and Attack and defend */
+  flag: number;
 }
 
 /**
@@ -233,6 +235,10 @@ export type ServerMsg =
   | { t: 'rally'; name: string; x: number; y: number; z: number }
   | { t: 'placement'; id: number; ok: boolean; why?: 'none' | 'max' | 'all' | 'spot'; a?: number; b?: number }
   | { t: 'kill'; killer: string; victim: string; head: boolean; w: string }
+  /** Someone brought down a player you hurt a moment ago: `n` points (server/wounds.mjs) */
+  | { t: 'assist'; victim: string; n: number }
+  /** A team game, out of the fight: your health as it comes back (server/wounds.mjs) */
+  | { t: 'heal'; hp: number }
   | { t: 'item'; i: number; ready: boolean; by?: string }
   | { t: 'cat'; i: number; by: string; ms: number; w: string }
   | { t: 'vil'; ids: number[]; by: string; ms: number; w: string; paint: boolean }

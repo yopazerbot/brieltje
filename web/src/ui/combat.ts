@@ -1,3 +1,4 @@
+import type { MatchCall } from './matchCalls';
 import type { Score } from '../net/client';
 import { anyPaint, onPaintball, paintball } from '../paintball';
 import { sound } from '../sound';
@@ -198,6 +199,21 @@ export class Combat {
     const color = this.scores.find((s) => s.name === victim)?.color ?? '';
     line.append(span(zombie.charAt(0).toUpperCase() + zombie.slice(1)), span(` ${t(paintball.on ? 'paint.tagged' : 'z.feedCaught')} `, 'arrow'), span(mine ? t('paint.you') : victim, '', mine ? '' : color));
     this.addLine(line, false);
+  }
+
+  /** An assist of yours (server/wounds.mjs): a line of your own in the feed, a lighter ding than for a kill. */
+  assist(victim: string, points: number): void {
+    const line = document.createElement('div');
+    line.className = 'kf me';
+    line.append(span(t('combat.assist', { name: playerName(victim) })), span(` +${points}`, 'arrow'));
+    this.addLine(line, false);
+    this.tone(880, 0.07, 0.16, 'sine', 880);
+  }
+
+  /** What the match calls out (ui/matchCalls.ts), in a few soft notes. */
+  matchCall(call: MatchCall): void {
+    const notes = { lead: [523, 784], lost: [523, 392], level: [523, 523], nearly: [659, 784, 1047], nearlyThem: [587, 440, 440], minute: [784, 784], tick: [1047] }[call];
+    notes.forEach((f, i) => setTimeout(() => this.tone(f, call === 'tick' ? 0.05 : 0.2, call === 'tick' ? 0.1 : 0.15, 'triangle', f), i * 150));
   }
 
   /** A line into the kill feed (at most five, each fading after FEED_S); your own kill marks the crosshair and dings. */

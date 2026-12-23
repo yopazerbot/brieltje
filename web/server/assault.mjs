@@ -277,6 +277,10 @@ export class AssaultGame extends FlagGame {
       } else {
         Object.assign(f, { x: round2(st.x), y: round2(st.y), z: round2(st.z) });
         if (!p.alive || this.teams[f.by] !== att) events.push(this.drop(def, now));
+        else if (!st.armed) { // exploring: nobody could hit them any more (server/flags.mjs)
+          this.holstered(p);
+          events.push(this.drop(def, now));
+        }
       }
     }
     if (this.flags[def].at === 'ground' && now - this.flags[def].since >= RETURN_MS) {
@@ -287,7 +291,11 @@ export class AssaultGame extends FlagGame {
     for (const name of names) {
       const p = g.players.get(name);
       const mine = this.teams[name];
-      if (!mine || !this.canTouch(name, p, now)) continue;
+      if (!mine) continue;
+      if (!this.canTouch(name, p, now)) {
+        this.exploring(p, now);
+        continue;
+      }
       const st = p.state;
       const flag = this.flags[def];
       if (mine === def && flag.at === 'ground' && this.near(st, flag.x, flag.y, flag.z, TOUCH)) {

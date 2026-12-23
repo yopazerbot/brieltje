@@ -46,8 +46,8 @@ test('a better time replaces, a worse one does not; a tie: the earlier first; a 
     for (const k of ['tag', 'tag', 'hide']) await store.addGameWin('anna', k);
     assert.equal(await store.addGameWin('anna', 'zombies'), false, 'not a party game of the board');
     assert.equal(await store.addGameWin('bob', 'tag'), false);
-    assert.deepEqual(await store.gameBoard(10), [{ username: 'anna', wins: 3, hide: 1, tag: 2, treasure: 0, teams: 0 }]);
-    assert.deepEqual(await store.gamesOf('anna'), { wins: 3, hide: 1, tag: 2, treasure: 0, teams: 0 });
+    assert.deepEqual(await store.gameBoard(10), [{ username: 'anna', wins: 3, hide: 1, tag: 2, treasure: 0, teams: 0, flag: 0 }]);
+    assert.deepEqual(await store.gamesOf('anna'), { wins: 3, hide: 1, tag: 2, treasure: 0, teams: 0, flag: 0 });
   } finally {
     await done();
   }
@@ -102,7 +102,7 @@ test('at start: only rows whose account is gone go; never by route, gnome or kin
     assert.deepEqual(store.data.gameWins.map((r) => `${r.username} ${r.kind}`), ['anna tag', 'anna old']);
     // Rows of a key nobody reads are simply not shown: the board asks by key, the party games by known kind.
     assert.deepEqual((await store.raceBoard('foot@1', 10)).map((r) => r.username).sort(), ['anna', 'yoshi']);
-    assert.deepEqual(await store.gamesOf('anna'), { wins: 2, hide: 0, tag: 2, treasure: 0, teams: 0 });
+    assert.deepEqual(await store.gamesOf('anna'), { wins: 2, hide: 0, tag: 2, treasure: 0, teams: 0, flag: 0 });
     // With no account at all, the reserved names' rows stay and nothing else is touched.
     await store.deleteAccount('anna');
     await store.boardsForAccountsOnly();
@@ -162,7 +162,7 @@ test('GET /api/boards: ten rows at most, only names that pass NAME_RE, kept a wh
     assert.ok(r.body.races.foot.every((x) => NAME_RE.test(x.username)));
     assert.equal(r.body.gnomes.length, 10);
     assert.equal(r.body.games.length, 10);
-    assert.deepEqual(Object.keys(r.body.games[0]).sort(), ['hide', 'tag', 'teams', 'treasure', 'username', 'wins']);
+    assert.deepEqual(Object.keys(r.body.games[0]).sort(), ['flag', 'hide', 'tag', 'teams', 'treasure', 'username', 'wins']);
     assert.equal(r.body.gnomeTotal, 30);
     // Kept: a new time doesn't show until the cache goes (rooms.onScore clears it).
     await account(store, 'fast');
@@ -195,7 +195,7 @@ test('GET /api/boards/mine: 401 without a session, {} for a guest, the session\'
     const g = await call('GET', '/api/boards/mine', { session: { username: 'gast', role: 'guest' } });
     assert.deepEqual([g.status, g.body], [200, {}]);
     const a = await call('GET', '/api/boards/mine?name=bram', { session: { username: 'anna', role: 'player' } });
-    assert.deepEqual(a.body, { races: { bike: { ms: 60_000, place: 2 } }, gnomes: 1, games: { wins: 1, hide: 1, tag: 0, treasure: 0, teams: 0 } });
+    assert.deepEqual(a.body, { races: { bike: { ms: 60_000, place: 2 } }, gnomes: 1, games: { wins: 1, hide: 1, tag: 0, treasure: 0, teams: 0, flag: 0 } });
   } finally {
     await done();
   }

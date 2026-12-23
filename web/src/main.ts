@@ -85,6 +85,7 @@ import { api, errorText, Net, type Me, type Rules, type ServerMsg } from './net/
 import { Rooms } from './ui/rooms';
 import { DuelLine } from './ui/duelLine';
 import { beatenBanner, BigLine, waveBanner } from './ui/zombieLine';
+import { MatchCalls } from './ui/matchCalls';
 import { PadNav } from './ui/padNav';
 import { StallChip } from './ui/stall';
 import { PolicePage } from './world/police';
@@ -2022,6 +2023,18 @@ games.onBeaten = (wave, mine, whole) => {
   if (weapon.enabled) combat.waveBeaten();
 };
 const bigLine = new BigLine();
+const matchCalls = new MatchCalls();
+/** A match between teams calls out the lead, the last tags, the last minute and the last ten seconds (ui/matchCalls.ts). */
+function callMatch(): void {
+  const now = net.connected ? games.match() : null;
+  for (const call of matchCalls.step(now)) {
+    if (combat.alive || call !== 'tick') combat.matchCall(call);
+    if (call === 'tick' || !now) continue;
+    const how = now.mine > now.theirs ? 'match.ahead' : now.mine < now.theirs ? 'match.behind' : 'match.even';
+    const sub = now.round ? t(games.view.flag?.assault?.def === games.team ? 'match.hold' : 'match.take') : t(how, { a: now.mine, b: now.theirs });
+    hud.announce(t(`match.${call}`), call === 'nearly' || call === 'nearlyThem' ? t('match.goal', { a: now.mine, b: now.theirs, goal: now.goal ?? 0 }) : sub);
+  }
+}
 /** Zombies together: the teammates who are down, where they lie (ui/tactics.ts, both maps); not yourself. */
 const downedMates = () => (games.zombies && me ? games.view.zombies?.down ?? [] : []).flatMap((name) => {
   const at = name === me?.username ? null : avatars.position(name);
@@ -3655,7 +3668,7 @@ net.onMessage = (m: ServerMsg) => {
       break;
     case 'flag': // Steal the flag: taken, dropped, returned or captured (server/flags.mjs): a line and a sound
       games.flagHud?.event(m, me?.username ?? '', games.team === 'blue' || games.team === 'red' ? games.team : null, !!games.assault);
-      if ((m.ev as string) === 'swapped') objective.remind(); // (server/flags.mjs swap; net/client.ts lists the others) // the markers again: your base is the other one now
+      objective.remind((m.ev as string) === 'swapped' ? undefined : 5000); // (server/flags.mjs swap; net/client.ts lists the others) // the markers again: your base is the other one now
       break;
     case 'fbz': // Steal the flag's bazooka (server/flagBazooka.mjs): your team's taken from its rack (a line, a sound), your rockets left
       if (m.ev === 'left') weapon.rocketsLeft = m.n;
@@ -3769,6 +3782,12 @@ net.onMessage = (m: ServerMsg) => {
       if (m.from && finite(m.from.x) && finite(m.from.z)) combat.hitFrom(Math.atan2(-(m.from.x - player.x), -(m.from.z - player.z)) - player.yaw);
       else if (hitAngle(m.by) !== null) combat.hitFrom(hitAngle(m.by)!);
       if (paintball.on && me) paintedBy(me.username, m.by); // on your own figure (the parachute's view, a seat)
+      break;
+    case 'heal': // a team game, out of the fight (server/wounds.mjs)
+      if (finite(m.hp) && combat.alive) combat.hurt(m.hp);
+      break;
+    case 'assist':
+      combat.assist(m.victim, finite(m.n) ? m.n : 0);
       break;
     case 'rally':
       tactics.called(m.name, m.x, m.y, m.z);
@@ -4851,6 +4870,7 @@ renderer.setAnimationLoop((now: number) => {
     assaultCamp.update();
     games.flagHud?.update(games.flagOn ? games.view.flag ?? null : null, me?.username ?? '');
     resultsPanel.update();
+    callMatch();
     objective.update(games.flagOn ? games.view.flag ?? null : null, flagTeam(), combat.alive, camera, { x: player.x, y: player.feet, z: player.z }, flagCarrier, me?.username ?? '');
     // The cars: E or Triangle next to one gets you in (unless two are in it already), and out again.
     // A wreck or one gone in a team match (world/vehicleWear.ts) is none: no "get in", and the bike's and horse's prompts free.

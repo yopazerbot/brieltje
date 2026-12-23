@@ -15,7 +15,9 @@ import './objective.css';
  *   a few seconds each time you come back, a small marker over each flag that matters: "Their flag · 220 m", and "Your
  *   flag" when it is away from home (in Attack and defend the defenders' always: it is theirs to guard). Over the flag
  *   when it is in view, at the left or right edge with an arrow when it is not; never in the middle of the view (it
- *   moves up out of the crosshair's way and fades) and never over the touch buttons. It fades out by itself.
+ *   moves up out of the crosshair's way and fades) and never over the touch buttons. It fades out by itself, and comes
+ *   back for a few seconds whenever a flag is taken, dropped or brought home (main.ts, remind).
+ * - While you carry their flag, the way home with it: "Bring it home · 140 m".
  *
  * Everything the server sends goes in as text only (textContent).
  */
@@ -108,7 +110,8 @@ export class Objective {
     if (on && alive && !this.wasAlive) this.until = Math.max(this.until, now + BACK_MS); // back at your base
     this.wasOn = on;
     this.wasAlive = alive;
-    const show = on && alive && now < this.until && v?.assault?.phase !== 'break';
+    const carrying = on && alive && !!v && v.flags[mine === 'blue' ? 'red' : 'blue'].at === 'carried' && v.flags[mine === 'blue' ? 'red' : 'blue'].by === myName;
+    const show = on && alive && (now < this.until || carrying) && v?.assault?.phase !== 'break';
     if (!show || !v || !mine) {
       this.hide('theirs');
       this.hide('yours');
@@ -133,12 +136,14 @@ export class Objective {
     const placed: DOMRect[] = [];
     for (const which of ['theirs', 'yours'] as const) {
       const team = which === 'theirs' ? theirs : mine;
-      const at = want[which] ? this.flagAt(v, team, where, myName) : null;
+      // You carry theirs: its marker is the way home with it, for as long as you do.
+      const bring = which === 'theirs' && carrying;
+      const at = bring ? this.homeOf(v, mine) : want[which] ? this.flagAt(v, team, where, myName) : null;
       if (!at) {
         this.hide(which);
         continue;
       }
-      placed.push(this.place(which, team, at, me, camera, w, h, touch, placed));
+      placed.push(this.place(which, bring ? mine : team, at, me, camera, w, h, touch, placed, bring));
     }
   }
 
@@ -151,6 +156,12 @@ export class Objective {
     return { x, y, z };
   }
 
+  /** Where a flag you carry has to go: your own stand, or in Attack and defend the attackers' camp. */
+  private homeOf(v: FlagGameView, mine: FlagTeam): { x: number; y: number; z: number } {
+    const [x, z, y] = baseOf(fieldOf(v.field), mine, !!v.swapped).stand;
+    return { x, y, z };
+  }
+
   private hide(which: Which): void {
     const m = this.marks[which];
     if (!m.shown) return;
@@ -159,14 +170,14 @@ export class Objective {
   }
 
   /** One marker put on screen: over the flag in view, else at the edge it is towards. Returns where it went. */
-  private place(which: Which, team: FlagTeam, at: { x: number; y: number; z: number }, me: { x: number; y: number; z: number }, camera: THREE.PerspectiveCamera, w: number, h: number, touch: boolean, taken: DOMRect[]): DOMRect {
+  private place(which: Which, team: FlagTeam, at: { x: number; y: number; z: number }, me: { x: number; y: number; z: number }, camera: THREE.PerspectiveCamera, w: number, h: number, touch: boolean, taken: DOMRect[], bring = false): DOMRect {
     const m = this.marks[which];
     const d = Math.hypot(at.x - me.x, at.z - me.z);
     const metres = d < 100 ? Math.round(d) : Math.round(d / 10) * 10;
-    const key = `${which}:${team}:${metres}:${t('obj.theirs', { m: 0 })}`;
+    const key = `${which}:${bring}:${team}:${metres}:${t('obj.theirs', { m: 0 })}`;
     if (key !== m.key) {
       m.key = key;
-      m.text.textContent = t(which === 'theirs' ? 'obj.theirs' : 'obj.yours', { m: metres });
+      m.text.textContent = t(bring ? 'obj.bring' : which === 'theirs' ? 'obj.theirs' : 'obj.yours', { m: metres });
       m.el.style.setProperty('--team', FLAG_COLORS[team]);
     }
     const mw = m.el.offsetWidth || 120;

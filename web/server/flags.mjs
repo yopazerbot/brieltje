@@ -90,6 +90,8 @@ export const GUARD_R = 20;
 /** m and ms: a teammate this near the carrier in the last ASSIST_MS before a capture has an assist. */
 export const ASSIST_R = 10;
 export const ASSIST_MS = 10_000;
+/** ms between two lines to a player exploring who stands at a flag (exploring). */
+const HINT_MS = 20_000;
 /** ms a dropped flag lies before it goes home by itself. */
 export const RETURN_MS = 30_000;
 /** ms down before you are back at your base. */
@@ -417,10 +419,26 @@ export class FlagGame {
     return { spawn: 0, x: q.x, y: q.y, z: q.z, face: q.face };
   }
 
-  /** Whether player `name` (`p`) may touch a flag now: alive, on foot or on a bike, not in a car, a helicopter or a drop. */
+  /**
+   * Whether player `name` (`p`) may touch a flag now: alive, armed, on foot or on a bike, not in a car, a helicopter or a
+   * drop. Armed: someone exploring can't be hit (Game.hit), so they would carry it home untouched (damage avoidance).
+   */
   canTouch(name, p, now) {
     const g = this.game;
-    return !!p && !p.guard && p.alive && !!p.state && !g.carOf?.(name) && !g.helis?.of(name) && !g.horseOf?.(name) && !g.dropping?.(p, now) && !p.state.flying;
+    return !!p && !p.guard && p.alive && !!p.state?.armed && !g.carOf?.(name) && !g.helis?.of(name) && !g.horseOf?.(name) && !g.dropping?.(p, now) && !p.state.flying;
+  }
+
+  /** The carrier went exploring: their page is told why the flag dropped. */
+  holstered(p) {
+    this.game.send(p.ws, { t: 'system', text: 'You put your gun away, so the flag dropped. Only someone who can be hit may carry it.', code: 'flagHolster' });
+  }
+
+  /** Someone exploring at a flag: a line, now and then, why nothing happens. */
+  exploring(p, now) {
+    if (!p?.alive || !p.state || p.state.armed || p.guard || now - (p.flagHint ?? -Infinity) < HINT_MS) return;
+    if (!FLAG_TEAMS.some((t) => this.flags[t].at !== 'carried' && this.near(p.state, this.flags[t].x, this.flags[t].y, this.flags[t].z, TOUCH))) return;
+    p.flagHint = now;
+    this.game.send(p.ws, { t: 'system', text: 'You are exploring, so you cannot touch a flag. Choose Action in the menu to join the match.', code: 'flagExplore' });
   }
 
   near(st, x, y, z, reach) {
@@ -465,6 +483,12 @@ export class FlagGame {
         events.push(this.drop(team, now));
         continue;
       }
+      if (!st.armed) { // put the gun away: nobody could hit them any more, so the flag stays here
+        this.holstered(p);
+        Object.assign(f, { x: round(st.x), y: round(st.y), z: round(st.z) });
+        events.push(this.drop(team, now));
+        continue;
+      }
       Object.assign(f, { x: round(st.x), y: round(st.y), z: round(st.z) });
     }
     for (const team of FLAG_TEAMS) {
@@ -479,7 +503,11 @@ export class FlagGame {
     for (const name of names) {
       const p = g.players.get(name);
       const mine = this.teams[name];
-      if (!mine || !this.canTouch(name, p, now)) continue;
+      if (!mine) continue;
+      if (!this.canTouch(name, p, now)) {
+        this.exploring(p, now);
+        continue;
+      }
       const st = p.state;
       const theirs = other(mine);
       const own = this.flags[mine];

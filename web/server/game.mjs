@@ -95,6 +95,7 @@ import { Baubles } from './baubles.mjs';
 import { StreetCars } from './streetCars.mjs';
 import { streetOf, streetSpec } from '../shared/streetCars.mjs';
 import { fireClock, HitCheck, makeSight, note, notedAt, WAIT } from './hitCheck.mjs';
+import { ASSIST, mend, Wounds } from './wounds.mjs';
 
 /** /parachute (manualDrop): once every CHUTE_MS, and not within HURT_CALM_MS of being hit. */
 const CHUTE_MS = 60_000;
@@ -639,6 +640,7 @@ export class Game {
     this.epoch = 0; // raised by every game's start or stop (server/modes.mjs begin) and every new round: a rocket in flight lands only in its own (rocket)
     this.scoresAt = -Infinity; // the last score list sent for a draw or holster, and one held back (armedScores)
     this.scoresDue = false;
+    this.wounds = new Wounds(); // who hurt whom a moment ago: the assists (server/wounds.mjs)
     this.sent = new Map(); // 'c' + car id, 'h' + horse, 'k' + bike id, 'b' + strongman id -> its fields in the last tick
     this.carAt = {}; // car id -> when its pose was taken (the server's clock, ms)
     this.horseAt = this.horses.map(() => 0);
@@ -3109,6 +3111,8 @@ export class Game {
     if (shooter && shooter !== target && !cop) shooter.hitAt = now; // nor a seat right after hitting someone (fightRefused)
     // Shooting an officer frees the holster (above) but still holds a seat: no shot at an officer and straight into a car.
     if (shooter && target.police) shooter.copHitAt = now;
+    const counts = !!shooter && !target.guard && !shooter.guard && !cop; // between players only: no guard, no officer
+    if (counts) this.wounds.hit(target, name, shooter, amount, now);
     if (target.hp > 0) return this.send(target.ws, { t: 'hurt', hp: target.hp, by: name });
 
     target.alive = false;
@@ -3122,6 +3126,13 @@ export class Game {
     if (real) target.score.deaths++;
     if (real) shooter.score.kills++;
     if (real) shooter.score.points += POINTS.kill + (head ? POINTS.headshot : 0);
+    // Whoever hurt them badly a moment before has an assist: points of their own, no kill and nothing for the team's score.
+    for (const n of counts ? this.wounds.helpers(target, name, this.players, now) : []) {
+      const helper = this.players.get(n);
+      if (helper === target) continue;
+      helper.score.points += ASSIST.points;
+      this.send(helper.ws, { t: 'assist', victim: targetName, n: ASSIST.points });
+    }
     target.weapons = this.loadout(targetName, target); // dropped what they picked up
     if (tellKill) tellKill({ t: 'kill', killer: name, victim: targetName, head, w });
     else this.broadcastFrom({ t: 'kill', killer: name, victim: targetName, head, w }, this.gate.insideOf(target) ? target : shooter); // not to those it is hidden from
@@ -3153,6 +3164,7 @@ export class Game {
     p.nades.fill(0);
     p.protectedUntil = now + (this.modes.safeMs ?? PROTECT_MS);
     p.backAt = now; // out of the fight before it: holstering counts at once (state)
+    this.wounds?.forget(p); // whole again: no assist from before
     p.thrown = []; // and its grenades still in the air with it: they neither hold the holster nor go off for the one back
     // Steal the flag: always at the player's own base, on the ground (server/flags.mjs). The teams game: at their team's
     // start (server/modes.mjs teamSpot), by parachute after a death when the rule says so, as before.
@@ -3400,6 +3412,10 @@ export class Game {
       else if (p.drop) this.dropCheck(p, now); // or not coming down
     });
     safely('tick.modes', () => this.modes.tick(now, TICK_MS));
+    // In a team game health comes back slowly, out of the fight only and not all of it (server/wounds.mjs).
+    if (this.modes.teamGame && this.modes.state.phase === 'playing') {
+      for (const [, p] of this.players) safely('tick.mend', () => { if (mend(p, TICK_MS, now)) this.send(p.ws, { t: 'heal', hp: p.hp }); });
+    }
     safely('tick.guards', () => this.flagGuards?.tick(now)); // Steal the flag's guards walk, look and shoot (server/flagGuards.mjs)
     safely('tick.police', () => this.police?.tick(now)); // the officers come, chase, take in or shoot; heat cools (server/police.mjs)
     safely('tick.bikes', () => this.bikeHits.home()); // a knocked bike left lying goes back to its spot

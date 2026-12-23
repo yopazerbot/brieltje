@@ -5,6 +5,7 @@ import { keepRun } from '../start';
 import type { LootKind } from '../../shared/loot.mjs';
 import { PORTALS } from '../../shared/portals.mjs';
 import type { FlagGameView, FlagHud, FlagTeam } from './flagHud';
+import type { MatchNow } from './matchCalls';
 import type { AssaultView } from '../world/assaultCamp';
 
 /**
@@ -341,6 +342,20 @@ export class Games {
   /** Your team in the teams game, or in Steal the flag. */
   get team(): Team | FlagTeam | null {
     return this.view.kind === 'teams' || this.view.kind === 'flag' ? this.view.teams?.[this.me] ?? null : null;
+  }
+
+  /** The match between teams as it stands for you (ui/matchCalls.ts), or null: no such game, watching, or in neither team. */
+  match(): MatchNow | null {
+    const v = this.view;
+    const team = this.team;
+    if ((v.kind !== 'teams' && v.kind !== 'flag') || !team) return null;
+    const a = v.flag?.assault;
+    const other = Object.keys(v.score ?? {}).find((k) => k !== team);
+    return {
+      kind: v.kind, round: a ? String(a.round) : '', playing: v.phase === 'playing' && (!a || a.phase === 'live') && !v.flag?.sudden,
+      left: this.offline ? this.frozen : this.ends - performance.now(),
+      mine: v.score?.[team] ?? 0, theirs: other ? v.score?.[other] ?? 0 : 0, goal: v.kind === 'teams' ? v.goal ?? null : null,
+    };
   }
 
   /** Your zombies beaten in this game (alone the one name there is). */

@@ -15,7 +15,7 @@ const placeName = (id: string) => (PLACES.includes(id) ? t(`portal.${id}` as Pla
 type Tab = 'zombies' | 'races' | 'gnomes' | 'games' | 'fights';
 const TABS: Tab[] = ['zombies', 'races', 'gnomes', 'games', 'fights'];
 /** The party games on their board, each a column (server/store.mjs GAME_KINDS), headed by the game's own name. */
-const GAMES = ['hide', 'tag', 'treasure', 'teams'] as const;
+const GAMES = ['hide', 'tag', 'treasure', 'teams', 'flag'] as const;
 /** The routes' boards answer and your own lines are kept this long (ms): the server builds the boards every 15 s too. */
 const KEEP_MS = 15_000;
 /** A board shows at most this many rows (the server sends ten). */
@@ -84,9 +84,9 @@ function readBoards(raw: unknown): Boards {
   for (const x of list(o.games)) {
     const v = rec(x);
     const n = name(v.username), wins = whole(v.wins, 0, BIG);
-    const each = GAMES.map((k) => whole(v[k], 0, BIG));
+    const each = GAMES.map((k) => whole(v[k] ?? 0, 0, BIG));
     if (n === null || wins === null || each.some((w) => w === null)) continue;
-    games.push({ name: n, wins, hide: each[0]!, tag: each[1]!, treasure: each[2]!, teams: each[3]! });
+    games.push({ name: n, wins, hide: each[0]!, tag: each[1]!, treasure: each[2]!, teams: each[3]!, flag: each[4]! });
   }
   return { races, gnomes, games, total };
 }

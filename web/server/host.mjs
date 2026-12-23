@@ -377,7 +377,10 @@ export class Host {
     // A flag game (Steal the flag, Attack and defend): each player's helpers' credit on top (server/flags.mjs WORTH).
     const f = state.kind === 'flag' ? state.f : null;
     this.award(here, winners, extra, f?.eveningBonus ? (n) => f.eveningBonus(n) : null);
-    if (['hide', 'tag', 'treasure', 'teams'].includes(state.kind)) this.game.partyWon?.(state.kind, winners); // the all-time board of party games won
+    // The all-time board of party games won (Steal the flag and Attack and defend together as `flag`). A flag game only
+    // when a real player was on the other side: a win over the guards alone is no win (win farming).
+    const beaten = state.kind !== 'flag' || (winners.length > 0 && here.some((n) => !this.game.players.get(n)?.guard && state.teams?.[n] && !winners.includes(n)));
+    if (['hide', 'tag', 'treasure', 'teams', 'flag'].includes(state.kind) && beaten) this.game.partyWon?.(state.kind, winners);
     this.history.push({ kind: state.kind, at: Date.now(), winners });
     if (this.history.length > 50) this.history.shift();
     // A team game's awards (server/awards.mjs, chosen by the server from its own counts): kept for tonight's board.
