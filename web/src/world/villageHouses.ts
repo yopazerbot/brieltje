@@ -156,6 +156,19 @@ export const VILLAGE_HOUSES: readonly (readonly [name: string, reach: number])[]
   ['vh_clinker_solar', 350], // x -202.0, z -1054.0: a beige villa under low violet-brown roofs, solar panels over its garage
   ['vh_balcony_hip', 350], // x -187.0, z -1069.0: a square villa with a loggia under a wide hipped roof
   ['vh_corner_plaster', 350], // x -125.0, z -1067.0: a low house of worn white plaster on the corner
+  ['vh_tile_villa', 350], // x 1308.0, z 244.0: a yellow-beige villa under low hipped roofs, two white arched garage doors, the junction in Blekte (tools/village_houses_b32.py)
+  ['vh_gable_drive', 350], // x 1312.0, z 222.0: a long taupe house, a wide dark garage door in its plain gable
+  ['vh_brick_manor', 350], // x 1260.0, z 233.0: an orange-red manor under dark hipped roofs, its coach house beside it, brick piers and a beech hedge
+  ['vh_black_slot', 350], // x 1264.0, z 265.0: long grey bricks, a tall slit of glass and a niche clad in black
+  ['vh_glazed_red', 350], // x 1268.0, z 258.0: its red brick neighbour under black glazed tiles, a picket fence
+  ['vh_black_shutters', 350], // x 1268.0, z 174.0: a long low pale cottage right on the road, black louvred shutters
+  ['vh_sandstone_bands', 350], // x 1299.0, z 171.0: an L of mottled brick with sandstone bands on the corner, a chimney with a metal hood
+  ['vh_green_shutters', 350], // x 1296.0, z 272.0: a red-brown gable to the junction, cream shutters edged in green
+  ['vh_corner_pane', 350], // x 1352.0, z 213.0: a new taupe pair under one hipped roof, windows round its corners
+  ['vh_two_arches', 350], // x 1357.0, z 175.0: a whitewashed barn front with two tall arched doors, a brick house across behind it
+  ['vh_flower_sill', 350], // x 1375.0, z 181.0: a narrow tall house of dark red brick, geraniums on its sill
+  ['vh_chimney_dormer', 350], // x 1373.0, z 220.0: a pink-beige house, a tall chimney and a brick dormer through its front slope
+  ['vh_brown_long', 350], // x 1338.0, z 168.0: a long low brown house, its shutters closed, behind a purple beech hedge
   ['kapellenhoek_home', 350], // x 616.5, z -352.6: home 4, the brick house on Kapellenhoek (tools/kapellenhoek_home.py, world/walkIn.ts)
   ['fb_stables_1255', 350], // x 1254.8, z -569.5: a cow stable of three halls with an open bay (tools/farm_buildings.py)
   ['fb_shed_31', 350], // x 30.5, z -956.4: a long machine shed with an open bay
