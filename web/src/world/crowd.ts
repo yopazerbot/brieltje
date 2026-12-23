@@ -114,8 +114,9 @@ if (vLayer > -0.5 && vLayer < 9.5) {
 }
 `;
 /** What of the sky a point sees past its own body: all of what comes from all round, and a little of a lamp's or the sun's (their shadows aren't drawn on it). */
+/** How much sky a point sees, as the tool measured it with the arms hanging. Never none: the arms move away, and cloth beside cloth still lights it (a jacket's sides stood pitch black in the shade). */
 export const CROWD_SKY = /* glsl */ `
-reflectedLight.indirectDiffuse *= vSky;
+reflectedLight.indirectDiffuse *= 0.34 + 0.66 * vSky;
 reflectedLight.indirectSpecular *= vSky * vSky;
 reflectedLight.directDiffuse *= 0.55 + 0.45 * vSky;
 reflectedLight.directSpecular *= vSky;
