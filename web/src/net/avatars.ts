@@ -136,6 +136,7 @@ export function loadOfficers(): Promise<boolean> {
     .then(async (m) => {
       if (!(await m.officerReady)) return false;
       officerModule = m;
+      m.officersCompile(officerShaders);
       for (const f of officersIn) f();
       return true;
     })
@@ -147,6 +148,8 @@ export function loadOfficers(): Promise<boolean> {
   return officerLoad;
 }
 let officerSettled = false;
+/** Has an officer's shader made beside the page's work, before the first is seen (main.ts). */
+export const officerShaders: { compile?: (root: THREE.Object3D) => Promise<unknown> } = {};
 /** Whether loading the officer's model has ended (in, or given up), so an officer alone can come now. */
 export const officersSettled = (): boolean => officerSettled;
 /** An officer's figure, whoever's page draws it (also alone: world/police.ts): the patrol officer once its model is in, till then the uniform. */

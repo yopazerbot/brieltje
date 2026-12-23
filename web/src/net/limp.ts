@@ -71,9 +71,10 @@ const _q2 = new THREE.Quaternion();
 const _s = new THREE.Vector3();
 
 /** `body`'s animate, with the fall of `figure` (its skinned mesh) left to physics. `low`: whether the plain fall must do.
- * `gun`: the one in their hands now. */
-export function limping(body: Body, figure: THREE.SkinnedMesh, low: () => boolean, gun: () => THREE.Object3D | null): Body {
-  const byName = new Map(figure.skeleton.bones.map((b) => [b.name, b]));
+ * `gun`: the one in their hands now. `named`: another skeleton's own name for one of these bones ('' for none). */
+export function limping(body: Body, figure: THREE.SkinnedMesh, low: () => boolean, gun: () => THREE.Object3D | null, named: (bone: string) => string = (n) => n): Body {
+  const own = new Map(figure.skeleton.bones.map((b) => [b.name, b]));
+  const byName = { get: (n: string) => own.get(named(n)) };
   const joints = PART_BONES.map((n) => byName.get(JOINTS[n]));
   const moved: Moved[] = [];
   for (const [name, part, to, bend] of DRIVEN) {

@@ -3,6 +3,7 @@ import { homeAt } from '../../shared/homes.mjs';
 import { addHeat, cooled, heatLevel, HEAT, newHeat, newOfficer, OFFICER, officerName, seesWay, spawnSpot, stepOfficer, type Heat, type Officer } from '../../shared/police.mjs';
 import WEAPONS from '../../shared/weapons.json';
 import { noShoot } from '../../shared/zones.mjs';
+import type { Blow } from '../net/limp';
 import { loadOfficers, officerFigure, officersSettled } from '../net/avatars';
 import { clearHands, raiseHands } from '../net/handsUp';
 import type { Body } from '../net/swat';
@@ -148,11 +149,11 @@ export class PolicePage {
   }
 
   /** Alone: your shot hit officer `name` for `amount`: true when it was one of the police (main.ts does nothing more). */
-  hit(name: string, amount: number): boolean {
+  hit(name: string, amount: number, by?: Blow): boolean {
     const s = this.officers.find((q) => q.name === name);
     if (!s) return false;
     if (!s.alive) return true;
-    s.body.flinch?.();
+    s.body.flinch?.(by);
     s.hp -= amount;
     if (s.hp <= 0) {
       s.alive = false;

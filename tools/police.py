@@ -16,17 +16,18 @@ little broader than a villager, dressed here:
   - shoulder epaulettes, a radio on the left of the chest with its short aerial, a plain metal badge shape on the right
     (no emblem);
   - a black duty belt with a buckle, pouches round it and a holster on the right hip;
-  - navy trousers with a light stripe down the outside of each leg, black boots;
+  - navy trousers, black boots;
   - a navy peaked cap with a chequered band and a stiff black peak;
   - a moustache (group 8), laid on the sculpted face's own upper lip (the sculpt's beard has none there), which the game
     shows on one officer in three.
 Colours by slot in the UVs as the villagers' (u: slot + 16 * group + 0.5, v: 1 - shade); the game paints them
 (src/net/officer.ts) from a palette of 16 colours, with no texture at all.
 
-Clips (police_<Clip>, 15 keys a second, in place): Idle (standing about), Walk and Jog (purposeful, upright), Spot
-(seen you: the left hand to the radio on his chest, the right arm pointing ahead, 2 s, played once), Cuff (bent a
-little forward, the hands working low in front: the arrest), Aim (both hands on a pistol held out at chest height; the
-game lays its arms over the walk, the jog or the stand). The armature's extras give each loop's metres (`clips`).
+Clips (police_<Clip>, 15 keys a second, in place), from recordings of people (tools/recorded.py; docs/CREDITS.md): Walk,
+Jog, Run, Idle, and two looks round (Look, Look2). Made over a recorded stand: Spot (seen you: the left hand to the radio on
+his chest, the right arm pointing ahead, 2 s, played once), Cuff (bent a little forward, the hands working low in front:
+the arrest), Aim (both hands on a pistol held out) and Low (the pistol at the ready, down in front); the game lays the
+arms of these two over the walk, the run or the stand. The armature's extras give each loop's metres (`clips`).
 
 Output: one GLB (Y up, metres, facing +z, i.e. Blender -y): a node police holding the armature police_rig, the
 skinned mesh police_body (about 6,250 triangles) and police_far (about 1,500, for further off), on the same bones.
@@ -178,8 +179,8 @@ LEVELS = {}  # the heights the dressing settled on, for the gear and the letteri
 
 
 def police_dress(S):
-    """The officer on the sculpted body: broader in the chest and shoulders; the vest, its bands, the duty belt, the
-    trousers' stripes and the boots cut and coloured; the vest stood out from the jacket. Changes S in place."""
+    """The officer on the sculpted body: broader in the chest and shoulders; the vest, its bands, the duty belt
+    and the boots cut and coloured; the vest stood out from the jacket. Changes S in place."""
     co, faces, look, group, wts = S["co"], S["faces"], S["look"], S["group"], S["weights"]
     J = S["joints"]
     s9 = H / 1.79
@@ -228,18 +229,6 @@ def police_dress(S):
             else:
                 new = (HIVIS, 1.0)
             vest_v.update(f)
-        elif sl == BOTTOM and c.z > boot_top + 0.02 * s9:
-            # The stripe down the outside of the leg: faces whose way out from the leg's line is the leg's outside.
-            for s, sg in SIDES:
-                if c.x * sg <= 0:
-                    continue
-                a, b = J[f"UpperLeg{s}"], J[f"Foot{s}"]
-                d = (b - a).normalized()
-                q = a + d * (c - a).dot(d)
-                r = c - q
-                r.z = 0
-                if r.length > 1e-4 and r.normalized().dot(Vector((sg, 0, 0))) > 0.9 and c.z < J["Hips"].z - 0.04 * s9:
-                    new = (STRIPE, 1.0)
         if new:
             look[fi] = new
     skin_faces = [f for f, (sl, _), g in zip(faces, look, group) if g == 0]
@@ -248,6 +237,26 @@ def police_dress(S):
         co[i] = co[i] + nrm[i] * VEST
     for i in belt_v - vest_v:
         co[i] = co[i] + nrm[i] * 0.011
+    # ---- Boots, not feet: the toes and the arch filled in, to the hull round each foot.
+    for s, sg in SIDES:
+        ankle = J[f"Foot{s}"]
+        ids = sorted({i for f, (sl, _), g in zip(faces, look, group) if g == 0 and sl in (SHOES, SOLE) for i in f if co[i].x * sg > 0 and co[i].z < ankle.z * 0.95})
+        bm = bmesh.new()
+        for i in ids:
+            bm.verts.new(co[i])
+        hull = bmesh.ops.convex_hull(bm, input=bm.verts[:])
+        tree = BVHTree.FromPolygons([v.co[:] for v in bm.verts], [[v.index for v in f.verts] for f in bm.faces]) if not bm.verts.index_update() else None
+        bm.free()
+        y0, y1 = min(co[i].y for i in ids), max(co[i].y for i in ids)
+        xm = sum(co[i].x for i in ids) / len(ids)
+        for i in ids:
+            p = co[i]
+            mid = Vector((xm, min(y1 - 0.05, max(y0 + 0.05, p.y)), ankle.z * 0.4))
+            d = p - mid
+            hit = tree.ray_cast(mid, d.normalized(), 0.4) if d.length > 1e-4 else (None,)
+            if hit[0] is not None:
+                k = smooth((ankle.z * 0.95 - p.z) / (ankle.z * 0.3))
+                co[i] = p.lerp(hit[0] + d.normalized() * 0.004, k)
     # ---- The moustache. The sculpt's beard has none over the lip (only two strands by the corners of the mouth, under
     # the skin, that showed as dark nicks): it goes, and a moustache is laid on the sculpted face's own upper lip, a
     # little grid cast onto it, thickest in the middle, thinner and a little lower towards the corners.
@@ -542,92 +551,130 @@ def arms_ik(B, p, s, target, pole):
     p.ik[n(f"UpperArm{s}")] = (target, pole, n(f"LowerArm{s}"), n(f"Hand{s}"))
 
 
-def stand(B, p, t, w=0.0):
-    V["stand_feet"](B, p, w, spread=0.03)
+def over_stand(B, arms, stoop=0.0, after=None):
+    """Someone standing (recorded), the arms made by `arms(p, t)`: (pose of a time, the recording's length). `after` changes the rest."""
+    M = V["recorded_moves"]()
+    clip = M.whole("m_idle_neutral_01")
+    T = V["even"](clip.seconds)
+    at = [0.0]
+    f, _ = M.fit(B, clip, "m", Pose, stoop=stoop, arms=lambda p, u, D: arms(p, at[0]))
+
+    def pose(t):
+        at[0] = t
+        p = f(t / T)
+        if after:
+            after(p, t)
+        return p
+
+    return pose, T
+
+
+def turn(p, b, q):
+    """A bone turned further from how the recording has it."""
+    p.abs[b] = q @ p.abs[b]
 
 
 def spot_clip(B):
-    """Seen you: the left hand up to the radio on his chest, the head bent to it a moment, the right arm out pointing
-    ahead; 2 s, then back as he was."""
+    """Seen you: the left hand to the radio on his chest, the right arm out ahead, pointing; 2 s, played once."""
     n, J = B.n, B.j
     L = 2.0
+    s9 = B.H / 1.79
     radio = LEVELS["radio"]
 
-    def pose(t):
-        p = Pose()
-        stand(B, p, t, 0.3)
-        on = kf(t, L + 0.5, [(0.0, 0.0), (0.25, 1.0), (1.7, 1.0), (2.0, 0.0), (L + 0.49, 0.0)])
-        pt = kf(t, L + 0.5, [(0.0, 0.0), (0.35, 1.0), (1.55, 1.0), (1.95, 0.0), (L + 0.49, 0.0)])
-        # The left hand to the radio.
-        shL = J["UpperArmL"]
-        rest = J["HandL"] + Vector((0.01, -0.02, 0.0))
-        at = radio + Vector((0.015, -0.035, -0.055))
-        arms_ik(B, p, "L", rest.lerp(at, on), Vector((1.0, 0.6, -0.8)))
-        p.rel[n("HandL")] = euler(pitch=-30 * on, yaw=20 * on)
-        # The right arm out ahead, pointing, a little to the right.
-        shR = J["UpperArmR"]
-        restR = J["HandR"] + Vector((-0.01, -0.02, 0.0))
-        aim = shR + Vector((-0.08, -0.6, 0.03)) * (B.H / 1.79)
-        arms_ik(B, p, "R", restR.lerp(aim, pt), Vector((-0.6, 0.6, -1.0)))
-        p.rel[n("HandR")] = euler(pitch=-6 * pt)
-        p.rel[n("Neck")] = euler(pitch=4 * on, roll=-5 * on)
-        p.rel[n("Head")] = euler(pitch=6 * on, roll=-8 * on, yaw=6 * on)
-        p.rel[n("Chest")] = euler(yaw=-4 * pt)
-        V["breathe"](p, B, t)
-        V["finish_stand"](B, p)
-        return p
+    def when(t):
+        return (kf(t, L + 0.5, [(0.0, 0.0), (0.3, 1.0), (1.75, 1.0), (2.05, 0.0), (L + 0.49, 0.0)]),
+                kf(t, L + 0.5, [(0.0, 0.0), (0.15, 0.0), (0.5, 1.0), (1.55, 1.0), (1.95, 0.0), (L + 0.49, 0.0)]))
 
+    def arms(p, t):
+        on, pt = when(t)
+        rest = J["HandL"] + Vector((0.01, -0.02, 0.0))
+        arms_ik(B, p, "L", rest.lerp(radio + Vector((0.015, -0.035, -0.055)), on), Vector((1.0, 0.6, -0.8)))
+        p.rel[n("HandL")] = euler(pitch=-30 * on, yaw=20 * on)
+        sh = J["UpperArmR"]
+        restR = J["HandR"] + Vector((-0.01, -0.02, 0.0))
+        # By way of a bent arm: a hand that goes straight from the hip to there swings up like a gate.
+        aim = sh + Vector((-0.08, -0.6, 0.03)) * s9
+        by = restR.lerp(aim, pt) + Vector((0, 0.12, 0.05)) * s9 * math.sin(math.pi * pt)
+        arms_ik(B, p, "R", by, Vector((-0.6, 0.6, -1.0)))
+        p.rel[n("HandR")] = euler(pitch=-6 * pt)
+
+    def after(p, t):
+        on, pt = when(t)
+        turn(p, n("Head"), euler(pitch=5 * on, roll=-7 * on, yaw=6 * on))
+        turn(p, n("Chest"), euler(yaw=-5 * pt))
+
+    pose, _ = over_stand(B, arms, after=after)
     return pose, L
 
 
 def cuff_clip(B):
-    """The arrest: bent a little forward, both hands low in front, working the cuffs; 1.2 s, looped."""
+    """The arrest: bent forward, both hands low in front, working the cuffs; a turn of the hands takes about 1.2 s."""
     n, J = B.n, B.j
-    L = 1.2
     s9 = B.H / 1.79
+    T = [1.0]
 
-    def pose(t):
-        p = Pose()
-        stand(B, p, t, 0.0)
-        ph = TAU * t / L
-        p.rel[n("Spine")] = euler(pitch=9)
-        p.rel[n("Chest")] = euler(pitch=8)
-        p.rel[n("Neck")] = euler(pitch=8)
-        p.rel[n("Head")] = euler(pitch=14 + 3 * math.sin(ph))
-        hz = J["Hips"].z + 0.16 * s9
+    def arms(p, t):
+        ph = TAU * round(T[0] / 1.2) * t / T[0]
+        hz = J["Hips"].z + 0.14 * s9
         wob = 0.015 * math.sin(ph * 2)
-        arms_ik(B, p, "L", Vector((0.05 * s9 + wob, -0.36 * s9, hz + wob)), Vector((1.0, 0.4, -1.0)))
-        arms_ik(B, p, "R", Vector((-0.05 * s9 + wob, -0.36 * s9, hz - wob)), Vector((-1.0, 0.4, -1.0)))
+        arms_ik(B, p, "L", Vector((0.05 * s9 + wob, -0.4 * s9, hz + wob)), Vector((1.0, 0.4, -1.0)))
+        arms_ik(B, p, "R", Vector((-0.05 * s9 + wob, -0.4 * s9, hz - wob)), Vector((-1.0, 0.4, -1.0)))
         p.rel[n("HandL")] = euler(pitch=-20, yaw=25 + 15 * math.sin(ph * 2))
         p.rel[n("HandR")] = euler(pitch=-20, yaw=-25 + 15 * math.sin(ph * 2))
-        V["finish_stand"](B, p)
-        return p
 
-    return pose, L
+    def after(p, t):
+        turn(p, n("Head"), euler(pitch=16))
+
+    pose, T[0] = over_stand(B, arms, stoop=20.0, after=after)
+    return pose, T[0]
 
 
 def aim_clip(B):
-    """A pistol held out in both hands at chest height, the right hand on the grip, the left cupping it; breathing."""
+    """A pistol held out in both hands, the left foot ahead, the knees giving, the weight forward (a shooter's stance)."""
     n, J = B.n, B.j
-    L = 2.0
     s9 = B.H / 1.79
+    lean = 7.0
 
-    def pose(t):
-        p = Pose()
-        stand(B, p, t, 0.0)
+    def arms(p, t):
         sh = J["UpperArmR"]
-        zc = sh.z - 0.06 * s9 + 0.004 * math.sin(TAU * t / L)
-        # The arms well out (as a cop holds a pistol on someone): the gun reads in front of the dark jacket.
+        zc = sh.z - 0.03 * s9
+        # The arms well out: the gun reads in front of the dark uniform.
         arms_ik(B, p, "R", Vector((-0.04 * s9, -0.56 * s9, zc)), Vector((-1.0, 0.3, -1.0)))
         arms_ik(B, p, "L", Vector((-0.005 * s9, -0.53 * s9, zc - 0.03 * s9)), Vector((1.0, 0.3, -1.0)))
         p.rel[n("HandR")] = euler(pitch=8, yaw=-6)
         p.rel[n("HandL")] = euler(pitch=8, yaw=20, roll=-20)
-        p.rel[n("Chest")] = euler(pitch=3)
-        p.rel[n("Head")] = euler(pitch=4)
-        V["finish_stand"](B, p)
-        return p
 
-    return pose, L
+    def after(p, t):
+        p.off[n("Hips")] = p.off[n("Hips")] + Vector((0.01, -0.02, -0.055)) * s9
+        for s, by, out in (("L", Vector((0.06, -0.17, 0)), 6), ("R", Vector((-0.07, 0.14, 0)), -28)):
+            at, pole, low, foot = p.ik[n("UpperLeg" + s)]
+            q = euler(yaw=out)
+            p.ik[n("UpperLeg" + s)] = (at + by * s9, q @ Vector(pole), low, foot)
+            for b in ("Foot", "Toe"):
+                turn(p, n(b + s), q)
+        for b, k in (("Spine", 0.5), ("Chest", 1.0), ("Neck", 0.6)):
+            turn(p, n(b), euler(pitch=lean * k))
+
+    return over_stand(B, arms, after=after)
+
+
+def low_clip(B):
+    """The pistol at the ready: in both hands before the belly, pointing at the ground ahead."""
+    n, J = B.n, B.j
+    s9 = B.H / 1.79
+
+    def arms(p, t):
+        z = J["Spine"].z + 0.09 * s9
+        arms_ik(B, p, "R", Vector((-0.05 * s9, -0.33 * s9, z)), Vector((-1.0, 0.45, -0.6)))
+        arms_ik(B, p, "L", Vector((-0.005 * s9, -0.32 * s9, z - 0.03 * s9)), Vector((1.0, 0.45, -0.6)))
+        p.rel[n("HandR")] = euler(pitch=22, yaw=-10)
+        p.rel[n("HandL")] = euler(pitch=18, yaw=24, roll=-20)
+
+    def after(p, t):
+        for b, k in (("Spine", 3), ("Chest", 6), ("Neck", 4)):
+            turn(p, n(b), euler(pitch=k))
+
+    return over_stand(B, arms, after=after)
 
 
 def face_letters(o):
@@ -651,23 +698,23 @@ def face_letters(o):
 
 
 def clips_for(B):
-    P = B.P
-    st = V["GAIT"][K]
+    """name -> (frames, pose(t), the metres a round covers or 0): recordings of people (tools/recorded.py), the arms made where they have work."""
+    M = V["recorded_moves"]()
+    small = math.sqrt((B.thigh + B.shin) / 0.8)  # a longer leg swings slower
     out = {}
-    T = V["even"](P["T"])
-    w, D = V["gait"](B, P["walk"], T, dict(st, lean=st["lean"] + 1.5, swing=st["swing"] * 0.85))
-    out["Walk"] = (round(T * FPS), w, D)
-    Tj = V["even"](T * 0.66)
-    jg, Dj = V["jog"](B, P["jog"], Tj, lean=10.0)
-    out["Jog"] = (round(Tj * FPS), jg, Dj)
-    L = round(V["IDLE_S"] * FPS)
-    out["Idle"] = (L, V["idles"](B)[0], 0)
-    sp, Ls = spot_clip(B)
-    out["Spot"] = (round(Ls * FPS), sp, 0)
-    cf, Lc = cuff_clip(B)
-    out["Cuff"] = (round(Lc * FPS), cf, 0)
-    am, La = aim_clip(B)
-    out["Aim"] = (round(La * FPS), am, 0)
+
+    def add(name, clip, T):
+        T = V["even"](T)
+        f, D = M.fit(B, clip, "m", Pose)
+        out[name] = (round(T * FPS), lambda t, f=f, T=T: f(t / T), D)
+
+    for name, clip in (("Walk", M.whole("m_walk_neutral_02")), ("Jog", M.whole("m_run_slow_01")), ("Run", M.mixed(M.whole("m_run_neutral"), M.whole("m_run_fast_01"), 0.45))):
+        add(name, clip, clip.seconds * small)
+    for name, src in (("Idle", "m_idle_neutral_02"), ("Look", "m_idle_look_around_01"), ("Look2", "m_idle_look_around_02")):
+        clip = M.whole(src)
+        add(name, clip, clip.seconds)
+    for name, (f, L) in (("Spot", spot_clip(B)), ("Cuff", cuff_clip(B)), ("Aim", aim_clip(B)), ("Low", low_clip(B))):
+        out[name] = (round(L * FPS), f, 0)
     return out
 
 
@@ -800,7 +847,7 @@ if PREVIEW:
     R(os.path.join(PREVIEW, "face2.png"), (1.5, -0.95, 1.7), (1.2, 0, 1.62), 50, (600, 500))
     R(os.path.join(PREVIEW, "moustache.png"), (1.2, -0.5, LEVELS["mouth"] + 0.02), (1.2, 0, LEVELS["mouth"]), 50, (500, 400))
     R(os.path.join(PREVIEW, "far.png"), (0.6, -18.0, 1.6), (0.6, 0, 0.95), 50, (500, 400))
-    for clip, frame in (("Walk", 8), ("Jog", 6), ("Spot", 30), ("Cuff", 10), ("Aim", 10)):
+    for clip, frame in (("Walk", 8), ("Jog", 6), ("Spot", 30), ("Cuff", 10), ("Aim", 10), ("Low", 10), ("Run", 6)):
         for r in (rig, rig2):
             r.animation_data.action = bpy.data.actions.get(f"police_{clip}")
         scene.frame_set(frame)

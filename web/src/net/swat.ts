@@ -694,6 +694,9 @@ export function setFigureDetail(renderer: THREE.WebGLRenderer, light: boolean): 
     repaint();
   }, () => (looking = false));
 }
+/** Whether the plain figures must do (Low and phones), and what the pictures are read with: for the officers (net/officer.ts). */
+export const figuresPlain = (): boolean => lowDetail;
+export const figureRenderer = (): THREE.WebGLRenderer | undefined => mapRenderer;
 /** From how far (m) the lighter mesh is drawn: your own figure, 3 m ahead of the camera, is always the full one. */
 const FAR_FROM = { full: 16, low: 5 };
 /** Up to how far (m) the finest mesh is drawn, on Medium and up. */
@@ -836,7 +839,7 @@ function turnBone(bone: THREE.Object3D, from: THREE.Vector3, to: THREE.Vector3):
 }
 
 /** Turn a bone by `angle` round a world axis (its children go with it; matrices are brought up to date by the caller). */
-function rotateWorld(bone: THREE.Object3D, axis: THREE.Vector3, angle: number): void {
+export function rotateWorld(bone: THREE.Object3D, axis: THREE.Vector3, angle: number): void {
   if (Math.abs(angle) < 1e-4) return;
   _r.setFromAxisAngle(axis, angle);
   bone.getWorldQuaternion(_p);

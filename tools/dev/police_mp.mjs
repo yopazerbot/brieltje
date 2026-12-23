@@ -6,12 +6,12 @@
 // feeds), and she is back at a start place with no stars. Then wanted again, she shoots at the officer: it shoots back
 // (its shots heard on Bob's page, Alice's health down). Pictures of both pages with --out. In the cuffs Alice's figure on
 // Bob's page puts both hands up over its head, and lowers them once she is back (net/handsUp.ts).
-//   node tools/dev/police_mp.mjs --url http://localhost:5461/ --ports 9725,9726 [--out <folder>]
+//   node tools/dev/police_mp.mjs --url http://localhost:5461/ --ports 9725,9726 [--out <folder>] [--quality high] [--part 2 (only the shoot-out)]
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { launch, localOnly, options } from './cdp.mjs';
 
-const o = options({ url: 'http://localhost:5461/', ports: '9725,9726', out: '', debug: false });
+const o = options({ url: 'http://localhost:5461/', ports: '9725,9726', out: '', quality: 'low', debug: false, part: 1 });
 localOnly(o.url, '--url'); // two players join: a throwaway server on this computer only
 const [pa, pb] = o.ports.split(',').map(Number);
 if (o.out) mkdirSync(o.out, { recursive: true });
@@ -25,7 +25,7 @@ const ok = (name, pass, extra = '') => {
 async function player(port, name) {
   const b = await launch({ port, width: 1000, height: 560 });
   console.log(name, 'browser PID:', b.pid);
-  await b.send('Page.addScriptToEvaluateOnNewDocument', { source: `localStorage.setItem('briel.graphics','low');localStorage.setItem('briel.lang','en');localStorage.setItem('briel.spawn','house');localStorage.setItem('briel.playMode','action');
+  await b.send('Page.addScriptToEvaluateOnNewDocument', { source: `localStorage.setItem('briel.graphics','${o.quality}');localStorage.setItem('briel.look','b0s3o0c4');localStorage.setItem('briel.feedback','later');localStorage.setItem('briel.lang','en');localStorage.setItem('briel.spawn','house');localStorage.setItem('briel.playMode','action');
     window.__got = [];
     const send = WebSocket.prototype.send;
     WebSocket.prototype.send = function (data) {
@@ -51,12 +51,12 @@ async function player(port, name) {
   await b.send('Page.navigate', { url: o.url });
   await b.waitFor("!!document.querySelector('#choose-kbm')");
   await b.sleep(6000); // the dev build attaches the start screen's handlers late
-  await b.evaluate(`(() => {
-    const n = document.querySelector('#nick'); n.value = '${name}'; n.dispatchEvent(new Event('input', { bubbles: true }));
-    document.querySelector('[data-mp=multi]').click();
-    const age = document.querySelector('#mp-age'); if (!age.checked) age.click();
-    document.querySelector('#choose-kbm').click();
-  })()`, false);
+  const step = (n) => b.waitFor(`Number(document.getElementById('start-panel').dataset.step) === ${n}`, 30000);
+  await b.evaluate(`(() => { const n = document.getElementById('nick'); n.value = '${name}'; n.dispatchEvent(new Event('input', { bubbles: true })); n.dispatchEvent(new Event('change', { bubbles: true })); document.getElementById('guest-go').click(); return true; })()`);
+  await step(2);
+  await b.evaluate("(() => { const a = document.getElementById('mp-age'); a.checked = true; a.dispatchEvent(new Event('change', { bubbles: true })); document.querySelector('#mp-choice [data-mp=multi]').click(); return true; })()");
+  await step(3);
+  await b.evaluate("(() => { document.querySelector('#mode-start [data-play=action]').click(); document.getElementById('choose-kbm').click(); return true; })()");
   await b.waitFor('!!window.briel', 90000);
   await b.waitFor("(() => { const p = document.getElementById('start-panel'); if (!p || p.offsetParent === null) return true; const s = getComputedStyle(p); return s.visibility === 'hidden' || Number(s.opacity) < 0.05; })()", 240000);
   await b.evaluate("document.getElementById('cc-close')?.click()", false).catch(() => {});
@@ -163,10 +163,8 @@ const A = `Alice${tag}`;
 const B = `Bob${tag}`;
 const pages = [];
 try {
-  const alice = await player(pa, A);
-  pages.push(alice);
-  const bob = await player(pb, B);
-  pages.push(bob);
+  const [alice, bob] = await Promise.all([player(pa, A), player(pb, B)]);
+  pages.push(alice, bob);
   const shot = async (name) => {
     if (!o.out) return;
     await alice.screenshot(join(o.out, `${name}_alice.png`));
@@ -175,6 +173,7 @@ try {
   await bob.evaluate("briel.travel('church')", false); // Bob near the square, in Explore: never wanted
   await bob.sleep(6000);
   await bob.evaluate('briel.weapon.setEnabled(false)', false);
+  if (Number(o.part) !== 2) {
   // 1. Wanted.
   const lv = await makeWanted(alice);
   ok('Alice is wanted after knocking villagers over', lv >= 1, `level ${lv}`);
@@ -242,9 +241,13 @@ try {
   const after = await got(alice);
   ok('back at a start place, no stars', after.filter((m) => m.t === 'wanted').at(-1)?.lv === 0 && (await alice.evaluate("document.getElementById('wanted').hidden")));
   ok('no death counted', !after.some((m) => m.t === 'kill' && lower(m.victim) === lower(A)));
+  }
   // 4. Wanted again; she shoots at the officer; it shoots back.
   await alice.evaluate('window.__got = []', false);
   await bob.evaluate('window.__got = []', false);
+  // People ran from the first shots (world/fright.ts): wait until they are back.
+  await alice.evaluate("briel.travel('church')", false);
+  await alice.waitFor('briel.villagers.order.filter((v) => v.dist < 40 && v.fade > 0.9 && !v.fright).length > 5', 60000).catch(() => {});
   const lv2 = await makeWanted(alice);
   ok('wanted again', lv2 >= 1);
   // Back on the square, in Bob's view again: her figure's hands are down (the gun in them).

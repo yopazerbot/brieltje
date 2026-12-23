@@ -51,6 +51,7 @@ file's opening comment; run it again after adding, moving or removing a module.
 - `web/src/net/linkMode.test.mjs`: Tests for linkMode, e.g. "never joined: alone".
 - `web/src/net/linkMode.ts`: Alone, together, or together with the connection down (main.ts link), as logic without a socket so node can test it (linkMode.test.mjs).
 - `web/src/net/officer.ts`: The village police's officer (server/police.mjs, world/police.ts): a patrol officer built in Blender by tools/police.py (web/public/models/police.glb): a...
+- `web/src/net/officerReal.ts`: The police officers near by on Medium and up: people with a real skin, hair and clothes under a sewn vest, a duty belt and a cap (tools/officers.py), in...
 - `web/src/net/outbox.test.mjs`: Tests for outbox, e.g. "the kinds: the state is the newest only, shot and hit reports may drop, the rest is kept".
 - `web/src/net/outbox.ts`: What the page sends while its connection is slow (src/net/client.ts send), as logic without a socket so node can test it (outbox.test.mjs).
 - `web/src/net/steps.test.mjs`: Tests for steps, e.g. "every step runs, in order, even after one throws".
@@ -836,6 +837,7 @@ file's opening comment; run it again after adding, moving or removing a module.
 - `tools/molenhoek_survey.py`: The street Molenhoek round its portal: the survey, and the plan tools/molenhoek.py builds on.
 - `tools/neighbours.py`: Neighbouring houses, the road and trees around the plot, from Flemish open data.
 - `tools/nursery.py`: Build the tree nurseries' young trees and shrubs (web/src/world/nursery.ts) as real plants, in Blender.
+- `tools/officers.py`: The village police's officers seen close by: people made as the near villagers are (tools/crowd.py), in uniform.
 - `tools/parachute/parachute.py`: Build the steerable parachute for arrivals by air: canopy, lines, risers, toggles, harness and pack, rigged and animated, as one GLB for three.js, with...
 - `tools/parachute/renders.py`: Review renders for tools/parachute/parachute.py, which imports this file (it is not run on its own).
 - `tools/people_assets.py`: Prepare the villagers' sculpted parts in tools/assets/people/ from two public domain (CC0) downloads.

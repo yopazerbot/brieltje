@@ -4,7 +4,7 @@ sitting and running, laid on each villager's own skeleton.
 The recordings are Microsoft Rocketbox's (github.com/microsoft/Microsoft-Rocketbox, Assets/Animations, MIT licence,
 credited in docs/CREDITS.md). They stay out of the repository, in tools/.bin/rocketbox (git-ignored):
 
-  python tools/recorded.py fetch                       fetches the files of WANTED (about 157 MB, no login)
+  python tools/recorded.py fetch                       fetches the files of WANTED (about 158 MB, no login)
   blender -b -P tools/recorded.py -- dump              reads their joints out into tools/.bin/rocketbox/moves.npz
 
 `Moves` then gives tools/villagers.py a pose per moment. A bone's turn is taken from a figure standing straight with its
@@ -35,7 +35,7 @@ WANTED = {
     GOING: ["m_walk_neutral", "m_walk_neutral_01", "m_walk_neutral_02", "m_walk_cool_01", "m_walk_cool_02", "m_walk_slow_01", "m_walk_slow_02",
             "m_walk_stroll_01", "f_walk_neutral", "f_walk_neutral_01", "f_walk_neutral_02", "f_walk_neutral_03", "f_walk_neutral_04", "f_walk_fast_01",
             "f_walk_slow_01", "f_walk_slow_02", "f_walk_stroll_01", "m_run_slow_01", "m_run_slow_02", "f_run_slow_01", "f_run_neutral_02",
-            "m_run_fast_01", "m_run_fast_02", "f_run_fast_01"],
+            "m_run_fast_01", "m_run_fast_02", "f_run_fast_01", "m_run_neutral"],
 }
 BONES = ["Pelvis", "Spine", "Spine1", "Spine2", "Neck", "Head"] + [f"{s} {b}" for s in "LR" for b in
                                                                  ("Clavicle", "UpperArm", "Forearm", "Hand", "Thigh", "Calf", "Foot", "Toe0")]
@@ -216,6 +216,12 @@ class Moves:
             Ps.append(P)
             Qs.append(Q)
         return Clip(np.concatenate(Ps), np.concatenate(Qs))
+
+    def mixed(self, a, b, w):
+        """Between two rounds of walking or running, both from a left heel's strike: `w` of the way to `b`, its way and its time too."""
+        N = round(a.N * (1 - w) + b.N * w)
+        at = [(a.at(i / N), b.at(i / N)) for i in range(N)]
+        return Clip(np.array([p * (1 - w) + r * w for (p, _), (r, _) in at]), np.array([between(q, s, w) for (_, q), (_, s) in at]), a.way * (1 - w) + b.way * w)
 
     def mirrored(self, clip):
         """The same with left and right changed over."""

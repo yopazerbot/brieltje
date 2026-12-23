@@ -85,7 +85,7 @@ import { PadNav } from './ui/padNav';
 import { StallChip } from './ui/stall';
 import { PolicePage } from './world/police';
 import { MarketStall } from './world/stall';
-import { Avatars } from './net/avatars';
+import { Avatars, officerShaders } from './net/avatars';
 import { limpWorld, type Blow } from './net/limp';
 import type { Body } from './net/swat';
 import { hasSwat, NOTICE, setFigureDetail, setTeamGlow, shadowStandIn } from './net/swat';
@@ -1649,6 +1649,7 @@ addDiag(() => {
   return line;
 });
 const avatars = new Avatars();
+officerShaders.compile = precompile;
 limpWorld(world);
 scene.add(avatars.group);
 avatars.onStep = (_name, at, speed) => {
@@ -2050,7 +2051,7 @@ weapon.onPlayerHit = (name, body, head, point, spot, w) => {
   if (games.friend(name)) return; // your own team in the teams game
   effects.hit(point, spot);
   if (down()) return; // reconnecting: no hit is decided here, and none could be sent
-  if (alone() && police.hit(name, body * WEAPON_SPECS[w].body + head * WEAPON_SPECS[w].head)) return combat.hitMarker(false, head > 0); // alone, an officer (world/police.ts)
+  if (alone() && police.hit(name, body * WEAPON_SPECS[w].body + head * WEAPON_SPECS[w].head, { x: player.x, z: player.z, power: PUSH[w] })) return combat.hitMarker(false, head > 0); // alone, an officer (world/police.ts)
   avatars.flinch(name, { x: player.x, z: player.z, power: PUSH[w] });
   if (!avatars.canBeHit(name)) return;
   combat.hitMarker(false, head > 0);

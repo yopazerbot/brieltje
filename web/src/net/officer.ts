@@ -3,26 +3,39 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { gunModel } from '../weapon';
 import { muzzleFlash } from '../world/effects';
-import { FIGURE_GLOW, type Body, type Pose } from './swat';
+import { Jolt, limping, type Blow } from './limp';
+import type { RealOfficers } from './officerReal';
+import { FIGURE_GLOW, figureRenderer, figuresPlain, rotateWorld, type Body, type Pose } from './swat';
 
 /**
  * The village police's officer (server/police.mjs, world/police.ts): a patrol officer built in Blender by tools/police.py
  * (web/public/models/police.glb): a navy jacket under a fluorescent yellow-green vest with silver bands and POLICE on its
- * back and small on its chest, a duty belt, a radio, a plain badge, navy trousers with a light stripe, boots, a peaked cap
+ * back and small on its chest, a duty belt, a radio, a plain badge, navy trousers, boots, a peaked cap
  * with a chequered band; a moustache on one in three.
  *
  * Loaded only when the police are first needed (net/avatars.ts loadOfficers, a dynamic import): a phone that never
  * meets an officer downloads none of it. One skinned mesh near (about 6,250 triangles) and one far (1,500), one draw
  * each, coloured from a palette by the slot in their UVs (as the villagers are): no texture at all. At most six of them.
+ * On Medium and up the near one gives way to a person in uniform (net/officerReal.ts) on the same bones.
  *
- * Moving: the clips made with the model (Idle, Walk, Jog) blended by speed, the walk and the jog played at the pace they
- * go so the feet keep to the ground. A gun drawn: the Aim clip's arms over the legs of the walk, the jog or the stand,
- * the pistol in the right hand. A gesture from the server (Pose.gesture): Spot (seen you: a hand to the radio, the other
- * arm pointing, once) or Cuff (the arrest). Down: falls backwards.
+ * Moving: recordings of people made with the model. Walk, Jog and Run at one phase of the stride, blended by speed, so
+ * the feet keep to the ground; standing, one stand after another (Idle, Look, Look2). A gun drawn: the upper body of Aim
+ * (on you) or Low (at the ready) over the legs of the walk, the run or the shooter's stance. A gesture from the server
+ * (Pose.gesture): Spot (seen you: a hand to the radio, the other arm pointing, once) or Cuff (the arrest). Down: physics
+ * takes over from the pose they are in (net/limp.ts); on Low they fall backwards.
  */
 
 const URL_GLB = '/models/police.glb';
-const ARM = /_(Clavicle|UpperArm|LowerArm|Hand)[LR]\./;
+const UPPER = /_(Spine|Chest|Neck|Head|ClavicleL|ClavicleR|UpperArmL|UpperArmR|LowerArmL|LowerArmR|HandL|HandR)\./;
+const GAITS = ['Walk', 'Jog', 'Run'] as const;
+const STANDS = ['Idle', 'Look', 'Idle', 'Look2'] as const;
+const REAL_NEAR = 11; // m: all of their triangles up to here
+const REAL_FAR = 45; // m: the plain far figure beyond
+/** This skeleton's names for the ones physics moves (net/limp.ts). */
+const named = (n: string): string => {
+  const own = ({ Body: 'Hips', Hips: '', Abdomen: 'Spine', Torso: '', ShoulderL: 'ClavicleL', ShoulderR: 'ClavicleR', WristL: 'HandL', WristR: 'HandR' } as Record<string, string>)[n] ?? n;
+  return own && `police_${own}`;
+};
 /** The palette's slots (tools/police.py, as the villagers' tools/villagers.py) */
 const SLOT = { skin: 0, hair: 1, jacket: 2, trousers: 3, boots: 4, hivis: 5, reflect: 6, stripe: 7, letters: 8, check: 9, black: 10, metal: 11, leather: 13, lips: 14, sole: 15 };
 const BEARD = 8;
@@ -41,14 +54,15 @@ export const officerReady: Promise<boolean> = new GLTFLoader().loadAsync(URL_GLB
   (gltf) => {
     const clips = new Map<string, THREE.AnimationClip>();
     for (const c of gltf.animations) clips.set(c.name.replace(/^police_/, ''), c);
-    // The arms alone of the aim (laid over the legs of the others), and the others without their arms.
-    const only = filtered;
-    for (const n of ['Idle', 'Walk', 'Jog']) {
+    // The upper body of the two ways to hold a gun, and the legs of the others.
+    for (const n of [...GAITS, 'Aim']) {
       const c = clips.get(n);
-      if (c) clips.set(`${n}Legs`, only(c, (t) => !ARM.test(t), `${n}Legs`));
+      if (c) clips.set(`${n}Legs`, filtered(c, (t) => !UPPER.test(t), `${n}Legs`));
     }
-    const aim = clips.get('Aim');
-    if (aim) clips.set('AimArms', only(aim, (t) => ARM.test(t), 'AimArms'));
+    for (const n of ['Aim', 'Low']) {
+      const c = clips.get(n);
+      if (c) clips.set(`${n}Upper`, filtered(c, (t) => UPPER.test(t), `${n}Upper`));
+    }
     let dist: Record<string, number> = {};
     gltf.scene.traverse((o) => {
       if (typeof o.userData.clips === 'string') dist = JSON.parse(o.userData.clips) as Record<string, number>;
@@ -68,6 +82,38 @@ export const officerReady: Promise<boolean> = new GLTFLoader().loadAsync(URL_GLB
 
 function filtered(c: THREE.AnimationClip, keep: (track: string) => boolean, name: string): THREE.AnimationClip {
   return new THREE.AnimationClip(name, c.duration, c.tracks.filter((t) => keep(t.name)).map((t) => t.clone()));
+}
+
+let real: RealOfficers | null = null;
+let realJob: Promise<void> | null = null;
+let compile: ((root: THREE.Object3D) => Promise<unknown>) | undefined;
+/** Main.ts's way to have a shader made in the background (net/avatars.ts officerShaders). */
+export function officersCompile(by: { compile?: (root: THREE.Object3D) => Promise<unknown> }): void {
+  compile = by.compile;
+  bringReal();
+}
+/** Fetches the people in uniform, once, on Medium and up. */
+function bringReal(): void {
+  const renderer = figureRenderer();
+  if (realJob || figuresPlain() || !renderer || !template) return;
+  const { scene } = template;
+  realJob = import('./officerReal').then(async ({ loadRealOfficers }) => {
+    const model = SkeletonUtils.clone(scene) as THREE.Group;
+    let mesh: THREE.SkinnedMesh | undefined;
+    model.traverse((o) => {
+      if ((o as THREE.SkinnedMesh).isSkinnedMesh && !o.name.endsWith('_far')) mesh = o as THREE.SkinnedMesh;
+    });
+    const got = await loadRealOfficers(renderer, mesh!.skeleton.bones.map((b) => b.name));
+    if (!got) return;
+    model.traverse((o) => ((o as THREE.SkinnedMesh).isSkinnedMesh && o !== mesh ? (o.visible = false) : 0));
+    mesh!.geometry = got.shapes(1)[1];
+    mesh!.material = got.material(1);
+    mesh!.castShadow = mesh!.receiveShadow = true;
+    mesh!.frustumCulled = false;
+    await compile?.(model);
+    mesh!.skeleton.dispose();
+    real = got;
+  }).catch((e) => console.warn('police: the real-looking ones not loaded', e));
 }
 
 /** A number from a name, the same on every page: who wears a moustache, and their colouring. */
@@ -157,6 +203,8 @@ export function buildOfficer(name: string, hitMaterial: THREE.Material, headBox:
   const material = officerMaterial(name);
   let near: THREE.SkinnedMesh | null = null;
   let far: THREE.SkinnedMesh | null = null;
+  let cloth: THREE.MeshStandardMaterial | null = null; // the person in uniform's (net/officerReal.ts)
+  const number = Number(/\d+/.exec(name)?.[0] ?? 1);
   model.traverse((o) => {
     o.userData.ignoreRay = true;
     if (!(o as THREE.SkinnedMesh).isSkinnedMesh) return;
@@ -170,6 +218,9 @@ export function buildOfficer(name: string, hitMaterial: THREE.Material, headBox:
   const head = bone('Head');
   const handR = bone('HandR');
   const chest = bone('Chest');
+  const spine = bone('Spine');
+  const neck = bone('Neck');
+  const plainShape = (near as THREE.SkinnedMesh | null)!.geometry;
 
   // The pistol: drawn when the officer shoots, in the right hand, the barrel where he looks.
   const gun = gunModel('pistol');
@@ -205,18 +256,19 @@ export function buildOfficer(name: string, hitMaterial: THREE.Material, headBox:
     a.setEffectiveWeight(0);
     return a;
   };
-  const A = {
-    Idle: act('Idle'), Walk: act('Walk'), Jog: act('Jog'), IdleLegs: act('IdleLegs'), WalkLegs: act('WalkLegs'), JogLegs: act('JogLegs'),
-    AimArms: act('AimArms'), Spot: act('Spot', true), Cuff: act('Cuff'),
+  const A: Record<string, THREE.AnimationAction | null> = {
+    Idle: act('Idle'), Look: act('Look'), Look2: act('Look2'), Walk: act('Walk'), Jog: act('Jog'), Run: act('Run'), AimLegs: act('AimLegs'), WalkLegs: act('WalkLegs'), JogLegs: act('JogLegs'), RunLegs: act('RunLegs'),
+    AimUpper: act('AimUpper'), LowUpper: act('LowUpper'), Spot: act('Spot', true), Cuff: act('Cuff'),
   };
   const W: Record<string, number> = Object.fromEntries(Object.keys(A).map((k) => [k, 0]));
   A.Idle?.setEffectiveWeight(1);
   W.Idle = 1;
-  const walkPace = (t.dist.Walk ?? 1.6) / (A.Walk?.getClip().duration ?? 1);
-  const jogPace = (t.dist.Jog ?? 2.4) / (A.Jog?.getClip().duration ?? 0.7);
+  for (const g of GAITS) for (const n of [g, `${g}Legs`]) A[n]?.setEffectiveTimeScale(0); // moved by the stride's phase
+  const jolt = new Jolt();
+  let stand = number % STANDS.length; // two together don't look round at once
+  let stoodT = 0;
   let spotting = false;
   let deathT = 0;
-  let flinchT = 0;
   let flashT = 0;
   let pending = 0;
   let skip = 0;
@@ -234,11 +286,14 @@ export function buildOfficer(name: string, hitMaterial: THREE.Material, headBox:
       flash.fire();
       return flash.getWorldPosition(new THREE.Vector3());
     },
-    flinch() {
-      flinchT = 0.3;
+    flinch(by?: Blow) {
+      const e = root.matrixWorld.elements;
+      if (by) jolt.push(e[12] - by.x, e[14] - by.z, by.power);
+      else jolt.push(e[8], e[10]); // from ahead
     },
     dispose() {
       material.dispose();
+      cloth?.dispose();
       model.traverse((o) => {
         if ((o as THREE.SkinnedMesh).isSkinnedMesh) (o as THREE.SkinnedMesh).skeleton.dispose();
       });
@@ -255,54 +310,85 @@ export function buildOfficer(name: string, hitMaterial: THREE.Material, headBox:
       pending = 0;
       const k = (rate: number) => 1 - Math.exp(-dt * rate);
       const alive = p.alive;
-      // Near the full figure, further off the light one.
-      const isFar = p.far > 30;
-      if (near) (near as THREE.SkinnedMesh).visible = !isFar;
+      // Near the full figure, further off the light one; on Medium and up a person in uniform.
+      const plain = figuresPlain();
+      if (!plain) bringReal();
+      const person = plain ? null : real;
+      const isFar = p.far > (person ? REAL_FAR : 30);
+      if (near) {
+        const m = near as THREE.SkinnedMesh;
+        m.visible = !isFar;
+        m.geometry = person ? person.shapes(number)[p.far > REAL_NEAR ? 1 : 0] : plainShape;
+        m.material = person ? (cloth ??= person.material(number)) : material;
+        m.receiveShadow = !!person;
+        m.userData.noAO = !!person; // it has its own shade
+      }
       if (far) (far as THREE.SkinnedMesh).visible = isFar;
 
       const gesture = alive ? p.gesture ?? null : null;
       const armed = alive && p.armed && !gesture;
       const moving = alive ? smooth(0.15, 0.5, p.speed) : 0;
-      const run = smooth(2.3, 3.3, p.speed);
       const spot = gesture === 'spot' ? 1 : 0;
       const cuff = gesture === 'cuff' ? 1 : 0;
       if (gesture === 'spot' && !spotting) A.Spot?.reset().play();
       spotting = gesture === 'spot';
       const rest = (1 - spot) * (1 - cuff);
+      const run = smooth(3.1, 4.1, p.speed);
+      const jog = smooth(2.0, 2.8, p.speed) * (1 - run);
+      const gait = { Walk: 1 - run - jog, Jog: jog, Run: run };
+      // Standing: one stand after another, each to its end.
+      const still = A[STANDS[stand]];
+      stoodT = moving < 0.5 && !armed ? stoodT + dt : 0;
+      if (still && stoodT > still.getClip().duration - 0.3) {
+        stand = (stand + 1) % STANDS.length;
+        stoodT = 0;
+        A[STANDS[stand]]?.reset().play();
+      }
+      const bare = armed ? 0 : rest;
+      const held = armed ? rest : 0;
+      const up = p.aim ? 1 : 0;
       const want: Record<string, number> = {
-        Idle: armed ? 0 : (1 - moving) * rest, Walk: armed ? 0 : moving * (1 - run) * rest, Jog: armed ? 0 : moving * run * rest,
-        IdleLegs: armed ? (1 - moving) * rest : 0, WalkLegs: armed ? moving * (1 - run) * rest : 0, JogLegs: armed ? moving * run * rest : 0,
-        AimArms: armed ? rest : 0, Spot: spot, Cuff: cuff,
+        Idle: 0, Look: 0, Look2: 0, AimLegs: (1 - moving) * held, AimUpper: held * up, LowUpper: held * (1 - up), Spot: spot, Cuff: cuff,
       };
+      want[STANDS[stand]] = (1 - moving) * bare;
+      for (const g of GAITS) (want[g] = moving * gait[g] * bare), (want[`${g}Legs`] = moving * gait[g] * held);
+      let stride = 0;
+      let going = 0;
       for (const [n, a] of Object.entries(A)) {
         if (!a) continue;
         W[n] += (want[n] - W[n]) * k(9);
         a.setEffectiveWeight(W[n]);
       }
-      // The walk and the jog at the pace they go: the planted foot stays put.
-      const pace = Math.max(0.3, p.speed);
-      for (const [n, base] of [['Walk', walkPace], ['WalkLegs', walkPace], ['Jog', jogPace], ['JogLegs', jogPace]] as const) A[n]?.setEffectiveTimeScale(pace / base);
+      // One phase for every gait, as fast as the ground goes by: the planted foot stays put.
+      for (const g of GAITS) {
+        const w = W[g] + W[`${g}Legs`];
+        stride += w * (t.dist[g] ?? 1.6);
+        going += w;
+      }
       const before = phase;
-      const loco = W.Walk + W.WalkLegs > W.Jog + W.JogLegs ? A.Walk : A.Jog;
-      if (loco) phase = (loco.time / loco.getClip().duration) % 1;
+      if (going > 0.01) phase = (phase + (Math.max(0.2, p.speed) * dt * going) / stride) % 1;
+      for (const g of GAITS) for (const a of [A[g], A[`${g}Legs`]]) if (a) a.time = phase * a.getClip().duration;
       if (moving > 0.3 && (Math.floor(before * 2) !== Math.floor(phase * 2) || phase < before)) body.footfall = true;
       mixer.update(dt);
 
-      // Falling: backwards, about the feet, in half a second; up again at once when alive.
+      // Falling, where physics doesn't do it (Low): backwards, about the feet, in half a second; up again at once when alive.
       deathT = alive ? 0 : Math.min(1, deathT + dt / 0.5);
       const e = deathT * deathT * (3 - 2 * deathT);
       tilt.rotation.x = (Math.PI / 2) * e;
       tilt.position.y = 0.12 * e;
-      // A hit: the chest knocked back a moment.
-      if (flinchT > 0) {
-        flinchT = Math.max(0, flinchT - dt);
-        chest.rotateX(-0.35 * Math.sin((Math.PI * flinchT) / 0.3));
+      const out = W.AimUpper + W.LowUpper;
+      const on = out > 0.01 ? W.AimUpper / out : 0;
+      if (alive) {
+        // The head looks up and down, and with a gun on someone the whole upper body.
+        const tip = Math.max(-0.6, Math.min(0.6, p.pitch));
+        chest.rotateX(-tip * 0.75 * on * Math.min(1, out));
+        head.rotateX(-tip * (0.5 - 0.35 * on));
+        root.updateWorldMatrix(true, false);
+        jolt.pose(dt, [spine, spine, chest], neck, head, rotateWorld);
       }
-      // The head nods up and down with where he looks.
-      if (alive) head.rotateX(-Math.max(-0.6, Math.min(0.6, p.pitch)) * 0.5);
 
-      // The pistol: in the right hand while the gun is out.
-      gun.visible = W.AimArms > 0.5 && p.far < 50;
+      // The pistol: in the right hand while the gun is out, at the ready pointing at the ground ahead.
+      gun.visible = alive && out > 0.5 && p.far < 50;
       flashT -= dt;
       flash.visible = flashT > 0;
       if (gun.visible) {
@@ -311,9 +397,9 @@ export function buildOfficer(name: string, hitMaterial: THREE.Material, headBox:
         root.getWorldQuaternion(_q);
         _w.set(0, 0.02, -0.07).applyQuaternion(_q); // a little ahead of the wrist and up: the grip in the hand
         gun.position.copy(root.worldToLocal(_v.add(_w)));
-        gun.rotation.set(Math.max(-0.6, Math.min(0.6, p.pitch)), 0, 0);
+        gun.rotation.set(Math.max(-0.6, Math.min(0.6, p.pitch)) * on - 0.75 * (1 - on), 0, 0);
       }
     },
   };
-  return body;
+  return limping(body, (near as THREE.SkinnedMesh | null)!, figuresPlain, () => (gun.visible ? gun : null), named);
 }
