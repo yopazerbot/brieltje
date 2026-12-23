@@ -182,10 +182,46 @@ const crossing = (along: V, rand: () => number) => {
   return x.multiplyScalar(Math.cos(a)).addScaledVector(y, Math.sin(a)).normalize();
 };
 
+/** Wood thinner than this (its radius in the crown's units: some 5 cm on a tall tree) is only ever drawn as thin wood. */
+export const FINE = 0.01;
+/** And wood thicker than this only as solid wood on the near crowns: it stays a pixel wide as far off as they are drawn. */
+const STOUT = 0.035;
+
+/**
+ * A crown's wood in two lists of triangles over the same corners: the solid wood and the thin. A branch under a pixel
+ * across is blended over what is behind it (world/leafCards.ts barkMaterial), and may leave no depth: with it, the twigs
+ * and trees behind it, drawn later, failed against it, and every wood was shot through with lines of bare sky that read
+ * as frost. How far off that is goes by a branch's girth, so what lies between FINE and STOUT is in both lists, and the
+ * two materials each draw their own part of it. On the far crowns any wood can be that thin.
+ */
+export function splitWood(whole: THREE.BufferGeometry, far: boolean): { solid: THREE.BufferGeometry | null; fine: THREE.BufferGeometry | null } {
+  const r = whole.getAttribute('woodR');
+  const index = whole.index;
+  if (!r || !index) return { solid: whole, fine: null };
+  const solid: number[] = [];
+  const fine: number[] = [];
+  for (let i = 0; i < index.count; i += 3) {
+    const [a, b, c] = [index.getX(i), index.getX(i + 1), index.getX(i + 2)];
+    const girth = Math.max(r.getX(a), r.getX(b), r.getX(c));
+    if (girth >= FINE) solid.push(a, b, c);
+    if (girth < FINE || far || girth < STOUT) fine.push(a, b, c);
+  }
+  const part = (list: number[]) => {
+    if (!list.length) return null;
+    const g = new THREE.BufferGeometry();
+    for (const [name, at] of Object.entries(whole.attributes)) g.setAttribute(name, at);
+    g.setIndex(index.array instanceof Uint32Array ? new THREE.Uint32BufferAttribute(list, 1) : new THREE.Uint16BufferAttribute(list, 1));
+    g.boundingSphere = whole.boundingSphere;
+    g.boundingBox = whole.boundingBox;
+    return g;
+  };
+  return { solid: part(solid), fine: part(fine) };
+}
+
 export interface CardCrown {
   /** The leaf cards */
   cards: THREE.BufferGeometry;
-  /** The limbs and twigs inside, in the bark's material (none on the far crowns) */
+  /** The limbs and twigs inside, in the bark's material (splitWood parts them) */
   branches: THREE.BufferGeometry | null;
   /**
    * The fine bare twigs as cards of their own (world/leafCards.ts twigCardMaterial), on the ends of the branches and

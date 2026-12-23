@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { leafLight } from './leaves';
 import { hedgeSprigs, sway, wind } from './wind';
-import { ATLAS } from './cardTrees';
+import { ATLAS, FINE } from './cardTrees';
 import { swappedMaterials } from './rayShown';
 import { loadFile } from './textureFiles';
 
@@ -1068,12 +1068,14 @@ export function twigCardMaterial(lean: number, flutter: number): THREE.MeshStand
  * each trunk starts it at a place of its own, and a second, slower read varies its tone so the repeat doesn't show.
  * Its pictures too are put on once the atlases are painted (paintSoon). `lean`: the branches of the near crowns lean with
  * the wind as their leaves and twigs do (world/wind.ts sway), so the sprays stay on their wood; 0 for the trunks.
+ * `fine`: for their thin wood, which leaves no depth.
  */
-export function barkMaterial(lean = 0): THREE.MeshStandardMaterial {
+export function barkMaterial(lean = 0, fine = false): THREE.MeshStandardMaterial {
   const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 });
   material.userData.bark = true;
   if (lean) {
-    material.transparent = true; // for the branches thinner than a pixel; it leaves its depth, as solid wood does
+    material.transparent = true; // for the branches thinner than a pixel
+    material.depthWrite = !fine; // thick wood leaves its depth, thin wood lets the twigs behind it through (cardTrees.ts splitWood)
     sway(material, lean, 0);
   }
   const before = material.onBeforeCompile;
@@ -1083,7 +1085,8 @@ export function barkMaterial(lean = 0): THREE.MeshStandardMaterial {
       // A branch thinner than a pixel is drawn a pixel wide and laid over what is behind it only as far as it would
       // cover that pixel, as games draw telephone wires far off: a thin line that fades, not a row of dots. The thinnest
       // are left out: the twigs' cards stand for those.
-      shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nattribute float woodR;\nvarying float vWoodCover;').replace('#include <project_vertex>', `vWoodCover = 1.0;
+      shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nattribute float woodR;\nvarying float vWoodCover;\nvarying float vWoodR;').replace('#include <project_vertex>', `vWoodCover = 1.0;
+        vWoodR = woodR;
         #ifdef USE_INSTANCING
         if (woodR > 0.0) {
           float wWant = 0.0008 * distance(cameraPosition, (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz) / length(instanceMatrix[0].xyz);
@@ -1093,8 +1096,10 @@ export function barkMaterial(lean = 0): THREE.MeshStandardMaterial {
         #endif
         #include <project_vertex>`);
       shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', '#include <common>\nvarying float vWoodCover;')
-        .replace('#include <alphatest_fragment>', '#include <alphatest_fragment>\ndiffuseColor.a *= vWoodCover;');
+        .replace('#include <common>', '#include <common>\nvarying float vWoodCover;\nvarying float vWoodR;')
+        .replace('#include <alphatest_fragment>', `#include <alphatest_fragment>
+          if (${fine ? `vWoodR >= ${FINE.toFixed(4)} && vWoodCover > 0.97` : 'vWoodCover <= 0.97'}) discard;
+          diffuseColor.a *= vWoodCover;`);
     }
     shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vBarkAt;').replace(
       '#include <uv_vertex>',
@@ -1132,7 +1137,7 @@ export function barkMaterial(lean = 0): THREE.MeshStandardMaterial {
     );
   };
   const key = material.customProgramCacheKey.bind(material);
-  material.customProgramCacheKey = () => `${key()}|cardBark${lean ? 'Branch' : ''}`;
+  material.customProgramCacheKey = () => `${key()}|cardBark${lean ? (fine ? 'Fine' : 'Branch') : ''}`;
   enlist([material], []);
   return material;
 }

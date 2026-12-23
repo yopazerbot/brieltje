@@ -17,7 +17,7 @@ import { leafy } from './leaves';
 import { treeCrown, treeTrunk } from './vegetation';
 import { spaceTrees } from './treeSpacing';
 import { bakeStandIns } from './groundShade';
-import { cardCrown, cardTrunk, crownFit, FORK, HEIGHT, Kind, KINDS, spotHash, TOP, TRUNK_OF, TRUNKS, treeKind, VARIANTS } from './cardTrees';
+import { cardCrown, cardTrunk, crownFit, FORK, HEIGHT, Kind, KINDS, splitWood, spotHash, TOP, TRUNK_OF, TRUNKS, treeKind, VARIANTS } from './cardTrees';
 import { hedgeCardMesh, hedgeCardPieces } from './hedgeCards';
 import { potPieces, type DoorPot } from './doorPots';
 import { hedgeMean } from './hedgeLeaves';
@@ -83,8 +83,9 @@ const cardBarkMat = barkMaterial();
 const nearLeafMat = leafCardMaterial(0.03, 0.012, true, 0.6);
 const nearNeedleMat = leafCardMaterial(0.02, 0.008, false, 0.25);
 const branchMat = barkMaterial(0.03); // swaying as the sprays on them do
+const fineWoodMat = barkMaterial(0.03, true); // the thin wood among them
 const nearTwigMat = twigCardMaterial(0.03, 0.006);
-for (const m of [nearLeafMat, nearNeedleMat, branchMat, nearTwigMat]) reflectionSkips.materials.add(m);
+for (const m of [nearLeafMat, nearNeedleMat, branchMat, fineWoodMat, nearTwigMat]) reflectionSkips.materials.add(m);
 enlist([], [leafMat, barkMat]);
 // The ground's baked shade (world/groundShade.ts) takes no cut-out shapes: the smooth crowns throw it for the cards.
 bakeStandIns.add(plainForBake);
@@ -1026,6 +1027,8 @@ function buildTrees(allTrees: Surroundings['trees'], detail: (x: number, z: numb
 }
 
 /** The leaf-card trees' shapes (world/cardTrees.ts), made once: per kind and shape, near and far, and the trunks. */
+/** Each crown's wood in its two parts, made once. */
+const woodParts = new Map<THREE.BufferGeometry, ReturnType<typeof splitWood>>();
 let cardShapes: { near: ReturnType<typeof cardCrown>[][]; far: ReturnType<typeof cardCrown>[][]; trunks: THREE.BufferGeometry[]; nearTrunks: THREE.BufferGeometry[] } | null = null;
 
 /**
@@ -1096,6 +1099,14 @@ function buildCardTrees(trees: Surroundings['trees'], share: Map<Surroundings['t
     trunkAt[TRUNK_OF[kind]].push(new THREE.Matrix4().compose(new THREE.Vector3(t.x, t.y, t.z), turn.clone(), new THREE.Vector3(girth, Math.max(0.5, fork + 0.05), girth)));
   }
   const out: Piece[] = [];
+  /** A crown's wood, the thick and the thin each as it is drawn (world/cardTrees.ts splitWood). */
+  const woodPieces = (whole: THREE.BufferGeometry | null, lod: 'near' | 'far', at: THREE.Matrix4[]) => {
+    if (!whole) return;
+    let parts = woodParts.get(whole);
+    if (!parts) woodParts.set(whole, (parts = splitWood(whole, lod === 'far')));
+    if (parts.solid) out.push({ material: branchMat, geometry: parts.solid, tag: 'hedge', shadow: false, at, order: WOOD_ORDER, lod });
+    if (parts.fine) out.push({ material: fineWoodMat, geometry: parts.fine, tag: 'hedge', shadow: false, at, order: WOOD_ORDER, lod });
+  };
   for (const [key, at] of crowns) {
     const [kind, variant] = key.split('|').map(Number);
     const near = shapes.near[kind][variant];
@@ -1103,14 +1114,14 @@ function buildCardTrees(trees: Surroundings['trees'], share: Map<Surroundings['t
     out.push({ material: kind === Kind.Spruce ? nearNeedleMat : nearLeafMat, geometry: near.cards, tag: 'hedge', shadow: false, at, order: TREE_ORDER, lod: 'near' });
     // Their shadow from the lighter crown: a quarter of the cards to cut out in the shadow pass, the same shape.
     out.push({ material: leaves, geometry: shapes.far[kind][variant].cards, tag: 'hedge', shadow: true, at, order: TREE_ORDER, lod: 'near', shadowOnly: true });
-    if (near.branches) out.push({ material: branchMat, geometry: near.branches, tag: 'hedge', shadow: false, at, order: WOOD_ORDER, lod: 'near' });
+    woodPieces(near.branches, 'near', at);
     if (near.twigs) out.push({ material: nearTwigMat, geometry: near.twigs, tag: 'hedge', shadow: false, at, order: TREE_ORDER, lod: 'near' });
     const { cards: farCards, twigs: farTwigs, branches: farWood } = shapes.far[kind][variant];
     out.push({ material: leaves, geometry: farCards, tag: 'hedge', shadow: false, at, order: TREE_ORDER, lod: 'far' });
     // The far crown's limbs, of the same skeleton as the near one's: the tree keeps its shape where one takes over from
     // the other. And the near ones' limbs into the sun's shadow.
     if (farWood) {
-      out.push({ material: branchMat, geometry: farWood, tag: 'hedge', shadow: false, at, order: WOOD_ORDER, lod: 'far' });
+      woodPieces(farWood, 'far', at);
       out.push({ material: branchMat, geometry: farWood, tag: 'hedge', shadow: true, at, lod: 'near', castOnly: true });
     }
     if (farTwigs) out.push({ material: cardTwigMat, geometry: farTwigs, tag: 'hedge', shadow: false, at, order: TREE_ORDER, lod: 'far' });

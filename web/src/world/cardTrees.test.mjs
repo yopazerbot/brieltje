@@ -8,7 +8,7 @@ registerHooks({ // the modules import each other without extensions, as Vite has
     return next(specifier, context);
   },
 });
-const { CAFE_WOOD, cardCrown, cardTrunk, columnConifer, COLUMN_HEIGHT, crownFit, HEIGHT, Kind, KINDS, TRUNKS, treeKind, VARIANTS } = await import('./cardTrees.ts');
+const { CAFE_WOOD, cardCrown, cardTrunk, columnConifer, COLUMN_HEIGHT, crownFit, FINE, HEIGHT, Kind, KINDS, splitWood, TRUNKS, treeKind, VARIANTS } = await import('./cardTrees.ts');
 
 const finite = (g, name) => [...g.getAttribute(name).array].every(Number.isFinite);
 
@@ -27,6 +27,29 @@ test('every kind of crown is finite, within its triangle budget, its cards insid
     // A near crown's wood down to its branchlets (drawn within some sixty metres); a far one's limbs only, or none.
     if (!far) assert.ok(branches, `kind ${kind} has branches`);
     if (branches) assert.ok(finite(branches, 'position') && branches.index.count / 3 <= (far ? 320 : 5000), `kind ${kind} ${far ? 'far' : 'near'}: ${branches.index.count / 3} wood triangles`);
+  }
+});
+
+test('a crown\'s wood in two: every triangle is drawn, the finest only as thin wood, on the same corners', () => {
+  for (let kind = 0; kind < KINDS; kind++) for (const far of [false, true]) {
+    const { branches } = cardCrown(kind, 0, far);
+    if (!branches) continue;
+    const { solid, fine } = splitWood(branches, far);
+    if (kind === Kind.Spruce) {
+      assert.equal(solid, branches, 'a spruce\'s few branches stay solid wood');
+      continue;
+    }
+    const r = branches.getAttribute('woodR');
+    const triangles = (g) => {
+      const out = new Set();
+      for (let i = 0; i < g.index.count; i += 3) out.add(`${g.index.getX(i)},${g.index.getX(i + 1)},${g.index.getX(i + 2)}`);
+      return out;
+    };
+    const [all, s, f] = [branches, solid, fine].map(triangles);
+    for (const t of all) assert.ok(s.has(t) || f.has(t), `kind ${kind}: a triangle in neither`);
+    for (const t of s) assert.ok(Math.max(...t.split(',').map((i) => r.getX(Number(i)))) >= FINE);
+    assert.equal(solid.getAttribute('position'), branches.getAttribute('position'), 'no second copy of the corners');
+    if (far) assert.equal(f.size, all.size, 'far off any of it can be thinner than a pixel');
   }
 });
 
