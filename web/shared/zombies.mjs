@@ -77,6 +77,26 @@ export const ZOMBIE = {
   shield: 400,
   /** ms a hit zombie staggers; a fallen one lies this long before it is gone */
   hurtMs: 350,
+  /**
+   * ms after a stagger that a lighter hit doesn't stagger it again: it comes on through the bullets, where steady fire
+   * used to hold it on the spot for good. A hit of `heavy` health or more (a head shot, a shotgun close by) always does,
+   * the big one only from one and only once in `bigSteady` ms.
+   */
+  steadyMs: 550,
+  heavy: 60,
+  bigSteady: 2600,
+  /**
+   * The lunge: from wave `lungeFrom` one walker in `lungeOf` that has you straight ahead between `lungeNear` m checks
+   * itself for `lungeWind` ms, then comes at you at `lungeSpeed` m/s for `lungeMs`; again after `lungeEvery` ms. Any hit
+   * breaks it off. You outrun it, and a step aside does too.
+   */
+  lungeFrom: 4,
+  lungeOf: 3,
+  lungeNear: [1.7, 4.2],
+  lungeWind: 320,
+  lungeMs: 800,
+  lungeSpeed: 3.1,
+  lungeEvery: 6000,
   downMs: 3000,
   /** m: closer than this, with a clear way, a zombie walks straight at you */
   straight: 7,
@@ -164,6 +184,19 @@ export const ZOMBIE = {
   /** m/s: a runner's pace (a player runs 3.5) */
   runSpeed: 3.0,
   runTop: 3.4,
+  /**
+   * Waves with a character of their own (waveKind), between the plain ones and the fifth ones with the big zombies.
+   * The rush: runners only, `rushSize` of the wave's number, in few and large groups (`rushPulse` times a pulse) from all
+   * sides with a quiet after each. The fog: it closes in on the page (src/world/zombieFog.ts), `fogSize` of the number,
+   * and they come out nearer, out of the grey: from beyond `fogSight` m nobody sees them come up. Who still stands when
+   * one of these is beaten is whole again (server/zombies.mjs, main.ts).
+   */
+  rushFrom: 7,
+  rushSize: 0.55,
+  rushPulse: 1.5,
+  fogFrom: 9,
+  fogSize: 0.8,
+  fogSight: 24,
   /**
    * The late waves get steadily harder (Yoshi, 12 Dec 2026: two players reached wave 26, "think about making zombies
    * progressively harder"). Up to wave `lateFrom` nothing changes. Each wave past it (`late`, 1 for the wave after)
@@ -283,6 +316,22 @@ export function waveSize(n, players) {
   const p = Math.max(1, players);
   const late = lateOf(n);
   return Math.round((3 + 2 * n + ZOMBIE.lateSize * late * late) * (0.6 + 0.4 * Math.min(p, ZOMBIE.crowd) + ZOMBIE.crowdWave * Math.max(0, p - ZOMBIE.crowd)));
+}
+
+/** What kind of wave `n` is: 'big' (every fifth), 'rush' (7, 12, 17 ...), 'fog' (9, 14, 19 ...) or 'plain'. By its number alone: everyone knows it, and both rooms of a duel get the same. */
+export function waveKind(n) {
+  if (!(n >= 1)) return 'plain';
+  if (n % 5 === 0) return 'big';
+  if (n >= ZOMBIE.rushFrom && n % 5 === 2) return 'rush';
+  if (n >= ZOMBIE.fogFrom && n % 5 === 4) return 'fog';
+  return 'plain';
+}
+
+/** Regular zombies wave `n` really brings: a plain wave's number (waveSize), fewer in a rush and in the fog. */
+export function waveCount(n, players) {
+  const size = waveSize(n, players);
+  const kind = waveKind(n);
+  return kind === 'rush' ? Math.max(4, Math.round(size * ZOMBIE.rushSize)) : kind === 'fog' ? Math.round(size * ZOMBIE.fogSize) : size;
 }
 
 /** Big zombies in wave `n`: one every fifth wave, two every tenth, at most three; from ZOMBIE.lateBigFrom one in every other wave between (17, 19, 21 ...). */
@@ -1511,8 +1560,10 @@ export class Horde {
     this.wave++;
     if (this.mixOf) this.mix = this.mixOf(this.wave);
     this.players = Math.max(1, players);
-    this.toSpawn = waveSize(this.wave, this.players);
-    this.runners = runnersOf(this.wave, this.toSpawn);
+    this.kind = waveKind(this.wave);
+    if (this.wave > ZOMBIE.runFrom) this.ran = true; // the first runners' heads-up is for the wave they first come in, not for a chosen later one
+    this.toSpawn = waveCount(this.wave, this.players);
+    this.runners = this.kind === 'rush' ? this.toSpawn : runnersOf(this.wave, this.toSpawn);
     this.bigs = bigOf(this.wave);
     this.bigAt = Math.floor(this.toSpawn * ZOMBIE.bigAt); // the big ones come once a good part of the wave is out
     this.cap = aliveCap(this.players, this.wave);
@@ -1520,7 +1571,7 @@ export class Horde {
     this.sides.fill(0);
     for (const [k, c] of this.worn) if (c < 0.2) this.worn.delete(k); else this.worn.set(k, c / 2);
     this.plan();
-    ev.push({ type: 'wave', wave: this.wave, count: this.toSpawn + this.bigs, big: this.bigs > 0, bigs: this.bigs, runners: this.runners });
+    ev.push({ type: 'wave', wave: this.wave, count: this.toSpawn + this.bigs, big: this.bigs > 0, bigs: this.bigs, runners: this.runners, sort: this.kind });
   }
 
   /**
@@ -1531,7 +1582,8 @@ export class Horde {
    */
   plan() {
     const crowd = past(this.players);
-    const size = (ZOMBIE.pulse + ZOMBIE.pulsePer * this.players + ZOMBIE.crowdPulse * crowd) * (1 + ZOMBIE.pulseGrow * (this.wave - 1));
+    const rush = this.kind === 'rush';
+    const size = (ZOMBIE.pulse + ZOMBIE.pulsePer * this.players + ZOMBIE.crowdPulse * crowd) * (1 + ZOMBIE.pulseGrow * (this.wave - 1)) * (rush ? ZOMBIE.rushPulse : 1);
     // Past lateFrom the floor itself comes down, lateGap a wave, to lateGapLeast.
     const least = Math.max(ZOMBIE.lateGapLeast, ZOMBIE.gapLeast - ZOMBIE.lateGap * lateOf(this.wave));
     const quick = Math.max(least, (1 - ZOMBIE.gapShrink * (this.wave - 1)) / (1 + ZOMBIE.crowdGap * crowd));
@@ -1547,12 +1599,12 @@ export class Horde {
       const out0 = this.toSpawn - left;
       const big = bigs > 0 && (out0 >= this.bigAt || left - n <= 0) ? bigs : 0;
       if (big && out.length) out[out.length - 1].rest = true; // the calm before it
-      const ways = big ? Math.max(1, Math.min(3, big)) : n <= 3 ? 1 : n <= 6 ? 2 : 2 + Math.floor(this.mix() * 2);
+      const ways = big ? Math.max(1, Math.min(3, big)) : rush ? 3 : n <= 3 ? 1 : n <= 6 ? 2 : 2 + Math.floor(this.mix() * 2);
       const p = { n, bigs: big, ways, rest: false, gap: g0 + this.mix() * (g1 - g0) };
       out.push(p);
       left -= n;
       bigs -= big;
-      if (big || ++inPeak >= peak) {
+      if (big || rush || ++inPeak >= peak) {
         p.rest = true;
         inPeak = 0;
         peak = k0 + Math.floor(this.mix() * (k1 - k0 + 1));
@@ -1700,6 +1752,7 @@ export class Horde {
     this.zombies.set(id, {
       id, kind, x: at.x, y: this.nav.y(at.node, at.x, at.z), z: at.z, node: at.node, yaw, speed: 0, top: s.speed, hp: s.hp, max: s.hp, damage: s.damage,
       act: 'walk', actAt: now, until: 0, struck: false, next: now + 800, downAt: 0, target: null,
+      lunger: !big && !run && this.wave >= ZOMBIE.lungeFrom && id % ZOMBIE.lungeOf === 0,
     });
     this.nextSpawn = now + (this.players > ZOMBIE.crowd ? ZOMBIE.crowdStagger : ZOMBIE.stagger);
     if ((cur.n <= 0 || !this.toSpawn) && (cur.bigs <= 0 || !this.bigs)) {
@@ -1737,6 +1790,11 @@ export class Horde {
     }
     if (!again) this.starved++;
     return null;
+  }
+
+  /** m: how far a player sees a zombie on open ground this wave: into the fog, in one. */
+  sight() {
+    return this.kind === 'fog' ? ZOMBIE.fogSight : ZOMBIE.sightCut;
   }
 
   /** The regions of the players' floors (where each can be got at), or the house's with nobody fighting. */
@@ -1823,7 +1881,7 @@ export class Horde {
       const fair = (x, z) => {
         for (const p of targets) {
           const d = Math.hypot(p.x - x, p.z - z);
-          if (d < lo || (d < ZOMBIE.sightCut && !(s.wood && d >= best) && nav.clear(x, z, p.x, p.z, true) && !(this.starved >= 20 && d > ZOMBIE.sightCut - 10))) return false;
+          if (d < lo || (d < this.sight() && !(s.wood && d >= best) && nav.clear(x, z, p.x, p.z, true) && !(this.starved >= 20 && d > this.sight() - 10))) return false;
         }
         return true;
       };
@@ -1894,7 +1952,7 @@ export class Horde {
       }
       z.lostAt ??= now;
       if (now - z.lostAt < ZOMBIE.lostMs) continue;
-      if (targets.some((p) => Math.hypot(p.x - z.x, p.z - z.z) < ZOMBIE.sightCut && this.nav.clear(z.x, z.z, p.x, p.z, true))) continue;
+      if (targets.some((p) => Math.hypot(p.x - z.x, p.z - z.z) < this.sight() && this.nav.clear(z.x, z.z, p.x, p.z, true))) continue;
       const at = this.pick(targets, true);
       if (!at) continue;
       const id = this.nextId++;
@@ -2060,7 +2118,12 @@ export class Horde {
     const stirred = (now < (z.alertUntil ?? 0) ? ZOMBIE.alert : 1) * (z.lame ? ZOMBIE.lame : 1);
     // Far off and out of everyone's sight: at least the hurry pace (lookout).
     const rush = z.hurry ? Math.max(1, (big ? ZOMBIE.bigHurry : ZOMBIE.hurry) / Math.max(z.top * stirred, 0.1)) : 1;
-    const speed = stop ? 0 : z.top * rush * (0.3 + 0.7 * facing) * wading * lulled * stirred *(now < (z.climbUntil ?? 0) ? ZOMBIE.climb : 1);
+    // The lunge: a check, then a few quick steps straight at you.
+    if (z.lunger && straight && !stop && td > ZOMBIE.lungeNear[0] && td < ZOMBIE.lungeNear[1] && now >= (z.lungeAt ?? 0) && !z.lame) {
+      Object.assign(z, { lungeAt: now + ZOMBIE.lungeEvery, dashFrom: now + ZOMBIE.lungeWind, dashTo: now + ZOMBIE.lungeWind + ZOMBIE.lungeMs });
+    }
+    const dash = now >= (z.dashTo ?? 0) ? 1 : now < z.dashFrom ? 0.2 : Math.max(1, ZOMBIE.lungeSpeed / Math.max(z.top * stirred, 0.1));
+    const speed = stop ? 0 : z.top * rush * dash * (0.3 + 0.7 * facing) * wading * lulled * stirred *(now < (z.climbUntil ?? 0) ? ZOMBIE.climb : 1);
     const vx = Math.sin(z.yaw) * speed + push.x;
     const vz = Math.cos(z.yaw) * speed + push.z;
     const bx = z.x;
@@ -2131,7 +2194,12 @@ export class Horde {
       this.beaten[by] = (this.beaten[by] ?? 0) + 1;
       return 'down';
     }
-    if (flinch && (z.kind !== BIG || amount >= 60)) Object.assign(z, { act: 'hurt', actAt: now, until: now + ZOMBIE.hurtMs, struck: true });
+    const heavy = amount >= ZOMBIE.heavy;
+    const steady = now < (z.steadyUntil ?? 0);
+    if (flinch && (z.kind === BIG ? heavy && !steady : heavy || !steady)) {
+      Object.assign(z, { act: 'hurt', actAt: now, until: now + ZOMBIE.hurtMs, struck: true, steadyUntil: now + ZOMBIE.hurtMs + (z.kind === BIG ? ZOMBIE.bigSteady : ZOMBIE.steadyMs) });
+    }
+    if (flinch) z.dashTo = 0; // no lunge through a hit
     return 'hurt';
   }
 

@@ -26,6 +26,8 @@ export interface ZombiesView {
   big: boolean;
   /** How many big ones the wave brings */
   bigs?: number;
+  /** What kind of wave it is (shared/zombies.mjs waveKind) */
+  sort?: 'plain' | 'big' | 'rush' | 'fog';
   fighters: number;
   standing: number;
   beaten: Record<string, number>;
@@ -33,6 +35,8 @@ export interface ZombiesView {
   down: string[];
   /** Player name -> times down in this game */
   downs?: Record<string, number>;
+  /** Player name -> teammates helped up in this game */
+  helps?: Record<string, number>;
   best: { wave: number; names: string[]; at: string } | null;
   record: boolean;
   /** The admin selected a wave; this run cannot replace the normal record. */
@@ -127,7 +131,11 @@ export class Games {
   /** Send a message to the server */
   onSend: (msg: Record<string, unknown>) => void = () => {};
   /** Zombies: a new wave began (its number, how many come, how many big ones are in it): the banner. */
-  onWave: (wave: number, count: number, bigs: number) => void = () => {};
+  onWave: (z: ZombiesView) => void = () => {};
+  /** A wave was beaten: its number, how many of its zombies were yours, and whether everyone standing is whole again. */
+  onBeaten: (wave: number, mine: number, whole: boolean) => void = () => {};
+  /** Your zombies beaten when this wave began */
+  private mineBefore = 0;
   private ends = 0;
   private zend = document.getElementById('zend')!;
   private zexplore = document.getElementById('zexplore')!;
@@ -159,7 +167,14 @@ export class Games {
     this.view = view ?? { kind: 'free' };
     // Zombies: a wave that just began gets its banner.
     const z = this.view.zombies;
-    if (this.view.kind === 'zombies' && this.view.phase === 'wave' && z && (before.kind !== 'zombies' || (before.zombies?.wave ?? 0) !== z.wave)) this.onWave(z.wave, z.left, z.bigs ?? (z.big ? 1 : 0));
+    if (this.view.kind === 'zombies' && this.view.phase === 'wave' && z && (before.kind !== 'zombies' || (before.zombies?.wave ?? 0) !== z.wave)) {
+      this.mineBefore = this.mineOf(z);
+      this.onWave(z);
+    }
+    // The wave this page fought in is beaten (not one it only heard of on joining).
+    if (this.view.kind === 'zombies' && this.view.phase === 'break' && z && before.kind === 'zombies' && before.phase === 'wave' && before.zombies?.wave === z.wave) {
+      this.onBeaten(z.wave, Math.max(0, this.mineOf(z) - this.mineBefore), !!z.sort && z.sort !== 'plain');
+    }
     this.ends = performance.now() + (this.view.ms ?? 0);
     this.setOffline(false); // the server's word on the game, fresh
     const keep = new Set((this.view.coins ?? []).map((c) => c.i));
@@ -328,6 +343,11 @@ export class Games {
     return this.view.kind === 'teams' || this.view.kind === 'flag' ? this.view.teams?.[this.me] ?? null : null;
   }
 
+  /** Your zombies beaten in this game (alone the one name there is). */
+  private mineOf(z: ZombiesView): number {
+    return z.beaten[this.me] ?? (this.me ? 0 : Object.values(z.beaten)[0] ?? 0);
+  }
+
   /** On your team: not to be shot. */
   friend(name: string): boolean {
     return !!this.team && this.view.teams?.[name] === this.team;
@@ -456,8 +476,15 @@ export class Games {
     document.getElementById('zend-title')!.textContent = t('z.endTitle', { n: z.wave });
     document.getElementById('zend-sub')!.textContent = t(paintball.on ? 'z.endSubPaint' : 'z.endSub');
     const head = document.createElement('tr');
-    for (const k of ['combat.player', paintball.on ? 'z.colPaint' : 'z.col'] as const) {
+    // Together also how often each went down and helped someone up.
+    const team = Object.keys(z.beaten).length > 1;
+    const cols = [
+      'combat.player' as const, paintball.on ? 'z.colPaint' as const : 'z.col' as const,
+      ...(team ? [paintball.on ? 'z.colDownsPaint' as const : 'z.colDowns' as const, 'z.colHelps' as const] : []),
+    ];
+    for (const [i, k] of cols.entries()) {
       const th = document.createElement('th');
+      if (i) th.className = 'num';
       th.textContent = t(k);
       head.append(th);
     }
@@ -470,6 +497,14 @@ export class Games {
       b.className = 'num';
       b.textContent = String(n);
       tr.append(a, b);
+      if (team) {
+        for (const list of [z.downs, z.helps]) {
+          const c = document.createElement('td');
+          c.className = 'num';
+          c.textContent = String(list?.[name] ?? 0);
+          tr.append(c);
+        }
+      }
       return tr;
     });
     document.getElementById('zend-table')!.replaceChildren(head, ...rows);

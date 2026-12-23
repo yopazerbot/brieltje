@@ -92,7 +92,7 @@ export class Tactics {
    * close by, the objective carrier marked wherever they are. Never over the touch buttons or the health bar (SAFE),
    * and none while the scoreboard shows.
    */
-  update(camera: THREE.Camera, visible: boolean, friends: { name: string; x: number; y: number; z: number }[], canPing: boolean, team: { carrier: string | null } | null = null): void {
+  update(camera: THREE.Camera, visible: boolean, friends: { name: string; x: number; y: number; z: number; down?: boolean }[], canPing: boolean, team: { carrier: string | null } | null = null): void {
     this.ping.hidden = !canPing || !visible;
     this.ping.disabled = performance.now() < this.nextCall;
     const touch = document.body.classList.contains('touch');
@@ -111,9 +111,9 @@ export class Tactics {
     const safe = touch ? SAFE.touch : SAFE.screen;
     const lineH = small || touch ? 20 : 24;
     const placed: { x: number; y: number; w: number }[] = [];
-    const list: { text: string; x: number; y: number; d: number; keep: boolean }[] = [];
+    const list: { text: string; x: number; y: number; d: number; keep: boolean; down?: boolean }[] = [];
     const calls = [...this.calls].map(([name, at]) => ({ name: t('tactics.call', { name }), call: true, ...at }));
-    for (const p of [...friends.map((f) => ({ ...f, call: false })), ...calls].slice(0, 40)) {
+    for (const p of [...friends.map((f) => ({ down: false, ...f, call: false })), ...calls.map((c) => ({ down: false, ...c }))].slice(0, 40)) {
       const point = new THREE.Vector3(p.x, p.y + 2.1, p.z);
       const distance = point.distanceTo(camera.position);
       if (distance < 2) continue;
@@ -129,8 +129,9 @@ export class Tactics {
       if (team && !keep && !inside) continue; // off screen, under a button or behind you: no marker
       x = Math.max(safe.x0, Math.min(safe.x1, x));
       y = Math.max(safe.y0, Math.min(safe.y1, y));
-      const mark = carrier ? '⚑ ' : behind ? '↶ ' : '◆ ';
-      list.push({ text: `${mark}${playerName(p.name)} · ${Math.round(distance)} m`, x, y, d: carrier ? -1 : distance, keep });
+      const mark = carrier ? '⚑ ' : behind ? '↶ ' : p.down ? '✚ ' : '◆ ';
+      const who = p.down ? t('tactics.helpUp', { name: playerName(p.name) }) : playerName(p.name);
+      list.push({ text: `${mark}${who} · ${Math.round(distance)} m`, x, y, d: carrier ? -1 : p.down ? 0 : distance, keep, down: p.down });
     }
     list.sort((a, b) => a.d - b.d);
     const most = team ? (small || touch ? TEAM_MOST_SMALL : TEAM_MOST) : Infinity;
@@ -151,6 +152,7 @@ export class Tactics {
       const el = document.createElement('span');
       el.textContent = m.text;
       if (m.text.startsWith('⚑')) el.className = 'carrier';
+      else if (m.down) el.className = 'down';
       el.style.left = `${m.x}%`;
       el.style.top = `${(y / innerHeight) * 100}%`;
       this.markers.append(el);

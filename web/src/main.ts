@@ -44,7 +44,7 @@ import { Sinterklaas } from './world/sinterklaas';
 import { Santa, SANTA_VIEW } from './world/santa';
 import { SintMaarten } from './world/sintmaarten';
 import { TownBoard } from './world/townBoard';
-import { BIG as BIG_ZOMBIE, bigOf, Horde, houseAreas, makeNav } from '../shared/zombies.mjs';
+import { BIG as BIG_ZOMBIE, bigOf, Horde, houseAreas, makeNav, waveKind } from '../shared/zombies.mjs';
 import { Loot, LOOT } from '../shared/loot.mjs';
 import { Stall, stallBox, stallSpot, type StallKind } from '../shared/stall.mjs';
 import type { LootKind } from '../shared/loot.mjs';
@@ -84,6 +84,7 @@ const OUTSIDE_SPAWNS = HOUSE_SPAWNS.filter((i) => spawns[i].outside);
 import { api, errorText, Net, type Me, type Rules, type ServerMsg } from './net/client';
 import { Rooms } from './ui/rooms';
 import { DuelLine } from './ui/duelLine';
+import { beatenBanner, BigLine, waveBanner } from './ui/zombieLine';
 import { PadNav } from './ui/padNav';
 import { StallChip } from './ui/stall';
 import { PolicePage } from './world/police';
@@ -2015,7 +2016,17 @@ chat.onSend = (text) => {
 };
 games.onSend = (msg) => net.send(msg);
 // Zombies: a short banner as each wave begins (the big italic line, as on arriving through a portal).
-games.onWave = (n, count, bigs) => hud.announce(t('z.banner', { n }), t(bigs > 1 ? 'z.bannerBigs' : bigs ? 'z.bannerBig' : 'z.bannerSub', { count }));
+games.onWave = (z) => hud.announce(...waveBanner(z));
+games.onBeaten = (wave, mine, whole) => {
+  hud.announce(...beatenBanner(wave, mine, whole));
+  if (weapon.enabled) combat.waveBeaten();
+};
+const bigLine = new BigLine();
+/** Zombies together: the teammates who are down, where they lie (ui/tactics.ts, both maps); not yourself. */
+const downedMates = () => (games.zombies && me ? games.view.zombies?.down ?? [] : []).flatMap((name) => {
+  const at = name === me?.username ? null : avatars.position(name);
+  return at ? [{ name, x: at.x, y: at.y, z: at.z }] : [];
+});
 // The admin's games: a game starts at once; stopping one is asked again in the page, since a slip of the
 // finger would end it for everyone.
 const stopAsk = $('stop-confirm');
@@ -2553,7 +2564,7 @@ function soloView(force = false): void {
     result: `The zombies caught everyone at wave ${h.wave}.`, resultCode: solo.record ? 'zOverBest' : 'zOver', resultArgs: { n: h.wave },
     zombies: {
       ...solo.loot.view(),
-      wave: h.wave, left: h.left, big: h.bigWave, bigs: bigOf(h.wave), fighters: fighter ? 1 : 0, standing: fighter && combat.alive ? 1 : 0, beaten: { [name]: mine }, ms,
+      wave: h.wave, sort: waveKind(h.wave), left: h.left, big: h.bigWave, bigs: bigOf(h.wave), fighters: fighter ? 1 : 0, standing: fighter && combat.alive ? 1 : 0, beaten: { [name]: mine }, ms,
       down: [], best: solo.best ? { wave: solo.best, names: [name], at: '' } : null, record: solo.record, custom: solo.custom, place: solo.arena.id,
     },
   });
@@ -2591,6 +2602,7 @@ function soloTick(dt: number): void {
       const n = solo.stall.cleared([SOLO_ME], [], e.wave).get(SOLO_ME) ?? 0; // the wave bonus (shared/stall.mjs)
       stallChip.set(solo.stall.view(SOLO_ME));
       if (n) chat.system(() => t('srv.zBonus', { n }));
+      if (waveKind(e.wave) !== 'plain' && combat.alive) combat.hurt(LOOT.health); // as together: server/zombies.mjs restore
     }
     else if (e.type === 'runners') runnersComing(true);
     else if (e.type === 'perch') chat.system(() => t('srv.zPerch', { n: Math.round(e.ms / 1000) }));
@@ -3828,6 +3840,7 @@ net.onMessage = (m: ServerMsg) => {
       break;
     case 'zgift': // a reward you took, or what you have now (placed a claymore, back after a dropped connection)
       if (m.kind === 'placed' || m.kind === 'kit') applyKit(m.kit);
+      else if (m.kind === 'whole') combat.hurt(m.hp ?? combat.hp); // a special wave beaten: whole again, as the server has it (the banner says so)
       else gift(m.kind, m.w, m.kit, m.hp);
       break;
     case 'zcoins': // your own coins and what you bought at the stall (ui/stall.ts checks them)
@@ -5238,8 +5251,9 @@ renderer.setAnimationLoop((now: number) => {
   tactics.placement(placing, placeAt, player.yaw, placeOK, placementResult?.why,
     placementResult?.a !== undefined && placementResult?.b !== undefined ? [placementResult.a, placementResult.b] : undefined);
   const cooperative = games.zombies || games.view.kind === 'teams' || games.view.kind === 'flag';
-  const teammates = cooperative && !games.hideOthers ? avatars.marks().filter((p) => games.zombies || games.friend(p.name))
+  const teammates: { name: string; x: number; y: number; z: number; color?: string; down?: boolean }[] = cooperative && !games.hideOthers ? avatars.marks().filter((p) => games.zombies || games.friend(p.name))
     .map((p) => ({ ...p, y: avatars.position(p.name)?.y ?? player.feet })) : [];
+  teammates.unshift(...downedMates().map((p) => ({ ...p, y: p.y - 1.2, down: true }))); // over someone lying
   if (games.zombies && games.view.phase === 'break') {
     for (const [, kind, x, y, z] of games.view.zombies?.items ?? []) {
       if (Math.hypot(x - player.x, z - player.z) < 45) teammates.push({ name: kind === 'claymore' ? mineName() : t(kind === 'nades' && paintball.on ? 'loot.nadesPaint' : kind === 'rifle' && paintball.on ? 'paint.rifle' : kind === 'laser' && paintball.on ? 'paint.laser' : LOOT_LABELS[kind]), x, y: y - 1.2, z, color: '' });
@@ -5326,6 +5340,7 @@ renderer.setAnimationLoop((now: number) => {
       ...clowns.blips().map((b) => ({ ...b, color: b.kind === 'strongman' ? '#d0782e' : '#12a3a0', kind: 'cat' as const })),
       ...horses.blips().map((b) => ({ ...b, color: '#8a5a3a', kind: 'cat' as const })),
       ...(games.hideOthers ? [] : avatars.blips().map((b) => ({ ...b, kind: 'player' as const }))),
+      ...downedMates().map((b) => ({ ...b, color: '', kind: 'down' as const })),
       ...games.coinSpots().map((c) => ({ ...c, color: '#f2c14e', kind: 'coin' as const })), // the hunt's coins left
       ...zombies.blips().map((z) => ({ ...z, color: z.big ? '#4f7a3a' : '#8fb070', kind: 'zombie' as const })), // the Zombies game's, small dots
       ...stallOnMap().map((s) => ({ ...s, y: player.feet, color: '', kind: 'stall' as const })),
@@ -5361,6 +5376,7 @@ renderer.setAnimationLoop((now: number) => {
       ...cars.filter((c) => c.ready && !c.taken).map((c) => ({ x: c.x, z: c.z, yaw: c.yaw, color: c.spec.paint, kind: 'car' as const })),
       ...horses.blips().map((h) => ({ ...h, color: '#8a5a3a', kind: 'horse' as const })),
       ...(games.hideOthers ? [] : avatars.marks().map((a) => ({ ...a, kind: 'player' as const }))),
+      ...downedMates().map((a) => ({ ...a, color: '#d43d34', kind: 'down' as const })),
       ...games.coinSpots().map((c) => ({ x: c.x, z: c.z, color: '#f2c14e', kind: 'coin' as const })),
       ...goals.marks(),
       ...stallOnMap().map((s) => ({ ...s, color: '#d0382e', name: t('stall.map'), kind: 'stall' as const })),
@@ -5448,6 +5464,9 @@ function followMusic(): void {
   musicWave = wave;
   if (v.kind === 'zombies' && solo) seeBigs(solo.horde.zombies.values());
   const fighting = v.kind === 'zombies' && weapon.enabled && !watching && (!me || net.connected);
+  // The fog wave: it closes in with the wave and lifts once it is beaten (world/weather.ts setMist).
+  weather.setMist(v.kind === 'zombies' && v.phase === 'wave' && v.zombies?.sort === 'fog' && (weapon.enabled || !!watching));
+  bigLine.set(v.kind === 'zombies' && v.phase === 'wave' ? zombies.bigs() : []);
   music.zombies({ on: fighting, rest: v.phase === 'break', over: v.phase === 'done', wave, left: v.zombies?.left ?? 0, big: bigsSeen.size });
 }
 /**

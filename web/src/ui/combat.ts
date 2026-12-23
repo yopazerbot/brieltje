@@ -218,6 +218,11 @@ export class Combat {
     this.drawBoard();
   }
 
+  /** A wave beaten: three soft notes up. */
+  waveBeaten(): void {
+    [659, 831, 988].forEach((f, i) => setTimeout(() => this.tone(f, i === 2 ? 0.5 : 0.22, 0.16, 'triangle', f), i * 120));
+  }
+
   /** Red arc around the crosshair pointing to where a hit came from (radians, 0 = ahead, positive = left). */
   hitFrom(angle: number): void {
     const el = $('hitdir');

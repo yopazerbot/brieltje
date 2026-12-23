@@ -95,6 +95,8 @@ export const ZOMBIE: {
 };
 
 export function waveSize(n: number, players: number): number;
+export function waveCount(n: number, players: number): number;
+export function waveKind(n: number): 'plain' | 'big' | 'rush' | 'fog';
 export function bigOf(n: number): number;
 export function aliveCap(players: number, wave?: number): number;
 export function lateOf(n: number): number;

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { makeBounds } from '../shared/bounds.mjs';
-import { Horde, makeNav, waveSize, bigOf, runnersOf, aliveCap, zombieStats, BIG, RUNNER, MAX_ADMIN_WAVE, ZOMBIE, breakAfter } from '../shared/zombies.mjs';
+import { Horde, makeNav, waveCount, waveKind, bigOf, runnersOf, aliveCap, zombieStats, BIG, RUNNER, MAX_ADMIN_WAVE, ZOMBIE, breakAfter } from '../shared/zombies.mjs';
 import { ZombieGame } from './zombies.mjs';
 import { Game } from './game.mjs';
 
@@ -15,14 +15,14 @@ test('switching up, down or to the same wave immediately replaces the horde with
   const h=makeHorde();
   h.beaten.admin=7;
   h.nextId=42;
-  for(const wave of[10,2,2,1,MAX_ADMIN_WAVE]){
+  for(const wave of[10,2,2,1,7,9,MAX_ADMIN_WAVE]){
     h.zombies.set(41,{id:41,act:'walk'});
     h.perch.admin=100;h.warned.admin=true;
     const events=h.selectWave(10_000,wave,4);
     assert.equal(h.wave,wave);assert.equal(h.phase,'wave');assert.equal(h.until,0);
     assert.equal(h.zombies.size,0);assert.equal(h.nextId,42);assert.equal(h.beaten.admin,7);
-    assert.equal(h.left,waveSize(wave,4)+bigOf(wave));
-    assert.equal(h.runners,runnersOf(wave,waveSize(wave,4)));
+    assert.equal(h.left,waveCount(wave,4)+bigOf(wave));
+    assert.equal(h.runners,waveKind(wave)==='rush'?waveCount(wave,4):runnersOf(wave,waveCount(wave,4)));
     assert.equal(h.cap,aliveCap(4,wave));assert.ok(h.cap<=ZOMBIE.maxAlive+ZOMBIE.lateCapMax);
     assert.deepEqual(Object.keys(h.perch),[]);assert.deepEqual(Object.keys(h.warned),[]);
     assert.deepEqual(events[0],{type:'gone',ids:[41]});

@@ -26,6 +26,8 @@ export const STALL = Object.freeze({
   bonusStep: 5,
   bonusMax: 100,
   downShare: 0.5,
+  /** Coins for helping a teammate up, once a wave for each teammate (server/zombies.mjs up: no farming it) */
+  revive: 40,
   /** Coins a player holds at most */
   max: 99999,
   /** A price rises this many times at most */
@@ -130,6 +132,12 @@ export class Stall {
     const k = STALL.kill;
     this.add(name, zombieKind === BIG ? k.big : zombieKind === RUNNER ? k.runner : k.walker);
     return this.of(name);
+  }
+
+  /** `name` helped a teammate up: its coins. Returns what they got. */
+  helped(name) {
+    this.add(name, STALL.revive);
+    return STALL.revive;
   }
 
   /**

@@ -58,6 +58,7 @@ const BLEND = 0.18; // s to change from one clip to the next
 /** The walking clips: played at the pace their feet keep on the ground (measured from the clip as it loads), so they don't slide. */
 const WALKS = new Set(['Walk', 'Lurch', 'Stomp', 'Run']);
 const LURCH_FROM = 0.95; // m/s: faster than this a regular zombie lurches (about its lurch's own pace)
+const DASH_FROM = 2.3; // m/s: a walker faster than this is in its lunge
 const RUN_FROM = 1.6; // m/s: faster than this a runner sprints (its run's own pace is about 3.2)
 const FALL_FADE = 0.9; // s the fallen body takes to fade, from 2 s after the fall
 const PUFF_S = 0.22; // s a beaten zombie takes to vanish in paintball
@@ -161,6 +162,10 @@ interface Z extends ZombieState {
   lx: number;
   lz: number;
   speed: number;
+  /** The most health seen on a big one (its line in the HUD) */
+  most?: number;
+  /** A walker in its lunge (shared/zombies.mjs lungeSpeed): groaned at once, once a lunge */
+  dash?: boolean;
   /** What it plays: clip and time; the clip it changes from and when that began */
   clip: string;
   time: number;
@@ -1052,6 +1057,17 @@ export class Zombies {
     return [...this.zs.values()].filter((z) => !z.downAt && Math.hypot(z.x - p.x, z.z - p.z) < radius + (z.kind === BIG ? 0.8 : 0.35)).map((z) => z.id);
   }
 
+  /** The big ones up: the health left and the most seen (whole as it comes out). */
+  bigs(): { hp: number; max: number }[] {
+    const out: { hp: number; max: number }[] = [];
+    for (const z of this.zs.values()) {
+      if (z.kind !== BIG || z.downAt) continue;
+      z.most = Math.max(z.most ?? 0, z.hp);
+      out.push({ hp: z.hp, max: z.most });
+    }
+    return out;
+  }
+
   /** Those up, for the minimap. */
   blips(): { x: number; y: number; z: number; big: boolean }[] {
     return [...this.zs.values()].filter((z) => !z.downAt).map((z) => ({ x: z.x, y: z.y, z: z.z, big: z.kind === BIG }));
@@ -1200,6 +1216,10 @@ export class Zombies {
     const near = nearness(d);
     this.voices = this.voices.filter((end) => end > this.clock);
     const free = () => this.voices.length < VOICES;
+    // A walker that comes at you suddenly is heard as it does.
+    const dash = z.kind !== BIG && z.kind !== RUNNER && z.speed > DASH_FROM;
+    if (dash && !z.dash && d < 8) z.groanIn = 0;
+    z.dash = dash;
     if ((z.groanIn -= dt) <= 0) {
       z.groanIn = groanGap(d, z.kind);
       if (d < HEAR && this.groans < GROANS && free()) {

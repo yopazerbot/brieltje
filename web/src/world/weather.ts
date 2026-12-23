@@ -231,6 +231,11 @@ function turnOf(a: number, b: number, k: number): number {
 /** The painted tree line's mean colour (world/horizon.ts), linear: what the fade divides by. */
 const HORIZON_MEAN = new THREE.Color(0.2, 0.25, 0.21);
 
+/** The fog wave: s to close in or lift; its density (half of a figure is left at 14 m, a tenth at 25); its brightness against the haze's */
+const MIST_S = 7;
+const MIST_DENSITY = 0.06;
+const MIST_LIGHT = 0.72;
+
 /** Streaks of rain per graphics preset; phones take Low's. */
 const RAIN_COUNT: Record<string, number> = { low: 2500, medium: 5000, high: 7000, ultra: 9000 };
 /** Snowflakes per graphics preset; phones take Low's. */
@@ -271,6 +276,9 @@ export class Weather {
   /** The pair shown last frame, and a hand-picked change blending in from it (`t0` null: waiting for its sky) */
   private shown: Pair = { a: DEFAULT_MOOD, b: DEFAULT_MOOD, k: 0 };
   private fade: { from: Pair; t0: number | null } | null = null;
+  /** The Zombies game's fog wave over whatever the weather is (setMist): wanted, and as thick as it is now, 0 to 1 */
+  private mistWant = 0;
+  private mist = 0;
   private wet = 0;
   /** The snow lying, 0 to 1, and the dev build's fast-forward still to be taken by it (ms) */
   private lying = 0;
@@ -292,6 +300,7 @@ export class Weather {
   /** The hemisphere's colours times strength of the second mood, for blending them as one (blendLight.ts) */
   private hemiB = new THREE.Color();
   private hazeB = new THREE.Color();
+  private mistTone = new THREE.Color();
   private shadowOn = true;
   /** The light on open ground now, as a luminance: the sun's (or the moon's), the hemisphere's and the sky photo's (for the lamps' pools) */
   private groundFill = 1;
@@ -474,8 +483,14 @@ export class Weather {
   }
 
   /** Each frame: the pair of moods shown and how far, blended into every light, the rain round the eye and the lamps. */
+  /** Fog closing in (true) or lifting, over some seconds, whatever the weather is (the Zombies game's fog wave: main.ts). */
+  setMist(on: boolean): void {
+    this.mistWant = on ? 1 : 0;
+  }
+
   update(dt: number, eye: THREE.Vector3, indoors: boolean): void {
     if (!environment.sunny) return; // the sky is still loading
+    this.mist += Math.max(-dt / MIST_S, Math.min(dt / MIST_S, this.mistWant - this.mist));
     const auto = this.chosen === 'auto';
     const c = auto ? this.cycleNow() : null;
     const target: Pair = c ? { a: c.mood, b: c.next, k: c.blend } : { a: this.chosen as Mood, b: this.chosen as Mood, k: 0 };
@@ -610,6 +625,17 @@ export class Weather {
       this.hazeB.copy(sb.haze).multiplyScalar(lb.skyGain);
       this.scene.fog.color.lerpColors(this.haze, this.hazeB, p.k).multiply(l.fogTint);
       this.scene.fog.density = l.fog;
+      if (this.mist > 0) {
+        // Greyer than the day's blue haze and a little darker: a wall of it, not a bright glare.
+        const f = this.scene.fog.color;
+        const grey = (f.r * 0.2126 + f.g * 0.7152 + f.b * 0.0722) * MIST_LIGHT;
+        const m = this.mist * this.mist * (3 - 2 * this.mist);
+        f.lerp(this.mistTone.setRGB(grey * 0.97, grey, grey * 1.02), m);
+        this.scene.fog.density = l.fog + (MIST_DENSITY - l.fog) * m;
+        l.sun *= 1 - 0.8 * m;
+        l.horizonFade = Math.max(l.horizonFade, m);
+      }
+      environment.sky?.setMist(this.scene.fog.color, this.mist * this.mist * (3 - 2 * this.mist));
       // The painted tree line far off has no haze of its own: its colour is pulled towards the haze's (a factor on
       // its picture, which may be above one under bright clouds).
       const tint = this.horizon?.material as THREE.MeshBasicMaterial | undefined;

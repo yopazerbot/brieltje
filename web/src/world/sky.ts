@@ -60,6 +60,7 @@ const fragmentShader = /* glsl */ `
   uniform sampler2D cloudNoise;
   uniform vec2 clouds;
   uniform vec4 cloudMove;
+  uniform vec4 mist; // the fog's colour and how much of it (setMist)
   #ifdef FAIR
   // Fair-weather clouds (world/clouds.ts, Medium and up): two maps of the sky's upper half, crossfading. Red how much
   // sun a cloud sends on, green how much of the sky's light, blue the high veils, alpha how much it covers.
@@ -113,6 +114,8 @@ const fragmentShader = /* glsl */ `
       c = c * (1.0 - f.a * k) + (fairSun * f.r * ahead + fairSky * f.g) * k;
     }
     #endif
+    // Thick fog: the sky behind it goes too, straight up the last and not quite.
+    if (mist.w > 0.0) c = mix(c, mist.rgb, mist.w * (1.0 - 0.3 * smoothstep(0.25, 1.0, d.y)));
     gl_FragColor = vec4(c, 1.0);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
@@ -133,6 +136,7 @@ export class Sky {
     cloudNoise: { value: new THREE.DataTexture(new Uint8Array(4), 1, 1) as THREE.Texture },
     clouds: { value: new THREE.Vector2() },
     cloudMove: { value: new THREE.Vector4() },
+    mist: { value: new THREE.Vector4() },
   };
   private noiseMade = false;
   /** The fair-weather clouds (setFair); a blank picture until they are there */
@@ -210,6 +214,11 @@ export class Sky {
     u.fairSun.value.set(sun.r, sun.g, sun.b);
     u.fairSky.value.set(sky.r, sky.g, sky.b);
     u.fairDir.value.copy(dir);
+  }
+
+  /** Thick fog over the whole sky (the Zombies game's fog wave: world/weather.ts): its colour, and how much of it, 0 to 1. */
+  setMist(colour: THREE.Color, amount: number): void {
+    this.cloud.mist.value.set(colour.r, colour.g, colour.b, amount);
   }
 
   /** No fair-weather clouds (Low). */

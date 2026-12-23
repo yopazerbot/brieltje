@@ -39,7 +39,7 @@
 // over: the wave reached, each player's zombies beaten and the best wave ever at that place (kept in
 // the database's meta table, as the rules are) show for DONE_MS.
 
-import { BIG, bigOf, Horde } from '../shared/zombies.mjs';
+import { BIG, bigOf, Horde, waveKind } from '../shared/zombies.mjs';
 import { fireClock } from './hitCheck.mjs';
 import { Loot, LOOT } from '../shared/loot.mjs';
 import { sold, Stall } from '../shared/stall.mjs';
@@ -106,6 +106,10 @@ export class ZombieGame {
     this.down = new Set();
     /** Player name -> times down in this game (the scoreboard's column) */
     this.downs = Object.create(null);
+    /** Player name -> teammates helped up in this game (the end screen's column) */
+    this.helps = Object.create(null);
+    /** "helper\ndowned" already paid for in this wave (up): going down and up again earns nothing twice */
+    this.helpPaid = new Set();
     this.best = game.zombieBests[arena.id] ?? null;
     this.record = false;
     this.custom = false; // Chosen waves never replace the normal best-wave record.
@@ -154,8 +158,8 @@ export class ZombieGame {
     const beaten = Object.create(null);
     for (const n of this.players) if (here(n) || h.beaten[n]) beaten[n] = h.beaten[n] ?? 0;
     return {
-      wave: h.wave, left: h.left, big: h.bigWave, bigs: bigOf(h.wave), fighters, standing, beaten, ms: this.ms(now),
-      down: [...this.down].filter(here), downs: { ...this.downs }, best: this.best, record: this.record, custom: this.custom, reconnecting: this.reconnecting, place: this.arena.id,
+      wave: h.wave, sort: waveKind(h.wave), left: h.left, big: h.bigWave, bigs: bigOf(h.wave), fighters, standing, beaten, ms: this.ms(now),
+      down: [...this.down].filter(here), downs: { ...this.downs }, helps: { ...this.helps }, best: this.best, record: this.record, custom: this.custom, reconnecting: this.reconnecting, place: this.arena.id,
       ...this.loot.view(),
     };
   }
@@ -188,6 +192,9 @@ export class ZombieGame {
   waveStarted(e) {
     this.loot.wave(e.wave);
     this.waveFighters = new Set([...this.game.players].filter(([n, p]) => this.fights(n, p)).map(([n]) => n));
+    this.helpPaid.clear();
+    if (e.sort === 'rush') return this.modes.say(`Wave ${e.wave}: a rush! ${e.count} zombies come running, from all sides.`, 'zWaveRush', { n: e.wave, count: e.count });
+    if (e.sort === 'fog') return this.modes.say(`Wave ${e.wave}: fog closes in. ${e.count} zombies come out of it.`, 'zWaveFog', { n: e.wave, count: e.count });
     const code = e.bigs > 1 ? 'zWaveBigs' : e.big ? 'zWaveBig' : 'zWave';
     const more = e.bigs > 1 ? ' Big ones are with them!' : e.big ? ' A big one is with them!' : '';
     this.modes.say(`Wave ${e.wave}: ${e.count} zombies are coming!${more}`, code, { n: e.wave, count: e.count });
@@ -248,6 +255,7 @@ export class ZombieGame {
         const s = Math.round(e.ms / 1000); // the break the horde set (shared/zombies.mjs breakAfter)
         this.modes.say(`Wave ${e.wave} beaten! The next one comes in ${s} seconds.`, 'zCleared', { n: e.wave, s });
         this.paid(paid); // each one's bonus line after the wave's own
+        this.restore(e.wave);
         changed = true;
       } else if (e.type === 'gone') {
         g.broadcast({ t: 'zgone', ids: e.ids });
@@ -348,6 +356,19 @@ export class ZombieGame {
       else if (p.alive && this.fights(name, p)) standing.push(name);
     }
     return this.stall.cleared(standing, down, wave);
+  }
+
+  /**
+   * A rush, a fog or a big one's wave is beaten: everyone who fought in it and stands is whole again (their own page told).
+   * The server's own count of health, as with a first-aid kit; who is down came back through revive already.
+   */
+  restore(wave) {
+    if (waveKind(wave) === 'plain' || this.duel?.final) return;
+    for (const [name, p] of this.game.players) {
+      if (!this.waveFighters.has(name) || !p.alive || this.down.has(name) || p.hp >= LOOT.health) continue;
+      p.hp = LOOT.health;
+      this.game.send(p.ws, { t: 'zgift', kind: 'whole', kit: this.loot.kit(name), hp: p.hp });
+    }
   }
 
   /** Each one their own bonus line (bonus), and their coins. */
@@ -604,6 +625,15 @@ export class ZombieGame {
       if (home) for (const [, q] of this.game.audience()) if (!this.game.gate.may(q, home)) this.game.send(q.ws, msg); // the watch views too
     }
     this.modes.say(`${by} helped ${name} up.`, 'zRevived', { name: by, target: name });
+    this.helps[by] = (this.helps[by] ?? 0) + 1;
+    const pair = `${by}\n${name}`;
+    const helper = this.game.players.get(by);
+    if (helper && !this.helpPaid.has(pair)) {
+      this.helpPaid.add(pair);
+      const n = this.stall.helped(by);
+      this.game.send(helper.ws, { t: 'system', text: `+${n} coins for helping ${name} up.`, code: 'zHelped', args: { n, name } });
+      this.tell(by, helper);
+    }
     this.modes.send();
   }
 

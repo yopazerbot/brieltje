@@ -552,3 +552,43 @@ test('15. one shotgun shot is eight pellets on the zombies: a volley over that b
   assert.ok(hp(3) < 500, 'the first pellet counts');
   assert.equal(hp(4), 500, 'nine pellets in one shot: the eight more beat nothing');
 });
+
+test('helping up pays once a wave for each teammate, and only the helper hears it', () => {
+  const f = fixture();
+  const now = Date.now();
+  f.z.horde.phase = 'wave';
+  const fall = () => {
+    Object.assign(f.b, { alive: false, hp: 0 });
+    f.z.downed('b');
+  };
+  fall();
+  f.z.up('b', f.b, 'a', now);
+  assert.equal(f.coins('a'), STALL.revive);
+  assert.ok(f.codes(f.a).includes('zHelped'));
+  assert.equal(f.coins('b'), 0);
+  assert.ok(!f.codes(f.b).includes('zHelped'));
+  fall();
+  f.z.up('b', f.b, 'a', now); // down on purpose again: nothing more this wave (reward farming)
+  assert.equal(f.coins('a'), STALL.revive);
+  assert.equal(f.z.view(now).helps.a, 2, 'both count on the end screen');
+  f.z.waveStarted({ wave: 2, count: 5, bigs: 0, big: false, sort: 'plain' });
+  fall();
+  f.z.up('b', f.b, 'a', now);
+  assert.equal(f.coins('a'), 2 * STALL.revive);
+});
+
+test('a special wave beaten makes who fought and stands whole again, by the server\'s count; a plain one does not', () => {
+  const f = fixture();
+  f.a.hp = 30;
+  f.b.hp = 40;
+  f.z.waveFighters = new Set(['a']);
+  f.z.restore(6);
+  assert.equal(f.a.hp, 30);
+  f.z.restore(7);
+  assert.equal(f.a.hp, LOOT.health);
+  assert.deepEqual(f.of(f.a, 'zgift').map((m) => [m.kind, m.hp]), [['whole', LOOT.health]]);
+  assert.equal(f.b.hp, 40, 'not in the wave: nothing');
+  Object.assign(f.a, { alive: false, hp: 0 });
+  f.z.restore(9);
+  assert.equal(f.a.hp, 0, 'nobody comes back up by it');
+});

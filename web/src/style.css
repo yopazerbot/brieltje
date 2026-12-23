@@ -570,6 +570,14 @@ body.touch #modebar, body.touch #hud-top { left: 280px; right: 160px; }
 #duel-line.hidden { display: none; }
 #duel-line.done { font-size: 17px; padding: 6px 14px; color: var(--lamp, #ffd36b); }
 body.touch #duel-line { font-size: 12px; padding: 3px 10px; max-width: 100%; }
+/* Zombies: the big ones' health (src/ui/zombieLine.ts), as small and in the same place; the bar drains to the left. */
+#big-line { position: absolute; left: 50%; top: 62px; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; padding: 5px 12px; font-size: 13px; font-weight: 700; letter-spacing: 0.02em; white-space: nowrap; background: var(--panel); border-left: 3px solid #d0523e; }
+#big-line.hidden { display: none; }
+#big-line b { display: block; width: 180px; height: 6px; background: rgba(255, 255, 255, 0.16); overflow: hidden; }
+#big-line i { display: block; height: 100%; background: #e2674f; transition: width 0.18s ease-out; }
+#duel-line:not(.hidden) ~ #big-line { top: 96px; }
+body.touch #big-line { font-size: 12px; padding: 3px 10px; max-width: 100%; }
+body.touch #big-line b { width: 110px; }
 /* The Brook Spirit's line near its wood (src/ui/spiritLine.ts): as small, its edge by what the fight asks of you. */
 #spirit-line { position: absolute; left: 50%; top: 96px; transform: translateX(-50%); max-width: calc(100vw - 480px); padding: 4px 12px; font-size: 14px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; background: var(--panel); border-left: 3px solid #8fd8b6; }
 #spirit-line.hidden { display: none; }
@@ -607,7 +615,7 @@ body.zend-on #death { display: none; }
 #zend-sub { margin: 4px 0 14px; font-size: 13px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--accent); }
 #zend-table { width: 100%; border-collapse: collapse; font-size: 17px; text-align: left; }
 #zend-table th { font-size: 12px; letter-spacing: 0.12em; text-transform: uppercase; opacity: 0.7; padding: 4px 8px; }
-#zend-table th:last-child, #zend-table td.num { text-align: right; }
+#zend-table th.num, #zend-table td.num { text-align: right; }
 #zend-table td { padding: 6px 8px; border-top: 1px solid rgba(255, 255, 255, 0.08); font-weight: 600; }
 #zend-table tr.me td { background: var(--lamp-soft); }
 #zend-best { margin: 14px 0 0; font-size: 15px; font-weight: 700; color: var(--accent); }
@@ -1572,6 +1580,7 @@ input.speed:disabled { opacity: 0.5; cursor: not-allowed; }
 .tactical-markers { position: fixed; inset: 0; z-index: 14; pointer-events: none; }
 .tactical-markers span { position: absolute; transform: translate(-50%, -50%); color: #d0f4ff; background: #12222dda; border-radius: 6px; padding: 4px 7px; font-size: 13px; max-width: 180px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .tactical-markers span.carrier { color: #1a1408; background: var(--lamp); font-weight: 700; } /* a teammate carrying a flag (ui/tactics.ts) */
+.tactical-markers span.down { color: #fff; background: #b8322bee; font-weight: 700; } /* Zombies: a teammate to help up */
 body.touch .tactical-markers span { max-width: 130px; padding: 2px 6px; font-size: 11px; }
 .team-ping { position: fixed; top: 210px; right: 24px; z-index: 35; padding: 10px 14px; min-height: 44px; border: 1px solid #7fbacb; border-radius: 9px; background: #182c39e8; color: #e7f8ff; font: inherit; cursor: pointer; }
 .team-ping:focus-visible { outline: 2px solid var(--lamp); outline-offset: 2px; }

@@ -10,6 +10,7 @@ export const STALL: {
   readonly bonusStep: number;
   readonly bonusMax: number;
   readonly downShare: number;
+  readonly revive: number;
   readonly max: number;
   readonly steps: number;
   readonly near: number;
@@ -39,6 +40,7 @@ export class Stall {
   of(name: string): number;
   add(name: string, n: number): void;
   earn(name: string, zombieKind: number): number;
+  helped(name: string): number;
   cleared(standing: string[], down: string[], wave: number): Map<string, number>;
   forget(name: string): void;
   view(name: string): StallView;

@@ -7,7 +7,7 @@ import type { DipSpec, Prism, Ring, Room, Surroundings } from '../world/houseDat
 import { dist, onLang, t, type PlainKey } from '../i18n';
 import { moveKeys, typing } from '../keys';
 import { key, type Control } from '../shortcuts';
-import { RACE_EDGE, RACE_LINE, stallMark, type RaceWay } from './minimap';
+import { downMark, RACE_EDGE, RACE_LINE, stallMark, type RaceWay } from './minimap';
 import { flagMark, type FlagGameView, type FlagTeam } from './flagHud';
 import { FLAG_COLORS, baseOf, fieldOf } from '../../shared/flagFields.mjs';
 import { rackMark } from '../world/flagRack';
@@ -76,7 +76,7 @@ export interface Mark {
   color: string;
   name?: string;
   yaw?: number;
-  kind: 'player' | 'car' | 'horse' | 'coin' | 'stall' | 'flag' | 'rack';
+  kind: 'player' | 'car' | 'horse' | 'coin' | 'stall' | 'flag' | 'rack' | 'down';
   /** A flag (Steal the flag) carried by someone: a white ring behind it */
   carried?: boolean;
   /** Your team's bazooka rack (Steal the flag) while its launcher is out: faint */
@@ -389,6 +389,8 @@ export class BigMap {
         g.restore();
       } else if (m.kind === 'stall') {
         stallMark(g, x, y, 14); // the Zombies stall (ui/minimap.ts draws it the same)
+      } else if (m.kind === 'down') {
+        downMark(g, x, y, 8); // Zombies: a teammate to help up
       } else if (m.kind === 'flag') {
         flagMark(g, x, y + 6, 18, m.color, !!m.carried); // Steal the flag's (ui/flagHud.ts)
       } else if (m.kind === 'rack') {
