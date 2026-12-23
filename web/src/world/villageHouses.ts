@@ -169,6 +169,19 @@ export const VILLAGE_HOUSES: readonly (readonly [name: string, reach: number])[]
   ['vh_flower_sill', 350], // x 1375.0, z 181.0: a narrow tall house of dark red brick, geraniums on its sill
   ['vh_chimney_dormer', 350], // x 1373.0, z 220.0: a pink-beige house, a tall chimney and a brick dormer through its front slope
   ['vh_brown_long', 350], // x 1338.0, z 168.0: a long low brown house, its shutters closed, behind a purple beech hedge
+  ['vh_white_stack', 350], // x 633.0, z 42.0: a white rendered bungalow under grey corrugated sheets, a brick chimney up its front, by the main street (tools/village_houses_b33.py)
+  ['vh_lattice_wall', 350], // x 629.0, z 26.0: its white painted neighbour on the corner, a screen of open white blocks between them
+  ['vh_garage_arch', 350], // x -386.0, z -864.0: a long grey-beige house, a wide arched garage door under a flatter slope, at the west side of the village
+  ['vh_arch_porch', 350], // x -406.0, z -856.0: a white house under black tiles, a pointed gable with an arched window over its glass porch
+  ['vh_dark_panels', 350], // x -364.0, z -831.0: a beige house, dark brick panels over and under its wide windows
+  ['vh_plaster_red', 350], // x -380.0, z -827.0: a pair, beige render beside red brick with a bent iron balcony
+  ['vh_cream_mixed', 350], // x -403.0, z -815.0: a pair, a flat cream front beside a mottled upper storey over a pale ground floor
+  ['vh_flat_twins', 350], // x -420.0, z -803.0: a flat-roofed pair under a thick white edge, four pots on one broad chimney
+  ['vh_box_parterre', 350], // x -439.0, z -798.0: a flat-roofed pair, yellow brick and cream paint, behind clipped box
+  ['vh_red_peaks', 350], // x -460.0, z -775.0: a red pair of the 1930s with a steep gable at each end
+  ['vh_corner_cottage', 350], // x -497.0, z -797.0: a low white cottage on the corner of a lane, a small brick barn behind it
+  ['vh_slant_windows', 350], // x -341.0, z -891.0: a beige gable whose windows slope with its roof, a three-sided brick pier
+  ['vh_louvre_villa', 350], // x -360.0, z -886.0: a wide low villa under a dark hipped roof, dark louvred shutters beside its arched windows
   ['kapellenhoek_home', 350], // x 616.5, z -352.6: home 4, the brick house on Kapellenhoek (tools/kapellenhoek_home.py, world/walkIn.ts)
   ['fb_stables_1255', 350], // x 1254.8, z -569.5: a cow stable of three halls with an open bay (tools/farm_buildings.py)
   ['fb_shed_31', 350], // x 30.5, z -956.4: a long machine shed with an open bay
