@@ -45,7 +45,7 @@ Zombies come in waves, from every side. Each wave is a little bigger and tougher
 
 ### Something to find, something to beat
 
-Thirty garden gnomes hide across the map. Three timed routes start at a ring of light: one on foot, one by bike and one by car. Deep in the wood by the brook lives the Brook Spirit, a creature of mist with a lantern heart. Beat it alone or together.
+Thirty garden gnomes hide across the map. Three timed routes start at a ring of light: one on foot, one by bike and one by car. Deep in the wood by the brook lives the Brook Spirit, a beast of drowned roots with a lantern heart. Beat it alone or together.
 
 | | |
 |---|---|
