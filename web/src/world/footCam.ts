@@ -30,6 +30,8 @@ const HAND_S = 0.45;
 /** The camera keeps this far from walls, and this far over the ground (m). */
 const SKIN = 0.14;
 const CLEAR = 0.22;
+/** And, from your head's height up, this far over the top of a hedge or wall: nearer, its twigs fill the bottom of the picture (m). */
+const OVER = 0.4;
 /**
  * In a jump the camera rises this part of the way only (of the height over where you left the ground), so your figure
  * is seen leave the ground: followed all the way, only the world moved and the jump read as floating (Yoshi: "the
@@ -38,6 +40,8 @@ const CLEAR = 0.22;
 const HOP_FOLLOW = 0.3;
 /** Nearer to your eyes than this it goes into them; out again from the second (m). */
 const TIGHT = [0.55, 0.8];
+/** The camera sees you down to here: over your feet, and at least this far under your head when you crouch (m). */
+const CHEST = [1.35, 0.35];
 
 const ease = (u: number) => (u <= 0 ? 0 : u >= 1 ? 1 : u * u * (3 - 2 * u));
 const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
@@ -236,10 +240,14 @@ export class FootCam {
     }, 4);
     const side = off * clearSide;
     const base = spot(0, side);
+    // Your chest in view too, not only your head: with your back to a hedge the way back from your head went just over it,
+    // and the picture was the hedge's far side with your helmet above it (the start on the main house's side path).
+    const chest = s.alive ? { x: s.x, y: Math.min(s.feet + CHEST[0], head.y - CHEST[1]), z: s.z } : null;
     const room = backOff((v) => {
       const p = spot(v, side);
       if (p.y < this.world.groundAt(p.x, p.z, p.y + 0.6, 0).y + CLEAR) return false;
-      return !this.world.blocked(base, p, 0.08) && !this.world.touching(p.x, p.z, p.y - SKIN, p.y + SKIN, SKIN);
+      if (chest && this.world.blocked(chest, p, 0.08)) return false;
+      return !this.world.blocked(base, p, 0.08) && !this.world.touching(p.x, p.z, p.y - (p.y > head.y - 0.1 ? OVER : SKIN), p.y + SKIN, SKIN);
     });
     // In at once, out gently.
     this.room = room < this.room ? room : this.room + (room - this.room) * soft(dt, 5);
