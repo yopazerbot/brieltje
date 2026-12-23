@@ -1,8 +1,12 @@
 # Progress
 
-Last update: 2026-12-22
+Last update: 2026-12-23
 
 <!-- The handover: rewrite these four at the end of every session (AGENTS.md, "Working efficiently"). Keep each short. -->
+
+**23 Dec (live, with rows in DECISIONS.md):** the **police officer** as a real person (`tools/officers.py`, `web/src/net/officerReal.ts`). **Cars**: paint and glass that mirror the street, tyre smoke, dust and spray, traffic on springs. Thirteen more **hand-made houses** round the junction in Blekte (B32). The **football ground**: a worn winter pitch, a car park in use, pollard willows, hedges (`tools/football_site.py`, `tools/football.py`, `web/src/world/footballPaint.ts`; its parked cars and bikes go into `roads.json` with `tools/roads.py --football`, which leaves the rest as it is). The two-player checks in `tools/dev/` pass the character screen again.
+
+**Audit of the whole game, 23 Dec. To fix first:** a start takes about 20 s (17 s on Low; it was about 6 s early in November); Zombies at the main house starts with the camera in a hedge; the slideshow's bar covers the start panel on a laptop; texts on the screen overlap or are hard to read; on a phone the help card covers the parachute's instruction; the place name says "Garden" in fields and in the air; labels on the big map collide at the church; zombie messages show twice. **Biggest gain after that:** empty gardens and hard paving edges, sounds all made in code, toy-like spruces and box bushes, Santa and the zombies still moved by formulas, the generated houses. **Settings that are missing:** own keys, separate volumes, text size, help for colour blindness, hold or toggle, a crosshair choice. **Yoshi decides:** recorded CC0 sounds, everyday clothes at the start of Explore and Paintball, shadows of clouds over the land. **Noticed:** `tools/villagers.py` gives another `villagers.json` than the one in the repository, because data it reads has changed since.
 
 **22 Dec, people and shots (live, with rows in DECISIONS.md):** villagers move from **59 recordings of real people** (`tools/recorded.py`, Microsoft Rocketbox, MIT, credited), and at a **shot** they run, duck or look up and walk back later (`web/src/world/fright.ts`, check with two players: `tools/dev/scare_mp.mjs`). The muzzle flame is burning gas and its light is the torch's for a twentieth of a second. **Not done yet:** Santa, the police officer and the zombies still move by formulas; football fans don't react to a shot; the officer's face and clothes. Older two-player scripts such as `tools/dev/police_mp.mjs` still use the old start screen.
 
