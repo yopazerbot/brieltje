@@ -152,7 +152,7 @@ const SURFACES: Record<string, { pattern: number; rough: number; tint: string; h
 
 const sunlessCache = new WeakMap<THREE.Material, THREE.Material>();
 /** The lights' shader without the directional light's part (the sun: its light and its shadow map's lookups). */
-const NO_SUN = (() => {
+export const NO_SUN = (() => {
   const chunk = THREE.ShaderChunk.lights_fragment_begin;
   const start = chunk.indexOf('#if ( NUM_DIR_LIGHTS > 0 ) && defined( RE_Direct )');
   const end = chunk.indexOf('#endif', chunk.indexOf('#pragma unroll_loop_end', start));
@@ -309,10 +309,16 @@ const lit = (g: THREE.BufferGeometry, look: number): THREE.BufferGeometry => {
   return g;
 };
 
+/** One of the café's parts, glowing if it is a lamp's (also for world/cafeLook.ts). */
+export function litPart(p: (string | number | number[][])[]): THREE.BufferGeometry {
+  const look = p.map((v) => (typeof v === 'string' ? LAMPS.get(v.toLowerCase()) : undefined)).find((v) => v !== undefined);
+  return look !== undefined ? lit(part(p), look) : part(p);
+}
+
 const UP = new THREE.Vector3(0, 1, 0);
 
 /** The simple shapes of private-src/tools/molenhoek_end_inside.py (box, rod, lathe, oval, beam, curtain), in the house's own frame. */
-function part(p: (string | number | number[][])[]): THREE.BufferGeometry {
+export function part(p: (string | number | number[][])[]): THREE.BufferGeometry {
   const n = (i: number) => p[i] as number;
   switch (p[0]) {
     case 'b': { // box: x y z (bottom), w h d, yaw
@@ -517,7 +523,7 @@ export async function loadWalkIn(renderer: THREE.WebGLRenderer, spec: WalkInSpec
   const solid: THREE.BufferGeometry[] = [];
   const fixed: THREE.BufferGeometry[] = [];
   const plain = new THREE.Mesh(new THREE.BufferGeometry(), sunless(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 }), true));
-  plain.name = 'walk-in';
+  plain.name = 'walk-in:plain';
   plain.userData.material = 'plaster';
   // Its depth first, without colour: then each pixel of it is shaded once, by the surface in front, and not also
   // by the walls, rooms and floor behind it that one draw would otherwise shade in whatever order they come.
@@ -700,11 +706,7 @@ export async function loadWalkIn(renderer: THREE.WebGLRenderer, spec: WalkInSpec
         const spec = SURFACES[b.m] ?? SURFACES.c;
         solid.push(painted(g, b.c ?? spec.tint, [spec.pattern, spec.rough]));
       }
-      const lamps = spec.id === 'keet'; // the café's bulbs and shades glow
-      for (const p of pack.parts) {
-        const look = lamps ? p.map((v) => (typeof v === 'string' ? LAMPS.get(v.toLowerCase()) : undefined)).find((v) => v !== undefined) : undefined;
-        solid.push(look !== undefined ? lit(part(p), look) : part(p));
-      }
+      for (const p of pack.parts) solid.push(spec.id === 'keet' ? litPart(p) : part(p)); // the café's bulbs and shades glow
       plain.geometry.dispose();
       plain.geometry = early.geometry = mergeGeometries(solid);
       drawGlass();

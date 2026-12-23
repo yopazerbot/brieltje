@@ -5733,7 +5733,7 @@ async function buildVillage(): Promise<void> {
     data.groundCuts.tris.push(...keet.groundCuts.tris);
     keetRooms(keet, { world, doors, glass, prepare: precompile, after: playing, done: (names, floors, whole) => {
       minimap.addBuilding(whole.prisms as Prism[], whole.floor, whole.contains); // its own floor on the minimap while in it
-      keetLife.roomsIn(); // its sounds made in idle time
+      keetLife.roomsIn(renderer, precompile, world); // its sounds made in idle time, its look on Medium and up when near
       for (const n of names) roomNames.add(n);
       keetFloors = floors;
       indoorsAt = makeIndoors([...house.prisms, ...insides.prisms(), ...keetFloors, ...(house.surroundings?.prisms ?? [])], [...roomNames]);

@@ -3,6 +3,9 @@ import type { World } from './collision';
 import type { Doors } from './doors';
 import type { Glass } from './glass';
 import { groundLayers, RANK } from './groundLayers';
+import type { CafeLook } from './cafeLook';
+import type { CafeTerrace } from './cafeTerrace';
+import { dayNow } from './season';
 import type { Prism } from './houseData';
 import type { IndoorLight } from './indoorLight';
 import { sound } from '../sound';
@@ -135,6 +138,8 @@ export function keetDoorway(camera: THREE.Camera, doors: Doors): { id: string; n
 /** The café's fill light indoors: warmer than a home's, and dimmer (world/indoorLight.ts setPlace). */
 const FILL = new THREE.Color('#f3d9b0');
 const FILL_SCALE = 0.75;
+/** Metres: how near its fuller look is made (the church square, where a game starts, is in reach) */
+const DRESS = 160;
 /** The lamps' glow (world/walkIn.ts lampGlow): by day, and how much more at night. Far under what half floats hold. */
 const GLOW_DAY = 1.5;
 const GLOW_NIGHT = 2;
@@ -408,6 +413,10 @@ export class KeetLife {
   inside = false;
 
   private lightsOn = false;
+  /** Its look on Medium and up (world/cafeLook.ts): fetched and made the first time the eye is within DRESS metres of it */
+  private look: CafeLook | null = null;
+  private terrace: CafeTerrace | null = null;
+  private dress: (() => Promise<void>) | null = null;
   private people: { cafeIn(): boolean } | null = null;
 
   constructor(private scene: THREE.Scene, private fill: IndoorLight) {
@@ -433,9 +442,20 @@ export class KeetLife {
     }
   }
 
-  /** The café's rooms are in (main.ts): its sounds' samples are made now, in idle time. */
-  roomsIn(): void {
+  /** The café's rooms are in (main.ts): its sounds' samples are made now, in idle time; how to give them their look later. */
+  roomsIn(renderer: THREE.WebGLRenderer, prepare: (o: THREE.Object3D) => Promise<unknown>, world: World): void {
     this.sounds.prepare();
+    const group = this.keet?.group;
+    const frame = this.frame;
+    if (!group || !frame) return;
+    this.dress = async () => {
+      const [{ CafeLook }, { CafeTerrace }] = await Promise.all([import('./cafeLook'), import('./cafeTerrace')]);
+      this.look = await CafeLook.build(renderer, group, prepare);
+      const terrace = new CafeTerrace(world, frame, (x, z) => world.groundAt(x, z, frame.floor + 0.5, 0).y, dayNow().m, this.look.art);
+      await prepare(terrace.group).catch(() => undefined);
+      this.scene.add(terrace.group);
+      this.terrace = terrace;
+    };
   }
 
   /** The café's world position of (u, height over its floor, v) in its own frame. */
@@ -504,6 +524,13 @@ export class KeetLife {
     this.inside = inside;
     this.sounds.update(dt, inside, eye, this.people);
     this.fill.setPlace(inside ? FILL : null, FILL_SCALE);
+    if (this.dress && fine && Math.hypot(eye.x - this.frame.o[0], eye.z - this.frame.o[1]) < DRESS) {
+      const dress = this.dress;
+      this.dress = null; // once: without it the rooms stay as they are
+      dress().catch((e) => console.warn('café look', e));
+    }
+    this.look?.update(dt, fine, inside, night);
+    this.terrace?.update(fine, night);
     lampGlow.value = GLOW_DAY + (GLOW_NIGHT - GLOW_DAY) * night;
     const on = inside && this.lightsOn;
     this.lit += ((on ? 1 : 0) - this.lit) * (1 - Math.exp(-dt * 3));

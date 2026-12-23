@@ -113,6 +113,7 @@ interface PmremInside {
   _allocateTargets?: () => THREE.WebGLRenderTarget;
   _ggxMaterial?: THREE.Material | null;
   _equirectMaterial?: THREE.Material | null;
+  _cubemapMaterial?: THREE.Material | null;
   _compileMaterial?: (m: THREE.Material) => void;
 }
 
@@ -121,7 +122,11 @@ interface PmremInside {
  * still downloads: a generator of the same size makes the same shaders. Call the returned function once the light
  * maps are made: until then the generator is kept, as disposing it would let three delete the programs.
  */
-export function warmSkyLight(renderer: THREE.WebGLRenderer, width: number): () => void {
+export const warmSkyLight = (renderer: THREE.WebGLRenderer, width: number): (() => void) => warmLight(renderer, width / 4, false);
+/** The same for light made of a cube `size` pixels a side (world/cafeLook.ts). */
+export const warmCubeLight = (renderer: THREE.WebGLRenderer, size: number): (() => void) => warmLight(renderer, size, true);
+
+function warmLight(renderer: THREE.WebGLRenderer, size: number, cube: boolean): () => void {
   const pmrem = new THREE.PMREMGenerator(renderer);
   const inside = pmrem as unknown as PmremInside;
   let target: THREE.WebGLRenderTarget | null = null;
@@ -129,11 +134,13 @@ export function warmSkyLight(renderer: THREE.WebGLRenderer, width: number): () =
     // The photo onto the maps' texture: three makes its material in compileEquirectangularShader, whose own compile
     // is left out (an empty geometry: not the program the maps take).
     if (typeof inside._compileMaterial === 'function') inside._compileMaterial = () => undefined;
-    pmrem.compileEquirectangularShader();
-    if (inside._equirectMaterial) compileQuad(renderer, inside._equirectMaterial);
+    if (cube) pmrem.compileCubemapShader();
+    else pmrem.compileEquirectangularShader();
+    const first = cube ? inside._cubemapMaterial : inside._equirectMaterial;
+    if (first) compileQuad(renderer, first);
     // The blur's shader holds the maps' size: only three's own steps make it (a later three without them: skipped).
     if (typeof inside._setSize === 'function' && typeof inside._allocateTargets === 'function') {
-      inside._setSize(width / 4);
+      inside._setSize(size);
       target = inside._allocateTargets();
       if (inside._ggxMaterial) compileQuad(renderer, inside._ggxMaterial);
     }
