@@ -5023,11 +5023,11 @@ renderer.setAnimationLoop((now: number) => {
         : seatFree ? t('prompt.rideAlong', { use, name: car.driver ?? '' })
         : t('prompt.carFull', { a: car.driver ?? '', b: car.passenger ?? '', car: carLabel });
     }
-    else if (onHorse) {
+    else if (onHorse && horses.ridden) { // (null in the frame you get off)
       // The riding keys for the first few seconds on horseback only (Yoshi, as the flying keys).
       // On touch the buttons carry the action's own name ("Jump", "View"): only the keys whose button says something else.
-      if (horseHint > 0) prompt = mode === 'touch' ? t('prompt.horseTouch', { speed: speed(horses.ridden!.speed), gallop: key('sprint', mode), use })
-        : t('prompt.horse', { speed: speed(horses.ridden!.speed), gallop: key('sprint', mode), jump: key('jump', mode), view: key('horseView', mode), use });
+      if (horseHint > 0) prompt = mode === 'touch' ? t('prompt.horseTouch', { speed: speed(horses.ridden.speed), gallop: key('sprint', mode), use })
+        : t('prompt.horse', { speed: speed(horses.ridden.speed), gallop: key('sprint', mode), jump: key('jump', mode), view: key('horseView', mode), use });
     }
     else if (nearHorse >= 0 && !target) prompt = t('prompt.mount', { use });
     else if (nearBehind >= 0 && !target) prompt = t('prompt.horseAlong', { use, name: horses.body(nearBehind)?.state.rider ?? '' });
