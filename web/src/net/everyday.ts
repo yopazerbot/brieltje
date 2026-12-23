@@ -1,0 +1,136 @@
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { CROWD_COLOUR, CROWD_FRAG, CROWD_NORMAL, CROWD_ROUGH, CROWD_SKY, crowdGeometry, crowdPictures, ownPictures } from '../world/crowd';
+import { figureLights } from './figureLook';
+
+/**
+ * Players in everyday clothes (shared/look.mjs OUTFITS): a person with a real skin, hair and clothes in place of the
+ * figure in combat gear, on that figure's own bones, so with all its movements (net/swat.ts). Made by tools/everyday.py,
+ * with the villagers' own stack of pictures (world/crowd.ts). Medium and up: Low and phones never fetch this module or
+ * its files, a player in everyday clothes stands there in the plain figure.
+ *
+ * Their base pose has the arms half down, the bones' own has them straight out: a shoulder modelled near how it hangs
+ * folds far better. So each has a skeleton of its own: the same bones, with their places in that pose (`inverses`).
+ */
+const FILES = ['everyday_man', 'everyday_woman'];
+
+export interface Everyday {
+  near: THREE.BufferGeometry;
+  mid: THREE.BufferGeometry;
+  inverses: THREE.Matrix4[];
+  colour: THREE.Texture;
+  normal: THREE.Texture;
+}
+
+/** Trousers, shoes and the small things: everyone's; the skin, the hair and the top are the player's own. */
+const REST = ['', '', '', '#3a4150', '#4a4642', '#6b6f76', '#6b6f76', '#34415a', '#222326', '#d9d6cf', '#17181a', '#b9bec6', '#0c0d0f', '#2a2420', '#a8605a', '#161616'];
+
+function palette(skin: string, hair: string, top: string): THREE.DataTexture {
+  const data = new Uint8Array(16 * 4);
+  const c = new THREE.Color();
+  [skin, hair, top, ...REST.slice(3)].forEach((hex, i) => {
+    c.setStyle(hex, THREE.NoColorSpace); // the hex's own (sRGB) numbers: the texture is decoded as sRGB
+    data.set([Math.round(c.r * 255), Math.round(c.g * 255), Math.round(c.b * 255), 255], i * 4);
+  });
+  const t = new THREE.DataTexture(data, 16, 1, THREE.RGBAFormat);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.needsUpdate = true;
+  return t;
+}
+
+/** One player's clothes; `dispose` it with the figure (its small palette goes too, the pictures stay). */
+export function everydayCloth(of: Everyday, skin: string, hair: string, top: string): THREE.MeshStandardMaterial {
+  const pal = palette(skin, hair, top);
+  const m = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.85, metalness: 0, side: THREE.DoubleSide });
+  m.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, { uPal: { value: pal }, uColour: { value: of.colour }, uNormal: { value: of.normal } });
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', `#include <common>
+attribute vec2 cAt;
+attribute vec2 cWhat;
+attribute float cShade;
+varying vec2 vAt;
+varying float vSky;
+varying float vFade;
+flat varying float vSlot;
+flat varying float vRow;
+flat varying float vLayer;`)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+vAt = cAt;
+vSky = cShade;
+vFade = 1.0;
+vRow = 0.0;
+vSlot = cWhat.x > 30.5 && cWhat.x < 31.5 ? 31.0 : mod(cWhat.x, 16.0);
+vLayer = cWhat.y;`);
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>\n${CROWD_FRAG}`)
+      .replace('#include <color_fragment>', `${CROWD_COLOUR}\n#include <color_fragment>`) // before it: the paint look's splats come right after (world/paintOn.ts)
+      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\n${CROWD_ROUGH}`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${CROWD_NORMAL}`)
+      .replace('#include <lights_physical_pars_fragment>', figureLights)
+      .replace('#include <aomap_fragment>', `#include <aomap_fragment>\n${CROWD_SKY}`);
+  };
+  m.customProgramCacheKey = () => 'everyday';
+  m.addEventListener('dispose', () => pal.dispose());
+  return m;
+}
+
+/** The same person for the character screen's renderer, with pictures of its own (loaded once per renderer). */
+const screens = new WeakMap<THREE.WebGLRenderer, ReturnType<typeof ownPictures>>();
+export async function forScreen(of: Everyday, renderer: THREE.WebGLRenderer): Promise<Everyday | null> {
+  let own = screens.get(renderer);
+  if (!own) screens.set(renderer, (own = ownPictures(renderer)));
+  const got = await own;
+  return got && { ...of, ...got };
+}
+
+/**
+ * Body `i`'s person on the bones of `skeleton` (the figure's, at rest), or null where the pictures can't be used.
+ */
+export async function loadEveryday(i: number, renderer: THREE.WebGLRenderer, skeleton: THREE.Skeleton): Promise<Everyday | null> {
+  const [gltf, pictures] = await Promise.all([new GLTFLoader().loadAsync(`/models/${FILES[i]}.glb`), crowdPictures(renderer)]);
+  if (!pictures) return null;
+  const names = skeleton.bones.map((b) => b.name);
+  const inverses = skeleton.boneInverses.map((m) => m.clone());
+  let down = 0;
+  const shapes: THREE.BufferGeometry[] = [];
+  const meshes: THREE.Mesh[] = [];
+  gltf.scene.traverse((o) => void ((o as THREE.Mesh).isMesh && meshes.push(o as THREE.Mesh)));
+  // The arms' bones with the arms lowered about the shoulder, as the person was laid on them.
+  const arms = (['L', 'R'] as const).map((s) => {
+    const upper = names.indexOf(`UpperArm${s}`);
+    down = meshes[0].userData.armsDown as number;
+    const at = new THREE.Vector3().setFromMatrixPosition(inverses[upper].clone().invert());
+    const turn = new THREE.Matrix4().makeRotationAxis(new THREE.Vector3(0, 0, -1), THREE.MathUtils.degToRad(s === 'L' ? down : -down));
+    const back = new THREE.Matrix4().makeTranslation(at).multiply(turn.invert()).multiply(new THREE.Matrix4().makeTranslation(at.clone().negate())); // lowered to straight out
+    const bones = new Set<number>();
+    skeleton.bones[upper].traverse((b) => void (names.includes(b.name) && bones.add(names.indexOf(b.name))));
+    for (const b of bones) inverses[b].multiply(back);
+    return { bones, back };
+  });
+  for (const mid of [false, true]) {
+    const src = meshes.find((m) => m.name.endsWith('_mid') === mid);
+    if (!src) throw new Error(`${FILES[i]}.glb: a mesh is missing`);
+    const geo = crowdGeometry(src, (b) => names.indexOf(b));
+    geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0.9, 0), 1.9); // any pose, lying down too
+    // Where each point is with the arms straight out: the paint's spots are kept in that pose (world/paintOn.ts).
+    const { position, normal, skinIndex, skinWeight } = geo.attributes;
+    const p = new Float32Array(position.count * 3), n = new Float32Array(position.count * 3);
+    const v = new THREE.Vector3(), w = new THREE.Vector3();
+    for (let k = 0; k < position.count; k++) {
+      for (const [a, out, dir] of [[position, p, false], [normal, n, true]] as const) {
+        v.fromBufferAttribute(a, k);
+        for (const { bones, back } of arms) {
+          let share = 0;
+          for (let c = 0; c < 4; c++) if (bones.has(skinIndex.getComponent(k, c))) share += skinWeight.getComponent(k, c);
+          if (share > 0) v.lerp(dir ? w.copy(v).transformDirection(back) : w.copy(v).applyMatrix4(back), Math.min(1, share));
+        }
+        v.toArray(out, k * 3);
+      }
+    }
+    geo.setAttribute('restAt', new THREE.BufferAttribute(p, 3));
+    geo.setAttribute('restN', new THREE.BufferAttribute(n, 3));
+    shapes.push(geo);
+  }
+  return { near: shapes[0], mid: shapes[1], inverses, colour: pictures.colour, normal: pictures.normal };
+}

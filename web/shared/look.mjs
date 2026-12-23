@@ -12,8 +12,11 @@
 export const BODIES = ['man', 'woman'];
 /** Skin tones, light to dark (sRGB). */
 export const SKINS = ['#f3d6c4', '#e2b597', '#c99572', '#a87c62', '#7b5440', '#4e3327'];
-/** The outfits; each is clothes of its own on every body. */
-export const OUTFITS = ['combat'];
+/**
+ * The outfits; each is clothes of its own on every body. The first goes by the game: everyday clothes in Explore, combat
+ * gear in a fight. (It was "combat", the only one there was and kept for everybody who closed the screen, until 23 Dec 2026.)
+ */
+export const OUTFITS = ['auto', 'everyday', 'combat'];
 /** The outfits' colours: the cloth (main) and what is darker on it (dark: the gear, the trim). The first four are the old suits. */
 export const SUITS = [
   { main: '#4b4c3b', dark: '#25261f' }, // olive

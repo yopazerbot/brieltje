@@ -148,7 +148,11 @@ if (vFade < 0.999 && fract(sin(dot(floor(gl_FragCoord.xy), vec2(12.9898, 78.233)
 let pictures: Promise<{ colour: THREE.Texture; normal: THREE.Texture } | null> | null = null;
 /** The stack of pictures (tools/crowd_maps.py), once for the villagers and the zombies (world/horde.ts); null where it can't be used. */
 export function crowdPictures(renderer: THREE.WebGLRenderer): Promise<{ colour: THREE.Texture; normal: THREE.Texture } | null> {
-  pictures ??= Promise.all([loadArray(URL_COLOUR, renderer), loadArray(URL_NORMAL, renderer)]).then(([colour, normal]) => {
+  return (pictures ??= ownPictures(renderer));
+}
+/** The same for a renderer of its own (the character screen's): the compressed pictures belong to the one they were loaded for. */
+export function ownPictures(renderer: THREE.WebGLRenderer): Promise<{ colour: THREE.Texture; normal: THREE.Texture } | null> {
+  return Promise.all([loadArray(URL_COLOUR, renderer), loadArray(URL_NORMAL, renderer)]).then(([colour, normal]) => {
     if (!colour || !normal) return null;
     for (const t of [colour, normal]) {
       t.wrapS = t.wrapT = THREE.RepeatWrapping; // the knitting repeats
@@ -157,7 +161,6 @@ export function crowdPictures(renderer: THREE.WebGLRenderer): Promise<{ colour: 
     }
     return { colour, normal };
   });
-  return pictures;
 }
 
 /** A figure's shape from the file (tools/crowd.py): `bone` gives a bone's number in the bone picture for its name in the file. */

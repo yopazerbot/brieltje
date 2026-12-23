@@ -308,7 +308,7 @@ export class HeliPeople {
       ownYaw = yaw;
     }
     if (ownAt) {
-      if (!this.own || colour !== this.ownColour || (!this.ownSwat && hasSwat())) this.build(colour);
+      if (!this.own || colour !== this.ownColour || (!this.ownSwat && hasSwat()) || this.ownWears !== this.wears()) this.build(colour);
       this.seatBody(this.own!, ownAt, ownYaw, ownFar, dt);
       // From the pilot's seat your figure isn't drawn: leant over the sticks, its shoulders would be in front of the eye.
       if (eye.distanceTo(ownAt.head) < TOO_CLOSE) this.own!.root.visible = false;
@@ -493,12 +493,17 @@ export class HeliPeople {
     body.animate(dt, p);
   }
 
+  /** What your figure wears, as a word that changes with it (main.ts): it is made again then too. */
+  wears: () => string = () => '';
+  private ownWears = '';
+
   /** Your figure in your colour (made again when it changes, or the figure's model came in after it was made). */
   private build(colour: string): void {
     drop(this.own);
     this.own = strip(this.figure(colour));
     this.ownColour = colour;
     this.ownSwat = hasSwat();
+    this.ownWears = this.wears();
     this.group.add(this.own.root);
   }
 }

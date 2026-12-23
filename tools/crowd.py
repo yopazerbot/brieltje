@@ -250,8 +250,9 @@ def weights_of(o):
     return out
 
 
-def fit(got, S, tips, T, kind):
-    """From MPFB's joints (S) to the kind's (T): per bone a turn, a stretch along it and one across it, and a move."""
+def fit(got, S, tips, T, kind, more=None):
+    """From MPFB's joints (S) to the kind's (T): per bone a turn, a stretch along it and one across it, and a move. `more` adds
+    bones of its own to those (tools/everyday.py: the fingers)."""
     body = got["body"]["co"]
     tall = max(p.z for p in body)
     # How big it is made: by its legs and trunk together, so the head keeps the size its height asks for.
@@ -320,6 +321,8 @@ def fit(got, S, tips, T, kind):
             a = q @ (Matrix.Identity(3) * size)
         X[b] = (a, t0 - a @ s0, q)
     X["Root"] = X["Hips"]
+    if more:
+        more(X, size)
     for part in got.values():
         co = []
         for p, w in zip(part["co"], part["w"]):

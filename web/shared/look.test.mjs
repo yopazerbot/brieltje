@@ -1,7 +1,7 @@
 // A look's code (shared/look.mjs): only the lists' own choices are read; anything else is no look.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { FIRST, SUITS, lookCode, parseLook } from './look.mjs';
+import { FIRST, OUTFITS, SUITS, lookCode, parseLook } from './look.mjs';
 
 test('a code and back', () => {
   const l = { body: 0, skin: 5, outfit: 0, suit: SUITS.length - 1, hair: 0 };
@@ -20,4 +20,11 @@ test('anything else is no look', () => {
   for (const bad of [null, 3, {}, '', 'b0s3o0', 'b0s3o0c99', 'b9s3o0c0', 'b0s3o0c0x1', 'b0b0s3o0c0', 'b0s03o0c0', 'b0s3o0c0 ', 'B0s3o0c0', 'b0s-1o0c0', 'b0s3o0c0'.repeat(4), '<script>']) {
     assert.equal(parseLook(bad), null, String(bad));
   }
+});
+
+test('the first outfit goes by the game, and every kept look still reads', () => {
+  assert.deepEqual(OUTFITS, ['auto', 'everyday', 'combat']); // a code holds the place in the list: only add at the end
+  assert.equal(parseLook('b0s3o0c2')?.outfit, 0);
+  assert.equal(parseLook('b0s3o2c2')?.outfit, 2);
+  assert.equal(parseLook('b0s3o3c2'), null, 'one that is not there');
 });

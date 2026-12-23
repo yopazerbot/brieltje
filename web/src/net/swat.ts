@@ -3,8 +3,9 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { gunModel, WEAPON_IDS, type WeaponId } from '../weapon';
 import { muzzleFlash } from '../world/effects';
-import { wearPaint } from '../world/paintOn';
+import { paintMaterial, wearPaint } from '../world/paintOn';
 import { halfSize, loadFile } from '../world/textureFiles';
+import type { Everyday } from './everyday';
 import { gripPose, fitGrip, slideBack, alignHand } from './grip';
 import { Jolt, limping, type Blow } from './limp';
 import type { RiderFeel } from '../world/horses';
@@ -605,6 +606,15 @@ export function shadowStandIn(): THREE.Object3D | null {
   if (!t) return null;
   return (standIn ??= new THREE.SkinnedMesh(t.near, new THREE.MeshDepthMaterial({ side: THREE.DoubleSide, map: NO_GLOW })));
 }
+/** Everyday clothes to put on a figure (net/everyday.ts): the shapes, and what makes the material for a skin, hair and top. */
+export interface Clothes {
+  of: Everyday;
+  cloth: (of: Everyday, skin: string, hair: string, top: string) => THREE.MeshStandardMaterial;
+}
+/** Body `i`'s bones as they are at rest, for a person of another make on them (net/everyday.ts); null until its model is in. */
+export function restSkeleton(i: number): THREE.Skeleton | null {
+  return (templates[i]?.scene.getObjectByName('SwatFigure') as THREE.SkinnedMesh | undefined)?.skeleton ?? null;
+}
 /** Body `i`'s model is in. */
 export const hasBody = (i: number): boolean => !!templates[i];
 /** How many bodies' models are in: a figure made before its own was is made again when this changes (world/footCam.ts). */
@@ -938,7 +948,7 @@ function track(keys: readonly (readonly [number, number, number, number])[], u: 
 type Loco = keyof typeof GAIT;
 const LOCO = Object.keys(GAIT) as Loco[];
 
-export function buildSwat(name: string, color: string, outfit: Outfit, hitMaterial: THREE.Material, headBox: THREE.BufferGeometry, bodyBox: THREE.BufferGeometry, team: TeamLook | null = null, skin?: string, shape = 0, hair?: string): Body {
+export function buildSwat(name: string, color: string, outfit: Outfit, hitMaterial: THREE.Material, headBox: THREE.BufferGeometry, bodyBox: THREE.BufferGeometry, team: TeamLook | null = null, skin?: string, shape = 0, hair?: string, dress: Clothes | null = null): Body {
   if (!templates[shape]) shape = 0; // not in yet (bodyReady): the man's, made again when it is
   const t = templates[shape]!;
   const model = SkeletonUtils.clone(t.scene) as THREE.Group;
@@ -1082,6 +1092,26 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
     skinnedRaycast.call(this, raycaster, intersects);
   };
   wearPaint(figure, name, root); // the paint look's splats on the body (world/paintOn.ts)
+
+  // In everyday clothes: a person on the same bones is drawn instead (net/everyday.ts), and this figure stays for the
+  // rays that look for its body, and for Low.
+  let person: THREE.SkinnedMesh | null = null;
+  if (dress) {
+    const cloth = dress.cloth(dress.of, skin ?? SKIN, hair ?? HAIR, outfit.main);
+    cloth.shadowSide = THREE.DoubleSide;
+    paintMaterial(cloth, name, 'restAt', 'restN');
+    person = new THREE.SkinnedMesh(dress.of.near, cloth);
+    person.name = 'EverydayFigure';
+    person.bind(new THREE.Skeleton(figure.skeleton.bones, dress.of.inverses), figure.bindMatrix);
+    person.boundingSphere = figure.boundingSphere;
+    person.castShadow = person.receiveShadow = true;
+    person.userData.ignoreRay = true;
+    person.userData.noAO = true; // it has its own shade
+    person.raycast = () => undefined;
+    figure.parent!.add(person);
+    figure.visible = lowDetail;
+    person.visible = !lowDetail;
+  }
 
   const mixer = new THREE.AnimationMixer(model);
   const actions = new Map<string, THREE.AnimationAction>();
@@ -1360,6 +1390,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
     },
     dispose() {
       paint.map!.dispose(); // the baked pictures stay: every figure shares them
+      (person?.material as THREE.Material | undefined)?.dispose();
       paint.dispose();
       paints.delete(paint);
       // Each clone's own skeleton: its bone texture on the graphics chip goes with it.
@@ -1388,6 +1419,11 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       const shape = p.seat !== null && p.car ? t.seated : t; // no pack between the back and a seat
       close = !lowDetail && !!shape.hero && p.far < (close ? HERO * 1.1 : HERO);
       figure.geometry = distant ? shape.far : close ? shape.hero! : shape.near;
+      if (person) {
+        figure.visible = lowDetail;
+        person.visible = !lowDetail;
+        person.geometry = p.far > HERO ? dress!.of.mid : dress!.of.near;
+      }
       const riding = p.seat !== null && alive;
       const flying = p.flying && alive && !riding;
       const swimming = !!p.swim && alive && !flying && !riding;

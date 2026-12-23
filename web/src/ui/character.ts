@@ -14,14 +14,14 @@ import './character.css';
 import * as THREE from 'three';
 import { BODIES, HAIRS, OUTFITS, SKINS, SUITS, type Look } from '../../shared/look.mjs';
 import { onLang, t, type PlainKey as Key } from '../i18n';
-import type { Body } from '../net/swat';
+import { figuresPlain, type Body } from '../net/swat';
 import { PadNav } from './padNav';
 
 export type Control = 'kbm' | 'pad' | 'touch';
 
 /** The choices' names, by list (the order of shared/look.mjs). */
 const BODY_NAMES: Key[] = ['look.man', 'look.woman'];
-const OUTFIT_NAMES: Key[] = ['look.combat'];
+const OUTFIT_NAMES: Key[] = ['look.auto', 'look.everyday', 'look.combat'];
 const SUIT_NAMES: Key[] = ['look.olive', 'look.brown', 'look.sand', 'look.charcoal', 'look.navy', 'look.maroon', 'look.lightGrey', 'look.stone'];
 const HAIR_NAMES: Key[] = ['look.hair1', 'look.hair2', 'look.hair3', 'look.hair4', 'look.hair5', 'look.hair6'];
 const SKIN_NAMES: Key[] = ['look.skin1', 'look.skin2', 'look.skin3', 'look.skin4', 'look.skin5', 'look.skin6'];
@@ -61,7 +61,7 @@ export class CharacterPanel {
   private frame = 0;
 
   /** `make`: a figure in a look and a colour (net/avatars.ts preview), or null before the model is in. */
-  constructor(private make: (look: Look, color: string) => Body | null) {
+  constructor(private make: (look: Look, color: string, by: THREE.WebGLRenderer) => Body | null) {
     this.root.id = 'char';
     this.root.className = 'hidden';
     this.root.setAttribute('role', 'dialog');
@@ -246,7 +246,7 @@ export class CharacterPanel {
     group('look.colours', swatches(SUITS, SUIT_NAMES, 'suit'));
     group('look.skin', swatches(SKINS.map((main) => ({ main })), SKIN_NAMES, 'skin'));
     group('look.hair', swatches(HAIRS.map((main) => ({ main })), HAIR_NAMES, 'hair'));
-    opts.append(el('p', 'char-more', t('look.more')));
+    opts.append(el('p', 'char-more', t(figuresPlain() ? 'look.plain' : 'look.byGame')));
     const foot = el('footer', 'char-foot');
     const done = el('button', 'char-done', t('look.done'));
     done.type = 'button';
@@ -334,7 +334,7 @@ export class CharacterPanel {
   private remakeFigure(): void {
     if (this.still) return void (this.stale = true);
     this.dropFigure();
-    this.figure = this.make(this.look, this.color);
+    this.figure = this.renderer && this.make(this.look, this.color, this.renderer);
     if (this.figure) this.scene.add(this.figure.root);
   }
 

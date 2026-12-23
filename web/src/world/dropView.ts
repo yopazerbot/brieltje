@@ -219,12 +219,16 @@ export class DropView {
     if (this.body) this.body.root.visible = this.outside && ready;
   }
 
+  /** What your figure wears, as a word that changes with it (main.ts). */
+  wears: () => string = () => '';
+  private worn = '';
+
   /**
-   * Your figure, for your parachute to pose: made at your first drop, made again in a new colour (a team's)
-   * only between drops (a parachute holds on to the figure it poses). Null before the first drop.
+   * Your figure, for your parachute to pose: made at your first drop, made again in a new colour (a team's) or other
+   * clothes (`wears`) only between drops (a parachute holds on to the figure it poses). Null before the first drop.
    */
   own(colour: string, dropping: boolean): Body | null {
-    if (dropping ? !this.body : this.body && colour !== this.colour && this.mix === 0) this.build(colour);
+    if (dropping ? !this.body : this.body && (colour !== this.colour || this.wears() !== this.worn) && this.mix === 0) this.build(colour);
     return this.body;
   }
 
@@ -244,5 +248,6 @@ export class DropView {
     this.holder.add(body.root);
     this.body = body;
     this.colour = colour;
+    this.worn = this.wears();
   }
 }

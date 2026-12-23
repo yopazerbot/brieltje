@@ -1,5 +1,6 @@
 import { BOARD_NEAR, BOARD_S, boarded, copySeat, seatCopy, type CarSeat } from '../world/carBoard';
-import { HAIRS, lookCode, parseLook, SKINS, SUITS, type Look } from '../../shared/look.mjs';
+import { HAIRS, lookCode, OUTFITS as WORN, parseLook, SKINS, SUITS, type Look } from '../../shared/look.mjs';
+import type { Everyday } from './everyday';
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -12,7 +13,7 @@ import { hitBoxMaterial } from '../world/hitBox';
 import { figureShadowMesh } from '../world/figureShadows';
 import { handsUp } from './handsUp';
 import type { Blow } from './limp';
-import { bodyReady, buildSwat, hasBody, hasSwat, previewMaps, SEAT_HIP, swatReady, tinted, type Body, type Outfit as SwatOutfit, type Pose, type TeamLook } from './swat';
+import { bodyReady, buildSwat, figureRenderer, figuresPlain, hasBody, hasSwat, previewMaps, restSkeleton, SEAT_HIP, swatReady, tinted, type Body, type Clothes, type Outfit as SwatOutfit, type Pose, type TeamLook } from './swat';
 import { FLAG_COLORS } from '../../shared/flagFields.mjs';
 import type { RiderFeel } from '../world/horses';
 import type { LadderHold } from '../world/playground';
@@ -612,6 +613,65 @@ export class Avatars {
     a.marks = [ring, label];
   }
 
+  /** The game is a walk, not a fight (Explore): a player whose outfit goes by the game wears everyday clothes (main.ts). */
+  private casual = false;
+  setCasual(on: boolean): void {
+    if (this.casual === on) return;
+    this.casual = on;
+    this.redress();
+  }
+
+  /** The figures made again that could look different now: everyone's but the officers' and the teams'. */
+  private redress(): void {
+    for (const [name, a] of this.avatars) if (!isOfficerName(name) && !this.teams[name]) this.remakes.set(name, this.remakes.get(name) ?? a.color);
+  }
+
+  /** Whether a player in `look` (null: none chosen) wears everyday clothes now. */
+  private inEveryday(look: Look | null | undefined): boolean {
+    const outfit = WORN[look?.outfit ?? 0];
+    return outfit === 'everyday' || (outfit === 'auto' && this.casual);
+  }
+
+  /** Counts up when a body's everyday clothes are in: your own figure is made again then (dressOf). */
+  private dressed = 0;
+  private clothes: (Clothes | null)[] = [];
+  private fetching: (Promise<void> | undefined)[] = [];
+  /** Body `i`'s everyday clothes, or null on Low and until they are in (then the figures are made again in them). */
+  private clothesOf(i: number): Clothes | null {
+    const renderer = figureRenderer();
+    const rest = restSkeleton(i);
+    if (figuresPlain() || !renderer || !rest) return null;
+    if (this.fetching[i]) return this.clothes[i] ?? null;
+    this.fetching[i] = import('./everyday').then(async (m) => {
+      const of = await m.loadEveryday(i, renderer, rest);
+      if (!of) return;
+      const got: Clothes = { of, cloth: m.everydayCloth };
+      // Its shader made beside the page's work, before the first is seen.
+      const first = buildSwat('', '#ffffff', SUITS[0], hitMaterial, headBox, bodyBox, null, undefined, i, undefined, got);
+      await officerShaders.compile?.(first.root);
+      first.dispose?.();
+      this.clothes[i] = got;
+      this.dressed++;
+      this.redress();
+    }).catch((e) => console.warn('everyday clothes not loaded', e));
+    return null;
+  }
+
+  /** What your own figure wears besides its look's code: made again when this changes (world/footCam.ts). */
+  dressOf(name: string): string {
+    return `${this.lookOf(name)}${this.inEveryday(this.looks.get(name)) && !this.teams[name] ? 'everyday' : 'gear'}${this.dressed}`;
+  }
+
+  /** Your own body and clothes in, before play begins (main.ts): a parachute holds on to the figure it starts with. */
+  async wearing(name: string): Promise<void> {
+    if (!(await swatReady)) return;
+    const look = this.looks.get(name);
+    const body = (await bodyReady(look?.body ?? 0)) ? look?.body ?? 0 : 0;
+    if (!this.inEveryday(look)) return;
+    this.clothesOf(body);
+    await this.fetching[body];
+  }
+
   /** A player's figure in their colour and outfit, as everyone draws it; in a team game in their team's look (TEAM_LOOKS). */
   figure(name: string, color: string): Body {
     if (isOfficerName(name)) return officerFigure(name);
@@ -625,13 +685,24 @@ export class Avatars {
       const a = this.avatars.get(name);
       if (ok && a) this.remakes.set(name, this.remakes.get(name) ?? a.color);
     });
-    return hasSwat() ? buildSwat(name, color, suit, hitMaterial, headBox, bodyBox, team, look ? SKINS[look.skin] : undefined, body, look ? HAIRS[look.hair] : undefined) : buildFigure(name, color, OUTFITS[k]);
+    return hasSwat() ? buildSwat(name, color, suit, hitMaterial, headBox, bodyBox, team, look ? SKINS[look.skin] : undefined, body, look ? HAIRS[look.hair] : undefined, !team && this.inEveryday(look) ? this.clothesOf(hasBody(body) ? body : 0) : null) : buildFigure(name, color, OUTFITS[k]);
   }
 
-  /** A figure in `look` alone, for the character screen's preview (ui/character.ts); null before the model is in. */
-  preview(look: Look, color: string): Body | null {
+  private screenClothes = new WeakMap<Everyday, { by: THREE.WebGLRenderer; of: Everyday | null }>();
+  /** A figure in `look` alone, for the character screen's preview (ui/character.ts, with its renderer); null before the model is in. */
+  preview(look: Look, color: string, by: THREE.WebGLRenderer): Body | null {
     if (!hasSwat()) return null;
     if (!hasBody(look.body)) return void bodyReady(look.body), null; // fetched: the screen asks again
+    if (this.inEveryday(look) && !figuresPlain()) {
+      const mine = this.clothesOf(look.body);
+      if (!mine) return null;
+      const there = this.screenClothes.get(mine.of);
+      if (there?.by === by) return there.of && buildSwat('', color, SUITS[look.suit], hitMaterial, headBox, bodyBox, null, SKINS[look.skin], look.body, HAIRS[look.hair], { of: there.of, cloth: mine.cloth });
+      const next: { by: THREE.WebGLRenderer; of: Everyday | null } = { by, of: null };
+      this.screenClothes.set(mine.of, next);
+      void import('./everyday').then(async (m) => (next.of = await m.forScreen(mine.of, by)));
+      return null;
+    }
     const body = buildSwat('', color, SUITS[look.suit], hitMaterial, headBox, bodyBox, null, SKINS[look.skin], look.body, HAIRS[look.hair]);
     // The preview draws with a renderer of its own, and the compressed detail pictures (normals, shade, tint) can't go
     // to a second one: its own material with the same pictures as plain images (Yoshi, 19 Dec 2026: the preview stood

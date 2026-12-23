@@ -41,6 +41,7 @@ file's opening comment; run it again after adding, moving or removing a module.
 - `web/src/music.ts`: Music, made in code like every other sound in the game (no files): a quiet theme on the start screen, and music that follows the Zombies game.
 - `web/src/net/avatars.ts`: A player's part in a party game, shown on their figure for everyone: "it" in tag, a seeker in hide and seek.
 - `web/src/net/client.ts`: Talking to the server: login and admin calls (HTTP), and the shared house (WebSocket).
+- `web/src/net/everyday.ts`: Players in everyday clothes (shared/look.mjs OUTFITS): a person with a real skin, hair and clothes in place of the figure in combat gear, on that figure's...
 - `web/src/net/figureLook.ts`: The close look of the players' figures, on Medium and up (net/swat.ts fetches it there; Low and phones keep the plain material): skin that light goes into,...
 - `web/src/net/grip.test.mjs`: How a figure holds a long gun (src/net/grip.ts): the left hand comes to where its arm reaches, the gun stays put.
 - `web/src/net/grip.ts`: How a hand holds a gun, in the gun's frame (right, up, back along the barrel; metres): the middle of what it closes round, where the hand points (from wrist...
@@ -801,6 +802,7 @@ file's opening comment; run it again after adding, moving or removing a module.
 - `tools/dev/zombieHits.mjs`: Do shots hit the zombies?
 - `tools/dog.py`: A small dog for the homes' insides (web/src/world/pets.ts), posed from a sculpted CC0 model.
 - `tools/dormer_house.py`: Build the exterior with Blender: blender -b -P tools/dormer_house.py -- output.glb [editable.blend].
+- `tools/everyday.py`: The players in everyday clothes: people made as the near villagers are (tools/crowd.py), on the players' skeleton.
 - `tools/facades.py`: Facades and gardens of the neighbouring houses (the data has only their outlines and heights).
 - `tools/fanlight.py`: Build the old bungalow's front door fanlight in Blender: a sunburst fanlight in a stone arch.
 - `tools/far_trees.py`: Render the far land's trees in Blender: a sheet of pictures for world/farLand.ts's tree lines (impostors).

@@ -129,7 +129,6 @@ export const splatLook = (): number => Math.floor(Math.random() * 4) + Math.rand
  * Called once per figure as it is built; all figures share one shader.
  */
 export function wearPaint(mesh: THREE.SkinnedMesh, name: string, root: THREE.Object3D): void {
-  const set = setOf(name);
   mesh.userData.paintName = name;
   shapes.set(mesh, mesh.geometry);
   root.userData.paintMesh = mesh;
@@ -141,8 +140,13 @@ export function wearPaint(mesh: THREE.SkinnedMesh, name: string, root: THREE.Obj
     plain.updateMatrixWorld(true);
     rest = { mesh: plain, fromRoot: inRoot.clone().invert(), unit: inRoot.getMaxScaleOnAxis() };
   }
+  paintMaterial(mesh.material as THREE.MeshStandardMaterial, name);
+}
+
+/** Player `name`'s paint on material `m`; `at` and `facing`: the attributes that say where a point is in the rest pose (net/everyday.ts has another one). */
+export function paintMaterial(m: THREE.MeshStandardMaterial, name: string, at = 'position', facing = 'normal'): void {
+  const set = setOf(name);
   paintSheet();
-  const m = mesh.material as THREE.MeshStandardMaterial;
   // On top of what the material already does to its shader (net/swat.ts tinted: the skin's photograph, the cloth's print,
   // the close look): this used to take its place, and the figures in the game went without all of it.
   const under = m.onBeforeCompile.bind(m);
@@ -155,14 +159,13 @@ export function wearPaint(mesh: THREE.SkinnedMesh, name: string, root: THREE.Obj
     shader.uniforms.uPaintN = set.n;
     shader.uniforms.uPaintMap = sheet;
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', `#include <common>\n${VERT_PARS}`)
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvPaintP = position;\nvPaintN = normal;');
+      .replace('#include <common>', `#include <common>\n${VERT_PARS}${at === 'position' ? '' : `\nattribute vec3 ${at};\nattribute vec3 ${facing};`}`)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>\nvPaintP = ${at};\nvPaintN = ${facing};`);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>\n${FRAG_PARS}`)
       .replace('#include <color_fragment>', `#include <color_fragment>\n${FRAG_PAINT}`)
       // Wet paint: smooth and no metal, whatever the suit under it is.
-      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.32, paintA);')
-      .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor = mix(metalnessFactor, 0.0, paintA);');
+      .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor = mix(metalnessFactor, 0.0, paintA);\nroughnessFactor = mix(roughnessFactor, 0.32, paintA);');
   };
   m.customProgramCacheKey = () => `${key()}-paint`;
 }

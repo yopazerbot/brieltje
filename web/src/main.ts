@@ -1122,7 +1122,7 @@ horses.onSpur = (at) => horseFeel.spur(at);
 const horseCam = new HorseCam(() => avatars.figure(me?.username ?? '', myColour()), scene, world);
 tactics.keyTaken = () => horses.mounted >= 0; // V switches the horse's view while you ride
 // On foot filmed from behind (world/footCam.ts): V, P, R3 or the View button, kept with the settings.
-const footCam = new FootCam(() => avatars.figure(me?.username ?? '', myColour()), () => `${me?.username}|${myColour()}|${avatars.suit(me?.username ?? '', myColour())}|${avatars.lookOf(me?.username ?? '')}`, scene, world);
+const footCam = new FootCam(() => avatars.figure(me?.username ?? '', myColour()), () => `${me?.username}|${myColour()}|${avatars.suit(me?.username ?? '', myColour())}|${avatars.dressOf(me?.username ?? '')}`, scene, world);
 footCam.onThird = (on) => settings.value.thirdPerson !== on && settings.toggle('thirdPerson');
 weapon.figureMuzzle = () => footCam.muzzle();
 /** You on foot, for the camera behind you. */
@@ -1631,6 +1631,7 @@ weapon.setEnabled(menu.playing !== 'explore');
 setPaintball(menu.playing === 'paintball');
 menu.onPlayMode = (play) => {
   weapon.setEnabled(play !== 'explore');
+  avatars.setCasual(play === 'explore');
   setPaintball(play === 'paintball');
   combat.setActive((!!me || !!solo) && play !== 'explore'); // health shows together, and in a Zombies game alone
 };
@@ -1664,6 +1665,7 @@ addDiag(() => {
   return line;
 });
 const avatars = new Avatars();
+avatars.setCasual(menu.playing === 'explore'); // no fight: everyday clothes, for whoever lets the game choose
 officerShaders.compile = precompile;
 limpWorld(world);
 scene.add(avatars.group);
@@ -1711,6 +1713,7 @@ parachutes.prepare = precompile; // its shaders built before it shows
 const myChute = new THREE.Group();
 scene.add(myChute);
 const dropView = new DropView((colour) => avatars.figure(me?.username ?? '', colour), myChute, (x, z, y) => world.groundAt(x, z, y, 0).y, (a, b) => world.blocked(a, b, 0.25));
+dropView.wears = carPeople.wears = heliPeople.wears = () => avatars.dressOf(me?.username ?? '');
 dropView.motion = () => player.motion.strength; // the camera's movement, as the settings have it
 dropView.fov = () => (weapon.enabled ? 0 : weapon.baseFov); // the view set back each frame (above) while no gun is up
 avatars.onFigure = (name, root, body, colour, chute, open, air, dt) => parachutes.fly(name, root, body, colour, chute, open, air, dt, camera.position);
@@ -4283,7 +4286,7 @@ async function openCharacter(first: boolean, before = false): Promise<void> {
   if (!character) {
     const mod = await import('./ui/character').catch(() => null);
     if (!mod) return;
-    character ??= new mod.CharacterPanel((look, color) => avatars.preview(look, color));
+    character ??= new mod.CharacterPanel((look, color, by) => avatars.preview(look, color, by));
     character.onChange = (look) => setMyLook(look);
     character.onClose = (click) => {
       if (!myLook) setMyLook({ ...FIRST }); // closed as it came: that is the choice, and it doesn't open by itself again
@@ -6115,6 +6118,8 @@ async function compileWorld(): Promise<void> {
   await Promise.all([environmentReady, texturesReady, homeBakeReady, homeShaded.catch(() => undefined), firstCompile, earlyVillage]);
   // With a figure like yours under the parachute at the first drop (skinned: shaders of its own), kept out of the
   // scene and never disposed, so its shaders stay compiled for yours and the others'.
+  // In your everyday clothes, when you start in those: 4 s at most for them, a slow line starts in the plain figure.
+  await Promise.race([avatars.wearing(''), new Promise((r) => setTimeout(r, 4000))]);
   const figure = new THREE.Group();
   figure.add(avatars.figure('', myColour()).root);
   // The parachute too, when the start is a drop: fetched and unpacked here, behind the start screen, instead
