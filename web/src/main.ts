@@ -161,6 +161,7 @@ import { ResultsPanel } from './ui/results';
 import { GroundShade, grassWinter } from './world/groundShade';
 import { castLayers, SunShadow } from './world/sunShadow';
 import { groundPiece, groundPieceCoarse, groundPieces, groundSkirt, pieceOf, PIECE, terrain, type GroundCuts } from './world/terrain';
+import { houseIndex } from './world/houseIndex';
 import { CAST_LAYER, SHADOW_LAYER, splitTiles, Tiles } from './world/tiles';
 import { Furnishing, buildFixtures, footprint, type Piece } from './world/furnishing';
 import { AloneFurniture } from './world/furnitureStore';
@@ -5697,6 +5698,13 @@ async function buildVillage(): Promise<void> {
     gardenProps.buildSheds(sheds, (x, z) => house.ground + terrain.height(x, z), phone);
     world.addPrisms(sheds.map((s) => s.solid)); // walked against
   } });
+  // Windows on the walls the data left bare, once the gardens are planned (they go by the data's own openings). Not on a phone.
+  const wallMod = phone ? null : await import('./world/wallWindows').catch(() => null);
+  if (wallMod) {
+    const at = (x: number, z: number) => house.ground + terrain.height(x, z);
+    wallMod.addWallWindows(drawn, houseIndex(drawn, at), at);
+    await between();
+  }
   drawn.prisms?.push(...plotted);
   // One surface per spot (world/groundLayers.ts): the covers claimed, then the streets in detail built (cut under the
   // models' ground), then the covers' tiles (cut under both).

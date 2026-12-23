@@ -519,7 +519,7 @@ function buildOpenings(list: Opening[], ground: number, houses: Houses, pitched:
     };
     if (o.k === 'w') {
       const upper = y0 - (ground + terrain.height(mid.x, mid.z)) > 2;
-      glass.push(paneGeometry(out(0.053), d, n, w, h, { ...paneLook(mid.x, mid.z, n.x, n.z, upper, i, h >= 1.9), home }, mid.x + mid.y + mid.z * 1.7));
+      glass.push(paneGeometry(out(0.053), d, n, w, h, { ...paneLook(mid.x, mid.z, n.x, n.z, upper, i, h >= 1.9), home, ...(o.shed && { cell: COVER.none, home: 0 }) }, mid.x + mid.y + mid.z * 1.7));
       if (w > 1.3) solid.push(slab(out(0.056), d, n, 0.06, h, 0.02, frame));
       if (cardsBuilt()) {
         const q = spot(0.053);
@@ -941,6 +941,7 @@ export function buildTile(data: TileData, poles: Pole[], renderer: THREE.WebGLRe
   }
   // Not those that would stand out of their house, over its walls and roof (world/housePlan.ts `planFloating`).
   const openings = (data.openings ?? []).filter((o) => !index.floating.has(o));
+  if (index.made) for (const p of data.prisms ?? []) openings.push(...(index.made.get(p) ?? [])); // with their wall's block, whose hole they fill
   if (openings.length) out.push(...buildOpenings(openings, ground, houses, pitched, index.reveals.holes));
   if (data.poleIds.length || data.wires?.length) out.push(...buildLamps(poles, data.poleIds, data.wires ?? [], ground));
   if (data.solar?.length || madeSolar.length) out.push(...buildSolar([...(data.solar ?? []), ...madeSolar]));

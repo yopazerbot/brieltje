@@ -33,6 +33,8 @@ export interface HouseIndex {
   keyOf: (r: RoofSpec) => number;
   /** The openings that would stand out of their house (over its walls and roof, or under its walls): not drawn (world/housePlan.ts) */
   floating: Set<Opening>;
+  /** The windows made up for the walls the data left bare, by the block they are in (world/wallWindows.ts; none on a phone) */
+  made?: Map<Prism, Opening[]>;
 }
 
 const built = new WeakMap<object, HouseIndex>();
