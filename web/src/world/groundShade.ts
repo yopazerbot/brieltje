@@ -561,10 +561,10 @@ export class GroundShade {
       tone = toneOf(ring);
       put([ring], [0, 0, 0, 0.5]);
     }
-    tone = -1; // none of its own: the slow variation as it is
     // Each meadow its own length of grass (grazed short or left longer: a shade of its own from far off), by a number
     // from its middle (the same on every visit); a third still shows the swaths of the last cut, 3 m along its longest side.
     for (const m of data.meadows) {
+      tone = toneOf(m.p[0]); // told apart from its neighbours from the air, as the gardens are
       if (m.k === 'fallow') {
         put(m.p, [0, 0, 0, 0.35]);
         continue;

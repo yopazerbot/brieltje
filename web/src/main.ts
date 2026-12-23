@@ -5572,6 +5572,17 @@ async function buildVillage(): Promise<void> {
   const data = (await import('./data/village.json')).default as unknown as VillageData;
   if (!phone) await prepareClippedHedges(renderer);
   breakage.village(data); // what a car breaks, numbered from the data as it came (world/breakage.ts)
+  let land = data.area;
+  if (!phone && !(import.meta.env.DEV && location.search.includes('nofarm'))) {
+    // The farmers' plots and the trees round the village its data left out (world/farmland.ts); a phone keeps the grass.
+    const got = await Promise.all([import('./world/farmland'), import('./data/farmland.json')]).catch(() => null);
+    if (got) {
+      const plots = got[1].default;
+      got[0].addFarmland(data, plots);
+      farTrees.plant(plots.trees);
+      land = plots.land as [number, number][];
+    }
+  }
   villageTrees ??= [...data.trees]; // before the football ground's join and the models' open ground takes some
   if (!noFootball) fcGround.addToVillage(data); // the football ground's car park, lane and trees
   wearLonePatches(data); // light patches away from the buildings: worn ground (world/yards.ts)
@@ -5883,7 +5894,7 @@ async function buildVillage(): Promise<void> {
   tiles.showAll(); // every tile throws its shadow, however far the camera is now
   for (const m of models) m.visible = true;
   groundShade.addGrass(data.grass, phone ? [] : gardenRings);
-  setFarArea(data.area); // outside it the grass shows the far land (world/farLand.ts)
+  setFarArea(land); // outside it the grass shows the far land (world/farLand.ts)
   groundShade.bakeVillage(renderer, scene, sun, [tiles.group], house.ground, centre, 345, phone ? 1024 : 2048);
   await between();
   tiles.showAll(); // the frame between may have hidden the far tiles again

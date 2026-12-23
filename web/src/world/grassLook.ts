@@ -51,7 +51,7 @@ vec3 grassLook(vec3 c, vec2 at, float winter, float detail) {
 export const plotTone = (gs: string, far: string): string =>
   PHONE
     ? 'vec3(1.0)'
-    : `mix(vec3(1.0), mix(vec3(1.7, 1.5, 1.2), vec3(0.62, 0.7, 0.58), smoothstep(0.15, 0.8, ${gs}.b)), smoothstep(0.54, 0.6, ${gs}.a) * mix(0.12, 1.0, smoothstep(20.0, 80.0, ${far})))`;
+    : `mix(vec3(1.0), mix(vec3(1.7, 1.5, 1.2), vec3(0.62, 0.7, 0.58), smoothstep(0.15, 0.8, ${gs}.b)), max(smoothstep(0.54, 0.6, ${gs}.a), 0.55 - 0.55 * smoothstep(0.36, 0.44, ${gs}.a)) * mix(0.12, 1.0, smoothstep(20.0, 80.0, ${far})))`;
 
 /** The ground's slow variation, 0 yellower to 1 greener: the shading's third channel, even on a garden's lawn, where that holds `plotTone`. */
-export const slowTone = (gs: string): string => (PHONE ? `${gs}.b` : `mix(${gs}.b, 0.5, smoothstep(0.54, 0.6, ${gs}.a))`);
+export const slowTone = (gs: string): string => (PHONE ? `${gs}.b` : `mix(${gs}.b, 0.5, max(smoothstep(0.54, 0.6, ${gs}.a), 1.0 - smoothstep(0.36, 0.44, ${gs}.a)))`);

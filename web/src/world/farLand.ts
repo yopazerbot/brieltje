@@ -43,10 +43,12 @@ const USES: { use: string; share: number; colour: Rgb }[] = [
 
 /**
  * A row of trees in the far land, stood up as pictures (FarTrees; canvas pixels; `tall`: the crowns' tops, metres).
- * `inner`: the trees inside a wood, behind its edge.
+ * `inner`: the trees inside a wood, behind its edge. `real`: trees that stand there (world/farmland.ts): `x` and `y` are
+ * metres in the world and every crown has its own height.
  */
 interface TreeRow {
-  crowns: { x: number; y: number; r: number }[];
+  crowns: { x: number; y: number; r: number; tall?: number }[];
+  real?: boolean;
   tall: number;
   closed: boolean;
   inner?: boolean;
@@ -531,11 +533,11 @@ function treeCards(rows: TreeRow[]): THREE.BufferGeometry {
     // Each row's own run of colour, most of its broad crowns that picture or the next one.
     const rowAutumn = pickAutumn(rand());
     const rowGreen = pickGreen();
-    const poplars = !row.closed && !row.inner && rand() < 0.12;
+    const poplars = !row.closed && !row.inner && rand() < (row.real && row.tall > 18 ? 0.4 : 0.12);
     const wood = (row.closed && row.tall >= 15) || !!row.inner;
-    const pollards = !poplars && !row.closed && !row.inner && rand3() < 0.2;
+    const pollards = !poplars && !row.closed && !row.inner && rand3() < 0.2 && !(row.real && row.tall > 8);
     for (const c of row.crowns) {
-      if (!row.closed && !row.inner && rand() < 0.08) continue; // a gap in the row
+      if (!row.closed && !row.inner && !row.real && rand() < 0.08) continue; // a gap in the row
       let kind: number;
       let own = 0; // when it turns and stands bare, 0 to 1 (the earliest bare first)
       let novemberBare = false;
@@ -562,15 +564,16 @@ function treeCards(rows: TreeRow[]): THREE.BufferGeometry {
         bare = CELLS.barePollard[Math.floor(rand3() * CELLS.barePollard.length)];
         own = rand3();
       }
+      if (c.tall) tall = c.tall;
       const w0 = kind === CONIFER ? 2 : kind === POPLAR ? 4 + own : own;
       // The picture is a square as tall as the tree; a broad crown's width a little over its height (an oak in a field).
       const w = kind === BROAD && !novemberBare ? tall * (1.05 + rand() * 0.2) : tall;
-      const [x, z] = toWorld(c.x, c.y);
+      const [x, z] = row.real ? [c.x, c.y] : toWorld(c.x, c.y);
       const flip = rand() < 0.5;
       const k = 0.85 + rand() * 0.3;
       const base = centre.length / 3;
       for (const [sx, sy] of [[-0.5, -0.03], [0.5, -0.03], [0.5, 1], [-0.5, 1]] as const) {
-        centre.push(x, 0, z);
+        centre.push(x, row.real ? -1 : 0, z); // under 0: it stands whatever the mask says
         corner.push(sx, sy);
         size.push(w / FILL, tall / FILL);
         const u = flip ? 0.5 - sx : sx + 0.5;
@@ -604,6 +607,8 @@ function treeCards(rows: TreeRow[]): THREE.BufferGeometry {
  */
 export class FarTrees {
   readonly mesh: THREE.InstancedMesh;
+  /** The trees that really stand on the land round the village (plant); null without them */
+  private real: THREE.InstancedMesh | null = null;
   private materials: THREE.MeshStandardMaterial[];
   private wanted = false;
   private loaded: 'no' | 'loading' | 'yes' = 'no';
@@ -663,7 +668,7 @@ ${FAR_LAND_GLSL}`)
           vec2 ftTo = cameraPosition.xz - ftFoot.xz;
           ftTo /= max(length(ftTo), 1e-3);
           // Shrunk to nothing inside the data's area; on the relief's ground outside it.
-          float ftOn = step(0.5, farLandOutside(ftFoot.xz));
+          float ftOn = position.y < -0.5 ? 1.0 : step(0.5, farLandOutside(ftFoot.xz));
           vec3 objectNormal = vec3(ftTo.x, 0.0, ftTo.y);
           #ifdef USE_TANGENT
             vec3 objectTangent = vec3(ftTo.y, 0.0, -ftTo.x);
@@ -671,7 +676,7 @@ ${FAR_LAND_GLSL}`)
         )
         .replace(
           '#include <begin_vertex>',
-          `vec3 transformed = position + (vec3(ftTo.y, 0.0, -ftTo.x) * corner.x * size.x + vec3(0.0, corner.y * size.y, 0.0)) * ftOn;
+          `vec3 transformed = vec3(position.x, 0.0, position.z) + (vec3(ftTo.y, 0.0, -ftTo.x) * corner.x * size.x + vec3(0.0, corner.y * size.y, 0.0)) * ftOn;
           transformed.y += texture2D(ftTerrain, clamp((ftFoot.xz - ftBox.xy) / ftBox.zw, 0.0, 1.0)).r;`,
         );
       shader.fragmentShader = shader.fragmentShader
@@ -749,10 +754,44 @@ ${FAR_LAND_GLSL}`)
     this.mesh.add(veil);
   }
 
+  /**
+   * The trees on the land round the village as they stand there (tools/farmland.py, from the laser scan: x, z and height
+   * in metres, one after the other): the same pictures, in place. A few neighbours together turn and thin out alike.
+   */
+  plant(trees: number[]): void {
+    const groups = new Map<string, TreeRow>();
+    for (let i = 0; i < trees.length; i += 3) {
+      const [x, y, tall] = [trees[i], trees[i + 1], trees[i + 2]];
+      const key = `${Math.floor(x / 45)},${Math.floor(y / 45)}`;
+      let row = groups.get(key);
+      if (!row) groups.set(key, (row = { crowns: [], tall: 0, closed: false, real: true }));
+      row.crowns.push({ x, y, r: 0, tall });
+    }
+    for (const row of groups.values()) {
+      row.tall = row.crowns.reduce((s, c) => s + c.tall!, 0) / row.crowns.length;
+      row.closed = row.crowns.length > 12;
+    }
+    this.real = new THREE.InstancedMesh(treeCards([...groups.values()]), this.materials[0], 1);
+    this.real.setMatrixAt(0, new THREE.Matrix4());
+    this.real.position.y = this.mesh.position.y;
+    const veil = new THREE.InstancedMesh(this.real.geometry, this.materials[1], 1);
+    veil.instanceMatrix = this.real.instanceMatrix;
+    veil.renderOrder = -1;
+    for (const m of [this.real, veil]) {
+      m.frustumCulled = false; // all round the village
+      m.userData.ignoreRay = true;
+      m.raycast = () => {};
+    }
+    this.real.add(veil);
+    this.real.visible = this.mesh.visible;
+    this.mesh.parent?.add(this.real);
+  }
+
   /** Whether the tree lines show (Medium and up, not on a phone: applyQuality); the pictures are fetched the first time. */
   show(on: boolean): void {
     this.wanted = on;
     this.mesh.visible = on && this.loaded === 'yes';
+    if (this.real) this.real.visible = this.mesh.visible;
     if (!on || this.loaded !== 'no') return;
     this.loaded = 'loading';
     const loader = new THREE.TextureLoader();
@@ -766,6 +805,7 @@ ${FAR_LAND_GLSL}`)
       }
       this.loaded = 'yes';
       this.mesh.visible = this.wanted;
+      if (this.real) this.real.visible = this.wanted;
     }, () => {
       this.loaded = 'no'; // tried again the next time they are to show
     });

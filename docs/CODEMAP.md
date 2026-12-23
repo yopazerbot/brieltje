@@ -248,6 +248,8 @@ file's opening comment; run it again after adding, moving or removing a module.
 - `web/src/world/environment.ts`: Sky and sunlight from a real photographed sky (Poly Haven HDRI, CC0).
 - `web/src/world/facadeLook.ts`: Which house a block belongs to, and the hash everything here is picked by (world/houseKeys.ts).
 - `web/src/world/farLand.ts`: The countryside beyond the data, as it looks from the air at the end of autumn round Lede: blocks of land between tracks and lanes, each cut into long...
+- `web/src/world/farmland.test.mjs`: The land round the village (tools/farmland.py writes data/farmland.json).
+- `web/src/world/farmland.ts`: The farmers' plots round the village that its data left out (tools/farmland.py): ploughed land, maize stubble, winter cereal, nursery rows and declared...
 - `web/src/world/fences.test.mjs`: The village's fences and hedges in the data (src/data/village.json), as tools/tidy_fences.mjs leaves them: none in a house, before a door or a garage door,...
 - `web/src/world/fieldBirds.ts`: Birds over the countryside, all made in code and moved by their vertex shader on one clock:
 - `web/src/world/fields.ts`: Rows in the fields, by the crop the farmers declared on each this year (tools/crops.py, the Flemish agricultural parcels): maize harvested to stubble in...
@@ -864,6 +866,7 @@ file's opening comment; run it again after adding, moving or removing a module.
 - `tools/fanlight.py`: Build the old bungalow's front door fanlight in Blender: a sunburst fanlight in a stone arch.
 - `tools/far_trees.py`: Render the far land's trees in Blender: a sheet of pictures for world/farLand.ts's tree lines (impostors).
 - `tools/farm_buildings.py`: Farm buildings out in the countryside as models of our own: cow stables, machine sheds and storage halls that the open data draws as plain boxes with flat lids.
+- `tools/farmland.py`: The farmers' plots round the village that the map's later strips left out.
 - `tools/fittings.py`: Build sanitary fittings in Blender: a bath, bowl basins and their mixers, pill mirrors, a shower set, two vanities and a recessed downlight.
 - `tools/football.py`: Build FC Smetlede's ground in Blender: the goals, the rails, fences and ball-stop nets, the floodlights, the dugouts, the clubhouse with its covered terrace...
 - `tools/football_site.py`: FC Smetlede's ground (Yoshi, 8 Nov 2026: "research the soccer field of the town.
