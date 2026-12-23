@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { PORTALS } from '../../web/shared/portals.mjs';
 import { launch, localOnly, options } from './cdp.mjs';
 
-const o = options({ url: 'http://localhost:5331/', ports: '9735,9736', out: '', part: 'all' }); // --part jack: only the hijack
+const o = options({ url: 'http://localhost:5331/', ports: '9735,9736', out: '', part: 'all', at: '' }); // --part jack: only the hijack; --at football: a parked car near that travel point
 localOnly(o.url, '--url'); // two players join and drive: a throwaway server on this computer only
 const [pa, pb] = o.ports.split(',').map(Number);
 if (o.out) mkdirSync(o.out, { recursive: true });
@@ -25,7 +25,7 @@ const ok = (name, pass, extra = '') => {
 async function player(port, name) {
   const b = await launch({ port, width: 1000, height: 560 });
   console.log(name, 'browser PID:', b.pid);
-  await b.send('Page.addScriptToEvaluateOnNewDocument', { source: "localStorage.setItem('briel.graphics','low');localStorage.setItem('briel.lang','en');localStorage.setItem('briel.spawn','house');localStorage.setItem('briel.playMode','action');" });
+  await b.send('Page.addScriptToEvaluateOnNewDocument', { source: "localStorage.setItem('briel.graphics','low');localStorage.setItem('briel.lang','en');localStorage.setItem('briel.look','b0s3o0c4');localStorage.setItem('briel.spawn','house');localStorage.setItem('briel.playMode','action');" });
   const url = new URL(o.url);
   url.searchParams.set('nobake', '');
   await b.send('Page.navigate', { url: url.href });
@@ -93,7 +93,7 @@ try {
       best = { id: q.id, d };
     } return best; })()`);
   console.log('parked near', JSON.stringify(near));
-  if (o.part !== 'jack') await travel(near.id);
+  if (o.part !== 'jack') await travel(o.at || near.id);
 
   // ---- A parked one.
   if (o.part !== 'jack') {
@@ -126,6 +126,7 @@ try {
   await key(alice, 'KeyS', 'keyDown');
   await alice.sleep(700);
   await key(alice, 'KeyS', 'keyUp');
+  for (let i = 0; i < 30 && Math.abs((await get(alice, CAR(sp))).speed) > 0.02; i++) await alice.sleep(300); // until it has rolled out
   await alice.sleep(800);
   const [ca, cb] = [await get(alice, CAR(sp)), await get(bob, CAR(sp))];
   ok('it stands where she drove it on both pages', Math.hypot(ca.x - p.cx, ca.z - p.cz) > 0.4 && Math.hypot(ca.x - cb.x, ca.z - cb.z) < 0.4, JSON.stringify([ca, cb]));

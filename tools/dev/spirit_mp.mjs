@@ -66,7 +66,7 @@ async function player(port, name, play) {
   const b = await launch({ port, width: 960, height: 540 });
   browsers.push(b);
   console.log(name, 'browser PID:', b.pid);
-  await b.send('Page.addScriptToEvaluateOnNewDocument', { source: `localStorage.setItem('briel.graphics','low');localStorage.setItem('briel.lang','en');localStorage.setItem('briel.playMode','${play}');localStorage.setItem('briel.feedback','later');${SOCKET}` });
+  await b.send('Page.addScriptToEvaluateOnNewDocument', { source: `localStorage.setItem('briel.graphics','low');localStorage.setItem('briel.lang','en');localStorage.setItem('briel.look','b0s3o0c4');localStorage.setItem('briel.playMode','${play}');localStorage.setItem('briel.feedback','later');${SOCKET}` });
   await b.send('Page.navigate', { url: o.url });
   await b.waitFor("!!document.querySelector('#choose-kbm')");
   await b.sleep(6000); // the dev build attaches the start screen's handlers late

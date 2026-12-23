@@ -26,7 +26,7 @@ async function player(port, name) {
   const b = await launch({ port, width: 1000, height: 560 });
   browsers.push(b);
   console.log(name, 'browser PID:', b.pid);
-  await b.send('Page.addScriptToEvaluateOnNewDocument', { source: "localStorage.setItem('briel.graphics','low');localStorage.setItem('briel.lang','en');localStorage.setItem('briel.spawn','house');localStorage.setItem('briel.playMode','explore');localStorage.setItem('briel.feedback','later');" });
+  await b.send('Page.addScriptToEvaluateOnNewDocument', { source: "localStorage.setItem('briel.graphics','low');localStorage.setItem('briel.lang','en');localStorage.setItem('briel.look','b0s3o0c4');localStorage.setItem('briel.spawn','house');localStorage.setItem('briel.playMode','explore');localStorage.setItem('briel.feedback','later');" });
   const url = new URL(o.url);
   url.searchParams.set('nobake', '');
   await b.send('Page.navigate', { url: url.href });
@@ -151,7 +151,7 @@ try {
     const p = await launch({ port: Number(o.phone), width: 844, height: 390 });
     browsers.push(p);
     console.log('phone browser PID:', p.pid);
-    await p.send('Page.addScriptToEvaluateOnNewDocument', { source: "localStorage.setItem('briel.lang','en');localStorage.setItem('briel.spawn','house');localStorage.setItem('briel.feedback','later');" });
+    await p.send('Page.addScriptToEvaluateOnNewDocument', { source: "localStorage.setItem('briel.lang','en');localStorage.setItem('briel.look','b0s3o0c4');localStorage.setItem('briel.spawn','house');localStorage.setItem('briel.feedback','later');" });
     const url = new URL(o.url);
     url.searchParams.set('nobake', '');
     await startGame(p, url.href, { phone: true, noAsk: true });

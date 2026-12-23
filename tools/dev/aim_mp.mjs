@@ -22,7 +22,7 @@ const ok = (name, pass, extra = '') => {
 async function player(port, name) {
   const b = await launch({ port, width: 1000, height: 560 });
   console.log(name, 'browser PID:', b.pid);
-  await b.send('Page.addScriptToEvaluateOnNewDocument', { source: "localStorage.setItem('briel.graphics','low');localStorage.setItem('briel.lang','en');localStorage.setItem('briel.spawn','house');" });
+  await b.send('Page.addScriptToEvaluateOnNewDocument', { source: "localStorage.setItem('briel.graphics','low');localStorage.setItem('briel.lang','en');localStorage.setItem('briel.look','b0s3o0c4');localStorage.setItem('briel.spawn','house');" });
   const url = new URL(o.url);
   url.searchParams.set('nobake', '');
   await b.send('Page.navigate', { url: url.href });

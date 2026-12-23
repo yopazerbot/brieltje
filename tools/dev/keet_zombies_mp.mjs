@@ -58,7 +58,7 @@ const admin = (m) => root.send(JSON.stringify(m));
 async function player(port, name, phone, preset) {
   const b = await launch({ port, width: 960, height: 540 });
   console.log(name, 'browser PID:', b.pid);
-  await b.send('Page.addScriptToEvaluateOnNewDocument', { source: `localStorage.setItem('briel.graphics','${preset}');localStorage.setItem('briel.lang','en');localStorage.setItem('briel.playMode','action');localStorage.setItem('briel.feedback','later');` });
+  await b.send('Page.addScriptToEvaluateOnNewDocument', { source: `localStorage.setItem('briel.graphics','${preset}');localStorage.setItem('briel.lang','en');localStorage.setItem('briel.look','b0s3o0c4');localStorage.setItem('briel.playMode','action');localStorage.setItem('briel.feedback','later');` });
   if (phone) {
     await b.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
     await b.send('Emulation.setDeviceMetricsOverride', { width: 844, height: 390, deviceScaleFactor: 1, mobile: true });

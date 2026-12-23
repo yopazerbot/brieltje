@@ -51,7 +51,7 @@ root.send(JSON.stringify({ t: 'rules', parachute: false }));
 
 const b = await launch({ port: Number(o.port), width: 1400, height: 520 });
 console.log(`browser PID ${b.pid}`);
-await b.send('Page.addScriptToEvaluateOnNewDocument', { source: "localStorage.setItem('briel.graphics','low');localStorage.setItem('briel.lang','en');localStorage.setItem('briel.spawn','house');localStorage.setItem('briel.feedback','later');" });
+await b.send('Page.addScriptToEvaluateOnNewDocument', { source: "localStorage.setItem('briel.graphics','low');localStorage.setItem('briel.lang','en');localStorage.setItem('briel.look','b0s3o0c4');localStorage.setItem('briel.spawn','house');localStorage.setItem('briel.feedback','later');" });
 await b.send('Page.navigate', { url: new URL('/splitscreen/', o.url).href });
 await b.waitFor("document.readyState === 'complete'");
 await b.sleep(1500);

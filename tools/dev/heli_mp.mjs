@@ -96,7 +96,7 @@ async function page(port, name, { spawn = 'house', phone = false, quality = 'low
   b.who = name;
   b.phone = phone;
   pages.push(b);
-  await b.send('Page.addScriptToEvaluateOnNewDocument', { source: `localStorage.setItem('briel.graphics','${quality}');localStorage.setItem('briel.lang','en');localStorage.setItem('briel.spawn','${spawn}');localStorage.setItem('briel.playMode','explore');localStorage.setItem('briel.feedback','later');` });
+  await b.send('Page.addScriptToEvaluateOnNewDocument', { source: `localStorage.setItem('briel.graphics','${quality}');localStorage.setItem('briel.lang','en');localStorage.setItem('briel.look','b0s3o0c4');localStorage.setItem('briel.spawn','${spawn}');localStorage.setItem('briel.playMode','explore');localStorage.setItem('briel.feedback','later');` });
   if (phone) {
     await b.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
     await b.send('Emulation.setDeviceMetricsOverride', { width: 844, height: 390, deviceScaleFactor: 1, mobile: true });

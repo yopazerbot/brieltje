@@ -45,7 +45,7 @@ async function page(port, name) {
   const b = await launch({ port, width: 1000, height: 562 });
   console.log(`${name}: browser PID ${b.pid}`);
   pages.push(b);
-  await b.send('Page.addScriptToEvaluateOnNewDocument', { source: "localStorage.setItem('briel.graphics','high');localStorage.setItem('briel.lang','en');localStorage.setItem('briel.spawn','house');localStorage.setItem('briel.playMode','explore');localStorage.setItem('briel.feedback','later');" });
+  await b.send('Page.addScriptToEvaluateOnNewDocument', { source: "localStorage.setItem('briel.graphics','high');localStorage.setItem('briel.lang','en');localStorage.setItem('briel.look','b0s3o0c4');localStorage.setItem('briel.spawn','house');localStorage.setItem('briel.playMode','explore');localStorage.setItem('briel.feedback','later');" });
   const url = new URL(o.url);
   url.searchParams.set('nobake', ''); // as heli_mp.mjs: no light bake while the pages load
   await b.send('Page.navigate', { url: url.href });
