@@ -48,6 +48,15 @@ for (const file of fs.readdirSync(new URL('../../public/models/', import.meta.ur
 const houseModels = models.filter((m) => VILLAGE_HOUSES.some(([n]) => n === m.name));
 const otherModels = models.filter((m) => !houseModels.includes(m));
 
+// Their doors and their own paving (data/modelDoors.json), as world/villagePlots.ts modelHouses gives them.
+const known = read('../data/modelDoors.json').models;
+const modelPaving = Object.values(known).flatMap((m) => m.paving.map((r) => Array.from({ length: r.length / 2 }, (_, i) => [r[2 * i], r[2 * i + 1]])));
+const modelHouses = houseModels.flatMap((m) => {
+  const doors = known[m.name]?.doors ?? [];
+  if (doors.length !== m.replaces.length || !doors.some((d) => d.length)) return [];
+  return m.replaces.map((ring, i) => ({ ring, key: 0x40000000 + i, doors: doors[i].map(([ax, az, bx, bz, nx, nz, k]) => ({ a: [ax, az], b: [bx, bz], n: [nx, nz], y: [0, 2.1], k, f: '' })) }));
+});
+
 // The village without the houses our models stand in for (a block whose corner lies in one of their outlines), as the
 // page has it, with the rings the page hands over.
 const hidden = new Set(detail.hide);
@@ -77,6 +86,8 @@ const input = {
   walkways: [...villagers.walks, ...villagers.bikes],
   ...frontClear(read('../../shared/places.json').places),
   panels: PANEL_FENCES,
+  modelHouses,
+  modelPaving,
   groundAt,
 };
 const plots = plotCovers(input);
@@ -87,6 +98,22 @@ const items = gardens.gardens.flatMap((g) => g.items.map((i) => ({ ...i, key: g.
 items.push(...gardens.beds.map((ring) => ({ what: 'bed', ring })));
 const middle = (ring) => [ring.reduce((s, q) => s + q[0], 0) / ring.length, ring.reduce((s, q) => s + q[1], 0) / ring.length];
 const near = (a, b, m) => overlaps(a, b) || a.some(([x, z]) => toRing(b, x, z) < m) || b.some(([x, z]) => toRing(a, x, z) < m);
+
+test('beds before the hand-made houses too, off their doors and their own paving', () => {
+  const rings = houseModels.flatMap((m) => m.replaces);
+  const theirs = gardens.beds.filter((b) => rings.some((r) => near(b, r, 0.1)));
+  assert.ok(theirs.length > 40, `${theirs.length} beds`);
+  for (const b of theirs) {
+    for (const h of modelHouses) {
+      for (const d of h.doors) {
+        // The way out of the door: its width, 2.5 m out.
+        const way = [d.a, d.b, [d.b[0] + d.n[0] * 2.5, d.b[1] + d.n[1] * 2.5], [d.a[0] + d.n[0] * 2.5, d.a[1] + d.n[1] * 2.5]];
+        if (near(b, h.ring, 0.1)) assert.ok(!overlaps(b, way), `a bed before a door at ${middle(b).map((v) => v.toFixed(1))}`);
+      }
+    }
+    for (const p of modelPaving) assert.ok(!overlaps(b, p), `a bed on a drive at ${middle(b).map((v) => v.toFixed(1))}`);
+  }
+});
 
 test('the village gets back gardens, furnished', () => {
   assert.ok(gardens.gardens.length > 250, `${gardens.gardens.length} gardens`);

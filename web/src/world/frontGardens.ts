@@ -1,5 +1,5 @@
 import { inside, stable } from './houseKeys';
-import { toRing, type FrontKind } from './plots';
+import { overlaps, toRing, type FrontKind } from './plots';
 
 /**
  * What grows in the front gardens of the village's houses, in numbers only (world/backGardens.ts calls this for each
@@ -27,8 +27,11 @@ const ROUND_BED = 0.5;
 const STEP = 0.5;
 const SHORT = 1.5;
 const DOOR = 0.45;
-/** A plant's height where no window limits it (m). */
+/** A plant's height where no window limits it (m); before a hand-made house, whose windows we don't know, */
 const TALL = 1.35;
+const TALL_MODEL = 0.6;
+/** and how far its door may lie before or behind the outline it stands on (m): a porch, a deep reveal. */
+const DOOR_REACH = 2.5;
 
 /** Two or three kinds that go together, by the garden. */
 const MIXES: Plant[][] = [
@@ -47,6 +50,8 @@ export interface FrontContext {
   front: Pt;
   /** The openings on its ground floor: the span, k as the data's, the sill's height over the ground */
   openings: { a: Pt; b: Pt; k: string; sill: number }[];
+  /** Before a hand-made house, of which only the doors are known: the outlines of all of them near by, and their doors' ways out */
+  models?: Pt[][];
   /** Whether an outline is free lawn: nothing standing, paved, kept clear or put down (world/backGardens.ts) */
   clear: (ring: Pt[], margin: number, paved?: boolean, close?: number) => boolean;
 }
@@ -95,9 +100,10 @@ export function frontGarden(c: FrontContext): FrontGarden {
         const holes = c.openings.flatMap((o) => {
           const s = (e: Pt) => [(e[0] - from[0]) * d[0] + (e[1] - from[1]) * d[1], (e[0] - from[0]) * n[0] + (e[1] - from[1]) * n[1]];
           const [a, b] = [s(o.a), s(o.b)];
-          return Math.abs(a[1]) < 0.35 && Math.abs(b[1]) < 0.35 ? [{ k: o.k, sill: o.sill, t0: Math.min(a[0], b[0]), t1: Math.max(a[0], b[0]) }] : [];
+          const reach = c.models ? DOOR_REACH : 0.35;
+          return Math.abs(a[1]) < reach && Math.abs(b[1]) < reach ? [{ k: o.k, sill: o.sill, t0: Math.min(a[0], b[0]), t1: Math.max(a[0], b[0]) }] : [];
         });
-        const cap = (t: number) => holes.reduce((m, o) => (t > o.t0 - 0.3 && t < o.t1 + 0.3 ? Math.min(m, Math.max(0.25, o.sill - 0.08)) : m), TALL);
+        const cap = (t: number) => holes.reduce((m, o) => (t > o.t0 - 0.3 && t < o.t1 + 0.3 ? Math.min(m, Math.max(0.25, o.sill - 0.08)) : m), c.models ? TALL_MODEL : TALL);
         const free = (t: number) => {
           if (holes.some((o) => (o.k !== 'w' || o.sill < 0.3) && t + STEP > o.t0 - DOOR && t < o.t1 + DOOR)) return false;
           return c.clear([at(t, 0.28), at(t + STEP, 0.28), at(t + STEP, deep + 0.15), at(t, deep + 0.15)], 0, true, 0.25);
@@ -110,8 +116,11 @@ export function frontGarden(c: FrontContext): FrontGarden {
             if (t + STEP > len) break;
             continue;
           }
-          if (t - start >= SHORT) {
-            out.beds.push([at(start, 0.03), at(t, 0.03), at(t, deep), at(start, deep)]);
+          const bed = [at(start, 0.03), at(t, 0.03), at(t, deep), at(start, deep)];
+          // A hand-made house's outlines lie over one another a little apart: no bed into one, nor twice along one wall.
+          const twice = c.models && [...c.models, ...out.beds].some((r) => overlaps(bed, r));
+          if (t - start >= SHORT && !twice) {
+            out.beds.push(bed);
             row(c.key, 1000 + 700 * ri + 37 * i, at(start, deep * 0.5), d, t - start, deep, (s) => cap(start + s), out.plants);
           }
           start = -1;

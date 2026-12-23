@@ -407,6 +407,15 @@ export function* gardenSteps(input: PlotInput, options: GardenOptions = {}, slic
       if (p) openingsOf.set(p, [...(openingsOf.get(p) ?? []), { a: o.a, b: o.b, k: o.k, sill }]);
     }
   }
+  // The hand-made houses whose doors are known (data/modelDoors.json), and all their doors and outlines: of a row that
+  // several of them stand in for, one's outline may run along another's wall, past its door.
+  const known = new Set((input.modelHouses ?? []).map((h) => ringKey(h.ring)));
+  const modelDoors = (input.modelHouses ?? []).flatMap((h) => h.doors.map((o) => ({ a: o.a, b: o.b, k: o.k, sill: 0 })));
+  const modelRings = [
+    ...(options.modelHomes ?? []).flat(),
+    // and the way out of each door, 2.5 m of it: a door round the corner opens onto the front too
+    ...(input.modelHouses ?? []).flatMap((h) => h.doors.map((o) => [o.a, o.b, [o.b[0] + o.n[0] * 2.5, o.b[1] + o.n[1] * 2.5], [o.a[0] + o.n[0] * 2.5, o.a[1] + o.n[1] * 2.5]] as Pt[])),
+  ];
   const cover = (m: string, ring: Pt[]): Prism => ({ m, y0: -0.15, y1: -0.075, d: 8, p: [clockwise(ring)] });
   const block = (m: string, y0: number, y1: number, ring: Pt[]): Prism => ({ m, y0, y1, d: 8, p: [clockwise(ring)] });
   const put = (p: Prism) => {
@@ -470,8 +479,12 @@ export function* gardenSteps(input: PlotInput, options: GardenOptions = {}, slic
     const at = (du: number, ds: number): Pt => [O[0] + u[0] * du + s[0] * ds, O[1] + u[1] * du + s[1] * ds];
     const rect = (u0: number, u1: number, a0: number, a1: number): Pt[] => [at(u0, a0), at(u1, a0), at(u1, a1), at(u0, a1)].map(([x, z]) => [round(x), round(z)] as Pt);
 
-    // The front: its beds and plants. Not before a hand-made house: its windows and doors are its model's own.
+    // The front: its beds and plants. Before a hand-made house only where its model's doors are known.
     if (!light && main.m !== 'model') planted(frontGarden({ key, rings: feet.map((p) => p.p[0]), front: f, openings: feet.flatMap((p) => openingsOf.get(p) ?? []), clear }));
+    else if (!light && known.has(ringKey(main.p[0]))) {
+      const by = (q: Pt) => Math.hypot(q[0] - cx, q[1] - cz) < 40;
+      planted(frontGarden({ key, rings: feet.map((p) => p.p[0]), front: f, openings: modelDoors.filter((o) => by(o.a)), clear, models: modelRings.filter((r) => r.some(by)) }));
+    }
 
     // The rays: how deep the garden runs behind each column, and what stopped it.
     const cols: { a: number; depth: number; by: Stop | 'open' }[] = [];
