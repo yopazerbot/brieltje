@@ -65,6 +65,7 @@ CENTRE = 150              # the church square and the school (the survey's)
 LANE = 1.3                # m right of the centre line
 BEYOND = 150              # m past the edge of the map before a car turns round unseen
 A_SIDE = 1.8              # m/s2 sideways in a bend
+WALL, POLE = 1.55, 1.4    # m from the middle of a car to a wall and to a sign's pole
 SLOW_CENTRE = 200         # m round the church: 30 km/h
 
 # The routes, by the junctions they pass (model coordinates near each; the shortest way between).
@@ -75,8 +76,9 @@ ROUTES = [
     {"via": [(31, 20), (74, -110), (122, -338), (547, -235), (525, -152), (134, -159), (74, -110), (31, 20), (21, 100),
              (-35, 20), (31, 20)], "loop": True,
      "cars": [("hatch", "#8b8f94", 0.0), ("estate", "#1f3555", 0.5)]},
-    # Through the band and the village: in along Kapellenhoek from the south, out along Molenhoek, and back.
-    {"via": [(591, -12), (525, -152), (547, -235), (610, -400), (583, -691), (620, -748), (859, -702)], "out": True,
+    # Through the band and the village: in along Kapellenhoek from the south, out along Molenhoek to the east, and back.
+    {"via": [(591, -12), (525, -152), (547, -235), (610, -400), (583, -691), (620, -748), (892, -695), (1230, -452), (1535, -362),
+             (1998, -317)], "out": True,
      "cars": [("van", "#eceeef", 0.15), ("hatch", "#7b1d1d", 0.62)]},
     # Schildekensstraat to Stefaan Glorieuxstraat through the centre, and back.
     {"via": [(247, -954), (333, -833), (473, -782), (535, -770), (549, -769), (592, -757), (615, -880), (583, -922),
@@ -85,7 +87,24 @@ ROUTES = [
     # North to south: Stefaan Glorieuxstraat, the centre, Kapellenhoek all the way down, and back.
     {"via": [(597, -1076), (583, -922), (615, -880), (592, -757), (620, -748), (583, -691), (610, -400), (547, -235),
              (525, -152), (591, -12)], "out": True,
-     "cars": [("hatch", "#e8e9eb", 0.8)]},
+     "cars": [("hatch", "#e8e9eb", 0.8), ("hatch", "#2b2d31", 0.27)]},
+    # The streets the map grew to (Yoshi, 23 Dec 2026: "continue" to busier streets), which never saw a car. New routes go
+    # last: a car's id is its place in this list (shared/streetCars.mjs).
+    # The west side: in from the west, past the junction at Oud-Smetlede, through the centre and out to the north, and back.
+    {"via": [(-513, -776), (-481, -789), (-256, -962), (-140, -1067), (-82, -1136), (104, -1041), (247, -954), (333, -833),
+             (549, -769), (592, -757), (615, -880), (583, -922), (597, -1076)], "out": True,
+     "cars": [("hatch", "#4a4e54", 0.05), ("estate", "#b5b8bc", 0.38), ("van", "#eceeef", 0.71)]},
+    # The north-east: in from the east, through the fields to Kapellenhoek, up to the church and out to the north, and back.
+    {"via": [(1998, -317), (1535, -362), (610, -400), (583, -691), (620, -748), (592, -757), (615, -880), (583, -922),
+             (597, -1076)], "out": True,
+     "cars": [("hatch", "#5b6470", 0.1), ("estate", "#7b1d1d", 0.6)]},
+    # The south-east: down Kapellenhoek, past the football ground's street and the junction in Blekte, and back.
+    {"via": [(604, 22), (665, 314), (685, 472), (1273, 275), (1300, 192), (604, 22)], "loop": True,
+     "cars": [("estate", "#2f3d33", 0.0), ("hatch", "#b5b8bc", 0.45)]},
+    # The far east: in from the south-east, through Blekte, up the main street to the church and out to the north, and back.
+    {"via": [(1857, 327), (1854, 282), (1300, 192), (604, 22), (525, -152), (547, -235), (610, -400), (583, -691), (620, -748),
+             (592, -757), (615, -880), (583, -922), (597, -1076)], "out": True,
+     "cars": [("hatch", "#1f3555", 0.2), ("van", "#8b8f94", 0.74)]},
 ]
 
 PAINTS = ["#2b2d31", "#e8e9eb", "#8b8f94", "#4a4e54", "#1f3555", "#b5b8bc", "#7b1d1d", "#2f3d33", "#5b6470", "#eceeef"]
@@ -157,8 +176,8 @@ def road_graph(model, area):
                 continue
             pts = list(part.coords)
             a, b = node(pts[0]), node(pts[-1])
-            if a == b:
-                continue
+            if a == b or g.has_edge(a, b) and g.edges[a, b]["length"] <= part.length:
+                continue  # two roads between the same junctions (a lay-by beside the road): the shorter one
             g.add_edge(a, b, line=pts if a < b else pts[::-1], name=pr["LSTRNM"], length=part.length)
     return g, nodes
 
@@ -181,7 +200,7 @@ def onward(g, nodes, a, b, area):
         pts.extend(line[1:])
         if area.exterior.distance(Point(pts[-1])) >= BEYOND and not area.contains(Point(pts[-1])):
             for k in range(len(pts)):  # stop at the first point that far out
-                if area.exterior.distance(Point(pts[k])) >= BEYOND:
+                if area.exterior.distance(Point(pts[k])) >= BEYOND and not area.contains(Point(pts[k])):
                     return pts[:k + 1]
             return pts
         prev, at = at, n
@@ -234,6 +253,44 @@ def lane(p, closed):
     return p + LANE * np.stack([-d[:, 1], d[:, 0]], axis=1)
 
 
+def aside(p, closed, walls, poles):
+    """The path pushed aside where a car on it (2 m wide) would touch a wall or a sign's pole: at least WALL and POLE from
+    its middle, eased in and out over a few metres."""
+    tree = STRtree(walls)
+    p = p.copy()
+    for _ in range(12):
+        push = np.zeros_like(p)
+        for i, q in enumerate(p):
+            here = Point(q)
+            for k in tree.query(here.buffer(WALL)):
+                w = walls[k]
+                d = here.distance(w)
+                if w.contains(here):  # inside: out through the nearest side
+                    at = w.exterior.interpolate(w.exterior.project(here))
+                    v, need = np.array([at.x, at.y]) - q, WALL + math.dist(q, (at.x, at.y))
+                elif d < WALL:
+                    at = nearest_points(w, here)[0]
+                    v, need = q - np.array([at.x, at.y]), WALL - d
+                else:
+                    continue
+                push[i] += v / (np.linalg.norm(v) + 1e-9) * need
+            for x, z in poles:
+                v = q - np.array([x, z])
+                d = np.linalg.norm(v)
+                if d < POLE:
+                    push[i] += v / (d + 1e-9) * (POLE - d)
+        if np.abs(push).max() < 0.03:
+            break
+        reach = 6  # points of 1 m either side that move along, less and less
+        for i in np.flatnonzero(np.linalg.norm(push, axis=1) > 0.01):
+            for j in range(-reach, reach + 1):
+                k = (i + j) % len(p) if closed else i + j
+                if 0 <= k < len(p):
+                    eased = push[i] * (0.5 + 0.5 * math.cos(math.pi * j / (reach + 1)))
+                    p[k] += eased * 0.35
+    return p
+
+
 def speeds(p, closed, junctions, area):
     """The highest speed at each point (km/h): the road's limit, bends, junctions."""
     n = len(p)
@@ -257,7 +314,10 @@ def speeds(p, closed, junctions, area):
     return out
 
 
-def routes(g, nodes, area):
+def routes(g, nodes, area, signs):
+    walls = [w for b in json.loads((ROOT / "data" / "neighbours.json").read_text(encoding="utf-8"))["buildings"]
+             if (w := Polygon(json.loads(b["p"]) if isinstance(b["p"], str) else b["p"]).buffer(0)).geom_type == "Polygon"]
+    poles = [(s[0], s[1]) for s in signs]
     out = []
     for r in ROUTES:
         closed = r.get("loop", False)
@@ -266,7 +326,7 @@ def routes(g, nodes, area):
         for k in range(1 if closed else 2):
             pts = centre if k == 0 else centre[::-1]
             p = resample(pts, 1.0, closed)
-            p = lane(smooth(p, 5, closed), closed)
+            p = aside(lane(smooth(p, 5, closed), closed), closed, walls, poles)
             p = resample([tuple(q) for q in p], 2.5, closed)
             legs.append({"p": [round(float(v), 2) for q in p for v in q], "v": speeds(p, closed, junctions, area)})
         out.append({"loop": closed, "legs": legs, "gap": 0 if closed else 40,
@@ -761,6 +821,18 @@ def only_football():
     print(f"{was} parked cars, now {len(out['parked'])}")
 
 
+def only_routes():
+    """--routes: only the traffic's routes again (ROUTES), in the file as it is (the rest untouched)."""
+    plot, _, to_model = model_frame()
+    model = lambda geom: affine_transform(geom, to_model)
+    area = model(zone(plot))
+    out = json.loads(OUT.read_text(encoding="utf-8"))
+    out["routes"] = routes(*road_graph(model, area), area, out["signs"])
+    OUT.write_text(json.dumps(out, separators=(",", ":"), ensure_ascii=False), encoding="utf-8", newline="\n")
+    for r in out["routes"]:
+        print(f"  {'loop' if r['loop'] else 'there and back'}: {round(sum(len(l['v']) for l in r['legs']) * 2.5)} m, {len(r['cars'])} cars")
+
+
 def main():
     global MOLENHOEK, BLOCK
     plot, _, to_model = model_frame()
@@ -789,7 +861,7 @@ def main():
                    "tools/street.py (Digitaal Vlaanderen, open data); the traffic signs from Verkeersborden.Vlaanderen (Bron: MOW - AWV, "
                    "Modellicentie Gratis Hergebruik), the bus stops from OpenStreetMap (ODbL, © OpenStreetMap contributors); "
                    "parked cars, letterboxes, bins and bikes are made up",
-        "routes": routes(g, nodes, area),
+        "routes": [],  # last of all: they keep clear of the signs
         "parked": parked(st["pavings"], buildings, road, hedges),
         "plates": plates(model, area, road, buildings),
     }
@@ -824,7 +896,8 @@ def main():
             print(f"  {len(out[key]) - len(kept)} {key} left out within 4 m of a portal")
         out[key] = kept
     football_things(out, fc)
-    OUT.write_text(json.dumps(out, separators=(",", ":"), ensure_ascii=False), encoding="utf-8")
+    out["routes"] = routes(g, nodes, area, out["signs"])
+    OUT.write_text(json.dumps(out, separators=(",", ":"), ensure_ascii=False), encoding="utf-8", newline="\n")
     total = sum(len(l["v"]) for r in out["routes"] for l in r["legs"])
     print(f"wrote {OUT.relative_to(ROOT)} ({OUT.stat().st_size // 1024} KB): {len(out['routes'])} routes ({total} points), "
           f"{len(out['parked'])} parked cars, {len(out['plates'])} name plates, {len(out['signs'])} sign poles "
@@ -881,4 +954,4 @@ def debug(out, area, road, buildings_list, g, nodes):
 
 
 if __name__ == "__main__":
-    only_football() if "--football" in sys.argv[1:] else main()
+    only_football() if "--football" in sys.argv[1:] else only_routes() if "--routes" in sys.argv[1:] else main()

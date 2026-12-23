@@ -80,6 +80,8 @@ export interface StreetNear {
 const PAINTS = STREET_PAINTS;
 const ACCEL = 1.5; // m/s2, a calm driver
 const STOP = 5; // m/s2 at most, for someone in the way
+const SIGHT = 450; // m: how far the traffic is drawn
+const SIGHT_LOW = 200; // on Low: more cars about (16 since 23 Dec 2026), about as many drawn as before
 const LOOK = 12; // points ahead (2.5 m apart) where it looks for someone in its lane
 const CATCH_UP = 0.25; // at most this much faster than its timetable while it is behind
 const NEAR_SOLID = 90; // m from the eye: within this a moving car is a block in the collision world
@@ -865,7 +867,7 @@ export class Traffic {
     c.yaw = wasHidden ? yaw : c.yaw + turn;
     const dist = Math.hypot(x - eye.x, z - eye.z);
     c.hidden = false;
-    c.group.visible = dist < Math.min(far, 450);
+    c.group.visible = dist < Math.min(far, this.fine ? SIGHT : SIGHT_LOW);
     // On the slope: the body's height and pitch from the road under its axles.
     const fx = -Math.sin(c.yaw);
     const fz = -Math.cos(c.yaw);
