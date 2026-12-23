@@ -12,9 +12,10 @@ import * as THREE from 'three';
  * twice). A lamp coming into the nearest few or going out of them fades (its weight is how much nearer it is than the
  * first lamp left out), so nothing switches on or off as you walk.
  *
- * The lamps' places and strengths are one array of vectors shared by every material (three.js copies a material's
- * uniforms from its shader's list, an array as a new list of the same vectors): changed in place each frame, they
- * reach every material when it is next drawn. By day, indoors, on Low and on phones the first slot's weight is 0 and
+ * The lamps' places and strengths are one Float32Array shared by every material: changed in place each frame, they
+ * reach every material when it is next drawn. Not a list of vectors: three.js copies a material's uniforms from its
+ * shader's list, vectors in a list included, so each material kept the lamps of the moment it was first drawn (until
+ * 23 Dec 2026). A Float32Array it hands on as it is. By day, indoors, on Low and on phones the first slot's weight is 0 and
  * the shader skips it all in one test, the same for every pixel of a draw. Medium fills four slots, High and Ultra six.
  * Measured at night on this PC's integrated chip, on and off alternated, at the church square (19 Nov 2026, the chip
  * shared with other work): on Medium within the runs' own spread (about 40 ms a frame either way), on High about 2 ms
@@ -28,8 +29,8 @@ const REACH = 32;
 /** Metres: a lamp fades out over this much as a nearer one takes its slot. */
 const FADE = 10;
 
-/** Each slot: the lamp's head (x, y, z, in the world) and its strength (0: none). Shared by every lit material. */
-const spots = Array.from({ length: SLOTS }, () => new THREE.Vector4());
+/** Four numbers a slot: the lamp's head (x, y, z, in the world) and its strength (0: none). Shared by every lit material. */
+const spots = new Float32Array(SLOTS * 4);
 
 const PARS = /* glsl */ `
 uniform vec4 lampSpots[ ${SLOTS} ];
@@ -121,7 +122,12 @@ export function setLampSpots(lamps: readonly LampSpot[], eye: THREE.Vector3, on:
   for (let i = 0; i < Math.min(near.length, k); i++) {
     const { lamp, d } = near[i];
     const w = Math.min(1, (limit - d) / FADE) * on * lamp.strength;
-    if (w > 0) spots[n++].set(lamp.x, lamp.y, lamp.z, w);
+    if (w <= 0) continue;
+    spots[n] = lamp.x;
+    spots[n + 1] = lamp.y;
+    spots[n + 2] = lamp.z;
+    spots[n + 3] = w;
+    n += 4;
   }
-  for (; n < SLOTS; n++) spots[n].set(0, 0, 0, 0);
+  spots.fill(0, n);
 }
