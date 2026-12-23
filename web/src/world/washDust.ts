@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { phone as PHONE } from '../device';
 import { daylight } from './daylight';
 import { reflectionSkips } from './reflections';
 import { particleSheet } from './sprites';
@@ -18,8 +19,8 @@ import { windAt } from './wind';
  *   fluttering: chaff, clippings and November's leaves off grass, grit off gravel and earth, drops off the wet, flakes
  *   off snow. Never under about two pixels on screen, so the stream shows from 30 m. Opaque (cut out), so no
  *   order matters. One draw.
- * - The sheen: on grass, a flat disc on the ground under each machine (two at most) where the pressed blades show
- *   their paler sides in streaks running outward; it reads from any distance and on Low, where no blades are drawn.
+ * - The sheen: on grass, a flat disc on the ground under each machine (two at most) where the pressed blades shine or
+ *   show dark by the way they lie, in uneven gusts running outward; it reads from any distance and on Low, where no blades are drawn.
  *
  * Everything takes the day's light (dark at night). Low and phones: half as many sprites and bits, smaller.
  */
@@ -100,8 +101,10 @@ void main() {
 
 const SHEEN_VERT = /* glsl */ `
 varying vec2 vP;
+varying vec3 vToEye;
 void main() {
   vP = position.xz;
+  vToEye = cameraPosition - (modelMatrix * vec4(position, 1.0)).xyz;
   gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
 }`;
 const SHEEN_FRAG = /* glsl */ `
@@ -109,15 +112,38 @@ uniform float time;
 uniform float strength;
 uniform float light;
 uniform vec3 color;
+uniform vec3 shade;
 varying vec2 vP;
+varying vec3 vToEye;
+float hash(vec3 p) {
+  p = fract(p * vec3(0.1031, 0.1030, 0.0973));
+  p += dot(p, p.yxz + 33.33);
+  return fract((p.x + p.y) * p.z);
+}
+float noise(vec3 p) {
+  vec3 i = floor(p), f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(
+    mix(mix(hash(i), hash(i + vec3(1, 0, 0)), f.x), mix(hash(i + vec3(0, 1, 0)), hash(i + vec3(1, 1, 0)), f.x), f.y),
+    mix(mix(hash(i + vec3(0, 0, 1)), hash(i + vec3(1, 0, 1)), f.x), mix(hash(i + vec3(0, 1, 1)), hash(i + vec3(1, 1, 1)), f.x), f.y), f.z);
+}
 void main() {
   float r = length(vP);
   if (r >= 1.0) discard;
-  float a = atan(vP.y, vP.x);
-  // Streaks of pressed blades running outward, uneven round the ring, strongest a third of the way out.
-  float streak = 0.5 + 0.5 * sin(r * 22.0 - time * 9.0 + sin(a * 7.0 + time * 1.3) * 2.0 + sin(a * 23.0) * 1.2);
-  float ring = smoothstep(0.04, 0.3, r) * (1.0 - smoothstep(0.45, 1.0, r));
-  gl_FragColor = vec4(color * light, strength * ring * (0.45 + 0.55 * streak));
+  vec2 out2 = vP / max(r, 1e-3);
+  // Gusts that run outward, no two alike and none in a fixed place: wide ones, and finer ones quicker over them.
+#ifdef SIMPLE
+  float gust = 0.5 + 0.26 * sin(dot(out2, vec2(9.1, 4.3)) + r * 13.0 - time * 6.0 + 1.5 * sin(dot(out2, vec2(-5.7, 7.9)) + time * 1.1))
+    + 0.2 * sin(dot(out2, vec2(3.7, -11.3)) + r * 21.0 - time * 9.0);
+#else
+  float gust = 0.55 * noise(vec3(out2 * 4.5, r * 7.0 - time * 3.0)) + 0.45 * noise(vec3(out2 * 13.0 + 20.0, r * 16.0 - time * 7.0));
+#endif
+  gust = smoothstep(0.3, 0.72, gust);
+  // The blades lie outward: those that lie away from the eye shine, as a mown stripe does, those that lie towards it show dark.
+  float lies = -dot(out2, normalize(vToEye.xz + 1e-4)) * smoothstep(0.05, 0.3, r);
+  float ring = smoothstep(0.02, 0.28, r) * (1.0 - smoothstep(0.4, 1.0, r));
+  float shine = 0.5 + 0.38 * lies + 0.5 * (gust - 0.5);
+  gl_FragColor = vec4(mix(shade, color, clamp(shine, 0.0, 1.0)) * light, strength * ring * (0.45 + 0.55 * gust));
 }`;
 
 /** The colours: dust by ground, haze, spray, and the bits by kind (sRGB here, linear in use). */
@@ -183,7 +209,7 @@ export class WashDust {
   private bGeo = new THREE.InstancedBufferGeometry();
   private light = { value: 1 };
   private pxScale = { value: 500 };
-  private sheens: { mesh: THREE.Mesh; u: { time: { value: number }; strength: { value: number }; light: { value: number }; color: { value: THREE.Color } } }[] = [];
+  private sheens: { mesh: THREE.Mesh; u: { time: { value: number }; strength: { value: number }; light: { value: number }; color: { value: THREE.Color }; shade: { value: THREE.Color } } }[] = [];
   private order: number[] = [];
   private depth = new Float32Array(SPRITES);
   private v = new THREE.Vector3();
@@ -226,10 +252,10 @@ export class WashDust {
 
     }
     for (let i = 0; i < 2; i++) {
-      const u = { time: { value: 0 }, strength: { value: 0 }, light: { value: 1 }, color: { value: lin('#e9ecd0') } };
+      const u = { time: { value: 0 }, strength: { value: 0 }, light: { value: 1 }, color: { value: lin('#969f6b') }, shade: { value: lin('#39451f') } };
       const mesh = new THREE.Mesh(
         new THREE.CircleGeometry(1, 48).rotateX(-Math.PI / 2),
-        new THREE.ShaderMaterial({ uniforms: u, vertexShader: SHEEN_VERT, fragmentShader: SHEEN_FRAG, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }),
+        new THREE.ShaderMaterial({ defines: PHONE ? { SIMPLE: '' } : {}, uniforms: u, vertexShader: SHEEN_VERT, fragmentShader: SHEEN_FRAG, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }),
       );
       mesh.renderOrder = 1;
       mesh.frustumCulled = false; // parked far under the ground when unused (its program made in the warm-up)
