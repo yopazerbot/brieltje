@@ -170,6 +170,41 @@ def main():
     # it): three concrete steps up from the apron, each `rise` higher and `going` deep, under the lean-to roof.
     terrace = {"u0": -0.6, "u1": 40.0, "steps": 3, "rise": 0.15, "going": 0.45}
 
+    # The car park as a village club has it (Yoshi, 22 Dec 2026: "improve the area around soccer field"): two strips of
+    # gravel bays in the asphalt, one along the pitch's fence and one along the far edge, south of the portal and of the
+    # spots people stand about on; a bay `step` metres wide. Which bays have a car, its nose to the strip's outer side,
+    # is made up: (bay, model, paint) as tools/roads.py's parked cars, which that tool adds to the village's.
+    step = 2.7
+    bays = [{"u0": 57.35, "u1": 62.9, "w0": -27.1, "w1": 8.0, "nose": -1,
+             "cars": [(0, 1, 6), (1, 0, 1), (3, 0, 4), (4, 1, 2), (5, 0, 0), (7, 2, 1), (10, 0, 5)]},
+            {"u0": 76.4, "u1": 81.3, "w0": -11.5, "w1": 7.4, "nose": 1,
+             "cars": [(1, 1, 8), (2, 0, 6), (4, 0, 3), (6, 0, 9)]}]
+    lengths = (4.25, 4.69, 5.53)
+    cars = []
+    for row in bays:
+        for k, (bay, kind, paint) in enumerate(row.pop("cars")):
+            stop = row["u0"] + 0.65 if row["nose"] < 0 else row["u1"] - 0.65
+            u, w = stop - row["nose"] * lengths[kind] / 2, row["w1"] - step * (bay + 0.5) + 0.05 * math.sin(k * 2.4 + bay)
+            x, z = (CENTRE[i] + U[i] * u + W[i] * w for i in (0, 1))
+            nose = row["nose"] if k % 4 != 3 else -row["nose"]                      # every fourth reversed in
+            yaw = math.atan2(-U[0] * nose, -U[1] * nose) + 0.035 * math.sin(bay * 5.1 + kind)
+            cars.append([round(x, 2), round(z, 2), round(yaw, 3), kind, paint])
+    # Bikes in the stands (roads.json's bikes: loose, a car knocks them over), each leaning on its hoop.
+    cycles = []
+    for k, turn in ((0, 0.03), (1, math.pi - 0.04), (3, 0.05), (4, -0.03), (6, math.pi + 0.02)):
+        u, w = 57.98 + 0.05 * math.sin(k * 3.0), 9.6 + 0.8 * k + 0.16
+        x, z = (CENTRE[i] + U[i] * u + W[i] * w for i in (0, 1))
+        cycles.append([round(x, 2), round(z, 2), round(turn - math.atan2(U[1], U[0]), 3)])
+    parking = {
+        "step": step, "bays": bays, "cars": cars, "cycles": cycles,
+        "lamps": [[75.7, -13.2, -1], [84.6, 26.5, -1]],                             # (u, w), the arm's side along u
+        "bikes": {"u0": 57.0, "u1": 58.9, "w0": 9.6, "n": 7, "step": 0.8},          # the bike stands, by the gate's side
+        "flags": [[62.5, 42.3], [65.5, 42.3], [68.5, 42.3]],                        # the flagpoles on the grass by the lane
+        "bank": [68.6, -31.0],                                                      # the bottle banks in the south corner
+    }
+    # Pollard willows along the far side, between the fence and the brook, as the meadows here have them.
+    willows = [[round(-46.0 + 8.7 * k + 0.8 * math.sin(k * 3.7), 2), round(-36.4 + 0.25 * math.sin(k * 2.1), 2)] for k in range(12)]
+
     out = {
         "_source": "tools/football_site.py: GRB and DHM Vlaanderen II (Digitaal Vlaanderen, open data), the orthophoto for "
                    "measuring only, OpenStreetMap (ODbL) and public pages for what is where; the rest made up",
@@ -185,6 +220,7 @@ def main():
         "goals": goals, "rail": rail, "fence": fence, "nets": nets, "masts": masts, "dugouts": dugouts,
         "containers": containers, "yard": yard, "gate": gate, "dugout_w": dugout_w, "seats": seats, "terrace": terrace,
         "lane": lane_line,
+        "parking": parking, "willows": willows,
         "trees": trees,
     }
     OUT.write_text(json.dumps(out, separators=(",", ":")) + "\n", encoding="utf-8", newline="\n")

@@ -38,6 +38,7 @@ import json
 import math
 import os
 import re
+import sys
 from pathlib import Path
 
 import networkx as nx
@@ -742,6 +743,24 @@ def new_street():
 NEW_STREET = new_street()
 
 
+def football_things(out, fc):
+    """The football ground's own cars on its car park's bays and the bikes in its stands (tools/football_site.py), last
+    so the others keep their order; the guessed ones on its level ground (by the gate, behind the stand) go."""
+    level = Polygon(fc["platform"]["ring"]).buffer(0)
+    for key, own in (("parked", "cars"), ("bikes", "cycles")):
+        out[key] = [c for c in out[key] if not level.contains(Point(c[0], c[1]))] + fc["parking"][own]
+
+
+def only_football():
+    """--football: only the football ground's cars and bikes again, in the file as it is (the rest untouched)."""
+    fc = json.loads((ROOT / "web" / "shared" / "football.json").read_text(encoding="utf-8"))
+    out = json.loads(OUT.read_text(encoding="utf-8"))
+    was = len(out["parked"])
+    football_things(out, fc)
+    OUT.write_text(json.dumps(out, separators=(",", ":"), ensure_ascii=False), encoding="utf-8", newline="\n")
+    print(f"{was} parked cars, now {len(out['parked'])}")
+
+
 def main():
     global MOLENHOEK, BLOCK
     plot, _, to_model = model_frame()
@@ -804,6 +823,7 @@ def main():
         if key in ("signs", "stops") and len(kept) < len(out[key]):
             print(f"  {len(out[key]) - len(kept)} {key} left out within 4 m of a portal")
         out[key] = kept
+    football_things(out, fc)
     OUT.write_text(json.dumps(out, separators=(",", ":"), ensure_ascii=False), encoding="utf-8")
     total = sum(len(l["v"]) for r in out["routes"] for l in r["legs"])
     print(f"wrote {OUT.relative_to(ROOT)} ({OUT.stat().st_size // 1024} KB): {len(out['routes'])} routes ({total} points), "
@@ -861,4 +881,4 @@ def debug(out, area, road, buildings_list, g, nodes):
 
 
 if __name__ == "__main__":
-    main()
+    only_football() if "--football" in sys.argv[1:] else main()

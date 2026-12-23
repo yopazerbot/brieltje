@@ -31,6 +31,8 @@ Output: one GLB:
 - fb_brick, fb_plinth, fb_concrete: UVs in metres; their glTF extras name a shared game texture and its tint;
 - fb_glass: dark glass;
 - fb_fittings: posts, rails, goals, roofs, seats, containers and the rest, coloured per vertex;
+- fb_willows: the pollard willows' trunks along the far side, coloured per vertex as well, with UVs for the trees' bark
+  (world/leafCards.ts); fb_twigs: their fine shoots as crossed cards (the page paints them);
 - fb_fence (the mesh fences, the ball cage), fb_ballnet (the ball-stop nets): panels with UVs in metres, the page puts a
   cut-out mesh on them;
 - fb_goalnet_far, fb_goalnet_near: the goal nets (material fb_net, UVs in metres), each with its origin at its goal
@@ -42,6 +44,7 @@ the village's trees give way), `blocks` (for walking into, heights above the gro
 """
 import json
 import math
+import random
 import os
 import sys
 
@@ -144,22 +147,26 @@ for name, (tex, tint, nscale, mean, scale) in SHARED.items():
     UVSCALE[name] = scale
 M["fb_glass"] = principled("fb_glass", srgb("#1c2328"), 0.08)
 M["fb_fittings"] = principled("fb_fittings", (1, 1, 1), 0.6)
-nt = M["fb_fittings"].node_tree
-attr = nt.nodes.new("ShaderNodeVertexColor")
-attr.layer_name = "Color"
-nt.links.new(attr.outputs["Color"], nt.nodes["Principled BSDF"].inputs["Base Color"])
+M["fb_willow"] = principled("fb_willow", (1, 1, 1), 0.95)
+for _name in ("fb_fittings", "fb_willow"):
+    nt = M[_name].node_tree
+    attr = nt.nodes.new("ShaderNodeVertexColor")
+    attr.layer_name = "Color"
+    nt.links.new(attr.outputs["Color"], nt.nodes["Principled BSDF"].inputs["Base Color"])
 # Panels the page dresses (cut-out mesh, nets): seen from both sides.
 M["fb_fence"] = principled("fb_fence", srgb("#2f4a37"), 0.7, 0.3, cull=False)
 M["fb_ballnet"] = principled("fb_ballnet", srgb("#3a3f3c"), 0.9, cull=False)
 M["fb_net"] = principled("fb_net", srgb("#f1f1ee"), 0.9, cull=False)
+M["fb_twigs"] = principled("fb_twigs", srgb("#6d5b34"), 0.9, cull=False)
 M["fb_lamp"] = principled("fb_lamp", srgb("#f4f6f8"), 0.3)
 # mesh name: material name
 MESHES = {"fb_brick": "fb_brick", "fb_plinth": "fb_plinth", "fb_concrete": "fb_concrete", "fb_glass": "fb_glass",
-          "fb_fittings": "fb_fittings", "fb_fence": "fb_fence", "fb_ballnet": "fb_ballnet",
+          "fb_fittings": "fb_fittings", "fb_willows": "fb_willow", "fb_twigs": "fb_twigs", "fb_fence": "fb_fence", "fb_ballnet": "fb_ballnet",
           "fb_goalnet_far": "fb_net", "fb_goalnet_near": "fb_net", "fb_lamps": "fb_lamp"}
 METRE_UVS = {"fb_brick", "fb_plinth", "fb_concrete", "fb_fence", "fb_ballnet", "fb_goalnet_far", "fb_goalnet_near"}
 BM = {name: bmesh.new() for name in MESHES}
-BM["fb_fittings"].loops.layers.float_color.new("Color")
+for _name in ("fb_fittings", "fb_willows"):
+    BM[_name].loops.layers.float_color.new("Color")
 
 GALV = "#a9adb0"         # galvanised steel
 WHITE = "#f1f1ed"
@@ -956,6 +963,205 @@ fh.box("fb_fittings", 0.15, n - 0.15, 1.9, 1.96, 0.0, 0.03, FRAME)
 fh2, n2 = wall_frame(SITE, hu0, hw1, hu0, hw0, (-1, 0))
 fh2.box("fb_fittings", 0.35, 1.1, -0.05, 2.0, 0.0, 0.03, "#bfc2c3")                  # its door, towards the pitch's end
 block(rect(hu0, hu1, hw0, hw1), -0.1, 2.42, "nb_white")
+
+# ---------------------------------------------------------------- the car park, the rail's boards and the willows
+# (Yoshi, 22 Dec 2026: "improve the area around soccer field"). Plain colours only: no names, no badges, no lettering.
+PARK = DATA["parking"]
+TIMBER, TIMBER_DARK = "#7b6a53", "#54463a"
+for row in PARK["bays"]:                                 # a flush concrete edging round each gravel strip, a sleeper per bay
+    a0, a1, b0, b1 = row["u0"], row["u1"], row["w0"], row["w1"]
+    for r in ((a0 - 0.1, a1 + 0.1, b0 - 0.1, b0), (a0 - 0.1, a1 + 0.1, b1, b1 + 0.1), (a0 - 0.1, a0, b0, b1), (a1, a1 + 0.1, b0, b1)):
+        box("fb_concrete", *r, -0.08, 0.022)
+    su = a0 + 0.42 if row["nose"] < 0 else a1 - 0.42
+    for k in range(round((b1 - b0) / PARK["step"])):
+        w = b1 - PARK["step"] * (k + 0.5)
+        box("fb_fittings", su - 0.1, su + 0.1, w - 0.9, w + 0.9, -0.02, 0.13, TIMBER_DARK if k % 3 else "#5f5245")
+        block(rect(su - 0.1, su + 0.1, w - 0.9, w + 0.9), 0.0, 0.13, "oak")
+
+
+def knee_rail(pts):
+    """A low timber rail that keeps cars off the grass."""
+    for a, b in zip(pts, pts[1:]):
+        for p in posts_along(a, b, 2.2):
+            utube("fb_fittings", (p[0], p[1], -0.2), (p[0], p[1], 0.56), 0.065, TIMBER, seg=7)
+        ubeam("fb_fittings", (*a, 0.47), (*b, 0.47), 0.07, 0.12, "#85745c")
+        thin(a, b, 0.12, 0.0, 0.56, "oak")
+
+
+knee_rail([(59.4, -33.7), (71.9, -34.1), (72.8, -28.6), (74.1, -19.8)])
+knee_rail([(84.0, 9.6), (84.9, 21.0), (85.5, 29.0)])
+for u, w, _ in PARK["lamps"]:                            # the lamp posts themselves: world/footballGround.ts, as the village's
+    block(rect(u - 0.1, u + 0.1, w - 0.1, w + 0.1), 0.0, 6.0, "steel")
+bk = PARK["bikes"]
+for k in range(bk["n"] + 1):                             # hoops to lean a bike against
+    w = bk["w0"] + bk["step"] * k
+    for a, b in (((57.45, w, 0.0), (57.45, w, 0.72)), ((57.45, w, 0.72), (57.55, w, 0.8)), ((57.55, w, 0.8), (58.15, w, 0.8)),
+                 ((58.15, w, 0.8), (58.25, w, 0.72)), ((58.25, w, 0.72), (58.25, w, 0.0))):
+        utube("fb_fittings", a, b, 0.024, GALV, seg=6)
+box("fb_concrete", bk["u0"], bk["u1"], bk["w0"] - 0.5, bk["w0"] + bk["n"] * bk["step"] + 0.5, -0.08, 0.02)
+block(rect(bk["u0"], bk["u1"], bk["w0"] - 0.4, bk["w0"] + bk["n"] * bk["step"] + 0.4), 0.0, 1.0, "steel")
+for k, (u, w) in enumerate(PARK["flags"]):               # three flags in red and white, hanging in the still winter air
+    utube("fb_fittings", (u, w, -0.2), (u, w, 7.0), 0.055, WHITE, seg=8, r1=0.03)
+    utube("fb_fittings", (u, w, 7.0), (u, w, 7.09), 0.05, GALV, seg=8)
+    box("fb_concrete", u - 0.25, u + 0.25, w - 0.25, w + 0.25, -0.2, 0.05)
+    block(rect(u - 0.06, u + 0.06, w - 0.06, w + 0.06), 0.0, 7.0, "steel")
+    n = 9
+    col = [(u + 0.05 + 0.052 * i, w + 0.075 * math.sin(i * 1.75 + k), 6.85 - 0.045 * i - 0.012 * i * i) for i in range(n)]
+    for i in range(n - 1):
+        (ua, wa, ya), (ub, wb, yb) = col[i], col[i + 1]
+        for j in range(3):                               # three bands, one above the other
+            shade = RED if (k + (j if k == 1 else 0)) % 2 == 0 else WHITE
+            t0, t1 = 0.62 * j, 0.62 * (j + 1)
+            pinch0, pinch1 = 1 - 0.1 * j, 1 - 0.1 * (j + 1)
+            quad = [(u + (ua - u) * pinch0, wa, ya - t0), (u + (ub - u) * pinch0, wb, yb - t0),
+                    (u + (ub - u) * pinch1, wb, yb - t1), (u + (ua - u) * pinch1, wa, ya - t1)]
+            for side in (1, -1):
+                off = 0.006 * side
+                face("fb_fittings", [G(q[0], q[1] + off, q[2]) for q in quad], (*vec(0, side), 0), shade)
+bu, bw = PARK["bank"]                                    # two bottle banks on a slab
+box("fb_concrete", bu - 2.2, bu + 2.2, bw - 1.1, bw + 1.1, -0.1, 0.06)
+for du, c in ((-1.05, "#2f5a3c"), (1.05, "#d9dad5")):
+    utube("fb_fittings", (bu + du, bw, 0.06), (bu + du, bw, 1.0), 0.78, c, seg=16, r1=0.82)
+    utube("fb_fittings", (bu + du, bw, 1.0), (bu + du, bw, 1.45), 0.82, c, seg=16, r1=0.62)
+    utube("fb_fittings", (bu + du, bw, 1.45), (bu + du, bw, 1.62), 0.62, c, seg=16, r1=0.2)
+    utube("fb_fittings", (bu + du, bw, 1.62), (bu + du, bw, 1.74), 0.05, STEEL, seg=8)
+    utube("fb_fittings", (bu + du, bw + 0.6, 1.2), (bu + du, bw + 0.83, 1.17), 0.13, "#191b1c", seg=12)
+    utube("fb_fittings", (bu + du, bw + 0.6, 1.2), (bu + du, bw + 0.81, 1.172), 0.17, "#8f9498", seg=12)
+    block(rect(bu + du - 0.72, bu + du + 0.72, bw - 0.72, bw + 0.72), 0.0, 1.6, "steel")
+
+# Boards along the rail, as every village ground has them, here in plain weathered colours.
+BOARDS = [WHITE, RED, WHITE, GREEN, "#e9e4d6", RED, "#27405e", WHITE]
+
+
+def boards(a, b, inward, skip):
+    ps = posts_along(a, b, 2.5)
+    for k, (p, q) in enumerate(zip(ps, ps[1:])):
+        if k % 11 in skip:
+            continue
+        r = random.Random(k * 31 + int(a[0]))
+        dim = 0.80 + 0.14 * r.random()
+        base = BOARDS[(k * 5 + int(abs(a[0]))) % len(BOARDS)]
+        tone = lambda h: "#" + "".join(f"{round(int(h[i:i + 2], 16) * dim):02x}" for i in (1, 3, 5))
+        t = ((q[0] - p[0]) / math.dist(p, q), (q[1] - p[1]) / math.dist(p, q))
+        a2 = (p[0] + t[0] * 0.05 + inward[0] * 0.05, p[1] + t[1] * 0.05 + inward[1] * 0.05)
+        b2 = (q[0] - t[0] * 0.05 + inward[0] * 0.05, q[1] - t[1] * 0.05 + inward[1] * 0.05)
+        ubeam("fb_fittings", (*a2, 0.6), (*b2, 0.6), 0.018, 0.86, tone(base))
+        if base in (WHITE, RED) and k % 2 == 0:          # a band across it
+            c = tone(RED if base == WHITE else WHITE)
+            i2 = (inward[0] * 0.012, inward[1] * 0.012)
+            ubeam("fb_fittings", (a2[0] + i2[0], a2[1] + i2[1], 0.36), (b2[0] + i2[0], b2[1] + i2[1], 0.36), 0.008, 0.16, c)
+
+
+boards((RAIL["u0"], RAIL["w0"]), (RAIL["u1"], RAIL["w0"]), (0, 1), (3, 8))
+boards((RAIL["u1"], RAIL["w0"]), (RAIL["u1"], RAIL["w1"] - 6), (-1, 0), (2, 6, 7))
+boards((RAIL["u0"], RAIL["w0"]), (RAIL["u0"], RAIL["w1"]), (1, 0), (0, 4, 5, 9))
+
+# The scoreboard on the far side: nil-nil, digits only.
+sb0, sb1, sy0, sy1, sw = -2.2, 2.2, 1.9, 3.5, RAIL["w0"] - 1.5
+for u in (sb0 + 0.5, sb1 - 0.5):
+    ubeam("fb_fittings", (u, sw - 0.12, -0.3), (u, sw - 0.12, sy1), 0.12, 0.12, STEEL)
+    block(rect(u - 0.08, u + 0.08, sw - 0.2, sw - 0.04), 0.0, sy1, "steel")
+box("fb_fittings", sb0 - 0.07, sb1 + 0.07, sw - 0.1, sw + 0.1, sy0 - 0.07, sy1 + 0.07, "#5a5f64")
+box("fb_fittings", sb0, sb1, sw, sw + 0.115, sy0, sy1, "#15171a")
+for mid in (-1.15, 1.15):                                # a nought in six bars, on each side of the colon
+    for (x0, y0), (x1, y1) in (((-0.28, 0.5), (0.28, 0.5)), ((-0.28, -0.5), (0.28, -0.5)), ((-0.3, 0.04), (-0.3, 0.48)),
+                               ((-0.3, -0.48), (-0.3, -0.04)), ((0.3, 0.04), (0.3, 0.48)), ((0.3, -0.48), (0.3, -0.04))):
+        ubeam("fb_fittings", (mid + x0, sw + 0.12, 2.7 + y0), (mid + x1, sw + 0.12, 2.7 + y1), 0.02 if y0 == y1 else 0.09, 0.09 if y0 == y1 else 0.02, "#f2a51f")
+for y in (2.52, 2.88):
+    box("fb_fittings", -0.06, 0.06, sw + 0.11, sw + 0.13, y - 0.06, y + 0.06, "#f2a51f")
+
+
+def small_goal(u, w, d):
+    """A youth goal that is carried about: 2.4 by 1.5 m, facing `d` along w."""
+    c = [(u - 1.2, w), (u + 1.2, w), (u + 1.2, w - 0.95 * d), (u - 1.2, w - 0.95 * d)]
+    for a, b in (((*c[0], 0.04), (*c[0], 1.5)), ((*c[1], 0.04), (*c[1], 1.5)), ((*c[0], 1.5), (*c[1], 1.5)), ((*c[0], 0.05), (*c[3], 0.05)),
+                 ((*c[1], 0.05), (*c[2], 0.05)), ((*c[3], 0.05), (*c[2], 0.05)), ((*c[0], 1.5), (*c[3], 0.05)), ((*c[1], 1.5), (*c[2], 0.05))):
+        utube("fb_fittings", a, b, 0.036, WHITE, seg=7)
+    face("fb_ballnet", [G(*c[0], 1.5), G(*c[1], 1.5), G(*c[2], 0.05), G(*c[3], 0.05)])
+    for a, b in ((c[0], c[3]), (c[1], c[2])):
+        face("fb_ballnet", [G(*a, 0.05), G(*a, 1.5), G(*b, 0.05)])
+    block([c[0], c[1], c[2], c[3]], 0.0, 1.4, "steel")
+
+
+small_goal(YARD["u0"] + 1.7, YARD["w1"] - 1.2, -1)
+small_goal(YARD["u0"] + 4.6, YARD["w1"] - 1.0, -1)
+
+
+def willow(u, w, seed):
+    """A pollard willow in winter: a short gnarled trunk, its knotted head, last year's shoots standing up from it."""
+    r = random.Random(seed)
+    h, g = 1.8 + 0.5 * r.random(), 0.25 + 0.08 * r.random()
+    lu, lw = r.uniform(-0.3, 0.3), r.uniform(-0.3, 0.3)
+    barks = ("#4a4338", "#3f3930", "#524a3d", "#463f34")
+    n, rings, tones = 10, [], []
+    phase = [r.uniform(0, 6.28) for _ in range(3)]
+    for k in range(9):                                   # the trunk: ribbed, swollen at the foot and under the head
+        t = k / 8
+        y = -0.6 + (h + 0.75) * t
+        q = max(0.0, y) / h
+        girth = g * (1.0 + 0.55 * math.exp(-max(0.0, y) * 4.5) + 0.28 * max(0.0, q - 0.72) / 0.28)
+        bend = 0.06 * math.sin(q * 5 + phase[0])
+        ring, tone = [], []
+        for i in range(n):
+            a = 2 * math.pi * i / n + 0.22 * math.sin(q * 3 + phase[1])
+            rib = 1 + 0.12 * math.sin(3 * a + phase[1] + q * 2) + 0.10 * math.sin(5 * a + phase[2]) + r.uniform(-0.07, 0.07)
+            c = 0.62 + 1.7 * (rib - 0.78) + r.uniform(-0.12, 0.12)         # dark in the grooves, pale on the ribs, greener low down
+            low = 0.35 * math.exp(-max(0.0, y) * 2.2)
+            tone.append((0.092 * c * (1 - low * 0.6), 0.078 * c, 0.055 * c * (1 - low), 1.0))
+            ring.append(G(u + lu * q + bend + girth * rib * math.cos(a), w + lw * q + girth * rib * math.sin(a), y))
+        rings.append(ring)
+        tones.append(tone)
+    lay = BM["fb_willows"].loops.layers.float_color["Color"]
+    uvl = BM["fb_willows"].loops.layers.uv.verify()
+    around = lambda i: (1 + 30 * (1 - abs(1 - 2 * (i % n) / n))) / 64    # the bark is the picture's left half: there and back
+    for k in range(8):
+        for i in range(n):
+            a = 2 * math.pi * (i + 0.5) / n
+            quad = [rings[k][i], rings[k][(i + 1) % n], rings[k + 1][(i + 1) % n], rings[k + 1][i]]
+            out = (*vec(math.cos(a), math.sin(a)), 0)
+            shade = {tuple(round(c, 4) for c in V(*p)): t for p, t in zip(quad, (tones[k][i], tones[k][(i + 1) % n], tones[k + 1][(i + 1) % n], tones[k + 1][i]))}
+            at = {tuple(round(c, 4) for c in V(*p)): (around(i + di), (-0.6 + (h + 0.75) * (k + dk) / 8) * 0.8 + seed * 0.37)
+                  for p, (di, dk) in zip(quad, ((0, 0), (1, 0), (1, 1), (0, 1)))}
+            for tri in (quad[:3], [quad[0], quad[2], quad[3]]):
+                for lp in face("fb_willows", tri, out).loops:
+                    key = tuple(round(c, 4) for c in lp.vert.co)
+                    lp[lay], lp[uvl].uv = shade[key], at[key]
+    cu, cw = u + lu + 0.06 * math.sin(5 + phase[0]), w + lw
+    before = len(BM["fb_willows"].faces)
+    for k in range(9):                                   # the knots of years of cutting
+        a, d = r.uniform(0, 6.28), 0.0 if k == 0 else g * r.uniform(0.75, 1.25)
+        ku, kw, ky, kr = cu + d * math.cos(a), cw + d * math.sin(a), h + r.uniform(-0.2, 0.12), g * r.uniform(0.55, 0.9)
+        pts = []
+        for _ in range(12):
+            t, z = r.uniform(0, 6.28), r.uniform(-1, 1)
+            q = math.sqrt(1 - z * z)
+            pts.append(G(ku + kr * q * math.cos(t), kw + kr * q * math.sin(t), ky + kr * 0.75 * z))
+        solid("fb_willows", pts, barks[k % 4])
+    knots = len(BM["fb_willows"].faces) - before
+    tl = BM["fb_twigs"].loops.layers.uv.verify()
+    for k in range(5):                                   # the fine shoots: painted cards through the head, crossed
+        a, rr, hh = math.pi * (k + r.uniform(-0.2, 0.2)) / 5, r.uniform(1.25, 1.6), r.uniform(2.0, 2.6)
+        ca, sa = math.cos(a), math.sin(a)
+        f = face("fb_twigs", [G(cu + ca * s * rr, cw + sa * s * rr, h + 0.02 + y * hh) for s, y in ((-1, 0), (1, 0), (1, 1), (-1, 1))])
+        for lp, uv in zip(f.loops, ((0, 0), (1, 0), (1, 1), (0, 1))):
+            lp[tl].uv = uv
+    BM["fb_willows"].faces.ensure_lookup_table()
+    for f in BM["fb_willows"].faces[-knots:]:
+        for lp in f.loops:
+            x, y, z = lp.vert.co
+            lp[uvl].uv = ((1 + 30 * (0.5 + 0.5 * math.sin((x + y) * 9))) / 64, z * 0.9)
+    for k in range(16):
+        a, lean = r.uniform(0, 6.28), 0.06 + 0.85 * r.random() ** 1.5
+        ln = r.uniform(1.2, 2.5) * (1 - 0.3 * lean)
+        s0 = (cu + g * 1.5 * lean * math.cos(a), cw + g * 1.5 * lean * math.sin(a), h + 0.12)
+        rise = lean * 0.8
+        end = (s0[0] + ln * math.sin(rise) * math.cos(a) + r.uniform(-0.12, 0.12), s0[1] + ln * math.sin(rise) * math.sin(a) + r.uniform(-0.12, 0.12), s0[2] + ln * math.cos(rise))
+        utube("fb_willows", s0, end, 0.02, r.choice(("#6d5b34", "#776439", "#5c4d2f", "#4f432c")), seg=3, r1=0.006)
+    block(rect(u - g, u + g, w - g, w + g), -0.5, h + 0.3, "oak")
+
+
+for k, (u, w) in enumerate(DATA["willows"]):
+    willow(u, w, 100 + k)
 
 # ---------------------------------------------------------------- UVs, objects, export
 def metre_uvs(bm, scale):
