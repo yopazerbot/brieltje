@@ -4725,6 +4725,7 @@ renderer.setAnimationLoop((now: number) => {
         if (frame.viewPressed) frame.scopePressed = false;
       }
       footCam.third = settings.value.thirdPerson;
+      footCam.wish = Math.hypot(frame.moveX, frame.moveY) > 0.15 ? player.yaw + Math.atan2(-frame.moveX, frame.moveY) : null;
       footCam.follow(dt, camera, footNow(frame.aimHeld));
     }
     filmDrop(dt); // in a drop: filmed from behind

@@ -204,8 +204,15 @@ const ONE_HAND = { down: 1.2 };
  * degree setting off and went over to 31 stopping. Now over the toes setting off, upright braking. The neck takes `head`
  * of it back, so the eyes stay on the way. In a running jump the chest comes up as they rise and goes over the landing
  * as they come down: `air` rad per m/s.
+ *
+ * Sideways it is slow and small (Yoshi, 23 Dec 2026: "the main character's movement, especially tilting sideways, feels a
+ * bit weird"): measured, each tap of a sideways key tipped a walker 10 to 14 degrees within a tenth of a second and past
+ * upright again, as the way they went turned at once and the spring swung. Now the bend counts as it goes on (`curve` 1/s:
+ * a change of direction is hardly a lean, a long bend is), from a jog on (`pace` m/s: none to all of it), and the body
+ * goes over and comes up without swinging (`roll` 1/s^2, critically damped). The neck takes `level` of it back: the eyes
+ * stay level, as people's do.
  */
-const LEAN = { share: 0.5, bend: 0.22, path: 0.6, start: 0.012, surge: 0.13, spread: [0.4, 0.35, 0.25], spring: 110, damping: 0.55, head: 0.6, air: 0.03 };
+const LEAN = { share: 0.4, bend: 0.13, curve: 5, pace: [1.2, 4.5], roll: 60, level: 0.75, path: 0.6, start: 0.012, surge: 0.13, spread: [0.4, 0.35, 0.25], spring: 110, damping: 0.55, head: 0.6, air: 0.03 };
 const TWIST = 1.05; // rad the upper body turns before the legs step round (standing)
 /** Looking round (Pose.look): the most the head, neck and chest turn together (rad), past where the head comes back to the front, and how fast (1/s). */
 const LOOK = { max: 1.3, behind: 2.1, ease: 6 };
@@ -1263,6 +1270,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
   let noticeYaw = 0;
   let noticePitch = 0;
   let yawWas = NaN;
+  let bendRate = 0; // LEAN: how fast the way they go turns, as it goes on (rad/s, to the left)
   let headingWas = NaN; // LEAN: the way they went last frame
   let swimW = 0; // SWIM: in the water out of their depth
   let swimGo = 0; // SWIM: swimming along (0: treading water)
@@ -1543,17 +1551,18 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       const heading = Math.atan2(-vx, -vz); // as a yaw: grows to the left
       const pathRate = p.speed > LEAN.path && !Number.isNaN(headingWas) ? wrap(heading - headingWas) / dt : 0;
       headingWas = p.speed > LEAN.path ? heading : NaN;
+      bendRate += (Math.max(-6, Math.min(6, pathRate)) - bendRate) * k(LEAN.curve);
       const gain = (p.forward - speedWas) / dt;
       yawWas = p.yaw;
       speedWas += (p.forward - speedWas) * k(12);
-      const bankTo = onFoot ? Math.max(-LEAN.bend, Math.min(LEAN.bend, Math.atan((pathRate * p.speed) / 9.81) * LEAN.share)) : 0;
+      const bankTo = onFoot ? Math.max(-LEAN.bend, Math.min(LEAN.bend, Math.atan((bendRate * p.speed) / 9.81) * LEAN.share * smooth(LEAN.pace[0], LEAN.pace[1], p.speed))) : 0;
       const surgeTo = onFoot ? Math.max(-LEAN.surge, Math.min(LEAN.surge, gain * LEAN.start))
         : inAir ? Math.max(-LEAN.surge, Math.min(LEAN.surge, -p.vy * LEAN.air * smooth(1, 2.5, p.forward))) : 0;
       // The spring, in steps of at most 1/60 s (far figures are updated less often).
       const damp = 2 * Math.sqrt(LEAN.spring) * LEAN.damping;
       for (let left = dt; left > 1e-5; left -= 1 / 60) {
         const h = Math.min(left, 1 / 60);
-        bankV += (LEAN.spring * (bankTo - bank) - damp * bankV) * h;
+        bankV += (LEAN.roll * (bankTo - bank) - 2 * Math.sqrt(LEAN.roll) * bankV) * h;
         surgeV += (LEAN.spring * (surgeTo - surge) - damp * surgeV) * h;
         bank += bankV * h;
         surge += surgeV * h;
@@ -1726,6 +1735,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
         }
         rotateWorld(neck, right, surge * LEAN.head);
       }
+      if (Math.abs(bank) > 1e-3) rotateWorld(neck, fwd, bank * LEAN.level); // the eyes level in a bend
 
       // Lower body: hips down (crouching, landing), legs reaching their feet (or tucked, hanging, in
       // the stirrups). Standing, walking and running the clips' legs are left as they are.

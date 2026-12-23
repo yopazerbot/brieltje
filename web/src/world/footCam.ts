@@ -102,6 +102,8 @@ export class FootCam {
   shotNear = 0;
   /** The view widens a little on the run (main.ts weapon.baseFov) */
   fovScale = 1;
+  /** The way the keys or the stick ask you to go (a yaw), or null for none: your figure turns there at once (main.ts) */
+  wish: number | null = null;
   /** Over your right shoulder (1) or your left (-1) */
   side: 1 | -1 = 1;
   private active = false;
@@ -329,7 +331,7 @@ export class FootCam {
     }
     const withView = s.aiming || s.firing || s.flying;
     this.own = !withView && s.alive;
-    if (s.alive) this.face = jumped ? s.yaw : facing(this.face, s.yaw, this.v.x, this.v.z, withView, dt, this.spin);
+    if (s.alive) this.face = jumped ? s.yaw : facing(this.face, s.yaw, this.v.x, this.v.z, withView, dt, this.spin, s.swimming || s.ledge ? null : this.wish);
     if (s.alive && (s.ladder || s.slide)) this.face = (s.ladder ?? s.slide)!.yaw; // on the ladder facing it, on the slide down it
     if (jumped || s.ladder || s.slide) this.spin = { v: 0, to: NaN };
     const look = `${this.looks()}|${bodiesIn()}`;

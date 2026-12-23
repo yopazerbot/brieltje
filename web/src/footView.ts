@@ -53,21 +53,30 @@ export interface Spin {
  * in the first frame, its fastest, and the body jumped against the legs): the turn speeds up and slows down into the new
  * way like a body with weight (critically damped, `SPIN` 1/s: most of a turn in about a quarter of a second, at most
  * about 18 rad/s turning round). Stopping, it finishes the turn it was in.
+ *
+ * With `wish` (the way the keys or the stick ask for, a yaw) it turns there at once, a little softer (`WISH`): people turn
+ * first and then go. By where it went alone the body came a tenth of a second behind its own path, up to 35 degrees
+ * crabwise, and turning round it braked to a stop first and then whipped about (Yoshi, 23 Dec 2026: "feels a bit weird").
  */
 const SPIN = 16;
+const WISH = 13;
+/** Turning right round it takes this much less, while the run is braked. */
+const ROUND = 4.5;
 /**
  * The way your figure faces (a camera's yaw): with a gun up or in the air, where you look; empty-handed the way you walk,
  * and standing still it stays as it was, so you can look at it from all sides.
  */
-export function facing(was: number, look: number, vx: number, vz: number, withView: boolean, dt: number, spin?: Spin): number {
+export function facing(was: number, look: number, vx: number, vz: number, withView: boolean, dt: number, spin?: Spin, wish: number | null = null): number {
   const moving = Math.hypot(vx, vz) > 0.35;
   if (spin && !withView) {
-    if (moving) spin.to = Math.atan2(-vx, -vz);
+    if (wish !== null) spin.to = wish;
+    else if (moving) spin.to = Math.atan2(-vx, -vz);
     else if (Number.isNaN(spin.to)) spin.to = was;
     let yaw = was;
     for (let left = dt; left > 1e-6; left -= 1 / 120) {
+      const w = wish === null ? SPIN : WISH - ROUND * Math.min(1, Math.max(0, (Math.abs(turnOf(spin.to - yaw)) - 1.6) / 1.2));
       const h = Math.min(left, 1 / 120);
-      spin.v += (SPIN * SPIN * turnOf(spin.to - yaw) - 2 * SPIN * spin.v) * h;
+      spin.v += (w * w * turnOf(spin.to - yaw) - 2 * w * spin.v) * h;
       yaw += spin.v * h;
     }
     return turnOf(yaw);

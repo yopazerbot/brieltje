@@ -69,3 +69,17 @@ test('the view key: the other view, or the other shoulder while aiming', () => {
   assert.deepEqual(viewKey(true, true, 1), { third: true, side: -1 });
   assert.deepEqual(viewKey(true, false, -1), { third: false, side: -1 });
 });
+
+test('your figure turns to the way the keys ask for while it still moves the old way, without a jump', () => {
+  const spin = { v: 0, to: NaN };
+  let a = 0;
+  let most = 0;
+  // Running to yaw 0, the keys now ask for the way back: it turns before the run has changed.
+  for (let i = 0; i < 30; i++) {
+    const b = facing(a, 0, 0, -3, false, 1 / 60, spin, 3);
+    most = Math.max(most, Math.abs(turnOf(b - a)));
+    a = b;
+  }
+  assert.ok(Math.abs(turnOf(a - 3)) < 0.1, `half a second on it faces there: ${a}`);
+  assert.ok(most < 0.3, `no frame turns it more than 17 degrees: ${most}`);
+});
