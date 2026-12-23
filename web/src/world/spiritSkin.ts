@@ -188,7 +188,9 @@ P *= t * F0.w * X.x / 10.0;
 vec3 T = spiritDir(t, A, B, X, aD, aU, aS, al, be);
 vec3 Ut = aD * (sin(al) * cos(be)) + aU * cos(al) + aS * (sin(al) * sin(be));
 vec3 St = aS * cos(be) - aD * sin(be);
-vec3 bent = F0.xyz + P + (St * dot(rel, aS) + Ut * dot(rel, aU)) * X.y + T * (along - t * F0.w);
+// Thick where it leaves the body; a slow swell runs out along it, as a muscle's.
+float girth = X.y * (1.0 + 0.55 * exp(-t * 9.0) + 0.07 * sin(t * 17.0 - uPhase * 1.3 + B.w));
+vec3 bent = F0.xyz + P + (St * dot(rel, aS) + Ut * dot(rel, aU)) * girth + T * (along - t * F0.w);
 vec3 objectNormal = normalize(T * dot(normal, aD) + Ut * dot(normal, aU) + St * dot(normal, aS));
 #ifdef USE_TANGENT
   vec3 objectTangent = T * dot(tangent.xyz, aD) + Ut * dot(tangent.xyz, aU) + St * dot(tangent.xyz, aS);
@@ -203,6 +205,7 @@ export const LIP_SHUT = 0.1;
 export const CORE_VERTEX = /* glsl */ `
 attribute vec2 aInside;
 uniform float uLip;
+uniform float uPhase;
 varying vec3 vSpirit;
 varying vec3 vLocal;
 varying vec3 vSpiritWorld;`;
@@ -222,6 +225,8 @@ vec3 objectNormal = normal * cos(dth) + cross(ck, normal) * sin(dth) + ck * dot(
 #ifdef USE_TANGENT
   vec3 objectTangent = tangent.xyz * cos(dth) + cross(ck, tangent.xyz) * sin(dth) + ck * dot(ck, tangent.xyz) * (1.0 - cos(dth));
 #endif
+// Its roots shift against each other, slowly, as something alive under them.
+bent += objectNormal * (0.028 * sin(position.x * 5.0 + uPhase * 0.9) * sin(position.y * 6.0 - uPhase * 0.7 + position.z * 3.0));
 vSpirit = vec3(0.0, aInside.x, 0.0);
 vLocal = position;
 vSpiritWorld = (modelMatrix * vec4(bent, 1.0)).xyz;`;
@@ -235,6 +240,7 @@ uniform float uRim;
 uniform float uFade;
 uniform float uPulse;
 uniform float uHurt;
+uniform float uSeep;
 varying vec3 vSpirit;
 varying vec3 vLocal;
 ${NOISE}`;
@@ -263,6 +269,11 @@ float spiritMask = 0.0;
 #ifdef USE_MAP
   spiritMask = clamp(sampledDiffuseColor.a * 2.0 - 1.0, 0.0, 1.0);
   diffuseColor.a = opacity;
+  #ifndef SPIRIT_CORE
+    // Its pale underside dulled to a drowned grey-brown: by day it read as a row of white teeth.
+    float pale = dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11));
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.13, 0.115, 0.085) * (0.6 + pale), smoothstep(0.1, 0.4, pale) * 0.75);
+  #endif
 #endif
 float spiritThin = 0.5;
 #ifdef USE_ROUGHNESSMAP
@@ -278,6 +289,11 @@ const BODY_GLOW = /* glsl */ `
     // The hollow and its veins, lit by the heart; the heart's light through the thin lips round the opening.
     totalEmissiveRadiance += uLight * spiritMask * uInner;
     totalEmissiveRadiance += uLight * spiritThin * spiritThin * uInner * 0.3 * smoothstep(0.35, 0.95, normalize(vLocal).z);
+    // The heart's light seeping out of the cracks between its roots, on its beat, most round the front.
+    #ifdef USE_AOMAP
+      float crack = smoothstep(0.62, 0.2, texture2D(aoMap, vAoMapUv).r);
+      totalEmissiveRadiance += uLight * crack * uSeep * (0.25 + 0.75 * smoothstep(-0.2, 0.9, normalize(vLocal).z)) * (0.7 + 0.3 * sin(vLocal.y * 5.0 - uPulse * 0.5));
+    #endif
   #else
     // The nodes: a pulse running out along the arm from the root, the next close behind it.
     float wave = pow(0.5 + 0.5 * sin(vSpirit.x * 20.0 - uPulse), 5.0);
@@ -300,7 +316,7 @@ const BODY_GLOW = /* glsl */ `
     float back = pow(clamp(dot(-spiritV, directionalLights[0].direction), 0.0, 1.0), 8.0);
     totalEmissiveRadiance += directionalLights[0].color * diffuseColor.rgb * back * spiritThin * spiritThin * 0.12;
   #endif
-  totalEmissiveRadiance += uLight * uHurt * (0.15 + 0.5 * spiritThin) * 0.6;
+  totalEmissiveRadiance += uLight * uHurt * spiritThin * spiritThin * 0.2;
   if (uFade > 0.0) totalEmissiveRadiance += uLight * 3.0 * smoothstep(-0.1, 0.0, spiritCut);
 }`;
 
@@ -318,6 +334,7 @@ export function spiritUniforms() {
     uFade: { value: 0 },
     uPulse: { value: 0 },
     uHurt: { value: 0 },
+    uSeep: { value: 0 },
     uPhase: { value: 0 },
     uLip: { value: LIP_SHUT },
     uFrame: { value: Array.from({ length: ARMS * 4 }, () => new THREE.Vector4()) },
@@ -363,7 +380,21 @@ export function bodyMaterial(part: 'core' | 'tendrils', u: SpiritUniforms, maps:
       .replace('#include <fog_fragment>', BODY_HAZE);
   };
   if (core) m.defines = { SPIRIT_CORE: '' };
-  m.customProgramCacheKey = () => (core ? 'brook-core-2' : 'brook-tendrils-2');
+  m.customProgramCacheKey = () => (core ? 'brook-core-3' : 'brook-tendrils-3');
+  return m;
+}
+
+/** For the sun's shadow map: a part's own bend, no colours (world/brookSpirit.ts casters). */
+export function casterDepth(part: 'core' | 'tendrils', u: SpiritUniforms): THREE.MeshDepthMaterial {
+  const core = part === 'core';
+  const m = new THREE.MeshDepthMaterial();
+  m.onBeforeCompile = (s) => {
+    Object.assign(s.uniforms, u);
+    s.vertexShader = s.vertexShader
+      .replace('#include <common>', `#include <common>\n${core ? CORE_VERTEX : TENDRIL_VERTEX}`)
+      .replace('#include <begin_vertex>', `${core ? CORE_BEND : TENDRIL_BEND}\nvec3 transformed = bent;`);
+  };
+  m.customProgramCacheKey = () => (core ? 'brook-core-shadow' : 'brook-tendrils-shadow');
   return m;
 }
 

@@ -252,7 +252,9 @@ function step(dt: number): void {
     spirit.shield = inputs.shield;
     spirit.anger = inputs.anger;
     spirit.fade = inputs.fade;
-    spirit.reach = reaching ? reachAt : null;
+    // An attack every 3 s while on: 1.8 s wound up, then down.
+    const cycle = t % 3;
+    spirit.tell = reaching && cycle < 1.8 ? { kind: 'sweep', at: reachAt, left: 1.8 - cycle, len: 1.8 } : null;
     placeCamera();
     camera.updateMatrixWorld();
     spirit.update(dt, camera);

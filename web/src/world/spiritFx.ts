@@ -742,6 +742,9 @@ interface Ring {
   t1: number;
 }
 
+/** Dust off the wood's floor (linear), and s it hangs. */
+const EARTH: [number, number, number] = [0.2, 0.15, 0.105];
+const DUST_S = 1.5;
 const PALE: [number, number, number] = [0.75, 0.88, 1.0];
 const AMBER: [number, number, number] = [1.0, 0.82, 0.5];
 const GREEN: [number, number, number] = [0.35, 1.0, 0.45];
@@ -759,6 +762,7 @@ export class SpiritFx {
   private bursts: Burst[] = [];
   private flights: Flight[] = [];
   private rings: Ring[] = [];
+  private dusts: { x: number; y: number; z: number; t0: number; k: number; seed: number }[] = [];
   private laneFlash = 0;
   private lastAct = '';
   private seed = 1;
@@ -801,10 +805,33 @@ export class SpiritFx {
     if (this.bursts.length > 24) this.bursts.shift();
   }
 
+  /** Earth and leaf dust thrown up where its weight comes down (`k` 0..1). */
+  dust(at: { x: number; y: number; z: number }, k: number, time: number): void {
+    this.dusts.push({ x: at.x, y: at.y, z: at.z, t0: time, k, seed: this.seed++ });
+    if (this.dusts.length > 10) this.dusts.shift();
+  }
+
+  private drawDust(time: number, day: number): void {
+    this.dusts = this.dusts.filter((d) => time - d.t0 < DUST_S && time >= d.t0);
+    const lit = 0.12 + 0.88 * day;
+    for (const d of this.dusts) {
+      const f = (time - d.t0) / DUST_S;
+      const n = Math.ceil((this.low ? 4 : 9) * (0.4 + 0.6 * d.k));
+      const out = 1 - (1 - f) ** 3; // out fast, then hanging
+      for (let i = 0; i < n; i++) {
+        const a = hash(d.seed * 3.7 + i * 2.1) * Math.PI * 2;
+        const r = (0.3 + 1.5 * hash(i * 5.3 + d.seed)) * d.k * out;
+        const y = d.y + 0.15 + (0.25 + 0.9 * hash(i * 7.9 + d.seed)) * d.k * out;
+        this.puffs.put(d.x + Math.cos(a) * r, y, d.z + Math.sin(a) * r, (0.5 + 1.3 * out) * (0.4 + 0.7 * d.k), a + f, PARTICLE.puff, EARTH, lit, 0.5 * (1 - f) ** 1.5 * (0.5 + 0.5 * d.k));
+      }
+    }
+  }
+
   /** Nothing in flight or bursting (a reset, a new runner). */
   clear(): void {
     this.bursts = [];
     this.flights = [];
+    this.dusts = [];
     this.rings = [];
     this.laneFlash = 0;
     this.lane.hide();
@@ -963,6 +990,7 @@ export class SpiritFx {
       }
     });
     this.drawBursts(time, k);
+    this.drawDust(time, day);
     this.lastAct = awake ? v.act : '';
     m.end();
     this.puffs.end();

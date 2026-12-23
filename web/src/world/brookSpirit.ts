@@ -3,23 +3,32 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { gpuName, guessFromName } from '../graphics';
 import { daylight } from './daylight';
 import { BALL_FRAMES, MistPool, WISP_FRAMES } from './spiritMist';
-import { ARMS, LIP_OPEN, LIP_SHUT, bodyMaterial, heartMaterial, leafMaterial, spiritHalf, spiritMaps, spiritUniforms, useMaps, type SpiritMaps } from './spiritSkin';
+import { Gait, Sway, reachBend, type Foot, type LimbPose } from './spiritLimbs';
+import { SpiritRoots } from './spiritRoots';
+import { ARMS, LIP_OPEN, LIP_SHUT, bodyMaterial, casterDepth, heartMaterial, leafMaterial, spiritHalf, spiritMaps, spiritUniforms, useMaps, type SpiritMaps } from './spiritSkin';
 import { PARTICLE, particleSheet } from './sprites';
 
 /**
  * The brook spirit's look: a floating creature of mist for the woods by the brook (working name, in code only).
  * Our own design, a spirit of the brook valley in November, close to the will-o'-the-wisps of the marsh tales:
- * a boss: a rolling mass of dark mist about 5 m across with a lantern-like heart inside, seven thick tendrils of
- * 6 to 8 m rising out of it in arches and curling down, and fallen leaves and drops of brook water drawn up in a
- * slow spiral round it. Meant to float with its middle 3.5 to 4.5 m above the ground, so players look up at it.
+ * a boss: a knot of drowned roots about 4 m across with a lantern-like heart inside, wet roots hanging off it and
+ * broken branches on its back (world/spiritRoots.ts), a mantle of dark mist behind it that pours down to the ground,
+ * and seven thick tendrils of 6 to 8 m: it stands and walks on five of them, the two in front feel about and strike
+ * (world/spiritLimbs.ts). Fallen leaves and drops of brook water spiral round it. Its middle is about 3.8 m above the
+ * ground, so players look up at it.
  *
  * Only how it is drawn and moves: no rules, no health, no attacks. The rules drive a few inputs:
  * - `group`: where it floats (the middle of the body) and which way it faces (rotation.y; its front is +z).
  * - `open` 0..1: how far the mist and the dark core open over the heart (the heart is what a player aims at).
  * - `shield` 0..1: the ring of leaves and drops closed into a storm round it.
  * - `anger` 0..1: its cold green-white light turns amber; it moves faster.
- * - `reach`: a point in the world its two long front tendrils reach for, or null. Set at the start of a tell: the
- *   front tendrils first rear up and draw back (about 0.4 s, their nodes flaring), then point at it.
+ * - `tell`: the attack it winds up for, where, and how long until it lands, or null. The blow is timed on it: wound up
+ *   and held, down in the last BLOW seconds so it lands as the damage does, a moment there, dragged back. Each of the
+ *   three has a shape of its own: a sweep both arms high and hooked, a bolt both folded round the heart, a pool both
+ *   pushed into the ground.
+ * - `asleep`, `down` (brought down), `under` (in the ground), `roar()`: low over the water with its arms round it;
+ *   sprawled; sinking away; reared up with its arms flung wide.
+ * - `floor`, `clear`: where its feet may stand. `onThud`: its weight came down somewhere (dust, sound, a shake).
  * - `fade` 0..1: coming apart from the tips inward, its edges glowing, into mist and rising lights.
  * - `ground`: the ground's height under it, for a soft dark patch there (null: none).
  * - `hurt(strength, at?)`: a sharp flinch that ripples out along the tendrils; `at`, where it was hit, flares the
@@ -28,6 +37,8 @@ import { PARTICLE, particleSheet } from './sprites';
  * 0 or 1; fade is shown as it is set (the rules animate it).
  *
  * How it is drawn (cheapest where it covers the most pixels):
+ * - The body rides on springs (hits, blows and footfalls push it), so it rocks, sags and settles; its foot tips stay
+ *   where they stand in the world. Its shadow on Medium and up is the far model, drawn into the sun's map only.
  * - The model (tools/brook_spirit.py, public/models/brook-spirit.glb) with its maps (world/spiritSkin.ts): a
  *   sculpt baked onto a game model, near (about 48 000 triangles) and far (about 4 000). The tendrils are modelled
  *   straight; the vertex shader bends each along a curve of a few numbers a frame (an arch, a curl at the tip, two
@@ -39,7 +50,8 @@ import { PARTICLE, particleSheet } from './sprites';
  *   frames, sorted back to front, one draw: dark dense lobes at the heart of the cloud, lighter torn ones round them,
  *   long wisps hanging between the tendrils that trail behind as it moves, and a veil in front of the heart that
  *   parts when it opens (40 over the body on Medium and up, 16 on Low). The solid parts take a haze of the cloud they
- *   lie in, so they go softly into it. On Low (and phones) also a single dark shell with moving bumps.
+ *   lie in, so they go softly into it. Seen from any side the mist lies behind the
+ *   body, hardly any between it and the eye. In its shell on Low (and phones) also a single dark ball with moving bumps.
  * - Open, the lobes in front of the heart roll aside like a curtain, the gap's rim lit by it, and the lantern swells
  *   and burns through its own halo (by day most); on Medium and up soft rays stream out of the gap (sprites in the
  *   glow's draw). The cloud is shaded by where each lobe lies towards the sun: a lit side and a near-black one.
@@ -51,7 +63,8 @@ import { PARTICLE, particleSheet } from './sprites';
  * - The leaves (oak, beech, birch, alder) and drops: two instanced meshes. Shielding, they race round in bands with
  *   the torn mist, the drops drawn out into streaks, over a faint uneven skin that flares where it is hit.
  * - A soft dark patch on the ground under it.
- * Draw calls: 8 on Medium and up, 9 on Low (its body of mist), one more while it shields itself.
+ * Draw calls: 11 on Medium and up (three of them for its shadow and its roots), 8 on Low; one or two more while it
+ * shields itself.
  */
 
 export type SpiritLook = 'low' | 'high';
@@ -85,7 +98,7 @@ export interface BrookSpiritModel {
 }
 
 /** Within this distance from the core's middle (m), along the line of sight, no mist sprite is drawn. */
-const CORE_CLEAR = 1.35;
+const CORE_CLEAR = 1.9;
 /** The ring of leaves and drops: radius (m), and the shell's. */
 const RING = 3.6;
 const SHELL = 3.3;
@@ -93,6 +106,15 @@ const SHELL = 3.3;
 const FAR = { low: 24, high: 45 };
 /** The heart's middle in the body (tools/brook_spirit.py HZ). */
 const HEART_Z = 0.18;
+/** How much bigger the knot of roots is drawn than modelled, and how far forward in its opening the heart sits (m). */
+const BULK = 1.7;
+const HEART_OUT = 0.42;
+/** The arms it walks on (the two others, in front, strike). */
+const LEGS = [2, 3, 6, 4, 5] as const;
+/** s before its blow lands that the arms come down. */
+const BLOW = 0.16;
+/** How far out a sweep's arms come down (m), and how far from its lane's middle each lies. */
+const SLAM = { out: 8.4, side: 0.5 };
 /** How fast the flipbook plays (frames a second at a sprite's own rate 1). */
 const MIST_FPS = 5;
 
@@ -502,12 +524,32 @@ const ARCH: [number, number, number][] = [
   [-0.55, 2.0, 1.7],
 ];
 
+/** s a roar lasts, and s after a blow until its arms are back. */
+const ROAR = 1.35;
+const BACK = 1.15;
+
 const Z_AXIS = new THREE.Vector3(0, 0, 1);
 const LEAF_KINDS = 4;
 
 const ease = (cur: number, target: number, rate: number, dt: number) => cur + (target - cur) * (1 - Math.exp(-rate * dt));
 const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
 const smooth = (x: number, a: number, b: number) => THREE.MathUtils.smoothstep(x, a, b);
+
+/** An attack being wound up for: `left` s of its `len` to go until it lands at `at` (the world). */
+export interface SpiritTell {
+  kind: 'sweep' | 'bolt' | 'pool';
+  at: THREE.Vector3;
+  left: number;
+  len: number;
+}
+export type SpiritThud = 'step' | 'slam' | 'dig' | 'fall';
+
+/** A leaf thrown up off the ground (world space), until the ring takes it back. */
+interface Flung {
+  p: THREE.Vector3;
+  v: THREE.Vector3;
+  t: number;
+}
 
 export class BrookSpirit {
   /** Where it floats: the middle of its body. rotation.y turns it; its front is +z. */
@@ -517,17 +559,33 @@ export class BrookSpirit {
   shield = 0;
   anger = 0;
   fade = 0;
-  /** A point in the world its two front tendrils reach for, or null. */
-  reach: THREE.Vector3 | null = null;
   /** The height of the ground under it in the world, for the soft dark patch there; null for none. */
   ground: number | null = null;
 
+  /** The attack it is winding up for, or null: the arms' whole blow is timed on it (world/spiritFight.ts). */
+  tell: SpiritTell | null = null;
+  /** Asleep: down over the water, its arms drawn round it. */
+  asleep = false;
+  /** 0..1: brought down (its shell shot off it, or at its end). */
+  down = 0;
+  /** 0..1: gone into the ground (sinking away, coming up elsewhere). */
+  under = 0;
+  /** The ground's height in the world at (x, z), for its feet; without it they stand at `ground`. */
+  floor: ((x: number, z: number) => number) | null = null;
+  /** Moves a foot's spot out of what stands there (the trees' trunks). */
+  clear: ((p: THREE.Vector3) => void) | null = null;
+  /** Its weight on the ground: a foot planted, its arms coming down, dug in, or the whole of it fallen. */
+  onThud: (kind: SpiritThud, at: THREE.Vector3) => void = () => {};
+
   /** What is shown now (eased towards the inputs). */
-  private shown = { open: 0, shield: 0, anger: 0, reach: 0 };
-  private reachAt = new THREE.Vector3();
-  /** Seconds since `reach` was set (the tell's timeline), -1 while it is not. */
-  private reachT = -1;
+  private shown = { open: 0, shield: 0, anger: 0, reach: 0, sleep: 0, down: 0 };
+  /** The attack last wound up for: its kind and spot, how far it is wound up, how far down the blow is, s since it landed (-1: not). */
+  private blow = { kind: 'sweep' as SpiritTell['kind'], at: new THREE.Vector3(), left: 0, on: false, landed: false, down: 0, since: -1 };
   private rear = 0;
+  private roarT = -1;
+  private fallen = false;
+  private gait = new Gait(LEGS);
+  private sway = new Sway();
   private hurtT = 0;
   private hitT = 0;
   private time = 0;
@@ -545,6 +603,8 @@ export class BrookSpirit {
   private heart: THREE.Mesh;
   private core: THREE.Mesh;
   private tendrils: THREE.Mesh;
+  private casters: THREE.Mesh[] = [];
+  private roots: SpiritRoots;
   private mist: MistPool;
   private glow: GlowPool;
   private veil: THREE.Mesh;
@@ -606,8 +666,22 @@ export class BrookSpirit {
     this.core = new THREE.Mesh(model.near.core, bodyMaterial('core', this.uniforms, this.maps.body));
     this.tendrils = new THREE.Mesh(model.near.tendrils, bodyMaterial('tendrils', this.uniforms, this.maps.tendril));
     // Darker than their maps: their pale undersides, curled up, read as rows of white teeth by day.
-    (this.tendrils.material as THREE.MeshStandardMaterial).color.setScalar(0.62);
+    (this.tendrils.material as THREE.MeshStandardMaterial).color.setRGB(0.66, 0.6, 0.5);
+    this.core.scale.setScalar(BULK);
+    this.heart.position.z = HEART_OUT;
     this.body.add(this.heart, this.core, this.tendrils);
+    this.roots = new SpiritRoots(BULK, random(41));
+    this.body.add(this.roots.mesh);
+    // Its shadow on the wood's floor (Medium and up): the light far model, drawn into the sun's map only.
+    const unseen = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
+    this.casters = (['core', 'tendrils'] as const).map((part) => {
+      const m = new THREE.Mesh(model.far[part], unseen);
+      m.customDepthMaterial = casterDepth(part, this.uniforms);
+      m.castShadow = true;
+      if (part === 'core') m.scale.setScalar(BULK * 0.94);
+      this.body.add(m);
+      return m;
+    });
 
     // Low's body of mist: a dark shell (drawn before the sprites).
     this.veil = new THREE.Mesh(
@@ -657,7 +731,7 @@ export class BrookSpirit {
     );
     this.patch.renderOrder = 1;
     this.group.add(this.patch);
-    for (const m of [this.heart, this.core, this.tendrils, this.veil, this.shell, this.patch, this.leaves, this.drops]) m.raycast = () => {};
+    for (const m of [this.heart, this.core, this.tendrils, this.roots.mesh, ...this.casters, this.veil, this.shell, this.patch, this.leaves, this.drops]) m.raycast = () => {};
     this.group.traverse((o) => (o.userData.ignoreRay = true));
 
     this.makeSprites();
@@ -699,7 +773,7 @@ export class BrookSpirit {
   /** Medium and up ('high') or Low and phones ('low'): the mist's sprites and maps, the shell, the light. */
   setLook(look: SpiritLook): void {
     this.look = look;
-    this.veil.visible = look === 'low';
+    for (const m of [...this.casters, this.roots.mesh]) m.visible = look === 'high';
     const n = COUNTS[look];
     this.leaves.count = n.leaves;
     this.drops.count = n.drops;
@@ -758,12 +832,37 @@ export class BrookSpirit {
       b.rippleAt = -0.1;
       b.ripple = Math.min(1.2, b.ripple + 0.7 * strength);
     }
+    const d = at ? this.group.worldToLocal(this.tmp.copy(at)).normalize() : this.tmp.set(0.3 * Math.sin(this.time * 7), 0, 1);
+    // Knocked back from where it was hit; a burst of hits doesn't add up without end.
+    const give = (2.6 * strength) / (1 + Math.abs(this.sway.z.speed) + Math.abs(this.sway.x.speed));
+    this.sway.push(-d.x * give, 0.35 * give, -Math.max(0.35, d.z) * give);
     if (at) {
-      const d = this.group.worldToLocal(this.tmp.copy(at)).normalize();
       this.shellU.uHit.value.set(d.x, d.y, d.z, 0);
       this.hitT = Math.min(1.5, strength);
     }
   }
+
+  /** It rears up on its legs, arms flung wide, and shakes itself: waking, and back up after a fall. */
+  roar(): void {
+    this.roarT = 0;
+  }
+
+  /** Leaves off the ground at `at` (the world) thrown up; its ring draws them back in. */
+  fling(at: THREE.Vector3, n: number, speed: number): void {
+    const count = COUNTS[this.look].leaves;
+    for (let i = 0; i < Math.min(n, count >> 1); i++) {
+      const k = (this.nextLeaf = (this.nextLeaf + 1) % count);
+      const a = Math.random() * Math.PI * 2;
+      const out = speed * (0.25 + 0.75 * Math.random());
+      this.flung.set(k, {
+        p: new THREE.Vector3(at.x + Math.cos(a) * 0.4, at.y + 0.1, at.z + Math.sin(a) * 0.4),
+        v: new THREE.Vector3(Math.cos(a) * out, speed * (0.5 + 0.7 * Math.random()), Math.sin(a) * out),
+        t: 0,
+      });
+    }
+  }
+  private flung = new Map<number, Flung>();
+  private nextLeaf = 0;
 
   /** The heart's middle in the world. */
   heartWorld(out: THREE.Vector3): THREE.Vector3 {
@@ -811,6 +910,77 @@ export class BrookSpirit {
   private quat = new THREE.Quaternion();
   private scl = new THREE.Vector3();
 
+  private thud(kind: SpiritThud, at: THREE.Vector3): void {
+    const p = this.stand(at.clone());
+    this.onThud(kind, p);
+    if (kind === 'slam') this.fling(p, 34, 5.5);
+    else if (kind === 'fall') this.fling(p, 50, 5);
+    else if (kind === 'dig') this.fling(p, 14, 3.5);
+    else this.fling(p, 5, 2.4);
+  }
+
+  /** `p` put on the ground, clear of the trunks. */
+  private stand(p: THREE.Vector3): THREE.Vector3 {
+    this.clear?.(p);
+    p.y = this.floor ? this.floor(p.x, p.z) : (this.ground ?? this.group.position.y - 3.8);
+    return p;
+  }
+
+  /**
+   * An attack's timeline: wound up over the first part of its tell and held, the blow down in the last BLOW seconds so
+   * it lands when the damage does, then a moment on the ground and dragged back. A tell broken off (it was brought
+   * down) lands nothing.
+   */
+  private timeBlow(dt: number): void {
+    const b = this.blow;
+    const tell = this.tell;
+    if (tell) {
+      if (!b.on) b.landed = false;
+      b.on = true;
+      b.kind = tell.kind;
+      b.at.copy(tell.at);
+      b.left = tell.left;
+      b.since = -1;
+      this.rear = Math.max(ease(this.rear, 0, 4, dt), smooth(tell.len - tell.left, 0, Math.min(0.7, tell.len * 0.4)));
+      b.down = clamp01(1 - tell.left / BLOW) ** 2;
+      if (b.down > 0.97) this.landBlow();
+      return;
+    }
+    if (b.on) {
+      b.on = false;
+      if (b.left < 0.3) this.landBlow();
+      else b.down = 0;
+    }
+    if (b.since >= 0) {
+      b.since += dt;
+      if (b.since > BACK) {
+        b.since = -1;
+        b.down = 0;
+      }
+    }
+    this.rear = ease(this.rear, 0, 5, dt);
+  }
+
+  private landBlow(): void {
+    const b = this.blow;
+    if (b.landed) return;
+    b.landed = true;
+    b.down = 1;
+    b.since = 0;
+    const from = this.tmp.setFromMatrixPosition(this.group.matrixWorld);
+    if (b.kind === 'sweep') {
+      this.sway.push(0, -1.6, 1.8);
+      const way = this.tmp2.copy(b.at).sub(from).setY(0).normalize();
+      // Along the whole of where the arms lie, hardest at the far end.
+      for (const out of [4.4, 6.4, SLAM.out]) this.thud(out === SLAM.out ? 'slam' : 'dig', new THREE.Vector3().copy(from).addScaledVector(way, out));
+      for (const i of [0, 1]) Object.assign(this.bends[i], { rippleAt: 0, ripple: -0.35 });
+    } else if (b.kind === 'bolt') this.sway.push(0, 0.6, -3.2);
+    else {
+      this.sway.push(0, 2.2, 0);
+      for (const i of [0, 1]) Object.assign(this.bends[i], { rippleAt: 0, ripple: 0.4 });
+    }
+  }
+
   /** Each frame, before drawing. `camera`: for the far model, the mist's order and the heart's kernel. */
   update(dt: number, camera: THREE.Camera): void {
     dt = Math.min(dt, 0.1);
@@ -818,14 +988,16 @@ export class BrookSpirit {
     s.open = ease(s.open, clamp01(this.open), 5, dt);
     s.shield = ease(s.shield, clamp01(this.shield), 3, dt);
     s.anger = ease(s.anger, clamp01(this.anger), 1.5, dt);
-    // The reach's tell: rear up and draw back first (anticipation), then point.
-    if (this.reach) {
-      this.reachAt.copy(this.reach);
-      this.reachT = this.reachT < 0 ? 0 : this.reachT + dt;
-    } else this.reachT = -1;
-    const rt = this.reachT;
-    this.rear = rt < 0 ? ease(this.rear, 0, 6, dt) : smooth(rt, 0, 0.28) * (1 - smooth(rt, 0.4, 0.75));
-    s.reach = rt < 0 ? ease(s.reach, 0, 4, dt) : Math.max(s.reach, smooth(rt, 0.38, 0.8));
+    s.sleep = ease(s.sleep, this.asleep ? 1 : 0, this.asleep ? 0.9 : 2.6, dt);
+    s.down = ease(s.down, clamp01(this.down), this.down > s.down ? 6 : 2.4, dt);
+    if (s.down > 0.8 && !this.fallen) {
+      this.fallen = true;
+      this.sway.push(0, -1.2, 0);
+      this.thud('fall', this.tmp.setFromMatrixPosition(this.group.matrixWorld));
+    } else if (s.down < 0.3) this.fallen = false;
+    this.timeBlow(dt);
+    this.roarT = this.roarT < 0 || this.roarT > ROAR ? -1 : this.roarT + dt;
+    const roar = this.roarT < 0 ? 0 : smooth(this.roarT, 0, 0.28) * (1 - smooth(this.roarT, ROAR - 0.5, ROAR));
     const fade = clamp01(this.fade);
     this.hurtT = Math.max(0, this.hurtT - dt * 2.5);
     const hurt = Math.sin(Math.min(1, this.hurtT) * Math.PI * 0.5);
@@ -862,10 +1034,11 @@ export class BrookSpirit {
     const beat = 1 + 0.35 * Math.exp(-(((beatT - 0.05) / 0.05) ** 2)) + 0.22 * Math.exp(-(((beatT - 0.24) / 0.06) ** 2));
     this.beat = beat;
     // Open by day the lantern burns through its own halo (the eye's exposure is low in the sun, and the bloom faint).
-    this.heartU.uHeart.value = (1.4 + 4.2 * s.open + 7 * day * s.open + 5 * hurt) * (1 - 0.4 * night) * flicker * beat * gone;
+    this.heartU.uHeart.value = (1.4 + 4.2 * s.open + 7 * day * s.open + 5 * hurt + 3 * roar) * (1 - 0.4 * night) * (1 - 0.6 * s.sleep) * flicker * beat * gone;
     // The nodes bright enough to show by day too (the eye's exposure is low in the sun), a little softer at night.
-    this.uniforms.uGlow.value = (1.1 + 1.4 * s.anger + 1.2 * s.reach + 3 * this.rear + 3 * hurt) * (4.6 - 3.5 * night) * (0.85 + 0.15 * beat);
-    this.uniforms.uInner.value = (0.25 + 1.4 * s.open) * flicker * beat;
+    this.uniforms.uGlow.value = (1.1 + 1.4 * s.anger + 1.2 * s.reach + 3 * this.rear + 2 * roar + 1.2 * hurt) * (4.6 - 3.5 * night) * (0.85 + 0.15 * beat);
+    this.uniforms.uInner.value = (0.25 + 1.4 * s.open + 1.2 * hurt + 1.2 * roar + 0.6 * this.rear) * (1 - 0.6 * s.sleep) * flicker * beat;
+    this.uniforms.uSeep.value = (0.35 + 0.65 * s.anger + 0.8 * this.rear + 1.5 * roar + 1.5 * hurt) * (1 - 0.7 * s.sleep) * beat * (3.2 - 2.3 * night) * gone;
     // The sky's rim on the wet skin: faint by day (it read as white wire), more at night; fainter still on Low.
     this.uniforms.uRim.value = (0.1 + 0.35 * night) * (this.look === 'low' ? 0.5 : 1);
     this.uniforms.uFade.value = fade;
@@ -886,13 +1059,26 @@ export class BrookSpirit {
     this.inv.copy(this.group.matrixWorld).invert();
     const vLocal = this.drag.copy(this.velocity).transformDirection(this.inv).multiplyScalar(this.velocity.length());
     const breath = 1 + 0.025 * Math.sin(this.time * 1.3);
-    this.body.position.set(0, 0.18 * Math.sin(this.time * 0.8) + 0.12 * this.rear, -0.45 * hurt - 0.25 * this.rear);
-    this.body.rotation.set(
-      -0.25 * hurt - 0.12 * this.rear + 0.04 * Math.sin(this.time * 0.55) + THREE.MathUtils.clamp(vLocal.z * 0.05, -0.2, 0.2),
-      0,
-      0.03 * Math.sin(this.time * 0.43) - THREE.MathUtils.clamp(vLocal.x * 0.04 + this.yawRate * 0.12, -0.25, 0.25),
+    // Its weight, on springs: up and back as it winds up, down into the blow, shifting from foot to foot, low asleep.
+    const b = this.blow;
+    const sweep = b.kind === 'sweep' ? 1 : 0;
+    const dig = b.kind === 'pool' ? this.rear : 0;
+    const up = this.rear * (1 - b.down) * (1 - dig);
+    const low = Math.max(s.down * 1.35, s.sleep * 1.75);
+    const live = 1 - 0.75 * Math.max(s.sleep, s.down);
+    const w = this.sway;
+    const t = this.time;
+    this.body.position.set(
+      w.x.step(0.22 * Math.sin(t * 0.5) * live, dt),
+      w.y.step(0.16 * Math.sin(t * 0.8) * live + 0.65 * up + 0.8 * roar - 0.95 * dig - 0.75 * sweep * b.down - low, dt) - 3 * this.under,
+      w.z.step(-0.8 * up + 0.9 * sweep * b.down - 0.4 * roar, dt),
     );
-    this.body.scale.set(breath * (1 + 0.08 * hurt), breath * (1 - 0.1 * hurt), breath);
+    this.body.rotation.set(
+      w.pitch.step(0.05 * Math.sin(t * 0.55) - 0.3 * up + 0.28 * sweep * b.down + 0.16 * dig - 0.34 * roar + 0.14 * s.down + THREE.MathUtils.clamp(vLocal.z * 0.06, -0.2, 0.2), dt) + 0.03 * roar * Math.sin(t * 41),
+      0.1 * Math.sin(t * 0.37) * live + 0.05 * roar * Math.sin(t * 33),
+      w.roll.step(0.05 * Math.sin(t * 0.5) * live + 0.2 * s.down - THREE.MathUtils.clamp(vLocal.x * 0.05 + this.yawRate * 0.14, -0.28, 0.28), dt),
+    );
+    this.body.scale.set(breath * (1 + 0.05 * hurt), breath * (1 - 0.06 * hurt), breath);
     this.group.updateMatrixWorld(true);
     // Open, the lantern swells (it is the one thing to aim at), beating.
     this.heart.scale.setScalar((0.9 + 0.3 * s.open + 0.15 * hurt) * (1 - 0.5 * smooth(fade, 0.5, 1)) * (0.97 + 0.03 * beat + 0.04 * s.open * (beat - 1)));
@@ -912,7 +1098,7 @@ export class BrookSpirit {
 
     // The cloud's haze on the solid parts, and the heart's kernel (its middle in the camera's space).
     const mid = this.body.localToWorld(this.tmp.set(0, 0, 0));
-    this.uniforms.uMist.value.set(mid.x, mid.y, mid.z, 0.22 * (1 - fade) * (1 - 0.5 * s.shield));
+    this.uniforms.uMist.value.set(mid.x, mid.y, mid.z, 0.07 * (1 - fade) * (1 - 0.5 * s.shield));
     this.uniforms.uMistR.value.set(2.4, 1.65, 2.4).multiplyScalar(breath * (1 + 0.8 * fade));
     const front = this.tmp.set(0, 0, 1).transformDirection(this.group.matrixWorld);
     this.uniforms.uMistFront.value.set(front.x, front.y, front.z, s.open);
@@ -920,11 +1106,16 @@ export class BrookSpirit {
     camera.updateMatrixWorld();
     this.uniforms.uHeartView.value.copy(this.heartWorld(this.tmp)).applyMatrix4(camera.matrixWorldInverse);
     this.uniforms.uHeartK.value = this.heart.scale.x * this.body.scale.x;
-    this.shared.uHeart.value.set(0, 0, HEART_Z).applyMatrix4(this.body.matrix);
+    this.shared.uHeart.value.set(0, 0, HEART_Z + HEART_OUT).applyMatrix4(this.body.matrix);
 
-    this.bendTendrils(s, fade, hurt, dt);
+    if (this.roots.mesh.visible) {
+      // Down, and back against the way it moves and turns, in its own space.
+      const pull = this.flight.copy(this.velocity).multiplyScalar(-0.14).add(this.tmp2.set(0, -1, 0));
+      this.roots.update(dt, this.time, pull.transformDirection(this.mat.copy(this.body.matrixWorld).invert()), Math.max(smooth(fade, 0.1, 0.7), 0.7 * s.shield));
+    }
+    this.bendTendrils(s, fade, hurt, roar, dt);
     this.drawMist(dt, camera, s, fade, hurt, night);
-    this.drawRing(s, fade);
+    this.drawRing(s, fade, dt);
     this.shellU.uShield.value = s.shield * (1 - fade) * (0.8 - 0.4 * night); // at night the eyes' exposure and the glow do the rest
     this.hitT = Math.max(0, this.hitT - dt * 2);
     this.shellU.uHit.value.w = this.hitT;
@@ -937,22 +1128,73 @@ export class BrookSpirit {
       this.patch.scale.setScalar(0.8 + above * 0.08);
       this.patchU.uDark.value = (0.55 - 0.025 * above) * (1 - fade) * (0.5 + 0.5 * day);
     }
+    this.veil.visible = this.look === 'low' && s.shield > 0.02;
     this.veilU.uOpen.value = s.open;
-    this.veilU.uAlpha.value = 0.96 * (1 - fade);
+    this.veilU.uAlpha.value = 0.96 * (1 - fade) * s.shield;
     this.veilU.uMist.value.copy(MIST_LOW).multiplyScalar(0.35 + 0.65 * day + 0.6 * night * 0.3);
     this.group.visible = fade < 1;
   }
 
-  /** Each tendril's numbers for the shader: at rest, following through, rearing, reaching, shielding, flinching, coming apart. */
-  private bendTendrils(s: BrookSpirit['shown'], fade: number, hurt: number, dt: number): void {
+  /** Where a foot wants to stand: out from the body along its own arm, on the ground, clear of the trunks. */
+  private homeOf = (arm: number, out: THREE.Vector3): void => {
+    const s = this.shown;
+    const a = this.model.arms[arm];
+    // The two at its sides a little forward, so it stands on all sides of its weight.
+    const turn = Math.atan2(a.dir.x, a.dir.z) + (arm === 2 ? 0.4 : arm === 3 ? -0.4 : 0) + this.group.rotation.y;
+    const far = a.length * (0.6 + 0.16 * s.down - 0.2 * s.sleep);
+    const at = this.group.position;
+    this.stand(out.set(at.x + Math.sin(turn) * far, 0, at.z + Math.cos(turn) * far));
+    out.y += 0.08;
+  };
+
+  private planted = (f: Foot): void => {
+    this.sway.y.speed -= 0.35;
+    this.thud('step', f.at);
+  };
+
+  private pose: LimbPose = { a0: 0, a1: 0, b0: 0, stretch: 1 };
+  private spot = new THREE.Vector3();
+  private slam = new THREE.Vector3();
+
+  /** Blend tendril `b` towards a pose, `k` of the way. */
+  private towards(b: Bend, k: number, a0: number, a1: number, curl: number, b0: number, stretch: number, wave = 0.03): void {
+    if (k <= 0) return;
+    const mix = THREE.MathUtils.lerp;
+    b.a0 = mix(b.a0, a0, k);
+    b.a1 = mix(b.a1, a1, k);
+    b.curl = mix(b.curl, curl, k);
+    b.b0 = mix(b.b0, b0, k);
+    b.b1 = mix(b.b1, 0, k);
+    b.stretch = mix(b.stretch, stretch, k);
+    b.wa = mix(b.wa, wave, k);
+    b.wb = mix(b.wb, 0, k);
+  }
+
+  /** Tendril `i`'s tip towards a point in the world, `k` of the way. */
+  private tipTo(i: number, at: THREE.Vector3, curl: number, least: number, k: number): void {
+    if (k <= 0) return;
+    const p = reachBend(this.model.arms[i], this.body.worldToLocal(this.tmp2.copy(at)), curl, least, this.pose);
+    this.towards(this.bends[i], k, p.a0, p.a1, curl, p.b0, p.stretch, 0);
+  }
+
+  /**
+   * Each tendril's numbers for the shader. The five at its sides and back stand on the ground and walk (spiritLimbs.ts);
+   * the two in front feel about in the air, and do the fighting: a sweep raised overhead and brought down along its lane,
+   * a bolt gathered round the heart and thrown, a pool pushed into the ground. All wrap round it in its shell.
+   */
+  private bendTendrils(s: BrookSpirit['shown'], fade: number, hurt: number, roar: number, dt: number): void {
     // Its own motion, in its own frame: the tendrils trail behind it, on springs (they overshoot, then settle).
     const speed = this.velocity.length();
     const drag = this.drag.copy(this.velocity).applyQuaternion(this.quat.setFromRotationMatrix(this.inv)).multiplyScalar(speed > 1e-3 ? -Math.min(1, speed / 5) / speed : 0);
-    const local = this.tmp2;
-    if (s.reach > 0.001) this.body.worldToLocal(local.copy(this.reachAt));
     const waveA = (0.16 + 0.1 * s.anger) * (1 - 0.6 * s.shield);
     // Thicker the further off it is seen, so the tendrils' outline still carries at 25 m.
     const thickK = THREE.MathUtils.lerp(THICK.near, THICK.far, smooth(this.camDist, 12, 30));
+    const stands = (1 - s.shield) * (1 - smooth(this.under, 0.1, 0.6));
+    if (stands > 0.01) this.gait.step(dt, this.homeOf, this.velocity, s.sleep < 0.3 && s.down < 0.3 && fade === 0, this.planted);
+    else this.gait.reset();
+    const blow = this.blow;
+    const yaw = this.group.rotation.y;
+    const t = this.time;
     this.model.arms.forEach((a, i) => {
       const b = this.bends[i];
       const front = i < 2;
@@ -971,63 +1213,89 @@ export class BrookSpirit {
       [b.dragS, b.dragSV] = spring(b.dragS, b.dragSV, ps);
       // Turning: a turn carries every tip towards its arm's -side; the arms lag behind it, most at their tips.
       [b.lag, b.lagV] = spring(b.lag, b.lagV, THREE.MathUtils.clamp(this.yawRate * 0.35, -0.8, 0.8));
-      // At rest: up out of the mist in an arch, then down, the tip hooked under (its glowing nodes face down, to the
-      // players below). `rise` turns it up at the root, `fall` bends it down along its length.
-      b.a0 = rise - b.dragU * 0.5;
-      b.b0 = b.dragS * 0.5 + 0.3 * b.lag;
-      b.a1 = fall;
-      b.curl = curl;
+      // At rest: up in an arch, then down, the tip hooked under; the two in front feel about, each in its own time.
+      const feel = front ? 1 : 0.4;
+      b.a0 = rise - b.dragU * 0.5 + feel * 0.2 * Math.sin(t * 0.61 + i * 1.9);
+      b.b0 = b.dragS * 0.5 + 0.3 * b.lag + feel * 0.3 * Math.sin(t * 0.43 + i * 2.6);
+      b.a1 = fall + feel * 0.3 * Math.sin(t * 0.53 + i * 4.1);
+      b.curl = curl + feel * 0.8 * Math.sin(t * 0.79 + i * 2.2);
       b.wa = waveA;
-      b.b1 = b.lag;
+      b.b1 = b.lag + feel * 0.25 * Math.sin(t * 0.7 + i * 3.3);
       b.wb = 0.14 + 0.1 * s.anger;
       b.stretch = 1;
       b.thick = 1;
+      // Which way is out from its middle, sideways, for this arm.
+      const outward = i === 0 ? 1 : -1;
+      if (!front) {
+        const foot = this.gait.feet[LEGS.indexOf(i as (typeof LEGS)[number])];
+        this.tipTo(i, foot.at, -0.7, 0.5, stands);
+      } else {
+        // Flung wide and high, shaking.
+        this.towards(b, roar, -1.25, 0.35, 0.7 + 0.5 * Math.sin(t * 23 + i), outward * 0.45, 1.08, 0.12);
+        // Asleep: folded in front of it, the tips in the water; brought down: slack along the ground, twitching.
+        const lie = Math.max(s.sleep, s.down) * stands;
+        if (lie > 0.01) {
+          const ahead = s.down > s.sleep ? 4.6 : 2.5;
+          const wide = (s.down > s.sleep ? 3.9 : 1.7) * -outward;
+          this.stand(this.spot.set(this.group.position.x + Math.sin(yaw) * ahead + Math.cos(yaw) * wide, 0, this.group.position.z + Math.cos(yaw) * ahead - Math.sin(yaw) * wide));
+          this.spot.y += 0.12 + 0.35 * s.down * Math.max(0, Math.sin(t * 5.3 + i * 2) * Math.sin(t * 1.7 + i));
+          this.tipTo(i, this.spot, s.down > s.sleep ? -0.4 : 0.9, 0.5, lie);
+        }
+        this.strikeArm(i, b, outward, stands);
+      }
       // Shielding: every arm drawn up and over the body, wrapped close round it inside the storm.
-      if (s.shield > 0) {
-        const sk = s.shield;
-        b.a0 = THREE.MathUtils.lerp(b.a0, -1.15, sk);
-        b.a1 = THREE.MathUtils.lerp(b.a1, 1.9, sk);
-        b.curl = THREE.MathUtils.lerp(b.curl, 0.7, sk);
-        b.stretch = 1 - 0.5 * sk;
-      }
-      // The tell: the front arms rear up high and coil back (the others brace a little), then strike out.
-      if (this.rear > 0.001) {
-        const r = this.rear * (front ? 1 : 0.25);
-        b.a0 -= 0.75 * r;
-        b.a1 -= 0.5 * r;
-        b.curl += 0.8 * r;
-        b.stretch *= 1 - 0.14 * r;
-        b.wa *= 1 - 0.7 * r;
-      }
-      // Reaching: the two front arms point at the spot, nearly straight, their tips curled to grasp.
-      if (front && s.reach > 0.001) {
-        const w = this.tmp.copy(local).sub(a.root);
-        const d = w.length();
-        w.divideScalar(Math.max(d, 1e-3));
-        const ar = Math.asin(THREE.MathUtils.clamp(-w.dot(a.up), -1, 1));
-        const br = Math.atan2(w.dot(a.side), w.dot(a.dir));
-        const r = s.reach;
-        b.a1 = THREE.MathUtils.lerp(b.a1, 0.3, r);
-        b.curl = THREE.MathUtils.lerp(b.curl, 0.9, r);
-        b.a0 = THREE.MathUtils.lerp(b.a0, ar - 0.15 - 0.2, r);
-        b.b0 = THREE.MathUtils.lerp(b.b0, br, r);
-        b.wa *= 1 - 0.75 * r;
-        b.wb *= 1 - 0.75 * r;
-        b.stretch = THREE.MathUtils.lerp(b.stretch, THREE.MathUtils.clamp(d / (a.length * 0.95), 0.85, 1.3), r);
-      }
-      // A flinch: all curl in at once, and a kink runs out along each arm; coming apart: they droop and go still.
-      b.curl += 1.1 * hurt;
-      b.a0 += 0.35 * hurt;
+      if (s.shield > 0) this.towards(b, s.shield, -1.15, 1.9, 0.7, 0, 0.5);
+      // A hit: a kink runs out along each arm and the free ones snatch back; coming apart: they droop and go still.
+      const free = front ? 1 : 1 - stands;
+      b.curl += 0.9 * hurt * free;
+      b.a0 -= 0.25 * hurt * free;
       b.rippleAt += dt * (2.2 + 0.2 * i);
       b.ripple *= Math.exp(-dt * 2.2);
       if (b.rippleAt > 1.3) b.ripple = 0;
-      b.a1 += 0.6 * fade;
+      b.a1 += 0.6 * fade * (1 - s.down);
       b.wa *= 1 - 0.5 * fade;
       b.thick = thickK / Math.sqrt(b.stretch);
       this.uniforms.uBendA.value[i].set(b.a0, b.a1, b.curl, b.wa);
       this.uniforms.uBendB.value[i].set(b.b0, b.b1, b.wb, b.phase);
-      this.uniforms.uArmX.value[i].set(b.stretch, b.thick, b.rippleAt, b.ripple * (i % 2 ? 1 : 0.85));
+      // (A standing one hardly kinks: its foot stays where it is.)
+      this.uniforms.uArmX.value[i].set(b.stretch, b.thick, b.rippleAt, b.ripple * (i % 2 ? 1 : 0.85) * (front ? 1 : 1 - 0.85 * stands));
     });
+    s.reach = blow.on || blow.since >= 0 ? Math.max(this.rear, blow.down) : ease(s.reach, 0, 4, dt);
+  }
+
+  /** A front arm in an attack: wound up, down, a moment there, then dragged back in. */
+  private strikeArm(i: number, b: Bend, outward: number, stands: number): void {
+    const blow = this.blow;
+    const since = blow.since;
+    const back = since < 0 ? 0 : smooth(since, 0.35, BACK);
+    const wound = this.rear * (1 - blow.down) * stands;
+    const hit = blow.down * (1 - back) * stands;
+    const from = this.group.position;
+    const dx = blow.at.x - from.x;
+    const dz = blow.at.z - from.z;
+    const len = Math.hypot(dx, dz) || 1;
+    // One arm a moment behind the other, and a tremble while it is held.
+    const tremble = 0.035 * Math.sin(this.time * 47 + i * 2) * wound;
+    if (blow.kind === 'sweep') {
+      this.towards(b, wound, -1.05 + (i ? 0.1 : 0) + tremble, -0.35, 2.3, outward * 0.55 + tremble, 1);
+      if (hit > 0) {
+        const out = SLAM.out - 3.4 * smooth(Math.max(0, since), 0.2, BACK);
+        const side = SLAM.side * -outward;
+        this.slam.set(from.x + (dx / len) * out + (dz / len) * side, 0, from.z + (dz / len) * out - (dx / len) * side);
+        this.slam.y = (this.floor ? this.floor(this.slam.x, this.slam.z) : (this.ground ?? 0)) + 0.16;
+        this.tipTo(i, this.slam, -0.5, 0.55, hit);
+      }
+    } else if (blow.kind === 'bolt') {
+      this.towards(b, wound, -0.5 + tremble, 1.7, 2.6, outward * -0.5, 0.86);
+      this.towards(b, hit, -0.85, 0.15, -0.3, outward * 0.4, 1.12);
+    } else {
+      // Pushed into the ground in front of it from early on, heaving; out of it as the pool comes up.
+      const side = 2.0 * -outward;
+      this.slam.set(from.x + (dx / len) * 3.4 + (dz / len) * side, 0, from.z + (dz / len) * 3.4 - (dx / len) * side);
+      this.slam.y = (this.floor ? this.floor(this.slam.x, this.slam.z) : (this.ground ?? 0)) - 0.35 + 0.12 * Math.sin(this.time * 6 + i * 3);
+      this.tipTo(i, this.slam, 0.2, 0.6, wound);
+      this.towards(b, hit, -1.0, 0.5, 0.4, outward * 0.3, 1.05);
+    }
   }
 
   /** The mist and the lights: placed, trailed, lit, sorted far to near, written into the two sprite draws. */
@@ -1042,6 +1310,7 @@ export class BrookSpirit {
     const p = new THREE.Vector3();
     const camLocal = this.group.worldToLocal(camera.getWorldPosition(new THREE.Vector3()));
     const facing = clamp01(camLocal.clone().normalize().z * 1.4 + 0.2); // the halo shows from in front
+    const eyeWay = camLocal.clone().sub(this.body.position).normalize();
     this.shared.uHole.value.set(s.open * (1 - fade), 1.2);
     this.mist.begin();
     this.glow.begin();
@@ -1062,13 +1331,18 @@ export class BrookSpirit {
         p.set(side * (0.3 + 1.8 * s.open), sp.dir.y * (0.6 + 0.4 * s.open), 0.95 - 0.3 * s.open);
       } else if (sp.layer === 'trail') {
         // Hanging under the body between the tendrils, turning slowly round, swaying.
-        p.copy(sp.dir).applyAxisAngle(this.scl.set(0, 1, 0), t * sp.speed).multiplyScalar(sp.radius * (1 + 0.15 * Math.sin(t * 0.5 + sp.seed)));
-        p.y = -1.75 + 0.25 * Math.sin(t * 0.6 + sp.seed);
+        // It pours off the body and down to the ground, spreading as it falls.
+        const h = (t * 0.11 + (sp.seed % 1)) % 1;
+        p.copy(sp.dir).applyAxisAngle(this.scl.set(0, 1, 0), t * sp.speed).multiplyScalar(0.9 + 1.7 * h);
+        p.y = -0.5 - 2.9 * h * h;
       } else {
         p.copy(sp.dir).applyAxisAngle(sp.axis, t * sp.speed + sp.seed);
         const r = sp.radius * (1 + 0.12 * Math.sin(t * 0.7 + sp.seed));
         p.multiplyScalar(r).multiply(this.scl.set(1.25, sp.layer === 'wisp' ? 0.85 : 0.72, 1.1));
         if (sp.layer === 'wisp') p.y -= 0.2; // its torn edge hangs a little low, among the tendrils
+        // A mantle, more of it on its back than in front.
+        if (sp.layer !== 'mote') p.z -= 0.45 * (1 - s.shield);
+        if (sp.layer === 'dense') p.y += 0.3;
         if (sp.layer === 'mote') p.y += 0.35 * Math.sin(t * 1.3 + sp.seed);
         // Open: the lobes in front of the heart roll aside to either side of it (they trail into place, so the
         // mist is seen parting), leaving a gap round it.
@@ -1132,7 +1406,7 @@ export class BrookSpirit {
         const rel = this.tmp2.copy(local).sub(this.body.position);
         const toSun = rel.dot(sunLocal) / Math.max(0.4, rel.length());
         // And its middle darker than its rim: dense and near black inside.
-        this.col.multiplyScalar((0.3 + 1.7 * smooth(toSun, -0.2, 0.9) * (0.4 + 0.6 * day)) * (0.5 + 0.5 * smooth(rel.length(), 0.9, 2.3)));
+        this.col.multiplyScalar((0.3 + 1.0 * smooth(toSun, -0.2, 0.9) * (0.4 + 0.6 * day)) * (0.5 + 0.5 * smooth(rel.length(), 0.9, 2.3)));
         let a = sp.alpha * fadeA;
         const size = sp.size * (1 + 0.6 * fade);
         // Open, the mist clears from in front of the heart (towards its front, and wherever a lobe lies over it as
@@ -1146,6 +1420,10 @@ export class BrookSpirit {
         // The curtain's two halves stay, drawn back to the sides of the gap (lit at their edge by the heart).
         if (sp.layer === 'veil') a *= 1 - 0.45 * s.open;
         a *= 1 - clear;
+        // Hardly any of it between the eye and the body: from every side the knot of roots stands out against it.
+        const near = this.tmp2.copy(local).sub(this.body.position);
+        if (sp.layer !== 'trail') a *= 1 - 0.93 * smooth(near.dot(eyeWay) / Math.max(0.3, near.length()), -0.3, 0.35) * (1 - 0.6 * s.shield) * (1 - fade);
+        else a *= Math.sin(Math.PI * ((this.time * 0.11 + (sp.seed % 1)) % 1)) * 1.3;
         const wisp = sp.layer === 'trail';
         const frame = (sp.frame + this.time * play * sp.rate) % (wisp ? WISP_FRAMES : BALL_FRAMES);
         const inner = sp.layer === 'veil' ? 1.4 : sp.layer === 'dense' ? 1 : wisp ? 0.35 : 0.6;
@@ -1212,7 +1490,7 @@ export class BrookSpirit {
    * The leaves and drops: a slow tilted spiral round it; when it shields itself, a storm racing round it in bands
    * (the next band the other way), densest round the middle, the drops drawn out into streaks.
    */
-  private drawRing(s: BrookSpirit['shown'], fade: number): void {
+  private drawRing(s: BrookSpirit['shown'], fade: number, dt: number): void {
     const n = COUNTS[this.look];
     const t = this.time;
     const shield = s.shield;
@@ -1240,12 +1518,29 @@ export class BrookSpirit {
       ringP.multiplyScalar(1 + 1.5 * fade);
       ringP.y -= fade * 1.5; // what it held falls when it comes apart
       const edge = Math.sin(Math.PI * h);
+      const off = leaf ? this.flung.get(i) : undefined;
+      let loose = 0;
+      if (off) {
+        // Thrown up off the ground: it falls slowly, lies a moment, then the ring draws it back.
+        off.t += dt;
+        off.v.multiplyScalar(Math.exp(-1.6 * dt));
+        off.v.y -= 5.5 * dt;
+        off.p.addScaledVector(off.v, dt);
+        const y = (this.ground ?? -Infinity) + 0.05;
+        if (off.p.y < y) {
+          off.p.y = y;
+          off.v.set(0, 0, 0);
+        }
+        loose = 1 - smooth(off.t, 2.2, 3.4);
+        if (loose <= 0) this.flung.delete(i);
+        else ringP.lerp(this.tmp2.copy(off.p).applyMatrix4(this.groupInv), loose);
+      }
       // In the slow ring only one drop in three shows (the rest join the storm), so they glint rather than speckle.
       const few = leaf || i % 3 === 0 ? 1 : shield;
-      const size = r.size * few * (shield + (1 - shield) * Math.min(1, edge * 3)) * (1 - smooth(fade, 0.5, 1));
+      const size = r.size * few * Math.max(loose, shield + (1 - shield) * Math.min(1, edge * 3)) * (1 - smooth(fade, 0.5, 1));
       if (leaf) {
         // Tumbling slowly in the ring, fast in the storm.
-        this.quat.setFromAxisAngle(r.spin, t * (0.8 + 4 * shield) + r.u * 20);
+        this.quat.setFromAxisAngle(r.spin, t * (0.8 + 4 * shield) + r.u * 20 + (off ? 5 * Math.min(off.t, 1.4) : 0));
         this.mat.compose(ringP, this.quat, this.scl.setScalar(size * (1.4 + 0.5 * shield)));
       } else {
         // A drop drawn out along its flight: a round bead in the ring (its tail squashed away), a streak in the storm.
@@ -1269,6 +1564,9 @@ export class BrookSpirit {
     this.patch.geometry.dispose();
     this.shell.geometry.dispose();
     this.leaves.geometry.dispose();
+    for (const m of this.casters) (m.customDepthMaterial as THREE.Material).dispose();
+    if (this.casters[0]) (this.casters[0].material as THREE.Material).dispose();
+    this.roots.dispose();
     this.lightOff();
     this.group.removeFromParent();
   }

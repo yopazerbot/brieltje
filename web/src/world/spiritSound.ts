@@ -11,14 +11,15 @@ import { sound } from '../sound';
  *   ping softly every 3 s (findable by ear); shot out: a bright crack falling away. The shell bursting: a noise crack
  *   with falling bell partials. Mending: a trickle and a slow rising note. A bolt landing: a soft thud.
  * - Beaten: a long major chord of bell partials over 4 s with sparkles.
- * At most 12 live nodes in all (a cue that would go over waits out, except the end); nothing is built far away.
+ * Its weight: a soft thud where a foot plants, a deep thump where its arms come down, a low groan as it wakes or gets up.
+ * At most 18 live nodes in all (a cue that would go over waits out, except the end); nothing is built far away.
  * `render(kind)` plays any of them into an OfflineAudioContext, for checks without ears (tools/dev/spirit_shots.mjs).
  */
 
-export type SpiritCue = 'sweep' | 'bolt' | 'pool' | 'rise' | 'open' | 'hit' | 'cap' | 'shell' | 'chime' | 'ping' | 'out' | 'burst' | 'mend' | 'land' | 'end';
+export type SpiritCue = 'sweep' | 'bolt' | 'pool' | 'rise' | 'open' | 'hit' | 'cap' | 'shell' | 'chime' | 'ping' | 'out' | 'burst' | 'mend' | 'land' | 'end' | 'step' | 'slam' | 'roar';
 
 /** The most nodes alive at once (the presence's five, the panners, the cues). */
-export const MAX_NODES = 12;
+export const MAX_NODES = 18;
 /** m: the presence is built within this, torn down past BUILD + 10 */
 const BUILD = 60;
 
@@ -253,6 +254,62 @@ const VOICES: Record<SpiritCue, Voice> = {
     g.connect(out);
     return { nodes: 4, secs: 2 };
   },
+  /** A foot planted: a soft, low thud in wet earth. */
+  step(c, out, t0) {
+    const n = noiseSource(c, t0, 0.25);
+    const f = c.createBiquadFilter();
+    f.type = 'lowpass';
+    f.frequency.setValueAtTime(420, t0);
+    f.frequency.exponentialRampToValueAtTime(90, t0 + 0.16);
+    const g = c.createGain();
+    strike(g.gain, t0, 0.3, 0.006, 0.05);
+    n.connect(f).connect(g).connect(out);
+    return { nodes: 3, secs: 0.25 };
+  },
+  /** Its arms (or all of it) coming down: a deep thump, the wet slap of it, earth falling back. */
+  slam(c, out, t0) {
+    const o = osc(c, 'sine', 95, t0, 0.7);
+    o.frequency.exponentialRampToValueAtTime(34, t0 + 0.4);
+    const og = c.createGain();
+    strike(og.gain, t0, 0.62, 0.004, 0.16);
+    const n = noiseSource(c, t0, 0.7);
+    const f = c.createBiquadFilter();
+    f.type = 'lowpass';
+    f.frequency.setValueAtTime(3200, t0);
+    f.frequency.exponentialRampToValueAtTime(260, t0 + 0.3);
+    const g = c.createGain();
+    strike(g.gain, t0, 0.42, 0.003, 0.11);
+    o.connect(og).connect(out);
+    n.connect(f).connect(g).connect(out);
+    return { nodes: 5, secs: 0.7 };
+  },
+  /** Waking, and back up after a fall: a long low groan like a trunk giving way, breath in it. */
+  roar(c, out, t0) {
+    const secs = 1.7;
+    const o = osc(c, 'sawtooth', 48, t0, secs);
+    o.frequency.linearRampToValueAtTime(74, t0 + 0.45);
+    o.frequency.exponentialRampToValueAtTime(36, t0 + secs);
+    const f = c.createBiquadFilter();
+    f.type = 'bandpass';
+    f.Q.value = 2.2;
+    f.frequency.setValueAtTime(170, t0);
+    f.frequency.linearRampToValueAtTime(420, t0 + 0.5);
+    f.frequency.exponentialRampToValueAtTime(130, t0 + secs);
+    const n = noiseSource(c, t0, secs);
+    const nf = c.createBiquadFilter();
+    nf.type = 'lowpass';
+    nf.frequency.value = 520;
+    const ng = c.createGain();
+    ng.gain.value = 0.35;
+    const g = c.createGain();
+    g.gain.setValueAtTime(0, t0);
+    g.gain.linearRampToValueAtTime(0.75, t0 + 0.3);
+    g.gain.setTargetAtTime(0, t0 + 0.75, 0.24);
+    o.connect(f).connect(g);
+    n.connect(nf).connect(ng).connect(g);
+    g.connect(out);
+    return { nodes: 6, secs };
+  },
   /** A bolt landing: a soft thud and a puff. */
   land(c, out, t0) {
     const o = osc(c, 'sine', 140, t0, 0.4);
@@ -408,7 +465,7 @@ export class SpiritSound {
 }
 
 /** Nodes each cue needs (its voice's own count). */
-const NEED: Record<SpiritCue, number> = { sweep: 3, bolt: 2, pool: 2, rise: 3, open: 4, hit: 2, cap: 2, shell: 3, chime: 2, ping: 2, out: 4, burst: 5, mend: 4, land: 4, end: 7 };
+const NEED: Record<SpiritCue, number> = { sweep: 3, bolt: 2, pool: 2, rise: 3, open: 4, hit: 2, cap: 2, shell: 3, chime: 2, ping: 2, out: 4, burst: 5, mend: 4, land: 4, end: 7, step: 3, slam: 5, roar: 6 };
 
 /**
  * Render `kind` (a cue, or 'presence' awake for 8 s) into an OfflineAudioContext, for checks without ears: its

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import DATA from '../../shared/brookSpirit.json';
 import {
+  actLength,
   blastSpirit, hurtSpirit, lightsOf, newSpirit, readSpirit, spiritLook, spiritPart, spiritView, stepSpirit,
   type SpiritData, type SpiritEvent, type SpiritState, type SpiritTrunk, type SpiritView,
 } from '../../shared/brookSpirit.mjs';
@@ -11,7 +12,7 @@ import { paintball } from '../paintball';
 import { key, type Control } from '../shortcuts';
 import { SpiritLine, type SpiritTone } from '../ui/spiritLine';
 import { gunModel, gunsReady, SPECS, type WeaponId } from '../weapon';
-import { BrookSpirit, loadBrookSpirit, prepareSpiritLight, spiritLightFits } from './brookSpirit';
+import { BrookSpirit, loadBrookSpirit, prepareSpiritLight, spiritLightFits, type SpiritTell, type SpiritThud } from './brookSpirit';
 import { daylight } from './daylight';
 import { hitBoxMaterial } from './hitBox';
 import type { Prism } from './houseData';
@@ -49,8 +50,6 @@ const SHOW = 260;
 const HIDE = 290;
 /** m: its shell's hit box while the shell is shut (world/brookSpirit.ts SHELL): shots stop on it and make it flare */
 const SHELL_R = 3.3;
-/** m: how far along the sweep's strip its tendrils reach for (their length, 6 to 8 m) */
-const SWEEP_REACH = 7;
 /** s a launcher's line stays */
 const SAY = 4.5;
 
@@ -69,6 +68,8 @@ export interface SpiritHost {
   send: (m: Record<string, unknown>) => void;
   /** Alone: it hurt you, `damage` from (x, z) */
   hurt: (damage: number, x: number, z: number) => void;
+  /** It came down hard near you: the view shakes a little (0..1) */
+  shake: (strength: number) => void;
   /** Alone: a hit of yours counted (the hit marker) */
   marker: () => void;
   /** The grenade launcher into your hands with `n` grenades (0: out of them) */
@@ -155,6 +156,7 @@ export class SpiritFight {
   quiet = false;
   readonly lightBoxes: THREE.Mesh[];
   private heart = new THREE.Vector3();
+  private readonly tell: SpiritTell = { kind: 'sweep', at: new THREE.Vector3(), left: 0, len: 1 };
   private prev: { mode: string; act: string; lights: number; hp: number; pools: number; hurtAt: number } | null = null;
   private lastShot: THREE.Vector3 | null = null;
   private pending = new Map<WeaponId, Map<number, number>>();
@@ -616,7 +618,7 @@ export class SpiritFight {
         look.shield = L.shield;
         look.anger = L.anger;
         look.fade = L.fade;
-        look.reach = L.reach ? this.reachFor(v, L.reach) : null;
+        this.pose(look, v, now);
         look.ground = this.host.ground(L.x, L.z);
         look.update(dt, camera);
         look.heartWorld(this.heart);
@@ -681,6 +683,20 @@ export class SpiritFight {
     if (!model) return; // no model: the fight still runs, its lights and tells show
     const look = new BrookSpirit(model, low ? 'low' : 'high', this.lit);
     this.lookLow = low;
+    look.floor = this.host.ground;
+    look.clear = (p) => {
+      for (const tr of this.trunks) {
+        const dx = p.x - tr.x;
+        const dz = p.z - tr.z;
+        const d = Math.hypot(dx, dz);
+        const r = tr.r + 0.45;
+        if (d < r) {
+          p.x = tr.x + (d > 0.01 ? dx / d : 1) * r;
+          p.z = tr.z + (d > 0.01 ? dz / d : 0) * r;
+        }
+      }
+    };
+    look.onThud = (kind, at) => this.thud(kind, at);
     look.group.visible = false;
     look.group.position.set(SPIRIT.rest.x, SPIRIT.rest.y + SPIRIT.up, SPIRIT.rest.z);
     this.host.scene.add(look.group);
@@ -729,19 +745,27 @@ export class SpiritFight {
     this.look = look;
   }
 
-  /**
-   * Where its front tendrils reach during a tell: for the sweep a spot on the strip itself, as far out as they reach, so
-   * they come down onto it; for the bolt where it will land.
-   */
-  private reachFor(v: SpiritView, at: { x: number; z: number }): THREE.Vector3 {
-    let { x, z } = at;
-    if (v.act === 'sweep') {
-      const len = Math.hypot(at.x - v.x, at.z - v.z) || 1;
-      const k = Math.min(1, SWEEP_REACH / len);
-      x = v.x + (at.x - v.x) * k;
-      z = v.z + (at.z - v.z) * k;
-    }
-    return new THREE.Vector3(x, this.host.ground(x, z) + 0.2, z);
+  /** What it does, for its limbs (the look times the whole blow on it): winding up, asleep, brought down, gone under. */
+  private pose(look: BrookSpirit, v: SpiritView, now: number): void {
+    const awake = v.mode === 'fight' || v.mode === 'mend';
+    if (awake && (v.act === 'sweep' || v.act === 'bolt' || v.act === 'pool')) {
+      const len = actLength(SPIRIT, v) || 1;
+      const left = Math.min(len, Math.max(0, (v.ms - (now - v.at)) / 1000));
+      this.tell.at.set(v.tx, this.host.ground(v.tx, v.tz), v.tz);
+      look.tell = Object.assign(this.tell, { kind: v.act, len, left });
+    } else look.tell = null;
+    look.asleep = v.mode === 'asleep';
+    look.down = v.mode === 'apart' || (v.mode === 'fight' && v.act === 'stun') ? 1 : 0;
+    look.under = awake && UNDER.has(v.act) ? spiritLook(v, now, SPIRIT).fade : 0;
+  }
+
+  /** Its weight coming down: dust, a thud from there, and the ground felt under you when it is close. */
+  private thud(kind: SpiritThud, at: THREE.Vector3): void {
+    const step = kind === 'step';
+    this.fx.dust(at, step ? 0.45 : kind === 'dig' ? 0.7 : 1, this.now / 1000);
+    if (kind !== 'dig') this.sound.cue(step ? 'step' : 'slam', at);
+    const near = 1 - Math.hypot(at.x - this.meAt.x, at.z - this.meAt.z) / (step ? 9 : 22);
+    if (near > 0 && kind !== 'dig') this.host.shake(near * (step ? 0.05 : 0.3));
   }
 
   /** The sounds and flashes of what changed since the last frame (alone and together alike). */
@@ -757,9 +781,16 @@ export class SpiritFight {
           this.sound.cue('end');
           this.fx.burst(this.heart, 'apart', time);
         }
-        if (v.mode === 'fight' && p.mode === 'asleep') this.sound.cue('rise', null, 1.3);
+        if (v.mode === 'fight' && p.mode === 'asleep') {
+          this.sound.cue('roar');
+          this.look?.roar();
+        }
       }
       if (awake && v.act !== p.act) {
+        if (p.act === 'stun') {
+          this.sound.cue('roar'); // back on its legs, angrier
+          this.look?.roar();
+        }
         if (v.act === 'sweep') this.sound.cue('sweep', null, left);
         else if (v.act === 'bolt') this.sound.cue('bolt');
         else if (v.act === 'pool') this.sound.cue('pool', { x: v.tx, y: this.host.ground(v.tx, v.tz) + 0.5, z: v.tz }, left);

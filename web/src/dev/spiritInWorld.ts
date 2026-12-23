@@ -24,8 +24,11 @@ export interface SpiritInWorld {
   shield?: number;
   anger?: number;
   fade?: number;
-  /** A point in the world its front tendrils reach for ([x, y, z]), or null. */
-  reach?: [number, number, number] | null;
+  /** An attack at a point in the world ([x, z]), wound up and landed by itself in 1.8 s. */
+  strike?: ['sweep' | 'bolt' | 'pool', number, number];
+  asleep?: boolean;
+  down?: number;
+  roar?: boolean;
   look?: SpiritLook;
   /** Which way it faces (radians, 0 towards +z). */
   yaw?: number;
@@ -74,7 +77,9 @@ export async function standSpirit(ctx: Context, o: SpiritInWorld = {}): Promise<
     hook.onBeforeRender = () => {
       const now = performance.now();
       if (!spirit || now - last < 4) return;
-      spirit.update(Math.min(0.1, (now - last) / 1000), ctx.camera);
+      const dt = Math.min(0.1, (now - last) / 1000);
+      if (spirit.tell && (spirit.tell.left -= dt) <= 0) spirit.tell = null;
+      spirit.update(dt, ctx.camera);
       last = now;
     };
     ctx.scene.add(hook);
@@ -84,7 +89,11 @@ export async function standSpirit(ctx: Context, o: SpiritInWorld = {}): Promise<
   spirit.group.rotation.y = o.yaw ?? spirit.group.rotation.y;
   spirit.ground = ground;
   for (const k of ['open', 'shield', 'anger', 'fade'] as const) if (o[k] !== undefined) spirit[k] = o[k]!;
-  if (o.reach !== undefined) spirit.reach = o.reach ? new THREE.Vector3(...o.reach) : null;
+  if (o.strike) spirit.tell = { kind: o.strike[0], at: new THREE.Vector3(o.strike[1], ground, o.strike[2]), left: 1.8, len: 1.8 };
+  if (o.asleep !== undefined) spirit.asleep = o.asleep;
+  if (o.down !== undefined) spirit.down = o.down;
+  if (o.roar) spirit.roar();
+  spirit.floor = ctx.ground;
   if (o.look) spirit.setLook(o.look);
   if (o.hurt) spirit.hurt(o.hurt);
   return { x: GROVE.x, y: ground + GROVE.hover, z: GROVE.z, ground };
