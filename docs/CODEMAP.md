@@ -872,6 +872,7 @@ file's opening comment; run it again after adding, moving or removing a module.
 - `tools/roads.py`: Life along the roads: the routes of the traffic, the cars parked on drives and the things by the streets, from the GRB's road centre lines (Wegsegment, with...
 - `tools/roofs.py`: Roof shapes of the neighbouring houses from the laser scan (tools/neighbours.py).
 - `tools/santa.py`: Build Santa (de Kerstman), his sleigh and four reindeer for December on the church square, in Blender.
+- `tools/santa_moves.py`: How Santa stands about, laughs, talks, waves and sits: recordings of real people (tools/recorded.py) on his own skeleton.
 - `tools/santa_person.py`: Santa seen close by, as a real-looking person: the figure of tools/santa.py stays for further off, Low and phones.
 - `tools/school.py`: Build the primary school of Smetlede and the fittings of the church square in Blender, for the walkthrough.
 - `tools/signs_data.py`: Download the traffic signs and the bus stops of the area into source/geo/ (not in git).

@@ -2,6 +2,7 @@
 
 Run (Blender 5, no window):
   blender -b --disable-autoexec -P tools/santa.py -- <deer1.blend> [out.glb] [preview_dir]
+  blender -b --disable-autoexec -P tools/santa.py -- moves [out.glb]     only Santa's own clips made again, in out.glb as it is
 
 <deer1.blend>: "Old Deer Male" by CDmir on OpenGameArt (CC0 1.0, https://opengameart.org/content/old-deer-male,
 deer1.blend, 7.7 MB), a sculpted, textured, rigged and animated deer. Fetched by hand into a scratch folder; not kept
@@ -17,8 +18,9 @@ metres, facing +z, i.e. Blender -y) with three parts.
              with a gold buckle, black boots with fur tops, round gold spectacles, white hair and a long, full white
              beard (the sculpted beard of Quaternius' Universal Base Characters, CC0, drawn out down over the chest),
              and a red hat with a fur band and a bobble that hangs to one side. santa_body and santa_far (about
-             1,800 triangles, for further off) on one armature. Clips (santa_<Clip>, 15 keys a second, in place):
-             Idle and Idle2 (standing about: rubbing his hands against the cold, a look at his watch), Wave, Talk,
+             1,800 triangles, for further off) on one armature. Clips (santa_<Clip>, 15 keys a second, in place), from
+             recordings of people (tools/santa_moves.py, which needs tools/recorded.py's file):
+             Idle and Idle2 (standing about: rubbing his hands against the cold, a look round), Wave, Talk,
              Laugh (ho ho ho, his hands on his belly), Sit and SitWave (on the sleigh's seat, 45 cm above his feet).
              Colours by slot in the UVs as the villagers' (u: slot + 0.5, v: 1 - shade); world/santa.ts paints them.
   reindeer   One reindeer from the deer above: its four meshes joined into one with one texture (the three pictures
@@ -39,6 +41,7 @@ import json
 import math
 import os
 import sys
+import tempfile
 
 import bmesh
 import bpy
@@ -51,6 +54,9 @@ if not argv:
     raise SystemExit(__doc__)
 HERE = os.path.dirname(os.path.abspath(__file__))
 DEER = argv[0]
+MOVES_ONLY = DEER == "moves"
+sys.path.insert(0, HERE)
+import santa_moves  # noqa: E402
 OUT = argv[1] if len(argv) > 1 else os.path.join(HERE, "..", "web", "public", "models", "santa.glb")
 PREVIEW = argv[2] if len(argv) > 2 else ""
 
@@ -352,53 +358,6 @@ def keep_groups(F, keep):
     F.sculpted = sculpted
 
 
-def laugh_clip(B):
-    """Ho ho ho: his hands on his belly, three laughs that shake his shoulders and his belly, his head back."""
-    n = B.n
-    L = 2.4
-
-    def pose(t):
-        p = V["Pose"]()
-        ho = 0.0
-        for i in range(3):
-            x = (t - 0.12 - i * 0.42) / 0.36
-            if 0 < x < 1:
-                ho += math.sin(math.pi * x) * (1.0 - 0.15 * i)
-        on = V["kf"](t, L, [(0.0, 0.0), (0.12, 1.0), (1.7, 1.0), (2.3, 0.0)])
-        V["stand_feet"](B, p, 0.2, spread=0.02)
-        p.rel[n("Spine")] = euler(pitch=-3 * on - 2.5 * ho)
-        p.rel[n("Chest")] = euler(pitch=-2 * on - 2.0 * ho)
-        p.rel[n("Neck")] = euler(pitch=-4 * on)
-        p.rel[n("Head")] = euler(pitch=-8 * on - 4 * ho, roll=3 * math.sin(TAU * t / L))
-        for s, sg in SIDES:
-            p.rel[n(f"Clavicle{s}")] = euler(roll=-sg * 4 * ho)
-            p.rel[n(f"UpperArm{s}")] = euler(pitch=-12 * on, roll=-sg * (8 + 16 * on), yaw=-sg * 8 * on)
-            p.rel[n(f"LowerArm{s}")] = euler(pitch=-14 - 34 * on, yaw=-sg * (6 + 40 * on))
-            p.rel[n(f"Hand{s}")] = euler(pitch=-8 + 10 * on, roll=-sg * 20 * on)
-        V["breathe"](p, B, t)
-        V["finish_stand"](B, p)
-        return p
-
-    return pose, L
-
-
-def sit_wave(B):
-    """On the sleigh's seat, waving with his right hand to those below."""
-    sit = V["sitting"](B)
-    n = B.n
-
-    def pose(t):
-        p = sit(t)
-        ph = (t / 1.2) % 1.0
-        p.rel[n("ClavicleR")] = euler(roll=12)
-        p.rel[n("UpperArmR")] = euler(pitch=-30, roll=95)
-        p.rel[n("LowerArmR")] = euler(pitch=-12, roll=62 + 24 * math.sin(TAU * ph * 2))
-        p.rel[n("HandR")] = euler(roll=8 + 12 * math.sin(TAU * ph * 2 + 0.6), pitch=-6)
-        return p
-
-    return pose
-
-
 def build_santa():
     B = V["Body"](K, V["KINDS"][K])
     V["set_rest_poles"](B)
@@ -412,11 +371,9 @@ def build_santa():
     mesh = V["make_mesh"]("santa_body", B, F, W, MAT, rig)
     far = V["far_mesh"](mesh, F, 1800)
     far.name = far.data.name = "santa_far"
-    idles = V["idles"](B)
-    L = round(V["IDLE_S"] * FPS)
-    laugh, Ll = laugh_clip(B)
-    clips = {"Idle": (L, idles[2]), "Idle2": (L, idles[1]), "Wave": (round(1.2 * FPS), V["wave_clip"](B)), "Talk": (L, V["talk_clip"](B)),
-             "Laugh": (round(Ll * FPS), laugh), "Sit": (L, V["sitting"](B)), "SitWave": (round(2.4 * FPS), sit_wave(B))}
+    waist = B.j["Hips"].z
+    front = max(-v.co.y for v in mesh.data.vertices if 0.08 < abs(v.co.x) < 0.16 and waist + 0.05 < v.co.z < waist + 0.2)
+    clips = santa_moves.clips(B, V, front)
     keyframe_people(B, F, W, rig, clips)
     print(f"santa: {F.tris()} triangles, {len(F.co)} points; far {sum(len(p.vertices) - 2 for p in far.data.polygons)}; clips {list(clips)}")
     return top, rig, mesh, B
@@ -926,8 +883,12 @@ def catmull(pts, n):
 
 # ======== Build, export, repack.
 santa_top, santa_rig, santa_mesh, SB = build_santa()
-rd_top, rd_rig, rd_body, RD_EXTRAS = build_reindeer()
-sleigh = build_sleigh(RD_EXTRAS)
+GLB = OUT
+if MOVES_ONLY:
+    OUT = os.path.join(tempfile.mkdtemp(prefix="santa_moves_"), "santa.glb")
+else:
+    rd_top, rd_rig, rd_body, RD_EXTRAS = build_reindeer()
+    sleigh = build_sleigh(RD_EXTRAS)
 bpy.ops.object.select_all(action="DESELECT")
 os.makedirs(os.path.dirname(os.path.abspath(OUT)), exist_ok=True)
 bpy.ops.export_scene.gltf(
@@ -966,6 +927,12 @@ def repack(j, bin_):
 size_raw = os.path.getsize(OUT)
 j, bin_ = V["read_glb"](OUT)
 j, bin_ = repack(j, bin_)
+if MOVES_ONLY:
+    was = os.path.getsize(GLB)
+    j, bin_ = santa_moves.splice(*V["read_glb"](GLB), j, bin_)
+    V["write_glb"](GLB, j, bin_)
+    print(f"GLB {GLB}: {was} bytes, now {os.path.getsize(GLB)}; clips {[a['name'] for a in j['animations']]}")
+    sys.exit(0)
 V["write_glb"](OUT, j, bin_)
 print(f"GLB {OUT}: {size_raw} bytes from Blender, {os.path.getsize(OUT)} repacked")
 print(f"GLB {OUT}: {size_raw} bytes; {len(j.get('animations', []))} clips: {[a['name'] for a in j.get('animations', [])]}")

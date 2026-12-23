@@ -1,5 +1,6 @@
 """Recorded movement of real people for the villagers (tools/villagers.py): walking, standing about, talking, waving,
-sitting and running, laid on each villager's own skeleton; and for the zombies (tools/zombie_moves.py): drunk, limping.
+sitting and running, laid on each villager's own skeleton; for the zombies (tools/zombie_moves.py): drunk, limping;
+and for Santa (tools/santa_moves.py).
 
 The recordings are Microsoft Rocketbox's (github.com/microsoft/Microsoft-Rocketbox, Assets/Animations, MIT licence,
 credited in docs/CREDITS.md). They stay out of the repository, in tools/.bin/rocketbox (git-ignored):
@@ -33,7 +34,8 @@ WANTED = {
             "m_sit_chair_breathe_01", "m_sit_chair_idle_look_around", "m_sit_chair_idle_neutral_02", "f_sit_chair_breathe_01", "f_sit_chair_idle_look_around",
             "f_sit_chair_idle_neutral_02", "m_crouch_idle", "f_crouch_idle",
             # The zombies (tools/zombie_moves.py): unsteady on their feet.
-            "m_idle_drunk_01", "m_idle_drunk_02", "f_idle_drunk_01", "m_drunk_gestic_02"],
+            "m_idle_drunk_01", "m_idle_drunk_02", "f_idle_drunk_01", "m_drunk_gestic_02",
+            "m_gestic_laugh_loud"],  # Santa (tools/santa_moves.py)
     GOING: ["m_walk_neutral", "m_walk_neutral_01", "m_walk_neutral_02", "m_walk_cool_01", "m_walk_cool_02", "m_walk_slow_01", "m_walk_slow_02",
             "m_walk_stroll_01", "f_walk_neutral", "f_walk_neutral_01", "f_walk_neutral_02", "f_walk_neutral_03", "f_walk_neutral_04", "f_walk_fast_01",
             "f_walk_slow_01", "f_walk_slow_02", "f_walk_stroll_01", "m_run_slow_01", "m_run_slow_02", "f_run_slow_01", "f_run_neutral_02",

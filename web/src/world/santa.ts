@@ -330,14 +330,15 @@ export class Santa {
     this.team.add(this.glow);
   }
 
-  private play(name: string, once = 0): void {
+  /** `once`: to its end, before anything else. */
+  private play(name: string, once = false): void {
     const next = this.manActions.get(name);
     if (!next || name === this.manClip) return;
     const prev = this.manActions.get(this.manClip);
     next.reset().setEffectiveWeight(1).fadeIn(BLEND).play();
     if (prev) prev.fadeOut(BLEND);
     this.manClip = name;
-    this.busy = once;
+    this.busy = once ? next.getClip().duration - BLEND : 0;
   }
 
   private deerPlay(d: Deer, name: string): void {
@@ -422,7 +423,7 @@ export class Santa {
     this.busy = Math.max(0, this.busy - dt);
     if (!seated) {
       if (isNear && !this.wasNear) {
-        this.play('Laugh', 2.4);
+        this.play('Laugh', true);
         quiet(() => this.hoHoHo(_v));
         quiet(() => this.jingle(_w, 0.5, 4));
         const date = dayNow();
@@ -430,7 +431,7 @@ export class Santa {
         this.line = 0;
       }
       if (this.busy <= 0) {
-        if (isNear && this.manClip === 'Laugh') this.play('Wave', 2.4);
+        if (isNear && this.manClip === 'Laugh') this.play('Wave', true);
         else if (isNear) this.play('Talk');
         else this.play(Math.floor(this.clock / 16) % 2 ? 'Idle2' : 'Idle');
       }

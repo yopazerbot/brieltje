@@ -6203,8 +6203,8 @@ if (import.meta.env.DEV) {
       christmas,
       sinterklaas,
       sintMaarten,
-      /** Santa in December (world/santa.ts): santa.fly() starts his flight in 3 s, dark or not; santa.state() what he does. */
-      santa: { fly: () => santa.fly(), state: () => santa.state() },
+      /** Santa in December (world/santa.ts): santa.fly() starts his flight in 3 s, dark or not; santa.state() what he does; santa.it himself. */
+      santa: { fly: () => santa.fly(), state: () => santa.state(), it: santa },
       townBoard,
       /** November and December on this page only: briel.season.fake('2026-12-01') pretends that day, fake(null) is today again (world/season.ts). */
       season: { fake: (day: string | null) => { const s = fakeDay(day); applyLeafYear(); return s; }, now: () => seasonNow(), leaves: () => leafYear(dayNow()) },

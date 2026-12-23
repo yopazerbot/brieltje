@@ -113,12 +113,14 @@ export async function loadSantaPerson(figure: THREE.SkinnedMesh, renderer: THREE
     uPal: { value: palette() }, uColour: { value: pictures.colour }, uNormal: { value: pictures.normal },
     uCheek: { value: new THREE.Vector3(cheek[0], cheek[1], scale) }, uNose: { value: new THREE.Vector3().fromArray(nose) },
   };
+  // The shade was baked as he stands straight: under the beard the coat (2) and its fur (6) are black. He turns his head
+  // and lifts his arms, so there it only ever halves the light.
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>\n${VERT}`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
-vAt = cAt; vLayer = cWhat.y; vSlot = cWhat.x; vRow = ${ROW}.0; vSky = cShade; vFade = 1.0; vRest = position;`);
+vAt = cAt; vLayer = cWhat.y; vSlot = cWhat.x; vRow = ${ROW}.0; vSky = vSlot == 2.0 || vSlot == 6.0 ? mix(.5, 1., cShade) : cShade; vFade = 1.0; vRest = position;`);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>\n${CROWD_FRAG}\n${FRAG}`)
       .replace('#include <color_fragment>', `#include <color_fragment>\n${CROWD_COLOUR}\n${COLOUR}`)
