@@ -8,9 +8,10 @@
 
 import { num, onLang, t } from './i18n';
 import { type Choice, DEFAULT_CHOICE, isChoice } from '../shared/moods.mjs';
+import { applyComfort, cleanComfort, COMFORT, CROSS_COLOURS, type Comfort, type CrossColour } from './comfort';
 import { defaultMotion, MOTION_LEVELS, type MotionLevel } from './viewMotion';
 
-export interface Settings {
+export interface Settings extends Comfort {
   /** Mouse sensitivity multiplier */
   mouse: number;
   /** Controller look speed multiplier */
@@ -39,14 +40,16 @@ export interface Settings {
 }
 
 const KEY = 'briel.settings';
-const DEFAULTS: Settings = { mouse: 1, stick: 1, fov: 72, volume: 0.8, music: 0.5, invert: false, vibration: true, aimAssist: true, minimap: true, thirdPerson: true, fps: false, mood: DEFAULT_CHOICE, motion: defaultMotion() };
-const BOXES = [['set-invert', 'invert'], ['set-vibration', 'vibration'], ['set-aimassist', 'aimAssist'], ['set-minimap', 'minimap'], ['set-thirdperson', 'thirdPerson'], ['set-fps', 'fps']] as const;
+const DEFAULTS: Settings = { ...COMFORT, mouse: 1, stick: 1, fov: 72, volume: 0.8, music: 0.5, invert: false, vibration: true, aimAssist: true, minimap: true, thirdPerson: true, fps: false, mood: DEFAULT_CHOICE, motion: defaultMotion() };
+const BOXES = [['set-invert', 'invert'], ['set-vibration', 'vibration'], ['set-aimassist', 'aimAssist'], ['set-minimap', 'minimap'], ['set-thirdperson', 'thirdPerson'], ['set-fps', 'fps'],
+  ['set-crossbig', 'crossBig'], ['set-sprintonce', 'sprintOnce'], ['set-aimonce', 'aimOnce']] as const;
 
 function load(): Settings {
   try {
     const s = { ...DEFAULTS, ...JSON.parse(localStorage.getItem(KEY) || '{}') } as Settings;
     if (!isChoice(s.mood)) s.mood = DEFAULT_CHOICE; // stored by a later version with a mood this one lacks
     if (!MOTION_LEVELS.includes(s.motion)) s.motion = DEFAULTS.motion;
+    cleanComfort(s);
     // Third person became the default (Yoshi, 18 Dec 2026): a saved first-person view from before is switched once;
     // a choice made after that stays (`views`, kept with the settings).
     if ((s as { views?: number }).views !== 2) Object.assign(s, { thirdPerson: true, views: 2 });
@@ -64,6 +67,7 @@ export class SettingsPanel {
   /** "Next weather" pressed (alone, on Auto) */
   onSkip: () => void = () => {};
   private moodButtons = [...document.querySelectorAll<HTMLButtonElement>('#mood-solo [data-mood]')];
+  private crossButtons = [...document.querySelectorAll<HTMLButtonElement>('#page-settings [data-cross]')];
   private motionButtons = [...document.querySelectorAll<HTMLButtonElement>('#page-settings [data-motion]')];
   /**
    * Playing together as the admin: the settings' picker sets the weather for everyone (src/main.ts sends it; the
@@ -81,6 +85,7 @@ export class SettingsPanel {
       ['set-fov', 'fov', (v) => `${v}°`],
       ['set-volume', 'volume', (v) => `${Math.round(v * 100)}%`],
       ['set-music', 'music', (v) => `${Math.round(v * 100)}%`],
+      ['set-text', 'text', (v) => `${Math.round(v * 100)}%`],
     ];
     for (const [id, key, label] of sliders) {
       const input = $(id);
@@ -130,11 +135,22 @@ export class SettingsPanel {
       });
     }
     this.showMotion();
+    // The crosshair's colour (src/comfort.ts).
+    for (const b of this.crossButtons) {
+      b.addEventListener('click', () => {
+        this.value.crossColour = b.dataset.cross as CrossColour;
+        this.showCross();
+        this.changed();
+      });
+    }
+    this.showCross();
+    applyComfort(this.value);
     $('set-reset').addEventListener('click', () => {
       Object.assign(this.value, DEFAULTS);
       this.showMood();
       this.showMotion();
-      for (const [id, key] of [['set-mouse', 'mouse'], ['set-stick', 'stick'], ['set-fov', 'fov'], ['set-volume', 'volume'], ['set-music', 'music']] as const) {
+      this.showCross();
+      for (const [id, key] of [['set-mouse', 'mouse'], ['set-stick', 'stick'], ['set-fov', 'fov'], ['set-volume', 'volume'], ['set-music', 'music'], ['set-text', 'text']] as const) {
         $(id).value = String(this.value[key]);
         $(id).dispatchEvent(new Event('input'));
       }
@@ -176,6 +192,15 @@ export class SettingsPanel {
     if (next) next.classList.toggle('hidden', mood !== 'auto' || (!!this.locked && !this.onAdminSkip));
   }
 
+  private showCross(): void {
+    for (const b of this.crossButtons) {
+      const mine = b.dataset.cross as CrossColour;
+      b.style.setProperty('--own', CROSS_COLOURS[mine]);
+      b.classList.toggle('selected', mine === this.value.crossColour);
+      b.setAttribute('aria-pressed', String(mine === this.value.crossColour));
+    }
+  }
+
   private showMotion(): void {
     for (const b of this.motionButtons) {
       b.classList.toggle('selected', b.dataset.motion === this.value.motion);
@@ -196,6 +221,7 @@ export class SettingsPanel {
     } catch {
       // private window: the settings last for this visit
     }
+    applyComfort(this.value);
     this.onChange(this.value);
   }
 }

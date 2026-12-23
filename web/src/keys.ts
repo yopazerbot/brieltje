@@ -10,6 +10,9 @@
  * its label per way of playing is in one table, src/shortcuts.ts.
  */
 
+import { t } from './i18n';
+import { install, keyFor, onOwnKeys } from './ownKeys';
+
 export type Layout = 'auto' | 'azerty' | 'qwerty';
 
 const STORE = 'briel.keyboard';
@@ -44,8 +47,17 @@ export function activeLayout(): 'azerty' | 'qwerty' {
   return /^fr(-|$)|^nl-BE$/i.test(navigator.language || '') ? 'azerty' : 'qwerty';
 }
 
-/** The label on the key at `code` (KeyW, KeyQ ...), as the player's keyboard prints it. */
-export function keyName(code: string): string {
+/** Keys without a letter, in case one is chosen as an own key (src/ownKeys.ts). */
+const SIGNS: Record<string, string> = {
+  ShiftLeft: 'Shift', ShiftRight: 'Shift →', ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→', CapsLock: 'Caps Lock', Insert: 'Ins', PageUp: 'PgUp', PageDown: 'PgDn',
+  NumpadAdd: 'Num +', NumpadSubtract: 'Num -', NumpadMultiply: 'Num *', NumpadDivide: 'Num /', NumpadDecimal: 'Num .',
+};
+
+/** The label on the key for `standard` (KeyW, KeyQ ...: the key as the game comes), your own key for it if you chose one, as the player's keyboard prints it. */
+export function keyName(standard: string): string {
+  const code = keyFor(standard);
+  if (code === 'Space') return t('key.space');
+  if (SIGNS[code]) return SIGNS[code];
   const printed = choice === 'auto' ? detected?.get(code) : undefined;
   if (printed && /^\S$/.test(printed)) return printed.toUpperCase();
   if (activeLayout() === 'azerty' && AZERTY[code]) return AZERTY[code];
@@ -81,6 +93,10 @@ export function setLayout(next: Layout): void {
   }
   for (const fn of listeners) fn();
 }
+
+// Your own keys: swapped as they come in, before anything else hears them.
+install(typing);
+onOwnKeys(() => listeners.forEach((fn) => fn()));
 
 // Ask the browser for its layout once (Chrome and Edge; elsewhere the setting decides).
 type LayoutMapNavigator = Navigator & { keyboard?: { getLayoutMap?: () => Promise<Iterable<[string, string]>> } };

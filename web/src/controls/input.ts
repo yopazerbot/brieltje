@@ -7,6 +7,7 @@
 import { typing } from '../keys';
 import { gamepads, seat } from '../seat';
 import { hasTouchpad, notePad } from './padFamily';
+import { Switch, pressOnce } from './pressOnce';
 import type { TouchControls } from './touch';
 
 const DEAD_ZONE = 0.15;
@@ -142,7 +143,12 @@ export class Input {
   private keyReload = false;
   private click = false;
   private leftHeld = false;
+  /** Nothing to aim with now (at a wheel): an aim that was switched on ends (main.ts). */
+  noAim = false;
   private rightHeld = false;
+  private rightDown = false; // pressed since the last frame, however short
+  private sprintSwitch = new Switch(); // press once instead of holding (Settings)
+  private aimSwitch = new Switch();
   private slot = 0;
   private keyDelete = false;
   private keyScope = false;
@@ -199,7 +205,7 @@ export class Input {
     document.addEventListener('mousedown', (e) => {
       if (!this.keyboard || document.pointerLockElement !== this.canvas) return;
       if (e.button === 0) this.click = this.leftHeld = true;
-      if (e.button === 2) this.rightHeld = true;
+      if (e.button === 2) this.rightHeld = this.rightDown = true;
     });
     document.addEventListener('mouseup', (e) => {
       if (e.button === 2) this.rightHeld = false;
@@ -252,9 +258,10 @@ export class Input {
     const k = (c: string) => this.keys.has(c);
     out.moveY += (k('KeyW') || k('ArrowUp') ? 1 : 0) - (k('KeyS') || k('ArrowDown') ? 1 : 0);
     out.moveX += (k('KeyD') || k('ArrowRight') ? 1 : 0) - (k('KeyA') || k('ArrowLeft') ? 1 : 0);
-    out.sprint = k('ShiftLeft') || k('ShiftRight');
+    const shift = k('ShiftLeft') || k('ShiftRight');
+    out.sprint = this.sprintSwitch.now(shift, pressOnce.sprint, !out.moveX && !out.moveY);
     out.walk = k('AltLeft') || k('AltRight');
-    out.steadyHeld = out.sprint;
+    out.steadyHeld = shift;
     out.jumpHeld = k('Space');
     out.downHeld = k('KeyC') || k('ControlLeft') || k('ControlRight');
     out.lookBackHeld = k('KeyC');
@@ -344,6 +351,11 @@ export class Input {
       }
       this.prevButtons = pressed;
     }
+    // Aim: press once instead of holding (Settings); another weapon, a sprint, the menu or a seat in a car ends it.
+    // Sprint pressed while you stand still steadies the sniper instead: that keeps the aim.
+    const runs = out.sprint && !!(out.moveX || out.moveY);
+    out.aimHeld = this.aimSwitch.now(out.aimHeld || (pressOnce.aim && this.rightDown), pressOnce.aim, !!out.weaponSlot || !!out.weaponCycle || runs || this.noAim || this.menuOpen());
+    this.rightDown = false;
 
     const beforeTouch = out.moveX;
     this.touch?.into(out);

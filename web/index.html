@@ -635,6 +635,17 @@
                     <label class="check"><input type="checkbox" id="set-minimap" /> <span data-i18n="set.minimap">Minimap</span> <kbd data-key="minimap"></kbd></label>
                     <label class="check"><input type="checkbox" id="set-thirdperson" /> <span data-i18n="set.thirdPerson">On foot: see yourself from behind</span> <kbd data-key="footView"></kbd></label>
                     <label class="check"><input type="checkbox" id="set-fps" /> <span data-i18n="set.fps">FPS counter</span> <kbd data-key="fps"></kbd></label>
+                    <!-- Easier to see (src/comfort.ts): the size of the texts, the crosshair's colour and size. -->
+                    <div class="setting"><label class="field" for="set-text"><span data-i18n="set.text">Text size</span> <span class="set-value" data-for="set-text"></span></label><input class="slider" id="set-text" type="range" min="1" max="1.5" step="0.1" /></div>
+                    <p class="label" id="cross-label" data-i18n="set.cross">Crosshair</p>
+                    <div class="seg cross-seg" role="group" aria-labelledby="cross-label">
+                      <button class="seg-btn" type="button" data-cross="white"><b data-i18n="set.crossWhite">White</b></button>
+                      <button class="seg-btn" type="button" data-cross="yellow"><b data-i18n="set.crossYellow">Yellow</b></button>
+                      <button class="seg-btn" type="button" data-cross="green"><b data-i18n="set.crossGreen">Green</b></button>
+                      <button class="seg-btn" type="button" data-cross="cyan"><b data-i18n="set.crossCyan">Blue</b></button>
+                      <button class="seg-btn" type="button" data-cross="pink"><b data-i18n="set.crossPink">Pink</b></button>
+                    </div>
+                    <label class="check"><input type="checkbox" id="set-crossbig" /> <span data-i18n="set.crossBig">Larger crosshair</span></label>
                   </section>
                 </div>
                 <div class="col settings">
@@ -649,6 +660,9 @@
                     <!-- The mouse's speed also turns the view when you drag on a touch screen. -->
                     <div class="setting"><label class="field" for="set-mouse"><span class="not-touch" data-i18n="set.mouse">Mouse sensitivity</span><span class="only-touch" data-i18n="set.touchLook">Look speed</span> <span class="set-value" data-for="set-mouse"></span></label><input class="slider" id="set-mouse" type="range" min="0.2" max="3" step="0.05" /></div>
                     <label class="check"><input type="checkbox" id="set-invert" /> <span data-i18n="set.invert">Invert look up / down</span></label>
+                    <!-- Press once instead of holding (src/controls/pressOnce.ts); the touch buttons already work so. -->
+                    <label class="check not-touch"><input type="checkbox" id="set-sprintonce" /> <span data-i18n="set.sprintOnce">Sprint: press once instead of holding</span></label>
+                    <label class="check not-touch"><input type="checkbox" id="set-aimonce" /> <span data-i18n="set.aimOnce">Aim: press once instead of holding</span></label>
                     <div class="set-sub" data-needs="pad">
                       <p class="label" data-i18n="choose.pad">Controller</p>
                       <p class="note set-why" data-i18n="set.padNote">Connect a controller and press any button to change these.</p>
@@ -683,6 +697,11 @@
                         <button class="seg-btn" type="button" data-kbd="azerty"><b>AZERTY</b><span></span></button>
                         <button class="seg-btn" type="button" data-kbd="qwerty"><b>QWERTY</b><span></span></button>
                       </div>
+                      <!-- Another key for any action (src/ownKeys.ts, src/ui/ownKeysPanel.ts). -->
+                      <p class="label" id="own-label" data-i18n="own.title">Your own keys</p>
+                      <div class="own-keys" id="own-keys" role="group" aria-labelledby="own-label"></div>
+                      <p class="note" id="own-note" aria-live="polite"></p>
+                      <button id="own-reset" class="mini" type="button" data-i18n="own.reset">Standard keys</button>
                     </div>
                   </section>
                   <!-- Puts back every setting on this page but the language, the keyboard and the graphics (src/settings.ts, src/ui/settingsPage.ts). -->

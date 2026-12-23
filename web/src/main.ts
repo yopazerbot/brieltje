@@ -112,6 +112,7 @@ import { creak, SlideSound } from './world/playgroundSound';
 import { DropSound } from './world/dropSound';
 import { towerPrompt } from './world/playgroundHint';
 import { SettingsPanel, type Settings } from './settings';
+import { ownKeysPanel } from './ui/ownKeysPanel';
 import { SPECS, Weapon, type WeaponId } from './weapon';
 import { GUN_PAINT, paintball, setPaintball, weaponName as shownWeapon } from './paintball';
 import { VILLAGER_HIT_MAX, VILLAGER_HIT_MS, VILLAGER_PAINT_S, VILLAGER_SHOT_MAX } from '../shared/villagers.mjs';
@@ -1598,6 +1599,7 @@ function applySettings(s: Settings): void {
 }
 settings.onChange = applySettings;
 applySettings(settings.value);
+ownKeysPanel(document.getElementById('own-keys')!, document.getElementById('own-note')!, document.getElementById('own-reset') as HTMLButtonElement);
 // The admin's weather for everyone (ui/moodAdmin.ts; the server checks the sender and the value). The settings' picker shows it, greyed.
 const moodAdmin = new MoodAdmin((msg) => {
   if (net.connected && me?.role === 'admin') net.send(msg);
@@ -4736,6 +4738,7 @@ renderer.setAnimationLoop((now: number) => {
     combat.showBoard(frame.scoreHeld && !!me);
     const onBike = bikes.mounted !== null;
     const inCar = driving || riding || onBike || helis.aboard || horseCall.behind >= 0; // on a bike, in the helicopter or behind a rider as in a car: no weapons, no doors
+    input.noAim = inCar;
     const onHorse = horses.mounted >= 0; // you may shoot from the saddle
     weapon.hidden = dead || inCar || games.peaceful || player.chute !== null || dropView.outside || watching || horseCam.outside || footCam.outside; // in a drop, and until the camera is back in your eyes; behind your horse or yourself
     weapon.shotNear = horses.mounted >= 0 ? horseCam.shotNear : footCam.shotNear; // filmed from behind a shot starts where you are (world/horseCam.ts, world/footCam.ts)

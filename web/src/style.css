@@ -106,20 +106,21 @@ body:not(.touch):has(#ammo:empty):has(:is(#prompt, #capture-hint).show) #toast {
 }
 
 #crosshair {
-  position: absolute; left: 50%; top: 50%; width: 6px; height: 6px; margin: -3px 0 0 -3px;
-  border-radius: 50%; background: rgba(255, 255, 255, 0.85); box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.5);
+  --d: calc(6px * var(--cross-k, 1)); /* --cross and --cross-k: Settings, src/comfort.ts */
+  position: absolute; left: 50%; top: 50%; width: var(--d); height: var(--d); margin: calc(var(--d) / -2) 0 0 calc(var(--d) / -2);
+  border-radius: 50%; background: var(--cross, #fff); opacity: 0.85; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.5);
 }
 /* With a gun: a dot and four ticks. The ticks stand as far out as the next shot can land (--gap, ui/hud.ts). */
 #crosshair i { display: none; }
-#crosshair.gun { width: 2px; height: 2px; margin: -1px 0 0 -1px; border-radius: 0; background: #fff; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.35); opacity: 0.85; --gap: 5px; }
+#crosshair.gun { --d: calc(2px * var(--cross-k, 1)); --l: calc(7px * var(--cross-k, 1)); border-radius: 0; background: var(--cross, #fff); box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.35); opacity: 0.85; --gap: 5px; }
 #crosshair.gun i {
-  display: block; position: absolute; left: 0; top: 0; width: 2px; height: 7px; background: #fff;
+  display: block; position: absolute; left: 0; top: 0; width: var(--d); height: var(--l); background: var(--cross, #fff);
   box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.35); transition: transform 0.07s linear;
 }
-#crosshair.gun i:nth-child(1) { transform: translateY(calc(-7px - var(--gap))); }
-#crosshair.gun i:nth-child(2) { transform: translateY(calc(2px + var(--gap))); }
-#crosshair.gun i:nth-child(3) { width: 7px; height: 2px; transform: translateX(calc(-7px - var(--gap))); }
-#crosshair.gun i:nth-child(4) { width: 7px; height: 2px; transform: translateX(calc(2px + var(--gap))); }
+#crosshair.gun i:nth-child(1) { transform: translateY(calc(-1 * var(--l) - var(--gap))); }
+#crosshair.gun i:nth-child(2) { transform: translateY(calc(var(--d) + var(--gap))); }
+#crosshair.gun i:nth-child(3) { width: var(--l); height: var(--d); transform: translateX(calc(-1 * var(--l) - var(--gap))); }
+#crosshair.gun i:nth-child(4) { width: var(--l); height: var(--d); transform: translateX(calc(var(--d) + var(--gap))); }
 #crosshair.hidden { display: none; }
 /* Zombies: the ring that fills while you help a teammate up. */
 #ring { position: absolute; left: 50%; top: 50%; width: 64px; height: 64px; margin: -32px 0 0 -32px; display: none; transform: rotate(-90deg); }
@@ -1753,3 +1754,17 @@ body.compact #net-note { top: 118px; right: 74px; font-size: 11px; }
 #acct-form .acct-chip:empty { display: none; }
 #acct-form .acct-chip.ok { background: rgba(60, 170, 90, 0.18); }
 #acct-form .acct-confirm-row { margin: 0 0 8px; }
+
+/* Text size (Settings, src/comfort.ts): the lines you read while playing, and the menu's pages; not the map. */
+#prompt, #capture-hint, #killfeed, #chat-log, #chat-input, #modebar, #controls-card, #banner, #travel, .pages > .page:not(.map-page) { zoom: var(--text, 1); }
+.cross-seg .seg-btn b::before { content: ''; display: inline-block; width: 11px; height: 11px; margin-right: 7px; border-radius: 50%; background: var(--own); box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.5); }
+/* Your own keys (src/ui/ownKeysPanel.ts): an action and its key a row, two rows beside each other where they fit. */
+.own-keys { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 6px; }
+.own-key {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 40px; padding: 6px 8px 6px 12px;
+  font: inherit; font-size: 14.5px; text-align: left; color: var(--ink); background: var(--dusk-raised); border: 1px solid transparent; border-radius: 10px; cursor: pointer;
+}
+.own-key:hover { border-color: var(--line); }
+.own-key kbd { font-family: inherit; font-weight: 800; }
+.own-key.own kbd { color: var(--accent); }
+.own-key.waits { border-color: var(--accent); }

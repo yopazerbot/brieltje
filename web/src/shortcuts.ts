@@ -15,6 +15,8 @@ import { PORTALS } from '../shared/portals.mjs';
 import { btn, hasTouchpad, type PadButton } from './controls/padFamily';
 import { t, type PlainKey } from './i18n';
 import { keyName, moveKeys } from './keys';
+import { pressOnce } from './controls/pressOnce';
+import { keyFor } from './ownKeys';
 
 export type Control = 'kbm' | 'pad' | 'touch';
 
@@ -24,6 +26,8 @@ type Entry = Partial<Record<Control, Label>>;
 
 /** A key read by its place, named as the keyboard prints it. */
 const place = (code: string): Label => () => keyName(code);
+/** A key with a name of its own (Space, Shift), unless you put it elsewhere (src/ownKeys.ts). */
+const own = (code: string, label: Label): Label => (a) => (keyFor(code) === code ? label(a) : keyName(code));
 /** A key or button by its own name. */
 const named = (name: string): Label => () => name;
 /** A text in the player's language. */
@@ -37,13 +41,13 @@ const TABLE = {
   move: { kbm: () => moveKeys(), pad: say('key.leftStick'), touch: say('tctl.move') },
   look: { kbm: say('key.mouse'), pad: say('key.rightStick'), touch: say('tctl.look') },
   /** Sprint on foot, gallop on a horse. */
-  sprint: { kbm: named('Shift'), pad: pad('l3'), touch: say('touch.run') },
+  sprint: { kbm: own('ShiftLeft', named('Shift')), pad: pad('l3'), touch: say('touch.run') },
   /** Walk instead of jog: Alt held; on a stick, tilted a little. */
   walk: { kbm: named('Alt'), pad: say('key.tiltLittle'), touch: say('touch.walkLittle') },
   /** Jump, fly up (held), the handbrake in a car. */
-  jump: { kbm: say('key.space'), pad: pad('south'), touch: say('touch.jump') },
+  jump: { kbm: own('Space', say('key.space')), pad: pad('south'), touch: say('touch.jump') },
   /** Crouch (held) in Action mode, fly down. */
-  down: { kbm: say('key.ctrlC'), pad: pad('east'), touch: say('touch.down') },
+  down: { kbm: own('KeyC', say('key.ctrlC')), pad: pad('east'), touch: say('touch.down') },
   shoot: { kbm: say('key.leftClick'), pad: pad('r2'), touch: say('touch.fire') },
   aim: { kbm: say('key.rightClick'), pad: pad('l2'), touch: say('touch.aim') },
   reload: { kbm: place('KeyR'), pad: pad('west'), touch: say('touch.reload') },
@@ -60,11 +64,11 @@ const TABLE = {
   steer: { kbm: () => `${keyName('KeyA')} / ${keyName('KeyD')}`, pad: say('key.leftStick'), touch: say('tctl.thumbLeftRight') },
   /** The brake in a car (held at a standstill it reverses); on touch its own button at the wheel. */
   brake: { kbm: place('KeyS'), pad: pad('l2'), touch: say('touch.brake') },
-  handbrake: { kbm: say('key.space'), pad: pad('south'), touch: say('touch.handbrake') },
+  handbrake: { kbm: own('Space', say('key.space')), pad: pad('south'), touch: say('touch.handbrake') },
   /** In a car: look behind while held. */
   lookBack: { kbm: place('KeyC'), pad: pad('r3') },
   /** A bike's bell (the jump key, as the car's handbrake). */
-  bell: { kbm: say('key.space'), pad: pad('south'), touch: say('touch.bell') },
+  bell: { kbm: own('Space', say('key.space')), pad: pad('south'), touch: say('touch.bell') },
   /**
    * The helicopter (src/heliPilot.ts; Yoshi, 15 Nov 2026: as in open-world driving games): W and S fly, A and D turn,
    * the arrows fly sideways, the mouse only looks.
@@ -73,7 +77,7 @@ const TABLE = {
   heliTurn: { kbm: () => `${keyName('KeyA')} / ${keyName('KeyD')}`, pad: pads('l1', 'r1'), touch: say('tctl.thumbLeftRight') },
   heliSide: { kbm: named('← / →'), pad: say('key.stickLeftRight') },
   heliLook: { kbm: say('key.mouse'), pad: say('key.rightStick'), touch: say('tctl.look') },
-  heliUp: { kbm: say('key.space'), pad: pads('r2', 'south'), touch: say('touch.up') },
+  heliUp: { kbm: own('Space', say('key.space')), pad: pads('r2', 'south'), touch: say('touch.up') },
   heliDown: { kbm: () => t('key.or', { a: keyName('KeyC'), b: t('key.ctrlC') }), pad: pads('l2', 'east'), touch: say('touch.down') }, // C first: Ctrl with W closes the tab
   heliView: { kbm: place('KeyV'), pad: pad('r3'), touch: say('touch.view') },
   /** On a horse: behind it, or the saddle's own view (world/horseCam.ts). */
@@ -124,7 +128,7 @@ export function essentials(control: Control, action: boolean): [string, string][
   const rows: [string, string][] = [
     [t('ctl.move'), touch ? t('cc.tMove') : k('move')], // short: the Controls tab says it in full
     [t('ctl.look'), touch ? t('cc.tLook') : k('look')],
-    [t('ctl.sprint'), control === 'kbm' ? t('key.hold', { key: k('sprint') }) : k('sprint')],
+    [t('ctl.sprint'), control === 'kbm' && !pressOnce.sprint ? t('key.hold', { key: k('sprint') }) : k('sprint')],
     [t('cc.jumpFly'), control === 'touch' ? k('jump') : t('cc.jumpFlyHow', { key: k('jump') })],
     [t('cc.use'), action || control === 'touch' ? k('use') : t('key.or', { a: k('click'), b: k('use') })],
   ];
@@ -141,7 +145,7 @@ export function controlGroups(control: Control, action: boolean): Group[] {
 function padOrKeyGroups(control: 'kbm' | 'pad', action: boolean): Group[] {
   const kbm = control === 'kbm';
   const k = (a: Action) => key(a, control, action);
-  const hold = (a: Action) => t('key.hold', { key: k(a) });
+  const hold = (a: Action) => ((a === 'sprint' && pressOnce.sprint) || (a === 'aim' && pressOnce.aim) ? k(a) : t('key.hold', { key: k(a) }));
   const moving: [string, string][] = [
     [t('ctl.move'), k('move')],
     [t('ctl.look'), k('look')],

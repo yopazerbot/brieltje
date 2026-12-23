@@ -11,10 +11,13 @@ file's opening comment; run it again after adding, moving or removing a module.
 - `web/src/bloom.ts`: A soft glow round bright light: the street lamps and the lit windows at night, the sun's glints on cars and water, muzzle flashes, the portals.
 - `web/src/carSeat.test.mjs`: Tests for carSeat, e.g. "two at once: the passenger waits through the news of the driver and takes the seat it gets".
 - `web/src/carSeat.ts`: A seat on the page when people play together: a car's (main.ts getIn and the server's 'car' message; server/game.mjs enterCar decides who sits where), and a...
+- `web/src/comfort.ts`: What makes the game easier to see and to play (Settings): the crosshair's colour and size, the size of the texts on the screen and in the menu, and pressing...
 - `web/src/controls/aimAssist.test.mjs`: Tests for aimAssist, e.g. "range: full to 25 m, fading out to nothing at 60 m".
 - `web/src/controls/aimAssist.ts`: A subtle aim assist for controller players, against zombies only (Yoshi: "maybe a subtle aim assist for controller players?").
 - `web/src/controls/input.ts`: Combines the controller (browser Gamepad API), keyboard/mouse and the touch controls into one set of values per frame.
 - `web/src/controls/padFamily.ts`: Which kind of controller is connected, and what its buttons are called.
+- `web/src/controls/pressOnce.test.mjs`: Press once instead of holding (src/controls/pressOnce.ts).
+- `web/src/controls/pressOnce.ts`: Press once instead of holding (Settings, for sprinting and for aiming): the first press switches it on, the next one off, for hands that can't hold a button...
 - `web/src/controls/touch.ts`: Touch controls for phones and tablets: a stick that appears under the left thumb, drag anywhere on the right to look (also while holding Fire), and buttons...
 - `web/src/dev/brookSpiritPreview.ts`: A separate page for the brook spirit's look (web/brook-spirit-preview.html, only on the dev server: the build leaves it out).
 - `web/src/dev/parachutePreview.ts`: A separate page for the parachute's assets (web/parachute-preview.html, only on the dev server: the build leaves it out).
@@ -59,6 +62,8 @@ file's opening comment; run it again after adding, moving or removing a module.
 - `web/src/net/steps.ts`: Runs a list of steps one by one, each on its own: one that throws is logged by its name and the others still run.
 - `web/src/net/swat.ts`: The players' figures: a rigged, animated person in combat clothes and gear (public/models/player.glb and, the woman, player_woman.glb, fetched when someone...
 - `web/src/net/track.ts`: Drawing the others smoothly (shared/wire.mjs).
+- `web/src/ownKeys.test.mjs`: Your own keys (src/ownKeys.ts): two keys swap, so no action loses its key and no two share one.
+- `web/src/ownKeys.ts`: Your own keys (Settings, Language and keyboard): another key for walking, jumping, using things and so on, remembered in this browser.
 - `web/src/paintball.ts`: Paintball: Action with paint guns, for everyone.
 - `web/src/pause.test.mjs`: The loading's pauses go on in a hidden tab (src/pause.ts).
 - `web/src/pause.ts`: The pauses the loading takes between two pieces of work (Yoshi, 20 Dec 2026: "this freezes": the bar stood at 53% and the start took two minutes, the game's...
@@ -111,6 +116,7 @@ file's opening comment; run it again after adding, moving or removing a module.
 - `web/src/ui/minimap.ts`: Minimap, top right: the plan of the floor you are on, cut at 1.2 m above that floor like a floor plan, over the big map's ground, turning with your view.
 - `web/src/ui/moodAdmin.ts`: The chat's line for a change from the server ('mood', op what changed, by who: a name, put in as text), in the page's language; null for none.
 - `web/src/ui/objective.ts`: What a new player needs in Steal the flag and Attack and defend (Yoshi, 21 Nov 2026: many on the game night never played), without a card over the game:
+- `web/src/ui/ownKeysPanel.ts`: Your own keys in Settings (src/ownKeys.ts): a row per action with its key; press the row, then the key you want.
 - `web/src/ui/padNav.ts`: The controller in the pause menu (Yoshi, 7 Nov 2026: "de menu settings moeten allemaal bereikbaar zijn met een controller"): the D-pad or the left stick...
 - `web/src/ui/padStart.ts`: The start screen with only a controller (Yoshi, 8 Nov 2026: "Make it simple for console players to do the setup menu as well").
 - `web/src/ui/phonePair.ts`: Logging in with the phone (server/pairing.mjs), on this screen: a QR code and a short code, the 2-digit number the phone asks for, then asking every two...
