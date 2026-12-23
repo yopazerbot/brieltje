@@ -293,9 +293,10 @@ body.touch #host-freeze b { font-size: 28px; }
 #score-table .exploring { margin-left: 8px; font-size: 12px; font-weight: 400; opacity: 0.6; }
 
 /* Weapons */
-#slots { position: absolute; right: 48px; bottom: 210px; display: flex; flex-direction: column; align-items: flex-end; gap: 2px; font-size: 14px; }
-#slots .slot { opacity: 0.55; padding: 1px 8px; }
-#slots .slot.current { opacity: 1; color: var(--accent); font-weight: 700; border-right: 3px solid var(--accent); }
+#slots { position: absolute; right: 48px; bottom: 210px; display: flex; flex-direction: column; align-items: flex-end; gap: 2px; padding: 6px 0; font-size: 14px; background: rgba(16, 24, 32, 0.5); border-radius: 8px 0 0 8px; }
+#slots:empty { display: none; }
+#slots .slot { color: rgba(255, 255, 255, 0.86); padding: 1px 8px; }
+#slots .slot.current { color: var(--accent); font-weight: 700; border-right: 3px solid var(--accent); }
 /* The picture through a scope (ui/scope.ts): the tube round the lens, the reticle, the dark edge that
    creeps in, the breath bar. The parts are larger than the view, so moving them never shows a gap. */
 #scope { position: absolute; inset: 0; display: none; overflow: hidden; pointer-events: none; --r: min(38vh, 46vw); }
@@ -1056,8 +1057,13 @@ body.on-start #start-still { display: block; }
 #slides-controls :focus-visible { outline: 2px solid var(--lamp); outline-offset: 1px; } /* the same ring as in the panel */
 body:not(.on-start) #slides-controls { display: none; }
 @media (max-width: 1099px), (max-height: 520px) { #slides-controls { display: none; } }
-/* Not quite so wide: without the caption, so the bar stays clear of the menu. */
-@media (max-width: 1219px) { #slides-controls .slides-caption { display: none; } }
+/* A laptop: without the dots, then without the caption, so the bar stays clear of the menu (the panel is 830 px wide
+   beside 6vw; at 1366 px the whole bar lay over its last buttons). */
+@media (max-width: 1840px) {
+  #slides-controls { right: 24px; }
+  #slides-controls .slides-dot { display: none; }
+}
+@media (max-width: 1299px) { #slides-controls .slides-caption { display: none; } }
 @media (min-width: 1100px) {
   body.on-start #overlay {
     justify-content: flex-start; padding-left: max(6vw, env(safe-area-inset-left, 0px));
@@ -1586,6 +1592,8 @@ body.touch .team-ping { right: 145px; top: 58px; font-size: 14px; }
 #cc-close small { font-size: 13px; opacity: 0.8; }
 #controls-card .cc-more { margin: 10px 0 0; font-size: 12.5px; color: var(--ink-faint); text-align: center; }
 body.touch #controls-card { top: calc(8px + env(safe-area-inset-top, 0px)); transform: none; left: 50%; translate: -50% 0; max-height: calc(100vh - 16px); }
+/* The card stands over the hint on a phone: the hint waits until it is gone. */
+body.touch:has(#controls-card:not(.hidden)) #prompt { visibility: hidden; }
 @media (max-height: 460px) {
   #controls-card { padding: 12px 16px 10px; }
   #controls-card h2 { font-size: 18px; margin-bottom: 6px; }

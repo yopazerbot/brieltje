@@ -2549,8 +2549,7 @@ function soloWave(wave: number): void {
   chat.system(() => t('srv.zWaveSelected', { name, n: wave }));
   for (const e of events) {
     if (e.type !== 'wave') continue; // the old zombies go with the next look at the horde (zombies.follow)
-    solo.loot.wave();
-    chat.system(() => t(e.bigs > 1 ? 'srv.zWaveBigs' : e.big ? 'srv.zWaveBig' : 'srv.zWave', { n: e.wave, count: e.count }));
+    solo.loot.wave(); // the banner says it (games.onWave)
   }
   soloView(true);
 }
@@ -2566,8 +2565,7 @@ function soloTick(dt: number): void {
   const fighter = weapon.enabled && !driving && !riding;
   for (const e of h.tick(now, dt, [{ name: SOLO_ME, x: player.x, y: player.feet, z: player.z, alive: combat.alive, fighter, safe: false }])) {
     if (e.type === 'wave') {
-      solo.loot.wave();
-      chat.system(() => t(e.bigs > 1 ? 'srv.zWaveBigs' : e.big ? 'srv.zWaveBig' : 'srv.zWave', { n: e.wave, count: e.count }));
+      solo.loot.wave(); // the banner and the bar say it (games.onWave): not in the chat as well
     }
     else if (e.type === 'cleared') {
       chat.system(() => t('srv.zCleared', { n: e.wave, s: Math.round(e.ms / 1000) }));
@@ -3884,7 +3882,8 @@ net.onMessage = (m: ServerMsg) => {
       chat.system(() => serverText(m.code, m.args, m.text));
       break;
     case 'system':
-      chat.system(() => serverText(m.code, m.args, m.text));
+      // A wave: its banner and the bar say it (games.onWave), only who watches gets the line.
+      if (watching || !/^zWave(Big|Bigs)?$/.test(String(m.code ?? ''))) chat.system(() => serverText(m.code, m.args, m.text));
       helis.refused(m.code); // a helicopter's seat refused: states go out again at once (src/heliPilot.ts hush)
       if (m.code === 'zRunners') runnersComing(false); // the game's first runners: the banner too
       break;
@@ -4124,7 +4123,9 @@ menu.onPlay = (mode) => {
     countedStart = true;
     beacon('start');
     // The most important controls for the way you play, once, when you start (ui/controlsCard.ts).
-    controlsCard.show(mode, weapon.enabled);
+    // On a touch screen after the drop: over the middle it hid how to open the parachute.
+    if (mode === 'touch' && player.chute !== null) cardDue = true;
+    else controlsCard.show(mode, weapon.enabled);
     tellHost('playing'); // the split screen starts the next seat (src/seat.ts)
   }
   menuHint.textContent = key('menu', mode);
@@ -4154,6 +4155,8 @@ canvas.addEventListener('click', () => {
 const captureHint = $('capture-hint');
 // The most important controls when you start playing; the menu's Controls tab shows them again.
 const controlsCard = new ControlsCard();
+/** The start's card waits for the landing (a touch screen). */
+let cardDue = false;
 $('cc-reopen').addEventListener('click', () => controlsCard.show(menu.mode ?? 'kbm', weapon.enabled, true));
 // After two minutes of play, once in this browser: stars and a comment for Yoshi (ui/feedback.ts).
 const feedback = new FeedbackCard();
@@ -4397,6 +4400,8 @@ window.addEventListener('resize', resize);
 
 // Eye adaptation: indoors the view brightens, outdoors it settles back,
 // like your eyes (and the camera in GTA) adjusting when you walk through a door.
+/** The main house and the bungalow, the middle of their plots: the bare ground round them is their garden (hud.setPlace). */
+const GARDENS = [[4.5, 6], [83.5, 189.7]];
 const roomNames = new Set<string>(); // the rooms of the insides that are installed (the pack's rooms)
 /** A home's inside has been installed (world/insides.ts): its rooms count as indoors, its starting furniture goes in alone. */
 function insideInstalled(pack: InsidePack): void {
@@ -4500,6 +4505,10 @@ renderer.setAnimationLoop((now: number) => {
   followMusic();
   // The controls card shown at the start: a click or ✕ closes it and does nothing else (no shot,
   // no jump); opening the menu closes it too, unless the menu opened it.
+  if (cardDue && player.chute === null && !menu.open) {
+    cardDue = false;
+    controlsCard.show(menu.mode ?? 'touch', weapon.enabled);
+  }
   if (controlsCard.open && !controlsCard.fromMenu) {
     if (frame.clickPressed || (menu.mode === 'pad' && frame.jumpPressed)) {
       controlsCard.close();
@@ -5085,8 +5094,11 @@ renderer.setAnimationLoop((now: number) => {
       }
     }
 
-    // Open ground in the bays between the map's arms (outside the built-up outline): fields, not a garden.
-    const surface = player.ground.name === 'Garden' && !edges.built.inside(player.x, player.z) ? 'Fields' : player.ground.name;
+    // Bare ground is called 'Garden' everywhere: only so round the two houses whose garden it is; elsewhere the street it
+    // lies on, and with none near the fields. High over it (a drop, flying) it has no name.
+    const bare = player.ground.name === 'Garden' && !GARDENS.some(([x, z]) => Math.hypot(player.x - x, player.z - z) < 32);
+    const aloft = player.chute !== null || player.feet - player.ground.y > 6;
+    const surface = bare ? streetAt(player.x, player.z) ?? 'Fields' : player.ground.name;
     // Not in a drop: the floor you jumped from keeps its name until you land (it lit the parachute as a room).
     const indoors = player.chute === null && indoorName(surface, roomNames); // shared/parking.mjs: rooms, floors, stairs; never roofs, terraces, the outside stair
     inside = indoors;
@@ -5096,7 +5108,7 @@ renderer.setAnimationLoop((now: number) => {
     // The hamlet under the floor's name: the nearest portal's (Briel by the house and the bungalow, Smetlede in the village).
     const area = PORTALS.reduce((a, b) => (Math.hypot(b.x - at.x, b.z - at.z) < Math.hypot(a.x - at.x, a.z - at.z) ? b : a)).sub;
     const homeHere = indoors ? homeAt(player.x, player.z, player.feet + 0.1) : null; // a room's English name is its home's
-    hud.setPlace(indoors ? placeName(levelName(player.feet), homeHere) : t('place.outside'), street ?? (surface && surface !== 'street' ? placeName(surface, homeHere) : undefined), area);
+    hud.setPlace(indoors ? placeName(levelName(player.feet), homeHere) : t('place.outside'), aloft && !indoors ? undefined : street ?? (surface && surface !== 'street' ? placeName(surface, homeHere) : undefined), area);
     // Real-time lighting brightens rooms itself, so the eyes need to adapt only a little.
     const wanted = (indoors ? 1.05 : 0.9) * weather.exposure; // white walls since 30 Oct: less brightening; the weather's eyes (world/weather.ts)
     exposure += (wanted - exposure) * (1 - Math.exp(-dt * 1.5));

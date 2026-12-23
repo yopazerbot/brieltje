@@ -139,6 +139,9 @@ export class BigMap {
   private s = 0.5;
   private fit = 0.5;
   private dirty = true;
+  /** Where the places' names and the portals stand (px, drawBase), and this frame's dots' names (tick). */
+  private named: [number, number, number, number][] = [];
+  private marked: [number, number, number, number][] = [];
   /** Goes up when the ground changes (the village arrives), so the minimap draws its piece again. */
   groundVersion = 0;
   private w = 0;
@@ -366,6 +369,7 @@ export class BigMap {
     g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     g.clearRect(0, 0, this.w, this.h);
     const t = performance.now() / 1000;
+    this.marked = [];
     for (const m of marks) {
       const [x, y] = this.screen(m.x, m.z);
       if (x < -40 || y < -40 || x > this.w + 40 || y > this.h + 40) continue;
@@ -398,7 +402,10 @@ export class BigMap {
         g.lineWidth = 1.5;
         g.stroke();
       }
-      if (m.name) this.label(g, m.name, x + 9, y + 4, '600 12px', m.color, 'left');
+      if (!m.name) continue;
+      // A start line's name goes where no place's name is, or waits until you zoom in; a person's always shows.
+      const at = m.kind === 'coin' ? this.besideDot(g, m.name, x, y) : ([x + 9, y + 4] as const);
+      if (at) this.label(g, m.name, at[0], at[1], '600 12px', m.kind === 'coin' ? '#3d3a35' : m.color, 'left'); // a route's own colour is too pale to read
     }
     if (this.race && this.race.line.length > 1) {
       // A timed race's way, as on the minimap: magenta with a dark edge, the next point a disc, the ones after it rings.
@@ -749,6 +756,7 @@ export class BigMap {
       const [sx, sy] = this.screen(p.x, p.z);
       return [sx - 9, sy - 9, sx + 9, sy + 9];
     });
+    this.named = boxes;
     const free = (b: [number, number, number, number]) => b[0] > 4 && b[2] < this.w - 4 && !boxes.some((o) => b[0] < o[2] && b[2] > o[0] && b[1] < o[3] && b[3] > o[1]);
     for (const p of PLACES) {
       if (p.small && this.s < 0.6) continue;
@@ -785,6 +793,19 @@ export class BigMap {
     g.font = '600 12px Bahnschrift, "Arial Narrow", sans-serif';
     g.textAlign = 'left';
     g.fillText(fmt(metres), 24, this.h - 62);
+  }
+
+  /** Where a dot's name fits, clear of the places' names and the other dots' (right, left, over or under it); null for nowhere. */
+  private besideDot(g: CanvasRenderingContext2D, text: string, x: number, y: number): readonly [number, number] | null {
+    g.font = '600 12px Bahnschrift, "Arial Narrow", "Segoe UI", sans-serif';
+    const w = g.measureText(text).width;
+    for (const [tx, ty] of [[x + 9, y + 4], [x - 9 - w, y + 4], [x - w / 2, y - 10], [x - w / 2, y + 19]] as const) {
+      const b: [number, number, number, number] = [tx - 2, ty - 12, tx + w + 2, ty + 4];
+      if ([...this.named, ...this.marked].some((o) => b[0] < o[2] && b[2] > o[0] && b[1] < o[3] && b[3] > o[1])) continue;
+      this.marked.push(b);
+      return [tx, ty];
+    }
+    return null;
   }
 
   /** Text with a light halo; `dot` puts a coloured dot before it. */

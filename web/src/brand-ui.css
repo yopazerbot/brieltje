@@ -191,5 +191,8 @@ body.paintball #hud #modebar { border-bottom-color: var(--mode-paintball); }
 #sound-btn .ico svg, #full-btn .ico svg { width: 20px; height: 20px; vertical-align: middle; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 #sound-btn .ico-off, #sound-btn.off .ico-on { display: none; }
 #sound-btn.off .ico-off { display: inline; }
-#sound-btn, #full-btn { display: inline-flex; align-items: center; gap: 6px; border-radius: var(--brand-r-pill, 999px); font-family: var(--brand-display, inherit); }
-body.touch #sound-btn, body.touch #full-btn { display: inline-grid; place-items: center; border-radius: 50%; }
+/* No `display` for the Sound button here: style.css shows it on the start screen only (one here kept it over the game). */
+#full-btn:not(.hidden) { display: inline-flex; }
+#sound-btn, #full-btn { align-items: center; gap: 6px; border-radius: var(--brand-r-pill, 999px); font-family: var(--brand-display, inherit); }
+body.touch #full-btn:not(.hidden) { display: inline-grid; }
+body.touch #sound-btn, body.touch #full-btn { place-items: center; border-radius: 50%; }
