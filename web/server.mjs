@@ -84,6 +84,7 @@ const TYPES = {
   '.wasm': 'application/wasm',
   '.hdr': 'application/octet-stream',
   '.glb': 'model/gltf-binary',
+  '.mp3': 'audio/mpeg',
   '.svg': 'image/svg+xml',
   '.ico': 'image/x-icon',
   '.woff2': 'font/woff2',

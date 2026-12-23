@@ -24,7 +24,7 @@ file's opening comment; run it again after adding, moving or removing a module.
 - `web/src/footMove.ts`: How your speed on foot follows the keys or the stick (player.ts), so a body has a little weight (Yoshi, 21 Nov 2026: "Can the physics improve ...", then "Do...
 - `web/src/footView.test.mjs`: The third-person view on foot (src/footView.ts): the framing, how walls bring it in, and which way your figure faces.
 - `web/src/footView.ts`: The sums of the third-person view on foot (world/footCam.ts), apart from the drawing so they can be tested: where the camera goes for what you are doing,...
-- `web/src/footsteps.ts`: Footsteps made in code: a short burst of filtered noise (plus a low thump on wood and tiles) that sounds different per floor.
+- `web/src/footsteps.ts`: Footsteps: recorded ones on stone and earth, coloured by the floor (src/recordings.ts), and where there are none (on metal, in water, on a phone, before...
 - `web/src/freshCode.test.mjs`: When the page loads again after a lazy part of the game failed to arrive (src/freshCode.ts).
 - `web/src/freshCode.ts`: A lazy part of the game that did not arrive: the page loads again, once.
 - `web/src/grade.ts`: The output pass (tone mapping and the screen's colour space, the last full-screen step before the edge smoothing) with a light colour grade folded in, so...
@@ -64,6 +64,8 @@ file's opening comment; run it again after adding, moving or removing a module.
 - `web/src/pause.ts`: The pauses the loading takes between two pieces of work (Yoshi, 20 Dec 2026: "this freezes": the bar stood at 53% and the start took two minutes, the game's...
 - `web/src/places.ts`: Where /location goes (Yoshi, 1 Nov 2026): the portals (shared/portals.mjs) and a spot on every named street (shared/places.json, tools/places.py).
 - `web/src/player.ts`: The player on foot: walking, sprinting, jumping, crouching and flying, with collision against the world.
+- `web/src/recordings.test.mjs`: As the bundler does: a module without its ending, and json as a module.
+- `web/src/recordings.ts`: Recorded footsteps and gunshots (tools/sounds.py cuts them from two CC0 packs, docs/CREDITS.md), each kind one small file holding all its takes.
 - `web/src/seat.ts`: Split screen (/splitscreen, src/splitscreen/page.ts): up to four copies of the game on one page, each in a frame of its own with a seat (1 to 4) and a...
 - `web/src/settings.ts`: Player settings in the pause menu, remembered in this browser: mouse and controller look speed, field of view, volume, music, inverted look, controller...
 - `web/src/shortcuts.ts`: Every key and button the game answers to, in one table, per way of playing: keyboard and mouse, the controller, or touch.
@@ -875,6 +877,7 @@ file's opening comment; run it again after adding, moving or removing a module.
 - `tools/signs_data.py`: Download the traffic signs and the bus stops of the area into source/geo/ (not in git).
 - `tools/sinterklaas.py`: Build Sinterklaas for the church square in December, in Blender: the saint on horseback, in separate parts.
 - `tools/soundbar.py`: Build a soundbar (like a white Sonos Arc, wall-mounted) in Blender.
+- `tools/sounds.py`: Recorded footsteps and gunshots for the game (web/src/recordings.ts), cut from two CC0 packs into one small file each.
 - `tools/sparrenhof.py`: Build the café Sparrenhof in Blender, with its forecourt and the terrace behind it.
 - `tools/still/encode_still.py`: A rendered still as WebP for the web: a large one for wide screens and a small one for phones and small windows (the page picks by width).
 - `tools/still/export_scene.js`: A view's scene for Blender (tools/still/render_still.py).

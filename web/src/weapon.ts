@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { fetchRecordings, recordedShot } from './recordings';
 import { sound } from './sound';
 import { muzzleFlash, type Spot } from './world/effects';
 import type { Paint } from './world/splats';
@@ -1267,6 +1268,7 @@ export class Weapon {
 
   setEnabled(on: boolean): void {
     this.enabled = on;
+    if (on && !paintball.on) void fetchRecordings('shots');
     if (!on) this.settle();
     this.show();
   }
@@ -2272,7 +2274,7 @@ export class Weapon {
     for (const [w, m] of Object.entries(this.models)) m.root.visible = this.enabled && !this.hiddenFlag && w === this.shown;
   }
 
-  /** Short synthesized sounds: no audio files to download. */
+  /** Short sounds made in code, and recorded shots where there are (src/recordings.ts). */
   /** `precise`: placed with HRTF (near by), else with equalpower panning. The sound's own gain, to silence it (null: none played). */
   private sound(kind: 'shot' | 'empty' | 'reload' | 'cycle' | 'throw' | 'vent' | 'tick', volume = 1, at?: THREE.Vector3, w: WeaponId = this.current, voice = VOICE[w], precise = true): GainNode | null {
     const ctx = sound.context();
@@ -2320,13 +2322,17 @@ export class Weapon {
       const far = at ? Math.min(500, at.distanceTo(this.camera.getWorldPosition(new THREE.Vector3()))) : 0;
       const t0 = t + far / 343;
       const dull = 1 / (1 + far / 70);
+      // A real one, recorded, where there is one: over the low thump and half of the noise, for the weight, in place of the crack and the echo.
+      const recorded = voice === VOICE[w] && recordedShot(ctx, master, t0, w, far);
       const noise = ctx.createBufferSource();
       noise.buffer = noiseBuffer(ctx, `shot${v.len}`, v.len, (s) => Math.pow(1 - s, 4));
       const filter = ctx.createBiquadFilter();
       filter.type = 'lowpass';
       filter.frequency.setValueAtTime(Math.max(500, v.f0 * dull), t0);
       filter.frequency.exponentialRampToValueAtTime(Math.max(90, v.f1 * dull), t0 + v.len);
-      noise.connect(filter).connect(out);
+      const body = ctx.createGain();
+      body.gain.value = recorded ? 0.5 : 1;
+      noise.connect(filter).connect(body).connect(out);
       const thump = ctx.createOscillator();
       thump.frequency.setValueAtTime(v.thump, t0);
       thump.frequency.exponentialRampToValueAtTime(35, t0 + 0.14);
@@ -2338,7 +2344,7 @@ export class Weapon {
       noise.start(t0);
       thump.start(t0);
       thump.stop(t0 + 0.2);
-      if (voice === VOICE[w]) {
+      if (voice === VOICE[w] && !recorded) {
         if (w === 'launcher') {
           // The grenade launcher's hollow thump: no crack, but the tube ringing low for a moment as the grenade leaves it.
           const ring = ctx.createBufferSource();

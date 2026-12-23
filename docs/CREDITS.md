@@ -119,6 +119,15 @@ The Brieltje logo (`web/public/brand/logo.svg`, `logo-row.svg`, and the `<symbol
 
 The logo of Gezinsbond Smetlede-Impe-Papegem on the game night page (`web/public/brand/partners/gezinsbond-smetlede-impe-papegem.png`) is theirs, used with their permission for the game night they organise with us. It is not under this project's licence.
 
+## Sounds
+
+All sounds are made in code, but for these two (`tools/sounds.py`; `web/src/sounds/steps.mp3` and `shots.mp3`, played by `web/src/recordings.ts`; not on phones):
+
+| Asset | Author | Licence | Source |
+|---|---|---|---|
+| Footsteps on stone and earth: "Fantozzi's Footsteps" (`Fantozzi-footsteps.7z`, 476 KB), 12 takes | Fantozzi, submitted by qubodup | CC0 1.0 | https://opengameart.org/content/fantozzis-footsteps-grasssand-stone |
+| Shots of the pistol, rifle, shotgun and sniper rifle: "The Free Firearm Sound Library" (`Prepared SFX Library.7z`, 194 MB), 16 takes from close by and further off | Ben Jaszczak and others, submitted by bart | CC0 1.0 | https://opengameart.org/content/the-free-firearm-sound-library |
+
 ## Reference only
 
 Google Street View and Google Maps were looked at to describe the neighbours' facades and the village; no images or data from them are in this repository.
