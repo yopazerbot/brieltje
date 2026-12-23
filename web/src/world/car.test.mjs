@@ -41,7 +41,8 @@ function vehicle(spec = specs.cars.tesla, groundAt = () => ({ y: 0, name: 'stree
     axle: { at: [[-0.82, -1.45], [0.82, -1.45], [-0.82, 1.42], [0.82, 1.42]], base: 2.87, track: 1.64, hub: [0, 0, 0, 0] },
     under: [0, 0, 0, 0], rise: [0, 0, 0, 0], rough: [false, false, false, false],
     ride: { pitch: 0, roll: 0, lift: 0, twist: 0 }, plane: { pitch: 0, roll: 0, lift: 0, twist: 0 }, still: 0, knock: 0,
-    trail: [null, null, null, null], thumps: [], spinKick: 0, hit: null,
+    trail: [null, null, null, null], thumps: [], spinKick: 0, hit: null, nextBump: 0,
+    touch: [0, 1, 2, 3].map(() => ({ x: 0, y: 0, z: 0, slip: 0, mat: undefined })),
     camBack: 0, camSide: 0, fovScale: 1, camHeading: 0, camYaw: 0, camPitch: 0.22, lookIdle: 0,
     noise: { update() {}, thump(...a) { this.owner.thumps.push(a); }, dispose() {} },
   });

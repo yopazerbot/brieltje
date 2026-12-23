@@ -124,7 +124,8 @@ import { GRENADE, Grenades } from './world/grenades';
 import { Pickups } from './world/pickups';
 import { Goals } from './world/goals';
 import { Cats } from './world/cats';
-import { Car, placedSpec, PLACED_MAX, setCarDetail, type CarState } from './world/car';
+import { Car, carWithin, placedSpec, PLACED_MAX, setCarDetail, type CarState } from './world/car';
+import { WheelFx } from './world/wheelFx';
 import { carLights } from './world/carLights';
 import { skidMarks } from './world/skidMarks';
 import { boxesOverlap, boxPoints, clearOfPortals, indoorName, makeIndoors } from '../shared/parking.mjs';
@@ -865,6 +866,7 @@ function applyQuality(q: Quality): void {
   setTreeDetail(q !== 'low' && !phone); // the near trees' crowns and the trunks (world/surroundings.ts)
   homeStreet.setWires(q !== 'low' && !phone); // the orchard's and the meadow fence's wires (world/homeStreet.ts)
   setCarDetail(q !== 'low' && !phone); // the Teslas' clear-coated paint (world/car.ts)
+  WheelFx.amount = q !== 'low' && !phone ? 1 : 0; // tyre smoke, dust and spray (world/wheelFx.ts)
   setFigureDetail(renderer, q === 'low' || phone); // the players' figures: their pictures, their lighter mesh from nearer (net/swat.ts)
   setHeliDetail(q === 'low' || phone); // the helicopter's simple copy from nearer (world/heli.ts)
   tiles.drawDistance = phone ? Math.min(FAR_PHONE, preset.far) : preset.far;
@@ -1022,6 +1024,7 @@ const rotorWash = new RotorWash(scene, world, effects.particles, effects.splashe
 const crash = new Crash(effects.particles);
 Car.onCrash = (hit) => crash.hit(hit); // sparks, dust or leaves, and a crunch, by what a car hit (world/crash.ts)
 Car.fx = crash.carFx(effects.splashes); // leaves in a hedge, the water a car throws, steam from a crumpled bonnet
+Car.tyres = new WheelFx(() => effects, camera.position); // what a car's tyres throw up
 // Hedges and light fences a car breaks at speed, the same gap for everyone (world/breakage.ts, server/carSmash.mjs).
 const breakage = new Breakage(world, tiles, crash);
 breakage.addBlocks(ringFirst, house.surroundings?.prisms ?? [], (house.surroundings?.prisms ?? []).filter((p) => !ringModelled.has(p)));
@@ -1275,6 +1278,8 @@ football.onGoal = (g) => {
   hud.announce(t('ball.goal'), g.by ? t('ball.goalBy', { name: g.by, score }) : score);
 };
 const roadLife = new RoadLife(world, tiles, groundY); // the traffic, parked cars, street signs and the church bells
+roadLife.traffic.tyres = Car.tyres;
+glassProbe.also = (at) => carWithin(at, 16) || roadLife.traffic.within(at, 16); // a car near you mirrors the street too (world/carPaint.ts)
 scene.add(roadLife.group);
 // The village's everyday cars, taken by a player (src/streetRide.ts), and the scene of one being stopped (world/carJack.ts).
 const jacks = new CarJacks({ villagers, traffic: () => roadLife.traffic, world, holder: scene, figure: (name) => avatars.figure(name, name === me?.username || !name ? myColour() : online.get(name) ?? myColour()), ground: (x, z, y) => world.groundAt(x, z, y, 0).y });

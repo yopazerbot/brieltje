@@ -4,9 +4,12 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { sound } from '../sound';
 import { horizonReflection } from './car';
+import { mirrorStreet } from './carPaint';
 import { boxSpots, carLights, pointsOf, spotsFrom, type LampSpots } from './carLights';
 import { makeRoute, onRoute, pointAt, poseAt, streetOf, scheduled, speedAt, STREET, streetId, streetKind, STREET_ORDER, STREET_PAINTS, type Route } from '../../shared/streetCars.mjs';
 import type { World } from './collision';
+import { CarBody } from './carBody';
+import type { WheelFx, WheelTouch } from './wheelFx';
 import { finished, streetSource, type StreetParts } from './streetCar';
 import { CAST_LAYER } from './tiles';
 
@@ -116,6 +119,12 @@ interface Mover {
   phase: number;
   model: Model;
   group: THREE.Group;
+  /** On the road's slope: the wheels, and the body on its springs */
+  frame: THREE.Group;
+  motion: CarBody;
+  /** rad/s it turns, smoothed */
+  turnRate: number;
+  touch: WheelTouch[];
   body: THREE.Group;
   wheels: THREE.Object3D[];
   front: THREE.Object3D[];
@@ -197,6 +206,7 @@ const merge = (list: THREE.BufferGeometry[]) => (list.length ? mergeGeometries(l
 function coatedPaint(color: THREE.ColorRepresentation = '#ffffff'): THREE.MeshPhysicalMaterial {
   const m = new THREE.MeshPhysicalMaterial({ vertexColors: true, color, roughness: 0.32, metalness: 0.3, clearcoat: 1, clearcoatRoughness: 0.05, envMapIntensity: 1.4 });
   horizonReflection(m);
+  mirrorStreet(m, 0.7);
   return m;
 }
 
@@ -225,6 +235,7 @@ function glassPaint(): THREE.MeshStandardMaterial {
     );
   };
   m.customProgramCacheKey = () => 'traffic-glass';
+  mirrorStreet(m);
   return m;
 }
 
@@ -298,6 +309,8 @@ export class Traffic {
   /** Tinted glass you can just see the cabin through, mirroring the sky (as the Teslas', world/car.ts) */
   private glassMat = glassPaint();
   /** The parked cars' paint: near in full (clear-coated or plain by the preset), far always plain */
+  /** What the tyres throw up (main.ts; world/wheelFx.ts) */
+  tyres: WheelFx | null = null;
   private parkedPaint: [THREE.MeshPhysicalMaterial, THREE.MeshStandardMaterial] = [coatedPaint(), plainPaint()];
   /** Clear-coated paint (Medium and up, not on phones): roadLife sets it each frame */
   fine = true;
@@ -483,6 +496,12 @@ export class Traffic {
     return best;
   }
 
+  /** Whether one of the village's cars is within `r` m of `at` (its paint mirrors the street: world/carPaint.ts). */
+  within(at: THREE.Vector3, r: number): boolean {
+    const by = (o: { x: number; y: number; z: number }) => Math.abs(o.x - at.x) < r && Math.abs(o.z - at.z) < r && Math.abs(o.y - at.y) < r;
+    return this.parked.some((p) => !p.out && by(p)) || this.movers.some((c) => !c.hidden && !c.out && by(c));
+  }
+
   /** The village's cars with their middle within `r` m along x and z, parked and driving (world/carCrashes.ts). */
   around(x: number, z: number, r: number): StreetNear[] {
     const list: StreetNear[] = [];
@@ -532,8 +551,10 @@ export class Traffic {
       for (const [kind, paint, phase] of r.cars) {
         const model = this.models.get(kind as Kind)!;
         const group = new THREE.Group();
+        const frame = new THREE.Group(); // on the road's slope, with the wheels; the body leans on it, on its springs
         const body = new THREE.Group();
-        group.add(body);
+        frame.add(body);
+        group.add(frame);
         body.rotation.order = 'YXZ';
         const paints: Mover['paints'] = [coatedPaint(paint), plainPaint(paint)];
         const tail = new THREE.MeshStandardMaterial({ color: '#7a1010', roughness: 0.3, emissive: '#ff2020', emissiveIntensity: 0.15 });
@@ -567,7 +588,7 @@ export class Traffic {
             w.castShadow = true;
             w.userData.ignoreRay = true;
             pivot.add(w);
-            body.add(pivot);
+            frame.add(pivot);
             wheels.push(pivot);
             if (k === 0) front.push(pivot);
           }
@@ -581,7 +602,7 @@ export class Traffic {
         group.visible = false;
         this.group.add(group);
         this.movers.push({
-          route, phase, model, group, body, wheels, front, tail, paints, parts: meshes, level: 1, leg: -1, s: 0, v: 0, spin: 0, hidden: true, gap: Infinity, blocker: null, id: this.movers.length, waited: 0, honkAt: 3, quiet: false,
+          route, phase, model, group, frame, body, motion: new CarBody(), turnRate: 0, touch: [0, 1, 2, 3].map(() => ({ x: 0, y: 0, z: 0, slip: 0, mat: 'road' })), wheels, front, tail, paints, parts: meshes, level: 1, leg: -1, s: 0, v: 0, spin: 0, hidden: true, gap: Infinity, blocker: null, id: this.movers.length, waited: 0, honkAt: 3, quiet: false,
           key: `traffic-${this.movers.length}`, solid: false, x: 0, z: 0, yaw: 0, y: 0, kind: streetKind(kind as Kind, paint), out: false, away: false, audio: null, brake: false, slot: carLights.reserve(),
         });
       }
@@ -874,7 +895,26 @@ export class Traffic {
       c.group.position.set(x, y, z);
       c.group.rotation.y = c.yaw;
       const accel = dt > 0 ? (c.v - before) / dt : 0;
-      c.body.rotation.x = Math.atan2(yf - yr, wb) + Math.max(-0.02, Math.min(0.02, -accel * 0.006));
+      c.frame.rotation.x = Math.atan2(yf - yr, wb);
+      // On its springs, as the cars you drive (world/carBody.ts): the nose up as it pulls away and down as it brakes, out of a bend.
+      if (wasHidden || !(dt > 0)) {
+        c.motion.reset();
+        c.turnRate = 0;
+      } else {
+        c.turnRate += (turn / dt - c.turnRate) * (1 - Math.exp(-Math.min(dt, 0.1) * 8));
+        c.motion.step(dt, Math.max(-8, Math.min(8, accel)) * 1.4, -c.v * c.turnRate);
+        if (Math.random() < dt * 5) c.motion.kick((Math.random() - 0.5) * 0.05, (Math.random() - 0.5) * 0.06, (Math.random() - 0.5) * 0.03); // the road's unevenness
+      }
+      c.body.rotation.set(c.motion.pitch, 0, c.motion.roll);
+      c.body.position.y = c.motion.heave;
+      if (this.tyres && c.v > 3 && dist < 70) {
+        for (let i = 0; i < 4; i++) {
+          const out = ((i % 2 ? 1 : -1) * c.model.track) / 2;
+          const back = -c.model.axles[i < 2 ? 0 : 1];
+          Object.assign(c.touch[i], { x: x + fx * back - fz * out, y, z: z + fz * back + fx * out });
+        }
+        this.tyres.roll(c, dt, fx * c.v, fz * c.v, c.touch); // spray on a wet road (world/wheelFx.ts)
+      }
       c.spin -= (c.v * dt) / c.model.wheel;
       const steer = Math.max(-0.5, Math.min(0.5, (turn / Math.max(0.05, c.v * dt)) * wb));
       for (const w of c.wheels) w.rotation.x = c.spin;

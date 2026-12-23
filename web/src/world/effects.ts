@@ -208,6 +208,7 @@ export class Effects {
     s.z = p.z;
     s.spin = 0;
     s.stretch = 0;
+    s.ground = undefined;
     s.drag = 0;
     s.gravity = 0;
     return s;
@@ -285,6 +286,18 @@ export class Effects {
         debris(7, dust.clone().multiplyScalar(0.8), 0.016, 2.4);
         puffs(6, dust, 0.32);
     }
+  }
+
+  /** One soft puff or chip at `p` moving at `v`, from colour `c0` to `c1` (world/wheelFx.ts: what a car's tyres throw up). */
+  drift(p: THREE.Vector3, v: THREE.Vector3, c0: THREE.Color, c1: THREE.Color, set: Pick<Spawn, 'life' | 'size0' | 'size1' | 'alpha' | 'cell' | 'drag' | 'gravity' | 'spin' | 'ground'>): void {
+    const s = this.at(p);
+    s.vx = v.x;
+    s.vy = v.y;
+    s.vz = v.z;
+    Object.assign(s, set);
+    s.c0.copy(c0);
+    s.c1.copy(c1);
+    this.particles.spawn(s, false);
   }
 
   /** A hoof at a gallop on dry ground (world/horseFeel.ts): `n` low puffs of dry earth, thrown back and out, slow to settle. */

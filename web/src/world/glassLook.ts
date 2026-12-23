@@ -133,7 +133,7 @@ if ( glassProbeOn > 0.5 ) {
   float gpIn = 1.0 - smoothstep( 0.75, 1.0, max( max( gpE.x, gpE.z ), gpE.y ) );
   if ( gpIn > 0.0 ) {
     vec3 gpR = normalize( ( vec4( reflect( - geometryViewDir, geometryNormal ), 0.0 ) * viewMatrix ).xyz );
-    vec3 gpC = min( textureCube( glassProbe, glassBox( gpP, gpR ) ).rgb, vec3( 20000.0 ) );
+    vec3 gpC = min( textureLod( glassProbe, glassBox( gpP, gpR ), 0.0 ).rgb, vec3( 20000.0 ) );
     #ifdef USE_ENVMAP
       gpC *= envMapIntensity;
     #endif
@@ -476,6 +476,8 @@ export class GlassProbe extends Pass {
   views = 1;
   /** In your own drop (main.ts): you come down past the windows, moving all the time, and hardly look at them: SPARING views a frame */
   sparing = false;
+  /** Something else near `at` that mirrors the picture: a car (main.ts, world/carPaint.ts) */
+  also: ((at: THREE.Vector3) => boolean) | null = null;
   /** Whole sets drawn so far (for the checks: tools/dev/bench.mjs) */
   sets = 0;
   /**
@@ -589,7 +591,7 @@ export class GlassProbe extends Pass {
       if (!this.due(slow)) return false;
       this.setFrame = this.frames;
     }
-    if (!this.cubes.length) this.cubes = [0, 1].map(() => new THREE.WebGLCubeRenderTarget(SIZE, { type: THREE.HalfFloatType, generateMipmaps: false, minFilter: THREE.LinearFilter }));
+    if (!this.cubes.length) this.cubes = [0, 1].map(() => new THREE.WebGLCubeRenderTarget(SIZE, { type: THREE.HalfFloatType, generateMipmaps: false, minFilter: THREE.LinearMipmapLinearFilter }));
     const cams = this.cams;
     if (cams.coordinateSystem !== renderer.coordinateSystem) {
       cams.coordinateSystem = renderer.coordinateSystem;
@@ -609,6 +611,7 @@ export class GlassProbe extends Pass {
     renderer.setRenderTarget(this.cubes[this.back], this.face);
     renderer.clear();
     this.renderer = renderer;
+    this.cubes[this.back].texture.generateMipmaps = this.face === 5; // its blurred sizes, once all six are in (car paint: world/carPaint.ts)
     withoutDetail(this.hide, this.drawFace);
     renderer.setRenderTarget(was, wasFace, wasLevel);
     renderer.shadowMap.needsUpdate = shadows;
@@ -656,6 +659,7 @@ export class GlassProbe extends Pass {
    * is near, and the whole village was drawn twice more each frame for nothing (22 Dec 2026).
    */
   private glassNear(now: number): boolean {
+    if (this.also?.(this.at)) return true;
     if (now - this.glassFound > 2) {
       // The scene's glass again every two seconds: tiles, models and the village come and go.
       this.glassFound = now;

@@ -37,6 +37,8 @@ export interface Spawn {
   gravity: number;
   /** Turning speed, rad/s */
   spin: number;
+  /** The ground's height under it (m): it fades out down to there, instead of being cut off flat by it. Left out: no ground. */
+  ground?: number;
   /** Stretch along the flight on screen (sparks), 0 for none */
   stretch: number;
 }
@@ -46,9 +48,10 @@ attribute vec3 iPos;
 attribute vec4 iColor;
 attribute vec3 iSize;
 attribute vec3 iVel;
-attribute float iCell;
+attribute vec2 iCell; // the sheet's cell, and the ground's height under it (far down: none)
 varying vec2 vUv;
 varying vec4 vColor;
+varying float vOver;
 void main() {
   vec4 mv = modelViewMatrix * vec4(iPos, 1.0);
   vec2 corner = position.xy;
@@ -65,9 +68,10 @@ void main() {
     c = vec2(cs * corner.x - sn * corner.y, sn * corner.x + cs * corner.y) * iSize.x;
   }
   mv.xy += c;
+  vOver = cameraPosition.y + dot(mv.xyz, viewMatrix[1].xyz) - iCell.y; // m over that ground
   gl_Position = projectionMatrix * mv;
   // 2 x 2 sheet; the canvas's top row is the upper half of the texture.
-  vec2 cell = vec2(mod(iCell, 2.0), 1.0 - floor(iCell / 2.0));
+  vec2 cell = vec2(mod(iCell.x, 2.0), 1.0 - floor(iCell.x / 2.0));
   vUv = (corner + 0.5 + cell) * 0.5;
   vColor = iColor;
 }`;
@@ -77,9 +81,10 @@ uniform sampler2D map;
 uniform float light;
 varying vec2 vUv;
 varying vec4 vColor;
+varying float vOver;
 void main() {
   vec4 t = texture2D(map, vUv);
-  gl_FragColor = vec4(vColor.rgb * t.rgb * light, vColor.a * t.a);
+  gl_FragColor = vec4(vColor.rgb * t.rgb * light, vColor.a * t.a * clamp(vOver * 2.5, 0.0, 1.0));
 }`;
 
 class Pool {
@@ -125,7 +130,7 @@ class Pool {
     this.geo.setAttribute('iColor', (this.iColor = attr(4)));
     this.geo.setAttribute('iSize', (this.iSize = attr(3)));
     this.geo.setAttribute('iVel', (this.iVel = attr(3)));
-    this.geo.setAttribute('iCell', (this.iCell = attr(1)));
+    this.geo.setAttribute('iCell', (this.iCell = attr(2)));
     this.geo.instanceCount = 0;
     const material = new THREE.ShaderMaterial({
       uniforms: { map: { value: map }, light: this.light },
@@ -154,7 +159,7 @@ class Pool {
     this.c0.set([s.c0.r, s.c0.g, s.c0.b], i * 3);
     this.c1.set([s.c1.r, s.c1.g, s.c1.b], i * 3);
     this.alpha[i] = s.alpha;
-    this.iCell.array[i] = s.cell;
+    (this.iCell.array as Float32Array).set([s.cell, s.ground ?? -1e4], i * 2);
   }
 
   /** Move a particle from slot `from` to slot `to` (filling the gap of a dead one). */
@@ -170,7 +175,7 @@ class Pool {
     copy(this.c0, 3);
     copy(this.c1, 3);
     copy(this.alpha, 1);
-    copy(this.iCell.array as Float32Array, 1);
+    copy(this.iCell.array as Float32Array, 2);
   }
 
   update(dt: number): void {
@@ -200,7 +205,7 @@ class Pool {
       sz[i * 3 + 1] = this.rot[i * 2];
       sz[i * 3 + 2] = this.phys[i * 3 + 2];
     }
-    for (const [a, k] of [[this.iPos, 3], [this.iColor, 4], [this.iSize, 3], [this.iVel, 3], [this.iCell, 1]] as const) {
+    for (const [a, k] of [[this.iPos, 3], [this.iColor, 4], [this.iSize, 3], [this.iVel, 3], [this.iCell, 2]] as const) {
       a.clearUpdateRanges();
       a.addUpdateRange(0, this.count * k);
       a.needsUpdate = true;

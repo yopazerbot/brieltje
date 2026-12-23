@@ -15,10 +15,12 @@ import { AIR_GAP, CarBody, groundPlane, PITCH_MAX, rideHeight, ROLL_MAX, skid } 
 import { crackSound, CarWear } from './carDamage';
 import { G, MASS, surfaceGrip, tyreForces, YAW_INERTIA } from './carGrip';
 import { CarLamps } from './carLights';
+import { mirrorStreet } from './carPaint';
 import { CarSound } from './carSound';
 import type { Brush, Point, World } from './collision';
 import { mood } from './mood';
 import { skidMarks } from './skidMarks';
+import type { WheelFx, WheelTouch } from './wheelFx';
 import type { Body } from '../../shared/carCrash.mjs';
 
 /**
@@ -224,6 +226,7 @@ function lens(): THREE.MeshStandardMaterial {
     );
   };
   m.customProgramCacheKey = () => 'car-lens';
+  mirrorStreet(m);
   return m;
 }
 const MATERIALS: Record<string, THREE.Material> = {
@@ -352,6 +355,14 @@ export function horizonReflection(m: THREE.MeshStandardMaterial): void {
   };
   m.customProgramCacheKey = () => 'car-paint-horizon';
 }
+for (const name of ['Glass', 'GlassDark']) mirrorStreet(MATERIALS[name] as THREE.MeshStandardMaterial);
+
+/** Whether one of these cars stands or drives within `r` m of `at` (its paint mirrors the street: world/carPaint.ts). */
+export function carWithin(at: THREE.Vector3, r: number): boolean {
+  for (const c of cars) if (c.ready && Math.abs(c.x - at.x) < r && Math.abs(c.z - at.z) < r && Math.abs(c.y - at.y) < r) return true;
+  return false;
+}
+
 /** The graphics preset changed (main.ts: applyQuality): `fine` on Medium and up, not on phones. */
 export function setCarDetail(fine: boolean): void {
   fineDetail = fine;
@@ -469,6 +480,8 @@ function contactShadow(spec: CarSpec): THREE.Mesh {
 const angle = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 
 export class Car {
+  /** What the tyres throw up: smoke, dust, spray (main.ts sets it; world/wheelFx.ts). */
+  static tyres: WheelFx | null = null;
   /** A car hit something (yours as you drive it, the others' from how they stop): main.ts shows it (world/crash.ts). */
   static onCrash: (hit: CrashHit) => void = () => {};
   /** The leaves, water and steam a car throws (world/crash.ts carFx): main.ts sets it. */
@@ -520,6 +533,9 @@ export class Car {
   private grip = [1, 1, 1, 1];
   /** m/s the front and rear tyres slide past their grip (the marks and the squeal) */
   private slideF = 0;
+  /** Where its four wheels touch, how they slide, and on what (world/wheelFx.ts); the time to the next bump in the road */
+  private touch: WheelTouch[] = [0, 1, 2, 3].map(() => ({ x: 0, y: 0, z: 0, slip: 0, mat: undefined }));
+  private nextBump = 0;
   private slideR = 0;
   /** It hit something this frame (the body jolts from its speed change, not the tyres') */
   private crashed = false;
@@ -634,6 +650,7 @@ export class Car {
       Object.assign(this.plainPaint, { roughness: 0.25, envMapIntensity: 1.3 });
     }
     horizonReflection(paint);
+    mirrorStreet(paint, Math.min(1, spec.metal * 2.2));
     horizonReflection(this.plainPaint);
     const own: Record<string, THREE.Material> = { Paint: paint, TailLight: this.taillight, LightBar: this.lamps.bar, GapLines: this.gapLine, BarLine: this.barLine };
     if (street || !spec.model.startsWith('proc:')) {
@@ -645,7 +662,10 @@ export class Car {
       d.lamp(this.taillight, true);
       this.lamps.lit = d.lamps;
       this.glass = (street ? [] : ['Glass', 'GlassDark', 'Trim']).map((name) => {
-        const m = (MATERIALS[name] as THREE.MeshStandardMaterial).clone();
+        const shared = MATERIALS[name] as THREE.MeshStandardMaterial;
+        const m = shared.clone();
+        m.onBeforeCompile = shared.onBeforeCompile; // a clone loses its look's shader
+        m.customProgramCacheKey = shared.customProgramCacheKey;
         if (name === 'Trim') d.paint(m); // the black cladding over the arches and along the sills: scraped and muddy too
         else d.glass(m);
         own[name] = m;
@@ -1444,6 +1464,11 @@ export class Car {
     const slid = (m: number) => Math.min(1, Math.max(0, (m - 0.4) / 4));
     const slip = local ? { front: slid(this.slideF), rear: slid(this.slideR) } : skid(this.speed, this.side, this.along, across, false);
     this.marks(slip, jump || this.flying);
+    if (!jump && !this.flying && Math.abs(this.speed) + Math.abs(this.side) > 0.5) {
+      for (let i = 0; i < 4; i++) this.touch[i].slip = i < 2 ? slip.front : slip.rear;
+      Car.tyres?.roll(this, d, dx / dt, dz / dt, this.touch); // smoke, dust, spray (world/wheelFx.ts)
+      this.jiggle(d);
+    }
     let paved = 0;
     let rough = 0;
     for (let i = 0; i < 4; i++) {
@@ -1527,6 +1552,11 @@ export class Car {
       this.under[i] = g.y;
       this.rise[i] = Math.max(-0.35, Math.min(0.35, g.y - this.y));
       this.rough[i] = !g.mat || ROUGH.test(g.mat);
+      const t = this.touch[i];
+      t.x = this.x + lx * c + lz * s;
+      t.y = g.y;
+      t.z = this.z - lx * s + lz * c;
+      t.mat = g.mat;
       this.grip[i] = surfaceGrip(g.mat, mood.wet, mood.snow);
     }
     const p = groundPlane(this.rise, this.axle.base, this.axle.track);
@@ -1571,6 +1601,17 @@ export class Car {
     r.roll += (p.roll - r.roll) * kt;
     r.lift += (p.lift - r.lift) * k;
     r.twist += (p.twist - r.twist) * k;
+  }
+
+  /** The road's own unevenness, a wheel at a time: a little on asphalt, more on cobbles, most on grass and earth. */
+  private jiggle(dt: number): void {
+    const v = Math.min(1, Math.abs(this.speed) / 14);
+    this.nextBump -= dt * (4 + 8 * v);
+    if (this.nextBump > 0 || v < 0.05) return;
+    this.nextBump = 0.5 + Math.random();
+    const i = Math.floor(Math.random() * 4);
+    const k = (this.rough[i] ? 0.13 : /cobble|sett|klinker|brick|track/i.test(this.touch[i].mat ?? '') ? 0.06 : 0.022) * v * (Math.random() < 0.5 ? -1 : 1);
+    this.motion.kick(i < 2 ? k : -k, i % 2 ? k : -k, k * 0.5);
   }
 
   /** Each sliding tyre on paving lays a strip of mark from where it was to where it is (world/skidMarks.ts). */
