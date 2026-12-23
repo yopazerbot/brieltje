@@ -7,7 +7,7 @@ import { WASH_GLSL, washUniforms } from './washShader';
 import type { GroundShadeUniforms } from './undergrowth';
 import { spruceShareGlsl } from './cardTrees';
 import { grassWinter } from './groundShade';
-import { GRASS_LOOK_GLSL } from './grassLook';
+import { GRASS_LOOK_GLSL, plotTone, slowTone } from './grassLook';
 
 /** How much the low sun shines through the blades from behind (the material's backlight); 0 for none. */
 export const grassBacklight = { value: 4 };
@@ -502,11 +502,11 @@ ${blades ? `          // A rough plot (world/fields.ts: half green, no crop decl
           transformed += vec3(gtRoot.x, gtY + gtBase + (gtOver.g - 0.5) * max(gtRough, gtOnHard), gtRoot.y);
           // Its colour: the ground's own, yellower or greener with the ground's slow variation, drier in rough grass,
           // each patch a little its own, lighter on a garden's light stripe as the ground is.
-          vGtTint = mix(vec3(1.06, 1.0, 0.78), vec3(0.95, 1.02, 1.1), gs.b) * mix(vec3(1.0), vec3(1.25, 1.12, 0.7), gtWild * gtMake.y)
+          vGtTint = mix(vec3(1.06, 1.0, 0.78), vec3(0.95, 1.02, 1.1), ${slowTone('gs')}) * mix(vec3(1.0), vec3(1.25, 1.12, 0.7), gtWild * gtMake.y)
             * (0.92 + 0.16 * gtMake.z) * mix(vec3(1.0), vec3(1.15, 1.13, 1.08), gtStripe);
           // As the ground under it (world/grassLook.ts), and less bright further off, where a blade is drawn wider.
           const vec3 gtLawn = vec3(0.086, 0.104, 0.021);
-          vGtTint = grassLook(gtLawn * vGtTint, gtRoot, grassWinter, 1.0) / gtLawn * mix(1.0, 0.72, smoothstep(4.0, 22.0, gtFar));
+          vGtTint = grassLook(gtLawn * vGtTint, gtRoot, grassWinter, 1.0) / gtLawn * ${plotTone('gs', 'gtFar')} * mix(1.0, 0.72, smoothstep(4.0, 22.0, gtFar));
           // Each blade its own: most green, one in five or so old and straw-coloured (more in the winter, and in rough grass),
           // a clump yellower or bluer than the next. Further off, where a blade is a pixel, they draw together to the
           // lawn's own colour: single pale blades read as specks strewn evenly over it.
@@ -550,7 +550,7 @@ ${blades ? `          // A rough plot (world/fields.ts: half green, no crop decl
           transformed.y *= 1.0 - 0.6 * min(1.0, length(gtWash.xy) + 0.6 * gtWash.z) * position.y;
           transformed += vec3(gtRoot.x, gtY + gtBase, gtRoot.y);
           // Its colour: yellower or greener with the ground's slow variation, drier in rough grass, each its own.
-          vGtTint = mix(vec3(1.06, 1.0, 0.78), vec3(0.95, 1.02, 1.1), gs.b) * mix(vec3(1.0), vec3(1.25, 1.12, 0.7), gtWild * gtMake.y)
+          vGtTint = mix(vec3(1.06, 1.0, 0.78), vec3(0.95, 1.02, 1.1), ${slowTone('gs')}) * mix(vec3(1.0), vec3(1.25, 1.12, 0.7), gtWild * gtMake.y)
             * (0.85 + 0.3 * gtMake.z) * (1.0 + 0.14 * gtMown);
 ` : `          float gtInside = step(0.9, gtGround.a) * step(max(abs(gtUv.x - 0.5), abs(gtUv.y - 0.5)), 0.49);
           // Where leaves gather: the sky half hidden (under a crown, along a wall or a hedge), not fully (indoors).

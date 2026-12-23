@@ -3,7 +3,7 @@ import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { terrain, terrainTexture } from './terrain';
 import { blockMaterial, surfaceMaterial } from './houseMeshes';
 import type { GrassData } from './houseData';
-import { GRASS_LOOK_GLSL } from './grassLook';
+import { GRASS_LOOK_GLSL, plotTone, slowTone } from './grassLook';
 import { snowOn } from './snowCover';
 import { wetOn } from './wetGround';
 import { compileDrawn, compileQuad } from './warmShaders';
@@ -309,6 +309,39 @@ const grassCover = new THREE.ShaderMaterial({
 });
 
 /**
+ * Each garden plot's own tone, laid over the finished shading: its third channel becomes `tone` times one and itself, so
+ * the plot's tone leads and the slow variation is left faintly in it; the other channels and the second image stay as
+ * they were (times one, plus nothing). No extra image, and nothing more per frame.
+ */
+const toneCover = new THREE.ShaderMaterial({
+  glslVersion: THREE.GLSL3,
+  vertexShader: `in float tone;
+    out float vTone;
+    void main() {
+      vTone = tone;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      gl_Position.y = -gl_Position.y; // the shading's rows run south, the camera's image north
+    }`,
+  fragmentShader: `layout(location = 0) out highp vec4 oShade;
+    layout(location = 1) out highp vec4 oContact;
+    in float vTone;
+    void main() {
+      if (vTone < 0.0) discard;
+      oShade = vec4(1.0, 1.0, vTone, 1.0);
+      oContact = vec4(1.0);
+    }`,
+  blending: THREE.CustomBlending,
+  blendSrc: THREE.ConstantColorFactor,
+  blendColor: new THREE.Color(0, 0, 1),
+  blendDst: THREE.SrcColorFactor,
+  blendSrcAlpha: THREE.ZeroFactor,
+  blendDstAlpha: THREE.OneFactor,
+  depthTest: false,
+  depthWrite: false,
+  side: THREE.DoubleSide,
+});
+
+/**
  * Hard ground (roads, pavements, drives, yards, squares) where it meets the grass and where the sky is hidden. A real
  * street's edge is never a clean line: earth washes onto the paving, then the grass itself creeps over it in ragged
  * tongues; along a wall's foot and under trees it stays damp and dark; and no stretch is one even colour. The bake's
@@ -393,7 +426,7 @@ export class GroundShade {
   /** Which area is read: -1 the house's, else one of `areas` */
   private reading = -1;
   /** The gardens and meadows known so far, as one flat mesh for the cover image */
-  private grass = { pos: [] as number[], attr: [] as number[] };
+  private grass = { pos: [] as number[], attr: [] as number[], tone: [] as number[] };
   /** The dusk sun's shadow of each bake, made in the background when a dusk comes (world/duskShade.ts) */
   readonly dusk = new DuskShade();
   /** The village's houses' sun beyond the shadow maps, from each bake's heights (world/wallSun.ts) */
@@ -478,9 +511,16 @@ export class GroundShade {
     this.duskUniforms();
   }
 
-  /** Gardens and meadows for the bakes to come (the ring's at the start, the village's with it). */
-  addGrass(data?: GrassData): void {
+  /**
+   * Gardens and meadows for the bakes to come (the ring's at the start, the village's with it). `gardens`: the back
+   * gardens made up behind the houses (world/backGardens.ts), mown lawns too where they lie in no small plot of the data.
+   */
+  addGrass(data?: GrassData, gardens: [number, number][][] = []): void {
     if (!data) return;
+    let tone = 0.5;
+    /** A plot's own tone by its first corner, the same on every visit. */
+    const toneOf = (ring: [number, number][]) => 0.1 + 0.5 * (Math.abs(Math.sin(Math.round(ring[0][0]) * 12.9898 + Math.round(ring[0][1]) * 78.233) * 43758.5453) % 1);
+    const small: [number, number][][] = [];
     const put = (rings: [number, number][][], g: [number, number, number, number]) => {
       const contour = rings[0].map(([x, z]) => new THREE.Vector2(x, z));
       const holes = rings.slice(1).map((r) => r.map(([x, z]) => new THREE.Vector2(x, z)));
@@ -489,6 +529,7 @@ export class GroundShade {
         for (const k of face) {
           this.grass.pos.push(all[k].x, 0, all[k].y);
           this.grass.attr.push(...g);
+          this.grass.tone.push(tone);
         }
       }
     };
@@ -504,6 +545,7 @@ export class GroundShade {
       });
       area = Math.abs(area) / 2;
       const a = (l.a * Math.PI) / 180;
+      tone = toneOf(ring);
       if (area > PASTURE) {
         // The cover image adds what overlaps: in a meadow of the crop data the meadow says what grows there.
         const [mx, mz] = ring.reduce(([sx, sz], [x, z]) => [sx + x / ring.length, sz + z / ring.length], [0, 0]);
@@ -511,7 +553,15 @@ export class GroundShade {
       }
       else if (area > LAWN) put(l.p, [0, 0, 0, 0.5]);
       else put(l.p, [Math.cos(a), Math.sin(a), l.w, 1]);
+      if (area <= PASTURE) small.push(ring);
     }
+    for (const ring of gardens) {
+      const [mx, mz] = ring.reduce(([sx, sz], [x, z]) => [sx + x / ring.length, sz + z / ring.length], [0, 0]);
+      if (small.some((r) => inRing(r, mx, mz))) continue; // its plot's lawn already
+      tone = toneOf(ring);
+      put([ring], [0, 0, 0, 0.5]);
+    }
+    tone = -1; // none of its own: the slow variation as it is
     // Each meadow its own length of grass (grazed short or left longer: a shade of its own from far off), by a number
     // from its middle (the same on every visit); a third still shows the swaths of the last cut, 3 m along its longest side.
     for (const m of data.meadows) {
@@ -836,11 +886,11 @@ export class GroundShade {
     renderer.autoClear = autoClear;
     renderer.setClearColor(clearColor, clearAlpha);
     for (const [o, m] of swapped) o.material = m;
-    lawns?.geometry.dispose();
     scene.background = background;
     scene.fog = fog;
     for (const [o, v] of keep) o.visible = v;
     if (dry) {
+      lawns?.geometry.dispose();
       compileQuad(renderer, this.combiner());
       wallSun.warm(renderer);
       return null;
@@ -877,6 +927,14 @@ export class GroundShade {
     Object.assign(combine.uniforms, uniforms);
     renderer.setRenderTarget(out);
     this.combine!.render(renderer);
+    if (lawns && !PHONE) {
+      lawns.geometry.setAttribute('tone', new THREE.Float32BufferAttribute(this.grass.tone, 1));
+      lawns.material = toneCover;
+      renderer.autoClear = false;
+      renderer.render(lawns, topCam);
+      renderer.autoClear = autoClear;
+    }
+    lawns?.geometry.dispose();
     renderer.setRenderTarget(before);
     wallSun.capture(renderer, topTarget!.depthTexture!, solidTarget!.depthTexture!, topCam, center, half, size, dir); // the heights, for the houses' sun
     for (const t of [sunTarget!, topTarget!, solidTarget!, cover!]) t.dispose();
@@ -917,12 +975,13 @@ if (grassDetail > 0.0) {
   }
   diffuseColor.rgb *= mix(1.0, gsClump, 0.35 + 0.4 * gsWild);
   // Patches a little yellower or greener, with the slow variation.
-  diffuseColor.rgb *= mix(vec3(1.06, 1.0, 0.78), vec3(0.95, 1.02, 1.1), gs.b);
+  diffuseColor.rgb *= mix(vec3(1.06, 1.0, 0.78), vec3(0.95, 1.02, 1.1), ${slowTone('gs')});
   // Rough grass: drier and paler on the tussocks, dark between them.
   diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * mix(vec3(0.62, 0.6, 0.45), vec3(1.22, 1.12, 0.72), smoothstep(0.7, 1.3, gsClump)), gsWild);
   // A mown stripe: the blades laid the other way catch more light.
   diffuseColor.rgb *= vec3(1.0 + 0.07 * gsStripe, 1.0 + 0.06 * gsStripe, 1.0 + 0.04 * gsStripe); // grown out since the last cut in autumn
   // Its colour through the year, with dry and thin patches on computers (world/grassLook.ts).
   diffuseColor.rgb = grassLook(diffuseColor.rgb, vGroundXZ, grassWinter, grassDetail - 1.0);
+  diffuseColor.rgb *= ${plotTone('gs', 'length(vViewPosition)')};
 }
 #endif`;

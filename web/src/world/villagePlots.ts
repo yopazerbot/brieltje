@@ -74,7 +74,7 @@ export const plotInputs: PlotInput[] = [];
  * fences with the boundaries, their trees into the village's trees (`kept.trees`, the list the tiles draw and main.ts
  * makes trunks of), their props handed to `gardens.props`; on a phone (`gardens.light`) the terraces and sheds only.
  */
-export async function villagePlots(kept: VillageData, drawn: Surroundings, models: THREE.Object3D[], ground: number, between: () => Promise<unknown>, gardens?: { light: boolean; props: (list: GardenProp[], sheds: GardenShed[], plants: FrontPlant[]) => void }): Promise<Prism[]> {
+export async function villagePlots(kept: VillageData, drawn: Surroundings, models: THREE.Object3D[], ground: number, between: () => Promise<unknown>, gardens?: { light: boolean; props: (list: GardenProp[], sheds: GardenShed[], plants: FrontPlant[], plots: Ring[]) => void }): Promise<Prism[]> {
   const groundAt = (x: number, z: number) => ground + terrain.height(x, z);
   const index = houseIndex(drawn, groundAt);
   const villagers = (await import('../data/villagers.json')).default as unknown as { walks: number[][]; bikes: number[][]; links: number[][] };
@@ -143,7 +143,9 @@ export async function villagePlots(kept: VillageData, drawn: Surroundings, model
   if (!gardens || NO_GARDENS) return [...r.value.covers, ...r.value.fronts];
   // Our hand-made houses among the generated ones (world/villageHouses.ts, named vh_) have back gardens as theirs.
   const modelHomes = models.filter((m) => String(m.userData.landmark).startsWith('vh_')).map((m) => (m.userData.replaces as Ring[] | undefined) ?? []);
-  const back = gardenSteps(input, { light: gardens.light, plots: r.value, grass: kept.grass, modelHomes });
+  // And the houses of the street models (Kapellenhoek, Molenhoek), within what those bring themselves (`standing`).
+  const streetHomes = models.filter((m) => /^(kapellenhoek|molenhoek(_end\d)?)$/.test(String(m.userData.landmark))).flatMap((m) => (m.userData.outlines as Ring[] | undefined) ?? []);
+  const back = gardenSteps(input, { light: gardens.light, plots: r.value, grass: kept.grass, modelHomes, streetHomes });
   let g = back.next();
   while (!g.done) {
     await between();
@@ -151,7 +153,7 @@ export async function villagePlots(kept: VillageData, drawn: Surroundings, model
   }
   drawn.posts.push(...g.value.posts);
   kept.trees.push(...g.value.trees); // the village's own list (drawn's too): drawn, walked against and on the map as the data's
-  gardens.props(g.value.props, g.value.sheds, g.value.plants);
+  gardens.props(g.value.props, g.value.sheds, g.value.plants, g.value.gardens.map((q) => q.ring));
   return [...r.value.covers, ...r.value.fronts, ...g.value.covers, ...g.value.blocks];
 }
 

@@ -43,14 +43,18 @@ for (const file of fs.readdirSync(new URL('../../public/models/', import.meta.ur
   if (buf.toString('ascii', 0, 4) !== 'glTF') continue;
   const gltf = JSON.parse(buf.toString('utf8', 20, 20 + buf.readUInt32LE(12)));
   const root = (gltf.nodes ?? []).find((n) => n.extras?.landmark);
-  if (root) models.push({ name: root.extras.landmark, replaces: root.extras.replaces ?? [], outlines: root.extras.outlines ?? [], clear: root.extras.clear ?? [] });
+  if (root) models.push({ name: root.extras.landmark, replaces: root.extras.replaces ?? [], outlines: root.extras.outlines ?? [], clear: root.extras.clear ?? [], solids: root.extras.solids ?? [] });
 }
 const houseModels = models.filter((m) => VILLAGE_HOUSES.some(([n]) => n === m.name));
 const otherModels = models.filter((m) => !houseModels.includes(m));
 
+const streetModels = models.filter((m) => /^(kapellenhoek|molenhoek(_end\d)?)$/.test(m.name));
+
 // Their doors and their own paving (data/modelDoors.json), as world/villagePlots.ts modelHouses gives them.
 const known = read('../data/modelDoors.json').models;
 const modelPaving = Object.values(known).flatMap((m) => m.paving.map((r) => Array.from({ length: r.length / 2 }, (_, i) => [r[2 * i], r[2 * i + 1]])));
+const asDoor = ([ax, az, bx, bz, nx, nz, k]) => ({ a: [ax, az], b: [bx, bz], n: [nx, nz], y: [0, 2.1], k, f: '' });
+const streetHouses = streetModels.flatMap((m, j) => m.outlines.flatMap((ring, i) => (known[m.name].doors[i].length ? [{ ring, key: 0x41000000 + j * 1000 + i, doors: known[m.name].doors[i].map(asDoor) }] : [])));
 const modelHouses = houseModels.flatMap((m) => {
   const doors = known[m.name]?.doors ?? [];
   if (doors.length !== m.replaces.length || !doors.some((d) => d.length)) return [];
@@ -86,12 +90,13 @@ const input = {
   walkways: [...villagers.walks, ...villagers.bikes],
   ...frontClear(read('../../shared/places.json').places),
   panels: PANEL_FENCES,
-  modelHouses,
+  modelHouses: [...modelHouses, ...streetHouses],
   modelPaving,
   groundAt,
+  standing: models.flatMap((m) => m.solids.map((s) => ({ m: s.m ?? '', y0: s.y0, y1: s.y1, p: [s.p] }))),
 };
 const plots = plotCovers(input);
-const options = { plots, grass: village.grass, modelHomes: houseModels.map((m) => m.replaces) };
+const options = { plots, grass: village.grass, modelHomes: houseModels.map((m) => m.replaces), streetHomes: streetModels.flatMap((m) => m.outlines) };
 const gardens = backGardens(input, options);
 const items = gardens.gardens.flatMap((g) => g.items.map((i) => ({ ...i, key: g.key })));
 // The front gardens' beds (world/frontGardens.ts) keep off all the back gardens' things keep off.
@@ -142,8 +147,10 @@ test('nothing on a house, a shed or any other wall of the village', () => {
     for (let i = -2; i <= 2; i++) for (let j = -2; j <= 2; j++) out.push(...(grid.get(`${Math.floor(x / 20) + i}|${Math.floor(z / 20) + j}`) ?? []));
     return out;
   };
+  // A carport's post may stand on a terrace.
+  const post = (ring) => Math.max(...ring.map((q) => Math.hypot(q[0] - ring[0][0], q[1] - ring[0][1]))) < 0.3;
   for (const i of items) {
-    const hit = around(middle(i.ring)).find((p) => overlaps(i.ring, p.p[0]));
+    const hit = around(middle(i.ring)).find((p) => overlaps(i.ring, p.p[0]) && !(i.what === 'terrace' && post(p.p[0])));
     assert.ok(!hit, `${i.what} at ${middle(i.ring).map((v) => v.toFixed(1))} runs into a ${hit?.m} block`);
   }
 });
@@ -166,7 +173,9 @@ test('nothing on a front path or drive, a street or a pond', () => {
 test('nothing on our models, their open ground, or near the private homes and the places the server plays on', () => {
   for (const i of items) {
     for (const m of otherModels) {
-      for (const ring of [...m.replaces, ...m.outlines]) assert.ok(!near(i.ring, ring, 2), `${i.what} at ${middle(i.ring).map((v) => v.toFixed(1))} by ${m.name}`);
+      // A street model's houses have gardens of their own: off their walls and all else the model brings.
+      if (streetModels.includes(m)) for (const ring of [...m.outlines, ...m.solids.map((s) => s.p)]) assert.ok(!overlaps(i.ring, ring), `${i.what} at ${middle(i.ring).map((v) => v.toFixed(1))} on ${m.name}`);
+      else for (const ring of [...m.replaces, ...m.outlines]) assert.ok(!near(i.ring, ring, 2), `${i.what} at ${middle(i.ring).map((v) => v.toFixed(1))} by ${m.name}`);
       for (const ring of m.clear) assert.ok(!overlaps(i.ring, ring), `${i.what} at ${middle(i.ring).map((v) => v.toFixed(1))} on ${m.name}'s open ground`);
     }
     for (const m of houseModels) for (const ring of m.replaces) assert.ok(!overlaps(i.ring, ring), `${i.what} at ${middle(i.ring).map((v) => v.toFixed(1))} on ${m.name}`);

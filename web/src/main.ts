@@ -5606,7 +5606,9 @@ async function buildVillage(): Promise<void> {
   const pavingPlan = planPaving(kept.prisms ?? [], between); // the church square's use, iron and weeds (world/pavingDetail.ts)
   // Paths and drives, drawn only; the front gardens' boundaries; the back gardens (their sheds and props: world/gardenProps.ts; no props on a phone).
   const frontMod = phone ? null : await import('./world/frontPlants').catch(() => null); // what grows in the front gardens (Medium and up)
-  const plotted = await villagePlots(kept, drawn, models, house.ground, between, { light: phone, props: (list, sheds, plants) => {
+  let gardenRings: Ring[] = []; // the back gardens' lawns, a tone each (world/groundShade.ts addGrass)
+  const plotted = await villagePlots(kept, drawn, models, house.ground, between, { light: phone, props: (list, sheds, plants, plots) => {
+    gardenRings = plots;
     frontMod?.frontPlants.build(plants, (x, z) => house.ground + terrain.height(x, z), blockMaterial('bed_soil', renderer).material);
     if (!phone) gardenProps.build(list, (x, z) => house.ground + terrain.height(x, z));
     gardenProps.buildSheds(sheds, (x, z) => house.ground + terrain.height(x, z), phone);
@@ -5789,7 +5791,7 @@ async function buildVillage(): Promise<void> {
   const centre = new THREE.Vector3(c.x, house.ground + terrain.height(c.x, c.y), c.y);
   tiles.showAll(); // every tile throws its shadow, however far the camera is now
   for (const m of models) m.visible = true;
-  groundShade.addGrass(data.grass);
+  groundShade.addGrass(data.grass, phone ? [] : gardenRings);
   setFarArea(data.area); // outside it the grass shows the far land (world/farLand.ts)
   groundShade.bakeVillage(renderer, scene, sun, [tiles.group], house.ground, centre, 345, phone ? 1024 : 2048);
   await between();

@@ -1,3 +1,5 @@
+import { phone as PHONE } from '../device';
+
 /**
  * The grass's colour as a garden round here has it (Yoshi, 15 Dec 2026: the village "as realistic, photorealistic as
  * possible, not like a cartoon"), the same for the ground's grass (world/groundShade.ts) and the blades round the eye
@@ -38,3 +40,18 @@ vec3 grassLook(vec3 c, vec2 at, float winter, float detail) {
   }
   return tone;
 }`;
+
+/**
+ * Each garden plot's own tone, on top of `grassLook`: `gs` is the ground's shading (world/groundShade.ts), whose third
+ * channel is the plot's tone on a garden's lawn (its fourth channel over 0.55), `far` how far off the eye is in metres.
+ * No two neighbours mow, feed and sow alike: from pale and dry to a deep green. From the air that tells their gardens
+ * apart. Close by only a hint of it is left, as a plot's edge often runs across an open lawn, where it showed as a line.
+ * Nothing on a phone, where the plots have no tone.
+ */
+export const plotTone = (gs: string, far: string): string =>
+  PHONE
+    ? 'vec3(1.0)'
+    : `mix(vec3(1.0), mix(vec3(1.7, 1.5, 1.2), vec3(0.62, 0.7, 0.58), smoothstep(0.15, 0.8, ${gs}.b)), smoothstep(0.54, 0.6, ${gs}.a) * mix(0.12, 1.0, smoothstep(20.0, 80.0, ${far})))`;
+
+/** The ground's slow variation, 0 yellower to 1 greener: the shading's third channel, even on a garden's lawn, where that holds `plotTone`. */
+export const slowTone = (gs: string): string => (PHONE ? `${gs}.b` : `mix(${gs}.b, 0.5, smoothstep(0.54, 0.6, ${gs}.a))`);

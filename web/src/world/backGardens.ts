@@ -18,7 +18,8 @@ import { HOMES } from '../../shared/homes.mjs';
  * (its front path's door, else the nearest street, else its door's), squared to its walls. The garden is the ground
  * straight behind it, as wide as the house, up to the first thing that stands (another house, a shed, a hedge or a fence
  * of the data), a street, a field, a wood, a declared meadow or water. One open beyond DEEP_MAX is furnished to a depth of
- * its own, without dividers; a paddock (world/groundShade.ts shades those) is left as it is. Nothing goes near our other
+ * its own and closed off there with the hedge or fence of its sides; a paddock (world/groundShade.ts shades those) is left
+ * as it is, but for the houses of the street models (Kapellenhoek, Molenhoek): a plot of theirs is fenced off from it. Nothing goes near our other
  * models, the landmarks, the private homes, the places the server plays on its own grid (as the front gardens:
  * frontClear) or the villagers' ways; nothing on a drive, the data's paving, a tree or a pond.
  *
@@ -31,7 +32,7 @@ import { HOMES } from '../../shared/homes.mjs';
 
 /** The deepest garden furnished (m); one open further is a paddock or a meadow, left as it is. */
 const DEEP_MAX = 34;
-/** A garden open beyond DEEP_MAX is furnished this deep (m), and up to this much deeper by its key (dividers end nowhere: none). */
+/** A garden open beyond DEEP_MAX is furnished this deep (m), and up to this much deeper by its key. */
 const OPEN_DEPTH = 14;
 const OPEN_MORE = 8;
 /** A lawn over this (m²) is a paddock (world/groundShade.ts PASTURE). */
@@ -66,6 +67,7 @@ const SWING = 0.07;
 const GREENHOUSE = 0.08;
 const COMPOST = 0.3;
 const VEGETABLES = 0.12;
+const PATH = 0.6;
 /** The dividers' shares: a clipped hedge, a wooden fence, concrete plates, a mesh fence. */
 const DIV_HEDGE = 0.45;
 const DIV_WOOD = 0.25;
@@ -156,6 +158,8 @@ export interface GardenOptions {
    * house's wall blocks and roofs it stands in for). A home as a generated house is, with a back garden of its own.
    */
   modelHomes?: Pt[][][];
+  /** The houses of our street models (their `outlines`): a back garden each, their fronts are the models' own. Not on a phone. */
+  streetHomes?: Pt[][];
 }
 
 type Pt = [number, number];
@@ -263,6 +267,15 @@ export function* gardenSteps(input: PlotInput, options: GardenOptions = {}, slic
   // A hand-made house stands as the house it stands in for: no more than its outline is kept clear.
   const ringKey = (r: Pt[]) => `${r[0][0]}|${r[0][1]}|${r.length}`;
   const homeRings = new Set((options.modelHomes ?? []).flat().map(ringKey));
+  // Round a street model's houses, only the gardens of such houses.
+  const streetHomes = light ? [] : (options.streetHomes ?? []);
+  const streetSide = new Rings<Stop>();
+  let atStreet = false;
+  for (const ring of streetHomes) {
+    homeRings.add(ringKey(ring));
+    streetSide.add(ring, MODEL_CLEAR, 'keep');
+    standing.add(ring, 0, 'wall');
+  }
   for (const ring of input.models) if (!homeRings.has(ringKey(ring))) keep.add(ring, MODEL_CLEAR, 'keep');
   for (const ring of input.standIns ?? []) if (!homeRings.has(ringKey(ring))) keep.add(ring, MODEL_CLEAR, 'keep');
   for (const ring of (options.modelHomes ?? []).flat()) standing.add(ring, 0, 'wall');
@@ -299,7 +312,7 @@ export function* gardenSteps(input: PlotInput, options: GardenOptions = {}, slic
     if (onStreet(x, z)) return 'keep';
     const s = standing.at(x, z, margin);
     if (s) return s;
-    const k = keep.at(x, z);
+    const k = keep.at(x, z) ?? (atStreet ? undefined : streetSide.at(x, z));
     if (k) return k;
     if (covers.at(x, z).some((c) => isWild(c) || c.m === 'road')) return 'edge';
     return null;
@@ -356,6 +369,10 @@ export function* gardenSteps(input: PlotInput, options: GardenOptions = {}, slic
     doorsOf.set(best, [...(doorsOf.get(best) ?? []), ...doors]);
   }
   const homes = new Map<Prism, Prism[]>([...doorsOf.keys()].map((p) => [p, [p]]));
+  for (const ring of streetHomes) {
+    const p: Prism = { m: 'street', y0: 0, y1: 3, p: [ring] };
+    homes.set(p, [p]);
+  }
   // The hand-made houses: their rings as blocks, the first (its wall block's: world/villageHouses.test.mjs) its key's.
   for (const rings of options.modelHomes ?? []) {
     if (!rings.length) continue;
@@ -379,6 +396,14 @@ export function* gardenSteps(input: PlotInput, options: GardenOptions = {}, slic
   for (const w of plots?.ways ?? []) {
     const p = ground.at(w.from[0] - w.n[0] * 0.3, w.from[1] - w.n[1] * 0.3);
     if (p && (!frontOf.has(p) || w.kind === 'path')) frontOf.set(p, w.n);
+  }
+  // A street model's house has its front where its door is (data/modelDoors.json).
+  const modelDoorsOf = new Map((input.modelHouses ?? []).map((h) => [ringKey(h.ring), h.doors]));
+  for (const p of homes.keys()) {
+    if (p.m !== 'street') continue;
+    const doors = modelDoorsOf.get(ringKey(p.p[0])) ?? [];
+    const d = doors.find((o) => o.k === 'd') ?? doors[0];
+    if (d) frontOf.set(p, [d.n[0], d.n[1]]);
   }
   /** A home's key: from the corner of its door's block furthest west (then north), as world/houseKeys.ts keys a house. */
   const keyOf = (p: Prism) => {
@@ -425,11 +450,12 @@ export function* gardenSteps(input: PlotInput, options: GardenOptions = {}, slic
 
   // In the order of the houses' keys, so every page puts the same things in the same gardens (a later garden keeps off an
   // earlier one's).
-  const order = [...homes.keys()].map((p) => ({ p, key: keyOf(p) })).sort((a, b) => a.key - b.key);
+  const order = [...homes.keys()].map((p) => ({ p, key: keyOf(p) })).sort((a, b) => Number(a.p.m === 'street') - Number(b.p.m === 'street') || a.key - b.key);
   let done = 0;
   for (const { p: main, key } of order) {
     if (++done % slice === 0) yield;
     const feet = homes.get(main)!;
+    atStreet = main.m === 'street';
     const floor = main.m === 'model' ? area(main.p[0]) : feet.reduce((s, p) => s + area(p.p[0]), 0);
     if (floor < HOUSE_MIN || floor > HOUSE_MAX) continue;
     const corners = feet.flatMap((p) => p.p[0]);
@@ -480,7 +506,7 @@ export function* gardenSteps(input: PlotInput, options: GardenOptions = {}, slic
     const rect = (u0: number, u1: number, a0: number, a1: number): Pt[] => [at(u0, a0), at(u1, a0), at(u1, a1), at(u0, a1)].map(([x, z]) => [round(x), round(z)] as Pt);
 
     // The front: its beds and plants. Before a hand-made house only where its model's doors are known.
-    if (!light && main.m !== 'model') planted(frontGarden({ key, rings: feet.map((p) => p.p[0]), front: f, openings: feet.flatMap((p) => openingsOf.get(p) ?? []), clear }));
+    if (!light && main.m !== 'model' && !atStreet) planted(frontGarden({ key, rings: feet.map((p) => p.p[0]), front: f, openings: feet.flatMap((p) => openingsOf.get(p) ?? []), clear }));
     else if (!light && known.has(ringKey(main.p[0]))) {
       const by = (q: Pt) => Math.hypot(q[0] - cx, q[1] - cz) < 40;
       planted(frontGarden({ key, rings: feet.map((p) => p.p[0]), front: f, openings: modelDoors.filter((o) => by(o.a)), clear, models: modelRings.filter((r) => r.some(by)) }));
@@ -515,11 +541,11 @@ export function* gardenSteps(input: PlotInput, options: GardenOptions = {}, slic
     }
     if (!run) continue;
     const span = cols.slice(run[0], run[1] + 1);
-    // Open all the way on most columns: a garden that runs into a big lawn. It is furnished to a depth of its own, without
-    // dividers; a paddock (a plot over PADDOCK m² of lawn: world/groundShade.ts) is left as it is.
+    // Open all the way on most columns: a garden that runs into a big lawn. It is furnished to a depth of its own and closed
+    // off there; a paddock (a plot over PADDOCK m² of lawn: world/groundShade.ts) is left as it is.
     const open = span.filter((c) => c.by === 'open').length > span.length / 2;
     const mid = (span[0].a + span[span.length - 1].a) / 2;
-    if (open && paddocks.at(...at(12, mid))) continue;
+    if (open && !atStreet && paddocks.at(...at(12, mid))) continue;
     const depth = Math.min(open ? OPEN_DEPTH + OPEN_MORE * stable(key, 207) : Infinity, ...span.map((c) => c.depth));
     const a0 = run[0] === 0 ? s0 : span[0].a - 0.3;
     const a1 = run[1] === cols.length - 1 ? s1 : span[span.length - 1].a + 0.3;
@@ -554,51 +580,63 @@ export function* gardenSteps(input: PlotInput, options: GardenOptions = {}, slic
       // The dividers along both sides: a hedge or a fence from the terrace's end (a neighbour's done one stands already).
       const d = h(221);
       const kind = d < DIV_HEDGE ? 'hedge' : d < DIV_HEDGE + DIV_WOOD ? 'wood' : d < DIV_HEDGE + DIV_WOOD + DIV_PLATE ? 'plate' : 'mesh';
+      /** One of them from `from` to `to`: along a side (`at` across the garden), or along the far end (`at` into it). */
+      const divider = (from: number, to: number, line: number, across: boolean) => {
+        const strip = (f0: number, half: number) => (across ? rect(line - half, line + half, f0, to) : rect(f0, to, line - half, line + half));
+        const [a, b] = across ? [at(line, from), at(line, to)] : [at(from, line), at(to, line)];
+        /** Posts along it, `half` thick, as blocks */
+        const posts = (m: string, step: number, half: number, top: number) => {
+          for (const [p, dir] of piersAlong([a, b], step)) {
+            const q = (x: number, y: number): Pt => [p[0] + dir[0] * x - dir[1] * y, p[1] + dir[1] * x + dir[0] * y];
+            put(block(m, -0.15, top, [q(-half, -half), q(half, -half), q(half, half), q(-half, half)]));
+          }
+        };
+        let r: Pt[];
+        if (kind === 'hedge') {
+          const half = 0.28 + 0.1 * h(222);
+          r = strip(across ? from : from + half, half);
+          put({ ...block('nb_hedge', -0.15, +(1.5 + 0.4 * h(223)).toFixed(2), r), hedgeKind: h(224) < 0.55 ? 0.2 : 0.6 } as Prism);
+        } else if (kind === 'wood') {
+          // Timber panels 1.8 m high between square posts.
+          r = strip(from, 0.02);
+          put(block('cladding', -0.15, 1.8, r));
+          posts('cladding', 1.8, 0.045, 1.88);
+        } else if (kind === 'plate') {
+          // Precast concrete plates between posts, as the panel fences along the lanes (world/plots.ts).
+          r = strip(from, 0.025);
+          put(block('pole', -0.15, PANEL_TOP, r));
+          posts('pole', 2, 0.06, PANEL_TOP + 0.08);
+        } else {
+          const top = +(1 + 0.25 * h(225)).toFixed(2);
+          r = strip(from, 0.015);
+          put(block('fence', -0.15, top, r));
+          for (const [p] of piersAlong([a, b], 2.5)) out.posts.push([Math.round(p[0] * 100) / 100, Math.round(p[1] * 100) / 100, +(top + 0.05).toFixed(2)]);
+        }
+        garden.items.push({ what: kind === 'hedge' ? 'hedge' : 'fence', ring: r });
+      };
+      const free = (x: number, z: number, tree = 0.8) => !(stopAt(x, z, 0.5) || flat.at(x, z, 0.3) || trees.some(x, z, (q) => Math.hypot(q[0] - x, q[1] - z) < tree));
+      const sides: boolean[] = [];
       for (const [side, edge] of [[a0, a0 === s0], [a1, a1 === s1]] as [number, boolean][]) {
-        if (!edge || open) continue; // the garden stops short of the house's side: a neighbour's wall or the data's hedge is there
-        // The samples along the line that are free, walked back from the far end.
+        sides.push(false);
+        if (!edge) continue; // the garden stops short of the house's side: a neighbour's wall or the data's hedge is there
+        // The samples along the line that are free, walked back from the far end; closed off there, a way in stays open by the house.
         let from = depth;
-        for (let t = depth; t >= Math.max(0.6, terrace * 0.5); t -= STEP) {
-          const [x, z] = at(t, side);
-          if (stopAt(x, z, 0.5) || flat.at(x, z, 0.3) || trees.some(x, z, (q) => Math.hypot(q[0] - x, q[1] - z) < 0.8)) break;
+        for (let t = depth; t >= Math.max(open ? 1.4 : 0.6, terrace * 0.5); t -= STEP) {
+          if (!free(...at(t, side))) break;
           from = t;
         }
         if (depth - from < 3) continue;
-        const a = at(from, side);
-        const b = at(depth, side);
-        if (kind === 'hedge') {
-          const half = 0.28 + 0.1 * h(222);
-          const top = +(1.5 + 0.4 * h(223)).toFixed(2);
-          const r = rect(from + half, depth, side - half, side + half);
-          put({ ...block('nb_hedge', -0.15, top, r), hedgeKind: h(224) < 0.55 ? 0.2 : 0.6 } as Prism);
-          garden.items.push({ what: 'hedge', ring: r });
-        } else if (kind === 'wood') {
-          // Timber panels 1.8 m high between square posts.
-          const r = rect(from, depth, side - 0.02, side + 0.02);
-          put(block('cladding', -0.15, 1.8, r));
-          for (const [p, dir] of piersAlong([a, b], 1.8)) {
-            const q = (x: number, y: number): Pt => [p[0] + dir[0] * x - dir[1] * y, p[1] + dir[1] * x + dir[0] * y];
-            put(block('cladding', -0.15, 1.88, [q(-0.045, -0.045), q(0.045, -0.045), q(0.045, 0.045), q(-0.045, 0.045)]));
-          }
-          garden.items.push({ what: 'fence', ring: r });
-        } else if (kind === 'plate') {
-          // Precast concrete plates between posts, as the panel fences along the lanes (world/plots.ts).
-          const r = rect(from, depth, side - 0.025, side + 0.025);
-          put(block('pole', -0.15, PANEL_TOP, r));
-          for (const [p, dir] of piersAlong([a, b], 2)) {
-            const q = (x: number, y: number): Pt => [p[0] + dir[0] * x - dir[1] * y, p[1] + dir[1] * x + dir[0] * y];
-            put(block('pole', -0.15, PANEL_TOP + 0.08, [q(-0.06, -0.06), q(0.06, -0.06), q(0.06, 0.06), q(-0.06, 0.06)]));
-          }
-          garden.items.push({ what: 'fence', ring: r });
-        } else {
-          const top = +(1 + 0.25 * h(225)).toFixed(2);
-          const r = rect(from, depth, side - 0.015, side + 0.015);
-          put(block('fence', -0.15, top, r));
-          for (const [p] of piersAlong([a, b], 2.5)) out.posts.push([Math.round(p[0] * 100) / 100, Math.round(p[1] * 100) / 100, +(top + 0.05).toFixed(2)]);
-          garden.items.push({ what: 'fence', ring: r });
-        }
+        divider(from, depth, side, false);
+        sides[sides.length - 1] = true;
       }
-
+      // The far end of a garden that is open there, between its sides' lines (off their own blocks).
+      if (open) {
+        const e0 = a0 + (sides[0] ? 0.55 : 0);
+        const e1 = a1 - (sides[1] ? 0.55 : 0);
+        let all = e1 - e0 >= 2.5;
+        for (let a = e0; all && a <= e1; a += STEP) all = free(...at(depth, a), 1.2);
+        if (all) divider(sides[0] ? a0 + 0.02 : e0, sides[1] ? a1 - 0.02 : e1, depth, true);
+      }
     }
 
     // The shed at the far end, in a corner, its door toward the house; none where the data has one there already.
@@ -637,6 +675,15 @@ export function* gardenSteps(input: PlotInput, options: GardenOptions = {}, slic
         shed = r;
         shedSpan = [b0, b1];
         garden.items.push({ what: 'shed', ring: r });
+        // Slabs from the terrace to its door.
+        if (!light && h(237) < PATH) {
+          const mid = (b0 + b1) / 2;
+          const way = rect(Math.max(terrace, 0.4) + 0.02, back - sd - 0.35, mid - 0.32, mid + 0.32);
+          if (back - sd - terrace > 3 && clear(way, 0.02, true)) {
+            out.covers.push(cover(h(238) < 0.6 ? 'pave_light' : 'gravel', way));
+            keepFlat('path', way);
+          }
+        }
         break;
       }
     }
