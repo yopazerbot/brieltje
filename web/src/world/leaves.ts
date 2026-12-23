@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { wind } from './wind';
+import { BARE_CUT, BARE_FRAGMENT_PARS, BARE_LOD, BARE_VERTEX, BARE_VERTEX_PARS, bareCrownTexture } from './bareCrown';
 import { spruceShareGlsl } from './cardTrees';
 
 /**
@@ -107,9 +108,10 @@ export function leafTexture(): THREE.DataTexture {
  * Light a standard material's fragment shader as leaves take it: as plain diffuse surfaces (leaves this
  * rough hardly gloss, a few percent), the sun, the sky and the surroundings' light all in full, without
  * the gloss's sums and look-ups. `through`: how much of the sun shines through a leaf lit from behind
- * (thin leaves glow yellow-green against the light; 0 for none).
+ * (thin leaves glow yellow-green against the light; 0 for none). `wood`: a GLSL global, 1 where the pixel is a twig, which
+ * lets nothing through.
  */
-export function leafLight(fragmentShader: string, through = 0): string {
+export function leafLight(fragmentShader: string, through = 0, wood = ''): string {
   return fragmentShader
     .replace(
       '#include <lights_physical_pars_fragment>',
@@ -119,7 +121,7 @@ export function leafLight(fragmentShader: string, through = 0): string {
         ${through > 0
           ? `// Lit from behind, the light through the leaves: yellower, strongest looking towards the sun.
         float leafBack = max(0.0, -leafSun) * (0.35 + 0.65 * max(0.0, dot(-geometryViewDir, directLight.direction)));
-        reflectedLight.directDiffuse += leafBack * ${through.toFixed(3)} * directLight.color * BRDF_Lambert(material.diffuseContribution) * vec3(1.25, 1.3, 0.55);`
+        reflectedLight.directDiffuse += leafBack * ${through.toFixed(3)}${wood && ` * (1.0 - ${wood})`} * directLight.color * BRDF_Lambert(material.diffuseContribution) * vec3(1.25, 1.3, 0.55);`
           : ''}
         reflectedLight.directDiffuse += saturate(leafSun) * directLight.color * BRDF_Lambert(material.diffuseContribution);
       }
@@ -153,11 +155,11 @@ export function leafLight(fragmentShader: string, through = 0): string {
  * `falling`: the crown loses its leaves by the date (world/wind.ts `bare`, from world/season.ts leafYear), as the leaf
  * cards do on Medium and up (world/leafCards.ts), for the smooth crowns of Low and the phones, which have no branches
  * to show. By the end of November about half the trees have lost over half their leaves (a number from the tree's
- * place); in winter every crown but the evergreens is a thin, see-through mass of grey-brown twigs: twig-sized bits
- * laid on in the crown's own space, more of them towards its middle, the sky and the trunk showing between. The
+ * place); in winter every crown but the evergreens is bare: limbs and twigs from a drawn picture, seen through the shell
+ * (world/bareCrown.ts), the sky and the trunk showing between, and no leaf left. The
  * evergreens (holly, the odd conifer: one crown in sixteen) are as many as the spruces where the Medium and up trees
  * have them, in the Sparrenhof's wood (world/cardTrees.ts spruceShareGlsl), so that wood stays green and the broad-leaved
- * trees round the café and along the roads go bare. Nothing allocated: one hash and a few sums per pixel.
+ * trees round the café and along the roads go bare.
  */
 export function leafy(material: THREE.MeshStandardMaterial, metres: number, ragged = 0.7, through = 0.45, falling = false): void {
   const holes = metres >= 2;
@@ -166,8 +168,11 @@ export function leafy(material: THREE.MeshStandardMaterial, metres: number, ragg
   material.onBeforeCompile = (shader, renderer) => {
     before.call(material, shader, renderer);
     shader.uniforms.leafMap = map;
-    if (falling) shader.uniforms.leafBare = wind.bare;
-    shader.vertexShader = shader.vertexShader.replace('#include <common>', `#include <common>\nvarying vec3 vLeafAt;\nvarying vec3 vLeafFacing;${falling ? '\nuniform float leafBare;\nvarying float vLeafBare;' : ''}`).replace(
+    if (falling) {
+      shader.uniforms.leafBare = wind.bare;
+      shader.uniforms.bareMap = { value: bareCrownTexture() };
+    }
+    shader.vertexShader = shader.vertexShader.replace('#include <common>', `#include <common>\nvarying vec3 vLeafAt;\nvarying vec3 vLeafFacing;${falling ? `\nuniform float leafBare;\nvarying float vLeafBare;\n${BARE_VERTEX_PARS}` : ''}`).replace(
       '#include <begin_vertex>',
       `#include <begin_vertex>
       vLeafAt = position / ${metres.toFixed(3)};
@@ -176,7 +181,8 @@ export function leafy(material: THREE.MeshStandardMaterial, metres: number, ragg
       #endif
       vLeafFacing = normal;
       ${falling
-        ? `vLeafBare = 0.0;
+        ? `${BARE_VERTEX}
+      vLeafBare = 0.0;
       #ifdef USE_INSTANCING
       {
         // A number from the tree's place, by a hash without sin() (sin() this far from the origin differs between
@@ -202,11 +208,17 @@ export function leafy(material: THREE.MeshStandardMaterial, metres: number, ragg
       #endif`
         : ''}`,
     );
-    shader.fragmentShader = leafLight(shader.fragmentShader, through)
-      .replace('#include <common>', `#include <common>\nuniform sampler2D leafMap;\nvarying vec3 vLeafAt;\nvarying vec3 vLeafFacing;${falling ? '\nvarying float vLeafBare;' : ''}`)
+    shader.fragmentShader = leafLight(shader.fragmentShader, through, falling ? 'leafWood' : '')
+      .replace('#include <common>', `#include <common>\nuniform sampler2D leafMap;\nvarying vec3 vLeafAt;\nvarying vec3 vLeafFacing;${falling ? `\nvarying float vLeafBare;\nfloat leafWood = 0.0;\n${BARE_FRAGMENT_PARS}` : ''}`)
       .replace(
         '#include <map_fragment>',
-        `vec3 leafSide = vLeafFacing * vLeafFacing;
+        `${falling ? `float bareLod = ${BARE_LOD};
+        if (vLeafBare > 0.995) {
+          // Quite bare: the drawn limbs and twigs only.
+          if (bareWood(bareLod) < ${BARE_CUT.toFixed(2)}) discard;
+          leafWood = 1.0;
+        } else {` : ''}
+        vec3 leafSide = vLeafFacing * vLeafFacing;
         leafSide *= leafSide;
         leafSide /= leafSide.x + leafSide.y + leafSide.z;
         vec4 leafTexel = texture2D(leafMap, vLeafAt.zy) * leafSide.x + texture2D(leafMap, vLeafAt.xz) * leafSide.y + texture2D(leafMap, vLeafAt.xy) * leafSide.z;
@@ -218,20 +230,26 @@ export function leafy(material: THREE.MeshStandardMaterial, metres: number, ragg
         float leafThin = smoothstep(0.55, 0.85, (0.5 + 0.5 * sin(vLeafAt.x * 2.3 + vLeafAt.y * 0.7) * sin(vLeafAt.z * 1.9 - vLeafAt.y * 0.9)));
         leafCut = max(leafCut, 0.035 * leafThin * smoothstep(-0.45, -0.85, vLeafFacing.y));`
           : ''}
-        if (leafTexel.a < leafCut) discard;
-        diffuseColor.rgb *= leafTexel.r * ${(1 / mean).toFixed(3)};
         ${falling
-          ? `if (vLeafBare > 0.0) {
-          // Fallen: twig-sized bits (about 6 cm) kept, fewer towards the outline and between the clumps; the rest the
-          // sky and the trunk through it. Bare, about a quarter of the crown is left, grey-brown.
+          ? `bool leafGone = leafTexel.a < leafCut;
+        if (vLeafBare > 0.0) {
+          // Falling: twig-sized bits (about 6 cm) of the leaves gone, first towards the outline and between the clumps,
+          // and the limbs and twigs behind them to be seen.
           float bCell = fract(sin(dot(floor(vLeafAt * 50.0), vec3(12.9898, 78.233, 37.719))) * 43758.5453);
           float bKeep = bCell * 0.65 + leafTexel.a * 0.35 - leafEdge * 0.25;
-          if (bKeep < vLeafBare * 0.72) discard;
+          leafGone = leafGone || bKeep < vLeafBare * mix(0.72, 1.05, smoothstep(0.6, 1.0, vLeafBare));
+          if (leafGone && bareWood(bareLod) < ${BARE_CUT.toFixed(2)}) discard;
+        } else if (leafGone) discard;
+        if (leafGone) {
+          diffuseColor.rgb = vec3(0.13, 0.11, 0.095);
+          leafWood = 1.0;
+        } else diffuseColor.rgb *= leafTexel.r * ${(1 / mean).toFixed(3)};
         }`
-          : ''}`,
+          : `if (leafTexel.a < leafCut) discard;
+        diffuseColor.rgb *= leafTexel.r * ${(1 / mean).toFixed(3)};`}`,
       );
   };
   const key = material.customProgramCacheKey.bind(material);
-  material.customProgramCacheKey = () => `${key()}|leafy${metres}|${ragged}|${through}${falling ? '|falling' : ''}`;
+  material.customProgramCacheKey = () => `${key()}|leafy${metres}|${ragged}|${through}${falling ? '|falling2' : ''}`;
   material.needsUpdate = true;
 }
