@@ -306,6 +306,13 @@ export function* gardenSteps(input: PlotInput, options: GardenOptions = {}, slic
   const treeNear = (x: number, z: number, r: number) =>
     trees.some(x, z, (t) => Math.hypot(t[0] - x, t[1] - z) < r) || placedTrees.some((t) => Math.hypot(t[0] - x, t[1] - z) < r);
   const cars = new Points(input.cars, (c) => [c[0], c[1]]);
+  /** The way out of every door and garage door, a neighbour's too: no hedge or fence of a garden before one. */
+  const outs = new Rings<Stop>();
+  for (const o of [...input.openings, ...(input.modelHouses ?? []).flatMap((m) => m.doors)]) {
+    if (o.k !== 'd' && o.k !== 'g') continue;
+    const [dx, dz] = [o.n[0] * (o.k === 'g' ? 4.5 : 1.5), o.n[1] * (o.k === 'g' ? 4.5 : 1.5)];
+    outs.add([o.a, o.b, [o.b[0] + dx, o.b[1] + dz], [o.a[0] + dx, o.a[1] + dz]], 0, 'keep');
+  }
 
   /** What stops the ground at (x, z) being a garden's: a street, a field or a wood, something standing, ground kept clear. */
   const stopAt = (x: number, z: number, margin: number): Stop | null => {
@@ -614,7 +621,8 @@ export function* gardenSteps(input: PlotInput, options: GardenOptions = {}, slic
         }
         garden.items.push({ what: kind === 'hedge' ? 'hedge' : 'fence', ring: r });
       };
-      const free = (x: number, z: number, tree = 0.8) => !(stopAt(x, z, 0.5) || flat.at(x, z, 0.3) || trees.some(x, z, (q) => Math.hypot(q[0] - x, q[1] - z) < tree));
+      const free = (x: number, z: number, tree = 0.8) =>
+        !(stopAt(x, z, 0.5) || flat.at(x, z, 0.3) || outs.at(x, z, 0.3) || cars.some(x, z, (c) => Math.hypot(c[0] - x, c[1] - z) < 2.8) || trees.some(x, z, (q) => Math.hypot(q[0] - x, q[1] - z) < tree));
       const sides: boolean[] = [];
       for (const [side, edge] of [[a0, a0 === s0], [a1, a1 === s1]] as [number, boolean][]) {
         sides.push(false);
