@@ -28,7 +28,9 @@ over trousers) bend as one skin, and the blend at a joint is about one limb thic
 soles follow only the foot, so a planted sole stays flat. LOD1 is the same figure built again from fewer
 segments without the small details, weighted the same way.
 
-The clips are made here too, frame by frame: the legs by two-bone IK to planted feet (a planted foot moves
+The walks, the lurches, the run and the idles are recordings of real people, drunk or limping (tools/zombie_moves.py,
+which needs tools/recorded.py's file); each walk's loop distance goes into the GLB (the animation's extras: way). The
+one-off clips are made here, frame by frame, from the stance of a walk made the same way: the legs by two-bone IK to planted feet (a planted foot moves
 back at exactly the walking speed, so a loop's distance is known: the script measures it again with
 Blender's own evaluation), the hips lowered just enough that no planted leg is stretched (smoothed), the
 rest from a few angles per bone; arms aim at an elevation in the world and turn with the chest. Clips
@@ -63,6 +65,9 @@ import sys
 import bpy
 import numpy as np
 from mathutils import Euler, Matrix, Quaternion, Vector
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import zombie_moves  # noqa: E402  (the recorded walks and idles, tools/zombie_moves.py)
 
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 OUT = argv[0] if argv else os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "web", "public", "models", "zombies.glb")
@@ -1443,6 +1448,8 @@ class Pose:
 
 def solve(B, p):
     """Bone rotations Q (relative, in the figure's axes) and each bone's rest-to-pose transform G."""
+    if isinstance(p, zombie_moves.Pose):  # a recorded moment
+        return zombie_moves.solve(p.figure, p)
     Q, G = {}, {}
 
     def place(b, q, off=None):
@@ -1831,6 +1838,12 @@ def clips_for(B):
         fl = {k_: [(kk[0], kk[1] * 0.7) + tuple(kk[2:]) for kk in tr] for k_, tr in fl.items()}
     out["Flinch"] = (12, oneshot(B, base, fl, ankles, feet), False, None)
     out["Fall"] = (36, fall(B, base, ref), False, None)
+    # The walks and the idle from recordings of real people, in place of the ones made above (which still give the
+    # one-off clips the stance they begin from).
+    for name in zombie_moves.MOVES[B.v]:
+        T, pose, way, _ = zombie_moves.clip(B, name, PARENT, NAMES)
+        n = STEP * int(round(T * FPS / STEP))
+        out[name] = (n, lambda t, f=pose, k=T * FPS / n: f(t * k), True, dict(D=way, T=n / FPS) if way else None)
     return out
 
 
@@ -2021,7 +2034,7 @@ for v in ORDER:
             rel = [y - speed * t for t, y, _ in run]
             worst = max(worst, max(rel) - min(rel), max(x for *_, x in run) - min(x for *_, x in run))
             speeds.append((run[-1][1] - run[0][1]) / (run[-1][0] - run[0][0]))
-        ci["measured_speed"] = float(np.mean(speeds))
+        ci["measured_speed"] = float(np.mean(speeds)) if speeds else speed  # (a run has no foot flat for two keys)
         ci["measured_loop"] = ci["measured_speed"] * n / FPS
         ci["slide"] = worst
         del ci["planted"]
@@ -2171,6 +2184,11 @@ for m in j["meshes"]:
     if m.get("name", "").endswith("__lod0"):
         m["name"] = m["name"][:-6]
 j, bin_ = repack(j, bin_)
+# How far a round of each walk carries it (m): the game plays it at the speed the zombie goes (web/src/world/zombies.ts).
+for a in j["animations"]:
+    v, clip = a["name"].split("_", 1)
+    if "loop_distance" in REPORT[v]["clips"].get(clip, {}):
+        a["extras"] = {"way": round(REPORT[v]["clips"][clip]["loop_distance"], 4)}
 write_glb(OUT, j, bin_)
 
 

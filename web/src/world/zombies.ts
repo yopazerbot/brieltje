@@ -634,6 +634,9 @@ export class Zombies {
               steps++;
             }
             if (steps > 0 && back > 0) entry.stride = (back / steps) * frames;
+            // The file says it (tools/zombies.py): exact, where a limp's feet are hardly ever flat.
+            const way = Number(clip.userData?.way);
+            if (way > 0) entry.stride = way;
           }
         }
         r.skin = new Float32Array(skin);
