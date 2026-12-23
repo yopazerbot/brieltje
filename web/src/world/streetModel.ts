@@ -1,6 +1,9 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import type { VillageData } from './houseData';
+import type { Prism, VillageData } from './houseData';
+import { hedgeBoxes } from './hedgeBoxes';
+import { greenHedgeCards } from './hedgeCards';
+import { cardsBuilt } from './leafCards';
 import { tintedMaterial } from './houseMeshes';
 import { terrain } from './terrain';
 import { cardConifers } from './streetConifers';
@@ -102,11 +105,33 @@ export async function loadStreetModel(renderer: THREE.WebGLRenderer, ground: num
   }
   const [x, z] = (root.userData as Extras).origin;
   const cones = cardConifers(scene, [x, z]); // the gardens' cone conifers as leaf-card ones on Medium and up (world/streetConifers.ts)
+  leafyHedges(scene);
   scene.position.set(x, ground + terrain.height(x, z), z);
   const conifers = cones.map((c) => ({ ...c, y: c.y + scene.position.y })); // for their trunks' blocks (main.ts, world/trunkBlocks.ts)
   scene.userData = { ...root.userData, landmark: name, conifers };
   streetGroundUnbaked(scene, ground, (root.userData as Extras).street ?? []);
   return scene;
+}
+
+/**
+ * Leaves over the clipped hedges of the model's front gardens on Medium and up, as the village's own hedges have
+ * (world/hedgeCards.ts). Without them they were smooth boxes, and in the shade nearly black ones.
+ */
+function leafyHedges(scene: THREE.Object3D): void {
+  if (!cardsBuilt()) return; // a phone never shows them
+  scene.updateMatrixWorld(true);
+  const v = new THREE.Vector3();
+  const found: Prism[] = [];
+  scene.traverse((o) => {
+    const mesh = o as THREE.Mesh;
+    if (!mesh.isMesh || mesh.name !== 'mh_foliage' || (mesh as THREE.InstancedMesh).isInstancedMesh || !mesh.geometry.index) return;
+    const pos = mesh.geometry.attributes.position;
+    const xyz = new Float32Array(pos.count * 3);
+    for (let i = 0; i < pos.count; i++) v.fromBufferAttribute(pos, i).applyMatrix4(mesh.matrixWorld).toArray(xyz, i * 3);
+    found.push(...hedgeBoxes(xyz, mesh.geometry.index.array));
+  });
+  const leaves = greenHedgeCards(found);
+  if (leaves) scene.add(leaves);
 }
 
 /** m: a baked surface in the rebuilt street lying wholly within this of the grass is its edging (a gutter band, a kerb: 15 cm) */
@@ -184,10 +209,22 @@ export function cutOut(model: THREE.Object3D, ring: [number, number][], margin: 
   const area = new THREE.Box3(new THREE.Vector3(x0 - margin, -Infinity, z0 - margin), new THREE.Vector3(x1 + margin, Infinity, z1 + margin));
   const v = new THREE.Vector3();
   const box = new THREE.Box3();
+  const at = new THREE.Matrix4();
   let dropped = 0;
   model.traverse((o) => {
     const mesh = o as THREE.Mesh;
     if (!mesh.isMesh) return;
+    const copies = mesh as THREE.InstancedMesh;
+    if (copies.isInstancedMesh) {
+      // Leaves and conifers: whole copies go, by where each stands. Their shape stays: every copy shares it.
+      for (let i = 0; i < copies.count; i++) {
+        copies.getMatrixAt(i, at);
+        v.setFromMatrixPosition(at).applyMatrix4(mesh.matrixWorld);
+        if (area.containsPoint(v) && near(ring, v.x, v.z, margin)) copies.setMatrixAt(i, at.makeScale(0, 0, 0));
+      }
+      copies.instanceMatrix.needsUpdate = true;
+      return;
+    }
     const g = mesh.geometry;
     if (!g.boundingBox) g.computeBoundingBox();
     if (!box.copy(g.boundingBox!).applyMatrix4(mesh.matrixWorld).intersectsBox(area)) return;

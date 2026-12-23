@@ -287,10 +287,20 @@ export function hedgeCardPieces(prisms: Prism[]): { material: THREE.Material; ge
 /** The leaves round clipped box balls (the pots at front doors, world/doorPots.ts), each placed by a matrix that takes a ball of radius 1 to its own. */
 export const ballSprigs = (): { material: THREE.Material; geometry: THREE.BufferGeometry } => ({ material: materials[1], geometry: patches('privet').ball });
 
+/** The street models' own hedges (world/streetModel.ts): green all year, as their boxes are, so all of them privet's. */
+export function greenHedgeCards(prisms: Prism[]): THREE.Object3D | null {
+  if (!prisms.length) return null;
+  const { side, top } = hedgeCardPlaces(prisms);
+  const shape = patches('privet');
+  return meshes([{ material: materials[1], geometry: shape.side, at: side }, { material: materials[1], geometry: shape.top, at: top }]);
+}
+
 /** The same as one mesh of its own (the main house's hedges, outside the tiles). */
-export function hedgeCardMesh(prisms: Prism[]): THREE.Object3D {
+export const hedgeCardMesh = (prisms: Prism[]): THREE.Object3D => meshes(hedgeCardPieces(prisms));
+
+function meshes(pieces: { material: THREE.Material; geometry: THREE.BufferGeometry; at: THREE.Matrix4[] }[]): THREE.Object3D {
   const group = new THREE.Group();
-  for (const { material: m, geometry, at } of hedgeCardPieces(prisms)) {
+  for (const { material: m, geometry, at } of pieces) {
     const mesh = new THREE.InstancedMesh(geometry, m, at.length);
     at.forEach((matrix, i) => mesh.setMatrixAt(i, matrix));
     mesh.receiveShadow = true;

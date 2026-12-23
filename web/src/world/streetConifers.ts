@@ -28,6 +28,9 @@ interface Cone {
   colour: THREE.Color;
 }
 
+/** Over the fronds' own green (world/cardTrees.ts columnConifer): the grey, slightly olive green of a cypress in winter */
+const CYPRESS = new THREE.Color(1.95, 1.4, 1.9);
+
 const material = leafCardMaterial(0.015, 0.006, false, 0.2);
 let shape: THREE.BufferGeometry | null = null;
 
@@ -125,10 +128,11 @@ export function cardConifers(scene: THREE.Object3D, at: [number, number]): TreeS
     q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), (c.x * 7.1 + c.z * 3.3) % (Math.PI * 2));
     conifers.setMatrixAt(k, new THREE.Matrix4().compose(new THREE.Vector3(c.x, c.foot, c.z), q, new THREE.Vector3(c.r, (c.tip - c.foot) / COLUMN_HEIGHT, c.r)));
     // A dying one stays brown; the others take a little of their cone's green: the fronds have their own, and both at
-    // full strength made them the green of a plastic tree.
+    // full strength made them the green of a plastic tree. What is taken off is the green, not the light: with the tint
+    // as dark as the cone's too (until 23 Dec 2026) a third of a tree in the shade was black on the screen.
     const lum = c.colour.r * 0.3 + c.colour.g * 0.59 + c.colour.b * 0.11;
     const green = c.colour.g > c.colour.r;
-    conifers.setColorAt(k, c.colour.clone().multiplyScalar(lum > 0 ? 0.55 / lum : 1).lerp(green ? new THREE.Color(0.66, 0.5, 0.8) : new THREE.Color(1, 1, 1), green ? 0.75 : 0.35));
+    conifers.setColorAt(k, c.colour.clone().multiplyScalar(lum > 0 ? 0.55 / lum : 1).lerp(green ? CYPRESS : new THREE.Color(1, 1, 1), green ? 0.75 : 0.35));
   });
   conifers.castShadow = true;
   conifers.receiveShadow = true;
