@@ -99,11 +99,20 @@ def finger_joints(co, faces, wrist):
     tips = []
     for i in sorted(far, key=far.get, reverse=True):  # a tip: further than all round it, well away from the others
         if all(far[i] >= far.get(j, 0) for j in nb[i]) and all(np.linalg.norm(co[i] - co[t]) > 0.018 for t in tips):
+            # On a finger the ring 2.8 cm from the tip lies well behind it; round a high spot in the palm it lies about it.
+            ring = [co[j] for j, x in walk(i, 0.035).items() if abs(x - 0.028) < 0.0035]
+            if FIT and (not ring or np.linalg.norm(np.mean(ring, axis=0) - co[i]) < 0.0165):
+                continue
             tips.append(i)
         if len(tips) == 5:
             break
-    # The thumb's tip is the most forward one; the others from front to back: index, middle, ring, little finger.
+    # From front to back: index, middle, ring, little finger. The thumb: the sculpt's points furthest forward; the MPFB
+    # bodies hold theirs beside the palm, its tip the highest of the five (taken for the most forward one until 23 Dec
+    # 2026: each finger's bones then moved its neighbour, and her hands came out mangled).
     tips.sort(key=lambda i: co[i][1])
+    if FIT:
+        tips.sort(key=lambda i: -co[i][2])
+        tips[1:] = sorted(tips[1:], key=lambda i: co[i][1])
     out = {}
     for name, t in zip(FINGERS, tips):
         d = walk(t, 0.13)

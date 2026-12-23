@@ -6,7 +6,7 @@ import { muzzleFlash } from '../world/effects';
 import { paintMaterial, wearPaint } from '../world/paintOn';
 import { halfSize, loadFile } from '../world/textureFiles';
 import type { Everyday } from './everyday';
-import { gripPose, fitGrip, slideBack, alignHand } from './grip';
+import { gripPose, fitGrip, slideBack, alignHand, type Bar } from './grip';
 import { Jolt, limping, type Blow } from './limp';
 import type { RiderFeel } from '../world/horses';
 
@@ -66,13 +66,14 @@ export interface Pose {
   /** Metres from the camera: far figures are updated less often and hold no gun in view */
   far: number;
   /** On a bike (world/bike.ts, with `seat`): where the feet go (the pedals) and the hands (the grips), left then right, in the world */
-  bike?: { pedals: [THREE.Vector3, THREE.Vector3]; grips: [THREE.Vector3, THREE.Vector3] } | null;
+  bike?: { pedals: [THREE.Vector3, THREE.Vector3]; grips: [THREE.Vector3, THREE.Vector3]; bars?: [Bar, Bar] } | null;
   /**
    * In a car's seat (world/carPeople.ts, with `seat`): where the ankles and the wrists go, left then right, in the world;
    * how far the head turns (rad, to the left); how far apart the knees go (m); `frame`: the turn of a seat that leans with
-   * what it is in (a helicopter), its nose to -z: the knees and the lean over the sticks go by it instead of the world's up
+   * what it is in (a helicopter), its nose to -z: the knees and the lean over the sticks go by it instead of the world's up;
+   * `bars` (a bike's too): the rim or the grips themselves, the hands then turned to them and closed round them
    */
-  car?: { feet: [THREE.Vector3, THREE.Vector3]; hands: [THREE.Vector3, THREE.Vector3]; head: number; knees: number; frame?: THREE.Quaternion } | null;
+  car?: { feet: [THREE.Vector3, THREE.Vector3]; hands: [THREE.Vector3, THREE.Vector3]; head: number; knees: number; frame?: THREE.Quaternion; bars?: [Bar, Bar] } | null;
   /** On a horse (world/horses.ts, with `seat`): its stirrups and how its saddle moves */
   horse?: RiderFeel | null;
   /** Getting on or off a horse (net/avatars.ts): how far into the saddle, 0 standing beside it .. 1 seated */
@@ -1209,6 +1210,12 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
   let armedW = NaN; // how far a gun is in the hands; from the first pose on (below)
   let aimW = 0;
   let upW = 0; // hands up (Pose.handsUp)
+  let barW = 0; // the hands closed round a wheel's rim or a bike's grips (Pose.car.bars)
+  let heldBars: [Bar, Bar] | null = null;
+  let barLean = 0; // rad further over a bike's bars, as far as the arms are too short for its grips
+  const barTurn = new THREE.Quaternion();
+  const barFree = new THREE.Quaternion();
+  const noTurn = new THREE.Quaternion();
   let dirW = [1, 0, 0, 0]; // forwards, backwards, right, left
   let mixed = false; // MIX: the strides' mix set (the first frame takes it whole: a mix that is not yet whole shows the bind pose)
   let quarter = 0; // WARP: the stride the legs play, in quarter turns to the right of where they look (0 ahead, 2 back)
@@ -1860,7 +1867,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
         }
         // Leaning: forward crouching, into the flight when flying.
         const cycling = riding && p.bike ? p.bike : null;
-        let lean = CROUCH_LEAN * crouchW * ownCrouch * live - SIT.back * sitW - FALL.back * fallW + flyW * 0.35 * Math.max(0, Math.min(1, p.forward / 3)) + (cycling ? 0.3 : 0) + dip * 1.5; // on a bike, over the bars; landing, over the knees
+        let lean = CROUCH_LEAN * crouchW * ownCrouch * live - SIT.back * sitW - FALL.back * fallW + flyW * 0.35 * Math.max(0, Math.min(1, p.forward / 3)) + (cycling ? 0.3 + barLean : 0) + dip * 1.5; // on a bike, over the bars; landing, over the knees
         const seatLean = saddle ? seatOnHorse(saddle, rideW) : 0; // on a horse, as its gait asks
         lean += seatLean;
         rotateWorld(spine[0], seatRight, -lean);
@@ -2294,12 +2301,29 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       flashTime -= dt;
       for (const g of guns.values()) (g.userData.flash as THREE.Object3D).visible = g === shownGun && flashTime > 0 && g !== guns.get('laser'); // a laser has no flame: its beam's glow (effects.ts)
       const grips = riding && !shownGun ? p.bike?.grips ?? sitting?.hands : undefined;
+      // The hands close once they are there: getting in, the seat has no `bars` until they reach the wheel (world/carBoard.ts).
+      const bars = grips ? p.bike?.bars ?? sitting?.bars : undefined;
+      if (bars) heldBars = bars;
+      barW = bars ? barW + (1 - barW) * k(12) : grips ? barW * (1 - k(12)) : 0;
+      if (!p.bike?.bars) barLean = 0;
+      let short = -1; // m the arm furthest from its grip lacks (below 0: to spare)
       if (grips) {
         // On a bike: both hands on the grips, the elbows bent down and a little out (in a car on the wheel, or the lap).
         for (const [arm, grip, s] of [[arms.l, grips[0], -1], [arms.r, grips[1], 1]] as const) {
           worldPos(arm.upper, pole).addScaledVector(seatUp, -0.45).addScaledVector(seatRight, s * 0.3).addScaledVector(seatFwd, -0.15);
-          reach(arm.upper, arm.lower, arm.wrist, grip, pole);
+          if (barW < 0.01) {
+            reach(arm.upper, arm.lower, arm.wrist, grip, pole);
+            continue;
+          }
+          t.grip.onBar(s < 0 ? 'left' : 'right', heldBars![s < 0 ? 0 : 1], target, barTurn);
+          short = Math.max(short, worldPos(arm.upper, _c).distanceTo(target) - armLengths[s < 0 ? 1 : 0] * 0.995);
+          reach(arm.upper, arm.lower, arm.wrist, target.lerp(grip, 1 - barW), pole);
+          barFree.copy(arm.wrist.quaternion);
+          alignHand(arm.wrist, barTurn, noTurn);
+          arm.wrist.quaternion.slerp(barFree, 1 - barW);
         }
+        if (barW > 0.01) for (const f of fingers) f.bone.quaternion.slerp(f.q, barW);
+        if (p.bike?.bars) barLean += (Math.min(0.24, Math.max(-0.1, barLean + short * 1.5)) - barLean) * k(6);
       }
       if (saddle && !shownGun && rideW > 0.01) {
         // On a horse with no gun in hand: both hands on the reins, the fingers closed round them.
@@ -2424,7 +2448,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
 
       // Upper body: lean with the aim, and for a long gun turn the chest so the left shoulder comes forward.
       q.setFromAxisAngle(side, (pitch + kick * 0.12) * (1 - lowW) * 0.25);
-      if (long) q.multiply(_p.setFromAxisAngle(UP, -0.55));
+      if (long) q.multiply(_p.setFromAxisAngle(UP, (held ?? p.weapon) === 'shotgun' ? -0.85 : -0.55)); // its pump lies furthest out
       if (throwW > 0) {
         // THROW: the chest turns the left shoulder back to wind up, then through.
         const [w1, w2] = THROW_AT;

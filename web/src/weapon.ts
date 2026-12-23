@@ -217,6 +217,12 @@ class GunLod extends THREE.LOD {
 }
 
 /**
+ * The shotgun the figures hold has its pump pulled back (m, within its travel to the receiver): forward, no left arm
+ * reached it and the hand closed on the bare tube. The light copy the same (tools/guns/shotgun.py).
+ */
+const PUMP_BACK = 0.11;
+
+/**
  * The gun merged into one mesh per material (not the parts' moving): a few draws per player who holds it. With its
  * light copy `far` (tools/guns/farcopy.py), the two in a GunLod: the full gun only close by. The full gun's magazine
  * (the laser rifle's cell) is a part of its own, `mag`, to come out in a reload (net/swat.ts RELOAD); the light copy
@@ -273,7 +279,10 @@ function liteGun(gun: THREE.Object3D, muzzle: THREE.Vector3, far?: THREE.Object3
   gun.traverse((o) => {
     if (/_(mag|cell)$/.test(o.name)) mags.push(o);
   });
+  const pump = gun.getObjectByName('shotgun_pump');
+  if (pump) pump.position.z += PUMP_BACK;
   const near = merged(gun, mags[0] ?? null);
+  if (pump) pump.position.z -= PUMP_BACK;
   if (mags[0]) {
     const part = merged(mags[0]);
     gun.updateMatrixWorld(true);

@@ -36,7 +36,7 @@ export function seatCopy(s: CarSeat): CarSeat {
     ...s,
     root: { ...s.root },
     quat: s.quat.clone(),
-    car: { ...c, feet: [c.feet[0].clone(), c.feet[1].clone()], hands: [c.hands[0].clone(), c.hands[1].clone()], frame: c.frame?.clone() },
+    car: { ...c, feet: [c.feet[0].clone(), c.feet[1].clone()], hands: [c.hands[0].clone(), c.hands[1].clone()], frame: c.frame?.clone(), bars: undefined },
   };
 }
 
@@ -52,6 +52,7 @@ export function copySeat(dst: CarSeat, src: CarSeat): CarSeat {
   d.hands[1].copy(s.hands[1]);
   d.head = s.head;
   d.knees = s.knees;
+  d.bars = s.bars;
   return dst;
 }
 
@@ -98,5 +99,6 @@ export function boarded(out: CarSeat, seat: CarSeat, from: THREE.Vector3, w: num
     _b.set(0, 0.8, 0).add(_a).addScaledVector(_r, i === 0 ? -0.24 : 0.24);
     out.car.hands[i].copy(_b).lerp(seat.car.hands[i], hands);
   }
+  if (hands < 0.98) out.car.bars = undefined; // they close round the wheel once there
   return out;
 }

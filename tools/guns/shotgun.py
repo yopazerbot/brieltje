@@ -316,7 +316,13 @@ sh.parent = left
 sh.matrix_parent_inverse = left.matrix_world.inverted()
 
 ROOT = finish("shotgun", GRIP, body, {"pump": (pump, PUMP)}, MUZZLE, SIGHT, kit, [right, left])
-__import__("farcopy").far(ROOT)  # the light copy the others' figures and the pickups use (tools/guns/farcopy.py)
+# The light copy the others' figures and the pickups use (tools/guns/farcopy.py), its pump pulled back to where a figure's
+# left arm reaches it (weapon.ts PUMP_BACK).
+slid = bpy.data.objects["shotgun_pump"]
+slid.location.y -= 0.11
+__import__("farcopy").far(ROOT)
+slid.location.y += 0.11
+bpy.context.view_layer.update()
 H["drop_arms"]()
 S.bake_shade(ROOT)
 S.export(OUT)

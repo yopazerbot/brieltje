@@ -9,6 +9,7 @@ import type { BikeSample } from '../../shared/wire.mjs';
 import { netClock, Track } from '../net/track';
 import { SEAT_HIP, type Body, type Pose } from '../net/swat';
 import type { Seat } from '../net/avatars';
+import { newBar, type Bar } from '../net/grip';
 import type { Obstacle } from './car';
 import type { Point, World } from './collision';
 import { BikeSound, ringBell } from './bikeSound';
@@ -264,6 +265,8 @@ class Bike {
   readonly saddle = new THREE.Vector3();
   readonly up = new THREE.Vector3(0, 1, 0);
   readonly grips: [THREE.Vector3, THREE.Vector3] = [new THREE.Vector3(), new THREE.Vector3()];
+  /** The same grips to close the hands round: they run back along the bike, the palms on them from outside and above */
+  readonly bars: [Bar, Bar] = [newBar(), newBar()];
   readonly pedals: [THREE.Vector3, THREE.Vector3] = [new THREE.Vector3(), new THREE.Vector3()];
   shown = false;
   /** Out of this page's sight (ridden into, or left in, a home it may not see into): not drawn until a state comes */
@@ -957,6 +960,12 @@ export class Bikes {
     set('WheelF', _m.multiplyMatrices(bars, rig.rest.WheelF).multiply(_r.makeRotationX(k.spin)));
     k.grips[0].copy(rig.grips[0]).applyMatrix4(bars);
     k.grips[1].copy(rig.grips[1]).applyMatrix4(bars);
+    k.bars.forEach((b, i) => {
+      const s = i ? 1 : -1;
+      b.at.copy(k.grips[i]);
+      b.palm.set(-s * 0.75, -0.66, 0).transformDirection(bars);
+      b.along.set(s * 0.66, -0.75, 0).transformDirection(bars);
+    });
     set('WheelR', _m.multiplyMatrices(k.matrix, rig.rest.WheelR).multiply(_n.makeRotationX(k.spin)));
     set('Crank', _m.multiplyMatrices(k.matrix, rig.rest.Crank).multiply(_n.makeRotationX(k.crank)));
     // The pedals go round with the cranks and stay level.
@@ -997,7 +1006,7 @@ export class Bikes {
     const root = _v.copy(k.saddle).addScaledVector(k.up, 0.06 - SEAT_HIP);
     return {
       x: k.saddle.x, y: k.saddle.y, z: k.saddle.z, yaw: k.yaw - Math.PI, roll: -k.lean, pitch: k.pitch,
-      root: { x: root.x, y: root.y, z: root.z }, bike: { pedals: k.pedals, grips: k.grips },
+      root: { x: root.x, y: root.y, z: root.z }, bike: { pedals: k.pedals, grips: k.grips, bars: k.bars },
     };
   }
 

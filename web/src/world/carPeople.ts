@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import type { Car } from './car';
 import type { Seat } from '../net/avatars';
+import { newBar } from '../net/grip';
 import { SEAT_HIP, hasSwat, type Body, type Pose } from '../net/swat';
 import { boarded, seatCopy, type CarSeat as BoardSeat } from './carBoard';
 
@@ -105,7 +106,7 @@ function place(i: number): Place {
   return {
     seat: {
       x: 0, y: 0, z: 0, yaw: 0, pitch: 0, root: { x: 0, y: 0, z: 0 }, quat: new THREE.Quaternion(), tagUp: i,
-      car: { feet: [new THREE.Vector3(), new THREE.Vector3()], hands: [new THREE.Vector3(), new THREE.Vector3()], head: 0, knees: KNEES[i] },
+      car: { feet: [new THREE.Vector3(), new THREE.Vector3()], hands: [new THREE.Vector3(), new THREE.Vector3()], head: 0, knees: KNEES[i], bars: i === 0 ? [newBar(), newBar()] : undefined },
     },
     head: new THREE.Vector3(),
   };
@@ -157,6 +158,12 @@ function seatPlaces(places: [Place, Place], cabin: Cabin, m: THREE.Matrix4, yaw:
       for (let h = 0; h < 2; h++) {
         const at = (h ? -cabin.grip : Math.PI + cabin.grip) + round * turn;
         c.hands[h].copy(cabin.hub).addScaledVector(X_AXIS, cabin.rim * Math.cos(at)).addScaledVector(_up, cabin.rim * Math.sin(at)).addScaledVector(_back, cabin.short).applyMatrix4(m);
+        // The rim itself: the hand from behind it, its palm to the hub.
+        const b = c.bars![h];
+        b.palm.set(0, 0, 0).addScaledVector(X_AXIS, -Math.cos(at)).addScaledVector(_up, -Math.sin(at));
+        b.at.copy(cabin.hub).addScaledVector(b.palm, -cabin.rim).applyMatrix4(m);
+        b.palm.transformDirection(m);
+        b.along.copy(_back).negate().transformDirection(m);
       }
     } else {
       // The passenger's on the lap.

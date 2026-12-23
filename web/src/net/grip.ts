@@ -16,7 +16,7 @@ const under = (y: number, z: number): Hold => ({ at: at(0, y, z), along: at(0.5,
 const HOLDS: Record<WeaponId, { right: Hold; left: Hold }> = {
   pistol: { right: TRIGGER, left: { at: at(-0.012, -0.06, -0.03), along: at(0.3, -0.35, -0.88), palm: at(1, 0.1, 0), cup: true } },
   rifle: { right: TRIGGER, left: under(0.003, -0.38) },
-  shotgun: { right: TRIGGER, left: under(-0.004, -0.45) },
+  shotgun: { right: TRIGGER, left: under(-0.004, -0.34) }, // weapon.ts PUMP_BACK
   sniper: { right: TRIGGER, left: under(0.006, -0.22) },
   bazooka: { right: TRIGGER, left: front(-0.02, -0.3) },
   launcher: { right: TRIGGER, left: front(-0.01, -0.3) },
@@ -26,8 +26,16 @@ const HOLDS: Record<WeaponId, { right: Hold; left: Hold }> = {
 /** Where a wrist goes and how it is turned, in the gun's frame, and whether the hand is a cup. */
 export interface Wrist { at: THREE.Vector3; turn: THREE.Quaternion; cup: boolean }
 
-/** From the wrist to the middle of what the hand holds (m): along the hand, out of the palm, towards the little finger. */
-const HELD = { along: 0.088, palm: 0.036, down: 0.018 };
+/** Something round a hand closes on, in the world (a bike's grip, a car's wheel): where, which way the hand points and where its palm faces. */
+export interface Bar { at: THREE.Vector3; along: THREE.Vector3; palm: THREE.Vector3 }
+export const newBar = (): Bar => ({ at: new THREE.Vector3(), along: new THREE.Vector3(), palm: new THREE.Vector3() });
+const _m = new THREE.Matrix4();
+const _x = new THREE.Vector3();
+const _y = new THREE.Vector3();
+const _z = new THREE.Vector3();
+
+/** From the wrist to the middle of what the hand holds: along the hand (of its palm's length, wrist to knuckles), out of the palm and towards the little finger (m). */
+const HELD = { along: 0.84, palm: 0.036, down: 0.018 };
 
 /** The hand's frame: along it, out of its palm, and square to both. */
 const frameOf = (along: THREE.Vector3, palm: THREE.Vector3): THREE.Matrix4 => {
@@ -61,15 +69,24 @@ export function gripPose(model: THREE.Object3D, fist: THREE.AnimationClip, cup: 
     return new THREE.Quaternion().setFromRotationMatrix(frameOf(along, palm)).invert();
   };
   const own = { right: hand('R'), left: hand('L') };
+  const palm = model.getObjectByName('Middle1R')!.position.length() * HELD.along; // a smaller hand holds nearer its wrist
   const wrist = (side: 'right' | 'left', h: Hold): Wrist => {
     const frame = frameOf(h.along, h.palm);
-    const held = new THREE.Vector3(HELD.along, HELD.palm, side === 'left' ? HELD.down : -HELD.down).applyMatrix4(frame);
+    const held = new THREE.Vector3(palm, HELD.palm, side === 'left' ? HELD.down : -HELD.down).applyMatrix4(frame);
     return { at: h.at.clone().sub(held), turn: new THREE.Quaternion().setFromRotationMatrix(frame).multiply(own[side]), cup: h.cup };
   };
   const guns = Object.fromEntries(Object.entries(HOLDS).map(([w, h]) => [w, { right: wrist('right', h.right), left: wrist('left', h.left) }])) as Record<WeaponId, { right: Wrist; left: Wrist }>;
+  /** Where a hand on a bar has its wrist, and how it is turned (both in the world). */
+  const onBar = (side: 'right' | 'left', b: Bar, at: THREE.Vector3, turn: THREE.Quaternion): void => {
+    _x.copy(b.along).normalize();
+    _y.copy(b.palm).addScaledVector(_x, -b.palm.dot(_x)).normalize();
+    _z.crossVectors(_x, _y);
+    turn.setFromRotationMatrix(_m.makeBasis(_x, _y, _z)).multiply(own[side]);
+    at.copy(b.at).addScaledVector(_x, -palm).addScaledVector(_y, -HELD.palm).addScaledVector(_z, side === 'left' ? -HELD.down : HELD.down);
+  };
   mixer.stopAllAction();
   mixer.uncacheRoot(model);
-  return { guns, fingers, cupped };
+  return { guns, fingers, cupped, onBar };
 }
 
 /** Move the gun just enough for both wrists to remain inside their arm's reach. */

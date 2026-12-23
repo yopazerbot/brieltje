@@ -162,7 +162,8 @@ def villagers():
 
 
 # ---- The person.
-def person(look, pack):
+def person(look, pack, bend=True):
+    """`bend`: the fingers a little bent, for who has no finger bones of its own in the game."""
     from bl_ext.blender_org.mpfb.services.humanservice import HumanService
     from bl_ext.blender_org.mpfb.services.targetservice import TargetService
 
@@ -187,7 +188,7 @@ def person(look, pack):
     bpy.context.view_layer.update()
     # The fingers a little bent, as a hand hangs: each finger's bones turned about the hand's own width.
     mw = rig.matrix_world
-    for S, s, sg in SIDES:
+    for S, s, sg in SIDES if bend else ():
         hand = rig.data.bones[f"hand_{s}"]
         across = (rig.data.bones[f"index_01_{s}"].head_local - rig.data.bones[f"pinky_01_{s}"].head_local).normalized()
         along = (rig.data.bones[f"middle_01_{s}"].head_local - hand.head_local).normalized()

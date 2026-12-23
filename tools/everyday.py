@@ -10,8 +10,8 @@ MPFB gives the body, the skin, the hair, the clothes and the shoes (as in tools/
   - The base pose: the players' skeleton has its arms straight out to the sides, MPFB's people have them half down, and so
     are they nearly always in the game. So these are laid on the skeleton with its arms lowered by ARMS_DOWN about the
     shoulder; the page works out the bones' own places for that pose (the angle is in the file).
-  - The fingers have bones, they close round a gun. The skeleton's ring finger sits in the wrong place (in front of the first
-    finger); it is carried half by the middle finger's bones and half by the little finger's.
+  - The fingers have bones, they close round a gun; so they are laid on them straight, not half bent as the villagers' are
+    (with that bend under it every grip closed them twice, until 23 Dec 2026).
 """
 import argparse
 import math
@@ -59,8 +59,6 @@ def skeleton(file):
         bpy.data.objects.remove(o, do_unlink=True)
     T = {ours: at[name].copy() for ours, name in NAMES.items()}
     for s, _, sg in SIDES:
-        for n in (1, 2, 3):
-            T[f"Ring{n}{s}"] = T[f"Middle{n}{s}"].lerp(T[f"Pinky{n}{s}"], 0.5)
         mid, turn = T["UpperArm" + s].copy(), Matrix.Rotation(math.radians(sg * ARMS_DOWN), 3, "Y")
         for b in ["LowerArm" + s, "Hand" + s] + [f"{f}{n}{s}" for f in FINGERS for n in (1, 2, 3)]:
             T[b] = mid + turn @ (T[b] - mid)
@@ -103,11 +101,10 @@ def hands(S, tips, T):
 
 
 def named(w):
-    """Weights by the players' bones' names, the ring finger shared out."""
+    """Weights by the players' bones' names."""
     out = {}
     for b, x in w.items():
-        for n, k in (((b.replace("Ring", "Middle"), 0.5), (b.replace("Ring", "Pinky"), 0.5)) if b.startswith("Ring") else ((NAMES[b], 1.0),)):
-            out[n] = out.get(n, 0) + x * k
+        out[NAMES[b]] = out.get(NAMES[b], 0) + x
     return out
 
 
@@ -122,7 +119,7 @@ def main():
     for look in a.only or LOOKS:
         bpy.ops.wm.read_factory_settings(use_empty=True)
         T = skeleton(SKELETON[look])
-        got, S, tips = crowd.person(look, pack)
+        got, S, tips = crowd.person(look, pack, bend=False)
         arm = S["lowerarm_l"] - S["upperarm_l"]
         print(f"  {look}: MPFB's arm {math.degrees(math.atan2(-arm.z, arm.x)):.0f} degrees down")
         print(f'  hand: {(T["Middle1L"] - T["HandL"]).length:.3f} m here, {(S["middle_01_l"] - S["hand_l"]).length:.3f} there')
