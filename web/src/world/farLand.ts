@@ -698,7 +698,9 @@ ${FAR_LAND_GLSL}`)
         .replace(
           '#include <lights_fragment_end>',
           `#include <lights_fragment_end>
-          reflectedLight.directDiffuse *= 0.95;
+          // Bare, the picture is all wood facing the eye: a real crown's twigs stand every way and in each other's shade.
+          reflectedLight.directDiffuse *= mix(0.95, 0.42, vFtBare);
+          reflectedLight.indirectDiffuse *= mix(1.0, 0.75, vFtBare);
           reflectedLight.directSpecular *= 0.1;
           reflectedLight.indirectSpecular *= 0.1;`,
         )

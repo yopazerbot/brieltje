@@ -663,6 +663,15 @@ export class GroundShade {
           }
           reflectedLight.directDiffuse *= gsSun;
           reflectedLight.directSpecular *= gsSun;
+          ${grass ? `// Dry grass is no smooth sheet: its blades stand in each other's way, so a low sun leaves no milky sheen on a
+          // meadow towards it. Some of its light comes through them instead, yellow-green (as the blades': grassTufts.ts).
+          reflectedLight.directSpecular *= mix(0.22, 1.0, max(wetK * 0.6, wetMirrorW));
+          #if NUM_DIR_LIGHTS > 0
+          {
+            float gsBack = max(0.0, dot(normalize(vViewPosition), -directionalLights[0].direction));
+            reflectedLight.directDiffuse += gsBack * gsBack * gsBack * gsSun * 0.10 * directionalLights[0].color * BRDF_Lambert(material.diffuseContribution) * vec3(1.25, 1.3, 0.55);
+          }
+          #endif` : ''}
           reflectedLight.indirectDiffuse *= gs.g;
           // What the sky's light hides; not what a wet street mirrors (world/wetGround.ts: the mirror has it already).
           reflectedLight.indirectSpecular *= mix(gs.g * ${sheen.toFixed(2)}, 1.0, wetMirrorW);`,
