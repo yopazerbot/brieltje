@@ -198,8 +198,13 @@ const mates = (c) => players.filter((p) => p !== c && teamOf(p) && teamOf(p) ===
 /** `by` shoots `target` once with gun `w`; true when the server took it (`target` hurt or down). */
 const shoot = async (by, target, w = 'sniper') => {
   by.w = w;
-  state(by);
-  await sleep(120);
+  const [dx, dy, dz] = [target.at.x - by.at.x, target.at.y - by.at.y, target.at.z - by.at.z];
+  by.yaw = Math.atan2(-dx, -dz); // aimed at them: the server refuses a hit nobody aimed (server/hitCheck.mjs)
+  const pitch = Math.atan2(dy, Math.hypot(dx, dz));
+  for (let i = 0; i < 3; i++) {
+    state(by, { pitch });
+    await sleep(60);
+  }
   const h = target.of('hurt').length;
   const k = target.of('kill').filter((m) => m.victim === target.name).length;
   by.send({ t: 'hit', target: target.name, w, body: 1, head: 0 });
@@ -208,7 +213,7 @@ const shoot = async (by, target, w = 'sniper') => {
 };
 const downs = (c) => c.of('kill').filter((m) => m.victim === c.name);
 /** Shooters to a spot in range of both starts (the server's hits reach 120 m), on foot. */
-const midway = (a, b) => ({ x: a.x + (b.x - a.x) * 0.45, z: a.z + (b.z - a.z) * 0.45 });
+const midway = (a, b) => ({ x: a.x + (b.x - a.x) * 0.86, z: a.z + (b.z - a.z) * 0.86 });
 
 async function partOne() {
   // ---- 1. From the host's programme, with the evening's two teams: Next, its countdown, then the game.
@@ -236,7 +241,7 @@ async function partOne() {
   // A shooter of the house's team halfway to the other start (the spawn protection is checked after a death, below).
   const [a] = players.filter((p) => teamOf(p) === 'house');
   const [b] = foes(a);
-  await walk(a, ...Object.values(midway(where(a), where(b))), 30);
+  await walk(a, ...Object.values(midway(where(a), where(b))), 70); // all the way: a house stands between the two starts, and no shot goes through its walls
   // Every gun counts against the other team (out of protection by now): the pistol, the rifle, the shotgun, the laser.
   await sleep(500);
   const guns = [];

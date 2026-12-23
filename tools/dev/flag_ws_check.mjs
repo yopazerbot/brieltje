@@ -42,7 +42,10 @@ const connect = async (name, cookie) => {
     const m = JSON.parse(String(d));
     log.push(m);
     if (m.t === 'ping') ws.send(JSON.stringify({ t: 'pong', n: m.n }));
-    if (m.t === 'respawn' && m.name === name && typeof m.x === 'number') c.at = { x: m.x, y: typeof m.y === 'number' ? m.y : c.at?.y ?? 0, z: m.z };
+    if (m.t === 'respawn' && m.name === name && typeof m.x === 'number') {
+      c.at = { x: m.x, y: typeof m.y === 'number' ? m.y : c.at?.y ?? 0, z: m.z };
+      setTimeout(() => state(c, c.at), 120); // as a page does: where it is now, its gun in hand (only someone armed may touch a flag)
+    }
     if (m.t === 'travel' && m.name === name && m.ok) c.at = null; // the trip's end: set by the caller
   });
   await new Promise((res) => (ws.on('open', res), ws.on('error', res)));
