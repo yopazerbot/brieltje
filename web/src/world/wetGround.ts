@@ -106,7 +106,15 @@ export interface WetLook {
   dark?: number | string;
   pools?: number | string;
   gloss?: number | string;
+  /**
+   * How much of the sun's own shine a dry one keeps (1: all of it). Loose stones shade and hide each other, so gravel
+   * doesn't shine; reckoned as one rough sheet it lit up white as snow towards a low sun.
+   */
+  matte?: number;
 }
+
+/** Gravel's (WetLook.matte). */
+export const LOOSE = 0.22;
 
 const num = (v: number | string) => (typeof v === 'number' ? v.toFixed(3) : v);
 
@@ -197,13 +205,13 @@ export function wetOn(shader: Shader, look: WetLook = {}): void {
   shelterOn(shader); // with the puddles' noise (wetNoise)
   Object.assign(shader.uniforms, {
     wetAmount: wet.amount, wetRain: wet.rain, wetTime: wet.time, wetFine: wet.fine, wetNoise: wet.noise,
-    wetMirror: wet.mirror, wetMirrorMatrix: wet.mirrorMatrix, wetMirrorOn: wet.mirrorOn,
+    wetMirror: wet.mirror, wetMirrorMatrix: wet.mirrorMatrix, wetMirrorOn: wet.mirrorOn, wetMatte: { value: look.matte ?? 1 },
   });
-  const full: Required<WetLook> = { hollow: '0.0', dark: 0.55, pools: 1, gloss: 1, ...look };
+  const full: Required<WetLook> = { hollow: '0.0', dark: 0.55, pools: 1, gloss: 1, matte: 1, ...look };
   shader.fragmentShader = f
-    .replace('#include <common>', `#include <common>\n${PARS}`)
+    .replace('#include <common>', `#include <common>\n${PARS}\nuniform float wetMatte;`)
     .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${surface(full)}`)
-    .replace('#include <lights_fragment_end>', `${LIGHT}\n#include <lights_fragment_end>`)
+    .replace('#include <lights_fragment_end>', `${LIGHT}\n#include <lights_fragment_end>\nreflectedLight.directSpecular *= mix( wetMatte, 1.0, max( wetK * 0.6, wetPuddle ) );`)
     .replace('#include <dithering_fragment>', f.includes(CLAMP) ? '#include <dithering_fragment>' : `${CLAMP}\n#include <dithering_fragment>`);
 }
 
@@ -232,8 +240,8 @@ const MODEL_PARTS: [RegExp, WetLook][] = [
   [/^mh_(asphalt|pavers)$/, {}], // Molenhoek's and Kapellenhoek's streets, cycle paths and pavements
   [/^school_yard$/, {}], // the playground
   [/^caf_slabs$/, {}], // the café's path of slabs
-  [/^kouter_(gravel|paving)$/, { dark: 0.65 }], // the house on the Kouter's
-  [/^vh_(paving|gravel)$/, { dark: 0.65 }], // the hand-made houses' yards and paths (world/villageHouses.ts)
+  [/^(kouter|vh)_gravel$/, { dark: 0.65, matte: LOOSE }], // the gravel of the house on the Kouter and of the hand-made houses (world/villageHouses.ts)
+  [/^(kouter|vh)_paving$/, { dark: 0.65 }], // and their paving
   [/_hs_slab$/, {}], // the terraces of the houses at home
 ];
 

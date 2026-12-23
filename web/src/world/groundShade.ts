@@ -5,7 +5,7 @@ import { blockMaterial, surfaceMaterial } from './houseMeshes';
 import type { GrassData } from './houseData';
 import { GRASS_LOOK_GLSL, plotTone, slowTone } from './grassLook';
 import { snowOn } from './snowCover';
-import { wetOn } from './wetGround';
+import { LOOSE, wetOn } from './wetGround';
 import { compileDrawn, compileQuad } from './warmShaders';
 import { groundNoise } from './groundNoise';
 import { spruceShareGlsl } from './cardTrees';
@@ -593,8 +593,9 @@ export class GroundShade {
    * lawn itself, which also draws its kind (the texture's fourth channel): mown stripes in
    * the gardens, rough grass along fields, ditches and tracks, the meadows a little rougher. `hard`: a road, paving
    * or a yard, which takes earth and green where it meets the grass and stays damp where the sky is hidden (HARD).
+   * `loose`: gravel, without the sun's shine (world/wetGround.ts `matte`).
    */
-  apply(material: THREE.MeshStandardMaterial, sheen = 1, grass = false, hard = false): void {
+  apply(material: THREE.MeshStandardMaterial, sheen = 1, grass = false, hard = false, loose = false): void {
     if (NO_GRIME) hard = false;
     material.onBeforeCompile = (shader) => {
       Object.assign(shader.uniforms, this.uniforms, this.live);
@@ -680,7 +681,7 @@ export class GroundShade {
       snowOn(shader, '0.4 + 0.6 * smoothstep(0.3, 0.7, gs.g)', grass ? 1 : 0.85);
       // Wet in the rain (world/wetGround.ts), most in the hollows (the slow variation's light patches stand for them).
       // Lawns darken a little, shine a little and hold only the odd puddle.
-      wetOn(shader, grass ? { hollow: '(gs.b - 0.5) * 0.3', dark: 0.82, pools: 0.35, gloss: 0.3 } : { hollow: '(gs.b - 0.5) * 0.3' });
+      wetOn(shader, grass ? { hollow: '(gs.b - 0.5) * 0.3', dark: 0.82, pools: 0.35, gloss: 0.3 } : { hollow: '(gs.b - 0.5) * 0.3', matte: loose ? LOOSE : 1 });
     };
     if (grass) material.customProgramCacheKey = () => 'groundShade|grass';
     else if (hard) material.customProgramCacheKey = () => 'groundShade|hard';

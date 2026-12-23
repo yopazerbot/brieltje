@@ -710,7 +710,7 @@ groundShade.addGrass(house.surroundings?.grass); // the gardens' stripes and the
 // The garden's own paths, drive and planted borders too (not the terraces: one is on the roof).
 // The hard ones (all but the fields' soil and the borders' earth) take earth and green where they meet the grass.
 const softGround = new Set<THREE.Material>([blockMaterial('field_soil', renderer).material, surfaceMaterial('bed', renderer)]);
-for (const m of [...groundFamilies(renderer), ...(phone ? [] : [blockMaterial('bed_soil', renderer).material]), roadPaint, surfaceMaterial('paving', renderer), surfaceMaterial('bed', renderer)]) groundShade.apply(m as THREE.MeshStandardMaterial, 1, false, !softGround.has(m));
+for (const m of [...groundFamilies(renderer), ...(phone ? [] : [blockMaterial('bed_soil', renderer).material]), roadPaint, surfaceMaterial('paving', renderer), surfaceMaterial('bed', renderer)]) groundShade.apply(m as THREE.MeshStandardMaterial, 1, false, !softGround.has(m), m === blockMaterial('gravel', renderer).material);
 // The yards and gravel round the houses weathered, after the shading (world/yards.ts).
 weatherYards(['pave_light', ...(phone ? ['pave_walk'] : []), 'gravel'].map((n) => blockMaterial(n, renderer).material as THREE.MeshStandardMaterial));
 // The streets' own surfaces: patches, stains, silt and a shade for every paver (world/streetSurface.ts).
