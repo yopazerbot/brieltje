@@ -43,6 +43,16 @@ const TIGHT = [0.55, 0.8];
 /** The camera sees you down to here: over your feet, and at least this far under your head when you crouch (m). */
 const CHEST = [1.35, 0.35];
 
+/**
+ * Under a ceiling (Yoshi, 23 Dec 2026: "when entering the cafe or another house in third person, the camera is a lot in
+ * the roof"): the way back from your head rises as you look down, so the ceiling stopped it right over you, or it gave up
+ * and went into your eyes. Indoors it films from closer by (`dist` m) and hardly over your head (`lift`), and never
+ * higher than `top` m over the floor or `gap` m under the ceiling: it slides along under there instead of stopping, the
+ * look itself unchanged. With little room behind you it comes over your shoulder (`side` m, from `squeeze` m on) and may
+ * come closer before it goes into your eyes (`tight`, as TIGHT). `reach`: a ceiling this high over your feet still counts (m).
+ */
+const INDOORS = { dist: 2.2, lift: 0.1, top: 2, gap: 0.42, side: 0.34, squeeze: [0.55, 1.5], tight: [0.4, 0.52], reach: 4.2, ease: 6 };
+
 const ease = (u: number) => (u <= 0 ? 0 : u >= 1 ? 1 : u * u * (3 - 2 * u));
 const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
 const soft = (dt: number, k: number) => 1 - Math.exp(-dt * k);
@@ -99,8 +109,13 @@ export class FootCam {
   private mix = 0;
   private open = true;
   private f: Frame = { dist: 3, side: 0.3, lift: 0.1 };
+  /** How far under a ceiling you are (0 to 1, eased), and how high the camera may go there (over your feet, m) */
+  private under = 0;
+  private top: number = INDOORS.top;
   /** The share of the way back the walls leave, eased outwards only */
   private room = 1;
+  /** How much it films over your shoulder for want of room (0 to 1, eased) */
+  private squeeze = 0;
   /** Your eyes' height where you left the ground, and how far the camera stays under them in a jump (HOP_FOLLOW) */
   private rest = NaN;
   private hop = 0;
@@ -213,9 +228,13 @@ export class FootCam {
     const speed = Math.hypot(this.v.x, this.v.z);
     const want = frameFor({ ...s, speed });
     const k = soft(dt, s.aiming ? 14 : 7);
-    this.f.dist += (want.dist - this.f.dist) * k;
+    const roof = s.alive && !s.flying ? this.world.ceilingAbove(s.x, s.z, 0.1, s.feet + 1.2, s.feet + INDOORS.reach) : null;
+    this.under += ((roof === null ? 0 : 1) - this.under) * soft(dt, INDOORS.ease);
+    if (roof !== null) this.top += (Math.min(INDOORS.top, roof - s.feet - INDOORS.gap) - this.top) * soft(dt, 10);
+    const inside = s.aiming ? 0 : this.under;
+    this.f.dist += (want.dist + (Math.min(want.dist, INDOORS.dist) - want.dist) * inside - this.f.dist) * k;
     this.f.side += (want.side - this.f.side) * k;
-    this.f.lift += (want.lift - this.f.lift) * k;
+    this.f.lift += (want.lift + (INDOORS.lift - want.lift) * inside - this.f.lift) * k;
     this.fovScale += (1 + 0.06 * clamp((speed - 2.5) / 3, 0, 1) * (s.aiming ? 0 : 1) * (this.third ? 1 : 0) - this.fovScale) * soft(dt, 4);
 
     // A jump: the camera stays behind a little (HOP_FOLLOW), and catches up gently once you land.
@@ -231,8 +250,13 @@ export class FootCam {
     const rx = Math.cos(s.yaw), rz = -Math.sin(s.yaw);
     const head = { x: s.x, y: Math.max(s.feet + 0.5, pivotY), z: s.z };
     this.shoulder += (this.side - this.shoulder) * soft(dt, 9);
-    const off = this.f.side * this.shoulder;
-    const spot = (v: number, side: number) => ({ x: head.x + rx * side - dx * v * this.f.dist, y: head.y - dy * v * this.f.dist, z: head.z + rz * side - dz * v * this.f.dist });
+    // Little room behind you indoors: over the shoulder.
+    const tight = inside * (1 - ease((this.room * this.f.dist - INDOORS.squeeze[0]) / (INDOORS.squeeze[1] - INDOORS.squeeze[0])));
+    this.squeeze += (tight - this.squeeze) * soft(dt, 8);
+    const off = (this.f.side + INDOORS.side * this.squeeze) * this.shoulder;
+    // Under the ceiling it goes no higher (eased with the way in and out).
+    const most = this.under < 0.02 ? Infinity : Math.max(head.y, s.feet + this.top) + 6 * (1 - this.under) ** 2;
+    const spot = (v: number, side: number) => ({ x: head.x + rx * side - dx * v * this.f.dist, y: Math.min(most, head.y - dy * v * this.f.dist), z: head.z + rz * side - dz * v * this.f.dist });
     // Beside your head first: a wall at your shoulder brings it back over you.
     const clearSide = backOff((v) => {
       const p = spot(0, off * v);
@@ -247,13 +271,14 @@ export class FootCam {
       const p = spot(v, side);
       if (p.y < this.world.groundAt(p.x, p.z, p.y + 0.6, 0).y + CLEAR) return false;
       if (chest && this.world.blocked(chest, p, 0.08)) return false;
-      return !this.world.blocked(base, p, 0.08) && !this.world.touching(p.x, p.z, p.y - (p.y > head.y - 0.1 ? OVER : SKIN), p.y + SKIN, SKIN);
+      return !this.world.blocked(base, p, 0.08) && !this.world.touching(p.x, p.z, p.y - (p.y > head.y - 0.1 ? OVER + (SKIN - OVER) * this.under : SKIN), p.y + SKIN, SKIN);
     });
     // In at once, out gently.
     this.room = room < this.room ? room : this.room + (room - this.room) * soft(dt, 5);
     const b = spot(this.room, side);
     const near = Math.hypot(b.x - head.x, b.y - head.y, b.z - head.z);
-    this.open = near > (this.open ? TIGHT[0] : TIGHT[1]);
+    const least = this.under > 0.5 ? INDOORS.tight : TIGHT;
+    this.open = near > (this.open ? least[0] : least[1]);
     const out = this.third && this.open && !(s.aiming && s.scope && s.alive) ? 1 : 0;
     this.mix = clamp(this.mix + Math.sign(out - this.mix) * (dt / SWAP_S), 0, 1);
     const m = ease(this.mix);
