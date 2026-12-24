@@ -1,0 +1,1344 @@
+"""Furniture, lamps, plants and all that lies about in a modern home, a function a piece, for the homes' rooms (tools/home_rooms.py
+`Home.put`). Nothing of a real home is in here: a home's own tool, in the private repository, says what stands where.
+
+All our own design, from the sizes such things have: no brand, no lettering, nobody's belongings. Each piece stands on y 0 round
+its middle with its front to -z; what stands or hangs against a wall has the wall at z 0 and reaches to -z. Metres.
+The shapes: tools/sparrenhof_kit.py, and the few below; the materials: MATS of tools/home_rooms.py.
+"""
+import math
+
+import numpy as np
+
+from sparrenhof_kit import circle, curve, round_rect, unit
+
+
+# ---------------------------------------------------------------- shapes
+def ripple(seed, short=0.18, long=0.9, n=7):
+    """A soft wave over a plane, -1 to 1: the unevenness of cloth, a hand-cut edge."""
+    rnd = np.random.default_rng(seed)
+    a, L, ph = rnd.uniform(0, 2 * math.pi, n), np.exp(rnd.uniform(math.log(short), math.log(long), n)), rnd.uniform(0, 2 * math.pi, n)
+    w = L / L.sum()
+    return lambda x, z: float((w * np.sin((x * np.cos(a) + z * np.sin(a)) * 2 * math.pi / L + ph)).sum())
+
+
+def smooth(a, b, x):
+    t = min(1.0, max(0.0, (x - a) / (b - a)))
+    return t * t * (3 - 2 * t)
+
+
+def shellform(k, fn, nu, nv, thick, mat, out, back=None, color=None):
+    """A bent board, `thick` through, its edges closed: `fn(u, v)` the face that looks to the point `out`; `back`: another
+    material for its other face."""
+    g = np.array([[fn(i / nu, j / nv) for j in range(nv + 1)] for i in range(nu + 1)], float)
+    N = unit(np.cross(np.gradient(g, axis=0), np.gradient(g, axis=1)))
+    if ((np.asarray(out, float) - g) * N).sum() < 0:
+        N = -N
+    far = g - N * thick
+    lu = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(g, axis=0), axis=2).mean(1))])
+    lv = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(g, axis=1), axis=2).mean(0))])
+    T = np.stack(np.meshgrid(lu, lv, indexing="ij"), -1).reshape(-1, 2)
+    w = nv + 1
+    F = [t for i in range(nu) for j in range(nv) for q in [i * w + j] for t in ((q, q + w, q + w + 1), (q, q + w + 1, q + 1))]
+    k.add(g.reshape(-1, 3), N.reshape(-1, 3), T, F, mat, color)
+    k.add(far.reshape(-1, 3), -N.reshape(-1, 3), T, F, back or mat, None if back else color)
+    loop = [(i, 0) for i in range(nu)] + [(nu, j) for j in range(nv)] + [(i, nv) for i in range(nu, 0, -1)] + [(0, j) for j in range(nv, 0, -1)]
+    mid = lambda i, j: g[min(max(i, 1), nu - 1), min(max(j, 1), nv - 1)]
+    P, M, S, G, run = [], [], [], [], 0.0
+    for q in range(len(loop) + 1):
+        i, j = loop[q % len(loop)]
+        (a, b), (c, d) = loop[q % len(loop) - 1], loop[(q + 1) % len(loop)]
+        t = unit(g[c, d] - g[a, b])
+        m = unit(np.cross(t, N[i, j]))
+        if (g[i, j] - mid(i, j)) @ m < 0:
+            m = -m
+        if q:
+            run += float(np.linalg.norm(g[i, j] - P[-2]))
+        P += [g[i, j], far[i, j]]
+        M += [unit(m + N[i, j] * 0.5), unit(m - N[i, j] * 0.5)]
+        S += [(run, 0), (run, thick)]
+        if q:
+            b0 = 2 * (q - 1)
+            G += [(b0, b0 + 1, b0 + 3), (b0, b0 + 3, b0 + 2)]
+    k.add(P, M, S, G, mat, color)
+
+
+def loft(k, rings, mat, color=None, ends=(True, True), inside=False):
+    """A skin over closed rings of points, one after another (each as many, none twice); `inside`: seen from within."""
+    g = np.asarray(rings, float)
+    m, n = g.shape[:2]
+    du = np.gradient(g, axis=0) if m > 2 else np.repeat((g[1:] - g[:1]), 2, axis=0)
+    N = np.cross(du, (np.roll(g, -1, 1) - np.roll(g, 1, 1)) / 2)
+    dead = np.linalg.norm(N, axis=2) < 1e-12
+    N = unit(N)
+    c = g.mean(axis=1, keepdims=True)
+    if ((g - c) * N).sum() < 0:
+        N = -N
+    N[dead] = unit(g - c)[dead]
+    if inside:
+        N = -N
+    w = lambda a: np.concatenate([a, a[:, :1]], axis=1)
+    G, NN = w(g), w(N)
+    along = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(g, axis=0), axis=2).mean(1))])
+    around = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(G, axis=1), axis=2).mean(0))])
+    T = np.stack(np.meshgrid(along, around, indexing="ij"), -1).reshape(-1, 2)
+    F = [t for i in range(m - 1) for j in range(n) for q in [i * (n + 1) + j] for t in ((q, q + n + 1, q + n + 2), (q, q + n + 2, q + 1))]
+    k.add(G.reshape(-1, 3), NN.reshape(-1, 3), T, F, mat, color)
+    for e, i, j in ((0, 0, 1), (1, m - 1, m - 2)):
+        if ends[e]:
+            way = unit(c[i, 0] - c[j, 0]) * (-1 if inside else 1)
+            p = np.concatenate([g[i], c[i]])
+            s = max(range(3), key=lambda a: abs(way[a]))
+            k.add(p, np.tile(way, (n + 1, 1)), p[:, [a for a in range(3) if a != s]], [(n, q, (q + 1) % n) for q in range(n)], mat, color)
+
+
+def soft_ring(w, d, r, x=0.0, z=0.0, n=4, y=0.0):
+    """A ring for `loft`: a rectangle with round corners, flat at height y."""
+    return [(a, y, b) for a, b in round_rect(w, d, r, n, x, z)]
+
+
+def pillow(k, w, h, t, mat, n=9, seed=1, color=None):
+    """A loose cushion, upright round the origin: full in its middle, its corners drawn out, a few creases."""
+    f = ripple(seed, 0.09, 0.3)
+
+    def side(s):
+        def at(a, b):
+            u, v = 2 * a - 1, 2 * b - 1
+            x, y = w / 2 * u * (1 - 0.075 * u * u * (1 - v * v)), h / 2 * v * (1 - 0.075 * v * v * (1 - u * u))
+            full = ((1 - u ** 2) * (1 - v ** 2)) ** 0.42
+            return x, y, s * (t / 2 * full + 0.011 * f(x + s, y) * min(1.0, full * 2.2) * (1.25 - full))
+        k.sheet(at, n, n, mat, out=(0, 0, -s * 9), color=color)
+    side(1)
+    side(-1)
+
+
+def dowel(k, a, b, r, mat, sides=7, r2=None):
+    """A straight rod, thinner to its end if `r2`."""
+    k.sweep([a, b], r, mat, sides=sides, scale=[1, (r2 or r) / r])
+
+
+def bent(k, pts, r, mat, n=4, sides=8, **more):
+    """A tube along a smooth line through `pts`."""
+    k.sweep(curve(pts, n), r, mat, sides=sides, **more)
+
+
+def disc(k, r, y0, y1, mat, sides=24, x=0.0, z=0.0, soft=0.003):
+    k.lathe([(0, y0), (r, y0), (r, y1 - soft), (r - soft, y1), (0, y1)], mat, sides, x, z, hard=1.0)
+
+
+# ---------------------------------------------------------------- seats
+def _seat(u, v, seat=0.445, wide=0.225):
+    """A moulded seat's face: u across (-1 to 1), v from its front lip over the seat and up its back."""
+    vs = (0.0, 0.07, 0.24, 0.40, 0.5, 0.6, 0.74, 0.9, 1.0)
+    z = float(np.interp(v, vs, (-0.235, -0.205, -0.075, 0.075, 0.155, 0.2, 0.232, 0.262, 0.272)))
+    y = float(np.interp(v, vs, (-0.03, -0.003, -0.012, -0.008, 0.03, 0.115, 0.235, 0.375, 0.42)))
+    half = wide * float(np.interp(v, (0, 0.05, 0.13, 0.4, 0.55, 0.8, 0.93, 1.0), (0.62, 0.83, 0.94, 1.0, 1.0, 0.94, 0.8, 0.55)))
+    up = 1 - smooth(0.36, 0.62, v)
+    a = abs(u) ** 2.5
+    return half * u, seat + y + 0.03 * a * up, z - 0.052 * a * (1 - up) - 0.008 * a * up
+
+
+def shell_chair(k, shell="ceramic_black", pad="linen_grey", legs="oak_light"):
+    """A dining chair: one moulded shell on four tapered legs, a felt pad in it."""
+    fn = lambda a, b: _seat(2 * a - 1, 0.02 + 0.98 * b)
+    shellform(k, fn, 12, 18, 0.009, shell, out=(0, 0.9, -0.25))
+
+    def cloth(a, b):
+        u, v = 2 * a - 1, 2 * b - 1
+        x, y, z = _seat(u * 0.84, 0.25 + 0.2 * v)
+        e = max(0.0, (1 - u ** 6) * (1 - v ** 6)) ** 0.4
+        return x, y - 0.002 + 0.016 * e, z - 0.004 * e
+    k.sheet(cloth, 10, 8, pad, out=(0, -9, 0))
+    for s in (-1, 1):
+        for z0, z1 in ((-0.13, -0.215), (0.1, 0.235)):
+            dowel(k, (s * 0.15, 0.415, z0), (s * 0.218, 0.0, z1), 0.0155, legs, 9, 0.0095)
+            k.lathe([(0.017, 0.405), (0.017, 0.43)], "black_metal", 8, s * 0.149, z0)
+        dowel(k, (s * 0.15, 0.418, -0.14), (s * 0.15, 0.418, 0.11), 0.008, "black_metal", 6)
+    dowel(k, (-0.15, 0.418, -0.125), (0.15, 0.418, -0.125), 0.008, "black_metal", 6)
+    dowel(k, (-0.15, 0.418, 0.095), (0.15, 0.418, 0.095), 0.008, "black_metal", 6)
+
+
+def bar_stool(k, seat="leather", h=0.66):
+    """A bar stool: a sledge of thin black steel, a leather seat with a low bent back."""
+    m = "black_metal"
+    for s in (-1, 1):
+        bent(k, [(s * 0.15, h - 0.02, -0.14), (s * 0.189, 0.06, -0.186), (s * 0.19, 0.016, -0.15), (s * 0.19, 0.011, 0), (s * 0.19, 0.016, 0.15), (s * 0.189, 0.06, 0.186), (s * 0.15, h - 0.02, 0.13)], 0.0085, m, 5, 7)
+    dowel(k, (-0.178, 0.22, -0.177), (0.178, 0.22, -0.177), 0.0085, m)
+    dowel(k, (-0.176, 0.24, 0.174), (0.176, 0.24, 0.174), 0.0085, m)
+    fn = lambda a, b: _seat(2 * a - 1, 0.02 + 0.76 * b, h + 0.012, 0.2)
+    shellform(k, fn, 10, 14, 0.024, seat, out=(0, h + 0.5, -0.25))
+
+
+def lounge_chair(k, mat="boucle_blue", foot="oak_smoked"):
+    """An easy chair: a round back that runs on into its arms, a deep seat cushion, four short legs."""
+    rings = []
+    for q in np.linspace(-118, 118, 27):
+        a = math.radians(q)
+        out, over = np.array([math.sin(a), 0, math.cos(a)]), 1 - (abs(q) / 118) ** 2.2
+        r, top, t = 0.345 - 0.02 * over, 0.555 + 0.2 * over, 0.05 + 0.012 * over
+        lean = 0.07 * over
+        end = 1 - 0.42 * smooth(100, 118, abs(q))
+        c = [(-t * end, 0.17), (-t * 0.9 * end, 0.4), (-t * 0.95 * end, top - 0.06), (-t * 0.55 * end, top - 0.012), (0, top), (t * 0.55 * end, top - 0.01), (t * 0.95 * end, top - 0.055), (t * end, 0.4), (t * 0.94 * end, 0.19), (0, 0.15)]
+        rings.append([out * (r + e + lean * max(0, y - 0.35) / 0.4) * np.array([1.04, 0, 1.0]) + np.array([0, y, 0.0]) for e, y in c])
+    loft(k, rings, mat)
+    k.cushion(-0.3, 0.3, 0.17, 0.3, -0.33, 0.27, mat, r=0.05, mid=2, seg=3)
+    k.cushion(-0.29, 0.29, 0.285, 0.45, -0.37, 0.24, mat, r=0.062, mid=3, puff=0.03, seg=3)
+    for sx, sz in ((-1, -1), (1, -1), (-1, 1), (1, 1)):
+        dowel(k, (sx * 0.24, 0.19, sz * 0.23), (sx * 0.29, 0.0, sz * 0.28), 0.021, foot, 9, 0.013)
+    with k.at(0.02, 0.6, 0.14, turn=4, tilt=16):
+        pillow(k, 0.42, 0.34, 0.13, "linen_natural", seed=4)
+
+
+def corner_sofa(k, w=3.0, d=1.65, mat="linen_natural", arm=0.17, deep=0.98, long=0.98):
+    """A corner sofa: loose seat and back cushions on a low base, the long seat at its right end (+x) reaching forward."""
+    x0, x1, zb = -w / 2, w / 2, d / 2
+    for x, z in ((x0 + 0.12, zb - 0.1), (x1 - 0.12, zb - 0.1), (x0 + 0.12, zb - deep + 0.1), (x1 - 0.12, -d / 2 + 0.12), (x1 - long + 0.08, -d / 2 + 0.12), (0, zb - 0.1), (0, zb - deep + 0.1)):
+        k.box(x - 0.02, x + 0.02, 0, 0.07, z - 0.02, z + 0.02, "black_metal", r=0.002)
+    k.cushion(x0, x1, 0.065, 0.235, zb - deep, zb, mat, r=0.03, mid=4, seg=2)                       # the base
+    k.cushion(x1 - long, x1, 0.065, 0.235, -d / 2, zb - deep + 0.06, mat, r=0.03, mid=2, seg=2)
+    k.cushion(x0, x0 + arm, 0.2, 0.545, zb - deep, zb, mat, r=0.055, mid=3, seg=3, puff=0.006)       # the arm
+    k.cushion(x0 + arm - 0.02, x1, 0.2, 0.62, zb - 0.19, zb, mat, r=0.06, mid=5, seg=3)             # the back
+    k.cushion(x1 - arm, x1, 0.2, 0.62, zb - deep, zb - 0.17, mat, r=0.06, mid=3, seg=3)             # and round the corner
+    front, back = zb - deep - 0.012, zb - 0.17
+    a, b = x0 + arm + 0.004, x1 - long
+    m = (a + b) / 2
+    for p, q in ((a, m), (m, b)):
+        k.cushion(p + 0.003, q - 0.003, 0.225, 0.43, front, back, mat, r=0.05, mid=4, puff=0.026, seg=3)
+    k.cushion(b + 0.003, x1 - arm - 0.004, 0.225, 0.43, -d / 2 - 0.012, back, mat, r=0.05, mid=5, puff=0.026, seg=3)
+    for i, (x, wide) in enumerate((((a + m) / 2, m - a - 0.03), ((m + b) / 2, b - m - 0.03), ((b + x1 - arm) / 2 + 0.01, long - arm - 0.05))):
+        with k.at(x, 0.645, back - 0.085, turn=(-2, 1.5, -1)[i], tilt=13):
+            pillow(k, wide, 0.47, 0.23, mat, 10, seed=11 + i)
+    with k.at(x1 - arm - 0.09, 0.63, zb - 0.72, turn=-88, tilt=12):
+        pillow(k, 0.62, 0.42, 0.2, mat, 10, seed=17)
+    # Loose ones in other cloths, a blanket over the long end.
+    for x, y, z, turn, tilt, roll, size, m2, s in ((a + 0.23, 0.63, back - 0.24, 13, 22, 5, 0.47, "linen_sage", 3), (a + 0.5, 0.6, back - 0.31, -9, 27, -6, 0.4, "knit_cream", 5), (b + 0.2, 0.63, back - 0.24, -7, 21, -4, 0.46, "linen_rust", 7)):
+        with k.at(x, y, z, turn=turn, tilt=tilt, roll=roll):
+            pillow(k, size, size * 0.96, 0.17, m2, 9, seed=s)
+    blanket(k, (b + 0.12, x1 - arm - 0.2), (-d / 2 - 0.012, 0.455, 0.43), 0.62, "knit_grey")
+
+
+def blanket(k, xs, edge, long, mat, hang=0.27, seed=3):
+    """A throw over a seat's front edge: `xs` its sides, `edge` = (z of the edge, height of the seat, the height it was sewn for); it runs `long` back over the seat."""
+    z0, top, _ = edge
+    f, n = ripple(seed, 0.16, 0.5), 22
+
+    def at(u, v):
+        x = xs[0] + (xs[1] - xs[0]) * u
+        s = (1 - v) * long - v * hang                            # metres over the edge: back on the seat, then down
+        skew = 0.05 * math.sin(3 * u + 1)
+        s += skew * (1 if v > 0.5 else -0.4)
+        lift = 0.012 + 0.012 * f(x, s) + 0.009 * math.sin(u * 19 + 1.5 * s)
+        if s > 0.05:
+            return x, top + lift + 0.012 * math.sin(math.pi * min(1, s / 0.9)), z0 + s
+        if s > -0.05:
+            a = (0.05 - s) / 0.1 * math.pi / 2
+            return x, top - 0.055 + (0.055 + lift) * math.cos(a), z0 + 0.055 - (0.055 + lift) * math.sin(a)
+        return x, top - 0.055 + s + 0.05, z0 - lift - 0.006 * math.sin(u * 23)
+    k.sheet(at, 16, n, mat, both=True)
+
+
+def desk_chair(k, mat="linen_grey"):
+    """An office chair on castors: a star foot, a slim upholstered shell, bent arms."""
+    m = "black_metal"
+    for i in range(5):
+        a = i * 2 * math.pi / 5 + 0.3
+        c, s = math.cos(a), math.sin(a)
+        k.sweep([(0.03 * c, 0.1, 0.03 * s), (0.16 * c, 0.095, 0.16 * s), (0.29 * c, 0.066, 0.29 * s)], (0.013, 0.02), m, "rect", scale=[1.15, 1, 0.7])
+        with k.at(0.29 * c, 0.028, 0.29 * s, turn=90 - math.degrees(a) + 40, roll=90):
+            k.lathe([(0, -0.024), (0.022, -0.024), (0.028, -0.018), (0.028, 0.018), (0.022, 0.024), (0, 0.024)], "plastic_black", 12)
+    k.lathe([(0.03, 0.08), (0.03, 0.27), (0.019, 0.275), (0.019, 0.42)], m, 12)
+    k.box(-0.1, 0.1, 0.405, 0.43, -0.1, 0.1, m)
+    fn = lambda a, b: _seat(2 * a - 1, 0.03 + 0.97 * b, 0.475, 0.245)
+    shellform(k, fn, 12, 18, 0.034, mat, out=(0, 1.0, -0.25))
+    for s in (-1, 1):
+        bent(k, [(s * 0.1, 0.42, 0.02), (s * 0.27, 0.43, 0.02), (s * 0.295, 0.52, 0.0), (s * 0.29, 0.64, -0.02), (s * 0.27, 0.665, 0.1)], 0.0095, m, 5, 7)
+        k.cushion(s * 0.275 - 0.028, s * 0.275 + 0.028, 0.658, 0.684, -0.09, 0.15, "leather_black", r=0.012)
+
+
+def hall_bench(k, w=1.7, d=0.42):
+    """An oak bench with a thin cushion, three pairs of shoes under it."""
+    k.box(-w / 2, w / 2, 0.395, 0.43, -d, 0, "oak_light", r=0.004)
+    for s in (-1, 1):
+        k.box(s * (w / 2 - 0.09) - 0.0175, s * (w / 2 - 0.09) + 0.0175, 0, 0.395, -d + 0.02, -0.02, "oak_light", grain="y")
+    k.box(-w / 2 + 0.11, w / 2 - 0.11, 0.1, 0.125, -d + 0.04, -0.04, "oak_light")
+    k.cushion(-w / 2 + 0.02, w / 2 - 0.02, 0.43, 0.472, -d + 0.02, -0.015, "linen_grey", r=0.018, mid=6, puff=0.006)
+    for x, m, boot in ((-0.5, "leather_dark", 0), (-0.13, "leather_black", 1), (0.42, "linen_natural", 0)):
+        for s in (-1, 1):
+            with k.at(x + s * 0.058, 0.125, -d / 2 - 0.02 + s * 0.006, turn=s * 4):
+                shoe(k, m, boot)
+
+
+def shoe(k, mat, boot=0, long=0.275):
+    """A shoe, or a boot: its toe to -z."""
+    z = np.linspace(-long / 2, long / 2, 9)
+    wide = np.interp(z / long, (-0.5, -0.42, -0.2, 0.05, 0.3, 0.46, 0.5), (0.018, 0.034, 0.048, 0.037, 0.034, 0.03, 0.016))
+    tall = np.interp(z / long, (-0.5, -0.42, -0.2, 0.0, 0.15, 0.5), (0.03, 0.042, 0.055, 0.082, 0.1, 0.105))
+    rings = [[(w * math.cos(a), 0.012 + max(0.0, h * (0.5 + 0.5 * math.sin(a)) ** 0.8), q) for a in np.linspace(0, 2 * math.pi, 11)[:-1]] for q, w, h in zip(z, wide, tall)]
+    loft(k, rings, mat)
+    loft(k, [[(w * 1.06 * math.cos(a), y, q) for a in (0, math.pi)] + [(-w * 1.06, y + 0.013, q), (w * 1.06, y + 0.013, q)] for q, w, y in zip(z, wide, [0.0] * 9)], "white" if mat.startswith("linen") else "plastic_black")
+    if boot:
+        loft(k, [soft_ring(0.07 + 0.012 * t, 0.095 + 0.015 * t, 0.032, 0, long / 2 - 0.056 + 0.004 * t, 2, 0.08 + 0.1 * t) for t in (0, 0.5, 1)], mat, ends=(False, False))
+
+
+def pouf(k, mat="knit_grey", r=0.25, h=0.38):
+    k.lathe([(0, 0.0), (r * 0.7, 0.004), (r * 0.95, 0.06), (r * 1.03, h * 0.45), (r * 0.98, h * 0.75), (r * 0.72, h * 0.95), (r * 0.3, h), (0, h * 0.985)], mat, 26, hard=2)
+
+
+# ---------------------------------------------------------------- tables
+def live_edge(w, d, seed=5, n=46):
+    """The outline of a board sawn along the tree: its long sides wander, its ends are cut nearly straight."""
+    f, g = ripple(seed, 0.35, 1.9), ripple(seed + 1, 0.07, 0.25)
+    xs = np.linspace(-w / 2, w / 2, n)
+    lip = lambda x: 0.028 * f(x, 0) + 0.004 * g(x, 0)
+    near = [(x, -d / 2 + 0.018 + lip(x) - 0.012 * (abs(2 * x / w) > 0.985)) for x in xs]
+    far = [(x, d / 2 - 0.018 + lip(x + 5.0)) for x in xs[::-1]]
+    return near + [(w / 2 + 0.004, 0.0)] + far + [(-w / 2 - 0.004, 0.0)]
+
+
+LIVE = [(0.034, 0.0), (0.012, 0.016), (0.002, 0.03), (0.004, 0.042), (0.012, 0.05)]        # its edge from below, for Home.slab `edge`
+
+
+def steel_trestles(k, w=3.0, d=1.0, h=0.7):
+    """Two feet for a long table: flat black steel bent into a leaning frame, a beam between them."""
+    for s in (-1, 1):
+        x = s * (w / 2 - 0.42)
+        for a, b in (((-0.33, 0.0), (-0.24, h)), ((0.33, 0.0), (0.24, h))):
+            k.sweep([(x, a[1], a[0] * d), (x, b[1], b[0] * d)], (0.045, 0.006), "black_metal", "rect", up=(1, 0, 0))
+        k.box(x - 0.045, x + 0.045, 0, 0.012, -0.335 * d, 0.335 * d, "black_metal", r=0.002)
+        k.box(x - 0.045, x + 0.045, h - 0.012, h, -0.245 * d, 0.245 * d, "black_metal", r=0.002)
+    k.box(-w / 2 + 0.42, w / 2 - 0.42, h - 0.07, h - 0.012, -0.012, 0.012, "black_metal", r=0.002)
+
+
+def coffee_tables(k):
+    """Two round tables, one half under the other: a dark tray on thin legs and a drum of oak staves."""
+    k.lathe([(0, 0.0), (0.33, 0.0), (0.335, 0.004), (0.335, 0.3), (0.33, 0.305), (0, 0.305)], "oak_light", 40, 0.2, 0.06, hard=0.9)
+    for i in range(40):  # the staves' grooves
+        with k.at(turn=i * 9):
+            k.box(-0.0011, 0.0011, 0.008, 0.298, -0.3362, -0.33, "gap", r=0)
+    cx, cz, h = -0.24, -0.07, 0.385
+    k.lathe([(0, h - 0.012), (0.365, h - 0.012), (0.372, h - 0.006), (0.372, h + 0.014), (0.366, h + 0.014), (0.362, h), (0, h)], "black_metal", 44, cx, cz, hard=0.9)
+    for i in range(3):
+        a = i * 2 * math.pi / 3 + 0.5
+        dowel(k, (cx + 0.3 * math.cos(a), h - 0.012, cz + 0.3 * math.sin(a)), (cx + 0.33 * math.cos(a), 0, cz + 0.33 * math.sin(a)), 0.009, "black_metal", 7)
+    with k.at(cx - 0.1, h, cz - 0.05, turn=24):
+        books_flat(k, 2, 0.27, 0.2, seed=6)
+        with k.at(0.02, 0.052, 0.0):
+            bowl(k, 0.075, 0.045, "ceramic_sand")
+    with k.at(cx + 0.17, h, cz + 0.12):
+        candle(k, 0.07, "ceramic_black")
+    with k.at(0.33, 0.305, 0.1):
+        vase(k, 0.19, "ceramic_sand", 2)
+        stems(k, 0.16, 7, 0.34, seed=8)
+
+
+def desk(k, w=1.6, d=0.7, h=0.745, top="oak_light", side=1):
+    """A desk: an oak top on two black frames, a slim drawer unit, a shelf of cables under it."""
+    k.box(-w / 2, w / 2, h - 0.028, h, -d / 2, d / 2, top, r=0.004)
+    for s in (-1, 1):
+        x = s * (w / 2 - 0.09)
+        for z in (-d / 2 + 0.05, d / 2 - 0.05):
+            k.box(x - 0.015, x + 0.015, 0, h - 0.028, z - 0.015, z + 0.015, "black_metal", r=0.002)
+        for y in (0.0, h - 0.058):
+            k.box(x - 0.015, x + 0.015, y, y + 0.03, -d / 2 + 0.065, d / 2 - 0.065, "black_metal", r=0.002)
+    x = side * (w / 2 - 0.33)
+    k.box(x - 0.2, x + 0.2, 0.06, h - 0.06, -d / 2 + 0.08, d / 2 - 0.06, "matt_white", r=0.003)
+    for i in range(3):
+        y = 0.07 + i * 0.205
+        k.box(x - 0.196, x + 0.196, y, y + 0.198, -d / 2 + 0.06, -d / 2 + 0.079, "matt_white", r=0.002)
+        k.box(x - 0.05, x + 0.05, y + 0.176, y + 0.184, -d / 2 + 0.045, -d / 2 + 0.06, "black_metal", r=0.001)
+
+
+def nightstand(k, w=0.45, d=0.38, h=0.46, mat="oak_light"):
+    """A bedside cabinet: an oak box on a dark foot, one drawer, an open shelf."""
+    k.box(-w / 2 + 0.03, w / 2 - 0.03, 0, 0.06, -d + 0.03, -0.03, "gap", r=0)
+    t = 0.018
+    k.box(-w / 2, w / 2, h - t, h, -d, 0, mat)
+    k.box(-w / 2, w / 2, 0.06, 0.06 + t, -d, 0, mat)
+    for s in (-1, 1):
+        k.box(s * (w / 2 - t / 2) - t / 2, s * (w / 2 - t / 2) + t / 2, 0.06 + t, h - t, -d, 0, mat, grain="y")
+    k.box(-w / 2 + t, w / 2 - t, 0.06 + t, h - t, -0.012, 0, mat, r=0)
+    k.box(-w / 2 + t + 0.002, w / 2 - t - 0.002, h - t - 0.165, h - t - 0.004, -d + 0.002, -d + 0.02, mat, grain="x")
+    k.box(-w / 2 + t, w / 2 - t, h - t - 0.185, h - t - 0.168, -d + 0.01, -0.01, mat)
+    k.box(-0.055, 0.055, h - t - 0.026, h - t - 0.012, -d - 0.008, -d + 0.004, "black_metal", r=0.002)
+    with k.at(0.0, 0.06 + t, -d / 2, turn=5):
+        books_flat(k, 3, 0.2, 0.15, seed=9)
+
+
+def sideboard(k, w=1.9, d=0.45, h=0.78, mat="oak_light", doors=4):
+    """A sideboard on thin black legs, its doors ribbed."""
+    y0, t = 0.17, 0.022
+    for x in (-w / 2 + 0.12, w / 2 - 0.12):
+        for z in (-d + 0.05, -0.05):
+            k.box(x - 0.011, x + 0.011, 0, y0, z - 0.011, z + 0.011, "black_metal", r=0.002)
+        k.box(x - 0.011, x + 0.011, y0 - 0.022, y0, -d + 0.06, -0.06, "black_metal", r=0.002)
+    k.box(-w / 2, w / 2, h - t, h, -d, 0, mat)
+    k.box(-w / 2, w / 2, y0, y0 + t, -d, 0, mat)
+    for s in (-1, 1):
+        k.box(s * (w / 2 - t / 2) - t / 2, s * (w / 2 - t / 2) + t / 2, y0 + t, h - t, -d, 0, mat, grain="y")
+    k.box(-w / 2 + t, w / 2 - t, y0 + t, h - t, -d + 0.035, -d + 0.04, "gap", r=0)
+    x0, x1 = -w / 2 + t + 0.002, w / 2 - t - 0.002
+    for i in range(doors):
+        a, b = x0 + (x1 - x0) * i / doors + 0.0015, x0 + (x1 - x0) * (i + 1) / doors - 0.0015
+        ribbed(k, a, b, y0 + t + 0.002, h - t - 0.002, -d + 0.022, mat)
+
+
+def ribbed(k, x0, x1, y0, y1, z, mat, pitch=0.021, deep=0.009):
+    """A front of upright half-round ribs, `z` its ground: it reaches `deep` to -z."""
+    n = max(2, round((x1 - x0) / pitch))
+    half = (x1 - x0) / n / 2
+    P, N, T, F, rows = [], [], [], [], max(1, math.ceil((y1 - y0) / k.cut))
+    for i in range(n):
+        c = x0 + (2 * i + 1) * half
+        for j, a in enumerate(np.linspace(-1.25, 1.25, 5)):
+            for r in range(rows + 1):
+                P.append((c + half * math.sin(a) / math.sin(1.25), y0 + (y1 - y0) * r / rows, z - deep * (math.cos(a) - math.cos(1.25)) / (1 - math.cos(1.25))))
+                N.append((math.sin(a) * 0.8, 0, -math.cos(a)))
+                T.append((P[-1][1], (i * 5 + j) * 0.0053))
+        b = i * 5 * (rows + 1)
+        F += [t for j in range(4) for r in range(rows) for q in [b + j * (rows + 1) + r] for t in ((q, q + rows + 1, q + rows + 2), (q, q + rows + 2, q + 1))]
+    k.add(P, N, T, F, mat)
+
+
+def wall_unit(k, w=2.0, d=0.38, y=0.22, h=0.26, mat="oak_light"):
+    """A low cabinet hung on the wall under a screen, its front ribbed."""
+    k.box(-w / 2, w / 2, y + h - 0.02, y + h, -d, 0, mat)
+    k.box(-w / 2, w / 2, y, y + 0.02, -d, 0, mat)
+    for s in (-1, 1):
+        k.box(s * (w / 2 - 0.01) - 0.01, s * (w / 2 - 0.01) + 0.01, y + 0.02, y + h - 0.02, -d, 0, mat, grain="y")
+    n = 3
+    for i in range(n):
+        a, b = -w / 2 + 0.021 + (w - 0.042) * i / n + 0.0015, -w / 2 + 0.021 + (w - 0.042) * (i + 1) / n - 0.0015
+        ribbed(k, a, b, y + 0.022, y + h - 0.022, -d + 0.018, mat)
+    k.box(-w / 2 + 0.02, w / 2 - 0.02, y + 0.02, y + h - 0.02, -d + 0.03, -d + 0.035, "gap", r=0)
+
+
+# ---------------------------------------------------------------- lamps
+def dome_pendant(k, drop=1.0, r=0.2):
+    """A black metal shade over a worktop, gold inside, on a cloth cord; `drop`: from the ceiling (its own height here: 0) to its rim."""
+    k.lathe([(0, 0), (0.05, 0), (0.05, -0.022), (0.02, -0.03), (0, -0.03)][::-1], "black_metal", 18, hard=1)
+    dowel(k, (0, -0.02, 0), (0, -drop + 0.2, 0), 0.0032, "linen_black", 6)
+    y = -drop
+    pr = [(r, y), (r * 0.985, y + 0.045), (r * 0.9, y + 0.09), (r * 0.7, y + 0.13), (r * 0.4, y + 0.155), (0.036, y + 0.165), (0.03, y + 0.205), (0.012, y + 0.215), (0, y + 0.215)]
+    k.lathe(pr, "black_metal", 36, hard=1.2)
+    k.lathe([(0, y + 0.158), (0.034, y + 0.158), (r * 0.39, y + 0.149), (r * 0.68, y + 0.125), (r * 0.88, y + 0.087), (r * 0.965, y + 0.044), (r * 0.985, y + 0.001), (r, y)], "gold_in", 36, hard=1.2)
+    k.ball(0.032, "bulb_warm", 0, y + 0.085, 0, 12, 8)
+    k.lamp("dome", 0, y + 0.07, 0)
+
+
+def cage_pendants(k, w=1.8, n=5, drop=0.95):
+    """A black rail under the ceiling with a row of wire-cage lamps, each at its own height."""
+    k.box(-w / 2, w / 2, -0.035, 0, -0.02, 0.02, "black_metal", r=0.003)
+    for i in range(n):
+        x = -w / 2 + w * (i + 0.5) / n
+        y = -drop + (0.0, 0.13, 0.05, 0.17, 0.02, 0.1)[i % 6]
+        dowel(k, (x, -0.03, 0), (x, y + 0.27, 0), 0.0028, "linen_black", 6)
+        k.lathe([(0, 0.285), (0.012, 0.285), (0.018, 0.27), (0.018, 0.215), (0, 0.215)][::-1], "black_metal", 12, x, 0, y)
+        ring = [(0.02, 0.232), (0.066, 0.205), (0.102, 0.13), (0.1, 0.06), (0.066, 0.0)]
+        for q in range(8):
+            a = q * math.pi / 4 + i
+            k.sweep(curve([(x + r * math.cos(a), y + h, r * math.sin(a)) for r, h in ring], 3), 0.0019, "black_metal", sides=4)
+        for r, h in (ring[1], ring[2], ring[4]):
+            k.sweep([(x + a, y + h, b) for a, b in circle(r, 20)], 0.0019, "black_metal", sides=4, closed=True)
+        k.lathe([(0, 0.075), (0.02, 0.08), (0.036, 0.105), (0.037, 0.13), (0.024, 0.165), (0.013, 0.19), (0.013, 0.215), (0, 0.215)], "bulb_warm", 14, x, 0, y, hard=2)
+        k.lamp("bulb", x, y + 0.12, 0)
+
+
+def floor_lamp(k, h=1.62):
+    """A reading lamp: a slim black stand that leans over, a linen shade."""
+    k.lathe([(0, 0), (0.14, 0), (0.14, 0.012), (0.132, 0.018), (0, 0.018)], "black_metal", 28, 0, 0.12)
+    bent(k, [(0, 0.015, 0.12), (0, 0.7, 0.13), (0, h - 0.12, 0.1), (0, h, 0.0), (0, h - 0.03, -0.05)], 0.0085, "black_metal", 7, 8)
+    shade(k, 0.0, h - 0.3, -0.06, 0.13, 0.19, 0.24)
+    k.lamp("shade", 0, h - 0.17, -0.06)
+
+
+def shade(k, x, y, z, r0, r1, h, mat="shade_linen"):
+    """A lampshade: `r0` its upper, `r1` its lower radius, seen from within too."""
+    k.lathe([(r1, 0), (r0, h)], mat, 30, x, z, y)
+    k.lathe([(r0 - 0.002, h), (r1 - 0.002, 0)], mat, 30, x, z, y)
+    for r, yy in ((r1, 0.0), (r0, h)):
+        k.sweep([(x + a, y + yy, z + b) for a, b in circle(r, 30)], 0.0022, "linen_natural", sides=5, closed=True)
+    for q in range(3):
+        a = q * 2 * math.pi / 3
+        dowel(k, (x, y + h - 0.02, z), (x + r0 * math.cos(a), y + h - 0.005, z + r0 * math.sin(a)), 0.0014, "steel", 4)
+
+
+def table_lamp(k, mat="ceramic_sand", h=0.46, w=1.0):
+    """A table lamp: a turned clay foot, a linen shade."""
+    k.lathe([(0, 0), (0.05, 0), (0.075, 0.03), (0.088, 0.08), (0.072, 0.14), (0.035, 0.19), (0.016, 0.215), (0.012, 0.25), (0, 0.25)], mat, 26, hard=1.2)
+    shade(k, 0, h - 0.2, 0, 0.09, 0.145, 0.2)
+    k.lamp("shade", 0, h - 0.1, 0, w=0.6 * w)
+
+
+def bed_lamp(k):
+    """A little lamp on the wall over a bedside: a black arm, an opal globe."""
+    k.box(-0.022, 0.022, -0.05, 0.05, -0.012, 0, "black_metal", r=0.004)
+    dowel(k, (0, 0, -0.01), (0, 0, -0.1), 0.006, "black_metal", 8)
+    k.ball(0.055, "opal", 0, 0.0, -0.15, 20, 12)
+    k.lamp("globe", 0, 0, -0.15, w=0.45)
+
+
+def spot(k, w=1.0):
+    """A light let into the ceiling (its own height here: 0)."""
+    k.lathe([(0.03, -0.001), (0.043, -0.003), (0.046, -0.002), (0.046, 0.0)][::-1], "white", 20, hard=0.8)
+    k.lathe([(0.031, 0.002), (0.0, 0.002)], "bulb_warm", 14, y=-0.0035)
+    k.lamp("spot", 0, -0.02, 0, w=w)
+
+
+def ceiling_disc(k, r=0.2, w=1.3):
+    """A flat round light under the ceiling (0): opal glass in a thin dark ring."""
+    k.lathe([(0, -0.05), (r * 0.86, -0.05), (r * 0.97, -0.044), (r, -0.034), (r, -0.004)], "opal", 36, hard=0.8)
+    k.lathe([(r + 0.006, -0.03), (r + 0.006, 0.0)], "black_metal", 36)
+    k.lathe([(r, -0.03), (r + 0.006, -0.03)], "black_metal", 36)
+    k.lamp("globe", 0, -0.09, 0, w=w, size=r * 0.8)
+
+
+def paper_lamp(k, drop=0.7, r=0.26):
+    """A round paper lamp with its thin hoops."""
+    dowel(k, (0, 0, 0), (0, -drop + r, 0), 0.0028, "linen_natural", 6)
+    k.lathe([(0, 0), (0.05, 0), (0.05, -0.02), (0, -0.02)][::-1], "matt_white", 18)
+    a = np.linspace(-0.44 * math.pi, 0.44 * math.pi, 19)
+    pr = [(r * math.cos(t) * (1 + (0.012 if i % 2 else 0)), -drop + 0.92 * r * math.sin(t)) for i, t in enumerate(a)]
+    k.lathe([(max(0.0, x), y) for x, y in pr], "opal", 32, hard=2)
+    k.lamp("globe", 0, -drop, 0, w=1.5, size=r * 0.7)
+
+
+def light_line(k, long, way=(0, -1, 0), w=1.0, seen=True):
+    """A line of light, let into a shelf or behind a board (along x)."""
+    if seen:
+        k.box(-long / 2, long / 2, -0.004, 0.004, -0.006, 0.006, "strip_warm", r=0)
+    k.lamp("strip", 0, -0.012 * (way[1] < 0) + 0.012 * (way[1] > 0), 0, way=way, long=long, w=w)
+
+
+# ---------------------------------------------------------------- cloth
+def curtain(k, w=0.9, h=2.6, mat="linen_natural", folds=8, deep=0.045, seed=1):
+    """A curtain drawn to one side, hung from `h` over the floor to just above it, w wide along x."""
+    rnd = np.random.default_rng(seed)
+    ph, am = rnd.uniform(-0.5, 0.5, folds + 2), rnd.uniform(0.72, 1.15, folds + 2)
+    f = ripple(seed + 3, 0.5, 1.6)
+
+    def at(a, b):
+        y = h - (h - 0.012) * b
+        s = a * folds
+        i = min(int(s), folds - 1)
+        t = s - i
+        wave = math.sin((s + 0.12 * (ph[i] * (1 - t) + ph[i + 1] * t)) * 2 * math.pi)
+        size = deep * (am[i] * (1 - t) + am[i + 1] * t) * (0.62 + 0.5 * b)
+        tight = 0.94 + 0.06 * b
+        return (a - 0.5) * w * tight + 0.014 * f(a * w, y) * b, y, size * wave + 0.02 * f(y, a * w + 4) * b
+    k.sheet(at, folds * 8, 7, mat, both=True)
+
+
+def curtain_rail(k, w, mat="black_metal"):
+    k.box(-w / 2, w / 2, -0.028, 0, -0.012, 0.012, mat, r=0.002)
+
+
+def towel(k, w=0.42, h=0.62, mat="towel", seed=2):
+    """A towel over a rail that runs along x at the origin."""
+    f = ripple(seed, 0.12, 0.4)
+
+    def at(a, b):
+        s = (b - 0.42) * h * 1.7
+        x = (a - 0.5) * w
+        r = 0.016
+        if abs(s) < r * 1.57:
+            return x, r * math.cos(s / r), -r * math.sin(s / r) * (1 if s else 0)
+        d = abs(s) - r * 1.57
+        return x + 0.004 * f(s, x), -d, -math.copysign(r + 0.004 * f(x, d) + 0.004, s)
+    k.sheet(at, 6, 24, mat, both=True)
+
+
+def bed(k, w=1.8, l=2.05, cover="linen_natural", under="linen_white2", head="boucle_grey", throw="knit_rust", pillows=2, seed=2):
+    """A made bed, its head at the wall (z 0), its foot to -z: an upholstered head in upright channels, a turned-down duvet."""
+    hw = w / 2
+    n = max(3, round((w + 0.1) / 0.24))
+    for i in range(n):
+        a, b = -hw - 0.05 + (w + 0.1) * i / n, -hw - 0.05 + (w + 0.1) * (i + 1) / n
+        k.cushion(a + 0.001, b - 0.001, 0.06, 1.06, -0.1, 0.0, head, r=0.035, mid=3, seg=2)
+    for x in (-hw + 0.1, hw - 0.1):
+        for z in (-l + 0.1, -0.2):
+            k.box(x - 0.025, x + 0.025, 0, 0.08, z - 0.025, z + 0.025, "oak_smoked", r=0.003)
+    z0, z1 = -l, -0.095
+    k.cushion(-hw, hw, 0.08, 0.3, z0, z1, head, r=0.03, mid=3)
+    k.cushion(-hw + 0.005, hw - 0.005, 0.295, 0.5, z0 + 0.005, z1, under, r=0.05, mid=3, seg=3)
+    f, g = ripple(seed, 0.22, 0.8), ripple(seed + 9, 0.09, 0.22)
+    top, drop, r = 0.545, 0.3, 0.055
+    turn_at = z1 - 0.52                                           # where the duvet is turned down
+
+    def over(s, half):
+        """How far out and down a cloth lies at `s` from the middle of something `half` wide."""
+        e = half + 0.015
+        a = abs(s)
+        if a < e - r:
+            return s, 0.0
+        q = min((a - e + r) / r, math.pi / 2)
+        rest = max(0.0, a - e + r - r * math.pi / 2)
+        return math.copysign(e - r + r * math.sin(q) + 0.05 * rest, s), r * (1 - math.cos(q)) + rest
+
+    def duvet(a, b):
+        s = (2 * a - 1) * (hw + drop)
+        t = turn_at + (z0 - 0.17 - turn_at) * b
+        x, dx = over(s, hw)
+        far = max(0.0, z0 - 0.01 + r - t)
+        q = min(far / r, math.pi / 2)
+        dz = r * (1 - math.cos(q)) + max(0.0, far - r * math.pi / 2)
+        z = t if far == 0 else z0 - 0.01 + r - r * math.sin(q) - 0.03 * dz
+        flat = 1 - smooth(0.0, 0.1, dx + dz)
+        full = 0.028 * (1 - (min(1, abs(s) / hw)) ** 4) + 0.024 * f(s, t) * (0.35 + 0.65 * flat) + 0.007 * g(s, t)
+        hang = 0.018 * math.sin(t * 11 + f(s, t) * 2) * smooth(0.06, 0.2, dx) * (1 if s > 0 else -1)
+        return x + hang, top + full - max(dx, dz) - 0.35 * min(dx, dz) * (dx > 0.02 and dz > 0.02), z
+    k.sheet(duvet, 30, 26, cover, out=(0, -4, z0 / 2))
+
+    def fold(a, b):
+        s = (2 * a - 1) * (hw + drop * 0.86)
+        x, dx = over(s, hw + 0.012)
+        q = (b - 0.5) * 2
+        t = turn_at + 0.015 - 0.15 * abs(b * 2 - 0) * 0.5 + 0.0
+        full = 0.028 * (1 - (min(1, abs(s) / hw)) ** 4) + 0.02 * f(s, turn_at) + 0.006 * g(s, t * 2)
+        round_ = math.sin(math.pi * min(1.0, b * 1.0)) ** 0.6
+        return x, top + full + 0.034 * round_ - dx - 0.004, turn_at + 0.045 - 0.27 * b
+    k.sheet(fold, 30, 8, under, out=(0, -4, z0 / 2))
+    each = w / pillows if pillows > 1 else min(w, 0.75)
+    for i in range(pillows):
+        x = 0 if pillows == 1 else -hw + each * (i + 0.5)
+        with k.at(x, 0.575, z1 - 0.23, turn=(-2, 3)[i % 2], tilt=64):
+            pillow(k, min(0.7, each - 0.06), 0.46, 0.17, under, 10, seed=21 + i)
+        with k.at(x + 0.02, 0.66, z1 - 0.13, turn=(3, -2)[i % 2], tilt=26):
+            pillow(k, min(0.66, each - 0.1), 0.44, 0.16, cover, 10, seed=31 + i)
+    if throw:
+        def plaid(a, b):
+            s = (2 * a - 1) * (hw + drop * 0.8)
+            x, dx = over(s, hw + 0.022)
+            t = z0 + 0.62 - 0.42 * b + 0.03 * math.sin(2.2 * s + 1)
+            full = 0.028 * (1 - (min(1, abs(s) / hw)) ** 4) + 0.024 * f(s, t) + 0.007 * g(s, t)
+            return x + 0.012 * math.sin(t * 17) * smooth(0.06, 0.2, dx) * (1 if s > 0 else -1), top + full + 0.013 + 0.006 * g(t * 2, s) - dx, t
+        k.sheet(plaid, 28, 9, throw, out=(0, -4, z0 / 2))
+
+
+# ---------------------------------------------------------------- what lies about
+BOOKS = ("#8c3b2e", "#d8cfbd", "#2f4858", "#c08a3e", "#5d6b57", "#1f2326", "#b7a894", "#e8e3d8", "#7a4a58", "#4c6a78", "#c96f4a", "#3d3a36")
+
+
+def books_row(k, w, tall=0.24, deep=0.17, seed=1, lean=True):
+    """A row of books along x from 0 to w, their backs to -z (the shelf's front)."""
+    rnd = np.random.default_rng(seed)
+    x = 0.0
+    while x < w - 0.03:
+        t, h = rnd.uniform(0.012, 0.042), tall * rnd.uniform(0.76, 1.0)
+        if x + t > w:
+            break
+        c = BOOKS[int(rnd.integers(len(BOOKS)))]
+        tip = 0
+        if lean and rnd.random() < 0.06 and x > 0.1:
+            tip = -9
+        with k.at(x, 0, 0, roll=tip):
+            dz = deep * rnd.uniform(0.82, 1.0)
+            k.box(0, t, 0, h, -dz, 0, "matt_sand", r=0.0018, color=c, grain="y")
+        x += t + (0.0008 if not tip else h * 0.16)
+
+
+def books_flat(k, n, w=0.24, d=0.17, seed=2):
+    """A pile of books lying down."""
+    rnd = np.random.default_rng(seed)
+    y = 0.0
+    for i in range(n):
+        t, s = rnd.uniform(0.015, 0.032), 1 - 0.06 * i
+        with k.at(0, y, 0, turn=float(rnd.uniform(-7, 7))):
+            c = BOOKS[int(rnd.integers(len(BOOKS)))]
+            a, b = w * s / 2, d * s / 2
+            k.box(-a, a, 0, 0.0025, -b, b, "matt_sand", r=0.001, color=c)
+            k.box(-a, a, t - 0.0025, t, -b, b, "matt_sand", r=0.001, color=c)
+            k.box(-a, -a + 0.003, 0.002, t - 0.002, -b, b, "matt_sand", r=0, color=c)
+            k.box(-a + 0.003, a - 0.004, 0.0025, t - 0.0025, -b + 0.004, b - 0.004, "paper", r=0, grain="x")
+        y += t
+
+
+def bowl(k, r=0.12, h=0.07, mat="ceramic", inside=None):
+    k.lathe([(0, 0), (r * 0.42, 0), (r * 0.46, 0.006), (r * 0.82, h * 0.5), (r, h), (r - 0.004, h + 0.002), (r * 0.78, h * 0.52), (r * 0.4, 0.012), (0, 0.01)], inside or mat, 28, hard=1.0)
+
+
+def fruit(k, r=0.13, h=0.075, kind="lemon"):
+    """A bowl of fruit."""
+    bowl(k, r, h, "ceramic_black")
+    rnd = np.random.default_rng(5)
+    c = {"lemon": ("#d8b22e", "#cfa524", "#dcbd4a"), "apple": ("#a5372c", "#7f8f3a", "#b5532f")}[kind]
+    for i, (a, d, y) in enumerate(((0, 0.055, 0.052), (1.3, 0.058, 0.05), (2.6, 0.054, 0.055), (3.9, 0.057, 0.051), (5.1, 0.055, 0.053), (0.6, 0.02, 0.1), (3.2, 0.028, 0.098))):
+        with k.at(d * math.cos(a), y, d * math.sin(a), turn=float(rnd.uniform(0, 360)), tilt=float(rnd.uniform(0, 90))):
+            if kind == "lemon":
+                k.lathe([(0, -0.043), (0.007, -0.04), (0.012, -0.034), (0.026, -0.018), (0.029, 0), (0.025, 0.018), (0.011, 0.033), (0.006, 0.038), (0, 0.04)], "wax", 14, color=c[i % 3], hard=2)
+            else:
+                k.lathe([(0, -0.028), (0.014, -0.032), (0.03, -0.018), (0.036, 0.004), (0.031, 0.024), (0.014, 0.031), (0.004, 0.024), (0, 0.022)], "wax", 16, color=c[i % 3], hard=2)
+
+
+def candle(k, h=0.08, holder=None):
+    if holder:
+        k.lathe([(0, 0), (0.045, 0), (0.045, 0.006), (0.024, 0.012), (0.024, 0.03), (0, 0.03)], holder, 20, hard=1)
+    y = 0.024 if holder else 0
+    k.lathe([(0, y), (0.0195, y), (0.0195, y + h - 0.003), (0.015, y + h), (0, y + h - 0.004)], "wax", 16, hard=0.9)
+    dowel(k, (0, y + h - 0.005, 0), (0.001, y + h + 0.007, 0), 0.0008, "black_wood", 4)
+
+
+def vase(k, h=0.24, mat="ceramic_sand", kind=0):
+    s = h / 0.24
+    pr = [[(0, 0), (0.05, 0), (0.078, 0.05), (0.086, 0.1), (0.07, 0.155), (0.034, 0.19), (0.03, 0.215), (0.038, 0.24), (0.033, 0.238), (0.025, 0.212), (0.029, 0.187), (0, 0.18)],
+          [(0, 0), (0.042, 0), (0.046, 0.01), (0.05, 0.13), (0.044, 0.2), (0.046, 0.24), (0.041, 0.24), (0.038, 0.2), (0, 0.19)],
+          [(0, 0), (0.06, 0), (0.1, 0.04), (0.112, 0.09), (0.1, 0.14), (0.058, 0.175), (0.045, 0.185), (0.04, 0.183), (0.052, 0.168), (0, 0.16)]][kind]
+    k.lathe([(a * s, b * s) for a, b in pr], mat, 28, hard=1.1)
+
+
+def stems(k, y=0.2, n=7, long=0.4, mat="twig", leaves="leaf_pale", seed=3, spread=0.5):
+    """Leafy stems out of a vase, from height y."""
+    rnd = np.random.default_rng(seed)
+    for i in range(n):
+        a, out, L = i * 2.4 + rnd.uniform(-0.3, 0.3), rnd.uniform(0.35, 1.0) * spread, long * rnd.uniform(0.75, 1.1)
+        c, s = math.cos(a), math.sin(a)
+        pts = curve([(0.01 * c, y - 0.06, 0.01 * s), (0.02 * c, y, 0.02 * s), (out * L * 0.4 * c, y + L * 0.6, out * L * 0.4 * s), (out * L * c, y + L * (1 - 0.3 * out), out * L * s)], 4)
+        k.sweep(pts, 0.0022, mat, sides=4, scale=np.linspace(1, 0.5, len(pts)))
+        for j in range(3, len(pts)):
+            for g in (-1, 1):
+                b = a + g * rnd.uniform(0.7, 1.5)
+                k.leaf(pts[j], (math.cos(b), rnd.uniform(0.1, 0.8), math.sin(b)), rnd.uniform(0.045, 0.08), leaves, 0.4, 0.46)
+
+
+def pot(k, r=0.15, h=0.28, mat="ceramic_sand", feet=0.0):
+    k.lathe([(0, feet), (r * 0.74, feet), (r * 0.8, feet + 0.01), (r, feet + h - 0.012), (r, feet + h), (r - 0.012, feet + h), (r - 0.016, feet + h - 0.035), (0, feet + h - 0.035)], mat, 30, hard=0.8)
+    k.lathe([(r - 0.014, feet + h - 0.034), (r * 0.5, feet + h - 0.028), (0, feet + h - 0.022)], "soil", 16)
+
+
+def fig(k, h=1.8, seed=4, mat="ceramic_sand"):
+    """A fiddle-leaf fig: two or three stems, large leaves all along them."""
+    pot(k, 0.17, 0.32, mat)
+    rnd = np.random.default_rng(seed)
+    for i in range(3):
+        a = i * 2.1 + 0.4
+        tall = h * (1.0, 0.82, 0.66)[i]
+        pts = curve([(0.03 * math.cos(a), 0.28, 0.03 * math.sin(a)), (0.05 * math.cos(a), 0.28 + (tall - 0.28) * 0.5, 0.06 * math.sin(a)), (0.13 * math.cos(a), tall - 0.05, 0.13 * math.sin(a))], 9)
+        k.sweep(pts, 0.0125, "twig", sides=7, scale=np.linspace(1, 0.42, len(pts)))
+        for j in range(5, len(pts)):
+            for q in range(2):
+                b = j * 2.4 + q * 2.9 + rnd.uniform(-0.4, 0.4)
+                up = 0.15 + 0.75 * (j / len(pts)) ** 3 + rnd.uniform(-0.15, 0.2)
+                k.leaf(pts[j], (math.cos(b), up, math.sin(b)), rnd.uniform(0.17, 0.27), "leaf", 0.55, 0.5)
+        k.leaf(pts[-1], (0.2, 1, 0.1), 0.15, "leaf_pale", 0.2, 0.4)
+
+
+def olive(k, h=1.7, seed=6, mat="clay"):
+    """A young olive tree in a clay pot: a clean stem, an airy head of small grey-green leaves."""
+    pot(k, 0.19, 0.34, mat)
+    rnd = np.random.default_rng(seed)
+    fork = 0.3 + (h - 0.3) * 0.42
+    k.sweep(curve([(0, 0.3, 0), (0.02, 0.3 + (fork - 0.3) * 0.5, -0.01), (0.0, fork, 0.01)], 5), 0.017, "twig", sides=8, scale=np.linspace(1, 0.7, 11))
+    for i in range(9):
+        a, r = i * 2.4 + rnd.uniform(-0.3, 0.3), rnd.uniform(0.16, 0.36)
+        tip = np.array([r * math.cos(a), fork + (h - fork) * rnd.uniform(0.5, 1.0), r * math.sin(a)])
+        pts = curve([(0, fork - 0.05, 0.01), tip * np.array([0.45, 0, 0.45]) + np.array([0, fork + (tip[1] - fork) * 0.55, 0]), tip], 4)
+        k.sweep(pts, 0.007, "twig", sides=5, scale=np.linspace(1, 0.35, len(pts)))
+        for j in range(3, len(pts)):
+            for q in range(4):
+                b, g = rnd.uniform(0, 6.3), rnd.uniform(0.06, 0.13)
+                way = np.array([math.cos(b), rnd.uniform(-0.1, 0.8), math.sin(b)])
+                end = pts[j] + unit(way) * g
+                k.sweep([pts[j], end], 0.002, "twig", sides=3)
+                for m in range(5):
+                    c = rnd.uniform(0, 6.3)
+                    k.leaf(pts[j] + (end - pts[j]) * (0.3 + 0.17 * m), way + 0.9 * np.array([math.cos(c), rnd.uniform(-0.2, 0.7), math.sin(c)]), rnd.uniform(0.04, 0.06), "leaf_pale", 0.2, 0.2, color="#7f8d6c" if m % 2 else "#62744f")
+
+
+def monstera(k, seed=7, mat="ceramic_black", s=1.0):
+    """A low, wide plant of large leaves on long stalks."""
+    pot(k, 0.16 * s, 0.26 * s, mat)
+    rnd = np.random.default_rng(seed)
+    for i in range(13):
+        a, r, y = i * 2.4 + rnd.uniform(-0.25, 0.25), rnd.uniform(0.14, 0.36) * s, rnd.uniform(0.45, 0.95) * s
+        end = np.array([r * math.cos(a), y, r * math.sin(a)])
+        k.sweep(curve([(0.02 * math.cos(a), 0.22 * s, 0.02 * math.sin(a)), (0.25 * end[0], 0.75 * y, 0.25 * end[2]), end], 4), 0.0045 * s, "leaf", sides=5)
+        k.leaf(end, (math.cos(a), rnd.uniform(-0.15, 0.25), math.sin(a)), rnd.uniform(0.2, 0.3) * s, "leaf", 0.7, 0.52)
+
+
+def snake_plant(k, h=0.7, seed=8, mat="ceramic_sand"):
+    """A pot of stiff upright leaves."""
+    pot(k, 0.11, 0.2, mat)
+    rnd = np.random.default_rng(seed)
+    for i in range(11):
+        a, L = i * 2.4, h * rnd.uniform(0.55, 1.0)
+        r = 0.02 + 0.045 * (i / 11)
+        k.leaf((r * math.cos(a), 0.15, r * math.sin(a)), (0.16 * math.cos(a), 1.0, 0.16 * math.sin(a)), L, "leaf" if i % 3 else "leaf_pale", 0.04, 0.085)
+
+
+def trailing_pot(k, drop=0.5, vines=8, seed=1, mat="ceramic", r=0.07):
+    """A small pot on a shelf with vines hanging over its edge."""
+    pot(k, r, r * 1.5, mat)
+    rnd = np.random.default_rng(seed)
+    top = r * 1.5
+    for i in range(vines):
+        a, L = -math.pi / 2 + rnd.uniform(-1.5, 1.5), drop * rnd.uniform(0.45, 1.0)
+        c, s = math.cos(a), math.sin(a)
+        pts = curve([(0.3 * r * c, top, 0.3 * r * s), (1.15 * r * c, top + 0.02, 1.15 * r * s), (1.5 * r * c, top - 0.12, 1.5 * r * s), (1.45 * r * c + rnd.uniform(-0.03, 0.03), top - L, 1.5 * r * s)], 5)
+        k.sweep(pts, 0.0014, "leaf", sides=3)
+        for j in range(1, len(pts)):
+            b = rnd.uniform(0, 6.3)
+            k.leaf(pts[j], (math.cos(b), 0.1, math.sin(b)), rnd.uniform(0.03, 0.05), "leaf_pale" if j % 3 else "leaf", 0.4, 0.62)
+    for i in range(12):
+        b = i * 2.4
+        k.leaf((0.4 * r * math.cos(b), top - 0.01, 0.4 * r * math.sin(b)), (math.cos(b), 0.7, math.sin(b)), 0.05, "leaf_pale", 0.4, 0.62)
+
+
+def herbs(k, seed=2, mat="terracotta", tone="leaf"):
+    """A little pot of kitchen herbs."""
+    pot(k, 0.055, 0.095, mat)
+    rnd = np.random.default_rng(seed)
+    for i in range(26):
+        a, r, y = rnd.uniform(0, 6.3), 0.05 * math.sqrt(rnd.random()), 0.07 + rnd.uniform(0.02, 0.12)
+        k.leaf((r * math.cos(a), y, r * math.sin(a)), (math.cos(a), rnd.uniform(0.2, 1.2), math.sin(a)), rnd.uniform(0.03, 0.05), tone, 0.35, 0.55)
+
+
+def print_abstract(k, w=0.7, h=0.95, seed=1, frame="oak_light", tones=("#b5795a", "#2f3d46", "#c9b48f", "#7c8a78")):
+    """A framed print: paper with a few cut shapes on it, one lying over the other."""
+    f, t = 0.018, 0.026
+    for x0, x1, y0, y1 in ((-w / 2, w / 2, -h / 2, -h / 2 + f), (-w / 2, w / 2, h / 2 - f, h / 2), (-w / 2, -w / 2 + f, -h / 2 + f, h / 2 - f), (w / 2 - f, w / 2, -h / 2 + f, h / 2 - f)):
+        k.box(x0, x1, y0, y1, -t, 0, frame, r=0.0015)
+    a, b = w / 2 - f, h / 2 - f
+    k.quad((-a, -b, -0.012), (2 * a, 0, 0), (0, 2 * b, 0), (0, 0, -1), "matt_white", color="#e9e4d9")
+    rnd, z = np.random.default_rng(seed), -0.0122
+
+    def shape(pts, tone):
+        nonlocal z
+        z -= 0.0005
+        p = [(min(a * 0.86, max(-a * 0.86, x)), min(b * 0.86, max(-b * 0.86, y)), z) for x, y in pts]
+        c = (sum(q[0] for q in p) / len(p), sum(q[1] for q in p) / len(p), z)
+        k.add([c, *p], [(0, 0, -1)] * (len(p) + 1), [(q[0], q[1]) for q in [c, *p]], [(0, i + 1, (i + 1) % len(p) + 1) for i in range(len(p))], "matt_sand", tone)
+    arch = lambda x, y, r, tall: [(x + r * math.cos(q), y + r * math.sin(q)) for q in np.linspace(0, math.pi, 17)] + [(x - r, y - tall), (x + r, y - tall)]
+    disc_ = lambda x, y, r: [(x + r * math.cos(q), y + r * math.sin(q)) for q in np.linspace(0, 2 * math.pi, 29)[:-1]]
+    if seed % 3 == 0:
+        shape(arch(-0.1 * a, 0.05 * b, 0.5 * a, 0.75 * b), tones[1])
+        shape(arch(0.02 * a, -0.12 * b, 0.32 * a, 0.58 * b), tones[2])
+        shape(disc_(0.45 * a, 0.52 * b, 0.2 * a), tones[0])
+    elif seed % 3 == 1:
+        shape(disc_(0.12 * a, 0.3 * b, 0.42 * a), tones[0])
+        shape([(-0.8 * a, -0.2 * b), (-0.3 * a, 0.05 * b), (0.2 * a, -0.1 * b), (0.8 * a, 0.02 * b), (0.8 * a, -0.8 * b), (-0.8 * a, -0.8 * b)], tones[1])
+        shape([(-0.8 * a, -0.5 * b), (-0.1 * a, -0.32 * b), (0.5 * a, -0.48 * b), (0.8 * a, -0.4 * b), (0.8 * a, -0.8 * b), (-0.8 * a, -0.8 * b)], tones[2])
+    else:
+        for i in range(5):
+            y = b * (0.6 - 0.32 * i)
+            shape([(-0.6 * a, y), (0.6 * a, y + 0.03 * b * math.sin(i)), (0.6 * a, y - 0.2 * b), (-0.6 * a, y - 0.2 * b + 0.02 * b)], tones[i % 4])
+
+
+def round_mirror(k, r=0.3, light=True):
+    """A round mirror on the wall in a thin black ring, light round its edge."""
+    with k.at(0, 0, 0, tilt=-90):
+        k.lathe([(0, 0.02), (r - 0.004, 0.02), (r - 0.004, 0.026), (0, 0.026)], "mirror", 44, hard=0.5)
+        k.lathe([(r - 0.004, 0.0), (r + 0.004, 0.0), (r + 0.004, 0.03), (r - 0.004, 0.03)], "black_metal", 44, hard=0.5)
+    if light:
+        for x, y, w in ((0, r, (0, 1, -0.6)), (0, -r, (0, -1, -0.6))):
+            k.lamp("strip", x, y, -0.03, way=w, long=r * 1.3, w=0.8)
+
+
+def tall_mirror(k, w=0.6, h=1.8):
+    """A tall mirror that leans on the wall in an oak frame."""
+    with k.at(0, 0, -0.14, tilt=-4.5):
+        f = 0.022
+        for x0, x1, y0, y1 in ((-w / 2, w / 2, 0, f), (-w / 2, w / 2, h - f, h), (-w / 2, -w / 2 + f, f, h - f), (w / 2 - f, w / 2, f, h - f)):
+            k.box(x0, x1, y0, y1, -0.02, 0.012, "oak_light")
+        k.quad((-w / 2 + f, f, -0.008), (w - 2 * f, 0, 0), (0, h - 2 * f, 0), (0, 0, -1), "mirror")
+        k.box(-w / 2 + f, w / 2 - f, f, h - f, -0.004, 0.008, "gap", r=0)
+
+
+def screen(k, w=1.44, h=0.82):
+    """A flat screen on the wall, dark."""
+    k.box(-w / 2, w / 2, -h / 2, h / 2, -0.045, -0.02, "plastic_black", r=0.004)
+    k.quad((-w / 2 + 0.006, -h / 2 + 0.01, -0.0453), (w - 0.012, 0, 0), (0, h - 0.016, 0), (0, 0, -1), "black_glass")
+    k.box(-0.25, 0.25, -0.2, 0.2, -0.021, 0, "black_metal", r=0)
+
+
+def desk_things(k, seed=1):
+    """A screen, a keyboard, a mouse, a lamp, a mug and paper on a desk: from the middle of its top, its user at -z."""
+    m = "black_metal"
+    k.box(-0.12, 0.12, 0, 0.008, 0.06, 0.24, m, r=0.002)
+    k.box(-0.025, 0.025, 0.005, 0.32, 0.17, 0.182, m, r=0.002)
+    k.box(-0.31, 0.31, 0.12, 0.48, 0.135, 0.16, "plastic_black", r=0.004)
+    k.quad((-0.303, 0.13, 0.1347), (0.606, 0, 0), (0, 0.343, 0), (0, 0, -1), "black_glass")
+    k.box(-0.21, 0.21, 0.002, 0.014, -0.16, -0.045, "plastic_white", r=0.003)
+    for i in range(4):
+        for j in range(13):
+            k.box(-0.203 + j * 0.0313, -0.203 + j * 0.0313 + 0.0275, 0.014, 0.0175, -0.152 + i * 0.0265, -0.152 + i * 0.0265 + 0.0235, "matt_white", r=0, skip="-y")
+    with k.at(0.29, 0.0, -0.1):
+        loft(k, [soft_ring(0.058 * a, 0.1 * a, 0.026 * a, 0, 0, 3, y) for a, y in ((0.96, 0.002), (1.0, 0.012), (0.86, 0.027), (0.4, 0.034))], "plastic_white")
+    with k.at(-0.42, 0, 0.02, turn=12):
+        books_flat(k, 2, 0.21, 0.15, seed=seed + 3)
+    with k.at(0.44, 0, 0.12):
+        mug(k)
+    with k.at(-0.58 if seed % 2 else 0.6, 0, 0.17):
+        k.lathe([(0, 0), (0.075, 0), (0.075, 0.012), (0, 0.016)], m, 22)
+        bent(k, [(0, 0.01, 0), (0, 0.3, 0.05), (0.0, 0.42, 0.0), (0.0, 0.44, -0.1)], 0.005, m, 4, 6)
+        with k.at(0, 0.425, -0.13, tilt=18):
+            k.lathe([(0.055, -0.035), (0.05, 0.0), (0.03, 0.022), (0, 0.026)], m, 20, hard=1.2)
+            k.lathe([(0, 0.02), (0.028, 0.017), (0.047, -0.002), (0.053, -0.035)], "gold_in", 20, hard=1.2)
+            k.ball(0.014, "bulb_warm", 0, 0, 0, 8, 5)
+        k.lamp("dome", 0, 0.41, -0.13, way=(0, -1, -0.2), w=0.3)
+
+
+def mug(k, mat="ceramic_sand"):
+    k.lathe([(0, 0), (0.034, 0), (0.038, 0.006), (0.04, 0.085), (0.036, 0.085), (0.034, 0.012), (0, 0.009)], mat, 20, hard=0.8)
+    bent(k, [(0.036, 0.068, 0), (0.06, 0.066, 0), (0.063, 0.04, 0), (0.036, 0.02, 0)], 0.0045, mat, 4, 6)
+
+
+# ---------------------------------------------------------------- kitchen things
+def tap(k, h=0.34, reach=0.21, mat="black_metal"):
+    """A tall kitchen tap, its spout to -z, its lever at the right."""
+    k.lathe([(0, 0), (0.026, 0), (0.026, 0.008), (0.018, 0.012), (0.018, 0.075), (0.0125, 0.08)], mat, 18, hard=0.9)
+    r = reach / 2
+    pts = [(0, 0.07, 0), (0, h - r, 0)] + [(0, h - r + r * math.sin(a), -r + r * math.cos(a)) for a in np.linspace(0.25, math.pi, 9)] + [(0, h - r - 0.07, -reach)]
+    k.sweep(pts, 0.0115, mat, sides=12)
+    k.lathe([(0.0135, 0), (0.0135, 0.04)], mat, 12, 0, -reach, h - r - 0.1)
+    dowel(k, (0.012, 0.05, 0), (0.045, 0.052, 0), 0.0095, mat, 10)
+    dowel(k, (0.043, 0.052, 0), (0.05, 0.13, -0.006), 0.0045, mat, 7)
+
+
+def kettle(k, mat="graphite"):
+    k.lathe([(0, 0), (0.08, 0), (0.08, 0.018), (0, 0.018)], "plastic_black", 26)
+    k.lathe([(0, 0.02), (0.076, 0.02), (0.079, 0.05), (0.066, 0.15), (0.058, 0.185), (0.045, 0.195), (0, 0.2)], mat, 28, hard=0.8)
+    k.ball(0.011, "oak_light", 0, 0.21, 0, 10, 6)
+    bent(k, [(0.066, 0.165, 0), (0.12, 0.18, 0), (0.125, 0.1, 0), (0.078, 0.06, 0)], 0.0085, "oak_light", 5, 8)
+    bent(k, [(-0.072, 0.07, 0), (-0.115, 0.11, 0), (-0.13, 0.17, 0)], 0.009, mat, 4, 9)
+
+
+def coffee_maker(k):
+    """An espresso maker with its filter holder and drip tray."""
+    k.box(-0.14, 0.14, 0, 0.36, 0.02, 0.2, "steel", r=0.012)
+    k.box(-0.14, 0.14, 0.24, 0.36, -0.14, 0.03, "steel", r=0.012)
+    k.box(-0.135, 0.135, 0, 0.045, -0.15, 0.03, "steel_dark", r=0.004)
+    for i in range(9):
+        k.box(-0.12 + i * 0.029, -0.112 + i * 0.029, 0.045, 0.049, -0.14, 0.01, "steel", r=0)
+    k.lathe([(0.035, 0.2), (0.035, 0.24)], "chrome", 18, 0, -0.07)
+    k.lathe([(0, 0.18), (0.028, 0.18), (0.034, 0.2), (0.034, 0.215), (0, 0.215)], "chrome", 18, 0, -0.07)
+    dowel(k, (0, 0.2, -0.1), (0, 0.185, -0.21), 0.011, "plastic_black", 10, 0.014)
+    for x in (-0.09, 0.0, 0.09):
+        with k.at(x, 0.305, -0.14, tilt=-90):
+            k.lathe([(0, 0), (0.016, 0), (0.016, 0.012), (0, 0.014)][::1], "plastic_black", 14)
+    bent(k, [(0.115, 0.25, -0.1), (0.135, 0.22, -0.11), (0.13, 0.1, -0.13)], 0.0045, "chrome", 4, 7)
+    with k.at(0.0, 0.049, -0.07):
+        mug(k, "ceramic")
+
+
+def boards_leaning(k):
+    """Wooden boards leaning on the wall (z 0)."""
+    with k.at(-0.05, 0, -0.075, tilt=-9):
+        k.slab(round_rect(0.3, 0.018, 0.004, 2), 0, 0.42, "oak_smoked", r=0.002)
+    with k.at(0.1, 0, -0.105, tilt=-11):
+        k.slab(round_rect(0.22, 0.016, 0.004, 2), 0, 0.33, "oak_light", r=0.002)
+
+
+def utensils(k, mat="ceramic_sand"):
+    """A jar of wooden spoons and spatulas."""
+    k.lathe([(0, 0), (0.052, 0), (0.056, 0.01), (0.056, 0.15), (0.051, 0.15), (0.05, 0.012), (0, 0.01)], mat, 22, hard=0.8)
+    for i, (a, tip, m) in enumerate(((0.3, 9, "oak_light"), (1.7, 11, "oak_smoked"), (2.9, 8, "oak_light"), (4.0, 12, "plastic_black"), (5.2, 9, "steel"))):
+        with k.at(0.018 * math.cos(a), 0.02, 0.018 * math.sin(a), turn=math.degrees(a), tilt=tip):
+            dowel(k, (0, 0, 0), (0, 0.24, 0), 0.0052, m, 7)
+            if i % 2 == 0:
+                k.ball(0.026, m, 0, 0.265, 0, 12, 7, squash=1.35) if i != 4 else k.lathe([(0.004, 0.24), (0.026, 0.27), (0.03, 0.3), (0.02, 0.33), (0, 0.336)], m, 12, hard=2)
+            else:
+                k.box(-0.022, 0.022, 0.235, 0.32, -0.003, 0.003, m, r=0.002)
+
+
+def jar(k, h=0.16, r=0.045, fill="#c8a06a", lid="oak_light"):
+    """A glass storage jar with a wooden lid."""
+    with k.into("things:glass"):
+        k.lathe([(0, 0), (r, 0), (r, h - 0.01), (r * 0.92, h)], "glass", 20, hard=0.8)
+    k.lathe([(0, 0.004), (r - 0.003, 0.004), (r - 0.003, h * 0.66), (0, h * 0.69)], "matt_sand", 18, color=fill)
+    k.lathe([(0, h - 0.004), (r * 0.97, h - 0.004), (r * 0.97, h + 0.018), (0, h + 0.018)], lid, 20, hard=0.8)
+
+
+def flask(k, h=0.29, color="#39431f", label=False, cap="black_metal"):
+    """A bottle for oil or vinegar, without a label."""
+    k.lathe([(0, 0), (0.031, 0), (0.033, 0.004), (0.033, h * 0.6), (0.026, h * 0.7), (0.0125, h * 0.8), (0.0125, h * 0.95)], "bottle", 16, color=color, hard=0.7)
+    k.lathe([(0.0135, h * 0.94), (0.0135, h), (0, h)], cap, 12, hard=0.8)
+
+
+def plates(k, n=6, r=0.13, mat="ceramic"):
+    for i in range(n):
+        y = i * 0.0085
+        k.lathe([(0, y), (r * 0.6, y), (r * 0.97, y + 0.014), (r, y + 0.0165), (r * 0.97, y + 0.018), (r * 0.62, y + 0.006), (0, y + 0.005)], mat, 26, hard=0.7)
+
+
+def pan_(k, r=0.13, h=0.09, mat="black_metal", lid=True):
+    k.lathe([(0, 0), (r * 0.95, 0), (r, 0.008), (r, h), (r - 0.004, h), (r - 0.005, 0.008), (0, 0.006)], mat, 30, hard=0.7)
+    if lid:
+        k.lathe([(r + 0.002, h), (r + 0.002, h + 0.006), (r * 0.6, h + 0.02), (0, h + 0.026)], mat, 30, hard=0.7)
+        k.lathe([(0, 0.02), (0.018, 0.02), (0.02, 0.042), (0, 0.045)], "oak_light", 14, y=h)
+    for s in (-1, 1):
+        bent(k, [(s * r, h - 0.02, -0.035), (s * (r + 0.035), h - 0.012, -0.025), (s * (r + 0.035), h - 0.012, 0.025), (s * r, h - 0.02, 0.035)], 0.006, mat, 4, 7)
+
+
+# ---------------------------------------------------------------- bathroom
+def basin_bowl(k, r=0.19, h=0.115, mat="ceramic"):
+    """A round basin that stands on its worktop."""
+    k.lathe([(0, 0), (r * 0.62, 0), (r * 0.7, 0.006), (r * 0.93, h * 0.6), (r, h - 0.004), (r - 0.003, h), (r - 0.008, h - 0.003), (r * 0.88, h * 0.6), (r * 0.6, 0.026), (0.022, 0.02), (0.022, 0.012), (0, 0.012)], mat, 40, hard=0.8)
+    k.lathe([(0.02, 0.0165), (0.018, 0.0185), (0, 0.019)], "gunmetal", 16)
+
+
+def basin_tap(k, h=0.27, reach=0.15, mat="black_metal"):
+    """A tall tap beside a basin that stands on its worktop."""
+    k.lathe([(0, 0), (0.024, 0), (0.024, 0.006), (0.0155, 0.01), (0.0155, h), (0.013, h + 0.004), (0, h + 0.004)], mat, 18, hard=0.8)
+    k.box(-0.0125, 0.0125, h - 0.05, h - 0.032, -reach, 0, mat, r=0.004)
+    k.box(-0.0065, 0.0065, h + 0.004, h + 0.012, -0.055, 0.01, mat, r=0.003)
+
+
+def wall_basin(k, w=0.4, d=0.22):
+    """A small wash basin on the wall with its tap."""
+    y = 0.8
+    k.slab(round_rect(w, d, 0.03, 4, 0, -d / 2), y, y + 0.012, "ceramic", r=0)
+    outer = [soft_ring(w * a, d * b, 0.03, 0, -d / 2, 4, yy) for a, b, yy in ((0.9, 0.86, y), (1, 1, y + 0.03), (1, 1, y + 0.115))]
+    inner = [soft_ring(w - 0.024, d - 0.024, 0.024, 0, -d / 2, 4, y + 0.115), soft_ring(w - 0.03, d - 0.03, 0.024, 0, -d / 2, 4, y + 0.06), soft_ring(w * 0.7, d * 0.6, 0.03, 0, -d / 2, 4, y + 0.028)]
+    loft(k, outer, "ceramic", ends=(True, False))
+    loft(k, inner, "ceramic", ends=(False, True), inside=True)
+    loft(k, [outer[-1], inner[0]], "ceramic", ends=(False, False))
+    with k.at(0, y + 0.13, 0):
+        k.lathe([(0.0, 0), (0.02, 0)], "black_metal", 12)
+        dowel(k, (0, 0.05, 0), (0, 0.05, -0.12), 0.011, "black_metal", 12)
+        dowel(k, (0, 0.05, -0.115), (0, 0.032, -0.115), 0.009, "black_metal", 10)
+        dowel(k, (0.06, 0.05, 0), (0.06, 0.05, -0.035), 0.013, "black_metal", 12)
+
+
+def wc_wall(k, plate="black_metal"):
+    """A toilet hung on the wall, its flush plate over it."""
+    z = lambda d: -d
+    rows = ((0.1, 0.16, 0.2, 0.17), (0.17, 0.25, 0.34, 0.2), (0.28, 0.325, 0.46, 0.255), (0.36, 0.355, 0.515, 0.26), (0.395, 0.36, 0.52, 0.26))
+    rings = []
+    for y, w, d, c in rows:
+        ring = []
+        for a in np.linspace(0, 2 * math.pi, 25)[:-1]:
+            x, q = math.cos(a), math.sin(a)
+            front = q < 0
+            ring.append((w / 2 * abs(x) ** 0.9 * math.copysign(1, x), y, z(d * 0.46) + (d * 0.54 if front else d * 0.46) * abs(q) ** (0.95 if front else 0.35) * math.copysign(1, q)))
+        rings.append(ring)
+    loft(k, rings, "ceramic")
+    top = rings[-1]
+    scale = lambda s, y, back=0.0: [(p[0] * s, y, z(0.24) + (p[2] - z(0.24)) * s - back) for p in top]
+    loft(k, [scale(1.0, 0.397), scale(1.01, 0.403), scale(1.01, 0.417), scale(0.99, 0.425), scale(0.6, 0.428)], "plastic_white")
+    k.box(-0.12, 0.12, 0.95, 1.11, -0.012, 0, plate, r=0.003)
+    k.box(-0.0008, 0.0008, 0.96, 1.1, -0.0125, -0.011, "gap", r=0)
+
+
+def paper_holder(k):
+    with k.at(tilt=-90):
+        k.lathe([(0, 0), (0.02, 0), (0.02, 0.008), (0, 0.008)], "black_metal", 14)
+    dowel(k, (0, 0, 0), (0, 0, -0.05), 0.006, "black_metal", 7)
+    dowel(k, (0, 0, -0.05), (0.13, 0, -0.05), 0.006, "black_metal", 7)
+    with k.at(0.065, -0.04, -0.05, roll=90):
+        k.lathe([(0.02, -0.048), (0.052, -0.048), (0.052, 0.048), (0.02, 0.048)], "linen_white2", 20, hard=0.6)
+
+
+def towel_radiator(k, w=0.5, h=1.2, y=0.55, mat="black_metal"):
+    """A ladder of flat black bars on the wall, a towel over one of them."""
+    for s in (-1, 1):
+        k.box(s * (w / 2 - 0.015) - 0.015, s * (w / 2 - 0.015) + 0.015, y, y + h, -0.075, -0.045, mat, r=0.003)
+        for yy in (y + 0.1, y + h - 0.1):
+            dowel(k, (s * (w / 2 - 0.015), yy, -0.05), (s * (w / 2 - 0.015), yy, 0), 0.009, mat, 8)
+    n = 11
+    for i in range(n):
+        yy = y + 0.05 + (h - 0.1) * i / (n - 1) + (0.0 if i < 6 else 0.03)
+        k.box(-w / 2 + 0.03, w / 2 - 0.03, yy - 0.012, yy + 0.012, -0.068, -0.052, mat, r=0.002)
+    with k.at(0.02, y + h * 0.78, -0.06):
+        towel(k, 0.38, 0.55, "towel")
+
+
+def rain_shower(k, h=2.12, reach=0.36, mat="black_metal"):
+    """A rain shower on the wall: mixer, riser, a wide flat head, a hand shower on its hose."""
+    k.box(-0.14, 0.14, 1.08, 1.125, -0.05, -0.005, mat, r=0.006)
+    for s in (-1, 1):
+        with k.at(s * 0.155, 1.1025, -0.028, roll=90 * s):
+            k.lathe([(0, -0.03), (0.021, -0.03), (0.021, 0.018), (0, 0.02)], mat, 16)
+        dowel(k, (s * 0.075, 1.1, -0.02), (s * 0.075, 1.1, 0), 0.013, mat, 10)
+    bent(k, [(0, 1.12, -0.028), (0, 1.8, -0.028), (0, h - 0.02, -0.03), (0, h + 0.02, -0.07), (0, h + 0.02, -reach)], 0.0105, mat, 5, 10)
+    k.lathe([(0, h - 0.004), (0.13, h - 0.004), (0.133, h), (0.13, h + 0.006), (0.02, h + 0.012), (0, h + 0.02)], mat, 32, 0, -reach, hard=0.8)
+    dowel(k, (0, 1.72, -0.028), (0, 1.72, 0), 0.009, mat, 8)
+    with k.at(0.05, 1.5, -0.065, tilt=20):
+        dowel(k, (0, -0.1, 0), (0, 0.06, 0), 0.0105, mat, 10)
+        k.lathe([(0, -0.008), (0.042, -0.008), (0.045, 0.0), (0.02, 0.014), (0, 0.016)], mat, 20, 0, -0.012, 0.075)
+    bent(k, [(0.05, 1.41, -0.03), (0.075, 1.2, -0.045), (0.09, 0.85, -0.05), (0.03, 0.75, -0.05), (0.0, 0.95, -0.04), (0.0, 1.08, -0.03)], 0.006, "gunmetal", 6, 7)
+
+
+def glass_screen(k, w, h=2.05, mat="black_metal"):
+    """A fixed sheet of glass along x from 0 to w, thin black profiles along the wall (x 0), the floor and its head."""
+    k.box(0, 0.018, 0, h, -0.011, 0.011, mat, r=0.001)
+    k.box(0.018, w, 0, 0.014, -0.011, 0.011, mat, r=0.001)
+    k.box(0.018, w, h - 0.014, h, -0.011, 0.011, mat, r=0.001)
+    with k.into("things:glass"):
+        k.box(0.018, w, 0.014, h - 0.014, -0.004, 0.004, "glass", r=0)
+
+
+def soap(k, color="#5a4a36", h=0.17):
+    """A pump bottle for soap."""
+    k.lathe([(0, 0), (0.032, 0), (0.034, 0.004), (0.034, h * 0.62), (0.026, h * 0.7), (0.012, h * 0.74), (0.012, h * 0.82), (0, h * 0.82)], "plastic_black", 18, color=color, hard=0.8)
+    dowel(k, (0, h * 0.8, 0), (0, h, 0), 0.0035, "black_metal", 6)
+    k.box(-0.007, 0.007, h - 0.006, h + 0.004, -0.04, 0.008, "black_metal", r=0.002)
+
+
+def folded(k, n=4, w=0.32, d=0.26, mats=("towel", "towel_grey"), t=0.045, seed=1):
+    """A pile of folded towels or jumpers."""
+    rnd = np.random.default_rng(seed)
+    y = 0.0
+    for i in range(n):
+        h = t * rnd.uniform(0.85, 1.15)
+        dx, dz = rnd.uniform(-0.008, 0.008, 2)
+        k.cushion(-w / 2 + dx, w / 2 + dx, y, y + h, -d / 2 + dz, d / 2 + dz, mats[i % len(mats)], r=0.019, mid=2, puff=0.004)
+        y += h - 0.004
+
+
+# ---------------------------------------------------------------- hall, storage, laundry
+def coat(k, mat="wool_grey", color=None, long=0.95, seed=1):
+    """A coat on a hook (at the origin, the wall at z 0)."""
+    f = ripple(seed, 0.2, 0.7)
+    rings = []
+    for t in np.linspace(0, 1, 9):
+        y = -0.04 - long * t
+        w = float(np.interp(t, (0, 0.08, 0.2, 0.6, 1), (0.05, 0.16, 0.22, 0.235, 0.26)))
+        d = float(np.interp(t, (0, 0.08, 0.3, 1), (0.03, 0.055, 0.075, 0.085)))
+        rings.append([(w * math.cos(a) * (1 + 0.05 * f(a * 2, t * 2)), y, -d - 0.012 + d * math.sin(a) * (1 + 0.22 * f(a * 3, t * 3) + 0.12 * math.sin(a * 9 + seed) * t)) for a in np.linspace(0, 2 * math.pi, 29)[:-1]])
+    loft(k, rings, mat, color)
+    for s in (-1, 1):
+        k.sweep(curve([(s * 0.12, -0.1, -0.075), (s * 0.235, -0.24, -0.1), (s * 0.25, -0.5, -0.115), (s * 0.235, -0.66, -0.12)], 4), 0.047, mat, sides=9, scale=np.linspace(0.8, 0.82, 13), color=color)
+    k.sweep([(x, -0.035 - 0.02 * abs(x) / 0.07, -0.05 + z) for x, z in circle(0.065, 12)], (0.03, 0.009), mat, "rect", closed=True, color=color)
+
+
+def coat_hooks(k, w=1.7, n=5):
+    """An oak rail with black hooks at 1.72 m over the floor, coats and a scarf on it."""
+    y = 1.72
+    k.box(-w / 2, w / 2, y - 0.05, y + 0.05, -0.02, 0, "oak_light", r=0.003)
+    xs = [-w / 2 + w * (i + 0.5) / n for i in range(n)]
+    for x in xs:
+        dowel(k, (x, y, -0.02), (x, y, -0.075), 0.008, "black_metal", 9)
+        with k.at(x, y, -0.075, tilt=-90):
+            k.lathe([(0, 0), (0.014, 0), (0.014, 0.008), (0, 0.009)], "black_metal", 14)
+    for i, m, c, long in ((0, "wool_grey", "#4a4d52", 0.98), (1, "linen_natural", "#8a7a5c", 0.8), (3, "wool_grey", "#2c3440", 1.02)) if n == 5 else ():
+        with k.at(xs[i], y + 0.02, -0.03):
+            coat(k, m, c, long, seed=i + 2)
+    if n == 5:
+        with k.at(xs[2], y + 0.015, -0.07):
+            f = ripple(8, 0.1, 0.4)
+            for s, L in ((-1, 0.72), (1, 0.58)):
+                k.sheet(lambda a, b, s=s, L=L: (s * (0.03 + 0.05 * a) + 0.01 * f(a, b * 2), -L * b + 0.012 * (1 - b), -0.012 - 0.03 * math.sin(a * 6 + s) * 0.5 - 0.01 * s), 6, 9, "knit_rust", both=True)
+
+
+def basket(k, w=0.36, d=0.26, h=0.2, mat="wicker", fill=None):
+    """A woven basket with two grips, washing in it if `fill`."""
+    rings = [soft_ring(w * a, d * a, 0.05, 0, 0, 4, y) for a, y in ((0.88, 0.0), (0.95, h * 0.4), (1.0, h))]
+    loft(k, rings, mat, ends=(True, False))
+    loft(k, [[(x * 0.94, y, z * 0.92) for x, y, z in r] for r in rings[::-1]], mat, ends=(False, True), inside=True)
+    k.sweep([(x, h, z) for x, _, z in rings[-1]], 0.009, mat, sides=7, closed=True)
+    for s in (-1, 1):
+        bent(k, [(s * w / 2, h, -0.05), (s * (w / 2 + 0.02), h + 0.035, -0.03), (s * (w / 2 + 0.02), h + 0.035, 0.03), (s * w / 2, h, 0.05)], 0.007, mat, 4, 7)
+    if fill:
+        f = ripple(5, 0.09, 0.3)
+        for i, m in enumerate(fill):
+            q = i * 2.4
+            with k.at(0.05 * w * math.cos(q), h * (0.8 + 0.06 * i), 0.05 * d * math.sin(q), turn=i * 50):
+                k.sheet(lambda a, b, i=i: ((a - 0.5) * w * 0.8, 0.05 * (1 - (2 * a - 1) ** 4) * (1 - (2 * b - 1) ** 4) + 0.03 * f(a * w + i, b * d) - 0.03 * ((2 * a - 1) ** 4 + (2 * b - 1) ** 4), (b - 0.5) * d * 0.85), 12, 10, m, out=(0, -5, 0))
+
+
+def washing_machine(k, dryer=False, h=0.85, w=0.6, d=0.6):
+    """A washing machine against the wall: a round door, a dial, a drawer."""
+    k.box(-w / 2 + 0.002, w / 2 - 0.002, 0.012, h, -d, -0.01, "matt_white", r=0.006)
+    z = -d
+    k.box(-w / 2 + 0.004, w / 2 - 0.004, h - 0.125, h - 0.122, z - 0.0006, z + 0.002, "gap", r=0)
+    if not dryer:
+        k.box(-w / 2 + 0.02, -w / 2 + 0.2, h - 0.108, h - 0.02, z - 0.003, z + 0.004, "matt_white", r=0.002)
+    with k.at(0.03, h - 0.064, z, tilt=-90):
+        k.lathe([(0, 0), (0.03, 0), (0.028, 0.02), (0, 0.022)], "plastic_white", 22, hard=0.8)
+    k.quad((0.1, h - 0.095, z - 0.0008), (0.16, 0, 0), (0, 0.06, 0), (0, 0, -1), "black_glass")
+    with k.at(0, 0.4, z, tilt=-90):
+        k.lathe([(0.145, -0.002), (0.21, 0.0), (0.215, 0.012), (0.2, 0.026), (0.16, 0.03), (0.148, 0.022), (0.145, 0.008)], "plastic_black" if dryer else "chrome", 44, hard=0.7)
+        k.lathe([(0, 0.004), (0.06, 0.008), (0.12, 0.012), (0.15, 0.016)][::-1], "black_glass", 36, hard=1.5)
+
+
+def drying_rack(k):
+    """A folding rack with washing on it."""
+    m = "steel"
+    for z in (-0.28, 0.28):
+        for s in (-1, 1):
+            dowel(k, (-0.62 * s, 0.0, z), (0.52 * s, 0.92, z), 0.0075, m, 6)
+    for i in range(9):
+        dowel(k, (-0.52 + i * 0.13, 0.92, -0.3), (-0.52 + i * 0.13, 0.92, 0.3), 0.004, m, 5)
+    for x, w, h, mm, s in ((-0.39, 0.42, 0.5, "towel", 3), (-0.13, 0.36, 0.36, "linen_sage", 4), (0.13, 0.44, 0.6, "linen_white2", 5), (0.39, 0.4, 0.44, "towel_grey", 6)):
+        with k.at(x, 0.922, 0.0, turn=90):
+            towel(k, w, h, mm, seed=s)
+
+
+def crate(k, w=0.4, d=0.3, h=0.24, mat="oak_light", color=None):
+    """A slatted wooden box."""
+    t = 0.012
+    for s in (-1, 1):
+        for i in range(3):
+            y = 0.012 + i * (h - 0.012) / 3
+            k.box(-w / 2, w / 2, y, y + (h - 0.012) / 3 - 0.012, s * (d / 2) - t / 2, s * (d / 2) + t / 2, mat, r=0.002, color=color)
+            k.box(s * (w / 2 - t / 2) - t / 2, s * (w / 2 - t / 2) + t / 2, y, y + (h - 0.012) / 3 - 0.012, -d / 2 + t / 2, d / 2 - t / 2, mat, r=0.002, color=color)
+    k.box(-w / 2 + 0.006, w / 2 - 0.006, 0, 0.012, -d / 2 + 0.006, d / 2 - 0.006, mat, r=0.001, color=color)
+
+
+def carton(k, w=0.4, d=0.3, h=0.26, color="#b58d5e"):
+    """A cardboard box, taped shut."""
+    k.box(-w / 2, w / 2, 0, h, -d / 2, d / 2, "matt_sand", r=0.002, color=color)
+    k.box(-w / 2 - 0.0004, w / 2 + 0.0004, h - 0.05, h + 0.0006, -0.025, 0.025, "matt_sand", r=0, color="#a37a49")
+
+
+def shelving(k, w=0.9, h=1.9, d=0.28, levels=5, mat="oak_light", seed=1, full=0.75, metal=True):
+    """An open shelf against the wall, with books and things in it."""
+    m = "black_metal" if metal else mat
+    s_ = 0.012 if metal else 0.018
+    for s in (-1, 1):
+        if metal:
+            for z in (-d + 0.012, -0.012):
+                k.box(s * (w / 2 - s_) - s_, s * (w / 2 - s_) + s_, 0, h, z - s_, z + s_, m, r=0.002)
+        else:
+            k.box(s * (w / 2 - s_ / 2) - s_ / 2, s * (w / 2 - s_ / 2) + s_ / 2, 0, h, -d, 0, mat, grain="y")
+    rnd = np.random.default_rng(seed)
+    step = (h - 0.06) / (levels - 1)
+    a, b = -w / 2 + 2 * s_ + 0.004, w / 2 - 2 * s_ - 0.004
+    for i in range(levels):
+        y = 0.05 + step * i - (0.0 if i < levels - 1 else 0.02)
+        k.box(-w / 2 + (0 if metal else s_), w / 2 - (0 if metal else s_), y - 0.022, y, -d, 0, mat)
+        shelf_fill(k, a, b, y, -0.02, d - 0.05, step - 0.06 if i < levels - 1 else 0.4, int(rnd.integers(1000)), full)
+
+
+def shelf_fill(k, x0, x1, y, z, deep, room, seed, full=0.75):
+    """Books and things along a shelf from x0 to x1: rows of books, a pile, a pot, a bowl, a box, some of it empty."""
+    rnd = np.random.default_rng(seed)
+    x = x0
+    kinds = ["row", "row", "pile", "vase", "plant", "box", "bowl", "row"]
+    while x < x1 - 0.12:
+        what = kinds[int(rnd.integers(len(kinds)))]
+        left = x1 - x
+        if rnd.random() > full:
+            x += rnd.uniform(0.06, 0.16)
+            continue
+        if what == "row":
+            w = min(left, rnd.uniform(0.16, 0.42))
+            with k.at(x, y, z):
+                books_row(k, w, min(0.25, room - 0.02), min(0.18, deep), seed=int(rnd.integers(999)))
+            x += w + 0.02
+        elif what == "pile" and left > 0.26:
+            with k.at(x + 0.13, y, z - deep / 2):
+                books_flat(k, int(rnd.integers(2, 5)), 0.23, min(0.17, deep), seed=int(rnd.integers(999)))
+            x += 0.29
+        elif what == "vase":
+            h = min(room - 0.04, rnd.uniform(0.14, 0.26))
+            with k.at(x + 0.09, y, z - deep / 2):
+                vase(k, h, ("ceramic_sand", "ceramic_black", "ceramic", "clay")[int(rnd.integers(4))], int(rnd.integers(3)))
+            x += 0.2
+        elif what == "plant" and room > 0.2:
+            with k.at(x + 0.09, y, z - deep / 2):
+                trailing_pot(k, min(0.42, room), 6, seed=int(rnd.integers(999)), mat=("ceramic", "ceramic_black", "clay")[int(rnd.integers(3))])
+            x += 0.2
+        elif what == "box" and left > 0.3 and room > 0.2:
+            with k.at(x + 0.15, y, z - deep / 2):
+                basket(k, 0.27, min(0.2, deep), min(0.17, room - 0.04))
+            x += 0.33
+        elif what == "bowl" and left > 0.2:
+            with k.at(x + 0.1, y, z - deep / 2):
+                bowl(k, 0.085, 0.06, ("ceramic_sand", "ceramic_black", "ceramic")[int(rnd.integers(3))])
+            x += 0.22
+        else:
+            x += 0.05
+
+
+def rail_of_clothes(k, w=1.0, seed=1, long=0.95):
+    """Clothes on hangers under a rail along x, side by side, seen from their edge."""
+    rnd = np.random.default_rng(seed)
+    dowel(k, (-w / 2, 0, 0), (w / 2, 0, 0), 0.0125, "black_metal", 10)
+    tones = ("#2f3a47", "#d9d3c6", "#6f7a6c", "#8d5a44", "#43464b", "#b9ab93", "#5b6d7c", "#e6e1d7", "#7d3f3a", "#a4a7a5")
+    x = -w / 2 + 0.04
+    while x < w / 2 - 0.03:
+        t, L, half = rnd.uniform(0.022, 0.042), long * rnd.uniform(0.62, 1.0), rnd.uniform(0.2, 0.235)
+        c, m = tones[int(rnd.integers(len(tones)))], ("linen_natural", "knit_cream", "wool_grey")[int(rnd.integers(3))]
+        k.sweep([(x, 0.02, 0), (x, -0.045, 0), (x, -0.07, 0)], 0.0018, "steel", sides=4)
+        f = ripple(int(rnd.integers(999)), 0.12, 0.5)
+        rings = []
+        for q in np.linspace(0, 1, 8):
+            y = -0.065 - L * q
+            hw = float(np.interp(q, (0, 0.05, 0.14, 0.5, 1), (0.05, 0.13, half, half * 0.95, half * 1.02)))
+            y -= 0.0
+            rings.append([(x + t / 2 * math.cos(a) * (1 + 0.5 * f(math.sin(a), q * 2)), y, hw * math.sin(a)) for a in np.linspace(0, 2 * math.pi, 15)[:-1]])
+        loft(k, rings, m, c)
+        x += t + rnd.uniform(0.006, 0.02)
+
+
+# ---------------------------------------------------------------- doors, windows
+def flush_door(k, w=0.94, h=2.1, mat="door_white", side=1, turn=False):
+    """An inside door's leaf from its hinge (x 0) to its latch (x w), about z 0: smooth, a black lever on a round rose at each side."""
+    z = 0.02
+    k.box(0.003, w - 0.003, 0.006, h - 0.003, -z, z, mat, r=0.0025, grain="y")
+    y, x = 1.03, w - 0.062
+    for s in (-1, 1):
+        with k.at(x, y, s * z, tilt=90 * s):
+            k.lathe([(0, 0), (0.0255, 0), (0.0255, 0.007), (0.02, 0.009), (0, 0.009)], "black_metal", 24, hard=0.8)
+        with k.at(x, y - 0.085, s * z, tilt=90 * s):
+            k.lathe([(0, 0), (0.0255, 0), (0.0255, 0.006), (0.02, 0.008), (0, 0.008)], "black_metal", 24, hard=0.8)
+        dowel(k, (x, y, s * z), (x, y, s * (z + 0.047)), 0.0085, "black_metal", 10)
+        bent(k, [(x, y, s * (z + 0.043)), (x - 0.012, y, s * (z + 0.05)), (x - 0.05, y, s * (z + 0.05)), (x - 0.125, y, s * (z + 0.05))], 0.0085, "black_metal", 3, 10)
+    for yy in (0.23, h / 2 + 0.12, h - 0.25):
+        k.lathe([(0, -0.045), (0.0065, -0.045), (0.0065, 0.045), (0, 0.045)], "black_metal", 8, 0.0, side * (z + 0.003), yy, hard=0.6)
+
+
+def door_lining(k, w, h, thick, mat="door_white", face=0.055):
+    """A door's frame round an opening from x 0 to w, h high, in a wall `thick` through (about z 0): its lining, a thin edge on
+    the wall at each side."""
+    t, d = 0.018, thick / 2 + 0.008
+    for x0, x1 in ((-0.002, t - 0.002), (w - t + 0.002, w + 0.002)):
+        k.box(x0, x1, 0, h, -d, d, mat, r=0.0015, grain="y")
+    k.box(t - 0.002, w - t + 0.002, h - t, h, -d, d, mat, r=0.0015)
+    for s in (-1, 1):
+        z0, z1 = sorted((s * (thick / 2), s * (thick / 2 + 0.01)))
+        for x0, x1 in ((-face, 0.0), (w, w + face)):
+            k.box(x0, x1, 0, h + face, z0, z1, mat, r=0.0015, grain="y")
+        k.box(0.0, w, h, h + face, z0, z1, mat, r=0.0015)
+
+
+def window_frame(k, w, h, splits=(), bars=(), depth=0.07, face=0.058, mat="anthracite", handle=(), door=False):
+    """A window's frame seen from the room: from x 0 to w and up from y 0, its glass at z 0, `depth` deep to -z (the room).
+    `splits`: where uprights stand (metres); `bars`: heights where one crosses; `handle`: the lights that open have one."""
+    bead, step = 0.012, 0.02
+
+    def bar(x0, x1, y0, y1):
+        k.box(x0, x1, y0, y1, -depth, 0.004, mat, r=0.0018, skip="")
+    bar(0, face, 0, h)
+    bar(w - face, w, 0, h)
+    bar(face, w - face, 0, face)
+    bar(face, w - face, h - face, h)
+    xs = [0.0, *splits, w]
+    for x in splits:
+        bar(x - face * 0.55, x + face * 0.55, face, h - face)
+    for y in bars:
+        bar(face, w - face, y - 0.02, y + 0.02)
+    for i, (a, b) in enumerate(zip(xs, xs[1:])):                  # the bead that holds the pane, a step back
+        l, r = a + (face if i == 0 else face * 0.55), b - (face if i == len(xs) - 2 else face * 0.55)
+        for x0, x1, y0, y1 in ((l, l + bead, face, h - face), (r - bead, r, face, h - face), (l + bead, r - bead, face, face + bead), (l + bead, r - bead, h - face - bead, h - face)):
+            k.box(x0, x1, y0, y1, -depth + step, 0.002, mat, r=0.001, skip="+z")
+        if i in handle:
+            x = r + face * 0.27
+            y = min(1.05, h / 2)
+            k.box(x - 0.012, x + 0.012, y - 0.035, y + 0.035, -depth - 0.008, -depth, "black_metal", r=0.003)
+            bent(k, [(x, y, -depth - 0.006), (x, y, -depth - 0.036), (x, y - 0.03, -depth - 0.042), (x, y - 0.125, -depth - 0.042)], 0.0068, "black_metal", 3, 8)
+
+
+def slats(k, w, h, mat="oak_light", wide=0.03, gap=0.015, deep=0.022, ground="gap"):
+    """A wall clad with upright slats on a dark ground, along x from 0 to w (the wall at z 0)."""
+    k.quad((0, 0, -0.004), (w, 0, 0), (0, h, 0), (0, 0, -1), ground)
+    n = int((w + gap) / (wide + gap))
+    off = (w - n * (wide + gap) + gap) / 2
+    for i in range(n):
+        x = off + i * (wide + gap)
+        k.box(x, x + wide, 0, h, -deep - 0.004, -0.004, mat, r=0.0015, grain="y")
+
+
+def vent(k, w=0.3, h=0.12):
+    """A slotted cover in a wall."""
+    k.box(-w / 2, w / 2, -h / 2, h / 2, -0.006, 0, "matt_white", r=0.002)
+    for i in range(5):
+        y = -h / 2 + h * (i + 1) / 6
+        k.box(-w / 2 + 0.015, w / 2 - 0.015, y - 0.0025, y + 0.0025, -0.0066, -0.005, "gap", r=0)
+
+
+def switch(k, n=1):
+    """Light switches in a white frame (1.1 m over the floor at y 0 here)."""
+    k.box(-0.041 * n, 0.041 * n, -0.041, 0.041, -0.009, 0, "matt_white", r=0.002)
+    for i in range(n):
+        x = -0.041 * n + 0.082 * (i + 0.5)
+        k.box(x - 0.028, x + 0.028, -0.028, 0.028, -0.0115, -0.008, "matt_white", r=0.0015)
