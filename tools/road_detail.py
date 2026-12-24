@@ -59,6 +59,7 @@ Writes web/src/data/roadDetail.json and a check image data/debug/road_detail.png
 """
 import json
 import math
+import sys
 from pathlib import Path
 
 from PIL import Image, ImageDraw
@@ -653,6 +654,48 @@ def fills(road, kept, corridor, centres, rebuilt, photo=None):
     return out
 
 
+# The sides of a run whose verge is drawn as the fields' grass, not as a surface (web/src/world/roadDetail.ts VERGE_EARTH).
+GRASS_SIDES = {"concrete_verge": (0,), "concrete_verge_minus": (1,), "concrete_verge_both": (0, 1), "lane_verge": (0, 1)}
+
+
+def loose(out):
+    """Which fills are splinters lying loose in the grass: thin, small, and hardly touching (under a third of the
+    outline) a street as it is drawn or a real fill. What is left where the old road surface ran a hand's width past a new street's
+    verge: a pale needle of a few metres on a meadow, seen from the air as scratches."""
+    pairs = lambda f: list(zip(f[::2], f[1::2]))
+    fills = [Polygon(pairs(f["r"][0])).buffer(0) for f in out["fills"]]
+    # ("road": Molenhoek's, whose street is a model of its own and not in the runs.)
+    thin = [f["m"] != "road" and g.area < 8 and 2 * g.area < 0.5 * g.length for f, g in zip(out["fills"], fills)]
+    laid = [g for g, t in zip(fills, thin) if not t]
+    for r in out["runs"]:
+        pts, w, q = [Point(p) for p in pairs(r["p"])], pairs(r["w"]), pairs(r["q"])
+        ns = normals(pts)
+        reach = [[w[i][s] + (0 if s in GRASS_SIDES.get(r["pf"], ()) else q[i][s]) for s in (0, 1)] for i in range(len(pts))]
+        edge = lambda i, s: (pts[i].x + ns[i][0] * reach[i][s] * (1 - 2 * s), pts[i].y + ns[i][1] * reach[i][s] * (1 - 2 * s))
+        laid += [Polygon([edge(i, 0), edge(i + 1, 0), edge(i + 1, 1), edge(i, 1)]).buffer(0) for i in range(len(pts) - 1)]
+    index = STRtree(laid)
+    gone = set()
+    for i, g in enumerate(fills):
+        if thin[i]:
+            by = unary_union([laid[k] for k in index.query(g.buffer(0.2))]).buffer(0.1)
+            if g.is_empty or g.boundary.intersection(by).length < 0.3 * g.length:
+                gone.add(i)
+    return gone
+
+
+def without_loose(out):
+    gone = loose(out)
+    out["fills"] = [f for i, f in enumerate(out["fills"]) if i not in gone]
+    print(f"{len(gone)} loose splinters left out")
+
+
+def tidy():
+    """The rule on the file as it is (--tidy): for a change to it alone, without the sources."""
+    out = json.loads(OUT.read_text(encoding="utf-8"))
+    without_loose(out)
+    OUT.write_text(json.dumps(out, separators=(",", ":"), ensure_ascii=False), encoding="utf-8", newline="")
+
+
 def paths(gravel):
     """The named footpaths: their centre lines as drawn (data/street.json), the gravel blocks they replace."""
     st = json.loads((ROOT / "data" / "street.json").read_text(encoding="utf-8"))
@@ -966,7 +1009,8 @@ def main():
         "patches": patches(sm),
         "posts": delineators(named, drives, Polygon(sm["pavers"]["p"]).centroid),
     }
-    OUT.write_text(json.dumps(out, separators=(",", ":"), ensure_ascii=False), encoding="utf-8")
+    without_loose(out)
+    OUT.write_text(json.dumps(out, separators=(",", ":"), ensure_ascii=False), encoding="utf-8", newline="")
     total = sum(len(r["p"]) // 2 for r in out["runs"])
     print(f"wrote {OUT.relative_to(ROOT)} ({OUT.stat().st_size // 1024} KB): {len(out['runs'])} runs ({total} stations), "
           f"{len(out['fills'])} fills, {len(out['patches'])} patches, {len(out['hide'])} blocks replaced")
@@ -1019,4 +1063,4 @@ def debug(out, road):
 
 
 if __name__ == "__main__":
-    main()
+    tidy() if "--tidy" in sys.argv else main()
