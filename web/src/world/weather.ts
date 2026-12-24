@@ -3,6 +3,7 @@ import {
   type Choice, type Cycle, cycleTime, DEFAULT_CHOICE, DEFAULT_MOOD, DRY_MS, isChoice, isCycle, type Mood, MoodCycle, MOODS, newCycle, runOf, sameRun,
   skipCycle, winterAt,
 } from '../../shared/moods.mjs';
+import { hazeRound, hazeWay } from './hazeWay';
 import { bakeMood, setBakeSkySun } from './bakedLight';
 import type { Clouds } from './clouds';
 import type { World } from './collision';
@@ -612,6 +613,14 @@ export class Weather {
     });
   }
 
+  /** A sky's haze round the compass (world/airHaze.ts), worked out once. */
+  private around(sky: SkyLook): Float32Array {
+    let round = this.rounds.get(sky);
+    if (!round) this.rounds.set(sky, (round = hazeRound(sky.low, sky.haze)));
+    return round;
+  }
+  private rounds = new WeakMap<SkyLook, Float32Array>();
+
   /** The pair of moods into the lights, the sky, the haze and the bakes. */
   private apply(p: Pair): void {
     const la = LOOKS[p.a];
@@ -664,6 +673,10 @@ export class Weather {
       this.haze.copy(sa.haze).multiplyScalar(la.skyGain);
       this.hazeB.copy(sb.haze).multiplyScalar(lb.skyGain);
       this.scene.fog.color.lerpColors(this.haze, this.hazeB, p.k).multiply(l.fogTint);
+      // And its colour the way you look (world/airHaze.ts), less of it as thick fog closes in.
+      const wa = this.around(sa), wb = this.around(sb), thin = 1 - this.mist;
+      const [ga, gb] = [la.skyGain * (1 - p.k) * thin, lb.skyGain * p.k * thin];
+      for (let i = 0; i < 15; i++) hazeWay[i] = (wa[i] * ga + wb[i] * gb) * (i % 3 === 0 ? l.fogTint.r : i % 3 === 1 ? l.fogTint.g : l.fogTint.b);
       this.scene.fog.density = l.fog;
       if (this.mist > 0) {
         // Greyer than the day's blue haze and a little darker: a wall of it, not a bright glare.

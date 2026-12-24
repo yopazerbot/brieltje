@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { AIR_TONE_GLSL, GROUND } from './airHaze';
+import { hazeWay } from './hazeWay';
 import { wind } from './wind';
 
 /**
@@ -61,6 +63,8 @@ const fragmentShader = /* glsl */ `
   uniform vec2 clouds;
   uniform vec4 cloudMove;
   uniform vec4 mist; // the fog's colour and how much of it (setMist)
+  uniform float up; // how much of the haze over the land shows from the eye's height
+  ${AIR_TONE_GLSL}
   #ifdef FAIR
   // Fair-weather clouds (world/clouds.ts, Medium and up): two maps of the sky's upper half, crossfading. Red how much
   // sun a cloud sends on, green how much of the sky's light, blue the high veils, alpha how much it covers.
@@ -119,6 +123,9 @@ const fragmentShader = /* glsl */ `
       c = c * (1.0 - f.a * k) + (fairSun * f.r * ahead + fairSky * f.g) * k;
     }
     #endif
+    // From the air the haze over the land shows from its side: at the horizon the sky has its colour, as the far land has
+    // there, and clears over a few degrees. The land ended in an edge against it.
+    if (up > 0.0) c = mix(c, airTone(mist.rgb, d.xz), up * exp(-max(d.y, 0.0) * 20.0));
     // Thick fog: the sky behind it goes too, straight up the last and not quite.
     if (mist.w > 0.0) c = mix(c, mist.rgb, mist.w * (1.0 - 0.3 * smoothstep(0.25, 1.0, d.y)));
     gl_FragColor = vec4(c, 1.0);
@@ -142,6 +149,8 @@ export class Sky {
     clouds: { value: new THREE.Vector2() },
     cloudMove: { value: new THREE.Vector4() },
     mist: { value: new THREE.Vector4() },
+    up: { value: 0 },
+    fogWay: { value: hazeWay },
   };
   private noiseMade = false;
   /** The fair-weather clouds (setFair); a blank picture until they are there */
@@ -182,7 +191,8 @@ export class Sky {
     this.mesh.renderOrder = 100; // after everything solid: only the pixels nothing covers are worked out
     this.mesh.raycast = () => {}; // never in the way of a shot or a door
     // Its own clock: worked out while it is drawn, so nothing else needs to keep it.
-    this.mesh.onBeforeRender = () => {
+    this.mesh.onBeforeRender = (_r, _s, camera) => {
+      this.cloud.up.value = THREE.MathUtils.smoothstep(camera.position.y - GROUND, 8, 45);
       this.drift.value = DRIFT * Math.sin((performance.now() / 1000 / PERIOD) * Math.PI * 2);
     };
   }

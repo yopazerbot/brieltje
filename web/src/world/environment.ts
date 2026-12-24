@@ -3,6 +3,7 @@ import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
 import { gpuName, startQuality } from '../graphics';
 import { dayNow, noonSunHeight } from './season';
 import { Sky } from './sky';
+import { ROUND } from './hazeWay';
 import { BAKE_SKY, hazeScale, skyUrl, sunnySkyFor } from './sunnySkies';
 import { warmSkyLight } from './warmShaders';
 import { phone } from '../device';
@@ -34,6 +35,8 @@ export interface SkyLook {
   bright: THREE.Vector3;
   /** The colour just above the horizon, all the way round (for the haze) */
   haze: THREE.Color;
+  /** The same by direction (world/hazeWay.ts ROUND of them, evenly from +x towards +z in the world), three numbers each */
+  low: Float32Array;
   /**
    * How much light its lighting copy (`env`, the sun painted out) sends onto an upward-facing surface (the
    * cosine-weighted mean of its upper half, luminance)
@@ -140,6 +143,7 @@ export async function loadSky(renderer: THREE.WebGLRenderer, url: string, wanted
     }
   }
   haze.multiplyScalar(1 / Math.max(1, n));
+  const low = lowSky(data, w, h, turn);
 
   // The light maps are made from the photo stretched to LIGHT_WIDTH (see above); the background keeps the
   // small photo, which is all the graphics memory it takes.
@@ -173,7 +177,24 @@ export async function loadSky(renderer: THREE.WebGLRenderer, url: string, wanted
   // A phone: once the chip has the photo, its copy beside it goes (16 MB for the sunny sky). Nothing draws it into the
   // texture again: the sky only switches between photos already uploaded; its size (`image.width`) stays known.
   if (PHONE) hdr.onUpdate = () => ((hdr.image as { data: ArrayBufferView | null }).data = null);
-  return { photo: hdr, env, turn, bright, haze, irradiance, sun: full - irradiance };
+  return { photo: hdr, env, turn, bright, haze, low, irradiance, sun: full - irradiance };
+}
+
+/** The sky's colour just above the horizon in each of ROUND directions of the world, the photo turned by `turn` as the background is (world/sky.ts). */
+function lowSky(data: Float32Array, w: number, h: number, turn: number): Float32Array {
+  const out = new Float32Array(ROUND * 3);
+  const count = new Float32Array(ROUND);
+  for (let y = Math.floor(h * 0.47); y < Math.floor(h * 0.495); y += 2) {
+    for (let x = 0; x < w; x += 2) {
+      const around = ((x + 0.5) / w - 0.5) * Math.PI * 2 - turn;
+      const k = ((Math.round((around / (Math.PI * 2)) * ROUND) % ROUND) + ROUND) % ROUND;
+      const i = (y * w + x) * 4;
+      for (let j = 0; j < 3; j++) out[3 * k + j] += data[i + j];
+      count[k]++;
+    }
+  }
+  for (let k = 0; k < ROUND; k++) for (let j = 0; j < 3; j++) out[3 * k + j] /= Math.max(1, count[k]);
+  return out;
 }
 
 /** The light onto an upward-facing surface: each row of the upper half by its height's cosine and its share of the sphere. */

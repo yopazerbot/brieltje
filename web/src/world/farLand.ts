@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { phone as PHONE } from '../device';
 import { terrain, terrainTexture } from './terrain';
 import { wind } from './wind';
 import './airHaze'; // its haze function in the fog chunk (the far trees' own haze below uses it)
@@ -721,7 +722,7 @@ ${FAR_LAND_GLSL}`)
             #else
               float fogFactor = smoothstep(fogNear, fogFar, vFogDepth);
             #endif
-            gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, fogFactor * mix(0.75, 0.95, smoothstep(500.0, 1500.0, vFogDepth)));
+            gl_FragColor.rgb = mix(gl_FragColor.rgb, ${PHONE ? 'fogColor' : 'airTone(fogColor, vFogWay)'}, fogFactor * mix(0.75, 0.95, smoothstep(500.0, 1500.0, vFogDepth)));
           #endif`,
         );
     };
