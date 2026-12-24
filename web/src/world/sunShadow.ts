@@ -46,16 +46,34 @@ const FAR_BIAS = 1.5;
 const FAR_NORMAL = 0.8;
 const UP = new THREE.Vector3(0, 1, 0);
 
+/** `n` points spread evenly over a disc of radius 1, turned by `turn` rad (a sunflower's seeds), as GLSL. */
+const disc = (n: number, turn: number): string =>
+  Array.from({ length: n }, (_, i) => {
+    const [r, a] = [Math.sqrt((i + 0.5) / n), i * 2.399963229728653 + turn];
+    return `vec2( ${(Math.cos(a) * r).toFixed(5)}, ${(Math.sin(a) * r).toFixed(5)} )`;
+  }).join(', ');
+
 /**
  * A shadow as sharp as the thing that throws it is near (High and Ultra, graphics.ts `shadowContact`): crisp at a
  * post's foot, soft under a tree's crown, as the sun's disc makes it (percentage-closer soft shadows, Fernando 2005).
  * The map can only be asked "is something nearer the sun than this?" (a comparing sampler), and a second sampler on
- * its raw depths would cost a texture slot in every material. So the caster's distance is asked for as well: the same
- * question again for points 1, 4 and 14 m up the sun's ray. Where the middle and four points round it agree, fully lit
- * or fully in shade (nearly every pixel), it ends there: no dearer than three's own five reads.
+ * its raw depths would cost a texture slot in every material. So the caster's distance is asked for as well: each point
+ * in shade asks three times more, up the sun's ray, halving what is left (SUN_UP). Where the middle and eight points
+ * round it agree, fully lit or fully in shade (nearly every pixel), it ends there.
+ *
+ * Those nine are the same for every pixel and nothing about the distance is random: only the twenty reads of the soft
+ * edge itself are turned from pixel to pixel. (Turned as well, and the distances jittered, each pixel guessed another
+ * softness: a hatching over every soft edge, across faces too, that nothing smooths away here: there is no temporal
+ * antialiasing.) An edge fades in over the first point that finds it, so it doesn't start with a line.
  */
 const CONTACT = /* glsl */ `
 #if defined( USE_SHADOWMAP ) && defined( SHADOWMAP_TYPE_PCF ) && NUM_DIR_LIGHT_SHADOWS > 0
+const vec2 SUN_RING[ 8 ] = vec2[ 8 ]( ${disc(8, 0.4)} );
+const vec2 SUN_DISC[ 20 ] = vec2[ 20 ]( ${disc(20, 0)} );
+// Metres up the ray that part the distances, and the distance each part stands for. The last stays well under the 20 m
+// the ring reaches: a wider edge than the ring can see would start with a line.
+const float SUN_UP[ 7 ] = float[ 7 ]( 0.5, 1.2, 2.2, 3.8, 6.5, 10.0, 15.0 );
+const float SUN_FAR[ 8 ] = float[ 8 ]( 0.25, 0.8, 1.7, 3.0, 5.0, 8.0, 11.5, 14.0 );
 // spread: the penumbra's radius in texels per metre between the caster and the surface.
 float sunContact( sampler2DShadow map, float texel, float intensity, float bias, float spread, vec3 at, vec3 dx, vec3 dy ) {
   if ( at.x < 0.0 || at.x > 1.0 || at.y < 0.0 || at.y > 1.0 || at.z > 1.0 ) return 1.0;
@@ -64,48 +82,58 @@ float sunContact( sampler2DShadow map, float texel, float intensity, float bias,
   vec2 lean = abs( det ) > 1e-14 ? vec2( dy.y * dx.z - dx.y * dy.z, dx.x * dy.z - dy.x * dx.z ) / det : vec2( 0.0 );
   lean = clamp( lean, vec2( - SUN_LEAN ), vec2( SUN_LEAN ) );
   float z = at.z + bias;
-  float noise = interleavedGradientNoise( gl_FragCoord.xy );
-  float phi = noise * PI2;
   float wide = 20.0 * spread * texel;
-  vec4 lit;
-  vec2 o[ 4 ];
-  for ( int i = 0; i < 4; i ++ ) {
-    o[ i ] = vogelDiskSample( i, 4, phi ) * wide;
-    lit[ i ] = texture( map, vec3( at.xy + o[ i ], z + dot( lean, o[ i ] ) - 0.02 / SUN_DEPTH ) );
+  float dark[ 9 ];
+  dark[ 8 ] = 1.0 - texture( map, vec3( at.xy, z ) );
+  float shade = dark[ 8 ];
+  for ( int i = 0; i < 8; i ++ ) {
+    vec2 p = SUN_RING[ i ] * wide;
+    dark[ i ] = 1.0 - texture( map, vec3( at.xy + p, z + dot( lean, p ) - 0.02 / SUN_DEPTH ) );
+    shade += dark[ i ];
   }
-  float mid = texture( map, vec3( at.xy, z ) );
-  float sum = mid + dot( lit, vec4( 1.0 ) );
-  if ( sum > 4.99 ) return 1.0;
-  if ( sum < 0.01 ) return 1.0 - intensity;
-  // How far up the ray the casters are: of the points in shade, the share still in shade that much nearer the sun.
+  if ( shade < 0.01 ) return 1.0;
+  if ( shade > 8.99 ) return 1.0 - intensity;
   float far = 0.0;
-  float shade = 1.0 - mid;
-  float jit = 0.7 + 0.6 * fract( noise * 7.0 + 0.37 );
-  vec3 up = vec3( 1.0, 4.0, 14.0 ) * jit;
-  for ( int i = 0; i < 5; i ++ ) {
-    float s = i < 4 ? 1.0 - lit[ i ] : 1.0 - mid;
-    if ( i < 4 ) shade += s;
-    if ( s < 0.01 ) continue;
-    vec2 p = i < 4 ? o[ i ] : vec2( 0.0 );
+  for ( int i = 0; i < 9; i ++ ) {
+    if ( dark[ i ] < 0.01 ) continue;
+    vec2 p = i < 8 ? SUN_RING[ i ] * wide : vec2( 0.0 );
     float zp = z + dot( lean, p );
-    float a = 1.0 - texture( map, vec3( at.xy + p, zp - up.x / SUN_DEPTH ) );
-    float b = a > 0.01 ? 1.0 - texture( map, vec3( at.xy + p, zp - up.y / SUN_DEPTH ) ) : 0.0;
-    float c = b > 0.01 ? 1.0 - texture( map, vec3( at.xy + p, zp - up.z / SUN_DEPTH ) ) : 0.0;
-    far += s * ( 0.4 * up.x + a * 0.6 * up.y + b * 0.5 * up.z + c * 9.0 );
+    int k = texture( map, vec3( at.xy + p, zp - SUN_UP[ 3 ] / SUN_DEPTH ) ) < 0.5 ? 4 : 0;
+    if ( texture( map, vec3( at.xy + p, zp - SUN_UP[ k + 1 ] / SUN_DEPTH ) ) < 0.5 ) k += 2;
+    if ( texture( map, vec3( at.xy + p, zp - SUN_UP[ k ] / SUN_DEPTH ) ) < 0.5 ) k += 1;
+    far += dark[ i ] * SUN_FAR[ k ];
   }
-  far /= max( shade, 0.01 );
-  float r = clamp( far * spread, 0.9, 20.0 * spread ) * texel;
+  float r = clamp( far / shade * spread, 0.9, 20.0 * spread ) * texel;
+  float phi = interleavedGradientNoise( gl_FragCoord.xy ) * PI2;
+  mat2 turn = r * mat2( cos( phi ), sin( phi ), - sin( phi ), cos( phi ) );
   float got = 0.0;
-  for ( int i = 0; i < 10; i ++ ) {
-    vec2 p = vogelDiskSample( i, 10, phi ) * r;
+  for ( int i = 0; i < 20; i ++ ) {
+    vec2 p = turn * SUN_DISC[ i ];
     got += texture( map, vec3( at.xy + p, z + dot( lean, p ) ) );
   }
-  return mix( 1.0, got * 0.1, intensity );
+  got = mix( 1.0, got * 0.05, min( 1.0, shade * 2.0 ) ) * min( 1.0, ( 9.0 - shade ) * 2.0 );
+  return mix( 1.0, got, intensity );
 }
 #endif
 `
   .replaceAll('SUN_DEPTH', (FAR - NEAR).toFixed(1))
   .replaceAll('SUN_LEAN', '0.6');
+
+/**
+ * Every other shadow lookup (Medium and Low, the far map, the lamps): a tent over 3 x 3 texels in four reads (Castano,
+ * "Shadow mapping summary", 2013), smooth by itself, in place of three's five reads turned by a noise that stayed visible.
+ */
+const NOISY = /shadow = \(\s*(?:texture\( shadowMap, vec3\( shadowCoord\.xy \+ vogelDiskSample\( \d, 5, phi \) \* radius, shadowCoord\.z \) \)\s*\+?\s*){5}\) \* 0\.2;/;
+const TENT = /* glsl */ `vec2 tentAt = shadowCoord.xy * shadowMapSize;
+				vec2 tentBase = floor( tentAt + 0.5 );
+				vec2 tentIn = tentAt + 0.5 - tentBase;
+				tentBase -= 0.5;
+				vec2 tentW0 = 3.0 - 2.0 * tentIn, tentW1 = 1.0 + 2.0 * tentIn;
+				vec2 tentA = ( tentBase + ( 2.0 - tentIn ) / tentW0 - 1.0 ) * texelSize, tentB = ( tentBase + tentIn / tentW1 + 1.0 ) * texelSize;
+				shadow = ( tentW0.x * tentW0.y * texture( shadowMap, vec3( tentA, shadowCoord.z ) ) +
+					tentW1.x * tentW0.y * texture( shadowMap, vec3( tentB.x, tentA.y, shadowCoord.z ) ) +
+					tentW0.x * tentW1.y * texture( shadowMap, vec3( tentA.x, tentB.y, shadowCoord.z ) ) +
+					tentW1.x * tentW1.y * texture( shadowMap, vec3( tentB, shadowCoord.z ) ) ) / 16.0;`;
 
 /**
  * The sun's shadow lookup in three's light chunk, for every lit material (once, at the start, before anything
@@ -162,7 +190,8 @@ function patchCascade(): void {
     .replace(pick, `#if UNROLLED_LOOP_INDEX == 0 || NUM_DIR_LIGHT_SHADOWS < 2\n\t\t${pick}`)
     .replace(look, cascade)
     .replace(direct, `${direct}\n\t\t#endif`);
-  THREE.ShaderChunk.shadowmap_pars_fragment = `${pars}\n${CONTACT}`;
+  if (!NOISY.test(pars)) console.warn("sunShadow: three.js shadow chunk changed; its own noisy filter stays");
+  THREE.ShaderChunk.shadowmap_pars_fragment = `${pars.replace(NOISY, TENT)}\n${CONTACT}`;
   THREE.ShaderChunk.lights_fragment_begin = chunk.slice(0, start) + patched + chunk.slice(end);
 }
 patchCascade();
