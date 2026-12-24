@@ -9,6 +9,7 @@ import sizes from '../../public/textures/sizes.json';
 import { textureNormalScale } from './surfaceFinish';
 import { loadTexture, setSharpness, textureReady } from './textureFiles';
 import { HEDGE_ROUGH, HEDGE_TILE, hedgeTexture } from './hedgeLeaves';
+import { noGlare } from './noGlare';
 import { snowy } from './snowCover';
 import { clearGlass } from './glassLook';
 import { claimOf, clipDiagonal, clipToBox, coverPieces, coverRank, groundLayers, markClaimed, RANK, takeCoverCuts, type CoverAsk, type Pt } from './groundLayers';
@@ -239,7 +240,7 @@ export function tintedMaterial(tex: string, tint: string, renderer: THREE.WebGLR
   evenConcrete(mat.color, tex);
   mat.map = texture(tex, 'color', renderer);
   mat.normalMap = texture(tex, 'normal', renderer);
-  if (tex === 'hedge') mat.roughness = HEDGE_ROUGH;
+  if (tex === 'hedge') noGlare(mat).roughness = HEDGE_ROUGH;
   else mat.roughnessMap = texture(tex, 'rough', renderer);
   mat.normalScale.setScalar(textureNormalScale(tex));
   return mat;
@@ -271,7 +272,7 @@ function makeMaterial(name: string, renderer: THREE.WebGLRenderer): THREE.Materi
     mat.map = texture(spec.color ?? spec.tex, 'color', renderer, spec.rotate);
     if (!spec.colorOnly) {
       mat.normalMap = texture(spec.tex, 'normal', renderer, spec.rotate);
-      if (spec.tex === 'hedge') mat.roughness = HEDGE_ROUGH;
+      if (spec.tex === 'hedge') noGlare(mat).roughness = HEDGE_ROUGH;
       else mat.roughnessMap = texture(spec.tex, 'rough', renderer, spec.rotate);
       const n = spec.normalScale ?? textureNormalScale(spec.tex);
       mat.normalScale.set(n, n);
