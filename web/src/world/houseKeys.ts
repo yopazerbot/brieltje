@@ -160,6 +160,11 @@ export class Houses {
     return this.grid.at(x, z).map((p) => ({ key: this.keyOf(p), m: p.m, p }));
   }
 
+  /** The wall blocks whose box meets a box [x0, z0, x1, z1]. */
+  near(box: [number, number, number, number]): Prism[] {
+    return this.grid.inBox(box);
+  }
+
   /**
    * The wall block round (x, z): the one that reaches height `y` when given (a house is often blocks stacked on each
    * other), else the one nearest to it; null where no wall stands.

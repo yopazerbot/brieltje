@@ -27,7 +27,7 @@ import { reflectionSkips } from './reflections';
 import { houseIndex } from './houseIndex';
 import { pointInside } from './houseKeys';
 import { boardColour } from './outbuildings';
-import { clearOfRoofs, flatEdgeSides, FRAME, RoofGrid, type Downpipe, type Hole } from './housePlan';
+import { clearOfRoofs, eaveOf, flatEdgeSides, footOf, FRAME, RoofGrid, type Downpipe, type Hole } from './housePlan';
 import { cutWall } from './wallCut';
 import { bandedWalls, boxSides, chimney, COPING_DEEP, FASCIA_DEEP, flatEdge, flatRoofParts, flatStrip, openingTrim, roofEdges, roofExtras, roofFrame, type OpeningContext, type RoofEdges, type SolarArray } from './houseTrim';
 import { doorColour, FLAT_STRIP_SHARE, GARAGE_MADE_UP, garageColour, houseStyle, roofTile } from './houseStyle';
@@ -178,7 +178,7 @@ function sloped(r: RoofSpec, c: THREE.Vector2[], L: number, W: number, along: TH
     }
   };
   if (r.shape === 'hip') {
-    const edge = r.y - 0.15; // the overhang drops a little, as on the gable roofs
+    const edge = eaveOf(r, W); // the overhang drops a little, as on the gable roofs
     const run = W / 2 + o;
     const stretch = Math.hypot(r.ridge - edge, run) / Math.max(0.01, r.ridge - edge);
     const half = Math.min(L, W) / 2;
@@ -195,10 +195,11 @@ function sloped(r: RoofSpec, c: THREE.Vector2[], L: number, W: number, along: TH
     // A wedge closed (world/roofPlan.ts): the slope up to the ridge `at` across, a second slope down past the far wall
     // with the same overhang, the end walls up to both, and the far wall up to the far eaves.
     const { at, far } = r.closed;
-    const k = (r.ridge - r.y) / Math.max(0.01, at);
+    const foot = footOf(r);
+    const k = (r.ridge - foot) / Math.max(0.01, at);
     const kF = (r.ridge - far) / Math.max(0.01, W - at);
     for (const [p, q, s, t, slope] of [
-      [wall(-o, -o, r.y - k * o), wall(L + o, -o, r.y - k * o), wall(L + o, at, r.ridge), wall(-o, at, r.ridge), k],
+      [wall(-o, -o, foot - k * o), wall(L + o, -o, foot - k * o), wall(L + o, at, r.ridge), wall(-o, at, r.ridge), k],
       [wall(-o, at, r.ridge), wall(L + o, at, r.ridge), wall(L + o, W + o, far - kF * o), wall(-o, W + o, far - kF * o), kF],
     ] as const) {
       const from = roofPos.length;
@@ -217,12 +218,13 @@ function sloped(r: RoofSpec, c: THREE.Vector2[], L: number, W: number, along: TH
       uvs(wallPos, wallUv, w0, along, 1);
     }
   } else {
-    const k = (r.ridge - r.y) / Math.max(0.5, W); // rise per metre across
+    const foot = footOf(r);
+    const k = (r.ridge - foot) / Math.max(0.5, W); // rise per metre across
     const stretch = Math.hypot(1, k) / Math.max(0.01, k);
     const from = roofPos.length;
     // Against something as high (the other half of a pair, a taller wall: world/roofPlan.ts) it stops at its high edge.
     const end = r.tight ? 0 : o;
-    quad(roofPos, wall(-o, -o, r.y - k * o), wall(L + o, -o, r.y - k * o), wall(L + o, W + end, r.ridge + k * end), wall(-o, W + end, r.ridge + k * end));
+    quad(roofPos, wall(-o, -o, foot - k * o), wall(L + o, -o, foot - k * o), wall(L + o, W + end, r.ridge + k * end), wall(-o, W + end, r.ridge + k * end));
     uvs(roofPos, roofUv, from, along, stretch);
     // The walls under the slope: a triangle at each end, the high wall along the back. Against the other half of a pair
     // the ends reach 3 cm past the high edge, so no hairline shows the sky where the two halves' ends meet.
@@ -316,7 +318,7 @@ function roof(r: RoofSpec, edges?: RoofEdges): RoofParts {
   const frame = roofFrame(r); // c[0]-c[1] a long side (unless windows are measured from the corners as given)
   const { c, L, W, along, across } = frame;
   const o = 0.3;
-  const eave = r.y - 0.15; // the overhang drops a little
+  const eave = r.shape === 'shed' ? r.y - 0.15 : eaveOf(r, W); // the overhang drops a little
   const gutter = gutters(r, c, L, W, along, across, o, eave);
   const { trim, ridge } = edges ? roofEdges(r, frame, edges) : { trim: null, ridge: null };
   const mid = new THREE.Vector3(c[0].x + (c[2].x - c[0].x) / 2, (r.y + r.ridge) / 2, c[0].y + (c[2].y - c[0].y) / 2);

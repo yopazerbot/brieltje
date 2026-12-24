@@ -4,7 +4,7 @@ import type { Opening, Prism, RoofSpec } from './houseData';
 import { prismGeometry } from './houseMeshes';
 import { brickLook, Houses, isBrick } from './facadeLook';
 import { houseStyle, PLINTH_BRICK_SHADE, rollerDown, type HouseStyle } from './houseStyle';
-import { cutAt, planSteps, type BasePlan, type OpeningTop } from './housePlan';
+import { cutAt, eaveOf, footOf, planSteps, type BasePlan, type OpeningTop } from './housePlan';
 import { inside, stable } from './houseKeys';
 import { COVER, lampGlassLook, paneGeometry, porchPool, type PaneLook } from './windows';
 // The game's own south (its map's), so the panels face the sun at midday.
@@ -198,7 +198,8 @@ const CLEAR_OVER_FRAME = 0.21;
 export function roofEdges(r: RoofSpec, f: RoofFrame, e: RoofEdges): { trim: THREE.BufferGeometry | null; ridge: THREE.BufferGeometry | null } {
   const { c, L, W, along, across } = f;
   const o = OVERHANG;
-  const eave = r.y - 0.15;
+  const eave = eaveOf(r, W);
+  const foot = footOf(r); // a single slope over its low wall
   const pt = (a: number, b: number, y: number) => {
     const q = c[0].clone().addScaledVector(along, a).addScaledVector(across, b);
     return new THREE.Vector3(q.x, y, q.y);
@@ -222,18 +223,18 @@ export function roofEdges(r: RoofSpec, f: RoofFrame, e: RoofEdges): { trim: THRE
   if (r.closed) {
     // A wedge closed with a second slope (world/roofPlan.ts): up the near slope to the ridge, down the far one.
     const { at, far } = r.closed;
-    const k = (r.ridge - r.y) / Math.max(0.01, at);
+    const k = (r.ridge - foot) / Math.max(0.01, at);
     const kF = (r.ridge - far) / Math.max(0.01, W - at);
     for (const [a, side] of [[-o, -1], [L + o, 1]] as const) {
       if (!free(a + side * 0.3, W / 2)) continue;
       const n = along3.clone().multiplyScalar(side);
       const top = pt(a, at, r.ridge);
-      verge(pt(a, -o, r.y - k * o), top, n);
+      verge(pt(a, -o, foot - k * o), top, n);
       verge(top, pt(a, W + o, far - kF * o), n);
     }
   } else if (r.shape === 'shed') {
-    const k = (r.ridge - r.y) / Math.max(0.5, W);
-    const low = r.y - k * o;
+    const k = (r.ridge - foot) / Math.max(0.5, W);
+    const low = foot - k * o;
     // Where something stands against the high side (the other half of a pair, a taller wall: world/roofPlan.ts), the
     // slope and the ends stop at it.
     const open = !r.tight;
@@ -283,13 +284,13 @@ export function roofEdges(r: RoofSpec, f: RoofFrame, e: RoofEdges): { trim: THRE
     };
     if (r.closed) {
       const { at, far } = r.closed;
-      const k = (r.ridge - r.y) / Math.max(0.01, at);
+      const k = (r.ridge - foot) / Math.max(0.01, at);
       const kF = (r.ridge - far) / Math.max(0.01, W - at);
-      long(-o, r.y - k * o, r.y, r.y);
+      long(-o, foot - k * o, r.y, foot);
       long(W + o, far - kF * o, far, far);
     } else if (r.shape === 'shed') {
-      const k = (r.ridge - r.y) / Math.max(0.5, W);
-      long(-o, r.y - k * o, r.y, r.y);
+      const k = (r.ridge - foot) / Math.max(0.5, W);
+      long(-o, foot - k * o, r.y, foot);
     } else if (r.shape === 'hip') {
       // All four sides, the soffits' inner corners mitred to the walls' corners.
       box([-o, -o], [L + o, -o], eave, across3.clone().negate(), [0, 0], [L, 0], r.y, [null, null]);
@@ -558,7 +559,7 @@ export function roofExtras(r: RoofSpec, f: RoofFrame, style: HouseStyle, taken: 
   if ((r.shape ?? 'gable') !== 'gable' || r.lm || r.ceiling || r.windows || r.gableWindows || r.panels || taken) return none;
   const { c, L, W, along, across } = f;
   const o = OVERHANG;
-  const eave = r.y - 0.15;
+  const eave = eaveOf(r, W);
   const run = W / 2 + o;
   const S = Math.hypot(run, r.ridge - eave); // eave to ridge along the slope
   if (r.ridge - eave < 0.8 || L < 3) return none;
@@ -680,7 +681,7 @@ export function chimneyRoofs(roofs: RoofSpec[], prisms: Prism[], keyOf: (r: Roof
  */
 export function chimney(r: RoofSpec, f: RoofFrame, ch: NonNullable<HouseStyle['chimney']>, on: { aerial?: boolean; dish?: boolean } = {}): { stack: Prism; parts: THREE.BufferGeometry[] } {
   const { c, L, W, along, across } = f;
-  const eave = r.y - 0.15;
+  const eave = eaveOf(r, W);
   // The ridge across from the low side, and the steeper slope's drop per metre: a gable's middle; a closed single
   // slope's ridge; the high edge of a pair's larger half (world/roofPlan.ts).
   let ridgeAt = W / 2;

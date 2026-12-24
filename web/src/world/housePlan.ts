@@ -594,12 +594,76 @@ export function planOpeningTops(openings: Opening[]): OpeningTop {
 /** An opening may reach this far (m) over the top of what stands behind it (its frame's own thickness, rounding). */
 export const OPENING_SLACK = 0.05;
 
+/** m: the roofs' overhang past the walls */
+const OVER = 0.3;
+/** m: how far the tiles lie over the walls' top at least, where the slope crosses the walls' line */
+const TILES = 0.03;
+/** m: at most that much more, for a wall that stands out of its roof's rectangle */
+const MOST_LIFT = 0.35;
+/** How much higher than TILES a roof crosses its walls' line (planEaves) */
+const lifts = new WeakMap<RoofSpec, number>();
+
+/** A roof with a room under it (its ceiling, windows and wells are worked out on it as it is), or a landmark's. */
+const custom = (r: RoofSpec) => !!(r.ceiling || r.windows || r.gableWindows || r.panels?.length || r.lm);
+
+/**
+ * The height of a gable or hip roof's eaves (its tiles' lower edge, OVER m out of the walls), `W` its width across: 15 cm
+ * under the walls' top, but on a gentle slope less. There the tiles, coming up from 15 cm under it, were still under the
+ * walls' top where they crossed the walls' line: a strip of brick lay along the roof over the gutter, on some hundred of
+ * the village's houses (24 Dec 2026).
+ */
+export function eaveOf(r: RoofSpec, W: number): number {
+  if (custom(r)) return r.y - 0.15;
+  const over = r.y + TILES + (lifts.get(r) ?? 0); // the tiles at the walls' line
+  return Math.max(r.y - 0.15, over - ((r.ridge - over) / Math.max(0.5, W / 2)) * OVER);
+}
+
+/**
+ * Lift the eaves of each roof whose walls stand a little out of its rectangle (the data fits a rectangle round an
+ * outline that is seldom one), so that wall doesn't come up through the tiles either. Before anything asks for a roof.
+ */
+export function planEaves(roofs: RoofSpec[], houses: Houses): void {
+  for (const r of roofs) {
+    if (custom(r)) continue;
+    // More than once: a steep roof keeps its 15 cm drop until the lift is over it.
+    for (let k = 0, lift = 0; k < 6 && lift < MOST_LIFT; k++) {
+      const out = wallOver(r, houses);
+      if (!(out > 0.002)) break;
+      lifts.set(r, (lift = Math.min(MOST_LIFT, lift + out + 0.01)));
+    }
+  }
+}
+
+/** Where a single slope (closed with a second one or not) crosses its low wall's line: the wall's top, or over it (planEaves). */
+export const footOf = (r: RoofSpec): number => r.y + (lifts.get(r) ?? 0);
+
+/** How far a wall that ends at a roof's eaves stands over its tiles at most (0 or less: nowhere). */
+export function wallOver(r: RoofSpec, houses: Houses): number {
+  const xs = r.p.map((q) => q[0]);
+  const zs = r.p.map((q) => q[1]);
+  const box: [number, number, number, number] = [Math.min(...xs) - OVER, Math.min(...zs) - OVER, Math.max(...xs) + OVER, Math.max(...zs) + OVER];
+  let most = -Infinity;
+  for (const p of houses.near(box)) {
+    if (p.y1 < r.y - 0.5 || p.y1 > r.y + 0.05) continue; // a lower part, or one that stands over this roof
+    const ring = p.p[0];
+    ring.forEach(([ax, az], i) => {
+      const [bx, bz] = ring[(i + 1) % ring.length];
+      const n = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / 0.5));
+      for (let k = 0; k < n; k++) {
+        const s = roofOver(r, ax + ((bx - ax) * k) / n, az + ((bz - az) * k) / n, OVER - 0.02);
+        if (s !== null) most = Math.max(most, p.y1 - s);
+      }
+    });
+  }
+  return most;
+}
+
 /**
  * A roof's height over (x, z) as world/surroundings.ts draws it, or null where the point is not over the walls' part of
- * its rectangle (the overhang left out). Its corners as world/houseTrim.ts `roofFrame` turns them (c[0]-c[1] a long
+ * its rectangle (the overhang left out, but for `reach` m of it). Its corners as world/houseTrim.ts `roofFrame` turns them (c[0]-c[1] a long
  * side unless the data fixes them); a hip's ends slope as its sides do.
  */
-export function roofOver(r: RoofSpec, x: number, z: number): number | null {
+export function roofOver(r: RoofSpec, x: number, z: number, reach = 0): number | null {
   const c = r.p.slice();
   const d = (i: number, j: number) => Math.hypot(c[j][0] - c[i][0], c[j][1] - c[i][1]);
   if (!r.fixed && !r.windows && !r.gableWindows && d(0, 1) < d(1, 2)) c.push(c.shift()!);
@@ -610,14 +674,14 @@ export function roofOver(r: RoofSpec, x: number, z: number): number | null {
   const [bx, bz] = [(c[3][0] - c[0][0]) / W, (c[3][1] - c[0][1]) / W];
   const a = (x - c[0][0]) * ax + (z - c[0][1]) * az;
   const b = (x - c[0][0]) * bx + (z - c[0][1]) * bz;
-  if (a < 0 || a > L || b < 0 || b > W) return null;
-  const o = 0.3;
+  if (a < -reach || a > L + reach || b < -reach || b > W + reach) return null;
+  const o = OVER;
   if (r.closed) {
     const { at, far } = r.closed;
-    return b <= at ? r.y + ((r.ridge - r.y) * b) / Math.max(0.01, at) : far + ((r.ridge - far) * (W - b)) / Math.max(0.01, W - at);
+    return b <= at ? footOf(r) + ((r.ridge - footOf(r)) * b) / Math.max(0.01, at) : far + ((r.ridge - far) * (W - b)) / Math.max(0.01, W - at);
   }
-  if (r.shape === 'shed') return r.y + ((r.ridge - r.y) * b) / Math.max(0.5, W);
-  const eave = r.y - 0.15;
+  if (r.shape === 'shed') return footOf(r) + ((r.ridge - footOf(r)) * b) / Math.max(0.5, W);
+  const eave = eaveOf(r, W);
   let t = (Math.min(b, W - b) + o) / (W / 2 + o);
   if (r.shape === 'hip') t = Math.min(t, (Math.min(a, L - a) + o) / (W / 2 + o));
   return eave + Math.min(1, t) * (r.ridge - eave);

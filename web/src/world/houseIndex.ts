@@ -1,7 +1,7 @@
 import type { Opening, Prism, RoofSpec, Surroundings } from './houseData';
 import { BlockGrid, Houses } from './houseKeys';
 import { markOutbuildings } from './outbuildings';
-import { planBases, planDownpipes, planFloating, planOpeningTops, planReveals, type BasePlan, type Downpipe, type GroundAt, type OpeningTop, type RevealPlan } from './housePlan';
+import { planBases, planDownpipes, planEaves, planFloating, planOpeningTops, planReveals, type BasePlan, type Downpipe, type GroundAt, type OpeningTop, type RevealPlan } from './housePlan';
 import { chimneyRoofs } from './houseTrim';
 import { planRoofs } from './roofPlan';
 
@@ -63,6 +63,7 @@ export function houseIndex(set: Pick<Surroundings, 'roofs' | 'prisms' | 'opening
   const standing = (x: number, z: number) => [...houses.wallsAt(x, z).map((w) => w.p), ...lids.at(x, z)];
   const plan = planRoofs(set.roofs, prisms, set.openings ?? [], set.solar ?? [], standing, set.unfiltered && { roofs: set.unfiltered.roofs, prisms: set.unfiltered.prisms ?? [] });
   const roofs = set.roofs.map((r) => plan.drawn.get(r) ?? r);
+  planEaves(roofs, houses);
   // Both halves of a pair take one house's key: that of the larger half (the one with the ridge row), or of the other
   // where only that one has walls under its middle (else the key would come from the spot, not the house).
   const walled = (r: RoofSpec) => {
