@@ -162,6 +162,8 @@ export interface PlotInput {
   panels?: [number, number, number, number][];
   /** Our models' own paving (drives, yards, paths: data/modelDoors.json): the line stays open where it meets one. */
   modelPaving?: [number, number][][];
+  /** The pieces of road beside the runs (world/roadDetail.ts streetFills), outline and holes each: nothing of a garden's on them */
+  fills?: [number, number][][][];
   /**
    * No boundary within each circle (x, z, radius m): the Zombies places and the game fields the server plays out on its
    * own grid of the village, the portals' pads, their spots to step out and park, the places' parking spots.

@@ -74,6 +74,7 @@ const input = {
   trees: [...village.trees],
   dips: village.dips ?? [],
   runs: detail.runs,
+  fills: detail.fills.map((f) => f.r.map((r) => Array.from({ length: r.length / 2 }, (_, i) => [r[2 * i], r[2 * i + 1]]))),
   things: [
     ...roads.boxes.map(([x, z]) => [x, z, 0.2]),
     ...roads.signs.map(([x, z]) => [x, z, 0.15]),
@@ -118,6 +119,12 @@ test('beds before the hand-made houses too, off their doors and their own paving
     }
     for (const p of modelPaving) assert.ok(!overlaps(b, p), `a bed on a drive at ${middle(b).map((v) => v.toFixed(1))}`);
   }
+});
+
+test('nothing on a piece of road the streets draw beside their runs', () => {
+  const on = (x, z) => input.fills.some(([ring, ...holes]) => inside(ring, x, z) && !holes.some((h) => inside(h, x, z)));
+  for (const i of items) assert.ok(!on(...middle(i.ring)), `${i.what} on the road at ${middle(i.ring).map((v) => v.toFixed(1))}`);
+  for (const p of [...gardens.plants, ...gardens.trees]) assert.ok(!on(p.x, p.z), `a plant on the road at ${p.x}, ${p.z}`);
 });
 
 test('the village gets back gardens, furnished', () => {

@@ -9,7 +9,7 @@ import { houseIndex } from './houseIndex';
 import { PANEL_FENCES } from './panelFences';
 import { planSteps } from './housePlan';
 import { frontClear, plotSteps, type PlotInput } from './plots';
-import { streetRuns } from './roadDetail';
+import { streetFills, streetRuns } from './roadDetail';
 import { terrain } from './terrain';
 
 type Ring = [number, number][];
@@ -109,6 +109,7 @@ export async function villagePlots(kept: VillageData, drawn: Surroundings, model
     beside: beside?.prisms,
     dips: kept.dips ?? [],
     runs: [...streetRuns()],
+    fills: streetFills(),
     things,
     cars,
     keyAt: (x, z) => index.houses.at(x, z),

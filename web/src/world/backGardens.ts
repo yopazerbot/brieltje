@@ -258,6 +258,9 @@ export function* gardenSteps(input: PlotInput, options: GardenOptions = {}, slic
       if (p.m === 'road' || p.m === 'pave_grey') roads.add(p);
     } else addStanding(p);
   }
+  // The rest of the road as it is drawn (24 Dec 2026: a flower bed stood on Molenhoek's old carriageway).
+  const pieces = new Surfaces();
+  for (const p of input.fills ?? []) pieces.add({ m: 'road', y0: 0, y1: 0, p });
   for (const p of plots?.covers ?? []) covers.add(p);
   for (const p of plots?.fronts ?? []) addStanding(p);
   for (const p of input.standing ?? []) standing.add(p.p[0], 0, 'wall');
@@ -317,7 +320,7 @@ export function* gardenSteps(input: PlotInput, options: GardenOptions = {}, slic
 
   /** What stops the ground at (x, z) being a garden's: a street, a field or a wood, something standing, ground kept clear. */
   const stopAt = (x: number, z: number, margin: number): Stop | null => {
-    if (onStreet(x, z)) return 'keep';
+    if (onStreet(x, z) || pieces.at(x, z).length) return 'keep';
     const s = standing.at(x, z, margin);
     if (s) return s;
     const k = keep.at(x, z) ?? (atStreet ? undefined : streetSide.at(x, z));
