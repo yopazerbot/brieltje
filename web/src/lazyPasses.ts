@@ -79,8 +79,7 @@ abstract class LazyPass<T extends Pass> extends Pass {
 }
 
 /**
- * The ambient occlusion (src/aoPass.ts). `depth`: the depth the scene is drawn with; `targets`: the composer's two
- * targets. `opaque`: its switch between the solid scene only and the old pass over everything (src/aoOpaque.ts), once in.
+ * The ambient occlusion (src/aoPass.ts). `target`: what the scene is drawn into. `opaque`: its switch between the solid scene only and the old pass over everything (src/aoOpaque.ts), once in.
  */
 export class LazyAOPass extends LazyPass<GTAOPass> {
   opaque: { on: boolean } | null = null;
@@ -89,15 +88,14 @@ export class LazyAOPass extends LazyPass<GTAOPass> {
     private renderer: THREE.WebGLRenderer,
     private scene: THREE.Scene,
     private camera: THREE.PerspectiveCamera,
-    private depth: THREE.DepthTexture,
-    private targets: () => THREE.WebGLRenderTarget[],
+    private target: THREE.WebGLRenderTarget,
   ) {
     super();
   }
 
   protected async make(): Promise<GTAOPass> {
     const { makeAO } = await import('./aoPass');
-    const { ao, opaque } = makeAO(this.renderer, this.scene, this.camera, this.depth, this.targets);
+    const { ao, opaque } = makeAO(this.renderer, this.scene, this.camera, this.target);
     this.opaque = opaque;
     return ao;
   }

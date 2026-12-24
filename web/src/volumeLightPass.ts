@@ -20,7 +20,7 @@ export class VolumeLightPass extends Pass {
   /** The newest fetch asked for, done (or failed); at once when none is: the graphics test waits for it (main.ts autoDetect). */
   ready: Promise<void> = Promise.resolve();
 
-  constructor(private renderer: THREE.WebGLRenderer, private scene: THREE.Scene, private camera: THREE.PerspectiveCamera, private sun: THREE.DirectionalLight) {
+  constructor(private renderer: THREE.WebGLRenderer, private scene: THREE.Scene, private camera: THREE.PerspectiveCamera, private sun: THREE.DirectionalLight, private depth: THREE.DepthTexture) {
     super();
     this.enabled = false;
     this.needsSwap = false;
@@ -52,7 +52,8 @@ export class VolumeLightPass extends Pass {
   }
 
   render(renderer: THREE.WebGLRenderer, write: THREE.WebGLRenderTarget, read: THREE.WebGLRenderTarget): void {
-    this.needsSwap = !!this.impl && this.impl.render(renderer, write, read);
+    this.needsSwap = !!this.impl;
+    this.impl?.render(renderer, write, read, this.depth);
   }
 
   dispose(): void {

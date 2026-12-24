@@ -38,8 +38,8 @@ export class MotionBlurPass extends Pass {
   /** The fetch asked for, done (or failed): the graphics test waits for it (main.ts presetReady). */
   ready: Promise<void> = Promise.resolve();
 
-  /** `mist`: the pass before this one, which may have swapped the composer's targets: the scene's depth is then in the other. */
-  constructor(private renderer: THREE.WebGLRenderer, private camera: THREE.PerspectiveCamera, private mist: Pass) {
+  /** `depth`: the depth the scene is drawn with. */
+  constructor(private renderer: THREE.WebGLRenderer, private camera: THREE.PerspectiveCamera, private depth: THREE.DepthTexture) {
     super();
     this.enabled = false;
     this.needsSwap = false;
@@ -75,9 +75,8 @@ export class MotionBlurPass extends Pass {
   }
 
   render(renderer: THREE.WebGLRenderer, write: THREE.WebGLRenderTarget, read: THREE.WebGLRenderTarget): void {
-    const depth = (this.mist.enabled && this.mist.needsSwap ? write : read).depthTexture;
-    this.needsSwap = !!this.impl && !!depth;
-    if (this.needsSwap) this.impl!.render(renderer, write, read.texture, depth!, this.camera, this.ultra);
+    this.needsSwap = !!this.impl;
+    this.impl?.render(renderer, write, read.texture, this.depth, this.camera, this.ultra);
   }
 
   dispose(): void {

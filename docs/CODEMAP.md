@@ -78,6 +78,9 @@ file's opening comment; run it again after adding, moving or removing a module.
 - `web/src/rideFrames.ts`: The cars and the helicopter as the motion blur sees them (src/motionBlurPass.ts): a box each, as they are drawn this frame.
 - `web/src/ridePace.test.mjs`: Tests for ridePace, e.g. "a steady drive gives its speed, on even and on uneven frames".
 - `web/src/ridePace.ts`: How fast what you sit in moves and turns, for the motion blur (src/motionBlurPass.ts): taken from where it is drawn from frame to frame, eased over a few...
+- `web/src/samplesPass.ts`: What a sample counts for at most in an edge, and what is a lamp: of the screen's white (1 over the exposure).
+- `web/src/sceneComposer.test.mjs`: Tests for sceneComposer, e.g. "every frame starts in the scene\".
+- `web/src/sceneComposer.ts`: The composer with a target of its own for the scene, which may hold several samples a pixel (MSAA).
 - `web/src/seat.ts`: Split screen (/splitscreen, src/splitscreen/page.ts): up to four copies of the game on one page, each in a frame of its own with a seat (1 to 4) and a...
 - `web/src/settings.ts`: Player settings in the pause menu, remembered in this browser: mouse and controller look speed, field of view, volume, music, inverted look, controller...
 - `web/src/shortcuts.ts`: Every key and button the game answers to, in one table, per way of playing: keyboard and mouse, the controller, or touch.

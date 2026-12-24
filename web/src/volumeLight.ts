@@ -174,10 +174,8 @@ export class VolumeLight {
     for (const q of [this.compose, this.mask, this.blurs[this.ultra ? 1 : 0]]) compileQuad(renderer, q.material as THREE.Material);
   }
 
-  /** Draws the scene with the light in the air into `write`; false (nothing drawn) when there is no depth to read. */
-  render(renderer: THREE.WebGLRenderer, write: THREE.WebGLRenderTarget, read: THREE.WebGLRenderTarget): boolean {
-    const depth = read.depthTexture;
-    if (!depth) return false;
+  /** Draws the scene with the light in the air into `write`; `depth`: the scene's. */
+  render(renderer: THREE.WebGLRenderer, write: THREE.WebGLRenderTarget, read: THREE.WebGLRenderTarget, depth: THREE.DepthTexture): void {
     const cam = this.camera;
     this.sun.getWorldPosition(this.sunPos);
     this.sun.target.getWorldPosition(this.targetPos);
@@ -246,7 +244,6 @@ export class VolumeLight {
     this.compose.render(renderer);
     renderer.autoClear = autoClear;
     renderer.setRenderTarget(before);
-    return true;
   }
 
   dispose(): void {

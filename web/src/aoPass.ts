@@ -7,15 +7,13 @@ import { warmAO } from './world/warmShaders';
 /**
  * The ambient occlusion (GTAO, High and Ultra), made the first time a preset asks for it (src/lazyPasses.ts): a chunk
  * of its own, so Low and phones never fetch it. As it was made in main.ts before: the same settings, the same steps.
- * `depth`: the depth the scene is drawn with, read instead of drawing the scene again; `targets`: the composer's two
- * targets, which the scene is drawn into (src/aoOpaque.ts).
+ * `target`: what the scene is drawn into (src/sceneComposer.ts); its depth is read instead of drawing the scene again.
  */
 export function makeAO(
   renderer: THREE.WebGLRenderer,
   scene: THREE.Scene,
   camera: THREE.PerspectiveCamera,
-  depth: THREE.DepthTexture,
-  targets: () => THREE.WebGLRenderTarget[],
+  target: THREE.WebGLRenderTarget,
 ): { ao: GTAOPass; opaque: { on: boolean } } {
   const ao = new GTAOPass(scene, camera, window.innerWidth, window.innerHeight);
   ao.updateGtaoMaterial({ radius: 0.6, distanceExponent: 1.5, thickness: 1.5, scale: 1.2, samples: 12 });
@@ -26,10 +24,10 @@ export function makeAO(
   // triangles on High, about a quarter of the frame on a weak graphics chip). This depth is also the true one: a wire
   // fence's gaps, glass, sprites and the zombies' posed bodies come out as they are drawn, where that second drawing,
   // with one plain material for everything, had to leave them out.
-  ao.setGBuffer(depth);
+  ao.setGBuffer(target.depthTexture!);
   // On the solid scene only, in the middle of its drawing, so mist, smoke, glass and glows are not darkened through
-  // (src/aoOpaque.ts). The scene is drawn into the composer's read buffer, which alternates between its two targets.
-  const opaque = aoOnOpaque(scene, camera, ao, targets);
+  // (src/aoOpaque.ts).
+  const opaque = aoOnOpaque(scene, camera, ao, target);
   warmAO(renderer, ao); // its shaders compile in the background (world/warmShaders.ts)
   return { ao, opaque };
 }

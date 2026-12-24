@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import type { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
+import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
+import { depthSoFar, intoSamples } from './sceneComposer';
 
 /**
  * The ambient occlusion (GTAO, High and Ultra) on what is solid only.
@@ -13,13 +15,14 @@ import type { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
  * multiply the pass did, without its copy of the picture). The transparent things then go on top, untouched. No new
  * pass and no new render target: the pass's own two targets, as before.
  *
- * Only for the main view's picture (the composer's targets, its camera): the glass's and the puddles' views of the
+ * Only for the main view's picture (the scene's target, its camera): the glass's and the puddles' views of the
  * street draw the same scene into targets of their own and are left as they were. The pass stays in the composer for
  * its size and its on and off (preset), and draws nothing there.
  */
-export function aoOnOpaque(scene: THREE.Scene, camera: THREE.Camera, ao: GTAOPass, targets: () => THREE.WebGLRenderTarget[]): { on: boolean } {
+export function aoOnOpaque(scene: THREE.Scene, camera: THREE.Camera, ao: GTAOPass, target: THREE.WebGLRenderTarget): { on: boolean } {
   const state = { on: true };
   const own = ao.render.bind(ao);
+  const blend = new FullScreenQuad(ao.blendMaterial);
   const marker = new THREE.Mesh(
     new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(9), 3)),
     new THREE.MeshBasicMaterial({ transparent: true, colorWrite: false, depthWrite: false, depthTest: false }),
@@ -30,9 +33,9 @@ export function aoOnOpaque(scene: THREE.Scene, camera: THREE.Camera, ao: GTAOPas
   marker.userData.ignoreRay = true;
   marker.raycast = () => {};
   marker.onBeforeRender = (renderer, _scene, cam) => {
-    const target = renderer.getRenderTarget();
-    if (!ao.enabled || !state.on || cam !== camera || !target?.depthTexture || !targets().includes(target)) return;
+    if (!ao.enabled || !state.on || cam !== camera || renderer.getRenderTarget() !== target) return;
     const depth = target.depthTexture;
+    depthSoFar(renderer, target);
     ao.gtaoMaterial.uniforms.tDepth.value = depth;
     ao.pdMaterial.uniforms.tDepth.value = depth;
     ao.output = GTAO_OFF; // only its occlusion and denoise, into its own targets
@@ -40,15 +43,14 @@ export function aoOnOpaque(scene: THREE.Scene, camera: THREE.Camera, ao: GTAOPas
     // Multiplied into the picture being drawn, in place (as the pass's own blend does).
     ao.blendMaterial.uniforms.intensity.value = ao.blendIntensity;
     ao.blendMaterial.uniforms.tDiffuse.value = ao.pdRenderTarget.texture;
-    (ao as unknown as { _renderPass(r: THREE.WebGLRenderer, m: THREE.Material, t: THREE.WebGLRenderTarget | null): void })._renderPass(renderer, ao.blendMaterial, target);
-    renderer.setRenderTarget(target);
+    intoSamples(renderer, target, blend);
   };
   scene.add(marker);
   // In the composer the pass now draws nothing and leaves the picture where it is; off, the old pass as it was.
   ao.render = (renderer, write, read, dt, mask) => {
     if (state.on) return;
-    ao.gtaoMaterial.uniforms.tDepth.value = read.depthTexture;
-    ao.pdMaterial.uniforms.tDepth.value = read.depthTexture;
+    ao.gtaoMaterial.uniforms.tDepth.value = target.depthTexture;
+    ao.pdMaterial.uniforms.tDepth.value = target.depthTexture;
     ao.output = GTAO_DEFAULT;
     own(renderer, write, read, dt, mask);
   };

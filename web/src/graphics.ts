@@ -49,6 +49,8 @@ export interface Preset {
   bloom: 0 | 2 | 4;
   /** Edge smoothing */
   smaa: boolean;
+  /** Samples a pixel the scene is drawn with, for what is thinner than a pixel; 0: one (src/sceneComposer.ts). Never on a phone. */
+  samples: 0 | 4;
   /** Sharpness of textures seen at an angle */
   anisotropy: number;
   /** Baked lighting for the house (cheaper, with bounced light) instead of real-time lighting */
@@ -60,10 +62,10 @@ export interface Preset {
 }
 
 export const PRESETS: Record<Quality, Preset> = {
-  low: { label: 'Low', scale: 0.55, ao: 'off', shadowMap: 1024, shadowSoft: 1, shadowContact: false, shadowReach: 0, shadowFar: 0, shadowFarMap: 1024, shadowFarEvery: 1, bloom: 0, smaa: false, anisotropy: 1, far: 550 },
-  medium: { label: 'Medium', scale: 0.8, ao: 'off', shadowMap: 2048, shadowSoft: 1.5, shadowContact: false, shadowReach: 22, shadowFar: 60, shadowFarMap: 1024, shadowFarEvery: 2, bloom: 4, smaa: true, anisotropy: 2, far: 725 },
-  high: { label: 'High', scale: 1, ao: 'half', shadowMap: 2048, shadowSoft: 2.5, shadowContact: true, shadowReach: 26, shadowFar: 100, shadowFarMap: 2048, shadowFarEvery: 2, bloom: 4, smaa: true, anisotropy: 4, far: 725 },
-  ultra: { label: 'Ultra', scale: 1, ao: 'full', shadowMap: 4096, shadowSoft: 5, shadowContact: true, shadowReach: 36, shadowFar: 120, shadowFarMap: 2048, shadowFarEvery: 2, bloom: 2, smaa: true, anisotropy: 8, far: 725 },
+  low: { label: 'Low', scale: 0.55, ao: 'off', shadowMap: 1024, shadowSoft: 1, shadowContact: false, shadowReach: 0, shadowFar: 0, shadowFarMap: 1024, shadowFarEvery: 1, bloom: 0, smaa: false, samples: 0, anisotropy: 1, far: 550 },
+  medium: { label: 'Medium', scale: 0.8, ao: 'off', shadowMap: 2048, shadowSoft: 1.5, shadowContact: false, shadowReach: 22, shadowFar: 60, shadowFarMap: 1024, shadowFarEvery: 2, bloom: 4, smaa: true, samples: 0, anisotropy: 2, far: 725 },
+  high: { label: 'High', scale: 1, ao: 'half', shadowMap: 2048, shadowSoft: 2.5, shadowContact: true, shadowReach: 26, shadowFar: 100, shadowFarMap: 2048, shadowFarEvery: 2, bloom: 4, smaa: true, samples: 4, anisotropy: 4, far: 725 },
+  ultra: { label: 'Ultra', scale: 1, ao: 'full', shadowMap: 4096, shadowSoft: 5, shadowContact: true, shadowReach: 36, shadowFar: 120, shadowFarMap: 2048, shadowFarEvery: 2, bloom: 2, smaa: true, samples: 4, anisotropy: 8, far: 725 },
 };
 /** A phone or tablet's draw distance, whatever the preset. */
 export const FAR_PHONE = 450;

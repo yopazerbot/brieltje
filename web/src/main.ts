@@ -1,6 +1,5 @@
 import * as THREE from 'three';
 import { BOARD_NEAR, BOARD_S } from './world/carBoard';
-import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { gradedOutput } from './grade';
@@ -9,6 +8,8 @@ import { VolumeLightPass } from './volumeLightPass';
 import { MotionBlurPass } from './motionBlurPass';
 import { rideFrame, ridesNear } from './rideFrames';
 import { LazyAOPass, LazySMAAPass } from './lazyPasses';
+import { SamplesPass } from './samplesPass';
+import { SceneComposer } from './sceneComposer';
 import { AimAssist } from './controls/aimAssist';
 import { NO_INPUT } from './controls/input';
 import { onPadLabels } from './controls/padFamily';
@@ -774,11 +775,8 @@ const homeShaded = Promise.all([environmentReady, homeStreet.ready]).then(async 
 // way real light does (computed at half resolution, which is hard to tell
 // apart and far cheaper); SMAA smooths jagged edges; the output pass applies
 // tone mapping and the colour grade (src/grade.ts).
-// The scene's depth goes into a texture (each of the composer's two targets its own), for the ambient occlusion.
-const depthTarget = () => new THREE.DepthTexture(window.innerWidth, window.innerHeight);
-const target = new THREE.WebGLRenderTarget(window.innerWidth, window.innerHeight, { type: THREE.HalfFloatType, depthTexture: depthTarget() });
-const composer = new EffectComposer(renderer, target);
-composer.renderTarget2.depthTexture = depthTarget();
+// The scene has a target of its own, with several samples a pixel on High and Ultra (src/sceneComposer.ts).
+const composer = new SceneComposer(renderer, window.innerWidth, window.innerHeight);
 // Wet ground mirrors the street (world/wetGround.ts): its picture is drawn first, while it is wet, on Medium and up.
 // Glass mirrors the street round the eye (world/glassLook.ts): one of its six views drawn a frame, Medium and up.
 const glassProbe = new GlassProbe(scene, camera, [camera, weather.rain.mesh, weather.snowfall.mesh]);
@@ -789,12 +787,14 @@ wetMirror.paused = () => menu.open && !menu.onStartScreen; // behind the pause m
 glassProbe.sun = sun; // the light it was drawn in, to tell when to draw it again
 glassProbe.views = seat?.views ?? watch?.views ?? 1; // the split screen's views each draw their own: rarely there
 composer.addPass(new RenderPass(scene, camera));
+const samplesPass = new SamplesPass(composer); // the extra samples made into one picture (src/samplesPass.ts)
+composer.addPass(samplesPass);
 // The ambient occlusion, High and Ultra (src/aoPass.ts): fetched, made and compiled the first time a preset asks for it.
-const ao = new LazyAOPass(renderer, scene, camera, target.depthTexture!, () => [composer.readBuffer, composer.writeBuffer]);
+const ao = new LazyAOPass(renderer, scene, camera, composer.scene);
 composer.addPass(ao);
-const volumeLight = new VolumeLightPass(renderer, scene, camera, sun); // mist and sun shafts, High and Ultra (src/volumeLight.ts)
+const volumeLight = new VolumeLightPass(renderer, scene, camera, sun, composer.scene.depthTexture!); // mist and sun shafts, High and Ultra (src/volumeLight.ts)
 composer.addPass(volumeLight);
-const motionBlur = new MotionBlurPass(renderer, camera, volumeLight); // the road smears at speed, in a car or a helicopter, High and Ultra (src/motionBlur.ts)
+const motionBlur = new MotionBlurPass(renderer, camera, composer.scene.depthTexture!); // the road smears at speed, in a car or a helicopter, High and Ultra (src/motionBlur.ts)
 composer.addPass(motionBlur);
 const bloom = new BloomPass(); // the glow round bright light, Medium and up (src/bloom.ts)
 composer.addPass(bloom);
@@ -867,12 +867,20 @@ function placeShadow(): void {
   if (sunShadow.follows || sunShadow.farDue || camera.position.distanceTo(center) < 250) renderer.shadowMap.needsUpdate = true;
 }
 
+/** Samples a pixel for the scene (0: one). */
+function setSamples(n: number): void {
+  if (n && !composer.samples) samplesPass.warm(renderer);
+  composer.samples = n;
+  samplesPass.enabled = n > 0;
+}
+
 function applyQuality(q: Quality): void {
   quality = q;
   preset = PRESETS[q];
   keetLife.setLights(!phone && q !== 'low'); // the café's two lights: Medium and up only (world/keet.ts)
   ao.setWanted(preset.ao !== 'off');
   smaa.setWanted(preset.smaa);
+  setSamples(phone ? 0 : preset.samples);
   sun.castShadow = preset.shadowMap > 0;
   sun.shadow.radius = preset.shadowSoft; // softer edges on the bigger presets (graphics.ts)
   if (preset.shadowMap && sun.shadow.mapSize.x !== preset.shadowMap) {
@@ -956,6 +964,8 @@ function adaptQuality(dt: number, now: number): void {
     const lowest = quality === 'low' ? 0.6 : 0.75;
     // First fewer views a frame of the glass's picture of the street (world/glassLook.ts), then the resolution.
     if (glassProbe.ease()) return;
+    // Then the scene's extra samples (src/sceneComposer.ts), until a preset is chosen again: one hitch, not one each way.
+    if (composer.samples) return setSamples(0);
     if (dynScale > lowest) {
       dynScale = Math.max(lowest, dynScale - 0.1);
       rescale();
@@ -6186,6 +6196,7 @@ async function autoDetect(): Promise<void> {
   const px = new Uint8Array(4);
   const result = await pickQuality(known ?? autoGuess(), async (q) => {
     applyQuality(q);
+    setSamples(0); // timed without: a computer that can't spare them loses them in play (adaptQuality), not a preset here
     loading(Math.min(0.97, loadShare + 0.05));
     await presetReady(); // its late parts in before it is timed: the passes fetched when a preset first asks for them
     await inView(); // a hidden tab's frames are served last: timed there, a test stopped the page for 8 to 52 s (src/pause.ts)
@@ -6405,7 +6416,7 @@ if (import.meta.env.DEV) {
         for (let i = 0; i < Math.max(1, Math.round(seconds * 60)); i++) player.update(1 / 60, { ...idle, ...partial }, camera);
         return { x: +player.x.toFixed(3), z: +player.z.toFixed(3), feet: +player.feet.toFixed(3), flying: player.flying };
       },
-      three: { renderer, scene, sun, ao, get aoOpaque() { return ao.opaque; }, volumeLight, motionBlur, composer, environmentReady, applyQuality, autoDetect, quality: () => quality, groundShade, weather, sunShadow, bloom, presets: PRESETS, holdQuality: (on: boolean) => (qualityHeld = on), glassProbe },
+      three: { renderer, scene, sun, ao, get aoOpaque() { return ao.opaque; }, volumeLight, motionBlur, composer, setSamples, environmentReady, applyQuality, autoDetect, quality: () => quality, groundShade, weather, sunShadow, bloom, presets: PRESETS, holdQuality: (on: boolean) => (qualityHeld = on), glassProbe },
       /** The weather's cycle moved on by this many seconds, on this page only (world/weather.ts forward), and where it is. */
       weatherAhead: (seconds: number) => weather.forward(seconds),
       weatherState: () => weather.state(),
