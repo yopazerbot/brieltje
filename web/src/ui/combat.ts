@@ -1,5 +1,6 @@
 import type { MatchCall } from './matchCalls';
 import type { Score } from '../net/client';
+import { hardness } from '../blows';
 import { anyPaint, onPaintball, paintball } from '../paintball';
 import { sound } from '../sound';
 import { onLang, playerName, t } from '../i18n';
@@ -66,8 +67,8 @@ export class Combat {
   private winner = '';
   /** Down in the Zombies game: back once the wave is beaten, not after a countdown (its line, or null) */
   waiting: (() => string) | null = null;
-  /** You lost health (a shot, a blast, a bite, a fall): main.ts has your figure flinch */
-  onDamage: (() => void) | null = null;
+  /** You lost health (a shot, a blast, a bite, a fall), `hard` 0..1 (blows.ts hardness): main.ts has your figure flinch and the view knocked */
+  onDamage: ((hard: number) => void) | null = null;
   /** The Zombies game for the scoreboard: the wave, everyone's zombies beaten and times down, who is down now; null outside it */
   private zombies: { wave: number; beaten: Record<string, number>; downs: Record<string, number>; down: string[]; best: number | null } | null = null;
 
@@ -109,19 +110,22 @@ export class Combat {
   }
 
   hurt(hp: number): void {
-    const damage = hp < this.hp;
+    const hard = hardness(this.hp - hp); // how hard it feels, by what it took
     this.hp = hp;
-    if (!damage) {
+    if (!hard) {
       this.drawHealth();
       return;
     }
-    this.flash = 1;
-    this.onDamage?.();
+    this.flash = Math.max(this.flash, 0.3 + 0.7 * hard);
+    this.onDamage?.(hard);
     this.drawHealth();
     if (paintball.on) {
       document.body.style.setProperty('--paint', anyPaint()); // each hit its own colour at the edge of the screen
       this.splat();
-    } else this.tone(110, 0.12, 0.35, 'sine');
+    } else {
+      this.tone(135 - 45 * hard, 0.1 + 0.08 * hard, 0.2 + 0.25 * hard, 'sine');
+      this.thud(hard);
+    }
   }
 
   died(killer: string, head: boolean): void {
@@ -428,6 +432,28 @@ export class Combat {
     low.frequency.exponentialRampToValueAtTime(300, t + 0.25);
     const g = ctx.createGain();
     g.gain.value = 0.45;
+    noise.connect(low).connect(g).connect(out);
+    noise.start(t);
+  }
+
+  /** Hit yourself: a dull knock through your clothes, over the low tone; `hard` 0..1. */
+  private thud(hard: number): void {
+    const ctx = sound.context();
+    const out = sound.out();
+    if (!ctx || !out) return;
+    const t = ctx.currentTime;
+    const len = 0.07 + 0.05 * hard;
+    const buf = ctx.createBuffer(1, Math.ceil(ctx.sampleRate * len), ctx.sampleRate);
+    const d = buf.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / d.length) ** 3;
+    const noise = ctx.createBufferSource();
+    noise.buffer = buf;
+    const low = ctx.createBiquadFilter();
+    low.type = 'lowpass';
+    low.frequency.setValueAtTime(1400, t);
+    low.frequency.exponentialRampToValueAtTime(220, t + len);
+    const g = ctx.createGain();
+    g.gain.value = 0.35 + 0.5 * hard;
     noise.connect(low).connect(g).connect(out);
     noise.start(t);
   }

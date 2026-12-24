@@ -13,6 +13,7 @@ import { drawn } from './world/rayShown';
 import { mood } from './world/mood';
 import { gunSurface, handFlash, noNearCut, setGunWear } from './world/gunSurface';
 import { WIND_PUSH, windAt } from './world/wind';
+import type { Pass } from './blows';
 import { Climb } from './camWeight';
 import { strideSide, strideUp } from './viewMotion';
 import { loudness, PRECISE_M, reachOf, Voices } from './shotVoices';
@@ -2252,13 +2253,43 @@ export class Weapon {
     balloonOnRound(m);
   }
 
-  /** A bullet that passed close by you: a short hiss falling in pitch, in your ears (`near` 0..1: how close). */
-  whizz(near: number): void {
+  /**
+   * A bullet going by you (blows.ts passing): a hiss falling in pitch that goes past on its own side, and from a rifle or a
+   * sniper the crack of something faster than sound: a snap of a hundredth of a second, then its whip.
+   */
+  whizz(p: Pass): void {
     const ctx = sound.context();
-    const dest = sound.out();
-    if (!ctx || !dest || paintball.on) return;
+    if (!ctx || paintball.on) return;
+    const e = this.camera.getWorldPosition(_eye);
+    const place = sound.at(e.x + p.at[0], e.y + p.at[1], e.z + p.at[2], 1.5) as PannerNode | null;
+    if (!place) return;
     const t = ctx.currentTime;
+    if (p.crack > 0.01) {
+      // The snap where it is nearest: bright, over before you can turn; the whip under it falls away.
+      for (const [key, len, shape, type, from, to, level] of [
+        ['snap', 0.012, (s: number) => Math.pow(1 - s, 3), 'highpass', 1500, 1500, 1.1],
+        ['whip', 0.09, (s: number) => Math.pow(1 - s, 2), 'bandpass', 3000, 420, 0.8],
+      ] as const) {
+        const snap = ctx.createBufferSource();
+        snap.buffer = noiseBuffer(ctx, key, len, shape);
+        const band = ctx.createBiquadFilter();
+        band.type = type;
+        band.frequency.setValueAtTime(from, t);
+        if (to !== from) band.frequency.exponentialRampToValueAtTime(to, t + len);
+        const gain = ctx.createGain();
+        gain.gain.value = level * p.crack;
+        snap.connect(band).connect(gain).connect(place);
+        snap.start(t);
+      }
+    }
+    // The hiss comes from where it was a moment ago and goes with it.
+    const past = p.crack > 0.01 ? 0.1 : 0.16;
     const air = ctx.createBufferSource();
+    const goes = sound.at(e.x + p.at[0] - p.way[0] * 2, e.y + p.at[1] - p.way[1] * 2, e.z + p.at[2] - p.way[2] * 2, 1.5) as PannerNode;
+    for (const [axis, i] of [['positionX', 0], ['positionY', 1], ['positionZ', 2]] as const) {
+      goes[axis].setValueAtTime(goes[axis].value, t);
+      goes[axis].linearRampToValueAtTime([e.x, e.y, e.z][i] + p.at[i] + p.way[i] * 5, t + past);
+    }
     air.buffer = noiseBuffer(ctx, 'whizz', 0.16, (s) => Math.sin(Math.PI * s));
     const band = ctx.createBiquadFilter();
     band.type = 'bandpass';
@@ -2266,8 +2297,8 @@ export class Weapon {
     band.frequency.setValueAtTime(5200, t);
     band.frequency.exponentialRampToValueAtTime(1400, t + 0.15);
     const gain = ctx.createGain();
-    gain.gain.value = 0.18 + 0.3 * Math.max(0, Math.min(1, near));
-    air.connect(band).connect(gain).connect(dest);
+    gain.gain.value = 0.9 * p.loud;
+    air.connect(band).connect(gain).connect(goes);
     air.start(t);
   }
 

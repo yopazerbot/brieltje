@@ -66,8 +66,8 @@ export class Hud {
   }
 
   private miss: HTMLElement | null = null;
-  /** A bullet passed close by you: the edges of the view darken at once and clear again (`near` 0..1: how close). */
-  nearMiss(near: number): void {
+  /** A bullet passed close by you: the edges of the view darken at once and clear again (`near` 0..1: how close), most on its own `side` (-1 left .. 1 right). */
+  nearMiss(near: number, side = 0): void {
     if (!this.miss) {
       this.miss = document.createElement('div');
       this.miss.id = 'near-miss';
@@ -75,6 +75,7 @@ export class Hud {
     }
     const el = this.miss;
     el.classList.add('now');
+    el.style.setProperty('--clear', `${(50 - 16 * side).toFixed(0)}%`);
     el.style.opacity = `${(0.35 + 0.5 * Math.max(0, Math.min(1, near))).toFixed(2)}`;
     void el.offsetWidth; // shown at once, then let go
     el.classList.remove('now');

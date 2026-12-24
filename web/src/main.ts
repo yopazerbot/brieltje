@@ -264,6 +264,7 @@ import { carName, doorName, isGuard, isOfficerName, lang, onLang, placeName, pla
 import { seat, tellHost } from './seat';
 import { motionStrength } from './viewMotion';
 import { CamWeight } from './camWeight';
+import { passing, seen } from './blows';
 import { afterInView, inView, soon } from './pause';
 import { drawAhead } from './world/drawAhead';
 import { chipDone, gather, pace, playBegins, restWith, StartWarm, type ChipQueue } from './startWarm';
@@ -2234,7 +2235,14 @@ function blowBy(who: string, w?: string): Blow | undefined {
   return at ? { x: at.x, z: at.z, power: PUSH[w ?? ''], up: w === 'bazooka' || w === 'grenade' || w === 'claymore' ? 0.5 : 0 } : undefined;
 }
 let blowFrom: Blow | undefined; // where the hurt that comes next is from
-combat.onDamage = () => (footCam.flinch(blowFrom), (blowFrom = undefined)); // your figure flinches when you are hurt, as others' do when you hit them
+combat.onDamage = (hard) => {
+  // Your figure flinches when you are hurt, as others' do when you hit them; the view is knocked the way the blow goes, by how hard it was.
+  footCam.flinch(blowFrom);
+  const push = blowFrom ? seen(player.x - blowFrom.x, player.z - blowFrom.z, player.yaw) : { ahead: -1, right: 0 };
+  camWeight.blow(push.ahead, push.right, hard);
+  rumble(0.25 + 0.6 * hard, 0.2 + 0.35 * hard, 90 + 110 * hard);
+  blowFrom = undefined;
+};
 weapon.onPlayerHit = (name, body, head, point, spot, w) => {
   if (games.friend(name)) return; // your own team in the teams game
   effects.hit(point, spot);
@@ -2476,7 +2484,6 @@ clowns.onLand = (at, what) => {
 /** Alone, a strongman (or `who`) hurt you: your health goes down here; at nothing you're out for 3 seconds (back at `back`, on foot, if given). */
 function soloHurt(amount: number, who = t('char.strongman'), back?: { x: number; z: number; y: number; fx: number; fz: number }): void {
   combat.hurt(Math.max(0, combat.hp - amount));
-  rumble(0.8, 0.5, 180);
   if (combat.hp > 0) return;
   combat.died(who, false);
   combat.kill(who, t('char.you'), false, '');
@@ -2814,7 +2821,6 @@ function soloZombieHurt(amount: number, big: boolean, from?: { x: number; z: num
   if (solo && left !== amount) applyKit(solo.loot.kit(SOLO_ME));
   blowFrom = from;
   combat.hurt(Math.max(0, combat.hp - left));
-  rumble(0.8, 0.5, 180);
   if (from) combat.hitFrom(Math.atan2(-(from.x - player.x), -(from.z - player.z)) - player.yaw);
   if (combat.hp > 0) return;
   combat.died(zombieName(big), false);
@@ -3886,14 +3892,13 @@ net.onMessage = (m: ServerMsg) => {
         if (m.w === 'laser') effects.laser(muzzle ?? from, to); // their beam (its end as the server passed it on: held to the beam's reach, server/laserGate.mjs laserEnd)
         else effects.tracer(muzzle ?? from, to); // their tracer
         if (zombies.count) zombies.passed(from, to, m.w); // the zombie it hurts takes it that way
-        // Passing close by your head (and from more than a few metres off): you hear it and flinch.
-        const line = new THREE.Line3(from, to);
-        const eye = camera.getWorldPosition(new THREE.Vector3());
-        const along = line.closestPointToPointParameter(eye, true);
-        const by = line.at(along, new THREE.Vector3()).distanceTo(eye);
-        if (by < 1.6 && along * line.distance() > 4 && combat.alive && weapon.enabled) {
-          hud.nearMiss(1 - by / 1.6);
-          weapon.whizz(1 - by / 1.6);
+        // Going by your own head (blows.ts): you hear it, on its side; close by, from someone who can hit you, you flinch.
+        const eye = footCam.outside ? footCam.eyePoint : camera.getWorldPosition(new THREE.Vector3());
+        const by = combat.alive && weapon.enabled ? passing(from.toArray(), to.toArray(), eye.toArray(), player.yaw, m.w) : null;
+        if (by) weapon.whizz(by);
+        if (by && by.dark > 0 && !games.zombies && !games.friend(m.name)) {
+          hud.nearMiss(by.dark, by.side);
+          camWeight.blow(0, -by.side, 0.25 * by.dark);
         }
       }
       break;
@@ -3911,7 +3916,6 @@ net.onMessage = (m: ServerMsg) => {
       blowFrom = m.from && finite(m.from.x) && finite(m.from.z) ? { x: m.from.x, z: m.from.z } : blowBy(m.by);
       combat.hurt(m.hp);
       blowFrom = undefined;
-      rumble(0.8, 0.5, 180);
       if (m.from && finite(m.from.x) && finite(m.from.z)) combat.hitFrom(Math.atan2(-(m.from.x - player.x), -(m.from.z - player.z)) - player.yaw);
       else if (hitAngle(m.by) !== null) combat.hitFrom(hitAngle(m.by)!);
       if (paintball.on && me) paintedBy(me.username, m.by); // on your own figure (the parachute's view, a seat)
