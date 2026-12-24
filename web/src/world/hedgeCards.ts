@@ -37,7 +37,7 @@ function thinned(m: THREE.MeshStandardMaterial, bare: boolean): void {
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nattribute float hcSprig;')
       .replace('#include <project_vertex>', `#ifdef USE_INSTANCING
-        if (hcSprig > mix(1.0, 0.3, smoothstep(14.0, 55.0, distance(instanceMatrix[3].xz, cameraPosition.xz)))) transformed = vec3(0.0);
+        if (hcSprig > mix(1.0, 0.3, smoothstep(14.0, 55.0, distance((modelMatrix * instanceMatrix[3]).xz, cameraPosition.xz)))) transformed = vec3(0.0);
         #endif
         #include <project_vertex>`);
     if (bare) {

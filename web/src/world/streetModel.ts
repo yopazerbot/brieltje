@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import type { Prism, VillageData } from './houseData';
-import { hedgeBoxes } from './hedgeBoxes';
+import { hedgeBoxes, IVY_WIDE, tuckIn } from './hedgeBoxes';
 import { greenHedgeCards } from './hedgeCards';
 import { cardsBuilt } from './leafCards';
 import { tintedMaterial } from './houseMeshes';
@@ -9,6 +9,7 @@ import { terrain } from './terrain';
 import { cardConifers } from './streetConifers';
 import { toneRoofGeometry } from './roofTone';
 import { toneBrickGeometry } from './brickTone';
+import { toneLeafGeometry } from './leafTone';
 import { brickSurface } from './brickSurface';
 import { kerbStones } from './kerbStones';
 
@@ -70,6 +71,7 @@ export async function loadStreetModel(renderer: THREE.WebGLRenderer, ground: num
     const u = old.userData as { texture?: string; normalScale?: number; lod?: number; order?: number; flat?: number };
     // The roofs' clay reds as they read on the street (world/roofTone.ts).
     if (/(^|_)roof$/.test(old.name)) toneRoofGeometry(mesh.geometry, mesh.updateMatrix() ?? mesh.matrix);
+    if (/(^|_)foliage(_g)?$/.test(old.name)) toneLeafGeometry(mesh.geometry); // the greenery's (world/leafTone.ts)
     if (/(^|_)brick$/.test(old.name)) toneBrickGeometry(mesh.geometry); // and the walls' (world/brickTone.ts)
     if (u.texture) {
       const m = tintedMaterial(u.texture, '#ffffff', renderer, THREE.FrontSide);
@@ -113,23 +115,49 @@ export async function loadStreetModel(renderer: THREE.WebGLRenderer, ground: num
   return scene;
 }
 
+/** How bright the box behind a hedge's leaves is, of its own colour. */
+const INSIDE = 0.72;
+
 /**
  * Leaves over the clipped hedges of the model's front gardens on Medium and up, as the village's own hedges have
- * (world/hedgeCards.ts). Without them they were smooth boxes, and in the shade nearly black ones.
+ * (world/hedgeCards.ts), and over the ivy on a garden's fence (`mh_foliage_g`, drawn only near by: its leaves go with
+ * it). Without them they were smooth boxes, and in the shade nearly black ones.
  */
 function leafyHedges(scene: THREE.Object3D): void {
   if (!cardsBuilt()) return; // a phone never shows them
   scene.updateMatrixWorld(true);
   const v = new THREE.Vector3();
   const found: Prism[] = [];
+  const ivy: [THREE.Mesh, Prism[]][] = [];
   scene.traverse((o) => {
     const mesh = o as THREE.Mesh;
-    if (!mesh.isMesh || mesh.name !== 'mh_foliage' || (mesh as THREE.InstancedMesh).isInstancedMesh || !mesh.geometry.index) return;
+    if (!mesh.isMesh || !/^mh_foliage(_g)?$/.test(mesh.name) || (mesh as THREE.InstancedMesh).isInstancedMesh || !mesh.geometry.index) return;
     const pos = mesh.geometry.attributes.position;
     const xyz = new Float32Array(pos.count * 3);
     for (let i = 0; i < pos.count; i++) v.fromBufferAttribute(pos, i).applyMatrix4(mesh.matrixWorld).toArray(xyz, i * 3);
-    found.push(...hedgeBoxes(xyz, mesh.geometry.index.array));
+    const garden = mesh.name !== 'mh_foliage';
+    const boxes = hedgeBoxes(xyz, mesh.geometry.index.array, garden ? IVY_WIDE : undefined);
+    if (garden) ivy.push([mesh, boxes]);
+    else found.push(...boxes);
+    // The box behind them is their dense, dark inside: a little smaller, so the leaves stand out of it.
+    const own = tuckIn(xyz, boxes, garden ? 0.05 : 0.03);
+    const back = mesh.matrixWorld.clone().invert();
+    const col = mesh.geometry.getAttribute('color') as THREE.BufferAttribute | undefined;
+    for (let i = 0; i < pos.count; i++) {
+      if (!own[i]) continue;
+      v.fromArray(xyz, i * 3).applyMatrix4(back);
+      pos.setXYZ(i, v.x, v.y, v.z);
+      col?.setXYZ(i, col.getX(i) * INSIDE, col.getY(i) * INSIDE, col.getZ(i) * INSIDE);
+    }
+    pos.needsUpdate = true;
+    if (col) col.needsUpdate = true;
   });
+  for (const [mesh, boxes] of ivy) {
+    const own = greenHedgeCards(boxes);
+    if (!own) continue;
+    scene.add(own);
+    mesh.attach(own); // its place kept: the mesh's node is moved and scaled
+  }
   const leaves = greenHedgeCards(found);
   if (leaves) scene.add(leaves);
 }

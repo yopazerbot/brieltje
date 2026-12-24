@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { hedgeBoxes } from './hedgeBoxes.ts';
+import { hedgeBoxes, tuckIn } from './hedgeBoxes.ts';
 
 /** A box as the models have it: four corners a side, so each corner three times; turned by `a` round its foot. */
 function box(mesh, [x, y, z], [w, h, d], a = 0) {
@@ -41,4 +41,19 @@ test('triangles that were taken out leave no hedge behind', () => {
   const m = empty();
   box(m, [0, 0, 0], [3, 1.2, 0.6]);
   assert.equal(hedgeBoxes(m.xyz, []).length, 0);
+});
+
+test('a box is drawn in on every side and at its top, its neighbour left alone', () => {
+  const m = empty();
+  box(m, [10, 1, -5], [2, 1.5, 0.6], 0.7);
+  box(m, [20, 1, -5], [2, 1.5, 0.6], 0.7);
+  const xyz = new Float32Array(m.xyz);
+  const [first] = hedgeBoxes(m.xyz, m.index);
+  const own = tuckIn(xyz, [first], 0.05);
+  assert.equal(own.reduce((s, v) => s + v, 0), 24);
+  const [now] = hedgeBoxes(xyz, m.index);
+  const sides = now.p[0].map((q, i) => Math.hypot(q[0] - now.p[0][(i + 1) % 4][0], q[1] - now.p[0][(i + 1) % 4][1])).sort();
+  assert.ok(Math.abs(sides[0] - 0.5) < 1e-4 && Math.abs(sides[3] - 1.9) < 1e-4, sides.join());
+  assert.ok(Math.abs(now.y1 - 2.45) < 1e-4 && Math.abs(now.y0 - 1) < 1e-4);
+  assert.deepEqual([...xyz.slice(72)], [...new Float32Array(m.xyz.slice(72))]);
 });

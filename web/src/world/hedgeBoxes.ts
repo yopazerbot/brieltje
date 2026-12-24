@@ -5,12 +5,13 @@ import type { Prism, Ring } from './houseData';
  * conifers): each is a plain box, so it is the greenery's only part with just eight corners, four low and four high.
  * `xyz`: every corner of the mesh in turn; `index`: its triangles. Returned as hedge blocks, for the leaves over them
  * (world/streetModel.ts, world/hedgeCards.ts). Left out: what is under MIN_HIGH (the narrower layer on top of a hedge)
- * or thinner than MIN_WIDE (ivy on a fence, which has its own way of growing).
+ * or thinner than `wide` (by default MIN_WIDE: ivy on a fence is thinner, IVY_WIDE).
  */
 const MIN_HIGH = 0.4;
 const MIN_WIDE = 0.4;
+export const IVY_WIDE = 0.25;
 
-export function hedgeBoxes(xyz: ArrayLike<number>, index: ArrayLike<number>): Prism[] {
+export function hedgeBoxes(xyz: ArrayLike<number>, index: ArrayLike<number>, wide = MIN_WIDE): Prism[] {
   // Corners that stand on the same spot are one (a box has each three times, one for each side it belongs to).
   const spots = new Map<string, number>();
   const spot: number[] = [];
@@ -58,8 +59,37 @@ export function hedgeBoxes(xyz: ArrayLike<number>, index: ArrayLike<number>): Pr
     const cz = foot.reduce((s, q) => s + q[2], 0) / 4;
     const ring: Ring = foot.map(([x, , z]): [number, number] => [x, z]).sort((a, b) => Math.atan2(a[1] - cz, a[0] - cx) - Math.atan2(b[1] - cz, b[0] - cx));
     const sides = ring.map((q, i) => Math.hypot(ring[(i + 1) % 4][0] - q[0], ring[(i + 1) % 4][1] - q[1]));
-    if (Math.min(...sides) < MIN_WIDE) continue;
+    if (Math.min(...sides) < wide) continue;
     out.push({ m: 'hedge', y0, y1, p: [ring] });
   }
   return out;
+}
+
+/**
+ * Draws the corners of `boxes` in by `by` metres, on every side and at the top, so leaves laid over the boxes' first
+ * faces stand out of them; the narrower layer on their tops sinks into them, out of the leaves' way. Changes `xyz`; returns which corners belong to a box.
+ */
+export function tuckIn(xyz: Float32Array, boxes: Prism[], by: number): Uint8Array {
+  const own = new Uint8Array(xyz.length / 3);
+  for (const { y0, y1, p } of boxes) {
+    const [a, b, c] = p[0] as Ring;
+    const [ux, uz, vx, vz] = [b[0] - a[0], b[1] - a[1], c[0] - b[0], c[1] - b[1]];
+    const [hu, hv] = [Math.hypot(ux, uz) / 2, Math.hypot(vx, vz) / 2];
+    const [cx, cz] = [(a[0] + c[0]) / 2, (a[1] + c[1]) / 2];
+    for (let i = 0; i < own.length; i++) {
+      const y = xyz[3 * i + 1];
+      if (own[i] || y < y0 - 0.01 || y > y1 + 0.1) continue;
+      const [x, z] = [xyz[3 * i] - cx, xyz[3 * i + 2] - cz];
+      const u = (x * ux + z * uz) / (2 * hu);
+      const v = (x * vx + z * vz) / (2 * hv);
+      if (Math.abs(u) > hu + 0.01 || Math.abs(v) > hv + 0.01) continue;
+      own[i] = 1;
+      const [iu, iv] = [Math.sign(u) * Math.max(0.02, Math.abs(u) - by) - u, Math.sign(v) * Math.max(0.02, Math.abs(v) - by) - v];
+      xyz[3 * i] += (iu * ux) / (2 * hu) + (iv * vx) / (2 * hv);
+      xyz[3 * i + 2] += (iu * uz) / (2 * hu) + (iv * vz) / (2 * hv);
+      if (y > y1 + 0.005) xyz[3 * i + 1] = y1 - by - 0.02;
+      else if (y > y0 + 0.2) xyz[3 * i + 1] -= by;
+    }
+  }
+  return own;
 }
