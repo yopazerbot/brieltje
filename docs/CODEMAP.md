@@ -51,6 +51,8 @@ file's opening comment; run it again after adding, moving or removing a module.
 - `web/src/motionBlurPass.ts`: A car or helicopter drawn this frame: where it is, and its size (m); slab: the main rotor (its height and radius).
 - `web/src/music.ts`: Music, made in code like every other sound in the game (no files): a quiet theme on the start screen, and music that follows the Zombies game.
 - `web/src/net/avatars.ts`: A player's part in a party game, shown on their figure for everyone: "it" in tag, a seeker in hide and seek.
+- `web/src/net/clear.test.mjs`: node --test src/net/clear.test.mjs
+- `web/src/net/clear.ts`: A foot on its way clears the ground (24 Dec 2026; measured over 24 short scenes: setting off out of a crouch the back foot went 20 cm along the ground at up...
 - `web/src/net/client.ts`: Talking to the server: login and admin calls (HTTP), and the shared house (WebSocket).
 - `web/src/net/everyday.ts`: Players in everyday clothes (shared/look.mjs OUTFITS): a person with a real skin, hair and clothes in place of the figure in combat gear, on that figure's...
 - `web/src/net/figureLook.ts`: The close look of the players' figures, on Medium and up (net/swat.ts fetches it there; Low and phones keep the plain material): skin that light goes into,...
@@ -71,6 +73,8 @@ file's opening comment; run it again after adding, moving or removing a module.
 - `web/src/net/pivot.ts`: Turning round on the run (Yoshi, 7 Dec 2026: "animations is also key"; 24 Dec 2026: "aim for really AAA quality").
 - `web/src/net/recoil.test.mjs`: A shot in the body of the one who fires it (src/net/recoil.ts): how high, how soon, how long, and a burst.
 - `web/src/net/recoil.ts`: A shot in the body of the one who fires it (net/swat.ts), 24 Dec 2026.
+- `web/src/net/runPose.test.mjs`: node --test src/net/runPose.test.mjs
+- `web/src/net/runPose.ts`: The body on the run and hands with nothing in them (24 Dec 2026).
 - `web/src/net/steps.test.mjs`: Tests for steps, e.g. "every step runs, in order, even after one throws".
 - `web/src/net/steps.ts`: Runs a list of steps one by one, each on its own: one that throws is logged by its name and the others still run.
 - `web/src/net/swat.ts`: The players' figures: a rigged, animated person in combat clothes and gear (public/models/player.glb and, the woman, player_woman.glb, fetched when someone...
@@ -103,10 +107,16 @@ file's opening comment; run it again after adding, moving or removing a module.
 - `web/src/startWarm.test.mjs`: Tests for startWarm, e.g. "calm: ends after a calm spell, every view drawn".
 - `web/src/startWarm.ts`: A smooth start (Yoshi, 14 Nov 2026: "take a bit longer to load but have a smooth start instead").
 - `web/src/streetRide.ts`: Taking one of the village's everyday cars (shared/streetCars.mjs): the one next to you, parked or driving by, asked of the server when you play together...
+- `web/src/toys/benchPlaces.ts`: The benches outside whose back, or whole seat, isn't among the blocks you walk against (toys/perch.ts finds the others by themselves): where the hips come...
 - `web/src/toys/held.ts`: What the things to play on (toys/toys.ts) ask of the player, and give back for each frame they have them (src/player.ts toy).
-- `web/src/toys/line.ts`: The line at the bottom of the screen by a trampoline or a swing (toys/toys.ts): what the keys do while it is new to you, what you just did after.
+- `web/src/toys/line.ts`: The line at the bottom of the screen by a trampoline, a swing or a bench (toys/toys.ts): what the keys do while it is new to you, what you just did after.
 - `web/src/toys/mats.ts`: The trampolines' mats (their frames: world/gardenProps.ts): all in one draw call, each hanging down under whoever is on it (toys/spring.ts sagAt, the same...
+- `web/src/toys/perch.test.mjs`: A flat floor at height 0 with blocks on it: [x0, z0, x1, z1, top, mat?].
+- `web/src/toys/perch.ts`: Where you can sit down (toys/rest.ts): the benches, chairs and low walls near someone.
 - `web/src/toys/places.ts`: Trampolines and swings in public places, besides the ones the gardens have (world/backGardens.ts): there on Low too, gone while Zombies or Steal the flag is...
+- `web/src/toys/rest.ts`: Sitting down on what is there to sit on (Yoshi, 24 Dec 2026: "fun but in-theme things to include in the game for people to interact with"): the benches of...
+- `web/src/toys/robin.ts`: The robin that keeps you company: sit still on a bench by day for a while (toys/rest.ts) and one flies in, lands on the ground before you, hops nearer,...
+- `web/src/toys/robinModel.ts`: A robin made in code (toys/robin.ts): one skin over its body and head, so the neck turns without a seam, the wings close on its flanks or spread to fly, a...
 - `web/src/toys/seats.ts`: The swings' seats on their ropes (their frames: world/gardenProps.ts): all in one draw call, each at its own angle.
 - `web/src/toys/spring.test.mjs`: Tests for a trampoline's mat with one jumper on it (toys/spring.ts).
 - `web/src/toys/spring.ts`: A trampoline's mat with one jumper on it (the drawing: toys/mats.ts; who is on which: toys/toys.ts).
@@ -294,6 +304,7 @@ file's opening comment; run it again after adding, moving or removing a module.
 - `web/src/world/eaves.test.mjs`: The modules import each other without extensions, as Vite has them: add .ts here.
 - `web/src/world/edgeStrips.test.mjs`: Tests for edgeStrips, e.g. "the grass grows into the field from every side, whichever way its outline runs".
 - `web/src/world/edgeStrips.ts`: Where the grass creeps over the edge of loose ground (world/grassEdges.ts draws it): the strips along the outlines of fields, gravel yards and gravel paths,...
+- `web/src/world/edgeTear.ts`: How far in the grass comes at a place (metres, x and z), 0 to about 1 of the strip's width (world/edgeStrips.ts way): long tongues, tufts and single blades.
 - `web/src/world/effects.ts`: Impact bursts that depend on what was hit: dust and chips from plaster and brick, sparks from metal, splinters from wood, chips from tiles, earth from...
 - `web/src/world/environment.ts`: Sky and sunlight from a real photographed sky (Poly Haven HDRI, CC0).
 - `web/src/world/facadeLook.ts`: Which house a block belongs to, and the hash everything here is picked by (world/houseKeys.ts).
@@ -307,9 +318,13 @@ file's opening comment; run it again after adding, moving or removing a module.
 - `web/src/world/fieldBirds.ts`: Birds over the countryside, all made in code and moved by their vertex shader on one clock:
 - `web/src/world/fields.ts`: Rows in the fields, by the crop the farmers declared on each this year (tools/crops.py, the Flemish agricultural parcels): maize harvested to stubble in...
 - `web/src/world/figureShadows.ts`: The soft shadows of figures (players, villagers and their dogs and bikes, zombies) where the sun's shadow maps don't draw them: beyond the maps' reach,...
+- `web/src/world/figureTone.test.mjs`: Tests for figureTone, e.g. "the room changes the colour of the light from all round, never its strength".
+- `web/src/world/figureTone.ts`: The colour of the light that falls on the figures from all round (net/figureLook.ts; Medium and up).
 - `web/src/world/firTree.ts`: The Christmas tree on the church square as a real Nordmann fir, the tree Flemish villages put up on their square (world/christmas.ts places it and lights...
 - `web/src/world/flagRack.ts`: Steal the flag's bazooka racks in the world (server/flagBazooka.mjs decides who holds what; shared/flagFields.mjs has where each rack stands): a low steel...
 - `web/src/world/flags.ts`: Steal the flag in the world (server/flags.mjs decides where each flag is; shared/flagFields.mjs has the bases): a stand at each base (a low round plinth...
+- `web/src/world/flinch.test.mjs`: node --test src/world/flinch.test.mjs
+- `web/src/world/flinch.ts`: How a body takes a shot, by where it lands (24 Dec 2026): the zombies' (world/zombies.ts) and the players' (net/limp.ts Jolt).
 - `web/src/world/footCam.ts`: On foot filmed from behind (Yoshi, 16 Dec 2026: "implement a good looking third-person view with great controls"), as the open-world and over-the-shoulder...
 - `web/src/world/football.ts`: The footballs (shared/ball.mjs): one on the school's playground between two small goals, one on the main house's back lawn.
 - `web/src/world/footballGround.ts`: FC Smetlede's football ground by the Wellebeek, at the end of Schildekensstraat (Yoshi, 8 Nov 2026: "make this a hotspot that is really nice and lively").
@@ -368,6 +383,7 @@ file's opening comment; run it again after adding, moving or removing a module.
 - `web/src/world/horseFeel.ts`: The feel of speed on horseback (Yoshi, 12 Dec 2026: "Anything else horseriding we can improve?"): dust from the hooves on dry ground at a gallop (not after...
 - `web/src/world/horseModel.ts`: The horse's model (horse.glb), fetched once for the herd (world/horses.ts) and Sinterklaas's grey (world/sinterklaas.ts).
 - `web/src/world/horses.ts`: Three horses in the meadow across the road (our own model, tools/horse.py): a bay, a chestnut and a grey.
+- `web/src/world/houseBrick.ts`: The main house's facing brick laid by hand (its picture and its bond: tools/house_brick.py): on Medium and up, not on phones, and fetched only there.
 - `web/src/world/houseData.ts`: A closed outline on the floor plan: [x, z] points in metres.
 - `web/src/world/houseDetail.ts`: The houses' windows and doors as a joiner makes them, near the eye: round every light of a window a sash with its own depth (a shadow gap, a raised face, a...
 - `web/src/world/houseIndex.ts`: What the open-data houses' parts need to know about a whole set (the ring's or the village's), built once per set the first time one of its tiles is built...
@@ -386,6 +402,8 @@ file's opening comment; run it again after adding, moving or removing a module.
 - `web/src/world/kerbStones.ts`: The gutter bands and kerbs of a street model as stones laid one after the other: a dark joint every metre and a shade for each stone, as the generated...
 - `web/src/world/lampLight.ts`: The street lamps' warm light on what stands near them at night: house fronts, cars, hedges, people, your own hands and gun (world/streetLights.ts lights the...
 - `web/src/world/laserBeam.ts`: The laser rifle's beams (weapon.ts, effects.ts laser): a straight line of light from the emitter to where the shot ended, drawn for a few frames and fading.
+- `web/src/world/lawnClumps.test.mjs`: The lawn's clumps (world/lawnClumps.ts): one small tile for the ground and the blades.
+- `web/src/world/lawnClumps.ts`: How a lawn stands up: a small seamless tile (256 px over CLUMP_TILE metres), made once in code (nothing to download), for the ground's grass...
 - `web/src/world/leadCurve.test.mjs`: Tests for leadCurve, e.g. "a lead hangs by its own length, whatever the distance to the dog".
 - `web/src/world/leadCurve.ts`: How a dog's lead hangs, apart from the drawing (world/leads.ts), so it can be tested on its own.
 - `web/src/world/leads.ts`: The villagers' dogs on their leads: a strap from the walker's hand to the collar, hanging by its own length (world/leadCurve.ts).
@@ -415,6 +433,7 @@ file's opening comment; run it again after adding, moving or removing a module.
 - `web/src/world/normals.ts`: A geometry's vertex normals, none of them of zero length.
 - `web/src/world/nursery.test.mjs`: The tree nurseries' plants (tools/nursery.py, web/public/models/nursery.glb) as world/nursery.ts reads them.
 - `web/src/world/nursery.ts`: The declared tree nurseries' young trees and shrubs, standing in the rows the fields' shader draws (world/fields.ts), so the two agree exactly: their rows...
+- `web/src/world/openwork.ts`: Open brickwork in the main house's facing brick: a tall band where in every course two bricks stand a hand apart, the gaps of one course over the middle of...
 - `web/src/world/outbuildings.test.mjs`: Tests for outbuildings, e.g. "a small low building by itself is one, a house, an annex and a tall one are not".
 - `web/src/world/outbuildings.ts`: Sheds, wash houses and garages that stand by themselves.
 - `web/src/world/paint.ts`: A model that is turned by its joints (the clowns, the horses): one mesh per joint, its materials' colours painted on the vertices, so it costs one draw call...
@@ -487,6 +506,8 @@ file's opening comment; run it again after adding, moving or removing a module.
 - `web/src/world/shotRaycast.ts`: A spatial index of the static map triangles, so a shot only tests the triangles near its line.
 - `web/src/world/shotTree.ts`: The tree of boxes over a mesh's triangles that a shot is searched with (world/shotRaycast.ts), made from numbers alone: on the page in small steps, or in a...
 - `web/src/world/shotWorker.ts`: The shot index's worker (world/shotRaycast.ts): one mesh's numbers in, its tree of boxes out (world/shotTree.ts).
+- `web/src/world/shoulder.test.mjs`: node --test src/world/shoulder.test.mjs
+- `web/src/world/shoulder.ts`: Which shoulder the camera films over while you aim from behind (24 Dec 2026).
 - `web/src/world/shutters.test.mjs`: Leaf shutters beside a window (world/shutters.ts): every piece stays within the leaf and off the wall.
 - `web/src/world/shutters.ts`: A leaf shutter fixed open against the wall, beside a ground-floor window (world/houseTrim.ts): 3.5 cm of painted wood, not a painted rectangle.
 - `web/src/world/signFaces.ts`: The faces of the signs along the streets (world/roadside.ts), drawn in code on one canvas: the street name plates, the traffic signs of the road agency's...
@@ -497,6 +518,9 @@ file's opening comment; run it again after adding, moving or removing a module.
 - `web/src/world/skyLight.ts`: Light that knows what stands round it, on Medium and up.
 - `web/src/world/skyLit.ts`: Which surfaces take their sky light from the grid that knows what stands round them (world/skyLight.ts), and where the ground's bakes (world/groundShade.ts)...
 - `web/src/world/skydive.ts`: How a body moves in a drop (world/parachutes.ts flies it, world/parachutePilot.ts puts it on the figure's bones).
+- `web/src/world/slabJoints.test.mjs`: The joints between a concrete lane's slabs, from its outline alone (world/slabJoints.ts).
+- `web/src/world/slabJoints.ts`: Where the slabs of a concrete lane meet, for a piece of road of which only the outline is known (world/roadDetail.ts, the fills beside the streets):...
+- `web/src/world/slats.ts`: Upright wood slats on a wall: real ones, two fingers apart in front of a dark backing, on the main house's shed and beside its front door.
 - `web/src/world/smoke.ts`: Wood smoke from chimneys: at home the house across the street from the main house and the bungalow (world/homeLife.ts), in the village two chimneys by the...
 - `web/src/world/snow.ts`: Falling snow (world/weather.ts turns it on), round the eye like the rain (world/rain.ts): flakes drifting down slowly, swaying, each its own way.
 - `web/src/world/snowCover.ts`: Snow lying on the world (world/weather.ts sets how much): the ground, the roofs, the hedges and the tree crowns turn white where they face up, in patches at...
@@ -527,6 +551,7 @@ file's opening comment; run it again after adding, moving or removing a module.
 - `web/src/world/sunnySkies.ts`: The sunny day's sky photos, one per height of the noon sun (Poly Haven, CC0; credited in docs/CREDITS.md).
 - `web/src/world/surfaceFinish.ts`: Keep small surface relief from reading as deep grooves across an entire street.
 - `web/src/world/surroundings.ts`: Around the plot, from Flemish open data (GRB footprints, DHM laser heights; see tools/neighbours.py): the pitched roofs and gables of neighbouring houses...
+- `web/src/world/terraceSet.ts`: The seats on the main house's terraces (tools/terrace_set.py): a basket seat with cushions under the covered one, an oval table with chairs on the roof.
 - `web/src/world/terrain.ts`: The relief of the surroundings (tools/terrain.py, from the laser scan): heights relative to the model's flat ground, flat round the plot and the bungalow.
 - `web/src/world/textureFiles.ts`: The surface textures in web/public/textures, fetched in the form that costs the graphics chip least.
 - `web/src/world/thinWires.test.mjs`: Tests for thinWires, e.g. "every corner of a wire knows its way out from the middle".
@@ -970,7 +995,7 @@ file's opening comment; run it again after adding, moving or removing a module.
 - `tools/football.py`: Build FC Smetlede's ground in Blender: the goals, the rails, fences and ball-stop nets, the floodlights, the dugouts, the clubhouse with its covered terrace...
 - `tools/football_site.py`: FC Smetlede's ground (Yoshi, 8 Nov 2026: "research the soccer field of the town.
 - `tools/friends_house.py`: The friends' house: a modern flat-roofed house on open ground by the country road west of Briel, a model of its own.
-- `tools/garden.py`: The garden (data/garden.json sets): paving and paths, stepping slabs in the lawn, planted borders, and the wadi, a shallow grassy basin in the front garden...
+- `tools/garden.py`: The garden (data/garden.json sets): paving and paths, stepping slabs in the lawn, planted borders, and the wadi, a shallow planted basin in the front garden...
 - `tools/garden_life.py`: Build the everyday things round the main house and the bungalow, in Blender.
 - `tools/geodata.py`: Download the open data of the surroundings into source/geo/ (not in git).
 - `tools/gloves.py`: Paint the gloves on the hands that hold the guns: blender -b --disable-autoexec -P tools/gloves.py -- web/public/models [previews]
@@ -991,6 +1016,7 @@ file's opening comment; run it again after adding, moving or removing a module.
 - `tools/homestreet/houses.py`: The houses round the two portals at home, our own Blender models, for the walkthrough.
 - `tools/homestreet/textures.py`: Textures for the houses round the two portals at home (tools/homestreet/houses.py), all generated here: no downloads, nothing to credit.
 - `tools/horse.py`: Build a saddled riding horse for the meadow in Blender: a generic warmblood type, standing square.
+- `tools/house_brick.py`: The main house's facing brick: a slim, nearly white hand-moulded brick in deep grey joints.
 - `tools/interior.py`: Build the game's furniture and decor pieces in Blender.
 - `tools/kapellenhoek_home.py`: Home 4, the fourth private home, on Kapellenhoek: its outside and its levelled plot.
 - `tools/kapellenhoek_survey.py`: The street Kapellenhoek from the church square to past its junction with Briel, and the first stretch of Kapelleweg: the survey, and the plan...
@@ -1001,6 +1027,7 @@ file's opening comment; run it again after adding, moving or removing a module.
 - `tools/kouter_house.py`: Build the southern house and its front garden from the public model outline and street-side references.
 - `tools/ktx2.py`: GPU-compressed copies (KTX2, Basis Universal) of every surface texture in web/public/textures/.
 - `tools/lasergun.py`: Build the laser rifle in Blender, with the gloved hands that hold it in first person.
+- `tools/lawn.py`: Build the lawn's texture in Blender: a square of real blades of grass, seen straight from above.
 - `tools/market_stall.py`: Build the market stall of the Zombies game (web/src/world/stall.ts) in Blender, its textures baked.
 - `tools/mocap_extract.py`: Read motion-capture clips (FBX files, one clip each) into one packed number file for tools/player_rig.py.
 - `tools/model_doors.mjs`: The doors and garage doors of our house models and street models, and their own drives and yards, for the front gardens' boundaries (web/src/world/plots.ts...
@@ -1056,6 +1083,7 @@ file's opening comment; run it again after adding, moving or removing a module.
 - `tools/street.py`: The street in more detail: what the aerial photo and the GRB show beyond the buildings.
 - `tools/streets.py`: Street names for the big map (web/src/ui/bigmap.ts): where to write each street's name.
 - `tools/strongman.py`: Build the game's strongman in Blender: a friend of ours as an old-time circus strongman, in separate parts.
+- `tools/terrace_set.py`: Build the seats and the table on the main house's terraces, in Blender (geometry only, no render).
 - `tools/terrain.py`: The relief of the surroundings, from the laser scan's terrain (DHM Vlaanderen II, DTM 1 m).
 - `tools/tesla_cars.py`: Build the game's two Teslas in Blender: the Model Y (2025) and the Model 3 (2024).
 - `tools/test_building_ground.py`: Tests for building_ground, e.g. "level floor clears both entrances on a slope".
@@ -1067,6 +1095,7 @@ file's opening comment; run it again after adding, moving or removing a module.
 - `tools/town/textures.py`: The two textures of the town centre's houses (tools/town/town.py): brick and roof tiles, CC0 from Poly Haven.
 - `tools/town/town.py`: Build the houses round Smetlede's church square and along the street to the school, in Blender.
 - `tools/town_board.py`: Build the village notice board on the church square, the one that shows the best Zombies runs, in Blender.
+- `tools/toy_seats.py`: The places to sit in and behind the café Sparrenhof, for sitting down on them (web/src/toys/perch.ts): its chairs, its bar stools, the leather bench and the...
 - `tools/traffic_cars.py`: The village's everyday cars in Blender: a compact hatchback, an estate and a panel van, for the traffic on the roads and the cars parked on drives...
 - `tools/tree_huts.py`: Build the tree huts in the wood round the café Sparrenhof in Blender: shooting bases for the Zombies game.
 - `tools/undergrowth.py`: Build the woods' undergrowth (web/src/world/undergrowth.ts) as real plants, in Blender.
