@@ -5,7 +5,7 @@ import { blockMaterial, surfaceMaterial } from './houseMeshes';
 import type { GrassData } from './houseData';
 import { GRASS_LOOK_GLSL, plotTone, slowTone } from './grassLook';
 import { snowOn } from './snowCover';
-import { SOAKS, wetOn } from './wetGround';
+import { EARTH, SOAKS, wetOn } from './wetGround';
 import { compileDrawn, compileQuad } from './warmShaders';
 import { groundNoise } from './groundNoise';
 import { spruceShareGlsl } from './cardTrees';
@@ -600,9 +600,9 @@ export class GroundShade {
    * lawn itself, which also draws its kind (the texture's fourth channel): mown stripes in
    * the gardens, rough grass along fields, ditches and tracks, the meadows a little rougher. `hard`: a road, paving
    * or a yard, which takes earth and green where it meets the grass and stays damp where the sky is hidden (HARD).
-   * `loose`: gravel, without the sun's shine, which soaks the rain up (world/wetGround.ts SOAKS).
+   * `loose`: gravel, without the sun's shine, which soaks the rain up (world/wetGround.ts SOAKS). `earth`: a field's or a bed's soil.
    */
-  apply(material: THREE.MeshStandardMaterial, sheen = 1, grass = false, hard = false, loose = false): void {
+  apply(material: THREE.MeshStandardMaterial, sheen = 1, grass = false, hard = false, loose = false, earth = false): void {
     if (NO_GRIME) hard = false;
     material.onBeforeCompile = (shader) => {
       Object.assign(shader.uniforms, this.uniforms, this.live);
@@ -692,10 +692,10 @@ export class GroundShade {
       // Wet in the rain (world/wetGround.ts), most in the hollows (the slow variation's light patches stand for them).
       // Lawns darken a little, shine a little and hold only the odd puddle.
       // Rain sinks into gravel: darker, hardly a puddle, no mirror.
-      wetOn(shader, { hollow: '(gs.b - 0.5) * 0.3', ...(grass ? { dark: 0.82, pools: 0.35, gloss: 0.3 } : loose ? SOAKS : {}) });
+      wetOn(shader, { hollow: '(gs.b - 0.5) * 0.3', ...(grass ? { dark: 0.82, pools: 0.35, gloss: 0.3 } : loose ? SOAKS : earth ? EARTH : {}) });
     };
     if (grass) material.customProgramCacheKey = () => 'groundShade|grass';
-    else if (hard || loose) material.customProgramCacheKey = () => `groundShade${hard ? '|hard' : ''}${loose ? '|loose' : ''}`;
+    else if (hard || loose || earth) material.customProgramCacheKey = () => `groundShade${hard ? '|hard' : ''}${loose ? '|loose' : ''}${earth ? '|earth' : ''}`;
     material.needsUpdate = true;
   }
 

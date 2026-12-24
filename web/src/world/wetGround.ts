@@ -107,6 +107,11 @@ export interface WetLook {
   pools?: number | string;
   gloss?: number | string;
   /**
+   * How much a damp one mirrors what stands round it, as wet asphalt does (1); a puddle always does. A lawn hardly: the
+   * water hangs on the blades and between them. As a sheet it lay milky under a grey sky, its blades dark bristles on it.
+   */
+  mirror?: number;
+  /**
    * How much of the sun's own shine a dry one keeps (1: all of it). Loose stones shade and hide each other, so gravel
    * doesn't shine; reckoned as one rough sheet it lit up white as snow towards a low sun.
    */
@@ -118,6 +123,8 @@ export interface WetLook {
  * slab it mirrored the pale sky along the road's edge, and a verge in the rain looked like one with snow on it.
  */
 export const SOAKS: WetLook = { dark: 0.58, pools: 0.3, gloss: 0.3, matte: 0.22 };
+/** A field's and a flower bed's earth: dark and dull when wet, puddles in its hollows. As a sheet every field mirrored the sky after rain, and the land looked flooded. */
+export const EARTH: WetLook = { dark: 0.52, pools: 0.55, gloss: 0.3, mirror: 0.1 };
 
 const num = (v: number | string) => (typeof v === 'number' ? v.toFixed(3) : v);
 
@@ -171,7 +178,7 @@ if ( wetAmount > 0.0 ) {
  * Where the light is put together: the reflection is the mirror's picture (Medium and up), sharp on a puddle, blurred
  * and smeared towards the eye on damp ground. Before three's lights_fragment_end, which weighs it by the angle (fresnel).
  */
-const LIGHT = /* glsl */ `
+const light = (mirror: number) => /* glsl */ `
 #if defined( RE_IndirectSpecular )
 if ( wetMirrorOn > 0.0 && wetK + wetPuddle > 0.0 ) {
   vec4 wetM = wetMirrorMatrix * vec4( wetAt, 1.0 );
@@ -185,7 +192,7 @@ if ( wetMirrorOn > 0.0 && wetK + wetPuddle > 0.0 ) {
     float wetLen = wetRough * 0.09;
     wetPicture = wetPicture * 0.4 + 0.3 * ( textureLod( wetMirror, wetUv + vec2( 0.0, wetLen ), wetLod ).rgb + textureLod( wetMirror, wetUv - vec2( 0.0, wetLen ), wetLod ).rgb );
   }
-  wetMirrorW = clamp( wetPuddle + wetK, 0.0, 1.0 ) * wetIn.x * wetIn.y;
+  wetMirrorW = clamp( wetPuddle + wetK * ${mirror.toFixed(3)}, 0.0, 1.0 ) * wetIn.x * wetIn.y;
   radiance = mix( radiance, min( wetPicture, vec3( 20000.0 ) ), wetMirrorW );
 }
 #endif
@@ -210,11 +217,11 @@ export function wetOn(shader: Shader, look: WetLook = {}): void {
     wetAmount: wet.amount, wetRain: wet.rain, wetTime: wet.time, wetFine: wet.fine, wetNoise: wet.noise,
     wetMirror: wet.mirror, wetMirrorMatrix: wet.mirrorMatrix, wetMirrorOn: wet.mirrorOn, wetMatte: { value: look.matte ?? 1 },
   });
-  const full: Required<WetLook> = { hollow: '0.0', dark: 0.55, pools: 1, gloss: 1, matte: 1, ...look };
+  const full: Required<WetLook> = { hollow: '0.0', dark: 0.55, pools: 1, gloss: 1, mirror: 1, matte: 1, ...look };
   shader.fragmentShader = f
     .replace('#include <common>', `#include <common>\n${PARS}\nuniform float wetMatte;`)
     .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${surface(full)}`)
-    .replace('#include <lights_fragment_end>', `${LIGHT}\n#include <lights_fragment_end>\nreflectedLight.directSpecular *= mix( wetMatte, 1.0, max( wetK * 0.6, wetPuddle ) );`)
+    .replace('#include <lights_fragment_end>', `${light(full.mirror)}\n#include <lights_fragment_end>\nreflectedLight.directSpecular *= mix( wetMatte, 1.0, max( wetK * 0.6, wetPuddle ) );`)
     .replace('#include <dithering_fragment>', f.includes(CLAMP) ? '#include <dithering_fragment>' : `${CLAMP}\n#include <dithering_fragment>`);
 }
 
