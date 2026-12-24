@@ -845,7 +845,7 @@ export function openingTrim(o: Opening, d: THREE.Vector3, n: THREE.Vector3, w: n
   for (const s of planSteps(o, ctx.houses, ctx.groundAt)) {
     solid.push(box(out((s.from + s.to) / 2, (s.top + s.bottom) / 2), d, n, w + 0.3, s.top - s.bottom, s.to - s.from, new THREE.Color('#6b7177')));
   }
-  if (o.k === 'd') return { flat: parts, solid, style, ...doorExtras(o, d, n, w, mid, ctx, back, style, parts, solid) };
+  if (o.k === 'd' && !o.shed) return { flat: parts, solid, style, ...doorExtras(o, d, n, w, mid, ctx, back, style, parts, solid) };
   if (o.k !== 'w') return { flat: parts, solid, style };
   const upper = y0 - ctx.groundAt(mid.x, mid.z) > 2;
   if (style.shutters && !upper && w < 1.9 && h < 1.9) {

@@ -1,5 +1,6 @@
 import type { Opening, Prism, RoofSpec, Surroundings } from './houseData';
 import { BlockGrid, Houses } from './houseKeys';
+import { markOutbuildings } from './outbuildings';
 import { planBases, planDownpipes, planFloating, planOpeningTops, planReveals, type BasePlan, type Downpipe, type GroundAt, type OpeningTop, type RevealPlan } from './housePlan';
 import { chimneyRoofs } from './houseTrim';
 import { planRoofs } from './roofPlan';
@@ -55,6 +56,7 @@ export function houseIndex(set: Pick<Surroundings, 'roofs' | 'prisms' | 'opening
   if (import.meta.env?.DEV) plannedSets.push(set);
   const prisms: Prism[] = set.prisms ?? [];
   const houses = new Houses(prisms);
+  markOutbuildings(prisms, set.openings ?? []);
   const lids = new BlockGrid();
   for (const p of prisms) if (p.m === 'nb_roof') lids.add(p);
   // The walls and lids round a point, from the grids built here already.

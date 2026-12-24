@@ -195,7 +195,7 @@ export interface Opening {
   k: 'w' | 'd' | 'g';
   f: string;
   c?: string;
-  /** A barn's or a workshop's window (world/wallWindows.ts): nothing hangs behind it, no light at night */
+  /** A barn's or a workshop's window (world/wallWindows.ts): nothing hangs behind it, no light at night. Or a shed's door (world/outbuildings.ts) */
   shed?: boolean;
 }
 

@@ -26,6 +26,7 @@ import { barkMaterial, cardsBuilt, enlist, leafCardMaterial, plainForBake, switc
 import { reflectionSkips } from './reflections';
 import { houseIndex } from './houseIndex';
 import { pointInside } from './houseKeys';
+import { boardColour } from './outbuildings';
 import { clearOfRoofs, flatEdgeSides, FRAME, RoofGrid, type Downpipe, type Hole } from './housePlan';
 import { cutWall } from './wallCut';
 import { bandedWalls, boxSides, chimney, COPING_DEEP, FASCIA_DEEP, flatEdge, flatRoofParts, flatStrip, openingTrim, roofEdges, roofExtras, roofFrame, type OpeningContext, type RoofEdges, type SolarArray } from './houseTrim';
@@ -542,6 +543,19 @@ function buildOpenings(list: Opening[], ground: number, houses: Houses, pitched:
       if (h >= 1.9) threshold('#6b7177'); // a garden door: no sill
       else if (hole) solid.push(slab(mid.clone().addScaledVector(n, (0.05 - hole.depth) / 2).setY(y0 - 0.075), d, n, w + 0.2, 0.05, hole.depth + 0.05, stone)); // from the frame to 5 cm out
       else solid.push(slab(out(0.06).setY(y0 - 0.075), d, n, w + 0.2, 0.05, 0.14, stone));
+    } else if (o.k === 'd' && o.shed) {
+      // A shed's: upright boards with a dark line between them, two strap hinges and a latch.
+      threshold('#8d8a83');
+      const board = new THREE.Color(boardColour(mid.x, mid.z));
+      solid.push(slab(out(0.045), d, n, w, h, 0.01, board.clone().multiplyScalar(0.3)));
+      const count = Math.max(4, Math.round(w / 0.16));
+      for (let s = 0; s < count; s++) {
+        const shade = 0.86 + 0.28 * stable(mid.x, mid.z, s);
+        solid.push(slab(out(0.055).addScaledVector(d, ((s + 0.5) / count - 0.5) * w), d, n, w / count - 0.012, h, 0.014, board.clone().multiplyScalar(shade)));
+      }
+      const iron = new THREE.Color('#2a2a2b');
+      for (const y of [y0 + 0.28, y1 - 0.28]) solid.push(slab(out(0.066).addScaledVector(d, -w * 0.13).setY(y), d, n, w * 0.74, 0.045, 0.008, iron));
+      solid.push(slab(out(0.072).addScaledVector(d, w * 0.39).setY(y0 + 1.02), d, n, 0.035, 0.17, 0.02, iron));
     } else if (o.k === 'd') {
       threshold('#6b7177');
       const panel = new THREE.Color(doorColour(o.c ?? '#6b4a32'));

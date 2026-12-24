@@ -1,6 +1,7 @@
 import { edgeBeds, frontGarden, type FrontPlant } from './frontGardens';
 import type { Prism } from './houseData';
 import { inside, isBrick, stable } from './houseKeys';
+import { OUTBUILDING } from './outbuildings';
 import { PANEL_TOP } from './panelFences';
 import { box, clockwise, isCover, isWild, piersAlong, Points, Streets, Surfaces, toRing, type PlotInput, type Plots } from './plots';
 import { HOMES } from '../../shared/homes.mjs';
@@ -513,7 +514,7 @@ export function* gardenSteps(input: PlotInput, options: GardenOptions = {}, slic
     const rect = (u0: number, u1: number, a0: number, a1: number): Pt[] => [at(u0, a0), at(u1, a0), at(u1, a1), at(u0, a1)].map(([x, z]) => [round(x), round(z)] as Pt);
 
     // The front: its beds and plants. Before a hand-made house only where its model's doors are known.
-    if (!light && main.m !== 'model' && !atStreet) planted(frontGarden({ key, rings: feet.map((p) => p.p[0]), front: f, openings: feet.flatMap((p) => openingsOf.get(p) ?? []), clear }));
+    if (!light && main.m !== 'model' && !atStreet) floor > OUTBUILDING.area && planted(frontGarden({ key, rings: feet.map((p) => p.p[0]), front: f, openings: feet.flatMap((p) => openingsOf.get(p) ?? []), clear }));
     else if (!light && known.has(ringKey(main.p[0]))) {
       const by = (q: Pt) => Math.hypot(q[0] - cx, q[1] - cz) < 40;
       planted(frontGarden({ key, rings: feet.map((p) => p.p[0]), front: f, openings: modelDoors.filter((o) => by(o.a)), clear, models: modelRings.filter((r) => r.some(by)) }));
