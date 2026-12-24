@@ -209,6 +209,11 @@ export class HorseCam {
     });
   }
 
+  /** The gun in your figure's hands while filmed from outside (world/effects.ts casing), else null. */
+  gun(): THREE.Object3D | null {
+    return this.outside ? (this.body?.gun?.() ?? null) : null;
+  }
+
   /** Your figure's muzzle flash, when filmed from outside: where the muzzle is (for the smoke), else null. */
   flash(): THREE.Vector3 | null {
     return this.outside && this.body ? this.body.flash() : null;

@@ -402,6 +402,11 @@ export class FootCam {
     this.body?.throwNade?.();
   }
 
+  /** The gun in your figure's hands while filmed from outside (world/effects.ts casing), else null. */
+  gun(): THREE.Object3D | null {
+    return this.outside ? (this.body?.gun?.() ?? null) : null;
+  }
+
   /** Where your figure's muzzle is while filmed from outside (weapon.ts: tracers, rockets and beams leave it), else null. */
   muzzle(): THREE.Vector3 | null {
     return this.outside ? (this.body?.muzzle?.() ?? null) : null;

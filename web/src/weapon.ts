@@ -13,6 +13,7 @@ import { drawn } from './world/rayShown';
 import { mood } from './world/mood';
 import { gunSurface, handFlash, noNearCut, setGunWear } from './world/gunSurface';
 import { WIND_PUSH, windAt } from './world/wind';
+import { Climb } from './camWeight';
 import { strideSide, strideUp } from './viewMotion';
 import { loudness, PRECISE_M, reachOf, Voices } from './shotVoices';
 
@@ -1069,6 +1070,8 @@ export class Weapon {
   private kickDebt = 0;
   private selfPitch = 0;
   private recover = 0;
+  /** The shots' climb still on its way into the view (takeTurn) */
+  private climb = new Climb();
   /** Through a scope: where the reticle drifts with your breath (in half view heights), the breath you have left (0..1), and being out of it */
   private drift = new THREE.Vector2();
   private driftAmp = 0;
@@ -1290,6 +1293,7 @@ export class Weapon {
   private settle(): void {
     this.bullets.length = 0;
     this.kickDebt = this.recover = this.selfPitch = 0;
+    this.climb.clear();
     this.burst = 0;
     this.recoil.fill(0);
     this.recoilVel.fill(0);
@@ -1739,7 +1743,7 @@ export class Weapon {
   /**
    * The view's kick for this shot. Held automatic fire follows a pattern you can learn instead of
    * chance: the barrel climbs for the first eight shots, then stays about level and weaves left and
-   * right. Half of the climb comes back by itself once you let go (update, takeRecover).
+   * right. Half of the climb comes back by itself once you let go (update, takeTurn).
    */
   private kickOf(spec: Spec): Shot {
     const i = this.burst++;
@@ -1747,13 +1751,11 @@ export class Weapon {
     if (!spec.auto) {
       const pitch = k * (0.9 + Math.random() * 0.2);
       this.kickDebt += pitch * 0.5;
-      this.selfPitch += pitch;
       return { pitch, yaw: (Math.random() - 0.5) * k * 0.2 };
     }
     const pitch = k * (i < 8 ? 1.15 : 0.4) * (0.95 + Math.random() * 0.1);
     const weave = i < 2 ? 0 : 0.55 * Math.sin((i - 2) * 0.55);
     this.kickDebt = Math.min(0.12, this.kickDebt + pitch * 0.5);
-    this.selfPitch += pitch;
     return { pitch, yaw: k * (weave + (Math.random() - 0.5) * 0.2) };
   }
 
@@ -1799,15 +1801,21 @@ export class Weapon {
     return this.shotNear > 0 ? this.muzzlePoint() : this.models[this.current].muzzle.getWorldPosition(new THREE.Vector3());
   }
 
+  /** A shot's kick (shoot): the view climbs by it over the next few frames (takeTurn), done before the next shot. */
+  kicked(shot: Shot): void {
+    this.climb.add(shot.pitch, shot.yaw);
+  }
+
   /**
-   * The turn the gun asks of the view this frame (rad, to take off the pitch): the recoil's climb
-   * coming back down after the burst.
+   * The turn the gun asks of the view this frame (rad, to add): a shot's climb, and after the burst
+   * half of it coming back down.
    */
-  takeRecover(): number {
-    const d = this.recover;
+  takeTurn(dt: number): { pitch: number; yaw: number } {
+    const turn = this.climb.take(dt);
+    turn.pitch -= this.recover;
     this.recover = 0;
-    this.selfPitch -= d;
-    return d;
+    this.selfPitch += turn.pitch;
+    return turn;
   }
 
   /**

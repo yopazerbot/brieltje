@@ -8,6 +8,7 @@ import { halfSize, loadFile } from '../world/textureFiles';
 import type { Everyday } from './everyday';
 import { gripPose, fitGrip, newBar, slideBack, alignHand, type Bar } from './grip';
 import { Jolt, limping, type Blow } from './limp';
+import { Recoil } from './recoil';
 import type { OnSwing } from '../toys/held';
 import type { RiderFeel } from '../world/horses';
 
@@ -121,6 +122,8 @@ export interface Body {
   flash(): THREE.Vector3 | null;
   /** Where the muzzle of the gun they hold is now; null without one in view */
   muzzle?(): THREE.Vector3 | null;
+  /** The gun they hold, as drawn last: its barrel along its own -z, its right side +x (where a spent casing leaves it); null without one in view */
+  gun?(): THREE.Object3D | null;
   /** A short flinch when hit; `by`: where the hit came from (they rock away from it) */
   flinch?(by?: Blow): void;
   /** What puts them down now, or just did: which way they fall (net/limp.ts) */
@@ -1189,7 +1192,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
 
   const jolt = new Jolt();
   let flashTime = 0;
-  let recoil = 0;
+  const recoil = new Recoil();
   let lowW = 0; // CARRY: how far the gun is carried low
   const under = new THREE.Vector3(); // a jump from standing: the hips, the feet drawn up under them
   let sinceShot = 9; // s since this figure last fired
@@ -1404,13 +1407,14 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       sinceShot = 0;
       lowW = lowS.w = lowS.v = 0; // up at once to fire
       flashTime = 0.06;
-      recoil = 1;
       if (!shownGun) return null;
+      for (const [w, g] of guns) if (g === shownGun) recoil.shot(w, 1 - 0.4 * crouchW); // braced on a knee, the body gives less
       const f = shownGun.userData.flash as ReturnType<typeof muzzleFlash>;
       f.fire();
       return f.getWorldPosition(new THREE.Vector3());
     },
     muzzle: () => (shownGun ? (shownGun.userData.flash as THREE.Object3D).getWorldPosition(new THREE.Vector3()) : null),
+    gun: () => shownGun,
     land(depth, time) {
       landT = 0;
       hardLand = false;
@@ -1741,7 +1745,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
         weigh(airUp, share * rising);
         weigh(airDown, share * (1 - rising));
       }
-      recoil = Math.max(0, recoil - dt * 8);
+      recoil.step(dt);
       for (const s of clipPose) {
         s.b.quaternion.copy(s.q);
         s.b.position.copy(s.p);
@@ -1886,7 +1890,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
           going ? Math.max(0, l.planted.y - e0[13] - l.rest) * (1 - crouchW) * smooth(0, FOOTING.behind, (e0[12] - l.planted.x) * footWay.x + (e0[14] - l.planted.z) * footWay.z) : 0;
         let step = footing ? Math.max(0, -legs[0].off - lift(legs[0]), -legs[1].off - lift(legs[1])) : 0;
         if (crouchW > 0.01 && kneeMost < step) step += (kneeMost - step) * crouchW;
-        const drop = (CROUCH_DROP * crouchW * ownCrouch + dip + sitDrop + step) * live;
+        const drop = (CROUCH_DROP * crouchW * ownCrouch + dip + sitDrop + step + recoil.sink) * live;
         const ride = riding ? 1 : 0;
         const bob = flyW * Math.sin(clock * 1.7) * 0.04;
         // IDLE: the weight from one leg to the other, the hips a little lower over the one that takes it.
@@ -2499,7 +2503,6 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
         m.castShadow = p.far < 14;
       }
 
-      const kick = recoil * recoil; // quick back, eased return
       // CARRY: not aiming or firing, the gun low in front of the body.
       sinceShot += dt;
       // THROW: under way, the left hand off the gun for it.
@@ -2510,7 +2513,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       const long = shownGun !== guns.get('pistol');
       const one = !long ? lowW : 0; // ONE_HAND
       const free = Math.max(one, swapW) * (1 - throwW); // the left hand off the gun: ONE_HAND, or changing guns (SWAP); throwing, it throws (THROW)
-      const aimNow = Math.max(-1.4, pitch + kick * 0.12 + (-(long ? CARRY.long : CARRY.pistol + (ONE_HAND.down - CARRY.pistol) * one) - pitch) * lowW - SWAP.tip * swapW);
+      const aimNow = Math.max(-1.4, pitch + recoil.up + (-(long ? CARRY.long : CARRY.pistol + (ONE_HAND.down - CARRY.pistol) * one) - pitch) * lowW - SWAP.tip * swapW);
       const aim = aimNow + (RELOAD.pitch - aimNow) * reloadW; // RELOAD: in front of the chest
       // Aiming frame: barrel where they look, `side` to their right, `upAxis` the top of the gun.
       barrel.set(0, 0, -1).applyQuaternion(rootQ).setY(0).normalize();
@@ -2525,8 +2528,9 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       back.copy(barrel).negate();
 
       // Upper body: lean with the aim, and for a long gun turn the chest so the left shoulder comes forward.
-      q.setFromAxisAngle(side, (pitch + kick * 0.12) * (1 - lowW) * 0.25);
+      q.setFromAxisAngle(side, (pitch + recoil.up) * (1 - lowW) * 0.25 + recoil.lean);
       if (long) q.multiply(_p.setFromAxisAngle(UP, (held ?? p.weapon) === 'shotgun' ? -0.85 : -0.55)); // its pump lies furthest out
+      if (recoil.turn > 1e-4) q.multiply(_p.setFromAxisAngle(UP, -recoil.turn)); // the butt pushes the right shoulder back (net/recoil.ts)
       if (throwW > 0) {
         // THROW: the chest turns the left shoulder back to wind up, then through.
         const [w1, w2] = THROW_AT;
@@ -2545,7 +2549,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       if (shownGun === guns.get('bazooka')) gunAt.copy(shoulder).addScaledVector(upAxis, 0.05).addScaledVector(barrel, 0.27).addScaledVector(side, 0.01);
       else if (long) gunAt.copy(shoulder).addScaledVector(side, -0.05).addScaledVector(upAxis, -0.02).addScaledVector(barrel, box.max.z + BUTT);
       else gunAt.copy(shoulder).addScaledVector(side, -0.16).addScaledVector(upAxis, 0.03).addScaledVector(barrel, 0.5 - CARRY.in * lowW - RELOAD.in * reloadW);
-      gunAt.addScaledVector(barrel, -kick * (long ? 0.05 : 0.04));
+      gunAt.addScaledVector(barrel, -recoil.push);
       gunAt.addScaledVector(UP, Math.cos(phase * Math.PI * 4) * 0.008 * go * (1 - 0.6 * aimW)); // carried along with each step
       gunAt.addScaledVector(UP, -SWAP.drop * swapW).addScaledVector(side, SWAP.out * swapW); // SWAP: down and out
       basis.makeBasis(side, upAxis, back);

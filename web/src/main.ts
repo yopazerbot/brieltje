@@ -1690,7 +1690,7 @@ weapon.onImpact = (point, normal, material, on, w) => {
   vehicleWear.shot(on, w); // a car or a helicopter in a team match: the server is told
 };
 weapon.onPaintball = (from, to, paint) => effects.paintShot(from, to, paint);
-weapon.onEject = (w) => effects.casing(camera, w, weapon.aimAmount);
+weapon.onEject = (w) => effects.casing(camera, w, weapon.aimAmount, horseCam.gun() ?? footCam.gun(), player.velocity); // out of your figure's gun, filmed from behind
 weapon.onTracer = (from, to) => effects.tracer(from, to);
 weapon.onBullet = (from, to, dt) => effects.bullet(from, to, dt);
 // The laser rifle: its beam (in Steal the flag's paint look your team's colour), the hot spot on a pane it passes, a locked home's pane stops it, its vent's steam.
@@ -2932,8 +2932,8 @@ function fire(): void {
   const shot = weapon.shoot();
   if (!shot) return;
   lastShotAt = performance.now();
-  player.pitch += shot.pitch;
-  player.yaw += shot.yaw;
+  weapon.kicked(shot); // the view climbs over the next frames (takeTurn, below); the shot itself has left
+  camWeight.shot(SPECS[weapon.current].kick);
   if (solo) solo.horde.noise(player.x, player.z, weapon.current, performance.now(), SOLO_ME); // gunfire draws the zombies (together the server does this)
   if (alone()) police.fired(); // alone, in front of an officer: fighting on (world/police.ts)
   // Smoke at the muzzle: from every shot of the big guns, now and then from the others (not paint guns).
@@ -5205,7 +5205,9 @@ renderer.setAnimationLoop((now: number) => {
     // The view moving with your body on foot (viewMotion.ts; the setting Camera movement): only the drawing, below.
     player.motion.strength = motionStrength(settings.value.motion, menu.mode === 'touch');
     player.motion.step(dt, !dead && !inCar && !onHorse && !watching && !seat && !watch && !dropView.outside && !footCam.outside, weapon.enabled ? weapon.aimAmount : 0, weapon.scoped);
-    player.pitch -= weapon.takeRecover(); // the recoil's climb comes back down after the burst
+    const climb = weapon.takeTurn(dt); // a shot's climb over a few frames, half of it back down after the burst
+    player.pitch += climb.pitch;
+    player.yaw += climb.yaw;
     player.carry = weapon.carrySpeed; // a heavy gun slows your walk, aiming more
     // The torch: from dusk on, with a gun in your hands and on your feet.
     torch?.update(footCam.sight(camera, 12), weapon.enabled && !dead && !inCar ? Math.max(0, Math.min(1, (mood.night - 0.35) / 0.35)) : 0, dt, weapon.flame, weapon.flame > 0 ? weapon.muzzlePoint() : undefined, mood.night);

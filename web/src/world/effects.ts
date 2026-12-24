@@ -96,6 +96,14 @@ const CASING: Record<string, { len: number; r: number; shell?: boolean }> = {
   sniper: { len: 0.07, r: 0.0065 },
 };
 
+/** Where a casing leaves each gun, from its grip (m: right, up, back; the barrel is along -z), on a gun someone holds. */
+const PORT: Record<string, [number, number, number]> = {
+  pistol: [0.014, 0.037, -0.05], rifle: [0.017, 0.05, -0.035], shotgun: [0.02, 0.048, -0.085], sniper: [0.019, 0.05, -0.035],
+};
+/** Casings lying about at once; on Low a few (few pixels each, but a draw and a sound each). */
+const CASINGS = 40;
+const CASINGS_LOW = 8;
+
 let flashTexture: THREE.CanvasTexture | null = null;
 const flashMats: THREE.MeshBasicMaterial[] = [];
 /** The flash's planes by size, shared by every flash of that size (every figure carries one per gun): never disposed */
@@ -194,7 +202,7 @@ export class Effects {
     this.ray.camera = new THREE.PerspectiveCamera();
     // Casings: one instanced cylinder (brass, or red for shotgun shells), lying along x.
     const geo = new THREE.CylinderGeometry(1, 1, 1, 8).rotateZ(Math.PI / 2);
-    this.casingMesh = new THREE.InstancedMesh(geo, new THREE.MeshStandardMaterial({ color: '#ffffff', metalness: 0.9, roughness: 0.3 }), 40);
+    this.casingMesh = new THREE.InstancedMesh(geo, new THREE.MeshStandardMaterial({ color: '#ffffff', metalness: 0.9, roughness: 0.3 }), CASINGS);
     this.casingMesh.setColorAt(0, new THREE.Color('#c9a35c')); // colours per casing from the start
     this.casingMesh.count = 0;
     this.casingMesh.frustumCulled = false;
@@ -738,19 +746,23 @@ export class Effects {
   }
 
   /**
-   * A spent casing flies out of the gun to the right of `camera`, bounces with a tinkle
-   * and lies a few seconds. `aim` 0..1: aimed guns sit in the middle of the view.
+   * A spent casing flies out of the gun, bounces with a tinkle and lies a few seconds: out of the port of the gun a
+   * figure holds (`gun`: yours filmed from behind, someone else's), or out of the one in your own hands, to the right of
+   * the camera; `aim` 0..1: aimed, that one sits in the middle of the view. `along`: how fast who fired it moves.
    */
-  casing(camera: THREE.Camera, w: string, aim: number): void {
+  casing(camera: THREE.Camera, w: string, aim: number, gun: THREE.Object3D | null = null, along?: { x: number; z: number }): void {
     const spec = CASING[w];
     if (!spec || paintball.on) return; // a paint gun throws nothing out
-    const right = new THREE.Vector3(1, 0, 0).applyQuaternion(camera.quaternion);
-    const upv = new THREE.Vector3(0, 1, 0).applyQuaternion(camera.quaternion);
-    const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
-    const pos = camera.getWorldPosition(new THREE.Vector3()).addScaledVector(right, 0.13 - 0.1 * aim).addScaledVector(upv, -0.1 + 0.05 * aim).addScaledVector(fwd, 0.4);
+    const turn = gun ? gun.getWorldQuaternion(new THREE.Quaternion()) : camera.quaternion;
+    const right = new THREE.Vector3(1, 0, 0).applyQuaternion(turn);
+    const upv = new THREE.Vector3(0, 1, 0).applyQuaternion(turn);
+    const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(turn);
+    const pos = gun ? gun.localToWorld(new THREE.Vector3(...PORT[w]))
+      : camera.getWorldPosition(new THREE.Vector3()).addScaledVector(right, 0.13 - 0.1 * aim).addScaledVector(upv, -0.1 + 0.05 * aim).addScaledVector(fwd, 0.4);
     const vel = right.multiplyScalar(1.6 + Math.random() * 0.8).addScaledVector(upv, 1.4 + Math.random() * 0.6).addScaledVector(fwd, -0.3 + Math.random() * 0.4);
+    if (along) vel.add(this.v.set(along.x, 0, along.z)); // it leaves a gun on the move with its speed
     const i = this.nextCasing;
-    this.nextCasing = (this.nextCasing + 1) % 40;
+    this.nextCasing = (this.nextCasing + 1) % (this.particles.budget < 1 ? CASINGS_LOW : CASINGS);
     this.casings = this.casings.filter((c) => c.i !== i);
     this.casings.push({
       i, pos, vel, rot: new THREE.Euler(Math.random() * 3, Math.random() * 3, Math.random() * 3),
