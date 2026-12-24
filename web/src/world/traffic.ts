@@ -9,6 +9,7 @@ import { boxSpots, carLights, pointsOf, spotsFrom, type LampSpots } from './carL
 import { makeRoute, onRoute, pointAt, poseAt, streetOf, scheduled, speedAt, STREET, streetId, streetKind, STREET_ORDER, STREET_PAINTS, type Route } from '../../shared/streetCars.mjs';
 import type { World } from './collision';
 import { CarBody } from './carBody';
+import { brakeFor, sightFor, speedFor } from './driverSight';
 import type { WheelFx, WheelTouch } from './wheelFx';
 import { finished, streetSource, type StreetParts } from './streetCar';
 import { CAST_LAYER } from './tiles';
@@ -79,10 +80,9 @@ export interface StreetNear {
 }
 const PAINTS = STREET_PAINTS;
 const ACCEL = 1.5; // m/s2, a calm driver
-const STOP = 5; // m/s2 at most, for someone in the way
 const SIGHT = 450; // m: how far the traffic is drawn
 const SIGHT_LOW = 200; // on Low: more cars about (16 since 23 Dec 2026), about as many drawn as before
-const LOOK = 12; // points ahead (2.5 m apart) where it looks for someone in its lane
+const LOOK = 2.5; // m between the points ahead where it looks for someone in its lane (world/driverSight.ts: how far)
 const CATCH_UP = 0.25; // at most this much faster than its timetable while it is behind
 const NEAR_SOLID = 90; // m from the eye: within this a moving car is a block in the collision world
 const NEAR_SOUND = 70; // m: its engine and tyres are heard within this
@@ -812,8 +812,9 @@ export class Traffic {
     let gap = Infinity;
     let who: Mover | null = null;
     let quiet = false;
-    for (let k = 1; k <= LOOK && gap === Infinity; k++) {
-      const ahead = pointAt(leg, c.s + k * 2.5, this.p);
+    const sight = sightFor(c.v, c.model.length);
+    for (let m = LOOK; m <= sight && gap === Infinity; m += LOOK) {
+      const ahead = pointAt(leg, c.s + m, this.p);
       for (const o of circles) {
         if (o.own === c) continue;
         const dx = o.x - ahead.x;
@@ -832,12 +833,9 @@ export class Traffic {
     if (who && who.blocker === c && c.id < who.id) gap = Infinity;
     c.blocker = gap < Infinity ? who : null;
     c.quiet = gap < Infinity && quiet;
-    if (gap < Infinity) {
-      const room = Math.sqrt(2 * STOP * 0.6 * Math.max(0, gap - 2));
-      want = Math.min(want, room < 0.5 ? 0 : room);
-    }
+    if (gap < Infinity) want = Math.min(want, speedFor(gap));
     const before = c.v;
-    c.v = want > c.v ? Math.min(want, c.v + ACCEL * 1.4 * dt) : Math.max(want, c.v - STOP * dt);
+    c.v = want > c.v ? Math.min(want, c.v + ACCEL * 1.4 * dt) : Math.max(want, c.v - brakeFor(c.v, gap) * dt);
     c.s += Math.min(c.v * dt, Math.max(0, behind)); // never ahead of its timetable
     c.s = leg.loop ? c.s % leg.length : Math.min(c.s, leg.length);
     c.gap = gap;
