@@ -15,7 +15,7 @@ const STORE = 'briel.keys';
 export const MOVABLE = [
   ['KeyW', 'own.forward'], ['KeyS', 'own.back'], ['KeyA', 'own.left'], ['KeyD', 'own.right'], ['Space', 'own.jump'], ['ShiftLeft', 'own.sprint'],
   ['KeyC', 'own.crouch'], ['KeyE', 'own.use'], ['KeyR', 'own.reload'], ['KeyG', 'own.grenade'], ['KeyQ', 'own.lastWeapon'], ['KeyV', 'own.view'],
-  ['KeyH', 'own.whistle'], ['KeyK', 'own.race'], ['KeyT', 'own.chat'], ['KeyN', 'own.minimap'],
+  ['KeyH', 'own.whistle'], ['KeyK', 'own.race'], ['KeyJ', 'own.things'], ['KeyT', 'own.chat'], ['KeyN', 'own.minimap'],
 ] as const;
 
 const FREE = /^(Key[A-Z]|Space|Shift(Left|Right)|Arrow(Up|Down|Left|Right)|Semicolon|Quote|Comma|Period|Slash|Backslash|IntlBackslash|Backquote|Bracket(Left|Right)|Minus|Equal|CapsLock|Numpad(Add|Subtract|Multiply|Divide|Decimal)|Insert|Home|End|Page(Up|Down))$/;

@@ -1,7 +1,7 @@
 /**
- * A ready-made guest name for a player with only a controller (Yoshi, 8 Nov 2026: "Make it simple for console players to
- * do the setup menu as well"): typing a name with a console's on-screen keyboard is slow, so the start screen offers one,
- * such as "Kerkuil-27", and "Different name" rolls another (src/ui/padStart.ts).
+ * A ready-made guest name, such as "Kerkuil-27", so a new guest goes on with one press (src/ui/startFlow.ts); "Different
+ * name" rolls another. First for a player with only a controller (Yoshi, 8 Nov 2026: "Make it simple for console players
+ * to do the setup menu as well"), whose on-screen keyboard is slow; for everyone since 24 Dec 2026.
  *
  * Village words only: animals, trades and things you find in a Flemish village, never anyone's name, all fit for
  * children. Each word with a dash and two digits keeps to the server's name rules (server/auth.mjs NAME_RE: a-z, 0-9,

@@ -24,7 +24,7 @@ import { HorseBreath } from './ui/horseBreath';
 import { SEAT_WAIT_MS, SeatAsk, seatStep, Sunk } from './carSeat';
 import { HeliPilot, heliView } from './heliPilot';
 import { heliModel, setHeliDetail } from './world/heli';
-import { fillScreen, input, joinPending, me, menu, onAccount, onSession, sessionAccount, sessionAdmin, setAccount, startIntent } from './start';
+import { fillScreen, input, joinPending, me, menu, onAccount, onSession, sessionAccount, sessionAdmin, setAccount, startIntent, startName } from './start';
 import { TouchControls } from './controls/touch';
 import { Games, type ModeView } from './ui/games';
 import { FlagHud } from './ui/flagHud';
@@ -70,13 +70,15 @@ import { startingWeapons } from '../shared/loadout.mjs';
 import { HomeLocks } from './world/homeLocks';
 import { barrierHeights, findHome, homeAt, inEndGarden } from '../shared/homes.mjs';
 import { ControlsCard } from './ui/controlsCard';
+import { curtainDown, curtainUp } from './ui/curtain';
+import { LoadCreep } from './ui/loadCreep';
 import type { ThingsBoard } from './ui/thingsBoard';
 import type { CharacterPanel } from './ui/character';
 import { FIRST, lookCode, parseLook, type Look } from '../shared/look.mjs';
 import type { ReportPanel } from './ui/report';
 import { watchFaults } from './ui/faultReport';
 import { errorLog, FrameLog, grabFrame, watchErrors } from './ui/reportLog';
-import { ThingsDue } from './ui/thingsDue';
+import { FirstSteps, drawStep, type Step } from './ui/firstSteps';
 import spawns from '../shared/spawns.json';
 
 /** The spawn points round the house (the bungalow's are for its team in the teams game). */
@@ -196,7 +198,8 @@ import { TravelPanel } from './ui/travel';
 import { PlacesList } from './ui/places';
 import { destination, DESTINATIONS, findPlace, fold, foundLine, placeLines, type Destination } from './places';
 import { BigMap, type Mark } from './ui/bigmap';
-import { key } from './shortcuts';
+import { pressOnce } from './controls/pressOnce';
+import { essentials, key } from './shortcuts';
 import { typing } from './keys';
 import { route, streetAt } from './ui/route';
 import { HomeLife } from './world/homeLife';
@@ -338,10 +341,10 @@ const environmentReady = loadEnvironment(renderer, scene, sun, wantedSun);
 // Loading, shown on the start button that was picked: textures and sky first (to 80%), then the
 // graphics test. Once it is done, play begins (menu.ready).
 let loadShare = 0;
-/** For the character screen that opens while this goes on (openCharacter): how far it is in all (0 to 1), and whether
- * its last part is on, where the game times its own drawing (the graphics test, the warm-up) and nothing else should draw. */
+/** For the waiting screen that opens while this goes on (openCharacter): how far it is in all (0 to 1), and how its preview
+ * may draw: 'still' while the game times its own frames (the graphics test), 'slow' in the last part (the warm-up). */
 let loadedShare = 0;
-let loadTiming = false;
+let loadPace: 'still' | 'slow' | null = null;
 function loading(share: number, text?: () => string): void {
   if (worldReady) return; // the last part has a bar of its own (getReady), the village's models no longer move it
   loadShare = Math.max(loadShare, share);
@@ -352,7 +355,7 @@ function loading(share: number, text?: () => string): void {
 const WORLD_SHARE = 0.75;
 function getReady(share: number, text?: () => string): void {
   loadedShare = WORLD_SHARE + (1 - WORLD_SHARE) * Math.min(1, share);
-  loadTiming = true;
+  loadPace = 'slow';
   menu.progress(WORLD_SHARE + (1 - WORLD_SHARE) * Math.min(1, share), text, 'warm');
 }
 /** About when the start was clicked (this file is fetched then): a phone waits for the rest until a minute after it. */
@@ -383,7 +386,8 @@ function readyToPlay(): void {
   // the server to drop you at either (Yoshi, 7 Nov 2026: no parachute in Zombies). The game puts you at its start.
   const zombiesStart = startIntent.zombies !== null;
   const begin = () => {
-    if (holdStart(begin)) return; // the character screen is open: play begins when it closes
+    if (holdStart(begin)) return; // the waiting screen is open: play begins from its button
+    if (!phone) curtainDown();
     if (at) {
       arrive(at, null);
       if (!zombiesStart) {
@@ -402,7 +406,10 @@ function readyToPlay(): void {
     setTimeout(() => {
       prepaint(false);
       menu.ready(); // the bar full for a moment, then play
+      document.body.classList.remove('waiting');
       playBegun();
+      // In a drop once you lie on the wind (the first moment stands upright in the air); Zombies alone once you are at its place.
+      setTimeout(curtainUp, player.chute !== null ? 320 : zombiesStart ? 450 : 60);
     }, 150);
   };
   // Everything else first, then a few frames drawn from where play begins, whatever the start (getEverythingReady).
@@ -574,7 +581,22 @@ async function getEverythingReady(at: Portal | null, zombiesStart: boolean): Pro
     performance.mark('briel:play');
   }
 }
-afterInView(25000, loaded); // never keep the player waiting forever; of a tab in view: none begins play unseen (src/pause.ts)
+/**
+ * Auto's test of the presets is under way (autoDetect): it puts you at its views and back, so play never begins under it.
+ * It stops by itself after TEST_LONG (pickQuality `late`); one that hangs is given up (testDropped).
+ */
+let testing = false;
+let testDropped = false;
+const TEST_LONG = 9000;
+// Never keep the player waiting forever; of a tab in view: none begins play unseen (src/pause.ts). Counted from the start
+// button: the world loads from before it, and a player who took their time there had play begin in the middle of the test.
+// 45 s: a slow computer's shaders take more than the 25 s this was, and play began without them.
+void menu.started.then(() =>
+  afterInView(45000, () => {
+    testDropped = testing;
+    loaded();
+  }),
+);
 /** The start place picked on the start screen (the church by default), or null for the main house, where the world itself starts. */
 let spawnPending: Portal | 'home' | null = null; // sent with the server's welcome: a start place, or the house's start by parachute
 let welcomed = false; // the server's welcome has come (a start place can be sent straight away)
@@ -4228,8 +4250,10 @@ menu.setGraphics(mode, quality, gpu);
 menu.onGraphics = (next) => {
   mode = next;
   saveMode(mode);
-  if (mode === 'auto') void autoDetect();
-  else applyQuality(mode);
+  if (mode === 'auto') {
+    testDropped = false; // asked for in play: a test given up at the start is over
+    void autoDetect(true);
+  } else applyQuality(mode);
   menu.setGraphics(mode, quality, gpu);
 };
 
@@ -4268,7 +4292,7 @@ menu.onPlay = (mode) => {
     // The most important controls for the way you play, once, when you start (ui/controlsCard.ts).
     // On a touch screen after the drop: over the middle it hid how to open the parachute.
     if (mode === 'touch' && player.chute !== null) cardDue = true;
-    else controlsCard.show(mode, weapon.enabled);
+    else if (!keysSeen) controlsCard.show(mode, weapon.enabled); // unless the waiting screen had them already
     tellHost('playing'); // the split screen starts the next seat (src/seat.ts)
   }
   menuHint.textContent = key('menu', mode);
@@ -4321,17 +4345,51 @@ homeCard.try = (home, code) => homeLocks.unlock(home.id, code);
 homeCard.onClose = (click) => {
   if (click && !menu.open && menu.mode === 'kbm') lockMouse();
 };
-// Things to do (ui/thingsBoard.ts, loaded the first time it opens): once per visit soon after the first spawn
-// (ui/thingsDue.ts says when), and from the menu's button whenever a player wants.
-const thingsDue = new ThingsDue();
+// Things to do (ui/thingsBoard.ts, loaded the first time it opens): J, or the menu's button. It opened by itself after the
+// first spawn before; now a small line says where it is (ui/firstSteps.ts; Yoshi, 24 Dec 2026: "uninterrupted"), as that
+// module's other lines do for walking and running. Not in a seat, for a watcher, nor in a headless browser (the dev
+// tools' pictures) without ?steps in the page's address.
+const stepsAsked = /[?&]steps\b/.test(location.search);
+const firstSteps = seat || watching || (!stepsAsked && /HeadlessChrome/.test(navigator.userAgent)) ? null : new FirstSteps(((): Storage | null => {
+  try {
+    return localStorage;
+  } catch {
+    return null; // storage blocked
+  }
+})());
+const stepLine = $('step-line');
+let stepAt = { x: 0, z: 0 };
+/** Every frame of play: whether a line shows, and which. `calm`: a quiet moment on foot (the caller says). */
+function showSteps(dt: number, calm: boolean, onGround: boolean, sprinting: boolean): void {
+  if (!firstSteps) return;
+  const way = Math.hypot(player.x - stepAt.x, player.z - stepAt.z);
+  stepAt = { x: player.x, z: player.z };
+  const mode = menu.mode ?? 'kbm';
+  // With touch controls the stick and its buttons are on the screen: only where the board is.
+  if (mode === 'touch') for (const s of ['move', 'sprint'] as const) firstSteps.learned(s);
+  const step = firstSteps.step(dt, { calm: calm && onGround, walked: onGround && way < 1 ? way : 0, sprinting });
+  drawStep(stepLine, step ? stepText(step, mode) : null);
+}
+function stepText(step: Step, mode: 'kbm' | 'pad' | 'touch'): { key: string; text: string } {
+  if (step === 'move') return { key: key('move', mode), text: t('step.move') };
+  if (step === 'sprint') return { key: mode === 'kbm' && !pressOnce.sprint ? t('key.hold', { key: key('sprint', mode) }) : key('sprint', mode), text: t('step.sprint') };
+  return mode === 'kbm' ? { key: key('things', mode), text: t('step.todo') } : { key: key('menu', mode), text: t('step.todoMenu') };
+}
+window.addEventListener('keydown', (e) => {
+  if (e.code !== 'KeyJ' || e.repeat || e.ctrlKey || e.metaKey || e.altKey || typing(e)) return;
+  if (things?.open) things.close(false);
+  else if (!menu.open && menu.mode === 'kbm' && combat.alive && !character?.open && !controlsCard.open && !feedback.open && !homeCard.open && !reporting() && !watching) void openThings(false);
+});
 let things: ThingsBoard | null = null;
 
 // Your character (ui/character.ts, loaded the first time it opens; Yoshi, 18 Dec 2026): your look, chosen on its panel,
 // kept on this device (LOOK_STORE) and with your account (POST /api/account/look), sent to the others (the `look`
-// message, which the server checks with shared/look.mjs and passes on). It opens by itself once while the game loads
-// after the first start and no look is chosen yet (lookDue): the wait is the time to choose, and play begins from its
-// button (Yoshi, 19 Dec 2026; before, it opened 1,5 s after the first spawn, across the first steps). The menu's
-// Character button opens it whenever a player wants.
+// message, which the server checks with shared/look.mjs and passes on). It opens by itself while the game loads after the
+// first start: the wait is the time to choose a look and to read the controls, and play begins from its button (Yoshi,
+// 19 Dec 2026; before, it opened 1,5 s after the first spawn, across the first steps). On a computer at every start, with
+// a look chosen or not: the click on its button also captures the mouse, which a browser gives only for a few seconds
+// after one, so the game began with "Click to look around" across it (24 Dec 2026). On a phone or tablet only while no
+// look is chosen yet (lookDue). The menu's Character button opens it whenever a player wants.
 const LOOK_STORE = 'briel.look';
 let myLook: Look | null = (() => {
   try {
@@ -4344,10 +4402,16 @@ let myLook: Look | null = (() => {
 let lookDue = myLook === null;
 /** Whether the account's own look has been asked for (or there is no account): until then nothing opens by itself. */
 let lookKnown = !sessionAccount();
+/** On a computer it is the waiting screen of every start; a headless browser's page (the dev tools') only with ?wait. */
+const waitHere = !phone && !seat && !watching && (!/HeadlessChrome/.test(navigator.userAgent) || /[?&]wait\b/.test(location.search));
+/** The waiting screen showed the controls: no card with them over the first steps. */
+let keysSeen = false;
 /** The panel is open before play; `startHeld`: the game has loaded and play begins when it closes; `startOver`: play began without it. */
 let charBefore = false;
 let startHeld: (() => void) | null = null;
 let startOver = false;
+/** The waiting screen is open for a first look to be chosen (not for one kept from before). */
+let choosing = false;
 function holdStart(go: () => void): boolean {
   clearInterval(charPoll);
   lookDue = false; // not chosen before play: the menu's button is the way from here, nothing opens across the game
@@ -4357,9 +4421,11 @@ function holdStart(go: () => void): boolean {
     return false;
   }
   startHeld = go;
-  loadTiming = false;
-  character.hold(false);
+  loadPace = null;
+  character.hold(null);
   character.setLoading(null);
+  // With a controller there is no mouse to capture: who chose a look before goes straight in.
+  if (!choosing && menu.startingMode === 'pad') character.close(false);
   return true;
 }
 let character: CharacterPanel | null = null;
@@ -4411,14 +4477,16 @@ onSession(() => {
 showMyLook();
 // While the game loads: the panel as soon as the figure is in and the account's own look is known to be none; then
 // its button follows the loading, and its preview stands still while the game times its own frames.
+const creep = new LoadCreep(); // the bar goes on while one step takes long
 const charPoll = setInterval(() => {
   if (charBefore) {
     if (!character?.open || startHeld) return;
-    character.setLoading(loadedShare);
-    character.hold(loadTiming);
-  } else if (lookDue && lookKnown && !seat && !watching && menu.world !== 'none' && hasSwat()) {
+    character.setLoading(creep.at(loadedShare, performance.now()), menu.loadingNow);
+    character.hold(loadPace);
+  } else if ((lookDue || (waitHere && menu.startingMode !== 'touch')) && lookKnown && !seat && !watching && menu.world !== 'none' && hasSwat()) {
     charBefore = true;
-    void openCharacter(true, true);
+    choosing = lookDue;
+    void openCharacter(lookDue, true);
   }
 }, 150);
 async function openCharacter(first: boolean, before = false): Promise<void> {
@@ -4440,12 +4508,15 @@ async function openCharacter(first: boolean, before = false): Promise<void> {
     };
   }
   if (before && startOver) return; // it came in after play began
-  character.show(myLook ?? { ...FIRST }, myColour(), menu.mode ?? menu.startingMode, first, before);
-  if (before) character.setLoading(loadedShare);
+  const control = menu.mode ?? menu.startingMode;
+  const keys = before && control !== 'touch' ? essentials(control, weapon.enabled) : [];
+  if (keys.length) keysSeen = true;
+  character.show(myLook ?? { ...FIRST }, myColour(), control, first, before ? { name: startName(), keys } : null);
+  if (before) character.setLoading(creep.at(loadedShare, performance.now()), menu.loadingNow);
 }
 $('menu-character').addEventListener('click', () => void openCharacter(false));
 async function openThings(fromMenu: boolean): Promise<void> {
-  thingsDue.skip();
+  firstSteps?.learned('todo');
   if (!things) {
     // Offline, or a chunk gone after a deploy: nothing opens, and the menu's button tries again next time.
     const mod = await import('./ui/thingsBoard').catch(() => null);
@@ -4676,6 +4747,7 @@ renderer.setAnimationLoop((now: number) => {
   menu.setPadState(input.padName);
   hud.setPad(input.padName, menu.mode === 'pad');
   if (frame.fpsPressed) settings.toggle('fps'); // F, or Create on the controller (Settings: FPS counter)
+  if (menu.open) drawStep(stepLine, null);
   captureHint.classList.toggle('show', !menu.open && menu.mode === 'kbm' && document.pointerLockElement !== canvas && !chat.typing && !card);
 
   // The weapons lying around: only in Action mode (Yoshi), and never from the start view, where their
@@ -4758,12 +4830,6 @@ renderer.setAnimationLoop((now: number) => {
     // furnishing, typing in the chat or travelling.
     if (!seat && feedback.due && !feedback.open && document.visibilityState === 'visible' && (askClock += dt) >= ASK_AFTER
       && combat.alive && !driving && !riding && !helis.aboard && !chat.typing && !trip && !things?.open) feedback.show();
-    // Things to do, once per visit after the first spawn, at a calm moment: never in a seat of the split screen, over
-    // a game (Zombies alone too), a host's announcement, countdown or freeze, while wanted, a drop or another card. A hosted
-    // evening's free play is fine: the board is the player's own choice (Yoshi, 12 Dec 2026).
-    if (thingsDue.step(dt, !lookDue && !character?.open && !seat && !watching && !controlsCard.open && !feedback.open && !homeCard.open && !games.active && !solo
-      && !hostNotice.frozen && !hostNotice.showing && police.mark.level === 0 && combat.alive && player.chute === null
-      && !driving && !riding && !helis.aboard && !chat.typing && !trip && document.visibilityState === 'visible')) void openThings(false);
     // Dead: the view sinks to the floor; you can look around but not move or shoot.
     const dead = !combat.alive;
     player.down += ((dead ? 1 : 0) - player.down) * (1 - Math.exp(-dt * 5));
@@ -5162,7 +5228,14 @@ renderer.setAnimationLoop((now: number) => {
     if (pad) prompt = ''; // the list says it all
     else if (!stallAim && (!inCar || onBike) && portalNear(player.x, player.z) && (onHorse || onBike || !rules.portals || games.fenced || games.flagOn)) prompt = t(onHorse ? 'prompt.horsePortal' : onBike ? 'prompt.bikePortal' : games.fenced ? 'prompt.portalGame' : games.flagOn ? 'prompt.flagPortal' : 'prompt.portalsOff');
     if (!prompt && weapon.laserHint > 0 && weapon.current === 'laser') prompt = t(`laser.hint.${mode}`, { shoot: key('shoot', mode), reload: key('reload', mode) }); // its keys, a few seconds
-    hud.setPrompt(jacks.mine(car) ? '' : goals.prompt(prompt, mode)); // when it says nothing else: a timed route's race on offer (world/goals.ts)
+    // When it says nothing else: a timed route's race on offer (world/goals.ts); not over your first steps, whose start is in a gate.
+    hud.setPrompt(jacks.mine(car) ? '' : goals.settled ? goals.prompt(prompt, mode) : prompt);
+    // The first steps' line (ui/firstSteps.ts), at a quiet moment: never over a game (Zombies alone too), a host's
+    // announcement, countdown or freeze, while wanted, in a drop, or with a card or another prompt showing.
+    const freeFeet = !dead && !inCar && !onHorse && !onBike && !helis.aboard && !player.flying && player.chute === null;
+    showSteps(dt, !prompt && !pad && !card && !controlsCard.open && !games.active && !solo && !hostNotice.frozen && !hostNotice.showing && police.mark.level === 0
+      && !chat.typing && !trip && (mode !== 'kbm' || document.pointerLockElement === canvas || stepsAsked), freeFeet, frame.sprint);
+    goals.settled ||= !firstSteps || firstSteps.settled || inCar || onBike;
     // The whistle for a horse (world/horseCall.ts): H, the D-pad's left, or Use held with nothing to use; on foot.
     const onFootFree = !dead && !inCar && !onHorse && !watching && !player.flying && player.chute === null;
     const heldWhistle = horseCall.holdUse(dt, frame.useHeld, onFootFree && !prompt && !pad);
@@ -6241,18 +6314,22 @@ function presetReady(): Promise<unknown> {
 /**
  * Auto: test-render the real scene from two spots (the street and the garden) at
  * different presets as the last part of loading, and keep the best one that
- * holds 60 fps. Takes one to three seconds.
+ * holds 60 fps. Takes one to three seconds. `again`: Auto picked in the settings during play.
  */
-async function autoDetect(): Promise<void> {
+async function autoDetect(again = false): Promise<void> {
   menu.setGraphics('auto', null, gpu);
   await compileWorld();
   await menu.started; // the test stops the page for moments: not while the player still chooses
   // From here the frames are timed. Not before the wait above: that is all of the world's loading, and the character
   // screen's preview stood still through it on the one frame it had drawn (a black figure, its pictures not in yet).
-  loadTiming = !worldReady;
+  if (worldReady && !again) return; // play has begun without waiting for it: the preset guessed stays, and steps down by itself (adaptQuality)
+  if (!worldReady) loadPace = 'still';
+  testing = !worldReady;
+  const began = performance.now();
   const still = NO_INPUT;
   const home: [number, number, number, number, number] = [player.x, player.z, player.feet, player.yaw, player.pitch];
   const stand = (at: [number, number, number, number, number]) => {
+    if (testDropped) throw new Error('the test of the presets took too long'); // play has begun: it moves you no more
     player.place(...at);
     player.update(0, still, camera);
   };
@@ -6293,12 +6370,13 @@ async function autoDetect(): Promise<void> {
       } });
     }
     return total / views.length;
-  }, sharing, autoTop, known !== null); // the split screen's (or the watch page's) views share the chip (src/seat.ts, src/watch.ts); a phone stays on Low
+  }, sharing, autoTop, known !== null, () => !phone && !worldReady && performance.now() - began > TEST_LONG); // the split screen's (or the watch page's) views share the chip (src/seat.ts, src/watch.ts); a phone stays on Low
   if (!phone && sharing === 1) keepAuto(gpu, result.quality, result.ms);
   stand(home);
   applyQuality(mode === 'auto' ? result.quality : mode); // a preset picked by hand meanwhile stays
   menu.setGraphics(mode, quality, gpu, phone ? undefined : Math.round(result.ms));
   composer.render(0); // the front of the house, then play
+  testing = false;
   loaded();
   warmLowSoon(); // a start on Medium: Low's shaders while the start's last part goes on (behind the start screen)
 }

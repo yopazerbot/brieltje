@@ -4,10 +4,9 @@
  * tips with the keys of the way you play. A tile with a place has "Show the way": the big map's waypoint is set there
  * and the minimap draws the road to it, as an open world game does from its activity list.
  *
- * main.ts opens it once per visit after the first spawn (not in a seat of the split screen, nor while a game, a host's
- * countdown or a hosted evening runs), and the menu's "Things to do" button opens it again. "Don't show this again"
- * keeps it from opening by itself on this device (localStorage, STORE). Esc, ○ (B) or Options closes it; the D-pad
- * moves between its buttons and ✕ (A) presses one (ui/padNav.ts on the board).
+ * It opens with J, or the menu's "Things to do" button; a small line says so on the first visits (ui/firstSteps.ts).
+ * It never opens by itself any more (24 Dec 2026). Esc, J, ○ (B) or Options closes it; the D-pad moves between its
+ * buttons and ✕ (A) presses one (ui/padNav.ts on the board).
  *
  * This module, its styles and its pictures load only when the board first opens (a dynamic import in main.ts, the
  * pictures as <img> made then), so a phone's start carries none of it. Every text goes in with textContent.
@@ -19,8 +18,6 @@ import { key, type Action, type Control } from '../shortcuts';
 import { seasonNow } from '../world/season';
 import { onDevice } from '../world/goals';
 import { PadNav } from './padNav';
-import { STORE } from './thingsDue';
-
 
 /** A tip: plain text, or a key (by its action, or a held one) with what it does. */
 type Tip = { text: string; key?: string };
@@ -240,26 +237,15 @@ export class ThingsBoard {
     }
 
     const foot = el('footer', 'things-foot');
-    this.hint = el('p', 'things-hint', c === 'pad' ? t('todo.padHint', { a: key('jump', 'pad'), b: key('down', 'pad') }) : c === 'kbm' ? t('todo.keyHint') : '');
-    const again = el('p', 'things-again', t('todo.again'));
-    const never = el('button', 'things-never', t('todo.never'));
-    never.type = 'button';
-    never.addEventListener('click', () => {
-      try {
-        localStorage.setItem(STORE, 'off');
-      } catch {
-        // storage blocked: it closes, and opens again on the next visit
-      }
-      this.close(true);
-    });
+    this.hint = el('p', 'things-hint', c === 'pad' ? t('todo.padHint', { a: key('jump', 'pad'), b: key('down', 'pad') }) : c === 'kbm' ? t('todo.keyHint', { key: key('things', 'kbm') }) : '');
     const close = el('button', 'things-close', t('todo.close'));
     close.type = 'button';
     close.id = 'things-close';
     close.addEventListener('click', () => this.close(true));
     const notes = el('div', 'things-notes');
-    notes.append(again, this.hint);
+    notes.append(this.hint);
     const buttons = el('div', 'things-buttons');
-    buttons.append(never, close);
+    buttons.append(close);
     foot.append(notes, buttons);
 
     panel.append(head, this.grid, foot);

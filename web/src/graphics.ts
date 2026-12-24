@@ -104,14 +104,16 @@ export function guessFromName(name: string): Quality {
  * and a phone's browser ends a page that takes too much memory, however fast its chip is.
  * `known`: the guess is what an earlier start tested (lastAuto). The preset above was too slow then: it is only tried
  * again, with all its shaders to build, when this one takes less than half the time it may.
+ * `late`: the player has waited long enough: nothing higher is tried any more, and a preset that was too slow is stepped
+ * down from without a test of the next (two steps when it took more than twice its time).
  */
-export async function pickQuality(guess: Quality, measure: (q: Quality) => number | Promise<number>, views = 1, cap: Quality = 'ultra', known = false): Promise<{ quality: Quality; ms: number }> {
+export async function pickQuality(guess: Quality, measure: (q: Quality) => number | Promise<number>, views = 1, cap: Quality = 'ultra', known = false, late = () => false): Promise<{ quality: Quality; ms: number }> {
   const budget = BUDGET_MS / views;
   const top = Math.min(views > 1 ? ORDER.indexOf('medium') : ORDER.length - 1, ORDER.indexOf(cap));
   let i = Math.min(ORDER.indexOf(guess), top);
   let ms = await measure(ORDER[i]);
   if (ms <= budget) {
-    while (i < top && (!known || ms <= budget / 2)) {
+    while (i < top && (!known || ms <= budget / 2) && !late()) {
       await new Promise((r) => setTimeout(r, 0)); // keep the page responsive between tests
       const next = await measure(ORDER[i + 1]);
       if (next > budget) break;
@@ -120,6 +122,7 @@ export async function pickQuality(guess: Quality, measure: (q: Quality) => numbe
     }
   } else {
     while (i > 0 && ms > budget) {
+      if (late()) return { quality: ORDER[Math.max(0, i - (ms > budget * 2 ? 2 : 1))], ms };
       await new Promise((r) => setTimeout(r, 0));
       i--;
       ms = await measure(ORDER[i]);

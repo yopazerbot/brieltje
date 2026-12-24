@@ -65,3 +65,17 @@ test('it is remembered for the same chip and about the same screen, two weeks', 
     delete globalThis.localStorage;
   }
 });
+
+test('a player who has waited long enough: nothing more is tried, and a slow preset is stepped down from untested', async () => {
+  const cost = { low: 20, medium: 25, high: 40, ultra: 60 };
+  const tried = [];
+  const measure = (q) => (tried.push(q), cost[q]);
+  assert.deepEqual(await pickQuality('high', measure, 1, 'ultra', false, () => true), { quality: 'low', ms: 40 }, 'twice its time and more: two steps');
+  assert.deepEqual(tried, ['high']);
+  tried.length = 0;
+  assert.equal((await pickQuality('medium', measure, 1, 'ultra', false, () => true)).quality, 'low');
+  assert.deepEqual(tried, ['medium']);
+  tried.length = 0;
+  assert.equal((await pickQuality('medium', (q) => (tried.push(q), 5), 1, 'ultra', false, () => true)).quality, 'medium');
+  assert.deepEqual(tried, ['medium'], 'fast enough: kept, nothing higher tried');
+});

@@ -74,6 +74,7 @@
       <div id="slots"></div>
       <div id="prompt"></div>
       <div id="capture-hint" data-i18n="hud.captureHint">Click to look around</div>
+      <div id="step-line" role="status"></div><!-- One small line on the first visits: walking, running, Things to do (src/ui/firstSteps.ts) -->
       <div id="modebar"></div>
       <div id="blindfold"></div>
       <!-- Zombies (src/ui/games.ts): the end screen. -->
@@ -229,11 +230,11 @@
             <div class="lang-pick" role="group" aria-label="Language" data-i18n-aria="lang.label"><button type="button" class="textbtn" data-lang="en" lang="en">English</button><button type="button" class="textbtn" data-lang="nl" lang="nl">Nederlands</button></div>
           </div>
         </header>
-        <p class="intro"><span data-i18n="start.intro">Welcome to Smetlede.</span></p>
         <p id="mobile-note" class="mobile-note hidden" data-i18n="start.mobileNote">Best on a laptop or desktop. Hold your device sideways to play by touch.</p>
         <!-- Three steps (src/ui/startFlow.ts): who you are (an account or a guest), alone or together, then the
              game. One shows at a time; Back (or the controller's back button) goes one step back. -->
         <nav class="step-bar" aria-label="Steps" data-i18n-aria="start.stepsLabel">
+          <p class="intro"><span data-i18n="start.intro">Welcome to Smetlede.</span></p>
           <button id="step-back" class="step-back" type="button" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 6 8.5 12l6 6"/></svg><span data-i18n="start.back">Back</span></button>
           <ol class="step-dots">
             <li data-dot="1"><span class="dot-n">1</span><span class="dot-l" data-i18n="start.step1">Who</span></li>
@@ -243,15 +244,29 @@
         </nav>
         <section class="step" id="step-who" data-step="1" aria-labelledby="who-title">
           <h2 class="step-title" id="who-title" data-i18n="start.whoTitle">Who are you?</h2>
-          <div class="who-cards" id="who-cards" data-show="login">
+          <!-- The last visit's choices in one click (localStorage briel.start): first, and the yellow button of this step when it shows. -->
+          <button id="again" class="again hidden" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5v14l12-7z"/></svg><span class="again-text"><b data-i18n="start.again">Play again as before</b><span id="again-sub"></span></span></button>
+          <div class="who-cards" id="who-cards" data-show="guest" data-first="guest">
             <!-- On a narrow screen one card at a time, picked here (style.css: both side by side when there is room). -->
             <div class="who-switch" role="group" aria-label="Who are you?" data-i18n-aria="start.whoTitle">
-              <button type="button" data-who="login" aria-pressed="true" data-i18n="start.loginTitle">Log in</button>
-              <button type="button" data-who="guest" aria-pressed="false" data-i18n="start.guestTitle">Play as a guest</button>
+              <button type="button" data-who="guest" aria-pressed="true" data-i18n="start.guestTitle">Play as a guest</button>
+              <button type="button" data-who="login" aria-pressed="false" data-i18n="start.loginTitle">Log in</button>
+            </div>
+            <div class="who-card guest-card" id="who-box">
+              <h3 class="card-title"><svg class="card-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 11.5 12 4.5l8.5 7"/><path d="M6 10v9.5h12V10"/><path d="M10 19.5v-5h4v5"/></svg><span data-i18n="start.guestTitle">Play as a guest</span></h3>
+              <p class="card-note" id="guest-note" data-i18n="start.guestNote">Just a name. You play alone or with the others, and you can chat. Your scores aren't kept.</p>
+              <label class="field" for="nick" data-i18n="start.name">Your name</label>
+              <!-- A name is ready (src/ui/guestName.ts): one press goes on, typing over it works, the die rolls another. -->
+              <div class="nick-row">
+                <input id="nick" maxlength="20" autocomplete="nickname" spellcheck="false" placeholder="Name" data-i18n-placeholder="start.namePh" />
+                <button id="nick-roll" class="mini" type="button" title="Different name" aria-label="Different name" data-i18n-title="start.nameRoll" data-i18n-aria="start.nameRoll"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3.5"/><circle cx="9" cy="9" r="1.3"/><circle cx="15" cy="15" r="1.3"/><circle cx="15" cy="9" r="1.3"/><circle cx="9" cy="15" r="1.3"/></svg><span class="pad-only" data-i18n="start.nameRoll">Different name</span></button>
+              </div>
+              <button id="guest-go" class="card-go" type="button" data-i18n="start.guestGo">Play as a guest</button>
             </div>
             <!-- Logging in right here (src/ui/startFlow.ts): a real form, so a password manager fills it. Making an
-                 account and the phone open the account card (src/ui/account.ts). -->
-            <form class="who-card login-card" id="login-card" novalidate>
+                 account and the phone open the account card (src/ui/account.ts). Folded to one button (.folded) for anyone who did not
+                 log in here before: playing needs no account, and the step fits the screen. -->
+            <form class="who-card login-card folded" id="login-card" novalidate>
               <h3 class="card-title"><svg class="card-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8.5" r="3.6"/><path d="M4.5 20c0-4 3.4-6.5 7.5-6.5s7.5 2.5 7.5 6.5"/></svg><span data-i18n="start.loginTitle">Log in</span></h3>
               <ul class="perks">
                 <li data-i18n="start.perkName">Your name, kept for you</li>
@@ -273,24 +288,21 @@
                 </div>
                 <p class="or-line" data-i18n="start.orPassword">Or with your name and password</p>
               </div>
+              <button id="login-open" class="card-go" type="button" data-i18n="acct.goLogin">Log in</button>
+              <div class="login-fields">
               <label class="field" for="login-name" data-i18n="acct.name">Name</label>
               <input id="login-name" maxlength="20" autocomplete="username" spellcheck="false" autocapitalize="off" />
               <label class="field" for="login-pass" data-i18n="acct.pass">Password</label>
               <div class="pw-wrap"><input id="login-pass" type="password" maxlength="200" spellcheck="false" autocorrect="off" autocapitalize="off" data-gramm="false" autocomplete="current-password" /><button type="button" class="pw-eye" id="login-eye" aria-pressed="false" aria-label="Show password" data-i18n-aria="acct.showPass"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="eye-open" d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle class="eye-open" cx="12" cy="12" r="3"/><path class="eye-shut" d="M3 3l18 18M10.6 5.1A10.4 10.4 0 0 1 12 5c6.4 0 10 7 10 7a17 17 0 0 1-3.2 4.1M6.6 6.6C3.8 8.4 2 12 2 12s3.6 7 10 7a9.7 9.7 0 0 0 4.4-1"/></svg></button></div>
-              <label class="check keep-check"><input type="checkbox" data-keep-login checked /> <span data-i18n="acct.keep">Keep me logged in on this device</span></label>
               <p id="login-msg" class="mp-msg" role="alert"></p>
-              <button id="login-go" class="card-go" type="submit" data-i18n="acct.goLogin">Log in</button>
+              <div class="login-foot">
+                <button id="login-go" class="card-go" type="submit" data-i18n="acct.goLogin">Log in</button>
+                <label class="check keep-check"><input type="checkbox" data-keep-login checked /> <span data-i18n="acct.keep">Keep me logged in on this device</span></label>
+              </div>
+              </div>
               <p class="card-links"><span data-i18n="start.noAccount">No account yet?</span> <button type="button" class="textbtn" data-acct="signup" data-i18n="start.makeOne">Make one</button></p>
               <p class="card-links pad-hide"><button type="button" class="textbtn" data-acct="phone" data-i18n="acct.phoneShort">On a console? Log in with your phone.</button></p>
             </form>
-            <div class="who-card guest-card" id="who-box">
-              <h3 class="card-title"><svg class="card-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 11.5 12 4.5l8.5 7"/><path d="M6 10v9.5h12V10"/><path d="M10 19.5v-5h4v5"/></svg><span data-i18n="start.guestTitle">Play as a guest</span></h3>
-              <p class="card-note" id="guest-note" data-i18n="start.guestNote">Just a name. You play alone or with the others, and you can chat. Your scores aren't kept.</p>
-              <label class="field" for="nick" data-i18n="start.name">Your name</label>
-              <input id="nick" maxlength="20" autocomplete="nickname" spellcheck="false" placeholder="Name" data-i18n-placeholder="start.namePh" />
-              <button id="nick-roll" class="mini pad-only" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3.5"/><circle cx="9" cy="9" r="1.3"/><circle cx="15" cy="15" r="1.3"/><circle cx="15" cy="9" r="1.3"/><circle cx="9" cy="15" r="1.3"/></svg><span data-i18n="start.nameRoll">Different name</span></button>
-              <button id="guest-go" class="card-go" type="button" data-i18n="start.guestGo">Play as a guest</button>
-            </div>
           </div>
           <!-- With a session already (its cookie): who you are, and the way to someone else. -->
           <div class="who-card welcome-card hidden" id="welcome-card">
@@ -304,8 +316,6 @@
               <button id="mp-logout" class="mini" type="button" data-i18n="start.logout">Log out</button>
             </div>
           </div>
-          <!-- The last visit's choices in one click (localStorage briel.start). -->
-          <button id="again" class="again hidden" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5v14l12-7z"/></svg><span class="again-text"><b data-i18n="start.again">Play again as before</b><span id="again-sub"></span></span></button>
         </section>
         <section class="step hidden" id="step-mp" data-step="2" aria-labelledby="mp-title">
           <h2 class="step-title" id="mp-title" data-i18n="start.mpTitle">Alone or together?</h2>
@@ -353,7 +363,6 @@
             </div>
           </div>
           <div class="label-row">
-            <p class="label" data-i18n="start.with">Play with</p>
             <!-- Where you start: one of the portal places (src/main.ts arrives there once the world is loaded). -->
             <label class="spawn-pick" for="spawn"><span data-i18n="start.at">Start at</span>
               <select id="spawn">
@@ -371,18 +380,19 @@
               </select>
             </label>
           </div>
+          <!-- One of them is "Play": the controller once one is connected, else the keyboard or the touch screen (src/ui/menu.ts startButtons). -->
           <div class="choices start-choices">
             <button id="choose-kbm" class="choice play" type="button">
-              <b data-i18n="choose.kbm">Keyboard and mouse</b>
-              <span id="kbm-sub">W A S D to walk, mouse to look</span>
+              <b>Play</b>
+              <span>Keyboard and mouse</span>
             </button>
             <button id="choose-pad" class="choice play" type="button">
-              <b data-i18n="choose.pad">Controller</b>
-              <span id="pad-state">Controller: press any button to connect</span>
+              <b>Controller</b>
+              <span id="pad-state">Press any button to connect</span>
             </button>
             <button id="choose-touch" class="choice play hidden" type="button">
-              <b data-i18n="choose.touch">Touch screen</b>
-              <span data-i18n="choose.touchSub">A stick under your left thumb, buttons on the right</span>
+              <b>Touch screen</b>
+              <span>A stick under your left thumb, buttons on the right</span>
             </button>
           </div>
         </section>

@@ -9,7 +9,8 @@
 //
 // --url is a dev server (window.briel) whose /api goes to --api (Vite with API_PORT=<its port>): a throwaway game
 // server on this computer only, as the check makes accounts, logs in as the admin and opens rooms. The accounts it
-// makes are deleted at the end. --shots saves a picture a few seconds into each case. --list prints the cases.
+// makes are deleted at the end. With ?wait in --url every start ends in the waiting screen's Play button, as on a
+// computer (a headless browser skips it otherwise). --shots saves a picture a few seconds into each case. --list prints the cases.
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { ARENAS } from '../../web/shared/arenas.mjs';
@@ -104,6 +105,7 @@ async function walkSteps(b, c) {
     await click(b, '#guest-go');
   } else if (c.who === 'login' || c.who === 'admin') {
     const acct = c.who === 'admin' ? { username: 'admin', password: ADMIN } : c.account;
+    if (await b.evaluate("document.getElementById('login-card').classList.contains('folded')", false)) await click(b, '#login-open');
     await setValue(b, 'login-name', acct.username);
     await setValue(b, 'login-pass', acct.password);
     await js(b, "document.getElementById('login-card').requestSubmit()");
@@ -178,6 +180,23 @@ async function walkStepsPad(b, c) {
   }
 }
 
+/** Until play has begun: on the waiting screen (src/ui/character.ts) its big button once the game is loaded. */
+async function intoPlay(b, c) {
+  const end = Date.now() + 240000;
+  while (Date.now() < end) {
+    const at = await b.evaluate("document.getElementById('overlay').classList.contains('hidden') ? 'play' : document.querySelector('#char:not(.hidden) .char-done.ready') ? 'ready' : 'loading'", false);
+    if (at === 'play') return;
+    if (at === 'ready') {
+      if (c.input === 'pad') await padPress(b, 0);
+      else if (c.tap) await tap(b, '#char .char-done');
+      else await click(b, '#char .char-done');
+      await sleep(600);
+    }
+    await sleep(200);
+  }
+  throw new Error('play never began');
+}
+
 /** Press start (the input's button), then wait until play has begun. */
 async function start(b, c) {
   if (c.input === 'pad') {
@@ -187,7 +206,7 @@ async function start(b, c) {
   } else if (c.tap) await tap(b, `#choose-${c.input}`);
   else await click(b, `#choose-${c.input}`);
   await b.waitFor('!!window.briel', 180000);
-  await b.waitFor("(() => { const p = document.getElementById('start-panel'); if (!p || p.offsetParent === null) return true; const s = getComputedStyle(p); return s.visibility === 'hidden' || Number(s.opacity) < 0.05; })()", 240000);
+  await intoPlay(b, c);
 }
 
 /** The first seconds of play, sampled: what the case should see. */
@@ -256,12 +275,12 @@ function judge(c, s) {
   if (dialogs.length) bad.push(`a card showed during play: ${dialogs.join(', ')}`);
   const foci = [...new Set(s.map((x) => x.focus))];
   if (foci.length > 1) bad.push(`the focus moved during play: ${foci.join(' > ')}`);
-  // In Action and Paintball every gun is in hand: the pistol, the rifle, the shotgun, the sniper rifle, and the bazooka
+  // In Action and Paintball every gun is in hand: the pistol, the rifle, the shotgun, the sniper rifle, the laser rifle, and the bazooka
   // alone or for the admin (together the server's 'weapons' on joining); in a Zombies game the pistol only (a room's
   // owner waits in it before its game: roomTogether looks once the game began). No guns row is on the page, and the old
   // stored pick is gone.
   if (c.mode === 'action' || c.mode === 'paintball') {
-    const want = ['pistol', 'rifle', 'shotgun', 'sniper', ...(c.mp === 'solo' || c.who === 'admin' ? ['bazooka'] : [])].sort().join('+');
+    const want = ['pistol', 'rifle', 'shotgun', 'sniper', 'laser', ...(c.mp === 'solo' || c.who === 'admin' ? ['bazooka'] : [])].sort().join('+');
     if (last.owned.join('+') !== want) bad.push(`guns in hand ${last.owned.join('+')}, not ${want}`);
   } else if (c.mode === 'zombies' && last.kind === 'zombies' && last.owned.join('+') !== 'pistol') bad.push(`guns in hand in Zombies ${last.owned.join('+')}, not the pistol only`);
   if (last.row) bad.push('a guns row on the page');
@@ -310,7 +329,7 @@ async function run(c) {
           await padPress(b, 0);
         } else await click(b, '#again');
         await b.waitFor('!!window.briel', 180000);
-        await b.waitFor("(() => { const p = document.getElementById('start-panel'); if (!p || p.offsetParent === null) return true; const s = getComputedStyle(p); return s.visibility === 'hidden' || Number(s.opacity) < 0.05; })()", 240000);
+        await intoPlay(b, c);
         const s2 = await watch(b, c, 7);
         const bad2 = [...judge(c, s2), ...errorsOf(b).map((e) => `console: ${e.slice(0, 160)}`)];
         result.again = bad2.length ? bad2.join('; ') : 'ok';

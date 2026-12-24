@@ -82,6 +82,31 @@
   #char .char-foot { padding: 10px 18px 14px; }
   #char .char-done { flex: 1; }
 }
+/* ---- The waiting screen (.before): in place of the start panel while the game loads, over the village's pictures. The
+   figure with your name, the choices, and the controls for the way you play; the bar fills the foot and becomes Play. */
+body.waiting #start-panel { visibility: hidden; }
+#char.before { background: radial-gradient(ellipse at 50% 45%, rgba(6, 10, 26, 0.62), rgba(6, 10, 26, 0.3)); }
+#char.before .char-panel { width: min(1120px, 100%); }
+#char.before .char-head { padding-right: 26px; }
+#char.before .char-body:has(.char-keys) { grid-template-columns: minmax(200px, 270px) minmax(0, 1.15fr) minmax(270px, 1fr); gap: 24px; }
+#char .char-name { max-width: 100%; margin: 12px 0 0; padding: 0 12px; font-family: var(--display); font-size: 19px; font-weight: 700; line-height: 1.2; text-align: center; overflow-wrap: anywhere; }
+#char .char-keys { padding-left: 24px; border-left: 1px solid var(--line); }
+#char .char-keys h3 { margin: 0 0 10px; font-size: 15px; font-weight: 800; color: var(--ink-soft); }
+#char .char-keys dl { display: grid; grid-template-columns: minmax(0, auto) minmax(0, 1fr); gap: 7px 14px; align-items: center; margin: 0 0 12px; font-size: 15px; line-height: 1.25; }
+#char .char-keys dt { color: var(--ink-soft); }
+#char .char-keys dd { justify-self: end; margin: 0; padding: 5px 10px; font-weight: 800; text-align: right; background: var(--dusk-raised); border: 1px solid var(--line-strong); border-radius: 9px; }
+#char.before .char-foot { align-items: center; }
+#char.before .char-done { flex: 1; min-height: 58px; font-family: var(--display); font-size: 19px; }
+#char.before .char-done.ready { font-size: 24px; }
+@media (prefers-reduced-motion: no-preference) {
+  #char .char-done.ready { animation: char-ready 1.6s ease-in-out infinite; }
+}
+@keyframes char-ready { 50% { transform: scale(1.012); filter: brightness(1.08); } }
+@media (max-width: 960px) {
+  #char.before .char-body:has(.char-keys) { grid-template-columns: minmax(180px, 240px) minmax(0, 1fr); }
+  #char .char-keys { grid-column: 1 / -1; padding: 14px 0 0; border-left: 0; border-top: 1px solid var(--line); }
+  #char .char-keys dl { grid-template-columns: auto 1fr auto 1fr; }
+}
 /* A low screen (a phone on its side, a small laptop): the figure whole, as tall as the room there is, and the choices
    scroll beside it. Before, the two scrolled as one and the buttons' bar cut the figure off at the knees (a phone) or the
    feet (a laptop). The picture fills its box whatever the box's shape: the camera shows the figure's whole height. */

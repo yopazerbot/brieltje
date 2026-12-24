@@ -57,6 +57,7 @@ if (matchMedia('(pointer: coarse)').matches) {
   $('mobile-note').classList.remove('hidden');
   $('choose-kbm').classList.add('hidden');
   $('choose-touch').parentElement!.prepend($('choose-touch'));
+  menu.startButtons();
 }
 
 // Sound on/off: the start screen's button (bottom right, top right on a touch screen), the icon in
@@ -215,6 +216,8 @@ export function onSession(fn: () => void): void {
 }
 /** The session is the admin's, alone too. Its role comes from the server (/api/me, the login's answer), never from this device. */
 export const sessionAdmin = (): boolean => session?.role === 'admin';
+/** Who plays, as the start screen has it: the session's name, or the guest's as typed. */
+export const startName = (): string => session?.username ?? ($('nick') as HTMLInputElement).value.trim();
 /** The session is an account's (not a guest's, not the admin's), alone too: its look is kept with it (ui/character.ts). */
 export const sessionAccount = (): boolean => session?.role === 'player';
 /** The texts that depend on the account: the message, the note in the Together tab, joining there under the session. */
@@ -422,7 +425,7 @@ const beginLogin = (signup: boolean) => {
 // Accounts (src/ui/account.ts): logging in and signing up answer like a join, so leaving meanwhile still wins.
 const accountCard = new AccountCard({
   me: () => session,
-  typedName: () => (session?.role === 'guest' ? session.username : session ? '' : ($('login-name') as HTMLInputElement).value.trim() || ($('nick') as HTMLInputElement).value.trim() || ($('mp-nick2') as HTMLInputElement).value.trim()),
+  typedName: () => (session?.role === 'guest' ? session.username : session ? '' : ($('login-name') as HTMLInputElement).value.trim() || flow.typedNick() || ($('mp-nick2') as HTMLInputElement).value.trim()),
   ageOk,
   begin: beginLogin,
   ended: (message) => {
@@ -474,7 +477,7 @@ function justLeft(): void {
     accountMsg = () => t('start.loggedOut');
     accountMsgCalm = true;
     showAccountText();
-  } else if (left === 'switch' && !matchMedia('(pointer: coarse)').matches) $('login-name').focus();
+  } else if (left === 'switch') flow.openLogin();
 }
 $('mp-logout').addEventListener('click', () => {
   if (leftWorld('out')) return;

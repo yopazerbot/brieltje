@@ -66,13 +66,16 @@
 #start-panel .start-brand .roof rect { fill: var(--st-sun); }
 #start-panel .brand-word { font-family: var(--st-display); font-size: 44px; font-weight: 700; letter-spacing: 0.01em; color: var(--st-chalk); text-shadow: 0 3px 0 rgba(13, 20, 48, 0.6); }
 #start-panel .brand-line .beta { margin-top: 2.2em; }
-#start-panel .intro { margin: 10px 0 14px; font-family: var(--st-display); font-size: 20px; font-weight: 600; color: var(--st-chalk); }
+/* The welcome sits in the steps' row, where Back comes on the later steps. */
+#start-panel .step-bar .intro { margin: 0; font-family: var(--st-display); font-size: 20px; font-weight: 600; color: var(--st-chalk); }
 #start-panel .lang-pick { background: rgba(13, 20, 48, 0.7); border: 1px solid var(--st-line); }
 #start-panel .lang-pick .textbtn { min-height: 36px; font-family: var(--st-display); font-weight: 600; }
 #start-panel .lang-pick .textbtn.selected { color: var(--st-night); background: var(--st-sun); }
 
+#start-panel:not([data-step='1']) .step-bar .intro { display: none; }
+
 /* Back, and the 1 · 2 · 3 of the steps (the one you are on in yellow, the ones done in a softer yellow). */
-.step-bar { display: flex; align-items: center; gap: 12px; min-height: 44px; margin: 0 0 4px; }
+.step-bar { display: flex; align-items: center; gap: 12px; min-height: 44px; margin: 10px 0 4px; }
 .step-back {
   display: inline-flex; align-items: center; gap: 2px; min-height: 44px; padding: 0 18px 0 10px; cursor: pointer;
   font-family: var(--st-display); font-size: 16px; font-weight: 600; color: var(--st-chalk);
@@ -147,7 +150,8 @@
   .who-card::before, .mp-card::before, #start-panel #mode-start .seg-btn::before { transition: none; }
 }
 
-/* Step 1: log in, or play as a guest; side by side, under each other on a narrow screen. */
+/* Step 1: play as a guest, or log in; side by side, under each other on a narrow screen. The first card is the likely
+   one (the guest's, or the login for who logged in here before): its button is the yellow one. */
 .who-cards { display: grid; grid-template-columns: 1.12fr 1fr; gap: 16px; align-items: start; }
 .who-cards.hidden { display: none; }
 .who-card { display: flex; flex-direction: column; gap: 6px; padding: 20px 20px 18px; }
@@ -190,9 +194,23 @@
 .card-go:hover { background: #ffc53d; }
 .card-go:active { transform: translateY(4px); box-shadow: 0 1px 0 var(--st-sun-deep); }
 .card-go:disabled { cursor: progress; opacity: 0.75; transform: none; }
-.guest-card .card-go { color: var(--st-chalk); background: var(--st-raised); box-shadow: 0 5px 0 var(--st-edge); }
-.guest-card .card-go:hover { background: #283566; }
-.guest-card .card-go:active { box-shadow: 0 1px 0 var(--st-edge); }
+/* One yellow button at a time: "Play again as before" when it shows, else the first card's. */
+:is(.who-cards[data-first='guest'] .login-card, .who-cards[data-first='login'] .guest-card, #again:not(.hidden) ~ .who-cards, #again:not(.hidden) ~ .welcome-card) .card-go {
+  color: var(--st-chalk); background: var(--st-raised); box-shadow: 0 5px 0 var(--st-edge);
+}
+:is(.who-cards[data-first='guest'] .login-card, .who-cards[data-first='login'] .guest-card, #again:not(.hidden) ~ .who-cards, #again:not(.hidden) ~ .welcome-card) .card-go:hover { background: #283566; }
+:is(.who-cards[data-first='guest'] .login-card, .who-cards[data-first='login'] .guest-card, #again:not(.hidden) ~ .who-cards, #again:not(.hidden) ~ .welcome-card) .card-go:active { box-shadow: 0 1px 0 var(--st-edge); }
+/* The guest's name with the die that rolls another beside it. */
+#start-panel .nick-row { display: flex; align-items: stretch; gap: 8px; }
+#start-panel .nick-row #nick { flex: 1 1 auto; min-width: 0; margin: 0; }
+/* The login card folded (.folded, src/ui/startFlow.ts): what an account gives and one button; open: the fields, with the
+   button and the tick on one line, so the step still fits a laptop's screen. */
+.login-card.folded .login-fields, .login-card:not(.folded) #login-open, .login-card:not(.folded) .perks { display: none; }
+.login-card.folded .card-links.pad-hide { display: none; }
+.login-fields { display: grid; gap: 6px; }
+.login-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; margin-top: 10px; }
+.login-foot .card-go { margin-top: 0; }
+#start-panel .login-foot .keep-check { margin: 0; }
 #start-panel .who-card .mini, #start-panel .welcome-more .mini {
   min-height: 44px; padding: 8px 18px; font-family: var(--st-display); font-size: 16px; font-weight: 600; color: var(--st-chalk);
   background: var(--st-raised); border-radius: var(--st-r-pill); box-shadow: 0 4px 0 var(--st-edge);
@@ -214,29 +232,30 @@
 
 /* Play again as before: the last visit's choices in one press. */
 .again {
-  display: flex; align-items: center; gap: 14px; width: 100%; min-height: 60px; margin: 16px 0 0; padding: 10px 18px 10px 12px;
-  cursor: pointer; text-align: left; color: var(--st-chalk); background: rgba(31, 42, 82, 0.6);
-  border: 2px dashed rgba(247, 185, 40, 0.5); border-radius: var(--st-r-card); transition: background-color 0.15s, border-color 0.15s;
+  display: flex; align-items: center; gap: 14px; width: 100%; min-height: 64px; margin: 0 0 16px; padding: 10px 18px 10px 12px;
+  cursor: pointer; text-align: left; color: var(--st-night); background: var(--st-sun);
+  border: 0; border-radius: var(--st-r-card); box-shadow: 0 5px 0 var(--st-sun-deep); transition: background-color 0.15s, transform 0.12s, box-shadow 0.12s;
 }
+.again:active { transform: translateY(4px); box-shadow: 0 1px 0 var(--st-sun-deep); }
 .again.hidden { display: none; }
 /* Pressed: it becomes the loading bar (src/ui/menu.ts startLoading), its second line saying what loads, the share on the right. */
 .again { position: relative; isolation: isolate; overflow: hidden; }
-.again.waiting, .again.loading { cursor: progress; pointer-events: none; border-style: solid; border-color: var(--st-sun); }
+.again.waiting, .again.loading { cursor: progress; pointer-events: none; background: #c38d2c; box-shadow: none; }
 .again.loading::before {
-  content: ''; position: absolute; inset: 0; z-index: -1; background: rgba(247, 185, 40, 0.28);
+  content: ''; position: absolute; inset: 0; z-index: -1; background: var(--st-sun);
   transform-origin: left; transform: scaleX(var(--load, 0)); transition: transform 0.25s ease;
 }
 .again.loading::after { content: attr(data-pct); margin-left: auto; padding-left: 10px; font-weight: 800; font-variant-numeric: tabular-nums; }
 .again.loading #again-sub { display: none; }
-.again .load-line { display: block; font-size: 14px; color: var(--st-chalk-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.again .load-line { display: block; font-size: 14px; color: rgba(13, 20, 48, 0.8); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .again.waiting > svg, .again.loading > svg { animation: again-pulse 1s ease-in-out infinite; }
 @keyframes again-pulse { 50% { opacity: 0.55; transform: scale(0.92); } }
 @media (prefers-reduced-motion: reduce) { .again.loading::before { transition: none; } .again.waiting > svg, .again.loading > svg { animation: none; } }
-.again:hover { background: rgba(31, 42, 82, 0.95); border-color: var(--st-sun); }
-.again > svg { flex: none; width: 40px; height: 40px; padding: 10px 9px 10px 11px; fill: var(--st-night); background: var(--st-sun); border-radius: 50%; box-shadow: 0 3px 0 var(--st-sun-deep); }
+.again:hover { background: #ffc53d; }
+.again > svg { flex: none; width: 42px; height: 42px; padding: 10px 9px 10px 11px; fill: var(--st-sun); background: var(--st-night); border-radius: 50%; }
 .again-text { min-width: 0; }
-.again b { display: block; font-family: var(--st-display); font-size: 18px; font-weight: 700; }
-.again #again-sub { display: block; font-size: 14px; color: var(--st-chalk-soft); }
+.again b { display: block; font-family: var(--st-display); font-size: 21px; font-weight: 700; line-height: 1.2; }
+.again #again-sub { display: block; font-size: 15px; font-weight: 600; color: rgba(13, 20, 48, 0.8); }
 
 /* Step 2: Alone and Together, two big cards; the age tick under Together for a new guest. */
 .mp-cards { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-items: start; margin: 0; }
@@ -312,12 +331,21 @@
 #start-panel #mode-start .seg-btn::before { top: -40px; right: -40px; }
 #start-panel .label { font-family: var(--st-display); font-size: 17px; font-weight: 600; }
 #start-panel .spawn-pick select { min-height: 40px; border-radius: var(--st-r-pill); padding-left: 16px; }
-/* The start buttons: pills of the brand, the one to press yellow with its edge. */
-#start-panel .start-choices .choice { min-height: 64px; border-radius: 20px; border-width: 2px; }
+/* The start buttons: Play (.main, src/ui/menu.ts startButtons) wide and yellow with its edge, the other ways to play small
+   and quiet beside it. */
+#start-panel .start-choices { display: flex; flex-wrap: wrap; }
+#start-panel .start-choices .choice { flex: 1 1 190px; min-height: 64px; border-radius: 20px; border-width: 2px; }
+#start-panel .start-choices .choice.main { flex: 2.2 1 280px; order: -1; }
 #start-panel .start-choices .choice b { font-family: var(--st-display); font-weight: 700; }
-#start-panel .start-choices > .choice:is(#choose-kbm, #choose-touch):not(:disabled):not(.loading),
-#start-panel .start-choices > #choose-pad.selected:not(:disabled):not(.loading) { box-shadow: 0 5px 0 var(--st-sun-deep); }
-#start-panel .start-choices:has(> #choose-pad.selected) > .choice:is(#choose-kbm, #choose-touch) { box-shadow: none; }
+#start-panel .start-choices .choice.main b { font-size: 25px; }
+#start-panel .start-choices .choice.main > span { font-size: 15px; font-weight: 600; }
+#start-panel .start-choices > .choice.main:not(:disabled):not(.loading) { box-shadow: 0 5px 0 var(--st-sun-deep); }
+#start-panel .start-choices > .choice:not(.main):not(:disabled):not(.loading) { color: var(--st-chalk); background: rgba(20, 29, 58, 0.94); border-color: var(--st-line); }
+#start-panel .start-choices > .choice:not(.main):not(:disabled):not(.loading):hover { background: var(--st-raised); }
+#start-panel .start-choices > .choice:not(.main):not(:disabled):not(.loading) > span { color: var(--st-chalk-soft); }
+#start-panel .start-choices > .choice:not(.main):not(:disabled):not(.loading) b { font-size: 17px; font-weight: 600; }
+/* Where it begins: its own row over the buttons. */
+#start-panel #step-play .label-row { justify-content: flex-start; }
 #start-panel .start-choices > .choice.play:not(:disabled):active { transform: translateY(4px); box-shadow: 0 1px 0 var(--st-sun-deep); }
 
 /* The note on phones and tablets is read on the first step; the later ones get its room. */
@@ -342,13 +370,20 @@
 @media (min-height: 521px) and (max-height: 900px) {
   #start-panel .start-brand .roof { width: 52px; }
   #start-panel .brand-word { font-size: 38px; }
-  #start-panel .intro { margin: 6px 0 10px; font-size: 18px; }
+  #start-panel .step-bar .intro { font-size: 18px; }
+  .step-bar { margin-top: 6px; }
   .step-title { margin: 4px 0 12px; font-size: 28px; }
   .who-card { padding: 16px 18px 16px; }
   .card-title { font-size: 23px; }
   .perks { font-size: 15px; gap: 3px; }
   .mp-card { min-height: 140px; }
   #start-panel .invite { margin-top: 14px; }
+}
+/* On a computer every step is as high as the highest, so the panel stands still while you click through. */
+@media (min-width: 900px) and (min-height: 700px) {
+  #overlay #start-panel:not(.hidden) { display: flex; flex-direction: column; min-height: 668px; }
+  #start-panel > * { flex: none; }
+  #start-panel > .mp-msg { margin-top: auto; }
 }
 /* The switch between the two who cards: only on a narrow screen (below). */
 .who-switch { display: none; }
@@ -378,7 +413,6 @@
   #start-panel #mode-start .seg-btn { padding: 12px 10px 14px; }
   #start-panel #mode-start .seg-btn b { font-size: 17px; }
   .welcome-name { font-size: 34px; }
-  #start-panel:not([data-step='1']) .intro { display: none; }
   .step-dots li.on .dot-l { display: none; }
   /* Alone and Together side by side, the age tick across both under them. */
   .mp-col { display: contents; }
@@ -504,8 +538,8 @@ body:has(#overlay:not(.hidden) > #start-panel:not(.hidden)) #full-btn { display:
 #start-panel .pair-or b { color: var(--st-chalk); letter-spacing: 0.08em; white-space: nowrap; }
 #start-panel .or-line { display: flex; align-items: center; gap: 10px; margin: 14px 0 0; font-size: 14px; font-weight: 800; color: var(--st-chalk-soft); }
 #start-panel .or-line::before, #start-panel .or-line::after { content: ''; flex: 1; height: 1px; background: var(--st-line); }
-/* Guest: "Different name" under the ready-made one. */
-#start-panel #nick-roll { display: inline-flex; align-items: center; gap: 8px; align-self: flex-start; margin-top: 8px; }
+/* The die beside the guest's name; with a controller its words show too. */
+#start-panel #nick-roll { display: inline-flex; flex: none; align-items: center; justify-content: center; gap: 8px; min-width: 48px; padding: 8px 12px; border-radius: 14px; }
 #start-panel #nick-roll svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round; }
 #start-panel #nick-roll svg circle { fill: currentColor; stroke: none; }
 /* The button hints, kept in view at the panel's foot while it scrolls. */

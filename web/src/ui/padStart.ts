@@ -3,8 +3,8 @@
  * as well"). Once a controller is seen (src/start.ts: connected, or a button pressed) the start panel goes into pad mode
  * for the rest of the visit. Pad mode only adds; the keyboard, mouse and touch flows stay as they are:
  *
- * - Guest: a name ready in the field (src/ui/guestName.ts, "Kerkuil-27"), so ✕ / A goes straight on; "Different name"
- *   rolls another, and typing still works. The menu keeps the name played with (briel.nickname, src/ui/menu.ts).
+ * - Guest: the ready name in the field (src/ui/startFlow.ts), so ✕ / A goes straight on; "Different name" rolls
+ *   another, and typing still works. The menu keeps the name played with (briel.nickname, src/ui/menu.ts).
  * - Log in: "Log in with your phone" first and big in the login card; pressed, the QR code and the 2-digit number show
  *   right in the card (src/ui/phonePair.ts, the same pairing as the account card). Name and password stay under it.
  * - The focus: a thick sun-yellow ring that grows a little (src/startScreen.css), on each step's likely choice
@@ -16,7 +16,6 @@
 import { btn, onPadLabels, type PadButton } from '../controls/padFamily';
 import { onLang, t, type PlainKey } from '../i18n';
 import type { Me } from '../net/client';
-import { guestName } from './guestName';
 import type { PadNav } from './padNav';
 import { PhonePair } from './phonePair';
 import type { StartFlow } from './startFlow';
@@ -55,7 +54,6 @@ export class PadStart {
         done: (username, role) => void this.hooks.begin()({ username, role }),
       },
     );
-    $('nick-roll').addEventListener('click', () => this.rollName());
     this.phoneGo.addEventListener('click', () => this.openPair());
     this.pairNew.addEventListener('click', () => void this.pair.start());
     onLang(() => this.drawHints(true));
@@ -73,7 +71,7 @@ export class PadStart {
     this.on = true;
     this.flow.padMode = true;
     this.panel.classList.add('pad-mode');
-    if (!this.hooks.session() && !this.nick.value.trim()) this.nick.value = guestName();
+    if (!this.hooks.session() && !this.nick.value.trim()) this.flow.rollName();
     // A narrow screen shows one who card: the guest's, unless the last visit logged in.
     if (this.flow.lastWho() !== 'account') this.flow.showCard('guest');
     this.flow.recommendZombies();
@@ -109,15 +107,6 @@ export class PadStart {
       const next = modes[(Math.max(0, now) + dir + modes.length) % modes.length];
       next?.click(); // the focus stays where it is: on Controller, the start
     }
-  }
-
-  private rollName(): void {
-    const old = this.nick.value.trim();
-    let name = guestName();
-    for (let i = 0; i < 5 && name === old; i++) name = guestName();
-    this.nick.value = name;
-    this.nick.dispatchEvent(new Event('input', { bubbles: true })); // a complaint about the name goes
-    this.flow.draw();
   }
 
   private pairOpen(): boolean {

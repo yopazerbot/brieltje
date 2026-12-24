@@ -5,9 +5,11 @@
  * body, the outfit, its colours and the skin (shared/look.mjs lists them). Each choice shows at once, on the preview
  * and on your own figure in the game; others see it as soon as the server has it (main.ts: the `look` message).
  *
- * main.ts opens it by itself once, while the game loads after the first start and no look is chosen yet (Yoshi, 19 Dec
- * 2026: "shouldn't we let people pick their character before the game loads?"): its button shows how far loading is
- * and then begins play. The menu's "Character" button opens it again. Esc, ○ (B) or Options closes it, as Done does; the D-pad moves between its buttons and ✕ (A)
+ * main.ts opens it by itself while the game loads after the first start (Yoshi, 19 Dec 2026: "shouldn't we let people
+ * pick their character before the game loads?"): the waiting screen, in place of the start panel. It has the controls
+ * for the way you play beside the choices, so no card with them opens over the first steps, and its button shows how far
+ * loading is and then begins play: the click also gives the game the mouse, which a browser only allows on one. On a
+ * phone only for a first visit, without the controls. The menu's "Character" button opens it again. Esc, ○ (B) or Options closes it, as Done does; the D-pad moves between its buttons and ✕ (A)
  * presses one (ui/padNav.ts). Loaded only when it first opens; every text goes in with textContent.
  */
 import './character.css';
@@ -42,9 +44,19 @@ export class CharacterPanel {
   /** Opened before play: the button reads Play, and until the game has loaded (`waiting`: how far, 0 to 1) it can't close. */
   private before = false;
   private waiting: number | null = null;
-  /** The game times its own drawing (the end of loading): the preview stands still, a new figure waits (`stale`). */
-  private still = false;
+  /** The controls beside the choices before play: what each does and its key (shortcuts.ts essentials). */
+  private keys: [string, string][] = [];
+  /** Whose figure it is, over the preview before play. */
+  private name = '';
+  /** What is loading now, on the button. */
+  private doing = '';
+  /**
+   * While the game loads: 'still' as it times its own frames (the graphics test: nothing else may draw, a new figure waits:
+   * `stale`), 'slow' while it warms up (a few pictures a second, and a choice shows at once), else null.
+   */
+  private pace: 'still' | 'slow' | null = null;
   private stale = false;
+  private drawn = 0;
   private nav = new PadNav(() => (this.open ? this.root : null));
   // The preview: its own small renderer, made when it opens and let go when it closes.
   private canvas = document.createElement('canvas');
@@ -102,16 +114,23 @@ export class CharacterPanel {
     onLang(() => this.open && this.build());
   }
 
-  /** Open with `look` (yours now) in your colour; `first`: by itself, before a look was chosen (a word above, no ×). */
-  show(look: Look, color: string, control: Control, first = false, before = false): void {
+  /**
+   * Open with `look` (yours now) in your colour; `first`: by itself, before a look was chosen (a word above, no ×).
+   * `before`: before play, with your name over the figure and the controls (none on a phone).
+   */
+  show(look: Look, color: string, control: Control, first = false, before: { name: string; keys: [string, string][] } | null = null): void {
     this.look = { ...look };
+    this.keys = before?.keys ?? [];
+    this.name = before?.name ?? '';
     this.color = color;
     this.control = control;
     this.first = first;
-    this.before = before;
+    this.before = !!before;
     this.waiting = before ? 0 : null;
     this.build();
     this.open = true;
+    this.root.classList.toggle('before', this.before);
+    document.body.classList.toggle('waiting', this.before); // the start panel makes room for it (character.css)
     if (document.pointerLockElement) document.exitPointerLock();
     this.root.classList.remove('hidden');
     this.root.classList.toggle('touch', control === 'touch');
@@ -128,6 +147,7 @@ export class CharacterPanel {
     this.closedAt = performance.now();
     this.nav.reset();
     this.root.classList.add('hidden');
+    this.pace = null;
     this.stopPreview();
     if (this.root.contains(document.activeElement)) (document.activeElement as HTMLElement).blur();
     this.onClose(click);
@@ -141,10 +161,11 @@ export class CharacterPanel {
     else if (p.confirmPressed) this.nav.press();
   }
 
-  /** Before play (main.ts): how far the game has loaded (0 to 1), or null once it is ready: the button then begins play. */
-  setLoading(share: number | null): void {
-    if (!this.before || share === this.waiting) return;
+  /** Before play (main.ts): how far the game has loaded (0 to 1) and what it does, or null once it is ready: the button then begins play. */
+  setLoading(share: number | null, doing = ''): void {
+    if (!this.before || (share === this.waiting && doing === this.doing)) return;
     this.waiting = share;
+    this.doing = doing;
     this.showDone();
     if (share !== null || !this.open) return;
     const done = this.root.querySelector<HTMLElement>('.char-done');
@@ -152,11 +173,11 @@ export class CharacterPanel {
     else if (this.control === 'kbm') done?.focus({ preventScroll: true });
   }
 
-  /** The game times its own drawing, or no longer: the preview stands still meanwhile and a new figure waits for the end. */
-  hold(on: boolean): void {
-    if (this.still === on) return;
-    this.still = on;
-    if (on || !this.stale) return;
+  /** How the preview goes on while the game loads (`pace`). */
+  hold(pace: 'still' | 'slow' | null): void {
+    if (this.pace === pace) return;
+    this.pace = pace;
+    if (pace === 'still' || !this.stale) return;
     this.stale = false;
     this.remakeFigure();
   }
@@ -165,7 +186,8 @@ export class CharacterPanel {
     const done = this.root.querySelector<HTMLButtonElement>('.char-done');
     if (!done) return;
     done.disabled = this.waiting !== null;
-    done.textContent = this.waiting !== null ? `${t('look.loading')} ${Math.round(this.waiting * 100)}%` : t(this.before ? 'look.play' : 'look.done');
+    done.textContent = this.waiting !== null ? `${this.doing || t('look.loading')} ${Math.round(this.waiting * 100)}%` : t(this.before ? 'look.play' : 'look.done');
+    done.classList.toggle('ready', this.before && this.waiting === null);
     // While it loads it is a bar that fills, not a button that does nothing (character.css).
     if (this.waiting !== null) {
       done.setAttribute('aria-busy', 'true');
@@ -196,7 +218,7 @@ export class CharacterPanel {
     const title = el('h2', '', t('look.title'));
     title.id = 'char-title';
     head.append(title, el('p', 'char-sub', t(this.first ? 'look.firstSub' : 'look.sub')));
-    if (!this.first) {
+    if (!this.first && !this.before) {
       const x = el('button', 'char-x', '×');
       x.type = 'button';
       x.tabIndex = -1;
@@ -205,6 +227,7 @@ export class CharacterPanel {
       head.append(x);
     }
     const stage = el('div', 'char-stage');
+    if (this.name) stage.append(el('p', 'char-name', this.name)); // a player's name: text, never HTML
     stage.append(this.canvas, el('p', 'char-turn', t(this.control === 'touch' ? 'look.turnTouch' : 'look.turn')));
     const opts = el('div', 'char-opts');
     const group = (label: Key, row: HTMLElement) => {
@@ -261,6 +284,13 @@ export class CharacterPanel {
     foot.append(any, done);
     const body = el('div', 'char-body');
     body.append(stage, opts);
+    if (this.keys.length) {
+      const keys = el('section', 'char-keys');
+      const list = el('dl', '');
+      for (const [what, how] of this.keys) list.append(el('dt', '', what), el('dd', '', how));
+      keys.append(el('h3', '', t('cc.title')), list, el('p', 'char-more', t('cc.more')));
+      body.append(keys);
+    }
     panel.append(head, body, foot);
     this.root.replaceChildren(panel);
     this.mark();
@@ -291,9 +321,11 @@ export class CharacterPanel {
     this.last = performance.now();
     const tick = (now: number) => {
       if (!this.open || !this.renderer) return;
-      const dt = Math.min(0.05, (now - this.last) / 1000);
+      const dt = Math.min(0.12, (now - Math.max(this.last, this.drawn)) / 1000);
       this.last = now;
-      if (this.still) return void (this.frame = requestAnimationFrame(tick)); // nothing drawn beside the game's timed frames
+      // Nothing drawn beside the game's timed frames; while it warms up a few a second, the chip is the game's.
+      if (this.pace === 'still' || (this.pace === 'slow' && now - this.drawn < 100)) return void (this.frame = requestAnimationFrame(tick));
+      this.drawn = now;
       const w = this.canvas.clientWidth;
       const h = this.canvas.clientHeight;
       // The size the renderer gives the picture (at most 2 pixels a point, rounded down): compared with the screen's own
@@ -307,7 +339,7 @@ export class CharacterPanel {
       }
       if (this.drag === null) this.turn += dt * 0.35;
       // Opened before the figure's model was in (from the map at the start): made as soon as it is, else the preview stays empty.
-      if (!this.figure && now - this.retried > 500) {
+      if (this.missing && now - this.retried > 200) {
         this.retried = now;
         this.remakeFigure();
       }
@@ -330,12 +362,18 @@ export class CharacterPanel {
   }
 
   private retried = 0;
+  /** The figure of the look chosen isn't there yet: asked for again until it is. */
+  private missing = true;
 
+  /** The figure in the look chosen; until its clothes are in (fetched the first time) the one before stays. */
   private remakeFigure(): void {
-    if (this.still) return void (this.stale = true);
+    if (this.pace === 'still') return void (this.stale = true);
+    const next = this.renderer && this.make(this.look, this.color, this.renderer);
+    this.missing = !next;
+    if (!next) return;
     this.dropFigure();
-    this.figure = this.renderer && this.make(this.look, this.color, this.renderer);
-    if (this.figure) this.scene.add(this.figure.root);
+    this.figure = next;
+    this.scene.add(next.root);
   }
 
   /** Standing, no gun in hand. */

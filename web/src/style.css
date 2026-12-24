@@ -367,6 +367,19 @@ body.paintball #killfeed .kf.me { border-color: var(--paint); }
   display: none; white-space: nowrap;
 }
 #capture-hint.show { display: block; }
+/* The first steps' line (src/ui/firstSteps.ts), in the same place: a key and what it does, fading in and out. */
+#step-line {
+  position: absolute; left: 50%; bottom: 96px; transform: translate(-50%, 6px); display: flex; align-items: center; gap: 10px;
+  padding: 7px 16px 7px 8px; font-size: 16px; font-weight: 600; white-space: nowrap; background: var(--panel); border-radius: 10px;
+  opacity: 0; visibility: hidden; transition: opacity 0.3s, transform 0.3s, visibility 0s 0.3s;
+}
+#step-line.show { opacity: 1; visibility: visible; transform: translate(-50%, 0); transition: opacity 0.3s, transform 0.3s; }
+#step-line kbd {
+  padding: 3px 10px; font: 800 15px/1.3 var(--font); color: var(--dusk); background: var(--lamp); border-radius: 7px;
+  box-shadow: 0 2px 0 rgba(0, 0, 0, 0.5); text-shadow: none;
+}
+body.touch #step-line { bottom: auto; top: 88px; font-size: 14px; }
+@media (prefers-reduced-motion: reduce) { #step-line, #step-line.show { transform: translate(-50%, 0); transition: none; } }
 /* Both at once: the prompt goes over the hint (under it the hint lay across the health), and beside the portal's list
    instead of under it. */
 #prompt:has(+ #capture-hint.show) { bottom: 136px; }

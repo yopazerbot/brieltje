@@ -2,10 +2,13 @@
  * The start screen's three steps (Yoshi, 8 Nov 2026: "I first want people to select if they play as guests or if
  * they want to log in. Then they choose solo or multiplayer."):
  *
- * 1. Who are you? Log in right in its card (name, password, the eye), or play as a guest under a name. Making an
- *    account and logging in with the phone open the account card (src/ui/account.ts). With a session already
- *    (its cookie), a welcome back in place of the two cards, with Switch account and Log out.
- * 2. Alone or together? A guest ticks "I'm 13 or older" for Together; an account did at sign-up.
+ * 1. Who are you? Play as a guest, with a name ready (src/ui/guestName.ts; typed over or rolled again), so one press goes
+ *    on; or log in right in its card (name, password, the eye), folded to one button for anyone who didn't log in here
+ *    before, open and first for who did (Yoshi, 24 Dec 2026: "smooth, uninterrupted, low friction as it's the first
+ *    impression"). Making an account and logging in with the phone open the account card (src/ui/account.ts). With a
+ *    session already (its cookie), a welcome back in place of the two cards, with Switch account and Log out.
+ * 2. Alone or together? A guest ticks "I'm 13 or older" for Together; an account did at sign-up. Together pressed first
+ *    asks for the tick, and the tick then goes on by itself.
  * 3. The game: Zombies first (Yoshi: "they should be encouraged to pick a specific game mode, for example,
  *    zombie"), then Paintball, Action and Explore; for Zombies where alone, or a room together (to join, or for an
  *    account to open); then the start buttons (src/ui/menu.ts). Zombies is no weapon mode of its own: it plays with
@@ -15,13 +18,14 @@
  * Back (or ○ on the controller, src/start.ts) goes one step back. The last visit's choices are remembered in this
  * browser (localStorage briel.start: guest or account, alone or together, the controls; the mode and the place
  * are kept by the menu and src/start.ts), so a returning player goes through with one press per step, or with
- * "Play again as before" in one.
+ * "Play again as before" in one: first on step 1, and its yellow button. Enter presses what is most likely next, also
+ * before anything on the page has the focus.
  *
  * What a player or the server typed goes into the page as text only (textContent).
  */
 import { onLang, portalName, t } from '../i18n';
 import { api, errorText, type Me, type RoomEntry } from '../net/client';
-import { ownName } from './guestName';
+import { guestName, ownName } from './guestName';
 import { keepLogin } from './keepLogin';
 import type { ControlMode, PlayMode } from './menu';
 
@@ -112,6 +116,10 @@ export class StartFlow {
   private busy = false;
   private reveal = false;
   private last = loadLast();
+  /** The name the game made up (guestName), until it is typed over. */
+  private made = '';
+  /** Together was pressed without the age tick: the tick goes on by itself. */
+  private wantsMulti = false;
   /** Zombies picked (step 3). */
   private zombiesOn = store.get(START_MODE) === 'zombies';
   /** The Zombies rooms open now (together), and the one picked: an id, 'new' (open one) or none. */
@@ -130,6 +138,11 @@ export class StartFlow {
       e.preventDefault();
       this.asGuest();
     });
+    // A name is ready for a new guest; the first click on it selects it, so typing replaces it.
+    if (!this.nick.value.trim()) this.rollName();
+    this.nick.addEventListener('focus', () => this.nick.value === this.made && this.nick.select());
+    $('nick-roll').addEventListener('click', () => this.rollName());
+    $('login-open').addEventListener('click', () => this.openLogin());
     this.loginForm.addEventListener('submit', (e) => {
       e.preventDefault();
       void this.login();
@@ -151,15 +164,38 @@ export class StartFlow {
     $('welcome-go').addEventListener('click', () => this.show(2));
     $('welcome-switch').addEventListener('click', () => {
       this.hooks.logout();
-      if (!coarse() && !this.padMode) this.loginName.focus();
+      this.openLogin();
     });
     // Step 2: a card is the choice and goes on at once.
     document.querySelectorAll<HTMLButtonElement>('#mp-choice [data-mp]').forEach((b) => b.addEventListener('click', () => this.pickMp(b)));
-    $<HTMLInputElement>('mp-age').addEventListener('change', () => this.hooks.say(null));
+    $<HTMLInputElement>('mp-age').addEventListener('change', () => {
+      this.hooks.say(null);
+      const multi = document.querySelector<HTMLButtonElement>('#mp-choice [data-mp=multi]')!;
+      if (this.wantsMulti && this.hooks.ageOk() && this.step === 2) this.pickMp(multi);
+    });
     $('again').addEventListener('click', () => this.again());
     // A narrow screen shows one who card at a time: the remembered one, else logging in.
-    document.querySelectorAll<HTMLButtonElement>('.who-switch [data-who]').forEach((b) => b.addEventListener('click', () => this.showCard(b.dataset.who as 'login' | 'guest')));
-    this.showCard(this.last?.who === 'guest' ? 'guest' : 'login');
+    document.querySelectorAll<HTMLButtonElement>('.who-switch [data-who]').forEach((b) => b.addEventListener('click', () => {
+      this.showCard(b.dataset.who as 'login' | 'guest');
+      this.loginForm.classList.remove('folded'); // asked for: its fields at once
+    }));
+    // Logged in here before: the login first, with its fields. Anyone else: the guest's card, ready to go.
+    const known = this.last?.who === 'account';
+    if (known) {
+      $('who-box').before(this.loginForm);
+      this.loginForm.classList.remove('folded');
+      $('who-cards').dataset.first = 'login';
+    }
+    this.showCard(known ? 'login' : 'guest');
+    // Enter with the focus nowhere: the likely next press, as with the button focused.
+    window.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter' || e.repeat || e.defaultPrevented || document.activeElement !== document.body) return;
+      if (this.panel.closest('.hidden') || document.querySelector('dialog[open], #char:not(.hidden)')) return;
+      const next = this.defaultControl(this.padMode);
+      if (next instanceof HTMLInputElement) next.focus();
+      else next?.click();
+      e.preventDefault();
+    });
     // Remembered: alone or together, picked before anything is pressed.
     if (this.last) this.selectMp(this.last.mp);
     // Step 3: Zombies, or a weapon mode (the menu keeps that one); where Zombies is played, remembered.
@@ -327,17 +363,13 @@ export class StartFlow {
   defaultControl(pad = false): HTMLElement | null {
     const session = this.hooks.session();
     if (this.step === 1) {
-      if (pad && this.padMode) {
-        // A controller: the last visit again in one press, else going on as the session, the phone for an account,
-        // or the guest's ready name.
-        if (!$('again').classList.contains('hidden')) return $('again');
-        if (session) return $('welcome-go');
-        return this.last?.who === 'account' ? $('login-phone') : $('guest-go');
-      }
+      // The last visit again in one press, else going on as the session, the login of who logged in before (with a
+      // controller the phone's), or the guest's ready name.
+      if (!$('again').classList.contains('hidden')) return $('again');
       if (session) return $('welcome-go');
-      if (this.last?.who === 'account') return coarse() ? $('login-go') : this.loginName.value ? this.loginPass : this.loginName;
-      if (this.nick.value.trim()) return $('guest-go');
-      return coarse() ? $('guest-go') : this.nick;
+      if (this.last?.who !== 'account') return this.nick.value.trim() || coarse() ? $('guest-go') : this.nick;
+      if (pad && this.padMode) return $('login-phone');
+      return coarse() ? $('login-go') : this.loginName.value ? this.loginPass : this.loginName;
     }
     if (this.step === 2) return document.querySelector<HTMLElement>('#mp-choice [data-mp].selected') ?? document.querySelector<HTMLElement>('#mp-choice [data-mp=solo]');
     if (pad) return $('choose-pad');
@@ -380,6 +412,29 @@ export class StartFlow {
     } catch {
       // private window: for this visit
     }
+  }
+
+  /** Another ready name in the guest's field (its die, and a new visitor's first one). */
+  rollName(): void {
+    const old = this.nick.value.trim();
+    this.made = guestName();
+    for (let i = 0; i < 5 && this.made === old; i++) this.made = guestName();
+    this.nick.value = this.made;
+    this.nick.dispatchEvent(new Event('input', { bubbles: true })); // a complaint about the name goes
+    this.draw();
+  }
+
+  /** The name a guest typed, not one the game made up: what a new account's form starts with (src/ui/account.ts). */
+  typedNick(): string {
+    const name = this.nick.value.trim();
+    return name === this.made ? '' : name;
+  }
+
+  /** The login card with its fields, ready to type in (on a touch screen without its keyboard over it). */
+  openLogin(): void {
+    this.loginForm.classList.remove('folded');
+    this.showCard('login');
+    if (!coarse() && !this.padMode) this.loginName.focus();
   }
 
   /** The guest's name typed: on to step 2, or the field asks for it. */
@@ -443,6 +498,7 @@ export class StartFlow {
   private pickMp(b: HTMLButtonElement): void {
     const multi = b.dataset.mp === 'multi';
     this.selectMp(multi ? 'multi' : 'solo');
+    this.wantsMulti = multi;
     if (multi && !this.hooks.session()) {
       if (!this.hooks.ageOk()) {
         this.hooks.say(() => t('err.age'));
@@ -525,7 +581,7 @@ export class StartFlow {
         t(this.last.mp === 'multi' ? 'start.together' : 'start.alone'),
         this.zombiesOn ? t('game.zombies') : label('#mode-start [data-play].selected b'),
         room ? (room.kind === 'none' ? '' : portalName({ id: room.place, name: room.place })) : option(this.zombiesOn ? this.zPlace : $<HTMLSelectElement>('spawn')),
-        label(`#choose-${this.againControl(this.last)} b`),
+        t(`choose.${this.againControl(this.last)}`),
       ];
       $('again-sub').textContent = parts.filter(Boolean).join(' · ');
     }

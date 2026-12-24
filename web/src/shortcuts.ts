@@ -110,6 +110,8 @@ const TABLE = {
   sound: { kbm: named('Shift+M') },
   /** A timed route's race, started and stopped (world/goals.ts): K is free on foot, in a car and on a bike, as the D-pad's right. */
   race: { kbm: place('KeyK'), pad: say('key.dpadRight'), touch: say('tctl.raceHow') },
+  /** The Things to do board, opened and closed (ui/thingsBoard.ts); with a controller or touch from the menu. */
+  things: { kbm: place('KeyJ') },
   /** Whistle for a horse (world/horseCall.ts): H as in the big westerns, the D-pad's left (free while playing), Use held on touch. */
   whistle: { kbm: place('KeyH'), pad: say('key.dpadLeft'), touch: say('tctl.whistleHow') },
 } satisfies Record<string, Entry>;
@@ -221,6 +223,7 @@ function padOrKeyGroups(control: 'kbm' | 'pad', action: boolean): Group[] {
         // A football (world/football.ts): Use next to it; in Explore a click too, as for doors.
         [t('ctl.kick'), t('ctl.kickHow', { use: action ? k('use') : t('key.or', { a: k('click'), b: k('use') }), run: k('sprint') })],
         [t('ctl.race'), k('race')],
+        ...(kbm ? [[t('todo.menu'), k('things')]] as [string, string][] : []),
         [t('ctl.report'), kbm ? 'F1' : t('ctl.reportHow')], // ui/report.ts
       ],
     },

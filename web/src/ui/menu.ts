@@ -185,7 +185,26 @@ export class Menu {
       b.classList.toggle('selected', kind === choice);
       b.querySelector('span')!.textContent = kind === 'auto' ? moveKeys() : kind === 'azerty' ? 'Z Q S D' : 'W A S D';
     });
-    $('kbm-sub').textContent = t('choose.kbmSub', { wasd: moveKeys() });
+    this.startButtons();
+  }
+
+  /**
+   * The start screen's buttons: the one most likely used says Play, with what you play with under it. That is the
+   * controller once one is connected, else the keyboard (or the touch screen, where the keyboard's button is hidden:
+   * src/start.ts). The others are quieter and named by their device.
+   */
+  startButtons(): void {
+    const main = this.padConnected ? 'pad' : $('choose-kbm').classList.contains('hidden') ? 'touch' : 'kbm';
+    const say = (mode: ControlMode, sub: string) => {
+      const b = $(`choose-${mode}`);
+      const name = t(`choose.${mode}`);
+      b.classList.toggle('main', mode === main);
+      b.querySelector('b')!.textContent = mode === main ? t('choose.play') : name;
+      b.querySelector('span:not(.load-line)')!.textContent = mode === main && mode !== 'pad' ? name : sub;
+    };
+    say('kbm', t('choose.kbmSub', { wasd: moveKeys() }));
+    say('touch', t('choose.touchSub'));
+    say('pad', this.padConnected ? t('pad.connected', { key: btn('south'), name: familyName() }) : t('pad.connect'));
   }
 
   /** The button-name choice in Settings, each with its four face buttons (Automatic: the controller's). */
@@ -436,6 +455,10 @@ export class Menu {
     }
   }
   private toldPct = -1;
+  /** What is loading now, for the waiting screen's button (ui/character.ts). */
+  get loadingNow(): string {
+    return this.loadText();
+  }
 
   private showProgress(): void {
     const line = this.chosen?.querySelector('.load-line');
@@ -532,7 +555,7 @@ export class Menu {
     this.padText = key;
     this.padConnected = !!name;
     this.updateSwitch();
-    $('pad-state').textContent = name ? t('pad.connected', { key: btn('south'), name: familyName() }) : t('pad.connect');
+    this.startButtons();
     $('choose-pad').classList.toggle('selected', !!name);
   }
 }

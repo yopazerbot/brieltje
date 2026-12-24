@@ -348,6 +348,9 @@ export class Goals {
     this.hit = true;
   }
 
+  /** You have taken a few steps (main.ts): a race is on offer from then on, not across the first seconds of a visit. */
+  settled = false;
+
   /**
    * The game's one-line prompt (main.ts): `text` as it is, or when it says nothing the race on offer with its key
    * ("K  Start the timed route: Round Briel by car"). The offer counts down only while it shows here.
@@ -473,7 +476,7 @@ export class Goals {
       return;
     }
     // On offer, or a finish's result showing: the route, how to start it with touch controls, and your best.
-    const offered = ROUTE_LIST.find((r) => r.id === this.race.offer) ?? armed;
+    const offered = (this.settled ? ROUTE_LIST.find((r) => r.id === this.race.offer) : undefined) ?? armed;
     if (!offered) {
       this.hud.set('', '', null);
       return;
