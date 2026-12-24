@@ -8,6 +8,7 @@ import { sound } from '../sound';
 import { figureShadowMesh } from './figureShadows';
 import type { CrowdBase, Look } from './crowd';
 import { hear, held, lot, STRAY_M, type Fright, type Hearer } from './fright';
+import { Leads } from './leads';
 import { LimpCrowd, limpRig, type Fallen, type LimpRig } from './limpCrowd';
 import { noShoot } from '../../shared/zones.mjs';
 import { buildVillagers, dice, rebuildHub, villagerPose, VILLAGER_DOWN_S, type VillagerDef, type VillagerPaths, type VillagerPose, type VillagerSet } from '../../shared/villagers.mjs';
@@ -49,6 +50,8 @@ import { buildVillagers, dice, rebuildHub, villagerPose, VILLAGER_DOWN_S, type V
  * on Low and on phones), and the model and the paths load the first time they are needed.
  */
 const URL_GLB = '/models/villagers.glb';
+/** The dog, sculpted, with its skeleton and clips (tools/village_dogs.py): in place of the one in villagers.glb */
+const URL_DOG = '/models/dogs.glb';
 const KINDS = ['man', 'woman', 'elder', 'teen', 'child', 'cyclist', 'dog'] as const;
 const MAN = 0, WOMAN = 1, ELDER = 2, TEEN = 3, CHILD = 4, BIKE = 5, DOG = 6;
 const MAX = [16, 16, 10, 10, 12, 12, 8];
@@ -118,6 +121,8 @@ const LIMP_FALLING = 6;
 const LIMP_LIE = 3.2;
 
 const UMB = 1, BAG = 2, HAT = 4, SCARF = 8, SPECS = 16, HAIR_A = 32, HAIR_B = 64, BEARD = 128;
+/** In a dog's flags: dark over its back and tan below, a shepherd's coat, rather than with white (world/dogCoat.ts) */
+export const SADDLE = 512;
 
 type Mode = 'walk' | 'cross' | 'stand' | 'sit' | 'ride' | 'follow' | 'hub' | 'down';
 interface Clip {
@@ -135,6 +140,8 @@ export interface Kind {
   look: THREE.InstancedBufferAttribute;
   /** Its recorded walks and strolls, by clip name (walkOf) */
   ways: string[];
+  /** Drawn this many times over, its fur (world/dogCoat.ts); once when left out */
+  layers?: number;
 }
 /** A villager near enough to draw: what this page shows of it. */
 interface V {
@@ -234,9 +241,15 @@ const SHOE_W = [5, 3, 2, 4, 1, 1, 1];
 const ACCS = ['#5b5e63', '#26304a', '#5e2430', '#b58b32', '#222224', '#d8cfbd', '#2f4a36', '#9b2c2c', '#5a3a26'];
 const ACC2S = ['#8c2f2f', '#2b3d6b', '#c9a14a', '#3a3a3a', '#6b4a7a', '#d8d2c4', '#2e6b5c', '#b5562f', '#7d7f84'];
 const FRAMES = ['#2f5f8a', '#8a2f2f', '#2e2e30', '#e0ddd5', '#3d6b45', '#6b6f75', '#c26a2a', '#1f3f6a'];
-const COATS = ['#2a2420', '#6b4a2a', '#c9a66b', '#e8dcc4', '#8a5a32', '#3a3a3c', '#b07a40', '#d8c8a8'];
-const PATCHES = ['#e8dcc4', '#f1ece2', '#c9a66b', '#2a2420', '#8a6a4a'];
-const COLLARS = ['#b02a2a', '#1f3f8a', '#2b6b3a', '#e3b21f', '#7a3b8a'];
+/** Dogs as you meet them here: the coat, its white (or its tan, under a dark saddle). First those with hanging ears, then the long-haired. */
+type Coat = readonly [string, string, boolean?];
+const SMOOTH_COATS: readonly Coat[] = [
+  ['#1f1b19', '#2a2421'], ['#b3946a', '#cdb998'], ['#cdbd9f', '#ded4c0'], ['#3f2a1f', '#4b3428'], ['#6b4a37', '#dad1c3'], ['#24201d', '#e8e1d5'],
+];
+const LONG_COATS: readonly Coat[] = [['#1d1a18', '#e9e3d8'], ['#1f1a17', '#836a4e', true], ['#634938', '#dad1c5'], ['#55514c', '#dfd9ce']];
+/** Where the lead clips on, on the standing dog: the collar's back (tools/village_dogs.py COLLAR) */
+const COLLAR = new THREE.Vector3(0, 0.668, 0.248);
+const COLLARS = ['#7c2420', '#24406b', '#2c2926', '#5d3c24', '#35533a', '#8a6a2c'];
 
 /** The dice the picks below throw: the villager's own while it is dressed (the same clothes on every page), else any. */
 let rnd: () => number = Math.random;
@@ -381,6 +394,7 @@ function shadowPatches(n: number): THREE.InstancedMesh {
 const _m = new THREE.Matrix4();
 const _q = new THREE.Quaternion();
 const _v = new THREE.Vector3();
+const _v2 = new THREE.Vector3();
 const _s = new THREE.Vector3();
 const _q2 = new THREE.Quaternion();
 const _p: VillagerPose = { x: 0, z: 0, yaw: 0, hx: 0, hz: 1, speed: 0, here: true, road: false, sit: false, talk: false };
@@ -450,7 +464,10 @@ export class Villagers {
   /** Which rows are a football kit's (they name the socks' colour) */
   private inKit = new Uint8Array(PALETTE_ROWS);
   private patches = shadowPatches(96);
-  private leashes: THREE.LineSegments;
+  private leads: Leads;
+  /** Per kind where a lead is held: in the right hand, or at a dog's collar; and how to read it off the bone picture */
+  private holds: ({ bone: number; at: THREE.Vector3 } | null)[] = [];
+  private frameOf: ((row: number, bone: number, out: THREE.Matrix4) => THREE.Matrix4) | null = null;
   /** Those near enough to draw, by number; `order` the same, nearest first */
   private active = new Map<number, V>();
   private order: V[] = [];
@@ -490,15 +507,8 @@ export class Villagers {
     this.palTex.colorSpace = THREE.SRGBColorSpace;
     this.palTex.needsUpdate = true;
     for (let i = PALETTE_ROWS - 1; i >= 0; i--) this.palFree.push(i);
-    // The dogs' leads: three segments each, sagging a little, one draw for all.
-    const lg = new THREE.BufferGeometry();
-    lg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(MAX[DOG] * 6 * 3), 3).setUsage(THREE.DynamicDrawUsage));
-    lg.setDrawRange(0, 0);
-    this.leashes = new THREE.LineSegments(lg, new THREE.LineBasicMaterial({ color: '#3a2a22' }));
-    this.leashes.frustumCulled = false;
-    this.leashes.userData.ignoreRay = true;
-    this.leashes.raycast = () => {};
-    this.group.add(this.leashes);
+    this.leads = new Leads(MAX[DOG]);
+    this.group.add(this.leads.mesh);
   }
 
   /** Out (true) or not: they fade in or out. The first `true` loads the model and the paths. */
@@ -555,7 +565,7 @@ export class Villagers {
       // A frame between the steps: the model unpacked, the paths, the figures and the shaders in one go
       // stopped the game for 80 ms.
       const frame = nextFrame; // in a hidden tab, where no frame comes, at once (src/pause.ts)
-      const [gltf, data] = await Promise.all([new GLTFLoader().loadAsync(URL_GLB), import('../data/villagers.json')]);
+      const [gltf, data, dog] = await Promise.all([new GLTFLoader().loadAsync(URL_GLB), import('../data/villagers.json'), new GLTFLoader().loadAsync(URL_DOG).catch(() => null)]);
       await frame();
       this.data = (data.default ?? data) as unknown as VillagerPaths;
       this.set = buildVillagers(this.data);
@@ -563,7 +573,7 @@ export class Villagers {
       for (const id of [...this.downs.keys()]) if (id >= this.set.list.length) this.downs.delete(id);
       for (const id of [...this.paints.keys()]) if (id >= this.set.list.length) this.paints.delete(id);
       await frame();
-      this.build(gltf);
+      this.build(gltf, dog);
       this.hubLen = this.set.hubs.map(() => -1);
       this.hubDone = this.set.hubs.map(() => false);
       this.hubTried = this.set.hubs.map(() => -1e9);
@@ -589,8 +599,13 @@ export class Villagers {
     }
   }
   /** Every kind's clips sampled into the bone picture, and an instanced mesh per kind. */
-  private build(gltf: { scene: THREE.Group; animations: THREE.AnimationClip[] }): void {
+  private build(gltf: { scene: THREE.Group; animations: THREE.AnimationClip[] }, dog: { scene: THREE.Group; animations: THREE.AnimationClip[] } | null): void {
     const scene = gltf.scene;
+    if (dog?.scene.getObjectByName('vil_dog')) {
+      scene.getObjectByName('vil_dog')?.removeFromParent();
+      scene.add(dog.scene);
+      gltf.animations = [...gltf.animations.filter((c) => !c.name.startsWith('dog_')), ...dog.animations];
+    }
     scene.updateMatrixWorld(true);
     const mixer = new THREE.AnimationMixer(scene);
     const rest: { o: THREE.Object3D; p: THREE.Vector3; q: THREE.Quaternion; s: THREE.Vector3 }[] = [];
@@ -665,6 +680,24 @@ export class Villagers {
     this.boneTex.generateMipmaps = false;
     this.boneTex.needsUpdate = true;
     this.boneTex.onUpdate = (tex: THREE.Texture) => (tex.userData.up = true);
+    this.frameOf = (row, bone, m) => {
+      const f = (i: number) => THREE.DataUtils.fromHalfFloat(out[place(row) + bone * 12 + i]);
+      return m.set(f(0), f(1), f(2), f(3), f(4), f(5), f(6), f(7), f(8), f(9), f(10), f(11), 0, 0, 0, 1);
+    };
+    this.holds = found.map((f, k) => {
+      const { bones, boneInverses } = f.mesh.skeleton;
+      const rest = (name: string) => {
+        const i = bones.findIndex((b) => b.name === `${KINDS[k]}_${name}`);
+        return i < 0 ? null : { bone: i, at: new THREE.Vector3().applyMatrix4(_m.copy(boneInverses[i]).invert()) };
+      };
+      if (k === DOG) {
+        const neck = rest('Neck');
+        return neck && { bone: neck.bone, at: COLLAR.clone() };
+      }
+      const [hand, arm] = [rest('HandR'), rest('LowerArmR')];
+      if (hand && arm) hand.at.addScaledVector(arm.at.sub(hand.at).normalize(), -0.085); // in the palm
+      return hand;
+    });
     this.limp = new LimpCrowd({ tex: this.boneTex, at: place }, Array.from({ length: LIMP_ROWS }, (_, i) => rows.length + i), this.world, LIMP_FALLING);
     this.limpRigs = found.map((f, k) => (k === BIKE || k === DOG ? null : limpRig(f.mesh, `${KINDS[k]}_`, TALL[k])));
     const material = villagerMaterial(this.boneTex, this.palTex, wrap, width);
@@ -709,9 +742,14 @@ export class Villagers {
   private async bringCrowd(kit = false): Promise<void> {
     if (!this.crowdBase || !this.renderer) return;
     try {
-      const { loadCrowd, URL_KIT } = await import('./crowd');
-      const got = await loadCrowd(this.crowdBase, this.renderer, kit ? URL_KIT : undefined);
+      const base = this.crowdBase;
+      const [{ loadCrowd, URL_KIT }, dogs] = await Promise.all([import('./crowd'), kit ? null : import('./dogCoat').then((m) => m.loadDogs(base)).catch(() => null)]);
+      const got = await loadCrowd(base, this.renderer, kit ? URL_KIT : undefined);
       if (!got) return;
+      if (dogs) {
+        got.group.add(...dogs.group.children);
+        got.looks.set('dog', dogs.looks);
+      }
       this.group.add(got.group);
       if (this.compile) {
         // Shown for the moment the shaders are gathered (nothing is drawn), as `load` does.
@@ -1311,10 +1349,12 @@ export class Villagers {
     cols[15] = '#e6e3dc';
     let f = 0;
     if (k === DOG) {
-      cols[2] = pick(COATS);
-      cols[3] = chance(0.6) ? pick(PATCHES) : cols[2];
+      const long = chance(0.5);
+      const [own, second, saddle] = pick(long ? LONG_COATS : SMOOTH_COATS);
+      cols[2] = own;
+      cols[3] = second;
       cols[5] = pick(COLLARS);
-      f |= chance(0.6) ? HAIR_A : HAIR_B;
+      f |= (long ? HAIR_B : HAIR_A) | (saddle ? SADDLE : 0);
     } else {
       // Its hair: one of two styles a kind has (tools/villagers.py HAIRS: the man parted or cropped, the woman to the
       // shoulders or short, a child long or short), and a beard for some grown-up men.
@@ -1332,7 +1372,7 @@ export class Villagers {
     if (set) for (const [i, col] of Object.entries(set)) cols[Number(i)] = col;
     // Which of its kind's people it is near by (world/crowd.ts): the last of its dice, so all it had before stays as it
     // was. A football kit (it names the socks' colour) has people of its own.
-    this.lookOf[v.pal] = Math.floor(rnd() * 255);
+    this.lookOf[v.pal] = k === DOG ? (f & HAIR_B ? 1 : 0) : Math.floor(rnd() * 255); // a dog's by its ears (world/dogCoat.ts)
     this.inKit[v.pal] = set && 7 in set ? 1 : 0;
     // Flags given for someone else's figure keep a head of hair: its own pick when they name none.
     v.flags = flags === undefined ? f : flags & (HAIR_A | HAIR_B) ? flags : flags | (f & (HAIR_A | HAIR_B));
@@ -1625,7 +1665,7 @@ export class Villagers {
       else if (v.def.lead) want = 'WalkLead';
       else want = this.walkOf(v, k, v.pk ? 'Pk' : '');
     } else if (v.flags & UMB) want = 'WalkUmb';
-    else if (v.kind === DOG && v.still > 4) want = 'Sit';
+    else if (v.kind === DOG && v.still > 4) want = this.goOn(v, k, 'Sit');
     else if (v.talk && v.kind !== CHILD) want = v.id & 1 && k.clips.has('Talk2') ? 'Talk2' : 'Talk';
     else want = this.goOn(v, k, 'Idle');
     if (!k.clips.has(want)) want = k.clips.has('Idle') ? 'Idle' : 'Ride';
@@ -1695,6 +1735,16 @@ export class Villagers {
     return [c.row + (i % c.frames), c.row + ((i + 1) % c.frames), f - i];
   }
 
+  /** Where in the world a villager holds the lead, or a dog wears its collar, in the frame it is drawn in. */
+  private holdAt(v: V): [number, number, number] | null {
+    const h = this.holds[v.kind];
+    if (!h || !this.frameOf) return null;
+    _v.copy(h.at).applyMatrix4(this.frameOf(v.rowA, h.bone, _m));
+    const other = _v2.copy(h.at).applyMatrix4(this.frameOf(v.rowB, h.bone, _m));
+    _v.lerp(other, v.rowMix).multiplyScalar(v.scale).applyAxisAngle(UP, v.yaw);
+    return [_v.x + v.x, _v.y + v.y, _v.z + v.z];
+  }
+
   /** Into the instanced meshes, the patches and the leads. */
   private draw(eye: THREE.Vector3): void {
     this.umbrellas();
@@ -1721,8 +1771,7 @@ export class Villagers {
       return [k, i];
     };
     let patches = 0;
-    const lead = this.leashes.geometry.attributes.position as THREE.BufferAttribute;
-    let leads = 0;
+    this.leads.begin();
     for (const v of this.order) {
       v.drawn = false;
       if (!this.kinds[v.kind] || v.away) continue;
@@ -1766,30 +1815,13 @@ export class Villagers {
         _m.compose(_v.set(v.x, ground + 0.03, v.z), _q.setFromAxisAngle(UP, v.yaw), _s.set(v.kind === BIKE ? r * 0.7 : r, tall, v.kind === BIKE ? r * 1.6 : r));
         this.patches.setMatrixAt(patches++, _m);
       }
-      // The dog's lead: from the walker's right hand to the collar, sagging.
+      // The dog's lead: from the walker's right hand to the collar.
       const l = v.kind === DOG ? this.active.get(v.def.leader) : undefined;
-      if (l && !l.away && l.downAt < 0 && leads < MAX[DOG] && Math.min(fade, l.fade) > 0.5) {
-        const lfx = Math.sin(l.yaw);
-        const lfz = Math.cos(l.yaw);
-        const hx = l.x + lfx * 0.32 - lfz * 0.22; // the right hand, a little ahead
-        const hz = l.z + lfz * 0.32 + lfx * 0.22;
-        const hy = l.y + 0.92 * l.scale;
-        const dfx = Math.sin(v.yaw);
-        const dfz = Math.cos(v.yaw);
-        const cx = v.x + dfx * 0.3 * v.scale;
-        const cz = v.z + dfz * 0.3 * v.scale;
-        const cy = v.y + 0.55 * v.scale;
-        const pts: [number, number, number][] = [];
-        for (let t = 0; t <= 3; t++) {
-          const u = t / 3;
-          const sag = Math.sin(Math.PI * u) * 0.18;
-          pts.push([hx + (cx - hx) * u, hy + (cy - hy) * u - sag, hz + (cz - hz) * u]);
-        }
-        for (let t = 0; t < 3; t++) {
-          lead.setXYZ(leads * 6 + t * 2, ...pts[t]);
-          lead.setXYZ(leads * 6 + t * 2 + 1, ...pts[t + 1]);
-        }
-        leads++;
+      if (l && !l.away && l.downAt < 0 && Math.min(fade, l.fade) > 0.5) {
+        const [hand, collar] = [this.holdAt(l), this.holdAt(v)];
+        const o = (v.pal * 16 + 5) * 4; // the collar's colour: a matching set
+        _pc.setRGB(this.palData[o] / 255, this.palData[o + 1] / 255, this.palData[o + 2] / 255, THREE.SRGBColorSpace);
+        if (hand && collar) this.leads.add(hand, collar, Math.min(v.y, l.y), eye, _pc);
       }
     }
     for (const e of this.extras.flatMap((fn) => fn())) {
@@ -1810,7 +1842,7 @@ export class Villagers {
       }
     }
     for (const [k, n] of used) {
-      k.mesh.count = n;
+      k.mesh.count = n * (k.layers ?? 1);
       k.mesh.visible = n > 0;
       if (!n) continue;
       k.mesh.instanceMatrix.needsUpdate = true;
@@ -1820,7 +1852,6 @@ export class Villagers {
     }
     this.patches.count = patches;
     this.patches.instanceMatrix.needsUpdate = true;
-    this.leashes.geometry.setDrawRange(0, leads * 6);
-    lead.needsUpdate = true;
+    this.leads.end();
   }
 }

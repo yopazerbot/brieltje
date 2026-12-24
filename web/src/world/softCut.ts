@@ -54,6 +54,9 @@ export function softCut<M extends THREE.Material>(m: M, kind: 'edge' | 'veil' = 
 /** Whether this material may be drawn as a veil: its meshes go last (VEIL_ORDER). */
 export const isVeil = (m: THREE.Material): boolean => cuts.get(m) === 'veil';
 
+/** Whether the preset has soft edges now. */
+export const softCuts = (): boolean => soft;
+
 /** Follows the preset (main.ts applyQuality). Off, everything is cut as it was, by the same shaders. */
 export function setSoftCuts(on: boolean): void {
   if (on === soft) return;
