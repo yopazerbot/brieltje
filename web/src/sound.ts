@@ -11,6 +11,8 @@ import type * as THREE from 'three';
  * convolver, so every sound gets it without knowing. Sounds from out of doors go
  * through `outside()` (or are placed outdoors with `at`), which muffles them while
  * you are inside. The music (src/music.ts) has a gain of its own at the master volume, without either.
+ * Out of doors a sound from behind a house is dulled, and a loud one comes back off the walls round you (`at`'s
+ * `travels`; world/acoustics.ts says how much of either).
  *
  * The world's sounds (`out`, `outside`, `at`) pass one more gain, silent until play begins (main.ts `setWorld`): the
  * world is built and drawn behind the start screen (src/startWarm.ts), and none of it is to be heard there. The start
@@ -36,6 +38,10 @@ const switched: (() => void)[] = [];
 let echoes: { send: GainNode; conv: ConvolverNode; level: number }[] = [];
 /** world/acoustics.ts: whether a spot is inside a building (a sound from there is not muffled). */
 let indoorSpot: ((x: number, y: number, z: number) => boolean) | null = null;
+/** How a placed sound travels: 'open', as if nothing stood in between; 'walls', dulled behind a house; 'loud', that and thrown back by the walls round you. */
+export type Travels = 'open' | 'walls' | 'loud';
+/** world/acoustics.ts: what stands between the ears and a spot leaves of a sound (null: all of it), and where a loud one goes in to come back off the walls (null: nowhere). */
+let paths: { between(x: number, y: number, z: number): { cut: number; gain: number } | null; street(): AudioNode | null } | null = null;
 let volume = 0.8;
 const pos = { x: 0, y: 0, z: 0 };
 const fwd = { x: 0, y: 0, z: 0 };
@@ -114,6 +120,14 @@ export const sound = {
   outside(): AudioNode | null {
     return this.context() ? outdoors : null;
   },
+  /** world/acoustics.ts: how sounds travel out of doors. */
+  setPaths(p: typeof paths): void {
+    paths = p;
+  },
+  /** Where a loud sound of your own goes as well, to come back off the walls round you; null when nothing answers. */
+  street(): AudioNode | null {
+    return this.context() ? (paths?.street() ?? null) : null;
+  },
   /** world/acoustics.ts: the test `at` uses to tell a sound inside a building from one out of doors. */
   setIndoorSpot(test: ((x: number, y: number, z: number) => boolean) | null): void {
     indoorSpot = test;
@@ -174,9 +188,10 @@ export const sound = {
   /**
    * A spot in the world: connect a sound into it to hear it from there. `ref` is the distance at full volume. A spot
    * out of doors (world/acoustics.ts tells) is heard through the walls while you are inside. `precise`: placed with
-   * HRTF (the ears' own filtering), else with the much cheaper equalpower panning, for sounds far off.
+   * HRTF (the ears' own filtering), else with the much cheaper equalpower panning, for sounds far off. `travels`: for a
+   * short sound, what is in the way as it starts; one that goes on stays 'open'.
    */
-  at(x: number, y: number, z: number, ref = 2, precise = true): AudioNode | null {
+  at(x: number, y: number, z: number, ref = 2, precise = true, travels: Travels = 'open'): AudioNode | null {
     const c = this.context();
     if (!c || !world || !outdoors) return null;
     const p = c.createPanner();
@@ -188,7 +203,20 @@ export const sound = {
     p.positionX.value = x;
     p.positionY.value = y;
     p.positionZ.value = z;
-    p.connect(indoorSpot && !indoorSpot(x, y, z) ? outdoors : world);
+    let last: AudioNode = p;
+    const left = travels === 'open' ? null : paths?.between(x, y, z);
+    if (left) {
+      const dull = c.createBiquadFilter();
+      dull.type = 'lowpass';
+      dull.Q.value = 0.5;
+      dull.frequency.value = left.cut;
+      last = c.createGain();
+      (last as GainNode).gain.value = left.gain;
+      p.connect(dull).connect(last);
+    }
+    last.connect(indoorSpot && !indoorSpot(x, y, z) ? outdoors : world);
+    const street = travels === 'loud' ? paths?.street() : null;
+    if (street) last.connect(street);
     return p;
   },
   setVolume(v: number): void {

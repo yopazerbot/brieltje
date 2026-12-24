@@ -2326,12 +2326,14 @@ export class Weapon {
   /** `precise`: placed with HRTF (near by), else with equalpower panning. The sound's own gain, to silence it (null: none played). */
   private sound(kind: 'shot' | 'empty' | 'reload' | 'cycle' | 'throw' | 'vent' | 'tick', volume = 1, at?: THREE.Vector3, w: WeaponId = this.current, voice = VOICE[w], precise = true): GainNode | null {
     const ctx = sound.context();
-    const dest = at ? sound.at(at.x, at.y, at.z, shotRef(w), precise) : sound.out();
+    const dest = at ? sound.at(at.x, at.y, at.z, shotRef(w), precise, kind === 'shot' ? 'loud' : 'walls') : sound.out();
     if (!ctx || !dest) return null;
     const t = ctx.currentTime;
     const master = ctx.createGain();
     master.gain.value = volume;
     master.connect(dest);
+    const street = kind === 'shot' && !at ? sound.street() : null; // your own shot, back off the walls round you
+    if (street) master.connect(street);
     const out = ctx.createGain();
     out.connect(master);
     if ((kind === 'shot' && w === 'laser' && voice === VOICE.laser) || kind === 'vent' || kind === 'tick') {

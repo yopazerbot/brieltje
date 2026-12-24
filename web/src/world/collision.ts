@@ -814,11 +814,12 @@ export class World {
 
   /**
    * How far from a towards b (0..1) the way is clear, checked every 20 cm: the car's camera stays out of walls. A block
-   * that `give` lets through (the hedge a car is pushing through, world/carDamage.ts) doesn't count.
+   * that `give` lets through (the hedge a car is pushing through, world/carDamage.ts) doesn't count. `skip`: a moving one
+   * that doesn't either ('*': none of them do, for what sound does, world/soundPaths.ts).
    */
   clearance(a: Point, b: Point, skip?: string, give?: (b: Brush) => boolean): number {
     const len = Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z);
-    const moving = [...this.moving].filter(([key]) => key !== skip).map(([, s]) => s);
+    const moving = skip === '*' ? [] : [...this.moving].filter(([key]) => key !== skip).map(([, s]) => s);
     const hit = (s: Solid, x: number, y: number, z: number) =>
       !(s.off || x < s.minX || x > s.maxX || z < s.minZ || z > s.maxZ || y <= this.lo(s, x, z) || y >= this.hi(s, x, z)) && inside(x, z, s.rings) && !give?.(brushOf(s));
     for (let t = 0.2; t < len; t += 0.2) {

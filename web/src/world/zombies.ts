@@ -343,7 +343,7 @@ function groan(at: THREE.Vector3, kind: number, near: number): number {
   const big = kind === BIG;
   const run = kind === RUNNER;
   const ctx = sound.context();
-  const dest = sound.at(at.x, at.y + 1.5, at.z, big ? 5 : 3);
+  const dest = sound.at(at.x, at.y + 1.5, at.z, big ? 5 : 3, true, 'walls');
   if (!ctx || !dest) return 0;
   const t = ctx.currentTime;
   const len = run ? 0.4 + Math.random() * 0.2 : 0.7 + Math.random() * 0.5;
@@ -378,7 +378,7 @@ function groan(at: THREE.Vector3, kind: number, near: number): number {
 /** A runner's puff: two quick breaths of soft noise, "hff-hff", from where it runs. */
 function huff(at: THREE.Vector3, near: number): number {
   const ctx = sound.context();
-  const dest = sound.at(at.x, at.y + 1.5, at.z, 3);
+  const dest = sound.at(at.x, at.y + 1.5, at.z, 3, true, 'walls');
   if (!ctx || !dest) return 0;
   const t = ctx.currentTime;
   const buf = ctx.createBuffer(1, Math.ceil(ctx.sampleRate * 0.12), ctx.sampleRate);
@@ -402,7 +402,7 @@ function huff(at: THREE.Vector3, near: number): number {
 /** A footfall close by: a soft scuff of noise, or the big one's thump. */
 function step(at: THREE.Vector3, big: boolean): number {
   const ctx = sound.context();
-  const dest = sound.at(at.x, at.y + 0.1, at.z, 2);
+  const dest = sound.at(at.x, at.y + 0.1, at.z, 2, true, 'walls');
   if (!ctx || !dest) return 0;
   const t = ctx.currentTime;
   if (big) {

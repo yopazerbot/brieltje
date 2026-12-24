@@ -71,7 +71,7 @@ function drip(ctx: AudioContext, dest: AudioNode, t: number, peak: number): void
 export function footstep(surface: Surface, volume: number, at?: { x: number; y: number; z: number }): void {
   const ctx = sound.context();
   if (!ctx) return;
-  const dest = at ? sound.at(at.x, at.y, at.z, 1.5) : sound.out();
+  const dest = at ? sound.at(at.x, at.y, at.z, 1.5, true, 'walls') : sound.out();
   if (!dest) return;
   const recorded = recordedStep(ctx, dest, ctx.currentTime, surface, volume);
   if (recorded && surface !== 'wood') return; // on boards the thump under it too

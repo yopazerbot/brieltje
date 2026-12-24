@@ -1528,6 +1528,7 @@ let indoorsAt = makeIndoors([...house.prisms, ...(house.surroundings?.prisms ?? 
 grassTufts.setIndoors('homes', indoorRings(house.prisms, [], (x, z) => house.ground + terrain.height(x, z)));
 // The echo of where you are and the walls between you and the sounds of out of doors (world/acoustics.ts).
 const roomSound = (acoustics.now = new Acoustics({ ...CHURCH_DATA, ground: churchAccess.point([0, 0, 0]).y }, (x, z, y) => indoorsAt(x, z, y)));
+roomSound.walls = world;
 const placedCars = () => cars.filter((c) => c.kind && !isStreet(c)); // not the village's own, taken (src/streetRide.ts)
 /** The ids of Steal the flag's parked cars seen so far (addPlaced): not counted as spawned Teslas. */
 const fieldCars = new Set<string>();
@@ -6682,7 +6683,7 @@ if (import.meta.env.DEV) {
       weatherAhead: (seconds: number) => weather.forward(seconds),
       weatherState: () => weather.state(),
       /** Where the ears are for the echo, the echo's send and the walls' cutoff now (world/acoustics.ts). */
-      acoustics: () => ({ room: roomSound.room, ...sound.echoState(), walls: sound.wallsCutoff(), ctx: sound.context()?.state ?? null, world: sound.worldLevel() }),
+      acoustics: () => ({ room: roomSound.room, ...sound.echoState(), walls: sound.wallsCutoff(), ctx: sound.context()?.state ?? null, world: sound.worldLevel(), street: roomSound.answers, between: (x: number, y: number, z: number) => roomSound.between(x, y, z) }),
       bells: roadLife.bells,
       /** A car's or helicopter's damage as the server would tell it (world/vehicleWear.ts): vehicleWear.set({ k: 'car', id: 'tesla', hp: 30, st: 1 }). */
       vehicleWear,

@@ -1,8 +1,11 @@
 import { sound } from '../sound';
 import { phone } from '../device';
+import { Around, ECHO, echoes, hidden, muffled, type Echo, type Walls } from './soundPaths';
+import { SPREAD_S, StreetEcho } from './streetEcho';
 
 /**
- * The echo of where you are, made in code (no sound files): out of doors none, a short one in a house's rooms, a long
+ * The echo of where you are, made in code (no sound files): out of doors only loud sounds come back, off the walls round
+ * you (world/soundPaths.ts, which also says what is dulled behind a house), a short one in a house's rooms, a long
  * one at the foot of the church tower (open to the nave), a middle one up the tower's stair. Each is a convolver on
  * the master volume (sound.ts) with an impulse response worked out at start-up: noise dying away, darker as it dies,
  * after a few early reflections off the walls. A change of place fades over half a second. Inside, the sounds of out
@@ -38,6 +41,8 @@ export const PRESETS: Record<Exclude<Room, 'outdoors'>, Preset> = {
 const FADE = 0.5; // s between two places
 const HOLD = 0.3; // s a new place must last before the echo changes (no flicker on a doorstep)
 const PHONE = phone;
+/** What stands between you and a spot: known for `keep` s in cells of `cell` m, at most `fresh` new ones a frame; the spot this much over the ground it may lie on (m). */
+const BETWEEN = { keep: 0.5, cell: 2, fresh: 2, up: 0.6 };
 
 /** A small fixed random sequence, so every page makes the same echo. */
 function random(seed: number): () => number {
@@ -94,6 +99,15 @@ export class Acoustics {
   private buffers = new Map<Room, AudioBuffer>();
   private cos: number;
   private sin: number;
+  /** What stands in the world (main.ts, once it is there). */
+  walls: Walls | null = null;
+  private ear = { x: 0, y: 0, z: 0 };
+  private around = new Around();
+  private street: StreetEcho | null = null;
+  private turn = false;
+  private clock = 0;
+  private fresh = 0;
+  private known = new Map<string, { h: number; till: number }>();
 
   /**
    * `church`: the church's place (shared/church.json: origin and yaw) and its ground height; `indoorsAt`: whether a
@@ -102,7 +116,40 @@ export class Acoustics {
   constructor(private church: { origin: number[]; yaw: number; ground: number }, private indoorsAt: (x: number, z: number, y?: number) => boolean) {
     this.cos = Math.cos(church.yaw);
     this.sin = Math.sin(church.yaw);
-    sound.setIndoorSpot((x, y, z) => this.indoorsAt(x, z, y) || this.inTower(x, y, z) !== null); // on the roof terrace or the outside stair: outdoors
+    sound.setIndoorSpot((x, y, z) => this.spotIndoors(x, y, z));
+    if (!PHONE) sound.setPaths({ between: (x, y, z) => { const h = this.between(x, y, z); return h > 0.02 ? muffled(h) : null; }, street: () => (this.street?.now.length ? this.street.into : null) });
+  }
+
+  /** On the roof terrace or the outside stair: outdoors. */
+  private spotIndoors(x: number, y: number, z: number): boolean {
+    return this.indoorsAt(x, z, y) || this.inTower(x, y, z) !== null;
+  }
+
+  /** How much of a house stands between the ears and a spot (0..1). From inside, what is out of doors comes through the walls as a whole (sound.ts `outside`). */
+  between(x: number, y: number, z: number): number {
+    if (!this.walls || this.room === 'church' || this.room === 'tower' || (this.room === 'room' && !this.spotIndoors(x, y, z))) return 0;
+    const key = `${Math.round(x / BETWEEN.cell)},${Math.round(y / BETWEEN.cell)},${Math.round(z / BETWEEN.cell)}`;
+    const was = this.known.get(key);
+    if (was && (was.till > this.clock || this.fresh >= BETWEEN.fresh)) return was.h;
+    if (this.fresh++ >= BETWEEN.fresh) return 0;
+    if (this.known.size > 99) this.known.clear();
+    const h = hidden(this.walls, this.ear, { x, y: y + BETWEEN.up, z });
+    this.known.set(key, { h, till: this.clock + BETWEEN.keep });
+    return h;
+  }
+
+  /** What comes back off the walls round you now (the dev build's check). */
+  get answers(): Echo[] {
+    return this.street?.now ?? [];
+  }
+
+  /** Out of doors, one way looked at every other frame; a round done, the echoes follow. */
+  private lookRound(c: AudioContext): void {
+    if (PHONE || !this.walls) return;
+    if (this.room !== 'outdoors') return this.street?.set([], this.ear);
+    if ((this.turn = !this.turn) || !this.around.look(this.walls, this.ear)) return;
+    this.street ??= new StreetEcho(c, sound.outside()!, impulse(c.sampleRate, SPREAD_S, 4200, 1, 0, [])[0], ECHO.most);
+    this.street.set(echoes(this.around.d), this.ear);
   }
 
   /** In the church's tower (its doorway and the stair's shaft): 'church' at its foot, 'tower' up the stair; else null. */
@@ -130,6 +177,9 @@ export class Acoustics {
     }
     this.held += dt;
     if (this.held >= HOLD) this.room = this.wanted;
+    this.clock += dt;
+    this.fresh = 0;
+    Object.assign(this.ear, { x: ear.x, y: ear.y, z: ear.z });
     // Only once a click has let sound play (the context made before that stays shut).
     if (!sound.enabled || !(navigator.userActivation?.hasBeenActive ?? true)) return;
     const c = sound.context();
@@ -137,8 +187,10 @@ export class Acoustics {
     if (c !== this.ctx) {
       this.ctx = c;
       this.heard = null;
+      this.street = null;
       this.buffers.clear();
     }
+    this.lookRound(c);
     if (this.room === this.heard) return;
     const room = (this.heard = this.room);
     const p = room === 'outdoors' ? null : PRESETS[room];
