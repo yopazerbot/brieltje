@@ -1,11 +1,14 @@
 import * as THREE from 'three';
 import type { PlacedProp } from '../world/gardenProps';
 import type { World } from '../world/collision';
+import { mood } from '../world/mood';
 import type { Prism } from '../world/houseData';
-import type { Held, OnSwing, Rider, Toy, ToyInput } from './held';
+import type { Held, OnBench, OnSwing, Rider, Toy, ToyInput } from './held';
 import type { Control } from '../shortcuts';
 import { toyLine, type ToyHint } from './line';
 import { Mats } from './mats';
+import { Rest } from './rest';
+import type { Robin } from './robin';
 import { Seats } from './seats';
 import { MAT, REST, Spring } from './spring';
 import { SEAT, SwingArc } from './swingArc';
@@ -20,6 +23,7 @@ import { EDGE, flipAngle, flipTime, matUnder, onSeat, overMat, PAD, padAhead, se
  *
  * All of it is your own movement, as a jump is: the server hears where you are, as always, and checks it as always. The
  * others are seen on a mat or a seat from where they are: the mat hangs down under them, the seat swings with them.
+ * Sitting down on benches and chairs goes the same way (toys/rest.ts).
  *
  * Built once the gardens are (main.ts), never on a phone; on Low only the ones in public places (`open`). None in Zombies, and
  * those in public places are gone while a game is fought there (`cleared`).
@@ -41,6 +45,8 @@ const DRAW = 320;
 /** s: how long the keys are told, and a result shows */
 const TELL = 14;
 const SHOW = 5;
+/** s you sit still before the robin comes */
+const STILL = 9;
 const KEEP = 'briel.toys';
 
 /** Your best: how high (m), turns in one bounce, how far from a swing (m). */
@@ -128,11 +134,19 @@ export class Toys implements Toy {
   private enabled = true;
   private low = false;
   private cleared = false;
+  /** Sitting down on benches, chairs and low walls */
+  readonly rest: Rest;
+  /** The robin that comes when you sit still by day (toys/robin.ts, fetched then), and until when its line shows */
+  private robin: Robin | null = null;
+  private robinAsked = false;
+  private alarm = false;
+  private guest = 0;
   /** A bounce you feel in the controller, `speed` m/s */
   onBounce: (speed: number) => void = () => {};
 
   constructor(private world: World, places: PlacedProp[]) {
     this.group.name = 'toys';
+    this.rest = new Rest(world);
     const mats = places.filter((p) => p.kind === 'trampoline');
     const frames = places.filter((p) => p.kind === 'swing');
     this.mats = mats;
@@ -166,7 +180,7 @@ export class Toys implements Toy {
   }
 
   get sitting(): boolean {
-    return this.seat >= 0;
+    return this.seat >= 0 || this.rest.busy;
   }
 
   /** On a mat or in the air over it. */
@@ -179,6 +193,8 @@ export class Toys implements Toy {
   step(p: Rider, dt: number, input: ToyInput, looked: boolean): Held | null {
     if (!this.enabled) return null;
     if (this.seat >= 0) return this.swing(p, dt, input, looked);
+    const held = this.rest.step(p, dt, input, looked);
+    if (held) return held;
     if (this.bouncing) this.told.bounce += dt;
     this.fly(p, dt, input);
     return this.bounce(p, dt, input);
@@ -190,6 +206,7 @@ export class Toys implements Toy {
 
   drop(): void {
     if (this.seat >= 0) this.rush.set(0);
+    this.rest.drop();
     this.mat = this.seat = -1;
     this.flight = this.turn = null;
     this.getOff = false;
@@ -339,9 +356,10 @@ export class Toys implements Toy {
     hooks(0.5);
   }
 
-  /** The use key on the swing: stand up from it, or leap when it is going. */
+  /** The use key on the swing: stand up from it, or leap when it is going. On a bench: up from it. */
   stand(): void {
     if (this.seat >= 0) this.getOff = true;
+    else this.rest.stand();
   }
 
   private swing(p: Rider, dt: number, input: ToyInput, looked: boolean): Held {
@@ -397,9 +415,9 @@ export class Toys implements Toy {
     return [ahead[0] * f, 0.14 + Math.cos(back) * 0.71 + this.ease.eye, ahead[1] * f];
   }
 
-  /** Your own figure on the swing (world/footCam.ts), or null. */
-  get mine(): { slope: number; yaw: number; swing: OnSwing } | null {
-    if (this.seat < 0) return null;
+  /** Your own figure on the swing or at a bench (world/footCam.ts), or null. */
+  get mine(): { slope: number; yaw: number; swing?: OnSwing; bench?: OnBench } | null {
+    if (this.seat < 0) return this.rest.mine;
     const s = this.seats!.at[this.seat];
     return { slope: 0, yaw: s.yaw + (this.way > 0 ? Math.PI : 0), swing: { a: this.arc.a, kick: this.arc.kick } };
   }
@@ -422,15 +440,17 @@ export class Toys implements Toy {
 
   /** The line at the bottom of the screen; '' for none. */
   line(p: Stander, nearSeat: number, control: Control): string {
-    return toyLine(this.hint(p, nearSeat), this.news, control);
+    return toyLine(this.hint(p, nearSeat), this.clock < this.guest ? 'robin' : this.news, control);
   }
 
   /** What the keys do here: only while it is new to you. */
   hint(p: Stander, nearSeat: number): ToyHint {
     if (!this.enabled) return null;
     if (this.seat >= 0) return this.told.swing < TELL ? 'swing' : null;
+    if (this.rest.busy) return this.rest.telling ? 'up' : null;
     if (this.bouncing) return this.told.bounce < TELL ? 'bounce' : null;
     if (nearSeat >= 0) return 'sit';
+    if (this.rest.near) return 'rest';
     // By a trampoline, on the ground, facing it.
     const i = this.under(p.x, p.z, PAD + CLIMB);
     if (i < 0 || Math.abs(p.feet - this.mats[i].y) > 0.5) return null;
@@ -448,8 +468,14 @@ export class Toys implements Toy {
    * Another player at (x, y, z), each frame: presses the mat they are on, swings the seat they sit on. Returns how they
    * sit, if they do. `crouch`: the crouch key held, over a mat a turn in the air; `ahead`: m/s the way they face.
    */
-  other(name: string, x: number, z: number, y: number, yaw: number, crouch: boolean, ahead: number, dt: number): { slope: number; yaw: number; swing: OnSwing } | null {
+  other(name: string, x: number, z: number, y: number, yaw: number, crouch: boolean, ahead: number, dt: number): { slope: number; yaw: number; swing?: OnSwing; bench?: OnBench } | null {
     if (!this.enabled) return null;
+    // Someone walks by close to the robin.
+    if (this.robin?.here && Math.abs(ahead) > 0.5 && Math.hypot(x - this.robin.group.position.x, z - this.robin.group.position.z) < 1.8) this.alarm = true;
+    return this.playing(name, x, z, y, yaw, crouch, ahead, dt) ?? (this.under(x, z, PAD) < 0 ? this.rest.other(name, x, z, y, yaw, crouch) : null);
+  }
+
+  private playing(name: string, x: number, z: number, y: number, yaw: number, crouch: boolean, ahead: number, dt: number): { slope: number; yaw: number; swing: OnSwing } | null {
     let o = this.others.get(name);
     if (!o) {
       if (matUnder(this.mats, x, z, 4) < 0 && !this.seats?.at.some((s) => (s.x - x) ** 2 + (s.z - z) ** 2 < 9)) return null; // nowhere near one
@@ -540,8 +566,33 @@ export class Toys implements Toy {
     for (const [name, o] of this.others) if (this.clock - o.at > 3) this.others.delete(name);
     this.drawnMats?.update(dt, (i, m) => this.shown(this.open.mats[i]) && Math.hypot(m.x - camera.x, m.z - camera.z) < DRAW);
     this.seats?.update(dt, (i, s) => this.shown(this.open.seats[i]) && Math.hypot(s.x - camera.x, s.z - camera.z) < DRAW);
+    this.company(dt);
   }
   private set = false;
+
+  /** Someone who sits still by day, out of doors and in the dry, gets company (toys/robin.ts). */
+  private company(dt: number): void {
+    const s = this.rest.settled > STILL && !this.low && this.enabled && !this.cleared && mood.night < 0.3 && mood.wet < 0.25 && mood.snowing < 0.4 ? this.rest.place : null;
+    if (!this.robin) {
+      if (!s || this.robinAsked || !this.rest.outdoors) return;
+      this.robinAsked = true;
+      void import('./robin').then((m) => {
+        this.robin = new m.Robin(this.world);
+        this.robin.onCome = () => {
+          this.guest = this.clock + SHOW;
+        };
+        this.group.add(this.robin.group);
+      });
+      return;
+    }
+    this.robin.update(dt, s && (this.robin.here || this.rest.outdoors) ? { x: s.x, z: s.z, yaw: s.yaw, floor: s.floor, beside: this.rest.beside } : null, this.alarm);
+    this.alarm = false;
+  }
+
+  /** A shot or a blast at `at`: it frightens the robin off. */
+  scare(at: { x: number; z: number }): void {
+    if (this.robin && Math.hypot(at.x - this.robin.group.position.x, at.z - this.robin.group.position.z) < 45) this.alarm = true;
+  }
 
   /** A shot fired at `from` landed on one of them: the mat quivers where it hit, the seat is knocked on, on its ropes. */
   shot(point: THREE.Vector3, from: THREE.Vector3, on: THREE.Object3D): void {

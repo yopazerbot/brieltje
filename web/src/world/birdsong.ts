@@ -55,7 +55,7 @@ function burst(ctx: AudioContext, out: AudioNode, t: number, len: number, freq: 
   s.stop(t + len + 0.02);
 }
 
-const SONGS: Record<string, Song> = {
+export const SONGS: Record<string, Song> = {
   /** Rich, low fluting notes, then a squeaky twitter at the end. */
   blackbird(ctx, out, t) {
     for (let i = 0, n = Math.floor(r(4, 8)); i < n; i++) {

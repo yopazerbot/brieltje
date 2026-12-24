@@ -18,7 +18,7 @@ import { bodyReady, buildSwat, figureRenderer, figuresPlain, hasBody, hasSwat, p
 import { FLAG_COLORS } from '../../shared/flagFields.mjs';
 import type { RiderFeel } from '../world/horses';
 import type { LadderHold } from '../world/playground';
-import type { OnSwing } from '../toys/held';
+import type { OnBench, OnSwing } from '../toys/held';
 import { turnOver } from '../toys/turnOver';
 import { isOfficerName, onLang, playerName, t } from '../i18n';
 
@@ -522,8 +522,8 @@ export class Avatars {
   ladderAt: ((x: number, z: number, y: number) => LadderHold | null) | null = null;
   /** Whether someone with their feet at (x, y, z) is going down the play tower's slide (main.ts, world/playground.ts onSlide) */
   slideAt: ((x: number, z: number, y: number) => { slope: number; yaw: number; swing?: OnSwing } | null) | null = null;
-  /** On a trampoline or a swing (toys/toys.ts), each frame: how they sit, if they do; and how far they are turned over in the air (rad). */
-  toy: { other(name: string, x: number, z: number, y: number, yaw: number, crouch: boolean, ahead: number, dt: number): { slope: number; yaw: number; swing: OnSwing } | null; flipOf(name: string): number } | null = null;
+  /** On a trampoline, a swing or a bench (toys/toys.ts), each frame: how they sit, if they do; and how far they are turned over in the air (rad). */
+  toy: { other(name: string, x: number, z: number, y: number, yaw: number, crouch: boolean, ahead: number, dt: number): { slope: number; yaw: number; swing?: OnSwing; bench?: OnBench } | null; flipOf(name: string): number } | null = null;
   /** The saddle of the horse a player rides (drawn this frame), or null on foot. */
   seatOf: ((name: string) => Seat | null) | null = null;
   /** A player watched through their own eyes (src/ui/watchView.ts): their figure isn't drawn, as yours isn't. */

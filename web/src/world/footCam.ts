@@ -6,7 +6,7 @@ import { bodiesIn, type Body } from '../net/swat';
 import type { WeaponId } from '../weapon';
 import type { World } from './collision';
 import type { LadderHold } from './playground';
-import type { OnSwing } from '../toys/held';
+import type { OnBench, OnSwing } from '../toys/held';
 import { turnOver } from '../toys/turnOver';
 
 /**
@@ -95,7 +95,7 @@ export interface OnFoot {
   /** On the play tower's ladder (PlayTower.onLadder): the figure faces it and climbs */
   ladder?: LadderHold | null;
   /** Going down the play tower's slide (PlayTower.onSlide): the figure faces down it and sits */
-  slide?: { slope: number; yaw: number; swing?: OnSwing } | null;
+  slide?: { slope: number; yaw: number; swing?: OnSwing; bench?: OnBench } | null;
   /** Turning over in the air above a trampoline (toys/toys.ts): how far (rad, + forward) */
   flip?: number;
 }

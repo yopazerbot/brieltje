@@ -541,6 +541,24 @@ export class World {
   }
 
   /**
+   * What someone with their feet at `floor` could sit on at (x, z) (toys/perch.ts): the highest block there, when its top
+   * is `lo` to `hi` m over the floor. Its top, its outline on the plan and its material; null: nothing, or something higher.
+   */
+  ledgeAt(x: number, z: number, floor: number, lo: number, hi: number): { y: number; ring: Ring; mat?: string; name?: string } | null {
+    let best: Solid | null = null;
+    let top = floor + lo;
+    for (const k of this.at(x, z)) {
+      const s = this.solids[k];
+      if (s.off || s.noFloor || x < s.minX || x > s.maxX || z < s.minZ || z > s.maxZ) continue;
+      const y = this.hi(s, x, z);
+      if (y < top || this.lo(s, x, z) > floor + hi + 0.95 || !inside(x, z, s.rings)) continue;
+      top = y;
+      best = s;
+    }
+    return best && top <= floor + hi ? { y: top, ring: best.rings[0], mat: best.mat, name: best.name } : null;
+  }
+
+  /**
    * The way out for a body whose feet are inside a roof's solid at (x, z) (put there, or a model's roof came in round
    * it): that roof's surface, where the solid is one that would stop it walking in (a building's roof, a chimney);
    * else null. Under a roof that does not stop a walker (an overhang over open ground) the body stays on its own floor.

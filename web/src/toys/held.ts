@@ -60,6 +60,16 @@ export interface Toy {
   readonly flip: number;
 }
 
+/** Someone sitting down, sitting or getting up again (toys/rest.ts), for their figure (net/swat.ts BENCH). */
+export interface OnBench {
+  /** 0 standing, their back to the seat, to 1 sitting on it */
+  k: number;
+  /** The seat's top over the floor (m) */
+  top: number;
+  /** Where the left and the right foot stand: x, how high they are lifted off the floor, z (world). Null: still walking to it */
+  feet: [[number, number, number], [number, number, number]] | null;
+}
+
 /** Someone sitting on a swing, for their figure (net/swat.ts SWING). */
 export interface OnSwing {
   /** The ropes' angle (rad, + ahead of them) and their legs: -1 tucked under to 1 out ahead */

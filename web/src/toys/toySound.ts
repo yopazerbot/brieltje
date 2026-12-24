@@ -114,6 +114,92 @@ export function hooks(loud: number, at?: At): void {
   }
 }
 
+/** Clothes, as someone sits down or gets up: a short soft rustle, `loud` 0 to 1. */
+export function rustle(loud: number, at?: At): void {
+  const ctx = sound.context();
+  const dest = out(at);
+  if (!ctx || !dest) return;
+  const t = ctx.currentTime;
+  const n = ctx.createBufferSource();
+  n.buffer = noiseOf(ctx);
+  const band = ctx.createBiquadFilter();
+  band.type = 'bandpass';
+  band.frequency.setValueAtTime(1500, t);
+  band.frequency.linearRampToValueAtTime(2300, t + 0.12);
+  band.frequency.linearRampToValueAtTime(1300, t + 0.34);
+  band.Q.value = 0.7;
+  const g = ctx.createGain();
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.linearRampToValueAtTime(0.035 * loud, t + 0.07);
+  g.gain.linearRampToValueAtTime(0.014 * loud, t + 0.17);
+  g.gain.linearRampToValueAtTime(0.03 * loud, t + 0.24);
+  g.gain.linearRampToValueAtTime(0.0001, t + 0.38);
+  n.connect(band).connect(g).connect(dest);
+  n.start(t, Math.random());
+  n.stop(t + 0.4);
+}
+
+/** Wood taking a body's weight: a dull knock and a short creak, `loud` 0 to 1. */
+export function creak(loud: number, at?: At): void {
+  const ctx = sound.context();
+  const dest = out(at);
+  if (!ctx || !dest) return;
+  const t = ctx.currentTime;
+  const k = ctx.createOscillator();
+  k.frequency.setValueAtTime(150, t);
+  k.frequency.exponentialRampToValueAtTime(82, t + 0.06);
+  const kg = ctx.createGain();
+  kg.gain.setValueAtTime(0.0001, t);
+  kg.gain.exponentialRampToValueAtTime(0.16 * loud, t + 0.008);
+  kg.gain.exponentialRampToValueAtTime(0.0001, t + 0.11);
+  k.connect(kg).connect(dest);
+  k.start(t);
+  k.stop(t + 0.12);
+  // The creak: wood slipping in small steps, slower and slower.
+  const o = ctx.createOscillator();
+  o.type = 'sawtooth';
+  const f = 62 + Math.random() * 16;
+  o.frequency.setValueAtTime(f * 1.5, t + 0.05);
+  o.frequency.exponentialRampToValueAtTime(f * 0.7, t + 0.3);
+  const band = ctx.createBiquadFilter();
+  band.type = 'bandpass';
+  band.frequency.value = 900 + Math.random() * 250;
+  band.Q.value = 6;
+  const g = ctx.createGain();
+  g.gain.setValueAtTime(0.0001, t + 0.05);
+  g.gain.exponentialRampToValueAtTime(0.055 * loud, t + 0.1);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + 0.31);
+  o.connect(band).connect(g).connect(dest);
+  o.start(t + 0.05);
+  o.stop(t + 0.32);
+}
+
+/** A small bird's wings as it goes up or comes down: a quick soft whirr, `loud` 0 to 1. */
+export function flutter(loud: number, at?: At): void {
+  const ctx = sound.context();
+  const dest = out(at);
+  if (!ctx || !dest) return;
+  const t = ctx.currentTime;
+  const n = ctx.createBufferSource();
+  n.buffer = noiseOf(ctx);
+  const band = ctx.createBiquadFilter();
+  band.type = 'bandpass';
+  band.frequency.value = 1150;
+  band.Q.value = 0.9;
+  const g = ctx.createGain();
+  g.gain.setValueAtTime(0.0001, t);
+  for (let i = 0; i < 9; i++) {
+    const at0 = t + i / 14;
+    const level = 0.09 * loud * (1 - i / 10);
+    g.gain.linearRampToValueAtTime(level, at0 + 0.018);
+    g.gain.linearRampToValueAtTime(level * 0.15, at0 + 0.055);
+  }
+  g.gain.linearRampToValueAtTime(0.0001, t + 0.68);
+  n.connect(band).connect(g).connect(dest);
+  n.start(t, Math.random());
+  n.stop(t + 0.7);
+}
+
 /** The air past your ears on a swing: louder and brighter the faster you go. One sound, kept while you sit. */
 export class Rush {
   private n: AudioBufferSourceNode | null = null;

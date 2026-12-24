@@ -1141,6 +1141,15 @@ export class Villagers {
     p.yaw = d.face;
   }
 
+  /** Whether one of them sits at (x, z): a player finds that seat taken (toys/rest.ts). */
+  satAt(x: number, z: number): boolean {
+    for (const v of this.active.values()) if (v.sit && !v.away && Math.hypot(v.x - x, v.z - z) < 0.42) return true;
+    return false;
+  }
+
+  /** Whether a player sits at (x, z) (main.ts): nobody comes to sit there then. */
+  seatBusy: (x: number, z: number) => boolean = () => false;
+
   /** A spot free for a body: nothing in the way from the knees to the head. */
   private free(x: number, z: number, y: number): boolean {
     return this.world.boxFree(x, z, 0, 0.25, 0.25, y + 0.35, y + 1.6);
@@ -1271,6 +1280,7 @@ export class Villagers {
         if (Math.hypot(d.cx - eye.x, d.cz - eye.z) > R + d.r) continue;
         villagerPose(set, d.id, T, _p);
         if (!_p.here || Math.hypot(_p.x - eye.x, _p.z - eye.z) > R) continue;
+        if (_p.sit && this.seatBusy(_p.x, _p.z)) continue;
         if (!this.make(d, _p)) break;
       }
     }

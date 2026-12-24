@@ -2872,6 +2872,7 @@ function explode(at: THREE.Vector3, mine: boolean, w: 'bazooka' | 'grenade' = 'b
     rumble(near, near, 300);
   }
   life.scare(at, 45);
+  toys?.scare(at);
   alarm(at, 'blast');
   zombies.blast(at, radius, w); // the fallen near it thrown a little outward (only how they fall: the server decides who)
   looseProps.blast(at, radius); // bins and bikes thrown, posts bent (on this page only)
@@ -3872,6 +3873,7 @@ net.onMessage = (m: ServerMsg) => {
       const aim = paintball.on && m.w in GUN_PAINT ? avatars.view(m.name) : null; // their paint on whoever their aim meets (world/paintOn.ts)
       if (aim) paintFromShot(paintScene, m.name, m.w, from, aim.yaw, aim.pitch);
       life.scare(from);
+      toys?.scare(from);
       alarm(from, m.w);
       const muzzle = avatars.flash(m.name);
       if (muzzle && m.w !== 'laser') effects.muzzleSmoke(muzzle);
@@ -5066,6 +5068,13 @@ renderer.setAnimationLoop((now: number) => {
     const nearBoard = !inCar && !onHorse && !dead && !nearStreet && !nearCar && nearHorse < 0 && !nearBike && !target && !nearSint && !games.zombies && townBoard.near(player.x, player.z, player.feet);
     // A swing's seat within reach (toys/toys.ts): E sits you down on it, and again gets you off.
     const nearSwing = !toys || inCar || onHorse || dead || nearStreet || nearCar || nearHorse >= 0 || nearBike || target ? -1 : toys.nearSeat(player.x, player.z, player.feet);
+    // A bench, a chair or a low wall within reach (toys/rest.ts): E sits you down on it; not while a team game is on.
+    const nearRest = !toys || nearSwing >= 0 || inCar || onHorse || dead || nearStreet || nearCar || nearHorse >= 0 || nearBehind >= 0 || nearBike || target || nearSint || nearBoard || ball || games.zombies || games.flagOn || games.teamsOn
+      || player.flying || player.chute !== null || player.water || player.feet > player.ground.y + 0.05 ? null : toys.rest.look(player, Math.hypot(player.velocity.x, player.velocity.z), now / 1000);
+    if (toys) {
+      toys.rest.outside = footCam.third;
+      if (!nearRest) toys.rest.near = null;
+    }
     const carTaken = !!car.driver && car.driver !== me?.username;
     const seatFree = carTaken && !car.passenger;
     // The helicopter (src/heliPilot.ts): E or Triangle beside it gets you in (together the server says which seat), outside a game; out on a floor.
@@ -5095,6 +5104,7 @@ renderer.setAnimationLoop((now: number) => {
     else if (nearBike && !bikeTaken && !target && frame.usePressed) getOnBike(nearBike.id);
     else if (toys?.sitting && frame.usePressed) toys.stand();
     else if (nearSwing >= 0 && frame.usePressed) toys!.sit(nearSwing, { ...player.velocity, x: player.x, z: player.z, feet: player.feet, yaw: player.yaw });
+    else if (nearRest && frame.usePressed) toys!.rest.sit(footCam.facing ?? player.yaw);
     else if (nearSint && frame.usePressed) nearSint.treat(player.x, player.z);
     else if (nearBoard && frame.usePressed) {
       openMenu('together');
@@ -5249,7 +5259,7 @@ renderer.setAnimationLoop((now: number) => {
     else if (nearSint) prompt = t(nearSint.spec.prompt, { use });
     else if (nearBoard) prompt = t('prompt.board', { use });
     else if (player.towerHint && !inCar && !onHorse) prompt = towerPrompt(player.towerHint, mode); // the play tower's ladder
-    else if (toys && !inCar && !onHorse) prompt = toys.line(player, nearSwing, mode); // a trampoline or a swing
+    else if (toys && !inCar && !onHorse) prompt = toys.line(player, nearSwing, mode); // a trampoline, a swing or a bench
     if (helis.aboard || nearHeli) prompt = helis.line(mode, nearHeli, heliWhy); // the helicopter: in it what to do, beside it how to get in
     if (ball && !tagWho && !driving && !riding) prompt = t('prompt.kick', { key: key(action && !schoolCalm(player.x, player.z) ? 'use' : 'click', mode), run: key('sprint', mode) });
     if (stallAim) prompt = stallAim === 'shut' ? t('srv.zStallShut') : stallChip.line(stallAim, mode);
@@ -5334,7 +5344,7 @@ renderer.setAnimationLoop((now: number) => {
           ? { x: cm(r.x), y: cm(r.y + r.jump + 1.64), z: cm(r.z), yaw: mrad(player.yaw), pitch: mrad(player.pitch), flying: false, c: true, hy: mrad(r.yaw), hs: cm(r.speed), hj: cm(r.jump) } // seated in the saddle
           : k
             ? { x: cm(k.x), y: cm(k.y), z: cm(k.z), yaw: mrad(k.yaw), pitch: mrad(player.pitch), flying: false, c: false } // on the bike: its place and its way
-          : { x: cm(player.x), y: cm(player.feet), z: cm(player.z), yaw: mrad(player.yaw), pitch: mrad(player.pitch), ...(footCam.facing !== null ? { fy: mrad(footCam.facing) } : {}), flying: player.flying, c: player.crouching, ...(player.chute !== null ? { pc: 1, ...(player.canopy !== null ? { po: 1 } : {}) } : {}) });
+          : { x: cm(player.x), y: cm(player.feet), z: cm(player.z), yaw: mrad(player.yaw), pitch: mrad(player.pitch), ...((toys?.rest.mine?.yaw ?? footCam.facing) !== null ? { fy: mrad((toys?.rest.mine?.yaw ?? footCam.facing)!) } : {}), flying: player.flying, c: player.crouching, ...(player.chute !== null ? { pc: 1, ...(player.canopy !== null ? { po: 1 } : {}) } : {}) });
       const state = { t: 'state', ...where, armed: weapon.enabled, w: weapon.current, ...(weapon.enabled && weapon.aimAmount > 0.6 ? { a: 1 } : {}), ...(weapon.enabled && weapon.reloadDone !== null ? { rl: 1 } : {}) }; // `a`: the gun at your eye, `rl` reloading: for how the others see you
       const key = JSON.stringify(state);
       const changed = key !== sent.key;
@@ -5969,6 +5979,8 @@ async function buildVillage(): Promise<void> {
   if (toysMod && gardenProps.placed.length) {
     toys = player.toy = avatars.toy = new toysMod.Toys(world, gardenProps.placed);
     footCam.soft = (x, z, y) => toys!.floorAt(x, z, y);
+    toys.rest.taken = (x, z) => villagers.satAt(x, z);
+    villagers.seatBusy = (x, z) => !!toys?.rest.sitAt(x, z);
     toys.onBounce = (speed) => rumble(Math.min(0.5, speed / 14), Math.min(0.5, speed / 12), 90);
     scene.add(toys.group);
   }
