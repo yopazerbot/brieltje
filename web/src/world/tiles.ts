@@ -74,6 +74,8 @@ const HALF = (TILE / 2) * (Math.abs(UX) + Math.abs(UZ));
 const SHADOW = 160;
 /** Metres: the draw distance of small details. */
 const DETAIL = 400;
+/** And of what something simpler shows further off (Piece `close`): the window frames (world/windows.ts FRAMES_FAR, and the width of what sinks away). */
+const CLOSE = 72;
 /** The merged meshes in cells, only those in view drawn (world/viewCells.ts). In the dev build `?nocells` draws them whole, to compare. */
 const CELLS = !(import.meta.env?.DEV && new URLSearchParams(location.search).has('nocells'));
 /** Metres: the tiles that can hold a tree in full (Piece `lod`): the one you are in and those whose edge you are near. */
@@ -153,6 +155,8 @@ export interface Piece {
   order?: number;
   /** A small detail: drawn within DETAIL metres */
   small?: boolean;
+  /** Drawn only within CLOSE metres: something else shows it further off (a window's frame, bar and sill) */
+  close?: boolean;
   /** Drawn only into the sun's shadow map (a lighter stand-in's shadow for something drawn without one): on SHADOW_LAYER */
   shadowOnly?: boolean;
   /** Drawn only into the sun's shadow map, not in the reflections either (a trunk's or a post's shadow): on CAST_LAYER */
@@ -170,6 +174,7 @@ interface Run {
   /** Instanced: every instance's matrix in tile order, to copy the shown run from */
   source?: Float32Array;
   small?: boolean;
+  close?: boolean;
   lod?: 'near' | 'far';
   /** Its copies are drawn each by their own distance (world/treeReach.ts), not a tile at a time; and which of them were last */
   each?: boolean;
@@ -188,6 +193,8 @@ interface TileSet {
   shown: [number, number];
   /** The tiles whose small details are shown */
   detail: [number, number];
+  /** The tiles whose Piece `close` ones are */
+  close: [number, number];
   /** The tiles whose trees are drawn in full (Piece `lod`) */
   trees: [number, number];
   /** Metres: the small details' reach in this set */
@@ -253,7 +260,7 @@ export class Tiles {
     const shapes = new Map<string, { piece: Piece; per: THREE.Matrix4[][] }>();
     order.forEach((tile, i) => {
       for (const p of tile.pieces) {
-        const key = `${p.material.uuid}|${p.shadow}|${p.small ?? false}|${p.lod ?? ''}|${p.shadowOnly ?? false}|${p.castOnly ?? false}|${p.at ? p.geometry.uuid : ''}`;
+        const key = `${p.material.uuid}|${p.shadow}|${p.small ?? false}|${p.close ?? false}|${p.lod ?? ''}|${p.shadowOnly ?? false}|${p.castOnly ?? false}|${p.at ? p.geometry.uuid : ''}`;
         const into = p.at ? shapes : merged;
         let e = into.get(key);
         if (!e) into.set(key, (e = { piece: p, per: Array.from({ length: n }, () => []) }));
@@ -265,7 +272,7 @@ export class Tiles {
       const [i, j] = t.key.split(',').map(Number);
       return new THREE.Box3(new THREE.Vector3(CX + (i - 0.5) * TILE - 30, -30, CZ + (j - 0.5) * TILE - 30), new THREE.Vector3(CX + (i + 0.5) * TILE + 30, 80, CZ + (j + 0.5) * TILE + 30));
     });
-    const set: TileSet = { at: order.map((t) => t.at), boxes, runs: [], shown: [0, n - 1], detail: [0, n - 1], trees: [0, n - 1], detailReach, reach, near, cast: [0, -1] };
+    const set: TileSet = { at: order.map((t) => t.at), boxes, runs: [], shown: [0, n - 1], detail: [0, n - 1], close: [0, n - 1], trees: [0, n - 1], detailReach, reach, near, cast: [0, -1] };
     this.castRange(set);
     const style = (mesh: THREE.Mesh, p: Piece) => {
       mesh.castShadow = p.shadow;
@@ -302,14 +309,14 @@ export class Tiles {
       if (FREE_AFTER_UPLOAD) freeAfterUpload(geometry, (mesh.userData.sample = {}));
       style(mesh, piece);
       mesh.visible = false; // until the set is ranged (below): a frame between the steps draws none of it whole
-      const run: Run = { mesh, offsets, small: piece.small };
+      const run: Run = { mesh, offsets, small: piece.small, close: piece.close };
       set.runs.push(run);
       const cells: Cells | null = cut && cut.cells;
       if (cells) drawInCells(mesh, cells);
       if (mesh.castShadow) {
         // In the shadow pass only the tiles round the map's middle (and of those, the shown ones, and their cells the map takes in).
         mesh.onBeforeShadow = (_renderer, _object, _camera, sun) => {
-          const shown = run.small ? set.detail : set.shown;
+          const shown = this.tilesOf(set, run);
           const a = Math.max(set.cast[0], shown[0]);
           const b = Math.min(set.cast[1], shown[1]);
           geometry.setDrawRange(offsets[a], b >= a ? offsets[b + 1] - offsets[a] : 0);
@@ -332,7 +339,7 @@ export class Tiles {
       for (const ms of per) offsets.push(offsets[offsets.length - 1] + ms.length);
       style(mesh, piece);
       mesh.visible = false;
-      const run: Run = { mesh, offsets, source, small: piece.small, lod: piece.lod, each: !!piece.lod && !piece.shadowOnly && !piece.castOnly };
+      const run: Run = { mesh, offsets, source, small: piece.small, close: piece.close, lod: piece.lod, each: !!piece.lod && !piece.shadowOnly && !piece.castOnly };
       if (!piece.shadowOnly && !piece.castOnly) run.seen = 0;
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       set.runs.push(run);
@@ -388,9 +395,9 @@ export class Tiles {
     set.cast = [a, b];
   }
 
-  /** The tiles a run draws: its small details', its full trees', or all shown. */
+  /** The tiles a run draws: its small details', its near ones', its full trees', or all shown. */
   private tilesOf(set: TileSet, run: Run): [number, number] {
-    return run.lod === 'near' ? set.trees : run.small ? set.detail : set.shown;
+    return run.lod === 'near' ? set.trees : run.close ? set.close : run.small ? set.detail : set.shown;
   }
 
   /** Which of a run's copies are in reach of the full trees now, as a number. */
@@ -507,14 +514,16 @@ export class Tiles {
     for (const set of this.sets) {
       const shown = within(set, Math.min(set.reach, this.drawDistance));
       const detail = within(set, Math.min(set.detailReach, set.reach, this.drawDistance));
+      const close = within(set, Math.min(CLOSE, set.reach, this.drawDistance));
       const trees = within(set, Math.min(TREES, set.reach, this.drawDistance));
       const same = (p: [number, number], q: [number, number]) => p[0] === q[0] && p[1] === q[1];
-      if (same(shown, set.shown) && same(detail, set.detail) && same(trees, set.trees)) {
+      if (same(shown, set.shown) && same(detail, set.detail) && same(close, set.close) && same(trees, set.trees)) {
         if (moved) for (const run of set.runs) if (run.each && this.inReach(set, run, this.eye!) !== run.drawn) this.range(set, run);
         continue;
       }
       set.shown = shown;
       set.detail = detail;
+      set.close = close;
       set.trees = trees;
       for (const run of set.runs) this.range(set, run);
     }
@@ -526,6 +535,7 @@ export class Tiles {
     for (const set of this.sets) {
       set.shown = [0, set.at.length - 1];
       set.detail = [0, set.at.length - 1];
+      set.close = [0, set.at.length - 1];
       set.trees = [0, set.at.length - 1];
       for (const run of set.runs) this.range(set, run);
     }
