@@ -51,7 +51,10 @@ void main() {
   vec3 held = texture2D(tHeld, vUv).rgb;
   float all = smoothstep(0.85, 0.99, most(held));
   float lamp = smoothstep(${(LAMP / HOLD / 2).toFixed(1)}, ${(LAMP / HOLD).toFixed(1)}, most(plain.rgb));
-  gl_FragColor = vec4(mix(held, plain.rgb, max(all, lamp)), plain.a);
+  // Each colour held by itself turned what is bright and warm (sunlit skin, fair hair) green along its edges: for the most
+  // part the light is held as a whole, and the colour stays the plain average's (0.7: the closest to what the eye sees).
+  vec3 even = mix(held, plain.rgb * min(1.0, most(held) / max(1e-4, most(plain.rgb))), 0.7);
+  gl_FragColor = vec4(mix(even, plain.rgb, max(all, lamp)), plain.a);
 }`,
     depthTest: false, depthWrite: false,
   });
