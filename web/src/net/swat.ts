@@ -12,7 +12,7 @@ import { Jolt, limping, type Blow } from './limp';
 import { Pivot, PIVOT } from './pivot';
 import { Recoil } from './recoil';
 import { curl, ELBOW, elbowMore, HANDS, HEEL, heelMore, UPRIGHT, type Finger } from './runPose';
-import type { OnBench, OnSwing } from '../toys/held';
+import type { AtPlay, OnBench, OnSwing } from '../toys/held';
 import type { RiderFeel } from '../world/horses';
 
 /**
@@ -112,6 +112,8 @@ export interface Pose {
   slide?: { slope: number; swing?: OnSwing; bench?: OnBench } | null;
   /** Turning over in the air above a trampoline (toys/toys.ts): how far (rad); tucked in on the way round (ROLL) */
   flip?: number;
+  /** At a game with a place of its own (toys/play.ts): what the hands hold, the lean and where the feet stand (PLAY) */
+  play?: AtPlay | null;
   /** On foot, taking hold of something (world/carJack.ts): where the wrists go, left then right, in the world, and how much (0 to 1) */
   grab?: { hands: [THREE.Vector3, THREE.Vector3]; w: number } | null;
 }
@@ -288,6 +290,16 @@ const BENCH = {
   hips: 0.1, bend: 0.62, back: 0.09, thigh: 0.6, over: 0.075, level: 0.7, keep: [9, 20], ease: 1.6,
   fore: { lean: 0.5, hands: 0.09 }, out: { lean: -0.13, ahead: 0.17, cross: 0.1, lift: 0.045 },
 };
+/**
+ * At a table (BENCH with a `desk`): the forearms on it, one hand over the other `on` m past its edge, `over` m above it;
+ * as far as the arms are too short for that (`arm` m from the hips) the body leans to it, at most `lean` rad.
+ */
+const DESK = { on: 0.13, over: -0.012, stack: 0.026, arm: 0.36, lean: 0.34, ease: 5 };
+/**
+ * At a game (toys/play.ts): each hand to what it holds, the body leaning and turned at the waist as it says; the feet go
+ * to their places one after the other, `lift` m off the floor, in `step` s.
+ */
+const PLAY = { ease: 9, lift: 0.045, step: 0.5, tip: 0.021 };
 /**
  * Turning over in the air above a trampoline (toys/toys.ts): tucked in from `in` of the way round to `out`, as a gymnast
  * turns: the knees up to the chest, the ankles `ahead` m before the hips and `below` m under them, the back `bend` rad over,
@@ -905,6 +917,9 @@ function turnBone(bone: THREE.Object3D, from: THREE.Vector3, to: THREE.Vector3):
   bone.updateMatrixWorld(true);
 }
 
+/** The fingers in the order PlayHand.curl has them (toys/held.ts) */
+const FINGERS = ['Thumb', 'Index', 'Middle', 'Ring', 'Pinky'];
+
 /** Turn a bone by `angle` round a world axis (its children go with it; matrices are brought up to date by the caller). */
 export function rotateWorld(bone: THREE.Object3D, axis: THREE.Vector3, angle: number): void {
   if (Math.abs(angle) < 1e-4) return;
@@ -1087,7 +1102,14 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
   // writes a bone whose value changed (and never one no clip moves, like the abdomen), so each
   // frame they are put back to the clips' pose first: what is done here never adds up.
   // (The bone over the pelvis with them: a recorded gait holds it still, and the lean setting off added up in it.)
-  const fingers = [...t.grip.fingers].map(([name, q]) => ({ bone: bone(name), q, cup: name.endsWith('L') ? t.grip.cupped.get(name)! : q, left: name.endsWith('L'), of: name.replace(/\d[LR]$/, '') as Finger })).filter((f) => !!f.bone);
+  const fingers = [...t.grip.fingers].map(([name, q]) => ({ bone: bone(name), q, cup: name.endsWith('L') ? t.grip.cupped.get(name)! : q, left: name.endsWith('L'), of: name.replace(/\d[LR]$/, '') as Finger, n: FINGERS.findIndex((f) => name.startsWith(f)) })).filter((f) => !!f.bone);
+  /** The tip of a finger or a thumb, from its last two joints. */
+  const tipOf = (finger: 'Thumb' | 'Index', s: number, out: THREE.Vector3): THREE.Vector3 => {
+    const side = s < 0 ? 'L' : 'R';
+    worldPos(bone(`${finger}2${side}`), out);
+    const last = worldPos(bone(`${finger}3${side}`), _c);
+    return out.sub(last).normalize().multiplyScalar(-PLAY.tip).add(last);
+  };
   const touched = [hips, leanBones[0], ...spine, neck, head, ...legs.flatMap((l) => [l.upper, l.lower, l.foot, l.toe]), arms.r.upper, arms.r.lower, arms.r.wrist, arms.l.upper, arms.l.lower, arms.l.wrist, ...fingers.map((f) => f.bone)].filter(Boolean);
   const clipPose = touched.map((b) => ({ b, q: b.quaternion.clone(), p: b.position.clone() }));
 
@@ -1364,6 +1386,11 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
   const benchWay = [0, 0]; // BENCH: how much bent forward, and back with the legs out
   let benchTo = -1; // BENCH: which of those now (-1 upright)
   let benchIn = BENCH.keep[0];
+  let benchDesk: readonly [number, number] | null = null; // DESK: the table before the seat
+  let deskW = 0; // DESK: the arms on it
+  let playW = 0; // PLAY: how much
+  let playOf: AtPlay | null = null;
+  let playStep = 0; // PLAY: the feet on their way to their places (0 to 1)
   const slopeFwd = new THREE.Vector3(); // SIT: ahead, down the slope
   const ladS = { up: 0, rung: 0.26, slant: 0.54, off: 0.3, rail: 0.3, top: 2 }; // LADDER: the last one held (for letting go)
   const bodyAx = new THREE.Vector3(); // SWIM: along the body to the head, in the world
@@ -1541,13 +1568,19 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
           benchTo = benchTo >= 0 || any < 0.2 ? -1 : any < 0.62 ? 0 : 1;
           benchIn = BENCH.keep[0] + Math.random() * (BENCH.keep[1] - BENCH.keep[0]);
         }
+        if (benchDesk && benchTo === 0) benchTo = -1; // not between the knees: under the table
         for (const i of [0, 1]) benchWay[i] += ((benchTo === i ? 1 : 0) - benchWay[i]) * k(benchK < 0.999 ? 9 : BENCH.ease);
       }
+      deskW += ((sit?.bench && benchDesk && benchK > 0.9 ? 1 : 0) - deskW) * k(sit?.bench && benchK > 0.9 ? DESK.ease : 12);
+      const play = alive && !flying && !riding && !sit && !lad ? p.play ?? null : null;
+      if (play) playOf = play;
+      playW += ((play ? 1 : 0) - playW) * k(PLAY.ease);
+      playStep = Math.max(0, Math.min(1, playStep + (play?.feet ? dt : -dt) / PLAY.step));
       if (sit) {
         sitSlope = sit.slope;
         swingW = sit.swing ? 1 : 0;
         benchW = sit.bench ? 1 : 0;
-        if (sit.bench) [benchK, benchTop, benchFeet] = [sit.bench.k, sit.bench.top, sit.bench.feet];
+        if (sit.bench) [benchK, benchTop, benchFeet, benchDesk] = [sit.bench.k, sit.bench.top, sit.bench.feet, sit.bench.desk ?? null];
         if (sit.swing) [swingKick, swingA] = [sit.swing.kick, sit.swing.a];
       }
       ladW += ((lad ? lad.hold : 0) - ladW) * k(10);
@@ -1987,7 +2020,8 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
         }
         // Leaning: forward crouching, into the flight when flying.
         const cycling = riding && p.bike ? p.bike : null;
-        const benchLean = benchW ? BENCH.bend * Math.sin(Math.PI * benchK) - BENCH.back * benchK + BENCH.fore.lean * benchWay[0] + BENCH.out.lean * benchWay[1] : 0;
+        const deskLean = benchDesk ? deskW * Math.min(DESK.lean, BENCH.back + 0.05 + Math.max(0, benchDesk[1] + DESK.on - DESK.arm) * 1.9) : 0;
+        const benchLean = benchW ? BENCH.bend * Math.sin(Math.PI * benchK) - BENCH.back * benchK + BENCH.fore.lean * benchWay[0] + BENCH.out.lean * benchWay[1] + deskLean : 0;
         let lean = CROUCH_LEAN * crouchW * ownCrouch * live - (benchW ? -benchLean : swingW ? SWING.back + SWING.more * swingKick : SIT.back) * sitW - FALL.back * fallW + ROLL.bend * rollW * live + flyW * 0.35 * Math.max(0, Math.min(1, p.forward / 3)) + (cycling ? 0.3 + barLean : 0) + dip * 1.5; // on a bike, over the bars; landing, over the knees
         if (rollW > 0.01) rotateWorld(neck, right, -ROLL.chin * rollW * live);
         if (swingW && sitW > 0.01) {
@@ -2246,6 +2280,13 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
               }
               l.target.lerp(swimT, sitW * live);
             }
+            if (playOf?.feet && playStep > 0.005) {
+              // PLAY: each foot to its place, the right one first.
+              const [x, z] = playOf.feet[l.sign < 0 ? 0 : 1];
+              const w = smooth(l.sign > 0 ? 0 : 0.42, l.sign > 0 ? 0.58 : 1, playStep) * live;
+              const far = Math.min(1, Math.hypot(x - l.target.x, z - l.target.z) / 0.06);
+              l.target.lerp(swimT.set(x, floorY + l.rest, z), w).addScaledVector(UP, PLAY.lift * Math.sin(Math.PI * w) * far);
+            }
             if (rollW > 0.005) {
               // ROLL: the heels to the seat.
               swimT.copy(worldPos(l.upper, v)).addScaledVector(fwd, ROLL.ahead).addScaledVector(UP, -ROLL.below).addScaledVector(right, l.sign * 0.03);
@@ -2333,6 +2374,13 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
         spine.forEach((b, i) => rotateWorld(b, UP, twist * share[i]));
         rotateWorld(neck, UP, twist * 0.15);
         rotateWorld(head, UP, twist * 0.15);
+      }
+      if (playW > 0.005 && playOf) {
+        // PLAY: the body leans, and turns at the waist.
+        const [x, z] = playOf.lean;
+        const by = Math.hypot(x, z);
+        if (by > 1e-3) rotateWorld(spine[0], swimT.set(z / by, 0, -x / by), by * playW);
+        if (Math.abs(playOf.twist) > 1e-3) spine.forEach((b) => rotateWorld(b, UP, (playOf!.twist / 3) * playW));
       }
       // Looking round while walking its own way (as in the open-world games): the head, the neck and the chest share
       // the turn up to LOOK.max; further round, behind it, the head comes back to the front instead of twisting off.
@@ -2647,9 +2695,17 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
             rope.along.lerp(fallH.copy(fwd).multiplyScalar(0.5).addScaledVector(right, -s * 0.8).addScaledVector(UP, -0.3), together).normalize();
             rope.palm.lerp(fallH.copy(right).multiplyScalar(-s * 0.5).addScaledVector(fwd, -0.8), together).normalize();
           }
+          if (deskW > 0.01 && benchDesk) {
+            // DESK: on the table before them, the right hand over the left.
+            fallP.copy(worldPos(hips, fallH)).addScaledVector(fwd, benchDesk[1] + DESK.on + (s > 0 ? 0.015 : 0)).addScaledVector(right, s * 0.035);
+            fallP.y = root.matrixWorld.elements[13] + benchDesk[0] + DESK.over + (s > 0 ? DESK.stack : 0) + 0.07 * Math.sin(Math.PI * deskW);
+            rope.at.lerp(fallP, deskW);
+            rope.along.lerp(fallH.copy(fwd).multiplyScalar(0.55).addScaledVector(right, -s * 0.83), deskW).normalize();
+            rope.palm.lerp(fallH.copy(UP).multiplyScalar(-1), deskW).normalize();
+          }
           t.grip.onBar(s < 0 ? 'left' : 'right', rope, target, barTurn);
           target.lerp(worldPos(arm.wrist, swimT), 1 - w);
-          worldPos(arm.upper, pole).addScaledVector(UP, -0.4).addScaledVector(right, s * (0.42 - 0.12 * together)).addScaledVector(fwd, -0.22 + 0.3 * together);
+          worldPos(arm.upper, pole).addScaledVector(UP, -0.4).addScaledVector(right, s * (0.42 - 0.12 * together - 0.16 * deskW)).addScaledVector(fwd, -0.22 + 0.3 * together + 0.2 * deskW);
           reach(arm.upper, arm.lower, arm.wrist, target, pole);
           barFree.copy(arm.wrist.quaternion);
           alignHand(arm.wrist, barTurn, noTurn);
@@ -2676,6 +2732,24 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
             alignHand(arm.wrist, barTurn, noTurn);
             arm.wrist.quaternion.slerp(barFree, 1 - sitW);
           }
+        }
+      }
+      if (playW > 0.01 && playOf && !shownGun) {
+        // PLAY: each hand to what it holds, the fingers as far round it as it says.
+        for (const [arm, hand, s] of [[arms.l, playOf.hands[0], -1], [arms.r, playOf.hands[1], 1]] as const) {
+          const w = hand ? hand.w * playW : 0;
+          if (!hand || w < 0.01) continue;
+          for (const f of fingers) if (f.left === s < 0) f.bone.quaternion.slerp(f.q, w * hand.curl[f.n]);
+          t.grip.onBar(s < 0 ? 'left' : 'right', hand, target, barTurn);
+          target.lerp(worldPos(arm.wrist, swimT), 1 - w);
+          reach(arm.upper, arm.lower, arm.wrist, target, hand.elbow);
+          barFree.copy(arm.wrist.quaternion);
+          alignHand(arm.wrist, barTurn, noTurn);
+          arm.wrist.quaternion.slerp(barFree, 1 - w);
+          if (!hand.prop) continue;
+          arm.wrist.updateMatrixWorld(true);
+          tipOf('Thumb', s, hand.prop.position).add(tipOf('Index', s, swimT)).multiplyScalar(0.5);
+          hand.prop.updateMatrixWorld(true);
         }
       }
       if (rollW > 0.01 && !shownGun) {

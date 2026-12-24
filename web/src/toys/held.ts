@@ -1,3 +1,5 @@
+import type { Object3D, Vector3 } from 'three';
+
 /**
  * What the things to play on (toys/toys.ts) ask of the player, and give back for each frame they have them (src/player.ts
  * `toy`). Types only: the player's code loads on a phone too, the toys never do.
@@ -68,6 +70,35 @@ export interface OnBench {
   top: number;
   /** Where the left and the right foot stand: x, how high they are lifted off the floor, z (world). Null: still walking to it */
   feet: [[number, number, number], [number, number, number]] | null;
+  /** A table before them, for the forearms: its top over the floor, and how far its edge is ahead of the hips (m) */
+  desk?: readonly [number, number] | null;
+}
+
+/** What a hand does while its owner plays at something: it closes round `at`, points `along` (wrist to knuckles), its palm to `palm`, the elbow towards `elbow` (all in the world). */
+export interface PlayHand {
+  /** How much it does it (0 to 1) */
+  w: number;
+  at: Vector3;
+  along: Vector3;
+  palm: Vector3;
+  elbow: Vector3;
+  /** The fingers from as they hang (0) to a fist (1): the thumb, then the four */
+  curl: readonly [number, number, number, number, number];
+  /** Held between the thumb and the first finger: put there each frame, turned as it is */
+  prop?: Object3D | null;
+}
+
+/** Someone at a game with a place of its own (toys/play.ts), for their figure (net/swat.ts PLAY). */
+export interface AtPlay {
+  /** The way the figure faces (a camera's yaw) */
+  yaw: number;
+  /** Left and right; null: as it hangs */
+  hands: [PlayHand | null, PlayHand | null];
+  /** The body leans this way (rad, towards x and z), and turns at the waist (rad, to the left) */
+  lean: readonly [number, number];
+  twist: number;
+  /** Where the left and the right foot stand (x, z), once there; null: as they walk */
+  feet: readonly [readonly [number, number], readonly [number, number]] | null;
 }
 
 /** Someone sitting on a swing, for their figure (net/swat.ts SWING). */

@@ -1,5 +1,6 @@
 """The places to sit in and behind the café Sparrenhof, for sitting down on them (web/src/toys/perch.ts): its chairs, its
-bar stools, the leather bench and the terrace's chairs, into web/src/data/seats.json.
+bar stools, the leather bench and the terrace's chairs, into web/src/data/seats.json. And the places to play in the two
+cafés, for the page and the server (web/shared/toy_places.json): the dart boards.
 
 What you walk against there is a table with its chairs as one block, so the game can't find the seats by itself. They come
 from the plan the furniture is drawn from (tools/sparrenhof_plan.py). The terrace's tables stand in tools/sparrenhof.py,
@@ -8,7 +9,8 @@ which only runs in Blender: their middles are read out of its text.
     python tools/toy_seats.py          after the plan's furniture or the terrace's tables changed
 
 Each seat: where the hips come (x, z), the way you look from it (a camera's yaw), half the length you sit along, the seat
-over the floor, and the height of the rail the feet rest on (0: the floor). Standard library only.
+over the floor, the height of the rail the feet rest on (0: the floor), and at a table: none (no floor of its own), its
+top over the floor and how far its edge is ahead of the hips. Standard library only.
 """
 import json
 import math
@@ -30,14 +32,40 @@ KINDS = {
     "high_chair": (0.795, 0.02, 0.28),
 }
 
+# The tables' tops: half as wide along their own u and d (one number: a round one), and how high (tools/sparrenhof_things.py).
+TOPS = {
+    "table_small": (0.328, None, 0.743),
+    "table_square": (0.33, 0.33, 0.75),
+    "table_long": (0.9, 0.4, 0.75),
+    "table_dining": (0.6, 0.4, 0.75),
+    "high_table": (0.35, None, 1.085),
+    "high_table_long": (0.75, 0.33, 1.08),
+    "table_round": (0.75, None, 0.75),
+}
+tops = [(t["u"], t["d"], *TOPS[t["kind"]]) for t in plan.THINGS if t["kind"] in TOPS]
+c = plan.COUNTER
+tops.append(((c["u0"] + c["u1"]) / 2, (c["d0"] + c["d1"]) / 2, (c["u1"] - c["u0"]) / 2, (c["d1"] - c["d0"]) / 2, plan.BAR_TOP))
 
-def seat(u, d, front, half, h, rail):
+
+def desk(u, d, front, h, tops):
+    """The table before the hips at (u, d): its top, and how far its edge is; none within reach of the forearms: nothing."""
+    for o in range(10, 56):
+        a, b = u + front[0] * o / 100, d + front[1] * o / 100
+        for tu, td, hu, hd, top in tops:
+            on = math.hypot(a - tu, b - td) < hu if hd is None else abs(a - tu) < hu and abs(b - td) < hd
+            if on and 0.14 < top - h < 0.42:
+                return [None, top, o / 100]
+    return []
+
+
+def seat(u, d, front, half, h, rail, tops=tops):
     """A seat at (u, d), its front along `front` (u, d)."""
     x, z = plan.P(u, d)
     fx = plan.UVEC[0] * front[0] + plan.DVEC[0] * front[1]
     fz = plan.UVEC[1] * front[0] + plan.DVEC[1] * front[1]
     row = [round(x, 2), round(z, 2), round(math.atan2(-fx, -fz), 3), round(half, 2), h]
-    return row + [rail] if rail else row
+    at = desk(u, d, front, h, tops) if not half else []     # on a bench one sits between the tables too
+    return row + [rail or 0] + at if at else row + [rail] if rail else row
 
 
 seats = []
@@ -60,8 +88,37 @@ tables = [tuple(map(float, m)) for m in re.findall(r"\((-?[\d.]+), (-?[\d.]+)\)"
 assert len(tables) >= 4, "the terrace's tables aren't where this tool looks for them"
 for u, d in tables:
     for s in (-1, 1):
-        seats.append(seat(u, d + s * 0.67, (0, -s), 0.0, 0.47, 0))
+        seats.append(seat(u, d + s * 0.67, (0, -s), 0.0, 0.47, 0, [(u, d, 0.4, 0.4, 0.76)]))
 
 out = ROOT / "web/src/data/seats.json"
 out.write_text(json.dumps({"_source": "tools/toy_seats.py", "seats": seats}, separators=(",", ":")) + "\n", encoding="utf-8", newline="\n")
 print(len(seats), "seats,", len(tables), "tables on the terrace,", out.stat().st_size, "bytes")
+
+# The places to play, for the page and the server. A dart board: the bull's middle on its face, the way someone looks who
+# looks at it (a camera's yaw), the floor before it, and the slate beside it: m to the right of the bull, up, out from the
+# face, how wide and high to write on, and whether the game hangs it there itself (1; else one hangs there already).
+SPARRENHOF_FLOOR = -6.555                               # in the game (web/shared/sparrenhof.mjs cafe.floor)
+BULL = 1.73
+shell = json.loads((ROOT / "web/src/data/keet_shell.json").read_text(encoding="utf-8"))["frame"]
+
+
+def board(name, x, z, fx, fz, floor, slate):
+    return dict(id=name, x=round(float(x), 4), y=round(floor + BULL, 4), z=round(float(z), 4), yaw=round(math.atan2(fx, fz), 4), floor=floor, slate=slate)
+
+
+boards = []
+for t in plan.THINGS:
+    if t["kind"] == "dartboard":
+        a = math.radians(t["turn"])
+        front = (math.sin(a), -math.cos(a))
+        x, z = plan.P(t["u"] + front[0] * 0.0622, t["d"] + front[1] * 0.0622)   # its face off the wall (tools/sparrenhof_things.py)
+        boards.append(board("sparrenhof", x, z, plan.UVEC[0] * front[0] + plan.DVEC[0] * front[1], plan.UVEC[1] * front[0] + plan.DVEC[1] * front[1],
+                            SPARRENHOF_FLOOR, [0.7, 0.0, -0.04, 0.34, 0.42, 1]))
+# The café by the church's, on its west wall (tools/keet_fittings.py): u along its front, v into it.
+c, k = math.cos(shell["a"]), math.sin(shell["a"])
+keet = lambda u, v: (shell["o"][0] + u * c + v * k, shell["o"][1] - u * k + v * c)
+boards.append(board("keet", *keet(0.374, 6.3), c, -k, shell["floor"], [0.55, 0.0, -0.032, 0.32, 0.4, 0]))
+
+out = ROOT / "web/shared/toy_places.json"
+out.write_text(json.dumps({"_source": "tools/toy_seats.py", "boards": boards}, separators=(",", ":")) + "\n", encoding="utf-8", newline="\n")
+print(len(boards), "dart boards")

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { AHEAD, boxOf, feetAt, ON_RAIL, perchNear, seatUnder } from './perch.ts';
+import { AHEAD, boxOf, deskAt, feetAt, ON_RAIL, perchNear, seatUnder } from './perch.ts';
 
 /** A flat floor at height 0 with blocks on it: [x0, z0, x1, z1, top, mat?]. */
 function floors(blocks) {
@@ -114,12 +114,28 @@ test('the café\'s seats out of its plan: numbers that fit a seat, none twice', 
   const { seats } = JSON.parse(readFileSync(new URL('../data/seats.json', import.meta.url), 'utf8'));
   assert.ok(seats.length > 60);
   const seen = new Set();
-  for (const [x, z, yaw, half, h, rail] of seats) {
+  for (const [x, z, yaw, half, h, rail, at, top, edge] of seats) {
     assert.ok([x, z, yaw, half, h].every(Number.isFinite));
     assert.ok(h > 0.35 && h < 0.9 && half >= 0 && half < 4 && Math.abs(yaw) <= Math.PI + 1e-6);
-    assert.ok(rail === undefined || (rail > 0.2 && rail < 0.4 && h > 0.7));
+    assert.ok(!rail || (rail > 0.2 && rail < 0.4 && h > 0.7));
+    assert.ok(at == null && (top === undefined || (top - h > 0.14 && top - h < 0.42 && edge >= 0.1 && edge < 0.56)), 'a table the forearms reach');
     const key = `${x.toFixed(1)} ${z.toFixed(1)}`;
     assert.ok(!seen.has(key), key);
     seen.add(key);
   }
+});
+
+test('a table before the seat takes the forearms; none too high, too far or too low', () => {
+  const at = (top, near) => deskAt(floors([[-0.5, -1.2, 0.5, near, top]]), 0, 0, 0, 0.46, 0);
+  const [top, edge] = at(0.75, -0.3);
+  assert.ok(near(top, 0.75) && near(edge, 0.32, 0.03));
+  assert.equal(at(1.1, -0.3), null, 'a counter over the chin');
+  assert.equal(at(0.5, -0.3), null, 'a low one');
+  assert.equal(at(0.75, -0.7), null, 'out of reach');
+  // A chair of the café at its table: the same for whoever sees someone else sit there.
+  const w = floors([]);
+  const chair = [10, 5, 0, 0, 0.485, 0, null, 0.75, 0.33];
+  assert.deepEqual(perchNear(w, [chair], 10, 5.5, 0, 0).desk, [0.75, 0.33]);
+  assert.deepEqual(seatUnder(w, [chair], 10, 5, 0).desk, [0.75, 0.33]);
+  assert.equal(perchNear(w, [[10, 5, 0, 0, 0.485]], 10, 5.5, 0, 0).desk, null);
 });

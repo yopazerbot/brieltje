@@ -1,6 +1,6 @@
 import type { Held, OnBench, Rider, ToyInput } from './held';
 import { BENCHES } from './benchPlaces';
-import { AHEAD, feetAt, perchNear, seatUnder, type Floors, type Perch } from './perch';
+import { AHEAD, feetAt, perchNear, seatUnder, type Desk, type Floors, type Perch } from './perch';
 import { creak, rustle } from './toySound';
 
 /**
@@ -35,7 +35,7 @@ interface Other {
   seen: number;
   x: number;
   z: number;
-  on: { top: number; rail: number; from: Point } | null;
+  on: { top: number; rail: number; from: Point; desk: Desk | null } | null;
 }
 
 export interface Seated {
@@ -213,7 +213,7 @@ export class Rest {
     const s = this.at;
     if (!s) return null;
     const feet = this.phase === 'go' ? null : feetAt(this.k, this.from, s.x, s.z, s.yaw, s.rail);
-    return { slope: 0, yaw: this.face, bench: { k: this.k, top: s.y - s.floor, feet } };
+    return { slope: 0, yaw: this.face, bench: { k: this.k, top: s.y - s.floor, feet, desk: s.desk } };
   }
 
   /**
@@ -229,15 +229,15 @@ export class Rest {
     }
     const far = o ? Math.hypot(o.x - x, o.z - z) : 9;
     if (!o?.on) {
-      const seat = seatUnder(this.world, BENCHES, x, z, y);
+      const seat = seatUnder(this.world, BENCHES, x, z, y, 0.14, yaw);
       if (!seat) return null;
       // From where they stood just before; else as if they had always sat here.
       const from: Point = o && far < 0.75 ? [o.x, o.z] : [x - Math.sin(yaw) * AHEAD, z - Math.cos(yaw) * AHEAD];
-      this.others.set(name, (o = { seen: this.clock, x, z, on: { top: seat.y, rail: seat.rail, from } }));
+      this.others.set(name, (o = { seen: this.clock, x, z, on: { top: seat.y, rail: seat.rail, from, desk: seat.desk } }));
       if (far < 0.75) rustle(0.7, { x, y: y + 0.6, z });
     }
     o.seen = this.clock;
-    const { top, rail, from } = o.on!;
+    const { top, rail, from, desk } = o.on!;
     const gone = Math.hypot(x - from[0], z - from[1]);
     if (gone > 1.2) {
       o.on = null; // somewhere else
@@ -247,7 +247,7 @@ export class Rest {
     if (gone > 0.02) [o.x, o.z] = [x, z];
     // Where they will sit: on the way they have come, as far as the hips go back.
     const [sx, sz] = k > 0.97 || gone < 0.02 ? [x, z] : [from[0] + ((x - from[0]) / gone) * AHEAD, from[1] + ((z - from[1]) / gone) * AHEAD];
-    return { slope: 0, yaw, bench: { k, top: top - y, feet: feetAt(k, from, sx, sz, yaw, rail) } };
+    return { slope: 0, yaw, bench: { k, top: top - y, feet: feetAt(k, from, sx, sz, yaw, rail), desk } };
   }
 
   /** Once a frame: who has gone leaves their seat to others. */

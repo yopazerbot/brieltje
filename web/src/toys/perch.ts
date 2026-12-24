@@ -17,10 +17,14 @@ export interface Floors {
 
 /**
  * A bench or chair whose place is known: where the hips come at its middle, the way you look from it (a camera's yaw), half
- * the length you sit along (0: one place), the seat over the floor, a high stool's rail for the feet over the floor, and
- * for one up in a tree hut the height of its floor (all m).
+ * the length you sit along (0: one place), the seat over the floor, a high stool's rail for the feet over the floor, for
+ * one up in a tree hut the height of its floor, and for one at a table the table's top over the floor and how far its
+ * edge is ahead of the hips (all m).
  */
-export type Bench = readonly [x: number, z: number, yaw: number, half: number, h: number, rail?: number, at?: number];
+export type Bench = readonly [x: number, z: number, yaw: number, half: number, h: number, rail?: number, at?: number | null, top?: number, edge?: number];
+
+/** A table before a seat, for the forearms: its top over the floor, and how far its edge is ahead of the hips (m) */
+export type Desk = readonly [top: number, edge: number];
 
 /** A place to sit. */
 export interface Perch {
@@ -37,6 +41,8 @@ export interface Perch {
   table: boolean;
   /** The rail under a high stool for the feet, over the floor (m); 0: they stand on the floor */
   rail: number;
+  /** That table's top, when the forearms reach it */
+  desk: Desk | null;
 }
 
 /** m over the floor a seat's top may be: a low bench to a high wall you still sit on with your feet down. */
@@ -89,9 +95,9 @@ const APART = 0.62;
 
 /** A known bench's free place nearest someone at (x, z), when they are on its side of it and within reach. */
 function onBench(w: Floors, b: Bench, x: number, z: number, feet: number, reach: number, free: Free): Perch | null {
-  const [bx, bz, yaw, half, h, rail = 0, at] = b;
+  const [bx, bz, yaw, half, h, rail = 0, at, top, edge] = b;
   const [dx, dz] = [x - bx, z - bz];
-  if (dx * dx + dz * dz > (half + reach) ** 2 || (at !== undefined && Math.abs(at - feet) > 0.6)) return null;
+  if (dx * dx + dz * dz > (half + reach) ** 2 || (at != null && Math.abs(at - feet) > 0.6)) return null;
   const [fx, fz] = ahead(yaw);
   const [side, front] = [-dx * fz + dz * fx, dx * fx + dz * fz];
   const near = Math.max(-half, Math.min(half, side));
@@ -104,7 +110,7 @@ function onBench(w: Floors, b: Bench, x: number, z: number, feet: number, reach:
   const [sx, sz] = [bx - fz * t, bz + fx * t];
   const by = side >= t ? 1 : -1;
   const place = (out: number, along: number): Point => [sx + fx * out - fz * along, sz + fz * out + fx * along];
-  const sit = { x: sx, z: sz, yaw, rail };
+  const sit = { x: sx, z: sz, yaw, rail, desk: top && edge ? ([top, edge] as const) : null };
   // Feet down before it, or, with a table there, onto it from beside it: the side you are on first.
   const before = place(rail ? ON_RAIL + 0.1 : AHEAD, 0);
   const table = [0.55, 0.42, 0.3].some((o) => !!w.ledgeAt(...place(o, 0), feet, SEAT_HI, 1.15));
@@ -147,7 +153,7 @@ function onBlock(w: Floors, ring: Ring, y: number, px: number, pz: number, floor
     const { s } = e;
     const yaw = Math.atan2(-s.nx, -s.nz);
     if (!room(w, s.x, s.z, y, 0.3)) continue;
-    const at = { x: s.x, z: s.z, yaw, y, table: e.table < Infinity, rail: 0 };
+    const at = { x: s.x, z: s.z, yaw, y, table: e.table < Infinity, rail: 0, desk: e.table < Infinity ? deskAt(w, s.x, s.z, yaw, y, floor) : null };
     // Feet down before it.
     if (e.table > 0.42) {
       const from: Point = [s.x + s.nx * AHEAD, s.z + s.nz * AHEAD];
@@ -162,6 +168,16 @@ function onBlock(w: Floors, ring: Ring, y: number, px: number, pz: number, floor
       if (on !== null) return { ...at, floor: on, from };
     }
     return { ...at, floor, from: [px, pz] };
+  }
+  return null;
+}
+
+/** The table before someone who sits at (x, z) facing `yaw` on a seat with its top at `y`, when their forearms reach it. */
+export function deskAt(w: Floors, x: number, z: number, yaw: number, y: number, floor: number): Desk | null {
+  const [fx, fz] = ahead(yaw);
+  for (let o = 0.12; o < 0.56; o += 0.04) {
+    const l = w.ledgeAt(x + fx * o, z + fz * o, y, 0.14, 0.42);
+    if (l) return [l.y - floor, o];
   }
   return null;
 }
@@ -198,17 +214,17 @@ export function perchNear(w: Floors, benches: readonly Bench[], x: number, z: nu
 
 /**
  * The top of the seat under another player who may be sitting: a known bench at (x, z), or a block whose top is higher than
- * their feet, which nobody stands inside. Null: they don't sit there.
+ * their feet, which nobody stands inside; `way`: the way they face, for a table before them. Null: they don't sit there.
  */
-export function seatUnder(w: Floors, benches: readonly Bench[], x: number, z: number, feet: number, near = 0.14): { y: number; rail: number } | null {
-  for (const [bx, bz, yaw, half, h, rail = 0, at] of benches) {
+export function seatUnder(w: Floors, benches: readonly Bench[], x: number, z: number, feet: number, near = 0.14, way?: number): { y: number; rail: number; desk: Desk | null } | null {
+  for (const [bx, bz, yaw, half, h, rail = 0, at, top, edge] of benches) {
     const [dx, dz] = [x - bx, z - bz];
-    if (dx * dx + dz * dz > (half + near) ** 2 || (at !== undefined && Math.abs(at - feet) > 0.6)) continue;
+    if (dx * dx + dz * dz > (half + near) ** 2 || (at != null && Math.abs(at - feet) > 0.6)) continue;
     const [fx, fz] = ahead(yaw);
-    if (Math.abs(dx * fx + dz * fz) < near && Math.abs(-dx * fz + dz * fx) < half + near) return { y: feet + h, rail };
+    if (Math.abs(dx * fx + dz * fz) < near && Math.abs(-dx * fz + dz * fx) < half + near) return { y: feet + h, rail, desk: top && edge ? [top, edge] : null };
   }
   const l = w.ledgeAt(x, z, feet, SEAT_LO - 0.03, SEAT_HI + 0.03);
-  return l && !NEVER.test(l.mat ?? '') ? { y: l.y, rail: 0 } : null;
+  return l && !NEVER.test(l.mat ?? '') ? { y: l.y, rail: 0, desk: way === undefined ? null : deskAt(w, x, z, way, l.y, feet) } : null;
 }
 
 /** m between the feet's middles, standing and sitting */
