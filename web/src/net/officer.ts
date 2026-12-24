@@ -288,8 +288,7 @@ export function buildOfficer(name: string, hitMaterial: THREE.Material, headBox:
     },
     flinch(by?: Blow) {
       const e = root.matrixWorld.elements;
-      if (by) jolt.push(e[12] - by.x, e[14] - by.z, by.power);
-      else jolt.push(e[8], e[10]); // from ahead
+      jolt.take(root, by ?? { x: e[12] - e[8], z: e[14] - e[10] }); // no `by`: from ahead
     },
     dispose() {
       material.dispose();
@@ -384,7 +383,8 @@ export function buildOfficer(name: string, hitMaterial: THREE.Material, headBox:
         chest.rotateX(-tip * 0.75 * on * Math.min(1, out));
         head.rotateX(-tip * (0.5 - 0.35 * on));
         root.updateWorldMatrix(true, false);
-        jolt.pose(dt, [spine, spine, chest], neck, head, rotateWorld);
+        jolt.step(dt, root);
+        jolt.pose([spine, spine, chest], neck, head, rotateWorld);
       }
 
       // The pistol: in the right hand while the gun is out, at the ready pointing at the ground ahead.

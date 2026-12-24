@@ -25,6 +25,8 @@ export interface HordeBase {
   /** The attributes and the bone picture's reading, and the paint spots on a body (from vRest, vRestN, vLook) */
   skinPars: string;
   skinMatrix: string;
+  /** The glow round the spot of a hit (vLook.x) */
+  glow: string;
   paintPars: string;
   paint: string;
 }
@@ -89,6 +91,7 @@ ${base.skinMatrix}
 objectNormal = normalize(mat3(zSkin) * objectNormal);
 vRest = position;
 vLook = aLook;
+vLook.x *= zHitGlow(position, aAnim.w);
 vAt = cAt;
 vSky = cShade;
 vSlot = cWhat.x > 30.5 && cWhat.x < 31.5 ? 31.0 : mod(cWhat.x, 16.0);
@@ -119,7 +122,7 @@ ${base.paint}`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${CROWD_NORMAL}`)
       .replace('#include <lights_physical_pars_fragment>', figureLights)
       .replace('#include <aomap_fragment>', `#include <aomap_fragment>\n${CROWD_SKY}`)
-      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vec3(0.55, 0.5, 0.4) * vLook.x * uFlashLight;');
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n${base.glow}`);
   };
   m.customProgramCacheKey = () => 'horde';
   return m;

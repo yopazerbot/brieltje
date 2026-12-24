@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { Flinch, partAt, PERSON, strengthOf } from '../world/flinch';
 import { HEAD_UP, PART_BONES, PARTS, Ragdoll, segmentOf, SEGS, type RagdollWorld } from '../world/ragdoll';
 import type { Body, Pose } from './swat';
 
@@ -8,17 +9,19 @@ import type { Body, Pose } from './swat';
  * puppet. Here the solver of the fallen zombies (world/ragdoll.ts) moves the figure's own bones: `limping` wraps a
  * figure's `animate`. On Low, in deep water, or for someone already down when first seen, the recorded fall plays.
  *
- * And a hit that doesn't put them down (`Jolt`): the upper body rocks away from it on a spring, the head a little late.
+ * And a hit that doesn't put them down (`Jolt`): the body takes it by where it lands.
  *
  * Only what is drawn: the server decides every hit, and where a player is stays where their states say.
  */
 
-/** Where a blow came from (the world, m), how hard it pushes (m/s) and how much of that goes up (a blast). */
+/** Where a blow came from (the world, m), how hard it pushes (m/s) and how much of that goes up (a blast); for a hit of yours, the point it met them at, and whether that is their head. */
 export interface Blow {
   x: number;
   z: number;
   power?: number;
   up?: number;
+  at?: { x: number; y: number; z: number };
+  head?: boolean;
 }
 
 let world: RagdollWorld | null = null;
@@ -204,52 +207,73 @@ export function limping(body: Body, figure: THREE.SkinnedMesh, low: () => boolea
   return body;
 }
 
-/** The upper body rocked by a hit: a spring, pushed the way the hit went. */
+/**
+ * A body rocked by a hit that doesn't put it down, by where it landed (world/flinch.ts): the head snaps back, a shoulder is
+ * turned away, the belly folds over it, a leg gives. For figures posed bone by bone, facing down their root's own -z.
+ */
 export class Jolt {
-  private x = 0;
-  private z = 0;
-  private vx = 0;
-  private vz = 0;
-  /** The head's own lean, a moment behind the shoulders' */
-  private hx = 0;
-  private hz = 0;
+  private f = new Flinch();
+  private on = false;
+  private axes = [new THREE.Vector3(), new THREE.Vector3(0, 1, 0), new THREE.Vector3()]; // its left, up and ahead, in the world
 
-  /** Pushed towards (dx, dz), as hard as `power` (m/s: a pistol 1.8, a shotgun 3.6). */
-  push(dx: number, dz: number, power = 1.8): void {
+  /** Hit from `by` (its `at`: the point; without one, somewhere on the chest). `low`: how much lower they are (crouched, 0..1). */
+  take(root: THREE.Object3D, by: Blow, low = 1): void {
+    const e = root.matrixWorld.elements;
+    const own = (x: number, z: number): [number, number] => [-(x * e[0] + z * e[2]), -(x * e[8] + z * e[10])];
+    const [dx, dz] = own(e[12] - by.x, e[14] - by.z);
     const l = Math.hypot(dx, dz);
     if (!(l > 1e-3)) return;
-    const v = 3.6 + Math.min(4.5, power) * 1.3;
-    this.vx += (dx / l) * v;
-    this.vz += (dz / l) * v;
-    const most = Math.hypot(this.vx, this.vz) / 10; // many hits at once don't fold them in two
-    if (most > 1) (this.vx /= most), (this.vz /= most);
+    const d: [number, number, number] = [dx / l, 0, dz / l];
+    let p: [number, number, number];
+    if (by.at) {
+      const [x, z] = own(by.at.x - e[12], by.at.z - e[14]);
+      p = [x, (by.at.y - e[13]) / Math.max(0.5, low), z];
+    } else {
+      const side = (Math.random() - 0.5) * 0.26; // which shoulder isn't told
+      p = [-d[0] * 0.12 + d[2] * side, 1.36, -d[2] * 0.12 - d[0] * side];
+    }
+    this.f.hit(PERSON.s, PERSON.at, by.head ? 'head' : by.at ? partAt(p) : 'chest', p, d, strengthOf(by.power ?? 1.8));
+    this.on = true;
   }
 
-  /** A step on, and the bones turned (`turn`: net/swat.ts rotateWorld). */
-  pose(dt: number, spine: THREE.Object3D[], neck: THREE.Object3D, head: THREE.Object3D, turn: (bone: THREE.Object3D, axis: THREE.Vector3, angle: number) => void): void {
-    if (this.x === 0 && this.z === 0 && this.vx === 0 && this.vz === 0) return;
-    for (let left = Math.min(dt, 0.1); left > 1e-6; left -= 1 / 120) {
-      const h = Math.min(left, 1 / 120);
-      this.vx += (-170 * this.x - 13 * this.vx) * h;
-      this.vz += (-170 * this.z - 13 * this.vz) * h;
-      this.x += this.vx * h;
-      this.z += this.vz * h;
-      this.hx += (this.x - this.hx) * Math.min(1, h * 16);
-      this.hz += (this.z - this.hz) * Math.min(1, h * 16);
-    }
-    if (Math.hypot(this.x, this.z) < 1e-3 && Math.hypot(this.vx, this.vz) < 0.02) {
-      this.x = this.z = this.vx = this.vz = this.hx = this.hz = 0;
-      return;
-    }
-    const lean = (bone: THREE.Object3D, x: number, z: number, k: number) => {
-      const a = Math.hypot(x, z);
-      if (a > 1e-4) turn(bone, _p.set(z / a, 0, -x / a), a * k);
-    };
-    lean(spine[0], this.x, this.z, 0.25);
-    lean(spine[1], this.x, this.z, 0.35);
-    lean(spine[2], this.x, this.z, 0.4);
-    // The head stays behind for a moment, then comes along.
-    lean(neck, this.hx - this.x, this.hz - this.z, 0.5);
-    lean(head, this.hx - this.x, this.hz - this.z, 0.5);
+  /** A step on, before the body is posed. */
+  step(dt: number, root: THREE.Object3D): void {
+    if (!this.on) return;
+    this.f.step(Math.min(dt, 0.1));
+    if (this.f.still) (this.on = false), this.f.clear();
+    const e = root.matrixWorld.elements;
+    this.axes[0].set(-e[0], -e[1], -e[2]);
+    this.axes[2].set(-e[8], -e[9], -e[10]);
+  }
+
+  /** How far the hips are down now (m), and how far a knee gives (rad). */
+  get sink(): number {
+    return this.on ? this.f.sink : 0;
+  }
+  knee(left: boolean): number {
+    return this.on ? this.f.knee(left) : 0;
+  }
+  /** `v` moved along as the hips are pushed (the world). */
+  push(v: THREE.Vector3): THREE.Vector3 {
+    return this.on ? v.addScaledVector(this.axes[0], this.f.hips[0]).addScaledVector(this.axes[2], this.f.hips[2]) : v;
+  }
+
+  /** The bones turned (`turn`: net/swat.ts rotateWorld): the back's three from the hips up, the neck and the head. */
+  pose(spine: THREE.Object3D[], neck: THREE.Object3D, head: THREE.Object3D, turn: (bone: THREE.Object3D, axis: THREE.Vector3, angle: number) => void): void {
+    if (!this.on) return;
+    const by = (bone: THREE.Object3D, j: 'back' | 'chest' | 'head', k: number) => this.bend(bone, j, k, turn);
+    by(spine[0], 'back', 0.5);
+    by(spine[1], 'back', 0.5);
+    by(spine[2], 'chest', 1);
+    by(neck, 'head', 0.45);
+    by(head, 'head', 0.55);
+  }
+  /** One bone turned by a joint's turn, `k` of it. */
+  bend(bone: THREE.Object3D, j: 'back' | 'chest' | 'head' | 'armL' | 'armR', k: number, turn: (bone: THREE.Object3D, axis: THREE.Vector3, angle: number) => void): void {
+    if (!this.on) return;
+    const t = this.f.turn(j);
+    const a = Math.hypot(t[0], t[1], t[2]);
+    if (a < 1e-4) return;
+    turn(bone, _p.set(0, 0, 0).addScaledVector(this.axes[0], t[0] / a).addScaledVector(this.axes[1], t[1] / a).addScaledVector(this.axes[2], t[2] / a), a * k);
   }
 }

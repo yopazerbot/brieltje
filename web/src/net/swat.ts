@@ -1501,8 +1501,8 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       w.set(strength, strength > 0 ? (performance.now() / 1000) % 1000 : 0);
     },
     flinch(by) {
-      flinch?.reset().setEffectiveWeight(by ? 0.45 : 0.9).play(); // the rest of it is the jolt's
-      if (by) jolt.push(root.matrixWorld.elements[12] - by.x, root.matrixWorld.elements[14] - by.z, by.power);
+      flinch?.reset().setEffectiveWeight(by ? 0.3 : 0.9).play(); // the rest of it is the jolt's
+      if (by) jolt.take(root, by, 1 - 0.25 * crouchW);
     },
     throwNade() {
       throwT = 0;
@@ -1857,6 +1857,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
         weigh(airDown, share * (1 - rising));
       }
       recoil.step(dt);
+      jolt.step(dt, root);
       for (const s of clipPose) {
         s.b.quaternion.copy(s.q);
         s.b.position.copy(s.p);
@@ -2005,7 +2006,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
           going ? Math.max(0, l.planted.y - e0[13] - l.rest) * (1 - crouchW) * smooth(0, FOOTING.behind, (e0[12] - l.planted.x) * footWay.x + (e0[14] - l.planted.z) * footWay.z) : 0;
         let step = footing ? Math.max(0, -legs[0].off - lift(legs[0]), -legs[1].off - lift(legs[1])) : 0;
         if (crouchW > 0.01 && kneeMost < step) step += (kneeMost - step) * crouchW;
-        const drop = (CROUCH_DROP * crouchW * ownCrouch + dip + sitDrop + step + PIVOT.drop * pivot.size * roundW + recoil.sink) * live;
+        const drop = (CROUCH_DROP * crouchW * ownCrouch + dip + sitDrop + step + PIVOT.drop * pivot.size * roundW + recoil.sink + jolt.sink) * live;
         const ride = riding ? 1 : 0;
         const bob = flyW * Math.sin(clock * 1.7) * 0.04;
         // IDLE: the weight from one leg to the other, the hips a little lower over the one that takes it.
@@ -2014,6 +2015,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
           worldPos(hips, v);
           v.y -= drop - bob + Math.abs(sway) * 0.3;
           v.addScaledVector(right, sway);
+          jolt.push(v);
           if (swingW) v.addScaledVector(fwd, -SWING.behind * sitW * live);
           hips.position.copy(hips.parent!.worldToLocal(v));
           hips.updateMatrixWorld(true);
@@ -2244,6 +2246,8 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
             // At a sprint the heel comes up higher behind (net/runPose.ts), the foot turning with the shin.
             l.heel = runs > 0.01 && !pivot.on ? heelMore(l.target.y - floorY - l.off - l.rest) * runs * live : 0;
             l.target.y += l.heel;
+            const give = jolt.knee(l.sign < 0) * live; // hit in that leg: it gives
+            if (give > 1e-3) l.target.addScaledVector(UP, 0.12 * give).addScaledVector(fwd, -0.16 * give);
             if (swimW > 0.005) {
               // SWIM: the frog kick in time with the arms; treading water, the legs nearly straight, a slow scissor kick.
               track(STROKE_LEG, stroke, swimA);
@@ -2460,7 +2464,8 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
           rotateWorld(neck, side, -0.1 * aimW);
         }
       }
-      jolt.pose(dt, spine, neck, head, rotateWorld);
+      jolt.pose(spine, neck, head, rotateWorld);
+      if (!p.armed) jolt.bend(arms.l.upper, 'armL', 0.7, rotateWorld), jolt.bend(arms.r.upper, 'armR', 0.7, rotateWorld);
       if (plantW > 0.01) {
         // Landing hard: the body over the knees, down to the hand; the head up, the eyes ahead.
         side.set(0, 0, -1).applyQuaternion(rootQ).setY(0).normalize().cross(UP).normalize();

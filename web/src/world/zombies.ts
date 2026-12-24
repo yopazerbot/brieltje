@@ -11,6 +11,7 @@ import { figureSplat, PAINT_SPLAT_GLSL, paintSheet, splatLook } from './paintOn'
 import { figureShadowMesh } from './figureShadows';
 import type { HordeKind } from './horde';
 import { HEAD_UP, PART_BONES, PARTS, Ragdoll, segmentOf, SEGS, type RagdollWorld } from './ragdoll';
+import { Flinch, HIT, packSpot, partHit, skeletonOf, SPOT_GLSL, strengthOf, type Skeleton } from './flinch';
 
 /**
  * On Medium and up they are drawn as real-looking people gone grey (world/horde.ts, fetched as a game begins): other
@@ -41,7 +42,9 @@ import { HEAD_UP, PART_BONES, PARTS, Ragdoll, segmentOf, SEGS, type RagdollWorld
  * (a shotgun or a sniper more, a blast outward), against the ground, walls and steps; then they lie
  * still and fade. The fallen ones' bones are rows of their own at the bottom of the bone picture
  * (RAG_SLOTS of them), written as they fall and uploaded alone. At most RAG_AWAKE fall at once (the
- * oldest stops where it is); with no row free one plays its fall clip as before. In paintball they
+ * oldest stops where it is); with no row free one plays its fall clip as before. One that is hit and
+ * stays up takes the shot by where it lands (world/flinch.ts), on a row of its own too (JOLT_SLOTS),
+ * with a short glow round the spot. In paintball they
  * vanish in a puff of paint. They groan now and then (made in code like the game's other sounds,
  * quiet, from where they stand), swish when they swipe.
  */
@@ -66,10 +69,21 @@ const RAG_SLOTS = 24; // fallen ones with a ragdoll pose of their own at once (r
 const RAG_AWAKE = [8, 5]; // ragdolls falling at once (desktop, phone or Low); the oldest stops where it is
 const RAG_PASSES = [6, 3]; // the solver's passes a step (desktop, phone or Low)
 const RAG_LIE = 3; // s a ragdoll lies before it fades (it needs about 1.5 s to come down)
+const JOLT_SLOTS = [12, 5]; // hit ones with a pose of their own at once (desktop, phone or Low); any more play the flinch clip alone
+const JOLT_FAR = 60; // m: beyond this nobody sees it
+const SHOT_S = 0.8; // s someone else's shot is kept for the hurt it may cause
+const GLOW_S = 0.13; // s the spot of a hit glows
 const STRIKE_S = 1; // s a shot's push is kept for the fall it may cause (the server says so a little later)
 /** How hard a shot pushes the one it beats (m/s, near where it hit): a shotgun or a sniper more. */
 export const PUSH: Record<string, number> = { pistol: 1.8, rifle: 2.2, shotgun: 3.6, sniper: 4.2, bazooka: 3, turret: 1.6 };
 const BIG_PUSH = 1.8; // the big one is heavier: pushed this much less
+const OWN_S = 0.45; // s: hurt this soon after a shot of yours, it has taken it already (the server's word comes a moment later)
+/** A point of bone `b` moved as `moves` has that bone (three rows of four numbers; null: not at all). */
+const moveBy = (moves: Float32Array | null, b: number, p: THREE.Vector3): THREE.Vector3 => {
+  if (!moves) return p;
+  const o = b * 12;
+  return p.set(moves[o] * p.x + moves[o + 1] * p.y + moves[o + 2] * p.z + moves[o + 3], moves[o + 4] * p.x + moves[o + 5] * p.y + moves[o + 6] * p.z + moves[o + 7], moves[o + 8] * p.x + moves[o + 9] * p.y + moves[o + 10] * p.z + moves[o + 11]);
+};
 
 type Clip = { row: number; frames: number; loop: boolean; duration: number; stride: number };
 interface Rig {
@@ -84,6 +98,8 @@ interface Rig {
   /** Per bone, the ragdoll's part that moves it; the bones its points start on (-1: the file lacks one, no ragdoll) */
   seg: Uint8Array;
   parts: number[];
+  /** The bones a hit moves (world/flinch.ts); null when the file lacks one */
+  frame: Skeleton | null;
 }
 
 /** A fallen one's ragdoll: its solver, its rows in the bone picture, where it stood and its pose then. */
@@ -195,13 +211,19 @@ interface Z extends ZombieState {
   drawn: boolean;
   /** Fallen: its ragdoll (null: the fall clip); the last shot that hit it; who beat it (where they were) */
   rag: Rag | null;
+  /** Hit and still up: its joints as the shots pushed them, on its row of the bone picture; and the spot of the last hit (packSpot) */
+  jolt: Flinch | null;
+  joltRow: number;
+  spot: number;
   strike: Strike | null;
   killer: { x: number; z: number; w: string } | null;
 }
 
 const hitMaterial = hitBoxMaterial;
-/** How much of the day's light a hit's pale flash shows (world/daylight.ts): it lit them up white by night. */
+/** How much of the day's light the glow of a hit shows (world/daylight.ts): it lit them up white by night. */
 const flashLight = { value: 1 };
+/** The glow round the spot of a hit (vLook.x, from the vertex: SPOT_GLSL); by night a third of it, enough to see that it went in. */
+const GLOW = 'totalEmissiveRadiance += vec3(0.4, 0.35, 0.27) * vLook.x * mix(0.3, 1.0, uFlashLight);';
 const bodyBox = new THREE.BoxGeometry(0.55, 1.2, 0.45).translate(0, 0.6, 0);
 const headBox = new THREE.SphereGeometry(0.17, 8, 6);
 
@@ -227,7 +249,7 @@ mat4 zSkinAt(float row) {
   return zBone(skinIndex.x, row) * skinWeight.x + zBone(skinIndex.y, row) * skinWeight.y
     + zBone(skinIndex.z, row) * skinWeight.z + zBone(skinIndex.w, row) * skinWeight.w;
 }
-`;
+${SPOT_GLSL}`;
 const SKIN_MATRIX = /* glsl */ `
 mat4 zSkin = zSkinAt(aAnim.x) * (1.0 - aAnim.z) + zSkinAt(aAnim.y) * aAnim.z;
 `;
@@ -258,7 +280,7 @@ function skinnedStandard(base: THREE.Material, bones: THREE.Texture, paint: THRE
     shader.uniforms.uFlashLight = flashLight;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>\n${SKIN_PARS}\nvarying vec3 vRestN;`)
-      .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>\nvRestN = objectNormal;\n${SKIN_MATRIX}\nobjectNormal = normalize(mat3(zSkin) * objectNormal);\nvRest = position;\nvLook = aLook;`)
+      .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>\nvRestN = objectNormal;\n${SKIN_MATRIX}\nobjectNormal = normalize(mat3(zSkin) * objectNormal);\nvRest = position;\nvLook = aLook;\nvLook.x *= zHitGlow(position, aAnim.w);`)
       .replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed = (zSkin * vec4(transformed, 1.0)).xyz;');
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>
@@ -276,7 +298,7 @@ if (vLook.y < 0.999) {
 }`)
       .replace('#include <color_fragment>', `#include <color_fragment>
 ${PAINT}`)
-      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vec3(0.55, 0.5, 0.4) * vLook.x * uFlashLight;');
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n${GLOW}`);
   };
   m.customProgramCacheKey = () => 'zombie-skin';
   return m;
@@ -508,6 +530,12 @@ export class Zombies {
   private boneData = new Uint16Array(0);
   private rowFloats = 0;
   private ragRow = 0;
+  /** The first of the hit ones' rows (JOLT_SLOTS), the free ones, and room for a figure's joints, skinning and moves */
+  private joltRow = 0;
+  private freeJolts = Array.from({ length: JOLT_SLOTS[0] }, (_, i) => JOLT_SLOTS[0] - 1 - i);
+  private joints = new Float32Array(0);
+  private skinNow = new Float32Array(0);
+  private moves = new Float32Array(0);
   private boneUp = false;
   private freeRags = Array.from({ length: RAG_SLOTS }, (_, i) => RAG_SLOTS - 1 - i);
   /** Phone or Low: fewer ragdolls falling at once, fewer passes */
@@ -582,7 +610,7 @@ export class Zombies {
       const rig = (mesh: THREE.SkinnedMesh): Rig => {
         const bones = mesh.skeleton.bones;
         width = Math.max(width, bones.length * 3);
-        const r: Rig = { bones, clips: new Map(), skin: new Float32Array(0), place: new Float32Array(0), head: -1, chest: -1, seg: new Uint8Array(bones.length), parts: [] };
+        const r: Rig = { bones, clips: new Map(), skin: new Float32Array(0), place: new Float32Array(0), head: -1, chest: -1, seg: new Uint8Array(bones.length), parts: [], frame: skeletonOf(bones.map((b) => b.name), bones.map((b) => bones.indexOf(b.parent as THREE.Bone))) };
         // By the bone's own name: the loader drops its dot and numbers repeated names ('Head_2', 'FootL_3').
         const named = (re: RegExp) => bones.findIndex((b) => re.test(b.name.replace(/_\d+$/, '')));
         r.head = named(/^head$/i);
@@ -655,16 +683,21 @@ export class Zombies {
     });
     // One picture for all of them: a row per frame, three texels per bone (the matrix's three rows of
     // four numbers, in RGBA), as half floats. `width` is in texels: the most bones of any kind, times 3.
-    // Below the clips, two rows for each ragdoll (its near and far model), written as it falls.
+    // Below the clips, two rows for each ragdoll (its near and far model), written as it falls, and one for each hit one.
     const rowFloats = width * 4;
-    const out = new Uint16Array(rowFloats * (row + RAG_SLOTS * 2));
+    const tall = row + RAG_SLOTS * 2 + JOLT_SLOTS[0];
+    const out = new Uint16Array(rowFloats * tall);
     rows.forEach((line, y) => {
       for (let i = 0; i < line.length; i++) out[y * rowFloats + i] = THREE.DataUtils.toHalfFloat(line[i]);
     });
     this.boneData = out;
     this.rowFloats = rowFloats;
     this.ragRow = row;
-    this.boneTex = new THREE.DataTexture(out, width, row + RAG_SLOTS * 2, THREE.RGBAFormat, THREE.HalfFloatType);
+    this.joltRow = row + RAG_SLOTS * 2;
+    this.joints = new Float32Array(width);
+    this.skinNow = new Float32Array(rowFloats);
+    this.moves = new Float32Array(rowFloats);
+    this.boneTex = new THREE.DataTexture(out, width, tall, THREE.RGBAFormat, THREE.HalfFloatType);
     this.boneTex.minFilter = this.boneTex.magFilter = THREE.NearestFilter;
     this.boneTex.generateMipmaps = false;
     this.boneTex.needsUpdate = true;
@@ -718,7 +751,7 @@ export class Zombies {
         const got = await loadHorde({
           kinds: KINDS.map((name, k) => ({ name, bones: this.kinds[k].rigs[0].bones.map((b) => b.name) })),
           uniforms: { uBones: { value: this.boneTex }, uPaint: { value: this.paintTex }, uPaintMap: { value: paintSheet() }, uFlashLight: flashLight },
-          skinPars: SKIN_PARS, skinMatrix: SKIN_MATRIX, paintPars: `uniform highp sampler2D uPaint;\n${PAINT_SPLAT_GLSL}`, paint: PAINT,
+          skinPars: SKIN_PARS, skinMatrix: SKIN_MATRIX, glow: GLOW, paintPars: `uniform highp sampler2D uPaint;\n${PAINT_SPLAT_GLSL}`, paint: PAINT,
         }, renderer);
         if (!got) return;
         this.plain = this.kinds.map((k) => ({ shapes: k.meshes.map((m) => m.geometry), materials: k.meshes.map((m) => m.material as THREE.Material) }));
@@ -792,7 +825,7 @@ export class Zombies {
     return {
       ...s, track: null, seen: performance.now(), y: s.y ?? 0, floor: s.y ?? NaN, ground: 0, groundAt: [NaN, NaN], floorAt: NaN, lx: s.x, lz: s.z, speed: 0, clip: 'Idle', time: Math.random() * 2, from: '', fromTime: 0, blend: 1,
       actAt: this.clock, phase: Math.random(), flash: 0, fade: 0, downAt: s.act === 'down' ? this.clock - 5 : 0, puffed: false, slot: -1, spots: [], hits, head, body,
-      groanIn: 2 + Math.random() * 6, stepIn: Math.random(), rowA: 0, rowB: 0, mix: 0, lod: 0, drawn: false, rag: null, strike: null, killer: null,
+      groanIn: 2 + Math.random() * 6, stepIn: Math.random(), rowA: 0, rowB: 0, mix: 0, lod: 0, drawn: false, rag: null, jolt: null, joltRow: -1, spot: 0, strike: null, killer: null,
     };
   }
 
@@ -800,7 +833,7 @@ export class Zombies {
   private set(z: Z, s: ZombieState): void {
     if (s.act !== z.act) {
       z.actAt = this.clock;
-      if (s.act === 'hurt') z.flash = 1;
+      if (s.act === 'hurt' && !(z.strike && this.clock - z.strike.at < OWN_S)) this.joltAlone(z); // someone else's hit
       if (s.act === 'attack') swish(_v.set(z.x, z.y, z.z), z.kind === BIG);
       if (s.act === 'down' && !z.downAt) this.fall(z);
     }
@@ -810,10 +843,10 @@ export class Zombies {
 
   private fall(z: Z): void {
     z.downAt = this.clock;
-    z.flash = 1;
     flump(_v.set(z.x, z.y, z.z));
     if (paintball.on) this.onVanish(_v.set(z.x, z.y + 1, z.z).clone());
     else this.limp(z);
+    this.unjolt(z);
   }
 
   /** The zombies in a tick taken at the server's time `st` (multiplayer). One left out of it stood still. */
@@ -873,12 +906,122 @@ export class Zombies {
     }
   }
 
-  /** A shot of yours hit `id` at `point`, going `dir`, with weapon `w`: kept for the fall it may cause. */
-  struck(id: number, point: THREE.Vector3, dir: THREE.Vector3, w: string): void {
+  /** A shot of yours hit `id` at `point`, going `dir`, with weapon `w`, in the `part` its hit box says: it takes it there, and it is kept for the fall it may cause. */
+  struck(id: number, point: THREE.Vector3, dir: THREE.Vector3, w: string, part: 'head' | 'body' | 'legs' = 'body'): void {
     const z = this.zs.get(id);
     if (!z || z.downAt) return;
     const l = Math.hypot(dir.x, dir.y, dir.z) || 1;
     z.strike = { x: point.x, y: point.y, z: point.z, dx: dir.x / l, dy: dir.y / l, dz: dir.z / l, power: PUSH[w] ?? 1.8, at: this.clock, blast: false };
+    z.flash = 1;
+    this.jolt(z, _w.copy(point), z.strike.dx, z.strike.dy, z.strike.dz, strengthOf(z.strike.power), part);
+  }
+
+  /** The joints of a model (three numbers a bone) and each bone's skinning (12), as its clips have them: rows `a` and `b`, `mix` between. */
+  private posed(rig: Rig, a: number, b: number, mix: number): void {
+    const n = rig.bones.length;
+    const first = this.firstRow(rig);
+    const ra = (a - first) * n, rb = (b - first) * n;
+    for (let i = 0; i < n; i++) {
+      for (let c = 0; c < 3; c++) this.joints[i * 3 + c] = rig.place[(ra + i) * 16 + 12 + c] * (1 - mix) + rig.place[(rb + i) * 16 + 12 + c] * mix;
+      for (let c = 0; c < 12; c++) this.skinNow[i * 12 + c] = rig.skin[(ra + i) * 12 + c] * (1 - mix) + rig.skin[(rb + i) * 12 + c] * mix;
+    }
+  }
+
+  /** A hit at `at` (the world) going (dx, dy, dz): the joints there pushed (world/flinch.ts), its spot kept for the glow. */
+  private jolt(z: Z, at: THREE.Vector3, dx: number, dy: number, dz: number, strength: number, part: 'head' | 'body' | 'legs' | 'blast'): void {
+    const k = this.kinds[z.kind];
+    const rig = k?.rigs[0];
+    if (!k || !rig?.frame || !z.drawn || z.downAt) return;
+    if (!z.jolt) {
+      if (this.freeJolts.length <= JOLT_SLOTS[0] - JOLT_SLOTS[this.lite]) return;
+      z.joltRow = this.freeJolts.pop()!;
+      z.jolt = new Flinch();
+    }
+    // Into the figure's own frame.
+    const c = Math.cos(z.yaw), s = Math.sin(z.yaw);
+    const own = (x: number, y: number, w: number): [number, number, number] => [x * c - w * s, y, x * s + w * c];
+    const p = own(at.x - z.x, at.y - z.y, at.z - z.z);
+    const d = own(dx, dy, dz);
+    const size = k.height / 1.75;
+    const hard = strength * (z.kind === BIG ? HIT.big : 1);
+    if (part === 'blast') return z.jolt.blast(d, hard, size);
+    this.posed(rig, z.rowA, z.rowB, z.mix);
+    const met = partHit(rig.frame, this.joints, p, d, part, size);
+    z.jolt.hit(rig.frame, this.joints, met, p, d, hard, size);
+    // The spot on the body at rest: back through the skinning of the bone it met, from where the shot comes nearest to that bone's middle.
+    const f = rig.frame;
+    const bone = { head: f.head, chest: f.chest, belly: f.spine, armL: f.upper[0], armR: f.upper[1], legL: f.shin[0], legR: f.shin[1] }[met];
+    const j = bone * 3, m = bone * 12, S = this.skinNow;
+    const t = Math.max(0, (this.joints[j] - p[0]) * d[0] + (this.joints[j + 1] - p[1]) * d[1] + (this.joints[j + 2] - p[2]) * d[2] - 0.1 * size);
+    const q = [p[0] + d[0] * t - S[m + 3], p[1] + d[1] * t - S[m + 7], p[2] + d[2] * t - S[m + 11]];
+    z.spot = packSpot(S[m] * q[0] + S[m + 4] * q[1] + S[m + 8] * q[2], S[m + 1] * q[0] + S[m + 5] * q[1] + S[m + 9] * q[2], S[m + 2] * q[0] + S[m + 6] * q[1] + S[m + 10] * q[2]);
+  }
+
+  /** Someone else's shot went from `a` to `b` (their tracer, playing together): the zombie it hurts takes it along that line. */
+  passed(a: THREE.Vector3, b: THREE.Vector3, w: string): void {
+    this.shots.push({ a: a.clone(), b: b.clone(), w, at: this.clock });
+    if (this.shots.length > 16) this.shots.shift();
+  }
+  private shots: { a: THREE.Vector3; b: THREE.Vector3; w: string; at: number }[] = [];
+
+  /** Someone else's hit: along the last shot of theirs that went by it, else from the front and a little off the middle. */
+  private joltAlone(z: Z): void {
+    const h = this.kinds[z.kind]?.height ?? 1.75;
+    for (let i = this.shots.length - 1; i >= 0; i--) {
+      const s = this.shots[i];
+      if (this.clock - s.at > SHOT_S) break;
+      const d = _s.subVectors(s.b, s.a);
+      const l = d.length();
+      if (l < 0.5) continue;
+      d.divideScalar(l);
+      // Where the line comes nearest to it, seen from above, on the way or just past its end.
+      const t = (z.x - s.a.x) * d.x + (z.z - s.a.z) * d.z;
+      const flat = Math.hypot(d.x, d.z);
+      if (flat < 0.2 || t < 0 || t / (flat * flat) > l + 1) continue;
+      _w.copy(s.a).addScaledVector(d, t / (flat * flat));
+      const up = (_w.y - z.y) / h;
+      if (Math.hypot(_w.x - z.x, _w.z - z.z) > 0.55 * (h / 1.75) || up < -0.1 || up > 1.15) continue;
+      const [dx, dy, dz] = [d.x, d.y, d.z];
+      return this.jolt(z, _w.addScaledVector(d, -0.2), dx, dy, dz, strengthOf(PUSH[s.w] ?? 1.8), up > 0.86 ? 'head' : up < 0.4 ? 'legs' : 'body');
+    }
+    const side = (Math.random() - 0.5) * 0.24;
+    const fx = Math.sin(z.yaw), fz = Math.cos(z.yaw);
+    this.jolt(z, _w.set(z.x + fx * 0.2 + fz * side, z.y + h * 0.77, z.z + fz * 0.2 - fx * side), -fx, 0, -fz, 0.9, 'body');
+  }
+
+  private unjolt(z: Z): void {
+    if (z.joltRow >= 0) this.freeJolts.push(z.joltRow);
+    z.joltRow = -1;
+    z.jolt = null;
+  }
+
+  /** The hit one's pose into its row: each bone's move by the hits, over its skinning as the clips have it. */
+  private writeJolt(z: Z, rig: Rig, a: number, b: number, mix: number): number {
+    this.posed(rig, a, b, mix);
+    z.jolt!.moves(rig.frame!, this.joints, this.moves);
+    const row = this.joltRow + z.joltRow;
+    const base = row * this.rowFloats;
+    const n = rig.bones.length;
+    this.overMoves(n);
+    for (let i = 0; i < n * 12; i++) this.boneData[base + i] = THREE.DataUtils.toHalfFloat(this.skinNow[i]);
+    if (this.boneTex) {
+      if (this.boneUp) this.boneTex.addUpdateRange(base, n * 12);
+      this.boneTex.needsUpdate = true;
+    }
+    return row;
+  }
+
+  /** `moves` over `skinNow`, for `n` bones (three rows of four each). */
+  private overMoves(n: number): void {
+    const M = this.moves, S = this.skinNow;
+    for (let o = 0; o < n * 12; o += 12) {
+      for (let c = 0; c < 4; c++) {
+        const s0 = S[o + c], s1 = S[o + 4 + c], s2 = S[o + 8 + c], one = c === 3 ? 1 : 0;
+        S[o + c] = M[o] * s0 + M[o + 1] * s1 + M[o + 2] * s2 + M[o + 3] * one;
+        S[o + 4 + c] = M[o + 4] * s0 + M[o + 5] * s1 + M[o + 6] * s2 + M[o + 7] * one;
+        S[o + 8 + c] = M[o + 8] * s0 + M[o + 9] * s1 + M[o + 10] * s2 + M[o + 11] * one;
+      }
+    }
   }
 
   /**
@@ -896,7 +1039,10 @@ export class Zombies {
       if (z.rag) {
         // Just fell (the server's word came first): thrown now.
         if (z.rag.body.age < 0.4) this.throwRag(z, ox * k, k * 0.55, oz * k, null);
-      } else if (!z.downAt) z.strike = { x: at.x, y: at.y, z: at.z, dx: ox, dy: 0.55, dz: oz, power: k, at: this.clock, blast: true };
+      } else if (!z.downAt) {
+        z.strike = { x: at.x, y: at.y, z: at.z, dx: ox, dy: 0.55, dz: oz, power: k, at: this.clock, blast: true };
+        this.jolt(z, _w.copy(at), ox, 0, oz, k / 2.4, 'blast');
+      }
     }
   }
 
@@ -921,6 +1067,7 @@ export class Zombies {
     z.hits.removeFromParent();
     this.unpaint(z);
     this.unrag(z);
+    this.unjolt(z);
     this.zs.delete(id);
   }
 
@@ -945,20 +1092,20 @@ export class Zombies {
     k.rigs.forEach((r, lod) => {
       if (lod === 1 && r === k.rigs[0]) return;
       const [ra, rb, mix] = lod === 0 ? [z.rowA, z.rowB, z.mix] : this.pick(z, r);
-      const first = this.firstRow(r);
       const n = r.bones.length;
-      const out = new Float32Array(n * 12);
-      const a = (ra - first) * n * 12, b = (rb - first) * n * 12;
-      for (let i = 0; i < n * 12; i++) out[i] = r.skin[a + i] * (1 - mix) + r.skin[b + i] * mix;
-      skins.push(out);
+      this.posed(r, ra, rb, mix);
+      if (z.jolt && r.frame) z.jolt.moves(r.frame, this.joints, this.moves), this.overMoves(n); // as the hits before this one had it
+      skins.push(this.skinNow.slice(0, n * 12));
     });
+    const hit = z.jolt && rig.frame ? this.moves : null;
+    if (hit) this.posed(rig, z.rowA, z.rowB, z.mix), z.jolt!.moves(rig.frame!, this.joints, hit);
     // The points on their bones, in the world, and how fast the clip moves them (one frame on).
     const first = this.firstRow(rig);
     const n = rig.bones.length;
     const at = (row: number, b: number, out: THREE.Vector3, up: number) => {
       const o = ((row - first) * n + b) * 16;
       const p = rig.place;
-      return out.set(p[o + 12] + p[o + 4] * up, p[o + 13] + p[o + 5] * up, p[o + 14] + p[o + 6] * up);
+      return moveBy(hit, b, out.set(p[o + 12] + p[o + 4] * up, p[o + 13] + p[o + 5] * up, p[o + 14] + p[o + 6] * up));
     };
     const pts = new Float64Array(PARTS * 3);
     const vel = new Float64Array(PARTS * 3);
@@ -1318,11 +1465,13 @@ export class Zombies {
       // The clip: a change blends in over BLEND; walking ones step with the ground covered.
       const want = this.clipFor(z);
       if (want !== z.clip) {
-        z.from = z.clip;
-        z.fromTime = z.time;
-        z.blend = 0;
+        // Changed again while the last change still shows: on from the pose that shows most, not from a clip that hardly
+        // did (after a hit: flinch, a frame of standing, then the walk; the flinch was gone in one frame).
+        const [was, at] = [z.clip, z.time];
         z.clip = want;
         z.time = want === 'Attack' || want === 'Pound' || want === 'Flinch' || want === 'Fall' ? this.clock - (want === 'Fall' ? z.downAt : z.actAt) : z.time;
+        if (want === z.from && z.blend < 1) Object.assign(z, { from: was, fromTime: at, blend: 1 - z.blend });
+        else if (!z.from || z.blend >= 0.5) Object.assign(z, { from: was, fromTime: at, blend: 0 });
       }
       const rig = k.rigs[0];
       const c = rig.clips.get(z.clip);
@@ -1331,7 +1480,11 @@ export class Zombies {
       else if (c && !c.loop) z.time = this.clock - (z.clip === 'Fall' ? z.downAt : z.actAt);
       else z.time += dt;
       z.blend = Math.min(1, z.blend + dt / BLEND);
-      z.flash = Math.max(0, z.flash - dt * 5);
+      z.flash = Math.max(0, z.flash - dt / GLOW_S);
+      if (z.jolt) {
+        z.jolt.step(dt);
+        if (z.jolt.still) this.unjolt(z);
+      }
       // Fading: a fallen one after two seconds (a ragdoll after RAG_LIE); in paintball at once, in a puff.
       const since = z.downAt ? this.clock - z.downAt : -1;
       const lie = z.rag ? RAG_LIE : 2;
@@ -1358,6 +1511,11 @@ export class Zombies {
       let [dA, dB, dMix] = z.lod === 0 || k.rigs[1] === k.rigs[0] ? [z.rowA, z.rowB, z.mix] : this.pick(z, k.rigs[1]);
       if (rag) dA = dB = this.ragRow + rag.slot * 2 + (z.lod === 1 && rag.skins.length > 1 ? 1 : 0);
       if (rag) dMix = 0;
+      else if (z.jolt && far < JOLT_FAR && k.rigs[z.lod].frame) {
+        // Hit just now: its joints as the shot pushed them.
+        dA = dB = this.writeJolt(z, k.rigs[z.lod], dA, dB, dMix);
+        dMix = 0;
+      }
       // Into its kind's instanced mesh.
       const mesh = k.meshes[z.lod];
       const i = counts[z.kind][z.lod]++;
@@ -1366,7 +1524,7 @@ export class Zombies {
       else _m.compose(_v.set(z.x, z.y, z.z), _q.setFromAxisAngle(UP, z.yaw), _s.set(1, 1, 1));
       mesh.setMatrixAt(i, _m);
       const anim = mesh.geometry.attributes.aAnim as THREE.InstancedBufferAttribute;
-      anim.setXYZW(i, dA, dB, dMix, 0);
+      anim.setXYZW(i, dA, dB, dMix, z.spot);
       const look = mesh.geometry.attributes.aLook as THREE.InstancedBufferAttribute;
       look.setXYZW(i, z.flash, z.fade, z.slot >= 0 ? z.spots.length : 0, Math.max(0, z.slot) + ((z.id % SETS) + 0.5) / SETS); // behind the point: its set of colours
       // The hit boxes: the body upright where it stands, the head on its head bone (near model's rig at this frame).
@@ -1409,13 +1567,15 @@ export class Zombies {
     const rig = k.rigs[0];
     const first = this.firstRow(rig);
     const bones = rig.bones.length;
+    let hit: Float32Array | null = null;
+    if (z.jolt && rig.frame) this.posed(rig, z.rowA, z.rowB, z.mix), z.jolt.moves(rig.frame, this.joints, (hit = this.moves));
     const bone = (b: number, out: THREE.Vector3, lift: number) => {
       if (b < 0) return out.set(0, k.height * (lift > 0 ? 0.9 : 0.55), 0).applyMatrix4(world);
       const o = (z.rowA - first) * bones * 16 + b * 16;
       const p = rig.place;
       if (o < 0 || o + 15 >= p.length) return out.set(0, k.height * 0.9, 0).applyMatrix4(world);
       // The bone's point, a little along it (a head's middle is above its root).
-      return out.set(p[o + 12] + p[o + 4] * lift, p[o + 13] + p[o + 5] * lift, p[o + 14] + p[o + 6] * lift).applyMatrix4(world);
+      return moveBy(hit, b, out.set(p[o + 12] + p[o + 4] * lift, p[o + 13] + p[o + 5] * lift, p[o + 14] + p[o + 6] * lift)).applyMatrix4(world);
     };
     bone(rig.head, z.head.position, z.kind === BIG ? 0.2 : 0.12);
     bone(rig.chest, _w, 0);

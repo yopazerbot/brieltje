@@ -2239,8 +2239,8 @@ weapon.onPlayerHit = (name, body, head, point, spot, w) => {
   if (games.friend(name)) return; // your own team in the teams game
   effects.hit(point, spot);
   if (down()) return; // reconnecting: no hit is decided here, and none could be sent
-  if (alone() && police.hit(name, body * WEAPON_SPECS[w].body + head * WEAPON_SPECS[w].head, { x: player.x, z: player.z, power: PUSH[w] })) return combat.hitMarker(false, head > 0); // alone, an officer (world/police.ts)
-  avatars.flinch(name, { x: player.x, z: player.z, power: PUSH[w] });
+  if (alone() && police.hit(name, body * WEAPON_SPECS[w].body + head * WEAPON_SPECS[w].head, { x: player.x, z: player.z, power: PUSH[w], at: point, head: head > 0 })) return combat.hitMarker(false, head > 0); // alone, an officer (world/police.ts)
+  avatars.flinch(name, { x: player.x, z: player.z, power: PUSH[w], at: point, head: head > 0 }); // it takes them where it landed (net/limp.ts)
   if (!avatars.canBeHit(name)) return;
   combat.hitMarker(false, head > 0);
   net.send({ t: 'hit', target: name, w, body, head }); // `w`: the gun that fired it (a sniper's bullet lands a moment later)
@@ -2529,7 +2529,7 @@ weapon.onZombieHit = (hits, paint, w) => {
   for (const h of hits) {
     effects.zombieHit(h.point);
     if (paint) zombies.paint(h.id, h.ray, paint.color, paint.size);
-    zombies.struck(h.id, h.point, h.ray.direction, w); // which way it falls, if this beats it
+    zombies.struck(h.id, h.point, h.ray.direction, w, h.head > 0 ? 'head' : h.legs && h.legs * 2 >= h.body ? 'legs' : 'body'); // it takes it there; which way it falls, if this beats it
   }
   const headshot = hits.some((h) => h.head > 0);
   if (net.connected) {
@@ -3885,6 +3885,7 @@ net.onMessage = (m: ServerMsg) => {
         const to = new THREE.Vector3(m.tx, m.ty, m.tz);
         if (m.w === 'laser') effects.laser(muzzle ?? from, to); // their beam (its end as the server passed it on: held to the beam's reach, server/laserGate.mjs laserEnd)
         else effects.tracer(muzzle ?? from, to); // their tracer
+        if (zombies.count) zombies.passed(from, to, m.w); // the zombie it hurts takes it that way
         // Passing close by your head (and from more than a few metres off): you hear it and flinch.
         const line = new THREE.Line3(from, to);
         const eye = camera.getWorldPosition(new THREE.Vector3());
