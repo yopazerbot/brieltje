@@ -133,8 +133,8 @@ disabled light bakes; its fixed speed readout is a UI fixture, separate from the
 **Baked light and wear on the building models:** the ten models of our own in `tools/bake/buildings.json` (church, school, town, Molenhoek, Kapellenhoek, the houses at home, the dormer house) draw light baked in Blender with the whole village round them, plus wear (`web/src/world/bakedLight.ts`; `?nobake` in the dev build leaves it out). After a model's own tool has run again, its bake no longer matches (the layout id) and it keeps real-time light until it is baked again:
 
 1. `tools/.venv/Scripts/python.exe tools/bake/lightmap_uv.py` (the light layouts; `--dry` only prints the sizes).
-2. On the dev server, once the village is in, run `tools/bake/export_scene.js` in the page: it downloads `bake_scene.glb` and `bake_info.json`.
-3. `blender -b -P tools/bake/bake_buildings.py -- <folder with the two files> <work folder> 512` (about 4 minutes on the RTX 5070).
+2. On the dev server, opened with `?day=2027-04-13` (the bakes' sun stands at 48 degrees and the game's follows the date), once the village is in, run `tools/bake/export_scene.js` in the page: it downloads `bake_scene.glb` and `bake_info.json`.
+3. `blender -b --python-exit-code 1 -P tools/bake/bake_buildings.py -- <folder with the two files> <work folder> 512` (about 4 minutes on the RTX 5070).
 4. `tools/.venv/Scripts/python.exe tools/bake/encode_buildings.py <work folder> web/public/baked` (WebP and KTX2, full size and `half/` for phones).
 
 **Compressed textures (KTX2):** every surface texture also exists as KTX2 (Basis Universal), which stays compressed on the graphics chip: `web/public/textures/ktx2/` for desktops, `ktx2/half/` for phones and tablets (`web/src/world/textureFiles.ts`; `?webp` forces the WebP files). After a texture tool has changed a texture: `tools/.venv/Scripts/python.exe tools/ktx2.py` and `tools/ktx2.py --half`. The encoder (basisu, built for WASI) is fetched into `tools/.bin/` on first use; the transcoder the page uses is in `web/public/basis/` (changed to run without eval, see the top of its script).
@@ -143,7 +143,7 @@ disabled light bakes; its fixed speed readout is a UI fixture, separate from the
 
 **Surroundings:** the plot, the lane, the neighbouring houses (each part of a house with its own roof shape fitted to the laser scan: flat, gable either way, hip or lean-to, at its own eaves and ridge height; roofs in the colours of the aerial photo; houses built after the scan from the land registry and the photo; buildings under trees, where the scan saw only the crowns, at usual heights with a gable), the plot lines between gardens (open where a road, a field track, a footpath or a drive crosses them), the canopies and the trees come from Flemish open data (GRB, DHM Vlaanderen II and the most recent orthophoto, source: Digitaal Vlaanderen). To refresh them, see `tools/neighbours.py`. The data has no bricks, windows or hedges, so `tools/facades.py` makes those up in the style of the street, the same every run: brick colours per house, windows, doors and garage doors (the wall facing the road gets the front door), gable windows under high roofs, and a hedge, a green wire fence on concrete posts or nothing between gardens. The road has a concrete edge strip. Shadows of every house, hedge and tree on the ground are worked out once when the game loads; far away everything fades into the haze, with tree lines on the horizon.
 
-**Cats:** four cats wander around the garden, the front lawn and the side path, meowing now and then. You can shoot them (no points); they are back after 15 seconds.
+**Cats:** four cats wander around the garden, the front lawn and the side path, meowing now and then. A cat that is hit runs off (no points) and is back after 15 seconds.
 
 **Leaderboard:** the menu's Together tab shows all-time kills, deaths, headshots and round wins per account. Logins survive a redeploy.
 
