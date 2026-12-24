@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { World } from './collision';
+import { curtainNight } from './curtains';
 import type { DoorPanel, DoorSpec } from './houseData';
 import { clearGlass } from './glassLook';
 import { slatLeaf } from './slats';
@@ -49,6 +50,21 @@ const leafMat = new THREE.MeshStandardMaterial({ color: '#f1efea', roughness: 0.
 const outMat = new THREE.MeshStandardMaterial({ color: '#45322e', roughness: 0.5, metalness: 0.3 });
 const inMat = new THREE.MeshStandardMaterial({ color: '#f1ece1', roughness: 0.5, metalness: 0.05 });
 const frostedMat = new THREE.MeshPhysicalMaterial({ color: '#8f9d9b', roughness: 0.3, transparent: true, opacity: 0.84, envMapIntensity: 1.2, side: THREE.DoubleSide });
+// Satin glass in a front door: the dark hall takes most of the day's light, and in the evening the hall's lamp shines
+// through to its outer face (`out` 1), brightest at the lamp's height.
+const satinMat = new THREE.MeshPhysicalMaterial({ color: '#8f8e87', roughness: 0.36, transparent: true, opacity: 0.94, side: THREE.DoubleSide });
+satinMat.onBeforeCompile = (s) => {
+  s.uniforms.curtainNight = curtainNight;
+  s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float outer;\nvarying vec2 vSatin;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvSatin = vec2( outer, position.y );');
+  s.fragmentShader = s.fragmentShader
+    .replace('#include <common>', '#include <common>\nvarying vec2 vSatin;\nuniform float curtainNight;')
+    .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+      float satinUp = vSatin.y - 2.0;
+      totalEmissiveRadiance += vec3( 1.0, 0.68, 0.37 ) * ( curtainNight * vSatin.x * ( 0.07 + 0.2 * exp( - satinUp * satinUp * 1.1 ) ) );`);
+};
+satinMat.customProgramCacheKey = () => 'satinPane';
+// A thin closed pane needs no second pass for its back; and so a walk-in home draws with these, not with a copy without their shaders (walkIn.ts onePass).
+for (const m of [glassMat, frostedMat, satinMat]) m.forceSinglePass = true;
 const handleMat = new THREE.MeshStandardMaterial({ color: '#2a2a2a', roughness: 0.35, metalness: 0.8 });
 const barMat = new THREE.MeshStandardMaterial({ color: '#c9cbcc', roughness: 0.3, metalness: 0.8 }); // a long bar handle in brushed steel
 
@@ -84,10 +100,11 @@ function panelMesh(width: number, height: number, thickness: number, glass: bool
     if (!parts.has(mat)) parts.set(mat, []);
     parts.get(mat)!.push(new THREE.BoxGeometry(w, h, d).translate(x, y, z));
   };
-  const pane = (geos: THREE.BufferGeometry[]) => {
-    const m = new THREE.Mesh(geos.length > 1 ? mergeGeometries(geos) : geos[0], matte ? frostedMat : glassMat);
+  const pane = (geos: THREE.BufferGeometry[], look: THREE.Material = matte ? frostedMat : glassMat) => {
+    const m = new THREE.Mesh(geos.length > 1 ? mergeGeometries(geos) : geos[0], look);
     if (geos.length > 1) geos.forEach((geo) => geo.dispose());
     m.receiveShadow = true;
+    m.castShadow = look === satinMat; // little of the sun comes through it
     g.add(m);
     g.userData.pane = m;
   };
@@ -114,7 +131,13 @@ function panelMesh(width: number, height: number, thickness: number, glass: bool
       if (k) alu(width - 2 * stile, mid, width / 2, y - mid / 2, frame);
       panes.push(new THREE.BoxGeometry(width - 2 * stile, ph, 0.012).translate(width / 2, y + ph / 2, 0));
     }
-    pane(panes);
+    if (matte) {
+      for (const p of panes) {
+        const n = p.attributes.normal;
+        p.setAttribute('outer', new THREE.BufferAttribute(Float32Array.from({ length: n.count }, (_, i) => (n.getZ(i) * (outside ?? 1) > 0.5 ? 1 : 0)), 1));
+      }
+    }
+    pane(panes, matte ? satinMat : glassMat);
     if (handle) for (const side of [1, -1]) box(0.032, 0.7, 0.03, width - 0.12, 1.1, barMat, side * (thickness / 2 + 0.035));
   } else if (glass) {
     const f = more.frame ?? (color ? 0.03 : 0.06); // frame profile (slim bronze on the inside doors)

@@ -13,7 +13,12 @@ import { homeAt } from '../../shared/homes.mjs';
  * one picture drawn in code, a flat piece per pane. The pieces behind a home's still panes are
  * one mesh (one draw for a whole home, where each pane's own made 56 at the main house); only the
  * glass in a door that swings has a curtain of its own, hung on it. A broken pane loses its piece.
+ *
+ * In the evening a lamp burns behind about half of the windows: the light comes through the cloth, warm, in its folds
+ * (`curtainNight`, a strength per pane in `glow`). No light of its own falls out of them.
  */
+/** How dark it is, 0 (day) to 1: main.ts sets it each frame. */
+export const curtainNight = { value: 0 };
 
 let cloth: THREE.MeshStandardMaterial | null = null;
 /** The coverings, one band of the picture each (from the bottom): linen, nets, a roller blind, a heavy curtain. */
@@ -67,6 +72,20 @@ function clothMaterial(): THREE.MeshStandardMaterial {
   map.wrapS = THREE.RepeatWrapping;
   cloth = new THREE.MeshStandardMaterial({ map, roughness: 0.95, metalness: 0, side: THREE.DoubleSide, vertexColors: true });
   cloth.name = 'Curtain';
+  cloth.onBeforeCompile = (s) => {
+    s.uniforms.curtainNight = curtainNight;
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float glow;\nvarying float vGlow;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvGlow = glow;');
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vGlow;\nuniform float curtainNight;').replace(
+      '#include <emissivemap_fragment>',
+      // Brightest at the lamps' height, less towards the floor and the ceiling.
+      `#include <emissivemap_fragment>
+      if ( curtainNight * vGlow > 0.0 ) {
+        float up = fract( vMapUv.y * ${KINDS}.0 ) - 0.62;
+        totalEmissiveRadiance += diffuseColor.rgb * vec3( 1.0, 0.64, 0.32 ) * ( curtainNight * vGlow * ( 0.4 + 0.62 * exp( - up * up * 8.0 ) ) );
+      }`,
+    );
+  };
+  cloth.customProgramCacheKey = () => 'curtain';
   return cloth;
 }
 
@@ -95,6 +114,23 @@ function coveringOf(x: number, y: number, z: number): { band: number; colour: TH
   const band = r < 0.35 ? 0 : r < 0.65 ? 1 : r < 0.77 ? 2 : 3;
   const list = COLOURS[band];
   return { band, colour: new THREE.Color(list[Math.floor(hash(own, 5) * list.length) % list.length]) };
+}
+
+/**
+ * Homes with one calm covering behind all their glass, and the windows no lamp burns behind (their middle, x and z, and from
+ * which height up). The friends' house: the light its lit windows throw on the terrace is worked out with these
+ * (tools/friends_house.py LIT_UP).
+ */
+const HOME_LOOKS: Record<string, { band: number; colour: string; dark: { at: [number, number][]; from: number } }> = {
+  friends_house: { band: 0, colour: '#ebe4d6', dark: { at: [[-422.7, -384.9], [-429.3, -382.4], [-439.6, -386.1], [-424.2, -389.7]], from: 8.5 } },
+};
+
+/** How strongly the lamps behind a pane's curtain shine through it in the evening: 0 behind about half of them. */
+function glowOf(home: string, x: number, y: number, z: number): number {
+  const look = HOME_LOOKS[home];
+  if (look) return y > look.dark.from && look.dark.at.some(([a, b]) => Math.hypot(a - x, b - z) < 1.4) ? 0 : 1.15;
+  const own = hash(Math.round(x / 1.5), Math.round(y / 1.5), Math.round(z / 1.5), 7);
+  return own < 0.45 ? 0 : 0.55 + own * 0.7;
 }
 
 function ownless(mesh: THREE.Mesh): THREE.Mesh {
@@ -203,12 +239,14 @@ export class Curtains {
     // Which covering, from where the pane is (world/curtains.ts coveringOf), in its band of the picture (kept off the
     // band's edges); a fold about every 12 cm, whatever the window's width.
     const world = pane.localToWorld(mid.clone());
-    const { band, colour } = coveringOf(world.x, world.y, world.z);
+    const look = HOME_LOOKS[home];
+    const { band, colour } = look ? { band: look.band, colour: new THREE.Color(look.colour) } : coveringOf(world.x, world.y, world.z);
     const uv = geometry.attributes.uv;
     for (let k = 0; k < uv.count; k++) uv.setXY(k, uv.getX(k) * Math.max(1, Math.round(width / 1.6)), (band + 0.04 + 0.92 * uv.getY(k)) / KINDS);
     const colours = new Float32Array(uv.count * 3);
     for (let k = 0; k < uv.count; k++) colours.set([colour.r, colour.g, colour.b], k * 3);
     geometry.setAttribute('color', new THREE.BufferAttribute(colours, 3));
+    geometry.setAttribute('glow', new THREE.BufferAttribute(new Float32Array(uv.count).fill(glowOf(home, world.x, world.y, world.z)), 1));
     const at = mid.clone();
     at[thin] += side * (size[thin] / 2 + 0.06 / pane.scale[thin]);
     const place = new THREE.Matrix4().makeRotationY(thin === 'x' ? Math.PI / 2 : 0).setPosition(at);

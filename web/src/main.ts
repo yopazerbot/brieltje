@@ -175,7 +175,7 @@ import { findThing, thingNames, type Thing } from './spawn';
 import { Doors } from './world/doors';
 import { Glass } from './world/glass';
 import { BaubleBreak } from './world/baubleBreak';
-import { Curtains } from './world/curtains';
+import { curtainNight, Curtains } from './world/curtains';
 import { World } from './world/collision';
 import { loadEnvironment } from './world/environment';
 import { ownPlants } from './world/frontGardens';
@@ -244,6 +244,8 @@ import { leafyGreens } from './world/greenLeaves';
 import { switchedOff, trackVillageHouse, VILLAGE_HOUSES } from './world/villageHouses';
 import { mood } from './world/mood';
 import { Uplights } from './world/uplights';
+import { FineParts } from './world/fineParts';
+import { noGlare } from './world/noGlare';
 import { ChurchLights } from './world/churchLights';
 import { loadWalkIn, type WalkIn } from './world/walkIn';
 import { isKeetPane, keetDoorway, keetForZombies, KeetLife, keetRooms, loadKeet } from './world/keet';
@@ -1313,6 +1315,7 @@ scene.add(skidMarks.mesh); // the tyre marks every car leaves when it slides (wo
 scene.add(carLights.group); // the cars' headlights and tail lights at night (world/carLights.ts)
 const uplights = new Uplights();
 scene.add(uplights.group); // home 4's trees lit from below, and its door's lantern, at night (world/uplights.ts)
+const fineParts: FineParts[] = []; // the fine pieces round the friends' house, fetched near by on Medium and up (world/houseFine.ts)
 const churchLights = new ChurchLights();
 scene.add(churchLights.group); // the church floodlit at night, once the village is in (world/churchLights.ts)
 let car = cars[0];
@@ -5447,8 +5450,10 @@ renderer.setAnimationLoop((now: number) => {
   insides.update(camera.position, mood.night, !phone && quality !== 'low', indoorLight); // the homes' rooms with their light (world/homeRooms.ts)
   ao.soften(sparrenhof?.inside || insides.inRooms ? 0.45 : 1, dt);
   setWindowNight(mood.night); // lights in about half of the village's rooms at night (world/windows.ts)
+  curtainNight.value = mood.night; // and behind the curtains of the homes that are locked here (world/curtains.ts)
   setTeamGlow(mood.night); // a team game's marks on the figures catch light at night (net/swat.ts)
   uplights.update(mood.night); // home 4's trees lit from below at night (world/uplights.ts)
+  for (const f of fineParts) f.update(camera.position, mood.night, !phone && quality !== 'low', now);
   churchLights.update(mood.night); // the church floodlit, with the street lamps (world/churchLights.ts)
   player.lookScale = camera.fov / weapon.baseFov; // slower turning while zoomed in (not faster for the car's wider view)
   glass.update(dt);
@@ -5925,8 +5930,18 @@ async function buildVillage(): Promise<void> {
   for (const m of models) clearFences(data, m.userData.fencesGone as [number, number][][] | undefined); // the cemetery's hedges in place of the data's fences
   for (const m of models) clearCovers(data, m.userData.coversGone as [number, number][][] | undefined); // home 6 draws its own drive and terrace
   for (const m of models) data.trees.push(...((m.userData.trees as VillageData['trees'] | undefined) ?? [])); // their own trees (home 4's young birches), drawn as the village's
+  for (const m of models) {
+    // Its own garden (the friends' house): a mown lawn, in which nothing of a meadow grows. Its hedges and plants: below.
+    const lawn = m.userData.lawn as Ring | undefined;
+    if (!lawn) continue;
+    data.grass?.lawns.push({ p: [lawn], a: 0, w: 1.2 });
+    if (phone) continue;
+    meadowGround.push({ grass: { lawns: [{ p: [lawn] }] } });
+    pasture?.add(meadowGround[meadowGround.length - 1]);
+  }
   if (brickModel) uplights.add(brickModel); // their spotlights and the door's lantern at night (world/uplights.ts)
   if (friendsModel) uplights.add(friendsModel); // the friends' house: its young trees' spotlights and the light by its front door
+  if (friendsModel && !phone) fineParts.push(new FineParts(friendsModel, [-430.7, -388.2], '/models/friends_house_fine.glb', precompile, (own) => weather.lamps.addOwn(own)));
   const home6Model = models.find((m) => m.userData.landmark === 'molenhoek_home');
   if (home6Model) uplights.add(home6Model); // home 6 on Molenhoek: the lantern by its front door
   const kept = withoutLandmarks(data, models.map((m) => m.userData.landmark as string), models.flatMap((m) => (m.userData.replaces as Ring[] | undefined) ?? []));
@@ -5941,6 +5956,7 @@ async function buildVillage(): Promise<void> {
   let gardenRings: Ring[] = []; // the back gardens' lawns, a tone each (world/groundShade.ts addGrass)
   const plotted = await villagePlots(kept, drawn, models, house.ground, between, { light: phone, props: (list, sheds, plants, plots) => {
     gardenRings = plots;
+    for (const m of models) plants.push(...((m.userData.plants as typeof plants | undefined) ?? []));
     frontMod?.frontPlants.build([...plants, ...ownPlants(house.plants)], (x, z) => house.ground + terrain.height(x, z), blockMaterial('bed_soil', renderer).material, built.group.getObjectByName('shrub')); // and in the main house's own borders
     if (!phone) gardenProps.build([...list, ...TOY_PLACES], (x, z) => house.ground + terrain.height(x, z), !toysMod);
     gardenProps.buildSheds(sheds, (x, z) => house.ground + terrain.height(x, z), phone);
@@ -5953,7 +5969,7 @@ async function buildVillage(): Promise<void> {
     wallMod.addWallWindows(drawn, houseIndex(drawn, at), at);
     await between();
   }
-  drawn.prisms?.push(...plotted);
+  drawn.prisms?.push(...plotted, ...models.flatMap((m) => (m.userData.hedges as Prism[] | undefined) ?? []));
   // One surface per spot (world/groundLayers.ts): the covers claimed, then the streets in detail built (cut under the
   // models' ground), then the covers' tiles (cut under both).
   claimCovers(drawn.prisms ?? [], house.ground);
@@ -6281,7 +6297,7 @@ async function loadModel(url: string): Promise<THREE.Object3D> {
   if (scene.userData.landmark === 'sparrenhof') forecourt(scene); // its gravel worn, its tracks and old setts (world/forecourt.ts)
   scene.userData.replaces = root.userData.replaces;
   scene.userData.clear = root.userData.clear; // open ground the village's trees give way on (clearOpenGround)
-  for (const k of ['trees', 'uplights', 'lantern', 'fencesGone', 'coversGone', 'blocksOff', 'streetModel', 'boxesGone']) scene.userData[k] = root.userData[k]; // its own trees and their lights (world/uplights.ts)
+  for (const k of ['trees', 'uplights', 'lantern', 'fencesGone', 'coversGone', 'blocksOff', 'streetModel', 'boxesGone', 'hedges', 'lawn', 'plants', 'ownLamps']) scene.userData[k] = root.userData[k]; // its own trees and their lights (world/uplights.ts)
   // Blocks measured from the origin's ground (`blocksOnGround`: tools/sparrenhof.py) go up with it.
   const lift = root.userData.blocksOnGround ? scene.position.y : 0;
   scene.userData.blocks = ((root.userData.blocks as Prism[] | undefined) ?? []).map((p) => ({ ...p, y0: p.y0 + lift, y1: p.y1 + lift }));
@@ -6293,7 +6309,8 @@ function gameTextures(root: THREE.Object3D): void {
   root.traverse((o) => {
     const mesh = o as THREE.Mesh;
     if (!mesh.isMesh) return;
-    const u = (mesh.material as THREE.Material).userData as { texture?: string; tint?: string; normalScale?: number; streaks?: boolean };
+    const u = (mesh.material as THREE.Material).userData as { texture?: string; tint?: string; normalScale?: number; streaks?: boolean; shades?: boolean; matte?: boolean; phone?: [texture: string, tint: string] };
+    if (phone && u.phone) [u.texture, u.tint] = u.phone; // one that is loaded anyway, on a phone
     if (u.streaks) return useStreaks(mesh); // the rain's streaks under the sills (world/rainStreaks.ts)
     if (u.texture) {
       const name = (mesh.material as THREE.Material).name;
@@ -6301,6 +6318,9 @@ function gameTextures(root: THREE.Object3D): void {
       if (u.normalScale !== undefined) m.normalScale.setScalar(u.normalScale);
       const relief = modelRelief(name); // painted brick: the colour even, the courses in relief (world/modelTints.ts)
       if (relief) m.normalMap = tintedMaterial(relief, '#ffffff', renderer).normalMap;
+      if (u.shades) m.vertexColors = true; // a shade a slab (tools/friends_house.py)
+      if (u.matte) noGlare(m, 0).roughness = 2; // chippings and bark: no white sheet before a low sun (the texture's 0.5, doubled)
+      if (u.texture === 'slim_brick') void import('./world/slimBrick').then((s) => s.slimBrick(m), () => {}); // its joints cut in, close by
       if (u.texture === 'nb_brick' && name !== 'church_brick') brickSurface(m); // grey mortar, a shade per brick (world/brickSurface.ts); the church has its own
       mesh.material = m;
     } else if ((mesh.material as THREE.Material).name === 'vh_stone') {

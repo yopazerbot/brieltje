@@ -146,6 +146,8 @@ export class StreetLights {
   private fill = 1;
   /** The lamps' heads and strengths, for their light on what stands near them (world/lampLight.ts) */
   private spots: LampSpot[] = [];
+  /** A house's own lamps among them: its grass, people and cars near it take their light (its walls have it already: world/houseLight.ts) */
+  private own: LampSpot[] = [];
   /** 0 to 1: how far the eye is indoors (eased); how many lamps light things at once (none on Low and phones) */
   private inside = 0;
   private slots = SLOTS;
@@ -183,6 +185,12 @@ export class StreetLights {
     if (!this.group.visible) return;
     this.uniforms.strength.value = this.on;
     this.poolStrength.value = (this.on * LAMP_GROUND) / this.fill;
+  }
+
+  /** A house's own lamps from now on: no glow and no pool, only their light on what comes near. */
+  addOwn(lamps: readonly LampSpot[]): void {
+    this.own.push(...lamps);
+    this.spots.push(...lamps);
   }
 
   private build(): void {
@@ -237,7 +245,7 @@ export class StreetLights {
       return { x: head.x, z: head.z, h, y: head.y };
     });
     // Their light on things near them: as strong as on the ground under them (the light there times the height squared).
-    this.spots = lamps.map((l) => ({ x: l.x, y: l.y, z: l.z, strength: l.h * l.h }));
+    this.spots = [...lamps.map((l) => ({ x: l.x, y: l.y, z: l.z, strength: l.h * l.h })), ...this.own];
     // Which lamps reach each square (by its corner's grid numbers).
     const cells = new Map<string, number[]>();
     lamps.forEach((l, k) => {

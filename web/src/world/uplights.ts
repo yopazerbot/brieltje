@@ -4,7 +4,8 @@ import * as THREE from 'three';
  * Trees lit from below at night (Yoshi, 16 Nov 2026: home 4's two young trees, "Ground spotlights"): a spotlight sunk
  * in the ground before each tree (drawn in the model, tools/kapellenhoek_home.py) shines up its trunk into the
  * underside of its crown; and the wall lantern over the front door glows. The model names them in its extras:
- * `uplights` ({ at: the spot's lens, tree: the trunk's x and z, h: the tree's height, r: its crown's radius }) and
+ * `uplights` ({ at: the spot's lens, tree: the trunk's x and z, h: the tree's height, r: its crown's radius, k: how
+ * strong its beam is, 1 where it isn't given: less under a thin crown, where the sky behind it shows }) and
  * `lantern` (its glass's middle), all in the game's heights.
  *
  * No real lights, as the street lamps (world/streetLights.ts): each lens and the lantern a small round glow turned to
@@ -39,9 +40,12 @@ const glowFragment = /* glsl */ `
     gl_FragColor = vec4(color * glow * strength, 1.0);
   }`;
 const beamVertex = /* glsl */ `
+  attribute float power;
   varying vec2 vAt;
+  varying float vPower;
   void main() {
     vAt = vec2(position.x, position.y); // across -1 to 1, up 0 to 1
+    vPower = power;
     vec3 foot = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
     float r = length(instanceMatrix[0].xyz);
     float h = length(instanceMatrix[1].xyz);
@@ -58,13 +62,15 @@ const beamFragment = /* glsl */ `
   uniform vec3 color;
   uniform float strength;
   varying vec2 vAt;
+  varying float vPower;
   void main() {
     float y = vAt.y;
     float width = 0.1 + 0.85 * smoothstep(0.0, 0.6, y); // narrow at the spot, as wide as the crown above
     float x = vAt.x / width;
     float beam = exp(-x * x * 2.2) * smoothstep(0.0, 0.05, y) * (1.0 - smoothstep(0.62, 1.0, y));
     beam *= 0.55 + 0.45 * smoothstep(0.15, 0.45, y); // the trunk a little less than the crown's underside
-    gl_FragColor = vec4(color * beam * strength * ${BEAM.toFixed(1)}, 1.0);
+    beam *= 1.0 - smoothstep(0.55, 1.0, abs(vAt.x)); // nothing left at the quad's own edge: it stood out against the sky
+    gl_FragColor = vec4(color * beam * strength * vPower * ${BEAM.toFixed(1)}, 1.0);
   }`;
 
 interface Uplight {
@@ -72,6 +78,7 @@ interface Uplight {
   tree: [number, number];
   h: number;
   r: number;
+  k?: number;
 }
 
 export class Uplights {
@@ -133,6 +140,7 @@ export class Uplights {
     });
     // The beams: from each spot's foot up its tree.
     const quad = new THREE.PlaneGeometry(2, 1).translate(0, 0.5, 0);
+    quad.setAttribute('power', new THREE.InstancedBufferAttribute(Float32Array.from(this.spots, (s) => s.k ?? 1), 1));
     this.beams = new THREE.InstancedMesh(quad, new THREE.ShaderMaterial({
       uniforms: this.uniforms, vertexShader: beamVertex, fragmentShader: beamFragment,
       transparent: true, depthWrite: false, fog: false,

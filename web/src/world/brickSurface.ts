@@ -179,6 +179,13 @@ export function setBrickDetail(on: boolean): void {
   }
 }
 
+/** For another brick's own patch (world/slimBrick.ts): `m` gets BRICK_DETAIL with the presets, as the walls here. */
+export function followBrickDetail(m: THREE.Material): void {
+  if (off || done.has(m)) return;
+  done.add(m);
+  if (detail) m.defines = { ...m.defines, BRICK_DETAIL: '' };
+}
+
 /**
  * A copy of a brick wall's material (the baked houses', world/bakedLight.ts) that runs its shader patch: three leaves a
  * material's defines out of its copies, and without this the copy had no brickwork at all.

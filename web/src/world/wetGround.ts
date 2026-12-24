@@ -251,7 +251,7 @@ const MODEL_PARTS: [RegExp, WetLook][] = [
   [/^school_yard$/, {}], // the playground
   [/^caf_slabs$/, {}], // the café's path of slabs
   [/^(kouter|vh)_gravel$/, SOAKS], // the gravel of the house on the Kouter and of the hand-made houses (world/villageHouses.ts)
-  [/^(kouter|vh)_paving$/, { dark: 0.65 }], // and their paving
+  [/^(kouter|vh)_(paving|slabs)$/, { dark: 0.65 }], // and their paving
   [/_hs_slab$/, {}], // the terraces of the houses at home
 ];
 

@@ -203,7 +203,7 @@ const singleCache = new WeakMap<THREE.Material, THREE.Material>();
  * front), which a thin closed pane doesn't need.
  */
 function onePass(m: THREE.Material): THREE.Material {
-  if (!m.transparent || m.side !== THREE.DoubleSide) return m;
+  if (!m.transparent || m.side !== THREE.DoubleSide || m.forceSinglePass) return m; // (a clone would lose what its shader adds)
   let s = singleCache.get(m);
   if (!s) {
     s = m.clone();
@@ -623,6 +623,8 @@ export async function loadWalkIn(renderer: THREE.WebGLRenderer, spec: WalkInSpec
   const fills = solids.map((b) => b.y0 < floor + ROOF_SLABS && inside(mid[0], mid[1], b.p[0]));
   let firstSolid = -1;
   const liner = spec.village === 'outline' && top.length ? lining(spec.id, floor) : null; // none for a house with no bands (the café)
+  // The friends' house throws its own shadow (world/houseFine.ts): with it shut the sun mustn't come through it either.
+  if (liner) liner.castShadow = spec.id === 'friends_house';
   if (liner) near.add(liner);
 
   const outline = data.outline;

@@ -11,10 +11,16 @@ A two-storey house of pale grey brick under a flat roof, 18.10 m along its front
 back with three bays of glass to the garden, a deeper part on the right, and between them, in front, a recess under a
 flat canopy for two cars and the way to the front door. Its sizes are from the reference images (private source
 files, not in the repository); nothing of them is stored here but the numbers below, and nothing personal is modelled
-(no number, name, letterbox or plate). The reference images give sizes and openings, the pale grey brick, the slim
-posts in the long glass wall at the back and the steel of the canopy. The anthracite frames, the slatted timber by the
-front door and the garden are this tool's own.
+(no number, name, letterbox or plate). The reference images give sizes and openings, the slim whitish brick with its
+deep dark joints (tools/slim_brick.py), the slim posts in the long glass wall at the back, the canopy with its straight
+steel edge on two round columns, the satin glass in the front door and the slats beside it. The anthracite frames and the
+garden are this tool's own.
 Materials are the game's own textures by name and tint, or flat colours per corner: no image is in the file.
+
+This is the house as every preset draws it. What only a computer draws (Medium and up: rounded edges, garden furniture,
+lamps, glass balustrades, the roof's panels) is a file of its own, tools/friends_house_fine.py, whose pieces take the
+place of the plain ones here (`vh_plain_small`). The hedges, the lawn, the plants in the beds and the trees are the game's own
+kinds, given as places in the root's extras (`hedges`, `lawn`, `plants`, `trees`).
 
 It writes three files, with outside facts only: the model, data/friends_house.json (the frame, the floor, the storeys,
 the outer walls and every opening: what a tool for an inside needs) and web/src/data/friends_house_shell.json (the
@@ -48,16 +54,18 @@ SIZES = json.loads((ROOT / "web/public/textures/sizes.json").read_text(encoding=
 GROUND = json.loads((ROOT / "web/src/data/house_shell.json").read_text(encoding="utf-8"))["ground"]  # the game's flat ground (-0.1)
 
 # --- the looks: one constant each, so a colour changes in one line --------------------------------------------------
-BRICK = "#d9d7d1"  # the pale grey facing brick (the neighbours' brick texture, tinted)
-FRAME = "#2f3337"  # anthracite window and door frames, the doors
+BRICK = "#f4f1ea"  # the whitish facing brick's own texture, a breath warmer
+BRICK_PHONE = "#d9d7d1"  # on a phone the neighbours' brick texture, tinted (one texture less to load)
+FRAME = "#34383c"  # anthracite window and door frames, the doors
 SILL = "#34383c"  # thin anthracite sills
-COPING = "#2c2f32"  # the roof edge's coping
-FASCIA = "#2c2f32"  # the canopy's edge: anthracite, as the coping
-SOFFIT = "#b18b64"  # its underside: timber boards
-SLAT = "#a67d56"  # the slatted panel by the front door
+COPING = "#383c40"  # the roof edge's coping
+FASCIA = "#3a3e42"  # the canopy's edge: anthracite, as the coping
+SOFFIT = "#d8c3a8"  # its underside: narrow timber boards (a tint over the slats' texture)
+SLAT = "#9a7350"  # the slatted panel by the front door
 STONE = "#8d8d88"  # thresholds
 MEMBRANE = "#45474a"  # the roofs' membrane
-STEEL = "#2c2f32"  # the canopy's posts
+STEEL = "#383c40"  # the canopy's columns
+SLAB = "#c6c3bc"  # the terrace's and the path's large slabs
 WOOD = "#6e4a32"
 # The house is walked into: world/walkIn.ts takes the shell's solids (the lump while it is locked, the roof and its edge
 # always), so the model carries no blocks of its own. True puts them back in the model (a house that is only looked at).
@@ -133,8 +141,10 @@ STOREYS = {"ceiling": 2.70, "first": 3.10, "firstCeiling": 5.60}
 DECK, TOP = 5.95, 6.25  # the flat roof and the top of its edge (6.45 over the ground)
 HEAD = 2.40  # the ground floor's openings reach this high
 SILL1 = STOREYS["first"] + .90  # the upper windows' sills
-CAN0, CAN1 = 2.45, 2.80  # the canopy over the recess
+CAN0, CAN1 = 2.45, 2.80  # the canopy over the recess: its boards, its roof
+CANF = 2.40  # its steel edge reaches this low
 CANX = 1.00  # its left edge
+BED_JOINT = .025  # a course of brick (62.5 mm) starts at the openings' heads (2.40 and 5.40): the wall's courses are counted from here
 PAVE, TER = -.05, -.03  # the paving in front and the terrace behind, just under the floor
 
 
@@ -224,12 +234,11 @@ def offset(ring, d):
 
 class Opening:
     """A hole in a wall: s its middle along the wall, y its bottom, w by h (over the floor).
-    kind: window, glazing (fixed glass to the floor), door (a smooth leaf), slide (sliding glass doors: leaf `move`
-    slides, the others are fixed), glassdoor (one hinged glass leaf). splits: where its uprights stand, as parts of its
-    width (else `cols` equal panes); bars: heights over its bottom where a bar crosses it (else `rows` equal ones);
-    joined: 'a' or 'b', the end where the next opening joins it (no reveal there)."""
+    kind: window, glazing (fixed glass to the floor), door (a smooth leaf; `satin`: a broad frame round satin glass), slide
+    (sliding glass doors: leaf `move` slides, the others are fixed), glassdoor (one hinged glass leaf). splits: where its uprights stand, as parts of its
+    width (else `cols` equal panes); joined: 'a' or 'b', the end where the next opening joins it (no reveal there)."""
 
-    def __init__(self, name, s, y, w, h, kind="window", cols=1, rows=1, reveal=.16, sill=True, leaves=2, door=None, move=None, leaf=FRAME, splits=(), bars=(), joined=""):
+    def __init__(self, name, s, y, w, h, kind="window", cols=1, rows=1, reveal=.16, sill=True, leaves=2, door=None, move=None, leaf=FRAME, splits=(), joined="", satin=False):
         self.__dict__.update(locals())
         del self.__dict__["self"]
 
@@ -241,6 +250,7 @@ class Home:
         self.blocks = []
         self.walls = []
         self.openings = []
+        self.run = 0.0  # metres of wall so far
         self.panes = []
         self.doors = []
         lows = [g(u, v) for u in (0, 4, 8, 12, 16, LEN) for v in (0, 4, 8, DEP)]
@@ -250,8 +260,13 @@ class Home:
         w = T * p[0] + N * p[1]
         return (w.x, -w.y, p[2] + Z0)
 
+    def way(self, n):
+        w = T * n[0] + N * n[1]
+        return Vector((w.x, -w.y, n[2])).normalized()
+
     # --- faces -----------------------------------------------------------------------------------------------------
-    def poly(self, mesh, pts, facing=None, color=None):
+    def poly(self, mesh, pts, facing=None, color=None, uv=None, normals=None):
+        """A flat face. `uv`: its texture places in metres (else from the face's own axes); `normals`: a corner each, where it is part of a round shape."""
         if len(pts) < 3:
             return
         n = newell(pts)
@@ -259,7 +274,8 @@ class Home:
             return
         if facing is not None and n[0] * facing[0] + n[1] * facing[1] + n[2] * facing[2] < 0:
             pts = pts[::-1]
-        self.faces[mesh].append(([tuple(p) for p in pts], color))
+            uv, normals = uv and uv[::-1], normals and normals[::-1]
+        self.faces[mesh].append(([tuple(p) for p in pts], color, uv, normals))
 
     def box(self, mesh, u0, u1, d0, d1, y0, y1, color=None, bottom=False):
         self.prism(mesh, [(u0, d0), (u1, d0), (u1, d1), (u0, d1)], y0, y1, color, bottom=bottom)
@@ -298,6 +314,13 @@ class Home:
             self.poly(mesh, ra, -axis, color)
             self.poly(mesh, rb, axis, color)
 
+    def tube(self, mesh, u, v, r, y0, y1, sides=20, color=None):
+        """An upright round column with smooth sides (no ends)."""
+        way = [(math.cos(i * math.tau / sides), math.sin(i * math.tau / sides)) for i in range(sides + 1)]
+        for a, b in zip(way, way[1:]):
+            self.poly(mesh, [(u + r * a[0], v + r * a[1], y0), (u + r * b[0], v + r * b[1], y0), (u + r * b[0], v + r * b[1], y1), (u + r * a[0], v + r * a[1], y1)],
+                      (a[0] + b[0], a[1] + b[1], 0), color, normals=[(*a, 0), (*b, 0), (*b, 0), (*a, 0)])
+
     # --- walls -----------------------------------------------------------------------------------------------------
     def wall(self, name, a, b, out, top, openings=(), bottom=None, mesh="vh_brick", color=None):
         """The outer face of a wall on the plan line a to b, facing `out`, cut round its openings. `top`, `bottom`:
@@ -310,6 +333,11 @@ class Home:
             n = -n
         N3, T3 = (n.x, n.y, 0), (t.x, t.y, 0)
         W = lambda s, y, dep=0.0: (a.x + t.x * s - n.x * dep, a.y + t.y * s - n.y * dep, y)
+        # The brick runs on round the house's corners and into its reveals: one length along all walls, counted against
+        # the way they go (from outside that is to the right), the courses from one height.
+        run0 = self.run
+        self.run += L
+        U = lambda s, y: (-(run0 + s), y - BED_JOINT)
         topf, tops = profile(top)
         botf, bots = profile(self.foot if bottom is None else bottom)
         holes = [(o.s - o.w / 2, o.s + o.w / 2, o.y, o.y + o.h) for o in openings]
@@ -341,10 +369,10 @@ class Home:
                 if not last:
                     rect = clip_half(rect, lambda p: y1 - p[1])
                 if len(rect) >= 3 and abs(area(rect)) > 1e-5:
-                    self.poly(mesh, [W(x, y) for x, y in rect], N3, color)
+                    self.poly(mesh, [W(x, y) for x, y in rect], N3, color, uv=[U(x, y) for x, y in rect])
         self.walls.append({"name": name, "a": [round(a.x, 3), round(a.y, 3)], "b": [round(b.x, 3), round(b.y, 3)], "out": [round(n.x, 3), round(n.y, 3)]})
         for o in openings:
-            self.opening(name, o, a, t, n, W, N3, T3, mesh, color)
+            self.opening(name, o, a, t, n, W, N3, T3, mesh, color, U)
 
     def wbox(self, W, N3, T3, mesh, s0, s1, y0, y1, d0, d1, color=None, back=False):
         """A box in a wall's own measures: s along it, y up, d into it (negative: in front of it)."""
@@ -358,7 +386,7 @@ class Home:
         self.poly(mesh, [W(s1, y0, d0), W(s1, y1, d0), W(s1, y1, d1), W(s1, y0, d1)], T3, color)
 
 
-    def opening(self, wall, o, a, t, n, W, N3, T3, mesh, color):
+    def opening(self, wall, o, a, t, n, W, N3, T3, mesh, color, U):
         s0, s1, y0, y1, r = o.s - o.w / 2, o.s + o.w / 2, o.y, o.y + o.h, o.reveal
         fw, fr = .055, "vh_frames_small"
         plan = lambda s, d: (a.x + t.x * s - n.x * d, a.y + t.y * s - n.y * d)
@@ -366,10 +394,10 @@ class Home:
                               "y0": round(y0, 3), "y1": round(y1, 3), "depth": r})
         # The reveal, in the wall's own stuff (none at an end where the next opening joins it)
         if "a" not in o.joined:
-            self.poly(mesh, [W(s0, y0, 0), W(s0, y0, r), W(s0, y1, r), W(s0, y1, 0)], T3, color)
+            self.poly(mesh, [W(s0, y0, 0), W(s0, y0, r), W(s0, y1, r), W(s0, y1, 0)], T3, color, uv=[U(s0, y0), U(s0 + r, y0), U(s0 + r, y1), U(s0, y1)])
         if "b" not in o.joined:
-            self.poly(mesh, [W(s1, y0, 0), W(s1, y0, r), W(s1, y1, r), W(s1, y1, 0)], (-T3[0], -T3[1], 0), color)
-        self.poly(mesh, [W(s0, y1, 0), W(s1, y1, 0), W(s1, y1, r), W(s0, y1, r)], (0, 0, -1), color)
+            self.poly(mesh, [W(s1, y0, 0), W(s1, y0, r), W(s1, y1, r), W(s1, y1, 0)], (-T3[0], -T3[1], 0), color, uv=[U(s1, y0), U(s1 - r, y0), U(s1 - r, y1), U(s1, y1)])
+        self.poly(mesh, [W(s0, y1, 0), W(s1, y1, 0), W(s1, y1, r), W(s0, y1, r)], (0, 0, -1), color, uv=[U(s0, y1), U(s1, y1), U(s1, y1 - r), U(s0, y1 - r)])
         if not (o.sill and o.kind == "window"):
             self.poly(mesh, [W(s0, y0, 0), W(s1, y0, 0), W(s1, y0, r), W(s0, y0, r)], (0, 0, 1), color)
 
@@ -384,7 +412,7 @@ class Home:
             self.wbox(W, N3, T3, mesh_, sa + fw, sb - fw, ya, ya + fw, d0, d1, col)
             self.wbox(W, N3, T3, mesh_, sa + fw, sb - fw, yb - fw, yb, d0, d1, col)
 
-        def leaf(sa, sb, depth, glass, swing=0.0, slide=0.0, color_=FRAME):
+        def leaf(sa, sb, depth, glass, swing=0.0, slide=0.0, color_=FRAME, satin=False):
             """An outside door's leaf for the shell (walkIn.ts's frame, heights over the floor)."""
             pa, pb = plan(sa, depth), plan(sb, depth)
             # Which face is outside: the normal of a-b (doors.ts: (-dz, dx)) against the wall's outward one.
@@ -397,7 +425,9 @@ class Home:
                 panel["swing"] = -swing if outward else swing  # inwards
             if slide:  # along the wall, in the shell's frame
                 panel["slide"] = [round(-(t.x * slide), 3), round(t.y * slide, 3)]
-            if glass:
+            if satin:  # one satin pane in a broad frame, a long bar on both faces
+                panel["frost"], panel["matte"], panel["colorOut"] = 1, True, color_
+            elif glass:
                 panel["frame"] = .07
                 panel["colorOut"] = color_
                 if not (swing or slide):
@@ -422,21 +452,27 @@ class Home:
             for c in cuts[1:-1]:
                 x = s0 + o.w * c
                 self.wbox(W, N3, T3, fr, x - .03, x + .03, y0 + fw, y1 - fw, r - .065, r, FRAME)
-            for y in [y0 + o.h * c / o.rows for c in range(1, o.rows)] + [y0 + b for b in o.bars]:
+            for y in [y0 + o.h * c / o.rows for c in range(1, o.rows)]:
                 self.wbox(W, N3, T3, fr, s0 + fw, s1 - fw, y - .02, y + .02, r - .06, r, FRAME)
             if o.sill:
-                self.wbox(W, N3, T3, "vh_stone", s0 - .03, s1 + .03, y0 - .03, y0, -.035, r, SILL)
+                self.wbox(W, N3, T3, "vh_stone", s0 - .05, s1 + .05, y0 - .05, y0, -.03, r, SILL)
         elif o.kind == "door":
             frame(s0, s1, y0 - fw, y1, d0=r - .06)
             d = r + .02
-            self.wbox(W, N3, T3, "vh_doors", s0 + fw, s1 - fw, y0, y1 - fw, d - .05, d, o.leaf)
+            if o.satin:
+                lo, hi = (s0 + fw, y0), (s1 - fw, y1 - fw)
+                for sa, sb, ya, yb in ((lo[0], lo[0] + .1, lo[1], hi[1]), (hi[0] - .1, hi[0], lo[1], hi[1]), (lo[0] + .1, hi[0] - .1, lo[1], lo[1] + .13), (lo[0] + .1, hi[0] - .1, hi[1] - .11, hi[1])):
+                    self.wbox(W, N3, T3, "vh_doors", sa, sb, ya, yb, d - .05, d, o.leaf)
+                self.poly("vh_doors", [W(lo[0] + .1, lo[1] + .13, d - .025), W(hi[0] - .1, lo[1] + .13, d - .025), W(hi[0] - .1, hi[1] - .11, d - .025), W(lo[0] + .1, hi[1] - .11, d - .025)], N3, "#aeb4b2")
+            else:
+                self.wbox(W, N3, T3, "vh_doors", s0 + fw, s1 - fw, y0, y1 - fw, d - .05, d, o.leaf)
             hb = s1 - fw - .14  # an upright bar handle on two posts
             self.wbox(W, N3, T3, "vh_doors", hb - .015, hb + .015, y0 + .75, y0 + 1.55, d - .1, d - .075, "#8a8d90")
             for y in (y0 + .82, y0 + 1.48):
                 self.wbox(W, N3, T3, "vh_doors", hb - .012, hb + .012, y - .012, y + .012, d - .075, d - .05, "#8a8d90")
             self.wbox(W, N3, T3, "vh_stone", s0 - .03, s1 + .03, y0 - .04, y0, -.04, r, STONE)
             self.doors.append({"id": o.door[0], "name": o.door[1], "level": "gf", "y0": round(y0, 3), "y1": round(y1 - fw, 3),
-                               "panels": [leaf(s0 + fw, s1 - fw, d - .025, False, swing=1.6, color_=o.leaf)]})
+                               "panels": [leaf(s0 + fw, s1 - fw, d - .025, o.satin, swing=1.6, color_=o.leaf, satin=o.satin)]})
         elif o.kind == "glassdoor":
             frame(s0, s1, y0 - fw, y1, d0=r - .1)
             d = r - .02
@@ -491,8 +527,71 @@ class Home:
         """Something drawn here that stops a player, heights over the floor: in the model's `blocks` (over its origin's ground)."""
         self.blocks.append({"m": m, "p": [[wpt(u, v) for u, v in ring]], "y0": round(y0 + Z0, 3), "y1": round(y1 + Z0, 3)})
 
+    def light_places(self):
+        """Where each face lies in the picture of the evening's light (tools/friends_house_light.py): what lies in one plane together,
+        the ground's parts as seen from above. Per mesh a place (0 to 1, the first row at the top) for each corner of each face."""
+        groups = defaultdict(list)
+        for name in LIT:
+            for i, (pts, *_) in enumerate(self.faces.get(name, ())):
+                n = Vector(newell(pts)).normalized()
+                if min(p[2] for p in pts) > DECK - .1 or (name == "vh_stone" and n.z > .7 and abs(area([(p[0], p[1]) for p in pts])) > 1.5):
+                    continue  # the roof, the bed under the slabs: nothing shines there
+                if abs(n.z) > .7:
+                    flat = [(p[0], p[1]) for p in pts]
+                    key = (name, n.z > 0, 0 if name in ("vh_paving", "vh_soil", "vh_gravel", "vh_slabs") else round(pts[0][2], 1))
+                else:
+                    t = Vector((-n.y, n.x)).normalized()
+                    flat = [(p[0] * t.x + p[1] * t.y, -p[2]) for p in pts]
+                    key = (name, round(n.x, 1), round(n.y, 1), round(pts[0][0] * n.x + pts[0][1] * n.y, 2))
+                groups[key].append((i, flat))
+        charts = []
+        for (name, *_), faces in groups.items():  # what lies apart in a plane goes apart
+            boxes = [[min(q[0] for q in f), min(q[1] for q in f), max(q[0] for q in f), max(q[1] for q in f)] for _, f in faces]
+            home = list(range(len(faces)))
+
+            def root(i):
+                while home[i] != i:
+                    home[i] = home[home[i]]
+                    i = home[i]
+                return i
+            for i in range(len(faces)):
+                for j in range(i):
+                    a, b = boxes[i], boxes[j]
+                    if a[0] < b[2] + .3 and b[0] < a[2] + .3 and a[1] < b[3] + .3 and b[1] < a[3] + .3:
+                        home[root(i)] = root(j)
+            sets = defaultdict(list)
+            for i in range(len(faces)):
+                sets[root(i)].append(i)
+            for s in sets.values():
+                box = [min(boxes[i][0] for i in s), min(boxes[i][1] for i in s), max(boxes[i][2] for i in s), max(boxes[i][3] for i in s)]
+                charts.append((name, box, [faces[i] for i in s]))
+        W, H = LIGHT_SIZE
+        scale = .7
+        while True:  # the finest that fits
+            size = lambda c: [math.ceil((c[1][q + 2] - c[1][q]) / (LIT[c[0]] * scale)) + 3 for q in (0, 1)]
+            at, x, y, row = {}, 4, 0, 0
+            for k in sorted(range(len(charts)), key=lambda k: -size(charts[k])[1]):
+                w, hh = size(charts[k])
+                if x + w > W:
+                    x, y, row = 0, y + row, 0
+                if y + hh > H or w > W:
+                    break
+                at[k] = (x, y)
+                x, row = x + w, max(row, hh)
+            if len(at) == len(charts):
+                break
+            scale *= 1.02
+        places = defaultdict(dict)
+        for k, (name, box, faces) in enumerate(charts):
+            px = LIT[name] * scale
+            for i, flat in faces:
+                places[name][i] = [((at[k][0] + 1.5 + (a - box[0]) / px) / W, (at[k][1] + 1.5 + (b - box[1]) / px) / H) for a, b in flat]
+        print(f"light: {len(charts)} pieces, {LIT['vh_brick'] * scale * 100:.1f} cm a texel on the brick")
+        return places
+
     # --- out -------------------------------------------------------------------------------------------------------
     def export(self, extras):
+        places = self.light_places()
         bpy.ops.wm.read_factory_settings(use_empty=True)
         root = bpy.data.objects.new("friends_house", None)
         bpy.context.collection.objects.link(root)
@@ -517,11 +616,12 @@ class Home:
                 mat["shut"] = 1  # world/walkIn.ts shows it only from afar
             if texture:
                 mat["texture"], mat["tint"] = texture, tint
-                if "normalScale" in spec:
-                    mat["normalScale"] = spec["normalScale"]
+                for key in ("normalScale", "phone", "shades", "matte"):
+                    if key in spec:
+                        mat[key] = spec[key]
             mesh = bpy.data.meshes.new(name)
             verts, idx = [], []
-            for pts, _ in polygons:
+            for pts, *_ in polygons:
                 idx.append(list(range(len(verts), len(verts) + len(pts))))
                 verts.extend(self.vertex(p) for p in pts)
             mesh.from_pydata(verts, [], idx)
@@ -530,22 +630,39 @@ class Home:
             if texture:
                 uv = mesh.uv_layers.new(name="UVMap")
                 assert texture in SIZES
-                for poly in mesh.polygons:
+                for poly, (_, _, own, _) in zip(mesh.polygons, polygons):
+                    if own:
+                        for k, q in zip(poly.loop_indices, own):
+                            uv.data[k].uv = (round(q[0], 4), round(q[1], 4))
+                        continue
                     nrm = poly.normal
-                    u = Vector((1, 0, 0)) if abs(nrm.z) > .99 else Vector((0, 0, 1)).cross(nrm).normalized()
+                    u = Vector((T.x, -T.y, 0)) if abs(nrm.z) > .97 else Vector((0, 0, 1)).cross(nrm).normalized()  # lying faces along the house
                     v = nrm.cross(u)
                     for k in poly.loop_indices:
                         p = mesh.vertices[mesh.loops[k].vertex_index].co
                         uv.data[k].uv = (round(p.dot(v), 4), round(p.dot(u), 4)) if spec.get("turn") else (round(p.dot(u), 4), round(p.dot(v), 4))
-            elif any(c for _, c in polygons):
+            if name in LIT:  # a second layer: where each corner lies in the evening light's picture
+                if not texture:
+                    mesh.uv_layers.new(name="UVMap")
+                layer = mesh.uv_layers.new(name="Light")
+                for i, poly in enumerate(mesh.polygons):
+                    for k, q in zip(poly.loop_indices, places[name].get(i, ((0, 0),) * len(poly.loop_indices))):
+                        layer.data[k].uv = (round(q[0], 5), round(1 - q[1], 5))
+            if (not texture or spec.get("shades")) and any(c for _, c, *_ in polygons):
                 colors = mesh.color_attributes.new(name="Color", type="FLOAT_COLOR", domain="CORNER")
                 node = mat.node_tree.nodes.new("ShaderNodeVertexColor")
                 node.layer_name = "Color"
                 mat.node_tree.links.new(node.outputs["Color"], shader.inputs["Base Color"])
-                for poly, (_, c) in zip(mesh.polygons, polygons):
-                    col = (*linear(c or tint), 1)
+                for poly, (_, c, *_) in zip(mesh.polygons, polygons):
+                    col = (*linear(c or ("#ffffff" if texture else tint)), 1)
                     for k in poly.loop_indices:
                         colors.data[k].color = col
+            if any(q[3] for q in polygons):  # round shapes: their corners' own normals, the flat faces' elsewhere
+                own = []
+                for poly, (*_, ns) in zip(mesh.polygons, polygons):
+                    for i in range(len(poly.loop_indices)):
+                        own.append(tuple(self.way(ns[i])) if ns else tuple(poly.normal))
+                mesh.normals_split_custom_set(own)
             obj = bpy.data.objects.new(name, mesh)
             bpy.context.collection.objects.link(obj)
             obj.parent = root
@@ -561,10 +678,12 @@ class Home:
 
 # ======================================================================================================================
 MESHES = {
-    "vh_brick": {"texture": "nb_brick", "tint": BRICK, "normalScale": .7},
-    "vh_paving": {"texture": "pavers", "tint": "#8b8984"},
-    "vh_gravel": {"texture": "terrace", "tint": "#d2d0ca"},  # the terrace's large pale slabs (wet and snow as gravel)
-    "vh_hedge": {"texture": "hedge", "tint": "#5d7a45", "normalScale": .8},
+    "vh_brick": {"texture": "slim_brick", "tint": BRICK, "normalScale": 1.0, "phone": ["nb_brick", BRICK_PHONE]},
+    "vh_paving": {"texture": "street_pavers", "tint": "#8f8c86"},  # the drive's concrete pavers
+    "vh_slabs": {"texture": "microcement", "tint": SLAB, "shades": True, "normalScale": .5},  # large slabs, each its own shade
+    "vh_gravel": {"texture": "gravel", "tint": "#8f949c", "matte": True},  # grey chippings along the walls and on the roof
+    "vh_soil": {"texture": "gravel", "tint": "#4a3d31", "matte": True},  # the bark on the beds
+    "vh_soffit": {"texture": "cladding", "tint": SOFFIT},
     "vh_trim": {"tint": "#ffffff", "rough": .82},
     "vh_stone": {"tint": "#ffffff", "rough": .9},
     "vh_glass": {"tint": "#3f4a4b", "rough": .2, "metal": .2, "shut": True},
@@ -572,7 +691,13 @@ MESHES = {
     "vh_frames_small": {"tint": "#ffffff", "rough": .6},
     "vh_metal_small": {"tint": "#ffffff", "rough": .45, "metal": .4},
     "vh_wood_small": {"tint": "#ffffff", "rough": .75},
+    "vh_plain_small": {"tint": "#ffffff", "rough": .8},  # the garden's furniture in plain shapes, where the finer file isn't drawn
 }
+
+# What the lamps and the windows shine on in the evening, and the metres a texel of the picture of their light
+# (tools/friends_house_light.py) covers there, before it is fitted; the picture's size (its right half has the daylight).
+LIT = {"vh_brick": .045, "vh_slabs": .045, "vh_paving": .06, "vh_soil": .07, "vh_gravel": .07, "vh_soffit": .045, "vh_trim": .05, "vh_wood_small": .04, "vh_stone": .05}
+LIGHT_SIZE = (1024, 512)
 
 h = Home(MESHES)
 
@@ -619,11 +744,11 @@ wall("right", (LEN, YR), (LEN, DEP), [
     (glass("right-gf-2", splits=(.25,)), 8.50, 10.50),
     (win("right-f1"), 7.00, 7.50),
 ])
-# The front of the right part: blind below, three slim windows from the floor upstairs, a bar across each a metre up
-# (the glass below it guards the fall).
-wall("front-right", (LEN, DEP), (XR, DEP), [(win(f"front-f1-{i + 1}", y=STOREYS["first"], height=2.30, bars=(1.0,)), x, x + .50) for i, x in enumerate((16.40, 15.40, 14.40))])
+# The front of the right part: blind below, three slim windows from the floor upstairs (a sheet of clear glass in front
+# of each guards the fall: tools/friends_house_fine.py).
+wall("front-right", (LEN, DEP), (XR, DEP), [(win(f"front-f1-{i + 1}", y=STOREYS["first"], height=2.30), x, x + .50) for i, x in enumerate((16.40, 15.40, 14.40))])
 wall("recess-right", (XR, DEP), (XR, YB))
-wall("front-door-wall", (XR, YB), (XB, YB), [(Opening("front-door", 0, 0, 0, HEAD, "door", reveal=.18, door=("fh-front", "front door")), 10.35, 11.35)])
+wall("front-door-wall", (XR, YB), (XB, YB), [(Opening("front-door", 0, 0, 0, HEAD, "door", reveal=.18, door=("fh-front", "front door"), satin=True), 10.35, 11.35)])
 wall("recess-mid", (XB, YB), (XB, YA), [(win("mid-f1"), 7.05, 7.55)])
 wall("side-door-wall", (XB, YA), (XA, YA), [(Opening("side-door", 0, 0, 0, HEAD, "door", reveal=.18, door=("fh-side", "side door")), 4.00, 5.00)])
 wall("recess-left", (XA, YA), (XA, YW), [(win("left-f1", y=STOREYS["first"], height=2.30), 4.70, 5.40)])
@@ -636,39 +761,46 @@ for x0, x1 in ((4.60, 4.90), (7.70, 8.00)):
 h.box("vh_trim", 17.645, LEN + .012, DEP - YR - .455, DEP - YR + .012, 0, HEAD, FRAME)
 # Beside the front door a panel of upright timber slats on a dark ground.
 vd = DEP - YB
-h.box("vh_trim", 11.35, XR, vd - .012, vd, -.3, CAN0, "#35383b")
-for i in range(7):
-    x = 11.375 + i * .083
-    h.box("vh_wood_small", x, x + .05, vd - .05, vd - .012, -.3, CAN0, SLAT)
+h.box("vh_trim", 11.35, XR, vd - .008, vd, -.3, CAN0, "#1d1f20")
+for i in range(8):
+    x = 11.362 + i * .0745
+    h.box("vh_wood_small", x, x + .045, vd - .055, vd - .012, -.3, CAN0, SLAT)
 # A slim light on the wall left of the front door (its glass glows at night: world/uplights.ts).
 LU = 10.12
 h.box("vh_metal_small", LU - .04, LU + .04, vd - .06, vd, 1.75, 2.05, FRAME)
 h.box("vh_frames_small", LU - .03, LU + .03, vd - .075, vd - .06, 1.78, 2.02, "#e9e2cf")
+# The downpipe of the high roof beside the side door's block, from a small box under the roof's edge into the canopy.
+h.tube("vh_metal_small", XA - .065, 5.5, .04, CAN1, 5.72, 12, FASCIA)
+h.box("vh_metal_small", XA - .15, XA, 5.4, 5.6, 5.72, 5.95, FASCIA, bottom=True)
 
-# --- the roof: a membrane inside a brick edge under an anthracite coping --- ---------------------------------------------
+# --- the roof: grey chippings inside a brick edge under a thin anthracite coping ----------------------------------------------
 for x0, x1, y0, y1 in BANDS:
     (u0, v1), (u1, v0) = PLAN(x0, y0), PLAN(x1, y1)
-    h.poly("vh_stone", [(u0, v0, DECK), (u1, v0, DECK), (u1, v1, DECK), (u0, v1, DECK)], (0, 0, 1), MEMBRANE)
+    h.poly("vh_gravel", [(u0, v0, DECK), (u1, v0, DECK), (u1, v1, DECK), (u0, v1, DECK)], (0, 0, 1))
 INNER, OUTER, LIP = offset(FOOT, .30), offset(FOOT, -.025), offset(FOOT, .31)
 for i in range(len(FOOT)):
     j = (i + 1) % len(FOOT)
     t = (Vector(FOOT[j]) - Vector(FOOT[i])).normalized()
-    h.poly("vh_brick", [(*INNER[i], DECK), (*INNER[j], DECK), (*INNER[j], TOP - .04), (*INNER[i], TOP - .04)], (t.y, -t.x, 0))
+    h.poly("vh_stone", [(*INNER[i], DECK), (*INNER[j], DECK), (*INNER[j], TOP - .04), (*INNER[i], TOP - .04)], (t.y, -t.x, 0), MEMBRANE)
     h.prism("vh_trim", [OUTER[i], OUTER[j], LIP[j], LIP[i]], TOP - .04, TOP + .02, COPING, bottom=True)
 
-# --- the canopy over the recess: an anthracite edge, timber under it, three slim steel posts ---------------------------------
+# --- the canopy over the recess: a straight steel edge round it, boards under it, two round steel columns ---------------------
 for x0, x1, y0, y1 in CANOPY:
     (u0, v1), (u1, v0) = PLAN(x0, y0), PLAN(x1, y1)
     h.poly("vh_stone", [(u0, v0, CAN1), (u1, v0, CAN1), (u1, v1, CAN1), (u0, v1, CAN1)], (0, 0, 1), MEMBRANE)
-    h.poly("vh_trim", [(u0, v0, CAN0), (u1, v0, CAN0), (u1, v1, CAN0), (u0, v1, CAN0)], (0, 0, -1), SOFFIT)
+    h.poly("vh_soffit", [(u0, v0, CAN0), (u1, v0, CAN0), (u1, v1, CAN0), (u0, v1, CAN0)], (0, 0, -1))
     h.block("concrete", [(u0, v0), (u1, v0), (u1, v1), (u0, v1)], CAN0, CAN1)
 vw = DEP - YW
-h.poly("vh_trim", [(CANX, 0, CAN0), (XR, 0, CAN0), (XR, 0, CAN1), (CANX, 0, CAN1)], (0, -1, 0), FASCIA)  # its front edge
-h.poly("vh_trim", [(CANX, 0, CAN0), (CANX, vw, CAN0), (CANX, vw, CAN1), (CANX, 0, CAN1)], (-1, 0, 0), FASCIA)  # its left edge
-POSTS = [(CANX + .1, .1), (CANX + .1, 4.0), (XB, .1)]
+for u0, u1, v0, v1 in ((CANX, XR, 0, .05), (CANX, CANX + .05, .05, vw)):  # its edge, front and left, and the coping on it
+    h.box("vh_trim", u0, u1, v0, v1, CANF, CAN1 + .015, FASCIA, bottom=True)
+h.box("vh_trim", CANX - .015, XR, -.015, .12, CAN1 + .015, CAN1 + .035, COPING, bottom=True)
+h.box("vh_trim", CANX - .015, CANX + .12, .12, vw, CAN1 + .015, CAN1 + .035, COPING, bottom=True)
+POSTS = [(1.15, .45), (1.15, 5.10)]
+POST_R = .085
 for u, v in POSTS:
-    h.box("vh_metal_small", u - .05, u + .05, v - .05, v + .05, g(u, v) - .15, CAN0, STEEL)
-    h.block("steel", [(u - .05, v - .05), (u + .05, v - .05), (u + .05, v + .05), (u - .05, v + .05)], g(u, v) - .15, CAN0)
+    h.tube("vh_trim", u, v, POST_R, g(u, v) - .15, CAN0, 20, STEEL)
+    s = POST_R * .9
+    h.block("steel", [(u - s, v - s), (u + s, v - s), (u + s, v + s), (u - s, v + s)], g(u, v) - .15, CAN0)
 
 # --- the plot -------------------------------------------------------------------------------------------------------
 PLOT = [(-5.5, ROAD_V + .1), (23.6, ROAD_V + .1), (23.6, 25.0), (-5.5, 25.0)]  # the house's plot: the village's trees in it give way
@@ -696,91 +828,277 @@ def paved_h(u, v):
     return max(edge + (PAVE - edge) * k, g(u, v) + .035)
 
 
-def terrace_h(u, v):
-    return max(TER, g(u, v) + .035)
+def shade_of(rng, lo=.86, hi=1.0):
+    """A slab's own shade of grey: a colour that dims its texture."""
+    k = lo + (hi - lo) * rng.random()
+    return "#" + "".join(f"{round(255 * min(1, k * w)):02x}" for w in (1, .995 + .01 * rng.random(), .985 + .02 * rng.random()))
+
+
+def slab(ring, tops, thick, rng, sides=(0, 1, 2, 3), foot=.03):
+    """A large slab, its corners at the heights `tops`: its faces with a place of their own in the texture, and under its
+    outer edges (`sides`) a dark step back to the ground, so that it seems to float."""
+    col, du, dv = shade_of(rng), rng.random() * 2, rng.random() * 2
+    P = [(*q, y) for q, y in zip(ring, tops)]
+    h.poly("vh_slabs", P, (0, 0, 1), col, uv=[(q[0] + du, q[1] + dv) for q in ring])
+    cu, cv = sum(q[0] for q in ring) / 4, sum(q[1] for q in ring) / 4
+    for i in sides:
+        a, b = P[i], P[(i + 1) % 4]
+        out = (b[1] - a[1], -(b[0] - a[0]), 0)
+        if out[0] * ((a[0] + b[0]) / 2 - cu) + out[1] * ((a[1] + b[1]) / 2 - cv) < 0:
+            out = (-out[0], -out[1], 0)
+        ln = math.hypot(out[0], out[1])
+        h.poly("vh_slabs", [a, b, (*b[:2], b[2] - thick), (*a[:2], a[2] - thick)], out, col, uv=[(du, a[2]), (du + ln, b[2]), (du + ln, b[2] - thick), (du, a[2] - thick)])
+        ia, ib = ((p[0] - out[0] / ln * foot, p[1] - out[1] / ln * foot) for p in (a, b))
+        h.poly("vh_stone", [(*ia, a[2] - thick), (*ib, b[2] - thick), (*ib, min(g(*ib) - .1, b[2] - thick - .02)), (*ia, min(g(*ia) - .1, a[2] - thick - .02))], out, "#3b3a37")
+
+
+def strip(u0, u1, v0, v1, mesh="vh_gravel", lift=.035, cell=.5, bump=0.0):
+    """A strip of chippings or a bed on the relief; `bump`: how far its middle stands over its edge."""
+    ring = [(u0, v0), (u1, v0), (u1, v1), (u0, v1)]
+    wide = min(u1 - u0, v1 - v0) / 2
+    h.surface(mesh, ring, lambda u, v: g(u, v) + lift + bump * min(1.0, min(u - u0, u1 - u, v - v0, v1 - v) / wide * 1.6), cell=cell)
+
+
+def steel_edge(a, b, high=.045):
+    """A thin steel edge between chippings or a bed and the lawn, along the relief."""
+    L = math.hypot(b[0] - a[0], b[1] - a[1])
+    k = max(1, math.ceil(L / 1.5))
+    for i in range(k):
+        p, q = ((a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f) for f in (i / k, (i + 1) / k))
+        y = (g(*p) + g(*q)) / 2
+        h.seg("vh_metal_small", p, q, .008, y - .06, y + high, "#3f3a36")
 
 
 LAP = .2  # onto the road's edge, which does not run quite straight
-# Grey pavers from the road to the two places under the canopy and, 1.8 m in front of the house, along to the front door.
+# Concrete pavers from the road to the two places under the canopy, and under it along to the front door; a flush kerb on
+# both sides of the drive.
 DRIVE1 = 7.6
-PAVED = [(CANX, ROAD_V - LAP), (DRIVE1, ROAD_V - LAP), (DRIVE1, -1.8), (XR, -1.8), (XR, DEP - YB), (XB, DEP - YB), (XB, DEP - YA), (XA, DEP - YA), (XA, DEP - YW), (CANX, DEP - YW)]
+PAVED = [(CANX, ROAD_V - LAP), (DRIVE1, ROAD_V - LAP), (DRIVE1, -.15), (XR, -.15), (XR, DEP - YB), (XB, DEP - YB), (XB, DEP - YA), (XA, DEP - YA), (XA, DEP - YW), (CANX, DEP - YW)]
 h.surface("vh_paving", PAVED, paved_h, cell=1.0)
-for a, b, out in (((CANX, ROAD_V - LAP), (CANX, DEP - YW), (-1, 0)), ((DRIVE1, ROAD_V - LAP), (DRIVE1, -1.8), (1, 0)), ((DRIVE1, -1.8), (XR, -1.8), (0, -1)), ((XR, -1.8), (XR, 0), (1, 0))):
-    h.edge_faces("vh_stone", a, b, paved_h, out, "#8f8d88")
+KERB = .1
+for u0, u1, v0, v1 in ((CANX - KERB, CANX, ROAD_V - LAP, DEP - YW), (DRIVE1, DRIVE1 + KERB, ROAD_V - LAP, -.15), (DRIVE1, XR, -.15 - KERB, -.15)):
+    h.surface("vh_stone", [(u0, v0), (u1, v0), (u1, v1), (u0, v1)], lambda u, v: paved_h(u, v) + .008, cell=1.0, color="#8f8d88")
+for a, b, out in (((CANX - KERB, ROAD_V - LAP), (CANX - KERB, DEP - YW), (-1, 0)), ((DRIVE1 + KERB, ROAD_V - LAP), (DRIVE1 + KERB, -.15 - KERB), (1, 0)), ((DRIVE1 + KERB, -.15 - KERB), (XR, -.15 - KERB), (0, -1))):
+    h.edge_faces("vh_stone", a, b, lambda u, v: paved_h(u, v) + .008, out, "#8f8d88")
+# A slot drain across the drive before the canopy.
+h.box("vh_metal_small", CANX, DRIVE1, -.36, -.24, PAVE - .03, PAVE + .004, "#3a3c3e")
 # Its blocks for walking and driving on: strips half a metre deep up the rise, then the level parts.
 for k in range(-1, 8):
     v0 = ROAD_V + k * .5
     for u0, u1 in ((CANX, 4.3), (4.3, DRIVE1)):
         um, vm = (u0 + u1) / 2, v0 + .25
         h.block("pave_grey", [(u0, v0), (u1, v0), (u1, v0 + .5), (u0, v0 + .5)], min(g(um, vm), paved_h(um, vm)) - .4, paved_h(um, vm))
-for u0, u1, v0, v1 in ((CANX, DRIVE1, ROAD_V + 4, 0), (DRIVE1, XR, -1.8, 0), (XB, XR, 0, DEP - YB), (XA, XB, 0, DEP - YA), (CANX, XA, 0, DEP - YW)):
+for u0, u1, v0, v1 in ((CANX, DRIVE1, ROAD_V + 4, 0), (DRIVE1, XR, -.15, 0), (XB, XR, 0, DEP - YB), (XA, XB, 0, DEP - YA), (CANX, XA, 0, DEP - YW)):
     h.block("pave_grey", [(u0, v0), (u1, v0), (u1, v1), (u0, v1)], PAVE - .7, PAVE)
 
-# Large pale slabs behind the house: 3.5 m deep behind the wing, to the same line behind the right part.
+# A path of large slabs from the road to the front door, a hand's width of lawn between them.
+PATH_U, PATH_W, PATH_L, PATH_GAP = 10.85, 1.6, 1.0, .1
+rng = random.Random("path")
+path_h = lambda v: (g(PATH_U, ROAD_V) + .06) + (PAVE + .005 - g(PATH_U, ROAD_V) - .06) * max(0.0, min(1.0, (v - ROAD_V) / 7.0))
+v = -.15 - KERB - .03
+while v - PATH_L > ROAD_V + .15:
+    lo, hi = v - PATH_L, v
+    u0, u1 = PATH_U - PATH_W / 2, PATH_U + PATH_W / 2
+    top = [max(path_h(q), g(p, q) + .04) for p, q in ((u0, lo), (u1, lo), (u1, hi), (u0, hi))]
+    slab([(u0, lo), (u1, lo), (u1, hi), (u0, hi)], top, .07, rng)
+    h.block("pave_light", [(u0, lo), (u1, lo), (u1, hi), (u0, hi)], min(top) - .4, sum(top) / 4)
+    v = lo - PATH_GAP
+
+# Large pale slabs behind the house, about 90 cm square with open joints: 3.5 m deep behind the wing, to the same line
+# behind the right part.
 TV = DEP + 3.5
-TERRACE = [(0, DEP), (XW, DEP), (XW, DEP - YR), (LEN, DEP - YR), (LEN, TV), (0, TV)]
-h.surface("vh_gravel", TERRACE, terrace_h, cell=1.0)
-for a, b, out in (((0, TV), (LEN, TV), (0, 1)), ((LEN, DEP - YR), (LEN, TV), (1, 0)), ((0, DEP), (0, TV), (-1, 0))):
-    h.edge_faces("vh_stone", a, b, terrace_h, out, "#a9a7a1")
+TILE_U, TILE_V, GAP = LEN / 20, 3.5 / 4, .006
+rng = random.Random("terrace")
+for u0, u1, v0, v1 in ((0, XW, DEP, TV), (XW, LEN, DEP - YR, TV)):  # what shows in the joints
+    h.poly("vh_stone", [(u0 + .04, v0, TER - .012), (u1 - .04, v0, TER - .012), (u1 - .04, v1 - .04, TER - .012), (u0 + .04, v1 - .04, TER - .012)], (0, 0, 1), "#2b2a28")
+row_v = [DEP - YR, DEP - 2 * TILE_V, DEP - TILE_V, *[DEP + TILE_V * k for k in range(5)]]
+for v0, v1 in zip(row_v, row_v[1:]):
+    for k in range(20):
+        u0, u1 = k * TILE_U, (k + 1) * TILE_U
+        if v1 <= DEP + 1e-6:  # behind the right part only, from the wing's end on
+            if u1 <= XW + .02:
+                continue
+            u0 = max(u0, XW)
+        ring = [(u0 + (GAP / 2 if u0 > .01 else 0), v0 + GAP / 2), (u1 - (GAP / 2 if k < 19 else 0), v0 + GAP / 2), (u1 - (GAP / 2 if k < 19 else 0), v1 - (GAP / 2 if v1 < TV - .01 else 0)), (u0 + (GAP / 2 if u0 > .01 else 0), v1 - (GAP / 2 if v1 < TV - .01 else 0))]
+        sides = [i for i, edge in enumerate((False, k == 19, v1 > TV - .01, u0 < .01)) if edge]
+        slab(ring, [TER] * 4, .04, rng, sides)
 for u0, u1, v0, v1 in ((0, XW, DEP, TV), (XW, LEN, DEP - YR, TV)):
     h.block("pave_light", [(u0, v0), (u1, v0), (u1, v1), (u0, v1)], TER - .7, TER)
 
+# Grey chippings along the walls that stand in the garden, behind a steel edge.
+for u0, u1, v0, v1 in ((-.42, 0, DEP - YW - .42, DEP), (0, CANX - KERB, DEP - YW - .42, DEP - YW), (LEN, LEN + .42, 0, DEP - YR)):
+    strip(u0, u1, v0, v1)
+for a, b in (((-.42, DEP), (-.42, DEP - YW - .42)), ((-.42, DEP - YW - .42), (CANX - KERB, DEP - YW - .42)), ((LEN + .42, 0), (LEN + .42, DEP - YR))):
+    steel_edge(a, b)
+
+# The beds, under bark, and what grows in them (kinds of world/frontGardens.ts Plant: 0 a clipped box ball, 1 a leafy
+# evergreen, 2 a low mound, 3 a dry ornamental grass, 4 a columnar conifer). Each bed drawn from the same few kinds: grasses
+# in drifts with box balls between them and heather along the edge.
+BEDS = {
+    "front": (7.95, 9.8, -8.2, -.55),
+    "wall": (XR + .02, LEN + .42, -1.55, 0),
+    "road": (13.2, 22.8, -8.6, -7.5),
+    "terrace": (.0, 4.4, TV + .12, TV + 1.35),
+    "side": (LEN + .12, LEN + 1.3, DEP - YR + .4, TV - .1),
+    "corner": (-4.75, -1.6, 18.2, 22.2),
+}
+plants = []
+
+
+def grow(kind, u, v, tall, wide, rng, tone=None):
+    x, z = wpt(u, v)
+    plants.append({"kind": kind, "x": x, "z": z, "h": round(tall, 2), "w": round(wide, 2), "turn": round(rng.random() * math.tau, 2), "tone": round(rng.random() if tone is None else tone, 2)})
+
+
+for name, (u0, u1, v0, v1) in BEDS.items():
+    strip(u0, u1, v0, v1, "vh_soil", .03, .45, .05)
+    rng = random.Random(name)
+    long_u = u1 - u0 > v1 - v0
+    L, W = (u1 - u0, v1 - v0) if long_u else (v1 - v0, u1 - u0)
+    at = lambda s, t: (u0 + s, v0 + t) if long_u else (u0 + t, v0 + s)
+    low = {"wall": .62, "terrace": .75}.get(name, .95)  # grasses this tall at most: under the windows, before the view
+    taken = []
+    free = lambda s, t, r: all((s - a) ** 2 + (t - b) ** 2 > (r + c) ** 2 for a, b, c in taken)
+    if name == "road":  # a low clipped hedge fills it (below)
+        continue
+    for _ in range(max(2, round(L * W / 2.6))):  # box balls, three sizes, in loose groups
+        for _ in range(30):
+            r = rng.choice((.2, .27, .36))
+            s, t = r + .12 + rng.random() * (L - 2 * r - .24), r + .08 + rng.random() * (W - 2 * r - .16)
+            if free(s, t, r + .06):
+                taken.append((s, t, r))
+                grow(0, *at(s, t), r * 2, r * 2, rng, .2 + .4 * rng.random())
+                break
+    drift = rng.random() * 9
+    for _ in range(round(L * W * 9)):  # grasses where the drift is, heather along the edges
+        s, t = .14 + rng.random() * (L - .28), .12 + rng.random() * (W - .24)
+        edge = min(t, W - t) if name != "wall" else t
+        if edge < .3:
+            if free(s, t, .13) and rng.random() < .55:
+                taken.append((s, t, .15))
+                grow(2, *at(s, t), .2 + .1 * rng.random(), .42 + .16 * rng.random(), rng)
+        elif math.sin(s * 1.15 + drift) + .4 * rng.random() > -.35 and free(s, t, .17):
+            taken.append((s, t, .19))
+            k = .72 + .28 * rng.random()
+            grow(3, *at(s, t), low * k, .5 * k + .12, rng)
+for a, b in (((7.95, -8.2), (9.8, -8.2)), ((9.8, -8.2), (9.8, -.55)), ((9.8, -.55), (7.95, -.55)), ((XR, -1.55), (LEN + .42, -1.55)), ((LEN + .42, -1.55), (LEN + .42, 0)),
+             ((.0, TV + 1.35), (4.4, TV + 1.35)), ((4.4, TV + 1.35), (4.4, TV + .12)), ((.0, TV + 1.35), (.0, TV + .12)),
+             ((LEN + 1.3, DEP - YR + .4), (LEN + 1.3, TV - .1)), ((LEN + .12, DEP - YR + .4), (LEN + 1.3, DEP - YR + .4)), ((LEN + .12, TV - .1), (LEN + 1.3, TV - .1)),
+             ((-1.6, 18.2), (-1.6, 22.2)), ((-4.75, 18.2), (-1.6, 18.2)), ((-4.75, 22.2), (-1.6, 22.2)), ((13.2, -7.5), (22.8, -7.5)), ((13.2, -8.6), (13.2, -7.5)), ((22.8, -8.6), (22.8, -7.5))):
+    steel_edge(a, b)
+
+hedges = []
+
 
 def hedge(a, b, out, height=1.7, thick=.7):
-    """A clipped hedge from a to b on the relief, in lengths of about 1.5 m."""
+    """A clipped hedge from a to b, in lengths the game draws as its own hedges (`hedges`), and as blocks on the relief."""
     a, b, o = Vector(a), Vector(b), Vector(out)
     L = (b - a).length
+    runs = max(1, round(L / 11))
+    for i in range(runs):
+        p, q = a + (b - a) * (i / runs), a + (b - a) * ((i + 1) / runs)
+        ring = [tuple(p), tuple(q), tuple(q + o * thick), tuple(p + o * thick)]
+        if area([tuple(world(*c)) for c in ring]) > 0:
+            ring.reverse()
+        hedges.append({"m": "nb_hedge", "y0": -.15, "y1": height, "d": 4, "p": [[wpt(*c) for c in ring]]})
     k = max(1, math.ceil(L / 1.5))
     for i in range(k):
         p, q = a + (b - a) * (i / k), a + (b - a) * ((i + 1) / k)
         m = (p + q) / 2 + o * (thick / 2)
-        rng = random.Random(f"{i}{tuple(a)}")
         ring = [tuple(p), tuple(q), tuple(q + o * thick), tuple(p + o * thick)]
-        lo = min(g(*p), g(*q), g(*m)) - .15
-        hi = g(*m) + height + rng.uniform(-.05, .05)
-        h.prism("vh_hedge", ring, lo, hi)
-        h.block("nb_hedge", ring, lo, hi)
+        h.block("nb_hedge", ring, min(g(*p), g(*q), g(*m)) - .15, g(*m) + height)
 
 
-# A hedge down each side from 3 m behind the road, and along the back.
+# A hedge down each side from 3 m behind the road, and along the back; a low one before the front lawn.
 hedge((-5.5, ROAD_V + 3), (-5.5, 25.0), (1, 0))
 hedge((23.6, ROAD_V + 3), (23.6, 25.0), (-1, 0))
 hedge((-4.8, 25.0), (22.9, 25.0), (0, -1))
+hedge((13.35, -7.65), (22.65, -7.65), (0, -1), .75, .6)
 
-# Three young, airy trees in the garden and one in front (the game draws them as its own: `trees`, game heights), a
-# small dark spotlight in the grass before each (`uplights`), and the door light's glass for its glow (`lantern`).
-YOUNG = [(-2.2, 20.0, 3.4, 1.2), (9.5, 21.5, 3.8, 1.35), (20.4, 18.5, 3.2, 1.15), (15.2, -4.6, 3.0, 1.1)]
+# Airy trees at the garden's corners, off the view from the glass, and one before the blind wall in front (the game draws
+# them as its own: `trees`, game heights), a small dark spotlight in the grass before each (`uplights`), and the door
+# light's glass for its glow (`lantern`).
+YOUNG = [(-3.1, 20.3, 5.2, 1.7), (.8, 22.6, 4.2, 1.35), (20.9, 21.2, 5.6, 1.9), (21.3, 13.6, 3.6, 1.2), (15.6, -4.7, 4.6, 1.55), (-3.4, 2.5, 4.4, 1.4)]
 young_trees, uplights = [], []
 for u, v, tall, r in YOUNG:
     x, z = wpt(u, v)
     young_trees.append({"x": x, "z": z, "y": round(F + g(u, v), 3), "h": tall, "r": r, "k": 1})
-    su, sv = u + .05, v - .3
+    su, sv = u + .05, v - .42
     foot = g(su, sv)
-    h.prism("vh_metal_small", [(su + .075 * math.cos(k * math.pi / 4), sv + .075 * math.sin(k * math.pi / 4)) for k in range(8)], foot - .02, foot + .025, "#2a2d30")
+    h.prism("vh_metal_small", [(su + .075 * math.cos(k * math.pi / 4), sv + .075 * math.sin(k * math.pi / 4)) for k in range(8)], foot - .02, foot + .055, "#2a2d30")
     sx, sz = wpt(su, sv)
-    uplights.append({"at": [sx, round(F + foot + .03, 3), sz], "tree": [x, z], "h": tall, "r": round(r * .65, 2)})
+    uplights.append({"at": [sx, round(F + foot + .06, 3), sz], "tree": [x, z], "h": tall, "r": round(r * .65, 2), "k": .4})
 lx, lz = wpt(LU, vd - .07)
 lantern = [lx, round(F + 1.9, 3), lz]
 
-# An outdoor table with six chairs on the terrace behind the wing.
-CU, CV = 6.3, DEP + 1.9
-grey = "#5b5d5f"
-h.box("vh_wood_small", CU - 1.1, CU + 1.1, CV - .45, CV + .45, TER + .71, TER + .75, "#c9c2b4")
-for du in (-1.02, 1.02):
-    for dv in (-.38, .38):
-        h.box("vh_wood_small", CU + du - .03, CU + du + .03, CV + dv - .03, CV + dv + .03, TER, TER + .71, grey)
-h.block("old_wood", [(CU - 1.1, CV - .45), (CU + 1.1, CV - .45), (CU + 1.1, CV + .45), (CU - 1.1, CV + .45)], TER + .55, TER + .75)  # its top: one walks into it, not under it
-for du in (-.7, 0, .7):
+# What stands on the terrace and by the door, in plain shapes (`vh_plain_small`): the finer file has them with every edge
+# rounded. (u, v): the middle. The blocks are what a player walks against, on every preset.
+FURNITURE = {"table": (2.55, DEP + 1.95), "sofa": (15.7, DEP + 1.55), "fire": (10.6, DEP + 2.35), "grill": (.92, DEP + .34),
+             "pot_door": (9.62, .72), "pot_corner": (12.2, DEP + .45), "pot_end": (17.55, TV - .55), "logs": (1.72, DEP - YW - .2)}
+grey, teak, cloth, dark = "#3a3d40", "#a58a6a", "#8d8a84", "#2b2d2f"
+plain = lambda *q: h.box("vh_plain_small", *q)
+
+
+def solid(u0, u1, v0, v1, y0, y1, m="old_wood"):
+    h.block(m, [(u0, v0), (u1, v0), (u1, v1), (u0, v1)], y0, y1)
+
+
+CU, CV = FURNITURE["table"]  # a table for eight, 2.4 m long
+plain(CU - 1.2, CU + 1.2, CV - .48, CV + .48, TER + .71, TER + .75, teak)
+for du in (-.95, .95):
+    plain(CU + du - .04, CU + du + .04, CV - .4, CV + .4, TER, TER + .71, grey)
+solid(CU - 1.2, CU + 1.2, CV - .48, CV + .48, TER + .55, TER + .75)  # its top: one walks into it, not under it
+for du in (-.78, 0, .78):
     for side in (-1, 1):
-        cv = CV + side * .72
-        h.block("old_wood", [(CU + du - .22, cv - .22), (CU + du + .22, cv - .22), (CU + du + .22, cv + .22), (CU + du - .22, cv + .22)], TER + .38, TER + .46)
-        b0, b1 = sorted((cv + side * .19, cv + side * .23))
-        h.block("old_wood", [(CU + du - .22, b0), (CU + du + .22, b0), (CU + du + .22, b1), (CU + du - .22, b1)], TER + .46, TER + .9)
-        h.box("vh_wood_small", CU + du - .22, CU + du + .22, cv - .22, cv + .22, TER + .42, TER + .46, grey)
-        h.box("vh_wood_small", CU + du - .22, CU + du + .22, b0, b1, TER + .46, TER + .9, grey)
-        for da in (-.19, .19):
-            for db in (-.19, .19):
-                h.box("vh_wood_small", CU + du + da - .015, CU + du + da + .015, cv + db - .015, cv + db + .015, TER, TER + .42, grey)
+        cv = CV + side * .74
+        b0, b1 = sorted((cv + side * .2, cv + side * .25))
+        plain(CU + du - .25, CU + du + .25, cv - .24, cv + .24, TER + .41, TER + .46, grey)
+        plain(CU + du - .25, CU + du + .25, b0, b1, TER + .46, TER + .8, grey)
+        solid(CU + du - .25, CU + du + .25, cv - .24, cv + .24, TER + .38, TER + .46)
+        solid(CU + du - .25, CU + du + .25, b0, b1, TER + .46, TER + .8)
+for side in (-1, 1):
+    cu = CU + side * 1.5
+    b0, b1 = sorted((cu + side * .2, cu + side * .25))
+    plain(cu - .24, cu + .24, CV - .25, CV + .25, TER + .41, TER + .46, grey)
+    plain(b0, b1, CV - .25, CV + .25, TER + .46, TER + .8, grey)
+    solid(cu - .24, cu + .24, CV - .25, CV + .25, TER + .38, TER + .46)
+    solid(b0, b1, CV - .25, CV + .25, TER + .46, TER + .8)
+SU, SV = FURNITURE["sofa"]  # a corner sofa open to the garden, its back to the house and to the right, and a low table
+for q in ((SU - 1.5, SU + 1.6, SV - 1.05, SV - .2), (SU + .75, SU + 1.6, SV - .2, SV + 1.2)):
+    plain(*q, TER + .1, TER + .42, cloth)
+    solid(*q, TER, TER + .42)
+for q in ((SU - 1.5, SU + 1.6, SV - 1.2, SV - 1.0), (SU + 1.5, SU + 1.7, SV - 1.05, SV + 1.2)):
+    plain(*q, TER + .1, TER + .7, cloth)
+    solid(*q, TER, TER + .7)
+plain(SU - .95, SU + .05, SV + .25, SV + 1.0, TER + .3, TER + .34, teak)
+solid(SU - .95, SU + .05, SV + .25, SV + 1.0, TER, TER + .34)
+BU, BV = FURNITURE["fire"]  # a steel fire bowl
+h.prism("vh_plain_small", [(BU + .4 * math.cos(k * math.pi / 4), BV + .4 * math.sin(k * math.pi / 4)) for k in range(8)], TER, TER + .36, "#5a3b2a")
+solid(BU - .34, BU + .34, BV - .34, BV + .34, TER, TER + .36, "steel")
+KU, KV = FURNITURE["grill"]  # a counter against the brick pier with a round grill in it
+plain(KU - .75, KU + .75, KV - .32, KV + .3, TER, TER + .9, dark)
+solid(KU - .75, KU + .75, KV - .32, KV + .3, TER, TER + .9, "steel")
+for name, (r, tall) in {"pot_door": (.24, .55), "pot_corner": (.3, .62), "pot_end": (.32, .5)}.items():
+    pu, pv = FURNITURE[name]
+    y = PAVE if name == "pot_door" else TER
+    h.prism("vh_plain_small", [(pu + r * math.cos(k * math.pi / 4), pv + r * math.sin(k * math.pi / 4)) for k in range(8)], y, y + tall, dark)
+    solid(pu - r * .8, pu + r * .8, pv - r * .8, pv + r * .8, y, y + tall, "steel")
+WU, WV = FURNITURE["logs"]  # a rack of logs under the canopy, against the wing
+plain(WU - .55, WU + .55, WV - .17, WV + .17, PAVE + .05, PAVE + 1.9, "#7a5f45")
+solid(WU - .55, WU + .55, WV - .17, WV + .17, PAVE, PAVE + 1.9)
+
+# The lamps, for the light worked out beforehand (tools/friends_house_light.py): kind, place in the frame, the way it
+# shines. "spot": in the canopy's boards; "wall": up and down along the brick; "post": low along the path; "window": the rooms' glow.
+LAMPS = [{"kind": "spot", "at": [u, v, CAN0]} for u, v in ((2.35, 1.5), (4.3, 1.5), (6.3, 1.5), (2.0, 4.1), (4.6, 3.9), (8.3, .55), (9.75, .55), (11.0, .5))]
+LAMPS += [{"kind": "wall", "at": [u, v, 1.95], "way": [0, w]} for u, v, w in ((12.95, 0, -1), (17.1, 0, -1), (.9, DEP, 1), (11.7, DEP, 1))]
+LAMPS += [{"kind": "wall", "at": [LU, vd, 1.9], "way": [0, -1]}]
+LAMPS += [{"kind": "post", "at": [9.93, v, .45]} for v in (-7.6, -4.9, -2.2)]
+# Their light on what comes near (people, cars, the grass): a few lamps that stand for them all (x, y, z, and the light on the
+# ground under each in street lamps', times its height squared; world/lampLight.ts).
+OWN = [[*wpt(u, v), y, s] for u, v, y, s in ((4.3, 1.6, 2.35, 4.2), (9.7, .7, 2.35, 3.4), (3.3, DEP + .5, 2.1, 2.4), (9.3, DEP + .5, 2.1, 2.4), (15.0, DEP - YR + .6, 2.1, 2.4))]
+OWN = [[x, round(F + y, 3), z, s] for x, z, y, s in OWN]
+# The windows upstairs behind which a lamp burns in the evening (downstairs they all do; world/curtains.ts names the dark ones).
+LIT_UP = ["back-f1-2", "back-f1-4", "front-f1-1", "front-f1-2", "front-f1-3", "mid-f1"]
 
 # --- the house as lumps for walking into: one under its ceiling slab, the slab and the roof's edge over it ------------------
 EDGE = [[OUTLINE[i], OUTLINE[(i + 1) % len(FOOT)], wpt(*INNER[(i + 1) % len(FOOT)]), wpt(*INNER[i])] for i in range(len(FOOT))]
@@ -821,7 +1139,7 @@ data = {
     "home": "friends_house",
     "frame": {"A": [round(A.x, 4), round(A.y, 4)], "T": [round(T.x, 6), round(T.y, 6)], "N": [round(N.x, 6), round(N.y, 6)],
               "note": "world = A + u T + v N; u along the front to the right seen from the road, v into the house; y over the floor"},
-    "floor": {"relief": FT, "game": round(F, 3)},
+    "floor": {"relief": FT, "game": round(F, 3), "model": round(Z0, 4)},
     "wall": WALL,
     "storeys": STOREYS,
     "size": [LEN, DEP],
@@ -832,6 +1150,8 @@ data = {
     "openings": h.openings,
     "paving": PAVE,
     "terrace": TER,
+    "site": {"furniture": {k: [round(q[0], 3), round(q[1], 3)] for k, q in FURNITURE.items()}, "lamps": LAMPS, "posts": [[u, v, POST_R] for u, v in POSTS],
+             "path": [PATH_U, PATH_W], "beds": {k: list(q) for k, q in BEDS.items()}, "back": TV, "trees": [list(q) for q in YOUNG], "lit": LIT_UP},
 }
 DATA_OUT.write_text(json.dumps(data, indent=1) + "\n", encoding="utf-8", newline="\n")
 SHELL_OUT.write_text(json.dumps(shell, separators=(",", ":")) + "\n", encoding="utf-8", newline="\n")
@@ -847,4 +1167,9 @@ h.export({
     "trees": young_trees,
     "uplights": uplights,
     "lantern": lantern,
+    "ownLamps": OWN,
+    "hedges": hedges,
+    "lawn": [wpt(u, v) for u, v in PLOT],
+    "plants": plants,
 })
+print(f"{len(plants)} plants, {len(hedges)} lengths of hedge, {len(LAMPS)} lamps")
