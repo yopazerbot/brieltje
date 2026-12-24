@@ -203,6 +203,10 @@ export function sway(material: THREE.MeshStandardMaterial, lean: number, flutter
  * until the new ones push in late April; two in five privet, laurel or holly, green all year, darker and duller in the
  * winter; one in five hawthorn or field maple, which turns, drops its leaves and stands as a dense grey-brown mesh of
  * twigs over the winter. `hedgeSeason(colour, kind)` in a shader; its uniform by hedgeUniforms.
+ *
+ * A leaf picture's average gives back 5% of the light: right for a dense green hedge, but dead beech leaves give back
+ * 10 to 15% and bare twigs about 9%. Until 24 Dec 2026 both kept the green's 5%, and those hedges stood black in the
+ * winter's shade.
  */
 export const HEDGE_YEAR_GLSL = /* glsl */ `
   uniform vec4 hedgeYear;
@@ -212,11 +216,11 @@ export const HEDGE_YEAR_GLSL = /* glsl */ `
       // Dead beech leaves: copper, the deep ones umber, the bleached ones tan, no two the same.
       float pale = smoothstep(0.03, 0.2, lum);
       vec3 dead = mix(vec3(0.16, 0.097, 0.057) / 0.112, vec3(0.185, 0.129, 0.08) / 0.14, pale);
-      return mix(c, dead * lum, hedgeYear.x * 0.9);
+      return mix(c, dead * lum * 2.0, hedgeYear.x * 0.9);
     }
-    if (kind < 0.8) return c * mix(vec3(1.0), vec3(0.74, 0.78, 0.84), hedgeYear.z);
+    if (kind < 0.8) return c * mix(vec3(1.0), vec3(0.96, 1.0, 1.06), hedgeYear.z);
     c = mix(c, vec3(0.175, 0.135, 0.055) * (lum / 0.14), hedgeYear.x * 0.5 * (1.0 - hedgeYear.y));
-    return mix(c, vec3(0.11, 0.09, 0.075) * (lum / 0.0955) * 0.85, hedgeYear.y);
+    return mix(c, vec3(0.118, 0.092, 0.068) * (lum / 0.0955) * 1.9, hedgeYear.y);
   }`;
 
 /** The uniform HEDGE_YEAR_GLSL reads, into a shader's (onBeforeCompile). */
@@ -311,8 +315,9 @@ export function rustle(material: THREE.MeshStandardMaterial): void {
           vec3 hA = vRustleAt * 4.1 + sin(vRustleAt.yzx * 2.3) * 1.3;
           float hLump = sin(hA.x) * sin(hA.y * 1.2 + 1.0) * sin(hA.z * 0.9 + 2.0) + 0.5 * sin(hA.x * 2.3 + hA.y) * sin(hA.z * 2.1 - hA.y * 1.7);
           diffuseColor.rgb *= 0.9 + 0.32 * hLump;
-          diffuseColor.rgb *= 1.0 - 0.45 * (1.0 - smoothstep(10.0, 45.0, vViewPosition.z));
-        }
+          // Near by the shaded inside behind the sprigs; a bare hawthorn's twigs hide little of it, so it stays the hedge you see.
+          diffuseColor.rgb *= 1.0 - (vHedgeKind < 0.8 ? 0.45 : 0.45 - 0.33 * hedgeYear.y) * (1.0 - smoothstep(10.0, 45.0, vViewPosition.z));
+        } else if (vHedgeKind < 0.4) diffuseColor.rgb *= 1.0 - 0.36 * hedgeYear.x; // no sprigs' shadows between the dead leaves: a flat face looked like straw
         diffuseColor.rgb = hedgeSeason(diffuseColor.rgb, vHedgeKind);`,
       )
       .replace('#include <roughnessmap_fragment>', offset('roughnessmap_fragment', 'vRoughnessMapUv'))
