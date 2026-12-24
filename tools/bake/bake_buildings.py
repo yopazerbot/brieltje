@@ -4,7 +4,7 @@
 2. Export the world from the game: on the dev server, once the village has loaded, run
    tools/bake/export_scene.js in the page. It downloads bake_scene.glb and bake_info.json.
 3. Bake (Blender 5, no window):
-     blender -b -P tools/bake/bake_buildings.py -- <dir with the two files> <work dir> [sky samples]
+     blender -b --python-exit-code 1 -P tools/bake/bake_buildings.py -- <dir with the two files> <work dir> [sky samples]
 4. tools/.venv/Scripts/python.exe tools/bake/encode_buildings.py <work dir> web/public/baked
 
 The whole world takes part (the relief, the village, the trees and hedges, the main house), so the models

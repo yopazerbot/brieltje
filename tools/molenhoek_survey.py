@@ -119,7 +119,7 @@ HOUSES = {
     "n_pantile": dict(  # dark red-brown brick, orange pantiles, round-headed windows upstairs
         at=(718.8, -744.2), depth=8.5, eaves=5.3, ridge=9.2, roof="gable", roof_tint="#b0583a", wall="brick", tint="#8a4a3a",
         plinth=(0.4, "#5b5752", "stone"), frame=WHITE,
-        front=[(1.9, 2.0, 0.6, 1.6, "w", dict(surround=0.2, sc="#9a9792", cu=True)), (4.6, 1.0, 0.0, 2.4, "ad", dict(c=WHITE)),
+        front=[(1.9, 2.0, 0.6, 1.6, "w", dict(surround=0.2, sc="#9a9792", cu=True)), (4.4, 1.0, 0.0, 2.4, "ad", dict(c=WHITE)),
                (1.9, 0.9, 3.2, 1.4, "a", dict(cu=True)), (4.4, 0.9, 3.2, 1.4, "a", dict(cu=True))],
         roof_windows=[(3.2, 2.2)]),
     "n_bands": dict(  # 1970s: light brick with a dark band, the upper floor over a porch, a low hipped roof
@@ -188,13 +188,14 @@ MORE = {
     "sw_newbuild_west": dict(  # a new build: a brown-grey brick upper floor over a black ground floor, a flat roof
         at=(647.5, -720.8), depth=None, eaves=6.6, roof="flat", wall="brick", tint="#94877a", coping="#3a3c3e",
         plinth=(3.0, "#34373a", "render"), frame=BLACK,
-        front=[(-3.4, 3.6, 0.0, 2.6, "w", dict(f=BLACK)), (-8.0, 1.1, 0.0, 2.3, "d", dict(c="#2b2d2f")),
+        faces=[dict(near=(644.0, -726.15), openings=[(0.56, 0.95, 0.0, 2.3, "d", dict(c="#2b2d2f"))])],  # the door, in the recess at the corner
+        front=[(-3.4, 3.6, 0.0, 2.6, "w", dict(f=BLACK)),
                (-3.2, 1.3, 3.4, 2.4, "w", dict(f=BLACK)), (-6.2, 0.5, 3.6, 2.0, "w", dict(f=BLACK))]),
     "sw_newbuild_east": dict(  # its other half: pale cream brick, a recessed entry, a deep window band, a dark roof
         at=(655.4, -719.1), depth=9.0, eaves=6.3, ridge=9.2, roof="gable", roof_tint="#2f3235", wall="brick", tint=CREAM, frame=BLACK,
-        porch=dict(s=(0.4, 3.4), depth=1.3, h=2.6), solar=dict(s=(0.4, -0.4), rows=2),
-        front=[(1.9, 1.0, 0.0, 2.3, "d", dict(c="#2b2d2f", recess=1.3)), (-1.6, 1.6, 0.6, 1.6, "w", dict(f=BLACK)),
-               (3.6, 5.0, 3.45, 1.35, "w", dict(f=BLACK, surround=0.25, sc="#c9b894"))]),
+        porch=dict(s=(0.35, 2.1), depth=1.3, h=2.6), solar=dict(s=(0.4, -0.4), rows=2),
+        front=[(1.2, 1.0, 0.0, 2.3, "d", dict(c="#2b2d2f", recess=1.3)), (-1.25, 1.6, 0.6, 1.6, "w", dict(f=BLACK)),
+               (2.2, 3.7, 3.45, 1.35, "w", dict(f=BLACK, surround=0.25, sc="#c9b894"))]),
     "sw_older_beige": dict(  # a taupe brick house of two floors, roller shutters; a flat-roofed workshop behind it
         at=(665.4, -720.5), depth=9.0, eaves=5.9, ridge=9.1, roof="gable", roof_tint=ROOF_DARK, wall="brick", tint=TAUPE, frame=WHITE,
         plinth=(0.4, "#5f5a55"), front=dict(ground=["w", "d", "w"], first=["w", "w"], sh=0.3, door=BROWN), chimneys=[dict(s=0.6, d=4.5, w=0.6, h=1.0)],
@@ -293,7 +294,7 @@ MORE = {
     "n_farm_shop": dict(  # the middle one: red brick, a dark roof, white frames, an open garage where they sell from the farm
         at=(832.5, -723.0), depth=9.0, eaves=6.4, ridge=10.0, roof="gable", roof_tint=ROOF_DARK, wall="brick", tint=RED2, frame=WHITE,
         porch=dict(s=(-4.0, -1.0), depth=2.4, h=2.6),
-        front=[(1.4, 1.0, 0.0, 2.2, "d", dict(c=WHITE)), (3.4, 1.8, 0.8, 1.4, "w", dict(cu=True)),
+        front=[(0.75, 1.0, 0.0, 2.2, "d", dict(c=WHITE)), (2.05, 1.2, 0.8, 1.4, "w", dict(cu=True)),
                (1.8, 1.3, 3.6, 1.2, "w", {}), (-2.5, 1.6, 3.6, 1.2, "w", dict(cu=True))]),
     "n_grey_unit": dict(  # the third: grey-brown brick, a white door, roller shutters
         at=(841.0, -727.5), depth=9.0, eaves=6.3, ridge=10.0, roof="gable", roof_tint=ROOF_DARK, wall="brick", tint=GREYBROWN, frame=WHITE,
@@ -397,7 +398,31 @@ def layout(h, L):
                 if f.get("sh") and k != "n":
                     opt.update(sh=f["sh"] * (1 if (i + row) % 2 else 0.6), box=True)
                 out.append([s_, w, y, hh, "w", opt])
+        if kinds:
+            apart(out[-len(kinds):], L)
     return out
+
+
+def apart(row, L, gap=0.3, edge=0.35):
+    """Openings of one floor that run into each other on a short front (a garage and a wide window on 6 m): the
+    windows narrower, all of them moved apart with a pier of `gap` between. A row that fits stays as it is."""
+    at = [(o[0] - o[1] / 2, o[0] + o[1] / 2) for o in row]
+    if at[0][0] >= 0.12 and at[-1][1] <= L - 0.12 and all(b[0] - a[1] >= 0.12 for a, b in zip(at, at[1:])):
+        return
+    panes = [o for o in row if o[4] == "w"]
+    room = L - 2 * edge - gap * (len(row) - 1) - sum(o[1] for o in row if o[4] != "w")
+    if panes and sum(o[1] for o in panes) > room:
+        k = room / sum(o[1] for o in panes)
+        for o in panes:
+            o[1] = round(o[1] * k, 2)
+    end = edge
+    for o in row:  # from the west end, then back from the east end
+        o[0] = max(o[0], end + o[1] / 2)
+        end = o[0] + o[1] / 2 + gap
+    end = L - edge
+    for o in reversed(row):
+        o[0] = min(o[0], end - o[1] / 2)
+        end = o[0] - o[1] / 2 - gap
 
 
 def plan(specs, centre, walls, grb, others, relief, order="x"):
@@ -426,7 +451,8 @@ def plan(specs, centre, walls, grb, others, relief, order="x"):
     for key, h in HOUSES.items():
         foot, poly = feet[key]
         poly = poly.buffer(0)
-        # `whole`: the house is the rectangle round its outline (a stepped front the GRB draws in pieces)
+        # `whole`: the house is the rectangle round its outline (a stepped front the GRB draws in pieces), as deep as
+        # `depth` says: what lies behind that is its low part, as for the others
         shape = poly.minimum_rotated_rectangle if h.get("whole") else poly
         ring = list(shape.exterior.coords)[:-1]
         # The front wall: the longest edge facing the street, within 24 m of the centre line (or `reach`).
@@ -464,11 +490,11 @@ def plan(specs, centre, walls, grb, others, relief, order="x"):
         n = (-o[0], -o[1])
         if h.get("rect"):
             main = Polygon(h["rect"])
-        elif h.get("whole"):
+        elif h.get("whole") and not h["depth"]:
             main = shape
         elif h["depth"]:
             main = Polygon([a, b, (b[0] + n[0] * h["depth"], b[1] + n[1] * h["depth"]), (a[0] + n[0] * h["depth"], a[1] + n[1] * h["depth"])])
-            main = main.intersection(poly).buffer(0)
+            main = main.intersection(shape).buffer(0)
             if main.geom_type != "Polygon":
                 main = max(main.geoms, key=lambda g: g.area)
             main = main.minimum_rotated_rectangle

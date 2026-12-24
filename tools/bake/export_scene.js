@@ -15,6 +15,7 @@
 // plain stand-ins go in instead, the trees as Low draws them (smooth crowns, the cone conifers), as for the
 // ground's bake (world/groundShade.ts bakeStandIns); the bake lets some light through them as through leaves.
 (async () => {
+  const { Box3, BufferAttribute, BufferGeometry, Matrix4, Mesh, Vector3 } = await import('/@id/three');
   const { GLTFExporter } = await import('/@id/three/examples/jsm/exporters/GLTFExporter.js');
   const { terrain } = await import('/src/world/terrain.ts');
   const { house } = await import('/src/world/houseData.ts');
@@ -79,6 +80,16 @@
         unread.push([o.geometry, name, o.geometry.attributes[name]]);
         o.geometry.deleteAttribute(name);
       }
+      // Positions and normals packed four to a corner (the fourth only fills up): three plain numbers for the time of
+      // the export, as glTF has them; Blender's importer stops at four.
+      for (const name of ['position', 'normal']) {
+        const a = o.geometry.attributes[name];
+        if (!a || a.itemSize !== 4) continue;
+        const three = new Float32Array(a.count * 3);
+        for (let i = 0; i < a.count; i++) three.set([a.getX(i), a.getY(i), a.getZ(i)], i * 3);
+        unread.push([o.geometry, name, a]);
+        o.geometry.setAttribute(name, new BufferAttribute(three, 3));
+      }
     }
     if (o.userData.lmModel) {
       const k = o.userData.lmModel;
@@ -97,8 +108,8 @@
           tex[k] = { src: new URL(src, location.href).pathname, repeat: tx.repeat.toArray(), offset: tx.offset.toArray(), rotation: tx.rotation, center: tx.center.toArray() };
           stripped.push([m, k, tx]);
           m[k] = null;
-        } else if (tx && !tx.image?.src && !tx.isCompressedTexture && !(tx.image instanceof HTMLImageElement) && !(tx.image instanceof ImageBitmap)) {
-          // A texture drawn in code (canvas, data): glTF can't keep it; the material's colour stands in.
+        } else if (tx && (tx.isCompressedTexture || (!tx.image?.src && !(tx.image instanceof HTMLImageElement) && !(tx.image instanceof ImageBitmap)))) {
+          // A texture drawn in code (canvas, data) or a compressed one of a model's own: glTF can't keep it; the material's colour stands in.
           stripped.push([m, k, tx]);
           m[k] = null;
         }
@@ -107,6 +118,49 @@
       m.needsUpdate = true;
     }
   });
+
+  // Copies (hedge sprigs, trees, posts: 143,000 of them on 24 Dec 2026) as one plain mesh each group, and only those within
+  // NEAR metres of a model that is baked: every copy an object of its own took Blender over ten minutes to join.
+  const NEAR = 60;
+  const baked = [];
+  const copies = [];
+  scene.updateMatrixWorld(true);
+  scene.traverse((o) => {
+    if (o.isMesh && o.visible && o.userData.lmModel) baked.push(new Box3().setFromObject(o));
+    if (o.isInstancedMesh && o.visible && o.count) copies.push(o);
+  });
+  const stood = [];
+  const at = new Matrix4();
+  const v = new Vector3();
+  const close = (p) => baked.some((b) => Math.hypot(Math.max(b.min.x - p.x, 0, p.x - b.max.x), Math.max(b.min.z - p.z, 0, p.z - b.max.z)) < NEAR);
+  let kept = 0;
+  for (const im of copies) {
+    const g = im.geometry;
+    const corners = g.attributes.position.count;
+    const uses = g.index ? g.index.count : corners;
+    const near = [];
+    for (let i = 0; i < im.count; i++) {
+      im.getMatrixAt(i, at);
+      if (close(v.setFromMatrixPosition(at).applyMatrix4(im.matrixWorld))) near.push(i);
+    }
+    show(im, false);
+    if (!near.length) continue;
+    kept += near.length;
+    const position = new Float32Array(near.length * corners * 3);
+    const index = new Uint32Array(near.length * uses);
+    near.forEach((i, n) => {
+      im.getMatrixAt(i, at);
+      at.premultiply(im.matrixWorld);
+      for (let c = 0; c < corners; c++) v.fromBufferAttribute(g.attributes.position, c).applyMatrix4(at).toArray(position, (n * corners + c) * 3);
+      for (let c = 0; c < uses; c++) index[n * uses + c] = n * corners + (g.index ? g.index.getX(c) : c);
+    });
+    const whole = new BufferGeometry().setAttribute('position', new BufferAttribute(position, 3)).setIndex(new BufferAttribute(index, 1));
+    const mesh = new Mesh(whole, im.material);
+    mesh.name = im.name;
+    mesh.userData = { ...im.userData };
+    scene.add(mesh);
+    stood.push(mesh);
+  }
   const objects = scene.children.filter((o) => o.visible && !o.isLight && !o.isCamera);
 
   // The relief's heights round the models, every 2 m (for the dirt at the foot of walls).
@@ -142,6 +196,10 @@
     terrain: { x0, z0, step: STEP, nx, nz, heights }, // world heights in cm, row by row along x
   };
   const glb = await new GLTFExporter().parseAsync(objects, { binary: true, onlyVisible: true, maxTextureSize: 1024 });
+  for (const m of stood) {
+    scene.remove(m);
+    m.geometry.dispose();
+  }
   for (const [g, name, a] of unread) g.setAttribute(name, a);
   for (const [m, k, tx] of stripped) {
     m[k] = tx;
@@ -160,5 +218,5 @@
   };
   save(glb, 'bake_scene.glb', 'model/gltf-binary');
   save(JSON.stringify(info), 'bake_info.json', 'application/json');
-  return { bytes: glb.byteLength, targets, left };
+  return { bytes: glb.byteLength, targets, left, copies: { groups: stood.length, kept } };
 })();

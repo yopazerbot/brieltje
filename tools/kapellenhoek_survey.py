@@ -75,7 +75,7 @@ HOUSES = {
         at=(550.6, -493.5), depth=9.0, eaves=3.0, ridge=8.6, roof="front_gable", roof_tint=ROOF_DARK, wall="brick", tint=RED2,
         upper=dict(y=3.0, wall="render", tint="#f1ede4"), timber=BROWN_SH, frame=WHITE,
         front=[(2.2, 1.6, 0.7, 1.4, "bay", dict(cu=True)), (-2.0, 1.0, 0.0, 2.2, "d", dict(c=BROWN)), (2.2, 1.8, 3.4, 1.2, "w", {}),
-               (-2.4, 0.8, 3.4, 1.0, "w", {}), (0.0, 0.6, 5.6, 0.6, "w", {})],
+               (-2.4, 0.8, 3.4, 1.0, "w", {}), (3.75, 0.6, 5.6, 0.6, "w", {})],
         hedges=[(0.2, 8.0, 3.2, 1.8, HEDGE_DARK)]),
     "k314l_thirties": dict(rect=[[584.44, -449.4], [581.48, -458.42], [572.93, -455.61], [575.89, -446.59]],  # 1930s: yellow-brown brick with grey stone bands, a low hipped roof with deep eaves
         at=(578.4, -452.5), depth=9.0, eaves=6.4, ridge=8.6, roof="hip", roof_tint="#5a4a42", wall="brick", tint=YELLOWBROWN,
@@ -213,7 +213,7 @@ HOUSES = {
         chimneys=[dict(s=2.0, d=0.6, w=0.8, h=1.4)]),
     "k570r_bungalow": dict(  # far back: red brick bungalow, anthracite roof, a white-rendered part with a garage
         at=(557.8, -204.9), depth=9.0, eaves=3.0, ridge=6.6, roof="gable", roof_tint="#3d3f42", wall="brick", tint=RED2, frame=WHITE,
-        front=dict(ground=["w", "d", "W", "g"], door=ANTH, garage="#efeeea")),
+        front=[(0.75, 0.8, 1.0, 1.1, "w", {}), (1.75, 0.95, 0.0, 2.2, "d", dict(c=ANTH)), (3.65, 2.4, 0.0, 2.2, "g", dict(c="#efeeea"))]),
     "k610r_white": dict(  # set back: white render, 1.5 storeys under a big dark roof with low eaves, two roof windows
         at=(547.6, -184.7), depth=9.0, eaves=3.0, ridge=8.4, roof="gable", roof_tint="#3a3c3f", wall="render", tint="#f2f1ee", frame=ANTH,
         roof_windows=[(3.5, 1.5), (5.0, 1.5)], front=dict(ground=["W", "d", "W", "W"], door=ANTH)),
@@ -225,7 +225,7 @@ HOUSES = {
         at=(627.1, -409.3), depth=9.0, eaves=6.0, ridge=10.4, roof="front_gable", roof_tint="#232425", wall="brick", tint="#d2d0cb",
         upper=dict(y=3.0, wall="render", tint="#2a2b2c"), frame=BLACK,
         front=[(1.5, 1.1, 0.0, 2.4, "d", dict(c=BLACK, recess=0.0)), (4.0, 2.2, 0.4, 2.0, "w", {}), (2.2, 2.0, 3.6, 1.3, "w", {}),
-               (5.0, 0.9, 3.8, 1.0, "w", {}), (3.8, 0.9, 6.4, 0.9, "w", {})]),
+               (4.6, 0.9, 3.8, 1.0, "w", {}), (3.8, 0.9, 6.4, 0.9, "w", {})]),
     "w033l_villa": dict(  # set back: beige brick, 1.5 storeys, a dark slate roof with a dormer, a dark garage door
         at=(644.5, -372.2), depth=9.0, eaves=3.2, ridge=8.4, roof="gable", roof_tint=ROOF_SLATE, wall="brick", tint="#cdbb99", frame=WHITE,
         front=dict(ground=["W", "d", "g"], door=ANTH, garage="#3a3c3e"), dormers=[dict(s=2.5, w=1.6, h=1.3, gable=True)]),

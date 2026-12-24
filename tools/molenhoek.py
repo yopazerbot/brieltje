@@ -387,6 +387,26 @@ def facade(f, length, top, holes, layers, bottom=-1.2, patches=()):
         hole(f, h, layers)
 
 
+def built_over(f, h, H, E):
+    """Whether a lower part stands in front of an opening in the main walls (half of one is enough): no window there."""
+    if h.y0 >= (max(2.6, min(H["low"], E - 0.3)) if H["low"] < E - 0.2 else E):
+        return False
+    along = [h.s0 - 0.08 + (h.s1 - h.s0 + 0.16) * k / 4 for k in range(5)]
+    return any(inside_ring(*f.xz(s, d * 0.02), an["p"]) for an in H["annex"] for s in along for d in range(1, 31))
+
+
+def off_wall(h, length, top):
+    """How far an opening sticks out of its wall (m past an end, or above the line `top`), or "" when it fits."""
+    if h.s0 < -0.02 or h.s1 > length + 0.02:
+        return f"{max(-h.s0, h.s1 - length):.2f} m past the end"
+    over = 0.0
+    for (s0, y0), (s1, y1) in zip(top, top[1:]):
+        a, b = max(s0, h.s0), min(s1, h.s1)
+        if b - a > 1e-3:
+            over = max(over, *(h.y1 - (y0 + (y1 - y0) * (s - s0) / (s1 - s0)) for s in (a, b)))
+    return f"{over:.2f} m above the wall" if over > 0.02 else ""
+
+
 def wall_at(layers, y):
     _, mat, col = layer_at(layers, y)
     return mat, col
@@ -600,8 +620,9 @@ def oriel(f, s, w, y0, h, cu, frame_c):
 
 
 # ---------------------------------------------------------------- roofs
-def slab(bottom, up, th, top_col, edge_col, under_col=None):
-    """A roof plane as a slab: `bottom` its underside (game points), the top `th` higher along `up`."""
+def slab(bottom, up, th, top_col, edge_col, under_col=None, joined=()):
+    """A roof plane as a slab: `bottom` its underside (game points), the top `th` higher along `up`. `joined`: the
+    edges where the neighbour's roof carries on, in the roof's own colour (one a few cm higher drew a white line)."""
     upv = Vector(up)
     top = [tuple(Vector(p) + upv * th) for p in bottom]
     face("mh_roof", top, up, top_col)
@@ -613,7 +634,7 @@ def slab(bottom, up, th, top_col, edge_col, under_col=None):
         a, b = bottom[i], bottom[(i + 1) % n]
         at, bt = top[i], top[(i + 1) % n]
         mid = ((a[0] + b[0]) / 2 - cx, (a[1] + b[1]) / 2 - cz, 0)
-        face("mh_detail", [a, b, bt, at], mid, edge_col)
+        face("mh_detail", [a, b, bt, at], mid, shade(top_col, 0.75) if i in joined else edge_col)
 
 
 def plane_up(p0, p1, p2):
@@ -639,7 +660,7 @@ def pitched(A, B, C, D, base, E, R, H, ridge_cap=True, party_ends=(False, False)
     for q0, q1 in ((-over, half), (Dp + over, half)):
         y0 = E - over * k
         bottom = [P(-v0, q0, y0), P(L + v1, q0, y0), P(L + v1, q1, R), P(-v0, q1, R)]
-        slab(bottom, plane_up(*bottom[:3]), th, roof_c, fascia, soffit)
+        slab(bottom, plane_up(*bottom[:3]), th, roof_c, fascia, soffit, [2] + [e for e, on in ((3, party_ends[0]), (1, party_ends[1])) if on])
     if ridge_cap:
         beam("mh_detail", P(-v0, half, R + th + 0.03), P(L + v1, half, R + th + 0.03), 0.24, 0.1, shade(roof_c, 0.75))
     gutter = H.get("gutter", "#8f9498")
@@ -691,6 +712,27 @@ def hipped(A, B, C, D, base, E, R, H):
         a, b = g[i], g[(i + 1) % 4]
         beam("mh_detail", P(a[0], a[1], yg), P(b[0], b[1], yg), 0.12, 0.1, gutter)
     return k
+
+
+def past_ring(p, q, ring, near=0.2, least=0.4):
+    """The stretches of the wall p-q that do not lie along the outline `ring`, each at least `least` long."""
+    n = max(2, round(math.dist(p, q) / 0.05))
+    at = lambda k: (p[0] + (q[0] - p[0]) * k / n, p[1] + (q[1] - p[1]) * k / n)
+    free = [dist_to_ring(at(k), ring) >= near for k in range(n + 1)]
+    out, k = [], 0
+    while k <= n:
+        if not free[k]:
+            k += 1
+            continue
+        j = k
+        while j < n and free[j + 1]:
+            j += 1
+        # Up to the outline itself: `near` is measured round it.
+        a, b = max(0, k - round(near / 0.05)), min(n, j + round(near / 0.05))
+        if (j - k) * 0.05 >= least:
+            out.append((at(a), at(b)))
+        k = j + 1
+    return out
 
 
 def flat_roof(ring, base, E, H):
@@ -1113,6 +1155,15 @@ def build_house(key, H):
             holes = [Hole(s_ - w / 2, s_ + w / 2, y, y + hh, kind, 0.13, {**opt, "f": opt.get("f", frame_c)}) for (s_, w, y, hh, kind, opt) in extra[i]["openings"]]
         elif not party[i] and LL > 2.5 and not (LEAN and oo[0] * o[0] + oo[1] * o[1] < -0.3) and not H.get("plain"):
             holes = auto_windows(LL, E, max(y for _, y in top), frame_c, top)  # (`plain`: none, a blank end wall)
+            holes = [h_ for h_ in holes if not built_over(f, h_, H, E)]
+        for n_, hh_ in enumerate(holes):
+            off = off_wall(hh_, LL, top)
+            for g_ in holes[:n_]:
+                wide, high = min(hh_.s1, g_.s1) - max(hh_.s0, g_.s0), min(hh_.y1, g_.y1) - max(hh_.y0, g_.y0)
+                if wide > 0.02 and high > 0.02:
+                    off = off or f"{wide:.2f} m over the {g_.kind} at {g_.s0:.2f}..{g_.s1:.2f}"
+            if off:
+                print(f"off its wall: {key} {'front' if is_front else 'side'} {hh_.kind} s {hh_.s0:.2f}..{hh_.s1:.2f} y {hh_.y0:.2f}..{hh_.y1:.2f} of {LL:.2f}: {off}", flush=True)
         facade(f, LL, top, holes, layers, patches=front_patches(H, LL, holes) if is_front else face_patches(H, extra.get(i), LL, holes))
         for s0, s1, y0, y1, d0, d1, col in (extra[i].get("boxes", []) if i in extra and not is_front else []):  # a box on the wall (a screen's)
             f.box("mh_detail", s0, s1, y0, y1, d0, d1, col)
@@ -1156,12 +1207,15 @@ def build_house(key, H):
         for i in range(len(ring)):
             p, q = ring[i], ring[(i + 1) % len(ring)]
             mid = ((p[0] + q[0]) / 2, (p[1] + q[1]) / 2)
-            if dist_to_ring(mid, main) < 0.2:
+            oo = outward(ring, i)
+            if dist_to_ring(mid, main) < 0.2:  # along the main body: only what runs on past its corner is a wall
+                for p1, q1 in past_ring(p, q, main):
+                    tt, LL = unit(p1, q1)
+                    facade(Frame(p1, tt, (oo[0], oo[1]), base), LL, [(0, low), (LL, low)], [], alayers)
                 continue
             tt, LL = unit(p, q)
             if LL < 0.3:
                 continue
-            oo = outward(ring, i)
             f = Frame(p, tt, (oo[0], oo[1]), base)
             faces_away = LEAN and oo[0] * o[0] + oo[1] * o[1] < 0.3
             holes = [] if an["party"][i] or LL < 2.4 or faces_away else [Hole(LL / 2 - 0.6, LL / 2 + 0.6, 0.9, 2.1, "w", 0.12, {"f": frame_c})]
@@ -1318,6 +1372,9 @@ def front_patches(H, L, holes):
     that nearly reaches a corner runs on to it)."""
     fix = lambda v: v + L if v < 0 else v
     out = []
+    st = H.get("strip")  # a stretch of the front in another brick, plinth to eaves
+    if st:
+        out.append((st["s"][0], st["s"][1], H.get("plinth", (0,))[0], H["eaves"], "mh_brick", st["tint"]))
     for s0, s1, y0, y1, tint in H.get("patches", []):
         out.append((max(0.0, fix(s0)), L if s1 is None else min(L, fix(s1)), y0, y1, "mh_brick", tint))
     if H.get("soldiers"):
@@ -1364,9 +1421,6 @@ def front_details(f, L, H, holes, layers, frame_c, base):
                 segs = [(a, b) for a0, b0 in segs for a, b in ((a0, min(b0, hl.s0)), (max(a0, hl.s1), b0)) if b - a > 0.02]
         for a, b in segs:
             f.box(mat, a - (0.02 if a == 0 else 0), b + (0.02 if b == L else 0), y, y + hh, 0.0, 0.035 if mat == "mh_stone" else 0.006, col)
-    st = H.get("strip")
-    if st:
-        f.flat("mh_brick", st["s"][0], st["s"][1], H.get("plinth", (0,))[0], H["eaves"], 0.005, st["tint"])
     for hl in holes:
         if hl.kind in ("w", "d", "g") and H.get("lintels") == "stone":
             f.box("mh_stone", hl.s0 - 0.08, hl.s1 + 0.08, hl.y1, hl.y1 + 0.16, 0.0, 0.03, "#d6d0c4")
@@ -1443,12 +1497,17 @@ def front_details(f, L, H, holes, layers, frame_c, base):
                            f.p(gm, top, 0.004)], f.out(), fg.get("apex_tint", tint))
         k = (H["ridge"] - E) / (dist_main_depth(H) / 2)
         back = (top - E) / k + 0.6
+        if top <= H["ridge"] + 0.05:  # no further than the ridge: its tip stood out of the far slope
+            back = min(back, dist_main_depth(H) / 2)
         over = 0.25
         sl = (top - E) / ((g1 - g0) / 2)
         for sa, sb in ((g0 - over, gm), (g1 + over, gm)):
             ya = E - over * sl
             bottom = [f.p(sa, ya, over), f.p(sb, top, over), f.p(sb, top, -back), f.p(sa, ya, -back)]
             slab(bottom, plane_up(*bottom[:3]), 0.14, H["roof_tint"], "#f0efeb", "#f0efeb")
+        if top > H["ridge"] + 0.05:  # higher than the main roof: its far end shows behind the ridge
+            face(layers[-1][1] if layers[-1][1] in ("mh_brick", "mh_render") else "mh_render",
+                 [f.p(g0, E, -back + 0.12), f.p(g1, E, -back + 0.12), f.p(gm, top, -back + 0.12)], tuple(-v for v in f.out()), tint)
 
 
 def stepped_gable(f, L, E, R, tint):
@@ -1465,9 +1524,13 @@ def stepped_gable(f, L, E, R, tint):
 
 
 def dist_main_depth(H):
+    """How deep the main body is, seen from its front (not its shorter side: a pair of houses is wider or deeper)."""
     m = H["main"]
-    (ax, az), (bx, bz) = H["front"]
-    return min(math.dist(m[1], m[2]), math.dist(m[0], m[1])) if len(m) == 4 else 8.0
+    if len(m) != 4:
+        return 8.0
+    (tx, tz), _ = unit(*H["front"])
+    (sx, sz), long = unit(m[0], m[1])
+    return math.dist(m[1], m[2]) if abs(sx * tx + sz * tz) > 0.7 else long
 
 
 def roof_extras(H, A, B, C, D, base, E, R):

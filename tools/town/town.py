@@ -1296,6 +1296,68 @@ def ring_distance(pt, ring):
     return 0.0 if inside else best
 
 
+def in_plan(x, z, ring):
+    """Whether (x, z) lies in a volume's outline."""
+    inside = False
+    for i in range(4):
+        (ax, az), (bx, bz) = ring[i], ring[(i + 1) % 4]
+        if (az > z) != (bz > z) and x < (bx - ax) * (z - az) / (bz - az) + ax:
+            inside = not inside
+    return inside
+
+
+def roof_over(vol, floor, x, z):
+    """The height of a volume's roof over (x, z), above the plot's ground; its flat roof's edge included."""
+    q, e = vol["p"], vol["eaves"]
+    r = vol.get("ridge", e)
+    if vol["roof"] == "flat":
+        return floor + e + 0.3
+    u = v = 0.5  # where (x, z) lies between the four corners (Newton: the plan need not be square)
+    for _ in range(12):
+        f = [(1 - u) * (1 - v) * q[0][k] + u * (1 - v) * q[1][k] + u * v * q[2][k] + (1 - u) * v * q[3][k] - (x, z)[k] for k in (0, 1)]
+        a = [(1 - v) * (q[1][k] - q[0][k]) + v * (q[2][k] - q[3][k]) for k in (0, 1)]
+        b = [(1 - u) * (q[3][k] - q[0][k]) + u * (q[2][k] - q[1][k]) for k in (0, 1)]
+        d = a[0] * b[1] - a[1] * b[0]
+        u, v = u - (f[0] * b[1] - f[1] * b[0]) / d, v - (a[0] * f[1] - a[1] * f[0]) / d
+    long = (math.dist(q[0], q[1]) + math.dist(q[3], q[2])) / 2
+    wide = (math.dist(q[0], q[3]) + math.dist(q[1], q[2])) / 2
+    if vol["roof"] == "shed":
+        return floor + e + (r - e) * v
+    d = min(v, 1 - v) * wide
+    if vol["roof"] == "hip":
+        d = min(d, min(u, 1 - u) * long)
+    return floor + min(r, e + (r - e) * d / (wide / 2))
+
+
+def bare_stretches(vol, F, length, ytop):
+    """
+    What of a wall left out (`skip`: another volume stands against it) nobody covers: [s0, s1, y] with y the height
+    the neighbour reaches there. The survey says which walls are shared, by eye; a lower or shorter neighbour leaves
+    the rest of that wall open, and a wall is drawn from its front only, so you looked right through the house (Yoshi
+    saw one, 24 Dec 2026).
+    """
+    n = max(8, round(length / 0.1))
+    ground = min(terrain(*F.p(s, 0)[:2]) for s in (0, length / 2, length)) - 0.4 - F.base
+    out = []
+    for k in range(n):
+        s = (k + 0.5) * length / n
+        covered = ground
+        for d in (0.05, 0.15, 0.3):
+            x, z, _ = F.p(s, 0, d)
+            covered = max([covered] + [roof_over(v, fl, x, z) - F.base for v, fl in VOLUMES if v is not vol and in_plan(x, z, v["p"])])
+        if ytop(s) - covered < 0.12:
+            continue
+        s0, s1 = k * length / n, (k + 1) * length / n
+        if out and abs(out[-1][1] - s0) < 1e-6 and abs(out[-1][2] - covered) < 0.6:
+            out[-1][1], out[-1][2] = s1, min(out[-1][2], covered)
+        else:
+            out.append([s0, s1, covered])
+    return out
+
+
+# Every volume with its floor, to see who stands against whom.
+VOLUMES = [(v, terrain(*b["floor_at"]) + b.get("floor_lift", 0.05)) for b in SPEC["houses"] for v in b["vols"]]
+
 solids = []      # [ring, height above the ground] for walking into (new things only)
 replaces = []
 for b in SPEC["houses"]:
@@ -1331,8 +1393,7 @@ for b in SPEC["houses"]:
         cen = (sum(x for x, _ in p) / 4, sum(z for _, z in p) / 4)
         fronts = {}
         for i in range(4):
-            if i in vol.get("skip", []):
-                continue
+            shared = i in vol.get("skip", [])  # another volume stands against it
             a, bb = p[i], p[(i + 1) % 4]
             t = Vector((bb[0] - a[0], bb[1] - a[1], 0))
             length = t.length
@@ -1363,6 +1424,15 @@ for b in SPEC["houses"]:
             st = vol.get("stepped")
             if st and st["face"] == i:
                 top = stepped_top(length, st)
+            if shared:  # only what stands out over or beside the neighbour, a plain wall
+                line = lambda s, top=top: next((ya + (yb - ya) * (s - sa) / max(sb - sa, 1e-9) for (sa, ya), (sb, yb) in zip(top, top[1:]) if s <= sb + 1e-6), top[-1][1])  # noqa: E731
+                spec = {"wall": fs.get("wall", vol.get("wall", b.get("wall", "brick:#a85a42"))), "plinth": vol.get("plinth", b.get("plinth"))}
+                for s0, s1, y in bare_stretches(vol, F, length, line):
+                    piece = Frame(F.p(s0, 0)[:2], F.t, F.o, F.base)
+                    edge = [(0.0, line(s0)), *[(s - s0, q) for s, q in top if s0 + 1e-3 < s < s1 - 1e-3], (s1 - s0, line(s1))]
+                    facade(piece, s1 - s0, edge, [], spec, {}, y - 0.15, rng)
+                    print(f"closed: {b['id']}, volume {b['vols'].index(vol)}, wall {i}: {s0:.1f} to {s1:.1f} m along, from {y:.1f} m up")
+                continue
             holes = layout(fs, length) if str(i) in vol.get("faces", {}) else []
             # A solid strip immediately behind the visible wall, inset around open carport bays.
             if not vol.get("solid"):

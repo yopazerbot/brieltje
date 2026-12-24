@@ -12,6 +12,7 @@ import { toneBrickGeometry } from './brickTone';
 import { toneLeafGeometry } from './leafTone';
 import { brickSurface } from './brickSurface';
 import { kerbStones } from './kerbStones';
+import { inCells } from './meshCells';
 
 /**
  * Streets of houses as our own Blender models (tools/molenhoek.py), in place of the village's blocks there, which
@@ -22,9 +23,10 @@ import { kerbStones } from './kerbStones';
  *
  * Their textured meshes name a shared game texture; the vertex colours tint it, so every brick colour is one
  * draw call and no graphics memory but the asphalt's. The small things (frames, gutters, railings, sills, signs)
- * come in three parts along the street, each drawn only within DETAIL metres of its own middle.
+ * come in pieces of DETAIL_CELL metres (world/meshCells.ts), each drawn only within DETAIL metres of its own middle.
  */
 const DETAIL = 200;
+const DETAIL_CELL = 90;
 
 interface Extras {
   origin: [number, number];
@@ -94,7 +96,11 @@ export async function loadStreetModel(renderer: THREE.WebGLRenderer, ground: num
   });
   // Each part of the small things is measured from its own middle (the mesh's packed positions are scaled and
   // moved by its node, so the middle is taken through that).
-  for (const mesh of small) {
+  for (const mesh of small.flatMap((long) => {
+    const pieces = inCells(long, DETAIL_CELL);
+    if (pieces[0] !== long) long.parent!.add(...pieces) && long.removeFromParent();
+    return pieces;
+  })) {
     mesh.geometry.computeBoundingSphere();
     mesh.updateMatrix();
     const middle = mesh.geometry.boundingSphere!.center.clone().applyMatrix4(mesh.matrix);
