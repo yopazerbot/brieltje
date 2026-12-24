@@ -63,9 +63,10 @@ export const hairColour = (colour: string): string => {
   return `${colour.replace(CUT, SOFT).replace(EYES, 'vec3 cEye = texelFetch(uPal, ivec2(5, 0), 0).rgb * 3.0;')}
 bool cHair = cSlot == 1 && vLayer > 15.5;
 if (cHair) {
+  cDull = 0.0; // its own light has this in it
   vec3 cOwn = texelFetch(uPal, ivec2(1, int(vRow + 0.5)), 0).rgb;
   cOwn = mix(cOwn, vec3(dot(cOwn, vec3(0.3, 0.6, 0.1))), 0.22 * smoothstep(0.03, 0.4, cOwn.g)); // fair hair is paler in the sun than its colour on a card
-  cOwn.gb = max(cOwn.gb, cOwn.r * vec2(0.3, 0.075)); // red hair is copper where the light is on it, never pure red
+  cOwn.gb = max(cOwn.gb, cOwn.r * vec2(0.36, 0.13)); // red hair is copper where the light is on it, never pure red
   float cPart = dot(cBase, vec3(1.0)) / max(1e-4, dot(texelFetch(uPal, ivec2(1, int(vRow + 0.5)), 0).rgb, vec3(0.84))) - 1.0; // this strand against the hair as a whole
   figShift = clamp(cPart, -1.0, 1.0) * 0.14;
   // Light hair glows from strand to strand: less dark between them than in dark hair.

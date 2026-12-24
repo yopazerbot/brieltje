@@ -75,33 +75,40 @@ float figSkin = 0.0, figFuzz = 0.0;
 
 export const CROWD_COLOUR = /* glsl */ `
 int cSlot = int(vSlot + 0.5);
-float cHairy = 0.0;
+float cHairy = 0.0, cLid = 1.0, cPx1 = 1.0;
 vec3 cBase = cSlot == 31 ? vec3(0.5) : texelFetch(uPal, ivec2(cSlot, int(vRow + 0.5)), 0).rgb;
 if (vLayer > -0.5) {
   vec4 cPic = texture(uColour, vec3(vAt, vLayer));
   // Hair and lashes: cut at their edge, which a smaller copy of the picture would thin.
   vec2 cPx = fwidth(vAt) * 1024.0;
+  cPx1 = max(cPx.x, cPx.y);
   if (vLayer > 9.5 && cPic.a * (1.0 + 0.3 * max(0.0, log2(max(cPx.x, cPx.y)))) < 0.42) discard;
   cBase *= cPic.rgb * 2.0;
   if (cSlot == 0 && vLayer > 9.5) cHairy = clamp((1.0 - cPic.a) * 2.5, 0.0, 1.0); // the scalp's stubble, a shade under the brows
   // The eyes' picture has blue-green irises: brown ones for a dark skin and for half of the others, grey-blue for the rest.
   if (cSlot == 31 && vLayer > 9.5) {
+    cLid = clamp((cPic.a - 0.6) * 2.5, 0.0, 1.0); // what the lids and the lashes let through to it
     float cIris = smoothstep(0.02, 0.09, cBase.g - cBase.r);
     float cLum = dot(cBase, vec3(0.3, 0.6, 0.1));
-    vec3 cEye = texelFetch(uPal, ivec2(0, int(vRow + 0.5)), 0).g < 0.28 || fract(vRow * 0.618) < 0.5 ? vec3(0.36, 0.15, 0.06) : vec3(0.45, 0.6, 0.72);
+    float cTan = texelFetch(uPal, ivec2(0, int(vRow + 0.5)), 0).g;
+    vec3 cEye = cTan < 0.28 ? vec3(0.12, 0.052, 0.024) : fract(vRow * 0.618) < 0.5 ? vec3(0.21, 0.093, 0.04) : vec3(0.27, 0.37, 0.46);
     cBase = mix(cBase, cLum * cEye, cIris);
   }
 }
 // The palette's light skins were picked for the plain figures: a real one sends back about half of the light at most.
+if (cSlot == 1) cBase.gb = max(cBase.gb, cBase.r * vec2(0.36, 0.13)); // red hair is copper, never pure red (a warm lamp made it so)
 if (cSlot == 0) cBase *= mix(1.0, 0.68, smoothstep(0.08, 0.6, dot(cBase, vec3(0.3, 0.6, 0.1))));
 if (cHairy > 0.0) cBase = mix(cBase, texelFetch(uPal, ivec2(1, int(vRow + 0.5)), 0).rgb * 0.7, cHairy * 0.9);
 diffuseColor.rgb = cBase;
 bool cCloth = cSlot == 2 || cSlot == 3 || cSlot == 5 || cSlot == 6;
 figSkin = cSlot == 0 ? 1.0 : 0.0;
 figFuzz = cCloth ? 1.0 : 0.0;
+// Skin has down and pores, hair and cloth end in fibres: seen along them they mirror far less than a smooth thing. At full
+// strength every jaw, collar and cap had a line of light round it.
+float cDull = cSlot == 0 ? 0.8 : cSlot == 1 ? 0.9 : cCloth ? 0.6 : 0.0;
 `;
 export const CROWD_ROUGH = /* glsl */ `
-roughnessFactor = cSlot == 0 ? 0.5 : cSlot == 1 ? 0.52 : cSlot == 4 ? 0.55 : cSlot == 31 ? (vLayer > 9.5 ? 0.1 : 0.8) : cSlot == 10 ? 0.4 : cSlot == 11 || cSlot == 8 ? 0.35 : 0.9;
+roughnessFactor = cSlot == 0 ? 0.5 : cSlot == 1 ? 0.52 : cSlot == 4 ? 0.55 : cSlot == 31 ? (vLayer > 9.5 ? mix(0.1, 0.42, smoothstep(2.0, 12.0, cPx1)) : 0.8) : cSlot == 10 ? 0.4 : cSlot == 11 || cSlot == 8 ? 0.35 : 0.9;
 `;
 export const CROWD_NORMAL = /* glsl */ `
 if (vLayer > -0.5 && vLayer < 9.5) {
@@ -116,13 +123,20 @@ if (vLayer > -0.5 && vLayer < 9.5) {
   normal = normalize(cT * cS * cN.x + cB * cS * cN.y + normal * max(cN.z, 0.2));
 }
 `;
-/** What of the sky a point sees past its own body: all of what comes from all round, and a little of a lamp's or the sun's (their shadows aren't drawn on it). */
-/** How much sky a point sees, as the tool measured it with the arms hanging. Never none: the arms move away, and cloth beside cloth still lights it (a jacket's sides stood pitch black in the shade). */
+/**
+ * What of the sky a point sees past its own body, as the tool measured it with the arms hanging: all of what comes from all
+ * round goes by it, and a little of a lamp's or the sun's (their shadows aren't drawn on it). Never none: the arms move
+ * away, and cloth beside cloth still lights it (a jacket's sides stood pitch black in the shade). An eye lies in the shade of
+ * its lids whatever the light, or it seems to glow in a dim room.
+ */
 export const CROWD_SKY = /* glsl */ `
-reflectedLight.indirectDiffuse *= 0.34 + 0.66 * vSky;
-reflectedLight.indirectSpecular *= vSky * vSky;
-reflectedLight.directDiffuse *= 0.55 + 0.45 * vSky;
-reflectedLight.directSpecular *= vSky;
+float cAlong = 1.0 - saturate(dot(normal, normalize(vViewPosition)));
+cAlong *= cAlong;
+float cMirror = 1.0 - cDull * cAlong * cAlong;
+reflectedLight.indirectDiffuse *= (0.34 + 0.66 * vSky) * cLid;
+reflectedLight.indirectSpecular *= vSky * vSky * cLid * cLid * cMirror;
+reflectedLight.directDiffuse *= (0.55 + 0.45 * vSky) * cLid;
+reflectedLight.directSpecular *= vSky * cLid * cMirror;
 `;
 
 function crowdMaterial(base: CrowdBase, colour: THREE.Texture, normal: THREE.Texture): THREE.MeshStandardMaterial {

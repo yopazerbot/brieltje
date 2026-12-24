@@ -28,6 +28,7 @@ from ktx2 import RUNNER, fetch_encoder  # noqa: E402
 EYES_AT = ((0.837, 0.5225), (0.837, 0.453))  # the eyes in MakeHuman's skin picture (u, v)
 # Its left brow's middle line there, from the nose out (the right one is its mirror about MIDDLE_V), and the hairline from the
 # forehead's middle round an ear to the nape (v from that middle, u), where tools/hair_cards.py has it.
+EYE_MIDDLES = ((0.293, 0.297), (0.706, 0.7))  # the pupils in MakeHuman's picture of the eyes
 MIDDLE_V = 0.4832
 BROW_AT = ((0.8285, 0.4961), (0.8268, 0.5034), (0.8247, 0.5097), (0.8242, 0.5165), (0.8248, 0.5233), (0.8274, 0.5354), (0.8312, 0.5480))
 SCALP_AT = ((0.0, 0.767), (0.04, 0.773), (0.06, 0.78), (0.08, 0.798), (0.10, 0.83), (0.12, 0.838), (0.16, 0.839), (0.18, 0.855), (0.20, 0.876), (0.22, 0.892), (0.36, 0.888))
@@ -184,6 +185,32 @@ def hairiness(c, ref, n):
     return c + (bare - c) * scalp[..., None], np.clip(np.maximum(hair, brow), 0, 1)
 
 
+def eyes(c):
+    """MakeHuman's picture of two eyeballs (linear). The irises a little smaller and with their dark ring, as in life. In the
+    alpha how much light the lids and the lashes let through to each point, 0.6 for none to 1 for all of it: without that
+    shade the white of an eye glowed in a dim room."""
+    n = c.shape[0]
+    yy, xx = np.mgrid[0:n, 0:n].astype(np.float32)
+    u, v, seen = (xx + 0.5) / n, 1 - (yy + 0.5) / n, np.ones((n, n), np.float32)
+    for cu, cv in EYE_MIDDLES:
+        x, y = u - cu, v - cv  # outward, up
+        r = np.hypot(x, y)
+        ball = r < 0.285
+        k = np.interp(r, (0, 0.094, 0.15, 1), (0.111 / 0.094, 0.111 / 0.094, 1, 1))  # from where in the old picture
+        sx, sy = (cu + x * k) * n - 0.5, (1 - (cv + y * k)) * n - 0.5
+        i, j = np.clip(np.floor(sx).astype(int), 0, n - 2), np.clip(np.floor(sy).astype(int), 0, n - 2)
+        f, g = (sx - i)[..., None], (sy - j)[..., None]
+        moved = (c[j, i] * (1 - f) + c[j, i + 1] * f) * (1 - g) + (c[j + 1, i] * (1 - f) + c[j + 1, i + 1] * f) * g
+        moved = moved * (1 - 0.6 * np.exp(-(((r - 0.092) / 0.009) ** 2)))[..., None]
+        c = np.where((r < 0.2)[..., None], moved, c)
+        up = np.clip((0.085 - y) / 0.115, 0, 1)
+        side = np.clip((0.215 - np.abs(x)) / 0.12, 0, 1)
+        low = np.clip((y + 0.15) / 0.07, 0, 1)
+        s = (0.16 + 0.84 * up * up * (3 - 2 * up)) * (0.35 + 0.65 * side * side * (3 - 2 * side)) * (0.6 + 0.4 * low)
+        seen = np.where(ball, s, seen)
+    return np.dstack([c, 0.6 + 0.4 * seen])
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--pack", default=str(ROOT / "tools/.bin/mpfb_pack/data"))
@@ -274,7 +301,7 @@ def main():
 
     lash = load(only(pack / "eyelashes/eyelashes01", ".png"), 512, "RGBA")
     lash[..., 3] = np.clip(hair_strands.lashes(pack / "eyelashes/eyelashes01/eyelashes01.obj", lash[..., 3], 512) * 1.25, 0, 1)
-    eye = lin(load(pack / "eyes/materials/bluegreen_eye.png", 512))
+    eye = eyes(lin(load(pack / "eyes/materials/bluegreen_eye.png", 512)))
     brow = hair_strands.brows(pack / "eyebrows/eyebrow001/eyebrow001.obj", 512)  # tools/crowd.py BROW
     for name, asset in SKINS.items():
         layer = SKIN_LAYER[name]
@@ -295,7 +322,7 @@ def main():
         n = N
         col[layer, round((1 - PATCH[3]) * n):round((1 - PATCH[1]) * n), round(PATCH[0] * n):round(PATCH[2] * n), :3] = 0.48
         x, y, s = FACE_AT["eye"]
-        put(col[layer, ..., :3], eye, x, y, s, s)
+        put(col[layer], eye, x, y, s, s)
         for key, light, has in (("brow", *brow), ("lash", np.full((512, 512), 0.4, np.float32), lash[..., 3])):
             x, y, s = FACE_AT[key]
             put(col[layer], np.dstack([light, light, light, has]), x, y, s, s)
