@@ -3,9 +3,10 @@
 // they stay locked. That is logged once, without a name of any file.
 //
 // Nothing here goes to a page except through `pack` (the unlock call and GET /api/home/:id/inside, checked for the right
-// there) and `furniture` of the layout (the game server filters it per recipient).
+// there), `roomsFor` (GET /api/home/:id/rooms, the same check) and `furniture` of the layout (the game server filters it per
+// recipient).
 import { privateData } from './privateData.mjs';
-import { PACK_IDS, packOf, WALK_IN_FILES } from '../shared/insideData.mjs';
+import { PACK_IDS, packOf, ROOM_FILES, WALK_IN_FILES } from '../shared/insideData.mjs';
 import { homeAt } from '../shared/homes.mjs';
 
 function readJson(name) {
@@ -26,15 +27,19 @@ const walkIns = Object.fromEntries(Object.entries(WALK_IN_FILES).map(([id, name]
 const extras = readJson('extras.json'); // { layout, spawns, pickups }
 export const defaultLayout = extras?.layout ?? null;
 
+/** The bytes of one home's rooms with their light (tools/home_pack.py), or null: a name from ROOM_FILES, never one a page sent. */
+export const roomsFor = (id) => (Object.hasOwn(ROOM_FILES, id) ? privateData.get(ROOM_FILES[id]) : null);
+
 /**
  * home id -> its pack (only the homes whose inside is there). A pack also carries the starting pieces of its home (for a
- * page playing alone, which keeps its furniture itself) and the layout's restore number.
+ * page playing alone, which keeps its furniture itself), the layout's restore number, and `lit` when there is more to ask
+ * for: its rooms with their light (roomsFor).
  */
 const PACKS = new Map(PACK_IDS.flatMap((id) => {
   const pack = packOf(id, inside, walkIns);
   if (!pack) return [];
   const furniture = (defaultLayout?.pieces ?? []).filter(([, x, y, z]) => homeAt(x, z, y) === id);
-  return [[id, { ...pack, furniture, layoutRestore: defaultLayout?.restore ?? 0 }]];
+  return [[id, { ...pack, furniture, layoutRestore: defaultLayout?.restore ?? 0, ...(roomsFor(id) ? { lit: true } : {}) }]];
 }));
 if (PACKS.size < PACK_IDS.length) console.log(JSON.stringify({ event: 'insides-missing', have: PACKS.size, of: PACK_IDS.length }));
 

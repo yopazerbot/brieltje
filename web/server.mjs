@@ -37,7 +37,7 @@ import { Boards } from './server/boards.mjs';
 import { readGoals } from './server/goals.mjs';
 import { bestKey } from './shared/goals.mjs';
 import { Homes } from './server/homes.mjs';
-import { packFor } from './server/insides.mjs';
+import { packFor, roomsFor } from './server/insides.mjs';
 import { HOMES } from './shared/homes.mjs';
 import { GameNight } from './server/gamenight.mjs';
 import { Mailer } from './server/mailer.mjs';
@@ -205,7 +205,8 @@ accounts.site = SITE;
 const gamenight = new GameNight(store, { json: (...a) => json(...a), raw: (...a) => send(...a), readJson: (req) => body(req), clientKey: formKey, mailer: new Mailer(), notify: process.env.MAIL_NOTIFY || process.env.MAIL_REPLY_TO || 'yoshi@brieltje.be', site: SITE });
 // The three homes with an access code (server/homes.mjs): who typed a home's code, and the admin's list of them.
 // Senders counted per IPv6 /56 (as the forms), so one attacker's many addresses count as few; accounts wait apart.
-const homes = new Homes(store, { list: HOMES, json: (...a) => json(...a), readJson: (req) => body(req), clientKey: (req) => formBucketOf(clientIp(req)), account: (req) => ['player', 'admin'].includes(auth.session(req)?.role), pack: packFor,
+const homes = new Homes(store, { list: HOMES, json: (...a) => json(...a), readJson: (req) => body(req), clientKey: (req) => formBucketOf(clientIp(req)), account: (req) => ['player', 'admin'].includes(auth.session(req)?.role), pack: packFor, rooms: roomsFor,
+  bytes: (res, file, headers) => send(res, 200, file, { 'Content-Type': 'application/octet-stream', 'Content-Length': file.length, ...headers }),
   // An account's lasting access (Yoshi, 8 Nov 2026): whose a session is comes from the sessions held here, never from the page.
   who: (key) => { const s = auth.sessions.get(key); return s && s.expires >= Date.now() ? s : null; },
   keysOf: (name) => [...auth.sessions].filter(([, s]) => s.username === name && s.role === 'player' && s.expires >= Date.now()).map(([k]) => k) });

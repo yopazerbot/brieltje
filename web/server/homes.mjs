@@ -20,6 +20,9 @@
 //          GET /api/home/:id/inside -> the pack again, for a session that has the grant (a page that rejoined) and for the
 //          admin; anyone else gets the wrong code's 403. Never cached (no-store, private): the pack is what the repository
 //          no longer holds.
+//          GET /api/home/:id/rooms -> the bytes of its rooms with their light (tools/home_pack.py, some 8 MB; a pack with
+//          `lit` has them), under the very same check and headers as /inside (seen). A page without a session (playing
+//          alone as a guest) shows the ticket its unlock came with, in the X-Briel-Rooms header.
 // Admin:   GET /api/admin/homes (the list), POST /api/admin/homes/:id/code (a new code, shown once),
 //          DELETE /api/admin/homes/:id/code (revoke), POST /api/admin/homes/:id {enabled, expiresAt} (settings),
 //          DELETE /api/admin/homes/:id/access (every account's lasting access) and /access/:name (one account's).
@@ -43,12 +46,17 @@
 // - telling homes apart: unknown, switched off, expired or without a code: the same 403 and the same work (a scrypt
 //   against a dummy hash), so neither the answer nor the time says which ids exist.
 // - cross-site posts: same-origin JSON bodies only (server.mjs).
+// - a home's rooms asked for by who has no right to them (broken access control, an insecure direct object reference):
+//   the id only picks from a fixed list (shared/insideData.mjs ROOM_FILES), no path is ever made of it; the right is
+//   checked in one place for /inside and /rooms (seen). A ticket is 128 random bits, for one home, three times within
+//   five minutes, kept in memory only, and ends with the home's code. In a shared cache nothing of it stays (no-store,
+//   private). Asked for over and over (it is large: resource exhaustion): ROOMS_MAX times in ten minutes a session.
 // - leaks in logs and files: the code never reaches a log or the store (a hash does); the store keeps counters only,
 //   no address and no name, besides the names of the accounts with lasting access (home_grants, shown to the admin only).
 // - an account's access taken or handed on: the page sends only the code and the home's id. Whose access it is comes
 //   from the session the server holds (`who`, by the session's key), never from the request; a session that a new
 //   password, a switch-off, a deletion or a kick ended (server/auth.mjs revoke) is no longer there, so it opens nothing.
-import { randomInt } from 'node:crypto';
+import { randomBytes, randomInt } from 'node:crypto';
 import { Attempts, hashPassword, Turns, verifyHash } from './auth.mjs';
 import { Window } from './feedback.mjs';
 import { findHome } from '../shared/homes.mjs';
@@ -67,6 +75,10 @@ const SLOW = { error: 'Too many tries, wait a while', code: 'home_slow' };
 const GRANT_MS = 8 * 3600_000; // how long a typed code lets a player in without typing it again
 /** The pack is private data: no cache keeps it. (BREACH needs a secret reflected next to attacker text; nothing of the request is in the answer.) */
 const NO_CACHE = { 'Cache-Control': 'no-store, private, no-transform' };
+const ROOMS_MAX = 6; // times a session gets a home's rooms in ten minutes (they are large)
+const TICKET_MS = 5 * 60_000;
+const TICKET_USES = 3; // a fetch that broke off may be tried again
+const TICKETS = 500; // at most so many at a time: the oldest goes
 const BLANK = { enabled: false, hash: null, setAt: null, expiresAt: null, unlocks: 0, fails: 0, lastUnlockAt: null, lastFailAt: null };
 
 /** Does this home's record open with a code now: switched on, with a code, not past its end? */
@@ -99,8 +111,11 @@ export class Homes {
    * `who(key)`: the live session with that key ({ username, role }) or null; `keysOf(name)`: the keys of an account's live
    * sessions. Both read server/auth.mjs's sessions, so a revoked session is gone from them at once.
    */
-  constructor(store, { list, json, readJson, clientKey, account = () => false, pack = () => null, who = () => null, keysOf = () => [], flushMs = FLUSH_MS, capWaitMs = CAP_WAIT_MS }) {
-    Object.assign(this, { store, list, json, readJson, clientKey, account, pack, who, keysOf, flushMs, capWaitMs });
+  /** `pack(id)`: a home's inside (server/insides.mjs packFor); `rooms(id)`: the bytes of its rooms (roomsFor); `bytes(res, buffer, headers)` sends them. */
+  constructor(store, { list, json, readJson, clientKey, account = () => false, pack = () => null, rooms = () => null, bytes = () => {}, who = () => null, keysOf = () => [], flushMs = FLUSH_MS, capWaitMs = CAP_WAIT_MS }) {
+    Object.assign(this, { store, list, json, readJson, clientKey, account, pack, roomsOf: rooms, bytes, who, keysOf, flushMs, capWaitMs });
+    this.roomsAsked = new Window(10 * 60_000); // a home's rooms, per session (or ticket) and home
+    this.tickets = new Map(); // ticket -> { id, gen, until, left }: a page without a session may fetch the rooms of the home it typed the code of
     this.lasting = new Map(); // account name -> Map(home id -> { gen, at }): its lasting access (the store's home_grants)
     this.onGrant = null; // (key, id) => void: the game server tells that page the state of the inside (Game.homeGranted)
     this.perSender = new Window(10 * 60_000); // attempts at one home from one sender
@@ -313,6 +328,8 @@ export class Homes {
     if (p === '/api/home/unlock' && req.method === 'POST') return (await this.unlock(req, res, admin, user), true);
     const inside = /^\/api\/home\/([a-z][a-z0-9_]{1,20})\/inside$/.exec(p);
     if (inside && req.method === 'GET') return (await this.inside(res, admin, user, inside[1]), true);
+    const rooms = /^\/api\/home\/([a-z][a-z0-9_]{1,20})\/rooms$/.exec(p);
+    if (rooms && req.method === 'GET') return (await this.rooms(req, res, admin, user, rooms[1]), true);
     if (!p.startsWith('/api/admin/homes')) return false;
     if (!admin) return (await this.json(res, 403, { error: 'Admin only' }), true);
     if (p === '/api/admin/homes' && req.method === 'GET') return (await this.json(res, 200, await this.overview()), true);
@@ -449,16 +466,52 @@ export class Homes {
     const owner = kept ? this.who(user)?.username : null;
     if (owner) for (const k of this.keysOf(owner)) if (k !== user) this.onGrant?.(k, home.id);
     console.log(JSON.stringify({ event: 'home_unlock', id: home.id, ...(kept ? { account: true } : {}) })); // no name
-    const inside = this.pack(home.id);
+    let inside = this.pack(home.id);
+    if (inside?.lit && !look && !user) inside = { ...inside, lit: this.ticket(home.id, gen) }; // no session to ask with
     return this.json(res, 200, { ok: true, ...(kept ? { account: true } : {}), ...(inside ? { inside } : {}) }, NO_CACHE);
+  }
+
+  /** Home `id` when this request may see its inside: the admin's session, or one that has the grant. Anything else: null. */
+  seen(admin, user, id) {
+    const home = findHome(id, this.list);
+    return home && (admin || this.granted(user, home.id)) ? home : null;
+  }
+
+  /** A ticket for the rooms of home `id`, for a page without a session that typed its code of generation `gen`. */
+  ticket(id, gen) {
+    const now = Date.now();
+    for (const [k, t] of this.tickets) if (t.until <= now) this.tickets.delete(k);
+    if (this.tickets.size >= TICKETS) this.tickets.delete(this.tickets.keys().next().value);
+    const ticket = randomBytes(16).toString('base64url');
+    this.tickets.set(ticket, { id, gen, until: now + TICKET_MS, left: TICKET_USES });
+    return ticket;
+  }
+
+  /** Home `id` when the request shows a live ticket for it (used once more by this), else null. */
+  shown(req, id) {
+    const ticket = req.headers?.['x-briel-rooms'];
+    const t = typeof ticket === 'string' && this.tickets.get(ticket);
+    if (!t || t.id !== id || t.until <= Date.now() || !isLive(this.state?.[id]) || genOf(this.state?.[id]) !== t.gen) return null;
+    if (--t.left <= 0) this.tickets.delete(ticket);
+    return findHome(id, this.list);
   }
 
   /** The home's inside pack for a session that has the grant (or the admin). Anything else gets the wrong code's answer. */
   async inside(res, admin, user, id) {
-    const home = findHome(id, this.list);
-    if (!home || !(admin || this.granted(user, home.id))) return this.json(res, 403, { error: 'Wrong code', code: 'home_denied' }, NO_CACHE);
+    const home = this.seen(admin, user, id);
+    if (!home) return this.json(res, 403, { error: 'Wrong code', code: 'home_denied' }, NO_CACHE);
     const pack = this.pack(home.id);
     if (!pack) return this.json(res, 404, { error: 'Not found' }, NO_CACHE);
     return this.json(res, 200, pack, NO_CACHE);
+  }
+
+  /** The home's rooms with their light, for the same requests as `inside`, or with a ticket. */
+  async rooms(req, res, admin, user, id) {
+    const home = this.seen(admin, user, id);
+    if (!home && !this.shown(req, id)) return this.json(res, 403, { error: 'Wrong code', code: 'home_denied' }, NO_CACHE);
+    if (home && !this.roomsAsked.hit(`${user}|${id}`, ROOMS_MAX)) return this.json(res, 429, { error: 'Too often', code: 'home_slow' }, NO_CACHE);
+    const file = this.roomsOf(id);
+    if (!file) return this.json(res, 404, { error: 'Not found' }, NO_CACHE);
+    return this.bytes(res, file, NO_CACHE);
   }
 }

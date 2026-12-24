@@ -5,7 +5,8 @@ import { HOMES } from '../shared/homes.mjs';
 
 const H1 = 'house';
 const H2 = 'bungalow';
-const PACK = { id: 'house', prisms: [], doors: [], fixtures: [], props: [] };
+const PACK = { id: 'house', prisms: [], doors: [], fixtures: [], props: [], lit: true };
+const ROOMS = Buffer.from('the rooms of the house'); // made up as well
 
 /** A store with the homes' records and the accounts' lasting access (server/store.mjs FileStore's rules: rows only for accounts that exist). */
 function fakeStore(meta = new Map(), accounts = new Set(), grants = []) {
@@ -48,10 +49,12 @@ function setup({ store = fakeStore(), sessions = new Map() } = {}) {
     },
     clientKey: (req) => req.who ?? 'a',
     pack: (id) => (id === H1 ? PACK : null), // a made-up inside: the real ones are private
+    rooms: (id) => (id === H1 ? ROOMS : null),
+    bytes: (res, data, headers) => void Object.assign(res, { status: 200, data, headers }),
   });
-  const call = async (method, path, body, { admin = false, who, user = '', crossSite = false } = {}) => {
+  const call = async (method, path, body, { admin = false, who, user = '', crossSite = false, headers = {} } = {}) => {
     const res = {};
-    const handled = await homes.handle({ method, body, who, crossSite }, res, new URL(path, 'http://x'), admin, user);
+    const handled = await homes.handle({ method, body, who, crossSite, headers }, res, new URL(path, 'http://x'), admin, user);
     return { handled, res };
   };
   return { homes, call, store, sessions };
@@ -75,7 +78,8 @@ test('the admin makes a code; it opens the home, and a wrong one does not', asyn
   assert.equal(bad.res.data.code, 'home_denied');
   const good = await call('POST', '/api/home/unlock', { id: H1, code: code.toLowerCase().replace('-', ' ') });
   assert.equal(good.res.status, 200);
-  assert.deepEqual(good.res.data, { ok: true, inside: PACK }, 'the right code gets the inside of the home, and nothing else');
+  assert.deepEqual(good.res.data, { ok: true, inside: { ...PACK, lit: good.res.data.inside?.lit } }, 'the right code gets the inside of the home, and nothing else');
+  assert.match(good.res.data.inside.lit, /^[\w-]{22}$/, 'without a session, a ticket for the rooms with their light');
   assert.match(good.res.headers['Cache-Control'], /no-store.*private.*no-transform/);
   assert.equal(bad.res.data.inside, undefined, 'a wrong code gets no inside');
   const list = (await call('GET', '/api/admin/homes', undefined, { admin: true })).res.data;
@@ -229,6 +233,74 @@ test('GET /api/home/:id/inside: the inside only for a session with the grant and
   assert.equal((await inside(H1, { user: 'p1' })).status, 403, 'a revoked code takes the right with it');
   const post = await call('POST', `/api/home/${H1}/inside`, {}, { user: 'p1' });
   assert.equal(post.handled, false, 'GET only');
+});
+
+test('GET /api/home/:id/rooms: under the same check as the inside, never cached, and nothing but a home of the list', async () => {
+  const { call, homes } = setup();
+  const code = (await call('POST', `/api/admin/homes/${H1}/code`, {}, { admin: true })).res.data.code;
+  const other = (await call('POST', `/api/admin/homes/${H2}/code`, {}, { admin: true })).res.data.code;
+  const rooms = async (id, opts) => (await call('GET', `/api/home/${id}/rooms`, undefined, opts)).res;
+  const denied = { error: 'Wrong code', code: 'home_denied' };
+  const no = async (id, opts, why) => {
+    const got = await rooms(id, opts);
+    assert.deepEqual([got.status, got.data], [403, denied], why);
+    assert.match(got.headers['Cache-Control'], /no-store.*private/, why);
+  };
+  await no(H1, {}, 'no session');
+  await no(H1, { user: 'p1' }, 'a guest who typed no code');
+  await call('POST', '/api/home/unlock', { id: H2, code: other }, { user: 'p1', who: 'w' });
+  await no(H1, { user: 'p1' }, 'the code of another home');
+  await no('nosuch', { user: 'p1' }, 'an unknown home');
+  await no('nosuch', { admin: true }, 'an unknown home, asked by the admin');
+  for (const path of ['../house', 'house%2F..', 'house_rooms.bin', 'House', '']) {
+    const got = await call('GET', `/api/home/${path}/rooms`, undefined, { admin: true });
+    assert.ok(!got.handled || got.res.status === 403, `no file by the page's text: ${path}`);
+  }
+  await call('POST', '/api/home/unlock', { id: H1, code }, { user: 'p1', who: 'w' });
+  const ok = await rooms(H1, { user: 'p1' });
+  assert.deepEqual([ok.status, ok.data], [200, ROOMS]);
+  assert.match(ok.headers['Cache-Control'], /no-store.*private.*no-transform/);
+  assert.equal((await rooms(H2, { user: 'p1' })).status, 404, 'a home without such rooms');
+  assert.equal((await rooms(H1, { admin: true, user: 'boss' })).status, 200);
+  homes.forget(H1);
+  await no(H1, { user: 'p1' }, 'a revoked code takes the right with it');
+  assert.equal((await call('POST', `/api/home/${H1}/rooms`, {}, { user: 'p1' })).handled, false, 'GET only');
+});
+
+test("a home's rooms are large: a session gets them six times in ten minutes, another session is not held up by it", async () => {
+  const { call } = setup();
+  const code = (await call('POST', `/api/admin/homes/${H1}/code`, {}, { admin: true })).res.data.code;
+  for (const user of ['p1', 'p2']) await call('POST', '/api/home/unlock', { id: H1, code }, { user, who: user });
+  const get = async (user) => (await call('GET', `/api/home/${H1}/rooms`, undefined, { user })).res;
+  for (let i = 0; i < 6; i++) assert.equal((await get('p1')).status, 200);
+  const over = await get('p1');
+  assert.deepEqual([over.status, over.data.code], [429, 'home_slow']);
+  assert.equal((await get('p2')).status, 200);
+});
+
+test('a page without a session gets the rooms with the ticket its code brought, and with nothing else', async () => {
+  const { call, homes } = setup();
+  const code = (await call('POST', `/api/admin/homes/${H1}/code`, {}, { admin: true })).res.data.code;
+  const typed = async (opts) => (await call('POST', '/api/home/unlock', { id: H1, code }, { who: 'w', ...opts })).res.data.inside.lit;
+  assert.equal(await typed({ user: 'p1' }), true, 'a session asks as itself');
+  const ticket = await typed({});
+  assert.match(ticket, /^[\w-]{22}$/);
+  const get = async (id, t) => (await call('GET', `/api/home/${id}/rooms`, undefined, { headers: { 'x-briel-rooms': t } })).res.status;
+  assert.equal(await get(H1, 'A'.repeat(22)), 403, 'a made-up ticket');
+  assert.equal(await get(H1, undefined), 403);
+  assert.equal(await get(H1, [ticket]), 403, 'not a line of text');
+  assert.equal(await get(H2, ticket), 403, 'for that one home');
+  assert.equal((await call('GET', `/api/home/${H1}/inside`, undefined, { headers: { 'x-briel-rooms': ticket } })).res.status, 403, 'for the rooms alone');
+  assert.deepEqual([await get(H1, ticket), await get(H1, ticket), await get(H1, ticket), await get(H1, ticket)], [200, 200, 200, 403], 'three times');
+  const late = await typed({});
+  homes.tickets.get(late).until = Date.now() - 1;
+  assert.equal(await get(H1, late), 403, 'five minutes');
+  const old = await typed({});
+  await call('POST', `/api/admin/homes/${H1}/code`, {}, { admin: true });
+  assert.equal(await get(H1, old), 403, "ends with the code it came from");
+  homes.tickets.clear();
+  for (let i = 0; i < 700; i++) homes.ticket(H1, 1);
+  assert.equal(homes.tickets.size, 500, 'no more than that are kept');
 });
 
 test('a new grant tells the game server (onGrant), so the state of the inside follows', async () => {
