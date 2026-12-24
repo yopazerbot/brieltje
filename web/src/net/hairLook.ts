@@ -1,0 +1,118 @@
+import { figureLights } from './figureLook';
+
+/**
+ * Hair that shines as hair does, on the players in everyday clothes (net/everyday.ts; Medium and up).
+ *
+ * Hair lights up in bands across its strands, not in a round spot as a ball does. So each lock (tools/hair_cards.py)
+ * carries the way its strands run, and the light goes by that (Kajiya and Kay's way, with Scheuermann's two shifted
+ * highlights, as games have done it since): a tight, white one from the strands' outside, and a broad one in the hair's
+ * own colour from inside them. With the sun behind the head the edge glows. Deep between the locks it is dark.
+ */
+export const HAIR_VERT_PARS = /* glsl */ `
+attribute vec4 cLock; // how much sky it sees; which way its strands run (two numbers); its own tone. 1 where it is no lock
+varying vec3 vStrand;
+varying float vTone;
+`;
+
+/** After the skinning (\`skinMatrix\`). */
+export const HAIR_VERT = /* glsl */ `
+vSky = cLock.x;
+vTone = cLock.w > 0.998 ? 0.5 : cLock.w;
+vStrand = vec3(0.0);
+if (cLock.w < 0.998) {
+  vec2 e = cLock.yz * 2.0 - 1.0;
+  vec3 s = vec3(e, 1.0 - abs(e.x) - abs(e.y));
+  if (s.z < 0.0) s.xy = (1.0 - abs(s.yx)) * vec2(s.x < 0.0 ? -1.0 : 1.0, s.y < 0.0 ? -1.0 : 1.0);
+#ifdef USE_SKINNING
+  s = (skinMatrix * vec4(s, 0.0)).xyz;
+#endif
+  vStrand = normalMatrix * s;
+}
+`;
+
+export const HAIR_FRAG = /* glsl */ `
+varying vec3 vStrand;
+varying float vTone;
+float figHair = 0.0, figShift = 0.0;
+vec3 figWay = vec3(0.0, 1.0, 0.0);
+`;
+
+const CUT = 'if (vLayer > 9.5 && cPic.a * (1.0 + 0.3 * max(0.0, log2(max(cPx.x, cPx.y)))) < 0.42) discard;';
+/**
+ * The strands' edges. Seen from close by each strand has its own; from further off a pixel holds many of them, and what
+ * counts is how many: with several samples a pixel (High and Ultra, world/softCut.ts) as much of it is filled, so a
+ * hairline thins out instead of ending in blocks. A little noise stands in for the steps between so few samples.
+ */
+const SOFT = /* glsl */ `if (vLayer > 9.5) {
+    float cFar = max(0.0, log2(max(cPx.x, cPx.y)));
+    float cHas = cPic.a * (1.0 + 0.3 * cFar);
+    float cMany = cSlot == 1 ? smoothstep(0.2, 1.6, cFar) : 0.0;
+    float cGrain = fract(52.9829189 * fract(dot(floor(gl_FragCoord.xy) + 97.0 * vTone, vec2(0.06711056, 0.00583715)))) - 0.5; // another for each lock, so two of them never leave the same gaps
+#ifdef ALPHA_TO_COVERAGE
+    diffuseColor.a = mix(clamp((cHas - 0.42) / clamp(fwidth(cHas) * 1.5, 0.05, 1.0) + 0.5, 0.0, 1.0), clamp(cPic.a * 1.25 + cGrain * 0.2, 0.0, 1.0), cMany);
+    if (diffuseColor.a < 0.1) discard;
+#else
+    if (cHas < 0.42 + cGrain * 0.3 * cMany) discard;
+#endif
+  }`;
+/** The villagers' eyes go by their number; a player's by what goes with the skin and the hair (everyday.ts irisOf), in the palette. */
+const EYES = /vec3 cEye = [^;]+;/;
+/** The clothes' colour (world/crowd.ts CROWD_COLOUR) with such edges, a tone of its own for each lock, and the dark between them. */
+export const hairColour = (colour: string): string => {
+  if (!colour.includes(CUT) || !EYES.test(colour)) console.warn('hairLook: the colour shader changed, hair keeps its hard edges');
+  return `${colour.replace(CUT, SOFT).replace(EYES, 'vec3 cEye = texelFetch(uPal, ivec2(5, 0), 0).rgb * 3.0;')}
+bool cHair = cSlot == 1 && vLayer > 15.5;
+if (cHair) {
+  vec3 cOwn = texelFetch(uPal, ivec2(1, int(vRow + 0.5)), 0).rgb;
+  cOwn = mix(cOwn, vec3(dot(cOwn, vec3(0.3, 0.6, 0.1))), 0.22 * smoothstep(0.03, 0.4, cOwn.g)); // fair hair is paler in the sun than its colour on a card
+  cOwn.gb = max(cOwn.gb, cOwn.r * vec2(0.3, 0.075)); // red hair is copper where the light is on it, never pure red
+  float cPart = dot(cBase, vec3(1.0)) / max(1e-4, dot(texelFetch(uPal, ivec2(1, int(vRow + 0.5)), 0).rgb, vec3(0.84))) - 1.0; // this strand against the hair as a whole
+  figShift = clamp(cPart, -1.0, 1.0) * 0.14;
+  // Light hair glows from strand to strand: less dark between them than in dark hair.
+  float cFair = smoothstep(0.03, 0.4, dot(cOwn, vec3(0.3, 0.6, 0.1)));
+  diffuseColor.rgb = cOwn * 0.84 * (1.0 + cPart * mix(1.0, 0.72, cFair));
+  diffuseColor.rgb *= mix(mix(0.22, 0.45, cFair), 1.0, smoothstep(0.05, 0.85, vSky)) * (1.0 + (vTone - 0.5) * mix(0.56, 0.44, cFair)) * mix(vec3(1.04, 1.0, 0.95), vec3(0.97, 1.0, 1.02), vTone);
+} else if (cSlot == 1 || (cSlot == 10 && vLayer > 9.5)) {
+  // Brows are darker than fair hair and lighter than black hair; lashes go some way with them.
+  vec3 cOwn = texelFetch(uPal, ivec2(1, int(vRow + 0.5)), 0).rgb;
+  float cFair = smoothstep(0.03, 0.4, dot(cOwn, vec3(0.3, 0.6, 0.1)));
+  diffuseColor.rgb = cSlot == 1 ? diffuseColor.rgb * mix(1.25, 0.72, cFair) * vec3(1.05, 1.0, 0.9) : mix(vec3(0.012, 0.009, 0.007), cOwn * 0.3, 0.6);
+}`;
+};
+
+/** After the normal. */
+export const HAIR_WAY = /* glsl */ `
+if (cHair) {
+  figHair = 1.0;
+  normal *= faceDirection; // a lock is seen from both sides; its light is the head's
+  bool cLoose = dot(vStrand, vStrand) > 0.01;
+  figWay = cLoose ? vStrand : (viewMatrix * vec4(0.0, -1.0, 0.0, 0.0)).xyz; // a smooth cap's hair falls
+  if (!cLoose) figWay -= normal * dot(figWay, normal);
+  figWay = normalize(figWay + vec3(1e-5));
+}
+`;
+
+/** After the sky (CROWD_SKY): what is mirrored along strands is spread out thin. */
+export const HAIR_SKY = 'if (figHair > 0.5) reflectedLight.indirectSpecular *= 0.3;';
+
+const LIGHT = /* glsl */ `
+if ( figHair > 0.5 ) {
+  float hNL = dot( geometryNormal, directLight.direction );
+  float hIn = saturate( ( hNL + 0.35 ) / 1.35 ); // light goes into hair and comes out a little further on
+  vec3 hHalf = normalize( directLight.direction + geometryViewDir );
+  float hA = dot( normalize( figWay + geometryNormal * ( figShift + 0.1 ) ), hHalf );
+  float hB = dot( normalize( figWay + geometryNormal * ( figShift - 0.12 ) ), hHalf );
+  float hOut = pow( max( 0.0, 1.0 - hA * hA ), 42.0 ), hThrough = pow( max( 0.0, 1.0 - hB * hB ), 9.0 );
+  vec3 hOwn = material.diffuseContribution;
+  float hSide = smoothstep( -0.25, 0.6, hNL );
+  float hEdge = 1.0 - saturate( dot( geometryNormal, geometryViewDir ) );
+  float hBack = pow( saturate( - dot( geometryViewDir, directLight.direction ) ), 3.0 ) * hEdge * hEdge;
+  reflectedLight.directSpecular += directLight.color * ( hSide * ( hOut * 0.022 + hThrough * 0.32 * hOwn ) + hBack * ( hOwn * 0.7 + 0.01 ) );
+  reflectedLight.directDiffuse += directLight.color * hIn * 0.8 * BRDF_Lambert( hOwn );
+  return;
+}
+`;
+const START = /void RE_Direct_Physical\([^)]*\)\s*\{/;
+if (!START.test(figureLights)) console.warn('hairLook: three.js light chunk changed, hair keeps the plain light');
+/** The figures' light with hair's in it. */
+export const hairLights = figureLights.replace(START, (s) => s + LIGHT);

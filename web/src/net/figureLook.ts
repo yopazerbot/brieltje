@@ -95,7 +95,7 @@ float figSlot = floor( vMapUv.x * 16.0 );
 const SKIN_SUM = /* glsl */ `
   float figNL = dot( geometryNormal, directLight.direction );
   vec3 figIn = irradiance;
-  if ( figSkin > 0.5 ) figIn = saturate( ( vec3( figNL ) + vec3( 0.32, 0.12, 0.06 ) ) / vec3( 1.32, 1.12, 1.06 ) ) * directLight.color;
+  if ( figSkin > 0.5 ) figIn = saturate( ( vec3( figNL ) + vec3( 0.24, 0.11, 0.06 ) ) / vec3( 1.24, 1.11, 1.06 ) ) * directLight.color;
   if ( figFuzz > 0.0 ) {
     float rim = pow( 1.0 - saturate( dot( geometryNormal, geometryViewDir ) ), 4.0 );
     reflectedLight.directDiffuse += irradiance * figFuzz * rim * 0.16 * RECIPROCAL_PI * ( material.diffuseContribution + 0.06 );

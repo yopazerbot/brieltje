@@ -7,6 +7,7 @@ and the distance keep the figure of tools/player.py, whose skeleton and movement
 One file a body: everyday_man.glb, everyday_woman.glb, each with a near mesh and a lighter one.
 
 MPFB gives the body, the skin, the hair, the clothes and the shoes (as in tools/crowd.py). What is different here:
+  - The hair: strips of loose locks laid over MPFB's smooth cap (tools/hair_cards.py).
   - The base pose: the players' skeleton has its arms straight out to the sides, MPFB's people have them half down, and so
     are they nearly always in the game. So these are laid on the skeleton with its arms lowered by ARMS_DOWN about the
     shoulder; the page works out the bones' own places for that pose (the angle is in the file).
@@ -25,11 +26,12 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.join(HERE, "..")
 sys.path.insert(0, HERE)
 import crowd  # noqa: E402
+import hair_cards  # noqa: E402
 from crowd import M, SIDES, W  # noqa: E402
 
 LOOKS = {
-    "man": ("player", dict(M, age=0.44, muscle=0.6, weight=0.48), "young_m", "jacket", "shoes05", "short02", "eyebrow002"),
-    "woman": ("player", dict(W, age=0.42, muscle=0.5, weight=0.45), "young_f", "jumper", "shoes06", "ponytail01", "eyebrow009"),
+    "man": ("player", dict(M, age=0.44, muscle=0.6, weight=0.48), "young_m", "jacket", "shoes05", "short02"),
+    "woman": ("player", dict(W, age=0.42, muscle=0.5, weight=0.45), "young_f", "jumper", "shoes06", "ponytail01"),
 }
 crowd.EVERY.update(LOOKS)
 SKELETON = {"man": "player.glb", "woman": "player_woman.glb"}
@@ -129,7 +131,7 @@ def main():
         near = crowd.build(look, F)
         mid = crowd.lighter(near, look + "_mid", MID_TRIS)
         extras = dict(kind="player", bones=bones, armsDown=ARMS_DOWN)
-        meshes = [(n, extras, crowd.arrays(o, crowd.shade(o, set()), bones)) for o, n in ((near, look), (mid, look + "_mid"))]
+        meshes = [(n, extras, hair_cards.grow(LOOKS[look][5], crowd.arrays(o, crowd.shade(o, set()), bones), share)) for o, n, share in ((near, look, 1.0), (mid, look + "_mid", 0.28))]
         path = os.path.join(a.out, f"everyday_{look}.glb")
         crowd.write(path, meshes)
         print(f"LOOK {look}: near {crowd.tris(near)}, mid {crowd.tris(mid)}, points {len(meshes[0][2][0])}, size {size:.3f}, tall {max(p.z for p in F.co):.3f}")

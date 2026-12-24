@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { CROWD_COLOUR, CROWD_FRAG, CROWD_NORMAL, CROWD_ROUGH, CROWD_SKY, crowdGeometry, crowdPictures, ownPictures } from '../world/crowd';
-import { figureLights } from './figureLook';
+import { HAIR_FRAG, HAIR_SKY, HAIR_VERT, HAIR_VERT_PARS, HAIR_WAY, hairColour, hairLights } from './hairLook';
+import { softCut } from '../world/softCut';
 
 /**
  * Players in everyday clothes (shared/look.mjs OUTFITS): a person with a real skin, hair and clothes in place of the
@@ -22,13 +23,23 @@ export interface Everyday {
   normal: THREE.Texture;
 }
 
-/** Trousers, shoes and the small things: everyone's; the skin, the hair and the top are the player's own. */
+/** Trousers, shoes and the small things: everyone's; the skin, the hair, the eyes (5) and the top are the player's own. */
 const REST = ['', '', '', '#3a4150', '#4a4642', '#6b6f76', '#6b6f76', '#34415a', '#222326', '#d9d6cf', '#17181a', '#b9bec6', '#0c0d0f', '#2a2420', '#a8605a', '#161616'];
+
+/** Eyes that go with a skin and a hair colour (shared/look.mjs HAIRS): grey-blue with fair hair, green with red, brown with dark. */
+export function irisOf(skin: string, hair: string): string {
+  const [s, h] = [skin, hair].map((x) => new THREE.Color(x).getHSL({ h: 0, s: 0, l: 0 }, THREE.SRGBColorSpace));
+  if (s.l < 0.42 || h.l < 0.1) return '#3c2617'; // dark brown
+  if (h.s < 0.1) return '#636e76'; // with grey hair: grey
+  if (h.l > 0.42) return '#5a6874'; // with blond: blue-grey
+  if (h.l > 0.3) return h.h < 0.06 ? '#5b6546' : '#665331'; // with red: green; with light brown: hazel
+  return '#50331f';
+}
 
 function palette(skin: string, hair: string, top: string): THREE.DataTexture {
   const data = new Uint8Array(16 * 4);
   const c = new THREE.Color();
-  [skin, hair, top, ...REST.slice(3)].forEach((hex, i) => {
+  [skin, hair, top, REST[3], REST[4], irisOf(skin, hair), ...REST.slice(6)].forEach((hex, i) => {
     c.setStyle(hex, THREE.NoColorSpace); // the hex's own (sRGB) numbers: the texture is decoded as sRGB
     data.set([Math.round(c.r * 255), Math.round(c.g * 255), Math.round(c.b * 255), 255], i * 4);
   });
@@ -48,29 +59,30 @@ export function everydayCloth(of: Everyday, skin: string, hair: string, top: str
       .replace('#include <common>', `#include <common>
 attribute vec2 cAt;
 attribute vec2 cWhat;
-attribute float cShade;
 varying vec2 vAt;
 varying float vSky;
 varying float vFade;
 flat varying float vSlot;
 flat varying float vRow;
-flat varying float vLayer;`)
+flat varying float vLayer;
+${HAIR_VERT_PARS}`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
 vAt = cAt;
-vSky = cShade;
 vFade = 1.0;
 vRow = 0.0;
 vSlot = cWhat.x > 30.5 && cWhat.x < 31.5 ? 31.0 : mod(cWhat.x, 16.0);
-vLayer = cWhat.y;`);
+vLayer = cWhat.y;
+${HAIR_VERT}`);
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\n${CROWD_FRAG}`)
-      .replace('#include <color_fragment>', `${CROWD_COLOUR}\n#include <color_fragment>`) // before it: the paint look's splats come right after (world/paintOn.ts)
+      .replace('#include <common>', `#include <common>\n${CROWD_FRAG}\n${HAIR_FRAG}`)
+      .replace('#include <color_fragment>', `${hairColour(CROWD_COLOUR)}\n#include <color_fragment>`) // before it: the paint look's splats come right after (world/paintOn.ts)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\n${CROWD_ROUGH}`)
-      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${CROWD_NORMAL}`)
-      .replace('#include <lights_physical_pars_fragment>', figureLights)
-      .replace('#include <aomap_fragment>', `#include <aomap_fragment>\n${CROWD_SKY}`);
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${CROWD_NORMAL}\n${HAIR_WAY}`)
+      .replace('#include <lights_physical_pars_fragment>', hairLights)
+      .replace('#include <aomap_fragment>', `#include <aomap_fragment>\n${CROWD_SKY}\n${HAIR_SKY}`);
   };
   m.customProgramCacheKey = () => 'everyday';
+  softCut(m); // the strands' ends
   m.addEventListener('dispose', () => pal.dispose());
   return m;
 }
@@ -112,6 +124,9 @@ export async function loadEveryday(i: number, renderer: THREE.WebGLRenderer, ske
     const src = meshes.find((m) => m.name.endsWith('_mid') === mid);
     if (!src) throw new Error(`${FILES[i]}.glb: a mesh is missing`);
     const geo = crowdGeometry(src, (b) => names.indexOf(b));
+    const own = geo.getAttribute('cShade') as THREE.InterleavedBufferAttribute;
+    geo.deleteAttribute('cShade');
+    geo.setAttribute('cLock', new THREE.InterleavedBufferAttribute(own.data, 4, 0, true));
     geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0.9, 0), 1.9); // any pose, lying down too
     // Where each point is with the arms straight out: the paint's spots are kept in that pose (world/paintOn.ts).
     const { position, normal, skinIndex, skinWeight } = geo.attributes;

@@ -48,39 +48,40 @@ SIDES = (("L", "l", 1), ("R", "r", -1))
 
 M = dict(gender=1.0, age=0.5, muscle=0.55, weight=0.5, proportions=0.5, height=0.5, cupsize=0.5, firmness=0.5)
 W = dict(M, gender=0.0, muscle=0.45, weight=0.45, proportions=0.65)
-# look: (kind, MPFB's sliders, skin, clothes, shoes, hair, eyebrows)
+# look: (kind, MPFB's sliders, skin, clothes, shoes, hair)
 LOOKS = {
-    "man_jacket": ("man", dict(M, age=0.62, weight=0.56), "mid_m", "jacket", "shoes01", "short02", "eyebrow001"),
-    "man_shirt": ("man", dict(M, age=0.5, muscle=0.6), "young_m", "shirt", "shoes02", "short01", "eyebrow002"),
-    "man_jumper": ("man", dict(M, age=0.45, weight=0.45), "young_m", "jumper", "shoes05", "short04", "eyebrow004"),
-    "woman_jacket": ("woman", dict(W, age=0.45), "young_f", "jacket", "shoes04", "ponytail01", "eyebrow009"),
-    "woman_jumper": ("woman", dict(W, age=0.58, weight=0.52), "mid_f", "jumper", "shoes06", "long01", "eyebrow010"),
-    "woman_skirt": ("woman", dict(W, age=0.6), "mid_f", "skirt", "shoes03", "bob02", "eyebrow009"),
-    "elder_suit": ("elder", dict(M, age=0.9, muscle=0.4, weight=0.62), "old_m", "suit", "shoes03", "short02", "eyebrow001"),
-    "elder_jacket": ("elder", dict(W, age=0.88, weight=0.6), "old_f", "jacket", "shoes04", "ponytail01", "eyebrow010"),
-    "teen_jumper": ("teen", dict(M, age=0.38, muscle=0.45, weight=0.38, height=0.6), "young_m", "jumper", "shoes05", "short03", "eyebrow004"),
-    "teen_stripes": ("teen", dict(W, age=0.38, weight=0.38, height=0.7), "young_f", "stripes", "shoes06", "long01", "eyebrow009"),
-    "child_jumper": ("child", dict(M, age=0.14, gender=0.6, muscle=0.5), "young_m", "jumper", "shoes05", "short03", "eyebrow004"),
-    "child_jacket": ("child", dict(W, age=0.14, gender=0.3, muscle=0.5), "young_f", "jacket", "shoes06", "ponytail01", "eyebrow009"),
-    "cyclist_jacket": ("cyclist", dict(M, age=0.55), "mid_m", "jacket", "shoes02", "short01", "eyebrow001"),
+    "man_jacket": ("man", dict(M, age=0.62, weight=0.56), "mid_m", "jacket", "shoes01", "short02"),
+    "man_shirt": ("man", dict(M, age=0.5, muscle=0.6), "young_m", "shirt", "shoes02", "short01"),
+    "man_jumper": ("man", dict(M, age=0.45, weight=0.45), "young_m", "jumper", "shoes05", "short04"),
+    "woman_jacket": ("woman", dict(W, age=0.45), "young_f", "jacket", "shoes04", "ponytail01"),
+    "woman_jumper": ("woman", dict(W, age=0.58, weight=0.52), "mid_f", "jumper", "shoes06", "long01"),
+    "woman_skirt": ("woman", dict(W, age=0.6), "mid_f", "skirt", "shoes03", "bob02"),
+    "elder_suit": ("elder", dict(M, age=0.9, muscle=0.4, weight=0.62), "old_m", "suit", "shoes03", "short02"),
+    "elder_jacket": ("elder", dict(W, age=0.88, weight=0.6), "old_f", "jacket", "shoes04", "ponytail01"),
+    "teen_jumper": ("teen", dict(M, age=0.38, muscle=0.45, weight=0.38, height=0.6), "young_m", "jumper", "shoes05", "short03"),
+    "teen_stripes": ("teen", dict(W, age=0.38, weight=0.38, height=0.7), "young_f", "stripes", "shoes06", "long01"),
+    "child_jumper": ("child", dict(M, age=0.14, gender=0.6, muscle=0.5), "young_m", "jumper", "shoes05", "short03"),
+    "child_jacket": ("child", dict(W, age=0.14, gender=0.3, muscle=0.5), "young_f", "jacket", "shoes06", "ponytail01"),
+    "cyclist_jacket": ("cyclist", dict(M, age=0.55), "mid_m", "jacket", "shoes02", "short01"),
 }
 # The zombies of tools/zombies.py the same way, on their own skeletons (web/public/models/zombies.glb): shabby, no wounds.
 HORDE = {
-    "zombie_shirt": ("shirt", dict(M, age=0.6, weight=0.3, muscle=0.35), "dead", "suit", "shoes03", "short02", "eyebrow001"),
-    "zombie_hoodie": ("hoodie", dict(M, age=0.42, weight=0.32, muscle=0.4), "dead", "jumper", "shoes05", "short03", "eyebrow004"),
-    "zombie_overall": ("overall", dict(M, age=0.75, weight=0.68), "dead", "work", "shoes02", "short04", "eyebrow001"),
-    "zombie_farmer": ("farmer", dict(M, age=0.8, weight=0.95, muscle=0.4), "dead", "stripes", "shoes01", "short01", "eyebrow002"),
-    "zombie_big": ("big", dict(M, age=0.6, weight=0.72, muscle=0.95), "dead", "jacket", "shoes02", "short01", "eyebrow001"),
+    "zombie_shirt": ("shirt", dict(M, age=0.6, weight=0.3, muscle=0.35), "dead", "suit", "shoes03", "short02"),
+    "zombie_hoodie": ("hoodie", dict(M, age=0.42, weight=0.32, muscle=0.4), "dead", "jumper", "shoes05", "short03"),
+    "zombie_overall": ("overall", dict(M, age=0.75, weight=0.68), "dead", "work", "shoes02", "short04"),
+    "zombie_farmer": ("farmer", dict(M, age=0.8, weight=0.95, muscle=0.4), "dead", "stripes", "shoes01", "short01"),
+    "zombie_big": ("big", dict(M, age=0.6, weight=0.72, muscle=0.95), "dead", "jacket", "shoes02", "short01"),
 }
 # The young footballers: the same people in a kit (`kit`), for a figure whose colours name its socks' (villagers.ts lookOf).
 KIT = {
-    "child_kit_a": ("child", dict(M, age=0.14, gender=0.6, muscle=0.5), "young_m", "kit", "shoes05", "short02", "eyebrow004"),
-    "child_kit_b": ("child", dict(W, age=0.14, gender=0.3, muscle=0.5), "young_f", "kit", "shoes05", "ponytail01", "eyebrow009"),
-    "child_kit_c": ("child", dict(M, age=0.15, gender=0.6, muscle=0.5, weight=0.42), "young_m", "kit", "shoes05", "short01", "eyebrow002"),
-    "teen_kit_a": ("teen", dict(M, age=0.38, muscle=0.5, weight=0.4, height=0.6), "young_m", "kit", "shoes05", "short04", "eyebrow004"),
-    "teen_kit_b": ("teen", dict(W, age=0.38, weight=0.4, height=0.7), "young_f", "kit", "shoes05", "ponytail01", "eyebrow009"),
+    "child_kit_a": ("child", dict(M, age=0.14, gender=0.6, muscle=0.5), "young_m", "kit", "shoes05", "short02"),
+    "child_kit_b": ("child", dict(W, age=0.14, gender=0.3, muscle=0.5), "young_f", "kit", "shoes05", "ponytail01"),
+    "child_kit_c": ("child", dict(M, age=0.15, gender=0.6, muscle=0.5, weight=0.42), "young_m", "kit", "shoes05", "short01"),
+    "teen_kit_a": ("teen", dict(M, age=0.38, muscle=0.5, weight=0.4, height=0.6), "young_m", "kit", "shoes05", "short04"),
+    "teen_kit_b": ("teen", dict(W, age=0.38, weight=0.4, height=0.7), "young_f", "kit", "shoes05", "ponytail01"),
 }
 EVERY = {**LOOKS, **HORDE, **KIT}
+BROW = "eyebrow001"  # everyone's: the one whose picture is in the stack (another's shape lies beside it: half of the villagers had one brow or none)
 BROAD = {"big": 1.3, "overall": 1.06, "farmer": 1.04}  # how much broader than its own height asks for a trunk is
 HEAD = {"child": 1.13, "teen": 1.05, "big": 1.16}  # how much bigger a head is made: a child's is a larger part of it
 NEAR_TRIS, MID_TRIS = 15000, 4200
@@ -167,7 +168,7 @@ def person(look, pack, bend=True):
     from bl_ext.blender_org.mpfb.services.humanservice import HumanService
     from bl_ext.blender_org.mpfb.services.targetservice import TargetService
 
-    kind, sliders, skin, suit, shoes, hair, brow = EVERY[look]
+    kind, sliders, skin, suit, shoes, hair = EVERY[look]
     before = set(bpy.data.objects)
     m = TargetService.get_default_macro_info_dict()
     m.update(sliders)
@@ -176,7 +177,7 @@ def person(look, pack, bend=True):
     HumanService.add_builtin_rig(h, "game_engine", import_weights=True)
     rig = next(o for o in bpy.data.objects if o not in before and o.type == "ARMATURE")
     parts = {"body": h}
-    for name, sort, path in (("eyes", "Eyes", "eyes/low-poly/low-poly"), ("brows", "Eyebrows", f"eyebrows/{brow}/{brow}"), ("lashes", "Eyelashes", "eyelashes/eyelashes01/eyelashes01"),
+    for name, sort, path in (("eyes", "Eyes", "eyes/low-poly/low-poly"), ("brows", "Eyebrows", f"eyebrows/{BROW}/{BROW}"), ("lashes", "Eyelashes", "eyelashes/eyelashes01/eyelashes01"),
                              ("hair", "Hair", f"hair/{hair}/{hair}"), ("cloth", "Clothes", "clothes/{0}/{0}".format(KIT_AT[4] if suit == "kit" else CLOTH[suit][1])), ("shoes", "Clothes", f"clothes/{shoes}/{shoes}")):
         had = set(bpy.data.objects)
         HumanService.add_mhclo_asset(os.path.join(pack, path + ".mhclo"), h, asset_type=sort, material_type="MAKESKIN", set_up_rigging=True, interpolate_weights=True, import_weights=True, subdiv_levels=0)
@@ -755,7 +756,7 @@ def kit(F, got, T, skin_faces, skin_uv, skin):
 
 def dress(look, got, pack, T):
     """The parts in one mesh, each face with its colour slot and its place in its picture."""
-    kind, _, skin, suit, shoes, hair, _ = EVERY[look]
+    kind, _, skin, suit, shoes, hair = EVERY[look]
     F = Mesh()
     b = got["body"]
     faces, uv, layer, slot = [], [], [], []

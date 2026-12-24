@@ -75,6 +75,7 @@ float figSkin = 0.0, figFuzz = 0.0;
 
 export const CROWD_COLOUR = /* glsl */ `
 int cSlot = int(vSlot + 0.5);
+float cHairy = 0.0;
 vec3 cBase = cSlot == 31 ? vec3(0.5) : texelFetch(uPal, ivec2(cSlot, int(vRow + 0.5)), 0).rgb;
 if (vLayer > -0.5) {
   vec4 cPic = texture(uColour, vec3(vAt, vLayer));
@@ -82,16 +83,18 @@ if (vLayer > -0.5) {
   vec2 cPx = fwidth(vAt) * 1024.0;
   if (vLayer > 9.5 && cPic.a * (1.0 + 0.3 * max(0.0, log2(max(cPx.x, cPx.y)))) < 0.42) discard;
   cBase *= cPic.rgb * 2.0;
+  if (cSlot == 0 && vLayer > 9.5) cHairy = clamp((1.0 - cPic.a) * 2.5, 0.0, 1.0); // the scalp's stubble, a shade under the brows
   // The eyes' picture has blue-green irises: brown ones for a dark skin and for half of the others, grey-blue for the rest.
   if (cSlot == 31 && vLayer > 9.5) {
     float cIris = smoothstep(0.02, 0.09, cBase.g - cBase.r);
     float cLum = dot(cBase, vec3(0.3, 0.6, 0.1));
-    bool cBrown = texelFetch(uPal, ivec2(0, int(vRow + 0.5)), 0).g < 0.28 || fract(vRow * 0.618) < 0.5;
-    cBase = mix(cBase, cBrown ? cLum * vec3(0.85, 0.42, 0.18) : mix(cBase, vec3(cLum), 0.55) * 0.8, cIris);
+    vec3 cEye = texelFetch(uPal, ivec2(0, int(vRow + 0.5)), 0).g < 0.28 || fract(vRow * 0.618) < 0.5 ? vec3(0.36, 0.15, 0.06) : vec3(0.45, 0.6, 0.72);
+    cBase = mix(cBase, cLum * cEye, cIris);
   }
 }
 // The palette's light skins were picked for the plain figures: a real one sends back about half of the light at most.
 if (cSlot == 0) cBase *= mix(1.0, 0.68, smoothstep(0.08, 0.6, dot(cBase, vec3(0.3, 0.6, 0.1))));
+if (cHairy > 0.0) cBase = mix(cBase, texelFetch(uPal, ivec2(1, int(vRow + 0.5)), 0).rgb * 0.7, cHairy * 0.9);
 diffuseColor.rgb = cBase;
 bool cCloth = cSlot == 2 || cSlot == 3 || cSlot == 5 || cSlot == 6;
 figSkin = cSlot == 0 ? 1.0 : 0.0;
@@ -178,7 +181,7 @@ export function crowdGeometry(src: THREE.Mesh, bone: (name: string) => number): 
   const ids = new Uint8Array(n * 4);
   const joint = (from.skinIndex ?? from.joints_0) as THREE.BufferAttribute;
   for (let i = 0; i < n; i++) {
-    shade[i * 4] = Math.round(from.color.getX(i) * 255);
+    for (let c = 0; c < 4; c++) shade[i * 4 + c] = Math.round(from.color.getComponent(i, c) * 255); // the sky it sees; the rest is the players' hair's (net/hairLook.ts)
     for (let c = 0; c < 4; c++) ids[i * 4 + c] = map[joint.getComponent(i, c)] ?? 0;
   }
   geo.setAttribute('cShade', new THREE.InterleavedBufferAttribute(new THREE.InterleavedBuffer(shade, 4), 1, 0, true));

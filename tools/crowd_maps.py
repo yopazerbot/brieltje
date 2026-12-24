@@ -4,7 +4,7 @@
 
 From the MakeHuman system assets (CC0; `makehuman_system_assets_cc0.zip`, unpacked, not in the repository), laid out as
 tools/crowd_layout.py says, as two texture arrays compressed for the graphics chip (KTX2, Basis Universal):
-`colour.ktx2` (20 pictures) and `normal.ktx2` (the first 10).
+`colour.ktx2` (21 pictures) and `normal.ktx2` (the first 10).
 
 A villager's colours are its own (the palette), so a picture holds how much lighter or darker, and for skin how much
 redder, each point is than its garment's (or the skin's) own middle: half of that, so that twice as light still fits.
@@ -21,10 +21,16 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from crowd_layout import CLOTH, DEAD, DIRT, FACE_AT, FIXED, HAIR_AT, KIT_AT, KNIT, LAYERS, NORMALS, PATCH, SHOE_AT, SKIN_LAYER, SKIN_RECTS, SKINS, TOP  # noqa: E402
+from crowd_layout import CLOTH, DEAD, DIRT, FACE_AT, FIXED, HAIR_AT, KIT_AT, KNIT, LAYERS, NORMALS, PATCH, SHOE_AT, SKIN_LAYER, SKIN_RECTS, SKINS, STRANDS, TOP  # noqa: E402
+import hair_strands  # noqa: E402
 from ktx2 import RUNNER, fetch_encoder  # noqa: E402
 
 EYES_AT = ((0.837, 0.5225), (0.837, 0.453))  # the eyes in MakeHuman's skin picture (u, v)
+# Its left brow's middle line there, from the nose out (the right one is its mirror about MIDDLE_V), and the hairline from the
+# forehead's middle round an ear to the nape (v from that middle, u), where tools/hair_cards.py has it.
+MIDDLE_V = 0.4832
+BROW_AT = ((0.8285, 0.4961), (0.8268, 0.5034), (0.8247, 0.5097), (0.8242, 0.5165), (0.8248, 0.5233), (0.8274, 0.5354), (0.8312, 0.5480))
+SCALP_AT = ((0.0, 0.767), (0.04, 0.773), (0.06, 0.78), (0.08, 0.798), (0.10, 0.83), (0.12, 0.838), (0.16, 0.839), (0.18, 0.855), (0.20, 0.876), (0.22, 0.892), (0.36, 0.888))
 # Makers' marks on MakeHuman's shoes: where (left, top, right, bottom of the picture) and how dark to how light they are.
 MARKS = {
     "shoes05": ((0.205, 0.545, 0.392, 0.72, 0, 0.42), (0.585, 0.545, 0.79, 0.70, 0, 0.42), (0.265, 0.155, 0.325, 0.215, 0, 1)),
@@ -155,6 +161,29 @@ def put(a, part, x, y, w, h):
     a[y0:y1, x0:x1] = np.dstack(chans)
 
 
+def hairiness(c, ref, n):
+    """Where hair grows on MakeHuman's skin (its picture `c`, `n` across, linear): the shaved scalp's stubble, and a shade under
+    the brows. That skin without it, and how much of each point is hair, 0 to 1: the page gives it the hair's own colour."""
+    yy, xx = np.mgrid[0:n, 0:n].astype(np.float32)
+    u, v = (xx + 0.5) / n, 1 - (yy + 0.5) / n
+    off = np.abs(v - MIDDLE_V)
+    edge = np.interp(off, *zip(*SCALP_AT))
+    scalp = np.clip((edge + 0.004 - u) / 0.018, 0, 1) * (u > 0.63) * (off < 0.345)
+    scalp = scalp * scalp * (3 - 2 * scalp)
+    dark = np.clip((1.0 - lum(c) / lum(ref)) * 1.7, 0, 1)
+    hair = scalp * np.clip(0.5 + dark, 0, 1)
+    bare = ref * np.array([1.0, 0.97, 0.94]) * (0.96 + 0.1 * np.clip(lum(c) / lum(ref) - 0.6, 0, 0.6))[..., None]
+    line = np.array(BROW_AT)
+    a, b = line[:-1], line[1:]
+    p = np.dstack([u, MIDDLE_V + off])[..., None, :]
+    t = np.clip(((p - a) * (b - a)).sum(-1) / ((b - a) ** 2).sum(-1), 0, 1)
+    d = np.linalg.norm(a + (b - a) * t[..., None] - p, axis=-1)
+    along = (np.take_along_axis(t, d.argmin(-1)[..., None], -1)[..., 0] + d.argmin(-1)) / len(a)
+    wide = np.interp(along, (0, 0.3, 1), (0.0036, 0.0032, 0.0017))
+    brow = 0.5 * np.exp(-((d.min(-1) / wide) ** 2)) * np.interp(along, (0, 0.18, 0.8, 1), (0.35, 1, 0.9, 0.5)) * (u > 0.63)
+    return c + (bare - c) * scalp[..., None], np.clip(np.maximum(hair, brow), 0, 1)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--pack", default=str(ROOT / "tools/.bin/mpfb_pack/data"))
@@ -244,8 +273,9 @@ def main():
     nor[KNIT] = to_normal(stitch, 14)
 
     lash = load(only(pack / "eyelashes/eyelashes01", ".png"), 512, "RGBA")
+    lash[..., 3] = np.clip(hair_strands.lashes(pack / "eyelashes/eyelashes01/eyelashes01.obj", lash[..., 3], 512) * 1.25, 0, 1)
     eye = lin(load(pack / "eyes/materials/bluegreen_eye.png", 512))
-    brow = load(only(pack / "eyebrows/eyebrow001", ".png"), 512, "RGBA")
+    brow = hair_strands.brows(pack / "eyebrows/eyebrow001/eyebrow001.obj", 512)  # tools/crowd.py BROW
     for name, asset in SKINS.items():
         layer = SKIN_LAYER[name]
         c = lin(load(only(pack / "skins" / asset, "diffuse"), 2048))
@@ -256,17 +286,19 @@ def main():
         # MakeHuman's web address, in a corner no face uses: plain skin over it.
         c[round(0.735 * 2048):, round(0.968 * 2048):] = c[round(0.4 * 2048), round(0.8 * 2048)]
         head = crop(SKIN_RECTS["head"][0])
-        h, w = L.shape
+        h, w = head.shape[:2]
         ref = np.median(head[round(0.32 * h):round(0.68 * h), round(0.52 * w):round(0.8 * w)].reshape(-1, 3), 0)  # the face's own colour: the palette's skin
+        c, hair = hairiness(c, ref, 2048)
+        c = np.dstack([c / ref * 0.45, 1 - 0.4 * hair])  # in the alpha, 1 for none to 0.6: over the 0.42 where the page cuts
         for src, to in SKIN_RECTS.values():
-            put(col[layer, ..., :3], np.clip(crop(src) / ref, 0, 2) * 0.45, to[0], to[1], to[2] - to[0], to[3] - to[1])
+            put(col[layer], np.clip(crop(src), 0, 1), to[0], to[1], to[2] - to[0], to[3] - to[1])
         n = N
         col[layer, round((1 - PATCH[3]) * n):round((1 - PATCH[1]) * n), round(PATCH[0] * n):round(PATCH[2] * n), :3] = 0.48
         x, y, s = FACE_AT["eye"]
         put(col[layer, ..., :3], eye, x, y, s, s)
-        for key, pic in (("brow", brow), ("lash", lash)):
+        for key, light, has in (("brow", *brow), ("lash", np.full((512, 512), 0.4, np.float32), lash[..., 3])):
             x, y, s = FACE_AT[key]
-            put(col[layer], np.dstack([np.full(pic.shape[:2] + (3,), 0.4, np.float32), pic[..., 3]]), x, y, s, s)
+            put(col[layer], np.dstack([light, light, light, has]), x, y, s, s)
 
     # The zombies' skin: the old man's, nearly without its red, blotchy, dark round the eyes; its irises pale. No wounds.
     blot, fine_ = cloud(N, 5, 3), cloud(N, 23, 4)
@@ -297,6 +329,8 @@ def main():
         L, m = lum(lin(p[..., :3])), p[..., 3] > 0.5
         v = spread(np.repeat((np.clip(L / L[m].mean(), 0, 6) ** 0.95 * 0.42)[..., None], 3, 2), m, 20)
         put(col[layer], np.dstack([v, p[..., 3]]), x, y, s, s)
+    c, alpha = hair_strands.picture(N)
+    col[STRANDS] = np.dstack([spread(np.repeat(c[..., None], 3, 2), alpha > 0.5, 20), alpha])
 
     OUT.mkdir(parents=True, exist_ok=True)
     wasm = fetch_encoder()

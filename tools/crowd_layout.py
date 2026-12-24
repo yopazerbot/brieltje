@@ -61,7 +61,10 @@ SKIN_LAYER["dead"] = 18
 HAIR_AT = {"short01": (16, 0, 0, 0.5), "short02": (16, 0.5, 0, 0.5), "short03": (16, 0, 0.5, 0.5), "short04": (16, 0.5, 0.5, 0.5),
            "ponytail01": (17, 0, 0, 0.5), "long01": (17, 0.5, 0, 0.5), "bob02": (17, 0, 0.5, 0.5), "bob01": (17, 0.5, 0.5, 0.5)}
 DEAD, DIRT = 18, 19  # the zombies' skin (an old skin gone grey and blotchy) and a repeating picture of dirt
-LAYERS, NORMALS = 20, 10
+STRANDS = 20  # loose locks (tools/hair_strands.py), for the players' own hair (tools/hair_cards.py)
+LOCKS = (8, 4)  # so many of them across and down that picture; the rows are in tools/hair_strands.py
+SOLID = (0.988, 0.988, 0.008)  # and a bit of hair without strands (x, y down, half its size), for what lies under them
+LAYERS, NORMALS = 21, 10
 # The parts of MakeHuman's skin picture that show (u0, v0, u1, v1) and where they go; the eyes', brows' and lashes' own pictures beside them.
 SKIN_RECTS = {
     "head": ((0.638, 0.146, 0.997, 0.821), (0.002, 0.002, 0.535, 0.998)),
@@ -72,6 +75,13 @@ FACE_AT = {"eye": (0.545, 0.5, 0.225), "brow": (0.775, 0.5, 0.22), "lash": (0.54
 PATCH = (0.8, 0.77, 0.97, 0.97)  # plain skin, for the rest (a wrist, a leg)
 # Not to be seen: the inside of the mouth and of the eyes' sockets.
 INSIDE = ((0.0, 0.54, 0.155, 0.64), (0.768, 0.0, 0.93, 0.14))
+
+
+def lock_at(i):
+    """Where loose lock `i` lies in its picture: (u0, v0, u1, v1), v down from its root to its tip, a little inside its cell."""
+    x, y = i % LOCKS[0], i // LOCKS[0]
+    pad = 0.004
+    return x / LOCKS[0] + pad, y / LOCKS[1] + pad, (x + 1) / LOCKS[0] - pad, (y + 1) / LOCKS[1] - pad
 
 
 def skin_place(uv, own=None):
