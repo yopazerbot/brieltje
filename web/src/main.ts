@@ -9,6 +9,7 @@ import { MotionBlurPass } from './motionBlurPass';
 import { rideFrame, ridesNear } from './rideFrames';
 import { LazyAOPass, LazySMAAPass } from './lazyPasses';
 import { SamplesPass } from './samplesPass';
+import { setSoftCuts } from './world/softCut';
 import { SceneComposer } from './sceneComposer';
 import { AimAssist } from './controls/aimAssist';
 import { NO_INPUT } from './controls/input';
@@ -881,6 +882,7 @@ function applyQuality(q: Quality): void {
   ao.setWanted(preset.ao !== 'off');
   smaa.setWanted(preset.smaa);
   setSamples(phone ? 0 : preset.samples);
+  setSoftCuts(!phone && preset.samples > 0); // leaves' edges and wires, by the samples (world/softCut.ts)
   sun.castShadow = preset.shadowMap > 0;
   sun.shadow.radius = preset.shadowSoft; // softer edges on the bigger presets (graphics.ts)
   if (preset.shadowMap && sun.shadow.mapSize.x !== preset.shadowMap) {

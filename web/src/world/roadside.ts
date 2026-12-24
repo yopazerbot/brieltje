@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { softCut } from './softCut';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { coverRoofs } from './coverMap';
 import { facesMaterial, looseProps, type Face, type Place } from './looseProps';
@@ -158,7 +159,7 @@ export function buildRoadside(data: RoadsideData, tiles: Tiles, groundAt: (x: nu
   const face = (w: number, h: number, y: number, z: number, key: string, back = false, yaw = 0): Face => ({ w, h, y, z, back, rect: rects.get(key)!, yaw });
 
   const kit = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, metalness: 0.15 });
-  const faces = facesMaterial(new THREE.MeshStandardMaterial({ map: texture, roughness: 0.45, metalness: 0.1, alphaTest: 0.5 }));
+  const faces = softCut(facesMaterial(new THREE.MeshStandardMaterial({ map: texture, roughness: 0.45, metalness: 0.1, alphaTest: 0.5 })));
   const glassMat = new THREE.MeshStandardMaterial({ color: '#cfdde6', roughness: 0.05, metalness: 0.1, transparent: true, opacity: 0.22, depthWrite: false });
   const [shelterFrame, shelterGlass] = shelter();
   const byTile = new Map<string, { solid: THREE.BufferGeometry[]; glass: THREE.BufferGeometry[] }>();

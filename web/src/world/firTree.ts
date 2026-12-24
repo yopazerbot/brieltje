@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { softCut } from './softCut';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { nextFrame } from '../pause';
 import { snowy } from './snowCover';
@@ -244,7 +245,7 @@ export function firMaterial(): THREE.MeshStandardMaterial {
     t.needsUpdate = true;
     shootTexture = t;
   }
-  const m = new THREE.MeshStandardMaterial({ map: shootTexture, alphaTest: CUT, side: THREE.DoubleSide, vertexColors: true, roughness: 0.82 });
+  const m = softCut(new THREE.MeshStandardMaterial({ map: shootTexture, alphaTest: CUT, side: THREE.DoubleSide, vertexColors: true, roughness: 0.82 }));
   m.onBeforeCompile = (shader) => {
     // The same normal on both sides of a card: the crown's, not the card's face turned to the eye.
     shader.fragmentShader = shader.fragmentShader.replace(

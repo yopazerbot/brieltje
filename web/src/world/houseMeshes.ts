@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { isVeil, softCut, VEIL_ORDER } from './softCut';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { Prism } from './houseData';
 import { solidNormals } from './normals';
@@ -205,7 +206,7 @@ function fenceMaterial(): THREE.Material {
   const alpha = new THREE.CanvasTexture(c);
   alpha.wrapS = alpha.wrapT = THREE.RepeatWrapping;
   alpha.anisotropy = 4;
-  return new THREE.MeshStandardMaterial({ color: '#2f4538', alphaMap: alpha, alphaTest: 0.5, roughness: 0.6, metalness: 0.3 });
+  return softCut(new THREE.MeshStandardMaterial({ color: '#2f4538', alphaMap: alpha, alphaTest: 0.5, roughness: 0.6, metalness: 0.3 }), 'veil');
 }
 
 const materials = new Map<string, THREE.Material>();
@@ -715,6 +716,7 @@ export function buildHouseMeshes(prisms: Prism[], renderer: THREE.WebGLRenderer,
     const mesh = new THREE.Mesh(merged, shell && FLAT_ROOFS.has(m) ? roofMaterial(m, renderer) : surfaceMaterial(m, renderer));
     mesh.userData.material = m;
     mesh.name = m;
+    if (isVeil(mesh.material)) mesh.renderOrder = VEIL_ORDER;
     mesh.castShadow = true;
     mesh.receiveShadow = true;
     group.add(mesh);

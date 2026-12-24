@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { softCut } from './softCut';
 import { leafLight } from './leaves';
 import { hedgeSprigs, sway, wind } from './wind';
 import { ATLAS, FINE } from './cardTrees';
@@ -976,7 +977,7 @@ function cardDepth(kind: 'leaves' | 'twigs', bareCap = 1): THREE.MeshDepthMateri
  * `sprig`: the clipped hedges' atlas instead (hedgeAtlas).
  */
 export function leafCardMaterial(lean: number, flutter: number, turning: boolean, through: number, bareCap = 1, sprig = false): THREE.MeshStandardMaterial {
-  const material = new THREE.MeshStandardMaterial({ alphaTest: CUT, side: THREE.DoubleSide, vertexColors: true, roughness: 0.9 });
+  const material = softCut(new THREE.MeshStandardMaterial({ alphaTest: CUT, side: THREE.DoubleSide, vertexColors: true, roughness: 0.9 }));
   if (sprig) material.userData.sprig = true;
   sway(material, lean, flutter, turning);
   if (turning) material.userData.depth = cardDepth('leaves', bareCap);

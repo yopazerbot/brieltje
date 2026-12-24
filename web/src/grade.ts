@@ -28,6 +28,7 @@ const SAFE = /* glsl */ `
 		vec3 nanTest = gl_FragColor.rgb; // GLSL ES 1.00 (the pass's own) has no isnan(): only NaN differs from itself
 		if (nanTest.r != nanTest.r || nanTest.g != nanTest.g || nanTest.b != nanTest.b) gl_FragColor.rgb = vec3(0.0);
 		gl_FragColor.rgb = min(gl_FragColor.rgb, vec3(60000.0));
+		gl_FragColor.a = 1.0; // a leaf's soft edge has less (world/softCut.ts): the page behind the picture would show through
 
 		// tone mapping`;
 

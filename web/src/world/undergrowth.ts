@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { softCut } from './softCut';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { terrain } from './terrain';
@@ -423,6 +424,7 @@ export class Undergrowth {
           vColor.rgb = plantGreen(vColor.rgb, 1.0 - plantYear.x);
           #endif`;
     const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, side: fern || cards || plant ? THREE.DoubleSide : THREE.FrontSide, alphaTest: cards ? CUT : 0 });
+    if (cards) softCut(m);
     m.onBeforeCompile = (shader) => {
       shader.uniforms.ugReach = this.reachUniform;
       shader.uniforms.windTime = wind.time;
