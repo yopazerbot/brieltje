@@ -114,6 +114,7 @@ body.waiting #start-panel { visibility: hidden; }
   #char .char-body { grid-template-columns: minmax(150px, 28%) 1fr; grid-template-rows: minmax(0, 1fr); overflow: hidden; }
   #char .char-stage { position: relative; min-height: 0; }
   #char canvas { position: absolute; inset: 0 0 22px; width: 100%; height: calc(100% - 22px); margin: 0; aspect-ratio: auto; }
+  #char .char-stage:has(.char-name) canvas { top: 38px; height: calc(100% - 60px); } /* the name above the head, not on it */
   #char .char-turn { position: absolute; left: 0; right: 0; bottom: 5px; margin: 0; text-align: center; pointer-events: none; }
   #char .char-opts { min-height: 0; padding: 2px 4px 2px 2px; overflow-y: auto; overscroll-behavior: contain; }
 }
