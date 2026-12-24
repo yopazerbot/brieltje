@@ -42,6 +42,8 @@ from shapely.geometry import LineString, Point, Polygon
 from shapely.ops import unary_union
 from shapely.strtree import STRtree
 
+from cafe_people import cafe_people
+
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "web" / "src" / "data" / "villagers.json"
 DETAIL = json.loads((ROOT / "web/src/data/roadDetail.json").read_text(encoding="utf-8"))
@@ -388,31 +390,9 @@ for f in TOWN["fittings"]:
     for sx, sz in spots:
         seats.append([round(sx, 2), round(sz, 2), round(face, 3), h])
 
-# The café at the church (web/src/data/keet_shell.json, its fittings from tools/keet_fittings.py): two chairs taken,
-# one at the round table and one at the first wall table, and someone behind the bar facing the room. In the café's
-# frame (u along its front to the east, v into it); a seat's fifth number 1 marks it as the café's.
-KEET = json.loads((ROOT / "web/src/data/keet_shell.json").read_text(encoding="utf-8"))["frame"]
-
-
-def keet_at(u, v):
-    c, s = math.cos(KEET["a"]), math.sin(KEET["a"])
-    return KEET["o"][0] + u * c + v * s, KEET["o"][1] - u * s + v * c
-
-
-def keet_face(du, dv):
-    x0, z0 = keet_at(0, 0)
-    x1, z1 = keet_at(du, dv)
-    return math.atan2(x1 - x0, z1 - z0)
-
-
-KEET_CHAIR = 0.46  # m: the café chair's seat (tools/keet_fittings.py chair)
-for u, v, du, dv in ((3.95, 16.77, 0, -1), (4.83, 10.54, 0, 1)):
-    x, z = keet_at(u, v)
-    seats.append([round(x, 2), round(z, 2), round(keet_face(du, dv), 3), KEET_CHAIR, 1])
-stands = []
-for u, v, du, dv in ((1.5, 9.3, 1, 0),):
-    x, z = keet_at(u, v)
-    stands.append([round(x, 2), round(z, 2), round(keet_face(du, dv), 3)])
+# The cafés' people: chairs taken and who stands behind the bar (tools/cafe_people.py; a seat's fifth number is the café's).
+inside, stands = cafe_people()
+seats += inside
 
 # Where people may stand about at the busy places: a grid of spots on public paving (the village's road surface,
 # pavements and squares), off every carriageway and more than ROUTE_CLEAR m from the traffic's routes (cars cross the

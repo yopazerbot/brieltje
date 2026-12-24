@@ -123,8 +123,8 @@ export class Minimap {
     this.build();
   }
 
-  /** A building of its own (the café at the church): its floor's picture, where it lies, and whether a spot is in it */
-  private building: { plan: HTMLCanvasElement; minX: number; minZ: number; contains: (x: number, z: number) => boolean } | null = null;
+  /** Buildings of their own (the café at the church, the Sparrenhof): each one's floor's picture, where it lies, and whether a spot is in it */
+  private readonly buildings: { plan: HTMLCanvasElement; minX: number; minZ: number; contains: (x: number, z: number) => boolean }[] = [];
 
   /**
    * A building walked into apart from the house (the café at the church, world/keet.ts): one floor's picture of its own,
@@ -162,7 +162,7 @@ export class Minimap {
       path(p.p);
       g.fill('evenodd');
     }
-    this.building = { plan, minX, minZ, contains };
+    this.buildings.push({ plan, minX, minZ, contains });
   }
 
   private build(): void {
@@ -260,7 +260,7 @@ export class Minimap {
     g.rotate(yaw);
     const ground = this.groundPiece(x, z);
     if (ground) g.drawImage(ground, -(x - this.groundAt.x + GROUND / 2) * SCALE, -(z - this.groundAt.z + GROUND / 2) * SCALE, GROUND * SCALE, GROUND * SCALE);
-    const building = this.building?.contains(x, z) ? this.building : null; // the café at the church: its own floor
+    const building = feet < CUT + 1.3 ? this.buildings.find((b) => b.contains(x, z)) : undefined; // a café's own floor, not from its roof
     if (building) g.drawImage(building.plan, -(x - building.minX) * SCALE, -(z - building.minZ) * SCALE);
     else g.drawImage(this.plans.get(lv.id)!, -(x - this.minX) * SCALE, -(z - this.minZ) * SCALE);
     // Furniture outlines on this floor.

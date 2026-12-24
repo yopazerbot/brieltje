@@ -246,6 +246,7 @@ import { Uplights } from './world/uplights';
 import { ChurchLights } from './world/churchLights';
 import { loadWalkIn, type WalkIn } from './world/walkIn';
 import { isKeetPane, keetDoorway, keetForZombies, KeetLife, keetRooms, loadKeet } from './world/keet';
+import { CafeRooms, SPARRENHOF } from './world/cafeRooms';
 import { inside as insideRing } from './world/houseKeys';
 import { Insides, type InsidePack } from './world/insides';
 import { CAR_REACH, CAR_SLOW, findPortal, PORTALS, portalNear, REACH, type Portal } from '../shared/portals.mjs';
@@ -1150,7 +1151,7 @@ let curtainsAt = -1e9;
 doors.refresh();
 glass.locked = (i) => {
   const home = homeLocks.homeOfPane(i);
-  return home ? !homeLocks.isOpen(home) : !me && !isKeetPane(i); // the café's panes break alone as together (world/keet.ts)
+  return home ? !homeLocks.isOpen(home) : !me && !isKeetPane(i) && !cafeAccess.publicPane(i); // the cafés' panes break alone as together (world/keet.ts, world/cafeRooms.ts)
 };
 const effects = new Effects(scene, new Decals(scene), (x, z, y) => world.groundAt(x, z, y, 0).y);
 looseProps.attach(scene, world, effects.particles); // the street's bins, bikes, letterboxes and posts that cars knock over (world/looseProps.ts)
@@ -4285,7 +4286,7 @@ menu.onGraphics = (next) => {
 };
 
 function levelName(feet: number): string {
-  const own = endHouse?.level(player.x, player.z, feet) ?? brickHouse?.level(player.x, player.z, feet) ?? friendsHouse?.level(player.x, player.z, feet) ?? home6House?.level(player.x, player.z, feet) ?? keet?.level(player.x, player.z, feet); // a walked-into house: its own floors, at its own height
+  const own = endHouse?.level(player.x, player.z, feet) ?? brickHouse?.level(player.x, player.z, feet) ?? friendsHouse?.level(player.x, player.z, feet) ?? home6House?.level(player.x, player.z, feet) ?? keet?.level(player.x, player.z, feet) ?? sparrenhof?.level(player.x, player.z, feet); // a walked-into house: its own floors, at its own height
   if (own) return own;
   let name = house.levels[0].name;
   for (const lv of house.levels) if (feet >= lv.floor - 0.3) name = lv.name;
@@ -5403,6 +5404,8 @@ renderer.setAnimationLoop((now: number) => {
   roomSound.update(dt, inside, player.ground.name, camera.position);
   weather.update(dt, camera.position, inside); // the rain round the eye (stopping at roofs), the wind, the street lamps
   keetLife.update(dt, camera.position, mood.night, !phone && quality !== 'low'); // the café's light and sounds (world/keet.ts)
+  sparrenhof?.update(dt, camera.position, mood.night, !phone && quality !== 'low', indoorLight); // the Sparrenhof's rooms (world/cafeRooms.ts)
+  ao.soften(sparrenhof?.inside ? 0.45 : 1, dt);
   setWindowNight(mood.night); // lights in about half of the village's rooms at night (world/windows.ts)
   setTeamGlow(mood.night); // a team game's marks on the figures catch light at night (net/swat.ts)
   uplights.update(mood.night); // home 4's trees lit from below at night (world/uplights.ts)
@@ -5573,7 +5576,7 @@ renderer.setAnimationLoop((now: number) => {
     if (bigMap.waypoint && (routeTimer += 0.05) > 0.5) updateRoute();
     minimap.race = bigMap.race = goals.nav(); // a timed race's way along the roads (world/goals.ts)
     minimap.facing = helis.heli ? helis.heli.s.yaw : driving || riding ? car.yaw : bikes.mounted ? bikes.ridden?.yaw ?? null : horses.mounted >= 0 ? (horses.ridden?.yaw ?? 0) + Math.PI : null; // your arrow: the way your car, bike or horse points
-    minimap.draw(player.x, player.z, player.feet - (endHouse?.floorAt(player.x, player.z) ?? brickHouse?.floorAt(player.x, player.z) ?? friendsHouse?.floorAt(player.x, player.z) ?? home6House?.floorAt(player.x, player.z) ?? keet?.floorAt(player.x, player.z) ?? terrain.height(player.x, player.z)), minimap.heading(camera), weapon.enabled ? blips : blips.filter((b) => b.kind !== 'item'), shapes, [...(rules.portals ? portalMarks : []), ...helis.padMarks()], bigMap.waypoint, bigMap.route, inside);
+    minimap.draw(player.x, player.z, player.feet - (endHouse?.floorAt(player.x, player.z) ?? brickHouse?.floorAt(player.x, player.z) ?? friendsHouse?.floorAt(player.x, player.z) ?? home6House?.floorAt(player.x, player.z) ?? keet?.floorAt(player.x, player.z) ?? sparrenhof?.floorAt(player.x, player.z) ?? terrain.height(player.x, player.z)), minimap.heading(camera), weapon.enabled ? blips : blips.filter((b) => b.kind !== 'item'), shapes, [...(rules.portals ? portalMarks : []), ...helis.padMarks()], bigMap.waypoint, bigMap.route, inside);
   }
   horizon.position.x = camera.position.x;
   horizon.position.z = camera.position.z;
@@ -5635,6 +5638,15 @@ let home6House: WalkIn | null = null; // home 6 on Molenhoek (tools/molenhoek_ho
 let keet: WalkIn | null = null;
 /** The café's floors once its rooms are in: indoors there (makeIndoors). */
 let keetFloors: Prism[] = [];
+/** The café Sparrenhof's rooms, once its outside is in: public as well (world/cafeRooms.ts). */
+let sparrenhof: CafeRooms | null = null;
+/** A café's rooms are in: indoors from now on, and its own floor on the minimap while in it. */
+function publicRoomsIn(names: string[], floors: Prism[], whole: { prisms: Prism[]; floor: number; contains: (x: number, z: number) => boolean }): void {
+  minimap.addBuilding(whole.prisms, whole.floor, whole.contains);
+  for (const n of names) roomNames.add(n);
+  keetFloors = [...keetFloors, ...floors];
+  findIndoors();
+}
 /** Resolved once play has begun (loaded). */
 let playBegun = () => {};
 const playing = new Promise<void>((r) => (playBegun = r));
@@ -6041,12 +6053,15 @@ async function buildVillage(): Promise<void> {
     data.groundCuts.cells.push(...keet.groundCuts.cells);
     data.groundCuts.tris.push(...keet.groundCuts.tris);
     keetRooms(keet, { world, doors, glass, prepare: precompile, after: playing, done: (names, floors, whole) => {
-      minimap.addBuilding(whole.prisms as Prism[], whole.floor, whole.contains); // its own floor on the minimap while in it
       keetLife.roomsIn(renderer, precompile, world); // its sounds made in idle time, its look on Medium and up when near
-      for (const n of names) roomNames.add(n);
-      keetFloors = floors;
-      findIndoors();
+      publicRoomsIn(names, floors, whole as unknown as Parameters<typeof publicRoomsIn>[2]);
     } });
+  }
+  const cafeModel = models.find((m) => m.userData.landmark === 'sparrenhof');
+  if (cafeModel) { // a solid block with its doors shut until its rooms come, the first time you are near it
+    sparrenhof = new CafeRooms(SPARRENHOF, cafeAccess, cafeModel, { renderer, scene, world, doors, glass, sun, base: house.ground, phone, after: playing, prepare: precompile, people: (n) => villagers.cafeIn(n), shots: (o) => void prepareShotRaycasts(o, pace), opened: (c) => publicRoomsIn(c.cafe.rooms.map((r) => r.n!), c.cafe.rooms, { prisms: c.blocks, floor: c.cafe.floor, contains: c.cafe.contains }) });
+    data.groundCuts.cells.push(...SPARRENHOF.ground.groundCuts.cells);
+    data.groundCuts.tris.push(...SPARRENHOF.ground.groundCuts.tris);
   }
   // The smoke: the long house on the square's west side (the chimney by its gable on the square) and a house on
   // the lane to the north-east, both in sight on arriving at the church; their tops measured on the town's model.
@@ -6663,6 +6678,7 @@ if (import.meta.env.DEV) {
       home6House: () => home6House,
       keet: () => keet,
       keetLife, // the café's light and sounds (world/keet.ts)
+      sparrenhof: () => sparrenhof,
       countryside: () => countryside,
       portals,
       roadLife,

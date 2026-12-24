@@ -24,7 +24,7 @@ const bounds = loadBounds(read('./bounds.json'));
 const arena = arenaOf('sparrenhof');
 const edge = arenaEdge(arena, bounds);
 const ground = villageGround(arena, edge, village, church, cafe);
-const nav = makeNav({ prisms: ground.prisms, height, base: house.ground, edge, areas: ground.areas, doors: [], shut: true, panes: 0 });
+const nav = makeNav({ prisms: ground.prisms, height: ground.relief(height, house.ground), base: house.ground, edge, areas: ground.areas, doors: ground.doors, shut: false, panes: 0 });
 const spots = arenaSpots(arena, nav.spawnSpots(), village, cafe);
 const seed = (p) => nav.seed(p.x, p.y, p.z);
 

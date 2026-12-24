@@ -162,7 +162,8 @@ export function indoorName(name, rooms) {
 /**
  * Whether a point is indoors: over a floor of the house or the bungalow (indoorName). The main house's ground
  * floor covers the whole house. With a height `y` (a sound's spot), up to 2.5 m over the roof terrace, a roof or the
- * top of the outside stair, over that floor, is out of doors.
+ * top of the outside stair, over that floor, is out of doors; and so is a height over a floor's own `top`, when it has one
+ * (the Sparrenhof's rooms, under its roof decks: shared/sparrenhof.mjs).
  */
 /**
  * The indoor floors of makeIndoors as blocks of every height (makeSolids): whether a whole rectangle is outdoors,
@@ -179,12 +180,12 @@ export function makeIndoors(prisms, rooms) {
     const r = p.p[0];
     const xs = r.map((v) => v[0]);
     const zs = r.map((v) => v[1]);
-    return { ring: r, y: p.y1 ?? Infinity, minX: Math.min(...xs), maxX: Math.max(...xs), minZ: Math.min(...zs), maxZ: Math.max(...zs) };
+    return { ring: r, y: p.y1 ?? Infinity, top: p.top ?? Infinity, minX: Math.min(...xs), maxX: Math.max(...xs), minZ: Math.min(...zs), maxZ: Math.max(...zs) };
   };
   const floors = prisms.filter((p) => indoorName(p.n, names)).map(ring);
   const outs = prisms.filter((p) => typeof p.n === 'string' && OUTSIDE.test(p.n)).map(ring);
   const over = (f, x, z) => x >= f.minX && x <= f.maxX && z >= f.minZ && z <= f.maxZ && inside(x, z, f.ring);
-  return (x, z, y) => floors.some((f) => over(f, x, z)) && !(y !== undefined && outs.some((o) => y > o.y - 0.3 && y < o.y + 2.5 && over(o, x, z)));
+  return (x, z, y) => floors.some((f) => over(f, x, z) && !(y > f.top)) && !(y !== undefined && outs.some((o) => y > o.y - 0.3 && y < o.y + 2.5 && over(o, x, z)));
 }
 
 /**

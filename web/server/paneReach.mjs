@@ -4,7 +4,7 @@
 // smash every window in the village from one spot).
 //
 // Where each pane is comes from the same data the pages draw: the house data's windows and door glass (the main house,
-// the bungalow), the café's (shared/keet.mjs). A walked-into house's panes are counted by number only on the server
+// the bungalow), the two cafés' (shared/keet.mjs, shared/sparrenhof.mjs). A walked-into house's panes are counted by number only on the server
 // (server/game.mjs WALK_IN_PANES): for them, and for any other pane without a place, the distance to its home's inside
 // (shared/homes.mjs distanceToHome) stands in for it. A pane with neither is never within reach.
 

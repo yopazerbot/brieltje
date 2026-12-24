@@ -7,6 +7,10 @@
 //   upper deck, a platform on the hall's ridge and a walkway between two roofs). For walking, shots and the zombies'
 //   grid alike; `area` is where that grid is finer and has every floor, so the zombies follow the players up the
 //   stairs (shared/zombies.mjs makeNav, as in the church tower).
+// - Its ground floor to walk about in (Yoshi, 24 Dec 2026: "Can we make sparrenhof interior enterable as well?"; the rooms:
+//   tools/sparrenhof_plan.py): the walls, floors, ceilings and furniture are among those blocks, its doors and breakable
+//   panes are here too. Public, as the café at the church (shared/keet.mjs): no home's, no code; its door ids start with
+//   `spar-`, its panes have numbers of their own.
 // - The tree huts in the wood round it (Yoshi, 8 Nov 2026: shooting bases; tools/tree_huts.py writes tree_huts.json):
 //   their blocks with the café's, each hut a finer grid of its own, up their timber stairs as up the café's.
 // - The wood: the trunks of the village's trees as thin blocks the zombies walk round, and the spots deep among them
@@ -14,10 +18,25 @@
 
 import { zombieTrunks } from './trees.mjs';
 
+/** The Sparrenhof's pane numbers: its windows from `glass` (sparrenhof.json's `panes`, in order), its doors' glass from `doorGlass`. */
+export const CAFE_PANES = { glass: 13000, doorGlass: 13500, size: 500 };
+/** One of its doors' id: `spar-` and a short name */
+export const CAFE_DOOR = /^spar-[a-z0-9]{1,12}$/;
+/** m: how high a point may be over the floor and still be in its rooms (their ceilings; the hall's roof is higher) */
+const ROOM_TOP = 2.6;
+/** m: a seat's top in the zombies' grid, just over their step (as shared/keet.mjs): they walk round the furniture, never over it */
+const SEAT = 0.55;
+
 /**
  * The café's data placed on the ground (`ground`: the game's height of the ground at its origin), with the tree huts
  * in the wood round it (`huts`: tools/tree_huts.py writes tree_huts.json, its heights measured from the same origin):
  * their blocks join the café's, each its finer grid for the zombies (`areas`), its floors and stairs.
+ *
+ * Its ground floor: `floor` (its height), `contains(x, z)` (inside its outer walls, the porch left out), `rooms` (each
+ * room's floor, a block named after it; `top`: as high as that room counts), `doors` (their leaves' glass numbered),
+ * `panes` (the pane numbers there are), `doorIds`, `publicPane(i)`, `spots` (each room's middle), and `fill`: the rooms as
+ * solid blocks, for what is put down out of doors (a parked car, a bike, a strongman). Throws when a door id is not one of
+ * its own.
  */
 export function makeCafe(data, ground, huts = null) {
   const at = ([x, z, y]) => ({ x, z, y: y + ground });
@@ -32,8 +51,42 @@ export function makeCafe(data, ground, huts = null) {
     area: box(h.area),
     footprint: h.footprint,
   }));
+  let glassNo = CAFE_PANES.doorGlass;
+  const doorGlass = [];
+  const doors = (data.doors ?? []).map((d) => {
+    if (typeof d.id !== 'string' || !CAFE_DOOR.test(d.id)) throw new Error(`the Sparrenhof has a door that is not one of its own: ${d.id}`);
+    return {
+      ...d, open: !!d.open, y0: d.y0 + ground, y1: d.y1 + ground,
+      panels: d.panels.map((p) => {
+        if (!p.glass) return { ...p };
+        doorGlass.push(glassNo);
+        return { ...p, glassNo: glassNo++ };
+      }),
+    };
+  });
+  const windows = (data.panes ?? []).map((p, i) => ({ ...lift('sparrenhof')(p), m: 'glass', glass: CAFE_PANES.glass + i }));
+  const panes = [...windows.map((w) => w.glass), ...doorGlass];
+  if (windows.length > CAFE_PANES.size || doorGlass.length > CAFE_PANES.size) throw new Error('the Sparrenhof has more panes than its range');
+  const paneSet = new Set(panes);
+  const own = data.blocks.map(lift('sparrenhof'));
+  const floor = (data.floor ?? 0) + ground;
+  const indoors = data.inside ?? [];
+  const rooms = own.filter((p) => p.n && Math.abs(p.y1 - floor) < 1e-6).map((p) => ({ ...p, top: floor + ROOM_TOP }));
+  const middle = (r) => [r.reduce((t, q) => t + q[0], 0) / r.length, r.reduce((t, q) => t + q[1], 0) / r.length];
   return {
-    prisms: [...data.blocks.map(lift('sparrenhof')), ...(huts?.blocks ?? []).map(lift('tree_huts'))],
+    prisms: [...own, ...windows, ...(huts?.blocks ?? []).map(lift('tree_huts'))],
+    floor,
+    contains: (x, z) => indoors.some((ring) => inside(ring, x, z)),
+    rooms,
+    doors,
+    panes,
+    doorIds: new Set(doors.map((d) => d.id)),
+    publicPane: (i) => Number.isInteger(i) && paneSet.has(i),
+    spots: rooms.map((p) => {
+      const [x, z] = middle(p.p[0]);
+      return { name: p.n, x, z, y: floor };
+    }),
+    fill: indoors.map((ring) => ({ m: 'nb_white', lm: 'sparrenhof', y0: ground - 1, y1: floor + ROOM_TOP, p: [ring] })),
     outlines: data.outlines,
     clear: data.clear,
     area: box(data.area),
@@ -84,6 +137,15 @@ function insideRings(x, z, rings) {
 export function cafePrisms(prisms, cafe) {
   const replaced = (p) => p.d === undefined && p.p[0].every(([x, z]) => cafe.outlines.some((ring) => near(ring, x, z, 0.5)));
   return [...prisms.filter((p) => p.lm !== 'sparrenhof' && p.lm !== 'tree_huts' && !replaced(p)), ...cafe.prisms];
+}
+
+/**
+ * The blocks as the zombies' grid takes them with the café's rooms open: a piece of its furniture low enough to be a step
+ * for one (a bench's seat) a little higher, so they walk round it (as shared/keet.mjs keetPrisms has the chairs there).
+ */
+export function cafeGround(prisms, cafe) {
+  const seat = (p) => p.lm === 'sparrenhof' && p.m === 'oak' && Math.abs(p.y0 - cafe.floor) < 0.01 && p.y1 - cafe.floor > 0.31 && p.y1 - cafe.floor <= 0.5;
+  return prisms.map((p) => (seat(p) ? { ...p, y1: cafe.floor + SEAT } : p));
 }
 
 /**

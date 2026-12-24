@@ -278,7 +278,8 @@ const SOLID_PRISMS = [
   ...Object.values(houseData('homestreet.json').clusters).flatMap((c) => c.blocks ?? []),
   ...ALONE_SOLIDS,
 ];
-const SOLIDS = makeSolids(SOLID_PRISMS, (x, z) => TERRAIN.height(x, z));
+/** (the Sparrenhof's rooms as solid here: nothing that belongs out of doors is put down in them) */
+const SOLIDS = makeSolids([...SOLID_PRISMS, ...CAFE.fill], (x, z) => TERRAIN.height(x, z));
 /**
  * The walls for whether a page's claimed hit could have been seen (server/hitCheck.mjs): the same blocks, with the café
  * and the walk-in homes opened as the page opens them (server/sightWorld.mjs).
@@ -312,13 +313,13 @@ export const ZOMBIE_NAVS = NAVS;
 /** Where the best wave at Zombies place `id` is kept (meta table): home's key from before the places, the others with their id. */
 const bestKey = (id) => (id === 'house' ? 'zombies_best' : 'zombies_best_' + id);
 /** The house data's doors: whether each stands open before anyone touched it (the page's default too). */
-const DOOR_OPEN = Object.assign(Object.create(null), Object.fromEntries([...HOUSE.doors, ...KEET.doors].map((d) => [d.id, !!d.open])));
+const DOOR_OPEN = Object.assign(Object.create(null), Object.fromEntries([...HOUSE.doors, ...KEET.doors, ...CAFE.doors].map((d) => [d.id, !!d.open])));
 /**
  * Every door a page can swing: the house data's (the shell's and the insides' of the main house and the bungalow), the
  * walked-into houses' shells and their insides when the private data holds them. The village has no doors. A `door` message
  * for any other id is ignored, so nobody can fill the door table with made-up ids (it is never larger than this list).
  */
-const ALL_DOORS = [...HOUSE.doors, ...WALK_IN_HOMES.flatMap(({ shell, pack }) => [...shell.doors, ...(pack?.doors ?? [])]), ...KEET.doors]; // and the café's (shared/keet.mjs)
+const ALL_DOORS = [...HOUSE.doors, ...WALK_IN_HOMES.flatMap(({ shell, pack }) => [...shell.doors, ...(pack?.doors ?? [])]), ...KEET.doors, ...CAFE.doors]; // and the two cafés' (shared/keet.mjs, shared/sparrenhof.mjs)
 const KNOWN_DOORS = new Set(ALL_DOORS.map((d) => d.id));
 /** Every door's state before anyone touched it, as the page has it (a refused door is told back as it is: doorNow). */
 const DOOR_START = Object.assign(Object.create(null), Object.fromEntries(ALL_DOORS.map((d) => [d.id, !!d.open])));
@@ -331,8 +332,10 @@ export const knownDoor = (id) => KNOWN_DOORS.has(id);
 const glassLeaves = (doors) => doors.reduce((n, d) => n + d.panels.filter((p) => p.glass).length, 0);
 export const WALK_IN_PANES = Object.fromEntries(WALK_IN_HOMES.map(({ id, shell, pack }) => [id, { windows: shell.panes.length, doorGlass: glassLeaves(shell.doors) + glassLeaves(pack?.doors ?? []) }]));
 const PANE_HOME = makePaneHomes({ prisms: HOUSE.prisms, doors: HOUSE.doors, walkIns: WALK_IN_PANES });
-/** Where each pane of the house data and the café is (server/paneReach.mjs): a broken one must be within reach. */
-const PANE_SPOTS = paneSpots([...HOUSE.prisms, ...KEET.prisms], [...HOUSE.doors, ...KEET.doors]);
+/** Whether a number is a pane of one of the two cafés: public, no home's right needed. */
+const publicPane = (i) => KEET.publicPane(i) || CAFE.publicPane(i);
+/** Where each pane of the house data and the cafés is (server/paneReach.mjs): a broken one must be within reach. */
+const PANE_SPOTS = paneSpots([...HOUSE.prisms, ...KEET.prisms, ...CAFE.prisms], [...HOUSE.doors, ...KEET.doors, ...CAFE.doors]);
 /** Panes one player may break in a second: a blast against a glass front breaks a dozen or more at once. */
 /** m: how far a page's shot reaches (src/weapon.ts raycaster.far): a pane it hits can be this far away. */
 export const SHOT_REACH = 200;
@@ -1373,7 +1376,7 @@ export class Game {
       this.doors[m.id] = !!m.open;
       if (m.dir === 1 || m.dir === -1) this.doorDir[m.id] = m.dir;
       this.broadcastHome({ t: 'door', id: m.id, open: !!m.open, dir: this.doorDir[m.id] ?? 1, by: name }, homeOfDoor(m.id), name); // an inside door's state goes only to those with the right
-    } else if (m.t === 'glass' && Number.isInteger(m.i) && m.i >= 0 && m.i < PANE_LIMIT && (PANE_HOME.has(m.i) || KEET.publicPane(m.i))) { // only numbers that are a pane (shared/homes.mjs)
+    } else if (m.t === 'glass' && Number.isInteger(m.i) && m.i >= 0 && m.i < PANE_LIMIT && (PANE_HOME.has(m.i) || publicPane(m.i))) { // only numbers that are a pane (shared/homes.mjs)
       if (this.broken.size >= 200 || this.broken.has(m.i) || !this.gate.glass(player, m.i)) return; // a code-locked home's pane needs the right too
       // From a player who can fire, off the school grounds, PANES_PER_S a second at most, and only a pane within reach
       // (paneInReach). Before, any pane of the map broke from anywhere.
@@ -1390,7 +1393,7 @@ export class Game {
       this.cracked.delete(m.i);
       this.broadcastHome({ t: 'glass', i: m.i, by: name }, PANE_HOME(m.i), name);
       this.modes.zombies?.panes(this.broken); // a way in for the zombies too
-    } else if (m.t === 'crack' && Number.isInteger(m.i) && m.i >= 0 && m.i < PANE_LIMIT && (PANE_HOME.has(m.i) || KEET.publicPane(m.i))) {
+    } else if (m.t === 'crack' && Number.isInteger(m.i) && m.i >= 0 && m.i < PANE_LIMIT && (PANE_HOME.has(m.i) || publicPane(m.i))) {
       // A first bullet cracked a pane (the page's picture of it: world/glass.ts). Only a number that is a pane, whole
       // and not cracked yet, in a home this player may shoot at (as for breaking one), from a player who can fire, eleven
       // a second at most, 200 cracks in all. The place is three numbers held to the map: it only says where the mark

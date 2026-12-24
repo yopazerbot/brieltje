@@ -34,6 +34,11 @@ walkway added on 8 Nov 2026, are drawn here too. The blocks
 for walking into, theirs and the café's, with the stairs' and roofs' spots, go to web/shared/sparrenhof.json, also
 measured from the origin's ground (shared/sparrenhof.mjs lifts them).
 
+You walk in on the ground floor (Yoshi, 24 Dec 2026): its rooms are tools/sparrenhof_plan.py, drawn by
+tools/sparrenhof_inside.py. Here its doors and windows are real openings with their frames; their glass and leaves are
+meshes of their own (`shut` in the material's extras), which the game shows from afar only: near, its own doors swing and
+its own panes break. The walls, floors, ceilings and furniture to walk into, the doors and the panes go to the same JSON.
+
 Output: one GLB, one mesh per material:
 - caf_wall, caf_plinth, caf_roof, caf_hall_roof, caf_boards, caf_gravel, caf_setts, caf_slabs, caf_hedge: UVs
   in metres; their glTF extras name a shared game texture and its tint, so they add no graphics memory;
@@ -50,6 +55,9 @@ import bpy
 import numpy as np
 from mathutils import Vector
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sparrenhof_plan as plan
+
 argv = sys.argv[sys.argv.index("--") + 1:]
 OUT = argv[0]
 PREVIEW = argv[1] if len(argv) > 1 else None
@@ -62,18 +70,8 @@ OUTLINE = [(656.41, 962.08), (656.39, 962.3), (670.27, 963.35), (670.18, 964.63)
            (672.45, 944.52), (671.97, 948.95), (660.12, 947.68), (660.04, 948.71), (655.86, 948.38), (655.5, 952.91),
            (656.62, 952.99), (656.46, 954.99), (656.96, 955.03), (656.74, 957.87)]
 CANOPY = [(656.41, 962.08), (656.74, 957.87), (652.79, 957.56), (652.46, 961.77)]
-# The café's own axes: u along the front, from its south-east corner (the outline's corner (655.86, 948.38)) to
-# the right as seen from the forecourt; d from the main gable's front into the building (the forecourt is d < 0).
-CORNER = (655.86, 948.38)
-UVEC = (-0.0773, 0.9970)
-_n = math.hypot(*UVEC)
-UVEC = (UVEC[0] / _n, UVEC[1] / _n)
-DVEC = (UVEC[1], -UVEC[0])
-
-
-def P(u, d):
-    """The game point (x, z) at u along the front and d into the building."""
-    return (CORNER[0] + UVEC[0] * u + DVEC[0] * d, CORNER[1] + UVEC[1] * u + DVEC[1] * d)
+# The café's own axes, u along the front and d into the building: tools/sparrenhof_plan.py.
+UVEC, DVEC, P, ORIGIN = plan.UVEC, plan.DVEC, plan.P, plan.ORIGIN
 
 
 def G(u, d, y):
@@ -83,9 +81,6 @@ def G(u, d, y):
 def vec(du, dd):
     """A plan direction (game x, z) from one in (u, d)."""
     return (UVEC[0] * du + DVEC[0] * dd, UVEC[1] * du + DVEC[1] * dd)
-
-
-ORIGIN = tuple(round(c, 2) for c in P(3.27, 0.0))   # the middle of the main gable's foot
 
 
 def ground(u, d):
@@ -147,13 +142,19 @@ for name, (tex, tint, nscale, mean, scale) in SHARED.items():
     UVSCALE[name] = scale
 M["caf_glass"] = principled("caf_glass", srgb("#1c2226"), 0.1)
 M["caf_fittings"] = principled("caf_fittings", (1, 1, 1), 0.6)
-nt = M["caf_fittings"].node_tree
-attr = nt.nodes.new("ShaderNodeVertexColor")
-attr.layer_name = "Color"
-nt.links.new(attr.outputs["Color"], nt.nodes["Principled BSDF"].inputs["Base Color"])
+# The ground floor's glass and door leaves, as seen from afar.
+M["caf_glass_in"] = principled("caf_glass_in", srgb("#1c2226"), 0.1)
+M["caf_fittings_in"] = principled("caf_fittings_in", (1, 1, 1), 0.6)
+M["caf_glass_in"]["shut"] = M["caf_fittings_in"]["shut"] = 1
+for name in ("caf_fittings", "caf_fittings_in"):
+    nt = M[name].node_tree
+    attr = nt.nodes.new("ShaderNodeVertexColor")
+    attr.layer_name = "Color"
+    nt.links.new(attr.outputs["Color"], nt.nodes["Principled BSDF"].inputs["Base Color"])
 
 BM = {name: bmesh.new() for name in M}
 BM["caf_fittings"].loops.layers.float_color.new("Color")
+BM["caf_fittings_in"].loops.layers.float_color.new("Color")
 
 DARK = "#2c2e31"        # window frames, verge trims, gutters
 WHITE = "#eeeeea"       # the upper windows' frames
@@ -329,10 +330,11 @@ def wall_frame(u0, d0, u1, d1, out):
 
 class Hole:
     def __init__(self, s0, s1, y0, y1, kind="window", depth=0.15, frame=DARK, cols=1, rows=1, transom=None,
-                 panel=None, sill=True, manual=False):
+                 panel=None, sill=True, manual=False, live=False, step=None):
         self.s0, self.s1, self.y0, self.y1 = s0, s1, y0, y1
         self.kind, self.depth, self.frame, self.cols, self.rows = kind, depth, frame, cols, rows
         self.transom, self.panel, self.sill, self.manual = transom, panel, sill, manual
+        self.live, self.step = live, step       # open for real (the ground floor); the ground outside a door, for its step
 
 
 def win(sc, w, y0, y1, **kw):
@@ -387,6 +389,8 @@ def hole(f, h, mat):
     if h.kind != "door":
         face(mat, [f.p(h.s0, h.y0), f.p(h.s1, h.y0), f.p(h.s1, h.y0, d), f.p(h.s0, h.y0, d)], (0, 0, 1))
     pane = [f.p(h.s0, h.y0, d), f.p(h.s1, h.y0, d), f.p(h.s1, h.y1, d), f.p(h.s0, h.y1, d)]
+    if h.live:
+        return live(f, h, d, pane)
     if h.panel:
         face("caf_fittings", pane, f.out(), h.panel)
     else:
@@ -407,6 +411,45 @@ def hole(f, h, mat):
     if h.transom:
         f.flat("caf_fittings", h.s0 + fw, h.s1 - fw, h.transom - 0.035, h.transom + 0.035, fd + 0.006, c)
     if h.sill and h.kind != "door":
+        f.box("caf_fittings", h.s0 - 0.04, h.s1 + 0.04, h.y0 - 0.05, h.y0, d, 0.05, "#7d7f80")
+
+
+def live(f, h, d, pane):
+    """An opening of the ground floor (a door you walk through, a window whose glass breaks): its frame stands for real,
+    seen from both sides; the glass and the leaves are for afar only."""
+    c = h.frame
+    if h.kind == "door":
+        n = h.cols                                 # leaves side by side, as the game's doors have them
+        for k in range(n):
+            a, b = h.s0 + (h.s1 - h.s0) * k / n, h.s0 + (h.s1 - h.s0) * (k + 1) / n
+            if h.panel:
+                f.flat("caf_fittings_in", a + 0.004, b - 0.004, h.y0, h.y1, d, h.panel)
+                continue
+            f.flat("caf_glass_in", a + LEAF, b - LEAF, h.y0 + LEAF, h.y1 - LEAF, d)
+            for s0, s1, y0, y1 in ((a, a + LEAF, h.y0, h.y1), (b - LEAF, b, h.y0, h.y1), (a + LEAF, b - LEAF, h.y0, h.y0 + LEAF), (a + LEAF, b - LEAF, h.y1 - LEAF, h.y1)):
+                f.flat("caf_fittings_in", s0, s1, y0, y1, d + 0.015, c)
+        # The stops the leaves close on, on their inner side (they swing out), and a stone threshold.
+        for s0, s1, y0, y1 in ((h.s0, h.s0 + 0.03, h.y0, h.y1), (h.s1 - 0.03, h.s1, h.y0, h.y1), (h.s0 + 0.03, h.s1 - 0.03, h.y1 - 0.03, h.y1)):
+            f.box("caf_fittings", s0, s1, y0, y1, d - 0.075, d - 0.035, c)
+        f.box("caf_fittings", h.s0, h.s1, h.y0 - 0.05, h.y0, d - 0.12, 0.05, "#5d6164")
+        if h.step is not None:                     # a step from the path up to the floor
+            y = round((h.step + h.y0) / 2, 3)
+            f.box("caf_fittings", h.s0 - 0.12, h.s1 + 0.12, h.step - 0.3, y, 0.0, 0.34, "#666a6c")
+            a, b = f.p(h.s0 - 0.12, 0), f.p(h.s1 + 0.12, 0)
+            e0, e1 = f.p(h.s1 + 0.12, 0, 0.34), f.p(h.s0 - 0.12, 0, 0.34)
+            blocks.append({"m": "stone", "p": [[[round(v, 3) for v in q[:2]] for q in (a, b, e0, e1)]], "y0": BOTTOM, "y1": y})
+        return
+    face("caf_glass_in", pane, f.out())
+    fw, t0, t1 = 0.055, d - 0.03, d + 0.035
+    for s0, s1, y0, y1 in ((h.s0, h.s0 + fw, h.y0, h.y1), (h.s1 - fw, h.s1, h.y0, h.y1), (h.s0 + fw, h.s1 - fw, h.y1 - fw, h.y1), (h.s0 + fw, h.s1 - fw, h.y0, h.y0 + fw)):
+        f.box("caf_fittings", s0, s1, y0, y1, t0, t1, c)
+    for k in range(1, h.cols):
+        m = h.s0 + (h.s1 - h.s0) * k / h.cols
+        f.box("caf_fittings", m - 0.022, m + 0.022, h.y0 + fw, h.y1 - fw, t0 + 0.006, t1 - 0.006, c)
+    for k in range(1, h.rows):
+        m = h.y0 + (h.y1 - h.y0) * k / h.rows
+        f.box("caf_fittings", h.s0 + fw, h.s1 - fw, m - 0.018, m + 0.018, t0 + 0.01, t1 - 0.01, c)
+    if h.sill:
         f.box("caf_fittings", h.s0 - 0.04, h.s1 + 0.04, h.y0 - 0.05, h.y0, d, 0.05, "#7d7f80")
 
 
@@ -436,6 +479,8 @@ def rect(u0, u1, d0, d1):
 
 
 FLOOR = 0.1
+FL = plan.FL                       # the rooms' floor
+LEAF = 0.09                        # a glazed leaf's frame
 
 # ---------------------------------------------------------------- A: the main block (gable on the forecourt)
 AW, AD = 6.54, 9.3                 # width along the front, depth
@@ -447,7 +492,7 @@ ARCH_R = (ARCH1 - ARCH0) / 2
 TOP_ARCH = SPRING + ARCH_R
 PORCH = 1.12                       # the entrance's depth (the GRB outline's step)
 holes = [
-    Hole(1.28, 3.67, 1.06, 2.66, cols=1, rows=1),                               # the display window (its bars below)
+    Hole(1.28, 3.67, 1.06, 2.66, cols=1, rows=1, live=True),                    # the display window (its bars below)
     Hole(ARCH0, ARCH1, FLOOR, TOP_ARCH, kind="door", manual=True),            # the arched entrance
     win(1.76, 0.56, 3.88, 4.92, frame=WHITE, cols=2, rows=3),                  # the three upper windows
     win(3.27, 1.18, 3.88, 4.92, frame=WHITE, cols=2, rows=3),
@@ -457,11 +502,11 @@ holes = [
 facade(front, AW, [(0, AE), (AW / 2, AR), (AW, AE)], holes)
 # The display window: narrow side lights with a cross of bars either side of the big pane.
 for s0, s1 in ((1.28, 1.86), (3.09, 3.67)):
-    front.flat("caf_fittings", s1 - 0.035 if s0 < 2 else s0 - 0.0, s1 if s0 < 2 else s0 + 0.035, 1.06, 2.66, -0.105, DARK)
-    front.flat("caf_fittings", s0 + 0.03, s1 - 0.03, 1.84, 1.88, -0.1, DARK)
+    front.box("caf_fittings", s1 - 0.035 if s0 < 2 else s0, s1 if s0 < 2 else s0 + 0.035, 1.1, 2.62, -0.178, -0.112, DARK)
+    front.box("caf_fittings", s0 + 0.03, s1 - 0.03, 1.84, 1.88, -0.172, -0.118, DARK)
     m = (s0 + s1) / 2
-    front.flat("caf_fittings", m - 0.02, m + 0.02, 1.08, 2.64, -0.1, DARK)
-front.flat("caf_fittings", 1.86, 3.09, 2.3, 2.34, -0.1, DARK)                # a bar under the top lights
+    front.box("caf_fittings", m - 0.02, m + 0.02, 1.1, 2.62, -0.17, -0.12, DARK)
+front.box("caf_fittings", 1.86, 3.09, 2.3, 2.34, -0.172, -0.118, DARK)       # a bar under the top lights
 # The arched entrance: the spandrels above the opening, the reveals and the vault into the porch, the door
 # with its fanlight at the back, a bluestone floor and step.
 arc = [(ARCH0 + ARCH_R - ARCH_R * math.cos(math.pi * k / 12), SPRING + ARCH_R * math.sin(math.pi * k / 12)) for k in range(13)]
@@ -473,19 +518,26 @@ for s, sign in ((ARCH0, 1), (ARCH1, -1)):
     face("caf_wall", [front.p(s, FLOOR), front.p(s, SPRING), front.p(s, SPRING, -PORCH), front.p(s, FLOOR, -PORCH)], front.along(sign))
 for (s0, y0), (s1, y1) in zip(arc, arc[1:]):
     face("caf_wall", [front.p(s0, y0), front.p(s1, y1), front.p(s1, y1, -PORCH), front.p(s0, y0, -PORCH)], (0, 0, -1))
-back_of_porch = [front.p(ARCH0, FLOOR, -PORCH), front.p(ARCH1, FLOOR, -PORCH)] + [front.p(s, y, -PORCH) for s, y in arc[::-1]]
-face("caf_glass", back_of_porch, front.out())
 D0, D1, DT = 5.04, 6.04, 2.3       # the door leaf and the transom under the fanlight
-for s0, s1, y0, y1 in ((ARCH0, D0, FLOOR, DT), (D1, ARCH1, FLOOR, DT)):
-    front.flat("caf_fittings", s0, s1, y0, y1, -PORCH + 0.01, "#26282a")
-for s0, s1, y0, y1 in ((D0, D0 + 0.09, FLOOR + 0.15, DT), (D1 - 0.09, D1, FLOOR + 0.15, DT), (D0, D1, DT - 0.06, DT + 0.03),
-                       (D0, D1, FLOOR + 0.15, FLOOR + 0.33), (D0 + 0.09, D1 - 0.09, 1.18, 1.24), (ARCH0, ARCH1, DT, DT + 0.05)):
-    front.flat("caf_fittings", s0, s1, y0, y1, -PORCH + 0.02, "#2a2c2f")
-front.flat("caf_fittings", D1 - 0.2, D1 - 0.17, 0.95, 1.35, -PORCH + 0.04, GALV)    # the handle bar
+# Its screen: a dark panel either side of the door, the transom, the fanlight's frame, seen from both sides; the leaf and
+# the glass for afar only.
+SC0, SC1 = -PORCH - 0.06, -PORCH + 0.01
+for s0, s1 in ((ARCH0, D0), (D1, ARCH1)):
+    front.box("caf_fittings", s0, s1, FL, DT, SC0, SC1, "#26282a")
+    front.box("caf_fittings", s0 + 0.05, s1 - 0.05, FL + 0.08, DT - 0.06, SC0 - 0.006, SC1 + 0.006, "#2f3134")
+front.box("caf_fittings", ARCH0, ARCH1, DT, DT + 0.05, SC0, SC1 + 0.01, "#2a2c2f")
+lights = [front.p(s, y, -PORCH - 0.03) for s, y in [(ARCH0, DT + 0.05), (ARCH1, DT + 0.05)] + [(s, y) for s, y in arc[::-1] if y > DT + 0.05]]
+face("caf_glass_in", lights, front.out())
+front.flat("caf_glass_in", D0 + LEAF, D1 - LEAF, FL + LEAF, DT - LEAF, -PORCH - 0.06)
+for s0, s1, y0, y1 in ((D0, D0 + LEAF, FL, DT), (D1 - LEAF, D1, FL, DT), (D0 + LEAF, D1 - LEAF, DT - LEAF, DT), (D0 + LEAF, D1 - LEAF, FL, FL + LEAF)):
+    front.flat("caf_fittings_in", s0, s1, y0, y1, -PORCH - 0.05, "#2b2d30")
 for (s0, y0), (s1, y1) in zip(arc[::2], arc[2::2]):                                       # the fanlight's frame
-    front.stroke("caf_fittings", (s0, y0 - 0.03), (s1, y1 - 0.03), 0.06, -PORCH + 0.01, -PORCH + 0.03, "#2a2c2f")
-front.stroke("caf_fittings", (ARCH0 + ARCH_R, DT), (ARCH0 + ARCH_R, TOP_ARCH - 0.04), 0.04, -PORCH + 0.01, -PORCH + 0.03, "#2a2c2f")
-front.box("caf_fittings", ARCH0, ARCH1, FLOOR - 0.1, FLOOR + 0.15, -PORCH, 0.0, "#55595c")      # bluestone floor
+    if min(y0, y1) > DT - 0.15:
+        front.stroke("caf_fittings", (s0, y0 - 0.03), (s1, y1 - 0.03), 0.06, SC0 + 0.01, SC1, "#2a2c2f")
+front.stroke("caf_fittings", (ARCH0 + ARCH_R, DT), (ARCH0 + ARCH_R, TOP_ARCH - 0.04), 0.04, SC0 + 0.01, SC1, "#2a2c2f")
+front.box("caf_fittings", ARCH0, ARCH1, FLOOR - 0.1, FL, -PORCH - 0.2, 0.0, "#55595c")      # bluestone floor
+block(rect(ARCH0, ARCH1, 0.0, PORCH + 0.2), BOTTOM, FL, "stone")
+block(rect(ARCH0 - 0.1, ARCH1 + 0.1, -0.32, 0.0), BOTTOM, FLOOR, "stone")
 front.box("caf_fittings", ARCH0 - 0.1, ARCH1 + 0.1, FLOOR - 0.25, FLOOR, 0.0, 0.32, "#5d6164")   # the step
 for (s0, y0), (s1, y1) in zip(arc[::2], arc[2::2]):                                        # a raised band round the arch
     front.stroke("caf_wall", (s0 + (s0 - ARCH0 - ARCH_R) * 0.08, y0 + (y0 - SPRING) * 0.08), (s1 + (s1 - ARCH0 - ARCH_R) * 0.08, y1 + (y1 - SPRING) * 0.08),
@@ -494,13 +546,14 @@ for (s0, y0), (s1, y1) in zip(arc[::2], arc[2::2]):                             
 solid("caf_wall", [front.p(s, y, dd) for s in (6.34, AW) for y, dd in ((BOTTOM, 0.0), (BOTTOM, 0.28), (FLOOR, 0.0), (FLOOR, 0.26), (2.35, 0.0))])
 # The south-east side wall up to the cross gable: a narrow window by the corner, the side door.
 se, _ = wall_frame(0, 0, 0, 4.2, (-1, 0))
-facade(se, 4.2, [(0, AE), (4.2, AE)], [win(0.4, 0.36, 1.0, 2.55, cols=1, rows=2),
-                                       Hole(2.55, 3.45, FLOOR, 2.25, kind="door", cols=2, rows=3, transom=None, depth=0.12)])
-se.flat("caf_fittings", 2.55, 3.45, FLOOR, 0.9, -0.1, "#26282a")                    # the side door's lower panel
-se.box("caf_fittings", 2.45, 3.55, FLOOR - 0.2, FLOOR + 0.02, 0.0, 0.35, "#5d6164")
+facade(se, 4.2, [(0, AE), (4.2, AE)], [win(0.4, 0.36, 1.0, 2.55, cols=1, rows=2, live=True),
+                                       Hole(2.55, 3.45, FL, 2.25, kind="door", depth=0.12, live=True, step=ground(0, 3))])
 # The north-west side above the right wing's roof, and the back gable over the annex.
-nw, _ = wall_frame(AW, 0, AW, AD, (1, 0))
-facade(nw, AD, [(0, AE), (AD, AE)], [])
+# (Under the wing's roof the lounge and the restaurant begin: their own walls stand there.)
+nw, _ = wall_frame(AW, 0, AW, 1.61, (1, 0))
+facade(nw, 1.61, [(0, AE), (1.61, AE)], [])
+nw, _ = wall_frame(AW, 1.61, AW, AD, (1, 0))
+facade(nw, AD - 1.61, [(0, AE), (AD - 1.61, AE)], [], bottom=2.88, plinth=None)
 back, _ = wall_frame(AW, AD, 0, AD, (0, 1))
 facade(back, AW, [(0, AE), (AW / 2, AR), (AW, AE)], [win(AW / 2, 0.5, 4.6, 5.4, frame=WHITE, cols=1, rows=2)], bottom=2.5, plinth=None)
 # The roof: two slopes 0.3 m past the eaves, 0.25 m past the front gable, 0.2 m past the back one.
@@ -576,7 +629,6 @@ for k in range(7):
     ubeam("caf_fittings", (*a, FLOOR - 0.15), (*a, 0.5), 0.035, 0.035, GALV)
     ubeam("caf_fittings", (*b, FLOOR - 0.15), (*b, 0.5), 0.035, 0.035, GALV)
     ubeam("caf_fittings", (a[0] - 0.015, a[1], 0.5), (b[0] + 0.015, b[1], 0.5), 0.035, 0.035, GALV)
-block([(0, 0), (ARCH0, 0), (ARCH0, PORCH), (ARCH1, PORCH), (ARCH1, 0), (AW, 0), (AW, AD), (0, AD)], BOTTOM, AE)
 for k, inset in enumerate((1.0, 2.0, 2.85)):
     block(rect(inset, AW - inset, 0, AD), AE, AE + inset * AK)
 
@@ -588,7 +640,7 @@ BK = (BR - AE) / ((B1 - B0) / 2)
 BM_ = (B0 + B1) / 2
 side_b, _ = wall_frame(BU, B0, BU, B1, (-1, 0))
 facade(side_b, B1 - B0, [(0, AE), (BM_ - B0, BR), (B1 - B0, AE)],
-       [win(1.3, 0.95, 1.0, 2.2, cols=2, rows=2), win(BM_ - B0 + 0.05, 0.5, 4.3, 5.1, frame=WHITE, cols=1, rows=2)])
+       [win(1.3, 0.95, 1.0, 2.2, cols=2, rows=2, live=True), win(BM_ - B0 + 0.05, 0.5, 4.3, 5.1, frame=WHITE, cols=1, rows=2)])
 ne_b, _ = wall_frame(BU, B0, 0, B0, (0, -1))
 facade(ne_b, -BU, [(0, AE), (-BU, AE)], [])
 sw_b, _ = wall_frame(0, B1, BU, B1, (0, 1))
@@ -604,7 +656,6 @@ for dv in (B0 - OV, B1 + OV):
     verge(G(BU - VF - 0.02, dv, ye + 0.02), G(BU - VF - 0.02, BM_, BR + TH + 0.06))
 ubeam("caf_fittings", (BU - VF - 0.02, BM_, BR + TH + 0.04), (u_ridge, BM_, BR + TH + 0.04), 0.26, 0.09, "#34363a")
 downpipe(BU - 0.05, B0 + 0.12, FLOOR - 0.1, ye - 0.05)
-block(rect(BU, 0, B0, B1), BOTTOM, AE)
 block(rect(BU, 0.5, B0 + 0.9, B1 - 0.9), AE, AE + 0.8)
 
 # ---------------------------------------------------------------- C: the right wing (ridge along the front)
@@ -613,13 +664,13 @@ CE, CR = 3.15, 6.15
 CM = (CD0 + CD1) / 2
 CK = (CR - CE) / (CM - CD0)
 fc, _ = wall_frame(C0, CD0, C1, CD0, (0, -1))
-facade(fc, C1 - C0, [(0, CE), (C1 - C0, CE)], [Hole(0.76, 2.76, 1.55, 2.85, cols=2, rows=1)])
+facade(fc, C1 - C0, [(0, CE), (C1 - C0, CE)], [Hole(0.76, 2.76, 1.55, 2.85, cols=2, rows=1, live=True)])
 fc.box("caf_fittings", 0.2, 0.45, 1.2, 1.56, 0.0, 0.05, "#c7302b")                 # the red soda sign, plain
 fc.box("caf_fittings", 0.24, 0.41, 1.25, 1.51, 0.0, 0.055, "#e7e3dc")
 fc.box("caf_fittings", 0.15, 0.4, 2.8, 2.98, 0.0, 0.2, "#8e9194")                   # a lamp over the door
 ec, _ = wall_frame(C1, CD0, C1, CD1, (1, 0))
 facade(ec, CD1 - CD0, [(0, CE), (CM - CD0, CR), (CD1 - CD0, CE)],
-       [Hole(1.0, 2.0, FLOOR, 2.25, kind="door", cols=1, rows=2, depth=0.12), win(4.6, 1.3, 1.0, 2.3, cols=2, rows=1),
+       [Hole(1.0, 2.0, FL, 2.25, kind="door", depth=0.12, live=True, step=ground(C1, 3.1) + 0.05), win(4.6, 1.3, 1.0, 2.3, cols=2, rows=1, live=True),
         win(CM - CD0, 0.6, 3.8, 4.8, frame=WHITE, cols=1, rows=2)])
 yc = CE - OV * CK
 d_in = CD0 - OV + (AE - yc) / CK   # where the front slope rises past the main block's eaves
@@ -641,48 +692,43 @@ for u0, u1, d0, d1 in ((7.45, 8.35, 2.55, 2.55), (7.45, 8.35, 3.65, 3.65), (7.45
 utube("caf_fittings", (6.95, 2.3, CE + (2.3 - CD0) * CK), (6.95, 2.3, 4.45), 0.06, "#b9bcbe", seg=8)
 downpipe(C0 + 0.12, CD0 - 0.08, FLOOR - 0.1, yc - 0.05)
 ubeam("caf_fittings", (C0 + 0.12, CD0 - 0.08, yc - 0.05), (C0 + 0.12, CD0 - OV, yc - 0.05), 0.08, 0.08, DARK)
-block(rect(C0, C1, CD0, CD1), BOTTOM, CE)
 block(rect(C0, C1, CD0 + 1.0, CD1 - 1.0), CE, CE + 1.0 * CK)
 block(rect(C0, C1, CD0 + 2.2, CD1 - 2.2), CE + 1.0 * CK, CE + 2.2 * CK)
 
 # ---------------------------------------------------------------- D: the flat annex behind the main block
 D_TOP = 2.75
 sd, _ = wall_frame(BU, B1, BU, 15.53, (-1, 0))
-facade(sd, 15.53 - B1, [(0, D_TOP), (15.53 - B1, D_TOP)], [win(2.4, 1.0, 1.05, 2.05, cols=2, rows=1),
-                                                         Hole(4.6, 5.5, FLOOR + 0.15, 2.2, kind="door", panel="#e9e7e2", depth=0.1)])
-# (it stops under the hall's eaves)
-slab("caf_fittings", [G(BU - 0.08, B1, D_TOP + 0.08), G(AW, B1, D_TOP + 0.08), G(AW, 15.2, D_TOP + 0.08), G(BU - 0.08, 15.2, D_TOP + 0.08)], 0.2, "#3d3e40")
+facade(sd, 15.53 - B1, [(0, D_TOP), (15.53 - B1, D_TOP)], [win(2.4, 1.0, 1.05, 2.05, cols=2, rows=1, live=True),
+                                                         Hole(4.6, 5.5, FL, 2.2, kind="door", panel="#e9e7e2", depth=0.1, live=True)])
+# (it stops under the hall's eaves, and just inside the dining room's wall: its edge would show in there)
+D_IN = AW - 0.04
+slab("caf_fittings", [G(BU - 0.08, B1, D_TOP + 0.08), G(D_IN, B1, D_TOP + 0.08), G(D_IN, 15.2, D_TOP + 0.08), G(BU - 0.08, 15.2, D_TOP + 0.08)], 0.2, "#3d3e40")
 box("caf_fittings", BU - 0.1, BU + 0.05, B1, 15.2, D_TOP - 0.1, D_TOP + 0.14, "#e6e4df")           # the coping
-block(rect(BU, AW, B1, 15.53), BOTTOM, D_TOP + 0.08)
 
 # ---------------------------------------------------------------- E: the veranda between the wing and the hall
 E0, E1 = CD1, 15.53
 ee, _ = wall_frame(C1, E0, C1, E1, (1, 0))
 E_HI, E_LO = 2.85, 2.55           # its roof, from under the wing's eaves down to the hall
 facade(ee, E1 - E0, [(0, E_HI - 0.05), (E1 - E0, E_LO - 0.05)],
-       [Hole(0.6, 2.8, FLOOR, 2.3, kind="door", cols=3, rows=1, transom=2.0, depth=0.1),
-        Hole(3.5, 5.7, FLOOR, 2.3, kind="door", cols=3, rows=1, transom=2.0, depth=0.1)])
-slab("caf_fittings", [G(AW, E0, E_HI), G(C1 + 0.2, E0, E_HI), G(C1 + 0.2, E1, E_LO), G(AW, E1, E_LO)], 0.06, "#dcddd9")
+       [Hole(0.6, 2.8, FL, 2.3, kind="door", cols=2, depth=0.1, live=True, step=ground(C1, 10.6) + 0.05),
+        Hole(3.5, 5.7, FL, 2.3, kind="door", cols=2, depth=0.1, live=True, step=ground(C1, 13.5) + 0.05)])
+slab("caf_fittings", [G(D_IN - 0.04, E0, E_HI), G(C1 + 0.2, E0, E_HI), G(C1 + 0.2, E1, E_LO), G(D_IN - 0.04, E1, E_LO)], 0.06, "#dcddd9")
 for k in range(8):                                                                # the ribs of its light sheets
     u = AW + 0.4 + k * (C1 - AW) / 8
     ubeam("caf_fittings", (u, E0, E_HI + 0.02), (u, E1, E_LO + 0.02), 0.04, 0.04, "#c9cac6")
-for k in range(4):                 # its roof falls to the back: four strips, each at its own height
-    da, db = E0 + (E1 - E0) * k / 4, E0 + (E1 - E0) * (k + 1) / 4
-    block(rect(AW, C1, da, db), BOTTOM, E_HI + (E_LO - E_HI) * (k + 0.5) / 4)
 
 # ---------------------------------------------------------------- F: the hall at the back (red-brown tiles)
 F_U0, F_U1, F0, F1 = -0.67, 15.15, 15.53, 26.95
 FE0, FR, FE1, F_RD = 2.9, 5.7, 2.4, 20.3
 fk0, fk1 = (FR - FE0) / (F_RD - F0), (FR - FE1) / (F1 - F_RD)
-f_floor = 0.2
 for u, out in ((F_U0, -1), (F_U1, 1)):
     fr, _ = wall_frame(u, F0, u, F1, (out, 0))
     holes = []
     if out > 0:                     # the side on the terrace: glazed doors and windows
-        holes = [Hole(2.0, 3.8, f_floor, 2.3, kind="door", cols=2, rows=1, transom=1.95, depth=0.12),
-                 win(5.4, 1.4, 1.0, 2.2, cols=2, rows=1),
-                 Hole(7.0, 8.8, f_floor, 2.3, kind="door", cols=2, rows=1, transom=1.95, depth=0.12),
-                 win(10.0, 1.0, 1.0, 2.0, cols=1, rows=1)]
+        holes = [Hole(2.0, 3.8, FL, 2.3, kind="door", cols=2, depth=0.12, live=True),
+                 win(5.4, 1.4, 1.0, 2.2, cols=2, rows=1, live=True),
+                 Hole(7.0, 8.8, FL, 2.3, kind="door", cols=2, depth=0.12, live=True),
+                 win(10.0, 1.0, 1.0, 2.0, cols=1, rows=1, live=True)]
     facade(fr, F1 - F0, [(0, FE0), (F1 - F0, FE1)], holes, plinth=0.55)
     pts = [fr.p(0, FE0, 0.03), fr.p(F_RD - F0, FR, 0.03), fr.p(F1 - F0, FE1, 0.03)]
     face("caf_boards", pts, fr.out())
@@ -691,16 +737,27 @@ for u, out in ((F_U0, -1), (F_U1, 1)):
 fn, _ = wall_frame(13.84, F0, F_U1, F0, (0, -1))
 facade(fn, F_U1 - 13.84, [(0, FE0), (F_U1 - 13.84, FE0)], [], plinth=0.55)
 fb, _ = wall_frame(F_U1, F1, F_U0, F1, (0, 1))
-facade(fb, F_U1 - F_U0, [(0, FE1), (F_U1 - F_U0, FE1)], [Hole(6.0, 7.6, f_floor, 2.15, kind="door", panel="#4a4d50", cols=2, depth=0.1)], plinth=0.55)
+facade(fb, F_U1 - F_U0, [(0, FE1), (F_U1 - F_U0, FE1)], [Hole(6.0, 7.6, FL, 2.15, kind="door", panel="#4a4d50", cols=2, depth=0.1, live=True)], plinth=0.55)
 for d0, y0, d1, y1 in ((F0 - 0.3, FE0 - 0.3 * fk0, F_RD, FR), (F1 + 0.3, FE1 - 0.3 * fk1, F_RD, FR)):
     pts = [G(F_U0 - 0.3, d0, y0), G(F_U1 + 0.3, d0, y0), G(F_U1 + 0.3, d1, y1), G(F_U0 - 0.3, d1, y1)]
     slab("caf_hall_roof", [(p[0], p[1], p[2] + TH) for p in pts], TH)
     gutter(G(F_U0 - 0.3, d0, y0 - 0.02), G(F_U1 + 0.3, d0, y0 - 0.02))
 ubeam("caf_fittings", (F_U0 - 0.32, F_RD, FR + TH + 0.04), (F_U1 + 0.32, F_RD, FR + TH + 0.04), 0.26, 0.09, "#6a4134")
 downpipe(F_U1 + 0.1, F0 + 0.15, FLOOR, FE0 - 0.25)
-block(rect(F_U0, F_U1, F0, F1), BOTTOM, 2.65)
-block(rect(F_U0, F_U1, F0 + 1.5, F1 - 2.2), 2.65, 3.75)
-block(rect(F_U0, F_U1, F_RD - 1.4, F_RD + 1.6), 3.75, 4.9)
+
+# ---------------------------------------------------------------- the ground floor to walk about in (tools/sparrenhof_plan.py)
+STEP_M = {"cream": "floor_tile", "marbled": "floor_tile", "quarry": "floor_tile", "boards": "floor_wood"}
+for r in plan.ROOMS:                # the floors, each with its room's name (indoors there); their edges run under the walls
+    u0, u1, d0, d1 = r["r"]
+    block(rect(u0, u1, d0, d1), plan.BASE, FL, STEP_M[r["floor"]])
+    blocks[-1]["n"] = r["n"]
+for w in plan.WALLS:
+    for u0, u1, d0, d1, y0, y1 in w.pieces():
+        block(rect(u0, u1, d0, d1), y0, y1)
+for u0, u1, d0, d1, y0, y1 in plan.over():
+    block(rect(u0, u1, d0, d1), y0, y1)
+for ring, y0, y1 in plan.solids():
+    block(ring, y0, y1, "oak")
 
 # ---------------------------------------------------------------- G: the lean-to and the sheds in the wood
 # (under the hall's eaves on its gable, 2.4 m at the lowest)
@@ -1222,15 +1279,39 @@ root["replaces"] = [[list(p) for p in OUTLINE], [list(p) for p in CANOPY]]
 # Open ground with no tree in it (the game drops the village's trees there): the building, the forecourt with its setts
 # and gravel, and the terrace, as in the photos of 5 November (the wood starts behind and beside them); the yard
 # behind the gate too, where the side stair stands.
-OPEN = [[(-12.5, -12.0), (-4.0, -15.5), (15.12, -22.5), (27.0, -5.0), (28.0, 16.5), (16.0, 17.0), (0.0, 16.0), (-8.0, 16.0),
-         (-8.0, 10.5), (-6.5, 10.5)]]
+# (and since 24 Dec 2026 the path along the hall, whose doors open on it: an old plot fence stood half a metre before them)
+OPEN = [[(-12.5, -12.0), (-4.0, -15.5), (15.12, -22.5), (27.0, -5.0), (28.0, 16.5), (18.6, 17.0), (18.6, 28.0), (15.0, 28.0), (15.0, 16.5),
+         (0.0, 16.0), (-8.0, 16.0), (-8.0, 10.5), (-6.5, 10.5)]]
 root["clear"] = [[[round(c, 2) for c in P(u, d)] for u, d in ring] for ring in OPEN] + [[list(p) for p in OUTLINE]]
 # The blocks for walking into (heights above the origin's ground) go to web/shared/sparrenhof.json, read by the page
 # and the server alike (shared/sparrenhof.mjs): walking, shots, and the zombies' grid with its finer `area` round the
 # café and its stairs, where they follow the players up to the roofs.
-corners = [P(u, d) for u in (-7.0, 17.6) for d in (-4.8, 22.6)]   # to past the ridge platform on the hall
+corners = [P(u, d) for u in (-7.0, 17.6) for d in (-4.8, 28.4)]   # to past the hall's back door
+
+
+def out_side(a, b, out):
+    """Which side of a leaf from a to b (game x, z) is outside: 1 when its normal (-dz, dx) looks along `out` (du, dd)."""
+    n, o = (-(b[1] - a[1]), b[0] - a[0]), vec(*out)
+    return 1 if n[0] * o[0] + n[1] * o[1] > 0 else -1
+
+
+def door_out(d):
+    """A door of the plan as the game's doors take it (web/src/world/doors.ts), in the game's x and z."""
+    panels = []
+    for l in d["leaves"]:
+        a, b = [[round(c, 3) for c in P(*l[k])] for k in ("a", "b")]
+        p = {"a": a, "b": b, "offset": 0, "thickness": l["thick"], "glass": l["glass"], "color": l["color"], "handle": l["handle"],
+             "swing": round(-1.6 * l["swing"], 2)}             # (u, d) is the mirror image of (x, z): the other way round
+        if l["glass"]:
+            p["frame"] = LEAF
+        if d["wall"] in plan.OUT:
+            p["outside"] = out_side(a, b, plan.OUT[d["wall"]])
+            p["colorOut"] = l["color_out"]
+        panels.append(p)
+    return {"id": d["id"], "name": d["name"], "y0": round(d["y"][0], 3), "y1": round(d["y"][1], 3), "panels": panels,
+            **({"open": True} if d.get("open") else {}), **({"both": True} if d.get("both") else {})}
 CAFE = {
-    "_source": "tools/sparrenhof.py: the café's blocks for walking into, with its made-up stairs to the roofs",
+    "_source": "tools/sparrenhof.py: the café's blocks for walking into, its rooms, doors and panes, with its made-up stairs to the roofs",
     "origin": [ORIGIN[0], ORIGIN[1]],
     "outlines": [[list(p) for p in OUTLINE], [list(p) for p in CANOPY]],     # the open data's blocks in them make way
     "clear": [[[round(c, 2) for c in P(u, d)] for u, d in ring] for ring in OPEN] + [[list(p) for p in OUTLINE]],
@@ -1238,6 +1319,12 @@ CAFE = {
              round(max(c[0] for c in corners), 2), round(max(c[1] for c in corners), 2)],
     "stairs": stairs_out,
     "roofs": roofs_out,
+    # The ground floor's rooms: their floor's height, where one is inside (the building's parts, the porch cut out), the
+    # doors and the breakable panes (numbered in this order: shared/sparrenhof.mjs).
+    "floor": FL,
+    "inside": [[[round(c, 3) for c in P(u, d)] for u, d in rect(*r)] for r in plan.INSIDE],
+    "doors": [door_out(d) for d in plan.DOORS],
+    "panes": [{"p": [[[round(c, 3) for c in P(u, d)] for u, d in rect(*p[:4])]], "y0": p[4], "y1": p[5]} for p in plan.PANES],
     "blocks": blocks,
 }
 with open(os.path.join(ROOT, "web", "shared", "sparrenhof.json"), "w", encoding="utf-8", newline="\n") as f:

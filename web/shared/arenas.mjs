@@ -18,7 +18,7 @@ import { makeBounds } from './bounds.mjs';
 import { churchPrisms } from './church.mjs';
 import { keetPrisms, keetRelief } from './keet.mjs';
 import { PORTALS } from './portals.mjs';
-import { cafePrisms, woodSpots, woodTrunks } from './sparrenhof.mjs';
+import { cafeGround, cafePrisms, woodSpots, woodTrunks } from './sparrenhof.mjs';
 
 /** The café at the church's frame (src/data/keet_shell.json `frame`, shared/keet.mjs): its front's west corner, and `u` along its front to the east (`v`, into it, is u turned a quarter). */
 const KEET_O = [537.96, -725.14];
@@ -159,15 +159,17 @@ export function arenaPrisms(prisms, edge) {
  * own in place of their plain ones, and where the grid is finer with every floor (the church tower, the café's stairs
  * to its roofs); and the trees' trunks, which the zombies walk round (since 15 Nov 2026 at every place, not only in a
  * wood). The same on the page (alone) and on the server (together): `village` as village.json has it.
+ * At the Sparrenhof the café's rooms are open since 24 Dec 2026 (cafeGround): its `doors` and the relief cut to its floor,
+ * as at the church's café, so the zombies follow players in there as well.
  * At the church also the café there (`keet`: shared/keet.mjs makeKeet; since 16 Nov 2026 the zombies follow players
  * in): its rooms' blocks in place of its plain one, its area as fine as the tower's, its `doors` (a shut one a
  * zombie shoves open) and `relief(height, base)`, the relief for the grid (cut to its floor inside, keetRelief). At
  * every other place `doors` is empty and `relief` gives `height` back.
  */
 export function villageGround(a, edge, village, church, cafe, keet = null) {
-  const here = a.id === 'church' && keet ? keet : null;
+  const here = a.id === 'church' && keet ? keet : a.id === 'sparrenhof' && cafe.doors?.length ? cafe : null;
   const own = cafePrisms(churchPrisms(village.prisms ?? [], church), cafe);
-  const prisms = (here ? keetPrisms(own, here) : own).concat(woodTrunks(village.trees ?? [], cafe, edge));
+  const prisms = (here === cafe ? cafeGround(own, cafe) : here ? keetPrisms(own, here) : own).concat(woodTrunks(village.trees ?? [], cafe, edge));
   const areas = a.id === 'church' ? (here ? [apart(church.area, here.area), here.area] : [church.area]) : a.id === 'sparrenhof' ? (cafe.areas ?? [cafe.area]) : [];
   const relief = (height, base) => (here ? keetRelief(height, here, base) : height);
   return { prisms: arenaPrisms(prisms, edge), areas, doors: here ? here.doors : [], relief };

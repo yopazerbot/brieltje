@@ -15,9 +15,9 @@ export interface VillagerPaths {
   bikes: number[][];
   bkind: number[];
   bnext: number[][][];
-  /** x, z, facing, seat height, and 1 for a chair in the café at the church */
+  /** x, z, facing, seat height, and for a chair in a café its number (1 the one at the church, 2 the Sparrenhof) */
   seats: number[][];
-  /** x, z, facing: someone standing there all the time (behind the café's bar) */
+  /** x, z, facing, the café's number, 1 for a cook: someone standing there all the time (behind its bar, at its stove) */
   stands?: number[][];
   /** x, z, radius, kind */
   hubs: number[][];
@@ -29,8 +29,12 @@ export interface VillagerDef {
   id: number;
   kind: number;
   role: 'walk' | 'ride' | 'sit' | 'hub' | 'follow' | 'stand';
-  /** What it is out for: walker, elder, teen, jog, family, dog, chat, cyclist, sit, hub, cafe (in the café at the church) */
+  /** What it is out for: walker, elder, teen, jog, family, dog, chat, cyclist, sit, hub, cafe (in a café) */
   what: string;
+  /** The café it is in, by its number */
+  cafe?: number;
+  /** A cook, in white */
+  cook?: boolean;
   /** 0 to 1: when fewer are out (night, rain, a slow device), those with the lowest stay */
   rank: number;
   pace: number;

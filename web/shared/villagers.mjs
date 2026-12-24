@@ -6,8 +6,8 @@
 //
 // A walker goes up and down a way of its own along the pavements (turning round at its ends, stopping now and
 // then), with a dog, a child or a friend beside it; a cyclist rides a way one way and comes round again; a
-// sitter is on its bench for a while and away for a while; a few stand about on each busy place; in the café at the
-// church two sit and one stands behind the bar, there all the time.
+// sitter is on its bench for a while and away for a while; a few stand about on each busy place; in the cafés
+// (tools/cafe_people.py) some sit at table and one stands behind the bar, there all the time.
 //
 // Only whole numbers go into the dice and only + - * / and square roots into the places, so two machines get
 // the same answer.
@@ -352,14 +352,15 @@ export function buildVillagers(data) {
   const seats = [];
   data.seats.forEach(([x, z, face, , cafe], i) => {
     const r = dice(SEED + 900001 + Math.imul(i + 1, 4409));
-    // A chair in the café at the church (its fifth number 1): a grown-up with nothing in hand (no elder's stick), there
-    // all the time, in rain and at night.
-    const d = cafe === 1 ? add([MAN, WOMAN][Math.floor(r() * 2)], 'sit', 'cafe', 0, 1) : add([MAN, WOMAN, ELDER, ELDER, TEEN][Math.floor(r() * 5)], 'sit', 'sit', r(), 1);
+    // A chair in a café (its fifth number: 1 the one at the church, 2 the Sparrenhof): a grown-up with nothing in hand (no
+    // elder's stick), there all the time, in rain and at night.
+    const d = cafe ? add([MAN, WOMAN][Math.floor(r() * 2)], 'sit', 'cafe', 0, 1) : add([MAN, WOMAN, ELDER, ELDER, TEEN][Math.floor(r() * 5)], 'sit', 'sit', r(), 1);
     d.seat = i;
     d.face = face;
-    d.on = cafe === 1 ? 1 : 60 + r() * 90;
-    d.period = cafe === 1 ? 1 : d.on + 40 + r() * 80;
-    d.phase = cafe === 1 ? 0 : r() * d.period;
+    if (cafe) d.cafe = cafe;
+    d.on = cafe ? 1 : 60 + r() * 90;
+    d.period = cafe ? 1 : d.on + 40 + r() * 80;
+    d.phase = cafe ? 0 : r() * d.period;
     d.pts = [x, z];
     d.cx = x;
     d.cz = z;
@@ -382,10 +383,12 @@ export function buildVillagers(data) {
       d.gone = true;
     }
   });
-  // ---- someone standing on a spot of its own all the time (behind the café's bar), facing one way: a grown-up
-  (data.stands ?? []).forEach(([x, z, face], i) => {
+  // ---- someone standing on a spot of its own all the time (behind a café's bar), facing one way: a grown-up
+  (data.stands ?? []).forEach(([x, z, face, cafe, cook], i) => {
     const r = dice(SEED + 1700003 + Math.imul(i + 1, 5153));
     const d = add([MAN, WOMAN][Math.floor(r() * 2)], 'stand', 'cafe', 0, 1);
+    d.cafe = cafe;
+    d.cook = !!cook;
     d.face = face;
     d.pts = [x, z];
     d.cx = x;

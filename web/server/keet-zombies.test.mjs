@@ -324,7 +324,8 @@ test('claymores, stakes and turrets in the café: on its floor only, a doorway t
 });
 
 test('the other places\' grids are as they were', () => {
-  for (const id of ['molenhoek', 'sparrenhof', 'molenhoek_mid', 'molenhoek_end']) {
+  // (the Sparrenhof has rooms of its own since 24 Dec 2026: shared/sparrenhofRooms.test.mjs)
+  for (const id of ['molenhoek', 'molenhoek_mid', 'molenhoek_end']) {
     const a2 = arenaOf(id);
     const after = grid([], true, a2);
     const e = arenaEdge(a2, bounds);

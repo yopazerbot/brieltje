@@ -231,6 +231,8 @@ const TOPS = ['#26324a', '#26262a', '#383a40', '#4a4d52', '#4b5235', '#6d6450', 
 const TOP_W = [3, 2, 2, 3, 3, 2, 3, 2, 2, 2, 2, 3, 2, 2, 3, 2, 2, 1, 2, 1];
 const BOTTOMS = ['#28324a', '#3b4d6b', '#5e7493', '#25262a', '#3a3b3f', '#8a7f66', '#a89a7c', '#4d3b30', '#5f6165', '#4d4f3a'];
 const BOTTOM_W = [3, 5, 4, 3, 3, 3, 2, 1, 3, 1];
+/** A cook: a white top, dark trousers and shoes. */
+const COOK = { 2: '#e4e1d8', 3: '#2f3136', 4: '#26262a' };
 /** Too dark to stand apart from another dark colour at a distance (sRGB luminance under 70 of 255). */
 const dark = (hex: string) => {
   const n = parseInt(hex.slice(1), 16);
@@ -915,9 +917,9 @@ export class Villagers {
     return out;
   }
 
-  /** Whether any of the café's people (shared/villagers.mjs, `cafe`) is out and shown now: the café's murmur (world/keet.ts). */
-  cafeIn(): boolean {
-    for (const v of this.order) if (v.def.what === 'cafe' && v.fade > 0 && !v.away && v.downAt < 0) return true;
+  /** Whether any of a café's people (shared/villagers.mjs, `cafe`: its number) is out and shown now: its murmur (world/cafeSounds.ts). */
+  cafeIn(cafe: number): boolean {
+    for (const v of this.order) if (v.def.what === 'cafe' && v.def.cafe === cafe && v.fade > 0 && !v.away && v.downAt < 0) return true;
     return false;
   }
 
@@ -1123,7 +1125,7 @@ export class Villagers {
    */
   private turnSeat(def: VillagerDef, p: VillagerPose): void {
     const seat = this.set!.seats[def.seat];
-    if (!seat || seat[4] === 1 || this.seatWay.has(def.seat)) return;
+    if (!seat || seat[4] || this.seatWay.has(def.seat)) return;
     const d = def as VillagerDef & { face: number };
     const [x, z] = seat;
     const bare = this.world.groundAt(x, z, -1e4, 0).y;
@@ -1156,10 +1158,16 @@ export class Villagers {
       clip: kind === BIKE ? 'Ride' : p.sit ? 'Sit' : 'Idle', time: r() * START_S, from: '', fromTime: 0, blend: 1, once: '', onceEnd: 0, fade: 0, pal, flags: 0, waved: -1e9,
       holdUntil: 0, avoid: 0, roomX: 0, roomZ: 0, dodgeUntil: 0, dodgeX: 0, dodgeZ: 0, downAt: -1, fallX: 0, fallZ: 1, limp: null, rowA: 0, rowB: 0, rowMix: 0, away: false, fright: null, backAt: -1, cried: -1e9, hopAt: -1e9, topWas: null, drawn: false, dist: 0, pk: false,
     };
-    this.dress(v);
+    this.dress(v, def.cook ? COOK : undefined);
     if (def.jog) v.flags &= ~(BAG | SCARF | UMB);
     if (def.lead) v.flags &= ~BAG;
-    if (def.what === 'cafe') v.flags &= ~(BAG | UMB); // the café's people hold nothing
+    if (def.what === 'cafe') {
+      // Indoors nothing in hand, and the coat hangs on the rack: near by a shirt, a jumper or a skirt (the looks of
+      // tools/crowd.py in their order), an elder in a suit; a cook in a shirt.
+      v.flags &= ~(BAG | UMB | SCARF | HAT);
+      if (kind === MAN || kind === WOMAN) this.lookOf[pal] = def.cook ? 1 : 1 + (this.lookOf[pal] % 2);
+      if (kind === ELDER) this.lookOf[pal] = 0;
+    }
     // Some walk with their hands in their pockets (not with a handbag, a lead or a child to hold).
     v.pk = (kind === MAN || kind === WOMAN || kind === TEEN) && !def.jog && !def.lead && !def.guards && !(kind === WOMAN && v.flags & BAG) && r() < 0.4;
     v.ground = this.floor(p.x, p.z, p.yaw, p.sit);

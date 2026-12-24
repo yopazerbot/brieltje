@@ -8,6 +8,8 @@ import { readFileSync } from 'node:fs';
 import { buildVillagers, villagerHittable, villagerPose, VKIND, HUB_PEOPLE, VILLAGER_DOWN_S, VILLAGER_HIT_MAX, VILLAGER_HIT_MS, VILLAGER_SHOT_MAX } from '../shared/villagers.mjs';
 import { noShoot } from '../shared/zones.mjs';
 import { makeKeet } from '../shared/keet.mjs';
+import { makeCafe } from '../shared/sparrenhof.mjs';
+import { inside } from '../src/world/houseKeys.ts';
 import { Game } from './game.mjs';
 
 const data = JSON.parse(readFileSync(new URL('../src/data/villagers.json', import.meta.url), 'utf8'));
@@ -46,7 +48,7 @@ test('nobody jumps: a villager moves no faster than it walks (but for the step t
 
 test('in the café at the church: two grown-ups on its chairs and one behind its bar, there all the time, as any grown-up a target in Action', () => {
   const keet = makeKeet(JSON.parse(readFileSync(new URL('../src/data/keet_shell.json', import.meta.url), 'utf8')), { rooms: [], prisms: [], parts: [], fixtures: [], props: [], doors: [] });
-  const cafe = set.list.filter((d) => d.what === 'cafe');
+  const cafe = set.list.filter((d) => d.what === 'cafe' && d.cafe === 1);
   assert.equal(cafe.length, 3);
   assert.deepEqual(cafe.map((d) => d.role).sort(), ['sit', 'sit', 'stand']);
   const p = pose();
@@ -59,6 +61,22 @@ test('in the café at the church: two grown-ups on its chairs and one behind its
       assert.ok(keet.contains(p.x, p.z), 'inside the café');
     }
     assert.ok(villagerHittable(set, d.id, 1.7e9, p.x + 3, p.z, 10), 'a target from beside it');
+  }
+});
+
+test('in the café Sparrenhof: guests on its chairs and two at work, each in a room of it, none in a wall or a table', () => {
+  const rooms = makeCafe(JSON.parse(readFileSync(new URL('../shared/sparrenhof.json', import.meta.url), 'utf8')), 10);
+  const cafe = set.list.filter((d) => d.what === 'cafe' && d.cafe === 2);
+  assert.equal(cafe.filter((d) => d.role === 'sit').length, 10);
+  assert.equal(cafe.filter((d) => d.role === 'stand').length, 2);
+  const p = pose();
+  for (const d of cafe) {
+    assert.ok([VKIND.man, VKIND.woman].includes(d.kind) && d.shootable && !d.gone && d.rank === 0);
+    villagerPose(set, d.id, 1.7e9, p);
+    assert.ok(p.here && p.speed === 0 && rooms.contains(p.x, p.z), `inside, still: ${p.x}, ${p.z}`);
+    if (d.role !== 'stand') continue;
+    const at = rooms.prisms.filter((q) => q.y1 > rooms.floor + 0.3 && q.y0 < rooms.floor + 1.7 && inside(q.p[0], p.x, p.z));
+    assert.deepEqual(at.map((q) => [q.y0, q.y1]), [], 'room to stand');
   }
 });
 

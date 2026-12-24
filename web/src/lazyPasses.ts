@@ -83,6 +83,8 @@ abstract class LazyPass<T extends Pass> extends Pass {
  */
 export class LazyAOPass extends LazyPass<GTAOPass> {
   opaque: { on: boolean } | null = null;
+  private full = 0;
+  private part = 1;
 
   constructor(
     private renderer: THREE.WebGLRenderer,
@@ -97,7 +99,15 @@ export class LazyAOPass extends LazyPass<GTAOPass> {
     const { makeAO } = await import('./aoPass');
     const { ao, opaque } = makeAO(this.renderer, this.scene, this.camera, this.target);
     this.opaque = opaque;
+    this.full = ao.blendIntensity;
+    ao.blendIntensity *= this.part;
     return ao;
+  }
+
+  /** Each frame: `part` (0 to 1) of its strength, eased to: less among walls whose light was worked out beforehand, dark corners and all (world/cafeRooms.ts). */
+  soften(part: number, dt: number): void {
+    this.part += (part - this.part) * Math.min(1, dt * 5);
+    if (this.impl) this.impl.blendIntensity = this.full * this.part;
   }
 }
 
