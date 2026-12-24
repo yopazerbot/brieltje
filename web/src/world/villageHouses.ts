@@ -18,7 +18,6 @@ export const VILLAGE_HOUSES: readonly (readonly [name: string, reach: number])[]
   ['vh_white_bungalow', Infinity], // x 39.7, z -1050.1: a white bungalow of the 1960s
   ['vh_fermette', Infinity], // x 287.4, z -836.2: a villa in farmhouse style with a low dark wing (tools/village_houses_b2.py)
   ['vh_red_villa', Infinity], // x 316.4, z -821.9: a tall red villa of the 1920s with white bands and a bay window
-  ['vh_terrace', Infinity], // x 342.7, z -838.9: an old worker's house on the pavement, its free gable rendered
   ['vh_fork_house', Infinity], // x 588.0, z -890.2: a brick house of the 1960s under a hipped roof, its garage in front
   ['vh_old_farm', 350], // x 677.6, z 308.9: an old brick farm, its house, barn and wing on the way to the Sparrenhof (tools/village_houses_b3.py)
   ['vh_seventies', 350], // x 695.0, z 418.9: a dark brick house of the 1970s and the narrow house joined to it
@@ -58,7 +57,7 @@ export const VILLAGE_HOUSES: readonly (readonly [name: string, reach: number])[]
   ['vh_slate_bungalow', 350], // x 470.0, z -702.0: a white bungalow under a hipped slate roof
   ['vh_white_barn', 350], // x 320.0, z -848.0: a white rendered cottage and its barn under one roof where the main street bends at its west end (tools/village_houses_b11.py)
   ['vh_header_house', 350], // x 331.0, z -845.0: a yellow brick house beside it, courses of bricks on end over its windows
-  ['vh_arch_band', 350], // x 343.0, z -839.0: a red brick house, its ground floor under shallow arches in a yellow band, its side gables rendered
+  ['vh_arch_band', 350], // x 343.0, z -839.0: a red brick house, its ground floor under shallow arches in a yellow band, its side gables rendered (until 24 Dec 2026 an older model of the same house, vh_terrace, stood in it, and the two flickered through each other)
   ['vh_roller_house', 350], // x 354.0, z -834.0: a buff brick house under a flat cornice, roller shutters let down over its windows
   ['vh_slate_side', 350], // x 362.0, z -834.0: a brown-buff brick house with a garage, its gable toward the drive hung with slates
   ['vh_garden_farm', 350], // x 396.0, z -847.0: a farmhouse of buff brick behind its garden, a chimney on each gable, a wing with two arched doors (tools/village_houses_b12.py)

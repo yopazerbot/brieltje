@@ -294,7 +294,7 @@ def red_villa():
 # ======================================================================================================================
 # 07. x 342.7, z -838.9: an old worker's house of red brick straight on the pavement, two storeys, shallow arches of
 # pale brick over its openings, a grey painted foot, its free gable in grey render.
-def terrace():
+def terrace():  # no longer built: tools/village_houses_b11.py made the same house again, better (vh_arch_band)
     h = House("vh_terrace", [348.25, -841.08], ([344.76, -833.44], [337.16, -836.76]), 2.08, {
         "vh_brick": {"texture": "nb_brick", "tint": "#8e5442", "normalScale": .55},  # the warm end of nb_red's range
         "vh_render": {"texture": "plaster", "tint": "#8b8983", "normalScale": .9},
@@ -436,7 +436,7 @@ def fork_house():
     h.export()
 
 
-HOUSES = {"vh_fermette": fermette, "vh_red_villa": red_villa, "vh_terrace": terrace, "vh_fork_house": fork_house}
+HOUSES = {"vh_fermette": fermette, "vh_red_villa": red_villa, "vh_fork_house": fork_house}
 for _name, _build in HOUSES.items():
     if not ONLY or _name in ONLY:
         _build()

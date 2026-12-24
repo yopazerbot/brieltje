@@ -30,6 +30,41 @@ const middle = (ring) => [ring.reduce((s, q) => s + q[0], 0) / ring.length, ring
 const same = (a, b) => a.length === b.length && a.every((p, i) => Math.abs(p[0] - b[i][0]) < 1e-3 && Math.abs(p[1] - b[i][1]) < 1e-3);
 const roofRing = (r) => (Array.isArray(r.p[0][0]) ? r.p[0] : r.p);
 
+/** The box round a house's roof tiles on the plan, in the game's x and z. */
+function roofBox(name) {
+  const gltf = readGlb(modelFile(name));
+  const root = [...gltf.nodes, ...(gltf.scenes ?? [])].find((n) => n.extras?.origin);
+  const [ox, oz] = root ? root.extras.origin : [0, 0];
+  const box = [Infinity, Infinity, -Infinity, -Infinity];
+  for (const node of gltf.nodes) {
+    if (node.mesh === undefined || !/roof|tile|slate/.test(node.name ?? '')) continue;
+    const t = node.translation ?? [0, 0, 0];
+    for (const p of gltf.meshes[node.mesh].primitives) {
+      const { min, max } = gltf.accessors[p.attributes.POSITION];
+      box[0] = Math.min(box[0], min[0] + t[0] + ox);
+      box[1] = Math.min(box[1], min[2] + t[2] + oz);
+      box[2] = Math.max(box[2], max[0] + t[0] + ox);
+      box[3] = Math.max(box[3], max[2] + t[2] + oz);
+    }
+  }
+  return box;
+}
+
+test('no house is there twice', () => {
+  // Two models of one house stood in each other for three weeks: every wall flickered between them.
+  const boxes = VILLAGE_HOUSES.map(([name]) => [name, roofBox(name)]).filter(([, b]) => b[2] > b[0]);
+  assert.ok(boxes.length > 150, `${boxes.length} houses with a roof`);
+  const area = (b) => Math.max(0, b[2] - b[0]) * Math.max(0, b[3] - b[1]);
+  const twice = [];
+  boxes.forEach(([a, p], i) => {
+    for (const [b, q] of boxes.slice(i + 1)) {
+      const both = area([Math.max(p[0], q[0]), Math.max(p[1], q[1]), Math.min(p[2], q[2]), Math.min(p[3], q[3])]);
+      if (both > 0.7 * Math.max(area(p), area(q))) twice.push(`${a} and ${b}`);
+    }
+  });
+  assert.deepEqual(twice, []);
+});
+
 for (const [name] of VILLAGE_HOUSES) {
   test(`${name}: its model is there, without images`, () => {
     assert.ok(fs.existsSync(modelFile(name)), `web/public/models/${name}.glb is missing: a name is listed in the commit that adds its file`);
