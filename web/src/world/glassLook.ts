@@ -284,6 +284,9 @@ float grShut = 0.0; // 1 where a roller shutter outside covers the glass: lit by
     vec3 grBlindC = mix( vec3( 0.85, 0.83, 0.78 ), vec3( 0.42, 0.42, 0.44 ), step( 0.6, grH.x ) );
     // The model's own pane colour: lighter where it has net curtains (tools/town/town.py, tools/molenhoek.py).
     float grModelNets = smoothstep( 0.1, 0.18, dot( diffuseColor.rgb, vec3( 0.3333 ) ) );
+    // Or a warm colour of its own: a dyed curtain the model hung there, in its own folds (town.py drapes).
+    vec3 grDyed = diffuseColor.rgb;
+    float grDyedA = step( 0.1, grDyed.r - grDyed.g );
     // By day the room is lit through the windows and seen through two panes: dim.
     diffuseColor.rgb = mix( grAlbedo * grFar * 0.2, grBlindC * 0.35, grBlind );
     glassRoomLight = mix( grAlbedo * grGlow * 2.2, grBlindC * 0.5, grBlind );
@@ -365,6 +368,12 @@ float grShut = 0.0; // 1 where a roller shutter outside covers the glass: lit by
           grCoverA = 1.0;
           grShut = 1.0;
         }
+      }
+      if ( grDyedA > 0.5 ) {
+        grCover = grDyed * 0.8;
+        grCoverA = 1.0;
+        grThrough = 0.7;
+        grShut = 0.0;
       }
       diffuseColor.rgb = mix( diffuseColor.rgb, grCover, grCoverA );
       // At night a lit room's lamp shines through nets and curtains, dimly through blinds, not through a shutter.

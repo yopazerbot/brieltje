@@ -28,6 +28,11 @@ on a wall: big patches of another brick or render round the openings (`strips` w
 fittings a paved drive (`paving`) and board fences and gates (`fence`). Everything still goes into the same few
 meshes, one per material: no extra draw calls.
 
+The corner house on the square is the café it once was (Yoshi, 24 Dec 2026, after a photo of its time as "Onder den
+Toren"): a porch in the corner behind a pillar, its door set aslant (`porch`, a volume's), curtains behind the panes
+(`drapes`), sign boards under a small red hood (`signs`), eight-sided light boxes and a hanging sign left without any
+brand (`octagons`, `hung`), an air conditioner (`aircon`), a pipe down the wall (`pipes`) and a cellar hatch (`hatch`).
+
 Our own models of the houses a player sees from the church and school portals, from the third survey of the
 village centre (31 Oct 2026, tools/town/houses.json). Used for measuring only, nothing of them is shipped:
 - the plans: the GRB outlines and the roof parts that tools/neighbours.py fits to the DHM Vlaanderen II laser
@@ -283,7 +288,7 @@ def grid_tri(key, a, b, c, out, paint, cell=CELL):
             nu = max(1, math.ceil((r0 - l0).length / cell))
             for i in range(nu):
                 p0, p1 = l0.lerp(r0, i / nu), l0.lerp(r0, (i + 1) / nu)
-                face(key, [tuple(p0), tuple(p1), tuple(C)], out, paint)
+                face(key, [tuple(p0), tuple(p1), tuple(C)], out, paint((i + 0.5) / nu, (v0 + v1) / 2) if callable(paint) else paint)
         else:
             grid(key, tuple(l0), tuple(r0), tuple(r1), tuple(l1), out, paint, cell)
 
@@ -430,6 +435,8 @@ def opening_heights(kind, s0, s1, f, storey, fs):
         return Hole(kind, s0, s1, f + 0.02, f + fs.get("garage_h", 2.25), storey)
     if kind == "x":  # no wall here: another volume's front stands in this place (a gable over the middle of a facade)
         return Hole(kind, s0, s1, -50.0, 99.0, storey)
+    if kind == "p":  # a corner porch's way in (a volume's `porch` builds what is behind it)
+        return Hole(kind, s0, s1, f - 0.05, f + 2.3, storey)
     if kind == "c":  # a carport or passage: an open bay under the floor above
         return Hole(kind, s0, s1, f - 0.05, f + fs.get("garage_h", 2.6), storey)
     if kind == "s":
@@ -446,9 +453,9 @@ def opening_heights(kind, s0, s1, f, storey, fs):
 def build_opening(F, h, fs, wallkey, wallcol, rng, room=9.0):
     """Reveals, frame, glass, sill, lintel, door or garage door and shutters for one hole in a facade. `room`: metres of
     wall over the opening's head, below the eaves or the gable's edge."""
-    if h.kind == "x":  # only a gap in the wall
+    if h.kind in "xp":  # only a gap in the wall (p: a corner porch's, see porch)
         return
-    depth = fs.get("depth", 0.14)
+    depth = h.opt.get("depth", fs.get("depth", 0.14))
     rows_f, rows_s = fs.get("frame_rows"), fs.get("style_rows")  # per storey, from the ground up
     frame = rows_f[min(h.storey, len(rows_f) - 1)] if rows_f else fs.get("frame", "#f2f0ea")
     style = rows_s[min(h.storey, len(rows_s) - 1)] if rows_s else fs.get("style", "classic")
@@ -496,13 +503,15 @@ def build_opening(F, h, fs, wallkey, wallcol, rng, room=9.0):
         F.box(("near", "render"), s0 - 0.12, s1 + 0.12, y1, y1 + 0.22, 0.0, 0.03, fs["lintel_stone"])
     if fs.get("beam"):  # a timber lintel over the opening, reaching well past it
         F.box(("near", "trim"), s0 - 0.24, s1 + 0.24, y1, y1 + 0.2, 0.0, 0.035, fs["beam"])
-    # Reveals: the wall's own surface turned into the opening.
+    # Reveals: the wall's own surface turned into the opening (`reveal`: another colour of it, a deep doorway's bricks).
     F_in = -depth
+    wall_shade, wallcol = wallcol, fs.get("reveal", wallcol)
     for sx, sgn in ((s0, 1), (s1, -1)):  # the side reveals face into the opening
         face(wallkey, [F.p(sx, y0, 0), F.p(sx, y0, F_in), F.p(sx, y1, F_in), F.p(sx, y1, 0)], (F.t[0] * sgn, F.t[1] * sgn, 0), wallcol)
     face(wallkey, [F.p(s0, y1, 0), F.p(s1, y1, 0), F.p(s1, y1, F_in), F.p(s0, y1, F_in)], (0, 0, -1), shade(wallcol, 0.9))
     if h.kind not in "dDgG":
         face(wallkey, [F.p(s0, y0, 0), F.p(s1, y0, 0), F.p(s1, y0, F_in), F.p(s0, y0, F_in)], (0, 0, 1), wallcol)
+    wallcol = wall_shade
     # Lintel: a course of bricks on end over the opening (brick walls), or a stone lintel. A brick wall's opening with
     # nothing else over its head gets the soldier course of most Flemish village houses, a shade darker than the wall
     # (houses.json `soldier`: false leaves it out).
@@ -562,7 +571,15 @@ def build_opening(F, h, fs, wallkey, wallcol, rng, room=9.0):
     F.box(N, s1 - fw, s1, y0, y1, fd - 0.05, fd, frame)
     curtains = fs.get("curtains", 0.5) > rng.random() and h.kind != "s"
     top_dark = "#283035"
-    if fs.get("glass"):  # glass of its own colour: glass blocks, a pane catching the sky
+    if fs.get("drapes"):  # curtains drawn to the sides, seen through the pane: [colour, share left, share right], in folds
+        dc, left, right = fs["drapes"]
+        a, b = s0 + fw, s1 - fw
+        F.flat(GL, a, b, y0 + fw, y1 - fw, gd, "#2b2522")
+        for sa, sb in ((a, a + (b - a) * left), (b - (b - a) * right, b)):
+            n = max(2, round((sb - sa) / 0.075))
+            for i in range(n):
+                F.flat(GL, sa + (sb - sa) * i / n, sa + (sb - sa) * (i + 1) / n, y0 + fw, y1 - fw, gd + 0.002, shade(dc, (0.72, 1.0, 0.86, 1.08)[(i * 3 + n) % 4]))
+    elif fs.get("glass"):  # glass of its own colour: glass blocks, a pane catching the sky
         F.flat(GL, s0 + fw, s1 - fw, y0 + fw, y1 - fw, gd, fs["glass"])
     elif curtains:
         ym = y0 + fw + (y1 - y0 - 2 * fw) * rng.uniform(0.45, 0.62)
@@ -884,6 +901,44 @@ def facade(F, length, top, holes, spec, fs, bottom, rng, far_key=None, far_col=N
             F.box(("near", "trim"), s - 0.2, s + 0.2, y - 0.025, y + 0.025, 0.0, 0.03, ac)
             F.box(("near", "trim"), s - 0.09, s + 0.09, y + 0.12, y + 0.16, 0.0, 0.03, ac)
             F.box(("near", "trim"), s - 0.09, s + 0.09, y - 0.16, y - 0.12, 0.0, 0.03, ac)
+    for g in fs.get("signs", []):  # a sign board: its box, a light edge round it and a small sloping hood over it
+        a, b, y0, y1, c = g["s"] - g["w"] / 2, g["s"] + g["w"] / 2, g["y"], g["y"] + g["h"], g["c"]
+        F.box(("near", "trim"), a, b, y0, y1, 0.0, 0.1, c)
+        solid(("near", "trim"), [F.p(s, y, d) for s in (a - 0.03, b + 0.03) for y, d in ((y1, 0.0), (y1, 0.2), (y1 + 0.03, 0.2), (y1 + 0.12, 0.0))], shade(c, 0.92))
+        for c0, c1, e0, e1 in ((a, b, y0, y0 + 0.02), (a, b, y1 - 0.02, y1), (a, a + 0.02, y0, y1), (b - 0.02, b, y0, y1)):
+            F.box(("near", "trim"), c0, c1, e0, e1, 0.1, 0.106, shade(c, 0.8))
+    for s, y, r, d, c, c2 in fs.get("octagons", []):  # an eight-sided light box on the wall, a plain disc in its middle: no brand
+        ring8 = lambda q, dd: [F.p(s + math.cos(math.pi * (k + 0.5) / 4) * q, y + math.sin(math.pi * (k + 0.5) / 4) * q * 1.12, dd) for k in range(8)]  # noqa: E731
+        solid(("near", "trim"), ring8(r, 0.02) + ring8(r, d), "#e9dfc6")
+        face(("near", "trim"), ring8(r * 0.93, d + 0.004), F.out(), c)
+        face(("near", "trim"), ring8(r * 0.62, d + 0.007), F.out(), c2)
+        face(("near", "trim"), ring8(r * 0.53, d + 0.01), F.out(), shade(c, 0.8))
+    for s, y, w, h, c, c2 in fs.get("hung", []):  # a sign hung out from the wall on a bracket, seen from along the street
+        F.box(("near", "trim"), s - 0.015, s + 0.015, y + h + 0.03, y + h + 0.06, 0.0, 0.12 + w, "#2f3133")
+        F.box(("near", "trim"), s - 0.05, s + 0.05, y, y + h, 0.1, 0.1 + w, c)
+        for sg in (-1, 1):
+            face(("near", "trim"), [F.p(s + sg * 0.052, yy, dd) for yy, dd in ((y + 0.05, 0.15), (y + 0.05, 0.05 + w), (y + h - 0.05, 0.05 + w), (y + h - 0.05, 0.15))], (F.t[0] * sg, F.t[1] * sg, 0), c2)
+    for s, y in fs.get("aircon", []):  # an air conditioner's outdoor unit on two brackets: a round grille over its fan
+        NT_, w, h, d = ("near", "trim"), 1.05, 0.85, 0.36
+        for q in (s - 0.35, s + 0.35):
+            F.box(NT_, q - 0.02, q + 0.02, y - 0.05, y, 0.0, 0.45, "#55585a")
+        F.box(NT_, s - w / 2, s + w / 2, y, y + h, 0.1, 0.1 + d, "#e6e5de")
+        cx, cy, r = s - 0.12, y + h / 2, 0.33
+        disc = lambda q, dd: [F.p(cx + math.cos(math.pi * k / 10) * q, cy + math.sin(math.pi * k / 10) * q, dd) for k in range(20)]  # noqa: E731
+        face(NT_, disc(r, 0.1 + d + 0.004), F.out(), "#24272a")
+        for q in (0.1, 0.19, 0.28):  # the grille's rings
+            o_, i_ = disc(q + 0.008, 0.1 + d + 0.008), disc(q - 0.008, 0.1 + d + 0.008)
+            for k in range(20):
+                face(NT_, [i_[k], o_[k], o_[(k + 1) % 20], i_[(k + 1) % 20]], F.out(), "#8d9092")
+        for k in range(7):  # the vents beside it
+            F.box(NT_, s + w / 2 - 0.2, s + w / 2 - 0.05, y + 0.14 + k * 0.09, y + 0.155 + k * 0.09, 0.1 + d, 0.1 + d + 0.006, "#b9b8b0")
+    for s, y0, y1, r, c in fs.get("pipes", []):  # a pipe or a cable's duct down the wall
+        tube(("near", "trim"), F.p(s, y0, r + 0.01), F.p(s, y1, r + 0.01), r, c, 6)
+    for s, d0, w, d, c in fs.get("hatch", []):  # a cellar's steel doors in the pavement before the wall, on the ground there
+        for k in (0, 1):
+            a = s - w / 2 + k * w / 2
+            q = [F.p(a + e, 0, d0 + g_)[:2] for e, g_ in ((0.01, 0), (w / 2 - 0.01, 0), (w / 2 - 0.01, d), (0.01, d))]
+            solid(("near", "trim"), [(x, z, terrain(x, z) + lift) for x, z in q for lift in (-0.05, 0.035)], shade(c, 1.0 - 0.06 * k))
     for s, y, w, h, d, c in fs.get("boxes", []):  # things on the wall: air conditioning units, letterboxes, lamps
         F.box(("near", "trim"), s - w / 2, s + w / 2, y, y + h, 0.0, d, c)
     if fs.get("band"):  # a band across the facade: a shop's sign board, a painted cornice
@@ -932,10 +987,57 @@ def facade(F, length, top, holes, spec, fs, bottom, rng, far_key=None, far_col=N
     fk = ("far", wm)
     face(fk, [F.p(0, bottom), F.p(length, bottom)] + [F.p(s, y) for s, y in reversed(top)], F.out(), shade(wc, 0.85))
     for h in holes:
-        if h.kind == "x":
+        if h.kind in "xp":
             continue
         face(("far", "render"), [F.p(h.s0, h.y0, 0.03), F.p(h.s1, h.y0, 0.03), F.p(h.s1, h.y1, 0.03), F.p(h.s0, h.y1, 0.03)],
              F.out(), "#2b3134" if h.kind not in "dDgG" else shade(fs.get("garage" if h.kind in "gG" else "door", "#4a3426"), 0.8))
+
+
+def porch(Fa, La, Fb, spec):
+    """A porch in a house's corner, open on both fronts behind a pillar, its door set aslant across the inner corner. Fa:
+    the front that ends at the corner (its length La), Fb: the one that begins there. `open` [from, to]: the ways in, m
+    from the corner on both; `in`: how deep their sides are; `top`: the height of its ceiling; `brick`: its bricks."""
+    N, B = ("near", "trim"), ("near", "brick")
+    o0, o1 = spec["open"]
+    dp, top, br = spec["in"], spec["top"], spec["brick"]
+    lo = -0.4
+    A = lambda e, d, y: Fa.p(La - e, y, -d)  # noqa: E731  e m from the corner along the first front, d m behind it
+    C = lambda e, d, y: Fb.p(e, y, -d)  # noqa: E731
+    fl = 0.12  # the step's height over the floor's level outside
+    for q, F, sg in ((A, Fa, 1), (C, Fb, -1)):  # the ways in: their far sides, and the pillar's
+        grid(B, q(o1, 0, lo), q(o1, dp, lo), q(o1, dp, top), q(o1, 0, top), (F.t[0] * sg, F.t[1] * sg, 0), br)
+        face(B, [q(o0, 0, lo), q(o0, o0, lo), q(o0, o0, top), q(o0, 0, top)], (-F.t[0] * sg, -F.t[1] * sg, 0), br)
+    p, q = A(o1, dp, 0), C(o1, dp, 0)  # the slanting front's two ends
+    t = Vector((q[0] - p[0], q[1] - p[1], 0))
+    L = t.length
+    t.normalize()
+    o = Vector((t.y, -t.x, 0))
+    corner = Fb.p(0, 0)
+    if o.x * (corner[0] - p[0]) + o.y * (corner[1] - p[1]) < 0:
+        o = -o
+    S = Frame((p[0], p[1]), (t.x, t.y), (o.x, o.y), Fa.base)
+    # the floor (a step of blue stone that comes a little before both fronts) and the ceiling
+    out = 0.28
+    plan = [A(o1 + 0.12, -out, 0), C(-out, -out, 0), C(o1 + 0.12, -out, 0), C(o1 + 0.12, 0, 0), q, p, A(o1 + 0.12, 0, 0)]
+    solid(("near", "render"), [(x[0], x[1], Fa.base + y) for x in plan for y in (lo, fl)], "#7f8283")
+    face(("near", "render"), [A(0, 0, top), C(o1, 0, top), C(o1, dp, top), A(o1, dp, top), A(o1, 0, top)], (0, 0, -1), "#d9d7d2")
+    # the slanting front: a white frame round a glazed door, a narrow pane beside it
+    fr, w = spec["frame"], 0.07
+    S.box(N, 0, L, top - 0.1, top, -0.06, 0.0, fr)
+    door_w = min(0.98, L - 0.2)
+    a = (L - door_w) * 0.35
+    for s0, s1 in ((0, a), (a + door_w, L)):
+        S.box(N, s0, s1, fl, top, -0.06, 0.0, fr)
+        if s1 - s0 > 0.16:
+            S.flat(("near", "glass"), s0 + 0.05, s1 - 0.05, fl + 0.12, top - 0.14, 0.003, "#23292d")
+    S.box(N, a, a + door_w, fl, top - 0.1, -0.08, -0.02, fr)
+    S.flat(("near", "glass"), a + w, a + door_w - w, fl + 0.2, top - 0.1 - w, -0.016, "#1a1f22")
+    S.box(N, a + door_w - 0.055, a + door_w - 0.03, fl + 0.85, fl + 1.25, -0.02, 0.035, "#a4a7a9")
+    for a_, b_ in ((A, Fa), (C, Fb)):  # the far copy: a dark way in
+        face(("far", "render"), [(v[0] + b_.o[0] * 0.03, v[1] + b_.o[1] * 0.03, v[2]) for v in (a_(o0, 0, 0), a_(o1, 0, 0), a_(o1, 0, top), a_(o0, 0, top))], b_.out(), "#1e2224")
+    solids.append(([list(x[:2]) for x in (p, q, S.p(L, 0, -0.12), S.p(0, 0, -0.12))], top + 0.4))
+    for q_ in (A, C):
+        solids.append(([list(q_(e, d, 0)[:2]) for e, d in ((o1, 0), (o1, dp), (o1 + 0.12, dp), (o1 + 0.12, 0))], top + 0.4))
 
 
 def lettering(F, tx):
@@ -1097,7 +1199,7 @@ def roof(vol, floor, P, L, W, rng):
         elif len(top) == 4:
             grid(RK, top[0], top[1], top[2], top[3], out, rc, 2.0)
         else:
-            grid_tri(RK, top[0], top[1], top[2], out, rc, 2.0)
+            grid_tri(RK, top[0], top[1], top[2], out, (lambda u, v: paint(0.5, v)) if vol.get("weather") else rc, wcell if vol.get("weather") else 2.0)
         face(("far", "roof"), top, out, shade(rc, 0.9))
         # The slab: underside and edges in the fascia colour, the edges facing out from the plane's middle.
         bot = [(q[0], q[1], q[2] - th) for q in top]
@@ -1134,6 +1236,8 @@ def roof(vol, floor, P, L, W, rng):
                    tuple(g0 - o * 0.06 + Vector((0, 0, 0.1))), tuple(g1 - o * 0.06 + Vector((0, 0, 0.1)))], gut)
         if vol.get("downpipes", True):
             pipes = vol.get("downpipes", True)
+            if isinstance(pipes, dict):  # per side of the roof
+                pipes = pipes.get(str(edge), [])
             ts = (0.35, (B - A).length - 0.35) if pipes is True else [(B - A).length * f for f in pipes]
             for t in ts:
                 q = A + d * t
@@ -1225,6 +1329,7 @@ for b in SPEC["houses"]:
         shape = vol["roof"]
         e, r = vol["eaves"], vol.get("ridge", vol["eaves"])
         cen = (sum(x for x, _ in p) / 4, sum(z for _, z in p) / 4)
+        fronts = {}
         for i in range(4):
             if i in vol.get("skip", []):
                 continue
@@ -1265,7 +1370,11 @@ for b in SPEC["houses"]:
                     if s1 > s0:
                         solids.append(([list(F.p(s, 0, d)[:2]) for s, d in ((s0, d0), (s1, d0), (s1, d1), (s0, d1))], e))
                 cursor = 0
-                for bay in sorted((h for h in holes if h.kind == "c" and h.y0 < 0.5), key=lambda h: h.s0):
+                for bay in sorted((h for h in holes if h.kind in "cp" and h.y0 < 0.5), key=lambda h: h.s0):
+                    if bay.kind == "p":  # a corner porch: its own walls stand behind it (porch)
+                        wall_strip(cursor, bay.s0, -0.12, 0)
+                        cursor = bay.s1
+                        continue
                     back = -fs.get("bay_depth", 2.5)
                     wall_strip(cursor, bay.s0, -0.12, 0)
                     wall_strip(bay.s0 - 0.12, bay.s0, back, 0)
@@ -1275,8 +1384,12 @@ for b in SPEC["houses"]:
                 wall_strip(cursor, length, -0.12, 0)
             spec = {"wall": vol.get("wall", b.get("wall", "brick:#a85a42")), "plinth": vol.get("plinth", b.get("plinth"))}
             facade(F, length, top, holes, spec, fs, lowest, rng)
+            fronts[i] = (F, length)
             if st and st["face"] == i:
                 parapet(F, length, top, {"wall": fs.get("wall", spec["wall"]), **st}, e, r)
+        if vol.get("porch"):  # in the corner where front `at` begins and the one before it ends
+            k = vol["porch"]["at"]
+            porch(*fronts[k - 1], fronts[k][0], vol["porch"])
         roof({**b.get("roofstyle", {}), **vol}, floor, P, L, W, rng)
 
 # ---------------------------------------------------------------- fittings on the square and the street
