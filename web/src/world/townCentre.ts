@@ -5,6 +5,7 @@ import { sharedTexture } from './houseMeshes';
 import { useStreaks } from './rainStreaks';
 import { toneRoofGeometry } from './roofTone';
 import { toneBrickGeometry } from './brickTone';
+import { paintedBrick } from './paintedBrick';
 
 /**
  * The houses round Smetlede's church square and along the street to the school: our own Blender models
@@ -72,6 +73,7 @@ function material(name: string, extras: { texture?: string; normalScale?: number
     m.roughnessMap = texture(extras.texture, 'rough', renderer);
     m.roughness = 1;
   }
+  if (extras.texture === 'town_brick') paintedBrick(m, BRICK_MEAN);
   return m;
 }
 

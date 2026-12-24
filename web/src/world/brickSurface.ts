@@ -18,7 +18,8 @@ import { phone } from '../device';
  * house stood in one clean colour from corner to corner beside them.
  *
  * No dirt band at the foot and no moss (Yoshi, 18 Nov 2026). White painted
- * and black walls take little of the mortar, rendered ones nothing. No texture lookup. Medium
+ * and black walls take little of the mortar, rendered ones nothing. Paint covers brick and joint alike: a white wall is
+ * one white, its bricks told by the shaded line of the joints and a breath of light and dark, not by their colours. No texture lookup. Medium
  * and up (setBrickDetail: on Low it took 0.3 ms of a frame of 3), not on phones. ?nobrick turns it off
  * in development, for comparing.
  */
@@ -79,7 +80,16 @@ const SURFACE = /* glsl */ `
     float brMax = max(brWall.r, max(brWall.g, brWall.b));
     float brMin = min(brWall.r, min(brWall.g, brWall.b));
     float brClay = smoothstep(0.08, 0.4, (brMax - brMin) / max(brMax, 1e-3));
-    float brOn = mix(0.35, 1.0, brClay) * (1.0 - BR_RENDER);
+    float brLum = dot(brWall, vec3(0.2126, 0.7152, 0.0722));
+    // Painted white: the texture's pinker and bluer bricks are under the paint, and half their light and dark.
+    float brPaint = (1.0 - brClay) * smoothstep(0.5, 0.75, brLum) * (1.0 - BR_RENDER);
+    if (brPaint > 0.0) {
+      const vec3 brL = vec3(0.2126, 0.7152, 0.0722);
+      float brGrey = mix(dot(textureLod(map, vMapUv, 7.0).rgb, brL), dot(sampledDiffuseColor.rgb, brL), 0.5);
+      diffuseColor.rgb = mix(diffuseColor.rgb, brWall * brGrey, brPaint);
+      diffuseColor.rgb *= 1.0 - 0.3 * brPaint * (1.0 - brBrick) * brNear;
+    }
+    float brOn = mix(0.35, 1.0, brClay) * (1.0 - BR_RENDER) * (1.0 - 0.7 * brPaint);
     float brA = brHash(brCell), brB = brHash(brCell + 53.7);
     vec3 brTone = mix(vec3(0.80, 0.79, 0.82), vec3(1.17, 1.16, 1.10), brA);
     brTone = mix(brTone, brTone * vec3(0.94, 1.03, 1.08), step(0.6, brB)); // browner and greyer ones
@@ -89,7 +99,6 @@ const SURFACE = /* glsl */ `
     vec3 brC = diffuseColor.rgb * mix(vec3(1.0), brTone, brNear) * mix(0.9, 1.09, brSoft);
     diffuseColor.rgb = mix(diffuseColor.rgb, brC, brOn);
     // Sand and cement: its grain from the texture, its shade from the wall (a dark wall is pointed darker).
-    float brLum = dot(brWall, vec3(0.2126, 0.7152, 0.0722));
     vec3 brMortar = vec3(0.40, 0.375, 0.335) * mix(0.45, 1.0, smoothstep(0.0, 0.3, brLum)) * mix(0.9, 1.08, brSoft);
     brMortar *= mix(1.0, dot(sampledDiffuseColor.rgb, vec3(0.3333)) / 0.66, 0.6 * brNear);
     float brPointed = brClay * (1.0 - BR_RENDER) * smoothstep(0.9, 0.6, brLum);
