@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { Surroundings } from './houseData';
 import { terrain } from './terrain';
-import { patchLampLight, setLampSpots, SLOTS, type LampSpot } from './lampLight';
+import { LAMP_FALL, LAMP_SHARE, lampSpots, patchLampLight, POOL_REACH, setLampSpots, SLOTS, type LampSpot } from './lampLight';
 
 /**
  * The street lamps lit at night (world/weather.ts): a warm glow at each lamp's head and a pool of its light on the
@@ -47,8 +47,6 @@ const POOL_TINT = new THREE.Color(LAMP.r / NIGHT_LIGHT.r, LAMP.g / NIGHT_LIGHT.g
  * factor of 18 did, a pool 15 m across with no joints or texture left in it).
  */
 const LAMP_GROUND = 1.8;
-/** A pool reaches this many times the head's height from the foot, fading softly all the way; past it nothing is drawn. */
-const POOL_REACH = 2.6;
 /** The sheet's squares (m): the relief's own spacing. */
 const CELL = 4;
 
@@ -93,10 +91,13 @@ const poolVertex = /* glsl */ `
   varying vec3 vC;
   varying vec2 vAt;
   varying float vFar;
+  varying vec3 vLeft; // the share of each lamp that is left for the pool: the materials light the nearest few (world/lampLight.ts)
+  ${LAMP_SHARE}
   void main() {
     vA = lampA;
     vB = lampB;
     vC = lampC;
+    vLeft = 1.0 - vec3(lampShare(lampA), lampShare(lampB), lampShare(lampC));
     vAt = (modelMatrix * vec4(position, 1.0)).xz;
     vec4 mv = modelViewMatrix * vec4(position, 1.0);
     float far = length(mv.xyz);
@@ -115,17 +116,15 @@ const poolFragment = /* glsl */ `
   varying vec3 vC;
   varying vec2 vAt;
   varying float vFar;
+  varying vec3 vLeft;
+  ${LAMP_FALL}
   float pool(vec3 lamp) {
     if (lamp.z <= 0.0) return 0.0;
     vec2 d = (vAt - lamp.xy) / lamp.z;
-    float q = dot(d, d); // (distance over height) squared, from under the head
-    float edge = q * q * ${(1 / POOL_REACH ** 4).toExponential(4)}; // (distance over reach) to the fourth
-    float fade = max(1.0 - edge, 0.0);
-    // Mostly the cosine cubed, with a wider share (a lamp's optics spread it along the street), fading to nothing at the reach.
-    return (0.7 * pow(1.0 + q, -1.5) + 0.3 * pow(1.0 + q * 0.25, -1.5)) * fade * fade;
+    return lampFall(dot(d, d));
   }
   void main() {
-    float light = pool(vA) + pool(vB) + pool(vC);
+    float light = pool(vA) * vLeft.x + pool(vB) * vLeft.y + pool(vC) * vLeft.z;
     #ifdef FOG_EXP2
       light *= exp(-fogDensity * fogDensity * vFar * vFar); // what the haze hides of the ground hides its light too
     #endif
@@ -137,6 +136,8 @@ export class StreetLights {
   private uniforms = { color: { value: LAMP.clone() }, strength: { value: 0 }, size: { value: 1.3 } };
   /** The pools' factor: the lamp's light over the light already on the ground */
   private poolStrength = { value: 0 };
+  /** The strength of every lamp on the ground under it, for the pools to know what the materials light (LAMP_SHARE) */
+  private lampOn = { value: 0 };
   private glows: THREE.InstancedMesh | null = null;
   private pools: THREE.Mesh | null = null;
   private built = -1;
@@ -176,7 +177,9 @@ export class StreetLights {
     if (this.built !== this.poles.length) this.build();
     this.inside += ((indoors ? 1 : 0) - this.inside) * (1 - Math.exp(-dt * 1.5));
     this.group.visible = this.on > 0.01;
-    setLampSpots(this.spots, eye, this.group.visible && this.slots ? this.on * LAMP_GROUND * (1 - this.inside) : 0, this.slots);
+    const near = this.group.visible && this.slots ? this.on * LAMP_GROUND * (1 - this.inside) : 0;
+    setLampSpots(this.spots, eye, near, this.slots);
+    this.lampOn.value = near > 0.001 ? this.on * LAMP_GROUND : 0; // indoors the materials light less, the pools the rest
     if (!this.group.visible) return;
     this.uniforms.strength.value = this.on;
     this.poolStrength.value = (this.on * LAMP_GROUND) / this.fill;
@@ -196,7 +199,7 @@ export class StreetLights {
     // The pool brightens what is drawn there by a factor (what is there times one plus the pool): light falling on the
     // ground's own colour, so the paving's pattern and a dark lawn stay what they are, only lit.
     const poolMat = new THREE.ShaderMaterial({
-      uniforms: { ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog), color: { value: POOL_TINT.clone() }, strength: this.poolStrength },
+      uniforms: { ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog), color: { value: POOL_TINT.clone() }, strength: this.poolStrength, lampSpots, lampOn: this.lampOn },
       vertexShader: poolVertex,
       fragmentShader: poolFragment,
       transparent: true,

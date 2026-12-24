@@ -16,3 +16,16 @@ test('a lamp set after a material was built is in that material', () => {
   setLampSpots(lamps, new THREE.Vector3(500, 1.7, 0), 1);
   assert.ok(material.lampSpots.value.every((v) => v === 0), 'out of reach: every slot empty');
 });
+
+test('the ground takes the lamps\' light in the materials, and the pools know how much of it', async () => {
+  const { LAMP_SHARE, lampSpots } = await import('./lampLight.ts');
+  assert.equal((THREE.ShaderChunk.lights_pars_begin.match(/float lampFall\(/g) ?? []).length, 1);
+  assert.match(THREE.ShaderChunk.lights_fragment_begin, /lampFall\(/);
+  assert.match(LAMP_SHARE, /lampSpots/);
+  // A lamp's weight in the slots over its full strength is what the pools leave out: whole under the lamp, less far off.
+  const lamp = { x: 0, y: 7, z: 0, strength: 49 };
+  const share = (at, on) => { setLampSpots([lamp], new THREE.Vector3(at, 1.7, 0), on); return lampSpots.value[3] / (on * lamp.strength); };
+  assert.equal(Math.round(share(5, 1.8) * 100), 100);
+  assert.ok(share(38, 1.8) > 0 && share(38, 1.8) < 0.6);
+  assert.equal(share(60, 1.8), 0);
+});

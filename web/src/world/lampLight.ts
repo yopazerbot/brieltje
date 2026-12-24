@@ -7,10 +7,14 @@ import * as THREE from 'three';
  * No real lights: every lamp one would cost every lit pixel of the world. Instead every lit material of three.js
  * (patched once into its light chunk, before anything compiles, as world/airHaze.ts does with the haze) adds the
  * light of the few lamps nearest the eye (SLOTS), as the light that falls on it from a small lamp: the fall with the
- * distance squared, the angle it meets the surface at, none from below the lamp's head, nothing past REACH. The ground
- * and other surfaces facing up are left out: the pools light those, for every lamp, however far (both together lit it
- * twice). A lamp coming into the nearest few or going out of them fades (its weight is how much nearer it is than the
- * first lamp left out), so nothing switches on or off as you walk.
+ * distance squared, the angle it meets the surface at, none from below the lamp's head, nothing past REACH. A lamp
+ * coming into the nearest few or going out of them fades (its weight is how much nearer it is than the first lamp left
+ * out), so nothing switches on or off as you walk.
+ *
+ * The ground and what else faces up gets the light the pools have there (LAMP_FALL), and the pools leave out as much of
+ * a lamp as its weight here (LAMP_SHARE), so every lamp lights the ground once. The pools lie a little nearer to the
+ * eye than the ground, so they also brightened the lowest hand of every wall, fence and hedge: a glowing line along its
+ * foot (until 24 Dec 2026). Far off that line is thinner than a pixel. And the ground's own relief shows in this light.
  *
  * The lamps' places and strengths are one Float32Array shared by every material: changed in place each frame, they
  * reach every material when it is next drawn. Not a list of vectors: three.js copies a material's uniforms from its
@@ -32,9 +36,46 @@ const FADE = 10;
 /** Four numbers a slot: the lamp's head (x, y, z, in the world) and its strength (0: none). Shared by every lit material. */
 const spots = new Float32Array(SLOTS * 4);
 
+/** A lamp's light on level ground reaches this many times its head's height, fading softly all the way. */
+export const POOL_REACH = 2.6;
+/**
+ * A lamp's light on level ground, 1 straight under the head: `q` is the distance from there over the head's height,
+ * squared. Mostly the cosine cubed, with a wider share (a lamp's optics spread it along the street), to nothing at the reach.
+ */
+export const LAMP_FALL = /* glsl */ `
+float lampFall( float q ) {
+  float fade = max( 1.0 - q * q * ${(1 / POOL_REACH ** 4).toExponential(4)}, 0.0 );
+  return ( 0.7 * pow( 1.0 + q, - 1.5 ) + 0.3 * pow( 1.0 + q * 0.25, - 1.5 ) ) * fade * fade;
+}
+`;
+
 const PARS = /* glsl */ `
 uniform vec4 lampSpots[ ${SLOTS} ];
+#ifndef LAMP_FALL
+#define LAMP_FALL
+${LAMP_FALL}
+#endif
 `;
+
+/**
+ * For the pools (world/streetLights.ts): how much of a lamp (x, z under its head, and the head's height over the ground)
+ * the materials light already, 0 to 1. `lampOn`: the strength all lamps have now, that the slots were filled with.
+ */
+export const LAMP_SHARE = /* glsl */ `
+uniform vec4 lampSpots[ ${SLOTS} ];
+uniform float lampOn;
+float lampShare( vec3 lamp ) {
+  if ( lampOn <= 0.0 || lamp.z <= 0.0 ) return 0.0;
+  for ( int i = 0; i < ${SLOTS}; i ++ ) {
+    vec4 spot = lampSpots[ i ];
+    if ( spot.w <= 0.0 ) break;
+    if ( abs( spot.x - lamp.x ) + abs( spot.z - lamp.y ) < 0.05 ) return clamp( spot.w / ( lampOn * lamp.z * lamp.z ), 0.0, 1.0 );
+  }
+  return 0.0;
+}
+`;
+/** The slots as a uniform, for LAMP_SHARE */
+export const lampSpots = { value: spots };
 
 /**
  * Added to the sky's light (`irradiance`) where three.js has worked it out: light from the lamps, in their colour.
@@ -45,8 +86,8 @@ const LIGHT = (lamp: THREE.Color) => /* glsl */ `
   if ( lampSpots[ 0 ].w > 0.0 ) {
     // In the world: the view's turn undone (a vector times the matrix is the transposed matrix times it).
     vec3 lampNormal = geometryNormal * mat3( viewMatrix );
-    float lampSide = 1.0 - smoothstep( 0.82, 0.97, lampNormal.y ); // facing up: the pools' part
-    if ( lampSide > 0.0 ) {
+    float lampSide = 1.0 - smoothstep( 0.82, 0.97, lampNormal.y ); // the rest faces up
+    {
       vec3 lampAt = cameraPosition + geometryPosition * mat3( viewMatrix );
       float lampSum = 0.0;
       for ( int i = 0; i < ${SLOTS}; i ++ ) {
@@ -58,9 +99,14 @@ const LIGHT = (lamp: THREE.Color) => /* glsl */ `
         vec3 dir = toLamp * inversesqrt( d2 );
         float r = d2 * ${(1 / (REACH * REACH)).toExponential(4)};
         float fade = 1.0 - r * r;
-        lampSum += lamp.w * max( dot( lampNormal, dir ), 0.0 ) * clamp( dir.y * 2.0 + 0.3, 0.0, 1.0 ) * fade * fade / ( d2 + 1.0 );
+        float face = max( dot( lampNormal, dir ), 0.0 );
+        lampSum += lampSide * lamp.w * face * clamp( dir.y * 2.0 + 0.3, 0.0, 1.0 ) * fade * fade / ( d2 + 1.0 );
+        if ( lampSide < 1.0 && toLamp.y > 1.0 ) {
+          float h2 = toLamp.y * toLamp.y;
+          lampSum += ( 1.0 - lampSide ) * lamp.w / h2 * lampFall( d2 / h2 - 1.0 ) * min( face / dir.y, 1.6 );
+        }
       }
-      irradiance += vec3( ${lamp.r.toFixed(3)}, ${lamp.g.toFixed(3)}, ${lamp.b.toFixed(3)} ) * ( lampSum * lampSide );
+      irradiance += vec3( ${lamp.r.toFixed(3)}, ${lamp.g.toFixed(3)}, ${lamp.b.toFixed(3)} ) * lampSum;
     }
   }
 #endif
