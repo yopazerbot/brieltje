@@ -109,7 +109,7 @@ export function leafTexture(): THREE.DataTexture {
  * rough hardly gloss, a few percent), the sun, the sky and the surroundings' light all in full, without
  * the gloss's sums and look-ups. `through`: how much of the sun shines through a leaf lit from behind
  * (thin leaves glow yellow-green against the light; 0 for none). `wood`: a GLSL global, 1 where the pixel is a twig, which
- * lets nothing through.
+ * lets nothing through and takes less of the sun.
  */
 export function leafLight(fragmentShader: string, through = 0, wood = ''): string {
   return fragmentShader
@@ -123,6 +123,8 @@ export function leafLight(fragmentShader: string, through = 0, wood = ''): strin
         float leafBack = max(0.0, -leafSun) * (0.35 + 0.65 * max(0.0, dot(-geometryViewDir, directLight.direction)));
         reflectedLight.directDiffuse += leafBack * ${through.toFixed(3)}${wood && ` * (1.0 - ${wood})`} * directLight.color * BRDF_Lambert(material.diffuseContribution) * vec3(1.25, 1.3, 0.55);`
           : ''}
+        ${wood && `// Twigs are round and stand in each other's shade: no side of a bare crown takes the sun as a ball does.
+        leafSun = mix(leafSun, 0.1 + 0.3 * saturate(leafSun), ${wood});`}
         reflectedLight.directDiffuse += saturate(leafSun) * directLight.color * BRDF_Lambert(material.diffuseContribution);
       }
       void RE_IndirectSpecular_Leaf(const in vec3 radiance, const in vec3 irradiance, const in vec3 clearcoatRadiance, const in vec3 geometryPosition, const in vec3 geometryNormal, const in vec3 geometryViewDir, const in vec3 geometryClearcoatNormal, const in PhysicalMaterial material, inout ReflectedLight reflectedLight) {
