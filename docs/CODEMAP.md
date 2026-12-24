@@ -382,6 +382,8 @@ file's opening comment; run it again after adding, moving or removing a module.
 - `web/src/world/parkedCars.test.mjs`: The cars parked on the drives (tools/roads.py writes them to roads.json; world/traffic.ts draws them).
 - `web/src/world/particles.ts`: Soft particles for smoke, dust, fire, sparks and debris: camera-facing squares cut from one sprite sheet (sprites.ts).
 - `web/src/world/pasture.ts`: What stands on the meadows: rush in the damp hollows, the tussocks cattle graze round, dead dock, a mole's heaps, and the long fringe along the fence.
+- `web/src/world/pastureFence.ts`: The fences round the pastures (tools/pasture_fences.mjs puts them in the village's data, a block with w): three strands of galvanised wire from post to...
+- `web/src/world/pastureFences.test.mjs`: The fences round the pastures with a herd (tools/pasture_fences.mjs, drawn by world/pastureFence.ts).
 - `web/src/world/pasturePlan.test.mjs`: Tests for pasturePlan, e.g. "plants stand on the meadow only, in the square that made them, and off what is kept clear".
 - `web/src/world/pasturePlan.ts`: What stands on the meadows (world/pasture.ts draws it), worked out per square of ground from its place alone, the same for everyone.
 - `web/src/world/pavingDetail.ts`: The hard ground that isn't road (Yoshi, 18 Nov 2026: the church square, parking places, pavements, the school's yard): on foot the paving fills a third of...
@@ -946,6 +948,7 @@ file's opening comment; run it again after adding, moving or removing a module.
 - `tools/officers.py`: The village police's officers seen close by: people made as the near villagers are (tools/crowd.py), in uniform.
 - `tools/parachute/parachute.py`: Build the steerable parachute for arrivals by air: canopy, lines, risers, toggles, harness and pack, rigged and animated, as one GLB for three.js, with...
 - `tools/parachute/renders.py`: Review renders for tools/parachute/parachute.py, which imports this file (it is not run on its own).
+- `tools/pasture_fences.mjs`: Fences round the pastures with a herd (web/src/data/village.json): weathered posts with three wires, and a gate where the farmer comes in.
 - `tools/people_assets.py`: Prepare the villagers' sculpted parts in tools/assets/people/ from two public domain (CC0) downloads.
 - `tools/people_mpfb.py`: The players' bodies, from MPFB (MakeHuman for Blender): a person with a photographed skin, eyes, eyebrows and lashes.
 - `tools/places.py`: The streets you can go to from the chat (/location Kapellenhoek) and the menu's list: one spot on each.

@@ -20,6 +20,7 @@ import { bakeStandIns } from './groundShade';
 import { cardCrown, cardTrunk, crownFit, FORK, HEIGHT, Kind, KINDS, splitWood, spotHash, TOP, TRUNK_OF, TRUNKS, treeKind, VARIANTS } from './cardTrees';
 import { hedgeCardPieces } from './hedgeCards';
 import { potPieces, type DoorPot } from './doorPots';
+import { gateGeometry, gateMaterial, strandMaterial } from './pastureFence';
 import { houseSpots, planeAt, type Light } from './houseOpenings';
 import { barkMaterial, cardsBuilt, enlist, leafCardMaterial, plainForBake, switchTrees, twigCardMaterial } from './leafCards';
 import { reflectionSkips } from './reflections';
@@ -677,14 +678,14 @@ function gardenTest(prisms: Prism[]): (x: number, z: number) => boolean {
  * wood or now and then old concrete, chosen by where each stands (the same on every page). Those in the tiles round the
  * eye throw the sun's shadow by a copy drawn only into its map (a post more costs the shadow pass a box, not the view).
  */
-function buildPosts(list: [number, number, number][], ground: number, inGarden: (x: number, z: number) => boolean): Piece[] {
+function buildPosts(list: NonNullable<Surroundings['posts']>, ground: number, inGarden: (x: number, z: number) => boolean): Piece[] {
   const kinds = [
     { material: steelPostMat, geometry: steelPostGeo, at: [] as THREE.Matrix4[] },
     { material: woodPostMat, geometry: woodPostGeo, at: [] as THREE.Matrix4[] },
     { material: postMat, geometry: postGeo, at: [] as THREE.Matrix4[] },
   ];
-  for (const [x, z, h] of list) {
-    const kind = inGarden(x, z) ? 0 : stable(Math.round(x), Math.round(z), 59) < CONCRETE_POSTS ? 2 : 1;
+  for (const [x, z, h, own] of list) { // `own`: a pasture's, one kind all round it (tools/pasture_fences.mjs)
+    const kind = own ?? (inGarden(x, z) ? 0 : stable(Math.round(x), Math.round(z), 59) < CONCRETE_POSTS ? 2 : 1);
     // A wooden post a little off upright and of its own height, as a meadow's are.
     const m = new THREE.Matrix4().makeScale(1, h, 1);
     if (kind === 1) m.premultiply(new THREE.Matrix4().makeRotationZ((stable(x, z, 61) - 0.5) * 0.08)).premultiply(new THREE.Matrix4().makeRotationY(stable(x, z, 62) * 6.28));
@@ -794,6 +795,11 @@ export function buildTile(data: TileData, poles: Pole[], renderer: THREE.WebGLRe
   // The flat roofs' lids: gravel's texture, the covering's colour per vertex (taking the snow, as nb_roof's).
   const flatMat = material('flat', () => sunOnWalls(snowy(Object.assign(tintedMaterial('gravel', '#ffffff', renderer), { vertexColors: true }))));
   for (const p of data.prisms ?? []) {
+    if (p.w) { // round a pasture (world/pastureFence.ts)
+      if (p.w === 2) put(gateMaterial, gateGeometry(p, groundAt), 'fence', true, undefined, true);
+      else put(strandMaterial(), prismGeometry(p), 'fence', false);
+      continue;
+    }
     const { material: mat, tint, tag } = blockMaterial(p.m, renderer);
     // A house wall's base: a plinth following the ground, where the house has one (world/housePlan.ts, world/houseTrim.ts).
     const base = index.bases.get(p);

@@ -61,6 +61,7 @@ export function nearHome(x, z) {
 export function blockKind(p) {
   if (!p || !Array.isArray(p.p?.[0]) || p.p[0].length < 3) return null;
   if (p.m === 'hedge' || p.m === 'nb_hedge') return 'hedge';
+  if (p.m === 'fence' && p.w === 2) return null; // a pasture's steel gate (tools/pasture_fences.mjs)
   if (p.m === 'fence' && p.y1 - p.y0 <= FENCE_HIGH + 1e-6) return 'fence';
   return null;
 }

@@ -28,6 +28,8 @@ export interface Prism {
   d?: number;
   /** The key of the house a garden wall belongs to (world/plots.ts): its brick looks as the rest of that wall's */
   hk?: number;
+  /** A pasture's fence (tools/pasture_fences.mjs): 1 its wires, 2 its gate (world/pastureFence.ts) */
+  w?: 1 | 2;
   /** Part of a landmark (the church), so a model can take its place */
   lm?: string;
   /** A field's crop as the farmers declare it this year (tools/crops.py), drawn in its rows (world/fields.ts) */
@@ -204,8 +206,8 @@ export interface Surroundings {
   /** Tree at (x, z) standing at y: height h, crown radius r; k its kind on Medium and up when chosen (world/cardTrees.ts Kind) */
   trees: { x: number; z: number; y: number; h: number; r: number; k?: number }[];
   openings?: Opening[];
-  /** Fence posts: x, z and height */
-  posts?: [number, number, number][];
+  /** Fence posts: x, z and height; a fourth number: one of a pasture's, 1 wood, 2 concrete (tools/pasture_fences.mjs) */
+  posts?: [number, number, number, number?][];
   /** Poles along the road (the poles themselves are prisms): the ground at their foot, lamp arm direction towards the road */
   /**
    * In Smetlede's centre `k`: a street lamp on a steel post (post), the striped one at the school's gate, or
