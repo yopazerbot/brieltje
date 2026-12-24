@@ -36,7 +36,7 @@ const INSIDE_MATERIALS = [
 const SHELL_NAMES = new Set([
   'ground floor', '1st floor', '2nd floor', 'roof terrace', '1st floor roof, rear', '1st floor roof, front', '2nd floor roof',
   'Dakterras', 'outside stair to roof terrace', 'Veranda (old house)', 'Driveway (old house)', 'covered terrace', 'garden shed',
-  'back terrace (uncovered)', 'path along the outbuilding', 'side path (right)', 'driveway', 'front path', 'stepping slab', 'planting',
+  'back terrace (uncovered)', 'path along the outbuilding', 'side path (right)', 'driveway', 'front path', 'stepping slab', 'planting', 'shrub',
 ]);
 const EXTERIOR_PROPS = new Set(['fanlight']);
 const END_SHELL_KEYS = new Set(['key', 'frame', 'centre', 'outline', 'levels', 'doors', 'panes', 'groundCuts', 'dip', 'lawn', 'plot']);
@@ -311,7 +311,8 @@ test('the inner face holds every room and the lining has no block edge at an inn
   }
   // A lining outline has a point on the face only at the face's own corners and beside an opening.
   // An opening is a line along the wall (a pane's long side, a door leaf from a to b). A point is beside it when it
-  // lies within 5 cm of the line's end, along the wall, and within a wall's thickness of it across.
+  // lies within 7 cm of the line's end, along the wall (a door leaf hangs in a frame 5 cm wide), and within a wall's
+  // thickness of it across.
   const lines = [
     ...shell.prisms.filter((p) => p.m === 'glass').map((p) => {
       const r = p.p[0];
@@ -344,7 +345,7 @@ test('the inner face holds every room and the lining has no block edge at an inn
       if (!face.p.some((poly) => edgeDistance(x, z, poly) < 0.002)) continue;
       onFace++;
       const corner = face.p.some((poly) => poly.some((ring) => ring.some(([cx, cz]) => Math.hypot(cx - x, cz - z) < 0.15))); // at a corner, or beside it (a chamfer); the corners themselves are checked below
-      const beside = lines.some((l) => near(x, z, l, 0.05));
+      const beside = lines.some((l) => near(x, z, l, 0.07));
       const seam = brick.some((q) => edgeDistance(x, z, q.p) < 0.002);
       if (!(corner || beside || seam)) loose.push(`${p.y0}-${p.y1} at ${x.toFixed(3)}, ${z.toFixed(3)}`);
     }
@@ -353,7 +354,7 @@ test('the inner face holds every room and the lining has no block edge at an inn
   assert.ok(onFace > 20, `${onFace} points on the face`);
 
   // A corner of the face may not mark the end of an inside wall (a wedge, a pier), unless a brick corner or an
-  // opening lies within 5 cm of it.
+  // opening lies within 5 cm of it (7 for a door in its frame).
   // An inside wall's end is where a piece of the inside's plaster has a short edge (8 to 22 cm: the wall's thickness)
   // on the face and goes on into the room from it.
   const brickCorners = brick.flatMap((p) => p.p.flat());
@@ -374,7 +375,7 @@ test('the inner face holds every room and the lining has no block edge at an inn
             wallEnds++;
             for (const [ex, ez] of [a, b]) {
               // No corner of the face there, and no point of the lining either.
-              const explained = brickCorners.some(([bx, bz]) => Math.hypot(bx - ex, bz - ez) < 0.05) || lines.some((l) => near(ex, ez, l, 0.05));
+              const explained = brickCorners.some(([bx, bz]) => Math.hypot(bx - ex, bz - ez) < 0.05) || lines.some((l) => near(ex, ez, l, 0.07));
               if (explained) continue;
               if (level.p.flat().some(([cx, cz]) => Math.hypot(cx - ex, cz - ez) < 0.02)) marks.push(`${level.id} face corner at ${ex}, ${ez}`);
               if (lining.some((q) => q.p.flat().some(([sx, sz]) => Math.hypot(sx - ex, sz - ez) < 0.002))) marks.push(`${level.id} lining point at ${ex}, ${ez}`);

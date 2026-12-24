@@ -191,10 +191,20 @@ export function makeIndoors(prisms, rooms) {
 /**
  * The outlines of the indoor floors (indoorName) that lie on the ground, whose height `ground(x, z)` gives: where no
  * blade of grass grows and no fallen leaf lies (src/world/grassTufts.ts). The floors above are left out: what they
- * reach over (a carport, a covered terrace) is out of doors.
+ * reach over (a carport) is out of doors. Of a covered terrace the middle counts: leaves blow in along its edges only.
  */
+const BLOWN_IN = 0.4; // m
 export function indoorRings(prisms, rooms, ground) {
   const names = new Set(rooms);
   const middle = (r, k) => r.reduce((sum, v) => sum + v[k], 0) / r.length;
-  return prisms.filter((p) => indoorName(p.n, names) && p.y1 - ground(middle(p.p[0], 0), middle(p.p[0], 1)) < 0.7).map((p) => p.p[0]);
+  const low = (p) => p.y1 - ground(middle(p.p[0], 0), middle(p.p[0], 1)) < 0.7;
+  const inner = (r) => {
+    const [cx, cz] = [middle(r, 0), middle(r, 1)];
+    const pull = (v, c) => c + Math.sign(v - c) * Math.max(0, Math.abs(v - c) - BLOWN_IN);
+    return r.map(([x, z]) => [pull(x, cx), pull(z, cz)]);
+  };
+  return [
+    ...prisms.filter((p) => indoorName(p.n, names) && low(p)).map((p) => p.p[0]),
+    ...prisms.filter((p) => p.n === 'covered terrace' && low(p)).map((p) => inner(p.p[0])),
+  ];
 }

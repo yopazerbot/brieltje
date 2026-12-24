@@ -13,8 +13,9 @@ import { painted, Yard } from './yard';
  * Life round the main house and the bungalow: the things in their gardens (world/yard.ts), the
  * robot mower on the back lawn (world/mower.ts, on the shared clock), birds (world/birds.ts) and
  * their songs (world/birdsong.ts), butterflies over the borders and smoke from two chimneys
- * (Medium and up). The models (tools/garden_life.py, about 0.2 MB sent) are fetched once the
- * start screen is up. Far from both gardens all of it is hidden and nothing is worked out.
+ * (Medium and up), and but for phones the seats on the main house's terraces (world/terraceSet.ts).
+ * The models (tools/garden_life.py, about 0.2 MB sent) are fetched once the start screen is up. Far
+ * from both gardens all of it is hidden and nothing is worked out.
  */
 
 const HOUSE = new THREE.Vector3(4.45, 0, -3);
@@ -33,11 +34,12 @@ export class HomeLife {
   private song: Birdsong | null = null;
   private butterflies: Butterflies | null = null;
   private smoke: Smoke | null = null;
+  private seats: THREE.Group | null = null;
   private check = 0;
   private flat = new THREE.Vector3();
 
-  /** `detail`: Medium and up and not a phone (butterflies and smoke). */
-  constructor(private world: World, private groundY: (x: number, z: number) => number, private detail: () => boolean) {
+  /** `detail`: Medium and up and not a phone (butterflies and smoke). `seats`: the terraces' furniture too (not on a phone). */
+  constructor(private world: World, private groundY: (x: number, z: number) => number, private detail: () => boolean, private withSeats = false) {
     this.group.name = 'homeLife';
     this.group.userData.life = this; // for the automated checks
   }
@@ -71,6 +73,8 @@ export class HomeLife {
       this.butterflies = new Butterflies(this.groundY);
       this.smoke = new Smoke([new THREE.Vector3(17.38, 11.23, 23.76), new THREE.Vector3(85.85, 6.92, 186.91)]);
       fresh.add(this.butterflies.mesh, this.smoke.mesh);
+      this.seats = this.withSeats ? await import('./terraceSet').then((t) => t.terraceSet(this.world)).catch(() => null) : null;
+      if (this.seats) fresh.add(this.seats);
       await prepare(fresh);
       if (loose.length) looseProps.group.add(...loose);
       this.group.add(...fresh.children);
@@ -97,6 +101,7 @@ export class HomeLife {
       // Four times a second: what is near enough to show.
       this.check = 0.25;
       this.yard.house.visible = toHouse < SHOWN;
+      if (this.seats) this.seats.visible = toHouse < 120;
       this.yard.bungalow.visible = toBungalow < SHOWN;
       const fine = this.detail();
       if (this.butterflies) this.butterflies.mesh.visible = fine && Math.min(toHouse, toBungalow) < NEAR;

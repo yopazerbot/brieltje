@@ -14,6 +14,8 @@ import { snowy } from './snowCover';
 import { clearGlass } from './glassLook';
 import { claimOf, clipDiagonal, clipToBox, coverPieces, coverRank, groundLayers, markClaimed, RANK, takeCoverCuts, type CoverAsk, type Pt } from './groundLayers';
 import { evenConcrete } from './concreteTone';
+import { openwork } from './openwork';
+import { slatBlock } from './slats';
 
 export { clipDiagonal, clipToBox };
 
@@ -32,20 +34,20 @@ interface MatSpec {
   rotate?: boolean; // turn the texture 90 degrees (vertical planks)
   /** Another colour map over the same normal and roughness maps (`tex`) */
   color?: string;
+  /** No roughness map: `rough` everywhere */
+  evenRough?: boolean;
 }
 
 const SPECS: Record<string, MatSpec> = {
-  // Off-white blended facing brick in mid-grey joints: the tint takes the texture's sand out of the bricks, the colour
-  // map is the long brick's grey-jointed one (tools/textures.py bricks), the normal and roughness maps the same
-  brick: { tex: 'brick', color: 'brick_grey', tint: '#eef0f6', normalScale: 1.2 },
-  claustra: { tex: 'brick', color: 'claustra_grey', tint: '#eef0f6', normalScale: 1.2 },
+  // The main house's slim, nearly white brick in grey joints (tools/house_brick.py), laid by hand on Medium and up (ownBrick)
+  brick: { tex: 'house_brick', rough: 0.92, evenRough: true, normalScale: 1 },
   plaster: { tex: 'plaster', tint: '#f4f1ec', normalScale: 0.35 },
   ceiling: { tex: 'plaster', tint: '#f7f5f1', normalScale: 0.25 },
-  floor_tile: { tex: 'floor_tile', tint: '#d6d6d5', normalScale: 0.6 }, // grey stone-look 60 x 120 tiles
+  floor_tile: { tex: 'floor_tile', tint: '#e6e4e0', normalScale: 0.6 }, // stone tiles of 60 x 120 in mixed warm greys
   floor_wood: { tex: 'floor_wood', tint: '#cccdd6', normalScale: 0.6 }, // greige, a touch darker than the laminate photo
   floor_bath: { tex: 'floor_bath', tint: '#ededeb', normalScale: 0.6 },
-  terrace: { tex: 'floor_tile', tint: '#e4e5e6', normalScale: 0.6 }, // the same tiles outside, a little cooler
-  paving: { tex: 'terrace', tint: '#fdfbf7', normalScale: 0.8 }, // light concrete
+  terrace: { tex: 'floor_tile', tint: '#c3c1bd', normalScale: 0.8 }, // the same tiles outside: brighter, they went white in the sun
+  paving: { tex: 'microcement', tint: '#d6d4d0', normalScale: 0.6 }, // the main house's drive and paths: smooth light concrete, poured in panels (tools/garden.py)
   road: { tex: 'road_concrete', tint: '#c9c3b5', normalScale: 1 }, // Briel: pale old concrete (orthophoto); the streets' own (world/roadDetail.ts)
   // What the aerial photo shows around the neighbours' houses (tools/street.py)
   pave_light: { tex: 'pavers', tint: '#cdc9c2', normalScale: 0.8 }, // light grey concrete pavers
@@ -66,9 +68,12 @@ const SPECS: Record<string, MatSpec> = {
   forest: { tex: 'field', tint: '#6e6648' }, // the floor of the woods: leaf litter
   concrete: { tex: 'concrete', tint: '#e8e4dc', normalScale: 0.5 },
   cladding: { tex: 'cladding' }, // vertical slats (generated)
+  slats: { tex: 'stair', tint: '#a99b9a', normalScale: 0.5 }, // wood in real slats (world/slats.ts), a shade each per corner
+  glass_edge: { tint: '#a7c8bb', rough: 0.2 }, // the polished top of a glass railing: green, as thick glass is seen along it
+  plinth: { tex: 'plaster', tint: '#cdc8be', normalScale: 0.3 }, // smooth light render under the facing brick
   stair: { tex: 'stair', tint: '#e8d8c4' },
   hedge: { tex: 'hedge', tint: '#7fa06a', normalScale: 1.5 },
-  bed: { tint: '#5b4635', rough: 1 }, // bark mulch in the planted borders (tools/garden.py)
+  bed: { tex: 'gravel', tint: '#58442f', rough: 1, evenRough: true }, // bark mulch in the planted borders (tools/garden.py)
   roof: { tint: '#3b3c3e', rough: 0.85 },
   nb_wall: { tex: 'brick', tint: '#c48a72', normalScale: 1.0 }, // neighbours: red-brown brick
   // Neighbours' houses (tools/facades.py): standard bricks in the street's colours
@@ -249,14 +254,16 @@ export function tintedMaterial(tex: string, tint: string, renderer: THREE.WebGLR
 function makeMaterial(name: string, renderer: THREE.WebGLRenderer): THREE.Material {
   if (name === 'fence') return fenceMaterial();
   if (name === 'glass') {
-    // It mirrors the street and lets through what it does not reflect (world/glassLook.ts).
+    // It mirrors the street and lets through what it does not reflect (world/glassLook.ts). Nearly black, so what it holds
+    // back (a sixth: double glazing) goes dark: in a pale colour the pane itself caught the daylight and stood before every
+    // room as fog, and before the garden seen from inside.
     return clearGlass(new THREE.MeshPhysicalMaterial({
-      color: '#dfeff5',
+      color: '#10181a',
       roughness: 0.03,
       metalness: 0,
       transparent: true,
-      opacity: 0.18,
-      envMapIntensity: 1.4,
+      opacity: 0.16,
+      envMapIntensity: 1.25,
       depthWrite: false,
       side: THREE.DoubleSide,
     }));
@@ -273,7 +280,7 @@ function makeMaterial(name: string, renderer: THREE.WebGLRenderer): THREE.Materi
     if (!spec.colorOnly) {
       mat.normalMap = texture(spec.tex, 'normal', renderer, spec.rotate);
       if (spec.tex === 'hedge') noGlare(mat).roughness = HEDGE_ROUGH;
-      else mat.roughnessMap = texture(spec.tex, 'rough', renderer, spec.rotate);
+      else if (!spec.evenRough) mat.roughnessMap = texture(spec.tex, 'rough', renderer, spec.rotate);
       const n = spec.normalScale ?? textureNormalScale(spec.tex);
       mat.normalScale.set(n, n);
     }
@@ -287,10 +294,7 @@ function makeMaterial(name: string, renderer: THREE.WebGLRenderer): THREE.Materi
     // white patches. Pulled a little forward in depth, the sill always wins (nothing else uses this material).
     Object.assign(mat, { polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
   }
-  if (name === 'claustra') {
-    mat.alphaTest = 0.5; // open brickwork: light passes through the gaps
-    mat.side = THREE.DoubleSide;
-  }
+  if (name === 'slats') mat.vertexColors = true;
   if (name === 'hedge' || name === 'nb_hedge') rustle(mat); // their leaves tremble in the wind (world/wind.ts)
   return mat;
 }
@@ -665,6 +669,16 @@ function extruded(p: Prism, steps: number): THREE.BufferGeometry {
   return solidNormals(geo); // an outline with a repeated or an in-line corner gives triangles with no area
 }
 
+/** A mesh's `row` (four normalized bytes a corner) that says its paving is new: the grass stops at its edge, no blade stands on it (world/grassTufts.ts). */
+const NEW_PAVING = [0, 0, -127, 0];
+
+let laying: Promise<typeof import('./houseBrick')> | undefined;
+/** The main house's brick laid by hand on Medium and up, not on phones (world/houseBrick.ts, fetched the first time); on Low it is its picture alone. */
+export function ownBrick(on: boolean, renderer: THREE.WebGLRenderer): void {
+  if (on) laying ??= import('./houseBrick');
+  laying?.then((b) => b.houseBrick(surfaceMaterial('brick', renderer) as THREE.MeshStandardMaterial, on)).catch(() => undefined);
+}
+
 /**
  * One sheet of clear glass indoors (a block with `sheet`): a room on both sides, and often a second sheet behind it. As a
  * window (opacity 0.18, double glazing's reflection, both faces drawn) two sheets in a row let a third of the stair
@@ -695,7 +709,8 @@ export function buildHouseMeshes(prisms: Prism[], renderer: THREE.WebGLRenderer,
   const group = new THREE.Group();
   const panes = new Map<number, THREE.Mesh>();
   const glass = makeMaterial('glass', renderer);
-  const frosted = new THREE.MeshPhysicalMaterial({ color: '#c3d0d6', roughness: 0.45, transparent: true, opacity: 0.86, side: THREE.DoubleSide });
+  // Satin glass: a room's own dimness behind it, the sky's light soft on it. Paler, it read as a white board.
+  const frosted = new THREE.MeshPhysicalMaterial({ color: '#8f9d9b', roughness: 0.3, transparent: true, opacity: 0.84, envMapIntensity: 1.2, side: THREE.DoubleSide });
   let sheet: THREE.Material | null = null;
   prisms.forEach((p, i) => {
     if (p.m === 'glass') {
@@ -707,16 +722,20 @@ export function buildHouseMeshes(prisms: Prism[], renderer: THREE.WebGLRenderer,
       group.add(pane);
       return;
     }
-    const list = byMat.get(p.m) ?? [];
-    list.push(prismGeometry(p));
-    byMat.set(p.m, list);
+    // Slats and open brickwork are built from their block (world/slats.ts, openwork.ts), the latter in the walls' own brick.
+    // The bushes in the garden's borders are a mesh of their own: the real plants take their place (world/frontPlants.ts).
+    const made = p.slats ? 'slats' : p.m === 'claustra' ? 'brick' : p.n === 'shrub' ? 'shrub' : p.m;
+    const list = byMat.get(made) ?? [];
+    list.push(p.slats ? slatBlock(p.slats, p.p[0], p.y0, p.y1) : p.m === 'claustra' ? openwork(p) : prismGeometry(p));
+    byMat.set(made, list);
   });
   for (const [m, geos] of byMat) {
     const merged = mergeGeometries(geos);
     geos.forEach((g) => g.dispose());
-    const mesh = new THREE.Mesh(merged, shell && FLAT_ROOFS.has(m) ? roofMaterial(m, renderer) : surfaceMaterial(m, renderer));
-    mesh.userData.material = m;
+    const mesh = new THREE.Mesh(merged, shell && FLAT_ROOFS.has(m) ? roofMaterial(m, renderer) : surfaceMaterial(m === 'shrub' ? 'hedge' : m, renderer));
+    mesh.userData.material = m === 'slats' ? 'cladding' : m === 'shrub' ? 'hedge' : m; // what a shot hits, and what is walked on
     mesh.name = m;
+    if (m === 'paving') merged.setAttribute('row', new THREE.Int8BufferAttribute(new Int8Array(merged.attributes.position.count * 4).map((_, i) => NEW_PAVING[i % 4]), 4, true));
     if (isVeil(mesh.material)) mesh.renderOrder = VEIL_ORDER;
     mesh.castShadow = true;
     mesh.receiveShadow = true;

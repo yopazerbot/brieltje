@@ -4,6 +4,7 @@ import { Plant, PLANTS, type FrontPlant } from './frontGardens';
 import { ballSprigs } from './hedgeCards';
 import { cardsShown, leafCardMaterial, watchCards } from './leafCards';
 import { reflectionSkips } from './reflections';
+import { dayNow } from './season';
 import { sway } from './wind';
 
 /**
@@ -17,11 +18,11 @@ const REACH = 95;
 const FADE = 18;
 const MOVE = 6;
 const CELL = 32;
-const CAPACITY = [700, 700, 900, 600, 120];
+const CAPACITY = [700, 700, 900, 600, 120, 160, 80];
 
-/** Dark evergreens; heather, hebe and lavender in winter; dry grass. A colour at each end of a plant's tone. */
+/** Dark evergreens; heather, hebe and lavender in winter; dry grass; flowers from violet to rose; ferns. A colour at each end of a plant's tone. */
 const TONES: [THREE.Color, THREE.Color][] = (
-  [['#ffffff', '#dfe6d2'], ['#e9f2d0', '#ffe9b8'], ['#d8d6a8', '#ffb4c8'], ['#ffffff', '#e2d3b4'], ['#c9d6c4', '#e6dfc8']] as const
+  [['#ffffff', '#dfe6d2'], ['#e9f2d0', '#ffe9b8'], ['#d8d6a8', '#ffb4c8'], ['#ffffff', '#e2d3b4'], ['#c9d6c4', '#e6dfc8'], ['#ffffff', '#ffc9ae'], ['#ffffff', '#e4e08a']] as const
 ).map(([a, b]) => [new THREE.Color(a), new THREE.Color(b)]);
 
 const LIGHT = new THREE.Color();
@@ -57,6 +58,90 @@ function tuft(): THREE.BufferGeometry {
   return g;
 }
 
+/** A geometry from its corners, three a triangle. */
+function shape(pos: number[], nor: number[], col: number[]): THREE.BufferGeometry {
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  return g;
+}
+
+/**
+ * An upright perennial, 1 high and about 1 across: some thirty stems from one foot, narrow leaves in pairs up the lower
+ * half, a long spike on top: in flower from May to October (salvia, loosestrife), its brown seed head left standing in the
+ * winter as gardeners do now.
+ */
+function flower(): THREE.BufferGeometry {
+  let s = 57;
+  const rand = () => (s = (s * 16807) % 2147483647) / 2147483647;
+  const { m } = dayNow();
+  const bloom = m >= 5 && m <= 10;
+  const foot = new THREE.Color(bloom ? '#2f4022' : '#4a3f28'), leaf = new THREE.Color(bloom ? '#6d8a4a' : '#84704a');
+  const low = new THREE.Color(bloom ? '#5e4a86' : '#4a3625'), high = new THREE.Color(bloom ? '#9a86bb' : '#76593c'), c = new THREE.Color();
+  const pos: number[] = [], nor: number[] = [], col: number[] = [];
+  const tri = (points: [number, number, number][], shades: THREE.Color[], n: [number, number, number]) =>
+    points.forEach((p, i) => { pos.push(...p); nor.push(...n); col.push(shades[i].r, shades[i].g, shades[i].b); });
+  for (let i = 0; i < 30; i++) {
+    const a = rand() * Math.PI * 2, r = 0.09 * Math.sqrt(rand()), lean = 0.06 + 0.3 * rand(), h = 0.72 + 0.28 * rand();
+    const [dx, dz] = [Math.cos(a), Math.sin(a)];
+    const at = (t: number): [number, number, number] => [dx * (r + lean * t * t), h * t, dz * (r + lean * t * t)];
+    const n: [number, number, number] = [dx * 0.5, 0.8, dz * 0.5];
+    const [p, q] = [at(0), at(0.62)];
+    const w = 0.006;
+    const mid = c.copy(foot).lerp(leaf, 0.6).clone();
+    tri([[p[0] - dz * w, p[1], p[2] + dx * w], [p[0] + dz * w, p[1], p[2] - dx * w], [q[0], q[1], q[2]]], [foot, foot, mid], n);
+    // The spike: two thin lozenges across each other.
+    const [e, f, g] = [at(0.58), at(0.7), at(1)];
+    for (const [ux, uz] of [[-dz, dx], [dx, dz]]) {
+      const b = 0.02 + 0.012 * rand();
+      const l: [number, number, number] = [f[0] - ux * b, f[1], f[2] - uz * b], o: [number, number, number] = [f[0] + ux * b, f[1], f[2] + uz * b];
+      const m0 = low.clone().lerp(high, 0.35 + 0.3 * rand());
+      tri([e, l, o], [low, m0, m0], n);
+      tri([l, g, o], [m0, high, m0], n);
+    }
+    for (let k = 0; k < 4; k++) {
+      const t = 0.08 + 0.13 * k + 0.04 * rand(), b = at(t), turn = a + (k % 2 ? 1 : -1) * (0.9 + 0.8 * rand()), long = 0.15 - 0.022 * k;
+      const [lx, lz] = [Math.cos(turn), Math.sin(turn)];
+      const tip: [number, number, number] = [b[0] + lx * long, b[1] + 0.05, b[2] + lz * long], half: [number, number, number] = [b[0] + lx * long * 0.45, b[1] + 0.05, b[2] + lz * long * 0.45];
+      const base = foot.clone().lerp(leaf, 0.35 + 0.12 * k), end = leaf.clone().multiplyScalar(0.85 + 0.3 * rand());
+      const side: [number, number, number][] = [[half[0] - lz * 0.017, half[1], half[2] + lx * 0.017], [half[0] + lz * 0.017, half[1], half[2] - lx * 0.017]];
+      tri([b, side[0], side[1]], [base, end, end], n);
+      tri([side[0], tip, side[1]], [end, end, end], n);
+    }
+  }
+  return shape(pos, nor, col);
+}
+
+/** A fern, 1 high and 1 across: fronds arching out from the middle, each a row of narrow leaflets either side of its rib. */
+function fern(): THREE.BufferGeometry {
+  let s = 23;
+  const rand = () => (s = (s * 16807) % 2147483647) / 2147483647;
+  const deep = new THREE.Color('#1c2a12'), fresh = new THREE.Color('#6f9440'), c = new THREE.Color();
+  const pos: number[] = [], nor: number[] = [], col: number[] = [];
+  for (let i = 0; i < 15; i++) {
+    const a = (i + 0.7 * rand()) * 2.4, reach = 0.36 + 0.16 * rand(), top = 0.72 + 0.3 * rand();
+    const [dx, dz] = [Math.cos(a), Math.sin(a)];
+    const at = (t: number): [number, number, number] => [dx * (0.03 + reach * t ** 1.4), top * (1.75 * t - 0.95 * t * t), dz * (0.03 + reach * t ** 1.4)];
+    const N = 13;
+    for (let k = 1; k < N; k++) {
+      const t = 0.1 + (0.9 * k) / N, [p, q] = [at(t - 0.032), at(t + 0.032)];
+      const long = 0.15 * Math.sin(Math.PI * Math.min(1, 0.2 + 0.82 * t)) + 0.012;
+      for (const side of [1, -1]) {
+        const tip = [q[0] - dz * side * long + dx * 0.03, q[1] - 0.25 * long, q[2] + dx * side * long + dz * 0.03];
+        pos.push(...p, ...q, ...tip);
+        const lit = 0.3 + 0.7 * t;
+        for (const l of [lit * 0.8, lit * 0.85, lit]) {
+          nor.push(dx * 0.35 - dz * side * 0.2, 0.9, dz * 0.35 + dx * side * 0.2);
+          c.copy(deep).lerp(fresh, l);
+          col.push(c.r, c.g, c.b);
+        }
+      }
+    }
+  }
+  return shape(pos, nor, col);
+}
+
 /** The dark inside of a box ball, a little smaller than its sprigs. */
 function core(): THREE.BufferGeometry {
   return new THREE.SphereGeometry(0.82, 12, 8);
@@ -70,18 +155,22 @@ class FrontPlants {
   private last = new THREE.Vector3(Infinity, 0, 0);
   private cards = false;
   private bark: THREE.Material | null = null;
+  private standIns: THREE.Object3D | undefined;
 
   private cell(x: number, z: number): number {
     return (Math.floor(x / CELL) + 4096) * 8192 + Math.floor(z / CELL) + 4096;
   }
 
-  /** `bark`: what the beds are drawn with, shown and hidden with the plants. */
-  build(plants: FrontPlant[], groundAt: (x: number, z: number) => number, bark: THREE.Material): void {
+  /**
+   * `bark`: what the beds are drawn with, shown and hidden with the plants. `standIns`: the plain bushes that stand in the
+   * main house's borders while the plants don't (Low).
+   */
+  build(plants: FrontPlant[], groundAt: (x: number, z: number) => number, bark: THREE.Material, standIns?: THREE.Object3D): void {
     if (!plants.length || this.meshes.length) return;
     for (const p of plants) {
       const k = this.cell(p.x, p.z);
       const list = this.cells.get(k);
-      const e = { p, y: groundAt(p.x, p.z) };
+      const e = { p, y: p.y ?? groundAt(p.x, p.z) };
       if (list) list.push(e);
       else this.cells.set(k, [e]);
     }
@@ -95,6 +184,8 @@ class FrontPlants {
       [sprigs.geometry, sprigs.material],
       [tuft(), grass],
       [columnConifer(131), leaves],
+      [flower(), grass],
+      [fern(), grass],
     ];
     const add = (g: THREE.BufferGeometry, m: THREE.Material, n: number, name: string) => {
       const mesh = new THREE.InstancedMesh(g, m, n);
@@ -115,6 +206,7 @@ class FrontPlants {
     for (const k of [Plant.Ball, Plant.Shrub, Plant.Mound]) this.cores.push(add(ball, inside, CAPACITY[k], `front plants ${k}, inside`));
     this.group.visible = false;
     this.bark = bark;
+    this.standIns = standIns;
     reflectionSkips.objects.add(this.group); // not in the reflections (world/reflections.ts)
     this.cards = cardsShown();
     watchCards((full) => (this.cards = full));
@@ -127,6 +219,7 @@ class FrontPlants {
     const show = !low && this.cards;
     if (show !== this.group.visible) {
       this.group.visible = show;
+      if (this.standIns) this.standIns.visible = !show;
       this.last.setX(Infinity);
     }
     if (!show || Math.hypot(eye.x - this.last.x, eye.z - this.last.z) < MOVE) return;

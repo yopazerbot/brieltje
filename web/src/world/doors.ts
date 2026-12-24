@@ -3,6 +3,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { World } from './collision';
 import type { DoorPanel, DoorSpec } from './houseData';
 import { clearGlass } from './glassLook';
+import { slatLeaf } from './slats';
 
 const SPEED = 1.3;  // open/close per second (full travel)
 const REACH = 2.6;  // m, how far away you can open a door
@@ -41,13 +42,13 @@ interface Door {
 
 const frameMat = new THREE.MeshStandardMaterial({ color: '#4d4a46', roughness: 0.45, metalness: 0.6 }); // grey/brown aluminium
 const glassMat = clearGlass(new THREE.MeshPhysicalMaterial({
-  color: '#dfeff5', roughness: 0.03, transparent: true, opacity: 0.2, envMapIntensity: 1.4, depthWrite: false, side: THREE.DoubleSide,
-})); // it mirrors the street (world/glassLook.ts)
+  color: '#10181a', roughness: 0.03, transparent: true, opacity: 0.16, envMapIntensity: 1.25, depthWrite: false, side: THREE.DoubleSide,
+})); // it mirrors the street (world/glassLook.ts), as the windows beside it (world/houseMeshes.ts)
 const leafMat = new THREE.MeshStandardMaterial({ color: '#f1efea', roughness: 0.55 });
 // Outside doors: aluminium in RAL 8017 brown outside and RAL 9010 white inside.
 const outMat = new THREE.MeshStandardMaterial({ color: '#45322e', roughness: 0.5, metalness: 0.3 });
 const inMat = new THREE.MeshStandardMaterial({ color: '#f1ece1', roughness: 0.5, metalness: 0.05 });
-const frostedMat = new THREE.MeshPhysicalMaterial({ color: '#c3d0d6', roughness: 0.45, transparent: true, opacity: 0.86, side: THREE.DoubleSide });
+const frostedMat = new THREE.MeshPhysicalMaterial({ color: '#8f9d9b', roughness: 0.3, transparent: true, opacity: 0.84, envMapIntensity: 1.2, side: THREE.DoubleSide });
 const handleMat = new THREE.MeshStandardMaterial({ color: '#2a2a2a', roughness: 0.35, metalness: 0.8 });
 const barMat = new THREE.MeshStandardMaterial({ color: '#c9cbcc', roughness: 0.3, metalness: 0.8 }); // a long bar handle in brushed steel
 
@@ -76,7 +77,7 @@ function metreUV(geo: THREE.BufferGeometry): THREE.BufferGeometry {
  * A panel's mesh, built along +x from 0 to `width`, centred on z = 0, standing from 0 to `height`: one mesh per
  * material (frame, leaf, handle), the glass a mesh of its own (it breaks).
  */
-function panelMesh(width: number, height: number, thickness: number, glass: boolean, swing = false, outside?: 1 | -1, matte = false, color?: string, handle = true, surface?: THREE.Material, more: Pick<DoorPanel, 'colorOut' | 'frost' | 'frame'> = {}): THREE.Group {
+function panelMesh(width: number, height: number, thickness: number, glass: boolean, swing = false, outside?: 1 | -1, matte = false, color?: string, handle = true, surface?: THREE.Material, more: Partial<Pick<DoorPanel, 'colorOut' | 'frost' | 'frame' | 'slats' | 'bar' | 'a' | 'b'>> = {}): THREE.Group {
   const g = new THREE.Group();
   const parts = new Map<THREE.Material, THREE.BufferGeometry[]>();
   const box = (w: number, h: number, d: number, x: number, y: number, mat: THREE.Material, z = 0) => {
@@ -126,16 +127,26 @@ function panelMesh(width: number, height: number, thickness: number, glass: bool
     if (handle && swing && color) box(0.13, 0.025, thickness + 0.07, width - 0.08, 1.05, handleMat); // lever
     else if (handle) box(0.03, 0.5, thickness + 0.04, width - 0.12, 1.05, handleMat);
   } else if (surface) {
-    // A leaf in the house's own surface (a door in oak).
-    const m = new THREE.Mesh(metreUV(new THREE.BoxGeometry(width, height, thickness)), surface);
-    m.position.set(width / 2, height / 2, 0);
+    // A leaf in the house's own surface (a door in oak), or in slats in line with those of the wall beside it.
+    const slats = more.slats && more.a && more.b;
+    const m = new THREE.Mesh(slats ? slatLeaf(more.slats!, more.a!, more.b!, height, thickness, outside ?? 1) : metreUV(new THREE.BoxGeometry(width, height, thickness)), surface);
+    if (!slats) m.position.set(width / 2, height / 2, 0);
     m.castShadow = true;
     m.receiveShadow = true;
     g.add(m);
   } else {
     alu(width, height, width / 2, height / 2, color ? tint(color, false) : leafMat);
     // Handle on the far side from the hinge (swinging), or near the edge you pull (sliding).
-    if (handle && swing) box(0.13, 0.025, thickness + 0.07, width - 0.09, 1.05, handleMat);
+    if (handle && more.bar && outside) {
+      // The front door: a long square bar outside, on two feet, and the lock; inside a lever.
+      const [x, y, out] = [width - 0.1, 0.35 + more.bar / 2, thickness / 2];
+      box(0.03, more.bar, 0.03, x, y, handleMat, outside * (out + 0.055));
+      for (const k of [-1, 1]) box(0.022, 0.022, 0.05, x, y + k * (more.bar / 2 - 0.16), handleMat, outside * (out + 0.025));
+      box(0.032, 0.075, 0.012, width - 0.045, 1.02, handleMat, outside * (out + 0.004));
+      box(0.05, 0.22, 0.01, width - 0.06, 1.02, handleMat, -outside * (out + 0.004));
+      box(0.13, 0.02, 0.02, width - 0.1, 1.06, handleMat, -outside * (out + 0.05));
+      box(0.02, 0.02, 0.05, width - 0.055, 1.06, handleMat, -outside * (out + 0.025));
+    } else if (handle && swing) box(0.13, 0.025, thickness + 0.07, width - 0.09, 1.05, handleMat);
     else if (handle) box(0.03, 0.4, thickness + 0.03, 0.12, 1.05, handleMat);
   }
   for (const [mat, geos] of parts) {
@@ -209,7 +220,7 @@ export class Doors {
       const width = dir.length();
       dir.normalize();
       const normal = new THREE.Vector2(-dir.y, dir.x);
-      const own = p.surface && this.surface ? this.surface(p.surface) : undefined;
+      const own = p.surface && this.surface ? this.surface(p.slats ? 'slats' : p.surface) : undefined;
       const mesh = panelMesh(width, spec.y1 - spec.y0, p.thickness, p.glass, !!p.swing, p.outside, !!p.matte, p.color, p.handle !== false, own, p);
       mesh.rotation.y = -Math.atan2(dir.y, dir.x);
       mesh.userData.door = door;

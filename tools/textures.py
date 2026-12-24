@@ -197,7 +197,7 @@ def value_noise(shape, cell, rng):
     return (a * (1 - tx) + b * tx) * (1 - ty) + (c * (1 - tx) + d * tx) * ty
 
 
-# The joints' colour: sandy ochre, and the mid grey of the main house's mortar (brick_grey, claustra_grey).
+# The joints' colour: sandy ochre, and a mid grey (brick_grey).
 MORTAR_SAND = (0.73, 0.64, 0.47)
 MORTAR_GREY = (0.52, 0.51, 0.49)
 
@@ -255,40 +255,66 @@ def brick(size=2048, seed=7, mortar=MORTAR_SAND):
     return albedo, normal, rough, claustra
 
 
-def large_tile(size=2048, seed=11):
-    """Grey stone-look tiles of 60 x 120 cm with 3 mm joints (inside and on the
-    roof terrace): a honed grey stone, clouded light and dark, with darker specks, every tile a
-    shade of its own, from pale to mid grey; each row starts at a random point. Tile = 4.80 m
-    (4 tiles across, 8 rows up), large enough that the mix of light and dark tiles doesn't
-    visibly repeat across a room."""
+def fbm(size, cell, octaves, rng, gain=0.5):
+    """Fractal noise from `cell` pixels down in halves, tileable, about 0..1 with its middle at 0.5."""
+    out, weight, total = np.zeros((size, size), np.float32), 1.0, 0.0
+    for _ in range(octaves):
+        out += weight * value_noise((size, size), max(2, int(cell)), rng).astype(np.float32)
+        total, weight, cell = total + weight, weight * gain, cell / 2
+    return out / total
+
+
+def large_tile(size=4096, seed=11):
+    """Stone tiles of 60 x 120 cm in mixed warm greys with 3 mm joints in a light grey (inside and on the roof terrace):
+    weathered stone, each tile cut from another place of one big slab, so no two are alike: clouds pulled along by an older
+    movement of the stone, pale chalky patches with a ragged edge, on some a thin vein, a fine grain, a few open pits. Every
+    tile has a shade of its own, from nearly white to a mid grey, some a touch warmer; each row starts at a random point.
+    Tile = 4.80 m (4 tiles across, 8 rows up), large enough that the mix doesn't visibly repeat across a room."""
     rng = np.random.default_rng(seed)
     px = size / 4.80
     yy, xx = np.mgrid[0:size, 0:size].astype(np.float32)
     row = np.floor(yy / (0.6 * px)).astype(int)
     shift = (rng.random(8) * 1.2 * px)[row]
-    col = np.floor(((xx + shift) % size) / (1.2 * px)).astype(int)
-    joint = 0.003 * px + 1.0
-    is_tile = ((yy % (0.6 * px)) > joint) & (((xx + shift) % (1.2 * px)) > joint)
+    ax = (xx + shift) % size
+    col = np.floor(ax / (1.2 * px)).astype(int)
     ids = row * 4 + col
-    tone = rng.random(32)[ids][..., None]
-    warmth = (rng.random(32) - 0.5)[ids][..., None] * 0.02  # a few tiles a touch warmer, some cooler
-    base = 0.70 + 0.16 * tone + warmth * np.array([1.0, 0.4, -0.6])
-    base = base * np.array([0.99, 0.996, 1.0])  # a cool grey
-    # The stone: big soft clouds, smaller blotches, paler weathered patches, a fine grain and dark
-    # specks. How strongly they show differs per tile, as from one block of stone to the next.
-    noise = lambda *cells: sum(w * value_noise((size, size), c, rng) for c, w in cells)
-    cloud = noise((128, 0.45), (64, 0.25), (32, 0.18), (16, 0.12))
-    pale = np.clip((noise((64, 0.5), (32, 0.3), (16, 0.2)) - 0.55) * 2.5, 0, 1) ** 1.5
-    grain = noise((4, 0.6), (2, 0.4))
-    specks = np.clip((value_noise((size, size), 2, rng) - 0.88) * 8, 0, 1) * 0.12
-    strength = (0.6 + 0.8 * rng.random(32))[ids]
-    shade = 1 - strength * (0.18 * (cloud - 0.5) + 0.04) + strength * 0.09 * pale + 0.05 * (grain - 0.5) - specks
-    color = base * shade[..., None]
-    color = np.where(is_tile[..., None], color, np.array([0.56, 0.56, 0.55]))
-    height = is_tile.astype(np.float32) + 0.04 * cloud - 0.02 * specks
-    rough = np.where(is_tile, 0.5 + 0.18 * cloud, 0.9)
-    return (Image.fromarray((np.clip(color, 0, 1) * 255).astype(np.uint8)), normal_map(height, 1.5),
-            Image.fromarray((rough * 255).astype(np.uint8)))
+    # Metres to the nearest edge of the tile: the joint is half of 3 mm on either side, then a hair of worn edge.
+    lx, ly = ax % (1.2 * px), yy % (0.6 * px)
+    edge = np.minimum(np.minimum(lx, 1.2 * px - lx), np.minimum(ly, 0.6 * px - ly)) / px
+    is_tile = np.clip((edge - 0.0012) / 0.0008, 0, 1)
+    worn = np.clip(1 - (edge - 0.0015) / 0.006, 0, 1) * is_tile
+
+    # The slab: every tile reads it from an offset of its own, half of them turned round.
+    ox, oy = rng.integers(0, size, 32)[ids], rng.integers(0, size, 32)[ids]
+    turned = (rng.random(32) < 0.5)[ids]
+    sx, sy = np.where(turned, -xx, xx).astype(int) + ox, np.where(turned, -yy, yy).astype(int) + oy
+    warp_x, warp_y = fbm(size, 512, 4, rng) - 0.5, fbm(size, 512, 4, rng) - 0.5
+    def slab(field, pull=0.0, stretch=1.0):
+        u, v = sx % size, sy % size
+        if pull:
+            u, v = (sx + pull * size * warp_x[v, u]).astype(int) % size, (sy + pull * size * warp_y[v, u]).astype(int) % size
+        return field[v, (u * stretch).astype(int) % size if stretch != 1.0 else u]
+    cloud = slab(fbm(size, 512, 7, rng, 0.6), 0.07)
+    streak = slab(np.repeat(fbm(size, 256, 6, rng, 0.6)[:, ::2], 2, axis=1), 0.1)
+    chalk = np.clip((slab(fbm(size, 256, 8, rng, 0.7), 0.07) - 0.515) / 0.10, 0, 1)
+    vein_field = np.abs(slab(fbm(size, 1024, 7, rng, 0.5), 0.04) - 0.5)
+    vein = np.clip(1 - vein_field / 0.0022, 0, 1) * np.clip((streak - 0.47) * 9, 0, 1)
+    grain = fbm(size, 8, 3, rng, 0.8) - 0.5
+    flecks = np.clip((value_noise((size, size), 5, rng) - 0.86) * 9, 0, 1) * np.clip((streak - 0.44) * 7, 0, 1)
+    pits = np.clip((value_noise((size, size), 7, rng) - 0.93) * 18, 0, 1) * np.clip((0.55 - cloud) * 8, 0, 1)
+
+    each = lambda lo, hi: (lo + (hi - lo) * rng.random(32))[ids]
+    tone = np.array([0.70, 0.75, 0.79, 0.82])[rng.permutation(np.arange(32) % 4)][ids] + each(-0.02, 0.02)
+    shade = tone * (1 + each(0.16, 0.34) * (cloud - 0.5) + each(0.05, 0.16) * (streak - 0.5) + 0.10 * grain)
+    shade = shade + each(0.02, 0.085) * chalk + (rng.random(32) < 0.3)[ids] * 0.05 * vein - 0.10 * flecks - 0.17 * pits - 0.02 * worn
+    warm = each(-0.1, 1.0)[..., None] * np.array([0.010, 0.001, -0.018]) - chalk[..., None] * np.array([0.0, 0.001, 0.004])
+    color = shade[..., None] * np.array([1.0, 0.992, 0.974]) + warm
+    mortar = (0.70 + 0.05 * (fbm(size, 6, 2, rng) - 0.5))[..., None] * np.array([1.0, 0.985, 0.955])
+    color = color * is_tile[..., None] + mortar * (1 - is_tile[..., None])
+    height = is_tile * 1.0 - 0.35 * worn**2 + 0.10 * (cloud - 0.5) + 0.05 * chalk - 0.25 * pits + 0.05 * grain
+    rough = np.where(is_tile > 0.5, 0.47 + 0.20 * (cloud - 0.5) + 0.10 * chalk + 0.2 * pits, 0.88)
+    return (Image.fromarray((np.clip(color, 0, 1) * 255 + 0.5).astype(np.uint8)), normal_map(height, 2.4),
+            Image.fromarray((np.clip(rough, 0, 1) * 255).astype(np.uint8)))
 
 
 def slats(size=1024, seed=13):
@@ -671,17 +697,15 @@ def clinker(size=2048, seed=61):
 
 def bricks(sizes):
     """The long brick: its colour, normal and roughness maps with sandy joints (the neighbours' and the old house's
-    brick), and the main house's colour maps with grey joints, the wall's and the open brickwork's (with its holes in
-    the alpha); the normal and roughness maps are the same for both."""
+    brick), and its colour map with grey joints (some of the village's houses); the normal and roughness maps are the
+    same for both. The main house's own brick: tools/house_brick.py."""
     albedo, normal, rough, _ = brick()
     save_webp(albedo, WEB / "brick_color.webp", 2048, 88)
     save_webp(normal, WEB / "brick_normal.webp", 2048, 90)
     save_webp(rough, WEB / "brick_rough.webp", 1024)
-    albedo, _, _, claustra = brick(mortar=MORTAR_GREY)
+    albedo, _, _, _ = brick(mortar=MORTAR_GREY)
     save_webp(albedo, WEB / "brick_grey_color.webp", 2048, 88)
-    claustra.save(WEB / "claustra_grey_color.webp", "WEBP", quality=88, method=6)
-    sizes.pop("claustra", None)
-    sizes["brick"] = sizes["brick_grey"] = sizes["claustra_grey"] = 1.8
+    sizes["brick"] = sizes["brick_grey"] = 1.8
 
 
 def generated(sizes):
@@ -754,7 +778,7 @@ def main():
         sizes = json.loads((WEB / "sizes.json").read_text(encoding="utf-8"))
         bricks(sizes) if name == "brick" else surface(name, sizes)
         (WEB / "sizes.json").write_text(json.dumps(sizes, indent=1), encoding="utf-8")
-        halves({"brick", "brick_grey", "claustra_grey"} if name == "brick" else {name})
+        halves({"brick", "brick_grey"} if name == "brick" else {name})
         return
     if "--lawn" in sys.argv:  # only the lawn (rendered by tools/lawn.py)
         sizes = json.loads((WEB / "sizes.json").read_text(encoding="utf-8"))

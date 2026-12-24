@@ -350,12 +350,13 @@ export class GrassTufts {
     });
     // Whether what covers the ground is the woods' floor: the fields' kind of row (world/fields.ts, the woods' 9 of
     // kind * 8 + hue, in a signed byte); or a rough plot, where blades grow (the cover crops' 8, its own number over
-    // 0.88); none on the rest (their `row` reads 0).
+    // 0.88); none on the rest (their `row` reads 0). Under 0: paving laid not long ago, with clean
+    // edges (world/houseMeshes.ts NEW_PAVING).
     this.coverPass = new THREE.ShaderMaterial({
       uniforms: { gtArea: this.area, gtBase: this.base, gtSize: this.size, gtHeights: { value: this.heights.texture } },
       vertexShader: head
         .replace('varying float vY;', 'varying float vY;\n      attribute vec4 row;\n      varying float vWood;')
-        .replace('vY = w.y - gtBase;', 'vY = w.y - gtBase;\n        vWood = row.z * 127.0 > 71.5 ? 1.0 : row.z * 127.0 > 63.5 && row.w * 127.0 > 111.5 ? 0.5 : 0.0;'),
+        .replace('vY = w.y - gtBase;', 'vY = w.y - gtBase;\n        vWood = row.z * 127.0 > 71.5 ? 1.0 : row.z * 127.0 > 63.5 && row.w * 127.0 > 111.5 ? 0.5 : row.z < -0.5 ? 0.25 : 0.0;'),
       fragmentShader: /* glsl */ `
         uniform sampler2D gtHeights;
         uniform float gtSize;
@@ -365,7 +366,7 @@ export class GrassTufts {
           float over = vY - texture2D(gtHeights, gl_FragCoord.xy / gtSize).r;
           if (over > 0.5 || over < -0.5) discard;
           // Covered, how high over the relief (the highest of what lies there is kept: the depth test), and whether
-          // it is the woods' floor (1) or a rough plot (0.5).
+          // it is the woods' floor (1), a rough plot (0.5) or new paving (0.25).
           gl_FragColor = vec4(1.0, over + 0.5, vWood, 1.0);
         }`,
       side: THREE.DoubleSide,
@@ -512,6 +513,7 @@ ${blades ? `          // Whether it may grow here is read a hand's width off its
           float gtOverEdge = 0.06 + 0.24 * smoothstep(0.35, 0.75, gtNoise(gtRoot / 0.7 + 17.0));
           vec2 gtEdgeAt = gtRoot + vec2(cos(gtStray * 37.7), sin(gtStray * 37.7)) * gtOverEdge * fract(gtStray * 11.3);
           float gtEdge = textureLod(gtCover, (gtEdgeAt - gtArea.xy) / gtArea.z * 0.5 + 0.5, 0.0).r;
+          gtEdge = max(gtEdge, step(0.18, gtOver.b) * step(gtOver.b, 0.29)); // none on new paving
           float gtOnHard = step(0.5, gtCovered) * step(0.4, gtOver.g); // its foot on the paving itself (not over a drop)
           // How high it stands over the relief: on a rough plot or a paving's edge, or on the lawn's strip over a field's or lane's edge.
           float gtLift = gtOver.g - 0.5 * gtOver.a;

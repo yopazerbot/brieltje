@@ -178,9 +178,10 @@ import { BaubleBreak } from './world/baubleBreak';
 import { Curtains } from './world/curtains';
 import { World } from './world/collision';
 import { loadEnvironment } from './world/environment';
+import { ownPlants } from './world/frontGardens';
 import { house, type DipSpec, type Prism, type Ring, type VillageData } from './world/houseData';
 import { loadProps } from './world/props';
-import { blockMaterial, buildHouseMeshes, claimCovers, grassMaterial, groundFamilies, prepareClippedHedges, setAnisotropy, surfaceMaterial, tintedMaterial } from './world/houseMeshes';
+import { blockMaterial, buildHouseMeshes, claimCovers, grassMaterial, groundFamilies, ownBrick, prepareClippedHedges, setAnisotropy, surfaceMaterial, tintedMaterial } from './world/houseMeshes';
 import { useStreaks } from './world/rainStreaks';
 import { patchFields } from './world/fields';
 import { addDiag, startDiag } from './ui/diag';
@@ -712,7 +713,7 @@ const keyedMeshes = new Map<string, THREE.Object3D>(house.prisms.filter((p) => p
   home.add(mesh);
   return [p.k!, mesh];
 }));
-const hedgeLeaves = hedgeCardMesh(house.prisms.filter((p) => p.m === 'hedge')); // the plot's hedges, on Medium and up
+const hedgeLeaves = hedgeCardMesh(house.prisms.filter((p) => p.m === 'hedge' && p.n !== 'shrub')); // the plot's hedges, on Medium and up
 home.add(hedgeLeaves);
 // The surroundings (Flemish open data: the neighbours' houses and roofs, roads, fields, hedges,
 // trees) in tiles of 200 m (world/tiles.ts), each hidden beyond the draw distance: the ring's now,
@@ -777,9 +778,11 @@ const farTrees = new FarTrees(renderer, house.ground); // and its tree lines sto
 scene.add(farTrees.mesh);
 groundShade.addGrass(house.surroundings?.grass); // the gardens' stripes and the meadows
 // The garden's own paths, drive and planted borders too (not the terraces: one is on the roof).
-// The hard ones (all but the fields' soil and the borders' earth) take earth and green where they meet the grass.
+// The hard ones (all but the fields' soil and the borders' earth) take earth and green where they meet the grass; not the
+// main house's own drive and paths, which are new: green blotches lay on them from edge to edge.
 const softGround = new Set<THREE.Material>([blockMaterial('field_soil', renderer).material, surfaceMaterial('bed', renderer)]);
-for (const m of [...groundFamilies(renderer), ...(phone ? [] : [blockMaterial('bed_soil', renderer).material]), roadPaint, surfaceMaterial('paving', renderer), surfaceMaterial('bed', renderer)]) groundShade.apply(m as THREE.MeshStandardMaterial, 1, false, !softGround.has(m), m === blockMaterial('gravel', renderer).material, softGround.has(m));
+const newPaving = surfaceMaterial('paving', renderer);
+for (const m of [...groundFamilies(renderer), ...(phone ? [] : [blockMaterial('bed_soil', renderer).material]), roadPaint, surfaceMaterial('paving', renderer), surfaceMaterial('bed', renderer)]) groundShade.apply(m as THREE.MeshStandardMaterial, 1, false, !softGround.has(m) && m !== newPaving, m === blockMaterial('gravel', renderer).material, softGround.has(m));
 // The yards and gravel round the houses weathered, after the shading (world/yards.ts).
 weatherYards(['pave_light', ...(phone ? ['pave_walk'] : []), 'gravel'].map((n) => blockMaterial(n, renderer).material as THREE.MeshStandardMaterial));
 // The streets' own surfaces: patches, stains, silt and a shade for every paver (world/streetSurface.ts).
@@ -978,6 +981,7 @@ function applyQuality(q: Quality): void {
   setWindowDetail(q !== 'low' && !phone); // rooms behind the village's windows (world/windows.ts)
   setRoofDetail(q !== 'low' && !phone); // the village's roof tiles in relief near the eye (world/roofRelief.ts)
   setBrickDetail(q !== 'low' && !phone); // the walls' mortar and a shade per brick (world/brickSurface.ts)
+  ownBrick(q !== 'low' && !phone, renderer); // and the main house's (world/houseBrick.ts)
   setSkyLight(q !== 'low'); // the sky's light by what stands round a wall (world/skyLight.ts)
   setWaterDetail(q !== 'low' && !phone); // rain rings on the ponds (world/water.ts)
   wetMirror.fine = q !== 'low' && !phone; // wet streets mirror the scene, puddles ring (world/wetGround.ts)
@@ -1406,7 +1410,7 @@ const groundY = (x: number, z: number) => world.groundAt(x, z, house.ground + te
 const portals = new Portals(groundY);
 scene.add(portals.group);
 // Life round the house and the bungalow: things in the gardens, birds, a robot mower (world/homeLife.ts).
-const life = new HomeLife(world, groundY, () => !phone && quality !== 'low');
+const life = new HomeLife(world, groundY, () => !phone && quality !== 'low', !phone);
 scene.add(life.group);
 // The footballs on the school's playground and the back lawn (world/football.ts); a goal says so near it.
 const football = new Football(scene, (x, z) => house.ground + terrain.height(x, z));
@@ -5911,7 +5915,7 @@ async function buildVillage(): Promise<void> {
   let gardenRings: Ring[] = []; // the back gardens' lawns, a tone each (world/groundShade.ts addGrass)
   const plotted = await villagePlots(kept, drawn, models, house.ground, between, { light: phone, props: (list, sheds, plants, plots) => {
     gardenRings = plots;
-    frontMod?.frontPlants.build(plants, (x, z) => house.ground + terrain.height(x, z), blockMaterial('bed_soil', renderer).material);
+    frontMod?.frontPlants.build([...plants, ...ownPlants(house.plants)], (x, z) => house.ground + terrain.height(x, z), blockMaterial('bed_soil', renderer).material, built.group.getObjectByName('shrub')); // and in the main house's own borders
     if (!phone) gardenProps.build([...list, ...TOY_PLACES], (x, z) => house.ground + terrain.height(x, z), !toysMod);
     gardenProps.buildSheds(sheds, (x, z) => house.ground + terrain.height(x, z), phone);
     world.addPrisms(sheds.map((s) => s.solid)); // walked against

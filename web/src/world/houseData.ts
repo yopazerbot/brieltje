@@ -1,4 +1,5 @@
 import raw from '../data/house_shell.json';
+import type { SlatRun } from './slats';
 
 /** A closed outline on the floor plan: [x, z] points in metres. */
 export type Ring = [number, number][];
@@ -17,6 +18,10 @@ export interface Prism {
   glass?: number;
   /** A shell block that an inside stands in for (a solid slab for one with a stairwell): the inside's `replaces` names it */
   k?: string;
+  /** Wood cladding of real upright slats on a dark backing: how they stand (world/slats.ts) */
+  slats?: SlatRun;
+  /** Open brickwork (`claustra`): which way it faces, straight along an axis (world/openwork.ts) */
+  out?: [number, number];
   /** Frosted glass */
   matte?: boolean;
   /** One sheet of clear glass indoors (a stairwell's glass wall, a balustrade): hardly a tint, half a window's reflection */
@@ -77,6 +82,10 @@ export interface DoorPanel {
   handle?: boolean;
   /** A solid leaf in one of the house's surfaces (e.g. 'oak'), to match the joinery round it */
   surface?: string;
+  /** A closed leaf to the outside with a long upright bar to pull, this many metres long; a lever inside */
+  bar?: number;
+  /** A leaf hidden in a wall of wood slats (`surface` cladding): the run its own slats belong to (world/slats.ts) */
+  slats?: SlatRun;
   /** With `color` and `outside`: the outer face's colour (anthracite outside, white inside) */
   colorOut?: string;
   /** A glass leaf as the street's aluminium doors: this many frosted panes between broad rails, a long bar handle */
@@ -275,6 +284,8 @@ export interface HouseData {
   garden?: [number, number][];
   /** Dips in the ground (the garden's wadi): rim and bottom outlines with as many points each */
   dips?: DipSpec[];
+  /** What grows in the garden's borders, a row a plant (world/frontGardens.ts ownPlants) */
+  plants?: number[][];
   /** Where the dips cut the relief's ground (see world/terrain.ts) */
   groundCuts?: { cells: number[]; tris: number[] };
   surroundings?: Surroundings;

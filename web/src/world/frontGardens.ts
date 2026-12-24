@@ -12,12 +12,18 @@ import { overlaps, toRing, type FrontKind } from './plots';
 
 type Pt = [number, number];
 
-/** The kinds of plants: a clipped box ball, a leafy evergreen, a low mound (heather, hebe), a dry ornamental grass, a columnar conifer. */
-export const Plant = { Ball: 0, Shrub: 1, Mound: 2, Grass: 3, Column: 4 } as const;
+/**
+ * The kinds of plants: a clipped box ball, a leafy evergreen, a low mound (heather, hebe), a dry ornamental grass, a columnar
+ * conifer; and in the main house's own garden (tools/garden.py) upright perennials with spikes of flowers, and ferns.
+ */
+export const Plant = { Ball: 0, Shrub: 1, Mound: 2, Grass: 3, Column: 4, Flower: 5, Fern: 6 } as const;
 export type Plant = (typeof Plant)[keyof typeof Plant];
-export const PLANTS = 5;
-/** x, z, height (m), width (m), turn (radians), tone (0 to 1) */
-export interface FrontPlant { kind: Plant; x: number; z: number; h: number; w: number; turn: number; tone: number }
+export const PLANTS = 7;
+/** x, z, height (m), width (m), turn (radians), tone (0 to 1); `y`: the ground's height there, where it isn't the relief's (a basin's floor, a pot) */
+export interface FrontPlant { kind: Plant; x: number; z: number; h: number; w: number; turn: number; tone: number; y?: number }
+
+/** The rows of the main house's garden (house_shell.json `plants`, tools/garden.py): kind, x, ground, z, height, width, turn, tone. */
+export const ownPlants = (rows: number[][] = []): FrontPlant[] => rows.map(([kind, x, y, z, h, w, turn, tone]) => ({ kind: kind as Plant, x, y, z, h, w, turn, tone }));
 
 /** Shares of the homes with a bed along the front, behind the boundary, and a round one on the lawn. */
 const WALL_BED = 0.8;
