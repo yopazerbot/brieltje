@@ -23,7 +23,9 @@ One generated surface (and the half-size copies):
     tools/.venv/Scripts/python.exe tools/textures.py --only floor_tile
 The long brick, with its grey-jointed colour maps:
     tools/.venv/Scripts/python.exe tools/textures.py --only brick
-Only the lawn (and its half-size copies):
+Only the lawn (and its half-size copies), from the pictures tools/lawn.py rendered into a folder:
+    tools/.venv/Scripts/python.exe tools/textures.py --lawn <folder>
+The lawn as it was until 24 Dec 2026, a photo of short mown grass (ambientCG):
     tools/.venv/Scripts/python.exe tools/textures.py --grass
 """
 import io
@@ -132,6 +134,48 @@ def ambient_cg(sizes):
                 save_webp(img, WEB / f"{name}_{kind}.webp", size // 4 if kind == "rough" else size)
         sizes[name] = metres
         print(f"{name:11s} <- ambientCG {asset} ({metres} m)")
+
+
+# The lawn's mean colour (linear), the same as the photo's before it: the light, the tints and the blades of grass
+# (web/src/world/grassTufts.ts) are tuned on it.
+LAWN_MEAN = (0.1263, 0.1611, 0.0346)
+LAWN_SIDE = 1.6  # metres a tile, as tools/lawn.py makes it
+
+
+def wrap_blur(field, radius):
+    """A Gaussian blur that wraps round the edges (radius in pixels), one field or a colour picture."""
+    fy = np.fft.fftfreq(field.shape[0])[:, None]
+    fx = np.fft.fftfreq(field.shape[1])[None, :]
+    g = np.exp(-2 * (np.pi * radius) ** 2 * (fx ** 2 + fy ** 2))
+    if field.ndim == 3:
+        return np.stack([np.fft.ifft2(np.fft.fft2(field[..., k]) * g).real for k in range(field.shape[2])], -1)
+    return np.fft.ifft2(np.fft.fft2(field) * g).real
+
+
+def lawn(folder, size=1024):
+    """The lawn (tools/lawn.py: real blades modelled in Blender, seen from above): its colour and the way it faces.
+    What is lighter or darker over more than a hand's width is evened out, or a big lawn shows the same dots every
+    1.6 m; the clumps and dry patches come from the game's own map (web/src/world/lawnClumps.ts)."""
+    folder = Path(folder)
+    colour, normal = (np.load(folder / f"{k}.npy").astype(np.float64) for k in ("colour", "normal"))
+    n = colour.shape[0] // size
+    small = lambda a: a.reshape(size, n, size, n, -1).mean((1, 3))
+    colour, normal = small(colour), small(normal * 2 - 1)
+    metre = size / LAWN_SIDE
+    wide = wrap_blur(colour, 0.05 * metre)
+    colour *= (colour.mean((0, 1)) / wide) ** 0.8
+    # Deep between the blades it is nearly black from straight above; the eye never looks straight down.
+    colour = colour + 0.12 * colour.mean((0, 1))
+    colour *= np.array(LAWN_MEAN) / colour.mean((0, 1))
+    save_webp(Image.fromarray((np.where(colour <= 0.0031308, colour * 12.92, 1.055 * np.clip(colour, 0, 1) ** (1 / 2.4) - 0.055) * 255 + 0.5).clip(0, 255).astype(np.uint8)),
+              WEB / "grass_color.webp", size, 84)
+    slope = normal[..., :2] / np.maximum(normal[..., 2:], 0.25)
+    slope *= 0.42 / np.sqrt((slope ** 2).sum(-1).mean())  # as steep on the whole as the photo's was
+    flat = np.concatenate([slope, np.ones_like(slope[..., :1])], -1)
+    flat /= np.linalg.norm(flat, axis=-1, keepdims=True)
+    save_webp(Image.fromarray(((flat * 0.5 + 0.5) * 255 + 0.5).astype(np.uint8)), WEB / "grass_normal.webp", size, 84)
+    print(f"grass       <- {folder} ({LAWN_SIDE} m)")
+    return LAWN_SIDE
 
 
 def value_noise(shape, cell, rng):
@@ -712,7 +756,13 @@ def main():
         (WEB / "sizes.json").write_text(json.dumps(sizes, indent=1), encoding="utf-8")
         halves({"brick", "brick_grey", "claustra_grey"} if name == "brick" else {name})
         return
-    if "--grass" in sys.argv:  # only the lawn (ambientCG)
+    if "--lawn" in sys.argv:  # only the lawn (rendered by tools/lawn.py)
+        sizes = json.loads((WEB / "sizes.json").read_text(encoding="utf-8"))
+        sizes["grass"] = lawn(sys.argv[sys.argv.index("--lawn") + 1])
+        (WEB / "sizes.json").write_text(json.dumps(sizes, indent=1), encoding="utf-8", newline="\n")
+        halves({"grass"})
+        return
+    if "--grass" in sys.argv:  # the lawn as it was, a photo (ambientCG)
         sizes = json.loads((WEB / "sizes.json").read_text(encoding="utf-8"))
         ambient_cg(sizes)
         (WEB / "sizes.json").write_text(json.dumps(sizes, indent=1), encoding="utf-8")
