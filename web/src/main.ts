@@ -923,13 +923,17 @@ function resize(): void {
   rescale();
 }
 
-/** The scene's drawing resolution: the preset's, dipped while frames run long. */
+/**
+ * The scene's drawing resolution: the preset's, dipped while frames run long. In whole pixels, as the canvas is: a
+ * window 747 high at 0.8 gave a canvas of 597 rows and a picture of 597.6, up to half a row apart where a step works
+ * out its place from its size.
+ */
 function rescale(): void {
   const scale = preset.scale * dynScale;
-  composer.setPixelRatio(scale);
-  composer.setSize(window.innerWidth, window.innerHeight);
+  const w = Math.floor(window.innerWidth * scale), h = Math.floor(window.innerHeight * scale);
+  composer.setSize(w, h);
   const aoDiv = preset.ao === 'full' ? 1 : 2;
-  ao.setSize((window.innerWidth * scale) / aoDiv, (window.innerHeight * scale) / aoDiv);
+  ao.setSize(Math.ceil(w / aoDiv), Math.ceil(h / aoDiv));
 }
 
 /**
