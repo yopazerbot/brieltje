@@ -104,7 +104,7 @@ vec3 spTap( float slot, float level, vec2 p ) {
   float side = exp2( 8.0 - level );
   vec2 o = level < 0.5 ? vec2( 0.0 ) : level < 1.5 ? vec2( 256.0, 0.0 ) : vec2( 384.0 - 2.0 * side, 128.0 );
   vec2 at = vec2( mod( slot, 3.0 ) * 384.0, floor( slot / 3.0 ) * 256.0 ) + o + 2.0 + p * ( side - 4.0 );
-  vec3 v = textureLod( spSeen, at / vec2( 1152.0, 1280.0 ), 0.0 ).rgb;
+  vec3 v = textureLod( spSeen, at / vec2( textureSize( spSeen, 0 ) ), 0.0 ).rgb;
   v *= v;
   return v * v * SP_BRIGHT;
 }
@@ -420,6 +420,9 @@ const LIGHT = /* glsl */ `
 }
 `;
 
+/** `source` with more kinds of things in its chain of them (LookExtra) */
+const withKinds = (source: string, kinds?: string) => (kinds ? source.replace(PAINT, () => `${PAINT}\n${kinds}`) : source);
+
 /** The lights' part of three's shader, the game's own changes in it: the lamps over the bar for the people only, the sun by `spSun` and only through what is open. */
 function direct(): string {
   const chunk = THREE.ShaderChunk.lights_fragment_begin;
@@ -484,6 +487,22 @@ export interface LookPictures {
   art: THREE.Texture | null;
 }
 
+/**
+ * What another place adds to the look (a home: world/homeLook.ts); the café's own is as it is without it. GLSL: `pars`
+ * before all else (its uniforms and functions), `things` and `shell` more kinds a thing or a floor, wall or ceiling can be
+ * made of (`else if ( spKind == K_... ) { ... }`: they set `c`, `spRough`, `spLean`, `spSheen` as the café's do), `light`
+ * once the light on a point and what it mirrors are known (`irradiance`, `radiance`).
+ */
+export interface LookExtra {
+  /** In its materials' names; another place has another */
+  name: string;
+  pars: string;
+  things: string;
+  shell: string;
+  light: string;
+  uniforms: Record<string, { value: unknown }>;
+}
+
 /** The rooms' materials, and their light through the day. `at`: the rooms' corner on the floor, in the world. */
 export class CafeRoomsLook {
   private readonly uniforms: Record<string, { value: unknown }>;
@@ -493,7 +512,7 @@ export class CafeRoomsLook {
   private readonly begin = direct();
   private flicker = 1;
 
-  constructor(head: PackHead, private readonly pictures: LookPictures, at: THREE.Vector3) {
+  constructor(head: PackHead, private readonly pictures: LookPictures, at: THREE.Vector3, private readonly extra: LookExtra | null = null) {
     const row = new Uint8Array(256 * 2 * 4);
     const c = new THREE.Color();
     head.palette.forEach(([hex, kind, rough, metal], i) => {
@@ -511,9 +530,10 @@ export class CafeRoomsLook {
       spLamps: { value: pictures.lamps }, spDayMap: { value: pictures.day }, spSeen: { value: pictures.seen }, spWay: { value: pictures.way }, spArt: { value: pictures.art },
       spGain: { value: new THREE.Vector3(LAMPS, FLAMES, 0) }, spDay: { value: new THREE.Color() }, spSun: { value: 0 },
       spLampsSeen: { value: new THREE.Color() }, spDaySeen: { value: new THREE.Color() },
-      spEye: { value: v((s) => [s[0], s[1], s[2]]) }, spLo: { value: v((s) => [s[3], 0, s[5]]) }, spHi: { value: v((s) => [s[4], s[7], s[6]]) },
+      spEye: { value: v((s) => [s[0], s[1], s[2]]) }, spLo: { value: head.seen.map((s, i) => new THREE.Vector3(s[3], head.floors?.[i] ?? 0, s[5])) }, spHi: { value: v((s) => [s[4], s[7], s[6]]) },
       spMean: { value: head.seen.map((s) => new THREE.Vector2(s[8], s[9])) },
       spOpen: { value: out.map((t) => new THREE.Vector4(t[2], t[3], t[4], t[5])) }, spTall: { value: out.map((t) => new THREE.Vector2(t[6], t[7])) },
+      ...extra?.uniforms,
     };
     this.defines = `${head.kinds.map((k, i) => `#define K_${k.toUpperCase()} ${i}`).join('\n')}\n#define SP_ROOMS ${head.rooms.length}\n#define SP_OPEN ${out.length}\n#define SP_BRIGHT ${head.bright.toFixed(1)}\n${pictures.seen ? '' : '#define SP_LOW\n'}`;
     this.day(0, 0);
@@ -533,7 +553,7 @@ export class CafeRoomsLook {
   }
 
   private pars(use: Use): string {
-    return `${this.defines}${use === 'shell' ? '#define SP_SHELL\n' : ''}${PARS}${this.pictures.seen ? MIRROR : ''}${this.pictures.art && use !== 'shell' && use !== 'cut' ? 'uniform sampler2D spArt;\n' : ''}${use === 'cut' ? '' : WOOD}${use === 'glass' ? '#define SP_GLASS\n' : ''}`;
+    return `${this.defines}${use === 'shell' ? '#define SP_SHELL\n' : ''}${PARS}${this.pictures.seen ? MIRROR : ''}${this.pictures.art && use !== 'shell' && use !== 'cut' ? 'uniform sampler2D spArt;\n' : ''}${use === 'cut' ? '' : WOOD}${use === 'glass' ? '#define SP_GLASS\n' : ''}${this.extra?.pars ?? ''}`;
   }
 
   /** Medium and up: a lit material of three's, its light and what it mirrors the rooms' own. */
@@ -541,7 +561,7 @@ export class CafeRoomsLook {
     const m = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0 });
     if (use === 'glass') Object.assign(m, { transparent: true, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true });
     if (use === 'cut') Object.assign(m, { side: THREE.DoubleSide, alphaTest: 0.5 });
-    m.name = `sparrenhof ${use}`;
+    m.name = `${this.extra?.name ?? 'sparrenhof'} ${use}`;
     m.onBeforeCompile = (shader) => {
       Object.assign(shader.uniforms, this.uniforms);
       shader.vertexShader = this.vertex(shader.vertexShader, use);
@@ -557,12 +577,12 @@ export class CafeRoomsLook {
           float spEdge = ( 1.0 - spBody ) * ( 0.04 + 0.62 * spRim );
           float spA = clamp( spBody + spEdge + dot( totalSpecular, vec3( 0.4 ) ), 0.0, 1.0 );
           gl_FragColor = vec4( ( totalDiffuse * spBody + vTone * spBent * spEdge + totalSpecular ) / max( spA, 0.01 ), spA );`);
-      } else f = f.replace('#include <color_fragment>', `#include <color_fragment>\n${use === 'shell' ? SHELL : use === 'cut' ? CUT : THINGS}`);
+      } else f = f.replace('#include <color_fragment>', `#include <color_fragment>\n${use === 'shell' ? withKinds(SHELL, this.extra?.shell) : use === 'cut' ? CUT : withKinds(THINGS, this.extra?.things)}`);
       if (use !== 'glass' && use !== 'cut') f = f.replace('#include <normal_fragment_maps>', RELIEF);
-      if (use !== 'outdoors') f = f.replace('#include <lights_fragment_begin>', this.begin).replace('#include <lights_fragment_maps>', LIGHT);
+      if (use !== 'outdoors') f = f.replace('#include <lights_fragment_begin>', this.begin).replace('#include <lights_fragment_maps>', `${LIGHT}${this.extra?.light ?? ''}`);
       shader.fragmentShader = f;
     };
-    m.customProgramCacheKey = () => `sparrenhof ${use}`;
+    m.customProgramCacheKey = () => `${this.extra?.name ?? 'sparrenhof'} ${use}`;
     return use === 'cut' ? softCut(m) : m;
   }
 
@@ -572,7 +592,7 @@ export class CafeRoomsLook {
     const m = lit ? new THREE.MeshBasicMaterial() : new THREE.MeshStandardMaterial({ roughness: 0.5, metalness: 0.1 });
     if (use === 'glass') Object.assign(m, { transparent: true, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true });
     if (use === 'cut') Object.assign(m, { side: THREE.DoubleSide, alphaTest: 0.5 });
-    m.name = `sparrenhof ${use}`;
+    m.name = `${this.extra?.name ?? 'sparrenhof'} ${use}`;
     m.onBeforeCompile = (shader) => {
       Object.assign(shader.uniforms, this.uniforms);
       shader.vertexShader = this.vertex(shader.vertexShader, use);
@@ -587,17 +607,23 @@ export class CafeRoomsLook {
 
   /**
    * The light now: `night` 0 to 1, `sun`: how much of midwinter's clear sun shines (0: cloud or night), `through`: how
-   * much of the sun itself is drawn falling in (it fades out far from the eye).
+   * much of the sun itself is drawn falling in (it fades out far from the eye). `lit`: how far the lamps are on (a home's
+   * are not all on by day).
    */
-  day(night: number, sun: number, through = 1): void {
+  day(night: number, sun: number, through = 1, lit = 1): void {
     const u = this.uniforms;
     const day = Math.max(0.015, 1 - night);
-    const lamps = LAMPS * (0.92 - 0.42 * night); // the eye opens up at night (world/weather.ts)
+    const lamps = LAMPS * (0.92 - 0.42 * night) * lit; // the eye opens up at night (world/weather.ts)
     (u.spGain.value as THREE.Vector3).set(lamps, FLAMES * (0.92 - 0.42 * night) * this.flicker, BOUNCE * sun);
     (u.spDay.value as THREE.Color).copy(SKY).multiplyScalar(day);
     (u.spLampsSeen.value as THREE.Color).setScalar(lamps / Math.PI);
     (u.spDaySeen.value as THREE.Color).copy(SKY).multiplyScalar(day / Math.PI / SKY_SEEN);
     u.spSun.value = sun > 0.01 ? through : 0;
+  }
+
+  /** The light's strengths now, for what else stands in the rooms (world/homeAir.ts): the objects the shaders read, never copies. */
+  get strengths(): { gain: { value: THREE.Vector3 }; day: { value: THREE.Color } } {
+    return { gain: this.uniforms.spGain as { value: THREE.Vector3 }, day: this.uniforms.spDay as { value: THREE.Color } };
   }
 
   /** Each frame the rooms are in sight: `t` seconds, for the flames. */

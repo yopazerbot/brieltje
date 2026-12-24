@@ -41,6 +41,8 @@ export interface PackHead {
   u: [number, number];
   d: [number, number];
   floor: number;
+  /** A home of more than one storey: the height of each room's own floor (the café's are all 0) */
+  floors?: number[];
 }
 
 /** Triangles with all a corner needs: 28 bytes each. */
