@@ -65,6 +65,7 @@ export const CROWD_FRAG = /* glsl */ `
 uniform highp sampler2D uPal;
 uniform mediump sampler2DArray uColour;
 uniform mediump sampler2DArray uNormal;
+uniform mediump sampler2DArray figFine;
 flat varying float vSlot;
 flat varying float vRow;
 flat varying float vLayer;
@@ -72,11 +73,15 @@ varying vec2 vAt;
 varying float vSky;
 varying float vFade;
 float figSkin = 0.0, figFuzz = 0.0;
+// A face lies on its side in its picture (u from the brow down to the chin, v across, the same in every skin): how far a place is
+// from a spot in it, its size being 1.
+float cSpot(vec2 at, vec2 size) { vec2 d = (vec2(vAt.x, abs(vAt.y - 0.5)) - at) / size; return exp(-dot(d, d)); }
 `;
 
 export const CROWD_COLOUR = /* glsl */ `
 int cSlot = int(vSlot + 0.5);
 float cHairy = 0.0, cLid = 1.0, cPx1 = 1.0, cMatt = -1.0;
+vec4 cPores = vec4(0.5, 0.5, 0.07, 0.6), cFlesh = vec4(0.5, 0.5, 0.01, 0.5); // net/figureFine.ts: far off, only how rough they make it
 vec3 cBase = cSlot == 31 ? vec3(0.5) : texelFetch(uPal, ivec2(cSlot, int(vRow + 0.5)), 0).rgb;
 if (vLayer > -0.5) {
   vec4 cPic = texture(uColour, vec3(vAt, vLayer));
@@ -89,20 +94,42 @@ if (vLayer > -0.5) {
     if (cSlot == 4 && (vLayer > 7.5 || vAt.y > 0.5) && cBase.g > 0.3) cBase = vec3(0.25, 0.125, 0.052); // no white leather ones: tan
   }
   cBase *= cPic.rgb * 2.0;
-  if (cSlot == 0 && vLayer > 9.5) cHairy = clamp((1.0 - cPic.a) * 2.5, 0.0, 1.0); // the scalp's stubble, a shade under the brows
+  if (cSlot == 0 && vLayer > 9.5) {
+    cHairy = clamp((1.0 - cPic.a) * 2.5, 0.0, 1.0); // the scalp's stubble, a shade under the brows
+    vec2 cDx = dFdx(vAt), cDy = dFdy(vAt);
+    if (cPx1 < 9.0) {
+      cPores = textureGrad(figFine, vec3(vAt * 28.0, 0.0), cDx * 28.0, cDy * 28.0);
+      cFlesh = textureGrad(figFine, vec3(vAt * 7.0, 1.0), cDx * 7.0, cDy * 7.0);
+      // A crease or a pore in the picture is darker than what lies round it: no shine in there.
+      float cRound = dot(textureLod(uColour, vec3(vAt, vLayer), log2(max(cPx1, 1.0)) + 3.5).rgb, vec3(1.0));
+      figOil = clamp(dot(cPic.rgb, vec3(1.0)) / max(cRound, 0.05), 0.55, 1.1);
+      figOil *= figOil * (0.72 + 0.56 * cFlesh.a) * (0.8 + 0.4 * cPores.a);
+      // Blood runs nearer to the skin in some places than in others.
+      cBase *= 1.0 + (cFlesh.a - 0.5) * vec3(0.06, -0.12, -0.13) + (cPores.a - 0.6) * 0.16;
+    }
+    // Every face has more of it in the cheeks, the nose and the ears, and least on the brow.
+    if (vAt.x < 0.55) {
+      float cRed = cSpot(vec2(0.35, 0.08), vec2(0.035, 0.04)) + 0.9 * cSpot(vec2(0.338, 0.0), vec2(0.024, 0.02)) + 0.7 * cSpot(vec2(0.31, 0.2), vec2(0.04, 0.03));
+      cBase *= vec3(1.0, 1.0, 0.99) + cRed * vec3(0.02, -0.085, -0.075) + cSpot(vec2(0.24, 0.0), vec2(0.035, 0.09)) * vec3(0.0, 0.012, -0.03);
+    }
+  }
   // The eyes' picture has blue-green irises: brown ones for a dark skin and for half of the others, grey-blue for the rest.
   if (cSlot == 31 && vLayer > 9.5) {
     cLid = clamp((cPic.a - 0.6) * 2.5, 0.0, 1.0); // what the lids and the lashes let through to it
-    float cIris = smoothstep(0.02, 0.09, cBase.g - cBase.r);
     float cLum = dot(cBase, vec3(0.3, 0.6, 0.1));
+    float cIris = smoothstep(0.1, 0.4, (cBase.g - cBase.r) / max(cLum, 0.004)); // by its hue, the dark ring round the pupil too
     float cTan = texelFetch(uPal, ivec2(0, int(vRow + 0.5)), 0).g;
     vec3 cEye = cTan < 0.28 ? vec3(0.12, 0.052, 0.024) : fract(vRow * 0.618) < 0.5 ? vec3(0.21, 0.093, 0.04) : vec3(0.27, 0.37, 0.46);
-    cBase = mix(cBase, cLum * cEye, cIris);
+    cBase = mix(cBase * vec3(0.8, 0.76, 0.73), cLum * cEye, cIris); // the white of an eye is no white: a dark face's eyes seemed lit
   }
 }
 // The palette's light skins were picked for the plain figures: a real one sends back about half of the light at most.
 if (cSlot == 1) cBase.gb = max(cBase.gb, cBase.r * vec2(0.36, 0.13)); // red hair is copper, never pure red (a warm lamp made it so)
-if (cSlot == 0) cBase *= mix(1.0, 0.68, smoothstep(0.08, 0.6, dot(cBase, vec3(0.3, 0.6, 0.1))));
+if (cSlot == 0) {
+  float cPale = dot(cBase, vec3(0.3, 0.6, 0.1));
+  cBase *= mix(1.0, 0.68, smoothstep(0.08, 0.6, cPale));
+  cBase += vec3(0.012, 0.011, 0.01) * (1.0 - smoothstep(0.02, 0.14, cPale)); // no skin is as red and as dark as the darkest of the palette
+}
 if (cHairy > 0.0) cBase = mix(cBase, texelFetch(uPal, ivec2(1, int(vRow + 0.5)), 0).rgb * 0.7, cHairy * 0.9);
 diffuseColor.rgb = cBase;
 bool cCloth = cSlot == 2 || cSlot == 3 || cSlot == 5 || cSlot == 6;
@@ -114,13 +141,27 @@ figHair = cSlot == 1 && vLayer > 15.5 ? 1.0 : 0.0;
 float cDull = cSlot == 0 ? 0.8 : cSlot == 1 ? 0.9 : cCloth ? 0.6 : 0.0;
 `;
 export const CROWD_ROUGH = /* glsl */ `
-roughnessFactor = cSlot == 0 ? 0.5 : cSlot == 1 ? 0.52 : cSlot == 4 ? 0.55 : cSlot == 31 ? (vLayer > 9.5 ? mix(0.1, 0.42, smoothstep(2.0, 12.0, cPx1)) : 0.8) : cSlot == 10 ? 0.4 : cSlot == 11 || cSlot == 8 ? 0.35 : 0.9;
+roughnessFactor = cSlot == 0 ? 0.6 : cSlot == 1 ? 0.52 : cSlot == 4 ? 0.55 : cSlot == 31 ? (vLayer > 9.5 ? mix(0.1, 0.42, smoothstep(2.0, 12.0, cPx1)) : 0.8) : cSlot == 10 ? 0.4 : cSlot == 11 || cSlot == 8 ? 0.35 : 0.9;
 if (cMatt >= 0.0) roughnessFactor = cMatt;
+if (cSlot == 0 && vLayer > 9.5 && vAt.x < 0.55) { // a face: oilier on the nose and the middle of the brow, wet on the lips and the lids' edge
+  float cLips = cSpot(vec2(0.402, 0.0), vec2(0.017, 0.027));
+  roughnessFactor -= 0.1 * cSpot(vec2(0.34, 0.0), vec2(0.016, 0.014)) + 0.05 * cSpot(vec2(0.24, 0.0), vec2(0.03, 0.05)) + 0.17 * cLips + 0.2 * cSpot(vec2(0.306, 0.053), vec2(0.005, 0.014));
+  roughnessFactor += 0.1 * (0.5 - cFlesh.a);
+}
 `;
 export const CROWD_NORMAL = /* glsl */ `
-if (vLayer > -0.5 && vLayer < 9.5) {
+bool cFine = cSlot == 0 && vLayer > 9.5;
+if ((vLayer > -0.5 && vLayer < 9.5) || cFine) {
   figPlain = normal;
-  vec3 cN = texture(uNormal, vec3(vAt, vLayer)).xyz * 2.0 - 1.0;
+  vec3 cN;
+  if (cFine) {
+    vec2 cLean = ((cPores.xy * 2.0 - 1.0) + (cFlesh.xy * 2.0 - 1.0) * 0.5) * 0.6;
+    vec2 cLost = cPores.xy * 2.0 - 1.0, cLess = cFlesh.xy * 2.0 - 1.0;
+    // What a pixel holds of it and can't show makes the shine broader instead.
+    float cVary = 0.36 * (max(0.0, cPores.z - dot(cLost, cLost)) + 0.25 * max(0.0, cFlesh.z - dot(cLess, cLess)));
+    roughnessFactor = pow(pow(roughnessFactor, 4.0) + cVary, 0.25);
+    cN = vec3(cLean, 1.0);
+  } else cN = texture(uNormal, vec3(vAt, vLayer)).xyz * 2.0 - 1.0;
   // The picture's own ways over the surface, from how it runs across the pixels (as three.js does it); v runs down in it.
   vec3 q0 = dFdx(-vViewPosition), q1 = dFdy(-vViewPosition);
   vec2 st0 = dFdx(vAt) * vec2(1.0, -1.0), st1 = dFdy(vAt) * vec2(1.0, -1.0);
@@ -145,6 +186,16 @@ reflectedLight.indirectDiffuse *= (0.34 + 0.66 * vSky) * cLid;
 reflectedLight.indirectSpecular *= vSky * vSky * cLid * cLid * cMirror;
 reflectedLight.directDiffuse *= (0.55 + 0.45 * vSky) * cLid;
 reflectedLight.directSpecular *= vSky * cLid * cMirror;
+if (cSlot == 0) {
+  reflectedLight.indirectSpecular *= 0.75 * figOil;
+  // Skin never burns out: what a lamp close by gives it bends off under white and keeps its colour, as a camera's film does.
+  float cLit = dot(reflectedLight.directDiffuse + reflectedLight.indirectDiffuse + reflectedLight.directSpecular + reflectedLight.indirectSpecular, vec3(0.2126, 0.7152, 0.0722)) * figWhite;
+  float cBend = cLit > 0.34 ? (0.34 + 0.4 * (1.0 - exp((0.34 - cLit) / 0.4))) / cLit : 1.0;
+  reflectedLight.directDiffuse *= cBend;
+  reflectedLight.indirectDiffuse *= cBend;
+  reflectedLight.directSpecular *= cBend;
+  reflectedLight.indirectSpecular *= cBend;
+}
 `;
 
 function crowdMaterial(base: CrowdBase, colour: THREE.Texture, normal: THREE.Texture): THREE.MeshStandardMaterial {

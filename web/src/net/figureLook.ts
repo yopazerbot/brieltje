@@ -11,6 +11,9 @@
  */
 import * as THREE from 'three';
 import { figureTone } from '../world/figureTone';
+import { fineRelief } from './figureFine';
+
+figureTone.figFine.value = fineRelief();
 
 const LIGHTS = THREE.ShaderChunk.lights_physical_pars_fragment;
 const SUM = 'reflectedLight.directDiffuse += irradiance * BRDF_Lambert( material.diffuseContribution )';
@@ -97,19 +100,19 @@ float figSlot = floor( vMapUv.x * 16.0 );
 
 /** Per light, already in shade where the sun's shadow falls: so no glow on a face in the shade. */
 const SKIN_SUM = /* glsl */ `
-  float figNL = dot( geometryNormal, directLight.direction );
+  float figNL = dot( figPlain == vec3( 0.0 ) ? geometryNormal : normalize( geometryNormal + figPlain ), directLight.direction ); // light that went in comes out past the pores
   vec3 figIn = irradiance;
-  if ( figSkin > 0.5 ) figIn = saturate( ( vec3( figNL ) + vec3( 0.24, 0.11, 0.06 ) ) / vec3( 1.24, 1.11, 1.06 ) ) * directLight.color;
+  if ( figSkin > 0.5 ) figIn = saturate( ( vec3( figNL ) + vec3( 0.2, 0.11, 0.07 ) ) / vec3( 1.2, 1.11, 1.07 ) ) * directLight.color;
   if ( figFuzz > 0.0 ) {
     float rim = pow( 1.0 - saturate( dot( geometryNormal, geometryViewDir ) ), 4.0 );
     reflectedLight.directDiffuse += irradiance * figFuzz * rim * 0.16 * RECIPROCAL_PI * ( material.diffuseContribution + 0.06 );
   }
   reflectedLight.directDiffuse += figIn * BRDF_Lambert( material.diffuseContribution )`;
 const SKIN_SPEC = /* glsl */ `
-  if ( figSkin > 0.5 ) { // the oily layer's tighter highlight beside the broad one
+  if ( figSkin > 0.5 ) { // the oily layer's tighter highlight, a little of it, beside the broad one; skin mirrors 2.8 %, not 4
     PhysicalMaterial oil = material;
-    oil.roughness = max( 0.2, material.roughness * 0.62 );
-    specularBRDF = specularBRDF * 0.7 + BRDF_GGX( directLight.direction, geometryViewDir, geometryNormal, oil ) * 0.3;
+    oil.roughness = max( 0.24, material.roughness * 0.68 );
+    specularBRDF = ( specularBRDF * 0.85 + BRDF_GGX( directLight.direction, geometryViewDir, geometryNormal, oil ) * 0.15 ) * 0.72 * figOil;
   }
   ${SPEC}`;
 
@@ -117,7 +120,9 @@ const SKIN_SPEC = /* glsl */ `
 const TONE = /* glsl */ `
 uniform vec4 figRoom;
 uniform float figNight;
+uniform float figWhite;
 float figHair = 0.0; // 1 on hair
+float figOil = 1.0; // how much a place on the skin shines: not in a crease
 vec3 figPlain = vec3( 0.0 ); // the surface's own way, without the picture's folds and grooves: none of them sees a light behind it
 float figTurned( vec3 l ) { return figPlain == vec3( 0.0 ) ? 1.0 : smoothstep( -0.08, 0.12, dot( figPlain, l ) ); }
 vec3 figCool( vec3 c ) {
@@ -131,7 +136,7 @@ const COOLED = '#define RE_IndirectDiffuse( i, p, n, v, cn, m, l ) RE_IndirectDi
  * The light's sums with skin and cloth in them, for another shader that says what is which in `figSkin`, `figFuzz` and
  * `figHair` (world/crowd.ts). It needs the uniforms of `figureTone`.
  */
-export const figureLights = fits ? TONE + LIGHTS.replace(FALL, FALL.replace('dotNL', 'dotNL * figTurned( directLight.direction )')).replace(SPEC, SKIN_SPEC).replace(SUM, SKIN_SUM).replace(SKY, TONED).replace(FILL, COOLED) : `float figHair = 0.0;\nvec3 figPlain = vec3( 0.0 );\n${LIGHTS}`;
+export const figureLights = fits ? TONE + LIGHTS.replace(FALL, FALL.replace('dotNL', 'dotNL * figTurned( directLight.direction )')).replace(SPEC, SKIN_SPEC).replace(SUM, SKIN_SUM).replace(SKY, TONED).replace(FILL, COOLED) : `float figHair = 0.0, figOil = 1.0;\nvec3 figPlain = vec3( 0.0 );\n${LIGHTS}`;
 
 /** Puts the look into a figure's shader (net/swat.ts tinted, after the tint). */
 export function figureLook(shader: THREE.WebGLProgramParametersWithUniforms): void {
@@ -142,7 +147,7 @@ export function figureLook(shader: THREE.WebGLProgramParametersWithUniforms): vo
   shader.fragmentShader = shader.fragmentShader
     .replace('#include <common>', `#include <common>\n${PARS}\n${FLAP}`)
     .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${DETAIL}`)
-    // Skin a little oilier than baked; the visor a coated lens: more mirror than plain plastic.
-    .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\nif ( figSlot == 2.0 ) material.roughness = clamp( material.roughness * 0.8, 0.36, 0.62 );\nif ( figSlot == 3.0 ) { material.specularColor = vec3( 0.09, 0.095, 0.11 ); material.specularColorBlended = material.specularColor; }');
+    // Skin's roughness between bounds; the visor a coated lens: more mirror than plain plastic.
+    .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\nif ( figSlot == 2.0 ) material.roughness = clamp( material.roughness, 0.5, 0.66 );\nif ( figSlot == 3.0 ) { material.specularColor = vec3( 0.09, 0.095, 0.11 ); material.specularColorBlended = material.specularColor; }');
   if (fits) shader.fragmentShader = shader.fragmentShader.replace('#include <lights_physical_pars_fragment>', figureLights);
 }

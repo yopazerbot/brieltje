@@ -13,6 +13,10 @@ export const figureTone = {
   figRoom: { value: new THREE.Vector4(1, 1, 1, 0) },
   /** How far cool light goes to grey on hair: 0 by day. */
   figNight: { value: 0 },
+  /** How bright the picture is made (main.ts, each frame): skin stays under white by it (world/crowd.ts CROWD_SKY). */
+  figWhite: { value: 0.9 },
+  /** Pores and the like (net/figureFine.ts), there once a figure with a real skin is (net/figureLook.ts). */
+  figFine: { value: null as THREE.Texture | null },
 };
 
 const ROOM = 0.85;
@@ -22,6 +26,10 @@ const NIGHT = 0.6;
 export function toneIndoors(inside: number, fill: THREE.Color): void {
   const l = Math.max(1e-4, 0.2126 * fill.r + 0.7152 * fill.g + 0.0722 * fill.b);
   figureTone.figRoom.value.set(fill.r / l, fill.g / l, fill.b / l, ROOM * inside);
+}
+/** Each frame: the picture's exposure. */
+export function toneExposed(exposure: number): void {
+  figureTone.figWhite.value = exposure;
 }
 /** By the weather: how far it is night (0 to 1). */
 export function toneAtNight(night: number): void {

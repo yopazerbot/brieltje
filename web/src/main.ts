@@ -186,6 +186,7 @@ import { useStreaks } from './world/rainStreaks';
 import { patchFields } from './world/fields';
 import { addDiag, startDiag } from './ui/diag';
 import { IndoorLight } from './world/indoorLight';
+import { toneExposed } from './world/figureTone';
 import { gunIndoors } from './world/gunSurface';
 import { Weather } from './world/weather';
 import { noonSun, wallNoon } from './world/wallDusk';
@@ -5410,6 +5411,7 @@ renderer.setAnimationLoop((now: number) => {
     if (eyes) (eyes.ground = weather.groundLight), (eyes.usual = weather.usualView), (eyes.night = weather.night);
     exposure += (wanted - exposure) * (1 - Math.exp(-dt * 1.5));
     renderer.toneMappingExposure = exposure;
+    toneExposed(exposure);
     indoorLight.update(dt, indoors, 1);
     gunIndoors(dt, indoors); // the guns mirror a room indoors, not the sky (world/gunSurface.ts)
   }
