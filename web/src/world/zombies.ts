@@ -3,15 +3,19 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { BIG, RUNNER, VARIANTS, type Horde } from '../../shared/zombies.mjs';
 import type { ZombieAct, ZombieSample } from '../../shared/wire.mjs';
 import { netClock, Track } from '../net/track';
+import { footstep, surfaceOf, type Surface } from '../footsteps';
 import { sound } from '../sound';
 import { paintball } from '../paintball';
 import { daylight } from './daylight';
+import { type Foot, type Landing, landings, passed } from './footfalls';
 import { hitBoxMaterial } from './hitBox';
 import { figureSplat, PAINT_SPLAT_GLSL, paintSheet, splatLook } from './paintOn';
 import { figureShadowMesh } from './figureShadows';
 import type { HordeKind } from './horde';
 import { HEAD_UP, PART_BONES, PARTS, Ragdoll, segmentOf, SEGS, type RagdollWorld } from './ragdoll';
 import { Flinch, HIT, packSpot, partHit, skeletonOf, SPOT_GLSL, strengthOf, type Skeleton } from './flinch';
+import type { Said } from './throat';
+import { makeVoices, say } from './zombieVoice';
 
 /**
  * On Medium and up they are drawn as real-looking people gone grey (world/horde.ts, fetched as a game begins): other
@@ -45,8 +49,9 @@ import { Flinch, HIT, packSpot, partHit, skeletonOf, SPOT_GLSL, strengthOf, type
  * oldest stops where it is); with no row free one plays its fall clip as before. One that is hit and
  * stays up takes the shot by where it lands (world/flinch.ts), on a row of its own too (JOLT_SLOTS),
  * with a short glow round the spot. In paintball they
- * vanish in a puff of paint. They groan now and then (made in code like the game's other sounds,
- * quiet, from where they stand), swish when they swipe.
+ * vanish in a puff of paint. Each kind has a voice of its own, made in code like the game's other sounds
+ * (world/zombieVoice.ts): one calls as it comes into the game, moans about where it is, growls as it lashes
+ * out, grunts when it is hit; its feet are heard as they land (world/footfalls.ts).
  */
 
 const URL_GLB = '/models/zombies.glb';
@@ -85,7 +90,7 @@ const moveBy = (moves: Float32Array | null, b: number, p: THREE.Vector3): THREE.
   return p.set(moves[o] * p.x + moves[o + 1] * p.y + moves[o + 2] * p.z + moves[o + 3], moves[o + 4] * p.x + moves[o + 5] * p.y + moves[o + 6] * p.z + moves[o + 7], moves[o + 8] * p.x + moves[o + 9] * p.y + moves[o + 10] * p.z + moves[o + 11]);
 };
 
-type Clip = { row: number; frames: number; loop: boolean; duration: number; stride: number };
+type Clip = { row: number; frames: number; loop: boolean; duration: number; stride: number; falls: Landing[] };
 interface Rig {
   /** First row of this mesh's clips in the picture, its bones */
   bones: THREE.Bone[];
@@ -200,8 +205,12 @@ interface Z extends ZombieState {
   head: THREE.Mesh;
   body: THREE.Mesh;
   groanIn: number;
-  /** Metres to its next footfall (heard close by) */
-  stepIn: number;
+  /** It hasn't been heard yet; when it last grunted (this.clock); s to the swish of the swipe it has begun */
+  fresh: boolean;
+  grunted: number;
+  swing: number;
+  /** What it walks on (the block's material) */
+  mat?: string;
   /** The near model's rows and blend this frame (for the hit boxes and the paint), and which model is drawn */
   rowA: number;
   rowB: number;
@@ -319,14 +328,22 @@ function skinnedDepth(bones: THREE.Texture): THREE.MeshDepthMaterial {
 /**
  * How the zombies sound by how close they are: groans more often and louder the nearer they come (on
  * top of the panner's own fall-off), from where they stand. Quiet past FAR_SOUND, and nothing past
- * HEAR. Runners puff as they sprint, the big one groans low and thumps; close by, their feet shuffle.
- * Never a scream: it is a family game. At most VOICES sounds at once and GROANS groans a second.
+ * HEAR, but for the call of one that has just come into the game (CALL): you know where they come from
+ * before you see them. Runners puff as they sprint, the big one groans low and thumps; close by, their
+ * feet are heard as they land. Never a scream: it is a family game. At most VOICES sounds at once and
+ * GROANS groans a second.
  */
 const HEAR = 40; // m
+const CALL = 50; // m: a new one's call is heard this far (they come in at 15 to 44 m)
+const CALL_GAP = 0.7; // s between two calls: a wave comes in as a few voices, not as a choir
 const FAR_SOUND = 30; // m: from here on the slowest and quietest
 const VOICES = 7;
 const GROANS = 4;
-const STEPS_NEAR = 9; // m: feet heard this close
+const STEPS_NEAR = 11; // m: feet heard this close
+const TOE = 0.17; // m from the ankle to the ball of the foot
+const GRUNT_GAP = 0.7; // s: one hit again sooner stays quiet
+const SWING = 0.3; // s into a swipe its arm comes round (it lands at 0.45: shared/zombies.mjs impact)
+const POUND = 0.78; // s into the big one's pound its fists are on the ground (bigImpact)
 
 /** 0 far off .. 1 right next to you. */
 const nearness = (d: number) => Math.max(0, Math.min(1, 1 - (d - 2) / (FAR_SOUND - 2)));
@@ -399,38 +416,54 @@ function huff(at: THREE.Vector3, near: number): number {
   return 0.35;
 }
 
-/** A footfall close by: a soft scuff of noise, or the big one's thump. */
-function step(at: THREE.Vector3, big: boolean): number {
+/** The thump under the big one's step. */
+function thud(at: THREE.Vector3): void {
   const ctx = sound.context();
   const dest = sound.at(at.x, at.y + 0.1, at.z, 2, true, 'walls');
+  if (!ctx || !dest) return;
+  const t = ctx.currentTime;
+  const o = ctx.createOscillator();
+  o.frequency.setValueAtTime(70, t);
+  o.frequency.exponentialRampToValueAtTime(38, t + 0.18);
+  const g = ctx.createGain();
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.exponentialRampToValueAtTime(0.4, t + 0.01);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + 0.22);
+  o.connect(g).connect(dest);
+  o.start(t);
+  o.stop(t + 0.25);
+}
+
+/** The pitch (Hz) and loudness of a sole dragged over each ground. */
+const SCRAPE: Record<Surface, readonly [number, number]> = {
+  stone: [1500, 0.16], tile: [2300, 0.12], gravel: [1100, 0.24], wood: [900, 0.14], metal: [2600, 0.12], grass: [620, 0.14], water: [700, 0.2], swim: [500, 0.1],
+};
+
+/** A foot dragged over `on` for `len` s: a rough rub that catches a few times on the way. */
+function scrape(at: THREE.Vector3, on: Surface, len: number): number {
+  const ctx = sound.context();
+  const dest = sound.at(at.x, at.y + 0.1, at.z, 1.5, true, 'walls');
   if (!ctx || !dest) return 0;
   const t = ctx.currentTime;
-  if (big) {
-    const o = ctx.createOscillator();
-    o.frequency.setValueAtTime(70, t);
-    o.frequency.exponentialRampToValueAtTime(38, t + 0.18);
-    const g = ctx.createGain();
-    g.gain.setValueAtTime(0.0001, t);
-    g.gain.exponentialRampToValueAtTime(0.4, t + 0.01);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.22);
-    o.connect(g).connect(dest);
-    o.start(t);
-    o.stop(t + 0.25);
-    return 0.25;
-  }
-  const buf = ctx.createBuffer(1, Math.ceil(ctx.sampleRate * 0.09), ctx.sampleRate);
+  const buf = ctx.createBuffer(1, Math.ceil(ctx.sampleRate * len), ctx.sampleRate);
   const data = buf.getChannelData(0);
-  for (let i = 0; i < data.length; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / data.length) ** 2;
+  let grip = 0.6, to = 0.6;
+  for (let i = 0; i < data.length; i++) {
+    if (i % 900 === 0) to = 0.25 + 0.75 * Math.random();
+    grip += (to - grip) * 0.004;
+    data[i] = (Math.random() * 2 - 1) * grip * Math.min(1, i / (0.05 * ctx.sampleRate)) * Math.min(1, (data.length - i) / (0.08 * ctx.sampleRate));
+  }
   const n = ctx.createBufferSource();
   n.buffer = buf;
   const f = ctx.createBiquadFilter();
-  f.type = 'lowpass';
-  f.frequency.value = 1400;
+  f.type = 'bandpass';
+  f.Q.value = 0.8;
+  f.frequency.value = SCRAPE[on][0] * (0.9 + Math.random() * 0.2);
   const g = ctx.createGain();
-  g.gain.value = 0.07;
+  g.gain.value = SCRAPE[on][1];
   n.connect(f).connect(g).connect(dest);
   n.start(t);
-  return 0.1;
+  return len;
 }
 
 /** A swipe's swish (noise through a sweeping filter), or the big one's pound (a low thump). */
@@ -523,7 +556,10 @@ export class Zombies {
   /** When each sound playing now ends (this.clock): at most VOICES at once */
   private voices: number[] = [];
   /** Sounds asked for since the page began, by kind and how near (for the checks in the dev build; counted with no sound too) */
-  readonly heard = { groanNear: 0, groanFar: 0, huff: 0, step: 0, skipped: 0 };
+  readonly heard = { call: 0, groanNear: 0, groanFar: 0, huff: 0, growl: 0, hit: 0, sigh: 0, step: 0, scrape: 0, skipped: 0 };
+  /** When the last new one called; a game is about to begin (bringHorde): its voices are made */
+  private calledAt = -9;
+  private soon = false;
   /** A zombie fell (in paintball: vanished) here: for the puff */
   onVanish: (at: THREE.Vector3) => void = () => {};
   /** Someone else's shot met one: where, and which way it went (the dust it knocks out: world/effects.ts zombieHit) */
@@ -549,7 +585,7 @@ export class Zombies {
    * `world`: the blocks a fallen one lands on and against (world/collision.ts); `cheap`: whether to
    * spare the processor (a phone, or Low): fewer ragdolls falling at once, fewer passes.
    */
-  constructor(private floorAt: (x: number, z: number, y: number) => number, private world?: RagdollWorld, private cheap: () => boolean = () => false, private renderer?: THREE.WebGLRenderer, private compile?: (root: THREE.Object3D) => Promise<unknown>) {
+  constructor(private floorAt: (x: number, z: number, y: number) => { y: number; mat?: string }, private world?: RagdollWorld, private cheap: () => boolean = () => false, private renderer?: THREE.WebGLRenderer, private compile?: (root: THREE.Object3D) => Promise<unknown>) {
     this.group.name = 'zombies';
     this.group.add(this.patches);
     this.hits.name = 'zombie-hits';
@@ -625,10 +661,11 @@ export class Zombies {
         for (const [clipName, clip] of clips) {
           const loop = !/^(Attack|Pound|Flinch|Fall)$/.test(clipName);
           const frames = loop ? Math.max(2, Math.round(clip.duration * FPS)) : Math.max(2, Math.ceil(clip.duration * FPS) + 1);
-          const entry: Clip = { row, frames, loop, duration: clip.duration, stride: 0 };
+          const entry: Clip = { row, frames, loop, duration: clip.duration, stride: 0, falls: [] };
           r.clips.set(clipName, entry);
-          const foot = named(/^foot\.?l$/i);
-          const feet: [number, number][] = []; // the left foot's height and place along the figure, each frame
+          const foot = named(/^foot\.?l$/i), other = named(/^foot\.?r$/i);
+          const feet: Foot[] = []; // the left foot each frame
+          const right: Foot[] = [];
           toRest();
           const action = mixer.clipAction(clip);
           // A clip that plays once holds its last frame (repeating, its end would be its start again).
@@ -650,7 +687,9 @@ export class Zombies {
               const rowsOf = [e[0], e[4], e[8], e[12], e[1], e[5], e[9], e[13], e[2], e[6], e[10], e[14]];
               skin.push(...rowsOf);
               line.set(rowsOf, i * 12);
-              if (i === foot) feet.push([_n.elements[13], _n.elements[14]]);
+              if (i !== foot && i !== other) return;
+              const f = _n.elements, toe = TOE / Math.hypot(f[4], f[5], f[6]); // the bone runs from the ankle to the ball of the foot
+              (i === foot ? feet : right).push({ ankle: f[13], toe: f[13] + f[5] * toe, along: f[14] });
             });
             rows.push(line);
             row++;
@@ -659,13 +698,14 @@ export class Zombies {
           // A walk in place: while a foot is planted (at its lowest) it goes back at the pace the figure
           // walks; that pace over the loop's length is how far the loop carries it.
           if (WALKS.has(clipName) && feet.length > 2) {
-            const low = Math.min(...feet.map((f) => f[0])) + 0.012;
+            entry.falls = [...landings(feet), ...landings(right)];
+            const low = Math.min(...feet.map((f) => f.ankle)) + 0.012;
             let back = 0;
             let steps = 0;
             for (let f = 0; f < feet.length; f++) {
               const [a, b] = [feet[f], feet[(f + 1) % feet.length]];
-              if (a[0] > low || b[0] > low) continue;
-              back += a[1] - b[1];
+              if (a.ankle > low || b.ankle > low) continue;
+              back += a.along - b.along;
               steps++;
             }
             if (steps > 0 && back > 0) entry.stride = (back / steps) * frames;
@@ -744,6 +784,7 @@ export class Zombies {
 
   /** Fetches them ahead (a Zombies game is about to begin). Low and phones never do. */
   bringHorde(): void {
+    this.soon = true;
     if (this.hordeJob || this.cheap() || !this.renderer) return;
     const renderer = this.renderer;
     this.hordeJob = this.ready.then(async (ok) => {
@@ -827,7 +868,7 @@ export class Zombies {
     return {
       ...s, track: null, seen: performance.now(), y: s.y ?? 0, floor: s.y ?? NaN, ground: 0, groundAt: [NaN, NaN], floorAt: NaN, lx: s.x, lz: s.z, speed: 0, clip: 'Idle', time: Math.random() * 2, from: '', fromTime: 0, blend: 1,
       actAt: this.clock, phase: Math.random(), flash: 0, fade: 0, downAt: s.act === 'down' ? this.clock - 5 : 0, puffed: false, slot: -1, spots: [], hits, head, body,
-      groanIn: 2 + Math.random() * 6, stepIn: Math.random(), rowA: 0, rowB: 0, mix: 0, lod: 0, drawn: false, rag: null, jolt: null, joltRow: -1, spot: 0, strike: null, killer: null,
+      groanIn: 0.3 + Math.random() * 1.5, fresh: true, grunted: -9, swing: Infinity, rowA: 0, rowB: 0, mix: 0, lod: 0, drawn: false, rag: null, jolt: null, joltRow: -1, spot: 0, strike: null, killer: null,
     };
   }
 
@@ -836,7 +877,10 @@ export class Zombies {
     if (s.act !== z.act) {
       z.actAt = this.clock;
       if (s.act === 'hurt' && !(z.strike && this.clock - z.strike.at < OWN_S)) this.joltAlone(z); // someone else's hit
-      if (s.act === 'attack') swish(_v.set(z.x, z.y, z.z), z.kind === BIG);
+      if (s.act === 'attack') {
+        z.swing = z.kind === BIG ? POUND : SWING;
+        this.speak(z, 'near', 0.3, 'growl');
+      }
       if (s.act === 'down' && !z.downAt) this.fall(z);
     }
     z.act = s.act;
@@ -849,6 +893,29 @@ export class Zombies {
     if (paintball.on) this.onVanish(_v.set(z.x, z.y + 1, z.z).clone());
     else this.limp(z);
     this.unjolt(z);
+    if (!paintball.on && this.clock - z.grunted > 0.25) this.speak(z, 'sigh', 0.2, 'sigh'); // the shot that beat it had its grunt
+  }
+
+  /** Room for one more sound. */
+  private quiet(): boolean {
+    this.voices = this.voices.filter((end) => end > this.clock);
+    return this.voices.length < VOICES;
+  }
+
+  /** It says `what`, `loud` (its gain) and heard at full volume to `ref` m; false where its voice isn't there (a phone, the first seconds of a game) or there is no room. */
+  private speak(z: Z, what: Said, loud: number, as: keyof Zombies['heard'], ref = z.kind === BIG ? 5 : 3): boolean {
+    if (!this.quiet()) return false;
+    const len = say(z.kind, what, _v.set(z.x, z.y + (z.kind === BIG ? 2.1 : 1.5), z.z), loud * (z.kind === BIG ? 1.3 : 1), ref);
+    if (len === null) return false;
+    this.heard[as]++;
+    this.voices.push(this.clock + len);
+    return true;
+  }
+
+  /** Hit: a grunt, not each time in a burst. */
+  private grunt(z: Z): void {
+    if (this.clock - z.grunted < GRUNT_GAP) return;
+    if (this.speak(z, 'hit', 0.24, 'hit')) z.grunted = this.clock;
   }
 
   /** The zombies in a tick taken at the server's time `st` (multiplayer). One left out of it stood still. */
@@ -916,6 +983,7 @@ export class Zombies {
     z.strike = { x: point.x, y: point.y, z: point.z, dx: dir.x / l, dy: dir.y / l, dz: dir.z / l, power: PUSH[w] ?? 1.8, at: this.clock, blast: false };
     z.flash = 1;
     this.jolt(z, _w.copy(point), z.strike.dx, z.strike.dy, z.strike.dz, strengthOf(z.strike.power), part);
+    this.grunt(z);
   }
 
   /** The joints of a model (three numbers a bone) and each bone's skinning (12), as its clips have them: rows `a` and `b`, `mix` between. */
@@ -968,6 +1036,7 @@ export class Zombies {
 
   /** Someone else's hit: along the last shot of theirs that went by it, else from the front and a little off the middle. */
   private joltAlone(z: Z): void {
+    this.grunt(z);
     const h = this.kinds[z.kind]?.height ?? 1.75;
     for (let i = this.shots.length - 1; i >= 0; i--) {
       const s = this.shots[i];
@@ -1363,36 +1432,51 @@ export class Zombies {
     this.paintTex.needsUpdate = true;
   }
 
-  /** One zombie's sounds this frame (see HEAR): a groan or puff when its time comes, a footfall every stride close by. */
+  /** One zombie's voice this frame (see HEAR): its call when it is new, a groan or puff when its time comes, the swish of its swipe. */
   private voice(z: Z, eye: THREE.Vector3, dt: number): void {
     const d = Math.hypot(z.x - eye.x, z.y + 1 - eye.y, z.z - eye.z);
     const near = nearness(d);
-    this.voices = this.voices.filter((end) => end > this.clock);
-    const free = () => this.voices.length < VOICES;
     // A walker that comes at you suddenly is heard as it does.
     const dash = z.kind !== BIG && z.kind !== RUNNER && z.speed > DASH_FROM;
     if (dash && !z.dash && d < 8) z.groanIn = 0;
     z.dash = dash;
     if ((z.groanIn -= dt) <= 0) {
       z.groanIn = groanGap(d, z.kind);
-      if (d < HEAR && this.groans < GROANS && free()) {
+      const call = z.fresh && d > 10 && this.clock - this.calledAt > CALL_GAP;
+      z.fresh = false;
+      if (d < (call ? CALL : HEAR) && this.groans < GROANS && this.quiet()) {
         this.groans++;
         const sprinting = z.kind === RUNNER && z.speed > RUN_FROM;
-        if (sprinting) this.heard.huff++;
-        else if (d < 10) this.heard.groanNear++;
-        else this.heard.groanFar++;
-        this.voices.push(this.clock + (sprinting ? huff(_v.set(z.x, z.y, z.z), near) : groan(_v.set(z.x, z.y, z.z), z.kind, near)));
+        const as = call ? 'call' : sprinting ? 'huff' : d < 10 ? 'groanNear' : 'groanFar';
+        if (call) this.calledAt = this.clock;
+        const what = dash || (d < 8 && Math.random() < 0.6) ? 'near' : call || Math.random() < 0.5 ? 'long' : 'moan';
+        if (as === 'huff' || !this.speak(z, what, call ? 0.42 : 0.15 + 0.13 * near, as, call ? 9 : undefined)) {
+          this.heard[as]++;
+          this.voices.push(this.clock + (sprinting ? huff(_v.set(z.x, z.y, z.z), near) : groan(_v.set(z.x, z.y, z.z), z.kind, near)));
+        }
       } else if (d < HEAR) this.heard.skipped++;
     }
-    if (z.speed > 0.3 && d < STEPS_NEAR) {
-      z.stepIn -= z.speed * dt;
-      if (z.stepIn <= 0) {
-        z.stepIn = z.kind === BIG ? 0.75 : z.kind === RUNNER ? 1.05 : 0.6;
-        if (free()) {
-          this.heard.step++;
-          this.voices.push(this.clock + step(_v.set(z.x, z.y, z.z), z.kind === BIG));
-        }
+    // Its arm through the air as it comes round, the big one's fists as they land: not as it starts, and not when it was stopped.
+    if (z.act === 'attack' && (z.swing -= dt) <= 0) {
+      z.swing = Infinity;
+      swish(_v.set(z.x, z.y, z.z), z.kind === BIG);
+    }
+  }
+
+  /** Its feet close by, as its clip puts them down: a step on what it walks on, and before it the scrape of one it drags. */
+  private feet(z: Z, c: Clip, was: number, eye: THREE.Vector3): void {
+    if (!c.falls.length || z.speed < 0.2 || Math.hypot(z.x - eye.x, z.y - eye.y, z.z - eye.z) > STEPS_NEAR) return;
+    const from = was / c.duration, to = z.time / c.duration, on = surfaceOf(z.mat);
+    for (const f of c.falls) {
+      if (f.scrape && passed(from, to, (f.at - f.scrape + 1) % 1) && this.quiet()) {
+        this.heard.scrape++;
+        this.voices.push(this.clock + scrape(_v.set(z.x, z.y, z.z), on, Math.min(0.9, (f.scrape * c.stride) / z.speed)));
       }
+      if (!passed(from, to, f.at) || !this.quiet()) continue;
+      this.heard.step++;
+      footstep(on, z.kind === BIG ? 1 : z.speed > RUN_FROM ? 0.8 : 0.45, _v.set(z.x, z.y, z.z));
+      if (z.kind === BIG) thud(_v);
+      this.voices.push(this.clock + 0.12);
     }
   }
 
@@ -1436,6 +1520,7 @@ export class Zombies {
     }
     if (!this.boneTex) return;
     if (this.zs.size) this.bringHorde();
+    if (this.soon) makeVoices();
     this.wear(!this.lite);
     const counts = this.kinds.map(() => [0, 0]);
     let patches = 0;
@@ -1463,7 +1548,9 @@ export class Zombies {
       // floor; it eases up and down to it, and goes there at once when new or far off (a spawn).
       const hint = Number.isFinite(z.floor) ? z.floor : z.y;
       if (Math.hypot(z.x - z.groundAt[0], z.z - z.groundAt[1]) > 0.12 || Number.isNaN(z.groundAt[0]) || Math.abs(hint - z.floorAt) > 0.15) {
-        z.ground = this.floorAt(z.x, z.z, hint + (Number.isFinite(z.floor) ? 0.45 : 0.6));
+        const floor = this.floorAt(z.x, z.z, hint + (Number.isFinite(z.floor) ? 0.45 : 0.6));
+        z.ground = floor.y;
+        z.mat = floor.mat;
         z.groundAt = [z.x, z.z];
         z.floorAt = hint;
       }
@@ -1482,7 +1569,11 @@ export class Zombies {
       const rig = k.rigs[0];
       const c = rig.clips.get(z.clip);
       const stride = c?.stride ?? 0;
-      if (stride && c) z.time += (z.speed * dt / stride) * c.duration;
+      if (stride && c) {
+        const was = z.time;
+        z.time += (z.speed * dt / stride) * c.duration;
+        this.feet(z, c, was, eye);
+      }
       else if (c && !c.loop) z.time = this.clock - (z.clip === 'Fall' ? z.downAt : z.actAt);
       else z.time += dt;
       z.blend = Math.min(1, z.blend + dt / BLEND);

@@ -1210,7 +1210,7 @@ clowns.setAll(CLOWN_DEFAULTS);
 scene.add(clowns.group);
 let localClown = 1000; // ids for clowns placed alone
 // The Zombies game's zombies (our own models, world/zombies.ts): the server's together, this page's alone.
-const zombies = new Zombies((x, z, y) => world.groundAt(x, z, y, 0).y, world, () => quality === 'low' || phone, renderer, (root) => precompile(root));
+const zombies = new Zombies((x, z, y) => world.groundAt(x, z, y, 0), world, () => quality === 'low' || phone, renderer, (root) => precompile(root));
 scene.add(zombies.group, zombies.hits);
 // The controller's aim assist against zombies only (src/controls/aimAssist.ts): no snap through a wall.
 const aimAssist = new AimAssist(zombies.hits, (a, b) => !world.blocked(a, b, 0.25), (eye) => spiritFight.assistTargets(eye)); // and the Brook Spirit's open heart and lit lights
