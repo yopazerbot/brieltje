@@ -1,4 +1,7 @@
+import * as THREE from 'three';
+import sizes from '../../public/textures/sizes.json';
 import { spruceShareGlsl } from './cardTrees';
+import { loadTexture, textureReady } from './textureFiles';
 
 /**
  * The woods' floor at the end of November, in the fields' shader (world/fields.ts, the woods' kind): what lies on it
@@ -11,11 +14,12 @@ import { spruceShareGlsl } from './cardTrees';
  * Every read of the noise tile (world/groundNoise.ts) is turned its own way and at a scale the others never meet, so
  * nothing repeats on a grid seen from the air.
  *
- * Near by (Medium and up, `woodDetail`), the fallen leaves themselves: three layers of single leaves, each turned and
- * coloured its own way (copper beech, oak brown, ochre, the odd yellow birch or lime leaf, old dark ones), some lobed,
- * each with its midrib and its edges curled up to the light, tilted a little each its own way (the normal), with the
- * older, darker litter showing in the gaps between them; under the spruces needles instead; a twig here and there.
- * All of it fades into the far colour where a leaf gets smaller than a few pixels.
+ * On Medium and up (`woodDetail`), the fallen leaves themselves: oak, beech, birch and hazel, thousands of them modelled
+ * over one another with twigs and acorns between them (tools/litter.py), as a picture and the way each leaf faces. That
+ * square is laid twice, turned and at another scale, and which of the two lies on top changes every metre or so along
+ * the leaves' own edges, so the same leaves never lie in a row. They lie in drifts: heaped here, and there so thin that
+ * the dark mould shows between them; fewer on moss and under the spruces, where fine needles lie instead. (Until 24 Dec
+ * 2026 each leaf was worked out by the shader, one to a square of a grid: from standing height they read as dots.)
  *
  * Sun flecks: the ground's bake (world/groundShade.ts) holds how much sun comes through the crowns on average (a share
  * under half-bare broad-leaved crowns, little under spruce). Here that share is laid out in flecks: a patch of the
@@ -24,48 +28,45 @@ import { spruceShareGlsl } from './cardTrees';
  * than a pixel the bake's mean stays. Only the ground's shading (`gs`) changes, so the real-time shadow map's handover
  * and the weather act on it as before.
  *
- * No texture of its own: the fields' noise tile, a few reads more. Low and phones keep the far look (`woodDetail` 0).
+ * Low and phones keep the far look (`woodDetail` 0) and never fetch the leaves' pictures.
  */
 
-/** Leaves, twigs and sun flecks near by: 1 on Medium and up, 0 on Low and phones (main.ts applyQuality). */
-export const woodDetail = { value: 1 };
+const nothing = new THREE.DataTexture(new Uint8Array([128, 128, 255, 255]), 1, 1);
+nothing.needsUpdate = true;
+/** `woodDetail`: leaves and sun flecks, 1 on Medium and up; `litterOn`: 1 once the leaves' two pictures are in. */
+export const forestUniforms = {
+  woodDetail: { value: 0 },
+  litterOn: { value: 0 },
+  litterMap: { value: nothing as THREE.Texture },
+  litterNormal: { value: nothing as THREE.Texture },
+};
+let asked = false;
 
-/** Before main: the uniforms and the leaves' functions. */
+/** Leaves and sun flecks on or off (main.ts applyQuality); the leaves' pictures are fetched the first time they are on. */
+export function setWoodDetail(on: boolean, renderer: THREE.WebGLRenderer): void {
+  forestUniforms.woodDetail.value = on ? 1 : 0;
+  if (!on || asked) return;
+  asked = true;
+  const [map, normal] = [loadTexture('litter_color', true, renderer), loadTexture('litter_normal', false, renderer)];
+  for (const t of [map, normal]) {
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy()); // seen from standing height, always at a slant
+  }
+  void Promise.all([textureReady(map), textureReady(normal)]).then((ok) => {
+    if (!ok.every(Boolean)) return;
+    forestUniforms.litterMap.value = map;
+    forestUniforms.litterNormal.value = normal;
+    forestUniforms.litterOn.value = 1;
+  });
+}
+
+/** Before main: the uniforms. */
 export const FOREST_COMMON = /* glsl */ `
 uniform float woodDetail;
-uniform float windTime;
-vec3 forestHash(vec2 c, float seed) {
-  return fract(sin(vec3(dot(c, vec2(127.1, 311.7)), dot(c, vec2(269.5, 183.3)), dot(c, vec2(419.2, 371.9))) + seed) * 43758.5453);
-}
-// One layer of fallen leaves, one leaf to a cell \`size\` metres across (h: the cell's numbers). px: metres a pixel.
-// Gives its cover (0 to 1), where across it a point lies (0 the midrib, 1 the edge), the midrib, and where along it.
-vec4 forestLeaf(vec2 p, mat2 turn, float size, float seed, float px, out vec3 h) {
-  vec2 c = turn * p / size;
-  h = forestHash(floor(c), seed);
-  vec2 o = fract(c) - 0.5 - (h.xy - 0.5) * 0.22;
-  float a = h.z * 6.2832;
-  vec2 r = mat2(cos(a), -sin(a), sin(a), cos(a)) * o;
-  float len = 0.29 + 0.08 * h.x;
-  float t = clamp(r.x / len, -1.0, 1.0);
-  // Half of them lobed (oak), the rest plain ovals (beech, birch, lime).
-  float lobes = step(0.5, h.y) * 0.24 * sin(t * 11.0 + h.z * 30.0);
-  float wide = (0.1 + 0.09 * fract(h.y * 5.3)) * (1.0 - t * t) * (1.0 + lobes);
-  float e = px / size + 0.012;
-  float cover = smoothstep(e, -e, abs(r.y) - wide) * smoothstep(e, -e, abs(r.x) - len);
-  cover *= step(0.2, fract(h.x * 7.13 + h.y * 3.1)); // some cells bare
-  float across = clamp(abs(r.y) / max(wide, 1e-3), 0.0, 1.0);
-  float rib = smoothstep(0.14, 0.0, across) * step(abs(t), 0.92);
-  return vec4(cover, across, rib, t);
-}
-// A fallen leaf's colour (linear) by a number of its own.
-vec3 forestLeafColour(float k) {
-  return k < 0.28 ? vec3(0.19, 0.088, 0.042) // beech, copper
-    : k < 0.52 ? vec3(0.13, 0.08, 0.047)     // oak, brown
-    : k < 0.68 ? vec3(0.19, 0.135, 0.062)    // ochre
-    : k < 0.75 ? vec3(0.27, 0.2, 0.065)      // a fresh yellow one (birch, lime)
-    : k < 0.9 ? vec3(0.08, 0.058, 0.042)     // old and dark
-    : vec3(0.13, 0.108, 0.088);              // grey-brown, a skeleton
-}`;
+uniform float litterOn;
+uniform sampler2D litterMap;
+uniform sampler2D litterNormal;
+uniform float windTime;`;
 
 /**
  * After the light, before the ground's shading (world/groundShade.ts): the crowns lit by the sun above send some of it
@@ -92,49 +93,43 @@ export const FOREST_FLOOR = /* glsl */ `
           litter *= fTone;
           float mossy = smoothstep(0.6, 0.85, fC * 0.55 + fA * 0.3 + fM * 0.15 + conifer * 0.08);
           vec3 c = mix(litter, vec3(0.04, 0.075, 0.018) * (0.75 + 0.5 * fB), mossy * 0.85);
-          float fNear = clamp((0.05 - fPx) / 0.025, 0.0, 1.0) * woodDetail;
-          if (fNear > 0.0) {
-            // The leaves: the older, darker litter in the gaps, three layers over it, the finest on top.
-            vec3 top = c * 0.6;
-            float fCover = 0.0;
-            vec2 fTiltW = vec2(0.0);
-            vec3 h;
-            float fFew = (1.0 - conifer * 0.85) * (1.0 - mossy * 0.75);
-            vec4 L = forestLeaf(fP, mat2(1.0, 0.0, 0.0, 1.0), 0.17, 1.0, fPx, h);
-            float k = L.x * fFew;
-            top = mix(top, forestLeafColour(fract(h.z * 3.7)) * fTone * (0.78 + 0.4 * L.y) * (1.0 - 0.3 * L.z), k);
-            fCover = max(fCover, k);
-            fTiltW = mix(fTiltW, (h.xy - 0.5) * 0.8, k);
-            L = forestLeaf(fP, mat2(0.799, 0.602, -0.602, 0.799), 0.135, 2.0, fPx, h);
-            k = L.x * fFew;
-            top = mix(top, forestLeafColour(fract(h.z * 3.7)) * fTone * (0.78 + 0.4 * L.y) * (1.0 - 0.3 * L.z), k);
-            fCover = max(fCover, k);
-            fTiltW = mix(fTiltW, (h.xy - 0.5) * 0.8, k);
-            L = forestLeaf(fP, mat2(0.326, -0.946, 0.946, 0.326), 0.11, 3.0, fPx, h);
-            k = L.x * fFew * 0.8;
-            top = mix(top, forestLeafColour(fract(h.z * 3.7)) * fTone * (0.78 + 0.4 * L.y) * (1.0 - 0.3 * L.z), k);
-            fCover = max(fCover, k);
-            fTiltW = mix(fTiltW, (h.xy - 0.5) * 0.8, k);
-            // Needles under the spruces: fine streaks lying every way.
-            float fN1 = texture2D(fieldNoise, mat2(0.6, 0.8, -0.8, 0.6) * fP * vec2(16.0, 1.3) + 0.21).r;
-            float fN2 = texture2D(fieldNoise, mat2(0.97, -0.24, 0.24, 0.97) * fP * vec2(1.3, 16.0) + 0.67).r;
-            float fNeedle = smoothstep(0.55, 0.78, max(fN1, fN2));
-            top = mix(top, mix(c * 0.7, c * 1.35, fNeedle), conifer * (1.0 - fCover));
-            // A twig here and there, one to a cell of 80 cm in most of them.
-            vec2 tc = mat2(0.809, -0.588, 0.588, 0.809) * fP / 0.8;
-            vec3 th = forestHash(floor(tc), 7.0);
-            vec2 tq = (fract(tc) - 0.5 - (th.xy - 0.5) * 0.3) * 0.8;
-            float ta = th.z * 3.1416;
-            vec2 td = vec2(cos(ta), sin(ta));
-            float tl = 0.1 + 0.18 * th.x;
-            float tw = 0.005 + 0.006 * th.y;
-            float twig = smoothstep(tw + fPx, tw - fPx * 0.5, length(tq - td * clamp(dot(tq, td), -tl, tl)));
-            twig *= step(0.4, fract(th.y * 4.1 + th.x)) * clamp(1.0 - fPx / 0.012, 0.0, 1.0);
-            top = mix(top, vec3(0.05, 0.038, 0.03), twig * 0.9);
-            c = mix(c, top, fNear);
-            fieldTilt = (viewMatrix * vec4(fTiltW.x, 0.0, fTiltW.y, 0.0)).xyz * fNear * fCover;
+          float fLeaves = litterOn * woodDetail;
+          if (fLeaves > 0.0) {
+            // The leaves' square twice, the second turned and its leaves a little smaller; on top, now the one, now the
+            // other, changing along the edges of the leaves (the lighter of the two lies higher).
+            const mat2 fTurn = mat2(0.643, 0.766, -0.766, 0.643);
+            vec2 uvA = fP / ${sizes.litter.toFixed(2)};
+            vec2 uvB = fTurn * fP / (${sizes.litter.toFixed(2)} * 0.87) + 0.37;
+            vec3 leafA = texture2D(litterMap, uvA).rgb;
+            vec3 leafB = texture2D(litterMap, uvB).rgb;
+            vec3 upA = texture2D(litterNormal, uvA).xyz * 2.0 - 1.0;
+            vec3 upB = texture2D(litterNormal, uvB).xyz * 2.0 - 1.0;
+            float highA = dot(leafA, vec3(0.3, 0.55, 0.15)) / 0.0845;
+            float highB = dot(leafB, vec3(0.3, 0.55, 0.15)) / 0.0845;
+            float fTop = smoothstep(0.4, 0.6, fB + (highB - highA) * 0.22);
+            vec3 leaf = mix(leafA, leafB, fTop);
+            float high = mix(highA, highB, fTop);
+            vec2 fSlope = mix(upA.xy / max(upA.z, 0.35), (upB.xy / max(upB.z, 0.35)) * fTurn, fTop);
+            // Drifts of a metre or three: heaped, or so thin that only the odd leaf lies on the mould.
+            float fDrift = texture2D(fieldNoise, mat2(0.469, 0.883, -0.883, 0.469) * fP / 11.0 + 0.73).r * 0.65 + fB * 0.35;
+            float fThick = smoothstep(0.2, 0.55, fDrift) * (1.0 - 0.72 * conifer) * (1.0 - 0.7 * mossy);
+            float fFar = clamp(fPx / 0.05, 0.0, 1.0); // where the leaves run together, so do heaps and gaps
+            float fWide = mix(0.12, 0.9, fFar);
+            float fCover = smoothstep(-fWide, fWide, high - mix(1.75, 0.05, fThick));
+            // Drier and lighter on top of a heap, a cooler brown in the damp; as a whole no lighter than from afar.
+            vec3 fallen = leaf * fTone * mix(vec3(0.86, 0.9, 0.96), vec3(1.16, 1.06, 0.93), smoothstep(0.25, 0.8, fDrift + (fA - 0.5) * 0.3));
+            vec3 mould = c * mix(0.62, 0.85, conifer);
+            if (conifer > 0.01) {
+              // Needles under the spruces: fine streaks lying every way.
+              float fN1 = texture2D(fieldNoise, mat2(0.6, 0.8, -0.8, 0.6) * fP * vec2(16.0, 1.3) + 0.21).r;
+              float fN2 = texture2D(fieldNoise, mat2(0.97, -0.24, 0.24, 0.97) * fP * vec2(1.3, 16.0) + 0.67).r;
+              float fNeedle = smoothstep(0.5, 0.78, max(fN1, fN2)) * clamp((0.03 - fPx) / 0.02, 0.0, 1.0);
+              mould *= 1.0 + (fNeedle * 0.75 - 0.15) * conifer;
+            }
+            c = mix(c, mix(mould, fallen, fCover), fLeaves);
+            fieldTilt = (viewMatrix * vec4(fSlope.x, 0.0, fSlope.y, 0.0)).xyz * (0.2 + 0.6 * fCover) * fLeaves;
           }
-          diffuseColor.rgb = c * (0.85 + 0.3 * clamp(texelLum / 0.13, 0.0, 1.5));
+          diffuseColor.rgb = c * mix(0.85 + 0.3 * clamp(texelLum / 0.13, 0.0, 1.5), 1.15, fLeaves); // the soil's clods, where no leaves lie on them
           fieldPlant = 1.0;
           // The sun through the crowns, in flecks (see world/forestFloor.ts).
           fieldUnder = 1.0 - gs.r;

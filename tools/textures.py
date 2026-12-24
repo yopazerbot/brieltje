@@ -25,6 +25,7 @@ The long brick, with its grey-jointed colour maps:
     tools/.venv/Scripts/python.exe tools/textures.py --only brick
 Only the lawn (and its half-size copies), from the pictures tools/lawn.py rendered into a folder:
     tools/.venv/Scripts/python.exe tools/textures.py --lawn <folder>
+The same for the woods' fallen leaves (tools/litter.py): --litter <folder>.
 The lawn as it was until 24 Dec 2026, a photo of short mown grass (ambientCG):
     tools/.venv/Scripts/python.exe tools/textures.py --grass
 """
@@ -152,30 +153,35 @@ def wrap_blur(field, radius):
     return np.fft.ifft2(np.fft.fft2(field) * g).real
 
 
-def lawn(folder, size=1024):
-    """The lawn (tools/lawn.py: real blades modelled in Blender, seen from above): its colour and the way it faces.
-    What is lighter or darker over more than a hand's width is evened out, or a big lawn shows the same dots every
-    1.6 m; the clumps and dry patches come from the game's own map (web/src/world/lawnClumps.ts)."""
+# The woods' floor: leaf litter's mean colour (linear), a dull brown, and its square (web/src/world/forestFloor.ts).
+LITTER_MEAN = (0.118, 0.077, 0.045)
+LITTER_SIDE = 1.6  # metres a tile, as tools/litter.py makes it
+
+
+def rendered(folder, name, side, mean, even=0.05, size=1024):
+    """A ground modelled in Blender and seen from above: the lawn's blades (tools/lawn.py), the woods' fallen leaves
+    (tools/litter.py). Its colour and the way it faces. What is lighter or darker over more than `even` metres is
+    evened out, or a big lawn shows the same dots every 1.6 m; the clumps, dry patches and drifts come from the game's
+    own maps (web/src/world/lawnClumps.ts, forestFloor.ts)."""
     folder = Path(folder)
     colour, normal = (np.load(folder / f"{k}.npy").astype(np.float64) for k in ("colour", "normal"))
     n = colour.shape[0] // size
     small = lambda a: a.reshape(size, n, size, n, -1).mean((1, 3))
     colour, normal = small(colour), small(normal * 2 - 1)
-    metre = size / LAWN_SIDE
-    wide = wrap_blur(colour, 0.05 * metre)
+    wide = wrap_blur(colour, even * size / side)
     colour *= (colour.mean((0, 1)) / wide) ** 0.8
-    # Deep between the blades it is nearly black from straight above; the eye never looks straight down.
+    # Deep between the blades or leaves it is nearly black from straight above; the eye never looks straight down.
     colour = colour + 0.12 * colour.mean((0, 1))
-    colour *= np.array(LAWN_MEAN) / colour.mean((0, 1))
+    colour *= np.array(mean) / colour.mean((0, 1))
     save_webp(Image.fromarray((np.where(colour <= 0.0031308, colour * 12.92, 1.055 * np.clip(colour, 0, 1) ** (1 / 2.4) - 0.055) * 255 + 0.5).clip(0, 255).astype(np.uint8)),
-              WEB / "grass_color.webp", size, 84)
+              WEB / f"{name}_color.webp", size, 84)
     slope = normal[..., :2] / np.maximum(normal[..., 2:], 0.25)
-    slope *= 0.42 / np.sqrt((slope ** 2).sum(-1).mean())  # as steep on the whole as the photo's was
+    slope *= 0.42 / np.sqrt((slope ** 2).sum(-1).mean())  # as steep on the whole as the photo of a lawn before it
     flat = np.concatenate([slope, np.ones_like(slope[..., :1])], -1)
     flat /= np.linalg.norm(flat, axis=-1, keepdims=True)
-    save_webp(Image.fromarray(((flat * 0.5 + 0.5) * 255 + 0.5).astype(np.uint8)), WEB / "grass_normal.webp", size, 84)
-    print(f"grass       <- {folder} ({LAWN_SIDE} m)")
-    return LAWN_SIDE
+    save_webp(Image.fromarray(((flat * 0.5 + 0.5) * 255 + 0.5).astype(np.uint8)), WEB / f"{name}_normal.webp", size, 84)
+    print(f"{name:<11} <- {folder} ({side} m)")
+    return side
 
 
 def value_noise(shape, cell, rng):
@@ -780,12 +786,13 @@ def main():
         (WEB / "sizes.json").write_text(json.dumps(sizes, indent=1), encoding="utf-8")
         halves({"brick", "brick_grey"} if name == "brick" else {name})
         return
-    if "--lawn" in sys.argv:  # only the lawn (rendered by tools/lawn.py)
-        sizes = json.loads((WEB / "sizes.json").read_text(encoding="utf-8"))
-        sizes["grass"] = lawn(sys.argv[sys.argv.index("--lawn") + 1])
-        (WEB / "sizes.json").write_text(json.dumps(sizes, indent=1), encoding="utf-8", newline="\n")
-        halves({"grass"})
-        return
+    for flag, name, *how in (("--lawn", "grass", LAWN_SIDE, LAWN_MEAN), ("--litter", "litter", LITTER_SIDE, LITTER_MEAN, 0.12)):
+        if flag in sys.argv:  # only the lawn (rendered by tools/lawn.py) or only the woods' leaves (tools/litter.py)
+            sizes = json.loads((WEB / "sizes.json").read_text(encoding="utf-8"))
+            sizes[name] = rendered(sys.argv[sys.argv.index(flag) + 1], name, *how)
+            (WEB / "sizes.json").write_text(json.dumps(sizes, indent=1), encoding="utf-8", newline="\n")
+            halves({name})
+            return
     if "--grass" in sys.argv:  # the lawn as it was, a photo (ambientCG)
         sizes = json.loads((WEB / "sizes.json").read_text(encoding="utf-8"))
         ambient_cg(sizes)

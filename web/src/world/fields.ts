@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { Prism } from './houseData';
 import { groundNoise } from './groundNoise';
 import { wind } from './wind';
-import { FOREST_BOUNCE, FOREST_COMMON, FOREST_FLOOR, woodDetail } from './forestFloor';
+import { FOREST_BOUNCE, FOREST_COMMON, FOREST_FLOOR, forestUniforms } from './forestFloor';
 
 /**
  * Rows in the fields, by the crop the farmers declared on
@@ -228,7 +228,7 @@ export function patchFields(material: THREE.MeshStandardMaterial): void {
     before.call(material, shader, renderer);
     shader.uniforms.rowDetail = rowDetail;
     shader.uniforms.fieldNoise = noise;
-    shader.uniforms.woodDetail = woodDetail;
+    Object.assign(shader.uniforms, forestUniforms);
     shader.uniforms.windTime = wind.time;
     shader.uniforms.nurseryReach = nurseryReach;
     Object.assign(shader.uniforms, { fieldYearA: wind.yearA, fieldYearB: wind.yearB, fieldYearC: wind.yearC, fieldYearD: wind.yearD, fieldYearE: wind.yearE });

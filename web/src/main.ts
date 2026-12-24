@@ -149,7 +149,7 @@ import { FLOAT, setWaterDetail, waterLevel, wetGround } from './world/water';
 import { buildHorizon } from './world/horizon';
 import { FarTrees, patchFarLand, setArea as setFarArea } from './world/farLand';
 import { patchMeadowLook } from './world/meadowLook';
-import { woodDetail } from './world/forestFloor';
+import { setWoodDetail } from './world/forestFloor';
 import { modelRelief, modelTint } from './world/modelTints';
 import { churchBrick } from './world/churchBrick';
 import { brickSurface, setBrickDetail } from './world/brickSurface';
@@ -1004,7 +1004,7 @@ function applyQuality(q: Quality): void {
   bankPlants.setQuality(q, phone);
   showPasture(q);
   farTrees.show(q !== 'low' && !phone); // the far land's trees: pictures of trees, fetched the first time
-  woodDetail.value = q !== 'low' && !phone ? 1 : 0; // the woods' fallen leaves and sun flecks near by (world/forestFloor.ts)
+  setWoodDetail(q !== 'low' && !phone, renderer); // the woods' fallen leaves and sun flecks (world/forestFloor.ts)
   grassTufts.setQuality(q, phone);
   dynScale = 1;
   resize();
