@@ -115,10 +115,13 @@ class Home:
         assert self.uvec[0] * self.dvec[1] - self.uvec[1] * self.dvec[0] < -0.999, "u and d lie as in a mirror: u along the front as you stand before it, d away from you"
         self.palette = Palette(MATS)
         self.solids, self.rooms, self.windows, self.doors = [], [], [], []
-        self.faces, self.charts = [], []
+        self.faces, self.charts, self.blocks, self.tops = [], [], [], []
         self.pieces, self.places = {}, []
         self.seed = seed
-        self.outside = []               # what stands round it while it is lit: models (.glb) in the repository, and boxes
+        # What stands round it while it is lit: models of the repository, dict(glb=, lift= (its floor's height in the model, turned
+        # round), drop= (meshes left out), grey= (how pale)), boxes, dict(box=[u0, u1, y0, y1, d0, d1], grey=), open ground, dict(ground= (its height), grey=).
+        self.outside = []
+        self.bright = 1.0               # how far the eye keeps open for the daylight in there: less in a pale house full of glass
         self.air = {}
 
     # ------------------------------------------------------------ the frame
@@ -153,6 +156,35 @@ class Home:
     def paint(self, key, mat, u=None, d=None, y=None, way=None):
         """A part of a room's walls made of something else: between two u, d or y, or the wall that looks `way` (u, d)."""
         self.by(key).paint.append((dict(u=u, d=d, y=y, way=way), mat))
+
+    def block(self, key, area, y0, y1, side, top=None, under="gap", fronts=(), skirt=False):
+        """Something built in, as solid as the walls and lit as they are: a run of cupboards, an island, a boxed-in pipe. `area`
+        in plan (its sides along u and d for `fronts`); `side`, `top`, `under`: what it is made of. `fronts`: (way, [(from, to,
+        y0, y1, material) ...]): doors and drawers on the side that looks `way` (u, d), from and to along that side in u or d.
+        `skirt`: whether the skirting goes round it."""
+        area = tidy(area)
+        self.solid(area, y0, y1)
+        self.blocks.append(dict(room=key, area=area, y0=round(y0, 4), y1=round(y1, 4), side=side, top=top or side, under=under, fronts=list(fronts), skirt=skirt))
+
+    def top(self, key, outline, y, mat, grain="u", fine=1.0, up=1):
+        """A flat face of its own (u, d) at height y, lit as the floors are: a table's top, a rug. The piece under it leaves its own out."""
+        self.tops.append((key, outline if hasattr(outline, "exterior") else Polygon(outline), round(y, 5), mat, grain, fine, up))
+
+    def slab(self, name, key, outline, y0, y1, mat, r=0.004, u=0.0, d=0.0, turn=0.0, grain="u", edge=None, under=True, season=None):
+        """A top with a worn edge: worktop, table, shelf. `outline` (u, d) round (0, 0), moved to (u, d) and turned; its face is
+        lit as the floors are (`top`), its edge is a piece. `edge`: its section from the foot up, (in, height) pairs, for one
+        that isn't cut straight."""
+        a = math.radians(turn)
+        c, s = math.cos(a), math.sin(a)
+        ring = [(u + c * x - s * z, d + s * x + c * z) for x, z in outline]
+        k = self.own(name, key, season)
+        if edge is None:
+            edge = [(0.0, y0), (0.0, y1 - r), (r * 0.3, y1 - r * 0.3), (r, y1)]
+        inner = rim(k, ring, edge, mat)
+        if under:
+            k.slab(list(Polygon(ring).buffer(-0.001, join_style="mitre").exterior.coords)[:-1], y0, y0 + 0.0005, mat, r=0, under=True)
+        self.top(key, inner, y1, mat, grain)
+        return k
 
     def window(self, a, b, y0, y1, recess, door="", glass=True):
         """An opening in an outer wall from a to b (u, d, on the outside), y0 to y1; `recess`: the area between its frame and the
@@ -194,16 +226,29 @@ class Home:
             self._walls(r, [bands[i] for i in mine], air, [full[i] for i in mine])
             # The floor runs a little under the walls and the ceiling over them: no light through a seam.
             tuck = lambda a, s: unary_union([a, a.buffer(0.005, join_style="mitre").intersection(s)])
-            self._flat(r, tuck(air[0], full[mine[0]]), r.y0, 1, r.floor, 1.0)
-            self._flat(r, tuck(air[-1], full[mine[-1]]), r.y1, -1, r.ceiling, 0.5)
+            self._flat(r, tuck(air[0], full[mine[0]]), r.y0, 1, r.floor, 1.0, full[mine[0]].buffer(0.016 if r.skirt else 0.004, join_style="mitre"))
+            self._flat(r, tuck(air[-1], full[mine[-1]]), r.y1, -1, r.ceiling, 0.5, full[mine[-1]].buffer(0.004, join_style="mitre"))
+            built = [b for b in self.blocks if b["room"] == r.key]
             for k in range(len(mine) - 1):                      # what juts out or is cut in: sills, lintels, ledges
                 y = bands[mine[k]][1]
-                self._flat(r, air[k + 1].difference(air[k].buffer(2e-4)), y, 1, r.sill or r.walls, 1.0)
-                self._flat(r, air[k].difference(air[k + 1].buffer(2e-4)), y, -1, r.walls, 1.0)
+                for up, left, end, face, rest in ((1, air[k + 1].difference(air[k].buffer(2e-4)), "y1", "top", r.sill or r.walls), (-1, air[k].difference(air[k + 1].buffer(2e-4)), "y0", "under", r.walls)):
+                    for b in built:
+                        if abs(b[end] - y) < 2e-4 and left.intersects(b["area"]):
+                            self._flat(r, left.intersection(b["area"].buffer(1e-3, join_style="mitre")), y, up, b[face], 1.0)
+                            left = left.difference(b["area"].buffer(1.5e-3, join_style="mitre"))
+                    self._flat(r, left, y, up, rest, 1.0)
+        for key, area, y, mat, grain, fine, up in self.tops:
+            u0, d0, u1, d1 = area.bounds
+            c = self._chart(key, u1 - u0, d1 - d0, fine)
+            metres = (lambda a, b: (a, b)) if grain == "u" else (lambda a, b: (b, a))
+            self._polygon(key, mat, area, c, (u0, d0), lambda a, b, y=y: (a, y, b), (0, up, 0), metres)
         self.bands, self.full = bands, full
 
-    def _chart(self, room, w, h, fine):
-        self.charts.append(dict(room=room, w=float(w), h=float(h), fine=fine))
+    def _chart(self, room, w, h, fine, seen=None, lo=(0, 0)):
+        """A place on the light's picture. `seen`: the part of it that is in sight; the rest (under the skirting, in the seams)
+        gets the light of what lies beside it, or its darkness would show along every edge."""
+        rings = [[round(float(v), 3) for q in list(ring.coords)[:-1] for v in (q[0] - lo[0], q[1] - lo[1])] for p in polygons(seen, 1e-3) for ring in (p.exterior, *p.interiors)] if seen is not None else []
+        self.charts.append(dict(room=room, w=float(w), h=float(h), fine=fine, seen=rings))
         return len(self.charts) - 1
 
     def _polygon(self, room, mat, poly, chart, lo, point, n, metres):
@@ -224,14 +269,30 @@ class Home:
             q = np.array(pts)[:, :2]
             self.faces.append(dict(room=room, mat=self.palette(mat), P=np.array([point(*c) for c in q]), N=np.array(n, float), uv=np.array([metres(*c) for c in q]), chart=chart, at=q - np.array(lo), F=np.array(F)))
 
-    def _flat(self, r, area, y, up, mat, fine):
+    def _flat(self, r, area, y, up, mat, fine, hidden=None):
         for p in polygons(tidy(area), 2e-4):
             u0, d0, u1, d1 = p.bounds
-            c = self._chart(r.key, u1 - u0, d1 - d0, fine)
+            c = self._chart(r.key, u1 - u0, d1 - d0, fine, None if hidden is None else p.difference(hidden), (u0, d0))
             self._polygon(r.key, mat, p, c, (u0, d0), lambda a, b: (a, y, b), (0, up, 0), lambda a, b: (a, b))
 
+    def _rules(self, r):
+        """What the sides of what is built in are made of, before the room's own paint."""
+        out = []
+        for b in self.blocks:
+            if b["room"] != r.key:
+                continue
+            u0, d0, u1, d1 = b["area"].bounds
+            for way, cells in b["fronts"]:
+                at = (u1 if way[0] > 0 else u0) if way[0] else (d1 if way[1] > 0 else d0)
+                for a0, a1, y0, y1, mat in cells:
+                    out.append((dict(u=(at, at) if way[0] else (a0, a1), d=(a0, a1) if way[0] else (at, at), y=(y0, y1), way=way), mat))
+            for way in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                at = (u1 if way[0] > 0 else u0) if way[0] else (d1 if way[1] > 0 else d0)
+                out.append((dict(u=(at, at) if way[0] else (u0, u1), d=(d0, d1) if way[0] else (at, at), y=(b["y0"], b["y1"]), way=way), b["side"]))
+        return out + r.paint
+
     def _walls(self, r, bands, air, full):
-        planes = {}
+        planes, rules = {}, self._rules(r)
         for (lo, hi), a, s in zip(bands, air, full):
             near = s.buffer(0.001)
             for p in polygons(a):
@@ -255,12 +316,13 @@ class Home:
             n, off, t = (key[0], key[1]), key[2], (key[1], -key[0])
             for p in polygons(tidy(unary_union(boxes)), 2e-4):
                 s0, y0, s1, y1 = p.bounds
-                c = self._chart(r.key, s1 - s0, y1 - y0, 1.0 if y1 - y0 > 0.6 else 1.0)
+                low = box(s0 - 1, r.y0 - 1, s1 + 1, r.y0 + r.skirt + 0.012)
+                c = self._chart(r.key, s1 - s0, y1 - y0, 1.0, p.difference(low) if r.skirt and y0 < r.y0 + 0.01 and y1 > r.y0 + r.skirt + 0.1 else None, (s0, y0))
                 point = lambda s, y: (n[0] * off + t[0] * s, y, n[1] * off + t[1] * s)
                 metres = lambda s, y: (s - s0, y - r.y0)
                 left = p
                 parts = []
-                for rule, mat in r.paint:
+                for rule, mat in rules:
                     if rule["way"] and (rule["way"][0] * n[0] + rule["way"][1] * n[1]) < 0.99:
                         continue
                     a, b = s0 - 1, s1 + 1
@@ -296,12 +358,12 @@ class Home:
             walls = self.full[mine[0]]
             strip = walls.buffer(thick, join_style="mitre").intersection(air[0])
             recess = unary_union([q for q, _, _ in r.recess] or [Polygon()])
-            strip = strip.difference(recess.buffer(0.002))
+            strip = strip.difference(recess.buffer(0.002)).difference(unary_union([b["area"].buffer(thick + 0.001, join_style="mitre") for b in self.blocks if b["room"] == r.key and not b["skirt"]] or [Polygon()]))
             k = self.own("skirting", r.key)
             for p in polygons(tidy(strip), 1e-4):
                 for q in pieces_of(p):
                     if q.length > 0.12:
-                        k.slab(list(q.exterior.coords)[:-1], r.y0, r.y0 + r.skirt, mat, r=0.002, under=False)
+                        k.slab(list(q.exterior.coords)[:-1], r.y0 - 0.003, r.y0 + r.skirt, mat, r=0.002, under=False)
 
     # ------------------------------------------------------------ pieces and where they stand
     def kit(self, name):
@@ -505,11 +567,11 @@ class Home:
             pieces.append(dict(name=name, groups=groups, big=bool(getattr(k, "big", True))))
         np.savez(work / "pieces.npz", **{f"{i}_{c}": v for i, b in enumerate(blobs) for c, v in zip("PNTMF", b)})
         head = dict(
-            key=self.key, size=size, dens=dens, pad=pad, at=[[int(x), int(y), int(a)] for x, y, a in at], charts=[dict(w=round(c["w"], 5), h=round(c["h"], 5), fine=c["fine"], room=c["room"]) for c in self.charts],
+            key=self.key, size=size, dens=dens, pad=pad, at=[[int(x), int(y), int(a)] for x, y, a in at], charts=[dict(w=round(c["w"], 5), h=round(c["h"], 5), fine=c["fine"], room=c["room"], seen=c["seen"]) for c in self.charts],
             palette=[dict(r, linear=lin(r["color"])) for r in rows], kinds=KINDS, origin=self.origin, corner=self.corner, u=self.uvec, d=self.dvec, ground=self.ground, faces=starts,
             rooms=[dict(key=r.key, y0=r.y0, y1=r.y1, eye=[float(v) for v in r.eye], at=self.world(np.array(r.eye)).tolist(), box=[float(v) for v in r.box],
                         area=[[round(float(v), 3) for q in list(p.exterior.coords)[:-1] for v in q] for p in polygons(r.area, 0.05)]) for r in self.rooms],
-            through=self.through(), lamps=lamps, pieces=pieces, probes=grid, outside=self.outside,
+            through=self.through(), lamps=lamps, pieces=pieces, probes=grid, outside=self.outside, bright=self.bright,
             places=[dict(p, piece=list(self.pieces).index(p["piece"])) for p in self.places],
         )
         (work / "rooms.json").write_text(json.dumps(head), encoding="utf-8", newline="")
@@ -518,6 +580,47 @@ class Home:
         print(f"{self.key}: {len(self.rooms)} rooms, {len(self.faces)} faces on {len(self.charts)} charts ({area:.0f} m2, {dens:.1f} texels a metre), {len(self.pieces)} pieces in {len(self.places)} places, "
               f"{tri} triangles built, {len(arrays['things_F'])} shown, {len(arrays['things_P'])} lit corners, {len(rows)} colours, {len(lamps)} lamps, {len(probes)} probes, {len(head['through'])} openings")
         return head
+
+
+def rim(k, ring, edge, mat, color=None):
+    """The edge of a slab all round `ring` (u, d): `edge` its section from the foot up, (how far in, height) pairs. Back comes the
+    outline its top begins at."""
+    p = orient(Polygon(ring), 1.0)
+    pts = np.array(p.exterior.coords[:-1])
+    out = []                                                      # long sides cut up, for the light
+    for a, b in zip(pts, np.roll(pts, -1, axis=0)):
+        n = max(1, math.ceil(float(np.linalg.norm(b - a)) / k.cut))
+        out += [a + (b - a) * i / n for i in range(n)]
+    pts = np.array(out)
+    n = len(pts)
+    to, back = np.roll(pts, -1, axis=0) - pts, pts - np.roll(pts, 1, axis=0)
+    to, back = to / np.linalg.norm(to, axis=1, keepdims=True), back / np.linalg.norm(back, axis=1, keepdims=True)
+    na, nb = np.stack([back[:, 1], -back[:, 0]], 1), np.stack([to[:, 1], -to[:, 0]], 1)        # out of a ring that turns left
+    mitre = (na + nb) / np.maximum(0.3, 1 + (na * nb).sum(axis=1, keepdims=True))
+    sharp = (na * nb).sum(axis=1) < 0.8
+    run = np.concatenate([[0], np.cumsum(np.linalg.norm(np.roll(pts, -1, axis=0) - pts, axis=1))])
+    e = np.array(edge, float)
+    step = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(e, axis=0), axis=1))])
+    seg = np.diff(e, axis=0)
+    sn = np.stack([seg[:, 1], seg[:, 0]], 1)
+    sn = sn / np.linalg.norm(sn, axis=1, keepdims=True)           # (out, up) of each stretch of the section
+    P, N, T, F = [], [], [], []
+    for i in range(n):
+        j = (i + 1) % n
+        for q in range(len(seg)):
+            base = len(P)
+            for c, m in ((i, nb[i] if sharp[i] else None), (j, na[j] if sharp[j] else None)):
+                way = m if m is not None else (na[c] + nb[c]) / np.linalg.norm(na[c] + nb[c])
+                for h in (q, q + 1):
+                    near = [sn[v] for v in (h - 1, h) if 0 <= v < len(sn)]
+                    s = near[0] + near[1] if len(near) == 2 and near[0] @ near[1] > 0.55 else sn[q]
+                    at = pts[c] - mitre[c] * e[h][0]
+                    P.append((at[0], e[h][1], at[1]))
+                    N.append((way[0] * s[0], s[1], way[1] * s[0]))
+                    T.append((run[i + 1] if c == j else run[i], step[h]))
+            F += [(base, base + 1, base + 3), (base, base + 3, base + 2)]
+    k.add(P, N, T, F, mat, color)
+    return Polygon(pts - mitre * e[-1][0])
 
 
 def seamed(g, pts):

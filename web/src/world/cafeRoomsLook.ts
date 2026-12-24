@@ -207,7 +207,9 @@ const THINGS = /* glsl */ `${START}
   }
   #ifndef SP_LOW
   else if ( spKind == K_PICTURE ) {
+    #ifdef SP_ART
     c = min( texture2D( spArt, g ).rgb * 1.5, 0.85 ); // painted for a brighter room (world/cafeArt.ts)
+    #endif
     spRough = 0.34;
   }
   #else
@@ -553,7 +555,7 @@ export class CafeRoomsLook {
   }
 
   private pars(use: Use): string {
-    return `${this.defines}${use === 'shell' ? '#define SP_SHELL\n' : ''}${PARS}${this.pictures.seen ? MIRROR : ''}${this.pictures.art && use !== 'shell' && use !== 'cut' ? 'uniform sampler2D spArt;\n' : ''}${use === 'cut' ? '' : WOOD}${use === 'glass' ? '#define SP_GLASS\n' : ''}${this.extra?.pars ?? ''}`;
+    return `${this.defines}${use === 'shell' ? '#define SP_SHELL\n' : ''}${PARS}${this.pictures.seen ? MIRROR : ''}${this.pictures.art && use !== 'shell' && use !== 'cut' ? '#define SP_ART\nuniform sampler2D spArt;\n' : ''}${use === 'cut' ? '' : WOOD}${use === 'glass' ? '#define SP_GLASS\n' : ''}${this.extra?.pars ?? ''}`;
   }
 
   /** Medium and up: a lit material of three's, its light and what it mirrors the rooms' own. */
@@ -608,17 +610,18 @@ export class CafeRoomsLook {
   /**
    * The light now: `night` 0 to 1, `sun`: how much of midwinter's clear sun shines (0: cloud or night), `through`: how
    * much of the sun itself is drawn falling in (it fades out far from the eye). `lit`: how far the lamps are on (a home's
-   * are not all on by day).
+   * are not all on by day). `open`: how far the eye keeps open for the daylight in there (less in a pale house full of glass).
    */
-  day(night: number, sun: number, through = 1, lit = 1): void {
+  day(night: number, sun: number, through = 1, lit = 1, open = 1): void {
     const u = this.uniforms;
-    const day = Math.max(0.015, 1 - night);
+    const wide = open + (1 - open) * night;
+    const day = Math.max(0.015, 1 - night) * wide;
     const lamps = LAMPS * (0.92 - 0.42 * night) * lit; // the eye opens up at night (world/weather.ts)
-    (u.spGain.value as THREE.Vector3).set(lamps, FLAMES * (0.92 - 0.42 * night) * this.flicker, BOUNCE * sun);
+    (u.spGain.value as THREE.Vector3).set(lamps, FLAMES * (0.92 - 0.42 * night) * this.flicker, BOUNCE * sun * wide);
     (u.spDay.value as THREE.Color).copy(SKY).multiplyScalar(day);
     (u.spLampsSeen.value as THREE.Color).setScalar(lamps / Math.PI);
     (u.spDaySeen.value as THREE.Color).copy(SKY).multiplyScalar(day / Math.PI / SKY_SEEN);
-    u.spSun.value = sun > 0.01 ? through : 0;
+    u.spSun.value = sun > 0.01 ? through * wide : 0;
   }
 
   /** The light's strengths now, for what else stands in the rooms (world/homeAir.ts): the objects the shaders read, never copies. */

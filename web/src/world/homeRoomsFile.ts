@@ -18,6 +18,8 @@ export interface HomeHead extends PackHead {
   volume: { size: [number, number, number]; lo: [number, number]; step: [number, number]; ys: number[]; scale: [number, number, number, number] };
   /** Rooms that run into each other: what shines there mirrors both, half and half between them */
   zones: [number, number, number][];
+  /** How far the eye keeps open for the daylight in there (1: as in the café; less in a pale house full of glass) */
+  open: number;
 }
 
 /** The pictures in the file, as webp: the lamps' light on the faces, the day's, which way it comes from, and what each room mirrors. */

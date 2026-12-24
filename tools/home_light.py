@@ -233,6 +233,8 @@ def outside():
                     continue
                 for s in o.material_slots:
                     s.material = grey(item.get("grey", 0.45))
+                if o.parent is None or o.parent.type != "MESH":
+                    o.matrix_world = Matrix.Translation((0, 0, item.get("lift", 0.0))) @ o.matrix_world
         elif "box" in item:                                  # u0, u1, y0, y1, d0, d1
             u0, u1, y0, y1, d0, d1 = item["box"]
             P = world(np.array([(u, y, d) for u in (u0, u1) for y in (y0, y1) for d in (d0, d1)]))
@@ -240,9 +242,11 @@ def outside():
             me.from_pydata([V(p) for p in P], [], [(0, 1, 3, 2), (4, 6, 7, 5), (0, 4, 5, 1), (2, 3, 7, 6), (0, 2, 6, 4), (1, 5, 7, 3)])
             me.materials.append(grey(item.get("grey", 0.45)))
             scene.collection.objects.link(bpy.data.objects.new("box", me))
+    land = next((item for item in HEAD["outside"] if "ground" in item), dict(ground=-0.1))
+    y = land["ground"]
     me = bpy.data.meshes.new("ground")
-    me.from_pydata([(-150, -150, -0.07), (150, -150, -0.07), (150, 150, -0.07), (-150, 150, -0.07)], [], [(0, 1, 2, 3)])
-    me.materials.append(grey(0.2))
+    me.from_pydata([(-150, -150, y), (150, -150, y), (150, 150, y), (-150, 150, y)], [], [(0, 1, 2, 3)])
+    me.materials.append(grey(land.get("grey", 0.2)))
     scene.collection.objects.link(bpy.data.objects.new("ground", me))
 
 

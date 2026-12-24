@@ -22,7 +22,7 @@ from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageDraw
 
 STEP = 0.00025          # metres a step of a place in a piece
 GRAIN = 0.0003          # and of its grain
@@ -65,6 +65,11 @@ def balanced(a, share=0.24):
     return a * (1 - share) + (a @ np.array([0.25, 0.6, 0.15]))[..., None] * share
 
 
+def held(a, top):
+    """Light kept against `top`: what is brighter keeps its colour (cut off colour by colour it turned yellow, then green)."""
+    return np.sqrt(np.clip(a / top / np.maximum(1, a.max(axis=-1, keepdims=True) / top), 0, 1))
+
+
 def eased(light, faces):
     """A corner that lies in or against something else got no light, and would darken a whole face: it takes a share of what
     the corners round it have."""
@@ -101,13 +106,15 @@ def evened(light, pts, n, faces, rounds=3):
     return out
 
 
-def leaf_light(rows, n):
+def leaf_light(rows, pts, n):
     """A door's leaf swings, and its light was worked out as it stands shut: each of its sides gets that side's own light without
-    what its panels and handle cast on it, the edges what lies between."""
+    what its panels and handle cast on it. A moulding's edge lies on one side and gets that side's too, the leaf's own edge goes
+    from the one to the other. `pts` and `n` in the piece's own axes: its thickness along z."""
     flat = np.abs(n[:, 2]) > 0.9
     side = [rows[flat & (n[:, 2] * s > 0)] for s in (-1, 1)]
-    mean = [np.percentile(r, 60, axis=0) if len(r) else rows.mean(axis=0) for r in side]
-    t = np.clip(n[:, 2:3] * 0.5 + 0.5, 0, 1)
+    mean = [np.percentile(r, 75, axis=0) if len(r) else rows.mean(axis=0) for r in side]
+    lo, hi = np.median(pts[flat & (n[:, 2] < 0), 2]), np.median(pts[flat & (n[:, 2] > 0), 2])
+    t = np.where(flat, n[:, 2] > 0, np.clip((pts[:, 2] - lo) / (hi - lo), 0, 1))[:, None]
     even = mean[0] * (1 - t) + mean[1] * t
     return even * 0.75 + np.clip(rows, 0.6 * even, 1.5 * even) * 0.25
 
@@ -251,6 +258,35 @@ def way_of(light, k):
     return v / (1 + np.linalg.norm(v, axis=2, keepdims=True))
 
 
+def shown(a, rings, k, along):
+    """What lies out of sight in a chart (under the skirting, in the seams) gets the light of what lies beside it. `rings`: the
+    part in sight, in metres; `k` texels a metre."""
+    h, w = a.shape[:2]
+    m = Image.new("L", (w, h), 0)
+    draw = ImageDraw.Draw(m)
+    sizes = [abs(sum(r[i] * r[(i + 3) % len(r)] - r[(i + 2) % len(r)] * r[i + 1] for i in range(0, len(r), 2))) for r in rings]
+    for r, _ in sorted(zip(rings, sizes), key=lambda v: -v[1]):                 # the largest first: a hole lies in what is round it
+        pts = [(r[i] * k - 0.5, r[i + 1] * k - 0.5) if along else (r[i + 1] * k - 0.5, r[i] * k - 0.5) for i in range(0, len(r), 2)]
+        inside = m.getpixel((min(w - 1, max(0, round(pts[0][0]))), min(h - 1, max(0, round(pts[0][1])))))
+        draw.polygon(pts, fill=0 if inside else 255)
+    ok = np.asarray(m) > 0
+    if not ok.any():
+        return a
+    out, ok = np.where(ok[..., None], a, 0.0), ok.copy()
+    for _ in range(max(6, int(0.2 * k))):
+        if ok.all():
+            break
+        p, o = np.pad(out, ((1, 1), (1, 1), (0, 0))), np.pad(ok, 1).astype(float)
+        total, n = np.zeros_like(out), np.zeros(ok.shape)
+        for dy, dx in ((0, 1), (2, 1), (1, 0), (1, 2)):
+            total += p[dy:dy + h, dx:dx + w]
+            n += o[dy:dy + h, dx:dx + w]
+        new = ~ok & (n > 0)
+        out[new] = total[new] / n[new][:, None]
+        ok |= new
+    return np.where(ok[..., None], out, a).astype(a.dtype)
+
+
 def webp(a, quality, name):
     """`a` (0 to 1) as a webp's bytes."""
     im = Image.fromarray(np.round(np.clip(a, 0, 1) * 255).astype(np.uint8))
@@ -277,10 +313,13 @@ def charts(light, head):
         whole = (slice(y, y + h + 2 * pad), slice(x, x + w + 2 * pad))
         lamps = raw[0][inner]
         day = np.stack([raw[i][inner].mean(axis=2) for i in (1, 2, 3)], axis=2)
-        top = [max(1e-4, float(np.percentile(lamps, 99.8)) * 1.02), *[max(1e-4, float(np.percentile(day[:, :, i], 99.8)) * 1.02) for i in range(3)]]
+        if c["seen"]:
+            both = shown(np.concatenate([lamps, day], axis=2), c["seen"], k, along)
+            lamps, day = both[:, :, :3], both[:, :, 3:]
+        top = [max(1e-4, float(np.percentile(lamps.max(axis=2), 99.9)) * 1.02), *[max(1e-4, float(np.percentile(day[:, :, i], 99.8)) * 1.02) for i in range(3)]]
         tops.append(top)
-        for page, a, s in ((pages[0], lamps, np.array([top[0]] * 3)), (pages[1], day, np.array(top[1:]))):
-            page[whole] = np.pad(np.sqrt(np.clip(a / s, 0, 1)), ((pad, pad), (pad, pad), (0, 0)), "edge")
+        for page, a in ((pages[0], held(lamps, top[0])), (pages[1], np.sqrt(np.clip(day / np.array(top[1:]), 0, 1)))):
+            page[whole] = np.pad(a, ((pad, pad), (pad, pad), (0, 0)), "edge")
         for page, a in ((ways[0], lamps.mean(axis=2)), (ways[1], day[:, :, 0])):
             v = way_of(a, k)
             page[whole] = np.pad(v if along else v[:, :, ::-1], ((pad, pad), (pad, pad), (0, 0)), "edge")
@@ -358,14 +397,14 @@ def pack(work, path):
             at += n
             rows = evened(eased(rows, F), pts, N, F)
             if "door" in p:
-                rows = leaf_light(rows, N)
+                rows = leaf_light(rows, P, N)
             rows = sheer_light(rows, pts, N, kinds[M.astype(int)], sheer)
             rows[glows[M.astype(int)]] = 0
             every.append(rows)
     assert at == len(lit), "the light was made for other rooms: run tools/home_light.py again"
     every = np.concatenate(every)
     scale = [float(np.percentile(v, 99.7)) if len(v) else 1e-4 for v in (every[every[:, a] > 0][:, a:b] for a, b in ((0, 3), (3, 4), (4, 5), (5, 6)))]
-    out.put(np.round(np.sqrt(np.clip(every / np.array([scale[0]] * 3 + scale[1:]), 0, 1)) * 255), 8)
+    out.put(np.round(np.concatenate([held(every[:, :3], scale[0]), *[held(every[:, i:i + 1], scale[i - 2]) for i in (3, 4, 5)]], axis=1) * 255), 8)
 
     pages, ways, tops = charts(light, head_)
     tops = np.array(tops)
@@ -397,7 +436,7 @@ def pack(work, path):
         floors=[r["y0"] for r in rooms], areas=[r["area"] for r in rooms],
         corner=[round(v, 5) for v in head_["corner"]], u=[round(v, 6) for v in head_["u"]], d=[round(v, 6) for v in head_["d"]], floor=0,
         origin=[round(v, 5) for v in head_["origin"]], ground=round(head_["ground"], 4),
-        volume=dict(head_["probes"], scale=air_scale), zones=head_.get("zones", []),
+        volume=dict(head_["probes"], scale=air_scale), zones=head_.get("zones", []), open=head_["bright"],
     )
     with ProcessPoolExecutor(8) as pool:
         sheet = seen(work, head_, pool)

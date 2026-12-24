@@ -376,7 +376,7 @@ export class HomeRooms {
     const way = this.way.copy(sun.position).sub(sun.target.position).normalize();
     const share = Math.min(1, sun.intensity / WINTER_SUN) * (1 - night) * Math.max(0, way.dot(SUN)) ** 3;
     const lit = LAMPS_DAY + (1 - LAMPS_DAY) * THREE.MathUtils.smoothstep(night, 0.05, 0.5);
-    d.look.day(night, share, inside ? 1 : 1 - THREE.MathUtils.smoothstep(far, SUN_NEAR, SUN_FAR), lit);
+    d.look.day(night, share, inside ? 1 : 1 - THREE.MathUtils.smoothstep(far, SUN_NEAR, SUN_FAR), lit, head.open);
     d.look.tick(now);
     if (inside) {
       const c = d.air.lightAt(eye.x, eye.y - 0.4, eye.z, this.tint);

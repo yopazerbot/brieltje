@@ -19,7 +19,11 @@ export interface HomeSurfaces {
   relief: THREE.DataArrayTexture;
 }
 
+/** The kinds this module draws: one that a home's file doesn't name yet is never met in it */
+const KINDS = ['OAK', 'MATT', 'QUARTZ', 'CONCRETE', 'LINEN', 'SHEER', 'BOUCLE', 'RUG', 'KNIT', 'PAGES', 'LIMEWASH', 'TILE_BIG', 'TILE_STONE', 'TILE_STICK', 'PLANKS', 'PLANKS_D'];
+
 const PARS = /* glsl */ `
+${KINDS.map((k) => `#ifndef K_${k}\n#define K_${k} -1\n#endif`).join('\n')}
 uniform sampler2D hmOak;
 uniform mediump sampler2DArray hmRelief;
 // How high a surface stands at \`g\` in the square \`which\` of the relief, \`metres\` wide; \`lean\` gets its slopes.
