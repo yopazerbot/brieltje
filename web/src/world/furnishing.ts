@@ -4,6 +4,8 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import CATALOGUE from '../../shared/furniture.json';
 import type { World } from './collision';
+import type { FineFurniture, FineUse } from './fineFurniture';
+import type { HomeAir } from './homeAir';
 import type { FixtureSpec } from './houseData';
 import { mood } from './mood';
 import { drawDartboard } from './dartboard';
@@ -17,6 +19,9 @@ import { drawCode, drawDesktop, drawLlama, drawPainting, drawPrint, drawRide, wa
  * A few are models made in Blender (the office chair, the soundbar), turned into
  * the same coloured parts. Screens and light strips are separate small meshes
  * that follow their piece: the indoor-bike screen shows a ride that moves.
+ *
+ * Medium and up draw most of them finer (world/fineFurniture.ts), and all of them in the light of the rooms they stand in
+ * where a home has that (world/homeAir.ts): `finer`. What you walk into, shoot at and pick up stays the simple shape.
  */
 
 export interface Piece {
@@ -1451,6 +1456,38 @@ const NO_BLOCK = new Set([...HANGING, 'islandlamps', 'domelamp', 'speaker', 'rel
 // Fixtures flat on a wall, the ceiling, the seat or the floor: their shadows would hardly show.
 const NO_SHADOW = new Set(['speaker', 'relief', 'painting', 'llama', 'dartboard', 'cubeshelves', 'wallshelf', 'cushion', 'cushiongrey', 'books', 'traintrack']);
 
+/** Lamps whose finer shape has its own bulbs and glass */
+const OWN_LAMPS = new Set(['pendants', 'globes', 'rattandome', 'tracklight']);
+/** Metres from a piece at which the finer shapes are fetched */
+const FINE_FROM = 60;
+/** How high over the floor, or over a rug, the shade of a piece lies */
+const SHADE_AT = 0.004;
+const ON_RUG = 0.0225;
+
+/** What it takes to draw the furniture finer, and in the light of the homes' rooms. */
+export interface FineDeps {
+  renderer: THREE.WebGLRenderer;
+  /** Compiles what hangs in a group of its own, beside the game (main.ts precompile) */
+  prepare: (o: THREE.Object3D) => Promise<unknown>;
+  /** Whether this preset draws it so: Medium and up, never a phone */
+  on: () => boolean;
+  /** The light in the air of the rooms that have theirs now, and that of the room (x, y, z) lies in, or null (world/insides.ts) */
+  airs: () => HomeAir[];
+  airAt: (x: number, y: number, z: number) => HomeAir | null;
+}
+
+/** A piece drawn finer is still hit where its simple shape is. */
+function hitPlainly(mesh: THREE.InstancedMesh, item: string): void {
+  mesh.raycast = (ray, hits) => {
+    const { geometry, material } = mesh;
+    mesh.geometry = itemGeometry(item);
+    mesh.material = materialsOf(mesh.geometry);
+    THREE.InstancedMesh.prototype.raycast.call(mesh, ray, hits);
+    mesh.geometry = geometry;
+    mesh.material = material;
+  };
+}
+
 /** The outline of a piece on the floor (for collision and the minimap). */
 export function footprint(p: Piece): [number, number][] {
   const [w, d] = ITEMS.find((i) => i.id === p.item)!.size;
@@ -1472,11 +1509,18 @@ export class Furnishing {
    */
   visible: (p: Piece) => boolean = () => true;
   readonly pieces = new Map<number, Piece>();
-  private meshes = new Map<string, { mesh: THREE.InstancedMesh; ids: number[] }>();
+  /** By item, place and light: its meshes (the first is the one a ray finds) and the pieces they draw */
+  private meshes = new Map<string, { meshes: THREE.InstancedMesh[]; ids: number[] }>();
   private shown = new THREE.Group();
   private rides: THREE.Mesh[] = [];
   private rideClock = 0;
   private rideFrame = 0;
+  private deps: FineDeps | null = null;
+  private fine: FineFurniture | null = null;
+  private asked = false;
+  /** The rooms' light the pieces are drawn in now */
+  private airs: HomeAir[] = [];
+  private turn = 0;
 
   constructor(private world: World) {
     this.group.add(this.shown);
@@ -1485,11 +1529,7 @@ export class Furnishing {
 
   /** A model came in: draw every kind again with it. */
   refresh(): void {
-    for (const entry of this.meshes.values()) {
-      entry.mesh.removeFromParent();
-      entry.mesh.dispose();
-    }
-    this.meshes.clear();
+    for (const key of [...this.meshes.keys()]) this.dropMeshes(key);
     geometries.clear();
     this.rebuild();
   }
@@ -1500,6 +1540,7 @@ export class Furnishing {
    * their day look instead of turning a third brighter and washed out. The lamps glow on as they are.
    */
   update(dt: number, eye: THREE.Vector3): void {
+    if (this.deps) this.follow(this.deps, eye);
     if (shows) {
       const screen = 1 / (1 + mood.night);
       for (const k of ['ride', 'desktop', 'code'] as const) (shows[k] as THREE.MeshBasicMaterial).color.setScalar(screen);
@@ -1511,6 +1552,92 @@ export class Furnishing {
     this.rideFrame = 0;
     drawRide(rideCanvas, this.rideClock);
     rideTexture.needsUpdate = true;
+  }
+
+  /** From now on finer on Medium and up, and in the light of the rooms round it (main.ts). */
+  finer(deps: FineDeps): void {
+    this.deps = deps;
+  }
+
+  /** The finer shapes come with the first piece near the eye and go with the preset; the rooms' light comes and goes with the rooms. */
+  private follow(deps: FineDeps, eye: THREE.Vector3): void {
+    const on = deps.on();
+    if (on && !this.asked) {
+      for (const p of this.pieces.values()) {
+        if (Math.hypot(p.x - eye.x, p.z - eye.z) > FINE_FROM || !this.visible(p)) continue;
+        this.asked = true;
+        void import('./fineFurniture').then((m) => m.fineFurniture(deps.renderer)).then((fine) => {
+          if (deps.on()) {
+            this.fine = fine;
+            void this.swap(deps);
+          } else {
+            fine.dispose();
+            this.asked = false;
+          }
+        }).catch((e) => console.warn('furniture', e)); // the simple shapes stay
+        break;
+      }
+    }
+    if (!on && this.asked && this.fine) {
+      const { fine } = this;
+      this.fine = null;
+      this.asked = false;
+      this.airs = [];
+      this.refresh();
+      fine.dispose();
+      return;
+    }
+    const airs = on ? deps.airs() : [];
+    if (airs.length !== this.airs.length || airs.some((a, i) => a !== this.airs[i])) {
+      const gone = this.airs.some((a) => !airs.includes(a));
+      this.airs = airs;
+      if (gone) this.refresh(); // its light went with it
+      else void this.swap(deps);
+    }
+    this.fine?.light(mood.night);
+  }
+
+  /** Drawn anew once the graphics chip has the shaders for it: no frame waits. */
+  private async swap(deps: FineDeps): Promise<void> {
+    const turn = ++this.turn;
+    const aside = new THREE.Group();
+    const seen = new Set<THREE.Material>();
+    for (const p of this.pieces.values()) {
+      if (!this.visible(p)) continue;
+      for (const { geometry, material } of this.drawnWith(p.item, this.airOf(p))) {
+        if ([material].flat().every((m) => seen.has(m))) continue;
+        [material].flat().forEach((m) => seen.add(m));
+        const stand = new THREE.InstancedMesh(geometry, material, 1);
+        stand.castShadow = stand.receiveShadow = true;
+        aside.add(stand);
+      }
+    }
+    await deps.prepare(aside).catch(() => undefined);
+    for (const m of aside.children as THREE.InstancedMesh[]) m.dispose();
+    if (turn === this.turn) this.refresh();
+  }
+
+  /** The light of the room a piece stands in, or null: the game's own. */
+  private airOf(p: Piece): HomeAir | null {
+    return this.airs.length ? this.deps!.airAt(p.x, p.y + 0.5, p.z) : null;
+  }
+
+  /** What an item is drawn with now, in the light of `air`. */
+  private drawnWith(item: string, air: HomeAir | null): { use: FineUse; geometry: THREE.BufferGeometry; material: THREE.Material | THREE.Material[] }[] {
+    const lit = (m: THREE.Material) => (air ? air.lit(m) : m);
+    const fine = this.fine?.parts(item);
+    if (fine) return fine.map((p) => ({ ...p, material: lit(p.material) }));
+    const geometry = itemGeometry(item);
+    const m = materialsOf(geometry);
+    return [{ use: 'things', geometry, material: Array.isArray(m) ? m.map(lit) : lit(m) }];
+  }
+
+  private dropMeshes(key: string): void {
+    for (const m of this.meshes.get(key)?.meshes ?? []) {
+      m.removeFromParent();
+      m.dispose();
+    }
+    this.meshes.delete(key);
   }
 
   /** Draw again (the answer of `visible` changed). */
@@ -1549,9 +1676,9 @@ export class Furnishing {
 
   /** The piece hit by a ray and how far along it (m), if any. */
   pickHit(raycaster: THREE.Raycaster): { piece: Piece; distance: number } | null {
-    const hit = raycaster.intersectObjects([...this.meshes.values()].map((m) => m.mesh), false)[0];
+    const hit = raycaster.intersectObjects([...this.meshes.values()].map((m) => m.meshes[0]), false)[0];
     if (!hit || hit.instanceId === undefined) return null;
-    const entry = [...this.meshes.values()].find((m) => m.mesh === hit.object);
+    const entry = [...this.meshes.values()].find((m) => m.meshes[0] === hit.object);
     const id = entry?.ids[hit.instanceId];
     const piece = id === undefined ? undefined : this.pieces.get(id);
     return piece ? { piece, distance: hit.distance } : null;
@@ -1559,55 +1686,97 @@ export class Furnishing {
 
   /** One instanced mesh per kind of furniture; collision boxes for everything but rugs. */
   private rebuild(): void {
-    // One instanced mesh per kind and per place: with the house, or away from it.
+    // One instanced mesh per kind and per place (with the house, or away from it) and per light it stands in.
     const byItem = new Map<string, Piece[]>();
     for (const p of this.pieces.values()) {
       if (!this.visible(p)) {
         this.world.setMoving(`furn-${p.id}`, null); // inside a home that is not open to this page: neither drawn nor in the way
         continue;
       }
-      const key = `${p.item}|${this.homeArea(p.x, p.z) ? 'home' : 'away'}`;
+      const air = this.airOf(p);
+      const key = `${p.item}|${this.homeArea(p.x, p.z) ? 'home' : 'away'}|${air ? this.airs.indexOf(air) : ''}`;
       if (!byItem.has(key)) byItem.set(key, []);
       byItem.get(key)!.push(p);
     }
-    for (const [item, entry] of this.meshes) {
-      if (!byItem.has(item)) {
-        entry.mesh.removeFromParent();
-        entry.mesh.dispose();
-        this.meshes.delete(item);
-      }
-    }
+    for (const key of [...this.meshes.keys()]) if (!byItem.has(key)) this.dropMeshes(key);
     const m = new THREE.Matrix4();
     const q = new THREE.Quaternion();
     const up = new THREE.Vector3(0, 1, 0);
     for (const [key, list] of byItem) {
       const item = list[0].item;
-      const home = key.endsWith('|home');
+      const home = key.split('|')[1] === 'home';
       let entry = this.meshes.get(key);
-      if (!entry || entry.mesh.instanceMatrix.count < list.length) {
-        entry?.mesh.removeFromParent();
-        entry?.mesh.dispose();
-        const geo = itemGeometry(item);
-        const mesh = new THREE.InstancedMesh(geo, materialsOf(geo), Math.max(4, list.length * 2));
-        mesh.castShadow = mesh.receiveShadow = true;
-        mesh.userData.material = 'oak';
-        mesh.name = `furniture:${item}`;
-        (home ? this.group : this.away).add(mesh);
-        entry = { mesh, ids: [] };
+      if (!entry || entry.meshes[0].instanceMatrix.count < list.length) {
+        this.dropMeshes(key);
+        const finer = !!this.fine?.parts(item);
+        const meshes = this.drawnWith(item, this.airOf(list[0])).map(({ use, geometry, material }, i) => {
+          const mesh = new THREE.InstancedMesh(geometry, material, Math.max(4, list.length * 2));
+          mesh.castShadow = use === 'things';
+          mesh.receiveShadow = true;
+          mesh.userData.material = 'oak';
+          mesh.name = `furniture:${item}${use === 'things' ? '' : ` ${use}`}`;
+          if (use === 'glass') mesh.renderOrder = -1; // before the windows' panes, whichever side you look from
+          if (i) mesh.userData.ignoreRay = true;
+          else if (finer) hitPlainly(mesh, item);
+          (home ? this.group : this.away).add(mesh);
+          return mesh;
+        });
+        entry = { meshes, ids: [] };
         this.meshes.set(key, entry);
       }
       entry.ids = list.map((p) => p.id);
       list.forEach((p, i) => {
-        entry!.mesh.setMatrixAt(i, m.compose(new THREE.Vector3(p.x, p.y, p.z), q.setFromAxisAngle(up, p.yaw), new THREE.Vector3(1, 1, 1)));
+        m.compose(new THREE.Vector3(p.x, p.y, p.z), q.setFromAxisAngle(up, p.yaw), new THREE.Vector3(1, 1, 1));
+        for (const mesh of entry!.meshes) mesh.setMatrixAt(i, m);
         const size = ITEMS.find((it) => it.id === p.item)?.size;
         // Rugs lie flat and lamps hang from the ceiling: you walk over and under them.
         if (size && !p.item.startsWith('rug') && !HANGING.has(p.item)) this.world.setMoving(`furn-${p.id}`, footprint(p), p.y, p.y + size[2]);
       });
-      entry.mesh.count = list.length;
-      entry.mesh.instanceMatrix.needsUpdate = true;
-      entry.mesh.computeBoundingSphere();
+      for (const mesh of entry.meshes) {
+        mesh.count = list.length;
+        mesh.instanceMatrix.needsUpdate = true;
+        mesh.computeBoundingSphere();
+      }
     }
     this.placeExtras();
+    this.placeShade();
+  }
+
+  /** The soft shade of the finer pieces on the floor round them, or on the rug they stand on: one mesh of rectangles. */
+  private placeShade(): void {
+    const { fine } = this;
+    if (!fine) return;
+    const shown = [...this.pieces.values()].filter((p) => this.visible(p));
+    const box = (p: Piece) => new THREE.Box2().setFromPoints(footprint(p).map(([x, z]) => new THREE.Vector2(x, z)));
+    const rugs = shown.filter((p) => p.item.startsWith('rug')).map((p) => ({ y: p.y, box: box(p) }));
+    const at: number[] = [];
+    const uv: number[] = [];
+    const index: number[] = [];
+    for (const p of shown) {
+      const s = fine.shade(p.item);
+      if (!s) continue;
+      const own = box(p);
+      const y = p.y + (rugs.some((r) => Math.abs(r.y - p.y) < 0.1 && r.box.intersectsBox(own)) ? ON_RUG : SHADE_AT);
+      const [x, z, w, d] = s.floor;
+      const [u, v, uw, vd] = s.picture;
+      const c = Math.cos(p.yaw), n = Math.sin(p.yaw), first = at.length / 3;
+      for (const [i, j] of [[0, 0], [1, 0], [1, 1], [0, 1]]) {
+        const px = x + i * w, pz = z + j * d;
+        at.push(p.x + px * c + pz * n, y, p.z - px * n + pz * c);
+        uv.push(u + i * uw, v + j * vd);
+      }
+      index.push(first, first + 1, first + 2, first, first + 2, first + 3);
+    }
+    if (!at.length) return;
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(at, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    g.setIndex(index);
+    const mesh = new THREE.Mesh(g, fine.floor);
+    mesh.renderOrder = -2; // on the floor before any glass
+    mesh.userData.ignoreRay = true;
+    mesh.name = 'furniture:shade';
+    this.shown.add(mesh);
   }
 
   /** Screens and light strips, where their pieces are now. */
@@ -1620,10 +1789,13 @@ export class Furnishing {
     const mats = showMaterials();
     const at = new THREE.Matrix4();
     const local = new THREE.Matrix4();
-    const byShow = new Map<Show, THREE.BufferGeometry[]>();
+    const byAir = new Map<HomeAir | null, Map<Show, THREE.BufferGeometry[]>>();
     for (const p of this.pieces.values()) {
       const size = ITEMS.find((it) => it.id === p.item)?.size;
-      if (!size || !this.visible(p)) continue;
+      if (!size || !this.visible(p) || (OWN_LAMPS.has(p.item) && this.fine?.parts(p.item))) continue;
+      const air = this.airOf(p);
+      if (!byAir.has(air)) byAir.set(air, new Map());
+      const byShow = byAir.get(air)!;
       for (const e of extras(p.item, size)) {
         local.makeRotationY(e.ry ?? 0).setPosition(e.x, e.y, e.z);
         at.makeRotationY(p.yaw).setPosition(p.x, p.y, p.z).multiply(local);
@@ -1640,6 +1812,6 @@ export class Furnishing {
         byShow.get(e.show)!.push(extraGeometry(e).applyMatrix4(at));
       }
     }
-    extraMeshes(byShow, this.shown, 'furniture');
+    for (const [air, byShow] of byAir) extraMeshes(byShow, this.shown, 'furniture', air ? (m) => air.lit(m) : undefined);
   }
 }

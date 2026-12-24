@@ -16,7 +16,8 @@ import type { Bunch, PackHead } from './cafeRoomsPack';
  * On Low and phones the same rooms with fewer triangles, the same light, and none of what shines.
  */
 
-type Use = 'things' | 'cut' | 'glass' | 'shell' | 'outdoors';
+/** `outdoors` and `leaves`: things and what is cut out of strips, in the game's own lights. */
+type Use = 'things' | 'cut' | 'glass' | 'shell' | 'outdoors' | 'leaves';
 
 /**
  * How strong the game takes the light worked out beforehand (as irradiance): the lamps', the flames', what the sun throws back;
@@ -555,14 +556,15 @@ export class CafeRoomsLook {
   }
 
   private pars(use: Use): string {
-    return `${this.defines}${use === 'shell' ? '#define SP_SHELL\n' : ''}${PARS}${this.pictures.seen ? MIRROR : ''}${this.pictures.art && use !== 'shell' && use !== 'cut' ? '#define SP_ART\nuniform sampler2D spArt;\n' : ''}${use === 'cut' ? '' : WOOD}${use === 'glass' ? '#define SP_GLASS\n' : ''}${this.extra?.pars ?? ''}`;
+    return `${this.defines}${use === 'shell' ? '#define SP_SHELL\n' : ''}${PARS}${this.pictures.seen ? MIRROR : ''}${this.pictures.art && use !== 'shell' && use !== 'cut' && use !== 'leaves' ? '#define SP_ART\nuniform sampler2D spArt;\n' : ''}${use === 'cut' || use === 'leaves' ? '' : WOOD}${use === 'glass' ? '#define SP_GLASS\n' : ''}${this.extra?.pars ?? ''}`;
   }
 
   /** Medium and up: a lit material of three's, its light and what it mirrors the rooms' own. */
   private fine(use: Use): THREE.Material {
     const m = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0 });
+    const cut = use === 'cut' || use === 'leaves';
     if (use === 'glass') Object.assign(m, { transparent: true, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true });
-    if (use === 'cut') Object.assign(m, { side: THREE.DoubleSide, alphaTest: 0.5 });
+    if (cut) Object.assign(m, { side: THREE.DoubleSide, alphaTest: 0.5 });
     m.name = `${this.extra?.name ?? 'sparrenhof'} ${use}`;
     m.onBeforeCompile = (shader) => {
       Object.assign(shader.uniforms, this.uniforms);
@@ -579,13 +581,13 @@ export class CafeRoomsLook {
           float spEdge = ( 1.0 - spBody ) * ( 0.04 + 0.62 * spRim );
           float spA = clamp( spBody + spEdge + dot( totalSpecular, vec3( 0.4 ) ), 0.0, 1.0 );
           gl_FragColor = vec4( ( totalDiffuse * spBody + vTone * spBent * spEdge + totalSpecular ) / max( spA, 0.01 ), spA );`);
-      } else f = f.replace('#include <color_fragment>', `#include <color_fragment>\n${use === 'shell' ? withKinds(SHELL, this.extra?.shell) : use === 'cut' ? CUT : withKinds(THINGS, this.extra?.things)}`);
-      if (use !== 'glass' && use !== 'cut') f = f.replace('#include <normal_fragment_maps>', RELIEF);
-      if (use !== 'outdoors') f = f.replace('#include <lights_fragment_begin>', this.begin).replace('#include <lights_fragment_maps>', `${LIGHT}${this.extra?.light ?? ''}`);
+      } else f = f.replace('#include <color_fragment>', `#include <color_fragment>\n${use === 'shell' ? withKinds(SHELL, this.extra?.shell) : cut ? CUT : withKinds(THINGS, this.extra?.things)}`);
+      if (use !== 'glass' && !cut) f = f.replace('#include <normal_fragment_maps>', RELIEF);
+      if (use !== 'outdoors' && use !== 'leaves') f = f.replace('#include <lights_fragment_begin>', this.begin).replace('#include <lights_fragment_maps>', `${LIGHT}${this.extra?.light ?? ''}`);
       shader.fragmentShader = f;
     };
     m.customProgramCacheKey = () => `${this.extra?.name ?? 'sparrenhof'} ${use}`;
-    return use === 'cut' ? softCut(m) : m;
+    return cut ? softCut(m) : m;
   }
 
   /** Low and phones: the colour times the light, nothing more. */

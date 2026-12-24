@@ -1478,6 +1478,7 @@ home.add(furnishing.group);
 const homeArea = new THREE.Box3().setFromObject(built.group).expandByScalar(20);
 furnishing.homeArea = (x, z) => x >= homeArea.min.x && x <= homeArea.max.x && z >= homeArea.min.z && z <= homeArea.max.z;
 scene.add(furnishing.away);
+furnishing.finer({ renderer, prepare: precompile, on: () => !phone && quality !== 'low', airs: () => insides.airs(), airAt: (x, y, z) => insides.airAt(x, y, z) });
 tiles.track(home, new THREE.Box3().setFromObject(built.group));
 let localId = -1;
 // Pieces inside a home are neither drawn nor in the way until the home is open to this page (the starting layout is private
