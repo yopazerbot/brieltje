@@ -600,18 +600,26 @@ def towel(k, w=0.42, h=0.62, mat="towel", seed=2, over=0.0, lean=0.0):
     k.sheet(at, 6, 28 if over else 24, mat, both=True)
 
 
-def bed(k, w=1.8, l=2.05, cover="linen_natural", under="linen_white2", head="boucle_grey", throw="knit_rust", pillows=2, seed=2):
-    """A made bed, its head at the wall (z 0), its foot to -z: an upholstered head in upright channels, a turned-down duvet."""
+def bed(k, w=1.8, l=2.05, cover="linen_natural", under="linen_white2", head="boucle_grey", throw="knit_rust", pillows=2, seed=2, base=None):
+    """A made bed, its head at the wall (z 0), its foot to -z: an upholstered head in upright channels (`head` None: none), a
+    turned-down duvet. `base`: a wood for the box it lies on, which is of the head's cloth without it."""
     hw = w / 2
     n = max(3, round((w + 0.1) / 0.24))
-    for i in range(n):
+    for i in range(n if head else 0):
         a, b = -hw - 0.05 + (w + 0.1) * i / n, -hw - 0.05 + (w + 0.1) * (i + 1) / n
         k.cushion(a + 0.001, b - 0.001, 0.06, 1.06, -0.1, 0.0, head, r=0.035, mid=3, seg=2)
     for x in (-hw + 0.1, hw - 0.1):
         for z in (-l + 0.1, -0.2):
             k.box(x - 0.025, x + 0.025, 0, 0.08, z - 0.025, z + 0.025, "oak_smoked", r=0.003)
-    z0, z1 = -l, -0.095
-    k.cushion(-hw, hw, 0.08, 0.3, z0, z1, head, r=0.03, mid=3)
+    z0, z1 = -l, -0.095 if head else -0.03
+    if base:
+        k.box(-hw + 0.05, hw - 0.05, 0.0, 0.06, z0 + 0.06, z1, "gap", r=0)
+        for s in (-1, 1):
+            k.box(s * (hw - 0.012) - 0.014, s * (hw - 0.012) + 0.014, 0.05, 0.31, z0, z1, base, r=0.004, grain="z")
+        for z in (z0, z1 - 0.028):
+            k.box(-hw + 0.0025, hw - 0.0025, 0.05, 0.31, z, z + 0.028, base, r=0.004, grain="x")
+    else:
+        k.cushion(-hw, hw, 0.08, 0.3, z0, z1, head, r=0.03, mid=3)
     k.cushion(-hw + 0.005, hw - 0.005, 0.295, 0.5, z0 + 0.005, z1, under, r=0.05, mid=3, seg=3)
     f, g = ripple(seed, 0.22, 0.8), ripple(seed + 9, 0.09, 0.22)
     top, drop, r = 0.545, 0.3, 0.055

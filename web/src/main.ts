@@ -172,7 +172,7 @@ import { CAST_LAYER, SHADOW_LAYER, splitTiles, Tiles } from './world/tiles';
 import { Furnishing, buildFixtures, footprint, type Piece } from './world/furnishing';
 import { AloneFurniture } from './world/furnitureStore';
 import { findThing, thingNames, type Thing } from './spawn';
-import { Doors } from './world/doors';
+import { Doors, glassMat } from './world/doors';
 import { Glass } from './world/glass';
 import { BaubleBreak } from './world/baubleBreak';
 import { curtainNight, Curtains } from './world/curtains';
@@ -1454,6 +1454,7 @@ const bigMap = new BigMap(document.getElementById('map-mount')!, house.prisms, h
 // The inside of a home arrives with its right (a code, the admin, or a session the server says has it): world/insides.ts.
 const insides = new Insides({
   renderer, home, scene, world, doors, glass, locks: homeLocks, minimap, bigMap, keyed: keyedMeshes,
+  panes: [glassMat, ...new Set([...built.panes.values()].map((m) => m.material as THREE.Material).filter((m) => m.opacity < 0.5))],
   roofs: house.surroundings?.roofs ?? [],
   walkIn: (id) => (id === 'molenhoek_end' ? endHouse : id === 'kapellenhoek_home' ? brickHouse : id === 'friends_house' ? friendsHouse : id === 'molenhoek_home' ? home6House : null),
   installed: (pack) => insideInstalled(pack),

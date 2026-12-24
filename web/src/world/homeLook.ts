@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { LookExtra } from './cafeRoomsLook';
+import { sharedTexture } from './houseMeshes';
 
 /**
  * What the homes' rooms are made of (world/homeRooms.ts), more than the café's look has (world/cafeRoomsLook.ts, which draws
@@ -7,7 +8,8 @@ import type { LookExtra } from './cafeRoomsLook';
  * tiles. Each is drawn from metres along and across its grain (KINDS and MATS of tools/home_rooms.py).
  *
  * Two pictures come with it, shared by every home and fetched with the first one's rooms: the oak veneer of the stairs, and
- * the relief of what is woven, looped, tufted, knitted and trowelled (tools/home_textures.py).
+ * the relief of what is woven, looped, tufted, knitted and trowelled (tools/home_textures.py). A home with large slabs or
+ * terrazzo in its rooms draws them from the plain houses' own pictures, which are on the graphics chip already.
  */
 
 /** The squares of the relief picture, in its order, and how many metres each covers */
@@ -20,12 +22,16 @@ export interface HomeSurfaces {
 }
 
 /** The kinds this module draws: one that a home's file doesn't name yet is never met in it */
-const KINDS = ['OAK', 'MATT', 'QUARTZ', 'CONCRETE', 'LINEN', 'SHEER', 'BOUCLE', 'RUG', 'KNIT', 'PAGES', 'LIMEWASH', 'TILE_BIG', 'TILE_STONE', 'TILE_STICK', 'PLANKS', 'PLANKS_D'];
+const KINDS = ['OAK', 'MATT', 'QUARTZ', 'CONCRETE', 'LINEN', 'SHEER', 'BOUCLE', 'RUG', 'KNIT', 'PAGES', 'LIMEWASH', 'TILE_BIG', 'TILE_STONE', 'TILE_STICK', 'PLANKS', 'PLANKS_D', 'TILE_SLAB', 'TERRAZZO', 'OAK_UP'];
 
 const PARS = /* glsl */ `
 ${KINDS.map((k) => `#ifndef K_${k}\n#define K_${k} -1\n#endif`).join('\n')}
 uniform sampler2D hmOak;
 uniform mediump sampler2DArray hmRelief;
+#ifdef HM_OWN
+uniform sampler2D hmSlab, hmChips;
+const float HM_JOINTS[ 8 ] = float[ 8 ]( 1.043, 0.603, 0.477, 1.16, 1.022, 0.085, 1.116, 1.041 ); // where each row's first joint is in the slabs' picture
+#endif
 // How high a surface stands at \`g\` in the square \`which\` of the relief, \`metres\` wide; \`lean\` gets its slopes.
 float hmRise( float which, vec2 g, float metres, float deep, inout vec2 lean ) {
   vec3 t = texture( hmRelief, vec3( g / metres, which ) ).rgb;
@@ -86,10 +92,35 @@ const BOTH = /* glsl */ `
     c *= ( 0.52 + 0.58 * h ) * ( 0.95 + 0.1 * spN( g * 1.9 ) );
     spSheen = 0.8;
   } else if ( spKind == K_PAGES ) c *= 0.8 + 0.24 * spN( vec2( g.x * 0.6, g.y * 131.0 ) );
+#ifdef HM_OWN
+  else if ( spKind == K_TERRAZZO ) {
+    // Ground and sealed: the chips a hair glossier than the lime round them.
+    vec3 k = texture2D( hmChips, g ).rgb / vec3( 0.671, 0.621, 0.553 );
+    float chip = smoothstep( 0.12, 0.4, abs( dot( k, vec3( 0.3333 ) ) - 1.03 ) );
+    c *= k * ( 0.97 + 0.06 * spN( g * 1.3 ) );
+    spRough += 0.12 * ( spN( g * 2.3 ) - 0.5 ) - 0.07 * chip;
+  }
+#endif
 `;
 
 /** Floors, walls and ceilings only. */
 const FACES = /* glsl */ `
+  else if ( spKind == K_OAK_UP ) c = hmWood( c, g.y, g.x, 0.0, 0.85, spRough, spLean.yx );
+#ifdef HM_OWN
+  else if ( spKind == K_TILE_SLAB ) {
+    // Slabs of 60 x 120 cm in mixed warm greys: the picture's stone, its fine pale joints drawn sharp.
+    float row = floor( g.y / 0.6 ), one = spHash( vec2( row, floor( ( g.x - HM_JOINTS[ 7 - int( mod( row, 8.0 ) ) ] ) / 1.2 ) ) );
+    vec2 in_ = vec2( fract( ( g.x - HM_JOINTS[ 7 - int( mod( row, 8.0 ) ) ] ) / 1.2 ) - 0.5, fract( g.y / 0.6 ) - 0.5 );
+    vec2 f = ( 0.5 - abs( in_ ) ) * vec2( 1.2, 0.6 ), p = g / 4.8;
+    float near = 1.0 - smoothstep( 0.0008, 0.005, px ), joint = hmLine( min( f.x, f.y ), 0.0011, px );
+    vec3 k = texture2D( hmSlab, p ).rgb / vec3( 0.586, 0.57, 0.531 );
+    float tone = dot( k, vec3( 0.3333 ) );
+    c *= k * ( 0.965 + 0.07 * spN( g * 37.0 ) * near + 0.03 * one );
+    c = mix( c, vec3( 0.56, 0.54, 0.5 ), joint * 0.8 );
+    spRough = mix( spRough + 0.3 * ( tone - 1.0 ) + 0.1 * ( spN( g * 0.7 ) - 0.5 ), 0.85, joint );
+    spLean += vec2( one - 0.5, fract( one * 7.0 ) - 0.5 ) * 0.005 + sign( in_ ) * ( 1.0 - smoothstep( 0.0011, 0.003, f ) ) * 0.25 * near + spRise( g * 9.0 ) * 0.03 * near;
+  }
+#endif
   else if ( spKind == K_PLASTER ) {
     // Painted: the roller's fine skin, under it the trowel's flat strokes, seen where light grazes them.
     float near = 1.0 - smoothstep( 0.0006, 0.004, px );
@@ -187,6 +218,9 @@ async function reliefs(url: string): Promise<THREE.DataArrayTexture> {
 }
 
 /** The home's part of the look, for home `id`. */
-export const homeLook = (id: string, s: HomeSurfaces): LookExtra => ({
-  name: `home ${id}`, pars: PARS, things: BOTH, shell: `${BOTH}${FACES}`, light: '', uniforms: { hmOak: { value: s.oak }, hmRelief: { value: s.relief } },
-});
+export function homeLook(id: string, s: HomeSurfaces, kinds: string[], renderer: THREE.WebGLRenderer): LookExtra {
+  const own = kinds.includes('tile_slab') || kinds.includes('terrazzo');
+  const uniforms: LookExtra['uniforms'] = { hmOak: { value: s.oak }, hmRelief: { value: s.relief } };
+  if (own) Object.assign(uniforms, { hmSlab: { value: sharedTexture('floor_tile', 'color', renderer, 4.8) }, hmChips: { value: sharedTexture('terrazzo', 'color', renderer, 1) } });
+  return { name: `home ${id}`, pars: `${own ? '#define HM_OWN\n' : ''}${PARS}`, things: BOTH, shell: `${BOTH}${FACES}`, light: '', uniforms };
+}

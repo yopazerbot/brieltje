@@ -9,6 +9,8 @@ import type { World } from './collision';
 import type { Doors } from './doors';
 import { buildFixtures } from './furnishing';
 import type { Glass } from './glass';
+import { glass } from './glassLook';
+import type { HomeAir } from './homeAir';
 import type { HomeLocks } from './homeLocks';
 import type { HomeRooms, HomeRoomsDeps, HomeRoomsSpec } from './homeRooms';
 import type { DoorSpec, FixtureSpec, PropSpec, Prism, Room } from './houseData';
@@ -50,6 +52,8 @@ export interface InsideDeps {
   world: World;
   doors: Doors;
   glass: Glass;
+  /** The glass of the main house's windows and of the glass doors: clearer to an eye in its lit rooms */
+  panes: THREE.Material[];
   locks: HomeLocks;
   minimap: Minimap;
   bigMap: BigMap;
@@ -67,6 +71,9 @@ export interface InsideDeps {
 
 /** Metres from a home where its rooms with their light start to matter (as world/homeRooms.ts FETCH) */
 const LIT_FROM = 230;
+/** What a face of a window's glass holds back of the garden, seen from a lit room, and how much of its mirror is left there: the sky stood on the walls behind a glass door */
+const CLEAR = 0.03;
+const MIRRORED = 0.3;
 
 /** Installs insides on the page, once for each home. */
 export class Insides {
@@ -79,7 +86,12 @@ export class Insides {
   /** The homes whose rooms were also made with their light, by id; `rooms` once you came near on a preset that draws them */
   private lit = new Map<string, { spec: HomeRoomsSpec; rooms: HomeRooms | null; asked: boolean }>();
 
-  constructor(private deps: InsideDeps) {}
+  /** What the panes hold back seen from outside */
+  private readonly held: [THREE.Material, number][];
+
+  constructor(private deps: InsideDeps) {
+    this.held = deps.panes.map((m) => [m, m.opacity]);
+  }
 
   /** The packs of the main house and the bungalow that are installed. */
   private houses(): InsidePack[] {
@@ -144,6 +156,10 @@ export class Insides {
    * their plain inside. Their code comes with the first of them, so a phone and Low never fetch it.
    */
   update(eye: THREE.Vector3, night: number, fine: boolean, fill: IndoorLight): void {
+    // From the street a pane goes dark by a sixth a face; from within a lit room the garden is as clear as it is.
+    const within = !!this.lit.get('house')?.rooms?.room;
+    for (const [m, held] of this.held) m.opacity += THREE.MathUtils.clamp((within ? CLEAR : held) - m.opacity, -0.02, 0.02);
+    glass.clear.value += THREE.MathUtils.clamp((within ? MIRRORED : 1) - glass.clear.value, -0.05, 0.05);
     for (const h of this.lit.values()) {
       if (h.rooms) h.rooms.update(eye, night, fine, fill);
       else if (fine && !h.asked && h.spec.open() && Math.hypot(eye.x - h.spec.at[0], eye.z - h.spec.at[1]) < LIT_FROM) {
@@ -156,6 +172,19 @@ export class Insides {
   /** Home `id`'s rooms with their light, once they are there (world/homeRooms.ts): their air lights what players move. */
   litRooms(id: string): HomeRooms | null {
     return this.lit.get(id)?.rooms ?? null;
+  }
+
+  /** The light in the air of every home whose rooms have theirs now (world/homeAir.ts), for the furniture in them. */
+  airs(): HomeAir[] {
+    const out: HomeAir[] = [];
+    for (const { rooms } of this.lit.values()) if (rooms?.air) out.push(rooms.air);
+    return out;
+  }
+
+  /** That of the home in whose rooms (x, y, z) lies, or null. */
+  airAt(x: number, y: number, z: number): HomeAir | null {
+    for (const { rooms } of this.lit.values()) if (rooms?.holds(x, y, z)) return rooms.air;
+    return null;
   }
 
   /** Whether the eye is in a home's rooms with their light: there the light has its own soft corners (lazyPasses.ts soften). */
@@ -207,7 +236,12 @@ export class Insides {
     d.locks.addData(pack.prisms, pack.doors);
     const fixtures = buildFixtures(pack.fixtures, d.world, `${pack.id}-`);
     if (fixtures) d.home.add(fixtures);
-    loadProps(pack.props, d.scene, d.world, `${pack.id}-`);
+    const props = new THREE.Group();
+    d.scene.add(props);
+    loadProps(pack.props, props, d.world, `${pack.id}-`);
+    // Where its rooms come with their light: all of it but the glass gives way to them.
+    const plain = [...built.group.children.filter((m) => m.userData.glassIndex === undefined), ...(fixtures ? [fixtures] : []), props];
+    this.addLit(pack, [4.5, 6], (on) => plain.forEach((o) => (o.visible = on)));
     const panels = roofPanels(pack.panels ?? [], d.roofs);
     if (panels) d.home.add(panels);
     addInsideNames(pack.names);

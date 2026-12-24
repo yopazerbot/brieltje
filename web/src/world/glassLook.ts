@@ -43,6 +43,8 @@ export const glass = {
   night: { value: 0 },
   /** 1 on Medium and up: the rooms and the drops (a branch on a uniform, the same for every pixel) */
   fine: { value: 1 },
+  /** How strongly clear glass mirrors: less to an eye in a home's lit rooms (world/insides.ts), where the pane of an open door laid the sky over the wall behind it */
+  clear: { value: 1 },
   /** 1 while the Christmas things stand out (world/season.ts): candle arches, stars and strings of lights in some windows */
   xmas: { value: 0 },
 };
@@ -600,7 +602,9 @@ export function clearGlass<T extends THREE.MeshStandardMaterial>(m: T, f0 = 0.08
   m.onBeforeCompile = (shader, renderer) => {
     before.call(m, shader, renderer);
     probeOn(shader);
+    shader.uniforms.glassClear = glass.clear;
     shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform float glassClear;')
       .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>\nmaterial.specularColor = vec3( ${f0.toFixed(3)} );\nmaterial.specularColorBlended = material.specularColor;`)
       .replace(
         '#include <opaque_fragment>',
@@ -608,9 +612,9 @@ export function clearGlass<T extends THREE.MeshStandardMaterial>(m: T, f0 = 0.08
         {
           // As much is covered as is reflected (fresnel, with the glass's own tint on top); the rest shows through.
           float gcNV = saturate( dot( geometryNormal, geometryViewDir ) );
-          float gcF = ${f0.toFixed(3)} + ${(1 - f0).toFixed(3)} * pow( 1.0 - gcNV, 5.0 );
+          float gcF = glassClear * ( ${f0.toFixed(3)} + ${(1 - f0).toFixed(3)} * pow( 1.0 - gcNV, 5.0 ) );
           float gcA = clamp( diffuseColor.a + ( 1.0 - diffuseColor.a ) * gcF + 0.25 * glassWater, 0.0, 1.0 );
-          gl_FragColor = vec4( ( totalDiffuse * diffuseColor.a + totalSpecular + totalEmissiveRadiance ) / max( gcA, 0.01 ), gcA );
+          gl_FragColor = vec4( ( totalDiffuse * diffuseColor.a + totalSpecular * glassClear + totalEmissiveRadiance ) / max( gcA, 0.01 ), gcA );
         }`,
       );
   };

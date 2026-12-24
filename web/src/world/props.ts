@@ -12,7 +12,7 @@ import { mirrorRoom } from './mirrorLook';
  * rest), each at the file's origin: `part` names the one to place, and the file is fetched
  * once for all of them.
  */
-export function loadProps(specs: PropSpec[], scene: THREE.Scene, world: World, tag = ''): void {
+export function loadProps(specs: PropSpec[], scene: THREE.Object3D, world: World, tag = ''): void {
   const loader = new GLTFLoader();
   const cache = new Map<string, Promise<THREE.Group>>();
   specs.forEach((s, i) => {

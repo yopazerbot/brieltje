@@ -154,6 +154,18 @@ export class HomeRooms {
     return this.drawn?.air ?? null;
   }
 
+  /** Whether (x, y, z) in the world lies in one of its rooms, while they are drawn. */
+  holds(x: number, y: number, z: number): boolean {
+    const head = this.drawn?.head;
+    return !!head && this.roomAt(this.along(x, y, z, head), head) >= 0;
+  }
+
+  /** A place in the world along the rooms' own axes: u, height, d. */
+  private along(x: number, y: number, z: number, head: HomeHead): THREE.Vector3 {
+    const a = x - this.corner.x, b = z - this.corner.z;
+    return this.at.set(a * head.u[0] + b * head.u[1], y - this.corner.y, a * head.d[0] + b * head.d[1]);
+  }
+
   private async fetched(signal: AbortSignal): Promise<Uint8Array<ArrayBuffer>> {
     const { id, lit } = this.spec;
     const res = await fetch(`/api/home/${id}/rooms`, { credentials: 'same-origin', cache: 'no-store', signal, headers: { ...seatHeaders, ...(typeof lit === 'string' ? { 'X-Briel-Rooms': lit } : {}) } });
@@ -176,7 +188,7 @@ export class HomeRooms {
     const home = new THREE.Vector3(head.origin[0], head.ground, head.origin[1]);
     this.corner.set(home.x + head.corner[0], home.y, home.z + head.corner[1]);
     const [lamps, day, way, seen] = (['lamps', 'day', 'way', 'seen'] as const).map((k) => pictureOf(pictures[k]));
-    const look = new CafeRoomsLook(head, { lamps, day, seen, way, art: null }, this.corner, homeLook(id, surfaces));
+    const look = new CafeRoomsLook(head, { lamps, day, seen, way, art: null }, this.corner, homeLook(id, surfaces, head.kinds, renderer));
     const air = new HomeAir(head, volume, this.corner, look.strengths, id);
     const group = new THREE.Group();
     const glassware = new THREE.Group();
@@ -350,8 +362,7 @@ export class HomeRooms {
       return;
     }
     const { head } = d;
-    const x = eye.x - this.corner.x, z = eye.z - this.corner.z;
-    const p = this.at.set(x * head.u[0] + z * head.u[1], eye.y - this.corner.y, x * head.d[0] + z * head.d[1]);
+    const p = this.along(eye.x, eye.y, eye.z, head);
     const here = this.roomAt(p, head);
     this.room = here >= 0 ? head.rooms[here] : '';
     const inside = here >= 0;

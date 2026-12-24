@@ -41,7 +41,7 @@ EPS = 1e-4
 KINDS = ["plain", "wood", "paint", "metal_paint", "metal", "gloss", "leather", "cloth", "wax", "marble", "mirror", "wicker", "leaves", "needles", "shade", "glow", "glow_soft",
          "fire", "flame", "glass", "picture", "tile_cream", "tile_marbled", "tile_quarry", "tile_wall", "boards", "boards_wall", "boards_ceiling", "plaster", "plaster_rough", "brick_painted",
          "oak", "matt", "quartz", "linen", "boucle", "rug", "sheer", "pages", "concrete", "tile_big", "tile_stone", "tile_stick", "planks", "limewash", "water",
-         "planks_d", "knit"]
+         "planks_d", "knit", "tile_slab", "terrazzo", "oak_up"]
 GLOWS = {"glow", "glow_soft", "fire", "flame", "shade"}      # what shines itself: no light falls on it, and it stops none
 
 # name: (colour, kind, roughness, metalness): more than the café's.
@@ -117,6 +117,7 @@ class Home:
         self.solids, self.rooms, self.windows, self.doors = [], [], [], []
         self.faces, self.charts, self.blocks, self.tops = [], [], [], []
         self.pieces, self.places = {}, []
+        self.covered = []
         self.seed = seed
         # What stands round it while it is lit: models of the repository, dict(glb=, lift= (its floor's height in the model, turned
         # round), drop= (meshes left out), grey= (how pale)), boxes, dict(box=[u0, u1, y0, y1, d0, d1], grey=), open ground, dict(ground= (its height), grey=).
@@ -269,6 +270,23 @@ class Home:
             q = np.array(pts)[:, :2]
             self.faces.append(dict(room=room, mat=self.palette(mat), P=np.array([point(*c) for c in q]), N=np.array(n, float), uv=np.array([metres(*c) for c in q]), chart=chart, at=q - np.array(lo), F=np.array(F)))
 
+    def behind(self, room, a, b, outline):
+        """A part of a wall that lies out of sight behind a piece (under a flight of stairs): it takes the light of what lies
+        beside it. The wall runs from a towards b (u, d); `outline`: metres along it from a, and heights."""
+        L = math.dist(a, b)
+        self.covered.append((room, a, ((b[0] - a[0]) / L, (b[1] - a[1]) / L), outline))
+
+    def _in_sight(self, r, n, off, t, p, low):
+        """The part of a wall's face p that is in sight, None when all of it is."""
+        left = p.difference(low) if low is not None else p
+        for room, a, way, outline in self.covered:
+            along = way[0] * t[0] + way[1] * t[1]
+            if room != r.key or abs(along) < 0.999 or abs(n[0] * a[0] + n[1] * a[1] - off) > 0.012:
+                continue
+            s = t[0] * a[0] + t[1] * a[1]
+            left = left.difference(Polygon([(s + math.copysign(q, along * q), y) for q, y in outline]).buffer(0))
+        return None if left.area > p.area - 1e-6 else left
+
     def _flat(self, r, area, y, up, mat, fine, hidden=None):
         for p in polygons(tidy(area), 2e-4):
             u0, d0, u1, d1 = p.bounds
@@ -317,7 +335,7 @@ class Home:
             for p in polygons(tidy(unary_union(boxes)), 2e-4):
                 s0, y0, s1, y1 = p.bounds
                 low = box(s0 - 1, r.y0 - 1, s1 + 1, r.y0 + r.skirt + 0.012)
-                c = self._chart(r.key, s1 - s0, y1 - y0, 1.0, p.difference(low) if r.skirt and y0 < r.y0 + 0.01 and y1 > r.y0 + r.skirt + 0.1 else None, (s0, y0))
+                c = self._chart(r.key, s1 - s0, y1 - y0, 1.0, self._in_sight(r, n, off, t, p, low if r.skirt and y0 < r.y0 + 0.01 and y1 > r.y0 + r.skirt + 0.1 else None), (s0, y0))
                 point = lambda s, y: (n[0] * off + t[0] * s, y, n[1] * off + t[1] * s)
                 metres = lambda s, y: (s - s0, y - r.y0)
                 left = p

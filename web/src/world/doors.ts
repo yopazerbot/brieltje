@@ -42,7 +42,7 @@ interface Door {
 }
 
 const frameMat = new THREE.MeshStandardMaterial({ color: '#4d4a46', roughness: 0.45, metalness: 0.6 }); // grey/brown aluminium
-const glassMat = clearGlass(new THREE.MeshPhysicalMaterial({
+export const glassMat = clearGlass(new THREE.MeshPhysicalMaterial({
   color: '#10181a', roughness: 0.03, transparent: true, opacity: 0.16, envMapIntensity: 1.25, depthWrite: false, side: THREE.DoubleSide,
 })); // it mirrors the street (world/glassLook.ts), as the windows beside it (world/houseMeshes.ts)
 const leafMat = new THREE.MeshStandardMaterial({ color: '#f1efea', roughness: 0.55 });
