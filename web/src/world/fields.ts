@@ -271,7 +271,7 @@ export function patchFields(material: THREE.MeshStandardMaterial): void {
             cover = grow;
           } else if (kind < 4.5) {
             float hue = fieldHue > 0.3 ? mix(0.3, fieldHue, fieldYearD.x) : fieldHue;
-            crop = hue < 0.35 ? mix(vec3(0.05, 0.1, 0.045), vec3(0.13, 0.19, 0.07), hue / 0.35) : mix(vec3(0.13, 0.19, 0.07), vec3(0.3, 0.13, 0.045), (hue - 0.35) / 0.65);
+            crop = hue < 0.35 ? mix(vec3(0.05, 0.1, 0.045), vec3(0.13, 0.19, 0.07), hue / 0.35) : mix(vec3(0.13, 0.19, 0.07), vec3(0.24, 0.135, 0.068), (hue - 0.35) / 0.65);
             if (vRow.w > 0.45) crop = mix(crop, vec3(0.11, 0.09, 0.07), 0.8 * min(1.0, fieldYearD.y / 0.62));
             cover = 0.5;
           } else if (kind < 5.5) {
@@ -369,7 +369,7 @@ export function patchFields(material: THREE.MeshStandardMaterial): void {
             if (leafHue > 0.3) leafHue = mix(0.3, leafHue, fieldYearD.x);
             vec3 leaf = leafHue < 0.35 ? mix(vec3(0.05, 0.1, 0.045), vec3(0.13, 0.19, 0.07), leafHue / 0.35)
               : leafHue < 0.6 ? mix(vec3(0.13, 0.19, 0.07), vec3(0.3, 0.26, 0.06), (leafHue - 0.35) / 0.25)
-              : mix(vec3(0.3, 0.26, 0.06), vec3(0.3, 0.13, 0.045), (leafHue - 0.6) / 0.4);
+              : mix(vec3(0.3, 0.26, 0.06), vec3(0.24, 0.135, 0.068), (leafHue - 0.6) / 0.4);
             // Avenue and fruit trees (the widest rows) are bare by late November: a haze of grey-brown twigs and pale
             // canes over the row, the odd yellow leaf; in leaf again in May (the leaves fallen: wind.bare).
             if (own > 0.45) leaf = mix(leaf, mix(vec3(0.11, 0.09, 0.07), leaf, 0.2) * (0.85 + 0.3 * leafHue), min(1.0, fieldYearD.y / 0.62));
