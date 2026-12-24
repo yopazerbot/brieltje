@@ -73,8 +73,10 @@ export const plotInputs: PlotInput[] = [];
  * (world/backGardens.ts) the same way: their terraces and vegetable patches with the covers, their sheds, hedges and
  * fences with the boundaries, their trees into the village's trees (`kept.trees`, the list the tiles draw and main.ts
  * makes trunks of), their props handed to `gardens.props`; on a phone (`gardens.light`) the terraces and sheds only.
+ * `beside`: what lies round the start, in a data file of its own: nothing of the village's plots in its walls, on its
+ * paving or under its trees.
  */
-export async function villagePlots(kept: VillageData, drawn: Surroundings, models: THREE.Object3D[], ground: number, between: () => Promise<unknown>, gardens?: { light: boolean; props: (list: GardenProp[], sheds: GardenShed[], plants: FrontPlant[], plots: Ring[]) => void }): Promise<Prism[]> {
+export async function villagePlots(kept: VillageData, drawn: Surroundings, models: THREE.Object3D[], ground: number, between: () => Promise<unknown>, gardens?: { light: boolean; props: (list: GardenProp[], sheds: GardenShed[], plants: FrontPlant[], plots: Ring[]) => void }, beside?: Surroundings): Promise<Prism[]> {
   const groundAt = (x: number, z: number) => ground + terrain.height(x, z);
   const index = houseIndex(drawn, groundAt);
   const villagers = (await import('../data/villagers.json')).default as unknown as { walks: number[][]; bikes: number[][]; links: number[][] };
@@ -103,7 +105,8 @@ export async function villagePlots(kept: VillageData, drawn: Surroundings, model
   const input: PlotInput = {
     prisms: [...(drawn.prisms ?? [])],
     openings: drawn.openings ?? [],
-    trees: [...kept.trees], // a copy: the back gardens add theirs to the village's list after
+    trees: [...kept.trees, ...(beside?.trees ?? [])], // a copy: the back gardens add theirs to the village's list after
+    beside: beside?.prisms,
     dips: kept.dips ?? [],
     runs: [...streetRuns()],
     things,

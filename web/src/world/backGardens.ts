@@ -252,7 +252,7 @@ export function* gardenSteps(input: PlotInput, options: GardenOptions = {}, slic
     }
     standing.add(ring, 0, p.d !== undefined ? 'edge' : area(ring) < SHED_AREA ? 'shed' : 'wall');
   };
-  for (const p of input.prisms) {
+  for (const p of [...input.prisms, ...(input.beside ?? [])]) {
     if (isCover(p)) {
       covers.add(p);
       if (p.m === 'road' || p.m === 'pave_grey') roads.add(p);

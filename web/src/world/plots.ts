@@ -173,6 +173,8 @@ export interface PlotInput {
   walkways?: number[][];
   openGround?: [number, number][][];
   standing?: Prism[];
+  /** The blocks round the start (data/house_shell.json), where they border on the village: no garden in their walls or on their paving */
+  beside?: Prism[];
 }
 
 export interface Plots {
@@ -643,6 +645,7 @@ function* frontSteps(input: PlotInput, k: Known, slice: number): Generator<void,
   for (const ring of input.modelPaving ?? []) paved.add({ m: '', y0: 0, y1: 0, p: [ring] });
   const standing = new BlockGrid();
   for (const p of input.standing ?? []) standing.add(p);
+  for (const p of input.beside ?? []) if (!isCover(p)) standing.add(p);
   // The houses our models stand for and their open ground, in grids as blocks (a ring as a block's outline).
   const standIns = new BlockGrid();
   for (const ring of input.standIns ?? []) standIns.add({ m: '', y0: 0, y1: 0, p: [ring] });

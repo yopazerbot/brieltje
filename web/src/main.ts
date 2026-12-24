@@ -5867,7 +5867,7 @@ async function buildVillage(): Promise<void> {
     if (!phone) gardenProps.build(list, (x, z) => house.ground + terrain.height(x, z));
     gardenProps.buildSheds(sheds, (x, z) => house.ground + terrain.height(x, z), phone);
     world.addPrisms(sheds.map((s) => s.solid)); // walked against
-  } });
+  } }, house.surroundings);
   // Windows on the walls the data left bare, once the gardens are planned (they go by the data's own openings). Not on a phone.
   const wallMod = phone ? null : await import('./world/wallWindows').catch(() => null);
   if (wallMod) {
