@@ -5764,7 +5764,6 @@ async function buildVillage(): Promise<void> {
   }
   nursery.addFields(data.prisms, { dips: data.dips, lawns: data.grass?.lawns, trees: data.trees });
   const first = poles.length;
-  poles.push(...(data.poles ?? []));
   const landmarks = (data.landmarks ?? []).map((l) => {
     const box = new THREE.Box2().setFromPoints(l.p.map(([x, z]) => new THREE.Vector2(x, z)));
     return box.getCenter(new THREE.Vector2());
@@ -5809,6 +5808,7 @@ async function buildVillage(): Promise<void> {
     }
     await between();
   }
+  poles.push(...(data.poles ?? [])); // once the street models have put their own posts in: the lamps' glows are laid out from this list
   const brickModel = models.find((m) => m.userData.landmark === 'kapellenhoek_home');
   if (brickModel) brickHouse = await loadWalkIn(renderer, { id: 'kapellenhoek_home', model: brickModel, village: 'outline', open: () => homeLocks.isOpen('kapellenhoek_home'), clock: sharedClock, prepare: precompile, viewer: () => camera.position }).catch(() => null);
   brickHouse?.clearPlot(data); // its garden lies level, not on the relief: the village's covers there give way
