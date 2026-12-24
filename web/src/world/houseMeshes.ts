@@ -8,7 +8,7 @@ import { hedgeKind, rustle } from './wind';
 import sizes from '../../public/textures/sizes.json';
 import { textureNormalScale } from './surfaceFinish';
 import { loadTexture, setSharpness, textureReady } from './textureFiles';
-import { reliefOf } from './texturePictures';
+import { reliefOf, roughFromPicture } from './texturePictures';
 import { HEDGE_ROUGH, HEDGE_TILE, hedgeTexture } from './hedgeLeaves';
 import { noGlare } from './noGlare';
 import { snowy } from './snowCover';
@@ -240,6 +240,9 @@ function roofMaterial(name: string, renderer: THREE.WebGLRenderer): THREE.Materi
   return m;
 }
 
+/** The lawn's roughness: one value, no picture (it was even all over). */
+const LAWN_ROUGH = 0.82;
+
 /** A material with one of the textures, tinted (roof tiles per house, for example). */
 export function tintedMaterial(tex: string, tint: string, renderer: THREE.WebGLRenderer, side: THREE.Side = THREE.FrontSide): THREE.MeshStandardMaterial {
   const mat = new THREE.MeshStandardMaterial({ color: tint, roughness: 1, side });
@@ -247,7 +250,8 @@ export function tintedMaterial(tex: string, tint: string, renderer: THREE.WebGLR
   mat.map = texture(tex, 'color', renderer);
   mat.normalMap = texture(reliefOf(tex), 'normal', renderer);
   if (tex === 'hedge') noGlare(mat).roughness = HEDGE_ROUGH;
-  else mat.roughnessMap = texture(reliefOf(tex), 'rough', renderer);
+  else if (roughFromPicture(tex)) mat.roughnessMap = texture(reliefOf(tex), 'rough', renderer);
+  else mat.roughness = LAWN_ROUGH; // the cemetery's grass
   mat.normalScale.setScalar(textureNormalScale(tex));
   return mat;
 }
@@ -821,11 +825,11 @@ export function paint(g: THREE.BufferGeometry, c: THREE.Color): THREE.BufferGeom
 
 /**
  * Grass for the whole surroundings, with the real-size lawn texture, a little less green than the photo
- * (in the low sun the texture's own green turns to a golf course). No roughness map: it was one value all over (0.82,
- * give or take 0.03), and its place among the sixteen textures a surface may read went to the clumps (world/lawnClumps.ts).
+ * (in the low sun the texture's own green turns to a golf course). No roughness map: its place among the sixteen
+ * textures a surface may read went to the clumps (world/lawnClumps.ts).
  */
 export function grassMaterial(renderer: THREE.WebGLRenderer): THREE.MeshStandardMaterial {
-  const mat = new THREE.MeshStandardMaterial({ color: '#d4cfc8', roughness: 0.82 });
+  const mat = new THREE.MeshStandardMaterial({ color: '#d4cfc8', roughness: LAWN_ROUGH });
   mat.map = texture('grass', 'color', renderer);
   mat.normalMap = texture('grass', 'normal', renderer);
   mat.normalScale.setScalar(textureNormalScale('grass'));
