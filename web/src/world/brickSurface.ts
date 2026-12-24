@@ -91,9 +91,13 @@ const SURFACE = /* glsl */ `
     }
     float brOn = mix(0.35, 1.0, brClay) * (1.0 - BR_RENDER) * (1.0 - 0.7 * brPaint);
     float brA = brHash(brCell), brB = brHash(brCell + 53.7);
-    vec3 brTone = mix(vec3(0.80, 0.79, 0.82), vec3(1.17, 1.16, 1.10), brA);
-    brTone = mix(brTone, brTone * vec3(0.94, 1.03, 1.08), step(0.6, brB)); // browner and greyer ones
-    if (brB > 0.95) brTone *= vec3(0.62, 0.62, 0.68); // burnt
+    // Together the bricks keep the mean below (the walls' colours were matched with it, some to photos); how far each lies
+    // from it was twice as much until 24 Dec 2026: from ten metres a wall was a mosaic of dark and light tiles.
+    vec3 brTone = mix(vec3(0.90, 0.895, 0.91), vec3(1.09, 1.085, 1.055), brA);
+    brTone = mix(brTone, brTone * vec3(0.965, 1.015, 1.045), step(0.6, brB)); // browner and greyer ones
+    if (brB > 0.965) brTone *= vec3(0.74, 0.74, 0.79); // burnt
+    brTone = 1.0 + (brTone - 1.0) * (1.0 - 0.45 * smoothstep(0.1, 0.35, brPx.y)); // and less each the smaller they are drawn
+    brTone *= vec3(0.96, 0.988, 0.985);
     vec2 brM = vMapUv * 1.76;
     float brSoft = 0.65 * brNoise(brM * 0.45 + 7.3) + 0.35 * brNoise(brM * 1.7);
     vec3 brC = diffuseColor.rgb * mix(vec3(1.0), brTone, brNear) * mix(0.9, 1.09, brSoft);
@@ -148,15 +152,14 @@ const SURFACE = /* glsl */ `
     {
       // In metres along the wall and up it. The runs waver a little and come and go; each stretch of wall its own.
       float brOld = 0.6 * brNoise(brM * vec2(0.31, 0.42) + 3.1) + 0.4 * brNoise(brM * vec2(0.9, 1.1) + 11.7);
-      float brWay = brM.x + 0.12 * brNoise(brM * 0.8 + 5.0);
-      float brFall = 0.6 * brNoise(vec2(brWay * 2.1, brM.y * 0.22)) + 0.4 * brNoise(vec2(brWay * 6.3 + 9.0, brM.y * 0.45));
-      float brWet = smoothstep(0.45, 0.75, brFall) * smoothstep(0.25, 0.65, brNoise(brM * vec2(0.23, 0.3) + 21.0));
-      float brPale = smoothstep(0.62, 0.9, 1.0 - brFall) * brOld;
+      // The way along the wall is stretched here and squeezed there, or the runs stood a set distance apart, like a pattern.
+      float brWay = brM.x + 1.1 * brNoise(vec2(brM.x * 0.47, brM.y * 0.07) + 5.0) + 0.05 * brNoise(brM * vec2(1.1, 1.9));
+      float brFall = 0.55 * brNoise(vec2(brWay * 1.9, brM.y * 0.17)) + 0.45 * brNoise(vec2(brWay * 5.3 + 9.0, brM.y * 0.34));
+      float brWet = smoothstep(0.55, 0.85, brFall) * smoothstep(0.35, 0.75, brNoise(brM * vec2(0.17, 0.3) + 21.0));
       // Dark walls hide it; on white ones a little goes a long way.
-      float brShow = mix(1.0, 0.85, BR_RENDER);
-      diffuseColor.rgb *= mix(vec3(1.0), mix(vec3(0.8, 0.795, 0.79), vec3(1.1, 1.09, 1.075), smoothstep(0.22, 0.72, brOld)), brShow);
+      float brShow = mix(1.0, 0.6, max(BR_RENDER, brPaint));
+      diffuseColor.rgb *= mix(vec3(1.0), mix(vec3(0.84, 0.835, 0.83), vec3(1.08, 1.072, 1.06), smoothstep(0.22, 0.72, brOld)), brShow);
       diffuseColor.rgb *= mix(vec3(1.0), vec3(0.83, 0.82, 0.8), brWet * brShow);
-      diffuseColor.rgb *= 1.0 + 0.08 * brPale;
     }
     #endif
   }`;

@@ -25,9 +25,9 @@ import { sunOnWalls } from './wallSun';
  *   (algae and moss) isn't drawn (Yoshi: it made the houses ugly). No dirt splashed up at the foot of the walls:
  *   the wear pages are encoded without it (Yoshi, 18 Nov 2026: "Yes, remove it").
  *
- * Costs per pixel of a baked surface: four texture reads more than before (light, wear, noise twice; the sky's
+ * Costs per pixel of a baked surface: five texture reads more than before (light, wear, noise three times; the sky's
  * even light is read once, as before), one more for the day's noon picture when the day's sun stands off the photo's
- * and one for dusk's while it shows; on Low two fewer (no noise): measured on this PC's integrated chip at the
+ * and one for dusk's while it shows; on Low three fewer (no noise): measured on this PC's integrated chip at the
  * church square, Low went from about 8.3 to 9.2 ms a frame with the noise. Only a model whose bake has the same layout id is changed, so a model
  * built again without being baked again just keeps the real-time light.
  */
@@ -173,7 +173,11 @@ if ( bakeDuskK > 0.0 ) bakeSun = mix( bakeSun, texture2D( bakeDuskMap, vLightMap
     vec3 wn = normalize( vBakeNormal );
     float patchy = texture2D( bakeNoise, vBakeWorld.xz * 0.37 + vBakeWorld.y * 0.23 ).r;
     vec2 along = normalize( vec2( - wn.z, wn.x ) + 1e-4 );
-    float runs = texture2D( bakeNoise, vec2( dot( vBakeWorld.xz, along ) * 1.9, vBakeWorld.y * 0.06 ) ).g;
+    // The runs' pattern came again every half metre, so they hung along a wall like the teeth of a comb (24 Dec 2026). A slow
+    // change along the wall now pulls it apart here and together there, and leaves some stretches nearly clean.
+    float way = dot( vBakeWorld.xz, along );
+    float slow = texture2D( bakeNoise, vec2( way * 0.061, vBakeWorld.y * 0.01 ) ).r;
+    float runs = texture2D( bakeNoise, vec2( way * 0.53 + slow * 1.15, vBakeWorld.y * 0.05 ) ).g + 0.9 * ( slow - 0.5 );
   #else
     float patchy = 0.5; // Low: the wear map alone, without the fine pattern (two texture reads less)
     float runs = 0.55;
