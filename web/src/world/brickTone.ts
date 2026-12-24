@@ -17,6 +17,13 @@ const BUFF = 0.26;
 /** The share kept of what lies over it. */
 const KEEP = 0.3;
 
+/**
+ * Fired red clay is no pastel: over this lightness (sRGB) a red comes down by DEEP of what lies over it. Calmed alone, the
+ * light reds came out salmon pink in the sun.
+ */
+const LIGHT = 0.46;
+const DEEP = 0.45;
+
 /** A brick wall's colour (linear, as THREE.Color holds it) as it reads on the street; changes `c` and returns it. */
 export function toneBrick(c: THREE.Color): THREE.Color {
   c.getHSL(hsl, THREE.SRGBColorSpace);
@@ -24,11 +31,12 @@ export function toneBrick(c: THREE.Color): THREE.Color {
   if (h > 0.17 && h < 0.94) return c; // no brick's hue
   const buff = h > 0.5 ? 0 : THREE.MathUtils.smoothstep(h, 0.055, 0.095);
   const top = RED + (BUFF - RED) * buff;
-  if (s <= top) return c;
+  const deep = DEEP * (1 - buff) * THREE.MathUtils.smoothstep(s, 0.17, 0.27) * Math.max(0, l - LIGHT);
+  if (s <= top) return deep ? c.setHSL(h, s, l - deep, THREE.SRGBColorSpace) : c;
   const over = s - top;
   // Orange moves a little towards brown-red; a strong colour without its strength reads lighter, so a shade darker.
   const hue = h > 0.5 ? h : h * (1 - 0.12 * (1 - buff) * Math.min(1, over * 4));
-  return c.setHSL(hue, top + over * KEEP, l * (1 - 0.22 * Math.min(0.5, over)), THREE.SRGBColorSpace);
+  return c.setHSL(hue, top + over * KEEP, l * (1 - 0.22 * Math.min(0.5, over)) - deep, THREE.SRGBColorSpace);
 }
 
 /**
