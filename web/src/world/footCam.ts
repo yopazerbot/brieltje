@@ -7,7 +7,8 @@ import type { WeaponId } from '../weapon';
 import type { World } from './collision';
 import type { LadderHold } from './playground';
 import { Shoulder } from './shoulder';
-import type { OnBench, OnSwing } from '../toys/held';
+import type { AtPlay, OnBench, OnSwing } from '../toys/held';
+import type { Film } from '../toys/play';
 import { turnOver } from '../toys/turnOver';
 
 /**
@@ -99,6 +100,8 @@ export interface OnFoot {
   slide?: { slope: number; yaw: number; swing?: OnSwing; bench?: OnBench } | null;
   /** Turning over in the air above a trampoline (toys/toys.ts): how far (rad, + forward) */
   flip?: number;
+  /** At a game with a place of its own (toys/play.ts): the figure faces its way, its hands at it */
+  play?: AtPlay | null;
 }
 
 export class FootCam {
@@ -111,6 +114,8 @@ export class FootCam {
   wish: number | null = null;
   /** Over your right shoulder (1) or your left (-1) */
   side: 1 | -1 = 1;
+  /** A game's own camera (toys/play.ts, main.ts): it films you from there, whichever way you play */
+  film: Film | null = null;
   private active = false;
   /** 0 in your eyes, 1 behind you */
   private mix = 0;
@@ -196,7 +201,7 @@ export class FootCam {
 
   /** Filmed from outside now: your figure shows, the gun in your hands doesn't. */
   get outside(): boolean {
-    return this.active && this.mix > 0.45;
+    return this.active && (this.mix > 0.45 || (this.film?.w ?? 0) > 0.45);
   }
 
   /** How far behind you it films: 0 in your eyes, 1 all the way (camWeight.ts, with the two below). */
@@ -324,7 +329,7 @@ export class FootCam {
     this.shotNear = 0;
     if (m <= 0) {
       this.hand = 0;
-      return;
+      return this.filmed(camera);
     }
     this.p.set(b.x, b.y, b.z);
     this.q.setFromEuler(this.e.set(pitch, s.yaw, 0));
@@ -339,6 +344,23 @@ export class FootCam {
       camera.quaternion.copy(this.from.q).slerp(this.q, h);
     }
     this.shotNear = Math.max(0, (s.x - camera.position.x) * dx + (this.eye.y - camera.position.y) * dy + (s.z - camera.position.z) * dz);
+    this.filmed(camera);
+  }
+
+  /** Over to a game's own camera, as far as it has you. */
+  private filmed(camera: THREE.PerspectiveCamera): void {
+    const f = this.film;
+    if (!f || f.w <= 0) return;
+    camera.position.lerp(f.p, ease(f.w));
+    camera.quaternion.slerp(f.q, ease(f.w));
+  }
+
+  /** How wide that camera sees, once the weapon has set the view's own (main.ts). */
+  lens(camera: THREE.PerspectiveCamera): void {
+    const f = this.film;
+    if (!f || f.w <= 0) return;
+    camera.fov += (f.fov - camera.fov) * ease(f.w);
+    camera.updateProjectionMatrix();
   }
 
   /**
@@ -369,8 +391,9 @@ export class FootCam {
     const withView = s.aiming || s.firing || s.flying;
     this.own = !withView && s.alive;
     if (s.alive) this.face = jumped ? s.yaw : facing(this.face, s.yaw, this.v.x, this.v.z, withView, dt, this.spin, s.swimming || s.ledge ? null : this.wish);
-    if (s.alive && (s.ladder || s.slide)) this.face = (s.ladder ?? s.slide)!.yaw; // on the ladder facing it, on the slide down it
-    if (jumped || s.ladder || s.slide) this.spin = { v: 0, to: NaN };
+    const own = s.ladder ?? s.slide ?? s.play;
+    if (s.alive && own) this.face = own.yaw; // on the ladder facing it, on the slide down it
+    if (jumped || own) this.spin = { v: 0, to: NaN };
     const look = `${this.looks()}|${bodiesIn()}`;
     if (!this.body || look !== this.look) this.build(look);
     this.root.visible = this.outside && !elsewhere;
@@ -393,6 +416,7 @@ export class FootCam {
       reload: s.reload ?? null,
       ladder: s.ladder ?? null,
       slide: s.slide ?? null,
+      play: s.play ?? null,
       flip: s.flip,
       grab: s.ledge ? this.hold(s.ledge) : null,
       seat: null, far: camera.position.distanceTo(this.root.position),
@@ -425,6 +449,12 @@ export class FootCam {
   /** Where your figure's muzzle is while filmed from outside (weapon.ts: tracers, rockets and beams leave it), else null. */
   muzzle(): THREE.Vector3 | null {
     return this.outside ? (this.body?.muzzle?.() ?? null) : null;
+  }
+
+  /** Your figure made ahead: a game that films you is near (toys/play.ts). */
+  ready(): void {
+    const look = `${this.looks()}|${bodiesIn()}`;
+    if (!this.body || look !== this.look) this.build(look);
   }
 
   private build(look: string): void {

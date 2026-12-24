@@ -7,6 +7,7 @@ import type { Held, OnBench, OnSwing, Rider, Toy, ToyInput } from './held';
 import type { Control } from '../shortcuts';
 import { toyLine, type ToyHint } from './line';
 import { Mats } from './mats';
+import { Play } from './play';
 import { Rest } from './rest';
 import type { Robin } from './robin';
 import { Seats } from './seats';
@@ -23,7 +24,8 @@ import { EDGE, flipAngle, flipTime, matUnder, onSeat, overMat, PAD, padAhead, se
  *
  * All of it is your own movement, as a jump is: the server hears where you are, as always, and checks it as always. The
  * others are seen on a mat or a seat from where they are: the mat hangs down under them, the seat swings with them.
- * Sitting down on benches and chairs goes the same way (toys/rest.ts).
+ * Sitting down on benches and chairs goes the same way (toys/rest.ts); the games with a place of their own, the darts in
+ * the cafés, are in toys/play.ts.
  *
  * Built once the gardens are (main.ts), never on a phone; on Low only the ones in public places (`open`). None in Zombies, and
  * those in public places are gone while a game is fought there (`cleared`).
@@ -136,6 +138,8 @@ export class Toys implements Toy {
   private cleared = false;
   /** Sitting down on benches, chairs and low walls */
   readonly rest: Rest;
+  /** The games with a place of their own: the darts */
+  readonly play: Play;
   /** The robin that comes when you sit still by day (toys/robin.ts, fetched then), and until when its line shows */
   private robin: Robin | null = null;
   private robinAsked = false;
@@ -147,6 +151,8 @@ export class Toys implements Toy {
   constructor(private world: World, places: PlacedProp[]) {
     this.group.name = 'toys';
     this.rest = new Rest(world);
+    this.play = new Play(world);
+    this.group.add(this.play.group);
     const mats = places.filter((p) => p.kind === 'trampoline');
     const frames = places.filter((p) => p.kind === 'swing');
     this.mats = mats;
@@ -180,7 +186,7 @@ export class Toys implements Toy {
   }
 
   get sitting(): boolean {
-    return this.seat >= 0 || this.rest.busy;
+    return this.seat >= 0 || this.rest.busy || this.play.busy;
   }
 
   /** On a mat or in the air over it. */
@@ -193,7 +199,7 @@ export class Toys implements Toy {
   step(p: Rider, dt: number, input: ToyInput, looked: boolean): Held | null {
     if (!this.enabled) return null;
     if (this.seat >= 0) return this.swing(p, dt, input, looked);
-    const held = this.rest.step(p, dt, input, looked);
+    const held = this.play.step(p, dt, input) ?? this.rest.step(p, dt, input, looked);
     if (held) return held;
     if (this.bouncing) this.told.bounce += dt;
     this.fly(p, dt, input);
@@ -207,6 +213,7 @@ export class Toys implements Toy {
   drop(): void {
     if (this.seat >= 0) this.rush.set(0);
     this.rest.drop();
+    this.play.drop();
     this.mat = this.seat = -1;
     this.flight = this.turn = null;
     this.getOff = false;
@@ -356,9 +363,10 @@ export class Toys implements Toy {
     hooks(0.5);
   }
 
-  /** The use key on the swing: stand up from it, or leap when it is going. On a bench: up from it. */
+  /** The use key on the swing: stand up from it, or leap when it is going. On a bench: up from it. At a game: you stop. */
   stand(): void {
-    if (this.seat >= 0) this.getOff = true;
+    if (this.play.busy) this.play.stand();
+    else if (this.seat >= 0) this.getOff = true;
     else this.rest.stand();
   }
 
@@ -422,6 +430,11 @@ export class Toys implements Toy {
     return { slope: 0, yaw: s.yaw + (this.way > 0 ? Math.PI : 0), swing: { a: this.arc.a, kick: this.arc.kick } };
   }
 
+  /** The way your figure faces at a seat or a game (a yaw), for the others; null: its own. */
+  get faces(): number | null {
+    return this.rest.mine?.yaw ?? this.play.mine?.yaw ?? null;
+  }
+
   /** Where the camera behind you looks: halfway to the swing's still middle, so the picture doesn't go to and fro with you; on a bench, clear of the wall at your back. */
   calm<T extends { x: number; z: number; eyeY: number }>(s: T, dt: number): T {
     const ahead = this.rest.ahead;
@@ -442,6 +455,7 @@ export class Toys implements Toy {
 
   /** The line at the bottom of the screen; '' for none. */
   line(p: Stander, nearSeat: number, control: Control): string {
+    if (this.play.busy) return this.play.line(control);
     return toyLine(this.hint(p, nearSeat), this.clock < this.guest ? 'robin' : this.news, control);
   }
 
@@ -452,6 +466,8 @@ export class Toys implements Toy {
     if (this.rest.busy) return this.rest.telling ? 'up' : null;
     if (this.bouncing) return this.told.bounce < TELL ? 'bounce' : null;
     if (nearSeat >= 0) return 'sit';
+    const game = this.play.offer;
+    if (game) return `${game.kind}.${game.how}`;
     if (this.rest.near) return 'rest';
     // By a trampoline, on the ground, facing it.
     const i = this.under(p.x, p.z, PAD + CLIMB);
@@ -569,6 +585,7 @@ export class Toys implements Toy {
     this.drawnMats?.update(dt, (i, m) => this.shown(this.open.mats[i]) && Math.hypot(m.x - camera.x, m.z - camera.z) < DRAW);
     this.seats?.update(dt, (i, s) => this.shown(this.open.seats[i]) && Math.hypot(s.x - camera.x, s.z - camera.z) < DRAW);
     this.rest.update(dt);
+    this.play.update(dt, camera, on);
     this.company(dt);
   }
   private set = false;

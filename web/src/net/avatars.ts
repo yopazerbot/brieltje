@@ -18,7 +18,7 @@ import { bodyReady, buildSwat, figureRenderer, figuresPlain, hasBody, hasSwat, p
 import { FLAG_COLORS } from '../../shared/flagFields.mjs';
 import type { RiderFeel } from '../world/horses';
 import type { LadderHold } from '../world/playground';
-import type { OnBench, OnSwing } from '../toys/held';
+import type { AtPlay, OnBench, OnSwing } from '../toys/held';
 import { turnOver } from '../toys/turnOver';
 import { isOfficerName, onLang, playerName, t } from '../i18n';
 
@@ -523,7 +523,7 @@ export class Avatars {
   /** Whether someone with their feet at (x, y, z) is going down the play tower's slide (main.ts, world/playground.ts onSlide) */
   slideAt: ((x: number, z: number, y: number) => { slope: number; yaw: number; swing?: OnSwing } | null) | null = null;
   /** On a trampoline, a swing or a bench (toys/toys.ts), each frame: how they sit, if they do; and how far they are turned over in the air (rad). */
-  toy: { other(name: string, x: number, z: number, y: number, yaw: number, crouch: boolean, ahead: number, dt: number): { slope: number; yaw: number; swing?: OnSwing; bench?: OnBench } | null; flipOf(name: string): number } | null = null;
+  toy: { other(name: string, x: number, z: number, y: number, yaw: number, crouch: boolean, ahead: number, dt: number): { slope: number; yaw: number; swing?: OnSwing; bench?: OnBench } | null; flipOf(name: string): number; play: { readonly busy: boolean; other(name: string, x: number, z: number, y: number, yaw: number, dt: number): AtPlay | null } } | null = null;
   /** The saddle of the horse a player rides (drawn this frame), or null on foot. */
   seatOf: ((name: string) => Seat | null) | null = null;
   /** A player watched through their own eyes (src/ui/watchView.ts): their figure isn't drawn, as yours isn't. */
@@ -996,8 +996,9 @@ export class Avatars {
       const up = Math.max(0, y - ground);
       const stair = up > 0.03 && up <= STAIR && this.stands(a.track.from) && this.stands(a.track.to);
       const flip = !seat && !saddle ? this.toy?.flipOf(name) ?? 0 : 0;
+      const play = alive && !seat && !saddle && !slide ? this.toy?.play.other(name, x, z, y, yaw, dt) ?? null : null; // at a game with a place of its own: the darts
       a.body.animate(dt, {
-        speed: a.speed, forward: a.forward, side: a.side, armed: t.armed && !cycling && !sitting && !cuffed, aim: t.aim && !cuffed, alive, crouch: t.c && !seat, flying: t.flying,
+        speed: a.speed, forward: a.forward, side: a.side, armed: t.armed && !cycling && !sitting && !cuffed && !play, aim: t.aim && !cuffed && !play, alive, crouch: t.c && !seat, flying: t.flying,
         pitch: sitting ? seat!.pitch ?? 0 : pitch, weapon: t.w as WeaponId, yaw: cycling || sitting ? seat!.yaw + Math.PI : yaw, air: stair ? 0 : up, vy: a.vy,
         seat: saddle ? saddle.seat.yaw + Math.PI : seat ? seat.yaw + Math.PI : null, far: seen, bike: cycling, car: sitting,
         horse: saddle?.seat.horse ?? null, ride: saddle?.w ?? 1, gesture: GESTURES[t.gs] ?? null, handsUp: cuffed, reload,
@@ -1008,6 +1009,7 @@ export class Avatars {
         notice: me && !seat && !saddle ? noticeMe.set(me.x, y + 1.6, me.z) : null, // you, if close by and in front (NOTICE)
         ladder: !seat && !saddle ? ladder : null,
         slide: !seat && !saddle ? slide : null,
+        play,
         flip,
       });
       if (flip) turnOver(a.root, yaw, flip);
@@ -1029,7 +1031,7 @@ export class Avatars {
       // Just respawned: blink while they can't be hurt (not under a parachute: it shows why). In a car in their seat (world/carPeople.ts) while
       // its full model shows, else only their name, above it.
       a.body.root.visible = (!t.d || !!sitting) && (!(t.safe && alive && !t.chute) || Math.floor(now / 120) % 2 === 0) && name !== this.hidden;
-      a.tag.visible = alive && this.showNames && name !== this.hidden && name !== this.tagless;
+      a.tag.visible = alive && this.showNames && name !== this.hidden && name !== this.tagless && !(play && this.toy?.play.busy); // (at a game with you: right by you, and the line says who)
       // A sniper rifle aimed your way: its scope catches the light, a fair warning from 12 m out. It
       // is drawn in the world, so a wall between you hides it.
       const lookX = -Math.sin(yaw) * Math.cos(pitch);

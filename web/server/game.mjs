@@ -62,6 +62,7 @@ import { DROP, dropFrom, HOME_DROP } from '../shared/parachute.mjs';
 import { BikeHits } from './bikeHits.mjs';
 import { BrookSpirit } from './brookSpirit.mjs';
 import { CarSeats, SEAT_REFUSED } from './carSeats.mjs';
+import { ToyTables } from './toyTables.mjs';
 import { HorseRide } from './horseRide.mjs';
 import { CarSmash } from './carSmash.mjs';
 import { shielded } from './carHits.mjs';
@@ -477,7 +478,7 @@ const pieceHome = (f) => (f ? homeAt(f.x, f.z, f.y) : null);
  * rules and weather, a new round, and anything that takes a player away from the room's place (start
  * places, the parachute, trips). The admin's other powers work in a room as anywhere.
  */
-const ROOM_REFUSED = new Set(['furn', 'tesla', 'clown', 'rules', 'mood', 'moodskip', 'moodspeed', 'newround', 'spawn', 'chute', 'travel', 'team', 'tag', 'coin', 'heli']);
+const ROOM_REFUSED = new Set(['furn', 'tesla', 'clown', 'rules', 'mood', 'moodskip', 'moodspeed', 'newround', 'spawn', 'chute', 'travel', 'team', 'tag', 'coin', 'heli', 'toy']);
 /**
  * What nobody sends from a helicopter's seat (server/helis.mjs): every fighting and taking message, every other vehicle,
  * every trip. Aboard is out of every fight and game. Let through: state heli chat pong rally team mode rules mood
@@ -485,7 +486,7 @@ const ROOM_REFUSED = new Set(['furn', 'tesla', 'clown', 'rules', 'mood', 'moodsk
  * when a type Game.handle reads is in neither list.
  */
 export const HELI_REFUSED = new Set(['hit', 'rocket', 'nade', 'boom', 'shot', 'crack', 'bauble', 'vil', 'cat', 'clownhit', 'zhit', 'zitem', 'zbuy', 'revive', 'pickup', 'coin', 'tag', 'kickball',
-  'glass', 'door', 'furn', 'tesla', 'clown', 'claymore', 'turret', 'stakes', 'placement', 'car', 'dent', 'smash', 'ram', 'horse', 'bike', 'bell', 'spawn', 'chute', 'unstuck', 'vhit', 'asup', 'sphit', 'gl', 'whistle']);
+  'glass', 'door', 'furn', 'tesla', 'clown', 'claymore', 'turret', 'stakes', 'placement', 'car', 'dent', 'smash', 'ram', 'horse', 'bike', 'bell', 'spawn', 'chute', 'unstuck', 'vhit', 'asup', 'sphit', 'gl', 'whistle', 'toy']);
 
 /** The ids a `door` message may carry: the house data's and the end house's door ids (letters, digits, dots and dashes), at most 40 characters. */
 export const DOOR_ID = /^[A-Za-z0-9.-]{1,40}$/;
@@ -654,6 +655,7 @@ export class Game {
     this.carAt = {}; // car id -> when its pose was taken (the server's clock, ms)
     this.horseAt = this.horses.map(() => 0);
     this.football = new Football((x, z) => HOUSE.ground + TERRAIN.height(x, z)); // the footballs (server/football.mjs)
+    this.toyTables = new ToyTables(this); // the darts in the cafés (server/toyTables.mjs)
     // Every clock guarded (server/guard.mjs): an error in one is logged and the server goes on.
     this.timers = [
       setInterval(guard('tick', () => {
@@ -1351,6 +1353,9 @@ export class Game {
     } else if (m.t === 'kickball') {
       // A football kicked (server/football.mjs checks reach, pace, rate and the kick itself).
       this.football.kick(name, player, m, now, this.onFoot(name));
+    } else if (m.t === 'toy') {
+      // At the darts in a café (server/toyTables.mjs checks the place, the pace, whose turn it is and the dart itself).
+      this.toyTables.hear(name, player, m, now);
     } else if (m.t === 'pong') {
       // The answer to the server's ping (see pings): only to the one asked, once.
       if (!player.pingN || m.n !== player.pingN) return;
@@ -3444,6 +3449,7 @@ export class Game {
     safely('tick.fence', () => this.fenceAll());
     safely('tick.brutes', () => this.stepBrutes(now));
     safely('tick.football', () => this.football.tick(this.players, now, (n) => this.onFoot(n), (p, msg) => this.send(p.ws, msg)));
+    safely('tick.toys', () => this.toyTables.tick(now));
     safely('tick.snapshot', () => this.snapshot(now), () => wedged('tick.snapshot'), now, this); // a page's own part fails on its own (snapshot); this is the part every page shares
   }
 

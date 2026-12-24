@@ -96,14 +96,15 @@ print(len(seats), "seats,", len(tables), "tables on the terrace,", out.stat().st
 
 # The places to play, for the page and the server. A dart board: the bull's middle on its face, the way someone looks who
 # looks at it (a camera's yaw), the floor before it, and the slate beside it: m to the right of the bull, up, out from the
-# face, how wide and high to write on, and whether the game hangs it there itself (1; else one hangs there already).
+# face, how wide and high to write on, and whether the game hangs it there itself (1; else one hangs there already). Its
+# lamp, if it has one: m above the bull and out from the face.
 SPARRENHOF_FLOOR = -6.555                               # in the game (web/shared/sparrenhof.mjs cafe.floor)
 BULL = 1.73
 shell = json.loads((ROOT / "web/src/data/keet_shell.json").read_text(encoding="utf-8"))["frame"]
 
 
-def board(name, x, z, fx, fz, floor, slate):
-    return dict(id=name, x=round(float(x), 4), y=round(floor + BULL, 4), z=round(float(z), 4), yaw=round(math.atan2(fx, fz), 4), floor=floor, slate=slate)
+def board(name, x, z, fx, fz, floor, slate, lamp=None):
+    return dict(id=name, x=round(float(x), 4), y=round(floor + BULL, 4), z=round(float(z), 4), yaw=round(math.atan2(fx, fz), 4), floor=floor, slate=slate, lamp=lamp)
 
 
 boards = []
@@ -113,7 +114,7 @@ for t in plan.THINGS:
         front = (math.sin(a), -math.cos(a))
         x, z = plan.P(t["u"] + front[0] * 0.0622, t["d"] + front[1] * 0.0622)   # its face off the wall (tools/sparrenhof_things.py)
         boards.append(board("sparrenhof", x, z, plan.UVEC[0] * front[0] + plan.DVEC[0] * front[1], plan.UVEC[1] * front[0] + plan.DVEC[1] * front[1],
-                            SPARRENHOF_FLOOR, [0.7, 0.0, -0.04, 0.34, 0.42, 1]))
+                            SPARRENHOF_FLOOR, [0.7, 0.0, -0.04, 0.34, 0.42, 1], [0.53, 0.26]))
 # The café by the church's, on its west wall (tools/keet_fittings.py): u along its front, v into it.
 c, k = math.cos(shell["a"]), math.sin(shell["a"])
 keet = lambda u, v: (shell["o"][0] + u * c + v * k, shell["o"][1] - u * k + v * c)

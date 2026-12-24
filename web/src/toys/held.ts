@@ -11,6 +11,7 @@ export interface Rider {
   z: number;
   feet: number;
   yaw: number;
+  pitch: number;
   vx: number;
   vy: number;
   vz: number;
@@ -25,6 +26,8 @@ export interface ToyInput {
   jumpPressed: boolean;
   jumpHeld: boolean;
   downHeld: boolean;
+  fireHeld: boolean;
+  aimHeld: boolean;
 }
 
 /** A frame in a toy's hands. */
@@ -40,6 +43,8 @@ export interface Held {
   /** The view tips up with it (rad), and turns with it this frame */
   tip?: number;
   turn?: number;
+  /** The view tips by this much this frame, for good (rad) */
+  nod?: number;
   sitting?: boolean;
   /** What you stand or sit on (the footsteps' surface) */
   mat: string;
@@ -99,6 +104,11 @@ export interface AtPlay {
   twist: number;
   /** Where the left and the right foot stand (x, z), once there; null: as they walk */
   feet: readonly [readonly [number, number], readonly [number, number]] | null;
+  /** Bent far over: the hips this much lower (m), and how much of the lean the head makes good, looking ahead (0 to 1) */
+  drop?: number;
+  level?: number;
+  /** Your own figure, filmed from so near that it would be in the way: not drawn */
+  hidden?: boolean;
 }
 
 /** Someone sitting on a swing, for their figure (net/swat.ts SWING). */

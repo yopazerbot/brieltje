@@ -1277,7 +1277,8 @@ const noticeFor = (): THREE.Vector3 | null => {
   return Math.hypot(a.x - player.x, a.z - player.z) <= Math.hypot(v.x - player.x, v.z - player.z) ? a : v;
 };
 const footNow = (aimHeld: boolean): OnFoot => {
-  const armed = weapon.enabled && !games.peaceful;
+  const play = toys?.play.mine ?? null; // at the darts: both hands at it
+  const armed = weapon.enabled && !games.peaceful && !play;
   return {
     x: player.x, z: player.z, feet: player.feet, eyeY: player.eyeY, yaw: player.yaw, pitch: player.pitch, crouching: player.crouching, flying: player.flying,
     air: Math.max(0, player.feet - player.ground.y), alive: combat.alive, armed, aiming: armed && aimHeld && combat.alive,
@@ -1289,6 +1290,7 @@ const footNow = (aimHeld: boolean): OnFoot => {
     ladder: player.ride?.kind === 'ladder' ? playTower.onLadder(player.x, player.z, player.feet, true) : null,
     slide: player.ride?.kind === 'slide' ? playTower.onSlide(player.x, player.z, player.feet, true) : toys?.mine ?? null,
     flip: toys?.flip,
+    play,
     notice: noticeFor(),
     reload: armed ? weapon.reloadDone : null,
   };
@@ -3744,6 +3746,9 @@ net.onMessage = (m: ServerMsg) => {
     case 'ball': // a football as the server has it (world/football.ts)
       football.fromServer(m, me?.username ?? null);
       break;
+    case 'toy': // how the darts in a café stand (server/toyTables.mjs)
+      toys?.play.hear(m);
+      break;
     case 'ballgoal':
       football.goalFromServer(m);
       break;
@@ -4975,6 +4980,7 @@ renderer.setAnimationLoop((now: number) => {
       }
       footCam.third = settings.value.thirdPerson;
       footCam.wish = Math.hypot(frame.moveX, frame.moveY) > 0.15 ? player.yaw + Math.atan2(-frame.moveX, frame.moveY) : null;
+      footCam.film = toys?.play.film ?? null; // the darts' own camera
       footCam.follow(dt, camera, toys ? toys.calm(footNow(frame.aimHeld), dt) : footNow(frame.aimHeld));
     }
     filmDrop(dt); // in a drop: filmed from behind
@@ -5083,12 +5089,17 @@ renderer.setAnimationLoop((now: number) => {
     const nearBoard = !inCar && !onHorse && !dead && !nearStreet && !nearCar && nearHorse < 0 && !nearBike && !target && !nearSint && !games.zombies && townBoard.near(player.x, player.z, player.feet);
     // A swing's seat within reach (toys/toys.ts): E sits you down on it, and again gets you off.
     const nearSwing = !toys || inCar || onHorse || dead || nearStreet || nearCar || nearHorse >= 0 || nearBike || target ? -1 : toys.nearSeat(player.x, player.z, player.feet);
-    // A bench, a chair or a low wall within reach (toys/rest.ts): E sits you down on it; not while a team game is on.
-    const nearRest = !toys || nearSwing >= 0 || inCar || onHorse || dead || nearStreet || nearCar || nearHorse >= 0 || nearBehind >= 0 || nearBike || target || nearSint || nearBoard || ball || games.zombies || games.flagOn || games.teamsOn
-      || player.flying || player.chute !== null || player.water || player.feet > player.ground.y + 0.05 ? null : toys.rest.look(player, Math.hypot(player.velocity.x, player.velocity.z), now / 1000);
+    // At the line before a dart board (toys/play.ts), or by a bench, a chair or a low wall (toys/rest.ts): E starts a game,
+    // or sits you down; not while a team game is on.
+    const idle = !toys || nearSwing >= 0 || inCar || onHorse || dead || nearStreet || nearCar || nearHorse >= 0 || nearBehind >= 0 || nearBike || target || nearSint || nearBoard || ball || games.zombies || games.flagOn || games.teamsOn
+      || player.flying || player.chute !== null || player.water || player.feet > player.ground.y + 0.05 ? null : toys;
+    const pace = Math.hypot(player.velocity.x, player.velocity.z);
+    const nearPlay = idle ? idle.play.look(player, pace) : null;
+    const nearRest = idle && !nearPlay ? idle.rest.look(player, pace, now / 1000) : null;
     if (toys) {
       toys.rest.outside = footCam.third;
       if (!nearRest) toys.rest.near = null;
+      if (!nearPlay) toys.play.near = null;
     }
     const carTaken = !!car.driver && car.driver !== me?.username;
     const seatFree = carTaken && !car.passenger;
@@ -5119,6 +5130,7 @@ renderer.setAnimationLoop((now: number) => {
     else if (nearBike && !bikeTaken && !target && frame.usePressed) getOnBike(nearBike.id);
     else if (toys?.sitting && frame.usePressed) toys.stand();
     else if (nearSwing >= 0 && frame.usePressed) toys!.sit(nearSwing, { ...player.velocity, x: player.x, z: player.z, feet: player.feet, yaw: player.yaw });
+    else if (nearPlay && frame.usePressed) toys!.play.start({ x: player.x, z: player.z, feet: player.feet, yaw: footCam.facing ?? player.yaw });
     else if (nearRest && frame.usePressed) toys!.rest.sit(footCam.facing ?? player.yaw);
     else if (nearSint && frame.usePressed) nearSint.treat(player.x, player.z);
     else if (nearBoard && frame.usePressed) {
@@ -5161,7 +5173,7 @@ renderer.setAnimationLoop((now: number) => {
     if (school && !wasCalm) calmHint = 4;
     if (school && (frame.clickPressed || frame.throwPressed)) calmHint = 2;
     wasCalm = school;
-    const calm = school || player.chute !== null; // nobody shoots from under a parachute (the server holds to it too)
+    const calm = school || player.chute !== null || !!toys?.play.busy; // nobody shoots from under a parachute (the server holds to it too), nor at the darts
     weapon.advanceFire(dt, action && frame.fireHeld && !dead && !inCar && !calm);
     if (action && (frame.clickPressed || (weapon.isAuto && frame.fireHeld)) && !dead && !inCar && !calm) fire();
     if (action && frame.reloadPressed && !dead && !inCar) weapon.reload();
@@ -5223,11 +5235,12 @@ renderer.setAnimationLoop((now: number) => {
       camera.updateProjectionMatrix();
     }
     weapon.setSleeve(avatars.suit(me?.username ?? '', myColour())); // your sleeves as your figure's suit
-    weapon.update(dt, inCar ? 0 : Math.min(1, Math.hypot(frame.moveX, frame.moveY)), frame.aimHeld && !inCar, {
+    weapon.update(dt, inCar ? 0 : Math.min(1, Math.hypot(frame.moveX, frame.moveY)), frame.aimHeld && !inCar && !toys?.play.busy, {
       yaw: player.yaw, pitch: player.pitch, side: dead ? 0 : frame.moveX, sprint: frame.sprint && !player.crouching,
       air: player.flying || player.feet > player.ground.y + 0.05, steady: frame.steadyHeld,
       stride: inCar || onHorse || player.flying || player.chute !== null ? null : player.stride, // the bob on the stride's clock
     });
+    footCam.lens(camera); // how wide the darts' own camera sees
     // The view moving with your body on foot (viewMotion.ts; the setting Camera movement): only the drawing, below.
     player.motion.strength = motionStrength(settings.value.motion, menu.mode === 'touch');
     player.motion.step(dt, !dead && !inCar && !onHorse && !watching && !seat && !watch && !dropView.outside && !footCam.outside, weapon.enabled ? weapon.aimAmount : 0, weapon.scoped);
@@ -5308,7 +5321,7 @@ renderer.setAnimationLoop((now: number) => {
     ].filter(Boolean).join('   ·   ') : '';
     hud.setGrenades(armed ? grenades.count : null, GRENADE.carry, grenades.nextIn, key('grenade', mode), pocket);
     stallChip.update({ on: armed && games.zombies, brk: games.view.phase === 'break' });
-    hud.setScope(weapon.scoped, inCar || dropView.outside, weapon.scoped ? weapon.scopeView : undefined);
+    hud.setScope(weapon.scoped, inCar || dropView.outside || !!toys?.play.busy, weapon.scoped ? weapon.scopeView : undefined);
     touch.setScoped(weapon.scoped);
     if (armed) hud.setSpread(weapon.spread, weapon.current === 'bazooka' || footCam.outside ? 0 : weapon.aimAmount); // the bazooka aims with the crosshair, as everything does from behind
     // The flying controls for the first few seconds after taking off only (Yoshi: annoying when it stays).
@@ -5359,7 +5372,7 @@ renderer.setAnimationLoop((now: number) => {
           ? { x: cm(r.x), y: cm(r.y + r.jump + 1.64), z: cm(r.z), yaw: mrad(player.yaw), pitch: mrad(player.pitch), flying: false, c: true, hy: mrad(r.yaw), hs: cm(r.speed), hj: cm(r.jump) } // seated in the saddle
           : k
             ? { x: cm(k.x), y: cm(k.y), z: cm(k.z), yaw: mrad(k.yaw), pitch: mrad(player.pitch), flying: false, c: false } // on the bike: its place and its way
-          : { x: cm(player.x), y: cm(player.feet), z: cm(player.z), yaw: mrad(player.yaw), pitch: mrad(player.pitch), ...((toys?.rest.mine?.yaw ?? footCam.facing) !== null ? { fy: mrad((toys?.rest.mine?.yaw ?? footCam.facing)!) } : {}), flying: player.flying, c: player.crouching, ...(player.chute !== null ? { pc: 1, ...(player.canopy !== null ? { po: 1 } : {}) } : {}) });
+          : { x: cm(player.x), y: cm(player.feet), z: cm(player.z), yaw: mrad(player.yaw), pitch: mrad(player.pitch), ...((toys?.faces ?? footCam.facing) !== null ? { fy: mrad((toys?.faces ?? footCam.facing)!) } : {}), flying: player.flying, c: player.crouching, ...(player.chute !== null ? { pc: 1, ...(player.canopy !== null ? { po: 1 } : {}) } : {}) });
       const state = { t: 'state', ...where, armed: weapon.enabled, w: weapon.current, ...(weapon.enabled && weapon.aimAmount > 0.6 ? { a: 1 } : {}), ...(weapon.enabled && weapon.reloadDone !== null ? { rl: 1 } : {}) }; // `a`: the gun at your eye, `rl` reloading: for how the others see you
       const key = JSON.stringify(state);
       const changed = key !== sent.key;
@@ -5995,6 +6008,13 @@ async function buildVillage(): Promise<void> {
     toys = player.toy = avatars.toy = new toysMod.Toys(world, gardenProps.placed);
     footCam.soft = (x, z, y) => toys!.floorAt(x, z, y);
     toys.rest.taken = (x, z) => villagers.satAt(x, z);
+    toys.play.me = () => me?.username ?? '';
+    toys.play.together = () => net.connected;
+    toys.play.send = (m) => net.send(m);
+    toys.play.scene = () => scene;
+    toys.play.compile = (root) => precompile(root);
+    toys.play.low = () => quality === 'low';
+    toys.play.ready = () => footCam.ready();
     villagers.seatBusy = (x, z) => !!toys?.rest.sitAt(x, z);
     toys.onBounce = (speed) => rumble(Math.min(0.5, speed / 14), Math.min(0.5, speed / 12), 90);
     scene.add(toys.group);

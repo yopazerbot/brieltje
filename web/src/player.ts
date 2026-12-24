@@ -489,12 +489,13 @@ export class Player {
       toy.drop();
       return false;
     }
-    const { x, z, feet, yaw, vx, vy, vz } = this;
-    const h = toy.step({ x, z, feet, yaw, vx, vy, vz, floor: this.ground.y }, dt, input, looked);
+    const { x, z, feet, yaw, pitch, vx, vy, vz } = this;
+    const h = toy.step({ x, z, feet, yaw, pitch, vx, vy, vz, floor: this.ground.y }, dt, input, looked);
     if (!h) return false;
     Object.assign(this, { x: h.x, z: h.z, feet: h.feet, vx: h.vx, vy: h.vy, vz: h.vz, thrown: !!h.thrown, holdTime: 0, air: 0, atEdge: false, stooped: false, jumpFrom: null, runOut: 0, glide: 0, dip: -1, stumble: 0 });
     this.yaw += h.turn ?? 0;
-    this.ground = { y: h.feet, mat: h.mat };
+    this.pitch += h.nod ?? 0;
+    this.ground = { y: h.feet, mat: h.mat, name: this.world.groundAt(h.x, h.z, h.feet, STEP_UP).name }; // the room it is in keeps its name, and its light
     this.crouching = !!h.sitting || input.downHeld;
     this.crouchT += ((this.crouching ? 1 : 0) - this.crouchT) * (1 - Math.exp(-dt * 12));
     const low = this.crouchT * 0.5;
