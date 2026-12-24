@@ -67,6 +67,7 @@ for s, g in SIDES:
 VOX = 0.0035
 LO = V3(0, -0.012, -0.74)
 SHAPE = (56, 256, 404)
+LEG_TOP, TAIL_FROM = 0.56, -0.27  # above this a leg doesn't pull on the back; behind this the tail does
 
 
 def grid():
@@ -287,9 +288,9 @@ def weights(co, only=None):
             w = w * np.clip((co[:, 0] * g + 0.004) / 0.03, 0, 1)
             w = w * np.clip(((co[:, 2] - 0.04) if b[0] == "F" else (-0.03 - co[:, 2])) / 0.05, 0, 1)
             if "Up" in b:
-                w = w * np.clip((0.56 - co[:, 1]) / 0.1, 0, 1)
+                w = w * np.clip((LEG_TOP - co[:, 1]) / 0.1, 0, 1)
         if b.startswith("Tail"):
-            w = w * np.clip((-0.27 - co[:, 2]) / 0.05, 0, 1)
+            w = w * np.clip((TAIL_FROM - co[:, 2]) / 0.05, 0, 1)
         pull[:, i] = w
     order = np.argsort(-pull, axis=1)[:, :4]
     w = np.take_along_axis(pull, order, axis=1)
@@ -829,53 +830,54 @@ def plain(g, fields):
     print(f"vil_dog_body: {len(co)} points, {len(tri)} triangles")
 
 
-bpy.ops.wm.read_factory_settings(use_empty=True)
-P = grid()
-FIELDS = {"smooth": (body(P, False), ear(P, False)), "long": (body(P, True), ear(P, True))}
-near = Glb()
-SHOW = {}
-for look, long in (("smooth", False), ("long", True)):
-    SHOW[look] = coats(near, f"dog_{look}", long, FIELDS[look], 5200)
-    coats(near, f"dog_{look}_mid", long, FIELDS[look], 1500)
-near.save("dog_coats.glb")
-low = Glb()
-plain(low, FIELDS)
-low.save("dogs.glb")
+if __name__ == "__main__":  # tools/cats.py takes the clay, the skeleton's workings and the writer from here
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    P = grid()
+    FIELDS = {"smooth": (body(P, False), ear(P, False)), "long": (body(P, True), ear(P, True))}
+    near = Glb()
+    SHOW = {}
+    for look, long in (("smooth", False), ("long", True)):
+        SHOW[look] = coats(near, f"dog_{look}", long, FIELDS[look], 5200)
+        coats(near, f"dog_{look}_mid", long, FIELDS[look], 1500)
+    near.save("dog_coats.glb")
+    low = Glb()
+    plain(low, FIELDS)
+    low.save("dogs.glb")
 
-if PREVIEW:
-    os.makedirs(PREVIEW, exist_ok=True)
-    sc = bpy.context.scene
-    sc.render.engine = "BLENDER_WORKBENCH"
-    sc.display.shading.light = "STUDIO"
-    sc.display.shading.show_cavity = True
-    sc.display.shading.color_type = "VERTEX"
-    sc.render.resolution_x, sc.render.resolution_y = 900, 620
-    cam = bpy.data.objects.new("cam", bpy.data.cameras.new("cam"))
-    sc.collection.objects.link(cam)
-    sc.camera = cam
-    cam.data.lens = 60
-    from mathutils import Vector
-    # The GLB's axes into Blender's: ahead (z) is -y there.
-    B = lambda a: np.stack([a[:, 0], -a[:, 2], a[:, 1]], axis=1)
-    for look, (co, tri, n, j, w, part, L, white, saddle, dark, sky) in SHOW.items():
-        poses = [("rest", None), *[(f"walk{i}", walk(WALK_T * i / 8)) for i in range(8)], ("sit", sit(1.0)), ("sniff", sniff(2.2)), ("idle", idle(1.2))]
-        for name, p in poses:
-            q = skin(co, j, w, p) if p else co
-            me = bpy.data.meshes.new(name)
-            me.from_pydata(B(q).tolist(), [], tri.tolist())
-            me.polygons.foreach_set("use_smooth", [True] * len(tri))
-            ca = me.color_attributes.new("Col", "FLOAT_COLOR", "POINT")
-            for i in range(len(q)):
-                c = np.array([0.55, 0.36, 0.2]) * (1 - white[i] * 0.0) + white[i] * np.array([0.3, 0.4, 0.45])
-                c = c * (1 - 0.85 * dark[i]) if part[i] == 0 else np.array([(0, 0, 0), (0.03, 0.03, 0.03), (0.05, 0.02, 0.01), (0.6, 0.05, 0.05), (0.05, 0.05, 0.05)][int(part[i])])
-                ca.data[i].color = (*(c * (0.4 + 0.6 * sky[i])), 1)
-            ob = bpy.data.objects.new(name, me)
-            sc.collection.objects.link(ob)
-            views = {"side": (1.9, -0.15, 0.55), "front": (0.85, -1.6, 0.75), "face": (0.35, -1.25, 0.8)} if name == "rest" else {"side": (1.9, -0.15, 0.55)}
-            for v, at in views.items():
-                cam.location = at
-                aim = Vector((0, -0.45, 0.68)) if v == "face" else Vector((0, 0.02, 0.38))
-                cam.rotation_euler = (aim - Vector(at)).to_track_quat("-Z", "Y").to_euler()
-                sc.render.filepath = os.path.join(PREVIEW, f"{look}_{name}_{v}.png")
-                bpy.ops.render.render(write_still=True)
-            bpy.data.objects.remove(ob)
+    if PREVIEW:
+        os.makedirs(PREVIEW, exist_ok=True)
+        sc = bpy.context.scene
+        sc.render.engine = "BLENDER_WORKBENCH"
+        sc.display.shading.light = "STUDIO"
+        sc.display.shading.show_cavity = True
+        sc.display.shading.color_type = "VERTEX"
+        sc.render.resolution_x, sc.render.resolution_y = 900, 620
+        cam = bpy.data.objects.new("cam", bpy.data.cameras.new("cam"))
+        sc.collection.objects.link(cam)
+        sc.camera = cam
+        cam.data.lens = 60
+        from mathutils import Vector
+        # The GLB's axes into Blender's: ahead (z) is -y there.
+        B = lambda a: np.stack([a[:, 0], -a[:, 2], a[:, 1]], axis=1)
+        for look, (co, tri, n, j, w, part, L, white, saddle, dark, sky) in SHOW.items():
+            poses = [("rest", None), *[(f"walk{i}", walk(WALK_T * i / 8)) for i in range(8)], ("sit", sit(1.0)), ("sniff", sniff(2.2)), ("idle", idle(1.2))]
+            for name, p in poses:
+                q = skin(co, j, w, p) if p else co
+                me = bpy.data.meshes.new(name)
+                me.from_pydata(B(q).tolist(), [], tri.tolist())
+                me.polygons.foreach_set("use_smooth", [True] * len(tri))
+                ca = me.color_attributes.new("Col", "FLOAT_COLOR", "POINT")
+                for i in range(len(q)):
+                    c = np.array([0.55, 0.36, 0.2]) * (1 - white[i] * 0.0) + white[i] * np.array([0.3, 0.4, 0.45])
+                    c = c * (1 - 0.85 * dark[i]) if part[i] == 0 else np.array([(0, 0, 0), (0.03, 0.03, 0.03), (0.05, 0.02, 0.01), (0.6, 0.05, 0.05), (0.05, 0.05, 0.05)][int(part[i])])
+                    ca.data[i].color = (*(c * (0.4 + 0.6 * sky[i])), 1)
+                ob = bpy.data.objects.new(name, me)
+                sc.collection.objects.link(ob)
+                views = {"side": (1.9, -0.15, 0.55), "front": (0.85, -1.6, 0.75), "face": (0.35, -1.25, 0.8)} if name == "rest" else {"side": (1.9, -0.15, 0.55)}
+                for v, at in views.items():
+                    cam.location = at
+                    aim = Vector((0, -0.45, 0.68)) if v == "face" else Vector((0, 0.02, 0.38))
+                    cam.rotation_euler = (aim - Vector(at)).to_track_quat("-Z", "Y").to_euler()
+                    sc.render.filepath = os.path.join(PREVIEW, f"{look}_{name}_{v}.png")
+                    bpy.ops.render.render(write_still=True)
+                bpy.data.objects.remove(ob)

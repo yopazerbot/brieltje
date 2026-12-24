@@ -1,59 +1,19 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { nextFrame } from '../pause';
 import type { CrowdBase, Look } from './crowd';
+import { FUR_HAIR, FUR_LIGHT, FUR_REACH, hairs } from './fur';
 import { softCut, softCuts } from './softCut';
 import { SADDLE, type Kind } from './villagers';
 
 /**
- * The dogs near the eye, on Medium and up: a sculpted dog with a coat of fur (tools/village_dogs.py), in place of the
- * plain one. Low and phones never fetch this module or its file.
- *
- * Fur as big games draw it, in shells: the dog is drawn a few times over, every time a little further out along the way
- * its hair lies, and of each shell only the hairs that reach it are left. Which spot has a hair, and how long it is, is
- * read from a small block of noise at the spot's place on the standing dog: the same hair in every shell, no seams. The
- * shells are copies of one mesh in one draw (`gl_InstanceID`), so a dog costs its triangles and nothing on the CPU.
+ * The dogs near the eye, on Medium and up: a sculpted dog with a coat of fur (tools/village_dogs.py, world/fur.ts), in
+ * place of the plain one. Low and phones never fetch this module or its file.
  *
  * It moves by the villagers' own picture of bones and is coloured by its row of their palette: 2 its coat, 3 its white
  * (or the tan of a dog with a dark saddle, SADDLE), 5 its collar.
  */
 const URL = '/models/dog_coats.glb';
 const FUR_MAX = 0.06; // m, as the tool's
-
-const SIZE = 64;
-/** Hairs in a block of 64 texels, lying anywhere, over and over: r is 1 in the middle of a hair to 0 between them, g a number of the hair's own. */
-async function hairs(): Promise<THREE.Data3DTexture> {
-  const out = new Uint8Array(SIZE * SIZE * SIZE * 2);
-  const best = new Float32Array(SIZE * SIZE * SIZE).fill(1e9);
-  const CELL = 4;
-  const N = SIZE / CELL;
-  let s = 5077;
-  const rand = () => ((s = (s * 16807) % 2147483647) / 2147483647);
-  for (let k = 0; k < N; k++) {
-    if (k % 4 === 0) await nextFrame();
-    for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
-      const [x, y, z, id] = [(i + rand()) * CELL, (j + rand()) * CELL, (k + rand()) * CELL, Math.floor(rand() * 256)];
-      const [x0, y0, z0] = [Math.floor(x) - 4, Math.floor(y) - 4, Math.floor(z) - 4];
-      for (let c = z0; c < z0 + 9; c++) for (let b = y0; b < y0 + 9; b++) for (let a = x0; a < x0 + 9; a++) {
-        const d = (a + 0.5 - x) ** 2 + (b + 0.5 - y) ** 2 + (c + 0.5 - z) ** 2;
-        const at = ((c + SIZE) % SIZE) * SIZE * SIZE + ((b + SIZE) % SIZE) * SIZE + ((a + SIZE) % SIZE);
-        if (d >= best[at]) continue;
-        best[at] = d;
-        out[at * 2] = Math.max(0, 255 * (1 - Math.sqrt(d) / (CELL * 0.9)));
-        out[at * 2 + 1] = id;
-      }
-    }
-  }
-  const t = new THREE.Data3DTexture(out, SIZE, SIZE, SIZE);
-  t.format = THREE.RGFormat;
-  t.wrapS = t.wrapT = t.wrapR = THREE.RepeatWrapping;
-  t.magFilter = THREE.LinearFilter;
-  t.minFilter = THREE.LinearMipmapLinearFilter;
-  t.generateMipmaps = true;
-  t.unpackAlignment = 1;
-  t.needsUpdate = true;
-  return t;
-}
 
 const VERT = /* glsl */ `
 attribute vec4 dN;
@@ -66,7 +26,7 @@ varying float vUp;
 varying float vHair;
 flat varying float vPart;
 flat varying float vSaddle;
-`;
+${FUR_REACH}`;
 const skin = (layers: number) => /* glsl */ `
 mat4 vSkin = vSkinAt(aAnim.x) * (1.0 - aAnim.z) + vSkinAt(aAnim.y) * aAnim.z;
 objectNormal = normalize(mat3(vSkin) * dN.xyz);
@@ -84,16 +44,13 @@ bool vHidden = vUp > 0.0 && vPart > 0.5; // nose, eyes, collar and claws: whole 
 vec3 dLie = normalize(mat3(vSkin) * dFlow.xyz);
 vLie = normalMatrix * mat3(instanceMatrix) * dLie;
 `;
-/** A hair leaves the skin at a slant and lies down towards its tip, the long ones hanging a little. */
 const PLACE = /* glsl */ `
-transformed = (vSkin * vec4(transformed, 1.0)).xyz;
-transformed += (objectNormal * (0.62 * vUp - 0.16 * vUp * vUp) + dLie * (0.30 * vUp + 0.45 * vUp * vUp) - vec3(0.0, 6.0 * vHair * vUp * vUp, 0.0)) * vHair;
+transformed = (vSkin * vec4(transformed, 1.0)).xyz + furReach(objectNormal, dLie, vHair, vUp);
 if (vHidden) transformed = vec3(0.0);
 `;
 
 const FRAG = /* glsl */ `
 uniform highp sampler2D uPal;
-uniform mediump sampler3D uHairs;
 flat varying float vSlot;
 flat varying float vRow;
 flat varying float vPart;
@@ -105,68 +62,34 @@ varying vec3 vLie;
 varying vec4 vMask;
 varying float vUp;
 varying float vHair;
-float dogFur = 0.0;
-`;
+${FUR_HAIR}`;
 const COLOUR = /* glsl */ `
 {
-  dogFur = vPart < 0.5 ? 1.0 : 0.0;
+  furOn = vPart < 0.5 ? 1.0 : 0.0;
   ivec2 dRow = ivec2(0, int(vRow + 0.5));
-  // A long coat has coarser locks than a short one.
-  float dLong = smoothstep(0.010, 0.024, vHair);
-  float dFine = mix(30.0, 15.0, dLong);
-  vec4 dHair = texture(uHairs, vRest * dFine);
-  float dHalf = texture(uHairs, vRest * dFine * 0.51 + 0.71).r;
-  float dLock = texture(uHairs, vRest * dFine * 0.23 + 0.37).r;
-  // Further off a hair is thinner than a pixel and averages out: there the locks carry the coat.
-  float dTexels = length(fwidth(vRest)) * dFine * 64.0;
-  float dStrand = mix(dHair.r, 0.55 * dHalf + 0.5 * dLock, dLong * smoothstep(1.2, 4.5, dTexels));
-  float dKeep = 1.0;
-  if (dogFur > 0.5) {
-    if (vUp > 0.0 && vHair < 0.0009) discard; // bare skin has no shells
-    // Each shell higher up holds fewer and thinner hairs; whole locks reach further than others.
-    float dCut = mix(0.06, 0.86, pow(vUp, 0.8)) + (0.45 - dLock) * 0.55 * vUp + (dHair.g - 0.5) * 0.22 * vUp;
-    dKeep = vUp < 0.001 ? 1.0 : clamp((dStrand - dCut) / clamp(fwidth(dStrand), 0.06, 1.0) + 0.5, 0.0, 1.0);
-    #ifdef ALPHA_TO_COVERAGE
+  vec4 dHair;
+  float dLock, dLong;
+  float dKeep = furHair(vRest, vHair, vUp, dHair, dLock, dLong);
+  if (furOn > 0.5) {
     if (dKeep < 0.1) discard;
-    #else
-    if (dKeep < 0.5) discard;
-    #endif
     vec3 dA = texelFetch(uPal, dRow + ivec2(2, 0), 0).rgb, dB = texelFetch(uPal, dRow + ivec2(3, 0), 0).rgb;
     // The coat's edges run hair by hair.
     float dMark = smoothstep(0.32, 0.68, (vSaddle > 0.5 ? 1.0 - vMask.y : vMask.x) + (dHair.g - 0.5) * 0.3 + (dLock - 0.45) * mix(0.1, 0.3, dLong));
-    vec3 dCoat = mix(dA, dB, dMark);
-    dCoat *= (0.78 + 0.44 * dHair.g) * (1.0 + mix(0.12, 0.34, dLong) * (dLock - 0.45));
-    dCoat *= mix(mix(0.72, 0.42, smoothstep(0.006, 0.03, vHair)), 1.12, vUp); // deep between the hairs it is dark
+    vec3 dCoat = mix(dA, dB, dMark) * furShade(dHair, dLock, dLong, vHair, vUp);
     diffuseColor.rgb = mix(dCoat, vec3(0.012, 0.010, 0.009), vMask.z * 0.94);
   } else if (vPart < 1.5) diffuseColor.rgb = vec3(0.010, 0.009, 0.009) * (0.7 + 0.8 * dHair.r); // the nose
   else if (vPart < 2.5) diffuseColor.rgb = vec3(0.022, 0.011, 0.005); // the eyes
   else if (vPart < 3.5) diffuseColor.rgb = texelFetch(uPal, dRow + ivec2(5, 0), 0).rgb * (0.85 + 0.3 * dLock);
   else diffuseColor.rgb = vec3(0.030, 0.025, 0.022);
-  diffuseColor.a = dKeep;
+  diffuseColor.a = furOn > 0.5 ? dKeep : 1.0;
 }
 `;
 const ROUGH = /* glsl */ `
 roughnessFactor = vPart < 0.5 ? 0.9 : vPart < 1.5 ? 0.38 : vPart < 2.5 ? 0.06 : vPart < 3.5 ? 0.62 : 0.45;
 `;
-/** Hair takes light round its edges and has its gloss across the way it lies, not along a mirror's normal (Kajiya and Kay). */
-const LIGHT = /* glsl */ `#include <lights_physical_pars_fragment>
-void RE_Direct_Fur(const in IncidentLight directLight, const in vec3 geometryPosition, const in vec3 geometryNormal, const in vec3 geometryViewDir, const in vec3 geometryClearcoatNormal, const in PhysicalMaterial material, inout ReflectedLight reflectedLight) {
-  if (dogFur < 0.5) {
-    RE_Direct_Physical(directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight);
-    return;
-  }
-  float nl = dot(geometryNormal, directLight.direction);
-  float lit = saturate((nl + 0.22) / 1.22);
-  reflectedLight.directDiffuse += lit * lit * directLight.color * BRDF_Lambert(material.diffuseContribution);
-  float th = dot(normalize(vLie), normalize(directLight.direction + geometryViewDir));
-  float gloss = pow(max(0.0, 1.0 - th * th), 24.0) * smoothstep(-0.1, 0.35, nl) * (0.25 + 0.75 * vUp);
-  reflectedLight.directSpecular += gloss * directLight.color * (0.010 + 0.10 * material.diffuseContribution);
-}
-#undef RE_Direct
-#define RE_Direct RE_Direct_Fur`;
 const SKY = /* glsl */ `
 reflectedLight.indirectDiffuse *= 0.3 + 0.7 * vMask.w;
-reflectedLight.indirectSpecular *= dogFur > 0.5 ? 0.25 * vMask.w : vMask.w;
+reflectedLight.indirectSpecular *= furOn > 0.5 ? 0.25 * vMask.w : vMask.w;
 reflectedLight.directDiffuse *= 0.6 + 0.4 * vMask.w;
 `;
 
@@ -184,7 +107,7 @@ function coat(base: CrowdBase, hair: THREE.Data3DTexture, layers: number): THREE
 if (vFade < 0.999 && fract(sin(dot(floor(gl_FragCoord.xy), vec2(12.9898, 78.233))) * 43758.5453) > vFade) discard;`)
       .replace('#include <color_fragment>', `#include <color_fragment>\n${COLOUR}`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\n${ROUGH}`)
-      .replace('#include <lights_physical_pars_fragment>', LIGHT)
+      .replace('#include <lights_physical_pars_fragment>', FUR_LIGHT)
       .replace('#include <aomap_fragment>', `#include <aomap_fragment>\n${SKY}`);
   };
   m.customProgramCacheKey = () => `dog-coat-${layers}`;

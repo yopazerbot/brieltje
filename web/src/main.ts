@@ -5310,7 +5310,7 @@ renderer.setAnimationLoop((now: number) => {
   // A team game: fewer, nearer names, and a teammate carrying a flag always (ui/tactics.ts).
   const carried = games.flagOn ? [games.view.flag?.flags.blue, games.view.flag?.flags.red].find((f) => f?.at === 'carried' && !!f.by && games.friend(f.by))?.by ?? null : null;
   tactics.update(camera, !menu.open && combat.alive && cooperative, teammates, net.connected, cooperative && !games.zombies ? { carrier: carried } : null);
-  cats.update(dt);
+  cats.update(dt, camera.position, mood.night, !phone && quality !== 'low'); // in their fur near you, on Medium and up
   life.update(dt, camera.position);
   villageSmoke?.follow(dt, camera.position, !phone && quality !== 'low');
   // Alone, the strongmen fight here, going for you when you fight (in multiplayer the server runs them).

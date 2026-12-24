@@ -4,27 +4,49 @@ import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import CATS from '../../shared/cats.json';
 import { catWalk } from '../../shared/cats.mjs';
 import { sound } from '../sound';
+import { catCoat, catGeometry, type CatLook, type CatUniforms } from './catCoat';
+import { BACK, facing, flight, pauseClip, runOn, TURN, turned } from './catMoves';
 import { hitBoxMaterial } from './hitBox';
+import { softCuts } from './softCut';
 
 /**
- * Cats wandering around the garden, the front lawn and the side path (the
- * animated "Cat" by Quaternius, CC0). Each walks a fixed loop on a shared
- * clock, so every player sees it in the same place without the server
- * sending positions. Shot, it yowls and falls over; it is back after 15 s.
- * They meow now and then.
+ * Cats wandering around the garden, the front lawn and the side path (tools/cats.py). Each walks a fixed loop on a
+ * shared clock, so every player sees it in the same place without the server sending positions; at the corners it
+ * sits down, washes, stretches or looks about. Hit, it yowls, leaps up and runs off; it is back after 15 s. They meow
+ * now and then.
+ *
+ * Every device gets the smooth cat. Near the eye, on Medium and up, it wears its fur (world/catCoat.ts, world/fur.ts):
+ * its file and the block of hairs are fetched then, so a phone never asks for them.
  */
 
-const HEIGHT = 0.42; // m
 const HIT = new THREE.SphereGeometry(0.28, 8, 6);
 const hitMaterial = hitBoxMaterial;
 
+/** One of each: a red tabby with white, a brown tabby, a black one, a black and white one. */
+const LOOKS: (CatLook & { size: number })[] = [
+  { coat: '#a37a56', stripe: '#83573a', pale: '#c6b096', nose: '#9c5a4c', eyes: '#8d7a3a', stripes: 0.85, white: 1, size: 1.08 },
+  { coat: '#786955', stripe: '#2e2720', pale: '#a39480', nose: '#7d4a3e', eyes: '#727a42', stripes: 0.85, white: 0, size: 1.04 },
+  { coat: '#1c1a19', stripe: '#121110', pale: '#262322', nose: '#171413', eyes: '#b08a1e', stripes: 0.5, white: 0, size: 1.0 },
+  { coat: '#201e1d', stripe: '#141312', pale: '#2a2726', nose: '#a86a62', eyes: '#7c8248', stripes: 0.3, white: 1, size: 1.1 },
+];
+/** m: from here on in it wears its fur, and from there all its shells */
+const FUR_M = 14;
+const FULL_M = 6;
+
 interface Cat {
   group: THREE.Group;
+  smooth: THREE.SkinnedMesh;
+  fur: THREE.SkinnedMesh | null;
   mixer: THREE.AnimationMixer;
   actions: Map<string, THREE.AnimationAction>;
   current: string;
+  look: CatUniforms;
   hit: THREE.Mesh;
-  /** Dead until this time (s on the shared clock) */
+  yaw: number;
+  /** The way it came, and on which leg of its loop that was */
+  came: number;
+  leg: number;
+  /** Away until this time (s on the shared clock) */
   deadUntil: number;
   meowIn: number;
 }
@@ -62,22 +84,25 @@ export class Cats {
   private cats: Cat[] = [];
   private offset = 0; // shared clock minus local clock, in seconds
 
+  private furJob: Promise<void> | null = null;
+
   constructor(private floorAt: (x: number, z: number) => number) {
-    void new GLTFLoader().loadAsync('/models/cat.glb').then((gltf) => {
-      const box = new THREE.Box3().setFromObject(gltf.scene);
-      const scale = HEIGHT / (box.max.y - box.min.y);
-      const clips = new Map(gltf.animations.map((c) => [c.name.split('|').pop()!, c]));
+    void new GLTFLoader().loadAsync('/models/cats.glb').then((gltf) => {
+      const src = gltf.scene.getObjectByName('cat_body') as THREE.SkinnedMesh;
+      const geo = catGeometry(src.geometry, false);
+      const clips = new Map(gltf.animations.map((c) => [c.name, c]));
       this.cats = CATS.cats.map((_, i) => {
         const model = SkeletonUtils.clone(gltf.scene) as THREE.Group;
-        model.scale.setScalar(scale);
-        model.position.y = -box.min.y * scale;
-        model.traverse((o) => {
-          o.userData.ignoreRay = true;
-          if (o instanceof THREE.Mesh) {
-            o.castShadow = true;
-            o.frustumCulled = false;
-          }
-        });
+        const kind = LOOKS[i % LOOKS.length];
+        model.scale.setScalar(kind.size);
+        const look: CatUniforms = { uPupil: { value: 0 }, uShown: { value: 1 }, uShells: { value: 1 } };
+        const smooth = model.getObjectByName('cat_body') as THREE.SkinnedMesh;
+        smooth.geometry = geo;
+        smooth.material = catCoat(kind, look, null);
+        smooth.boundingSphere = geo.boundingSphere!;
+        smooth.castShadow = true;
+        smooth.receiveShadow = true;
+        model.traverse((o) => (o.userData.ignoreRay = true));
         const group = new THREE.Group();
         group.add(model);
         const hit = new THREE.Mesh(HIT, hitMaterial);
@@ -87,14 +112,30 @@ export class Cats {
         this.group.add(group);
         const mixer = new THREE.AnimationMixer(model);
         const actions = new Map([...clips].map(([n, c]) => [n, mixer.clipAction(c)]));
-        const death = actions.get('Death');
-        if (death) {
-          death.setLoop(THREE.LoopOnce, 1);
-          death.clampWhenFinished = true;
-        }
-        return { group, mixer, actions, current: '', hit, deadUntil: 0, meowIn: 5 + Math.random() * 20 };
+        return { group, smooth, fur: null, mixer, actions, current: '', look, hit, yaw: 0, came: 0, leg: NaN, deadUntil: 0, meowIn: 5 + Math.random() * 20 };
       });
     }, () => {});
+  }
+
+  /** The finer cat and the block of hairs, fetched as you first come near one. */
+  private async bringFur(): Promise<void> {
+    const [shells, gltf] = await Promise.all([import('./fur'), new GLTFLoader().loadAsync('/models/cat_coat.glb')]);
+    const coat = { ...shells, hair: await shells.hairs() };
+    const src = (gltf.scene.getObjectByName('cat_near') as THREE.Mesh).geometry;
+    this.cats.forEach((c, i) => {
+      const geo = catGeometry(src, true) as THREE.InstancedBufferGeometry;
+      geo.instanceCount = 1;
+      const fur = new THREE.SkinnedMesh(geo, catCoat(LOOKS[i % LOOKS.length], c.look, coat));
+      fur.boundingSphere = geo.boundingSphere!;
+      fur.receiveShadow = true;
+      fur.visible = false;
+      fur.userData.ignoreRay = true;
+      fur.userData.noAO = true;
+      fur.name = 'cat-fur';
+      c.smooth.parent!.add(fur);
+      fur.bind(c.smooth.skeleton, c.smooth.bindMatrix);
+      c.fur = fur;
+    });
   }
 
   private get now(): number {
@@ -111,7 +152,7 @@ export class Cats {
     msLeft.forEach((ms, i) => ms > 0 && this.down(i, ms / 1000));
   }
 
-  /** Your bullet hit cat i: true if it was alive (then it goes down). */
+  /** Your bullet hit cat i: true if it was there (then it runs off). */
   hit(i: number): boolean {
     const c = this.cats[i];
     if (!c || this.now < c.deadUntil) return false;
@@ -127,17 +168,36 @@ export class Cats {
     if (c) c.deadUntil = this.now + seconds;
   }
 
-  private play(c: Cat, name: string): void {
-    if (c.current === name) return;
+  /** Into another clip; one with a time given stands at that time (the pauses, by the shared clock). */
+  private play(c: Cat, name: string, speed: number, at = -1): void {
     const next = c.actions.get(name);
     if (!next) return;
-    const prev = c.actions.get(c.current);
-    next.reset().play();
-    if (prev) {
-      if (name === 'Death' || c.current === 'Death') prev.stop();
-      else next.crossFadeFrom(prev, 0.25, true);
+    if (c.current !== name) {
+      const prev = c.actions.get(c.current);
+      next.reset().play();
+      if (prev) next.crossFadeFrom(prev, 0.3, false);
+      c.current = name;
     }
-    c.current = name;
+    next.setEffectiveTimeScale(at < 0 ? speed : 0);
+    if (at >= 0) next.time = Math.min(at, next.getClip().duration - 1e-3);
+  }
+
+  /** Smooth or in its fur, with as many shells as its distance asks. */
+  private dress(c: Cat, eye: THREE.Vector3, furry: boolean): void {
+    const d = c.group.position.distanceTo(eye);
+    const near = furry && d < FUR_M;
+    if (near && !this.furJob) this.furJob = this.bringFur().catch(() => {});
+    const on = near && !!c.fur;
+    if (c.fur) {
+      c.fur.visible = on;
+      if (on) {
+        const shells = softCuts() ? (d < FULL_M ? 14 : 7) : d < FULL_M ? 8 : 5;
+        (c.fur.geometry as THREE.InstancedBufferGeometry).instanceCount = c.look.uShells.value = shells;
+      }
+    }
+    // In its fur the smooth one still throws the shadow, and paints nothing.
+    const plain = c.smooth.material as THREE.Material;
+    plain.colorWrite = plain.depthWrite = !on;
   }
 
   /** Cats that are up within `radius` of a point (a rocket's blast). */
@@ -152,24 +212,43 @@ export class Cats {
     return this.cats.filter((c) => now >= c.deadUntil).map((c) => ({ x: c.group.position.x, y: c.group.position.y, z: c.group.position.z }));
   }
 
-  update(dt: number): void {
+  /** `furry`: whether they wear their fur near the eye (Medium and up). */
+  update(dt: number, eye: THREE.Vector3, night: number, furry: boolean): void {
     const now = this.now;
     this.cats.forEach((c, i) => {
       const dead = now < c.deadUntil;
-      const sinceDeath = CATS.respawnSeconds - (c.deadUntil - now);
+      const since = CATS.respawnSeconds - (c.deadUntil - now);
       c.hit.visible = !dead;
-      // Down: fall over, lie there two seconds, then gone until it comes back.
-      c.group.visible = !dead || sinceDeath < 2.5;
-      if (dead) {
-        this.play(c, 'Death');
-        c.mixer.update(dt);
-        return;
+      const away = flight(Math.max(0, since));
+      c.group.visible = !dead || away.shown > 0;
+      if (!c.group.visible) return;
+      // Its loop on the shared clock, as the server works it out (shared/cats.mjs); running off, from where it was hit.
+      const at = dead ? now - since : now;
+      const p = dead ? catWalk(CATS, i, at) : catWalk(CATS, i, now);
+      if (c.leg !== p.leg) {
+        c.came = c.leg === p.leg - 1 ? c.yaw : catWalk(CATS, i, at - p.since - 0.01).heading;
+        if (Number.isNaN(c.leg)) c.yaw = facing(c.came, p, CATS.pause);
+        c.leg = p.leg;
       }
-      const p = catWalk(CATS, i, now); // its loop on the shared clock, as the server works it out (shared/cats.mjs)
-      c.group.position.set(p.x, this.floorAt(p.x, p.z), p.z);
-      c.group.rotation.y = p.heading;
-      this.play(c, p.walking ? 'Walk' : 'Idle');
+      if (dead) {
+        const q = runOn(CATS.cats[i], p.leg, p.x, p.z, away.far);
+        c.group.position.set(q.x, this.floorAt(q.x, q.z) + away.up, q.z);
+        c.yaw = turned(c.yaw, q.heading, 11 * dt);
+        c.look.uShown.value = away.shown;
+        this.play(c, 'Run', 1);
+      } else {
+        c.group.position.set(p.x, this.floorAt(p.x, p.z), p.z);
+        c.yaw = turned(c.yaw, facing(c.came, p, CATS.pause), 5 * dt);
+        c.look.uShown.value = Math.min(1, (now - c.deadUntil) / BACK);
+        const setsOff = !p.walking && p.since > CATS.pause - TURN && Math.abs(turned(c.yaw, p.heading, 9) - c.yaw) > 0.05;
+        if (p.walking || setsOff) this.play(c, 'Walk', 1 / LOOKS[i % LOOKS.length].size);
+        else this.play(c, pauseClip(i, p.leg), 1, p.since);
+      }
+      c.group.rotation.y = c.yaw;
+      c.look.uPupil.value = night;
       c.mixer.update(dt);
+      this.dress(c, eye, furry);
+      if (dead) return;
       c.meowIn -= dt;
       if (c.meowIn <= 0) {
         c.meowIn = 8 + Math.random() * 25;

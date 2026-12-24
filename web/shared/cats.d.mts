@@ -11,6 +11,6 @@ export interface CatData {
 
 export const CAT_SLACK: number;
 
-export function catWalk(cats: CatData, i: number, t: number): { x: number; z: number; heading: number; walking: boolean };
+export function catWalk(cats: CatData, i: number, t: number): { x: number; z: number; heading: number; walking: boolean; leg: number; since: number };
 
 export function catWithin(cats: CatData, i: number, t: number, x: number, y: number, z: number, reach: number, floor: (x: number, z: number) => number): boolean;

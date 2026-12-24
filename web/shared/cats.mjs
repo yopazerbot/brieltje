@@ -8,7 +8,8 @@ export const CAT_SLACK = 10;
 
 /**
  * Where cat `i` of `cats` (shared/cats.json) is at time `t` (s on the shared clock): walking between the corners of its
- * loop at `cats.speed`, pausing `cats.pause` at each. Each cat is 7 s further along than the one before it.
+ * loop at `cats.speed`, pausing `cats.pause` at each. Each cat is 7 s further along than the one before it. `leg` counts
+ * the legs since the clock began, `since` the seconds of this pause or walk.
  */
 export function catWalk(cats, i, t) {
   const loop = cats.cats[i];
@@ -19,17 +20,19 @@ export function catWalk(cats, i, t) {
   const cycle = legs.reduce((s, l) => s + l.time + cats.pause, 0);
   const at = t + i * 7;
   let u = ((at % cycle) + cycle) % cycle;
+  let leg = Math.floor(at / cycle) * legs.length;
   for (const l of legs) {
     const heading = Math.atan2(l.to[0] - l.from[0], l.to[1] - l.from[1]);
-    if (u < cats.pause) return { x: l.from[0], z: l.from[1], heading, walking: false };
+    if (u < cats.pause) return { x: l.from[0], z: l.from[1], heading, walking: false, leg, since: u };
     u -= cats.pause;
     if (u < l.time) {
       const f = u / l.time;
-      return { x: l.from[0] + (l.to[0] - l.from[0]) * f, z: l.from[1] + (l.to[1] - l.from[1]) * f, heading, walking: true };
+      return { x: l.from[0] + (l.to[0] - l.from[0]) * f, z: l.from[1] + (l.to[1] - l.from[1]) * f, heading, walking: true, leg, since: u };
     }
     u -= l.time;
+    leg++;
   }
-  return { x: loop[0][0], z: loop[0][1], heading: 0, walking: false };
+  return { x: loop[0][0], z: loop[0][1], heading: 0, walking: false, leg, since: 0 };
 }
 
 /**
