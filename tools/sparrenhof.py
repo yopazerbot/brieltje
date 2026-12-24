@@ -826,7 +826,9 @@ path = [(C1, CD0), (15.45, CD0), (15.45, F0), (16.75, F0), (16.75, F1), (F_U1, F
 cover("caf_slabs", path, lift=0.05, skirt=0.15)
 for a, b in (((15.5, CD0), (15.5, F0)), ((16.8, F0), (16.8, F1))):
     ubeam("caf_fittings", (*a, ground(*a) + 0.05), (*b, ground(*b) + 0.05), 0.1, 0.12, "#3b3c3e")
-cover("caf_gravel", [(14.95, -2.9), (15.6, -2.9), (24.5, -4.6), (26.5, 13.5), (16.75, 15.4), (15.45, 15.4), (15.45, CD0), (14.95, CD0)], lift=0.03)
+# Its way in from the forecourt, between the boarded shed and the hedge, is 2.2 m wide (as on Yoshi's photos): the gravel
+# runs on where people cut the corner.
+cover("caf_gravel", [(14.95, -2.9), (15.6, -2.9), (15.6, -5.4), (17.2, -3.2), (24.5, -4.6), (26.5, 13.5), (16.75, 15.4), (15.45, 15.4), (15.45, CD0), (14.95, CD0)], lift=0.03)
 # Its furniture: black tables with chairs, closed black parasols, timber posts with a string of lights.
 rng = np.random.default_rng(7)
 for k, (u, d) in enumerate(((18.0, -0.5), (21.2, 0.4), (18.3, 3.6), (21.6, 4.6), (18.6, 7.8), (21.8, 8.8))):
@@ -836,10 +838,12 @@ for k, (u, d) in enumerate(((18.0, -0.5), (21.2, 0.4), (18.3, 3.6), (21.6, 4.6),
     for cu, cd, bu_, bd_ in ((0, -0.62, 0, -0.82), (0, 0.62, 0, 0.82)):
         box("caf_fittings", u + cu - 0.22, u + cu + 0.22, d + cd - 0.2, d + cd + 0.2, y0 + 0.43, y0 + 0.47, "#232427")
         box("caf_fittings", u + cu - 0.22, u + cu + 0.22, d + bd_ - 0.02, d + bd_ + 0.02, y0, y0 + 0.88, "#232427")
+    block(rect(u - 0.4, u + 0.4, d - 0.84, d + 0.84), -0.5, y0 + 0.76, "steel")  # the table with its chairs
 for u, d in ((19.3, 1.8), (22.3, 2.7), (19.6, 6.1), (22.5, 7.1)):
     y0 = ground(u, d)
     utube("caf_fittings", (u, d, y0 - 0.2), (u, d, 2.4), 0.025, "#bfb7a8", seg=6)
     solid("caf_fittings", [G(u, d, 2.55)] + [G(u + 0.17 * math.cos(a), d + 0.17 * math.sin(a), 1.0) for a in np.linspace(0, 2 * math.pi, 9)[:-1]], "#1f2022")
+    block(rect(u - 0.05, u + 0.05, d - 0.05, d + 0.05), -0.5, 2.55, "steel")
     solid("caf_fittings", [G(u, d, 2.62)] + [G(u + 0.07 * math.cos(a), d + 0.07 * math.sin(a), 2.5) for a in np.linspace(0, 2 * math.pi, 7)[:-1]], "#1f2022")
 posts = [(17.2, -2.4), (25.0, -1.0), (17.4, 11.2), (25.6, 11.8)]
 for u, d in posts:
@@ -881,7 +885,7 @@ def hedge(path_ud, width, height, seed):
 
 
 hedge([(-15.0, 2.2), (-6.3, 3.5), (-5.6, 9.2)], 0.85, 1.6, 1)
-hedge([(15.75, -3.3), (24.5, -4.9)], 0.7, 1.15, 2)
+hedge([(17.4, -3.6), (24.5, -4.9)], 0.7, 1.15, 2)
 # The grey timber gate between the cross gable and the screen, and the white screen on its frame.
 gf, _ = wall_frame(BU - 0.05, 9.45, -3.25, 9.45, (0, -1))
 for s in (0.0, 2.2):

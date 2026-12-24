@@ -29,6 +29,16 @@ test('a fence is cut at a way, its posts with it; a stretch too short to stand g
   assert.equal(done.cut, 1);
 });
 
+test('no plot line of the data\'s across the open ground one of our own models draws', () => {
+  const where = places(read('../data/village.json'));
+  const cafe = where.models.find((m) => m.landmark === 'sparrenhof');
+  assert.ok(cafe.clear.length > 0);
+  assert.equal(where.at(649, 962.5), 'open'); // the Sparrenhof's forecourt, where a fence cut off its terrace
+  const village = { prisms: [fence(0, 0, 10, 0.03)], posts: [] };
+  tidyFences(village, { models: [], at: (x) => (x > 6 ? 'open' : null) });
+  assert.deepEqual(spans(village), [[0, 6]]);
+});
+
 test('of two side by side the hedge stays, or the longer one; a brook crossed keeps its fence', () => {
   const village = { prisms: [fence(0, 0, 10, 0.03), fence(0, 0.1, 12, 0.7, 'nb_hedge'), fence(0, 5, 10, 5.03), fence(2, 5.5, 8, 5.53)], posts: [] };
   tidyFences(village, nothing);

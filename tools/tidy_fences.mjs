@@ -9,7 +9,9 @@
 // nothing. web/src/world/fences.test.mjs checks the result.
 //
 // Cut away: what lies in a house, on the way out of a door (DOOR) or a garage door (GARAGE), across a drive or a path,
-// in a parked car, along the bed of a brook or a pond, on a street; and one of two that run side by side. What is
+// in a parked car, along the bed of a brook or a pond, on a street, on the open ground one of our own models draws
+// (its `clear` outlines: a forecourt, a terrace); and one of two that run side by side. A fence one of them stands in for
+// (its middle in the model's `fencesGone`, as the page has it: world/streetModel.ts clearFences) goes whole. What is
 // left shorter than SCRAP goes too. Then an end that stops up to REACH short of a house, or of another fence or hedge in
 // its way, runs on to it, unless a way lies between (a door's, a drive, a villager's walk).
 // A line laid with bends in one outline becomes a block per straight stretch. The school's own blocks (`lm`) stay.
@@ -101,7 +103,7 @@ class Cells {
   }
 }
 
-/** What a fence may not stand in, by place: `at(x, z)` gives 'house', 'way', 'drive', 'water' or null. */
+/** What a fence may not stand in, by place: `at(x, z)` gives 'house', 'way', 'open', 'drive', 'water' or null. */
 export function places(village) {
   const cells = new Cells();
   const models = [];
@@ -115,6 +117,8 @@ export function places(village) {
   const add = (what, ring) => cells.put({ what, ring }, ring);
   for (const p of village.prisms) if (isBrick(p.m) && p.d === undefined && p.y1 - p.y0 > 1.5) add('house', p.p[0]);
   for (const m of models) for (const ring of [...(m.replaces ?? []), ...(m.outlines ?? [])]) add('house', ring);
+  // The plot lines know nothing of our models' own ground either: one ran between the Sparrenhof's forecourt and its terrace.
+  for (const m of models) for (const ring of m.clear ?? []) add('open', ring);
   const known = Object.values(read('src/data/modelDoors.json').models);
   const doors = [
     ...village.openings.filter((o) => o.k === 'd' || o.k === 'g').map((o) => [...o.a, ...o.b, ...o.n, o.k]),
@@ -136,10 +140,12 @@ export function places(village) {
   }
   const streets = new Streets(read('src/data/roadDetail.json').runs);
   /** How deep in it counts (m): a fence may touch a wall, a drive's edge or a bank. */
-  const deep = { house: 0.04, way: 0, drive: 0.25, water: 0.2 };
+  const deep = { house: 0.04, way: 0, open: 0, drive: 0.25, water: 0.2 };
   const paved = (x, z) => cells.at(x, z).some((c) => c.what === 'drive' && inside(c.ring, x, z));
   return {
     models,
+    /** A fence with its middle at (x, z) is one a model of ours stands in for. */
+    replaced: (x, z) => models.some((m) => m.fencesGone?.some((ring) => inside(ring, x, z))),
     /** Paving on both sides of a line (its way u) at (x, z): it stands in the middle of a yard. */
     amid: (x, z, u) => paved(x - u[1] * AMID, z + u[0] * AMID) && paved(x + u[1] * AMID, z - u[0] * AMID),
     at(x, z) {
@@ -230,6 +236,12 @@ export function tidyFences(village, where = places(village), walks = []) {
       continue;
     }
     const point = (s) => [r.a[0] + r.u[0] * s, r.a[1] + r.u[1] * s];
+    if (r.kind === 'fence' && where.replaced?.(...point(r.len / 2))) {
+      removed.push([r.a, r.b]);
+      pieces.set(r.i, pieces.get(r.i) ?? []);
+      count.gone++;
+      continue;
+    }
     const bad = spans(r.len, (s) => {
       const what = where.at(...point(s));
       return what === 'drive' && where.amid?.(...point(s), r.u) ? 'yard' : what;

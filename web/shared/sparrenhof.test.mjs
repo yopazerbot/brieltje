@@ -134,6 +134,21 @@ test('the guard rails close the roofs\' edges: a swipe goes along the deck, not 
   assert.equal(across(-1.1), false);
 });
 
+test('from the forecourt you walk straight in onto the terrace, between the shed and the hedge', () => {
+  // The café's own axes (tools/sparrenhof.py P): u along its front, d into it. A plot line of the open data's, drawn as a
+  // fence, ran between the two, and the hedge left 84 cm (Yoshi, 24 Dec 2026).
+  const P = (u, d) => ({ x: 655.86 - 0.0773 * u + 0.997 * d, z: 948.38 + 0.997 * u + 0.0773 * d });
+  for (const side of [-0.5, 0, 0.5]) {
+    const [a, b] = [P(15.6 + side, -8), P(16.3 + side, 0.2)];
+    const from = seed({ ...a, y: house.ground + height(a.x, a.z) });
+    assert.ok(from && nav.walk(from.node, a.x, a.z, b.x, b.z) >= 0, `${side} m beside the middle`);
+  }
+  // And on to the middle of it without a way round (14 m as the crow flies; round the hedge it was 27).
+  const [a, b] = [P(15.6, -8), P(16.3, 6)].map((p) => seed({ ...p, y: house.ground + height(p.x, p.z) }).node);
+  nav.field([a], [b]);
+  assert.ok(nav.distance(b) < 19, `${nav.distance(b)} m to the terrace`);
+});
+
 test('the horde comes out deep in the wood, never on the café\'s open ground', () => {
   assert.ok(spots.length >= 40, `${spots.length} spots in the wood`);
   assert.ok(spots.every((s) => s.wood));

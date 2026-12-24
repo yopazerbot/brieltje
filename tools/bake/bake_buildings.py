@@ -4,7 +4,8 @@
 2. Export the world from the game: on the dev server, once the village has loaded, run
    tools/bake/export_scene.js in the page. It downloads bake_scene.glb and bake_info.json.
 3. Bake (Blender 5, no window):
-     blender -b --python-exit-code 1 -P tools/bake/bake_buildings.py -- <dir with the two files> <work dir> [sky samples]
+     blender -b --python-exit-code 1 -P tools/bake/bake_buildings.py -- <dir with the two files> <work dir> [sky samples] [a,b]
+   (with models named, only those are baked; the others stand round them)
 4. tools/.venv/Scripts/python.exe tools/bake/encode_buildings.py <work dir> web/public/baked
 
 The whole world takes part (the relief, the village, the trees and hedges, the main house), so the models
@@ -36,6 +37,7 @@ import numpy as np
 argv = sys.argv[sys.argv.index("--") + 1:]
 SRC, OUT = Path(argv[0]), Path(argv[1])
 SKY_SAMPLES = int(argv[2]) if len(argv) > 2 else 512
+ONLY = set(argv[3].split(",")) if len(argv) > 3 else None
 ROOT = Path(__file__).resolve().parents[2]
 PUBLIC = ROOT / "web" / "public"
 SKY = PUBLIC / "env" / "sky_2k.hdr"
@@ -136,7 +138,7 @@ for mat in bpy.data.materials:
     mat.blend_method = "HASHED" if see_through else "OPAQUE"
 
 # --- The targets: each object with a light layout bakes into its model's page.
-targets = [o for o in scene.objects if o.type == "MESH" and "lmModel" in o.keys()]
+targets = [o for o in scene.objects if o.type == "MESH" and "lmModel" in o.keys() and (ONLY is None or o["lmModel"] in ONLY)]
 pages = {}
 for o in targets:
     key = (o["lmModel"], int(o["lm"]))
@@ -165,7 +167,7 @@ print(f"{len(targets)} target objects on {len(pages)} pages; {len(scene.objects)
 
 # Everything else in one object: Cycles then syncs one mesh per bake instead of thousands of objects (trees).
 t = time.time()
-others = [o for o in scene.objects if o.type == "MESH" and "lmModel" not in o.keys()]
+others = [o for o in scene.objects if o.type == "MESH" and o not in targets]
 # The thin parts (gutters, downpipes, frames, sills: a model's trims and small details) are joined apart: they cast
 # no shadow in the sun pass. Their sharp noon shadows, a few centimetres wide, came out of a page of 10 cm texels as
 # grey smears on the town's white fronts, read as soot (21 Nov 2026). They still shade the sky's light.
