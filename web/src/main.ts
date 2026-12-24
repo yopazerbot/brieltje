@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { BOARD_NEAR, BOARD_S } from './world/carBoard';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { gradedOutput, warmOutput } from './grade';
+import { gradedOutput, gradeShade, warmOutput } from './grade';
 import { BloomPass } from './bloom';
 import { VolumeLightPass } from './volumeLightPass';
 import { MotionBlurPass } from './motionBlurPass';
@@ -865,6 +865,8 @@ const motionBlur = new MotionBlurPass(renderer, camera, composer.scene.depthText
 composer.addPass(motionBlur);
 const bloom = new BloomPass(); // the glow round bright light, Medium and up (src/bloom.ts)
 composer.addPass(bloom);
+/** The eyes that adjust to what you look at (src/eyes.ts), Medium and up: a part of its own, before the glow. */
+let eyes: import('./eyes').EyePass | null = null;
 const output = gradedOutput(bloom.output);
 composer.addPass(output);
 const smaa = new LazySMAAPass(renderer); // edge smoothing, Medium and up, as the ambient occlusion (src/lazyPasses.ts)
@@ -964,6 +966,7 @@ function applyQuality(q: Quality): void {
   if (preset.shadowContact && !phone) sun.shadow.radius = sunShadow.contactRadius; // softer the further from what casts them
   placeShadow();
   bloom.setDivisor(preset.bloom);
+  if (eyes) eyes.on = q !== 'low';
   volumeLight.setQuality(q, phone);
   motionBlur.setQuality(q, phone);
   setAnisotropy(preset.anisotropy);
@@ -1001,6 +1004,14 @@ function applyQuality(q: Quality): void {
 // The café's light (world/keet.ts): its two real lights are in the scene on Medium and up only (applyQuality), never on a phone.
 const keetLife = new KeetLife(scene, indoorLight);
 applyQuality(quality);
+if (!phone) {
+  void import('./eyes').then((m) => {
+    eyes = new m.EyePass(() => composer.scene.depthTexture);
+    eyes.on = quality !== 'low';
+    eyes.warm(renderer);
+    composer.insertPass(eyes, composer.passes.indexOf(bloom));
+  }).catch(() => undefined); // without it one brightness for every view, as on Low
+}
 // A computer on Auto: the graphics test may try the presets with them, so they come now, while the world loads (src/lazyPasses.ts).
 if (!phone && mode === 'auto') {
   ao.preload();
@@ -5335,7 +5346,9 @@ renderer.setAnimationLoop((now: number) => {
     const homeHere = indoors ? homeAt(player.x, player.z, player.feet + 0.1) : null; // a room's English name is its home's
     hud.setPlace(indoors ? placeName(levelName(player.feet), homeHere) : t('place.outside'), aloft && !indoors ? undefined : street ?? (surface && surface !== 'street' ? placeName(surface, homeHere) : undefined), area);
     // Real-time lighting brightens rooms itself, so the eyes need to adapt only a little.
-    const wanted = (indoors ? 1.05 : 0.9) * weather.exposure; // white walls since 30 Oct: less brightening; the weather's eyes (world/weather.ts)
+    const wanted = (indoors ? 1.05 : 0.9 * (eyes?.factor ?? 1)) * weather.exposure; // white walls since 30 Oct: less brightening; the weather's eyes (world/weather.ts); outside by what you look at (src/eyes.ts)
+    gradeShade.value = 1 - weather.night; // the dark tones as a camera has them, by day (src/grade.ts)
+    if (eyes) (eyes.ground = weather.groundLight), (eyes.usual = weather.usualView), (eyes.night = weather.night);
     exposure += (wanted - exposure) * (1 - Math.exp(-dt * 1.5));
     renderer.toneMappingExposure = exposure;
     indoorLight.update(dt, indoors, 1);
@@ -6595,7 +6608,7 @@ if (import.meta.env.DEV) {
         for (let i = 0; i < Math.max(1, Math.round(seconds * 60)); i++) player.update(1 / 60, { ...idle, ...partial }, camera);
         return { x: +player.x.toFixed(3), z: +player.z.toFixed(3), feet: +player.feet.toFixed(3), flying: player.flying };
       },
-      three: { renderer, scene, sun, ao, get aoOpaque() { return ao.opaque; }, volumeLight, motionBlur, composer, setSamples, environmentReady, applyQuality, autoDetect, quality: () => quality, groundShade, weather, sunShadow, bloom, presets: PRESETS, holdQuality: (on: boolean) => (qualityHeld = on), glassProbe },
+      three: { renderer, scene, sun, ao, get eyes() { return eyes; }, get aoOpaque() { return ao.opaque; }, volumeLight, motionBlur, composer, setSamples, environmentReady, applyQuality, autoDetect, quality: () => quality, groundShade, weather, sunShadow, bloom, presets: PRESETS, holdQuality: (on: boolean) => (qualityHeld = on), glassProbe },
       /** The weather's cycle moved on by this many seconds, on this page only (world/weather.ts forward), and where it is. */
       weatherAhead: (seconds: number) => weather.forward(seconds),
       weatherState: () => weather.state(),

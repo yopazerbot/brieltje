@@ -20,6 +20,7 @@ import { Snow } from './snow';
 import { snowCover } from './snowCover';
 import { StreetLights } from './streetLights';
 import { noonSun } from './wallDusk';
+import { sunnyLight } from './winterSun';
 import { wet as wetGround, wetState } from './wetGround';
 import { windStep } from './wind';
 import { cloudShadows } from './cloudShadow';
@@ -130,13 +131,16 @@ interface Look {
   sunLow: number;
   /** 0 to 1: from there to the night's moonlight (MOON_HEIGHT, on the same compass side as the night photo's moon) */
   moon: number;
+  /** Stops: how bright an ordinary street view is against the light on open ground (src/eyes.ts; the means over 44 and 11 places) */
+  view: number;
 }
 
-const look = (sky: SkyName, n: Omit<Look, 'sky' | 'sunColor' | 'hemiSky' | 'hemiGround' | 'fogTint' | 'bakeFill' | 'fill' | 'moon'> & { bakeFill?: number; fill?: number; moon?: number }, c: [string, string, string, string]): Look => ({
+const look = (sky: SkyName, n: Omit<Look, 'sky' | 'sunColor' | 'hemiSky' | 'hemiGround' | 'fogTint' | 'bakeFill' | 'fill' | 'moon' | 'view'> & { bakeFill?: number; fill?: number; moon?: number; view?: number }, c: [string, string, string, string]): Look => ({
   sky,
   bakeFill: 1,
   fill: 1,
   moon: 0,
+  view: -4.8,
   ...n,
   sunColor: new THREE.Color(c[0]),
   hemiSky: new THREE.Color(c[1]),
@@ -148,7 +152,7 @@ const look = (sky: SkyName, n: Omit<Look, 'sky' | 'sunColor' | 'hemiSky' | 'hemi
 const LOOKS: Record<Mood, Look> = {
   // One sun: the directional light, about as strong as the sky photo's own (world/environment.ts paints it out of the
   // sky's light), some two thirds of the light on open ground, the sky's light the rest.
-  sunny: look('sunny', { skyGain: 1, sun: 5, hemi: 1, inside: 1, exposure: 1, fog: 0.0019, horizonFade: 0, contrast: 1, wet: 0, rain: 0, night: 0, overcast: 0, snow: 0, sunLow: 0 }, ['#fff1de', '#dfe9f5', '#b9a487', '#ffffff']),
+  sunny: look('sunny', { skyGain: 1, sun: 5, hemi: 1, inside: 1, exposure: 1, fog: 0.0019, horizonFade: 0, contrast: 1, wet: 0, rain: 0, night: 0, overcast: 0, snow: 0, sunLow: 0, view: -5.1 }, ['#fff1de', '#dfe9f5', '#b9a487', '#ffffff']),
   overcast: look('overcast', { skyGain: 1, sun: 0, hemi: 1, inside: 0.85, exposure: 1.15, fog: 0.0032, horizonFade: 0.55, contrast: 0.6, wet: 0, rain: 0, night: 0, overcast: 1, snow: 0, sunLow: 0 }, ['#ffffff', '#d6dce4', '#8c897f', '#ffffff']),
   rain: look('overcast', { skyGain: 0.62, sun: 0, hemi: 0.8, inside: 0.8, exposure: 1.4, fog: 0.007, horizonFade: 0.9, contrast: 0.55, wet: 1, rain: 1, night: 0, overcast: 1, snow: 0, sunLow: 0 }, ['#ffffff', '#b9c0ca', '#6f6c66', '#e4e9ee']),
   // Dusk is worked out each frame between its golden start and its blue end (DUSK below).
@@ -167,7 +171,7 @@ const LOOKS: Record<Mood, Look> = {
   // than it did. The ground's and the Blender-baked walls' far shadows are the low pictures (`sunLow` 1), made for the
   // moon's direction while no dusk is near (update: groundSun.dusk), so they agree with the maps'. The generated houses'
   // (world/wallSun.ts) keep dusk's pictures, read at NIGHT_KEEP by moonlight (`moon`).
-  night: look('night', { skyGain: 1, sun: 0.55, hemi: 2.0, inside: 0.7, exposure: 2.0, fog: 0.003, horizonFade: 0.85, contrast: 0.8, bakeFill: 1.8, fill: 1.05, wet: 0, rain: 0, night: 1, overcast: 0, snow: 0, sunLow: 1, moon: 1 }, ['#a9bdff', '#3d4b6a', '#2e2e38', '#ffffff']),
+  night: look('night', { skyGain: 1, sun: 0.55, hemi: 2.0, inside: 0.7, exposure: 2.0, fog: 0.003, horizonFade: 0.85, contrast: 0.8, bakeFill: 1.8, fill: 1.05, wet: 0, rain: 0, night: 1, overcast: 0, snow: 0, sunLow: 1, moon: 1, view: -3.7 }, ['#a9bdff', '#3d4b6a', '#2e2e38', '#ffffff']),
   snow: look('overcast', { skyGain: 0.82, sun: 0, hemi: 1, inside: 0.85, exposure: 1.05, fog: 0.0065, horizonFade: 0.9, contrast: 0.55, wet: 0, rain: 0, night: 0, overcast: 1, snow: 1, sunLow: 0 }, ['#ffffff', '#dde3ec', '#9a9ca2', '#eef2f8']),
 };
 
@@ -205,7 +209,7 @@ const WIND_DUSK: readonly [WindLook, WindLook] = [[0.45, 0, 0.15, 0.2], [0.25, 0
 /** A mood's wind, dusk as deep as it is (`depth`, 0 golden to 1 blue). */
 const windOf = (m: Mood, depth: number): WindLook =>
   m === 'dusk' ? (WIND_DUSK[0].map((v, i) => v + (WIND_DUSK[1][i] - v) * depth) as unknown as WindLook) : WINDS[m];
-const NUMBERS = ['skyGain', 'sun', 'hemi', 'inside', 'exposure', 'fog', 'horizonFade', 'contrast', 'bakeFill', 'fill', 'wet', 'rain', 'night', 'overcast', 'snow', 'sunLow', 'moon'] as const;
+const NUMBERS = ['skyGain', 'sun', 'hemi', 'inside', 'exposure', 'fog', 'horizonFade', 'contrast', 'bakeFill', 'fill', 'wet', 'rain', 'night', 'overcast', 'snow', 'sunLow', 'moon', 'view'] as const;
 const COLOURS = ['sunColor', 'hemiSky', 'hemiGround', 'fogTint'] as const;
 
 /** `out` = a blended k of the way from a to b. */
@@ -258,6 +262,8 @@ interface Pair {
 }
 
 export class Weather {
+  /** The moods' numbers, for the dev build's comparisons */
+  readonly looks = LOOKS;
   readonly rain = new Rain();
   readonly snowfall = new Snow();
   readonly lamps: StreetLights;
@@ -334,9 +340,35 @@ export class Weather {
       groundSun.dusk.copy(this.duskDir); // the ground's dusk shadows are made for this sun (world/duskShade.ts)
       groundSun.duskSun.copy(this.duskDir);
       this.moonDir.set((d.x / across) * Math.cos(MOON_HEIGHT), Math.sin(MOON_HEIGHT), (d.z / across) * Math.cos(MOON_HEIGHT));
+      this.bySun();
       noonSun.day.copy(this.noonDir); // the baked walls' noon shadows for the day's sun (world/wallDusk.ts wallNoon)
       noonSun.photo.copy(environment.bake!.bright); // the bakes' own sun: the 48-degree photo's
     });
+  }
+
+  /** The sunny day's light by the day's noon sun (world/winterSun.ts): a low winter sun against a weaker sky. */
+  private bySun(): void {
+    if (this.noonDir.lengthSq() === 0) return;
+    const s = sunnyLight(Math.asin(Math.min(1, this.noonDir.y)), this.winterMuch);
+    const l = LOOKS.sunny;
+    l.sun = s.sun;
+    l.fill = s.fill;
+    l.hemi = s.hemi;
+    l.sunColor.set(s.sunColor);
+    l.hemiSky.set(s.hemiSky);
+  }
+  /** Half of it on Low and on phones: the eyes don't adjust to a street in the shade there (src/eyes.ts) */
+  private winterMuch = 1;
+
+  /** The light on open ground now, and how far it is night: what the eyes measure a view against (src/eyes.ts). */
+  get groundLight(): number {
+    return this.groundFill;
+  }
+  get night(): number {
+    return this.now.night;
+  }
+  get usualView(): number {
+    return this.now.view;
   }
 
   /** The eyes' brightness for the mood shown, as a factor (main.ts multiplies its eye adaptation by it). */
@@ -435,6 +467,8 @@ export class Weather {
 
   /** The graphics preset: how many streaks of rain and flakes of snow. */
   setQuality(quality: string, phone: boolean): void {
+    this.winterMuch = quality === 'low' || phone ? 0.5 : 1;
+    this.bySun();
     this.rain.setCount(RAIN_COUNT[phone ? 'low' : quality] ?? RAIN_COUNT.medium, phone ? 'low' : quality);
     this.snowfall.setCount(SNOW_COUNT[phone ? 'low' : quality] ?? SNOW_COUNT.medium);
     this.lamps.setQuality(quality, phone);

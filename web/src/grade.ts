@@ -9,12 +9,22 @@ import { compileQuad } from './world/warmShaders';
  * the grey streets and the sky gain some, red brick that is rich already hardly any), and a faint
  * vignette that darkens the corners by about a seventh. It works on the tone-mapped colours, so it
  * looks the same on every preset and with the eyes adapting indoors.
+ *
+ * And a softer foot (SHADE): the filmic curve three.js has presses the dark tones together far more than a camera does,
+ * so a hedge or a dark brick wall in the shade came out black (12 to 20 of 255, where a photo has 40 to 60), and the days
+ * had to be lit flat to keep the shade readable. The darker a tone, the more it comes back up; from the middle greys on
+ * nothing changes. By day; the nights keep the depth they were tuned with (gradeShade).
  */
 
 /** Warmer white: red up, blue down (on colours already tone mapped, 0 to 1). */
 const WARM = [1.03, 1.0, 0.955];
 /** How much more colour the least colourful surfaces get (0: none). */
 const VIBRANCE = 0.22;
+/** How much the darkest tones come up (times 1 + this), and the tone (linear, 0 to 1) at which half of it is left. */
+const SHADE = 2.2;
+const SHADE_HALF = 0.0065;
+/** How much of that shows: 1 by day, 0 at night (main.ts, from the weather) */
+export const gradeShade = { value: 1 };
 /** How much darker the corners are (the edges' middles about a quarter of that). */
 const VIGNETTE = 0.15;
 
@@ -38,6 +48,9 @@ const GRADE = /* glsl */ `
 		{
 			vec3 c = gl_FragColor.rgb * vec3(${WARM.map((v) => v.toFixed(3)).join(', ')});
 			float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+			float up = 1.0 + gradeShade * ${SHADE.toFixed(3)} / (1.0 + max(l, 0.0) / ${SHADE_HALF.toFixed(5)});
+			c *= up;
+			l *= up;
 			float hi = max(c.r, max(c.g, c.b));
 			float sat = (hi - min(c.r, min(c.g, c.b))) / max(hi, 1e-4);
 			c = mix(vec3(l), c, 1.0 + ${VIBRANCE.toFixed(3)} * (1.0 - sat));
@@ -56,12 +69,12 @@ const GRADE = /* glsl */ `
 export function gradedOutput(bloom?: { tBloom: { value: THREE.Texture | null }; bloomStrength: { value: number } }): OutputPass {
   const pass = new OutputPass();
   const stock = pass.material.fragmentShader;
-  if (stock.includes('// color space')) pass.material.fragmentShader = stock.replace('// color space', GRADE);
   if (stock.includes('// tone mapping') && stock.includes('uniform sampler2D tDiffuse;')) {
-    Object.assign(pass.material.uniforms, bloom ?? { tBloom: { value: null }, bloomStrength: { value: 0 } });
+    if (stock.includes('// color space')) pass.material.fragmentShader = stock.replace('// color space', GRADE);
+    Object.assign(pass.material.uniforms, bloom ?? { tBloom: { value: null }, bloomStrength: { value: 0 } }, { gradeShade });
     pass.material.fragmentShader = pass.material.fragmentShader
       .replace('// tone mapping', SAFE)
-      .replace('uniform sampler2D tDiffuse;', 'uniform sampler2D tDiffuse;\n\t\tuniform sampler2D tBloom;\n\t\tuniform float bloomStrength;');
+      .replace('uniform sampler2D tDiffuse;', 'uniform sampler2D tDiffuse;\n\t\tuniform sampler2D tBloom;\n\t\tuniform float bloomStrength;\n\t\tuniform float gradeShade;');
   }
   pass.material.userData.stock = stock; // for the before-and-after checks in the dev build
   return pass;
