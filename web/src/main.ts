@@ -5708,6 +5708,8 @@ async function buildVillage(): Promise<void> {
   const kept = withoutLandmarks(data, models.map((m) => m.userData.landmark as string), models.flatMap((m) => (m.userData.replaces as Ring[] | undefined) ?? []));
   kept.unfiltered = data; // the roofs look behind them in the whole village, with the houses our models stand in for (world/roofPlan.ts)
   const drawn = withRoadDetail(kept);
+  const trackMod = phone ? null : await import('./world/farmTracks').catch(() => null); // the farm tracks as worn ruts (Low on a phone keeps the plain strips)
+  const ruts = trackMod?.takeRuts(drawn) ?? [];
   const pavingPlan = planPaving(kept.prisms ?? [], between); // the church square's use, iron and weeds (world/pavingDetail.ts)
   // Paths and drives, drawn only; the front gardens' boundaries; the back gardens (their sheds and props: world/gardenProps.ts; no props on a phone).
   const frontMod = phone ? null : await import('./world/frontPlants').catch(() => null); // what grows in the front gardens (Medium and up)
@@ -5799,6 +5801,11 @@ async function buildVillage(): Promise<void> {
   await modelsCut;
   cutter.close();
   await bakes;
+  if (trackMod && ruts.length) {
+    const lying = trackMod.rutMesh(trackMod.rutGeometry(ruts, (x, z) => house.ground + terrain.height(x, z), (x, z) => !!pavedStreets.at(x, z)), groundShade, renderer);
+    tiles.group.add(lying); // in the ground's shading (the lawn beside it) with the tiles
+    tiles.track(lying);
+  }
   for (const m of models) {
     tiles.group.add(m); // a caster for the village's ground shading, a target for shots
     if (!trackVillageHouse(tiles, m)) tiles.track(m, undefined, String(m.userData.landmark).startsWith('molenhoek_end') || m.userData.landmark === 'kouter_house' ? 350 : Infinity);

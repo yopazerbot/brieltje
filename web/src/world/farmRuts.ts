@@ -1,0 +1,160 @@
+import * as THREE from 'three';
+import type { Prism, Surroundings } from './houseData';
+
+/**
+ * The farm tracks' shapes (world/farmTracks.ts draws them): which of the data's blocks are a wheel's rut, their two
+ * sides, and the geometry that tells the shader how far in from its edge and how far along the rut a spot is.
+ */
+
+/** A rut's half width in the data, and how far past it the worn edge may wander (metres). */
+export const HALF = 0.275;
+export const EDGE = 0.13;
+/** Metres between the ruts' stations, for the relief. */
+const STEP = 1.3;
+/** Metres over the lawn. */
+const LIFT = 0.018;
+
+type P = [number, number];
+
+/** An outline's length, and its width if it is a thin strip (twice its area over its length). */
+function measure(ring: P[]): { round: number; wide: number } {
+  let area = 0;
+  let round = 0;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    area += ring[j][0] * ring[i][1] - ring[i][0] * ring[j][1];
+    round += Math.hypot(ring[i][0] - ring[j][0], ring[i][1] - ring[j][1]);
+  }
+  return { round, wide: Math.abs(area) / round };
+}
+
+/** A track's strip: long, and as wide all along as a wheel's rut (a worn patch in a yard is a track too in the data: not these). */
+export function isRut(ring: P[]): boolean {
+  const { round, wide } = measure(ring);
+  return round > 8 && wide > 0.44 && wide < 0.62;
+}
+
+/**
+ * A strip's two long sides, each from one end to the other in the same direction, `STEP` apart at most: [x, z, inward x,
+ * inward z, metres along], the inward step as long as keeps the strip's width in a bend. Its ends are the two short edges
+ * across it, square or slanting (the data is cut at its tiles' borders); one cut to a point ends in that corner.
+ */
+export function sides(ring: P[]): [number, number, number, number, number][][] {
+  const n = ring.length;
+  const at = (i: number) => ring[((i % n) + n) % n];
+  const dir = (i: number): P => {
+    const [a, b] = [at(i), at(i + 1)];
+    const l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+    return [(b[0] - a[0]) / l, (b[1] - a[1]) / l];
+  };
+  const ends: { i: number; square: number }[] = [];
+  for (let i = 0; i < n; i++) {
+    const [a, b] = [at(i), at(i + 1)];
+    if (Math.abs(Math.hypot(b[0] - a[0], b[1] - a[1]) - 2 * HALF - 0.03) > 0.16) continue;
+    const [p, q, r] = [dir(i - 1), dir(i), dir(i + 1)];
+    ends.push({ i, square: Math.abs(p[0] * q[0] + p[1] * q[1]) + Math.abs(q[0] * r[0] + q[1] * r[1]) });
+  }
+  ends.sort((a, b) => a.square - b.square);
+  if (!ends.length || ends[0].square > 0.5) return [];
+  let [e0, e1] = [ends[0].i, ends[1] && ends[1].square < 1.2 ? ends[1].i : -1];
+  let to = e1 + 1; // where the second side starts
+  if (e1 < 0) {
+    e1 = to = Array.from({ length: n }, (_, i) => i).findIndex((i) => dir(i - 1)[0] * dir(i)[0] + dir(i - 1)[1] * dir(i)[1] < -0.75);
+    if (e1 < 0) return [];
+  }
+  if (e1 < e0) {
+    e1 += n;
+    to += n;
+  }
+  let turn = 0;
+  for (let i = 0; i < n; i++) turn += at(i)[0] * at(i + 1)[1] - at(i + 1)[0] * at(i)[1];
+  const hand = Math.sign(turn) || 1; // which side of an edge the strip lies on
+  const side = (from: number, to: number) => {
+    const out: [number, number, number, number, number][] = [];
+    let along = 0;
+    for (let i = from; i <= to; i++) {
+      // The corner's inward direction, between those of the edges it joins (its end's own, at an end).
+      const a = i > from ? dir(i - 1) : dir(i);
+      const b = i < to ? dir(i) : dir(i - 1);
+      const l = Math.max(0.8, (Math.hypot(a[0] + b[0], a[1] + b[1]) ** 2) / 2); // 2 straight on, 1 at a square corner
+      const [nx, nz] = [(-(a[1] + b[1]) * hand) / l, ((a[0] + b[0]) * hand) / l];
+      const [x, z] = at(i);
+      const was = out[out.length - 1];
+      if (was) {
+        const far = Math.hypot(x - was[0], z - was[1]);
+        const more = Math.ceil(far / STEP);
+        for (let k = 1; k < more; k++) {
+          const t = k / more;
+          out.push([was[0] + (x - was[0]) * t, was[1] + (z - was[1]) * t, was[2] + (nx - was[2]) * t, was[3] + (nz - was[3]) * t, along + far * t]);
+        }
+        along += far;
+      }
+      out.push([x, z, nx, nz, along]);
+    }
+    return out;
+  };
+  const one = side(e0 + 1, e1);
+  const other = side(to, e0 + n);
+  // The second side runs back: told from its other end, so the tread and the puddles meet in the middle.
+  const long = other.length ? other[other.length - 1][4] : 0;
+  return [one, other.map(([x, z, nx, nz, s]) => [x, z, nx, nz, long - s] as [number, number, number, number, number])];
+}
+
+/** The ruts among the blocks to draw, taken out of them (with the odd corner of one that a tile's border cut off). */
+export function takeRuts(village: Pick<Surroundings, 'prisms'>): P[][] {
+  const ruts: P[][] = [];
+  village.prisms = village.prisms?.filter((p: Prism) => {
+    const ring = p.p[0] as P[];
+    if (p.m !== 'track' || p.p.length !== 1 || measure(ring).wide > 0.62) return true;
+    if (isRut(ring) && sides(ring).length) ruts.push(ring);
+    return false;
+  });
+  return ruts;
+}
+
+/** All of them as one shape. `height` the ground's; `paved`: whether a road or a drive lies at a spot (the track ends in it). */
+export function rutGeometry(ruts: P[][], height: (x: number, z: number) => number, paved: (x: number, z: number) => boolean): THREE.BufferGeometry {
+  const pos: number[] = [];
+  const uv: number[] = [];
+  /** Metres in from the outer edge, metres along, how much of it is there (0 on a road) */
+  const rut: number[] = [];
+  const idx: number[] = [];
+  const lines = ruts.map(sides);
+  // The middle of every strip's two ends: where two meet, at a border of the data's tiles, the rut goes on.
+  const ends = lines.map((two) => [Math.min, Math.max].map((pick) => {
+    const tips = two.map((line) => line.find((q) => q[4] === pick(...line.map((o) => o[4])))!);
+    return [(tips[0][0] + tips[1][0]) / 2, (tips[0][1] + tips[1][1]) / 2] as P;
+  }));
+  ruts.forEach((_, r) => {
+    const goesOn = ends[r].map(([x, z]) => ends.some((own, o) => o !== r && own.some((q) => Math.hypot(q[0] - x, q[1] - z) < 0.9)));
+    for (const line of lines[r]) {
+      const end = Math.max(...line.map((q) => q[4]));
+      line.forEach(([x, z, nx, nz, s], k) => {
+        const here = pos.length / 3;
+        // Fading out over its last metre and where it comes onto a road.
+        const left = Math.min(goesOn[0] ? 9 : s, goesOn[1] ? 9 : end - s);
+        const there = paved(x + nx * HALF, z + nz * HALF) ? 0 : Math.min(1, 0.15 + left / 1.2);
+        // (The halves a finger over each other in the middle: no line of grass between them.)
+        for (const [d, into] of [[0, -EDGE], [EDGE + HALF, HALF + 0.015]] as const) {
+          const [px, pz] = [x + nx * into, z + nz * into];
+          pos.push(px, height(px, pz) + LIFT, pz);
+          uv.push(px, pz);
+          rut.push(d, s, there);
+        }
+        if (k) idx.push(here - 2, here - 1, here, here, here - 1, here + 1);
+      });
+    }
+  });
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  geo.setAttribute('rut', new THREE.Float32BufferAttribute(rut, 3));
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(pos.map((_, i) => (i % 3 === 1 ? 1 : 0)), 3));
+  geo.setIndex(idx);
+  // Both sides wind their own way round: every triangle turned to face up.
+  const a = geo.index!.array;
+  for (let i = 0; i < a.length; i += 3) {
+    const [p, q, s] = [a[i] * 3, a[i + 1] * 3, a[i + 2] * 3];
+    if ((pos[q + 2] - pos[p + 2]) * (pos[s] - pos[p]) - (pos[q] - pos[p]) * (pos[s + 2] - pos[p + 2]) < 0) [a[i + 1], a[i + 2]] = [a[i + 2], a[i + 1]];
+  }
+  return geo;
+}

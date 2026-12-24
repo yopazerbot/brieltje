@@ -379,6 +379,8 @@ export const grassDetail = { value: PHONE ? 1 : 2 };
 /** The grass's winter, 0 to 1 (world/season.ts leafYear `dull`, set in main.ts): duller, darker and a little browner, the
  * ground's grass and the blades round the eye (world/grassTufts.ts) alike. */
 export const grassWinter = { value: 0 };
+/** Materials that lie in the cover image as the field tracks do, besides the gravel's (world/farmTracks.ts). */
+export const alsoTracks = new Set<THREE.Material>();
 
 /** Under this sine of its height (30 degrees) the ground's noon picture is made as the dusk ones are (render). */
 const LOW_SUN = 0.5;
@@ -853,6 +855,7 @@ export class GroundShade {
     const fields = blockMaterial('field_soil', renderer).material;
     const tracks = blockMaterial('gravel', renderer).material;
     const asCover = new Map<THREE.Material, THREE.ShaderMaterial>([[fields, covers.fields], [tracks, covers.tracks]]);
+    for (const m of alsoTracks) asCover.set(m, covers.tracks);
     // Reuse a gentler path margin for paved edges too. Grass grows unevenly beside roads and paving;
     // the existing lawn mask still keeps deliberately mown gardens neat. This is baked once.
     for (const name of ['pave_light', 'pave_walk', 'pave_grey']) asCover.set(blockMaterial(name, renderer).material, covers.roadEdges);
