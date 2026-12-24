@@ -10,6 +10,8 @@ import { COVER, lampGlassLook, paneGeometry, porchPool, type PaneLook } from './
 // The game's own south (its map's), so the panels face the sun at midday.
 import { SOUTH } from '../ui/bigmap';
 import type { DoorPot } from './doorPots';
+import { cardsBuilt } from './leafCards';
+import { leafShutter, shutterKind, type Make } from './shutters';
 
 /**
  * The details that make an open-data house (world/surroundings.ts) read as a house and not a block, built in code from
@@ -146,6 +148,15 @@ function box(at: THREE.Vector3, d: THREE.Vector3, n: THREE.Vector3, w: number, h
   const half = d.clone().multiplyScalar(w / 2);
   return board(at.clone().sub(half), at.clone().add(half), n, h, t, colour);
 }
+
+/** How the leaf shutters' pieces are made (world/shutters.ts). */
+const SHUTTER_PARTS: Make = {
+  face,
+  box: (at, d, n, w, h, t, colour) => boxSides(box(at, d, n, w, h, t, colour), [0, 1, 2, 4]),
+  get lean() {
+    return !cardsBuilt(); // a phone
+  },
+};
 
 /** The area of a ring on the plan. */
 function area(ring: [number, number][]): number {
@@ -851,12 +862,12 @@ export function openingTrim(o: Opening, d: THREE.Vector3, n: THREE.Vector3, w: n
   if (style.shutters && !upper && w < 1.9 && h < 1.9) {
     const colour = new THREE.Color(style.shutters);
     for (const side of [-1, 1]) {
-      const centre = out(0.035).addScaledVector(d, side * (w / 2 + 0.06 + w / 4));
+      const centre = out(0).addScaledVector(d, side * (w / 2 + 0.06 + w / 4));
       const edge = centre.clone().addScaledVector(d, (side * w) / 4);
       // Only where the wall goes on and no other opening is in the way.
       const back = ctx.houses.wallAt(edge.x - n.x * 0.3, edge.z - n.z * 0.3, mid.y);
       if (!back || back.key !== house.key || blocked(ctx.list, o, centre, d, n, w / 2, y0, y1)) continue;
-      parts.push(face(centre, d, n, w / 2, h + 0.1, colour));
+      solid.push(...leafShutter(SHUTTER_PARTS, shutterKind(stable(house.key, 73)), centre, d, n, w / 2, h + 0.1, colour, -side, (i) => stable(centre.x, centre.z, i)));
     }
   }
   if (style.rollers) {

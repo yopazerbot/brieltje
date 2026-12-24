@@ -37,7 +37,7 @@ export const LINTEL_STONE_RENDERED = 0.2;
 
 /** Of the houses with a pitched roof, the share with leaf shutters beside the ground floor's windows. */
 export const LEAF_SHUTTERS = 0.08;
-const LEAF_COLOURS = ['#2f4a3a', '#5a3d2b', '#6e2a24', '#efede6'];
+const LEAF_COLOURS = ['#2f4a3a', '#5a3d2b', '#6e2a24', '#d9d5c8'];
 
 /** Of the houses without leaf shutters, the share with roller shutters (drawn only where one is down). */
 export const ROLLER_HOUSES = 0.33;
