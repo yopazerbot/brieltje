@@ -299,9 +299,11 @@ const NOTHING = new THREE.Object3D();
 let sceneRenders = 0;
 scene.onBeforeRender = (_renderer, _scene, through) => {
   if (sceneRenders++ === 0) renderer.compile(NOTHING, through, scene);
+  if (through === camera || through.userData.yourWay) tiles.look(through); // no leaves behind you (world/tiles.ts)
 };
 scene.onAfterRender = () => {
   sceneRenders = Math.max(0, sceneRenders - 1);
+  tiles.lookAll();
 };
 startDiag(renderer, scene, () => quality); // only with ?diag in the address
 scene.environmentIntensity = 0.9;

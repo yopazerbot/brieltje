@@ -3,7 +3,7 @@ import { isVeil, VEIL_ORDER } from './softCut';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { Surroundings } from './houseData';
 import { phone } from '../device';
-import { divide, FULL, STEP, within as nearby } from './treeReach';
+import { divide, FULL, holds, seenFirst, STEP, type Wedge, wedgeOf, widen, within as nearby } from './treeReach';
 
 /**
  * The surroundings in tiles of TILE metres, centred on the plot's middle (tools/build_house.py
@@ -168,6 +168,9 @@ interface Run {
   /** Its copies are drawn each by their own distance (world/treeReach.ts), not a tile at a time; and which of them were last */
   each?: boolean;
   drawn?: number;
+  /** Instanced and drawn in your view: how many copies it holds, and how many of them your view takes in, which come first (look) */
+  total?: number;
+  seen?: number;
 }
 
 interface TileSet {
@@ -204,6 +207,8 @@ export class Tiles {
   private last = new THREE.Vector3(Infinity, Infinity, Infinity);
   /** Where the eye was when the full trees were last picked out; null: every one in reach of its tile (showAll) */
   private eye: { x: number; z: number } | null = null;
+  /** What the copies were last picked for (look); null: pick again */
+  private wedge: Wedge | null = null;
   /** Where the shadow map's middle lies along the line, and whether the map follows the eye (shadowAt) */
   private shadow = { axis: 0, follows: false };
 
@@ -313,6 +318,8 @@ export class Tiles {
       style(mesh, piece);
       mesh.visible = false;
       const run: Run = { mesh, offsets, source, small: piece.small, lod: piece.lod, each: !!piece.lod && !piece.shadowOnly && !piece.castOnly };
+      if (!piece.shadowOnly && !piece.castOnly) run.seen = 0;
+      mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       set.runs.push(run);
       if (mesh.castShadow) {
         // The shown instances are one block of the matrices: drawn whole into the map, or not at all when
@@ -322,7 +329,8 @@ export class Tiles {
         mesh.onBeforeShadow = () => {
           const shown = this.tilesOf(set, run);
           count = mesh.count;
-          if (Math.max(set.cast[0], shown[0]) > Math.min(set.cast[1], shown[1])) mesh.count = 0;
+          // Those behind you as well: their shadow may fall in front of you.
+          mesh.count = Math.max(set.cast[0], shown[0]) > Math.min(set.cast[1], shown[1]) ? 0 : (run.total ?? count);
         };
         mesh.onAfterShadow = () => {
           mesh.count = count;
@@ -415,8 +423,37 @@ export class Tiles {
     im.instanceMatrix.clearUpdateRanges();
     im.instanceMatrix.addUpdateRange(0, count * 16);
     im.instanceMatrix.needsUpdate = true;
-    im.count = count;
+    im.count = run.total = count;
     if (count) im.computeBoundingSphere();
+    this.wedge = null;
+  }
+
+  /**
+   * Just before the scene is drawn through your own eye (or its mirror in the ground): only the copies in its view
+   * (world/treeReach.ts), picked again when you have turned or walked out of what was picked. lookAll() right after
+   * it: for the shadows, what glass mirrors, the bakes and the shots every copy is there.
+   */
+  look(camera: THREE.Camera): void {
+    const now = wedgeOf(camera.matrixWorld.elements, camera.projectionMatrix.elements);
+    const pick = !this.wedge || !holds(this.wedge, now);
+    if (pick) this.wedge = widen(now);
+    for (const set of this.sets) {
+      for (const run of set.runs) {
+        if (run.seen === undefined || !run.total) continue;
+        const im = run.mesh as THREE.InstancedMesh;
+        if (pick) {
+          run.seen = seenFirst(im.instanceMatrix.array as Float32Array, run.total, this.wedge!);
+          im.instanceMatrix.clearUpdateRanges();
+          im.instanceMatrix.addUpdateRange(0, run.total * 16);
+          im.instanceMatrix.needsUpdate = true;
+        }
+        im.count = run.seen;
+      }
+    }
+  }
+
+  lookAll(): void {
+    for (const set of this.sets) for (const run of set.runs) if (run.seen !== undefined && run.total) (run.mesh as THREE.InstancedMesh).count = run.total;
   }
 
   /**

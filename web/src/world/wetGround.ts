@@ -417,6 +417,7 @@ export class WetMirror extends Pass {
     m.up.set(0, 1, 0).transformDirection(cam.matrixWorld);
     m.up.y = -m.up.y;
     m.lookAt(this.look.add(m.position));
+    m.userData.yourWay = true; // it looks where you look: the same trees in view (world/tiles.ts look)
     reflectionLayers(cam.layers, m.layers); // and the near trees' lighter crowns (world/reflections.ts)
     m.updateMatrixWorld();
     // The eye's view, but nothing further than MIRROR_FAR (the sky is drawn whatever the distance).
