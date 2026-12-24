@@ -7,6 +7,7 @@ import type { GroundCutter } from './groundCutter';
 import { GroundLayers, groundLayers, RANK, runNow, runSoon, weightsIn, type Cuts, type Pt } from './groundLayers';
 import { blockMaterial, claimPrism, hugGround, prismGeometry } from './houseMeshes';
 import { solidNormals } from './normals';
+import { slabJoints } from './slabJoints';
 import { terrain } from './terrain';
 import { tileKey, type Piece } from './tiles';
 
@@ -1146,6 +1147,20 @@ class Builder {
     claimPrism(block, RANK.carriageway);
     this.laterBlocks.push(block);
     this.later.push(() => this.fillMesh(m, block, cx, cz));
+    if (m === 'road') this.later.push(() => this.slabs(p[0]));
+  }
+
+  /** An old concrete lane's joints across, sealed with tar as the streets' are; none where a street runs over its end. */
+  slabs(ring: Pt[]): void {
+    const plan = { point: (x: number, z: number) => [x, z] } as Frame; // here along and across are the map's x and z
+    const on = (x: number, z: number) => DETAIL.runs.some(({ p, w }) => {
+      for (let k = 0; k < p.length / 2; k++) if (Math.hypot(p[2 * k] - x, p[2 * k + 1] - z) < Math.max(w[2 * k], w[2 * k + 1]) + 0.3) return true;
+      return false;
+    });
+    for (const [a, b] of slabJoints(ring)) {
+      if ([0, 0.5, 1].some((t) => on(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t))) continue;
+      this.tar(plan, a[0], a[1], b[0], b[1], 0.022, '#4e4a43', () => this.road, 0.06);
+    }
   }
 
   fillMesh(m: string, block: Prism, cx: number, cz: number): void {
@@ -1154,8 +1169,8 @@ class Builder {
     let tag = 'road';
     let tint: THREE.Color;
     if (m === 'road') {
-      material = blockMaterial('road', this.renderer).material; // Molenhoek's: the village's own road surface
-      tint = new THREE.Color(1, 1, 1);
+      material = this.material('concrete'); // Molenhoek's old lanes: the streets' concrete (it was a floor's, and looked like ice)
+      tint = new THREE.Color('#a19a8c');
     } else if (m === 'forecourt') {
       material = this.material('pavers');
       tag = 'pave_light';

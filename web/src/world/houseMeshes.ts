@@ -46,7 +46,7 @@ const SPECS: Record<string, MatSpec> = {
   floor_bath: { tex: 'floor_bath', tint: '#ededeb', normalScale: 0.6 },
   terrace: { tex: 'floor_tile', tint: '#e4e5e6', normalScale: 0.6 }, // the same tiles outside, a little cooler
   paving: { tex: 'terrace', tint: '#fdfbf7', normalScale: 0.8 }, // light concrete
-  road: { tex: 'road', tint: '#e2ded6', normalScale: 0.7 }, // Briel: pale old concrete (orthophoto)
+  road: { tex: 'road_concrete', tint: '#c9c3b5', normalScale: 1 }, // Briel: pale old concrete (orthophoto); the streets' own (world/roadDetail.ts)
   // What the aerial photo shows around the neighbours' houses (tools/street.py)
   pave_light: { tex: 'pavers', tint: '#cdc9c2', normalScale: 0.8 }, // light grey concrete pavers
   pave_warm: { tex: 'pavers', tint: '#cbbfae', normalScale: 0.8 }, // beige pavers
