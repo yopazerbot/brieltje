@@ -512,6 +512,7 @@ file's opening comment; run it again after adding, moving or removing a module.
 - `web/src/world/treeSkeleton.ts`: How a tree branches, for the leaf-card trees (world/cardTrees.ts): the limbs off the trunk, the branches off those and the branchlets off those, as curves...
 - `web/src/world/treeSpacing.test.mjs`: Tests for treeSpacing, e.g. "two crowns never overlap: the shorter tree shrinks or is dropped".
 - `web/src/world/treeSpacing.ts`: Keeps garden trees from growing into each other or into hedges and walls.
+- `web/src/world/treesClear.test.mjs`: No tree of the data stands in a house (tools/clear_trees.py takes them out): a crown grew out of a flat roof, a trunk stood in a carport.
 - `web/src/world/truck.ts`: Attack and defend's spawn truck (server/assault.mjs): a four-wheeled army truck with a shelter body, our own Blender model (tools/camp.py, in...
 - `web/src/world/trunkBlocks.ts`: The drawn trees' trunks as blocks in the world (shared/trees.mjs): the ring's at the start, the village's and the street models' conifers when they come.
 - `web/src/world/tyreSpray.ts`: Spray from the tyres on a wet road (world/weather.ts: mood.wet, which it only reads): behind each wheel of a car or a bike that goes faster than a walk, a...
@@ -799,6 +800,7 @@ file's opening comment; run it again after adding, moving or removing a module.
 - `tools/christmas_lights.mjs`: Where the Christmas lights hang in December (web/src/world/christmas.ts): web/src/data/christmas.json.
 - `tools/church.py`: Build the Sint-Pharaïldiskerk of Smetlede (Lede, East Flanders) in Blender, for the walkthrough.
 - `tools/church_access.py`: The church's tower stair and roof walk.
+- `tools/clear_trees.py`: Takes the trees out of the village's and the ring's data that stand in a house.
 - `tools/close_walls.py`: Closes the walls a hand-made village house left open (web/public/models/vh_*.glb): after building one, run
 - `tools/clown.py`: Build the game's clown in Blender: an original, friendly toy-like character in separate parts.
 - `tools/coffee_machine.py`: Build a bean-to-cup coffee machine (like a Jura E8 in Piano Black) in Blender.
@@ -987,6 +989,7 @@ file's opening comment; run it again after adding, moving or removing a module.
 - `tools/police.py`: Build the village police officer in Blender: a generic patrol officer, rigged and animated.
 - `tools/private_data.mjs`: Seal the private data for the public repository.
 - `tools/recorded.py`: Recorded movement of real people for the villagers (tools/villagers.py): walking, standing about, talking, waving, sitting and running, laid on each...
+- `tools/refit_roofs.py`: The open-data houses' roofs once more from the laser scan, wing by wing.
 - `tools/road_detail.py`: The streets' surfaces in detail: carriageways in concrete slabs or asphalt, the gutters, kerbs and pavements beside them, the verges where there are none,...
 - `tools/roads.py`: Life along the roads: the routes of the traffic, the cars parked on drives and the things by the streets, from the GRB's road centre lines (Wegsegment, with...
 - `tools/roofs.py`: Roof shapes of the neighbouring houses from the laser scan (tools/neighbours.py).

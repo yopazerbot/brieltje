@@ -629,7 +629,13 @@ export function planEaves(roofs: RoofSpec[], houses: Houses): void {
     for (let k = 0, lift = 0; k < 6 && lift < MOST_LIFT; k++) {
       const out = wallOver(r, houses);
       if (!(out > 0.002)) break;
+      const was = lift;
       lifts.set(r, (lift = Math.min(MOST_LIFT, lift + out + 0.01)));
+      // Lifting the low eaves of a slope closed with a second one is no help to a wall past the second one's: lift those.
+      if (r.closed && wallOver(r, houses) > out - 0.002) {
+        lifts.set(r, (lift = was));
+        r.closed = { ...r.closed, far: r.closed.far + out + 0.01 };
+      }
     }
   }
 }

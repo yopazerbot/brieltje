@@ -18,8 +18,11 @@ try {
   await startGame(b, o.url, { village: true });
   await b.sleep(3000);
   const json = await b.evaluate(`(async () => {
-    const { plannedSets } = await import('/src/world/houseIndex.ts');
-    const plotInputs = (await import('/src/world/villagePlots.ts')).plotInputs ?? [];
+    // The module the page runs: after an edit the dev server serves it under a name with a time in it, and the bare name
+    // would load a second, empty copy.
+    const running = (path) => import(performance.getEntriesByType('resource').map((r) => r.name).filter((n) => n.includes(path)).pop() ?? path);
+    const { plannedSets } = await running('/src/world/houseIndex.ts');
+    const plotInputs = (await running('/src/world/villagePlots.ts')).plotInputs ?? [];
     const pick = (s) => ({ roofs: s.roofs, prisms: s.prisms ?? [], openings: s.openings ?? [], solar: s.solar ?? [],
       unfiltered: s.unfiltered ? { roofs: s.unfiltered.roofs, prisms: s.unfiltered.prisms ?? [] } : null });
     const plots = plotInputs.map((p) => ({ ...p, keyAt: undefined, groundAt: undefined, stepOf: undefined }));
