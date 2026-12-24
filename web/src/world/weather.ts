@@ -3,6 +3,7 @@ import {
   type Choice, type Cycle, cycleTime, DEFAULT_CHOICE, DEFAULT_MOOD, DRY_MS, isChoice, isCycle, type Mood, MoodCycle, MOODS, newCycle, runOf, sameRun,
   skipCycle, winterAt,
 } from '../../shared/moods.mjs';
+import { GROUND } from './airHaze';
 import { hazeRound, hazeWay } from './hazeWay';
 import { bakeMood, setBakeSkySun } from './bakedLight';
 import type { Clouds } from './clouds';
@@ -555,7 +556,7 @@ export class Weather {
     // Dusk darkens through its time on Auto (blending in, it starts golden); picked by hand it holds.
     const depth = c && !this.fade ? (c.mood === 'dusk' ? c.progress : 0) : DUSK_HELD;
     blendLook(LOOKS.dusk, DUSK[0], DUSK[1], depth * depth * (3 - 2 * depth));
-    this.apply(pair);
+    this.apply(pair, eye.y);
     // The one wind (world/wind.ts): the two moods' blended as the light is, on the shared clock (the server's together).
     const wa = windOf(pair.a, depth), wb = windOf(pair.b, depth);
     const wk = (i: number) => wa[i] + (wb[i] - wa[i]) * pair.k;
@@ -621,8 +622,8 @@ export class Weather {
   }
   private rounds = new WeakMap<SkyLook, Float32Array>();
 
-  /** The pair of moods into the lights, the sky, the haze and the bakes. */
-  private apply(p: Pair): void {
+  /** The pair of moods into the lights, the sky, the haze (seen from `eyeY`) and the bakes. */
+  private apply(p: Pair, eyeY: number): void {
     const la = LOOKS[p.a];
     const lb = LOOKS[p.b];
     const l = blendLook(this.now, la, lb, p.k);
@@ -678,13 +679,25 @@ export class Weather {
       const [ga, gb] = [la.skyGain * (1 - p.k) * thin, lb.skyGain * p.k * thin];
       for (let i = 0; i < 15; i++) hazeWay[i] = (wa[i] * ga + wb[i] * gb) * (i % 3 === 0 ? l.fogTint.r : i % 3 === 1 ? l.fogTint.g : l.fogTint.b);
       this.scene.fog.density = l.fog;
+      // From the air at dusk the haze lay over the whole village as one orange blanket. Up there it is a veil far off: no
+      // thicker than the day's, and with half the colour, so the land near by keeps its own.
+      const aloft = l.sunLow * Math.max(0, 1 - l.night - l.overcast) * THREE.MathUtils.smoothstep(eyeY - GROUND, 8, 45);
+      if (aloft > 0) {
+        this.scene.fog.density += (Math.min(l.fog, LOOKS.sunny.fog) - l.fog) * aloft;
+        const f = this.scene.fog.color;
+        f.lerp(this.mistTone.setScalar(f.r * 0.2126 + f.g * 0.7152 + f.b * 0.0722), 0.5 * aloft);
+        for (let i = 0; i < 15; i += 3) {
+          const grey = hazeWay[i] * 0.2126 + hazeWay[i + 1] * 0.7152 + hazeWay[i + 2] * 0.0722;
+          for (let j = 0; j < 3; j++) hazeWay[i + j] += (grey - hazeWay[i + j]) * 0.5 * aloft;
+        }
+      }
       if (this.mist > 0) {
         // Greyer than the day's blue haze and a little darker: a wall of it, not a bright glare.
         const f = this.scene.fog.color;
         const grey = (f.r * 0.2126 + f.g * 0.7152 + f.b * 0.0722) * MIST_LIGHT;
         const m = this.mist * this.mist * (3 - 2 * this.mist);
         f.lerp(this.mistTone.setRGB(grey * 0.97, grey, grey * 1.02), m);
-        this.scene.fog.density = l.fog + (MIST_DENSITY - l.fog) * m;
+        this.scene.fog.density += (MIST_DENSITY - this.scene.fog.density) * m;
         l.sun *= 1 - 0.8 * m;
         l.horizonFade = Math.max(l.horizonFade, m);
       }
