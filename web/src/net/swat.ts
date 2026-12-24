@@ -7,6 +7,7 @@ import { paintMaterial, wearPaint } from '../world/paintOn';
 import { halfSize, loadFile } from '../world/textureFiles';
 import type { Everyday } from './everyday';
 import { gripPose, fitGrip, newBar, slideBack, alignHand, type Bar } from './grip';
+import { CLEAR, clears } from './clear';
 import { Jolt, limping, type Blow } from './limp';
 import { Pivot, PIVOT } from './pivot';
 import { Recoil } from './recoil';
@@ -521,9 +522,11 @@ const IDLE = { sway: 0.02, period: 7, ease: 1.5, every: [4, 9], most: 0.6, hold:
  * Kneeling (crouched and still), the back foot stands on its ball, its ankle 9 cm over its standing height: it counts
  * as on the ground up to `ball` m more, in step with the crouch (20 Dec 2026; measured turning on one knee, it never
  * counted, so no standing step began: the figure turned on the spot like a statue, the back foot spinning with it at
- * 200°/s and the front one held while the legs turned 77° away over it).
+ * 200°/s and the front one held while the legs turned 77° away over it). Getting down to it and up from it, its toes hold
+ * and not its ankle, until the stride is `push` of the way in (24 Dec 2026; measured: held by the ankle, the toes swung
+ * 12 to 15 cm over the ground at up to 6 m/s as the heel came down).
  */
-const LOCK = { reach: 0.16, turn: 0.5, time: 0.22, lift: 0.07, ground: 0.035, ball: 0.12, release: 0.1, catch: 2, spin: 4, still: 0.3, going: 0.6, stretch: 2.5 };
+const LOCK = { reach: 0.16, turn: 0.5, time: 0.22, lift: 0.07, ground: 0.035, ball: 0.12, push: 0.5, release: 0.1, catch: 2, spin: 4, still: 0.3, going: 0.6, stretch: 2.5 };
 /**
  * The palette's columns: what each part of the model is painted with (tools/player_gear.py has the same numbers). The
  * upper arms, the bands round them, the plate carrier and the band round the helmet have columns of their own for a team
@@ -1047,6 +1050,8 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
     held: false, stand: false, w: 0, at: new THREE.Vector3(), atYaw: 0, from: new THREE.Vector3(), fromYaw: 0, step: -1, lift: 0,
     /** LOCK, letting go: where it was held, in the body's frame (and its heading from the legs', rad), over `fade` s */
     lag: new THREE.Vector3(), lagYaw: 0, fade: 0.1, toeLag: new THREE.Vector3(), toeFade: 0.1,
+    /** CLEAR: how far it had to go as it was let go (its toes too), where its toes were drawn last, how much it is lifted now */
+    gap: 0, toeGap: 0, wasX: NaN, wasZ: NaN, clear: 0,
     /** How much further its heel is up behind at a sprint (m: net/runPose.ts) */
     heel: 0,
     /** The ankle's height over the floor standing (m, from the model as it is made) */
@@ -1054,6 +1059,11 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
     /** LOCK, moving: the ball of the foot held (where), how much, the toes' height standing and where the clips have them */
     toeHeld: false, toeNew: false, toeW: 0, toeAt: new THREE.Vector3(), toeRest: 0, clipToe: new THREE.Vector3(),
   }));
+  /** LOCK: from a foot's ankle to its toes over the ground, as drawn (turned with the heading it is held by); in swimT. */
+  const toeOver = (l: (typeof legs)[number], legsYaw: number, hold: number) => {
+    swimT.set(l.clipToe.x - l.planted.x, 0, l.clipToe.z - l.planted.z);
+    return l.w > 0 ? swimT.applyAxisAngle(UP, wrap(l.atYaw - legsYaw) * smooth(0, 1, l.w) * hold) : swimT;
+  };
   const ikLegs = legs.every((l) => l.upper && l.lower && l.ankle && l.foot) && !!hips;
   if (ikLegs) {
     root.updateWorldMatrix(true, true);
@@ -1659,6 +1669,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
 
       // The blend of the strides: by direction (relative to the legs) and by speed (walk to run).
       const len = Math.hypot(p.forward, p.side);
+      let veer = 0; // CLEAR: how far the strides' mix is from the way they go now
       if (len > 0.1) {
         // The way they go as the legs face now (WARP turns them; the yaw grows to the left).
         const rel = Math.atan2(p.side, p.forward) - wrap(p.yaw - legYaw);
@@ -1667,6 +1678,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
         const sum = Math.abs(c) + Math.abs(s);
         const want = pivot.on ? [1, 0, 0, 0] : [Math.max(0, c) / sum, Math.max(0, -c) / sum, Math.max(0, s) / sum, Math.max(0, -s) / sum];
         dirW = dirW.map((w, i) => w + (want[i] - w) * k(9));
+        veer = Math.min(1, dirW.reduce((sum, w, i) => sum + Math.abs(want[i] - w), 0) * 1.5);
       }
       const run = smooth(1.7, 2.8, pace);
       // Ahead the jog sits between (the move keys' own pace, 2.45 m/s): walk to jog, jog to the run (the sprint).
@@ -1723,7 +1735,8 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
         // START: from standing, one foot swings past the other.
         const sway = Math.sin((Math.PI * 2 * clock) / IDLE.period + idleSeed) * idleW; // over to the right foot (+) or the left
         const near = (a: number) => Math.min(Math.abs(phase - a), 1 - Math.abs(phase - a));
-        phase = Math.abs(sway) > 0.3 ? (sway > 0 ? START.left : START.right) : near(START.left) < near(START.right) ? START.left : START.right;
+        phase = duck > 0.5 ? START.right // off one knee the foot behind goes first
+          : Math.abs(sway) > 0.3 ? (sway > 0 ? START.left : START.right) : near(START.left) < near(START.right) ? START.left : START.right;
       }
       goLast = go;
       const before = phase;
@@ -1970,6 +1983,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
         const floorY = root.matrixWorld.elements[13];
         const legsYaw = Math.atan2(fwd.x, fwd.z);
         const held = lockW > 0.01 && !riding;
+        const mixing = held && !pivot.on ? Math.min(1, Math.max(4 * goEase * (1 - goEase), 4 * crouchW * (1 - crouchW), veer * goEase) * 1.5) : 0; // CLEAR
         if (held) {
           // Standing: slow and not setting off. A standing step under way when they set off gives way to the stride.
           const still = p.speed < LOCK.still && p.speed <= lockSpeed + 0.02;
@@ -1977,7 +1991,8 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
             l.held = false;
             model.worldToLocal(l.lag.set(l.at.x, floorY, l.at.z));
             l.lagYaw = wrap(l.atYaw - legsYaw);
-            l.fade = Math.max(LOCK.release, Math.hypot(l.at.x - l.planted.x, l.at.z - l.planted.z) / LOCK.catch, Math.abs(l.lagYaw) / LOCK.spin);
+            l.gap = Math.hypot(l.at.x - l.planted.x, l.at.z - l.planted.z);
+            l.fade = Math.max(LOCK.release, l.gap / LOCK.catch, Math.abs(l.lagYaw) / LOCK.spin);
           };
           if (p.speed > LOCK.going) for (const l of legs) if (l.step >= 0 && l.stand) Object.assign(l, { step: -1, lift: 0 }), letGo(l);
           const off = (l: (typeof legs)[number]) => Math.max(Math.hypot(l.at.x - l.planted.x, l.at.z - l.planted.z) / LOCK.reach, Math.abs(wrap(legsYaw - l.atYaw)) / LOCK.turn);
@@ -2012,7 +2027,10 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
               pivot.trails((root.matrixWorld.elements[12] - under.x) * pivot.x + (root.matrixWorld.elements[14] - under.z) * pivot.z);
               continue;
             }
-            const down = l.planted.y - floorY - l.rest < LOCK.ground + (still ? LOCK.ball * duck : 0);
+            const toesDown = !!l.toe && l.clipToe.y - floorY - l.toeRest < LOCK.ground;
+            // Down on one knee, getting down to it and up from it, a foot turns over its ball, which stays where it is.
+            const ball = toesDown && duck > 0.01 && goEase < LOCK.push && l.planted.y - floorY - l.rest < LOCK.ground + LOCK.ball;
+            const down = ball || l.planted.y - floorY - l.rest < LOCK.ground + (still ? LOCK.ball * duck : 0);
             if (down && !l.held) {
               // Down again: held where it is drawn now (still part held where it was, if it had only just let go).
               l.held = true;
@@ -2031,12 +2049,17 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
             // Moving: the ball of the foot held where it is drawn as the toes come down; the heel comes up about it.
             // They let go when the clips lift the toes, or slowing down once the heel holds the foot (standing, the heel's
             // hold alone, which turns the foot about the ankle).
-            const toesDown = !!l.toe && l.clipToe.y - floorY - l.toeRest < LOCK.ground;
-            const moving = p.speed > LOCK.still;
+            const moving = p.speed > LOCK.still || ball;
+            // On its ball the ankle's own place goes with it, so that nothing pulls it back once the heel is down.
+            if (ball && l.held && l.toeHeld && !l.toeNew) {
+              toeOver(l, legsYaw, lockW * live);
+              l.at.set(l.toeAt.x - swimT.x, 0, l.toeAt.z - swimT.z);
+            }
             if (!l.toeHeld && toesDown && moving) l.toeHeld = l.toeNew = true; // held where it is drawn this frame (below)
             else if (l.toeHeld && (!toesDown || (!moving && l.held))) {
               l.toeHeld = false;
-              l.toeFade = Math.max(LOCK.release, Math.hypot(l.toeAt.x - l.clipToe.x, l.toeAt.z - l.clipToe.z) / LOCK.catch);
+              l.toeGap = Math.hypot(l.toeAt.x - l.clipToe.x, l.toeAt.z - l.clipToe.z);
+              l.toeFade = Math.max(LOCK.release, l.toeGap / LOCK.catch);
               model.worldToLocal(l.toeLag.set(l.toeAt.x, floorY, l.toeAt.z));
             }
             if (!l.toeHeld && l.toeW > 0) model.localToWorld(l.toeAt.copy(l.toeLag)).setY(0);
@@ -2122,8 +2145,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
               // LOCK, the toes: the ankle where it puts the ball of the foot back where it came down (the drawn toes
               // follow the ankle).
               // The toes from the ankle as drawn: as the clips have them, turned with the foot's held heading (below).
-              const toeRel = swimT.set(l.clipToe.x - l.planted.x, 0, l.clipToe.z - l.planted.z);
-              if (l.w > 0) toeRel.applyAxisAngle(UP, wrap(l.atYaw - legsYaw) * smooth(0, 1, l.w) * lockW * live);
+              const toeRel = toeOver(l, legsYaw, lockW * live);
               // Taken where the toes are drawn as they come down: with the ankle as placed so far (a held ankle letting go of
               // where it stood still part held), not where the ankle last stood.
               if (l.toeNew) l.toeAt.set(l.target.x + toeRel.x, 0, l.target.z + toeRel.z);
@@ -2131,6 +2153,19 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
               const w = smooth(0, 1, l.toeW) * lockW * live;
               l.target.x += (l.toeAt.x - toeRel.x - l.target.x) * w;
               l.target.z += (l.toeAt.z - toeRel.z - l.target.z) * w;
+            }
+            {
+              // CLEAR: on its way it is off the ground, its toes and its heel.
+              const tx = l.target.x + l.clipToe.x - l.planted.x, tz = l.target.z + l.clipToe.z - l.planted.z;
+              const v = Math.min(4, Math.hypot(tx - l.wasX, tz - l.wasZ) / Math.max(dt, 1e-3));
+              (l.wasX = tx), (l.wasZ = tz);
+              let want = 0;
+              if (held && l.step < 0 && v < 4) {
+                const off = Math.max(0, Math.min(l.planted.y - l.rest, l.toe ? l.clipToe.y - l.toeRest : Infinity) - floorY);
+                want = Math.max(clears(l.w, l.gap), clears(l.toeW, l.toeGap), clears(0, 0, mixing, v)) - off;
+              }
+              l.clear += (Math.max(0, want) - l.clear) * k(want > l.clear ? CLEAR.up : CLEAR.down);
+              if (l.clear > 1e-4) l.target.y += l.clear * lockW * live;
             }
             // At a sprint the heel comes up higher behind (net/runPose.ts), the foot turning with the shin.
             l.heel = runs > 0.01 && !pivot.on ? heelMore(l.target.y - floorY - l.off - l.rest) * runs * live : 0;
