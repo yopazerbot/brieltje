@@ -3,6 +3,9 @@
  * running instead of a steady screen"): the eye's path over the stride, a lean and a wider view when you sprint, a
  * lean into a start and a settle at a stop, a roll into a sidestep and a small give before a jump.
  *
+ * This is the view from your own eyes; what the camera behind you does, and every shot, blow and blast in both views, is in
+ * camWeight.ts and comes on top as it is drawn (`knock`).
+ *
  * Only the drawing moves. `draw` adds the offsets to the camera around the render and takes them off again after it,
  * so everything else in a frame (where a shot goes, hit tests, the minimap, what is sent to the server, the names over
  * the others) sees the camera where the game has it. The gun in your hands is a child of the camera and moves with the
@@ -18,6 +21,7 @@
  * off): the eye's path is mostly up and down, side to side at half that rate, rotations of tenths of a degree.
  */
 import * as THREE from 'three';
+import type { Knock } from './camWeight';
 
 export type MotionLevel = 'off' | 'subtle' | 'full';
 export const MOTION_LEVELS: readonly MotionLevel[] = ['off', 'subtle', 'full'];
@@ -133,6 +137,8 @@ export class ViewMotion {
   strength = 1;
   /** This frame's offsets, already scaled (read by the checks) */
   readonly out: Offsets = { up: 0, side: 0, pitch: 0, roll: 0, fov: 0 };
+  /** What comes on top as it is drawn: the weight of the camera behind you, a shot, a blow, a blast (camWeight.ts); main.ts sets it */
+  knock: Knock | null = null;
   private feedNow: GaitFeed | null = null;
   private last: GaitFeed = { phase: 0, speed: 0, ahead: 0, right: 0, grounded: true, sprint: false };
   private size = 0;
@@ -142,7 +148,7 @@ export class ViewMotion {
   private lean: Spring = { x: 0, v: 0 };
   private tilt: Spring = { x: 0, v: 0 };
   private give = -1;
-  private saved = { x: 0, y: 0, z: 0, rx: 0, rz: 0, fov: 0, sx: 1, sy: 1 };
+  private saved = { x: 0, y: 0, z: 0, rx: 0, ry: 0, rz: 0, fov: 0, sx: 1, sy: 1 };
   private shown = { x: 0, y: 0 };
   private markEl: HTMLElement | null | undefined;
 
@@ -209,19 +215,22 @@ export class ViewMotion {
   draw(camera: THREE.PerspectiveCamera, gun: THREE.Object3D, render: () => void, crosshair?: HTMLElement | null): void {
     const mark = crosshair !== undefined ? crosshair : (this.markEl ??= typeof document === 'undefined' ? null : document.getElementById('crosshair'));
     const o = this.out;
-    if (!o.up && !o.side && !o.pitch && !o.roll && !o.fov) {
+    const n = this.knock ?? NONE;
+    const up = o.up + n.up, pitch = o.pitch + n.pitch, roll = o.roll + n.roll, wider = o.fov + n.fov;
+    if (!up && !o.side && !pitch && !roll && !wider && !n.back && !n.yaw) {
       this.shift(mark, 0, 0);
       return render();
     }
     const s = this.saved;
-    Object.assign(s, { x: camera.position.x, y: camera.position.y, z: camera.position.z, rx: camera.rotation.x, rz: camera.rotation.z, fov: camera.fov, sx: gun.scale.x, sy: gun.scale.y });
+    Object.assign(s, { x: camera.position.x, y: camera.position.y, z: camera.position.z, rx: camera.rotation.x, ry: camera.rotation.y, rz: camera.rotation.z, fov: camera.fov, sx: gun.scale.x, sy: gun.scale.y });
     AIM.set(0, 0, -AIM_AT).applyQuaternion(camera.quaternion).add(camera.position);
-    const yaw = camera.rotation.y;
-    camera.position.set(s.x + Math.cos(yaw) * o.side, s.y + o.up, s.z - Math.sin(yaw) * o.side);
-    camera.rotation.x = s.rx + o.pitch;
-    camera.rotation.z = s.rz + o.roll;
-    if (o.fov) {
-      camera.fov = s.fov * (1 + o.fov);
+    BACK.set(0, 0, n.back).applyQuaternion(camera.quaternion);
+    camera.position.set(s.x + Math.cos(s.ry) * o.side + BACK.x, s.y + up + BACK.y, s.z - Math.sin(s.ry) * o.side + BACK.z);
+    camera.rotation.x = s.rx + pitch;
+    if (n.yaw) camera.rotation.y = s.ry + n.yaw;
+    camera.rotation.z = s.rz + roll;
+    if (wider) {
+      camera.fov = s.fov * (1 + wider);
       camera.updateProjectionMatrix();
       // The gun is drawn the same size whatever the view (weapon.ts `wide`): as much bigger as the view is wider.
       const k = Math.tan((camera.fov * DEG) / 2) / Math.tan((s.fov * DEG) / 2);
@@ -239,8 +248,9 @@ export class ViewMotion {
     } finally {
       camera.position.set(s.x, s.y, s.z);
       camera.rotation.x = s.rx;
+      if (n.yaw) camera.rotation.y = s.ry;
       camera.rotation.z = s.rz;
-      if (o.fov) {
+      if (wider) {
         camera.fov = s.fov;
         camera.updateProjectionMatrix();
         gun.scale.x = s.sx;
@@ -264,3 +274,5 @@ export class ViewMotion {
 /** How far ahead (m) the point is that the crosshair is kept on: where shots mostly land. */
 const AIM_AT = 60;
 const AIM = new THREE.Vector3();
+const BACK = new THREE.Vector3();
+const NONE: Knock = { up: 0, back: 0, pitch: 0, yaw: 0, roll: 0, fov: 0 };

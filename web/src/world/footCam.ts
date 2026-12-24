@@ -40,6 +40,8 @@ const OVER = 0.4;
  * jumping looks like flying"). Down past where you left it, it follows all the way (off a wall you stay in view).
  */
 const HOP_FOLLOW = 0.3;
+/** Looked at behind the camera for room to fall back (m). */
+const ROOM = 0.42;
 /** Nearer to your eyes than this it goes into them; out again from the second (m). */
 const TIGHT = [0.55, 0.8];
 /** The camera sees you down to here: over your feet, and at least this far under your head when you crouch (m). */
@@ -104,8 +106,6 @@ export class FootCam {
   onThird: (third: boolean) => void = () => {};
   /** Metres from the camera to you along the view: a shot starts there (weapon.ts shotNear) */
   shotNear = 0;
-  /** The view widens a little on the run (main.ts weapon.baseFov) */
-  fovScale = 1;
   /** The way the keys or the stick ask you to go (a yaw), or null for none: your figure turns there at once (main.ts) */
   wish: number | null = null;
   /** Over your right shoulder (1) or your left (-1) */
@@ -151,6 +151,7 @@ export class FootCam {
   private at = { x: NaN, y: 0, z: 0 };
   private v = { x: 0, y: 0, z: 0 };
   private body: Body | null = null;
+  private pelvis: THREE.Object3D | null = null;
   private look = '';
   private root = new THREE.Group();
   // Where the camera was last drawn, for coming from another one.
@@ -192,6 +193,19 @@ export class FootCam {
   get outside(): boolean {
     return this.active && this.mix > 0.45;
   }
+
+  /** How far behind you it films: 0 in your eyes, 1 all the way (camWeight.ts, with the two below). */
+  get behind(): number {
+    return this.active ? ease(this.mix) : 0;
+  }
+
+  /** How high your figure's hips are over its feet as last drawn (m): its bounce. Null: it isn't drawn. */
+  get hips(): number | null {
+    return this.root.visible && this.pelvis ? this.pelvis.getWorldPosition(this.d).y - this.root.position.y : null;
+  }
+
+  /** Free room right behind the camera (m): none with its back to a wall. */
+  free = 0;
 
   /** Where your eyes are (the camera is elsewhere). */
   get eyePoint(): THREE.Vector3 {
@@ -243,7 +257,6 @@ export class FootCam {
     this.f.dist += (want.dist + (Math.min(want.dist, INDOORS.dist) - want.dist) * inside - this.f.dist) * k;
     this.f.side += (want.side - this.f.side) * k;
     this.f.lift += (want.lift + (INDOORS.lift - want.lift) * inside - this.f.lift) * k;
-    this.fovScale += (1 + 0.06 * clamp((speed - 2.5) / 3, 0, 1) * (s.aiming ? 0 : 1) * (this.third ? 1 : 0) - this.fovScale) * soft(dt, 4);
 
     // A jump: the camera stays behind a little (HOP_FOLLOW), and catches up gently once you land.
     const grounded = s.air < 0.03 || s.flying || !s.alive;
@@ -290,6 +303,9 @@ export class FootCam {
     const out = this.third && this.open && !(s.aiming && s.scope && s.alive) ? 1 : 0;
     this.mix = clamp(this.mix + Math.sign(out - this.mix) * (dt / SWAP_S), 0, 1);
     const m = ease(this.mix);
+    // Room for it to fall back into as you set off (camWeight.ts).
+    const past = { x: b.x - dx * ROOM, y: b.y - dy * ROOM, z: b.z - dz * ROOM };
+    this.free = this.room < 0.995 || this.world.blocked(b, past, 0.08) ? 0 : ROOM - 0.1;
     this.shotNear = 0;
     if (m <= 0) {
       this.hand = 0;
@@ -400,6 +416,7 @@ export class FootCam {
     body.root.traverse((o) => (o.userData.ignoreRay = true));
     this.root.add(body.root);
     this.body = body;
+    this.pelvis = body.root.getObjectByName('Body') ?? null;
     this.look = look;
   }
 
@@ -408,13 +425,12 @@ export class FootCam {
     this.body.root.removeFromParent();
     this.body.dispose?.();
     if (!this.body.shared) this.body.root.traverse((o) => o instanceof THREE.Mesh && o.geometry.dispose());
-    this.body = null;
+    this.body = this.pelvis = null;
   }
 
   private release(): void {
     this.active = false;
     this.mix = 0;
-    this.fovScale = 1;
     this.shotNear = 0;
     this.key = false;
     this.hand = 0;

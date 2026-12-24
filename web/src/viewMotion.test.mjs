@@ -188,3 +188,33 @@ test('the crosshair is drawn where the shot goes in the moved picture', () => {
   m.draw(camera, new THREE.Group(), () => {}, mark);
   assert.equal(mark.style.translate, '');
 });
+
+test('a knock (camWeight.ts) is drawn on top, back along the view, and the camera is as it was after it', () => {
+  globalThis.innerWidth = 1920;
+  globalThis.innerHeight = 1080;
+  const m = new ViewMotion();
+  run(m, 1, walking(0));
+  m.knock = { up: -0.03, back: 0.1, pitch: 0.01, yaw: 0.02, roll: 0.005, fov: 0.03 };
+  const camera = new THREE.PerspectiveCamera(72, 16 / 9, 0.1, 1000);
+  camera.position.set(3, 1.6, -2);
+  camera.rotation.set(-0.3, 0.8, 0, 'YXZ');
+  camera.updateMatrixWorld();
+  const before = camera.matrixWorld.clone();
+  const target = new THREE.Vector3(0, 0, -60).applyMatrix4(camera.matrixWorld);
+  const ahead = camera.getWorldDirection(new THREE.Vector3());
+  const mark = { style: { translate: '' } };
+  let moved = null;
+  let seen = null;
+  m.draw(camera, new THREE.Group(), () => {
+    camera.updateMatrixWorld();
+    moved = camera.position.clone().sub(new THREE.Vector3(3, 1.6, -2));
+    const p = target.clone().project(camera);
+    seen = [(p.x * 1920) / 2, (-p.y * 1080) / 2];
+    assert.ok(Math.abs(camera.fov - 72 * 1.03) < 1e-9);
+  }, mark);
+  moved.y += 0.03;
+  assert.ok(moved.distanceTo(ahead.multiplyScalar(-0.1)) < 1e-9, 'straight back along the view');
+  const [x, y] = mark.style.translate.split(' ').map((v) => parseFloat(v));
+  assert.ok(Math.abs(seen[0]) > 10 && Math.abs(x - seen[0]) < 0.1 && Math.abs(y - seen[1]) < 0.1, `crosshair ${x}, ${y}; the target ${seen}`);
+  assert.ok(camera.matrixWorld.equals(before) && camera.fov === 72 && camera.rotation.y === 0.8);
+});

@@ -261,6 +261,7 @@ import { cafePrisms, makeCafe } from '../shared/sparrenhof.mjs';
 import { carName, doorName, isGuard, isOfficerName, lang, onLang, placeName, playerName, plural, portalName, serverText, setLang, t, whoName } from './i18n';
 import { seat, tellHost } from './seat';
 import { motionStrength } from './viewMotion';
+import { CamWeight } from './camWeight';
 import { afterInView, inView, soon } from './pause';
 import { drawAhead } from './world/drawAhead';
 import { chipDone, gather, pace, playBegins, restWith, StartWarm, type ChipQueue } from './startWarm';
@@ -1248,6 +1249,9 @@ tactics.keyTaken = () => horses.mounted >= 0; // V switches the horse's view whi
 const footCam = new FootCam(() => avatars.figure(me?.username ?? '', myColour()), () => `${me?.username}|${myColour()}|${avatars.suit(me?.username ?? '', myColour())}|${avatars.dressOf(me?.username ?? '')}`, scene, world);
 footCam.onThird = (on) => settings.value.thirdPerson !== on && settings.toggle('thirdPerson');
 weapon.figureMuzzle = () => footCam.muzzle();
+// Its weight, and the one place every shot, blow and blast moves the view by (camWeight.ts); drawn with the view's own movement on foot.
+const camWeight = new CamWeight();
+player.motion.knock = camWeight.out;
 /** You on foot, for the camera behind you. */
 /** When you last fired (performance.now): from the hip your figure turns to where you look for a moment (world/footCam.ts). */
 let lastShotAt = -Infinity;
@@ -1751,6 +1755,7 @@ player.onLand = (speed) => {
   const level = waterLevel(player.x, player.z); // a jump into the water (the ground under you is its floor)
   if (level !== null && (player.ground.mat === 'water' || player.ground.mat === 'swim')) effects.splashes.plunge(player.x, player.z, level, speed);
   weapon.land(speed);
+  if (!player.water?.swimming) camWeight.land(speed);
   // A drop you feel in your hands: from 4 m/s (about a metre) a short thump on the controller, heavier the harder.
   if (speed > 4) rumble(Math.min(1, (speed - 4) / 8), Math.min(0.6, speed / 15), Math.min(220, 60 + speed * 12));
 };
@@ -2451,7 +2456,7 @@ clowns.onLand = (at, what) => {
   effects.impact(at, new THREE.Vector3(0, 1, 0), 'cat');
   const near = Math.max(0, 1 - camera.position.distanceTo(at) / (what === 'stomp' ? 25 : 14));
   if (near > 0) {
-    shake = Math.max(shake, near * (what === 'stomp' ? 0.8 : 0.5));
+    camWeight.quake(near * (what === 'stomp' ? 0.8 : 0.5));
     rumble(near, near * 0.6, 200);
   }
   // In multiplayer the server decides who is hurt; alone it's decided here.
@@ -2502,7 +2507,7 @@ const police = new PolicePage({
 const spiritFight = new SpiritFight({
   scene, renderer, camera, ground: groundY, trees: house.surroundings?.trees ?? [], addBlock: (p) => world.addPrisms([p]), send: (m) => net.send(m),
   hurt: (hp, x, z) => (combat.hitFrom(Math.atan2(-(x - player.x), -(z - player.z)) - player.yaw), soloHurt(hp, t('char.spirit'), { ...SPIRIT.wake, fx: SPIRIT.grove.x, fz: SPIRIT.grove.z })),
-  marker: () => combat.hitMarker(false), giveLauncher: (n) => weapon.giveLauncher(n), shake: (k) => (shake = Math.max(shake, k)),
+  marker: () => combat.hitMarker(false), giveLauncher: (n) => weapon.giveLauncher(n), shake: (k) => camWeight.quake(k),
   launcherLeft: (n) => (weapon.lobSpare = Math.max(0, n - weapon.ammo.launcher)), // together: the server's count (server/spiritLauncher.mjs)
 });
 weapon.onSpiritHit = (part, point, w) => spiritFight.shot(part, point, w);
@@ -2862,7 +2867,7 @@ function explode(at: THREE.Vector3, mine: boolean, w: 'bazooka' | 'grenade' = 'b
   weapon.boom(at);
   const near = Math.max(0, 1 - camera.getWorldPosition(new THREE.Vector3()).distanceTo(at) / (w === 'grenade' ? 18 : 25));
   if (near > 0) {
-    shake = Math.max(shake, near);
+    camWeight.quake(near);
     rumble(near, near, 300);
   }
   life.scare(at, 45);
@@ -3775,7 +3780,7 @@ net.onMessage = (m: ServerMsg) => {
       if (hit > 2.5) {
         car.bump(hit);
         rumble(Math.min(1, hit / 10), 0.6, 140);
-        shake = Math.max(shake, Math.min(0.5, hit / 20));
+        camWeight.quake(Math.min(0.5, hit / 20));
       }
       break;
     }
@@ -4653,7 +4658,6 @@ function insideInstalled(pack: InsidePack): void {
   seedLocalFurniture(pack);
 }
 let exposure = renderer.toneMappingExposure;
-let shake = 0;
 let flyHint = 0; // seconds the flying controls still show after taking off
 let edgeHint = 0; // seconds "you can't go further" still shows after pushing against the edge of the game
 let calmHint = 0; // seconds "no shooting here" still shows on the school grounds
@@ -4869,7 +4873,7 @@ renderer.setAnimationLoop((now: number) => {
         : (helis.rideFrame(dt, frame, frame === polled ? input.heli : null, player.look(dt, frame), camera), 0);
       if (hit > 2.5) {
         rumble(Math.min(1, hit / 10), 0.6, 140);
-        shake = Math.max(shake, Math.min(0.4, hit / 25));
+        camWeight.quake(Math.min(0.4, hit / 25));
       }
       const h = helis.heli!;
       player.place(h.s.x, h.s.z, h.s.y, helis.piloting ? h.s.yaw : helis.facing[0], helis.piloting ? player.pitch : helis.facing[1]);
@@ -4881,12 +4885,12 @@ renderer.setAnimationLoop((now: number) => {
       if (hit > 2.5) {
         car.bump(hit);
         rumble(Math.min(1, hit / 10), 0.6, 140);
-        shake = Math.max(shake, Math.min(0.5, hit / 20));
+        camWeight.quake(Math.min(0.5, hit / 20));
       }
       const look = net.connected ? car.wear?.toSend(performance.now()) : null; // its dents and mud, for the others (world/carDamage.ts)
       if (look) net.send({ t: 'dent', dm: look });
       const knocked = bikes.struck(car, dt, indoorsAt); // a free bike in its way is knocked aside (world/bike.ts): the car drives on
-      if (knocked) { car.nudge(knocked); rumble(0.3, 0.3, 90); shake = Math.max(shake, 0.06); }
+      if (knocked) { car.nudge(knocked); rumble(0.3, 0.3, 90); camWeight.quake(0.06); }
       carView(frame, frame === polled && input.heli.view, dt, turn, tilt);
       // You are where the car is: for the map, the place name, and what the others see.
       player.place(car.x, car.z, car.y, player.yaw, player.pitch);
@@ -4928,7 +4932,7 @@ renderer.setAnimationLoop((now: number) => {
       const hit = bikes.ride(dt, { throttle: Math.max(frame.throttle, frame.moveY), brake: Math.max(frame.brake, -frame.moveY), steer: frame.moveX }, avatars.obstacles());
       if (hit > 2) {
         rumble(Math.min(1, hit / 8), 0.4, 100);
-        shake = Math.max(shake, Math.min(0.3, hit / 25));
+        camWeight.quake(Math.min(0.3, hit / 25));
       }
       if (frame.jumpPressed) {
         bikes.bell();
@@ -4956,15 +4960,6 @@ renderer.setAnimationLoop((now: number) => {
       footCam.follow(dt, camera, toys ? toys.calm(footNow(frame.aimHeld), dt) : footNow(frame.aimHeld));
     }
     filmDrop(dt); // in a drop: filmed from behind
-    // A blast nearby shakes the view for a moment (on top of where you look, so aim comes back).
-    if (shake > 0.002) {
-      const t = now / 1000;
-      const quake = settings.value.motion === 'off' ? 0 : shake; // Camera movement Off: none (the sound, rumble and dust stay)
-      camera.rotation.x += (Math.sin(t * 53) + Math.sin(t * 31)) * 0.012 * quake;
-      camera.rotation.y += (Math.sin(t * 47) + Math.sin(t * 23)) * 0.012 * quake;
-      camera.rotation.z += Math.sin(t * 41) * 0.015 * quake;
-      shake *= Math.exp(-dt * 4);
-    }
     combat.showBoard(frame.scoreHeld && !!me);
     const onBike = bikes.mounted !== null;
     const inCar = driving || riding || onBike || helis.aboard || horseCall.behind >= 0; // on a bike, in the helicopter or behind a rider as in a car: no weapons, no doors
@@ -5196,7 +5191,7 @@ renderer.setAnimationLoop((now: number) => {
       }
     }
     // In a car the view widens a little at speed (world/car.ts: fovScale), from the player's own field of view.
-    weapon.baseFov = settings.value.fov * (driving || riding ? car.fovScale : horses.mounted >= 0 ? horseCam.fovScale : helis.fovScale * footCam.fovScale); // a horse's at a gallop: world/horseCam.ts
+    weapon.baseFov = settings.value.fov * (driving || riding ? car.fovScale : horses.mounted >= 0 ? horseCam.fovScale : helis.fovScale); // a horse's at a gallop: world/horseCam.ts
     if (!weapon.enabled && Math.abs(camera.fov - weapon.baseFov) > 0.01) {
       camera.fov = weapon.baseFov;
       camera.updateProjectionMatrix();
@@ -5389,7 +5384,7 @@ renderer.setAnimationLoop((now: number) => {
     ? { car, passenger: riding, board: { w: boardIn.t / BOARD_S, from: boardIn.from } }
     : leftCar ? { car: leftCar.car, passenger: leftCar.passenger, board: { w: 1 - leftCar.t / BOARD_S, from: _leftFrom.set(player.x, player.feet, player.z) } } : null;
   if (!driving && !riding) cockpit?.leave();
-  else if (cockpit?.on && boardIn.t >= BOARD_S && !jacks.mine(car)) cockpit.place(camera, dt, riding, shake); // your eyes in the cabin, as it is drawn now
+  else if (cockpit?.on && boardIn.t >= BOARD_S && !jacks.mine(car)) cockpit.place(camera, dt, riding, camWeight.shake); // your eyes in the cabin, as it is drawn now
   carPeople.update(dt, cars, mySeat, myColour(), camera); // seated as the cars are drawn, or on the way in or out
   helis.update(dt, camera, !menu.open && combat.alive); // the helicopters and, flying, their instruments
   motionBlur.follow(dt, rideFrame(driving || riding ? car : null, helis.heli), () => ridesNear(camera.position, cars, car, roadLife.traffic));
@@ -5496,6 +5491,15 @@ renderer.setAnimationLoop((now: number) => {
   horseCam.pose(dt, horses.mySeat(), { yaw: camera.rotation.y, pitch: horses.look.pitch, armed: weapon.enabled && !games.peaceful, aim: false, weapon: weapon.current, eye: camera.position });
   // Your figure on foot while filmed from behind (world/footCam.ts).
   footCam.pose(dt, camera, driving || riding || helis.aboard || horses.mounted >= 0 || horseCall.behind >= 0 || bikes.mounted || watching ? null : footNow(weapon.aimAmount > 0.5 || (frame.aimHeld && !menu.open)), dropView.outside || leftCar !== null);
+  // The weight of the camera behind you, and what knocks the view (camWeight.ts). Behind the menu it waits.
+  if (!menu.open) {
+    camWeight.strength = player.motion.strength;
+    const afoot = !(driving || riding || helis.aboard || horses.mounted >= 0 || horseCall.behind >= 0 || bikes.mounted || watching || seat || watch) && player.chute === null && !dropView.outside;
+    camWeight.step(dt, afoot ? {
+      behind: footCam.behind, vx: player.velocity.x, vz: player.velocity.z, yaw: player.yaw, grounded: !player.flying && !player.water?.swimming && player.feet <= player.ground.y + 0.05,
+      hips: footCam.hips, aim: weapon.enabled ? weapon.aimAmount : 0, scoped: weapon.scoped, room: footCam.free,
+    } : null, !cockpit?.on);
+  }
   bikes.update(dt, camera.position);
   christmas.update(dt, seasonNow().christmas, camera, renderer.domElement.height);
   sinterklaas.update(dt, camera, driving || riding || horses.mounted >= 0 || bikes.mounted ? null : { x: player.x, z: player.z }, !menu.open, { w: window.innerWidth, h: window.innerHeight });
