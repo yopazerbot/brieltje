@@ -54,7 +54,7 @@ async function setup({ key = 'test-key', fail = false } = {}) {
     return res;
   };
   // The mail after a sign-up goes after the answer, and its mark after that: let them land before the folder goes.
-  const done = () => new Promise((r) => setTimeout(r, 50)).then(() => rm(dir, { recursive: true, force: true }));
+  const done = () => new Promise((r) => setTimeout(r, 50)).then(() => rm(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 }));
   return { gn, store, mails, receipts, notices, call, done };
 }
 

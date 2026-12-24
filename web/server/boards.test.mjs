@@ -14,7 +14,7 @@ async function fileStore() {
   const store = new FileStore(join(dir, 'store.json'));
   await store.init();
   store.boardNames = [...RESERVED]; // as server.mjs sets it
-  return { store, done: () => rm(dir, { recursive: true, force: true }) };
+  return { store, done: () => rm(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 }) };
 }
 const account = (store, username) => store.createAccount({ username, email: `${username}@example.org`, pass: 'x' });
 

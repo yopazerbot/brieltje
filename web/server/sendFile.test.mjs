@@ -22,7 +22,7 @@ async function serve(file, done) {
 
 test('a file goes out whole; the callback says nothing went wrong', async (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'sendfile-'));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  t.after(() => rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 }));
   const file = join(dir, 'a.bin');
   writeFileSync(file, Buffer.alloc(100_000, 7));
   let result;
@@ -41,7 +41,7 @@ test('a file goes out whole; the callback says nothing went wrong', async (t) =>
 
 test('a download broken off closes the file (the callback runs, with the early close)', async (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'sendfile-'));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  t.after(() => rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 }));
   const file = join(dir, 'big.bin');
   writeFileSync(file, Buffer.alloc(32 * 1024 * 1024, 1)); // far more than the socket's buffers hold
   let result;
@@ -63,7 +63,7 @@ test('a download broken off closes the file (the callback runs, with the early c
 
 test('a read error ends the answer: the browser sees the download fail, not a wait without end', async (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'sendfile-'));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  t.after(() => rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 }));
   let result;
   const ended = new Promise((res) => (result = res));
   const { server, url } = await serve(join(dir, 'gone.bin'), (err) => result(err));

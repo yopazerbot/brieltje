@@ -17,7 +17,7 @@ async function setup() {
   const dir = await mkdtemp(join(tmpdir(), 'briel-statskeep-'));
   const store = new FileStore(join(dir, 'store.json'));
   await store.init();
-  return { store, done: () => rm(dir, { recursive: true, force: true }) };
+  return { store, done: () => rm(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 }) };
 }
 const game = { roster: () => [], board: () => ({ mode: {} }), pingOf: () => null };
 function stats(store, at, secret = SECRET) {

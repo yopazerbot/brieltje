@@ -47,6 +47,6 @@ test('opens sealed files, skips the ones that fail, lets a plain copy win', () =
     assert.equal(none.status().keyId, null);
     assert.deepEqual(none.status().opened, []);
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 });
   }
 });
