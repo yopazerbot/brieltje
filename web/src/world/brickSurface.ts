@@ -154,8 +154,8 @@ const SURFACE = /* glsl */ `
       float brPale = smoothstep(0.62, 0.9, 1.0 - brFall) * brOld;
       // Dark walls hide it; on white ones a little goes a long way.
       float brShow = mix(1.0, 0.85, BR_RENDER);
-      diffuseColor.rgb *= mix(vec3(1.0), mix(vec3(0.72, 0.715, 0.71), vec3(1.12, 1.11, 1.09), smoothstep(0.22, 0.72, brOld)), brShow);
-      diffuseColor.rgb *= mix(vec3(1.0), vec3(0.68, 0.67, 0.65), brWet * brShow);
+      diffuseColor.rgb *= mix(vec3(1.0), mix(vec3(0.8, 0.795, 0.79), vec3(1.1, 1.09, 1.075), smoothstep(0.22, 0.72, brOld)), brShow);
+      diffuseColor.rgb *= mix(vec3(1.0), vec3(0.83, 0.82, 0.8), brWet * brShow);
       diffuseColor.rgb *= 1.0 + 0.08 * brPale;
     }
     #endif
