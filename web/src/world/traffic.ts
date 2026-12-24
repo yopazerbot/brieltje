@@ -3,6 +3,9 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { sound } from '../sound';
+import { beat } from './carSound';
+import { mood } from './mood';
+import { Joints, laid, rolling, type Tread } from './roadFeel';
 import { horizonReflection } from './car';
 import { mirrorStreet } from './carPaint';
 import { boxSpots, carLights, pointsOf, spotsFrom, type LampSpots } from './carLights';
@@ -86,6 +89,7 @@ const LOOK = 2.5; // m between the points ahead where it looks for someone in it
 const CATCH_UP = 0.25; // at most this much faster than its timetable while it is behind
 const NEAR_SOLID = 90; // m from the eye: within this a moving car is a block in the collision world
 const NEAR_SOUND = 70; // m: its engine and tyres are heard within this
+const NEAR_JOINT = 35; // m: ... and its wheels over the joints of the slabs
 /** The parts drawn see-through, and how much of what is behind each hides (tools/car_build.py has the same) */
 const SEE_THROUGH: Record<string, number> = { Glass: 0.62, GlassDark: 0.9, Lens: 0.14, TailLens: 0.55 };
 const GLASS = 0.06; // the far model's glass: its share of the paint colour (it is in the paint mesh, so tinted dark)
@@ -168,7 +172,10 @@ interface Mover {
   /** Taken by a player (setOut); then `away` until its place on the road is out of sight */
   out: boolean;
   away: boolean;
-  audio: { at: PannerNode; engine: OscillatorNode; hum: GainNode; road: GainNode; filter: BiquadFilterNode; src: AudioBufferSourceNode } | null;
+  audio: { at: PannerNode; engine: OscillatorNode; hum: GainNode; road: GainNode; filter: BiquadFilterNode; tyres: BiquadFilterNode; src: AudioBufferSourceNode } | null;
+  /** What its tyres roll on, and its axles over the slabs' joints (world/roadFeel.ts): near the eye */
+  tread: Tread;
+  joints: Joints;
 }
 
 /**
@@ -605,7 +612,7 @@ export class Traffic {
         this.group.add(group);
         this.movers.push({
           route, phase, model, group, frame, body, motion: new CarBody(), turnRate: 0, touch: [0, 1, 2, 3].map(() => ({ x: 0, y: 0, z: 0, slip: 0, mat: 'road' })), wheels, front, tail, paints, parts: meshes, level: 1, leg: -1, s: 0, v: 0, spin: 0, hidden: true, gap: Infinity, blocker: null, id: this.movers.length, waited: 0, honkAt: 3, quiet: false,
-          key: `traffic-${this.movers.length}`, solid: false, x: 0, z: 0, yaw: 0, y: 0, kind: streetKind(kind as Kind, paint), out: false, away: false, audio: null, brake: false, slot: carLights.reserve(),
+          key: `traffic-${this.movers.length}`, solid: false, x: 0, z: 0, yaw: 0, y: 0, kind: streetKind(kind as Kind, paint), out: false, away: false, audio: null, tread: 'asphalt', joints: new Joints(), brake: false, slot: carLights.reserve(),
         });
       }
     }
@@ -1002,7 +1009,7 @@ export class Traffic {
       src.connect(tyres).connect(road).connect(at);
       engine.start();
       src.start();
-      c.audio = { at, engine, hum, road, filter, src };
+      c.audio = { at, engine, hum, road, filter, tyres, src };
     }
     const a = c.audio;
     const t = ctx.currentTime;
@@ -1015,7 +1022,19 @@ export class Traffic {
     a.filter.frequency.setTargetAtTime(180 + c.v * 12, t, 0.2);
     const fade = Math.min(1, (NEAR_SOUND + 20 - dist) / 20);
     a.hum.gain.setTargetAtTime(0.05 * fade, t, 0.2);
-    a.road.gain.setTargetAtTime(Math.min(0.09, c.v * 0.007) * fade, t, 0.2);
+    // Its tyres by what they roll on, and each axle's knock over a joint between two slabs.
+    if (laid.roads && dist < NEAR_JOINT) {
+      const fx = -Math.sin(c.yaw), fz = -Math.cos(c.yaw);
+      for (const axle of [0, 1] as const) {
+        const back = c.model.axles[axle];
+        const on = laid.roads.at(c.x - fx * back, c.z - fz * back);
+        if (axle === 0) c.tread = on?.tread ?? 'asphalt';
+        if (c.joints.over(axle, on) && c.v > 1) beat(a.at, c.v, axle === 1, 0.8);
+      }
+    }
+    const r = rolling(c.tread, c.v, mood.wet, mood.snow);
+    a.tyres.frequency.setTargetAtTime(r.cut * (1 + 0.6 * mood.wet), t, 0.2);
+    a.road.gain.setTargetAtTime((r.rush + 0.5 * r.hiss) * fade, t, 0.2);
   }
 
   /** The moving cars where they are now (for the minimap): position and heading. */

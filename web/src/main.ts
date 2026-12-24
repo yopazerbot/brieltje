@@ -219,7 +219,8 @@ import { gardenProps } from './world/gardenProps';
 import { TOY_PLACES } from './toys/places';
 import { tidyPaving } from './world/pavingTidy';
 import { Streets } from './world/plots';
-import { streetRuns, vergedRuns } from './world/roadDetail';
+import { streetBeds, streetRuns, vergedRuns } from './world/roadDetail';
+import { laid, Roads } from './world/roadFeel';
 import { RoadLife } from './world/roadLife';
 import { looseProps, type Mover } from './world/looseProps';
 import { RotorWash } from './world/rotorWash';
@@ -265,8 +266,9 @@ import HUTS_DATA from '../shared/tree_huts.json';
 import { cafePrisms, makeCafe } from '../shared/sparrenhof.mjs';
 import { carName, doorName, isGuard, isOfficerName, lang, onLang, placeName, playerName, plural, portalName, serverText, setLang, t, whoName } from './i18n';
 import { seat, tellHost } from './seat';
+import { ViewGlide } from './viewGlide';
 import { motionStrength } from './viewMotion';
-import { CamWeight } from './camWeight';
+import { CamWeight, sway, SWAY_MOST } from './camWeight';
 import { passing, seen } from './blows';
 import { afterInView, inView, soon } from './pause';
 import { drawAhead } from './world/drawAhead';
@@ -1265,6 +1267,7 @@ weapon.figureMuzzle = () => footCam.muzzle();
 // Its weight, and the one place every shot, blow and blast moves the view by (camWeight.ts); drawn with the view's own movement on foot.
 const camWeight = new CamWeight();
 player.motion.knock = camWeight.out;
+const viewGlide = new ViewGlide(); // getting in and out: the camera goes there instead of cutting
 /** You on foot, for the camera behind you. */
 /** When you last fired (performance.now): from the hip your figure turns to where you look for a moment (world/footCam.ts). */
 let lastShotAt = -Infinity;
@@ -5250,6 +5253,7 @@ renderer.setAnimationLoop((now: number) => {
     footCam.lens(camera); // how wide the darts' own camera sees
     // The view moving with your body on foot (viewMotion.ts; the setting Camera movement): only the drawing, below.
     player.motion.strength = motionStrength(settings.value.motion, menu.mode === 'touch');
+    sway.by = Math.min(SWAY_MOST, player.motion.strength); // the car's, the bike's and the helicopter's cameras by the same setting
     player.motion.step(dt, !dead && !inCar && !onHorse && !watching && !seat && !watch && !dropView.outside && !footCam.outside, weapon.enabled ? weapon.aimAmount : 0, weapon.scoped);
     const climb = weapon.takeTurn(dt); // a shot's climb over a few frames, half of it back down after the burst
     player.pitch += climb.pitch;
@@ -5434,6 +5438,9 @@ renderer.setAnimationLoop((now: number) => {
     : leftCar ? { car: leftCar.car, passenger: leftCar.passenger, board: { w: 1 - leftCar.t / BOARD_S, from: _leftFrom.set(player.x, player.feet, player.z) } } : null;
   if (!driving && !riding) cockpit?.leave();
   else if (cockpit?.on && boardIn.t >= BOARD_S && !jacks.mine(car)) cockpit.place(camera, dt, riding, camWeight.shake); // your eyes in the cabin, as it is drawn now
+  const cabin = !!cockpit?.on && boardIn.t >= BOARD_S;
+  viewGlide.step(camera, dt, !combat.alive || watching || seat || watch || player.chute !== null || dropView.outside ? '' : driving || riding ? (cabin ? '' : 'car')
+    : helis.aboard ? 'heli' : horses.mounted >= 0 || horseCall.behind >= 0 ? 'horse' : bikes.mounted ? 'bike' : 'foot', sway.by > 0, (a, b) => world.clearance(a, b, '*') >= 1); // walls only: no car, bike or machine is in its way
   carPeople.update(dt, cars, mySeat, myColour(), camera); // seated as the cars are drawn, or on the way in or out
   helis.update(dt, camera, !menu.open && combat.alive); // the helicopters and, flying, their instruments
   motionBlur.follow(dt, rideFrame(driving || riding ? car : null, helis.heli), () => ridesNear(camera.position, cars, car, roadLife.traffic));
@@ -5548,6 +5555,10 @@ renderer.setAnimationLoop((now: number) => {
   // The weight of the camera behind you, and what knocks the view (camWeight.ts). Behind the menu it waits.
   if (!menu.open) {
     camWeight.strength = player.motion.strength;
+    // The road under what you ride (world/roadFeel.ts).
+    camWeight.road = driving || riding ? car.shakes : null;
+    const joint = driving || riding ? car.beat : 0;
+    if (joint) camWeight.joint(joint);
     const afoot = !(driving || riding || helis.aboard || horses.mounted >= 0 || horseCall.behind >= 0 || bikes.mounted || watching || seat || watch) && player.chute === null && !dropView.outside;
     camWeight.step(dt, afoot ? {
       behind: footCam.behind, vx: player.velocity.x, vz: player.velocity.z, yaw: player.yaw, grounded: !player.flying && !player.water?.swimming && player.feet <= player.ground.y + 0.05,
@@ -5830,6 +5841,7 @@ async function buildVillage(): Promise<void> {
   if (!noFootball) fcGround.addToVillage(data); // the football ground's car park, lane and trees
   wearLonePatches(data); // light patches away from the buildings: worn ground (world/yards.ts)
   const pavedStreets = new Streets([...streetRuns()]);
+  if (!phone) laid.roads = new Roads(streetBeds()); // what a wheel rolls on, and the slabs' joints
   tidyPaving(data, (x, z) => !!pavedStreets.at(x, z), !phone); // no loose scraps on the lawns, no slanting cuts (world/pavingTidy.ts)
   undergrowth.addWoods(data.prisms, data.trees);
   if (!phone) {

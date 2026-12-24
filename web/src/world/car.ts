@@ -10,6 +10,7 @@ import { truckSpec } from '../../shared/assaultFields.mjs';
 import { FLAG_COLORS } from '../../shared/flagFields.mjs';
 import { truckModel } from './truck';
 import type { CarSample } from '../../shared/wire.mjs';
+import { sway } from '../camWeight';
 import { netClock, Track } from '../net/track';
 import { AIR_GAP, CarBody, groundPlane, PITCH_MAX, rideHeight, ROLL_MAX, skid } from './carBody';
 import { crackSound, CarWear } from './carDamage';
@@ -19,6 +20,7 @@ import { mirrorStreet } from './carPaint';
 import { CarSound } from './carSound';
 import type { Brush, Point, World } from './collision';
 import { mood } from './mood';
+import { Joints, laid, rattle, rush, type Tread, treadOf } from './roadFeel';
 import { skidMarks } from './skidMarks';
 import type { WheelFx, WheelTouch } from './wheelFx';
 import type { Body } from '../../shared/carCrash.mjs';
@@ -197,8 +199,10 @@ const NOSE_RATE = 2.5;
 const AIRBORNE = { fx: 0, fy: 0, mz: 0, roll: 0, slideF: 0, slideR: 0 };
 /** Ground the tyres don't squeal on or mark: grass, earth, gravel (the block's material name, or none for the bare ground). */
 const ROUGH = /grass|lawn|meadow|field|earth|soil|mud|gravel|sand|hedge|leaves|moss|forest|wood_floor/i;
-/** The player's system asks for less motion: no camera sway or roll, no wider view at speed. */
-const CALM = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+/** How hard the road's own unevenness knocks a wheel, by what it rolls on (world/roadFeel.ts). */
+const JIGGLE = { asphalt: 0.02, concrete: 0.028, pavers: 0.045, clinker: 0.06, gravel: 0.1, soft: 0.13 } satisfies Record<Tread, number>;
+/** m from the eye: further off the street under a car's axles isn't looked up, nor its joints heard. */
+const HEARD = 30;
 
 /** A model's scene, fetched and parsed once however many cars use it; each car gets its own copy (sharing the geometry). */
 const models = new Map<string, Promise<THREE.Group>>();
@@ -546,6 +550,11 @@ export class Car {
   /** Where its four wheels touch, how they slide, and on what (world/wheelFx.ts); the time to the next bump in the road */
   private touch: WheelTouch[] = [0, 1, 2, 3].map(() => ({ x: 0, y: 0, z: 0, slip: 0, mat: undefined }));
   private nextBump = 0;
+  /** What its tyres roll on, how hard an axle went over a joint in the slabs this frame (0..1), and whether it is near enough to ask */
+  tread: Tread = 'asphalt';
+  beat = 0;
+  private joints = new Joints();
+  private close = false;
   private slideR = 0;
   /** It hit something this frame (the body jolts from its speed change, not the tyres') */
   private crashed = false;
@@ -1270,9 +1279,10 @@ export class Car {
    * The camera behind the car. `turnX` and `turnY` (radians) look around it; when you
    * stop looking it swings back behind the car as you drive. It lags the body a little: it
    * drops back as the car speeds up and closes in as it brakes, swings out of a turn, rides
-   * the bumps and leans a touch with the body; the view widens a little at speed (fovScale).
+   * the bumps and leans a touch with the body; with speed it hangs further back and the view widens
+   * (fovScale), most of it between 25 and 90 km/h, the speeds driven here (world/roadFeel.ts rush).
    * It looks a touch into a turn, and while the car slides it looks where the car goes.
-   * With reduced motion asked for (the system's setting) it doesn't sway, lean or widen.
+   * It sways, leans and widens by the setting Camera movement (camWeight.ts sway): Off not at all.
    */
   chase(camera: THREE.PerspectiveCamera, dt: number, turnX: number, turnY: number, back = false): void {
     this.camYaw = angle(this.camYaw - turnX);
@@ -1287,7 +1297,7 @@ export class Car {
     // car slides it follows more the way the car goes than the way it points, so a spin doesn't whirl the view.
     const fast = Math.min(1, Math.max(0, (this.speed - 1) / 4));
     const slip = fast * Math.max(-1, Math.min(1, Math.atan2(this.side, Math.max(1, this.speed))));
-    const into = CALM ? 0 : Math.max(-0.25, Math.min(0.25, 0.3 * this.yawRate)) * fast;
+    const into = sway.by * Math.max(-0.25, Math.min(0.25, 0.3 * this.yawRate)) * fast;
     const heading = this.yaw - 0.6 * slip + into;
     // Never swinging round faster than CAM_SWING: in a handbrake turn the car spins faster than a view
     // should, so the camera lags it a moment and comes round behind it as it slows.
@@ -1299,14 +1309,13 @@ export class Car {
     const d = Math.min(Math.max(dt, 0), 0.1);
     const lag = 1 - Math.exp(-d * 3);
     const v = Math.abs(this.speed);
-    this.camBack += (0.5 * (this.motion.pitch / PITCH_MAX) + 0.6 * Math.min(1, v / this.spec.maxSpeed) - this.camBack) * lag;
-    this.camSide += ((CALM ? 0 : -0.3 * (this.motion.roll / ROLL_MAX)) - this.camSide) * lag;
-    // Wider with speed from 25 km/h on: at the village's own speeds (50 to 90 km/h) it hardly was before (Yoshi, 23 Dec 2026: driving).
-    const wide = CALM ? 0 : Math.min(1, Math.max(0, (v - 7) / 30));
-    this.fovScale += (1 + 0.14 * wide * wide * (3 - 2 * wide) - this.fovScale) * (1 - Math.exp(-d * 1.5));
+    const quick = rush(v);
+    this.camBack += (0.5 * (this.motion.pitch / PITCH_MAX) + 0.95 * quick - this.camBack) * lag;
+    this.camSide += (-0.3 * sway.by * (this.motion.roll / ROLL_MAX) - this.camSide) * lag;
+    this.fovScale += (1 + 0.15 * sway.by * quick - this.fovScale) * (1 - Math.exp(-d * 2));
     const dist = 6.5 + this.camBack;
     // It rides the bumps a little, and dips with the body as the car lands (world/carBody.ts land).
-    const target: Point = { x: this.x, y: this.y + this.ride.lift + 1.4 + (CALM ? 0 : 0.5 * this.motion.heave + 0.8 * this.motion.sink), z: this.z };
+    const target: Point = { x: this.x, y: this.y + this.ride.lift + 1.4 + sway.by * (0.5 * this.motion.heave + 0.8 * this.motion.sink), z: this.z };
     const from = (pitch: number): Point => ({
       x: target.x + Math.sin(h) * Math.cos(pitch) * dist + Math.cos(h) * this.camSide,
       y: target.y + Math.sin(pitch) * dist,
@@ -1335,7 +1344,7 @@ export class Car {
     const floor = this.world.groundAt(camera.position.x, camera.position.z, target.y, 0).y + 0.3;
     if (camera.position.y < floor) camera.position.y = floor;
     camera.lookAt(target.x, target.y, target.z);
-    if (!CALM) camera.rotateZ(0.25 * this.motion.roll);
+    camera.rotateZ(0.25 * sway.by * this.motion.roll);
   }
 
   /**
@@ -1344,6 +1353,7 @@ export class Car {
    */
   update(dt: number, local: boolean, eye?: THREE.Vector3): void {
     const away = eye ? (this.x - eye.x) ** 2 + (this.z - eye.z) ** 2 : 0;
+    this.close = local || away < HEARD * HEARD;
     this.group.visible = this.ready && !this.away && !this.taken && away < DRAW * DRAW;
     // Far off, the simple copy instead of the full model (a little nearer again before it swaps back).
     const farOn = !!this.far && away > (this.farOn ? FAR_IN * FAR_IN : FAR_OUT * FAR_OUT);
@@ -1390,7 +1400,7 @@ export class Car {
     if (this.group.visible) this.feel(dt, local);
     else {
       this.fresh = true; // back in sight, it starts afresh
-      this.noise.update({ x: this.x, y: this.y, z: this.z, speed: 0, load: 0, regen: 0, skid: 0, rough: false }); // and out of it, quiet
+      this.noise.update({ x: this.x, y: this.y, z: this.z, speed: 0, load: 0, regen: 0, skid: 0, rough: false, tread: 'asphalt' }); // and out of it, quiet
     }
     this.group.position.set(this.x, this.y + this.ride.lift, this.z);
     this.group.rotation.set(this.ride.pitch, this.yaw, this.ride.roll, 'YXZ');
@@ -1475,6 +1485,7 @@ export class Car {
     const slid = (m: number) => Math.min(1, Math.max(0, (m - 0.4) / 4));
     const slip = local ? { front: slid(this.slideF), rear: slid(this.slideR) } : skid(this.speed, this.side, this.along, across, false);
     this.marks(slip, jump || this.flying);
+    this.rolls();
     if (!jump && !this.flying && Math.abs(this.speed) + Math.abs(this.side) > 0.5) {
       for (let i = 0; i < 4; i++) this.touch[i].slip = i < 2 ? slip.front : slip.rear;
       Car.tyres?.roll(this, d, dx / dt, dz / dt, this.touch); // smoke, dust, spray (world/wheelFx.ts)
@@ -1496,6 +1507,7 @@ export class Car {
       load: local ? Math.min(1, this.pushing) : Math.min(1, Math.max(0, this.along / 5)),
       regen: Math.min(1, Math.max(0, (-this.along * Math.sign(this.speed)) / 6)),
       skid: Math.max(paved, rough), rough: rough > paved || this.rough.filter(Boolean).length > 2,
+      tread: this.tread, wet: mood.wet, snow: mood.snow,
       slide: local ? Math.max(this.slideF, this.slideR) : Math.abs(this.side),
       air: this.flying,
       inside: this.inside,
@@ -1615,15 +1627,41 @@ export class Car {
     r.twist += (p.twist - r.twist) * k;
   }
 
-  /** The road's own unevenness, a wheel at a time: a little on asphalt, more on cobbles, most on grass and earth. */
+  /** The road's own unevenness, a wheel at a time: a little on asphalt, more on clinkers, most on grass and earth (JIGGLE). */
   private jiggle(dt: number): void {
     const v = Math.min(1, Math.abs(this.speed) / 14);
     this.nextBump -= dt * (4 + 8 * v);
     if (this.nextBump > 0 || v < 0.05) return;
     this.nextBump = 0.5 + Math.random();
     const i = Math.floor(Math.random() * 4);
-    const k = (this.rough[i] ? 0.13 : /cobble|sett|klinker|brick|track/i.test(this.touch[i].mat ?? '') ? 0.06 : 0.022) * v * (Math.random() < 0.5 ? -1 : 1);
+    const k = JIGGLE[this.tread] * v * (Math.random() < 0.5 ? -1 : 1);
     this.motion.kick(i < 2 ? k : -k, i % 2 ? k : -k, k * 0.5);
+  }
+
+  /**
+   * What its tyres roll on, and the beat of each axle over a joint between the slabs (world/roadFeel.ts): heard, and a
+   * nudge to the body. Only for cars near by, as the street under each axle is looked up.
+   */
+  private rolls(): void {
+    this.beat = 0;
+    const v = Math.abs(this.speed);
+    const c = Math.cos(this.yaw), s = Math.sin(this.yaw);
+    for (const axle of [0, 1] as const) {
+      const z = this.axle.at[axle * 2][1];
+      const mat = this.touch[axle * 2].mat;
+      const on = this.close && mat === 'road' ? laid.roads?.at(this.x + z * s, this.z + z * c) ?? null : null;
+      if (axle === 0) this.tread = on?.tread ?? treadOf(mat);
+      if (!this.joints.over(axle, on) || this.flying || v < 1) continue;
+      const k = 0.035 * Math.min(1, v / 14);
+      this.motion.kick(axle ? -k : k, 0, 0.5 * k);
+      this.noise.joint(v, axle === 1);
+      this.beat = Math.min(1, v / 20);
+    }
+  }
+
+  /** How the road under it shakes whoever sits in it (camWeight.ts road); null in the air. */
+  get shakes(): { hard: number; rate: number } | null {
+    return this.flying ? null : rattle(this.tread, Math.abs(this.speed));
   }
 
   /** Each sliding tyre on paving lays a strip of mark from where it was to where it is (world/skidMarks.ts). */

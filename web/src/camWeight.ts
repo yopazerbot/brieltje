@@ -37,10 +37,18 @@ export const WEIGHT = {
   blow: { pitch: 1.3, roll: 1.1, back: 0.04, spring: 15 },
   /** A blast or a crash near you: how far it shakes at full strength, and how fast it dies away (1/s) */
   quake: { pitch: 1.35, yaw: 1.35, roll: 0.85, fade: 4 },
+  /** The road under a vehicle you are in, at its hardest (world/roadFeel.ts rattle): metres up and down, degrees; the beat of a joint in the slabs; from inside so much of it, as the cabin's springs carry you there */
+  road: { up: 0.011, pitch: 0.17, roll: 0.13, follow: 6, joint: { up: 0.005, pitch: 0.09, spring: 26, most: 4 }, inside: 0.4 },
   /** Aiming, so much of the stride, the breath and the drag is left; in your own eyes so much of a shot */
   aimed: 0.25,
   eyes: 0.5,
 };
+/**
+ * How much the cameras of the car, the bike and the helicopter lean, swing and widen: the same setting, Camera movement (0
+ * Off, 1 Subtle, Full a little more, as a view that widens by a fifth is as far as it should go). main.ts sets it each frame.
+ */
+export const sway = { by: 1 };
+export const SWAY_MOST = 1.4;
 /** The kick that counts as 1 (rad: the shotgun's); a smaller gun counts more than its share, as the ear and the eye do. */
 const KICK = 0.05;
 export const power = (kick: number): number => Math.min(1.3, Math.sqrt(Math.max(0, kick) / KICK));
@@ -89,6 +97,12 @@ function settle(s: Spring, to: number, w: number, dt: number): void {
 /** Knocks it so that from rest it goes `peak` far (after 1/w seconds). */
 const knock = (s: Spring, peak: number, w: number) => (s.v += peak * Math.E * w);
 const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
+/** A bump for each whole number, up or down, all of a different height, eased from one to the next (-1..1). `row`: another road. */
+export function bumps(t: number, row: number): number {
+  const i = Math.floor(t), u = t - i;
+  const at = (k: number) => { const s = Math.sin(k * 12.9898 + row * 78.233) * 43758.5453; return 2 * (s - Math.floor(s)) - 1; };
+  return at(i) + (at(i + 1) - at(i)) * u * u * (3 - 2 * u);
+}
 
 export class CamWeight {
   /** This frame's knocks, already by the strength (viewMotion.ts plus) */
@@ -116,6 +130,12 @@ export class CamWeight {
   private odd = 1;
   private shaking = 0;
   private clock = 0;
+  private rough = 0;
+  private rate = 9;
+  private beats = 0;
+  private jolt = still();
+  /** The road under the vehicle you are in (world/roadFeel.ts rattle), null: in none, or off the ground. Set each frame. */
+  road: { hard: number; rate: number } | null = null;
 
   /** You came down at `speed` m/s. */
   land(speed: number): void {
@@ -147,6 +167,12 @@ export class CamWeight {
   /** A blast, a crash, a giant's step: the view shakes, `hard` 0..1 (the hardest counts, they don't add up). */
   quake(hard: number): void {
     this.shaking = Math.max(this.shaking, hard);
+  }
+
+  /** An axle of the vehicle you are in went over a joint in the road (`hard` 0..1), or it came down on the ground (to 4). */
+  joint(hard: number): void {
+    const J = WEIGHT.road.joint;
+    knock(this.jolt, clamp(hard, 0, J.most), J.spring);
   }
 
   /** How hard it shakes now (0..1), for a view that shakes itself (world/carCockpit.ts). */
@@ -210,8 +236,23 @@ export class CamWeight {
       o.roll += Math.sin(t * 41) * Q.roll * DEG * this.shaking;
     }
     this.shaking = this.shaking > 0.002 ? this.shaking * Math.exp(-dt * WEIGHT.quake.fade) : 0;
+    this.roll(dt, o, quaking ? 1 : WEIGHT.road.inside);
     for (const k of ['up', 'back', 'pitch', 'yaw', 'roll', 'fov'] as const) o[k] = Math.abs(o[k]) < 1e-7 ? 0 : o[k] * this.strength;
     return o;
+  }
+
+  /** The road's own shaking: uneven bumps (never the same one twice), quicker on hard ground, eased from one surface into the next. */
+  private roll(dt: number, o: Knock, share: number): void {
+    const R = WEIGHT.road;
+    this.rough += ((this.road?.hard ?? 0) - this.rough) * (1 - Math.exp(-dt * R.follow));
+    if (this.road) this.rate += (this.road.rate - this.rate) * (1 - Math.exp(-dt * R.follow));
+    this.beats += dt * this.rate;
+    const j = this.jolt.x;
+    settle(this.jolt, 0, R.joint.spring, dt);
+    if (this.rough < 0.002 && Math.abs(j) < 1e-4) return;
+    o.up += share * (this.rough * R.up * bumps(this.beats, 1) - j * R.joint.up);
+    o.pitch += share * (this.rough * R.pitch * bumps(this.beats, 2) - j * R.joint.pitch) * DEG;
+    o.roll += share * this.rough * R.roll * DEG * bumps(this.beats * 0.8, 3);
   }
 
   /** The springs, and what they feel of your speed. */

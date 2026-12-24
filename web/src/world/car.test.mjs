@@ -8,6 +8,8 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { AIR_GAP, CarBody, groundPlane, PITCH_MAX, rideHeight, ROLL_MAX, skid, VY_MAX } from './carBody.ts';
 import * as grip from './carGrip.ts';
 import { KNOCK } from '../../shared/bikeKnock.mjs';
+import { sway } from '../camWeight.ts';
+import * as road from './roadFeel.ts';
 
 // Run the actual animation and movement code without the browser-only sound/texture imports.
 const source = readFileSync(new URL('./car.ts', import.meta.url), 'utf8');
@@ -17,7 +19,7 @@ const definition = (name) => {
   assert.ok(start >= 0);
   return stripTypeScriptTypes(source.slice(start, source.indexOf('\n}', start) + 2));
 };
-const constants = ['WHEELBASE', 'WHEEL_R', 'ACCEL', 'BRAKE', 'REVERSE', 'HANDBRAKE', 'REGEN', 'GRIP', 'ESC', 'STEER', 'TYRE', 'STEER_HALF', 'STEER_FALL', 'STEER_IN', 'STICK_CURVE', 'REVERSE_HOLD', 'SPIN_FROM', 'SPIN_DAMP', 'CAM_FOLLOW', 'CAM_SLIDE', 'CAM_SWING', 'CLEAR', 'SPIN_STEP', 'DRAW', 'ROLL_H', 'TILT', 'HANG', 'NOSE', 'NOSE_RATE', 'AIRBORNE', 'ROUGH', 'CALM', 'angle']
+const constants = ['WHEELBASE', 'WHEEL_R', 'ACCEL', 'BRAKE', 'REVERSE', 'HANDBRAKE', 'REGEN', 'GRIP', 'ESC', 'STEER', 'TYRE', 'STEER_HALF', 'STEER_FALL', 'STEER_IN', 'STICK_CURVE', 'REVERSE_HOLD', 'SPIN_FROM', 'SPIN_DAMP', 'CAM_FOLLOW', 'CAM_SLIDE', 'CAM_SWING', 'CLEAR', 'SPIN_STEP', 'DRAW', 'ROLL_H', 'TILT', 'HANG', 'NOSE', 'NOSE_RATE', 'AIRBORNE', 'ROUGH', 'JIGGLE', 'HEARD', 'angle']
   .map(name => source.match(new RegExp(`^const ${name} = .*?;`, 'm'))?.[0]).join('\n');
 const classCode = source.slice(source.indexOf('export class Car')).replace('export class Car', 'class Car');
 // The marks and sounds a car makes, counted instead of drawn and played.
@@ -25,9 +27,9 @@ const laid = [];
 const skidMarks = { lay: (...a) => laid.push(a) };
 // The weather the tyres feel (world/mood.ts), set by the tests.
 const mood = { wet: 0, snow: 0 };
-const Car = new Function('THREE', 'netClock', 'CarBody', 'groundPlane', 'skid', 'PITCH_MAX', 'ROLL_MAX', 'AIR_GAP', 'rideHeight', 'skidMarks', 'G', 'MASS', 'surfaceGrip', 'tyreForces', 'YAW_INERTIA', 'mood', 'KNOCK',
+const Car = new Function('THREE', 'netClock', 'CarBody', 'groundPlane', 'skid', 'PITCH_MAX', 'ROLL_MAX', 'AIR_GAP', 'rideHeight', 'skidMarks', 'G', 'MASS', 'surfaceGrip', 'tyreForces', 'YAW_INERTIA', 'mood', 'KNOCK', 'sway', 'Joints', 'laid', 'rattle', 'rush', 'treadOf',
   stripTypeScriptTypes(`${constants}\n${classCode}`, { mode: 'transform' }) + '\nreturn Car;')(THREE, { time: 0 }, CarBody, groundPlane, skid, PITCH_MAX, ROLL_MAX, AIR_GAP, rideHeight, skidMarks,
-  grip.G, grip.MASS, grip.surfaceGrip, grip.tyreForces, grip.YAW_INERTIA, mood, KNOCK);
+  grip.G, grip.MASS, grip.surfaceGrip, grip.tyreForces, grip.YAW_INERTIA, mood, KNOCK, sway, road.Joints, road.laid, road.rattle, road.rush, road.treadOf);
 
 function vehicle(spec = specs.cars.tesla, groundAt = () => ({ y: 0, name: 'street', mat: 'asphalt' })) {
   return Object.assign(Object.create(Car.prototype), {
@@ -44,7 +46,8 @@ function vehicle(spec = specs.cars.tesla, groundAt = () => ({ y: 0, name: 'stree
     trail: [null, null, null, null], thumps: [], spinKick: 0, hit: null, nextBump: 0,
     touch: [0, 1, 2, 3].map(() => ({ x: 0, y: 0, z: 0, slip: 0, mat: undefined })),
     camBack: 0, camSide: 0, fovScale: 1, camHeading: 0, camYaw: 0, camPitch: 0.22, lookIdle: 0,
-    noise: { update() {}, thump(...a) { this.owner.thumps.push(a); }, dispose() {} },
+    tread: 'asphalt', beat: 0, joints: new road.Joints(), close: false, beats: [],
+    noise: { update() {}, thump(...a) { this.owner.thumps.push(a); }, joint(v, rear) { this.owner.beats.push(rear ? 'rear' : 'front'); }, dispose() {} },
   });
 }
 /** A car at the wheel for `seconds` of 60 fps frames: driven, then drawn, as main.ts does. */

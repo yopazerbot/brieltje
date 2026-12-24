@@ -1,11 +1,14 @@
 import { sound } from '../sound';
+import { rolling, type Tread } from './roadFeel';
 
 /**
  * A car's sound, all made in code (nothing to download), from where the car is:
  *
  * - the electric motor's whine, two thin notes whose pitch follows the speed, louder on the pedal and a
  *   little when it slows down on the motor;
- * - the tyres rolling, a rushing that rises with speed and gets rougher off the paving, silent in the air;
+ * - the tyres rolling, by what is under them (world/roadFeel.ts): a soft rush on asphalt, brighter on concrete with a beat
+ *   for each axle over each joint, a hum on clinkers that rises with the speed, stones crunching on gravel, a dull rustle on
+ *   grass, a hiss in the wet; silent in the air;
  * - the wind round the body at high speed;
  * - a squeal while the tyres slide (world/carBody.ts: skid), a scrub instead on grass or gravel;
  * - a thump when it goes over a kerb or runs into something;
@@ -26,6 +29,64 @@ function noiseBuffer(c: AudioContext): AudioBuffer {
   return noise;
 }
 
+let stones: AudioBuffer | null = null;
+/** Two seconds of small stones pressed and thrown: short dry clicks, thick and uneven; played faster with the speed. */
+function stoneBuffer(c: AudioContext): AudioBuffer {
+  if (stones?.sampleRate === c.sampleRate) return stones;
+  const n = c.sampleRate * 2;
+  stones = c.createBuffer(1, n, c.sampleRate);
+  const d = stones.getChannelData(0);
+  for (let k = 0; k < 520; k++) {
+    const at = Math.floor(Math.random() * n), len = Math.floor(c.sampleRate * (0.0015 + 0.006 * Math.random() ** 2));
+    const loud = 0.15 + 0.85 * Math.random() ** 3;
+    for (let i = 0; i < len; i++) d[(at + i) % n] += (Math.random() * 2 - 1) * loud * (1 - i / len) ** 2;
+  }
+  return stones;
+}
+
+/** The stones under a wheel into `to`, silent until its gain says otherwise. */
+export function stoneLoop(c: AudioContext, to: AudioNode, hz: number): { src: AudioBufferSourceNode; gain: GainNode } {
+  const src = c.createBufferSource();
+  src.buffer = stoneBuffer(c);
+  src.loop = true;
+  const band = c.createBiquadFilter();
+  band.type = 'bandpass';
+  band.frequency.value = hz;
+  band.Q.value = 0.6;
+  const gain = c.createGain();
+  gain.gain.value = 0;
+  src.connect(band).connect(gain).connect(to);
+  src.start(0, Math.random() * 2);
+  return { src, gain };
+}
+
+let dunk: AudioBuffer | null = null;
+/** A wheel over a joint in the slabs: a dull knock of the body, and the tread's slap on it. */
+function dunkBuffer(c: AudioContext): AudioBuffer {
+  if (dunk?.sampleRate === c.sampleRate) return dunk;
+  const n = Math.floor(c.sampleRate * 0.16);
+  dunk = c.createBuffer(1, n, c.sampleRate);
+  const d = dunk.getChannelData(0);
+  let low = 0;
+  for (let i = 0; i < n; i++) {
+    const t = i / c.sampleRate;
+    low += (Math.random() * 2 - 1 - low) * 0.12;
+    d[i] = Math.min(1, t * 900) * (0.75 * Math.sin(2 * Math.PI * (92 - 130 * t) * t) * Math.exp(-t * 30) + 1.5 * low * Math.exp(-t * 60));
+  }
+  return dunk;
+}
+/** That knock into `to`, by the speed `v` (m/s); the rear axle's a little lower. For cars, the traffic and bikes alike. */
+export function beat(to: AudioNode, v: number, rear: boolean, share = 1): void {
+  const c = to.context as AudioContext;
+  const src = c.createBufferSource();
+  src.buffer = dunkBuffer(c);
+  src.playbackRate.value = (rear ? 0.9 : 1) * (0.94 + 0.12 * Math.random());
+  const g = c.createGain();
+  g.gain.value = share * Math.min(0.2, 0.011 * v) * (0.7 + 0.3 * Math.random());
+  src.connect(g).connect(to);
+  src.start();
+}
+
 interface Loop {
   at: PannerNode;
   /** The car's shell, when you sit in it */
@@ -38,6 +99,12 @@ interface Loop {
   tone: BiquadFilterNode;
   roll: BiquadFilterNode;
   road: GainNode;
+  /** The blocks' hum and its octave; water under the tyres; stones (made when it first rolls on any) */
+  hum: BiquadFilterNode;
+  hum2: BiquadFilterNode;
+  drone: GainNode;
+  hiss: GainNode;
+  stones: { src: AudioBufferSourceNode; gain: GainNode } | null;
   windBand: BiquadFilterNode;
   wind: GainNode;
   squeal: OscillatorNode;
@@ -69,6 +136,10 @@ export interface CarNoise {
   slide?: number;
   /** On grass, earth or gravel rather than paving */
   rough: boolean;
+  /** What its tyres roll on (world/roadFeel.ts), and how wet and white that is (0..1) */
+  tread: Tread;
+  wet?: number;
+  snow?: number;
   /** Off the ground (world/carBody.ts rideHeight): the tyres touch nothing, so they are still */
   air?: boolean;
   /** m/s it slides along something hard (a wall, a fence): the body grinding along it */
@@ -125,10 +196,22 @@ export class CarSound {
       a.whine2.frequency.setTargetAtTime(f * 3.02, t, 0.05);
       a.motor.gain.setTargetAtTime(Math.min(0.035, 0.002 + v * 0.0012) * pull * (v > 0.3 && !n.dead ? 1 : 0), t, n.dead ? 0.25 : 0.08);
     }
-    // The tyres: a low rush that opens up with speed; off the paving louder and duller. In the air they fade out
-    // (about a tenth of a second) and come back as it lands (the thump is world/car.ts landed).
-    a.roll.frequency.setTargetAtTime((n.rough ? 160 : 250) + v * (n.rough ? 45 : 70), t, 0.1);
-    a.road.gain.setTargetAtTime(n.air ? 0 : Math.min(n.rough ? 0.2 : 0.14, v * (n.rough ? 0.011 : 0.0065)), t, n.air ? 0.04 : 0.1);
+    // The tyres: a rush that opens up with speed, by what they roll on. In the air they fade out (about a tenth of a
+    // second) and come back as it lands (the thump is world/car.ts landed).
+    const r = rolling(n.tread, v, n.wet, n.snow);
+    const down = n.air ? 0 : 1;
+    const soon = n.air ? 0.04 : 0.1;
+    a.roll.frequency.setTargetAtTime(r.cut, t, 0.1);
+    a.road.gain.setTargetAtTime(down * r.rush, t, soon);
+    a.hum.frequency.setTargetAtTime(Math.max(40, r.hum), t, 0.05);
+    a.hum2.frequency.setTargetAtTime(Math.max(80, 2 * r.hum), t, 0.05);
+    a.drone.gain.setTargetAtTime(down * r.drone, t, soon);
+    a.hiss.gain.setTargetAtTime(down * r.hiss, t, soon);
+    if (r.grit > 0.05 && !a.stones) a.sources.push((a.stones = stoneLoop(c, a.shell, 2300)).src);
+    if (a.stones) {
+      a.stones.gain.gain.setTargetAtTime(down * 0.55 * r.grit, t, soon);
+      a.stones.src.playbackRate.setTargetAtTime(Math.min(1.7, 0.45 + v / 14), t, 0.1);
+    }
     // The wind: only at speed, rising with its square.
     a.windBand.frequency.setTargetAtTime(500 + v * 18, t, 0.2);
     a.wind.gain.setTargetAtTime((n.inside ? 0.12 : 0.07) * Math.min(1, (v / 55) ** 2), t, 0.2);
@@ -192,6 +275,16 @@ export class CarSound {
     const roll = filter('lowpass', 250, 0.7);
     const road = gain();
     src.connect(roll).connect(road).connect(at);
+    // On blocks: the noise through two narrow bands, on the beat of the blocks and an octave over it.
+    const hum = filter('bandpass', 60, 7);
+    const hum2 = filter('bandpass', 120, 7);
+    const octave = gain(0.55);
+    const drone = gain();
+    src.connect(hum).connect(drone).connect(at);
+    src.connect(hum2).connect(octave).connect(drone);
+    // Water under the tread: only the high of it.
+    const hiss = gain();
+    src.connect(filter('highpass', 2600, 0.6)).connect(hiss).connect(at);
     const windBand = filter('bandpass', 600, 0.6);
     const wind = gain();
     src.connect(windBand).connect(wind).connect(at);
@@ -231,7 +324,12 @@ export class CarSound {
     src.connect(filter('lowpass', 650, 0.8)).connect(washAmp).connect(wash).connect(at);
     const sources = [src, whine, whine2, squeal, squeal2, wobble, flick, slosh];
     for (const s of sources) s.start();
-    return { at: out, shell: at, sources, whine, whine2, motor, tone, roll, road, windBand, wind, squeal, squealGain, squeal2, squeal2Gain, scrub, grind, rustle, wash };
+    return { at: out, shell: at, sources, whine, whine2, motor, tone, roll, road, hum, hum2, drone, hiss, stones: null, windBand, wind, squeal, squealGain, squeal2, squeal2Gain, scrub, grind, rustle, wash };
+  }
+
+  /** One of its axles goes over a joint in the slabs at `v` m/s (world/roadFeel.ts Joints). */
+  joint(v: number, rear: boolean): void {
+    if (this.loop && sound.context()) beat(this.loop.shell, v, rear);
   }
 
   /** A thump from (x, y, z): `strength` about the speed of the knock (m/s), 1 a kerb, 10 a crash. */

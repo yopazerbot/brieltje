@@ -180,6 +180,48 @@ test('a blast shakes and dies away; the hardest counts; a view that shakes itsel
   assert.ok(own.shake < 1 && own.shake > 0.9);
 });
 
+/** In a vehicle for `s` seconds on a road that shakes so; what came out of each frame. */
+function drive(s, road, { strength = 1, inside = false, each = () => {} } = {}) {
+  const cam = new CamWeight();
+  cam.strength = strength;
+  const outs = [];
+  for (let i = 0; i < s * 60; i++) {
+    cam.road = typeof road === 'function' ? road(i) : road;
+    each(cam, i);
+    cam.step(DT, null, !inside);
+    outs.push({ ...cam.out });
+  }
+  return outs;
+}
+const rms = (outs, k) => Math.sqrt(outs.reduce((a, o) => a + o[k] * o[k], 0) / outs.length);
+
+test('a rough road shakes the view in a vehicle, millimetres of it; a smooth one hardly; from inside less; Off not at all', () => {
+  const rough = drive(4, { hard: 1, rate: 8 }), smooth = drive(4, { hard: 0.08, rate: 11 });
+  assert.ok(Math.abs(most(rough, 'up')) <= WEIGHT.road.up + 1e-9 && rms(rough, 'up') > 0.003, `${rms(rough, 'up')}`);
+  assert.ok(Math.abs(most(rough, 'pitch')) <= WEIGHT.road.pitch * DEG + 1e-9);
+  assert.ok(rms(smooth, 'up') < rms(rough, 'up') * 0.12);
+  assert.ok(rms(drive(4, { hard: 1, rate: 8 }, { inside: true }), 'pitch') < rms(rough, 'pitch') * 0.5);
+  assert.equal(most(drive(2, { hard: 1, rate: 8 }, { strength: 0 }), 'up'), 0);
+  assert.equal(most(rough, 'yaw'), 0);
+  // No jump from one frame to the next: under a third of a hundredth of a metre.
+  for (let i = 1; i < rough.length; i++) assert.ok(Math.abs(rough[i].up - rough[i - 1].up) < 0.0066);
+});
+
+test('off the ground, and out of the vehicle, the road is gone within half a second', () => {
+  const outs = drive(3, (i) => (i < 90 ? { hard: 1, rate: 8 } : null));
+  assert.ok(Math.abs(most(outs.slice(90 + 45), 'up')) < 0.0003);
+  assert.equal(outs.at(-1).up, 0);
+});
+
+test('a joint in the slabs: one nod of a tenth of a degree, gone in a quarter of a second; the skids on the ground four times that at most', () => {
+  const one = drive(1, null, { each: (c, i) => i === 10 && c.joint(1) });
+  assert.ok(Math.abs(most(one, 'pitch')) > 0.06 * DEG && Math.abs(most(one, 'pitch')) < 0.1 * DEG);
+  assert.ok(most(one, 'up') < -0.003 && most(one, 'up') > -0.0055);
+  assert.ok(Math.abs(most(one.slice(27), 'up')) < 0.0008);
+  const down = drive(1, null, { each: (c, i) => i === 10 && c.joint(9) });
+  assert.ok(most(down, 'up') > -0.022);
+});
+
 test('the climb of a shot: all of it, over about three frames, before the next one leaves', () => {
   for (const dt of [1 / 30, 1 / 60, 1 / 144, 1 / 240]) {
     const c = new Climb();

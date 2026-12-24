@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { phone } from '../device';
 import data from '../data/roadDetail.json';
+import type { Bed } from './roadFeel';
 import type { Verged } from './roadVerges';
 import type { Prism, Surroundings } from './houseData';
 import type { GroundCutter } from './groundCutter';
@@ -1311,6 +1312,14 @@ function grassVergeSide(pf: Profile, side: 0 | 1): boolean {
  * gardens (world/plots.ts): no apron where a side without a kerb is grass up to the carriageway.
  */
 let drawnRuns: Run[] | null = null;
+/** The streets as a wheel feels them (world/roadFeel.ts Roads): what they are laid in, and the slabs' joints as they are drawn (`run`). */
+const TREADS: Record<Surface, Bed['tread']> = { concrete: 'concrete', asphalt: 'asphalt', pavers: 'pavers', tiles: 'pavers', gravel: 'gravel', clinker: 'clinker' };
+export const streetBeds = (): Bed[] =>
+  streetRuns().map((r) => {
+    const pf = PROFILES[r.pf] ?? PROFILES.asphalt;
+    return { p: r.p, w: r.w, tread: TREADS[pf.road], ...(pf.road === 'concrete' ? { every: Math.max(1, Math.round((pf.slab ?? 5) / 2.5)), core: pf.core } : {}) };
+  });
+
 export const streetRuns = (): readonly Run[] =>
   (drawnRuns ??= DETAIL.runs.map((r) => {
     const pf = PROFILES[r.pf] ?? PROFILES.asphalt;
