@@ -153,6 +153,7 @@ import { woodDetail } from './world/forestFloor';
 import { modelRelief, modelTint } from './world/modelTints';
 import { churchBrick } from './world/churchBrick';
 import { brickSurface, setBrickDetail } from './world/brickSurface';
+import { setSkyLight, useSkyGrid } from './world/skyLit';
 import { forecourt } from './world/forecourt';
 import { wearLonePatches, weatherYards } from './world/yards';
 import { detailModelPaving, detailPaving, pavingMeshes, planPaving, usePavingPlan } from './world/pavingDetail';
@@ -825,8 +826,10 @@ applyLeafYear();
 // The fields' rows (world/fields.ts) from the start: their large shader is compiled while loading. Added when the
 // countryside came, the fields waited for it, and the game stopped for up to two seconds just after it began.
 patchFields(blockMaterial('field_soil', renderer).material as THREE.MeshStandardMaterial);
+/** The light that knows what stands round it (Medium and up): before the first bake, which it reads. */
+const skyGridReady = phone ? null : import('./world/skyLight').then((m) => useSkyGrid(m.skyLight)).catch(() => undefined); // the light that knows what stands round it (Medium and up)
 /** The shading round the house: its shaders first, beside the page's work (the village is built meanwhile), then the bake. */
-const homeShaded = Promise.all([environmentReady, homeStreet.ready]).then(async () => {
+const homeShaded = Promise.all([environmentReady, homeStreet.ready, skyGridReady]).then(async () => {
   const casters = [built.group, hedgeLeaves, doors.group, tiles.group];
   tiles.showAll();
   groundShade.warm(renderer, scene, sun, casters, house.ground);
@@ -969,6 +972,7 @@ function applyQuality(q: Quality): void {
   setWindowDetail(q !== 'low' && !phone); // rooms behind the village's windows (world/windows.ts)
   setRoofDetail(q !== 'low' && !phone); // the village's roof tiles in relief near the eye (world/roofRelief.ts)
   setBrickDetail(q !== 'low' && !phone); // the walls' mortar and a shade per brick (world/brickSurface.ts)
+  setSkyLight(q !== 'low'); // the sky's light by what stands round a wall (world/skyLight.ts)
   setWaterDetail(q !== 'low' && !phone); // rain rings on the ponds (world/water.ts)
   wetMirror.fine = q !== 'low' && !phone; // wet streets mirror the scene, puddles ring (world/wetGround.ts)
   wet.fine.value = wetMirror.fine ? 1 : 0;

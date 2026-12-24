@@ -661,7 +661,8 @@ export class Weather {
     const fill = 0.9 * l.hemi * lum(l.hemiSky) + 0.9 * Math.PI * lightOut;
     this.groundFill = l.sun * lum(l.sunColor) * Math.max(this.sunDir.y, 0) + fill;
     // The figures' soft shadows (world/figureShadows.ts): as dark as the light a shadow takes away on open ground.
-    setFigureSun(this.sunDir, this.groundFill > 0 ? (this.groundFill - fill) / this.groundFill : 0);
+    groundSun.share = this.groundFill > 0 ? (this.groundFill - fill) / this.groundFill : 0; // what the ground and the walls throw back (world/skyLight.ts)
+    setFigureSun(this.sunDir, groundSun.share);
     // Snow lying throws light back up: the hemisphere's lower half paler.
     if (this.lying > 0) l.hemiGround.lerp(SNOW_GROUND, this.lying * 0.7);
     const on = l.sun > 0.001;

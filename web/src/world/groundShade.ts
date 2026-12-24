@@ -11,6 +11,7 @@ import { groundNoise } from './groundNoise';
 import { spruceShareGlsl } from './cardTrees';
 import { DuskShade, FLAT } from './duskShade';
 import { wallSun } from './wallSun';
+import { skyGrid } from './skyLit';
 import { wind } from './wind';
 import { phone as PHONE } from '../device';
 
@@ -392,9 +393,10 @@ const BOUNCE = 0.36;
  * 0 at noon height to 1 at dusk's (and at night), `soon` while a dusk or a night is coming or showing, `dusk` the
  * direction the low pictures are made for: dusk's sun, or the night's moonlight while no dusk is near (world/weather.ts);
  * `duskSun` dusk's sun always (world/wallSun.ts works its pictures out once for it), `moon` 0 to 1 how far into the
- * night's moonlight (world/wallSun.ts reads its far shadows weaker then).
+ * night's moonlight (world/wallSun.ts reads its far shadows weaker then), `share` the sun's part of the light on open
+ * ground (world/skyLight.ts).
  */
-export const groundSun = { low: 0, soon: false, dusk: new THREE.Vector3(), duskSun: new THREE.Vector3(), moon: 0 };
+export const groundSun = { low: 0, soon: false, dusk: new THREE.Vector3(), duskSun: new THREE.Vector3(), moon: 0, share: 0 };
 
 export class GroundShade {
   /**
@@ -455,6 +457,7 @@ export class GroundShade {
     this.lastEye.copy(eye);
     this.duskStep();
     wallSun.follow(eye, groundSun.low, groundSun.duskSun, groundSun.moon);
+    skyGrid?.follow(eye, groundSun.share, groundSun.low, groundSun.duskSun);
     let best = -1;
     let bestD = Math.hypot(eye.x - this.center.x, eye.z - this.center.z);
     this.areas.forEach(({ area }, i) => {
@@ -912,6 +915,7 @@ export class GroundShade {
       lawns?.geometry.dispose();
       compileQuad(renderer, this.combiner());
       wallSun.warm(renderer);
+      skyGrid?.warm(renderer);
       return null;
     }
 
@@ -956,6 +960,7 @@ export class GroundShade {
     lawns?.geometry.dispose();
     renderer.setRenderTarget(before);
     wallSun.capture(renderer, topTarget!.depthTexture!, solidTarget!.depthTexture!, topCam, center, half, size, dir); // the heights, for the houses' sun
+    skyGrid?.capture(renderer, { topDepth: topTarget!.depthTexture!, solidDepth: solidTarget!.depthTexture!, cover: cover!.texture, shade: out.textures[0] }, topCam, center, half, size, ground, dir); // and for the sky's light
     for (const t of [sunTarget!, topTarget!, solidTarget!, cover!]) t.dispose();
     relief.dispose();
     out.textures[0].anisotropy = out.textures[1].anisotropy = 4;

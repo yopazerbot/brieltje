@@ -3,6 +3,7 @@ import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import './sunShadow'; // its patch of the light chunk first: this one changes a line of it
 import { phone } from '../device';
 import { compileQuad } from './warmShaders';
+import { skyLit } from './skyLit';
 
 /**
  * The sun's shadow on the village's own houses (world/surroundings.ts: their walls, gables, roofs, chimneys, frames and
@@ -154,7 +155,7 @@ export function sunOnWalls<T extends THREE.Material>(m: T): T {
   m.defines = { ...m.defines, WALL_SUN: '' };
   m.customProgramCacheKey = () => `${key()}|wallSun`;
   m.needsUpdate = true;
-  return m;
+  return skyLit(m); // and its sky light from what stands round it
 }
 
 interface Area {
