@@ -6,6 +6,7 @@ export const FAR: number;
 export const SEATS: number;
 export const PULL_MS: number;
 export const WON_MS: number;
+export const CHALK: number;
 
 export interface Hit {
   /** 1 to 20, 25 the bull, 0 beside the segments */

@@ -17,6 +17,8 @@ export const SEATS = 2;
 /** ms from a turn's last dart until the darts are out and the next one throws, and after a won game. */
 export const PULL_MS = 3700;
 export const WON_MS = 5000;
+/** The turns a player's row on the slate goes back */
+export const CHALK = 6;
 
 /** What a dart at (x, y) counts: its number (0 beside the segments, 25 the bull), how often, and the points. */
 export function scoreAt(x, y) {
@@ -44,7 +46,7 @@ export function middleOf(n, times = 1) {
  */
 export class Darts {
   constructor() {
-    /** { name, left, from (left as this turn began), thrown (darts this game), won (games), chalk: what was left after each turn } */
+    /** { name, left, from (left as this turn began), thrown (darts this game), won (games), chalk: what was left after each of the last CHALK turns } */
     this.players = [];
     this.turn = 0;
     /** This turn's darts on the board: [x, y] */
@@ -121,7 +123,7 @@ export class Darts {
       this.winner = name;
     }
     if (this.bust || this.winner || this.stuck.length >= DARTS) {
-      p.chalk.push(p.left);
+      p.chalk = [...p.chalk, p.left].slice(-CHALK);
       this.until = now + (this.winner ? WON_MS : PULL_MS);
     }
     return hit;
@@ -141,7 +143,7 @@ export class Darts {
   /** What the pages are told: small, whole. */
   state() {
     return {
-      p: this.players.map((p) => [p.name, p.left, p.from, p.thrown, p.won, p.chalk.slice(-6)]),
+      p: this.players.map((p) => [p.name, p.left, p.from, p.thrown, p.won, p.chalk]),
       t: this.turn, d: this.stuck, u: this.until ? 1 : 0, b: this.bust ? 1 : 0, w: this.winner,
     };
   }
@@ -150,7 +152,7 @@ export class Darts {
   static read(s) {
     const g = new Darts();
     if (!s || !Array.isArray(s.p) || !Array.isArray(s.d)) return null;
-    g.players = s.p.slice(0, SEATS).map(([name, left, from, thrown, won, chalk]) => ({ name: String(name), left, from, thrown, won, chalk: Array.isArray(chalk) ? chalk : [] }));
+    g.players = s.p.slice(0, SEATS).map(([name, left, from, thrown, won, chalk]) => ({ name: String(name), left, from, thrown, won, chalk: Array.isArray(chalk) ? chalk.slice(-CHALK) : [] }));
     Object.assign(g, { turn: Number(s.t) || 0, stuck: s.d.slice(0, DARTS), until: s.u ? Infinity : 0, bust: !!s.b, winner: String(s.w ?? '') });
     return g;
   }

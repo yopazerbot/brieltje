@@ -1,7 +1,7 @@
 // Darts: what a dart counts and how a game of 301 goes (shared/darts.mjs).
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { DARTS, Darts, middleOf, ORDER, PULL_MS, RINGS, scoreAt, START, WON_MS } from './darts.mjs';
+import { CHALK, DARTS, Darts, middleOf, ORDER, PULL_MS, RINGS, scoreAt, START, WON_MS } from './darts.mjs';
 
 test('the board: 1 to 20 once each, and what every field counts', () => {
   assert.deepEqual([...ORDER].sort((a, b) => a - b), Array.from({ length: 20 }, (_, i) => i + 1));
@@ -79,6 +79,18 @@ test('two in turns; a third watches; one leaves and the other plays on', () => {
   assert.ok(g.leave('a'));
   assert.equal(g.thrower, null);
   assert.equal(g.stuck.length, 0);
+});
+
+test('a game that goes on for ever keeps only its last turns', () => {
+  const g = new Darts();
+  g.join('a');
+  for (let turn = 0; turn < 500; turn++) {
+    for (let i = 0; i < DARTS; i++) g.throw('a', 0, 400, turn * PULL_MS);
+    g.step((turn + 1) * PULL_MS);
+  }
+  assert.equal(g.players[0].thrown, 1500);
+  assert.equal(g.players[0].chalk.length, CHALK);
+  assert.ok(JSON.stringify(g.state()).length < 200);
 });
 
 test('its state goes over the line and comes back the same', () => {
