@@ -37,7 +37,9 @@ function thinned(m: THREE.MeshStandardMaterial, bare: boolean): void {
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nattribute float hcSprig;')
       .replace('#include <project_vertex>', `#ifdef USE_INSTANCING
-        if (hcSprig > mix(1.0, 0.3, smoothstep(14.0, 55.0, distance((modelMatrix * instanceMatrix[3]).xz, cameraPosition.xz)))) transformed = vec3(0.0);
+        float hcFar = distance((modelMatrix * instanceMatrix[3]).xz, cameraPosition.xz);
+        // The last ones go one by one before their patch does (world/treeReach.ts FULL).
+        if (hcSprig > mix(1.0, 0.3, smoothstep(14.0, 55.0, hcFar)) * (1.0 - smoothstep(52.0, 65.0, hcFar))) transformed = vec3(0.0);
         #endif
         #include <project_vertex>`);
     if (bare) {

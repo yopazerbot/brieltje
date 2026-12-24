@@ -3,6 +3,7 @@ import { isVeil, VEIL_ORDER } from './softCut';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { Surroundings } from './houseData';
 import { phone } from '../device';
+import { divide, FULL, STEP, within as nearby } from './treeReach';
 
 /**
  * The surroundings in tiles of TILE metres, centred on the plot's middle (tools/build_house.py
@@ -20,8 +21,8 @@ import { phone } from '../device';
  * start) and the village (loaded later) are two such sets. Small details (windows and doors,
  * gutters, cables, lamps, fence posts, solar panels) stop at DETAIL metres: a few pixels in the
  * haze there, and the most triangles for what they show. Trees come in two versions (world/cardTrees.ts on
- * Medium and up): the full ones in the tiles round the eye (within TREES metres), the lighter ones in the
- * rest of the shown tiles.
+ * Medium and up): the full ones round the eye, each by its own distance (world/treeReach.ts), the lighter ones in the
+ * rest of the shown tiles. Their shadows go by the tiles round the eye (within TREES metres).
  *
  * The sun's real-time shadow map covers a few dozen metres (world/sunShadow.ts), so in the shadow pass
  * each set's meshes draw only the tiles round the map's middle (shadowAt).
@@ -69,7 +70,7 @@ const HALF = (TILE / 2) * (Math.abs(UX) + Math.abs(UZ));
 const SHADOW = 160;
 /** Metres: the draw distance of small details. */
 const DETAIL = 400;
-/** Metres: the full trees' reach (Piece `lod`); in practice the tile you are in and those whose edge you are near. */
+/** Metres: the tiles that can hold a tree in full (Piece `lod`): the one you are in and those whose edge you are near. */
 const TREES = 60;
 
 /** The layer of what only the sun's shadow camera sees (Piece `shadowOnly`; world/sunShadow.ts lets its pass see it). */
@@ -150,7 +151,7 @@ export interface Piece {
   shadowOnly?: boolean;
   /** Drawn only into the sun's shadow map, not in the reflections either (a trunk's or a post's shadow): on CAST_LAYER */
   castOnly?: boolean;
-  /** Instanced only: 'near' drawn within TREES metres, 'far' in the rest of the shown tiles (two versions of the same trees) */
+  /** Instanced only: 'near' drawn within reach (world/treeReach.ts), 'far' everywhere else in the shown tiles (two versions of the same trees) */
   lod?: 'near' | 'far';
   /** Where it comes from, for the checks (tools/dev/groundOverlap.mjs): 'road' for the streets in detail, else the open data */
   source?: string;
@@ -164,6 +165,9 @@ interface Run {
   source?: Float32Array;
   small?: boolean;
   lod?: 'near' | 'far';
+  /** Its copies are drawn each by their own distance (world/treeReach.ts), not a tile at a time; and which of them were last */
+  each?: boolean;
+  drawn?: number;
 }
 
 interface TileSet {
@@ -198,6 +202,8 @@ export class Tiles {
   private drawn = new WeakSet<THREE.BufferGeometry>();
   private wait = 0;
   private last = new THREE.Vector3(Infinity, Infinity, Infinity);
+  /** Where the eye was when the full trees were last picked out; null: every one in reach of its tile (showAll) */
+  private eye: { x: number; z: number } | null = null;
   /** Where the shadow map's middle lies along the line, and whether the map follows the eye (shadowAt) */
   private shadow = { axis: 0, follows: false };
 
@@ -306,7 +312,7 @@ export class Tiles {
       for (const ms of per) offsets.push(offsets[offsets.length - 1] + ms.length);
       style(mesh, piece);
       mesh.visible = false;
-      const run: Run = { mesh, offsets, source, small: piece.small, lod: piece.lod };
+      const run: Run = { mesh, offsets, source, small: piece.small, lod: piece.lod, each: !!piece.lod && !piece.shadowOnly && !piece.castOnly };
       set.runs.push(run);
       if (mesh.castShadow) {
         // The shown instances are one block of the matrices: drawn whole into the map, or not at all when
@@ -364,6 +370,12 @@ export class Tiles {
     return run.lod === 'near' ? set.trees : run.small ? set.detail : set.shown;
   }
 
+  /** Which of a run's copies are in reach of the full trees now, as a number. */
+  private inReach(set: TileSet, run: Run, eye: { x: number; z: number }): number {
+    const [a, b] = set.trees;
+    return b >= a ? nearby(run.source!, run.offsets[a], run.offsets[b + 1], eye.x, eye.z, FULL) : 0;
+  }
+
   /** Show a run's part for the set's shown tiles. */
   private range(set: TileSet, run: Run): void {
     const [a, b] = this.tilesOf(set, run);
@@ -376,7 +388,11 @@ export class Tiles {
       return;
     }
     const im = mesh as THREE.InstancedMesh;
-    if (run.lod === 'far') {
+    const eye = run.each ? this.eye : null;
+    if (eye) run.drawn = this.inReach(set, run, eye);
+    if (eye && run.lod === 'near') {
+      count = divide(run.source, start, start + count, eye.x, eye.z, FULL, false, im.instanceMatrix.array as Float32Array, 0);
+    } else if (run.lod === 'far') {
       // The shown tiles less those with the full trees: up to two blocks of the matrices, one after the other.
       const [s0, s1] = set.shown;
       const [t0, t1] = set.trees;
@@ -389,6 +405,9 @@ export class Tiles {
         im.instanceMatrix.array.set(run.source.subarray(from * 16, (from + n) * 16), count * 16);
         count += n;
       }
+      // And of the tiles that can hold full trees, those out of their reach.
+      const [p, q] = [Math.max(s0, t0), Math.min(s1, t1)];
+      if (eye && q >= p) count = divide(run.source, run.offsets[p], run.offsets[q + 1], eye.x, eye.z, FULL, true, im.instanceMatrix.array as Float32Array, count);
     } else {
       im.instanceMatrix.array.set(run.source.subarray(start * 16, (start + count) * 16));
     }
@@ -431,12 +450,17 @@ export class Tiles {
       while (b >= a && set.boxes[b].distanceToPoint(eye) > reach) b--;
       return [a, b];
     };
+    const moved = !this.eye || Math.hypot(eye.x - this.eye.x, eye.z - this.eye.z) > STEP;
+    if (moved) this.eye = { x: eye.x, z: eye.z };
     for (const set of this.sets) {
       const shown = within(set, Math.min(set.reach, this.drawDistance));
       const detail = within(set, Math.min(set.detailReach, set.reach, this.drawDistance));
       const trees = within(set, Math.min(TREES, set.reach, this.drawDistance));
       const same = (p: [number, number], q: [number, number]) => p[0] === q[0] && p[1] === q[1];
-      if (same(shown, set.shown) && same(detail, set.detail) && same(trees, set.trees)) continue;
+      if (same(shown, set.shown) && same(detail, set.detail) && same(trees, set.trees)) {
+        if (moved) for (const run of set.runs) if (run.each && this.inReach(set, run, this.eye!) !== run.drawn) this.range(set, run);
+        continue;
+      }
       set.shown = shown;
       set.detail = detail;
       set.trees = trees;
@@ -446,6 +470,7 @@ export class Tiles {
 
   /** Every tile shown (for working out the ground's shading); update() hides the far ones again. */
   showAll(): void {
+    this.eye = null;
     for (const set of this.sets) {
       set.shown = [0, set.at.length - 1];
       set.detail = [0, set.at.length - 1];
