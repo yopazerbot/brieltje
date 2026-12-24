@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { FullScreenQuad, Pass } from 'three/addons/postprocessing/Pass.js';
+import { compileQuad } from './world/warmShaders';
 import { mood } from './world/mood';
 
 /**
@@ -180,6 +181,11 @@ export class BloomPass extends Pass {
         });
     });
     this.output.tBloom.value = this.levels[0].texture;
+  }
+
+  /** Its shaders built ahead, beside the page's work (world/warmShaders.ts): asked for at the first frame, that frame waited for them. */
+  warm(renderer: THREE.WebGLRenderer): void {
+    for (const q of [this.prefilter, this.down, this.up]) compileQuad(renderer, q.material as THREE.Material);
   }
 
   render(renderer: THREE.WebGLRenderer, _write: THREE.WebGLRenderTarget, read: THREE.WebGLRenderTarget): void {

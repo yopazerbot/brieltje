@@ -6,12 +6,14 @@
  * and the in-game menu's own in its header).
  *
  * The world (main.ts: three.js, the house, its textures, models, sky and sounds) is fetched only
- * when you pick how to play. The chosen start button shows how far it has loaded, and play begins
- * by itself once it is ready. Nothing in main.ts or the modules it imports runs before that click,
- * so a model or texture loaded the moment its module is read can't slip in early either.
+ * at the first sign that somebody is there (headStart, on a computer), or with the start button. The chosen start
+ * button shows how far it has loaded, and play begins by itself once it is ready. Nothing in main.ts
+ * or the modules it imports runs before that, so a model or texture loaded the moment its module is
+ * read can't slip in early either; what the choices decide waits for the start button (menu.started).
  */
 // First: in the split screen it puts the seat's own settings in place before any module reads one.
 import { seat, tellHost } from './seat';
+import { phone } from './device';
 import { tellWatchPage, watch } from './watch';
 import { Input } from './controls/input';
 import { loadMode, saveMode } from './graphics';
@@ -468,6 +470,7 @@ const flow: StartFlow = new StartFlow({
   logout: () => leave(),
   ageOk,
   start: (mode, from) => menu.begin(mode, from),
+  known: () => headStart(),
   say: (text) => {
     accountMsg = text;
     accountMsgCalm = false;
@@ -645,13 +648,33 @@ menu.onStartGesture = (mode) => {
   if (mode === 'touch') fillScreen();
   void sound.context()?.resume();
 };
+/** The world, fetched and built once (main.ts). It didn't come: the button says so, or the next press asks again. */
+let worldJob: Promise<unknown> | null = null;
+function world(): Promise<unknown> {
+  return (worldJob ??= import('./main').catch((e: unknown) => {
+    console.error(e);
+    worldJob = null;
+    menu.loadFailed();
+  }));
+}
+/**
+ * The world begins to load while the player still chooses (Yoshi, 24 Dec 2026: "This all needs to feel smooth,
+ * uninterruptive, low friction as it's the first impression"): at the first sign that somebody is there, so a tab opened
+ * and left alone fetches nothing. What takes long is the downloads and the graphics driver making the shaders, and the
+ * page does little meanwhile, so the steps stay quick. What the choices decide waits for the start button (menu.started:
+ * src/main.ts loaded). Not on a phone, whose processor needs the time for the page itself, nor on a line whose owner asks
+ * the browser to save data: those load with the start button. A moment later, so what was clicked shows first.
+ */
+function headStart(): void {
+  const saving = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData;
+  if (worldJob || seat || watch || phone || saving) return;
+  setTimeout(() => void world(), 350);
+}
+for (const sign of ['pointermove', 'pointerdown', 'keydown']) window.addEventListener(sign, headStart, { once: true, passive: true });
 menu.onFirstStart = (mode) => {
   flow.remember(mode); // the next visit's "Play again as before" (src/ui/startFlow.ts)
   flow.close(); // its rooms' list is fetched no more
-  import('./main').catch((e: unknown) => {
-    console.error(e);
-    menu.loadFailed();
-  });
+  void world();
 };
 
 // Everything works now: show the start screen. The page keeps it hidden until here, so it never

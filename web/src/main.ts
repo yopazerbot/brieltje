@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { BOARD_NEAR, BOARD_S } from './world/carBoard';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { gradedOutput } from './grade';
+import { gradedOutput, warmOutput } from './grade';
 import { BloomPass } from './bloom';
 import { VolumeLightPass } from './volumeLightPass';
 import { MotionBlurPass } from './motionBlurPass';
@@ -187,7 +187,7 @@ import { Weather } from './world/weather';
 import { noonSun, wallNoon } from './world/wallDusk';
 import { wind } from './world/wind';
 import { Torch } from './world/torch';
-import { programsBuilt, warmLowVariants } from './world/warmShaders';
+import { compileWaiting, programsBuilt, warmLowVariants } from './world/warmShaders';
 import { snowOnModel } from './world/snowCover';
 import { Acoustics, acoustics } from './world/acoustics';
 import { MoodAdmin, moodNotice } from './ui/moodAdmin';
@@ -256,6 +256,7 @@ import { carName, doorName, isGuard, isOfficerName, lang, onLang, placeName, pla
 import { seat, tellHost } from './seat';
 import { motionStrength } from './viewMotion';
 import { afterInView, inView, soon } from './pause';
+import { drawAhead } from './world/drawAhead';
 import { chipDone, gather, pace, playBegins, restWith, StartWarm, type ChipQueue } from './startWarm';
 import { onWatch, watch } from './watch';
 import { WatchView } from './ui/watchView';
@@ -371,6 +372,10 @@ let worldReady = false;
 function loaded(): void {
   if (worldReady) return; // the time limit, and Auto chosen again later in the settings, come here too
   worldReady = true;
+  void menu.started.then(readyToPlay); // the world may be in before the player has chosen (src/start.ts headStart)
+}
+/** The world is in and the start button pressed: the rest, then play. */
+function readyToPlay(): void {
   // Where to start, picked on the start screen (src/start.ts): the main house as ever, or another
   // portal place, arrived at as through its portal. The village's places wait for the village.
   const at = startPlace();
@@ -416,6 +421,26 @@ function prepaint(on: boolean): void {
   controlsCard.prepaint(menu.startingMode, weapon.enabled, on);
   helis.prepaint(on); // and the helicopter's instruments (src/heliPilot.ts)
 }
+/** What the start waits for besides the world itself, each asked for once: on a computer as this file comes in (`early`). A job that fails counts as done. */
+let besides: Promise<unknown>[] | null = null;
+const besidesWorld = (): Promise<unknown>[] => (besides ??= [
+  loadVillage().then(() => villageAfter),
+  life.load(precompile), // the gardens' things, birds and the mower
+  heliModel(), // the helicopter's model: the machine shows only once it is in (world/heli.ts)
+  startCountryside(),
+  // The leaf cards' pictures, when the preset asks for them (world/leafCards.ts).
+  treesMayPaint(renderer, (textures) => {
+    for (const t of textures) renderer.initTexture(t);
+    return precompile(scene);
+  }, pace),
+].map((job) => job.catch(() => undefined)));
+/** And the people, for a start that shows them (not Zombies). */
+let people: Promise<unknown>[] | null = null;
+const folk = (): Promise<unknown>[] => (people ??= [
+  villagers.preloadAll(),
+  seasonNow().sinterklaas ? sinterklaas.prepare() : Promise.resolve(),
+  seasonNow().santa ? santa.prepare() : Promise.resolve(),
+].map((job) => (job as Promise<unknown>).catch(() => undefined)));
 /**
  * Before play begins, at every start (Yoshi, 14 Nov 2026: "take a bit longer to load but have a smooth start instead";
  * src/startWarm.ts): the village and what comes with it (the road's life, the town board, the shot index, the map's
@@ -431,27 +456,14 @@ async function getEverythingReady(at: Portal | null, zombiesStart: boolean): Pro
   const text = () => t(village === 'ready' ? 'load.ready' : 'load.progress');
   getReady(0, text);
   performance.mark('briel:ready'); // the world is in; then 'briel:warm' and 'briel:play' (tools/dev/loadtime.mjs prints the three parts)
-  await gather([
-    loadVillage().then(() => villageAfter),
-    life.load(precompile), // the gardens' things, birds and the mower
-    heliModel(), // the helicopter's model: the machine shows only once it is in (world/heli.ts)
-    startCountryside(),
-    drop ? parachutes.load() : null,
-    zombiesStart ? null : villagers.preloadAll(),
-    !zombiesStart && seasonNow().sinterklaas ? sinterklaas.prepare() : null,
-    !zombiesStart && seasonNow().santa ? santa.prepare() : null,
-    // The leaf cards' pictures, when the preset asks for them (world/leafCards.ts).
-    treesMayPaint(renderer, (textures) => {
-      for (const t of textures) renderer.initTexture(t);
-      return precompile(scene);
-    }, pace),
-  ], until, (share) => getReady(share * 0.85, text));
+  await gather([...besidesWorld(), drop ? parachutes.load() : null, ...(zombiesStart ? [] : folk())], until, (share) => getReady(share * 0.85, text));
   // A start at a village place waits for the village itself whatever the time (its blocks, ponds and portals): only
   // the rest has the limit. A village that fails says so (loadVillage), and play begins at the place without it.
   if (at?.village) await loadVillage().catch(() => undefined);
   helis.warm(true); // the helicopter's rotor blur and far copy are compiled too, and its instruments laid out (src/heliPilot.ts)
   // The walls' shadow pictures' shaders too: the noon ones are made as play begins (world/wallDusk.ts warm).
   await Promise.race([Promise.all([precompile(scene), wallNoon.warm(renderer, scene)]), new Promise((r) => setTimeout(r, Math.max(0, until - performance.now())))]);
+  await firstDrawings(() => performance.now() >= until); // what came in with the village
   // Every caster drawn once into the sun's maps from the day's sun (world/sunShadow.ts), unless the start's time is up.
   if (performance.now() < until) {
     sunShadow.warm(renderer, scene, camera);
@@ -538,6 +550,7 @@ async function getEverythingReady(at: Portal | null, zombiesStart: boolean): Pro
   // What those four brought out has its shaders built now, beside the page's work: a shader first met inside a frame
   // stops the page until the chip has done all of that frame before it (measured: 4.8 s for one pane of glass).
   await Promise.race([Promise.all([precompile(scene), precompileFigureShadow()]), new Promise((r) => setTimeout(r, Math.max(0, until - performance.now())))]);
+  await firstDrawings(() => performance.now() >= until);
   try {
     await warm.frames(views, renderer.info, () => glassProbe.midSet, until, (done) => getReady(0.85 + (0.15 * done) / views.length, () => t('load.ready')));
     if (!phone) await warm.calm(views, until); // the driver's freezes pass behind the start screen (src/startWarm.ts)
@@ -579,6 +592,17 @@ THREE.DefaultLoadingManager.onProgress = (_url, done, total) => loading((done / 
 const texturesReady = new Promise<void>((resolve) => {
   THREE.DefaultLoadingManager.onLoad = () => resolve();
 });
+THREE.DefaultLoadingManager.itemStart('main'); // until this file is through: its pauses (breathe) would let the first few pictures count as all
+/**
+ * A pause in this file's own work while the player is still choosing (src/start.ts headStart): without them the start
+ * screen stood still for 1.3 s. Only up to the ring's tiles below: what comes after hooks into the page, all at once.
+ */
+let worked = performance.now();
+const breathe = async (): Promise<void> => {
+  if (menu.world !== 'none' || performance.now() - worked < 50) return;
+  await soon();
+  worked = performance.now();
+};
 
 // Grass on the relief (world/terrain.ts), textured at real size (UVs in metres): the grid in
 // pieces of 400 m (what is behind the camera is left out), the dips cut out of it, and a skirt
@@ -629,7 +653,10 @@ function groundDetail(eye: THREE.Vector3): void {
 }
 {
   const [pnx, pnz] = groundPieces();
-  for (let pj = 0; pj < pnz; pj++) for (let pi = 0; pi < pnx; pi++) layGround(pi, pj);
+  for (let pj = 0; pj < pnz; pj++) {
+    for (let pi = 0; pi < pnx; pi++) layGround(pi, pj);
+    await breathe();
+  }
   const skirt = new THREE.Mesh(groundSkirt(house.ground), grassMat);
   skirt.receiveShadow = true;
   skirt.userData.material = 'grass';
@@ -645,6 +672,7 @@ function addDips(dips: DipSpec[]): void {
   }
 }
 addDips(house.dips ?? []);
+await breathe();
 
 // The house, the bungalow and the garden, in one group that is hidden from far off (the village).
 const home = new THREE.Group();
@@ -675,14 +703,23 @@ if (house.surroundings) wearLonePatches(house.surroundings); // light patches aw
 const ringData = withoutModelled(house.surroundings ?? { roofs: [], trees: [] });
 if (ringData.kept !== house.surroundings) ringData.kept.unfiltered = house.surroundings; // roofs look behind them there (world/roofPlan.ts)
 const drawnRoofs = new RoofField(); // the roofs as the tiles draw them: the world's floor from above, solid under (world/roofField.ts)
-const ringTiles = (s: typeof ringData.kept) => [...splitTiles(withRoadDetail(s))].map(([key, t]) => ({ key, pieces: buildTile(t, poles, renderer, house.ground, detail, drawnRoofs) }));
+const ringTile = ([key, t]: [string, Parameters<typeof buildTile>[0]]) => ({ key, pieces: buildTile(t, poles, renderer, house.ground, detail, drawnRoofs) });
+const ringTiles = (s: typeof ringData.kept) => [...splitTiles(withRoadDetail(s))].map(ringTile);
 // The streets in detail (world/roadDetail.ts) in place of the plain road surface: the ring's now, the village's with it.
 // One surface per spot (world/groundLayers.ts): the house's and the bungalow's own ground claimed first
 // (world/modelGround.ts), then the ring's covers, then the streets built (cut under both) and the covers last.
+await breathe();
 claimModelGround([built.group], house.ground);
 claimCovers(withRoadDetail(ringData.kept).prisms ?? [], house.ground);
+await breathe();
 const ringRoads = buildRoadDetail(false, renderer, house.ground);
-tiles.addSet(ringTiles(ringData.kept), true);
+const ring: ReturnType<typeof ringTiles> = [];
+for (const one of splitTiles(withRoadDetail(ringData.kept))) {
+  await breathe();
+  ring.push(ringTile(one));
+}
+await breathe();
+tiles.addSet(ring, true);
 tiles.addSet(ringRoads.tiles, true);
 const homeStreet = new HomeStreet(tiles, renderer, house.ground, ringData.removed, (s) => tiles.addSet(ringTiles(s), true));
 /**
@@ -802,7 +839,8 @@ const motionBlur = new MotionBlurPass(renderer, camera, composer.scene.depthText
 composer.addPass(motionBlur);
 const bloom = new BloomPass(); // the glow round bright light, Medium and up (src/bloom.ts)
 composer.addPass(bloom);
-composer.addPass(gradedOutput(bloom.output));
+const output = gradedOutput(bloom.output);
+composer.addPass(output);
 const smaa = new LazySMAAPass(renderer); // edge smoothing, Medium and up, as the ambient occlusion (src/lazyPasses.ts)
 composer.addPass(smaa);
 
@@ -4116,7 +4154,10 @@ function onTick(m: Tick): void {
 // Alone or together from here on (perhaps joined on the start screen already): after the handlers
 // above, so the connection's first status and messages reach them. A Zombies room picked there: straight into it.
 if (startIntent.room) net.room = startIntent.room;
-onAccount(followAccount);
+onAccount((account) => {
+  if (menu.world === 'none' && startIntent.room) net.room = startIntent.room; // the world was here before the start button
+  followAccount(account);
+});
 onSession(showAdminParts); // the admin's session alone too: the admin tab's parts for playing alone
 onSession(() => {
   if (!me) homeLocks.setAdmin(sessionAdmin()); // and every home's inside, alone too (logged in or out since)
@@ -4367,7 +4408,7 @@ const charPoll = setInterval(() => {
     if (!character?.open || startHeld) return;
     character.setLoading(loadedShare);
     character.hold(loadTiming);
-  } else if (lookDue && lookKnown && !seat && !watching && hasSwat()) {
+  } else if (lookDue && lookKnown && !seat && !watching && menu.world !== 'none' && hasSwat()) {
     charBefore = true;
     void openCharacter(true, true);
   }
@@ -4555,7 +4596,8 @@ renderer.setAnimationLoop((now: number) => {
   const dt = Math.min((now - last) / 1000, 0.05);
   last = now;
   frameLog.tick(now); // the last 10 s of frame times, for a report (ui/reportLog.ts)
-  const polled = import.meta.env.DEV && devHold ? { ...input.poll(), ...devHold } : input.poll();
+  // While the player still chooses (src/start.ts headStart) the start screen reads the controller itself.
+  const polled = menu.world === 'none' ? { ...NO_INPUT } : import.meta.env.DEV && devHold ? { ...input.poll(), ...devHold } : input.poll();
   // The feedback card takes the keys while it shows, and for a moment after (its Esc isn't the menu's).
   const card = feedback.open || homeCard.open || !!things?.open || !!character?.open || reporting() || now - Math.max(feedback.closedAt, homeCard.closedAt, things?.closedAt ?? -1e9, report?.closedAt ?? -1e9, character?.closedAt ?? -1e9) < 250;
   if (character?.open && (menu.mode ?? menu.startingMode) === 'pad') character.pad(polled); // the D-pad between its buttons, ✕ presses, ○ closes
@@ -5560,7 +5602,8 @@ function precompile(root: THREE.Object3D): Promise<unknown> {
   const was = renderer.getRenderTarget();
   renderer.setRenderTarget(composer.readBuffer);
   const back = unpaintedOut(root); // not the leaf cards before their pictures are painted
-  const done = renderer.compileAsync(root, camera, scene);
+  // On a computer the page isn't held up by the asking whether they are ready (world/warmShaders.ts compileWaiting).
+  const done: Promise<unknown> = phone ? renderer.compileAsync(root, camera, scene) : compileWaiting(renderer, root, camera, scene, () => chipDone(renderer.getContext() as unknown as ChipQueue));
   back();
   renderer.setRenderTarget(was);
   return done.catch(() => undefined);
@@ -6195,6 +6238,7 @@ function presetReady(): Promise<unknown> {
 async function autoDetect(): Promise<void> {
   menu.setGraphics('auto', null, gpu);
   await compileWorld();
+  await menu.started; // the test stops the page for moments: not while the player still chooses
   // From here the frames are timed. Not before the wait above: that is all of the world's loading, and the character
   // screen's preview stood still through it on the one frame it had drawn (a black figure, its pictures not in yet).
   loadTiming = !worldReady;
@@ -6287,8 +6331,22 @@ const firstCompile = environmentReady.then(() => precompile(scene));
  * 2 s after them), and is in before the graphics test, so the test never meets it half built.
  */
 const earlyVillage = startPlace()?.village ? loadVillage().catch(() => undefined) : null;
+/**
+ * On a computer the rest as well, from the moment this file is in: the page has the time while the graphics driver makes
+ * the shaders, often with the player still choosing (src/start.ts headStart). A phone gets it after the world, as before.
+ */
+const early = phone ? [] : [...besidesWorld(), ...(startIntent.zombies === null ? folk() : [])];
+const gl2 = renderer.getContext() as unknown as ChipQueue;
+// Every shader asked for now, the small ones first: asked for at the first frame, that frame waited for them behind
+// everything else the driver had to do (2 s). And each kind of thing drawn once as soon as its shader is there.
+if (!phone) {
+  if (preset.bloom) bloom.warm(renderer);
+  warmOutput(renderer, output, composer.readBuffer, !smaa.enabled);
+  void environmentReady.then(() => wallNoon.warm(renderer, scene)).catch(() => undefined);
+  void environmentReady.then(() => drawAhead({ renderer, scene, camera, target: composer.readBuffer, done: () => chipDone(gl2), making: Promise.all([firstCompile, texturesReady, ...early]) })).catch(() => 0);
+}
 async function compileWorld(): Promise<void> {
-  await Promise.all([environmentReady, texturesReady, homeBakeReady, homeShaded.catch(() => undefined), firstCompile, earlyVillage]);
+  await Promise.all([environmentReady, texturesReady, homeBakeReady, homeShaded.catch(() => undefined), firstCompile, earlyVillage, ...early]);
   // With a figure like yours under the parachute at the first drop (skinned: shaders of its own), kept out of the
   // scene and never disposed, so its shaders stay compiled for yours and the others'.
   // In your everyday clothes, when you start in those: 4 s at most for them, a slow line starts in the plain figure.
@@ -6299,10 +6357,20 @@ async function compileWorld(): Promise<void> {
   // of in the first second of the fall (at most 1.5 s for it; a slow line starts without).
   const chute = rules.parachute !== false && startIntent.zombies === null ? Promise.race([parachutes.load(), new Promise((r) => setTimeout(r, 1500))]) : null;
   await Promise.all([precompile(scene), precompile(figure), chute]);
+  await firstDrawings(undefined, [figure]);
 }
+/** Every kind of thing in the scene drawn once, a few at a time, so no later frame has them all to finish (world/drawAhead.ts). */
+async function firstDrawings(stop = () => false, extra: THREE.Object3D[] = []): Promise<void> {
+  if (phone) return;
+  performance.mark('briel:ahead');
+  const n = await drawAhead({ renderer, scene, camera, target: composer.readBuffer, extra, done: () => chipDone(gl2), stop }).catch(() => 0);
+  performance.mark(`briel:ahead done ${n}`);
+}
+THREE.DefaultLoadingManager.itemEnd('main');
 if (mode === 'auto') void autoDetect().catch(loaded);
 else {
   void compileWorld()
+    .then(() => menu.started)
     .then(inView) // as on Auto: the first frame and the start once the tab is in view (src/pause.ts)
     .then(() => {
       placeShadow();

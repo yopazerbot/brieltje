@@ -88,6 +88,11 @@ export class Menu {
   /** The way of playing picked while the world loads, its button, and what the loading does (a function: drawn again in another language). */
   private chosenMode: ControlMode = 'kbm';
   private chosen: HTMLButtonElement | null = null;
+  /** How far the world is when it began to load before a start button was pressed (src/start.ts headStart). */
+  private early = 0;
+  private begun!: () => void;
+  /** A start button was pressed (and joining, if any, worked): where, how and with whom is known (src/main.ts loaded). */
+  readonly started = new Promise<void>((r) => (this.begun = r));
   private starting = false; // pressed, waiting for beforeStart (joining a game together)
   private loadText: () => string = () => '';
   /** The way of playing that the first start's play will begin with, once the world is in (ready). */
@@ -410,14 +415,16 @@ export class Menu {
     line.className = 'load-line';
     (this.chosen.querySelector('.again-text') ?? this.chosen).append(line);
     document.querySelectorAll<HTMLButtonElement>('.start-choices .choice.play').forEach((b) => (b.disabled = b !== this.chosen));
-    this.progress(0.02, () => t('load.house'));
+    this.progress(Math.max(0.02, this.early), this.early ? undefined : () => t('load.house'));
     this.onFirstStart(mode);
+    this.begun();
   }
 
   /** How far the world has loaded (0 to 1), and what it does now; only while it loads after the first start. */
   progress(share: number, text?: () => string, phase: 'world' | 'warm' = 'world'): void {
-    if (this.world !== 'loading' || !this.chosen) return;
     if (text) this.loadText = text;
+    if (this.world === 'none') this.early = share; // no button pressed yet: it starts from here
+    if (this.world !== 'loading' || !this.chosen) return;
     this.chosen.style.setProperty('--load', String(share));
     this.chosen.dataset.pct = `${Math.round(share * 100)}%`;
     this.showProgress();

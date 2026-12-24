@@ -25,6 +25,30 @@ function withTarget(renderer: THREE.WebGLRenderer, toScreen: boolean, compile: (
   }
 }
 
+/** The part of three's bookkeeping that says whether a material's program is ready to use. */
+interface Programs {
+  properties: { get(m: THREE.Material): { currentProgram?: { isReady(): boolean } } };
+}
+
+/**
+ * `renderer.compileAsync` that leaves the page alone: three asks at once whether the programs are ready, and that
+ * question waits in the browser's graphics process behind the translating of all of them (up to 2.5 s for the world's
+ * 130 on a first visit, the start screen standing still). Here the question comes after `done`, a wait that doesn't
+ * stop the page (startWarm.ts chipDone).
+ */
+export function compileWaiting(renderer: THREE.WebGLRenderer, root: THREE.Object3D, camera: THREE.Camera, scene: THREE.Scene, done: () => Promise<unknown>): Promise<void> {
+  const left = renderer.compile(root, camera, scene) as Set<THREE.Material>; // at once: the caller's target is set now
+  const { properties } = renderer as unknown as Programs;
+  return (async () => {
+    await done();
+    for (;;) {
+      for (const m of left) if (properties.get(m).currentProgram?.isReady() !== false) left.delete(m);
+      if (!left.size) return;
+      await new Promise((r) => setTimeout(r, 10));
+    }
+  })();
+}
+
 /** The camera of the full-screen passes (as three's FullScreenQuad). */
 const flat = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
 

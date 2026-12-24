@@ -247,6 +247,8 @@ file's opening comment; run it again after adding, moving or removing a module.
 - `web/src/world/dogCoat.ts`: The dogs near the eye, on Medium and up: a sculpted dog with a coat of fur (tools/village_dogs.py, world/fur.ts), in place of the plain one.
 - `web/src/world/doorPots.ts`: The clipped box balls in pots either side of front doors (world/houseTrim.ts doorExtras says where): a tapered square planter with a rim and earth in it,...
 - `web/src/world/doors.ts`: Doors that open and close near the player, their leaves and the glass in them.
+- `web/src/world/drawAhead.test.mjs`: node --test src/world/drawAhead.test.mjs (in web/): what is drawn once ahead of play, and how much at a time
+- `web/src/world/drawAhead.ts`: Everything drawn once ahead of play, a few things at a time (src/main.ts compileWorld).
 - `web/src/world/driverSight.test.mjs`: Drives at someone standing still far m before the car's middle; m left before the bumper at the end.
 - `web/src/world/driverSight.ts`: How a driver of the traffic stops for someone in the way (world/traffic.ts).
 - `web/src/world/dropFrame.test.mjs`: Tests for dropFrame, e.g. "free fall: the hips are in the middle of the picture".

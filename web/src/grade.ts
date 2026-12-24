@@ -1,5 +1,6 @@
 import type * as THREE from 'three';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { compileQuad } from './world/warmShaders';
 
 /**
  * The output pass (tone mapping and the screen's colour space, the last full-screen step before the
@@ -64,4 +65,24 @@ export function gradedOutput(bloom?: { tBloom: { value: THREE.Texture | null }; 
   }
   pass.material.userData.stock = stock; // for the before-and-after checks in the dev build
   return pass;
+}
+
+/**
+ * Its shader built ahead (world/warmShaders.ts). The pass only writes its settings (the tone mapping, the colour space)
+ * as it draws, so it is asked to, with the drawing itself swapped for the building. `last`: it draws onto the screen.
+ */
+export function warmOutput(renderer: THREE.WebGLRenderer, pass: OutputPass, buffer: THREE.WebGLRenderTarget, last: boolean): void {
+  const quad = (pass as unknown as { _fsQuad?: { render(r: THREE.WebGLRenderer): void } })._fsQuad;
+  if (!quad) return;
+  const clear = pass.clear;
+  const before = renderer.getRenderTarget();
+  quad.render = (r) => compileQuad(r, pass.material, last); // over the class's own, until it is taken off again
+  pass.clear = false;
+  try {
+    pass.render(renderer, buffer, buffer, 0, false);
+  } finally {
+    delete (quad as { render?: unknown }).render;
+    pass.clear = clear;
+    renderer.setRenderTarget(before);
+  }
 }

@@ -68,6 +68,8 @@ export interface FlowHooks {
   ageOk: () => boolean;
   /** Press a start button: play with these controls (src/ui/menu.ts begin). */
   start: (mode: ControlMode, from?: HTMLButtonElement) => void;
+  /** Who plays is known: the world may begin to load behind the next steps (src/start.ts headStart). */
+  known: () => void;
   /** The message under the steps, or none. */
   say: (text: (() => string) | null) => void;
   /** A new guest joins together (step 2), so step 3 can list the rooms: true once joined (src/start.ts join). */
@@ -225,6 +227,7 @@ export class StartFlow {
       }
     }
     this.panel.dataset.step = String(step);
+    if (step > 1) this.hooks.known();
     this.back.hidden = step === 1;
     this.panel.querySelectorAll<HTMLElement>('.step-dots [data-dot]').forEach((d) => {
       const n = Number(d.dataset.dot);
