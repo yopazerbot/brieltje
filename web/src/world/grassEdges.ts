@@ -6,6 +6,7 @@ import type { GroundShade } from './groundShade';
 import type { Prism } from './houseData';
 export { vergeEdges } from './roadVerges';
 import { patchMeadowLook } from './meadowLook';
+import { TORN_GLSL } from './edgeTear';
 
 /**
  * The grass over the edges of loose ground, not on a phone: ploughed fields, crops, gravel yards and gravel paths ended
@@ -58,7 +59,7 @@ export async function grassEdges(prisms: Prism[], paths: { p: number[]; w: numbe
       .replace('#include <common>', '#include <common>\nattribute vec2 way;\nattribute vec2 lawn;\nvarying vec4 vWay;\nvarying vec2 vLawn;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWay = vec4(way, position.xz);\nvLawn = lawn;');
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec4 vWay;\nvarying vec2 vLawn;\nuniform sampler2D edgeNoise;\nuniform vec3 edgeArea;\nuniform vec3 edgeAreaAll;')
+      .replace('#include <common>', '#include <common>\nvarying vec4 vWay;\nvarying vec2 vLawn;\nuniform vec3 edgeArea;\nuniform vec3 edgeAreaAll;\n' + TORN_GLSL)
       // The shading's image knows this spot as a field or a path: its tone is read on the lawn the grass grows from.
       .replace('diffuseColor.rgb *= mix(0.86, 1.1, gs.b);', `{
             vec2 lawnAll = (vLawn - edgeAreaAll.xy) / edgeAreaAll.z * 0.5 + 0.5;
@@ -69,12 +70,8 @@ export async function grassEdges(prisms: Prism[], paths: { p: number[]; w: numbe
           diffuseColor.rgb *= mix(0.86, 1.1, gs.b);`)
       .replace('#include <map_fragment>', `#include <map_fragment>
         {
-          float tongue = texture2D(edgeNoise, vWay.zw * 0.11).r;
-          float tuft = texture2D(edgeNoise, vWay.zw * 0.47 + 0.3).r;
-          float blade = texture2D(edgeNoise, vWay.zw * vec2(3.1, 2.7) + 0.6).r;
-          float reach = tongue * 0.5 + tuft * 0.4 + (blade - 0.5) * 0.36 - 0.02;
           float soft = 0.06 + fwidth(vWay.x);
-          diffuseColor.a *= smoothstep(-soft, soft, reach - vWay.x) * smoothstep(0.3, 0.7, vWay.y);
+          diffuseColor.a *= smoothstep(-soft, soft, tornReach(vWay.zw) - vWay.x) * smoothstep(0.3, 0.7, vWay.y);
         }`);
   };
   const key = material.customProgramCacheKey.bind(material);

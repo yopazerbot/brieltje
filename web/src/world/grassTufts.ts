@@ -7,10 +7,14 @@ import { WASH_GLSL, washUniforms } from './washShader';
 import type { GroundShadeUniforms } from './undergrowth';
 import { spruceShareGlsl } from './cardTrees';
 import { grassWinter } from './groundShade';
-import { GRASS_LOOK_GLSL, plotTone, slowTone } from './grassLook';
+import { bladeReach, GRASS_LOOK_GLSL, LAWN_AT_VERTEX, plotTone, slowTone } from './grassLook';
+import { lawnClumps } from './lawnClumps';
+import { wet } from './wetGround';
+import { groundNoise } from './groundNoise';
+import { TORN_GLSL } from './edgeTear';
 
 /** How much the low sun shines through the blades from behind (the material's backlight); 0 for none. */
-export const grassBacklight = { value: 4 };
+export const grassBacklight = { value: 0.8 };
 import FC from '../../shared/football.json';
 
 /**
@@ -48,49 +52,51 @@ import FC from '../../shared/football.json';
 
 /** In the dev build, `?oldgrass` shows the grass as it was before 14 Nov 2026, to compare (one star-shaped tuft mesh). */
 const OLD = import.meta.env.DEV && new URLSearchParams(location.search).has('oldgrass');
-/** Metres: the square the far patches' and the leaves' places repeat over (more than twice the furthest reach). */
-const TILE = 72;
-/** Metres: the square the near patches' places repeat over (more than twice their reach). */
-const NEAR_TILE = 22;
 /** Patches in their square at most (Ultra): the far ones, then the near ones; thinned with distance. */
 const FAR_COUNT = 20000;
 const NEAR_COUNT = 11000;
 /** Blades in a far patch and in a near one. */
-const FAR_BLADES = 36;
+const FAR_BLADES = 48;
 const NEAR_BLADES = 48;
 /**
  * Ultra only: a ring of patches beyond the far ones, from where they fade out to RING_REACH metres, over a square of
- * RING_TILE (more than twice its reach), RING_COUNT patches in it at most. Big games draw grass far further on their
- * top setting (sparser and wider with distance); from 30 m on, the meadows were a flat carpet.
+ * its own (SQUARE), RING_COUNT patches in it at most. Big games draw grass far further on their top setting (sparser and
+ * wider with distance); from 30 m on, the meadows were a flat carpet.
  */
-const RING_TILE = 128;
 const RING_COUNT = 60000;
 const RING_REACH = 60;
+/**
+ * The square the patches stand in, its side in reaches, and how far ahead of the eye its middle lies (in reaches too): just
+ * enough to hold what a wide screen shows, whichever way it looks. Round the eye it was over two reaches wide, and three
+ * quarters of the blades stood behind the player or beyond their reach.
+ */
+const SQUARE = 1.76;
+const AHEAD = 0.45;
 /** The old grass (?oldgrass): tufts in the square at most, and the blades of one tuft. */
 const COUNT = 62000;
 const BLADES = 7;
-/** Fallen leaves in that square at most (shown only where leaves gather). */
-const LEAVES = 40000;
+/** Fallen leaves in the far patches' square at most (shown only where leaves gather). */
+const LEAVES = 24000;
 /** Metres the eye may move before the images are drawn again; they reach this much further than the tufts. */
 const STEP = 7;
 /** The images' side in pixels; Ultra twice that (its ring makes the area wider: about the same metres a pixel). */
 const SIZE = 512;
+const LAYER_EDGE = 28;
 const LAYER_GRASS = 29;
 const LAYER_COVER = 30;
 const LAYER_WATER = 31;
 
 /**
  * A patch of grass: `blades` single blades, their feet on a jittered grid over a square of `side` metres round 0.
- * Each is a thin tapered blade of two triangles (`fine`: three, bent; with two it stands straight, or
- * its bend would be filled in and it would look a spear) (3 to 8 mm wide at the foot), facing its own way and leaning a
- * little its own way, curved: the lean grows with the square of the height. Its height and lean are a unit blade's,
- * scaled in the vertex shader; its width is in metres (gtBlade.zw), widened there with distance. gtBlade.xy is the
- * blade's foot in the patch: each blade reads the ground at its own foot.
+ * Each is a thin tapered blade of one triangle (`fine`: three, bent; with one it stands straight, or its bend would be
+ * filled in and it would look a spear), 4 to 6 mm wide at the foot, facing its own way and leaning a little its own way,
+ * curved: the lean grows with the square of the height. Its height and lean are a unit blade's, scaled in the vertex
+ * shader. gtBlade: the blade's foot in the patch (each reads the ground at its own foot), the way it faces, and how far
+ * this corner lies across it in metres (widened there with distance).
  */
 function patch(blades: number, side: number, seed: number, fine = false): THREE.BufferGeometry {
   const pos: number[] = [];
-  const col: number[] = [];
-  const across: number[] = [];
+  const own: number[] = [];
   const idx: number[] = [];
   const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
   const cols = Math.round(Math.sqrt(blades));
@@ -105,27 +111,23 @@ function patch(blades: number, side: number, seed: number, fine = false): THREE.
     const fx = (((cell % cols) + rnd()) / cols - 0.5) * side;
     const fz = ((Math.floor(cell / cols) + rnd()) / rows - 0.5) * side;
     const face = rnd() * Math.PI * 2;
-    const [sx, sz] = [Math.cos(face), Math.sin(face)];
     const tilt = rnd() * Math.PI * 2;
     const [dx, dz] = [Math.cos(tilt), Math.sin(tilt)];
     const lean = 0.1 + 0.35 * rnd();
     const h = 0.6 + 0.4 * rnd();
-    const w = 0.0025 + 0.0015 * rnd();
+    const w = 0.0019 + 0.0013 * rnd();
     const base = pos.length / 3;
-    const verts: [number, number, number][] = fine ? [[0, 0, -w], [0, 0, w], [0.36, 0.6, -0.8 * w], [0.36, 0.6, 0.8 * w], [1, 1, 0]] : [[0, 0, -w], [0, 0, w], [0.6, 0.6, 0.6 * w], [1, 1, 0]];
+    const verts: [number, number, number][] = fine ? [[0, 0, -w], [0, 0, w], [0.36, 0.6, -0.8 * w], [0.36, 0.6, 0.8 * w], [1, 1, 0]] : [[0, 0, -1.3 * w], [0, 0, 1.3 * w], [1, 1, 0]];
     for (const [out, up, wide] of verts) {
       pos.push(dx * lean * h * out, h * up, dz * lean * h * out);
-      across.push(fx, fz, sx * wide, sz * wide);
-      const c = up === 0 ? 0.72 : up < 1 ? 1.0 : 1.22;
-      col.push(c, c, c);
+      own.push(fx, fz, face, wide);
     }
     if (fine) idx.push(base, base + 1, base + 3, base, base + 3, base + 2, base + 2, base + 3, base + 4);
-    else idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
+    else idx.push(base, base + 1, base + 2);
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-  g.setAttribute('gtBlade', new THREE.Float32BufferAttribute(across, 4));
+  g.setAttribute('gtBlade', new THREE.Float32BufferAttribute(own, 4));
   g.setIndex(idx);
   return g;
 }
@@ -192,6 +194,42 @@ function leaf(): THREE.BufferGeometry {
   return g;
 }
 
+/**
+ * The sun's real shadow at one place, read once a corner of a blade from the maps every lit surface reads (world/sunShadow.ts):
+ * the sharp one, beyond it the far one. y: how much the maps count here (0 beyond them, where the ground's bake has it).
+ * The blades had the bake's soft shadow alone, and stood lit in the sharp shadow of a wall or a car.
+ */
+const BLADE_SHADOW = /* glsl */ `
+#if defined( USE_SHADOWMAP ) && defined( SHADOWMAP_TYPE_PCF ) && NUM_DIR_LIGHT_SHADOWS > 1
+#define GT_LIVE
+uniform sampler2DShadow directionalShadowMap[ NUM_DIR_LIGHT_SHADOWS ];
+uniform float gtLiveOn;
+vec2 gtLive(vec3 at) {
+  vec3 a = (directionalShadowMatrix[ 0 ] * vec4(at, 1.0)).xyz;
+  vec3 ea = abs(a - 0.5) * 2.0;
+  if (max(max(ea.x, ea.y), ea.z) < 0.9)
+    return vec2(mix(1.0, texture(directionalShadowMap[ 0 ], vec3(a.xy, a.z + directionalLightShadows[ 0 ].shadowBias)), directionalLightShadows[ 0 ].shadowIntensity), 1.0);
+  if (directionalLightShadows[ 1 ].shadowIntensity <= 0.0) return vec2(1.0, 0.0);
+  vec3 b = (directionalShadowMatrix[ 1 ] * vec4(at, 1.0)).xyz;
+  vec3 eb = abs(b - 0.5) * 2.0;
+  float inside = 1.0 - smoothstep(0.82, 0.96, max(max(eb.x, eb.y), eb.z));
+  if (inside <= 0.0) return vec2(1.0, 0.0);
+  return vec2(mix(1.0, texture(directionalShadowMap[ 1 ], vec3(b.xy, b.z + directionalLightShadows[ 1 ].shadowBias)), directionalLightShadows[ 1 ].shadowIntensity), inside);
+}
+#endif
+`;
+
+/** What the sun gives the place `transformed` stands on (its foot, `gtRoot`): its own shadow, sharp, where its maps reach, as the ground under it has (world/groundShade.ts); beyond them the bake's. */
+const LIVE_SUN = /* glsl */ `#ifdef GT_LIVE
+          if (gtLiveOn > 0.5) {
+            vec2 gtSun = gtLive(vec3(gtRoot.x, transformed.y + 0.03, gtRoot.y));
+            if (gtSun.y > 0.0) {
+              float gtBand = mix(textureLod(ugDuskAll, uvAll, 0.0).r, textureLod(ugDusk, uvFine, 0.0).r, fine);
+              vGtLight.x = mix(gs.r, gtBand * smoothstep(0.0, 0.4, clamp(gs.r / max(gtBand, 0.5), 0.0, 1.0)) * gtSun.x, gtSun.y);
+            }
+          }
+          #endif`;
+
 export class GrassTufts {
   readonly group = new THREE.Group();
   /** The far patches (or the old tufts under ?oldgrass), and the near patches (none under ?oldgrass). */
@@ -212,9 +250,10 @@ export class GrassTufts {
   private size = { value: SIZE };
   private reach = { value: 0 };
   private nearReach = { value: 0 };
-  private tile = { value: TILE };
-  private nearTile = { value: NEAR_TILE };
-  private ringTile = { value: RING_TILE };
+  /** The sides of the squares the patches' places repeat over (SQUARE times their reach). */
+  private tile = { value: 1 };
+  private nearTile = { value: 1 };
+  private ringTile = { value: SQUARE * RING_REACH };
   private ringReach = { value: 0 };
   /** Where the ring's patches start: they grow in as the far ones fade out (their reach). */
   private ringInner = { value: 0 };
@@ -229,26 +268,28 @@ export class GrassTufts {
   private indoorPass: THREE.ShaderMaterial;
   private coverPass: THREE.ShaderMaterial;
   private waterPass: THREE.ShaderMaterial;
+  private edgePass: THREE.ShaderMaterial;
 
   /**
    * `shade`: the ground's baked light (world/groundShade.ts); `grass`: the lawn's material; `fixed`: the roots of
-   * the world that stands still (the house, the tiles): what of them lies on the ground keeps the tufts off.
+   * the world that stands still (the house, the tiles): what of them lies on the ground keeps the tufts off; `live`:
+   * whether the sun's shadow maps are drawn (world/sunShadow.ts).
    */
-  constructor(shade: GroundShadeUniforms, private grass: THREE.Material, private fixed: () => THREE.Object3D[]) {
+  constructor(shade: GroundShadeUniforms, private grass: THREE.Material, private fixed: () => THREE.Object3D[], private live: { liveOn: { value: number } }) {
     // The patches and the leaves are made the first time a preset shows them (setQuality): a phone, which never
-    // does, never holds their 78,000 places (some 2.5 MB).
+    // does, never holds their 55,000 places (some 2 MB).
     this.build = () => {
       const scattered = (one: THREE.BufferGeometry, count: number, kind: 'tuft' | 'leaf', seed: number, tile = this.tile, reach = this.reach, inner = { value: 0 }): THREE.Mesh => {
         const g = new THREE.InstancedBufferGeometry();
         g.setAttribute('position', one.getAttribute('position'));
-        g.setAttribute('color', one.getAttribute('color'));
+        if (one.getAttribute('color')) g.setAttribute('color', one.getAttribute('color'));
         if (one.getAttribute('gtBlade')) g.setAttribute('gtBlade', one.getAttribute('gtBlade'));
         g.setIndex(one.getIndex());
         const place = new Float32Array(count * 4);
         const make = new Float32Array(count * 4);
         const rnd = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
         for (let i = 0; i < count; i++) {
-          place.set([rnd() * tile.value, rnd() * tile.value, rnd() * Math.PI * 2, rnd()], i * 4);
+          place.set([rnd(), rnd(), rnd() * Math.PI * 2, rnd()], i * 4); // where in the square, as shares of its side
           make.set([0.7 + 0.6 * rnd(), rnd(), rnd(), rnd()], i * 4);
         }
         g.setAttribute('gtPlace', new THREE.InstancedBufferAttribute(place, 4));
@@ -346,6 +387,26 @@ export class GrassTufts {
         }`,
       side: THREE.DoubleSide,
     });
+    // The strips of lawn that creep over the edges of fields and gravel (world/grassEdges.ts): grass again, up to where
+    // they are torn, and how high they lie. The blades stopped at the old edge, and a smooth green band ran along every lane.
+    this.edgePass = new THREE.ShaderMaterial({
+      uniforms: { gtArea: this.area, gtBase: this.base, gtSize: this.size, gtHeights: { value: this.heights.texture }, edgeNoise: { value: groundNoise() } },
+      vertexShader: head
+        .replace('varying float vY;', 'varying float vY;\n      attribute vec2 way;\n      varying vec4 vWay;')
+        .replace('vY = w.y - gtBase;', 'vY = w.y - gtBase;\n        vWay = vec4(way, position.xz);'),
+      fragmentShader: /* glsl */ `
+        uniform sampler2D gtHeights;
+        uniform float gtSize;
+        varying float vY;
+        varying vec4 vWay;
+        ${TORN_GLSL}
+        void main() {
+          float over = vY - texture2D(gtHeights, gl_FragCoord.xy / gtSize).r;
+          if (over > 0.5 || over < -0.5 || vWay.y < 0.5 || tornReach(vWay.zw) < vWay.x) discard;
+          gl_FragColor = vec4(0.0, over + 0.5, 0.0, 1.0);
+        }`,
+      side: THREE.DoubleSide,
+    });
     this.camera.up.set(0, 0, -1);
   }
 
@@ -353,13 +414,11 @@ export class GrassTufts {
     const tufts = kind === 'tuft';
     const blades = tufts && !OLD;
     const { centre, u, w, rail } = FC;
-    // The lawn's own colour (its texture's mean times its tint), so the blades and the ground are one. Measured on
-    // screen (14 Nov 2026), thin blades of that colour came out at about half the ground's brightness round them
-    // (the ground's lighter patches and tussocks, GRASS in world/groundShade.ts, and the shading of the dense blades
-    // by the ambient occlusion), so the blades take 1.8 times it (2.2 until 15 Dec 2026:
-    // the lit tips then stood over the lawn as bright specks; 1.8 until 22 Dec 2026, when there were fewer, wider ones).
-    const lawn = new THREE.Color(0.086, 0.104, 0.021).multiplyScalar(blades ? 1.55 : 1);
-    const m = new THREE.MeshStandardMaterial({ color: tufts ? lawn : new THREE.Color(1, 1, 1), vertexColors: true, roughness: 1, side: THREE.DoubleSide });
+    // The lawn's own colour (its texture's mean times its tint), a little lighter: the ground's holds the dark gaps
+    // between its blades. More than this (2.2, 1.8 and 1.55 times it until 24 Dec 2026) and the blades stood on the lawn
+    // as single pale grains.
+    const lawn = new THREE.Color(0.086, 0.104, 0.021).multiplyScalar(blades ? 1.2 : 1);
+    const m = new THREE.MeshStandardMaterial({ color: tufts ? lawn : new THREE.Color(1, 1, 1), vertexColors: !blades, roughness: 1, side: THREE.DoubleSide });
     m.onBeforeCompile = (shader) => {
       Object.assign(shader.uniforms, {
         grassWinter, gtBack: grassBacklight, gtArea: this.area, gtBase: this.base, gtReach: reach, gtInner: inner, gtTile: tile, gtSnow: this.snow,
@@ -371,6 +430,8 @@ export class GrassTufts {
         ugDusk: shade.groundContact, ugDuskAll: shade.groundContactAll, ugDuskK: shade.groundDuskK, ugDuskKAll: shade.groundDuskKAll,
       });
       Object.assign(shader.uniforms, washUniforms); // a helicopter's rotor wash (world/rotorWash.ts)
+      if (!OLD) shader.uniforms.gtLiveOn = this.live.liveOn;
+      if (blades) Object.assign(shader.uniforms, { lawnClumps: { value: lawnClumps() }, gtWet: wet.amount });
       shader.vertexShader = shader.vertexShader
         .replace(
           '#include <common>',
@@ -413,15 +474,22 @@ export class GrassTufts {
           varying vec3 vGtTint;
           ${WASH_GLSL}
           ${OLD && tufts ? '' : 'uniform float grassWinter;'}
-          ${blades ? GRASS_LOOK_GLSL : ''}`,
+          ${blades ? `uniform float gtWet;\n${LAWN_AT_VERTEX}\n${GRASS_LOOK_GLSL}` : ''}`,
         )
-        // Lit as the ground is: every blade's normal straight up.
-        .replace('#include <beginnormal_vertex>', 'vec3 objectNormal = vec3(0.0, 1.0, 0.0);')
+        .replace('#include <shadowmap_pars_vertex>', `#include <shadowmap_pars_vertex>${OLD ? '' : BLADE_SHADOW}`)
+        // Lit as the ground is, straight from above: but a blade turned to the sun a little more, one turned away a little less.
+        .replace('#include <beginnormal_vertex>', blades
+          ? 'float gtFace = gtBlade.z + gtPlace.z;\nvec3 objectNormal = normalize(vec3(-sin(gtFace) * 0.2, 1.0, cos(gtFace) * 0.2));'
+          : 'vec3 objectNormal = vec3(0.0, 1.0, 0.0);')
         .replace(
           '#include <begin_vertex>',
-          `// The tuft's foot: its place in the square, at the copy of the square nearest the eye (a blade: its own
-          // foot in the patch, so each blade stands on the relief and stops at the paving by itself).
-          vec2 gtRoot = gtPlace.xy + gtTile * floor((cameraPosition.xz - gtPlace.xy) / gtTile + 0.5);
+          `// The patch's foot: its place in the square, at the copy of the square nearest a point ahead of the eye. What would
+          // stand behind the eye stands in front of it instead: over twice as many blades in view for the same number
+          // drawn. (Where a patch stands in the world never changes, only which of its copies is drawn.) A blade: its own
+          // foot in the patch, so each blade stands on the relief and stops at the paving by itself.
+          vec2 gtSpot = gtPlace.xy * gtTile;
+          vec2 gtMid = cameraPosition.xz - vec2(viewMatrix[0][2], viewMatrix[2][2]) * gtReach * ${AHEAD.toFixed(2)};
+          vec2 gtRoot = gtSpot + gtTile * floor((gtMid - gtSpot) / gtTile + 0.5);
 ${blades ? '          gtRoot += gtTurn(gtBlade.xy, gtPlace.z);\n' : ''}
           float gtFar = distance(gtRoot, cameraPosition.xz);
           vec3 transformed = vec3(0.0);
@@ -432,16 +500,21 @@ ${blades ? '          gtRoot += gtTurn(gtBlade.xy, gtPlace.z);\n' : ''}
           vec2 gtUv = (gtRoot - gtArea.xy) / gtArea.z * 0.5 + 0.5;
           vec4 gtGround = textureLod(gtHeights, gtUv, 0.0);
           float gtY = gtGround.r;
+          // Out of view, or no relief here: nothing more read or worked out.
+          vec4 gtSeen = projectionMatrix * viewMatrix * vec4(gtRoot.x, gtY + gtBase, gtRoot.y, 1.0);
+          if (gtGround.a > 0.9 && gtSeen.w > -0.6 && abs(gtSeen.x) < gtSeen.w + 1.2 && abs(gtSeen.y) < gtSeen.w + 1.2) {
           vec4 gtOver = textureLod(gtCover, gtUv, 0.0);
           float gtCovered = gtOver.r;
 ${blades ? `          // Whether it may grow here is read a hand's width off its own foot, each blade another way: along a path's or a
           // road's edge the grass thins out over the paving and the paving's edge into the grass, instead of both
           // stopping on one line. Further over in places (a clump), hardly at all in others.
           float gtStray = fract(gtPlace.w * 53.7 + gtBlade.x * 7.1 + gtBlade.y * 3.3);
-          float gtOverEdge = 0.1 + 0.34 * smoothstep(0.35, 0.75, gtNoise(gtRoot / 0.7 + 17.0));
+          float gtOverEdge = 0.06 + 0.24 * smoothstep(0.35, 0.75, gtNoise(gtRoot / 0.7 + 17.0));
           vec2 gtEdgeAt = gtRoot + vec2(cos(gtStray * 37.7), sin(gtStray * 37.7)) * gtOverEdge * fract(gtStray * 11.3);
           float gtEdge = textureLod(gtCover, (gtEdgeAt - gtArea.xy) / gtArea.z * 0.5 + 0.5, 0.0).r;
           float gtOnHard = step(0.5, gtCovered) * step(0.4, gtOver.g); // its foot on the paving itself (not over a drop)
+          // How high it stands over the relief: on a rough plot or a paving's edge, or on the lawn's strip over a field's or lane's edge.
+          float gtLift = gtOver.g - 0.5 * gtOver.a;
 ` : ''}
           // The ground's light and the grass's kind at the foot (world/groundShade.ts).
           vec2 uvFine = (gtRoot - ugArea.xy) / ugArea.z * 0.5 + 0.5;
@@ -461,7 +534,9 @@ ${blades ? `          // Whether it may grow here is read a hand's width off its
             gs = mix(gs, gsHere, fine);
           }
           vGtLight = gs.rg;
-${blades ? `          // A rough plot (world/fields.ts: half green, no crop declared): its tussocks and dead straw stand as blades,
+${blades ? `          vec4 gtLawn = lawnAt(gtRoot); // as the ground under it: how high the grass stands here, how dry it is
+          float gtNear = 1.0 - smoothstep(3.0, 14.0, gtFar);
+          // A rough plot (world/fields.ts: half green, no crop declared): its tussocks and dead straw stand as blades,
           // taller and sparser than a lawn's, in clumps with gaps between; on its surface, not the relief under it.
           float gtRough = step(0.5, gtCovered) * step(0.3, gtOver.b) * step(gtOver.b, 0.7);
           float gtTuss = gtNoise(gtRoot / 0.75 + 3.1) * 0.65 + gtNoise(gtRoot / 2.3 - 7.7) * 0.35;
@@ -473,37 +548,36 @@ ${blades ? `          // A rough plot (world/fields.ts: half green, no crop decl
           // rough grass 18 to 30 (tussocks to 48), in clumps of a metre or two; shorter and thinner under trees;
           // sinking into snow.
           float gtShort = mix(0.055, 0.04, gtMown);
-          float gtClump = smoothstep(0.55, 0.75, gtNoise(gtRoot / 1.3));
+          float gtClump = smoothstep(0.3, 0.75, gtLawn.x);
           float gtTall = (gtShort + (0.30 - gtShort) * gtWild * gtWild * gtWild) * mix(1.0, mix(0.7, 1.6, gtClump), smoothstep(0.12, 0.5, gtWild))
             * (0.85 + 0.3 * gtMake.w) * mix(0.75, 1.0, gtSky) * (1.0 - smoothstep(0.05, 0.45, gtSnow));
           // On a rough plot: domed tussocks, tallest in their middle, short sparse stems between them.
           gtTall *= mix(1.0, mix(0.35, 1.15, smoothstep(0.38, 0.78, gtTuss)), gtRough);
-          // No lawn is one height: clumps a hand or two across stand over their neighbours, worn places lie under them, less
-          // so in a garden that is mown; and every blade is its own length.
-          float gtTuft = gtNoise(gtRoot / 0.34 + 5.0) * 0.6 + gtNoise(gtRoot / 1.1 - 3.0) * 0.4;
-          gtTall *= mix(1.0, mix(0.45, 1.75, smoothstep(0.28, 0.72, gtTuft)), mix(0.85, 0.45, gtMown) * (1.0 - gtRough)) * (0.7 + 0.6 * gtStray);
+          // A lawn is even (Yoshi: no long grass everywhere): its clumps stand a little over their neighbours, less still
+          // where it is mown in stripes. Rough grass is not. And every blade is its own length.
+          gtTall *= mix(1.0, mix(0.5, 1.6, gtLawn.x), mix(mix(0.5, 0.25, gtMown), 0.9, smoothstep(0.1, 0.4, gtWild)) * (1.0 - gtRough)) * (0.75 + 0.5 * gtStray);
           // Along an edge no mower reaches it: it stands taller and hangs over.
           gtTall *= 1.0 + 0.9 * smoothstep(0.1, 0.6, abs(gtEdge - gtCovered)) * (1.0 - gtRough) * (1.0 - smoothstep(0.1, 0.4, gtWild));
           gtTall *= mix(1.0, 0.6, smoothstep(12.0, 26.0, gtFar)); // far off a tall clump is only a dark dot
           // The football pitch: its turf is in the ground (world/footballGround.ts), no blades inside the rail.
           vec2 gtQ = vec2(dot(gtRoot - gtPitch, gtPitchU), dot(gtRoot - gtPitch, gtPitchW));
           float gtInPitch = min(min(gtQ.x - gtRail.x, gtRail.y - gtQ.x), min(gtQ.y - gtRail.z, gtRail.w - gtQ.y));
-          // Shown: on grass, inside the images, within reach (fewer further off, growing in at the edge), not on the
-          // pitch. Up to the edge of what covers the ground: the blades hang over a paving's edge.
-          float gtShow = max(1.0 - smoothstep(0.3, 0.75, gtEdge), gtRough) * step(0.9, gtGround.a)
+          // Shown: on grass, inside the images, within reach, not on the pitch. Up to the edge of what covers the ground: the
+          // blades hang over a paving's edge.
+          float gtShow = max(1.0 - smoothstep(0.3, 0.75, gtEdge), gtRough)
             * step(max(abs(gtUv.x - 0.5), abs(gtUv.y - 0.5)), 0.49)
             * smoothstep(gtReach, gtReach * 0.6, gtFar)
             * (gtInner > 0.0 ? smoothstep(gtInner * 0.6, gtInner, gtFar) : 1.0) // Ultra's ring: in as the far ones go
-            * step(gtPlace.w, mix(1.0, 0.3, smoothstep(gtReach * 0.25, gtReach * 0.9, gtFar)))
-            * step(fract(gtPlace.w * 7.31), mix(0.6, 1.0, gtSky))
             * (1.0 - smoothstep(-0.25, 0.25, gtInPitch))
-            * step(fract(gtStray * 5.7), mix(1.0, mix(0.35, 1.0, smoothstep(0.2, 0.55, gtTuft)), 1.0 - gtRough)) // thinner between the clumps
             * (1.0 - gtRough * step(gtTuss, 0.3 + 0.25 * fract(gtPlace.w * 3.7)));
+          // Fewer further off, under trees and in the creases between the clumps, each blade in its own turn, shrinking away.
+          float gtKeep = mix(1.0, 0.3, smoothstep(gtReach * 0.25, gtReach * 0.95, gtFar)) * mix(0.6, 1.0, gtSky) * max(mix(0.45, 1.0, smoothstep(0.08, 0.45, gtLawn.x)), gtRough);
+          gtShow *= smoothstep(-0.02, 0.16, gtKeep - fract(gtStray * 5.7));
           // Wider further off: a blade a pixel wide or less flickers, and fewer of them have to cover as much. Not by much: at
           // over twice its width a short blade was a grain of rice lying on the lawn (22 Dec 2026; more blades instead).
-          float gtWide = (gtInner > 0.0 ? min(1.0 + gtFar / 8.0, 4.5) : min(0.85 + gtFar / 15.0, 2.6)) * mix(1.0, 0.62, smoothstep(0.15, 0.6, gtWild)); // long grass is finer than it looks
+          float gtWide = (gtInner > 0.0 ? min(1.0 + gtFar / 8.0, 4.5) : min(0.8 + gtFar / 9.5, 3.2)) * mix(1.0, 0.62, smoothstep(0.15, 0.6, gtWild)); // long grass is finer than it looks
           transformed = vec3(0.0, position.y * gtTall, 0.0);
-          transformed.xz = gtTurn(position.xz, gtPlace.z) * gtTall + gtTurn(gtBlade.zw, gtPlace.z) * gtWide;
+          transformed.xz = gtTurn(position.xz, gtPlace.z) * gtTall + vec2(cos(gtFace), sin(gtFace)) * gtBlade.w * gtWide;
           transformed *= gtShow;
           // The wind: the tips lean with it, each blade in its own time.
           float gtSway = sin(windTime * 2.1 + gtRoot.x * 0.9 + gtRoot.y * 0.7) * 0.5 + sin(windTime * 3.7 + gtRoot.x * 2.3) * 0.25;
@@ -512,27 +586,28 @@ ${blades ? `          // A rough plot (world/fields.ts: half green, no crop decl
           vec3 gtWash = washAt(gtRoot);
           transformed.xz += (gtWash.xy * 1.5 + gtTurn(vec2(0.8, 0.0), gtPlace.z) * gtWash.z) * transformed.y * position.y;
           transformed.y *= 1.0 - 0.6 * min(1.0, length(gtWash.xy) + 0.6 * gtWash.z) * position.y;
-          transformed += vec3(gtRoot.x, gtY + gtBase + (gtOver.g - 0.5) * max(gtRough, gtOnHard), gtRoot.y);
+          transformed += vec3(gtRoot.x, gtY + gtBase + (gtCovered > 0.5 ? gtLift * max(gtRough, gtOnHard) : max(gtLift, 0.0)), gtRoot.y);
+          ${LIVE_SUN}
           // Its colour: the ground's own, yellower or greener with the ground's slow variation, drier in rough grass,
-          // each patch a little its own, lighter on a garden's light stripe as the ground is.
+          // lighter on a garden's light stripe as the ground is; its clump's and its dry patch's (world/grassLook.ts).
+          const vec3 gtMean = vec3(0.086, 0.104, 0.021);
           vGtTint = mix(vec3(1.06, 1.0, 0.78), vec3(0.95, 1.02, 1.1), ${slowTone('gs')}) * mix(vec3(1.0), vec3(1.25, 1.12, 0.7), gtWild * gtMake.y)
-            * (0.92 + 0.16 * gtMake.z) * mix(vec3(1.0), vec3(1.15, 1.13, 1.08), gtStripe);
-          // As the ground under it (world/grassLook.ts), and less bright further off, where a blade is drawn wider.
-          const vec3 gtLawn = vec3(0.086, 0.104, 0.021);
-          vGtTint = grassLook(gtLawn * vGtTint, gtRoot, grassWinter, 1.0) / gtLawn * ${plotTone('gs', 'gtFar')} * mix(1.0, 0.72, smoothstep(4.0, 22.0, gtFar));
-          // Each blade its own: most green, one in five or so old and straw-coloured (more in the winter, and in rough grass),
-          // a clump yellower or bluer than the next. Further off, where a blade is a pixel, they draw together to the
-          // lawn's own colour: single pale blades read as specks strewn evenly over it.
+            * mix(vec3(1.0), vec3(1.15, 1.13, 1.08), gtStripe);
+          vGtTint = grassLook(gtMean * vGtTint, gtLawn, grassWinter, 1.0) / gtMean * ${plotTone('gs', 'gtFar')};
+          // Each blade its own: one yellower, the next bluer, one in ten or so old and straw-coloured (more in rough grass and
+          // dry patches). Further off, where a blade is a pixel, they draw together to the lawn's own colour: single pale
+          // blades read as specks strewn evenly over it.
           {
-            float gtNear = 1.0 - smoothstep(2.0, 11.0, gtFar);
-            float gtLum = dot(gtLawn * vGtTint, vec3(0.2126, 0.7152, 0.0722));
-            float gtDead = step(fract(gtStray * 17.9), mix(0.08, 0.2, grassWinter) + 0.25 * gtWild);
-            vec3 gtOwn = mix(vGtTint * mix(vec3(0.9, 0.97, 1.12), vec3(1.14, 1.04, 0.8), gtNoise(gtRoot / 0.5 - 9.0)), gtLum * vec3(1.42, 1.1, 0.68) / gtLawn, gtDead * 0.7);
-            gtOwn *= vec3(1.1, 1.04, 0.82); // in the shade the sky alone lights them, and they went slate-grey
-            vGtTint = mix(vGtTint, gtOwn * (0.8 + 0.36 * fract(gtStray * 29.3)), 0.15 + 0.85 * gtNear);
-            // Dark down between the blades, light at the tips; drawn together further off for the same reason.
-            vGtTint *= mix(1.0, mix(0.55, 1.12, position.y), 0.2 + 0.8 * gtNear);
+            float gtLum = dot(gtMean * vGtTint, vec3(0.2126, 0.7152, 0.0722));
+            float gtDead = step(fract(gtStray * 17.9), mix(0.05, 0.1, grassWinter) + 0.25 * gtWild + 0.12 * smoothstep(0.5, 0.9, gtLawn.y));
+            vec3 gtOwn = mix(vGtTint * mix(vec3(0.9, 0.98, 1.1), vec3(1.12, 1.03, 0.82), fract(gtStray * 3.1)), gtLum * vec3(1.3, 1.04, 0.66) / gtMean, gtDead * 0.75);
+            gtOwn *= vec3(1.08, 1.03, 0.85); // in the shade the sky alone lights them, and they went slate-grey
+            vGtTint = mix(vGtTint, gtOwn * (0.87 + 0.26 * fract(gtStray * 29.3)), 0.12 + 0.88 * gtNear);
+            // The light lies on the tips; the feet stand in each other's shade, deeper in the sun's light than in the sky's.
+            // Drawn together further off for the same reason.
+            vGtLight *= mix(vec2(1.0), mix(vec2(0.66, 0.72), vec2(1.2, 1.1), position.y), 0.2 + 0.8 * gtNear);
           }
+          vGtTint *= mix(1.0, 0.82, gtWet); // as the ground in the rain (world/wetGround.ts)
           // A rough plot's own colours (world/fields.ts): olive blades and dead straw, more straw round a tussock's edge.
           if (gtRough > 0.5) vGtTint = mix(vec3(1.0, 1.25, 2.1), vec3(2.3, 1.68, 4.5), step(gtMake.y, 0.3 + 0.35 * smoothstep(0.75, 0.4, gtTuss)))
             * (0.82 + 0.36 * gtMake.z);
@@ -579,8 +654,9 @@ ${blades ? `          // A rough plot (world/fields.ts: half green, no crop decl
           transformed = vec3(position.x * gtC - position.z * gtS, position.y, position.x * gtS + position.z * gtC) * gtSize;
           // Flat on what is there, a little tipped, each a hair higher than the last so they don't fight.
           transformed.y += transformed.x * (gtMake.z - 0.5) * 0.5;
-          float gtOn = gtCovered > 0.5 ? max(gtOver.g - 0.5, 0.0) : 0.0;
+          float gtOn = max(gtOver.g - 0.5 * gtOver.a, 0.0);
           transformed += vec3(gtRoot.x, gtY + gtBase + gtOn + 0.012 + 0.01 * gtMake.w, gtRoot.y);
+          ${OLD ? '' : LIVE_SUN}
           // A helicopter's rotor wash: the fallen leaves skitter outward and flip in the gusts (world/rotorWash.ts).
           vec3 gtWash = washAt(gtRoot);
           transformed.xz += gtWash.xy * (0.5 + 0.4 * gtMake.z);
@@ -593,6 +669,7 @@ ${blades ? `          // A rough plot (world/fields.ts: half green, no crop decl
           if (gtWood > 0.5) vGtTint = gtMake.y < 0.3 ? vec3(0.19, 0.088, 0.042) : gtMake.y < 0.55 ? vec3(0.13, 0.08, 0.047)
             : gtMake.y < 0.75 ? vec3(0.19, 0.135, 0.062) : gtMake.y < 0.83 ? vec3(0.27, 0.2, 0.065) : vec3(0.09, 0.062, 0.044);
           vGtTint *= 0.8 + 0.4 * gtMake.z;`}
+          }
           }`,
         );
       shader.fragmentShader = shader.fragmentShader
@@ -613,13 +690,17 @@ ${blades ? `          // A rough plot (world/fields.ts: half green, no crop decl
             for (int i = 0; i < NUM_DIR_LIGHTS; i++) {
               float gtSee = max(0.0, dot(gtToEye, -directionalLights[i].direction));
               reflectedLight.directDiffuse += gtSee * gtSee * gtSee * gtBack * (1.0 - 0.6 * grassWinter) * directionalLights[i].color
-                * BRDF_Lambert(material.diffuseContribution) * vec3(1.25, 1.3, 0.55);
+                * BRDF_Lambert(material.diffuseContribution) * mix(vec3(1.2, 1.25, 0.6), vec3(1.08, 1.06, 0.8), grassWinter);
             }
           }
           #endif` : ''}
           reflectedLight.directDiffuse *= vGtLight.x;
           reflectedLight.indirectDiffuse *= vGtLight.y;
-          reflectedLight.indirectSpecular *= vGtLight.y; // the sky's sheen too: along a wall the blades shone slate-grey over black ground`,
+          // Hardly any gloss, as the ground's grass (world/groundShade.ts), and in the shade none of the sun's. Towards a low sun
+          // a surface shines however rough it is: twice as much as the blades' own colour, in a wall's shade too, and every
+          // lawn lay strewn with pale grains against the light (24 Dec 2026).
+          reflectedLight.directSpecular *= 0.1 * vGtLight.x;
+          reflectedLight.indirectSpecular *= 0.21 * vGtLight.y; // the sky's as much as the ground's, or under a grey sky they stand on it as dark hairs`,
         );
     };
     m.userData.grassBacklight = grassBacklight; // tools/dev: switch the backlight in one page
@@ -655,12 +736,16 @@ ${blades ? `          // A rough plot (world/fields.ts: half green, no crop decl
     const pick = (medium: number, high: number, ultra: number) => (quality === 'medium' ? medium : quality === 'high' ? high : ultra);
     this.reach.value = pick(20, 27, 32);
     this.nearReach.value = pick(7, 9, 10);
+    this.tile.value = SQUARE * this.reach.value;
+    this.nearTile.value = SQUARE * this.nearReach.value;
     // The places are scattered evenly: the first so many of them are a thinner lawn.
     (this.mesh.geometry as THREE.InstancedBufferGeometry).instanceCount = OLD ? pick(26000, 46000, COUNT) : pick(5000, 13000, FAR_COUNT);
     if (this.near) (this.near.geometry as THREE.InstancedBufferGeometry).instanceCount = pick(3400, 8500, NEAR_COUNT);
     if (on && quality === 'ultra' && !this.ring && this.makeRing) this.ring = this.makeRing();
     this.ringReach.value = quality === 'ultra' ? RING_REACH : 0;
     this.ringInner.value = this.reach.value;
+    bladeReach.near.value = on && !OLD ? this.nearReach.value : 0;
+    bladeReach.far.value = on && !OLD ? Math.max(this.reach.value, this.ringReach.value) : 0;
     this.mesh.visible = on;
     if (this.near) this.near.visible = on;
     if (this.ring) this.ring.visible = on && quality === 'ultra';
@@ -671,7 +756,7 @@ ${blades ? `          // A rough plot (world/fields.ts: half green, no crop decl
       this.cover.setSize(size, size);
     }
     this.leaves.visible = on;
-    (this.leaves.geometry as THREE.InstancedBufferGeometry).instanceCount = quality === 'medium' ? 20000 : LEAVES;
+    (this.leaves.geometry as THREE.InstancedBufferGeometry).instanceCount = pick(8000, 17000, LEAVES);
     this.drawnAt.set(Infinity, 0, 0);
   }
 
@@ -720,11 +805,12 @@ ${blades ? `          // A rough plot (world/fields.ts: half green, no crop decl
       // The lawn, and what wears it under a material of its own (a pond's banks: world/banks.ts).
       if (mesh.material === this.grass || mesh.userData.lawn) mesh.layers.enable(LAYER_GRASS);
       else if (o.name.endsWith(' water')) mesh.layers.enable(LAYER_WATER);
+      else if (o.name === 'grass edge') mesh.layers.enable(LAYER_EDGE);
     });
     for (const root of this.fixed()) {
       root.traverse((o) => {
         const mesh = o as THREE.Mesh;
-        if (mesh.isMesh && mesh.material !== this.grass) mesh.layers.enable(LAYER_COVER);
+        if (mesh.isMesh && mesh.material !== this.grass && mesh.name !== 'grass edge') mesh.layers.enable(LAYER_COVER);
       });
     }
     const target = renderer.getRenderTarget();
@@ -756,6 +842,10 @@ ${blades ? `          // A rough plot (world/fields.ts: half green, no crop decl
     this.camera.layers.set(LAYER_COVER);
     renderer.setRenderTarget(this.cover);
     renderer.clear();
+    renderer.render(scene, this.camera);
+    // The grass over the edges of it.
+    scene.overrideMaterial = this.edgePass;
+    this.camera.layers.set(LAYER_EDGE);
     renderer.render(scene, this.camera);
     // The water over it, at any depth.
     scene.overrideMaterial = this.waterPass;

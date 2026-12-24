@@ -801,13 +801,13 @@ export function paint(g: THREE.BufferGeometry, c: THREE.Color): THREE.BufferGeom
 
 /**
  * Grass for the whole surroundings, with the real-size lawn texture, a little less green than the photo
- * (in the low sun the texture's own green turns to a golf course).
+ * (in the low sun the texture's own green turns to a golf course). No roughness map: it was one value all over (0.82,
+ * give or take 0.03), and its place among the sixteen textures a surface may read went to the clumps (world/lawnClumps.ts).
  */
 export function grassMaterial(renderer: THREE.WebGLRenderer): THREE.MeshStandardMaterial {
-  const mat = new THREE.MeshStandardMaterial({ color: '#d4cfc8', roughness: 1 });
+  const mat = new THREE.MeshStandardMaterial({ color: '#d4cfc8', roughness: 0.82 });
   mat.map = texture('grass', 'color', renderer);
   mat.normalMap = texture('grass', 'normal', renderer);
-  mat.roughnessMap = texture('grass', 'rough', renderer);
   mat.normalScale.setScalar(textureNormalScale('grass'));
   return mat;
 }

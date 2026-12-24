@@ -811,7 +811,7 @@ function showPasture(q: string): void {
   pasture?.setQuality(q, phone);
 }
 // Blades of grass round the eye on Medium and up (world/grassTufts.ts).
-const grassTufts = new GrassTufts(groundShade.uniforms, grassMat, () => [built.group, hedgeLeaves, doors.group, tiles.group, helis.pads]);
+const grassTufts = new GrassTufts(groundShade.uniforms, grassMat, () => [built.group, hedgeLeaves, doors.group, tiles.group, helis.pads], sunShadow.uniforms);
 scene.add(grassTufts.group);
 
 /**

@@ -3,7 +3,8 @@ import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { terrain, terrainTexture } from './terrain';
 import { blockMaterial, surfaceMaterial } from './houseMeshes';
 import type { GrassData } from './houseData';
-import { GRASS_LOOK_GLSL, plotTone, slowTone } from './grassLook';
+import { bladeReach, GRASS_LOOK_GLSL, LAWN_AT_FRAGMENT, plotTone, slowTone } from './grassLook';
+import { lawnClumps } from './lawnClumps';
 import { snowOn } from './snowCover';
 import { EARTH, SOAKS, wetOn } from './wetGround';
 import { compileDrawn, compileQuad } from './warmShaders';
@@ -609,6 +610,7 @@ export class GroundShade {
       shader.uniforms.grassDetail = grassDetail;
       shader.uniforms.grassWinter = grassWinter;
       if (hard) shader.uniforms.groundGrain = { value: groundNoise() };
+      if (grass && !PHONE) Object.assign(shader.uniforms, { lawnClumps: { value: lawnClumps() }, bladeNear: bladeReach.near, bladeFar: bladeReach.far });
       shader.vertexShader = shader.vertexShader
         .replace('#include <common>', '#include <common>\nuniform vec3 groundArea;\nuniform vec3 groundAreaAll;\nuniform mat4 liveMatrix;\nvarying vec2 vGroundUv;\nvarying vec2 vGroundUvAll;\nvarying vec3 vGroundLive;' + (hard || grass ? '\nvarying vec2 vGroundXZ;' : ''))
         .replace(
@@ -624,7 +626,7 @@ export class GroundShade {
       shader.fragmentShader = shader.fragmentShader
         .replace(
           '#include <common>',
-          '#include <common>\nuniform sampler2D groundShade;\nuniform sampler2D groundShadeAll;\nuniform float groundDuskK;\nuniform float groundDuskKAll;\nuniform sampler2D groundContact;\nuniform sampler2D groundContactAll;\nuniform float liveOn;\nuniform float grassDetail;\nuniform float grassWinter;\nvarying vec2 vGroundUv;\nvarying vec2 vGroundUvAll;\nvarying vec3 vGroundLive;' + (hard ? '\nuniform sampler2D groundGrain;\nvarying vec2 vGroundXZ;' : grass ? `\nvarying vec2 vGroundXZ;\n${GRASS_LOOK_GLSL}` : ''),
+          '#include <common>\nuniform sampler2D groundShade;\nuniform sampler2D groundShadeAll;\nuniform float groundDuskK;\nuniform float groundDuskKAll;\nuniform sampler2D groundContact;\nuniform sampler2D groundContactAll;\nuniform float liveOn;\nuniform float grassDetail;\nuniform float grassWinter;\nvarying vec2 vGroundUv;\nvarying vec2 vGroundUvAll;\nvarying vec3 vGroundLive;' + (hard ? '\nuniform sampler2D groundGrain;\nvarying vec2 vGroundXZ;' : grass ? `\nvarying vec2 vGroundXZ;\nuniform float bladeNear;\nuniform float bladeFar;\n${PHONE ? '' : LAWN_AT_FRAGMENT}\n${GRASS_LOOK_GLSL}` : ''),
         )
         .replace(
           '#include <map_fragment>',
@@ -650,6 +652,14 @@ export class GroundShade {
           ${grass ? GRASS : hard ? HARD : ''}`,
         )
         .replace(
+          '#include <normal_fragment_maps>',
+          grass && !PHONE
+            ? `#include <normal_fragment_maps>
+          // A low sun lights one side of each clump and leaves the other in its shade.
+          normal = normalize(normal - mat3(viewMatrix) * vec3(gsLawn.z, 0.0, gsLawn.w) * 0.11);`
+            : '#include <normal_fragment_maps>',
+        )
+        .replace(
           '#include <lights_fragment_end>',
           `#include <lights_fragment_end>
           // The sun: where the real-time shadow map reaches, its shadow (already in the light), the contact band
@@ -673,7 +683,7 @@ export class GroundShade {
           reflectedLight.directSpecular *= gsSun;
           ${grass ? `// Dry grass is no smooth sheet: its blades stand in each other's way, so a low sun leaves no milky sheen on a
           // meadow towards it. Some of its light comes through them instead, yellow-green (as the blades': grassTufts.ts).
-          reflectedLight.directSpecular *= mix(0.22, 1.0, max(wetK * 0.6, wetMirrorW));
+          reflectedLight.directSpecular *= mix(0.22, 1.0, max(wetK * 0.15, wetPuddle));
           #if NUM_DIR_LIGHTS > 0
           {
             float gsBack = max(0.0, dot(normalize(vViewPosition), -directionalLights[0].direction));
@@ -685,14 +695,14 @@ export class GroundShade {
           float gsDeep = 1.0 - gs.g;
           reflectedLight.indirectDiffuse *= gs.g + ${BOUNCE.toFixed(2)} * gsDeep * gsDeep * gsDeep;
           // What the sky's light hides; not what a wet street mirrors (world/wetGround.ts: the mirror has it already).
-          reflectedLight.indirectSpecular *= mix(gs.g * ${sheen.toFixed(2)}, 1.0, wetMirrorW);`,
+          reflectedLight.indirectSpecular *= mix(gs.g * ${(grass ? 0.6 * sheen : sheen).toFixed(2)}, 1.0, wetMirrorW);`,
         );
       // Snow (world/snowCover.ts): less where the sky is hidden (along walls, under trees), roads a little greyer.
       snowOn(shader, '0.4 + 0.6 * smoothstep(0.3, 0.7, gs.g)', grass ? 1 : 0.85);
       // Wet in the rain (world/wetGround.ts), most in the hollows (the slow variation's light patches stand for them).
       // Lawns darken a little, shine a little and hold only the odd puddle.
       // Rain sinks into gravel: darker, hardly a puddle, no mirror.
-      wetOn(shader, { hollow: '(gs.b - 0.5) * 0.3', ...(grass ? { dark: 0.82, pools: 0.35, gloss: 0.3 } : loose ? SOAKS : earth ? EARTH : {}) });
+      wetOn(shader, { hollow: '(gs.b - 0.5) * 0.3', ...(grass ? { dark: 0.8, pools: 0.35, gloss: 0.12, mirror: 0.06 } : loose ? SOAKS : earth ? EARTH : {}) });
     };
     if (grass) material.customProgramCacheKey = () => 'groundShade|grass';
     else if (hard || loose || earth) material.customProgramCacheKey = () => `groundShade${hard ? '|hard' : ''}${loose ? '|loose' : ''}${earth ? '|earth' : ''}`;
@@ -987,25 +997,30 @@ export class GroundShade {
  * more at 3.4 times the size breaks up its repeats and gives the rough grass its tussocks (not on phones).
  */
 const GRASS = /* glsl */ `
+vec4 gsLawn = vec4(0.5, 0.4, 0.0, 0.0); // how high and how dry the lawn stands here, and its clumps' slopes (world/grassLook.ts)
 #ifdef USE_MAP
 if (grassDetail > 0.0) {
   float gsWild = clamp(1.0 - gs.a * 2.0, 0.0, 1.0);
   float gsStripe = clamp((gs.a - 0.6) * 2.5, 0.0, 1.0);
-  float gsClump = 1.0;
-  float gsFar = smoothstep(50.0, 80.0, length(vViewPosition)); // further off the texture's own repeats are lost anyway
-  if (grassDetail > 1.5 && gsFar < 1.0) {
-    vec3 gsBig = texture2D(map, vMapUv * 0.29 + vec2(0.37, 0.61)).rgb;
-    gsClump = mix(clamp(dot(gsBig, vec3(0.299, 0.587, 0.114)) / 0.136, 0.45, 1.8), 1.0, gsFar); // around 1 (the texture's mean)
-  }
-  diffuseColor.rgb *= mix(1.0, gsClump, 0.35 + 0.4 * gsWild);
+  ${PHONE ? '' : `if (grassDetail > 1.5) {
+    // Evener on a mown lawn, and further off, where a clump is a pixel or two: from the air a meadow is mottled, not dotted.
+    float gsUneven = (1.0 - 0.62 * smoothstep(10.0, 60.0, length(vViewPosition))) * (1.0 - 0.4 * smoothstep(0.52, 0.6, gs.a));
+    if (bladeNear <= 0.0) gsUneven *= 0.4; // Low has no blades standing on it: there the clumps alone read as blotches
+    gsLawn = mix(vec4(0.56, 0.42, 0.0, 0.0), lawnAt(vGroundXZ), vec4(gsUneven, 0.5 + 0.5 * gsUneven, gsUneven, gsUneven));
+  }`}
   // Patches a little yellower or greener, with the slow variation.
   diffuseColor.rgb *= mix(vec3(1.06, 1.0, 0.78), vec3(0.95, 1.02, 1.1), ${slowTone('gs')});
   // Rough grass: drier and paler on the tussocks, dark between them.
-  diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * mix(vec3(0.62, 0.6, 0.45), vec3(1.22, 1.12, 0.72), smoothstep(0.7, 1.3, gsClump)), gsWild);
+  diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * mix(vec3(0.5, 0.48, 0.36), vec3(1.3, 1.2, 0.77), smoothstep(0.25, 0.75, gsLawn.x)), gsWild);
   // A mown stripe: the blades laid the other way catch more light.
   diffuseColor.rgb *= vec3(1.0 + 0.07 * gsStripe, 1.0 + 0.06 * gsStripe, 1.0 + 0.04 * gsStripe); // grown out since the last cut in autumn
-  // Its colour through the year, with dry and thin patches on computers (world/grassLook.ts).
-  diffuseColor.rgb = grassLook(diffuseColor.rgb, vGroundXZ, grassWinter, grassDetail - 1.0);
+  // Its colour through the year, with its clumps and its dry patches on computers (world/grassLook.ts).
+  diffuseColor.rgb = grassLook(diffuseColor.rgb, gsLawn, grassWinter, grassDetail - 1.0);
   diffuseColor.rgb *= ${plotTone('gs', 'length(vViewPosition)')};
+  ${PHONE ? '' : `// Round the eye the blades stand on it (world/grassTufts.ts): between their feet it lies in their shade.
+  if (bladeNear > 0.0) {
+    float gsAway = length(vViewPosition);
+    diffuseColor.rgb *= 1.0 - smoothstep(0.1, 0.4, gs.g) * (0.1 * (1.0 - smoothstep(bladeNear * 0.5, bladeNear, gsAway)) + 0.05 * (1.0 - smoothstep(bladeFar * 0.3, bladeFar * 0.9, gsAway)));
+  }`}
 }
 #endif`;
