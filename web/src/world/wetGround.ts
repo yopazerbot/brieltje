@@ -113,8 +113,11 @@ export interface WetLook {
   matte?: number;
 }
 
-/** Gravel's (WetLook.matte). */
-export const LOOSE = 0.22;
+/**
+ * Gravel's. The rain sinks in between the stones: they turn darker, a puddle stands only in the odd hollow. As a wet
+ * slab it mirrored the pale sky along the road's edge, and a verge in the rain looked like one with snow on it.
+ */
+export const SOAKS: WetLook = { dark: 0.58, pools: 0.3, gloss: 0.3, matte: 0.22 };
 
 const num = (v: number | string) => (typeof v === 'number' ? v.toFixed(3) : v);
 
@@ -227,7 +230,7 @@ export function wetty<T extends THREE.Material>(m: T, look: WetLook = {}): T {
     before.call(m, shader, renderer);
     wetOn(shader, look);
   };
-  m.customProgramCacheKey = () => `${key}|wet${look.pools ?? 1}`;
+  m.customProgramCacheKey = () => `${key}|wet${[look.pools, look.dark, look.gloss].join()}`;
   m.needsUpdate = true;
   return m;
 }
@@ -240,7 +243,7 @@ const MODEL_PARTS: [RegExp, WetLook][] = [
   [/^mh_(asphalt|pavers)$/, {}], // Molenhoek's and Kapellenhoek's streets, cycle paths and pavements
   [/^school_yard$/, {}], // the playground
   [/^caf_slabs$/, {}], // the café's path of slabs
-  [/^(kouter|vh)_gravel$/, { dark: 0.65, matte: LOOSE }], // the gravel of the house on the Kouter and of the hand-made houses (world/villageHouses.ts)
+  [/^(kouter|vh)_gravel$/, SOAKS], // the gravel of the house on the Kouter and of the hand-made houses (world/villageHouses.ts)
   [/^(kouter|vh)_paving$/, { dark: 0.65 }], // and their paving
   [/_hs_slab$/, {}], // the terraces of the houses at home
 ];

@@ -16,8 +16,12 @@ import { toneBrick } from './brickTone';
  *   The tower a shade darker and the bricks' own variation: world/churchBrick.ts.
  * - school_brick (tools/school.py): a red tint over the town's brick picture, itself a red brick: the long wall by the
  *   playground stood there in signal red. A red-brown brick now, as calm as the houses' (world/brickTone.ts).
+ * - vh_brick at #e0a487 (tools/village_houses_b9.py, the rosy house past the bend south of the square): an orange tint
+ *   over a picture that is a red brick with lime on it already: the house glowed orange among its neighbours. The
+ *   picture's own rose and pale joints now, a little weathered.
  */
 const TINTS: Record<string, [from: string, to: string]> = {
+  vh_brick: ['#e0a487', '#cdbab0'],
   school_yard: ['#e3e1db', '#a19e97'],
   church_brick: ['#905d4c', '#bc9478'],
   school_brick: ['#a26454', '#a98a7c'],
