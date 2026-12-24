@@ -262,7 +262,7 @@ const GREEN: Record<Kind, string> = {
   [Kind.Spruce]: '#37452f',
   [Kind.Fruit]: '#6a7a44',
 };
-export const BARK: string[] = ['#8f8476', '#a7a49a', '#80614f', '#d9d4cc'];
+export const BARK: string[] = ['#8f8476', '#a7a49a', '#80614f', '#c6c1b8'];
 /** The bare twigs' colour by kind: an oak's, lime's or beech's grey-brown, a birch's purple-brown, a fruit tree's, a poplar's. */
 const TWIG: Record<Kind, string> = {
   [Kind.Broad]: '#56504a',
@@ -684,8 +684,8 @@ export function cardTrunk(shape: number, near = false): THREE.BufferGeometry {
     return v3(Math.cos(a) * r + bend, y, Math.sin(a) * r);
   };
   const rings = rows.map((y) => {
-    // A birch's foot is dark and cracked; any trunk is a little darker at the bottom (splashed, mossy).
-    const foot = birch ? 0.35 + 0.65 * THREE.MathUtils.smoothstep(y, 0.02, 0.12) : 0.8 + 0.2 * THREE.MathUtils.smoothstep(y, 0, 0.15);
+    // A birch's foot is dark and cracked (its black bark: world/leafCards.ts BIRCH_MARKS); any trunk is a little darker at the bottom (splashed, mossy).
+    const foot = birch ? 0.7 + 0.3 * THREE.MathUtils.smoothstep(y, 0.02, 0.12) : 0.8 + 0.2 * THREE.MathUtils.smoothstep(y, 0, 0.15);
     c.copy(colour).multiplyScalar(foot);
     return Array.from({ length: sides + 1 }, (_, i) => {
       const a = (i / sides) * Math.PI * 2;

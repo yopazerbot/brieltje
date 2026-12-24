@@ -1062,6 +1062,31 @@ export function twigCardMaterial(lean: number, flutter: number): THREE.MeshStand
 }
 
 /**
+ * An old birch's black bark, on the birches' trunks only (the right half of the bark's picture): its foot thick and
+ * furrowed (the picture's left half, darkened), running up the white in ragged tongues to knee or chest height, each
+ * tree to its own; above it a dark diamond every half metre or so where a branch was, smaller and fewer up the trunk.
+ * Without them it was a clean white pole. Too far off to tell apart, the diamonds give way to a slightly darker white.
+ */
+const BIRCH_MARKS = `
+      float barkSpan = fwidth(vBarkAt.y);
+      if (vMapUv.x > 0.5) {
+        float round = (vMapUv.x - ${(33 / 64).toFixed(6)}) * ${(64 / 30).toFixed(6)};
+        vec3 furrow = texture2D(map, vec2(vMapUv.x - 0.5, vMapUv.y)).rgb;
+        float rag = clamp(dot(furrow, vec3(0.3, 0.55, 0.15)) * 4.0, 0.0, 2.0) - 1.0;
+        float tongue = 0.5 + 0.3 * sin(6.2832 * (round * 3.0 + vBarkAt.x * 7.0)) + 0.2 * sin(6.2832 * (round * 7.0 + vBarkAt.x * 23.0));
+        float reach = (0.45 + 0.95 * vBarkAt.x) * (0.4 + 0.95 * tongue);
+        float black = smoothstep(0.12, -0.1, vBarkAt.y - reach + rag * 0.16);
+        float row = vBarkAt.y * 1.7 + vBarkAt.x * 31.0;
+        vec2 lot = fract(sin(vec2(floor(row) * 12.9898 + vBarkAt.x * 78.233, floor(row) * 39.346 + vBarkAt.x * 11.135)) * 43758.5453);
+        float size = (0.09 + 0.22 * lot.y * lot.y) * mix(1.0, 0.55, smoothstep(1.0, 7.0, vBarkAt.y));
+        float diamond = abs(fract(round - lot.x + 0.5) - 0.5) / (size * 1.15) + abs(fract(row) - 0.5) / (size * 1.25) + rag * 0.28;
+        float near = 1.0 - smoothstep(0.08, 0.3, barkSpan);
+        black = max(black, smoothstep(1.05, 0.8, diamond) * near);
+        diffuseColor.rgb *= mix(0.88, 1.0, near);
+        diffuseColor.rgb = mix(diffuseColor.rgb, furrow * 0.3, black * 0.95);
+      }`;
+
+/**
  * The bark of the trunks and branches on Medium and up: scans of real bark, their colour and their relief (loadBark), the
  * colour per corner over them (each kind of tree its own). Up the trunk the bark repeats every two trunk-widths
  * whatever the tree's height (the instance's own stretch, in the vertex shader), so a tall trunk's bark isn't drawn out;
@@ -1133,6 +1158,7 @@ export function barkMaterial(lean = 0, fine = false): THREE.MeshStandardMaterial
         barkGreen *= vMapUv.x > 0.5 ? 0.3 : 1.0;
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.05, 0.075, 0.025) * (0.7 + 0.6 * barkHigh), barkGreen * 0.7);
       }
+      ${lean ? '' : BIRCH_MARKS}
       #endif`,
     );
   };
