@@ -11,6 +11,9 @@ heights are metres over the ground there. See tools/village_houses_b1.py for the
 does with each. Below the export: `Snapped` (a House whose walls end on the outline's corners), roofs as sets of
 planes over a footprint (`Roof`, `draw_roofs`, `top_over`) and details on a wall (`muntins`, `seg_arch`, ...), first
 written for the second package (tools/village_houses_b2.py).
+
+After building a house, look at it from the garden and from the air. Where one sees through it (a block's party wall
+left out beside a lower block), tools/close_walls.py closes it; its --tops sets hanging chimneys down into the roof.
 """
 import json
 import math
