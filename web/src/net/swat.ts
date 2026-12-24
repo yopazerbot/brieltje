@@ -8,6 +8,7 @@ import { halfSize, loadFile } from '../world/textureFiles';
 import type { Everyday } from './everyday';
 import { gripPose, fitGrip, newBar, slideBack, alignHand, type Bar } from './grip';
 import { Jolt, limping, type Blow } from './limp';
+import { Pivot, PIVOT } from './pivot';
 import { Recoil } from './recoil';
 import type { OnSwing } from '../toys/held';
 import type { RiderFeel } from '../world/horses';
@@ -395,6 +396,13 @@ const GO = { rise: 8, fall: 4 };
  * at the same point of the stride they put the foot 10 cm apart, and the thigh turned at 17 to 21 rad/s.
  */
 const MIX = { ease: 10 };
+/**
+ * Turning round on the run (net/pivot.ts, 24 Dec 2026): the foot it turns on goes round with the legs up to `foot` rad and
+ * then stays as it is while they turn on over it; the legs face the new way sooner than in a bend (`legs` 1/s). In any
+ * turn the eyes go first and the chest after them: the head `head` s ahead of the body's turn (at most `most` rad), the
+ * chest `chest` of that; people look where they are going to go.
+ */
+const ROUND = { foot: 1.3, legs: 16, head: 0.06, most: 0.55, chest: 0.35, ease: 14 };
 
 /**
  * A running jump is one long stride (Yoshi, 19 Dec 2026; filmed, the stride stopped in the air wherever the jump caught
@@ -1191,6 +1199,9 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
   }
 
   const jolt = new Jolt();
+  const pivot = new Pivot();
+  let pivotYaw = 0; // the way the legs faced as it began (ROUND)
+  let turnRate = 0; // how fast they turn (rad/s, to the left), eased: the eyes go ahead of it (ROUND)
   let flashTime = 0;
   const recoil = new Recoil();
   let lowW = 0; // CARRY: how far the gun is carried low
@@ -1554,7 +1565,14 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       // Where the legs face: where they look while moving; standing, the upper body turns first
       // and the legs step round when the twist gets large. On a horse, the horse's way.
       if (Number.isNaN(legYaw)) legYaw = p.yaw;
-      const moving = !alive || flying || riding ? 0 : smooth(0.12, 0.45, p.speed);
+      // The way they go, in the world.
+      const vx = -p.forward * Math.sin(p.yaw) + p.side * Math.cos(p.yaw);
+      const vz = -p.forward * Math.cos(p.yaw) - p.side * Math.sin(p.yaw);
+      // PIVOT: turning round on the run, over one foot; the strides go on as at the pace they had.
+      const rounding = pivot.step(dt, { vx, vz, yaw: p.yaw, phase, free: ikLegs && alive && !flying && !riding && !inAir && !swimming && !lad && !sit && !!p.look && crouchW < 0.3 && every === 1 });
+      const pace = pivot.on ? Math.max(p.speed, pivot.pace) : p.speed;
+      const roundW = pivot.weight;
+      const moving = !alive || flying || riding ? 0 : smooth(0.12, 0.45, pace);
       let turned = 0;
       if (riding) legYaw = p.seat!;
       else if (alive) {
@@ -1572,7 +1590,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
           warp = wrap(way - (quarter * Math.PI) / 2);
         } else quarter = 0;
         const tw = wrap(p.yaw - warp - legYaw);
-        if (moving > 0.3 || flyW > 0.5 || airW > 0.5) legYaw += tw * k(10);
+        if (moving > 0.3 || flyW > 0.5 || airW > 0.5) legYaw += tw * k(pivot.on ? ROUND.legs : 10);
         else {
           if (Math.abs(tw) > TWIST) stepping = true;
           if (stepping) {
@@ -1590,13 +1608,13 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       // Into a bend by how fast the way they go turns (the path's curve), not the way they face: turning round, the
       // figure swings to face the other way while the body brakes and sets off along a line, and banked hard as if in a
       // tight bend (Yoshi, 18 Dec 2026). Below `LEAN.path` m/s the way isn't measured (it flips as the speed goes through 0).
-      const vx = -p.forward * Math.sin(p.yaw) + p.side * Math.cos(p.yaw);
-      const vz = -p.forward * Math.cos(p.yaw) - p.side * Math.sin(p.yaw);
       const heading = Math.atan2(-vx, -vz); // as a yaw: grows to the left
       const pathRate = p.speed > LEAN.path && !Number.isNaN(headingWas) ? wrap(heading - headingWas) / dt : 0;
       headingWas = p.speed > LEAN.path ? heading : NaN;
       bendRate += (Math.max(-6, Math.min(6, pathRate)) - bendRate) * k(LEAN.curve);
       const gain = (p.forward - speedWas) / dt;
+      const spun = Number.isNaN(yawWas) || !p.look || !onFoot ? 0 : wrap(p.yaw - yawWas) / Math.max(dt, 1e-3);
+      turnRate += (Math.max(-12, Math.min(12, spun)) - turnRate) * k(ROUND.ease);
       yawWas = p.yaw;
       speedWas += (p.forward - speedWas) * k(12);
       const bankTo = onFoot ? Math.max(-LEAN.bend, Math.min(LEAN.bend, Math.atan((bendRate * p.speed) / 9.81) * LEAN.share * smooth(LEAN.pace[0], LEAN.pace[1], p.speed))) : 0;
@@ -1615,6 +1633,12 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       // Into a bend about the ground between the feet (the model's origin); setting off and stopping, in the spine below.
       model.position.set(0, 0, 0);
       if (Math.abs(bank) > 1e-3) model.quaternion.premultiply(_q.setFromEuler(_e.set(0, 0, bank)));
+      if (roundW > 1e-3) {
+        // PIVOT: over to the new way, about the ground too (that way in the figure's own frame).
+        const c = Math.cos(p.yaw), n = Math.sin(p.yaw);
+        const ax = pivot.x * c - pivot.z * n, az = pivot.x * n + pivot.z * c;
+        model.quaternion.premultiply(_q.setFromAxisAngle(v.set(az, 0, -ax), PIVOT.lean * pivot.size * roundW));
+      }
       // SWIM: lying forward about the water line (the model's own right; its forward is +z), the chest up as the hands sweep in.
       const breathe = swimGo * Math.sin(Math.PI * smooth(0.25, 0.7, stroke));
       lie = swimW * (SWIM.tread + (SWIM.lie - SWIM.tread) * swimGo - SWIM.breathe * breathe);
@@ -1634,14 +1658,14 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
         const c = Math.cos(rel);
         const s = Math.sin(rel);
         const sum = Math.abs(c) + Math.abs(s);
-        const want = [Math.max(0, c) / sum, Math.max(0, -c) / sum, Math.max(0, s) / sum, Math.max(0, -s) / sum];
+        const want = pivot.on ? [1, 0, 0, 0] : [Math.max(0, c) / sum, Math.max(0, -c) / sum, Math.max(0, s) / sum, Math.max(0, -s) / sum];
         dirW = dirW.map((w, i) => w + (want[i] - w) * k(9));
       }
-      const run = smooth(1.7, 2.8, p.speed);
+      const run = smooth(1.7, 2.8, pace);
       // Ahead the jog sits between (the move keys' own pace, 2.45 m/s): walk to jog, jog to the run (the sprint).
-      const jogIn = smooth(1.45, 1.9, p.speed); // a gun in your hands slows the jog to about 1.95 (player.ts carry): still a jog
-      const jogOut = smooth(2.75, 3.3, p.speed);
-      const slow = (1 - smooth(0.75, 1.2, p.speed)) * (1 - wadeW); // short steps: crouching, creeping (wading deep: a slow upright walk)
+      const jogIn = smooth(1.45, 1.9, pace); // a gun in your hands slows the jog to about 1.95 (player.ts carry): still a jog
+      const jogOut = smooth(2.75, 3.3, pace);
+      const slow = (1 - smooth(0.75, 1.2, pace)) * (1 - wadeW); // short steps: crouching, creeping (wading deep: a slow upright walk)
       const [fw, bw, rw, lw] = dirW;
       // Turning on the spot: a few small steps. With legs that reach their feet, the held feet step round instead (LOCK).
       const stepW = stepping && !ikLegs ? Math.min(0.55, Math.abs(turned) / dt / 6) : 0;
@@ -1718,7 +1742,8 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
         leapReach += (1 - smooth(0.03, LEAP.reach, fall) - leapReach) * k(40);
         const footfall = leapTo < 0.5 ? 0.5 : 1;
         phase = (leapAt + Math.max(0, footfall + LEAP.land - leapAt) * leapReach) % 1;
-      } else {
+      } else if (pivot.on) phase = pivot.phase;
+      else {
         const ground = moving >= stepW ? p.speed * dt * (1 - airW) : Math.abs(turned) * 0.3;
         phase = (((phase + ground / stride) % 1) + 1) % 1;
       }
@@ -1890,7 +1915,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
           going ? Math.max(0, l.planted.y - e0[13] - l.rest) * (1 - crouchW) * smooth(0, FOOTING.behind, (e0[12] - l.planted.x) * footWay.x + (e0[14] - l.planted.z) * footWay.z) : 0;
         let step = footing ? Math.max(0, -legs[0].off - lift(legs[0]), -legs[1].off - lift(legs[1])) : 0;
         if (crouchW > 0.01 && kneeMost < step) step += (kneeMost - step) * crouchW;
-        const drop = (CROUCH_DROP * crouchW * ownCrouch + dip + sitDrop + step + recoil.sink) * live;
+        const drop = (CROUCH_DROP * crouchW * ownCrouch + dip + sitDrop + step + PIVOT.drop * pivot.size * roundW + recoil.sink) * live;
         const ride = riding ? 1 : 0;
         const bob = flyW * Math.sin(clock * 1.7) * 0.04;
         // IDLE: the weight from one leg to the other, the hips a little lower over the one that takes it.
@@ -1945,8 +1970,37 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
           };
           if (p.speed > LOCK.going) for (const l of legs) if (l.step >= 0 && l.stand) Object.assign(l, { step: -1, lift: 0 }), letGo(l);
           const off = (l: (typeof legs)[number]) => Math.max(Math.hypot(l.at.x - l.planted.x, l.at.z - l.planted.z) / LOCK.reach, Math.abs(wrap(legsYaw - l.atYaw)) / LOCK.turn);
+          if (rounding) {
+            // PIVOT: the one foot stays where it is drawn now, the other comes round to the front.
+            pivotYaw = legsYaw;
+            for (const l of legs) {
+              const was = l.step >= 0 ? 1 : smooth(0, 1, l.w);
+              l.at.set(l.planted.x + (l.at.x - l.planted.x) * was, 0, l.planted.z + (l.at.z - l.planted.z) * was);
+              if (l.toeW > 0) l.at.lerp(swimT.set(l.planted.x + l.toeAt.x - l.clipToe.x, 0, l.planted.z + l.toeAt.z - l.clipToe.z), smooth(0, 1, l.toeW));
+              l.atYaw = legsYaw + wrap(l.atYaw - legsYaw) * was;
+              Object.assign(l, { held: true, w: 1, stand: false, lift: 0 });
+              if (l.sign === pivot.foot) {
+                l.step = -1;
+                if (l.toe && !(l.toeHeld && l.toeW === 1)) l.toeHeld = l.toeNew = true;
+                l.toeW = l.toe ? 1 : 0;
+              } else {
+                l.step = 0;
+                l.toeHeld = l.toeNew = false;
+                l.toeW = 0;
+                l.from.copy(l.at);
+                l.fromYaw = l.atYaw;
+              }
+            }
+          }
           for (const l of legs) {
             if (l.step >= 0) continue; // stepping: its toes let go when the step began
+            if (pivot.on && l.sign === pivot.foot) {
+              const round = Math.max(0, wrap(legsYaw - pivotYaw) * pivot.round);
+              l.atYaw = pivotYaw + pivot.round * Math.min(ROUND.foot, round);
+              const under = l.toeHeld && !l.toeNew ? l.toeAt : l.at;
+              pivot.trails((root.matrixWorld.elements[12] - under.x) * pivot.x + (root.matrixWorld.elements[14] - under.z) * pivot.z);
+              continue;
+            }
             const down = l.planted.y - floorY - l.rest < LOCK.ground + (still ? LOCK.ball * duck : 0);
             if (down && !l.held) {
               // Down again: held where it is drawn now (still part held where it was, if it had only just let go).
@@ -1993,7 +2047,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
           }
           for (const l of legs) {
             if (l.step < 0) continue;
-            l.step = Math.min(1, l.step + dt / LOCK.time);
+            l.step = pivot.on && !l.stand ? Math.max(l.step, pivot.done * 0.999) : Math.min(1, l.step + dt / LOCK.time);
             const e = l.step * l.step * (3 - 2 * l.step);
             l.at.set(l.from.x + (l.planted.x - l.from.x) * e, 0, l.from.z + (l.planted.z - l.from.z) * e);
             l.atYaw = l.fromYaw + wrap(legsYaw - l.fromYaw) * e;
@@ -2227,6 +2281,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       reloadW = settle(reloadS, rl !== null ? 1 : 0, POSE.ease, dt);
       if (rl !== null) reloadR = rl;
       let wantYaw = lk && Math.abs(lk.yaw) < LOOK.behind ? Math.max(-LOOK.max, Math.min(LOOK.max, lk.yaw)) : glance;
+      wantYaw *= 1 - roundW; // turning round they look where they are going, not back
       wantYaw += (noticeYaw - wantYaw) * noticeW;
       wantYaw += (RELOAD.look[1] - wantYaw) * reloadW * 0.8;
       lookYaw += (wantYaw - lookYaw) * k(LOOK.ease);
@@ -2238,6 +2293,12 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
         rotateWorld(spine[2], UP, lookYaw * 0.15);
         rotateWorld(neck, UP, lookYaw * 0.35);
         rotateWorld(head, UP, lookYaw * 0.5);
+      }
+      const lead = Math.max(-ROUND.most, Math.min(ROUND.most, turnRate * ROUND.head)) * (1 - deathW);
+      if (Math.abs(lead) > 1e-3) {
+        rotateWorld(spine[2], UP, lead * ROUND.chest);
+        rotateWorld(neck, UP, lead * 0.3);
+        rotateWorld(head, UP, lead * 0.35);
       }
       if (sitting && Math.abs(sitting.head) > 1e-3) {
         // In a car: the head turns a little into the corner.

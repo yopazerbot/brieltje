@@ -1,0 +1,96 @@
+// Turning round on the run (src/net/pivot.ts): when it begins, on which foot, how long it takes, and what is no such turn.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { Pivot, PIVOT } from './pivot.ts';
+import { footStep } from '../footMove.ts';
+import { facing } from '../footView.ts';
+
+const DT = 1 / 60;
+/**
+ * Someone on foot as the game moves and turns them (footMove.ts, footView.ts), the figure's speed eased as world/footCam.ts
+ * gives it: `keys(frame)` the way they want to go (a yaw) or null, at `speed`. The pivot's state after each frame.
+ */
+function go(frames, keys, speed = 3.5, { phase = 0.1, free = true } = {}) {
+  const v = { x: 0, z: 0 };
+  const e = { x: 0, z: 0 };
+  const spin = { v: 0, to: NaN };
+  const pivot = new Pivot();
+  let yaw = 0;
+  let p = phase;
+  const at = { x: 0, z: 0 };
+  const out = [];
+  for (let i = 0; i < frames; i++) {
+    const way = keys(i);
+    footStep(v, way === null ? 0 : -Math.sin(way) * speed, way === null ? 0 : -Math.cos(way) * speed, DT, speed / 1.4);
+    at.x += v.x * DT;
+    at.z += v.z * DT;
+    const k = 1 - Math.exp(-DT * 12);
+    e.x += (v.x - e.x) * k;
+    e.z += (v.z - e.z) * k;
+    yaw = facing(yaw, 0, e.x, e.z, false, DT, spin, way);
+    const began = pivot.step(DT, { vx: e.x, vz: e.z, yaw, free, phase: p });
+    p = pivot.on ? pivot.phase : (p + (Math.hypot(e.x, e.z) * DT) / 2.6) % 1;
+    out.push({ i, began, on: pivot.on, foot: pivot.foot, w: pivot.weight, done: pivot.done, x: pivot.x, z: pivot.z, round: pivot.round, phase: p, at: { ...at } });
+  }
+  return out;
+}
+const back = (at) => (i) => (i < at ? 0 : Math.PI - 0.001);
+
+test('turning right round at a sprint and at a jog: it begins within four frames of the key, once', () => {
+  for (const speed of [3.5, 2.45]) {
+    const outs = go(140, back(60), speed);
+    const began = outs.filter((o) => o.began);
+    assert.equal(began.length, 1, `${speed} m/s`);
+    assert.ok(began[0].i >= 60 && began[0].i <= 64, `${speed} m/s: frame ${began[0].i - 60} after the key`);
+    assert.ok(began[0].z > 0.99, 'the new way is back');
+    const last = outs.filter((o) => o.on).at(-1).i;
+    assert.ok((last - began[0].i) * DT <= PIVOT.time + DT, 'over in time');
+    assert.ok(Math.max(...outs.map((o) => o.w)) > 0.95 && outs.at(-1).w === 0, 'down into it and up again');
+  }
+});
+
+test('no such turn: setting off, stopping, a bend, a turn to the side, turning on the spot, walking', () => {
+  const none = (name, keys, speed, over) => assert.ok(!go(180, keys, speed, over).some((o) => o.began), name);
+  none('setting off', () => 0);
+  none('a stop', (i) => (i < 60 ? 0 : null));
+  none('a long bend', (i) => (i < 40 ? 0 : (i - 40) * 0.04));
+  none('to the side', (i) => (i < 60 ? 0 : Math.PI / 2));
+  none('a little back', (i) => (i < 60 ? 0 : 1.7));
+  none('from standing', (i) => (i < 60 ? null : Math.PI));
+  none('walking', back(60), 1.4);
+  none('not on its feet', back(60), 3.5, { free: false });
+});
+
+test('it turns on the foot that bears it or comes down next, and leaves the other one ahead', () => {
+  for (let k = 0; k < 20; k++) {
+    const outs = go(120, back(60), 3.5, { phase: k / 20 });
+    const b = outs.find((o) => o.began);
+    const before = outs[b.i - 1].phase;
+    const want = before >= 0.28 && before < 0.78 ? 1 : -1;
+    assert.equal(b.foot, want, `stride at ${before.toFixed(2)}`);
+    const end = outs.filter((o) => o.on).at(-1);
+    const to = b.foot > 0 ? PIVOT.right : PIVOT.left;
+    // On to the place where it pushes off behind, at most two thirds of a stride on, never backwards.
+    const ahead = (((to - before) % 1) + 1) % 1;
+    assert.ok(ahead > 0.1 && ahead < 0.7, `${ahead.toFixed(2)} of a stride on`);
+    assert.ok(Math.abs(end.phase - to) < 0.06, `ends at ${end.phase.toFixed(2)}, not ${to}`);
+    let was = before;
+    for (const o of outs.filter((q) => q.on)) {
+      const d = (((o.phase - was + 0.5) % 1) + 1) % 1 - 0.5;
+      assert.ok(d > -1e-9 && d < 0.075, `a step of ${d.toFixed(3)}`);
+      was = o.phase;
+    }
+  }
+});
+
+test('the foot it turns on left too far behind lets go', () => {
+  const outs = new Pivot();
+  const feed = (vz, yaw) => outs.step(DT, { vx: 0, vz, yaw, free: true, phase: 0.1 });
+  for (let i = 0; i < 40; i++) feed(-3.5, 0);
+  for (let i = 1; i < 6; i++) feed(-3.5 + i * 0.5, i * 0.08);
+  assert.ok(outs.on);
+  outs.trails(0.3);
+  assert.ok(outs.on && outs.done > 0.4);
+  outs.trails(PIVOT.reach);
+  assert.ok(!outs.on && outs.done === 1);
+});
