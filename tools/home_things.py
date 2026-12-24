@@ -96,6 +96,22 @@ def soft_ring(w, d, r, x=0.0, z=0.0, n=4, y=0.0):
     return [(a, y, b) for a, b in round_rect(w, d, r, n, x, z)]
 
 
+def cut_rings(rings, step=0.14):
+    """Rings for `loft` with points along their long sides too, for the light."""
+    g = np.asarray(rings, float)
+    n = [max(1, math.ceil(float(np.linalg.norm(b - a)) / step)) for a, b in zip(g[0], np.roll(g[0], -1, axis=0))]
+    return [[tuple(a + (b - a) * i / m) for a, b, m in zip(r, np.roll(r, -1, axis=0), n) for i in range(m)] for r in g]
+
+
+def sink(k, w, d, y, deep=0.18, mat="steel", x=0.0, z=0.0):
+    """The bowl of a sink under a worktop whose underside is at `y`: soft corners, its waste in the middle."""
+    ring = lambda i, r, yy: soft_ring(w - 2 * i, d - 2 * i, r, x, z, 4, yy)
+    b = y - deep
+    loft(k, cut_rings([ring(0, 0.022, y), ring(0, 0.022, y - deep * 0.45), ring(0, 0.022, b + 0.022), ring(0.007, 0.024, b + 0.006), ring(0.026, 0.028, b), ring(0.1, 0.04, b - 0.001)]), mat, ends=(False, True), inside=True)
+    with k.at(x, b - 0.001, z):
+        k.lathe([(0, 0.0012), (0.03, 0.0012), (0.044, 0.003), (0.046, 0)], "chrome", 24)
+
+
 def pillow(k, w, h, t, mat, n=9, seed=1, color=None):
     """A loose cushion, upright round the origin: full in its middle, its corners drawn out, a few creases."""
     f = ripple(seed, 0.09, 0.3)
@@ -138,7 +154,7 @@ def _seat(u, v, seat=0.445, wide=0.225):
 
 
 def shell_chair(k, shell="ceramic_black", pad="linen_grey", legs="oak_light"):
-    """A dining chair: one moulded shell on four tapered legs, a felt pad in it."""
+    """A chair for at the table: one moulded shell on four tapered legs, a felt pad in it."""
     fn = lambda a, b: _seat(2 * a - 1, 0.02 + 0.98 * b)
     shellform(k, fn, 12, 18, 0.009, shell, out=(0, 0.9, -0.25))
 
@@ -216,6 +232,27 @@ def corner_sofa(k, w=3.0, d=1.65, mat="linen_natural", arm=0.17, deep=0.98, long
     blanket(k, (b + 0.12, x1 - arm - 0.2), (-d / 2 - 0.012, 0.455, 0.43), 0.62, "knit_grey")
 
 
+def sofa(k, w=2.2, d=0.9, mat="boucle_grey", arm=0.15, seats=2, loose=("linen_ochre", "knit_cream")):
+    """A straight sofa: a low base on thin legs, slim arms, loose cushions."""
+    x0, x1, z0, z1 = -w / 2, w / 2, -d / 2, d / 2
+    for x in (x0 + 0.1, x1 - 0.1):
+        for z in (z0 + 0.1, z1 - 0.1):
+            k.box(x - 0.012, x + 0.012, 0, 0.12, z - 0.012, z + 0.012, "black_metal", r=0.002)
+    k.cushion(x0, x1, 0.115, 0.265, z0, z1, mat, r=0.028, mid=4, seg=2)
+    for a in (x0, x1 - arm):
+        k.cushion(a, a + arm, 0.24, 0.57, z0, z1, mat, r=0.05, mid=3, seg=3, puff=0.005)
+    k.cushion(x0 + arm - 0.02, x1 - arm + 0.02, 0.24, 0.66, z1 - 0.19, z1, mat, r=0.06, mid=5, seg=3)
+    a, b = x0 + arm + 0.004, x1 - arm - 0.004
+    for i in range(seats):
+        p, q = a + (b - a) * i / seats, a + (b - a) * (i + 1) / seats
+        k.cushion(p + 0.003, q - 0.003, 0.25, 0.44, z0 - 0.012, z1 - 0.17, mat, r=0.05, mid=4, puff=0.026, seg=3)
+        with k.at((p + q) / 2, 0.66, z1 - 0.255, turn=(-1.5, 1.2, -0.8)[i % 3], tilt=13):
+            pillow(k, q - p - 0.03, 0.47, 0.22, mat, 10, seed=21 + i)
+    for i, (m, x, turn, roll) in enumerate(zip(loose, (a + 0.24, b - 0.27), (14, -12), (5, -6))):
+        with k.at(x, 0.63, z1 - 0.4, turn=turn, tilt=23, roll=roll):
+            pillow(k, 0.46, 0.44, 0.16, m, 9, seed=31 + i)
+
+
 def blanket(k, xs, edge, long, mat, hang=0.27, seed=3):
     """A throw over a seat's front edge: `xs` its sides, `edge` = (z of the edge, height of the seat, the height it was sewn for); it runs `long` back over the seat."""
     z0, top, _ = edge
@@ -237,7 +274,7 @@ def blanket(k, xs, edge, long, mat, hang=0.27, seed=3):
 
 
 def desk_chair(k, mat="linen_grey"):
-    """An office chair on castors: a star foot, a slim upholstered shell, bent arms."""
+    """A desk's chair on castors: a star foot, a slim upholstered shell, bent arms."""
     m = "black_metal"
     for i in range(5):
         a = i * 2 * math.pi / 5 + 0.3
@@ -477,10 +514,11 @@ def bed_lamp(k):
 
 
 def spot(k, w=1.0):
-    """A light let into the ceiling (its own height here: 0)."""
+    """A light let into the ceiling (its own height here: 0); `w` 0: one that isn't on."""
     k.lathe([(0.03, -0.001), (0.043, -0.003), (0.046, -0.002), (0.046, 0.0)][::-1], "white", 20, hard=0.8)
-    k.lathe([(0.031, 0.002), (0.0, 0.002)], "bulb_warm", 14, y=-0.0035)
-    k.lamp("spot", 0, -0.02, 0, w=w)
+    k.lathe([(0.031, 0.002), (0.0, 0.002)], "bulb_warm" if w else "linen_white2", 14, y=-0.0035)
+    if w:
+        k.lamp("spot", 0, -0.02, 0, w=w)
 
 
 def ceiling_disc(k, r=0.2, w=1.3):
@@ -497,7 +535,7 @@ def paper_lamp(k, drop=0.7, r=0.26):
     k.lathe([(0, 0), (0.05, 0), (0.05, -0.02), (0, -0.02)][::-1], "matt_white", 18)
     a = np.linspace(-0.44 * math.pi, 0.44 * math.pi, 19)
     pr = [(r * math.cos(t) * (1 + (0.012 if i % 2 else 0)), -drop + 0.92 * r * math.sin(t)) for i, t in enumerate(a)]
-    k.lathe([(max(0.0, x), y) for x, y in pr], "opal", 32, hard=2)
+    k.lathe([(max(0.0, x), y) for x, y in pr], "opal", 48, hard=2)
     k.lamp("globe", 0, -drop, 0, w=1.5, size=r * 0.7)
 
 
@@ -527,23 +565,39 @@ def curtain(k, w=0.9, h=2.6, mat="linen_natural", folds=8, deep=0.045, seed=1):
     k.sheet(at, folds * 8, 7, mat, both=True)
 
 
+def blind(k, w=1.0, drop=0.3, mat="linen_white2"):
+    """A roller blind in a window's head (its own height here: 0), let down `drop`: its cloth runs down at z 0."""
+    with k.at(0, -0.032, 0.02, roll=90):
+        k.lathe([(0, -w / 2), (0.024, -w / 2), (0.024, w / 2), (0, w / 2)], mat, 14, hard=0.6)
+    for s in (-1, 1):
+        k.box(s * (w / 2 + 0.004) - 0.004, s * (w / 2 + 0.004) + 0.004, -0.062, 0, -0.01, 0.05, "matt_white", r=0.002)
+    k.sheet(lambda a, b: ((a - 0.5) * (w - 0.02), -0.035 - (drop - 0.035) * b, -0.003 - 0.002 * math.sin(a * 9 + 2 * b)), 8, 3, mat, both=True)
+    k.box(-w / 2 + 0.01, w / 2 - 0.01, -drop - 0.018, -drop, -0.009, 0.004, "matt_white", r=0.002)
+
+
 def curtain_rail(k, w, mat="black_metal"):
     k.box(-w / 2, w / 2, -0.028, 0, -0.012, 0.012, mat, r=0.002)
 
 
-def towel(k, w=0.42, h=0.62, mat="towel", seed=2):
-    """A towel over a rail that runs along x at the origin."""
+def towel(k, w=0.42, h=0.62, mat="towel", seed=2, over=0.0, lean=0.0):
+    """A towel over a rail that runs along x at the origin. `over`: over something this wide instead, whose top is at the origin;
+    `lean`: how much its back half slants away, a metre down."""
     f = ripple(seed, 0.12, 0.4)
+    r = 0.012 if over else 0.016
+    flat = max(0.0, over / 2 + 0.004 - r)
+    lift = 0.005 - r if over else 0.0
 
     def at(a, b):
         s = (b - 0.42) * h * 1.7
         x = (a - 0.5) * w
-        r = 0.016
-        if abs(s) < r * 1.57:
-            return x, r * math.cos(s / r), -r * math.sin(s / r) * (1 if s else 0)
-        d = abs(s) - r * 1.57
-        return x + 0.004 * f(s, x), -d, -math.copysign(r + 0.004 * f(x, d) + 0.004, s)
-    k.sheet(at, 6, 24, mat, both=True)
+        q = abs(s) - flat
+        if q < 0:
+            return x, r + lift, -s
+        if q < r * math.pi / 2:
+            return x, lift + r * math.cos(q / r), -math.copysign(flat + r * math.sin(q / r), s)
+        d = q - r * math.pi / 2
+        return x + 0.004 * f(s, x), lift - d, -math.copysign(flat + r + 0.004 * f(x, d) + 0.004 + (lean * d if s < 0 else 0), s)
+    k.sheet(at, 6, 28 if over else 24, mat, both=True)
 
 
 def bed(k, w=1.8, l=2.05, cover="linen_natural", under="linen_white2", head="boucle_grey", throw="knit_rust", pillows=2, seed=2):
@@ -573,28 +627,23 @@ def bed(k, w=1.8, l=2.05, cover="linen_natural", under="linen_white2", head="bou
         rest = max(0.0, a - e + r - r * math.pi / 2)
         return math.copysign(e - r + r * math.sin(q) + 0.05 * rest, s), r * (1 - math.cos(q)) + rest
 
-    def duvet(a, b):
-        s = (2 * a - 1) * (hw + drop)
-        t = turn_at + (z0 - 0.17 - turn_at) * b
-        x, dx = over(s, hw)
-        far = max(0.0, z0 - 0.01 + r - t)
+    def lie(s, t, out=0.0):
+        """Where the duvet lies: `s` across the bed from its middle, `t` along it; `out`: that far over it."""
+        x, dx = over(s, hw + out)
+        far = max(0.0, z0 - 0.01 - out + r - t)
         q = min(far / r, math.pi / 2)
         dz = r * (1 - math.cos(q)) + max(0.0, far - r * math.pi / 2)
-        z = t if far == 0 else z0 - 0.01 + r - r * math.sin(q) - 0.03 * dz
+        z = t if far == 0 else z0 - 0.01 - out + r - r * math.sin(q) - 0.03 * dz
         flat = 1 - smooth(0.0, 0.1, dx + dz)
         full = 0.028 * (1 - (min(1, abs(s) / hw)) ** 4) + 0.024 * f(s, t) * (0.35 + 0.65 * flat) + 0.007 * g(s, t)
         hang = 0.018 * math.sin(t * 11 + f(s, t) * 2) * smooth(0.06, 0.2, dx) * (1 if s > 0 else -1)
-        return x + hang, top + full - max(dx, dz) - 0.35 * min(dx, dz) * (dx > 0.02 and dz > 0.02), z
-    k.sheet(duvet, 30, 26, cover, out=(0, -4, z0 / 2))
+        return x + hang, top + out + full - max(dx, dz) - 0.35 * min(dx, dz) * (dx > 0.02 and dz > 0.02), z
+    k.sheet(lambda a, b: lie((2 * a - 1) * (hw + drop), turn_at + (z0 - 0.17 - turn_at) * b), 30, 26, cover, out=(0, -4, z0 / 2))
 
     def fold(a, b):
         s = (2 * a - 1) * (hw + drop * 0.86)
-        x, dx = over(s, hw + 0.012)
-        q = (b - 0.5) * 2
-        t = turn_at + 0.015 - 0.15 * abs(b * 2 - 0) * 0.5 + 0.0
-        full = 0.028 * (1 - (min(1, abs(s) / hw)) ** 4) + 0.02 * f(s, turn_at) + 0.006 * g(s, t * 2)
-        round_ = math.sin(math.pi * min(1.0, b * 1.0)) ** 0.6
-        return x, top + full + 0.034 * round_ - dx - 0.004, turn_at + 0.045 - 0.27 * b
+        x, y, z = lie(s, turn_at + 0.045 - 0.27 * b, 0.012)
+        return x, y + 0.03 * math.sin(math.pi * b) ** 0.6 * (1 - smooth(hw - 0.05, hw + 0.1, abs(s))) - 0.004, z
     k.sheet(fold, 30, 8, under, out=(0, -4, z0 / 2))
     each = w / pillows if pillows > 1 else min(w, 0.75)
     for i in range(pillows):
@@ -606,10 +655,7 @@ def bed(k, w=1.8, l=2.05, cover="linen_natural", under="linen_white2", head="bou
     if throw:
         def plaid(a, b):
             s = (2 * a - 1) * (hw + drop * 0.8)
-            x, dx = over(s, hw + 0.022)
-            t = z0 + 0.62 - 0.42 * b + 0.03 * math.sin(2.2 * s + 1)
-            full = 0.028 * (1 - (min(1, abs(s) / hw)) ** 4) + 0.024 * f(s, t) + 0.007 * g(s, t)
-            return x + 0.012 * math.sin(t * 17) * smooth(0.06, 0.2, dx) * (1 if s > 0 else -1), top + full + 0.013 + 0.006 * g(t * 2, s) - dx, t
+            return lie(s, z0 + 0.62 - 0.42 * b + 0.03 * math.sin(2.2 * s + 1), 0.015 + 0.004 * math.sin(math.pi * b))
         k.sheet(plaid, 28, 9, throw, out=(0, -4, z0 / 2))
 
 
@@ -782,7 +828,7 @@ def trailing_pot(k, drop=0.5, vines=8, seed=1, mat="ceramic", r=0.07):
 
 
 def herbs(k, seed=2, mat="terracotta", tone="leaf"):
-    """A little pot of kitchen herbs."""
+    """A little pot of herbs."""
     pot(k, 0.055, 0.095, mat)
     rnd = np.random.default_rng(seed)
     for i in range(26):
@@ -880,9 +926,9 @@ def mug(k, mat="ceramic_sand"):
     bent(k, [(0.036, 0.068, 0), (0.06, 0.066, 0), (0.063, 0.04, 0), (0.036, 0.02, 0)], 0.0045, mat, 4, 6)
 
 
-# ---------------------------------------------------------------- kitchen things
+# ---------------------------------------------------------------- for cooking
 def tap(k, h=0.34, reach=0.21, mat="black_metal"):
-    """A tall kitchen tap, its spout to -z, its lever at the right."""
+    """A tall tap, its spout to -z, its lever at the right."""
     k.lathe([(0, 0), (0.026, 0), (0.026, 0.008), (0.018, 0.012), (0.018, 0.075), (0.0125, 0.08)], mat, 18, hard=0.9)
     r = reach / 2
     pts = [(0, 0.07, 0), (0, h - r, 0)] + [(0, h - r + r * math.sin(a), -r + r * math.cos(a)) for a in np.linspace(0.25, math.pi, 9)] + [(0, h - r - 0.07, -reach)]
@@ -967,7 +1013,18 @@ def pan_(k, r=0.13, h=0.09, mat="black_metal", lid=True):
         bent(k, [(s * r, h - 0.02, -0.035), (s * (r + 0.035), h - 0.012, -0.025), (s * (r + 0.035), h - 0.012, 0.025), (s * r, h - 0.02, 0.035)], 0.006, mat, 4, 7)
 
 
-# ---------------------------------------------------------------- bathroom
+# ---------------------------------------------------------------- for washing
+def tub(k, w=0.68, l=1.65, h=0.56, mat="ceramic", clad=None):
+    """A bath, its long way along z: a straight skirt, a soft rim, its hollow with a sloping back at +z. `clad`: what its skirt is made of."""
+    ring = lambda a, b, r, y, z=0.0: soft_ring(a, b, r, 0, z, 5, y)
+    loft(k, cut_rings([ring(w - 0.02, l - 0.02, 0.02, 0.0), ring(w - 0.02, l - 0.02, 0.02, h * 0.5), ring(w - 0.02, l - 0.02, 0.02, h - 0.03)], 0.25), clad or mat, ends=(False, False))
+    loft(k, cut_rings([ring(w - 0.02, l - 0.02, 0.02, h - 0.032), ring(w, l, 0.03, h - 0.03), ring(w, l, 0.03, h - 0.007), ring(w - 0.014, l - 0.014, 0.025, h)], 0.25), mat, ends=(False, False))
+    loft(k, cut_rings([ring(w - 0.014, l - 0.014, 0.025, h), ring(w - 0.1, l - 0.12, 0.09, h), ring(w - 0.118, l - 0.14, 0.09, h - 0.014), ring(w - 0.15, l - 0.24, 0.1, h * 0.6, -0.03), ring(w - 0.2, l - 0.4, 0.11, 0.17, -0.06),
+                       ring(w - 0.27, l - 0.52, 0.1, 0.125, -0.07)], 0.2), mat, ends=(False, True), inside=True)
+    with k.at(0, 0.126, -l / 2 + 0.34):
+        k.lathe([(0, 0.006), (0.024, 0.006), (0.028, 0.0)], "black_metal", 20, hard=0.8)
+
+
 def basin_bowl(k, r=0.19, h=0.115, mat="ceramic"):
     """A round basin that stands on its worktop."""
     k.lathe([(0, 0), (r * 0.62, 0), (r * 0.7, 0.006), (r * 0.93, h * 0.6), (r, h - 0.004), (r - 0.003, h), (r - 0.008, h - 0.003), (r * 0.88, h * 0.6), (r * 0.6, 0.026), (0.022, 0.02), (0.022, 0.012), (0, 0.012)], mat, 40, hard=0.8)
@@ -1083,7 +1140,7 @@ def folded(k, n=4, w=0.32, d=0.26, mats=("towel", "towel_grey"), t=0.045, seed=1
         y += h - 0.004
 
 
-# ---------------------------------------------------------------- hall, storage, laundry
+# ---------------------------------------------------------------- coats, storage, washing
 def coat(k, mat="wool_grey", color=None, long=0.95, seed=1):
     """A coat on a hook (at the origin, the wall at z 0)."""
     f = ripple(seed, 0.2, 0.7)
@@ -1239,25 +1296,54 @@ def shelf_fill(k, x0, x1, y, z, deep, room, seed, full=0.75):
             x += 0.05
 
 
+def garment(k, x, kind, L, half, t, mat, color, seed=1):
+    """One thing on a hanger, seen from its edge: its hook, sloping shoulders, folds that run down it, a sleeve at its front."""
+    rnd = np.random.default_rng(seed)
+    k.sweep([(x, 0.0165, -0.006), (x, 0.019, 0.004), (x, 0.012, 0.014), (x, -0.012, 0.01), (x, -0.03, 0.0), (x, -0.07, 0)], 0.0017, "steel", sides=5)
+    ph, fold = rnd.uniform(0, 6.28, 3), rnd.uniform(26, 38)
+    folded = kind == "trousers"
+    wave = lambda z, q: (0.0015 + 0.0075 * q) * math.sin(z * fold + ph[0]) + 0.004 * q * math.sin(z * 11 + ph[1])
+    if folded:                                                    # over the hanger's bar: no shoulders, a straight fold
+        at, wide, thick = (0, 0.03, 0.5, 1), (0.96, 1, 1, 1), (0.35, 1, 0.9, 0.95)
+    else:
+        a = 0.105 / L
+        at, wide, thick = (0, a * 0.25, a * 0.6, a, 0.5, 1), (0.2, 0.34, 0.74, 1, 0.97, 1.06 if kind == "long" else 1.0), (0.7, 0.9, 0.85, 0.8, 1, 1.15)
+    top = -0.075 if folded else -0.052
+    rings = []
+    for q in (0, 0.03, 0.4, 0.75, 1) if folded else (0, a * 0.25, a * 0.6, a, 0.32, 0.55, 0.8, 1):
+        hw, th = half * float(np.interp(q, at, wide)), t / 2 * float(np.interp(q, at, thick))
+        ring = []
+        for u in np.linspace(0, 2 * math.pi, 19)[:-1]:
+            z = hw * math.copysign(abs(math.sin(u)) ** 0.8, math.sin(u))
+            ring.append((x + wave(z, q) + th * math.cos(u), top - L * q - 0.008 * q * q * math.sin(z * 13 + ph[2]), z))
+        rings.append(ring)
+    loft(k, rings, mat, color)
+    if kind in ("shirt", "jacket", "knit"):
+        S = min(0.6, L * 0.82)
+        sleeve = []
+        for q in (0, 0.12, 0.4, 0.7, 0.94, 1):
+            z = -half - 0.012 + 0.03 * (1 - smooth(0, 0.15, q)) + 0.012 * math.sin(3 * q)
+            wide_, th = (0.05, 0.062, 0.055, 0.047, 0.04, 0.04)[(0, 0.12, 0.4, 0.7, 0.94, 1).index(q)], t * (0.3 if q == 0 else 0.42)
+            sleeve.append([(x + 0.004 * math.sin(5 * q + ph[1]) + th * math.cos(u), top - 0.1 - S * q, z + wide_ * math.sin(u)) for u in np.linspace(0, 2 * math.pi, 11)[:-1]])
+        loft(k, sleeve, mat, color)
+
+
 def rail_of_clothes(k, w=1.0, seed=1, long=0.95):
-    """Clothes on hangers under a rail along x, side by side, seen from their edge."""
+    """Clothes on hangers under a rail along x, sorted as people sort them: what is light, what is warm, trousers, what is long."""
     rnd = np.random.default_rng(seed)
     dowel(k, (-w / 2, 0, 0), (w / 2, 0, 0), 0.0125, "black_metal", 10)
-    tones = ("#2f3a47", "#d9d3c6", "#6f7a6c", "#8d5a44", "#43464b", "#b9ab93", "#5b6d7c", "#e6e1d7", "#7d3f3a", "#a4a7a5")
-    x = -w / 2 + 0.04
-    while x < w / 2 - 0.03:
-        t, L, half = rnd.uniform(0.022, 0.042), long * rnd.uniform(0.62, 1.0), rnd.uniform(0.2, 0.235)
-        c, m = tones[int(rnd.integers(len(tones)))], ("linen_natural", "knit_cream", "wool_grey")[int(rnd.integers(3))]
-        k.sweep([(x, 0.02, 0), (x, -0.045, 0), (x, -0.07, 0)], 0.0018, "steel", sides=4)
-        f = ripple(int(rnd.integers(999)), 0.12, 0.5)
-        rings = []
-        for q in np.linspace(0, 1, 8):
-            y = -0.065 - L * q
-            hw = float(np.interp(q, (0, 0.05, 0.14, 0.5, 1), (0.05, 0.13, half, half * 0.95, half * 1.02)))
-            y -= 0.0
-            rings.append([(x + t / 2 * math.cos(a) * (1 + 0.5 * f(math.sin(a), q * 2)), y, hw * math.sin(a)) for a in np.linspace(0, 2 * math.pi, 15)[:-1]])
-        loft(k, rings, m, c)
-        x += t + rnd.uniform(0.006, 0.02)
+    sorts = (("shirt", 0.34, 0.74, 0.205, 0.024, "linen_natural", ("#e9e6df", "#c5d0da", "#f0ede6", "#8d9dac", "#dcdfe0", "#b4beb0")),
+             ("knit", 0.5, 0.68, 0.21, 0.034, "knit_cream", ("#b7a68f", "#6f7468", "#dcd4c6", "#4c525b")),
+             ("jacket", 0.64, 0.78, 0.225, 0.046, "wool_grey", ("#3a424d", "#5a5750", "#2b2f36")),
+             ("trousers", 0.8, 0.62, 0.15, 0.03, "linen_natural", ("#3a4657", "#8f856f", "#33353a", "#5d6470")),
+             ("long", 1.0, 1.0, 0.205, 0.028, "linen_natural", ("#7d8b84", "#303a49", "#a98e80", "#cfc6b8")))
+    x = -w / 2 + 0.05
+    while x < w / 2 - 0.045:
+        q = (x + w / 2) / w
+        kind, _, L, half, t, mat, tones = next(z for z in sorts if q <= z[1])
+        t *= rnd.uniform(0.85, 1.2)
+        garment(k, x + t / 2, kind, min(long, 1.1) * L * rnd.uniform(0.93, 1.06), half * rnd.uniform(0.95, 1.03), t, mat, tones[int(rnd.integers(len(tones)))], seed=int(rnd.integers(9999)))
+        x += t + rnd.uniform(0.012, 0.03)
 
 
 # ---------------------------------------------------------------- doors, windows
@@ -1289,6 +1375,18 @@ def door_lining(k, w, h, thick, mat="door_white", face=0.055):
         for x0, x1 in ((-face, 0.0), (w, w + face)):
             k.box(x0, x1, 0, h + face, z0, z1, mat, r=0.0015, grain="y")
         k.box(0.0, w, h, h + face, z0, z1, mat, r=0.0015)
+
+
+def half_lining(k, w, h, thick, mat="door_white", face=0.055):
+    """One room's half of `door_lining`: from the leaf's middle (z 0) to -z, for a frame that is seen from two rooms."""
+    t, d = 0.018, thick / 2 + 0.008
+    for x0, x1, f in ((-0.002, t - 0.002, "-x"), (w - t + 0.002, w + 0.002, "+x")):
+        k.box(x0, x1, 0, h, -d, 0, mat, r=0.0015, grain="y", skip="+z " + f)
+    k.box(t - 0.002, w - t + 0.002, h - t, h, -d, 0, mat, r=0.0015, skip="+z +y")
+    z0, z1 = -thick / 2 - 0.01, -thick / 2
+    for x0, x1 in ((-face, 0.0), (w, w + face)):
+        k.box(x0, x1, 0, h + face, z0, z1, mat, r=0.0015, grain="y", skip="+z")
+    k.box(0.0, w, h, h + face, z0, z1, mat, r=0.0015, skip="+z")
 
 
 def window_frame(k, w, h, splits=(), bars=(), depth=0.07, face=0.058, mat="anthracite", handle=(), door=False):

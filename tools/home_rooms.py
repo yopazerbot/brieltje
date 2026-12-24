@@ -182,7 +182,7 @@ class Home:
             edge = [(0.0, y0), (0.0, y1 - r), (r * 0.3, y1 - r * 0.3), (r, y1)]
         inner = rim(k, ring, edge, mat)
         if under:
-            k.slab(list(Polygon(ring).buffer(-0.001, join_style="mitre").exterior.coords)[:-1], y0, y0 + 0.0005, mat, r=0, under=True)
+            k.slab(list(Polygon(ring).buffer(-0.001 - edge[0][0], join_style="mitre").exterior.coords)[:-1], y0, y0 + 0.0005, mat, r=0, under=True)
         self.top(key, inner, y1, mat, grain)
         return k
 
@@ -380,7 +380,7 @@ class Home:
         self.places.append(dict(piece=key, room=room, u=0.0, d=0.0, y=0.0, turn=0.0, season=season))
         return k
 
-    def put(self, draw, u, d, turn=0.0, y=0.0, room=None, season=None, **more):
+    def put(self, draw, u, d, /, turn=0.0, y=0.0, room=None, season=None, **more):
         """A piece in its place: `draw(kit, **more)` builds it, once for the same `more`. `turn`: 0 looks to -d (the road), 90 to +u."""
         name = draw.__name__ + (json.dumps(more, sort_keys=True) if more else "")
         if name not in self.pieces:

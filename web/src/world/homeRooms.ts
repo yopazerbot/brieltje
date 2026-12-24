@@ -176,8 +176,7 @@ export class HomeRooms {
     const home = new THREE.Vector3(head.origin[0], head.ground, head.origin[1]);
     this.corner.set(home.x + head.corner[0], home.y, home.z + head.corner[1]);
     const [lamps, day, way, seen] = (['lamps', 'day', 'way', 'seen'] as const).map((k) => pictureOf(pictures[k]));
-    way.dispose();
-    const look = new CafeRoomsLook(head, { lamps, day, seen, art: null }, this.corner, homeLook(id, surfaces));
+    const look = new CafeRoomsLook(head, { lamps, day, seen, way, art: null }, this.corner, homeLook(id, surfaces));
     const air = new HomeAir(head, volume, this.corner, look.strengths, id);
     const group = new THREE.Group();
     const glassware = new THREE.Group();
@@ -242,7 +241,7 @@ export class HomeRooms {
         aside.add(proxy);
       }
       await prepare(aside).catch(() => undefined);
-      for (const t of [surfaces.oak, surfaces.relief, lamps, day, seen]) {
+      for (const t of [surfaces.oak, surfaces.relief, lamps, day, way, seen]) {
         renderer.initTexture(t);
         await idle();
       }
