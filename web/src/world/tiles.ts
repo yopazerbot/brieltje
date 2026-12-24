@@ -4,6 +4,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { Surroundings } from './houseData';
 import { phone } from '../device';
 import { divide, FULL, holds, seenFirst, STEP, type Wedge, wedgeOf, widen, within as nearby } from './treeReach';
+import { type Cells, drawInCells, drawInView, drawRest, LEAST, mergeInCells, plain } from './viewCells';
 
 /**
  * The surroundings in tiles of TILE metres, centred on the plot's middle (tools/build_house.py
@@ -26,6 +27,9 @@ import { divide, FULL, holds, seenFirst, STEP, type Wedge, wedgeOf, widen, withi
  *
  * The sun's real-time shadow map covers a few dozen metres (world/sunShadow.ts), so in the shadow pass
  * each set's meshes draw only the tiles round the map's middle (shadowAt).
+ *
+ * Within the shown tiles a merged mesh draws only its cells in view, of the picture being made (world/viewCells.ts): your
+ * eye's, a mirror's, the sun's for its shadow map.
  */
 
 /**
@@ -70,6 +74,8 @@ const HALF = (TILE / 2) * (Math.abs(UX) + Math.abs(UZ));
 const SHADOW = 160;
 /** Metres: the draw distance of small details. */
 const DETAIL = 400;
+/** The merged meshes in cells, only those in view drawn (world/viewCells.ts). In the dev build `?nocells` draws them whole, to compare. */
+const CELLS = !(import.meta.env?.DEV && new URLSearchParams(location.search).has('nocells'));
 /** Metres: the tiles that can hold a tree in full (Piece `lod`): the one you are in and those whose edge you are near. */
 const TREES = 60;
 
@@ -281,11 +287,14 @@ export class Tiles {
     for (const { per } of merged.values()) for (const geos of per) for (const g of geos) uses.set(g, (uses.get(g) ?? 0) + 1);
     for (const { piece, per } of merged.values()) {
       const list = per.flat();
-      const geometry = list.length > 1 ? mergeGeometries(list) : list[0];
-      if (list.length > 1) list.forEach((g) => g.dispose());
       const size = (g: THREE.BufferGeometry) => g.index?.count ?? g.attributes.position.count;
-      const offsets = [0];
-      for (const geos of per) offsets.push(offsets[offsets.length - 1] + geos.reduce((s, g) => s + size(g), 0));
+      // In cells, only those in view drawn. Not what is blended (its triangles are drawn in the order they lie in, and one
+      // seen from both sides is drawn twice), nor a few triangles.
+      const cut = CELLS && !piece.material.transparent && list.reduce((s, g) => s + size(g), 0) >= LEAST * 3 && plain(list) ? mergeInCells(per) : null;
+      const geometry = cut ? cut.geometry : list.length > 1 ? mergeGeometries(list) : list[0];
+      if (list.length > 1) list.forEach((g) => g.dispose());
+      const offsets = cut ? cut.offsets : [0];
+      if (!cut) for (const geos of per) offsets.push(offsets[offsets.length - 1] + geos.reduce((s, g) => s + size(g), 0));
       // The merged pieces' arrays go now (the caller's lists of pieces still name their geometries).
       if (list.length > 1) for (const g of list) if (uses.get(g) === 1 && !this.drawn.has(g)) dropArrays(g);
       this.drawn.add(geometry);
@@ -295,15 +304,21 @@ export class Tiles {
       mesh.visible = false; // until the set is ranged (below): a frame between the steps draws none of it whole
       const run: Run = { mesh, offsets, small: piece.small };
       set.runs.push(run);
+      const cells: Cells | null = cut && cut.cells;
+      if (cells) drawInCells(mesh, cells);
       if (mesh.castShadow) {
-        // In the shadow pass only the tiles round the map's middle (and of those, the shown ones).
-        mesh.onBeforeShadow = () => {
+        // In the shadow pass only the tiles round the map's middle (and of those, the shown ones, and their cells the map takes in).
+        mesh.onBeforeShadow = (_renderer, _object, _camera, sun) => {
           const shown = run.small ? set.detail : set.shown;
           const a = Math.max(set.cast[0], shown[0]);
           const b = Math.min(set.cast[1], shown[1]);
           geometry.setDrawRange(offsets[a], b >= a ? offsets[b + 1] - offsets[a] : 0);
+          if (cells) drawInView(mesh, cells, sun, true);
         };
-        mesh.onAfterShadow = () => this.range(set, run);
+        mesh.onAfterShadow = (renderer) => {
+          if (cells) drawRest(renderer, mesh);
+          this.range(set, run);
+        };
       }
       yield;
     }
