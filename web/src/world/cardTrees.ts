@@ -585,8 +585,9 @@ export const COLUMN_HEIGHT = 7;
 
 /**
  * A columnar conifer (Leyland cypress, thuja) of the front gardens, from its foot (0) to its tip (COLUMN_HEIGHT): a
- * narrow cone, broadest a fifth of the way up, thick with upright fronds all over, darker inside. No trunk: the
- * models keep their own short one at the foot.
+ * narrow cone, broadest a fifth of the way up, thick with small upright fronds all over, darker inside. No trunk: the
+ * models keep their own short one at the foot. Inside the fronds stands a dark closed cone: such a tree is so dense that
+ * no daylight comes through it, and with the sky between its fronds it read as a green flame.
  */
 export function columnConifer(seed = 77): THREE.BufferGeometry {
   const rand = random(seed);
@@ -608,17 +609,36 @@ export function columnConifer(seed = 77): THREE.BufferGeometry {
   const shade = (p: V, depth: number) => (0.3 + 0.7 * THREE.MathUtils.smoothstep(depth, 0.2, 1.0)) * (0.8 + 0.2 * THREE.MathUtils.smoothstep(p.y / h, 0, 0.7));
   const leaves = new Parts();
   const rect = sprayRect(Spray.Spruce);
-  const green = new THREE.Color('#3f5a32');
-  for (let y = 0.25; y < h - 0.2; y += 0.2) {
+  const green = new THREE.Color('#46532f');
+  // Its closed inside, all of it one solid spot of the picture (the frond's own stem).
+  const solid: [number, number] = [rect[0] + rect[2] * 0.5, rect[1] + rect[2] * 0.06];
+  const rings: number[][] = [];
+  for (let i = 0; i <= 7; i++) {
+    const y = 0.1 + (i / 7) * (h - 0.9);
+    rings.push(Array.from({ length: 7 }, (_, k) => {
+      const a = ((k + (i % 2) / 2) / 7) * Math.PI * 2;
+      const r = radius(y) * (0.6 + rand() * 0.14);
+      const p = v3(Math.cos(a) * r, y, Math.sin(a) * r);
+      return leaves.vertex(p, shape.normal(p), solid[0], solid[1], green.clone().multiplyScalar(0.5));
+    }));
+  }
+  for (let i = 0; i < 7; i++) {
+    for (let k = 0; k < 7; k++) {
+      const [a, b, c, d] = [rings[i][k], rings[i][(k + 1) % 7], rings[i + 1][k], rings[i + 1][(k + 1) % 7]];
+      leaves.idx.push(...(i % 2 ? [a, d, b, a, c, d] : [a, c, b, b, c, d]));
+    }
+  }
+  // Small fronds, each its own way out and up; how far they stand out goes up and down round the tree, as branches do.
+  for (let y = 0.16; y < h - 0.2; y += 0.15) {
     const r = radius(y);
-    const around = Math.max(3, Math.round(r * 8));
+    const around = Math.max(4, Math.round(r * 10));
     for (let k = 0; k < around; k++) {
-      const a = (k / around) * Math.PI * 2 + y * 2.39996 + rand() * 0.4;
+      const a = (k / around) * Math.PI * 2 + y * 2.39996 + rand() * 0.5;
       const out = v3(Math.cos(a), 0, Math.sin(a));
-      const base = out.clone().multiplyScalar(r * (0.45 + rand() * 0.2)).setY(y - 0.2);
-      const along = UP.clone().multiplyScalar(0.8).addScaledVector(out, 0.5).add(anyway(rand).multiplyScalar(0.2)).normalize();
-      const s = Math.max(0.3, 0.75 * Math.min(1, r + 0.3)) * (0.85 + rand() * 0.3);
-      card(leaves, base, along, crossing(along, rand), s, s * 0.8, rect, green.clone().multiplyScalar(0.88 + rand() * 0.24), shape, shade);
+      const base = out.clone().multiplyScalar(r * (0.5 + 0.1 * Math.sin(a * 3 + y * 1.7) + rand() * 0.16)).setY(y - 0.16);
+      const along = UP.clone().multiplyScalar(0.75).addScaledVector(out, 0.35 + rand() * 0.5).add(anyway(rand).multiplyScalar(0.3)).normalize();
+      const s = Math.max(0.26, 0.56 * Math.min(1, r + 0.3)) * (0.75 + rand() * 0.5);
+      card(leaves, base, along, crossing(along, rand), s, s * 0.8, rect, green.clone().multiplyScalar(0.8 + rand() * 0.4), shape, shade);
     }
   }
   // The tip.
