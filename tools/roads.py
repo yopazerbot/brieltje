@@ -12,7 +12,8 @@ data/street.json (the buildings, the pavings, the hedges), web/src/data/house_sh
   centre line (LANE) and rounds the corners; every point carries the highest speed there (km/h):
   50 on the open road, 30 within 200 m of the church (the village centre, the school), less in bends
   (at most 1.8 m/s2 sideways) and 25 at a junction. The browser makes the timetable from these.
-- parked: cars on the drives and yards of the houses in the road band and the outer village streets
+- parked: cars on the drives and yards of the houses in the road band and the outer village streets (those within
+  540 m of our home come from tools/drive_cars.mjs, run after this)
   (`mine`): on about half the pavings big enough, clear of the buildings and the road, as near the
   house as fits; kind (0 hatchback, 1 estate, 2 van) and paint by a hash of the place, so they
   don't change when the data does elsewhere.
@@ -816,6 +817,8 @@ def only_football():
     fc = json.loads((ROOT / "web" / "shared" / "football.json").read_text(encoding="utf-8"))
     out = json.loads(OUT.read_text(encoding="utf-8"))
     was = len(out["parked"])
+    if out.pop("near", 0):
+        sys.exit("take the cars round our home away first (git checkout), then run node tools/drive_cars.mjs after this")
     football_things(out, fc)
     OUT.write_text(json.dumps(out, separators=(",", ":"), ensure_ascii=False), encoding="utf-8", newline="\n")
     print(f"{was} parked cars, now {len(out['parked'])}")
@@ -903,6 +906,7 @@ def main():
           f"{len(out['parked'])} parked cars, {len(out['plates'])} name plates, {len(out['signs'])} sign poles "
           f"({sum(len(s) for p in out['signs'] for _, s in p[3])} signs), {len(out['stops'])} bus stops, "
           f"{len(out['boxes'])} letterboxes, {len(out['bikes'])} bikes")
+    print("now run node tools/drive_cars.mjs: the cars on the drives round our home come after these")
     debug(out, area, road, buildings_list, g, nodes)
 
 

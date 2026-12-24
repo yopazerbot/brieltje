@@ -894,6 +894,7 @@ file's opening comment; run it again after adding, moving or removing a module.
 - `tools/dev/zombie_waves_mp.mjs`: The Zombies game's waves with a character of their own, together, in two pages, through a dev server whose proxy points at a throwaway game server...
 - `tools/dog.py`: A small dog for the homes' insides (web/src/world/pets.ts), posed from a sculpted CC0 model.
 - `tools/dormer_house.py`: Build the exterior with Blender: blender -b -P tools/dormer_house.py -- output.glb [editable.blend].
+- `tools/drive_cars.mjs`: Cars on the drives round our home (web/src/data/roads.json, parked).
 - `tools/everyday.py`: The players in everyday clothes: people made as the near villagers are (tools/crowd.py), on the players' skeleton.
 - `tools/facades.py`: Facades and gardens of the neighbouring houses (the data has only their outlines and heights).
 - `tools/fanlight.py`: Build the old bungalow's front door fanlight in Blender: a sunburst fanlight in a stone arch.

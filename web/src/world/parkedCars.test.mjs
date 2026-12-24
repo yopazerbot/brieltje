@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { boxDistance, makeSolids } from '../../shared/parking.mjs';
+import { makeTerrain } from '../../shared/terrain.mjs';
 
 // The cars parked on the drives (tools/roads.py writes them to roads.json; world/traffic.ts draws them).
 const roads = JSON.parse(readFileSync(new URL('../data/roads.json', import.meta.url), 'utf8'));
@@ -51,4 +53,26 @@ test('no two parked cars overlap or stand closer than 0.7 m (room to open a door
     }
   }
   assert.deepEqual(close, []);
+});
+
+test('the cars on the drives round our home (tools/drive_cars.mjs): last in the list, off our street, clear of walls, level, out of the way', () => {
+  const read = (file) => JSON.parse(readFileSync(new URL(file, import.meta.url), 'utf8'));
+  const village = read('../data/village.json');
+  const terrain = makeTerrain(read('../../shared/terrain.json'));
+  const prisms = [...village.prisms, ...read('../data/house_shell.json').surroundings.prisms, ...Object.values(read('../data/homestreet.json').clusters).flatMap((c) => c.blocks ?? [])];
+  const solids = makeSolids(prisms, (x, z) => terrain.height(x, z));
+  const walks = read('../data/villagers.json').walks;
+  const near = roads.parked.slice(-roads.near);
+  assert.ok(roads.near > 30 && near.length === roads.near);
+  for (const car of near) {
+    const [x, z, yaw, kind] = car;
+    const [length, width] = sizes[kind];
+    const from = Math.hypot(x - 4.45, z + 3);
+    assert.ok(from > 105 && from < 560, `${car}: ${from.toFixed(0)} m from home`);
+    const y = terrain.height(x, z);
+    assert.ok(solids.boxFree(x, z, yaw, length / 2 + 0.3, width / 2 + 0.3, y + 0.25, y + 2), `${car}: against a wall or a fence`);
+    for (const [cx, cz] of outline(car)) assert.ok(Math.abs(terrain.height(cx, cz) - y) < 0.25, `${car}: a wheel in the air`);
+    const box = { x, z, yaw, halfL: length / 2, halfW: width / 2 };
+    for (const w of walks) for (let i = 0; i < w.length; i += 2) assert.ok(boxDistance(box, w[i], w[i + 1]) > 0.35, `${car}: on a pavement`);
+  }
 });
