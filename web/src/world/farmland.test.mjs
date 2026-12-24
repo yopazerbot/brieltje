@@ -65,3 +65,36 @@ test('no real tree stands in a street, a building or a field', () => {
     assert.ok(!fields.some((b) => deep(b, x, z)), `field at ${x},${z}`);
   }
 });
+
+/** Points a metre and a half apart over a ring, half a metre inside its edge. */
+const over = (ring) => {
+  const b = boxed([ring]);
+  const out = [];
+  for (let x = b.x0; x <= b.x1; x += 1.5) for (let z = b.z0; z <= b.z1; z += 1.5) if ([[0, 0], [0.5, 0], [-0.5, 0], [0, 0.5], [0, -0.5]].every(([dx, dz]) => within(b, x + dx, z + dz))) out.push([x, z]);
+  return out;
+};
+
+test('no field, no nursery\'s row and no orchard on the ground of one of the game\'s own houses', () => {
+  // The plots of the houses one walks into, and the drives and gardens the hand-made models lay (tools/farmland.py homes).
+  const plots = [];
+  const data = new URL('../data/', import.meta.url);
+  for (const f of fs.readdirSync(data).filter((n) => n.endsWith('_shell.json'))) {
+    const { plot } = read(`../data/${f}`);
+    if (plot?.length > 2) plots.push([f, plot]);
+  }
+  const models = new URL('../../public/models/', import.meta.url);
+  for (const f of fs.readdirSync(models).filter((n) => n.endsWith('.glb'))) {
+    const b = fs.readFileSync(new URL(f, models));
+    const { nodes = [] } = JSON.parse(b.subarray(20, 20 + b.readUInt32LE(12)).toString('utf8'));
+    for (const n of nodes) for (const ring of n.extras?.clear ?? []) if (ring.length > 2) plots.push([f, ring]);
+  }
+  assert.ok(plots.length > 40 && plots.some(([f]) => f === 'friends_house_shell.json') && plots.some(([f]) => f === 'molenhoek_home_shell.json'));
+  const fields = [...farm.fields.map((f) => [`${f.c ?? f.m} (farmland.json)`, boxed(f.p)]), ...farm.woods.map((p) => ['wood (farmland.json)', boxed(p)]),
+    ...village.prisms.filter((p) => p.m.startsWith('field')).map((p) => [`${p.c ?? p.m} (village.json)`, boxed(p.p)])];
+  const bad = new Set();
+  for (const [name, ring] of plots) {
+    const spots = over(ring);
+    for (const [what, b] of fields) if (spots.some(([x, z]) => within(b, x, z))) bad.add(`${what} on ${name} at ${ring[0].map(Math.round)}`);
+  }
+  assert.deepEqual([...bad], []);
+});

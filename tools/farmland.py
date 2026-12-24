@@ -24,10 +24,14 @@ nor one with much paving, nor the football ground.
 
 Clear of everything the village's data has on the ground: buildings, gardens' paving, streets, tracks, water, woods and
 the fields it has already. Only where a plot lies and what grows on it is used; nothing about who farms it. No plot of
-the game's own homes. Computers only: a phone doesn't fetch it. Run it again after a change to village.json.
+the game's own homes: not the ground of the houses that are walked into (web/src/data/*_shell.json `plot`), nor the
+drives and gardens the hand-made models lay (`clear` in web/public/models/*.glb), whether such a house stands in for one
+of the data or on open ground. Computers only: a phone doesn't fetch it. Run it again after a change to village.json, or
+after a house is put on open ground.
 """
 import json
 import math
+import struct
 from pathlib import Path
 
 import numpy as np
@@ -69,6 +73,18 @@ def taken():
             building = m.startswith("nb_") or p["y1"] > 1.5
             out.append(shape(p["p"]).buffer(0.05 if field else 3.0 if building else 0.8, join_style="mitre"))
     return out, village, ring
+
+
+def homes():
+    """The ground of the game's own houses (see above): no field, no nursery's rows and no meadow on it."""
+    rings = []
+    for f in sorted(DATA.glob("*_shell.json")):
+        rings.append(json.loads(f.read_text(encoding="utf-8")).get("plot") or [])
+    for f in sorted((ROOT / "web" / "public" / "models").glob("*.glb")):
+        b = f.read_bytes()
+        nodes = json.loads(b[20:20 + struct.unpack_from("<I", b, 12)[0]]).get("nodes", [])
+        rings += [r for n in nodes for r in n.get("extras", {}).get("clear") or []]
+    return unary_union([Polygon(r).buffer(0) for r in rings if len(r) > 2]).buffer(0.3, join_style="mitre")
 
 
 class Photo:
@@ -142,8 +158,10 @@ def main():
     # The game's own ring round the main house was made with every declared plot, by hand checked: nothing new there.
     ours = Polygon([(4.45 + 545 * math.cos(a / 32 * math.pi), -3 + 545 * math.sin(a / 32 * math.pi)) for a in range(64)])
     covers, village, ring = taken()
+    own = homes()
+    covers += street.parts_of(own, "Polygon")
     index = STRtree(covers)
-    have = unary_union([shape(m["p"]) for d in (village, ring) for m in d.get("grass", {}).get("meadows", [])])
+    have = unary_union([shape(m["p"]) for d in (village, ring) for m in d.get("grass", {}).get("meadows", [])] + [own])
     fields, meadows = [], []
 
     def add(soil, crop, row, free):
