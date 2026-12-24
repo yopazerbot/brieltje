@@ -255,11 +255,11 @@ def at_along(pts, u):
 # --------------------------------------------------------------------------------------------- bracken
 BRACKEN = {
     # The live ones: yellow-green, the pinnae's ends yellowing; their stalks green-brown.
-    "green": dict(leaf=lin("#667a2c"), tip=lin("#9c963e"), turn=lin("#8c6a32"), stalk=lin("#6a6634")),
+    "green": dict(leaf=lin("#5f6a38"), tip=lin("#8a8450"), turn=lin("#7c653e"), stalk=lin("#62603e")),
     # Dead: russet and ginger, paler towards the ends, the stalks dark brown.
-    "arch": dict(leaf=lin("#74441f"), tip=lin("#a07448"), turn=lin("#5e3a1e"), stalk=lin("#463020")),
+    "arch": dict(leaf=lin("#6b4c33"), tip=lin("#8c7056"), turn=lin("#573e2b"), stalk=lin("#453528")),
     # Collapsed and wet: darker, duller brown.
-    "flat": dict(leaf=lin("#5c381e"), tip=lin("#856044"), turn=lin("#4a2e1c"), stalk=lin("#3a2a1e")),
+    "flat": dict(leaf=lin("#553c2a"), tip=lin("#766050"), turn=lin("#463326"), stalk=lin("#392c22")),
 }
 
 
@@ -371,7 +371,7 @@ def pinna(m, rng, base, fwd, n, length, hang, col, tip_col, flat):
                 continue
             out = (side * sign * math.sin(ang) + t * math.cos(ang)).normalized()
             o1 = a + out * l - nn * (cu * l)
-            o2 = a.lerp(b, 0.72) + out * (l * 0.86) - nn * (cu * l * 1.15)
+            o2 = a.lerp(b, 0.5) + out * (l * 0.8) - nn * (cu * l * 1.15)  # drawn to a point, or the frond is a strip with notches
             if flat:
                 o1, o2 = ground(o1, 0.018), ground(o2, 0.018)
             q1 = m.v(o1, c)
@@ -403,10 +403,13 @@ def bracken(look, seed, near):
 
 
 # --------------------------------------------------------------------------------------------- bramble
-BRAMBLE_LEAF = [lin("#2c4320"), lin("#34502a"), lin("#3a5226"), lin("#2a3c1e")]
-BRAMBLE_TURNED = [lin("#5a2626"), lin("#4a2434"), lin("#664022"), lin("#53302a")]
-BRAMBLE_DEAD = [lin("#5e4a30"), lin("#4e3a26")]  # the odd leaf dead on its cane, dull brown
-LEAFLET = [(0.4, 0.3, 0.0)]  # ovate, broadest below the middle, pointed
+# Dull, as a wood is in winter: brighter than this, the green, red and purple leaves stood out like paper cut-outs.
+BRAMBLE_LEAF = [lin("#37412a"), lin("#3e4830"), lin("#434a2f"), lin("#333b27")]
+BRAMBLE_TURNED = [lin("#533730"), lin("#483435"), lin("#5c4834"), lin("#4e3b31")]
+BRAMBLE_DEAD = [lin("#5a4b39"), lin("#4b3d2e")]  # the odd leaf dead on its cane, dull brown
+# Ovate, broadest in the middle, pointed: a leaf's end leaflet, and the smaller ones beside it with a pair of corners less.
+LEAFLET = [(0.2, 0.25, 0.01), (0.55, 0.29, -0.01)]
+LEAFLET_SIDE = [(0.36, 0.3, 0.0)]
 
 
 def bramble(seed, near):
@@ -418,11 +421,11 @@ def bramble(seed, near):
     m = Mesh(f"Bramble{seed}", near, keep=0.2, grow=1.45, thin=0.02, seed=seed)
 
     def thorns(pts, radius):
-        """Prickles along a cane (near only): small hooked triangles every 6 cm, turning round it, pale red."""
+        """Prickles along a cane (near only): small hooked triangles every 9 cm, turning round it, pale red."""
         if not m.near:
             return
         length = sum((pts[i + 1] - pts[i]).length for i in range(len(pts) - 1))
-        count = int(length / 0.06)
+        count = int(length / 0.09)
         for k in range(count):
             u = (k + 0.5) / count
             p, t = at_along(pts, u)
@@ -431,7 +434,7 @@ def bramble(seed, near):
             out = (t.cross(ref).normalized() * math.cos(a) + t.cross(t.cross(ref)).normalized() * math.sin(a)).normalized()
             r = radius * (1.0 - 0.5 * u)
             base = p + out * (r * 0.8)
-            col = lin("#a0605a")
+            col = lin("#86645c")
             ids = [m.v(base - t * 0.003, scale(col, 0.8)), m.v(base + t * 0.003, scale(col, 0.8)),
                    m.v(base + out * 0.005 - t * 0.0025, col)]
             m.face(ids, out.cross(t))
@@ -459,11 +462,11 @@ def bramble(seed, near):
             return
         shared = m.v(centre, scale(base_c, 0.7))
         angles = [0, -58, 58, -110, 110] if five else [0, -62, 62]
-        lens = [0.115, 0.095, 0.095, 0.06, 0.06]
+        lens = [0.092, 0.074, 0.074, 0.05, 0.05]
         for li, ang in enumerate(angles):
             d = Matrix.Rotation(math.radians(ang + jit[li]), 3, fan_up) @ fan
             d.z += droop[li]
-            leaf(m, centre, d, d.cross(UP), lens[li] * size, LEAFLET, scale(base_c, 0.85), tip_c,
+            leaf(m, centre, d, d.cross(UP), lens[li] * size, LEAFLET_SIDE if li else LEAFLET, scale(base_c, 0.85), tip_c,
                  curl=0.15, fold=0.2, base_id=shared)
 
     canes = []
@@ -486,7 +489,7 @@ def bramble(seed, near):
             # Up steeply, over and down: a long cane's end bends back to the ground; a short one stays up.
             z = height * math.sin(math.pi * (s * 0.94 + 0.03 if long else s * 0.55)) ** 0.7
             pts.append(start + h * (reach * s) + swing * (s * s) + Vector((0, 0, z + 0.005)))
-        cane_c = vary(lin("#5a3434") if rng.random() < 0.75 else lin("#46522c"), rng, 0.1)
+        cane_c = vary(lin("#563d38") if rng.random() < 0.75 else lin("#4a4d35"), rng, 0.1)
         cane_col = lambda p, d, t, c=cane_c: scale(c, 0.75 + 0.3 * t)  # noqa: E731
         if m.near:
             tube(m, pts, [0.009 - 0.005 * i / segs for i in range(segs + 1)], 3, cane_col)
@@ -533,7 +536,7 @@ def bramble(seed, near):
 
 
 # --------------------------------------------------------------------------------------------- shrubs
-HOLLY_LEAF = [lin("#1c3018"), lin("#22381c"), lin("#2a4220"), lin("#1a2c16")]
+HOLLY_LEAF = [lin("#25311f"), lin("#2b3924"), lin("#334128"), lin("#212b1b")]
 SPINY = [(0.3, 0.3, 0.07), (0.66, 0.27, -0.06)]
 OVAL = [(0.25, 0.32, 0.0), (0.62, 0.32, 0.0)]
 
@@ -589,7 +592,7 @@ def hazel(seed, near):
     m = Mesh("Hazel", near, keep=0.5, grow=1.4, thin=0.007, seed=seed)
     bark = lin("#564a3e")
     young = lin("#664c36")
-    yellow = [lin("#b39a3a"), lin("#c2a446"), lin("#a88a34"), lin("#8c6a2e")]
+    yellow = [lin("#a08d4c"), lin("#ab9857"), lin("#94814a"), lin("#7e673c")]
     for s in range(7):
         a = 2 * math.pi * (s + rng.random() * 0.5) / 7
         h = Vector((math.cos(a), math.sin(a), 0))
@@ -630,7 +633,7 @@ def beech(seed, near):
     m = Mesh("Beech", near, keep=0.22, grow=1.9, thin=0.01, seed=seed)
     bark = lin("#64625a")
     twig_c = lin("#6a5040")
-    leaves = [lin("#8a4a22"), lin("#9c5a28"), lin("#7a421e"), lin("#a8743e"), lin("#8e5a2c")]
+    leaves = [lin("#7a563b"), lin("#876347"), lin("#6c4b34"), lin("#927256"), lin("#7e5f44")]
     height = 1.35
     stem = spine(Vector((0, 0, 0)), Vector((1, 0, 0)), [(height, 87, 80, 6)], rng, 0.35)
     tube(m, stem, [0.016 - 0.011 * i / 6 for i in range(7)], 4, lambda p, d, t: scale(bark, 0.85 + 0.2 * t), far_fat=1.2)
@@ -673,7 +676,7 @@ def beech(seed, near):
 # --------------------------------------------------------------------------------------------- fallen wood
 BARK = lin("#56483c")
 BARK_GREY = lin("#6a6256")
-MOSS = lin("#4a6624")
+MOSS = lin("#3f4a29")
 WOOD_END = lin("#a08060")
 
 
@@ -726,65 +729,104 @@ def branch(seed, near):
     return m
 
 
+def bark_at(rng, sides, rows):
+    """Old bark, near: how high each corner of a tube stands (0 in a furrow, 1 on a ridge). Ridges and furrows take
+    turns round the wood; a ridge runs on for a few rows, wanders a side over and breaks off."""
+    out = []
+    shift = 0
+    for _ in range(rows):
+        if rng.random() < 0.3:
+            shift += 1
+        out.append([max(0.0, min(1.0, (0.85 if (k + shift) % 2 else 0.12) + rng.uniform(-0.3, 0.3))) for k in range(sides)])
+    return out
+
+
+def rind(h, moss, rng):
+    """Bark's colour by how high it stands, and by the moss on it."""
+    c = mix(scale(BARK, 0.36), mix(scale(BARK, 1.05), BARK_GREY, 0.35 + 0.3 * rng.random()), h)
+    return scale(mix(c, scale(MOSS, 0.6 + 0.5 * rng.random()), moss), 0.88 + 0.24 * rng.random())
+
+
+def sawn(m, ring, centre, out, rng, circles):
+    """A sawn end: pale wood with its rings, a dark crack from the heart, grey and dirty at the rim."""
+    sides = len(ring)
+    rim = [Vector(m.verts[i]) for i in ring]
+    crack = rng.randrange(sides)
+    before = [m.v(p, scale(BARK, 0.55)) for p in rim]
+    for k, f in enumerate(circles):
+        ids = [m.v(centre + (rim[i] - centre) * f + out * 0.003,
+                   scale(mix(WOOD_END, BARK_GREY, 0.4 * f), (0.72 if k % 2 else 0.95) * (0.9 + 0.2 * rng.random()) * (0.4 if i == crack else 1.0))) for i in range(sides)]
+        for i in range(sides):
+            m.face((before[i], before[(i + 1) % sides], ids[(i + 1) % sides], ids[i]), out)
+        before = ids
+    c = m.v(centre + out * 0.003, scale(WOOD_END, 0.5))
+    for i in range(sides):
+        m.face((before[i], before[(i + 1) % sides], c), out)
+
+
 def log(seed, near):
     rng = random.Random(seed)
     m = Mesh("Log", near, seed=seed)
     length, r = 1.3, 0.16
-    sides = 10 if near else 6
-    segs = 5 if near else 1
-    pts = [Vector((-length / 2 + length * i / segs, 0, r * 0.88)) for i in range(segs + 1)]
-    radii = [r * (1 + 0.04 * math.sin(i * 2.1)) for i in range(segs + 1)]
-    near_flag, m.near = m.near, True  # the log's own sides and segments above
-    rings = tube(m, pts, radii, sides, mossy(rng, BARK, 1.0))
-    m.near = near_flag
-    # The cut ends: pale wood with its rings, a little weathered.
-    for end, ring in ((0, rings[0]), (1, rings[-1])):
-        centre = pts[-1 if end else 0]
-        out = Vector((1 if end else -1, 0, 0))
-        circles = [0.66, 0.33] if near else []
-        ids_prev = [m.v(m.verts[i], scale(BARK, 0.8)) for i in ring]
-        for k, f in enumerate(circles):
-            shade = 0.95 if k % 2 == 0 else 0.78
-            ids = [m.v(centre + (Vector(m.verts[i]) - centre) * f + out * 0.003, scale(WOOD_END, shade)) for i in ring]
-            for i in range(sides):
-                m.face((ids_prev[i], ids_prev[(i + 1) % sides], ids[(i + 1) % sides], ids[i]), out)
-            ids_prev = ids
-        c = m.v(centre + out * 0.005, scale(WOOD_END, 0.7))
-        for i in range(sides):
-            m.face((ids_prev[i], ids_prev[(i + 1) % sides], c), out)
+    sides, segs = (20, 6) if near else (6, 1)
+    bark = bark_at(rng, sides, segs + 1)
+    rings = []
+    for i in range(segs + 1):
+        # Rows of uneven length, or the breaks in the bark stand in rings.
+        x = -length / 2 + length * min(1.0, max(0.0, (i + (rng.uniform(-0.25, 0.25) if 0 < i < segs else 0)) / segs))
+        ring = []
+        for k in range(sides):
+            a = 2 * math.pi * k / sides
+            d = Vector((0, math.cos(a), math.sin(a)))
+            # Not quite round, not quite straight.
+            p = Vector((x, 0.012 * math.sin(x * 4), r * 0.86)) + d * r * (1 + 0.05 * math.sin(2 * a + 1.0) + 0.03 * math.sin(x * 5 + a))
+            if near:
+                h = bark[i][k]
+                moss = max(0.0, min(1.0, (d.z - 0.45) * 2.5)) * (1.0 if math.sin(x * 7 + seed) + 0.6 * math.sin(k * 1.9 + x * 3) > 0.75 else 0.12)
+                p = p + d * (0.02 * (h - 0.7) + 0.006 * moss) + Vector((rng.uniform(-0.03, 0.03) if 0 < i < segs else 0, 0, 0))
+                c = scale(rind(h, moss, rng), 0.72 + 0.28 * max(0.0, d.z * 0.6 + 0.4))
+            else:
+                c = scale(BARK, 0.72 + 0.28 * max(0.0, d.z))
+            ring.append(m.v(p, c))
+        rings.append(ring)
+    for i in range(segs):
+        for k in range(sides):
+            k1 = (k + 1) % sides
+            m.face((rings[i][k], rings[i + 1][k], rings[i + 1][k1], rings[i][k1]))
+    # The cut ends, a little weathered.
+    for ring, x in ((rings[0], -1), (rings[-1], 1)):
+        centre = sum((Vector(m.verts[i]) for i in ring), Vector()) / sides
+        sawn(m, ring, centre, Vector((x, 0, 0)), rng, (0.72,) if near else ())
     return m
 
 
 def stump(seed, near):
     rng = random.Random(seed)
     m = Mesh("Stump", near, seed=seed)
-    sides = 12 if near else 6
+    sides = 20 if near else 6
     height = 0.38
-    rows = [(-0.05, 1.55), (0.04, 1.3), (0.14, 1.05), (height, 1.0)] if near else [(-0.05, 1.45), (height, 1.0)]
+    rows = [(-0.05, 1.55), (0.04, 1.3), (0.14, 1.06), (0.26, 1.0), (height, 1.0)] if near else [(-0.05, 1.45), (height, 1.0)]
     r = 0.2
-    col = mossy(rng, BARK, 0.9)
+    bark = bark_at(rng, sides, len(rows))
     rings = []
-    for z, f in rows:
+    for i, (z, f) in enumerate(rows):
         ring = []
         for k in range(sides):
             a = 2 * math.pi * k / sides
             # The roots' flare in five lobes, strongest at the foot.
             lobe = 1 + (f - 1) * (0.55 + 0.45 * math.cos(5 * a + 0.7))
-            p = Vector((math.cos(a) * r * lobe, math.sin(a) * r * lobe, z))
-            ring.append(m.v(p, col(p, Vector((math.cos(a), math.sin(a), 0.6 if z < 0.1 else 0.1)), 0)))
+            d = Vector((math.cos(a), math.sin(a), 0))
+            h = bark[i][k]
+            moss = max(0.0, min(1.0, 0.75 - z * 4)) * (1.0 if math.cos(5 * a + 0.7) + rng.uniform(-0.4, 0.4) > 0.1 else 0.2)  # on the roots
+            p = d * (r * lobe + (0.022 * (h - 0.7) if near else 0)) + Vector((0, 0, z))
+            ring.append(m.v(p, rind(h, moss, rng) if near else scale(BARK, 0.75)))
         rings.append(ring)
     for i in range(len(rings) - 1):
         for k in range(sides):
             k1 = (k + 1) % sides
             m.face((rings[i][k], rings[i][k1], rings[i + 1][k1], rings[i + 1][k]))
     # The top: sawn long ago, grey at the rim, darker and rotting in the middle.
-    top = [m.v(m.verts[i], scale(BARK_GREY, 0.75)) for i in rings[-1]]
-    inner = [m.v(Vector(m.verts[i]) * Vector((0.8, 0.8, 1)) + Vector((0, 0, -0.005)), lin("#8a7058")) for i in rings[-1]]
-    centre = m.v(Vector((0.01, 0, height - 0.03)), lin("#4a3a2c"))
-    for k in range(sides):
-        k1 = (k + 1) % sides
-        m.face((top[k], top[k1], inner[k1], inner[k]), UP)
-        m.face((inner[k], inner[k1], centre), UP)
+    sawn(m, rings[-1], Vector((0.01, 0, height - 0.006)), UP, rng, (0.84, 0.5) if near else ())
     return m
 
 

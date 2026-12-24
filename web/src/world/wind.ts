@@ -237,7 +237,7 @@ export { HEDGE_KINDS, hedgeKind } from './hedgeKind'; // without three.js or the
  * The low plants through the year (world/undergrowth.ts, world/bankPlants.ts), as colours on what their models carry
  * (made at the end of November): `plantGreen(c, k)` takes the brown, rust and straw parts (red over green) back to a
  * fresh green of about the same lightness, k 0 none to 1 all (the summer); `plantWinter(c, k)` the green parts to a
- * dead brown. `plantYear` is wind.yearD: turn, bare, dull, dead.
+ * dead brown, the yellowing ends of the last green fronds with them. `plantYear` is wind.yearD: turn, bare, dull, dead.
  */
 export const PLANT_YEAR_GLSL = /* glsl */ `
   uniform vec4 plantYear;
@@ -247,7 +247,7 @@ export const PLANT_YEAR_GLSL = /* glsl */ `
   }
   vec3 plantWinter(vec3 c, float k) {
     float lum = dot(c, vec3(0.3, 0.59, 0.11));
-    return mix(c, vec3(0.3, 0.16, 0.06) * (lum / 0.1914), k * smoothstep(0.0, 0.04, c.g - c.r));
+    return mix(c, vec3(0.3, 0.17, 0.085) * (lum / 0.2), k * smoothstep(-0.055, -0.01, c.g - c.r));
   }`;
 
 /** The uniform PLANT_YEAR_GLSL reads, into a shader's (onBeforeCompile). */
