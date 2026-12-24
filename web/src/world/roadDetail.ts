@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { phone } from '../device';
 import data from '../data/roadDetail.json';
+import type { Verged } from './roadVerges';
 import type { Prism, Surroundings } from './houseData';
 import type { GroundCutter } from './groundCutter';
 import { GroundLayers, groundLayers, RANK, runNow, runSoon, weightsIn, type Cuts, type Pt } from './groundLayers';
@@ -1304,6 +1305,14 @@ export const streetRuns = (): readonly Run[] =>
     for (let k = 0; k < r.p.length / 2; k++) for (const side of sides) if (!(pf.kerb && r.k[k] & (1 << side))) q[2 * k + side] = 0;
     return { ...r, q };
   }));
+
+/** The streets with an earth verge where they have no kerb, for the grass that grows over it (world/roadVerges.ts); footpaths have none. */
+export const vergedRuns = (): Verged[] =>
+  OFF ? [] : streetRuns().flatMap((r) => {
+    const pf = PROFILES[r.pf] ?? PROFILES.asphalt;
+    const st = pf.setts && pf.gutter ? pf.gutter.w : 0; // the setts outside the carriageway
+    return pf.path || !pf.shoulder ? [] : [{ p: r.p, w: r.w, k: r.k, q: r.q.map((q) => Math.max(st, q)), verge: pf.shoulder.w, kerbs: !!pf.kerb, loose: pf.road === 'gravel' }];
+  });
 
 /** The surroundings without the road blocks (and footpaths' gravel) drawn here instead; they stay for walking on. */
 export function withRoadDetail<T extends Surroundings>(s: T): T {

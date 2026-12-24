@@ -4,13 +4,15 @@ import { groundLayers, RANK, runSoon, type Pt } from './groundLayers';
 import { groundNoise } from './groundNoise';
 import type { GroundShade } from './groundShade';
 import type { Prism } from './houseData';
+export { vergeEdges } from './roadVerges';
 import { patchMeadowLook } from './meadowLook';
 
 /**
  * The grass over the edges of loose ground, not on a phone: ploughed fields, crops, gravel yards and gravel paths ended
  * against the lawn on a line cut with a knife. Along each of those edges, wherever open grass lies beside it, a strip of
  * the lawn itself is laid over the first few hands of the ground, its far side torn into tufts and tongues, as grass
- * grows into a path nobody edges and over the headland a plough leaves. Hard paving keeps its clean line.
+ * grows into a path nobody edges and over the headland a plough leaves. So does a road's earth verge where it has no
+ * kerb. Hard paving keeps its clean line.
  */
 
 /**
@@ -23,9 +25,9 @@ const LOOSE: Record<string, typeof FIELD> = { field_soil: FIELD, field_dark: FIE
 /** Metres from the eye the strips are drawn: further off the edge is a line anyway. */
 export const REACH = 130;
 
-/** The strips' meshes, each a square of the map. `paths`: the gravel footpaths (a middle line, and half widths in turn). Made between frames. */
-export async function grassEdges(prisms: Prism[], paths: { p: number[]; w: number[] }[], height: (x: number, z: number) => number, grass: THREE.MeshStandardMaterial, shade: GroundShade, between: () => Promise<unknown>): Promise<THREE.Mesh[]> {
-  const edges: Edge[] = [];
+/** The strips' meshes, each a square of the map. `paths`: the gravel footpaths (a middle line, and half widths in turn); `verges`: the roads' (world/roadVerges.ts). Made between frames. */
+export async function grassEdges(prisms: Prism[], paths: { p: number[]; w: number[] }[], verges: Edge[], height: (x: number, z: number) => number, grass: THREE.MeshStandardMaterial, shade: GroundShade, between: () => Promise<unknown>): Promise<THREE.Mesh[]> {
+  const edges: Edge[] = [...verges];
   const loose: Pt[][] = [];
   for (const p of prisms) {
     const how = LOOSE[p.m];

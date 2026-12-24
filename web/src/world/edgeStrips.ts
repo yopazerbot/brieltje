@@ -52,6 +52,9 @@ export function* makingStrips(edges: Edge[], height: (x: number, z: number) => n
     let turn = 0;
     if (closed) for (let i = 0; i < n; i++) turn += line[i][0] * line[(i + 1) % n][1] - line[(i + 1) % n][0] * line[i][1];
     const hand = closed ? Math.sign(turn) || 1 : 1;
+    // From out on the lawn to the furthest in, a wide strip in steps, so it follows the ground.
+    const rows = Math.max(1, Math.round(into / 1.1));
+    const across = [-OUT, ...Array.from({ length: rows }, (_, r) => (into * (r + 1)) / rows)];
     for (let i = 0; i < (closed ? n : n - 1); i++) {
       const [a, b] = [line[i], line[(i + 1) % n]];
       const far = Math.hypot(b[0] - a[0], b[1] - a[1]);
@@ -74,15 +77,18 @@ export function* makingStrips(edges: Edge[], height: (x: number, z: number) => n
         const at = sq.pos.length / 3;
         for (const j of [k, k + 1]) {
           const [x, z] = [a[0] + (dx * far * j) / many, a[1] + (dz * far * j) / many];
-          for (const d of [-OUT, into]) {
+          for (const d of across) {
             const [px, pz] = [x + nx * d, z + nz * d];
             sq.pos.push(px, height(px, pz) + (d < 0 ? 0.02 : lift), pz);
             sq.way.push(d / into, there[j]);
             sq.lawn.push(x - nx * TONE, z - nz * TONE);
           }
         }
-        if (hand > 0) sq.idx.push(at, at + 1, at + 2, at + 1, at + 3, at + 2);
-        else sq.idx.push(at, at + 2, at + 1, at + 1, at + 2, at + 3);
+        for (let r = 0, w = across.length; r < w - 1; r++) {
+          const c = at + r;
+          if (hand > 0) sq.idx.push(c, c + 1, c + w, c + 1, c + w + 1, c + w);
+          else sq.idx.push(c, c + w, c + 1, c + 1, c + w, c + w + 1);
+        }
       }
     }
   }

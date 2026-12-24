@@ -210,7 +210,7 @@ import { villagePlots } from './world/villagePlots';
 import { gardenProps } from './world/gardenProps';
 import { tidyPaving } from './world/pavingTidy';
 import { Streets } from './world/plots';
-import { streetRuns } from './world/roadDetail';
+import { streetRuns, vergedRuns } from './world/roadDetail';
 import { RoadLife } from './world/roadLife';
 import { looseProps, type Mover } from './world/looseProps';
 import { RotorWash } from './world/rotorWash';
@@ -5756,7 +5756,7 @@ async function buildVillage(): Promise<void> {
   const roads = await roadsJob;
   // The grass over the edges of fields, gravel yards and gravel paths, while what lies over the lawn is still known. Not on a phone.
   const edgeMod = phone ? null : await import('./world/grassEdges').catch(() => null);
-  const grassOver = (await edgeMod?.grassEdges(drawn.prisms ?? [], streetRuns().filter((r) => r.pf === 'path_gravel'), (x, z) => house.ground + terrain.height(x, z), grassMat, groundShade, between)) ?? [];
+  const grassOver = (await edgeMod?.grassEdges(drawn.prisms ?? [], streetRuns().filter((r) => r.pf === 'path_gravel'), edgeMod.vergeEdges(vergedRuns(), [...streetRuns()]), (x, z) => house.ground + terrain.height(x, z), grassMat, groundShade, between)) ?? [];
   // A set of its own, apart from the ring's (no shadow pass: the sun's shadow is round the house); Molenhoek's far
   // stretch (tile columns from x 904 on) too, as each set draws one run of tiles along the line from the house to the church.
   // Seen from the portal the stretch is a long row of houses down the road: its tiles are drawn within 350 m (the haze
