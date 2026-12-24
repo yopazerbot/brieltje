@@ -402,6 +402,10 @@ export interface WalkIn {
   addInside(pack: EndInside, world: World, doors: Doors, glass: Glass): void;
   /** Its outline seen from above (world x, z) */
   readonly outline: [number, number][];
+  /** Its middle (x, z) */
+  readonly middle: [number, number];
+  /** Its inside's walls, floors and furniture are drawn, or not: while its rooms with their light are (world/homeRooms.ts) */
+  plain(on: boolean): void;
   /** Whether (x, z) lies inside it */
   contains(x: number, z: number): boolean;
   /** The brick house: whether (x, z) lies in its levelled plot (what stood there for the old house goes); never for the end house */
@@ -558,8 +562,10 @@ export async function loadWalkIn(renderer: THREE.WebGLRenderer, spec: WalkInSpec
   glassMat.opacity = 1;
   glassMat.forceSinglePass = true; // a thin closed pane needs no second pass (see onePass)
   const glassAll = new THREE.Mesh(new THREE.BufferGeometry(), glassMat);
+  let bare = false; // its rooms with their light are drawn in place of the plain inside
+  const furniture: THREE.Object3D[] = [];
   const drawGlass = () => {
-    const live = [...fixed, ...paneGeos.filter((_, i) => !broken.has(i))];
+    const live = [...(bare ? [] : fixed), ...paneGeos.filter((_, i) => !broken.has(i))];
     glassAll.geometry.dispose();
     glassAll.geometry = live.length ? mergeGeometries(live) : new THREE.BufferGeometry();
   };
@@ -717,7 +723,11 @@ export async function loadWalkIn(renderer: THREE.WebGLRenderer, spec: WalkInSpec
       // one not there yet is left out). No shadows from them: the sun's would fall only inside, where it is not drawn (see sunless).
       const known = new Set(ITEMS.map((item) => item.id));
       const pieces = fixtureGroup(outlined ? pack.fixtures.filter((f) => known.has(f.item)) : pack.fixtures, (m) => sunless(m), false);
-      if (pieces) local.add(pieces);
+      if (pieces) {
+        local.add(pieces);
+        furniture.push(pieces);
+        pieces.visible = !bare;
+      }
       // Its pets (their model is fetched only now, with the inside).
       if (pack.pets?.length) pets = addPets(local, pack.pets, spec.clock, spec.viewer, { look: (m) => sunless(m), prepare: spec.prepare });
 
@@ -754,6 +764,12 @@ export async function loadWalkIn(renderer: THREE.WebGLRenderer, spec: WalkInSpec
       addInsideNames(pack.names, spec.id); // its rooms' English names: for this home only
     },
     outline,
+    middle: [cx, cz],
+    plain(on) {
+      bare = !on;
+      for (const o of [plain, early, ...furniture]) o.visible = on;
+      drawGlass(); // with or without the inside's own fixed glass
+    },
     contains,
     inPlot: (x, z) => outlined && inside(x, z, data.plot),
     encloses: (x, z) => contains(x, z) || (!!data.lawn && inside(x, z, data.lawn.p)),

@@ -339,6 +339,17 @@ export class Doors {
     return this.doors.find((d) => d.spec.id === id)?.target === 1;
   }
 
+  /** Whether one can see past door `id`: open, or still on its way. */
+  ajar(id: string): boolean {
+    const door = this.doors.find((d) => d.spec.id === id);
+    return !!door && (door.open > 0.01 || door.target === 1);
+  }
+
+  /** The leaf of door `id` (its `panel`th), as it stands in the scene; null for a door not here. */
+  leaf(id: string, panel: number): THREE.Object3D | null {
+    return this.doors.find((d) => d.spec.id === id)?.panels[panel]?.mesh ?? null;
+  }
+
   /** Open or close a door because another player did (`dir`: the way a double-action door swings). */
   set(id: string, open: boolean, dir?: number): void {
     const door = this.doors.find((d) => d.spec.id === id);

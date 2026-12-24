@@ -10,8 +10,10 @@ import type { Doors } from './doors';
 import { buildFixtures } from './furnishing';
 import type { Glass } from './glass';
 import type { HomeLocks } from './homeLocks';
+import type { HomeRooms, HomeRoomsDeps, HomeRoomsSpec } from './homeRooms';
 import type { DoorSpec, FixtureSpec, PropSpec, Prism, Room } from './houseData';
 import { buildHouseMeshes } from './houseMeshes';
+import type { IndoorLight } from './indoorLight';
 import { loadProps } from './props';
 import type { EndInside, WalkIn } from './walkIn';
 
@@ -36,6 +38,8 @@ export interface InsidePack {
   /** The starting pieces of furniture in this home ([item, x, y, z, yaw]) and the layout's restore number, for playing alone */
   furniture?: [string, number, number, number, number][];
   layoutRestore?: number;
+  /** Its rooms were also made with their light (world/homeRooms.ts): true, or the ticket a page without a session asks for them with */
+  lit?: true | string;
 }
 
 export interface InsideDeps {
@@ -57,7 +61,12 @@ export interface InsideDeps {
   walkIn: (id: string) => WalkIn | null;
   /** An inside has been installed (main.ts: indoors tests, the room names, the starting furniture alone) */
   installed: (pack: InsidePack) => void;
+  /** What the homes' rooms with their light need (world/homeRooms.ts) */
+  rooms: HomeRoomsDeps;
 }
+
+/** Metres from a home where its rooms with their light start to matter (as world/homeRooms.ts FETCH) */
+const LIT_FROM = 230;
 
 /** Installs insides on the page, once for each home. */
 export class Insides {
@@ -67,6 +76,8 @@ export class Insides {
   private pending = new Map<string, EndInside & { id: string }>();
   /** The walked-into houses that are in */
   private ready = new Set<string>();
+  /** The homes whose rooms were also made with their light, by id; `rooms` once you came near on a preset that draws them */
+  private lit = new Map<string, { spec: HomeRoomsSpec; rooms: HomeRooms | null; asked: boolean }>();
 
   constructor(private deps: InsideDeps) {}
 
@@ -128,6 +139,41 @@ export class Insides {
     this.install(got);
   }
 
+  /**
+   * Each frame: the rooms with their light of the homes that have them, near the eye, on Medium and up (`fine`), in place of
+   * their plain inside. Their code comes with the first of them, so a phone and Low never fetch it.
+   */
+  update(eye: THREE.Vector3, night: number, fine: boolean, fill: IndoorLight): void {
+    for (const h of this.lit.values()) {
+      if (h.rooms) h.rooms.update(eye, night, fine, fill);
+      else if (fine && !h.asked && h.spec.open() && Math.hypot(eye.x - h.spec.at[0], eye.z - h.spec.at[1]) < LIT_FROM) {
+        h.asked = true;
+        void import('./homeRooms').then((m) => (h.rooms = new m.HomeRooms(h.spec, this.deps.rooms)), () => (h.asked = false));
+      }
+    }
+  }
+
+  /** Home `id`'s rooms with their light, once they are there (world/homeRooms.ts): their air lights what players move. */
+  litRooms(id: string): HomeRooms | null {
+    return this.lit.get(id)?.rooms ?? null;
+  }
+
+  /** Whether the eye is in a home's rooms with their light: there the light has its own soft corners (lazyPasses.ts soften). */
+  get inRooms(): boolean {
+    for (const { rooms } of this.lit.values()) if (rooms?.room) return true;
+    return false;
+  }
+
+  /** The home of `pack` may have rooms with their light: `at` its middle (x, z), `plain` draws its plain inside or not. */
+  private addLit(pack: { id: string; lit?: true | string }, at: [number, number], plain: (on: boolean) => void): void {
+    const { doors, locks } = this.deps;
+    if (!pack.lit) return;
+    this.lit.set(pack.id, {
+      spec: { id: pack.id, lit: pack.lit, at, open: () => locks.isOpen(pack.id), plain, leaf: (door, panel) => doors.leaf(door, panel), ajar: (door) => doors.ajar(door) },
+      rooms: null, asked: false,
+    });
+  }
+
   /** The village has loaded the walked-into house `id`: its inside goes in if it came before. */
   walkInReady(id: string): void {
     this.ready.add(id);
@@ -174,6 +220,7 @@ export class Insides {
     const house = this.deps.walkIn(pack.id);
     if (!house) return;
     house.addInside(pack, this.deps.world, this.deps.doors, this.deps.glass);
+    this.addLit(pack as EndInside & Pick<InsidePack, 'id' | 'lit'>, house.middle, (on) => house.plain(on));
   }
 }
 

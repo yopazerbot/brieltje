@@ -1,0 +1,188 @@
+import * as THREE from 'three';
+import type { LookExtra } from './cafeRoomsLook';
+
+/**
+ * What the homes' rooms are made of (world/homeRooms.ts), more than the café's look has (world/cafeRoomsLook.ts, which draws
+ * them): real oak, planks of it, lacquered fronts, stone worktops, linen, bouclé, wool rugs, knitted throws, limewash, large
+ * tiles. Each is drawn from metres along and across its grain (KINDS and MATS of tools/home_rooms.py).
+ *
+ * Two pictures come with it, shared by every home and fetched with the first one's rooms: the oak veneer of the stairs, and
+ * the relief of what is woven, looped, tufted, knitted and trowelled (tools/home_textures.py).
+ */
+
+/** The squares of the relief picture, in its order, and how many metres each covers */
+const RELIEF = ['linen', 'boucle', 'rug', 'knit', 'plaster'];
+const SQUARE = 512;
+
+export interface HomeSurfaces {
+  oak: THREE.Texture;
+  relief: THREE.DataArrayTexture;
+}
+
+const PARS = /* glsl */ `
+uniform sampler2D hmOak;
+uniform mediump sampler2DArray hmRelief;
+// How high a surface stands at \`g\` in the square \`which\` of the relief, \`metres\` wide; \`lean\` gets its slopes.
+float hmRise( float which, vec2 g, float metres, float deep, inout vec2 lean ) {
+  vec3 t = texture( hmRelief, vec3( g / metres, which ) ).rgb;
+  lean += ( 1.0 - 2.0 * t.rg ) * deep;
+  return t.b;
+}
+float hmTone( vec2 p ) { return dot( texture2D( hmOak, p ).rgb, vec3( 0.58, 0.88, 1.54 ) ); } // 1 on average
+// Oak in the tone wanted: the veneer's own figure, no two boards (\`id\`) from the same spot of it.
+vec3 hmWood( vec3 c, float along, float across, float id, float strong, inout float rough, inout vec2 lean ) {
+  vec2 p = vec2( across + id * 5.31, along + id * 13.7 ) / 1.83;
+  vec3 k = texture2D( hmOak, p ).rgb / vec3( 0.576, 0.381, 0.216 );
+  float tone = dot( k, vec3( 0.3333 ) ), near = 1.0 - smoothstep( 0.0012, 0.006, max( fwidth( across ), 1e-5 ) );
+  if ( near > 0.0 ) lean += clamp( vec2( hmTone( p + vec2( 0.0, 0.0009 ) ) - tone, hmTone( p + vec2( 0.0006, 0.0 ) ) - tone ) * 0.55, -0.25, 0.25 ) * near;
+  rough += 0.3 * ( 1.0 - tone );
+  return c * pow( k, vec3( strong ) ) * ( 0.97 + 0.06 * spN( vec2( along * 0.17, across * 0.6 ) + id ) );
+}
+float hmLine( float off, float half_, float px ) { return ( 1.0 - smoothstep( half_, half_ + px * 1.4, off ) ) * min( 1.0, 2.0 * half_ / px + 0.06 ); }
+`;
+
+/** Kinds that things and faces have both. */
+const BOTH = /* glsl */ `
+  else if ( spKind == K_OAK ) c = hmWood( c, g.x, g.y, 0.0, 1.2, spRough, spLean );
+  else if ( spKind == K_MATT ) {
+    // Lacquer: an even skin, here and there a hand's breath on it.
+    float near = 1.0 - smoothstep( 0.0006, 0.003, px );
+    c *= 0.98 + 0.03 * spN( g * 0.7 );
+    spRough += 0.12 * ( spN( g * 1.9 ) - 0.5 );
+    spLean += spRise( g * 21.0 ) * 0.05 * near;
+  } else if ( spKind == K_QUARTZ ) {
+    float soft_ = spN( g * 1.1 ), near = 1.0 - smoothstep( 0.0008, 0.004, px ), bent = spN( g * 1.7 );
+    float v = abs( spN( g * 0.5 + bent * 0.24 ) - 0.5 ), w = abs( spN( g * 1.3 - bent * 0.3 + 0.37 ) - 0.5 );
+    c *= 0.965 + 0.04 * soft_ + 0.07 * ( spN( g * 41.0 ) - 0.5 ) * near;
+    c = mix( c, c * vec3( 0.74, 0.72, 0.7 ), max( ( 1.0 - smoothstep( 0.0, 0.03, v ) ) * smoothstep( 0.3, 0.75, soft_ ), 0.35 * ( 1.0 - smoothstep( 0.0, 0.018, w ) ) * smoothstep( 0.7, 0.3, soft_ ) ) * 0.55 );
+    spRough *= 0.85 + 0.35 * spN( g * 2.1 );
+  } else if ( spKind == K_CONCRETE ) {
+    float big = spN( g * 0.31 ), mid = spN( g * 1.7 + 0.3 ), near = 1.0 - smoothstep( 0.0008, 0.005, px );
+    float pit = smoothstep( 0.86, 0.94, spN( g * 5.3 ) ) * near;
+    c *= ( 0.86 + 0.24 * big ) * ( 0.93 + 0.13 * mid ) * ( 0.97 + 0.06 * spN( g * 9.0 ) ) * ( 1.0 - 0.4 * pit );
+    spRough += 0.15 * ( mid - 0.5 );
+    spLean += spRise( g * 1.7 ) * 0.4 + spRise( g * 17.0 ) * 0.35 * near;
+  } else if ( spKind == K_LINEN || spKind == K_SHEER ) {
+    float h = hmRise( 0.0, g, 0.09, spKind == K_SHEER ? 0.35 : 0.8, spLean );
+    c *= ( spKind == K_SHEER ? 0.93 + 0.08 * h : 0.8 + 0.28 * h ) * ( 0.95 + 0.09 * spN( g * 1.3 ) );
+    spLean += spRise( g * 1.6 ) * ( spKind == K_SHEER ? 0.1 : 0.4 );
+    spSheen = 0.6;
+  } else if ( spKind == K_BOUCLE ) {
+    float h = hmRise( 1.0, g, 0.17, 0.95, spLean );
+    c *= ( 0.56 + 0.52 * h ) * ( 0.95 + 0.09 * spN( g * 0.9 ) );
+    spLean += spRise( g * 1.3 ) * 0.3;
+    spSheen = 1.0;
+  } else if ( spKind == K_RUG ) {
+    // The pile lies a little this way and that: paler and darker patches.
+    float h = hmRise( 2.0, g, 0.27, 1.0, spLean ), lies = spN( g * 0.53 );
+    c *= ( 0.62 + 0.48 * h ) * ( 0.9 + 0.18 * lies ) * ( 0.96 + 0.08 * spN( g * 3.1 ) );
+    spSheen = 0.8;
+  } else if ( spKind == K_KNIT ) {
+    float h = hmRise( 3.0, g, 0.21, 0.9, spLean );
+    c *= ( 0.52 + 0.58 * h ) * ( 0.95 + 0.1 * spN( g * 1.9 ) );
+    spSheen = 0.8;
+  } else if ( spKind == K_PAGES ) c *= 0.8 + 0.24 * spN( vec2( g.x * 0.6, g.y * 131.0 ) );
+`;
+
+/** Floors, walls and ceilings only. */
+const FACES = /* glsl */ `
+  else if ( spKind == K_PLASTER ) {
+    // Painted: the roller's fine skin, under it the trowel's flat strokes, seen where light grazes them.
+    float near = 1.0 - smoothstep( 0.0006, 0.004, px );
+    c *= 0.985 + 0.022 * spN( g * 0.19 );
+    hmRise( 4.0, g, 1.3, 0.07, spLean );
+    spLean += spRise( g * 13.0 ) * 0.045 * near;
+  } else if ( spKind == K_LIMEWASH ) {
+    // Brushed on crosswise, coat over coat: clouds, with the strokes in them.
+    vec2 a = vec2( g.x * 0.8 + g.y * 0.6, g.y * 0.8 - g.x * 0.6 ), b = vec2( g.x * 0.7 - g.y * 0.7, g.y * 0.7 + g.x * 0.7 );
+    float cloud = spN( g * vec2( 0.43, 0.61 ) ) * 0.6 + spN( g * 1.3 + 0.2 ) * 0.4;
+    float strokes = spN( a * vec2( 0.7, 5.3 ) ) * 0.5 + spN( b * vec2( 5.9, 0.8 ) ) * 0.5;
+    c *= ( 0.8 + 0.34 * cloud ) * ( 0.9 + 0.2 * strokes );
+    c = mix( c, c * vec3( 1.05, 1.0, 0.94 ), cloud );
+    hmRise( 4.0, g, 0.9, 0.16, spLean );
+  } else if ( spKind == K_TILE_BIG || spKind == K_TILE_STONE || spKind == K_TILE_STICK ) {
+    bool stick = spKind == K_TILE_STICK;
+    vec2 size = spKind == K_TILE_BIG ? vec2( 0.8 ) : stick ? vec2( 0.062, 0.24 ) : vec2( 0.6, 1.2 ), q = g / size;
+    if ( spKind == K_TILE_STONE ) q.y += 0.5 * mod( floor( q.x ), 2.0 );
+    vec2 id = floor( q ), in_ = fract( q ) - 0.5, f = ( 0.5 - abs( in_ ) ) * size;
+    float one = spHash( id ), two = spHash( id + 7.3 ), near = 1.0 - smoothstep( 0.0008, 0.005, px ), edge = min( f.x, f.y );
+    float joint = hmLine( edge, stick ? 0.0011 : 0.0009, px );
+    vec3 grout = c * 0.62;
+    if ( stick ) {
+      // Glazed by hand: each another shade, thicker in its middle, its face a little out of true.
+      c *= ( 0.8 + 0.3 * one ) * ( 0.93 + 0.13 * spN( g * vec2( 3.1, 1.3 ) + two ) ) * ( 0.88 + 0.12 * smoothstep( 0.0, 0.012, edge ) );
+      c = mix( c, c * vec3( 0.95, 1.0, 1.03 ), two * 0.6 );
+      grout = c * 0.55;
+      spRough = 0.1 + 0.1 * two;
+      spLean += ( vec2( one, two ) - 0.5 ) * 0.07 + sign( in_ ) * ( 1.0 - smoothstep( 0.0, 0.008, f ) ) * 0.3 * near + spRise( g * 2.3 ) * 0.25;
+    } else {
+      // Cut from one stone, each from another spot of it: soft clouds, a thin pale vein, fine grit from near by.
+      vec2 m = in_ * size;
+      m = ( one < 0.25 ? m : one < 0.5 ? vec2( - m.y, m.x ) : one < 0.75 ? - m : vec2( m.y, - m.x ) ) + vec2( one, two ) * 9.0;
+      float a = spN( m * 0.45 ), b = spN( m * 1.3 + a * 0.3 ), v = abs( spN( m * vec2( 0.4, 0.8 ) + b * 0.16 ) - 0.5 );
+      c *= ( 0.95 + 0.07 * two ) * ( 0.9 + 0.13 * a + 0.07 * b ) * ( 1.0 + 0.06 * ( spN( m * 23.0 ) - 0.5 ) * near );
+      c = mix( c, c * 1.12, ( 1.0 - smoothstep( 0.0, 0.03, v ) ) * 0.5 * smoothstep( 0.35, 0.7, a ) );
+      spRough *= 0.82 + 0.4 * spN( g * 0.37 );
+      spLean += ( vec2( one, two ) - 0.5 ) * 0.004 + sign( in_ ) * ( 1.0 - smoothstep( 0.0008, 0.0028, f ) ) * 0.25 * near;
+    }
+    c = mix( c, grout, joint );
+    spRough = mix( spRough, 0.85, joint );
+  } else if ( spKind == K_PLANKS || spKind == K_PLANKS_D ) {
+    bool turned = spKind == K_PLANKS_D;
+    float along = turned ? g.y : g.x, across = turned ? g.x : g.y, wide = 0.185;
+    float b = across / wide, n = floor( b ), e = ( fract( b ) - 0.5 ) * wide, off = wide * 0.5 - abs( e ), pa = max( fwidth( across ), 1e-5 ), pl = max( fwidth( along ), 1e-5 );
+    float run = along / 2.1 + spHash( vec2( n, 3.0 ) ), id = spHash( vec2( n, floor( run ) ) ), near = 1.0 - smoothstep( 0.0008, 0.004, pa );
+    float groove = max( hmLine( off, 0.0007, pa ), hmLine( ( 0.5 - abs( fract( run ) - 0.5 ) ) * 2.1, 0.0006, pl ) );
+    vec2 l = vec2( 0.0 );
+    c = hmWood( c, along, across, id, 1.35, spRough, l ) * ( 0.86 + 0.26 * spHash( vec2( id, 5.0 ) ) );
+    l.y += sign( e ) * ( 1.0 - smoothstep( 0.0006, 0.0026, off ) ) * 0.45 * near + ( id - 0.5 ) * 0.008;
+    c *= 1.0 - 0.72 * groove;
+    spRough = mix( spRough + 0.1 * ( spN( g * 0.5 ) - 0.5 ), 0.9, groove );
+    spLean += turned ? l.yx : l;
+  }
+`;
+
+let made: Promise<HomeSurfaces> | null = null;
+
+/** The two pictures, fetched once. */
+export function homeSurfaces(renderer: THREE.WebGLRenderer): Promise<HomeSurfaces> {
+  return (made ??= (async () => {
+    const [oak, relief] = await Promise.all([new THREE.TextureLoader().loadAsync('/textures/stair_color.webp'), reliefs('/textures/home_relief.webp')]);
+    oak.colorSpace = THREE.SRGBColorSpace;
+    for (const t of [oak, relief]) {
+      t.wrapS = t.wrapT = THREE.RepeatWrapping;
+      t.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+    }
+    return { oak, relief };
+  })().catch((e: unknown) => {
+    made = null; // asked for again with the next rooms
+    throw e;
+  }));
+}
+
+async function reliefs(url: string): Promise<THREE.DataArrayTexture> {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`${url}: ${res.status}`);
+  const map = await createImageBitmap(await res.blob(), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
+  const c = document.createElement('canvas');
+  [c.width, c.height] = [SQUARE, SQUARE * RELIEF.length];
+  const ctx = c.getContext('2d', { willReadFrequently: true })!;
+  ctx.drawImage(map, 0, 0);
+  map.close();
+  const t = new THREE.DataArrayTexture(new Uint8Array(ctx.getImageData(0, 0, c.width, c.height).data.buffer), SQUARE, SQUARE, RELIEF.length);
+  c.width = c.height = 0;
+  t.minFilter = THREE.LinearMipmapLinearFilter;
+  t.magFilter = THREE.LinearFilter;
+  t.generateMipmaps = true;
+  t.needsUpdate = true;
+  t.onUpdate = () => {
+    (t.image as { data: Uint8Array | null }).data = null; // on the graphics chip: the page needs no copy
+    t.onUpdate = null;
+  };
+  return t;
+}
+
+/** The home's part of the look, for home `id`. */
+export const homeLook = (id: string, s: HomeSurfaces): LookExtra => ({
+  name: `home ${id}`, pars: PARS, things: BOTH, shell: `${BOTH}${FACES}`, light: '', uniforms: { hmOak: { value: s.oak }, hmRelief: { value: s.relief } },
+});

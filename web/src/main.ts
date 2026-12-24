@@ -1454,6 +1454,7 @@ const insides = new Insides({
   roofs: house.surroundings?.roofs ?? [],
   walkIn: (id) => (id === 'molenhoek_end' ? endHouse : id === 'kapellenhoek_home' ? brickHouse : id === 'friends_house' ? friendsHouse : id === 'molenhoek_home' ? home6House : null),
   installed: (pack) => insideInstalled(pack),
+  rooms: { renderer, scene, sun, prepare: precompile, shots: (o) => void prepareShotRaycasts(o, pace) },
 });
 homeLocks.onOpen = (id, pack) => void insides.open(id, pack);
 bigMap.setEdge(edges.map.ring);
@@ -5443,7 +5444,8 @@ renderer.setAnimationLoop((now: number) => {
   weather.update(dt, camera.position, inside); // the rain round the eye (stopping at roofs), the wind, the street lamps
   keetLife.update(dt, camera.position, mood.night, !phone && quality !== 'low'); // the café's light and sounds (world/keet.ts)
   sparrenhof?.update(dt, camera.position, mood.night, !phone && quality !== 'low', indoorLight); // the Sparrenhof's rooms (world/cafeRooms.ts)
-  ao.soften(sparrenhof?.inside ? 0.45 : 1, dt);
+  insides.update(camera.position, mood.night, !phone && quality !== 'low', indoorLight); // the homes' rooms with their light (world/homeRooms.ts)
+  ao.soften(sparrenhof?.inside || insides.inRooms ? 0.45 : 1, dt);
   setWindowNight(mood.night); // lights in about half of the village's rooms at night (world/windows.ts)
   setTeamGlow(mood.night); // a team game's marks on the figures catch light at night (net/swat.ts)
   uplights.update(mood.night); // home 4's trees lit from below at night (world/uplights.ts)

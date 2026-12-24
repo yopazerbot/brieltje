@@ -1,0 +1,387 @@
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { seatHeaders } from '../seat';
+import { bunchGeometry, CafeRoomsLook, shellGeometry } from './cafeRoomsLook';
+import { roomsSeen } from './cafeRoomsSight';
+import { hitBoxMaterial } from './hitBox';
+import { HomeAir } from './homeAir';
+import { homeLook, homeSurfaces } from './homeLook';
+import { openRooms, PICTURES, type HomeHead, type Picture } from './homeRoomsFile';
+import type { Unrolled } from './homeRoomsWorker';
+import type { IndoorLight } from './indoorLight';
+import { dayNow, seasonOn } from './season';
+
+/**
+ * A home's rooms with their light worked out beforehand, for any home that opens with a code (Medium and up; never on a phone
+ * or on Low, which keep the home's plain inside). They take the place of that plain inside where it is drawn; what is walked
+ * into, the doors and the panes stay the home's own.
+ *
+ * What a home needs: its file (tools/home_rooms.py, home_light.py and home_pack.py, from the home's own private tool), named
+ * in shared/insideData.mjs ROOM_FILES. The server then says `lit` in the home's pack and hands the file out to the same
+ * players as the pack (GET /api/home/:id/rooms). world/insides.ts makes one of these for it.
+ *
+ * The file is private: fetched with the page's own session and kept in memory only. The moment the home is no longer open to
+ * this player all of it goes: the bytes, the meshes, the pictures.
+ *
+ * Which rooms are drawn, their look and their light are the café Sparrenhof's (world/cafeRooms*.ts), with the homes' own
+ * materials (world/homeLook.ts); the light on people and on furniture that can be moved comes from the air (world/homeAir.ts).
+ */
+export interface HomeRoomsSpec {
+  id: string;
+  /** What the home's pack said: true, or the ticket of a page without a session */
+  lit: true | string;
+  /** Its middle (x, z) in the world */
+  at: [number, number];
+  /** Whether it is open to this player now (world/homeLocks.ts) */
+  open: () => boolean;
+  /** Its plain inside is drawn (true) or gives way to these rooms */
+  plain: (on: boolean) => void;
+  /** The door system's leaf of a door (world/doors.ts), in which the drawn one hangs; null: not there */
+  leaf: (door: string, panel: number) => THREE.Object3D | null;
+  /** Whether that door lets one see through now: open, or on its way */
+  ajar: (door: string) => boolean;
+}
+
+export interface HomeRoomsDeps {
+  renderer: THREE.WebGLRenderer;
+  scene: THREE.Scene;
+  sun: THREE.DirectionalLight;
+  /** Compiles what hangs in a group of its own, beside the game (main.ts precompile) */
+  prepare: (o: THREE.Object3D) => Promise<unknown>;
+  /** Meshes for shots to be found in quickly (world/shotRaycast.ts) */
+  shots: (o: THREE.Object3D) => void;
+}
+
+/** Metres from its middle: the rooms are drawn, and fetched */
+const NEAR = 60;
+const FETCH = 230;
+/** Metres from a room: its small things are drawn */
+const SMALL = 14;
+/** Metres from the home: how far off the sun on its floors is still drawn, and where that starts to go */
+const SUN_FAR = 30;
+const SUN_NEAR = 20;
+/** The clear midwinter sun the light was worked out for (world/winterSun.ts), and where it stood (tools/home_light.py SUN) */
+const WINTER_SUN = 8.6;
+const SUN = new THREE.Vector3(0.56, 0.27, 0.784).normalize();
+/** How far the lamps are on by day; at dusk they all come on */
+const LAMPS_DAY = 0.16;
+/** The hemisphere light people stand in is this strong for a home (world/indoorLight.ts HEMI) */
+const HOME_FILL = 1.8;
+const AGAIN = 20;
+
+interface Drawn {
+  look: CafeRoomsLook;
+  air: HomeAir;
+  group: THREE.Group;
+  /** Drawn last of all that is see-through in there */
+  glassware: THREE.Group;
+  rooms: { all: THREE.Mesh[]; small: THREE.Mesh[] }[];
+  /** The drawn leaves, and what puts the door system's own back as they were */
+  leaves: THREE.Mesh[];
+  undo: (() => void)[];
+  head: HomeHead;
+}
+
+const idle = () => new Promise<void>((r) => ('requestIdleCallback' in window ? requestIdleCallback(() => r(), { timeout: 400 }) : setTimeout(r, 30)));
+
+function pictureOf(map: ImageBitmap): THREE.Texture {
+  const t = new THREE.Texture(map);
+  t.flipY = false;
+  t.generateMipmaps = false;
+  t.minFilter = t.magFilter = THREE.LinearFilter;
+  t.needsUpdate = true;
+  t.onUpdate = () => {
+    map.close();
+    t.onUpdate = null;
+  };
+  return t;
+}
+
+/** The file unrolled: in a worker, or on the page where there is none. */
+async function unroll(bytes: Uint8Array<ArrayBuffer>, home: string, christmas: boolean, signal: AbortSignal): Promise<Unrolled> {
+  try {
+    const worker = new Worker(new URL('./homeRoomsWorker.ts', import.meta.url), { type: 'module' });
+    try {
+      return await new Promise<Unrolled>((resolve, reject) => {
+        worker.onmessage = (e: MessageEvent<{ out?: Unrolled; failed?: string }>) => (e.data.out ? resolve(e.data.out) : reject(new Error(e.data.failed)));
+        worker.onerror = () => reject(new Error('worker'));
+        signal.addEventListener('abort', () => reject(new Error('shut')), { once: true });
+        worker.postMessage({ bytes, home, christmas });
+      });
+    } finally {
+      worker.terminate();
+    }
+  } catch (e) {
+    if (signal.aborted) throw e;
+    const { got, pictures, volume } = await openRooms(bytes, home, christmas);
+    const maps = await Promise.all(PICTURES.map((k) => createImageBitmap(pictures[k], { premultiplyAlpha: 'none', colorSpaceConversion: 'none' })));
+    return { got, volume, pictures: Object.fromEntries(PICTURES.map((k, i) => [k, maps[i]])) as Record<Picture, ImageBitmap> };
+  }
+}
+
+function within(ring: number[], u: number, d: number): boolean {
+  let hit = false;
+  for (let i = 0, j = ring.length - 2; i < ring.length; j = i, i += 2) {
+    if (ring[i + 1] > d !== ring[j + 1] > d && u < ((ring[j] - ring[i]) * (d - ring[i + 1])) / (ring[j + 1] - ring[i + 1]) + ring[i]) hit = !hit;
+  }
+  return hit;
+}
+
+export class HomeRooms {
+  /** The room the eye is in, by the name its tool gave it; '' outside them */
+  room = '';
+  private bytes: Uint8Array<ArrayBuffer> | null = null;
+  private drawn: Drawn | null = null;
+  private job: Promise<void> | null = null;
+  private stop: AbortController | null = null;
+  private failed = 0;
+  private again = 0;
+  private near = false;
+  private readonly corner = new THREE.Vector3();
+  private readonly at = new THREE.Vector3();
+  private readonly way = new THREE.Vector3();
+  private readonly tint = new THREE.Color();
+
+  constructor(readonly spec: HomeRoomsSpec, private readonly deps: HomeRoomsDeps) {}
+
+  /** Whether they are drawn in place of the home's plain inside. */
+  get on(): boolean {
+    return !!this.drawn;
+  }
+
+  /** The light in its air, for furniture that can be moved (`air.lit(material)`); null while the rooms are not drawn. */
+  get air(): HomeAir | null {
+    return this.drawn?.air ?? null;
+  }
+
+  private async fetched(signal: AbortSignal): Promise<Uint8Array<ArrayBuffer>> {
+    const { id, lit } = this.spec;
+    const res = await fetch(`/api/home/${id}/rooms`, { credentials: 'same-origin', cache: 'no-store', signal, headers: { ...seatHeaders, ...(typeof lit === 'string' ? { 'X-Briel-Rooms': lit } : {}) } });
+    if (!res.ok) throw new Error(`${res.status}`);
+    return new Uint8Array(await res.arrayBuffer());
+  }
+
+  private async load(signal: AbortSignal): Promise<void> {
+    const { renderer, prepare } = this.deps;
+    const { id } = this.spec;
+    const still = () => {
+      if (signal.aborted || !this.spec.open()) throw new Error('shut');
+    };
+    const bytes = this.bytes ?? (await this.fetched(signal));
+    still();
+    this.bytes = bytes;
+    const [surfaces, { got, pictures, volume }] = await Promise.all([homeSurfaces(renderer), unroll(bytes, id, seasonOn(dayNow()).christmas, signal)]);
+    still();
+    const { head } = got;
+    const home = new THREE.Vector3(head.origin[0], head.ground, head.origin[1]);
+    this.corner.set(home.x + head.corner[0], home.y, home.z + head.corner[1]);
+    const [lamps, day, way, seen] = (['lamps', 'day', 'way', 'seen'] as const).map((k) => pictureOf(pictures[k]));
+    way.dispose();
+    const look = new CafeRoomsLook(head, { lamps, day, seen, art: null }, this.corner, homeLook(id, surfaces));
+    const air = new HomeAir(head, volume, this.corner, look.strengths, id);
+    const group = new THREE.Group();
+    const glassware = new THREE.Group();
+    group.name = `${id} rooms`;
+    glassware.name = `${id} glassware`;
+    group.position.copy(home);
+    glassware.position.copy(home);
+    glassware.renderOrder = -1; // before the windows' panes, whichever side you look from
+    const mesh = (g: THREE.BufferGeometry, use: Parameters<CafeRoomsLook['material']>[0], hit: string | null, shade: boolean) => {
+      const m = new THREE.Mesh(g, look.material(use));
+      m.castShadow = shade;
+      m.receiveShadow = true;
+      if (hit) m.userData.material = hit;
+      else m.userData.ignoreRay = true;
+      m.visible = false;
+      return m;
+    };
+    const shells = head.shell.map((s, i) => shellGeometry(s, i));
+    const rooms = got.rooms.map((r, i) => {
+      const all = [mesh(shells[i], 'shell', 'plaster', false)];
+      const small: THREE.Mesh[] = [];
+      if (r.big) all.push(mesh(bunchGeometry(r.big), 'things', 'wood', true));
+      if (r.cut) all.push(mesh(bunchGeometry(r.cut), 'cut', null, false));
+      if (r.small) small.push(mesh(bunchGeometry(r.small), 'things', 'wood', false));
+      if (r.glass) small.push(mesh(bunchGeometry(r.glass), 'glass', null, false));
+      for (const m of [...all, ...small]) (m.material === look.material('glass') ? glassware : group).add(m);
+      return { all, small };
+    });
+    // The walls, floors and ceilings of every room keep the sun out of the others, drawn or not: once more, for the shadow alone.
+    const walls = new THREE.Mesh(mergeGeometries(shells.map((g) => {
+      const p = new THREE.BufferGeometry().setAttribute('position', g.attributes.position);
+      return p.setIndex(g.index);
+    })), new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false }));
+    walls.castShadow = true;
+    walls.userData.ignoreRay = true;
+    walls.name = `${id} walls for the sun`;
+    group.add(walls);
+    const leaves = got.leaves.map((l) => {
+      const m = mesh(bunchGeometry(l.bunch), 'things', null, true);
+      m.raycast = () => {}; // the leaf's own block is found (world/doors.ts)
+      return { mesh: m, door: l.door, panel: l.panel };
+    });
+    group.updateMatrixWorld(true);
+    glassware.updateMatrixWorld(true);
+    const drop = () => {
+      for (const o of [group, glassware]) o.traverse((m) => (m as THREE.Mesh).geometry?.dispose());
+      for (const l of leaves) l.mesh.geometry.dispose();
+      look.dispose();
+      air.dispose();
+    };
+    try {
+      await idle();
+      still();
+      // Its shaders on stand-ins, then its pictures onto the graphics chip a piece at a time: no frame waits for them.
+      const aside = new THREE.Group();
+      const seenUse = new Set<THREE.Material>();
+      for (const m of [...rooms.flatMap((r) => [...r.all, ...r.small]), ...leaves.map((l) => l.mesh)]) {
+        if (seenUse.has(m.material as THREE.Material)) continue;
+        seenUse.add(m.material as THREE.Material);
+        const proxy = new THREE.Mesh(m.geometry, m.material);
+        proxy.receiveShadow = true;
+        aside.add(proxy);
+      }
+      await prepare(aside).catch(() => undefined);
+      for (const t of [surfaces.oak, surfaces.relief, lamps, day, seen]) {
+        renderer.initTexture(t);
+        await idle();
+      }
+      still();
+    } catch (e) {
+      drop();
+      throw e;
+    }
+    const undo: (() => void)[] = [];
+    for (const l of leaves) {
+      const panel = this.spec.leaf(l.door, l.panel);
+      if (!panel) continue;
+      // The door's own leaf goes on being found by shots and hands, unseen; its glass stays.
+      panel.traverse((o) => {
+        const m = o as THREE.Mesh;
+        if (!m.isMesh || (m.material as THREE.Material).transparent) return;
+        const was = m.material;
+        m.material = hitBoxMaterial;
+        undo.push(() => (m.material = was));
+      });
+      panel.add(l.mesh);
+    }
+    this.drawn = { look, air, group, glassware, rooms, leaves: leaves.map((l) => l.mesh), undo, head };
+    this.near = false;
+    group.visible = glassware.visible = false;
+    this.deps.scene.add(group, glassware);
+    this.deps.shots(group);
+  }
+
+  /** The rooms go and the home's plain inside is back. */
+  private drop(): void {
+    const d = this.drawn;
+    if (!d) return;
+    this.drawn = null;
+    this.room = '';
+    this.spec.plain(true);
+    for (const l of d.leaves) {
+      l.removeFromParent();
+      l.geometry.dispose();
+    }
+    for (const f of d.undo) f();
+    for (const o of [d.group, d.glassware]) {
+      o.removeFromParent();
+      o.traverse((m) => (m as THREE.Mesh).geometry?.dispose());
+    }
+    d.look.dispose();
+    d.air.dispose();
+  }
+
+  /** All of it goes, the file too: the home is not (or no longer) open to this player. */
+  shut(): void {
+    this.stop?.abort();
+    this.stop = null;
+    this.drop();
+    this.bytes = null;
+    this.failed = 0;
+  }
+
+  /** Which of its rooms (u, height, d) lies in, or -1. */
+  private roomAt(p: THREE.Vector3, head: HomeHead): number {
+    const find = (u: number, d: number) => head.rooms.findIndex((_, i) => p.y > head.floors[i] - 0.3 && p.y < head.seen[i][7] + 0.05 && head.areas[i].some((r) => within(r, u, d)));
+    const here = find(p.x, p.z);
+    if (here >= 0) return here;
+    // In a doorway's or a window's thickness: the room next to it.
+    for (const [a, b] of [[0.3, 0], [-0.3, 0], [0, 0.3], [0, -0.3]]) {
+      const i = find(p.x + a, p.z + b);
+      if (i >= 0) return i;
+    }
+    return -1;
+  }
+
+  /** Each frame: where the eye is, how much night it is, whether this preset draws them; `fill`: the light people stand in. */
+  update(eye: THREE.Vector3, night: number, fine: boolean, fill: IndoorLight, now = performance.now() / 1000): void {
+    if (!this.spec.open()) {
+      if (this.bytes || this.drawn || this.job) this.shut();
+      return;
+    }
+    const far = Math.hypot(eye.x - this.spec.at[0], eye.z - this.spec.at[1]);
+    if (!fine) {
+      if (this.stop) this.stop.abort();
+      this.drop();
+      return;
+    }
+    if (!this.drawn && !this.job && far < FETCH && this.failed < 3 && now > this.again) {
+      const stop = (this.stop = new AbortController());
+      this.job = this.load(stop.signal).catch((e) => {
+        if (stop.signal.aborted) return;
+        this.failed++; // the plain inside stays
+        this.again = performance.now() / 1000 + AGAIN;
+        console.warn(`${this.spec.id} rooms`, e);
+      }).finally(() => {
+        this.job = null;
+        if (this.stop === stop) this.stop = null;
+      });
+    }
+    const d = this.drawn;
+    if (!d) return;
+    const near = far < NEAR;
+    if (near !== this.near) {
+      this.near = near;
+      this.spec.plain(!near);
+      d.group.visible = d.glassware.visible = near;
+    }
+    if (!near) {
+      this.room = '';
+      return;
+    }
+    const { head } = d;
+    const x = eye.x - this.corner.x, z = eye.z - this.corner.z;
+    const p = this.at.set(x * head.u[0] + z * head.u[1], eye.y - this.corner.y, x * head.d[0] + z * head.d[1]);
+    const here = this.roomAt(p, head);
+    this.room = here >= 0 ? head.rooms[here] : '';
+    const inside = here >= 0;
+    const seen = roomsSeen(head.through, head.seen.map((s) => [s[0], s[2]]), here, p.x, p.z, this.spec.ajar);
+    d.rooms.forEach((r, i) => {
+      const order = seen.indexOf(i);
+      const [, , , u0, u1, d0, d1] = head.seen[i];
+      const off = Math.hypot(Math.max(u0 - p.x, 0, p.x - u1), Math.max(d0 - p.z, 0, p.z - d1));
+      r.all.forEach((m, k) => {
+        m.visible = order >= 0;
+        m.renderOrder = order * 2 + (k ? 0 : 1); // the nearest room first, what stands in it before its walls
+      });
+      for (const m of r.small) {
+        m.visible = order >= 0 && off < SMALL;
+        m.renderOrder = order * 2;
+      }
+    });
+    d.group.renderOrder = inside ? -1 : 2; // from outside after the walls that hide it, from inside before all else
+    for (const l of d.leaves) l.visible = true;
+    const { sun } = this.deps;
+    const way = this.way.copy(sun.position).sub(sun.target.position).normalize();
+    const share = Math.min(1, sun.intensity / WINTER_SUN) * (1 - night) * Math.max(0, way.dot(SUN)) ** 3;
+    const lit = LAMPS_DAY + (1 - LAMPS_DAY) * THREE.MathUtils.smoothstep(night, 0.05, 0.5);
+    d.look.day(night, share, inside ? 1 : 1 - THREE.MathUtils.smoothstep(far, SUN_NEAR, SUN_FAR), lit);
+    d.look.tick(now);
+    if (inside) {
+      const c = d.air.lightAt(eye.x, eye.y - 0.4, eye.z, this.tint);
+      const bright = Math.max(c.r, c.g, c.b, 1e-4);
+      fill.setPlace(c.multiplyScalar(1 / bright), Math.min(1.6, bright / HOME_FILL));
+    }
+  }
+}
