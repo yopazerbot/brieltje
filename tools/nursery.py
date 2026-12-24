@@ -410,15 +410,16 @@ def conifer(seed, lod):
         u = z / height
         return 0.04 + 0.2 * math.sin(math.pi * min(1, (u * 0.85 + 0.12))) ** 0.8 * (1 - u * 0.55)
 
-    rings = 5 if lod == NEAR else 3 if lod == FAR else 1
-    sides = 8 if lod == NEAR else 6 if lod == FAR else 5
+    rings = 6 if lod == NEAR else 4 if lod == FAR else 1
+    sides = 9 if lod == NEAR else 7 if lod == FAR else 6
     ids = []
     for i in range(rings + 1):
         z = 0.08 + (height - 0.08) * i / (rings + 1)
         row = []
         for k in range(sides):
             a = 2 * math.pi * (k + 0.5 * (i % 2)) / sides
-            r = radius(z) * (0.9 if lod == NEAR else 1.0) * (0.94 + 0.12 * rng.random())
+            # The outline is uneven: branches stand out here, a gap there.
+            r = radius(z) * (0.86 if lod == NEAR else 0.95) * (0.86 + 0.26 * rng.random())
             row.append(m.v(Vector((math.cos(a) * r, math.sin(a) * r, z)), mix(core, greens[0], 0.3 + 0.7 * (lod != NEAR)) if lod else core))
         ids.append(row)
     tip = m.v(Vector((0, 0, height)), tip_c if lod else core)
@@ -434,24 +435,25 @@ def conifer(seed, lod):
     if lod == STUB:
         return m
     tube(m, [Vector((0, 0, -0.05)), Vector((0, 0, 0.12))], [0.014, 0.012], 4, lambda p, d, t: BARK)
-    sprays = 760 if lod == NEAR else 44
+    sprays = 760 if lod == NEAR else 56
     for k in range(sprays):
         # Spread evenly over the column (a spiral, jittered), so no bald patch shows the core.
-        z = 0.1 + (height - 0.14) * ((k + rng.random()) / sprays) ** 0.9
+        z = 0.06 + (height - 0.1) * ((k + rng.random()) / sprays) ** 1.12
         a = k * 2.39996 + rng.uniform(-0.3, 0.3)
         h = Vector((math.cos(a), math.sin(a), 0))
-        r = radius(z) * rng.uniform(0.82, 1.0)
+        r = radius(z) * rng.uniform(0.74, 1.0)
         base = h * r * 0.85 + Vector((0, 0, z))
-        d = (h * rng.uniform(0.18, 0.32) + UP * rng.uniform(0.8, 1.0)).normalized()
-        length = rng.uniform(0.045, 0.065) * (1.0 if lod == NEAR else 2.6)
+        # Up and out, no two the same way: laid alike they read as roof shingles.
+        d = (h * rng.uniform(0.12, 0.6) + UP * rng.uniform(0.7, 1.0) + h.cross(UP) * rng.uniform(-0.45, 0.45)).normalized()
+        length = rng.uniform(0.05, 0.095) * (1.0 if lod == NEAR else 1.6)
         col = vary(greens[k % 4], rng, 0.08)
         shade = 0.7 + 0.45 * (z / height)
         # The spray: flat, fanned, broadest at two thirds, its face turned outwards.
-        side = h.cross(UP)
+        side = (h.cross(UP) + h * rng.uniform(-0.7, 0.7)).normalized()
         out = d.cross(side).normalized()
         if out.dot(h) < 0:
             out = -out
-        w = length * 0.36
+        w = length * (0.2 if lod == NEAR else 0.26)
         p0 = m.v(base, scale(col, shade * 0.75))
         p1 = m.v(base + d * length * 0.62 + side * w + out * 0.01, scale(col, shade))
         p2 = m.v(base + d * length, scale(tip_c, shade))
@@ -469,7 +471,7 @@ def box_ball(seed, lod):
     rad = 0.25
     core = lin("#262e1e")
     greens = [lin("#414d32"), lin("#4a5838"), lin("#3a452d"), lin("#535f3c")]
-    bronze = lin("#665c3a")
+    bronze = lin("#5a5436")
     if lod != STUB:
         tube(m, [Vector((0, 0, -0.04)), Vector((0, 0, 0.1))], [0.012, 0.011], 4, lambda p, d, t: BARK)
     bm = bmesh.new()
@@ -479,30 +481,31 @@ def box_ball(seed, lod):
     for v in bm.verts:
         d = v.co.normalized()
         flat = 0.9 if d.z < -0.6 else 1.0  # clipped flatter underneath
-        bump = 1 + 0.04 * math.sin(d.x * 9 + seed) * math.sin(d.y * 7) + (0.07 * rng.random() if lod == FAR else 0)
-        p = centre + Vector((d.x, d.y, d.z * 0.92 * flat)) * rad * bump * (0.93 if lod == NEAR else 1.0)
+        bump = 1 + 0.04 * math.sin(d.x * 9 + seed) * math.sin(d.y * 7) + (0.05 * (rng.random() - 0.5) if lod == FAR else 0)
+        p = centre + Vector((d.x, d.y, d.z * 0.92 * flat)) * rad * bump * (0.95 if lod == NEAR else 0.98)
         shade = 0.6 + 0.5 * max(0, d.z * 0.5 + 0.5)
-        col = core if lod == NEAR else scale(mix(mix(core, greens[rng.randrange(4)], 0.45 + 0.4 * rng.random()), bronze, 0.25 if rng.random() < 0.2 else 0), shade)
+        # Near by the game paints leaves on it (world/nursery.ts): green as the real ones over it, but in their shade.
+        col = scale(mix(core, greens[rng.randrange(4)], 0.6 + 0.3 * rng.random()), shade * (0.72 if lod == NEAR else 1.0))
         m.v(p, col)
     for f in bm.faces:
         m.face([base + v.index for v in f.verts])
     bm.free()
     if lod == STUB:
         return m
-    count = 600 if lod == NEAR else 36
+    count = 620 if lod == NEAR else 90
     for k in range(count):
-        # Even over the ball (a spiral), each leaf a small pointed oval, its face outwards; far, a few big ones that
-        # break its outline, so it reads as a clipped shrub and not a smooth fruit.
+        # Even over the ball (a spiral), each leaf a small pointed oval, standing out a little: they break its outline, so it
+        # reads as a clipped shrub and not a smooth fruit. The leaves between them are painted on (world/nursery.ts).
         z = 1 - 2 * (k + 0.5) / count
         a = k * 2.39996
         d = Vector((math.cos(a) * math.sqrt(1 - z * z), math.sin(a) * math.sqrt(1 - z * z), z))
         d = (d + Vector((rng.uniform(-0.08, 0.08), rng.uniform(-0.08, 0.08), rng.uniform(-0.08, 0.08)))).normalized()
         p = centre + Vector((d.x, d.y, d.z * 0.92)) * rad * rng.uniform(0.94, 1.0)
         t = Vector((rng.uniform(-1, 1), rng.uniform(-1, 1), rng.uniform(-1, 1))).cross(d).normalized()
-        col = vary(bronze if rng.random() < 0.12 else greens[rng.randrange(4)], rng, 0.12)
+        col = vary(bronze if rng.random() < 0.04 else greens[rng.randrange(4)], rng, 0.12)
         col = scale(col, 0.65 + 0.5 * max(0, d.z * 0.5 + 0.5))
-        size = rng.uniform(0.045, 0.055) * (1.0 if lod == NEAR else 2.4)
-        leaf(m, p - t * size * 0.4, t + d * 0.25, d.cross(t), size, DIAMOND, col, scale(col, 1.12))
+        size = rng.uniform(0.026, 0.036) * (1.0 if lod == NEAR else 1.8)
+        leaf(m, p - t * size * 0.4, t + d * rng.uniform(0.2, 0.9), d.cross(t), size, DIAMOND, col, scale(col, 1.12))
     return m
 
 
@@ -581,7 +584,7 @@ def rose(seed, lod):
     return m
 
 
-HEDGE_LEAVES = [lin("#744a26"), lin("#82582e"), lin("#663e20"), lin("#8c6434"), lin("#5a381e")]
+HEDGE_LEAVES = [lin("#755238"), lin("#836042"), lin("#68482f"), lin("#8b6d4c"), lin("#5a402c")]
 
 
 def hedge(seed, lod):

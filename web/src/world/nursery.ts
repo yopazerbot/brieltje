@@ -86,7 +86,7 @@ const GROWS: Record<string, [Model, number][]> = {
  */
 const PRESETS: Record<string, { reach: [number, number, number]; budget: [number, number, number] }> = {
   medium: { reach: [7, 22, 75], budget: [60_000, 50_000, 50_000] },
-  high: { reach: [10, 32, 110], budget: [120_000, 90_000, 90_000] },
+  high: { reach: [10, 32, 110], budget: [150_000, 130_000, 100_000] },
   ultra: { reach: [12, 40, 140], budget: [160_000, 130_000, 130_000] },
 };
 
@@ -377,9 +377,9 @@ export class Nursery {
         material.userData.range = range;
         material.userData.reach = this.reachOf.get(model);
         material.userData.sway = { value: SPEC[model].sway };
-        // The ball and the column: their fine leaves painted on (on the near model's core, between its own leaves), and
-        // lit by their shape on both sides of a leaf.
-        material.userData.speckle = { value: SHAPE[model] ? 1 : 0 };
+        // The ball (1) and the column (2): their fine leaves painted on (on the near model's core, between its own leaves),
+        // and lit by their shape on both sides of a leaf.
+        material.userData.speckle = { value: model === 'Conifer' ? 2 : SHAPE[model] ? 1 : 0 };
         const mesh = new THREE.Mesh(g, material);
         mesh.frustumCulled = false; // placed round the eye in the vertex shader
         mesh.userData.ignoreRay = true;
@@ -482,27 +482,45 @@ export class Nursery {
           vNpTint = (0.88 + 0.24 * npMake.z) * mix(vec3(1.0, 0.97, 0.92), vec3(0.95, 0.96, 1.0), fract(npMake.z * 7.31));`,
         );
       shader.fragmentShader = leafLight(shader.fragmentShader, 0.35)
-        .replace('#include <common>', '#include <common>\nvarying vec2 vUgLight;\nvarying vec3 vNpTint;\nvarying vec3 vNpLocal;\nuniform float npSpeckle;')
+        .replace('#include <common>', `#include <common>
+          varying vec2 vUgLight;
+          varying vec3 vNpTint;
+          varying vec3 vNpLocal;
+          uniform float npSpeckle;
+          // The nearest of a loose scatter of points, one a unit: three numbers of its own, and how far off it is.
+          vec4 npScatter(vec3 at) {
+            vec3 base = floor(at - 0.5);
+            vec4 best = vec4(0.5, 0.5, 0.5, 9.0);
+            for (int i = 0; i < 8; i++) {
+              vec3 c = base + vec3(float(i & 1), float((i >> 1) & 1), float(i >> 2));
+              vec3 r = fract(sin(vec3(dot(c, vec3(12.99, 78.23, 37.72)), dot(c, vec3(39.35, 11.14, 83.16)), dot(c, vec3(73.16, 52.24, 9.15)))) * 43758.5453);
+              float d = length(at - c - 0.2 - 0.6 * r);
+              if (d < best.w) best = vec4(r, d);
+            }
+            return best;
+          }`)
         .replace(
           '#include <color_fragment>',
           `#include <color_fragment>
           diffuseColor.rgb *= vNpTint;
+          vec3 npTilt = vec3(0.0);
           if (npSpeckle > 0.0) {
-            // Leaves of about 3 cm, each its own tone, dark in the gaps between them (the nearest of a loose scatter of
-            // points), fading out where they get smaller than a pixel.
-            vec3 npCell = vNpLocal * 32.0;
-            float npSharp = clamp(1.5 - 2.0 * length(fwidth(npCell)), 0.0, 1.0);
+            // Leaves of 2 cm on the ball, each its own tone, turned its own way, dark in the gaps between them; on the
+            // column fans of 3 cm, twice as tall as wide. They stand in tufts of a hand's width, which carry on where the leaves get
+            // smaller than a pixel: with the leaves alone the rows were smooth green skittles from ten metres on.
+            vec3 npAt = vNpLocal * vec3(1.0, npSpeckle > 1.5 ? 0.45 : 1.0, 1.0);
+            float npTuft = clamp(1.5 - 2.0 * length(fwidth(npAt * 9.0)), 0.0, 1.0);
+            float npFine = npSpeckle > 1.5 ? 32.0 : 47.0;
+            float npSharp = clamp(1.5 - 2.0 * length(fwidth(npAt * npFine)), 0.0, 1.0);
+            if (npTuft > 0.0) {
+              vec4 t = npScatter(npAt * 9.0 + 3.7);
+              diffuseColor.rgb *= mix(1.0, (0.76 + 0.56 * t.x) * mix(1.08, 0.5, smoothstep(0.3, 0.8, t.w)), npTuft * (1.0 - 0.4 * npSharp));
+              npTilt += (t.xyz - 0.5) * 0.9 * npTuft;
+            }
             if (npSharp > 0.0) {
-              vec3 npBase = floor(npCell - 0.5);
-              float npNear = 9.0;
-              float npLeaf = 0.5;
-              for (int i = 0; i < 8; i++) {
-                vec3 c = npBase + vec3(float(i & 1), float((i >> 1) & 1), float(i >> 2));
-                vec3 r = fract(sin(vec3(dot(c, vec3(12.99, 78.23, 37.72)), dot(c, vec3(39.35, 11.14, 83.16)), dot(c, vec3(73.16, 52.24, 9.15)))) * 43758.5453);
-                float d = length(npCell - c - 0.2 - 0.6 * r);
-                if (d < npNear) { npNear = d; npLeaf = fract(r.x + r.y * 3.7); }
-              }
-              diffuseColor.rgb *= mix(1.0, (0.74 + 0.6 * npLeaf) * mix(1.0, 0.45, smoothstep(0.35, 0.8, npNear)), npSharp);
+              vec4 t = npScatter(npAt * npFine);
+              diffuseColor.rgb *= mix(1.0, (0.86 + 0.5 * t.y) * mix(1.0, 0.3, smoothstep(0.3, 0.72, t.w)), npSharp);
+              npTilt += (t.xyz - 0.5) * npSharp;
             }
           }`,
         )
@@ -510,7 +528,7 @@ export class Nursery {
           '#include <normal_fragment_begin>',
           `#include <normal_fragment_begin>
           // A leaf's back is lit as its front: turned away from the eye, it stood as a black diamond on the plant.
-          if (npSpeckle > 0.0) { normal = normalize(vNormal); nonPerturbedNormal = normal; }`,
+          if (npSpeckle > 0.0) { normal = normalize(normalize(vNormal) + npTilt); nonPerturbedNormal = normal; }`,
         )
         .replace(
           '#include <lights_fragment_end>',
