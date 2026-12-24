@@ -8,6 +8,7 @@ import { hedgeKind, rustle } from './wind';
 import sizes from '../../public/textures/sizes.json';
 import { textureNormalScale } from './surfaceFinish';
 import { loadTexture, setSharpness, textureReady } from './textureFiles';
+import { reliefOf } from './texturePictures';
 import { HEDGE_ROUGH, HEDGE_TILE, hedgeTexture } from './hedgeLeaves';
 import { noGlare } from './noGlare';
 import { snowy } from './snowCover';
@@ -244,9 +245,9 @@ export function tintedMaterial(tex: string, tint: string, renderer: THREE.WebGLR
   const mat = new THREE.MeshStandardMaterial({ color: tint, roughness: 1, side });
   evenConcrete(mat.color, tex);
   mat.map = texture(tex, 'color', renderer);
-  mat.normalMap = texture(tex, 'normal', renderer);
+  mat.normalMap = texture(reliefOf(tex), 'normal', renderer);
   if (tex === 'hedge') noGlare(mat).roughness = HEDGE_ROUGH;
-  else mat.roughnessMap = texture(tex, 'rough', renderer);
+  else mat.roughnessMap = texture(reliefOf(tex), 'rough', renderer);
   mat.normalScale.setScalar(textureNormalScale(tex));
   return mat;
 }
