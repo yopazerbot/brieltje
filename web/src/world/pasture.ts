@@ -7,7 +7,7 @@ import HELI_DATA from '../../shared/heli.json';
 import { PORTALS } from '../../shared/portals.mjs';
 import { groundNoise } from './groundNoise';
 import { leafLight } from './leaves';
-import { areaOf, CELL, Kind, plan, STRIDE, type Area, type Ring } from './pasturePlan';
+import { areaOf, CELL, clearRound, Kind, plan, STRIDE, type Area, type Ring } from './pasturePlan';
 import { reflectionSkips } from './reflections';
 import { snowCover } from './snowCover';
 import type { GroundShadeUniforms } from './undergrowth';
@@ -27,8 +27,6 @@ import { PLANT_YEAR_GLSL, plantUniforms, wind } from './wind';
  */
 
 const CAPACITY = [4000, 9000, 900, 1200];
-/** m round a building where a garden or a yard is: nothing of a meadow stands there. */
-const GARDEN = 13;
 const BLOCK = 64;
 const NEAR = 16; // m
 /** How big each kind is, m: its least height, and how much more the biggest has. */
@@ -283,7 +281,7 @@ export class Pasture {
   /** A piece of the data: its meadows, and what covers the ground on them (roads, paving, water, buildings), where nothing stands. */
   add(piece: MeadowGround): void {
     this.meadows.push(...(piece.grass?.meadows ?? []).filter((m) => m.p[0]?.length > 2).map((m) => areaOf(m.p)));
-    for (const p of piece.prisms ?? []) this.keepOff(p.p as Ring[], p.y1 - p.y0 >= 1.5 && !/hedge|fence|pole|alu/.test(p.m) ? GARDEN : 0.7);
+    for (const p of piece.prisms ?? []) this.keepOff(p.p as Ring[], clearRound(p));
     for (const l of piece.grass?.lawns ?? []) this.keepOff(l.p, 1.5);
     for (const d of piece.dips ?? []) this.keepOff([d.rim], 0.7);
     this.again();

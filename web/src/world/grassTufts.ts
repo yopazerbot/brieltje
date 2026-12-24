@@ -39,9 +39,11 @@ import FC from '../../shared/football.json';
  * Fallen leaves lie the same way (it is November): yellow, orange and brown, flat on whatever is there (the grass,
  * a road, a pavement: the second image also keeps how high the cover lies), where the sky is half hidden in the
  * ground's baked shade: under the crowns and along walls and hedges, where leaves gather. Not where it is fully
- * hidden (indoors, under a roof). On the woods' floor, which has a litter of its own (world/forestFloor.ts), fewer of
- * them and in its colours (beech, oak, ochre), and few under the spruces: the cover image also says which cover is the
- * woods' floor. No blade grows there: the floor covers the grass.
+ * hidden (under a roof), and never indoors: by a big window the sky is half hidden too, and leaves lay about the rooms.
+ * The floors of the houses with an inside (setIndoors) are drawn over the first image as no ground at all. On the
+ * woods' floor, which has a litter of its own (world/forestFloor.ts), fewer of them and in its colours (beech, oak,
+ * ochre), and few under the spruces: the cover image also says which cover is the woods' floor. No blade grows there:
+ * the floor covers the grass.
  */
 
 /** In the dev build, `?oldgrass` shows the grass as it was before 14 Nov 2026, to compare (one star-shaped tuft mesh). */
@@ -222,6 +224,9 @@ export class GrassTufts {
   /** The eye jumped (or nothing is drawn yet): the images wait a frame for the ground round it (main.ts groundDetail). */
   private waited = false;
   private heightPass: THREE.ShaderMaterial;
+  /** The floors indoors as flat shapes, one mesh a house (setIndoors), and what draws them as no ground. */
+  private indoors = new THREE.Scene();
+  private indoorPass: THREE.ShaderMaterial;
   private coverPass: THREE.ShaderMaterial;
   private waterPass: THREE.ShaderMaterial;
 
@@ -293,6 +298,14 @@ export class GrassTufts {
       vertexShader: head,
       fragmentShader: 'varying float vY;\nvoid main() { gl_FragColor = vec4(vY, 0.0, 0.0, 1.0); }',
       side: THREE.DoubleSide,
+    });
+    // No ground here: the image's heights stay, its alpha goes.
+    this.indoorPass = new THREE.ShaderMaterial({
+      uniforms: { gtArea: this.area, gtBase: this.base },
+      vertexShader: head,
+      fragmentShader: 'void main() { gl_FragColor = vec4(0.0); }',
+      side: THREE.DoubleSide, depthTest: false, depthWrite: false, transparent: true,
+      blending: THREE.CustomBlending, blendSrc: THREE.ZeroFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.ZeroFactor,
     });
     // Whether what covers the ground is the woods' floor: the fields' kind of row (world/fields.ts, the woods' 9 of
     // kind * 8 + hue, in a signed byte); or a rough plot, where blades grow (the cover crops' 8, its own number over
@@ -614,6 +627,22 @@ ${blades ? `          // A rough plot (world/fields.ts: half green, no crop decl
     return m;
   }
 
+  /** The floors indoors of `house`, their outlines seen from above (world x, z): no blade grows and no leaf lies on them. */
+  setIndoors(house: string, rings: number[][][]): void {
+    const old = this.indoors.getObjectByName(house) as THREE.Mesh | undefined;
+    old?.geometry.dispose();
+    old?.removeFromParent();
+    if (rings.length) {
+      const shapes = rings.map((r) => new THREE.Shape(r.map(([x, z]) => new THREE.Vector2(x, -z))));
+      const mesh = new THREE.Mesh(new THREE.ShapeGeometry(shapes).rotateX(-Math.PI / 2), this.indoorPass);
+      mesh.name = house;
+      mesh.frustumCulled = false; // its height is nobody's: the pass places it by x and z
+      mesh.layers.set(LAYER_GRASS);
+      this.indoors.add(mesh);
+    }
+    this.drawnAt.set(Infinity, 0, 0);
+  }
+
   /** The graphics preset: Medium and up, not on phones; further on the higher presets. */
   setQuality(quality: string, phone: boolean): void {
     const on = !phone && quality !== 'low';
@@ -721,6 +750,7 @@ ${blades ? `          // A rough plot (world/fields.ts: half green, no crop decl
     renderer.clear();
     renderer.autoClear = false;
     renderer.render(scene, this.camera);
+    renderer.render(this.indoors, this.camera);
     // What lies on it.
     scene.overrideMaterial = this.coverPass;
     this.camera.layers.set(LAYER_COVER);

@@ -400,6 +400,8 @@ export interface WalkIn {
   clearPlot(village: VillageData): void;
   /** Its inside has come: its walls and floors for walking into, furniture, inner doors */
   addInside(pack: EndInside, world: World, doors: Doors, glass: Glass): void;
+  /** Its outline seen from above (world x, z) */
+  readonly outline: [number, number][];
   /** Whether (x, z) lies inside it */
   contains(x: number, z: number): boolean;
   /** The brick house: whether (x, z) lies in its levelled plot (what stood there for the old house goes); never for the end house */
@@ -751,6 +753,7 @@ export async function loadWalkIn(renderer: THREE.WebGLRenderer, spec: WalkInSpec
       rooms.push(...pack.rooms);
       addInsideNames(pack.names, spec.id); // its rooms' English names: for this home only
     },
+    outline,
     contains,
     inPlot: (x, z) => outlined && inside(x, z, data.plot),
     encloses: (x, z) => contains(x, z) || (!!data.lawn && inside(x, z, data.lawn.p)),

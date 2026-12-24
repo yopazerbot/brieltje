@@ -271,6 +271,8 @@ export interface HouseData {
   doors: DoorSpec[];
   props?: PropSpec[];
   fixtures?: FixtureSpec[];
+  /** The garden inside its hedges, its outline (world x, z): a lawn, so nothing of a meadow grows there */
+  garden?: [number, number][];
   /** Dips in the ground (the garden's wadi): rim and bottom outlines with as many points each */
   dips?: DipSpec[];
   /** Where the dips cut the relief's ground (see world/terrain.ts) */

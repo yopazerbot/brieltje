@@ -186,3 +186,14 @@ export function makeIndoors(prisms, rooms) {
   const over = (f, x, z) => x >= f.minX && x <= f.maxX && z >= f.minZ && z <= f.maxZ && inside(x, z, f.ring);
   return (x, z, y) => floors.some((f) => over(f, x, z)) && !(y !== undefined && outs.some((o) => y > o.y - 0.3 && y < o.y + 2.5 && over(o, x, z)));
 }
+
+/**
+ * The outlines of the indoor floors (indoorName) that lie on the ground, whose height `ground(x, z)` gives: where no
+ * blade of grass grows and no fallen leaf lies (src/world/grassTufts.ts). The floors above are left out: what they
+ * reach over (a carport, a covered terrace) is out of doors.
+ */
+export function indoorRings(prisms, rooms, ground) {
+  const names = new Set(rooms);
+  const middle = (r, k) => r.reduce((sum, v) => sum + v[k], 0) / r.length;
+  return prisms.filter((p) => indoorName(p.n, names) && p.y1 - ground(middle(p.p[0], 0), middle(p.p[0], 1)) < 0.7).map((p) => p.p[0]);
+}

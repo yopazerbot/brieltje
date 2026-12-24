@@ -25,6 +25,11 @@ export const CELL = 24;
 /** Numbers per plant: x, z, kind, size, turn, tone (each 0..1 but the turn), rank (0..1: the lowest stay on Medium). */
 export const STRIDE = 7;
 
+/** m round a building where a garden or a yard is: nothing of a meadow stands there. */
+const GARDEN = 13;
+/** How far round a block nothing of a meadow stands, m: a building's garden, or just clear of anything lower. */
+export const clearRound = (p: { m: string; y0: number; y1: number }): number => (p.y1 - p.y0 >= 1.5 && !/hedge|fence|pole|alu/.test(p.m) ? GARDEN : 0.7);
+
 export function areaOf(rings: Ring[], margin = 0.7): Area {
   const box: Area['box'] = [Infinity, Infinity, -Infinity, -Infinity];
   for (const [x, z] of rings[0]) {

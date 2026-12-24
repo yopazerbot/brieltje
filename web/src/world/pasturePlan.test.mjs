@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-const { areaOf, CELL, dryness, inside, Kind, plan, STRIDE } = await import('./pasturePlan.ts');
+import { readFileSync } from 'node:fs';
+const { areaOf, CELL, clearRound, dryness, inside, Kind, plan, STRIDE } = await import('./pasturePlan.ts');
 
 // A smooth stand-in for the noise tile: 0 to 1, repeating at 1.
 const noise = (u, v) => 0.5 + 0.25 * Math.sin(2 * Math.PI * (u * 3 + 0.2)) + 0.25 * Math.sin(2 * Math.PI * (v * 2 + 0.6));
@@ -52,4 +53,20 @@ test('rush only where the ground is damp', () => {
 test('a hole in a meadow stays bare', () => {
   const m = areaOf([...square(0, 0, 120, 120), [[40, 40], [80, 40], [80, 80], [40, 80]]]);
   for (const p of all([m], [])) assert.ok(!(p.x > 40.01 && p.x < 79.99 && p.z > 40.01 && p.z < 79.99));
+});
+
+test('nothing of a meadow in the main house or its garden, even where everything round them is open grass', () => {
+  const house = JSON.parse(readFileSync(new URL('../data/house_shell.json', import.meta.url), 'utf8'));
+  const clear = [...house.prisms.map((p) => areaOf(p.p, clearRound(p))), areaOf([house.garden], 1.5)];
+  const [xs, zs] = [0, 1].map((k) => house.garden.map((p) => p[k]));
+  const [x0, z0, x1, z1] = [Math.min(...xs), Math.min(...zs), Math.max(...xs), Math.max(...zs)];
+  let round = 0;
+  for (let i = -3; i < 3; i++) for (let j = -3; j < 3; j++) {
+    const p = plan(i, j, [], clear, noise, [areaOf(square(-200, -200, 200, 200))]);
+    for (let k = 0; k < p.length; k += STRIDE) {
+      round++;
+      assert.ok(!(p[k] > x0 && p[k] < x1 && p[k + 1] > z0 && p[k + 1] < z1), `a plant at ${p[k].toFixed(1)}, ${p[k + 1].toFixed(1)}`);
+    }
+  }
+  assert.ok(round > 100, `${round} further on`);
 });

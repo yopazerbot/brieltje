@@ -139,7 +139,7 @@ import { Car, carWithin, placedSpec, PLACED_MAX, setCarDetail, type CarState } f
 import { WheelFx } from './world/wheelFx';
 import { carLights } from './world/carLights';
 import { skidMarks } from './world/skidMarks';
-import { boxesOverlap, boxPoints, clearOfPortals, indoorName, makeIndoors } from '../shared/parking.mjs';
+import { boxesOverlap, boxPoints, clearOfPortals, indoorName, indoorRings, makeIndoors } from '../shared/parking.mjs';
 import CARS from '../shared/car.json';
 import BIKES_DATA from '../shared/bike.json';
 import { hedgeCardMesh } from './world/hedgeCards';
@@ -797,7 +797,7 @@ scene.add(bankPlants.group);
 // Rush, tussocks, dead dock and molehills on the meadows (world/pasture.ts): only fetched on Medium and up.
 let pasture: import('./world/pasture').Pasture | null = null;
 let pastureJob: Promise<void> | null = null;
-const meadowGround: import('./world/pasture').MeadowGround[] = phone ? [] : [{ ...house.surroundings, dips: house.dips }];
+const meadowGround: import('./world/pasture').MeadowGround[] = phone ? [] : [{ ...house.surroundings, dips: house.dips }, { prisms: house.prisms, grass: { lawns: house.garden ? [{ p: [house.garden] }] : [] } }];
 function showPasture(q: string): void {
   if (q !== 'low' && !phone) {
     pastureJob ??= import('./world/pasture').then((m) => {
@@ -1515,6 +1515,7 @@ function removeClown(id: number): void {
 // `kind`. In multiplayer the server keeps them, checks every spot and decides who drives (the admin's
 // any, a player's their own when the admin allows spawning). Alone anyone's, kept in this browser.
 let indoorsAt = makeIndoors([...house.prisms, ...(house.surroundings?.prisms ?? [])], []);
+grassTufts.setIndoors('homes', indoorRings(house.prisms, [], (x, z) => house.ground + terrain.height(x, z)));
 // The echo of where you are and the walls between you and the sounds of out of doors (world/acoustics.ts).
 const roomSound = (acoustics.now = new Acoustics({ ...CHURCH_DATA, ground: churchAccess.point([0, 0, 0]).y }, (x, z, y) => indoorsAt(x, z, y)));
 const placedCars = () => cars.filter((c) => c.kind && !isStreet(c)); // not the village's own, taken (src/streetRide.ts)
@@ -4638,10 +4639,16 @@ window.addEventListener('resize', resize);
 /** The main house and the bungalow, the middle of their plots: the bare ground round them is their garden (hud.setPlace). */
 const GARDENS = [[4.5, 6], [83.5, 189.7]];
 const roomNames = new Set<string>(); // the rooms of the insides that are installed (the pack's rooms)
+/** Where it is indoors, looked up again once a floor has come in: for indoorsAt, and no grass or fallen leaves there. */
+function findIndoors(): void {
+  const floors = [...house.prisms, ...insides.prisms(), ...keetFloors, ...(house.surroundings?.prisms ?? [])];
+  indoorsAt = makeIndoors(floors, [...roomNames]);
+  grassTufts.setIndoors('homes', indoorRings(floors, [...roomNames], (x, z) => house.ground + terrain.height(x, z)));
+}
 /** A home's inside has been installed (world/insides.ts): its rooms count as indoors, its starting furniture goes in alone. */
 function insideInstalled(pack: InsidePack): void {
   for (const r of (pack.rooms ?? []) as unknown as (string | { name: string })[]) roomNames.add(typeof r === 'string' ? r : r.name);
-  indoorsAt = makeIndoors([...house.prisms, ...insides.prisms(), ...keetFloors, ...(house.surroundings?.prisms ?? [])], [...roomNames]);
+  findIndoors();
   furnishing.redraw();
   seedLocalFurniture(pack);
 }
@@ -6020,6 +6027,7 @@ async function buildVillage(): Promise<void> {
     scene.add(home6House.group);
     insides.walkInReady('molenhoek_home');
   }
+  for (const [i, h] of [endHouse, brickHouse, friendsHouse, home6House, keet].entries()) if (h) grassTufts.setIndoors(`walkIn${i}`, [h.outline]);
   if (keet) { // the café at the church: its shell's lump stands in until its rooms come, in idle time once playing
     keet.install(world, doors, glass);
     scene.add(keet.group);
@@ -6031,7 +6039,7 @@ async function buildVillage(): Promise<void> {
       keetLife.roomsIn(renderer, precompile, world); // its sounds made in idle time, its look on Medium and up when near
       for (const n of names) roomNames.add(n);
       keetFloors = floors;
-      indoorsAt = makeIndoors([...house.prisms, ...insides.prisms(), ...keetFloors, ...(house.surroundings?.prisms ?? [])], [...roomNames]);
+      findIndoors();
     } });
   }
   // The smoke: the long house on the square's west side (the chimney by its gable on the square) and a house on
