@@ -17,7 +17,7 @@ corners). The broadleaves are bare by now, a few yellow leaves left; the evergre
   yellow-green leaves still on.
 - Conifer: a narrow column of arborvitae or yew, 1.3 m, in dense flat sprays of scale leaves.
 - BoxBall: a clipped box ball, 0.5 m across, on a short stem; a few leaves turning bronze in the cold.
-- Dogwood: red-barked dogwood, a round shrub of 0.9 m of bright red stems, the last purple leaves.
+- Dogwood: red-barked dogwood, a round shrub of 0.9 m of dark red stems, the last purple leaves.
 - Rose: a field rose cut back to 0.5 m: a few green and red canes from its knobbly foot, a few dark
   leaves and red hips.
 - Hedge: 1.2 m of a row of beech hedge plants (five whips of 0.7 to 1.1 m, 24 cm apart) that keep
@@ -400,9 +400,10 @@ def conifer(seed, lod):
     rng = random.Random(seed)
     m = Mesh("Conifer", lod, seed=seed)
     height = 1.3
-    core = lin("#1c3018")
-    greens = [lin("#243e1c"), lin("#2a4624"), lin("#20381c"), lin("#2e4a22")]
-    tip_c = lin("#4a6a2c")
+    # A dull olive green, about as green as the game's hedges (1.5 times as much green as red).
+    core = lin("#20271b")
+    greens = [lin("#333d29"), lin("#3a452e"), lin("#2e3726"), lin("#404a30")]
+    tip_c = lin("#5a6440")
 
     def radius(z):
         """The column's radius at height z: widest a third of the way up, to a soft point."""
@@ -466,9 +467,9 @@ def box_ball(seed, lod):
     m = Mesh("BoxBall", lod, seed=seed)
     centre = Vector((0, 0, 0.29))
     rad = 0.25
-    core = lin("#20381c")
-    greens = [lin("#30502a"), lin("#3a5a2c"), lin("#2c4a24"), lin("#445e2a")]
-    bronze = lin("#5e5a2c")
+    core = lin("#262e1e")
+    greens = [lin("#414d32"), lin("#4a5838"), lin("#3a452d"), lin("#535f3c")]
+    bronze = lin("#665c3a")
     if lod != STUB:
         tube(m, [Vector((0, 0, -0.04)), Vector((0, 0, 0.1))], [0.012, 0.011], 4, lambda p, d, t: BARK)
     bm = bmesh.new()
@@ -506,11 +507,11 @@ def box_ball(seed, lod):
 
 
 def dogwood(seed, lod):
-    """Red-barked dogwood: a round shrub of straight bright red stems from one foot, the last leaves purple."""
+    """Red-barked dogwood: a round shrub of straight dark red stems from one foot, the last leaves purple."""
     rng = random.Random(seed)
     m = Mesh("Dogwood", lod, keep=0.35, grow=1.6, thin=0.0035, seed=seed)
-    reds = [lin("#7a2a22"), lin("#8a3226"), lin("#6c2620"), lin("#843628")]
-    tip_c = lin("#964230")
+    reds = [lin("#6a332c"), lin("#783b30"), lin("#5e2f29"), lin("#723c31")]
+    tip_c = lin("#8a4c3b")
     purple = [lin("#5a2a32"), lin("#6a3a2a"), lin("#4e2430")]
     stems = 16 if lod == NEAR else 9 if lod == FAR else 5
     for s in range(stems):

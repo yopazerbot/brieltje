@@ -377,8 +377,9 @@ export class Nursery {
         material.userData.range = range;
         material.userData.reach = this.reachOf.get(model);
         material.userData.sway = { value: SPEC[model].sway };
-        // The far ball and column: their leaves' fine mottle painted on, where the near model has them as geometry.
-        material.userData.speckle = { value: suffix && (model === 'BoxBall' || model === 'Conifer') ? 1 : 0 };
+        // The ball and the column: their fine leaves painted on (on the near model's core, between its own leaves), and
+        // lit by their shape on both sides of a leaf.
+        material.userData.speckle = { value: SHAPE[model] ? 1 : 0 };
         const mesh = new THREE.Mesh(g, material);
         mesh.frustumCulled = false; // placed round the eye in the vertex shader
         mesh.userData.ignoreRay = true;
@@ -487,12 +488,29 @@ export class Nursery {
           `#include <color_fragment>
           diffuseColor.rgb *= vNpTint;
           if (npSpeckle > 0.0) {
-            // Leaves of 3 to 4 cm, lighter and darker, fading out where they get smaller than a pixel.
-            vec3 npCell = vNpLocal * 30.0;
-            float npLeaf = fract(sin(dot(floor(npCell), vec3(12.9898, 78.233, 37.719))) * 43758.5453);
+            // Leaves of about 3 cm, each its own tone, dark in the gaps between them (the nearest of a loose scatter of
+            // points), fading out where they get smaller than a pixel.
+            vec3 npCell = vNpLocal * 32.0;
             float npSharp = clamp(1.5 - 2.0 * length(fwidth(npCell)), 0.0, 1.0);
-            diffuseColor.rgb *= mix(1.0, 0.72 + 0.5 * npLeaf, npSharp);
+            if (npSharp > 0.0) {
+              vec3 npBase = floor(npCell - 0.5);
+              float npNear = 9.0;
+              float npLeaf = 0.5;
+              for (int i = 0; i < 8; i++) {
+                vec3 c = npBase + vec3(float(i & 1), float((i >> 1) & 1), float(i >> 2));
+                vec3 r = fract(sin(vec3(dot(c, vec3(12.99, 78.23, 37.72)), dot(c, vec3(39.35, 11.14, 83.16)), dot(c, vec3(73.16, 52.24, 9.15)))) * 43758.5453);
+                float d = length(npCell - c - 0.2 - 0.6 * r);
+                if (d < npNear) { npNear = d; npLeaf = fract(r.x + r.y * 3.7); }
+              }
+              diffuseColor.rgb *= mix(1.0, (0.74 + 0.6 * npLeaf) * mix(1.0, 0.45, smoothstep(0.35, 0.8, npNear)), npSharp);
+            }
           }`,
+        )
+        .replace(
+          '#include <normal_fragment_begin>',
+          `#include <normal_fragment_begin>
+          // A leaf's back is lit as its front: turned away from the eye, it stood as a black diamond on the plant.
+          if (npSpeckle > 0.0) { normal = normalize(vNormal); nonPerturbedNormal = normal; }`,
         )
         .replace(
           '#include <lights_fragment_end>',
