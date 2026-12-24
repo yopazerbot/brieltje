@@ -33,7 +33,7 @@ if (cLock.w < 0.998) {
 export const HAIR_FRAG = /* glsl */ `
 varying vec3 vStrand;
 varying float vTone;
-float figHair = 0.0, figShift = 0.0;
+float figShift = 0.0;
 vec3 figWay = vec3(0.0, 1.0, 0.0);
 `;
 
@@ -84,7 +84,6 @@ if (cHair) {
 /** After the normal. */
 export const HAIR_WAY = /* glsl */ `
 if (cHair) {
-  figHair = 1.0;
   normal *= faceDirection; // a lock is seen from both sides; its light is the head's
   bool cLoose = dot(vStrand, vStrand) > 0.01;
   figWay = cLoose ? vStrand : (viewMatrix * vec4(0.0, -1.0, 0.0, 0.0)).xyz; // a smooth cap's hair falls
@@ -108,8 +107,9 @@ if ( figHair > 0.5 ) {
   float hSide = smoothstep( -0.25, 0.6, hNL );
   float hEdge = 1.0 - saturate( dot( geometryNormal, geometryViewDir ) );
   float hBack = pow( saturate( - dot( geometryViewDir, directLight.direction ) ), 3.0 ) * hEdge * hEdge;
-  reflectedLight.directSpecular += directLight.color * ( hSide * ( hOut * 0.022 + hThrough * 0.32 * hOwn ) + hBack * ( hOwn * 0.7 + 0.01 ) );
-  reflectedLight.directDiffuse += directLight.color * hIn * 0.8 * BRDF_Lambert( hOwn );
+  vec3 hLight = figCool( directLight.color );
+  reflectedLight.directSpecular += hLight * ( hSide * ( hOut * 0.022 + hThrough * 0.32 * hOwn ) + hBack * ( hOwn * 0.7 + 0.01 ) );
+  reflectedLight.directDiffuse += hLight * hIn * 0.8 * BRDF_Lambert( hOwn );
   return;
 }
 `;

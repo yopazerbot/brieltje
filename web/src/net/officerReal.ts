@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { CROWD_COLOUR, CROWD_FRAG, CROWD_NORMAL, CROWD_ROUGH, CROWD_SKY, crowdGeometry, crowdPictures } from '../world/crowd';
 import { figureLights } from './figureLook';
+import { figureTone } from '../world/figureTone';
 import { FIGURE_GLOW } from './swat';
 
 /**
@@ -45,7 +46,7 @@ function officerCloth(row: number, pal: THREE.Texture, colour: THREE.Texture, no
   const m = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.85, metalness: 0, side: THREE.DoubleSide });
   m.emissive = FIGURE_GLOW; // shared: the night's strength (net/swat.ts setTeamGlow)
   m.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, { uPal: { value: pal }, uColour: { value: colour }, uNormal: { value: normal }, uRow: { value: row } });
+    Object.assign(shader.uniforms, { uPal: { value: pal }, uColour: { value: colour }, uNormal: { value: normal }, uRow: { value: row } }, figureTone);
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>
 attribute vec2 cAt;

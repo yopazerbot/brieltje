@@ -731,7 +731,7 @@ export class Weather {
       this.sun.shadow.autoUpdate = on;
       if (on) this.sun.shadow.needsUpdate = true;
     }
-    this.indoorLight.setOutside(l.hemiSky, l.hemiGround, l.hemi, light / lit.irradiance, l.inside, light > 0 ? lightOut / light : l.fill, light > 0 ? (light + (bakeLight - light) * INSIDE_SUN) / light : 1);
+    this.indoorLight.setOutside(l.hemiSky, l.hemiGround, l.hemi, light / lit.irradiance, l.inside, light > 0 ? lightOut / light : l.fill, light > 0 ? (light + (bakeLight - light) * INSIDE_SUN) / light : 1, l.night);
     // The bakes' copy of the photo's sun (world/bakedLight.ts): none while a real-time sun or moon shines (`share` 1),
     // all under clouds; each mood's own, blended as the moods are, so a change of weather has no step.
     const shareOf = (m: Look) => Math.min(1, m.sun / 0.4);

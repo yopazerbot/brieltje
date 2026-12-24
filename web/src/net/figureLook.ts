@@ -10,11 +10,14 @@
  * pixel. Everything goes by the palette's column (swat.ts SLOTS), in the one material a figure has: still one draw.
  */
 import * as THREE from 'three';
+import { figureTone } from '../world/figureTone';
 
 const LIGHTS = THREE.ShaderChunk.lights_physical_pars_fragment;
 const SUM = 'reflectedLight.directDiffuse += irradiance * BRDF_Lambert( material.diffuseContribution )';
 const SPEC = 'reflectedLight.directSpecular += irradiance * specularBRDF * material.multiScatteringCompensation;';
-const fits = LIGHTS.split(SUM).length === 2 && LIGHTS.split(SPEC).length === 2;
+const SKY = /#define RE_IndirectSpecular\s+RE_IndirectSpecular_Physical/;
+const FILL = /#define RE_IndirectDiffuse\s+RE_IndirectDiffuse_Physical/;
+const fits = LIGHTS.split(SUM).length === 2 && LIGHTS.split(SPEC).length === 2 && SKY.test(LIGHTS) && FILL.test(LIGHTS);
 if (!fits) console.warn('figureLook: three.js light chunk changed, skin and cloth keep the plain light');
 
 const PARS = /* glsl */ `
@@ -109,11 +112,27 @@ const SKIN_SPEC = /* glsl */ `
   }
   ${SPEC}`;
 
-/** The light's sums with skin and cloth in them, for another shader that says what is which in `figSkin` and `figFuzz` (world/crowd.ts). */
-export const figureLights = fits ? LIGHTS.replace(SPEC, SKIN_SPEC).replace(SUM, SKIN_SUM) : LIGHTS;
+/** The light of the sky's picture in the colour of the place, and cool light on hair at night (world/figureTone.ts). */
+const TONE = /* glsl */ `
+uniform vec4 figRoom;
+uniform float figNight;
+float figHair = 0.0; // 1 on hair
+vec3 figCool( vec3 c ) {
+  return figHair > 0.5 ? mix( c, vec3( dot( c, vec3( 0.2126, 0.7152, 0.0722 ) ) ), figNight * saturate( 2.0 - 2.0 * c.r / max( c.b, 1e-4 ) ) ) : c;
+}
+vec3 figSky( vec3 c ) { return figCool( mix( c, dot( c, vec3( 0.2126, 0.7152, 0.0722 ) ) * figRoom.rgb, figRoom.a * ( figHair > 0.5 ? 1.0 : 0.6 ) ) ); }
+`;
+const TONED = '#define RE_IndirectSpecular( r, i, c, p, n, v, cn, m, l ) RE_IndirectSpecular_Physical( figSky( r ), figSky( i ), c, p, n, v, cn, m, l )';
+const COOLED = '#define RE_IndirectDiffuse( i, p, n, v, cn, m, l ) RE_IndirectDiffuse_Physical( figCool( i ), p, n, v, cn, m, l )';
+/**
+ * The light's sums with skin and cloth in them, for another shader that says what is which in `figSkin`, `figFuzz` and
+ * `figHair` (world/crowd.ts). It needs the uniforms of `figureTone`.
+ */
+export const figureLights = fits ? TONE + LIGHTS.replace(SPEC, SKIN_SPEC).replace(SUM, SKIN_SUM).replace(SKY, TONED).replace(FILL, COOLED) : `float figHair = 0.0;\n${LIGHTS}`;
 
 /** Puts the look into a figure's shader (net/swat.ts tinted, after the tint). */
 export function figureLook(shader: THREE.WebGLProgramParametersWithUniforms): void {
+  Object.assign(shader.uniforms, figureTone);
   shader.vertexShader = shader.vertexShader
     .replace('#include <common>', '#include <common>\nvarying vec3 vRest;\nvarying vec3 vRestN;' + FLAP)
     .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRest = position;\nvRestN = normal;\n#ifdef USE_MAP\nfloat figPart = floor( vMapUv.x * 16.0 );\nif ( figWind.x > 0.0 && ( figPart == 0.0 || figPart == 1.0 || figPart == 5.0 || figPart == 6.0 ) ) transformed += objectNormal * ( figFlap( position ) + 0.002 * figWind.x );\n#endif');

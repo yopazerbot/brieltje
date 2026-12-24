@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { figureTone } from '../world/figureTone';
 import { CROWD_COLOUR, CROWD_FRAG, CROWD_NORMAL, CROWD_ROUGH, CROWD_SKY, crowdGeometry, crowdPictures, ownPictures } from '../world/crowd';
 import { HAIR_FRAG, HAIR_SKY, HAIR_VERT, HAIR_VERT_PARS, HAIR_WAY, hairColour, hairLights } from './hairLook';
 import { softCut } from '../world/softCut';
@@ -54,7 +55,7 @@ export function everydayCloth(of: Everyday, skin: string, hair: string, top: str
   const pal = palette(skin, hair, top);
   const m = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.85, metalness: 0, side: THREE.DoubleSide });
   m.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, { uPal: { value: pal }, uColour: { value: of.colour }, uNormal: { value: of.normal } });
+    Object.assign(shader.uniforms, { uPal: { value: pal }, uColour: { value: of.colour }, uNormal: { value: of.normal } }, figureTone);
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>
 attribute vec2 cAt;

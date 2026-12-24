@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { figureLights } from '../net/figureLook';
 import { CROWD_COLOUR, CROWD_FRAG, CROWD_NORMAL, CROWD_ROUGH, CROWD_SKY, crowdGeometry, crowdPictures } from './crowd';
+import { figureTone } from './figureTone';
 
 /**
  * The Zombies game's zombies on Medium and up: people gone grey, in dirty clothes, made as the villagers near by are
@@ -68,7 +69,7 @@ function palette(kinds: HordeBase['kinds']): THREE.DataTexture {
 function material(base: HordeBase, kind: number, pal: THREE.Texture, colour: THREE.Texture, normal: THREE.Texture): THREE.MeshStandardMaterial {
   const m = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.9, metalness: 0, side: THREE.DoubleSide });
   m.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, base.uniforms, { uPal: { value: pal }, uColour: { value: colour }, uNormal: { value: normal }, uKind: { value: kind } });
+    Object.assign(shader.uniforms, base.uniforms, { uPal: { value: pal }, uColour: { value: colour }, uNormal: { value: normal }, uKind: { value: kind } }, figureTone);
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>
 ${base.skinPars}

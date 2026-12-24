@@ -1,0 +1,29 @@
+import * as THREE from 'three';
+
+/**
+ * The colour of the light that falls on the figures from all round (net/figureLook.ts; Medium and up).
+ *
+ * That light is read from the picture of the sky, also in a room, where the walls and the roof keep the sky out: there only
+ * its strength goes down (world/indoorLight.ts). Dark hair, which has little colour of its own, shone blue in a warm café. So
+ * indoors a figure takes that light in the colour of the room, its hair most of all. And by night hair takes the moon's and
+ * the sky's blue partly as grey: in the dark the eye sees little colour, and grey hair looked painted light blue.
+ */
+export const figureTone = {
+  /** The room's colour, as bright as white, and how much of the sky's own it takes the place of (0 outdoors). */
+  figRoom: { value: new THREE.Vector4(1, 1, 1, 0) },
+  /** How far cool light goes to grey on hair: 0 by day. */
+  figNight: { value: 0 },
+};
+
+const ROOM = 0.85;
+const NIGHT = 0.6;
+
+/** Each frame, by world/indoorLight.ts: how far the player is in a room (0 to 1) and that room's fill light. */
+export function toneIndoors(inside: number, fill: THREE.Color): void {
+  const l = Math.max(1e-4, 0.2126 * fill.r + 0.7152 * fill.g + 0.0722 * fill.b);
+  figureTone.figRoom.value.set(fill.r / l, fill.g / l, fill.b / l, ROOM * inside);
+}
+/** By the weather: how far it is night (0 to 1). */
+export function toneAtNight(night: number): void {
+  figureTone.figNight.value = NIGHT * night;
+}

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { figureLights } from '../net/figureLook';
+import { figureTone } from './figureTone';
 import { loadArray } from './textureFiles';
 import type { Kind } from './villagers';
 
@@ -103,6 +104,7 @@ diffuseColor.rgb = cBase;
 bool cCloth = cSlot == 2 || cSlot == 3 || cSlot == 5 || cSlot == 6;
 figSkin = cSlot == 0 ? 1.0 : 0.0;
 figFuzz = cCloth ? 1.0 : 0.0;
+figHair = cSlot == 1 && vLayer > 15.5 ? 1.0 : 0.0;
 // Skin has down and pores, hair and cloth end in fibres: seen along them they mirror far less than a smooth thing. At full
 // strength every jaw, collar and cap had a line of light round it.
 float cDull = cSlot == 0 ? 0.8 : cSlot == 1 ? 0.9 : cCloth ? 0.6 : 0.0;
@@ -144,7 +146,7 @@ function crowdMaterial(base: CrowdBase, colour: THREE.Texture, normal: THREE.Tex
   m.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, {
       uBones: { value: base.bones }, uWrap: { value: base.wrap }, uRowW: { value: base.rowW }, uPal: { value: base.palette }, uColour: { value: colour }, uNormal: { value: normal },
-    });
+    }, figureTone);
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>\n${base.vertPars}\n${VERT}`)
       .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>\n${SKIN}`)

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { figureLights } from '../net/figureLook';
 import { CROWD_COLOUR, CROWD_FRAG, CROWD_NORMAL, CROWD_ROUGH, CROWD_SKY, crowdGeometry, crowdPictures } from './crowd';
+import { figureTone } from './figureTone';
 
 /**
  * Santa seen from near by, on Medium and up: a real-looking old man with a full beard of locks, fur and felt, in place
@@ -116,7 +117,7 @@ export async function loadSantaPerson(figure: THREE.SkinnedMesh, renderer: THREE
   // The shade was baked as he stands straight: under the beard the coat (2) and its fur (6) are black. He turns his head
   // and lifts his arms, so there it only ever halves the light.
   material.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, uniforms);
+    Object.assign(shader.uniforms, uniforms, figureTone);
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>\n${VERT}`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>

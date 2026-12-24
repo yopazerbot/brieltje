@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { toneAtNight, toneIndoors } from './figureTone';
 
 /**
  * The soft fill light, outside and in. Outside it is the sky photo and a hemisphere light: blue
@@ -47,7 +48,8 @@ export class IndoorLight {
   }
 
   /** The weather's outside light: the hemisphere's colours, its strength and the sky photo's as factors of the sunny day's, and indoors' as one. */
-  setOutside(sky: THREE.Color, ground: THREE.Color, hemi: number, env: number, inside: number, fill = 1, whole = 1): void {
+  setOutside(sky: THREE.Color, ground: THREE.Color, hemi: number, env: number, inside: number, fill = 1, whole = 1, night = 0): void {
+    toneAtNight(night);
     this.wholeIn = whole;
     this.sky.copy(sky);
     this.ground.copy(ground);
@@ -79,6 +81,7 @@ export class IndoorLight {
     const skyIn = p ? this.skyIn.lerpColors(SKY_IN, this.placeColor, p) : SKY_IN;
     const groundIn = p ? this.groundIn.lerpColors(GROUND_IN, this.placeColor, p) : GROUND_IN;
     const inHemi = p ? HEMI[1] * (1 + (this.placeScale - 1) * p) : HEMI[1];
+    toneIndoors(t, skyIn);
     this.hemi.color.lerpColors(this.sky, skyIn, t);
     this.hemi.groundColor.lerpColors(this.ground, groundIn, t);
     this.hemi.intensity = (HEMI[0] * this.hemiOut + (inHemi * this.inScale - HEMI[0] * this.hemiOut) * t) * fill;
