@@ -214,6 +214,7 @@ import { buildRoadDetail, buildRoadDetailSoon, roadPaint, withRoadDetail } from 
 import { weatherModelStreet, weatherStreets } from './world/streetSurface';
 import { villagePlots } from './world/villagePlots';
 import { gardenProps } from './world/gardenProps';
+import { TOY_PLACES } from './toys/places';
 import { tidyPaving } from './world/pavingTidy';
 import { Streets } from './world/plots';
 import { streetRuns, vergedRuns } from './world/roadDetail';
@@ -1272,7 +1273,8 @@ const footNow = (aimHeld: boolean): OnFoot => {
     swimming: !!player.water?.swimming,
     wade: player.water && !player.water.swimming ? player.water.depth : 0,
     ladder: player.ride?.kind === 'ladder' ? playTower.onLadder(player.x, player.z, player.feet, true) : null,
-    slide: player.ride?.kind === 'slide' ? playTower.onSlide(player.x, player.z, player.feet, true) : null,
+    slide: player.ride?.kind === 'slide' ? playTower.onSlide(player.x, player.z, player.feet, true) : toys?.mine ?? null,
+    flip: toys?.flip,
     notice: noticeFor(),
     reload: armed ? weapon.reloadDone : null,
   };
@@ -1679,6 +1681,7 @@ weapon.onImpact = (point, normal, material, on, w) => {
   if (w !== 'laser') effects.shot(point, normal, material, on, HOLE_SIZE[w] ?? 1); // a laser's mark is its beam's (onBeam)
   alarm(point, 'impact');
   looseProps.shot(point, normal, on); // a post rings, a bin rocks
+  toys?.shot(point, camera.position, on); // a trampoline's mat quivers, a swing's seat swings
   vehicleWear.shot(on, w); // a car or a helicopter in a team match: the server is told
 };
 weapon.onPaintball = (from, to, paint) => effects.paintShot(from, to, paint);
@@ -1800,10 +1803,12 @@ avatars.onStep = (_name, at, speed) => {
   footstep(surfaceOf(ground.mat), Math.min(1, 0.35 + speed / 5), at);
   if (wet) effects.splashes.step(at.x, at.z, wet, speed);
 };
-avatars.groundAt = (x, z, y) => world.groundAt(x, z, y + 0.3, 0.6).y;
+avatars.groundAt = (x, z, y) => toys?.floorAt(x, z, y) ?? world.groundAt(x, z, y + 0.3, 0.6).y;
 // Out of their depth: their feet as low under a pond's level as a swimmer floats (world/water.ts FLOAT); they swim.
 avatars.ladderAt = (x, z, y) => playTower.onLadder(x, z, y); // on the play tower's ladder: facing it, climbing
 avatars.slideAt = (x, z, y) => playTower.onSlide(x, z, y); // going down its slide: sitting, facing down it
+/** The trampolines and swings to play on (src/toys/toys.ts), once the gardens are there; never on a phone. */
+let toys: import('./toys/toys').Toys | null = null;
 // Standing in a pond or ditch: how deep the water is over their feet (the hands and the gun come up out of it).
 avatars.wadeAt = (x, z, y) => {
   const level = waterLevel(x, z);
@@ -4941,7 +4946,7 @@ renderer.setAnimationLoop((now: number) => {
       }
       footCam.third = settings.value.thirdPerson;
       footCam.wish = Math.hypot(frame.moveX, frame.moveY) > 0.15 ? player.yaw + Math.atan2(-frame.moveX, frame.moveY) : null;
-      footCam.follow(dt, camera, footNow(frame.aimHeld));
+      footCam.follow(dt, camera, toys ? toys.calm(footNow(frame.aimHeld), dt) : footNow(frame.aimHeld));
     }
     filmDrop(dt); // in a drop: filmed from behind
     // A blast nearby shakes the view for a moment (on top of where you look, so aim comes back).
@@ -4958,7 +4963,7 @@ renderer.setAnimationLoop((now: number) => {
     const inCar = driving || riding || onBike || helis.aboard || horseCall.behind >= 0; // on a bike, in the helicopter or behind a rider as in a car: no weapons, no doors
     input.noAim = inCar;
     const onHorse = horses.mounted >= 0; // you may shoot from the saddle
-    weapon.hidden = dead || inCar || games.peaceful || player.chute !== null || dropView.outside || watching || horseCam.outside || footCam.outside; // in a drop, and until the camera is back in your eyes; behind your horse or yourself
+    weapon.hidden = dead || inCar || games.peaceful || player.chute !== null || dropView.outside || watching || horseCam.outside || footCam.outside || !!toys?.sitting; // in a drop, and until the camera is back in your eyes; behind your horse or yourself
     weapon.shotNear = horses.mounted >= 0 ? horseCam.shotNear : footCam.shotNear; // filmed from behind a shot starts where you are (world/horseCam.ts, world/footCam.ts)
     const sight = footCam.sight(camera); // what you reach for: from your eyes, also when filmed from behind
 
@@ -5056,6 +5061,8 @@ renderer.setAnimationLoop((now: number) => {
     const nearSint = !inCar && !onHorse && !dead && !nearStreet && !nearCar && nearHorse < 0 && !nearBike && !target ? [sinterklaas, sintMaarten.rider].find((s) => s.near(player.x, player.z, player.feet)) : undefined;
     // In front of the notice board on the square (world/townBoard.ts): E opens the menu's whole leaderboard.
     const nearBoard = !inCar && !onHorse && !dead && !nearStreet && !nearCar && nearHorse < 0 && !nearBike && !target && !nearSint && !games.zombies && townBoard.near(player.x, player.z, player.feet);
+    // A swing's seat within reach (toys/toys.ts): E sits you down on it, and again gets you off.
+    const nearSwing = !toys || inCar || onHorse || dead || nearStreet || nearCar || nearHorse >= 0 || nearBike || target ? -1 : toys.nearSeat(player.x, player.z, player.feet);
     const carTaken = !!car.driver && car.driver !== me?.username;
     const seatFree = carTaken && !car.passenger;
     // The helicopter (src/heliPilot.ts): E or Triangle beside it gets you in (together the server says which seat), outside a game; out on a floor.
@@ -5083,6 +5090,8 @@ renderer.setAnimationLoop((now: number) => {
     else if (nearHorse >= 0 && !target && frame.usePressed) mountHorse(nearHorse);
     else if (nearBehind >= 0 && !target && frame.usePressed) mountHorse(nearBehind); // the server seats you behind its rider
     else if (nearBike && !bikeTaken && !target && frame.usePressed) getOnBike(nearBike.id);
+    else if (toys?.sitting && frame.usePressed) toys.stand();
+    else if (nearSwing >= 0 && frame.usePressed) toys!.sit(nearSwing, { ...player.velocity, x: player.x, z: player.z, feet: player.feet, yaw: player.yaw });
     else if (nearSint && frame.usePressed) nearSint.treat(player.x, player.z);
     else if (nearBoard && frame.usePressed) {
       openMenu('together');
@@ -5235,6 +5244,7 @@ renderer.setAnimationLoop((now: number) => {
     else if (nearSint) prompt = t(nearSint.spec.prompt, { use });
     else if (nearBoard) prompt = t('prompt.board', { use });
     else if (player.towerHint && !inCar && !onHorse) prompt = towerPrompt(player.towerHint, mode); // the play tower's ladder
+    else if (toys && !inCar && !onHorse) prompt = toys.line(player, nearSwing, mode); // a trampoline or a swing
     if (helis.aboard || nearHeli) prompt = helis.line(mode, nearHeli, heliWhy); // the helicopter: in it what to do, beside it how to get in
     if (ball && !tagWho && !driving && !riding) prompt = t('prompt.kick', { key: key(action && !schoolCalm(player.x, player.z) ? 'use' : 'click', mode), run: key('sprint', mode) });
     if (stallAim) prompt = stallAim === 'shut' ? t('srv.zStallShut') : stallChip.line(stallAim, mode);
@@ -5519,7 +5529,9 @@ renderer.setAnimationLoop((now: number) => {
   portals.update(dt, camera, renderer.domElement.height);
   looseProps.low = phone || quality === 'low';
   looseProps.update(dt, camera);
-  gardenProps.update(camera, phone || quality === 'low');
+  const foughtOver = !!games.zombies || games.flagOn; // the swings and trampolines in public places give way
+  gardenProps.update(camera, phone || quality === 'low', foughtOver);
+  toys?.update(dt, camera.position, quality === 'low', !games.zombies, foughtOver); // after the others' figures: who is on what
   frontPlants?.update(camera.position, quality === 'low');
   schoolYard?.update(camera.position, quality === 'low');
   mapTimer += dt;
@@ -5860,11 +5872,12 @@ async function buildVillage(): Promise<void> {
   const pavingPlan = planPaving(kept.prisms ?? [], between); // the church square's use, iron and weeds (world/pavingDetail.ts)
   // Paths and drives, drawn only; the front gardens' boundaries; the back gardens (their sheds and props: world/gardenProps.ts; no props on a phone).
   const frontMod = phone ? null : await import('./world/frontPlants').catch(() => null); // what grows in the front gardens (Medium and up)
+  const toysMod = phone ? null : await import('./toys/toys').catch(() => null); // the trampolines and swings to play on
   let gardenRings: Ring[] = []; // the back gardens' lawns, a tone each (world/groundShade.ts addGrass)
   const plotted = await villagePlots(kept, drawn, models, house.ground, between, { light: phone, props: (list, sheds, plants, plots) => {
     gardenRings = plots;
     frontMod?.frontPlants.build(plants, (x, z) => house.ground + terrain.height(x, z), blockMaterial('bed_soil', renderer).material);
-    if (!phone) gardenProps.build(list, (x, z) => house.ground + terrain.height(x, z));
+    if (!phone) gardenProps.build([...list, ...TOY_PLACES], (x, z) => house.ground + terrain.height(x, z), !toysMod);
     gardenProps.buildSheds(sheds, (x, z) => house.ground + terrain.height(x, z), phone);
     world.addPrisms(sheds.map((s) => s.solid)); // walked against
   } }, house.surroundings);
@@ -5928,6 +5941,12 @@ async function buildVillage(): Promise<void> {
   // What the village adds to the scene from here on is drawn once its shaders are compiled (below).
   const before = new Set([...scene.children, ...tiles.group.children]);
   scene.add(gardenProps.group); // compiled with what the village adds (below)
+  if (toysMod && gardenProps.placed.length) {
+    toys = player.toy = avatars.toy = new toysMod.Toys(world, gardenProps.placed);
+    footCam.soft = (x, z, y) => toys!.floorAt(x, z, y);
+    toys.onBounce = (speed) => rumble(Math.min(0.5, speed / 14), Math.min(0.5, speed / 12), 90);
+    scene.add(toys.group);
+  }
   if (frontMod) scene.add((frontPlants = frontMod.frontPlants).group);
   const yardMod = phone ? null : await import('./world/schoolYard').catch(() => null); // signs of children at the school (Medium and up)
   if (yardMod) {
@@ -6634,6 +6653,7 @@ if (import.meta.env.DEV) {
       portals,
       roadLife,
       props: looseProps,
+      toys: () => toys,
       travel: (word: string, via: 'portal' | 'chat' = 'chat') => travel(findPortal(word) ?? destination(word)!, via),
       /** Every portal and street spot (src/places.ts), and a chat command as if typed: command('/location kerk'). */
       places: DESTINATIONS,

@@ -18,6 +18,8 @@ import { bodyReady, buildSwat, figureRenderer, figuresPlain, hasBody, hasSwat, p
 import { FLAG_COLORS } from '../../shared/flagFields.mjs';
 import type { RiderFeel } from '../world/horses';
 import type { LadderHold } from '../world/playground';
+import type { OnSwing } from '../toys/held';
+import { turnOver } from '../toys/turnOver';
 import { isOfficerName, onLang, playerName, t } from '../i18n';
 
 /**
@@ -519,7 +521,9 @@ export class Avatars {
   /** Whether someone with their feet at (x, y, z) is on the play tower's ladder, and how (main.ts, world/playground.ts onLadder) */
   ladderAt: ((x: number, z: number, y: number) => LadderHold | null) | null = null;
   /** Whether someone with their feet at (x, y, z) is going down the play tower's slide (main.ts, world/playground.ts onSlide) */
-  slideAt: ((x: number, z: number, y: number) => { slope: number; yaw: number } | null) | null = null;
+  slideAt: ((x: number, z: number, y: number) => { slope: number; yaw: number; swing?: OnSwing } | null) | null = null;
+  /** On a trampoline or a swing (toys/toys.ts), each frame: how they sit, if they do; and how far they are turned over in the air (rad). */
+  toy: { other(name: string, x: number, z: number, y: number, yaw: number, crouch: boolean, ahead: number, dt: number): { slope: number; yaw: number; swing: OnSwing } | null; flipOf(name: string): number } | null = null;
   /** The saddle of the horse a player rides (drawn this frame), or null on foot. */
   seatOf: ((name: string) => Seat | null) | null = null;
   /** A player watched through their own eyes (src/ui/watchView.ts): their figure isn't drawn, as yours isn't. */
@@ -944,7 +948,7 @@ export class Avatars {
       // Filmed from behind and walking their own way (`fy`), their figure faces that way, not where they look (as on their own screen).
       const own = t.fy !== null && t.fy !== undefined;
       const ladder = this.ladderAt?.(x, z, y) ?? null; // on the play tower's ladder: facing it
-      const slide = ladder ? null : this.slideAt?.(x, z, y) ?? null; // going down its slide: facing down it
+      const slide = ladder ? null : this.slideAt?.(x, z, y) ?? this.toy?.other(name, x, z, y, own ? face : look, !!t.c, a.forward, dt) ?? null; // going down its slide: facing down it; or on a swing
       const yaw = ladder ? ladder.yaw : slide ? slide.yaw : own ? face : look;
       const pitch = own ? 0 : lookPitch;
       if (a.hiddenWarp === null) a.root.visible = true;
@@ -991,6 +995,7 @@ export class Avatars {
       // (Taken for in the air, a frame at a stair, their figure let its feet go: sprinting on one its legs jerked.)
       const up = Math.max(0, y - ground);
       const stair = up > 0.03 && up <= STAIR && this.stands(a.track.from) && this.stands(a.track.to);
+      const flip = !seat && !saddle ? this.toy?.flipOf(name) ?? 0 : 0;
       a.body.animate(dt, {
         speed: a.speed, forward: a.forward, side: a.side, armed: t.armed && !cycling && !sitting && !cuffed, aim: t.aim && !cuffed, alive, crouch: t.c && !seat, flying: t.flying,
         pitch: sitting ? seat!.pitch ?? 0 : pitch, weapon: t.w as WeaponId, yaw: cycling || sitting ? seat!.yaw + Math.PI : yaw, air: stair ? 0 : up, vy: a.vy,
@@ -1003,7 +1008,10 @@ export class Avatars {
         notice: me && !seat && !saddle ? noticeMe.set(me.x, y + 1.6, me.z) : null, // you, if close by and in front (NOTICE)
         ladder: !seat && !saddle ? ladder : null,
         slide: !seat && !saddle ? slide : null,
+        flip,
       });
+      if (flip) turnOver(a.root, yaw, flip);
+      if (slide?.swing && !seat && !saddle) a.root.rotation.x = slide.swing.a; // posed as at rest, then turned with the ropes
       this.onFigure(name, a.root, a.body, a.color, !!t.chute && alive && !t.d, !!t.open, ground === y && seen >= 80 ? 99 : Math.max(0, y - ground), dt); // far off the ground isn't looked up: not flaring
 
       // A footstep as each foot comes down (the block figures: one per stride, about 0.85 m walking, 1.2 m running).

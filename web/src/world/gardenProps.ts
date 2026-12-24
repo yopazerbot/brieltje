@@ -48,13 +48,47 @@ export function bar(a: V3, b: V3, thick: number, color: string, round = false): 
   return part(g, color, m);
 }
 
+/** A trampoline's pad: a soft round cushion over its springs, in eight pieces, pinched in where they are sewn together. */
+function cushion(): THREE.BufferGeometry {
+  // Its section, from the mat outwards: radius, height (m) and how much of it a seam pulls in.
+  const section: V3[] = [[1.33, 0.89, 0], [1.332, 0.912, 0.4], [1.36, 0.93, 1], [1.43, 0.937, 1], [1.5, 0.93, 1], [1.545, 0.912, 0.8], [1.56, 0.885, 0.5], [1.558, 0.83, 0.2]];
+  const steps = [0, 0.025, 0.08, 0.35, 0.65, 0.92, 0.975]; // round each piece: close together at its seams
+  const pos: number[] = [];
+  const index: number[] = [];
+  const rgb: number[] = [];
+  const [green, seam] = [new THREE.Color('#3a5c44'), new THREE.Color('#1f3226')];
+  const around = 8 * steps.length;
+  for (let k = 0; k < around; k++) {
+    const step = steps[k % steps.length];
+    const angle = ((Math.floor(k / steps.length) + step) * Math.PI) / 4;
+    const pinch = step === 0 ? 1 : step === 0.025 || step === 0.975 ? 0.35 : 0;
+    const c = green.clone().lerp(seam, step === 0 ? 0.9 : 0);
+    for (const [r, y, soft] of section) {
+      const at = r - (r > 1.5 ? 0.012 * pinch * soft : 0);
+      pos.push(Math.cos(angle) * at, y - 0.02 * pinch * soft, Math.sin(angle) * at);
+      rgb.push(c.r * 255, c.g * 255, c.b * 255);
+    }
+    const [a, b] = [k * section.length, ((k + 1) % around) * section.length];
+    for (let i = 0; i + 1 < section.length; i++) index.push(a + i, b + i, a + i + 1, a + i + 1, b + i, b + i + 1);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setIndex(index);
+  g.computeVertexNormals();
+  g.setAttribute('color', new THREE.BufferAttribute(new Uint8Array(rgb), 3, true));
+  return g.toNonIndexed();
+}
+
 const STEEL = '#8f9499';
 const LINE = '#cfcfc8';
 const TIMBER = '#7d6149';
 const ALU = '#b3b6b8';
 
-/** Each kind's shape, its foot's middle at the origin, its front +z: [solid parts, glass]. */
-function shape(kind: PropKind): [THREE.BufferGeometry, THREE.BufferGeometry | null] {
+/**
+ * Each kind's shape, its foot's middle at the origin, its front +z: [solid parts, glass]. `still`: with the trampoline's mat
+ * and the swing's seats; else those move and are drawn apart (toys/mats.ts, toys/seats.ts).
+ */
+function shape(kind: PropKind, still: boolean): [THREE.BufferGeometry, THREE.BufferGeometry | null] {
   const parts: THREE.BufferGeometry[] = [];
   let glass: THREE.BufferGeometry[] = [];
   if (kind === 'washing') {
@@ -67,18 +101,17 @@ function shape(kind: PropKind): [THREE.BufferGeometry, THREE.BufferGeometry | nu
       for (let i = 0; i < 4; i++) parts.push(bar(arm((i * Math.PI) / 2, r, y), arm(((i + 1) * Math.PI) / 2, r, y), 0.008, LINE));
     }
   } else if (kind === 'trampoline') {
-    // A round trampoline 3 m across on six legs, its dark mat inside a green pad, the net's posts round it.
+    // A round trampoline 3 m across on three W-shaped legs, its dark mat inside a green pad over the springs.
     const flat = new THREE.Matrix4().makeRotationX(-Math.PI / 2);
-    parts.push(part(new THREE.CircleGeometry(1.36, 28), '#1c1d1f', flat.clone().setPosition(0, 0.9, 0)));
-    parts.push(part(new THREE.RingGeometry(1.34, 1.55, 28), '#3c5e46', flat.clone().setPosition(0, 0.915, 0)));
-    parts.push(part(new THREE.CylinderGeometry(1.55, 1.55, 0.09, 28, 1, true), '#3c5e46', new THREE.Matrix4().makeTranslation(0, 0.87, 0)));
-    for (let i = 0; i < 6; i++) {
-      const a = (i * Math.PI) / 3;
-      parts.push(bar([Math.cos(a) * 1.5, 0, Math.sin(a) * 1.5], [Math.cos(a) * 1.5, 0.86, Math.sin(a) * 1.5], 0.04, STEEL, true));
-    }
-    for (let i = 0; i < 8; i++) {
-      const a = ((i + 0.5) * Math.PI) / 4;
-      parts.push(bar([Math.cos(a) * 1.6, 0.85, Math.sin(a) * 1.6], [Math.cos(a) * 1.6, 2.4, Math.sin(a) * 1.6], 0.04, '#343a36', true));
+    if (still) parts.push(part(new THREE.CircleGeometry(1.36, 28), '#1c1d1f', flat.clone().setPosition(0, 0.9, 0)));
+    parts.push(cushion());
+    parts.push(part(new THREE.RingGeometry(1.33, 1.56, 48), '#2b332d', new THREE.Matrix4().makeRotationX(Math.PI / 2).setPosition(0, 0.83, 0))); // its underside
+    // The steel ring under it, and its legs: two uprights and a bar along the ground.
+    parts.push(part(new THREE.TorusGeometry(1.49, 0.024, 6, 40), STEEL, flat.clone().setPosition(0, 0.82, 0)));
+    for (let i = 0; i < 3; i++) {
+      const at = (a: number, y: number): V3 => [Math.cos(a) * 1.49, y, Math.sin(a) * 1.49];
+      const [a, b] = [(i * 2 * Math.PI) / 3 + 0.3, (i * 2 * Math.PI) / 3 + 1.35];
+      parts.push(bar(at(a, 0.03), at(a, 0.82), 0.042, STEEL, true), bar(at(b, 0.03), at(b, 0.82), 0.042, STEEL, true), bar(at(a, 0.03), at(b, 0.03), 0.042, STEEL, true));
     }
   } else if (kind === 'swing') {
     // A timber swing frame: two A-frames, the beam over them, two seats on ropes.
@@ -87,9 +120,9 @@ function shape(kind: PropKind): [THREE.BufferGeometry, THREE.BufferGeometry | nu
       parts.push(bar([x, 0.6, -0.62], [x, 0.6, 0.62], 0.05, TIMBER));
     }
     parts.push(bar([-1.4, 2.2, 0], [1.4, 2.2, 0], 0.1, TIMBER));
-    for (const x of [-0.55, 0.55]) {
-      for (const dx of [-0.2, 0.2]) parts.push(bar([x + dx, 2.15, 0], [x + dx, 0.45, 0], 0.015, '#bdb29a', true));
-      parts.push(box(0.46, 0.03, 0.17, [x, 0.44, 0], '#3a3b3d'));
+    for (const x of still ? [-0.55, 0.55] : []) {
+      for (const dx of [-0.225, 0.225]) parts.push(bar([x + dx, 2.15, 0], [x + dx, 0.45, 0], 0.015, '#bdb29a', true));
+      parts.push(box(0.51, 0.03, 0.17, [x, 0.44, 0], '#3a3b3d'));
     }
   } else if (kind === 'greenhouse') {
     // A small greenhouse 2.5 x 1.9 m: an aluminium frame on a low base, glass walls and a pitched glass roof.
@@ -355,21 +388,91 @@ function shedShape(s: GardenShed, plain: boolean): THREE.BufferGeometry {
   return m.geometry();
 }
 
+/** A trampoline or a swing where it stands (`y`: the ground's height there), for the things to play with (src/toys/). */
+export interface PlacedProp {
+  kind: PropKind;
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  open?: boolean;
+}
+
+/** One of these; `open`: in a public place, there on Low too; `tiles`: on rubber tiles, as on a school yard. */
+export interface PublicProp extends GardenProp {
+  open?: boolean;
+  tiles?: boolean;
+}
+
+/** Rubber tiles of half a metre under a swing, 7 by 10, on the paving under them: `at` gives a point of the ground there. */
+function rubberTiles(at: (x: number, z: number) => V3): THREE.BufferGeometry {
+  const pos: number[] = [];
+  const rgb: number[] = [];
+  const quad = (c: V3[], k: number[]) => {
+    for (const i of [0, 1, 2, 0, 2, 3]) {
+      const t = new THREE.Color('#6f4036').multiplyScalar(k[i]);
+      pos.push(...c[i]);
+      rgb.push(t.r * 255, t.g * 255, t.b * 255);
+    }
+  };
+  const TOP = 0.055;
+  const [w, d] = [7, 10];
+  const up = (x: number, z: number, y: number): V3 => {
+    const p = at(x, z);
+    return [p[0], p[1] + y, p[2]];
+  };
+  for (let i = 0; i < w; i++) {
+    for (let j = 0; j < d; j++) {
+      const [x, z] = [(i - w / 2) * 0.5, (j - d / 2) * 0.5];
+      const k = 0.86 + 0.24 * jitter(i * 3 + 1, j * 7 + 2);
+      // Its face, and round it the bevel down to the joint, darker.
+      const ring = (e: number, y: number): V3[] => [[e, 0.5 - e], [0.5 - e, 0.5 - e], [0.5 - e, e], [e, e]].map(([a, b]) => up(x + a, z + b, y));
+      const [face, joint] = [ring(0.014, TOP), ring(0, TOP - 0.008)];
+      quad(face, [k, k, k, k]);
+      for (let s = 0; s < 4; s++) {
+        const n = (s + 1) % 4;
+        quad([joint[s], joint[n], face[n], face[s]], [k * 0.4, k * 0.4, k * 0.8, k * 0.8]);
+      }
+    }
+  }
+  // Its edge, all round.
+  const corners = [[-w / 4, d / 4], [w / 4, d / 4], [w / 4, -d / 4], [-w / 4, -d / 4]];
+  corners.forEach(([x0, z0], s) => {
+    const [x1, z1] = corners[(s + 1) % 4];
+    const n = s % 2 ? d : w;
+    for (let i = 0; i < n; i++) {
+      const p = (f: number): [number, number] => [x0 + (x1 - x0) * f, z0 + (z1 - z0) * f];
+      const [a, b] = [p(i / n), p((i + 1) / n)];
+      quad([up(...a, 0), up(...b, 0), up(...b, TOP - 0.008), up(...a, TOP - 0.008)], [0.4, 0.4, 0.55, 0.55]);
+    }
+  });
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.computeVertexNormals();
+  g.setAttribute('color', new THREE.BufferAttribute(new Uint8Array(rgb), 3, true));
+  return g;
+}
+
 export class GardenProps {
   readonly group = new THREE.Group();
-  private chunks: { mesh: THREE.Object3D; at: THREE.Vector3; props: boolean }[] = [];
+  /** The trampolines and swings, once built */
+  readonly placed: PlacedProp[] = [];
+  private chunks: { mesh: THREE.Object3D; at: THREE.Vector3; kind: 'garden' | 'public' | 'shed' }[] = [];
 
   constructor() {
     this.group.name = 'gardenProps';
   }
 
-  /** Builds the props (once): `groundAt` gives the ground's height at a point. */
-  build(props: GardenProp[], groundAt: (x: number, z: number) => number): void {
+  /**
+   * Builds the props (once): `groundAt` gives the ground's height at a point. `still`: the trampolines and swings with
+   * their mats and seats, as nothing moves those (toys/toys.ts).
+   */
+  build(props: PublicProp[], groundAt: (x: number, z: number) => number, still = true): void {
     if (!props.length) return;
     const shapes = new Map<PropKind, [THREE.BufferGeometry, THREE.BufferGeometry | null]>();
-    const cells = new Map<string, GardenProp[]>();
+    const cells = new Map<string, PublicProp[]>();
     for (const p of props) {
-      const k = `${Math.floor(p.x / CHUNK)}|${Math.floor(p.z / CHUNK)}`;
+      const k = `${Math.floor(p.x / CHUNK)}|${Math.floor(p.z / CHUNK)}|${p.open ? 1 : 0}`;
       const c = cells.get(k);
       if (c) c.push(p);
       else cells.set(k, [p]);
@@ -383,15 +486,25 @@ export class GardenProps {
       const centre = new THREE.Vector3();
       for (const p of list) {
         let s = shapes.get(p.kind);
-        if (!s) shapes.set(p.kind, (s = shape(p.kind)));
-        m.makeRotationY(p.yaw).setPosition(p.x, groundAt(p.x, p.z), p.z);
+        if (!s) shapes.set(p.kind, (s = shape(p.kind, still)));
+        const y = groundAt(p.x, p.z);
+        m.makeRotationY(p.yaw).setPosition(p.x, y, p.z);
+        if (p.kind === 'trampoline' || p.kind === 'swing') this.placed.push({ kind: p.kind, x: p.x, y, z: p.z, yaw: p.yaw, open: p.open });
         parts.push(s[0].clone().applyMatrix4(m));
+        if (p.tiles) {
+          const [sin, cos] = [Math.sin(p.yaw), Math.cos(p.yaw)];
+          parts.push(rubberTiles((tx, tz) => {
+            const [wx, wz] = [p.x + cos * tx + sin * tz, p.z - sin * tx + cos * tz];
+            return [wx, groundAt(wx, wz), wz];
+          }));
+        }
         if (s[1]) panes.push(s[1].clone().applyMatrix4(m));
         centre.x += p.x / list.length;
         centre.z += p.z / list.length;
       }
       const mesh = new THREE.Mesh(mergeGeometries(parts), solid);
       mesh.castShadow = mesh.receiveShadow = true;
+      mesh.userData.material = 'old_wood'; // what a shot at it throws up: wood is most of it
       const holder = new THREE.Group().add(mesh);
       if (panes.length) {
         const g = new THREE.Mesh(mergeGeometries(panes), glass);
@@ -399,7 +512,7 @@ export class GardenProps {
         holder.add(g);
       }
       centre.y = mesh.geometry.boundingSphere?.center.y ?? 0;
-      this.chunks.push({ mesh: holder, at: centre, props: true });
+      this.chunks.push({ mesh: holder, at: centre, kind: list[0].open ? 'public' : 'garden' });
       this.group.add(holder);
     }
     for (const s of shapes.values()) for (const g of s) g?.dispose();
@@ -433,16 +546,20 @@ export class GardenProps {
       const mesh = new THREE.Mesh(mergeGeometries(parts), material);
       for (const g of parts) g.dispose();
       mesh.castShadow = mesh.receiveShadow = true;
+      mesh.userData.material = 'old_wood';
       centre.y = mesh.geometry.boundingSphere?.center.y ?? 0;
-      this.chunks.push({ mesh, at: centre, props: false });
+      this.chunks.push({ mesh, at: centre, kind: 'shed' });
       this.group.add(mesh);
     }
   }
 
-  /** Each square drawn within DRAW metres of the camera; on Low (`low`) the sheds only. */
-  update(camera: THREE.Camera, low: boolean): void {
+  /**
+   * Each square drawn within DRAW metres of the camera; on Low (`low`) without the gardens' props. `cleared`: a game is fought
+   * where the public ones stand (Zombies, Steal the flag): gone while it lasts.
+   */
+  update(camera: THREE.Camera, low: boolean, cleared = false): void {
     const c = camera.position;
-    for (const { mesh, at, props } of this.chunks) mesh.visible = !(low && props) && Math.hypot(at.x - c.x, at.z - c.z) < DRAW + CHUNK * 0.71;
+    for (const { mesh, at, kind } of this.chunks) mesh.visible = !(kind === 'garden' ? low : kind === 'public' && cleared) && Math.hypot(at.x - c.x, at.z - c.z) < DRAW + CHUNK * 0.71;
   }
 }
 

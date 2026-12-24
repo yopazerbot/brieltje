@@ -37,14 +37,17 @@ export interface Spot {
 
 const UP = new THREE.Vector3(0, 1, 0);
 
-type Kind = 'dust' | 'sparks' | 'wood' | 'earth' | 'chips' | 'fur';
+type Kind = 'dust' | 'sparks' | 'wood' | 'earth' | 'chips' | 'fur' | 'cloth';
 
 const KIND: Record<string, Kind> = {
   steel: 'sparks', rail: 'sparks', alu: 'sparks', alu_out: 'sparks', alu_in: 'sparks', brass: 'sparks', champagne: 'sparks', mirror: 'sparks', black_glass: 'sparks',
   oak: 'wood', walnut: 'wood', floor_wood: 'wood', stair: 'wood', cladding: 'wood', old_wood: 'wood',
-  grass: 'earth', hedge: 'earth', nb_hedge: 'earth', cat: 'fur', nb_roof: 'chips', fence: 'sparks',
+  grass: 'earth', hedge: 'earth', nb_hedge: 'earth', cat: 'fur', cloth: 'cloth', nb_roof: 'chips', fence: 'sparks',
   floor_tile: 'chips', terrazzo: 'chips', ceramic: 'chips', rust_tile: 'chips', pink_tile: 'chips', microcement: 'chips', floor_bath: 'chips', stone: 'chips', old_floor: 'chips',
 };
+
+/** No mark stays on these: they move, or give way. */
+const UNMARKED = new Set(['cat', 'cloth']);
 
 /** Dust colour per surface (brick and plaster dust differ); others fall back to pale plaster. */
 const DUST: Record<string, string> = {
@@ -231,7 +234,7 @@ export class Effects {
   /** `size`: the hole's, of the usual one (a shotgun pellet's is small, a sniper's bullet's large). */
   impact(point: THREE.Vector3, normal: THREE.Vector3, material: string, on?: THREE.Object3D, size = 1): void {
     if (material === 'water') return this.splashes.shot(point); // a pond or ditch: a spout and a ring, no hole
-    if (material !== 'cat') this.decals.add(point, normal, Decals.look(material), (Decals.look(material) === HOLE.earth ? 0.1 : 0.08) * size, on);
+    if (!UNMARKED.has(material)) this.decals.add(point, normal, Decals.look(material), (Decals.look(material) === HOLE.earth ? 0.1 : 0.08) * size, on);
     const kind = KIND[material] ?? 'dust';
     const dust = color(DUST[material] ?? '#ddd6ca');
     const p = point.clone().addScaledVector(normal, 0.02);
@@ -282,6 +285,9 @@ export class Effects {
           s.c1.set('#d89850');
         });
         break;
+      case 'cloth':
+        puffs(4, color('#8d8b86'), 0.18, 0.35); // the dust in it
+        break;
       default:
         debris(7, dust.clone().multiplyScalar(0.8), 0.016, 2.4);
         puffs(6, dust, 0.32);
@@ -314,7 +320,7 @@ export class Effects {
   shot(point: THREE.Vector3, normal: THREE.Vector3, material: string, on?: THREE.Object3D, size = 1): void {
     if (!paintball.on || material === 'water') return this.impact(point, normal, material, on, size); // paint sinks
     this.splats.landing(point, (paint, dir) => {
-      this.splats.add(point, normal, paint.color, paint.size, on, dir);
+      if (!UNMARKED.has(material)) this.splats.add(point, normal, paint.color, paint.size, on, dir);
       this.splash(point, normal, paint.color, paint.size);
       splatSound(point);
     });
@@ -494,7 +500,7 @@ export class Effects {
       this.splashes.ring(point.x, point.y, point.z, 0.35, 1, 0.3);
       return;
     }
-    if (material !== 'cat') this.decals.add(point, normal, HOLE.scorch, 0.07, on);
+    if (!UNMARKED.has(material)) this.decals.add(point, normal, HOLE.scorch, 0.07, on);
     // The flash where the beam struck, then the hot spot cooling.
     this.throw(p, normal, 1, 0, 0, (s) => {
       Object.assign(s, { life: 0.06, size0: 0.2, size1: 0.12, alpha: 1, cell: PARTICLE.glow });

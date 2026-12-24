@@ -6,8 +6,9 @@ import { muzzleFlash } from '../world/effects';
 import { paintMaterial, wearPaint } from '../world/paintOn';
 import { halfSize, loadFile } from '../world/textureFiles';
 import type { Everyday } from './everyday';
-import { gripPose, fitGrip, slideBack, alignHand, type Bar } from './grip';
+import { gripPose, fitGrip, newBar, slideBack, alignHand, type Bar } from './grip';
 import { Jolt, limping, type Blow } from './limp';
+import type { OnSwing } from '../toys/held';
 import type { RiderFeel } from '../world/horses';
 
 /**
@@ -99,8 +100,13 @@ export interface Pose {
   notice?: { x: number; y: number; z: number } | null;
   /** On the play tower's ladder (world/playground.ts onLadder), facing it: climbing (LADDER) */
   ladder?: { up: number; hold: number; rung: number; slant: number; off: number; rail: number; top: number } | null;
-  /** Going down the play tower's slide (world/playground.ts onSlide), facing down it: sitting (SIT), its slope (rad) */
-  slide?: { slope: number } | null;
+  /**
+   * Going down the play tower's slide (world/playground.ts onSlide), facing down it: sitting (SIT), its slope (rad). Or on
+   * a swing (toys/toys.ts): sitting on its seat, the hands on its ropes (SWING); the caller turns the figure with them.
+   */
+  slide?: { slope: number; swing?: OnSwing } | null;
+  /** Turning over in the air above a trampoline (toys/toys.ts): how far (rad); tucked in on the way round (ROLL) */
+  flip?: number;
   /** On foot, taking hold of something (world/carJack.ts): where the wrists go, left then right, in the world, and how much (0 to 1) */
   grab?: { hands: [THREE.Vector3, THREE.Vector3]; w: number } | null;
 }
@@ -254,6 +260,20 @@ const LADDER = { lean: 0.42, hands: 1.3, lift: 0.08, ankle: 0.1, head: 0.6 };
  * m over it. Facing down it; the gun put away.
  */
 const SIT = { hips: 0.14, legs: 0.84, back: 0.15, hands: 0.2 };
+/**
+ * On a swing (toys/toys.ts), in its seat's own frame: the hips `hips` m over the seat and `behind` m behind its ropes, the
+ * thighs along it, the shins (m: `thigh`, `shin`) from tucked under going back, over hanging, to nearly straight out going
+ * ahead (rad down from the seat's way: `tuck`, `hang`, `out`); the back `back` rad back, `more` with the legs out and
+ * `more` less with them tucked; the hands `up` m up the ropes, `wide` m either side, round them with the thumbs up; the
+ * head keeps `level` of the way back to upright.
+ */
+const SWING = { hips: 0.115, behind: 0.06, thigh: 0.42, shin: 0.41, tuck: 2.15, hang: 1.35, out: 0.3, back: 0.2, more: 0.14, up: 0.6, wide: 0.225, level: 0.5 };
+/**
+ * Turning over in the air above a trampoline (toys/toys.ts): tucked in from `in` of the way round to `out`, as a gymnast
+ * turns: the knees up to the chest, the ankles `ahead` m before the hips and `below` m under them, the back `bend` rad over,
+ * the chin down, the hands round the shins. Opened out again to land. (The caller turns the figure.)
+ */
+const ROLL = { in: [0.01, 0.16], out: [0.72, 0.94], ahead: 0.2, below: 0.12, bend: 0.8, chin: 0.35 } as const;
 /**
  * Wading deep, as GTA's figure does (Yoshi, 18 Dec 2026; filmed, the arms and the gun carried low swung through the
  * water): from `from` m deep, fully at `full`, the free hands come up `over` m above the surface, a little ahead and
@@ -1214,6 +1234,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
   let heldBars: [Bar, Bar] | null = null;
   let barLean = 0; // rad further over a bike's bars, as far as the arms are too short for its grips
   const barTurn = new THREE.Quaternion();
+  const rope = newBar(); // SWING
   const barFree = new THREE.Quaternion();
   const noTurn = new THREE.Quaternion();
   let dirW = [1, 0, 0, 0]; // forwards, backwards, right, left
@@ -1288,6 +1309,10 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
   let wadeW = 0; // WADE: how much the hands keep out of the water
   let wadeLine = 0; // WADE: the water's height over their feet (m)
   let sitSlope = 0; // SIT: its slope where they last were (rad)
+  let rollW = 0; // ROLL
+  let swingW = 0; // SWING: 1 on a swing, 0 on the slide
+  let swingKick = 0;
+  let swingA = 0;
   const slopeFwd = new THREE.Vector3(); // SIT: ahead, down the slope
   const ladS = { up: 0, rung: 0.26, slant: 0.54, off: 0.3, rail: 0.3, top: 2 }; // LADDER: the last one held (for letting go)
   const bodyAx = new THREE.Vector3(); // SWIM: along the body to the head, in the world
@@ -1451,7 +1476,15 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       wadeW += (deep - wadeW) * k(6);
       if (deep > 0) wadeLine = p.wade ?? 0;
       sitW += ((sit ? 1 : 0) - sitW) * k(12);
-      if (sit) sitSlope = sit.slope;
+      const round = Math.abs(p.flip ?? 0) / (Math.PI * 2);
+      const over = round - Math.floor(round);
+      const rollWant = alive && !riding && !flying && round > 0 ? smooth(ROLL.in[0], ROLL.in[1], over) * (1 - smooth(ROLL.out[0], ROLL.out[1], over)) : 0;
+      rollW += (rollWant - rollW) * k(18);
+      if (sit) {
+        sitSlope = sit.slope;
+        swingW = sit.swing ? 1 : 0;
+        if (sit.swing) [swingKick, swingA] = [sit.swing.kick, sit.swing.a];
+      }
       ladW += ((lad ? lad.hold : 0) - ladW) * k(10);
       if (lad) Object.assign(ladS, { up: lad.up, rung: lad.rung, slant: lad.slant, off: lad.off, rail: lad.rail, top: lad.top });
       const inAir = alive && !flying && !riding && !swimming && !lad && !sit && (p.air > 0.2 || (p.air > 0.06 && Math.abs(p.vy) > 1.5));
@@ -1836,7 +1869,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
           worldPos(l.ankle, l.planted);
           if (l.toe) worldPos(l.toe, l.clipToe);
         }
-        const sitDrop = sitW > 0.005 ? sitW * Math.max(0, worldPos(hips, v).y - root.matrixWorld.elements[13] - SIT.hips) : 0; // SIT: down onto the slide
+        const sitDrop = sitW > 0.005 ? sitW * Math.max(0, worldPos(hips, v).y - root.matrixWorld.elements[13] - (swingW ? SWING.hips : SIT.hips)) : 0; // SIT: down onto the slide
         // FOOTING: the hips down as far as the lower foot needs. Crouched, no further than a knee has room over the ground
         // under it, and up where a knee is over a higher step: down on one knee on a stair the hips went 20 to 38 cm into
         // the treads after the back foot, the knees with them (measured 20 Dec 2026).
@@ -1862,12 +1895,20 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
           worldPos(hips, v);
           v.y -= drop - bob + Math.abs(sway) * 0.3;
           v.addScaledVector(right, sway);
+          if (swingW) v.addScaledVector(fwd, -SWING.behind * sitW * live);
           hips.position.copy(hips.parent!.worldToLocal(v));
           hips.updateMatrixWorld(true);
         }
         // Leaning: forward crouching, into the flight when flying.
         const cycling = riding && p.bike ? p.bike : null;
-        let lean = CROUCH_LEAN * crouchW * ownCrouch * live - SIT.back * sitW - FALL.back * fallW + flyW * 0.35 * Math.max(0, Math.min(1, p.forward / 3)) + (cycling ? 0.3 + barLean : 0) + dip * 1.5; // on a bike, over the bars; landing, over the knees
+        let lean = CROUCH_LEAN * crouchW * ownCrouch * live - (swingW ? SWING.back + SWING.more * swingKick : SIT.back) * sitW - FALL.back * fallW + ROLL.bend * rollW * live + flyW * 0.35 * Math.max(0, Math.min(1, p.forward / 3)) + (cycling ? 0.3 + barLean : 0) + dip * 1.5; // on a bike, over the bars; landing, over the knees
+        if (rollW > 0.01) rotateWorld(neck, right, -ROLL.chin * rollW * live);
+        if (swingW && sitW > 0.01) {
+          // SWING: the head stays nearer upright than the back and the ropes.
+          const nod = (swingA + SWING.back + SWING.more * swingKick) * SWING.level * sitW * live;
+          rotateWorld(neck, right, -nod * 0.5);
+          rotateWorld(head, right, -nod * 0.5);
+        }
         const seatLean = saddle ? seatOnHorse(saddle, rideW) : 0; // on a horse, as its gait asks
         lean += seatLean;
         rotateWorld(spine[0], seatRight, -lean);
@@ -2045,7 +2086,17 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
               // SIT: the legs out ahead down the slide, the heels on it.
               slopeFwd.copy(fwd).multiplyScalar(Math.cos(sitSlope)).addScaledVector(UP, -Math.sin(sitSlope));
               swimT.copy(worldPos(l.upper, v)).addScaledVector(slopeFwd, SIT.legs).addScaledVector(right, l.sign * 0.1).addScaledVector(UP, 0.04);
+              if (swingW) {
+                // SWING: the thighs along the seat, the shins out ahead or tucked under it.
+                const down = SWING.hang + (swingKick > 0 ? SWING.out - SWING.hang : SWING.hang - SWING.tuck) * swingKick;
+                swimT.copy(worldPos(l.upper, v)).addScaledVector(fwd, SWING.thigh + SWING.shin * Math.cos(down)).addScaledVector(UP, -0.03 - SWING.shin * Math.sin(down)).addScaledVector(right, l.sign * 0.03);
+              }
               l.target.lerp(swimT, sitW * live);
+            }
+            if (rollW > 0.005) {
+              // ROLL: the heels to the seat.
+              swimT.copy(worldPos(l.upper, v)).addScaledVector(fwd, ROLL.ahead).addScaledVector(UP, -ROLL.below).addScaledVector(right, l.sign * 0.03);
+              l.target.lerp(swimT, rollW * live);
             }
           }
           // The knees forward and out (in the stirrups wide; on a bike forward and up, over the pedals; in a car as wide as the seat says).
@@ -2065,6 +2116,11 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
             // SIT: the knees a little up.
             swimT.copy(worldPos(l.upper, v)).addScaledVector(slopeFwd, 0.5).addScaledVector(UP, 0.6).addScaledVector(right, l.sign * 0.1);
             pole.lerp(swimT, sitW);
+          }
+          if (rollW > 0.005 && !riding) {
+            // ROLL: the knees up to the chest.
+            swimT.copy(worldPos(l.upper, v)).addScaledVector(fwd, 0.5).addScaledVector(UP, 0.45).addScaledVector(right, l.sign * 0.08);
+            pole.lerp(swimT, rollW);
           }
           if (!riding) kneeFront(worldPos(l.upper, v), l.target, pole, fwd);
           reach(l.upper, l.lower, l.ankle, l.target, pole, LEG_SOFT);
@@ -2394,8 +2450,30 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
         for (const [arm, s] of [[arms.l, -1], [arms.r, 1]] as const) {
           target.copy(worldPos(hips, swimT)).addScaledVector(right, s * 0.3).addScaledVector(fwd, 0.1);
           target.y = root.matrixWorld.elements[13] + SIT.hands;
+          if (swingW) {
+            // SWING: round the ropes.
+            worldPos(root, rope.at).addScaledVector(right, s * SWING.wide).addScaledVector(UP, SWING.up);
+            rope.along.copy(fwd).addScaledVector(UP, 0.5);
+            rope.palm.copy(right).multiplyScalar(-s);
+            t.grip.onBar(s < 0 ? 'left' : 'right', rope, target, barTurn);
+          }
           target.lerp(worldPos(arm.wrist, swimA), 1 - sitW);
-          worldPos(arm.upper, pole).addScaledVector(UP, -0.3).addScaledVector(right, s * 0.4).addScaledVector(fwd, -0.3);
+          worldPos(arm.upper, pole).addScaledVector(UP, swingW ? -0.5 : -0.3).addScaledVector(right, s * (swingW ? 0.25 : 0.4)).addScaledVector(fwd, -0.3);
+          reach(arm.upper, arm.lower, arm.wrist, target, pole);
+          if (swingW) {
+            barFree.copy(arm.wrist.quaternion);
+            alignHand(arm.wrist, barTurn, noTurn);
+            arm.wrist.quaternion.slerp(barFree, 1 - sitW);
+          }
+        }
+      }
+      if (rollW > 0.01 && !shownGun) {
+        // ROLL: a hand round each shin, just under the knee.
+        for (const [arm, s] of [[arms.l, -1], [arms.r, 1]] as const) {
+          const l = legs.find((e) => e.sign === s)!;
+          target.copy(worldPos(l.lower, swimT)).lerp(worldPos(l.ankle, swimA), 0.38).addScaledVector(fwd, 0.07).addScaledVector(right, s * 0.05);
+          target.lerp(worldPos(arm.wrist, swimA), 1 - rollW);
+          worldPos(arm.upper, pole).addScaledVector(UP, -0.3).addScaledVector(right, s * 0.5).addScaledVector(fwd, 0.1);
           reach(arm.upper, arm.lower, arm.wrist, target, pole);
         }
       }

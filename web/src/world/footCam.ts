@@ -6,6 +6,8 @@ import { bodiesIn, type Body } from '../net/swat';
 import type { WeaponId } from '../weapon';
 import type { World } from './collision';
 import type { LadderHold } from './playground';
+import type { OnSwing } from '../toys/held';
+import { turnOver } from '../toys/turnOver';
 
 /**
  * On foot filmed from behind (Yoshi, 16 Dec 2026: "implement a good looking third-person view with great controls"), as
@@ -91,7 +93,9 @@ export interface OnFoot {
   /** On the play tower's ladder (PlayTower.onLadder): the figure faces it and climbs */
   ladder?: LadderHold | null;
   /** Going down the play tower's slide (PlayTower.onSlide): the figure faces down it and sits */
-  slide?: { slope: number; yaw: number } | null;
+  slide?: { slope: number; yaw: number; swing?: OnSwing } | null;
+  /** Turning over in the air above a trampoline (toys/toys.ts): how far (rad, + forward) */
+  flip?: number;
 }
 
 export class FootCam {
@@ -135,7 +139,9 @@ export class FootCam {
     this.hands[1].set(l.x - l.dz * 0.22, l.y + 0.03, l.z + l.dx * 0.22);
     return { hands: this.hands, w: l.w };
   }
-  private footing = (x: number, z: number, y: number) => this.world.groundAt(x, z, y + 0.3, 0.6).y;
+  private footing = (x: number, z: number, y: number) => this.soft?.(x, z, y) ?? this.world.groundAt(x, z, y + 0.3, 0.6).y;
+  /** A trampoline's mat under those feet, as deep as they are in it (toys/toys.ts); null: the ground as ever. */
+  soft: ((x: number, z: number, y: number) => number | null) | null = null;
   /** The figure faces its own way now (not where you look): the others are told it (main.ts, the state's `fy`) */
   private own = false;
   /** The way your figure faces while it walks its own way (filmed from behind, not aiming): null when it faces where you look. */
@@ -356,9 +362,12 @@ export class FootCam {
       reload: s.reload ?? null,
       ladder: s.ladder ?? null,
       slide: s.slide ?? null,
+      flip: s.flip,
       grab: s.ledge ? this.hold(s.ledge) : null,
       seat: null, far: camera.position.distanceTo(this.root.position),
     });
+    if (s.flip) turnOver(this.root, this.face, s.flip);
+    if (s.slide?.swing) this.root.rotation.x = s.slide.swing.a; // posed as at rest, then turned with the ropes
   }
 
   /** Your figure's muzzle flash, when filmed from outside: where the muzzle is (for the smoke), else null. */

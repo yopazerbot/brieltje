@@ -6,6 +6,8 @@ import { FLOAT, wetGround, type Wet } from './world/water';
 import type { PlayTower, Ride } from './world/playground';
 import { ViewMotion } from './viewMotion';
 import { PACE, footStep, sprintShare } from './footMove';
+import type { Toy } from './toys/held';
+import { FLIP_MID } from './toys/turnOver';
 
 const EYE = 1.65;          // m, eye height above the floor
 export const HEIGHT = 1.8;        // m, body height for head clearance
@@ -72,6 +74,7 @@ const PITCH_SPEED = 1.8;   // rad/s at full right stick
 const MOUSE_SENS = 0.0022; // rad per pixel
 const SWIM = 0.6;          // swimming speed = walking speed x this (x 1.4 with sprint)
 const EYE_SIT = 0.85;      // m, eye height over the seat, sitting on the slide
+const UNFOLD = { legs: 12, eyes: 7 }; // 1/s, up from a swing's seat: the legs coming down (as the figure's: net/swat.ts sitW), the eyes going up
 const GLIDE = 0.6;         // s after the slide's end in which the speed you stand up with dies away slowly
 
 export class Player {
@@ -143,6 +146,12 @@ export class Player {
    */
   tower: PlayTower | null = null;
   ride: Ride | null = null;
+  /** The trampolines and swings (toys/toys.ts), once the village has them; never on a phone. */
+  toy: Toy | null = null;
+  /** Thrown up by one: until you stand again, jump held is no wish to fly */
+  private thrown = false;
+  /** Just let go by one: how far the feet still come down under you (m), and how far the eyes and the view are still from where they belong */
+  private unfold = { legs: 0, x: 0, y: 0, z: 0, tip: 0 };
   towerHint: 'climb' | 'ladder' | null = null;
   onRung: () => void = () => {};
   private glide = 0;
@@ -228,7 +237,8 @@ export class Player {
 
   /** Put the player somewhere directly, camera included (used by the dev test hook). */
   place(x: number, z: number, feet: number, yaw: number, pitch: number): void {
-    Object.assign(this, { x, z, feet, yaw, pitch, vx: 0, vz: 0, vy: 0, eyeY: feet + EYE, flying: false, chute: null, canopy: null, openAfter: undefined, openSoon: undefined, dip: -1, stumble: 0, water: null, wetHere: null, ride: null, towerHint: null, glide: 0, offLadder: false, jumpFrom: null, mantle: null });
+    this.toy?.drop();
+    Object.assign(this, { x, z, feet, yaw, pitch, vx: 0, vz: 0, vy: 0, eyeY: feet + EYE, flying: false, chute: null, canopy: null, openAfter: undefined, openSoon: undefined, dip: -1, stumble: 0, water: null, wetHere: null, ride: null, towerHint: null, glide: 0, offLadder: false, jumpFrom: null, mantle: null, thrown: false, unfold: { legs: 0, x: 0, y: 0, z: 0, tip: 0 } });
   }
 
   /** Going down the play tower's slide: how fast (m/s along it); 0 off it. */
@@ -281,6 +291,7 @@ export class Player {
     this.yaw -= turn;
     this.pitch = Math.max(-1.45, Math.min(1.45, this.pitch + tilt));
     if (this.playTower(dt, input, camera, turn !== 0 || tilt !== 0)) return; // on the ladder or the slide: this frame is theirs
+    if (this.played(dt, input, camera, turn !== 0 || tilt !== 0)) return; // on a trampoline's mat or a swing
 
     // Walking, relative to where you look. Crouching: slow, no sprint.
     // In water: slower the deeper it is, running hardly helps from knee deep, swimming is slow.
@@ -403,7 +414,7 @@ export class Player {
     const moving = Math.hypot(this.vx, this.vz);
     const onFoot = !this.flying && this.feet <= this.ground.y + 0.01;
     // A footstep every stride: about 0.85 m walking, 1.2 m running. The stride's clock goes on with each.
-    if (onFoot && moving > 0.3) {
+    if (onFoot && moving > 0.3 && this.vy >= 0) {
       const was = Math.floor(this.stride);
       this.stride += (moving * dt) / (0.65 + 0.15 * moving);
       if (Math.floor(this.stride) > was) this.onStep(moving);
@@ -418,8 +429,9 @@ export class Player {
       });
     }
     // Afloat: a slow rise and fall on the water. (The stride's movement is drawn, not here: viewMotion.ts.)
-    const target = this.feet + EYE - this.crouchT * 0.5 + Math.sin(this.clock * 1.9) * 0.03 * swim;
-    const follow = !onFoot || target < this.eyeY - 0.4 ? 1 : 1 - Math.exp(-dt * 16);
+    const un = this.unfold;
+    const target = this.feet + EYE - this.crouchT * 0.5 + Math.sin(this.clock * 1.9) * 0.03 * swim + un.y;
+    const follow = !onFoot || this.vy < 0 || target < this.eyeY - 0.4 ? 1 : 1 - Math.exp(-dt * 16); // (onto a trampoline: still falling)
     this.eyeY += (target - this.eyeY) * follow;
 
     // The drop's look, until you look round yourself: down at the ground below in the free fall, ahead and
@@ -451,8 +463,48 @@ export class Player {
         tip = 0.09 * this.stumble * this.stumbleSide * e;
       }
     }
-    camera.position.set(this.x, this.eyeY - this.down * 1.3 - knees, this.z);
-    camera.rotation.set(this.pitch + nod, this.yaw, this.down * 0.5 + tip, 'YXZ');
+    camera.position.set(this.x + un.x, this.eyeY - this.down * 1.3 - knees, this.z + un.z);
+    camera.rotation.set(this.pitch + nod + un.tip, this.yaw, this.down * 0.5 + tip, 'YXZ');
+    if (un.x || un.y || un.z || un.tip) {
+      const left = Math.exp(-dt * UNFOLD.eyes);
+      for (const k of ['x', 'y', 'z', 'tip'] as const) un[k] = Math.abs(un[k]) < 1e-3 ? 0 : un[k] * left;
+    }
+    const flip = still ? 0 : this.toy?.flip ?? 0;
+    if (flip) {
+      // Turning over above a trampoline: the eyes go round the body's middle, the view with them.
+      const up = this.eyeY - this.feet - FLIP_MID;
+      camera.position.set(this.x - Math.sin(this.yaw) * Math.sin(flip) * up, this.feet + FLIP_MID + Math.cos(flip) * up, this.z - Math.cos(this.yaw) * Math.sin(flip) * up);
+      camera.rotation.x -= flip;
+    }
+  }
+
+  /**
+   * A trampoline's mat or a swing's seat (toys/toys.ts) has you: it says where you are, no walking or falling. True while
+   * it does; in the air over a mat you fall as ever, and it takes you again.
+   */
+  private played(dt: number, input: FrameInput, camera: THREE.PerspectiveCamera, looked: boolean): boolean {
+    const toy = this.toy;
+    if (!toy) return false;
+    if (this.chute !== null || this.flying || this.water || this.down > 0 || this.mantle) {
+      toy.drop();
+      return false;
+    }
+    const { x, z, feet, yaw, vx, vy, vz } = this;
+    const h = toy.step({ x, z, feet, yaw, vx, vy, vz, floor: this.ground.y }, dt, input, looked);
+    if (!h) return false;
+    Object.assign(this, { x: h.x, z: h.z, feet: h.feet, vx: h.vx, vy: h.vy, vz: h.vz, thrown: !!h.thrown, holdTime: 0, air: 0, atEdge: false, stooped: false, jumpFrom: null, runOut: 0, glide: 0, dip: -1, stumble: 0 });
+    this.yaw += h.turn ?? 0;
+    this.ground = { y: h.feet, mat: h.mat };
+    this.crouching = !!h.sitting || input.downHeld;
+    this.crouchT += ((this.crouching ? 1 : 0) - this.crouchT) * (1 - Math.exp(-dt * 12));
+    const low = this.crouchT * 0.5;
+    const sat = h.sitting || h.fold !== undefined;
+    this.eyeY = h.feet + h.eye[1] - (sat ? 0 : low);
+    const tip = this.motion.strength > 0 ? h.tip ?? 0 : 0;
+    camera.position.set(h.x + h.eye[0], this.eyeY, h.z + h.eye[2]);
+    camera.rotation.set(this.pitch + tip, this.yaw, 0, 'YXZ');
+    this.unfold = { legs: h.fold ?? 0, x: h.eye[0], y: h.done ? h.eye[1] - EYE + (sat ? low : 0) : 0, z: h.eye[2], tip };
+    return true;
   }
 
   /**
@@ -730,6 +782,13 @@ export class Player {
       this.vy = 0;
       return;
     }
+    if (this.unfold.legs > 0.01) {
+      // Up from a swing's seat: the feet come down under the body. Standing up from it, that is all; leapt from it, on they fly.
+      const down = this.unfold.legs * (1 - Math.exp(-dt * UNFOLD.legs));
+      this.unfold.legs -= down;
+      this.feet = Math.max(this.ground.y, this.feet - down);
+      if (this.vy === 0 && !input.jumpPressed && this.feet - this.ground.y <= STEP_UP) return;
+    }
     const grounded = !this.flying && this.vy <= 0 && this.feet <= this.ground.y + 0.001;
     if (grounded) this.groundAt = this.clock;
     // Just off an edge (falling, not from a jump of your own), or a press waiting for the ground (JUMP_EARLY, JUMP_LATE).
@@ -754,7 +813,8 @@ export class Player {
       }
       if (input.jumpPressed) this.lastJumpPress = this.clock;
     }
-    this.holdTime = input.jumpHeld ? this.holdTime + dt : 0;
+    if (grounded) this.thrown = false;
+    this.holdTime = input.jumpHeld && !this.thrown ? this.holdTime + dt : 0;
     if (!this.flying && this.canFly && this.holdTime > FLY_HOLD) this.flying = true;
 
     if (this.flying) {
@@ -785,7 +845,10 @@ export class Player {
       next = Math.max(this.ground.y, sky);
       this.vy = Math.min(this.vy, 0);
     }
-    if (next <= this.ground.y) {
+    if (next <= this.ground.y && !this.flying && this.toy?.takes(this.x, this.z) && this.ground.mat === 'trampoline') {
+      next = this.ground.y; // a trampoline takes the speed from here (played)
+      this.jumpFrom = null;
+    } else if (next <= this.ground.y) {
       next = this.lifted(this.ground.y);
       this.jumpFrom = null;
       if (this.vy < -2.5) {
