@@ -119,3 +119,48 @@ export function footstep(surface: Surface, volume: number, at?: { x: number; y: 
     o.stop(t + len + 0.02);
   }
 }
+
+/** What an edge gives back under a hand: its ring (Hz), how long (s) and how loud. */
+const RING: Partial<Record<Surface, readonly [number, number, number]>> = { wood: [165, 0.07, 0.2], metal: [430, 0.24, 0.07], tile: [240, 0.05, 0.1] };
+
+/** Your own hands on an edge, to climb onto it or over it: two slaps a moment apart, what it is made of under them, and your clothes as you go up. */
+export function handhold(on: Surface): void {
+  const ctx = sound.context();
+  const dest = sound.out();
+  if (!ctx || !dest) return;
+  const buf = ctx.createBuffer(1, Math.ceil(ctx.sampleRate * 0.4), ctx.sampleRate);
+  const d = buf.getChannelData(0);
+  for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  const burst = (t: number, len: number, freq: number, to: number, q: number, gain: number, rise: number) => {
+    const n = ctx.createBufferSource();
+    n.buffer = buf;
+    const f = ctx.createBiquadFilter();
+    f.type = 'bandpass';
+    f.Q.value = q;
+    f.frequency.setValueAtTime(freq, t);
+    f.frequency.exponentialRampToValueAtTime(to, t + len);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(gain, t + rise);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + len);
+    n.connect(f).connect(g).connect(dest);
+    n.start(t);
+    n.stop(t + len + 0.02);
+  };
+  const now = ctx.currentTime;
+  for (const [i, t] of [now, now + 0.03 + Math.random() * 0.03].entries()) {
+    const loud = i ? 0.8 : 1;
+    burst(t, 0.05, 1500 * (0.9 + Math.random() * 0.2), 700, 0.7, 0.3 * loud, 0.003);
+    const ring = RING[on];
+    if (!ring) continue;
+    const o = ctx.createOscillator();
+    o.frequency.value = ring[0] * (0.94 + Math.random() * 0.12);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(ring[2] * loud, t);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + ring[1]);
+    o.connect(g).connect(dest);
+    o.start(t);
+    o.stop(t + ring[1] + 0.02);
+  }
+  burst(now + 0.04, 0.3, 600, 1700, 0.6, 0.075, 0.12);
+}

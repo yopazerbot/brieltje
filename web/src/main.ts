@@ -116,7 +116,7 @@ import { linkMode } from './net/linkMode';
 import { PROTO, readBike, readBrute, readCar, readHeli, readHorse, readPlayer, readZombie, type Tick } from '../shared/wire.mjs';
 import { sound } from './sound';
 import { music } from './music';
-import { footstep, surfaceOf } from './footsteps';
+import { footstep, handhold, surfaceOf } from './footsteps';
 import { PlayTower, TOWER } from './world/playground';
 import { creak, SlideSound } from './world/playgroundSound';
 import { DropSound } from './world/dropSound';
@@ -1786,6 +1786,7 @@ player.onLand = (speed) => {
   // A drop you feel in your hands: from 4 m/s (about a metre) a short thump on the controller, heavier the harder.
   if (speed > 4) rumble(Math.min(1, (speed - 4) / 8), Math.min(0.6, speed / 15), Math.min(220, 60 + speed * 12));
 };
+player.onClimb = (mat) => handhold(surfaceOf(mat)); // onto a ledge or over a fence: your hands on it
 menu.onSpeed = (v) => (player.walkSpeed = me ? REAL_WALK : v);
 // Paintball is Action with paint guns: the same weapon and fight, shown the friendly way (src/paintball.ts).
 weapon.setEnabled(menu.playing !== 'explore');

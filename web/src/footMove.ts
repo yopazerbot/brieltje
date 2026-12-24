@@ -82,3 +82,66 @@ export function footStep(v: { x: number; z: number }, tx: number, tz: number, dt
     v.z *= top / now;
   }
 }
+
+/**
+ * Over a fence or a thin wall (player.ts vault), at the pace you came with: a run goes on over it (it stopped dead for
+ * 0.23 s, went over at 2.2 m/s and stopped again; the feet were 0.55 m up in one frame and 0.22 m down in another).
+ * The feet go up to `under` m below its top, the legs drawn up over it (net/swat.ts OVER_TUCK), in `up` s plus `per` s
+ * a metre, and come down past it at `pull` m/s2 (twice a fall: the body comes down and the legs reach for the ground).
+ * Close to it you wait for the feet: at most `step` m below the top as the body gets to it, or it is still a wall
+ * (player.ts STEP_UP). `pace`: at least this fast over it (m/s), `keep` of a run's, never over `most` (the server's
+ * limit on foot is 4.55: game.mjs RUN_SPEED). Your eyes stay `duck` m lower at the top of it.
+ */
+export const OVER = { under: 0.2, up: 0.22, per: 0.14, step: 0.43, pull: 19.6, pace: 2.2, keep: 0.95, most: 4.1, duck: 0.2, body: 0.25 };
+
+/** A way over: from where you stand to `land` m further in `time` s. */
+export interface OverWay {
+  land: number;
+  time: number;
+  /** m/s along as you land */
+  pace: number;
+  /** m/s down as you land */
+  drop: number;
+  /** How far along and how high over where you started, `t` s in */
+  at(t: number): { along: number; up: number };
+}
+
+const smooth = (x: number) => x * x * (3 - 2 * x);
+/** Where `smooth` reaches `y`. */
+const unsmooth = (y: number) => 0.5 - Math.sin(Math.asin(1 - 2 * Math.min(1, Math.max(0, y))) / 3);
+
+/**
+ * `near` and `far`: how far ahead the fence begins and ends; `rise`: its top over your feet; `speed`: yours; `down`:
+ * the ground beyond it over your feet; `pace`: over it (default: what your speed gives); `land`: where to come down
+ * (default: where the pace takes you, clear of it).
+ */
+export function overWay(f: { near: number; far: number; rise: number; speed: number; down?: number; pace?: number; land?: number }): OverWay {
+  const high = Math.max(0.25, f.rise - OVER.under);
+  const touch = Math.max(0, f.near - OVER.body);
+  const pace = f.pace ?? overPace(f.speed);
+  const need = unsmooth((f.rise - OVER.step) / high);
+  // At the fence no sooner than the feet are high enough; coming from further off the rise takes as long as the way to its middle.
+  const least = OVER.up + OVER.per * high;
+  const there = Math.max(need * least, touch / pace);
+  const up = Math.max(least, Math.min(there / Math.max(0.2, need), (f.near + f.far) / 2 / pace));
+  const down = Math.min(high - 0.05, f.down ?? 0);
+  const fall = Math.sqrt((2 * (high - down)) / OVER.pull);
+  const top = Math.max(up, there + ((f.near + f.far) / 2 - touch) / pace); // over a thick wall: down no sooner than halfway across
+  const time = top + fall;
+  const land = Math.max(f.land ?? touch + pace * (time - there), f.far + OVER.body + 0.1);
+  const on = (land - touch) / (time - there);
+  const slow = 2 - Math.min(1, f.speed / 2); // from standing the body leans into it, at a run it goes on
+  return {
+    land, time, pace: on, drop: Math.sqrt(9.81 * 2 * (high - down)),
+    at(t) {
+      const s = Math.min(time, Math.max(0, t));
+      return {
+        along: s < there ? touch * (s / there) ** slow : touch + on * (s - there),
+        up: s < up ? high * smooth(s / up) : high - (high - down) * (Math.max(0, s - top) / fall) ** 2,
+      };
+    },
+  };
+}
+
+/** m/s over it for someone who comes at `speed`. */
+export const overPace = (speed: number): number => Math.min(OVER.most, Math.max(OVER.pace, speed * OVER.keep));

@@ -5,7 +5,7 @@ import { DROP, dropStep } from '../shared/parachute.mjs';
 import { FLOAT, wetGround, type Wet } from './world/water';
 import type { PlayTower, Ride } from './world/playground';
 import { ViewMotion } from './viewMotion';
-import { PACE, footStep, sprintShare } from './footMove';
+import { OVER, PACE, footStep, overPace, overWay, sprintShare, type OverWay } from './footMove';
 import type { Toy } from './toys/held';
 import { FLIP_MID } from './toys/turnOver';
 
@@ -55,10 +55,10 @@ const MANTLE = { low: 0.6, most: 1.6, reach: 0.45, up: 0.6, time: 0.3, per: 0.2 
 /**
  * Over a fence or a thin wall (MANTLE's edge, too thin to stand on): up to `most` m over your feet, at most `thick` m
  * across, the far side at most `drop` m below where you started (and no higher than `rise` over it), with room to land.
- * Hands on the top, over it and down, in `time` s, along at about a jog (within the server's pace on foot), and you
- * keep going the way you went.
+ * Hands on the top, over it and down at the pace you came with (footMove.ts OVER). Running, you go for it from further
+ * off: `ahead` s of the way you do faster than `from` m/s.
  */
-const VAULT = { most: 1.3, thick: 0.5, drop: 1.0, rise: 0.3, time: 0.75 };
+const VAULT = { most: 1.3, thick: 0.5, drop: 1.0, rise: 0.3, ahead: 0.25, from: 1 };
 /** The longest step main.ts hands on (s): a frame that took longer is cut off to it. */
 const DT_MOST = 0.05;
 /** Down under a parachute: a few steps on (s, and m/s as they begin, a walk's pace, dying away to nothing). */
@@ -114,6 +114,8 @@ export class Player {
   /** A footstep (speed in m/s) and landing after a fall (impact speed) */
   onStep: (speed: number) => void = () => {};
   onLand: (speed: number) => void = () => {};
+  /** Your hands on an edge of this material, to climb onto it or over it */
+  onClimb: (mat?: string) => void = () => {};
   ground: Ground = { y: 0 };
   /**
    * In a pond or ditch (world/water.ts): its level, how deep it is where you are and whether you swim; null on
@@ -190,9 +192,11 @@ export class Player {
     x0: number; z0: number; y0: number; x1: number; z1: number; y1: number; t: number; len: number; hx: number; hz: number; dx: number; dz: number;
     /** The edge's height */
     top: number;
-    /** A vault: past `clear` m along the way you are over it and may come down; on with `keep` m/s after */
-    over: { clear: number; keep: number } | null;
+    /** A vault: its way, how far along it (m) and how fast (m/s), and on with `keep` m/s after */
+    over: (OverWay & { keep: number; on: number; v: number }) | null;
   } | null = null;
+  /** Over a fence the body is drawn up and the eyes come up less than the feet (OVER.duck, m) */
+  private duck = 0;
   /** Pulling yourself up onto a ledge (for the figure: hands on the edge) */
   /** The way your own figure faces, seen from behind with the view turned free of it (world/footCam.ts facing); else null */
   facing: number | null = null;
@@ -205,7 +209,8 @@ export class Player {
     if (!m) return null;
     const k = m.t / m.len;
     const off = m.over ? 1 - Math.max(0, (k - 0.5) / 0.2) : 1 - Math.max(0, (k - 0.75) / 0.25); // over a fence: let go halfway
-    return { x: m.hx, y: m.top, z: m.hz, dx: m.dx, dz: m.dz, w: Math.max(0, off) };
+    const near = Math.min(1, Math.max(0, (0.85 - Math.hypot(m.hx - this.x, m.hz - this.z)) / 0.3)); // running at it: they go out to it as you get there
+    return { x: m.hx, y: m.top, z: m.hz, dx: m.dx, dz: m.dz, w: Math.max(0, off) * near };
   }
   eyeY: number;
   /**
@@ -230,9 +235,10 @@ export class Player {
     this.eyeY = this.feet + EYE;
   }
 
-  /** How fast you move across the plan (m/s): a grenade takes it along. */
+  /** How fast you move across the plan (m/s), over a fence too: a grenade takes it along, the camera trails it (camWeight.ts). */
   get velocity(): { x: number; z: number } {
-    return { x: this.vx, z: this.vz };
+    const m = this.mantle;
+    return m?.over ? { x: m.dx * m.over.v, z: m.dz * m.over.v } : { x: this.vx, z: this.vz };
   }
 
   /** Put the player somewhere directly, camera included (used by the dev test hook). */
@@ -430,7 +436,8 @@ export class Player {
     }
     // Afloat: a slow rise and fall on the water. (The stride's movement is drawn, not here: viewMotion.ts.)
     const un = this.unfold;
-    const target = this.feet + EYE - this.crouchT * 0.5 + Math.sin(this.clock * 1.9) * 0.03 * swim + un.y;
+    if (!this.mantle) this.duck *= Math.exp(-dt * 12);
+    const target = this.feet + EYE - this.crouchT * 0.5 - this.duck + Math.sin(this.clock * 1.9) * 0.03 * swim + un.y;
     const follow = !onFoot || this.vy < 0 || target < this.eyeY - 0.4 ? 1 : 1 - Math.exp(-dt * 16); // (onto a trampoline: still falling)
     this.eyeY += (target - this.eyeY) * follow;
 
@@ -649,7 +656,8 @@ export class Player {
     const yaw = this.facing ?? this.yaw;
     const dx = sp > 0.3 ? this.vx / sp : -Math.sin(yaw);
     const dz = sp > 0.3 ? this.vz / sp : -Math.cos(yaw);
-    for (let d = RADIUS + 0.06; d <= RADIUS + 0.31; d += 0.05) {
+    const close = RADIUS + 0.31, reach = close + VAULT.ahead * Math.max(0, Math.min(sp, OVER.most) - VAULT.from);
+    for (let d = RADIUS + 0.06; d <= reach; d += 0.05) {
       const edge = this.world.groundAt(this.x + dx * d, this.z + dz * d, this.feet, MANTLE.most);
       if (edge.mat && SOFT_TOPS.has(edge.mat)) return false; // a hedge: nothing to stand on
       const top = edge.y;
@@ -659,7 +667,8 @@ export class Player {
       const land = d + RADIUS + 0.1;
       const x1 = this.x + dx * land;
       const z1 = this.z + dz * land;
-      if (Math.abs(this.world.groundAt(x1, z1, top, 0.1).y - top) > 0.08) return rise <= VAULT.most && this.vault(d, dx, dz, top, sp);
+      if (Math.abs(this.world.groundAt(x1, z1, top, 0.1).y - top) > 0.08) return rise <= VAULT.most && this.vault(d, dx, dz, edge, sp);
+      if (d > close) return false; // up onto it: from close by
       // Nothing over your head on the way up, nothing across the top on the way in, nothing where you end.
       if (this.world.ceilingAbove(this.x, this.z, RADIUS, this.feet + HEIGHT, top + HEIGHT + 0.05) !== null) return false;
       const p = { x: this.x, z: this.z };
@@ -675,17 +684,19 @@ export class Player {
       this.mantle = { x0: this.x, z0: this.z, y0: this.feet, x1, z1, y1: top, t: 0, len: MANTLE.time + MANTLE.per * rise, hx: this.x + dx * (d - 0.06), hz: this.z + dz * (d - 0.06), dx, dz, top, over: null };
       this.vx = this.vz = this.vy = 0;
       this.jumpFrom = null;
+      this.onClimb(edge.mat);
       return true;
     }
     return false;
   }
 
   /**
-   * Over the fence or thin wall whose top is `d` m ahead (`dx`, `dz`) at `top`: where its far side is, room and ground
+   * Over the fence or thin wall whose top is `d` m ahead (`dx`, `dz`) at `edge`: where its far side is, room and ground
    * to land on past it, nothing in the way over it (walls, roofs, the homes' barriers: World.resolve). Starts the vault
    * and says so.
    */
-  private vault(d: number, dx: number, dz: number, top: number, sp: number): boolean {
+  private vault(d: number, dx: number, dz: number, edge: { y: number; mat?: string }, sp: number): boolean {
+    const top = edge.y;
     const along = (l: number) => this.world.groundAt(this.x + dx * l, this.z + dz * l, top, 0.1).y;
     // Something to put both hands on: the top goes on a shoulder's width each side (not a post or a bollard).
     const hx = this.x + dx * (d + 0.02), hz = this.z + dz * (d + 0.02);
@@ -693,52 +704,68 @@ export class Player {
     let far = -1;
     for (let l = d + 0.05; l <= d + VAULT.thick + 0.001; l += 0.05) if (along(l) < top - 0.3) { far = l; break; }
     if (far < 0) return false;
-    const land = far + RADIUS + 0.1;
+    if (this.world.ceilingAbove(this.x, this.z, RADIUS, this.feet + HEIGHT, top + HEIGHT + 0.1) !== null) return false;
+    // As far on as your pace takes you, else where there is room: down to just past it.
+    const fence = { near: d, far, rise: top - this.feet, speed: sp };
+    const full = overWay(fence);
+    for (const share of [1, 0.66, 0.33, 0]) {
+      const land = Math.max(far + RADIUS + 0.1, far + (full.land - far) * share);
+      const y1 = this.beyond(land, dx, dz, top);
+      if (y1 === null) continue;
+      const way = overWay({ ...fence, land, down: y1 - this.feet });
+      this.mantle = {
+        x0: this.x, z0: this.z, y0: this.feet, x1: this.x + dx * land, z1: this.z + dz * land, y1, t: 0, len: way.time, hx: this.x + dx * (d + 0.02), hz: this.z + dz * (d + 0.02), dx, dz, top,
+        over: { ...way, keep: sp > 0.5 ? Math.min(way.pace, overPace(sp)) : way.pace * 0.4, on: 0, v: sp },
+      };
+      this.vx = this.vz = this.vy = 0;
+      this.jumpFrom = null;
+      this.onClimb(edge.mat);
+      return true;
+    }
+    return false;
+  }
+
+  /** The ground `land` m on (`dx`, `dz`), over a fence with its top at `top`, if there is a free way over to it and room to stand there; else null. */
+  private beyond(land: number, dx: number, dz: number, top: number): number | null {
     const x1 = this.x + dx * land;
     const z1 = this.z + dz * land;
-    const y1 = along(land);
-    if (y1 < this.feet - VAULT.drop || y1 > this.feet + VAULT.rise) return false;
-    if (this.world.ceilingAbove(this.x, this.z, RADIUS, this.feet + HEIGHT, top + HEIGHT + 0.1) !== null) return false;
-    if (this.world.ceilingAbove(x1, z1, RADIUS, y1 + HEIGHT, top + HEIGHT + 0.1) !== null) return false;
+    const y1 = this.world.groundAt(x1, z1, top, 0.1).y;
+    if (y1 < this.feet - VAULT.drop || y1 > this.feet + VAULT.rise) return null;
+    if (this.world.ceilingAbove(x1, z1, RADIUS, y1 + HEIGHT, top + HEIGHT + 0.1) !== null) return null;
     // Over the top at its height, then standing where you land.
     const p = { x: this.x, z: this.z };
-    for (let i = 1; i <= 8; i++) {
-      const wx = this.x + (x1 - this.x) * (i / 8);
-      const wz = this.z + (z1 - this.z) * (i / 8);
+    const n = Math.max(8, Math.ceil(land / 0.15));
+    for (let i = 1; i <= n; i++) {
+      const wx = this.x + (x1 - this.x) * (i / n);
+      const wz = this.z + (z1 - this.z) * (i / n);
       p.x = wx;
       p.z = wz;
       this.world.resolve(p, top + 0.05, RADIUS, 0.05, HEIGHT);
-      if (Math.hypot(p.x - wx, p.z - wz) > 0.01) return false;
+      if (Math.hypot(p.x - wx, p.z - wz) > 0.01) return null;
     }
     p.x = x1;
     p.z = z1;
     this.world.resolve(p, y1, RADIUS, STEP_UP, HEIGHT);
-    if (Math.hypot(p.x - x1, p.z - z1) > 0.01) return false;
-    if (this.world.roofBlocks(x1, z1, y1, STEP_UP, HEIGHT) || this.world.keepIn({ x: x1, z: z1 }, RADIUS)) return false;
-    this.mantle = {
-      x0: this.x, z0: this.z, y0: this.feet, x1, z1, y1, t: 0, len: VAULT.time, hx: this.x + dx * (d + 0.02), hz: this.z + dz * (d + 0.02), dx, dz, top,
-      over: { clear: (far + RADIUS + 0.02) / land, keep: Math.min(sp, this.walkSpeed * 1.75) },
-    };
-    this.vx = this.vz = this.vy = 0;
-    this.jumpFrom = null;
-    return true;
+    if (Math.hypot(p.x - x1, p.z - z1) > 0.01) return null;
+    if (this.world.roofBlocks(x1, z1, y1, STEP_UP, HEIGHT) || this.world.keepIn({ x: x1, z: z1 }, RADIUS)) return null;
+    return y1;
   }
 
   /** A frame of the climb onto a ledge: up first, then across onto it; at the end on your feet there. A vault: up, over, down. */
   private climb(dt: number): void {
     const m = this.mantle!;
+    const late = Math.max(0, m.t + dt - m.len);
     m.t = Math.min(m.len, m.t + dt);
     const k = m.t / m.len;
     const ease = (a: number) => a * a * (3 - 2 * a);
     if (m.over) {
-      // Along from 0.3 to 0.85 of the time, at an even pace; up over the top first, down once past it.
-      const across = Math.min(1, Math.max(0, (k - 0.3) / 0.55));
-      const high = m.top + 0.08;
-      let feet = k < 0.45 ? m.y0 + (high - m.y0) * ease(k / 0.45) : high + (m.y1 - high) * ease(Math.min(1, (k - 0.45) / 0.55));
-      if (across < m.over.clear) feet = Math.max(feet, m.top - 0.45); // still over it: the legs clear its top
-      this.feet = feet;
-      this.x = m.x0 + (m.x1 - m.x0) * across;
-      this.z = m.z0 + (m.z1 - m.z0) * across;
+      const { along, up } = m.over.at(m.t);
+      if (dt - late > 1e-4) m.over.v = (along - m.over.on) / (dt - late);
+      m.over.on = along;
+      this.feet = m.y0 + up;
+      this.duck = OVER.duck * ease(Math.min(1, Math.max(0, up / Math.max(0.1, m.top - OVER.under - m.y0))));
+      this.x = m.x0 + m.dx * along;
+      this.z = m.z0 + m.dz * along;
       this.vy = 0;
       if (k >= 1) {
         this.mantle = null;
@@ -746,8 +773,14 @@ export class Player {
         this.groundAt = this.clock;
         this.vx = m.dx * m.over.keep;
         this.vz = m.dz * m.over.keep;
+        this.x += this.vx * late; // what is left of the frame: no hitch as you land
+        this.z += this.vz * late;
       }
       this.ground = this.world.groundAt(this.x, this.z, this.feet, STEP_UP);
+      if (k >= 1) {
+        this.onLand(m.over.drop);
+        this.landed(m.over.drop);
+      } else if (this.ground.y > Math.max(m.y0, m.y1)) this.ground = { ...this.ground, y: Math.max(m.y0, m.y1) }; // over its top: still in the air
       return;
     }
     const up = ease(Math.min(1, k / MANTLE.up));
@@ -760,6 +793,7 @@ export class Player {
       this.mantle = null;
       this.feet = m.y1;
       this.groundAt = this.clock;
+      this.onStep(this.walkSpeed); // on your feet up there
     }
     this.ground = this.world.groundAt(this.x, this.z, this.feet, STEP_UP);
   }

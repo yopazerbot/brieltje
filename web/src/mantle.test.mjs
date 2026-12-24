@@ -109,6 +109,50 @@ test('over a 1 m fence: hands on it, over and down on the far side, at no more t
   assert.ok(fastest < 1.4 * 2.5 * 1.3, `along within the server's pace on foot (game.mjs RUN_SPEED): ${fastest.toFixed(2)} m/s`);
 });
 
+test('a run goes on over the fence: pressed from close by or a metre off, never still, never a jolt, and on at a run', () => {
+  for (const [high, off] of [[1, 0.45], [1, 0.9], [1, 1.1], [0.7, 0.8], [1.3, 0.8]]) {
+    const { p, g } = fence(high);
+    const heard = [];
+    Object.assign(p, { z: 20, onClimb: (mat) => heard.push(`hands on ${mat}`), onLand: (speed) => heard.push(`down at ${speed.toFixed(1)}`) });
+    const RUN = { ...NONE, moveY: 1, sprint: true };
+    while (p.z > 13.6 + off) p.update(DT, RUN, camera);
+    const pace = Math.hypot(p.velocity.x, p.velocity.z);
+    p.update(DT, { ...RUN, jumpPressed: true, jumpHeld: true }, camera);
+    assert.ok(p.climbing, `${high} m high, pressed ${off} m from it`);
+    let was = { z: p.z, y: p.feet };
+    let slowest = 9, fastest = 0, jolt = 0, t = 0;
+    while (p.climbing && t++ < 90) {
+      p.update(DT, RUN, camera);
+      const on = (was.z - p.z) / DT;
+      slowest = Math.min(slowest, on);
+      fastest = Math.max(fastest, on);
+      jolt = Math.max(jolt, Math.abs(p.feet - was.y));
+      // While the body is over the fence the feet are high enough for it not to be a wall (STEP_UP).
+      if (p.climbing && p.z - 0.25 < 13.6 && p.z + 0.25 > 13.5) assert.ok(p.feet > g + high - 0.5, `${(p.feet - g).toFixed(2)} m up over a ${high} m fence`);
+      was = { z: p.z, y: p.feet };
+    }
+    const what = `${high} m high, pressed ${off} m from it`;
+    assert.ok(t * DT < 0.8, `${what}: ${(t * DT).toFixed(2)} s`);
+    assert.ok(slowest > 0.6, `${what}: slowest ${slowest.toFixed(2)} m/s`);
+    assert.ok(fastest < 4.55, `${what}: within the server's pace on foot: ${fastest.toFixed(2)} m/s`);
+    assert.ok(jolt < 0.11, `${what}: at most ${jolt.toFixed(3)} m up or down in a frame`);
+    assert.ok(p.z < 13.5 - 0.25 && Math.abs(p.feet - g) < 0.2, `${what}: down beyond it`);
+    assert.ok(Math.hypot(p.velocity.x, p.velocity.z) > pace * 0.8, `${what}: on at a run: ${Math.hypot(p.velocity.x, p.velocity.z).toFixed(2)} of ${pace.toFixed(2)} m/s`);
+    assert.equal(heard.length, 2, heard.join(', '));
+  }
+});
+
+test('with little room beyond it a run comes down short', () => {
+  const { p, g } = fence(1.0, 'wood', (y) => [box(-3, 12.0, 3, 12.55, y - 1, y + 2.5)]);
+  p.z = 16;
+  const RUN = { ...NONE, moveY: 1, sprint: true };
+  while (p.z > 14.3) p.update(DT, RUN, camera);
+  p.update(DT, { ...RUN, jumpPressed: true, jumpHeld: true }, camera);
+  assert.ok(p.climbing);
+  while (p.climbing) p.update(DT, NONE, camera);
+  assert.ok(p.z > 12.55 + 0.24 && p.z < 13.25 && Math.abs(p.feet - g) < 0.2, `z ${p.z}`);
+});
+
 test('no vault where you could not land: something standing just past the fence', () => {
   const { p } = fence(1.0, 'wood', (g) => [box(-3, 12.8, 3, 13.35, g - 1, g + 2.5)]);
   p.update(DT, PRESS, camera);

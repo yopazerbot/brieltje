@@ -464,6 +464,13 @@ const AIR = { up: 20, down: 26 };
 const ALOFT = { over: 12, leap: 1.6, turn: 1.5 };
 const TUCK = { up: 0.05, lead: 0.03, ahead: 0.06, behind: 0.03, under: 0.85, leap: 0.25, drive: 0.09, through: 0.14 };
 /**
+ * Over a fence or up onto a ledge (player.ts vault, ledge) you are higher than a jump takes you (0.5 m) and not falling:
+ * the legs drawn up, the feet `up` m more under the hips and `ahead` m forward, between `from` and `to` m over the
+ * ground, let down again as you come down (`fall`, m/s), eased in and out at `ease` 1/s (past this height on the way
+ * up from a trampoline: a little of it). From what the others are sent as well: how high, how fast.
+ */
+const OVER_TUCK = { from: [0.5, 0.7], to: [1.35, 1.6], fall: [-2.5, -5], up: 0.3, ahead: 0.14, ease: 22 };
+/**
  * Aiming, reloading and crouching come in and go the same way, critically damped at `ease` 1/s (eased straight at the
  * target, the arms or legs moved most in the first frame: measured 10 to 14 rad/s for one frame at the start of an aim,
  * a reload and a crouch, against 1 to 3 around it). About as quick overall as before.
@@ -1310,6 +1317,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
   let crouchW = 0;
   let airW = 0;
   let airV = 0; // AIR: how fast airW changes (1/s)
+  let overW = 0; // OVER_TUCK
   let fallW = 0; // FALL: how much they fall from a height
   let fallT = 0; // FALL: its pedalling and waving (rad)
   const fallS = new THREE.Vector3(); // FALL: a shoulder
@@ -2049,6 +2057,9 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
         // Feet: where the clip put them; in the air drawn up (less as they drop fast), flying
         // hanging back, on a horse in the stirrups.
         const tuck = airW * (1 - 0.6 * smooth(-1, -5, p.vy)) * (1 - fallW); // FALL: reaching down instead
+        const overNow = smooth(OVER_TUCK.from[0], OVER_TUCK.from[1], p.air) * (1 - smooth(OVER_TUCK.to[0], OVER_TUCK.to[1], p.air)) * (1 - smooth(OVER_TUCK.fall[0], OVER_TUCK.fall[1], p.vy));
+        overW += (overNow - overW) * (1 - Math.exp(-OVER_TUCK.ease * dt));
+        const over = airW * overW * (1 - fallW);
         // A running jump leads with one knee; one from standing brings both up together, the feet under the hips (it
         // took the stance's feet, one ahead of the other, and the running jump's lead: Yoshi, 18 Dec 2026).
         const hop = smooth(0.8, 2.2, p.speed);
@@ -2201,6 +2212,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
               l.target.z += (under.z + right.z * l.sign * 0.13 - l.target.z) * w;
             }
             l.target.addScaledVector(UP, tuck * (TUCK.up + hop * (ahead ? TUCK.lead : -TUCK.lead)) * (ahead ? 1 - leapReach * hop : 1) + flyW * 0.09).addScaledVector(fwd, airW * (hop * (ahead ? TUCK.ahead : -TUCK.behind) + (1 - hop) * 0.05) - trail);
+            if (over > 0.01) l.target.addScaledVector(UP, over * OVER_TUCK.up).addScaledVector(fwd, over * OVER_TUCK.ahead * (ahead ? 1.4 : 0.4));
             const top = airW * hop * Math.max(0, 1 - (p.vy / 2.9) ** 2); // 1 at the top of the jump, 0 at both ends
             if (top > 0.01) l.target.addScaledVector(UP, top * TUCK.drive).addScaledVector(fwd, top * (ahead ? 0.3 * TUCK.through : TUCK.through));
             if (!lead) l.target.addScaledVector(UP, 0.06 * kneel).addScaledVector(fwd, -0.05 * kneel);
