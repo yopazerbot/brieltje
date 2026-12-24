@@ -6,6 +6,7 @@ import { bodiesIn, type Body } from '../net/swat';
 import type { WeaponId } from '../weapon';
 import type { World } from './collision';
 import type { LadderHold } from './playground';
+import { Shoulder } from './shoulder';
 import type { OnBench, OnSwing } from '../toys/held';
 import { turnOver } from '../toys/turnOver';
 
@@ -126,6 +127,8 @@ export class FootCam {
   private rest = NaN;
   private hop = 0;
   private shoulder = 1;
+  /** Aiming, the free shoulder when a wall is at yours (world/shoulder.ts) */
+  private over = new Shoulder();
   private key = false;
   // Your figure: which way it faces, its speed from where it was, its height eased over steps.
   private face = 0;
@@ -182,10 +185,12 @@ export class FootCam {
     return k;
   }
 
-  /** The view key: behind you or your eyes; aiming from behind, the other shoulder. */
+  /** The view key: behind you or your eyes; aiming from behind, the other shoulder than it films over now. */
   press(aiming: boolean): void {
     const was = this.third;
-    ({ third: this.third, side: this.side } = viewKey(this.third, aiming && this.outside, this.side));
+    const swap = aiming && this.outside;
+    ({ third: this.third, side: this.side } = viewKey(this.third, swap, swap && this.over.other ? (-this.side as 1 | -1) : this.side));
+    if (swap) this.over.picked();
     if (this.third !== was) this.onThird(this.third);
   }
 
@@ -270,30 +275,40 @@ export class FootCam {
     const dx = -Math.sin(s.yaw) * cp, dy = Math.sin(pitch), dz = -Math.cos(s.yaw) * cp;
     const rx = Math.cos(s.yaw), rz = -Math.sin(s.yaw);
     const head = { x: s.x, y: Math.max(s.feet + 0.5, pivotY), z: s.z };
-    this.shoulder += (this.side - this.shoulder) * soft(dt, 9);
     // Little room behind you indoors: over the shoulder.
     const tight = inside * (1 - ease((this.room * this.f.dist - INDOORS.squeeze[0]) / (INDOORS.squeeze[1] - INDOORS.squeeze[0])));
     this.squeeze += (tight - this.squeeze) * soft(dt, 8);
-    const off = (this.f.side + INDOORS.side * this.squeeze) * this.shoulder;
     // Under the ceiling it goes no higher (eased with the way in and out).
     const most = this.under < 0.02 ? Infinity : Math.max(head.y, s.feet + this.top) + 6 * (1 - this.under) ** 2;
-    const spot = (v: number, side: number) => ({ x: head.x + rx * side - dx * v * this.f.dist, y: Math.min(most, head.y - dy * v * this.f.dist), z: head.z + rz * side - dz * v * this.f.dist });
-    // Beside your head first: a wall at your shoulder brings it back over you.
-    const clearSide = backOff((v) => {
-      const p = spot(0, off * v);
-      return !this.world.blocked(head, p, 0.07) && !this.world.touching(p.x, p.z, p.y - 0.1, p.y + 0.1, 0.1);
-    }, 4);
-    const side = off * clearSide;
-    const base = spot(0, side);
+    const spot = (v: number, side: number, dist = this.f.dist) => ({ x: head.x + rx * side - dx * v * dist, y: Math.min(most, head.y - dy * v * dist), z: head.z + rz * side - dz * v * dist });
     // Your chest in view too, not only your head: with your back to a hedge the way back from your head went just over it,
     // and the picture was the hedge's far side with your helmet above it (the start on the main house's side path).
     const chest = s.alive ? { x: s.x, y: Math.min(s.feet + CHEST[0], head.y - CHEST[1]), z: s.z } : null;
-    const room = backOff((v) => {
-      const p = spot(v, side);
-      if (p.y < this.world.groundAt(p.x, p.z, p.y + 0.6, 0).y + CLEAR) return false;
-      if (chest && this.world.blocked(chest, p, 0.08)) return false;
-      return !this.world.blocked(base, p, 0.08) && !this.world.touching(p.x, p.z, p.y - (p.y > head.y - 0.1 ? OVER + (SKIN - OVER) * this.under : SKIN), p.y + SKIN, SKIN);
+    // Filmed `off` m to the side and `dist` m back: the share of each the walls leave.
+    const roomFor = (off: number, dist = this.f.dist) => {
+      // Beside your head first: a wall at your shoulder brings it back over you.
+      const clear = backOff((v) => {
+        const p = spot(0, off * v);
+        return !this.world.blocked(head, p, 0.07) && !this.world.touching(p.x, p.z, p.y - 0.1, p.y + 0.1, 0.1);
+      }, 4);
+      const base = spot(0, off * clear);
+      const back = backOff((v) => {
+        const p = spot(v, off * clear, dist);
+        if (p.y < this.world.groundAt(p.x, p.z, p.y + 0.6, 0).y + CLEAR) return false;
+        if (chest && this.world.blocked(chest, p, 0.08)) return false;
+        return !this.world.blocked(base, p, 0.08) && !this.world.touching(p.x, p.z, p.y - (p.y > head.y - 0.1 ? OVER + (SKIN - OVER) * this.under : SKIN), p.y + SKIN, SKIN);
+      });
+      return { clear, back };
+    };
+    // Aiming with a wall at your shoulder: over the free one (world/shoulder.ts).
+    const other = this.over.pick(dt, s.aiming && s.alive && this.third && !s.scope, this.f.side > 0.05, (o) => {
+      const r = roomFor(want.side * (o ? -this.side : this.side), want.dist);
+      return r.clear * r.back;
     });
+    this.shoulder += ((other ? -this.side : this.side) - this.shoulder) * soft(dt, 9);
+    const off = (this.f.side + INDOORS.side * this.squeeze) * this.shoulder;
+    const { clear, back: room } = roomFor(off);
+    const side = off * clear;
     // In at once, out gently.
     this.room = room < this.room ? room : this.room + (room - this.room) * soft(dt, 5);
     const b = spot(this.room, side);
