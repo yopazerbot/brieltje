@@ -6,6 +6,7 @@ import { makeChurch, churchPrisms } from './church.mjs';
 import { makeTerrain } from './terrain.mjs';
 import { loadBounds } from './bounds.mjs';
 import { arenaOf, arenaEdge, arenaPrisms } from './arenas.mjs';
+import { solidBlocks } from './solidBlocks.mjs';
 import { makeNav, Horde } from './zombies.mjs';
 import { noShoot } from './zones.mjs';
 import { heliExit, heliFly, heliPlace, heliStart } from './heli.mjs';
@@ -19,7 +20,7 @@ const terrain = makeTerrain(read('./terrain.json'));
 const height = (x, z) => terrain.height(x, z);
 const church = makeChurch(data, house.ground+height(...data.origin));
 const edge = arenaEdge(arenaOf('church'), loadBounds(read('./bounds.json')));
-const nav = makeNav({ prisms: arenaPrisms(churchPrisms(village.prisms, church), edge), height,
+const nav = makeNav({ prisms: arenaPrisms(churchPrisms(solidBlocks(village.prisms, village.walls), church), edge), height,
   base: house.ground, edge, areas: [church.area], doors: [], shut: true, panes: 0 });
 const seed = (p) => nav.seed(p.x, p.y, p.z);
 

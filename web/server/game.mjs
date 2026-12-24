@@ -92,6 +92,7 @@ import { metrics } from './metrics.mjs';
 import { links } from './linkQuality.mjs';
 import { words } from './words.mjs';
 import { makeKeet } from '../shared/keet.mjs';
+import { solidVillage } from '../shared/solidBlocks.mjs';
 import { sightPrisms } from './sightWorld.mjs';
 import { Baubles } from './baubles.mjs';
 import { StreetCars } from './streetCars.mjs';
@@ -165,7 +166,9 @@ const BLAST_MS = 1500;
 const PACKS = housePacks();
 const HOUSE = mergeHouse(houseData('house_shell.json'), PACKS);
 for (const p of PACKS) registerDoors(p.id, p.doors.map((d) => d.id));
-const VILLAGE = houseData('village.json');
+// Both solid where our models draw their houses' walls, as on the page (shared/solidBlocks.mjs).
+if (HOUSE.surroundings) HOUSE.surroundings = solidVillage(HOUSE.surroundings);
+const VILLAGE = solidVillage(houseData('village.json'));
 /** What a car breaks at speed, by number (shared/smash.mjs): the ring's hedges, fences and young trees, then the village's. */
 const SMASH_PIECES = smashPieces([{ prisms: HOUSE.surroundings?.prisms, trees: HOUSE.surroundings?.trees }, { prisms: VILLAGE.prisms, trees: VILLAGE.trees }]);
 /** The café at the church (shared/keet.mjs): public, no home. Only its door ids and pane numbers matter here. */

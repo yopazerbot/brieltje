@@ -115,7 +115,7 @@ export function places(village) {
     if (root) models.push(root.extras);
   }
   const add = (what, ring) => cells.put({ what, ring }, ring);
-  for (const p of village.prisms) if (isBrick(p.m) && p.d === undefined && p.y1 - p.y0 > 1.5) add('house', p.p[0]);
+  for (const p of village.prisms) if (isBrick(p.m) && p.d === undefined && p.y1 - p.y0 > 1.5) add('house', (p.solid ?? p).p[0]); // where its walls are drawn
   for (const m of models) for (const ring of [...(m.replaces ?? []), ...(m.outlines ?? [])]) add('house', ring);
   // The plot lines know nothing of our models' own ground either: one ran between the Sparrenhof's forecourt and its terrace.
   for (const m of models) for (const ring of m.clear ?? []) add('open', ring);

@@ -264,6 +264,7 @@ import { churchPrisms, makeChurch } from '../shared/church.mjs';
 import CAFE_DATA from '../shared/sparrenhof.json';
 import HUTS_DATA from '../shared/tree_huts.json';
 import { cafePrisms, makeCafe } from '../shared/sparrenhof.mjs';
+import { solidBlocks } from '../shared/solidBlocks.mjs';
 import { carName, doorName, isGuard, isOfficerName, lang, onLang, placeName, playerName, plural, portalName, serverText, setLang, t, whoName } from './i18n';
 import { seat, tellHost } from './seat';
 import { ViewGlide } from './viewGlide';
@@ -2676,7 +2677,7 @@ async function startSolo(id: string): Promise<void> {
       soloStarting = false;
     }
     if (me || solo) return; // joined a game together meanwhile
-  } else prisms = [...insides.housePrisms(house.prisms), ...(house.surroundings?.prisms ?? []), ...homeStreet.blocks, ...zombieTrunks(house.surroundings?.trees ?? [], edge)];
+  } else prisms = [...insides.housePrisms(house.prisms), ...solidBlocks(house.surroundings?.prisms), ...homeStreet.blocks, ...zombieTrunks(house.surroundings?.trees ?? [], edge)];
   prepareZombies();
   zombies.bringHorde();
   helis.leaveNow(true); // flying: the machine back on its pad, never inside the game's fence
@@ -6170,6 +6171,8 @@ async function buildVillage(): Promise<void> {
   fresh.forEach((o, i) => homes[i].add(o));
   // Each model's blocks for walking into (the town's; the streets' went into the village data above).
   for (const m of models) world.addPrisms(((m.userData.blocks as Prism[] | undefined) ?? []).filter((p) => !keet?.replaces(p))); // the café's wall strips give way to its walls
+  // What only a model draws and the data has no block for: a low annex, a garden wall, a clipped hedge (tools/match_walls.py).
+  world.addPrisms((data.walls ?? []).filter((p) => models.some((m) => m.userData.landmark === p.lm)), () => true);
   // Their roofs as drawn, a little a frame once play has begun, the nearest to you first (world/modelRoofs.ts); not the
   // school's play tower (its own ladder, platform, little roof and slide).
   const towerBox = boxAround(playTower.prisms().flatMap((p) => p.p[0]), 1);

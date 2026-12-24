@@ -8,6 +8,7 @@ import { makeChurch, churchPrisms } from './church.mjs';
 import { makeTerrain } from './terrain.mjs';
 import { loadBounds } from './bounds.mjs';
 import { ARENAS, arenaOf, arenaEdge, arenaPrisms, arenaSpots, portalOf, villageGround } from './arenas.mjs';
+import { solidBlocks } from './solidBlocks.mjs';
 import { makeNav, Horde, ZOMBIE } from './zombies.mjs';
 import { noShoot } from './zones.mjs';
 
@@ -95,7 +96,7 @@ test('the other places keep the same blocks as before, with the trees\' trunks (
     const a = arenaOf(id);
     const e = arenaEdge(a, bounds);
     const g = villageGround(a, e, village, church, cafe);
-    assert.deepEqual(g.prisms.filter((p) => p.n !== 'trunk'), arenaPrisms(churchPrisms(village.prisms, church), e), id);
+    assert.deepEqual(g.prisms.filter((p) => p.n !== 'trunk'), arenaPrisms(churchPrisms(solidBlocks(village.prisms, village.walls), church), e), id);
     assert.ok(g.prisms.some((p) => p.n === 'trunk'), `${id}: trunks`);
     assert.deepEqual(g.areas, id === 'church' ? [church.area] : [], id);
     const s = [{ x: 0, z: 0, node: 1 }];

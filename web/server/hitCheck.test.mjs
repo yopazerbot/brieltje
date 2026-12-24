@@ -294,7 +294,8 @@ test('forged hits are refused: through a wall, behind the shooter, past the gun\
   const slow = slowSight(PRISMS, (x, z) => TERRAIN.height(x, z));
   const rnd = random(5);
   const still = (q) => () => q;
-  // Through a wall: both standing still, every point of the target behind a wall (well inside the line).
+  // Through a wall: both standing still, every point of the target behind a wall (well inside the line), their
+  // shoulders too: one past a corner is a fair shot (hitCheck.mjs SIDE).
   let before = count();
   let walls = 0;
   for (let tries = 0; walls < 60 && tries < 20000; tries++) {
@@ -305,6 +306,7 @@ test('forged hits are refused: through a wall, behind the shooter, past the gun\
     if (!T) continue;
     const eye = [S.x, S.y + EYE, S.z];
     if ([0.5, CHEST, HEAD].some((h) => slow(eye, [T.x, T.y + h, T.z], 1))) continue;
+    if ([-0.25, 0.25].some((s) => slow(eye, [T.x - Math.sin(ang) * s, T.y + CHEST, T.z + Math.cos(ang) * s], 1))) continue;
     const sh = w.player('s', S, 'rifle');
     const tg = w.player('t', T, 'pistol');
     sh.rttAvg = 80;

@@ -66,7 +66,7 @@ export const STALL_SPOTS = Object.freeze([
   Object.freeze(['church', 541, -764, 0.55]),
   Object.freeze(['molenhoek', 759, -705, 0]),
   Object.freeze(['molenhoek_mid', 1056.5, -561.5, -0.81]),
-  Object.freeze(['molenhoek_end', 1520, -358.3, 1.0]),
+  Object.freeze(['molenhoek_end', 1520, -358.8, 1.0]),
   Object.freeze(['sparrenhof', 645, 951.5, 0.48]),
 ]);
 /** place -> its spot. A Map, so a string such as '__proto__' finds nothing. */

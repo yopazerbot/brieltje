@@ -1,4 +1,5 @@
 import type { Bounds } from '../../shared/bounds.mjs';
+import { solidBlock } from '../../shared/solidBlocks.mjs';
 import { bankAt, bankOf, type Bank, type BankPoint } from './bankShape';
 import type { DipSpec, Prism, Ring } from './houseData';
 import { climb, RoofField } from './roofField';
@@ -207,11 +208,14 @@ export class World {
 
   /**
    * More blocks after the ones there are (the surroundings, the village); returns the first one's number. `modelled`:
-   * those not drawn because a model of ours stands for them (their tops go no higher than its drawn roof).
+   * those not drawn because a model of ours stands for them (solid where it draws its walls, shared/solidBlocks.mjs;
+   * their tops go no higher than its drawn roof).
    */
   addPrisms(prisms: Prism[], modelled?: (p: Prism) => boolean): number {
     const first = this.solids.length;
-    for (const p of prisms) {
+    for (const block of prisms) {
+      const stoodFor = modelled?.(block);
+      const p = stoodFor ? solidBlock(block) : block;
       let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
       for (const [x, z] of p.p[0]) {
         minX = Math.min(minX, x);
@@ -220,7 +224,7 @@ export class World {
         maxZ = Math.max(maxZ, z);
       }
       const index = this.solids.length;
-      this.solids.push({ y0: p.y0, y1: hopOver(p), lift: !!p.d, rings: p.p, name: p.n, mat: p.m, key: p.k, noFloor: p.n === 'trunk', modelled: modelled?.(p), minX, maxX, minZ, maxZ });
+      this.solids.push({ y0: p.y0, y1: hopOver(p), lift: !!p.d, rings: p.p, name: p.n, mat: p.m, key: p.k, noFloor: p.n === 'trunk', modelled: stoodFor, minX, maxX, minZ, maxZ });
       if (p.m === 'glass' && Number.isInteger(p.glass)) this.panes.set(p.glass!, index);
       for (let i = cellOf(minX); i <= cellOf(maxX); i++) {
         for (let j = cellOf(minZ); j <= cellOf(maxZ); j++) {

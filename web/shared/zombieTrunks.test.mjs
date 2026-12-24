@@ -12,6 +12,7 @@ import { loadBounds } from './bounds.mjs';
 import { ARENAS, arenaEdge, arenaHome, arenaOf, arenaSpots, villageGround } from './arenas.mjs';
 import { Horde, houseAreas, makeNav } from './zombies.mjs';
 import { Game } from '../server/game.mjs';
+import { solidBlocks } from './solidBlocks.mjs';
 import { STALL_SPOTS, stallBox } from './stall.mjs';
 
 const read = (path) => JSON.parse(readFileSync(new URL(path, import.meta.url)));
@@ -37,7 +38,7 @@ function grid(a, trunks = true) {
     const nav = makeNav({ prisms: g.prisms, height, base: house.ground, edge, boxes, areas: g.areas, doors: [], shut: true, panes: 0 });
     return { edge, nav, prisms: g.prisms, spots: arenaSpots(a, nav.spawnSpots(), village, cafe) };
   }
-  const prisms = [...house.prisms, ...house.surroundings.prisms, ...homeStreet, ...(trunks ? zombieTrunks(house.surroundings.trees, edge) : [])];
+  const prisms = [...house.prisms, ...solidBlocks(house.surroundings.prisms), ...homeStreet, ...(trunks ? zombieTrunks(house.surroundings.trees, edge) : [])];
   const nav = makeNav({ prisms, height, base: house.ground, edge, boxes, areas: houseAreas(house.prisms), doors: house.doors, shut: false, panes: house.prisms.length });
   return { edge, nav, prisms, spots: nav.spawnSpots() };
 }

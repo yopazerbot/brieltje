@@ -37,6 +37,8 @@ export interface Prism {
   w?: 1 | 2;
   /** Part of a landmark (the church), so a model can take its place */
   lm?: string;
+  /** Where one of our models stands for this block and draws its walls elsewhere: the outline (and foot) a body meets (tools/match_walls.py, shared/solidBlocks.mjs) */
+  solid?: { p: Ring[]; y0?: number };
   /** A field's crop as the farmers declare it this year (tools/crops.py), drawn in its rows (world/fields.ts) */
   c?: string;
   /** A field's rows: their direction (degrees from the x axis) and a number of its own (0 to 99), the same for all its pieces */
@@ -266,6 +268,8 @@ export interface VillageData extends Surroundings {
   dips: DipSpec[];
   groundCuts: { cells: number[]; tris: number[] };
   landmarks?: Landmark[];
+  /** Never drawn: what only our models draw and a body meets, each with its model's name (`lm`; tools/match_walls.py, shared/solidBlocks.mjs) */
+  walls?: Prism[];
   /** The outline of the area the world is built in (tools/neighbours.py's zone): the big map mutes what lies outside */
   area?: [number, number][];
 }

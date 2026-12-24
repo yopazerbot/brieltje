@@ -11,6 +11,7 @@ import { LOOT, Loot } from './loot.mjs';
 import { PORTALS } from './portals.mjs';
 import { makeCafe } from './sparrenhof.mjs';
 import { bonusOf, priceOf, Stall, STALL, STALL_SPOTS, stallBox, stallReach, stallSpot } from './stall.mjs';
+import { solidBlocks } from './solidBlocks.mjs';
 import { makeTerrain } from './terrain.mjs';
 import { house as HOUSE } from './testData.mjs';
 import { BIG, houseAreas, makeNav, RUNNER, runnersOf, waveSize } from './zombies.mjs';
@@ -257,7 +258,7 @@ const CHURCH_DATA = read('./church.json');
 const CHURCH = makeChurch(CHURCH_DATA, HOUSE.ground + TERRAIN.height(...CHURCH_DATA.origin));
 const CAFE_DATA = read('./sparrenhof.json');
 const CAFE = makeCafe(CAFE_DATA, HOUSE.ground + TERRAIN.height(...CAFE_DATA.origin), read('./tree_huts.json'));
-const ZOMBIE_PRISMS = [...HOUSE.prisms, ...(HOUSE.surroundings?.prisms ?? []), ...Object.values(read('../src/data/homestreet.json').clusters).flatMap((c) => c.blocks ?? [])];
+const ZOMBIE_PRISMS = [...HOUSE.prisms, ...solidBlocks(HOUSE.surroundings?.prisms), ...Object.values(read('../src/data/homestreet.json').clusters).flatMap((c) => c.blocks ?? [])];
 const height = (x, z) => TERRAIN.height(x, z);
 const groundNav = (a, boxes) => {
   const edge = arenaEdge(a, BOUNDS);

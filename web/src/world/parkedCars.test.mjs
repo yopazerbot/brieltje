@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { boxDistance, makeSolids } from '../../shared/parking.mjs';
+import { solidBlocks } from '../../shared/solidBlocks.mjs';
 import { makeTerrain } from '../../shared/terrain.mjs';
 
 // The cars parked on the drives (tools/roads.py writes them to roads.json; world/traffic.ts draws them).
@@ -59,7 +60,7 @@ test('the cars on the drives round our home (tools/drive_cars.mjs): last in the 
   const read = (file) => JSON.parse(readFileSync(new URL(file, import.meta.url), 'utf8'));
   const village = read('../data/village.json');
   const terrain = makeTerrain(read('../../shared/terrain.json'));
-  const prisms = [...village.prisms, ...read('../data/house_shell.json').surroundings.prisms, ...Object.values(read('../data/homestreet.json').clusters).flatMap((c) => c.blocks ?? [])];
+  const prisms = [...solidBlocks(village.prisms, village.walls), ...solidBlocks(read('../data/house_shell.json').surroundings.prisms), ...Object.values(read('../data/homestreet.json').clusters).flatMap((c) => c.blocks ?? [])];
   const solids = makeSolids(prisms, (x, z) => terrain.height(x, z));
   const walks = read('../data/villagers.json').walks;
   const near = roads.parked.slice(-roads.near);

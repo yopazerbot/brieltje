@@ -18,6 +18,7 @@ import { makeBounds } from './bounds.mjs';
 import { churchPrisms } from './church.mjs';
 import { keetPrisms, keetRelief } from './keet.mjs';
 import { PORTALS } from './portals.mjs';
+import { solidBlocks } from './solidBlocks.mjs';
 import { cafeGround, cafePrisms, woodSpots, woodTrunks } from './sparrenhof.mjs';
 
 /** The café at the church's frame (src/data/keet_shell.json `frame`, shared/keet.mjs): its front's west corner, and `u` along its front to the east (`v`, into it, is u turned a quarter). */
@@ -168,7 +169,7 @@ export function arenaPrisms(prisms, edge) {
  */
 export function villageGround(a, edge, village, church, cafe, keet = null) {
   const here = a.id === 'church' && keet ? keet : a.id === 'sparrenhof' && cafe.doors?.length ? cafe : null;
-  const own = cafePrisms(churchPrisms(village.prisms ?? [], church), cafe);
+  const own = cafePrisms(churchPrisms(solidBlocks(village.prisms, village.walls), church), cafe);
   const prisms = (here === cafe ? cafeGround(own, cafe) : here ? keetPrisms(own, here) : own).concat(woodTrunks(village.trees ?? [], cafe, edge));
   const areas = a.id === 'church' ? (here ? [apart(church.area, here.area), here.area] : [church.area]) : a.id === 'sparrenhof' ? (cafe.areas ?? [cafe.area]) : [];
   const relief = (height, base) => (here ? keetRelief(height, here, base) : height);

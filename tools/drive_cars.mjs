@@ -14,6 +14,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { boxDistance, boxesOverlap, boxPoints, clearOfPortals, makeSolids } from '../web/shared/parking.mjs';
 import { CAR_REACH, PORTALS } from '../web/shared/portals.mjs';
+import { solidBlocks } from '../web/shared/solidBlocks.mjs';
 import { STREET_KINDS, STREET_ORDER } from '../web/shared/streetCars.mjs';
 import { makeTerrain } from '../web/shared/terrain.mjs';
 
@@ -82,7 +83,7 @@ const shell = read('src/data/house_shell.json');
 const roads = read('src/data/roads.json');
 const villagers = read('src/data/villagers.json');
 const terrain = makeTerrain(read('shared/terrain.json'));
-const prisms = [...village.prisms, ...(shell.surroundings?.prisms ?? []), ...Object.values(read('src/data/homestreet.json').clusters).flatMap((c) => c.blocks ?? [])];
+const prisms = [...solidBlocks(village.prisms, village.walls), ...solidBlocks(shell.surroundings?.prisms), ...Object.values(read('src/data/homestreet.json').clusters).flatMap((c) => c.blocks ?? [])];
 const solids = makeSolids(prisms, (x, z) => terrain.height(x, z));
 const flat = (p) => p.d !== undefined && p.y1 < 0.3;
 const drives = prisms.filter((p) => flat(p) && /^(pave_|concrete$|gravel$)/.test(p.m));
