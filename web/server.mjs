@@ -317,7 +317,7 @@ async function api(req, res, url) {
   if ((path === '/api/feedback' || path === '/api/feedback/report' || path === '/api/feedback/fault' || path.startsWith('/api/admin/feedback'))
     && await feedback.handle(req, res, url, auth.panelAdmin(req))) return;
   // The private homes: the code at a door, and the admin's list of them (server/homes.mjs).
-  if ((path === '/api/home/unlock' || /^\/api\/home\/[a-z][a-z0-9_]{1,20}\/inside$/.test(path) || path.startsWith('/api/admin/homes'))
+  if ((path === '/api/home/unlock' || /^\/api\/home\/[a-z][a-z0-9_]{1,20}\/(inside|rooms)$/.test(path) || path.startsWith('/api/admin/homes'))
     && await homes.handle(req, res, url, path.startsWith('/api/admin/') ? auth.panelAdmin(req) : auth.session(req)?.role === 'admin', auth.session(req)?.key)) return; // the game's doors for any admin session, the list for the panel's
   // The game night page: its details, sign-ups and own links (server/gamenight.mjs), and the admin's list.
   if ((path === '/api/gamenight' || path.startsWith('/api/gamenight/') || path.startsWith('/api/admin/gamenight'))

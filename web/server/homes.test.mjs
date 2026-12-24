@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { Homes, newCode, normalizeCode, showCode } from './homes.mjs';
 import { HOMES } from '../shared/homes.mjs';
@@ -461,4 +462,14 @@ test("at start only the accounts' access made with the code in use counts", asyn
   assert.deepEqual(rows.find((r) => r.id === H1).accounts, [{ username: 'anna', at, by: 'code' }]);
   sessions.set('ka', { ...sessions.get('ka'), expires: Date.now() - 1 });
   assert.equal(homes.granted('ka', H1), false, 'a session that has ended');
+});
+
+test('server.mjs hands the inside and the rooms of a home on to the check above, and no other path', () => {
+  // The tests here call the module itself; a path the server's own dispatch leaves out would answer 404 to everybody.
+  const line = readFileSync(new URL('../server.mjs', import.meta.url), 'utf8').split('\n').find((l) => l.includes("path === '/api/home/unlock'"));
+  const found = line.match(/\/(\^\\\/api\\\/home\\\/.+?\$)\/\.test\(path\)/);
+  assert.ok(found, 'the dispatch of /api/home/ in server.mjs');
+  const passes = (p) => new RegExp(found[1]).test(p);
+  for (const id of HOMES.map((h) => h.id)) for (const what of ['inside', 'rooms']) assert.ok(passes(`/api/home/${id}/${what}`), `${id} ${what}`);
+  for (const p of ['/api/home/house/other', '/api/home/house/rooms/1', '/api/home/../rooms', '/api/home/HOUSE/rooms', '/api/home/house/rooms.bin', '/api/home/a%2f/rooms']) assert.equal(passes(p), false, p);
 });
