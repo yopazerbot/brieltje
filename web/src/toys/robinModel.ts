@@ -252,7 +252,7 @@ export function merged(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
 /** Its beak and eyes, which turn with the head. */
 export function faceParts(): { beak: THREE.BufferGeometry; eyes: THREE.BufferGeometry } {
   const beak = merged([1, -1].map((s) => rod(v3(0, 0.0915 + s * 0.0007, 0.0375), v3(0, 0.0903, 0.0508), 0.0023, 0.0004, BEAK, 7)));
-  const eyes = merged([-1, 1].map((s) => painted(new THREE.SphereGeometry(0.0034, 12, 9).translate(s * 0.0148, 0.0962, 0.0298), plain(BEAK))));
+  const eyes = merged([-1, 1].map((s) => painted(new THREE.SphereGeometry(0.0032, 12, 9).translate(s * 0.0139, 0.0961, 0.0296), plain(BEAK))));
   return { beak, eyes };
 }
 

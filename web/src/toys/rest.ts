@@ -31,6 +31,8 @@ const turnTo = (from: number, to: number): number => Math.atan2(Math.sin(to - fr
 
 /** Another player: where they last stood, and the seat they are on. */
 interface Other {
+  /** Last heard of (s, `clock`) */
+  seen: number;
   x: number;
   z: number;
   on: { top: number; rail: number; from: Point } | null;
@@ -57,6 +59,7 @@ export class Rest {
   private told = 0;
   private asked = { x: NaN, z: NaN, yaw: NaN, at: -1 };
   private others = new Map<string, Other>();
+  private clock = 0;
   /** Filmed from behind: the view keeps its way as you turn round to sit (main.ts) */
   outside = false;
   /** Whether someone who isn't a player sits there (world/villagers.ts) */
@@ -105,6 +108,12 @@ export class Rest {
   /** The keys are still news. */
   get telling(): boolean {
     return this.phase === 'sat' && this.told < TELL;
+  }
+
+  /** How far the camera behind you turns round a point ahead of the seat (m, x and z): at your back is a wall, often. */
+  get ahead(): Point | null {
+    const s = this.at;
+    return s && this.k > 0 ? [-Math.sin(s.yaw) * 0.28 * this.k, -Math.cos(s.yaw) * 0.28 * this.k] : null;
   }
 
   /** The place to sit within reach of someone standing there at `speed` m/s; looked for anew when they have moved. */
@@ -214,8 +223,8 @@ export class Rest {
   other(name: string, x: number, z: number, y: number, yaw: number, crouch: boolean): Seated | null {
     let o = this.others.get(name);
     if (!crouch) {
-      if (!o) this.others.set(name, (o = { x, z, on: null }));
-      Object.assign(o, { x, z, on: null });
+      if (!o) this.others.set(name, (o = { seen: this.clock, x, z, on: null }));
+      Object.assign(o, { seen: this.clock, x, z, on: null });
       return null;
     }
     const far = o ? Math.hypot(o.x - x, o.z - z) : 9;
@@ -224,9 +233,10 @@ export class Rest {
       if (!seat) return null;
       // From where they stood just before; else as if they had always sat here.
       const from: Point = o && far < 0.75 ? [o.x, o.z] : [x - Math.sin(yaw) * AHEAD, z - Math.cos(yaw) * AHEAD];
-      this.others.set(name, (o = { x, z, on: { top: seat.y, rail: seat.rail, from } }));
+      this.others.set(name, (o = { seen: this.clock, x, z, on: { top: seat.y, rail: seat.rail, from } }));
       if (far < 0.75) rustle(0.7, { x, y: y + 0.6, z });
     }
+    o.seen = this.clock;
     const { top, rail, from } = o.on!;
     const gone = Math.hypot(x - from[0], z - from[1]);
     if (gone > 1.2) {
@@ -240,7 +250,9 @@ export class Rest {
     return { slope: 0, yaw, bench: { k, top: top - y, feet: feetAt(k, from, sx, sz, yaw, rail) } };
   }
 
-  forget(name: string): void {
-    this.others.delete(name);
+  /** Once a frame: who has gone leaves their seat to others. */
+  update(dt: number): void {
+    this.clock += dt;
+    for (const [name, o] of this.others) if (this.clock - o.seen > 3) this.others.delete(name);
   }
 }

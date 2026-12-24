@@ -422,8 +422,10 @@ export class Toys implements Toy {
     return { slope: 0, yaw: s.yaw + (this.way > 0 ? Math.PI : 0), swing: { a: this.arc.a, kick: this.arc.kick } };
   }
 
-  /** Where the camera behind you looks: halfway to the swing's still middle, so the picture doesn't go to and fro with you. */
+  /** Where the camera behind you looks: halfway to the swing's still middle, so the picture doesn't go to and fro with you; on a bench, clear of the wall at your back. */
   calm<T extends { x: number; z: number; eyeY: number }>(s: T, dt: number): T {
+    const ahead = this.rest.ahead;
+    if (ahead) return { ...s, x: s.x + ahead[0], z: s.z + ahead[1] };
     if (this.seat >= 0) this.still.seat = this.seat;
     this.still.w += ((this.seat >= 0 ? 0.7 : 0) - this.still.w) * (1 - Math.exp(-dt * 7));
     const w = this.still.w;
@@ -566,6 +568,7 @@ export class Toys implements Toy {
     for (const [name, o] of this.others) if (this.clock - o.at > 3) this.others.delete(name);
     this.drawnMats?.update(dt, (i, m) => this.shown(this.open.mats[i]) && Math.hypot(m.x - camera.x, m.z - camera.z) < DRAW);
     this.seats?.update(dt, (i, s) => this.shown(this.open.seats[i]) && Math.hypot(s.x - camera.x, s.z - camera.z) < DRAW);
+    this.rest.update(dt);
     this.company(dt);
   }
   private set = false;

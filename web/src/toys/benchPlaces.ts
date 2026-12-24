@@ -27,6 +27,11 @@ export const BENCHES: readonly Bench[] = [
   [480.45, -788.25, 2.999, 0.7, 0.508],
   // The bus shelter by the fields (world/roadside.ts).
   [-31.65, -1118.89, 2.657, 1.2, 0.475],
+  // Up in the tree huts by the café Sparrenhof: the lookout's, the one between two spruces, the north platform's (tools/tree_huts.py).
+  [685.42, 914.86, 2.889, 1.1, 0.46, 0, -1.32],
+  [669.29, 921.15, 2.413, 0.65, 0.46, 0, -2.655],
+  [666.67, 985.44, -0.291, 0.2, 0.46, 0, -3.77],
+  [665.14, 984.98, -0.291, 0.2, 0.46, 0, -3.77],
   // The café Sparrenhof's, in and behind it (tools/toy_seats.py).
   ...(more.seats as unknown as Bench[]),
 ];
