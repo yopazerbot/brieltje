@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { Game, knownDoor } from './game.mjs';
+import { doorPlace, Game, knownDoor } from './game.mjs';
 
 // A door message refused (game.mjs 'door': within 200 ms of the sender's last, or a code-locked home's door without its
 // right) was dropped without a word, and the broadcast leaves the sender out: their page had swung the door already and
@@ -30,6 +30,8 @@ function setup() {
     const p = game.players.get(name);
     p.window = clock;
     p.msgs = p.states = p.others = 0;
+    const by = doorPlace(id); // from beside it (server/doorReach.mjs)
+    p.state = { ...p.state, x: by.x, y: by.y0, z: by.z };
     game.handle(name, p, JSON.stringify({ t: 'door', id, open, dir: 1 }));
   };
   const doors = (name) => socks.get(name).got.filter((m) => m.t === 'door');

@@ -71,11 +71,11 @@ try {
   const plan = await alice.evaluate(`(() => {
     const c = ${cafe.it}.cafe, d = c.doors.find((e) => e.panels.some((p) => p.outside)), p = d.panels;
     const from = p[0].a, to = p.length > 1 ? p[1].a : p[0].b, at = [(from[0] + to[0]) / 2, (from[1] + to[1]) / 2];
-    const l = Math.hypot(to[0] - from[0], to[1] - from[1]), n = [(to[1] - from[1]) / l, -(to[0] - from[0]) / l], inwards = c.contains(at[0] + n[0], at[1] + n[1]) ? n : [-n[0], -n[1]];
+    const l = Math.hypot(to[0] - from[0], to[1] - from[1]), n = [(to[1] - from[1]) / l, -(to[0] - from[0]) / l], inwards = c.contains(at[0] + n[0] * 1.8, at[1] + n[1] * 1.8) ? n : [-n[0], -n[1]]; // (1.8 m: past a porch)
     const panes = c.prisms.filter((q) => Number.isInteger(q.glass) && !q.off).map((q) => ({ i: q.glass, x: q.p[0].reduce((s, v) => s + v[0], 0) / q.p[0].length, z: q.p[0].reduce((s, v) => s + v[1], 0) / q.p[0].length, y: (q.y0 + q.y1) / 2 }));
     panes.sort((a, b) => Math.hypot(a.x - at[0], a.z - at[1]) - Math.hypot(b.x - at[0], b.z - at[1]));
     const last = c.doors.map((e) => e.panels[0].a).map((v, i) => [Math.hypot(v[0] - at[0], v[1] - at[1]), i]).sort((a, b) => b[0] - a[0])[0][1];
-    return { id: d.id, at, inwards, pane: panes[0], far: c.doors[last].id, floor: c.floor };
+    return { id: d.id, at, inwards, panes, far: c.doors[last].id, floor: c.floor };
   })()`);
   const spot = (m) => [plan.at[0] + plan.inwards[0] * m, plan.at[1] + plan.inwards[1] * m];
   const [out, inside, aside] = [spot(-1.5), spot(2.2), [spot(-3.4)[0] + plan.inwards[1] * 2, spot(-3.4)[1] - plan.inwards[0] * 2]];
@@ -84,12 +84,18 @@ try {
   await bob.waitFor(`briel.avatars.names().includes('${A}')`, 20000).catch(() => {});
 
   const open = (b, id) => b.evaluate(`briel.doors.isOpen('${id}')`);
-  ok('the door is shut on both pages', !(await open(alice, plan.id)) && !(await open(bob, plan.id)), plan.id);
+  const use = async () => {
+    for (const type of ['keyDown', 'keyUp']) { await alice.send('Input.dispatchKeyEvent', { type, code: 'KeyE', key: 'e', windowsVirtualKeyCode: 69 }); await alice.sleep(70); }
+    await alice.sleep(900);
+  };
+  const was = await open(alice, plan.id); // (a café may start the day with its door open)
+  ok('the door stands the same on both pages', was === (await open(bob, plan.id)), `${plan.id} ${was ? 'open' : 'shut'}`);
   await alice.sleep(300);
-  for (const type of ['keyDown', 'keyUp']) { await alice.send('Input.dispatchKeyEvent', { type, code: 'KeyE', key: 'e', windowsVirtualKeyCode: 69 }); await alice.sleep(70); }
-  await alice.sleep(900);
-  ok('Alice opens it with the use key', await open(alice, plan.id));
-  ok('it is open on Bob\'s page too', await open(bob, plan.id));
+  await use();
+  ok('Alice swings it with the use key', (await open(alice, plan.id)) === !was);
+  ok('and it swings on Bob\'s page too', (await open(bob, plan.id)) === !was);
+  if (was) await use();
+  ok('open on both for the way in', (await open(alice, plan.id)) && (await open(bob, plan.id)));
 
   const off = await walk(alice, ...inside, yawTo(inside, plan.at));
   await alice.sleep(900);
@@ -99,8 +105,20 @@ try {
   ok('Bob sees her where she is', !!seen && Math.hypot(seen[0] - own[0], seen[1] - own[1], seen[2] - own[2]) < 0.2, seen ? `${Math.hypot(seen[0] - own[0], seen[1] - own[1], seen[2] - own[2]).toFixed(3)} m apart` : 'not at all');
   await shot(bob, 'bob-sees-her-inside');
 
-  // The window by the door, from inside.
-  const { pane } = plan;
+  // The nearest window in plain sight from where she stands inside.
+  const pane = await alice.evaluate(`(() => {
+    const p = briel.player, eye = p.feet + 1.65;
+    return ${JSON.stringify(plan.panes)}.find((q) => {
+      const l = Math.hypot(q.x - p.x, q.z - p.z);
+      for (let d = 0.3; d < l - 0.4; d += 0.08) {
+        const k = d / l, y = eye + (q.y - eye) * k;
+        if (briel.world.touching(p.x + (q.x - p.x) * k, p.z + (q.z - p.z) * k, y - 0.06, y + 0.06, 0.06)) return false;
+      }
+      return l > 1;
+    }) ?? null;
+  })()`);
+  ok('a window in plain sight', !!pane, pane ? `pane ${pane.i}` : '');
+  if (!pane) throw new Error('no window to shoot at');
   const aim = `(() => { const p = briel.player; p.place(p.x, p.z, p.feet, Math.atan2(p.x - (${pane.x}), p.z - (${pane.z})), Math.atan2(${pane.y} - (p.feet + 1.65), Math.hypot(p.x - (${pane.x}), p.z - (${pane.z})))); })()`;
   const broken = (b) => b.evaluate(`briel.glass.brokenList.includes(${pane.i})`);
   ok('its window is whole on both pages', !(await broken(alice)) && !(await broken(bob)), `pane ${pane.i}`);
@@ -115,10 +133,11 @@ try {
   ok('it is gone on Bob\'s page too', await broken(bob));
   await shot(alice, 'alice-at-the-window');
 
-  // What the server must not take: a door out of reach (more of that in server/sparrenhof-doors.test.mjs).
-  await bob.evaluate(`briel.doors.onToggle('${plan.far}', true, 1)`, false);
+  // What the server must not take: a door out of reach (server/doorReach.mjs).
+  const farWas = await open(alice, plan.far);
+  await bob.evaluate(`briel.doors.onToggle('${plan.far}', ${!farWas}, 1)`, false);
   await bob.sleep(900);
-  ok('a door out of reach stays shut for Alice', !(await open(alice, plan.far)), plan.far);
+  ok('a door out of Bob\'s reach stays as it was for Alice', (await open(alice, plan.far)) === farWas, plan.far);
   ok('both are still in the game', (await alice.evaluate('briel.net().rtt')) !== undefined && (await bob.evaluate('briel.net().rtt')) !== undefined);
   for (const [n, b] of [['Alice', alice], ['Bob', bob]]) {
     const errors = b.logs.filter((l) => /^(error|exception)/i.test(l));

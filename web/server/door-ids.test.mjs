@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { DOOR_ID, Game, knownDoor } from './game.mjs';
+import { DOOR_ID, doorPlace, Game, knownDoor } from './game.mjs';
 import { brick, end, friends, home6, house, SKIP } from '../shared/testData.mjs';
 
 test('every door id of the shell is one the server takes in a door message', () => {
@@ -37,6 +37,8 @@ test('a flood of made-up door ids never reaches the table, and the real doors ke
   const door = (id) => {
     p.nextDoor = 0;
     p.msgs = p.others = 0; // past the flood guard: this test is about the ids
+    const by = doorPlace(id); // from beside it (server/doorReach.mjs)
+    if (by) Object.assign(p.state, { x: by.x, y: by.y0, z: by.z });
     game.handle('a', p, JSON.stringify({ t: 'door', id, open: true, dir: 1 }));
   };
   for (let i = 0; i < 300; i++) door(`jam-${i}`);

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { Game } from './game.mjs';
+import { doorPlace, Game } from './game.mjs';
 import { homeOfDoor } from '../shared/homes.mjs';
 import { arenaOf } from '../shared/arenas.mjs';
 
@@ -17,7 +17,14 @@ function setup() {
     game.players.set(name, p);
     return p;
   };
-  const send = (name, p, m) => game.handle(name, p, JSON.stringify(m));
+  // A door is swung from beside it (server/doorReach.mjs): for that message the sender stands there.
+  const send = (name, p, m) => {
+    const by = m.t === 'door' && doorPlace(m.id);
+    const at = p.state;
+    if (by) p.state = { ...at, x: by.x, y: by.y0, z: by.z };
+    game.handle(name, p, JSON.stringify(m));
+    if (by) p.state = at;
+  };
   const door = (name, p, id, open = true) => {
     p.nextDoor = 0;
     send(name, p, { t: 'door', id, open, dir: 1 });

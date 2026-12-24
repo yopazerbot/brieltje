@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { Game } from './game.mjs';
+import { doorPlace, Game } from './game.mjs';
 import { homeOfDoor } from '../shared/homes.mjs';
 
 // The café at the church on the game server: public doors and panes, apart from the code-locked homes' (shared/keet.mjs).
@@ -16,7 +16,14 @@ function setup() {
     game.players.set(name, p);
     return p;
   };
-  const send = (name, p, m) => game.handle(name, p, JSON.stringify(m));
+  // A door is swung from beside it (server/doorReach.mjs): for that message the sender stands there.
+  const send = (name, p, m) => {
+    const by = m.t === 'door' && doorPlace(m.id);
+    const at = p.state;
+    if (by) p.state = { ...at, x: by.x, y: by.y0, z: by.z };
+    game.handle(name, p, JSON.stringify(m));
+    if (by) p.state = at;
+  };
   const door = (name, p, id, open = true) => {
     p.nextDoor = 0;
     send(name, p, { t: 'door', id, open, dir: 1 });
@@ -95,6 +102,8 @@ test('during a Zombies game at the church the café\'s doors work as ever: nothi
 
 /** A page's door message for the café's front door, open or shut by turns (`i`), straight to the server. */
 function send(game, p, i) {
+  const by = doorPlace('keet-front');
+  Object.assign(p.state, { x: by.x, y: by.y0, z: by.z });
   game.handle('guest', p, JSON.stringify({ t: 'door', id: 'keet-front', open: i % 2 === 0, dir: 1 }));
 }
 

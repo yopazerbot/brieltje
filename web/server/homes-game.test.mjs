@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { Game } from './game.mjs';
+import { doorPlace, Game } from './game.mjs';
 import { findHome, homeAt, homeOfDoor, WALK_INS } from '../shared/homes.mjs';
 import { PORTALS } from '../shared/portals.mjs';
 import { brick, friends, home6, house, HAVE_PRIVATE, packs, SKIP } from '../shared/testData.mjs';
@@ -22,7 +22,14 @@ function setup() {
     game.players.set(name, p);
     return p;
   };
-  const send = (name, p, m) => game.handle(name, p, JSON.stringify(m));
+  // A door is swung from beside it (server/doorReach.mjs): for that message the sender stands there.
+  const send = (name, p, m) => {
+    const by = m.t === 'door' && doorPlace(m.id);
+    const at = p.state;
+    if (by) p.state = { ...at, x: by.x, y: by.y0, z: by.z };
+    game.handle(name, p, JSON.stringify(m));
+    if (by) p.state = at;
+  };
   const step = (name, p, x, z, y = 0) => {
     p.budget = p.vbudget = 100;
     p.movedAt = Date.now() - 1000;

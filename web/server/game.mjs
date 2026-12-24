@@ -73,6 +73,7 @@ import { Football } from './football.mjs';
 import { GoalTracker, readGoals } from './goals.mjs';
 import { blastPoint } from './grenade.mjs';
 import { paneSpots, paneWithin } from './paneReach.mjs';
+import { doorSpots, doorWithin } from './doorReach.mjs';
 import { setBounded } from './bounded.mjs';
 import { HELI_DOWN, HELI_SPEED, Helis } from './helis.mjs';
 import { VehicleDamage } from './vehicleDamage.mjs';
@@ -321,6 +322,11 @@ const DOOR_OPEN = Object.assign(Object.create(null), Object.fromEntries([...HOUS
  */
 const ALL_DOORS = [...HOUSE.doors, ...WALK_IN_HOMES.flatMap(({ shell, pack }) => [...shell.doors, ...(pack?.doors ?? [])]), ...KEET.doors, ...CAFE.doors]; // and the two cafés' (shared/keet.mjs, shared/sparrenhof.mjs)
 const KNOWN_DOORS = new Set(ALL_DOORS.map((d) => d.id));
+/** Where each of them is (server/doorReach.mjs): a page swings one from beside it only. The walked-into houses' are given in their own frame. */
+const DOOR_SPOTS = doorSpots([...HOUSE.doors, ...KEET.doors, ...CAFE.doors]);
+for (const { shell, pack } of WALK_IN_HOMES) doorSpots([...shell.doors, ...(pack?.doors ?? [])], shell.frame, DOOR_SPOTS);
+/** A door's first leaf { x, z, r, y0, y1 }, or null (for the tests: someone standing there may swing it). */
+export const doorPlace = (id) => DOOR_SPOTS.get(id)?.[0] ?? null;
 /** Every door's state before anyone touched it, as the page has it (a refused door is told back as it is: doorNow). */
 const DOOR_START = Object.assign(Object.create(null), Object.fromEntries(ALL_DOORS.map((d) => [d.id, !!d.open])));
 /** Is `id` one of the doors of the game? */
@@ -1367,11 +1373,14 @@ export class Game {
     } else if (m.t === 'door' && typeof m.id === 'string' && DOOR_ID.test(m.id) && KNOWN_DOORS.has(m.id)) {
       // Every page swings the door and plays its sound: at most five a second per player (a message
       // flood would slam doors on every page). Pressing E as fast as one can stays under it.
-      // A door refused for being too quick is told back to its sender as it really is (their page swung it already;
+      // Only from beside it, alive (server/doorReach.mjs): before, any public door of the map swung from anywhere.
+      // A door refused for being too quick or too far is told back to its sender as it really is (their page swung it already;
       // the broadcast leaves them out). A locked home's door without its right gets no answer at all: an answer would
       // tell a stranger which door ids exist inside a sealed home, and an honest page never sends one (world/doors.ts).
       if (!this.gate.door(player, m.id)) return; // one of the code-locked homes' doors, and no right to it
-      if (now < (player.nextDoor || 0)) return this.send(player.ws, { t: 'door', id: m.id, open: this.doorNow(m.id), dir: this.doorDir[m.id] ?? 1, by: '' });
+      const by = player.state;
+      const near = player.alive && !!by && doorWithin(DOOR_SPOTS, m.id, by.x, by.y, by.z);
+      if (!near || now < (player.nextDoor || 0)) return this.send(player.ws, { t: 'door', id: m.id, open: this.doorNow(m.id), dir: this.doorDir[m.id] ?? 1, by: '' });
       player.nextDoor = now + 200;
       this.doors[m.id] = !!m.open;
       if (m.dir === 1 || m.dir === -1) this.doorDir[m.id] = m.dir;
