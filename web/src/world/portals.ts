@@ -255,6 +255,11 @@ export class Portals {
 
   /** Your own drop is being filmed (main.ts): rings near the camera draw in, out of the picture's way */
   aside = false;
+  /**
+   * Nobody travels now (a game fenced in, Steal the flag): the rings are gone until it is over. They looked open, and the
+   * church's stood glowing between you and the zombies coming over the square.
+   */
+  shut = false;
 
   update(dt: number, camera: THREE.PerspectiveCamera, viewHeight: number): void {
     this.time.value += dt;
@@ -264,12 +269,12 @@ export class Portals {
       const shown = d < SHOWN;
       // Coming down onto a start place you are filmed from behind, where its ring stands: near the camera it draws in, its name sooner.
       const far = this.aside ? Math.hypot(d, camera.position.y - it.y) : Infinity;
-      const out = far === Infinity ? 1 : THREE.MathUtils.smoothstep(far, 9, 20);
+      const out = this.shut ? 0 : far === Infinity ? 1 : THREE.MathUtils.smoothstep(far, 9, 20);
       it.out += (out - it.out) * (1 - Math.exp(-dt * 5));
       it.root.scale.setScalar(Math.max(0.001, it.out));
-      it.root.visible = it.pad.visible = it.label.visible = shown;
+      it.root.visible = it.pad.visible = it.label.visible = shown && !(this.shut && it.out < 0.01);
       if (!shown) continue;
-      it.uniforms.uFade.value = 1 - THREE.MathUtils.smoothstep(d, SHOWN * 0.55, SHOWN);
+      it.uniforms.uFade.value = (1 - THREE.MathUtils.smoothstep(d, SHOWN * 0.55, SHOWN)) * (this.shut ? it.out : 1);
       const on = this.active === it.p.id ? 1 : 0;
       it.uniforms.uOn.value += (on - it.uniforms.uOn.value) * (1 - Math.exp(-dt * 6));
       // The name stays readable from afar: it grows with the distance beyond 25 m.

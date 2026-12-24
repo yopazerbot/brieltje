@@ -5311,7 +5311,7 @@ renderer.setAnimationLoop((now: number) => {
     if (downed) prompt = helping?.start ? t('prompt.reviving', { name: downed }) : t('prompt.revive', { use, name: downed });
     hud.setRing(helping ? (helping.start ? (now - helping.start) / helping.ms : 0) : null);
     if (pad) prompt = ''; // the list says it all
-    else if (!stallAim && (!inCar || onBike) && portalNear(player.x, player.z) && (onHorse || onBike || !rules.portals || games.fenced || games.flagOn)) prompt = t(onHorse ? 'prompt.horsePortal' : onBike ? 'prompt.bikePortal' : games.fenced ? 'prompt.portalGame' : games.flagOn ? 'prompt.flagPortal' : 'prompt.portalsOff');
+    else if (!stallAim && !portals.shut && (!inCar || onBike) && portalNear(player.x, player.z) && (onHorse || onBike || !rules.portals)) prompt = t(onHorse ? 'prompt.horsePortal' : onBike ? 'prompt.bikePortal' : 'prompt.portalsOff');
     if (!prompt && weapon.laserHint > 0 && weapon.current === 'laser') prompt = t(`laser.hint.${mode}`, { shoot: key('shoot', mode), reload: key('reload', mode) }); // its keys, a few seconds
     // When it says nothing else: a timed route's race on offer (world/goals.ts); not over your first steps, whose start is in a gate.
     hud.setPrompt(jacks.mine(car) ? '' : goals.settled ? goals.prompt(prompt, mode) : prompt);
@@ -5607,6 +5607,7 @@ renderer.setAnimationLoop((now: number) => {
   countryside?.update(dt, camera);
   glassProbe.sparing = player.chute !== null || dropView.outside; // fewer reflections drawn while coming down
   portals.aside = dropView.outside; // a drop onto a start place: its ring out of the picture
+  portals.shut = games.fenced || games.flagOn; // no travelling in a game: no rings
   portals.update(dt, camera, renderer.domElement.height);
   looseProps.low = phone || quality === 'low';
   looseProps.update(dt, camera);
@@ -5641,7 +5642,7 @@ renderer.setAnimationLoop((now: number) => {
     if (bigMap.waypoint && (routeTimer += 0.05) > 0.5) updateRoute();
     minimap.race = bigMap.race = goals.nav(); // a timed race's way along the roads (world/goals.ts)
     minimap.facing = helis.heli ? helis.heli.s.yaw : driving || riding ? car.yaw : bikes.mounted ? bikes.ridden?.yaw ?? null : horses.mounted >= 0 ? (horses.ridden?.yaw ?? 0) + Math.PI : null; // your arrow: the way your car, bike or horse points
-    minimap.draw(player.x, player.z, player.feet - (endHouse?.floorAt(player.x, player.z) ?? brickHouse?.floorAt(player.x, player.z) ?? friendsHouse?.floorAt(player.x, player.z) ?? home6House?.floorAt(player.x, player.z) ?? keet?.floorAt(player.x, player.z) ?? sparrenhof?.floorAt(player.x, player.z) ?? terrain.height(player.x, player.z)), minimap.heading(camera), weapon.enabled ? blips : blips.filter((b) => b.kind !== 'item'), shapes, [...(rules.portals ? portalMarks : []), ...helis.padMarks()], bigMap.waypoint, bigMap.route, inside);
+    minimap.draw(player.x, player.z, player.feet - (endHouse?.floorAt(player.x, player.z) ?? brickHouse?.floorAt(player.x, player.z) ?? friendsHouse?.floorAt(player.x, player.z) ?? home6House?.floorAt(player.x, player.z) ?? keet?.floorAt(player.x, player.z) ?? sparrenhof?.floorAt(player.x, player.z) ?? terrain.height(player.x, player.z)), minimap.heading(camera), weapon.enabled ? blips : blips.filter((b) => b.kind !== 'item'), shapes, [...(rules.portals && !portals.shut ? portalMarks : []), ...helis.padMarks()], bigMap.waypoint, bigMap.route, inside);
   }
   horizon.position.x = camera.position.x;
   horizon.position.z = camera.position.z;
