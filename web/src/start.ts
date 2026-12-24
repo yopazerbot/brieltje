@@ -442,12 +442,42 @@ const leave = (message: (() => string) | null = null) => {
 // flag above finishes it then). A fresh page is the start screen at step 1 with nothing of the session in memory:
 // no name, no account's options, no home's inside. Not in a split-screen seat (its page joins and leaves it) nor on
 // the watch page (the admin's view, no player of its own).
-const menuLogout = new MenuLogout($('menu-logout') as HTMLButtonElement, () => {
+const leaveAndReload = () => {
   const wait = new Promise((done) => setTimeout(done, 3000));
   void Promise.race([leave(), wait]).then(() => location.reload());
-});
+};
+const menuLogout = new MenuLogout($('menu-logout') as HTMLButtonElement, leaveAndReload);
 onSession(() => menuLogout.show(!!session && !seat && !watch));
+// On the start screen the same once the world has begun to load (headStart), for the same reason; before that there is
+// nothing in memory but the name. `next`: what the fresh page does first (a login card ready for the next one).
+const LEFT = 'briel.left';
+const leftWorld = (next: 'out' | 'switch'): boolean => {
+  if (!worldJob) return false;
+  try {
+    sessionStorage.setItem(LEFT, next);
+  } catch {
+    // storage blocked: the fresh page starts as any other
+  }
+  leaveAndReload();
+  return true;
+};
+/** On the fresh page: it says that you are logged out, or has the login card ready for the next one. */
+function justLeft(): void {
+  let left: string | null = null;
+  try {
+    left = sessionStorage.getItem(LEFT);
+    sessionStorage.removeItem(LEFT);
+  } catch {
+    // storage blocked
+  }
+  if (left === 'out') {
+    accountMsg = () => t('start.loggedOut');
+    accountMsgCalm = true;
+    showAccountText();
+  } else if (left === 'switch' && !matchMedia('(pointer: coarse)').matches) $('login-name').focus();
+}
 $('mp-logout').addEventListener('click', () => {
+  if (leftWorld('out')) return;
   leave(session?.role === 'guest' ? null : () => t('start.loggedOut'));
   accountMsgCalm = true;
   showAccountText();
@@ -467,7 +497,7 @@ const flow: StartFlow = new StartFlow({
   setPlay: (play) => menu.setPlay(play),
   session: () => session,
   begin: () => beginLogin(false),
-  logout: () => leave(),
+  logout: () => void (leftWorld('switch') || leave()),
   ageOk,
   start: (mode, from) => menu.begin(mode, from),
   known: () => headStart(),
@@ -516,7 +546,10 @@ if (logoutPending) {
   });
 } else {
   // A session from before (its cookie): the welcome back on step 1, and nothing joined until step 2 says so.
-  api.me().then((account) => setSession({ username: account.username, role: account.role })).catch(() => setSession(null));
+  api.me().then((account) => setSession({ username: account.username, role: account.role })).catch(() => {
+    setSession(null);
+    justLeft();
+  });
   accountCard.fromLink(); // a link from an account mail (#reset=, #confirm=, #forgot=): src/ui/account.ts
   addEventListener('hashchange', () => accountCard.fromLink()); // the same, opened in a tab that has the game already
 }

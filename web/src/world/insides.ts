@@ -121,6 +121,10 @@ export class Insides {
     }
     if (!got || got.id !== id || !Array.isArray(got.doors)) return;
     if (this.packs.has(id)) return; // installed while this was fetched (the code's own answer came first)
+    if (!this.deps.locks.isOpen(id)) {
+      this.asked.delete(id); // the right went while it was on its way (logged out): nothing of it is kept
+      return;
+    }
     this.install(got);
   }
 

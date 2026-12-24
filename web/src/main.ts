@@ -2014,6 +2014,13 @@ function putOutside(): void {
  * (onAccount, below the server's messages): the menu's Together and admin parts, the house rules,
  * and the connection to the others.
  */
+/**
+ * Every home open to the admin, from the start button on: the world can be here before it (src/start.ts headStart), while
+ * whoever sits down at this computer may still log the admin out. Nothing private is fetched until it is known who plays.
+ */
+function homesForAdmin(account: Me | null): void {
+  homeLocks.setAdmin(menu.world !== 'none' && (account?.role === 'admin' || (!account && sessionAdmin())));
+}
 function followAccount(account: Me | null): void {
   queueMicrotask(applyTurbo); // after `me` is set below: the admin's speed, or back to normal
   // The main house, the bungalow and the end house open only with their codes, alone and together (src/world/homeLocks.ts).
@@ -2022,7 +2029,7 @@ function followAccount(account: Me | null): void {
   if (account) helis.leaveNow(); // a new session: out of the helicopter (together the server's welcome says who sits where)
   // The admin sees every inside, playing together and playing alone (the session is the admin's then: the server
   // gives a home's inside to an admin session, and to no other without the code).
-  homeLocks.setAdmin(account?.role === 'admin' || (!account && sessionAdmin()));
+  homesForAdmin(account);
   if (account && (!wasTogether || account.username !== homeUser)) homeLocks.lockAll();
   homeUser = account?.username ?? null;
   // Together everyone walks and runs at the real pace; alone, the speed you chose (the server holds
@@ -4160,8 +4167,9 @@ onAccount((account) => {
 });
 onSession(showAdminParts); // the admin's session alone too: the admin tab's parts for playing alone
 onSession(() => {
-  if (!me) homeLocks.setAdmin(sessionAdmin()); // and every home's inside, alone too (logged in or out since)
+  if (!me) homesForAdmin(null); // and every home's inside, alone too (logged in or out since)
 });
+void menu.started.then(() => homesForAdmin(me));
 
 /**
  * The map is the menu's first tab (ui/bigmap.ts in its page). M, a short press on the controller's
