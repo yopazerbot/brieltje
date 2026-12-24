@@ -24,7 +24,8 @@ import { HEDGE_KINDS, hedgeKind, hedgeYear } from './wind';
  * leaves, world/hedgeLeaves.ts), divided by the sprigs' average grey (world/leafCards.ts paints them to 0.78), so a
  * sprig is the same green as the leaves it grows out of.
  */
-const GREEN = new THREE.Color('#7fa06a').multiply(new THREE.Color().setRGB(...hedgeMean())).multiplyScalar(1 / 0.78);
+const HEDGE_GREEN = new THREE.Color('#7fa06a');
+const GREEN = HEDGE_GREEN.clone().multiply(new THREE.Color().setRGB(...hedgeMean())).multiplyScalar(1 / 0.78);
 
 interface Shapes { side: THREE.BufferGeometry; top: THREE.BufferGeometry; ball: THREE.BufferGeometry }
 const shapes = new Map<'beech' | 'privet', Shapes>();
@@ -288,6 +289,28 @@ export function hedgeCardPieces(prisms: Prism[]): { material: THREE.Material; ge
 
 /** The leaves round clipped box balls (the pots at front doors, world/doorPots.ts), each placed by a matrix that takes a ball of radius 1 to its own. */
 export const ballSprigs = (): { material: THREE.Material; geometry: THREE.BufferGeometry } => ({ material: materials[1], geometry: patches('privet').ball });
+
+let tuft: { geometry: THREE.BufferGeometry; material: THREE.Material; green: THREE.Color } | undefined;
+/**
+ * Four sprigs round one spot, for greenery of any shape (world/greenLeaves.ts): its middle at the origin, z out of the
+ * surface, y up it. A material of its own, its colour set per copy: that over `green` is what a copy's colour is times.
+ */
+export function leafTuft(): NonNullable<typeof tuft> {
+  if (tuft) return tuft;
+  const material = leafCardMaterial(0.015, 0.012, false, 0.16, 1, true);
+  hedgeYear(material, HEDGE_KINDS[1]);
+  thinned(material, false);
+  reflectionSkips.materials.add(material);
+  const geometry = patch(4, 977, [sprayRect(Sprig.Beech2), sprayRect(Sprig.Privet)], (r, i) => {
+    const deep = r();
+    return {
+      foot: new THREE.Vector3(((i % 2) - 0.5) * 0.12 + (r() - 0.5) * 0.06, ((i >> 1) - 0.5) * 0.12 + (r() - 0.5) * 0.06 - 0.05, 0.02 - 0.04 * deep),
+      along: new THREE.Vector3((r() - 0.5) * 1.8, -0.25 + r() * 1.1, 0.12 + r() * 0.45),
+      size: 0.19, out: new THREE.Vector3(0, 0.15, 1).normalize(), light: 1 - deep,
+    };
+  });
+  return (tuft = { geometry, material, green: HEDGE_GREEN });
+}
 
 /** The street models' own hedges (world/streetModel.ts): green all year, as their boxes are, so all of them privet's. */
 export function greenHedgeCards(prisms: Prism[]): THREE.Object3D | null {

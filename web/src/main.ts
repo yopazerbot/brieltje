@@ -237,6 +237,7 @@ import { setWindowDetail, setWindowNight } from './world/windows';
 import { setRoofDetail } from './world/roofRelief';
 import { wet, WetMirror, wetOnModel } from './world/wetGround';
 import { glass as glassLook, GlassProbe, glassOnModel } from './world/glassLook';
+import { leafyGreens } from './world/greenLeaves';
 import { switchedOff, trackVillageHouse, VILLAGE_HOUSES } from './world/villageHouses';
 import { mood } from './world/mood';
 import { Uplights } from './world/uplights';
@@ -5944,6 +5945,7 @@ async function buildVillage(): Promise<void> {
   }
   for (const m of models) {
     tiles.group.add(m); // a caster for the village's ground shading, a target for shots
+    if (String(m.userData.landmark).startsWith('vh_')) leafyGreens(m); // real leaves on its ivy and hedges
     if (!trackVillageHouse(tiles, m)) tiles.track(m, undefined, String(m.userData.landmark).startsWith('molenhoek_end') || m.userData.landmark === 'kouter_house' ? 350 : Infinity);
   }
   const churchModel = models.find((m) => m.userData.landmark === 'church');

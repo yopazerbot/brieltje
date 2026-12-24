@@ -640,9 +640,6 @@ def balcony_hip():
     for u in (-2.5, .3):
         f.box("vh_brick", u - .13, u + .13, 4.02, ES + .05, -.5, -.24)
     leaf(h, *g.w, *g.span(.95, 3.65), .04, 2.24, "#3b342c", .2, ribs=.5, rib_color="#29241f")  # noqa: F405
-    mid = f.S(1.6)
-    ivy(h, f.w, *f.span(.7, 3.7), 3.2, lambda s: 3.32 + .5 * math.exp(-((s - mid) / .6) ** 2), 2, deep=.1, cell=.16)  # noqa: F405
-    ivy(h, f.w, *f.span(1.25, 1.95), lambda s: 2.1 + 1.6 * abs(s - mid), 3.3, 5, deep=.12, cell=.16)
     for u, d in ((-4.0, 0), (4.0, 0)):
         h.rod("vh_metal_small", (u, d - .06, h.ground(u, d)), (u, d - .06, ES - .25), .045, 8, "#4a3f35")
     h.chimney(-1.6, 4.6, .8, .7, 6.4, 8.3, "vh_brick", cap="#5b4d40")

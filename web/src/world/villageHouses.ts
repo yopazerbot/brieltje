@@ -210,6 +210,8 @@ export function switchedOff(models: readonly THREE.Object3D[]): (block: { p: [nu
 
 /** m: the houses' small parts are drawn within this */
 const SMALL = 120;
+/** m: and the leaves on their greenery (world/greenLeaves.ts, whose sprigs are gone there) */
+const LEAVES = 65;
 
 /**
  * Hide a loaded model beyond its reach, as the village's tiles: a hand-made house by its reach in VILLAGE_HOUSES and
@@ -221,7 +223,8 @@ export function trackVillageHouse(tiles: { track(object: THREE.Object3D, box?: T
   model.updateWorldMatrix(true, true);
   tiles.track(model, undefined, entry[1]);
   model.traverse((o) => {
-    if ((o as THREE.Mesh).isMesh && o.name.endsWith('_small')) tiles.track(o, new THREE.Box3().setFromObject(o), Math.min(SMALL, entry[1]));
+    if (o.name === 'vh_leaves') tiles.track(o, new THREE.Box3().setFromObject(o), LEAVES);
+    else if ((o as THREE.Mesh).isMesh && o.name.endsWith('_small')) tiles.track(o, new THREE.Box3().setFromObject(o), Math.min(SMALL, entry[1]));
   });
   return true;
 }
