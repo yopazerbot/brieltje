@@ -7,7 +7,8 @@ import type { Prism } from './houseData';
 /**
  * The seats on the main house's terraces (tools/terrace_set.py): a basket seat with cushions under the covered one, an oval
  * table with chairs on the roof. Colour and the shade in their folds are painted on their points, so there is no texture;
- * everything of one material is one mesh, two in all. Not on a phone (world/homeLife.ts fetches it after the gardens' things).
+ * everything of one material on one terrace is one mesh. A terrace the players furnish themselves (world/furnishing.ts) keeps
+ * only theirs. Not on a phone (world/homeLife.ts fetches it after the gardens' things).
  */
 
 /** Where a thing stands: x, floor, z, turn (its front +z turned by it), and the box that blocks the way: width, depth, height. */
@@ -18,8 +19,8 @@ const BELOW = -0.05;
 const ROOF = 3.06;
 const TABLE = { x: 6.85, z: -1.62 };
 const chair = (dx: number, dz: number, yaw: number): Spot => ({ model: 'Chair', x: TABLE.x + dx, y: ROOF, z: TABLE.z + dz, yaw, solid: [0.5, 0.5, 0.8] });
-const SPOTS: Spot[] = [
-  { model: 'Lounge', x: 4.55, y: BELOW, z: -1.5, yaw: Math.PI - 0.32, solid: [1.5, 0.95, 0.5] },
+const LOUNGE: Spot[] = [{ model: 'Lounge', x: 4.55, y: BELOW, z: -1.5, yaw: Math.PI - 0.32, solid: [1.5, 0.95, 0.5] }];
+const DINER: Spot[] = [
   { model: 'Table', x: TABLE.x, y: ROOF, z: TABLE.z, yaw: 0.04, solid: [1.75, 0.85, 0.75] },
   // Two on either side; one pushed back and left askew, as it was got up from.
   chair(-0.44, -0.66, 0.05),
@@ -28,13 +29,42 @@ const SPOTS: Spot[] = [
   chair(-0.62, 0.8, Math.PI - 0.5),
 ];
 
-export async function terraceSet(world: World): Promise<THREE.Group> {
-  const gltf = await new GLTFLoader().loadAsync('/models/terrace.glb');
+/** Whether a piece of the players' own stands within `r` metres of (x, z) on the floor at `y` */
+export type Taken = (x: number, y: number, z: number, r: number) => boolean;
+
+export class TerraceSet {
+  readonly group = new THREE.Group();
+
+  private constructor(private world: World, private sets: { group: THREE.Group; at: [number, number, number, number]; solids: number[] }[]) {
+    this.group.name = 'terrace set';
+    for (const s of sets) this.group.add(s.group);
+  }
+
+  static async load(world: World): Promise<TerraceSet> {
+    const { scene } = await new GLTFLoader().loadAsync('/models/terrace.glb');
+    scene.updateMatrixWorld(true);
+    return new TerraceSet(world, [
+      { ...placed(world, scene, LOUNGE), at: [4.55, 0, -1.2, 1.9] },
+      { ...placed(world, scene, DINER), at: [TABLE.x, ROOF, TABLE.z, 1.8] },
+    ]);
+  }
+
+  /** Now and then: a terrace with the players' own seats loses these. */
+  update(taken: Taken): void {
+    for (const s of this.sets) {
+      const free = !taken(...s.at);
+      if (free === s.group.visible) continue;
+      s.group.visible = free;
+      for (const i of s.solids) this.world.setSolid(i, free);
+    }
+  }
+}
+
+function placed(world: World, scene: THREE.Object3D, spots: Spot[]): { group: THREE.Group; solids: number[] } {
   const parts = new Map<string, THREE.BufferGeometry[]>();
   const solids: Prism[] = [];
-  gltf.scene.updateMatrixWorld(true);
-  for (const s of SPOTS) {
-    const model = gltf.scene.getObjectByName(s.model);
+  for (const s of spots) {
+    const model = scene.getObjectByName(s.model);
     if (!model) continue;
     const m = new THREE.Matrix4().makeRotationY(s.yaw).setPosition(s.x, s.y, s.z);
     model.traverse((o) => {
@@ -50,7 +80,6 @@ export async function terraceSet(world: World): Promise<THREE.Group> {
     solids.push({ m: 'yard', y0: s.y - 0.02, y1: s.y + h, p: [ring] });
   }
   const group = new THREE.Group();
-  group.name = 'terrace set';
   for (const [name, list] of parts) {
     const steel = name === 'steel';
     const mesh = new THREE.Mesh(mergeGeometries(list), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: steel ? 0.42 : 0.88, metalness: steel ? 0.55 : 0 }));
@@ -59,6 +88,6 @@ export async function terraceSet(world: World): Promise<THREE.Group> {
     mesh.userData.material = steel ? 'steel' : 'oak'; // what a bullet hit looks and sounds like
     group.add(mesh);
   }
-  world.addPrisms(solids);
-  return group;
+  const first = world.addPrisms(solids);
+  return { group, solids: solids.map((_, i) => first + i) };
 }

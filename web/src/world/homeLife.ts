@@ -7,6 +7,7 @@ import type { World } from './collision';
 import { looseProps } from './looseProps';
 import { Mower } from './mower';
 import { Smoke } from './smoke';
+import type { Taken, TerraceSet } from './terraceSet';
 import { painted, Yard } from './yard';
 
 /**
@@ -34,12 +35,12 @@ export class HomeLife {
   private song: Birdsong | null = null;
   private butterflies: Butterflies | null = null;
   private smoke: Smoke | null = null;
-  private seats: THREE.Group | null = null;
+  private seats: TerraceSet | null = null;
   private check = 0;
   private flat = new THREE.Vector3();
 
-  /** `detail`: Medium and up and not a phone (butterflies and smoke). `seats`: the terraces' furniture too (not on a phone). */
-  constructor(private world: World, private groundY: (x: number, z: number) => number, private detail: () => boolean, private withSeats = false) {
+  /** `detail`: Medium and up and not a phone (butterflies and smoke). `seatsBut`: the terraces' furniture too, but where the players' own stands (not on a phone). */
+  constructor(private world: World, private groundY: (x: number, z: number) => number, private detail: () => boolean, private seatsBut: Taken | null = null) {
     this.group.name = 'homeLife';
     this.group.userData.life = this; // for the automated checks
   }
@@ -73,8 +74,8 @@ export class HomeLife {
       this.butterflies = new Butterflies(this.groundY);
       this.smoke = new Smoke([new THREE.Vector3(17.38, 11.23, 23.76), new THREE.Vector3(85.85, 6.92, 186.91)]);
       fresh.add(this.butterflies.mesh, this.smoke.mesh);
-      this.seats = this.withSeats ? await import('./terraceSet').then((t) => t.terraceSet(this.world)).catch(() => null) : null;
-      if (this.seats) fresh.add(this.seats);
+      this.seats = this.seatsBut ? await import('./terraceSet').then((t) => t.TerraceSet.load(this.world)).catch(() => null) : null;
+      if (this.seats) fresh.add(this.seats.group);
       await prepare(fresh);
       if (loose.length) looseProps.group.add(...loose);
       this.group.add(...fresh.children);
@@ -101,7 +102,10 @@ export class HomeLife {
       // Four times a second: what is near enough to show.
       this.check = 0.25;
       this.yard.house.visible = toHouse < SHOWN;
-      if (this.seats) this.seats.visible = toHouse < 120;
+      if (this.seats && this.seatsBut) {
+        this.seats.group.visible = toHouse < 120;
+        this.seats.update(this.seatsBut);
+      }
       this.yard.bungalow.visible = toBungalow < SHOWN;
       const fine = this.detail();
       if (this.butterflies) this.butterflies.mesh.visible = fine && Math.min(toHouse, toBungalow) < NEAR;

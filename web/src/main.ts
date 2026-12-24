@@ -1410,7 +1410,7 @@ const groundY = (x: number, z: number) => world.groundAt(x, z, house.ground + te
 const portals = new Portals(groundY);
 scene.add(portals.group);
 // Life round the house and the bungalow: things in the gardens, birds, a robot mower (world/homeLife.ts).
-const life = new HomeLife(world, groundY, () => !phone && quality !== 'low', !phone);
+const life = new HomeLife(world, groundY, () => !phone && quality !== 'low', phone ? null : (x, y, z, r) => furnishing.near(x, y, z, r));
 scene.add(life.group);
 // The footballs on the school's playground and the back lawn (world/football.ts); a goal says so near it.
 const football = new Football(scene, (x, z) => house.ground + terrain.height(x, z));

@@ -1518,6 +1518,12 @@ export class Furnishing {
     this.rebuild();
   }
 
+  /** Whether a piece stands within `r` metres of (x, z) on the floor at `y`. */
+  near(x: number, y: number, z: number, r: number): boolean {
+    for (const p of this.pieces.values()) if (Math.abs(p.y - y) < 1 && Math.hypot(p.x - x, p.z - z) < r) return true;
+    return false;
+  }
+
   setAll(list: Piece[]): void {
     for (const id of [...this.pieces.keys()]) this.world.setMoving(`furn-${id}`, null);
     this.pieces.clear();
