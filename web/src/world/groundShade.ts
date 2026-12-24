@@ -243,7 +243,7 @@ void main() {
 
   // Slow variation in colour, in patches of several metres.
   float macro = noise(xz / 23.0) * 0.6 + noise(xz / 7.0) * 0.4;
-  gl_FragColor = vec4(lit * (1.0 - 0.5 * contact), ao * (1.0 - 0.62 * contact), macro, grass);
+  gl_FragColor = vec4(lit * (1.0 - 0.5 * contact), ao * (1.0 - 0.36 * contact), macro, grass);
   gContact = vec4(1.0 - 0.5 * contact, 0.0, 0.0, 1.0);
 }`;
 
@@ -384,6 +384,8 @@ export const alsoTracks = new Set<THREE.Material>();
 
 /** Under this sine of its height (30 degrees) the ground's noon picture is made as the dusk ones are (render). */
 const LOW_SUN = 0.5;
+/** The share of the sky's light that a wall sends back to the ground at its foot, where the sky itself is hidden. */
+const BOUNCE = 0.36;
 
 /**
  * The sun's height as the weather has it (world/weather.ts), for the ground's dusk shadows (world/duskShade.ts): `low`
@@ -675,7 +677,10 @@ export class GroundShade {
             reflectedLight.directDiffuse += gsBack * gsBack * gsBack * gsSun * 0.10 * directionalLights[0].color * BRDF_Lambert(material.diffuseContribution) * vec3(1.25, 1.3, 0.55);
           }
           #endif` : ''}
-          reflectedLight.indirectDiffuse *= gs.g;
+          // Where little of the sky is left (along a wall, under its contact band), the wall itself throws light on the
+          // ground: without it the grass at a house's foot was black, and the house seemed to hover over a gap.
+          float gsDeep = 1.0 - gs.g;
+          reflectedLight.indirectDiffuse *= gs.g + ${BOUNCE.toFixed(2)} * gsDeep * gsDeep * gsDeep;
           // What the sky's light hides; not what a wet street mirrors (world/wetGround.ts: the mirror has it already).
           reflectedLight.indirectSpecular *= mix(gs.g * ${sheen.toFixed(2)}, 1.0, wetMirrorW);`,
         );
