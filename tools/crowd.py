@@ -4,8 +4,9 @@
 
 world/villagers.ts draws the villagers of tools/villagers.py: seven kinds, each on its own skeleton with its own clips.
 This makes the people that stand in for them near the eye on Medium and up (world/crowd.ts): a body, a photographed skin,
-eyes, hair, clothes and shoes from MPFB (MakeHuman for Blender, GPL; what it makes is CC0) and the MakeHuman system
-assets (CC0; the unpacked `makehuman_system_assets_cc0.zip`, not in the repository, see tools/people_mpfb.py).
+eyes, hair and clothes from MPFB (MakeHuman for Blender, GPL; what it makes is CC0) and the MakeHuman system assets (CC0;
+the unpacked `makehuman_system_assets_cc0.zip`, not in the repository, see tools/people_mpfb.py). Their shoes are our own
+(tools/shoe_form.py), laid where MakeHuman's pair was, the trousers' hems falling over them (tools/shod.py).
 
 As a crowd is made in big games: a few people (LOOKS), all on the shared movements, sharing one stack of pictures
 (tools/crowd_maps.py), each villager coloured by its own row of the palette. Every look:
@@ -24,6 +25,7 @@ Each corner carries: uv (its place in its picture), uv1 (colour slot + 16 * grou
 colour of its own; the picture's number, -1 for none), and the shade in the vertex colour's alpha-less red.
 """
 import argparse
+import copy
 import json
 import math
 import os
@@ -39,6 +41,7 @@ from mathutils.bvhtree import BVHTree
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.join(HERE, "..")
 sys.path.insert(0, HERE)
+import shod  # noqa: E402
 from crowd_layout import CLOTH, FIXED, HAIR_AT, KIT_AT, KNIT, PLAIN, SHOE_AT, SKIN_LAYER, skin_place  # noqa: E402
 
 SKIN, HAIR, TOP, BOTTOM, SHOES, ACC, ACC2, LEGS, FRAME, WHITE, DARK, METAL, TYRE, LEATHER, LIPS, SOLE = range(16)
@@ -50,37 +53,38 @@ M = dict(gender=1.0, age=0.5, muscle=0.55, weight=0.5, proportions=0.5, height=0
 W = dict(M, gender=0.0, muscle=0.45, weight=0.45, proportions=0.65)
 # look: (kind, MPFB's sliders, skin, clothes, shoes, hair)
 LOOKS = {
-    "man_jacket": ("man", dict(M, age=0.62, weight=0.56), "mid_m", "jacket", "shoes01", "short02"),
-    "man_shirt": ("man", dict(M, age=0.5, muscle=0.6), "young_m", "shirt", "shoes02", "short01"),
-    "man_jumper": ("man", dict(M, age=0.45, weight=0.45), "young_m", "jumper", "shoes05", "short04"),
-    "woman_jacket": ("woman", dict(W, age=0.45), "young_f", "jacket", "shoes04", "ponytail01"),
-    "woman_jumper": ("woman", dict(W, age=0.58, weight=0.52), "mid_f", "jumper", "shoes06", "long01"),
-    "woman_skirt": ("woman", dict(W, age=0.6), "mid_f", "skirt", "shoes03", "bob02"),
-    "elder_suit": ("elder", dict(M, age=0.9, muscle=0.4, weight=0.62), "old_m", "suit", "shoes03", "short02"),
-    "elder_jacket": ("elder", dict(W, age=0.88, weight=0.6), "old_f", "jacket", "shoes04", "ponytail01"),
-    "teen_jumper": ("teen", dict(M, age=0.38, muscle=0.45, weight=0.38, height=0.6), "young_m", "jumper", "shoes05", "short03"),
-    "teen_stripes": ("teen", dict(W, age=0.38, weight=0.38, height=0.7), "young_f", "stripes", "shoes06", "long01"),
-    "child_jumper": ("child", dict(M, age=0.14, gender=0.6, muscle=0.5), "young_m", "jumper", "shoes05", "short03"),
-    "child_jacket": ("child", dict(W, age=0.14, gender=0.3, muscle=0.5), "young_f", "jacket", "shoes06", "ponytail01"),
-    "cyclist_jacket": ("cyclist", dict(M, age=0.55), "mid_m", "jacket", "shoes02", "short01"),
+    "man_jacket": ("man", dict(M, age=0.62, weight=0.56), "mid_m", "jacket", "derby", "short02"),
+    "man_shirt": ("man", dict(M, age=0.5, muscle=0.6), "young_m", "shirt", "boot", "short01"),
+    "man_jumper": ("man", dict(M, age=0.45, weight=0.45), "young_m", "jumper", "sneaker", "short04"),
+    "woman_jacket": ("woman", dict(W, age=0.45), "young_f", "jacket", "boot", "ponytail01"),
+    "woman_jumper": ("woman", dict(W, age=0.58, weight=0.52), "mid_f", "jumper", "sneaker", "long01"),
+    "woman_skirt": ("woman", dict(W, age=0.6), "mid_f", "skirt", "derby", "bob02"),
+    "elder_suit": ("elder", dict(M, age=0.9, muscle=0.4, weight=0.62), "old_m", "suit", "derby", "short02"),
+    "elder_jacket": ("elder", dict(W, age=0.88, weight=0.6), "old_f", "jacket", "derby", "ponytail01"),
+    "teen_jumper": ("teen", dict(M, age=0.38, muscle=0.45, weight=0.38, height=0.6), "young_m", "jumper", "sneaker", "short03"),
+    "teen_stripes": ("teen", dict(W, age=0.38, weight=0.38, height=0.7), "young_f", "stripes", "sneaker", "long01"),
+    "child_jumper": ("child", dict(M, age=0.14, gender=0.6, muscle=0.5), "young_m", "jumper", "sneaker", "short03"),
+    "child_jacket": ("child", dict(W, age=0.14, gender=0.3, muscle=0.5), "young_f", "jacket", "sneaker", "ponytail01"),
+    "cyclist_jacket": ("cyclist", dict(M, age=0.55), "mid_m", "jacket", "sneaker", "short01"),
 }
 # The zombies of tools/zombies.py the same way, on their own skeletons (web/public/models/zombies.glb): shabby, no wounds.
 HORDE = {
-    "zombie_shirt": ("shirt", dict(M, age=0.6, weight=0.3, muscle=0.35), "dead", "suit", "shoes03", "short02"),
-    "zombie_hoodie": ("hoodie", dict(M, age=0.42, weight=0.32, muscle=0.4), "dead", "jumper", "shoes05", "short03"),
-    "zombie_overall": ("overall", dict(M, age=0.75, weight=0.68), "dead", "work", "shoes02", "short04"),
-    "zombie_farmer": ("farmer", dict(M, age=0.8, weight=0.95, muscle=0.4), "dead", "stripes", "shoes01", "short01"),
-    "zombie_big": ("big", dict(M, age=0.6, weight=0.72, muscle=0.95), "dead", "jacket", "shoes02", "short01"),
+    "zombie_shirt": ("shirt", dict(M, age=0.6, weight=0.3, muscle=0.35), "dead", "suit", "derby", "short02"),
+    "zombie_hoodie": ("hoodie", dict(M, age=0.42, weight=0.32, muscle=0.4), "dead", "jumper", "sneaker", "short03"),
+    "zombie_overall": ("overall", dict(M, age=0.75, weight=0.68), "dead", "work", "boot", "short04"),
+    "zombie_farmer": ("farmer", dict(M, age=0.8, weight=0.95, muscle=0.4), "dead", "stripes", "boot", "short01"),
+    "zombie_big": ("big", dict(M, age=0.6, weight=0.72, muscle=0.95), "dead", "jacket", "boot", "short01"),
 }
 # The young footballers: the same people in a kit (`kit`), for a figure whose colours name its socks' (villagers.ts lookOf).
 KIT = {
-    "child_kit_a": ("child", dict(M, age=0.14, gender=0.6, muscle=0.5), "young_m", "kit", "shoes05", "short02"),
-    "child_kit_b": ("child", dict(W, age=0.14, gender=0.3, muscle=0.5), "young_f", "kit", "shoes05", "ponytail01"),
-    "child_kit_c": ("child", dict(M, age=0.15, gender=0.6, muscle=0.5, weight=0.42), "young_m", "kit", "shoes05", "short01"),
-    "teen_kit_a": ("teen", dict(M, age=0.38, muscle=0.5, weight=0.4, height=0.6), "young_m", "kit", "shoes05", "short04"),
-    "teen_kit_b": ("teen", dict(W, age=0.38, weight=0.4, height=0.7), "young_f", "kit", "shoes05", "ponytail01"),
+    "child_kit_a": ("child", dict(M, age=0.14, gender=0.6, muscle=0.5), "young_m", "kit", "sneaker", "short02"),
+    "child_kit_b": ("child", dict(W, age=0.14, gender=0.3, muscle=0.5), "young_f", "kit", "sneaker", "ponytail01"),
+    "child_kit_c": ("child", dict(M, age=0.15, gender=0.6, muscle=0.5, weight=0.42), "young_m", "kit", "sneaker", "short01"),
+    "teen_kit_a": ("teen", dict(M, age=0.38, muscle=0.5, weight=0.4, height=0.6), "young_m", "kit", "sneaker", "short04"),
+    "teen_kit_b": ("teen", dict(W, age=0.38, weight=0.4, height=0.7), "young_f", "kit", "sneaker", "ponytail01"),
 }
 EVERY = {**LOOKS, **HORDE, **KIT}
+FEET = "shoes05"  # MakeHuman's pair that says where the feet are
 BROW = "eyebrow001"  # everyone's: the one whose picture is in the stack (another's shape lies beside it: half of the villagers had one brow or none)
 BROAD = {"big": 1.3, "overall": 1.06, "farmer": 1.04}  # how much broader than its own height asks for a trunk is
 HEAD = {"child": 1.13, "teen": 1.05, "big": 1.16}  # how much bigger a head is made: a child's is a larger part of it
@@ -168,7 +172,7 @@ def person(look, pack, bend=True):
     from bl_ext.blender_org.mpfb.services.humanservice import HumanService
     from bl_ext.blender_org.mpfb.services.targetservice import TargetService
 
-    kind, sliders, skin, suit, shoes, hair = EVERY[look]
+    kind, sliders, skin, suit, _, hair = EVERY[look]
     before = set(bpy.data.objects)
     m = TargetService.get_default_macro_info_dict()
     m.update(sliders)
@@ -178,14 +182,14 @@ def person(look, pack, bend=True):
     rig = next(o for o in bpy.data.objects if o not in before and o.type == "ARMATURE")
     parts = {"body": h}
     for name, sort, path in (("eyes", "Eyes", "eyes/low-poly/low-poly"), ("brows", "Eyebrows", f"eyebrows/{BROW}/{BROW}"), ("lashes", "Eyelashes", "eyelashes/eyelashes01/eyelashes01"),
-                             ("hair", "Hair", f"hair/{hair}/{hair}"), ("cloth", "Clothes", "clothes/{0}/{0}".format(KIT_AT[4] if suit == "kit" else CLOTH[suit][1])), ("shoes", "Clothes", f"clothes/{shoes}/{shoes}")):
+                             ("hair", "Hair", f"hair/{hair}/{hair}"), ("cloth", "Clothes", "clothes/{0}/{0}".format(KIT_AT[4] if suit == "kit" else CLOTH[suit][1])), ("shoes", "Clothes", f"clothes/{FEET}/{FEET}")):
         had = set(bpy.data.objects)
         HumanService.add_mhclo_asset(os.path.join(pack, path + ".mhclo"), h, asset_type=sort, material_type="MAKESKIN", set_up_rigging=True, interpolate_weights=True, import_weights=True, subdiv_levels=0)
         parts[name] = next(o for o in bpy.data.objects if o not in had and o.type == "MESH")
-    if suit == "kit":  # the trousers' and the shoes' own masks would take away the legs under the shorts and in the socks
-        for m in h.modifiers:
-            if m.type == "MASK" and any(x in (m.vertex_group + m.name).lower() for x in ("casualsuit", "shoes")):
-                m.show_viewport = False
+    # The shoes' own mask would take away the ankles that go into ours; with a kit the trousers' too: the legs under the shorts.
+    for m in h.modifiers:
+        if m.type == "MASK" and any(x in (m.vertex_group + m.name).lower() for x in ("shoes",) + (("casualsuit",) if suit == "kit" else ())):
+            m.show_viewport = False
     bpy.context.view_layer.update()
     # The fingers a little bent, as a hand hangs: each finger's bones turned about the hand's own width.
     mw = rig.matrix_world
@@ -588,7 +592,8 @@ def things(F, got, T, base, kind):
 
 
 def covered(co, faces, over, reach, tilt):
-    """Which of these faces lie wholly under the faces `over` (skin under a shirt, a shirt under a jacket): they can only poke through."""
+    """Which of these faces lie wholly under the faces `over` (skin under a shirt, a shirt under a jacket): they can only poke
+    through. `reach`: how far off that may be, by the height."""
     tree = BVHTree.FromPolygons([v[:] for v in over[0]], over[1])
     mid_y = sum(v.y for v in over[0]) / len(over[0])
     out = []
@@ -605,7 +610,8 @@ def covered(co, faces, over, reach, tilt):
         side = nrm.orthogonal().normalized()
         up = nrm.cross(side)
         rays = [nrm] + [(nrm + tilt * (math.cos(a) * side + math.sin(a) * up)).normalized() for a in (0.4, 1.66, 2.91, 4.17, 5.43)]
-        out.append(all(tree.ray_cast(mid - nrm * 0.004, d, reach)[0] for d in rays))
+        far = reach(mid.z)
+        out.append(all(tree.ray_cast(mid - nrm * 0.004, d, far)[0] for d in rays))
     for _ in range(2):  # two rows of faces are left along each edge, so that no gap shows there when the figure moves
         open_ = {i for f, u in zip(faces, out) if not u for i in f}
         out = [u and not any(i in open_ for i in f) for f, u in zip(faces, out)]
@@ -747,18 +753,39 @@ def kit(F, got, T, skin_faces, skin_uv, skin):
         co, w, faces, uv = b["co"], b["w"], [f for f, _ in part], [u for _, u in part]
         if part is knees:
             co, w, faces, uv, _ = cut(co, w, faces, uv, low, TOP_AT + 0.1)
-        under = covered(co, faces, (c["co"], [c["faces"][i] for i in shirt]), 0.05, 0.9)
+        under = covered(co, faces, (c["co"], [c["faces"][i] for i in shirt]), lambda z: 0.05, 0.9)
         faces, uv = ([x for x, u in zip(a, under) if not u] for a in (faces, uv))
-        under = covered(co, faces, shorts, 0.09, 0.5)
+        under = covered(co, faces, shorts, lambda z: 0.09, 0.5)
         faces, uv = ([x for x, u in zip(a, under) if not u] for a in (faces, uv))
         F.add(co, w, faces, uv, SKIN, SKIN_LAYER[skin])
 
 
-def dress(look, got, pack, T):
-    """The parts in one mesh, each face with its colour slot and its place in its picture."""
-    kind, _, skin, suit, shoes, hair = EVERY[look]
+def slit(c, T):
+    """The slit up the skirt's back gapes in MakeHuman's: its two edges laid over each other."""
+    times, side = {}, {}
+    for f in c["faces"]:
+        mid = sum(c["co"][i].x for i in f) / len(f)
+        for a, b in zip(f, f[1:] + f[:1]):
+            times[min(a, b), max(a, b)] = times.get((min(a, b), max(a, b)), 0) + 1
+            side.setdefault(a, []).append(mid)
+    edge = {i for e, n in times.items() if n == 1 for i in e}
+    back = T["Hips"].y
+    for i in edge:
+        p = c["co"][i]
+        if abs(p.x) < 0.045 and p.y > back and T["LowerLegL"].z < p.z < T["Hips"].z:
+            left = sum(side[i]) > 0
+            p.x = -0.007 if left else 0.007
+            p.y -= 0.0 if left else 0.003
+
+
+def dress(look, got, pack, T, fine=1, socks=False):
+    """The parts in one mesh, each face with its colour slot and its place in its picture. `fine`: how finely the shoes are
+    made (tools/shoe_form.py); `socks`: keep them whole, also where the trousers hide them while it stands."""
+    kind, _, skin, suit, style, hair = EVERY[look]
     F = Mesh()
     b = got["body"]
+    shoes = shod.pair(got, T, style)
+    turned = shod.hems(got, T, shoes) if suit != "kit" else None
     faces, uv, layer, slot = [], [], [], []
     lost = 0
     for f, u in zip(b["faces"], b["uv"]):
@@ -769,16 +796,34 @@ def dress(look, got, pack, T):
         faces.append(f)
         uv.append(at)
         slot.append(SKIN)
-    if suit == "skirt":  # tights
+    if suit == "skirt":  # tights, and under the skirt the legs drawn in: they came through it
+        of = [next((s for s in "LR" if sum(w.get(x + s, 0) for x in ("UpperLeg", "LowerLeg", "Foot", "Toe")) > 0.5), None) for w in b["w"]]
         for i, f in enumerate(faces):
-            if all(b["co"][v].z < 0.6 for v in f) and all(sum(b["w"][v].get(x + s, 0) for x in ("UpperLeg", "LowerLeg", "Foot", "Toe") for s in "LR") > 0.5 for v in f):
-                slot[i] = DARK
+            if all(of[v] for v in f):
+                slot[i] = TYRE
+        slit(got["cloth"], T)
+        for p, s in zip(b["co"], of):
+            if s and p.z > 0.6:
+                hip, knee = T["UpperLeg" + s], T["LowerLeg" + s]
+                mid = knee.lerp(hip, (p.z - knee.z) / (hip.z - knee.z))
+                k = 1 - 0.16 * smooth((p.z - 0.6) / 0.05)
+                p.x, p.y = mid.x + (p.x - mid.x) * k, mid.y + (p.y - mid.y) * k
     if suit == "kit":
         kit(F, got, T, faces, uv, skin)
     else:
-        under = covered(b["co"], faces, (got["cloth"]["co"], got["cloth"]["faces"]), 0.05, 0.9)
-        faces, uv, slot = ([x for x, u in zip(a, under) if not u] for a in (faces, uv, slot))
-        F.add(b["co"], b["w"], faces, uv, slot, SKIN_LAYER[skin])
+        gone = shod.in_shoe(got, shoes, faces)
+        faces, uv, slot = ([x for x, u in zip(a, gone) if not u] for a in (faces, uv, slot))
+        layer = [SKIN_LAYER[skin]] * len(faces)
+        if suit != "skirt":
+            for i in shod.socks(got, shoes, faces):
+                p = [b["co"][v] for v in faces[i]]
+                s = "L" if p[0].x * T["FootL"].x > 0 else "R"
+                slot[i], layer[i], uv[i] = TYRE, KNIT, knit_uv(b["co"], [faces[i]], T["Foot" + s], 0.05)[0]
+        knee = T["LowerLegL"].z  # below it the trousers hang wide
+        under = covered(b["co"], faces, (got["cloth"]["co"], got["cloth"]["faces"]), lambda z: 0.05 if z > knee else 0.1, 0.9)
+        under = [u and not (socks and k == KNIT) for u, k in zip(under, layer)]
+        faces, uv, slot, layer = ([x for x, u in zip(a, under) if not u] for a in (faces, uv, slot, layer))
+        F.add(b["co"], b["w"], faces, uv, slot, layer)
     for part, s, place in (("eyes", FIXED, "eye"), ("brows", HAIR, "brow"), ("lashes", DARK, "lash")):
         p = got[part]
         F.add(p["co"], p["w"], p["faces"], [skin_place(u, place) for u in p["uv"]], s, SKIN_LAYER[skin])
@@ -790,19 +835,19 @@ def dress(look, got, pack, T):
         at = np.array([np.mean(u, 0) for u in p["uv"]])
         col = np.array([np.mean([pic[min(n - 1, max(0, int(v * n))), min(n - 1, max(0, int(u * n)))] for u, v in list(f) + [m]], 0) for f, m in zip(p["uv"], at)])
         which = rule(at[:, 0], 1 - at[:, 1], col)
+        if suit == "skirt":  # a few of the shoulders' faces lie in the skirt's part of the picture
+            which = np.where([np.mean([p["co"][i].z for i in f]) > T["Chest"].z for f in p["faces"]], TOP, which)
         keep = [(f, u, int(s)) for f, u, s in zip(p["faces"], p["uv"], which) if s >= 0]
         outer = [x[0] for x in keep if x[2] != FIXED]
-        under = covered(p["co"], [x[0] for x in keep], (p["co"], outer), 0.06, 0.4)
+        under = covered(p["co"], [x[0] for x in keep], (p["co"], outer), lambda z: 0.06, 0.4)
         keep = [x for x, u in zip(keep, under) if not (x[2] == FIXED and u)]
         F.add(p["co"], p["w"], [x[0] for x in keep], [x[1] for x in keep], [x[2] for x in keep], layer)
-    if suit == "kit":  # the shoe without the ankle sock it was made with
-        p = got["shoes"]
-        up = [v.z / (T["FootL"].z + T["FootR"].z) * 2 for v in p["co"]]
-        p["co"], p["w"], p["faces"], p["uv"], _ = cut(p["co"], p["w"], p["faces"], p["uv"], up, 1.3)
-    for part, table, s in (("shoes", SHOE_AT, SHOES), ("hair", HAIR_AT, HAIR)):
-        p = got[part]
-        layer, x0, y0, size = table[shoes if part == "shoes" else hair]
-        F.add(p["co"], p["w"], p["faces"], [[(x0 + size * min(1, max(0, u)), y0 + size * min(1, max(0, v))) for u, v in f] for f in p["uv"]], s, layer)
+        if turned:
+            F.add(*turned, BOTTOM, layer)
+    shod.add(F, shoes, fine, SHOE_AT[style], SHOES, FIXED, (got["cloth"]["co"], got["cloth"]["faces"]) if turned and not fine else None)
+    p = got["hair"]
+    layer, x0, y0, size = HAIR_AT[hair]
+    F.add(p["co"], p["w"], p["faces"], [[(x0 + size * min(1, max(0, u)), y0 + size * min(1, max(0, v))) for u, v in f] for f in p["uv"]], HAIR, layer)
     print(f"  {look}: skin faces outside the pictures {lost}")
     return F
 
@@ -858,8 +903,13 @@ def lighter(o, name, want):
         p.material_index = keys[key]
     face = c.vertex_groups.new(name="keep")
     hd = c.vertex_groups.get("Head").index
+    shoe = {n for (slot, layer), n in keys.items() if int(slot) in (SHOES, FIXED) and layer in {at[0] for at in SHOE_AT.values()}}
+    foot = {v for p in me.polygons if p.material_index in shoe for v in p.vertices}  # few triangles as they are
+    top = max((me.vertices[v].co.z for v in foot), default=0.0) + 0.02
+    legs = {n for (slot, _), n in keys.items() if int(slot) in (BOTTOM, SHOES) and n not in shoe}
+    hem = {v for p in me.polygons if p.material_index in legs for v in p.vertices if me.vertices[v].co.z < top}  # or they would cut into the shoes
     for v in me.vertices:
-        face.add([v.index], 0.45 if any(g.group == hd and g.weight > 0.5 for g in v.groups) else 1.0, "REPLACE")
+        face.add([v.index], 0.1 if v.index in foot else 0.3 if v.index in hem else 0.45 if any(g.group == hd and g.weight > 0.5 for g in v.groups) else 1.0, "REPLACE")
     select(c)
     m = c.modifiers.new("thin", "DECIMATE")
     m.ratio = min(1.0, want / tris(c))
@@ -1010,25 +1060,26 @@ def main():
         T = base["joints"]
         got, S, tips = person(look, pack)
         size = fit(got, S, tips, T, kind)
-        F = dress(look, got, pack, T)
-        if a.horde:  # without toes; the names as in its own file
-            for w in F.w:
-                for s in "LR":
-                    if "Toe" + s in w:
-                        w["Foot" + s] = w.get("Foot" + s, 0) + w.pop("Toe" + s)
-        elif not a.kit:
-            things(F, got, T, base, kind)
-        o = build(look, F)
+        made = []
+        for fine in (1, 0):  # near the eye; and for its lighter copy, whose shoes are simple from the start
+            mine = copy.deepcopy(got)
+            F = dress(look, mine, pack, T, fine)
+            if a.horde:  # without toes; the names as in its own file
+                for w in F.w:
+                    for s in "LR":
+                        if "Toe" + s in w:
+                            w["Foot" + s] = w.get("Foot" + s, 0) + w.pop("Toe" + s)
+            elif not a.kit:
+                things(F, mine, T, base, kind)
+            made.append(build(look, F))
+        o = made[0]
         full = tris(o)
-        if full > NEAR_TRIS:
-            near = lighter(o, look + "_near", NEAR_TRIS)
-        else:
-            near = o
+        near = lighter(o, look + "_near", NEAR_TRIS) if full > NEAR_TRIS else o
         bones = [b for b in BONES] + (["Bike", "Crank", "WheelF", "WheelR"] if kind == "cyclist" else [])
-        for ob, name, extra in ((near, look, {}), (lighter(o, look + "_mid", MID_TRIS), look + "_mid", {})):
+        for ob, name in ((near, look), (lighter(made[1], look + "_mid", MID_TRIS), look + "_mid")):
             hidden = {p.index for p in ob.data.polygons if ob.data.uv_layers["uv1"].data[p.loop_indices[0]].uv[0] >= 16 and int(ob.data.uv_layers["uv1"].data[p.loop_indices[0]].uv[0]) not in (FIXED, HAIR + 16 * UNDER_HAT)}
             arr = arrays(ob, shade(ob, hidden), bones)
-            meshes.append((name, dict(kind=kind, bones=bones), arr))
+            meshes.append((name, dict(kind=kind, bones=bones, shoes=looks[look][4]), arr))
         top = max(p.z for p in got["body"]["co"])
         print(f"LOOK {look}: {full} triangles, near {tris(near)}, mid {len(meshes[-1][2][7]) // 3}, points {len(meshes[-2][2][0])}, size {size:.3f}, tall {top:.3f}")
         for ob in list(bpy.data.objects):

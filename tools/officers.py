@@ -6,8 +6,8 @@ Run tools/police.py first: its police.glb has the skeleton and the movements the
 Low, phones and the distance keep. net/officerReal.ts draws them on Medium and up.
 
 Three people (LOOKS) in the same uniform, invented as tools/police.py's is: no real force's look, no emblem, the only word
-a plain POLICE. MPFB gives the body, the skin, the hair, a jumper, trousers and boots; made here, on the clothes of that
-very body:
+a plain POLICE. MPFB gives the body, the skin, the hair, a jumper and trousers, the boots are the villagers' (tools/shod.py);
+made here, on the clothes of that very body:
   - the high-visibility vest: the jumper's own surface, cut to a vest's shape, evened out as stiff cloth hangs, a little
     further out, with a turned edge; two reflective bands; POLICE on the back and small on the chest;
   - the duty belt with its buckle, pouches, a torch and a holster; a radio with its aerial and a plain badge;
@@ -15,6 +15,7 @@ very body:
 Blender's built-in font for the letters' shapes (Inter, SIL Open Font License 1.1; docs/CREDITS.md).
 """
 import argparse
+import copy
 import math
 import os
 import sys
@@ -35,9 +36,9 @@ from crowd_layout import CLOTH, PLAIN  # noqa: E402
 # What each colour slot is on an officer (net/officerReal.ts paints them; tools/police.py has the same).
 SKIN, HAIR, TOP, BOTTOM, BOOTS, HIVIS, REFLECT, STRIPE, LETTERS, CHECK, BLACK, METAL, GLOSS, LEATHER = range(14)
 LOOKS = {
-    "officer_a": ("police", dict(M, age=0.48, muscle=0.62, weight=0.5), "young_m", "jumper", "shoes02", "short01", "eyebrow002"),
-    "officer_b": ("police", dict(M, age=0.64, muscle=0.55, weight=0.6), "mid_m", "jumper", "shoes02", "short02", "eyebrow001"),
-    "officer_c": ("police", dict(W, age=0.5, muscle=0.55, weight=0.5), "young_f", "jumper", "shoes02", "ponytail01", "eyebrow009"),
+    "officer_a": ("police", dict(M, age=0.48, muscle=0.62, weight=0.5), "young_m", "jumper", "boot", "short01"),
+    "officer_b": ("police", dict(M, age=0.64, muscle=0.55, weight=0.6), "mid_m", "jumper", "boot", "short02"),
+    "officer_c": ("police", dict(W, age=0.5, muscle=0.55, weight=0.5), "young_f", "jumper", "boot", "ponytail01"),
 }
 crowd.EVERY.update(LOOKS)
 MID_TRIS = 5000
@@ -629,9 +630,14 @@ def main():
     for look in a.only or LOOKS:
         got, S, tips = crowd.person(look, pack)
         size = crowd.fit(got, S, tips, T, "police")
-        F = crowd.dress(look, got, pack, T)
-        text = uniform(look, F, got, T)
-        near = crowd.build(look, F)
+        made = []
+        for fine in (1, 0):  # near the eye; and for its lighter copy, whose boots are simple from the start
+            mine = copy.deepcopy(got)
+            F = crowd.dress(look, mine, pack, T, fine)
+            F.slot = [BLACK if s == crowd.TYRE else s for s in F.slot]  # the socks: here that slot is the peak's
+            text = uniform(look, F, mine, T)
+            made.append(F)
+        near = crowd.build(look, made[0])
         full = crowd.tris(near)
         # The lighter mesh keeps the vest as it is: thinned, its bands melt into the rest.
         mid = joined(crowd.lighter(crowd.build(look + "_rest", part(F, False)), look + "_mid", MID_TRIS), part(F, True), look + "_mid")

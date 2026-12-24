@@ -76,7 +76,7 @@ float figSkin = 0.0, figFuzz = 0.0;
 
 export const CROWD_COLOUR = /* glsl */ `
 int cSlot = int(vSlot + 0.5);
-float cHairy = 0.0, cLid = 1.0, cPx1 = 1.0;
+float cHairy = 0.0, cLid = 1.0, cPx1 = 1.0, cMatt = -1.0;
 vec3 cBase = cSlot == 31 ? vec3(0.5) : texelFetch(uPal, ivec2(cSlot, int(vRow + 0.5)), 0).rgb;
 if (vLayer > -0.5) {
   vec4 cPic = texture(uColour, vec3(vAt, vLayer));
@@ -84,6 +84,10 @@ if (vLayer > -0.5) {
   vec2 cPx = fwidth(vAt) * 1024.0;
   cPx1 = max(cPx.x, cPx.y);
   if (vLayer > 9.5 && cPic.a * (1.0 + 0.3 * max(0.0, log2(max(cPx.x, cPx.y)))) < 0.42) discard;
+  if (vLayer > 6.5 && vLayer < 8.5 && (cSlot == 4 || cSlot == 31)) { // the shoes (tools/shoe_paint.py)
+    cMatt = cPic.a;
+    if (cSlot == 4 && (vLayer > 7.5 || vAt.y > 0.5) && cBase.g > 0.3) cBase = vec3(0.25, 0.125, 0.052); // no white leather ones: tan
+  }
   cBase *= cPic.rgb * 2.0;
   if (cSlot == 0 && vLayer > 9.5) cHairy = clamp((1.0 - cPic.a) * 2.5, 0.0, 1.0); // the scalp's stubble, a shade under the brows
   // The eyes' picture has blue-green irises: brown ones for a dark skin and for half of the others, grey-blue for the rest.
@@ -111,9 +115,11 @@ float cDull = cSlot == 0 ? 0.8 : cSlot == 1 ? 0.9 : cCloth ? 0.6 : 0.0;
 `;
 export const CROWD_ROUGH = /* glsl */ `
 roughnessFactor = cSlot == 0 ? 0.5 : cSlot == 1 ? 0.52 : cSlot == 4 ? 0.55 : cSlot == 31 ? (vLayer > 9.5 ? mix(0.1, 0.42, smoothstep(2.0, 12.0, cPx1)) : 0.8) : cSlot == 10 ? 0.4 : cSlot == 11 || cSlot == 8 ? 0.35 : 0.9;
+if (cMatt >= 0.0) roughnessFactor = cMatt;
 `;
 export const CROWD_NORMAL = /* glsl */ `
 if (vLayer > -0.5 && vLayer < 9.5) {
+  figPlain = normal;
   vec3 cN = texture(uNormal, vec3(vAt, vLayer)).xyz * 2.0 - 1.0;
   // The picture's own ways over the surface, from how it runs across the pixels (as three.js does it); v runs down in it.
   vec3 q0 = dFdx(-vViewPosition), q1 = dFdy(-vViewPosition);

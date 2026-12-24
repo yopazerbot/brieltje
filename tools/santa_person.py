@@ -28,11 +28,12 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import crowd  # noqa: E402
 from crowd import SIDES, Mesh, smooth, tube  # noqa: E402
-from crowd_layout import HAIR_AT, PLAIN  # noqa: E402
+import shod  # noqa: E402
+from crowd_layout import FIXED, HAIR_AT, PLAIN, SHOE_AT  # noqa: E402
 
 # The colour slots of web/src/world/santaPerson.ts.
 SKIN, HAIR, COAT, TROUSERS, BOOTS, HAT, FUR, _, GOLD_RIM, WHITE, LEATHER, GOLD = range(12)
-crowd.LOOKS["santa"] = ("santa", dict(crowd.M, age=0.88, muscle=0.5, weight=0.93, proportions=0.35), "old_m", "jumper", "shoes02", "bob02", "eyebrow001")
+crowd.EVERY["santa"] = ("santa", dict(crowd.M, age=0.88, muscle=0.5, weight=0.93, proportions=0.35), "old_m", "jumper", "boot", "bob02")
 NEAR, MID = 60000, 9000
 rnd = random.Random(24)
 FULL = {}  # points whose light comes from the thing they stand on (a hair of the fur, a lock): their number and that direction
@@ -176,8 +177,9 @@ def main():
         p.y -= 0.085 * g * (1 - 0.35 * min(1, abs(p.x) / 0.17) ** 2)
         p.x *= 1 + 0.12 * math.exp(-(((p.z - by) / (0.62 * bh)) ** 2))
 
-    F = crowd.dress("santa", got, pack)
-    worn = tree_of(got["cloth"], body)
+    worn = tree_of(got["cloth"], body)  # as MakeHuman's clothes are: his trousers go into the boots, not over them
+    shoes = shod.pair(got, T, "boot")
+    F = crowd.dress("santa", got, pack, T)
 
     def trunk_of(p):  # without the arms, which hang down beside it
         arm = [sum(x for b, x in w.items() if "Arm" in b or "Hand" in b or "Finger" in b or "Thumb" in b) > 0.3 for w in p["w"]]
@@ -337,6 +339,7 @@ def main():
             ds = [0.5 * x + 0.25 * (ds[i - 1] + ds[(i + 1) % n]) for i, x in enumerate(ds)]
         return [c + d * x for d, x in zip(pts, ds)]
 
+    shafts = dict(co=[], w=[], faces=[], uv=[])
     for S_, _, sg in SIDES:
         a0, b0 = T["LowerArm" + S_], T["Hand" + S_]
         axis = (b0 - a0).normalized()
@@ -356,14 +359,14 @@ def main():
         a0, b0 = T["LowerLeg" + S_], T["Foot" + S_]
         axis = (b0 - a0).normalized()
         shaft, ww = [], []
-        steps = 9
+        steps = 20
         for i in range(steps):
             t = 0.30 + 0.72 * i / (steps - 1)
             c = a0.lerp(b0, t)
             r = limb_ring(c, axis, 26, 0.009, 0.045)
             mid = sum(r, Vector()) / 26
             r = limb_ring(mid, axis, 26, 0.009, 0.045)
-            crease = 0.0035 * math.sin(i * 2.4 + sg)
+            crease = 0.0035 * math.sin(i * 1.01 + sg)
             shaft.append([mid + (p - mid) * (1 + (crease + 0.004 * math.sin(3 * s)) / 0.06) for s, p in enumerate(r)])
             foot = smooth((t - 0.85) / 0.3)
             ww += [{"LowerLeg" + S_: 1 - foot, "Foot" + S_: foot}] * 26
@@ -373,8 +376,14 @@ def main():
         mid = sum(shaft[0], Vector()) / 26
         if (p1 - p0).cross(p2 - p0).dot(p0 - mid) < 0:
             fs = [x[::-1] for x in fs]
-        add(F, cs, ww, fs, BOOTS)
+        n = len(shafts["co"])
+        for name, x in (("co", cs), ("w", ww), ("faces", [[n + i for i in f] for f in fs]), ("uv", [[(0.5, 0.5)] * len(f) for f in fs])):
+            shafts[name] += x
         fur_ring(shaft[0], {"LowerLeg" + S_: 1.0}, 0.026, 2400, 0.015, 1.0, 11 + sg)
+
+    rim = shod.hems(dict(cloth=shafts), T, shoes)  # the shafts fall over the boots as trousers do
+    add(F, shafts["co"], shafts["w"], shafts["faces"], BOOTS)
+    add(F, rim[0], rim[1], rim[2], BOOTS)
 
     # The trousers end inside the boots.
     shin = {S_: (T["LowerLeg" + S_], T["Foot" + S_]) for S_, _, _ in SIDES}
@@ -608,15 +617,15 @@ def main():
                 ao[i] = 0.5 + 0.5 * ao[i]  # the fingers move: no shade of the fist they rest in
     extras = dict(bones=crowd.BONES, cheek=[0.04 * k, ez - 0.036 * k], nose=[nose.x, nose.z, -nose.y], scale=k)
     meshes.append(("santa", extras, crowd.arrays(o, ao, crowd.BONES)))
-    # Further off: without the single hairs, the locks fewer and wider.
+    # Further off: without the single hairs, the locks fewer and wider, the boots simpler.
     F2 = Mesh()
-    F2.co, F2.w = F.co, F.w
-    drop = 0
+    F2.co, F2.w = list(F.co), list(F.w)
     for fa, uv, s, l in zip(F.faces, F.uv, F.slot, F.layer):
-        if len(fa) == 3 and s == FUR and fa[0] in FULL:
+        if (len(fa) == 3 and s == FUR and fa[0] in FULL) or (s in (BOOTS, FIXED) and l == SHOE_AT["boot"][0]):
             continue
         for name, v in (("faces", fa), ("uv", uv), ("slot", s), ("layer", l)):
             getattr(F2, name).append(v)
+    shod.add(F2, shoes, 0, SHOE_AT["boot"], BOOTS, FIXED)
     o2 = crowd.build("santa_mid", F2)
     lo = crowd.lighter(o2, "santa_mid2", MID) if crowd.tris(o2) > MID else o2
     lo.data.update()

@@ -47,8 +47,8 @@ CLOTH = {
     "shirt": (0, "male_casualsuit01", _shirt), "jumper": (1, "male_casualsuit02", _jumper), "stripes": (2, "male_casualsuit03", _stripes),
     "jacket": (3, "male_casualsuit05", _jacket), "suit": (4, "male_elegantsuit01", _suit), "skirt": (5, "female_elegantsuit01", _skirt), "work": (6, "male_worksuit01", _work),
 }
-# (its picture, x, y (up), size)
-SHOE_AT = {"shoes01": (7, 0, 0, 0.5), "shoes02": (7, 0.5, 0, 0.5), "shoes03": (7, 0, 0.5, 0.5), "shoes04": (7, 0.5, 0.5, 0.5), "shoes05": (8, 0, 0, 0.5), "shoes06": (8, 0.5, 0, 0.5)}
+# The kinds of shoes (tools/shoe_form.py, drawn by tools/shoe_paint.py), each as wide as a picture and half as high: (its picture, x, y (up))
+SHOE_AT = {"boot": (7, 0, 0), "sneaker": (7, 0, 0.5), "derby": (8, 0, 0)}
 # A football kit's shirt and shorts, in what the shoes leave free (picture, x, y (up), size, the asset): a white T-shirt and trousers
 KIT_AT = (8, 0, 0.5, 0.5, "male_casualsuit06")
 KNIT = 9  # a repeating picture of knitting

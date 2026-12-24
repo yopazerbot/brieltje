@@ -15,6 +15,8 @@ import { softCut } from '../world/softCut';
  * folds far better. So each has a skeleton of its own: the same bones, with their places in that pose (`inverses`).
  */
 const FILES = ['everyday_man', 'everyday_woman'];
+/** Brown boots, white sneakers. */
+const SHOES = ['#5d3d26', '#d9d6ce'];
 
 export interface Everyday {
   near: THREE.BufferGeometry;
@@ -22,10 +24,12 @@ export interface Everyday {
   inverses: THREE.Matrix4[];
   colour: THREE.Texture;
   normal: THREE.Texture;
+  /** Its shoes' colour. */
+  shoes: string;
 }
 
-/** Trousers, shoes and the small things: everyone's; the skin, the hair, the eyes (5) and the top are the player's own. */
-const REST = ['', '', '', '#3a4150', '#4a4642', '#6b6f76', '#6b6f76', '#34415a', '#222326', '#d9d6cf', '#17181a', '#b9bec6', '#0c0d0f', '#2a2420', '#a8605a', '#161616'];
+/** Trousers and the small things: everyone's; the skin, the hair, the eyes (5) and the top are the player's own. */
+const REST = ['', '', '', '#3a4150', '', '#6b6f76', '#6b6f76', '#34415a', '#222326', '#d9d6cf', '#17181a', '#b9bec6', '#0c0d0f', '#2a2420', '#a8605a', '#161616'];
 
 /** Eyes that go with a skin and a hair colour (shared/look.mjs HAIRS): grey-blue with fair hair, green with red, brown with dark. */
 export function irisOf(skin: string, hair: string): string {
@@ -37,10 +41,10 @@ export function irisOf(skin: string, hair: string): string {
   return '#50331f';
 }
 
-function palette(skin: string, hair: string, top: string): THREE.DataTexture {
+function palette(skin: string, hair: string, top: string, shoes: string): THREE.DataTexture {
   const data = new Uint8Array(16 * 4);
   const c = new THREE.Color();
-  [skin, hair, top, REST[3], REST[4], irisOf(skin, hair), ...REST.slice(6)].forEach((hex, i) => {
+  [skin, hair, top, REST[3], shoes, irisOf(skin, hair), ...REST.slice(6)].forEach((hex, i) => {
     c.setStyle(hex, THREE.NoColorSpace); // the hex's own (sRGB) numbers: the texture is decoded as sRGB
     data.set([Math.round(c.r * 255), Math.round(c.g * 255), Math.round(c.b * 255), 255], i * 4);
   });
@@ -52,7 +56,7 @@ function palette(skin: string, hair: string, top: string): THREE.DataTexture {
 
 /** One player's clothes; `dispose` it with the figure (its small palette goes too, the pictures stay). */
 export function everydayCloth(of: Everyday, skin: string, hair: string, top: string): THREE.MeshStandardMaterial {
-  const pal = palette(skin, hair, top);
+  const pal = palette(skin, hair, top, of.shoes);
   const m = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.85, metalness: 0, side: THREE.DoubleSide });
   m.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, { uPal: { value: pal }, uColour: { value: of.colour }, uNormal: { value: of.normal } }, figureTone);
@@ -148,5 +152,5 @@ export async function loadEveryday(i: number, renderer: THREE.WebGLRenderer, ske
     geo.setAttribute('restN', new THREE.BufferAttribute(n, 3));
     shapes.push(geo);
   }
-  return { near: shapes[0], mid: shapes[1], inverses, colour: pictures.colour, normal: pictures.normal };
+  return { near: shapes[0], mid: shapes[1], inverses, colour: pictures.colour, normal: pictures.normal, shoes: SHOES[i] };
 }

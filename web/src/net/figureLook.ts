@@ -15,9 +15,10 @@ import { figureTone } from '../world/figureTone';
 const LIGHTS = THREE.ShaderChunk.lights_physical_pars_fragment;
 const SUM = 'reflectedLight.directDiffuse += irradiance * BRDF_Lambert( material.diffuseContribution )';
 const SPEC = 'reflectedLight.directSpecular += irradiance * specularBRDF * material.multiScatteringCompensation;';
+const FALL = 'vec3 irradiance = dotNL * directLight.color;';
 const SKY = /#define RE_IndirectSpecular\s+RE_IndirectSpecular_Physical/;
 const FILL = /#define RE_IndirectDiffuse\s+RE_IndirectDiffuse_Physical/;
-const fits = LIGHTS.split(SUM).length === 2 && LIGHTS.split(SPEC).length === 2 && SKY.test(LIGHTS) && FILL.test(LIGHTS);
+const fits = LIGHTS.split(SUM).length === 2 && LIGHTS.split(SPEC).length === 2 && LIGHTS.split(FALL).length === 2 && SKY.test(LIGHTS) && FILL.test(LIGHTS);
 if (!fits) console.warn('figureLook: three.js light chunk changed, skin and cloth keep the plain light');
 
 const PARS = /* glsl */ `
@@ -117,6 +118,8 @@ const TONE = /* glsl */ `
 uniform vec4 figRoom;
 uniform float figNight;
 float figHair = 0.0; // 1 on hair
+vec3 figPlain = vec3( 0.0 ); // the surface's own way, without the picture's folds and grooves: none of them sees a light behind it
+float figTurned( vec3 l ) { return figPlain == vec3( 0.0 ) ? 1.0 : smoothstep( -0.08, 0.12, dot( figPlain, l ) ); }
 vec3 figCool( vec3 c ) {
   return figHair > 0.5 ? mix( c, vec3( dot( c, vec3( 0.2126, 0.7152, 0.0722 ) ) ), figNight * saturate( 2.0 - 2.0 * c.r / max( c.b, 1e-4 ) ) ) : c;
 }
@@ -128,7 +131,7 @@ const COOLED = '#define RE_IndirectDiffuse( i, p, n, v, cn, m, l ) RE_IndirectDi
  * The light's sums with skin and cloth in them, for another shader that says what is which in `figSkin`, `figFuzz` and
  * `figHair` (world/crowd.ts). It needs the uniforms of `figureTone`.
  */
-export const figureLights = fits ? TONE + LIGHTS.replace(SPEC, SKIN_SPEC).replace(SUM, SKIN_SUM).replace(SKY, TONED).replace(FILL, COOLED) : `float figHair = 0.0;\n${LIGHTS}`;
+export const figureLights = fits ? TONE + LIGHTS.replace(FALL, FALL.replace('dotNL', 'dotNL * figTurned( directLight.direction )')).replace(SPEC, SKIN_SPEC).replace(SUM, SKIN_SUM).replace(SKY, TONED).replace(FILL, COOLED) : `float figHair = 0.0;\nvec3 figPlain = vec3( 0.0 );\n${LIGHTS}`;
 
 /** Puts the look into a figure's shader (net/swat.ts tinted, after the tint). */
 export function figureLook(shader: THREE.WebGLProgramParametersWithUniforms): void {

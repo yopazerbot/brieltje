@@ -6,7 +6,7 @@ net/everyday.ts draws them on Medium and up for a player who wears everyday clot
 and the distance keep the figure of tools/player.py, whose skeleton and movements (player.glb, player_woman.glb) these use.
 One file a body: everyday_man.glb, everyday_woman.glb, each with a near mesh and a lighter one.
 
-MPFB gives the body, the skin, the hair, the clothes and the shoes (as in tools/crowd.py). What is different here:
+MPFB gives the body, the skin, the hair and the clothes, and the shoes are ours (as in tools/crowd.py). What is different here:
   - The hair: strips of loose locks laid over MPFB's smooth cap (tools/hair_cards.py).
   - The base pose: the players' skeleton has its arms straight out to the sides, MPFB's people have them half down, and so
     are they nearly always in the game. So these are laid on the skeleton with its arms lowered by ARMS_DOWN about the
@@ -15,6 +15,7 @@ MPFB gives the body, the skin, the hair, the clothes and the shoes (as in tools/
     (with that bend under it every grip closed them twice, until 23 Dec 2026).
 """
 import argparse
+import copy
 import math
 import os
 import sys
@@ -30,8 +31,8 @@ import hair_cards  # noqa: E402
 from crowd import M, SIDES, W  # noqa: E402
 
 LOOKS = {
-    "man": ("player", dict(M, age=0.44, muscle=0.6, weight=0.48), "young_m", "jacket", "shoes05", "short02"),
-    "woman": ("player", dict(W, age=0.42, muscle=0.5, weight=0.45), "young_f", "jumper", "shoes06", "ponytail01"),
+    "man": ("player", dict(M, age=0.44, muscle=0.6, weight=0.48), "young_m", "jacket", "boot", "short02"),
+    "woman": ("player", dict(W, age=0.42, muscle=0.5, weight=0.45), "young_f", "jumper", "sneaker", "ponytail01"),
 }
 crowd.EVERY.update(LOOKS)
 SKELETON = {"man": "player.glb", "woman": "player_woman.glb"}
@@ -126,10 +127,12 @@ def main():
         print(f"  {look}: MPFB's arm {math.degrees(math.atan2(-arm.z, arm.x)):.0f} degrees down")
         print(f'  hand: {(T["Middle1L"] - T["HandL"]).length:.3f} m here, {(S["middle_01_l"] - S["hand_l"]).length:.3f} there')
         size = crowd.fit(got, S, tips, T, "player", hands(S, tips, T))
-        F = crowd.dress(look, got, pack, T)
-        F.w = [named(w) for w in F.w]
-        near = crowd.build(look, F)
-        mid = crowd.lighter(near, look + "_mid", MID_TRIS)
+        made = []
+        for fine in (2, 0):  # near the eye; and for its lighter copy, whose shoes are simple from the start
+            F = crowd.dress(look, copy.deepcopy(got), pack, T, fine, socks=fine == 2)
+            F.w = [named(w) for w in F.w]
+            made.append(crowd.build(look, F))
+        near, mid = made[0], crowd.lighter(made[1], look + "_mid", MID_TRIS)
         extras = dict(kind="player", bones=bones, armsDown=ARMS_DOWN)
         meshes = [(n, extras, hair_cards.grow(LOOKS[look][5], crowd.arrays(o, crowd.shade(o, set()), bones), share)) for o, n, share in ((near, look, 1.0), (mid, look + "_mid", 0.28))]
         path = os.path.join(a.out, f"everyday_{look}.glb")

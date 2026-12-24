@@ -8,8 +8,9 @@ tools/crowd_layout.py says, as two texture arrays compressed for the graphics ch
 
 A villager's colours are its own (the palette), so a picture holds how much lighter or darker, and for skin how much
 redder, each point is than its garment's (or the skin's) own middle: half of that, so that twice as light still fits.
-What keeps its own colour (eyes, a tie) is there as it is. Alpha: the hair's, the brows' and the lashes' edges.
-MakeHuman's emblem and stripes on the jumper are taken out, and it is knitted.
+What keeps its own colour (eyes, a tie) is there as it is. Alpha: the hair's, the brows' and the lashes' edges; the shoes'
+roughness.
+MakeHuman's emblem and stripes on the jumper are taken out, and it is knitted. The shoes are drawn (tools/shoe_paint.py).
 """
 import argparse
 import subprocess
@@ -23,6 +24,7 @@ from PIL import Image, ImageDraw, ImageFilter
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from crowd_layout import CLOTH, DEAD, DIRT, FACE_AT, FIXED, HAIR_AT, KIT_AT, KNIT, LAYERS, NORMALS, PATCH, SHOE_AT, SKIN_LAYER, SKIN_RECTS, SKINS, STRANDS, TOP  # noqa: E402
 import hair_strands  # noqa: E402
+import shoe_paint  # noqa: E402
 from ktx2 import RUNNER, fetch_encoder  # noqa: E402
 
 EYES_AT = ((0.837, 0.5225), (0.837, 0.453))  # the eyes in MakeHuman's skin picture (u, v)
@@ -32,11 +34,6 @@ EYE_MIDDLES = ((0.293, 0.297), (0.706, 0.7))  # the pupils in MakeHuman's pictur
 MIDDLE_V = 0.4832
 BROW_AT = ((0.8285, 0.4961), (0.8268, 0.5034), (0.8247, 0.5097), (0.8242, 0.5165), (0.8248, 0.5233), (0.8274, 0.5354), (0.8312, 0.5480))
 SCALP_AT = ((0.0, 0.767), (0.04, 0.773), (0.06, 0.78), (0.08, 0.798), (0.10, 0.83), (0.12, 0.838), (0.16, 0.839), (0.18, 0.855), (0.20, 0.876), (0.22, 0.892), (0.36, 0.888))
-# Makers' marks on MakeHuman's shoes: where (left, top, right, bottom of the picture) and how dark to how light they are.
-MARKS = {
-    "shoes05": ((0.205, 0.545, 0.392, 0.72, 0, 0.42), (0.585, 0.545, 0.79, 0.70, 0, 0.42), (0.265, 0.155, 0.325, 0.215, 0, 1)),
-    "shoes06": ((0.462, 0.798, 0.52, 0.824, 0.0, 1), (0.45, 0.385, 0.565, 0.455, 0, 1)),
-}
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "web/public/models/crowd"
 
@@ -136,22 +133,6 @@ def cloud(size, cells, octaves, seed=7):
     out /= tot
     lo, hi = np.percentile(out, (1, 99))
     return np.clip((out - lo) / (hi - lo), 0, 1)
-
-
-def unbranded(c, name):
-    """A shoe's picture without its maker's marks (no brands in the game): the marks filled in from what lies round them."""
-    n = c.shape[0]
-    yy, xx = (np.mgrid[0:n, 0:n] + 0.5) / n
-    L, mark = c.mean(-1), np.zeros((n, n), bool)
-    for x0, y0, x1, y1, lo, hi in MARKS.get(name, ()):
-        mark |= (xx > x0) & (xx < x1) & (yy > y0) & (yy < y1) & (L >= lo) & (L <= hi)
-    if not mark.any():
-        return c
-    mark = np.asarray(Image.fromarray((mark * 255).astype(np.uint8)).filter(ImageFilter.MaxFilter(7))) > 0
-    a = spread(c, ~mark, n // 8)
-    soft = np.dstack([np.asarray(Image.fromarray((a[..., i] * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(n / 170)), np.float32) / 255 for i in range(3)])
-    grain = np.random.default_rng(5).normal(0, 0.02, (n, n, 1))
-    return np.where(mark[..., None], np.clip(soft + grain, 0, 1), c)
 
 
 def put(a, part, x, y, w, h):
@@ -269,16 +250,9 @@ def main():
         nor[layer] = n / np.maximum(1e-4, np.linalg.norm(n, axis=-1, keepdims=True))
         print(name, "used %.0f %%" % (100 * mask.mean()), {int(s): round(float(((slot == s) & mask).mean()), 3) for s in np.unique(slot)})
 
-    for name, (layer, x, y, s) in SHOE_AT.items():
-        d = pack / "clothes" / name
-        c = lin(unbranded(load(only(d, "diffuse"), N), name))
-        mask = used(d / f"{name}.obj", N)
-        L = lum(c)
-        out = spread(np.repeat((np.clip(L / L[mask].mean(), 0, 4) ** 0.8 * 0.5)[..., None], 3, 2), mask)
-        nm = only(d, "normal")
-        n = spread(load(nm, N) * 2 - 1 if nm else to_normal(np.clip(L / L[mask].mean(), 0, 3), 0.8), mask)
-        put(col[layer, ..., :3], out, x, y, s, s)
-        put(nor[layer], n / np.maximum(1e-4, np.linalg.norm(n, axis=-1, keepdims=True)), x, y, s, s)
+    for style, (layer, _, y) in SHOE_AT.items():
+        rows = slice(round((0.5 - y) * N), round((1 - y) * N))
+        col[layer, rows], nor[layer, rows] = shoe_paint.paint(style, N)
 
     # The kit: a plain cloth's folds and shadows only (no emblem, no denim), in a fine mesh weave; the shorts' folds are drawn.
     layer, x, y, s, asset = KIT_AT
