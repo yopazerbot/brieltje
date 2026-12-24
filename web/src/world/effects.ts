@@ -346,15 +346,29 @@ export class Effects {
   }
 
   /**
-   * A zombie hit (world/zombies.ts): a puff of grey-green dust, never blood; in paintball a splash
-   * where the paintball lands (the zombie paints its own spot on itself).
+   * A zombie hit (world/zombies.ts) by a shot going `way`: dry dust out of its clothes (`dust`), never blood; in paintball
+   * a splash where the paintball lands (the zombie paints its own spot on itself).
    */
-  zombieHit(point: THREE.Vector3): void {
+  zombieHit(point: THREE.Vector3, way?: THREE.Vector3): void {
     if (paintball.on) return this.painted(point);
-    this.throw(point.clone(), UP, 7, 0.9, 0.6, (s) => {
-      Object.assign(s, { life: 0.5 + Math.random() * 0.4, size0: 0.08, size1: 0.38, alpha: 0.55, cell: PARTICLE.puff, drag: 3, gravity: -0.1, spin: (Math.random() - 0.5) * 2 });
-      s.c0.set('#a4ad92');
-      s.c1.set('#7e8770');
+    this.dust(point, way);
+  }
+
+  /**
+   * Dust a shot going `way` knocks out of someone's clothes at `point`: back to where it came from, and a few crumbs of earth
+   * that fall. Over in a third of a second: what hung there longer read as a stain on whoever it was, once they went on.
+   */
+  private dust(point: THREE.Vector3, way?: THREE.Vector3): void {
+    const back = way ? new THREE.Vector3(-way.x, 0.25 - way.y, -way.z) : UP;
+    this.throw(point.clone(), back, 4, 1.7, 0.5, (s) => {
+      Object.assign(s, { life: 0.2 + Math.random() * 0.15, size0: 0.05, size1: 0.2, alpha: 0.4, cell: PARTICLE.puff, drag: 5, gravity: 0.4, spin: (Math.random() - 0.5) * 3 });
+      s.c0.set('#b9ae99');
+      s.c1.set('#958a76');
+    });
+    this.throw(point.clone(), back, 5, 1.6, 0.8, (s) => {
+      Object.assign(s, { life: 0.3 + Math.random() * 0.25, size0: 0.014, size1: 0.01, alpha: 1, cell: PARTICLE.chip, drag: 0.5, gravity: 9.8, spin: (Math.random() - 0.5) * 30 });
+      s.c0.set('#75695a');
+      s.c1.set('#5f5548');
     });
   }
 
@@ -409,20 +423,13 @@ export class Effects {
     });
   }
 
-  /** Where a bullet hit a player: a short dark red mist; in paintball a splash and a blob of paint on them (`spot`). */
-  hit(point: THREE.Vector3, spot?: Spot): void {
+  /**
+   * Where a bullet going `way` hit a player: the same dust, no blood here either (a dark red mist hung in the air beside
+   * them); in paintball a splash and a blob of paint on them (`spot`).
+   */
+  hit(point: THREE.Vector3, spot?: Spot, way?: THREE.Vector3): void {
     if (paintball.on) return this.painted(point, spot);
-    const up = new THREE.Vector3(0, 0.3, 0);
-    this.throw(point, up, 5, 1.2, 1, (s) => {
-      Object.assign(s, { life: 0.35 + Math.random() * 0.2, size0: 0.05, size1: 0.28, alpha: 0.75, cell: PARTICLE.puff, drag: 4, gravity: 1 });
-      s.c0.set('#7a0e0e');
-      s.c1.set('#3d0707');
-    });
-    this.throw(point, up, 8, 2, 1, (s) => {
-      Object.assign(s, { life: 0.4, size0: 0.012, size1: 0.01, alpha: 1, cell: PARTICLE.chip, gravity: 9.8 });
-      s.c0.set('#5a0a0a');
-      s.c1.copy(s.c0);
-    });
+    this.dust(way ? point.clone().addScaledVector(way, 0.1) : point, way); // what a shot meets is a little wider than the figure
   }
 
   /**

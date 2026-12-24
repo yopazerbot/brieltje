@@ -526,6 +526,8 @@ export class Zombies {
   readonly heard = { groanNear: 0, groanFar: 0, huff: 0, step: 0, skipped: 0 };
   /** A zombie fell (in paintball: vanished) here: for the puff */
   onVanish: (at: THREE.Vector3) => void = () => {};
+  /** Someone else's shot met one: where, and which way it went (the dust it knocks out: world/effects.ts zombieHit) */
+  onStruck: (at: THREE.Vector3, way: THREE.Vector3) => void = () => {};
   /** The bone picture's numbers (half floats), a row's length in them, and the first ragdoll row */
   private boneData = new Uint16Array(0);
   private rowFloats = 0;
@@ -982,11 +984,15 @@ export class Zombies {
       const up = (_w.y - z.y) / h;
       if (Math.hypot(_w.x - z.x, _w.z - z.z) > 0.55 * (h / 1.75) || up < -0.1 || up > 1.15) continue;
       const [dx, dy, dz] = [d.x, d.y, d.z];
-      return this.jolt(z, _w.addScaledVector(d, -0.2), dx, dy, dz, strengthOf(PUSH[s.w] ?? 1.8), up > 0.86 ? 'head' : up < 0.4 ? 'legs' : 'body');
+      _w.addScaledVector(d, -0.2);
+      if (z.drawn) this.onStruck(_w, d);
+      return this.jolt(z, _w, dx, dy, dz, strengthOf(PUSH[s.w] ?? 1.8), up > 0.86 ? 'head' : up < 0.4 ? 'legs' : 'body');
     }
     const side = (Math.random() - 0.5) * 0.24;
     const fx = Math.sin(z.yaw), fz = Math.cos(z.yaw);
-    this.jolt(z, _w.set(z.x + fx * 0.2 + fz * side, z.y + h * 0.77, z.z + fz * 0.2 - fx * side), -fx, 0, -fz, 0.9, 'body');
+    _w.set(z.x + fx * 0.2 + fz * side, z.y + h * 0.77, z.z + fz * 0.2 - fx * side);
+    if (z.drawn) this.onStruck(_w, _s.set(-fx, 0, -fz));
+    this.jolt(z, _w, -fx, 0, -fz, 0.9, 'body');
   }
 
   private unjolt(z: Z): void {

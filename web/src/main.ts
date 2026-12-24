@@ -2250,7 +2250,7 @@ combat.onDamage = (hard) => {
 };
 weapon.onPlayerHit = (name, body, head, point, spot, w) => {
   if (games.friend(name)) return; // your own team in the teams game
-  effects.hit(point, spot);
+  effects.hit(point, spot, point.clone().sub(camera.position).normalize());
   if (down()) return; // reconnecting: no hit is decided here, and none could be sent
   if (alone() && police.hit(name, body * WEAPON_SPECS[w].body + head * WEAPON_SPECS[w].head, { x: player.x, z: player.z, power: PUSH[w], at: point, head: head > 0 })) return combat.hitMarker(false, head > 0); // alone, an officer (world/police.ts)
   avatars.flinch(name, { x: player.x, z: player.z, power: PUSH[w], at: point, head: head > 0 }); // it takes them where it landed (net/limp.ts)
@@ -2384,7 +2384,7 @@ function turretShot(tid: number, zid: number, rounds: number): void {
   const muzzle = rewards.fire(tid, at, rounds);
   if (!muzzle || camera.position.distanceTo(muzzle) > 45) return;
   weapon.remoteShot(muzzle, 'rifle', 0.35);
-  if (at) effects.zombieHit(at);
+  if (at) effects.zombieHit(at, at.clone().sub(muzzle).normalize());
 }
 /** Plant a row of the stakes you carry across where you look, a long step in front of you (how wide is the floor's, on the server together). */
 function plantStakes(): void {
@@ -2539,7 +2539,7 @@ const zombieName = (big: boolean) => whoName(big ? 'a big zombie' : 'a zombie');
 weapon.onZombieHit = (hits, paint, w) => {
   const spec = WEAPON_SPECS[w];
   for (const h of hits) {
-    effects.zombieHit(h.point);
+    effects.zombieHit(h.point, h.ray.direction);
     if (paint) zombies.paint(h.id, h.ray, paint.color, paint.size);
     zombies.struck(h.id, h.point, h.ray.direction, w, h.head > 0 ? 'head' : h.legs && h.legs * 2 >= h.body ? 'legs' : 'body'); // it takes it there; which way it falls, if this beats it
   }
@@ -2575,6 +2575,7 @@ function zombieResult(id: number, res: 'down' | 'hurt' | null, w: string, head =
   combat.zombie('', zombieName(zombies.isBig(id)), weaponName(w)); // "You beat a zombie · Pistol" (marks the crosshair)
 }
 zombies.onVanish = (at) => effects.vanish(at);
+zombies.onStruck = (at, way) => effects.zombieHit(at, way);
 
 /** Alone: the Zombies game in this page: the horde (shared/zombies.mjs), its end, the best wave kept in this browser. */
 const SOLO_ME = 'me';
