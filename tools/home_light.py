@@ -23,10 +23,12 @@ from pathlib import Path
 import bpy
 import numpy as np
 from mathutils import Matrix, Vector
-from mathutils.bvhtree import BVHTree
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "tools"))
+import air_points  # noqa: E402
 
 argv = sys.argv[sys.argv.index("--") + 1:]
-ROOT = Path(__file__).resolve().parents[1]
 WORK = Path(argv[0])
 
 
@@ -412,42 +414,10 @@ for season, tail in SETS.items():
     if ob:
         sets["things" + tail], corners["things" + tail] = ob, keep
 
-# The points for what moves: a small triangle for each of six ways, that no ray but its own sees.
+# The points for what moves: a small triangle for each of six ways, that no ray but its own sees (air_points.py).
 AT = DATA["probes"]
-U, D = np.array([HEAD["u"][0], 0, HEAD["u"][1]]), np.array([HEAD["d"][0], 0, HEAD["d"][1]])
-WAYS = np.array([U, -U, (0, 1, 0), (0, -1, 0), D, -D])
-P, N, F = [], [], []
-for w in WAYS:
-    a = np.cross(w, (0.0, 1, 0) if abs(w[1]) < 0.5 else (1.0, 0, 0))
-    a /= np.linalg.norm(a)
-    b = np.cross(w, a)
-    tri = np.array([a, -a / 2 + b * 0.87, -a / 2 - b * 0.87]) * 0.004
-    if np.cross(tri[1] - tri[0], tri[2] - tri[0]) @ w < 0:
-        tri = tri[::-1]
-    P.append((AT[:, None] + tri + w * 0.002).reshape(-1, 3))
-    N.append(np.tile(w, (len(AT) * 3, 1)))
-P, N = np.concatenate(P), np.concatenate(N)
-probes = mesh("probes", P, N, np.arange(len(P)).reshape(-1, 3), np.full((len(P), 4), 0.5), [matt("probe")])
-for k in ("visible_camera", "visible_diffuse", "visible_glossy", "visible_transmission", "visible_shadow"):
-    setattr(probes, k, False)
-sets["probes"] = probes
-
-# A point inside a cupboard or a wall sees the backs of things: it doesn't count.
-solid = [BVHTree.FromPolygons([v.co for v in o.data.vertices], [p.vertices for p in o.data.polygons]) for k, o in sets.items() if k in ("shell", "things")]
-golden = [Vector((math.cos(i * 2.4) * math.sqrt(1 - z * z), math.sin(i * 2.4) * math.sqrt(1 - z * z), z)) for i, z in ((i, 1 - (i + 0.5) / 13) for i in range(26))]
-valid = np.ones(len(AT), bool)
-for i, p in enumerate(AT):
-    back = seen = 0
-    for w in golden:
-        best = None
-        for t in solid:
-            hit, n, _, far = t.ray_cast(Vector(V(p)), w, 12)
-            if hit is not None and (best is None or far < best[0]):
-                best = (far, n.dot(w) > 0)
-        if best:
-            seen += 1
-            back += best[1]
-    valid[i] = back <= 0.3 * max(seen, 1) and seen > 0
+sets["probes"] = air_points.stand(AT, HEAD["u"], HEAD["d"], lambda P, N, F: mesh("probes", P, N, F, np.full((len(P), 4), 0.5), [matt("probe")]))
+valid = air_points.in_the_open(AT, [o for k, o in sets.items() if k in ("shell", "things")], V)
 print(f"{valid.sum()} of {len(valid)} points lie in the open", flush=True)
 
 scene.render.bake.margin = 3
@@ -531,7 +501,7 @@ for what in ("lamps", "flames", "sky", "sun"):
                 ob.data.color_attributes["bake"].data.foreach_get("color", px)
                 got = px.reshape(-1, 4)[:, :3]
         if name == "probes":
-            got = got.reshape(6, len(AT), 3, 3).mean(axis=2).transpose(1, 0, 2)
+            got = air_points.gather(got, len(AT))
         elif name != "shell":                                # back in the order of all the pieces' corners
             whole = light.get(f"things_{what}", np.zeros((len(corners[name]), 3), np.float16)).copy()
             whole[corners[name]] = got
