@@ -842,7 +842,7 @@ export class GroundShade {
       if (hideFlat) for (const o of flat) o.visible = true;
     }
     // Only what stands on the ground, for the contact shadow: the repeated shapes (tree crowns and trunks,
-    // the hedges' leafy lumps, fence posts, lamps) are left out, so a crown doesn't darken a ring round its edge.
+    // fence posts, lamps) are left out, so a crown doesn't darken a ring round its edge.
     const repeated = shown.filter((o) => o instanceof THREE.InstancedMesh);
     for (const o of repeated) o.visible = false;
     if (solidTarget) {

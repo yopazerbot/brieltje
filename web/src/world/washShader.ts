@@ -109,7 +109,7 @@ export function washWaterOn(shader: THREE.WebGLProgramParametersWithUniforms): v
 }
 
 /**
- * The tree crowns and the hedges' leafy lumps (world/wind.ts sway): near a helicopter they lean away from it and shake
+ * The tree crowns (world/wind.ts sway): near a helicopter they lean away from it and shake
  * hard, the more the nearer. Instanced shapes only (a crown's place is its instance's).
  */
 export function washOn(shader: THREE.WebGLProgramParametersWithUniforms): void {

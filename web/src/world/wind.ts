@@ -4,8 +4,7 @@ import { washOn } from './washShader';
 import type { LeafYear } from './season';
 
 /**
- * A gentle wind through the tree crowns and the leafy lumps on the hedges, worked out in their
- * vertex shaders: the crown leans a few centimetres with the wind and back, more at the top than
+ * A gentle wind through the tree crowns, worked out in their vertex shaders: the crown leans a few centimetres with the wind and back, more at the top than
  * at the bottom, and its leaves flutter a little. Gusts roll across the land, so neighbouring trees
  * move nearly together and a field away they don't.
  *
@@ -199,8 +198,8 @@ export function sway(material: THREE.MeshStandardMaterial, lean: number, flutter
 /**
  * The clipped hedges through the year (world/season.ts leafYear, `yearD`: turn, bare, dull). Each hedge block is of one
  * kind, a number from its middle (hedgeKind, on the processor) that the block (a vertex attribute, world/houseMeshes.ts
- * prismGeometry), its leafy lumps (an instance attribute) and its sprigs (a material per kind, world/hedgeCards.ts)
- * all carry. Two in five are beech or hornbeam, which turn copper-brown in October and keep those dead leaves, clipped,
+ * prismGeometry) and its sprigs (a material per kind, world/hedgeCards.ts)
+ * both carry. Two in five are beech or hornbeam, which turn copper-brown in October and keep those dead leaves, clipped,
  * until the new ones push in late April; two in five privet, laurel or holly, green all year, darker and duller in the
  * winter; one in five hawthorn or field maple, which turns, drops its leaves and stands as a dense grey-brown mesh of
  * twigs over the winter. `hedgeSeason(colour, kind)` in a shader; its uniform by hedgeUniforms.
@@ -253,35 +252,33 @@ export function plantUniforms(uniforms: Record<string, THREE.IUniform>): void {
 }
 
 /**
- * A hedge material of copies takes the hedge's colour through the year (HEDGE_YEAR_GLSL): by each copy's `hedgeKind`
- * instance attribute (the leafy lumps, world/surroundings.ts buildHedges), or of one `kind` for all (the sprigs,
- * world/hedgeCards.ts: a material per kind, the same shader).
+ * A hedge material of copies takes the hedge's colour through the year (HEDGE_YEAR_GLSL), of one `kind` for all (the
+ * sprigs, world/hedgeCards.ts: a material per kind, the same shader).
  */
-export function hedgeYear(material: THREE.MeshStandardMaterial, kind?: number): void {
-  const all = kind === undefined ? null : { value: kind };
+export function hedgeYear(material: THREE.MeshStandardMaterial, kind: number): void {
+  const all = { value: kind };
   const before = material.onBeforeCompile;
   material.onBeforeCompile = (shader, renderer) => {
     before.call(material, shader, renderer);
     hedgeUniforms(shader.uniforms);
-    if (all) shader.uniforms.hedgeKindAll = all;
+    shader.uniforms.hedgeKindAll = all;
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', `#include <common>\n${HEDGE_YEAR_GLSL}\n${all ? 'uniform float hedgeKindAll;' : 'attribute float hedgeKind;'}`)
+      .replace('#include <common>', `#include <common>\n${HEDGE_YEAR_GLSL}\nuniform float hedgeKindAll;`)
       .replace(
         '#include <color_vertex>',
         `#include <color_vertex>
       #if defined(USE_COLOR) || defined(USE_INSTANCING_COLOR)
-      vColor.rgb = hedgeSeason(vColor.rgb, ${all ? 'hedgeKindAll' : 'hedgeKind'});
+      vColor.rgb = hedgeSeason(vColor.rgb, hedgeKindAll);
       #endif`,
       );
   };
   const key = material.customProgramCacheKey.bind(material);
-  material.customProgramCacheKey = () => `${key()}|hedgeYear${all ? 'All' : ''}`;
+  material.customProgramCacheKey = () => `${key()}|hedgeYear`;
   material.needsUpdate = true;
 }
 
 /**
- * The leaves of the clipped hedges tremble: the plain hedge blocks (no leafy lumps, there are kilometres
- * of them) read their textures a few millimetres off, the offset rippling over the surface at about a
+ * The leaves of the clipped hedges tremble: the hedge blocks read their textures a few millimetres off, the offset rippling over the surface at about a
  * leaf's size and following the gusts. Nothing moves, so no gap can open along a hedge's edges; a few
  * sums per pixel. Off where the wind is off. They also take the hedge's colour through the year (HEDGE_YEAR_GLSL), by
  * their `hedgeKind` vertex attribute (world/houseMeshes.ts prismGeometry).

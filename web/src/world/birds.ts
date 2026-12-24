@@ -148,11 +148,11 @@ function flocks(): FlockSpec[] {
   const near = (x: number, z: number, r: number) =>
     roofs.filter((f) => Math.hypot(f.p[0][0] - x, f.p[0][1] - z) < r).map(ridge).filter((l): l is [V3, V3] => !!l).map((line) => ({ line }));
   const bungalowRoof = roofs.find((f) => Math.hypot(f.p[0][0] - 83.34, f.p[0][1] - 197.19) < 0.5);
-  // The plot's hedges are 1.7 m blocks with leafy lumps on top up to 16 cm higher (world/surroundings.ts buildHedges).
+  // The plot's hedges are 1.7 m blocks, with sprigs over them on Medium and up (world/hedgeCards.ts).
   const hedges: Perch[] = [
-    { line: [v3(11.65, 1.86, -22.4), v3(11.65, 1.86, 16.3)] },
-    { line: [v3(-2.75, 1.86, -22.4), v3(-2.75, 1.86, 16.3)] },
-    { line: [v3(-2.5, 1.86, -22.85), v3(11.4, 1.86, -22.85)] },
+    { line: [v3(11.65, 1.76, -22.4), v3(11.65, 1.76, 16.3)] },
+    { line: [v3(-2.75, 1.76, -22.4), v3(-2.75, 1.76, 16.3)] },
+    { line: [v3(-2.5, 1.76, -22.85), v3(11.4, 1.76, -22.85)] },
   ];
   // The main house's flat roofs: the top roof's edges at 9.15 m, the rims of the lower roofs at 6.25 m.
   const roofEdges: Perch[] = [
@@ -169,7 +169,7 @@ function flocks(): FlockSpec[] {
     { kind: 'blackbird', count: 2, site: 0, flee: 5, restless: 40,
       perches: [{ area: [-2.0, -22.0, 10.8, -16.2] }, { area: [4.8, -15.5, 10.8, -7.0] }, hedges[2], roofEdges[0], roofEdges[3]] },
     { kind: 'robin', count: 1, site: 0, flee: 3, restless: 30,
-      perches: [{ area: [2.0, -13.5, 4.5, -10.6] }, { area: [-2.2, -14.0, 0.2, -6.0] }, { line: [v3(11.65, 1.86, -9), v3(11.65, 1.86, -2)] }, { point: v3(7.2, 1.88, -18.6) }] },
+      perches: [{ area: [2.0, -13.5, 4.5, -10.6] }, { area: [-2.2, -14.0, 0.2, -6.0] }, { line: [v3(11.65, 1.76, -9), v3(11.65, 1.76, -2)] }, { point: v3(7.2, 1.88, -18.6) }] },
     { kind: 'pigeon', count: 3, site: 0, flee: 6, restless: 70, perches: [...roofEdges.slice(0, 3), ...near(4.45, -3, 45), { area: [3.8, 13.0, 9.0, 16.8] }] },
     { kind: 'starling', count: 7, site: 0, flee: 5, restless: 45, together: true, perches: [...cable(35, 42), ...cable(15, 35)] },
     { kind: 'magpie', count: 2, site: 0, flee: 9, restless: 35, perches: [{ area: [-40, -24, -8, 10] }, { area: [-40, -60, -10, -30] }, hedges[1]] },

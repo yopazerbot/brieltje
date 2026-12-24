@@ -4,7 +4,7 @@ import { BARE_CUT, BARE_FRAGMENT_PARS, BARE_LOD, BARE_VERTEX, BARE_VERTEX_PARS, 
 import { spruceShareGlsl } from './cardTrees';
 
 /**
- * Leaves for the tree crowns and the leafy lumps on the hedges, so they read as foliage instead of
+ * Leaves for the tree crowns, so they read as foliage instead of
  * smooth green balls. One small tile of clumps of leaves, worked out once when the game starts
  * (nothing to download, a third of a megabyte on the graphics chip): grey for how light each leaf
  * is, the gaps between the clumps dark as deep in a crown, and in its alpha how far into a clump a

@@ -140,7 +140,8 @@ import { skidMarks } from './world/skidMarks';
 import { boxesOverlap, boxPoints, clearOfPortals, indoorName, makeIndoors } from '../shared/parking.mjs';
 import CARS from '../shared/car.json';
 import BIKES_DATA from '../shared/bike.json';
-import { buildHedges, buildTile, dipMesh, onTreesLeftOut, setTreeDetail, treeKey, treesLeftOut, waterMesh } from './world/surroundings';
+import { hedgeCardMesh } from './world/hedgeCards';
+import { buildTile, dipMesh, onTreesLeftOut, setTreeDetail, treeKey, treesLeftOut, waterMesh } from './world/surroundings';
 import { neverCards, treesMayPaint, unpaintedOut } from './world/leafCards';
 import { FLOAT, setWaterDetail, waterLevel, wetGround } from './world/water';
 import { buildHorizon } from './world/horizon';
@@ -654,8 +655,8 @@ const keyedMeshes = new Map<string, THREE.Object3D>(house.prisms.filter((p) => p
   home.add(mesh);
   return [p.k!, mesh];
 }));
-const hedgeLumps = buildHedges(house.prisms);
-home.add(hedgeLumps);
+const hedgeLeaves = hedgeCardMesh(house.prisms.filter((p) => p.m === 'hedge')); // the plot's hedges, on Medium and up
+home.add(hedgeLeaves);
 // The surroundings (Flemish open data: the neighbours' houses and roofs, roads, fields, hedges,
 // trees) in tiles of 200 m (world/tiles.ts), each hidden beyond the draw distance: the ring's now,
 // the village's once play has begun (loadVillage). The horizon moves with the eye.
@@ -744,7 +745,7 @@ function showPasture(q: string): void {
   pasture?.setQuality(q, phone);
 }
 // Blades of grass round the eye on Medium and up (world/grassTufts.ts).
-const grassTufts = new GrassTufts(groundShade.uniforms, grassMat, () => [built.group, hedgeLumps, doors.group, tiles.group, helis.pads]);
+const grassTufts = new GrassTufts(groundShade.uniforms, grassMat, () => [built.group, hedgeLeaves, doors.group, tiles.group, helis.pads]);
 scene.add(grassTufts.group);
 
 /**
@@ -764,7 +765,7 @@ applyLeafYear();
 patchFields(blockMaterial('field_soil', renderer).material as THREE.MeshStandardMaterial);
 /** The shading round the house: its shaders first, beside the page's work (the village is built meanwhile), then the bake. */
 const homeShaded = Promise.all([environmentReady, homeStreet.ready]).then(async () => {
-  const casters = [built.group, hedgeLumps, doors.group, tiles.group];
+  const casters = [built.group, hedgeLeaves, doors.group, tiles.group];
   tiles.showAll();
   groundShade.warm(renderer, scene, sun, casters, house.ground);
   await programsBuilt(renderer, soon);
@@ -1033,7 +1034,7 @@ const horseBreath = new HorseBreath(document.getElementById('hud')!); // the gal
 const doors = new Doors(house.doors, world, (name) => surfaceMaterial(name, renderer));
 home.add(doors.group);
 // The ground shading's shaders compile before its bake, in the background where the browser can (world/groundShade.ts warm).
-groundShade.warm(renderer, scene, sun, [built.group, hedgeLumps, doors.group, tiles.group], house.ground);
+groundShade.warm(renderer, scene, sun, [built.group, hedgeLeaves, doors.group, tiles.group], house.ground);
 // Party games the admin starts (multiplayer): hide and seek, tag, treasure hunt.
 const games = new Games();
 scene.add(games.group);
@@ -5959,7 +5960,7 @@ async function buildVillage(): Promise<void> {
     await between();
     tiles.showAll();
     for (const m of models) m.visible = true;
-    groundShade.bakeAll(renderer, scene, sun, [built.group, hedgeLumps, tiles.group], house.ground, phone ? 1024 : 2048);
+    groundShade.bakeAll(renderer, scene, sun, [built.group, hedgeLeaves, tiles.group], house.ground, phone ? 1024 : 2048);
   }
   village = 'ready';
   void homeBakeReady.then(releaseGroundClaims); // every surface is cut: the ground's claims go, but round the homes

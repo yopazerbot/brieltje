@@ -20,7 +20,7 @@ import { compileQuad } from './warmShaders';
  * ... texels), so the long shadows of a low sun cost no more than noon's.
  *
  * Four numbers per spot: S for noon's sun and for dusk's (the same compass side, lower), each once over everything and
- * once over what stands solid (no tree crowns, trunks, hedge lumps or posts). Between the two, a crown lets some sun
+ * once over what stands solid (no tree crowns, trunks or posts). Between the two, a crown lets some sun
  * through, as on the ground (world/groundShade.ts crownLight). The walls blend noon's into dusk's as far as the sun is
  * down, as the ground does; the night reads dusk's too (worked out once for dusk's sun; the night's moonlight stands
  * higher, world/weather.ts MOON_HEIGHT), but only NIGHT_KEEP of it.

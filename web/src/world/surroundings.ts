@@ -1,12 +1,12 @@
 import * as THREE from 'three';
-import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { terrain } from './terrain';
 import type { DipSpec, Opening, Prism, RoofSpec, Surroundings } from './houseData';
 import { blockMaterial, paint, prismGeometry, tintedMaterial } from './houseMeshes';
 import { solidNormals } from './normals';
 import type { Piece, TileData } from './tiles';
 import { fieldRows } from './fields';
-import { hedgeKind, hedgeYear, sway } from './wind';
+import { sway } from './wind';
 import { paneGeometry, paneLook, paneMaterial, porchPoolMaterial, COVER } from './windows';
 import { brickLook, byteAttribute, frameColour, glazeable, Houses, isBrick, renderable, roofLook, stable } from './facadeLook';
 import { brickSurface } from './brickSurface';
@@ -18,9 +18,8 @@ import { treeCrown, treeTrunk } from './vegetation';
 import { spaceTrees } from './treeSpacing';
 import { bakeStandIns } from './groundShade';
 import { cardCrown, cardTrunk, crownFit, FORK, HEIGHT, Kind, KINDS, splitWood, spotHash, TOP, TRUNK_OF, TRUNKS, treeKind, VARIANTS } from './cardTrees';
-import { hedgeCardMesh, hedgeCardPieces } from './hedgeCards';
+import { hedgeCardPieces } from './hedgeCards';
 import { potPieces, type DoorPot } from './doorPots';
-import { hedgeMean } from './hedgeLeaves';
 import { houseSpots, planeAt, type Light } from './houseOpenings';
 import { barkMaterial, cardsBuilt, enlist, leafCardMaterial, plainForBake, switchTrees, twigCardMaterial } from './leafCards';
 import { reflectionSkips } from './reflections';
@@ -698,29 +697,6 @@ function buildPosts(list: [number, number, number][], ground: number, inGarden: 
 }
 
 /**
- * A ball of leaves of radius `r`, lumpy but smooth: an icosphere with its points pushed in and out by
- * a wave over it, and indexed: every corner is worked out once instead of once per triangle. No
- * texture coordinates: the leaves (world/leaves.ts) are laid on from the sides.
- */
-function leafBall(r: number, detail: number, rand: () => number, lumpy = 1): THREE.BufferGeometry {
-  const g = new THREE.IcosahedronGeometry(r, detail);
-  g.deleteAttribute('uv');
-  g.rotateX(rand() * Math.PI).rotateY(rand() * Math.PI * 2);
-  const pos = g.attributes.position as THREE.BufferAttribute;
-  const nor = g.attributes.normal as THREE.BufferAttribute;
-  const w = rand() * 6;
-  for (let k = 0; k < pos.count; k++) {
-    const x = pos.getX(k) / r, y = pos.getY(k) / r, z = pos.getZ(k) / r;
-    const f = 1 + lumpy * (0.11 * Math.sin(x * 4.1 + w) * Math.sin(z * 3.7 + w * 2) + 0.07 * Math.sin(y * 5.3 + w * 3));
-    pos.setXYZ(k, x * r * f, y * r * f, z * r * f);
-    nor.setXYZ(k, x, y, z);
-  }
-  const out = mergeVertices(g);
-  g.dispose();
-  return out;
-}
-
-/**
  * Drawing order (opaque things go by material otherwise): walls and roofs first, then trees,
  * then the ground covers, then the lawn (main.ts). What a house hides is then not worked out first:
  * the graphics chip skips pixels behind what is already drawn.
@@ -760,8 +736,7 @@ function shapeFrom(into: THREE.BufferGeometry, from: THREE.BufferGeometry): THRE
 /**
  * The trees in full, or coarser on Low and on phones (Yoshi, 7 Nov 2026), where the triangles, not the pixels, set
  * the frame time: the near trees' crowns (round the house and the church) take the simple shape the far ones have
- * (180 triangles instead of 980), and the trunks lose their forks (20 instead of 60). The hedges' leafy lumps stay:
- * leaving out every other one saved 20k triangles and dotted the hedges' sides.
+ * (180 triangles instead of 980), and the trunks lose their forks (20 instead of 60).
  */
 /**
  * The trees left out round the house and the church (world/treeSpacing.ts), as "x,z": the cars' and bikes' trunk list
@@ -1385,73 +1360,3 @@ export function dipMesh(d: DipSpec, ground: number, material: THREE.Material): T
   return mesh;
 }
 
-/**
- * Hedges: the textured blocks get leafy lumps along the top and both sides,
- * so they read as clipped beech or privet instead of a box. One instanced
- * mesh for all lumps: balls of 20 triangles, smooth, with leaves (world/leaves.ts) that
- * give them a ragged outline.
- */
-export function buildHedges(prisms: Prism[]): THREE.Object3D {
-  const LUMP = new THREE.Color('#7fa06a').multiply(new THREE.Color().setRGB(...hedgeMean()));
-  let shape = 11;
-  const lump = leafBall(1, 0, () => ((shape = (shape * 16807) % 2147483647) / 2147483647), 0.6);
-  const spots: THREE.Matrix4[] = [];
-  const colors: THREE.Color[] = [];
-  const kinds: number[] = []; // each lump its block's kind (world/wind.ts hedgeKind)
-  let seed = 7;
-  const rand = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-  const q = new THREE.Quaternion();
-  for (const p of prisms) {
-    if (p.m !== 'hedge') continue;
-    const ring = p.p[0].map(([x, z]) => new THREE.Vector2(x, z));
-    // The long side of the (rectangular) hedge block and its width.
-    let best = 0;
-    for (let i = 0; i < ring.length; i++) if (ring[i].distanceTo(ring[(i + 1) % ring.length]) > ring[best].distanceTo(ring[(best + 1) % ring.length])) best = i;
-    const a = ring[best];
-    const b = ring[(best + 1) % ring.length];
-    const c = ring[(best + 2) % ring.length];
-    const dir = b.clone().sub(a);
-    const length = dir.length();
-    dir.normalize();
-    const across = c.clone().sub(b);
-    const width = across.length();
-    across.normalize();
-    const mid = (t: number, side: number) => a.clone().addScaledVector(dir, t).addScaledVector(across, width / 2 + side * (width / 2 - 0.02));
-    for (let t = 0.1; t < length - 0.05; t += 0.3) {
-      // Half sunk into the block: the texture still shows between them.
-      const places: [THREE.Vector2, number][] = [];
-      for (const off of [-0.5, 0.5]) places.push([mid(t + (rand() - 0.5) * 0.1, off), p.y1 - 0.05 + (rand() - 0.5) * 0.04]);
-      // Three on each side, anywhere up it (one in each third, so none bare), and anywhere along this step: at three
-      // fixed heights they stood in three neat rows the whole length of a hedge.
-      for (const side of [-1, 1]) for (const third of [0, 1, 2]) places.push([mid(t + (rand() - 0.5) * 0.3, side), p.y0 + (p.y1 - p.y0) * (0.14 + (third + rand()) * 0.28)]);
-      for (const [pt, y] of places) {
-        const r = 0.075 + rand() * rand() * 0.15; // many small, a few big
-        q.setFromEuler(new THREE.Euler(rand() * 3, rand() * 3, rand() * 3));
-        spots.push(new THREE.Matrix4().compose(new THREE.Vector3(pt.x, y, pt.y), q, new THREE.Vector3(r, r * 0.85, r)));
-        // The green of the hedge's face behind it (world/hedgeLeaves.ts), a little lighter (it stands out into the light).
-        const patch = 0.5 + 0.5 * Math.sin(pt.x * 0.23 + pt.y * 0.19);
-        colors.push(LUMP.clone().multiplyScalar(1.05 + patch * 0.3 + rand() * 0.2));
-        kinds.push(hedgeKind(p));
-      }
-    }
-  }
-  const mat = new THREE.MeshStandardMaterial({ roughness: 0.95 });
-  sway(mat, 0.06, 0.05);
-  leafy(mat, 1, 0.6); // a tile of leaves 1 m across: clumps of about 14 cm, a clipped hedge's small leaves
-  hedgeYear(mat); // through the year as the hedge's face (world/wind.ts), by its block's kind
-  lump.setAttribute('hedgeKind', new THREE.InstancedBufferAttribute(new Float32Array(kinds.length ? kinds : [0]), 1));
-  const mesh = new THREE.InstancedMesh(lump, mat, Math.max(1, spots.length));
-  spots.forEach((m, i) => {
-    mesh.setMatrixAt(i, m);
-    mesh.setColorAt(i, colors[i]);
-  });
-  mesh.count = spots.length;
-  mesh.receiveShadow = true; // the hedge block itself casts the shadow
-  mesh.userData.material = 'hedge';
-  mesh.userData.ignoreRay = false;
-  mesh.computeBoundingSphere();
-  // Medium and up, sprigs of leaves out of their sides and tops too (world/hedgeCards.ts).
-  const group = new THREE.Group();
-  group.add(mesh, hedgeCardMesh(prisms.filter((p) => p.m === 'hedge')));
-  return group;
-}

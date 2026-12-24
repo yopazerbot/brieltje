@@ -78,7 +78,7 @@ const SPECS: Record<string, MatSpec> = {
   nb_grey: { tex: 'nb_brick', tint: '#a39c93' },
   nb_dark: { tex: 'nb_brick', tint: '#4b4a49' }, // anthracite or black brick, blue-stone plinths
   nb_roof: { tint: '#45403c', rough: 0.9 },
-  nb_hedge: { tex: 'hedge', tint: '#7fa06a', normalScale: 1.5 }, // between gardens (no leafy lumps: there are kilometres)
+  nb_hedge: { tex: 'hedge', tint: '#7fa06a', normalScale: 1.5 }, // between gardens
   kerb: { tex: 'concrete', tint: '#dcd8d0', normalScale: 0.5 }, // concrete edge strip along the road
   // The streets in detail (world/roadDetail.ts): concrete slabs, asphalt and concrete tiles, tinted per vertex
   rd_concrete: { tex: 'road_concrete', tint: '#c9c3b5', normalScale: 1 },
