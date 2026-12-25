@@ -4,7 +4,7 @@ import { idle } from '../startWarm';
 import { cafeArt, tileAt } from './cafeArt';
 import { readLight } from './cafeLight';
 import { groundNoise } from './groundNoise';
-import { powerLeft } from './power';
+import { powerLeft, roomLight } from './power';
 import { lampGlow, litPart, NO_SUN, part } from './walkIn';
 import { programsBuilt, warmCubeLight } from './warmShaders';
 
@@ -551,7 +551,7 @@ vGrain = grain; vSide = side; vMade = made; vLook = look; vUvM = uv; vPic = pic;
     if (!fine) return;
     const day = Math.max(0.015, 1 - night);
     (this.uniforms.cafeDay.value as THREE.Color).setRGB(0.86 * day, 0.93 * day, day);
-    this.uniforms.cafeLamps.value = (0.92 - 0.42 * night) * powerLeft.value; // the eye opens up at night (world/weather.ts): as strong as by day, the rooms burnt out
+    this.uniforms.cafeLamps.value = (0.92 - 0.42 * night) * roomLight(); // the eye opens up at night (world/weather.ts): as strong as by day, the rooms burnt out
     this.panes.color.setRGB(2.4 * day, 2.6 * day, 2.8 * day);
     this.since += dt;
     if (!inside || this.since < 1.5) return;

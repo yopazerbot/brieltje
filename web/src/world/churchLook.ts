@@ -600,7 +600,7 @@ export class ChurchLook {
    * `through`: how much of the game's own sun is drawn falling in by the doors.
    */
   day(night: number, sun: number, through: number, tint: THREE.Color): void {
-    this.gains.lamps = THREE.MathUtils.lerp(GAINS.lamps, EVENING.lamps, night) * powerLeft.value; // on a horror night the candles are left
+    this.gains.lamps = THREE.MathUtils.lerp(GAINS.lamps, EVENING.lamps, night); // on a horror night only the candles are left (cafeRoomsLook.ts day)
     this.gains.flames = THREE.MathUtils.lerp(GAINS.flames, EVENING.flames, night);
     this.rooms.day(night, sun, through);
     (this.uniforms.chSunlight.value as THREE.Color).copy(SUNLIGHT).multiply(tint).multiplyScalar(sun);

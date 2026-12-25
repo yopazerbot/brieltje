@@ -560,7 +560,7 @@ export class CafeRooms {
     const way = this.at.copy(sun.position).sub(sun.target.position).normalize();
     const share = Math.min(1, sun.intensity / WINTER_SUN) * (1 - night) * Math.max(0, way.dot(SUN)) ** 3;
     this.glow += ((this.inside ? 1 : 1 + ((this.spec.glow ?? 1) - 1) * night) - this.glow) * (1 - Math.exp(-dt * EYE));
-    d.look.day(night, share, this.inside ? 1 : 1 - THREE.MathUtils.smoothstep(far, SUN_NEAR, SUN_FAR), this.glow * powerLeft.value);
+    d.look.day(night, share, this.inside ? 1 : 1 - THREE.MathUtils.smoothstep(far, SUN_NEAR, SUN_FAR), this.glow);
     d.look.tick(now);
   }
 

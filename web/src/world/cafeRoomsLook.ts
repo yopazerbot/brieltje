@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { groundNoise } from './groundNoise';
 import { LAMP_TONE } from './lampTone';
-import { powerLeft } from './power';
+import { powerLeft, roomLight } from './power';
 import { softCut } from './softCut';
 import { OWN_GLASS, OWN_GLASS_OUT, OWN_THINGS, TILE_PARS, TILE_SHELL } from './cafeTiles';
 import type { Bunch, PackHead } from './cafeRoomsPack';
@@ -715,7 +715,7 @@ export class CafeRoomsLook {
     const wide = open + (1 - open) * night;
     const own = this.extra?.gains ?? PLAIN;
     const day = Math.max(0.015, 1 - night) * wide * own.sky;
-    const lamps = LAMPS * (0.92 - 0.42 * night) * (this.byDay ? 1 : lit) * from * own.lamps; // the eye opens up at night (world/weather.ts)
+    const lamps = LAMPS * (0.92 - 0.42 * night) * (this.byDay ? 1 : lit) * from * own.lamps * roomLight(!this.pictures.seen); // the eye opens up at night (world/weather.ts)
     if (this.byDay) this.byDay.forEach((v, i) => (this.on[i] = v + (1 - v) * lit));
     this.evening.value = this.byDay ? lit : 1;
     if (this.byDay) this.hue.value.copy(USED_TO);

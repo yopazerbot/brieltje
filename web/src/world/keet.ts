@@ -5,7 +5,7 @@ import type { Glass } from './glass';
 import { groundLayers, RANK } from './groundLayers';
 import type { CafeLook } from './cafeLook';
 import type { CafeTerrace } from './cafeTerrace';
-import { powerLeft } from './power';
+import { powerLeft, roomLight } from './power';
 import { dayNow } from './season';
 import type { Prism } from './houseData';
 import type { IndoorLight } from './indoorLight';
@@ -361,7 +361,7 @@ export class KeetLife {
     const on = inside && this.lightsOn;
     this.lit += ((on ? 1 : 0) - this.lit) * (1 - Math.exp(-dt * 3));
     if (this.lit < 0.01 && !on) this.lit = 0;
-    const cd = this.lit * (LAMP_DAY + (LAMP_NIGHT - LAMP_DAY) * night) * powerLeft.value;
+    const cd = this.lit * (LAMP_DAY + (LAMP_NIGHT - LAMP_DAY) * night) * roomLight();
     for (const l of this.lights) l.intensity = cd;
     if (this.glass) this.glass.emissive.copy(PANE_GLOW).multiplyScalar(inside ? 0 : PANE_NIGHT * lamps);
     if (this.patch) {

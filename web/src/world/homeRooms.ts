@@ -623,7 +623,7 @@ export class HomeRooms {
     }
     d.panes.inside(inside);
     const evening = THREE.MathUtils.smoothstep(night, 0.05, 0.5);
-    const lit = (head.byDay ? evening : LAMPS_DAY + (1 - LAMPS_DAY) * evening) * powerLeft.value;
+    const lit = head.byDay ? evening : LAMPS_DAY + (1 - LAMPS_DAY) * evening;
     this.out += ((inside ? 0 : 1) - this.out) * (1 - Math.exp(-USED * Math.min(1, Math.max(0, now - this.then))));
     this.then = now;
     d.look.day(night, share, inside ? 1 : 1 - THREE.MathUtils.smoothstep(far, SUN_NEAR, SUN_FAR), lit, head.open, 1 + (FROM_OUTSIDE - 1) * evening * this.out);
