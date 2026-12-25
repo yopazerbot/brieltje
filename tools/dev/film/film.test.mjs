@@ -5,6 +5,7 @@ import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import { ownClock } from './clock.mjs';
 import { facts } from './facts.mjs';
+import { leaps } from './jumps.mjs';
 import { aim, cameraWay, curve, eased, fovOf, moments, motion, onLens, rising, strewn, track } from './path.mjs';
 import * as sound from './sound.mjs';
 
@@ -15,6 +16,14 @@ test('a lens gives its own angle along the longer side, whichever way the pictur
   near(fovOf(24, 1080, 1920), 73.74, 0.01);
   near(fovOf(24, 1920, 1080), 45.75, 0.01);
   near(fovOf(35, 1000, 1000), 54.43, 0.01);
+});
+
+test('a picture that is not like its neighbours is found, also in a quick shot, and a shot that only quickens has none', () => {
+  const steps = (v) => v.map((by, i) => [i / 30, by]);
+  assert.deepEqual(leaps(steps([0.4, 0.5, 0.4, 3, 0.5, 0.4, 0.5])).map(([, by]) => by), [3]);
+  assert.deepEqual(leaps(steps([13, 14, 14, 53.6, 48.5, 15, 15, 15])).map(([, by]) => by), [53.6, 48.5]);
+  assert.deepEqual(leaps(steps([0, 0, 0.1, 0.4, 1, 2, 3, 4, 5, 6, 6, 5, 3, 1, 0.3, 0])), []);
+  assert.deepEqual(leaps(steps([0.2, 9])), []); // too short to say
 });
 
 test('aim is the way the game looks: yaw 0 along -z, up is up', () => {

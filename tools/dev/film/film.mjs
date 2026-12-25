@@ -45,6 +45,7 @@ import { extname, join, normalize, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { launch, localOnly, options, startGame } from '../cdp.mjs';
 import { ownClock } from './clock.mjs';
+import { jumps } from './jumps.mjs';
 import { cameraWay, motion } from './path.mjs';
 
 const HERE = fileURLToPath(new URL('.', import.meta.url));
@@ -209,6 +210,8 @@ async function take(shot) {
   } else if (!only) renameSync(f, there);
   if (s.stage !== 'failed') say(`${shot.name}: ${s.done} pictures of ${own.W} x ${own.H} (ready in ${Math.round(s.dressed / 1000)} s, filmed in ${Math.round(s.rolled / 1000)} s, ${Math.round(s.rolled / s.done)} ms each)${only ? '' : `, ${(statSync(there).size / 1e6).toFixed(1)} MB`}`);
   if (errors.length) say(`errors in the page: ${errors.join(' | ').slice(0, 500)}`);
+  const leaps = s.stage === 'failed' || only ? [] : await jumps(there, o.ffmpeg);
+  if (leaps.length) say(`${shot.name}: IT JUMPS at ${leaps.map(([t, by]) => `${t.toFixed(2)} s (${by.toFixed(1)})`).join(', ')}: look at the pictures there`);
 }
 let left = 0; // not begun: there was no time for them
 try {
