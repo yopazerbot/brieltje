@@ -2099,7 +2099,7 @@ export class Horde {
     for (const [k, c] of this.worn) if (c < 0.2) this.worn.delete(k); else this.worn.set(k, c / 2);
     this.plan();
     // Which of its regular zombies throw stones: by the wave's own dice (a duel's rooms get the same ones), spread over it, never the first nor the last.
-    const throwers = throwersOf(this.wave, this.toSpawn, this.kind);
+    const throwers = throwersOf(this.wave, this.toSpawn, this.kind, this.players);
     this.hurls = Array.from({ length: throwers }, (_, i) => Math.floor(((i + 0.2 + 0.6 * this.mix()) / throwers) * this.toSpawn));
     this.out = 0;
     ev.push({ type: 'wave', wave: this.wave, count: this.toSpawn + this.bigs, big: this.bigs > 0, bigs: this.bigs, runners: this.runners, sort: this.kind });
@@ -3080,7 +3080,7 @@ export class Horde {
         const [e0, e1] = STONE.every;
         Object.assign(z, {
           aim: { name: p.name, k, x: p.x, y: p.y, z: p.z, seen: true }, act: 'attack', actAt: now, until: now + STONE.wind + STONE.after, struck: false, speed: 0,
-          stoneAt: now + e0 + (e1 - e0) * this.rand(),
+          stoneAt: now + (e0 + (e1 - e0) * this.rand()) * (1 + STONE.alone / Math.max(1, this.players)),
         });
         return [z.x, z.z, 0];
       }

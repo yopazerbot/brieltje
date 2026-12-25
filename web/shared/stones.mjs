@@ -13,10 +13,12 @@ export const STONE = {
   far: 24,
   close: 5,
   fog: 14,
-  /** ms: from its feet planted to the stone leaving its hand; what it takes to come out of the throw; between two throws of one */
+  /** ms: from its feet planted to the stone leaving its hand; to come out of the throw and take the next one from its sack (it stands still: a mark); between two throws of one */
   wind: 900,
-  after: 600,
+  after: 1300,
   every: [4000, 6000],
+  /** That share longer with one player, half of it with two, and so on: alone every stone is for you */
+  alone: 0.6,
   /**
    * s in the air to someone `near` and `far` m off (on level ground, some 10 to 17 m/s out of the hand). By time and not by
    * speed: at 15 m/s a stone from 9 m is there in 0.6 s, before anyone has seen it and stepped aside.
@@ -54,10 +56,14 @@ export const STONE = {
   last: 2,
 };
 
-/** Throwers among the `size` regular zombies of wave `n`: one from wave STONE.from, one more every second wave, none in a rush. */
-export function throwersOf(n, size, kind = 'plain') {
+/**
+ * Throwers among the `size` regular zombies of wave `n`, none in a rush. For four players one from wave STONE.from on and one
+ * more every second wave; for more players as many times that, or most of them would never see one; for fewer it grows slower.
+ */
+export function throwersOf(n, size, kind = 'plain', players = 4) {
   if (n < STONE.from || size < 4 || kind === 'rush') return 0;
-  return Math.min(1 + Math.floor((n - STONE.from) / 2), Math.max(1, Math.round(size * STONE.share)));
+  const k = Math.max(1, players) / 4, more = (n - STONE.from) / 2;
+  return Math.min(k > 1 ? Math.round((1 + Math.floor(more)) * k) : 1 + Math.floor(more * Math.min(1, k + 0.25)), Math.max(1, Math.round(size * STONE.share)));
 }
 
 /** How many of them may be up at once with `players` who fight: one for every three, never more than STONE.most. */

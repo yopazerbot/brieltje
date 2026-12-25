@@ -2,7 +2,7 @@
 
 export const STONE: {
   near: number; far: number; close: number; fog: number;
-  wind: number; after: number; every: [number, number];
+  wind: number; after: number; every: [number, number]; alone: number;
   air: [number, number]; drop: number; fastest: number; g: number;
   size: number; body: number; shot: number; hand: [number, number, number];
   damage: [number, number]; shove: number; miss: [number, number, number]; lead: number; aloft: number; spare: number; lag: number;
@@ -23,7 +23,7 @@ export interface StoneWorld {
   door?: ((ax: number, az: number, bx: number, bz: number, y: number) => boolean) | null;
 }
 
-export function throwersOf(n: number, size: number, kind?: string): number;
+export function throwersOf(n: number, size: number, kind?: string, players?: number): number;
 export function throwersUp(players: number): number;
 export function airTime(d: number, h?: number): number;
 export function throwTo(s: Flight, x: number, y: number, z: number, t: number): boolean;

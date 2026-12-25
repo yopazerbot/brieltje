@@ -34,11 +34,11 @@ const edge = makeBounds([[-60, -60], [60, -60], [60, 60], [-60, 60]]);
 const field = (prisms = []) => makeNav({ prisms, height: () => 0, edge });
 const OPEN = field();
 const player = (x, z, name = 'p', more = {}) => ({ name, x, y: 0, z, alive: true, fighter: true, safe: false, ...more });
-/** A horde in wave `wave` with nobody of its own left to come out, but `coming` said to be. */
-function horde(nav, { wave = 8, coming = 5, seed = 3, ...more } = {}) {
+/** A horde in wave `wave` for `players` with nobody of its own left to come out, but `coming` said to be. */
+function horde(nav, { wave = 8, coming = 5, seed = 3, players = 4, ...more } = {}) {
   const h = new Horde(nav, nav.spawnSpots(), { home: { x: 0, z: 0 }, rand: dice(seed), ...more });
   h.start(0);
-  Object.assign(h, { phase: 'wave', wave, players: 1, toSpawn: coming, bigs: 0, nextSpawn: Infinity, kind: 'plain', hurls: [] });
+  Object.assign(h, { phase: 'wave', wave, players, toSpawn: coming, bigs: 0, nextSpawn: Infinity, kind: 'plain', hurls: [] });
   return h;
 }
 let shape = null;
@@ -128,11 +128,13 @@ test('what stands in its way: a wall and its side, a wall\'s top, a pane (until 
   assert.equal(pathEnd({ ...world([]), blocks: [blocksOf(house, { panes: 0 })] }, s).glass, -1);
 });
 
-test('how many throw: none before wave 4, one then, slowly more, none in a rush; one up for every three players, never more than five', () => {
+test('how many throw: none before wave 4, one then, slowly more, with the group; none in a rush; one up for every three players, never more than five', () => {
   assert.deepEqual([1, 2, 3, 4, 5, 6, 8, 10].map((n) => throwersOf(n, 100)), [0, 0, 0, 1, 1, 2, 3, 4]);
+  assert.deepEqual([4, 6, 8, 10, 12].map((n) => throwersOf(n, waveSize(n, 1), 'plain', 1)), [1, 1, 2, 2, 3], 'alone');
+  assert.deepEqual([4, 6, 8, 10].map((n) => throwersOf(n, waveSize(n, 15), 'plain', 15)), [4, 8, 11, 15], 'fifteen');
   assert.equal(throwersOf(8, 100, 'rush'), 0);
   assert.equal(throwersOf(30, 3), 0);
-  for (let n = 4; n < 60; n++) for (const p of [1, 4, 8, 15, 30]) assert.ok(throwersOf(n, waveSize(n, p)) <= Math.max(1, Math.round(waveSize(n, p) * STONE.share)));
+  for (let n = 4; n < 60; n++) for (const p of [1, 4, 8, 15, 30]) assert.ok(throwersOf(n, waveSize(n, p), 'plain', p) <= Math.max(1, Math.round(waveSize(n, p) * STONE.share)));
   assert.deepEqual([1, 2, 3, 4, 6, 7, 8, 12, 15, 20, 30].map(throwersUp), [1, 1, 1, 2, 2, 3, 3, 4, 5, 5, 5]);
 });
 
@@ -154,6 +156,18 @@ test('its arm goes back for 0.9 s before the stone leaves it, 4 to 6 s between t
   assert.ok(thrown[0] >= STONE.spare, 'none in the first 8 s');
   assert.ok(wind.every((ms) => ms >= STONE.wind && ms <= STONE.wind + 100), `arm back for ${wind.join(', ')} ms`);
   for (let i = 1; i < thrown.length; i++) assert.ok(thrown[i] - thrown[i - 1] >= STONE.every[0], `${thrown[i] - thrown[i - 1]} ms between two`);
+});
+
+test('alone every stone is for you: more time between two throws than in a group', () => {
+  const gaps = (players) => {
+    const h = horde(OPEN, { players }), at = [];
+    put(h, 0, 15, { top: 0.001 });
+    run(h, [player(0, 0)], 200, (now, ev) => { if (ev.some((e) => e.type === 'stone')) at.push(now); });
+    return at.slice(1).map((t, i) => t - at[i]);
+  };
+  const [one, eight] = [gaps(1), gaps(8)], mean = (l) => l.reduce((a, b) => a + b, 0) / l.length;
+  assert.ok(Math.min(...one) >= STONE.every[0] * (1 + STONE.alone), `${Math.min(...one)} ms`);
+  assert.ok(mean(one) > 1.35 * mean(eight), `${mean(one).toFixed(0)} against ${mean(eight).toFixed(0)} ms`);
 });
 
 /** Of about `n` stones at one player who does `move(p, since the stone left, dt)`: how many hit, and the health each took. */
@@ -341,7 +355,7 @@ test('a wave has as many zombies as before, its throwers in walkers\' places, th
   };
   const [blue, red] = [play(1), play(2)];
   assert.equal(blue.kinds.length, waveSize(6, 2));
-  assert.equal(blue.kinds.filter((k) => k === 'throws').length, throwersOf(6, waveSize(6, 2)));
+  assert.equal(blue.kinds.filter((k) => k === 'throws').length, throwersOf(6, waveSize(6, 2), 'plain', 2));
   assert.deepEqual(blue.kinds, red.kinds);
   assert.ok(blue.most <= throwersUp(2) && red.most <= throwersUp(2));
   assert.notEqual(blue.kinds[0], 'throws');
