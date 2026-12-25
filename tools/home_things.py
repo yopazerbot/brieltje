@@ -411,6 +411,7 @@ def desk(k, w=1.6, d=0.7, h=0.745, top="oak_light", side=1):
             k.box(x - 0.015, x + 0.015, y, y + 0.03, -d / 2 + 0.065, d / 2 - 0.065, "black_metal", r=0.002)
     x = side * (w / 2 - 0.33)
     k.box(x - 0.2, x + 0.2, 0.06, h - 0.06, -d / 2 + 0.08, d / 2 - 0.06, "matt_white", r=0.003)
+    k.box(x - 0.17, x + 0.17, h - 0.062, h - 0.027, -d / 2 + 0.12, d / 2 - 0.1, "black_metal", r=0.001)  # it hangs from the top
     for i in range(3):
         y = 0.07 + i * 0.205
         k.box(x - 0.196, x + 0.196, y, y + 0.198, -d / 2 + 0.06, -d / 2 + 0.079, "matt_white", r=0.002)
@@ -491,6 +492,7 @@ def dome_pendant(k, drop=1.0, r=0.2, w=1.0):
     k.lathe(pr, "black_metal", 36, hard=1.2)
     k.lathe([(0, y + 0.158), (0.034, y + 0.158), (r * 0.39, y + 0.149), (r * 0.68, y + 0.125), (r * 0.88, y + 0.087), (r * 0.965, y + 0.044), (r * 0.985, y + 0.001), (r, y)], "gold_in", 36, hard=1.2)
     k.ball(0.032, "bulb_warm", 0, y + 0.085, 0, 12, 8)
+    k.lathe([(0.012, y + 0.112), (0.0175, y + 0.114), (0.0175, y + 0.158), (0.012, y + 0.16)], "black_metal", 14, hard=0.8)
     k.lamp("dome", 0, y + 0.07, 0, w=w)
 
 
@@ -516,6 +518,7 @@ def floor_lamp(k, h=1.62, w=1.0):
     """A reading lamp: a slim black stand that leans over, a linen shade."""
     k.lathe([(0, 0), (0.14, 0), (0.14, 0.012), (0.132, 0.018), (0, 0.018)], "black_metal", 28, 0, 0.12)
     bent(k, [(0, 0.015, 0.12), (0, 0.7, 0.13), (0, h - 0.12, 0.1), (0, h, 0.0), (0, h - 0.03, -0.05)], 0.0085, "black_metal", 7, 8)
+    dowel(k, (0, h - 0.028, -0.05), (0, h - 0.13, -0.06), 0.006, "black_metal", 8)
     shade(k, 0.0, h - 0.3, -0.06, 0.13, 0.19, 0.24)
     k.lamp("shade", 0, h - 0.17, -0.06, w=w)
 
@@ -535,6 +538,7 @@ def table_lamp(k, mat="ceramic_sand", h=0.46, w=1.0):
     """A table lamp: a turned clay foot, a linen shade."""
     side = curve([(0.052, 0.0, 0), (0.078, 0.032, 0), (0.088, 0.08, 0), (0.073, 0.14, 0), (0.036, 0.19, 0), (0.017, 0.215, 0), (0.012, 0.25, 0)], 4)
     k.lathe([(0, 0), *[(x, y) for x, y, _ in side], (0, 0.25)], mat, 32, hard=1.0)
+    dowel(k, (0, 0.245, 0), (0, h - 0.018, 0), 0.0042, "brass", 8)
     shade(k, 0, h - 0.2, 0, 0.09, 0.145, 0.2)
     if h > 0.3:
         dowel(k, (0, 0.245, 0), (0, h - 0.019, 0), 0.0035, "steel", 7)                 # what carries the shade
@@ -568,7 +572,12 @@ def ceiling_disc(k, r=0.2, w=1.3, colour=None):
 
 def paper_lamp(k, drop=0.7, r=0.26, w=1.5):
     """A round paper lamp with its thin hoops."""
-    dowel(k, (0, 0, 0), (0, -drop + r, 0), 0.0028, "linen_natural", 6)
+    neck, rim_ = -drop + 0.92 * r * math.sin(0.44 * math.pi), r * math.cos(0.44 * math.pi)
+    dowel(k, (0, 0, 0), (0, neck - 0.03, 0), 0.0028, "linen_natural", 6)
+    k.lathe([(0, neck - 0.075), (0.017, neck - 0.075), (0.017, neck - 0.028), (0, neck - 0.024)], "matt_white", 12, hard=0.8)
+    for q in range(3):
+        a = q * 2 * math.pi / 3
+        dowel(k, (0, neck - 0.03, 0), (rim_ * math.cos(a), neck, rim_ * math.sin(a)), 0.0013, "steel", 4)
     k.lathe([(0, 0), (0.05, 0), (0.05, -0.02), (0, -0.02)][::-1], "matt_white", 18)
     a = np.linspace(-0.44 * math.pi, 0.44 * math.pi, 41)
     pr = [(r * math.cos(t) * (1 + (0.004 if i % 2 else 0)), -drop + 0.92 * r * math.sin(t)) for i, t in enumerate(a)]
@@ -1006,10 +1015,10 @@ def kettle(k, mat="graphite"):
     bent(k, [(-0.072, 0.07, 0), (-0.115, 0.11, 0), (-0.13, 0.17, 0)], 0.009, mat, 4, 9)
 
 
-def coffee_maker(k):
+def coffee_maker(k, mat="steel"):
     """An espresso maker with its filter holder and drip tray."""
-    k.box(-0.14, 0.14, 0, 0.36, 0.02, 0.2, "steel", r=0.012)
-    k.box(-0.14, 0.14, 0.24, 0.36, -0.14, 0.03, "steel", r=0.012)
+    k.box(-0.14, 0.14, 0, 0.36, 0.02, 0.2, mat, r=0.012)
+    k.box(-0.14, 0.14, 0.24, 0.36, -0.14, 0.03, mat, r=0.012)
     k.box(-0.135, 0.135, 0, 0.045, -0.15, 0.03, "steel_dark", r=0.004)
     for i in range(9):
         k.box(-0.12 + i * 0.029, -0.112 + i * 0.029, 0.045, 0.049, -0.14, 0.01, "steel", r=0)
@@ -1241,12 +1250,12 @@ def coat(k, mat="wool_grey", color=None, long=0.95, seed=1):
         k.sheet(lambda u, v, s=s: at(-math.pi / 2 + s * (0.5 + 0.55 * u), 0.565 + 0.05 * v - 0.02 * u, 0.003 + 0.006 * math.sin(math.pi * (0.1 + 0.6 * v))), 6, 3, mat, out=inside, color=color)
         # A sleeve: from the shoulder's seam limp down its side, creased at the elbow, its cuff turned a little in.
         rings = []
-        for q in np.linspace(0, 1, 13):
+        for q in (0, 0.02, 0.05, *np.linspace(0, 1, 13)[1:]):              # its top closes round, within the shoulder
             x = s * float(np.interp(q, (0, 0.12, 0.3, 0.6, 1), (0.115, 0.168, 0.2, 0.212, 0.196)))
             z = -float(np.interp(q, (0, 0.2, 0.6, 1), (0.062, 0.076, 0.1, 0.112)))
-            r = float(np.interp(q, (0, 0.1, 0.35, 0.92, 0.94, 1), (0.036, 0.052, 0.054, 0.043, 0.046, 0.045)))
+            r = float(np.interp(q, (0, 0.02, 0.05, 0.1, 0.35, 0.92, 0.94, 1), (0.007, 0.03, 0.043, 0.052, 0.054, 0.043, 0.046, 0.045)))
             crease = 0.13 * math.exp(-((q - 0.5) / 0.2) ** 2)
-            rings.append([(x + r * 0.86 * math.cos(a) * (1 + crease * math.sin(26 * q + 2 * a + ph[2])), -0.075 - 0.6 * q - 0.02 * math.cos(a) * s * (1 - q), z + r * math.sin(a) * (1 + crease * math.cos(23 * q + a + ph[1]))) for a in np.linspace(0, 2 * math.pi, 17)[:-1]])
+            rings.append([(x + r * 0.86 * math.cos(a) * (1 + crease * math.sin(26 * q + 2 * a + ph[2])), -0.108 - 0.567 * q - 0.02 * math.cos(a) * s * (1 - q), z + r * math.sin(a) * (1 + crease * math.cos(23 * q + a + ph[1]))) for a in np.linspace(0, 2 * math.pi, 17)[:-1]])
         loft(k, rings, mat, color)
 
 
@@ -1266,8 +1275,13 @@ def coat_hooks(k, w=1.7, n=5):
     if n == 5:
         with k.at(xs[1], y + 0.015, -0.07):
             f = ripple(8, 0.1, 0.4)
-            for s, L in ((-1, 0.72), (1, 0.58)):
-                k.sheet(lambda a, b, s=s, L=L: (s * (0.03 + 0.05 * a) + 0.01 * f(a, b * 2), -L * b + 0.012 * (1 - b), -0.012 - 0.03 * math.sin(a * 6 + s) * 0.5 - 0.01 * s), 6, 9, "knit_rust", both=True)
+
+            def scarf(a, b):
+                t = b * 1.3 - 0.58                                             # along it, 0 where it lies over the hook
+                out = min(1.0, abs(t) / 0.3)
+                return (a - 0.5) * (0.035 + 0.06 * out) + 0.034 * math.tanh(t / 0.07) + 0.008 * f(a, t * 2) * out, 0.012 - math.sqrt(t * t + 0.0004) + 0.02 - 0.012 * abs(a - 0.5) * (1 - out), \
+                    -0.012 - 0.016 * math.tanh(t / 0.05) - 0.012 * math.sin(a * 6 + b) * out
+            k.sheet(scarf, 6, 26, "knit_rust", both=True)
 
 
 def basket(k, w=0.36, d=0.26, h=0.2, mat="wicker", fill=None):
@@ -1316,6 +1330,10 @@ def drying_rack(k):
     for z in (-0.28, 0.28):
         for s in (-1, 1):
             dowel(k, (-0.62 * s, 0.0, z), (0.52 * s, 0.92, z), 0.0075, m, 6)
+    for z in (-0.3, 0.3):
+        dowel(k, (-0.525, 0.92, z), (0.525, 0.92, z), 0.0065, m, 6)
+        for s in (-1, 1):
+            dowel(k, (-0.62 * s, 0.006, -abs(z)), (-0.62 * s, 0.006, abs(z)), 0.0065, m, 6) if z > 0 else None
     for i in range(9):
         dowel(k, (-0.52 + i * 0.13, 0.92, -0.3), (-0.52 + i * 0.13, 0.92, 0.3), 0.004, m, 5)
     for x, w, h, mm, s in ((-0.39, 0.42, 0.5, "towel", 3), (-0.13, 0.36, 0.36, "linen_sage", 4), (0.13, 0.44, 0.6, "linen_white2", 5), (0.39, 0.4, 0.44, "towel_grey", 6)):
@@ -1584,8 +1602,10 @@ def half_lining(k, w, h, thick, mat="door_white", face=0.055, stop=False):
     strip the leaf closes against, on the side it does not open to: the next room does not shine round a shut door."""
     k.slim = True
     t, d = 0.018, thick / 2 + 0.008
-    if stop:
-        out, z0, z1 = 0.013, -min(d - 0.001, 0.046), -0.0215
+    # That strip once more, a hair smaller, in the half on the leaf's other side: the room behind a shut door is not drawn, and
+    # past the leaf's edge one would see out of doors.
+    if stop or d > 0.045:
+        out, z0, z1 = (0.013, -min(d - 0.001, 0.046), -0.0215) if stop else (0.012, 0.0225, min(d - 0.002, 0.045))
         for x0, x1 in ((t - 0.003, t - 0.002 + out), (w - t + 0.002 - out, w - t + 0.003)):
             k.box(x0, x1, 0, h - t, z0, z1, mat, r=0.0015, grain="y")
         k.box(t - 0.002 + out, w - t + 0.002 - out, h - t - out, h - t + 0.001, z0, z1, mat, r=0.0015)
