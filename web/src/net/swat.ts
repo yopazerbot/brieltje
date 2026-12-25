@@ -3188,6 +3188,8 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       const bars = grips ? p.bike?.bars ?? sitting?.bars : undefined;
       if (bars) heldBars = bars;
       barW = bars ? barW + (1 - barW) * k(12) : grips ? barW * (1 - k(12)) : 0;
+      // Let go, and nowhere near it any more (the car it sat in last): no arm reaching back for it.
+      if (!bars && barW > 0 && heldBars && worldPos(arms.l.upper, _c).distanceToSquared(heldBars[0].at) > 1.5 * 1.5) barW = 0;
       if (!p.bike?.bars) barLean = 0;
       let short = -1; // m the arm furthest from its grip lacks (below 0: to spare)
       if (grips) {
