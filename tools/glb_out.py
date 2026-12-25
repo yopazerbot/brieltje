@@ -4,8 +4,8 @@
   write(path, [dict(name=, P=, N=, T=, M=, F=, material=dict(...)), ...], extras={})
 
 P in metres (three axes, y up), N unit normals, T metres along and across the grain (kept as T / TEX_SPAN), M whole numbers
-0 to 255, F triangles, and where a part has them L, a second layer of texture places (0 to 1: its light's picture). One mesh and
-one material a part. Corners that are the same in everything are joined.
+0 to 255 (a column, or two: `_mat` is then a pair), F triangles, and where a part has them L, a second layer of texture places (0
+to 1: its light's picture). One mesh and one material a part. Corners that are the same in everything are joined.
 """
 import json
 import struct
@@ -25,7 +25,7 @@ def pack(part):
     t = np.clip(np.round(T / TEX_SPAN * 32767), -32767, 32767).astype("<i2")
     lit = part.get("L")
     row = np.zeros(len(P), dtype=[("p", "<i2", 4), ("n", "i1", 4), ("t", "<i2", 2), ("m", "u1", 4)] + ([("l", "<u2", 2)] if lit is not None else []))
-    row["p"][:, :3], row["n"][:, :3], row["t"], row["m"][:, 0] = p, n, t, M
+    row["p"][:, :3], row["n"][:, :3], row["t"], row["m"][:, :M.ndim] = p, n, t, M.reshape(len(P), -1)
     if lit is not None:
         row["l"] = np.clip(np.round(np.asarray(lit) * 65535), 0, 65535).astype("<u2")
     row, back = np.unique(row, return_inverse=True)
@@ -68,7 +68,7 @@ def write(path, parts, extras=None):
             {"bufferView": v, "byteOffset": 0, "componentType": 5122, "normalized": True, "count": n, "type": "VEC3", "min": q.min(0).tolist(), "max": q.max(0).tolist()},
             {"bufferView": v, "byteOffset": 8, "componentType": 5120, "normalized": True, "count": n, "type": "VEC3"},
             {"bufferView": v, "byteOffset": 12, "componentType": 5122, "normalized": True, "count": n, "type": "VEC2"},
-            {"bufferView": v, "byteOffset": 16, "componentType": 5121, "count": n, "type": "SCALAR"},
+            {"bufferView": v, "byteOffset": 16, "componentType": 5121, "count": n, "type": "VEC2" if np.ndim(part["M"]) == 2 else "SCALAR"},
             {"bufferView": view(F.astype("<u4" if wide else "<u2").tobytes(), 34963), "componentType": 5125 if wide else 5123, "count": int(F.size), "type": "SCALAR"},
         ]
         more = {}

@@ -67,7 +67,9 @@ def ground(house):
 
 
 # --- what things are made of: colour, kind (web/src/world/houseFine.ts KINDS), roughness, metalness
-KINDS = ["plain", "wood", "cloth", "stone", "rust", "leaf", "glow", "rings", "panel", "bark", "rope", "xmas", "fir"]
+KINDS = ["plain", "wood", "cloth", "stone", "rust", "leaf", "glow", "rings", "panel", "bark", "rope", "xmas", "fir",
+         "litter", "pebble"]  # litter: small dead leaves strewn over a sheet, its last number how many; pebble: concrete with its pebbles washed bare
+FIRST = 13  # the kinds every file names; the later ones only where they are used
 MATS = {
     "steel_black": ("#232628", "plain", .46, .0), "anthracite": ("#33373b", "plain", .5, .0), "steel": ("#a9adb0", "plain", .34, 1), "chrome": ("#c9cdd0", "plain", .15, 1),
     "teak": ("#a58a66", "wood", .72, 0), "teak_grey": ("#938672", "wood", .78, 0), "rope": ("#45484a", "rope", .92, 0), "rope_sand": ("#a1957f", "rope", .92, 0),
@@ -328,7 +330,7 @@ def leaf_ball(r, n, size, mats, x=0, y=0, z=0, squash=1.0, dense=1.0):
 
 def pot(profile, mat, r_in, soil, sides=32):
     k.lathe(profile, mat, sides, hard=.5)
-    k.lathe([(0, soil + .012), (r_in, soil)], "soil", 20, hard=2)
+    k.lathe([(r_in, soil), (0, soil + .012)], "soil", 20, hard=2)
 
 
 def laurel():
@@ -499,22 +501,47 @@ def putter(level):
     return put
 
 
-def save(name, house):
-    """web/public/models/<name>_fine.glb: a mesh a group of the kit, in the world's directions from the model's origin."""
+def litter(u0, u1, v0, v1, height, thick, step=.8, lift=.028):
+    """Small dead leaves strewn over the ground between u0, u1 and v0, v1: one sheet a square, as many leaves as `thick(u, v)` (0 to 1)
+    says for its middle, drawn by the shader (kind "litter"). `height(u, v)`: the ground they lie on."""
+    nu, nv = max(1, round((u1 - u0) / step)), max(1, round((v1 - v0) / step))
+    with k.into(k.group + ":cut"):
+        for i in range(nu):
+            for j in range(nv):
+                a, b, c, d = u0 + (u1 - u0) * i / nu, u0 + (u1 - u0) * (i + 1) / nu, v0 + (v1 - v0) * j / nv, v0 + (v1 - v0) * (j + 1) / nv
+                many = round(min(thick((a + b) / 2, (c + d) / 2), .9) * 8) / 8
+                if many <= 0:
+                    continue
+                MATS.setdefault(f"litter_{many}", ("#573f2b", "litter", .88, many))
+                q = [(a, c), (b, c), (b, d), (a, d)]
+                k.add([(u, height(u, v) + lift, v) for u, v in q], [(0, 1, 0)] * 4, q, [(0, 1, 2), (0, 2, 3)], f"litter_{many}", raw=True)
+
+
+def save(name, house, share=None):
+    """web/public/models/<name>_fine.glb: a mesh a group of the kit, in the world's directions from the model's origin. A group
+    `leaf_<door>` is the skin of that door's leaf, in the leaf's own axes (web/src/world/doors.ts): x from its hinge, y from its
+    foot, z out of the house; built with its front to -z, as all things are.
+
+    `share`: a second number a corner, how much of the open sky's light comes there; tools/house_light.py works it out and fills it
+    in for what stands in the garden. For the skins, which it leaves alone, it is given here: {group: 0 to 1}."""
     A, T, N = (np.array(house["frame"][q], float) for q in "ATN")
     T3, N3 = np.array([T[0], 0, T[1]]), np.array([N[0], 0, N[1]])
     FRAME = np.stack([T3, [0, 1, 0], N3])  # rows: where u, y and v go
     parts = []
     for part, group in k.groups.items():
         P, Nn, Tt, M, F = (np.concatenate(group[q]) for q in "PNTMF")
-        P = P @ FRAME + [0, house["floor"]["model"], 0]
-        Nn = Nn @ FRAME
+        if part.startswith("leaf_"):
+            P, Nn = P * [1, 1, -1], Nn * [1, 1, -1]
+        else:
+            P, Nn = P @ FRAME + [0, house["floor"]["model"], 0], Nn @ FRAME
         F = F[:, ::-1]  # the frame is a mirror of the world
         face = np.cross(P[F[:, 1]] - P[F[:, 0]], P[F[:, 2]] - P[F[:, 0]])
         assert ((face * Nn[F].sum(1)).sum(1) >= -1e-9).mean() > .999, part
         if part.endswith(":cut"):
             part = part[:-4] + "_cut"
         parts.append(dict(name="hf_" + part, P=P, N=Nn, T=Tt, M=M, F=F, material={"alphaMode": "BLEND"} if part == "glass" else {}))
+        if share is not None:
+            parts[-1]["M"] = np.stack([M, np.full(len(M), round(255 * share.get(part, 1)))], 1)
     palette = [[row["color"], KINDS.index(row["kind"]), row["rough"], row["metal"]] for row in k.palette.rows]
-    count, size = write(ROOT / f"web/public/models/{name}_fine.glb", parts, {"palette": palette, "kinds": KINDS, "origin": [float(A[0]), float(A[1])]})
+    count, size = write(ROOT / f"web/public/models/{name}_fine.glb", parts, {"palette": palette, "kinds": KINDS[:max(FIRST, 1 + max(row[1] for row in palette))], "origin": [float(A[0]), float(A[1])]})
     print(f"{sum(count.values())} triangles {count}, {len(palette)} materials, {size / 1024:.0f} KB")

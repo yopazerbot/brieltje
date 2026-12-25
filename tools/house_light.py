@@ -1,13 +1,15 @@
 """The evening light round a hand-made house and the daylight under its canopy, worked out beforehand in Blender (Cycles, on
 the graphics card when there is one), for computers (web/src/world/houseLight.ts). One tool for every house; a house is a name.
 
-  blender -b --python-exit-code 1 -P tools/house_light.py -- friends_house [--samples 2048] [--look <file.png> eu,ev,ey tu,tv,ty [lens]]
+  blender -b --python-exit-code 1 -P tools/house_light.py -- friends_house [--samples 2048] [--shade] [--look <file.png> eu,ev,ey tu,tv,ty [lens]]
 
 Run it after the house's own tools: it reads web/public/models/<house>.glb and, where there is one, <house>_fine.glb (what the
 light falls on, what stands in its way) and data/<house>.json. It writes web/public/models/<house>_light.webp: on the left what
 the house's own lamps, its lit windows and the street lamps near it send on each face (the root of irradiance / LIGHT_MAX, in
 red, green and blue), on the right how much of an open sky's light reaches it (1: as much as a face in the open that looks the
 same way). A face's place is the second layer of texture places in the house's model (tools/light_places.py lays them out).
+Into <house>_fine.glb it writes the same share for every corner of what stands in the garden (lay_shade), where that file keeps a
+second number a corner for it (tools/garden_things.py save): the shade under a table and an eave. `--shade`: only that.
 
 What data/<house>.json has to say (every place as [u, v, y] in the house's frame, y over its floor):
   frame     A, T, N: the frame's origin and its two ways in the world
@@ -21,6 +23,7 @@ What data/<house>.json has to say (every place as [u, v, y] in the house's frame
                      null: nothing stands behind it, as the finer file has the room itself
             fine     meshes of the finer file with places of their own (its rooms); the light falls on them too
             skyRoot  true: the right half has the root of the sky's share, for rooms, where little of it comes (the finer file says so too)
+            sky      "grey": the daylight is a grey sky's, brightest overhead; left out: an even one, as the first houses have it
 And where there is a data/<house>_probes.json: strips beside things in those rooms, whose light the things take over (tools/field_house_fine.py).
 Its `through`: [strip, the one at the other side, how much of that one's light comes through], for curtains.
             street   the street lamps' heads near the house: [u, v, y, strength]
@@ -37,6 +40,7 @@ from pathlib import Path
 import bpy
 import numpy as np
 from mathutils import Matrix, Vector
+from mathutils.bvhtree import BVHTree
 
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 if not argv or argv[0].startswith("--"):
@@ -76,7 +80,8 @@ def way(u, v, y):
 
 
 def read(path):
-    """The meshes of a GLB: name, corners (x, y, z), triangles, the second texture places, the number a corner, and the root's extras."""
+    """The meshes of a GLB: name, corners (x, y, z), normals, triangles, the second texture places, the number a corner (and where
+    in the file its fellow stands: the first byte, the step), and the root's extras."""
     raw = Path(path).read_bytes()
     n = struct.unpack_from("<I", raw, 12)[0]
     doc, blob = json.loads(raw[20:20 + n]), raw[28 + n:]
@@ -94,6 +99,11 @@ def read(path):
         out = np.frombuffer(rows.tobytes(), t).reshape(a["count"], c)
         return out / np.iinfo(t).max if a.get("normalized") else out
 
+    def fellow(i):
+        a = doc["accessors"][i]
+        v = doc["bufferViews"][a["bufferView"]]
+        return (28 + n + v.get("byteOffset", 0) + a.get("byteOffset", 0) + 1, v["byteStride"]) if a["type"] == "VEC2" else None
+
     out, extras = [], {}
     for node in doc["nodes"]:
         extras |= node.get("extras", {})
@@ -102,7 +112,7 @@ def read(path):
         for p in doc["meshes"][node["mesh"]]["primitives"]:
             q = p["attributes"]
             P = get(q["POSITION"]) * np.array(node.get("scale", (1, 1, 1))) + np.array(node.get("translation", (0, 0, 0)))
-            out.append(dict(name=doc["meshes"][node["mesh"]]["name"], P=P, F=get(p["indices"]).reshape(-1, 3).astype(int),
+            out.append(dict(name=doc["meshes"][node["mesh"]]["name"], P=P, N=get(q["NORMAL"]), F=get(p["indices"]).reshape(-1, 3).astype(int), at=fellow(q["_MAT"]) if "_MAT" in q else None,
                             L=get(q["TEXCOORD_1"]) if "TEXCOORD_1" in q else None, M=get(q["_MAT"])[:, 0] if "_MAT" in q else None))
     return out, extras
 
@@ -130,6 +140,48 @@ world = bpy.data.worlds.new("sky")
 scene.world = world
 world.use_nodes = True
 sky = world.node_tree.nodes["Background"]
+
+
+def even(h):
+    """What an even sky of 1 and the grass under it send on a face whose normal's height is h."""
+    return math.pi * (.5 * (1 + h) + .06 * .5 * (1 - h))
+
+
+def grey(h):
+    """And a grey sky as it is: three times as bright overhead as low down (the CIE's), nothing under the horizon and little just
+    over it, where trees and houses stand."""
+    return np.interp(h, TILT, GREY + .06 * GREY[-1] * .5 * (1 - TILT))
+
+
+def overcast():
+    """Make the sky that grey one."""
+    nt = world.node_tree
+    along = nt.nodes.new("ShaderNodeSeparateXYZ")
+    nt.links.new(nt.nodes.new("ShaderNodeTexCoord").outputs["Generated"], along.inputs[0])
+    ramp = nt.nodes.new("ShaderNodeMapRange")
+    ramp.interpolation_type = "SMOOTHSTEP"
+    ramp.inputs["From Min"].default_value, ramp.inputs["From Max"].default_value = 0, LOW_SKY
+    nt.links.new(along.outputs["Z"], ramp.inputs["Value"])
+    more = nt.nodes.new("ShaderNodeMath")
+    more.operation = "MULTIPLY_ADD"
+    more.inputs[1].default_value, more.inputs[2].default_value = 2 / 3, 1 / 3
+    nt.links.new(along.outputs["Z"], more.inputs[0])
+    both = nt.nodes.new("ShaderNodeMath")
+    both.operation = "MULTIPLY"
+    nt.links.new(ramp.outputs["Result"], both.inputs[0])
+    nt.links.new(more.outputs[0], both.inputs[1])
+    nt.links.new(both.outputs[0], sky.inputs["Color"])
+
+
+# Ways spread evenly over the half of the world above the ground (x, y up, z), and how much of a grey sky's light each stands for.
+LOW_SKY = .16  # the sine of the height up to which trees and houses hide it, more and more
+WAYS = 2048
+_k = np.arange(WAYS) + .5
+DIRS = np.stack([np.sqrt(1 - (_k / WAYS) ** 2) * np.cos(_k * 2.399963), _k / WAYS, np.sqrt(1 - (_k / WAYS) ** 2) * np.sin(_k * 2.399963)], 1)
+_s = np.clip(DIRS[:, 1] / LOW_SKY, 0, 1)
+FROM_SKY = _s * _s * (3 - 2 * _s) * (1 + 2 * DIRS[:, 1]) / 3 * 2 * math.pi / WAYS
+TILT = np.linspace(-1, 1, 81)
+GREY = ((DIRS @ np.stack([np.sqrt(1 - TILT ** 2), TILT, 0 * TILT])).clip(0) * FROM_SKY[:, None]).sum(0)
 
 page = bpy.data.images.new("page", W, H, float_buffer=True, alpha=False)
 page.colorspace_settings.name = "Non-Color"
@@ -198,8 +250,9 @@ target = solid("target", np.concatenate(P), np.concatenate(F), [matt(m["name"], 
 for m in house:
     if m["L"] is None and m["name"] not in LIGHT["out"]:
         solid(m["name"], m["P"], m["F"], [matt(m["name"], (.07, .075, .08))])
-if FINE[0]:
-    fine, extras = FINE
+fine, shines = FINE[0], []
+if fine:
+    extras = FINE[1]
     shines = [i for i, row in enumerate(extras["palette"]) if extras["kinds"][row[1]] in ("glow", "xmas")]
     for m in fine:
         if m["name"] in ("hf_things", "hf_inside", "hf_within"):
@@ -292,6 +345,53 @@ for o in HOUSE["openings"]:
     panes.append((e, strength, o["id"]))
 print("windows", {i: round(s, 2) for _, s, i in panes}, f"scene in {time.time() - t0:.0f} s", flush=True)
 
+def lay_shade():
+    """The share of an open grey sky's light that comes to each corner of the fine pieces, ray by ray: straight from the sky, a
+    little from what stands in its way, and off the ground, less where the piece stands close over it. Written into the file."""
+    todo = [m for m in fine if m["at"] and m["name"] != "hf_glass" and not m["name"].startswith("hf_leaf_")]
+    if not todo:
+        return
+    t = time.time()
+    P, F, off = [], [], 0
+    for m in [m for m in house if m["name"] not in LIGHT["out"]] + [m for m in fine if m["name"] == "hf_things"]:
+        keep = m["F"] if m["M"] is None else m["F"][~np.isin(m["M"][m["F"][:, 0]], shines)]
+        P.append(m["P"]), F.append(keep + off)
+        off += len(m["P"])
+    tree = BVHTree.FromPolygons(np.concatenate(P).tolist(), np.concatenate(F).tolist(), all_triangles=True)
+    few = np.arange(0, WAYS, WAYS // 128) + np.arange(128) % 5  # some of the ways, not on one spiral arm
+    up, light = DIRS[few], FROM_SKY[few] * FROM_SKY.sum() / FROM_SKY[few].sum()
+    down, ground = up[::3] * (1, -1, 1), .15 * float(grey(1)) / math.pi * 2 * math.pi / len(up[::3])
+    ways, power = np.concatenate([up, down]), np.concatenate([light, np.full(len(down), ground)])
+    vec = [Vector(w) for w in ways]
+    raw = bytearray((MODELS / f"{NAME}_fine.glb").read_bytes())
+    rays = 0
+    for m in todo:
+        C, n = np.zeros_like(m["P"]), np.zeros(len(m["P"]))
+        for c in range(3):  # a corner is judged a little way in from it: at its very edge the next piece stands
+            np.add.at(C, m["F"][:, c], m["P"][m["F"]].mean(1))
+            np.add.at(n, m["F"][:, c], 1)
+        to = C / np.maximum(n, 1)[:, None] - m["P"]  # on a large piece further in: one dark corner would shade all of it
+        P = m["P"] + to * (.15 + .25 * np.clip((np.linalg.norm(to, axis=1) - .05) / .15, 0, 1))[:, None] + m["N"] * .008
+        _, one, back = np.unique(np.round(np.concatenate([P * 250, m["N"] * 5], 1)).astype(int), axis=0, return_index=True, return_inverse=True)
+        got = np.zeros(len(one))
+        for i, k in enumerate(one):
+            cos = ways @ m["N"][k]
+            use = np.nonzero(cos > .03)[0]
+            p, sees = Vector(P[k]), 0.0
+            for j in use:
+                hit = tree.ray_cast(p, vec[j])[3]
+                far = 1.0 if hit is None else .1 if ways[j][1] > 0 else min(1.0, .1 + hit / .8)
+                sees += far * power[j] * cos[j]
+            rays += len(use)
+            got[i] = sees / max((power[use] * cos[use]).sum(), 1e-9)
+        at, step = m["at"]
+        for i, s in enumerate(np.clip(np.round(got[back.reshape(-1)] * 255), 8, 255).astype(int)):
+            raw[at + i * step] = s
+        print(f"shade on {m['name']}: {len(one)} places, mean {got.mean():.2f}", flush=True)
+    (MODELS / f"{NAME}_fine.glb").write_bytes(raw)
+    print(f"{rays / 1e6:.1f} million rays in {time.time() - t:.0f} s", flush=True)
+
+
 if "--look" in argv:
     k = argv.index("--look")
     eye, to = (Vector(B(*map(float, argv[k + i].split(",")))) for i in (2, 3))
@@ -309,6 +409,14 @@ if "--look" in argv:
     bpy.ops.render.render(write_still=True)
     sys.exit(0)
 
+lay_shade()
+if "--shade" in argv:
+    sys.exit(0)
+sky.inputs["Color"].default_value, sky.inputs["Strength"].default_value = (1, 1, 1, 1), 0
+in_open = even
+if LIGHT.get("sky") == "grey":
+    in_open = grey
+    overcast()
 bake = scene.render.bake
 bake.margin, bake.margin_type, bake.use_clear = 2, "EXTEND", True
 bpy.ops.object.select_all(action="DESELECT")
@@ -333,23 +441,23 @@ for ob in lamps:
     ob.hide_render = True
 for e, *_ in panes:
     e.inputs["Strength"].default_value = 0
-sky.inputs["Color"].default_value, sky.inputs["Strength"].default_value = (1, 1, 1, 1), 1
+sky.inputs["Strength"].default_value = 1
 day = worked("daylight").mean(2)
-# What a face in the open gets that looks the same way: the sky above the ground's edge and what the grass throws back.
+# What a face in the open gets that looks the same way.
 target.data.calc_loop_triangles()
 up = np.zeros((H, W), np.float32)
 faces = np.concatenate([m["P"][m["F"]] for m in lit])
 ahead = np.cross(faces[:, 1] - faces[:, 0], faces[:, 2] - faces[:, 0])
-up_of = ahead[:, 1] / np.maximum(np.linalg.norm(ahead, axis=1), 1e-9)
+big = np.linalg.norm(ahead, axis=1)
+up_of = ahead[:, 1] / np.maximum(big, 1e-9)
 places = np.concatenate([m["L"][m["F"]] for m in lit])
-for tri, y in zip(places, up_of):  # each piece's own rectangle: its faces all look one way
-    if tri.sum() == 0:
+for tri, y, a in zip(places, up_of, big):  # each piece's own rectangle: its faces all look one way
+    if tri.sum() == 0 or a < 1e-4:  # no place, or a sliver that looks nowhere
         continue
     x0, y0 = np.floor(tri.min(0) * (W, H)).astype(int) - 2
     x1, y1 = np.ceil(tri.max(0) * (W, H)).astype(int) + 2
     up[max(y0, 0):y1, max(x0, 0):x1] = y
-open_ = math.pi * (.5 * (1 + up) + .06 * .5 * (1 - up))
-share = np.clip(day / open_, 0, 1)
+share = np.clip(day / in_open(up), 0, 1)
 
 
 def smooth(img, on, s):

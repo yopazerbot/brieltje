@@ -1,5 +1,5 @@
 import type * as THREE from 'three';
-import type { HouseFine, Prepare } from './houseFine';
+import type { HouseFine, Leaf, Prepare } from './houseFine';
 import type { LampSpot } from './lampLight';
 
 /**
@@ -12,8 +12,11 @@ export class FineParts {
   private made: HouseFine | null = null;
   private wait = 0;
 
-  /** `at`: the house (x, z); `url`: its pieces, in the model's own space; `lamps`: gets its own lamps, for what comes near them. */
-  constructor(private readonly model: THREE.Object3D, private readonly at: readonly [number, number], private readonly url: string, private readonly prepare: Prepare, private readonly lamps: (own: LampSpot[]) => void) {}
+  /**
+   * `at`: the house (x, z); `url`: its pieces, in the model's own space; `lamps`: gets its own lamps, for what comes near them;
+   * `leaf`: a door's leaf as it stands in the scene, for the pieces that belong on it.
+   */
+  constructor(private readonly model: THREE.Object3D, private readonly at: readonly [number, number], private readonly url: string, private readonly prepare: Prepare, private readonly lamps: (own: LampSpot[]) => void, private readonly leaf: Leaf = () => null) {}
 
   /** Each frame: `on` on Medium and up; `night` 0 (day) to 1; `now` in ms. */
   update(eye: THREE.Vector3, night: number, on: boolean, now: number): void {
@@ -22,7 +25,7 @@ export class FineParts {
     this.wait = Infinity;
     void import('./houseFine')
       .then(async ({ HouseFine }) => {
-        const fine = new HouseFine(this.model, this.url, this.prepare, this.lamps);
+        const fine = new HouseFine(this.model, this.url, this.prepare, this.lamps, this.leaf);
         await fine.load();
         this.made = fine;
       })

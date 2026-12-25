@@ -8,17 +8,22 @@ import { leavesLeft } from './leafFall';
 import { dayNow, leafYear, seasonOn } from './season';
 import { snowy } from './snowCover';
 import { softCut } from './softCut';
+import { STONES_GLSL } from './stones';
 import { SHADOW_LAYER } from './tiles';
 
 /**
- * The fine pieces round a hand-made house, for computers (Medium and up; tools/friends_house_fine.py): garden furniture of
- * woven cord, teak and cushions, lamps, a log rack, trees in pots, glass balustrades, the roof's panels, and lights in the
- * weeks round Christmas. They take the place of the plain shapes in the house's own model (its `vh_plain_small`), which Low,
- * phones and whoever stands further off keep. Fetched when you come near (world/fineParts.ts).
+ * The fine pieces round a hand-made house, for computers (Medium and up; tools/friends_house_fine.py and
+ * tools/molenhoek_home_fine.py): garden furniture of woven cord, teak and cushions, lamps, a log rack, trees in pots, glass
+ * balustrades, the roof's edges tile by tile, dead leaves on the lawn once they have fallen, and lights in the weeks round
+ * Christmas. They take the place of the plain shapes in the house's own model (its `vh_plain_small`), which Low, phones and
+ * whoever stands further off keep. What is carved on a door's leaf (`hf_leaf_<door>`) hangs on that leaf and turns or lifts
+ * with it. Fetched when you come near (world/fineParts.ts).
  *
  * One mesh for all that is solid: each corner names a row of a palette (colour, kind, roughness, metalness), and the kind says
  * what the shader draws on it from metres along and across the grain (wood, cloth, cord, stone, rust, bark, cut logs, solar
- * cells, the dark behind slats). So a chair of thirty cords and the wall behind it cost one draw, and no picture is fetched.
+ * cells, the dark behind slats). So a chair of thirty cords and the wall behind it cost one draw, and no picture is fetched. A
+ * second number a corner, where the file has one, is the share of the open sky's light that comes there (tools/house_light.py
+ * lay_shade).
  *
  * A house whose glass one looks through has its rooms in the file too (the house on the field side, tools/field_house_fine.py):
  * `hf_rooms` their walls, `hf_inside` what stands where the sun comes in, `hf_within` the rest, which throws no shadow, `hf_xmas_in`
@@ -38,11 +43,20 @@ type Pane = [mirror: number, tint: number, colour: string];
 const defines = (kinds: string[]) => kinds.map((k, i) => `#define HF_${k.toUpperCase()} ${i}`).join('\n');
 const VERT_PARS = (rows: number, kinds: string[]) => /* glsl */ `
 ${defines(kinds)}
+#ifdef HF_OPEN
+attribute vec2 made; varying float vHfOpen;
+#else
 attribute float made;
+#endif
 uniform vec4 hfTone[ ${rows} ]; uniform vec2 hfMade[ ${rows} ];
 varying vec2 vHfG; varying vec3 vHfAt; flat varying vec4 vHfTone; flat varying vec2 vHfMade; varying float vHfOver;`;
 const VERT = /* glsl */ `
-vHfG = uv * ${SPAN.toFixed(1)}; vHfTone = hfTone[ int( made * 255.0 + 0.5 ) ]; vHfMade = hfMade[ int( made * 255.0 + 0.5 ) ];
+#ifdef HF_OPEN
+vHfOpen = made.y; int hfRow = int( made.x * 255.0 + 0.5 );
+#else
+int hfRow = int( made * 255.0 + 0.5 );
+#endif
+vHfG = uv * ${SPAN.toFixed(1)}; vHfTone = hfTone[ hfRow ]; vHfMade = hfMade[ hfRow ];
 vHfAt = ( modelMatrix * vec4( transformed, 1.0 ) ).xyz;
 vHfOver = 0.0;
 #ifdef HF_GAP
@@ -59,6 +73,9 @@ if ( int( vHfTone.a + 0.5 ) == HF_GAP ) {
 
 const PARS = (kinds: string[]) => /* glsl */ `
 ${defines(kinds)}
+#ifdef HF_OPEN
+varying float vHfOpen;
+#endif
 varying vec2 vHfG; varying vec3 vHfAt; flat varying vec4 vHfTone; flat varying vec2 vHfMade; varying float vHfOver;
 uniform sampler2D hfNoise; uniform float hfNight; uniform float hfTime;
 float hfN( vec2 p ) { return texture2D( hfNoise, p ).r; }
@@ -73,6 +90,7 @@ vec3 hfTilt( vec3 n, vec2 lean ) {
   float d = max( dot( a, a ), dot( b, b ) );
   return d == 0.0 ? n : normalize( n - ( a * lean.x + b * lean.y ) * inversesqrt( d ) );
 }
+${kinds.includes('pebble') ? STONES_GLSL : ''}
 `;
 
 /** Colour, roughness and relief by kind. */
@@ -154,6 +172,49 @@ vec3 hfGlow = vec3( 0.0 );
     c *= ( 0.75 + 0.5 * hfHash( vec2( floor( k ), plume ) ) ) * ( 0.75 + 0.5 * across );
     #endif
     hfEdge = 0.12;
+  #ifdef HF_LITTER
+  } else if ( hfKind == HF_LITTER ) {
+    // Small dead leaves strewn over a flat sheet: at most one starts in each square of 3.4 cm, turned its own way; where two
+    // meet, one lies on the other. Its last number says how many squares have one.
+    float many = hfMetal * smoothstep( 0.12, 0.62, hfN( g * 0.31 ) ) * 1.3;
+    hfMetal = 0.0;
+    #ifdef HF_CUT
+    vec2 at = g / 0.034, mid = floor( at );
+    float top = -1.0, held = 0.0;
+    for ( int i = 0; i < 9; i ++ ) {
+      vec2 id = mid + vec2( float( i % 3 ) - 1.0, float( i / 3 ) - 1.0 );
+      float a = hfHash( id ), b = hfHash( id + 17.3 ), e = hfHash( id + 41.9 );
+      if ( a > many ) continue;
+      vec2 q = at - id - vec2( 0.15 + 0.7 * b, 0.15 + 0.7 * e );
+      float w = 6.2832 * fract( ( b + e ) * 7.3 ), len = 0.34 + 0.34 * fract( b * 13.7 );
+      q = vec2( q.x * cos( w ) + q.y * sin( w ), q.y * cos( w ) - q.x * sin( w ) ) / len;
+      float s = clamp( 0.5 + 0.5 * q.x, 0.0, 1.0 ), shape = pow( max( sin( 3.14159 * pow( s, 0.62 ) ), 0.0 ), 0.75 ) * ( 0.42 + 0.2 * e );
+      float k = 0.5 + ( shape - abs( q.y + 0.12 * q.x * q.x ) ) * len * 0.034 / max( px, 1e-4 );
+      if ( k > 0.5 && b > top ) {
+        top = b;
+        c = vHfTone.rgb * mix( vec3( 0.5, 0.46, 0.44 ), vec3( 1.75, 1.7, 1.6 ), e * e ) * ( 1.0 - 0.35 * smoothstep( 0.05, 0.0, abs( q.y + 0.12 * q.x * q.x ) ) );
+        hfLean = vec2( cos( w ), sin( w ) ) * ( 0.25 + 0.5 * a / many ) * ( b > 0.5 ? 1.0 : -1.0 );
+      }
+      held = max( held, k );
+    }
+    // From afar the leaves are smaller than a pixel: an even share of it.
+    float afar = smoothstep( 0.009, 0.022, px );
+    c = mix( c, vHfTone.rgb, afar );
+    hfLean *= 1.0 - afar;
+    diffuseColor.a = mix( min( held, 1.0 ), 0.5 + ( many * 0.55 - 0.5 ) * 0.02, afar );
+    #endif
+    hfEdge = 0.2;
+  #endif
+  #ifdef HF_PEBBLE
+  } else if ( hfKind == HF_PEBBLE ) {
+    // Concrete with its pebbles washed bare: brown ones, dark ones, white ones, close together.
+    vec4 s = stoneAt( g / 0.0115 );
+    float a = s.z, b = fract( a * 57.31 ), near = 1.0 - smoothstep( 0.003, 0.010, px );
+    vec3 one = a < 0.32 ? vec3( 1.25, 0.95, 0.60 ) : a < 0.55 ? vec3( 0.40, 0.31, 0.22 ) : a < 0.82 ? vec3( 1.9, 1.75, 1.5 ) : vec3( 0.85, 0.80, 0.72 );
+    c *= mix( vec3( 1.0 ), one * ( 0.75 + 0.5 * b ) * mix( 0.35, 1.0, smoothstep( 0.02, 0.28, s.w ) ), near );
+    hfLean = s.xy * 1.5 * smoothstep( 0.6, 0.0, s.w ) * near;
+    hfEdge = 0.5;
+  #endif
   } else if ( hfKind == HF_PANEL ) {
     // Solar cells: a grid of thin pale lines, the cells' cut corners.
     vec2 cell = vec2( 0.166 ), q = g / cell, f = ( 0.5 - abs( fract( q ) - 0.5 ) ) * cell;
@@ -229,6 +290,8 @@ const FROM_SUN = new THREE.Vector3(-0.58, 0, -0.81);
 
 /** Makes the shaders of `o` beside the game; `shadow`: as the shadow maps draw it, `o` in the materials that they draw it with (main.ts). */
 export type Prepare = (o: THREE.Object3D, shadow?: boolean) => Promise<unknown>;
+/** The leaf of a door as it stands in the scene (world/doors.ts); null while it is not there. */
+export type Leaf = (door: string) => THREE.Object3D | null;
 
 export class HouseFine {
   private readonly group = new THREE.Group();
@@ -239,12 +302,15 @@ export class HouseFine {
   /** A tree's leaves, and the palette's rows that take another colour in autumn */
   private crown?: THREE.Mesh;
   private turning: { tone: THREE.Vector4; green: THREE.Color; autumn: THREE.Color }[] = [];
+  /** Dead leaves, there from when half have fallen until the trees are green again */
+  private readonly fallen: THREE.Object3D[] = [];
+  private readonly skins: { mesh: THREE.Mesh; door: string }[] = [];
   private readonly middle = new THREE.Vector3();
   private shut?: THREE.Mesh;
   private ready = false;
 
   /** `model`: the house's own model, in its place; `url`: the pieces, in the model's own space, the light beside it (`_light.webp` for `_fine.glb`). */
-  constructor(private readonly model: THREE.Object3D, private readonly url: string, private readonly prepare: Prepare, private readonly lamps: (own: LampSpot[]) => void) {
+  constructor(private readonly model: THREE.Object3D, private readonly url: string, private readonly prepare: Prepare, private readonly lamps: (own: LampSpot[]) => void, private readonly leaf: Leaf) {
     this.group.name = 'house-fine';
     this.group.visible = false;
     model.traverse((o) => {
@@ -260,11 +326,11 @@ export class HouseFine {
     let extras: { palette?: Row[]; kinds?: string[]; pane?: Pane; skyRoot?: boolean; turns?: Record<string, string> } = {};
     scene.traverse((o) => { if (o.userData.palette) extras = o.userData; });
     const { palette = [], kinds = [], pane = [0.05, 0.05, '#dfe9e8'], skyRoot } = extras;
-    const look = this.looks(palette, kinds, pane);
-    this.turning = Object.entries(extras.turns ?? {}).map(([row, autumn]) => ({ tone: look.tone[+row], green: new THREE.Color(palette[+row][0]), autumn: new THREE.Color(autumn) }));
-    if (extras.pane) look.glass.defines = { ...look.glass.defines, GLASS_SOFT: '' }; // large ones one stands close to (world/glassLook.ts)
     const meshes: THREE.Mesh[] = [];
     scene.traverse((o) => { if ((o as THREE.Mesh).isMesh) meshes.push(o as THREE.Mesh); });
+    const look = this.looks(palette, kinds, meshes.some((m) => m.geometry.getAttribute('_mat')?.itemSize === 2), pane);
+    this.turning = Object.entries(extras.turns ?? {}).map(([row, autumn]) => ({ tone: look.tone[+row], green: new THREE.Color(palette[+row][0]), autumn: new THREE.Color(autumn) }));
+    if (extras.pane) look.glass.defines = { ...look.glass.defines, GLASS_SOFT: '' }; // large ones one stands close to (world/glassLook.ts)
     for (const mesh of meshes) {
       const g = mesh.geometry;
       const made = g.getAttribute('_mat');
@@ -282,9 +348,11 @@ export class HouseFine {
       if (cut) mesh.customDepthMaterial = look.depth;
       if (mesh.name.startsWith('hf_xmas')) this.festive.push(mesh);
       if (mesh.name === 'hf_crown_cut') this.crown = mesh;
+      if (mesh.name.startsWith('hf_fall')) this.fallen.push(mesh);
       mesh.userData.ignoreRay = true; // what one walks and shoots against are the model's own blocks
       mesh.raycast = () => {};
-      this.group.add(mesh);
+      if (mesh.name.startsWith('hf_leaf_')) this.skins.push({ mesh, door: mesh.name.slice('hf_leaf_'.length) }); // on its door's leaf: `hang`
+      else this.group.add(mesh);
     }
     this.season();
     this.model.traverse((o) => {
@@ -309,6 +377,7 @@ export class HouseFine {
     for (const m of this.festive) m.visible = on;
     // A tree of its own turns and loses its leaves as the others do: they lie in no order, so the first ones are any.
     const { turn, bare } = leafYear(day);
+    for (const m of this.fallen) m.visible = bare > 0.5;
     for (const { tone, green, autumn } of this.turning) {
       tone.set(green.r + (autumn.r - green.r) * turn, green.g + (autumn.g - green.g) * turn, green.b + (autumn.b - green.b) * turn, tone.w);
     }
@@ -317,7 +386,16 @@ export class HouseFine {
     this.crown.geometry.setDrawRange(0, leavesLeft(this.crown.geometry.index!.count / 3, bare) * 3);
   }
 
-  private looks(palette: Row[], kinds: string[], [mirror, tint, colour]: Pane) {
+  /** Each door's carving on its leaf, which comes with the inside (world/walkIn.ts) and can be made anew. */
+  private hang(show: boolean): void {
+    for (const { mesh, door } of this.skins) {
+      mesh.visible = show;
+      const leaf = show && this.leaf(door);
+      if (leaf && mesh.parent !== leaf) leaf.add(mesh);
+    }
+  }
+
+  private looks(palette: Row[], kinds: string[], open: boolean, [mirror, tint, colour]: Pane) {
     const tone = palette.map(([hex, kind]) => {
       const c = new THREE.Color(hex);
       return new THREE.Vector4(c.r, c.g, c.b, kind);
@@ -326,7 +404,7 @@ export class HouseFine {
     const make = (cut: boolean, indoors = false) => {
       const m = new THREE.MeshStandardMaterial({ side: cut ? THREE.DoubleSide : THREE.FrontSide, alphaTest: cut ? 0.5 : 0 });
       m.name = cut ? 'hf_cut' : indoors ? 'hf_indoors' : 'hf_solid';
-      if (cut) m.defines = { ...m.defines, HF_CUT: '' };
+      m.defines = { ...m.defines, ...(cut && { HF_CUT: '' }), ...(open && { HF_OPEN: '' }) };
       m.onBeforeCompile = (s) => {
         Object.assign(s.uniforms, { hfTone: { value: tone }, hfMade: { value: made }, hfNoise: { value: groundNoise() }, hfNight: this.night, hfTime: this.time });
         s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\n${VERT_PARS(palette.length, kinds)}`).replace('#include <begin_vertex>', `#include <begin_vertex>\n${VERT}`);
@@ -339,8 +417,13 @@ export class HouseFine {
           .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += hfGlow;')
           .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\nmaterial.specularF90 = hfEdge;');
         if (indoors) s.fragmentShader = s.fragmentShader.replace('#include <lights_fragment_end>', `#include <lights_fragment_end>\n${INDOORS}`);
+        if (!open) return;
+        s.fragmentShader = s.fragmentShader // at a piece's edge a pixel's middle can lie past it, and a share under 0 gave black and white specks
+          .replace('#include <lights_fragment_begin>', 'float hfOpen = clamp( vHfOpen, 0.0, 1.0 );\n#include <lights_fragment_begin>')
+          .replace('#include <lights_fragment_begin>', '#include <lights_fragment_begin>\nirradiance *= hfOpen;')
+          .replace('#include <lights_fragment_maps>', '#include <lights_fragment_maps>\niblIrradiance *= hfOpen;\nradiance *= hfOpen;');
       };
-      m.customProgramCacheKey = () => `houseFine${cut ? 'Cut' : ''}${indoors ? 'Indoors' : ''}${palette.length}|${kinds.join()}`;
+      m.customProgramCacheKey = () => `houseFine${cut ? 'Cut' : ''}${indoors ? 'Indoors' : ''}${open ? 'Open' : ''}${palette.length}|${kinds.join()}`;
       return m;
     };
     const solid = snowy(make(false), { amount: 0.95 });
@@ -367,7 +450,10 @@ export class HouseFine {
       this.group.visible = show;
       for (const p of this.plain) p.mesh.layers.mask = show ? 0 : p.layers; // not `visible`: the tiles set that themselves
       if (show) this.season();
+      else this.hang(false);
     }
-    if (show) this.time.value = now / 1000;
+    if (!show) return;
+    this.time.value = now / 1000;
+    if (this.skins.length) this.hang(true);
   }
 }
