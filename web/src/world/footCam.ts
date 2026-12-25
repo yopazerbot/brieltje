@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { DOWN, downPitch, freeSide, ownShare } from '../downView';
 import { typing } from '../keys';
 import { backOff, facing, frameFor, turnOf, viewKey, type Frame, type Spin } from '../footView';
 import type { Blow } from '../net/limp';
@@ -131,6 +132,12 @@ export class FootCam {
   /** Your eyes' height where you left the ground, and how far the camera stays under them in a jump (HOP_FOLLOW) */
   private rest = NaN;
   private hop = 0;
+  /** Beaten (downView.ts): how far it is over to filming you lying there, which side it films from and goes to, how far towards the body it looks, when it looks for room again (s) */
+  private fallen = 0;
+  private round = 0;
+  private roundTo = 0;
+  private lying = { x: 0, y: 0, z: 0, share: 1 };
+  private lookIn = 0;
   private shoulder = 1;
   /** Aiming, the free shoulder when a wall is at yours (world/shoulder.ts) */
   private over = new Shoulder();
@@ -250,15 +257,23 @@ export class FootCam {
       this.at.x = NaN;
       Object.assign(this.f, frameFor({ ...s, speed: 0 }));
       // From a car's or a horse's camera close by: eased over, no cut.
-      if (this.third && this.last.p.distanceTo(camera.position) < 14) {
-        this.hand = HAND_S;
-        this.from.p.copy(this.last.p);
-        this.from.q.copy(this.last.q);
-      }
+      if (this.third && this.last.p.distanceTo(camera.position) < 14) this.glide();
     }
     this.eye.copy(camera.position);
     const speed = Math.hypot(this.v.x, this.v.z);
     const want = frameFor({ ...s, speed });
+    const down = !s.alive && this.third;
+    if (down) Object.assign(want, { dist: DOWN.dist, side: 0 });
+    if (Math.hypot(s.x - this.at.x, s.z - this.at.z) > 3) {
+      // Somewhere else at once (a respawn, a trip): it is there behind you, nothing left to ease.
+      this.upright();
+      this.room = 1;
+      Object.assign(this.f, want);
+    }
+    this.fallen += ((down ? 1 : 0) - this.fallen) * soft(dt, DOWN.ease);
+    if (down) this.toLying(dt, s);
+    else if (this.fallen < 0.002) this.upright();
+    const w = this.fallen;
     const k = soft(dt, s.aiming ? 14 : 7);
     const roof = s.alive && !s.flying ? this.world.ceilingAbove(s.x, s.z, 0.1, s.feet + 1.2, s.feet + INDOORS.reach) : null;
     this.under += ((roof === null ? 0 : 1) - this.under) * soft(dt, INDOORS.ease);
@@ -274,12 +289,15 @@ export class FootCam {
     const hop = grounded ? 0 : (1 - HOP_FOLLOW) * clamp(s.eyeY - this.rest, 0, 1.5);
     this.hop += (hop - this.hop) * (grounded ? soft(dt, 8) : 1);
     // Down, you see yourself lying there: filmed over your figure, not from the eyes that sink with you.
-    const pivotY = (s.alive ? s.eyeY + this.f.lift : s.feet + 0.9 + this.f.lift) - this.hop;
-    const pitch = s.alive ? s.pitch : Math.min(s.pitch, -0.25);
+    const to = this.lying;
+    const pivotY = s.eyeY + this.f.lift - this.hop;
+    const pitch = s.pitch + (downPitch(s.pitch) - s.pitch) * w;
+    const yaw = s.yaw + this.round * w;
     const cp = Math.cos(pitch);
-    const dx = -Math.sin(s.yaw) * cp, dy = Math.sin(pitch), dz = -Math.cos(s.yaw) * cp;
-    const rx = Math.cos(s.yaw), rz = -Math.sin(s.yaw);
-    const head = { x: s.x, y: Math.max(s.feet + 0.5, pivotY), z: s.z };
+    const dx = -Math.sin(yaw) * cp, dy = Math.sin(pitch), dz = -Math.cos(yaw) * cp;
+    const rx = Math.cos(yaw), rz = -Math.sin(yaw);
+    const stood = Math.max(s.feet + 0.5, pivotY);
+    const head = { x: s.x + to.x * w, y: stood + (s.feet + to.y + DOWN.over - stood) * w, z: s.z + to.z * w };
     // Little room behind you indoors: over the shoulder.
     const tight = inside * (1 - ease((this.room * this.f.dist - INDOORS.squeeze[0]) / (INDOORS.squeeze[1] - INDOORS.squeeze[0])));
     this.squeeze += (tight - this.squeeze) * soft(dt, 8);
@@ -314,11 +332,12 @@ export class FootCam {
     const off = (this.f.side + INDOORS.side * this.squeeze) * this.shoulder;
     const { clear, back: room } = roomFor(off);
     const side = off * clear;
-    // In at once, out gently.
+    // Down, a post between would throw it about: it glides in. Else in at once, out gently.
+    if (down && this.room - room > 0.12) this.glide();
     this.room = room < this.room ? room : this.room + (room - this.room) * soft(dt, 5);
     const b = spot(this.room, side);
     const near = Math.hypot(b.x - head.x, b.y - head.y, b.z - head.z);
-    const least = this.under > 0.5 ? INDOORS.tight : TIGHT;
+    const least = down ? [0.35, 0.45] : this.under > 0.5 ? INDOORS.tight : TIGHT;
     this.open = near > (this.open ? least[0] : least[1]);
     const out = this.third && this.open && !(s.aiming && s.scope && s.alive) ? 1 : 0;
     this.mix = clamp(this.mix + Math.sign(out - this.mix) * (dt / SWAP_S), 0, 1);
@@ -332,7 +351,7 @@ export class FootCam {
       return this.filmed(camera);
     }
     this.p.set(b.x, b.y, b.z);
-    this.q.setFromEuler(this.e.set(pitch, s.yaw, 0));
+    this.q.setFromEuler(this.e.set(pitch, yaw, 0));
     camera.position.lerp(this.p, m);
     camera.quaternion.slerp(this.q, m);
     if (this.hand > 0) {
@@ -345,6 +364,51 @@ export class FootCam {
     }
     this.shotNear = Math.max(0, (s.x - camera.position.x) * dx + (this.eye.y - camera.position.y) * dy + (s.z - camera.position.z) * dz);
     this.filmed(camera);
+  }
+
+  /** Over from where it was last drawn to where it is now, in HAND_S. */
+  private glide(): void {
+    this.hand = HAND_S;
+    this.from.p.copy(this.last.p);
+    this.from.q.copy(this.last.q);
+  }
+
+  private upright(): void {
+    this.fallen = this.round = this.roundTo = this.lookIn = 0;
+    Object.assign(this.lying, { x: 0, y: 0, z: 0, share: 1 });
+  }
+
+  /** Beaten: what it looks at (the body, once it has fallen away from where you stood), and from which side it has room to. */
+  private toLying(dt: number, s: OnFoot): void {
+    const to = this.lying;
+    const b = this.body?.lies;
+    const [x, y, z] = b ? [b.x - s.x, b.y - s.feet, b.z - s.z] : [0, 0, 0];
+    if ((this.lookIn -= dt) <= 0) {
+      this.lookIn = DOWN.every;
+      // A body against a wall: from a little nearer to where you stood, which is free.
+      const free = (k: number) => !this.world.touching(s.x + x * k, s.z + z * k, s.feet + y * k + DOWN.over - 0.1, s.feet + y * k + DOWN.over + 0.1, 0.16);
+      to.share = [1, 0.75, 0.5, 0.25].find(free) ?? 0;
+      const from = { x: s.x + x * to.share, y: s.feet + y * to.share + DOWN.over, z: s.z + z * to.share };
+      const pitch = downPitch(s.pitch);
+      const room = (side: number) => backOff((v) => {
+        const m = v * DOWN.dist * Math.cos(pitch);
+        const p = { x: from.x + Math.sin(s.yaw + side) * m, y: from.y - Math.sin(pitch) * v * DOWN.dist, z: from.z + Math.cos(s.yaw + side) * m };
+        return !this.world.blocked(from, p, 0.08) && !this.world.touching(p.x, p.z, p.y - SKIN, p.y + SKIN, SKIN);
+      }) * DOWN.dist;
+      this.roundTo = freeSide(this.roundTo, room);
+      // Squeezed where it is (a wall at your back): straight over there from where it was, not along the wall.
+      if (this.roundTo !== this.round && room(this.round) < DOWN.squeezed) {
+        this.round = this.roundTo;
+        this.fallen = this.mix = this.room = 1;
+        Object.assign(to, { x: x * to.share, y: y * to.share, z: z * to.share });
+        this.glide();
+      }
+    }
+    const k = soft(dt, 6);
+    to.x += (x * to.share - to.x) * k;
+    to.y += (y * to.share - to.y) * k;
+    to.z += (z * to.share - to.z) * k;
+    this.round += turnOf(this.roundTo - this.round) * soft(dt, DOWN.round);
   }
 
   /** Over to a game's own camera, as far as it has you. */
@@ -421,6 +485,11 @@ export class FootCam {
       grab: s.ledge ? this.hold(s.ledge) : null,
       seat: null, far: camera.position.distanceTo(this.root.position),
     });
+    // The camera right up against you: a thin screen, not the inside of your own jacket.
+    const c = camera.position;
+    const lies = s.alive ? null : this.body!.lies;
+    const up = lies ? lies.y + 0.15 : clamp(c.y, y + 0.2, y + (s.crouching ? 1.1 : 1.6));
+    this.body!.see?.((this.film?.w ?? 0) > 0 ? 1 : ownShare(Math.hypot(c.x - (lies?.x ?? s.x), c.y - up, c.z - (lies?.z ?? s.z))));
     if (s.flip) turnOver(this.root, this.face, s.flip);
     if (s.slide?.swing) this.root.rotation.x = s.slide.swing.a; // posed as at rest, then turned with the ropes
   }

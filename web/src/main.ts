@@ -4915,7 +4915,7 @@ renderer.setAnimationLoop((now: number) => {
       && combat.alive && !driving && !riding && !helis.aboard && !chat.typing && !trip && !things?.open) feedback.show();
     // Dead: the view sinks to the floor; you can look around but not move or shoot.
     const dead = !combat.alive;
-    player.down += ((dead ? 1 : 0) - player.down) * (1 - Math.exp(-dt * 5));
+    player.down += ((dead && !(footCam.third && footCam.outside) ? 1 : 0) - player.down) * (1 - Math.exp(-dt * 5)); // filmed from behind you see yourself lie there (downView.ts)
     if (horseCall.behind < 0) avatars.tagless = null;
     if (helis.aboard && !helis.together && (games.fenced || games.zombies)) helis.leaveNow(true); // alone a game puts you on your feet, the machine back on its pad (together the server does)
     if (helis.aboard) {
