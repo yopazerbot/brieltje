@@ -1,5 +1,5 @@
 // No tree of the data stands in a house (tools/clear_trees.py takes them out): a crown grew out of a flat roof, a trunk
-// stood in a carport.
+// stood in a carport. And none on a road or a track (it puts them beside it): a whole row stood on a lane.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
@@ -30,3 +30,13 @@ for (const [name, data] of [['village', read('village.json')], ['ring', read('ho
     assert.deepEqual(bad, []);
   });
 }
+
+test('no tree\'s trunk stands on a road or a track', () => {
+  const sets = [read('village.json'), read('house_shell.json').surroundings];
+  const roads = sets.flatMap((d) => d.prisms).filter((p) => p.m === 'road' || p.m === 'track');
+  assert.ok(roads.length > 150, `${roads.length} roads`);
+  const bad = [];
+  for (const t of sets.flatMap((d) => d.trees))
+    for (const { p } of roads) if (inRing(t.x, t.z, p[0]) && !p.slice(1).some((h) => inRing(t.x, t.z, h))) bad.push([t.x, t.z]);
+  assert.deepEqual(bad, []);
+});
