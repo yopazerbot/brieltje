@@ -39,13 +39,15 @@ const USED_TO = new THREE.Color(0.93, 1.005, 1.17);
 /** And the sky there, which rooms on the shaded side have nothing else beside: white, with a touch of blue. */
 const SKY_USED = new THREE.Color(0.93, 0.965, 1).multiplyScalar(11);
 
+// `centroid`: along an edge a dot of the picture may be half on a face whose edge it only grazes. Its light was read off that face carried on
+// past its end, many times over on a rounded edge two millimetres wide: lone white dots along shelves and worktops. The way the face looks too.
 const VERT_PARS = /* glsl */ `
 #ifdef SP_SHELL
 attribute vec2 metres; attribute vec2 spot; attribute vec4 tops;
-varying vec2 vSpot, vJoint; flat varying vec4 vTops;
+centroid varying vec2 vSpot, vJoint; flat varying vec4 vTops;
 #else
 attribute vec2 grain; attribute vec4 lit;
-varying vec4 vLit; varying vec2 vMore;
+centroid varying vec4 vLit; centroid varying vec2 vMore;
 uniform float spGrain;
 #endif
 attribute vec4 more;
@@ -78,10 +80,10 @@ const VERT = /* glsl */ `
 
 const PARS = /* glsl */ `
 #ifdef SP_SHELL
-varying vec2 vSpot, vJoint; flat varying vec4 vTops;
+centroid varying vec2 vSpot, vJoint; flat varying vec4 vTops;
 uniform sampler2D spLamps; uniform sampler2D spDayMap; uniform sampler2D spWay;
 #else
-varying vec4 vLit; varying vec2 vMore;
+centroid varying vec4 vLit; centroid varying vec2 vMore;
 uniform vec4 spScale;
 #endif
 varying vec3 vRoom; varying vec2 vGrain; flat varying vec3 vTone; flat varying vec4 vMade;
@@ -418,6 +420,8 @@ const RELIEF = /* glsl */ `
 }
 `;
 
+const facing = (chunk: string) => chunk.replace('varying vec3 vNormal', 'centroid varying vec3 vNormal');
+
 /** The light that was worked out beforehand, as irradiance. */
 const LIT = /* glsl */ `
   #ifdef SP_SHELL
@@ -654,9 +658,10 @@ export class CafeRoomsLook {
     m.name = `${this.extra?.name ?? 'sparrenhof'} ${use}`;
     m.onBeforeCompile = (shader) => {
       Object.assign(shader.uniforms, this.uniforms);
-      shader.vertexShader = this.vertex(shader.vertexShader, use);
+      shader.vertexShader = this.vertex(shader.vertexShader, use).replace('#include <normal_pars_vertex>', facing(THREE.ShaderChunk.normal_pars_vertex));
       let f = shader.fragmentShader
         .replace('#include <common>', `#include <common>\n${this.pars(use)}`)
+        .replace('#include <normal_pars_fragment>', facing(THREE.ShaderChunk.normal_pars_fragment))
         .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = clamp( spRough, 0.04, 1.0 );')
         .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = spMetal;')
         .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += spGlow * SP_LAMPS( spRoom ) * RECIPROCAL_PI;');
