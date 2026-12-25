@@ -3,6 +3,7 @@
 import { eyeSight, Ground, dice } from './match_world.mjs';
 import { Bot } from './match_bots.mjs';
 import { Rides } from './match_rides.mjs';
+import { assaultMode } from './match_assault.mjs';
 
 const TICK = 50;
 const other = (t) => (t === 'blue' ? 'red' : 'blue');
@@ -367,6 +368,18 @@ class FlagMode {
   stand(team) {
     return this.f.baseOf(team).stand;
   }
+  /** Whose ways and posts of the field's ground these are (kept for the next match in this process). */
+  side(team) {
+    return this.f.sideOf(team);
+  }
+  /** The share of the way between the stands where the middle's players keep. */
+  midShare() {
+    return [0.3, 0.7];
+  }
+  midOf(bot) {
+    const list = this.m.ground.mids;
+    return list[Math.floor(bot.rng() * list.length)];
+  }
   baseSpot(team) {
     return this.stand(team);
   }
@@ -386,9 +399,10 @@ class FlagMode {
     for (const team of ['blue', 'red']) {
       const [sx, sz] = this.stand(team);
       // Where a defender stands: free ground 6 to 24 m from the stand, with the flag in sight.
-      g.posts[team] ??= (() => {
+      const mine = this.side(team);
+      g.posts[mine] ??= (() => {
         const list = [];
-        const rng = dice(team === 'blue' ? 5 : 6);
+        const rng = dice(mine === 'blue' || mine === 'def' ? 5 : 6);
         for (let i = 0; i < 4000 && list.length < 60; i++) {
           const a = rng() * Math.PI * 2, r = 6 + rng() * 18;
           const x = sx + Math.sin(a) * r, z = sz + Math.cos(a) * r;
@@ -397,25 +411,30 @@ class FlagMode {
         return list;
       })();
       // The way each way of walking takes to each stand (worked out now: once in this process).
-      for (const way of [0, 1, 2, 3, 4]) g.flow(`stand:${team}`, sx, sz, way);
+      for (const way of [0, 1, 2, 3, 4]) g.flow(`stand:${mine}`, sx, sz, way);
     }
     const [bx, bz] = this.stand('blue'), [rx, rz] = this.stand('red');
     this.apart = Math.hypot(bx - rx, bz - rz);
     // Between the bases: free ground where people meet, on the way either way.
     g.mids ??= (() => {
       const rng = dice(9);
-      const a = g.flow('stand:red', rx, rz, 1), b = g.flow('stand:blue', bx, bz, 1);
+      const flows = { blue: g.flow(`stand:${this.side('blue')}`, bx, bz, 1), red: g.flow(`stand:${this.side('red')}`, rx, rz, 1) };
+      // From the field's first side (blue's; in Attack and defend the defenders').
+      const first = this.f.sideOf('blue');
+      const [ox, oz] = this.stand(other(first));
+      const a = flows[first], b = flows[other(first)];
       const list = [];
-      const whole = a[g.index(...g.near(bx, bz))];
+      const whole = a[g.index(...g.near(ox, oz))];
+      const [from, to] = this.midShare();
       for (let i = 0; i < 60000 && list.length < 80; i++) {
         const k = Math.floor(rng() * g.kind.length);
         if (g.kind[k] !== 1 || !Number.isFinite(a[k]) || a[k] + b[k] > whole * 1.12) continue;
         const s = a[k] / whole;
-        if (s > 0.3 && s < 0.7) list.push([...g.middle(k), s]);
+        if (s > from && s < to) list.push([...g.middle(k), s]);
       }
       return list;
     })();
-    this.walk = g.flow('stand:red', rx, rz, 0)[g.index(...g.near(bx, bz))];
+    this.walk = g.flow(`stand:${this.side('red')}`, rx, rz, 0)[g.index(...g.near(bx, bz))];
   }
   event(e) {
     const t = (this.m.clock.now() - this.m.start) / 1000;
@@ -474,7 +493,7 @@ class FlagMode {
         if (bot.homeRide && ((this.f.field.vehicles.blue.cars.length && (bot.wantCar = true) && this.rides.toCar(bot, t)) || this.rides.toBike(bot, t, 22))) return;
       }
       if (bot.seat === 'car') return;
-      bot.flowTo(`stand:${my}`, hx, hz, 0.6);
+      bot.flowTo(`stand:${this.side(my)}`, hx, hz, 0.6);
       bot.running = true;
       if (own.at !== 'home' && Math.hypot(hx - bot.pos.x, hz - bot.pos.z) < 12) {
         // Our own flag is away: near the stand, out of the way, until it is back.
@@ -488,7 +507,7 @@ class FlagMode {
       const hurt = t - bot.hurtAt < 1500;
       if ((hurt && bot.rng() < 0.4) || (bot.role !== 'attack' && this.nearGoal(bot, this.apart * 0.5))) return this.rides.off(bot);
       const [x, z] = this.stand(their);
-      return bot.flowTo(`stand:${their}`, x, z, 0.5);
+      return bot.flowTo(`stand:${this.side(their)}`, x, z, 0.5);
     }
     if (bot.engaged) return;
     // A little time for a wish: a bike, the bazooka.
@@ -505,7 +524,7 @@ class FlagMode {
         bot.running = true;
         if (c?.pos && (own.seen || near(c.pos) < 45 || bot.seen.get(c)?.known)) return bot.walkTo(c.pos.x, c.pos.z, 0.5);
         const [x, z] = this.stand(their); // cut them off at their own base
-        return bot.flowTo(`stand:${their}`, x, z);
+        return bot.flowTo(`stand:${this.side(their)}`, x, z);
       }
     }
     if (theirs.at === 'carried') {
@@ -515,7 +534,7 @@ class FlagMode {
     if (bot.lost && bot.life && t - bot.life.t < 45_000) return this.wander(bot, t);
     if (bot.role === 'attack') {
       const [x, z] = this.stand(their);
-      return bot.flowTo(`stand:${their}`, x, z, 0.4);
+      return bot.flowTo(`stand:${this.side(their)}`, x, z, 0.4);
     }
     if (bot.role === 'defend') {
       if (!bot.post || t > bot.postUntil) {
@@ -527,15 +546,15 @@ class FlagMode {
     }
     if (bot.role === 'mid') {
       if (!bot.mid || t > bot.midUntil) {
-        const list = m.ground.mids;
-        bot.mid = list[Math.floor(bot.rng() * list.length)];
+        bot.mid = this.midOf(bot);
+        if (!bot.mid) return this.wander(bot, t);
         bot.midUntil = t + 60_000 + bot.rng() * 30_000;
       }
       const [x, z] = bot.mid;
       const d = Math.hypot(x - bot.pos.x, z - bot.pos.z);
       if (d > 45) {
         const [sx, sz] = this.stand(their);
-        return bot.flowTo(`stand:${their}`, sx, sz);
+        return bot.flowTo(`stand:${this.side(their)}`, sx, sz);
       }
       bot.watchTo = { x: this.stand(their)[0], z: this.stand(their)[1] };
       return bot.walkTo(x, z, 1.5);
@@ -557,7 +576,7 @@ class FlagMode {
     if (bot.spot) bot.walkTo(bot.spot[0], bot.spot[1], 2);
   }
   postOf(bot, team) {
-    const list = this.m.ground.posts[team];
+    const list = this.m.ground.posts[this.side(team)];
     // Not where a teammate stands already.
     for (let i = 0; i < 8; i++) {
       const q = list[Math.floor(bot.rng() * list.length)];
@@ -575,7 +594,13 @@ class FlagMode {
   tick(t) {
     if (t % 1000 < TICK) {
       this.rides.underFire(t);
-      for (const b of this.m.bots) if (!b.gone && b.p?.weapons?.has('bazooka') !== (b.w === 'bazooka')) this.launcher(b, t);
+      for (const b of this.m.bots) {
+        if (b.gone) continue;
+        if (b.p?.weapons?.has('bazooka') !== (b.w === 'bazooka')) this.launcher(b, t);
+        // A sniper rifle from a crate (Attack and defend: nobody starts with one) is what they use as long as they have it.
+        if (this.f.assault && b.p?.weapons?.has('sniper') && b.own !== 'sniper') [b.kept, b.own] = [b.own, 'sniper'];
+        else if (b.kept && !b.p?.weapons?.has('sniper')) [b.own, b.kept] = [b.kept, null];
+      }
       const { tags } = this.f;
       const last = this.tagLine?.at(-1);
       this.tagLine ??= [];
@@ -708,4 +733,4 @@ class TeamsMode {
   }
 }
 
-const MODES = { compact: FlagMode, village: FlagMode, teams: TeamsMode };
+const MODES = { compact: FlagMode, village: FlagMode, assault: assaultMode(FlagMode), teams: TeamsMode };

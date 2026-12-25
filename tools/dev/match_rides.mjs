@@ -41,7 +41,7 @@ export class Rides {
   }
 
   heliOf(side) {
-    return this.game.helis.machines.get(this.mode.f.field.heli?.[side]?.id) ?? null;
+    return this.game.helis.machines.get(this.mode.f.field.heli?.[this.mode.f.sideOf(side)]?.id) ?? null;
   }
 
   toHeli(bot, t) {
@@ -69,21 +69,25 @@ export class Rides {
     return true;
   }
 
-  toCar(bot, t) {
+  /** To a car of the field, or to `only` (Attack and defend's spawn truck: nobody else drives off with it but a carrier). */
+  toCar(bot, t, only = null) {
+    const truck = this.mode.f.field.assault?.truck ?? null;
     let best = null, bd = 70;
     for (const c of Object.values(this.game.cars)) {
+      if (only ? c.id !== only : c.id === truck && !this.m.carries(bot)) continue;
+      if (this.mode.f.mayEnter && !this.mode.f.mayEnter(bot.name, c.id)) continue;
       if (!c.flag || (c.driver && c.passenger) || this.game.vehicleDamage.out('car', c.id)) continue;
       if (c.driver && this.m.byName.get(c.driver)?.side !== bot.side) continue;
       const d = Math.hypot(c.x - bot.pos.x, c.z - bot.pos.z);
       if (d < bd) [best, bd] = [c, d];
     }
-    if (!best) return (bot.wantCar = false);
-    if (bd < 3 && t >= (bot.askAt ?? 0)) {
+    if (!best) return (bot.wantCar = bot.wantTruck = false);
+    if (bd < (only ? 4 : 3) && t >= (bot.askAt ?? 0)) {
       bot.askAt = t + 400;
       bot.state(t);
       bot.send({ t: 'car', op: 'in', id: best.id });
       if (best.driver === bot.name || best.passenger === bot.name) {
-        Object.assign(bot, { seat: 'car', ride: best.id, target: null, engaged: false, goal: null, path: null, wantCar: false });
+        Object.assign(bot, { seat: 'car', ride: best.id, target: null, engaged: false, goal: null, path: null, wantCar: false, wantTruck: false });
         if (best.driver === bot.name) {
           bot.goAt = t + 2500 + bot.rng() * 3500;
           bot.pos = { x: best.x, y: best.y, z: best.z };
@@ -91,9 +95,10 @@ export class Rides {
         }
         return true;
       }
-      if (++bot.asked > 6) return (bot.wantCar = false);
+      if (++bot.asked > 6) return (bot.wantCar = bot.wantTruck = false);
     }
-    bot.walkTo(best.x + Math.cos(best.yaw) * 1.6, best.z - Math.sin(best.yaw) * 1.6, 0.5);
+    const out = best.id === truck ? 2 : 1.6;
+    bot.walkTo(best.x + Math.cos(best.yaw) * out, best.z - Math.sin(best.yaw) * out, 0.5);
     return true;
   }
 
@@ -139,7 +144,7 @@ export class Rides {
   /** The place over the other side's stand a flight goes to: open ground for the rotor, near it. */
   pads(side) {
     const g = this.m.ground;
-    const key = `pads:${side}:${this.mode.f.swapped ? 1 : 0}`;
+    const key = `pads:${this.mode.f.sideOf(side)}`;
     return (g[key] ??= (() => {
       const [sx, sz] = this.mode.stand(side === 'blue' ? 'red' : 'blue');
       const list = [];
@@ -176,13 +181,14 @@ export class Rides {
     }
     if (now < bot.goAt && !this.m.carries(bot)) return (bot.v = [0, 0]);
     const g = this.m.ground;
-    const key = this.m.carries(bot) ? `stand:${bot.side}` : `stand:${bot.side === 'blue' ? 'red' : 'blue'}`;
+    const key = `stand:${this.mode.side(this.m.carries(bot) ? bot.side : bot.side === 'blue' ? 'red' : 'blue')}`;
     if (now >= (bot.steerAt ?? 0) || !bot.path?.length) {
       bot.steerAt = now + 500;
       bot.path = g.down(g.flow(key, x, z, 'car'), bot.pos.x, bot.pos.z, 40);
     }
     const d = Math.hypot(bot.pos.x - x, bot.pos.z - z);
-    if (d < (this.m.carries(bot) ? 3 : 12) || !bot.path?.length) {
+    const truck = car.id === this.mode.f.field.assault?.truck;
+    if (d < (this.m.carries(bot) ? 3 : truck ? bot.stopAt ?? 130 : 12) || !bot.path?.length) {
       if (!this.m.carries(bot) || !bot.path?.length) this.off(bot);
       return;
     }

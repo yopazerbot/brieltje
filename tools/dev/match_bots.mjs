@@ -253,6 +253,12 @@ export class Bot {
 
   /** What to do in this life: by taste, but nobody joins four who guard already; a guard has enough of it after a while. */
   takeRole(now) {
+    const own = this.sim.mode.roleOf?.(this); // a mode with roles of its own
+    if (own) {
+      this.role = own;
+      this.roleUntil = now + 45_000 + this.rng() * 75_000;
+      return;
+    }
     this.role = this.pick(this.k.roles);
     const guards = this.sim.bots.filter((b) => b !== this && b.side === this.side && !b.gone && b.role === 'defend').length;
     if (this.role === 'defend' && guards >= Math.max(1, Math.round(this.sim.bots.length * 0.13))) this.role = 'attack';
@@ -654,8 +660,8 @@ export class Bot {
   think(now) {
     this.triedCover = false;
     if (now > (this.roleUntil ?? Infinity)) {
-      this.role = 'attack'; // standing about gets dull
-      this.roleUntil = now + 1e9;
+      this.role = this.sim.mode.roleOf?.(this) ?? 'attack'; // standing about gets dull
+      this.roleUntil = now + (this.sim.mode.roleOf ? 45_000 + this.rng() * 75_000 : 1e9);
       this.post = this.mid = null;
     }
     this.sim.mode.think(this, now);
@@ -664,10 +670,9 @@ export class Bot {
   /** The time's share: in a fight, busy with the flag, on the way, waiting. */
   count(now, dt) {
     const s = this.stats;
-    if (now - this.lastContact < QUIET) s.fight += dt;
-    else if (this.sim.mode.busy?.(this)) s.flag += dt;
-    else if (this.v[0] || this.v[1] || this.seat) s.walk += dt;
-    else s.wait += dt;
+    const what = now - this.lastContact < QUIET ? 'fight' : this.sim.mode.busy?.(this) ? 'flag' : this.v[0] || this.v[1] || this.seat ? 'walk' : 'wait';
+    s[what] += dt;
+    if (this.life) this.life[what] = (this.life[what] ?? 0) + dt;
     if (this.seat) s[this.seat] += dt;
   }
 }

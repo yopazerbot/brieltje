@@ -5,7 +5,7 @@
 //
 //   cd web && node ../tools/dev/match_sim.mjs --mode compact --players 30 [--seeds 8] [--seed 1] [--jobs 4] [--minutes 12]
 //        [--mix 0.4,0.4,0.2] [--split 15,14] [--better blue:1] [--quit 3] [--late 2] [--starts house,bungalow] [--goal 25]
-//        [--look paint|real] [--aim 1] [--without sniper] [--json <file>] [--heat <file>] [--ticks] [--quiet]
+//        [--look paint|real] [--aim 1] [--without sniper] [--defend blue] [--json <file>] [--heat <file>] [--ticks] [--quiet]
 //
 // --mode: compact, village (Steal the flag), assault (Attack and defend), teams (the team deathmatch).
 // --mix: the share of beginners, average and good players, dealt evenly over the two teams. --split: a team's size each
@@ -38,7 +38,7 @@ async function main() {
     mode: opt('mode', 'compact'), players: Number(opt('players', 30)), minutes: opt('minutes', null) ? Number(opt('minutes')) : null,
     mix: opt('mix', '0.4,0.4,0.2').split(',').map(Number), split: opt('split', null)?.split(',').map(Number) ?? null, better: opt('better', null),
     quit: Number(opt('quit', 0)), late: Number(opt('late', 0)), starts: opt('starts', null)?.split(',') ?? null, goal: opt('goal', null) ? Number(opt('goal')) : null,
-    look: opt('look', 'paint'), ticks: flag('ticks'), heat: !!opt('heat', null), aim: Number(opt('aim', 1)), without: opt('without', null)?.split(',') ?? null,
+    look: opt('look', 'paint'), ticks: flag('ticks'), heat: !!opt('heat', null), aim: Number(opt('aim', 1)), without: opt('without', null)?.split(',') ?? null, defend: opt('defend', null),
   };
   const seeds = Number(opt('seeds', 8)), seed0 = Number(opt('seed', 1)), jobs = Math.min(seeds, Number(opt('jobs', 4)));
   const list = Array.from({ length: seeds }, (_, i) => seed0 + i);
@@ -130,11 +130,24 @@ function summary(ms, cfg) {
     nearBase: share(kills.filter((k) => k.base < 30).length, kills.length), range: { median: median(kills.map((k) => k.d)), p90: part(kills.map((k) => k.d), 0.9) },
     shared: ms.reduce((s, m) => s + m.shared, 0), closest: Math.min(...ms.map((m) => m.closest)), guns: byGun, spread, claims: refused,
     goodKills: share(kills.filter((k) => k.kk === 'good').length, kills.length), seat: count(kills.map((k) => k.seat ?? 'foot')),
-    messages: messages(ms), extra: mergeExtra(ms),
+    messages: messages(ms), extra: mergeExtra(ms), rounds: rounds(ms), roles: roles(ms),
   };
   return out;
 }
 
+/** Attack and defend: each place's rounds over the matches (how often taken, how soon, how far else). */
+function rounds(ms) {
+  if (!ms[0]?.rounds) return undefined;
+  return ['church', 'Sparrenhof'].map((place, i) => {
+    const list = ms.map((m) => m.rounds[i]).filter(Boolean);
+    const taken = list.filter((r) => r.ms !== null);
+    return { place, rounds: list.length, taken: taken.length, s: median(taken.map((r) => r.ms / 1000)), far: median(list.filter((r) => r.ms === null).map((r) => r.best)), first: median(list.filter((r) => r.first !== null).map((r) => r.first)), all: list.map((r) => (r.ms === null ? `${Math.round(r.best * 100)}%` : `${Math.round(r.ms / 1000)}s`)) };
+  });
+}
+function roles(ms) {
+  if (!ms[0]?.roles) return undefined;
+  return Object.fromEntries(['att', 'def'].map((k) => [k, Object.fromEntries(Object.keys(ms[0].roles[k]).map((q) => [q, mean(ms.map((m) => m.roles[k][q]).filter((v) => v !== null))]))]));
+}
 function count(list) {
   const c = {};
   for (const v of list) c[v] = (c[v] ?? 0) + 1;
@@ -183,6 +196,8 @@ function print(s, cfg) {
   console.log(`  first contact: ${n(s.first.start, 0)} s after the start, ${n(s.first.median, 0)} s after coming back (one in ten over ${n(s.first.p90, 0)}), never in ${p(s.first.never)} of the lives; between two fights ${n(s.everyone.gap, 0)} s (one in ten over ${n(s.everyone.gap90, 0)})`);
   console.log(`  beaten within 5 s of coming back ${p(s.soon)}, within 8 s ${p(s.soon8)}; within 30 m of the own base ${p(s.nearBase)}; tag range ${n(s.range.median, 0)} m (one in ten over ${n(s.range.p90, 0)}); guns ${JSON.stringify(s.guns)}`);
   console.log(`  start places: ${s.shared} times two on one spot, the closest two ${n(s.closest, 2)} m`);
+  for (const r of s.rounds ?? []) console.log(`  round at the ${r.place}: flag brought in ${r.taken} of ${r.rounds} times, after ${n(r.s, 0)} s; else it got ${p(r.far)} of the way; an attacker within 30 m of it after ${n(r.first, 0)} s: ${r.all.join(' ')}`);
+  for (const [k, r] of Object.entries(s.roles ?? {})) console.log(`  ${k === 'att' ? 'attackers' : 'defenders'}: fighting ${p(r.fight)}, at the flag ${p(r.flag)}, on the way ${p(r.walk)}, waiting ${p(r.wait)} of the time alive; first contact ${n(r.first, 0)} s after a start (one in ten over ${n(r.first90, 0)}); ${n(r.lives, 0)} lives a match`);
   const cols = [['players', 0], ['tags', 1], ['tagged', 1], ['assists', 1], ['none', '%'], ['noneAtAll', '%'], ['life', 0], ['accuracy', '%'], ['fight', '%'], ['flag', '%'], ['walk', '%'], ['wait', '%'], ['down', '%'], ['first', 0], ['gap', 0], ['gap90', 0]];
   console.log(`  ${''.padEnd(10)}${cols.map(([c]) => c.padStart(10)).join('')}`);
   for (const [k, r] of [['everyone', s.everyone], ...Object.entries(s.kinds)]) console.log(`  ${k.padEnd(10)}${cols.map(([c, d]) => (d === '%' ? p(r[c]) : n(r[c], d)).padStart(10)).join('')}`);
