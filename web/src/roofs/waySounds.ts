@@ -73,7 +73,7 @@ export function slap(at: At, loud: number, high = 1100): void {
   n.stop(t + 0.1);
 }
 
-/** A zinc gutter giving under someone's hands: a stretched groan of thin metal that ticks as it settles. Heard further than the rest: it is a warning. */
+/** A zinc gutter giving under someone's hands: a stretched groan of thin metal that ticks as it settles. Heard further than the rest and over a zombie's groan: it is a warning. */
 export function gutterCreak(at: At, loud: number): void {
   const ctx = sound.context();
   const dest = ctx && sound.at(at.x, at.y, at.z, 5, true, 'walls');
@@ -88,7 +88,7 @@ export function gutterCreak(at: At, loud: number): void {
   slip.frequency.linearRampToValueAtTime(f * 1.2, t + long);
   const g = ctx.createGain();
   g.gain.setValueAtTime(0.0001, t);
-  g.gain.exponentialRampToValueAtTime(0.34 * loud, t + long * 0.35);
+  g.gain.exponentialRampToValueAtTime(0.55 * loud, t + long * 0.35);
   g.gain.exponentialRampToValueAtTime(0.0001, t + long);
   const sheet = 0.9 + Math.random() * 0.25;
   for (const [freq, q, k] of [[620, 9, 1], [1130, 14, 0.8], [2050, 18, 0.45]] as const) {
@@ -103,23 +103,29 @@ export function gutterCreak(at: At, loud: number): void {
   g.connect(dest);
   slip.start(t);
   slip.stop(t + long + 0.02);
-  for (let i = 0; i < 3; i++) puff(at, 1700 + Math.random() * 900, 9, 0.16 * loud, 0.002, 0.05, long * 0.4 + i * 0.13 + Math.random() * 0.06);
+  for (let i = 0; i < 3; i++) puff(at, 1700 + Math.random() * 900, 9, 0.45 * loud, 0.002, 0.05, long * 0.4 + i * 0.13 + Math.random() * 0.06);
 }
 
 /** Roof tiles pushed over one another by a body coming over the edge: two or three dull scrapes with a clack in them. */
 export function tileScrape(at: At, loud: number): void {
   for (let i = 0; i < 3; i++) {
     const when = 0.23 * i + Math.random() * 0.07;
-    puff(at, 900 + Math.random() * 500, 1.1, 0.26 * loud, 0.03, 0.16 + Math.random() * 0.1, when);
-    if (i < 2) puff(at, 2300 + Math.random() * 500, 7, 0.1 * loud, 0.002, 0.045, when);
+    puff(at, 900 + Math.random() * 500, 1.1, 0.46 * loud, 0.03, 0.16 + Math.random() * 0.1, when);
+    if (i < 2) puff(at, 2300 + Math.random() * 500, 7, 0.3 * loud, 0.002, 0.045, when);
   }
 }
 
 /** A hand or a shoe on a rung (`wood`, `steel`), or a shoe scraping up a wall. */
 export function rungKnock(at: At, loud: number, made: string): void {
-  if (made === 'steel') puff(at, 1480 + Math.random() * 260, 12, 0.22 * loud, 0.002, 0.16);
-  else if (made === 'wall') puff(at, 1250 + Math.random() * 500, 0.9, 0.17 * loud, 0.02, 0.13);
-  else puff(at, 330 + Math.random() * 70, 5, 0.42 * loud, 0.003, 0.08);
+  if (made === 'steel') {
+    const f = 1480 + Math.random() * 260;
+    puff(at, f, 12, 0.62 * loud, 0.002, 0.16);
+    puff(at, f * 1.94, 9, 0.3 * loud, 0.002, 0.07);
+  } else if (made === 'wall') puff(at, 1250 + Math.random() * 500, 0.9, 0.22 * loud, 0.02, 0.13);
+  else {
+    puff(at, 390 + Math.random() * 80, 2.5, 1.3 * loud, 0.003, 0.09);
+    puff(at, 1150 + Math.random() * 300, 2, 0.4 * loud, 0.002, 0.035); // the knock of the rung in its stile
+  }
 }
 
 /** One turn of a trolley's wheels over a cable, for someone else's: at `v` m/s. */
