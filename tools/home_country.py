@@ -11,7 +11,7 @@ import corner_cafe_joinery as J
 import numpy as np
 import sparrenhof_things as S
 from home_rooms import MATS
-from home_things import bent, books_row, coat, dowel, pillow, ripple, shellform, smooth
+from home_things import bent, books_row, coat, door_stop, dowel, pillow, ripple, shellform, smooth
 from sparrenhof_kit import MATS as CAFE
 from sparrenhof_kit import circle, curve, ears, round_rect, unit
 
@@ -174,18 +174,15 @@ def country_lining(k, w, h, thick, mat="door_dark", stop=False, casing=True):
     moulding with mitred corners. `stop`: the strip the leaf closes against."""
     k.slim = True
     t, d = 0.018, thick / 2 + 0.008
-    if casing and (stop or d > 0.045):                                              # in both halves, as in home_things.py `half_lining`
-        out, z0, z1 = (0.013, -min(d - 0.001, 0.046), -0.0215) if stop else (0.012, 0.0225, min(d - 0.002, 0.045))
-        for x0, x1 in ((t - 0.003, t - 0.002 + out), (w - t + 0.002 - out, w - t + 0.003)):
-            k.box(x0, x1, 0, h - t, z0, z1, mat, r=0.0015, grain="y")
-        k.box(t - 0.002 + out, w - t + 0.002 - out, h - t - out, h - t + 0.001, z0, z1, mat, r=0.0015)
+    if casing and (stop or d > 0.045):
+        door_stop(k, w, h, t, d, mat, stop)
     for x0, x1, f in ((-0.002, t - 0.002, "-x"), (w - t + 0.002, w + 0.002, "+x")):
         k.box(x0, x1, 0, h, -d, 0, mat, r=0.0015, grain="y", skip="+z " + f)
     k.box(t - 0.002, w - t + 0.002, h - t, h, -d, 0, mat, r=0.0015, skip="+z +y")
     if casing:
         J.around(k, 0, w, 0, h, CASING, mat, sides="lrt", z=-thick / 2, way=-1)
         for x0, x1 in ((-0.087, 0.0162), (w - 0.0162, w + 0.087)):              # it stands on a plain block, in which the skirting ends
-            k.box(x0, x1, 0, 0.145, -thick / 2 - 0.022, -thick / 2 + 0.001, mat, r=0.0025, grain="y", skip="+z-y")
+            k.box(x0, x1, 0, 0.145, -thick / 2 - 0.022, -thick / 2 + 0.001, mat, r=0.0025, grain="y")
 
 
 def etched_door(k, w=0.72, h=2.1, side=1, mat="door_dark", metal="brass_old"):

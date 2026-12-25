@@ -83,13 +83,13 @@ class Fitted(Home):
             self.put(th.switch, *q, math.degrees(math.atan2(-way[0], way[1])), y0 + 1.1, r.key, n=1)
 
     def inside_leaf(self, draw, key, a, b, way, y0, h, **more):
-        """An inside door's leaf from its hinge a to b, a centimetre clear of its frame, lit in the room it opens to."""
+        """An inside door's leaf from its hinge a to b, three millimetres clear of its frame, lit in the room it opens to."""
         L = math.dist(a, b)
         t = ((b[0] - a[0]) / L, (b[1] - a[1]) / L)
-        p = (a[0] + t[0] * 0.01, a[1] + t[1] * 0.01)
+        p = (a[0] + t[0] * 0.006, a[1] + t[1] * 0.006)
         m = (a[0] + t[0] * L / 2 + way[0] * 0.35, a[1] + t[1] * L / 2 + way[1] * 0.35)
         side = 1 if -t[1] * way[0] + t[0] * way[1] > 0 else -1                     # its hinges are on the side it opens to
-        return self.leaf(draw, key, 0, p, b, y0, self.room_at(*m, y0 + 1).key, w=round(L - 0.02, 3), h=round(h, 4), side=side, **more)
+        return self.leaf(draw, key, 0, p, b, y0, self.room_at(*m, y0 + 1).key, w=round(L - 0.012, 3), h=round(h, 4), side=side, **more)
 
     def spots(self, room, y, on, off=(), beam=None, colour=None):
         """`beam`: narrow ones, brighter for it: pools on the floor and on the walls, with the shade between them."""
