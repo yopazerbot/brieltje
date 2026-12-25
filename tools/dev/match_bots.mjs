@@ -480,14 +480,15 @@ export class Bot {
     const drift = (cross / d) * this.k.lag * (0.5 + this.rng());
     const kick = spec.auto ? 0.0018 * Math.min(8, this.k.burst[1] - this.shotsLeft) * (this.kind === 'good' ? 0.3 : 1) : 0;
     const steady = scoped ? this.k.scope : this.kind !== 'beginner' && d > 12 && this.w !== 'shotgun' ? 0.75 : 1; // aimed: the picture comes nearer
-    const aimY = head && !chest ? HEAD : this.kind === 'good' && this.w === 'rifle' ? 1.38 : CHEST;
+    const aimY = head && (!chest || this.headed) ? HEAD : this.kind === 'good' && this.w === 'rifle' ? 1.38 : CHEST;
+    const size = t.size ?? 1; // a big zombie
     let body = 0, heads = 0;
     for (let i = 0; i < spec.pellets; i++) {
       const u = spread * Math.sqrt(this.rng()), a = this.rng() * Math.PI * 2;
       const side = (this.err[0] * steady + drift + u * Math.cos(a)) * d;
       const up = (this.err[1] * steady + kick + u * Math.sin(a)) * d + aimY;
-      if (head && Math.abs(side) < 0.12 && Math.abs(up - HEAD) < 0.14) heads++;
-      else if (Math.abs(side) < (up > 0.85 ? 0.25 : 0.17) && up > 0.05 && up < 1.53 && (chest || up > 1.35)) body++;
+      if (head && Math.abs(side) < 0.12 * size && Math.abs(up - HEAD) < 0.14 * size) heads++;
+      else if (Math.abs(side) < (up > 0.85 ? 0.25 : 0.17) * size && up > 0.05 && up < 1.53 * size && (chest || up > 1.35)) body++;
     }
     if (body + heads) {
       this.stats.hits++;
@@ -520,7 +521,8 @@ export class Bot {
     if (g.flow) {
       const d = this.sim.ground.down(g.flow, this.pos.x, this.pos.z, this.sim.coarse ? 14 : 26);
       this.path = d?.length ? d : null;
-    } else if (!this.path || now >= (this.repath ?? 0)) {
+    } else if (this.sim.line(this.pos.x, this.pos.z, g.x, g.z)) this.path = [[g.x, g.z]]; // straight there
+    else if (!this.path || now >= (this.repath ?? 0)) {
       this.repath = now + 1200 + this.rng() * 600;
       this.path = this.sim.way(this.pos.x, this.pos.z, g.x, g.z);
     }

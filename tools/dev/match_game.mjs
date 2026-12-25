@@ -4,9 +4,19 @@ import { eyeSight, Ground, dice } from './match_world.mjs';
 import { Bot } from './match_bots.mjs';
 import { Rides } from './match_rides.mjs';
 import { assaultMode } from './match_assault.mjs';
+import { ZombieMode } from './match_zombies.mjs';
 
 const TICK = 50;
 const other = (t) => (t === 'blue' ? 'red' : 'blue');
+/** The rules' numbers `--set` may change, for a what-if (in this process only): by name, where they live. */
+async function whatIf(world, set) {
+  const { ZOMBIE } = await world.from('shared/zombies.mjs');
+  for (const pair of set.split(',')) {
+    const [k, v] = pair.split('=');
+    if (!(k in ZOMBIE)) throw new Error(`--set ${k}: no such number`);
+    ZOMBIE[k] = Array.isArray(ZOMBIE[k]) ? v.split('/').map(Number) : Number(v);
+  }
+}
 const GROUNDS = new Map(); // a field's ground, ways and posts, kept for the next match in this process
 let WORLD = null;
 
@@ -19,10 +29,11 @@ async function shared(world, game) {
   const { makeTerrain } = await world.from('shared/terrain.mjs');
   const { DROP } = await world.from('shared/parachute.mjs');
   const { homeAt } = await world.from('shared/homes.mjs');
+  const stall = await world.from('shared/stall.mjs');
   const terrain = makeTerrain(world.json('shared/terrain.json'));
   const env = game.bikeHits.env;
   const eyes = eyeSight(world.makeSight, world.SIGHT_PRISMS, (x, z) => terrain.height(x, z));
-  return { DROP, homeAt, findPath, roads: makeRoads(world.json('src/data/streets.json').graph), baseOf, metrics, eyes, env, at: (x, z) => env.ground(x, z), weapons: world.json('shared/weapons.json') };
+  return { DROP, homeAt, stall, findPath, roads: makeRoads(world.json('src/data/streets.json').graph), baseOf, metrics, eyes, env, at: (x, z) => env.ground(x, z), weapons: world.json('shared/weapons.json') };
 }
 
 export class Match {
@@ -47,6 +58,10 @@ export class Match {
     game.zombieRun = () => {};
     game.saveZombieBest = () => {};
     WORLD ??= await shared(world, game);
+    if (cfg.set && !this.constructor.set) {
+      this.constructor.set = true;
+      await whatIf(world, cfg.set);
+    }
     Object.assign(this, WORLD);
     this.shots = game.hitCheck.sight;
     this.claims = {};
@@ -109,7 +124,7 @@ export class Match {
     const names = [];
     sides.forEach((list, s) => list.forEach((k, i) => names.push([`${s ? 'R' : 'B'}${i + 1}${k[0]}`, k, s ? 'red' : 'blue'])));
     names.forEach(([name, kind, side], i) => {
-      const bot = new Bot(this, name, kind, this.seed * 1000 + i * 17 + 5);
+      const bot = new (this.mode.Player ?? Bot)(this, name, kind, this.seed * 1000 + i * 17 + 5);
       bot.side = side;
       this.bots.push(bot);
       this.byName.set(name, bot);
@@ -128,6 +143,7 @@ export class Match {
       clock.advance(TICK);
       const now = clock.now();
       game.tick();
+      this.mode.early?.(now);
       for (const b of this.bots) if (!b.gone) b.step(now, TICK / 1000);
       this.mode.tick?.(now);
       for (const q of quits) if (!q.done && now >= q.at) {
@@ -158,7 +174,7 @@ export class Match {
 
   late(kind) {
     const i = this.bots.length;
-    const bot = new Bot(this, `L${i + 1}${kind[0]}`, kind, this.seed * 1000 + i * 17 + 5);
+    const bot = new (this.mode.Player ?? Bot)(this, `L${i + 1}${kind[0]}`, kind, this.seed * 1000 + i * 17 + 5);
     this.bots.push(bot);
     this.byName.set(bot.name, bot);
     bot.connect();
@@ -166,8 +182,13 @@ export class Match {
     this.foeLists = null;
   }
 
+  groundOf(key, how) {
+    return groundOf(this, key, how);
+  }
+
   // ---- what the players ask of the match
   foes(bot) {
+    if (this.mode.foes) return this.mode.foes(bot);
     this.foeLists ??= { blue: this.bots.filter((b) => !b.gone && b.side === 'red'), red: this.bots.filter((b) => !b.gone && b.side === 'blue') };
     return this.foeLists[bot.side] ?? [];
   }
@@ -233,6 +254,7 @@ export class Match {
     this.warm(`shoot:${bot.side}`, bot.pos.x, bot.pos.z);
   }
   claim(bot, target, body, head) {
+    if (this.mode.claim) return this.mode.claim(bot, target, body, head);
     bot.send({ t: 'hit', target: target.name, w: bot.w, body, head });
   }
   killed(a, b, w, head, st, now) {
@@ -733,4 +755,4 @@ class TeamsMode {
   }
 }
 
-const MODES = { compact: FlagMode, village: FlagMode, assault: assaultMode(FlagMode), teams: TeamsMode };
+const MODES = { compact: FlagMode, village: FlagMode, assault: assaultMode(FlagMode), teams: TeamsMode, zombies: ZombieMode };

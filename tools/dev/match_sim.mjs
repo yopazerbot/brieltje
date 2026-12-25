@@ -5,9 +5,12 @@
 //
 //   cd web && node ../tools/dev/match_sim.mjs --mode compact --players 30 [--seeds 8] [--seed 1] [--jobs 4] [--minutes 12]
 //        [--mix 0.4,0.4,0.2] [--split 15,14] [--better blue:1] [--quit 3] [--late 2] [--starts house,bungalow] [--goal 25]
-//        [--look paint|real] [--aim 1] [--without sniper] [--defend blue] [--json <file>] [--heat <file>] [--ticks] [--quiet]
+//        [--look paint|real] [--aim 1] [--without sniper] [--defend blue] [--place house] [--final] [--wave 1] [--set spawnBest=12,...] [--json <file>] [--heat <file>] [--ticks] [--quiet]
 //
-// --mode: compact, village (Steal the flag), assault (Attack and defend), teams (the team deathmatch).
+// --mode: compact, village (Steal the flag), assault (Attack and defend), teams (the team deathmatch), zombies (one
+//   group at --place, from --wave; --final: nobody comes back, as in the duel's final).
+// --set: a what-if: numbers of the rules changed in this process only (shared/zombies.mjs ZOMBIE; `BACK_MS` and others
+//   named in match_game.mjs WHATIF).
 // --mix: the share of beginners, average and good players, dealt evenly over the two teams. --split: a team's size each
 //   (else as the game deals them). --better: one player of that team is a good one more (its opposite number average).
 // --quit: so many leave for good in the match, --late: so many join later (the game puts them in).
@@ -39,6 +42,7 @@ async function main() {
     mix: opt('mix', '0.4,0.4,0.2').split(',').map(Number), split: opt('split', null)?.split(',').map(Number) ?? null, better: opt('better', null),
     quit: Number(opt('quit', 0)), late: Number(opt('late', 0)), starts: opt('starts', null)?.split(',') ?? null, goal: opt('goal', null) ? Number(opt('goal')) : null,
     look: opt('look', 'paint'), ticks: flag('ticks'), heat: !!opt('heat', null), aim: Number(opt('aim', 1)), without: opt('without', null)?.split(',') ?? null, defend: opt('defend', null),
+    place: opt('place', 'house'), final: flag('final'), wave: Number(opt('wave', 1)), set: opt('set', null),
   };
   const seeds = Number(opt('seeds', 8)), seed0 = Number(opt('seed', 1)), jobs = Math.min(seeds, Number(opt('jobs', 4)));
   const list = Array.from({ length: seeds }, (_, i) => seed0 + i);
@@ -55,6 +59,14 @@ async function main() {
     c.on('exit', (code) => (code ? fail(new Error(`a match process ended with ${code}`)) : done()));
   })));
   results.sort((a, b) => a.seed - b.seed);
+  if (cfg.mode === 'zombies') {
+    const z = zombieSummary(results);
+    z.took = Math.round((performance.now() - t0) / 1000);
+    if (!flag('quiet')) printZombies(z, cfg);
+    if (opt('json', null)) writeFileSync(opt('json'), JSON.stringify({ cfg, summary: z }, null, 1));
+    if (opt('heat', null)) writeFileSync(opt('heat'), JSON.stringify(heatOf(results)));
+    return;
+  }
   const s = summary(results, cfg);
   s.took = Math.round((performance.now() - t0) / 1000);
   if (!flag('quiet')) print(s, cfg);
@@ -174,6 +186,49 @@ function sum(list) {
   const o = {};
   for (const x of list) for (const [k, v] of Object.entries(x)) o[k] = (o[k] ?? 0) + v;
   return o;
+}
+
+/** The Zombies games together. */
+function zombieSummary(ms) {
+  const zs = ms.map((m) => m.zombies);
+  const people = zs.flatMap((z) => z.players);
+  const waves = zs.flatMap((z) => z.waves);
+  const share = (list, a, b) => list.reduce((s, q) => s + a(q), 0) / Math.max(1e-9, list.reduce((s, q) => s + b(q), 0));
+  const at = (z, min) => z.waves.filter((w) => w.at <= min * 60).length;
+  const per = {};
+  for (const n of [...new Set(waves.map((w) => w.wave))].sort((a, b) => a - b)) {
+    const w = waves.filter((q) => q.wave === n && q.s !== null);
+    if (w.length) per[n] = { n: w.length, sort: w[0].sort, count: Math.round(mean(w.map((q) => q.count))), s: mean(w.map((q) => q.s)), tail: mean(w.map((q) => q.tailS ?? 0)), idle: share(w, (q) => q.idle, (q) => q.person), up: mean(w.map((q) => q.up)), downs: mean(w.map((q) => q.downs)), helped: mean(w.map((q) => q.helped)), hurt: mean(w.map((q) => q.hurt)), saw: median(w.flatMap((q) => q.saw)), saw90: part(w.flatMap((q) => q.saw), 0.9) };
+  }
+  const kind = (k) => {
+    const p = people.filter((q) => !k || q.kind === k);
+    const b = p.map((q) => q.beaten);
+    return {
+      n: p.length, acc: share(p, (q) => q.hits, (q) => q.shots), idle: share(p, (q) => q.idle, (q) => q.up), beaten: mean(b), least: Math.min(...b), mid: median(b), most: Math.max(...b), none: b.filter((v) => !v).length / b.length, downs: mean(p.map((q) => q.downs)), downS: share(p, (q) => q.downS, (q) => q.downs),
+      helps: mean(p.map((q) => q.helps)), coins: mean(p.map((q) => q.coins)), spent: mean(p.map((q) => q.spent)), gun: p.filter((q) => q.guns.some((g) => ['rifle', 'shotgun', 'sniper', 'laser'].includes(g))).length / p.length, items: mean(p.map((q) => q.items)), laid: mean(p.map((q) => q.laid)),
+    };
+  };
+  const refused = {};
+  for (const m of ms) for (const [k, v] of Object.entries(m.claims)) refused[k] = (refused[k] ?? 0) + v;
+  return {
+    games: zs.length, minutes: mean(zs.map((z) => z.s)) / 60, caught: zs.filter((z) => z.caught).length, caughtAt: zs.filter((z) => z.caught).map((z) => [z.wave, Math.round(z.s)]), waves: { 10: mean(zs.map((z) => at(z, 10))), 15: mean(zs.map((z) => at(z, 15))), 20: mean(zs.map((z) => at(z, 20))) },
+    idle: share(waves, (w) => w.idle, (w) => w.person), breakShare: share(people, (p) => p.break, (p) => p.break + p.up + p.downS), tailShare: share(waves, (w) => w.tailS ?? 0, (w) => w.s ?? 0), tailIdle: share(people, (p) => p.tailIdle, (p) => p.tail),
+    per, everyone: kind(null), kinds: Object.fromEntries(['beginner', 'average', 'good'].map((k) => [k, kind(k)])), buys: sum(people.map((p) => p.buys)), helped: mean(zs.map((z) => z.helped)), claims: refused, messages: messages(ms),
+  };
+}
+function printZombies(s, cfg) {
+  const p = (v) => (Number.isFinite(v) ? `${Math.round(v * 100)}%` : '-');
+  const n = (v, d = 1) => (Number.isFinite(v) ? v.toFixed(d) : '-');
+  console.log(`\nzombies at ${cfg.place}, ${cfg.players} players${cfg.final ? ', nobody comes back' : ''}${cfg.set ? `, ${cfg.set}` : ''}: ${s.games} games of ${n(s.minutes)} min (${s.took} s here)`);
+  console.log(`  caught ${s.caught} of ${s.games} ${JSON.stringify(s.caughtAt)}; wave after 10, 15, 20 minutes: ${n(s.waves[10])}, ${n(s.waves[15])}, ${n(s.waves[20])}`);
+  console.log(`  nothing in sight ${p(s.idle)} of a wave's time (beginner ${p(s.kinds.beginner.idle)}, average ${p(s.kinds.average.idle)}, good ${p(s.kinds.good.idle)}); the break is ${p(s.breakShare)} of the game; the last three zombies take ${p(s.tailShare)} of a wave's time, nothing in sight ${p(s.tailIdle)} of that`);
+  console.log(`  ${'wave'.padEnd(10)}${['zombies', 'seconds', 'last 3', 'no sight', 'first s', '1 in 10', 'up', 'hurt', 'downs', 'helped'].map((c) => c.padStart(9)).join('')}`);
+  for (const [k, w] of Object.entries(s.per)) console.log(`  ${`${k} ${w.sort === 'plain' ? '' : w.sort ?? ''}`.padEnd(10)}${[w.count, n(w.s, 0), n(w.tail, 0), p(w.idle), n(w.saw, 0), n(w.saw90, 0), n(w.up, 0), n(w.hurt, 0), n(w.downs), n(w.helped)].map((c) => String(c).padStart(9)).join('')}`);
+  const cols = [['n', 0], ['idle', '%'], ['acc', '%'], ['beaten', 1], ['least', 0], ['mid', 0], ['most', 0], ['none', '%'], ['downs', 1], ['downS', 0], ['helps', 1], ['coins', 0], ['spent', 0], ['gun', '%'], ['items', 1], ['laid', 1]];
+  console.log(`  ${''.padEnd(10)}${cols.map(([c]) => c.padStart(8)).join('')}`);
+  for (const [k, r] of [['everyone', s.everyone], ...Object.entries(s.kinds)]) console.log(`  ${k.padEnd(10)}${cols.map(([c, d]) => (d === '%' ? p(r[c]) : n(r[c], d)).padStart(8)).join('')}`);
+  console.log(`  bought ${JSON.stringify(s.buys)}; claims ${JSON.stringify(s.claims)}`);
+  console.log(`  a page hears (messages a second, bytes a second): ${Object.entries(s.messages).slice(0, 8).map(([k, [a, b]]) => `${k} ${a}/${b}`).join(', ')}`);
 }
 
 function heatOf(ms) {
