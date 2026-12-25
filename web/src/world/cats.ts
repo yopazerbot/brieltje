@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import CATS from '../../shared/cats.json';
-import { catWalk } from '../../shared/cats.mjs';
+import { catWalk, type CatData } from '../../shared/cats.mjs';
 import { sound } from '../sound';
 import { catCoat, catGeometry, type CatLook, type CatUniforms } from './catCoat';
 import { BACK, facing, flight, pauseClip, runOn, TURN, turned } from './catMoves';
@@ -49,6 +49,9 @@ interface Cat {
   /** Away until this time (s on the shared clock) */
   deadUntil: number;
   meowIn: number;
+  /** It stays until then (s on the shared clock), and how far off its walk that has put it since */
+  stays: number;
+  off: { x: number; z: number };
 }
 
 /** A meow made in code: a gliding buzzy tone through a vowel-like filter. */
@@ -86,14 +89,15 @@ export class Cats {
 
   private furJob: Promise<void> | null = null;
 
-  constructor(private floorAt: (x: number, z: number) => number) {
+  /** `list`: their walks, the garden's unless given; others than those are out of every shot (`safe`), the first of them looks as `first` of LOOKS. */
+  constructor(private floorAt: (x: number, z: number) => number, private readonly list: CatData = CATS, private readonly first = 0, private readonly safe = false) {
     void new GLTFLoader().loadAsync('/models/cats.glb').then((gltf) => {
       const src = gltf.scene.getObjectByName('cat_body') as THREE.SkinnedMesh;
       const geo = catGeometry(src.geometry, false);
       const clips = new Map(gltf.animations.map((c) => [c.name, c]));
-      this.cats = CATS.cats.map((_, i) => {
+      this.cats = this.list.cats.map((_, i) => {
         const model = SkeletonUtils.clone(gltf.scene) as THREE.Group;
-        const kind = LOOKS[i % LOOKS.length];
+        const kind = this.kind(i);
         model.scale.setScalar(kind.size);
         const look: CatUniforms = { uPupil: { value: 0 }, uShown: { value: 1 }, uShells: { value: 1 } };
         const smooth = model.getObjectByName('cat_body') as THREE.SkinnedMesh;
@@ -108,13 +112,17 @@ export class Cats {
         const hit = new THREE.Mesh(HIT, hitMaterial);
         hit.position.y = 0.22;
         hit.userData.cat = i;
-        group.add(hit);
+        if (!this.safe) group.add(hit);
         this.group.add(group);
         const mixer = new THREE.AnimationMixer(model);
         const actions = new Map([...clips].map(([n, c]) => [n, mixer.clipAction(c)]));
-        return { group, smooth, fur: null, mixer, actions, current: '', look, hit, yaw: 0, came: 0, leg: NaN, deadUntil: 0, meowIn: 5 + Math.random() * 20 };
+        return { group, smooth, fur: null, mixer, actions, current: '', look, hit, yaw: 0, came: 0, leg: NaN, deadUntil: 0, meowIn: 5 + Math.random() * 20, stays: 0, off: { x: 0, z: 0 } };
       });
     }, () => {});
+  }
+
+  private kind(i: number): (typeof LOOKS)[number] {
+    return LOOKS[(i + this.first) % LOOKS.length];
   }
 
   /** The finer cat and the block of hairs, fetched as you first come near one. */
@@ -125,7 +133,7 @@ export class Cats {
     this.cats.forEach((c, i) => {
       const geo = catGeometry(src, true) as THREE.InstancedBufferGeometry;
       geo.instanceCount = 1;
-      const fur = new THREE.SkinnedMesh(geo, catCoat(LOOKS[i % LOOKS.length], c.look, coat));
+      const fur = new THREE.SkinnedMesh(geo, catCoat(this.kind(i), c.look, coat));
       fur.boundingSphere = geo.boundingSphere!;
       fur.receiveShadow = true;
       fur.visible = false;
@@ -156,9 +164,21 @@ export class Cats {
   hit(i: number): boolean {
     const c = this.cats[i];
     if (!c || this.now < c.deadUntil) return false;
-    this.down(i, CATS.respawnSeconds);
+    this.down(i, this.list.respawnSeconds);
     meow(c.group.position, true);
     return true;
+  }
+
+  /** Cat i sits down where it is for `seconds`, stroked, and then catches up with its walk: on your page alone. */
+  stay(i: number, seconds: number): void {
+    const c = this.cats[i];
+    if (c) c.stays = this.now + seconds;
+  }
+
+  /** Where cat i is and which way it looks; null while it isn't there. */
+  at(i: number): { at: THREE.Vector3; yaw: number } | null {
+    const c = this.cats[i];
+    return c && this.now >= c.deadUntil ? { at: c.group.position, yaw: c.yaw } : null;
   }
 
   /** Someone else shot cat i, back in `seconds`. */
@@ -217,31 +237,40 @@ export class Cats {
     const now = this.now;
     this.cats.forEach((c, i) => {
       const dead = now < c.deadUntil;
-      const since = CATS.respawnSeconds - (c.deadUntil - now);
+      const { list } = this;
+      const since = list.respawnSeconds - (c.deadUntil - now);
       c.hit.visible = !dead;
       const away = flight(Math.max(0, since));
       c.group.visible = !dead || away.shown > 0;
       if (!c.group.visible) return;
       // Its loop on the shared clock, as the server works it out (shared/cats.mjs); running off, from where it was hit.
       const at = dead ? now - since : now;
-      const p = dead ? catWalk(CATS, i, at) : catWalk(CATS, i, now);
+      const p = dead ? catWalk(list, i, at) : catWalk(list, i, now);
       if (c.leg !== p.leg) {
-        c.came = c.leg === p.leg - 1 ? c.yaw : catWalk(CATS, i, at - p.since - 0.01).heading;
-        if (Number.isNaN(c.leg)) c.yaw = facing(c.came, p, CATS.pause);
+        c.came = c.leg === p.leg - 1 ? c.yaw : catWalk(list, i, at - p.since - 0.01).heading;
+        if (Number.isNaN(c.leg)) c.yaw = facing(c.came, p, list.pause);
         c.leg = p.leg;
       }
       if (dead) {
-        const q = runOn(CATS.cats[i], p.leg, p.x, p.z, away.far);
+        const q = runOn(list.cats[i], p.leg, p.x, p.z, away.far);
         c.group.position.set(q.x, this.floorAt(q.x, q.z) + away.up, q.z);
         c.yaw = turned(c.yaw, q.heading, 11 * dt);
         c.look.uShown.value = away.shown;
         this.play(c, 'Run', 1);
+      } else if (now < c.stays) {
+        const { x, z } = c.group.position;
+        c.off = { x: x - p.x, z: z - p.z };
+        this.play(c, 'Sit', 1, Math.min(1.6, list.pause - (c.stays - now)));
       } else {
-        c.group.position.set(p.x, this.floorAt(p.x, p.z), p.z);
-        c.yaw = turned(c.yaw, facing(c.came, p, CATS.pause), 5 * dt);
+        const late = Math.hypot(c.off.x, c.off.z);
+        const left = late > 0 ? Math.max(0, late - 0.9 * dt) / late : 0;
+        c.off = { x: c.off.x * left, z: c.off.z * left };
+        const [x, z] = [p.x + c.off.x, p.z + c.off.z];
+        c.group.position.set(x, this.floorAt(x, z), z);
+        c.yaw = turned(c.yaw, late > 0.05 ? Math.atan2(-c.off.x, -c.off.z) : facing(c.came, p, list.pause), 5 * dt);
         c.look.uShown.value = Math.min(1, (now - c.deadUntil) / BACK);
-        const setsOff = !p.walking && p.since > CATS.pause - TURN && Math.abs(turned(c.yaw, p.heading, 9) - c.yaw) > 0.05;
-        if (p.walking || setsOff) this.play(c, 'Walk', 1 / LOOKS[i % LOOKS.length].size);
+        const setsOff = !p.walking && p.since > list.pause - TURN && Math.abs(turned(c.yaw, p.heading, 9) - c.yaw) > 0.05;
+        if (p.walking || setsOff || late > 0.05) this.play(c, 'Walk', 1 / this.kind(i).size);
         else this.play(c, pauseClip(i, p.leg), 1, p.since);
       }
       c.group.rotation.y = c.yaw;
