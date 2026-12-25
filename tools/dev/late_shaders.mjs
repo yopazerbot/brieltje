@@ -129,6 +129,8 @@ try {
     await step('to the helicopter', beside(`briel.helis.machines.find((k) => k.spec.id === 'house').s`, 1.9), 5000);
     await step('into the helicopter', use, 6000);
     await step('up', 'briel.hold({ heliUp: 1, jumpHeld: true });', 7000);
+    // High enough to jump: on a busy PC it climbs more slowly.
+    await b.waitFor(`briel.helis.machines.find((k) => k.spec.id === 'house').s.h > 45`, 60000).catch(() => {});
     await step('jumping out', use, 4000);
     await step('under the parachute', 'once({ jumpPressed: true });', 3000);
     await b.waitFor('briel.player.chute === null', 60000).catch(() => {});
@@ -183,7 +185,7 @@ try {
   }
   if (parts.includes('sky')) {
     await step('the street again', 'at(640, 165, 0.15);', 4000);
-    for (const k of ['night', 'rain', 'snow', 'fog', 'storm', 'sunny']) await step(`weather: ${k}`, `briel.three.weather.setSolo('${k}');`, 14000);
+    for (const k of ['night', 'rain', 'snow', 'overcast', 'dusk', 'nightrain', 'sunny']) await step(`weather: ${k}`, `briel.three.weather.setSolo('${k}');`, 14000);
   }
   if (parts.includes('zombies')) {
     await step('to the church', `briel.travel('church');`, 8000);

@@ -44,13 +44,13 @@ async function player(port, name) {
   await b.evaluate("document.getElementById('cc-close')?.click(); briel.three.holdQuality?.(true)", false);
   return b;
 }
-/** Walked to (x, z) at 4 m/s, straight (the server lets no one go faster), then turned to `yaw`; gives up after 40 s. */
+/** Walked to (x, z) at 4 m/s, straight (the server lets no one go faster), then turned to `yaw`; as far in a long frame (a busy PC); gives up after 40 s. */
 const walk = (b, x, z, yaw = 0) => b.evaluate(`(async () => {
   const p = briel.player, from = performance.now(); let last = from;
   for (;;) {
     if (last - from > 40000) break;
     await new Promise((r) => requestAnimationFrame(r));
-    const now = performance.now(), dt = Math.min(0.05, (now - last) / 1000); last = now;
+    const now = performance.now(), dt = Math.min(0.25, (now - last) / 1000); last = now;
     const d = Math.hypot(${x} - p.x, ${z} - p.z);
     if (d < 0.02) break;
     const s = Math.min(d, 4 * dt), nx = p.x + ((${x} - p.x) / d) * s, nz = p.z + ((${z} - p.z) / d) * s;
