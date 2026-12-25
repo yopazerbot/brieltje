@@ -50,7 +50,13 @@ for (const past of [0, 0.005]) {
 test('the faces themselves stay where they are, the second layer lies outside them', () => {
   const r = room(0.005), s = shadowWalls(r.at, r.ways, r.index);
   assert.deepEqual([...s.at.slice(0, r.at.length)], [...new Float32Array(r.at)]);
-  assert.equal(s.index.length, r.index.length * 2);
+  assert.equal(s.index.length, r.index.length * 3);
   // The floor's first corner goes down and out along both walls.
   assert.deepEqual([...s.at.slice(r.at.length, r.at.length + 3)].map((v) => +v.toFixed(4)), [-THICK, -THICK, -THICK]);
+});
+
+test('a step that looks at the sun shades what lies inside it, not itself', () => {
+  const s = shadowWalls([0, 1, 0, 0, 1, 1, 1, 1, 1, 1, 1, 0], [0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0], [0, 1, 2, 0, 2, 3]);
+  assert.ok(met([0.5, 0.8, 0.2], SUN, s.at, s.index) > 0);
+  assert.equal(met([0.5, 1.001, 0.2], SUN, s.at, s.index), 0);
 });

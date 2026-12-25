@@ -1,6 +1,8 @@
 /**
  * A room's faces for the sun's shadow map: as they are, and once more a little further out, shut at the corners. Only faces
  * that look away from the sun are in that map, and so close behind a lit spot (along a ceiling) the light slips past a thin sheet.
+ * The second layer has two sides: under a floor or a step that looks at the sun, nothing else stood in its way, and the light inside
+ * a flight of stairs came out as a pale spot on the wall under it, as wide as a shadow's soft edge.
  */
 
 /** How much further out the second layer lies (m): thicker than the shadow's own margin, thinner than half a wall */
@@ -9,7 +11,7 @@ export const THICK = 0.05;
 /** Two corners this near each other (m) are one: a ceiling runs on a few millimetres past the walls under it */
 const SAME = 0.012;
 
-/** Corners (x, y, z), the way each face looks there and the triangles, in and out. */
+/** Corners (x, y, z), the way each face looks there and the triangles, in and out: the faces, the second layer, and that one turned over. */
 export function shadowWalls(at: ArrayLike<number>, ways: ArrayLike<number>, triangles: ArrayLike<number>): { at: Float32Array; index: Uint32Array } {
   const count = at.length / 3;
   const out = new Float32Array(at.length * 2);
@@ -34,8 +36,9 @@ export function shadowWalls(at: ArrayLike<number>, ways: ArrayLike<number>, tria
       out[o + 2] -= c * THICK;
     }
   }
-  const index = new Uint32Array(triangles.length * 2);
+  const n = triangles.length;
+  const index = new Uint32Array(n * 3);
   index.set(triangles);
-  for (let i = 0; i < triangles.length; i++) index[triangles.length + i] = triangles[i] + count;
+  for (let i = 0; i < n; i++) index[n + i] = index[n * 3 - 1 - i] = triangles[i] + count;
   return { at: out, index };
 }
