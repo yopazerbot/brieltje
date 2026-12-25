@@ -1032,6 +1032,23 @@ def slit(c, T):
             p.y -= 0.0 if left else 0.003
 
 
+def skirted(c, T):
+    """The skirt goes with the thighs, its middle half with one and half with the other. MakeHuman's left the middle with the
+    hips, down to the hem: on a bench that hung between the thighs in a point, with the tights bare on either side. A little of
+    that stays (`sag`): just enough for a lap, or its front, which bulges as she stands, was a roof over it."""
+    hip, half = T["UpperLegL"].z, 0.055
+    for p, w in zip(c["co"], c["w"]):
+        if p.z > hip + 0.1 or any(limb(b) in (0, 1) and x > 0.01 for b, x in w.items()):  # above it, or a cuff
+            continue
+        front = smooth((T["Hips"].y + 0.04 - p.y) / 0.08)  # behind, the seat stays with the hips a little further down
+        sag = front * (1 - smooth(abs(p.x) / 0.08)) * min(0.3, 0.05 / max(0.01, hip - p.z))
+        k = (front * smooth((hip + 0.1 - p.z) / 0.15) + (1 - front) * smooth((hip + 0.04 - p.z) / 0.2)) * (1 - sag)
+        rest = {b: x for b, x in w.items() if limb(b) is None} or {"Hips": 1.0}
+        left, whole = smooth((p.x + half) / (2 * half)), sum(rest.values())
+        w.clear()
+        w.update({b: x / whole * (1 - k) for b, x in rest.items()}, UpperLegL=k * left, UpperLegR=k * (1 - left))
+
+
 def dress(look, got, pack, T, fine=1, socks=False):
     """The parts in one mesh, each face with its colour slot and its place in its picture. `fine`: how finely the shoes are
     made (tools/shoe_form.py), 2 with nails of their own; `socks`: keep them whole, also where the trousers hide them while it stands."""
@@ -1064,11 +1081,13 @@ def dress(look, got, pack, T, fine=1, socks=False):
             if all(of[v] for v in f):
                 slot[i] = TYRE
         slit(got["cloth"], T)
+        skirted(got["cloth"], T)
+        low = min(p.z for p in got["cloth"]["co"]) - 0.035
         for p, s in zip(b["co"], of):
-            if s and p.z > 0.6:
+            if s and p.z > low:
                 hip, knee = T["UpperLeg" + s], T["LowerLeg" + s]
                 mid = knee.lerp(hip, (p.z - knee.z) / (hip.z - knee.z))
-                k = 1 - 0.16 * smooth((p.z - 0.6) / 0.05)
+                k = 1 - 0.18 * smooth((p.z - low) / 0.05)
                 p.x, p.y = mid.x + (p.x - mid.x) * k, mid.y + (p.y - mid.y) * k
     if suit == "kit":
         kit(F, got, T, faces, uv, layer)
