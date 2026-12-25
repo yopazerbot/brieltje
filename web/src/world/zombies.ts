@@ -1073,7 +1073,8 @@ export class Zombies {
     hits.add(body, head);
     this.hits.add(hits);
     return {
-      ...s, track: null, seen: performance.now(), y: s.y ?? 0, floor: s.y ?? NaN, ground: 0, groundAt: [NaN, NaN], floorAt: NaN, lx: s.x, lz: s.z, speed: 0, clip: 'Idle', time: Math.random() * 2, from: '', fromTime: 0, blend: 1,
+      ...s, act: s.act === 'attack' ? 'walk' : s.act, // first seen in the middle of a strike or a throw: it still does it (set)
+      track: null, seen: performance.now(), y: s.y ?? 0, floor: s.y ?? NaN, ground: 0, groundAt: [NaN, NaN], floorAt: NaN, lx: s.x, lz: s.z, speed: 0, clip: 'Idle', time: Math.random() * 2, from: '', fromTime: 0, blend: 1,
       actAt: this.clock, swipe: 'Attack', swipes: 0, swungAt: -9, phase: Math.random(), flash: 0, fade: 0, downAt: s.act === 'down' ? this.clock - 5 : 0, puffed: false, slot: -1, spots: [], hits, head, body,
       groanIn: 0.3 + Math.random() * 1.5, fresh: true, grunted: -9, swing: Infinity, rowA: 0, rowB: 0, mix: 0, lod: 0, drawn: false, rag: null, jolt: null, joltRow: -1, spot: 0, strike: null, killer: null, climb: null, aloft: false, tossed: -9,
     };
@@ -1149,7 +1150,6 @@ export class Zombies {
       let z = this.zs.get(s.id);
       if (!z) {
         z = this.make(s);
-        z.act = s.act;
         this.zs.set(s.id, z);
       }
       if (!z.track) {
@@ -1172,7 +1172,6 @@ export class Zombies {
       let z = this.zs.get(q.id);
       if (!z) {
         z = this.make(q);
-        z.act = q.act;
         this.zs.set(q.id, z);
       }
       z.track = null;
