@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import FC from '../../shared/football.json';
+import { airClear } from './airHaze';
 import { PARK_BOX, PUDDLES, parkCanvas, pitchCanvas, twigCanvas } from './footballPaint';
 import { grassMaterial } from './houseMeshes';
 import { barkMaterial } from './leafCards';
@@ -64,7 +65,9 @@ const glowFragment = /* glsl */ `
     float glow = (exp(-r * r * 10.0) * 3.0 + exp(-r * r * 2.0) * 0.4) * (1.0 - smoothstep(0.6, 1.0, r));
     gl_FragColor = vec4(color * glow * strength, 1.0);
   }`;
-// The pitch under the floodlights: what is drawn there times one plus the light (as the street lamps' pools).
+// The pitch under the floodlights: what is drawn there times one plus the light (as the street lamps' pools). From far off
+// most of what is drawn there is haze, which the lamps don't light: `lawn` is the part that is the lawn itself. Without it
+// the haze was lit eight times over, and the pitch was a white lozenge on the horizon in every view from the air.
 const poolVertex = /* glsl */ `
   varying vec2 vUw;
   attribute vec2 uw;
@@ -75,6 +78,7 @@ const poolVertex = /* glsl */ `
 const poolFragment = /* glsl */ `
   uniform vec3 color;
   uniform float strength;
+  uniform float lawn;
   uniform vec4 box;
   uniform vec4 masts[4];
   varying vec2 vUw;
@@ -88,8 +92,10 @@ const poolFragment = /* glsl */ `
       hot += exp(-dot(d, d));
     }
     float light = inU * inW * (0.72 + 0.28 * min(hot, 1.5));
-    gl_FragColor = vec4(color * light * strength * 7.0, 1.0);
+    gl_FragColor = vec4(color * light * strength * lawn * 7.0, 1.0);
   }`;
+/** How bright the unlit lawn is beside the haze, by night and at dusk alike: both have their light from the same sky. */
+const LAWN = 0.15;
 
 /** A see-through mesh: `cell` metres a hole, wires `wire` metres thick, in `color`; one tile of the canvas is `tile` metres. */
 function meshTexture(size: number, tile: number, cell: number, wire: number, color: string, diamond: boolean): THREE.CanvasTexture {
@@ -197,6 +203,7 @@ export class FootballGround {
   private poolUniforms = {
     color: { value: LED.clone() },
     strength: { value: 0 },
+    lawn: { value: 1 },
     box: { value: new THREE.Vector4(S.length / 2 - 1, S.length / 2 + 7, S.width / 2 - 1, S.width / 2 + 6) },
     masts: { value: [0, 1, 2, 3].map(() => new THREE.Vector4(0, 0, 1, 1)) },
   };
@@ -522,6 +529,12 @@ export class FootballGround {
     pool.name = 'football floodlit';
     pool.renderOrder = 60;
     pool.raycast = () => {};
+    pool.onBeforeRender = (_renderer, scene, camera) => {
+      const eye = camera.matrixWorld.elements;
+      const clear = scene.fog instanceof THREE.FogExp2 ? airClear(Math.hypot(eye[12] - S.centre[0], eye[14] - S.centre[1]), scene.fog.density, eye[13]) : 1;
+      this.poolUniforms.lawn.value = (clear * LAWN) / (clear * LAWN + 1 - clear);
+      (pool.material as THREE.ShaderMaterial).uniformsNeedUpdate = true;
+    };
     pool.userData.noAO = true;
     pool.visible = false;
     this.pool = pool;

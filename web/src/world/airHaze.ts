@@ -65,6 +65,20 @@ export const AIR_HAZE_GLSL = /* glsl */ `
   }
 `;
 
+/** The same by script (`y`: the eye's height in the world), for a light laid over ground that has its haze already. */
+export function airClear(depth: number, density: number, y: number): number {
+  const step = (a: number, b: number, v: number) => THREE.MathUtils.smoothstep(v, a, b);
+  const h = y - GROUND, w = step(8, 40, h);
+  const plain = Math.exp(-((density * depth) ** 2));
+  if (w <= 0) return plain;
+  const x = (depth * density) / 1.378;
+  const c = 1.9 + (1.2 - 1.9) * step(8, 150, h);
+  const p = 2 + 1.5 * step(8, 120, h);
+  const k = 1 / (1 + Math.max(h - 8, 0) / 18);
+  const t = x <= 1 ? Math.exp(-c * x ** p) : Math.exp(-c - (x - 1) * c * p * k);
+  return plain + (t - plain) * w;
+}
+
 THREE.ShaderChunk.fog_pars_fragment = THREE.ShaderChunk.fog_pars_fragment.replace(
   'uniform float fogDensity;',
   `uniform float fogDensity;\n${AIR_HAZE_GLSL}`,
