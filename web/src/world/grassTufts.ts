@@ -634,8 +634,9 @@ ${blades ? `          vec4 gtLawn = lawnAt(gtRoot); // as the ground under it: h
           float gtClump = smoothstep(0.3, 0.75, gtLawn.x);
           float gtTall = (gtShort + (0.30 - gtShort) * gtWild * gtWild * gtWild) * mix(1.0, mix(0.7, 1.6, gtClump), smoothstep(0.12, 0.5, gtWild))
             * (0.85 + 0.3 * gtMake.w) * mix(0.75, 1.0, gtSky) * (1.0 - smoothstep(0.05, 0.45, gtSnow));
-          // On a rough plot: domed tussocks, tallest in their middle, short sparse stems between them.
-          gtTall *= mix(1.0, mix(0.35, 1.15, smoothstep(0.38, 0.78, gtTuss)), gtRough);
+          // On a rough plot: domed tussocks, tallest in their middle, and short grass between them, a third of its blades
+          // gone. (With none at all there, until 25 Dec 2026, the plot lay bald between its tussocks, a smooth green.)
+          gtTall *= mix(1.0, mix(0.3, 1.15, smoothstep(0.36, 0.78, gtTuss)), gtRough);
           // A lawn is even (Yoshi: no long grass everywhere): its clumps stand a little over their neighbours, less still
           // where it is mown in stripes. Rough grass is not. And every blade is its own length.
           gtTall *= mix(1.0, mix(0.5, 1.6, gtLawn.x), mix(mix(0.5, 0.25, gtMown), 0.9, smoothstep(0.1, 0.4, gtWild)) * (1.0 - gtRough)) * (0.75 + 0.5 * gtStray);
@@ -652,7 +653,7 @@ ${blades ? `          vec4 gtLawn = lawnAt(gtRoot); // as the ground under it: h
             * smoothstep(gtReach, gtReach * 0.6, gtFar)
             * (gtInner > 0.0 ? smoothstep(gtInner * 0.6, gtInner, gtFar) : 1.0) // Ultra's ring: in as the far ones go
             * (1.0 - smoothstep(-0.25, 0.25, gtInPitch))
-            * (1.0 - gtRough * step(gtTuss, 0.3 + 0.25 * fract(gtPlace.w * 3.7)));
+            * (1.0 - gtRough * step(gtTuss, 0.3 + 0.25 * fract(gtPlace.w * 3.7)) * step(0.7, fract(gtStray * 9.1)));
           // Fewer further off, under trees and in the creases between the clumps, each blade in its own turn, shrinking away.
           float gtKeep = mix(1.0, 0.3, smoothstep(gtReach * 0.25, gtReach * 0.95, gtFar)) * mix(0.6, 1.0, gtSky) * max(mix(0.45, 1.0, smoothstep(0.08, 0.45, gtLawn.x)), gtRough);
           gtShow *= smoothstep(-0.02, 0.16, gtKeep - fract(gtStray * 5.7));

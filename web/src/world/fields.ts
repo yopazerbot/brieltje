@@ -446,7 +446,9 @@ export function patchFields(material: THREE.MeshStandardMaterial): void {
               // Rough grass on a plot no farmer declared (own over 0.88): never sown, so no drill rows; olive tussocks
               // and dead straw between them, mottled at a stride's scale rather than in flat blotches.
               float tussock = mix(texture2D(fieldNoise, vFieldXZ / 1.7 + 0.13).r, 0.5, fieldFar);
-              vec3 grass = vec3(0.07, 0.105, 0.035) * (0.75 + 0.5 * tussock) * (0.8 + 0.2 * texelLum / 0.13);
+              // Its blades, some centimetres apart (from a few metres off they run together to their mean).
+              float blades = texture2D(fieldNoise, vFieldXZ / 0.42 + 0.71).r;
+              vec3 grass = vec3(0.07, 0.105, 0.035) * (0.75 + 0.5 * tussock) * (0.8 + 0.2 * texelLum / 0.13) * (0.55 + 0.9 * blades);
               vec3 straw = vec3(0.16, 0.14, 0.075) * (0.8 + 0.4 * texelLum / 0.13);
               c = mix(grass, straw, 0.6 * smoothstep(0.35, 0.75, 0.5 + (seedAt - 0.5) * 1.2 + (tussock - 0.5) * 0.6));
             }
