@@ -34,7 +34,7 @@ const SKY_SEEN = 5;
 const VERT_PARS = /* glsl */ `
 #ifdef SP_SHELL
 attribute vec2 metres; attribute vec2 spot; attribute vec4 tops;
-varying vec2 vSpot; flat varying vec4 vTops;
+varying vec2 vSpot, vJoint; flat varying vec4 vTops;
 #else
 attribute vec2 grain; attribute vec4 lit;
 varying vec4 vLit; varying vec2 vMore;
@@ -53,7 +53,7 @@ const VERT = /* glsl */ `
   vTone = mix( a.rgb / 12.92, pow( ( a.rgb + 0.055 ) / 1.055, vec3( 2.4 ) ), step( 0.04045, a.rgb ) );
   vMade = vec4( floor( a.a * 255.0 + 0.5 ), b.r, b.g, whole.w );
   #ifdef SP_SHELL
-  vGrain = metres; vSpot = spot; vTops = tops;
+  vGrain = metres; vSpot = spot; vTops = tops; vJoint = more.xy / 255.0;
   #else
   vGrain = grain * 65535.0 * spGrain; vLit = lit; vMore = more.xy;
   if ( int( vMade.x ) == K_FLAME ) {
@@ -70,7 +70,7 @@ const VERT = /* glsl */ `
 
 const PARS = /* glsl */ `
 #ifdef SP_SHELL
-varying vec2 vSpot; flat varying vec4 vTops;
+varying vec2 vSpot, vJoint; flat varying vec4 vTops;
 uniform sampler2D spLamps; uniform sampler2D spDayMap; uniform sampler2D spWay;
 #else
 varying vec4 vLit; varying vec2 vMore;
@@ -481,7 +481,7 @@ export function shellGeometry(s: PackHead['shell'][number], room: number): THREE
   f('metres', s.t, 2);
   f('spot', s.l, 2);
   f('tops', s.s, 4);
-  g.setAttribute('more', new THREE.BufferAttribute(Uint8Array.from({ length: s.m.length * 4 }, (_, i) => [s.a[i >> 2], 0, s.m[i >> 2], room][i & 3]), 4, true));
+  g.setAttribute('more', new THREE.BufferAttribute(Uint8Array.from({ length: s.m.length * 4 }, (_, i) => [s.j?.[(i >> 2) * 2] ?? 0, s.j?.[(i >> 2) * 2 + 1] ?? 0, s.m[i >> 2], room][i & 3]), 4));
   g.setIndex(s.i);
   g.computeBoundingSphere();
   return g;

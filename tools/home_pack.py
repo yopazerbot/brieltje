@@ -424,6 +424,8 @@ def pack(work, path):
         r = lambda k, d: [round(float(v), d) for v in data[f"shell_{k}"][idx].ravel()]
         shell[room] = dict(p=r("P", 4), n=r("N", 4), t=r("T", 4), l=r("L", 5), m=[int(v) for v in data["shell_M"][idx]], a=[int(v) for v in data["shell_A"][idx]],
                            s=[round(float(v), 4) for v in tops[data["shell_S"][idx]].ravel()], i=[int(v) for v in tri.ravel()])
+        if "shell_J" in data and data["shell_J"][idx].any():
+            shell[room]["j"] = data["shell_J"][idx].ravel().tolist()
     air, air_scale = volume(light, head_)
     rooms = head_["rooms"]
     keep = [[l["kind"], next(i for i, r in enumerate(rooms) if r["key"] == l["room"]), *[round(v, 2) for v in l["at"]]] for l in head_["lamps"] if l["kind"] in KEPT]

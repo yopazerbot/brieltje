@@ -28,9 +28,10 @@ export interface PackHead {
   places: [number, number, number, number, number, number, number, string?, number?][];
   /**
    * The floors, walls and ceilings a room: points, normals, metres, the place on the light's pictures, made of, whether
-   * the pictures' rows run along its own metres (else across), their four scales, triangles
+   * the pictures' rows run along its own metres (else across), their four scales, triangles; `j` where a home has fronts in
+   * it: how far across and up its own door a corner lies (0 to 255; world/homeLook.ts draws the joint round it)
    */
-  shell: { p: number[]; n: number[]; t: number[]; l: number[]; m: number[]; a: number[]; s: number[]; i: number[] }[];
+  shell: { p: number[]; n: number[]; t: number[]; l: number[]; m: number[]; a: number[]; s: number[]; i: number[]; j?: number[] }[];
   /** Kind, room, x, y, z */
   lamps: [string, number, number, number, number][];
   /** Where each room is seen from for its reflections (u, over the floor, d), its box (u, u, d, d, height), and how bright it is all round by its lamps and by the sky */

@@ -41,7 +41,7 @@ EPS = 1e-4
 KINDS = ["plain", "wood", "paint", "metal_paint", "metal", "gloss", "leather", "cloth", "wax", "marble", "mirror", "wicker", "leaves", "needles", "shade", "glow", "glow_soft",
          "fire", "flame", "glass", "picture", "tile_cream", "tile_marbled", "tile_quarry", "tile_wall", "boards", "boards_wall", "boards_ceiling", "plaster", "plaster_rough", "brick_painted",
          "oak", "matt", "quartz", "linen", "boucle", "rug", "sheer", "pages", "concrete", "tile_big", "tile_stone", "tile_stick", "planks", "limewash", "water",
-         "planks_d", "knit", "tile_slab", "terrazzo", "oak_up"]
+         "planks_d", "knit", "tile_slab", "terrazzo", "oak_up", "veneer"]
 GLOWS = {"glow", "glow_soft", "fire", "flame", "shade"}      # what shines itself: no light falls on it, and it stops none
 
 # name: (colour, kind, roughness, metalness): more than the café's.
@@ -162,6 +162,8 @@ class Home:
         """Something built in, as solid as the walls and lit as they are: a run of cupboards, an island, a boxed-in pipe. `area`
         in plan (its sides along u and d for `fronts`); `side`, `top`, `under`: what it is made of. `fronts`: (way, [(from, to,
         y0, y1, material) ...]): doors and drawers on the side that looks `way` (u, d), from and to along that side in u or d.
+        A sixth, True: a door by itself, the joint round it drawn as a line of its true width (web/src/world/homeLook.ts), its
+        grain running on in the one above it.
         `skirt`: whether the skirting goes round it."""
         area = tidy(area)
         self.solid(area, y0, y1)
@@ -252,8 +254,9 @@ class Home:
         self.charts.append(dict(room=room, w=float(w), h=float(h), fine=fine, seen=rings))
         return len(self.charts) - 1
 
-    def _polygon(self, room, mat, poly, chart, lo, point, n, metres):
-        """A flat face of any outline, its holes too, as triangles; `point`: from its plane's two numbers to (u, y, d)."""
+    def _polygon(self, room, mat, poly, chart, lo, point, n, metres, joint=None):
+        """A flat face of any outline, its holes too, as triangles; `point`: from its plane's two numbers to (u, y, d). `joint`:
+        the outline (from, to, y0, y1) of the door it is."""
         for p in polygons(poly):
             tri = [t for t in shapely.constrained_delaunay_triangles(p).geoms]
             pts, at, F = [], {}, []
@@ -269,6 +272,8 @@ class Home:
                     F.append(f)
             q = np.array(pts)[:, :2]
             self.faces.append(dict(room=room, mat=self.palette(mat), P=np.array([point(*c) for c in q]), N=np.array(n, float), uv=np.array([metres(*c) for c in q]), chart=chart, at=q - np.array(lo), F=np.array(F)))
+            j = joint or (0, 1, 0, 1)
+            self.faces[-1]["joint"] = np.zeros((len(q), 2), int) if not joint else np.round(np.clip((q - [j[0], j[2]]) / [j[1] - j[0], j[3] - j[2]], 0, 1) * 255).astype(int)
 
     def behind(self, room, a, b, outline):
         """A part of a wall that lies out of sight behind a piece (under a flight of stairs): it takes the light of what lies
@@ -302,8 +307,8 @@ class Home:
             u0, d0, u1, d1 = b["area"].bounds
             for way, cells in b["fronts"]:
                 at = (u1 if way[0] > 0 else u0) if way[0] else (d1 if way[1] > 0 else d0)
-                for a0, a1, y0, y1, mat in cells:
-                    out.append((dict(u=(at, at) if way[0] else (a0, a1), d=(a0, a1) if way[0] else (at, at), y=(y0, y1), way=way), mat))
+                for a0, a1, y0, y1, mat, *door in cells:
+                    out.append((dict(u=(at, at) if way[0] else (a0, a1), d=(a0, a1) if way[0] else (at, at), y=(y0, y1), way=way, door=bool(door)), mat))
             for way in ((1, 0), (-1, 0), (0, 1), (0, -1)):
                 at = (u1 if way[0] > 0 else u0) if way[0] else (d1 if way[1] > 0 else d0)
                 out.append((dict(u=(at, at) if way[0] else (u0, u1), d=(d0, d1) if way[0] else (at, at), y=(b["y0"], b["y1"]), way=way), b["side"]))
@@ -337,7 +342,6 @@ class Home:
                 low = box(s0 - 1, r.y0 - 1, s1 + 1, r.y0 + r.skirt + 0.012)
                 c = self._chart(r.key, s1 - s0, y1 - y0, 1.0, self._in_sight(r, n, off, t, p, low if r.skirt and y0 < r.y0 + 0.01 and y1 > r.y0 + r.skirt + 0.1 else None), (s0, y0))
                 point = lambda s, y: (n[0] * off + t[0] * s, y, n[1] * off + t[1] * s)
-                metres = lambda s, y: (s - s0, y - r.y0)
                 left = p
                 parts = []
                 for rule, mat in rules:
@@ -358,13 +362,15 @@ class Home:
                     y = rule["y"] or (y0 - 1, y1 + 1)
                     cut = left.intersection(box(a, y[0], b, y[1]))
                     if polygons(cut, 1e-4):
-                        parts.append((cut, mat))
+                        parts.append((cut, mat, (a, b, *y) if rule.get("door") else None))
                         left = left.difference(box(a, y[0], b, y[1]))
-                parts.append((left, r.walls))
+                parts.append((left, r.walls, None))
                 # Neighbours in one plane share every point along their seams, or a line of sky shows between them.
-                pts = [q for g, _ in parts for v in polygons(g, 1e-6) for ring in (v.exterior, *v.interiors) for q in ring.coords]
-                for g, mat in parts:
-                    self._polygon(r.key, mat, seamed(g, pts), c, (s0, y0), point, (n[0], 0, n[1]), metres)
+                pts = [q for g, *_ in parts for v in polygons(g, 1e-6) for ring in (v.exterior, *v.interiors) for q in ring.coords]
+                for g, mat, joint in parts:
+                    # Each row of doors is cut from another spot of the wood.
+                    by = (0.0, 0.0) if not joint else (joint[0] * 7.77 % 1.0 * 5, joint[1] * 3.33 % 1.0 * 5)
+                    self._polygon(r.key, mat, seamed(g, pts), c, (s0, y0), point, (n[0], 0, n[1]), lambda s, y, by=by: (s - s0 + by[0], y - r.y0 + by[1]), joint)
 
     # ------------------------------------------------------------ along the walls
     def skirting(self, mat="matt_white", thick=0.012):
@@ -527,7 +533,7 @@ class Home:
         glow = np.array([r["kind"] in GLOWS for r in rows])
         arrays = {}
         # the faces
-        P, N, T, L, M, F, A, S, R, n = [], [], [], [], [], [], [], [], [], 0
+        P, N, T, L, M, F, A, S, R, J, n = [], [], [], [], [], [], [], [], [], [], 0
         names = [r.key for r in self.rooms]
         order = sorted(range(len(self.faces)), key=lambda i: names.index(self.faces[i]["room"]))
         starts = []
@@ -543,10 +549,10 @@ class Home:
             turn = np.cross(ring[tri[:, 1]] - ring[tri[:, 0]], ring[tri[:, 2]] - ring[tri[:, 0]]) @ way < 0
             tri = np.where(turn[:, None], tri[:, ::-1], tri)
             P.append(ring), N.append(np.tile(way, (m, 1))), T.append(f["uv"]), L.append(((q if along else q[:, ::-1]) + np.array([x0, y0])) / size)
-            M.append(np.full(m, f["mat"])), F.append(tri + n), A.append(np.full(m, int(along))), S.append(np.full(m, f["chart"])), R.append(np.full(m, names.index(f["room"])))
+            M.append(np.full(m, f["mat"])), F.append(tri + n), A.append(np.full(m, int(along))), S.append(np.full(m, f["chart"])), R.append(np.full(m, names.index(f["room"]))), J.append(f["joint"])
             starts.append((names.index(f["room"]), n, m, len(tri)))
             n += m
-        for key, v in dict(P=P, N=N, T=T, L=L, M=M, F=F, A=A, S=S, R=R).items():
+        for key, v in dict(P=P, N=N, T=T, L=L, M=M, F=F, A=A, S=S, R=R, J=J).items():
             arrays[f"shell_{key}"] = np.concatenate(v)
         # the pieces, each corner in its place, in the order the packer writes them
         P, N, T, M, F, C, n = [], [], [], [], [], [], 0

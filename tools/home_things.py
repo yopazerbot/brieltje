@@ -844,13 +844,18 @@ def herbs(k, seed=2, mat="terracotta", tone="leaf"):
         k.leaf((r * math.cos(a), y, r * math.sin(a)), (math.cos(a), rnd.uniform(0.2, 1.2), math.sin(a)), rnd.uniform(0.03, 0.05), tone, 0.35, 0.55)
 
 
+def paper(k, w, h, z, mat="matt_white", color=None, x=0.0, y=0.0, n=4):
+    """A flat sheet round (x, y), z before the wall, with corners enough within its frame: the light there is not the light in it."""
+    k.sheet(lambda a, b: (x + w * (a - 0.5), y + h * (b - 0.5), z), n, n, mat, out=(x, y, z - 1.0), color=color)
+
+
 def print_abstract(k, w=0.7, h=0.95, seed=1, frame="oak_light", tones=("#b5795a", "#2f3d46", "#c9b48f", "#7c8a78")):
     """A framed print: paper with a few cut shapes on it, one lying over the other."""
     f, t = 0.018, 0.026
     for x0, x1, y0, y1 in ((-w / 2, w / 2, -h / 2, -h / 2 + f), (-w / 2, w / 2, h / 2 - f, h / 2), (-w / 2, -w / 2 + f, -h / 2 + f, h / 2 - f), (w / 2 - f, w / 2, -h / 2 + f, h / 2 - f)):
         k.box(x0, x1, y0, y1, -t, 0, frame, r=0.0015)
     a, b = w / 2 - f, h / 2 - f
-    k.quad((-a, -b, -0.012), (2 * a, 0, 0), (0, 2 * b, 0), (0, 0, -1), "matt_white", color="#e9e4d9")
+    paper(k, 2 * a, 2 * b, -0.012, color="#e9e4d9", n=5)
     rnd, z = np.random.default_rng(seed), -0.0122
 
     def shape(pts, tone):
