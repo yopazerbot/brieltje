@@ -17,7 +17,9 @@ import { solidBlock } from '../../shared/solidBlocks.mjs';
  * them), cells of the merged meshes (world/viewCells.ts), squares of grass (world/scatterCells.ts). The sun's maps keep
  * everything: what you can't see still throws a shadow you can.
  *
- * Homes you can walk into hide nothing, as you see through their windows, nor does a house you stand in or against.
+ * Homes you can walk into hide nothing, as you see through their windows, nor does a house you stand in or against. One
+ * whose walls are known one by one (the church) gives them as they are (`walls`), and its doors' leaves (`leaf`): it
+ * hides from the street and from its own rooms alike.
  */
 
 /** Metres round the eye within which houses hide what is behind them. */
@@ -50,6 +52,8 @@ interface House {
   under: number[] | null;
   /** One of our models stands for it */
   modelled: boolean;
+  /** It hides nothing now: a door's leaf that isn't shut */
+  away?: boolean;
 }
 
 const inRing = (x: number, z: number, ring: ArrayLike<number>): boolean => {
@@ -75,6 +79,8 @@ const toRing = (x: number, z: number, ring: ArrayLike<number>): number => {
 
 export class Hidden {
   private houses: House[] = [];
+  /** The doors' leaves among them, and whether each stands ajar. */
+  private leaves: { wall: House; ajar: () => boolean }[] = [];
   private eyes = [new Horizon(), new Horizon(), new Horizon()];
   private used = [0, 0, 0];
   private made = 0;
@@ -131,6 +137,33 @@ export class Hidden {
     this.made++;
   }
 
+  /** Plain walls, each closed from the ground up to its block's top, with nothing said of a roof. Drawn from now on. */
+  walls(prisms: Prism[]): void {
+    for (const p of prisms) this.plain(p.p[0].flatMap(([x, z]) => [x, z]), p.y1);
+  }
+
+  /** A door's leaf without glass, shut from (ax, az) to (bx, bz) and closed up to `top` as long as `ajar` says no. */
+  leaf(ax: number, az: number, bx: number, bz: number, top: number, ajar: () => boolean): void {
+    const wall = this.plain([ax, az, bx, bz], top);
+    wall.away = true; // until it was asked
+    this.leaves.push({ wall, ajar });
+  }
+
+  private plain(ring: number[], top: number): House {
+    let [x0, z0, x1, z1, area] = [Infinity, Infinity, -Infinity, -Infinity, 0];
+    for (let i = 0, j = ring.length - 2; i < ring.length; j = i, i += 2) {
+      x0 = Math.min(x0, ring[i]);
+      x1 = Math.max(x1, ring[i]);
+      z0 = Math.min(z0, ring[i + 1]);
+      z1 = Math.max(z1, ring[i + 1]);
+      area += ring[j] * ring[i + 1] - ring[i] * ring[j + 1];
+    }
+    const wall: House = { ring, turn: Math.sign(area) || 1, top, x: (x0 + x1) / 2, z: (z0 + z1) / 2, r: Math.hypot(x1 - x0, z1 - z0) / 2, under: [], modelled: false };
+    this.houses.push(wall);
+    this.made++;
+    return wall;
+  }
+
   /** The models' roofs are drawn and known: their houses hide from now on. */
   roofsIn(): void {
     this.roofed = true;
@@ -145,6 +178,11 @@ export class Hidden {
   look(camera: THREE.Camera): void {
     this.stack.push(behind.walls);
     const e = camera.matrixWorld.elements;
+    for (const { wall, ajar } of this.leaves) {
+      if (wall.away === ajar()) continue;
+      wall.away = !wall.away;
+      this.made++;
+    }
     const on = !this.off && this.houses.length > 0 && (camera as THREE.PerspectiveCamera).isPerspectiveCamera && this.ground(e[12], e[14]) - e[13] < DEEP;
     behind.walls = on ? this.from(e[12], e[13], e[14]) : null;
     behind.listing = !!behind.walls;
@@ -175,7 +213,7 @@ export class Hidden {
     near.length = 0;
     for (const house of this.houses) {
       const d = Math.hypot(house.x - x, house.z - z) - house.r;
-      if (d < REACH && (this.roofed || !house.modelled)) near.push({ house, d });
+      if (d < REACH && (this.roofed || !house.modelled) && !house.away) near.push({ house, d });
     }
     near.sort((a, b) => a.d - b.d);
     let fresh = 0;

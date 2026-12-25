@@ -5,6 +5,7 @@ import { test } from 'node:test';
 // The modules name each other without `.ts`, as the bundler wants them.
 registerHooks({ resolve: (name, context, next) => next(name.startsWith('./') && !/\.\w+$/.test(name) ? `${name}.ts` : name, context) });
 const { Hidden } = await import('./hidden.ts');
+const { behind } = await import('./behindWalls.ts');
 
 const flat = () => 0;
 /** A house 10 m long and 8 m deep round (x, z), its eaves at 3 m, its ridge along it at 6 m. */
@@ -61,4 +62,32 @@ test('hidden: homes you look into, low things and loose blocks hide nothing; a m
   assert.equal(seen(model, [0, 1.65, -14]).hides(...shed), false, 'its model may not be there yet');
   model.roofsIn();
   assert.equal(seen(model, [0, 1.65, -14]).hides(...shed), true);
+});
+
+test('hidden: plain walls hide from the street and from inside; a door only while it is shut', () => {
+  const none = { top: 0, bottom: 0, sample: () => false };
+  const hidden = new Hidden(none, flat);
+  // A hall of 20 by 10 m with walls 0.5 m thick and 8 m high, a doorway of 2 m in the middle of its front.
+  const wall = (x0, z0, x1, z1) => ({ p: [[[x0, z0], [x1, z0], [x1, z1], [x0, z1]]], y0: -1, y1: 8, m: 'brick' });
+  hidden.walls([wall(-10, 0, -1, 0.5), wall(1, 0, 10, 0.5), wall(-10, 9.5, 10, 10), wall(-10, 0.5, -9.5, 9.5), wall(9.5, 0.5, 10, 9.5)]);
+  let ajar = true;
+  hidden.leaf(-1, 0.25, 1, 0.25, 8, () => ajar);
+  const camera = (x, z) => ({ isPerspectiveCamera: true, matrixWorld: { elements: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, x, 1.65, z, 1] } });
+  const from = (x, z, ...what) => {
+    hidden.look(camera(x, z));
+    const it = behind.walls.hides(...what);
+    hidden.done();
+    return it;
+  };
+  const altar = [-0.4, 8, 0.4, 9, 1.5], bench = [5, 3, 7, 4, 1], street = [-0.4, -20, 0.4, -19, 1.5];
+  assert.equal(from(0, -12, ...altar), false, 'through the open door');
+  assert.equal(from(0, -12, ...bench), true, 'behind the front beside it');
+  assert.equal(from(0, 5, ...street), false, 'out through the door');
+  assert.equal(from(-6, 5, 5, -20, 7, -19, 1.5), true, 'from inside, the street beside the door');
+  assert.equal(from(0, 5, ...bench), false, 'in the same room');
+  ajar = false;
+  assert.equal(from(0, -12, ...altar), true, 'the door is shut');
+  assert.equal(from(0, 5, ...street), true);
+  ajar = true;
+  assert.equal(from(0, -12, ...altar), false, 'and open again');
 });
