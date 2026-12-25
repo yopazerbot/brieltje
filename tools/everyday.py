@@ -27,6 +27,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.join(HERE, "..")
 sys.path.insert(0, HERE)
 import crowd  # noqa: E402
+import cloth_form  # noqa: E402
 import hair_cards  # noqa: E402
 from crowd import M, SIDES, W  # noqa: E402
 
@@ -37,6 +38,7 @@ LOOKS = {
 crowd.EVERY.update(LOOKS)
 SKELETON = {"man": "player.glb", "woman": "player_woman.glb"}
 MID_TRIS = 6000
+MORE = {"man": 4900, "woman": 3900}  # triangles for the near one's clothes, on top of MakeHuman's own
 ARMS_DOWN = 48.0  # degrees
 FINGERS = ("Thumb", "Index", "Middle", "Ring", "Pinky")
 # Our bones' names on the players' skeleton
@@ -130,6 +132,9 @@ def main():
         made = []
         for fine in (2, 0):  # near the eye; and for its lighter copy, whose shoes are simple from the start
             F = crowd.dress(look, copy.deepcopy(got), pack, T, fine, socks=fine == 2)
+            if fine:
+                cloth_form.finish(F, T, crowd.sees(F), MORE[look])
+                crowd.stays_under(F, T["Neck"].z)
             F.w = [named(w) for w in F.w]
             made.append(crowd.build(look, F))
         near, mid = made[0], crowd.lighter(made[1], look + "_mid", MID_TRIS)

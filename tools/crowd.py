@@ -43,6 +43,7 @@ ROOT = os.path.join(HERE, "..")
 sys.path.insert(0, HERE)
 import bike_helmet  # noqa: E402
 import cloth_draped  # noqa: E402
+import cloth_form  # noqa: E402
 import cloth_net  # noqa: E402
 import hair_cuts  # noqa: E402
 import hand_form  # noqa: E402
@@ -114,7 +115,7 @@ class Mesh:
     """Points with weights by our bones' names; faces with their corners' uv, slot + 16 * group and picture."""
 
     def __init__(self):
-        self.co, self.w, self.faces, self.uv, self.slot, self.layer, self.flat = [], [], [], [], [], [], []
+        self.co, self.w, self.faces, self.uv, self.slot, self.layer, self.nor = [], [], [], [], [], [], {}  # `nor`: of points that have a normal of their own
 
     def add(self, co, w, faces, uv, slot, layer, group=0):
         n = len(self.co)
@@ -720,19 +721,56 @@ def covered(co, faces, over, reach, tilt, rows=2):
     return out
 
 
-def sunk(co, faces, over, deep=0.009):
-    """Where the skin along the edge of a garment is for a lighter copy: what lies under it a little further in, or its few
-    faces would come through."""
-    tree, nrm = BVHTree.FromPolygons([v[:] for v in over[0]], over[1]), {}
+def ways_out(co, faces, middle=None):
+    """Each point's way out, by its faces. A garment's may look inward: then away from the trunk, whose `middle` is so far back."""
+    out = {}
     for f in faces:
         n = (co[f[1]] - co[f[0]]).cross(co[f[2]] - co[f[0]])
+        if middle is not None:
+            at = sum((co[i] for i in f), Vector()) / len(f)
+            if n.dot(Vector((at.x, at.y - middle, 0))) < 0:
+                n = -n
         for i in f:
-            nrm[i] = nrm.get(i, Vector()) + n
+            out[i] = out.get(i, Vector()) + n
+    return {i: n.normalized() for i, n in out.items() if n.length > 1e-12}
+
+
+def sunk(co, faces, tree, deep=0.009):
+    """Where the skin along the edge of a garment is for a lighter copy: what lies under it a little further in, or its few
+    faces would come through."""
     out = [p.copy() for p in co]
-    for i, n in nrm.items():
-        if n.length > 1e-12 and tree.ray_cast(co[i] - n.normalized() * 0.002, n.normalized(), 0.03)[0]:
-            out[i] -= n.normalized() * deep
+    for i, n in ways_out(co, faces).items():
+        if tree.ray_cast(co[i] - n * 0.002, n, 0.03)[0]:
+            out[i] -= n * deep
     return out
+
+
+def kept_in(co, faces, ways, tree, far=0.03, by=0.002):
+    """The points of these faces moved in, against their `ways` out, until nothing of a face lies outside the garment `tree`, nor
+    between a lapel and the front. `far`: how far outside it may be to count."""
+    out = [p.copy() for p in co]
+    faces = [f for f in faces if all(i in ways for i in f)]
+    for _ in range(5):
+        push = {}
+        for f in faces:
+            pts, n = [out[i] for i in f], sum((ways[i] for i in f), Vector()).normalized()
+            mid = sum(pts, Vector()) / len(pts)
+            for p in [mid, *pts, *((a + b) / 2 for a, b in zip(pts, pts[1:] + pts[:1])), *((a + mid) / 2 for a in pts)]:
+                at, m, _, dist = tree.ray_cast(p, -n, far)
+                if at and abs(m.dot(n)) > 0.5:
+                    for i in f:
+                        push[i] = max(push.get(i, 0), dist + by)
+        for i, d in push.items():
+            out[i] -= ways[i] * d
+        if not push:
+            break
+    return out
+
+
+def below_cuff(p, T):
+    """Whether a hand's point is past its sleeve: a thigh's cloth is close to it then, and not over it."""
+    s = "L" if p.x * T["HandL"].x > 0 else "R"
+    return (p - T["Hand" + s]).dot((T["LowerArm" + s] - T["Hand" + s]).normalized()) < -0.012
 
 
 def tucked(co, faces, slots, neck, over=0.004, deep=0.012, near=0.008):
@@ -743,47 +781,31 @@ def tucked(co, faces, slots, neck, over=0.004, deep=0.012, near=0.008):
     shirt's collar stands free of the jacket's."""
     outer = [f for f, s in zip(faces, slots) if s == TOP]
     tree = BVHTree.FromPolygons([v[:] for v in co], outer)
-    mid_y = sum(v.y for v in co) / len(co)
+    middle = sum(v.y for v in co) / len(co)
     low = min(co[i].z for f in outer for i in f) - 0.01
     out = [p.copy() for p in co]
     held, ways = {i for f in outer for i in f}, {}
     for mine, by, far in ((TOP, over, 0.014), (FIXED, deep, 0.045), (BOTTOM, near, 0.045)):
-        nrm = {}
-        for f, s in zip(faces, slots):
-            if s != mine or co[f[0]].z < low:
-                continue
-            n = (co[f[1]] - co[f[0]]).cross(co[f[2]] - co[f[0]])
-            mid = sum((co[i] for i in f), Vector()) / len(f)
-            if n.dot(Vector((mid.x, mid.y - mid_y, 0))) < 0:  # a garment's faces may look inward
-                n = -n
-            for i in f:
-                nrm[i] = nrm.get(i, Vector()) + n
-        for i, n in nrm.items():
-            if n.length < 1e-12 or (mine != TOP and i in held):
-                continue
-            n.normalize()
+        for i, n in ways_out(co, [f for f, s in zip(faces, slots) if s == mine and co[f[0]].z >= low], middle).items():
             if mine != TOP:
+                if i in held:
+                    continue
                 ways[i] = n
             at, _, face, dist = tree.ray_cast(co[i] + n * 0.0006, n, far)
             if at and i not in outer[face]:
                 out[i] = co[i] - n * (max(0, by - dist) if mine == BOTTOM else by)
-    # What still lies outside, or between a lapel and the front: in, with the whole of the face that does.
-    inner = [f for f, s in zip(faces, slots) if s in (FIXED, BOTTOM) and all(i in ways and low < co[i].z < neck - 0.06 for i in f)]
-    for _ in range(5):
-        push = {}
-        for f in inner:
-            pts, n = [out[i] for i in f], sum((ways[i] for i in f), Vector()).normalized()
-            mid = sum(pts, Vector()) / len(pts)
-            for p in [mid, *pts, *((a + b) / 2 for a, b in zip(pts, pts[1:] + pts[:1])), *((a + mid) / 2 for a in pts)]:
-                at, m, _, dist = tree.ray_cast(p, -n, 0.03)
-                if at and abs(m.dot(n)) > 0.5:
-                    for i in f:
-                        push[i] = max(push.get(i, 0), dist + 0.002)
-        for i, far in push.items():
-            out[i] -= ways[i] * far
-        if not push:
-            break
-    return out
+    return kept_in(out, [f for f, s in zip(faces, slots) if s in (FIXED, BOTTOM) and all(low < co[i].z < neck - 0.06 for i in f)], ways, tree)
+
+
+def stays_under(F, neck):
+    """A finished figure's trousers and shirt once more, wherever its garment's new edges let them through."""
+    outer = [f for f, s in zip(F.faces, F.slot) if s == TOP]
+    if not outer:
+        return
+    at = [F.co[i] for f in outer for i in f]
+    low, middle = min(p.z for p in at) - 0.01, sum(p.y for p in at) / len(at)
+    inner = [f for f, s, k in zip(F.faces, F.slot, F.layer) if (s == BOTTOM or s == FIXED and k < 7) and all(low < F.co[i].z < neck - 0.06 for i in f)]
+    F.co = kept_in(F.co, inner, ways_out(F.co, inner, middle), BVHTree.FromPolygons([p[:] for p in F.co], outer), 0.02)
 
 
 def picture(pack, asset, n=256):
@@ -999,7 +1021,11 @@ def dress(look, got, pack, T, fine=1, socks=False):
         under = covered(b["co"], faces, (got["cloth"]["co"], got["cloth"]["faces"]), lambda z: 0.05 if z > knee else 0.1, 0.9)
         under = [u and not (socks and k == KNIT) for u, k in zip(under, layer)]
         faces, uv, slot, layer = ([x for x, u in zip(a, under) if not u] for a in (faces, uv, slot, layer))
-        F.add(b["co"] if fine else sunk(b["co"], faces, (got["cloth"]["co"], got["cloth"]["faces"])), b["w"], faces, uv, slot, layer)
+        worn = BVHTree.FromPolygons([v[:] for v in got["cloth"]["co"]], got["cloth"]["faces"])
+        # A neck came through its shirt's collar as dark corners, a bent wrist through a cuff.
+        near = [f for f, k in zip(faces, layer) if not (k == HANDS and any(below_cuff(b["co"][v], T) for v in f))]
+        co = sunk(b["co"], near, worn, 0.004 if fine else 0.009)
+        F.add(kept_in(co, near, ways_out(b["co"], b["faces"]), worn, 0.015, 0.004) if fine else co, b["w"], faces, uv, slot, layer)
     for part, s, place in (("eyes", FIXED, "eye"), ("brows", HAIR, "brow"), ("lashes", DARK, "lash")):
         p = got[part]
         F.add(p["co"], p["w"], p["faces"], [skin_place(u, place) for u in p["uv"]], s, SKIN_LAYER[skin])
@@ -1022,11 +1048,15 @@ def dress(look, got, pack, T, fine=1, socks=False):
         collar = [any((p["co"][i].xy - T["Neck"].xy).length < 0.095 and p["co"][i].z > neck - 0.06 for i in x[0]) for x in keep]
         under, near = (covered(p["co"], [x[0] for x in keep], (p["co"], outer), lambda z: 0.06, 0.4, rows) for rows in (2, 1))
         keep = [x for x, u, v, c in zip(keep, under, near, collar) if not (x[2] == FIXED and (u if c else v))]
-        if suit in ("jacket", "jumper"):  # and the trousers' waist, which nobody sees
+        over = suit in ("jacket", "jumper", "shirt", "stripes", "skirt")
+        if over:  # and the waist of what is worn under it, which nobody sees
             under = covered(p["co"], [x[0] for x in keep], (p["co"], [x[0] for x in keep if x[2] == TOP]), lambda z: 0.06, 0.4, 3)
             keep = [x for x, u in zip(keep, under) if not (x[2] == BOTTOM and u)]
         at, own = cloth_net.placed(net, [x[1] for x in keep])
-        F.add(tucked(p["co"], [x[0] for x in keep], [x[2] for x in keep], neck) if suit in ("jacket", "jumper") else p["co"], p["w"], [x[0] for x in keep], at, [x[2] for x in keep], own)
+        co, mine, slots = p["co"], [x[0] for x in keep], [x[2] for x in keep]
+        if over:
+            co = tucked(co, mine, slots, neck, *(() if suit in ("jacket", "jumper") else (0, 0, 0.004)))
+        F.add(co, p["w"], mine, at, slots, own)
         if turned:
             at, own = cloth_net.placed(net, turned[3])
             F.add(*turned[:3], at, BOTTOM, own)
@@ -1059,7 +1089,46 @@ def build(name, F):
                 groups[b] = o.vertex_groups.new(name=b)
             groups[b].add([i], x, "REPLACE")
     me.validate()
+    if F.nor:
+        me.normals_split_custom_set_from_vertices([F.nor.get(i, (0, 0, 0)) for i in range(len(me.vertices))])
     return o
+
+
+def sees(F, reach=0.12):
+    """How open it is round a point of this figure: gives a function of points and the way they look, 0 for shut in to 1."""
+    tree = BVHTree.FromPolygons([p[:] for p in F.co], F.faces)
+    u, a = (np.arange(24) + 0.5) / 24, np.arange(24) * 2.399963
+    ways = np.stack([np.sqrt(u) * np.cos(a), np.sqrt(u) * np.sin(a), np.sqrt(1 - u)], -1)  # evenly by how much light each brings
+
+    def ask(P, N):
+        out = np.ones(len(P))
+        for i, (p, n) in enumerate(zip(P, N)):
+            x = np.cross(n, (0.3, 0.5, 0.81))
+            x /= np.linalg.norm(x)
+            shut = 0.0
+            for d in ways @ np.stack([x, np.cross(n, x), n]):
+                hit = tree.ray_cast(Vector(p + n * 0.002), Vector(d), reach)
+                if hit[0] is not None:
+                    shut += 1 - hit[3] / reach
+            out[i] = 1 - shut / len(ways)
+        return out
+    return ask
+
+
+def taken(o):
+    """A mesh as `build` made it, back as a figure's parts."""
+    F, me = Mesh(), o.data
+    names = {g.index: g.name for g in o.vertex_groups}
+    uv, uv1 = me.uv_layers["uv"].data, me.uv_layers["uv1"].data
+    F.co = [v.co.copy() for v in me.vertices]
+    F.w = [{names[g.group]: g.weight for g in v.groups} for v in me.vertices]
+    for p in me.polygons:
+        F.faces.append(list(p.vertices))
+        F.uv.append([tuple(uv[li].uv) for li in p.loop_indices])
+        s, k = uv1[p.loop_indices[0]].uv
+        F.slot.append(int(s))
+        F.layer.append(int(round(k)))
+    return F
 
 
 def select(o):
@@ -1072,8 +1141,9 @@ def tris(o):
     return sum(len(p.vertices) - 2 for p in o.data.polygons)
 
 
-def lighter(o, name, want):
-    """A copy with about `want` triangles; the pieces' slot and picture ride on a material each while it is thinned."""
+def lighter(o, name, want, hands=1.0):
+    """A copy with about `want` triangles; the pieces' slot and picture ride on a material each while it is thinned. `hands`: how
+    much of that thinning a hand takes."""
     c = o.copy()
     c.data = o.data.copy()
     c.name = name
@@ -1089,14 +1159,14 @@ def lighter(o, name, want):
             me.materials.append(bpy.data.materials.new("m"))
         p.material_index = keys[key]
     face = c.vertex_groups.new(name="keep")
-    hd = c.vertex_groups.get("Head").index
+    of = {g.index: 0.45 if g.name == "Head" else hands for g in c.vertex_groups if g.name in ("Head", "HandL", "HandR")}
     shoe = {n for (slot, layer), n in keys.items() if int(slot) in (SHOES, FIXED) and layer in {at[0] for at in SHOE_AT.values()}}
     foot = {v for p in me.polygons if p.material_index in shoe for v in p.vertices}  # few triangles as they are
     top = max((me.vertices[v].co.z for v in foot), default=0.0) + 0.02
     legs = {n for (slot, _), n in keys.items() if int(slot) in (BOTTOM, SHOES) and n not in shoe}
     hem = {v for p in me.polygons if p.material_index in legs for v in p.vertices if me.vertices[v].co.z < top}  # or they would cut into the shoes
     for v in me.vertices:
-        face.add([v.index], 0.1 if v.index in foot else 0.3 if v.index in hem else 0.45 if any(g.group == hd and g.weight > 0.5 for g in v.groups) else 1.0, "REPLACE")
+        face.add([v.index], 0.1 if v.index in foot else 0.3 if v.index in hem else min([of[g.group] for g in v.groups if g.group in of and g.weight > 0.5], default=1.0), "REPLACE")
     select(c)
     m = c.modifiers.new("thin", "DECIMATE")
     m.ratio = min(1.0, want / tris(c))
@@ -1312,7 +1382,12 @@ def figures(look, looks, kinds, pack):
     o = made[0]
     full = tris(o)
     want, want_mid = (n + m * (looks[look][5] in hair_cuts.ASSETS) for n, m in zip((NEAR_TRIS, MID_TRIS), ASSET_TRIS))
-    near = lighter(o, look + "_near", want) if full > want else o
+    near = lighter(o, look + "_near", want, 0.96) if full > want else o
+    if looks is LOOKS:  # and the edges of their clothes as thick as cloth
+        F = taken(near)
+        cloth_form.edged(F, T, sees(F))
+        stays_under(F, T["Neck"].z)
+        near = build(look + "_near", F)
     bones = [b for b in BONES] + (["Bike", "Crank", "WheelF", "WheelR"] if kind == "cyclist" else [])
     out = []
     for ob, name in ((near, look), (lighter(made[1], look + "_mid", want_mid), look + "_mid")):
