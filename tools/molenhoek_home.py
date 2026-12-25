@@ -1,10 +1,10 @@
-"""Home 6, a private home on Molenhoek: its outside as built.
+"""The friends' house on Molenhoek: its outside as built.
 
-  blender -b -P tools/molenhoek_home.py -- web/public/models/molenhoek_home.glb
+  blender -b --python-exit-code 1 -P tools/molenhoek_home.py -- web/public/models/molenhoek_home.glb
 
-writes the model and two public data files, both outside facts only:
+writes the model and two public data files, with outside facts only:
 - data/molenhoek_home.json: the frame, the floor, the storeys, the outer walls and every opening in them, so the
-  inside (built elsewhere, sealed) fits the shell to the centimetre;
+  inside (built elsewhere, sealed) fits the shell to the centimetre, and what its light tool needs (tools/house_light.py);
 - web/src/data/molenhoek_home_shell.json: the public shell the page reads (the walk-in of world/walkIn.ts): the
   frame, the outside doors and the panes, its plot and `solids`, the house as lumps for walking into.
 
@@ -14,11 +14,18 @@ source files, not in the repository); nothing of them is stored here but the num
 modelled (no number, name, letterbox or plate). Materials are the game's own textures by name and tint, or flat
 colours per corner: no image is in the file.
 
-What stands here: a long brick house of one and a half storeys under a steep clay tile roof, its ridge along the
-street: a brick gable at the left end, a hip at the right. Two brick dormers in the front slope, either side of the
-front door in its cream arched surround; French windows with a rail in their lower third. At the right end the
-garage stands forward under a gable of its own, two sectional doors under segmental brick arches. Behind: a canopy on
-posts along the rear wall, a glazed conservatory at the left end, a terrace of pale slabs.
+What stands here: a long house of one and a half storeys in hand-moulded brick (tools/moulded_brick.py) under a roof of
+clay pantiles (world/pantiles.ts), its ridge along the street: a gable at the left end, a hip at the right that flattens
+towards its eaves. Two dormers in the front slope, either side of the front door in its cream arched surround; windows to
+the floor with a band of small panes in their lower part, a course of bricks on end over each. At the right end the garage
+stands forward under a gable of its own, two ribbed doors under flat brick arches. Behind: a long canopy of pale sheets on
+four posts, a glass room at the left end under a gable of its own, a terrace of pale slabs in one repeating pattern
+(world/laidSlabs.ts) on a low concrete wall. In front a gravel drive and a bed under dead leaves with a magnolia in it.
+
+This is the house as every preset draws it. What only a computer draws (Medium and up: the roof's ridge and edge tiles,
+gutters, hooks, the ribs of the garage's doors, furniture, lamps) is a file of its own, tools/molenhoek_home_fine.py, whose
+pieces take the place of the plain ones here (`vh_plain_small`). The plants and the trees are the game's own kinds, given as
+places in the root's extras.
 
 The frame (every size below is in it): origin A, the front's left end seen from the street; u runs along the front
 to the right, v into the house (the street lies at negative v); y is metres over the ground floor F. A world point
@@ -31,392 +38,192 @@ and takes the lump that fills the house away once its inside has come (the roofs
 """
 import json
 import math
+import random
 import sys
-from collections import defaultdict
 from pathlib import Path
 
-import bpy
 from mathutils import Vector
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "tools"))
+from shell_kit import area, Frame, Home, offset, shell_file, shell_pt, VILLAGE  # noqa: E402
+
 args = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 OUT = Path(args[0] if args else ROOT / "web/public/models/molenhoek_home.glb").resolve()
 DATA_OUT = ROOT / "data/molenhoek_home.json"
 SHELL_OUT = ROOT / "web/src/data/molenhoek_home_shell.json"
-VILLAGE = json.loads((ROOT / "web/src/data/village.json").read_text(encoding="utf-8"))
-SIZES = json.loads((ROOT / "web/public/textures/sizes.json").read_text(encoding="utf-8"))
-GROUND = json.loads((ROOT / "web/src/data/house_shell.json").read_text(encoding="utf-8"))["ground"]  # the game's flat ground (-0.1)
-LUMPS_IN_MODEL = False  # the walk-in reads the shell's lumps (True: the model's own blocks, a house nobody walks into)
+BOND = json.loads((ROOT / "web/src/data/moulded_bond.json").read_text(encoding="utf-8"))
 
 # --- the looks: one constant each, so a colour changes in one line --------------------------------------------------
-BRICK = "#b78d7f"  # a calm rose-brown brick (nb_brick, the village houses' own), paler than the red ones of the street
-SOLDIER = "#ad8274"  # the soldier courses and the garage's arches: the same brick on end, a little darker
-ROOF = "#6f574d"  # weathered clay tiles, a dull brown (too grey for the village roofs' red toning, so drawn as it is)
-CREAM = "#e8e1cf"  # the frames, the front door and its surround, the garage doors
-FRAME = CREAM
-SILL = "#6c7174"  # bluestone sills
-GUTTER = "#3a3c3f"  # dark gutters along the eaves
-STONE = "#787d80"  # bluestone: thresholds, the front step, the slabs along the front
-WOOD = "#6e4a32"  # (a door in brown boards: none here, the helpers know it)
-ZINC = "#8a8f92"  # downpipes
-PANEL = "#d9d2bd"  # a door leaf's sunk panels
-GRAVEL = "#a5a39d"  # the drive's grey gravel
-EDGE = "#a9a7a1"  # the terrace's and the gravel's edge where the ground falls away
-SOIL = "#4b3d31"  # a bed's bare soil
-ALU = "#8b9186"  # the canopy's and the conservatory's grey-green aluminium
+BRICK = "#fcfbf6"  # the brick's own picture, as it is
+BRICK_PHONE = "#b78d7f"  # on a phone the neighbours' brick, tinted (one texture less to load)
+ROOF = "#7f736a"  # weathered clay pantiles, a greyed brown
+RIDGE_C = "#6f685c"  # the ridge and hip tiles, greyer, moss on them
+VERGE = "#6d6058"  # the edge tiles along the gables
+UNDER = "#2b2725"  # the roof's underside in the shadow of the eaves
+LEAD = "#918e87"  # lead at the dormers' and chimneys' feet, in the valley beside the garage
+CREAM = "#f3ecdb"  # the front door's surround, its door, the garage's doors
+FRAME = "#ebe6da"  # the window frames
+STONE = "#bdbbb4"  # bluestone: sills, thresholds, the front step
+GUTTER = "#3d3c3a"  # dark zinc gutters
+ZINC = "#85847e"  # downpipes
+ALU = "#76766d"  # the canopy's and the glass room's grey-green aluminium
 BLACK = "#1c1d1f"  # the sliding door's steel frame
-VERGE = "#5a4038"  # the roofs' edges: the tiles' own dark red-brown
-
-# --- the ground: the same centimetre grid and triangle diagonal as shared/terrain.mjs --------------------------------
-GRID = json.loads((ROOT / "web/shared/terrain.json").read_text(encoding="utf-8"))
-_DIGITS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
-_H = []
-_at = 0
-for _j in range(GRID["nz"]):
-    for _i in range(GRID["nx"]):
-        if GRID["d"][_at] == "~":
-            _r = sum(_DIGITS.index(GRID["d"][_at + k]) << (6 * (3 - k)) for k in (1, 2, 3)) - (1 << 17)
-            _at += 4
-        else:
-            _r = _DIGITS.index(GRID["d"][_at]) - 32
-            _at += 1
-        _n, _nx = len(_H), GRID["nx"]
-        _g = _H[_n - 1] + _H[_n - _nx] - _H[_n - _nx - 1] if _i and _j else _H[_n - 1] if _i else _H[_n - _nx] if _j else 0
-        _H.append(_g + _r)
-
-
-def terrain(x, z):
-    gx = max(0, min((x - GRID["x0"]) / GRID["step"], GRID["nx"] - 1.000001))
-    gz = max(0, min((z - GRID["z0"]) / GRID["step"], GRID["nz"] - 1.000001))
-    i, j = int(gx), int(gz)
-    u, v = gx - i, gz - j
-    n, nx = j * GRID["nx"] + i, GRID["nx"]
-    a, b = _H[n], _H[n + nx + 1]
-    return (a + u * (_H[n + 1] - a) + v * (b - _H[n + 1]) if u >= v else a + v * (_H[n + nx] - a) + u * (b - _H[n + nx])) / 100
-
+CHEEK = "#5e463c"  # the dormers' cheeks: brown boards
+CONCRETE = "#a39d91"  # the terrace's edge wall, the kerbs
+EDGING = "#7d766a"  # the low edging of the gravel, weathered
+SLAB = "#ffffff"  # the terrace's pale slabs
+SLAB_EDGE = "#d3cfc4"  # their edges over the lawn
+LOOSE = (212, 207, 196)  # the loose slabs in the gravel, each a little lighter or darker
+GRAVEL = "#939fb2"  # the drive's grey chippings: the picture's gravel is a warm one
+SHEET = "#dfe5e2"  # the pale sheets of the canopy and the glass room's roof
+STEEL = "#98948c"  # the lamps by the front door, the stove's flue
+DARK_STEEL = "#2f2b2a"  # the chimneys' caps
 
 # --- the spot --------------------------------------------------------------------------------------------------------
 CORNER = (1290.19, -415.4)  # the front's left end seen from the street: a corner of its wall block in the village data
 _blocks = [p for p in VILLAGE["prisms"] if p.get("d") is None and any(abs(q[0] - CORNER[0]) < .02 and abs(q[1] - CORNER[1]) < .02 for q in p["p"][0])]
 if not _blocks:
-    raise ValueError(f"no wall block has the corner {CORNER}; the data changed, review home 6")
+    raise ValueError(f"no wall block has the corner {CORNER}; the data changed, review the friends' house on Molenhoek")
 OUTLINE = max((b["p"][0] for b in _blocks), key=len)
 _i = next(i for i, q in enumerate(OUTLINE) if abs(q[0] - CORNER[0]) < .02 and abs(q[1] - CORNER[1]) < .02)
 A = Vector(CORNER)
 _next = Vector(OUTLINE[(_i + 1) % len(OUTLINE)])  # the front's other end, where the garage stands forward
 if abs((_next - A).length - 14.48) > .06:
-    raise ValueError(f"home 6's front is {(_next - A).length:.2f} m now; the data changed, review the house")
+    raise ValueError(f"the house's front is {(_next - A).length:.2f} m now; the data changed, review the house")
 T = (_next - A).normalized()
 N = Vector((T.y, -T.x))
-if (Vector(tuple(sum(c) / len(c) for c in zip(*OUTLINE))) - A).dot(N) < 0:
+centre = Vector(tuple(sum(c) / len(c) for c in zip(*OUTLINE)))
+if (centre - A).dot(N) < 0:
     N = -N
+OUTLINE = [[round(q[0], 3), round(q[1], 3)] for q in OUTLINE]
 
 FT = 11.8  # the ground floor in the relief's heights: a low step over the ground at the front door
-F = FT + GROUND  # the same in the game's heights
-Z0 = FT - terrain(*A)  # the model's heights are over the ground at its origin A
-TER = -.03  # the terrace, a threshold below the floor
-
-
-def world(u, v):
-    return A + T * u + N * v
-
-
-def g(u, v):
-    """The relief at (u, v), over the floor."""
-    return terrain(*world(u, v)) - FT
-
-
-def wpt(u, v, nd=3):
-    p = world(u, v)
-    return [round(p.x, nd), round(p.y, nd)]
-
-
-def shell_pt(u, v, nd=3):
-    """walkIn.ts's frame: x = -u, z = v."""
-    return [round(-u + 0.0, nd), round(v + 0.0, nd)]
-
+frame = Frame(A, T, N, FT)
+F, Z0 = frame.F, frame.Z0  # the floor in the game's heights, and over the model's origin
+g, wpt = frame.g, frame.wpt
 
 # --- sizes (metres) --------------------------------------------------------------------------------------------------
 WALL = .35
 UM = 14.45  # the main block's right end on the front: the wall between the house and the garage
 UL = 21.45  # the garage's right wall
 VM = 9.27  # the rear wall, of the house and the garage alike
-VB = VM
 VW = -1.45  # the garage's front, standing forward of the house's
-EAVE, PITCH = 3.25, .92  # the main roof: eaves over the floor (on the walls' line), rise per metre
-VR = VM / 2  # its ridge, along the front
-RIDGE = EAVE + PITCH * VR
-OVER = .3  # the eaves' overhang
-VG = .08  # the tiles' edge beyond the left gable
 UC, HS = (UM + UL) / 2, (UL - UM) / 2  # the garage's gable: its ridge runs back from the front, half its span
-WP = .68  # its rise per metre: flatter than the main roof
-WTOP = EAVE + WP * HS
-FV = .06  # its tiles' edge beyond the gable
-VE = (WTOP - EAVE) / PITCH  # where its ridge dies into the main roof's front slope
 STOREYS = {"ceiling": 2.69, "first": 2.95, "firstCeiling": 5.35}
-DOOR_S = 6.875  # the front door's middle
-DORMERS = (4.33, 9.93)  # the two dormers' middles, either side of the door
-CON = (.4, 8.4, 3.6)  # the conservatory: from, to along the rear wall, and its depth
-CE, CR = 2.2, 2.64  # the conservatory's eaves and ridge, under the house's gutter
 
+# The roof is given by its tiles' tops.
+P, PR, PL = .865, .8877, .52  # rise a metre: front and rear, the garage's gable, and its last stretch, flatter
+Y0 = 3.46  # the tiles over the walls' line, front and rear
+VR = VM / 2
+RIDGE = Y0 + P * VR
+OVER = .30  # how far the front and rear eaves stand out
+VG, VF = .12, VW - .06  # the tiles' edge beyond the left gable, and before the garage's
+WING = 5.738  # the garage's ridge
+UB = 19.81  # where its slopes flatten
+YB = WING - PR * (UB - UC)
+UE = UB + (YB - Y0 + P * OVER) / PL  # their eaves, as low as the others
+UR = 16.25  # the main ridge's right end: a straight hip runs from it to the rear corner of the eaves
+THICK = .14  # tiles and battens
+STEEP, SIDE_STEEP, FLAT = math.hypot(1, P), math.hypot(1, PR), math.hypot(1, PL)  # metres of slope a metre on the plan
+TILE = [.23, round((VR + OVER) * STEEP / 22, 4)]  # a tile's width and the length of it that shows: 22 courses from the eaves to the ridge
 
-def main_h(u, v):
-    """The main roof over (u, v): a slope from the front, one from the rear and the hip at the right end."""
-    return EAVE + PITCH * min(v, VM - v, UL - u)
+front_h = lambda u, v: Y0 + P * v
+rear_h = lambda u, v: Y0 + P * (VM - v)
+wing_h = lambda u, v=0: WING - PR * abs(u - UC) if abs(u - UC) <= UB - UC else YB - PL * (abs(u - UC) - UB + UC)  # the garage's two slopes
+EAVES = front_h(0, -OVER)  # the tiles' edge over the gutters, the same all round
+BRICK_TOP = Y0 - THICK - .02  # the walls' tops under the eaves
 
+# The brick: a course starts at the heads of the front's windows. (The model file counts a texture's height down from 1 m.)
+JOINT = .017778
+COURSE = BOND["tile"] / BOND["courses"]
+course = lambda y: round(1 + JOINT + round((y - 1 - JOINT) / COURSE) * COURSE, 4)  # the course's foot nearest to y
+HEAD = course(2.20)
+SOLDIER = 4 * COURSE  # a row of bricks on end over an opening
+FOOTROW = (course(.21), course(.21) + 2 * COURSE)  # a row of half ones near the front wall's foot
 
-# --- geometry helpers ------------------------------------------------------------------------------------------------
-def linear(hexcolor):
-    h = hexcolor.lstrip("#")
-    out = []
-    for k in (0, 2, 4):
-        c = int(h[k:k + 2], 16) / 255
-        out.append(c / 12.92 if c <= .04045 else ((c + .055) / 1.055) ** 2.4)
-    return tuple(out)
+DOOR_S = 6.76  # the front door's middle
+DORMERS = (4.19, 9.79)  # the two dormers' middles, either side of it
+DV, DW, DE, DP = .345, .89, 1.02, .97  # a dormer: its face in from the front wall, half its width, half its roof's, its roof's rise a metre
+DT, DS = 6.22, .08  # its roof's ridge and how thick that is
+dorm_h = lambda du: DT - DP * abs(du)
 
-
-def newell(pts):
-    n = [0.0, 0.0, 0.0]
-    for i, a in enumerate(pts):
-        b = pts[(i + 1) % len(pts)]
-        n[0] += (a[1] - b[1]) * (a[2] + b[2])
-        n[1] += (a[2] - b[2]) * (a[0] + b[0])
-        n[2] += (a[0] - b[0]) * (a[1] + b[1])
-    return n
-
-
-def clip_half(poly, f):
-    """The part of a polygon (2D points) where f(p) >= 0, f linear."""
-    out = []
-    for i, a in enumerate(poly):
-        b = poly[(i + 1) % len(poly)]
-        fa, fb = f(a), f(b)
-        if fa >= 0:
-            out.append(a)
-        if (fa >= 0) != (fb >= 0):
-            t = fa / (fa - fb)
-            out.append((a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t))
-    return out
-
-
-def area(poly):
-    return sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(poly, poly[1:] + poly[:1])) / 2
-
-
-def profile(points):
-    """A piecewise linear function of s through (s, y) points (constant beyond the ends)."""
-    if isinstance(points, (int, float)):
-        return lambda s: points, []
-    pts = sorted(points)
-
-    def f(s):
-        if s <= pts[0][0]:
-            return pts[0][1]
-        for (s0, y0), (s1, y1) in zip(pts, pts[1:]):
-            if s <= s1:
-                return y0 if s1 - s0 < 1e-9 else y0 + (y1 - y0) * (s - s0) / (s1 - s0)
-        return pts[-1][1]
-    return f, [s for s, _ in pts]
+TER, LEVEL = -.05, -.13  # the terrace, a threshold below the floor; the gravel before the house
+GARAGE_JOINTS = (.634, 1.258, 1.882)  # where the four sections of a garage door meet
+GARAGE_LIGHTS = (.953, 1.571, 2.115)  # the middles of its small panes
 
 
 class Opening:
     """A hole in a wall: s its middle along the wall, y its bottom, w by h (over the floor).
-    kind: window, door, garage, french (two glazed leaves that swing in), slide (sliding glass doors: leaf `move`
-    slides, the others are fixed), glazing (fixed glass to the floor). leaf: a door's colour; WOOD gives brown boards,
-    any other a smooth leaf (a garage door in sections).
-    arch: the rise of a segmental arch over it (h is then the height at its springing); band: a rail in a window, as
-    (where up the window, how tall): two bars with small uprights between them; sides: a front door's side lights,
-    each this wide; surround: a front door's pilasters and arched head; lights: three small panes one over the other
-    near a garage door's edge (-1 the left one, 1 the right one; drawn only)."""
+    kind: window, door (the front door in its surround, or a smooth leaf), garage (a ribbed door that rolls up), french (two
+    glazed leaves that swing in), slide (sliding glass doors: leaf `move` slides, the other is fixed). leaf: a door's colour. arch:
+    the rise of a flat arch over it (h is then the height at its springing); over: the row of bricks on end over that arch;
+    band: the heights of two bars in a window with small uprights between them; foot: a white board under its frame, this high;
+    split: a window of one pane number with a post in its middle; sides: a front door's side lights, each this wide; lights: small
+    panes near a garage door's edge (-1 the left one, 1 the right one); lintel: a row of bricks on end over it."""
 
-    def __init__(self, name, s, y, w, h, kind="window", cols=2, rows=1, reveal=.16, sill=True, lintel=True, top=0.0, leaves=2, door=None, move=None,
-                 leaf=WOOD, arch=0.0, band=None, sides=0.0, surround=False, lights=0):
+    def __init__(self, name, s, y, w, h, kind="window", cols=2, rows=1, reveal=.10, sill=True, lintel=True, leaves=2, door=None, move=None,
+                 leaf=CREAM, arch=0.0, over=0.0, band=None, foot=0.0, split=False, sides=0.0, lights=0):
         self.__dict__.update(locals())
         del self.__dict__["self"]
 
 
-class Home:
-    def __init__(self, meshes):
-        self.meshes = meshes
-        self.faces = defaultdict(list)
-        self.blocks = []
-        self.walls = []
-        self.openings = []
-        self.panes = []
-        self.doors = []
-        lows = [g(u, v) for u in (0, 4, 8, 12, 16, 20, UL) for v in (VW, 0, 4, 8, VM)]
-        self.foot = min(lows) - .35  # the walls' feet: under the lowest ground at the house
+def arc(s0, s1, y1, rise, k):
+    """A flat arch over s0 to s1, springing at y1: its (s, y) points, its radius and its circle's middle."""
+    c = (s1 - s0) / 2
+    R = (c * c + rise * rise) / (2 * rise)
+    phi = math.asin(c / R)
+    sm, yc = (s0 + s1) / 2, y1 + rise - R
+    return [(sm + R * math.sin(-phi + 2 * phi * i / k), yc + R * math.cos(-phi + 2 * phi * i / k)) for i in range(k + 1)], R, yc
 
-    def vertex(self, p):
-        w = T * p[0] + N * p[1]
-        return (w.x, -w.y, p[2] + Z0)
 
-    # --- faces -----------------------------------------------------------------------------------------------------
-    def poly(self, mesh, pts, facing=None, color=None):
-        if len(pts) < 3:
-            return
-        n = newell(pts)
-        if n[0] ** 2 + n[1] ** 2 + n[2] ** 2 < 1e-10:
-            return
-        if facing is not None and n[0] * facing[0] + n[1] * facing[1] + n[2] * facing[2] < 0:
-            pts = pts[::-1]
-        self.faces[mesh].append(([tuple(p) for p in pts], color))
-
-    def box(self, mesh, u0, u1, d0, d1, y0, y1, color=None, bottom=False):
-        self.prism(mesh, [(u0, d0), (u1, d0), (u1, d1), (u0, d1)], y0, y1, color, bottom=bottom)
-
-    def prism(self, mesh, ring, y0, y1, color=None, top=True, bottom=False):
-        ring = list(ring)
-        if area(ring) < 0:
-            ring.reverse()
-        for i, a in enumerate(ring):
-            b = ring[(i + 1) % len(ring)]
-            self.poly(mesh, [(a[0], a[1], y0), (b[0], b[1], y0), (b[0], b[1], y1), (a[0], a[1], y1)], (b[1] - a[1], -(b[0] - a[0]), 0), color)
-        if top:
-            self.poly(mesh, [(u, d, y1) for u, d in ring], (0, 0, 1), color)
-        if bottom:
-            self.poly(mesh, [(u, d, y0) for u, d in ring], (0, 0, -1), color)
-
-    def seg(self, mesh, a, b, width, y0, y1, color=None):
-        t = Vector((b[0] - a[0], b[1] - a[1])).normalized()
-        n = Vector((t.y, -t.x)) * (width / 2)
-        self.prism(mesh, [(a[0] + n.x, a[1] + n.y), (b[0] + n.x, b[1] + n.y), (b[0] - n.x, b[1] - n.y), (a[0] - n.x, a[1] - n.y)], y0, y1, color)
-
-    def rod(self, mesh, a, b, r, sides=6, color=None, caps=True):
-        a, b = Vector(a), Vector(b)
-        axis = (b - a).normalized()
-        u = axis.cross(Vector((0, 0, 1)))
-        if u.length < .01:
-            u = axis.cross(Vector((1, 0, 0)))
-        u.normalize()
-        v = axis.cross(u)
-        ring = lambda c: [c + r * (math.cos(i * math.tau / sides) * u + math.sin(i * math.tau / sides) * v) for i in range(sides)]
-        ra, rb = ring(a), ring(b)
-        for i in range(sides):
-            j = (i + 1) % sides
-            self.poly(mesh, [ra[i], ra[j], rb[j], rb[i]], (ra[i] + ra[j]) / 2 - a, color)
-        if caps:
-            self.poly(mesh, ra, -axis, color)
-            self.poly(mesh, rb, axis, color)
-
-    # --- walls -----------------------------------------------------------------------------------------------------
-    def wall(self, name, a, b, out, top, openings=(), bottom=None, mesh="vh_brick", color=None):
-        """The outer face of a wall on the plan line a to b, facing `out`, cut round its openings. `top`, `bottom`:
-        metres over the floor, or (s, y) points along it (s from a)."""
-        a, b = Vector(a), Vector(b)
-        L = (b - a).length
-        t = (b - a) / L
-        n = Vector((t.y, -t.x))
-        if n.dot(Vector(out)) < 0:
-            n = -n
-        N3, T3 = (n.x, n.y, 0), (t.x, t.y, 0)
-        W = lambda s, y, dep=0.0: (a.x + t.x * s - n.x * dep, a.y + t.y * s - n.y * dep, y)
-        topf, tops = profile(top)
-        botf, bots = profile(self.foot if bottom is None else bottom)
-        holes = [(o.s - o.w / 2, o.s + o.w / 2, o.y, o.y + o.h + o.arch) for o in openings]
-        xs = sorted({0.0, L, *[s for s in tops + bots if 0 < s < L], *[x for h in holes for x in h[:2] if 0 < x < L]})
-        ys = sorted({y for h in holes for y in h[2:]})
-        for x0, x1 in zip(xs, xs[1:]):
-            if x1 - x0 < 1e-6:
-                continue
-            xm = (x0 + x1) / 2
-            lo, hi = botf(xm), topf(xm)
-            if hi <= lo + 1e-6:
-                continue
-            cuts = [lo] + [y for y in ys if lo < y < hi] + [hi]
-            for y0, y1 in zip(cuts, cuts[1:]):
-                ym = (y0 + y1) / 2
-                if any(h[0] <= xm <= h[1] and h[2] <= ym <= h[3] for h in holes):
-                    continue
-                first, last = y0 == cuts[0], y1 == cuts[-1]
-                rect = [(x0, y0 if not first else min(y0, botf(x0), botf(x1)) - 1), (x1, y0 if not first else min(y0, botf(x0), botf(x1)) - 1),
-                        (x1, y1 if not last else max(y1, topf(x0), topf(x1)) + 1), (x0, y1 if not last else max(y1, topf(x0), topf(x1)) + 1)]
-                if first:
-                    ya, yb = botf(x0), botf(x1)
-                    rect = clip_half(rect, lambda p: p[1] - (ya + (yb - ya) * (p[0] - x0) / (x1 - x0)))
-                if last:
-                    ya, yb = topf(x0), topf(x1)
-                    rect = clip_half(rect, lambda p: (ya + (yb - ya) * (p[0] - x0) / (x1 - x0)) - p[1])
-                if not first:
-                    rect = clip_half(rect, lambda p: p[1] - y0)
-                if not last:
-                    rect = clip_half(rect, lambda p: y1 - p[1])
-                if len(rect) >= 3 and abs(area(rect)) > 1e-5:
-                    self.poly(mesh, [W(x, y) for x, y in rect], N3, color)
-        self.walls.append({"name": name, "a": [round(a.x, 3), round(a.y, 3)], "b": [round(b.x, 3), round(b.y, 3)], "out": [round(n.x, 3), round(n.y, 3)]})
-        for o in openings:
-            self.opening(name, o, a, t, n, W, N3, T3, mesh, color)
-
-    def wbox(self, W, N3, T3, mesh, s0, s1, y0, y1, d0, d1, color=None, back=False):
-        """A box in a wall's own measures: s along it, y up, d into it (negative: in front of it)."""
-        inn = (-N3[0], -N3[1], 0)
-        self.poly(mesh, [W(s0, y0, d0), W(s1, y0, d0), W(s1, y1, d0), W(s0, y1, d0)], N3, color)
-        if back:
-            self.poly(mesh, [W(s0, y0, d1), W(s1, y0, d1), W(s1, y1, d1), W(s0, y1, d1)], inn, color)
-        self.poly(mesh, [W(s0, y1, d0), W(s1, y1, d0), W(s1, y1, d1), W(s0, y1, d1)], (0, 0, 1), color)
-        self.poly(mesh, [W(s0, y0, d0), W(s1, y0, d0), W(s1, y0, d1), W(s0, y0, d1)], (0, 0, -1), color)
-        self.poly(mesh, [W(s0, y0, d0), W(s0, y1, d0), W(s0, y1, d1), W(s0, y0, d1)], (-T3[0], -T3[1], 0), color)
-        self.poly(mesh, [W(s1, y0, d0), W(s1, y1, d0), W(s1, y1, d1), W(s1, y0, d1)], T3, color)
-
-    @staticmethod
-    def arc(s0, s1, y1, rise, k=10):
-        """A segmental arch over s0 to s1, springing at y1: its (s, y) points and its circle's middle."""
-        c = (s1 - s0) / 2
-        R = (c * c + rise * rise) / (2 * rise)
-        phi = math.asin(c / R)
-        sm, yc = (s0 + s1) / 2, y1 + rise - R
-        return [(sm + R * math.sin(-phi + 2 * phi * i / k), yc + R * math.cos(-phi + 2 * phi * i / k)) for i in range(k + 1)], (sm, yc)
-
-    def opening(self, wall, o, a, t, n, W, N3, T3, mesh, color):
+class House(Home):
+    def opening(self, wall, o, a, t, n, W, N3, T3, mesh, color, U):
         s0, s1, y0, y1, r = o.s - o.w / 2, o.s + o.w / 2, o.y, o.y + o.h, o.reveal
         fw, fr = .065, "vh_frames_small"
+        left, down = (-T3[0], -T3[1], 0), (0, 0, -1)
         plan = lambda s, d: (a.x + t.x * s - n.x * d, a.y + t.y * s - n.y * d)
         entry = {"id": o.name, "wall": wall, "kind": o.kind, "a": [round(x, 3) for x in plan(s0, 0)], "b": [round(x, 3) for x in plan(s1, 0)],
                  "y0": round(y0, 3), "y1": round(y1, 3), "depth": r}
         if o.arch:
             entry["arch"] = o.arch
         self.openings.append(entry)
-        pts, mid = self.arc(s0, s1, y1, o.arch) if o.arch else (None, None)
-        crown = y1 + o.arch
-        # The reveal, in the wall's own stuff
-        for s, facing in ((s0, T3), (s1, (-T3[0], -T3[1], 0))):
-            self.poly(mesh, [W(s, y0, 0), W(s, y0, r), W(s, y1, r), W(s, y1, 0)], facing, color)
-        if pts:  # under an arch: the wall between it and the hole's square top, and the arch's underside
-            for (xa, ya), (xb, yb) in zip(pts, pts[1:]):
-                self.poly(mesh, [W(xa, ya, 0), W(xb, yb, 0), W(xb, crown, 0), W(xa, crown, 0)], N3, color)
-                self.poly(mesh, [W(xa, ya, 0), W(xb, yb, 0), W(xb, yb, r), W(xa, ya, r)], (0, 0, -1), color)
-        else:
-            self.poly(mesh, [W(s0, y1, 0), W(s1, y1, 0), W(s1, y1, r), W(s0, y1, r)], (0, 0, -1), color)
-        if not (o.sill and o.kind == "window"):
-            self.poly(mesh, [W(s0, y0, 0), W(s1, y0, 0), W(s1, y0, r), W(s0, y0, r)], (0, 0, 1), color)
+        along = lambda s: U(s, 0)[0]
+        if not o.sides:  # the reveal, in the wall's own brick that runs on round the edge (the front door's: its surround's own)
+            sgn = 1 if along(1) > along(0) else -1
+            for s, facing, way in ((s0, T3, sgn), (s1, left, -sgn)):
+                x = along(s)
+                self.poly(mesh, [W(s, y0, 0), W(s, y0, r), W(s, y1, r), W(s, y1, 0)], facing, color,
+                          uv=[(x, U(s, y0)[1]), (x + way * r, U(s, y0)[1]), (x + way * r, U(s, y1)[1]), (x, U(s, y1)[1])])
+            if o.arch:  # a flat arch: its row of bricks on end, the wall over it, its underside
+                pts, _, _ = arc(s0, s1, y1, o.arch, 10)
+                for (xa, ya), (xb, yb) in zip(pts, pts[1:]):
+                    self.poly(mesh, [W(xa, ya), W(xb, yb), W(xb, yb + o.over), W(xa, ya + o.over)], N3, color,
+                              uv=[self.on_end(along(xa), 0), self.on_end(along(xb), 0), self.on_end(along(xb), 1), self.on_end(along(xa), 1)])
+                    self.poly(mesh, [W(xa, ya, 0), W(xb, yb, 0), W(xb, yb, r), W(xa, ya, r)], down, color,
+                              uv=[self.on_end(along(xa), 0), self.on_end(along(xb), 0), self.on_end(along(xb), .6), self.on_end(along(xa), .6)])
+                crown = y1 + o.arch + o.over
+                over = [(s0, crown), (s1, crown), *[(x, y + o.over) for x, y in reversed(pts)]]
+                self.poly(mesh, [W(x, y) for x, y in over], N3, color, uv=[U(x, y) for x, y in over])
+            else:
+                self.poly(mesh, [W(s0, y1, 0), W(s1, y1, 0), W(s1, y1, r), W(s0, y1, r)], down, color,
+                          uv=[self.on_end(along(s0), 0), self.on_end(along(s1), 0), self.on_end(along(s1), .5), self.on_end(along(s0), .5)])
 
-        def head(depth, col):
-            """What fills an arch over its springing: a panel in the frame's colour (drawn from afar too)."""
-            for (xa, ya), (xb, yb) in zip(pts, pts[1:]):
-                self.poly("vh_trim", [W(xa, y1 - fw, depth), W(xb, y1 - fw, depth), W(xb, yb, depth), W(xa, ya, depth)], N3, col)
-
-        def ring(mesh_, thick, proud, col=None):
-            """A band along an arch, `thick` outside it and `proud` of the wall: soldiers, or a door's moulded head."""
-            out = lambda x, y: (x + (x - mid[0]) / math.hypot(x - mid[0], y - mid[1]) * thick, y + (y - mid[1]) / math.hypot(x - mid[0], y - mid[1]) * thick)
-            for (xa, ya), (xb, yb) in zip(pts, pts[1:]):
-                (xc, yc), (xd, yd) = out(xb, yb), out(xa, ya)
-                self.poly(mesh_, [W(xa, ya, -proud), W(xb, yb, -proud), W(xc, yc, -proud), W(xd, yd, -proud)], N3, col)
-                if proud > .02:  # its outer and inner edges
-                    self.poly(mesh_, [W(xd, yd, -proud), W(xc, yc, -proud), W(xc, yc, 0), W(xd, yd, 0)], (0, 0, 1), col)
-                    self.poly(mesh_, [W(xa, ya, -proud), W(xb, yb, -proud), W(xb, yb, 0), W(xa, ya, 0)], (0, 0, -1), col)
+        def bar(mesh_, sa, sb, ya, yb, d0, d1, col, butts=""):
+            self.wbox(W, N3, T3, mesh_, sa, sb, ya, yb, d0, d1, col, butts=butts)
 
         def pane(sa, sb, ya, yb, depth=r):
             """A window's glass: drawn (shut) and listed for the shell, 2 cm thick just inside it."""
             self.poly("vh_glass", [W(sa, ya, depth), W(sb, ya, depth), W(sb, yb, depth), W(sa, yb, depth)], N3)
             self.panes.append({"p": [[plan(sa, depth - .02), plan(sb, depth - .02), plan(sb, depth), plan(sa, depth)]], "y0": round(ya, 3), "y1": round(yb, 3)})
 
-        def frame(sa, sb, ya, yb, mesh_=fr, col=FRAME, d0=r - .07, d1=r):
-            self.wbox(W, N3, T3, mesh_, sa, sa + fw, ya, yb, d0, d1, col)
-            self.wbox(W, N3, T3, mesh_, sb - fw, sb, ya, yb, d0, d1, col)
-            self.wbox(W, N3, T3, mesh_, sa + fw, sb - fw, ya, ya + fw, d0, d1, col)
-            self.wbox(W, N3, T3, mesh_, sa + fw, sb - fw, yb - fw, yb, d0, d1, col)
+        def around(sa, sb, ya, yb, col=FRAME, d0=r - .07, d1=r, low=fw):
+            bar(fr, sa, sa + fw, ya, yb, d0, d1, col, "y")
+            bar(fr, sb - fw, sb, ya, yb, d0, d1, col, "y")
+            bar(fr, sa + fw, sb - fw, ya, ya + low, d0, d1, col, "s")
+            bar(fr, sa + fw, sb - fw, yb - fw, yb, d0, d1, col, "s")
 
-        def leaf(sa, sb, depth, glass, swing=0.0, slide=0.0, color_=WOOD):
+        def leaf(sa, sb, depth, glass, swing=0.0, slide=0.0, color_=CREAM):
             """An outside door's leaf for the shell (walkIn.ts's frame, heights over the floor): hinged at sa."""
             pa, pb = plan(sa, depth), plan(sb, depth)
             # Which face is outside: the normal of a-b (doors.ts: (-dz, dx)) against the wall's outward one.
@@ -438,583 +245,832 @@ class Home:
                 panel["handle"] = swing != 0
             return panel
 
-        def glazed(sa, sb, ya, yb, d, col):
-            """A glazed leaf as drawn from afar: its stiles and rails and its glass."""
-            self.wbox(W, N3, T3, "vh_doors", sa, sb, ya, ya + .09, d - .05, d, col)
-            self.wbox(W, N3, T3, "vh_doors", sa, sb, yb - .07, yb, d - .05, d, col)
-            self.wbox(W, N3, T3, "vh_doors", sa, sa + .07, ya + .09, yb - .07, d - .05, d, col)
-            self.wbox(W, N3, T3, "vh_doors", sb - .07, sb, ya + .09, yb - .07, d - .05, d, col)
+        def glazed(sa, sb, ya, yb, d, col, rail=0.0):
+            """A glazed leaf as drawn from afar: its stiles and rails and its glass; `rail`: one more across it, up to this height."""
+            bar("vh_doors", sa, sb, ya, ya + .09, d - .05, d, col)
+            bar("vh_doors", sa, sb, yb - .07, yb, d - .05, d, col)
+            bar("vh_doors", sa, sa + .07, ya + .09, yb - .07, d - .05, d, col)
+            bar("vh_doors", sb - .07, sb, ya + .09, yb - .07, d - .05, d, col)
+            if rail:
+                bar("vh_doors", sa + .07, sb - .07, ya + .09, ya + rail, d - .045, d - .005, col)
             self.poly("vh_glass", [W(sa + .07, ya + .09, d - .025), W(sb - .07, ya + .09, d - .025), W(sb - .07, yb - .07, d - .025), W(sa + .07, yb - .07, d - .025)], N3)
 
-        if o.kind in ("window", "glazing"):
-            k = o.cols
-            for c in range(k):
-                pane(s0 + o.w * c / k, s0 + o.w * (c + 1) / k, y0, y1)
-            frame(s0, s1, y0, y1)
-            for c in range(1, k):
+        def door(panels, top, bottom=y0):
+            self.doors.append({"id": o.door[0], "name": o.door[1], "level": "gf", "y0": round(bottom, 3), "y1": round(top, 3), "panels": panels})
+
+        if o.kind == "window":
+            for c in range(o.cols):
+                pane(s0 + o.w * c / o.cols, s0 + o.w * (c + 1) / o.cols, y0, y1)
+            low = o.foot + .105 if o.foot else .08
+            around(s0, s1, y0, y1, low=low)
+            if o.foot:  # the white board under the frame, a little proud of it
+                bar(fr, s0, s1, y0, y0 + o.foot, r - .085, r - .07, FRAME, "s")
+            k = 2 if o.split else o.cols
+            for c in range(1, k):  # where two casements meet
                 x = s0 + o.w * c / k
-                self.wbox(W, N3, T3, fr, x - .03, x + .03, y0 + fw, y1 - fw, r - .065, r, FRAME)
-            for c in range(1, o.rows):
-                y = y0 + o.h * c / o.rows
-                self.wbox(W, N3, T3, fr, s0 + fw, s1 - fw, y - .02, y + .02, r - .06, r, FRAME)
-            if o.band:
-                ya = y0 + o.h * o.band[0]
-                yb = ya + o.band[1]
-                for y in (ya, yb):
-                    self.wbox(W, N3, T3, fr, s0 + fw, s1 - fw, y - .02, y + .02, r - .06, r, FRAME)
-                x = s0 + fw + .16
-                while x < s1 - fw - .08:
-                    self.wbox(W, N3, T3, fr, x - .012, x + .012, ya + .02, yb - .02, r - .055, r, FRAME)
-                    x += .16
-            if o.sill and o.kind == "window":
-                self.wbox(W, N3, T3, "vh_stone", s0 - .04, s1 + .04, y0 - .045, y0, -.045, r, SILL)
+                bar(fr, x - .065, x + .065, y0 + low, y1 - fw, r - .07, r, FRAME, "y")
+            sashes = [(s0 + fw if c == 0 else s0 + o.w * c / k + .065, s1 - fw if c == k - 1 else s0 + o.w * (c + 1) / k - .065) for c in range(k)]
+            for sa, sb in sashes:
+                for c in range(1, o.rows):
+                    y = y0 + o.h * c / o.rows
+                    bar(fr, sa, sb, y - .014, y + .014, r - .05, r, FRAME, "s")
+                if o.band:
+                    for y in o.band:
+                        bar(fr, sa, sb, y - .025, y + .025, r - .055, r, FRAME, "s")
+                    for c in (1, 2):
+                        x = sa + (sb - sa) * c / 3
+                        bar(fr, x - .014, x + .014, o.band[0] + .025, o.band[1] - .025, r - .05, r, FRAME, "y")
+            if o.sill:
+                bar("vh_stone", s0 - .05, s1 + .05, y0 - .075, y0, -.05, r, STONE)
+        elif o.sides:
+            self.front_door(o, W, N3, T3, bar, pane, leaf, door)
         elif o.kind == "door":
-            ylo, yhi = y0, y1 - o.top
-            l0, l1 = (s0 + o.sides + fw / 2, s1 - o.sides - fw / 2) if o.sides else (s0 + fw, s1 - fw)  # the leaf
-            if o.top:  # a glazed top light in three panes
-                for c in range(3):
-                    pane(l0 + (l1 - l0) * c / 3, l0 + (l1 - l0) * (c + 1) / 3, yhi, y1)
-                for c in (1, 2):
-                    x = l0 + (l1 - l0) * c / 3
-                    self.wbox(W, N3, T3, fr, x - .025, x + .025, yhi, y1 - fw, r - .065, r, FRAME)
-                self.wbox(W, N3, T3, fr, l0, l1, yhi - .03, yhi + .03, r - .07, r, FRAME)
-            frame(s0, s1, y0 - fw, y1, d0=r - .06)
-            d = r + .02
-            if o.sides:  # a side light either side: a panel below, glass over it
-                for x in (s0 + o.sides, s1 - o.sides):
-                    self.wbox(W, N3, T3, fr, x - fw / 2, x + fw / 2, y0, y1 - fw, r - .07, r, FRAME)
-                for sa, sb in ((s0 + fw, s0 + o.sides - fw / 2), (s1 - o.sides + fw / 2, s1 - fw)):
-                    self.wbox(W, N3, T3, "vh_trim", sa, sb, y0, y0 + .3, r - .05, r, o.leaf)
-                    pane(sa, sb, y0 + .3, y1 - fw)
-            if pts:
-                head(r, o.leaf)
-            self.wbox(W, N3, T3, "vh_doors", l0, l1, ylo, yhi - .03, d - .05, d, o.leaf)
-            if o.leaf == WOOD:
-                x = l0 + .12
-                while x < l1 - .05:  # the boards' joints
-                    self.poly("vh_doors", [W(x - .006, ylo + .03, d - .052), W(x + .006, ylo + .03, d - .052), W(x + .006, yhi - .06, d - .052), W(x - .006, yhi - .06, d - .052)], N3, "#3e2a1d")
-                    x += .12
-                self.wbox(W, N3, T3, "vh_metal_small", l1 - .14, l1 - .1, ylo + .95, ylo + 1.15, d - .1, d - .05, "#2a2b2c")
-            else:  # a smooth leaf with two sunk panels and a long bar handle on two posts
-                for pa, pb in ((ylo + .16, ylo + .86), (ylo + 1.0, yhi - .2)):
-                    self.poly("vh_doors", [W(l0 + .14, pa, d - .054), W(l1 - .14, pa, d - .054), W(l1 - .14, pb, d - .054), W(l0 + .14, pb, d - .054)], N3, PANEL)
-                hb0, hb1 = l1 - .48, l1 - .1
-                self.wbox(W, N3, T3, "vh_doors", hb0, hb1, ylo + .98, ylo + 1.01, d - .1, d - .075, "#8a8d90")
-                for x in (hb0 + .03, hb1 - .03):
-                    self.wbox(W, N3, T3, "vh_doors", x - .012, x + .012, ylo + .983, ylo + 1.007, d - .075, d - .05, "#8a8d90")
-            self.wbox(W, N3, T3, "vh_stone", s0 - .03, s1 + .03, y0 - .04, y0, -.04, r, STONE)
-            if o.surround:  # pilasters either side, a moulded head along the arch, a block where they meet
-                for sa, sb in ((s0 - .16, s0), (s1, s1 + .16)):
-                    self.wbox(W, N3, T3, "vh_trim", sa, sb, y0, y1, -.045, 0, o.leaf)
-                    self.wbox(W, N3, T3, "vh_trim", sa - .03, sb + .03, y1 - .07, y1 + .03, -.065, 0, o.leaf)
-                if pts:
-                    ring("vh_trim", .16, .045, o.leaf)
-            self.doors.append({"id": o.door[0], "name": o.door[1], "level": "gf", "y0": round(ylo, 3), "y1": round(yhi, 3),
-                               "panels": [leaf(l0, l1, d - .025, False, swing=1.6, color_=o.leaf)]})
+            l0, l1, d = s0 + fw, s1 - fw, r + .02
+            around(s0, s1, y0 - fw, y1, d0=r - .06)
+            bar("vh_doors", l0, l1, y0, y1 - fw, d - .05, d, o.leaf)
+            bar("vh_doors", l1 - .14, l1 - .1, y0 + .95, y0 + 1.15, d - .1, d - .05, "#8a8d90")
+            bar("vh_stone", s0 - .03, s1 + .03, y0 - .04, y0, -.04, r, STONE)
+            door([leaf(l0, l1, d - .025, False, swing=1.6, color_=o.leaf)], y1 - fw)
         elif o.kind == "garage":
-            frame(s0, s1, y0 - fw, y1, d0=r - .06)
-            d = r + .02
-            if pts:
-                head(r, o.leaf)
-            self.wbox(W, N3, T3, "vh_doors", s0 + fw, s1 - fw, y0, y1 - fw, d - .05, d, o.leaf)
-            if o.leaf == WOOD:  # boards
-                x = s0 + fw + .15
-                while x < s1 - fw - .05:
-                    self.poly("vh_doors", [W(x - .007, y0 + .03, d - .052), W(x + .007, y0 + .03, d - .052), W(x + .007, y1 - fw - .03, d - .052), W(x - .007, y1 - fw - .03, d - .052)], N3, "#3e2a1d")
-                    x += .15
-            else:  # a sectional door: four smooth sections with a fine dark joint between them
-                for k in (1, 2, 3):
-                    y = y0 + (y1 - fw - y0) * k / 4
-                    self.poly("vh_doors", [W(s0 + fw + .02, y - .008, d - .052), W(s1 - fw - .02, y - .008, d - .052), W(s1 - fw - .02, y + .008, d - .052), W(s0 + fw + .02, y + .008, d - .052)], N3, "#1f2225")
-            if o.lights:
-                x0 = s0 + fw + .22 if o.lights < 0 else s1 - fw - .22 - .5
-                for k in range(3):
-                    y = y0 + (y1 - fw - y0) * (1.9 + .85 * k) / 4
-                    self.poly("vh_doors", [W(x0, y - .1, d - .054), W(x0 + .5, y - .1, d - .054), W(x0 + .5, y + .1, d - .054), W(x0, y + .1, d - .054)], N3, "#2b3236")
-            p = leaf(s0 + fw, s1 - fw, d - .025, False, color_=o.leaf)
+            crown, d, gap = y1 + o.arch, r + .02, .03
+            for sa, sb in ((s0, s0 + gap), (s1 - gap, s1)):  # a dark gap either side of the door
+                bar(fr, sa, sb, y0, y1, r - .02, r, "#1b1b1c")
+            l0, l1 = s0 + gap, s1 - gap
+            bar("vh_doors", l0, l1, y0 + .015, crown, d - .05, d, o.leaf)
+            for y in GARAGE_JOINTS:
+                self.poly("vh_doors", [W(l0, y - .006, d - .052), W(l1, y - .006, d - .052), W(l1, y + .006, d - .052), W(l0, y + .006, d - .052)], N3, "#3a3631")
+            x0 = s0 + .13 if o.lights < 0 else s1 - .668
+            for y in GARAGE_LIGHTS:
+                self.poly("vh_doors", [W(x0 - .043, y - .17, d - .054), W(x0 + .555, y - .17, d - .054), W(x0 + .555, y + .17, d - .054), W(x0 - .043, y + .17, d - .054)], N3, "#f1ece0")
+                self.poly("vh_doors", [W(x0, y - .127, d - .056), W(x0 + .512, y - .127, d - .056), W(x0 + .512, y + .127, d - .056), W(x0, y + .127, d - .056)], N3, "#4b5859")
+            # The arch's keystone, wider at its top, and the bluestone sill the gravel runs up to
+            ks = [(o.s - .083, crown - .02), (o.s + .083, crown - .02), (o.s + .105, crown + o.over + .015), (o.s - .105, crown + o.over + .015)]
+            self.poly("vh_trim", [W(x, y, -.045) for x, y in ks], N3, CREAM)
+            for (xa, ya), (xb, yb), facing in ((ks[0], ks[1], down), (ks[1], ks[2], T3), (ks[2], ks[3], (0, 0, 1)), (ks[3], ks[0], left)):
+                self.poly("vh_trim", [W(xa, ya, -.045), W(xb, yb, -.045), W(xb, yb, 0), W(xa, ya, 0)], facing, CREAM)
+            bar("vh_stone", s0 - .1, s1 + .1, y0 - .07, y0, -.06, r, STONE)
+            p = leaf(l0, l1, d - .025, False, color_=o.leaf)
             p["handle"] = False
             p["lift"] = 2.05  # it rolls up into its head (doors.ts lift): room to walk under it, nothing above the roof
-            self.doors.append({"id": o.door[0], "name": o.door[1], "level": "gf", "y0": round(y0, 3), "y1": round(y1 - fw, 3), "panels": [p]})
+            door([p], crown)
         elif o.kind == "french":
-            frame(s0, s1, y0 - fw, y1, d0=r - .06)
-            d = r + .02
-            sm = (s0 + s1) / 2
-            glazed(s0 + fw, sm, y0, y1 - fw, d, o.leaf)
-            glazed(sm, s1 - fw, y0, y1 - fw, d, o.leaf)
-            self.doors.append({"id": o.door[0], "name": o.door[1], "level": "gf", "y0": round(y0, 3), "y1": round(y1 - fw, 3),
-                               "panels": [leaf(s0 + fw, sm, d - .025, True, swing=1.5, color_=o.leaf), leaf(s1 - fw, sm, d - .025, True, swing=1.5, color_=o.leaf)]})
-            self.wbox(W, N3, T3, "vh_stone", s0 - .03, s1 + .03, y0 - .04, y0, -.04, r, STONE)
+            d, sm = r + .02, o.s
+            around(s0, s1, y0 - fw, y1, d0=r - .06)
+            glazed(s0 + fw, sm, y0, y1 - fw, d, o.leaf, .26)
+            glazed(sm, s1 - fw, y0, y1 - fw, d, o.leaf, .26)
+            bar("vh_stone", s0 - .03, s1 + .03, y0 - .04, y0, -.04, r, STONE)
+            door([leaf(s0 + fw, sm, d - .025, True, swing=1.5, color_=o.leaf), leaf(s1 - fw, sm, d - .025, True, swing=1.5, color_=o.leaf)], y1 - fw)
         elif o.kind == "slide":
-            col = FRAME if o.leaf == WOOD else o.leaf
-            frame(s0, s1, y0 - fw, y1, col=col, d0=r - .14)
-            k = o.leaves
-            lw = (o.w - 2 * fw) / k
+            around(s0, s1, y0 - fw, y1, col=o.leaf, d0=r - .14)
+            bar("vh_stone", s0, s1, y0 - .04, y0, -.02, r - .14, STONE)
+            lw = (o.w - 2 * fw) / o.leaves
             panels = []
-            for c in range(k):
+            for c in range(o.leaves):
                 sa = s0 + fw + lw * c - (.03 if c else 0)
-                sb = s0 + fw + lw * (c + 1) + (.03 if c < k - 1 else 0)
-                moving = c == o.move if o.move is not None else (c == k // 2 if k > 2 else c == k - 1)
+                sb = s0 + fw + lw * (c + 1) + (.03 if c < o.leaves - 1 else 0)
+                moving = c == (o.leaves - 1 if o.move is None else o.move)
                 d = r - .03 if moving else r - .1  # the moving leaf runs in front of the fixed one(s)
-                glazed(sa, sb, y0, y1 - fw, d, col)
-                panels.append(leaf(sa, sb, d - .025, True, slide=-(lw - .06) if moving else 0, color_=col))
-            self.doors.append({"id": o.door[0], "name": o.door[1], "level": "gf", "y0": round(y0, 3), "y1": round(y1 - fw, 3), "panels": panels})
-            if o.sill:
-                self.wbox(W, N3, T3, "vh_stone", s0 - .03, s1 + .03, y0 - .04, y0, -.04, r, STONE)
-        if o.lintel:
-            if pts:  # an arch of soldiers, a centimetre proud, and its keystone
-                ring("vh_soldier", .215, .01)
-                self.wbox(W, N3, T3, "vh_trim", o.s - .1, o.s + .1, crown - .02, crown + .27, -.035, 0, CREAM)
-            else:  # a soldier course: the wall's brick on end over the opening, a centimetre proud
-                self.wbox(W, N3, T3, "vh_soldier", s0 - .06, s1 + .06, y1, y1 + .215, -.01, 0)
+                glazed(sa, sb, y0, y1 - fw, d, o.leaf)
+                panels.append(leaf(sa, sb, d - .025, True, slide=-(lw - .06) if moving else 0, color_=o.leaf))
+            door(panels, y1 - fw)
 
-    # --- roofs -----------------------------------------------------------------------------------------------------
-    def roof(self, pts, free=(), under="#3a3937", edge="#2c2b29", thick=.14, board=None):
-        """A roof plane of tiles (3D points), its underside and, on its free edges (i: pts[i] to pts[i+1]), a board."""
-        if newell(pts)[2] < 0:
-            pts = pts[::-1]
-            k = len(pts)
-            free = [(k - 2 - i) % k for i in free]
-        self.poly("vh_roof", pts, (0, 0, 1))
-        self.poly("vh_trim", [(u, d, y - thick) for u, d, y in pts], (0, 0, -1), under)
-        cx = sum(p[0] for p in pts) / len(pts)
-        cd = sum(p[1] for p in pts) / len(pts)
-        for i in free:
-            a, b = pts[i], pts[(i + 1) % len(pts)]
-            deep = board or thick
-            self.poly("vh_trim", [a, b, (b[0], b[1], b[2] - deep), (a[0], a[1], a[2] - deep)], ((a[0] + b[0]) / 2 - cx, (a[1] + b[1]) / 2 - cd, 0), edge)
+    def front_door(self, o, W, N3, T3, bar, pane, leaf, door):
+        """The front door between its two side lights, in a cream surround: a pilaster either side, over them a moulded head
+        that rises in a flat arch from two straight ears, a keystone in it; a bluestone step."""
+        c, half, y1, r = o.s, o.w / 2, o.y + o.h, o.reveal
+        left, down = (-T3[0], -T3[1], 0), (0, 0, -1)
+        fr, d0 = "vh_frames_small", r - .05
+        K = 14
+        _, R, yc = arc(c - half, c + half, y1, o.arch, K)
 
-    def gutter(self, a, b, out, down=()):
-        """A gutter under an eaves edge (a to b, 3D at the board's foot), and downpipes at (u, v, foot) points."""
-        o = Vector((out[0], out[1])).normalized()
-        a2, b2 = Vector((a[0], a[1])) + o * .07, Vector((b[0], b[1])) + o * .07
-        y = min(a[2], b[2])
-        self.seg("vh_frames_small", tuple(a2), tuple(b2), .13, y - .11, y + .02, GUTTER)
-        for u, d, foot in down:
-            p = Vector((u, d))
-            t = (b2 - a2).normalized()
-            q = a2 + t * max(0, min((b2 - a2).length, (p - a2).dot(t)))
-            self.box("vh_frames_small", q.x - .04, q.x + .04, q.y - .04, q.y + .04, y - .4, y - .1, ZINC)
-            if (q - p).length > .05:
-                self.seg("vh_frames_small", tuple(q), tuple(p), .08, y - .46, y - .38, ZINC)
-            self.box("vh_frames_small", p.x - .045, p.x + .045, p.y - .045, p.y + .045, foot - .05, y - .4, ZINC)
+        def head(dy):
+            """The arch's line moved `dy` outwards, from springing to springing."""
+            rr = R + dy
+            phi = math.asin(math.sqrt(rr * rr - (y1 + dy - yc) ** 2) / rr)
+            return [(c + rr * math.sin(-phi + 2 * phi * i / K), yc + rr * math.cos(-phi + 2 * phi * i / K)) for i in range(K + 1)]
+        under = lambda s, dy: yc + math.sqrt((R + dy) ** 2 - (s - c) ** 2)  # the arch's line over a place along the wall
+        inwards = lambda x, y: (-T3[0] * (x - c) / R, -T3[1] * (x - c) / R, -(y - yc) / R)
 
-    # --- the plot --------------------------------------------------------------------------------------------------
-    def surface(self, mesh, ring, height, cell=.5, color=None):
-        """A surface over a plan ring at height(u, v), in cells (clipped to the ring)."""
-        us, vs = [p[0] for p in ring], [p[1] for p in ring]
-        u0, v0 = math.floor(min(us) / cell) * cell, math.floor(min(vs) / cell) * cell
-        for i in range(int(math.ceil((max(us) - u0) / cell)) + 1):
-            for j in range(int(math.ceil((max(vs) - v0) / cell)) + 1):
-                a, b = u0 + i * cell, v0 + j * cell
-                poly = list(ring)
-                for f in (lambda p: p[0] - a, lambda p: a + cell - p[0], lambda p: p[1] - b, lambda p: b + cell - p[1]):
-                    poly = clip_half(poly, f) if poly else poly
-                if len(poly) >= 3 and abs(area(poly)) > 1e-4:
-                    self.poly(mesh, [(u, v, height(u, v)) for u, v in poly], (0, 0, 1), color)
+        # The pilasters, and the reveal behind them and under the arch
+        for sa, sb in ((c - half - .175, c - half), (c + half, c + half + .175)):
+            bar("vh_trim", sa, sb, 0, y1, -.12, 0, CREAM)
+        for s, facing in ((c - half, T3), (c + half, left)):
+            self.poly("vh_trim", [W(s, 0, 0), W(s, 0, r), W(s, y1, r), W(s, y1, 0)], facing, CREAM)
+        line = head(0)
+        for (xa, ya), (xb, yb) in zip(line, line[1:]):
+            self.poly("vh_trim", [W(xa, ya, -.13), W(xb, yb, -.13), W(xb, yb, r), W(xa, ya, r)], down, CREAM, normals=[inwards(xa, ya), inwards(xb, yb), inwards(xb, yb), inwards(xa, ya)])
+        # The head's moulding from its lower edge up: (how far over it, how far proud of the wall)
+        EAR = 1.405
+        MOULD = [(0, .13), (.02, .13), (.09, .142), (.165, .205), (.172, .225), (.262, .225), (.262, 0)]
+        lines = [[(c - EAR, y1 + dy), *head(dy), (c + EAR, y1 + dy)] for dy, _ in MOULD]
+        for sa, sb in ((c - EAR, c - half), (c + half, c + EAR)):
+            self.poly("vh_trim", [W(sa, y1, 0), W(sb, y1, 0), W(sb, y1, -.13), W(sa, y1, -.13)], down, CREAM)
+        for j, ((ha, pa), (hb, pb)) in enumerate(zip(MOULD, MOULD[1:])):
+            tilt = math.atan2(pb - pa, hb - ha)  # 0: upright; more: it leans out as it rises
+            for i in range(K + 2):
+                ring = [(*lines[j][i], pa), (*lines[j][i + 1], pa), (*lines[j + 1][i + 1], pb), (*lines[j + 1][i], pb)]
+                normals = []
+                for x, y, _ in ring:
+                    e = ((x - c) / R, (y - yc) / R) if 0 < i < K + 1 else (0, 1)
+                    m = math.hypot(*e)
+                    normals.append((N3[0] * math.cos(tilt) - T3[0] * e[0] / m * math.sin(tilt), N3[1] * math.cos(tilt) - T3[1] * e[0] / m * math.sin(tilt), -e[1] / m * math.sin(tilt)))
+                self.poly("vh_trim", [W(x, y, -p) for x, y, p in ring], [sum(q[k] for q in normals) for k in range(3)], CREAM, normals=normals)
+        for s, facing in ((c - EAR, left), (c + EAR, T3)):
+            self.poly("vh_trim", [W(s, y1, 0)] + [W(s, y1 + dy, -p) for dy, p in MOULD], facing, CREAM)
+        top = y1 + o.arch
+        bar("vh_trim", c - .105, c + .105, top + .166, top + .292, -.245, 0, CREAM)
+        # The frame: a post either side of the leaf, the outer ones, a board under each side light, and the head cut to the arch
+        lw = .44  # half the leaf
+        for sa, sb, yb in ((c - half, c - half + .135, y1 + .02), (c - lw - .134, c - lw, top - .06), (c + lw, c + lw + .134, top - .06), (c + half - .135, c + half, y1 + .02)):
+            bar(fr, sa, sb, 0, yb, d0, r, FRAME)
+        low = [(s, under(s, -.075)) for s, _ in line]
+        for (xa, ya), (xb, yb), (_, la), (_, lb) in zip(line, line[1:], low, low[1:]):
+            df = d0 - .006  # a hair before the posts, which run up behind it
+            self.poly("vh_trim", [W(xa, la, df), W(xb, lb, df), W(xb, yb, df), W(xa, ya, df)], N3, FRAME)
+            self.poly("vh_trim", [W(xa, la, df), W(xb, lb, df), W(xb, lb, r), W(xa, la, r)], down, FRAME)
+        for sa, sb in ((c - half + .135, c - lw - .134), (c + lw + .134, c + half - .135)):
+            bar(fr, sa, sb, 0, .225, d0, r, FRAME)
+            pane(sa, sb, .225, under(c + min(abs(sa - c), abs(sb - c)), -.05))
+        # The leaf: seen from afar here, its carving in the fine file
+        d, l0, l1, ytop = r + .02, c - lw, c + lw, round(top - .075, 3)
+        bar("vh_doors", l0, l1, 0, ytop, d - .05, d, o.leaf)
+        for ya, yb in ((.13, .86), (1.16, 2.12)):
+            self.poly("vh_doors", [W(l0 + .06, ya, d - .054), W(l1 - .06, ya, d - .054), W(l1 - .06, yb, d - .054), W(l0 + .06, yb, d - .054)], N3, "#dcd5c1")
+        bar("vh_doors", c - .19, c + .19, 1.0, 1.012, d - .1, d - .08, "#6d7072")
+        p = leaf(l0, l1, d - .025, False, swing=1.6, color_=o.leaf)
+        p["bar"] = -.4  # a slim bar across its middle (doors.ts)
+        door([p], ytop)
+        bar("vh_stone", c - 1.245, c + 1.245, LEVEL - .1, 0, -.20, r, STONE)
 
-    def edge_faces(self, mesh, a, b, height, out, color=None, step=.5):
-        """A face down from height(u, v) to below the ground along a to b, where the surface stands over the ground."""
-        a, b = Vector(a), Vector(b)
-        L = (b - a).length
-        k = max(1, math.ceil(L / step))
-        for i in range(k):
-            p, q = a + (b - a) * (i / k), a + (b - a) * ((i + 1) / k)
-            hp, hq = height(*p), height(*q)
-            gp, gq = g(*p) - .12, g(*q) - .12
-            if hp - gp < .13 and hq - gq < .13:
-                continue
-            self.poly(mesh, [(p.x, p.y, hp), (q.x, q.y, hq), (q.x, q.y, min(gq, hq - .05)), (p.x, p.y, min(gp, hp - .05))], (out[0], out[1], 0), color)
 
-    def block(self, m, ring, y0, y1):
-        """Something drawn here that stops a player, heights over the floor: in the model's `blocks` (over its origin's ground)."""
-        self.blocks.append({"m": m, "p": [[wpt(u, v) for u, v in ring]], "y0": round(y0 + Z0, 3), "y1": round(y1 + Z0, 3)})
-
-    # --- out -------------------------------------------------------------------------------------------------------
-    def export(self, extras):
-        bpy.ops.wm.read_factory_settings(use_empty=True)
-        root = bpy.data.objects.new("molenhoek_home", None)
-        bpy.context.collection.objects.link(root)
-        root["origin"] = [round(A.x, 4), round(A.y, 4)]
-        for k, v in extras.items():
-            root[k] = v
-        triangles = 0
-        report = []
-        for name in sorted(self.faces):
-            polygons = self.faces[name]
-            spec = self.meshes[name]
-            texture, tint = spec.get("texture"), spec.get("tint", "#ffffff")
-            mat = bpy.data.materials.new(name)
-            rgb = linear(tint)
-            mat.diffuse_color = (*rgb, 1)
-            mat.use_nodes = True
-            shader = mat.node_tree.nodes.get("Principled BSDF")
-            shader.inputs["Base Color"].default_value = (*rgb, 1)
-            shader.inputs["Roughness"].default_value = spec.get("rough", .88)
-            shader.inputs["Metallic"].default_value = spec.get("metal", 0)
-            if "alpha" in spec:  # see-through glass
-                shader.inputs["Alpha"].default_value = spec["alpha"]
-                mat.diffuse_color = (*rgb, spec["alpha"])
-                mat.surface_render_method = "BLENDED"
-            if spec.get("shut"):
-                mat["shut"] = 1  # world/walkIn.ts shows it only from afar
-            if texture:
-                mat["texture"], mat["tint"] = texture, tint
-                if "normalScale" in spec:
-                    mat["normalScale"] = spec["normalScale"]
-            mesh = bpy.data.meshes.new(name)
-            verts, idx = [], []
-            for pts, _ in polygons:
-                idx.append(list(range(len(verts), len(verts) + len(pts))))
-                verts.extend(self.vertex(p) for p in pts)
-            mesh.from_pydata(verts, [], idx)
-            mesh.update()
-            mesh.materials.append(mat)
-            if texture:
-                uv = mesh.uv_layers.new(name="UVMap")
-                assert texture in SIZES
-                for poly in mesh.polygons:
-                    nrm = poly.normal
-                    u = Vector((1, 0, 0)) if abs(nrm.z) > .99 else Vector((0, 0, 1)).cross(nrm).normalized()
-                    v = nrm.cross(u)
-                    for k in poly.loop_indices:
-                        p = mesh.vertices[mesh.loops[k].vertex_index].co
-                        uv.data[k].uv = (round(p.dot(v), 4), round(p.dot(u), 4)) if spec.get("turn") else (round(p.dot(u), 4), round(p.dot(v), 4))
-            elif any(c for _, c in polygons):
-                colors = mesh.color_attributes.new(name="Color", type="FLOAT_COLOR", domain="CORNER")
-                node = mat.node_tree.nodes.new("ShaderNodeVertexColor")
-                node.layer_name = "Color"
-                mat.node_tree.links.new(node.outputs["Color"], shader.inputs["Base Color"])
-                for poly, (_, c) in zip(mesh.polygons, polygons):
-                    col = (*linear(c or tint), 1)
-                    for k in poly.loop_indices:
-                        colors.data[k].color = col
-            obj = bpy.data.objects.new(name, mesh)
-            bpy.context.collection.objects.link(obj)
-            obj.parent = root
-            mesh.calc_loop_triangles()
-            triangles += len(mesh.loop_triangles)
-            report.append(f"{name} {len(mesh.loop_triangles)}")
-        OUT.parent.mkdir(parents=True, exist_ok=True)
-        bpy.ops.export_scene.gltf(filepath=str(OUT), export_format="GLB", export_extras=True, export_yup=True,
-                                  export_vertex_color="MATERIAL", export_cameras=False, export_lights=False)
-        print(f"molenhoek_home: {triangles} triangles, {len(self.faces)} meshes, {OUT.stat().st_size} bytes; " + ", ".join(report))
-
+# Where the drive is worn (world/wornGravel.ts): the wheels' tracks from the street to the two garage doors, moss before the first
+# of them and in the corner by the front, dirt and leaves along the bed and the walls. Places in the house's frame.
+COARSE = 1.6  # the picture's pebbles drawn this much larger: chippings of two or three centimetres
+WORN = {"size": 2.25 * COARSE, "tracks": [[15.5, -16.8, 15.6, -4.6, .4, .5], [19.2, -16.8, 19.6, -2.7, 1.75, .95]],
+        "pale": [[0, -.7, 12.4, -.7, .95, 1.2]],
+        "moss": [[14.9, -3.4, .95], [15.6, -2.35, .55], [13.6, -1.2, .7], [21.3, -6.5, .9], [14.75, -11.5, .8], [2.2, -1.1, .6], [18.0, -14.6, .5]],
+        "dirt": [[12.5, -1.9, 14.2, -3.6, .55], [14.2, -3.6, 14.5, -7.0, .6], [14.4, -7.0, 14.35, -16.8, .45], [21.8, -2.0, 21.8, -16.8, .5], [14.5, -1.6, 21.4, -1.6, .22], [0, -1.3, 11.2, -1.3, .16]]}
 
 # ======================================================================================================================
 MESHES = {
-    "vh_brick": {"texture": "nb_brick", "tint": BRICK, "normalScale": .6},
-    "vh_soldier": {"texture": "nb_brick", "tint": SOLDIER, "normalScale": .6, "turn": True},  # its bricks on end
-    "vh_roof": {"texture": "roof_tiles", "tint": ROOF, "normalScale": .9},
-    "vh_paving": {"texture": "gravel", "tint": GRAVEL},  # the drive's and the front strip's gravel (wet and snow as paving)
-    "vh_gravel": {"texture": "terrace", "tint": "#d2d0ca"},  # the terrace's large pale slabs (wet and snow as gravel)
+    "vh_brick": {"texture": "moulded_brick", "tint": BRICK, "normalScale": 1.0, "phone": ["nb_brick", BRICK_PHONE]},
+    "vh_roof": {"texture": "roof_tiles", "tint": ROOF, "normalScale": .9, "tiles": TILE},
+    "vh_gravel": {"texture": "gravel", "tint": GRAVEL, "matte": True, "worn": WORN},
+    "vh_slabs": {"texture": "microcement", "tint": SLAB, "normalScale": .5, "laid": 1, "phone": ["terrace", "#d2d0ca"]},
+    "vh_soil": {"texture": "litter", "tint": "#9a7659", "matte": True, "phone": ["gravel", "#756f6d"]},  # the bed under its dead leaves
     "vh_trim": {"tint": "#ffffff", "rough": .82},
     "vh_stone": {"tint": "#ffffff", "rough": .9},
     "vh_glass": {"tint": "#46514f", "rough": .2, "metal": .2, "shut": True},
-    "vh_roof_glass": {"tint": "#ffffff", "rough": .08, "metal": .5},  # the roof windows' glass: drawn, not one of the panes
-    "vh_clear": {"tint": "#b7c6c2", "rough": .08, "metal": .3, "alpha": .3},  # the conservatory's glass: one looks through it
+    "vh_roof_glass": {"tint": "#ffffff", "rough": .08, "metal": .5},  # glass that is only drawn, none of the panes
+    "vh_clear_plain_small": {"tint": "#b7c6c2", "rough": .08, "metal": .3, "alpha": .3},  # the glass room's: one looks through it (clearer still in the fine file)
+    "vh_sheet": {"tint": SHEET, "rough": .5, "alpha": .8},  # the pale sheets over it and over the canopy: light comes through
     "vh_doors": {"tint": "#ffffff", "rough": .6, "shut": True},
     "vh_frames_small": {"tint": "#ffffff", "rough": .6},
-    "vh_metal_small": {"tint": "#ffffff", "rough": .45, "metal": .4},
+    "vh_metal_small": {"tint": "#ffffff", "rough": .5, "metal": .25},
+    "vh_plain_small": {"tint": "#ffffff", "rough": .8},  # what the finer file draws in its place, in plain shapes
 }
 
-h = Home(MESHES)
-ye = EAVE - OVER * PITCH  # the main roof's edge over the eaves
-wye = EAVE - OVER * WP  # the garage roof's
-front_h = lambda u, v: EAVE + PITCH * v
-rear_h = lambda u, v: EAVE + PITCH * (VM - v)
-hip_h = lambda u, v: EAVE + PITCH * (UL - u)
-wl_h = lambda u, v: EAVE + WP * (u - UM)
-wr_h = lambda u, v: EAVE + WP * (UL - u)
+h = House(MESHES, frame, [(u, v) for u in (0, 4, 8, 12, 16, 20, UL) for v in (VW, 0, 4, 8, VM)], JOINT, BOND)
+alu = lambda u0, u1, v0, v1, y0, y1: h.box("vh_trim", u0, u1, v0, v1, y0, y1, ALU, bottom=True)
+plain = lambda *q: h.box("vh_plain_small", *q)
+
+
+def wall(name, a, b, out, top, openings=(), run=None, rows=(), bottom=None):
+    """An outer wall with a row of bricks on end over each opening that has one."""
+    over = [(o.s - o.w / 2, o.s + o.w / 2, o.y + o.h, o.y + o.h + SOLDIER, 1) for o in openings if o.lintel and not o.arch]
+    h.wall(name, a, b, out, top, openings, bottom=bottom, run=run, rows=[*rows, *over])
+
+
+def between(openings, end):
+    """The stretches of a wall from 0 to `end` between its openings."""
+    at = [0, *[x for o in sorted(openings, key=lambda o: o.s) for x in (o.s - o.w / 2, o.s + o.w / 2)], end]
+    return list(zip(at[::2], at[1::2]))
+
 
 # --- the main block ---------------------------------------------------------------------------------------------------
-# The front: four French windows with a rail in their lower third, the front door between them in its surround.
-BAND = (.27, .13)
-fwin = lambda name, s, y, w, top: Opening(name, s, y, w, top - y, band=BAND)
-front = [fwin("front-1", 1.98, .36, 1.37, 2.25), fwin("front-2", 4.30, .05, 1.50, 2.25), fwin("front-3", 9.83, .05, 1.32, 2.28), fwin("front-4", 12.5, .05, 1.1, 2.28),
-         Opening("front-door", DOOR_S, 0, 1.96, 2.2, "door", reveal=.2, lintel=False, arch=.34, sides=.5, surround=True, door=("mh-home-front", "front door"), leaf=CREAM)]
-h.wall("front", (0, 0), (UM, 0), (0, -1), EAVE - .02, front)
-# Under the eaves a band of bricks on end, a little proud, front and back.
-h.box("vh_soldier", 0, UM, -.015, 0, EAVE - .3, EAVE - .08)
-h.box("vh_soldier", 0, UL, VM, VM + .015, EAVE - .3, EAVE - .08)
-# A wall lantern either side of the front door; the right one's glass glows at night (world/uplights.ts).
-for s in (DOOR_S - 1.25, DOOR_S + 1.52):
-    h.box("vh_metal_small", s - .05, s + .05, -.09, 0, 1.95, 2.0, "#2a2c2e")
-    h.box("vh_frames_small", s - .06, s + .06, -.2, -.08, 1.78, 2.0, "#e9e2cf")
-    h.box("vh_metal_small", s - .08, s + .08, -.22, -.06, 2.0, 2.04, "#2a2c2e")
-lx, lz = wpt(DOOR_S + 1.52, -.14)
-lantern = [lx, round(F + 1.89, 3), lz]
-# The left end: a brick gable, one window downstairs; on it a small flat canopy.
-h.wall("left", (0, 0), (0, VM), (-1, 0), [(0, EAVE - .03), (VR, RIDGE - .03), (VM, EAVE - .03)], [Opening("left-window", 2.96, .65, 1.27, 1.62)])
-h.box("vh_trim", -1.6, 0, .4, 4.4, 2.5, 2.58, ALU, bottom=True)
-h.block("steel", [(-1.6, .4), (0, .4), (0, 4.4), (-1.6, 4.4)], 2.5, 2.58)
-# The back, of the house and the garage in one line: the sliding door and the back door (both inside the
-# conservatory), two high windows, the garage's glazed double door and its narrow window. The names say where an
-# opening is, never what lies behind it.
-back = [Opening("terrace-door", 2.92, 0, 4.0, 2.19, "slide", leaves=2, sill=False, lintel=False, door=("mh-home-terrace", "sliding door"), leaf=BLACK),
-        Opening("back-door", 6.27, 0, 1.15, 2.26, "door", reveal=.18, door=("mh-home-back", "back door"), leaf=CREAM),
-        Opening("back-window-1", 9.11, 1.18, 1.38, 1.13),
-        Opening("back-window-2", 11.36, 1.11, .96, 1.14, cols=1),
-        Opening("garage-glass-door", 16.4, 0, 1.7, 2.2, "french", reveal=.18, door=("mh-home-garage-back", "glass door"), leaf=CREAM),
-        Opening("garage-window", 19.5, 1.0, .6, 1.2, cols=1)]
-h.wall("back", (0, VM), (UL, VM), (0, 1), EAVE - .02, back)
+# The front: four windows to the floor, the front door between them in its surround. The brick runs on round the house's
+# corners: each wall says where its length starts and which way it goes.
+front = [Opening(f"front-{i + 1}", s, .04, 1.405, HEAD - .04, band=(.678, .847), foot=.075) for i, s in enumerate((1.82, 4.23, 9.78, 12.52))]
+front.append(Opening("front-door", DOOR_S, 0, 2.094, 2.09, "door", reveal=.12, lintel=False, arch=.29, sides=.55, door=("mh-home-front", "front door")))
+wall("front", (0, 0), (UM, 0), (0, -1), BRICK_TOP, front, run=(0, -1), rows=[(p, q, *FOOTROW, 2) for p, q in between(front, UM)])
+wall("left", (0, 0), (0, VM), (-1, 0), [(0, BRICK_TOP), (VR, RIDGE - THICK - .02), (VM, BRICK_TOP)],
+     [Opening("left-window", 2.96, .65, 1.27, course(2.26) - .65, reveal=.12)], run=(0, 1))
+# A window high in the gable: drawn only, no room behind it is open.
+h.poly("vh_roof_glass", [(-.004, VR - .38, 3.57), (-.004, VR + .38, 3.57), (-.004, VR + .38, 4.88), (-.004, VR - .38, 4.88)], (-1, 0, 0), "#1f2629")
+for q in ((VR - .45, VR - .38, 3.5, 4.95), (VR + .38, VR + .45, 3.5, 4.95), (VR - .38, VR + .38, 3.5, 3.57), (VR - .38, VR + .38, 4.88, 4.95), (VR - .04, VR + .04, 3.57, 4.88)):
+    h.box("vh_frames_small", -.03, 0, *q, FRAME, bottom=True)
+h.box("vh_stone", -.05, 0, VR - .5, VR + .5, 3.43, 3.5, STONE, bottom=True)
+# The back, of the house and the garage in one line: the sliding door and the back door (both inside the glass room), two
+# high windows, the garage's glazed double door and its wide window. The names say where an opening is, never what lies behind it.
+back = [Opening("terrace-door", 2.92, 0, 4.0, 2.19, "slide", reveal=.16, sill=False, lintel=False, door=("mh-home-terrace", "sliding door"), leaf=BLACK),
+        Opening("back-door", 6.27, 0, 1.15, course(2.26), "door", reveal=.18, door=("mh-home-back", "back door")),
+        Opening("back-window-1", 9.135, course(1.11), 1.24, HEAD - course(1.11), reveal=.12),
+        Opening("back-window-2", 11.465, course(1.01), 1.0, HEAD - course(1.01), cols=1, reveal=.12),
+        Opening("garage-glass-door", 16.75, 0, 1.85, course(2.14), "french", reveal=.16, door=("mh-home-garage-back", "glass door")),
+        Opening("garage-window", 19.5, course(1.11), 1.9, HEAD - course(1.11), cols=1, reveal=.12, split=True)]
+wall("back", (0, VM), (UL, VM), (0, 1), BRICK_TOP, back, run=(VM, 1))
 
 # --- the garage, standing forward under its own gable ----------------------------------------------------------------
-gdoor = lambda i, s, side: Opening(f"garage-door-{i}", s, 0, 2.85, 2.1, "garage", reveal=.18, arch=.16, door=(f"mh-home-garage-{i}", "garage door"), leaf=CREAM, lights=side)
-h.wall("wing-front", (UM, VW), (UL, VW), (0, -1), [(0, EAVE - .03), (HS, WTOP - .03), (2 * HS, EAVE - .03)], [gdoor(1, 1.875, -1), gdoor(2, 5.125, 1)])
-h.wall("wing-left", (UM, VW), (UM, 0), (-1, 0), EAVE - .02)
-h.wall("wing-right", (UL, VW), (UL, VM), (1, 0), EAVE - .02)
-vy = WTOP - .85  # a small diamond vent high in the gable
-h.poly("vh_metal_small", [(UC, VW - .012, vy - .16), (UC + .16, VW - .012, vy), (UC, VW - .012, vy + .16), (UC - .16, VW - .012, vy)], (0, -1, 0), "#2b2523")
+wing_top = lambda u: wing_h(u) - THICK - .02  # the brick under them
+ROUND = VM + UL  # the brick's length from the front's left corner round the back to the garage's far rear corner
+deep = VM - VW
+gdoors = [Opening(f"garage-door-{i + 1}", s, 0, 2.735, 2.28, "garage", reveal=.15, lintel=False, arch=.095, over=SOLDIER, door=(f"mh-home-garage-{i + 1}", "garage door"), lights=side)
+          for i, (s, side) in enumerate(((1.884, -1), (5.146, 1)))]
+wall("wing-front", (UM, VW), (UL, VW), (0, -1), [(s, wing_top(UM + s)) for s in (0, 2 * UC - UB - UM, HS, UB - UM, 2 * HS)], gdoors,
+     run=(ROUND + deep + 2 * HS, -1), rows=[(p, q, *FOOTROW, 2) for p, q in between(gdoors, 2 * HS)])
+wall("wing-left", (UM, VW), (UM, 0), (-1, 0), wing_top(UM), run=(ROUND + deep + 2 * HS, 1), rows=[(0, -VW, *FOOTROW, 2)])
+wall("wing-right", (UL, VW), (UL, VM), (1, 0), wing_top(UL), run=(ROUND + deep, -1))
+VENT = 4.89  # a small vent high in the gable: two dark slots, bricks on the slant round them (the fine file)
+for du in (-.036, .036):
+    h.poly("vh_metal_small", [(UC + du - .012, VW - .006, VENT - .045), (UC + du + .012, VW - .006, VENT - .045), (UC + du + .012, VW - .006, VENT + .045), (UC + du - .012, VW - .006, VENT + .045)], (0, -1, 0), "#1d1816")
 
 # --- roofs ---------------------------------------------------------------------------------------------------------------
-# Five planes: the main roof's front and rear slopes and its hip over the garage's far wall; the garage gable's two
-# slopes, which meet the front slope in two valleys from the eaves up to where the gable's ridge dies into it.
-VAL = OVER * WP / PITCH  # how far before the front wall the valleys reach the roofs' edge
-up = lambda ring, f: [(u, v, f(u, v)) for u, v in ring]
-h.roof(up([(-VG, -OVER), (UM - OVER, -OVER), (UM - OVER, -VAL), (UC, VE), (UL, 0), (UL - VR, VR), (-VG, VR)], front_h), free=(0, 1, 6), edge=VERGE, board=.22)
-h.roof(up([(-VG, VM + OVER), (UL + OVER, VM + OVER), (UL - VR, VR), (-VG, VR)], rear_h), free=(0, 3), edge=VERGE, board=.22)
-h.roof(up([(UL + OVER, VM + OVER), (UL - VR, VR), (UL, 0), (UL + OVER, -VAL)], hip_h), free=(3,), edge=VERGE, board=.22)
-h.roof(up([(UM - OVER, VW - FV), (UC, VW - FV), (UC, VE), (UM - OVER, -VAL)], wl_h), free=(0, 3), edge=VERGE, board=.22)
-h.roof(up([(UC, VW - FV), (UL + OVER, VW - FV), (UL + OVER, -VAL), (UC, VE)], wr_h), free=(0, 1), edge=VERGE, board=.22)
-h.rod("vh_roof", (-VG - .01, VR, RIDGE + .02), (UL - VR, VR, RIDGE + .02), .1, 6)  # the ridge
-h.rod("vh_roof", (UL - VR, VR, RIDGE + .02), (UL + OVER, VM + OVER, ye + .02), .09, 6)  # the two hips
-h.rod("vh_roof", (UL - VR, VR, RIDGE + .02), (UL, 0, EAVE + .02), .09, 6)
-h.rod("vh_roof", (UC, VW - FV - .01, WTOP + .02), (UC, VE, WTOP + .02), .09, 6)  # the garage gable's ridge
-# Gutters along the eaves, dark; grey downpipes at the front's two ends and at the garage's far rear corner.
-gy = ye - .2
-h.gutter((-VG, -OVER, gy), (UM - OVER, -OVER, gy), (0, -1), down=[(.14, -.06, g(.14, -.06) - .1), (UM - .16, -.06, -.3)])
-h.gutter((-VG, VM + OVER, gy), (UL + OVER, VM + OVER, gy), (0, 1), down=[(UL - .16, VM + .06, g(UL - .16, VM + .06) - .1)])
-h.gutter((UL + OVER, VW - FV, gy), (UL + OVER, VM + OVER, gy), (1, 0))
-h.gutter((UM - OVER, VW - FV, wye - .2), (UM - OVER, -VAL, wye - .2), (-1, 0))
+# Each plane with its tiles' places: metres along its eaves and up its slope from the eaves' edge (a model file counts them
+# down from 1), the underside of tiles and battens below it.
 
-# Two brick dormers in the front slope, each over a window: a brick face with a cross window under a small tiled
-# gable, its cheeks hung with tiles.
-DV, DW, DE, DT = .95, .75, 5.45, 6.2  # the face's distance in from the front wall, half its width, its eaves and its top
+
+def tiles(ring, height, place, thick=THICK, normals=None):
+    pts = [(u, v, height(u, v)) for u, v in ring]
+    h.poly("vh_roof", pts, (0, 0, 1), uv=[(q[0], 1 - q[1]) for q in (place(u, v) for u, v in ring)], normals=normals)
+    h.poly("vh_trim", [(u, v, y - thick) for u, v, y in pts], (0, 0, -1), UNDER)
+
+
+def rim(a, b, out, down=THICK, color=VERGE):
+    """A roof's edge from a to b (its tiles' tops), `down` deep."""
+    h.poly("vh_trim", [a, b, (b[0], b[1], b[2] - down), (a[0], a[1], a[2] - down)], (*out, 0), color)
+
+
+UN = 2 * UC - UE  # the garage's left eaves
+UBL = 2 * UC - UB  # where its left slope flattens
+VV = (WING - Y0) / P  # where its ridge dies into the front slope
+VBL = (YB - Y0) / P  # the same for its flattening
+LOW_RISE = (UE - UB) * FLAT  # metres of slope below the flattening
+rise_f = lambda u, v: (u, (v + OVER) * STEEP)
+rise_b = lambda u, v: (-u, (VM + OVER - v) * STEEP)
+rise_l = lambda u, v: (-v, (u - UN) * FLAT if u <= UBL else LOW_RISE + (u - UBL) * SIDE_STEEP)
+tiles([(-VG, -OVER), (UN, -OVER), (UBL, VBL), (UC, VV), (UR, VR), (-VG, VR)], front_h, rise_f)
+tiles([(-VG, VM + OVER), (UE, VM + OVER), (UR, VR), (-VG, VR)], rear_h, rise_b)
+tiles([(UBL, VF), (UC, VF), (UC, VV), (UBL, VBL)], wing_h, rise_l)
+tiles([(UN, VF), (UBL, VF), (UBL, VBL), (UN, -OVER)], wing_h, rise_l)
+# The right side is one bent sheet: over the garage's gable it flattens towards its eaves, at the back it runs straight down
+# from the hip. Its corners: (u, v, height, metres up the slope, how steep it is there along u and v).
+FAR = {"top": (UR, VR, RIDGE, LOW_RISE + (UB - UR) * SIDE_STEEP, -.90, .09), "back": (UC, VV, WING, LOW_RISE + (UB - UC) * SIDE_STEEP, -.88, .03),
+       "gable": (UC, VF, WING, LOW_RISE + (UB - UC) * SIDE_STEEP, -PR, 0), "bend": (UB, VF, YB, LOW_RISE, -.69, .01),
+       "foot": (UE, VF, EAVES, 0, -PL, 0), "corner": (UE, VM + OVER, EAVES, 0, -.80, .03)}
+for ring in (("top", "back", "corner"), ("back", "gable", "bend"), ("back", "bend", "corner"), ("bend", "foot", "corner")):
+    at = [FAR[k] for k in ring]
+    tall, up = {q[:2]: q[2] for q in at}, {q[:2]: q[3] for q in at}
+    tiles([q[:2] for q in at], lambda u, v: tall[u, v], lambda u, v: (v, up[u, v]), normals=[(-q[4], -q[5], 1) for q in at])
+# The edges: edge tiles along the gables, a dark board behind the gutters.
+rim((-VG, -OVER, EAVES), (-VG, VR, RIDGE), (-1, 0), .17)
+rim((-VG, VR, RIDGE), (-VG, VM + OVER, EAVES), (-1, 0), .17)
+for ua, ub in ((UN, UBL), (UBL, UC), (UC, UB), (UB, UE)):
+    rim((ua, VF, wing_h(ua)), (ub, VF, wing_h(ub)), (0, -1), .17)
+for a, b, out in (((-VG, -OVER), (UN, -OVER), (0, -1)), ((UN, -OVER), (UN, VF), (-1, 0)), ((UE, VF), (UE, VM + OVER), (1, 0)), ((UE, VM + OVER), (-VG, VM + OVER), (0, 1))):
+    rim((*a, EAVES), (*b, EAVES), out, color=UNDER)
+# Its ridges and hips, in plain lengths (their tiles are in the fine file).
+RIDGES = [((-VG, VR, RIDGE), (UR, VR, RIDGE)), ((UR, VR, RIDGE), (UC, VV, WING)), ((UC, VV, WING), (UC, VF, WING)), ((UR, VR, RIDGE), (UE, VM + OVER, EAVES))]
+for a, b in RIDGES:
+    h.rod("vh_plain_small", (a[0], a[1], a[2] + .01), (b[0], b[1], b[2] + .01), .1, 6, RIDGE_C)
+# Lead in the valley beside the garage: a pale strip a hand and a half wide.
+VALLEY = [(UN, -OVER, EAVES), (UBL, VBL, YB), (UC, VV, WING)]
+for k, ((ua, va, ya), (ub, vb, yb)) in enumerate(zip(VALLEY, VALLEY[1:])):
+    w, rise = .085, (PL, PR)[k]
+    we = (w, 0)[k]  # on the garage's side it runs out where the ridge meets the slope
+    h.poly("vh_stone", [(ua - w, va, ya + .012), (ua, va, ya + .004), (ub, vb, yb + .004), (ub - w, vb, yb + .012)], (0, 0, 1), LEAD)
+    h.poly("vh_stone", [(ua, va, ya + .004), (ua + w, va, ya + rise * w + .012), (ub + we, vb, yb + rise * we + .012), (ub, vb, yb + .004)], (0, 0, 1), LEAD)
+
+# Gutters along the eaves, dark zinc (half round on black hooks in the fine file), and their downpipes.
+GUTTERS = [((-VG - .02, -OVER), (UN - .02, -OVER), (0, -1)), ((UN, -OVER - .02), (UN, VF), (-1, 0)), ((UE, VF), (UE, VM + OVER + .1), (1, 0)),
+           ((UE + .1, VM + OVER), (6.5, VM + OVER), (0, 1)), ((1.85, VM + OVER), (-VG - .02, VM + OVER), (0, 1))]
+GY, GW = EAVES - .02, .13  # their upper edge and how wide they are
+for (ua, va), (ub, vb), (ou, ov) in GUTTERS:
+    us, vs = sorted((ua, ub, ua + ou * GW, ub + ou * GW)), sorted((va, vb, va + ov * GW, vb + ov * GW))
+    h.box("vh_plain_small", us[0], us[-1], vs[0], vs[-1], GY - .1, GY, GUTTER, bottom=True)
+PIPES = [(.17, -.06, (0, -1)), (UM - .06, VW + .13, (-1, 0)), (15.27, VM + .06, (0, 1)), (.1, VM + .06, (0, 1)), (UL + .06, VM - .3, (1, 0))]  # square ones: (u, v), the way from the wall
+for u, v, (pu, pv) in PIPES:
+    a, b = (.046, .036) if pv else (.036, .046)
+    h.box("vh_metal_small", u - a, u + a, v - b, v + b, max(g(u, v), LEVEL if v < 0 else -9) - .1, 2.62, ZINC)
+    # and its bend out to the gutter
+    out, y0, y1 = .29, 2.60, 2.89
+    ring = lambda du, dv, y: [(u + du + s * a, v + dv + t * b, y) for s, t in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
+    low, high, top = ring(0, 0, y0), ring(pu * out, pv * out, y1), ring(pu * out, pv * out, GY - .06)
+    for ra, rb in ((low, high), (high, top)):
+        for k in range(4):
+            m = (k + 1) % 4
+            h.poly("vh_metal_small", [ra[k], ra[m], rb[m], rb[k]], ((ra[k][0] + ra[m][0]) / 2 - sum(q[0] for q in ra) / 4, (ra[k][1] + ra[m][1]) / 2 - sum(q[1] for q in ra) / 4, 0), ZINC)
+
+# Two brick dormers in the front slope, each over a window: a brick face with a cross window under a small tiled gable,
+# its cheeks of brown boards behind a pale strip, lead at its foot.
+DHEAD = course(5.0)
+under_d = lambda du: dorm_h(du) - DS - .02  # the brick under its roof
+CE = (under_d(DW) - Y0) / P  # where a cheek's top meets the slope
 for i, c in enumerate(DORMERS):
     base = front_h(c, DV)
-    h.wall(f"dormer-{i + 1}", (c - DW, DV), (c + DW, DV), (0, -1), [(0, DE - .02), (DW, DT - .02), (2 * DW, DE - .02)],
-           [Opening(f"dormer-window-{i + 1}", DW, base + .16, .8, 1.02, rows=2, reveal=.1)], bottom=base - .08)
+    start = 2 * ROUND + 4 * i  # each its own stretch of brick
+    wall(f"dormer-{i + 1}", (c - DW, DV), (c + DW, DV), (0, -1), [(0, under_d(DW)), (DW, under_d(0)), (2 * DW, under_d(DW))],
+         [Opening(f"dormer-window-{i + 1}", DW, 3.96, .76, DHEAD - 3.96, rows=2, reveal=.09)], run=(start, -1), bottom=base - .05)
     for s in (-1, 1):
-        u = c + s * DW
-        h.poly("vh_roof", [(u, DV, base), (u, (DE - EAVE) / PITCH, DE), (u, DV, DE)], (s, 0, 0))
-        ue, e = c + s * (DW + .12), DE - .12  # its roof's edge, a hand beyond the cheek
-        h.roof([(ue, DV - .14, e), (c, DV - .14, DT), (c, (DT - EAVE) / PITCH, DT), (ue, (e - EAVE) / PITCH, e)], free=(0, 3), edge=VERGE, thick=.08)
-    h.rod("vh_roof", (c, DV - .15, DT + .02), (c, (DT - EAVE) / PITCH, DT + .02), .07, 6)
+        u, side, yt = c + s * DW, (s, 0, 0), under_d(DW)
+        x0 = start if s < 0 else start - 2 * DW
+        y1, y2 = front_h(u, DV + .1) - .05, front_h(u, DV + .15) - .05
+        h.poly("vh_brick", [(u, DV, base - .05), (u, DV + .1, y1), (u, DV + .1, yt), (u, DV, yt)], side,
+               uv=[(x0, base - .05 - JOINT), (x0 - s * .1, y1 - JOINT), (x0 - s * .1, yt - JOINT), (x0, yt - JOINT)])
+        x = u + s * .012
+        h.poly("vh_trim", [(x, DV + .1, y1), (x, DV + .15, y2), (x, DV + .15, yt), (x, DV + .1, yt)], side, "#a9a8a2")
+        h.poly("vh_trim", [(x, DV + .1, y1), (u, DV + .1, y1), (u, DV + .1, yt), (x, DV + .1, yt)], (0, -1, 0), "#a9a8a2")
+        h.poly("vh_trim", [(u, DV + .15, y2), (u, CE, yt), (u, DV + .15, yt)], side, CHEEK)
+        ue, e = c + s * DE, dorm_h(DE)  # its roof's edge, a hand beyond the cheek
+        slope = math.hypot(1, DP)
+        tiles([(ue, DV - .12), (c, DV - .12), (c, (DT - Y0) / P), (ue, (e - Y0) / P)], lambda uu, v: dorm_h(uu - c), lambda uu, v: (s * v, (DE - abs(uu - c)) * slope), thick=DS)
+        rim((ue, DV - .12, e), (c, DV - .12, DT), (0, -1), .12)
+        rim((ue, DV - .12, e), (ue, (e - Y0) / P, e), (s, 0), DS, UNDER)
+        # lead beside it on the tiles
+        h.poly("vh_stone", [(q, v, front_h(q, v) + .014) for q, v in ((u, DV - .2), (u + s * .13, DV - .2), (u + s * .13, CE - .1), (u, CE - .1))], (0, 0, 1), LEAD)
+    # and before it: over the tiles, then a hand up its face
+    h.poly("vh_stone", [(c - DW, DV - .2, front_h(0, DV - .2) + .015), (c + DW, DV - .2, front_h(0, DV - .2) + .015), (c + DW, DV - .006, base + .012), (c - DW, DV - .006, base + .012)], (0, 0, 1), LEAD)
+    h.poly("vh_stone", [(c - DW, DV - .006, base - .02), (c + DW, DV - .006, base - .02), (c + DW, DV - .006, base + .07), (c - DW, DV - .006, base + .07)], (0, -1, 0), LEAD)
+    h.rod("vh_plain_small", (c, DV - .13, DT + .01), (c, (DT - Y0) / P, DT + .01), .08, 6, RIDGE_C)
+DORMER_RIDGES = [((c, DV - .12, DT), (c, (DT - Y0) / P, DT)) for c in DORMERS]
 
-# Two brick chimneys on the ridge, each under a stone slab and a small dark cowl.
-CHIMNEYS = (5.0, 14.0)
-CH = RIDGE + 1.05
-for c in CHIMNEYS:
-    h.prism("vh_brick", [(c - .3, VR - .38), (c + .3, VR - .38), (c + .3, VR + .38), (c - .3, VR + .38)], RIDGE - .45, CH)
-    h.box("vh_stone", c - .36, c + .36, VR - .44, VR + .44, CH, CH + .07, "#8f8c86", bottom=True)
-    for du in (-.2, .2):
-        for dv in (-.26, .26):
-            h.box("vh_metal_small", c + du - .025, c + du + .025, VR + dv - .025, VR + dv + .025, CH + .07, CH + .25, "#3a3531")
-    h.box("vh_metal_small", c - .3, c + .3, VR - .36, VR + .36, CH + .25, CH + .29, "#3a3531", bottom=True)
 
-# Three roof windows in the rear slope, drawn on the tiles only (no opening): a grey frame 7 cm proud, the glass below it.
-SL = math.hypot(1, PITCH)  # metres of slope per metre of v
-off = lambda u, v, d: (u, v + d * PITCH / SL, rear_h(u, v) + d / SL)  # d: off the slope
-for c in (5.1, 8.8, 13.2):
-    u0, u1, va = c - .47, c + .47, VM - 1.7
-    vb = va - 1.18 / SL
-    rw = [(u0, va), (u1, va), (u1, vb), (u0, vb)]
-    rin = [(u0 + .07, va - .07 / SL), (u1 - .07, va - .07 / SL), (u1 - .07, vb + .07 / SL), (u0 + .07, vb + .07 / SL)]
+def bricks(ring, y0, y1, start=0.0):
+    """Four walls of brick round a small ring, the brick running on round its corners, courses as the house's."""
+    ring = list(ring)
+    if area(ring) < 0:
+        ring.reverse()
+    at = start
+    for a, b in zip(ring, ring[1:] + ring[:1]):
+        L = math.hypot(b[0] - a[0], b[1] - a[1])
+        h.poly("vh_brick", [(*a, y0), (*b, y0), (*b, y1), (*a, y1)], (b[1] - a[1], -(b[0] - a[0]), 0), uv=[(-at, y0 - JOINT), (-at - L, y0 - JOINT), (-at - L, y1 - JOINT), (-at, y1 - JOINT)])
+        at += L
+
+
+# Two brick chimneys, one in each slope: corbelled out at the top under a stone slab, over it a dark sheet of steel on four
+# rods, bent like a gull's wings; lead at their feet.
+CHIMNEYS = [(4.62, 5.37, 2.90, 3.56, 7.9, front_h), (14.28, 15.0, 5.89, 6.55, 7.9, rear_h)]  # u0, u1, v0, v1, the slab's top, its slope
+CAP = [(-1, .42), (-.93, .32), (-.8, .295), (-.6, .305), (-.3, .377), (0, .41), (.3, .377), (.6, .305), (.8, .295), (.93, .32), (1, .42)]
+for k, (u0, u1, v0, v1, yt, slope) in enumerate(CHIMNEYS):
+    out = lambda m: [(u0 - m, v0 - m), (u1 + m, v0 - m), (u1 + m, v1 + m), (u0 - m, v1 + m)]
+    c0, c1 = course(yt - .38), course(yt - .2)
+    bricks(out(0), min(slope(0, v0), slope(0, v1)) - .1, c0, 60 + 3 * k)
+    bricks(out(.03), c0, c1, 61 + 3 * k)
+    bricks(out(.055), c1, yt - .06, 62 + 3 * k)
+    for m, y in ((.03, c0), (.055, c1)):
+        h.poly("vh_brick", [(u, v, y) for u, v in out(m)], (0, 0, -1))
+    h.prism("vh_stone", out(.08), yt - .06, yt, "#8f8c86", bottom=True)
+    cu, cv, hu, hv = (u0 + u1) / 2, (v0 + v1) / 2, (u1 - u0) / 2 + .105, (v1 - v0) / 2 + .17
+    for (qa, ya), (qb, yb) in zip(CAP, CAP[1:]):
+        h.poly("vh_metal_small", [(cu + qa * hu, cv - hv, yt + ya), (cu + qb * hu, cv - hv, yt + yb), (cu + qb * hu, cv + hv, yt + yb), (cu + qa * hu, cv + hv, yt + ya)], (0, 0, 1), DARK_STEEL)
+    for du in (-.24, .24):
+        for dv in (-.22, .22):
+            h.rod("vh_metal_small", (cu + du, cv + dv, yt), (cu + du, cv + dv, yt + .34), .012, 4, DARK_STEEL, caps=False)
+    w = .11
+    for ring in ([(u0 - w, v0 - w), (u1 + w, v0 - w), (u1 + w, v0), (u0 - w, v0)], [(u0 - w, v1), (u1 + w, v1), (u1 + w, v1 + w), (u0 - w, v1 + w)],
+                 [(u0 - w, v0), (u0, v0), (u0, v1), (u0 - w, v1)], [(u1, v0), (u1 + w, v0), (u1 + w, v1), (u1, v1)]):
+        h.poly("vh_stone", [(u, v, slope(0, v) + .014) for u, v in ring], (0, 0, 1), LEAD)
+
+# Three roof windows in the rear slope, drawn on the tiles only (no opening): a dark frame 7 cm proud, the glass below it, lead under it.
+off = lambda u, v, d: (u, v + d * P / STEEP, rear_h(u, v) + d / STEEP)  # d: off the slope
+ROOFLIGHTS = [(1.92, 3.33), (7.20, 8.61), (12.66, 14.07)]
+RV0, RV1 = 7.42, 8.22  # their upper and lower edges
+for u0, u1 in ROOFLIGHTS:
+    c, e = (u0 + u1) / 2, .075 / STEEP
+    rim_o = [(u0, RV1), (u1, RV1), (u1, RV0), (u0, RV0)]
+    rim_i = [(u0 + .075, RV1 - e), (u1 - .075, RV1 - e), (u1 - .075, RV0 + e), (u0 + .075, RV0 + e)]
     for k in range(4):
-        (ua, wa), (ub, wb) = rw[k], rw[(k + 1) % 4]
-        (ia, ja), (ib, jb) = rin[k], rin[(k + 1) % 4]
-        side = ((ua + ub) / 2 - c, (wa + wb) / 2 - (va + vb) / 2, 0)
-        h.poly("vh_frames_small", [off(ua, wa, 0), off(ub, wb, 0), off(ub, wb, .07), off(ua, wa, .07)], side, "#4a4d50")
-        h.poly("vh_frames_small", [off(ua, wa, .07), off(ub, wb, .07), off(ib, jb, .07), off(ia, ja, .07)], (0, PITCH, 1), "#4a4d50")
-        h.poly("vh_frames_small", [off(ia, ja, .04), off(ib, jb, .04), off(ib, jb, .07), off(ia, ja, .07)], (-side[0], -side[1], 0), "#4a4d50")
-    h.poly("vh_roof_glass", [off(u, v, .04) for u, v in rin], (0, PITCH, 1), "#1b2125")
+        (ua, wa), (ub, wb) = rim_o[k], rim_o[(k + 1) % 4]
+        (ia, ja), (ib, jb) = rim_i[k], rim_i[(k + 1) % 4]
+        side = ((ua + ub) / 2 - c, (wa + wb) / 2 - (RV0 + RV1) / 2, 0)
+        h.poly("vh_frames_small", [off(ua, wa, 0), off(ub, wb, 0), off(ub, wb, .07), off(ua, wa, .07)], side, "#33363a")
+        h.poly("vh_frames_small", [off(ua, wa, .07), off(ub, wb, .07), off(ib, jb, .07), off(ia, ja, .07)], (0, P, 1), "#33363a")
+        h.poly("vh_frames_small", [off(ia, ja, .04), off(ib, jb, .04), off(ib, jb, .07), off(ia, ja, .07)], (-side[0], -side[1], 0), "#33363a")
+    h.poly("vh_roof_glass", [off(u, v, .04) for u, v in rim_i], (0, P, 1), "#a9afb0")  # a pale blind let down behind the glass
+    h.poly("vh_stone", [off(u, v, .016) for u, v in ((u0 - .06, RV1), (u1 + .06, RV1), (u1 + .06, RV1 + .13), (u0 - .06, RV1 + .13))], (0, P, 1), LEAD)
 
-# --- behind the house: the canopy, the conservatory, the terrace -------------------------------------------------------
-# The canopy: a thin flat roof of grey-green aluminium under the eaves, from the conservatory to the garage's end, on
-# three posts.
-K0, K1, KD, KU, KT = CON[1], UL - .25, 3.5, 2.54, 2.64  # from, to, its depth, its underside and its top
-h.box("vh_trim", K0, K1, VM, VM + KD, KU, KT, ALU, bottom=True)
-h.box("vh_trim", K0, K1, VM + KD - .06, VM + KD + .04, KU - .08, KT + .03, ALU, bottom=True)
-h.block("steel", [(K0, VM), (K1, VM), (K1, VM + KD + .04), (K0, VM + KD + .04)], KU - .08, KT + .03)
-for u in (10.45, 15.0, K1 - .15):
-    ring = [(u - .05, VM + KD - .11), (u + .05, VM + KD - .11), (u + .05, VM + KD - .01), (u - .05, VM + KD - .01)]
-    h.prism("vh_trim", ring, TER, KU, ALU)
-    h.block("steel", ring, TER, KU)
+# --- at the left end: a sloping canopy along the whole gable, of ribbed sheets on slim brackets -------------------------------
+SIDE = (.2, 8.9, -1.33, 2.76, 2.43)  # from, to along the gable; its outer edge; its height at the wall and there
+v0, v1, uo, ya, yb = SIDE
+for y, col, up in ((0, "#9ba19c", 1), (-.045, "#b4b8b2", -1)):
+    h.poly("vh_trim", [(0, v0, ya + y), (uo, v0, yb + y), (uo, v1, yb + y), (0, v1, ya + y)], (0, 0, up), col)
+h.box("vh_trim", uo - .02, uo + .03, v0, v1, yb - .09, yb + .02, "#8d938e", bottom=True)
+for v, way in ((v0, -1), (v1, 1)):
+    h.poly("vh_trim", [(0, v, ya), (uo, v, yb), (uo, v, yb - .06), (0, v, ya - .06)], (0, way, 0), "#8d938e")
+for k in range(3):  # its lump in three strips, each at its own height
+    a, b = uo * k / 3, uo * (k + 1) / 3
+    y = ya + (yb - ya) * (k + .5) / 3
+    h.block("steel", [(b, v0), (a, v0), (a, v1), (b, v1)], y - .1, y + .03)
 
-# The conservatory: grey-green aluminium and glass against the rear wall, over the sliding door and the back
-# door; a low glass roof in two slopes, its ridge square to the house. Its glass is see-through and does not break;
-# its two side doors are drawn shut.
-C0, C1, CD = CON
-CV, CM, PS = VM + CD, (CON[0] + CON[1]) / 2, .09  # its front, its middle, its posts' width
-con_h = lambda u: CE + (CR - CE) * (1 - abs(u - CM) / (CM - C0))
-bar = lambda u0, u1, v0, v1, y0, y1: h.box("vh_trim", u0, u1, v0, v1, y0, y1, ALU, bottom=True)
-for k in range(5):  # the front's posts, up to the gable's rake
-    u = C0 + (C1 - C0) * k / 4
-    bar(u - PS / 2, u + PS / 2, CV - PS / 2, CV + PS / 2, TER, con_h(u))
-bar(C0, C1, CV - .03, CV + .03, TER, TER + .09)
-bar(C0, C1, CV - .03, CV + .03, 2.0, 2.06)
-for u, s in ((C0, -1), (C1, 1)):  # the two sides: posts, rails, the eaves' beam, a door at the garden end
-    for v in (VM + PS / 2, VM + CD / 2):
-        bar(u - PS / 2, u + PS / 2, v - PS / 2, v + PS / 2, TER, CE)
-    bar(u - .03, u + .03, VM, CV, TER, TER + .09)
-    bar(u - .03, u + .03, VM, CV, 2.0, 2.06)
-    bar(u - .04, u + .04, VM, CV, CE - .09, CE)
-    for v in (CV - 1.05, CV - .12):
-        bar(u - .035, u + .035, v - .03, v + .03, TER + .09, 2.0)
-    bar(u - .035, u + .035, CV - 1.05, CV - .12, .95, 1.01)
-    h.box("vh_metal_small", u + s * .035, u + s * .075, CV - .95, CV - .83, 1.02, 1.05, "#2a2c2e")
-    h.rod("vh_trim", (u, CV, CE), (CM, CV, CR), .04, 4, ALU)  # the gable's rake
-    for k in range(5):  # the roof's rafters
-        v = VM + .04 + (CD - .04) * k / 4
-        h.rod("vh_trim", (u, v, CE), (CM, v, CR), .028, 4, ALU, caps=False)
-    h.poly("vh_clear", [(u, VM, TER + .09), (u, CV, TER + .09), (u, CV, CE), (u, VM, CE)], (s, 0, 0))
-    h.poly("vh_clear", [(u, VM, CE), (u, CV, CE), (CM, CV, CR), (CM, VM, CR)], (s * (CR - CE), 0, CM - C0))
-bar(CM - .05, CM + .05, VM, CV + .04, CR - .07, CR + .03)  # the ridge
-h.poly("vh_clear", [(C0, CV, TER + .09), (C1, CV, TER + .09), (C1, CV, CE), (CM, CV, CR), (C0, CV, CE)], (0, 1, 0))
-for ring in ([(C0, CV - .04), (C1, CV - .04), (C1, CV + .04), (C0, CV + .04)], [(C0 - .04, VM), (C0 + .04, VM), (C0 + .04, CV), (C0 - .04, CV)],
-             [(C1 - .04, VM), (C1 + .04, VM), (C1 + .04, CV), (C1 - .04, CV)]):
-    h.block("steel", ring, TER, CE)
-h.block("steel", [(C0, VM), (C1, VM), (C1, CV), (C0, CV)], CE, CR)
-# The stove's flue: a stainless pipe up the rear wall beside the conservatory, to over the ridge's height.
-h.rod("vh_metal_small", (.19, VM + .16, .3), (.19, VM + .16, RIDGE - .4), .075, 8, "#b9bbb8")
+# --- behind the house: the canopy --------------------------------------------------------------------------------------------
+# Pale sheets on aluminium rafters from the glass room to the garage's end, a gutter along their front, on four posts.
+C0, C1, CV = .25, 8.06, 13.47  # the glass room: its two sides and its front
+K0, K1, KV = C1, 21.2, 11.6  # the canopy: from, to and its front
+canopy_h = lambda v: 3.03 - .33 * (v - VM) / (KV - VM)  # its sheets
+POSTS = [(11.35, 11.40), (14.67, 11.40), (17.99, 11.40), (20.96, 11.40)]
+h.poly("vh_sheet", [(K0, VM, canopy_h(VM)), (K1, VM, canopy_h(VM)), (K1, KV - .1, canopy_h(KV - .1)), (K0, KV - .1, canopy_h(KV - .1))], (0, 0, -1))
+BEAM = (2.555, 2.705)  # its front beam with the gutter in it
+alu(K0, K1, KV - .15, KV, *BEAM)
+alu(K0, K1, VM, VM + .06, 2.88, 3.0)
+for x, s in ((K1 - .05, -1), (K1, 1)):  # its end rafter
+    a, b = VM + .06, KV - .15
+    h.poly("vh_trim", [(x, a, canopy_h(a) + .01), (x, b, canopy_h(b) + .01), (x, b, canopy_h(b) - .13), (x, a, canopy_h(a) - .13)], (s, 0, 0), ALU)
+RAFTERS = [round(K0 + (K1 - K0) * k / 15, 3) for k in range(1, 15)]
+for u in RAFTERS:
+    a, b = VM + .06, KV - .15
+    for s in (-1, 1):
+        x = u + s * .025
+        h.poly("vh_trim", [(x, a, canopy_h(a) - .02), (x, b, canopy_h(b) - .02), (x, b, canopy_h(b) - .11), (x, a, canopy_h(a) - .11)], (s, 0, 0), ALU)
+    h.poly("vh_trim", [(u - .025, a, canopy_h(a) - .11), (u + .025, a, canopy_h(a) - .11), (u + .025, b, canopy_h(b) - .11), (u - .025, b, canopy_h(b) - .11)], (0, 0, -1), ALU)
+for a, b in ((VM, VM + .8), (VM + .8, VM + 1.6), (VM + 1.6, KV)):  # its lump in three strips, each at its own height
+    y = canopy_h((a + b) / 2)
+    h.block("steel", [(K0, a), (K1, a), (K1, b), (K0, b)], y - .12, y + .04)
+for u, v in POSTS:
+    ring = [(u - .053, v - .053), (u + .053, v - .053), (u + .053, v + .053), (u - .053, v + .053)]
+    h.prism("vh_trim", ring, TER, BEAM[0], ALU, top=False)
+    h.block("steel", ring, TER, BEAM[0])
 
-# The terrace: large pale slabs a threshold below the floor, behind the whole house and in a strip along its left
-# end, as far back as the ground stays level. Where the ground falls away from it, it stands on a low wall of the
-# house's brick. Three steps down to the lawn behind.
-TU0, TU1, TV1 = -1.7, 20.0, 14.6  # its left edge, its right edge and its rear edge
-TERR = [(TU0, -1.3), (0, -1.3), (0, VM), (TU1, VM), (TU1, TV1), (TU0, TV1)]
-ter_h = lambda u, v: TER
-h.surface("vh_gravel", TERR, ter_h, cell=1.0)
-for a, b, out in (((TU0, -1.3), (0, -1.3), (0, -1)), ((0, -1.3), (0, 0), (1, 0)), ((TU0, TV1), (TU0, -1.3), (-1, 0)), ((TU0, TV1), (TU1, TV1), (0, 1)), ((TU1, VM), (TU1, TV1), (1, 0))):
-    h.edge_faces("vh_stone", a, b, ter_h, out, EDGE)
-    low = min(g(a[0] + (b[0] - a[0]) * t / 8, a[1] + (b[1] - a[1]) * t / 8) for t in range(9)) - .3
-    if TER - low > .5:
-        h.seg("vh_brick", a, b, .22, low, TER - .02)
+# --- the glass room: aluminium and glass against the rear wall, over the sliding door and the back door ------------------------
+# Tall panes, over them a band of small ones between two rails, and a gable of glass over those; a roof of pale sheets that runs
+# up over the house's gutter to its tiles. Its glass is see-through and does not break. A door in its front (drawn shut); in the
+# side towards the canopy the doorway stands open.
+CM, CRY, CP = 4.15, 3.655, .273  # its ridge and its rise a metre
+glass_h = lambda u: CRY - CP * abs(u - CM)
+FOOT_RAIL, RAIL0, RAIL1 = (TER, TER + .09), (1.905, 1.99), (2.37, 2.5)
+CF = CV - .1  # its front's inner face
+FRONT = [(C0, .45), (1.19, 1.34), (2.17, 2.33), (4.12, 4.31), (6.0, 6.12), (7.88, C1)]  # its front's posts
+GAP = (10.02, 10.94)  # the open doorway in its side
+SIDE_R = [(VM, 9.34), (9.94, GAP[0]), (GAP[1], 11.17), (13.26, CF)]  # the posts of its side towards the canopy
+SIDE_L = [(VM, 9.34), (10.56, 10.62), (11.30, 11.45), (13.26, CF)]  # and of the far one
+PANEL = (9.34, 10.56)  # a closed panel in that one, beside the house: the stove's flue goes out through it
+for u0, u1 in FRONT:
+    h.prism("vh_trim", [(u0, CF), (u1, CF), (u1, CV), (u0, CV)], TER, min(glass_h(u0), glass_h(u1)) - .06, ALU, top=False)
+for (_, a), (b, _) in zip(FRONT, FRONT[1:]):
+    for rail, dv in ((FOOT_RAIL, 0), (RAIL0, .02), (RAIL1, .01)):
+        alu(a, b, CF + dv, CV - dv, *rail)
+for ua in (C0, C1):  # the two raking beams of its gable
+    ya, yb = glass_h(ua), CRY
+    for v, out in ((CV + .02, 1), (CF, -1)):
+        h.poly("vh_trim", [(ua, v, ya + .012), (CM, v, yb + .012), (CM, v, yb - .2), (ua, v, ya - .2)], (0, out, 0), ALU)
+    h.poly("vh_trim", [(ua, CF, ya - .2), (CM, CF, yb - .2), (CM, CV + .02, yb - .2), (ua, CV + .02, ya - .2)], (0, 0, -1), ALU)
+    h.poly("vh_trim", [(ua, CF, ya + .012), (CM, CF, yb + .012), (CM, CV + .02, yb + .012), (ua, CV + .02, ya + .012)], (0, 0, 1), ALU)
+for u0, u1 in ((2.235, 2.32), (4.11, 4.19), (6.02, 6.1)):  # its uprights
+    alu(u0, u1, CF + .02, CV - .01, RAIL1[1], glass_h((u0 + u1) / 2) - .1)
+upright = lambda *q: h.poly("vh_trim", [(q[0], q[1], RAIL0[1]), (q[2], q[3], RAIL0[1]), (q[2], q[3], RAIL1[0]), (q[0], q[1], RAIL1[0])], None, ALU)
+for u, out, posts in ((C0, -1, SIDE_L), (C1, 1, SIDE_R)):
+    ua, ub = sorted((u, u - out * .1))
+    x = u - out * .05  # its glass
+    for a, b in posts:
+        alu(ua, ub, a, b, TER, RAIL1[0])
+    alu(ua + .01, ub - .01, VM, CF, RAIL1[0], glass_h(u) - .02)
+    for (_, a), (b, _) in zip(posts, posts[1:]):
+        if (a, b) == PANEL:
+            alu(ua + .03, ub - .03, a, b, TER, RAIL1[0])
+            continue
+        if (a, b) != GAP:
+            alu(ua, ub, a, b, *FOOT_RAIL)
+        alu(ua + .02, ub - .02, a, b, *RAIL0)
+        low = RAIL0[1] if (a, b) == GAP else FOOT_RAIL[1]
+        h.poly("vh_clear_plain_small", [(x, a, low), (x, b, low), (x, b, RAIL1[0]), (x, a, RAIL1[0])], (out, 0, 0))
+        k = max(1, round((b - a) / .36))  # the band of small panes
+        for i in range(1, k):
+            v = a + (b - a) * i / k
+            upright(x + out * .012, v - .012, x + out * .012, v + .012)
+    # its gutter along the side
+    g0, g1 = sorted((u, u + out * .11))
+    h.box("vh_trim", g0, g1, VM + (.32 if out < 0 else .1), CV + .04, 2.47, 2.58, ALU, bottom=True)
+h.poly("vh_clear_plain_small", [(C0 + .1, CV - .05, FOOT_RAIL[1]), (C1 - .1, CV - .05, FOOT_RAIL[1]), (C1 - .1, CV - .05, glass_h(C1) - .1), (CM, CV - .05, CRY - .1), (C0 + .1, CV - .05, glass_h(C0) - .1)], (0, 1, 0))
+for (_, a), (b, _) in zip(FRONT, FRONT[1:]):
+    k = max(1, round((b - a) / .36))
+    for i in range(1, k):
+        u = a + (b - a) * i / k
+        upright(u - .012, CV - .038, u + .012, CV - .038)
+# The door in its front, and the open one in its side.
+for a, b, y0, y1 in ((.53, 1.11, .03, .13), (.53, 1.11, 1.84, 1.91), (.45, .53, .03, 1.91), (1.11, 1.19, .03, 1.91), (.53, 1.11, .78, .86)):
+    alu(a, b, CV - .03, CV + .015, y0, y1)
+LV = GAP[1] + .035  # it stands open inwards, square to the side
+for a, b, y0, y1 in ((7.05, 7.13, .0, 1.9), (7.86, 7.94, .0, 1.9), (7.13, 7.86, .0, .11), (7.13, 7.86, 1.82, 1.9), (7.13, 7.86, .8, .87)):
+    alu(a, b, LV - .02, LV + .02, y0, y1)
+h.poly("vh_clear_plain_small", [(7.13, LV, .11), (7.86, LV, .11), (7.86, LV, 1.82), (7.13, LV, 1.82)], (0, -1, 0))
+h.block("steel", [(7.05, LV - .03), (7.94, LV - .03), (7.94, LV + .03), (7.05, LV + .03)], TER, 1.9)
+# Its roof: two slopes of pale sheets on rafters, back to the wall under the house's eaves and in the middle up to its tiles.
+meets = lambda u: VM - (glass_h(u) - Y0) / P  # where it runs into the tiles
+for s, uo in ((-1, C0), (1, C1)):
+    e = CM + s * (CRY - EAVES) / CP  # as high as the house's eaves here
+    h.poly("vh_sheet", [(u, v, glass_h(u)) for u, v in ((CM, CV), (uo, CV), (uo, VM + .02), (e + s * .43, VM + .02), (e, VM + OVER), (CM, meets(CM)))], (0, 0, -1))
+    a = uo - s * .1
+    for k in range(6):
+        v = VM + .45 + (CV - 1.0 - VM) * k / 5
+        for w in (-.03, .03):
+            h.poly("vh_trim", [(a, v + w, glass_h(a) - .02), (CM, v + w, CRY - .02), (CM, v + w, CRY - .13), (a, v + w, glass_h(a) - .13)], (0, w, 0), ALU)
+        h.poly("vh_trim", [(a, v - .03, glass_h(a) - .13), (a, v + .03, glass_h(a) - .13), (CM, v + .03, CRY - .13), (CM, v - .03, CRY - .13)], (0, 0, -1), ALU)
+    # lead where it meets the tiles
+    h.poly("vh_stone", [(CM, meets(CM) - .12, rear_h(0, meets(CM) - .12) + .016), (e, VM + OVER - .1, rear_h(0, VM + OVER - .1) + .016), (e, VM + OVER + .02, glass_h(e) + .01), (CM, meets(CM) + .06, CRY + .01)], (0, 0, 1), LEAD)
+    for k in range(3):  # its lump in three strips a slope, each at its own height
+        a, b = uo + (CM - uo) * k / 3, uo + (CM - uo) * (k + 1) / 3
+        y = glass_h((a + b) / 2)
+        h.block("steel", [(a, VM), (b, VM), (b, CV + .02), (a, CV + .02)], y - .16, y + .08)
+alu(CM - .05, CM + .05, meets(CM), CV + .03, CRY - .13, CRY + .03)  # the ridge
+for ring in ([(C0, CF), (C1, CF), (C1, CV), (C0, CV)], [(C0, VM), (C0 + .1, VM), (C0 + .1, CV), (C0, CV)], [(C1 - .1, VM), (C1, VM), (C1, GAP[0]), (C1 - .1, GAP[0])], [(C1 - .1, GAP[1]), (C1, GAP[1]), (C1, CV), (C1 - .1, CV)]):
+    h.block("steel", ring, TER, 2.5)
+h.block("steel", [(C1 - .1, GAP[0]), (C1, GAP[0]), (C1, GAP[1]), (C1 - .1, GAP[1])], RAIL0[0], 2.5)
+# The stove's flue: a stainless pipe on the glass room's far side, up past the house's eaves.
+FLUE = (.12, 10.12)
+h.rod("vh_metal_small", (*FLUE, .40), (*FLUE, 7.05), .095, 10, STEEL)
+h.rod("vh_metal_small", (*FLUE, 7.08), (*FLUE, 7.2), .13, 10, STEEL)
+h.rod("vh_metal_small", (*FLUE, .62), (.5, FLUE[1], .62), .06, 8, STEEL, caps=False)
+h.box("vh_metal_small", FLUE[0] - .13, C0, FLUE[1] - .13, FLUE[1] + .13, .30, .33, STEEL, bottom=True)
+h.block("steel", [(FLUE[0] - .1, FLUE[1] - .1), (FLUE[0] + .1, FLUE[1] - .1), (FLUE[0] + .1, FLUE[1] + .1), (FLUE[0] - .1, FLUE[1] + .1)], .3, 7.2)
+
+# --- the terrace: pale slabs in one repeating pattern, squares to the house, a threshold below the floor -----------------------------
+# Behind the whole house and in a strip along its left end; at the right its slabs are cut off along a slanting line. Where the
+# ground falls away it stands on a rough concrete wall. Two steps down to the lawn behind.
+TU0, TV1 = -.96, 15.9  # its left and rear edges
+TERR = [(TU0, -.6), (0, -.6), (0, VM), (21.06, VM), (21.06, 12.05), (19.10, 13.55), (16.26, 15.73), (10.6, 15.73), (10.6, 15.58), (9.9, 15.58), (9.9, TV1), (TU0, TV1)]
+h.surface("vh_slabs", TERR, lambda u, v: TER, cell=4.0, place=lambda u, v: (u, 1 - v))
+along = lambda a, b: a[0] == b[0] == 0 or a[1] == b[1] == VM  # an edge at the house
+back = offset(TERR, .045 if area(TERR) < 0 else -.045)  # the wall stands a hand back under the slabs' edge
+for i, (a, b) in enumerate(zip(TERR, TERR[1:] + TERR[:1])):
+    if along(a, b):
+        continue
+    t = (Vector(b) - Vector(a)).normalized()
+    out = (-t.y, t.x) if area(TERR) < 0 else (t.y, -t.x)
+    h.poly("vh_stone", [(*a, TER), (*b, TER), (*b, TER - .035), (*a, TER - .035)], (*out, 0), SLAB_EDGE)
+    pa, pb = ((q[0] - out[0] * .045, q[1] - out[1] * .045) for q in (a, b))  # up to the house itself
+    pa, pb = pa if along(TERR[i - 1], a) else back[i], pb if along(b, TERR[(i + 2) % len(TERR)]) else back[(i + 1) % len(TERR)]
+    h.edge_faces("vh_stone", pa, pb, lambda u, v: TER - .035, out, CONCRETE, step=2.0)
 LOW = min(g(u, v) for u in (TU0, 8, UL + .4) for v in (-16.8, 0, TV1)) - .6  # under every built-up surface
 h.block("pave_grey", TERR, LOW, TER)
-SU0, SU1 = 9.0, 10.8
-for k in (1, 2, 3):
-    top, v0 = TER - .15 * k, TV1 + .3 * (k - 1)
-    h.box("vh_stone", SU0, SU1, v0, v0 + .3, min(g(SU0, v0 + .3), g(SU1, v0 + .3)) - .3, top, EDGE)
-    h.block("concrete", [(SU0, v0), (SU1, v0), (SU1, v0 + .3), (SU0, v0 + .3)], LOW, top)
+STEPS = (7.6, 9.4)
+for k in (1, 2):
+    top, v0 = TER - .16 * k, TV1 + .34 * (k - 1)
+    h.box("vh_stone", *STEPS, v0, v0 + .34, min(g(u, v0 + .34) for u in STEPS) - .3, top, "#979286")
+    h.block("concrete", [(STEPS[0], v0), (STEPS[1], v0), (STEPS[1], v0 + .34), (STEPS[0], v0 + .34)], LOW, top)
 
 # --- before the house: the gravel ---------------------------------------------------------------------------------------
-# Grey gravel in a strip along the front and as the drive from the two garage doors to the street. The house stands on
-# level ground; where the relief dips under that level (by the garage's far side) the gravel is built up to it.
-LEVEL = -.13
+# Grey chippings in a strip along the front and as the drive from the two garage doors to the street. The house stands on
+# level ground; where the relief dips under that level the gravel is built up to it.
 GV = -16.8  # the street's edge
-grav_h = lambda u, v: max(LEVEL, g(u, v) + .05)
-GRAV = [(0, 0), (0, -1.3), (13.0, -1.3), (13.0, GV), (UL + .4, GV), (UL + .4, VW), (UM, VW), (UM, 0)]
-h.surface("vh_paving", GRAV, grav_h)
-for a, b, out in (((0, -1.3), (13.0, -1.3), (0, -1)), ((13.0, -1.3), (13.0, GV), (-1, 0)), ((UL + .4, GV), (UL + .4, VW), (1, 0)), ((UL, VW), (UL + .4, VW), (0, 1))):
-    h.edge_faces("vh_stone", a, b, grav_h, out, EDGE, step=.35)
-h.block("pave_grey", GRAV, LOW, LEVEL)
-for k in range(11):  # bluestone slabs in the gravel along the wall, two before the door
-    u = 1.0 + 1.2 * k
-    if abs(u - DOOR_S) > 1.3:
-        top = grav_h(u, -.6) + .02
-        h.box("vh_stone", u - .25, u + .25, -.85, -.35, top - .06, top, STONE)
-for u in (DOOR_S - .52, DOOR_S + .52):
-    top = grav_h(u, -.55) + .025
-    h.box("vh_stone", u - .5, u + .5, -1.05, -.05, top - .06, top, STONE)
-# A round bed with a brick edge in the lawn before the garage, a magnolia in it: a low tree, wide, its limbs from low
-# on the stem (Yoshi, 20 Dec 2026). Drawn as the village's trees, in the shape of their fruit trees, the nearest to it.
-BU, BV, BR = 11.2, -6.4, 1.5
-bed = g(BU, BV)
-round_ = [(BU + BR * math.cos(k * math.tau / 14), BV + BR * math.sin(k * math.tau / 14)) for k in range(14)]
-h.prism("vh_trim", round_, bed - .1, bed + .07, SOIL)
-for k in range(14):
-    h.seg("vh_brick", round_[k], round_[(k + 1) % 14], .11, bed - .12, bed + .15)
-tx, tz = wpt(BU, BV)
-trees = [{"x": tx, "z": tz, "y": round(F + bed + .07, 3), "h": 6.5, "r": 4.0, "k": 4}]
+lean = lambda u, v: .3 * max(0, 1 - u / 2.2) * max(0, min(1, -v / 1.36))  # the front's strip settles towards the lawn where that lies lower
+up_to = lambda u, v: .07 * max(0, min(1, (v + 3.4) / 1.7)) * max(0, min(1, (u - 14.1) / .5))  # and rises to the garage's sill
+grav_h = lambda u, v: max(LEVEL - lean(u, v) + up_to(u, v), g(u, v) + .05)
+KERB = [(0, -1.36), (11.25, -1.36), (12.45, -1.82)]  # a low concrete kerb between the front's strip and the lawn
+BED = [(12.45, -1.82), (13.5, -2.7), (14.15, -3.5), (14.4, -4.6), (14.55, -5.75), (14.45, -7.0), (13.4, -6.75), (12.1, -5.6), (11.0, -4.3), (10.6, -3.2), (11.0, -2.1)]
+DRIVE = [(14.45, -7.0), (14.33, -9.1), (14.3, GV)]  # its kerb beyond the bed
+GRAV = [(0, 0), *KERB, *BED[1:5], *DRIVE, (UL + .4, GV), (UL + .4, VW), (UM, VW), (UM, 0)]
+h.surface("vh_gravel", GRAV, grav_h, cell=1.6, place=lambda u, v: (u / COARSE, 1 - v / COARSE))
+for a, b, out in ((KERB[0], KERB[1], (0, -1)), ((0, 0), KERB[0], (-1, 0)), (DRIVE[0], DRIVE[1], (-1, 0)), (DRIVE[1], DRIVE[2], (-1, 0)), ((UL + .4, GV), (UL + .4, VW), (1, 0)), ((UL, VW), (UL + .4, VW), (0, 1))):
+    h.edge_faces("vh_stone", a, b, grav_h, out, EDGING, step=.8)
+h.block("pave_grey", [(2.2, 0), (2.2, -1.36), *GRAV[2:]], LOW, LEVEL)
+for i in range(3):  # the strip's leaning end, in pieces
+    for j in range(2):
+        a, b, p, q = 2.2 * i / 3, 2.2 * (i + 1) / 3, -.68 * j, -.68 * j - .68
+        h.block("pave_grey", [(a, p), (a, q), (b, q), (b, p)], LOW, round(grav_h((a + b) / 2, (p + q) / 2), 3))
+for a, b in [*zip(KERB, KERB[1:]), *zip(DRIVE, DRIVE[1:])]:
+    k = max(1, round(math.dist(a, b) / 2.8))
+    for i in range(k):
+        p, q = ((a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f) for f in (i / k, (i + 1) / k))
+        y = max(grav_h(*p), grav_h(*q))
+        h.seg("vh_stone", p, q, .06, y - .15, y + .04, EDGING)
+# Loose slabs in the gravel: under the windows, before the step, one by one along the front.
+rng = random.Random("flags")
+FLAGS = [(u, u + .40, -.40, -.02) for u in (1.13, 1.54, 1.95, 2.36, 3.36, 3.77, 4.18, 4.59)]
+FLAGS += [(u, u + .42, -.42, -.03) for u in (5.60, 6.03, 6.46, 6.89, 7.32, 7.75)] + [(u, u + .41, -.80, -.45) for u in (6.48, 6.90)]
+FLAGS += [(u, u + .40, -.92, -.52) for u in (8.40, 9.12, 9.85, 10.55)] + [(u, u + .42, -.42, -.02) for u in (9.30, 9.73, 10.16, 11.9, 12.33, 12.76)]
+for u0, u1, v0, v1 in FLAGS:
+    top, tone = grav_h((u0 + u1) / 2, (v0 + v1) / 2) + .012 + .012 * rng.random(), .86 + .2 * rng.random()
+    col = "#" + "".join(f"{min(255, round(q * tone)):02x}" for q in LOOSE)
+    h.poly("vh_stone", [(u0, v0, top), (u1, v0, top), (u1, v1, top), (u0, v1, top)], (0, 0, 1), col)
+    h.poly("vh_stone", [(u0, v0, top - .04), (u1, v0, top - .04), (u1, v0, top), (u0, v0, top)], (0, -1, 0), col)
+
+
+# --- the bed between the lawn and the drive, under brown dead leaves -------------------------------------------------------------
+def bed_h(u, v):
+    """The bed on the relief, a hand higher in its middle."""
+    near = min(abs((b[0] - a[0]) * (a[1] - v) - (a[0] - u) * (b[1] - a[1])) / math.dist(a, b) for a, b in zip(BED, BED[1:] + BED[:1]))
+    return max(g(u, v) + .035, -.2) + .09 * min(1, near / .8)
+
+
+h.surface("vh_soil", BED, bed_h, cell=.8)
+for a, b in zip(BED[5:], BED[6:] + BED[:1]):  # towards the lawn
+    h.edge_faces("vh_soil", a, b, bed_h, (b[1] - a[1], -(b[0] - a[0])), step=.8)
+plants, trees = [], []
+
+
+def grow(kind, u, v, tall, wide, rng, tone=None):
+    """One of the garden plants the game knows (world/frontGardens.ts Plant): 0 a clipped box ball, 1 a leafy evergreen, 2 a low mound,
+    3 a dry ornamental grass, 4 a columnar conifer."""
+    x, z = wpt(u, v)
+    plants.append({"kind": kind, "x": x, "z": z, "h": round(tall, 2), "w": round(wide, 2), "turn": round(rng.random() * math.tau, 2), "tone": round(rng.random() if tone is None else tone, 2)})
+
+
+def tree(u, v, tall, wide, kind):
+    x, z = wpt(u, v)
+    trees.append({"x": x, "z": z, "y": round(F + g(u, v) + .03, 3), "h": tall, "r": wide, "k": kind})
+
+
+# The magnolia: big, wide, its limbs from low on the stem (Yoshi, 20 Dec 2026), and a taller, slender tree behind it.
+MAGNOLIA = (13.55, -5.45)
+tree(*MAGNOLIA, 5.8, 4.1, 5)
+tree(12.05, -3.6, 8.4, 1.4, 0)
+rng = random.Random("bed")
+for kind, u, v, tall, wide in ((1, 11.55, -3.35, 1.7, 1.4), (1, 11.75, -4.75, 1.2, 1.1)):  # on the lawn's side, bare in winter
+    grow(kind, u, v, tall, wide, rng, .62 if tall > 1.5 else .74)
+# Shrubs against the low fence along the drive's far side.
+rng = random.Random("side")
+v = -2.4
+while v > -14:
+    grow(1, UL + .8 + .25 * rng.random(), v, .85 + .45 * rng.random(), 1.0 + .5 * rng.random(), rng, .6 + .35 * rng.random() if rng.random() < .75 else .08)
+    v -= .7 + .4 * rng.random()
+# Two concrete pots with heather in the corner by the garage.
+POTS = [(13.42, -.36, .19, .34), (13.92, -.40, .20, .32)]
+octagon = lambda u, v, r, s=None: [(u + r * math.cos(k * math.pi / 4), v + (s or r) * math.sin(k * math.pi / 4)) for k in range(8)]
+for u, v, r, tall in POTS:
+    y = grav_h(u, v)
+    h.prism("vh_plain_small", octagon(u, v, r), y, y + tall, "#6d6c68")
+    h.block("concrete", octagon(u, v, r * .85), y - .1, y + tall)
+
+# --- a lamp either side of the front door: a slim wedge of steel, its light up the brick ------------------------------------------------
+LAMP_U = (DOOR_S - 1.30, DOOR_S + 1.41)
+for u in LAMP_U:
+    ring = [(u - .055, 0), (u + .055, 0), (u + .035, -.085), (u - .035, -.085)]
+    tip = [(u + (a - u) * .15, b * .25) for a, b in ring]
+    for i in (1, 2, 3):
+        (a, b), (c, d), (e, f), (p, q) = ring[i], ring[(i + 1) % 4], tip[(i + 1) % 4], tip[i]
+        h.poly("vh_metal_small", [(a, b, 1.99), (c, d, 1.99), (e, f, 1.36), (p, q, 1.36)], ((a + c) / 2 - u, (b + d) / 2 + .02, 0), STEEL)
+    h.poly("vh_frames_small", [(a, b, 1.975) for a, b in ring], (0, 0, 1), "#efe6cf")
+lx, lz = wpt(LAMP_U[1], -.05)
+lantern = [lx, round(F + 1.99, 3), lz]
+
+# --- what stands on the terrace and in the glass room, in plain shapes: the finer file has them with every edge rounded --------------------
+# (u, v): the middle. The blocks are what a player walks against, on every preset.
+
+
+def solid(u0, u1, v0, v1, y0, y1, m="old_wood"):
+    h.block(m, [(u0, v0), (u1, v0), (u1, v1), (u0, v1)], y0, y1)
+
+
+FURNITURE = {"lounge": (14.2, 10.55), "low_table": (15.1, 11.62), "round_chair": (12.75, 10.35), "screen": (17.745, 11.2), "pot_plant": (17.5, 10.35), "pot_olive": (18.85, 13.05),
+             "table_out": (10.0, 12.2), "parasol": (14.55, 13.7), "table_in": (6.75, 12.15), "table_in2": (3.2, 11.0), "stove": (.72, 10.12),
+             "planter": (6.3, 13.98), "side_table": (7.7, 13.86)}
+WHITE, WICKER, PALE_WOOD, OLD_WOOD, DARK = "#e6e5e0", "#8d8069", "#c9b592", "#7d7466", "#2f3133"
+u, v = FURNITURE["lounge"]  # a slatted white corner sofa, its back to the wall and to the left
+for q in ((u - 1.25, u + 1.25, v - .75, v + .05), (u - 1.25, u - .45, v + .05, v + .85)):
+    plain(*q, TER + .22, TER + .32, WHITE)
+    solid(*q, TER, TER + .36)
+for q in ((u - 1.25, u + 1.25, v - .82, v - .75), (u - 1.32, u - 1.25, v - .82, v + .85)):
+    plain(*q, TER + .1, TER + .72, WHITE)
+    solid(*q, TER, TER + .72)
+u, v = FURNITURE["low_table"]
+plain(u - .38, u + .38, v - .38, v + .38, TER + .3, TER + .35, WHITE)
+solid(u - .38, u + .38, v - .38, v + .38, TER, TER + .35)
+u, v = FURNITURE["round_chair"]
+plain(u - .34, u + .34, v - .3, v + .3, TER + .34, TER + .42, WICKER)
+plain(u - .34, u + .34, v - .34, v - .28, TER + .42, TER + .82, WICKER)
+solid(u - .33, u + .33, v - .32, v + .32, TER, TER + .42)
+SCREEN = ((17.67, 11.52), (17.85, 10.66))  # a screen of weathered slats from the third post inwards
+h.seg("vh_plain_small", *SCREEN, .05, TER, 2.45, OLD_WOOD)
+_t = (Vector(SCREEN[1]) - Vector(SCREEN[0])).normalized()
+_n = Vector((_t.y, -_t.x)) * .05
+h.block("old_wood", [tuple(Vector(q) + _n * s) for q, s in ((SCREEN[0], 1), (SCREEN[1], 1), (SCREEN[1], -1), (SCREEN[0], -1))], TER, 2.45)
+for name, r, tall, col in (("pot_plant", .27, .5, "#b9ab97"), ("pot_olive", .36, .52, "#b7aa98")):
+    u, v = FURNITURE[name]
+    h.prism("vh_plain_small", octagon(u, v, r), TER, TER + tall, col)
+    solid(u - r * .8, u + r * .8, v - r * .8, v + r * .8, TER, TER + tall, "concrete")
+u, v = FURNITURE["parasol"]  # a parasol's foot of pebble concrete
+h.prism("vh_plain_small", octagon(u, v, .42, .32), TER, TER + .11, "#8b7c62")
+h.rod("vh_plain_small", (u, v, TER + .1), (u, v, TER + .5), .026, 6, "#8e9090")
+solid(u - .3, u + .3, v - .24, v + .24, TER, TER + .11, "concrete")
+TABLES = {"table_out": (1.1, .5), "table_in": (.45, .95), "table_in2": (.95, .45)}  # half their sizes along u and v
+for name, (hu, hv) in TABLES.items():
+    u, v = FURNITURE[name]
+    plain(u - hu, u + hu, v - hv, v + hv, TER + .71, TER + .75, PALE_WOOD if name != "table_out" else OLD_WOOD)
+    for du in (-1, 1):
+        for dv in (-1, 1):
+            x, y = u + du * (hu - .07), v + dv * (hv - .07)
+            plain(x - .025, x + .025, y - .025, y + .025, TER, TER + .71, DARK)
+    solid(u - hu, u + hu, v - hv, v + hv, TER + .55, TER + .75)
+CHAIRS = [(round(6.75 + s * .72, 3), round(12.15 + dv, 3), -s) for s in (-1, 1) for dv in (-.42, .42)]  # shell chairs at the inner table: (u, v), the way they look along u
+for u, v, w in CHAIRS:
+    plain(u - .23, u + .23, v - .22, v + .22, TER + .40, TER + .46, "#d9d5ca")
+    b0, b1 = sorted((u - w * .23, u - w * .18))
+    plain(b0, b1, v - .22, v + .22, TER + .46, TER + .8, "#d9d5ca")
+    solid(u - .23, u + .23, v - .22, v + .22, TER + .36, TER + .46)
+for name, hu, hv, tall, col in (("planter", .42, .2, .78, "#54575a"), ("side_table", .27, .21, .66, "#a88a63")):  # a trough on legs and a small wooden table, before the glass room
+    u, v = FURNITURE[name]
+    plain(u - hu, u + hu, v - hv, v + hv, TER + tall - .3, TER + tall, col)
+    for du in (-1, 1):
+        plain(*sorted((u + du * hu, u + du * (hu - .05))), v - hv + .03, v + hv - .03, TER, TER + tall - .3, col)
+    solid(u - hu, u + hu, v - hv, v + hv, TER, TER + tall)
+u, v = FURNITURE["stove"]  # a dark stove in the glass room, its pipe through the side
+plain(u - .26, u + .26, v - .28, v + .28, TER, TER + 1.02, DARK)
+solid(u - .26, u + .26, v - .28, v + .28, TER, TER + 1.02, "steel")
+
+# --- its lamps, for the light worked out beforehand (tools/house_light.py) ------------------------------------------------------------
+BULBS = []  # a string of white bulbs under the canopy, from the glass room along two posts and back to the wall
+STRINGS = [((8.02, 13.3, 2.66), (11.35, 11.52, 2.66), 6, .26), ((11.35, 11.52, 2.66), (14.67, 11.52, 2.66), 6, .24), ((11.35, 11.3, 2.7), (14.0, 9.42, 2.74), 5, .22)]
+for (ua, va, ya), (ub, vb, yb), n, sag in STRINGS:
+    for k in range(n):
+        f = (k + .5) / n
+        BULBS.append((round(ua + (ub - ua) * f, 3), round(va + (vb - va) * f, 3), round(ya + (yb - ya) * f - sag * 4 * f * (1 - f) - .09, 3)))
+LAMPS = [{"kind": "wall", "at": [round(u, 3), 0, 2.0], "way": [0, -1]} for u in LAMP_U]
+LAMPS += [{"kind": "lantern", "at": list(q), "strength": .22} for q in BULBS]
+LAMPS += [{"kind": "lantern", "at": [u, 11.5, 2.5], "strength": .9} for u in (2.6, 5.7)]  # in the glass room, under its rafters
+LAMPS += [{"kind": "spot", "at": [16.75, 10.4, 2.72], "strength": 2.6}]
+LAMPS += [{"kind": "post", "at": [14.45, -8.5, .12], "strength": .5}]
+STREET = [[22.45, -19.24, 7.2, 55.0], [-14.07, -15.64, 7.14, 55.0]]  # the heads of the two street lamps before the plot (world/streetLights.ts) and how strong they shine
+OWN = []  # the lamps that light what moves near them: x, height, z, strength
+for u, v, y, s in ((LAMP_U[0], -.35, 1.9, 1.2), (LAMP_U[1], -.35, 1.9, 1.2), (4.15, 11.6, 2.4, 2.2), (9.6, 12.3, 2.3, 1.2), (12.9, 11.2, 2.3, 1.6), (16.75, 10.6, 2.5, 2.0)):
+    x, z = wpt(u, v)
+    OWN.append([x, round(F + y, 3), z, s])
+LIT = {"vh_brick": .06, "vh_slabs": .06, "vh_gravel": .08, "vh_soil": .1, "vh_trim": .06, "vh_stone": .06, "vh_sheet": .08}
+LIGHT_SIZE = (1024, 1024)
+TONES = {"vh_brick": (.30, .21, .165), "vh_slabs": (.56, .54, .50), "vh_gravel": (.26, .27, .28), "vh_soil": (.085, .06, .042), "vh_trim": (.34, .34, .31), "vh_stone": (.2, .2, .2), "vh_sheet": (.7, .72, .7)}
+
+
+def unlit(name, pts, n):
+    """The roof, its leads, the chimneys and the gables' tops: nothing shines there."""
+    ys = [p[2] for p in pts]
+    return min(ys) > 3.1 or (name == "vh_trim" and max(ys) > 4)
+
 
 # --- the house as lumps for walking into (heights over the floor) --------------------------------------------------------
 FOOT = [(0, 0), (UM, 0), (UM, VW), (UL, VW), (UL, VM), (0, VM)]
+EAVE = 3.25
 lumps = [("nb_red", FOOT, LOW, EAVE)]
-SLAB = max(EAVE, 3.31)  # the roofs' lumps start here: from 3.3 m over the floor a lump stays when the inside comes (world/walkIn.ts ROOF_SLABS)
+SLAB_Y = 3.31  # the roofs' lumps start here: from 3.3 m over the floor a lump stays when the inside comes (world/walkIn.ts ROOF_SLABS)
 # The roofs in bands, each at its middle's height: within a third of a metre of the tiles wherever one lands.
 BANDS = 6  # a slope of the main roof
 bw = VR / BANDS
+hip_u = lambda y: UR + (RIDGE - y) / (RIDGE - EAVES) * (UE - UR)  # the hip at a height
+edge_u = lambda y: UR + (RIDGE - y) / (RIDGE - WING) * (UC - UR) if y >= WING else UC + (WING - y) / PR if y >= YB else UB + (YB - y) / PL  # and before the ridge
+slope_h = lambda v: min(front_h(0, v), rear_h(0, v))
 for k in range(2 * BANDS):
     v0 = k * bw
-    top = main_h(0, v0 + bw / 2)
-    end = UL - (min(main_h(0, v0), main_h(0, v0 + bw)) - EAVE) / PITCH  # the hip, at the band's low edge
-    lumps.append(("nb_roof", [(-VG, v0), (end, v0), (end, v0 + bw), (-VG, v0 + bw)], SLAB, max(top, SLAB + .05)))
-WBANDS = 5  # the garage's gable, in from its two eaves
-ws = HS / WBANDS
-for j in range(WBANDS):
-    half, top = HS - j * ws, EAVE + WP * (j + .5) * ws
-    back = (top - EAVE) / PITCH + .2
-    lumps.append(("nb_roof", [(UC - half, VW), (UC + half, VW), (UC + half, back), (UC - half, back)], SLAB, max(top, SLAB + .05)))
+    end = (edge_u if k < BANDS else hip_u)(min(slope_h(v0), slope_h(v0 + bw)))
+    lumps.append(("nb_roof", [(-VG, v0), (end, v0), (end, v0 + bw), (-VG, v0 + bw)], SLAB_Y, max(slope_h(v0 + bw / 2), SLAB_Y + .05)))
+for ua, ub in ((UL, UB), (UB, (UB + UC) / 2), ((UB + UC) / 2, UC)):  # the garage's gable, in from its two eaves
+    top, half = wing_h((ua + ub) / 2), ua - UC
+    back_v = (top - Y0) / P + .2
+    lumps.append(("nb_roof", [(UC - half, VW), (UC + half, VW), (UC + half, back_v), (UC - half, back_v)], SLAB_Y, max(top, SLAB_Y + .05)))
 for c in DORMERS:
-    lumps.append(("nb_red", [(c - DW, DV), (c + DW, DV), (c + DW, (DE - EAVE) / PITCH), (c - DW, (DE - EAVE) / PITCH)], SLAB, DE + .35))
-for c in CHIMNEYS:
-    lumps.append(("nb_red", [(c - .3, VR - .38), (c + .3, VR - .38), (c + .3, VR + .38), (c - .3, VR + .38)], RIDGE - .45, CH + .07))
+    lumps.append(("nb_red", [(c - DW, DV), (c + DW, DV), (c + DW, CE), (c - DW, CE)], SLAB_Y, dorm_h(DW / 2)))
+for u0, u1, v0, v1, yt, _ in CHIMNEYS:
+    lumps.append(("nb_red", [(u0, v0), (u1, v0), (u1, v1), (u0, v1)], 5.4, yt))
 solids = [{"m": m, "y0": round(F + y0, 3), "y1": round(F + y1, 3), "p": [[wpt(u, v) for u, v in ring]]} for m, ring, y0, y1 in lumps]
-if LUMPS_IN_MODEL:
-    for m, ring, y0, y1 in lumps:
-        h.block(m, ring, y0, y1)
 
 # --- the plot -------------------------------------------------------------------------------------------------------------
 # What the house draws itself: its terrace, its strip and its drive. The village's trees within reach of it give way
 # (`clear`), and the village's own ground covers there are not drawn (`coversGone`); the lawn's tree stays.
 PLOT = [(TU0 - .2, -1.5), (12.9, -1.5), (12.9, GV), (UL + .6, GV), (UL + .6, TV1 + .3), (TU0 - .2, TV1 + .3)]
-COVERS = [(TU0 - .2, -2.7), (12.6, -2.7), (12.6, GV - .3), (UL + 1.6, GV - .3), (UL + 1.6, TV1 + .3), (TU0 - .2, TV1 + .3)]
+COVERS = [(TU0 - .2, -2.7), (10.4, -2.7), (10.4, GV - .3), (UL + 1.6, GV - .3), (UL + 1.6, 18.2), (TU0 - .2, 18.2)]
+
+# --- where its lights hang in the weeks round Christmas (tools/christmas_lights.mjs): under the front's gutter and up the garage's gable ----
+gv, gy = -OVER - GW - .02, GY - .1
+fv = VF - .06
+XMAS = [((-VG, gv, gy), (UN - GW - .02, gv, gy)), ((UN - .05, fv, EAVES - .16), (UBL, fv, YB - .2)), ((UBL, fv, YB - .2), (UC, fv, WING - .22)), ((UC, fv, WING - .22), (UB, fv, YB - .2)), ((UB, fv, YB - .2), (UE + .05, fv, EAVES - .16))]
+
+DARK = ("garage-glass-door", "garage-window")  # no lamp burns behind these (web/src/world/curtains.ts)
 
 # --- the files ------------------------------------------------------------------------------------------------------------
-centre = Vector(tuple(sum(c) / len(c) for c in zip(*OUTLINE)))
-# walkIn.ts's x axis is (cos a, -sin a), its z axis (sin a, cos a): x = -u along -T, z = v along N.
-a_shell = math.atan2(T.y, -T.x)
-panes = [{"p": [[shell_pt(*q) for q in p["p"][0]]], "y0": p["y0"], "y1": p["y1"]} for p in h.panes]
-shell = {
-    "key": "molenhoek_home",
-    "frame": {"o": [round(A.x, 3), round(A.y, 3)], "a": round(a_shell, 6), "floor": round(F, 3)},
-    "centre": [round(centre.x, 3), round(centre.y, 3)],
-    "outline": [[round(q[0], 3), round(q[1], 3)] for q in OUTLINE],
-    "levels": [{"id": "gf", "name": "Ground floor", "floor": 0}, {"id": "f1", "name": "1st floor", "floor": STOREYS["first"]}],
-    "doors": h.doors,
-    "panes": panes,
-    "groundCuts": {"cells": [], "tris": []},  # the house's own surfaces lie over the relief: nothing is cut out
-    "plot": [wpt(u, v) for u, v in PLOT],
-    "solids": solids,
-}
-# Check the frame: walkIn.ts's toWorld([x, z]) = o + x (cos a, -sin a) + z (sin a, cos a) must give world(u, v).
-ca, sa = math.cos(a_shell), math.sin(a_shell)
-for u, v in ((0, 0), (UL, 0), (0, VM), (8, 5)):
-    x, z = -u, v
-    p = (A.x + x * ca + z * sa, A.y - x * sa + z * ca)
-    assert (Vector(p) - world(u, v)).length < 1e-3, "the shell's frame does not match"  # mathutils keeps 32-bit floats: a millimetre
-
+near3 = lambda q: [near3(p) for p in q] if isinstance(q, (list, tuple)) else round(q, 3)
+shell_file(SHELL_OUT, "molenhoek_home", frame, h, centre, OUTLINE, STOREYS["first"], [wpt(u, v) for u, v in PLOT], solids)
 data = {
     "home": "molenhoek_home",
     "frame": {"A": [round(A.x, 4), round(A.y, 4)], "T": [round(T.x, 6), round(T.y, 6)], "N": [round(N.x, 6), round(N.y, 6)],
               "note": "world = A + u T + v N; u along the front to the right seen from the street, v into the house; y over the floor"},
-    "floor": {"relief": FT, "game": round(F, 3)},
+    "floor": {"relief": FT, "game": round(F, 3), "model": round(Z0, 4)},
     "wall": WALL,
     "storeys": STOREYS,
-    "blocks": {"main": [[0, 0], [UM, VM]], "garage": [[UM, VW], [UL, VM]], "conservatory": [[C0, VM], [C1, CV]], "canopy": [[K0, VM], [K1, VM + KD]]},
-    "roof": {"eaves": EAVE, "ridge": round(RIDGE, 3), "ridgeV": VR, "pitch": PITCH, "overhang": OVER, "hipFrom": UL, "garageTop": round(WTOP, 3), "garagePitch": WP,
-             "dormers": {"at": list(DORMERS), "face": DV, "halfWidth": DW, "eaves": DE, "top": DT}, "chimneys": list(CHIMNEYS)},
+    "blocks": {"main": [[0, 0], [UM, VM]], "garage": [[UM, VW], [UL, VM]], "conservatory": [[C0, VM], [C1, CV]], "canopy": [[K0, VM], [K1, KV]]},
+    "roof": {"eaves": round(EAVES, 4), "ridge": round(RIDGE, 3), "ridgeV": VR, "pitch": P, "low": PL, "over": OVER, "hipFrom": UR, "thick": THICK, "garageTop": round(WING, 3), "tile": TILE,
+             "ridges": near3(RIDGES + DORMER_RIDGES), "gutters": near3(GUTTERS), "gutter": near3([GY, GW]), "valley": near3(VALLEY), "break": near3([UBL, UB, YB]), "side": near3([UN, UE]),
+             "front": round(VF, 3), "left": -VG, "dormers": {"at": list(DORMERS), "face": DV, "halfWidth": DW, "halfRoof": DE, "pitch": DP, "top": DT, "thick": DS, "cheek": round(CE, 3)},
+             "chimneys": [list(q[:5]) for q in CHIMNEYS], "windows": [[*q, RV0, RV1] for q in ROOFLIGHTS]},
     "walls": h.walls,
     "openings": h.openings,
-    "terrace": {"y": TER, "ring": [list(p) for p in TERR]},
-    "gravel": {"level": LEVEL, "ring": [list(p) for p in GRAV]},
+    "terrace": {"y": TER, "ring": near3(TERR)},
+    "gravel": {"level": LEVEL, "ring": near3(GRAV)},
+    "site": {"furniture": {k: list(q) for k, q in FURNITURE.items()}, "tables": {k: list(q) for k, q in TABLES.items()}, "chairs": [list(q) for q in CHAIRS],
+             "screen": [list(q) for q in SCREEN], "bed": near3(BED), "pots": [list(q) for q in POTS], "lamps": near3(LAMP_U), "bulbs": [list(q) for q in BULBS], "posts": [list(q) for q in POSTS],
+             "rafters": RAFTERS, "pipes": near3(PIPES), "flue": list(FLUE), "side": list(SIDE), "vent": [UC, VW, VENT], "canopy": {"u": [K0, K1], "front": KV},
+             "glass": {"u": [C0, C1], "front": CV, "ridge": [CM, CRY, CP], "gap": list(GAP)}, "magnolia": list(MAGNOLIA), "kerb": near3(KERB),
+             "strings": near3(STRINGS), "panes": near3([q[0] for q in h.faces["vh_clear_plain_small"]]), "steps": list(STEPS), "dentils": [2.72, 2.84]},
+    "christmas": near3(XMAS),
+    "light": {"size": list(LIGHT_SIZE), "tones": TONES, "out": ["vh_glass", "vh_clear_plain_small", "vh_plain_small"], "lamps": LAMPS, "street": STREET, "windows": {k: 0 for k in DARK}, "sky": "grey"},
 }
 DATA_OUT.write_text(json.dumps(data, indent=1) + "\n", encoding="utf-8", newline="\n")
-SHELL_OUT.write_text(json.dumps(shell, separators=(",", ":")) + "\n", encoding="utf-8", newline="\n")
-print(f"shell: {len(h.doors)} doors, {len(panes)} panes, {len(solids)} solids")
 print(f"blocks: {len(h.blocks)}; floor {FT} (relief), ground under the house {min(g(u, v) for u in (0, 7, 14, UL) for v in (VW, 0, VM)):.2f} to {max(g(u, v) for u in (0, 7, 14, UL) for v in (VW, 0, VM)):.2f} over it")
 
-extras = {
+h.export("molenhoek_home", OUT, {
     "landmark": "molenhoek_home",
-    "replaces": [[[round(q[0], 3), round(q[1], 3)] for q in OUTLINE]],
+    "replaces": [OUTLINE],
     "blocks": h.blocks,
     "blocksOnGround": True,
     "clear": [[wpt(u, v) for u, v in PLOT]],
     "coversGone": [[wpt(u, v) for u, v in COVERS]],
     "trees": trees,
     "lantern": lantern,
-}
-if LUMPS_IN_MODEL:
-    extras["blocksOff"] = True  # the village's plain block here is not solid: the lumps above stand for the house
-h.export(extras)
+    "ownLamps": OWN,
+    "plants": plants,
+}, LIT, LIGHT_SIZE, unlit=unlit)
+print(f"{len(plants)} plants, {len(LAMPS)} lamps")

@@ -11,7 +11,9 @@
 // - `roofs`: a share of the village's other houses (about one in four, picked by a hash of where the roof is, so the
 //   same houses each year), a string under the gutter of the eave nearest a road. Not on sheds and lean-tos, not on
 //   the church, not on the town's houses (they have their own above) and not on the four code-locked homes or
-//   anything within 30 m of them. [x0, y0, z0, x1, y1, z1] in the game's heights.
+//   anything within 30 m of them. A hand-made house (HAND_MADE) says itself where its own hang, in its tool's data
+//   (data/<house>.json `christmas`): its gutters lie elsewhere than the village's plain roof there. [x0, y0, z0, x1, y1, z1]
+//   in the game's heights, and a 1 behind them for lines that are to be warm white, as one house's all are.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -26,6 +28,9 @@ const SQUARE_REACH = 48;
 const SHARE = 25; // percent of the village's houses with lights
 const PRIVATE = [[4, 6], [85, 190], [1505, -353], [616, -354]]; // the main house, the bungalow, the end house, the brick house: none near them
 const PRIVATE_REACH = 30;
+
+/** The hand-made houses with lights of their own lines: (u, v, height over the floor) in the house's frame. */
+const HAND_MADE = ['molenhoek_home'].map((id) => JSON.parse(readFileSync(join(ROOT, 'data', `${id}.json`), 'utf8')));
 
 const r2 = (v) => Math.round(v * 100) / 100;
 const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
@@ -132,11 +137,16 @@ const hash = (x, z) => {
   return ((h ^ (h >>> 16)) >>> 0) % 100;
 };
 const roofs = [];
+const own = HAND_MADE.map(({ frame: { A, T, N }, floor, blocks, christmas }) => {
+  const at = ([u, v]) => [A[0] + T[0] * u + N[0] * v, A[1] + T[1] * u + N[1] * v];
+  return { ring: Object.values(blocks).map(([[u0, v0], [u1, v1]]) => [[u0, v0], [u1, v0], [u1, v1], [u0, v1]].map(at)), lines: christmas.map((line) => [...line.flatMap((q) => [r2(at(q)[0]), r2(floor.game + q[2]), r2(at(q)[1])]), 1]) };
+});
 for (const roof of VILLAGE.roofs) {
   if (roof.lm || roof.shape === 'shed') continue;
   const c = roof.p.reduce((a, q) => [a[0] + q[0] / roof.p.length, a[1] + q[1] / roof.p.length], [0, 0]);
   if (PRIVATE.some((q) => dist(c, q) < PRIVATE_REACH)) continue;
   if (townRings.some((ring) => inside(c, ring) || ring.some((q) => dist(c, q) < 3))) continue;
+  if (own.some((h) => h.ring.some((ring) => inside(c, ring)))) continue;
   if (hash(c[0], c[1]) >= SHARE) continue;
   const [p0, p1, p2, p3] = roof.p;
   const L = dist(p0, p1), W = dist(p0, p3);
@@ -150,6 +160,7 @@ for (const roof of VILLAGE.roofs) {
   const y = roof.y - 0.15 - 0.2; // under the gutter (the overhang drops 15 cm: surroundings.ts)
   roofs.push([r2(a[0]), r2(y), r2(a[1]), r2(b[0]), r2(y), r2(b[1])]);
 }
+for (const h of own) roofs.push(...h.lines);
 
 const out = {
   _source: 'tools/christmas_lights.mjs: lines along eaves, from tools/town/houses.json and web/src/data/village.json',

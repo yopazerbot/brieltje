@@ -188,9 +188,9 @@ export class Christmas {
       const floor = floors.get(key)!;
       string(a.set(x0, floor + h0, z0), b.set(x1, floor + h1, z1), () => WARM, out);
     }
-    data.roofs.forEach(([x0, y0, z0, x1, y1, z1], i) => {
-      // One house in five of these in colours, the rest warm white.
-      const coloured = (i * 7 + 3) % 5 === 0;
+    data.roofs.forEach(([x0, y0, z0, x1, y1, z1, white], i) => {
+      // One house in five of these in colours, the rest warm white; a house with several lines (a seventh number) all of them white.
+      const coloured = !white && (i * 7 + 3) % 5 === 0;
       string(a.set(x0, y0, z0), b.set(x1, y1, z1), coloured ? (k) => COLOURS[k % COLOURS.length] : () => WARM, out);
     });
     const treeOut: Bulb[] = [];

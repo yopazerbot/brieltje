@@ -624,8 +624,8 @@ export async function loadWalkIn(renderer: THREE.WebGLRenderer, spec: WalkInSpec
   const fills = solids.map((b) => b.y0 < floor + ROOF_SLABS && inside(mid[0], mid[1], b.p[0]));
   let firstSolid = -1;
   const liner = spec.village === 'outline' && top.length ? lining(spec.id, floor) : null; // none for a house with no bands (the café)
-  // The friends' house throws its own shadow (world/houseFine.ts): with it shut the sun mustn't come through it either.
-  if (liner) liner.castShadow = spec.id === 'friends_house';
+  // The friends' houses throw their own shadow (world/houseFine.ts): with one shut the sun mustn't come through it either.
+  if (liner) liner.castShadow = spec.id === 'friends_house' || spec.id === 'molenhoek_home';
   if (liner) near.add(liner);
 
   const outline = data.outline;

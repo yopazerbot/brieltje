@@ -1390,7 +1390,7 @@ scene.add(skidMarks.mesh); // the tyre marks every car leaves when it slides (wo
 scene.add(carLights.group); // the cars' headlights and tail lights at night (world/carLights.ts)
 const uplights = new Uplights();
 scene.add(uplights.group); // home 4's trees lit from below, and its door's lantern, at night (world/uplights.ts)
-const fineParts: FineParts[] = []; // the fine pieces round the friends' house, fetched near by on Medium and up (world/houseFine.ts)
+const fineParts: FineParts[] = []; // the fine pieces round the two friends' houses, fetched near by on Medium and up (world/houseFine.ts)
 void fieldHouseReady.then((m) => m && !phone && fineParts.push(new FineParts(m, [-11, 4.4], '/models/field_house_fine.glb', (o, shadow) => (shadow ? precompileShadows(o) : precompile(o)), (own) => weather.lamps.addOwn(own)))); // and of the house on the field side, its rooms behind the glass with them
 const churchLights = new ChurchLights();
 scene.add(churchLights.group); // the church floodlit at night, once the village is in (world/churchLights.ts)
@@ -6125,6 +6125,7 @@ async function buildVillage(): Promise<void> {
   if (friendsModel && !phone) fineParts.push(new FineParts(friendsModel, [-430.7, -388.2], '/models/friends_house_fine.glb', (o, shadow) => (shadow ? precompileShadows(o) : precompile(o)), (own) => weather.lamps.addOwn(own)));
   const home6Model = models.find((m) => m.userData.landmark === 'molenhoek_home');
   if (home6Model) uplights.add(home6Model); // home 6 on Molenhoek: the lantern by its front door
+  if (home6Model && !phone) fineParts.push(new FineParts(home6Model, [1279.0, -409.7], '/models/molenhoek_home_fine.glb', (o, shadow) => (shadow ? precompileShadows(o) : precompile(o)), (own) => weather.lamps.addOwn(own), (id) => doors.leaf(id, 0)));
   void precompile(uplights.ready()); // not as the first night falls
   const kept = withoutLandmarks(data, models.map((m) => m.userData.landmark as string), models.flatMap((m) => (m.userData.replaces as Ring[] | undefined) ?? []));
   kept.unfiltered = data; // the roofs look behind them in the whole village, with the houses our models stand in for (world/roofPlan.ts)
