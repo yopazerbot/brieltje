@@ -587,8 +587,11 @@ const IDLE = { sway: 0.02, period: 7, ease: 1.5, every: [4, 9], most: 0.6, hold:
  * 200°/s and the front one held while the legs turned 77° away over it). Getting down to it and up from it, its toes hold
  * and not its ankle, until the stride is `push` of the way in (24 Dec 2026; measured: held by the ankle, the toes swung
  * 12 to 15 cm over the ground at up to 6 m/s as the heel came down).
+ *
+ * Put somewhere else (a portal, a spawn: over `leap` m between two frames), they let go of the old place at once (25 Dec
+ * 2026; filmed, both legs lay stretched out behind the body towards it, for seconds).
  */
-const LOCK = { reach: 0.16, turn: 0.5, time: 0.22, lift: 0.07, ground: 0.035, ball: 0.12, push: 0.5, release: 0.1, catch: 2, spin: 4, still: 0.15, going: 0.6, stretch: 2.5 };
+const LOCK = { reach: 0.16, turn: 0.5, time: 0.22, lift: 0.07, ground: 0.035, ball: 0.12, push: 0.5, release: 0.1, catch: 2, spin: 4, still: 0.15, going: 0.6, stretch: 2.5, leap: 1.5 };
 /**
  * The palette's columns: what each part of the model is painted with (tools/player_gear.py has the same numbers). The
  * upper arms, the bands round them, the plate carrier and the band round the helmet have columns of their own for a team
@@ -1497,6 +1500,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
   let bankV = 0; // how fast the lean changes (rad/s): LEAN's spring
   let surgeV = 0;
   let lockW = 0; // LOCK: how much the feet may hold their places (on foot, on the ground)
+  const lockAt = { x: NaN, z: NaN }; // LOCK: where the figure was, posed last
   let lockSpeed = 0; // LOCK: the speed a frame ago (setting off: no standing step)
   let halt = false; // HALT: coming to a stand, or standing since
   let speedOf = 0; // HALT: the speed a frame ago
@@ -2142,7 +2146,9 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       // figure with it, 0,144 without).
       const lockable = ikLegs && alive && !riding && !flying && airW < 0.2 && flyW < 0.2 && swimW < 0.2 && ladW < 0.2 && sitW < 0.2 && deathW < 0.01 && every === 1;
       lockW += ((lockable ? 1 : 0) - lockW) * k(lockable ? 12 : 25);
-      if (lockW < 0.01) for (const l of legs) Object.assign(l, { held: false, w: 0, step: -1, lift: 0, toeHeld: false, toeW: 0 });
+      const moved = !(Math.hypot(root.matrixWorld.elements[12] - lockAt.x, root.matrixWorld.elements[14] - lockAt.z) < LOCK.leap);
+      if (lockW < 0.01 || moved) for (const l of legs) Object.assign(l, { held: false, w: 0, step: -1, lift: 0, toeHeld: false, toeW: 0 });
+      Object.assign(lockAt, { x: root.matrixWorld.elements[12], z: root.matrixWorld.elements[14] });
       const idle = lockable && go < 0.05 && crouchW < 0.3 && aimW < 0.1 && !p.handsUp && !p.gesture && !p.grab;
       idleW += ((idle ? 1 : 0) - idleW) * k(idle ? IDLE.ease : 6);
       // Where the clips have the feet, and where a stride as long as the pace asks has them (net/gait.ts): the whole foot
@@ -2152,6 +2158,11 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
           worldPos(l.ankle, l.clip);
           l.planted.copy(l.clip);
           if (l.toe) worldPos(l.toe, l.clipToe);
+          if (moved) {
+            l.target.copy(l.clip);
+            l.last.x = l.wasX = l.roomAt.x = l.stood = NaN;
+            l.sets = false;
+          }
         }
         // WARP: about the hips, on round to the way they go; the feet point that way too, a part of it.
         const round = -facing.path * go * lockW;
