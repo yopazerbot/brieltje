@@ -12,6 +12,8 @@
  *   his arrival, up to and with 6 December; on the 7th he is gone.
  * - Christmas (world/christmas.ts): from the first Sunday of Advent (the fourth Sunday before Christmas, between
  *   27 November and 3 December) up to and with 6 January (Epiphany, Driekoningen).
+ * - The Christmas market beside the tree (world/christmasMarket.ts): from the same Sunday up to and with 4 January
+ *   (Yoshi, 25 Dec 2026).
  * - Santa, de Kerstman (world/santa.ts): from 7 December, the day after Sinterklaas has gone, up to and with
  *   6 January. So the two are never on the square together.
  *
@@ -21,6 +23,10 @@
  * No graphics in here, so tests run it as is (season.test.mjs).
  */
 
+import { brusselsDay, firstAdvent, marketOn, weekday, type Day } from '../../shared/calendar.mjs';
+
+export { brusselsDay, firstAdvent, type Day };
+
 export interface Season {
   sintMaarten: boolean;
   sintMaartenEve: boolean;
@@ -29,31 +35,12 @@ export interface Season {
   santa: boolean;
 }
 
-/** A calendar day: month 1 to 12. */
-export interface Day {
-  y: number;
-  m: number;
-  d: number;
-}
-
-/** Day of the week of a calendar day: 0 Sunday to 6 Saturday. */
-function weekday(y: number, m: number, d: number): number {
-  return new Date(Date.UTC(y, m - 1, d)).getUTCDay();
-}
-
 /** The days of November Sint-Maarten is on the square: a week before his feast up to and with it (11 November). */
 export const SINT_MAARTEN = { from: 4, feast: 11 };
 
 /** The day in November Sinterklaas arrives: the first Saturday after 11 November. */
 export function sinterklaasArrives(y: number): number {
   return 11 + ((6 - weekday(y, 11, 11) + 7) % 7 || 7);
-}
-
-/** The first Sunday of Advent, as [month, day]: four Sundays before Christmas. */
-export function firstAdvent(y: number): [number, number] {
-  const sunday = 24 - weekday(y, 12, 24); // the last Sunday before Christmas (24 December when it is one)
-  const d = sunday - 21;
-  return d >= 1 ? [12, d] : [11, d + 30];
 }
 
 /** What is on for a calendar day. */
@@ -68,19 +55,6 @@ export function seasonOn({ y, m, d }: Day): Season {
   };
 }
 
-/** The calendar day in Brussels at this moment (the browser's own day if it doesn't know the time zone). */
-export function brusselsDay(now: Date): Day {
-  try {
-    const parts = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Brussels', year: 'numeric', month: 'numeric', day: 'numeric' }).formatToParts(now);
-    const get = (type: string) => Number(parts.find((p) => p.type === type)?.value);
-    const day = { y: get('year'), m: get('month'), d: get('day') };
-    if (Number.isInteger(day.y) && Number.isInteger(day.m) && Number.isInteger(day.d)) return day;
-  } catch {
-    // no time zone data: the browser's own day below
-  }
-  return { y: now.getFullYear(), m: now.getMonth() + 1, d: now.getDate() };
-}
-
 /** Read 'YYYY-MM-DD' (or a longer ISO date, the rest ignored); null when it isn't one. */
 export function parseDay(text: string): Day | null {
   const m = /^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(text.trim());
@@ -90,7 +64,7 @@ export function parseDay(text: string): Day | null {
 }
 
 let fake: Day | null = null;
-let cached: { at: number; season: Season } | null = null;
+let cached: { at: number; season: Season; market: boolean } | null = null;
 
 /** Development only (main.ts briel.season): pretend it is this day ('2026-12-01'), or null for today again. */
 export function fakeDay(text: string | null): Season {
@@ -144,9 +118,21 @@ export function offThePhotosSun(angle: number): boolean {
 
 /** What is on now; worked out again once a minute (the day can turn while playing). */
 export function seasonNow(): Season {
+  return now().season;
+}
+
+/** Whether the Christmas market stands today (shared/calendar.mjs), as seasonNow. */
+export function marketNow(): boolean {
+  return now().market;
+}
+
+function now(): NonNullable<typeof cached> {
   const t = Date.now();
-  if (!cached || t - cached.at > 60_000 || t < cached.at) cached = { at: t, season: seasonOn(fake ?? brusselsDay(new Date(t))) };
-  return cached.season;
+  if (!cached || t - cached.at > 60_000 || t < cached.at) {
+    const day = fake ?? brusselsDay(new Date(t));
+    cached = { at: t, season: seasonOn(day), market: marketOn(day) };
+  }
+  return cached;
 }
 
 /**

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { CHALETS, TABLES, TABLE_R, chaletRing, tableRing } from './christmasMarketPlan.ts';
+import { behindMarket, CHALETS, chaletRing, inMarket, TABLES, TABLE_R, tableRing } from '../../shared/christmasMarket.mjs';
 import { PORTALS } from '../../shared/portals.mjs';
 
 const json = (path) => JSON.parse(readFileSync(new URL(path, import.meta.url), 'utf8'));
@@ -79,6 +79,33 @@ test('the market keeps clear of the tree, Sinterklaas’s loop, the portal, the 
   ];
   assert.ok(spots.length >= 8);
   for (const { what, at, clear } of spots) for (const ring of outlines) assert.ok(ringTo(ring, at) >= clear, `${what}: ${ringTo(ring, at).toFixed(2)} m`);
+});
+
+test('nobody of the square’s people is given a place in a chalet, at a table’s foot or behind the chalets, and enough places are left', () => {
+  const villagers = json('../data/villagers.json');
+  const flat = villagers.hubspots[0]; // the church square's (tools/villager_paths.py)
+  let left = 0;
+  let taken = 0;
+  for (let i = 0; i < flat.length; i += 2) {
+    const p = [flat[i], flat[i + 1]];
+    if (inMarket(p[0], p[1], 0.5) || behindMarket(p[0], p[1])) taken++;
+    else {
+      left++;
+      for (const ring of outlines) assert.ok(ringTo(ring, p) >= 0.45, `${p}: ${ringTo(ring, p).toFixed(2)} m from the market`);
+    }
+  }
+  assert.ok(taken >= 5, 'the market stands on some of them');
+  assert.ok(left >= 100, `${left} left`);
+});
+
+test('inMarket: every chalet and every table, the hand’s breadth between two chalets, and no more than the room asked for', () => {
+  for (const c of CHALETS) assert.ok(inMarket(c.x - 1, c.z));
+  for (const t of TABLES) assert.ok(inMarket(t.x, t.z));
+  assert.ok(inMarket(517.6, (CHALETS[0].z + CHALETS[1].z) / 2));
+  const reach = Math.max(...outlines.flat().map(([x]) => x));
+  assert.ok(!inMarket(reach + 0.4, -765.9, 0.3));
+  assert.ok(!inMarket(520.4, -765.5) && inMarket(519, -765.5, 0.3));
+  assert.ok(!behindMarket(520, -765) && !behindMarket(515, -758) && behindMarket(515, -765));
 });
 
 test('the chalets and the tables stand apart, with room to walk to every counter', () => {

@@ -100,6 +100,8 @@ test('the walls: a line through a wall is blocked; over it, beside it, through g
     assert.equal(far.clear(0, 1.6, 0, bx / 2, 1.6, bz / 2), true, `half way to ${bx}, ${bz}`);
   }
   assert.equal(far.clear(0, 1.6, 0, 400, 1.6, 30), true, 'past its end');
+  // A world of one square, seen from far outside it.
+  assert.equal(makeSight([box(0, 0, 2, 2, 0, 3)], flat).clear(-90, 1.6, -80, 92, 1.6, 82), false, 'a small world from afar');
 });
 
 test('the walls: the quick grid answers as the slow way does, on the game\'s own blocks', () => {
@@ -480,6 +482,35 @@ test('the café at the church: a hit through its open front door counts, a hit t
   assert.equal(check.zombie(p, z, 'pistol', WEAPONS.pistol, w.now(), false), null, 'a zombie inside, through the door');
   const q = w.player('z', out(wall, 6), 'pistol');
   assert.equal(check.zombie(q, inn(wall, 2), 'pistol', WEAPONS.pistol, w.now(), false), 'wall', 'a zombie inside, through the wall');
+});
+
+test('the Christmas market: on its days a chalet stops a claimed hit; beside it, out of its season and in a game it does not', () => {
+  const w = world();
+  const at = (x, z) => ({ x, y: w.game.standAt(x, z).y, z });
+  // Across the first chalet, its open front to the shooter, then its back; and past the end of the row.
+  const [front, behind] = [at(524, -762.1), at(515, -762.1)];
+  const [past, beside] = [at(524, -760.2), at(515, -760.2)];
+  const days = [[Date.UTC(2031, 10, 29, 12), true], [Date.UTC(2031, 11, 25, 12), false], [Date.UTC(2032, 0, 4, 12), false], [Date.UTC(2032, 0, 5, 12), true], [Date.UTC(2032, 6, 1, 12), true]];
+  for (const [day, counts] of days) {
+    w.set(day);
+    const what = new Date(day).toISOString().slice(0, 10);
+    assert.equal(!!still(w, front, behind), counts, `through a chalet, ${what}`);
+    w.set(day + 60_000);
+    assert.equal(!!still(w, behind, front), counts, `out through its front, ${what}`);
+    w.set(day + 120_000);
+    assert.ok(still(w, past, beside), `beside it, ${what}`);
+  }
+  // From the far side of the square, and over the roof: from a chalet's top to the ground before it.
+  w.set(Date.UTC(2031, 11, 25, 12));
+  const clear = (a, b, up = 0) => w.game.hitCheck.sight.clear(a.x, a.y + EYE + up, a.z, b.x, b.y + CHEST, b.z);
+  assert.equal(clear(at(545, -762.6), behind), false, 'from across the square');
+  assert.equal(clear({ ...at(517.6, -762.1), y: front.y + 3.2 }, front), true, 'down from its roof');
+  // In a game the square is empty: no page has the market then.
+  assert.equal(clear(front, behind), false);
+  const free = w.game.modes.state;
+  w.game.modes.state = { ...free, kind: 'zombies' };
+  assert.equal(clear(front, behind), true, 'in a game');
+  w.game.modes.state = free;
 });
 
 test('a walk-in home with its inside: its plain block goes, its own walls come in; a line through its door is clear, through its wall it is not', () => {

@@ -76,7 +76,7 @@ export class Decals {
     this.q.setFromUnitVectors(this.z, normal);
     this.q.multiply(new THREE.Quaternion().setFromAxisAngle(this.z, Math.random() * Math.PI * 2));
     this.v.copy(point).addScaledVector(normal, 0.003);
-    if (on?.userData.door || on?.userData.vehicle) {
+    if (on?.userData.door || on?.userData.vehicle || on?.userData.ownMarks) {
       const mesh = new THREE.Mesh(this.geometry(cell), this.looseMat);
       mesh.position.copy(this.v);
       mesh.quaternion.copy(this.q);

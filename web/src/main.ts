@@ -41,7 +41,7 @@ import { Villagers } from './world/villagers';
 import { FootballGround } from './world/footballGround';
 import { FootballLife } from './world/footballLife';
 import { Christmas } from './world/christmas';
-import { dayNow, fakeDay, leafYear, seasonNow } from './world/season';
+import { dayNow, fakeDay, leafYear, marketNow, seasonNow } from './world/season';
 import { Sinterklaas } from './world/sinterklaas';
 import { Santa, SANTA_VIEW } from './world/santa';
 import { SintMaarten } from './world/sintmaarten';
@@ -4970,7 +4970,7 @@ renderer.setAnimationLoop((now: number) => {
   // or in Zombies. No shot or paintball finds him or his team (world/santa.ts): they pass through.
   santa.setActive(villagersOut && seasonNow().santa && !games.active);
   christmas.setSolid(games.zombies ? 'off' : weapon.enabled ? 'walk' : 'full'); // the tree, as the server knows the world
-  christmas.setMarket(!weapon.enabled && !games.zombies && !games.flagOn); // the Christmas market only in Explore
+  christmas.setMarket(marketNow() && !zombiesComing && !games.active); // the Christmas market, with a weapon in your hands too (Yoshi, 25 Dec 2026); never in a game
   christmas.setTree(!games.flagOn); // no tree in a flag game: the church's flag stands a metre from it (world/christmas.ts)
   marketStall.show(games.zombies ? stallSpot(games.view.zombies?.place) : null, games.view.phase === 'break'); // the stall at the Zombies place (world/stall.ts)
   // The Zombies game: the clowns and strongmen stand aside, nobody flies, and whoever is down waits for the wave.

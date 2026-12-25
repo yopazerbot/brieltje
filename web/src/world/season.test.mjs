@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { brusselsDay, duskSunHeight, fakeDay, firstAdvent, noonSunHeight, offThePhotosSun, parseDay, seasonNow, seasonOn, sinterklaasArrives } from './season.ts';
+import { brusselsDay, duskSunHeight, fakeDay, firstAdvent, marketNow, noonSunHeight, offThePhotosSun, parseDay, seasonNow, seasonOn, sinterklaasArrives } from './season.ts';
+import { marketAt, marketOn } from '../../shared/calendar.mjs';
 
 const NONE = { sintMaarten: false, sintMaartenEve: false, sinterklaas: false, christmas: false, santa: false };
 
@@ -73,6 +74,31 @@ test('Christmas from the first Sunday of Advent up to and with 6 January', () =>
   assert.equal(on('2026-07-01').christmas, false);
   // Both at once in the days between
   assert.deepEqual(on('2026-12-02'), { ...NONE, sinterklaas: true, christmas: true });
+});
+
+test('the Christmas market from the first Sunday of Advent up to and with 4 January, never without the tree', () => {
+  const market = (text) => marketOn(parseDay(text));
+  assert.equal(market('2026-11-28'), false);
+  assert.equal(market('2026-11-29'), true);
+  assert.equal(market('2026-12-25'), true);
+  assert.equal(market('2026-12-31'), true);
+  assert.equal(market('2027-01-01'), true);
+  assert.equal(market('2027-01-04'), true); // Yoshi: until then
+  assert.equal(market('2027-01-05'), false); // the tree stays until the 6th
+  assert.equal(market('2024-11-30'), false);
+  assert.equal(market('2024-12-01'), true);
+  for (let y = 2024; y < 2060; y++) for (let m = 1; m <= 12; m++) for (let d = 1; d <= 28; d++) if (marketOn({ y, m, d })) assert.ok(seasonOn({ y, m, d }).christmas, `${y}-${m}-${d}`);
+  // The server's own clock: packed up at midnight in Brussels, an hour ahead of Greenwich in winter.
+  assert.equal(marketAt(Date.UTC(2027, 0, 4, 22, 59)), true);
+  assert.equal(marketAt(Date.UTC(2027, 0, 4, 23, 0)), false);
+  assert.equal(marketAt(Date.UTC(2026, 10, 28, 22, 59)), false);
+  assert.equal(marketAt(Date.UTC(2026, 10, 28, 23, 0)), true);
+  fakeDay('2027-01-04');
+  assert.equal(marketNow(), true);
+  fakeDay('2027-01-05');
+  assert.equal(marketNow(), false);
+  assert.equal(seasonNow().christmas, true);
+  fakeDay(null);
 });
 
 test('Santa from 7 December up to and with 6 January, never on the same day as Sinterklaas', () => {

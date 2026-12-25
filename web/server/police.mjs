@@ -29,6 +29,8 @@
 // and turns the officer to the shooter only once the shooter is wanted too). Flooding: no new message from a page.
 // Nothing is stored or logged.
 
+import { marketAt } from '../shared/calendar.mjs';
+import { inMarket } from '../shared/christmasMarket.mjs';
 import { homeAt } from '../shared/homes.mjs';
 import { addHeat, cooled, GESTURE, heatLevel, HEAT, newHeat, newOfficer, OFFICER, officerName, seesWay, spawnSpot, stepOfficer } from '../shared/police.mjs';
 import { noShoot } from '../shared/zones.mjs';
@@ -190,14 +192,17 @@ export class Police {
   /** Room to walk for an officer: room to stand, on the map, off the school grounds, in no private home. */
   walkable(x, z) {
     const g = this.game;
-    return g.free(x, z) && !noShoot(x, z) && g.fence().inside(x, z) && !homeAt(x, z, this.ground(x, z));
+    return g.free(x, z) && !(marketAt(Date.now()) && inMarket(x, z, 0.3)) && !noShoot(x, z) && g.fence().inside(x, z) && !homeAt(x, z, this.ground(x, z));
   }
 
   env() {
     const fence = this.game.fence();
     const free = this.game.free;
-    const solid = free.solid ?? (() => false);
-    const ok = (x, z) => free(x, z) && !noShoot(x, z) && fence.inside(x, z) && !homeAt(x, z, this.ground(x, z));
+    // The Christmas market stands on the square in free play: round it, not through it, and no seeing or shooting through it.
+    const market = marketAt(Date.now()) ? inMarket : () => false;
+    const walls = free.solid ?? (() => false);
+    const solid = (x, z) => walls(x, z) || market(x, z);
+    const ok = (x, z) => free(x, z) && !market(x, z, 0.3) && !noShoot(x, z) && fence.inside(x, z) && !homeAt(x, z, this.ground(x, z));
     return { free: ok, ok, solid, ground: this.ground, sees: (ax, az, bx, bz) => seesWay(solid, ax, az, bx, bz) };
   }
 

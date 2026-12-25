@@ -205,7 +205,7 @@ export class Splats {
     const [u, w] = cellOffset(cell);
     const vehicle = on?.userData.vehicle ? vehicleOf(on) : null;
     if (vehicle) return this.onVehicle(vehicle, color, u, w);
-    if (on?.userData.door || on?.userData.vehicle) {
+    if (on?.userData.door || on?.userData.vehicle || on?.userData.ownMarks) {
       const geo = new THREE.PlaneGeometry(1, 1);
       geo.setAttribute('aSplat', new THREE.Float32BufferAttribute([u, w, clock.value, u, w, clock.value, u, w, clock.value, u, w, clock.value], 3));
       geo.setAttribute('color', new THREE.Float32BufferAttribute(Array(4).fill([color.r, color.g, color.b]).flat(), 3));

@@ -1,16 +1,19 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { CHALET, CHALETS, TABLES, type ChaletSpot, type Goods } from './christmasMarketPlan';
+import { CHALET, CHALETS, TABLE_R, TABLES, type ChaletSpot, type Goods } from '../../shared/christmasMarket.mjs';
 import { box, FirCards, firMaterial, painted, seeded } from './firTree';
+import { hitBoxMaterial } from './hitBox';
 import { snowy } from './snowCover';
 
 /**
- * The small Christmas market on the church square (Yoshi, 18 Nov 2026), in the Christmas season with the tree
- * (world/christmas.ts shows it, world/season.ts says when) and only in Explore: four wooden chalets of dark-stained
+ * The small Christmas market on the church square (Yoshi, 18 Nov 2026), in the Christmas season beside the tree
+ * (world/christmas.ts shows it, world/season.ts says when), whether you walk about unarmed or with a weapon, and gone
+ * during a game of the Games menu and Zombies: four wooden chalets of dark-stained
  * boards under pitched roofs of shingles, a fir garland and a string of warm lights along each front eave, a counter
  * with goods and a painted sign in Dutch (warm chocolate milk, waffles, smoutebollen, Christmas decorations and
  * candles), and three standing tables in white and red covers with a lantern. Where they stand:
- * world/christmasMarketPlan.ts. Scenery: no shop, nothing to use, nothing sent over the network.
+ * shared/christmasMarket.mjs. Scenery: no shop, nothing to use, nothing sent over the network. A shot ends on it, as
+ * on a wooden wall (`shots`: a few plain boxes that are never drawn).
  *
  * Made here in code from boxes, cylinders and lathes, every board its own shade on its corners, all chalets merged by
  * material: the outside wood and the tables (one draw call), the roofs (one; snow lies on them), the inside and its
@@ -181,6 +184,9 @@ function goods(p: Parts, kind: Goods, rand: () => number): void {
   }
 }
 
+/** How high the front roof's shingles lie under the sign: where its foot stands. */
+const signFoot = () => RIDGE + 0.03 + 0.065 / Math.cos(PITCH) - (SIGN_Z + D / 2) * Math.tan(PITCH);
+
 /** One chalet's parts, in its own frame. */
 function chalet(spot: ChaletSpot, rand: () => number): Parts {
   const p: Parts = { outside: [], roof: [], inside: [], signs: [], garland: new FirCards(), bulbs: [] };
@@ -198,7 +204,7 @@ function chalet(spot: ChaletSpot, rand: () => number): Parts {
   p.outside.push(box(W + 0.12, 0.05, 0.5, 0, COUNTER, -0.03, 0, col('#5c4230')));
   p.outside.push(box(W, EAVE - OPEN_TOP, 0.04, 0, (EAVE + OPEN_TOP) / 2, -0.02, 0, col('#33241a')));
   // The sign stands on the front of the roof, over the garland, in a dark frame.
-  const roofTop = RIDGE + 0.03 + 0.065 / Math.cos(PITCH) - (SIGN_Z + D / 2) * Math.tan(PITCH);
+  const roofTop = signFoot();
   p.outside.push(box(W - 0.1, 0.32, 0.05, 0, roofTop + 0.15, SIGN_Z - 0.025, 0, col('#2a1d14')));
   p.signs.push(signPlane(SIGN_OF[spot.goods], W - 0.2, (W - 0.2) / 8, 0, roofTop + 0.15, SIGN_Z + 0.002));
   if (spot.goods === 'decorations') {
@@ -355,6 +361,8 @@ export interface Market {
   /** The bulbs along the eaves and the lanterns' flames, in the world (christmas.ts draws them) */
   bulbs: THREE.Vector3[];
   lanterns: THREE.Vector3[];
+  /** What a shot meets: never drawn, but found by a ray as long as it is `visible` itself (christmas.ts) */
+  shots: THREE.Mesh;
   /** The inside's and the signs' glow at night: 0 by day to 1 */
   setGlow(k: number): void;
 }
@@ -407,12 +415,40 @@ const poolFragment = /* glsl */ `
     gl_FragColor = vec4(vec3(1.0, 0.68, 0.38) * vBright * strength, 1.0);
   }`;
 
+/**
+ * A chalet to a shot, in its own frame: its walls up to the roof, its front under the counter and over the opening, the
+ * counter, the floor, the two roof slabs and the sign. The boards and the shingles themselves are thousands of
+ * triangles, too many to try every pellet on.
+ */
+function shotBoxes(): THREE.BufferGeometry[] {
+  const hw = W / 2;
+  const plain = (w: number, h: number, d: number, x: number, y: number, z: number) => new THREE.BoxGeometry(w, h, d).toNonIndexed().translate(x, y, z);
+  const out = [
+    plain(W, EAVE, 0.03, 0, EAVE / 2, -D + 0.014),
+    plain(W, COUNTER, 0.03, 0, COUNTER / 2, -0.014),
+    plain(W + 0.12, 0.05, 0.5, 0, COUNTER, -0.03),
+    plain(W, EAVE - OPEN_TOP, 0.04, 0, (EAVE + OPEN_TOP) / 2, -0.02),
+    plain(W + 0.06, 0.4, D + 0.06, 0, FLOOR - 0.2, -D / 2),
+    plain(W - 0.1, 0.32, 0.05, 0, signFoot() + 0.15, SIGN_Z - 0.025),
+  ];
+  const gable = new THREE.Shape([[0, 0], [D, 0], [D, EAVE], [D / 2, RIDGE], [0, EAVE]].map(([u, h]) => new THREE.Vector2(u, h)));
+  for (const s of [-1, 1]) {
+    out.push(new THREE.ExtrudeGeometry(gable, { depth: 0.03, bevelEnabled: false }).rotateY(Math.PI / 2).translate(s * (hw - 0.015) - 0.015, 0, 0));
+    const reach = D / 2 + (s > 0 ? OVER_FRONT : OVER_BACK);
+    const len = reach / Math.cos(PITCH);
+    const roof = new THREE.BoxGeometry(W + OVER_SIDE * 2, 0.08, len).toNonIndexed().translate(0, 0.05, (s * len) / 2).rotateX(s * PITCH);
+    out.push(roof.translate(0, RIDGE, -D / 2));
+  }
+  return out;
+}
+
 /** Build the market where its plan puts it, `groundAt` the ground's height. */
 export function buildMarket(groundAt: (x: number, z: number) => number): Market {
   const rand = seeded(1712);
   const all = { outside: [] as THREE.BufferGeometry[], roof: [] as THREE.BufferGeometry[], inside: [] as THREE.BufferGeometry[], signs: [] as THREE.BufferGeometry[], garland: [] as THREE.BufferGeometry[] };
   const bulbs: THREE.Vector3[] = [];
   const pools: THREE.BufferGeometry[] = [];
+  const shot: THREE.BufferGeometry[] = [];
   const m = new THREE.Matrix4();
   for (const spot of CHALETS) {
     const p = chalet(spot, rand);
@@ -425,6 +461,7 @@ export function buildMarket(groundAt: (x: number, z: number) => number): Market 
     for (const k of ['outside', 'roof', 'inside', 'signs'] as const) for (const g of p[k]) all[k].push(g.applyMatrix4(m));
     all.garland.push(p.garland.geometry().applyMatrix4(m));
     for (const b of p.bulbs) bulbs.push(b.applyMatrix4(m));
+    for (const g of shotBoxes()) shot.push(g.applyMatrix4(m));
     // The pool before the counter: from the lit inside and the bulbs over it, out to some 3 m.
     const light = new THREE.Vector3(0, 1.9, 0.3).applyMatrix4(m);
     pool(pools, light, (u, v) => {
@@ -437,6 +474,7 @@ export function buildMarket(groundAt: (x: number, z: number) => number): Market 
   TABLES.forEach((t, i) => {
     const y = groundAt(t.x, t.z);
     table(all.outside, t.x, t.z, y, i === 1);
+    shot.push(new THREE.CylinderGeometry(TABLE_R, 0.24, 1.1, 10).toNonIndexed().translate(t.x, y + 0.55, t.z));
     lanterns.push(new THREE.Vector3(t.x, y + 1.19, t.z));
     pool(pools, new THREE.Vector3(t.x, y + 1.19, t.z), (u, v) => [t.x + (u - 0.5) * 2.6, t.z + (v - 0.5) * 2.6], 6, 6, 0.08, groundAt);
   });
@@ -488,10 +526,17 @@ export function buildMarket(groundAt: (x: number, z: number) => number): Market 
   lit.raycast = () => {};
   lit.renderOrder = 60; // after the paving it lights
   group.add(lit);
+  const shots = new THREE.Mesh(mergeGeometries(shot)!, hitBoxMaterial);
+  for (const g of shot) g.dispose();
+  shots.name = 'christmas-market-shots';
+  shots.userData.material = 'cladding'; // boards: splinters and a splintered hole
+  shots.userData.ownMarks = true; // the holes and the paint go away with the market (world/decals.ts, splats.ts)
+  group.add(shots);
   return {
     group,
     bulbs,
     lanterns,
+    shots,
     setGlow(k: number) {
       glow.value = 0.55 * k;
       signs.emissiveIntensity = 0.5 * k;

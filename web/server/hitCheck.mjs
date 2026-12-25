@@ -155,7 +155,8 @@ export function makeSight(prisms, height) {
       const tdz = dz !== 0 ? Math.abs(CELL / dz) : Infinity;
       let tx = dx !== 0 ? ((dx > 0 ? (i + 1) * CELL : i * CELL) + x0 - ax) / dx : Infinity;
       let tz = dz !== 0 ? ((dz > 0 ? (j + 1) * CELL : j * CELL) + z0 - az) / dz : Infinity;
-      for (let steps = nx + nz + 4; steps > 0; steps--) {
+      // As many squares as lie between its ends, also from far outside the grid (the Christmas market's is two squares).
+      for (let steps = Math.min(4000, Math.abs(iEnd - i) + Math.abs(jEnd - j)) + 4; steps > 0; steps--) {
         if (i >= 0 && j >= 0 && i < nx && j < nz) {
           const list = cells[i * nz + j];
           if (list) {

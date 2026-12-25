@@ -11,6 +11,8 @@ import { SCREEN, solid, view } from '../net/seeThrough';
 import { hear, held, lot, STRAY_M, type Fright, type Hearer } from './fright';
 import { Leads } from './leads';
 import { LimpCrowd, limpRig, type Fallen, type LimpRig } from './limpCrowd';
+import { marketNow } from './season';
+import { behindMarket, inMarket } from '../../shared/christmasMarket.mjs';
 import { noShoot } from '../../shared/zones.mjs';
 import { buildVillagers, dice, rebuildHub, villagerPose, VILLAGER_DOWN_S, type VillagerDef, type VillagerPaths, type VillagerPose, type VillagerSet } from '../../shared/villagers.mjs';
 
@@ -1247,6 +1249,7 @@ export class Villagers {
         const bare = this.world.groundAt(x, z, -1e4, 0).y;
         const g = this.world.groundAt(x, z, bare + 0.6, 0);
         if (!g.mat || g.mat === 'forest' || g.y - bare > 0.5 || !this.free(x, z, g.y)) continue;
+        if (marketNow() && (inMarket(x, z, 0.5) || behindMarket(x, z))) continue; // the Christmas market may be built after this
         out.push(x, z);
       }
       if (out.length >= 24) this.hubDone[h] = true;

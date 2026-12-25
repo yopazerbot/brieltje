@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { buildMarket, type Market } from './christmasMarket';
-import { CHALETS, chaletRing, TABLES, tableRing } from './christmasMarketPlan';
+import { CHALETS, chaletRing, TABLES, tableRing } from '../../shared/christmasMarket.mjs';
 import type { World } from './collision';
 import { buildFir, FIR_H, firRadius, paintFir, seeded, type Fir } from './firTree';
 import { mood } from './mood';
@@ -26,9 +26,10 @@ import { mood } from './mood';
  * through as through branches), and in Zombies not at all (the zombies' paths don't know it). During Steal the flag and
  * Attack and defend it is gone (setTree): their flag stands on the square a metre from its trunk.
  *
- * The market (world/christmasMarket.ts, its spots world/christmasMarketPlan.ts): four chalets and three standing
- * tables between the long house's gable and the tree, only in Explore (main.ts `setMarket`): in every game, with
- * weapons, Steal the flag or Zombies, it is gone, its blocks too. Its bulbs are a second draw of the same glows.
+ * The market (world/christmasMarket.ts, its spots shared/christmasMarket.mjs): four chalets and three standing
+ * tables between the long house's gable and the tree, up to and with 4 January (main.ts `setMarket`), in Explore and in
+ * a fight with guns or paintballs alike; during a game of the Games menu and Zombies it is gone, its blocks too. Solid
+ * for walking, driving and shooting. Its bulbs are a second draw of the same glows.
  * Local and for show: nothing goes over the network.
  */
 
@@ -252,7 +253,7 @@ export class Christmas {
     return (this.baubleView ??= { baubles: this.fir.baubles, tree: this.tree }); // made once: asked every frame
   }
 
-  /** Whether the market may stand: in Explore only (main.ts). */
+  /** Whether the market may stand: on its days, and in no game (main.ts). */
   setMarket(on: boolean): void {
     this.marketWanted = on;
   }
@@ -292,9 +293,9 @@ export class Christmas {
         this.world.setMoving(KEY, ring, this.ground - 0.3, this.ground + TREE_H, solid === 'walk');
       }
     }
-    // The market, in Explore only: shown, and its chalets and tables solid for walking and driving.
+    // The market: shown, its chalets and tables solid for walking and driving, and in a shot's way.
     const market = on && this.marketWanted && !!this.market;
-    if (this.market) this.market.group.visible = market;
+    if (this.market) this.market.group.visible = this.market.shots.visible = market; // a ray asks the mesh itself (world/rayShown.ts)
     if (market !== this.marketSolid) {
       this.marketSolid = market;
       const keys = [...CHALETS.map((_, i) => `${MARKET_KEY}-${i}`), ...TABLES.map((_, i) => `${MARKET_KEY}-t${i}`)];

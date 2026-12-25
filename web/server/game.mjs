@@ -66,7 +66,7 @@ import { CarSeats, SEAT_REFUSED } from './carSeats.mjs';
 import { ToyTables } from './toyTables.mjs';
 import { HorseRide } from './horseRide.mjs';
 import { CarSmash } from './carSmash.mjs';
-import { shielded } from './carHits.mjs';
+import { freeFight, shielded } from './carHits.mjs';
 import { CarBail } from './carBail.mjs';
 import { CarPush } from './carPush.mjs';
 import { HeliCrash } from './heliCrash.mjs';
@@ -94,7 +94,8 @@ import { links } from './linkQuality.mjs';
 import { words } from './words.mjs';
 import { makeKeet } from '../shared/keet.mjs';
 import { solidVillage } from '../shared/solidBlocks.mjs';
-import { sightPrisms } from './sightWorld.mjs';
+import { MARKET_PRISMS, sightPrisms } from './sightWorld.mjs';
+import { marketAt } from '../shared/calendar.mjs';
 import { Baubles } from './baubles.mjs';
 import { StreetCars } from './streetCars.mjs';
 import { streetOf, streetSpec } from '../shared/streetCars.mjs';
@@ -297,6 +298,8 @@ const SOLIDS = makeSolids([...SOLID_PRISMS, ...CAFE.fill, ...CORNER.fill], (x, z
  */
 export const SIGHT_PRISMS = sightPrisms(SOLID_PRISMS, KEET, WALK_IN_HOMES);
 const SIGHT = makeSight(SIGHT_PRISMS, (x, z) => TERRAIN.height(x, z));
+/** The Christmas market's chalets, walls while they stand (Game.hitCheck). */
+const MARKET_SIGHT = makeSight(MARKET_PRISMS, (x, z) => TERRAIN.height(x, z));
 const INDOORS = makeIndoors([...HOUSE.prisms, ...(HOUSE.surroundings?.prisms ?? [])], HOUSE.rooms.map((r) => r.name));
 /**
  * The Zombies game (server/zombies.mjs): what the zombies walk round and on (the house's blocks first,
@@ -539,9 +542,13 @@ export class Game {
     return this._streetCars ? PARKED.filter((p) => this._streetCars.stands(p.n)) : PARKED;
   }
 
-  /** Whether a page's claimed hit could be true: walls, aim, reach (server/hitCheck.mjs), made on first use. */
+  /**
+   * Whether a page's claimed hit could be true: walls, aim, reach (server/hitCheck.mjs), made on first use. The Christmas
+   * market's chalets are walls too on its days, in free play only: in a game no page has them (src/main.ts setMarket).
+   */
   get hitCheck() {
-    return (this._hitCheck ??= new HitCheck({ sight: SIGHT, maxRange: MAX_HIT_RANGE, count: (on, result) => metrics.hit(on, result) }));
+    const clear = (...line) => SIGHT.clear(...line) && (MARKET_SIGHT.clear(...line) || !marketAt(Date.now()) || !freeFight(this));
+    return (this._hitCheck ??= new HitCheck({ sight: { ...SIGHT, clear }, maxRange: MAX_HIT_RANGE, count: (on, result) => metrics.hit(on, result) }));
   }
 
   /** Cars and helicopters taking damage in a team match (server/vehicleDamage.mjs), made on first use. */

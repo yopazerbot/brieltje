@@ -15,7 +15,7 @@ import './thingsBoard.css';
 import { onPadLabels } from '../controls/padFamily';
 import { onLang, t, type Key } from '../i18n';
 import { key, type Action, type Control } from '../shortcuts';
-import { seasonNow } from '../world/season';
+import { marketNow, seasonNow } from '../world/season';
 import { onDevice } from '../world/goals';
 import { PadNav } from './padNav';
 
@@ -80,7 +80,7 @@ const TILES: Tile[] = [
     tips: () => {
       const s = seasonNow();
       const tips: Tip[] = [];
-      if (s.christmas) tips.push({ text: t('todo.square.xmas') });
+      if (s.christmas) tips.push({ text: t(marketNow() ? 'todo.square.xmas' : 'todo.square.tree') });
       if (s.santa) tips.push({ text: t('todo.square.santa') });
       if (s.christmas) tips.push({ text: t('todo.square.baubles') });
       tips.push({ text: t('todo.square.cafe') }, { text: t('todo.square.board') });
