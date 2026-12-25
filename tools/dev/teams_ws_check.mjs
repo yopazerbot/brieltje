@@ -359,10 +359,18 @@ async function partOne() {
   const shooter = a;
   shooter.at = { ...where(shooter) };
   const want = teamOf(shooter);
+  let kills = -1;
   for (let i = 0; i < 40 && lastMode(hall).phase === 'playing'; i++) {
     const t = foes(shooter).filter((p) => p.ws.readyState === 1).sort((x, y) => dist(where(shooter), where(x)) - dist(where(shooter), where(y)))[i % 2];
     if (dist(where(shooter), where(t)) > 110) await walk(shooter, ...Object.values(midway(where(shooter), where(t))), 30);
+    else if (kills === hall.of('kill').length && dist(where(shooter), where(t)) > 15) {
+      // The last shot brought nobody down: a house stands between them (the server lets no shot through one). Up to 12 m from them.
+      const [s, f] = [where(shooter), where(t)];
+      const k = 12 / dist(s, f);
+      await walk(shooter, f.x + (s.x - f.x) * k, f.z + (s.z - f.z) * k, 25);
+    }
     await sleep(1200);
+    kills = hall.of('kill').length;
     await shoot(shooter, t, 'sniper');
   }
   await sleep(800);
