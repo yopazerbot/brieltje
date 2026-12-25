@@ -43,8 +43,9 @@ ROOT = os.path.join(HERE, "..")
 sys.path.insert(0, HERE)
 import bike_helmet  # noqa: E402
 import hair_cuts  # noqa: E402
+import hand_form  # noqa: E402
 import shod  # noqa: E402
-from crowd_layout import CLOTH, FIXED, HAIR_AT, KIT_AT, KNIT, PLAIN, SHOE_AT, SKIN_LAYER, skin_place  # noqa: E402
+from crowd_layout import CLOTH, FIXED, HAIR_AT, HANDS, KIT_AT, KNIT, NAIL_AT, PLAIN, SHOE_AT, SKIN_LAYER, hand_place, skin_place  # noqa: E402
 
 SKIN, HAIR, TOP, BOTTOM, SHOES, ACC, ACC2, LEGS, FRAME, WHITE, DARK, METAL, TYRE, LEATHER, LIPS, SOLE = range(16)
 UMB, BAG, HAT, SCARF, SPECS = 1, 2, 3, 4, 5
@@ -234,7 +235,7 @@ def person(look, pack, bend=True):
         uvl = shown.uv_layers.active.data
         faces = [list(p.vertices) for p in shown.polygons]
         uv = [[tuple(uvl[i].uv) for i in p.loop_indices] for p in shown.polygons]
-        got[name] = dict(co=co, w=[weights[i] for i in was], faces=faces, uv=uv)
+        got[name] = dict(co=co, w=[weights[i] for i in was], faces=faces, uv=uv, was=was)  # `was`: their numbers in MakeHuman's own
         ev.to_mesh_clear()
     for o in [o for o in bpy.data.objects if o not in before]:
         bpy.data.objects.remove(o, do_unlink=True)
@@ -783,7 +784,7 @@ def turned_in(co, w, edge, axis, deep, up):
     return c2, [w[i] for i in ids] * 2, [[at[a], at[b], n + at[b], n + at[a]] for a, b in edge]
 
 
-def kit(F, got, T, skin_faces, skin_uv, skin):
+def kit(F, got, T, skin_faces, skin_uv, skin_layer):
     """The kit: the T-shirt, the trousers cut to shorts and hanging wider, the socks round the calves, and the skin left bare."""
     layer, x0, y0, size, _ = KIT_AT
     c, b = got["cloth"], got["body"]
@@ -858,17 +859,18 @@ def kit(F, got, T, skin_faces, skin_uv, skin):
     # Bare: what neither the shirt nor the shorts hide, down to just inside the socks.
     calves = {id(f) for f in around}
     trunk = [sum(x.get(q, 0) for q in ("Hips", "Spine", "Chest")) > 0.75 and p.z < T["Neck"].z - 0.07 * tall for x, p in zip(b["w"], b["co"])]
-    rest = [(f, u) for f, u in zip(skin_faces, skin_uv) if id(f) not in calves and not all(trunk[i] for i in f)]
-    knees = [(f, u) for f, u in zip(skin_faces, skin_uv) if id(f) in calves]
+    rest = [x for x in zip(skin_faces, skin_uv, skin_layer) if id(x[0]) not in calves and not all(trunk[i] for i in x[0])]
+    knees = [x for x in zip(skin_faces, skin_uv, skin_layer) if id(x[0]) in calves]
     for part in (rest, knees):
-        co, w, faces, uv = b["co"], b["w"], [f for f, _ in part], [u for _, u in part]
+        co, w, (faces, uv, layer) = b["co"], b["w"], (list(x) for x in zip(*part))
         if part is knees:
             co, w, faces, uv, _ = cut(co, w, faces, uv, low, TOP_AT + 0.1)
+            layer = layer[:1] * len(faces)
         under = covered(co, faces, (c["co"], [c["faces"][i] for i in shirt]), lambda z: 0.05, 0.9)
-        faces, uv = ([x for x, u in zip(a, under) if not u] for a in (faces, uv))
+        faces, uv, layer = ([x for x, u in zip(a, under) if not u] for a in (faces, uv, layer))
         under = covered(co, faces, shorts, lambda z: 0.09, 0.5)
-        faces, uv = ([x for x, u in zip(a, under) if not u] for a in (faces, uv))
-        F.add(co, w, faces, uv, SKIN, SKIN_LAYER[skin])
+        faces, uv, layer = ([x for x, u in zip(a, under) if not u] for a in (faces, uv, layer))
+        F.add(co, w, faces, uv, SKIN, layer)
 
 
 def slit(c, T):
@@ -891,7 +893,7 @@ def slit(c, T):
 
 def dress(look, got, pack, T, fine=1, socks=False):
     """The parts in one mesh, each face with its colour slot and its place in its picture. `fine`: how finely the shoes are
-    made (tools/shoe_form.py); `socks`: keep them whole, also where the trousers hide them while it stands."""
+    made (tools/shoe_form.py), 2 with nails of their own; `socks`: keep them whole, also where the trousers hide them while it stands."""
     kind, _, skin, suit, style, hair = EVERY[look]
     F = Mesh()
     b = got["body"]
@@ -899,14 +901,22 @@ def dress(look, got, pack, T, fine=1, socks=False):
     turned = shod.hems(got, T, shoes) if suit != "kit" else None
     faces, uv, layer, slot = [], [], [], []
     lost = 0
+    left, right, nails = hand_form.both()
     for f, u in zip(b["faces"], b["uv"]):
-        at = skin_place(u)
+        at, own, ids = skin_place(u), SKIN_LAYER[skin], [b["was"][v] for v in f]
         if at is None:
             lost += 1
             continue
+        for side in (left, right):
+            if all(v in side for v in ids):
+                at, own = hand_place(u, side is right), HANDS
+        if fine == 2 and all(v in nails for v in ids):
+            x0, y0, x1, y1 = NAIL_AT
+            at = [(x0 + (x1 - x0) * x, y0 + (y1 - y0) * y) for x, y in (nails[v] for v in ids)]
         faces.append(f)
         uv.append(at)
         slot.append(SKIN)
+        layer.append(own)
     if suit == "skirt":  # tights, and under the skirt the legs drawn in: they came through it
         of = [next((s for s in "LR" if sum(w.get(x + s, 0) for x in ("UpperLeg", "LowerLeg", "Foot", "Toe")) > 0.5), None) for w in b["w"]]
         for i, f in enumerate(faces):
@@ -920,11 +930,10 @@ def dress(look, got, pack, T, fine=1, socks=False):
                 k = 1 - 0.16 * smooth((p.z - 0.6) / 0.05)
                 p.x, p.y = mid.x + (p.x - mid.x) * k, mid.y + (p.y - mid.y) * k
     if suit == "kit":
-        kit(F, got, T, faces, uv, skin)
+        kit(F, got, T, faces, uv, layer)
     else:
         gone = shod.in_shoe(got, shoes, faces)
-        faces, uv, slot = ([x for x, u in zip(a, gone) if not u] for a in (faces, uv, slot))
-        layer = [SKIN_LAYER[skin]] * len(faces)
+        faces, uv, slot, layer = ([x for x, u in zip(a, gone) if not u] for a in (faces, uv, slot, layer))
         if suit != "skirt":
             for i in shod.socks(got, shoes, faces):
                 p = [b["co"][v] for v in faces[i]]

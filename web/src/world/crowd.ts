@@ -82,7 +82,8 @@ float cSpot(vec2 at, vec2 size) { vec2 d = (vec2(vAt.x, abs(vAt.y - 0.5)) - at) 
 
 export const CROWD_COLOUR = /* glsl */ `
 int cSlot = int(vSlot + 0.5);
-float cHairy = 0.0, cLid = 1.0, cPx1 = 1.0, cMatt = -1.0;
+float cHairy = 0.0, cLid = 1.0, cPx1 = 1.0, cMatt = -1.0, cNail = 0.0;
+bool cHand = vLayer > 20.5; // a bare hand (tools/hand_paint.py)
 vec4 cPores = vec4(0.5, 0.5, 0.07, 0.6), cFlesh = vec4(0.5, 0.5, 0.01, 0.5); // net/figureFine.ts: far off, only how rough they make it
 vec3 cBase = cSlot == 31 ? vec3(0.5) : texelFetch(uPal, ivec2(cSlot, int(vRow + 0.5)), 0).rgb;
 if (vLayer > -0.5) {
@@ -97,11 +98,17 @@ if (vLayer > -0.5) {
   }
   cBase *= cPic.rgb * 2.0;
   if (cSlot == 0 && vLayer > 9.5) {
-    cHairy = clamp((1.0 - cPic.a) * 2.5, 0.0, 1.0); // the scalp's stubble, a shade under the brows
+    float cTile = 1.0;
+    if (cHand) { // four times as large in its picture as a face is; its palm and nails are lighter than a dark skin
+      cTile = 0.24;
+      cNail = clamp((0.79 - cPic.a) * 16.0, 0.0, 1.0);
+      float cTan = dot(texelFetch(uPal, ivec2(0, int(vRow + 0.5)), 0).rgb, vec3(0.3, 0.6, 0.1));
+      cBase = mix(cBase, cPic.rgb * vec3(0.78, 0.43, 0.32), clamp((1.0 - cPic.a) * 6.7, 0.0, 1.0) * 0.6 * (1.0 - smoothstep(0.05, 0.3, cTan)));
+    } else cHairy = clamp((1.0 - cPic.a) * 2.5, 0.0, 1.0); // the scalp's stubble, a shade under the brows
     vec2 cDx = dFdx(vAt), cDy = dFdy(vAt);
     if (cPx1 < 9.0) {
-      cPores = textureGrad(figFine, vec3(vAt * 28.0, 0.0), cDx * 28.0, cDy * 28.0);
-      cFlesh = textureGrad(figFine, vec3(vAt * 7.0, 1.0), cDx * 7.0, cDy * 7.0);
+      cPores = textureGrad(figFine, vec3(vAt * 28.0 * cTile, 0.0), cDx * 28.0 * cTile, cDy * 28.0 * cTile);
+      cFlesh = textureGrad(figFine, vec3(vAt * 7.0 * cTile, 1.0), cDx * 7.0 * cTile, cDy * 7.0 * cTile);
       // A crease or a pore in the picture is darker than what lies round it: no shine in there.
       float cRound = dot(textureLod(uColour, vec3(vAt, vLayer), log2(max(cPx1, 1.0)) + 3.5).rgb, vec3(1.0));
       figOil = clamp(dot(cPic.rgb, vec3(1.0)) / max(cRound, 0.05), 0.55, 1.1);
@@ -110,7 +117,7 @@ if (vLayer > -0.5) {
       cBase *= 1.0 + (cFlesh.a - 0.5) * vec3(0.06, -0.12, -0.13) + (cPores.a - 0.6) * 0.16;
     }
     // Every face has more of it in the cheeks, the nose and the ears, and least on the brow.
-    if (vAt.x < 0.55) {
+    if (vAt.x < 0.55 && !cHand) {
       float cRed = cSpot(vec2(0.35, 0.08), vec2(0.035, 0.04)) + 0.9 * cSpot(vec2(0.338, 0.0), vec2(0.024, 0.02)) + 0.7 * cSpot(vec2(0.31, 0.2), vec2(0.04, 0.03));
       cBase *= vec3(1.0, 1.0, 0.99) + cRed * vec3(0.02, -0.085, -0.075) + cSpot(vec2(0.24, 0.0), vec2(0.035, 0.09)) * vec3(0.0, 0.012, -0.03);
     }
@@ -145,7 +152,8 @@ float cDull = cSlot == 0 ? 0.8 : cSlot == 1 ? 0.9 : cCloth ? 0.6 : 0.0;
 export const CROWD_ROUGH = /* glsl */ `
 roughnessFactor = cSlot == 0 ? 0.6 : cSlot == 1 ? 0.52 : cSlot == 4 ? 0.55 : cSlot == 31 ? (vLayer > 9.5 ? mix(0.1, 0.42, smoothstep(2.0, 12.0, cPx1)) : 0.8) : cSlot == 10 ? 0.4 : cSlot == 11 || cSlot == 8 ? 0.35 : 0.9;
 if (cMatt >= 0.0) roughnessFactor = cMatt;
-if (cSlot == 0 && vLayer > 9.5 && vAt.x < 0.55) { // a face: oilier on the nose and the middle of the brow, wet on the lips and the lids' edge
+if (cSlot == 0) roughnessFactor -= 0.27 * cNail;
+if (cSlot == 0 && vLayer > 9.5 && vAt.x < 0.55 && !cHand) { // a face: oilier on the nose and the middle of the brow, wet on the lips and the lids' edge
   float cLips = cSpot(vec2(0.402, 0.0), vec2(0.017, 0.027));
   roughnessFactor -= 0.1 * cSpot(vec2(0.34, 0.0), vec2(0.016, 0.014)) + 0.05 * cSpot(vec2(0.24, 0.0), vec2(0.03, 0.05)) + 0.17 * cLips + 0.2 * cSpot(vec2(0.306, 0.053), vec2(0.005, 0.014));
   roughnessFactor += 0.1 * (0.5 - cFlesh.a);
@@ -165,7 +173,11 @@ if ((vLayer > -0.5 && vLayer < 9.5) || cFine) {
     // What a pixel holds of it and can't show makes the shine broader instead.
     float cVary = 0.36 * (max(0.0, cPores.z - dot(cLost, cLost)) + 0.25 * max(0.0, cFlesh.z - dot(cLess, cLess)));
     roughnessFactor = pow(pow(roughnessFactor, 4.0) + cVary, 0.25);
-    cN = vec3(cLean, 1.0);
+    cN = vec3(cLean * (1.0 - cNail), 1.0);
+    if (cHand) {
+      vec3 cFold = texture(uNormal, vec3(vAt, 10.0)).xyz * 2.0 - 1.0;
+      cN.xy += cFold.xy / max(cFold.z, 0.3);
+    }
   } else cN = texture(uNormal, vec3(vAt, vLayer)).xyz * 2.0 - 1.0;
   // The picture's own ways over the surface, from how it runs across the pixels (as three.js does it); v runs down in it.
   vec3 q0 = dFdx(-vViewPosition), q1 = dFdy(-vViewPosition);

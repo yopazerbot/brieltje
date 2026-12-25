@@ -64,7 +64,12 @@ DEAD, DIRT = 18, 19  # the zombies' skin (an old skin gone grey and blotchy) and
 STRANDS = 20  # loose locks (tools/hair_strands.py), for the players' own hair (tools/hair_cards.py)
 LOCKS = (8, 4)  # so many of them across and down that picture; the rows are in tools/hair_strands.py
 SOLID = (0.988, 0.988, 0.008)  # and a bit of hair without strands (x, y down, half its size), for what lies under them
-LAYERS, NORMALS = 21, 10
+# A bare hand has a picture of its own (tools/hand_paint.py): the left one's square of MakeHuman's skin picture (u0, v0, u1, v1)
+# fills it, and the right one's lies there as its mirror, about that u.
+HANDS, HAND, HAND_MIDDLE = 21, (0.5689, 0.006, 0.7644, 0.2015), 0.5622
+HANDS_RELIEF = 10  # its normal map, behind the clothes'
+NAIL_AT = (0.03, 0.7, 0.31, 0.98)  # and in a free corner one nail for all ten (u0, v0, u1, v1)
+LAYERS, NORMALS = 22, 11
 # The parts of MakeHuman's skin picture that show (u0, v0, u1, v1) and where they go; the eyes', brows' and lashes' own pictures beside them.
 SKIN_RECTS = {
     "head": ((0.638, 0.146, 0.997, 0.821), (0.002, 0.002, 0.535, 0.998)),
@@ -75,6 +80,12 @@ FACE_AT = {"eye": (0.545, 0.5, 0.225), "brow": (0.775, 0.5, 0.22), "lash": (0.54
 PATCH = (0.8, 0.77, 0.97, 0.97)  # plain skin, for the rest (a wrist, a leg)
 # Not to be seen: the inside of the mouth and of the eyes' sockets.
 INSIDE = ((0.0, 0.54, 0.155, 0.64), (0.768, 0.0, 0.93, 0.14))
+
+
+def hand_place(uv, right=False):
+    """A hand's face's corners from MakeHuman's picture into the hands' own."""
+    u0, v0, u1, v1 = HAND
+    return [(((2 * HAND_MIDDLE - u if right else u) - u0) / (u1 - u0), (v - v0) / (v1 - v0)) for u, v in uv]
 
 
 def lock_at(i):

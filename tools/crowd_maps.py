@@ -4,13 +4,14 @@
 
 From the MakeHuman system assets (CC0; `makehuman_system_assets_cc0.zip`, unpacked, not in the repository), laid out as
 tools/crowd_layout.py says, as two texture arrays compressed for the graphics chip (KTX2, Basis Universal):
-`colour.ktx2` (21 pictures) and `normal.ktx2` (the first 10).
+`colour.ktx2` (22 pictures) and `normal.ktx2` (the first 10, and that of the hands).
 
 A villager's colours are its own (the palette), so a picture holds how much lighter or darker, and for skin how much
 redder, each point is than its garment's (or the skin's) own middle: half of that, so that twice as light still fits.
 What keeps its own colour (eyes, a tie) is there as it is. Alpha: the hair's, the brows' and the lashes' edges; the shoes'
 roughness.
-MakeHuman's emblem and stripes on the jumper are taken out, and it is knitted. The shoes are drawn (tools/shoe_paint.py).
+MakeHuman's emblem and stripes on the jumper are taken out, and it is knitted. The shoes are drawn (tools/shoe_paint.py), and
+the hands (tools/hand_paint.py).
 """
 import argparse
 import subprocess
@@ -22,7 +23,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from crowd_layout import CLOTH, DEAD, DIRT, FACE_AT, FIXED, HAIR_AT, KIT_AT, KNIT, LAYERS, NORMALS, PATCH, SHOE_AT, SKIN_LAYER, SKIN_RECTS, SKINS, STRANDS, TOP  # noqa: E402
+from crowd_layout import CLOTH, DEAD, DIRT, FACE_AT, FIXED, HAIR_AT, HANDS, HANDS_RELIEF, KIT_AT, KNIT, LAYERS, NORMALS, PATCH, SHOE_AT, SKIN_LAYER, SKIN_RECTS, SKINS, STRANDS, TOP  # noqa: E402
 import hair_strands  # noqa: E402
 import shoe_paint  # noqa: E402
 from ktx2 import RUNNER, fetch_encoder  # noqa: E402
@@ -332,6 +333,12 @@ def main():
         put(col[layer], np.dstack([v, p[..., 3]]), x, y, s, s)
     c, alpha = hair_strands.picture(N)
     col[STRANDS] = np.dstack([spread(np.repeat(c[..., None], 3, 2), alpha > 0.5, 20), alpha])
+
+    import hand_paint  # (it uses this file's own)
+    c, n, mask = hand_paint.paint(N, hand_paint.source(pack))
+    col[HANDS] = np.dstack([spread(c[..., :3], mask), spread(c[..., 3:], mask)])
+    n = spread(n, mask)
+    nor[HANDS_RELIEF] = n / np.maximum(1e-4, np.linalg.norm(n, axis=-1, keepdims=True))
 
     OUT.mkdir(parents=True, exist_ok=True)
     wasm = fetch_encoder()
