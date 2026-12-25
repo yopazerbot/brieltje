@@ -4914,6 +4914,8 @@ renderer.setAnimationLoop((now: number) => {
         camWeight.quake(Math.min(0.4, hit / 25));
       }
       const h = helis.heli!;
+      if (h.touched) camWeight.joint(h.touched); // its skids on the ground
+      h.touched = 0;
       player.place(h.s.x, h.s.z, h.s.y, helis.piloting ? h.s.yaw : helis.facing[0], helis.piloting ? player.pitch : helis.facing[1]);
       player.ground = world.groundAt(h.s.x, h.s.z, h.s.y + 0.1, 0.3);
     } else if (driving) {
@@ -5244,7 +5246,7 @@ renderer.setAnimationLoop((now: number) => {
       }
     }
     // In a car the view widens a little at speed (world/car.ts: fovScale), from the player's own field of view.
-    weapon.baseFov = settings.value.fov * (driving || riding ? car.fovScale : horses.mounted >= 0 ? horseCam.fovScale : helis.fovScale); // a horse's at a gallop: world/horseCam.ts
+    weapon.baseFov = settings.value.fov * (driving || riding ? car.fovScale : horses.mounted >= 0 ? horseCam.fovScale : bikes.mounted ? bikes.fovScale : helis.fovScale); // a horse's at a gallop: world/horseCam.ts
     if (!weapon.enabled && Math.abs(camera.fov - weapon.baseFov) > 0.01) {
       camera.fov = weapon.baseFov;
       camera.updateProjectionMatrix();
@@ -5561,8 +5563,8 @@ renderer.setAnimationLoop((now: number) => {
   if (!menu.open) {
     camWeight.strength = player.motion.strength;
     // The road under what you ride (world/roadFeel.ts).
-    camWeight.road = driving || riding ? car.shakes : null;
-    const joint = driving || riding ? car.beat : 0;
+    camWeight.road = driving || riding ? car.shakes : bikes.shakes;
+    const joint = driving || riding ? car.beat : bikes.beat;
     if (joint) camWeight.joint(joint);
     const afoot = !(driving || riding || helis.aboard || horses.mounted >= 0 || horseCall.behind >= 0 || bikes.mounted || watching || seat || watch) && player.chute === null && !dropView.outside;
     camWeight.step(dt, afoot ? {

@@ -6,6 +6,7 @@ import { FLAG_BIKES } from '../../shared/flagFields.mjs';
 import { answerGuess, bendShare, clearSpot, fallEnd, KNOCK, KNOCK_HOME_MS, knockBike, sweptHit, tumblePose, type Bend, type Fall } from '../../shared/bikeKnock.mjs';
 import { boxesOverlap, boxPoints } from '../../shared/parking.mjs';
 import type { BikeSample } from '../../shared/wire.mjs';
+import { sway } from '../camWeight';
 import { netClock, Track } from '../net/track';
 import { SEAT_HIP, type Body, type Pose } from '../net/swat';
 import type { Seat } from '../net/avatars';
@@ -13,7 +14,9 @@ import { newBar, type Bar } from '../net/grip';
 import type { Obstacle } from './car';
 import type { Point, World } from './collision';
 import { BikeSound, ringBell } from './bikeSound';
+import { mood } from './mood';
 import { knock } from './propSound';
+import { Joints, laid, rattle, type Tread, treadOf } from './roadFeel';
 import { waterLevel } from './water';
 
 /**
@@ -131,10 +134,6 @@ const RED_PAINT = '#9a1c22';
 const LIE_LIFT = 0.2;
 const LIFT_FROM = Math.cos(0.6);
 const LIFT_PER = LIE_LIFT / (LIFT_FROM - Math.cos(KNOCK.lie));
-/** Ground the tyres sound rougher on: grass, earth, gravel. */
-const ROUGH = /grass|lawn|meadow|field|earth|soil|mud|gravel|sand|hedge|leaves|moss|forest|Garden/i;
-/** The player's system asks for less motion: no camera roll. */
-const CALM = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 const PARTS = ['FramePaint', 'Frame', 'ForkPaint', 'Steer', 'WheelF', 'WheelR', 'Crank', 'PedalL', 'PedalR', 'Stand'] as const;
 type Part = (typeof PARTS)[number];
 
@@ -246,7 +245,10 @@ class Bike {
   told: Spot | null = null;
   /** Pedalled this frame (the cranks turn), else it rolls on the freewheel */
   pedalling = false;
-  rough = false;
+  /** What its tyres roll on, and how hard a wheel went over a joint in the slabs this frame (world/roadFeel.ts) */
+  tread: Tread = 'asphalt';
+  beat = 0;
+  readonly joints = new Joints();
   readonly key: string;
   readonly park: { x: number; y: number; z: number; yaw: number };
   readonly track = new Track<null>([false, false, false, true], 10); // x, y, z, yaw
@@ -330,6 +332,8 @@ export class Bikes {
   private camPitch = CAM_PITCH;
   private lookIdle = 0;
   private camRoll = 0;
+  /** The view a little wider at speed (main.ts multiplies the player's field of view by it). */
+  fovScale = 1;
   /** s: the bikes' own clock (update's frames), for the knocks */
   private clock = 0;
   /** Together (joined a server): the server's word on a knock is the last; alone the page's */
@@ -447,6 +451,7 @@ export class Bikes {
     this.camHeading = k.yaw;
     this.camYaw = 0;
     this.camPitch = CAM_PITCH;
+    this.fovScale = 1;
     if (!this.own) {
       this.own = this.figure();
       this.ownRoot.add(this.own.root);
@@ -730,7 +735,6 @@ export class Bikes {
     k.pedalling = input.throttle > 0.05 && k.speed > -0.1 && k.speed < pedalCap(slope) + 0.3;
     const g = this.world.groundAt(k.x, k.z, k.y + CLEAR, CLEAR);
     k.y += (g.y - k.y) * (1 - Math.exp(-dt * 14));
-    k.rough = !g.mat || ROUGH.test(g.mat);
     if (impact > 1.5) k.noise.thump(k.x, k.y, k.z, impact);
     return impact;
   }
@@ -809,8 +813,8 @@ export class Bikes {
 
   /**
    * The camera close behind you. `turnX` and `turnY` (radians) look around; when you stop looking
-   * it swings back behind the bike as you ride. It leans a little with the bike (not with reduced
-   * motion asked for).
+   * it swings back behind the bike as you ride. It leans a little with the bike and the view widens a
+   * touch at speed, by the setting Camera movement (camWeight.ts sway): Off not at all.
    */
   chase(camera: THREE.PerspectiveCamera, dt: number, turnX: number, turnY: number, back = false): void {
     const k = this.mounted ? this.byId.get(this.mounted) : undefined;
@@ -837,7 +841,9 @@ export class Bikes {
     const c = Math.max(0.12, this.world.clearance(target, want, k.key) - 0.3 / dist);
     camera.position.set(target.x + (want.x - target.x) * c, target.y + (want.y - target.y) * c, target.z + (want.z - target.z) * c);
     camera.lookAt(target.x, target.y, target.z);
-    this.camRoll += ((CALM ? 0 : -0.25 * k.lean) - this.camRoll) * (1 - Math.exp(-Math.min(dt, 0.1) * 4));
+    this.camRoll += (-0.25 * sway.by * k.lean - this.camRoll) * (1 - Math.exp(-Math.min(dt, 0.1) * 4));
+    const quick = 1 - Math.exp(-Math.max(0, Math.abs(k.speed) - 2.5) / 4);
+    this.fovScale += (1 + 0.06 * sway.by * quick - this.fovScale) * (1 - Math.exp(-Math.min(dt, 0.1) * 2));
     camera.rotateZ(this.camRoll);
   }
 
@@ -882,7 +888,7 @@ export class Bikes {
       k.shown = !k.away && (k.x - eye.x) ** 2 + (k.z - eye.z) ** 2 < DRAW * DRAW;
       if (k.shown) {
         this.place(k);
-        k.noise.update({ x: k.x, y: k.y, z: k.z, speed: Math.abs(k.speed), coasting: !k.pedalling && !!k.rider, rough: k.rough }, dt);
+        k.noise.update({ x: k.x, y: k.y, z: k.z, speed: Math.abs(k.speed), coasting: !k.pedalling && !!k.rider, tread: k.tread, wet: mood.wet, snow: mood.snow }, dt);
       } else {
         this.hide(k);
         k.noise.stop();
@@ -929,14 +935,41 @@ export class Bikes {
     // The nose up or down with the ground under the wheels.
     const [fx, fz] = k.forward;
     if (k.shown || mine) {
-      const front = this.world.groundAt(k.x + fx * WB / 2, k.z + fz * WB / 2, k.y + CLEAR + 0.2, CLEAR + 0.2).y;
+      const front = this.world.groundAt(k.x + fx * WB / 2, k.z + fz * WB / 2, k.y + CLEAR + 0.2, CLEAR + 0.2);
       const back = this.world.groundAt(k.x - fx * WB / 2, k.z - fz * WB / 2, k.y + CLEAR + 0.2, CLEAR + 0.2).y;
-      k.pitch += (clamp(Math.atan2(front - back, WB), -0.3, 0.3) - k.pitch) * ease(12);
+      k.pitch += (clamp(Math.atan2(front.y - back, WB), -0.3, 0.3) - k.pitch) * ease(12);
+      this.rolls(k, front.mat);
     }
     k.lastX = k.x;
     k.lastZ = k.z;
     k.lastYaw = k.yaw;
     k.lastSpeed = v;
+  }
+
+  /** What its tyres roll on, and the knock of each wheel over a joint between the slabs (world/roadFeel.ts). `mat`: the ground's. */
+  private rolls(k: Bike, mat: string | undefined): void {
+    const v = Math.abs(k.speed);
+    const [fx, fz] = k.forward;
+    k.beat = 0;
+    for (const axle of [0, 1] as const) {
+      const d = axle ? -WB / 2 : WB / 2;
+      const on = mat === 'road' && v > 0.5 ? laid.roads?.at(k.x + fx * d, k.z + fz * d) ?? null : null;
+      if (axle === 0) k.tread = on?.tread ?? treadOf(mat);
+      if (!k.joints.over(axle, on) || v < 1 || k.fall) continue;
+      k.noise.joint(v, axle === 1);
+      k.beat = Math.min(1, v / 8);
+    }
+  }
+
+  /** How the road shakes you on the bike you ride (camWeight.ts road): harder than in a car, there are no springs under you. */
+  get shakes(): { hard: number; rate: number } | null {
+    const k = this.mounted ? this.byId.get(this.mounted) : undefined;
+    return k ? rattle(k.tread, 2.2 * Math.abs(k.speed)) : null;
+  }
+
+  /** How hard one of its wheels went over a joint this frame (0..1). */
+  get beat(): number {
+    return (this.mounted ? this.byId.get(this.mounted)?.beat : 0) ?? 0;
   }
 
   /** Each of the bike's parts where it is this frame, and where its rider sits, holds on and pedals. */

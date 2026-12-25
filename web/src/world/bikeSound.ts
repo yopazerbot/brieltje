@@ -1,11 +1,14 @@
 import { sound } from '../sound';
+import { beat, stoneLoop } from './carSound';
+import { rolling, type Tread } from './roadFeel';
 
 /**
  * A bike's sounds, all made in code (nothing to download), from where the bike is:
  *
  * - the bell: two quick strikes of a small dome bell, a bright note with the uneven overtones of
  *   struck metal, ringing out for half a second;
- * - the tyres on the road, a soft rush that rises with speed, rougher off the paving;
+ * - the tyres on the road, a soft rush that rises with speed, by what is under them (world/roadFeel.ts): stones crunch on
+ *   gravel, the mudguards rattle on clinkers, and each wheel knocks over a joint between two slabs;
  * - the freewheel ticking while it rolls without pedalling, faster with the speed;
  * - a knock when it runs into something.
  *
@@ -71,15 +74,21 @@ export interface BikeNoise {
   speed: number;
   /** Rolling without pedalling: the freewheel ticks */
   coasting: boolean;
-  /** On grass, earth or gravel rather than paving */
-  rough: boolean;
+  /** What it rolls on, and how wet and white that is (0..1) */
+  tread: Tread;
+  wet: number;
+  snow: number;
 }
+
+/** How much of its mudguards, chain and basket rattles on each of these. */
+const RATTLE: Partial<Record<Tread, number>> = { clinker: 0.34, pavers: 0.13, gravel: 0.12, soft: 0.05 };
 
 interface Loop {
   at: PannerNode;
   src: AudioBufferSourceNode;
   roll: BiquadFilterNode;
   road: GainNode;
+  stones: { src: AudioBufferSourceNode; gain: GainNode } | null;
 }
 
 export class BikeSound {
@@ -97,8 +106,16 @@ export class BikeSound {
     a.at.positionX.setTargetAtTime(n.x, t, 0.03);
     a.at.positionY.setTargetAtTime(n.y + 0.3, t, 0.03);
     a.at.positionZ.setTargetAtTime(n.z, t, 0.03);
-    a.roll.frequency.setTargetAtTime((n.rough ? 300 : 500) + v * (n.rough ? 60 : 110), t, 0.1);
-    a.road.gain.setTargetAtTime(Math.min(n.rough ? 0.09 : 0.05, v * (n.rough ? 0.012 : 0.006)), t, 0.1);
+    // Thin tyres: lighter than a car's and brighter, and in the wet they hiss.
+    const r = rolling(n.tread, v, n.wet, n.snow);
+    a.roll.frequency.setTargetAtTime((240 + 1.5 * r.cut) * (1 + 0.6 * n.wet), t, 0.1);
+    a.road.gain.setTargetAtTime(Math.min(0.09, r.rush), t, 0.1);
+    const grit = Math.min(1, v / 6) * ((RATTLE[n.tread] ?? 0) * (1 - n.snow) + 0.8 * r.grit);
+    if (grit > 0.03 && !a.stones) a.stones = stoneLoop(c, a.at, 2900);
+    if (a.stones) {
+      a.stones.gain.gain.setTargetAtTime(0.4 * grit, t, 0.1);
+      a.stones.src.playbackRate.setTargetAtTime(Math.min(1.5, 0.5 + v / 9), t, 0.1);
+    }
     // The freewheel: a click per pawl passing, about six a metre, at most twenty-five a second.
     if (n.coasting && v > 0.8) {
       this.tick += dt * Math.min(25, v * 6);
@@ -107,6 +124,11 @@ export class BikeSound {
         this.click(c, a.at, v);
       }
     } else this.tick = 0;
+  }
+
+  /** One of its wheels goes over a joint in the slabs at `v` m/s (world/roadFeel.ts Joints). */
+  joint(v: number, rear: boolean): void {
+    if (this.loop) beat(this.loop.at, v, rear, 0.7);
   }
 
   /** A knock from (x, y, z): `strength` about the speed of the knock (m/s). */
@@ -133,6 +155,7 @@ export class BikeSound {
   stop(): void {
     if (!this.loop) return;
     this.loop.src.stop();
+    this.loop.stones?.src.stop();
     this.loop.at.disconnect();
     this.loop = null;
   }
@@ -166,6 +189,6 @@ export class BikeSound {
     road.gain.value = 0;
     src.connect(roll).connect(road).connect(at);
     src.start();
-    return { at, src, roll, road };
+    return { at, src, roll, road, stones: null };
   }
 }

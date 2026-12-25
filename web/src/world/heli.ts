@@ -3,6 +3,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import HELIS from '../../shared/heli.json';
 import { AWAY, awayInput, awayKeep, EV, HELI, heliBump, heliExit, heliHeads, heliHover, heliPlace, heliStart, heliStep, type HeliEnv, type HeliInput, type HeliState } from '../../shared/heli.mjs';
+import { sway } from '../camWeight';
 import { netClock, Track } from '../net/track';
 import type { CrashHit, Obstacle } from './car';
 import type { World } from './collision';
@@ -58,8 +59,6 @@ export interface Crown {
 
 const SIZE = HELIS.size;
 const MODEL = '/models/helicopter.glb';
-/** The player's system asks for less motion: no shudder, no wider view at speed. */
-const CALM = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 const DRAW = 400; // m from the eye: further off it isn't drawn
 /** s a machine left where nobody can reach it waits before it goes back to its pad. */
 const LOST_AFTER = 20;
@@ -445,6 +444,8 @@ export class Heli {
   ready = false;
   /** The view a little wider at speed (main.ts multiplies the field of view by it). */
   fovScale = 1;
+  /** It came down on the ground this frame, by how fast (camWeight.ts joint); main.ts takes it back to 0 */
+  touched = 0;
   /** 'chase' behind it, or 'cockpit' from the pilot's seat */
   view: 'chase' | 'cockpit' = 'chase';
   private body = new THREE.Group();
@@ -480,6 +481,10 @@ export class Heli {
   private camHeading = 0;
   private camTilt = 0;
   private camLand = 0;
+  /** How it climbs (rad the view tips) and how fast it goes (m/s), as the camera follows them */
+  private camClimb = 0;
+  private camPace = 0;
+  private camRoll = 0;
   private lookIdle = 0;
   private lookPitch = 0;
   /** The look round (the mouse, the right stick, a drag): rad from straight behind it (chase) or ahead (the pilot's seat) */
@@ -743,6 +748,8 @@ export class Heli {
     this.camTilt = 0;
     this.lookPitch = 0;
     this.camLand = this.s.h < 15 ? 1 : 0;
+    this.camClimb = this.touched = 0;
+    this.camPace = Math.hypot(this.s.vx, this.s.vz);
     this.view = 'chase';
     this.lookYaw = 0;
   }
@@ -879,9 +886,11 @@ export class Heli {
    */
   private follow(dt: number): void {
     const s = this.s;
+    const flew = !s.ground, sank = -s.vy;
     if (this.track.at(netClock.time, this.got)) {
       const [x, y0, z, yaw, pitch, roll, rotor] = this.got;
       const rest = (this.track.shown ?? (this.rest ? 1 : 0)) === 1;
+      const here = Math.hypot(x - s.x, z - s.z) < 5;
       const y = rest ? this.settled(x, y0, z) : y0;
       if (Math.hypot(x - s.x, y - s.y, z - s.z) > 30) s.vx = s.vy = s.vz = 0; // back on its pad, or just in sight: no speed from the jump
       else if (dt > 0) {
@@ -891,6 +900,7 @@ export class Heli {
         s.vz += ((z - s.z) / dt - s.vz) * k;
       }
       Object.assign(s, { x, y, z, yaw, pitch, roll, ground: rest });
+      if (rest && flew && here && this.pilot) this.lands(sank);
       if (this.pilot) s.rotor = rotor;
     } else s.vx = s.vy = s.vz = 0;
     if (!this.pilot) s.rotor = s.ground ? Math.max(0, s.rotor - Math.max(0, dt) / HELI.SPOOL_DOWN) : 1;
@@ -1101,10 +1111,16 @@ export class Heli {
     this.crownCount = this.crowns.length;
   }
 
+  /** Its skids come down at `v` m/s, whoever flies it: heard, and felt by those in it (main.ts, camWeight.ts joint). */
+  private lands(v: number): void {
+    this.noise.thump(this.s.x, this.s.y, this.s.z, Math.max(1, v));
+    this.touched = Math.max(this.touched, 0.8 + Math.min(3, Math.max(0, v)));
+  }
+
   /** The step's events heard and seen: a touchdown's thump, a bump's clang and sparks. */
   private events(): void {
     const s = this.s;
-    if (s.ev & (EV.SETTLE | EV.BOUNCE)) this.noise.thump(s.x, s.y, s.z, Math.max(1, s.hit));
+    if (s.ev & (EV.SETTLE | EV.BOUNCE)) this.lands(s.hit);
     if (s.ev & EV.BUMP) {
       this.noise.clang(s.x, s.y, s.z);
       this.noise.thump(s.x, s.y, s.z, 10);
@@ -1115,7 +1131,9 @@ export class Heli {
   /**
    * The camera behind it: from CAM_DIST behind (further with speed) and CAM_SIDE to the right, CAM_PITCH down, following the nose and, at
    * speed, the way it flies; looking up a little in a climb and down in a descent, so the landing spot comes into
-   * view by itself. The horizon stays level (the machine is seen banking). Low and slow it comes nearer and steeper.
+   * view by itself. The machine is seen banking, and the view goes a twelfth of the way with it (3 to 4 degrees in the
+   * steepest turn); from 30 km/h on it widens. Both by the setting Camera movement (camWeight.ts sway): Off not at all,
+   * the horizon level. Low and slow it comes nearer and steeper.
    * Walls and the tower pull it in; pulled in close it rises to look down on the machine. `tilt` and `pan` (rad) from
    * the mouse, the right stick or a drag swing it round the machine (looking round); it comes back behind by itself.
    */
@@ -1132,9 +1150,13 @@ export class Heli {
     this.lookYaw -= this.lookYaw * back;
     const low = s.h < 15 && speed < 8 ? 1 : 0;
     this.camLand += (low - this.camLand) * (1 - Math.exp(-d * 1.2));
-    const climb = Math.max(-0.2, Math.min(0.2, -0.4 * Math.atan(s.vy / Math.max(speed, 4))));
+    // By how it flies, a moment late: with the skids on the ground both stop in one frame, and the view used to jump 11 degrees.
+    const settle = 1 - Math.exp(-d * 2.6);
+    this.camClimb += (Math.max(-0.2, Math.min(0.2, -0.4 * Math.atan(s.vy / Math.max(speed, 4)))) - this.camClimb) * settle;
+    this.camPace += (speed - this.camPace) * settle;
+    const climb = this.camClimb;
     const [landDist, landPitch] = HELI.CAM_LAND;
-    const dist = (HELI.CAM_DIST + HELI.CAM_SPEED * speed) * (1 - this.camLand) + landDist * this.camLand;
+    const dist = (HELI.CAM_DIST + HELI.CAM_SPEED * this.camPace) * (1 - this.camLand) + landDist * this.camLand;
     let pitch = HELI.CAM_PITCH * (1 - this.camLand) + landPitch * this.camLand + climb + this.camTilt;
     const target = { x: s.x, y: s.y + HELI.CAM_UP, z: s.z };
     const h = this.camHeading + this.lookYaw;
@@ -1157,13 +1179,16 @@ export class Heli {
     const floor = this.world.groundAt(camera.position.x, camera.position.z, camera.position.y, 0).y;
     if (camera.position.y < floor + 0.4) camera.position.y = floor + 0.4;
     camera.lookAt(target.x, target.y, target.z);
-    if (!CALM && s.shake > 0.01) {
+    if (s.shake > 0.01) {
       const t = this.clock;
-      camera.rotation.x += (Math.sin(t * 37) + Math.sin(t * 23)) * 0.004 * s.shake;
-      camera.rotation.y += Math.sin(t * 29) * 0.004 * s.shake;
+      const k = 0.004 * s.shake * Math.min(1, sway.by);
+      camera.rotation.x += (Math.sin(t * 37) + Math.sin(t * 23)) * k;
+      camera.rotation.y += Math.sin(t * 29) * k;
     }
-    const wide = CALM ? 0 : smooth(20, 45, speed);
-    this.fovScale += (1 + 0.12 * wide - this.fovScale) * (1 - Math.exp(-d * 1.5));
+    this.camRoll += (-0.085 * sway.by * (s.ground ? 0 : s.roll) - this.camRoll) * (1 - Math.exp(-d * 2.5));
+    camera.rotateZ(this.camRoll);
+    const wide = 1 - Math.exp(-Math.max(0, speed - 8) / 16);
+    this.fovScale += (1 + 0.12 * sway.by * wide - this.fovScale) * (1 - Math.exp(-d * 1.5));
   }
 
   /**
@@ -1185,7 +1210,8 @@ export class Heli {
     camera.position.copy(at).applyMatrix4(this.body.matrixWorld);
     const s = this.s;
     // The head turns in the cabin: the machine's lean, then the look.
-    _seat.setFromEuler(_euler.set(CALM ? 0 : -s.pitch, s.yaw, CALM ? 0 : -s.roll, 'YXZ'));
+    const lean = Math.min(1, sway.by);
+    _seat.setFromEuler(_euler.set(-s.pitch * lean, s.yaw, -s.roll * lean, 'YXZ'));
     camera.quaternion.copy(_seat).multiply(_head.setFromEuler(_euler.set(this.lookPitch, this.lookYaw, 0, 'YXZ')));
     this.fovScale += (1 - this.fovScale) * (1 - Math.exp(-Math.min(dt, 0.1) * 1.5));
     this.camHeading = s.yaw;
