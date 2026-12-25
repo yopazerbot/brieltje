@@ -2,7 +2,10 @@ import * as THREE from 'three';
 import { softCut } from './softCut';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { nextFrame } from '../pause';
+import { CROWN_FROM, FIR_H, firRadius, limbAt, mipmaps, paintSpray, seeded, type Levels, type Limb } from './firShoot';
 import { snowy } from './snowCover';
+
+export { FIR_H, firRadius, seeded };
 
 /**
  * The Christmas tree on the church square as a real Nordmann fir, the tree Flemish villages put up on their square
@@ -11,11 +14,13 @@ import { snowy } from './snowCover';
  * dark needles, lighter at the tips. It stands in a wooden box of boards.
  *
  * The needles are cards: small pictures of a fir's shoot seen from above, cut out (alpha-tested, nothing blended),
- * some 2000 of them laid along the branches, out to their sides and hanging a little below them, and a ring of dark
- * ones round the trunk so you can't see through the tree. The picture is painted here in code when the tree is
- * built (nothing to download): one shoot of 512 px, in colour. Its smaller copies (mipmaps) are made here too,
- * keeping as much of the shoot solid as up close, or a far tree would thin to a few specks (as world/leafCards.ts).
+ * some 2000 of them laid along the branches, out to their sides and hanging a little below them, and dark ones
+ * hanging close round the trunk, over a dark core, so you can't see through the tree. The picture (one spray of twigs,
+ * 512 px, in colour) is painted in code when the tree is built, nothing to download (world/firShoot.ts). Its smaller
+ * copies (mipmaps) keep as much of it solid as up close, or a far tree would thin to a few specks (as world/leafCards.ts).
  * The garlands on the market's stalls (world/christmasMarket.ts) are the same cards on the same material.
+ * Within 40 m, on Medium and up, a crown grown twig by twig on the same branches takes the place of these cards
+ * (world/firFine.ts); they still throw its shadow. The lights among the needles light them at night (`firLights`).
  *
  * Each card corner carries a shade (darker deep in the crown and towards the trunk, lighter at the tips) and a
  * normal pointing out of the crown, not out of the card, so the light falls on the tree as one soft cone, the sun's
@@ -28,213 +33,48 @@ import { snowy } from './snowCover';
 /** Pixels of the shoot's picture, square. */
 const TEX = 512;
 /** Where a card's picture is cut. */
-const CUT = 0.5;
+export const CUT = 0.5;
 
-/** A small random number generator with a seed, so the tree is the same for everyone. */
-export function seeded(seed: number): () => number {
-  let s = seed >>> 0;
-  return () => {
-    s = (Math.imul(s ^ (s >>> 15), 0x2c1b3c6d) + 0x9e3779b9) >>> 0;
-    s ^= s >>> 13;
-    return (s >>> 0) / 4294967296;
-  };
-}
-
-/**
- * A Nordmann fir's shoot seen from above, its base at the picture's top middle (v = 0) and its tip at the bottom
- * (v = 1): a twig down the middle, side shoots in a flat fan swept forward, a few small shoots off those, and on every
- * shoot flat needles in two combed rows, pointing out and a little forward, more over the twig. Dark glossy green,
- * the last few centimetres of each shoot (this year's growth) a little lighter.
- */
-function paintShoot(rand: () => number): ImageData {
+/** The shoot's picture: one full spray, some 42 cm of it. */
+function paintShoot(): Levels {
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = TEX;
   const c = canvas.getContext('2d', { willReadFrequently: true })!;
-  c.lineCap = 'round';
-  type Shoot = { pts: [number, number][]; width: number; needle: number };
-  const shoots: Shoot[] = [];
-  const bend = (x: number, y: number, a: number, len: number, curl: number, steps: number): [number, number][] => {
-    const pts: [number, number][] = [[x, y]];
-    for (let i = 0; i < steps; i++) {
-      a += curl;
-      x += Math.sin(a) * (len / steps);
-      y += Math.cos(a) * (len / steps);
-      pts.push([x, y]);
-    }
-    return pts;
-  };
-  const at = (pts: [number, number][], t: number): [number, number, number] => {
-    const f = Math.min(pts.length - 1.001, t * (pts.length - 1));
-    const i = Math.floor(f);
-    const k = f - i;
-    const [x0, y0] = pts[i];
-    const [x1, y1] = pts[i + 1];
-    return [x0 + (x1 - x0) * k, y0 + (y1 - y0) * k, Math.atan2(x1 - x0, y1 - y0)];
-  };
-  const main = bend(TEX / 2, 6, (rand() - 0.5) * 0.06, TEX * 0.94, (rand() - 0.5) * 0.008, 16);
-  shoots.push({ pts: main, width: 4.5, needle: 1 });
-  for (let i = 0; i < 12; i++) {
-    const t = 0.05 + i * 0.07;
-    const [x, y, a] = at(main, t);
-    for (const side of [-1, 1]) {
-      // The fan is widest two thirds out, and narrows to the leading shoot's tip.
-      const reach = TEX * 0.43 * Math.pow(Math.sin(Math.PI * (0.1 + 0.78 * t)), 0.7) * (0.85 + rand() * 0.25);
-      const s = bend(x, y, a + side * (0.82 + rand() * 0.2), reach, -side * 0.035, 8);
-      shoots.push({ pts: s, width: 2.6, needle: 0.9 });
-      if (reach > 90) {
-        for (const u of [0.35, 0.65]) {
-          const [sx, sy, sa] = at(s, u);
-          shoots.push({ pts: bend(sx, sy, sa + side * (0.75 + rand() * 0.2), reach * (0.32 - u * 0.12), 0, 4), width: 1.6, needle: 0.72 });
-        }
-      }
-    }
-  }
-  // The twigs first, a green-brown under the needles.
-  for (const s of shoots) {
-    c.strokeStyle = 'rgb(74, 66, 40)';
-    c.lineWidth = s.width;
-    c.beginPath();
-    s.pts.forEach(([x, y], i) => (i ? c.lineTo(x, y) : c.moveTo(x, y)));
-    c.stroke();
-  }
-  // Then the needles: two combed rows out to the sides, and a shorter layer over the twig, pointing forward.
-  const needle = (x: number, y: number, a: number, len: number, light: number, fresh: number) => {
-    const r = Math.round((33 + 25 * light) * (1 + fresh * 0.45));
-    const g = Math.round((52 + 34 * light) * (1 + fresh * 0.3));
-    const b = Math.round((33 + 17 * light) * (1 + fresh * 0.05));
-    const ex = x + Math.sin(a) * len;
-    const ey = y + Math.cos(a) * len;
-    c.strokeStyle = `rgb(${r}, ${g}, ${b})`;
-    c.lineWidth = 3.4;
-    c.beginPath();
-    c.moveTo(x, y);
-    c.lineTo(ex, ey);
-    c.stroke();
-    // The gloss down one edge of the flat needle.
-    c.strokeStyle = `rgba(${Math.min(255, r + 55)}, ${Math.min(255, g + 60)}, ${Math.min(255, b + 45)}, 0.55)`;
-    c.lineWidth = 1.1;
-    c.beginPath();
-    c.moveTo(x + Math.cos(a) * 0.8, y - Math.sin(a) * 0.8);
-    c.lineTo(ex + Math.cos(a) * 0.8, ey - Math.sin(a) * 0.8);
-    c.stroke();
-  };
-  for (const s of shoots) {
-    const [x0, y0] = s.pts[0];
-    const [x1, y1] = s.pts[s.pts.length - 1];
-    const length = Math.hypot(x1 - x0, y1 - y0);
-    const steps = Math.max(4, Math.round(length / 3));
-    for (let i = 0; i <= steps; i++) {
-      const t = i / steps;
-      const [x, y, a] = at(s.pts, t);
-      const fresh = Math.max(0, (t - 0.72) / 0.28);
-      const len = (20 + rand() * 7) * s.needle * (t > 0.92 ? 0.75 : 1);
-      for (const side of [-1, 1]) needle(x, y, a + side * (1.05 + rand() * 0.3), len, 0.25 + rand() * 0.45, fresh);
-    }
-    for (let i = 0; i <= steps; i += 2) {
-      const t = i / steps;
-      const [x, y, a] = at(s.pts, t);
-      const fresh = Math.max(0, (t - 0.72) / 0.28);
-      for (const side of [-1, 1]) needle(x, y, a + side * (0.35 + rand() * 0.25), 12 * s.needle, 0.55 + rand() * 0.4, fresh);
-    }
-  }
-  return c.getImageData(0, 0, TEX, TEX);
-}
-
-/**
- * The picture's smaller copies, down to one pixel. Colour averaged over what is covered; coverage scaled so that the
- * same share of each copy is solid as of the full picture (left to the chip, the shoot thins out with distance).
- * Uncovered pixels take the shoot's average colour, so nothing dark bleeds in at the outline.
- */
-function mipmaps(img: ImageData): { data: Uint8Array; width: number; height: number }[] {
-  const n = TEX * TEX;
-  const src = img.data;
-  let r = 0;
-  let g = 0;
-  let b = 0;
-  let w = 0;
-  let solid = 0;
-  for (let k = 0; k < n; k++) {
-    const a = src[k * 4 + 3] / 255;
-    r += src[k * 4] * a;
-    g += src[k * 4 + 1] * a;
-    b += src[k * 4 + 2] * a;
-    w += a;
-    if (a > CUT) solid++;
-  }
-  const mean = [r / w, g / w, b / w];
-  const share = solid / n;
-  let level = { size: TEX, rgb: new Float32Array(n * 3), a: new Float32Array(n) };
-  for (let k = 0; k < n; k++) {
-    const a = src[k * 4 + 3] / 255;
-    level.a[k] = a;
-    for (let i = 0; i < 3; i++) level.rgb[k * 3 + i] = a > 0.02 ? src[k * 4 + i] : mean[i];
-  }
-  const out: { data: Uint8Array; width: number; height: number }[] = [];
-  const pack = (l: typeof level, scale: number) => {
-    const data = new Uint8Array(l.size * l.size * 4);
-    for (let k = 0; k < l.size * l.size; k++) {
-      data[k * 4] = l.rgb[k * 3];
-      data[k * 4 + 1] = l.rgb[k * 3 + 1];
-      data[k * 4 + 2] = l.rgb[k * 3 + 2];
-      data[k * 4 + 3] = Math.min(255, Math.round(l.a[k] * scale * 255));
-    }
-    return { data, width: l.size, height: l.size };
-  };
-  out.push(pack(level, 1));
-  while (level.size > 1) {
-    const s = level.size / 2;
-    const next = { size: s, rgb: new Float32Array(s * s * 3), a: new Float32Array(s * s) };
-    for (let y = 0; y < s; y++) {
-      for (let x = 0; x < s; x++) {
-        let wa = 0;
-        const c = [0, 0, 0];
-        for (const [dx, dy] of [[0, 0], [1, 0], [0, 1], [1, 1]]) {
-          const k = (y * 2 + dy) * level.size + (x * 2 + dx);
-          const a = level.a[k] + 0.001;
-          wa += level.a[k];
-          for (let i = 0; i < 3; i++) c[i] += level.rgb[k * 3 + i] * a;
-        }
-        const q = y * s + x;
-        const sum = wa + 0.004;
-        for (let i = 0; i < 3; i++) next.rgb[q * 3 + i] = c[i] / sum;
-        next.a[q] = wa / 4;
-      }
-    }
-    level = next;
-    // The scale that keeps the solid share: halve the range a dozen times.
-    let lo = 1;
-    let hi = 12;
-    for (let i = 0; i < 12; i++) {
-      const mid = (lo + hi) / 2;
-      let count = 0;
-      for (let k = 0; k < s * s; k++) if (level.a[k] * mid > CUT) count++;
-      if (count / (s * s) < share) lo = mid;
-      else hi = mid;
-    }
-    out.push(pack(level, (lo + hi) / 2));
-  }
-  return out;
+  paintSpray(c, 0, 0, TEX, TEX, TEX / 0.42, seeded(2412), { gap: 0.068, needle: 0.0215, fan: 1 });
+  return mipmaps(c.getImageData(0, 0, TEX, TEX), CUT);
 }
 
 let shootTexture: THREE.DataTexture | null = null;
 let material: THREE.MeshStandardMaterial | null = null;
-let levels: ReturnType<typeof mipmaps> | null = null;
+let levels: Levels | null = null;
 
-/** The shoot's picture painted ahead, its painting and its smaller copies in frames of their own (some 60 ms in all). */
+/** The shoot's picture painted ahead, in a frame of its own (some 60 ms). */
 export async function paintFir(): Promise<void> {
   if (levels || shootTexture) return;
-  const frame = nextFrame; // in a hidden tab, where no frame comes, at once (src/pause.ts)
-  await frame();
-  const image = paintShoot(seeded(2412));
-  await frame();
-  levels ??= mipmaps(image);
+  await nextFrame(); // in a hidden tab, where no frame comes, at once (src/pause.ts)
+  levels ??= paintShoot();
+}
+
+/** How strongly the small lights among the needles light them now (christmas.ts sets it, 0 by day). */
+export const firLights = { value: 0 };
+
+/** What a card of needles does with the light. `lamp`: GLSL, how much of the small lights reaches it. */
+export function needles(shader: { fragmentShader: string; uniforms: Record<string, THREE.IUniform> }, lamp = '0.85 * vColor.g * vColor.g'): void {
+  shader.uniforms.firLights = firLights;
+  shader.fragmentShader = shader.fragmentShader
+    .replace('#include <common>', '#include <common>\nuniform float firLights;')
+    .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\ntotalEmissiveRadiance += ( diffuseColor.rgb + 0.015 ) * vec3( 1.0, 0.7, 0.4 ) * ( ${lamp} ) * firLights;`)
+    // The same normal on both sides of a card: the crown's, not the card's face turned to the eye.
+    .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n#ifdef DOUBLE_SIDED\nnormal *= faceDirection;\nnonPerturbedNormal = normal;\n#endif')
+    // That normal says nothing of how a needle lies to the sun: against the light its gleam washed the green out.
+    .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\nmaterial.specularColor *= 0.5;\nmaterial.specularF90 = 0.12;');
 }
 
 /** The fir's needle cards' material, the same for the tree and the stalls' garlands (painted now if not ahead). */
 export function firMaterial(): THREE.MeshStandardMaterial {
   if (material) return material;
   if (!shootTexture) {
-    levels ??= mipmaps(paintShoot(seeded(2412)));
+    levels ??= paintShoot();
     const t = new THREE.DataTexture(levels[0].data, TEX, TEX, THREE.RGBAFormat, THREE.UnsignedByteType);
     t.mipmaps = levels;
     t.generateMipmaps = false;
@@ -246,13 +86,7 @@ export function firMaterial(): THREE.MeshStandardMaterial {
     shootTexture = t;
   }
   const m = softCut(new THREE.MeshStandardMaterial({ map: shootTexture, alphaTest: CUT, side: THREE.DoubleSide, vertexColors: true, roughness: 0.82 }));
-  m.onBeforeCompile = (shader) => {
-    // The same normal on both sides of a card: the crown's, not the card's face turned to the eye.
-    shader.fragmentShader = shader.fragmentShader.replace(
-      '#include <normal_fragment_begin>',
-      '#include <normal_fragment_begin>\n#ifdef DOUBLE_SIDED\nnormal *= faceDirection;\nnonPerturbedNormal = normal;\n#endif',
-    );
-  };
+  m.onBeforeCompile = (shader) => needles(shader);
   m.customProgramCacheKey = () => 'firCards';
   material = snowy(m, { amount: 0.85, steep: true });
   return material;
@@ -296,6 +130,25 @@ export class FirCards {
     }
   }
 
+  /** The dark in the middle of the crown, so that you see no trunk and no sky through it: a rough cone, all of it one spot of the picture's twig. */
+  core(): void {
+    const [sides, rows, first] = [9, 11, this.pos.length / 3];
+    for (let j = 0; j <= rows; j++) {
+      const y = CROWN_FROM + 0.02 + (FIR_H - 0.95 - CROWN_FROM) * (j / rows);
+      for (let i = 0; i <= sides; i++) {
+        const a = ((i % sides) / sides) * Math.PI * 2, r = j === 0 ? 0.12 : firRadius(y) * (0.4 + 0.1 * Math.sin(a * 3 + j * 2.1)), shade = 0.1 + 0.05 * Math.sin(a * 2 + j * 1.7);
+        this.pos.push(Math.cos(a) * r, y, Math.sin(a) * r);
+        this.nor.push(Math.cos(a) * 0.85, 0.3, Math.sin(a) * 0.85);
+        this.uv.push(0.5, 0.3);
+        this.col.push(shade, shade, shade);
+        if (i < sides && j < rows) {
+          const k = first + j * (sides + 1) + i;
+          this.idx.push(k, k + sides + 1, k + 1, k + 1, k + sides + 1, k + sides + 2);
+        }
+      }
+    }
+  }
+
   get count(): number {
     return this.idx.length / 12;
   }
@@ -312,23 +165,16 @@ export class FirCards {
   }
 }
 
-/** The tree's size: to the top of the leading shoot (the topper above it), and the crown's lowest branches. */
-export const FIR_H = 8.2;
-const CROWN_FROM = 0.78;
 /** The box of boards round the foot: its radius (to the boards' outside) and height. */
 export const BOX_R = 0.95;
 const BOX_H = 0.58;
-
-/** The crown's outline: its radius at a height above the ground (to the branch tips). */
-export function firRadius(y: number): number {
-  const f = (y - CROWN_FROM) / (FIR_H - CROWN_FROM);
-  return f < 0 || f > 1 ? 0 : 2.3 * Math.pow(1 - f, 0.92) + 0.06;
-}
 
 /** Spots on the tree (in its own frame, the trunk's foot at the origin) for the lights and baubles. */
 export interface FirSpots {
   /** Branch tips, outermost first along each branch: where a bulb or a bauble can hang */
   tips: THREE.Vector3[];
+  /** The branches themselves: world/firFine.ts grows the crown on them that you see from close by */
+  limbs: Limb[];
 }
 
 const v3 = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
@@ -357,8 +203,12 @@ function crown(rand: () => number, spots: FirSpots): THREE.BufferGeometry {
   const branch = (y: number, a: number, reach: number, rise: number, small: boolean) => {
     const out2 = v3(Math.cos(a), 0, Math.sin(a));
     const across = v3(-Math.sin(a), 0, Math.cos(a));
-    const sag = reach * 0.1 * (1 - y / FIR_H);
-    const at = (s: number, p: THREE.Vector3) => p.set(out2.x * reach * s, y + rise * s - sag * Math.sin(Math.PI * s), out2.z * reach * s);
+    const limb: Limb = { y, a, reach, rise, small };
+    spots.limbs.push(limb);
+    const at = (s: number, p: THREE.Vector3) => {
+      const [far, up] = limbAt(limb, s);
+      return p.set(out2.x * far, up, out2.z * far);
+    };
     const n = Math.max(1, Math.round(reach / (small ? 0.32 : 0.26)));
     const cardLen = Math.min(0.5, Math.max(0.24, (reach / n) * 1.7));
     const deep = (s: number) => 0.5 + 0.5 * s; // darker towards the trunk
@@ -373,7 +223,7 @@ function crown(rand: () => number, spots: FirSpots): THREE.BufferGeometry {
       side.copy(across).applyAxisAngle(dir, roll);
       const s1 = s0 + span;
       const lift = y / FIR_H;
-      cards.card(base, dir, side, cardLen, cardLen * (0.8 + rand() * 0.2), -0.05 - rand() * 0.06 + lift * 0.05, [deep(s0) * 0.78, deep(s1) * (1.0 + rand() * 0.12)], tone(), out);
+      cards.card(base, dir, side, cardLen * 1.08, cardLen * (1.15 + rand() * 0.25), -0.05 - rand() * 0.06 + lift * 0.05, [deep(s0) * 0.78, deep(s1) * (1.0 + rand() * 0.12)], tone(), out);
       // Side shoots fanning out from the branch's outer part, a little lower.
       if (s0 > 0.25) {
         for (const k of [-1, 1]) {
@@ -385,8 +235,8 @@ function crown(rand: () => number, spots: FirSpots): THREE.BufferGeometry {
           dir.normalize();
           side.crossVectors(UP, dir).normalize().applyAxisAngle(dir, (rand() - 0.5) * 0.8);
           at(s0 + 0.1 * rand(), base);
-          const l = cardLen * (0.55 + rand() * 0.3);
-          cards.card(base, dir, side, l, l * 0.85, -0.04, [deep(s0) * 0.72, deep(s1) * (0.95 + rand() * 0.12)], tone(), outSide);
+          const l = cardLen * (0.72 + rand() * 0.36);
+          cards.card(base, dir, side, l, l * 1.05, -0.04, [deep(s0) * 0.72, deep(s1) * (0.95 + rand() * 0.12)], tone(), outSide);
         }
       }
       // Below the lower two thirds' branches, shoots hanging out and down: from the side the tree reads full.
@@ -396,7 +246,7 @@ function crown(rand: () => number, spots: FirSpots): THREE.BufferGeometry {
         dir.normalize();
         side.crossVectors(UP, dir).normalize();
         at(s0 + 0.05, base);
-        const l = cardLen * (0.6 + rand() * 0.25);
+        const l = cardLen * (0.85 + rand() * 0.35);
         cards.card(base, dir, side, l, l * 0.9, 0.03, [deep(s0) * 0.62, deep(s1) * 0.9], tone(), outLow);
       }
     }
@@ -428,10 +278,20 @@ function crown(rand: () => number, spots: FirSpots): THREE.BufferGeometry {
       base.set(Math.cos(a) * r, y - 0.1, Math.sin(a) * r);
       dir.set(-Math.sin(a), 0, Math.cos(a));
       base.addScaledVector(dir, -0.3);
-      const l = Math.max(0.3, Math.min(0.75, r * 1.2));
-      cards.card(base, dir, side.set(0, 1, 0), l, Math.min(0.5, gap * 1.6), 0, [0.42, 0.5], tone(), outLow);
+      const l = Math.max(0.3, Math.min(1, r * 1.5));
+      cards.card(base, dir, side.set(0, 1, 0), l, Math.min(0.75, gap * 2.2), 0, [0.42, 0.5], tone(), outLow);
     }
     y += gap;
+  }
+  cards.core();
+  // And over it, like tiles, shoots hanging close round the trunk: from beside the tree the dark is needles too.
+  const drip = new THREE.Color(1, 1, 1), hang = v3(0, -1, 0);
+  for (let i = 0; i < 132; i++) {
+    const f = (i + 0.5) / 132, yy = CROWN_FROM + 0.55 + (FIR_H - 1.5 - CROWN_FROM) * f ** 1.25, a = i * 2.39996, r = firRadius(yy) * (0.42 + 0.13 * ((i * 0.618) % 1));
+    const l = 0.55 + 0.35 * (1 - f), shade = 0.3 + 0.16 * ((i * 0.382) % 1);
+    dir.set(Math.cos(a) * 0.35, -1, Math.sin(a) * 0.35).normalize();
+    side.set(-Math.sin(a), 0, Math.cos(a)).applyAxisAngle(hang, ((i * 0.731) % 1) - 0.5);
+    cards.card(base.set(Math.cos(a) * r, yy, Math.sin(a) * r), dir, side, l, l * 1.05, 0.05, [shade * 0.7, shade * 1.35], drip, outLow);
   }
   // The leading shoot: a few upright cards round the trunk's tip, under the topper.
   for (let i = 0; i < 4; i++) {
@@ -515,6 +375,8 @@ function star(): THREE.BufferGeometry {
 
 export interface Fir {
   group: THREE.Group;
+  /** The crown of needle cards (from close by, on Medium and up, world/firFine.ts takes its place) */
+  needles: THREE.Mesh;
   /** The topper's material (it glows at night) and where its middle is, in the tree's frame */
   starMaterial: THREE.MeshStandardMaterial;
   starAt: THREE.Vector3;
@@ -535,7 +397,7 @@ export function buildFir(seed: number, face: number): Fir {
   const rand = seeded(seed);
   const group = new THREE.Group();
   group.name = 'christmas-fir';
-  const spots: FirSpots = { tips: [] };
+  const spots: FirSpots = { tips: [], limbs: [] };
   const needles = new THREE.Mesh(crown(rand, spots), firMaterial());
   const trunk = new THREE.Mesh(wood(rand), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.88 }));
   // Baubles: a modest number on the branch tips of the lower three quarters, big ones as on a village tree.
@@ -581,5 +443,5 @@ export function buildFir(seed: number, face: number): Fir {
     o.receiveShadow = true;
     group.add(o);
   }
-  return { group, starMaterial, starAt, spots, baubles: { glass, dull, glossyN, at } };
+  return { group, needles, starMaterial, starAt, spots, baubles: { glass, dull, glossyN, at } };
 }

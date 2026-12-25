@@ -3,7 +3,9 @@ import { buildMarket, type Market } from './christmasMarket';
 import { binRing, BINS, CHALETS, chaletRing, TABLES, tableRing } from '../../shared/christmasMarket.mjs';
 import type { World } from './collision';
 import { stands } from './marketStands';
-import { buildFir, FIR_H, firRadius, paintFir, seeded, type Fir } from './firTree';
+import type { FirFine } from './firFine';
+import { windString } from './firShoot';
+import { buildFir, FIR_H, firLights, paintFir, seeded, type Fir } from './firTree';
 import { mood } from './mood';
 
 /**
@@ -154,6 +156,10 @@ export class Christmas {
   private treeWanted = true;
   private starMat: THREE.MeshStandardMaterial | null = null;
   private fir: Fir | null = null;
+  /** The tree as it is from close by (world/firFine.ts), asked for the first time you come near it on Medium and up */
+  private fine: FirFine | 'asked' | null = null;
+  private treeLights = new Float32Array();
+  private strung = 0;
   private baubleView: { baubles: Fir['baubles']; tree: THREE.Object3D } | null = null;
   private market: Market | null = null;
   private marketWanted = true;
@@ -229,21 +235,16 @@ export class Christmas {
     this.tree.position.set(x, this.ground, z);
     this.tree.add(fir.group);
     const rand = seeded(2512);
-    // A long string wound round the crown from the top down, its bulbs among the outer needles; a few twinkle.
-    const turns = 8.5;
-    const n = 430;
-    for (let i = 0; i < n; i++) {
-      const u = i / n;
-      const y = TREE_H - 0.55 - u * (TREE_H - 1.45);
-      const r = firRadius(y) * (0.93 + rand() * 0.06);
-      const a = u * turns * Math.PI * 2 + (rand() - 0.5) * 0.08;
-      out.push({ x: x + Math.cos(a) * r, y: this.ground + y + (rand() - 0.5) * 0.08, z: z + Math.sin(a) * r, c: WARM, tw: rand() < 0.12 ? 0.2 + rand() * 0.8 : 0, scale: 0.62 });
-    }
+    // A long string wound round the crown from the top down, laid over the branches; a few of its bulbs twinkle.
+    const string = windString(fir.spots.limbs, 430, 8.5);
+    for (let i = 0; i < string.length; i += 3) out.push({ x: x + string[i], y: this.ground + string[i + 1], z: z + string[i + 2], c: WARM, tw: rand() < 0.12 ? 0.2 + rand() * 0.8 : 0, scale: 0.62 });
+    this.strung = out.length;
     // And bulbs on about half of the branch tips, a little in under their needles.
     for (const p of fir.spots.tips) {
       if (p.y < 1.0 || rand() < 0.5) continue;
       out.push({ x: x + p.x * 0.95, y: this.ground + p.y + 0.02, z: z + p.z * 0.95, c: WARM, tw: 0, scale: 0.62 });
     }
+    this.treeLights = new Float32Array(out.flatMap((p) => [p.x - x, p.y - this.ground, p.z - z]));
     out.push({ x, y: this.ground + fir.starAt.y, z, c: GOLD, tw: 0, scale: 6 }); // the star's glow
   }
 
@@ -276,9 +277,9 @@ export class Christmas {
 
   /**
    * Each frame: whether it is the season (world/season.ts), the camera, and the height of the picture in pixels (for
-   * how wide a far bulb is kept).
+   * how wide a far bulb is kept); `fine`: whether the preset has the tree's close version (Medium and up, never a phone).
    */
-  update(dt: number, season: boolean, camera: THREE.PerspectiveCamera, pixelsHigh: number): void {
+  update(dt: number, season: boolean, camera: THREE.PerspectiveCamera, pixelsHigh: number, fine = false): void {
     if (season && this.villageIn && !this.built) void this.build();
     const on = season && !!this.bulbs;
     this.on = on;
@@ -317,8 +318,21 @@ export class Christmas {
     this.uniforms.time.value += dt;
     this.uniforms.pixel.value = (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2)) / Math.max(1, pixelsHigh);
     if (this.starMat) this.starMat.emissiveIntensity = 0.1 + 1.6 * dim;
+    firLights.value = 1.5 * dim * dim;
+    this.closeTree(camera, fine);
     stands.glow = Math.min(1, Math.max(mood.night, mood.overcast * 0.35, mood.wet * 0.3));
     this.market?.setGlow(stands.glow);
+  }
+
+  /** The tree from close by: grown the first time you are within 90 m of it, shown within 40. */
+  private closeTree(camera: THREE.Camera, fine: boolean): void {
+    const { fir } = this, far = Math.hypot(camera.position.x - TREE_AT.x, camera.position.y - this.ground - TREE_H * 0.4, camera.position.z - TREE_AT.z);
+    if (!fir) return;
+    if (fine && !this.fine && far < 90) {
+      this.fine = 'asked';
+      void import('./firFine').then(({ FirFine }) => (this.fine = new FirFine(fir, this.treeLights, this.strung, this.precompile)));
+    }
+    if (this.fine && this.fine !== 'asked') this.fine.update(far, fine);
   }
 
   /** Lit now (for the checks). */

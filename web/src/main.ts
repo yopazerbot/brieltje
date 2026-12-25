@@ -5727,7 +5727,7 @@ renderer.setAnimationLoop((now: number) => {
     } : null, !cockpit?.on);
   }
   bikes.update(dt, camera.position);
-  christmas.update(dt, seasonNow().christmas, camera, renderer.domElement.height);
+  christmas.update(dt, seasonNow().christmas, camera, renderer.domElement.height, !phone && quality !== 'low');
   sinterklaas.update(dt, camera, driving || riding || horses.mounted >= 0 || bikes.mounted ? null : { x: player.x, z: player.z }, !menu.open, { w: window.innerWidth, h: window.innerHeight });
   sintMaarten.update(dt, camera, driving || riding || horses.mounted >= 0 || bikes.mounted ? null : { x: player.x, z: player.z }, !menu.open, { w: window.innerWidth, h: window.innerHeight }, villagers);
   santa.update(dt, camera, driving || riding || horses.mounted >= 0 || bikes.mounted ? null : { x: player.x, z: player.z }, !menu.open, { w: window.innerWidth, h: window.innerHeight });
