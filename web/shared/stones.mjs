@@ -47,7 +47,7 @@ export const STONE = {
   spare: 8000,
   /** ms at most a player's own delay counts: a stone hits where their own page shows it (Horde.fly) */
   lag: 300,
-  /** The first wave with one; per how many players one may be up at once, and the most; the most of a wave that throw */
+  /** The first wave with one; per how many players one may be up at once, and the most (of stones in the air too); the most of a wave that throw */
   from: 4,
   per: 3,
   most: 5,

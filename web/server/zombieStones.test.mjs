@@ -251,7 +251,7 @@ test('resource exhaustion: however long nobody shoots one, there are never more 
     for (const p of f.game.players.values()) p.ws.length = 0;
   }
   assert.ok(up <= throwersUp(30) && up > 0, `${up} throwers up at once`);
-  assert.ok(most <= STONE.most * 1.5, `${most} stones up at once`);
+  assert.ok(most <= STONE.most && most > 1, `${most} stones up at once`);
   assert.ok(told < (3000 * 50) / STONE.every[0] * STONE.most + STONE.most, `${told} stones in 150 s`);
 });
 

@@ -3093,12 +3093,17 @@ export class Horde {
     return [z.x + (dz / d) * 2 * z.side, z.z - (dx / d) * 2 * z.side, 0.6];
   }
 
-  /** Whether a stone may go at player `p` now: none on its way to them (nor an arm back for one), and they are in the game a while. */
+  /** Whether a stone may go at player `p` now: none on its way to them (nor an arm back for one), they are in the game a while, and there are never more than STONE.most on their way. */
   mayThrow(p, now) {
     if (p.safe || now - (this.went.get(p.name)?.since ?? now) < STONE.spare) return false;
     for (const s of this.stones.values()) if (s.name === p.name && (now - s.at) / 1000 < s.end + 0.6) return false;
-    for (const q of this.zombies.values()) if (q.aim?.name === p.name && !q.struck && q.act !== 'down') return false;
-    return true;
+    let up = this.stones.size;
+    for (const q of this.zombies.values()) {
+      if (!q.aim || q.struck || q.act === 'down') continue;
+      if (q.aim.name === p.name) return false;
+      up++;
+    }
+    return up < STONE.most;
   }
 
   /** What stands here for a stone: the place's blocks (made once for all the games there), this game's cars, the shut doors, the roofs, the ground. */
