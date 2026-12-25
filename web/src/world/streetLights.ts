@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { Surroundings } from './houseData';
 import { terrain } from './terrain';
-import { LAMP_FALL, LAMP_SHARE, lampSpots, patchLampLight, POOL_REACH, setLampSpots, SLOTS, type LampSpot } from './lampLight';
+import { LAMP_FALL, LAMP_SHARE, lampSpots, patchLampLight, type Pitch, POOL_REACH, setFlood, setLampSpots, SLOTS, type LampSpot } from './lampLight';
 import { outside } from './roomHoles';
 
 /**
@@ -199,6 +199,11 @@ export class StreetLights {
     if (!this.group.visible) return;
     this.uniforms.strength.value = this.on;
     this.poolStrength.value = (this.on * LAMP_GROUND) / this.fill;
+  }
+
+  /** Floodlights on a pitch: `times` as bright on what stands there as the light the ground has without them (0: out). */
+  flood(pitch: Pitch, times: number): void {
+    setFlood(pitch, this.slots ? times * this.fill : 0);
   }
 
   /** The rooms of `house`, the outlines of their floors (world x, z): no pool lies in them. */

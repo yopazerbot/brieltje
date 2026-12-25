@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import FC from '../../shared/football.json';
 import { airClear } from './airHaze';
+import type { Pitch } from './lampLight';
 import { PARK_BOX, PUDDLES, parkCanvas, pitchCanvas, twigCanvas } from './footballPaint';
 import { grassMaterial } from './houseMeshes';
 import { barkMaterial } from './leafCards';
@@ -23,7 +24,8 @@ import type { Prism, VillageData } from './houseData';
  * - the nets and the mesh fences: a mesh drawn in code, see-through;
  * - the floodlights, from dusk on (world/mood.ts `night`): the lamps' faces glow, a glow round each (the bloom
  *   picks it up) and the pitch is lit as one pool of light on the grass that brightens what is there (as the street
- *   lamps' pools: no real lights, so nothing else pays for it). Every value stays far under the half floats' end;
+ *   lamps' pools: no real lights, so nothing else pays for it); the players and the goals on it have the same light
+ *   from world/lampLight.ts (`flood`). Every value stays far under the half floats' end;
  * - a goal on its pitch (shared/ball.mjs 'fc') swells the net.
  * The training, the spectators and the sounds are world/footballLife.ts.
  */
@@ -65,6 +67,10 @@ const glowFragment = /* glsl */ `
     float glow = (exp(-r * r * 10.0) * 3.0 + exp(-r * r * 2.0) * 0.4) * (1.0 - smoothstep(0.6, 1.0, r));
     gl_FragColor = vec4(color * glow * strength, 1.0);
   }`;
+/** The floodlights' light over the night's own; and m from the pitch within which those on it have it too, and over which it comes in */
+const FLOOD = 7;
+const FLOOD_NEAR = 220;
+const FLOOD_FADE = 60;
 // The pitch under the floodlights: what is drawn there times one plus the light (as the street lamps' pools). From far off
 // most of what is drawn there is haze, which the lamps don't light: `lawn` is the part that is the lawn itself. Without it
 // the haze was lit eight times over, and the pitch was a white lozenge on the horizon in every view from the air.
@@ -92,7 +98,7 @@ const poolFragment = /* glsl */ `
       hot += exp(-dot(d, d));
     }
     float light = inU * inW * (0.72 + 0.28 * min(hot, 1.5));
-    gl_FragColor = vec4(color * light * strength * lawn * 7.0, 1.0);
+    gl_FragColor = vec4(color * light * strength * lawn * ${FLOOD.toFixed(1)}, 1.0);
   }`;
 /** How bright the unlit lawn is beside the haze, by night and at dusk alike: both have their light from the same sky. */
 const LAWN = 0.15;
@@ -220,6 +226,9 @@ export class FootballGround {
   private puddles: THREE.Mesh | null = null;
   /** How bright the floodlights are now, 0 to 1 (world/footballLife.ts reads it: the evening training). */
   lit = 0;
+  /** Their light on what stands on the pitch, for world/streetLights.ts `flood`: where, and how many times the night's own it is now */
+  readonly pitchAt: Pitch;
+  flood = 0;
   /** The ground's level (the origin's ground, house.ground plus the relief there). */
   readonly y: number;
 
@@ -227,6 +236,7 @@ export class FootballGround {
   constructor(private ground: number, private phone: boolean, private coarse: () => boolean = () => phone, private renderer?: THREE.WebGLRenderer) {
     this.group.name = 'football ground';
     this.y = ground + terrain.height(S.centre[0], S.centre[1]);
+    this.pitchAt = { x: S.centre[0], y: this.y, z: S.centre[1], way: [U[0], U[1]], half: [S.length / 2 + 2, S.width / 2 + 2] };
     this.group.add(this.pitch());
   }
 
@@ -365,6 +375,8 @@ export class FootballGround {
     this.lit = on;
     this.uniforms.strength.value = on;
     this.poolUniforms.strength.value = on;
+    const far = eye ? Math.hypot(eye.x - S.centre[0], eye.z - S.centre[1]) : Infinity;
+    this.flood = on * FLOOD * 0.85 * Math.min(1, Math.max(0, (FLOOD_NEAR + FLOOD_FADE - far) / FLOOD_FADE));
     if (this.pool) this.pool.visible = on > 0.01;
     if (this.glows) this.glows.visible = on > 0.01;
     if (this.lampMat) this.lampMat.emissiveIntensity = on * 6;

@@ -12,9 +12,19 @@ test('a lamp set after a material was built is in that material', () => {
   const lamps = [{ x: 3, y: 6, z: 0, strength: 50 }, { x: 0, y: 6, z: 9, strength: 50 }];
   setLampSpots(lamps, new THREE.Vector3(0, 1.7, 0), 1);
   assert.deepEqual([...material.lampSpots.value.slice(0, 7)].map(Math.round), [3, 6, 0, 50, 0, 6, 9]);
-  assert.equal(material.lampSpots.value.length, SLOTS * 4);
+  assert.equal(material.lampSpots.value.length, (SLOTS + 2) * 4); // the floodlights' eight after the slots
   setLampSpots(lamps, new THREE.Vector3(500, 1.7, 0), 1);
   assert.ok(material.lampSpots.value.every((v) => v === 0), 'out of reach: every slot empty');
+});
+
+test('the floodlights stand after the lamps, and stay when those change', async () => {
+  const { lampSpots, setFlood } = await import('./lampLight.ts');
+  const pitch = { x: -350, y: -5, z: -1200, way: [0.6, 0.8], half: [50, 30] };
+  setFlood(pitch, 4);
+  setLampSpots([{ x: 0, y: 6, z: 0, strength: 50 }], new THREE.Vector3(500, 1.7, 0), 1);
+  assert.deepEqual([...lampSpots.value.slice(SLOTS * 4)].map((v) => +v.toFixed(2)), [-350, -5, -1200, 4, 0.6, 0.8, 50, 30]);
+  setFlood(pitch, 0);
+  assert.equal(lampSpots.value[SLOTS * 4 + 3], 0);
 });
 
 test('the ground takes the lamps\' light in the materials, and the pools know how much of it', async () => {

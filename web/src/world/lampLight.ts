@@ -24,6 +24,10 @@ import * as THREE from 'three';
  * Measured at night on this PC's integrated chip, on and off alternated, at the church square (19 Nov 2026, the chip
  * shared with other work): on Medium within the runs' own spread (about 40 ms a frame either way), on High about 2 ms
  * of 55 more; on the separate chip at High, 0.2 ms of 5, within the spread.
+ *
+ * The floodlights of the football ground stand in the same array, after the slots (setFlood): they reach four times as far
+ * as a street lamp, so they are not four more of those but one even light over the pitch, on whoever and whatever stands
+ * on it. The grass has it from its own pool (world/footballGround.ts), and until 25 Dec 2026 the players on it were black.
  */
 
 /** How many lamps light things at once, at most: the nearest to the eye. */
@@ -33,8 +37,8 @@ const REACH = 32;
 /** Metres: a lamp fades out over this much as a nearer one takes its slot. */
 const FADE = 10;
 
-/** Four numbers a slot: the lamp's head (x, y, z, in the world) and its strength (0: none). Shared by every lit material. */
-const spots = new Float32Array(SLOTS * 4);
+/** Four numbers a slot: the lamp's head (x, y, z, in the world) and its strength (0: none); then the floodlights' eight. Shared by every lit material. */
+const spots = new Float32Array((SLOTS + 2) * 4);
 
 /** A lamp's light on level ground reaches this many times its head's height, fading softly all the way. */
 export const POOL_REACH = 2.6;
@@ -50,7 +54,7 @@ float lampFall( float q ) {
 `;
 
 const PARS = /* glsl */ `
-uniform vec4 lampSpots[ ${SLOTS} ];
+uniform vec4 lampSpots[ ${SLOTS + 2} ];
 #ifndef LAMP_FALL
 #define LAMP_FALL
 ${LAMP_FALL}
@@ -62,7 +66,7 @@ ${LAMP_FALL}
  * the materials light already, 0 to 1. `lampOn`: the strength all lamps have now, that the slots were filled with.
  */
 export const LAMP_SHARE = /* glsl */ `
-uniform vec4 lampSpots[ ${SLOTS} ];
+uniform vec4 lampSpots[ ${SLOTS + 2} ];
 uniform float lampOn;
 float lampShare( vec3 lamp ) {
   if ( lampOn <= 0.0 || lamp.z <= 0.0 ) return 0.0;
@@ -108,6 +112,15 @@ const LIGHT = (lamp: THREE.Color) => /* glsl */ `
       }
       irradiance += vec3( ${lamp.r.toFixed(3)}, ${lamp.g.toFixed(3)}, ${lamp.b.toFixed(3)} ) * lampSum;
     }
+  }
+  if ( lampSpots[ ${SLOTS} ].w > 0.0 ) {
+    // The pitch's floodlights, a mast at each corner: from all four sides at once, a little more from the nearer ones.
+    vec4 pitch = lampSpots[ ${SLOTS + 1} ];
+    vec3 at = cameraPosition + geometryPosition * mat3( viewMatrix ) - lampSpots[ ${SLOTS} ].xyz, side = geometryNormal * mat3( viewMatrix );
+    vec2 on = vec2( dot( at.xz, pitch.xy ), at.z * pitch.x - at.x * pitch.y ) / pitch.zw, faces = vec2( dot( side.xz, pitch.xy ), side.z * pitch.x - side.x * pitch.y );
+    float over = smoothstep( 0.02, 0.1, at.y ) * ( 1.0 - smoothstep( 4.0, 9.0, at.y ) ) * ( 1.0 - smoothstep( 1.0, 1.2, max( abs( on.x ), abs( on.y ) ) ) );
+    over *= 1.0 - smoothstep( 0.88, 0.97, side.y ) * ( 1.0 - smoothstep( 0.4, 0.9, at.y ) ); // the ground beside it lies a little higher, and has the pool
+    irradiance += vec3( 0.92, 0.96, 1.0 ) * lampSpots[ ${SLOTS} ].w * over * ( dot( abs( faces ) + 0.5 * faces * on, vec2( 0.85, 0.65 ) ) + 0.5 * max( side.y, 0.0 ) );
   }
 #endif
 `;
@@ -175,5 +188,19 @@ export function setLampSpots(lamps: readonly LampSpot[], eye: THREE.Vector3, on:
     spots[n + 3] = w;
     n += 4;
   }
-  spots.fill(0, n);
+  spots.fill(0, n, SLOTS * 4);
+}
+
+/** A pitch with floodlights at its corners: its middle (y: the grass), the way it lies (a unit vector on the plan), and half its length and width (m). */
+export interface Pitch {
+  x: number;
+  y: number;
+  z: number;
+  way: readonly [number, number];
+  half: readonly [number, number];
+}
+
+/** Each frame: the floodlights' light on what stands on their pitch (0: out, far away, or on Low and phones). */
+export function setFlood(p: Pitch, strength: number): void {
+  spots.set([p.x, p.y, p.z, strength > 0.001 ? strength : 0, p.way[0], p.way[1], p.half[0], p.half[1]], SLOTS * 4);
 }
