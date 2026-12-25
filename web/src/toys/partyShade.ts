@@ -43,11 +43,12 @@ uniform float hlParty; // how far the hall is the party's (0 to 1)
 uniform vec2 hlTurn;   // the ball's turn (rad); s of the drift
 uniform vec3 hlInk[ 5 ];
 vec3 hlWash( vec3 p );
-// The light of the café's own lamps, seen at \`p\`: a glow in the party's colours, most of it gone close by the lamps.
+// The light of the café's own lamps, seen at \`p\`: in the party's colours, some of it gone, most close by the lamps (the inks
+// halve it; what stood round the lit spots was black until 25 Dec 2026).
 vec3 hlDim( vec3 c, vec3 p ) {
   if ( hlParty <= 0.0 ) return c;
   float l = dot( c, vec3( 0.2126, 0.7152, 0.0722 ) );
-  return mix( c, 1.02 * l / ( 1.0 + 0.2 * l ) * hlWash( p ), hlParty );
+  return mix( c, 1.7 * l / ( 1.0 + 0.2 * l ) * hlWash( p ), hlParty );
 }
 `;
 
@@ -65,7 +66,7 @@ vec3 hlGlow( vec3 c, vec3 p ) {
   int i = int( k ) % 5;
   vec3 own = mix( hlInk[ i ], hlInk[ ( i + 1 ) % 5 ], smoothstep( 0.3, 0.7, fract( k ) ) );
   float l = dot( c, vec3( 0.2126, 0.7152, 0.0722 ) );
-  return mix( c, l * ( p.y > 2.3 ? 0.17 * own : 0.24 * hlWash( p ) ), hlParty );
+  return mix( c, l * ( p.y > 2.3 ? 0.22 * own : 0.32 * hlWash( p ) ), hlParty );
 }
 `;
 
@@ -94,7 +95,7 @@ vec3 hlSpots( vec3 p, vec3 n ) {
     float off = length( cross( v, 2.0 * facing * m - l ) ) * far, wide = 0.018 + 0.0078 * far;
     sum += hlInk[ i ] * facing * ( 0.8 + 0.8 * odd.x ) * ( 1.0 - smoothstep( wide * 0.45, wide, off ) );
   }
-  return sum * on * 5.4 * smoothstep( 0.3, 1.5, far ) / ( 1.0 + 0.035 * far * far );
+  return sum * on * 6.6 * smoothstep( 0.3, 1.5, far ) / ( 1.0 + 0.035 * far * far );
 }
 // The lights on the ball, seen in one of its mirrors (\`n\`: the way it faces, on screen).
 vec3 hlGlint( vec3 n ) {
@@ -116,7 +117,7 @@ export const PLACES = [
   ['totalEmissiveRadiance += spGlow * SP_LAMPS( spRoom ) * RECIPROCAL_PI;', 'totalEmissiveRadiance += ( hlGlow( spGlow, vRoom ) + hlGlint( normal ) ) * SP_LAMPS( spRoom ) * RECIPROCAL_PI;'],
 ] as const;
 /** And on Low, where a thing is drawn as its colour times the light: a little more of it, for want of the ball's spots and the stage's lamps. */
-export const PLACES_LOW = [[PLACES[0][0], 'vec3 light = hlDim( SP_LAMPS( spRoom ) * a, vRoom ) * ( 1.0 + 0.45 * hlParty );'], ['light * RECIPROCAL_PI + spGlow * SP_LAMPS( spRoom ) * RECIPROCAL_PI;', 'light * RECIPROCAL_PI + hlGlow( spGlow, vRoom ) * SP_LAMPS( spRoom ) * RECIPROCAL_PI;']] as const;
+export const PLACES_LOW = [[PLACES[0][0], 'vec3 light = hlDim( SP_LAMPS( spRoom ) * a, vRoom ) * ( 1.0 + 0.15 * hlParty );'], ['light * RECIPROCAL_PI + spGlow * SP_LAMPS( spRoom ) * RECIPROCAL_PI;', 'light * RECIPROCAL_PI + hlGlow( spGlow, vRoom ) * SP_LAMPS( spRoom ) * RECIPROCAL_PI;']] as const;
 
 /** The party's light now. */
 export class PartyShade {

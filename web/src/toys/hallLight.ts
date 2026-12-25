@@ -26,11 +26,11 @@ const STRONG = 13;
 /** m: it reaches the people on the stage, not those behind the hall's wall */
 const REACH = 4.6;
 /** The party's: how strong the stage's lamps are then (cd); on the figures, where (along the front, over the floor, into the building), how strong and how far; and what is left of the light round them */
-const SHOW = 8;
+const SHOW = 14;
 const FLOOR = [[5.4, 2.4, 21.2], [10.2, 2.4, 21.2]] as const;
-const DANCE = 6.5;
+const DANCE = 10;
 const WIDE = 5.3;
-const FILL = 0.8;
+const FILL = 1.2;
 /** The cone: whole within so many degrees of its middle, nothing left beyond */
 const CONE = [7, 24] as const;
 /** s for a lamp to come up, to go down, and that it stays on after them */
