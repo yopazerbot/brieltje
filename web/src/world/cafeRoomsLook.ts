@@ -30,8 +30,8 @@ const BOUNCE = 17;
 const SKY = new THREE.Color(0.86, 0.93, 1).multiplyScalar(11);
 /** The panorama's sky was 5 times as strong beside the lamps' as the light's own (tools/sparrenhof_pack.py SKY_SEEN) */
 const SKY_SEEN = 5;
-/** A home's lamps by day (PackHead byDay): beside the daylight the eye takes half of their colour out of them, in the evening none. */
-const DAY_HUE = new THREE.Color(0.92, 1.01, 1.18), WHITE = new THREE.Color(1, 1, 1);
+/** A home's lamps (PackHead byDay) as eyes that are used to their colour take them: white walls are cream in their light, not brown. */
+const USED_TO = new THREE.Color(0.93, 1.005, 1.17);
 
 const VERT_PARS = /* glsl */ `
 #ifdef SP_SHELL
@@ -654,7 +654,7 @@ export class CafeRoomsLook {
     const lamps = LAMPS * (0.92 - 0.42 * night) * (this.byDay ? 1 : lit); // the eye opens up at night (world/weather.ts)
     if (this.byDay) this.byDay.forEach((v, i) => (this.on[i] = v + (1 - v) * lit));
     this.evening.value = this.byDay ? lit : 1;
-    if (this.byDay) this.hue.value.copy(DAY_HUE).lerp(WHITE, lit);
+    if (this.byDay) this.hue.value.copy(USED_TO);
     (u.spGain.value as THREE.Vector3).set(lamps, FLAMES * (0.92 - 0.42 * night) * this.flicker, BOUNCE * sun * wide);
     (u.spDay.value as THREE.Color).copy(SKY).multiplyScalar(day);
     (u.spLampsSeen.value as THREE.Color).copy(this.hue.value).multiplyScalar(lamps / Math.PI);
