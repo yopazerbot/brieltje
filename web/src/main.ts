@@ -5731,7 +5731,7 @@ renderer.setAnimationLoop((now: number) => {
   football.update(dt, camera.position, onFoot ? { x: player.x, z: player.z, feet: player.feet, name: me?.username ?? '' } : null, net.connected);
   // The others, after the horses and bikes: a rider sits in the saddle where it is drawn this frame.
   avatars.zoom = Math.tan(THREE.MathUtils.degToRad(camera.getEffectiveFOV()) / 2) / Math.tan(THREE.MathUtils.degToRad(weapon.baseFov) / 2); // a scope: the figures as near as they look
-  avatars.tick(dt, camera.position, driving || riding || horses.mounted >= 0 || bikes.mounted ? null : { x: player.x, z: player.z });
+  avatars.tick(dt, camera.position, driving || riding || horses.mounted >= 0 || bikes.mounted ? null : player);
   // Watching: the camera on the player followed, and this page's own player with them (the place name, the map, what loads).
   if (watching && watchView) {
     const at = watchView.update(dt, camera, avatars, (n) => online.get(n) ?? '#fbf6ea', (n) => paintball.on || rules.paintball ? plural(killsOf.get(n) ?? 0, 'watch.tag', 'watch.tags', { n: killsOf.get(n) ?? 0 }) : t('watch.kills', { n: killsOf.get(n) ?? 0 }), (a, b) => world.clearance(a, b));

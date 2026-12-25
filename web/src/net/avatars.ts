@@ -15,6 +15,7 @@ import { figureShadowMesh } from '../world/figureShadows';
 import { handsUp } from './handsUp';
 import { signShare, solid, view } from './seeThrough';
 import type { Blow } from './limp';
+import { standApart } from './apart';
 import { bodyReady, buildSwat, figureRenderer, figuresPlain, hasBody, hasSwat, previewMaps, restSkeleton, SEAT_HIP, swatReady, tinted, type Body, type Clothes, type Outfit as SwatOutfit, type Pose, type TeamLook } from './swat';
 import { FLAG_COLORS } from '../../shared/flagFields.mjs';
 import type { RiderFeel } from '../world/horses';
@@ -496,8 +497,6 @@ interface Avatar {
 
 const ANGLES = [false, false, false, true, true, true] as const; // x, y, z, yaw, pitch, the way the figure faces
 const JUMP = 60; // m between two states: a teleport (the admin's turbo covers 12 m in one)
-const APART = 0.6; // m: two figures closer than this are drawn nudged apart
-const MAX_PUSH = 0.35; // m the most a figure is drawn aside
 const STAIR = 0.6; // m: the most a figure is over the ground on its way from one stair to the next (player.ts STEP_UP is 0.5)
 
 export class Avatars {
@@ -959,9 +958,10 @@ export class Avatars {
   /**
    * Every frame: each figure where its states put it at the drawing time (see track.ts), animated.
    * `eye`: the camera, for how much detail each figure gets and how big its name is drawn;
-   * `me`: where you stand on foot, so a figure you walk into steps aside rather than wrap round you.
+   * `me`: where you stand on foot, so a figure you walk into steps aside rather than wrap round you, and the way you
+   * look: one who starts on your very spot stands beside you.
    */
-  tick(dt: number, eye?: THREE.Vector3, me?: { x: number; z: number } | null): void {
+  tick(dt: number, eye?: THREE.Vector3, me?: { x: number; z: number; yaw: number } | null): void {
     const zoom = Math.min(1, Math.max(0.05, this.zoom));
     this.remake();
     const now = performance.now();
@@ -1145,11 +1145,6 @@ export class Avatars {
   }
 
   /**
-   * Figures standing in one another are drawn nudged apart (and one you walk into steps aside): a
-   * crowd at a door looks like people, not one body with eight heads. Only the drawing moves: their
-   * states, and where the server has them, stay as they are; nobody is blocked.
-   */
-  /**
    * Getting on or off a horse (`seat` with `horse`): over MOUNT_S the figure rises from where it stood beside the horse
    * and swings over into the saddle, and back down beside its shoulder (where world/horses.ts dismount puts the rider);
    * its seat (net/swat.ts) blends in with it. Seen already riding (just joined, a teleport), it is in the saddle at once;
@@ -1220,38 +1215,11 @@ export class Avatars {
     return boarded(b.out, b.seat, b.from, b.w);
   }
 
-  private apart(walkers: Avatar[], dt: number, me?: { x: number; z: number } | null): void {
-    for (const a of walkers) a.want.set(0, 0);
-    for (let i = 0; i < walkers.length; i++) {
-      const a = walkers[i];
-      for (let j = i + 1; j < walkers.length; j++) {
-        const b = walkers[j];
-        if (Math.abs(a.y - b.y) > 1.2) continue; // on another floor
-        let dx = a.x - b.x;
-        let dz = a.z - b.z;
-        let d = Math.hypot(dx, dz);
-        if (d >= APART) continue;
-        const each = (APART - d) / 2;
-        if (d < 1e-3) [dx, dz, d] = [Math.cos(i * 2.4), Math.sin(i * 2.4), 1]; // on the very same spot: some way apart
-        const f = each / d;
-        a.want.x += dx * f;
-        a.want.y += dz * f;
-        b.want.x -= dx * f;
-        b.want.y -= dz * f;
-      }
-      if (me) {
-        const dx = a.x - me.x;
-        const dz = a.z - me.z;
-        const d = Math.hypot(dx, dz);
-        if (d < APART && d > 1e-3) {
-          a.want.x += (dx / d) * (APART - d);
-          a.want.y += (dz / d) * (APART - d);
-        }
-      }
-    }
+  /** Nobody is drawn standing in another, nor in you (net/apart.ts): the figures step aside, softly. */
+  private apart(walkers: Avatar[], dt: number, me?: { x: number; z: number; yaw: number } | null): void {
+    standApart(walkers, me);
     const k = 1 - Math.exp(-dt * 6);
     for (const a of this.avatars.values()) {
-      if (a.want.length() > MAX_PUSH) a.want.setLength(MAX_PUSH);
       const before = a.push.clone();
       a.push.lerp(a.want, k);
       if (walkers.includes(a)) {
