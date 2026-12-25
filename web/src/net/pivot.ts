@@ -14,6 +14,8 @@ export const PIVOT = {
   from: 1.7, push: 9, square: -0.88, spin: 3,
   /** The whole of it (s), or until the foot it turns on is this far behind (m) */
   time: 0.36, reach: 0.6,
+  /** The way that foot falls behind is at least this long (m); the footwork goes at most this fast (parts of it a second) */
+  least: 0.2, rate: 6,
   /** The body sinks and comes up over these (s) */
   down: 0.09, up: 0.16,
   /** Sprinting: how far the hips go down (m) and the body over to the new way (rad); less slower */
@@ -66,6 +68,8 @@ export class Pivot {
   private from = 0;
   private to = 0;
   private out = 0;
+  private start = NaN;
+  private left = 0;
 
   /** Under way now. */
   get on(): boolean {
@@ -99,6 +103,8 @@ export class Pivot {
         began = true;
         this.t = 0;
         this.done = 0;
+        this.start = NaN;
+        this.left = 0;
         this.x = this.pushX / push;
         this.z = this.pushZ / push;
         this.round = spin > 0 ? 1 : -1;
@@ -123,7 +129,7 @@ export class Pivot {
       this.wasZ += (g.vz - this.wasZ) * s;
     }
     if (this.t >= 0) {
-      this.done = Math.max(this.done, smooth(this.t / PIVOT.time));
+      this.done = Math.max(this.done, Math.min(this.done + dt * PIVOT.rate, Math.max(this.left, smooth(this.t / PIVOT.time))));
       this.out = 1;
     }
     // Down into it at once, up again as the run takes over.
@@ -134,10 +140,15 @@ export class Pivot {
     return began;
   }
 
-  /** The foot it turns on is `behind` m behind the body, the new way: further along, and at PIVOT.reach over. */
+  /**
+   * The foot it turns on is `behind` m behind the body, the new way: further along, and at PIVOT.reach over. It came down
+   * ahead the old way, so it is behind from the start: what counts is what it falls behind from there. By the whole of it
+   * the stride was half way in the first frame and three quarters in the second, and the shoulders turned 28° in one.
+   */
   trails(behind: number): void {
     if (this.t < 0) return;
-    this.done = Math.max(this.done, smooth(behind / PIVOT.reach));
+    if (Number.isNaN(this.start)) this.start = Math.min(behind, PIVOT.reach - PIVOT.least);
+    this.left = smooth((behind - this.start) / (PIVOT.reach - this.start));
     if (behind >= PIVOT.reach) this.stop();
   }
 

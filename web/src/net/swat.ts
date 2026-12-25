@@ -2727,7 +2727,8 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
             if (pivot.on && l.sign === pivot.foot) {
               const round = Math.max(0, wrap(legsYaw - pivotYaw) * pivot.round);
               l.atYaw = pivotYaw + pivot.round * Math.min(ROUND.foot, round);
-              const under = l.toeHeld && !l.toeNew ? l.toeAt : l.at;
+              if (l.toeHeld && l.toeNew) continue; // its toes come down first: from there on
+              const under = l.toeHeld ? l.toeAt : l.at;
               pivot.trails((root.matrixWorld.elements[12] - under.x) * pivot.x + (root.matrixWorld.elements[14] - under.z) * pivot.z);
               continue;
             }

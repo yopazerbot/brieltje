@@ -89,8 +89,37 @@ test('the foot it turns on left too far behind lets go', () => {
   for (let i = 0; i < 40; i++) feed(-3.5, 0);
   for (let i = 1; i < 6; i++) feed(-3.5 + i * 0.5, i * 0.08);
   assert.ok(outs.on);
-  outs.trails(0.3);
+  outs.trails(0.1); // where it came down
+  assert.ok(outs.on && outs.done < 0.1);
+  for (let i = 6; i < 11; i++) {
+    outs.trails(0.4);
+    feed(-3.5 + i * 0.5, i * 0.08);
+  }
   assert.ok(outs.on && outs.done > 0.4);
   outs.trails(PIVOT.reach);
   assert.ok(!outs.on && outs.done === 1);
+});
+
+test('the foot it turns on came down ahead, so it is behind from the start: the stride goes on evenly all the same', () => {
+  for (const speed of [3.5, 2.45]) for (const ahead of [0, 0.15, 0.3, 0.45]) {
+    const pivot = new Pivot(), v = { x: 0, z: 0 }, e = { x: 0, z: 0 }, spin = { v: 0, to: NaN };
+    let yaw = 0, p = 0.3, z = 0, foot = 0, most = 0, frames = 0;
+    for (let i = 0; i < 120; i++) {
+      const way = back(60)(i);
+      footStep(v, -Math.sin(way) * speed, -Math.cos(way) * speed, DT, speed / 1.4);
+      z += v.z * DT;
+      for (const k of ['x', 'z']) e[k] += (v[k] - e[k]) * (1 - Math.exp(-DT * 12));
+      yaw = facing(yaw, 0, e.x, e.z, false, DT, spin, way);
+      const was = p;
+      if (pivot.step(DT, { vx: e.x, vz: e.z, yaw, free: true, phase: p })) foot = z - ahead;
+      p = pivot.on ? pivot.phase : (p + (Math.abs(e.z) * DT) / 2.6) % 1;
+      if (pivot.on) {
+        frames++;
+        most = Math.max(most, ((((p - was + 0.5) % 1) + 1) % 1) - 0.5);
+        pivot.trails((z - foot) * pivot.z);
+      }
+    }
+    assert.ok(most > 0 && most < 0.075, speed + ' m/s, the foot ' + ahead + ' m ahead: ' + most.toFixed(3) + ' of a stride in a frame');
+    assert.ok(frames > 8, 'over in ' + frames + ' frames');
+  }
 });
