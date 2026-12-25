@@ -38,11 +38,11 @@ if not bpy:
     from sparrenhof_kit import Kit, Palette, circle, curve, round_rect, unit
 
     # What only this furniture is made of, more than the homes' rooms (web/src/world/homeLook.ts): drawn in fineFurniture.ts.
-    OWN = ["rug_arcs", "rug_fleck", "jute", "stripe", "quilt", "opal", "emperador"]
+    OWN = ["rug_arcs", "rug_fleck", "jute", "stripe", "quilt", "opal", "emperador", "melange"]
     MINE = {
-        "walnut_top": ("#6b5545", "oak", 0.42, 0), "walnut_foot": ("#ad8069", "oak", 0.5, 0), "walnut_box": ("#7d5a41", "oak", 0.48, 0), "ash": ("#d3b795", "oak", 0.52, 0), "oak_slat": ("#b0855a", "oak", 0.52, 0),
-        "rose_oak": ("#c3a08a", "oak", 0.52, 0), "acorn": ("#c39763", "oak", 0.5, 0),
-        "boucle_cream": ("#ece7dc", "boucle", 0.98, 0), "boucle_sofa": ("#e6dccb", "boucle", 0.98, 0), "cloth_bark": ("#57493e", "linen", 0.97, 0), "cloth_dove": ("#a9a8a5", "linen", 0.95, 0), "cloth_mist": ("#c9c6bf", "linen", 0.95, 0),
+        "walnut_top": ("#806b5c", "veneer", 0.38, 0), "walnut_foot": ("#b18c78", "veneer", 0.46, 0), "walnut_box": ("#7d5a41", "oak", 0.48, 0), "ash": ("#d3b795", "oak", 0.52, 0), "oak_slat": ("#b0855a", "oak", 0.52, 0),
+        "rose_oak": ("#c3a08a", "veneer", 0.5, 0), "acorn": ("#c39763", "oak", 0.5, 0),
+        "boucle_cream": ("#efebe2", "melange", 0.98, 0), "boucle_sofa": ("#e6dccb", "boucle", 0.98, 0), "cloth_bark": ("#57493e", "linen", 0.97, 0), "cloth_dove": ("#a9a8a5", "linen", 0.95, 0), "cloth_mist": ("#c9c6bf", "linen", 0.95, 0),
         "cream_metal": ("#e6dfd2", "metal_paint", 0.42, 0), "olive_brass": ("#77692f", "metal", 0.42, 1), "white_lacquer": ("#efece6", "matt", 0.3, 0), "champagne_": ("#cdb489", "metal", 0.32, 1),
         "rug_arcs": ("#d2c4ae", "rug_arcs", 1.0, 0), "rug_fleck": ("#5b5d63", "rug_fleck", 1.0, 0), "rug_plum": ("#5d4a62", "rug_fleck", 1.0, 0), "jute": ("#c6ae86", "jute", 1.0, 0),
         "stripe": ("#f1eee7", "stripe", 0.95, 0), "quilt": ("#f0eef3", "quilt", 0.95, 0), "opal_bowl": ("#fff4e2", "opal", 0.22, 0), "emperador": ("#54382a", "emperador", 0.14, 0),

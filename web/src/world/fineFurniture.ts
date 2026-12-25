@@ -18,6 +18,9 @@ const FILE = '/models/furniture.bin';
 /** By day the lamps are on this far, at dusk all the way (as world/homeRooms.ts) */
 const LAMPS_DAY = 0.16;
 
+/** The names of those below: one that an older file doesn't know is never met in it */
+const KINDS = ['RUG_ARCS', 'RUG_FLECK', 'JUTE', 'STRIPE', 'QUILT', 'OPAL', 'EMPERADOR', 'MELANGE'].map((k) => `#ifndef K_${k}\n#define K_${k} -1\n#endif\n`).join('');
+
 /** What only this furniture is made of (OWN in the tool): patterns that count from a piece's middle, at (4, 4) metres of its grain. */
 const OWN = /* glsl */ `
   else if ( spKind == K_RUG_ARCS ) {
@@ -71,6 +74,13 @@ const OWN = /* glsl */ `
     float h = hmRise( 0.0, g, 0.09, 0.5, spLean );
     c *= ( 0.86 + 0.19 * h ) * ( 0.8 + 0.2 * smoothstep( 0.0, 0.02, seam_ ) );
     spSheen = 0.6;
+  } else if ( spKind == K_MELANGE ) {
+    // Bouclé of a pale yarn and a mossy grey one, twisted: loops of the one with the other in the hollows between them.
+    float h = hmRise( 1.0, g, 0.15, 1.1, spLean ), near = 1.0 - smoothstep( 0.002, 0.009, px );
+    float moss = smoothstep( 0.62, 0.3, h * 0.7 + spN( g * 6.1 ) * 0.42 );
+    c = mix( c * 0.86, mix( c * ( 0.72 + 0.36 * h ), c * vec3( 0.36, 0.37, 0.31 ), moss * 0.85 ), near );
+    spLean += spRise( g * 1.3 ) * 0.3;
+    spSheen = 0.8;
   } else if ( spKind == K_OPAL ) {
     // Milky glass, lit from within where its lamp is.
     spGlow = c * 5.0;
@@ -134,7 +144,7 @@ export class FineFurniture {
 
   constructor({ got, shade }: FineFile, home: LookExtra) {
     const head: FineHead = got.head;
-    this.look = new CafeRoomsLook({ ...head, rooms: ['all'] }, { lamps: none(), day: none(), seen: none(), way: none(), art: null }, new THREE.Vector3(), { ...home, things: `${home.things}${OWN}` });
+    this.look = new CafeRoomsLook({ ...head, rooms: ['all'] }, { lamps: none(), day: none(), seen: none(), way: none(), art: null }, new THREE.Vector3(), { ...home, pars: `${home.pars}${KINDS}`, things: `${home.things}${OWN}` });
     const shaded = (m: THREE.Material, name: string) => {
       const before = m.onBeforeCompile;
       m.onBeforeCompile = (shader, renderer) => {
