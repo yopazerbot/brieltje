@@ -1008,7 +1008,7 @@ function placeShadow(): void {
   sunShadow.update(camera);
   tiles.shadowAt(sunShadow.middle.x, sunShadow.middle.z, sunShadow.follows);
   renderer.shadowMap.autoUpdate = false;
-  if (sunShadow.follows || sunShadow.farDue || camera.position.distanceTo(center) < 250) renderer.shadowMap.needsUpdate = true;
+  if (sunShadow.farDue || (sunShadow.follows ? sunShadow.due : camera.position.distanceTo(center) < 250)) renderer.shadowMap.needsUpdate = true;
 }
 
 /** Samples a pixel for the scene (0: one). */
@@ -5638,6 +5638,7 @@ renderer.setAnimationLoop((now: number) => {
   ao.soften(cafes.some((c) => c.inside) || church?.inside ? 0.45 : insides.inRooms ? 0.12 : 1, dt); // a home's own light has its corners in it: on top of that this drew steps along the ceilings
   ao.spare(insides.lookedInto); // nor any in the lit rooms you look into from outside
   setWindowNight(mood.night); // lights in about half of the village's rooms at night (world/windows.ts)
+  sunShadow.inside(insides.inRooms, player.x, player.z);
   curtainNight.value = mood.night; // and behind the curtains of the homes that are locked here (world/curtains.ts)
   setTeamGlow(mood.night); // a team game's marks on the figures catch light at night (net/swat.ts)
   uplights.update(mood.night, camera.position); // home 4's trees lit from below at night (world/uplights.ts)

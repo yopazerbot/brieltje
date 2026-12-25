@@ -244,6 +244,23 @@ export class SunShadow {
   private farTexel = 1;
   private farEvery = 1;
   private farWait = 0;
+  /** The eye is in a home's rooms, and the figure stands still there (`inside`) */
+  private indoors = false;
+  private still = false;
+  private stood = [0, 0];
+  /** Whether the map round the eye is drawn this frame. */
+  due = true;
+
+  /**
+   * Each frame, before the maps are placed: whether the eye is in a home's rooms (`indoors`), and where the figure is. There
+   * the maps only count for what shows through the windows and the sun on the floor, and are a fifth of a frame: the far one
+   * is drawn every eighth frame, the near one every other while the figure stands. As it walks its shadow keeps up with it.
+   */
+  inside(indoors: boolean, x: number, z: number): void {
+    this.indoors = indoors;
+    this.still = Math.hypot(x - this.stood[0], z - this.stood[1]) < 0.003;
+    this.stood = [x, z];
+  }
   private dir = new THREE.Vector3();
   private x = new THREE.Vector3();
   private y = new THREE.Vector3();
@@ -341,6 +358,8 @@ export class SunShadow {
       this.warm(this.warmWith.renderer, this.warmWith.scene, this.warmWith.camera);
     }
     const sun = this.sun;
+    this.due = !(this.indoors && this.still && this.follows && this.due && sun.shadow.map && this.far.shadow.map);
+    if (!this.due) return; // all stays where it was drawn
     // The sun's direction as the light has it now (world/environment.ts sets it from the sky photo).
     this.dir.subVectors(sun.position, sun.target.position);
     if (this.dir.lengthSq() < 1e-8) return;
@@ -371,7 +390,7 @@ export class SunShadow {
     const f = this.far;
     const drawn = this.farReach > 0 && sun.castShadow && sun.shadow.autoUpdate;
     if (drawn && --this.farWait <= 0) {
-      this.farWait = this.farEvery;
+      this.farWait = this.indoors ? (this.still ? 4 : 8) : this.farEvery;
       this.place(this.farMiddle, camera.position, 0.3, this.farReach, this.farTexel);
       f.target.position.copy(this.farMiddle);
       f.position.copy(this.farMiddle).addScaledVector(this.dir, FAR_AWAY);
