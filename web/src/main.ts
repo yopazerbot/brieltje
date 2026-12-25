@@ -5020,9 +5020,9 @@ renderer.setAnimationLoop((now: number) => {
       beacon('minute');
     }
     // The feedback card at a quiet moment after two minutes: not while down, driving, riding along,
-    // furnishing, typing in the chat or travelling.
+    // furnishing, typing in the chat or travelling, nor in the middle of a slide, a swing or a game.
     if (!seat && feedback.due && !feedback.open && document.visibilityState === 'visible' && (askClock += dt) >= ASK_AFTER
-      && combat.alive && !driving && !riding && !helis.aboard && !chat.typing && !trip && !things?.open) feedback.show();
+      && combat.alive && !driving && !riding && !helis.aboard && !chat.typing && !trip && !things?.open && !player.ride && !toys?.busy) feedback.show();
     // Dead: the view sinks to the floor; you can look around but not move or shoot.
     const dead = !combat.alive;
     player.down += ((dead && !(footCam.third && footCam.outside) ? 1 : 0) - player.down) * (1 - Math.exp(-dt * 5)); // filmed from behind you see yourself lie there (downView.ts)

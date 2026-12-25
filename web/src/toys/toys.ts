@@ -194,6 +194,11 @@ export class Toys implements Toy {
     return this.mat >= 0 || (this.flight?.mat ?? -1) >= 0;
   }
 
+  /** In the middle of something: on a swing or in the air off it, on a trampoline, or at a game in a café. (A bench is a quiet place.) */
+  get busy(): boolean {
+    return this.seat >= 0 || !!this.flight || this.mat >= 0 || this.play.busy;
+  }
+
   // ---- You ------------------------------------------------------------------------------------------------------
 
   step(p: Rider, dt: number, input: ToyInput, looked: boolean): Held | null {

@@ -27,7 +27,7 @@ const key = (b, code, down) => b.send('Input.dispatchKeyEvent', { type: down ? '
 async function player(port, name) {
   const b = await launch({ port, width: 1100, height: 700 });
   console.log(name, 'browser PID:', b.pid);
-  await b.send('Page.addScriptToEvaluateOnNewDocument', { source: `for (const [k, v] of Object.entries({ graphics: '${o.quality}', lang: 'en', look: 'b0s3o1c0h0', spawn: 'sparrenhof', playMode: 'explore', steps: '1' })) localStorage.setItem('briel.' + k, v);` });
+  await b.send('Page.addScriptToEvaluateOnNewDocument', { source: `for (const [k, v] of Object.entries({ graphics: '${o.quality}', lang: 'en', look: 'b0s3o1c0h0', spawn: 'sparrenhof', playMode: 'explore', steps: '1', feedback: 'later' })) localStorage.setItem('briel.' + k, v);` });
   const url = new URL(o.url);
   url.searchParams.set('nobake', '');
   await b.send('Page.navigate', { url: url.href });

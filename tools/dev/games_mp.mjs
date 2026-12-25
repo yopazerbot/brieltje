@@ -38,7 +38,7 @@ const HOOK = `(() => {
 async function player(port, name, spawn) {
   const b = await launch({ port, width: 1100, height: 700 });
   console.log(name, 'browser PID:', b.pid);
-  const keep = { graphics: o.quality, lang: 'en', look: 'b0s3o1c0h0', spawn, playMode: 'explore', steps: 'done', auto: '0', thirdPerson: 'true' };
+  const keep = { graphics: o.quality, lang: 'en', look: 'b0s3o1c0h0', spawn, playMode: 'explore', steps: 'done', auto: '0', thirdPerson: 'true', feedback: 'later' };
   await b.send('Page.addScriptToEvaluateOnNewDocument', { source: `for (const [k, v] of Object.entries(${JSON.stringify(keep)})) localStorage.setItem('briel.' + k, v);` });
   await b.send('Page.navigate', { url: o.url });
   await b.waitFor("!!document.querySelector('#choose-kbm')");
