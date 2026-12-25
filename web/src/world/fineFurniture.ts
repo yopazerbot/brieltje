@@ -42,11 +42,13 @@ const OWN = /* glsl */ `
     c *= ( 0.6 + 0.5 * h ) * ( 0.93 + 0.13 * spN( g * 0.53 ) );
     spSheen = 0.8;
   } else if ( spKind == K_RUG_FLECK ) {
-    // A deep pile of twisted yarns in several greys.
-    float h = hmRise( 2.0, g, 0.24, 1.25, spLean ), near = 1.0 - smoothstep( 0.003, 0.012, px );
-    float yarn = spN( g * 4.9 ), pale = smoothstep( 0.56, 0.7, yarn ), dark = smoothstep( 0.44, 0.32, yarn );
-    c = mix( c * ( 0.98 + 0.1 * ( pale - dark ) ), c * mix( vec3( 1.0 ), vec3( 2.1, 2.05, 2.0 ), pale ) * mix( 1.0, 0.42, dark ), near );
-    c *= ( 0.42 + 0.72 * h ) * ( 0.9 + 0.18 * spN( g * 0.61 ) );
+    // A deep pile of twisted yarns in several greys, brushed this way and that: strands of a centimetre or two, two layers of
+    // them across each other and bent by how the pile lies, or their pattern would come back every few of them.
+    vec2 q = vec2( g.x * 0.8 - g.y * 0.6, g.x * 0.6 + g.y * 0.8 ), n = vec2( g.x * 0.28 + g.y * 0.96, g.y * 0.28 - g.x * 0.96 );
+    float h = hmRise( 2.0, q, 0.31, 1.25, spLean ), near = 1.0 - smoothstep( 0.002, 0.008, px ), lies = spN( g * 0.61 ), b = lies * 0.17;
+    float yarn = near > 0.0 ? spN( vec2( ( q.x + b ) * 7.9, ( q.y + b ) * 19.0 ) ) * 0.5 + spN( vec2( ( n.x - b ) * 15.1, ( n.y + b ) * 6.7 + 0.3 ) ) * 0.5 : 0.46;
+    c *= mix( vec3( 1.0 ), mix( vec3( 1.0 ), vec3( 1.75, 1.72, 1.7 ), smoothstep( 0.55, 0.66, yarn ) ) * mix( 1.0, 0.55, smoothstep( 0.45, 0.35, yarn ) ), near );
+    c *= ( 0.42 + 0.72 * h ) * ( 0.9 + 0.18 * lies );
     spSheen = 0.9;
   } else if ( spKind == K_JUTE ) {
     // A plait laid round and round from the middle: two strands over each other.
