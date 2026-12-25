@@ -508,11 +508,11 @@ class Home:
                             door = next((v for v in self.doors if v["y0"] < y1 and v["y1"] > y0 and LineString([v["a"], v["b"]]).distance(Point(m)) < 0.2), None)
                             out.append([i, j, *[round(float(v), 3) for v in (f.x, f.y, g.x, g.y)], round(y0, 3), round(y1, 3), door["id"] if door else "", int(door["glass"]) if door else 1])
         for w in self.windows:
-            for room, a, b in self.behind(w):
+            for room, a, b in self.rooms_behind(w):
                 out.append([names.index(room), -1, *[round(float(v), 3) for v in (*a, *b)], round(w["y0"], 3), round(w["y1"], 3), w["door"], int(w["glass"]), *([round(float(w["satin"]), 4)] if w["satin"] else [])])
         return out
 
-    def behind(self, w):
+    def rooms_behind(self, w):
         """An outer opening's stretches from its end a to b, each with the room behind it: glass that runs on past a wall between
         two rooms is looked through from both."""
         line, y = LineString([w["a"], w["b"]]), (w["y0"] + w["y1"]) / 2
