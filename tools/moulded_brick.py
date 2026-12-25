@@ -1,10 +1,10 @@
-"""A hand-moulded facing brick: rose-red to brown, on four in ten the pale sand of the mould in long folds, in light joints
-struck nearly flush (the friends' house on Molenhoek: tools/molenhoek_home.py).
+"""A hand-moulded facing brick: brown to a dull red, on one in five the white sand of the mould in long folds, on more of them a
+trace of it, in grey joints (the friends' house on Molenhoek: tools/molenhoek_home.py).
 
 One tile of 2.24 m: 36 courses of 6.2 cm (5.2 cm of brick, 1 cm of joint) on a grid of half bricks (20 of 11.2 cm across, two to a
 brick), each course about half a brick against the one below, as a mason lays it by eye; in one course of four a pair of half
 bricks, so the joints change over there. No two bricks are alike: its red a shade of its own, the sand's folds lying over it as
-flames along its length, some nearly white, a few burnt blue-grey, edges that waver by a millimetre or two.
+flames along its length, some nearly white, a few burnt nearly black, edges that waver by a millimetre or two.
 
 Writes, in web/public/textures/ (and half/ for phones and tablets):
   moulded_brick_color.webp, moulded_brick_normal.webp (no roughness map: brick this dry is as rough everywhere)
@@ -103,14 +103,14 @@ def draw(seed=2612):
     # The sand's folds: pale strands drawn out along the brick, bent as the clay ran in its mould; how much of it lies on a
     # brick, and where, is that brick's own.
     kind = rng.random(N)
-    much = np.where(kind < 0.36, rng.uniform(0.50, 0.95, N), np.where(kind < 0.64, rng.uniform(0.18, 0.45, N), rng.uniform(0.0, 0.12, N))).astype(f32)
+    much = np.where(kind < 0.21, rng.uniform(0.50, 0.95, N), np.where(kind < 0.56, rng.uniform(0.16, 0.42, N), rng.uniform(0.0, 0.12, N))).astype(f32)
     bend = 46 * (noise(128) - 0.5) + 30 * (noise(64) - 0.5) + 13 * (mid - 0.5) + u * 1000 * per(-0.16, 0.16)  # pixels up or down
     at_y = (np.arange(n)[:, None] + np.round(bend + 900 * rng.random(N).astype(f32)[own])).astype(int) % n
     at_x = (np.arange(n)[None, :] + (n * rng.random(N))[own].astype(int)) % n
-    strands = 0.55 * streaks(256, 16)[at_y, at_x] + 0.30 * streaks(64, 8)[at_y, at_x] + 0.15 * streaks(1024, 32)[at_y, at_x]
+    strands = 0.42 * streaks(192, 32)[at_y, at_x] + 0.33 * streaks(64, 16)[at_y, at_x] + 0.25 * streaks(32, 16)[at_y, at_x]
     where = 0.6 * noise(128)[at_y, at_x] + 0.4 * noise(64)[at_y, at_x]
     level = 0.80 - 0.46 * much[own] + 0.42 * (0.5 - where)
-    smear = smooth(-0.035, 0.085, strands - level)
+    smear = smooth(-0.05, 0.12, strands - level + 0.10 * (small - 0.5) + 0.05 * (noise(8) - 0.5))
     heavy = smooth(0.02, 0.22, strands - level)  # where it lies thickest
     crease = np.exp(-((strands - level + 0.045) / 0.016) ** 2) * smooth(0.12, 0.5, much[own])
 
@@ -131,33 +131,35 @@ def draw(seed=2612):
     height = brick * face + (1 - brick) * (mortar - 2.3)
 
     # Colours (sRGB): the reds, each brick its own.
-    reds = np.array([[0.550, 0.418, 0.366], [0.558, 0.406, 0.352], [0.500, 0.380, 0.338], [0.610, 0.478, 0.424], [0.462, 0.342, 0.302]], f32)
-    pick = rng.choice(len(reds), N, p=[0.40, 0.15, 0.20, 0.15, 0.10])
+    reds = np.array([[0.505, 0.408, 0.374], [0.520, 0.392, 0.350], [0.462, 0.374, 0.348], [0.560, 0.462, 0.420], [0.420, 0.340, 0.318], [0.560, 0.372, 0.318]], f32)
+    pick = rng.choice(len(reds), N, p=[0.40, 0.12, 0.24, 0.12, 0.10, 0.02])
     base = reds[pick] * (1 + 0.05 * np.clip(rng.standard_normal(N), -2, 2)).astype(f32)[:, None]
     odd = rng.random(N)
-    burnt = odd < 0.009
-    base[burnt] = np.array([0.335, 0.335, 0.350], f32)
-    base[(odd >= 0.009) & (odd < 0.04)] = np.array([0.640, 0.545, 0.455], f32)
+    burnt = odd < 0.014
+    base[burnt] = np.array([0.335, 0.306, 0.296], f32)
+    base[(odd >= 0.014) & (odd < 0.035)] = np.array([0.620, 0.540, 0.460], f32)
     much_burnt = burnt.astype(f32)[own]
     smear *= 1 - 0.8 * much_burnt
     lean = rng.uniform(-1, 1, N).astype(f32)
-    pale = np.array([0.800, 0.722, 0.655], f32)[None, :] * rng.uniform(0.92, 1.05, N).astype(f32)[:, None] * np.stack([1 + 0.012 * lean, np.ones_like(lean), 1 - 0.03 * lean], -1)
-    base += (pale - base) * (0.22 * much)[:, None]  # under the folds a breath of sand all over
+    pale = np.array([0.875, 0.835, 0.775], f32)[None, :] * rng.uniform(0.92, 1.05, N).astype(f32)[:, None] * np.stack([1 + 0.012 * lean, np.ones_like(lean), 1 - 0.03 * lean], -1)
+    base += (pale - base) * (0.13 * much)[:, None]  # under the folds a breath of sand all over
     colour = base[own]
     # Within a brick: darker and redder in the hollows, a breath of sand on the high parts.
-    colour *= (1 + 0.16 * (streaks(256, 16) - 0.5) + 0.14 * (big - 0.5) + 0.10 * (mid - 0.5) + 0.10 * (small - 0.5) + 0.08 * (sand - 0.5))[..., None]
-    dust = smooth(0.45, 0.85, 0.5 * streaks(128, 16) + 0.5 * mid) * 0.20
-    colour += (pale[own] - colour) * np.clip(smear * (0.52 + 0.36 * heavy + 0.25 * (small - 0.5)) + dust * (1 - smear), 0, 1)[..., None]
-    shade = 1 - 0.16 * crease - 0.13 * pits
+    colour *= (1 + 0.24 * (streaks(256, 16) - 0.5) + 0.20 * (big - 0.5) + 0.20 * (mid - 0.5) + 0.20 * (small - 0.5) + 0.10 * (sand - 0.5))[..., None]
+    dust = smooth(0.45, 0.85, 0.5 * streaks(128, 16) + 0.5 * mid) * 0.13
+    colour += (pale[own] - colour) * np.clip(smear * (0.52 + 0.36 * heavy + 0.7 * (small - 0.5) + 0.4 * (mid - 0.5)) + dust * (1 - smear), 0, 1)[..., None]
+    shade = 1 - 0.13 * crease - 0.30 * pits
     grains = noise(4)
     shade *= 1 - 0.22 * smooth(0.90, 0.97, grains) + 0.07 * smooth(0.1, 0.03, grains)
-    shade *= 1 - 0.12 * smooth(0.6, 1.0, edge)
-    colour = colour * shade[..., None]
-    # The joint: light sand-grey, hardly in the shade (it lies nearly flush), a darker line where it meets the brick over it.
+    shade *= 1 - 0.14 * smooth(0.6, 1.0, edge)
+    # A brick's lower edge turns from the sky, its upper one takes a little more of it.
     up = np.clip(v / (H / 2), -1, 1)
-    under = np.where(up < 0, smooth(-1.0, -0.80, up), 0.0)
-    hidden = 0.90 + 0.10 * smooth(0, 3, out) - 0.12 * under
-    grey = np.array([0.735, 0.672, 0.612], f32) * (0.93 + 0.10 * noise(256) + 0.16 * (grit - 0.5) + 0.08 * (mid - 0.5))[..., None]
+    shade *= 1 - 0.30 * smooth(-0.52, -0.84, up) + 0.07 * smooth(0.55, 0.82, up)
+    colour = colour * shade[..., None]
+    # The joint: grey, a dark line where it meets the brick over it.
+    under = np.where(up < -0.78, smooth(-1.0, -0.82, up), 0.0)  # in the joints along the courses, not in those up the wall
+    hidden = 0.76 + 0.16 * smooth(0, 3, out) - 0.48 * under
+    grey = np.array([0.625, 0.580, 0.540], f32) * (0.93 + 0.10 * noise(256) + 0.16 * (grit - 0.5) + 0.08 * (mid - 0.5))[..., None]
     joint = (np.power(np.clip(grey, 0, 1), 2.2) * hidden[..., None]) ** (1 / 2.2)
     colour = colour * brick[..., None] + joint * (1 - brick)[..., None]
     return starts, shifts, np.clip(colour, 0, 1), height

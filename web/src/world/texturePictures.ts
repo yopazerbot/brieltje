@@ -10,7 +10,7 @@ export function reliefOf(name: string): string {
   return name === 'brick_grey' || name === 'claustra_grey' ? 'brick' : name;
 }
 
-/** Whether how rough it is comes from a picture. The hedges' leaves and the lawn have one value all over. */
+/** Whether how rough it is comes from a picture. The hedges' leaves, the lawn, dead leaves and the hand-moulded brick have one value all over. */
 export function roughFromPicture(name: string): boolean {
-  return name !== 'hedge' && name !== 'grass';
+  return name !== 'hedge' && name !== 'grass' && name !== 'litter' && name !== 'moulded_brick';
 }
