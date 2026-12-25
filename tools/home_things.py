@@ -1571,9 +1571,10 @@ def rail_of_clothes(k, w=1.0, seed=1, long=0.95):
 
 # ---------------------------------------------------------------- doors, windows
 def flush_door(k, w=0.94, h=2.1, mat="door_white", side=1, turn=False):
-    """An inside door's leaf from its hinge (x 0) to its latch (x w), about z 0: smooth, a black lever on a round rose at each side."""
+    """An inside door's leaf from its hinge (x 0) to its latch (x w), about z 0: smooth, a black lever on a round rose at each side.
+    Its foot goes down to the floor: a slit under it was a row of dots from a few steps off."""
     z = 0.02
-    k.box(0.003, w - 0.003, 0.006, h - 0.003, -z, z, mat, r=0.0025, grain="y")
+    k.box(0.003, w - 0.003, -0.003, h - 0.003, -z, z, mat, r=0.0025, grain="y")
     y, x = 1.03, w - 0.062
     for s in (-1, 1):
         with k.at(x, y, s * z, tilt=90 * s):
@@ -1648,13 +1649,13 @@ def half_lining(k, w, h, thick, mat="door_white", face=0.055, stop=False):
     """One room's half of `door_lining`: from the leaf's middle (z 0) to -z, for a frame that is seen from two rooms. `stop`: the
     strip the leaf closes against, on the side it does not open to: the next room does not shine round a shut door."""
     k.slim = True
-    t, d = 0.018, thick / 2 + 0.008
+    t, d = 0.018, thick / 2 + 0.0095
     if stop or d > 0.045:
         door_stop(k, w, h, t, d, mat, stop)
     for x0, x1, f in ((-0.002, t - 0.002, "-x"), (w - t + 0.002, w + 0.002, "+x")):
         k.box(x0, x1, 0, h, -d, 0, mat, r=0.0015, grain="y", skip="+z " + f)
     k.box(t - 0.002, w - t + 0.002, h - t, h, -d, 0, mat, r=0.0015, skip="+z +y")
-    z0, z1 = -thick / 2 - 0.01, -thick / 2
+    z0, z1 = -d - 0.0003, -thick / 2                                   # as good as one plane with the lining: a step of two millimetres was a row of dashes
     for x0, x1 in ((-face, 0.0), (w, w + face)):
         k.box(x0, x1, 0, h + face, z0, z1, mat, r=0.0015, grain="y", skip="+z")
     k.box(0.0, w, h, h + face, z0, z1, mat, r=0.0015, skip="+z")
