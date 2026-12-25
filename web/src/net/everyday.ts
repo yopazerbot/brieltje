@@ -102,25 +102,35 @@ transformed = lifeMoved(transformed, uGaze.w);`);
   return m;
 }
 
+/** Body `i`'s person on the bones of `skeleton` (the figure's, at rest), or null where the pictures can't be used. */
+export async function loadEveryday(i: number, renderer: THREE.WebGLRenderer, skeleton: THREE.Skeleton): Promise<Everyday | null> {
+  const [shape, pictures] = await Promise.all([shapeOf(i, skeleton), crowdPictures(renderer)]);
+  return pictures && { ...shape, colour: pictures.colour, normal: pictures.normal };
+}
 /** The same person for the character screen's renderer, with pictures of its own (loaded once per renderer). */
 const screens = new WeakMap<THREE.WebGLRenderer, ReturnType<typeof ownPictures>>();
-export async function forScreen(of: Everyday, renderer: THREE.WebGLRenderer): Promise<Everyday | null> {
+export async function everydayFor(i: number, renderer: THREE.WebGLRenderer, skeleton: THREE.Skeleton): Promise<Everyday | null> {
   let own = screens.get(renderer);
   if (!own) screens.set(renderer, (own = ownPictures(renderer)));
-  const got = await own;
-  return got && { ...of, ...got };
+  const [shape, pictures] = await Promise.all([shapeOf(i, skeleton), own]);
+  return pictures && { ...shape, ...pictures };
 }
 
-/**
- * Body `i`'s person on the bones of `skeleton` (the figure's, at rest), or null where the pictures can't be used.
- */
-export async function loadEveryday(i: number, renderer: THREE.WebGLRenderer, skeleton: THREE.Skeleton): Promise<Everyday | null> {
-  const [gltf, pictures] = await Promise.all([new GLTFLoader().loadAsync(`/models/${FILES[i]}.glb`).then(withHair), crowdPictures(renderer)]);
-  if (!pictures) return null;
+type Shape = Omit<Everyday, 'colour' | 'normal'>;
+const shapes: (Promise<Shape> | undefined)[] = [];
+/** Body `i`'s person laid on the bones, once: the game and the character screen draw the same one. */
+const shapeOf = (i: number, skeleton: THREE.Skeleton): Promise<Shape> =>
+  (shapes[i] ??= layOut(i, skeleton).catch((e: unknown) => {
+    shapes[i] = undefined; // out of reach: asked for again
+    throw e;
+  }));
+
+async function layOut(i: number, skeleton: THREE.Skeleton): Promise<Shape> {
+  const gltf = await new GLTFLoader().loadAsync(`/models/${FILES[i]}.glb`).then(withHair);
   const names = skeleton.bones.map((b) => b.name);
   const inverses = skeleton.boneInverses.map((m) => m.clone());
   let down = 0;
-  const shapes: THREE.BufferGeometry[] = [];
+  const made: THREE.BufferGeometry[] = [];
   const meshes: THREE.Mesh[] = [];
   gltf.scene.traverse((o) => void ((o as THREE.Mesh).isMesh && meshes.push(o as THREE.Mesh)));
   // The arms' bones with the arms lowered about the shoulder, as the person was laid on them.
@@ -157,7 +167,7 @@ export async function loadEveryday(i: number, renderer: THREE.WebGLRenderer, ske
     }
     geo.setAttribute('restAt', new THREE.BufferAttribute(p, 3));
     geo.setAttribute('restN', new THREE.BufferAttribute(n, 3));
-    shapes.push(geo);
+    made.push(geo);
   }
-  return { near: shapes[0], mid: shapes[1], inverses, colour: pictures.colour, normal: pictures.normal, shoes: SHOES[i], limbs: limbWays(meshes[0].userData.joints as number[][] | undefined) };
+  return { near: made[0], mid: made[1], inverses, shoes: SHOES[i], limbs: limbWays(meshes[0].userData.joints as number[][] | undefined) };
 }

@@ -1,0 +1,24 @@
+/* Your character's choices (src/ui/lookChoices.ts): a row a choice, its name before it; on the start screen's character
+   step and in the menu's Character panel. The colours are the tokens of the place they stand in (style.css :root, the
+   start panel's own in startScreen.css). */
+.look-opts { display: grid; gap: 14px; }
+.look-group { display: grid; grid-template-columns: 92px minmax(0, 1fr); align-items: center; gap: 6px 16px; }
+.look-label { margin: 0; font-size: 15.5px; font-weight: 800; color: var(--ink-soft); }
+.look-row { display: flex; flex-wrap: wrap; gap: 9px; }
+.look-chip {
+  min-height: 44px; padding: 8px 18px; font: 700 16px/1.2 var(--font); color: var(--ink); cursor: pointer;
+  background: var(--dusk-raised); border: 2px solid var(--line); border-radius: 999px;
+  transition: background-color 0.15s, border-color 0.15s, color 0.15s;
+}
+.look-chip.on { color: #1a1406; background: var(--lamp); border-color: var(--lamp); }
+.look-swatch {
+  position: relative; width: 44px; height: 44px; padding: 0; cursor: pointer; border-radius: 50%;
+  background: linear-gradient(135deg, var(--main) 58%, var(--dark) 58%); border: 2px solid var(--line-strong);
+  transition: transform 0.15s, border-color 0.15s;
+}
+.look-swatch.on { border-color: var(--dusk-deep, #0d1430); box-shadow: 0 0 0 3px var(--lamp); }
+@media (hover: hover) {
+  .look-chip:not(.on):hover, .look-swatch:not(.on):hover { border-color: var(--lamp-line); }
+  .look-swatch:hover { transform: scale(1.06); }
+}
+@media (prefers-reduced-motion: reduce) { .look-chip, .look-swatch { transition: none; } }

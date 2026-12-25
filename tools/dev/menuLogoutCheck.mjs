@@ -27,7 +27,7 @@
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { homeAt } from '../../web/shared/homes.mjs';
-import { launch, localOnly, options } from './cdp.mjs';
+import { intoPlay, launch, localOnly, options } from './cdp.mjs';
 
 const o = options({ url: 'http://localhost:5744/', api: 'http://localhost:8744', port: '9844', only: '', shots: '' });
 localOnly(o.api);
@@ -149,7 +149,8 @@ const FAKE_PAD = `(() => {
 })();`;
 async function padPress(p, i) {
   await p.evaluate(`(() => { window.__padOn = true; const k = window.__pad.buttons[${i}]; k.pressed = true; k.value = 1; window.__pad.timestamp++; })()`, false);
-  await sleep(140);
+  // Pressed for two pictures at least: a controller is only read once a frame, and on a busy PC a press by the clock alone fell between them.
+  await Promise.all([sleep(140), p.evaluate('new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(1))))')]);
   await p.evaluate(`(() => { const k = window.__pad.buttons[${i}]; k.pressed = false; k.value = 0; window.__pad.timestamp++; })()`, false);
   await sleep(200);
 }
@@ -220,8 +221,9 @@ async function play(p, mp, game = 'explore', control = 'kbm') {
   }
   if (control === 'touch') await tap(p, '#choose-touch');
   else await click(p, `#choose-${control}`);
-  await p.waitFor('!!window.briel', 180000);
-  await p.waitFor(playing, 240000);
+  await intoPlay(p, (sel) => (control === 'touch' ? tap(p, sel) : click(p, sel))); // past the character: a first visit has none
+  await p.waitFor('!!window.briel', 60000);
+  await p.waitFor(playing, 60000);
   if (mp === 'multi') await p.waitFor('briel.net().rtt !== null && briel.net().rtt !== undefined', 30000);
   await sleep(1500);
 }

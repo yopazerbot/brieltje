@@ -5,8 +5,12 @@
 //
 //   node tools/dev/loadtime.mjs http://localhost:8650/ http://localhost:8651/ [--rounds 3] [--port 9940]
 //        [--spawn church] [--play action|paintball] [--gfx high] [--phone] [--throttle 4] [--after 10] [--wait 6]
-//        [--prof out.cpuprofile] [--profafter 0] [--top 30] [--swiftshader] [--slow 50]
+//        [--prof out.cpuprofile] [--profafter 0] [--top 30] [--swiftshader] [--slow 50] [--cache] [--line 50] [--first]
 //
+// --cache: the browser's cache stays on and the mouse moves once the start screen shows, so what the page fetches
+// ahead while a player chooses (src/early.ts) counts; --wait is then how long the player chooses. --line 50: a line of
+// 50 Mbit/s with 20 ms of delay. --first: a first visit, whose start button leads to the character
+// (src/ui/lookStep.ts): that step stands --wait seconds more, and the clock begins with its button.
 // --phone: touch and a phone's screen; --throttle 4: the processor 4x slower (as for a phone).
 // --prof: a CPU profile from the click to play, saved (open it in Chrome's DevTools), and its top functions
 // printed by their own time and by the time spent in them and what they call. --profafter 2: the profile goes on
@@ -21,7 +25,7 @@
 import { writeFileSync } from 'node:fs';
 import { launch, options } from './cdp.mjs';
 
-const o = options({ rounds: '1', port: '9940', spawn: 'church', play: 'action', gfx: '', phone: false, throttle: '1', after: '10', wait: '6', prof: '', profafter: '0', top: '30', swiftshader: false, slow: '50', trace: '', traceafter: '2' });
+const o = options({ rounds: '1', port: '9940', spawn: 'church', play: 'action', gfx: '', phone: false, throttle: '1', after: '10', wait: '6', prof: '', profafter: '0', top: '30', swiftshader: false, slow: '50', trace: '', traceafter: '2', cache: false, line: '', first: false });
 const SLOW = Number(o.slow);
 const urls = o._;
 if (!urls.length) throw new Error('give one or more URLs');
@@ -36,14 +40,16 @@ async function once(url, round) {
       await b.send('Emulation.setDeviceMetricsOverride', { width: 844, height: 390, deviceScaleFactor: 1, mobile: true });
     }
     await b.send('Network.enable');
-    await b.send('Network.setCacheDisabled', { cacheDisabled: true });
+    if (!o.cache) await b.send('Network.setCacheDisabled', { cacheDisabled: true });
+    if (o.line) await b.send('Network.emulateNetworkConditions', { offline: false, latency: 20, downloadThroughput: Number(o.line) * 125000, uploadThroughput: Number(o.line) * 31250 });
     await b.send('Page.navigate', { url });
     await b.waitFor("!!document.querySelector('#choose-kbm')", 60000);
-    // A look chosen already: with none, the character screen opens while the game loads and play waits for it (src/main.ts holdStart).
-    await b.evaluate(`(() => { localStorage.setItem('briel.look', 'b0s3o0c4'); localStorage.setItem('briel.spawn', ${JSON.stringify(o.spawn)}); localStorage.setItem('briel.playMode', ${JSON.stringify(o.play)}); ${o.gfx ? `localStorage.setItem('briel.graphics', ${JSON.stringify(o.gfx)});` : ''} })()`, false);
+    // A look chosen already, but for --first: with none the start button leads to the character.
+    await b.evaluate(`(() => { ${o.first ? '' : "localStorage.setItem('briel.look', 'b0s3o0c4');"} localStorage.setItem('briel.spawn', ${JSON.stringify(o.spawn)}); localStorage.setItem('briel.playMode', ${JSON.stringify(o.play)}); ${o.gfx ? `localStorage.setItem('briel.graphics', ${JSON.stringify(o.gfx)});` : ''} })()`, false);
     await b.send('Page.reload');
     await b.sleep(500);
     await b.waitFor("!!document.querySelector('#choose-kbm') && !document.getElementById('overlay').classList.contains('hidden')", 60000);
+    if (o.cache) await b.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 300, y: 300 }); // somebody is there (src/start.ts headStart)
     await b.sleep(Number(o.wait) * 1000); // what the start screen fetches while a player reads it
     if (Number(o.throttle) > 1) await b.send('Emulation.setCPUThrottlingRate', { rate: Number(o.throttle) });
     if (o.prof) {
@@ -67,6 +73,11 @@ async function once(url, round) {
       window.__click = performance.now();
       document.querySelector('${button}').click();
     })()`, false);
+    if (o.first) {
+      await b.waitFor("document.getElementById('start-panel').dataset.step === '4'", 30000);
+      await b.sleep(Number(o.wait) * 1000);
+      await b.evaluate("window.__click = performance.now(); document.getElementById('look-go').click()", false);
+    }
     const traceFile = o.trace ? `${o.trace.replace(/\.json$/, '')}${urls.length > 1 || Number(o.rounds) > 1 ? `-${round}-${urls.indexOf(url)}` : ''}.json` : '';
     if (traceFile) {
       // From the warm-up's start (the long frames come after it), looked for often so it isn't missed.

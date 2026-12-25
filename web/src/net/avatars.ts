@@ -1,6 +1,6 @@
 import { BOARD_NEAR, BOARD_S, boarded, copySeat, seatCopy, type CarSeat } from '../world/carBoard';
-import { HAIRS, lookCode, OUTFITS as WORN, parseLook, SKINS, SUITS, type Look } from '../../shared/look.mjs';
-import type { Everyday } from './everyday';
+import { FIRST, HAIRS, lookCode, parseLook, SKINS, SUITS, type Look } from '../../shared/look.mjs';
+import { inEveryday as everydayLook } from '../myLook';
 import type { Bar } from './grip';
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
@@ -16,7 +16,7 @@ import { handsUp } from './handsUp';
 import { signShare, solid, view } from './seeThrough';
 import type { Blow } from './limp';
 import { standApart } from './apart';
-import { bodyReady, buildSwat, figureRenderer, figuresPlain, hasBody, hasSwat, previewMaps, restSkeleton, SEAT_HIP, swatReady, tinted, type Body, type Clothes, type Outfit as SwatOutfit, type Pose, type TeamLook } from './swat';
+import { bodyReady, buildSwat, figureRenderer, figuresPlain, hasBody, hasSwat, restSkeleton, SEAT_HIP, swatReady, type Body, type Clothes, type Outfit as SwatOutfit, type Pose, type TeamLook } from './swat';
 import { FLAG_COLORS } from '../../shared/flagFields.mjs';
 import type { RiderFeel } from '../world/horses';
 import type { LadderHold } from '../world/playground';
@@ -666,8 +666,7 @@ export class Avatars {
 
   /** Whether a player in `look` (null: none chosen) wears everyday clothes now. */
   private inEveryday(look: Look | null | undefined): boolean {
-    const outfit = WORN[look?.outfit ?? 0];
-    return outfit === 'everyday' || (outfit === 'auto' && this.casual);
+    return everydayLook(look ?? FIRST, this.casual);
   }
 
   /** Counts up when a body's everyday clothes are in: your own figure is made again then (dressOf). */
@@ -724,38 +723,6 @@ export class Avatars {
       if (ok && a) this.remakes.set(name, this.remakes.get(name) ?? a.color);
     });
     return hasSwat() ? buildSwat(name, color, suit, hitMaterial, headBox, bodyBox, team, look ? SKINS[look.skin] : undefined, body, look ? HAIRS[look.hair] : undefined, !team && this.inEveryday(look) ? this.clothesOf(hasBody(body) ? body : 0) : null) : buildFigure(name, color, OUTFITS[k]);
-  }
-
-  private screenClothes = new WeakMap<Everyday, { by: THREE.WebGLRenderer; of: Everyday | null }>();
-  /** A figure in `look` alone, for the character screen's preview (ui/character.ts, with its renderer); null before the model is in. */
-  preview(look: Look, color: string, by: THREE.WebGLRenderer): Body | null {
-    if (!hasSwat()) return null;
-    if (!hasBody(look.body)) return void bodyReady(look.body), null; // fetched: the screen asks again
-    if (this.inEveryday(look) && !figuresPlain()) {
-      const mine = this.clothesOf(look.body);
-      if (!mine) return null;
-      const there = this.screenClothes.get(mine.of);
-      if (there?.by === by) return there.of && buildSwat('', color, SUITS[look.suit], hitMaterial, headBox, bodyBox, null, SKINS[look.skin], look.body, HAIRS[look.hair], { of: there.of, cloth: mine.cloth });
-      const next: { by: THREE.WebGLRenderer; of: Everyday | null } = { by, of: null };
-      this.screenClothes.set(mine.of, next);
-      void import('./everyday').then(async (m) => (next.of = await m.forScreen(mine.of, by)));
-      return null;
-    }
-    const body = buildSwat('', color, SUITS[look.suit], hitMaterial, headBox, bodyBox, null, SKINS[look.skin], look.body, HAIRS[look.hair]);
-    // The preview draws with a renderer of its own, and the compressed detail pictures (normals, shade, tint) can't go
-    // to a second one: its own material with the same pictures as plain images (Yoshi, 19 Dec 2026: the preview stood
-    // flat and dark beside the figure in the game).
-    const pictures = previewMaps(look.body);
-    body.root.traverse((o) => {
-      const m = (o as THREE.Mesh).material;
-      if (!(m instanceof THREE.MeshStandardMaterial) || !(m.normalMap || m.aoMap)) return;
-      const plain = m.clone();
-      plain.normalMap = pictures.normal;
-      plain.aoMap = plain.roughnessMap = pictures.aos;
-      tinted(plain, pictures.tint); // a copy doesn't take the tint along
-      (o as THREE.Mesh).material = plain;
-    });
-    return body;
   }
 
   /** The suit's colour of a player's figure: your sleeves in first person (weapon.ts). */

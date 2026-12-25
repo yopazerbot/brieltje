@@ -4,13 +4,14 @@
 //
 //   node tools/dev/startmem.mjs --url http://localhost:5360/ [--phone] [--quality low|medium|high|ultra|auto]
 //        [--start house|church] [--mood sunny] [--secs 20] [--json run.json] [--timeline] [--tag main] [--port 9460]
-//        [--size 1920x1080] [--every 1] [--timeout 300]
+//        [--size 1920x1080] [--every 1] [--timeout 300] [--first]
 //   node tools/dev/startmem.mjs --compare base.json new.json [--allow 40]
 //
 // One browser, one page, the same steps every run: the settings put in the page's storage before it loads (the preset,
 // the start place, the weather, the feedback card held back), the start screen clicked through as tools/dev/cdp.mjs's
 // startGame does
-// (6 s after the button shows: the dev build attaches its handlers late), play waited for, then `--secs` more. --phone
+// (6 s after the button shows: the dev build attaches its handlers late), play waited for, then `--secs` more. --first is
+// a first visit: no look chosen yet, so your character comes after the start button (src/ui/lookStep.ts), for 8 s. --phone
 // is the touch emulation of the other tools (844x390, touch); --quality defaults to low with --phone, high without.
 // Needs the dev server (window.briel) only for the scene's geometry line; the rest works on any build on this computer.
 //
@@ -46,7 +47,7 @@ import { launch, localOnly, options } from './cdp.mjs';
 
 const o = options({
   url: '', phone: false, quality: '', start: 'church', mood: 'sunny', secs: '20', json: '', timeline: false, tag: '', port: '9460',
-  size: '1920x1080', every: '1', timeout: '300', compare: '', allow: '40',
+  size: '1920x1080', every: '1', timeout: '300', compare: '', allow: '40', first: false,
 });
 
 /** The lines of the report, in order: key, label, whether it is a count rather than MB. */
@@ -494,8 +495,9 @@ const samples = [];
 let exit = 0;
 try {
   workers = await workerWatch(Number(o.port));
-  // briel.look: a look chosen before, as startGame, so the character screen does not wait for its Play button
-  const settings = { 'briel.graphics': quality, 'briel.spawn': o.start, 'briel.feedback': 'later', 'briel.look': 'b0s3o0c4', 'briel.settings': JSON.stringify({ mood: o.mood }) };
+  // briel.look: a look chosen before, as startGame, so the start button is the last; with --first there is none, and
+  // the character's step comes in between (src/ui/lookStep.ts), with its figure and the small renderer that draws it
+  const settings = { 'briel.graphics': quality, 'briel.spawn': o.start, 'briel.feedback': 'later', ...(o.first ? {} : { 'briel.look': 'b0s3o0c4' }), 'briel.settings': JSON.stringify({ mood: o.mood }) };
   await b.send('Page.addScriptToEvaluateOnNewDocument', { source: `try { for (const [k, v] of Object.entries(${JSON.stringify(settings)})) localStorage.setItem(k, v); } catch {}` });
   await b.send('Page.addScriptToEvaluateOnNewDocument', { source: `(${pageProbe.toString()})();` });
   await b.send('HeapProfiler.enable');
@@ -532,6 +534,11 @@ try {
   await b.waitFor(`!!document.querySelector('${button}')`);
   await b.sleep(6000); // as startGame: the dev build attaches the start screen's handlers late
   await b.evaluate(`(() => { const n = document.querySelector('#nick'); if (n && !n.value) { n.value = 'Check'; n.dispatchEvent(new Event('input', { bubbles: true })); } window.__sm.clickAt = performance.now(); document.querySelector('${button}').click(); })()`, false);
+  if (o.first) {
+    await b.waitFor("document.getElementById('start-panel').dataset.step === '4'", 30000);
+    await b.sleep(8000); // the figure comes and is looked at
+    await b.evaluate("window.__sm.clickAt = performance.now(); document.getElementById('look-go').click()", false);
+  }
   await b.waitFor('window.__sm.playAt > 0', Number(o.timeout) * 1000);
   const playS = r1(await b.evaluate('(window.__sm.playAt - window.__sm.clickAt) / 1000', false));
   console.log(`play after ${playS} s; waiting ${o.secs} s`);

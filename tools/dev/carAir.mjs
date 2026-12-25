@@ -366,7 +366,7 @@ async function together() {
   const player = async (port, name) => {
     const p = await launch({ port, width: 800, height: 450 });
     console.log(name, 'browser PID:', p.pid);
-    await p.send('Page.addScriptToEvaluateOnNewDocument', { source: "localStorage.setItem('briel.graphics','low');localStorage.setItem('briel.lang','en');localStorage.setItem('briel.spawn','house');localStorage.setItem('briel.playMode','explore');localStorage.setItem('briel.feedback','later');" });
+    await p.send('Page.addScriptToEvaluateOnNewDocument', { source: "localStorage.setItem('briel.look','b0s3o0c4');localStorage.setItem('briel.graphics','low');localStorage.setItem('briel.lang','en');localStorage.setItem('briel.spawn','house');localStorage.setItem('briel.playMode','explore');localStorage.setItem('briel.feedback','later');" });
     const url = new URL(o.url);
     url.searchParams.set('nobake', '');
     await p.send('Page.navigate', { url: url.href });

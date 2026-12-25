@@ -216,7 +216,8 @@
     <!-- Hidden until src/start.ts has put it in the chosen language and made its buttons work. -->
     <div id="overlay" class="hidden">
       <!-- The start screen: the wordmark and a welcome, then three steps (who you are, alone or together, the
-           game with its start buttons; the first start button is the one to press: style.css). -->
+           game with its start buttons; the first start button is the one to press: style.css), your character
+           before the first start, and on a computer the way to the village while it loads. -->
       <div class="panel" id="start-panel">
         <header class="start-head">
           <!-- The roof with its two lit windows over the name (the brand, Yoshi 8 Nov 2026). -->
@@ -239,7 +240,8 @@
           <ol class="step-dots">
             <li data-dot="1"><span class="dot-n">1</span><span class="dot-l" data-i18n="start.step1">Who</span></li>
             <li data-dot="2"><span class="dot-n">2</span><span class="dot-l" data-i18n="start.step2">Alone or together</span></li>
-            <li data-dot="3"><span class="dot-n">3</span><span class="dot-l" data-i18n="start.step3">Play</span></li>
+            <li data-dot="3"><span class="dot-n">3</span><span class="dot-l" data-i18n="start.step3">Game</span></li>
+            <li data-dot="4" hidden><span class="dot-n">4</span><span class="dot-l" data-i18n="look.title">Your character</span></li>
           </ol>
         </nav>
         <section class="step" id="step-who" data-step="1" aria-labelledby="who-title">
@@ -329,7 +331,14 @@
           </div>
         </section>
         <section class="step hidden" id="step-play" data-step="3" aria-labelledby="play-title">
-          <h2 class="step-title" id="play-title" data-i18n="start.playTitle">Choose your game</h2>
+          <div class="step-head">
+            <h2 class="step-title" id="play-title" data-i18n="start.playTitle">Choose your game</h2>
+            <!-- Your character, as chosen before: a small picture of it, and the way to change it (src/ui/lookStep.ts). -->
+            <button id="look-chip" class="look-chip-go hidden" type="button" title="Choose how you look" data-i18n-title="look.menuTitle">
+              <span class="look-face"><img id="look-face" alt="" /><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="3.6"/><path d="M5 20.5c.6-4.2 3.3-6.4 7-6.4s6.4 2.2 7 6.4"/></svg></span>
+              <span class="look-chip-text"><b data-i18n="look.title">Your character</b><span data-i18n="look.change">Change</span></span>
+            </button>
+          </div>
           <p class="label" data-i18n="start.mode">Game mode</p>
           <div class="seg" id="mode-start">
             <!-- Zombies first, and the one to try (Yoshi, 8 Nov 2026): it is no weapon mode of its own; picking it starts a Zombies
@@ -394,6 +403,40 @@
               <b>Touch screen</b>
               <span>A stick under your left thumb, buttons on the right</span>
             </button>
+          </div>
+        </section>
+        <!-- Your character, before the village begins to load (src/ui/lookStep.ts): the figure stands beside the panel on a
+             wide screen (#look-stage), else here. -->
+        <section class="step hidden" id="step-look" data-step="4" aria-labelledby="look-title">
+          <h2 class="step-title" id="look-title" data-i18n="look.title">Your character</h2>
+          <div class="look-cols">
+            <div id="look-here" class="look-here"></div>
+            <div class="look-side">
+              <div id="look-choices"></div>
+              <p id="look-note" class="note"></p>
+            </div>
+          </div>
+          <div class="choices start-choices">
+            <button id="look-go" class="choice play main" type="button"><b data-i18n="look.go">To the village</b><span id="look-sum"></span></button>
+            <button id="look-any" class="choice" type="button"><b data-i18n="look.random">Surprise me</b></button>
+          </div>
+        </section>
+        <!-- On the way to the village, while it loads (src/ui/waitStep.ts): how to play, what to look out for, the bar, then Play. -->
+        <section class="step hidden" id="step-wait" data-step="5" aria-labelledby="wait-title">
+          <h2 class="step-title" id="wait-title" tabindex="-1">On your way to the village</h2>
+          <p id="wait-picked" class="wait-picked"></p>
+          <div class="wait-cols">
+            <section class="wait-how">
+              <h3 data-i18n="cc.title">How to play</h3>
+              <dl id="wait-keys"></dl>
+              <p class="note" data-i18n="cc.more">All controls are in the menu, under Controls.</p>
+            </section>
+            <div id="wait-things" class="wait-things"></div>
+          </div>
+          <div class="choices start-choices wait-end">
+            <div id="wait-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-labelledby="wait-line"><span id="wait-fill"></span><span id="wait-line"></span></div>
+            <button id="wait-go" class="choice play main hidden" type="button"><b data-i18n="choose.play">Play</b></button>
+            <button id="wait-again" class="choice play main hidden" type="button"><b data-i18n="wait.again">Try again</b></button>
           </div>
         </section>
         <p id="mp-msg" class="mp-msg" role="status"></p>
@@ -851,6 +894,8 @@
           </div>
         </div>
       </div>
+      <!-- Your figure beside the start panel, on a wide screen (src/ui/lookStep.ts). -->
+      <div id="look-stage" aria-hidden="true"></div>
     </div>
     <!-- The slideshow's buttons, outside it: the slideshow is drawn under the menu's layer, which would catch
          their clicks. After the start screen, so the keyboard's Tab reaches the start screen first. -->

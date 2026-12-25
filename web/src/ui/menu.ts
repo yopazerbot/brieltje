@@ -1,8 +1,8 @@
 /**
  * Start screen and in-game menu. The start screen: your name, alone or together, Explore,
  * Paintball or Action, and a start button per way of playing. It works before the world exists:
- * the first start loads the world, with its progress on the chosen button, and play begins by
- * itself once it is ready. The menu: a rail of tabs for the map, playing, playing together, the settings, the
+ * the first start loads the world, its progress on the waiting step or on the button pressed
+ * (src/ui/loadView.ts), and play begins once it is ready. The menu: a rail of tabs for the map, playing, playing together, the settings, the
  * controls and (for the admin) the admin's tools; M opens it on the map. Choices, and the tab you
  * left it on, are remembered in this browser.
  */
@@ -12,6 +12,7 @@ import { ORDER, type Mode, type Quality } from '../graphics';
 import { num, onLang, t } from '../i18n';
 import { layout, moveKeys, onKeys, setLayout, type Layout } from '../keys';
 import { controlGroups, key, type Action, type Control } from '../shortcuts';
+import { buttonLoad, type LoadView } from './loadView';
 import { resetDefaults, showApplicable } from './settingsPage';
 import { tellHost } from '../seat';
 
@@ -66,11 +67,17 @@ export class Menu {
   /** Called on a start button's click or key press itself, for what only works in one (full screen, the sound). */
   onStartGesture: (mode: ControlMode) => void = () => {};
   /**
-   * Asked before play starts from the start screen: true, or a promise of whether to go on. With
-   * Together picked but not joined yet, src/start.ts joins first and play starts only if that worked.
+   * Asked before play starts from the start screen: true, or a promise of whether to go on. Without a look yet the
+   * character comes first, and with Together picked but not joined yet src/start.ts joins: play starts only if that worked.
    */
-  beforeStart: () => true | Promise<boolean> = () => true;
-  /** The world: not there before the first start, loading after it (the chosen start button shows how far), then ready. */
+  beforeStart: (mode: ControlMode) => true | Promise<boolean> = () => true;
+  /** Where the loading shows after a start: the start screen's waiting step (src/ui/waitStep.ts), or null for the button pressed. */
+  loadOn: (mode: ControlMode) => LoadView | null = () => null;
+  /** The world is ready and play can begin with `go`: true when the waiting step keeps it until its own button is pressed. */
+  hold: (go: () => void) => boolean = () => false;
+  /** The waiting step showed the controls: no card with them over the first steps in the game. */
+  keysShown = false;
+  /** The world: not there before the first start, loading after it (`view` shows how far), then ready. */
   world: 'none' | 'loading' | 'ready' = 'none';
   onGraphics: (mode: Mode) => void = () => {};
   onPlayMode: (play: PlayMode) => void = () => {};
@@ -85,9 +92,10 @@ export class Menu {
   private padText = '';
   private padConnected = false;
   private account: string | null = null;
-  /** The way of playing picked while the world loads, its button, and what the loading does (a function: drawn again in another language). */
+  /** The way of playing picked while the world loads, where the loading shows, how far it is and what it does (a function: drawn again in another language). */
   private chosenMode: ControlMode = 'kbm';
-  private chosen: HTMLButtonElement | null = null;
+  private view: LoadView | null = null;
+  private share = 0;
   /** How far the world is when it began to load before a start button was pressed (src/start.ts headStart). */
   private early = 0;
   private begun!: () => void;
@@ -152,7 +160,7 @@ export class Menu {
       $('who').textContent = this.shownName;
       this.padText = '';
       this.showKeyboard();
-      this.showProgress();
+      this.view?.progress(this.share, this.loadText());
     });
     // The keyboard's layout (Settings): the key names in the controls and on the start screen.
     document.querySelectorAll<HTMLButtonElement>('[data-kbd]').forEach((b) => b.addEventListener('click', () => setLayout(b.dataset.kbd as Layout)));
@@ -378,13 +386,13 @@ export class Menu {
    * the click happens now; play starts once `beforeStart` agrees (at once when playing alone).
    */
   begin(mode: ControlMode, from?: HTMLButtonElement): void {
-    // Started already (the chosen button shows the loading), or still waiting for `beforeStart`: a second press does nothing.
+    // Started already, or still waiting for `beforeStart` (the character, the others): a second press does nothing.
     if (this.world === 'loading' || this.starting) return;
     this.onStartGesture(mode);
-    const ok = this.beforeStart();
+    const ok = this.beforeStart(mode);
     if (ok === true) this.resume(mode, from);
     else {
-      // Joining takes a moment: the pressed button says so at once, and is the one that shows the loading after.
+      // Joining takes a moment: the pressed button says so at once.
       this.starting = true;
       const b = from ?? ($(`choose-${mode}`) as HTMLButtonElement);
       b.setAttribute('aria-busy', 'true');
@@ -418,22 +426,11 @@ export class Menu {
     this.onPlay(mode);
   }
 
-  /**
-   * The chosen start button becomes the progress bar: it fills up, the percentage replaces its
-   * arrow and its second line says what is loading. The other start buttons are off meanwhile;
-   * the name, the mode, the language and joining still work (the name is taken once play begins).
-   */
+  /** The first start: the waiting step shows the loading, or the button pressed: a start button of step 3, "Play again as before" on step 1. */
   private startLoading(mode: ControlMode, from?: HTMLButtonElement): void {
     this.world = 'loading';
     this.chosenMode = mode;
-    // The button pressed shows it: a start button of step 3, or "Play again as before" on step 1 (src/ui/startFlow.ts).
-    this.chosen = from ?? ($(`choose-${mode}`) as HTMLButtonElement);
-    this.chosen.classList.add('loading');
-    this.chosen.setAttribute('aria-busy', 'true');
-    const line = document.createElement('span');
-    line.className = 'load-line';
-    (this.chosen.querySelector('.again-text') ?? this.chosen).append(line);
-    document.querySelectorAll<HTMLButtonElement>('.start-choices .choice.play').forEach((b) => (b.disabled = b !== this.chosen));
+    this.view = this.loadOn(mode) ?? buttonLoad(from ?? ($(`choose-${mode}`) as HTMLButtonElement));
     this.progress(Math.max(0.02, this.early), this.early ? undefined : () => t('load.house'));
     this.onFirstStart(mode);
     this.begun();
@@ -443,10 +440,9 @@ export class Menu {
   progress(share: number, text?: () => string, phase: 'world' | 'warm' = 'world'): void {
     if (text) this.loadText = text;
     if (this.world === 'none') this.early = share; // no button pressed yet: it starts from here
-    if (this.world !== 'loading' || !this.chosen) return;
-    this.chosen.style.setProperty('--load', String(share));
-    this.chosen.dataset.pct = `${Math.round(share * 100)}%`;
-    this.showProgress();
+    if (this.world !== 'loading' || !this.view) return;
+    this.share = share;
+    this.view.progress(share, this.loadText());
     // In a seat of the split screen, its page's card shows it too (src/seat.ts): once per percent.
     const pct = Math.round(share * 100);
     if (pct !== this.toldPct) {
@@ -455,34 +451,20 @@ export class Menu {
     }
   }
   private toldPct = -1;
-  /** What is loading now, for the waiting screen's button (ui/character.ts). */
-  get loadingNow(): string {
-    return this.loadText();
-  }
 
-  private showProgress(): void {
-    const line = this.chosen?.querySelector('.load-line');
-    if (line) line.textContent = this.loadText();
-  }
-
-  /** The world's code didn't arrive (offline, or a new version replaced it): say so on the button. */
+  /** The world's code didn't arrive (offline, or a new version replaced it): say so where the loading shows. */
   loadFailed(): void {
     this.progress(0, () => t('load.failed'));
     tellHost('failed');
-    this.chosen?.classList.add('failed');
+    this.view?.failed(this.loadText());
   }
 
   /** The world has loaded: play begins, the way chosen on the start screen. */
   ready(): void {
-    const b = this.chosen;
-    if (this.world !== 'loading' || !b) return;
+    if (this.world !== 'loading' || !this.view) return;
     this.world = 'ready';
-    b.classList.remove('loading');
-    b.removeAttribute('aria-busy');
-    b.style.removeProperty('--load');
-    delete b.dataset.pct;
-    b.querySelector('.load-line')?.remove();
-    document.querySelectorAll<HTMLButtonElement>('.start-choices .choice.play').forEach((o) => (o.disabled = false));
+    this.view.done();
+    this.view = null;
     this.resume(this.chosenMode);
   }
 

@@ -40,7 +40,7 @@ const b = await launch({ port: Number(o.port), width: 1280, height: 720 });
 console.log('browser PID:', b.pid);
 const tag = `${o.preset}${o.phone ? '-phone' : ''}`;
 try {
-  await b.send('Page.addScriptToEvaluateOnNewDocument', { source: `localStorage.setItem('briel.graphics','${o.preset}');localStorage.setItem('briel.lang','en');localStorage.setItem('briel.playMode','action');localStorage.setItem('briel.feedback','later');` });
+  await b.send('Page.addScriptToEvaluateOnNewDocument', { source: `localStorage.setItem('briel.look','b0s3o0c4');localStorage.setItem('briel.graphics','${o.preset}');localStorage.setItem('briel.lang','en');localStorage.setItem('briel.playMode','action');localStorage.setItem('briel.feedback','later');` });
   if (o.phone) {
     await b.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
     await b.send('Emulation.setDeviceMetricsOverride', { width: 844, height: 390, deviceScaleFactor: 1, mobile: true });

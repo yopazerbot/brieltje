@@ -1,19 +1,21 @@
 /**
  * The page's entry: the start screen, which works before the world exists. The page brings only
  * this, the texts and the start picture, and asks the server who you are (/api/me). That covers
- * the language, the three steps (who you are: an account or a guest; alone or together; the mode),
- * the graphics setting, the controller, and the Sound and Full screen buttons (the start screen's,
- * and the in-game menu's own in its header).
+ * the language, the steps (who you are: an account or a guest; alone or together; the game; your
+ * character: ui/lookStep.ts), the graphics setting, the controller, and the Sound and Full screen
+ * buttons (the start screen's, and the in-game menu's own in its header).
  *
- * The world (main.ts: three.js, the house, its textures, models, sky and sounds) is fetched only
- * at the first sign that somebody is there (headStart, on a computer), or with the start button. The chosen start
- * button shows how far it has loaded, and play begins by itself once it is ready. Nothing in main.ts
+ * The world (main.ts: three.js, the house, its textures, models, sky and sounds) begins with the last of
+ * those choices and not before: building it keeps the page busy for seconds at a time. Until then its files are only
+ * fetched (early.ts, on a computer, at the first sign that somebody is there). Then the way to the village
+ * shows how far it has loaded (ui/waitStep.ts; on a phone the button pressed does). Nothing in main.ts
  * or the modules it imports runs before that, so a model or texture loaded the moment its module is
- * read can't slip in early either; what the choices decide waits for the start button (menu.started).
+ * read can't slip in early either.
  */
 // First: in the split screen it puts the seat's own settings in place before any module reads one.
 import { seat, tellHost } from './seat';
 import { phone } from './device';
+import { earlyOver, fetchEarly } from './early';
 import { tellWatchPage, watch } from './watch';
 import { Input } from './controls/input';
 import { loadMode, saveMode } from './graphics';
@@ -30,7 +32,7 @@ try {
 } catch {
   // read-only or absent: nothing to do
 }
-import { Menu } from './ui/menu';
+import { Menu, type ControlMode } from './ui/menu';
 import { AccountCard } from './ui/account';
 import { KeepRun } from './ui/keepRun';
 import { MenuLogout } from './ui/menuLogout';
@@ -39,6 +41,10 @@ import { ownName } from './ui/guestName';
 import { PadNav } from './ui/padNav';
 import { PadStart } from './ui/padStart';
 import { StartFlow, type ZombieStart } from './ui/startFlow';
+import { LookStep } from './ui/lookStep';
+import { WaitStep, waitPictures } from './ui/waitStep';
+import { buttonLoad } from './ui/loadView';
+import { lookAnswered, lookOfAccount } from './myLook';
 
 const $ = (id: string) => document.getElementById(id)!;
 
@@ -250,6 +256,7 @@ function setSession(account: Me | null, message: (() => string) | null = null, f
   document.querySelectorAll('.acct-manage').forEach((b) => b.classList.toggle('hidden', account?.role !== 'player'));
   document.querySelectorAll('.acct-row').forEach((b) => b.classList.toggle('hidden', account?.role !== 'player'));
   if (account?.role !== 'guest') keepRun.clear();
+  lookOfAccount(account?.role === 'player' ? account.username : null); // your character comes with your account (src/myLook.ts)
   showAccountText();
   flow?.sessionChanged(fromLogin, ended);
   for (const fn of sessionListeners) fn();
@@ -493,7 +500,13 @@ export const keepRun = new KeepRun(() => session?.role === 'guest');
  * landing, or a Zombies room to play in (joined, or opened just now), with the place to start at.
  */
 export const startIntent: { zombies: 'solo' | 'room' | 'open' | null; place: string | null; room: string | null } = { zombies: null, place: null, room: null };
-// The three steps (src/ui/startFlow.ts).
+/** A game is a walk: no gun, and a look that goes by the game in everyday clothes. */
+const casual = () => menu.play === 'explore' && !flow.zombies();
+// Your character, before the village begins to load (src/ui/lookStep.ts), and the way there (src/ui/waitStep.ts). Both
+// before the steps, which tell them what shows; what they ask of the steps they ask later.
+const lookStep: LookStep = new LookStep({ summary: () => flow.picked().join(' · '), casual, name: startName, show: (step) => flow.show(step) });
+const waitStep: WaitStep = new WaitStep({ picked: () => flow.picked(), zombies: () => flow.zombies(), together: () => flow.together(), casual, gone: () => lookStep.gone() });
+// The steps (src/ui/startFlow.ts).
 const flow: StartFlow = new StartFlow({
   join: () => join(),
   play: () => menu.play,
@@ -504,6 +517,11 @@ const flow: StartFlow = new StartFlow({
   ageOk,
   start: (mode, from) => menu.begin(mode, from),
   known: () => headStart(),
+  lookDue: () => lookStep.due(),
+  shown: (step) => {
+    lookStep.shown(step);
+    if (step === 3 && waits('kbm')) waitPictures();
+  },
   say: (text) => {
     accountMsg = text;
     accountMsgCalm = false;
@@ -568,10 +586,25 @@ function nameMissing(): boolean {
   nick.focus();
   return true;
 }
-// A start button: alone at once; together under the session (an account, or a guest from before), or joining
-// first as a guest under the name typed, and play starts only if that worked.
+// A start button: your character first when there is none yet (src/ui/lookStep.ts), then the game.
 menu.beforeStart = () => {
   if (nameMissing()) return Promise.resolve(false);
+  return !seat && !watch && lookStep.due() ? pickLook() : goOn();
+};
+async function pickLook(): Promise<boolean> {
+  await lookAnswered(1500); // an account's own character may still be on its way
+  if (!lookStep.due()) return goOn();
+  if (!(await lookStep.choose())) return false; // a step back, or the session ended
+  const button = $('look-go') as HTMLButtonElement;
+  button.classList.add('waiting');
+  const go = await goOn();
+  button.classList.remove('waiting');
+  if (!go && flow.step === 4) flow.show(3); // what went wrong stands under the steps
+  return go;
+}
+// Alone at once; together under the session (an account, or a guest from before), or joining first as a guest under the
+// name typed, and play starts only if that worked.
+function goOn(): true | Promise<boolean> {
   // A split-screen seat plays the page's game, never this browser's last Zombies start, nor its place (src/seat.ts).
   if (!seat) flow.armZombies(); // Zombies plays armed, also when Explore was picked in the game's menu since
   const z = seat ? null : flow.zombieStart();
@@ -581,7 +614,7 @@ menu.beforeStart = () => {
   if (z?.kind === 'solo') Object.assign(startIntent, { zombies: 'solo', place: z.place });
   if (!flow.together() || me) return true;
   return togetherNow(z);
-};
+}
 /**
  * Start together: as the session (joining first as a new guest), in the Zombies room picked or a new one of the
  * account's at its place (server/rooms.mjs: who may open one, and how many, stays the server's to say).
@@ -621,7 +654,7 @@ onLang(() => {
 });
 
 // The controller on the start screen (src/ui/padNav.ts walks the step showing): the D-pad or the left stick moves,
-// ✕ presses (on the last step, with nothing chosen, it starts with the controller), ○ goes a step back, □ changes
+// ✕ presses (on the game's step, with nothing chosen, it starts with the controller), ○ goes a step back, □ changes
 // the graphics. Its name shows on the Controller button. From the first start on, the world's loop reads it.
 const startNav = new PadNav(() => flow.page());
 // Pad mode (src/ui/padStart.ts): a guest name ready, the phone's login in the card, the big focus and the button hints.
@@ -694,22 +727,36 @@ function world(): Promise<unknown> {
   }));
 }
 /**
- * The world begins to load while the player still chooses (Yoshi, 24 Dec 2026: "This all needs to feel smooth,
- * uninterruptive, low friction as it's the first impression"): at the first sign that somebody is there, so a tab opened
- * and left alone fetches nothing. What takes long is the downloads and the graphics driver making the shaders, and the
- * page does little meanwhile, so the steps stay quick. What the choices decide waits for the start button (menu.started:
- * src/main.ts loaded). Not on a phone, whose processor needs the time for the page itself, nor on a line whose owner asks
- * the browser to save data: those load with the start button. A moment later, so what was clicked shows first.
+ * The world's files come in while the player still chooses (src/early.ts), from the first sign that somebody is there: a tab
+ * opened and left alone fetches nothing. For a day the world itself was built then too (24 Dec 2026), and the steps stood
+ * still for seconds under it. Not on a phone, nor on a line whose owner asks the browser to save data: there they come with
+ * the start button. A moment later, so what was clicked shows first.
  */
 function headStart(): void {
   const saving = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData;
   if (worldJob || seat || watch || phone || saving) return;
-  setTimeout(() => void world(), 350);
+  setTimeout(() => fetchEarly(loadMode() !== 'low'), 350);
 }
 for (const sign of ['pointermove', 'pointerdown', 'keydown']) window.addEventListener(sign, headStart, { once: true, passive: true });
+/**
+ * Where the loading shows: on a computer the step with how to play, whose button then begins play. On a phone or tablet
+ * the button pressed fills up, as it does in a seat of the split screen (nobody could press its button there), on the
+ * watch page and in the dev tools' browser (there with ?wait).
+ */
+const waits = (mode: ControlMode) => !phone && !seat && !watch && mode !== 'touch' && (!/HeadlessChrome/.test(navigator.userAgent) || /[?&]wait\b/.test(location.search));
+menu.loadOn = (mode) => {
+  if (!waits(mode)) return flow.step === 4 ? buttonLoad($('look-go') as HTMLButtonElement) : null;
+  flow.show(5);
+  waitStep.show(mode);
+  menu.keysShown = true;
+  return waitStep;
+};
+menu.hold = (go) => waitStep.hold(go);
 menu.onFirstStart = (mode) => {
   flow.remember(mode); // the next visit's "Play again as before" (src/ui/startFlow.ts)
   flow.close(); // its rooms' list is fetched no more
+  lookStep.close(); // the figure's own small renderer goes before the village's comes
+  earlyOver();
   void world();
 };
 

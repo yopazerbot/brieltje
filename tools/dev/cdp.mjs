@@ -182,8 +182,8 @@ export async function launch({ port = 9340, width = 1600, height = 900, swiftsha
  * feedback card (ui/feedback.ts) held back for this page, as asked before, so it never covers a picture.
  */
 export async function startGame(b, url, { phone = false, village = false, noAsk = false, look = 'b0s3o0c4' } = {}) {
-  // A look chosen before, so the character screen does not open while the game loads and wait for its Play button
-  // (src/ui/character.ts); `look: null` for a first visit.
+  // A look chosen before, so the start screen does not ask for one after the start button (src/ui/lookStep.ts);
+  // `look: null` for a first visit, which goes on past that step with the look it offers.
   if (look) await b.send('Page.addScriptToEvaluateOnNewDocument', { source: `try { if (!localStorage.getItem('briel.look')) localStorage.setItem('briel.look', ${JSON.stringify(look)}); } catch {}` });
   if (phone) {
     await b.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
@@ -196,10 +196,37 @@ export async function startGame(b, url, { phone = false, village = false, noAsk 
   await b.sleep(6000); // the dev build attaches the start screen's handlers late
   await b.evaluate("(() => { const n = document.querySelector('#nick'); if (n && !n.value) { n.value = 'Check'; n.dispatchEvent(new Event('input', { bubbles: true })); } })()", false);
   await b.evaluate(`document.querySelector('${button}').click()`, false);
-  await b.waitFor('!!window.briel', 180000);
+  await intoPlay(b);
+  await b.waitFor('!!window.briel', 60000);
   // Play has begun once the start panel is gone (loading and the graphics test happen behind it).
   await b.waitFor("(() => { const p = document.getElementById('start-panel'); if (!p || p.offsetParent === null) return true; const s = getComputedStyle(p); return s.visibility === 'hidden' || Number(s.opacity) < 0.05; })()", 240000);
   if (village) await b.waitFor("briel.village() === 'ready'", 240000);
+}
+
+/**
+ * On past what follows a start button (src/ui/startFlow.ts) until play has begun: your character, when the page asks for
+ * it (`briel.look` not set), and on the way to the village the button that comes once it is there (a headless browser gets
+ * that step only with ?wait in the address). `press(selector)`: a click, or the check's own tap or controller. Answers with
+ * the buttons it pressed.
+ */
+export async function intoPlay(b, press = (sel) => b.evaluate(`document.querySelector('${sel}').click()`, false), most = 240000) {
+  const pressed = [], pause = (ms) => new Promise((r) => setTimeout(r, ms)); // (a check may hand in a page of its own)
+  const end = Date.now() + most;
+  while (Date.now() < end) {
+    const at = await b.evaluate(`(() => {
+      if (document.getElementById('overlay').classList.contains('hidden')) return 'play';
+      const id = { 4: 'look-go', 5: 'wait-go' }[document.getElementById('start-panel').dataset.step], e = id && document.getElementById(id);
+      return e && !e.disabled && !e.matches('.hidden, .waiting, .loading, .pressed') ? '#' + id : '';
+    })()`, false);
+    if (at === 'play') return pressed;
+    if (at) {
+      await press(at);
+      pressed.push(at);
+      await pause(400);
+    }
+    await pause(200);
+  }
+  throw new Error(`play never began${pressed.length ? ` (after ${pressed.join(', ')})` : ''}`);
 }
 
 /** Said by a player's page: he stands on the ground. */

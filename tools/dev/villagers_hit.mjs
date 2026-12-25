@@ -111,7 +111,7 @@ if (!o.together) {
   const player = async (port, name) => {
     const b = await launch({ port, width: 1000, height: 560 });
     console.log(name, 'browser PID:', b.pid);
-    await b.send('Page.addScriptToEvaluateOnNewDocument', { source: "localStorage.setItem('briel.graphics','low');localStorage.setItem('briel.lang','en');localStorage.setItem('briel.spawn','house');" });
+    await b.send('Page.addScriptToEvaluateOnNewDocument', { source: "localStorage.setItem('briel.look','b0s3o0c4');localStorage.setItem('briel.graphics','low');localStorage.setItem('briel.lang','en');localStorage.setItem('briel.spawn','house');" });
     await b.send('Page.navigate', { url: o.url });
     await b.waitFor("!!document.querySelector('#choose-kbm')");
     await b.sleep(6000);

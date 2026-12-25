@@ -226,7 +226,7 @@ async function helpers() {
 
 async function start() {
   await b.send('Page.addScriptToEvaluateOnNewDocument', {
-    source: `localStorage.setItem('briel.graphics','${o.quality}');localStorage.setItem('briel.lang','en');localStorage.setItem('briel.spawn','house');localStorage.setItem('briel.playMode','explore');localStorage.setItem('briel.feedback','later');`,
+    source: `localStorage.setItem('briel.look','b0s3o0c4');localStorage.setItem('briel.graphics','${o.quality}');localStorage.setItem('briel.lang','en');localStorage.setItem('briel.spawn','house');localStorage.setItem('briel.playMode','explore');localStorage.setItem('briel.feedback','later');`,
   });
   if (o.together) {
     // The server's race and gnome messages to this page, kept for the checks (server/goals.mjs).

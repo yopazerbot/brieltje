@@ -51,6 +51,17 @@ export function softCut<M extends THREE.Material>(m: M, kind: 'edge' | 'veil' = 
   return m;
 }
 
+/** What is cut out on `root` keeps soft edges whatever the preset: for a renderer of its own that has the samples (ui/figureStage.ts). */
+export function softAlways(root: THREE.Object3D): void {
+  root.traverse((o) => {
+    for (const m of [(o as THREE.Mesh).material].flat()) {
+      if (!m || cuts.get(m) !== 'edge') continue;
+      cuts.delete(m);
+      m.alphaToCoverage = m.needsUpdate = true;
+    }
+  });
+}
+
 /** Whether this material may be drawn as a veil: its meshes go last (VEIL_ORDER). */
 export const isVeil = (m: THREE.Material): boolean => cuts.get(m) === 'veil';
 

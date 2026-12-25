@@ -1,6 +1,6 @@
 /**
- * The start screen's three steps (Yoshi, 8 Nov 2026: "I first want people to select if they play as guests or if
- * they want to log in. Then they choose solo or multiplayer."):
+ * The start screen's steps, three that ask and two that follow (Yoshi, 8 Nov 2026: "I first want people to select if they
+ * play as guests or if they want to log in. Then they choose solo or multiplayer."):
  *
  * 1. Who are you? Play as a guest, with a name ready (src/ui/guestName.ts; typed over or rolled again), so one press goes
  *    on; or log in right in its card (name, password, the eye), folded to one button for anyone who didn't log in here
@@ -14,6 +14,10 @@
  *    account to open); then the start buttons (src/ui/menu.ts). Zombies is no weapon mode of its own: it plays with
  *    Action's pistol (Paintball's paint guns when that was the mode) and starts its game once play begins
  *    (src/main.ts startIntent). Only rooms' places and sizes show here, never who opened them.
+ * 4. Your character, before the village begins to load (Yoshi, 25 Dec 2026: "maybe let people chose their charachter
+ *    before game starts loading?"): after the start button for who has none yet, else with the chip on step 3
+ *    (src/ui/lookStep.ts).
+ * 5. On a computer: how to play, while the village loads (src/ui/waitStep.ts).
  *
  * Back (or ○ on the controller, src/start.ts) goes one step back. The last visit's choices are remembered in this
  * browser (localStorage briel.start: guest or account, alone or together, the controls; the mode and the place
@@ -29,7 +33,7 @@ import { guestName, ownName } from './guestName';
 import { keepLogin } from './keepLogin';
 import type { ControlMode, PlayMode } from './menu';
 
-export type Step = 1 | 2 | 3;
+export type Step = 1 | 2 | 3 | 4 | 5;
 type Who = 'guest' | 'account';
 type Mp = 'solo' | 'multi';
 interface Last {
@@ -81,6 +85,10 @@ export interface FlowHooks {
   /** The weapon mode (src/ui/menu.ts). */
   play: () => PlayMode;
   setPlay: (play: PlayMode) => void;
+  /** The character comes after the start button (src/ui/lookStep.ts due): the steps' row counts it in. */
+  lookDue: () => boolean;
+  /** This step shows, or its texts and what is picked changed (src/ui/lookStep.ts). */
+  shown: (step: Step) => void;
 }
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -99,6 +107,8 @@ function loadLast(): Last | null {
 
 export class StartFlow {
   step: Step = 1;
+  /** The step the character was opened from: the start button's, or step 1 ("Play again as before"). */
+  private lookFrom: Step = 3;
   /** A controller is in use (src/ui/padStart.ts): each step's focus goes to what a console player most likely picks. */
   padMode = false;
   private panel = $('start-panel');
@@ -252,6 +262,7 @@ export class StartFlow {
   /** Show `step`; the focus goes to its likely next press (the remembered choice), unless `focus` is false. */
   show(step: Step, focus = true): void {
     const forward = step > this.step;
+    if (step === 4 && this.step !== 4) this.lookFrom = this.step;
     this.step = step;
     for (const s of this.sections) {
       const on = Number(s.dataset.step) === step;
@@ -264,9 +275,10 @@ export class StartFlow {
     }
     this.panel.dataset.step = String(step);
     if (step > 1) this.hooks.known();
-    this.back.hidden = step === 1;
+    this.back.hidden = step === 1 || step === 5; // on the way to the village there is no way back
     this.panel.querySelectorAll<HTMLElement>('.step-dots [data-dot]').forEach((d) => {
       const n = Number(d.dataset.dot);
+      if (n === 4) d.hidden = step !== 4 && !this.hooks.lookDue();
       d.classList.toggle('on', n === step);
       d.classList.toggle('done', n < step);
       if (n === step) d.setAttribute('aria-current', 'step');
@@ -350,10 +362,9 @@ export class StartFlow {
   }
 
   goBack(): void {
-    if (this.step > 1) {
-      this.hooks.say(null);
-      this.show((this.step - 1) as Step);
-    }
+    if (this.step === 1 || this.step === 5) return;
+    this.hooks.say(null);
+    this.show(this.step === 4 ? this.lookFrom : ((this.step - 1) as Step));
   }
 
   /**
@@ -372,6 +383,8 @@ export class StartFlow {
       return coarse() ? $('login-go') : this.loginName.value ? this.loginPass : this.loginName;
     }
     if (this.step === 2) return document.querySelector<HTMLElement>('#mp-choice [data-mp].selected') ?? document.querySelector<HTMLElement>('#mp-choice [data-mp=solo]');
+    if (this.step === 4) return $('look-go');
+    if (this.step === 5) return $('wait-go').classList.contains('hidden') ? $('wait-title') : $('wait-go');
     if (pad) return $('choose-pad');
     const remembered = this.last && $(`choose-${this.last.control}`);
     if (remembered && !remembered.classList.contains('hidden')) return remembered;
@@ -572,19 +585,25 @@ export class StartFlow {
     // Play again as before: its line from the labels on the page, in the language showing.
     const ok = this.step === 1 && this.againOk();
     $('again').classList.toggle('hidden', !ok);
-    if (ok && this.last) {
-      const label = (sel: string) => document.querySelector(sel)?.textContent?.trim() ?? '';
-      const option = (s: HTMLSelectElement) => s.selectedOptions[0]?.textContent?.trim() ?? '';
-      // Zombies together plays at its room's place, never at "Start at": that one once a room is known, else none.
-      const room = this.zombiesOn && this.last.mp === 'multi' ? this.roomStart() : null;
-      const parts = [
-        t(this.last.mp === 'multi' ? 'start.together' : 'start.alone'),
-        this.zombiesOn ? t('game.zombies') : label('#mode-start [data-play].selected b'),
-        room ? (room.kind === 'none' ? '' : portalName({ id: room.place, name: room.place })) : option(this.zombiesOn ? this.zPlace : $<HTMLSelectElement>('spawn')),
-        t(`choose.${this.againControl(this.last)}`),
-      ];
-      $('again-sub').textContent = parts.filter(Boolean).join(' · ');
-    }
+    if (ok && this.last) $('again-sub').textContent = [...this.picked(this.last.mp), t(`choose.${this.againControl(this.last)}`)].join(' · ');
+    this.hooks.shown(this.step);
+  }
+
+  /** What is picked, in the page's own words: alone or together, the game and the place. */
+  picked(mp: Mp = this.together() ? 'multi' : 'solo'): string[] {
+    const option = (s: HTMLSelectElement) => s.selectedOptions[0]?.textContent?.trim() ?? '';
+    // Zombies together plays at its room's place, never at "Start at": that one once a room is known, else none.
+    const room = this.zombiesOn && mp === 'multi' ? this.roomStart() : null;
+    return [
+      t(mp === 'multi' ? 'start.together' : 'start.alone'),
+      this.zombiesOn ? t('game.zombies') : document.querySelector('#mode-start [data-play].selected b')?.textContent?.trim() ?? '',
+      room ? (room.kind === 'none' ? '' : portalName({ id: room.place, name: room.place })) : option(this.zombiesOn ? this.zPlace : $<HTMLSelectElement>('spawn')),
+    ].filter(Boolean);
+  }
+
+  /** Zombies is picked (step 3). */
+  zombies(): boolean {
+    return this.zombiesOn;
   }
 
   /** The rooms to join (their place and size, never who opened them), opening one for an account, or what else to do. */

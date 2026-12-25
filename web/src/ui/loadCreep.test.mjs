@@ -24,3 +24,16 @@ test('a step reached jumps the bar there at once', () => {
   assert.equal(bar.at(0.1, 1000), 0.1);
   assert.equal(bar.at(0.5, 1100), 0.5);
 });
+
+test('asked ahead it goes further than now, and never past what is left', () => {
+  const now = new LoadCreep();
+  const ahead = new LoadCreep();
+  for (let ms = 1; ms < 40000; ms += 150) {
+    const share = ms < 5000 ? 0.2 : ms < 20000 ? 0.6 : 0.9;
+    const a = now.at(share, ms);
+    const b = ahead.at(share, ms, 3000);
+    assert.ok(b >= a, `behind at ${ms} ms`);
+    assert.ok(b < 1);
+  }
+  assert.equal(ahead.at(1, 40000, 3000), 1);
+});

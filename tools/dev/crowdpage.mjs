@@ -16,7 +16,7 @@ const b = await launch({ port: Number(o.port), width: 1600, height: 900, extra: 
 console.log('browser PID:', b.pid);
 try {
   const name = o.name || `watcher${Date.now() % 10000}`;
-  await b.send('Page.addScriptToEvaluateOnNewDocument', { source: "localStorage.setItem('briel.lang','en');localStorage.setItem('briel.spawn','house');localStorage.setItem('briel.feedback','later');" });
+  await b.send('Page.addScriptToEvaluateOnNewDocument', { source: "localStorage.setItem('briel.lang','en');localStorage.setItem('briel.spawn','house');localStorage.setItem('briel.feedback','later');localStorage.setItem('briel.look','b0s3o0c4');" });
   if (o.phone) {
     await b.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
     await b.send('Emulation.setDeviceMetricsOverride', { width: 844, height: 390, deviceScaleFactor: 1, mobile: true });

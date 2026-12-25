@@ -693,7 +693,7 @@ export function bodyReady(i: number): Promise<boolean> {
     const reference = SkeletonUtils.clone(gltf.scene);
     reference.rotation.y = Math.PI;
     templates[i] = { scene: gltf.scene, clips, flinch, near: mesh.geometry, far: light.geometry, hero: null, seated: { near: withoutPack(mesh), far: withoutPack(light), hero: null }, grip: gripPose(reference, clips.get('Grip')!, clips.get('Hold')!) };
-    if (mapRenderer && !lowDetail) fetchHero(i);
+    if (finest && !lowDetail) fetchHero(i);
     return true;
   },
   () => false,
@@ -753,15 +753,16 @@ const maps: (FigureMaps | undefined)[] = [];
 let mapRenderer: THREE.WebGLRenderer | undefined;
 /** Low and phones (setFigureDetail) */
 let lowDetail = false;
-/** Body `body`'s pictures, fetched the first time (with the renderer setFigureDetail gave, the compressed ones). */
+/**
+ * Body `body`'s pictures, fetched the first time with the renderer setFigureDetail gave (the compressed ones); before
+ * there is one (your character on the start screen: net/figurePreview.ts) the plain ones.
+ */
 function figureMaps(body = 0): FigureMaps {
   const renderer = mapRenderer;
+  if (!renderer) return previewMaps(body);
   const dir = `/models/${BODY_FILES[body]}`;
   const one = (name: string): THREE.Texture => {
-    const webp = `${dir}/${name}.webp`;
-    const t = renderer
-      ? loadFile(`${dir}/ktx2${halfSize ? '/half' : ''}/${name}.ktx2`, webp, false, renderer, { flipY: false }).texture
-      : new THREE.TextureLoader().load(webp);
+    const t = loadFile(`${dir}/ktx2${halfSize ? '/half' : ''}/${name}.ktx2`, `${dir}/${name}.webp`, false, renderer, { flipY: false }).texture;
     t.flipY = false;
     t.anisotropy = 4;
     return t;
@@ -769,19 +770,28 @@ function figureMaps(body = 0): FigureMaps {
   return (maps[body] ??= { normal: one('normal'), aos: one('aos'), tint: one('tint') });
 }
 
-const plainMaps: (FigureMaps | undefined)[] = [];
+const plainMaps: (FigureMaps & { ready: Promise<unknown> } | undefined)[] = [];
 /**
  * Body `body`'s pictures as plain images (the small .webp ones), for a second renderer: the character screen's preview
- * (the compressed ones belong to the game's renderer). Fetched the first time the screen shows that body.
+ * (the compressed ones belong to the game's renderer). Fetched the first time the screen shows that body; `ready` once
+ * they are in, or could not be had.
  */
-export function previewMaps(body = 0): FigureMaps {
+export function previewMaps(body = 0): FigureMaps & { ready: Promise<unknown> } {
+  const had = plainMaps[body];
+  if (had) return had;
+  const loads: Promise<void>[] = [];
   const one = (name: string): THREE.Texture => {
-    const t = new THREE.TextureLoader().load(`/models/${BODY_FILES[body]}/${name}.webp`);
+    const t = new THREE.Texture();
+    loads.push(new Promise((done) => new THREE.TextureLoader().load(`/models/${BODY_FILES[body]}/${name}.webp`, (got) => {
+      t.image = got.image;
+      t.needsUpdate = true;
+      done();
+    }, undefined, () => done())));
     t.flipY = false;
     t.anisotropy = 4;
     return t;
   };
-  return (plainMaps[body] ??= { normal: one('normal'), aos: one('aos'), tint: one('tint') });
+  return (plainMaps[body] = { normal: one('normal'), aos: one('aos'), tint: one('tint'), ready: Promise.all(loads) });
 }
 
 /**
@@ -819,7 +829,18 @@ export function setFigureDetail(renderer: THREE.WebGLRenderer, light: boolean): 
     lowDetail = light;
     repaint();
   }
-  if (lowDetail) return;
+  if (!lowDetail) wantFinest();
+}
+/** The same before the game has a renderer: your character on the start screen (net/figurePreview.ts), by the setting kept. */
+export function previewDetail(light: boolean): void {
+  if (mapRenderer) return; // the game has said so itself
+  lowDetail = light;
+  if (!light) wantFinest();
+}
+let finest = false;
+/** The finest meshes and the close look (Medium and up): fetched once, for every body there is and those to come. */
+function wantFinest(): void {
+  finest = true;
   templates.forEach((t, i) => t && fetchHero(i));
   if (looking) return;
   looking = true;

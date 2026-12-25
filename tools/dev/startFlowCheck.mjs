@@ -1,6 +1,7 @@
 // The start screen end to end, headless (tools/dev/cdp.mjs): every way from opening the page to playing, through the
-// three steps (who, alone or together, the game), with the keyboard and mouse, a controller (a fake one in the page)
-// or touch, then "Play again as before" after a reload. After each start it watches the first seconds of play:
+// three steps (who, alone or together, the game) and your character, with the keyboard and mouse, a controller (a fake
+// one in the page) or touch, then "Play again as before" after a reload. The character is asked for on a first visit and
+// never again, and the village begins to load only after it. After each start it watches the first seconds of play:
 // the mode and the place, no parachute in Zombies, no weapon in Explore, all four guns in Action and Paintball and the
 // pistol only in Zombies (no guns row anywhere), no card opening by itself, the game bar, and no console errors.
 //
@@ -9,13 +10,13 @@
 //
 // --url is a dev server (window.briel) whose /api goes to --api (Vite with API_PORT=<its port>): a throwaway game
 // server on this computer only, as the check makes accounts, logs in as the admin and opens rooms. The accounts it
-// makes are deleted at the end. With ?wait in --url every start ends in the waiting screen's Play button, as on a
+// makes are deleted at the end. With ?wait in --url every start with the mouse ends in the waiting step's button, as on a
 // computer (a headless browser skips it otherwise). --shots saves a picture a few seconds into each case. --list prints the cases.
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { ARENAS } from '../../web/shared/arenas.mjs';
 import { PORTALS } from '../../web/shared/portals.mjs';
-import { launch, localOnly, options } from './cdp.mjs';
+import { intoPlay, launch, localOnly, options } from './cdp.mjs';
 
 const o = options({ url: 'http://localhost:5580/', api: 'http://localhost:8810', port: '10240', only: '', shots: '', list: false });
 localOnly(o.api);
@@ -62,12 +63,17 @@ const FAKE_PAD = `(() => {
   window.__padOn = false;
   navigator.getGamepads = () => [window.__padOn ? pad : null, null, null, null];
 })();`;
-/** A button on the fake controller, pressed for a few frames. 0 cross, 1 circle, 12-15 the D-pad up, down, left, right. */
+/**
+ * A button on the fake controller, pressed for a few frames and let go for a few (a controller is only read once a frame:
+ * on a busy PC a press by the clock alone fell between two of them and was lost, and so was one that came before the page
+ * had seen the last one end). 0 cross, 1 circle, 12-15 the D-pad up, down, left, right.
+ */
 async function padPress(b, i) {
+  const frames = (ms) => Promise.all([sleep(ms), b.evaluate('new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(1))))')]);
   await b.evaluate(`(() => { window.__padOn = true; const k = window.__pad.buttons[${i}]; k.pressed = true; k.value = 1; window.__pad.timestamp++; })()`, false);
-  await sleep(140);
+  await frames(140);
   await b.evaluate(`(() => { const k = window.__pad.buttons[${i}]; k.pressed = false; k.value = 0; window.__pad.timestamp++; })()`, false);
-  await sleep(160);
+  await frames(160);
 }
 const active = (b) => b.evaluate("(() => { const e = document.activeElement; return e ? (e.id || e.dataset.mp || e.dataset.play || e.dataset.startMode || e.tagName) : null; })()", false);
 
@@ -180,24 +186,26 @@ async function walkStepsPad(b, c) {
   }
 }
 
-/** Until play has begun: on the waiting screen (src/ui/character.ts) its big button once the game is loaded. */
-async function intoPlay(b, c) {
-  const end = Date.now() + 240000;
-  while (Date.now() < end) {
-    const at = await b.evaluate("document.getElementById('overlay').classList.contains('hidden') ? 'play' : document.querySelector('#char:not(.hidden) .char-done.ready') ? 'ready' : 'loading'", false);
-    if (at === 'play') return;
-    if (at === 'ready') {
-      if (c.input === 'pad') await padPress(b, 0);
-      else if (c.tap) await tap(b, '#char .char-done');
-      else await click(b, '#char .char-done');
-      await sleep(600);
-    }
-    await sleep(200);
-  }
-  throw new Error('play never began');
+/** The case's own press on a button the start screen shows. */
+const presses = (b, c) => async (sel) => {
+  if (sel === '#look-go' && (await b.evaluate('!!window.briel', false))) throw new Error('the village was loading before the character was chosen');
+  if (c.input === 'pad') {
+    const f = await active(b);
+    if (`#${f}` !== sel) throw new Error(`the focus is on ${f}, not ${sel}`);
+    await padPress(b, 0);
+  } else await (c.tap ? tap(b, sel) : click(b, sel));
+};
+/** Whether the page has the waiting step (it is in the address for a headless browser), and this way of playing its button. */
+const waits = (c) => /[?&]wait\b/.test(o.url) && c.input === 'kbm';
+/** On to play, past the character (`first`: this browser has no look yet) and the waiting step. */
+async function goOn(b, c, first) {
+  const pressed = await intoPlay(b, presses(b, c));
+  const want = [...(first ? ['#look-go'] : []), ...(waits(c) ? ['#wait-go'] : [])];
+  if (pressed.join() !== want.join()) throw new Error(`pressed ${pressed.join(', ') || 'nothing'} on the way, not ${want.join(', ') || 'nothing'}`);
+  await b.waitFor('!!window.briel', 60000);
 }
 
-/** Press start (the input's button), then wait until play has begun. */
+/** Press start (the input's button), then on until play has begun. */
 async function start(b, c) {
   if (c.input === 'pad') {
     const f = await active(b);
@@ -205,8 +213,7 @@ async function start(b, c) {
     await padPress(b, 0);
   } else if (c.tap) await tap(b, `#choose-${c.input}`);
   else await click(b, `#choose-${c.input}`);
-  await b.waitFor('!!window.briel', 180000);
-  await intoPlay(b, c);
+  await goOn(b, c, !c.look);
 }
 
 /** The first seconds of play, sampled: what the case should see. */
@@ -328,8 +335,7 @@ async function run(c) {
           if (f !== 'again') result.notes.push(`again: focus on ${f}`);
           await padPress(b, 0);
         } else await click(b, '#again');
-        await b.waitFor('!!window.briel', 180000);
-        await intoPlay(b, c);
+        await goOn(b, c, false);
         const s2 = await watch(b, c, 7);
         const bad2 = [...judge(c, s2), ...errorsOf(b).map((e) => `console: ${e.slice(0, 160)}`)];
         result.again = bad2.length ? bad2.join('; ') : 'ok';

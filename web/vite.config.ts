@@ -56,8 +56,40 @@ function brandCss(): Plugin {
   };
 }
 
+/**
+ * What the start screen has fetched while the player still chooses (src/early.ts), written into the game's page: the files
+ * of src/early.json (made by tools/dev/early_files.mjs), and its chunks by the names this build gave them, with the ones
+ * they import. A data block, no script: the page's rules for scripts (server.mjs) stay as they are. Not in dev.
+ */
+function early(): Plugin {
+  return {
+    name: 'early',
+    apply: 'build',
+    transformIndexHtml: {
+      order: 'post',
+      handler(_html, { bundle, chunk, path }) {
+        if (!bundle || path !== '/index.html') return;
+        const list = JSON.parse(readFileSync(resolve(import.meta.dirname, 'src/early.json'), 'utf8')) as { files: string[]; fine: string[]; chunks: string[] };
+        const add = (file: string, to: Set<string>): Set<string> => {
+          const c = bundle[file];
+          if (c?.type === 'chunk' && !to.has(file)) {
+            to.add(file);
+            for (const i of c.imports) add(i, to);
+          }
+          return to;
+        };
+        const here = chunk ? add(chunk.fileName, new Set()) : new Set<string>(); // the page has these already
+        const chunks = new Set<string>();
+        for (const name of list.chunks) for (const c of Object.values(bundle)) if (c.type === 'chunk' && c.name === name) add(c.fileName, chunks);
+        const files = [...[...chunks].filter((f) => !here.has(f)).map((f) => `/${f}`), ...list.files];
+        return [{ tag: 'script', attrs: { type: 'application/json', id: 'early' }, children: JSON.stringify({ files, fine: list.fine }), injectTo: 'body' }];
+      },
+    },
+  };
+}
+
 export default defineConfig({
-  plugins: [brotli(), brandCss()],
+  plugins: [brotli(), brandCss(), early()],
   // The build a report from the game names (src/ui/report.ts, the only module that reads it, so no other part's name
   // changes with it): the commit Railway built from, and the minute of the build.
   define: { __BRIEL_BUILD__: JSON.stringify(`${(process.env.RAILWAY_GIT_COMMIT_SHA ?? '').slice(0, 7) || 'local'}.${new Date().toISOString().slice(0, 16)}`) },
