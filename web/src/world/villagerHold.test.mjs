@@ -148,3 +148,25 @@ test('at the market their hand stays on the stick while they lean over a counter
   }
   assert.ok(seen > 5, `${seen}`);
 });
+
+test('a man’s shoulder bag is clear of his arms, and its strap goes over the shoulder, the chest and the back', () => {
+  for (const f of figures('man')) {
+    const mine = f.points.filter((i) => f.group[i] === 2), solid = mine.filter((i) => f.share(i, ['Hips']) > 0.99), strap = mine.filter((i) => !solid.includes(i)), box = new THREE.Box3().setFromPoints(solid.map((i) => f.at[i]));
+    const arms = f.points.filter((i) => !f.group[i] && f.share(i, ['UpperArmL', 'LowerArmL', 'HandL', 'UpperArmR', 'LowerArmR', 'HandR']) > 0.5), hips = f.points.find((i) => solid.includes(i)), size = box.getSize(new THREE.Vector3());
+    assert.ok(size.x > 0.15 && size.y > 0.15 && Math.min(size.x, size.z) > 0.05, `${f.name}: a bag`);
+    // What goes with the hips keeps its place beside the bag: from there where the arms are.
+    const { rows: [rest] } = rowsOf('man', 'Idle'), bone = me.crowdBase.kinds.get('man').bones.indexOf('man_Hips') * 12, hip = (row) => new THREE.Matrix4().set(...Array.from({ length: 12 }, (_, i) => THREE.DataUtils.fromHalfFloat(image.data[start(row) + bone + i])), 0, 0, 0, 1).invert();
+    assert.ok(hips !== undefined && Number.isFinite(rest));
+    for (const name of ['Idle', 'Idle2', 'Idle3', 'Talk', 'Talk2', 'Wave', 'Walk', 'Walk2', 'Walk3', 'Stroll', 'Stroll2']) for (const row of rowsOf('man', name, 12).rows) {
+      const back = hip(row);
+      let in_ = 0;
+      for (const p of f.now(arms, row)) if (box.containsPoint(p.applyMatrix4(back))) in_ = Math.max(in_, Math.min(p.x - box.min.x, box.max.x - p.x, p.y - box.min.y, box.max.y - p.y, p.z - box.min.z, box.max.z - p.z));
+      assert.ok(in_ < 0.018, `${f.name}, ${name}: an arm ${cm(in_)} in the bag`);
+    }
+    const at = strap.map((i) => f.at[i]), on = f.points.map((i) => !f.group[i] && f.share(i, ['Hips', 'Spine', 'Chest', 'ClavicleL', 'ClavicleR', 'Neck', 'UpperLegL', 'UpperLegR']) > 0.3);
+    const worn = f.faces.filter((t) => t.every((i) => on[i])).map((t) => new THREE.Triangle(...t.map((i) => f.at[i]))), q = new THREE.Vector3(), far = (p) => worn.reduce((d, t) => Math.min(d, t.closestPointToPoint(p, q).distanceTo(p)), Infinity);
+    assert.ok(Math.max(...at.map((p) => p.y)) > 1.45 && at.some((p) => p.x > 0.05 && p.y > 1.45), `${f.name}: over the left shoulder`);
+    assert.ok(at.some((p) => p.z > 0.12 && p.y > 1.2) && at.some((p) => p.z < -0.08 && p.y > 1.2), `${f.name}: in front and behind`);
+    for (const p of at) assert.ok(far(p) < 0.05, `${f.name}: the strap ${cm(far(p))} from what he wears, at ${p.toArray().map((x) => x.toFixed(2))}`);
+  }
+});

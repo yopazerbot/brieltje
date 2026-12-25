@@ -191,6 +191,9 @@ const STANDS = [-0.29, 0.006, 0.15] as const;
  * do without (a phone, Low).
  */
 export function carry(kind: string, rows: Row[], clips: Map<string, Clip>, c: Carrier | null, few: boolean): void {
+  // The second stroll has the hands close behind the hips, where a man's bag is (world/villagerBag.ts): with one he strolls as in the first.
+  const calm = clips.get('Stroll');
+  if (kind === 'man' && calm) clips.set('Stroll2Bg', calm);
   if (!c) return;
   const joint = (l: Row, j: Joint) => j.at.clone().applyMatrix4(of(l, j.bone));
   const lines = (k: Clip) => rows.slice(k.row, k.row + k.frames);

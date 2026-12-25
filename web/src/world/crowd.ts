@@ -7,6 +7,7 @@ import { type Locks, stripsOf } from '../net/hairLocks';
 import { hazed } from '../net/seeThrough';
 import { stickInHand } from './crowdStick';
 import { intoHand, type Carrier } from './villagerHold';
+import { shoulderBag } from './villagerBag';
 import { addLimbs, FOLD_FRAG_PARS, FOLD_NORMAL, FOLD_SKY, FOLD_VERT_PARS, foldVert, limbWays, loadFolds } from './clothFolds';
 import { weaveFrag } from './clothWeave';
 import { Faces, headOf, headUniforms, LIFE_CROWD, LIFE_CROWD_PARS } from './crowdLife';
@@ -344,6 +345,7 @@ export async function withHair(gltf: GLTF): Promise<GLTF> {
 export function crowdGeometry(src: THREE.Mesh, bone: (name: string) => number, hold?: Carrier | null): THREE.BufferGeometry {
   const from = src.geometry.attributes;
   if (src.userData.kind === 'elder') stickInHand(from.position, from.normal, from.uv1, src.geometry.index!);
+  if (src.userData.kind === 'man') shoulderBag({ position: from.position, normal: from.normal, what: from.uv1, joint: from.skinIndex ?? from.joints_0, weight: from.skinWeight, sky: from.color }, src.geometry.index!, src.userData.bones as string[]);
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', from.position);
   geo.setAttribute('normal', from.normal);

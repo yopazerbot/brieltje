@@ -18,6 +18,7 @@ import type { MarketPeople } from './marketPeople';
 import { phone } from '../device';
 import { dressHead, UNDER } from './villagerHead';
 import { carrier, carry, carrying, heldBone, intoHand, type Carrier } from './villagerHold';
+import { shoulderBag } from './villagerBag';
 import { evenSteps, PASSING, toPassing, type Feet } from './villagerSteps';
 import { behindMarket, inMarket } from '../../shared/christmasMarket.mjs';
 import { MARKET_PEOPLE } from '../../shared/marketPeople.mjs';
@@ -854,6 +855,8 @@ export class Villagers {
       if (hold) intoHand(KINDS[k], hold, geo.attributes.position, geo.attributes.normal, geo.attributes.uv, ids, true);
       geo.setAttribute('skinIndex', new THREE.BufferAttribute(ids, 4));
       geo.setIndex(head ? new THREE.BufferAttribute(head.index, 1) : src.geometry.index);
+      const { position, normal, uv, skinIndex, skinWeight } = geo.attributes;
+      if (k === MAN) shoulderBag({ position, normal, what: uv, joint: skinIndex, weight: skinWeight }, geo.index!, bones.map((b) => b.name.slice(KINDS[k].length + 1)));
       const anim = new THREE.InstancedBufferAttribute(new Float32Array(ALL[k] * 4), 4).setUsage(THREE.DynamicDrawUsage);
       const look = new THREE.InstancedBufferAttribute(new Float32Array(ALL[k] * 4), 4).setUsage(THREE.DynamicDrawUsage);
       geo.setAttribute('aAnim', anim);
@@ -1328,7 +1331,7 @@ export class Villagers {
     const stall = sellsAt(def);
     this.dress(v, def.cook ? COOK : SELLERS[stall]);
     if (def.jog) v.flags &= ~(BAG | SCARF | UMB);
-    if (def.lead) v.flags &= ~BAG;
+    if (def.lead || (p.sit && (kind === MAN || kind === TEEN))) v.flags &= ~BAG; // on their back it would be in the bench's
     if (def.what === 'cafe') {
       // Indoors nothing in hand, and the coat hangs on the rack: near by a shirt, a jumper or a skirt (the looks of
       // tools/crowd.py in their order), an elder in a suit; a cook in a shirt.
