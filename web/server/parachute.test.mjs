@@ -167,7 +167,7 @@ test('no house drop with the rule off, late, far from the start, dead, or for an
   const now = Date.now();
   const cases = [
     [{ parachute: false }, joined(now), now + 1000],
-    [{}, joined(now), now + 91_000],
+    [{}, { ...joined(now), stirred: true }, now + 91_000], // begun to play: server/startPlace.test.mjs
     [{}, joined(now, { x: 40, y: 0, z: 19 }), now + 1000], // a reconnect elsewhere: no free trip to the house
     [{}, { ...joined(now), alive: false }, now + 1000],
   ];

@@ -435,6 +435,9 @@ const POINTS = { kill: 100, headshot: 50 };
 const KILL_LIMIT = 10; // first to this many kills wins the round
 const RESPAWN_MS = 3000;
 const PROTECT_MS = 2000; // can't be hurt just after respawning (ends when you shoot)
+/** Somebody is only starting (starting) this long after joining, and after that until they are STILL_M metres from where they joined. */
+const START_MS = 90_000;
+const STILL_M = 1.5;
 const ROUND_BREAK_MS = 8000;
 const MAX_HIT_RANGE = 120; // m
 const TRACER_REACH = 210; // m: as far as a shot is followed on the page that fires it (200), and a little
@@ -1359,6 +1362,7 @@ export class Game {
       // The pilot's machine: never under the server's floor, never with its cabin in a code-locked home (whoever flies).
       if (flyer) this.helis.pose(heli, prev, next);
       player.state = next;
+      player.stirred ||= !player.joinedAt || Math.hypot(next.x - player.joinedAt.x, next.z - player.joinedAt.z) > STILL_M; // see starting
       note(player, now); // where they were and looked, for the hits claimed on and by them (server/hitCheck.mjs)
       if (driving) this.carSeats.carry(car, prev, next, now); // never into a home the passenger may not enter; the passenger goes along
       // The routes and the gnomes (server/goals.mjs), from this step as the server has it, and the way of moving by its own lists.
@@ -1789,9 +1793,18 @@ export class Game {
    * pad); an id that is neither is refused. The end must be inside the edge that holds now.
    */
   /**
+   * Only just coming in: in the first START_MS after joining, and after that for as long as they haven't taken a step. The
+   * page joins as it begins to load; a slow PC loads for minutes, and the character screen waits for its button (Yoshi,
+   * 25 Dec 2026: "i just entered a game but didn't land with parachute, why?"). Whoever has walked has begun: no trip.
+   */
+  starting(p, now) {
+    return now - p.joinTime <= START_MS || !p.stirred;
+  }
+
+  /**
    * Where a player starts, picked on the start screen: one of the portal places' arrival spots. The
-   * page sends it once its world is in. Taken once, in the first 90 seconds, and only while the
-   * player is still where the server put them on joining (within 30 m: their first updates may
+   * page sends it once its world is in. Taken once, by somebody who is only starting (starting), and only
+   * while the player is still where the server put them on joining (within 30 m: their first updates may
    * cross it), alive, on foot, with the portals on. So it is a start, never a free trip later.
    */
   spawn(name, p, id, now) {
@@ -1810,7 +1823,7 @@ export class Game {
       return no();
     }
     if (this.modes.teamsOn) return no(); // the teams game put them at their team's start
-    if (now - p.joinTime > 90_000 || !p.alive || this.carOf(name) || this.horseOf(name) || this.bikeOf(name) || this.helis.of(name) || (!this.rules.portals && p.role !== 'admin')) return no();
+    if (!this.starting(p, now) || !p.alive || this.carOf(name) || this.horseOf(name) || this.bikeOf(name) || this.helis.of(name) || (!this.rules.portals && p.role !== 'admin')) return no();
     if (Math.hypot(st.x - p.joinedAt.x, st.z - p.joinedAt.z) > 30) return no();
     const [x, z, yaw] = to.out;
     if (!this.fence().inside(x, z)) return no(); // a game in the house: only a start near it
@@ -1833,7 +1846,7 @@ export class Game {
   /**
    * A fresh arrival at the house's start (the page's own start in the lane in front of the house, where the
    * server has everyone who joins): by parachute when the admin's rule is on, down the lane onto it
-   * (HOME_DROP). Never a trip: taken once with the start places, in the first 90 seconds, alive, on foot, and
+   * (HOME_DROP). Never a trip: taken once with the start places, only starting (starting), alive, on foot, and
    * only while the server still has the player within 30 m of that start (a drop onto where they are, as a
    * fresh join is). Otherwise nothing changes: the page stays on its feet.
    */
@@ -1895,7 +1908,7 @@ export class Game {
     if (p.spawned || !st) return;
     p.spawned = true;
     const { x, z, yaw } = HOME_DROP;
-    if (!this.rules.parachute || this.modes.zombies || this.modes.flag || this.modes.teamsOn || now - p.joinTime > 90_000 || !p.alive || this.carOf(name) || this.horseOf(name) || this.bikeOf(name) || this.helis.of(name)) return;
+    if (!this.rules.parachute || this.modes.zombies || this.modes.flag || this.modes.teamsOn || !this.starting(p, now) || !p.alive || this.carOf(name) || this.horseOf(name) || this.bikeOf(name) || this.helis.of(name)) return;
     if (this.inFight(p, now)) return; // back in a fight by a reconnect (join): no drop, where nobody can be hurt
     if (Math.hypot(st.x - x, st.z - z) > 30 || !this.fence().inside(x, z)) return;
     const from = this.dropFrom(x, z, yaw); // behind the start, along the lane: without steering it lands there

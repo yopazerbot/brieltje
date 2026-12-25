@@ -412,8 +412,8 @@ function getReady(share: number, text?: () => string): void {
 const clickedAt = performance.now();
 /** At most this long (ms) for everything else once the world is in (src/startWarm.ts); then play begins and it goes on. */
 const START_WAIT = 20000;
-// The server takes a 'spawn' (the start place, the drop) only in the first 90 s after joining (server/game.mjs): this
-// leaves 30 s to spare. Raise both or neither.
+// The server takes a 'spawn' (the start place, the drop) in the first 90 s after joining, and later from whoever hasn't
+// taken a step yet (server/game.mjs starting).
 const PHONE_WAIT = 60000;
 restWith(soon); // the jobs before play go on in a hidden tab (src/pause.ts)
 const warm = new StartWarm();
