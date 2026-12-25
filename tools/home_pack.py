@@ -145,7 +145,11 @@ def evened(light, pts, n, faces, rounds=3):
     e = np.concatenate([e, e[:, ::-1]])
     i, j = e[:, 0], e[:, 1]
     way = np.clip((n[i] * n[j]).sum(axis=1), 0, 1) ** 6 * np.exp(-np.linalg.norm(pts[i] - pts[j], axis=1) / 0.12)
-    out = light.astype(float)
+    # Two corners in one spot that look the same way are one corner of the cloth (where a tube closes) and have one light. Each had
+    # got that of the face it belongs to, and down the side of a sleeve ran a line.
+    one = np.unique(np.concatenate([at[:, None], np.round(n * 8).astype(np.int64)], axis=1), axis=0, return_inverse=True)[1].ravel()
+    many = np.bincount(one)
+    out = np.stack([np.bincount(one, light[:, c]) / many for c in range(light.shape[1])], axis=1)[one]
     for _ in range(rounds):
         mean = out[:, :3].mean(axis=1) + out[:, 3:].sum(axis=1) * 0.2 + 1e-6
         w = way / (1 + ((mean[i] - mean[j]) / (0.22 * (mean[i] + mean[j]))) ** 2)
