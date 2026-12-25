@@ -30,6 +30,7 @@ MATS.update({
     # metal, stone, glass
     "stone_blue": ("#6d7d86", "concrete", 0.6, 0), "white_enamel": ("#eae8e2", "metal_paint", 0.32, 0), "soot": ("#191613", "matt", 0.95, 0), "brass_old": ("#8a6937", "metal", 0.34, 1),
     "mirror_bronze": ("#a08c70", "metal", 0.05, 1), "etched": ("#dddcd5", "matt", 0.7, 0), "glass_smoked": ("#57504a", "glass", 0.04, 0), "steel_brushed": ("#a9abab", "metal", 0.36, 1),
+    "cycle_green": ("#2b4136", "gloss", 0.3, 0), "cycle_blue": ("#33485f", "gloss", 0.3, 0), "machine_green": ("#2f5a35", "gloss", 0.38, 0), "hose": ("#3c6a38", "gloss", 0.5, 0),
     "aluminium": ("#b7b9ba", "metal", 0.42, 1), "wine_dark": ("#1d2a1c", "gloss", 0.08, 0), "foil_red": ("#5d1c1e", "metal", 0.4, 1), "ember": ("#ff6a26", "glow_soft", 0.4, 0),
 })
 
@@ -173,8 +174,8 @@ def country_lining(k, w, h, thick, mat="door_dark", stop=False, casing=True):
     moulding with mitred corners. `stop`: the strip the leaf closes against."""
     k.slim = True
     t, d = 0.018, thick / 2 + 0.008
-    if stop:
-        out, z0, z1 = 0.013, -min(d - 0.001, 0.046), -0.0215
+    if casing and (stop or d > 0.045):                                              # in both halves, as in home_things.py `half_lining`
+        out, z0, z1 = (0.013, -min(d - 0.001, 0.046), -0.0215) if stop else (0.012, 0.0225, min(d - 0.002, 0.045))
         for x0, x1 in ((t - 0.003, t - 0.002 + out), (w - t + 0.002 - out, w - t + 0.003)):
             k.box(x0, x1, 0, h - t, z0, z1, mat, r=0.0015, grain="y")
         k.box(t - 0.002 + out, w - t + 0.002 - out, h - t - out, h - t + 0.001, z0, z1, mat, r=0.0015)
@@ -183,6 +184,8 @@ def country_lining(k, w, h, thick, mat="door_dark", stop=False, casing=True):
     k.box(t - 0.002, w - t + 0.002, h - t, h, -d, 0, mat, r=0.0015, skip="+z +y")
     if casing:
         J.around(k, 0, w, 0, h, CASING, mat, sides="lrt", z=-thick / 2, way=-1)
+        for x0, x1 in ((-0.087, 0.0162), (w - 0.0162, w + 0.087)):              # it stands on a plain block, in which the skirting ends
+            k.box(x0, x1, 0, 0.145, -thick / 2 - 0.022, -thick / 2 + 0.001, mat, r=0.0025, grain="y", skip="+z-y")
 
 
 def etched_door(k, w=0.72, h=2.1, side=1, mat="door_dark", metal="brass_old"):
@@ -335,7 +338,7 @@ def country_window(k, w, h, foot=0.18, band=None, middle=0.0, bars=(), depth=0.0
 
 
 def roman_blind(k, w=1.2, drop=0.7, mat="blind_cream", folds=4, stack=1):
-    """A Roman blind in a window's head (its own height here: 0), let down `drop`: cloth in shallow folds, a thin grey rod at each,
+    """A Roman blind in a window's head (its own height here: 0), let down `drop`: cloth in shallow folds, a thin rod behind each,
     the last ones gathered at its foot."""
     k.box(-w / 2, w / 2, -0.035, 0, -0.006, 0.03, "matt_white", r=0.002)
     f = ripple(int(w * 100), 0.2, 0.7)
@@ -349,7 +352,7 @@ def roman_blind(k, w=1.2, drop=0.7, mat="blind_cream", folds=4, stack=1):
     k.sheet(at, 10, folds * 6, mat, both=True)
     for i in range(1, folds + 1):
         y = -0.03 - each * i
-        dowel(k, (-w / 2 + 0.004, y, -0.007), (w / 2 - 0.004, y, -0.007), 0.0034, "steel_dark", 6)
+        dowel(k, (-w / 2 + 0.008, y, 0.0005), (w / 2 - 0.008, y, 0.0005), 0.0028, mat, 6)
     for i in range(stack):                                                     # what is pulled up lies in folds over its foot
         y = -0.03 - long + 0.012 + 0.018 * i
         k.sheet(lambda a, b, y=y, i=i: ((a - 0.5) * (w - 0.014), y + 0.05 - 0.062 * math.sin(math.pi * b), -0.014 - (0.028 + 0.008 * i) * math.sin(math.pi * b * 0.98) - 0.003 * f(a * w, i + 3)), 10, 6, mat, both=True)
@@ -550,7 +553,8 @@ def bucket_chair(k, mat="suede_ochre", leg="black_metal"):
     A = math.radians(126)
 
     def rim(a):
-        return 0.815 - 0.185 * smooth(0.42, 0.86, abs(a) / A) - 0.02 * smooth(0.86, 1.0, abs(a) / A)
+        q = abs(a) / A
+        return 0.808 - 0.168 * smooth(0.24, 0.88, q) - 0.055 * smooth(0.84, 1.0, q) ** 2
 
     def shell(u, v, grow=0.0):
         a = (2 * u - 1) * A
@@ -558,10 +562,10 @@ def bucket_chair(k, mat="suede_ochre", leg="black_metal"):
         y = 0.36 + (rim(a) - 0.36) * v
         # Squarer than a circle: wide at the back, its arms reaching forward.
         x, z = math.sin(a), math.cos(a)
-        q = (abs(x) ** 2.6 + abs(z) ** 2.6) ** (-1 / 2.6)
+        q = (abs(x) ** 2.3 + abs(z) ** 2.3) ** (-1 / 2.3)
         return r * x * q * 1.02, y, r * z * q * (1.0 if z > 0 else 0.92) + 0.02 * v
     shellform(k, lambda u, v: shell(u, v), 26, 6, 0.042, mat, out=(0, 0.6, -0.03), soft=True)
-    k.sweep([shell(i / 26, 1.0, 0.02) for i in range(27)], 0.0052, mat, sides=6)
+    k.sweep([shell(0, v, 0.02) for v in (0.12, 0.4, 0.7)] + [shell(i / 26, 1.0, 0.02) for i in range(27)] + [shell(1, v, 0.02) for v in (0.7, 0.4, 0.12)], 0.0052, mat, sides=6)
     k.sweep([shell(i / 26, 0.02, 0.043) for i in range(27)], 0.0045, mat, sides=5)
     k.cushion(-0.228, 0.228, 0.352, 0.478, -0.262, 0.2, mat, r=0.055, mid=4, puff=0.022, seg=3)
     k.lathe([(0, 0.318), (0.12, 0.318), (0.21, 0.336), (0.245, 0.366)], mat, 24, 0, 0.0)
@@ -690,6 +694,7 @@ def glazed_cupboard(k, w=1.35, d=0.45, h=1.98, mat="door_dark", seed=3):
         y = waist + 0.014 + (h - 0.09 - waist - 0.014) * j / 3
         if j:
             k.box(x0 + 0.028, x1 - 0.028, y - 0.02, y, f + 0.03, -0.014, mat, r=0.001)
+        k.lamp("strip", 0, y + (h - 0.09 - waist - 0.014) / 3 - 0.026, f + 0.05, way=(0, -1, 0.3), long=w - 0.16, w=0.35)
         x = x0 + 0.07
         while x < x1 - 0.16:
             what = int(rnd.integers(4))
@@ -902,10 +907,10 @@ def cake_stand(k, r=0.14, h=0.12, fruit=True, seed=6):
     k.lathe([(0, 0), (0.07, 0), (0.072, 0.006), (0.03, 0.018), (0.018, 0.04), (0.02, h - 0.02), (0.05, h - 0.008), (r, h), (r + 0.004, h + 0.014), (r, h + 0.015), (r - 0.006, h + 0.006), (0, h + 0.005)], "porcelain", 34, hard=1)
     if fruit:
         rnd = np.random.default_rng(seed)
-        for i, (a, q) in enumerate([(t, 0.082) for t in np.linspace(0, 2 * math.pi, 7)[:-1]] + [(0.4, 0.0)]):
+        for i, (a, q) in enumerate([(t, 0.0635) for t in np.linspace(0, 2 * math.pi, 6)[:-1]] + [(0.4, 0.0)]):
             s = rnd.uniform(0.032, 0.038)
             tone = ("#c4611c", "#a8b13c", "#a52a1f", "#cf7a1e", "#8d2a20", "#c96a22", "#b0b545")[i]
-            k.ball(s, "bauble_white", q * math.cos(a), h + 0.005 + s + (0.045 if q == 0 else 0), q * math.sin(a), 14, 9, color=tone, squash=0.94)
+            k.ball(s, "bauble_white", q * math.cos(a), h + 0.005 + s + (0.031 if q == 0 else 0), q * math.sin(a), 14, 9, color=tone, squash=0.94)
 
 
 def hob(k, w=0.78, d=0.52):
@@ -1026,6 +1031,138 @@ def log_stack(k, w=1.3, h=1.0, d=0.34, seed=7):
         row += 1
 
 
+def spoked_wheel(k, x, r=0.345, tyre=0.017, spokes=16):
+    """A cycle's wheel that stands on the floor, its axle along z."""
+    ring = lambda q, n=40: [(x + q * math.cos(2 * math.pi * i / n), r + q * math.sin(2 * math.pi * i / n), 0.0) for i in range(n)]
+    k.sweep(ring(r - tyre), tyre, "plastic_black", sides=7, closed=True)
+    k.sweep(ring(r - 2 * tyre - 0.004), (0.0105, 0.006), "steel", shape="rect", closed=True, up=(0, 0, 1))
+    dowel(k, (x, r, -0.045), (x, r, 0.045), 0.0145, "steel", 10)
+    for i in range(spokes):
+        a, z = 2 * math.pi * i / spokes, 0.027 * (1 if i % 2 else -1)
+        q, s = r - 2 * tyre - 0.008, a + 0.35 * (1 if i % 4 < 2 else -1)
+        dowel(k, (x + 0.014 * math.cos(s), r + 0.014 * math.sin(s), z), (x + q * math.cos(a), r + q * math.sin(a), 0), 0.0011, "steel", 3)
+
+
+def bicycle(k, mat="cycle_green"):
+    """A plain town cycle on its stand, along x with its front at +x: mudguards, a carrier, a closed chain."""
+    k.slim = True
+    for x, a0, a1 in ((-0.53, 8, 196), (0.53, 20, 168)):
+        spoked_wheel(k, x)
+        k.sweep([(x + 0.372 * math.cos(math.radians(a)), 0.345 + 0.372 * math.sin(math.radians(a)), 0) for a in np.linspace(a0, a1, 15)], (0.026, 0.0012), mat, shape="rect", up=(0, 0, 1))
+    bb, top, low = (-0.09, 0.285), (-0.215, 0.80), (0.372, 0.73)
+    for p, q, r in (((*bb, 0), (*top, 0), 0.0145), ((*bb, 0), (*low, 0), 0.0175), ((-0.172, 0.625, 0), (0.338, 0.85, 0), 0.0145), ((*low, 0), (0.32, 0.93, 0), 0.0185)):
+        dowel(k, p, q, r, mat, 12)
+    for s in (-1, 1):
+        dowel(k, (bb[0], bb[1], 0.03 * s), (-0.53, 0.345, 0.052 * s), 0.008, mat, 8)
+        dowel(k, (-0.2, 0.735, 0.012 * s), (-0.53, 0.345, 0.052 * s), 0.0068, mat, 8)
+        bent(k, [(0.375, 0.735, 0), (0.388, 0.70, 0.04 * s), (0.44, 0.55, 0.045 * s), (0.53, 0.345, 0.05 * s)], 0.0095, mat, 4, 8)
+        dowel(k, (0.168, 1.033, 0.3 * s), (0.236, 1.05, 0.236 * s), 0.0165, "plastic_black", 10)
+        dowel(k, (bb[0], bb[1], 0.045 * s), (bb[0] + 0.115 * s, bb[1] - 0.12 * s, 0.072 * s), 0.0085, "steel", 8)
+        with k.at(bb[0] + 0.115 * s, bb[1] - 0.12 * s, 0.115 * s):
+            k.box(-0.045, 0.045, -0.011, 0.011, -0.04, 0.04, "plastic_black", r=0.004)
+        dowel(k, (-0.53, 0.345, 0.054 * s), (-0.62, 0.765, 0.058 * s), 0.0045, "black_metal", 6)
+    dowel(k, (bb[0], bb[1], -0.05), (bb[0], bb[1], 0.05), 0.021, mat, 12)
+    dowel(k, (*top, 0), (-0.243, 0.945, 0), 0.0125, "steel", 10)
+    k.cushion(-0.375, -0.2, 0.94, 0.99, -0.085, 0.085, "leather", r=0.022)
+    k.cushion(-0.25, -0.095, 0.945, 0.985, -0.03, 0.03, "leather", r=0.018)
+    dowel(k, (0.32, 0.92, 0), (0.302, 1.045, 0), 0.0125, "steel", 10)
+    bent(k, [(0.165, 1.032, -0.302), (0.262, 1.055, -0.215), (0.302, 1.045, -0.06), (0.302, 1.045, 0.06), (0.262, 1.055, 0.215), (0.165, 1.032, 0.302)], 0.011, "steel", 5, 10)
+    k.box(-0.52, -0.02, 0.268, 0.372, 0.052, 0.066, mat, r=0.006)                # over the chain
+    for z in (-0.056, 0.0, 0.056):
+        dowel(k, (-0.76, 0.77, z), (-0.3, 0.77, z), 0.005, "black_metal", 6)
+    for x in (-0.76, -0.6, -0.4):
+        dowel(k, (x, 0.77, -0.056), (x, 0.77, 0.056), 0.0045, "black_metal", 6)
+    dowel(k, (-0.3, 0.77, 0), (-0.205, 0.755, 0), 0.0055, "black_metal", 6)
+    k.box(-0.782, -0.765, 0.735, 0.785, -0.032, 0.032, "plastic_red", r=0.004)
+    with k.at(0.40, 0.90, 0, roll=-90):
+        k.lathe([(0, -0.052), (0.02, -0.046), (0.031, 0.0), (0.033, 0.012), (0.03, 0.016), (0, 0.014)], "chrome", 18, hard=0.9)
+    dowel(k, (0.33, 0.895, 0), (0.37, 0.90, 0), 0.006, "black_metal", 6)
+    bent(k, [(-0.40, 0.31, 0.045), (-0.36, 0.14, 0.10), (-0.33, 0.006, 0.155)], 0.0065, "steel", 3, 7)
+
+
+def tyre_stack(k, n=4, r=0.315, w=0.2):
+    """A car's other wheels, one on the other."""
+    for i in range(n):
+        with k.at(0.012 * math.sin(3.1 * i), i * (w + 0.001), 0.012 * math.cos(2.3 * i), turn=37 * i):
+            side = [(0.205, 0.022), (0.23, 0.002), (0.288, 0.004), (0.308, 0.022), (r, 0.042)]
+            groove = [p for y in (0.066, 0.096, 0.126) for p in ((r, y), (r - 0.007, y + 0.002), (r - 0.007, y + 0.008), (r, y + 0.01))]
+            k.lathe([*side, *groove, *[(x, w - y) for x, y in side[::-1]], (0.2, w - 0.03), (0.2, 0.03), (0.205, 0.022)], "plastic_black", 40, hard=0.7)
+            k.lathe([(0, 0.128), (0.045, 0.128), (0.056, 0.142), (0.085, 0.14), (0.155, 0.12), (0.188, 0.15), (0.206, w - 0.02), (0.2, w - 0.014)], "steel_dark", 32, hard=0.7)
+            for j in range(5):
+                a = 2 * math.pi * j / 5
+                k.lathe([(0, 0.141), (0.009, 0.141), (0.009, 0.151), (0, 0.152)], "steel", 6, 0.07 * math.cos(a), 0.07 * math.sin(a), 0, hard=0.6)
+
+
+def garden_tools(k, w=1.25):
+    """A rake, a spade, a broom and a fork, their heads up, hung between the pegs of a board on the wall."""
+    k.box(-w / 2, w / 2, 1.56, 1.64, -0.02, 0, "timber", r=0.003, grain="x")
+    xs = [w * (i - 1.5) / 4 for i in range(4)]
+    for x in xs:
+        for s in (-1, 1):
+            dowel(k, (x + 0.033 * s, 1.60, -0.018), (x + 0.033 * s, 1.612, -0.09), 0.006, "black_metal", 7)
+        dowel(k, (x, 0.36 + 0.05 * math.sin(9 * x), -0.05), (x, 1.665, -0.05), 0.0145, "timber", 10)
+        k.lathe([(0.0155, 0), (0.02, 0.004), (0.017, 0.085), (0.0145, 0.09)], "steel_dark", 12, x, -0.05, 1.615, hard=0.8)
+    k.box(xs[0] - 0.17, xs[0] + 0.17, 1.70, 1.722, -0.062, -0.042, "steel_dark", r=0.003)
+    for i in range(12):
+        bent(k, [(xs[0] - 0.16 + 0.029 * i, 1.715, -0.052), (xs[0] - 0.16 + 0.029 * i, 1.72, -0.085), (xs[0] - 0.16 + 0.029 * i, 1.70, -0.115)], 0.0032, "steel_dark", 2, 5)
+    k.sheet(lambda a, b: (xs[1] + (a - 0.5) * (0.19 - 0.05 * max(0.0, b - 0.7) / 0.3), 1.69 + 0.27 * b, -0.052 - 0.014 * math.cos(math.pi * (a - 0.5))), 8, 6, "steel", both=True)
+    k.box(xs[2] - 0.19, xs[2] + 0.19, 1.70, 1.735, -0.08, -0.022, "timber", r=0.005, grain="x")
+    k.box(xs[2] - 0.185, xs[2] + 0.185, 1.735, 1.82, -0.074, -0.028, "coir", r=0.004)
+    k.box(xs[3] - 0.085, xs[3] + 0.085, 1.695, 1.712, -0.058, -0.042, "steel_dark", r=0.003)
+    for i in range(4):
+        x = xs[3] - 0.075 + 0.05 * i
+        bent(k, [(x, 1.705, -0.05), (x, 1.80, -0.062), (x, 1.95, -0.045)], 0.0052, "steel", 3, 6)
+
+
+def hose_reel(k, turns=6, r=0.19):
+    """A garden hose hung in coils on a bracket on the wall, its middle at y 0."""
+    k.box(-0.05, 0.05, r - 0.09, r + 0.05, -0.012, 0, "black_metal", r=0.003)
+    k.sheet(lambda a, b: ((r - 0.014) * math.sin((a - 0.5) * 1.9), (r - 0.014) * math.cos((a - 0.5) * 1.9), -0.13 * b), 9, 1, "black_metal", both=True)
+    path = []
+    for i in range(turns * 24 + 1):
+        t = i / 24
+        a, q = 2 * math.pi * t, r + 0.0045 * math.sin(2.4 * t) + 0.012 * (t % 2 > 1)
+        path.append((q * math.sin(a) * 0.94, q * math.cos(a) - 0.035 * (1 - math.cos(a)), -0.022 - 0.018 * t))
+    k.sweep([*path, (0.09, -0.34, -0.09), (0.1, -0.52, -0.05)], 0.0085, "hose", sides=7)
+    dowel(k, (0.1, -0.51, -0.05), (0.102, -0.58, -0.045), 0.012, "plastic_black", 10)
+
+
+def wheelbarrow(k):
+    """A steel barrow that stands on its legs, along x, its wheel at +x."""
+    low, high, y0, y1 = (-0.3, 0.3, 0.19), (-0.42, 0.46, 0.31), 0.33, 0.6
+    at = lambda x, z, y: (x, y, z)
+    a = [at(low[0], -low[2], y0), at(low[1], -low[2], y0), at(low[1], low[2], y0), at(low[0], low[2], y0)]
+    b = [at(high[0], -high[2], y1), at(high[1], -high[2], y1), at(high[1], high[2], y1), at(high[0], high[2], y1)]
+    mix = lambda p, q, t: tuple(p[i] * (1 - t) + q[i] * t for i in range(3))
+    for i in range(4):
+        j = (i + 1) % 4
+        k.sheet(lambda u, v, i=i, j=j: mix(mix(a[i], a[j], u), mix(b[i], b[j], u), v), 3, 2, "machine_green", both=True)
+        dowel(k, b[i], b[j], 0.008, "machine_green", 8)
+    k.sheet(lambda u, v: mix(mix(a[0], a[1], u), mix(a[3], a[2], u), v), 3, 2, "machine_green", both=True)
+    for s in (-1, 1):
+        bent(k, [(0.63, 0.18, 0.055 * s), (0.36, 0.3, 0.13 * s), (-0.3, 0.315, 0.2 * s), (-0.62, 0.47, 0.25 * s), (-0.9, 0.52, 0.27 * s)], 0.0145, "black_metal", 5, 10)
+        dowel(k, (-0.78, 0.503, 0.264 * s), (-0.905, 0.521, 0.27 * s), 0.019, "plastic_black", 10)
+        bent(k, [(-0.12, 0.31, 0.19 * s), (-0.24, 0.046, 0.2 * s), (-0.30, 0.0125, 0.2 * s), (-0.36, 0.046, 0.2 * s), (-0.40, 0.36, 0.215 * s)], 0.011, "black_metal", 4, 8)
+    ring = [(0.63 + 0.14 * math.cos(2 * math.pi * i / 28), 0.18 + 0.14 * math.sin(2 * math.pi * i / 28), 0) for i in range(28)]
+    k.sweep(ring, 0.04, "plastic_black", sides=10, closed=True)
+    with k.at(0.63, 0.18, 0, tilt=90):
+        k.lathe([(0, -0.045), (0.02, -0.045), (0.025, -0.02), (0.105, -0.016), (0.112, -0.03), (0.112, 0.03), (0.105, 0.016), (0.025, 0.02), (0.02, 0.045), (0, 0.045)], "steel", 24, hard=0.7)
+
+
+def mower(k):
+    """A small electric lawnmower along x, its front at +x: a hood on four wheels, a cloth box, a folding bar."""
+    k.cushion(-0.27, 0.3, 0.075, 0.235, -0.22, 0.22, "machine_green", r=0.05, seg=3)
+    k.cushion(-0.16, 0.18, 0.215, 0.315, -0.13, 0.13, "plastic_black", r=0.045, seg=3)
+    for x, r in ((0.23, 0.075), (-0.24, 0.1)):
+        for s in (-1, 1):
+            with k.at(x, r, 0.243 * s, tilt=90 * s):
+                k.lathe([(0, 0.02), (r * 0.5, 0.02), (r * 0.56, 0.024), (r * 0.8, 0.024), (r * 0.96, 0.02), (r, 0.01), (r, -0.02), (r * 0.94, -0.026), (0, -0.026)], "plastic_black", 24, hard=0.7)
+                k.lathe([(0, 0.026), (r * 0.42, 0.026), (r * 0.44, 0.02)], "machine_green", 18, hard=0.8)
+    k.cushion(-0.70, -0.27, 0.12, 0.44, -0.19, 0.19, "plastic_black", r=0.05, seg=2)
+    bent(k, [(-0.2, 0.19, -0.205), (-0.66, 0.86, -0.205), (-0.70, 0.93, -0.16), (-0.70, 0.93, 0.16), (-0.66, 0.86, 0.205), (-0.2, 0.19, 0.205)], 0.0115, "black_metal", 5, 9)
+    k.box(-0.725, -0.675, 0.905, 0.955, -0.07, 0.07, "plastic_black", r=0.012)
+
+
 # ---------------------------------------------------------------- by a front door
 def coat_rail(k, w=0.92, coats=2, seed=2, y=1.7, mat="door_dark"):
     """A dark rail with hooks over a wall, a coat or two and a scarf on it."""
@@ -1102,20 +1239,26 @@ def cornice(k, ring, y, mat="white_paint", section=CORNICE, closed=True):
     k.add(P, N, T, F, mat)
 
 
-def arch(k, w, spring, rise, h, thick, mat="plaster_old"):
-    """The rounded head of an opening w wide in a wall `thick` deep (from z 0 to -thick) that is cut out square up to h: what fills
-    its corners, seen from both sides, and its underside."""
+def arch(k, w, spring, rise, thick, top, sides, mat="plaster_old"):
+    """The rounded head of an opening w wide in a wall `thick` deep (from z 0 to -thick) that is cut out square. Over each face of
+    the wall one skin of plaster, up to `top` and as wide as `sides` says (from x, to x; the face at z 0 first): lit as one, no
+    seam where the square's corners are filled. Then its reveal, up the one side, round and down the other."""
     line = arched(0, w, 0, spring, rise, 16)[2:][::-1]                          # from the left springing over to the right one
-    top = max(h, spring + rise)
-    for z, way in ((0.0, 1), (-thick, -1)):
-        face(k, [*line, (w, top), (0, top)], z, way, mat)
+    for z, way, (x0, x1) in ((0.002, 1, sides[0]), (-thick - 0.002, -1, sides[1])):
+        spans = [((x0, 0.0), (0.002, 0.0)), *zip(line[:-1], line[1:]), ((w - 0.002, 0.0), (x1, 0.0))]
+        for (xa, ya), (xb, yb) in spans:
+            n = math.ceil((top - min(ya, yb)) / 0.15)
+            P = [(x, y + (top - y) * i / n, z) for i in range(n + 1) for x, y in ((xa, ya), (xb, yb))]
+            k.add(P, [(0, 0, way)] * len(P), [(p[0], p[1]) for p in P], [t for i in range(n) for t in ((2 * i, 2 * i + 1, 2 * i + 3), (2 * i, 2 * i + 3, 2 * i + 2))], mat)
     P, N, T, F = [], [], [], []
     run = 0.0
+    up = [spring * i / 8 for i in range(8)]
+    line = [(0.002, y) for y in up] + [(min(max(x, 0.002), w - 0.002), y) for x, y in line] + [(w - 0.002, y) for y in up[::-1]]
     m = np.array([w / 2, spring - 0.6])
     for i, (x, y) in enumerate(line):
         run += math.dist((x, y), line[i - 1]) if i else 0.0
-        n = unit(m - np.array([x, y]))
-        for z in (0.0, -thick):
+        n = unit(m - np.array([x, y])) if y >= spring else np.array([1.0 if x < w / 2 else -1.0, 0.0])
+        for z in (0.002, -thick - 0.002):
             P.append((x, y, z))
             N.append((*n, 0))
             T.append((run, z))
@@ -1128,12 +1271,13 @@ def fluted_post(k, h, w=0.13, mat="oak_honey_up"):
     """A square post of a stair with flutes in its faces, a stepped cap."""
     s = w / 2
     k.box(-s, s, 0, 0.16, -s, s, mat, r=0.004, grain="y")
-    k.box(-s + 0.006, s - 0.006, 0.16, h - 0.16, -s + 0.006, s - 0.006, mat, r=0.003, grain="y")
+    e, f = s - 0.006, w / 0.13                                                  # its shaft: four flutes cut into each face
+    cut = [(-e, 0.0), *((((x + a) * f), b * f) for x in (-0.033, -0.011, 0.011, 0.033) for a, b in ((-0.0078, 0.0), (-0.0055, 0.0042), (0.0, 0.006), (0.0055, 0.0042), (0.0078, 0.0))), (e, 0.0)]
+    at = lambda u, i: float(np.interp(u * (len(cut) - 1), range(len(cut)), [c[i] for c in cut]))
     k.box(-s, s, h - 0.16, h - 0.05, -s, s, mat, r=0.004, grain="y")
     for turn in (0, 90, 180, 270):
         with k.at(turn=turn):
-            for x in (-0.033, -0.011, 0.011, 0.033):                             # each flute's dark hollow, its two lit edges
-                k.sheet(lambda u, v, x=x: (x + 0.0075 * math.cos(math.pi * u), 0.19 + (h - 0.38) * v, -s + 0.0055 + 0.0055 * math.sin(math.pi * u)), 4, 8, mat, out=(0, h / 2, 9))
+            k.sheet(lambda u, v: (at(u, 0), 0.16 + (h - 0.32) * v, -e + at(u, 1)), len(cut) - 1, max(4, round(h / 0.25)), mat, out=(0, h / 2, 9))
     k.box(-s - 0.012, s + 0.012, h - 0.05, h - 0.034, -s - 0.012, s + 0.012, mat, r=0.004, grain="x")
     k.box(-s + 0.004, s - 0.004, h - 0.034, h - 0.016, -s + 0.004, s - 0.004, mat, r=0.004, grain="x")
     k.box(-s + 0.022, s - 0.022, h - 0.016, h, -s + 0.022, s - 0.022, mat, r=0.006, grain="x")

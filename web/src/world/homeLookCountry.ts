@@ -70,15 +70,15 @@ export const COUNTRY_FACES = /* glsl */ `
     vec2 m = ( two < 0.5 ? at.yx : at ) + vec2( one, three ) * 9.0;
     float cloud = spN( m * 0.8 + 0.3 ), wave = spN( vec2( m.x * 0.7, m.y * 0.9 ) ) * 0.09;
     float band = spN( vec2( m.x * 0.19, m.y * 2.3 + wave ) ), fine = spN( vec2( m.x * 0.8, m.y * 9.0 + wave * 4.0 ) );
-    float open_ = smoothstep( 0.6, 0.76, spN( vec2( m.x * 3.7, m.y * 15.0 ) + 0.2 ) ) * smoothstep( 0.5, 0.72, spN( vec2( m.x * 0.6, m.y * 4.1 + wave ) + 0.6 ) );
+    float open_ = smoothstep( 0.66, 0.82, spN( vec2( m.x * 3.7, m.y * 15.0 ) + 0.2 ) ) * smoothstep( 0.5, 0.72, spN( vec2( m.x * 0.6, m.y * 4.1 + wave ) + 0.6 ) );
     c *= mix( 0.9, 1.08, one ) * ( 0.88 + 0.24 * band ) * ( 0.95 + 0.1 * fine ) * ( 0.94 + 0.12 * cloud );
     c = mix( c, c * vec3( 1.04, 1.0, 0.93 ), two );
     c = mix( c, c * vec3( 0.92, 0.84, 0.74 ), smoothstep( 0.62, 0.85, band ) * 0.6 );
-    c *= 1.0 - 0.42 * open_;
+    c *= 1.0 - 0.17 * open_;
     float joint = hmLine( min( f.x, f.y ), 0.0022, px );
     c = mix( c, vec3( 0.53, 0.49, 0.42 ), joint * 0.85 );
-    spRough = mix( spRough + 0.16 * ( cloud - 0.5 ) + 0.35 * open_, 0.86, joint );
-    spLean += vec2( one - 0.5, three - 0.5 ) * 0.008 + sign( in_ ) * ( 1.0 - smoothstep( 0.0022, 0.0056, f ) ) * 0.3 * near + ( spRise( m * 5.3 ) * 0.1 + spRise( vec2( m.x * 3.7, m.y * 15.0 ) + 0.2 ) * open_ * 0.6 ) * near;
+    spRough = mix( spRough + 0.16 * ( cloud - 0.5 ) + 0.2 * open_, 0.86, joint );
+    spLean += vec2( one - 0.5, three - 0.5 ) * 0.008 + sign( in_ ) * ( 1.0 - smoothstep( 0.0022, 0.0056, f ) ) * 0.3 * near + ( spRise( m * 5.3 ) * 0.1 + spRise( vec2( m.x * 3.7, m.y * 15.0 ) + 0.2 ) * open_ * 0.3 ) * near;
   } else if ( spKind == K_TILE_CLOUDY ) {
     // Tiles of 30 cm, cloudy as if poured, no two alike; a darker joint.
     vec2 q = g / 0.3, id = floor( q ), in_ = fract( q ) - 0.5, f = ( 0.5 - abs( in_ ) ) * 0.3;
