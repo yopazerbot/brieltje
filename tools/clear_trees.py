@@ -3,7 +3,7 @@
 The trees come from the laser scan as the tops of the greenery (tools/geodata.py), so a branch over a roof, or a plant on
 it, came out as a tree with its trunk indoors: a crown grew out of a flat roof, a trunk stood in a carport. And a tree that
 leans over a road, or whose top is a bough over it, came out with its trunk on the road: a whole row of them stood on a
-lane. Such a tree goes to the nearest free ground beside the road (BESIDE), its crown with it; where there is none it goes
+lane, others in the grass between the two ruts of a track. Such a tree goes to the nearest free ground beside the road (BESIDE), its crown with it; where there is none it goes
 altogether.
 
     python tools/clear_trees.py [--dry]
@@ -20,6 +20,7 @@ import sys
 from pathlib import Path
 
 from shapely.geometry import Point, Polygon
+from shapely.ops import unary_union
 from shapely.strtree import STRtree
 
 from molenhoek_survey import Relief
@@ -34,6 +35,7 @@ SEEN = [
 
 
 ROADS = ("road", "track")
+RUTS = 0.9  # m, half of the widest strip of grass between a track's two ruts: they are one road
 YARDS = ("pave_light", "pave_warm", "pave_grey", "gravel", "concrete", "pool_water")
 # m between a road's edge and the middle of a trunk put beside it, and how far it goes at most: closer to the road (a narrow
 # strip before a fence, a planting square in the pavement) before further from where the scan saw it.
@@ -61,16 +63,20 @@ class Ground:
     """What lies and stands on the ground, of both files together: a trunk's place beside a road is free or it isn't."""
 
     def __init__(self, sets):
-        self.roads, self.taken = [], []
+        self.roads, self.taken, tracks = [], [], []
         for p in (p for d in sets for p in d["prisms"]):
             ring = Polygon(p["p"][0], [h for h in p["p"][1:] if len(h) > 2])
             ring = ring if ring.is_valid else ring.buffer(0)
             if p["m"] in ROADS:
                 self.roads.append(ring)
+                if p["m"] == "track":
+                    tracks.append(ring)
             elif p["m"] in YARDS:
                 self.taken.append(ring.buffer(0.2))
             elif p["y1"] - p["y0"] > 0.3 and p["m"] != "forest":
                 self.taken.append(ring.buffer(0.9 if p["m"].startswith("nb_") and p["m"] != "nb_hedge" else 0.4))
+        whole = unary_union(tracks).buffer(RUTS, join_style="mitre").buffer(-RUTS, join_style="mitre")
+        self.roads += getattr(whole, "geoms", [whole])
         self.road, self.stands = STRtree(self.roads), STRtree(self.taken)
 
     def on_road(self, q):
