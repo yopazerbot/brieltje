@@ -7,7 +7,8 @@ import type { HomeHead } from './homeRoomsFile';
  * the dark outside, the lamps, the walls and the furniture stand in the glass. It lies over what is seen through a pane and is
  * read from the pictures of the rooms seen all round (cafeRoomsLook.ts spMirror), so nothing is drawn a second time.
  *
- * The small lamps, a few texels in those pictures, would run out to a smudge there: they are worked out one by one.
+ * The small lamps, a few texels in those pictures, would run out to a smudge there: they are taken out of the picture and
+ * worked out one by one.
  *
  * From inside only: a pane's outer face mirrors the street (world/glassLook.ts). A sheet of glass that stands in a room has
  * the room on both its sides, or another one on each: it mirrors them by day as by night.
@@ -55,14 +56,20 @@ void main() {
   #ifdef PM_LAMPS
   if ( pmRough < 0.5 ) {
     // The picture gives the room, up to a wall beside a lamp; the bulbs and the spots stand in the glass sharp, where they hang.
-    seen = min( seen, SP_LAMPS_SEEN( of ) * 0.7 + spDaySeen * SP_BRIGHT );
+    vec3 lo = spLo[ of ], hi = spHi[ of ], p = clamp( vRoom, lo + 0.01, hi - 0.01 );
+    vec3 wall = ( mix( lo, hi, step( 0.0, ray ) ) - p ) / ( abs( ray ) + 1e-4 ) * sign( ray + 1e-6 );
+    vec3 from = normalize( p + ray * max( min( wall.x, min( wall.y, wall.z ) ), 0.0 ) - spEye[ of ] ); // where spMirror looks in the picture
+    float own = 0.0, sharp = 0.0;
     for ( int i = int( pmOf[ of ].x ); i < int( pmOf[ of ].y ); i ++ ) {
       vec4 lamp = pmLamps[ i ];
-      vec3 to = lamp.xyz - vRoom;
+      vec3 to = lamp.xyz - vRoom, there = lamp.xyz - spEye[ of ];
       float t = lamp.w > 0.0 ? dot( to, ray ) : to.y / max( ray.y, 1e-4 ); // one in the ceiling is flat, and looks down
       float soft = fine * ( length( vLook ) + t ), off = length( to - ray * t ) - abs( lamp.w );
-      if ( t > 0.0 ) seen += SP_LAMPS_SEEN( of ) * vec3( 14.0, 9.5, 5.1 ) * ( 1.0 - smoothstep( - soft, soft, off ) );
+      if ( t > 0.0 ) sharp += 1.0 - smoothstep( - soft, soft, off );
+      own = max( own, 1.0 - smoothstep( 1.0, 1.7, length( from * length( there ) - there ) / ( abs( lamp.w ) + 0.03 * length( there ) ) ) );
     }
+    seen = mix( min( seen, SP_LAMPS_SEEN( of ) * 0.7 + spDaySeen * SP_BRIGHT ), SP_LAMPS_SEEN( of ) * spMean[ of ].x + spDaySeen * spMean[ of ].y, own );
+    seen += SP_LAMPS_SEEN( of ) * vec3( 14.0, 9.5, 5.1 ) * sharp;
   }
   #endif
   gl_FragColor = vec4( seen * ( pmStrong * ( pmFlat + 0.8 * ( 1.0 - pmRough ) * pow( 1.0 - c, 4.0 ) ) ), 1.0 );
