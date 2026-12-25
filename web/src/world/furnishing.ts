@@ -1075,6 +1075,22 @@ function parts(id: string, [w, d, h]: [number, number, number]): Part[] {
       }
       return p;
     }
+    case 'clothesrail': {
+      // A black rail from side to side with shirts on it, hung close, their shoulders sloping. Its block also keeps the camera
+      // that films you from behind out of the clothes.
+      const p: Part[] = [coloured(new THREE.CylinderGeometry(0.0125, 0.0125, w, 8).rotateZ(Math.PI / 2).translate(0, h - 0.06, 0), C.black)];
+      for (const sx of [-1, 1]) p.push(box(0.012, 0.045, 0.045, sx * (w / 2 - 0.006), h - 0.0825, 0, C.black));
+      const tones = ['#eceae4', '#a9bccb', '#d8c9b2', '#46505c', '#a7b2a0', '#c9826b'];
+      tones.forEach((tone, i) => {
+        const long = i > 4 ? 0.42 : 0.7 - 0.02 * i;
+        const half = i > 4 ? 0.17 : 0.235;
+        const shirt = [[0.001, 0], [half * 0.92, 0], [half, long * 0.45], [half * 0.88, long * 0.82], [half * 0.3, long * 0.97], [0.001, long]].map(([r, y]) => new THREE.Vector2(r, y));
+        const x = 0.13 * i - w / 2 + 0.24;
+        p.push(coloured(new THREE.LatheGeometry(shirt, 8).scale(0.13, 1, 1).rotateY(0.07 * (i % 3) - 0.07).translate(x, h - 0.11 - long, 0), tone));
+        p.push(box(0.005, 0.005, 0.046, x, h - 0.117, 0, '#8d8f92')); // its hanger's hook
+      });
+      return p;
+    }
     case 'ovaltable150': {
       // A pale oak oval top (straight sides, round ends) on four round oak legs, a little thinner at the foot.
       const slab = new THREE.ExtrudeGeometry(track(w, d), { depth: 0.028, bevelEnabled: false, curveSegments: 7 }).rotateX(-Math.PI / 2);
