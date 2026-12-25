@@ -5,13 +5,14 @@ import { ownBlocks, solidBlocks } from '../../shared/solidBlocks.mjs';
 import { makeTerrain } from '../../shared/terrain.mjs';
 
 // What you bump into is what you see: the blocks a body, a car, the zombies and the server meet (data/village.json and,
-// for the first street, data/house_shell.json, through shared/solidBlocks.mjs) against the houses as our models draw them
+// for the first street, data/house_shell.json and data/homestreet.json, through shared/solidBlocks.mjs) against the houses as our models draw them
 // (drawnWalls.json here: written by tools/match_walls.py from the models themselves, never loaded by the game).
 // After a change to a house's model or to the blocks: run that tool, then tools/tidy_fences.mjs and tools/drive_cars.mjs.
 const read = (file) => JSON.parse(fs.readFileSync(new URL(file, import.meta.url), 'utf8'));
 const { houses: DRAWN, hedges: HEDGES } = read('./drawnWalls.json'); // { model: [[outline, yard, ...], ...] }, { model: [[x, z], ...] }: points in its hedges and bushes
 const village = read('../data/village.json');
 const shell = read('../data/house_shell.json');
+const STREET = Object.values(read('../data/homestreet.json').clusters).flatMap((c) => c.blocks ?? []);
 const terrain = makeTerrain(read('../../shared/terrain.json'));
 const doors = read('../data/modelDoors.json').models;
 
@@ -57,7 +58,7 @@ class Squares {
 
 /** The blocks that stop a walker (their top higher than a step over the ground, their foot under a head). */
 const stops = [];
-for (const [set, prisms] of [['village', solidBlocks(village.prisms, village.walls)], ['ring', solidBlocks(shell.surroundings.prisms)]]) {
+for (const [set, prisms] of [['village', solidBlocks(village.prisms, village.walls)], ['ring', solidBlocks(shell.surroundings.prisms)], ['street', STREET]]) {
   prisms.forEach((p, i) => {
     if (p.p[0].length < 3) return;
     const box = bounds(p.p[0]);
