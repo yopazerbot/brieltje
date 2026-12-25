@@ -144,7 +144,7 @@ import CARS from '../shared/car.json';
 import BIKES_DATA from '../shared/bike.json';
 import { hedgeCardMesh } from './world/hedgeCards';
 import { buildTile, dipMesh, onTreesLeftOut, setTreeDetail, treeKey, treesLeftOut, waterMesh } from './world/surroundings';
-import { neverCards, treesMayPaint, unpaintedOut } from './world/leafCards';
+import { neverCards, treesByDate, treesMayPaint, unpaintedOut } from './world/leafCards';
 import { FLOAT, setWaterDetail, waterLevel, wetGround } from './world/water';
 import { buildHorizon } from './world/horizon';
 import { FarTrees, patchFarLand, setArea as setFarArea } from './world/farLand';
@@ -836,6 +836,7 @@ pickers.push((through) => grassTufts.look(through)); // no blades behind you (wo
 function applyLeafYear(): void {
   const y = leafYear(dayNow());
   wind.setYear(y); // the crowns, the fields, the hedges and the low plants (world/wind.ts)
+  treesByDate(); // no leaf cards on bare crowns, no bare twigs in full leaf (world/leafCards.ts)
   grassWinter.value = y.dull;
 }
 applyLeafYear();

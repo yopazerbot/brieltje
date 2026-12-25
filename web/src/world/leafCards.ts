@@ -4,6 +4,7 @@ import { leafLight } from './leaves';
 import { hedgeSprigs, sway, wind } from './wind';
 import { ATLAS, FINE } from './cardTrees';
 import { swappedMaterials } from './rayShown';
+import { LEAVES_GONE, noLeaves, noTwigs, TWIGS_FROM } from './crownBare';
 import { loadFile } from './textureFiles';
 
 /**
@@ -712,11 +713,19 @@ const trees = {
   watch: new Set<(full: boolean) => void>(),
 };
 
+/** Whether a material's cards show nothing at this time of the year (world/crownBare.ts): then they aren't drawn at all. */
+const folded = (m: THREE.Material): boolean => !!(m.userData.folded as ((bare: number) => boolean) | undefined)?.(wind.bare.value);
+
+/** The date has changed (main.ts applyLeafYear): the leaf cards of bare crowns, or the bare twigs of full ones, left out or back. */
+export function treesByDate(): void {
+  for (const m of trees.cards) m.visible = trees.full && !folded(m);
+}
+
 /** Draw the cards (`full`) or the plain trees. */
 function show(full: boolean): void {
   trees.full = full;
   hedgeSprigs.value = full ? 1 : 0;
-  for (const m of trees.cards) m.visible = full;
+  treesByDate();
   for (const m of trees.plain) m.visible = !full;
   for (const f of trees.swaps) f(full);
   for (const f of trees.watch) f(full);
@@ -811,7 +820,7 @@ export function enlist(cards: THREE.MeshStandardMaterial[], plain: THREE.Materia
   for (const m of cards) {
     trees.cards.add(m);
     swappedMaterials.add(m); // hidden, shots pass it (world/rayShown.ts)
-    m.visible = trees.full;
+    m.visible = trees.full && !folded(m);
     if (trees.ready && !m.map) dress(m);
   }
   for (const m of plain) {
@@ -852,7 +861,7 @@ function crownBareGlsl(cap = 1): string {
 }
 
 /** GLSL before project_vertex: a crown that has lost all but the odd leaf has its leaf cards folded to a point: what was left of them hung in the bare crown as dark specks, and they cost their cards' pixels. */
-const LEAF_FOLD = 'if (vLeafBare > 0.97) transformed = vec3(0.0);\n#include <project_vertex>';
+const LEAF_FOLD = `if (vLeafBare > ${LEAVES_GONE}) transformed = vec3(0.0);\n#include <project_vertex>`;
 
 /** GLSL after the alpha test: the fallen leaves cut away, in clusters (soft noise over the sprays, a few leaves across). */
 const LEAF_FALL = `#ifdef USE_MAP
@@ -872,7 +881,7 @@ const TWIG_VERTEX = `vTwig = 0.0;
         {
           // As the leaves' (leafCardMaterial): how bare this crown is now.
           ${crownBareGlsl()}
-          vTwig = smoothstep(0.08, 0.6, crownBare);
+          vTwig = smoothstep(${TWIGS_FROM}, 0.6, crownBare);
         }
         #endif`;
 
@@ -980,7 +989,10 @@ export function leafCardMaterial(lean: number, flutter: number, turning: boolean
   const material = softCut(new THREE.MeshStandardMaterial({ alphaTest: CUT, side: THREE.DoubleSide, vertexColors: true, roughness: 0.9 }));
   if (sprig) material.userData.sprig = true;
   sway(material, lean, flutter, turning);
-  if (turning) material.userData.depth = cardDepth('leaves', bareCap);
+  if (turning) {
+    material.userData.depth = cardDepth('leaves', bareCap);
+    material.userData.folded = (bare: number) => noLeaves(bare, bareCap);
+  }
   const before = material.onBeforeCompile;
   material.onBeforeCompile = (shader, renderer) => {
     before.call(material, shader, renderer);
@@ -1042,6 +1054,7 @@ export function twigCardMaterial(lean: number, flutter: number): THREE.MeshStand
   const material = new THREE.MeshStandardMaterial({ transparent: true, depthWrite: false, forceSinglePass: true, side: THREE.DoubleSide, vertexColors: true, roughness: 0.95 });
   material.userData.twig = true;
   material.userData.depth = cardDepth('twigs');
+  material.userData.folded = noTwigs;
   sway(material, lean, flutter, false);
   const before = material.onBeforeCompile;
   material.onBeforeCompile = (shader, renderer) => {
