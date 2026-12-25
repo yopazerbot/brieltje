@@ -3914,6 +3914,7 @@ net.onMessage = (m: ServerMsg) => {
     }
     case 'weapons':
       weapon.setOwned(m.list); // the guns the server has for you (on joining, and when a Zombies game is over)
+      gunAtStart = null;
       if (!m.list.includes('bazooka')) weapon.rocketsLeft = null; // Steal the flag: the rack's launcher gone from your hands
       break;
     case 'mode':
@@ -4263,6 +4264,7 @@ net.onMessage = (m: ServerMsg) => {
       if (m.kind === 'placed' || m.kind === 'kit') applyKit(m.kit);
       else if (m.kind === 'whole') combat.hurt(m.hp ?? combat.hp); // a special wave beaten: whole again, as the server has it (the banner says so)
       else gift(m.kind, m.w, m.kit, m.hp);
+      if (!wasZombies && (m.kind === 'rifle' || m.kind === 'gun') && weapon.owned.has(m.w as WeaponId)) gunAtStart = m.w as WeaponId;
       break;
     case 'zcoins': // your own coins and what you bought at the stall (ui/stall.ts checks them)
       stallChip.set(m);
@@ -4946,6 +4948,8 @@ let calmTried = 0; // and over the line of what is at hand: only after you tried
 let resting = false; // the gun rested on something in front of you (steadier), and when that was last looked up (ms)
 let restAt = 0;
 let wasZombies = false;
+/** The gun the server gave you as you came in (a final from wave 6, a room you come late into), before this page saw the game begin: yours when it does. */
+let gunAtStart: WeaponId | null = null;
 let hadTeam = false;
 let homePadX = 0; // the controller's stick on the home card, as padStick is on the feedback card
 let homePadY = 0;
@@ -5024,7 +5028,8 @@ renderer.setAnimationLoop((now: number) => {
   }
   // The Zombies game begins (alone or together): down to the pistol. The rest is found on the map.
   if (games.zombies && !wasZombies) {
-    weapon.resetLoadout([]);
+    weapon.resetLoadout(gunAtStart ? [gunAtStart] : [], gunAtStart ?? 'pistol');
+    gunAtStart = null;
   }
   // And when it is over: every gun, back (together the server says so too, 'weapons').
   if (!games.zombies && wasZombies) {
