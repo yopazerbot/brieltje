@@ -13,8 +13,8 @@ import { CORNERS, CROWN, FLAT, FLAT_CAM, KEEP_MS, REPEATED, crownUniforms, duskF
  * under its own eaves. Beyond the real-time shadow maps, and on Low and phones everywhere, the wall and the ground beside
  * it disagreed.
  *
- * So each light page gets a second picture of the sun's part alone, for dusk's sun, at half the page's size, made in the
- * background when a dusk is coming, after the ground's (one piece of work a frame, as open-world games refresh their
+ * So each light page gets a second picture of the sun's part alone, for dusk's sun, at the page's size (half of it on a
+ * phone: SHARE), made in the background when a dusk is coming, after the ground's (one piece of work a frame, as open-world games refresh their
  * distant shadows over several frames): first a depth image from the low sun over the page's buildings and whatever
  * stands towards the sun from them (a few dozen meshes a frame), then the page itself, drawn in its own layout (each
  * texel the spot on the wall it stands for, its sun found in the depth image with nine taps, a tree's crown letting some
@@ -24,9 +24,9 @@ import { CORNERS, CROWN, FLAT, FLAT_CAM, KEEP_MS, REPEATED, crownUniforms, duskF
  * are made for the moonlight's direction, world/weather.ts MOON_HEIGHT, as the ground's are). The sky's light in the
  * bake stays as it is: it doesn't follow the sun.
  *
- * Memory: one byte a texel and its smaller copies: about 9 MB for all pages on a computer, about 2.5 MB on a phone (its
+ * Memory: one byte a texel and its smaller copies: about 38 MB for all pages on a computer, about 2.5 MB on a phone (its
  * pages are half size already); while a picture is made, for a second or two, its depth image (at most 9 MB, 3 on a
- * phone) and a working copy of the page (2 MB at most). Freed two minutes after a dusk, as the ground's. Made from a
+ * phone) and a working copy of the page (8 MB at most). Freed two minutes after a dusk, as the ground's. Made from a
  * cold start in about 8 s after the ground's on a computer; on a phone, a step every third frame (PHONE_EVERY), about
  * three times as long. The first step of each picture (its depth image and cameras set up) took
  * 10 to 24 ms of processor time on this PC (measured in review, 3 Dec 2026); the steps after it about 1.5 ms at most.
@@ -39,6 +39,8 @@ const PHONE_EVERY = 3;
 const BUDGET_MS = 0.7;
 /** Triangles the depth image may take a frame (on this PC's chip at most about a millisecond; a phone a third). */
 const TRI_BUDGET = halfSize ? 100_000 : 300_000;
+/** The picture's size against the page's own. At half, a texel is 30 cm of wall: a soft smear for a roof's shadow. */
+const SHARE = halfSize ? 0.5 : 1;
 /** Texels of the page's own pass a frame (nine taps each), and twice as many of the margin's pass. */
 const TEXELS_PER_FRAME = halfSize ? 512 * 128 : 1024 * 160;
 /** Metres towards the sun beyond a page's buildings that may still shade them: a 40 m tower's shadow at dusk is 150 m long. */
@@ -159,7 +161,10 @@ void main() {
 
 /**
  * A margin of three texels round each piece of the layout, from the covered texels nearest it: a texel read at a
- * piece's edge blends with its neighbours, and they would be lit.
+ * piece's edge blends with its neighbours, and they would be lit. The nearest alone: pieces lie two to four texels apart,
+ * and with every covered texel within reach weighed in, a sunlit piece across the gap laid a third of the sun along the
+ * edge of one in the shade. A wall is cut into pieces beside its windows, so light stripes ran down it there, all the way
+ * from the eaves to the ground (25 Dec 2026).
  */
 const MARGIN = /* glsl */ `
 uniform sampler2D raw;
@@ -171,15 +176,21 @@ void main() {
     gl_FragColor = vec4(here.r, 0.0, 0.0, 1.0);
     return;
   }
-  float sum = 0.0, weight = 0.0;
+  float sum = 0.0, count = 0.0;
+  int nearest = 99;
   for (int y = -3; y <= 3; y++)
     for (int x = -3; x <= 3; x++) {
       vec4 t = texelFetch(raw, clamp(c + ivec2(x, y), ivec2(0), rawSize - 1), 0);
-      float w = t.g / float(1 + x * x + y * y);
-      sum += t.r * w;
-      weight += w;
+      int d = x * x + y * y;
+      if (t.g < 0.5 || d > nearest) continue;
+      if (d < nearest) {
+        nearest = d;
+        sum = count = 0.0;
+      }
+      sum += t.r;
+      count += 1.0;
     }
-  gl_FragColor = vec4(weight > 0.0 ? sum / weight : 1.0, 0.0, 0.0, 1.0);
+  gl_FragColor = vec4(count > 0.0 ? sum / count : 1.0, 0.0, 0.0, 1.0);
 }`;
 
 export class WallDusk implements DuskFollower {
@@ -257,7 +268,7 @@ export class WallDusk implements DuskFollower {
     const p = this.page(light);
     p.meshes = [...new Set([...p.meshes, ...meshes])];
     const w = (light.image as { width?: number } | null)?.width ?? 1024;
-    p.size = Math.max(128, Math.round(w / 2));
+    p.size = Math.max(128, Math.round(w * SHARE));
     p.dir.set(0, 0, 0); // made again if it was made without these
   }
 
@@ -742,7 +753,7 @@ const AFTER_PLAY_MS = 4000;
  * held play back by 2 to 7 seconds on a phone), taking turns with the dusk
  * pictures (one picture half made at a time), and kept; once made it fades in (FADE_S) and the baked walls read it in
  * place of their bake's own noon shadow (bakedLight.ts), the dusk picture blending in over it as the sun goes down. Its own
- * memory as the dusk pictures' (about 9 MB on a computer, 2.5 on a phone), for as long as the game runs.
+ * memory as the dusk pictures' (about 38 MB on a computer, 2.5 on a phone), for as long as the game runs.
  */
 export const wallNoon = new WallDusk();
 duskFollowers.add({
