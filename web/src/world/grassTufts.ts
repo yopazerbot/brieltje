@@ -12,6 +12,8 @@ import { lawnClumps } from './lawnClumps';
 import { wet } from './wetGround';
 import { groundNoise } from './groundNoise';
 import { TORN_GLSL } from './edgeTear';
+import { ScatterCells, type ScatterView } from './scatterCells';
+import { planesOf } from './viewCells';
 
 /** How much the low sun shines through the blades from behind (the material's backlight); 0 for none. */
 export const grassBacklight = { value: 0.8 };
@@ -31,8 +33,9 @@ import FC from '../../shared/football.json';
  * pixel is shaded twice for nothing. A dense near layer of small patches (48 blades) within about ten metres, a
  * sparser far one (36 blades) out to 20 to 32 metres that thins and widens with distance and fades out softly. The
  * patches are the same few thousand copies everywhere: each has a place in a square of tile metres and is drawn at
- * the copy of that square nearest the eye (worked out in the vertex shader), so the grass stands still as you walk
- * and nothing is gathered on the CPU. In the dev build `?oldgrass` shows the tufts as they were before.
+ * the copy of that square nearest the eye (worked out in the vertex shader), so the grass stands still as you walk.
+ * Only the patches in view that have something to grow on go to the graphics chip (world/scatterCells.ts, look). In the
+ * dev build `?oldgrass` shows the tufts as they were before.
  *
  * Where grass is: nothing in the data says it in one place (the lawn is the whole relief, with the roads, yards,
  * floors, fields and models laid over it). So the ground round the eye is drawn from above into two small images,
@@ -81,6 +84,10 @@ const LEAVES = 24000;
 const STEP = 7;
 /** The images' side in pixels; Ultra twice that (its ring makes the area wider: about the same metres a pixel). */
 const SIZE = 512;
+/** Squares along the side of the small image that says where a blade or a leaf can be at all (about a metre each). */
+const GRID = 64;
+/** Metres over the ground up to which the eye's height doesn't count: on foot and in a car nothing changes. */
+const LOW_EYE = 2.5;
 const LAYER_EDGE = 28;
 const LAYER_GRASS = 29;
 const LAYER_COVER = 30;
@@ -230,8 +237,36 @@ const LIVE_SUN = /* glsl */ `#ifdef GT_LIVE
           }
           #endif`;
 
+/** A layer of patches or leaves: all of them by cell, and what sends those in view to the chip. */
+interface Layer {
+  mesh: THREE.Mesh;
+  cells: ScatterCells;
+  tile: { value: number };
+  reach: { value: number };
+  inner: { value: number };
+  leaf: boolean;
+  room: number;
+}
+
+const clip = new THREE.Matrix4();
+
 export class GrassTufts {
   readonly group = new THREE.Group();
+  private layers: Layer[] = [];
+  /** How high the eye is over the ground beyond LOW_EYE: that counts as distance, so from the air there is no blade below you. */
+  private up = { value: 0 };
+  /** The images in squares: whether a blade (first of four bytes) or a leaf (second) can be there. None yet: anywhere. */
+  private grid: { x0: number; z0: number; side: number; px: Uint8Array } | null = null;
+  private gridTurn = 0;
+  private squares = new THREE.WebGLRenderTarget(GRID, GRID, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, generateMipmaps: false, depthBuffer: false });
+  private squareScene = new THREE.Scene();
+  /** The view the blades were picked for last (its matrix), and whether what grows where has changed since. */
+  private pickedFor = new Float32Array(16);
+  private pickAgain = true;
+  private view: ScatterView = {
+    x: 0, y: 0, z: 0, midX: 0, midZ: 0, tile: 1, reach: 0, inner: 0, room: 0, up: 0, planes: new Float64Array(24),
+    height: (x, z) => terrain.height(x, z), stands: () => true,
+  };
   /** The far patches (or the old tufts under ?oldgrass), and the near patches (none under ?oldgrass). */
   private mesh: THREE.Mesh | null = null;
   private near: THREE.Mesh | null = null;
@@ -279,22 +314,17 @@ export class GrassTufts {
     // The patches and the leaves are made the first time a preset shows them (setQuality): a phone, which never
     // does, never holds their 55,000 places (some 2 MB).
     this.build = () => {
-      const scattered = (one: THREE.BufferGeometry, count: number, kind: 'tuft' | 'leaf', seed: number, tile = this.tile, reach = this.reach, inner = { value: 0 }): THREE.Mesh => {
+      // `room`: how far one reaches round its place in metres (half a patch across its corners, and its blades' lean).
+      const scattered = (one: THREE.BufferGeometry, count: number, kind: 'tuft' | 'leaf', seed: number, room: number, tile = this.tile, reach = this.reach, inner = { value: 0 }): THREE.Mesh => {
         const g = new THREE.InstancedBufferGeometry();
         g.setAttribute('position', one.getAttribute('position'));
         if (one.getAttribute('color')) g.setAttribute('color', one.getAttribute('color'));
         if (one.getAttribute('gtBlade')) g.setAttribute('gtBlade', one.getAttribute('gtBlade'));
         g.setIndex(one.getIndex());
-        const place = new Float32Array(count * 4);
-        const make = new Float32Array(count * 4);
-        const rnd = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
-        for (let i = 0; i < count; i++) {
-          place.set([rnd(), rnd(), rnd() * Math.PI * 2, rnd()], i * 4); // where in the square, as shares of its side
-          make.set([0.7 + 0.6 * rnd(), rnd(), rnd(), rnd()], i * 4);
-        }
-        g.setAttribute('gtPlace', new THREE.InstancedBufferAttribute(place, 4));
-        g.setAttribute('gtMake', new THREE.InstancedBufferAttribute(make, 4));
-        g.instanceCount = count;
+        const cells = new ScatterCells(count, seed);
+        g.setAttribute('gtPlaceIn', new THREE.InstancedBufferAttribute(cells.place, 4, true).setUsage(THREE.DynamicDrawUsage));
+        g.setAttribute('gtMakeIn', new THREE.InstancedBufferAttribute(cells.make, 4, true).setUsage(THREE.DynamicDrawUsage));
+        g.instanceCount = 1; // until the first view is picked: one, so its shader is made with the world's
         const mesh = new THREE.Mesh(g, this.material(shade, kind, tile, reach, inner));
         mesh.frustumCulled = false; // placed round the eye in the vertex shader
         mesh.userData.ignoreRay = true;
@@ -302,22 +332,24 @@ export class GrassTufts {
         mesh.raycast = () => {};
         mesh.visible = false;
         this.group.add(mesh);
+        this.layers.push({ mesh, cells, tile, reach, inner, leaf: kind === 'leaf', room });
         return mesh;
       };
-      if (OLD) this.mesh = scattered(oldTuft(), COUNT, 'tuft', 99);
+      if (OLD) this.mesh = scattered(oldTuft(), COUNT, 'tuft', 99, 0.3);
       else {
-        this.mesh = scattered(patch(FAR_BLADES, 0.7, 7), FAR_COUNT, 'tuft', 99);
-        this.near = scattered(patch(NEAR_BLADES, 0.5, 31, true), NEAR_COUNT, 'tuft', 577, this.nearTile, this.nearReach);
+        this.mesh = scattered(patch(FAR_BLADES, 0.7, 7), FAR_COUNT, 'tuft', 99, 0.7);
+        this.near = scattered(patch(NEAR_BLADES, 0.5, 31, true), NEAR_COUNT, 'tuft', 577, 0.55, this.nearTile, this.nearReach);
         // Made the first time Ultra is chosen (setQuality): a phone, which never gets Ultra, never holds it.
         this.makeRing = () => {
-          const ring = scattered(patch(16, 0.7, 7), RING_COUNT, 'tuft', 2027, this.ringTile, this.ringReach, this.ringInner);
+          const ring = scattered(patch(16, 0.7, 7), RING_COUNT, 'tuft', 2027, 0.7, this.ringTile, this.ringReach, this.ringInner);
           ring.name = 'grassRing'; // tools/dev: switched in one page for A/B
           return ring;
         };
       }
-      this.leaves = scattered(leaf(), LEAVES, 'leaf', 4242);
+      this.leaves = scattered(leaf(), LEAVES, 'leaf', 4242, 0.3);
     };
     reflectionSkips.objects.add(this.group);
+    this.group.userData.grass = this; // tools/dev: all of them against those in view, in one page
 
     // The two passes from above. Where a point lands in the image is worked out here, not by the camera (which
     // only says what is in view): x and z over the area.
@@ -409,6 +441,52 @@ export class GrassTufts {
       side: THREE.DoubleSide,
     });
     this.camera.up.set(0, 0, -1);
+    // The images in squares of about a metre, for `look`: 1 where any blade, any leaf can be (as the vertex shader has it).
+    const squares = new THREE.Mesh(
+      new THREE.PlaneGeometry(2, 2),
+      new THREE.ShaderMaterial({
+        uniforms: {
+          gtArea: this.area, gtSize: this.size, gtHeights: { value: this.heights.texture }, gtCover: { value: this.cover.texture },
+          ugShade: shade.groundShade, ugShadeAll: shade.groundShadeAll, ugArea: shade.groundArea, ugAreaAll: shade.groundAreaAll,
+        },
+        vertexShader: 'void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }',
+        fragmentShader: /* glsl */ `
+          uniform vec3 gtArea;
+          uniform float gtSize;
+          uniform sampler2D gtHeights;
+          uniform sampler2D gtCover;
+          uniform sampler2D ugShade;
+          uniform sampler2D ugShadeAll;
+          uniform vec3 ugArea;
+          uniform vec3 ugAreaAll;
+          void main() {
+            int n = int(gtSize) / ${GRID};
+            ivec2 first = ivec2(gl_FragCoord.xy) * n;
+            vec2 can = vec2(0.0);
+            for (int j = 0; j < n; j++) for (int i = 0; i < n; i++) {
+              ivec2 at = first + ivec2(i, j);
+              if (texelFetch(gtHeights, at, 0).a <= 0.0) continue;
+              vec4 over = texelFetch(gtCover, at, 0);
+              if (over.r < 0.75 || (over.b > 0.3 && over.b < 0.7)) can.x = 1.0;
+              if (can.y > 0.0) continue;
+              if (over.b > 0.7) { can.y = 1.0; continue; }
+              vec2 root = ((vec2(at) + 0.5) / gtSize * 2.0 - 1.0) * gtArea.z + gtArea.xy;
+              vec2 uvFine = (root - ugArea.xy) / ugArea.z * 0.5 + 0.5;
+              vec2 uvAll = (root - ugAreaAll.xy) / ugAreaAll.z * 0.5 + 0.5;
+              vec2 inFine = abs(uvFine - 0.5), inAll = abs(uvAll - 0.5);
+              float sky = 1.0;
+              if (max(inAll.x, inAll.y) < 0.5) sky = textureLod(ugShadeAll, uvAll, 0.0).g;
+              if (max(inFine.x, inFine.y) < 0.5) { float s = textureLod(ugShade, uvFine, 0.0).g; sky = abs(s - 0.5) < abs(sky - 0.5) ? s : sky; }
+              if (sky > 0.09 && sky < 0.91) can.y = 1.0;
+            }
+            gl_FragColor = vec4(can, 0.0, 1.0);
+          }`,
+        depthTest: false, depthWrite: false,
+      }),
+    );
+    squares.frustumCulled = false;
+    squares.layers.enableAll(); // drawn through the images' camera, whichever layer it is on
+    this.squareScene.add(squares);
   }
 
   private material(shade: GroundShadeUniforms, kind: 'tuft' | 'leaf', tile: { value: number }, reach: { value: number }, inner: { value: number }): THREE.MeshStandardMaterial {
@@ -422,7 +500,7 @@ export class GrassTufts {
     const m = new THREE.MeshStandardMaterial({ color: tufts ? lawn : new THREE.Color(1, 1, 1), vertexColors: !blades, roughness: 1, side: THREE.DoubleSide });
     m.onBeforeCompile = (shader) => {
       Object.assign(shader.uniforms, {
-        grassWinter, gtBack: grassBacklight, gtArea: this.area, gtBase: this.base, gtReach: reach, gtInner: inner, gtTile: tile, gtSnow: this.snow,
+        grassWinter, gtBack: grassBacklight, gtArea: this.area, gtBase: this.base, gtReach: reach, gtInner: inner, gtTile: tile, gtUp: this.up, gtSnow: this.snow,
         gtPitch: { value: new THREE.Vector2(centre[0], centre[1]) }, gtPitchU: { value: new THREE.Vector2(u[0], u[1]) },
         gtPitchW: { value: new THREE.Vector2(w[0], w[1]) }, gtRail: { value: new THREE.Vector4(rail.u0, rail.u1, rail.w0, rail.w1) },
         gtHeights: { value: this.heights.texture }, gtCover: { value: this.cover.texture },
@@ -437,13 +515,14 @@ export class GrassTufts {
         .replace(
           '#include <common>',
           `#include <common>
-          attribute vec4 gtPlace;
-          attribute vec4 gtMake;
+          attribute vec4 gtPlaceIn;
+          attribute vec4 gtMakeIn;
           uniform vec3 gtArea;
           uniform float gtBase;
           uniform float gtReach;
           uniform float gtInner;
           uniform float gtTile;
+          uniform float gtUp;
           uniform float gtSnow;
           uniform vec2 gtPitch;
           uniform vec2 gtPitchU;
@@ -479,9 +558,9 @@ export class GrassTufts {
         )
         .replace('#include <shadowmap_pars_vertex>', `#include <shadowmap_pars_vertex>${OLD ? '' : BLADE_SHADOW}`)
         // Lit as the ground is, straight from above: but a blade turned to the sun a little more, one turned away a little less.
-        .replace('#include <beginnormal_vertex>', blades
+        .replace('#include <beginnormal_vertex>', `vec4 gtPlace = vec4(gtPlaceIn.xy, gtPlaceIn.z * PI2, gtPlaceIn.w);\nvec4 gtMake = vec4(0.7 + 0.6 * gtMakeIn.x, gtMakeIn.yzw);\n${blades
           ? 'float gtFace = gtBlade.z + gtPlace.z;\nvec3 objectNormal = normalize(vec3(-sin(gtFace) * 0.2, 1.0, cos(gtFace) * 0.2));'
-          : 'vec3 objectNormal = vec3(0.0, 1.0, 0.0);')
+          : 'vec3 objectNormal = vec3(0.0, 1.0, 0.0);'}`)
         .replace(
           '#include <begin_vertex>',
           `// The patch's foot: its place in the square, at the copy of the square nearest a point ahead of the eye. What would
@@ -492,7 +571,7 @@ export class GrassTufts {
           vec2 gtMid = cameraPosition.xz - vec2(viewMatrix[0][2], viewMatrix[2][2]) * gtReach * ${AHEAD.toFixed(2)};
           vec2 gtRoot = gtSpot + gtTile * floor((gtMid - gtSpot) / gtTile + 0.5);
 ${blades ? '          gtRoot += gtTurn(gtBlade.xy, gtPlace.z);\n' : ''}
-          float gtFar = distance(gtRoot, cameraPosition.xz);
+          float gtFar = length(vec3(gtRoot - cameraPosition.xz, gtUp));
           vec3 transformed = vec3(0.0);
           vGtLight = vec2(1.0);
           vGtTint = vec3(1.0);
@@ -741,8 +820,10 @@ ${blades ? `          vec4 gtLawn = lawnAt(gtRoot); // as the ground under it: h
     this.tile.value = SQUARE * this.reach.value;
     this.nearTile.value = SQUARE * this.nearReach.value;
     // The places are scattered evenly: the first so many of them are a thinner lawn.
-    (this.mesh.geometry as THREE.InstancedBufferGeometry).instanceCount = OLD ? pick(26000, 46000, COUNT) : pick(5000, 13000, FAR_COUNT);
-    if (this.near) (this.near.geometry as THREE.InstancedBufferGeometry).instanceCount = pick(3400, 8500, NEAR_COUNT);
+    const take = (mesh: THREE.Mesh | null, n: number) => this.layers.find((l) => l.mesh === mesh)?.cells.take(n);
+    take(this.mesh, OLD ? pick(26000, 46000, COUNT) : pick(5000, 13000, FAR_COUNT));
+    take(this.near, pick(3400, 8500, NEAR_COUNT));
+    take(this.leaves, pick(8000, 17000, LEAVES));
     if (on && quality === 'ultra' && !this.ring && this.makeRing) this.ring = this.makeRing();
     this.ringReach.value = quality === 'ultra' ? RING_REACH : 0;
     this.ringInner.value = this.reach.value;
@@ -758,7 +839,7 @@ ${blades ? `          vec4 gtLawn = lawnAt(gtRoot); // as the ground under it: h
       this.cover.setSize(size, size);
     }
     this.leaves.visible = on;
-    (this.leaves.geometry as THREE.InstancedBufferGeometry).instanceCount = pick(8000, 17000, LEAVES);
+    this.pickAgain = true;
     this.drawnAt.set(Infinity, 0, 0);
   }
 
@@ -770,6 +851,73 @@ ${blades ? `          vec4 gtLawn = lawnAt(gtRoot); // as the ground under it: h
     this.drawnAt.set(Infinity, 0, 0);
     this.waited = true; // no frame to wait for the ground round the eye: the test stands still
     this.update(renderer, scene, eye, performance.now() / 1000);
+  }
+
+  /**
+   * Before the scene is drawn through `camera` (main.ts, scene.onBeforeRender): the patches and the leaves in its view
+   * that have something to stand on, laid out for the chip.
+   */
+  look(camera: THREE.Camera): void {
+    if (!this.mesh?.visible || !camera.layers.test(this.mesh.layers)) return;
+    clip.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+    const before = this.pickedFor;
+    if (!this.pickAgain && clip.elements.every((n, i) => Math.fround(n) === before[i])) return;
+    this.pickAgain = false;
+    before.set(clip.elements);
+    const { view } = this;
+    planesOf(clip.elements, view.planes as Float64Array);
+    const at = camera.matrixWorld.elements;
+    const way = camera.matrixWorldInverse.elements;
+    [view.x, view.y, view.z] = [at[12], at[13], at[14]];
+    view.up = this.up.value = Math.max(0, view.y - terrain.height(view.x, view.z) - LOW_EYE);
+    for (const l of this.layers) {
+      if (!l.mesh.visible) continue;
+      view.reach = l.reach.value;
+      view.tile = l.tile.value;
+      view.inner = l.inner.value * 0.6;
+      view.room = l.room;
+      view.midX = view.x - way[2] * view.reach * AHEAD;
+      view.midZ = view.z - way[10] * view.reach * AHEAD;
+      // Under the snow there is nothing to see of them (the shader's gtTall and gtShow).
+      const gone = this.snow.value >= (l.leaf ? 0.3 : 0.45);
+      view.stands = gone ? () => false : (x0, z0, x1, z1) => this.stands(l.leaf ? 1 : 0, x0, z0, x1, z1);
+      const g = l.mesh.geometry as THREE.InstancedBufferGeometry;
+      if (l.cells.pick(view) && l.cells.count) {
+        for (const name of ['gtPlaceIn', 'gtMakeIn']) {
+          const a = g.getAttribute(name) as THREE.InstancedBufferAttribute;
+          a.clearUpdateRanges();
+          a.addUpdateRange(0, l.cells.count * 4);
+          a.needsUpdate = true;
+        }
+      }
+      g.instanceCount = l.cells.count;
+    }
+  }
+
+  /** Whether a blade (`what` 0) or a leaf (1) can be anywhere in x0..x1, z0..z1, or a hand's width off it, where a blade asks if it may grow. */
+  private stands(what: number, x0: number, z0: number, x1: number, z1: number): boolean {
+    const g = this.grid;
+    if (!g) return true;
+    const i0 = Math.floor((x0 - 0.4 - g.x0) / g.side), i1 = Math.floor((x1 + 0.4 - g.x0) / g.side);
+    const j0 = Math.floor((z0 - 0.4 - g.z0) / g.side), j1 = Math.floor((z1 + 0.4 - g.z0) / g.side);
+    if (i0 < 0 || j0 < 0 || i1 >= GRID || j1 >= GRID) return true;
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) if (g.px[(j * GRID + i) * 4 + what]) return true;
+    return false;
+  }
+
+  /** The images just drawn, in squares to the processor, without waiting for the chip. */
+  private readGrid(renderer: THREE.WebGLRenderer): void {
+    renderer.setRenderTarget(this.squares);
+    renderer.render(this.squareScene, this.camera);
+    const { x, y, z: half } = this.area.value;
+    const next = { x0: x - half, z0: y - half, side: (2 * half) / GRID, px: new Uint8Array(GRID * GRID * 4) };
+    const turn = ++this.gridTurn;
+    const done = (grid: typeof next | null) => {
+      if (turn !== this.gridTurn) return;
+      this.grid = grid;
+      this.pickAgain = true;
+    };
+    renderer.readRenderTargetPixelsAsync(this.squares, 0, 0, GRID, GRID, next.px).then(() => done(next), () => done(null));
   }
 
   /** Each frame: the images drawn again once the eye has moved on (or every few seconds: a door, a car gone). */
@@ -855,6 +1003,7 @@ ${blades ? `          vec4 gtLawn = lawnAt(gtRoot); // as the ground under it: h
     renderer.render(scene, this.camera);
     scene.overrideMaterial = override;
     scene.background = background;
+    this.readGrid(renderer);
     renderer.shadowMap.autoUpdate = shadows;
     renderer.autoClear = autoClear;
     renderer.setClearColor(color, alpha);

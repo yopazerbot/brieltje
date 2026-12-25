@@ -313,9 +313,12 @@ const camera = new THREE.PerspectiveCamera(72, window.innerWidth / window.innerH
 // count would empty the outer render's lists.
 const NOTHING = new THREE.Object3D();
 let sceneRenders = 0;
+/** What lays out only what is in view, told the camera before each drawing of the scene through it. */
+const pickers: ((through: THREE.Camera) => void)[] = [];
 scene.onBeforeRender = (_renderer, _scene, through) => {
   if (sceneRenders++ === 0) renderer.compile(NOTHING, through, scene);
   if (through === camera || through.userData.yourWay) tiles.look(through); // no leaves behind you (world/tiles.ts)
+  for (const pick of pickers) pick(through);
 };
 scene.onAfterRender = () => {
   sceneRenders = Math.max(0, sceneRenders - 1);
@@ -822,6 +825,7 @@ function showPasture(q: string): void {
 // Blades of grass round the eye on Medium and up (world/grassTufts.ts).
 const grassTufts = new GrassTufts(groundShade.uniforms, grassMat, () => [built.group, hedgeLeaves, doors.group, tiles.group, helis.pads], sunShadow.uniforms);
 scene.add(grassTufts.group);
+pickers.push((through) => grassTufts.look(through)); // no blades behind you (world/scatterCells.ts)
 
 /**
  * The trees and the grass by the date (world/season.ts leafYear): how far the crowns have turned and browned and how
