@@ -53,12 +53,26 @@ export function downMark(g: CanvasRenderingContext2D, x: number, y: number, r: n
   g.fillRect(x - b, y - a, b * 2, a * 2);
 }
 
+/** A heart to find (src/hearts.ts): small and red with a light edge, faint on another floor or a roof. */
+function heartMark(g: CanvasRenderingContext2D, r: number, faint: boolean): void {
+  g.beginPath();
+  g.moveTo(0, r);
+  g.bezierCurveTo(-r * 1.7, -r * 0.1, -r * 1.05, -r * 1.35, 0, -r * 0.45);
+  g.bezierCurveTo(r * 1.05, -r * 1.35, r * 1.7, -r * 0.1, 0, r);
+  g.closePath();
+  g.fillStyle = faint ? 'rgba(208, 34, 58, 0.55)' : '#d0223a';
+  g.strokeStyle = faint ? 'rgba(255, 246, 240, 0.6)' : '#fff6f0';
+  g.lineWidth = 1.4;
+  g.stroke();
+  g.fill();
+}
+
 export interface Blip {
   x: number;
   z: number;
   y: number;
   color: string;
-  kind: 'player' | 'cat' | 'item' | 'coin' | 'zombie' | 'stall' | 'flag' | 'rack' | 'down';
+  kind: 'player' | 'cat' | 'item' | 'coin' | 'zombie' | 'stall' | 'flag' | 'rack' | 'down' | 'heart';
   /** A flag (Steal the flag) carried by someone: a white ring behind it */
   carried?: boolean;
   /** Your team's bazooka rack (Steal the flag) while its launcher is out: faint */
@@ -276,8 +290,8 @@ export class Minimap {
       let bx = (b.x - x) * SCALE;
       let bz = (b.z - z) * SCALE;
       const other = this.levelAt(b.y).id !== lv.id;
-      if (b.kind === 'flag' || b.kind === 'down') {
-        // Steal the flag's flags (and in Zombies a teammate who is down) always show: one beyond the minimap's edge sits on its rim, in its direction.
+      if (b.kind === 'flag' || b.kind === 'down' || b.kind === 'heart') {
+        // Steal the flag's flags (and in Zombies a teammate who is down, and a heart near you) always show: one beyond the minimap's edge sits on its rim, in its direction.
         const d = Math.hypot(bx, bz);
         const rim = SIZE / 2 - 12;
         if (d > rim) [bx, bz] = [(bx / d) * rim, (bz / d) * rim];
@@ -287,6 +301,7 @@ export class Minimap {
       g.rotate(-yaw);
       if (b.kind === 'flag') flagMark(g, 0, 5, 12, b.color, !!b.carried);
       else if (b.kind === 'down') downMark(g, 0, 0, 6);
+      else if (b.kind === 'heart') heartMark(g, 5, other);
       else if (b.kind === 'rack') rackMark(g, 0, 0, 12, b.color, !!b.away); // Steal the flag: your team's bazooka (world/flagRack.ts)
       else if (b.kind === 'item') {
         g.fillStyle = other ? 'rgba(242, 179, 61, 0.35)' : '#f2b33d';

@@ -7,7 +7,7 @@
 // shader inside that first draw, some 100 ms in which nothing at all is drawn. Drawn once ahead (src/world/drawAhead.ts) or
 // given as floats, it costs nothing in play.
 //
-//   node tools/dev/late_shaders.mjs [--url http://localhost:5200/] [--port 9447] [--preset high] [--parts home,ride,guns,hits,places,toys,church,market,sky,zombies]
+//   node tools/dev/late_shaders.mjs [--url http://localhost:5200/] [--port 9447] [--preset high] [--parts home,ride,guns,hits,places,hearts,toys,church,market,sky,zombies]
 //
 // Needs a page with window.briel (the dev server, or a build made with NODE_ENV=development), about 5 minutes for all of it.
 // Exits 1 when anything was built or made in play, 2 when the start's time ran out before all was ready (a very busy PC:
@@ -19,7 +19,7 @@ import { atStall, BEFORE } from '../../web/shared/marketPeople.mjs';
 import { BOARDS, DRUMS, KEYBOARDS, KICKERS, POOLS, SWITCHES, throwSpot } from '../../web/shared/toyPlaces.mjs';
 import { launch, options, startGame } from './cdp.mjs';
 
-const o = options({ url: 'http://localhost:5200/', port: '9447', preset: 'high', parts: 'home,ride,guns,hits,places,toys,church,market,sky,zombies' });
+const o = options({ url: 'http://localhost:5200/', port: '9447', preset: 'high', parts: 'home,ride,guns,hits,places,hearts,toys,church,market,sky,zombies' });
 const parts = o.parts.split(',');
 
 /** In the page, as soon as the renderer is there: __late, what was drawn with a program linked in that very draw. */
@@ -161,6 +161,16 @@ try {
       await step(`arriving: ${id}`, `briel.travel('${id}');`, 9000);
       await step(`looking round: ${id}`, round, 4500);
     }
+  }
+  if (parts.includes('hearts')) {
+    // One to find (src/hearts.ts), hurt first: seen from a few metres off, then walked into.
+    await step('to the church square', `briel.travel('church');`, 9000);
+    const near = 'briel.hearts.places[[...briel.hearts.lying].sort((i, j) => { const d = (k) => Math.hypot(briel.hearts.places[k].x - briel.player.x, briel.hearts.places[k].z - briel.player.z); return d(i) - d(j); })[0]]';
+    await step('a heart, from a few metres off', `const p = ${near}; briel.teleport(p.x + 4, p.z, briel.world.groundAt(p.x + 4, p.z, p.y + 0.5, 0.5).y, Math.PI / 2, 0);`, 4000);
+    await step('a heart taken', `const p = ${near}; briel.combat.hurt(40); briel.teleport(p.x, p.z, p.y, Math.PI / 2, 0);`, 3000);
+    const hp = await js('return briel.combat.hp');
+    console.log(`${hp === 65 ? '     ' : 'FAIL '}a heart: ${hp} of health after 40`);
+    if (hp !== 65) versions++;
   }
   if (parts.includes('toys')) {
     // What there is to play in the cafés: walked up to, played a moment, and the party in the Sparrenhof's hall looked round in.

@@ -72,6 +72,7 @@ import { CarSmash } from './carSmash.mjs';
 import { freeFight, shielded } from './carHits.mjs';
 import { CarBail } from './carBail.mjs';
 import { Falls } from './falls.mjs';
+import { HeartField, wound } from './hearts.mjs';
 import { CarPush } from './carPush.mjs';
 import { HeliCrash } from './heliCrash.mjs';
 import { smashPieces } from '../shared/smash.mjs';
@@ -627,6 +628,7 @@ export class Game {
     this.broken = new Set(); // window pane numbers that are broken
     this.cracked = new Map(); // pane number -> where its crack is ({ x, y, z }): hit once, standing still
     this.baubles = new Baubles(); // the Christmas tree's broken baubles (server/baubles.mjs: every check)
+    this.hearts = new HeartField(this); // the hearts to find (server/hearts.mjs: every check)
     this.churchLife = new ChurchLife(CHURCH.anchors); // the candles and the bell rope in the church (server/churchLife.mjs: every check)
     this.scores = new Map(); // username -> { kills, assists, deaths, points }, kept over reconnects until the next round
     this.roundOver = null; // { winner, until } during the break after a round
@@ -922,6 +924,7 @@ export class Game {
       cars: Object.values(this.cars).filter((c) => this.seenBy(player, 'car', c)), horses: this.horses.filter((h) => this.seenBy(player, 'horse', h)), bikes: Object.values(this.bikes).filter((k) => this.seenBy(player, 'bike', k)), helis: this.helis.view().filter((e) => this.seenBy(player, 'heli', e)), mode: this.modeFor(player, now), mood: this.mood, moodCycle: this.moodView(now),
       room: this.roomView(), vdmg: this.vehicleDamage.view(player), spirit: this.spirit?.view(now), smashed: this.carSmash.list(),
       baubles: this.baubles.list(), // the Christmas tree's broken baubles (server/baubles.mjs)
+      hearts: this.hearts.up, // where a heart lies now (server/hearts.mjs)
       candles: this.churchLife.list(now), // the candles that burn in the church, and how long still (server/churchLife.mjs)
     };
   }
@@ -1063,9 +1066,9 @@ export class Game {
   /** Health taken by a strongman (or a zombie, a fall, `by`): like damage(), but nobody scores the kill. */
   npcDamage(targetName, target, amount, now, by = 'a strongman', from) {
     if (!target.alive || amount <= 0 || this.calm(target)) return;
-    target.hp = Math.max(0, target.hp - amount);
+    const left = wound(target, amount);
     target.hurtAt = now; // a teammate helping someone up lets go when hit (server/zombies.mjs help)
-    if (target.hp > 0) return this.send(target.ws, { t: 'hurt', hp: target.hp, by, ...(from ? { from: { x: from.x, z: from.z } } : {}) });
+    if (target.hp > 0) return this.send(target.ws, { t: 'hurt', ...left, by, ...(from ? { from: { x: from.x, z: from.z } } : {}) });
     target.alive = false;
     safely('npcDamage.police', () => this.police?.died(targetName, target)); // a death clears the heat (server/police.mjs)
     // In the Zombies game whoever goes down waits for the end of the wave (server/zombies.mjs revive).
@@ -3193,7 +3196,7 @@ export class Game {
     if (!target.alive) return;
     if (this.modes.flag?.soak) amount = this.modes.flag.soak(targetName, target, amount); // Attack and defend: a vest takes it first (server/assaultSupply.mjs)
     if (target.police) safely('damage.police', () => this.police?.struck(name, shooter, targetName, target, target.hp - amount <= 0, now)); // an officer hit: heat (server/police.mjs)
-    target.hp = Math.max(0, target.hp - amount);
+    const left = wound(target, amount);
     target.hurtAt = now; // no parachute out of a fight (manualDrop)
     // A fight with the village police holds no holster (inPlayerFight): putting the gun away is giving up, even under
     // fire, and the officer then takes them in (server/police.mjs). Being hit still holds a seat (hurtAt, inFight).
@@ -3204,7 +3207,7 @@ export class Game {
     if (shooter && target.police) shooter.copHitAt = now;
     const counts = !!shooter && !target.guard && !shooter.guard && !cop; // between players only: no guard, no officer
     if (counts) this.wounds.hit(target, name, shooter, amount, now);
-    if (target.hp > 0) return this.send(target.ws, { t: 'hurt', hp: target.hp, by: name });
+    if (target.hp > 0) return this.send(target.ws, { t: 'hurt', ...left, by: name });
 
     target.alive = false;
     target.respawnAt = now + (this.modes.backMs ?? RESPAWN_MS); // Steal the flag: a little longer (server/flags.mjs)
@@ -3252,6 +3255,7 @@ export class Game {
     this.releaseHorse(name);
     this.releaseBike(name);
     p.hp = HEALTH;
+    p.extra = 0; // what hearts gave on top (server/hearts.mjs)
     p.alive = true;
     p.weapons = this.loadout(name, p);
     p.nades.fill(0);
@@ -3485,6 +3489,7 @@ export class Game {
     const now = Date.now();
     safely('tick.baubles', () => this.baubles.tick(this, now)); // broken baubles whole again
     safely('tick.churchLife', () => this.churchLife.tick(this, now)); // candles burnt out
+    if (this.players.size) safely('tick.hearts', () => this.hearts.tick(now)); // hearts found, and the next ones
     safely('tick.items', () => this.items.forEach((item, i) => {
       if (item.until && now >= item.until) {
         item.until = 0;

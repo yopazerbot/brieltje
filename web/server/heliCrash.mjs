@@ -25,6 +25,7 @@
 // granted) or take an empty stick before the fall (the existing, checked `fly`).
 import { DROP } from '../shared/parachute.mjs';
 import { homeAt } from '../shared/homes.mjs';
+import { allOf } from './hearts.mjs';
 
 /** ms after the stick was left before the machine starts to come down; how long a hit keeps its credit for a crash (ms). */
 export const CRASH = { graceMs: 2000, creditMs: 10_000 };
@@ -86,8 +87,8 @@ export class HeliCrash {
     for (const n of v.seats.filter((x) => typeof x === 'string')) {
       const q = g.players.get(n);
       if (!q) continue;
-      if (shooter && vd.downed(shooter, r, q, n, at, now)) g.damage(by, shooter, n, q, q.hp, false, 'wreck', now, (msg) => vd.named(r, msg, 'killer', g.gate.insideOf(q)));
-      else if (q.alive && this.fair(q, now)) g.npcDamage(n, q, q.hp, now, 'a crash');
+      if (shooter && vd.downed(shooter, r, q, n, at, now)) g.damage(by, shooter, n, q, allOf(q), false, 'wreck', now, (msg) => vd.named(r, msg, 'killer', g.gate.insideOf(q)));
+      else if (q.alive && this.fair(q, now)) g.npcDamage(n, q, allOf(q), now, 'a crash');
       if (g.helis.of(n)) g.helis.release(n, now, true); // spared: on the floor beside it, unhurt
     }
     if (shooter?.state?.armed) return g.blast(by, at, 'wreck', new Set(), r.act);

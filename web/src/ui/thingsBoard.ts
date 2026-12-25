@@ -57,6 +57,7 @@ const TILES: Tile[] = [
       const { found, total } = onDevice();
       const tips: Tip[] = [{ text: t('todo.gnomes.walk') }, { text: t('todo.gnomes.gold') }];
       if (found > 0) tips.push({ text: t('todo.gnomes.found', { n: found, total }) });
+      tips.push({ text: t('todo.gnomes.hearts') }); // the hearts to find (src/hearts.ts): all over the map as well
       return tips;
     },
   },

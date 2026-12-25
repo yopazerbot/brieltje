@@ -16,6 +16,7 @@
 // (no protection is given). Kill forgery: nothing here kills or credits anyone.
 import { boxesOverlap } from '../shared/parking.mjs';
 import { homeAt } from '../shared/homes.mjs';
+import { allOf, wound } from './hearts.mjs';
 
 /**
  * m/s from which a tumble hurts; hp a m/s over it; the most; m/s² a car let go of slows; its top speed (m/s); the
@@ -47,8 +48,7 @@ export class CarBail {
     if (!(v >= BAIL.from)) return;
     const hurt = Math.min(BAIL.most, Math.round((v - BAIL.from) * BAIL.per));
     if (p.alive && hurt > 0 && now >= (p.protectedUntil || 0) && !g.calm(p)) {
-      p.hp = Math.max(1, p.hp - hurt);
-      g.send(p.ws, { t: 'hurt', hp: p.hp, by: '', from: { x: car.x, z: car.z } });
+      g.send(p.ws, { t: 'hurt', ...wound(p, Math.min(hurt, allOf(p) - 1)), by: '', from: { x: car.x, z: car.z } });
     }
     if (driver && !car.driver && (dx || dz)) this.rolls.set(car.id, { v: Math.min(v, BAIL.top), dx, dz, until: now + BAIL.ms, who: name });
   }

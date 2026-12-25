@@ -111,6 +111,8 @@ import type { StreetNear } from './world/traffic';
 import { HeliPeople } from './world/heliPeople';
 import { DROP, dropFrom, dropSize, dropStart, HOME_DROP } from '../shared/parachute.mjs';
 import { FALL, fallCost, hardFall, softness } from '../shared/falls.mjs';
+import { soak } from '../shared/hearts.mjs';
+import { HeartHunt } from './hearts';
 import { netClock } from './net/track';
 import { runSteps } from './net/steps';
 import { linkMode } from './net/linkMode';
@@ -1256,6 +1258,22 @@ const grenades = new Grenades(world);
 scene.add(grenades.group);
 const pickups = new Pickups((x, z, y) => world.groundAt(x, z, y + 0.3, 0).y);
 scene.add(pickups.group);
+// The hearts to find all over the map (src/hearts.ts): the server's together, this page's own alone; none while you explore.
+const hearts = new HeartHunt({
+  particles: effects.particles, low: phone || quality === 'low', alone: () => alone(), ground: (x, z, y) => world.groundAt(x, z, y + 0.3, 0).y,
+  on: () => (!solo ? (weapon.enabled ? 'free' : null) : solo.horde.wave > 0 && solo.horde.phase !== 'over' ? { wave: solo.horde.wave, inside: (x, z) => edgeOf(solo!.arena.id).inside(x, z) } : 'none'),
+  me: () => ({ x: player.x, y: player.feet, z: player.z, hp: combat.hp, extra: combat.extra }),
+  chest: (name) => (name ? (avatars.position(name)?.clone().add(new THREE.Vector3(0, 1.25, 0)) ?? null) : new THREE.Vector3(player.x, player.feet + 1.2, player.z)),
+  got: gotHeart,
+});
+scene.add(hearts.look.mesh);
+let heartTold = false; // what a heart does is said with your first one
+/** A heart was yours: your health and what is on top of it now. */
+function gotHeart(hp: number, extra: number): void {
+  combat.healed(hp, extra);
+  if (!heartTold) chat.system(() => t(solo || games.zombies ? 'heart.firstZombies' : 'heart.first'));
+  heartTold = true;
+}
 // The Zombies game's rewards lying and the claymores down (shared/loot.mjs: the server's together, this page's alone).
 const rewards = new Rewards((x, z, y) => world.groundAt(x, z, y + 0.4, 0).y,
   (id, ring, bottom, top) => world.setMoving(`stakes-${id}`, ring, bottom, top, true), (root) => precompile(root));
@@ -1903,7 +1921,8 @@ function fell(m: number, rolled: boolean): void {
   if (!alone() || !combat.alive || !combat.counts() || schoolCalm(player.x, player.z)) return;
   const cost = fallCost(m, share);
   if (cost > 0) tellRoll();
-  combat.fell(combat.hp - cost);
+  const { extra, left } = soak(combat.extra, cost);
+  combat.fell(combat.hp - left, extra);
   if (combat.hp <= 0) soloOut('');
 }
 let rollTold = false; // how to roll on out of a landing is said with the first one that hurts
@@ -2682,7 +2701,8 @@ clowns.onLand = (at, what) => {
 };
 /** Alone, a strongman (or `who`) hurt you: your health goes down here; at nothing you're out for 3 seconds (back at `back`, on foot, if given). */
 function soloHurt(amount: number, who = t('char.strongman'), back?: { x: number; z: number; y: number; fx: number; fz: number }): void {
-  combat.hurt(Math.max(0, combat.hp - amount));
+  const { extra, left } = soak(combat.extra, amount); // what hearts gave on top goes first
+  combat.hurt(Math.max(0, combat.hp - left), extra);
   if (combat.hp <= 0) soloOut(who, back);
 }
 /** Alone and at nothing, by `who` ('': a fall). */
@@ -3814,6 +3834,7 @@ net.onMessage = (m: ServerMsg) => {
         ['breakage', () => breakage.setAll(w.smashed ?? [])], // the hedges and fences broken in this game (server/carSmash.mjs)
         ['baubles', () => baubles.setAll(w.baubles ?? [])], // the Christmas baubles broken in this game (server/baubles.mjs)
         ['candles', () => churchLife.setAll(w.candles ?? [])], // the candles that burn in the church (server/churchLife.mjs)
+        ['hearts', () => hearts.welcome(w.hearts)], // where a heart lies now (server/hearts.mjs)
         ['combat', () => {
           combat.me = w.you;
           combat.reset(w.scores ?? [], w.limit ?? 10, w.round ?? null);
@@ -4146,18 +4167,23 @@ net.onMessage = (m: ServerMsg) => {
       if (!finite(m.hp)) break;
       if (m.by === 'a fall') { // felt as you landed (fell): the bar follows
         tellRoll();
-        combat.fell(m.hp);
+        combat.fell(m.hp, finite(m.x) ? m.x : 0);
         break;
       }
       blowFrom = m.from && finite(m.from.x) && finite(m.from.z) ? { x: m.from.x, z: m.from.z } : blowBy(m.by);
-      combat.hurt(m.hp);
+      combat.hurt(m.hp, finite(m.x) ? m.x : 0);
       blowFrom = undefined;
       if (m.from && finite(m.from.x) && finite(m.from.z)) combat.hitFrom(Math.atan2(-(m.from.x - player.x), -(m.from.z - player.z)) - player.yaw);
       else if (hitAngle(m.by) !== null) combat.hitFrom(hitAngle(m.by)!);
       if (paintball.on && me) paintedBy(me.username, m.by); // on your own figure (the parachute's view, a seat)
       break;
-    case 'heal': // a team game, out of the fight (server/wounds.mjs)
-      if (finite(m.hp) && combat.alive) combat.hurt(m.hp);
+    case 'heal': // a team game, out of the fight (server/wounds.mjs); with `x` a heart you walked into (server/hearts.mjs)
+      if (!finite(m.hp) || !combat.alive) break;
+      if (finite(m.x)) gotHeart(m.hp, m.x);
+      else combat.hurt(m.hp);
+      break;
+    case 'hearts':
+      hearts.heard(m, me?.username ?? '');
       break;
     case 'assist':
       combat.assist(m.victim, finite(m.n) ? m.n : 0);
@@ -5827,6 +5853,7 @@ renderer.setAnimationLoop((now: number) => {
   townBoard.update(camera.position);
   // The footballs: walked into on foot (alone here; together the server does it too, and leads).
   const onFoot = combat.alive && !driving && !riding && !bikes.mounted && horses.mounted < 0 && !helis.aboard && !player.flying && player.chute === null;
+  hearts.update(dt, now, camera.position, weapon.enabled && (!menu.onStartScreen || warm.on), onFoot && !menu.onStartScreen);
   if (frame.speedStep > 0) goals.press(); // the controller's race button: the D-pad's right, free while playing (K and a tap: world/goals.ts)
   goals.update(dt, camera, { x: player.x, z: player.z, feet: player.feet, yaw: player.yaw, by: driving ? 'car' : bikes.mounted ? 'bike' : onFoot ? 'foot' : null, on: goals.group.visible && !menu.open && !trip && combat.alive && !player.flying && player.chute === null && !toys?.play.busy });
   football.update(dt, camera.position, onFoot ? { x: player.x, z: player.z, feet: player.feet, name: me?.username ?? '' } : null, net.connected);
@@ -5872,6 +5899,7 @@ renderer.setAnimationLoop((now: number) => {
     const blips: Blip[] = [
       ...(weapon.enabled ? pickups.blips() : []).map((b) => ({ ...b, color: '', kind: 'item' as const })),
       ...(weapon.enabled ? rewards.blips() : []).map((b) => ({ ...b, kind: 'coin' as const })), // the Zombies game's rewards
+      ...(weapon.enabled ? hearts.marks(player.x, player.z) : []).map((b) => ({ ...b, color: '', kind: 'heart' as const })), // the hearts near you
       ...cats.blips().map((b) => ({ ...b, color: '#e0a050', kind: 'cat' as const })),
       ...clowns.blips().map((b) => ({ ...b, color: b.kind === 'strongman' ? '#d0782e' : '#12a3a0', kind: 'cat' as const })),
       ...horses.blips().map((b) => ({ ...b, color: '#8a5a3a', kind: 'cat' as const })),
@@ -6952,6 +6980,7 @@ if (import.meta.env.DEV) {
       giveLaser: () => !net.connected && (weapon.giveLaser(), true),
       pickups,
       goals,
+      hearts, // the hearts to find (src/hearts.ts): hearts.lying their numbers in shared/hearts.json
       cats,
       car,
       cars,

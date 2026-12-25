@@ -162,6 +162,8 @@ export type ServerMsg =
       smashed?: [number, number, number, number][];
       /** The Christmas tree's broken baubles (server/baubles.mjs) */
       baubles?: number[];
+      /** The hearts to find that lie now, by their number in shared/hearts.json (server/hearts.mjs) */
+      hearts?: number[];
       /** The candles that burn in the church, by number, with the ms each still has (server/churchLife.mjs) */
       candles?: [number, number][];
     }
@@ -235,14 +237,17 @@ export type ServerMsg =
   | { t: 'race'; id: string; ms: number; best: boolean; place: number | null; tonight: boolean }
   /** The server noted a gnome you walked up to: `n` found on the board (a guest's: tonight) */
   | { t: 'gnome'; n: number; tonight: boolean }
-  | { t: 'hurt'; hp: number; by: string; from?: { x: number; z: number } }
+  /** `x`: what is left of what hearts gave on top of a whole health (server/hearts.mjs) */
+  | { t: 'hurt'; hp: number; x?: number; by: string; from?: { x: number; z: number } }
   | { t: 'rally'; name: string; x: number; y: number; z: number }
   | { t: 'placement'; id: number; ok: boolean; why?: 'none' | 'max' | 'all' | 'spot'; a?: number; b?: number }
   | { t: 'kill'; killer: string; victim: string; head: boolean; w: string }
   /** Someone brought down a player you hurt a moment ago: `n` points (server/wounds.mjs) */
   | { t: 'assist'; victim: string; n: number }
-  /** A team game, out of the fight: your health as it comes back (server/wounds.mjs) */
-  | { t: 'heal'; hp: number }
+  /** Your health as it comes back: a team game, out of the fight (server/wounds.mjs); with `x`, a heart you walked into, and what is on top now */
+  | { t: 'heal'; hp: number; x?: number }
+  /** The hearts to find (server/hearts.mjs), by their number: all that lie now (`up`), or those that came and went, `by` whoever took them */
+  | { t: 'hearts'; up?: number[]; on?: number[]; off?: number[]; by?: string }
   | { t: 'item'; i: number; ready: boolean; by?: string }
   | { t: 'cat'; i: number; by: string; ms: number; w: string }
   | { t: 'vil'; ids: number[]; by: string; ms: number; w: string; paint: boolean }

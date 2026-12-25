@@ -30,6 +30,7 @@ import { readFileSync } from 'node:fs';
 import { boxesOverlap } from '../shared/parking.mjs';
 import { noShoot } from '../shared/zones.mjs';
 import { fairRider, freeFight, struck } from './carHits.mjs';
+import { allOf } from './hearts.mjs';
 import { fireClock } from './hitCheck.mjs';
 import { metrics } from './metrics.mjs';
 
@@ -312,7 +313,7 @@ export class VehicleDamage {
     const at = { x: Math.round(mid.x * 100) / 100, y: Math.round(mid.y * 100) / 100, z: Math.round(mid.z * 100) / 100 };
     for (const n of this.riders(r.kind, v)) {
       const q = g.players.get(n);
-      if (this.downed(shooter, r, q, n, at, now)) g.damage(r.by, shooter, n, q, q.hp, false, 'wreck', now, (msg) => this.named(r, msg, 'killer', g.gate.insideOf(q)));
+      if (this.downed(shooter, r, q, n, at, now)) g.damage(r.by, shooter, n, q, allOf(q), false, 'wreck', now, (msg) => this.named(r, msg, 'killer', g.gate.insideOf(q)));
       else if (r.kind === 'car') g.releaseCar(n);
       else g.helis.putOut(n, now);
     }

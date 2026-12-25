@@ -48,6 +48,8 @@ function fitRows(rows: HTMLTableRowElement[], cols: number): HTMLTableRowElement
 
 export class Combat {
   hp = 100;
+  /** What hearts gave on top of a whole health (shared/hearts.mjs): it goes first, a second part of the bar in its own colour */
+  extra = 0;
   /** A vest's armour points left (Zombies) */
   armor = 0;
   alive = true;
@@ -62,6 +64,8 @@ export class Combat {
   private flash = 0;
   /** s the health bar still shakes: a fall took some of it */
   private jolt = 0;
+  /** s it still glows: a heart filled it */
+  private filled = 0;
   private marker = 0;
   private dirTime = 0;
   private feed: { el: HTMLElement; left: number }[] = [];
@@ -115,9 +119,10 @@ export class Combat {
     this.drawBoard();
   }
 
-  hurt(hp: number): void {
-    const hard = hardness(this.hp - hp); // how hard it feels, by what it took
+  hurt(hp: number, extra = 0): void {
+    const hard = hardness(this.hp + this.extra - hp - extra); // how hard it feels, by what it took
     this.hp = hp;
+    this.extra = extra;
     if (!hard) {
       this.drawHealth();
       return;
@@ -138,16 +143,25 @@ export class Combat {
    * A fall took some of it (shared/falls.mjs): the bar drops and shakes. Nothing red over the picture and no flinch: nobody
    * hit you, and the view, the dust and your breath have said it by then (main.ts fell).
    */
-  fell(hp: number): void {
-    if (hp < this.hp) this.jolt = 0.4;
+  fell(hp: number, extra = 0): void {
+    if (hp + extra < this.hp + this.extra) this.jolt = 0.4;
     this.hp = Math.max(0, hp);
+    this.extra = extra;
+    this.drawHealth();
+  }
+
+  /** A heart (shared/hearts.mjs): the bar fills, and past a whole health its second part. */
+  healed(hp: number, extra: number): void {
+    this.hp = hp;
+    this.extra = extra;
+    this.filled = 0.7;
     this.drawHealth();
   }
 
   /** You're out: `killer`, by the name shown; '' a fall. */
   died(killer: string, head: boolean): void {
     this.alive = false;
-    this.hp = 0;
+    this.hp = this.extra = 0;
     this.flash = killer ? 1 : 0;
     this.respawnLeft = this.respawnSeconds;
     this.killer = killer;
@@ -163,6 +177,7 @@ export class Combat {
   respawned(hp = 100): void {
     this.alive = true;
     this.hp = hp;
+    this.extra = 0;
     this.respawnLeft = 0;
     $('death').classList.add('hidden');
     this.drawHealth();
@@ -307,6 +322,8 @@ export class Combat {
     this.jolt = Math.max(0, this.jolt - dt);
     $('health').classList.toggle('taking-hit', this.flash > .2 && this.alive);
     $('health').classList.toggle('jolted', this.jolt > 0);
+    this.filled = Math.max(0, this.filled - dt);
+    $('health').classList.toggle('filled', this.filled > 0);
     $('damage').style.opacity = String(this.alive || !this.killer ? this.flash : Math.max(0.55, this.flash));
     this.dirTime = Math.max(0, this.dirTime - dt);
     $('hitdir').style.opacity = String(Math.min(1, this.dirTime));
@@ -335,10 +352,12 @@ export class Combat {
 
   private drawHealth(): void {
     const box = $('health');
-    box.classList.toggle('hidden', !this.active && !(this.hp < 100 && this.counts()));
+    box.classList.toggle('hidden', !this.active && !((this.hp < 100 || this.extra > 0) && this.counts()));
     box.classList.toggle('low', this.hp <= 34);
-    $('hp-value').textContent = this.armor > 0 ? `${this.hp} +${this.armor}` : String(this.hp);
+    const all = this.hp + this.extra;
+    $('hp-value').textContent = this.armor > 0 ? `${all} +${this.armor}` : String(all);
     $('hp-fill').style.width = $('hp-lost').style.width = `${this.hp}%`;
+    $('hp-extra').style.width = `${this.extra}%`;
     $('hp-armor').style.width = `${Math.min(100, (this.armor / LOOT.armor) * 100)}%`;
   }
 

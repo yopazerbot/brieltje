@@ -24,6 +24,7 @@
 // times, by our own, and past a fixed number of positions, so no clock makes it grow (shared/falls.mjs MOST).
 import { fallCost, FallWatch, softness } from '../shared/falls.mjs';
 import { DROP } from '../shared/parachute.mjs';
+import { allOf, wound } from './hearts.mjs';
 
 /** m under the ground's own height from which feet are in deep water (world/water.ts: you float 1.8 m under a pond's bank; a ditch is 1 m deep) */
 const DEEP = 1.25;
@@ -70,9 +71,8 @@ export class Falls {
     const cost = fallCost(f.height, this.share(p.state));
     if (cost <= 0 || (p.role === 'admin' && this.rushed(f.marks))) return;
     p.fellAt = now; // the quiet before a team game mends them starts anew (server/wounds.mjs)
-    if (cost >= p.hp) return g.npcDamage(name, p, cost, now, 'a fall');
-    p.hp -= cost;
-    g.send(p.ws, { t: 'hurt', hp: p.hp, by: 'a fall' });
+    if (cost >= allOf(p)) return g.npcDamage(name, p, cost, now, 'a fall');
+    g.send(p.ws, { t: 'hurt', ...wound(p, cost), by: 'a fall' });
   }
 
   /** Whether anyone has health to lose now: free play, Zombies while it is played, a game of two sides being played; not who the host or an officer holds. */
