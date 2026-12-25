@@ -68,9 +68,11 @@ const BOTH = /* glsl */ `
     c = mix( c, c * vec3( 0.74, 0.72, 0.7 ), max( ( 1.0 - smoothstep( 0.0, 0.03, v ) ) * smoothstep( 0.3, 0.75, soft_ ), 0.35 * ( 1.0 - smoothstep( 0.0, 0.018, w ) ) * smoothstep( 0.7, 0.3, soft_ ) ) * 0.55 );
     spRough *= 0.85 + 0.35 * spN( g * 2.1 );
   } else if ( spKind == K_CONCRETE ) {
-    float big = spN( g * 0.31 ), mid = spN( g * 1.7 + 0.3 ), near = 1.0 - smoothstep( 0.0008, 0.005, px );
-    float pit = smoothstep( 0.86, 0.94, spN( g * 5.3 ) ) * near;
-    c *= ( 0.86 + 0.24 * big ) * ( 0.93 + 0.13 * mid ) * ( 0.97 + 0.06 * spN( g * 9.0 ) ) * ( 1.0 - 0.4 * pit );
+    // Trowelled clouds, here and there a fine pit. Each layer of noise lies turned another way: one alone set the pits out in rows.
+    vec2 q = vec2( g.x * 0.8 - g.y * 0.6, g.x * 0.6 + g.y * 0.8 ), n = vec2( g.x * 0.28 + g.y * 0.96, g.y * 0.28 - g.x * 0.96 );
+    float big = spN( vec2( q.x * 0.31 + spN( n * 0.23 ) * 0.4, q.y * 0.47 ) ), mid = spN( n * vec2( 1.3, 1.9 ) + vec2( 0.3, 0.0 ) ), near = 1.0 - smoothstep( 0.0008, 0.005, px );
+    float pit = near > 0.0 ? smoothstep( 0.79, 0.87, spN( q * 9.1 ) * 0.5 + spN( n * 6.7 ) * 0.5 ) * near : 0.0;
+    c *= ( 0.87 + 0.22 * big ) * ( 0.93 + 0.13 * mid ) * ( 0.975 + 0.05 * spN( q * vec2( 5.3, 7.1 ) ) ) * ( 1.0 - 0.2 * pit );
     spRough += 0.15 * ( mid - 0.5 );
     spLean += spRise( g * 1.7 ) * 0.4 + spRise( g * 17.0 ) * 0.35 * near;
   } else if ( spKind == K_LINEN || spKind == K_SHEER ) {
@@ -95,8 +97,8 @@ const BOTH = /* glsl */ `
   } else if ( spKind == K_VENEER ) {
     // Fine veneer, straight in its grain: slow soft bands, pores as fine as hair, no more than a breath of change in its tone.
     float pa = max( fwidth( g.y ), 1e-5 ), near = 1.0 - smoothstep( 0.0006, 0.003, pa ), band = spN( vec2( g.x * 0.11, g.y * 1.3 ) ), fine = spN( vec2( g.x * 0.37 + band * 0.2, g.y * 11.0 ) );
-    float pore = smoothstep( 0.58, 0.88, spN( vec2( g.x * 1.9, g.y * 47.0 ) ) ) * near;
-    c *= ( 0.87 + 0.26 * band ) * ( 0.93 + 0.14 * fine ) * ( 1.0 - 0.24 * pore );
+    float pore = smoothstep( 0.52, 0.8, spN( vec2( g.x * 1.9, g.y * 83.0 ) ) * 0.6 + spN( vec2( g.x * 1.1 + 0.37, g.y * 59.0 ) ) * 0.4 ) * near;
+    c *= ( 0.87 + 0.26 * band ) * ( 0.93 + 0.14 * fine ) * ( 1.0 - 0.15 * pore );
     c = mix( c, c * vec3( 1.05, 1.0, 0.96 ), fine );
     spRough += 0.1 * ( fine - 0.5 ) + 0.12 * pore;
     spLean.y += ( fine - 0.5 ) * 0.035 * near;
