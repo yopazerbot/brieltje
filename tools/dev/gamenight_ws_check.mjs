@@ -29,7 +29,7 @@
 //   ADMIN_PASSWORD=... node tools/dev/gamenight_ws_check.mjs --api http://localhost:8620 [--players 12] [--stall [--only kinds] [--routes] [--holds file]] [--boot]
 import WebSocket from '../../web/node_modules/ws/wrapper.mjs';
 import { localOnly, options } from './cdp.mjs';
-import { FIELDS } from '../../web/shared/flagFields.mjs';
+import { FIELDS, coreOf } from '../../web/shared/flagFields.mjs';
 
 const o = options({ api: 'http://localhost:8620', players: '12', stall: false, only: '', routes: false, boot: false, holds: '' });
 localOnly(o.api); // it logs in as the admin and starts games: a throwaway server on this computer only
@@ -170,7 +170,7 @@ const atBases = (label, field, game, swapped = false, here = players) => {
   const bad = here.filter((p) => {
     const side = swapped ? (game[p.name] === 'blue' ? 'red' : 'blue') : game[p.name];
     if (!FIELDS[field].bases[side]) return true; // on no team
-    const [sx, sz] = FIELDS[field].bases[side].stand;
+    const [sx, sz] = coreOf(FIELDS[field].bases[side]);
     const s = admin.seen.get(p.name);
     return !s || Math.hypot(s.x - sx, s.z - sz) > 40 || !p.at || Math.hypot(p.at.x - s.x, p.at.z - s.z) > 2;
   });
@@ -414,14 +414,15 @@ await sleep(900);
 t = await teamsAgree('a leaver, a reload and a late joiner');
 ok('the teams still level', Math.abs(t.blue - t.red) <= 1, `${t.blue} blue, ${t.red} red`);
 const lt = t.game[late.name];
-ok('the late joiner starts at its base', !!late.at && Math.hypot(late.at.x - FIELDS.compact.bases[lt].stand[0], late.at.z - FIELDS.compact.bases[lt].stand[1]) < 40, `${lt} ${JSON.stringify(late.at)}`);
+const fromBase = (p, team) => (p.at && team ? Math.hypot(p.at.x - coreOf(FIELDS.compact.bases[team])[0], p.at.z - coreOf(FIELDS.compact.bases[team])[1]) : Infinity);
+ok('the late joiner starts at its base', fromBase(late, lt) < 40, `${lt} ${JSON.stringify(late.at)}`);
 
 // The host moves a player (by a name typed with capitals) and swaps the sides.
 const mover = players[2];
 const was = t.game[mover.name];
 ok('the host moves a player, typed with capitals', (await act({ op: 'move', name: mover.name.toUpperCase(), team: was === 'blue' ? 1 : 0 }))?.ok === true);
 t = await teamsAgree('after a move');
-ok('the moved player is on the other team, at its base', t.game[mover.name] !== was && !!mover.at && Math.hypot(mover.at.x - FIELDS.compact.bases[t.game[mover.name]].stand[0], mover.at.z - FIELDS.compact.bases[t.game[mover.name]].stand[1]) < 40);
+ok('the moved player is on the other team, at its base', t.game[mover.name] !== was && fromBase(mover, t.game[mover.name]) < 40);
 ok('the host swaps the sides', (await act({ op: 'swap' }))?.ok === true);
 await sleep(900);
 ok('every page and the hall screen see the sides swapped', [...players, hall].every((p) => lastMode(p)?.flag?.swapped === true));

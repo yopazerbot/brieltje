@@ -12,7 +12,7 @@
 //   ADMIN_PASSWORD=... node tools/dev/flag_ws_check.mjs --api http://localhost:8473
 import WebSocket from '../../web/node_modules/ws/wrapper.mjs';
 import { localOnly, options } from './cdp.mjs';
-import { FIELDS, baseOf } from '../../web/shared/flagFields.mjs';
+import { FIELDS, baseOf, coreOf } from '../../web/shared/flagFields.mjs';
 
 const o = options({ api: 'http://localhost:8473' });
 localOnly(o.api); // it logs in as the admin and starts games: a throwaway server on this computer only
@@ -102,7 +102,7 @@ const blue = names.filter((n) => team(n) === 'blue');
 const red = names.filter((n) => team(n) === 'red');
 ok('two a side, as the host\'s evening teams (the first blue)', blue.length === 2 && red.length === 2 && names.every((n) => sides[n] === team(n)), JSON.stringify({ blue, red, sides }));
 for (const n of names) {
-  const [sx, sz] = FIELDS.compact.bases[team(n)].stand;
+  const [sx, sz] = coreOf(FIELDS.compact.bases[team(n)]);
   const at = players[n].at;
   ok(`${n} starts at the ${team(n)} base`, !!at && Math.hypot(at.x - sx, at.z - sz) < 25 && Math.hypot(at.x - sx, at.z - sz) > 11, at ? `${at.x}, ${at.z}` : 'no respawn');
 }
@@ -177,7 +177,7 @@ ok('blue touches its own flag on the ground: home at once', !!returner && (retur
 const late = await guest(`fle${run}`);
 await sleep(900);
 const lt = lastMode(late)?.teams?.[late.name];
-const [lx, lz] = lt ? FIELDS.compact.bases[lt].stand : [0, 0];
+const [lx, lz] = lt ? coreOf(FIELDS.compact.bases[lt]) : [0, 0];
 ok('a late joiner gets a team and starts at its base', !!lt && !!late.at && Math.hypot(late.at.x - lx, late.at.z - lz) < 25, `${lt} ${JSON.stringify(late.at)}`);
 
 // The host's actions are the admin's alone: a guest's swap, move or teams is refused (privilege escalation).
@@ -194,11 +194,11 @@ ok('the host swaps the sides', sw.r.ok && lastMode(b1)?.flag?.swapped === true, 
 ok('every page told: the swap event', [...names.filter((n) => n !== r2.name), 'admin'].every((n) => (n === 'admin' ? admin : players[n]).of('flag').some((m) => m.ev === 'swapped')));
 ok('both flags home, the score carries on', lastMode(b1)?.flag?.flags.blue.at === 'home' && lastMode(b1)?.flag?.flags.red.at === 'home' && JSON.stringify(lastMode(b1)?.score) === JSON.stringify(before));
 for (const n of names.filter((x) => x !== r2.name)) {
-  // At the other base: among its start places (12 to 24 m behind the stand, shared/flagFields.mjs), far from its own.
+  // At the other base: among its start places (12 to 24 m from its middle, shared/flagFields.mjs), far from its own.
   const there = baseOf(FIELDS.compact, team(n), true), own = baseOf(FIELDS.compact, team(n), false);
   const at = players[n].at;
   const near = at ? Math.min(...there.spawns.map(([x, z]) => Math.hypot(at.x - x, at.z - z))) : Infinity;
-  const fromOwn = at ? Math.hypot(at.x - own.stand[0], at.z - own.stand[1]) : 0;
+  const fromOwn = at ? Math.hypot(at.x - coreOf(own)[0], at.z - coreOf(own)[1]) : 0;
   ok(`${n} (${team(n)}) at the other base now`, near < 12 && fromOwn > 100, at ? `${at.x}, ${at.z}, ${near.toFixed(1)} m from a start place` : 'none');
 }
 const again = await act({ op: 'swap' });
@@ -209,7 +209,7 @@ ok('a page joining after the swap sees the swapped bases', lastMode(late2)?.flag
 // The host moves a red player to blue mid-game: at once, at blue's base (swapped: the field's red one), in blue.
 const mv = await act({ op: 'move', name: r1.name, team: 0 });
 await sleep(900);
-const [mx, mz] = baseOf(FIELDS.compact, 'blue', true).stand;
+const [mx, mz] = coreOf(baseOf(FIELDS.compact, 'blue', true));
 ok('the host moves a player to the other team at once', mv.r.ok && team(r1.name) === 'blue' && !!r1.at && Math.hypot(r1.at.x - mx, r1.at.z - mz) < 25, `${team(r1.name)} ${JSON.stringify(r1.at)}`);
 const roster2 = players[names[0]].of('colors').at(-1)?.list ?? [];
 ok('in blue on every page', roster2.find((c) => c.name === r1.name)?.color === '#4fa3e0');
