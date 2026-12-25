@@ -666,10 +666,16 @@ export class Stones {
     if (this.page) {
       const { effects } = this.page;
       _c.set(on.colour).lerp(PALE, how === 'world' ? 0.35 : 1);
-      _d.copy(_c).multiplyScalar(0.85);
-      for (let i = 0; i < 9; i++) {
-        _u.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(1.7).addScaledVector(n, 0.5 + 0.8 * Math.random());
-        effects.drift(at, _u, _c, _d, { life: 0.7 + 0.7 * Math.random(), size0: 0.12, size1: 0.45 + 0.35 * Math.random(), alpha: 0.42, cell: PARTICLE.puff, drag: 3.2, gravity: -0.05, spin: 2 * Math.random() - 1, ground: undefined });
+      // A soft heart that hangs a moment, and uneven wisps shot out of it; both go on a little the way the stone went.
+      for (let i = 0; i < 11; i++) {
+        const heart = i < 3;
+        _u.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize();
+        _v.copy(at).addScaledVector(_u, heart ? 0.12 : 0.06);
+        _u.multiplyScalar(heart ? 0.35 : 0.9 + 2.4 * Math.random()).addScaledVector(n, heart ? 0.4 : 0.3 + 0.9 * Math.random()).addScaledVector(off, shot ? 0.18 : 0.05);
+        _d.copy(_c).multiplyScalar(0.85 + 0.3 * Math.random());
+        effects.drift(_v, _u, _d, _c, heart
+          ? { life: 1 + 0.6 * Math.random(), size0: 0.2, size1: 0.75 + 0.5 * Math.random(), alpha: 0.3, cell: PARTICLE.puff, drag: 2.6, gravity: -0.04, spin: Math.random() - 0.5, ground: undefined }
+          : { life: 0.35 + 0.5 * Math.random(), size0: 0.06, size1: 0.18 + 0.34 * Math.random(), alpha: 0.5, cell: PARTICLE.puff, drag: 4.2, gravity: 0.3, spin: 3 * Math.random() - 1.5, ground: undefined });
       }
       if (on.earth) _c.set('#4a3d28');
       for (let i = 0; i < 14; i++) {
