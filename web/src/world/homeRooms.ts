@@ -78,6 +78,9 @@ const WINTER_SUN = 8.6;
 const SUN = new THREE.Vector3(0.56, 0.27, 0.784).normalize();
 /** How far the lamps are on by day in a file that doesn't say so for each room (`byDay`); at dusk they all come on */
 const LAMPS_DAY = 0.16;
+/** In the evening, how much brighter the lamps in there stand for an eye outside, where the picture takes in that much less light (main.ts `wanted`, 2.2 times) and the glass holds a third back: through a window the room is as light as from within; and how fast that comes and goes a second, as the picture's own exposure */
+const FROM_OUTSIDE = 4;
+const USED = 1.5;
 /** Metres along the look at which the eye takes the light it gets used to */
 const AHEAD = [1.2, 2.4, 3.6, 4.8];
 /** The hemisphere light people stand in is this strong for a home (world/indoorLight.ts HEMI) */
@@ -196,6 +199,9 @@ export class HomeRooms {
   private failed = 0;
   private again = 0;
   private near = false;
+  /** 1 for an eye outside, 0 for one in there, and on its way between them after a doorstep */
+  private out = 1;
+  private then = 0;
   private readonly corner = new THREE.Vector3();
   private readonly at = new THREE.Vector3();
   private readonly way = new THREE.Vector3();
@@ -547,7 +553,9 @@ export class HomeRooms {
     this.mirrored(d, inside);
     const evening = THREE.MathUtils.smoothstep(night, 0.05, 0.5);
     const lit = head.byDay ? evening : LAMPS_DAY + (1 - LAMPS_DAY) * evening;
-    d.look.day(night, share, inside ? 1 : 1 - THREE.MathUtils.smoothstep(far, SUN_NEAR, SUN_FAR), lit, head.open);
+    this.out += ((inside ? 0 : 1) - this.out) * (1 - Math.exp(-USED * Math.min(1, Math.max(0, now - this.then))));
+    this.then = now;
+    d.look.day(night, share, inside ? 1 : 1 - THREE.MathUtils.smoothstep(far, SUN_NEAR, SUN_FAR), lit, head.open, 1 + (FROM_OUTSIDE - 1) * evening * this.out);
     d.look.tick(now);
     d.panes.evening(evening);
     if (inside) {

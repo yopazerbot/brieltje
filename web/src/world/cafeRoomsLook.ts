@@ -664,16 +664,17 @@ export class CafeRoomsLook {
    * The light now: `night` 0 to 1, `sun`: how much of midwinter's clear sun shines (0: cloud or night), `through`: how
    * much of the sun itself is drawn falling in (it fades out far from the eye). `lit`: how far the lamps are on (a home's
    * are not all on by day: with `byDay`, those that burn only in the evening). `open`: how far the eye keeps open for the daylight in there (less in a pale house full of glass).
+   * `from`: how much brighter lamps and flames stand for an eye that isn't in there (world/homeRooms.ts).
    */
-  day(night: number, sun: number, through = 1, lit = 1, open = 1): void {
+  day(night: number, sun: number, through = 1, lit = 1, open = 1, from = 1): void {
     const u = this.uniforms;
     const wide = open + (1 - open) * night;
     const day = Math.max(0.015, 1 - night) * wide;
-    const lamps = LAMPS * (0.92 - 0.42 * night) * (this.byDay ? 1 : lit); // the eye opens up at night (world/weather.ts)
+    const lamps = LAMPS * (0.92 - 0.42 * night) * (this.byDay ? 1 : lit) * from; // the eye opens up at night (world/weather.ts)
     if (this.byDay) this.byDay.forEach((v, i) => (this.on[i] = v + (1 - v) * lit));
     this.evening.value = this.byDay ? lit : 1;
     if (this.byDay) this.hue.value.copy(USED_TO);
-    (u.spGain.value as THREE.Vector3).set(lamps, FLAMES * (0.92 - 0.42 * night) * this.flicker, BOUNCE * sun * wide);
+    (u.spGain.value as THREE.Vector3).set(lamps, FLAMES * (0.92 - 0.42 * night) * from * this.flicker, BOUNCE * sun * wide);
     const sky = this.byDay ? SKY_USED : SKY;
     (u.spDay.value as THREE.Color).copy(sky).multiplyScalar(day);
     (u.spLampsSeen.value as THREE.Color).copy(this.hue.value).multiplyScalar(lamps / Math.PI);
