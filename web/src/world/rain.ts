@@ -1,14 +1,14 @@
 import * as THREE from 'three';
-import { sound } from '../sound';
 import { COVER_GLSL, coverUniforms, type CoverMap } from './coverMap';
 import { rainRibbons, setRibbons } from './rainRibbons';
+import { RainSound } from './rainSound';
 import { WASH_GLSL, washUniforms } from './washShader';
 import { slant } from './shelterMap';
 import { windAt } from './wind';
 
 /**
- * Rain (world/weather.ts turns it on): streaks falling round the eye, splashes where it lands, drips off the eaves, and
- * its sound, made in code.
+ * Rain (world/weather.ts turns it on): streaks falling round the eye, splashes where it lands and drips off the eaves; its
+ * sound is world/rainSound.ts's.
  *
  * The streaks are one draw call: on Low and phones short lines a pixel wide, on Medium and up soft ribbons as wide as a
  * drop (world/rainRibbons.ts). Each has a fixed spot in a box of BOX metres; the vertex shader lets it fall and wraps it
@@ -24,10 +24,6 @@ import { windAt } from './wind';
  * not the dry ground under it), round the eye. Drips: from the edges where rain runs off a roof (the cover map finds
  * them), a drop every second or so, falling to the ground below and ticking there. Both one draw call each, a few
  * pixels a drop.
- *
- * The sound: a loop of noise through a band of the hiss of rain on leaves and paving, and a lower patter; indoors
- * muffled, as on the roof and the windows; under a canopy outdoors a closer drumming overhead. Now and then in a
- * downpour a far roll of thunder, low and slow, sound only (no flash).
  */
 
 /** Metres across (x, z) and high (y) of the box of drops round the eye. */
@@ -51,9 +47,6 @@ const SPLASHES: Record<string, number> = { low: 220, medium: 1200, high: 2000, u
 /** The most drips drawn at once (the nearest), on Low and phones, and above. */
 const DRIPS_LOW = 40;
 const DRIPS = 140;
-/** Seconds between two far rolls of thunder in a downpour, at least and at most. */
-const THUNDER_MIN = 55;
-const THUNDER_MAX = 170;
 
 const vertexShader = /* glsl */ `
   attribute vec3 seed;
@@ -244,12 +237,8 @@ export class Rain {
   private carry = new THREE.Vector2();
   private want = new THREE.Vector2();
   private size = new THREE.Vector2();
-  // The sound.
-  private gain: GainNode | null = null;
-  private hiss: BiquadFilterNode | null = null;
-  private patter: BiquadFilterNode | null = null;
-  private thunderIn = THUNDER_MIN;
-  private thunder: AudioBuffer | null = null;
+  /** What you hear of it (world/rainSound.ts) */
+  readonly heard = new RainSound();
 
   constructor() {
     const material = new THREE.ShaderMaterial({
@@ -378,9 +367,9 @@ export class Rain {
 
   /**
    * Each frame: the eye, whether it is indoors (where the cover map knows nothing yet the drops count as under a roof,
-   * and the sound is muffled), the light on the drops, and the renderer (its height in pixels sets a splash's size).
+   * and the sound is muffled), at the wheel through your own eyes (`cab`), the light on the drops, and the renderer (its height in pixels sets a splash's size).
    */
-  update(dt: number, eye: THREE.Vector3, indoors: boolean, brightness: number, renderer?: THREE.WebGLRenderer): void {
+  update(dt: number, eye: THREE.Vector3, indoors: boolean, cab: boolean, brightness: number, renderer?: THREE.WebGLRenderer): void {
     this.seen += (this.amount - this.seen) * (1 - Math.exp(-dt * 4));
     if (this.seen < 0.01 && !this.amount) this.seen = 0;
     const on = this.seen > 0.01;
@@ -417,109 +406,9 @@ export class Rain {
       this.dripUniforms.color.value.setRGB(0.66, 0.71, 0.77).multiplyScalar(brightness);
       this.fillDrips();
     }
-    const top = this.map?.topAt(eye.x, eye.z);
-    this.sound(dt, indoors, !indoors && top !== null && top !== undefined && top > eye.y + 0.2);
-  }
-
-  /** The rain's sound: started the first time it rains with sound on, then only its level changes. */
-  private sound(dt: number, indoors: boolean, covered: boolean): void {
-    const ctx = sound.context();
-    if (!ctx || ctx.state !== 'running') return;
-    if (!this.gain) {
-      if (!this.amount) return;
-      const out = sound.outside(); // muffled through the walls indoors (sound.ts)
-      if (!out) return;
-      const len = 4;
-      const buffer = ctx.createBuffer(2, ctx.sampleRate * len, ctx.sampleRate);
-      for (let c = 0; c < 2; c++) {
-        const d = buffer.getChannelData(c);
-        for (let i = 0; i < d.length; i++) {
-          // White noise with sparse brighter ticks (single drops close by).
-          d[i] = (Math.random() * 2 - 1) * (Math.random() < 0.0009 ? 4 : 1);
-        }
-        // Fade the loop's ends into each other, so it has no seam.
-        const fade = ctx.sampleRate * 0.3;
-        for (let i = 0; i < fade; i++) {
-          const k = i / fade;
-          d[i] = d[i] * k + d[d.length - fade + i] * (1 - k);
-        }
-      }
-      const src = ctx.createBufferSource();
-      src.buffer = buffer;
-      src.loop = true;
-      src.loopEnd = len - 0.3;
-      this.hiss = ctx.createBiquadFilter();
-      this.hiss.type = 'bandpass';
-      this.hiss.frequency.value = 3200;
-      this.hiss.Q.value = 0.5;
-      this.patter = ctx.createBiquadFilter();
-      this.patter.type = 'lowpass';
-      this.patter.frequency.value = 7000;
-      this.gain = ctx.createGain();
-      this.gain.gain.value = 0;
-      src.connect(this.hiss).connect(this.patter).connect(this.gain).connect(out);
-      src.start();
-    }
-    const t = ctx.currentTime;
-    // Indoors: on the roof and the windows, lower and softer. Under a canopy: drumming close overhead, lower and louder.
-    this.gain.gain.setTargetAtTime(this.amount * (indoors ? 0.05 : covered ? 0.14 : 0.11), t, 0.5);
-    this.hiss!.frequency.setTargetAtTime(indoors ? 900 : covered ? 1900 : 3200, t, 0.4);
-    this.patter!.frequency.setTargetAtTime(indoors ? 1600 : covered ? 4200 : 7000, t, 0.4);
-    // Now and then in a downpour, a far roll of thunder.
-    if (this.amount > 0.7) {
-      this.thunderIn -= dt;
-      if (this.thunderIn <= 0) {
-        this.thunderIn = THUNDER_MIN + Math.random() * (THUNDER_MAX - THUNDER_MIN);
-        this.roll(ctx, indoors);
-      }
-    } else this.thunderIn = Math.max(this.thunderIn, THUNDER_MIN * 0.5);
-  }
-
-  /**
-   * A far roll of thunder: low noise swelling in a few slow waves and dying away over some seconds, no crack (it is
-   * kilometres off). Made once, each roll played a little faster or slower, louder or softer; muffled indoors.
-   */
-  private roll(ctx: AudioContext, indoors: boolean): void {
-    const out = sound.outside();
-    if (!out) return;
-    if (!this.thunder) {
-      const len = 7;
-      const rate = ctx.sampleRate;
-      const b = ctx.createBuffer(2, rate * len, rate);
-      for (let c = 0; c < 2; c++) {
-        const d = b.getChannelData(c);
-        let y = 0, z = 0;
-        const swells = [0.15, 0.9, 1.7, 2.9].map((s) => s + c * 0.05);
-        let env = 0;
-        for (let i = 0; i < d.length; i++) {
-          const s = i / rate;
-          // Brown noise, smoothed twice: a deep rumble.
-          y = 0.985 * y + 0.015 * (Math.random() * 2 - 1);
-          z = 0.97 * z + 0.03 * y;
-          if (i % 128 === 0) {
-            // The swells (worked out every few milliseconds: it changes slowly).
-            env = 0;
-            swells.forEach((at, j) => (env += Math.exp(-((s - at) ** 2) / (0.35 + j * 0.25)) * (1 - j * 0.18)));
-            env *= Math.min(1, s / 0.4) * Math.exp(-s / 3.2);
-          }
-          d[i] = z * env;
-        }
-        let peak = 0;
-        for (let i = 0; i < d.length; i++) peak = Math.max(peak, Math.abs(d[i]));
-        for (let i = 0; i < d.length; i++) d[i] *= 0.9 / (peak || 1);
-      }
-      this.thunder = b;
-    }
-    const src = ctx.createBufferSource();
-    src.buffer = this.thunder;
-    src.playbackRate.value = 0.8 + Math.random() * 0.35;
-    const low = ctx.createBiquadFilter();
-    low.type = 'lowpass';
-    low.frequency.value = indoors ? 160 : 260;
-    const g = ctx.createGain();
-    g.gain.value = (0.14 + Math.random() * 0.12) * this.amount;
-    src.connect(low).connect(g).connect(out);
-    src.start();
-    src.onended = () => g.disconnect();
+    this.heard.update(dt, this.amount, () => {
+      const top = this.map?.topAt(eye.x, eye.z) ?? null, covered = !indoors && !cab && top !== null && top > eye.y + 0.2;
+      return { indoors, covered, cab, hard: this.map?.hardRound(eye.x, eye.z) ?? 0.5, high: covered || top === null ? 1.7 : Math.max(0, eye.y - top) };
+    });
   }
 }

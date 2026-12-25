@@ -5598,7 +5598,7 @@ renderer.setAnimationLoop((now: number) => {
   combat.tick(dt);
   sound.listen(camera);
   roomSound.update(dt, inside, player.ground.name, camera.position);
-  weather.update(dt, camera.position, inside); // the rain round the eye (stopping at roofs), the wind, the street lamps
+  weather.update(dt, camera.position, inside, cabin); // the rain round the eye (stopping at roofs), the wind, the street lamps
   keetLife.update(dt, camera.position, mood.night, !phone && quality !== 'low'); // the café's light and sounds (world/keet.ts)
   for (const c of cafes) c.update(dt, camera.position, mood.night, !phone && quality !== 'low', indoorLight); // the Sparrenhof's rooms and the corner café's (world/cafeRooms.ts)
   insides.update(camera.position, mood.night, !phone && quality !== 'low', indoorLight, camera.getWorldDirection(villagerLook)); // the homes' rooms with their light (world/homeRooms.ts)

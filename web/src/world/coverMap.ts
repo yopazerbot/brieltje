@@ -178,6 +178,22 @@ export class CoverMap {
     return this.data[k * 4 + 3] > 0.5 ? this.data[k * 4] : null;
   }
 
+  /** How much of the ground within a few metres of (x, z) is hard, 0 to 1, as far as it is known (what rain landing there sounds like). */
+  hardRound(x: number, z: number): number {
+    const i0 = Math.floor(x / CELL) - this.ci, j0 = Math.floor(z / CELL) - this.cj;
+    let known = 0, hard = 0;
+    for (let j = j0 - 8; j <= j0 + 8; j += 2) {
+      for (let i = i0 - 8; i <= i0 + 8; i += 2) {
+        if (!this.placed || i < 0 || j < 0 || i >= N || j >= N) continue;
+        const a = this.data[(j * N + i) * 4 + 3];
+        if (a < 0.5) continue;
+        known++;
+        if (a < 1.5) hard++;
+      }
+    }
+    return known ? hard / known : 0.5;
+  }
+
   /** Move the map's corner to cell (ci, cj): what it knew of cells still in it is kept, the rest is to be asked. */
   private shift(ci: number, cj: number): void {
     const di = ci - this.ci, dj = cj - this.cj;

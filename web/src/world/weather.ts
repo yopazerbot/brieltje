@@ -488,6 +488,7 @@ export class Weather {
     this.winterMuch = quality === 'low' || phone ? 0.5 : 1;
     this.bySun();
     this.rain.setCount(RAIN_COUNT[phone ? 'low' : quality] ?? RAIN_COUNT.medium, phone ? 'low' : quality);
+    this.rain.heard.small = phone;
     this.snowfall.setCount(SNOW_COUNT[phone ? 'low' : quality] ?? SNOW_COUNT.medium);
     this.lamps.setQuality(quality, phone);
     void this.setFairClouds(quality !== 'low' && !phone, quality !== 'medium').catch(() => undefined); // not fetched: a clear sky, as before
@@ -542,7 +543,7 @@ export class Weather {
     this.mistWant = on ? 1 : 0;
   }
 
-  update(dt: number, eye: THREE.Vector3, indoors: boolean): void {
+  update(dt: number, eye: THREE.Vector3, indoors: boolean, cab = false): void {
     if (!environment.sunny) return; // the sky is still loading
     this.mist += Math.max(-dt / MIST_S, Math.min(dt / MIST_S, this.mistWant - this.mist));
     const auto = this.chosen === 'auto';
@@ -617,7 +618,7 @@ export class Weather {
     this.coverMap?.update(eye, indoors, this.now.rain > 0.001 || falling > 0.001);
     this.rain.set(this.now.rain);
     // By night the sky lights a drop hardly at all: the street lamps do (world/rainRibbons.ts).
-    this.rain.update(dt, eye, indoors, this.now.skyGain * 1.1 + 0.03 * this.now.night, this.renderer);
+    this.rain.update(dt, eye, indoors, cab, this.now.skyGain * 1.1 + 0.03 * this.now.night, this.renderer);
     this.snowfall.set(falling);
     this.snowfall.update(dt, eye, indoors, this.now.skyGain * 1.4, this.renderer);
     this.lamps.set(this.now.night, this.groundFill);
