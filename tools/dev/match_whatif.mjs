@@ -18,7 +18,7 @@
 //   togetherAtt=20  the beaten attackers come back at the same moments, one every so many s
 //   together=15  everyone beaten comes back at the same moments, one every so many s
 //   parachute=0  the admin's rule off: back on foot at the start place
-//   dropHeight=90  m a return's drop starts over its place (170)
+//   dropHeight=170 m a return's drop starts over its place in a game of two teams (90)
 //   half=70      m: half the width of the compact field's band (30)
 //   nearer=40    m: red's base of the compact field that much nearer to blue's
 //   flagsIn=50   m: both flags of the compact field that much further along the street, the start places where they are
@@ -96,10 +96,9 @@ export async function once(world, set) {
   }
   zombies(Horde, ZOMBIE, knob);
   if (knob.dropHeight) {
-    const { DROP, fly } = await world.from('shared/parachute.mjs');
-    DROP.height = knob.dropHeight;
-    const n = fly();
-    [DROP.reach, DROP.time] = [n.reach, n.time];
+    const { dropSize, fly } = await world.from('shared/parachute.mjs');
+    const n = fly(1 / 60, { height: knob.dropHeight });
+    Object.assign(dropSize(true), { height: knob.dropHeight, reach: n.reach, time: n.time });
   }
 }
 

@@ -171,6 +171,21 @@ const nominal = fly();
 DROP.reach = +nominal.reach.toFixed(2);
 DROP.time = +nominal.time.toFixed(2);
 
+/** m: a return in a game of two teams starts this high (dropSize). */
+const TEAM_HEIGHT = 90;
+const team = fly(1 / 60, { height: TEAM_HEIGHT });
+const TEAM = { height: TEAM_HEIGHT, reach: +team.reach.toFixed(2), time: +team.time.toFixed(2) };
+
+/**
+ * How high a drop starts over its place, how far it goes hands off and how long that takes: { height, reach, time }. The
+ * whole skydive (DROP) in free play. In a game of two teams (`teams`) a lower one: whoever was beaten is back with the others
+ * about seven seconds sooner. The server and the page both ask it here, so they start a drop at the same height; the
+ * server's `respawn` message says which (`low`).
+ */
+export function dropSize(teams = false) {
+  return teams ? TEAM : DROP;
+}
+
 /**
  * Whether a jump from `h` m over the floor, starting `down` m/s down (and DROP.across forward, the most it takes along),
  * its canopy waiting `soon` s, has braked the fall to within 1 m/s of the canopy's sink before the flare: a canopy's
@@ -218,10 +233,10 @@ export function jumpStart(vx, vz, vy, push = [0, 0], air = Infinity) {
 
 /**
  * Where a drop starts so that, without steering, it lands on the place (x, z) facing `yaw` (as a
- * camera's yaw: 0 looks along -z): DROP.reach behind it. The server and the page both start it here.
+ * camera's yaw: 0 looks along -z): `reach` behind it (dropSize). The server and the page both start it here.
  */
-export function dropStart(x, z, yaw) {
-  return { x: x + Math.sin(yaw) * DROP.reach, z: z + Math.cos(yaw) * DROP.reach };
+export function dropStart(x, z, yaw, reach = DROP.reach) {
+  return { x: x + Math.sin(yaw) * reach, z: z + Math.cos(yaw) * reach };
 }
 
 /**
@@ -229,9 +244,9 @@ export function dropStart(x, z, yaw) {
  * the edge that holds (`inside(x, z)`: the game's, or a Zombies place's circle), else straight over the place.
  * Either way the drop starts over ground inside the edge, and the edge keeps it there however it is steered.
  */
-export function dropFrom(x, z, yaw, inside) {
-  const from = dropStart(x, z, yaw);
-  const n = Math.ceil(DROP.reach / 4);
+export function dropFrom(x, z, yaw, inside, reach = DROP.reach) {
+  const from = dropStart(x, z, yaw, reach);
+  const n = Math.ceil(reach / 4);
   for (let i = 0; i <= n; i++) if (!inside(from.x + ((x - from.x) * i) / n, from.z + ((z - from.z) * i) / n)) return { x, z };
   return from;
 }

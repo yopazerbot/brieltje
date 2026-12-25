@@ -178,7 +178,7 @@ header .hall-sound { position: static; margin-top: 0.8vmin; }
   grid-template-columns: calc(var(--f) * 1.45) calc(var(--f) * 0.62) minmax(0, 1fr) max(calc(var(--f) * 2.4), 6.2vmin) repeat(2, max(calc(var(--f) * 2.1), 6.2vmin));
   gap: calc(var(--f) * 0.45); padding: calc(var(--f) * 0.26) calc(var(--f) * 0.55);
 }
-.tonight .rows.four .row { grid-template-columns: calc(var(--f) * 1.45) calc(var(--f) * 0.62) minmax(0, 1fr) max(calc(var(--f) * 2.4), 6.2vmin) repeat(3, max(calc(var(--f) * 2.1), 6.4vmin)); }
+.tonight .rows.four .row { grid-template-columns: calc(var(--f) * 1.45) calc(var(--f) * 0.62) minmax(0, 1fr) max(calc(var(--f) * 2.4), 6.2vmin) max(calc(var(--f) * 2.6), 8.4vmin) repeat(2, max(calc(var(--f) * 2.1), 6.2vmin)); } /* the second is the widest heading (Geholpen) */
 .tonight .row:not(.head) .num.dim { font-size: calc(var(--f) * 0.85); }
 .tonight .row.head .num { font-size: max(1.3vmin, calc(var(--f) * 0.46)); letter-spacing: 0.05em; }
 .tonight .cols.two { display: grid; grid-template-columns: repeat(var(--cols, 2), minmax(0, 1fr)); gap: 0 2.6vmin; }

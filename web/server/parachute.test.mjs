@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { DROP, dropStart, dropStep, fly, HOME_DROP, jumpStart } from '../shared/parachute.mjs';
+import { DROP, dropSize, dropStart, dropStep, fly, HOME_DROP, jumpStart } from '../shared/parachute.mjs';
 import { FLAG, playerFields, readPlayer } from '../shared/wire.mjs';
 import { Game } from './game.mjs';
 import { ZombieGame } from './zombies.mjs';
@@ -491,4 +491,43 @@ test('a low jump waits out from under the machine as long as it still brakes: fr
   }
   // The step out takes you sideways and down at once: at least 3 m/s across at a hover.
   assert.ok(Math.abs(jumpStart(0, 0, 0, [1, 0]).vx - DROP.jumpPush) < 1e-9 && DROP.jumpPush >= 3);
+});
+
+test('a game of two teams drops them back from lower: about seven seconds sooner, the same fall under the canopy', () => {
+  const low = dropSize(true);
+  assert.equal(dropSize(false), DROP, 'free play keeps the whole skydive');
+  assert.equal(dropSize(), DROP);
+  assert.ok(low.height >= DROP.openAt + 40, 'there is still a free fall');
+  assert.ok(DROP.time - low.time > 7 && low.time > 12, `takes ${low.time} s, the whole one ${DROP.time} s`);
+  for (const dt of [1 / 20, 1 / 30, 1 / 60, 1 / 144]) {
+    const f = fly(dt, { height: low.height });
+    assert.ok(Math.abs(f.reach - low.reach) < 1, `reach ${f.reach} at dt ${dt}`);
+    assert.ok(Math.abs(f.time - low.time) < 0.3);
+    const open = f.path.find((p) => p.open !== null);
+    assert.ok(Math.abs(open.y - DROP.openAt) < 1.2, `opens at ${open.y} m`);
+    assert.ok(f.landing <= fly(dt).landing + 0.05, 'and comes down no harder');
+  }
+  // From the start it gives, hands off, onto the place.
+  const s = dropStart(10, -5, 1, low.reach);
+  assert.ok(Math.abs(s.x - Math.sin(1) * low.reach - 10) < 1e-9 && Math.abs(s.z - Math.cos(1) * low.reach + 5) < 1e-9);
+});
+
+test("the server's return says which drop it is: low in a game of two teams, the whole one in free play", () => {
+  const now = Date.now();
+  const spawns = JSON.parse(readFileSync(new URL('../shared/spawns.json', import.meta.url), 'utf8'));
+  const outside = spawns.findIndex((s) => s.outside);
+  for (const teamGame of [true, false]) {
+    const { g, told } = startGame();
+    g.modes.teamGame = teamGame;
+    const p = joined(now);
+    g.players.set('a', p);
+    g.respawn('a', p, now, { spawn: outside, ...spawns[outside] }, true);
+    const m = told.at(-1);
+    const size = dropSize(teamGame);
+    assert.equal(m.drop, 1);
+    assert.equal(m.low, teamGame ? 1 : undefined);
+    assert.ok(Math.abs(p.state.y - (spawns[outside].y + size.height)) < 1e-9);
+    assert.ok(Math.abs(Math.hypot(m.sx - spawns[outside].x, m.sz - spawns[outside].z) - size.reach) < 0.02);
+    assert.ok(g.dropping(p, now) && g.calm(p), 'nobody shoots them on the way down, as before');
+  }
 });

@@ -5,11 +5,11 @@
 // Before, no number meant 25 for everyone. Whole matches played on the server's own code by scripted players of three
 // kinds (tools/dev/match_sim.mjs --mode teams --goal 999, ten minutes, from four pairs of starts) say how that goes: 25
 // was over after 6 minutes with 8 players, 4.5 with 12, and under 2 with 30, when most of the new players had not made
-// one yet. The leading team makes a kill for every player in the game about every 46 s, and 0.45 s more for each metre
-// between the two starts: 3 s down, 22 s under the parachute, and the walk back to the others.
+// one yet. The leading team makes a kill for every player in the game about every 29 s, and 0.45 s more for each metre
+// between the two starts: 3 s down, 14 s under the parachute (shared/parachute.mjs dropSize), and the walk back to the others.
 
 /** `base` s and `perM` s a metre between the starts: how long the leading team takes for as many kills as there are players. */
-export const PACE = Object.freeze({ base: 46, perM: 0.45 });
+export const PACE = Object.freeze({ base: 29, perM: 0.45 });
 /** The share of the minutes a match should take: 9 of 10. */
 export const SHARE = 0.9;
 /** The kills to win a host may ask for, the least and the most (also what this suggests). */

@@ -292,6 +292,9 @@ from behind. Our own version: no aircraft, the game's own figure and parachute.
   opens by itself 45 m over the ground under you, and the glide takes you onto the place the server
   picked: the drop starts 39.2 m behind it (`DROP.reach`), facing it, or straight over it where that way in
   would leave the edge that holds (`dropFrom`: the game's, or a Zombies place's). 22 s hands off.
+- **In a game of two teams** a return starts 90 m over the place and takes 14.4 s (`dropSize`, asked by the
+  server and the page; the server's `respawn` says which with `low`). The fall under the open canopy is the
+  same. Free play and `/parachute` keep the 170 m.
 - **Zombies** (Yoshi: "Zombie starts/respawns also parachute!"): the start (everyone gathered into the
   place), the return between waves for those who were down, and a late join drop in too. Each drop starts
   over the place with its whole way in inside the place's edge (the ~48 m circle in Smetlede, kept inside

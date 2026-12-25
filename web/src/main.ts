@@ -109,7 +109,7 @@ import { warmStreet } from './world/streetCar';
 import { STREET_KINDS } from '../shared/streetCars.mjs';
 import type { StreetNear } from './world/traffic';
 import { HeliPeople } from './world/heliPeople';
-import { DROP, dropFrom, dropStart, HOME_DROP } from '../shared/parachute.mjs';
+import { dropFrom, dropSize, dropStart, HOME_DROP } from '../shared/parachute.mjs';
 import { netClock } from './net/track';
 import { runSteps } from './net/steps';
 import { linkMode } from './net/linkMode';
@@ -2012,20 +2012,21 @@ dropView.fov = () => (weapon.enabled ? 0 : weapon.baseFov); // the view set back
 avatars.onFigure = (name, root, body, colour, chute, open, air, dt) => parachutes.fly(name, root, body, colour, chute, open, air, dt, camera.position);
 /**
  * Start a drop onto where you stand now (on the ground there, facing your way), or onto `at` facing its
- * yaw: from the drop's height over it, DROP.reach behind it so it lands there without steering
- * (shared/parachute.mjs). A skydive you steer yourself: the free fall, the canopy you open (or that opens by
+ * yaw: from the drop's height over it, its reach behind it so it lands there without steering
+ * (shared/parachute.mjs dropSize: lower in a game of two teams, which the server says with `low`). A skydive you steer yourself: the free fall, the canopy you open (or that opens by
  * itself), and a landing wherever you steer to. Alone when the rules allow it; together when the server says so,
  * from where it says (`sx`, `sz`). Alone a way in that leaves `edge` (the game's, or a Zombies place's) starts
  * straight over the place instead (shared/parachute.mjs dropFrom), and the edge keeps the drop inside.
  */
-function beginDrop(at?: { x: number; z: number; yaw: number; feet?: number; sx?: number; sz?: number }, from?: { sx?: number; sz?: number }, edge = world.bounds): void {
+function beginDrop(at?: { x: number; z: number; yaw: number; feet?: number; sx?: number; sz?: number }, from?: { sx?: number; sz?: number; low?: 1 }, edge = world.bounds): void {
   if (driving || riding || horses.mounted >= 0 || horseCall.behind >= 0 || bikes.mounted) return;
   void parachutes.load(); // in case it isn't in yet
   const [x, z, yaw] = at ? [at.x, at.z, at.yaw] : [player.x, player.z, player.yaw];
   const told = from ?? at;
   const given = typeof told?.sx === 'number' && typeof told?.sz === 'number';
-  const start = given ? { x: told!.sx!, z: told!.sz! } : edge ? dropFrom(x, z, yaw, (a, b) => edge.inside(a, b)) : dropStart(x, z, yaw);
-  player.place(start.x, start.z, (at ? at.feet ?? groundY(x, z) : player.feet) + DROP.height, yaw, player.pitch);
+  const size = dropSize(from?.low === 1);
+  const start = given ? { x: told!.sx!, z: told!.sz! } : edge ? dropFrom(x, z, yaw, (a, b) => edge.inside(a, b), size.reach) : dropStart(x, z, yaw, size.reach);
+  player.place(start.x, start.z, (at ? at.feet ?? groundY(x, z) : player.feet) + size.height, yaw, player.pitch);
   player.startDrop();
   player.update(0, NO_INPUT, camera);
 }

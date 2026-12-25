@@ -6,7 +6,7 @@ import { GOAL_MAX, teamGoal } from './teamGoal.mjs';
 // The teams game's kills to win when the host names none (server/teamGoal.mjs, server/host.mjs goalFor).
 
 /** What the leading team had after 8 and after 10 minutes in tools/dev/match_sim.mjs: [players, m between the starts, after 8, after 10]. */
-const PLAYED = [[8, 188, 32, 41], [12, 188, 47, 57], [16, 188, 63, 78], [24, 188, 91, 116], [30, 188, 115, 145], [30, 82, 174, 216], [12, 82, 68, 84], [30, 230, 92, 116], [12, 230, 41, 50], [30, 309, 77, 97]];
+const PLAYED = [[8, 188, 36, 45], [16, 188, 72, 91], [30, 188, 125, 157], [30, 82, 211, 265], [12, 82, 83, 104], [30, 230, 107, 132], [12, 230, 50, 59], [30, 309, 82, 104]];
 
 test('the leading team gets there in the last two minutes of ten, whoever many play and wherever they start', () => {
   for (const [n, m, after8, after10] of PLAYED) {

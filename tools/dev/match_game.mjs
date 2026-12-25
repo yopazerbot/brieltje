@@ -19,13 +19,13 @@ async function shared(world, game) {
   const { baseOf } = await world.from('shared/flagFields.mjs');
   const { metrics } = await world.from('server/metrics.mjs');
   const { makeTerrain } = await world.from('shared/terrain.mjs');
-  const { DROP } = await world.from('shared/parachute.mjs');
+  const { dropSize } = await world.from('shared/parachute.mjs');
   const { homeAt } = await world.from('shared/homes.mjs');
   const stall = await world.from('shared/stall.mjs');
   const terrain = makeTerrain(world.json('shared/terrain.json'));
   const env = game.bikeHits.env;
   const eyes = eyeSight(world.makeSight, world.SIGHT_PRISMS, (x, z) => terrain.height(x, z));
-  return { DROP, homeAt, stall, findPath, roads: makeRoads(world.json('src/data/streets.json').graph), baseOf, metrics, eyes, env, at: (x, z) => env.ground(x, z), weapons: world.json('shared/weapons.json') };
+  return { dropSize, homeAt, stall, findPath, roads: makeRoads(world.json('src/data/streets.json').graph), baseOf, metrics, eyes, env, at: (x, z) => env.ground(x, z), weapons: world.json('shared/weapons.json') };
 }
 
 export class Match {
@@ -245,9 +245,9 @@ export class Match {
       const r = Math.min(d * 0.7, bot.k.steer * bot.rng()), a = bot.gauss() * 0.6;
       const c = Math.cos(a), s = Math.sin(a), ux = (fx - place.x) / d, uz = (fz - place.z) / d;
       const x1 = place.x + (ux * c - uz * s) * r, z1 = place.z + (ux * s + uz * c) * r;
-      if (this.ground.free(x1, z1)) return { t: now, s: this.DROP.time * (0.92 + 0.14 * bot.rng()), open: 12, x0: x, z0: z, y0: y, x1, z1 };
+      if (this.ground.free(x1, z1)) return { t: now, s: this.dropSize(true).time * (0.92 + 0.14 * bot.rng()), open: 12, x0: x, z0: z, y0: y, x1, z1 };
     }
-    return { t: now, s: this.DROP.time, open: 12, x0: x, z0: z, y0: y, x1: place.x, z1: place.z };
+    return { t: now, s: this.dropSize(true).time, open: 12, x0: x, z0: z, y0: y, x1: place.x, z1: place.z };
   }
 
   // ---- what is counted

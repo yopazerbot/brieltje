@@ -168,7 +168,7 @@ async function main() {
   const { FIELDS, baseOf } = await import('../../web/shared/flagFields.mjs');
   const { noShoot } = await import('../../web/shared/zones.mjs');
   const { FLAG } = await import('../../web/shared/wire.mjs');
-  const { DROP } = await import('../../web/shared/parachute.mjs');
+  const { dropSize } = await import('../../web/shared/parachute.mjs');
   const { homeAt } = await import('../../web/shared/homes.mjs');
 
   const o = options({ players: '30', minutes: '3', port: '8611', watchers: '4', seed: '1', phases: 'free,warmup,compact,village,final', 'lift-cap': false, json: '', prof: '' });
@@ -606,7 +606,7 @@ async function main() {
       const tz = typeof m.z === 'number' ? m.z : spot?.z ?? this.pos?.z ?? 0;
       const ty = typeof m.y === 'number' ? m.y : spot && typeof m.x !== 'number' ? spot.y : ground(tx, tz);
       if (m.drop) {
-        this.pos = { x: m.sx, y: ty + DROP.height, z: m.sz };
+        this.pos = { x: m.sx, y: ty + dropSize(m.low === 1).height, z: m.sz };
         this.drop = { tx, tz, open: false };
       } else {
         this.drop = null;

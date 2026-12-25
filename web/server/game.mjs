@@ -60,7 +60,7 @@ import { churchPrisms, makeChurch } from '../shared/church.mjs';
 import { roofwayPrisms } from '../shared/roofways.mjs';
 import { cafePrisms, makeCafe } from '../shared/sparrenhof.mjs';
 import { cornerPrisms, makeCornerCafe } from '../shared/cornerCafe.mjs';
-import { DROP, dropFrom, HOME_DROP } from '../shared/parachute.mjs';
+import { DROP, dropFrom, dropSize, HOME_DROP } from '../shared/parachute.mjs';
 import { BikeHits } from './bikeHits.mjs';
 import { BrookSpirit } from './brookSpirit.mjs';
 import { CarSeats, SEAT_REFUSED } from './carSeats.mjs';
@@ -3107,12 +3107,12 @@ export class Game {
   }
 
   /**
-   * Where a drop onto (x, z) facing `yaw` starts (shared/parachute.mjs dropFrom): DROP.reach behind it (it lands
+   * Where a drop onto (x, z) facing `yaw` starts (shared/parachute.mjs dropFrom): `reach` behind it (it lands
    * there without steering) when that whole way in is inside `fence` (the edge that holds now, or a Zombies
    * place's about to hold), else straight over it.
    */
-  dropFrom(x, z, yaw, fence = this.fence()) {
-    return dropFrom(x, z, yaw, (a, b) => fence.inside(a, b));
+  dropFrom(x, z, yaw, fence = this.fence(), reach = DROP.reach) {
+    return dropFrom(x, z, yaw, (a, b) => fence.inside(a, b), reach);
   }
 
   /**
@@ -3242,8 +3242,10 @@ export class Game {
     // steering it lands on it. Its whole way in inside `fence` (a Zombies place's edge for its gathering), else
     // straight over the place.
     const face = at?.face ?? (SPAWNS[spawn]?.team === 'bungalow' ? [83.5, 189.7] : [4.5, 6]);
-    const from = fly ? this.dropFrom(pos.x, pos.z, Math.atan2(-(face[0] - pos.x), -(face[1] - pos.z)), fence) : pos;
-    if (p.state) Object.assign(p.state, { x: from.x, y: pos.y + (fly ? DROP.height : 0), z: from.z, chute: false, open: false });
+    const low = fly && this.modes.teamGame; // a game of two teams: a lower drop, back among the others sooner (shared/parachute.mjs dropSize)
+    const size = dropSize(low);
+    const from = fly ? this.dropFrom(pos.x, pos.z, Math.atan2(-(face[0] - pos.x), -(face[1] - pos.z)), fence, size.reach) : pos;
+    if (p.state) Object.assign(p.state, { x: from.x, y: pos.y + (fly ? size.height : 0), z: from.z, chute: false, open: false });
     if (fly) this.startDrop(p, now);
     p.movedAt = now;
     p.budget = p.vbudget = 0.5;
@@ -3251,7 +3253,7 @@ export class Game {
     // In Smetlede (Zombies there) also the height to stand at and what to face: the spawn point is the house's.
     const msg = {
       t: 'respawn', name, spawn, ...(at ? { x: at.x, z: at.z } : {}), ...(at?.face ? { y: +at.y.toFixed(2), fx: at.face[0], fz: at.face[1] } : {}),
-      ...(fly ? { drop: 1, sx: from.x, sz: from.z, ...(at && !at.face ? { y: +at.y.toFixed(2) } : {}) } : {}),
+      ...(fly ? { drop: 1, ...(low ? { low: 1 } : {}), sx: from.x, sz: from.z, ...(at && !at.face ? { y: +at.y.toFixed(2) } : {}) } : {}),
     };
     // A place inside a home (brought by the host to where they stand, at.face their spot): its numbers only to the player
     // and to those who may see in; the others (their pages use only the name) get the name.
