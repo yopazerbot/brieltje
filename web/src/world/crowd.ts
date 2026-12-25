@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { type GLTF, GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { HAIR_FRAG, HAIR_SKY, HAIR_VERT_PARS, HAIR_WAY, hairColour, hairLights, hairVert } from '../net/hairLook';
 import { type Locks, stripsOf } from '../net/hairLocks';
+import { addLimbs, FOLD_FRAG_PARS, FOLD_NORMAL, FOLD_SKY, FOLD_VERT_PARS, foldVert, limbWays, loadFolds } from './clothFolds';
 import { figureTone } from './figureTone';
 import { softCut } from './softCut';
 import { loadArray } from './textureFiles';
@@ -46,7 +47,8 @@ attribute vec2 cWhat;
 varying vec2 vAt;
 flat varying float vLayer;
 varying float vSky;
-${HAIR_VERT_PARS}`;
+${HAIR_VERT_PARS}
+${FOLD_VERT_PARS}`;
 const SKIN = /* glsl */ `
 mat4 vSkin = vSkinAt(aAnim.x) * (1.0 - aAnim.z) + vSkinAt(aAnim.y) * aAnim.z;
 objectNormal = normalize(mat3(vSkin) * objectNormal);
@@ -61,6 +63,7 @@ vAt = cAt;
 vLayer = cWhat.y;
 vFade = aLook.x;
 ${hairVert('mat3(instanceMatrix) * mat3(vSkin) * s')}
+${foldVert((b) => `vBone(${b}, aAnim.x) * (1.0 - aAnim.z) + vBone(${b}, aAnim.y) * aAnim.z`)}
 `;
 
 export const CROWD_FRAG = /* glsl */ `
@@ -74,6 +77,7 @@ flat varying float vLayer;
 varying vec2 vAt;
 varying float vSky;
 varying float vFade;
+${FOLD_FRAG_PARS}
 float figSkin = 0.0, figFuzz = 0.0;
 // A face lies on its side in its picture (u from the brow down to the chin, v across, the same in every skin): how far a place is
 // from a spot in it, its size being 1.
@@ -188,7 +192,7 @@ if ((vLayer > -0.5 && vLayer < 9.5) || cFine) {
   float cS = cD == 0.0 ? 0.0 : inversesqrt(cD) * cFace;
   normal = normalize(cT * cS * cN.x + cB * cS * cN.y + normal * max(cN.z, 0.2));
 }
-`;
+${FOLD_NORMAL}`;
 /**
  * What of the sky a point sees past its own body, as the tool measured it with the arms hanging: all of what comes from all
  * round goes by it, and a little of a lamp's or the sun's (their shadows aren't drawn on it). Never none: the arms move
@@ -203,7 +207,7 @@ reflectedLight.indirectDiffuse *= (0.34 + 0.66 * vSky) * cLid;
 reflectedLight.indirectSpecular *= vSky * vSky * cLid * cLid * cMirror;
 reflectedLight.directDiffuse *= (0.55 + 0.45 * vSky) * cLid;
 reflectedLight.directSpecular *= vSky * cLid * cMirror;
-if (cSlot == 0) reflectedLight.indirectSpecular *= 0.75 * figOil;
+${FOLD_SKY}if (cSlot == 0) reflectedLight.indirectSpecular *= 0.75 * figOil;
 if (cSlot == 0 || cCloth) {
   // Neither skin nor cloth burns out: what a lamp close by gives it bends off under white and keeps its colour, as a camera's film does.
   float cLit = dot(reflectedLight.directDiffuse + reflectedLight.indirectDiffuse + reflectedLight.directSpecular + reflectedLight.indirectSpecular, vec3(0.2126, 0.7152, 0.0722)) * figWhite;
@@ -216,11 +220,11 @@ if (cSlot == 0 || cCloth) {
 }
 `;
 
-function crowdMaterial(base: CrowdBase, colour: THREE.Texture, normal: THREE.Texture): THREE.MeshStandardMaterial {
+function crowdMaterial(base: CrowdBase, colour: THREE.Texture, normal: THREE.Texture, joints?: number[][]): THREE.MeshStandardMaterial {
   const m = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.85, metalness: 0, side: THREE.DoubleSide });
   m.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, {
-      uBones: { value: base.bones }, uWrap: { value: base.wrap }, uRowW: { value: base.rowW }, uPal: { value: base.palette }, uColour: { value: colour }, uNormal: { value: normal },
+      uBones: { value: base.bones }, uWrap: { value: base.wrap }, uRowW: { value: base.rowW }, uPal: { value: base.palette }, uColour: { value: colour }, uNormal: { value: normal }, uLimb: { value: limbWays(joints) },
     }, figureTone);
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>\n${base.vertPars}\n${VERT}`)
@@ -247,6 +251,7 @@ export function crowdPictures(renderer: THREE.WebGLRenderer): Promise<{ colour: 
 }
 /** The same for a renderer of its own (the character screen's): the compressed pictures belong to the one they were loaded for. */
 export function ownPictures(renderer: THREE.WebGLRenderer): Promise<{ colour: THREE.Texture; normal: THREE.Texture } | null> {
+  loadFolds(figureTone);
   return Promise.all([loadArray(URL_COLOUR, renderer), loadArray(URL_NORMAL, renderer)]).then(([colour, normal]) => {
     if (!colour || !normal) return null;
     for (const t of [colour, normal]) {
@@ -310,6 +315,7 @@ export function crowdGeometry(src: THREE.Mesh, bone: (name: string) => number): 
   geo.setAttribute('skinIndex', new THREE.BufferAttribute(ids, 4));
   geo.setAttribute('skinWeight', from.skinWeight);
   geo.setIndex(src.geometry.index);
+  if (src.userData.joints && !src.name.endsWith('_mid')) addLimbs(geo, src.userData.joints as number[][], bone);
   return geo;
 }
 
@@ -317,7 +323,6 @@ export function crowdGeometry(src: THREE.Mesh, bone: (name: string) => number): 
 export async function loadCrowd(base: CrowdBase, renderer: THREE.WebGLRenderer, url = URL_GLB): Promise<{ looks: Map<string, Look[]>; group: THREE.Group } | null> {
   const [gltf, pictures] = await Promise.all([new GLTFLoader().loadAsync(url).then(withHair), crowdPictures(renderer)]);
   if (!pictures) return null;
-  const material = crowdMaterial(base, pictures.colour, pictures.normal);
   const group = new THREE.Group();
   group.name = 'crowd';
   const looks = new Map<string, Look[]>();
@@ -326,6 +331,8 @@ export async function loadCrowd(base: CrowdBase, renderer: THREE.WebGLRenderer, 
   gltf.scene.traverse((o) => {
     if ((o as THREE.Mesh).isMesh) nodes.push(o as THREE.Mesh);
   });
+  // All kinds stand the same way in the file, within a degree or two: one's limbs do for all.
+  const material = crowdMaterial(base, pictures.colour, pictures.normal, nodes[0]?.userData.joints as number[][] | undefined);
   for (const src of nodes) {
     const kind = src.userData.kind as string;
     const of = base.kinds.get(kind);

@@ -1214,6 +1214,15 @@ def marks(b):
     return out
 
 
+def limbs(T):
+    """Where the joints of the arms and the legs are, and on the trunk the armpits' height, the waist and a jacket's hem; the page's
+    way up. The folds in the clothes go by them (web/src/world/clothFolds.ts, tools/crowd_folds.py)."""
+    at = [T[n + s] for part in (("UpperArm", "LowerArm", "Hand"), ("UpperLeg", "LowerLeg", "Foot")) for s in "LR" for n in part]
+    top, low = ((T[n + "L"] + T[n + "R"]) / 2 for n in ("UpperArm", "UpperLeg"))
+    at += [Vector((0, y, top.z + (low.z - top.z) * part)) for part, y in ((0.19, T["Chest"].y), (0.73, (T["Chest"].y + T["Hips"].y) / 2), (1.13, T["Hips"].y))]
+    return [[round(c, 4) for c in (p.x, p.z, -p.y)] for p in at]
+
+
 def figures(look, looks, kinds, pack):
     """A look's two meshes, near and further off, their hair still to be cut: (name, what the file says of it, `arrays`), and
     where its head and its neck are."""
@@ -1242,7 +1251,7 @@ def figures(look, looks, kinds, pack):
     out = []
     for ob, name in ((near, look), (lighter(made[1], look + "_mid", want_mid), look + "_mid")):
         hidden = {p.index for p in ob.data.polygons if ob.data.uv_layers["uv1"].data[p.loop_indices[0]].uv[0] >= 16 and int(ob.data.uv_layers["uv1"].data[p.loop_indices[0]].uv[0]) not in (FIXED, HAIR + 16 * UNDER_HAT)}
-        out.append((name, dict(kind=kind, bones=bones, shoes=looks[look][4]), arrays(ob, shade(ob, hidden), bones)))
+        out.append((name, dict(kind=kind, bones=bones, shoes=looks[look][4], joints=limbs(T)), arrays(ob, shade(ob, hidden), bones)))
     top = max(p.z for p in got["body"]["co"])
     print(f"LOOK {look}: {full} triangles, near {tris(near)}, mid {len(out[1][2][7]) // 3}, points {len(out[0][2][0])}, size {size:.3f}, tall {top:.3f}")
     where = dict(marks=marks(got["body"]), woman=looks[look][1]["gender"] < 0.5, joints=[(T[b].x, T[b].z, -T[b].y) for b in ("Neck", "Head")])

@@ -644,7 +644,7 @@ def main():
         mid = joined(mid, text(0.002), look + "_mid")
         near = joined(near, text(0.002), look)
         for ob, name in ((near, look), (mid, look + "_mid")):
-            meshes.append((name, dict(kind="police", bones=BONES), crowd.arrays(ob, crowd.shade(ob, set()), BONES)))
+            meshes.append((name, dict(kind="police", bones=BONES, joints=crowd.limbs(T)), crowd.arrays(ob, crowd.shade(ob, set()), BONES)))
         print(f"LOOK {look}: {full} triangles, near {crowd.tris(near)}, mid {crowd.tris(mid)}, points {len(meshes[-2][2][0])}, size {size:.3f}, tall {max(p.z for p in got['body']['co']):.3f}")
         for ob in list(bpy.data.objects):
             bpy.data.objects.remove(ob, do_unlink=True)

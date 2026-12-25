@@ -17,6 +17,9 @@ export const figureTone = {
   figWhite: { value: 0.9 },
   /** Pores and the like (net/figureFine.ts), there once a figure with a real skin is (net/figureLook.ts). */
   figFine: { value: null as THREE.Texture | null },
+  /** The clothes' folds (world/clothFolds.ts), and 1 once they are there. */
+  figFolds: { value: null as THREE.Texture | null },
+  figFolded: { value: 0 },
 };
 
 const ROOM = 0.85;

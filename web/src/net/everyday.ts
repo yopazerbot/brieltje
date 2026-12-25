@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { FOLD_SKINNED, FOLD_VERT_PARS, limbWays } from '../world/clothFolds';
 import { figureTone } from '../world/figureTone';
 import { CROWD_COLOUR, CROWD_FRAG, CROWD_NORMAL, CROWD_ROUGH, CROWD_SKY, crowdGeometry, crowdPictures, ownPictures, withHair } from '../world/crowd';
 import { HAIR_FRAG, HAIR_SKY, HAIR_VERT_PARS, HAIR_WAY, hairColour, hairLights, hairVert } from './hairLook';
@@ -26,6 +27,8 @@ export interface Everyday {
   normal: THREE.Texture;
   /** Its shoes' colour. */
   shoes: string;
+  /** How its arms and legs lie in the file (world/clothFolds.ts). */
+  limbs: THREE.Vector3[];
 }
 
 /** Trousers and the small things: everyone's; the skin, the hair, the eyes (5) and the top are the player's own. */
@@ -59,7 +62,7 @@ export function everydayCloth(of: Everyday, skin: string, hair: string, top: str
   const pal = palette(skin, hair, top, of.shoes);
   const m = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.85, metalness: 0, side: THREE.DoubleSide });
   m.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, { uPal: { value: pal }, uColour: { value: of.colour }, uNormal: { value: of.normal } }, figureTone);
+    Object.assign(shader.uniforms, { uPal: { value: pal }, uColour: { value: of.colour }, uNormal: { value: of.normal }, uLimb: { value: of.limbs } }, figureTone);
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>
 attribute vec2 cAt;
@@ -70,14 +73,16 @@ varying float vFade;
 flat varying float vSlot;
 flat varying float vRow;
 flat varying float vLayer;
-${HAIR_VERT_PARS}`)
+${HAIR_VERT_PARS}
+${FOLD_VERT_PARS}`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
 vAt = cAt;
 vFade = 1.0;
 vRow = 0.0;
 vSlot = cWhat.x > 30.5 && cWhat.x < 31.5 ? 31.0 : mod(cWhat.x, 16.0);
 vLayer = cWhat.y;
-${hairVert('(skinMatrix * vec4(s, 0.0)).xyz')}`);
+${hairVert('(skinMatrix * vec4(s, 0.0)).xyz')}
+${FOLD_SKINNED}`);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>\n${CROWD_FRAG}\n${HAIR_FRAG}`)
       .replace('#include <color_fragment>', `${hairColour(CROWD_COLOUR, true)}\n#include <color_fragment>`) // before it: the paint look's splats come right after (world/paintOn.ts)
@@ -149,5 +154,5 @@ export async function loadEveryday(i: number, renderer: THREE.WebGLRenderer, ske
     geo.setAttribute('restN', new THREE.BufferAttribute(n, 3));
     shapes.push(geo);
   }
-  return { near: shapes[0], mid: shapes[1], inverses, colour: pictures.colour, normal: pictures.normal, shoes: SHOES[i] };
+  return { near: shapes[0], mid: shapes[1], inverses, colour: pictures.colour, normal: pictures.normal, shoes: SHOES[i], limbs: limbWays(meshes[0].userData.joints as number[][] | undefined) };
 }

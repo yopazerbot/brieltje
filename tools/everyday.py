@@ -133,7 +133,7 @@ def main():
             F.w = [named(w) for w in F.w]
             made.append(crowd.build(look, F))
         near, mid = made[0], crowd.lighter(made[1], look + "_mid", MID_TRIS)
-        extras = dict(kind="player", bones=bones, armsDown=ARMS_DOWN)
+        extras = dict(kind="player", bones=bones, armsDown=ARMS_DOWN, joints=crowd.limbs(T))
         meshes = [(n, extras, *hair_cards.grow(LOOKS[look][5], crowd.arrays(o, crowd.shade(o, set()), bones), share)) for o, n, share in ((near, look, 1.0), (mid, look + "_mid", 0.28))]
         path = os.path.join(a.out, f"everyday_{look}.glb")
         crowd.write(path, meshes)

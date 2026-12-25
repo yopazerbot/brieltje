@@ -615,7 +615,7 @@ def main():
                 ao[i] = 1.0
             elif sl == SKIN and sum(x for b, x in F.w[i].items() if "Hand" in b or "Finger" in b or "Thumb" in b) > 0.5:
                 ao[i] = 0.5 + 0.5 * ao[i]  # the fingers move: no shade of the fist they rest in
-    extras = dict(bones=crowd.BONES, cheek=[0.04 * k, ez - 0.036 * k], nose=[nose.x, nose.z, -nose.y], scale=k)
+    extras = dict(bones=crowd.BONES, joints=crowd.limbs(T), cheek=[0.04 * k, ez - 0.036 * k], nose=[nose.x, nose.z, -nose.y], scale=k)
     meshes.append(("santa", extras, crowd.arrays(o, ao, crowd.BONES)))
     # Further off: without the single hairs, the locks fewer and wider, the boots simpler.
     F2 = Mesh()

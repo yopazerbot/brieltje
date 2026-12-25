@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { CROWD_COLOUR, CROWD_FRAG, CROWD_NORMAL, CROWD_ROUGH, CROWD_SKY, crowdGeometry, crowdPictures } from '../world/crowd';
+import { FOLD_SKINNED, FOLD_VERT_PARS, limbWays } from '../world/clothFolds';
 import { figureLights } from './figureLook';
 import { figureTone } from '../world/figureTone';
 import { FIGURE_GLOW } from './swat';
@@ -42,11 +43,11 @@ function palette(): THREE.DataTexture {
   return t;
 }
 
-function officerCloth(row: number, pal: THREE.Texture, colour: THREE.Texture, normal: THREE.Texture): THREE.MeshStandardMaterial {
+function officerCloth(row: number, pal: THREE.Texture, colour: THREE.Texture, normal: THREE.Texture, limbs: THREE.Vector3[]): THREE.MeshStandardMaterial {
   const m = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.85, metalness: 0, side: THREE.DoubleSide });
   m.emissive = FIGURE_GLOW; // shared: the night's strength (net/swat.ts setTeamGlow)
   m.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, { uPal: { value: pal }, uColour: { value: colour }, uNormal: { value: normal }, uRow: { value: row } }, figureTone);
+    Object.assign(shader.uniforms, { uPal: { value: pal }, uColour: { value: colour }, uNormal: { value: normal }, uRow: { value: row }, uLimb: { value: limbs } }, figureTone);
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>
 attribute vec2 cAt;
@@ -59,7 +60,8 @@ varying float vFade;
 varying vec3 vRest;
 flat varying float vSlot;
 flat varying float vRow;
-flat varying float vLayer;`)
+flat varying float vLayer;
+${FOLD_VERT_PARS}`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
 vAt = cAt;
 vSky = cLock.x;
@@ -67,7 +69,8 @@ vFade = 1.0;
 vRest = position;
 vRow = uRow;
 vSlot = cWhat.x > 30.5 && cWhat.x < 31.5 ? 31.0 : mod(cWhat.x, 16.0);
-vLayer = cWhat.y;`);
+vLayer = cWhat.y;
+${FOLD_SKINNED}`);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>\n${CROWD_FRAG}\nvarying vec3 vRest;`)
       .replace('#include <color_fragment>', `#include <color_fragment>
@@ -101,9 +104,10 @@ export async function loadRealOfficers(renderer: THREE.WebGLRenderer, bones: str
     return geo;
   }) as [THREE.BufferGeometry, THREE.BufferGeometry]);
   const pal = palette();
+  const limbs = limbWays(gltf.scene.getObjectByName(LOOKS[0])?.userData.joints as number[][] | undefined);
   const row = (n: number) => (Math.max(1, n) - 1) % PEOPLE.length;
   return {
     shapes: (n) => shapes[PEOPLE[row(n)][0]],
-    material: (n) => officerCloth(row(n), pal, pictures.colour, pictures.normal),
+    material: (n) => officerCloth(row(n), pal, pictures.colour, pictures.normal, limbs),
   };
 }

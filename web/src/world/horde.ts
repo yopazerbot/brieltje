@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { HAIR_FRAG, HAIR_SKY, HAIR_VERT_PARS, HAIR_WAY, hairColour, hairLights, hairVert } from '../net/hairLook';
 import { CROWD_COLOUR, CROWD_FRAG, CROWD_NORMAL, CROWD_ROUGH, CROWD_SKY, crowdGeometry, crowdPictures, withHair } from './crowd';
+import { FOLD_VERT_PARS, foldVert, limbWays } from './clothFolds';
 import { figureTone } from './figureTone';
 import { softCut } from './softCut';
 
@@ -69,16 +70,17 @@ function palette(kinds: HordeBase['kinds']): THREE.DataTexture {
   return t;
 }
 
-function material(base: HordeBase, kind: number, pal: THREE.Texture, colour: THREE.Texture, normal: THREE.Texture): THREE.MeshStandardMaterial {
+function material(base: HordeBase, kind: number, pal: THREE.Texture, colour: THREE.Texture, normal: THREE.Texture, joints?: number[][]): THREE.MeshStandardMaterial {
   const m = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.9, metalness: 0, side: THREE.DoubleSide });
   m.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, base.uniforms, { uPal: { value: pal }, uColour: { value: colour }, uNormal: { value: normal }, uKind: { value: kind } }, figureTone);
+    Object.assign(shader.uniforms, base.uniforms, { uPal: { value: pal }, uColour: { value: colour }, uNormal: { value: normal }, uKind: { value: kind }, uLimb: { value: limbWays(joints) } }, figureTone);
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>
 ${base.skinPars}
 attribute vec2 cAt;
 attribute vec2 cWhat;
 ${HAIR_VERT_PARS}
+${FOLD_VERT_PARS}
 uniform float uKind;
 varying vec3 vRestN;
 varying vec2 vAt;
@@ -95,6 +97,7 @@ vLook = aLook;
 vLook.x *= zHitGlow(position, aAnim.w);
 vAt = cAt;
 ${hairVert('mat3(instanceMatrix) * mat3(zSkin) * s')}
+${foldVert((b) => `zBone(${b}, aAnim.x) * (1.0 - aAnim.z) + zBone(${b}, aAnim.y) * aAnim.z`)}
 vSlot = cWhat.x > 30.5 && cWhat.x < 31.5 ? 31.0 : mod(cWhat.x, 16.0);
 vLayer = cWhat.y;
 // Its set of colours is the part of its paint row's number behind the point (world/zombies.ts).
@@ -143,6 +146,7 @@ export async function loadHorde(base: HordeBase, renderer: THREE.WebGLRenderer):
       if (!src) throw new Error(`horde.glb: no ${n}`);
       return crowdGeometry(src, (b) => names.indexOf(plain(b)));
     }) as [THREE.BufferGeometry, THREE.BufferGeometry];
-    return { shapes, material: material(base, k, pal, pictures.colour, pictures.normal) };
+    const joints = gltf.scene.getObjectByName(`zombie_${name}`)?.userData.joints as number[][] | undefined;
+    return { shapes, material: material(base, k, pal, pictures.colour, pictures.normal, joints) };
   });
 }

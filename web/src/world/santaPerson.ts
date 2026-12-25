@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { figureLights } from '../net/figureLook';
 import { CROWD_COLOUR, CROWD_FRAG, CROWD_NORMAL, CROWD_ROUGH, CROWD_SKY, crowdGeometry, crowdPictures } from './crowd';
+import { FOLD_SKINNED, FOLD_VERT_PARS, limbWays } from './clothFolds';
 import { figureTone } from './figureTone';
 
 /**
@@ -52,7 +53,7 @@ flat varying float vSlot;
 flat varying float vRow;
 varying float vSky;
 varying float vFade;
-`;
+${FOLD_VERT_PARS}`;
 const FRAG = /* glsl */ `
 varying vec3 vRest;
 uniform vec3 uCheek; // how far from the middle, how high, and the face's size
@@ -113,6 +114,7 @@ export async function loadSantaPerson(figure: THREE.SkinnedMesh, renderer: THREE
   const uniforms = {
     uPal: { value: palette() }, uColour: { value: pictures.colour }, uNormal: { value: pictures.normal },
     uCheek: { value: new THREE.Vector3(cheek[0], cheek[1], scale) }, uNose: { value: new THREE.Vector3().fromArray(nose) },
+    uLimb: { value: limbWays(src.userData.joints as number[][] | undefined) },
   };
   // The shade was baked as he stands straight: under the beard the coat (2) and its fur (6) are black. He turns his head
   // and lifts his arms, so there it only ever halves the light.
@@ -121,7 +123,8 @@ export async function loadSantaPerson(figure: THREE.SkinnedMesh, renderer: THREE
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>\n${VERT}`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
-vAt = cAt; vLayer = cWhat.y; vSlot = cWhat.x; vRow = ${ROW}.0; vSky = vSlot == 2.0 || vSlot == 6.0 ? mix(.5, 1., cLock.x) : cLock.x; vFade = 1.0; vRest = position;`);
+vAt = cAt; vLayer = cWhat.y; vSlot = cWhat.x; vRow = ${ROW}.0; vSky = vSlot == 2.0 || vSlot == 6.0 ? mix(.5, 1., cLock.x) : cLock.x; vFade = 1.0; vRest = position;
+${FOLD_SKINNED}`);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>\n${CROWD_FRAG}\n${FRAG}`)
       .replace('#include <color_fragment>', `#include <color_fragment>\n${CROWD_COLOUR}\n${COLOUR}`)
