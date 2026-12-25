@@ -4985,7 +4985,7 @@ let last = performance.now();
 /** Development only (briel.hold): input held on top of the real one each frame, for checks and recordings. */
 let devHold: Partial<typeof NO_INPUT> | null = null;
 renderer.setAnimationLoop((now: number) => {
-  const dt = Math.min((now - last) / 1000, 0.05);
+  const took = (now - last) / 1000, dt = Math.min(took, 0.05);
   last = now;
   frameLog.tick(now); // the last 10 s of frame times, for a report (ui/reportLog.ts)
   // While the player still chooses (src/start.ts headStart) the start screen reads the controller itself.
@@ -5234,7 +5234,7 @@ renderer.setAnimationLoop((now: number) => {
       const still = games.blindfolded ? NO_INPUT : { ...NO_INPUT, mouseX: frame.mouseX, mouseY: frame.mouseY, lookX: frame.lookX, lookY: frame.lookY };
       player.facing = footCam.facing; // seen from behind: a climb standing still goes the way your figure faces
       player.ownWay = footCam.facing !== null; // from behind, not aiming: the figure runs every way at full pace
-      player.update(dt, dead || games.blindfolded ? still : frame, camera);
+      player.update(dt, dead || games.blindfolded ? still : frame, camera, took - dt);
       // From behind you or your own eyes (world/footCam.ts). R3 stays the found scope's while you aim with that gun.
       const ownScope = frame.viewPressed && weapon.scopeOwned && frame.aimHeld;
       if (footCam.takeKey() || (frame.viewPressed && !ownScope)) {

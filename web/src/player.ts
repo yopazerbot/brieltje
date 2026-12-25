@@ -23,6 +23,7 @@ const GRAVITY = 9.81;      // m/s2
 const JUMP_HEIGHT = 0.5;   // m
 const CORD = 3;             // m/s down before a parachute opens in the air (Player.base), and m over the ground on top of DROP.jumpMin
 const CORD_ROOM = 0.5;
+const LATE = 0.2;          // s more than a picture's 0.05 that a fall goes on through; after a longer hitch you go on from where you were
 const FASTEST = 15.5;      // m/s: nobody falls faster (shared/falls.mjs FALL.top): the server lets no one come down at more than 16
 const RISE = 4;            // m/s: lifted out of a roof that came in round you
 const LIFT_MAX = 0.3;      // m: up onto a drawn roof at most this in one frame, however you got there
@@ -131,6 +132,7 @@ export class Player {
   /** In a landing roll (ROLL): s since it began, its way across and how fast; and when crouch was last pressed (ms) */
   private roll: { t: number; x: number; z: number; v: number } | null = null;
   private ducked = -Infinity;
+  private late = 0;
   /**
    * Jump pressed on the way down, high enough over the ground: whether your parachute may open there (main.ts). The press is
    * kept until you fall fast enough and are past what sticks out below the edge, and where holding it makes you fly, until you
@@ -321,7 +323,9 @@ export class Player {
     return [curve(input.lookX) * YAW_SPEED * stick * dt + input.mouseX * mouse, flip * (curve(input.lookY) * PITCH_SPEED * stick * dt - input.mouseY * mouse)];
   }
 
-  update(dt: number, input: FrameInput, camera: THREE.PerspectiveCamera): void {
+  /** `late`: s that picture took longer than `dt`, the most one moves you (main.ts): a fall goes on through it (LATE). */
+  update(dt: number, input: FrameInput, camera: THREE.PerspectiveCamera, late = 0): void {
+    this.late = late > LATE ? 0 : late;
     this.liftLeft = LIFT_MAX;
     // A drop keeps to the clock, not to the frames: the server ends it after DROP.maxMs whatever the page
     // does, so slow frames (the village loading behind it, a slow phone) must not stretch it. Steps of at most 0.5 s.
@@ -992,6 +996,13 @@ export class Player {
     }
 
     let next = this.feet + this.vy * dt;
+    // On the way down a picture counts for as long as it took: on a slow page you fall as fast as the world does too, and the
+    // server knows it for a fall (shared/falls.mjs: one curve, by the page's clock). Straight down, to what is under you.
+    for (let t = this.flying || this.vy >= 0 ? 0 : this.late; t > 0 && next > this.ground.y; t -= 0.05) {
+      const h = Math.min(t, 0.05);
+      this.vy = Math.max(-FASTEST, this.vy - GRAVITY * h);
+      next += this.vy * h;
+    }
     if (this.vy > 0) {
       // Head against a ceiling: stop rising.
       const ceiling = this.world.ceilingAbove(this.x, this.z, RADIUS, this.feet + HEIGHT, next + HEIGHT);

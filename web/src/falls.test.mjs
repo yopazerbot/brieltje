@@ -29,7 +29,7 @@ const G = new Player(new World([], 0), { x: 0, z: 14, yaw: 0 }).feet;
 /** A flat roof of 8 by 8 m, `high` m up; its edge at z 10, open ground beyond (towards -z). */
 const roof = (high, more = []) => new World([{ m: 'concrete', y0: G - 2, y1: G + high, p: [[[-4, 10], [4, 10], [4, 18], [-4, 18]]] }, ...more], 0);
 
-/** Plays `s` seconds at `fps` with `input(t)`: what the page's landing says and what the server makes of it. */
+/** Plays `s` seconds at `fps` (or a function: how long the next picture takes, ms) with `input(t)`: what the page's landing says and what the server makes of it. */
 function play(world, fps, s, input, start = {}) {
   const p = new Player(world, { x: 0, z: 14, yaw: 0 });
   p.canFly = !!start.fly;
@@ -42,10 +42,11 @@ function play(world, fps, s, input, start = {}) {
     assert.ok(speed <= FALL.top + 1e-6, `never faster down: ${speed}`);
   };
   let sent = -1, clock = 1000.4;
-  for (let t = 0; t < s; t += 1 / fps) {
-    const dt = Math.min(1 / fps, 0.05); // main.ts
-    p.update(dt, input(t, p), camera);
-    clock += 1000 / fps;
+  for (let t = 0, took; t < s; t += took) {
+    took = typeof fps === 'function' ? fps(t) / 1000 : 1 / fps;
+    const dt = Math.min(took, 0.05); // main.ts
+    p.update(dt, input(t, p), camera, took - dt);
+    clock += took * 1000;
     top = Math.max(top, p.feet);
     if (clock - sent < 46) continue;
     sent = clock;
@@ -66,6 +67,37 @@ test('off a roof at a run: the page and the server count the same metres, at any
     assert.ok(Math.abs(page[0] - high) < 0.12, `the page: ${page[0].toFixed(2)} for ${high} m at ${fps}`);
     assert.equal(server.length, 1, `the server, ${high} m at ${fps}: ${server}`);
     assert.ok(Math.abs(server[0] - page[0]) < 0.25, `${server[0].toFixed(2)} and ${page[0].toFixed(2)} at ${fps}`);
+  }
+});
+
+test('a slow page, pictures of 30 to 150 ms all mixed: as fast as the world, and the server counts what the page does', () => {
+  let seed = 7;
+  const rand = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
+  for (const [least, most] of [[30, 70], [45, 90], [30, 150], [100, 240]]) for (const high of [most < 100 ? 3.8 : 5, 6.5, 9, 13.4]) for (let n = 0; n < 12; n++) {
+    let left = 0, landed = 0;
+    const { page, server } = play(roof(high), () => least + rand() * (most - least), 9, (t, p) => {
+      if (p.feet < G + high - 0.01) left ||= t;
+      if (left && p.feet < G + 0.01) landed ||= t;
+      return RUN;
+    }, { feet: G + high });
+    assert.equal(page.length, 1);
+    assert.ok(Math.abs(landed - left - Math.sqrt((2 * high) / 9.81)) < 0.05 + most / 500, `${high} m in ${(landed - left).toFixed(2)} s at ${least} to ${most} ms`);
+    assert.equal(server.length, 1, `${high} m, pictures of ${least} to ${most} ms: the server counts one`);
+    assert.ok(Math.abs(server[0] - page[0]) < 0.35, `${server[0].toFixed(2)} for ${page[0].toFixed(2)} at ${least} to ${most} ms`);
+  }
+});
+
+test('one long hitch in the middle: you hang still over it, and never more than the page counted', () => {
+  for (const hitch of [260, 300, 600, 2000]) {
+    let was = 0, held = 0;
+    const { page, server } = play(roof(9), (t) => (Math.abs(t - 2.6) < 0.009 ? hitch : 16.7), 9, (t, p) => {
+      held = Math.max(held, was - p.feet);
+      was = p.feet;
+      return t < 1.4 ? NONE : RUN;
+    }, { feet: G + 9, z: 12 });
+    assert.equal(page.length, 1);
+    assert.ok(held < 0.8, `${hitch} ms: ${held.toFixed(2)} m in one picture`);
+    assert.ok(server.length === 1 && server[0] < page[0] + 0.1 && server[0] > 5, `${hitch} ms: ${server} for ${page}`);
   }
 });
 
