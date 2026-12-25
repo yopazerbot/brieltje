@@ -12,7 +12,11 @@ import { hear, held, lot, STRAY_M, type Fright, type Hearer } from './fright';
 import { Leads } from './leads';
 import { LimpCrowd, limpRig, type Fallen, type LimpRig } from './limpCrowd';
 import { marketNow } from './season';
+import { STALL_LIGHT, stands } from './marketStands';
+import type { MarketPeople } from './marketPeople';
+import { phone } from '../device';
 import { behindMarket, inMarket } from '../../shared/christmasMarket.mjs';
+import { MARKET_PEOPLE } from '../../shared/marketPeople.mjs';
 import { noShoot } from '../../shared/zones.mjs';
 import { buildVillagers, dice, rebuildHub, villagerPose, VILLAGER_DOWN_S, type VillagerDef, type VillagerPaths, type VillagerPose, type VillagerSet } from '../../shared/villagers.mjs';
 
@@ -122,6 +126,8 @@ const LIE = 1.7;
 const LIMP_ROWS = 12;
 const LIMP_FALLING = 6;
 const LIMP_LIE = 3.2;
+/** Rows of the bones' picture for the Christmas market's people, whose hands are at work (world/marketPeople.ts): one each. */
+const HAND_ROWS = 16;
 
 const UMB = 1, BAG = 2, HAT = 4, SCARF = 8, SPECS = 16, HAIR_A = 32, HAIR_B = 64, BEARD = 128;
 /** In a dog's flags: dark over its back and tan below, a shepherd's coat, rather than with white (world/dogCoat.ts) */
@@ -217,6 +223,9 @@ interface V {
   topWas: [number, number, number] | null;
   drawn: boolean;
   dist: number;
+  /** On a round of the Christmas market: the stop it came to last, and how long ago (s) */
+  stop: number;
+  since: number;
 }
 
 // ---- Colours (sRGB; the picture holds them linear). Slots as in tools/villagers.py.
@@ -236,6 +245,8 @@ const BOTTOMS = ['#28324a', '#3b4d6b', '#5e7493', '#25262a', '#3a3b3f', '#8a7f66
 const BOTTOM_W = [3, 5, 4, 3, 3, 3, 2, 1, 3, 1];
 /** A cook: a white top, dark trousers and shoes. */
 const COOK = { 2: '#e4e1d8', 3: '#2f3136', 4: '#26262a' };
+/** The Christmas market's sellers, chalet by chalet: a warm jumper, a scarf and a hat in one wool. */
+const SELLERS: readonly Record<number, string>[] = [{ 2: '#7d2b2b', 5: '#d8cfbd', 6: '#d8cfbd' }, { 2: '#33503d', 5: '#8c2f2f', 6: '#8c2f2f' }, { 1: '#a19d97', 2: '#39435a', 5: '#b58b32', 6: '#b58b32' }, { 2: '#c8bba3', 5: '#9b2c2c', 6: '#9b2c2c' }];
 /** Too dark to stand apart from another dark colour at a distance (sRGB luminance under 70 of 255). */
 const dark = (hex: string) => {
   const n = parseInt(hex.slice(1), 16);
@@ -283,6 +294,7 @@ function after(k: Kind, family: string, clip: string): string {
  * three.js works; the bytes go back to sRGB once. Before, they were made linear a second time: nearly all cloth black.
  */
 const _pc = new THREE.Color();
+const _eyes = new THREE.Vector3();
 const _rgb = { r: 0, g: 0, b: 0 };
 function putSRGB(out: Uint8Array, o: number, color: THREE.ColorRepresentation): void {
   _pc.set(color).getRGB(_rgb, THREE.SRGBColorSpace);
@@ -329,6 +341,8 @@ attribute vec4 aLook;
 uniform highp sampler2D uBones;
 uniform int uWrap;
 uniform int uRowW;
+uniform vec4 uStall; // the Christmas market's lamps (world/marketStands.ts): x, y, from z, to z
+varying float vLamp;
 flat varying float vSlot;
 flat varying float vRow;
 varying float vShade;
@@ -346,6 +360,14 @@ mat4 vSkinAt(float row) {
   return vBone(skinIndex.x, row) * skinWeight.x + vBone(skinIndex.y, row) * skinWeight.y
     + vBone(skinIndex.z, row) * skinWeight.z + vBone(skinIndex.w, row) * skinWeight.w;
 }
+/** What the lamps under the market's eaves give this point (aLook.z: how far they are on, 0 for who is nowhere near). */
+float vLampAt(vec3 at, vec3 n) {
+  if (aLook.z <= 0.0) return 0.0;
+  vec3 p = (instanceMatrix * vec4(at, 1.0)).xyz;
+  vec3 to = vec3(uStall.xy, clamp(p.z, uStall.z, uStall.w)) - p;
+  float d = dot(to, to);
+  return aLook.z * max(0.0, 0.22 + 0.78 * dot(normalize(mat3(instanceMatrix) * n), to / sqrt(d))) / (0.5 + d);
+}
 `;
 const VERT_SKIN = /* glsl */ `
 mat4 vSkin = vSkinAt(aAnim.x) * (1.0 - aAnim.z) + vSkinAt(aAnim.y) * aAnim.z;
@@ -358,6 +380,7 @@ vRow = aAnim.w;
 // or a chin) a shade darker, so a dark coat is not a flat cut-out.
 vShade = uv.y * (0.8 + 0.2 * smoothstep(-0.7, 0.3, objectNormal.y));
 vFade = aLook.x;
+vLamp = vLampAt((vSkin * vec4(position, 1.0)).xyz, objectNormal);
 `;
 
 function villagerMaterial(bones: THREE.Texture, palette: THREE.Texture, wrap: number, rowW: number): THREE.MeshStandardMaterial {
@@ -367,6 +390,7 @@ function villagerMaterial(bones: THREE.Texture, palette: THREE.Texture, wrap: nu
     shader.uniforms.uWrap = { value: wrap };
     shader.uniforms.uRowW = { value: rowW };
     shader.uniforms.uPal = { value: palette };
+    shader.uniforms.uStall = stands.lamps;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>\n${VERT_PARS}`)
       .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>\n${VERT_SKIN}`)
@@ -377,7 +401,9 @@ uniform highp sampler2D uPal;
 flat varying float vSlot;
 flat varying float vRow;
 varying float vShade;
+varying float vLamp;
 varying float vFade;`)
+      .replace('#include <aomap_fragment>', `#include <aomap_fragment>\n${STALL_LIGHT}`)
       // Fading in or out, or standing between the camera and you: a screen, so no sorting is needed.
       .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>${SCREEN('vFade')}`)
       .replace('#include <color_fragment>', `#include <color_fragment>
@@ -407,8 +433,11 @@ const _h: Hearer = { id: 0, x: 0, z: 0, can: 'all', pace: 4 };
 const keepsRoom = (v: V) => v.kind !== DOG && v.kind !== BIKE && !v.sit && !v.away && v.downAt < 0 && v.fade > 0 && !v.fright;
 /** Out together (friends, a parent with children): they keep the places they have beside each other. */
 const together = (a: V, b: V) => a.def.leader === b.id || b.def.leader === a.id || (a.def.leader >= 0 && a.def.leader === b.def.leader);
-/** A little further aside, ASIDE metres at most. */
+/** Which chalet of the Christmas market someone sells in; -1 for anybody else. */
+const sellsAt = (d: VillagerDef) => (d.what === 'market' ? MARKET_PEOPLE[d.market!].sells ?? -1 : -1);
+/** A little further aside, ASIDE metres at most. Those at the market have places of their own (shared/marketPeople.mjs): they stay. */
 function push(v: V, x: number, z: number): void {
+  if (v.def.what === 'market') return;
   v.roomX += x;
   v.roomZ += z;
   const far = Math.hypot(v.roomX, v.roomZ);
@@ -451,6 +480,12 @@ export class Villagers {
   /** Those hit go limp (world/limpCrowd.ts), by kind (null: it tips over) */
   private limp: LimpCrowd | null = null;
   private limpRigs: (LimpRig | null)[] = [];
+  /** The Christmas market's people at work (world/marketPeople.ts), fetched before play or as the first of them is near; what it takes to make them */
+  private market: MarketPeople | null = null;
+  private marketJob: Promise<void> | null = null;
+  private forHands: { lines: number[]; at: (row: number) => number; skins: Pick<THREE.SkinnedMesh, 'skeleton' | 'bindMatrix'>[] } | null = null;
+  private me: Me | null = null;
+  private frame = 0;
   private palFree: number[] = [];
   /** Near the eye on Medium and up: people with skin, eyes and real clothes (world/crowd.ts), by kind; null until they are in. */
   private crowd: Look[][] | null = null;
@@ -525,6 +560,7 @@ export class Villagers {
   /** `preload`, and on Medium and up the people near the eye too: before play, so their shader isn't built during it. */
   async preloadAll(): Promise<void> {
     if ((await this.preload()) && !this.cheap()) await (this.crowdJob ??= this.bringCrowd());
+    if (marketNow() && !phone) await (this.marketJob ??= this.bringMarket());
   }
   /**
    * The warm-up frames behind the start screen (main.ts): while on, one of the people near the eye stands at `at`, so
@@ -666,7 +702,7 @@ export class Villagers {
     }
     // Several frames to a line of the picture when there are many (the walks, the standing loops): WebGL 2 only
     // promises pictures 2048 high.
-    const all = rows.length + LIMP_ROWS; // and a row for each limp one
+    const all = rows.length + LIMP_ROWS + HAND_ROWS; // and a row for each limp one, and for each whose hands are at work
     const wrap = Math.ceil(all / 2048);
     const lines = Math.ceil(all / wrap);
     const rowFloats = width * 4 * wrap;
@@ -700,6 +736,7 @@ export class Villagers {
       return hand;
     });
     this.limp = new LimpCrowd({ tex: this.boneTex, at: place }, Array.from({ length: LIMP_ROWS }, (_, i) => rows.length + i), this.world, LIMP_FALLING);
+    this.forHands = { lines: Array.from({ length: HAND_ROWS }, (_, i) => rows.length + LIMP_ROWS + i), at: place, skins: found.map((f) => f.mesh) };
     this.limpRigs = found.map((f, k) => (k === BIKE || k === DOG ? null : limpRig(f.mesh, `${KINDS[k]}_`, TALL[k])));
     const material = villagerMaterial(this.boneTex, this.palTex, wrap, width);
     this.crowdBase = {
@@ -765,6 +802,27 @@ export class Villagers {
       else this.crowd = looks;
     } catch (e) {
       console.warn('villagers: the people near by not loaded', e);
+    }
+  }
+
+  /** The hands of the Christmas market's people and what is in them; not on a phone, where the market has no people. */
+  private async bringMarket(): Promise<void> {
+    const f = this.forHands;
+    if (!f || !this.boneTex || !this.set) return;
+    try {
+      const { MarketPeople } = await import('./marketPeople');
+      const got = new MarketPeople(this.set, { tex: this.boneTex, at: f.at }, f.lines, f.skins, KINDS, TALL);
+      const { mesh } = got.pool;
+      this.group.add(mesh);
+      if (this.compile) {
+        mesh.visible = true; // for the moment its shader is gathered, as `load` does
+        const done = this.compile(mesh);
+        mesh.visible = false;
+        await done;
+      }
+      this.market = got;
+    } catch (e) {
+      console.warn('villagers: the market not loaded', e);
     }
   }
 
@@ -1019,7 +1077,7 @@ export class Villagers {
       _h.id = led ? d.leader : v.id;
       _h.x = v.x;
       _h.z = v.z;
-      _h.can = alone || d.what === 'cafe' || noShoot(v.x, v.z) ? 'look' : with3 || v.sit || v.kind === ELDER ? 'run' : 'all';
+      _h.can = sellsAt(d) >= 0 ? 'duck' : alone || d.what === 'cafe' || noShoot(v.x, v.z) ? 'look' : with3 || v.sit || v.kind === ELDER ? 'run' : 'all';
       _h.pace = v.kind === ELDER ? 1.9 : with3 ? 3.2 : 4.2 + lot(_h.id, 7);
       const was = v.fright;
       v.fright = hear(_h, was, what, x, z, this.clock);
@@ -1164,9 +1222,10 @@ export class Villagers {
       id: def.id, def, kind, x: p.x, y: 0, z: p.z, yaw: p.yaw, scale: kind === DOG ? 0.72 + r() * 0.36 : kind === CHILD ? 0.9 + r() * 0.18 : 0.95 + r() * 0.1, ground: 0, gx: p.x, gz: p.z,
       speed: p.speed, sit: p.sit, talk: p.talk, road: p.road, placed: false, still: 0, groundAt: this.clock + (def.id % 20) * 0.1,
       clip: kind === BIKE ? 'Ride' : p.sit ? 'Sit' : 'Idle', time: r() * START_S, from: '', fromTime: 0, blend: 1, once: '', onceEnd: 0, fade: 0, pal, flags: 0, waved: -1e9,
-      holdUntil: 0, avoid: 0, roomX: 0, roomZ: 0, dodgeUntil: 0, dodgeX: 0, dodgeZ: 0, downAt: -1, fallX: 0, fallZ: 1, limp: null, rowA: 0, rowB: 0, rowMix: 0, away: false, fright: null, backAt: -1, cried: -1e9, hopAt: -1e9, topWas: null, drawn: false, dist: 0, pk: false,
+      holdUntil: 0, avoid: 0, roomX: 0, roomZ: 0, dodgeUntil: 0, dodgeX: 0, dodgeZ: 0, downAt: -1, fallX: 0, fallZ: 1, limp: null, rowA: 0, rowB: 0, rowMix: 0, away: false, fright: null, backAt: -1, cried: -1e9, hopAt: -1e9, topWas: null, stop: 0, since: 0, drawn: false, dist: 0, pk: false,
     };
-    this.dress(v, def.cook ? COOK : undefined);
+    const stall = sellsAt(def);
+    this.dress(v, def.cook ? COOK : SELLERS[stall]);
     if (def.jog) v.flags &= ~(BAG | SCARF | UMB);
     if (def.lead) v.flags &= ~BAG;
     if (def.what === 'cafe') {
@@ -1176,8 +1235,17 @@ export class Villagers {
       if (kind === MAN || kind === WOMAN) this.lookOf[pal] = def.cook ? 1 : 1 + (this.lookOf[pal] % 2);
       if (kind === ELDER) this.lookOf[pal] = 0;
     }
+    if (def.what === 'market') {
+      // Dressed for the cold, both hands free: near by the men and the women in a jacket, a seller in a jumper (an elder has a
+      // jacket, a child too), and most with a scarf, a hat or both.
+      v.flags &= ~(BAG | UMB);
+      if (stall >= 0 || r() < 0.75) v.flags |= SCARF;
+      if (stall >= 0 || r() < 0.6) v.flags |= HAT;
+      if (stall === 2) v.flags |= BEARD;
+      this.lookOf[pal] = kind === ELDER || kind === CHILD ? 1 : stall < 0 ? 0 : kind === MAN ? 2 : 1;
+    }
     // Some walk with their hands in their pockets (not with a handbag, a lead or a child to hold).
-    v.pk = (kind === MAN || kind === WOMAN || kind === TEEN) && !def.jog && !def.lead && !def.guards && !(kind === WOMAN && v.flags & BAG) && r() < 0.4;
+    v.pk = def.what !== 'market' && (kind === MAN || kind === WOMAN || kind === TEEN) && !def.jog && !def.lead && !def.guards && !(kind === WOMAN && v.flags & BAG) && r() < 0.4;
     v.ground = this.floor(p.x, p.z, p.yaw, p.sit);
     v.y = p.sit ? v.ground + ((this.set!.seats[def.seat]?.[3] ?? 0.45) - 0.45) : v.ground;
     const paint = this.paints.get(def.id);
@@ -1208,6 +1276,11 @@ export class Villagers {
   private out(d: VillagerDef): boolean {
     const night = mood.night > 0.5;
     const rain = this.raining;
+    if (d.what === 'market') {
+      // While it stands, at night too: a few on Low, none on a phone; in the rain the sellers, and who has an umbrella.
+      const m = MARKET_PEOPLE[d.market!], lead = m.with ? MARKET_PEOPLE[d.market! - m.with] : m;
+      return stands.on && !phone && (!this.cheap() || !!lead.few) && (!rain || !!lead.wet);
+    }
     let share = (this.cheap() ? CHEAP_SHARE : 1) * (1 - 0.7 * mood.night) * (1 - 0.8 * Math.min(1, mood.wet / 0.6));
     switch (d.what) {
       case 'elder': if (rain) return false; share *= night ? 0.3 : 1; break;
@@ -1305,6 +1378,8 @@ export class Villagers {
     if (!this.set || !this.boneTex) return;
     this.group.visible = true;
     this.clock += dt;
+    this.me = me;
+    this.frame = dt;
     this.carSpeeds(cars, dt);
     if (this.clock > this.scanAt) {
       this.scanAt = this.clock + 0.4;
@@ -1470,6 +1545,8 @@ export class Villagers {
       return;
     }
     if (v.away || v.downAt >= 0) return;
+    v.stop = p.stop ?? 0;
+    v.since = p.since ?? 0;
     if (v.fright && this.clock >= v.fright.at) {
       if (this.clock < v.fright.until) return this.frightened(v, v.fright, p, dt, real, near);
       v.fright = null;
@@ -1485,6 +1562,17 @@ export class Villagers {
       v.x = p.x;
       v.z = p.z;
       v.yaw = p.yaw;
+      v.speed = 0;
+      v.placed = true;
+      this.animate(v, dt, 0, false);
+      this.ground1(v, dt);
+      return;
+    }
+    if (sellsAt(d) >= 0) {
+      // Behind the counter, inside a block nobody walks into: put there, and only the hands and the head go (world/marketPeople.ts).
+      v.x = p.x;
+      v.z = p.z;
+      v.yaw += wrapAngle(p.yaw - v.yaw) * (v.placed ? Math.min(1, dt * 5) : 1);
       v.speed = 0;
       v.placed = true;
       this.animate(v, dt, 0, false);
@@ -1559,7 +1647,8 @@ export class Villagers {
       if (moved > 1e-4 && gap > 0.35) want = Math.atan2(gx, gz);
       else if (p.speed === 0 || hold) {
         // Standing: it looks at the player when close (friends keep to each other unless you come right up).
-        if (meNear < (p.talk ? 3.5 : 7) && me) want = Math.atan2(me.x - v.x, me.z - v.z);
+        // At the market the head does that (world/marketPeople.ts): the body stays to the counter or the table.
+        if (meNear < (p.talk ? 3.5 : 7) && me && d.what !== 'market') want = Math.atan2(me.x - v.x, me.z - v.z);
       }
       v.yaw += wrapAngle(want - v.yaw) * Math.min(1, dt * 5);
     }
@@ -1636,6 +1725,11 @@ export class Villagers {
 
   /** Its feet on the ground: looked up again every 25 cm, eased up and down a step. */
   private ground1(v: V, dt: number): void {
+    const stall = sellsAt(v.def);
+    if (stall >= 0) {
+      v.y = v.ground = stands.floors[stall] ?? v.ground; // the chalet's own floor
+      return;
+    }
     if (Math.hypot(v.x - v.gx, v.z - v.gz) > 0.25) {
       v.ground = this.ground(v.x, v.z, v.ground);
       v.gx = v.x;
@@ -1655,7 +1749,7 @@ export class Villagers {
 
   /** Close to the player and looked at: it may wave (now and then), and stops for it. */
   private lookAndWave(v: V, me: Me | null, moving: boolean): void {
-    if (!me || v.kind === DOG || v.kind === BIKE || v.def.jog || v.sit || v.once || v.fade < 1) return;
+    if (!me || v.def.what === 'market' || v.kind === DOG || v.kind === BIKE || v.def.jog || v.sit || v.once || v.fade < 1) return;
     const d = Math.hypot(me.x - v.x, me.z - v.z);
     if (d > 9 || d < 1.5 || this.clock - v.waved < 60) return;
     v.waved = this.clock;
@@ -1698,7 +1792,7 @@ export class Villagers {
     if (c && v.clip.startsWith('Talk')) {
       // Two friends take turns: the talk loops (all as long) have one talking for the first half and listening for the
       // other, on the shared clock, the one who follows half a loop later.
-      v.time = this.now + (v.def.role === 'follow' ? c!.duration / 2 : 0);
+      v.time = this.now + (v.def.role === 'follow' || (v.def.what === 'market' && v.def.market! & 1) ? c!.duration / 2 : 0);
     } else if (c?.dist) {
       // Walking and riding go at the pace of the ground covered, so the feet (and wheels) don't slide; standing still it holds.
       v.time += (speed * dt / (c.dist * v.scale)) * c.duration;
@@ -1740,7 +1834,8 @@ export class Villagers {
   private umbrellas(): void {
     const up = this.raining;
     for (const v of this.order) {
-      const can = (v.kind === MAN || v.kind === WOMAN || v.kind === TEEN) && !v.def.jog && !v.def.lead && !v.sit && v.def.what !== 'cafe' && !(v.fright && v.fright.way !== 'look');
+      const m = v.def.what === 'market' ? MARKET_PEOPLE[v.def.market!] : null; // there only who came with one, and no seller
+      const can = (!m || (!!m.wet && m.sells === undefined)) && (v.kind === MAN || v.kind === WOMAN || v.kind === TEEN) && !v.def.jog && !v.def.lead && !v.sit && v.def.what !== 'cafe' && !(v.fright && v.fright.way !== 'look');
       if (up && can) v.flags |= UMB;
       else v.flags &= ~UMB;
     }
@@ -1790,6 +1885,11 @@ export class Villagers {
     };
     let patches = 0;
     this.leads.begin();
+    const market = this.market;
+    market?.begin(this.now, this.frame, this.me && _eyes.set(this.me.x, this.me.feet + 1.62, this.me.z));
+    const [lampX, , lampA, lampB] = stands.lamps.value;
+    /** How far the market's lamps are on for someone at (x, z): none further than 7 m from its fronts. */
+    const lampAt = (x: number, z: number) => (stands.on && Math.abs(x - lampX) < 7 && z > lampA - 5 && z < lampB + 5 ? stands.glow : 0);
     for (const v of this.order) {
       v.drawn = false;
       if (!this.kinds[v.kind] || v.away) continue;
@@ -1821,11 +1921,17 @@ export class Villagers {
         const [f0] = this.rows(k.clips.get(v.from), v.fromTime);
         [rA, rB, mix] = [f0, a0, v.blend];
       }
+      if (v.def.what === 'market' && !phone) {
+        // Their hands are at work, over whatever their clip does.
+        if (!market && v.dist < 60) this.marketJob ??= this.bringMarket();
+        const row = market?.person(v, !!(v.flags & UMB), !down && v.fade > 0.5 && (!v.fright || v.fright.way === 'look' || this.clock < v.fright.at), rA, rB, mix, _m, v.dist) ?? -1;
+        if (row >= 0) (rA = rB = row), (mix = 0);
+      }
       if (v.limp) rA = rB = v.limp.row;
       else if (!down) (v.rowA = rA), (v.rowB = rB), (v.rowMix = mix);
       k.anim.setXYZW(i, rA, rB, mix, v.pal);
       const d = Math.hypot(v.x - eye.x, v.z - eye.z);
-      k.look.setXYZW(i, d < 6 && v.kind !== DOG ? Math.min(fade, solid(eye, view.you, v)) : fade, v.flags, 0, 0);
+      k.look.setXYZW(i, d < 6 && v.kind !== DOG ? Math.min(fade, solid(eye, view.you, v)) : fade, v.flags, lampAt(v.x, v.z), 0);
       if (d < 140 && patches < 96 && !down) {
         const r = (v.kind === DOG ? 0.55 : v.kind === BIKE ? 0.9 : v.kind === CHILD ? 0.6 : 0.75) * v.scale * Math.min(1, fade * 1.4);
         const ground = v.sit ? v.ground : v.y;
@@ -1852,7 +1958,7 @@ export class Villagers {
       if (e.from && (e.blend ?? 1) < 1) [rA, rB, mix] = [this.rows(k.clips.get(e.from), e.fromTime ?? 0)[0], rA, e.blend!];
       k.anim.setXYZW(i, rA, rB, mix, e.pal);
       const fade = Math.min(e.fade, this.shown);
-      k.look.setXYZW(i, Math.min(fade, solid(eye, view.you, e)), e.flags, 0, 0);
+      k.look.setXYZW(i, Math.min(fade, solid(eye, view.you, e)), e.flags, lampAt(e.x, e.z), 0);
       if (patches < 96 && Math.hypot(e.x - eye.x, e.z - eye.z) < 140 && e.clip !== 'Sit') {
         const r = (e.kind === CHILD ? 0.6 : 0.75) * e.scale * Math.min(1, fade * 1.4);
         _m.compose(_v.set(e.x, e.y + 0.03, e.z), _q.setFromAxisAngle(UP, e.yaw), _s.set(r, (e.kind === CHILD ? 1.2 : 1.75) * e.scale, r));
@@ -1871,5 +1977,6 @@ export class Villagers {
     this.patches.count = patches;
     this.patches.instanceMatrix.needsUpdate = true;
     this.leads.end();
+    market?.end();
   }
 }

@@ -116,10 +116,10 @@ test('what they hold: given at a counter, eaten, and gone after the bin or back 
   assert.ok(BITE.s < BITE.every);
 });
 
-test('hit only on the days the market stands; never the child or whoever is with it', () => {
+test('hit only on the days the market stands; never the child, whoever is with it, or a seller', () => {
   people.forEach((d, i) => {
     const m = MARKET_PEOPLE[i];
-    const ok = m.kind !== VKIND.child && !m.guards;
+    const ok = m.kind !== VKIND.child && !m.guards && m.sells === undefined;
     const p = villagerPose(set, d.id, OPEN, pose());
     assert.equal(villagerHittable(set, d.id, OPEN, p.x + 5, p.z, 100), ok, `person ${i}`);
     const q = villagerPose(set, d.id, SHUT, pose());

@@ -402,8 +402,9 @@ export function buildVillagers(data) {
     const d = add(m.kind, m.with ? 'follow' : m.stops.length > 1 ? 'round' : 'stand', 'market', m.few ? 0 : 0.9, 1.15);
     d.market = i;
     d.talks = !!m.talks;
-    // Someone with a child is no target, as on the street.
-    if (m.guards) (d.guards = true), (d.shootable = false);
+    // Someone with a child is no target, as on the street, and no seller is: they duck behind their counter.
+    if (m.guards) d.guards = true;
+    if (m.guards || m.sells !== undefined) d.shootable = false;
     if (m.with) {
       d.leader = d.id - m.with;
       d.side = m.side;

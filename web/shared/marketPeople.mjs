@@ -67,7 +67,7 @@ export const BITE = { every: 8.5, s: 2.8 };
 export const MARKET_PEOPLE = [
   ...CHALETS.map((c, i) => {
     const [x, z] = atStall(c, 0, INSIDE);
-    return { kind: [WOMAN, MAN, ELDER, WOMAN][i], sells: i, few: true, wet: true, stops: [{ x: r2(x), z: r2(z), face: c.face, act: 'sell' }] };
+    return { kind: [WOMAN, MAN, MAN, WOMAN][i], sells: i, few: true, wet: true, stops: [{ x: r2(x), z: r2(z), face: c.face, act: 'sell' }] };
   }),
   // Two friends at the first table with their mugs.
   { kind: WOMAN, item: CHOCO, talks: true, few: true, stops: [{ ...table(0, -2.3), act: 'eat' }] },

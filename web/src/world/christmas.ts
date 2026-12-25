@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { buildMarket, type Market } from './christmasMarket';
 import { binRing, BINS, CHALETS, chaletRing, TABLES, tableRing } from '../../shared/christmasMarket.mjs';
 import type { World } from './collision';
+import { stands } from './marketStands';
 import { buildFir, FIR_H, firRadius, paintFir, seeded, type Fir } from './firTree';
 import { mood } from './mood';
 
@@ -213,6 +214,8 @@ export class Christmas {
     for (const p of this.market.lanterns) lights.push({ x: p.x, y: p.y, z: p.z, c: FLAME, tw: 0, scale: 1.3 });
     this.market.group.add(bulbMesh(lights, material));
     this.group.add(this.market.group);
+    stands.floors = this.market.floors;
+    stands.lamps.value = [CHALETS[0].x + 0.4, Math.max(...stands.floors) + 1.85, Math.min(...CHALETS.map((c) => c.z)) - 0.8, Math.max(...CHALETS.map((c) => c.z)) + 0.8];
     void this.precompile(this.group);
   }
 
@@ -295,6 +298,7 @@ export class Christmas {
     }
     // The market: shown, its chalets and tables solid for walking and driving, and in a shot's way.
     const market = on && this.marketWanted && !!this.market;
+    stands.on = market;
     if (this.market) this.market.group.visible = this.market.shots.visible = market; // a ray asks the mesh itself (world/rayShown.ts)
     if (market !== this.marketSolid) {
       this.marketSolid = market;
@@ -313,7 +317,8 @@ export class Christmas {
     this.uniforms.time.value += dt;
     this.uniforms.pixel.value = (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2)) / Math.max(1, pixelsHigh);
     if (this.starMat) this.starMat.emissiveIntensity = 0.1 + 1.6 * dim;
-    this.market?.setGlow(Math.min(1, Math.max(mood.night, mood.overcast * 0.35, mood.wet * 0.3)));
+    stands.glow = Math.min(1, Math.max(mood.night, mood.overcast * 0.35, mood.wet * 0.3));
+    this.market?.setGlow(stands.glow);
   }
 
   /** Lit now (for the checks). */

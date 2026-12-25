@@ -1,9 +1,10 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { CHALET, CHALETS, TABLE_R, TABLES, type ChaletSpot, type Goods } from '../../shared/christmasMarket.mjs';
+import { BIN_R, BINS, CHALET, CHALETS, TABLE_R, TABLES, type ChaletSpot, type Goods } from '../../shared/christmasMarket.mjs';
 import { box, FirCards, firMaterial, painted, seeded } from './firTree';
 import { hitBoxMaterial } from './hitBox';
 import { snowy } from './snowCover';
+import { mugParts } from './treatModels';
 
 /**
  * The small Christmas market on the church square (Yoshi, 18 Nov 2026), in the Christmas season beside the tree
@@ -119,32 +120,34 @@ function goods(p: Parts, kind: Goods, rand: () => number): void {
   const top = COUNTER + 0.025;
   const shelf = (y: number) => y + 0.02;
   if (kind === 'choco') {
-    // A copper pot with its lid on a stand, a tray of white cups, a tower of paper cups; tins of cocoa on the shelves.
-    g.push(cylinder(0.17, 0.15, 0.26, -0.55, top + 0.04, -0.05, col('#9a5632')), cylinder(0.176, 0.176, 0.02, -0.55, top + 0.3, -0.05, col('#6e3b22')));
-    g.push(cylinder(0.02, 0.02, 0.04, -0.55, top + 0.32, -0.05, col('#2b2220')), cylinder(0.12, 0.12, 0.04, -0.55, top, -0.05, col('#222', 1)));
-    for (let i = 0; i < 8; i++) g.push(cylinder(0.042, 0.035, 0.09, 0.05 + (i % 4) * 0.11, top, -0.12 + Math.floor(i / 4) * 0.12, col('#ebe6dc')));
-    for (let i = 0; i < 8; i++) g.push(cylinder(0.034, 0.034, 0.012, 0.05 + (i % 4) * 0.11, top + 0.075, -0.12 + Math.floor(i / 4) * 0.12, col('#4a2a18')));
-    g.push(cylinder(0.047, 0.04, 0.3, 0.72, top, 0.02, col('#e8e2d4')));
+    // An open copper pot on its ring (world/marketPeople.ts stirs it), its lid beside it, the mugs that come back; tins of cocoa on the shelves.
+    const pot = new THREE.LatheGeometry([[0, 0.012], [0.155, 0.012], [0.166, 0.03], [0.168, 0.17], [0.176, 0.18], [0.172, 0.186], [0.162, 0.178], [0.158, 0.03], [0, 0.02]].map(([r, y]) => new THREE.Vector2(r, y)), 22);
+    g.push(painted(pot.translate(-0.38, top + 0.03, -0.05), col('#a8603a')), cylinder(0.12, 0.13, 0.03, -0.38, top, -0.05, col('#222222')), cylinder(0.159, 0.159, 0.004, -0.38, top + 0.145, -0.05, col('#3d1f12'), 22));
+    for (let i = 0; i < 8; i++) for (const { name, g: m } of mugParts(10)) {
+      if (name === 'mug') g.push(m.deleteAttribute('rough').rotateY(rand() * 6).translate(0.05 + (i % 4) * 0.11, top + 0.045, -0.12 + Math.floor(i / 4) * 0.12));
+      else m.dispose();
+    }
+    g.push(cylinder(0.172, 0.176, 0.014, 0.72, top, -0.02, col('#a8603a'), 20), cylinder(0.018, 0.012, 0.03, 0.72, top + 0.014, -0.02, col('#2b2220')));
     for (const y of [1.3, 1.65]) for (let i = 0; i < 6; i++) g.push(cylinder(0.055, 0.055, 0.14, -0.8 + i * 0.3, shelf(y), -D + 0.2, i % 2 ? col('#8f1d1d') : col('#c49a45')));
     g.push(cylinder(0.14, 0.14, 0.42, 0.55, 0.85, -D + 0.35, col('#b9bcc0')), box(0.4, 0.3, 0.25, -0.4, 0.85 + 0.15, -D + 0.35, 0, col('#5b3a22')));
   } else if (kind === 'waffles') {
     // A waffle iron with its lid open, stacks of golden waffles on plates, a sugar shaker; boxed waffles on the shelves.
-    g.push(box(0.32, 0.07, 0.26, -0.6, top + 0.035, -0.05, 0, col('#1e1e1f')));
+    g.push(box(0.32, 0.07, 0.26, -0.42, top + 0.035, -0.05, 0, col('#1e1e1f')));
     const lid = painted(new THREE.BoxGeometry(0.32, 0.05, 0.26).translate(0, 0, -0.13).rotateX(-1.1), col('#262627'));
-    g.push(lid.translate(-0.6, top + 0.08, 0.08));
+    g.push(lid.translate(-0.42, top + 0.08, 0.08));
     for (let s = 0; s < 3; s++) {
-      const x = -0.05 + s * 0.3;
+      const x = -0.02 + s * 0.3;
       g.push(cylinder(0.14, 0.14, 0.012, x, top, -0.04, col('#f0ede6'), 16));
       const n = 4 + Math.floor(rand() * 3);
       for (let k = 0; k < n; k++) g.push(box(0.11, 0.022, 0.09, x + (rand() - 0.5) * 0.02, top + 0.024 + k * 0.024, -0.04 + (rand() - 0.5) * 0.02, (rand() - 0.5) * 0.3, col('#c98d45', 0.85 + rand() * 0.25)));
     }
-    g.push(cylinder(0.035, 0.035, 0.11, 0.85, top, 0.05, col('#f4f2ee')), cylinder(0.036, 0.03, 0.03, 0.85, top + 0.11, 0.05, col('#a8acb0')));
+    g.push(cylinder(0.035, 0.035, 0.11, 0.86, top, 0.05, col('#f4f2ee')), cylinder(0.036, 0.03, 0.03, 0.86, top + 0.11, 0.05, col('#a8acb0')));
     for (const y of [1.3, 1.65]) for (let i = 0; i < 5; i++) g.push(box(0.26, 0.09, 0.14, -0.75 + i * 0.37, shelf(y) + 0.045, -D + 0.2, 0, i % 2 ? col('#d9c49a') : col('#a8322b')));
     g.push(box(0.6, 0.3, 0.35, 0.3, 0.85 + 0.15, -D + 0.35, 0, col('#6b4a2d')));
   } else if (kind === 'smoutebollen') {
     // A fryer, a big steel bowl heaped with smoutebollen dusted with sugar, paper cones in a rack.
-    g.push(box(0.46, 0.26, 0.34, -0.55, top + 0.13, -0.08, 0, col('#b4b7bb')), box(0.4, 0.02, 0.28, -0.55, top + 0.27, -0.08, 0, col('#5a4428')));
-    g.push(box(0.04, 0.03, 0.22, -0.3, top + 0.31, -0.08, 0, col('#222')));
+    g.push(box(0.46, 0.15, 0.34, -0.4, top + 0.075, -0.06, 0, col('#b4b7bb')), box(0.4, 0.012, 0.28, -0.4, top + 0.146, -0.06, 0, col('#7a5426')));
+    for (let i = 0; i < 9; i++) g.push(ball(0.021, -0.54 + (i % 5) * 0.07 + rand() * 0.02, top + 0.155, -0.13 + Math.floor(i / 5) * 0.12 + rand() * 0.03, col('#b0702f', 0.85 + rand() * 0.3), 7));
     const lathe = new THREE.LatheGeometry([new THREE.Vector2(0.001, 0), new THREE.Vector2(0.13, 0.005), new THREE.Vector2(0.21, 0.07), new THREE.Vector2(0.23, 0.11), new THREE.Vector2(0.22, 0.115)], 18);
     g.push(painted(lathe.translate(0.2, top, -0.04), col('#c3c6ca')));
     for (let i = 0; i < 40; i++) {
@@ -356,8 +359,22 @@ function table(out: THREE.BufferGeometry[], x: number, z: number, y: number, red
   out.push(painted(new THREE.ConeGeometry(0.09, 0.07, 4).rotateY(Math.PI / 4 + turn).translate(x, y + 1.315, z), black));
 }
 
+/** A bin of upright slats round a dark drum, its lid with a hole. */
+function bin(out: THREE.BufferGeometry[], x: number, z: number, y: number, rand: () => number): void {
+  out.push(cylinder(BIN_R - 0.035, BIN_R - 0.04, 0.8, x, y + 0.04, z, col('#1c1b1a'), 14));
+  for (let i = 0; i < 16; i++) {
+    const a = (i / 16) * Math.PI * 2;
+    out.push(box(0.074, 0.72, 0.02, x + Math.sin(a) * (BIN_R - 0.02), y + 0.44, z + Math.cos(a) * (BIN_R - 0.02), a, col('#46382b', 0.8 + rand() * 0.35)));
+  }
+  for (const h of [0.16, 0.68]) out.push(painted(new THREE.TorusGeometry(BIN_R - 0.008, 0.008, 5, 20).rotateX(Math.PI / 2).translate(x, y + h, z), col('#2a2a2b')));
+  const lid = new THREE.LatheGeometry([[0.1, 0.845], [0.105, 0.865], [0.2, 0.86], [BIN_R, 0.825], [BIN_R, 0.8], [0.2, 0.8]].map(([r, h]) => new THREE.Vector2(r, h)), 18);
+  out.push(painted(lid.translate(x, y, z), col('#2f3331')));
+}
+
 export interface Market {
   group: THREE.Group;
+  /** How high each chalet's floor lies (m) */
+  floors: number[];
   /** The bulbs along the eaves and the lanterns' flames, in the world (christmas.ts draws them) */
   bulbs: THREE.Vector3[];
   lanterns: THREE.Vector3[];
@@ -450,6 +467,7 @@ export function buildMarket(groundAt: (x: number, z: number) => number): Market 
   const pools: THREE.BufferGeometry[] = [];
   const shot: THREE.BufferGeometry[] = [];
   const m = new THREE.Matrix4();
+  const floors: number[] = [];
   for (const spot of CHALETS) {
     const p = chalet(spot, rand);
     // The floor level with the highest corner of the ground under it.
@@ -458,6 +476,7 @@ export function buildMarket(groundAt: (x: number, z: number) => number): Market 
     let y = -Infinity;
     for (const [u, v] of [[-1, 0], [1, 0], [-1, -1], [1, -1]]) y = Math.max(y, groundAt(spot.x + fz * u * (W / 2) + fx * v * D, spot.z - fx * u * (W / 2) + fz * v * D));
     m.makeRotationY(spot.face).setPosition(spot.x, y, spot.z);
+    floors.push(y + FLOOR);
     for (const k of ['outside', 'roof', 'inside', 'signs'] as const) for (const g of p[k]) all[k].push(g.applyMatrix4(m));
     all.garland.push(p.garland.geometry().applyMatrix4(m));
     for (const b of p.bulbs) bulbs.push(b.applyMatrix4(m));
@@ -470,6 +489,7 @@ export function buildMarket(groundAt: (x: number, z: number) => number): Market 
       return [spot.x + fz * across + fx * out, spot.z - fx * across + fz * out];
     }, 8, 8, 0.18, groundAt);
   }
+  for (const b of BINS) bin(all.outside, b.x, b.z, groundAt(b.x, b.z), rand);
   const lanterns: THREE.Vector3[] = [];
   TABLES.forEach((t, i) => {
     const y = groundAt(t.x, t.z);
@@ -534,6 +554,7 @@ export function buildMarket(groundAt: (x: number, z: number) => number): Market 
   group.add(shots);
   return {
     group,
+    floors,
     bulbs,
     lanterns,
     shots,

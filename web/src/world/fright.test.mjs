@@ -69,6 +69,17 @@ test('cornered, it ducks if it may, else it stands and looks', () => {
   }
 });
 
+test('behind a counter they only duck, near by, and stay down as long as it goes on', () => {
+  for (const h of crowd(10, 'duck')) {
+    const f = hear(h, null, 'rifle', 0, 0, 0);
+    assert.equal(f.way, 'duck');
+    for (let t = 1; t < 30; t++) hear(h, f, 'rifle', 0, 0, t);
+    assert.equal(f.way, 'duck');
+    assert.ok(f.until > 33);
+  }
+  for (const h of crowd(60, 'duck')) assert.equal(hear(h, null, 'rifle', 0, 0, 0)?.way ?? 'look', 'look');
+});
+
 test('the lots are even', () => {
   const n = Array.from({ length: 1000 }, (_, i) => lot(i, 5));
   assert.ok(Math.abs(n.reduce((a, b) => a + b) / 1000 - 0.5) < 0.04);

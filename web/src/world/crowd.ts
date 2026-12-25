@@ -6,6 +6,7 @@ import { type Locks, stripsOf } from '../net/hairLocks';
 import { addLimbs, FOLD_FRAG_PARS, FOLD_NORMAL, FOLD_SKY, FOLD_VERT_PARS, foldVert, limbWays, loadFolds } from './clothFolds';
 import { weaveFrag } from './clothWeave';
 import { figureTone } from './figureTone';
+import { STALL_LIGHT, stands } from './marketStands';
 import { softCut } from './softCut';
 import { loadArray } from './textureFiles';
 import type { Kind } from './villagers';
@@ -64,6 +65,7 @@ vRow = aAnim.w;
 vAt = cAt;
 vLayer = cWhat.y;
 vFade = aLook.x;
+vLamp = vLampAt((vSkin * vec4(position, 1.0)).xyz, objectNormal);
 ${hairVert('mat3(instanceMatrix) * mat3(vSkin) * s')}
 ${foldVert((b) => `vBone(${b}, aAnim.x) * (1.0 - aAnim.z) + vBone(${b}, aAnim.y) * aAnim.z`)}
 `;
@@ -258,21 +260,21 @@ function crowdMaterial(base: CrowdBase, colour: THREE.Texture, normal: THREE.Tex
   const m = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.85, metalness: 0, side: THREE.DoubleSide });
   m.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, {
-      uBones: { value: base.bones }, uWrap: { value: base.wrap }, uRowW: { value: base.rowW }, uPal: { value: base.palette }, uColour: { value: colour }, uNormal: { value: normal }, uLimb: { value: limbWays(joints) },
+      uStall: stands.lamps, uBones: { value: base.bones }, uWrap: { value: base.wrap }, uRowW: { value: base.rowW }, uPal: { value: base.palette }, uColour: { value: colour }, uNormal: { value: normal }, uLimb: { value: limbWays(joints) },
     }, figureTone);
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>\n${base.vertPars}\n${VERT}`)
       .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>\n${SKIN}`)
       .replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed = vHidden ? vec3(0.0) : (vSkin * vec4(vHat && vGroup > 9.5 ? transformed - normal * 0.006 * (vGroup - 9.0) : transformed, 1.0)).xyz;');
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\n${CROWD_FRAG}\n${HAIR_FRAG}`)
+      .replace('#include <common>', `#include <common>\nvarying float vLamp;\n${CROWD_FRAG}\n${HAIR_FRAG}`)
       .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
 if (vFade < 0.999 && fract(sin(dot(floor(gl_FragCoord.xy), vec2(12.9898, 78.233))) * 43758.5453) > vFade) discard;`)
       .replace('#include <color_fragment>', `#include <color_fragment>\n${hairColour(CROWD_COLOUR)}`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\n${CROWD_ROUGH}`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${CROWD_NORMAL}\n${HAIR_WAY}`)
       .replace('#include <lights_physical_pars_fragment>', hairLights)
-      .replace('#include <aomap_fragment>', `#include <aomap_fragment>\n${CROWD_SKY}\n${HAIR_SKY}`);
+      .replace('#include <aomap_fragment>', `#include <aomap_fragment>\n${STALL_LIGHT}\n${CROWD_SKY}\n${HAIR_SKY}`);
   };
   m.customProgramCacheKey = () => 'crowd';
   return softCut(m); // the strands' ends

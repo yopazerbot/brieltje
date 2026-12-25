@@ -58,8 +58,8 @@ export interface Hearer {
   id: number;
   x: number;
   z: number;
-  /** What it can do: a rider rides on, one who may only look, one who may not duck (sitting, with a child or a dog) */
-  can: 'all' | 'run' | 'look';
+  /** What it can do: a rider rides on, one who may only look, one who may not duck (sitting, with a child or a dog), one who only ducks (behind a counter) */
+  can: 'all' | 'run' | 'look' | 'duck';
   /** How fast it can run (m/s) */
   pace: number;
 }
@@ -96,7 +96,7 @@ export function hear(h: Hearer, was: Fright | null, what: string, x: number, z: 
     if (!close) return was;
     // Again: it goes on for longer. Running towards the new one, it turns; ducking for a while, it makes a run for it.
     was.until = Math.max(was.until, now + quiet);
-    if (was.way === 'duck' && now - was.at > 4 + 3 * lot(h.id, 4)) was.way = 'run';
+    if (was.way === 'duck' && h.can !== 'duck' && now - was.at > 4 + 3 * lot(h.id, 4)) was.way = 'run';
     const L = d || 1;
     if (was.way === 'run' && was.dx * ((x - h.x) / L) + was.dz * ((z - h.z) / L) > 0.2) [was.dx, was.dz] = off(h, x, z);
     was.x = x;
@@ -113,7 +113,7 @@ export function hear(h: Hearer, was: Fright | null, what: string, x: number, z: 
     return { way: 'look', x, z, at, until: at + 2 + 2 * lot(h.id, 1), dx: 0, dz: 0, pace: 0, stuck: 0, free: 0, turns: 0, sense: 0, ducks: false, shut: false, look: 0, up: 0 };
   }
   const [dx, dz] = off(h, x, z);
-  const way: Way = h.can === 'all' && lot(h.id, 5) < 0.35 ? 'duck' : 'run';
+  const way: Way = h.can === 'duck' || (h.can === 'all' && lot(h.id, 5) < 0.35) ? 'duck' : 'run';
   return { way, x, z, at, until: at + quiet, dx, dz, pace: h.pace, stuck: 0, free: 0, turns: 0, sense: 0, ducks: h.can === 'all', shut: false, look: 0, up: 0 };
 }
 
