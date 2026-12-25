@@ -126,16 +126,27 @@ test('keeps its bones\' lengths and bends knees and elbows only the right way', 
           if (len(axis) < 0.35) return [h.b, 0]; // a limb straight out along its axis: any bend will do
           return [h.b, dot(cross(u, v), axis) / (len(axis) * len(u) * len(v))];
         });
+        const back = {}; // steps on end that a joint is bent backwards
         for (let i = 0; i < 400 && rd.awake; i++) {
+          const were = rd.p.slice();
           rd.step(1 / 60, world(), iterations);
+          // No foot or hand leaps: a folded knee the body rolled over was put straight in one step, half a metre.
+          for (const e of [6, 9, 12, 15]) assert.ok(len(sub(at(rd.p, e), at(were, e))) < 0.2, `point ${e} leapt ${len(sub(at(rd.p, e), at(were, e))).toFixed(2)} m after push ${vx}, ${vz} at ${where} m, ${iterations} passes, step ${i}`);
           BONES.forEach(([a, b], k) => {
             const l = len(sub(at(rd.p, a), at(rd.p, b)));
             const off = Math.abs(l - rest[k]) / (iterations === 6 ? 1 : 1.6); // m (fewer passes: a little more give)
             if (off > worst) [worst, worstAt] = [off, `bone ${a}-${b} push ${vx},${vz} at ${where}, ${iterations} passes, step ${i}`];
           });
           rd.frames(f);
-          // Falling, a joint may go a little past straight for a moment (it is put right each pass)...
-          for (const [b, bend] of bends()) assert.ok(bend > -0.25, `joint ${b} bent backwards (${bend.toFixed(2)}) after push ${vx}, ${vz} at ${where} m, ${iterations} passes, step ${i}`);
+          // Falling, a joint may go past straight for a moment (it is put right in a few steps)...
+          for (const [b, bend] of bends()) assert.ok((back[b] = bend > -0.25 ? 0 : (back[b] ?? 0) + 1) < 36, `joint ${b} bent backwards (${bend.toFixed(2)}) for 0.6 s after push ${vx}, ${vz} at ${where} m, ${iterations} passes, step ${i}`);
+        }
+        // Drawn, it lies bent across its own hinge: the thigh and the upper arm turned about their length to it.
+        const UP = { 11: 7, 14: 9, 5: 3, 8: 5 };
+        for (const h of hinges) {
+          const m = UP[h.b] * 16, u = sub(at(rd.p, h.b), at(rd.p, h.a)), v = sub(at(rd.p, h.c), at(rd.p, h.b)), x = cross(u, v);
+          const drawn = [0, 1, 2].map((r) => f[m + r] * h.axis[0] + f[m + 4 + r] * h.axis[1] + f[m + 8 + r] * h.axis[2]);
+          if (len(x) > 0.5 * len(u) * len(v)) assert.ok(dot(x, drawn) > 0.9 * len(x), `joint ${h.b} is drawn bent sideways (${(Math.acos(dot(x, drawn) / len(x)) * 57.3).toFixed(0)} degrees) after push ${vx}, ${vz} at ${where} m, ${iterations} passes`);
         }
         // ...but lying still, at most a few degrees.
         assert.equal(rd.awake, false);

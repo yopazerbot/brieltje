@@ -9,7 +9,8 @@
  * (world/collision.ts): the ground, floors, steps and walls.
  *
  * From the points come eleven parts (pelvis, chest, head, upper and lower arms and legs), each a
- * turn and a shift since the fall began. The skinning moves every bone with its part.
+ * turn and a shift since the fall began. The skinning moves every bone with its part. A thigh and an
+ * upper arm turn about their own length until the knee or elbow bends as one does.
  *
  * Purely cosmetic and local: the server decides every hit and every death. Steps are fixed at 1/60 s,
  * at most a few a frame (a long frame slows the fall instead of blowing it up). A body that has
@@ -110,6 +111,10 @@ const HINGES: [number, number, number, number, number][] = [
   [SH_L, EL_L, HA_L, S_CHEST, -1], [SH_R, EL_R, HA_R, S_CHEST, -1],
 ];
 
+/** The hinge (HINGES) at the end of an upper part, and the parts that hang from one. */
+const HINGE_OF: Record<number, number> = { [S_THIGH_L]: 0, [S_THIGH_R]: 1, [S_UARM_L]: 2, [S_UARM_R]: 3 };
+const LOWER = [S_SHIN_L, S_SHIN_R, S_LARM_L, S_LARM_R];
+
 /** Point radii (m, for a figure 1.75 m tall) and weights (heavier points move less when pulled). */
 const RADIUS = [0.1, 0.12, 0.08, 0.12, 0.08, 0.06, 0.06, 0.08, 0.06, 0.06, 0.09, 0.07, 0.07, 0.09, 0.07, 0.07];
 const MASS = [3, 3, 1.5, 1.5, 1.5, 1, 0.7, 1.5, 1, 0.7, 2, 1.2, 1, 2, 1.2, 1];
@@ -125,6 +130,11 @@ const SLEEP_STEPS = 24; // still for this many steps: asleep
 const SLEEP_AFTER = 0.6; // s: never asleep before this
 const MAX_AGE = 6; // s: asleep after this whatever it does
 const HINGE_GIVE = 0.12; // sine of the angle a knee or elbow may go past straight
+const HINGE_TURN = 0.3; // rad a step at most that one bent the wrong way is turned back
+const HINGE_LIFT = 0.09; // m a step at most that a joint goes up for it, off the floor
+const HINGE_REST = [0.8, 1.8]; // s on the ground over which that comes to an end: against the floor it would go on and on
+const HIP = 0.6, SHOULDER = 1.7; // rad: how far a thigh, and an upper arm, turns about its own length with a bent knee or elbow
+const ROLL = 0.2; // rad a step at most that a thigh or an upper arm turns about its own length (see roll)
 
 export interface RagdollOptions {
   /** Which way the figure faced (unit, on the ground) */
@@ -219,6 +229,9 @@ export class Ragdoll {
   awake = true;
   /** More than its feet touched the ground or a floor: it lies there (it soaks up its speed from now on) */
   landed = false;
+  private down = 0; // s since then
+  private wrong = false; // a knee or an elbow lies bent the wrong way
+  private again = 0; // times it was given another go at that
 
   /** `start`: the points' places (x, y, z each, PART_BONES' order) as the figure stood when it fell. */
   constructor(start: ArrayLike<number>, opts: RagdollOptions) {
@@ -317,10 +330,12 @@ export class Ragdoll {
     // The floor under each point, looked up once a step; the sticks and limits work on top of it.
     const tops = this.tops;
     for (let i = 0; i < PARTS; i++) tops[i] = world.groundAt(p[i * 3], p[i * 3 + 2], p[i * 3 + 1], this.radius[i] + 0.25).y + this.radius[i];
-    this.pose();
+    if (this.landed) this.down += STEP;
+    const turn = (HINGE_TURN / iterations) * Math.min(1, Math.max(0, (HINGE_REST[1] - this.down) / (HINGE_REST[1] - HINGE_REST[0])));
+    this.pose(ROLL);
     for (let it = 0; it < iterations; it++) {
       this.solveSticks();
-      this.limits();
+      this.limits(turn, HINGE_LIFT / iterations);
       for (let i = 0; i < PARTS; i++) if (p[i * 3 + 1] < tops[i]) p[i * 3 + 1] = tops[i];
     }
     this.solveSticks();
@@ -337,7 +352,9 @@ export class Ragdoll {
       if (d > move) move = d;
     }
     this.age += STEP;
-    this.still = move < SLEEP_MOVE ? this.still + 1 : 0;
+    // It came to lie on a knee bent the wrong way as the limits had done their time: once more, and still as soon as that is right.
+    this.still = move < SLEEP_MOVE || (this.again && !this.wrong) ? this.still + 1 : 0;
+    if (this.still >= SLEEP_STEPS && this.wrong && this.landed && this.again < 2) (this.again++, (this.down = HINGE_REST[0]), (this.still = 0));
     if ((this.still >= SLEEP_STEPS && this.age > SLEEP_AFTER) || this.age > MAX_AGE) {
       this.awake = false;
       q.set(p);
@@ -370,8 +387,8 @@ export class Ragdoll {
     out[o + 2] = r[b + 6] * x + r[b + 7] * y + r[b + 8] * z;
   }
 
-  /** The joints' limits: the head on its shoulders, knees and elbows bending one way. */
-  private limits(): void {
+  /** The joints' limits: the head on its shoulders, knees and elbows bending one way (put right by `turn` rad and `lift` m at most). */
+  private limits(turn: number, lift: number): void {
     const p = this.p, q = this.q, t = this.tmp;
     // The head: within about 55 degrees of the chest's line.
     let cx = p[NECK * 3] - p[CHEST * 3], cy = p[NECK * 3 + 1] - p[CHEST * 3 + 1], cz = p[NECK * 3 + 2] - p[CHEST * 3 + 2];
@@ -386,6 +403,7 @@ export class Ragdoll {
         p[HEAD * 3] += cx * fix; p[HEAD * 3 + 1] += cy * fix; p[HEAD * 3 + 2] += cz * fix;
       }
     }
+    this.wrong = false;
     // Knees and elbows: bent the wrong way past straight, the lower bone turns back to straight.
     const axis0 = this.axis0;
     for (let h = 0; h < HINGES.length; h++) {
@@ -408,18 +426,40 @@ export class Ragdoll {
       const vl = Math.hypot(vx, vy, vz);
       // The lower bone in those three directions: along the upper one, back, along the axis. A few
       // degrees past straight is fine (lying flat, a straight leg rests a little past straight).
-      let sU = vx * ux + vy * uy + vz * uz;
-      const sB = vx * bx + vy * by + vz * bz, sA = vx * ax + vy * ay + vz * az;
-      if (sB >= -HINGE_GIVE * vl) continue;
-      if (sU < 0) sU = vl; // folded back the wrong way: straight on
-      // Its back part taken out, turned about the joint with its length kept (so the sticks don't fight it).
-      let wx = ux * sU + ax * sA, wy = uy * sU + ay * sA, wz = uz * sU + az * sA;
+      const sU = vx * ux + vy * uy + vz * uz;
+      let sB = vx * bx + vy * by + vz * bz, sA = vx * ax + vy * ay + vz * az;
+      const bent = Math.hypot(sA, sB) / vl;
+      if (sB < -0.15 * vl) this.wrong = true;
+      if (turn <= 0) continue;
+      if (bent > 0.35) {
+        // Bent: it goes round the upper bone, as far as the hip or the shoulder turns. (Folded and past that, it was put
+        // straight; and with no such end the legs came to lie bent out sideways from the knee.)
+        const end = h < 2 ? HIP : SHOULDER, round = Math.atan2(sA, sB);
+        const most = Math.min(Math.acos(-HINGE_GIVE / bent), end + (1.92 - end) * Math.max(0, 1 - (bent - 0.35) / 0.15));
+        if (Math.abs(round) <= most) continue;
+        sB = Math.cos(most) * bent * vl;
+        sA = Math.sin(most) * bent * vl * (round < 0 ? -1 : 1);
+      } else if (sB >= -HINGE_GIVE * vl) continue;
+      else sB = 0; // its back part taken out
+      // Turned about the joint with its length kept (so the sticks don't fight it).
+      let wx = ux * sU + bx * sB + ax * sA, wy = uy * sU + by * sB + ay * sA, wz = uz * sU + bz * sB + az * sA;
       const wl = Math.hypot(wx, wy, wz);
       if (wl < 1e-6) continue;
       wx *= vl / wl; wy *= vl / wl; wz *= vl / wl;
+      // Far past it (the body rolled over a folded knee, and its back is all at once the other side): there in a few steps.
+      // Put right in one, the foot leapt half a metre in a frame, in two falls out of three.
+      for (let way = 0; way < 2; way++) {
+        const e = (wx * vx + wy * vy + wz * vz) / (vl * vl);
+        if (e < Math.cos(turn)) {
+          const far = Math.acos(Math.max(-1, e)), k = 1 / Math.max(1e-6, Math.sin(far)), i = Math.sin(far - turn) * k, j = Math.sin(turn) * k;
+          wx = vx * i + wx * j; wy = vy * i + wy * j; wz = vz * i + wz * j;
+        }
+        if (way || bent <= 0.35 || p[b * 3 + 1] + wy >= this.tops[c]) break;
+        wx = ux * vl; wy = uy * vl; wz = uz * vl; // the floor is in the way round: it opens instead, until it is straight enough
+      }
       // Not into the floor: there the joint goes up instead (a knee lifts off the ground, the foot
       // stays on it), so the two don't push each other back and forth.
-      const under = this.tops[c] - (p[b * 3 + 1] + wy);
+      const under = Math.min(lift, this.tops[c] - (p[b * 3 + 1] + wy));
       if (under > 0) {
         p[b * 3 + 1] += under;
         q[b * 3 + 1] += under;
@@ -484,10 +524,10 @@ export class Ragdoll {
   /**
    * Every part's turn since the start, from the points now. A limb carries on from its own last turn:
    * turned along with its parent since then, then the shortest way onto where it points now. Each
-   * of those turns is small (so it never jumps, even with an arm over the head), and a limb keeps
-   * the twist it had.
+   * of those turns is small (so it never jumps, even with an arm over the head). `most`: how far an upper
+   * one turns about its own length at most (rad), 0 between two steps; the lower one goes with it.
    */
-  private pose(): void {
+  private pose(most = 0): void {
     const p = this.p, r = this.rot, old = this.rotOld, t = this.tmp, m = this.m3;
     old.set(r);
     SEG_DEF.forEach(([o, e, parent, s0, s1], s) => {
@@ -508,6 +548,7 @@ export class Ragdoll {
         for (let j = 0; j < 3; j++) m[i * 3 + j] = r[pk + i * 3] * old[pk + j * 3] + r[pk + i * 3 + 1] * old[pk + j * 3 + 1] + r[pk + i * 3 + 2] * old[pk + j * 3 + 2];
       }
       mul3(m, 0, old, k, m, 9);
+      if (LOWER.includes(s)) for (let i = 0; i < 9; i++) m[9 + i] = r[pk + i]; // a shin or a forearm: on its hinge, whatever way it came
       // Where that carries the start direction, then the shortest turn onto the direction now.
       const d = this.d0;
       t[0] = m[9] * d[s * 3] + m[10] * d[s * 3 + 1] + m[11] * d[s * 3 + 2];
@@ -516,7 +557,42 @@ export class Ragdoll {
       const l = Math.hypot(ux, uy, uz) || 1;
       arc(t[0], t[1], t[2], ux / l, uy / l, uz / l, t, 9);
       mul3(t, 9, m, 9, r, k);
+      if (most && s in HINGE_OF) this.roll(s, HINGE_OF[s], ux / l, uy / l, uz / l, most);
     });
+  }
+
+  /**
+   * An upper part `s` (along unit u) turned about its own length: bent, so that the joint `h` at its end bends across its
+   * hinge; straight, as the body carries it. (It kept the twist it happened to come by, and the drawn knees lay bent
+   * sideways or backwards, by 50 degrees in half the falls.)
+   */
+  private roll(s: number, h: number, ux: number, uy: number, uz: number, most: number): void {
+    const p = this.p, r = this.rot, t = this.tmp, a = this.axis0, m = this.m3;
+    const [, b, c, seg] = HINGES[h];
+    this.turned(s, a[h * 3], a[h * 3 + 1], a[h * 3 + 2], t, 0);
+    this.turned(seg, a[h * 3], a[h * 3 + 1], a[h * 3 + 2], t, 3);
+    for (let o = 0; o < 6; o += 3) {
+      const along = t[o] * ux + t[o + 1] * uy + t[o + 2] * uz;
+      t[o] -= ux * along; t[o + 1] -= uy * along; t[o + 2] -= uz * along;
+    }
+    const tl = Math.hypot(t[3], t[4], t[5]);
+    const vx = p[c * 3] - p[b * 3], vy = p[c * 3 + 1] - p[b * 3 + 1], vz = p[c * 3 + 2] - p[b * 3 + 2];
+    const vl = Math.hypot(vx, vy, vz) || 1;
+    const x = (uy * vz - uz * vy) / vl, y = (uz * vx - ux * vz) / vl, z = (ux * vy - uy * vx) / vl;
+    const xl = Math.hypot(x, y, z);
+    let bent = Math.min(1, Math.max(0, (xl - 0.15) / 0.3));
+    if (tl > 0.35 && x * t[3] + y * t[4] + z * t[5] < -0.5 * xl * tl) bent = 0; // the wrong way, on its way back
+    const kt = ((1 - bent) * Math.min(1, Math.max(0, (tl - 0.2) / 0.3))) / (tl || 1), kx = bent / (xl || 1);
+    const gx = t[3] * kt + x * kx, gy = t[4] * kt + y * kx, gz = t[5] * kt + z * kx;
+    if (Math.hypot(gx, gy, gz) < 0.1) return;
+    const off = Math.atan2((t[1] * gz - t[2] * gy) * ux + (t[2] * gx - t[0] * gz) * uy + (t[0] * gy - t[1] * gx) * uz, t[0] * gx + t[1] * gy + t[2] * gz);
+    const by = Math.max(-most, Math.min(most, off * 0.3));
+    const cs = Math.cos(by), sn = Math.sin(by), v = 1 - cs;
+    m[0] = cs + ux * ux * v; m[1] = ux * uy * v - uz * sn; m[2] = ux * uz * v + uy * sn;
+    m[3] = uy * ux * v + uz * sn; m[4] = cs + uy * uy * v; m[5] = uy * uz * v - ux * sn;
+    m[6] = uz * ux * v - uy * sn; m[7] = uz * uy * v + ux * sn; m[8] = cs + uz * uz * v;
+    for (let i = 0; i < 9; i++) m[9 + i] = r[s * 9 + i];
+    mul3(m, 0, m, 9, r, s * 9);
   }
 
   /**

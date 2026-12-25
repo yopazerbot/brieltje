@@ -35,6 +35,8 @@ const KEEP = 1; // s a blow is kept for the fall it may cause (the word that the
 const UP_AGAIN = 0.5; // s from where they lay to the pose they get up in
 const SQUAT = 0.38; // s of it on bent knees: the feet under them first, then up
 const FAR = 90; // m: further off the recorded fall does
+const TOES = 0.1; // m from the joint of the toes to their tip
+const UNDER = -0.005; // m: where that is to the ground with a foot standing flat (it goes on along the line from the ankle)
 
 /** The solver's names for this skeleton's joints (PART_BONES' order). */
 const JOINTS: Record<string, string> = {
@@ -90,6 +92,11 @@ export function limping(body: Body, figure: THREE.SkinnedMesh, low: () => boolea
   const frames = new Float32Array(SEGS * 16);
   const segs = Array.from({ length: SEGS }, () => new THREE.Matrix4());
   const pose = body.animate.bind(body);
+  // The feet, as the solver has none (they hang from the shins): each with the joint of its toes and its shin.
+  const feet = ['L', 'R'].flatMap((s) => {
+    const m = at.get(byName.get(`Foot${s}`)!), shin = at.get(byName.get(`LowerLeg${s}`)!), toe = byName.get(`Toe${s}`);
+    return m && shin && toe?.parent === m.bone ? [{ m, shin, toe, by: 0 }] : [];
+  });
   let rag: Ragdoll | null = null;
   let pushed = false; // it fell with a blow known
   let held = false; // the bones are where the solver put them, not where `animate` did
@@ -135,10 +142,38 @@ export function limping(body: Body, figure: THREE.SkinnedMesh, low: () => boolea
     // The knees give, so the body doesn't stand balanced on stiff legs.
     rag.push(fx * 0.8, 0, fz * 0.8, { x: pts[0], y: pts[1] - 0.45, z: pts[2] }, 0.25, 0);
     figure.frustumCulled = false; // it may come to lie outside its ball
+    for (const f of feet) f.by = 0;
+  };
+
+  /** A foot with its toes in the ground, as with someone on their knees or on their front: turned about its ankle until they lie on it,
+   * stretched along the shin, or bent up if that is much nearer. */
+  const layFoot = (f: (typeof feet)[number], ease: number): void => {
+    const now = f.m.now;
+    _p.setFromMatrixPosition(now);
+    _p2.copy(f.toe.position).applyMatrix4(now).sub(_p);
+    const reach = _p2.length() + TOES;
+    _p2.normalize(); // from the ankle to the toes
+    _s.setFromMatrixPosition(f.shin.now).sub(_p).normalize().negate(); // on along the shin: stretched all the way
+    const c = _p2.dot(_s), si = Math.sqrt(Math.max(0, 1 - c * c));
+    if (si < 0.1) return;
+    const low = (world!.groundAt(_p.x + _p2.x * reach, _p.z + _p2.z * reach, _p.y, 0.1).y + UNDER - _p.y) / reach;
+    let by = 0;
+    if (_p2.y < low) {
+      // Turned by x towards the shin's line the toes are at y cos x + k sin x: as far as brings them up to `low`, either way round.
+      const k = (_s.y - _p2.y * c) / si, top = Math.PI + Math.atan2(-k, -_p2.y), up = Math.acos(Math.max(-1, Math.min(1, low / Math.hypot(_p2.y, k))));
+      const on = Math.min(top - up, Math.acos(c)), back = 2 * Math.PI - top - up;
+      by = back < on * 0.5 ? -Math.min(back, 0.6) : on;
+    }
+    f.by += (by - f.by) * ease;
+    if (Math.abs(f.by) < 1e-3) return;
+    _q.setFromAxisAngle(_p2.cross(_s).divideScalar(si), f.by);
+    _m.makeRotationFromQuaternion(_q);
+    now.setPosition(0, 0, 0).premultiply(_m).setPosition(_p);
   };
 
   /** The bones to where the solver has their parts. */
-  const lay = (): void => {
+  const lay = (dt: number): void => {
+    const ease = 1 - Math.exp(-14 * dt);
     rag!.frames(frames);
     segs.forEach((s, i) => s.fromArray(frames, i * 16));
     moved[0].bone.parent!.updateWorldMatrix(true, false);
@@ -150,6 +185,7 @@ export function limping(body: Body, figure: THREE.SkinnedMesh, low: () => boolea
         m.now.compose(_p.lerp(_p2, m.bend), _q.slerp(_q2, m.bend), _s);
       }
       const parent = m.bone.parent!;
+      for (const f of feet) if (f.m === m) layFoot(f, ease);
       const up = at.get(parent)?.now ?? (parent.updateWorldMatrix(true, false), parent.matrixWorld);
       _m.copy(up).invert().multiply(m.now).decompose(m.bone.position, m.bone.quaternion, _s);
     }
@@ -190,7 +226,7 @@ export function limping(body: Body, figure: THREE.SkinnedMesh, low: () => boolea
     for (const m of moved) m.p.copy(m.bone.position), m.q.copy(m.bone.quaternion);
     held = true;
     if (rag) {
-      lay();
+      lay(dt);
       for (const m of moved) m.lieP.copy(m.bone.position), m.lieQ.copy(m.bone.quaternion);
       body.lies = { x: rag.p[0], y: rag.lowest(), z: rag.p[2] };
       return;
