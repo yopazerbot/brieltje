@@ -1,10 +1,10 @@
-// The dart boards, the pool table, the table football and the drums together (server/toyTables.mjs): who may play, from where, how often, and what the others hear.
+// The dart boards, the pool table, the table football, the drums and the keyboard together (server/toyTables.mjs): who may play, from where, how often, and what the others hear.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { FAR, PULL_MS, START } from '../shared/darts.mjs';
 import { Kicker, OWN, RODS, SLIDE, SPIN, WRAP } from '../shared/kicker.mjs';
 import { FULL, Pool, TOP, WAY } from '../shared/poolGame.mjs';
-import { BOARDS, DRUMS, KICKERS, POOLS, throwSpot } from '../shared/toyPlaces.mjs';
+import { BOARDS, DRUMS, KEYBOARDS, KICKERS, POOLS, throwSpot } from '../shared/toyPlaces.mjs';
 import { ToyTables } from './toyTables.mjs';
 
 const board = BOARDS[0];
@@ -440,4 +440,66 @@ test('drums: who walks off, drives off or sits there in silence for three minute
   toys.tick(279_000);
   assert.equal(take().filter((m) => m.s && !m.s.p.length).length, 0);
   gone('silent', 280_001);
+});
+
+/** With these players at the keyboard: the first behind it, the others before it. */
+function atKeys(...names) {
+  const g = setUp(...names);
+  const at = KEYBOARDS[0];
+  const [s, c] = [Math.sin(at.yaw), Math.cos(at.yaw)];
+  const put = (n, behind) => Object.assign(g.game.players.get(n).state, { x: at.x + s * behind, z: at.z + c * behind, y: at.floor });
+  names.forEach((n, i) => put(n, i ? -1.5 : 0.56));
+  return { ...g, put, say: (n, m, now) => g.toys.hear(n, g.game.players.get(n), { t: 'toy', at: at.id, ...m }, now) };
+}
+
+test('keyboard: keys down and up go to whoever is near, and who comes later hears which voice it has', () => {
+  const { say, take, toys, game } = atKeys('ann', 'ben');
+  assert.ok(say('ann', { do: 'join' }, 1000));
+  assert.equal(say('ben', { do: 'join' }, 1000), false, 'one at a time');
+  assert.deepEqual(take().map((m) => m.s), [{ p: [['ann']], v: 0 }, { p: [['ann']], v: 0 }]);
+  const v = [2, 100, 0, 60, 72, 40, 64, 72, 0, 60, 0, 210, 64, 0, 3];
+  assert.ok(say('ann', { do: 'notes', v }, 1200));
+  assert.deepEqual(take(), [{ to: 'ben', t: 'toy', at: KEYBOARDS[0].id, e: ['ann', v] }]);
+  assert.equal(say('ben', { do: 'notes', v }, 1300), false, 'who does not play is not heard');
+  game.players.set('cis', { ws: 'cis', alive: true, state: { ...game.players.get('ben').state } });
+  toys.tick(2000);
+  assert.deepEqual(take().filter((m) => m.to === 'cis').map((m) => m.s), [{ p: [['ann']], v: 2 }]);
+});
+
+test('keyboard: no other keys than it has, and not from afar', () => {
+  const { say, take, put } = atKeys('ann', 'ben');
+  say('ann', { do: 'join' }, 1000);
+  take();
+  let now = 2000;
+  for (const v of [[35, 50, 0], [97, 50, 0], [4, 50, 0], [0, 0, 0], [60, 101, 0], [60, 50, -1], [60.5, 50, 0], ['60', 50, 0]]) assert.equal(say('ann', { do: 'notes', v }, (now += 200)), false, String(v));
+  put('ann', 2.2);
+  assert.equal(say('ann', { do: 'notes', v: [60, 50, 0] }, (now += 200)), false, 'from across the stage');
+  put('ann', 0.56);
+  assert.ok(say('ann', { do: 'notes', v: [60, 50, 0] }, (now += 200)));
+  assert.equal(take().length, 1);
+});
+
+test('keyboard: 34 sounds a second go on, 48 at once after a hitch', () => {
+  const { say } = atKeys('ann', 'ben');
+  say('ann', { do: 'join' }, 1000);
+  const v = Array.from({ length: 6 }, (_, i) => [60 + i, 50, 0, 60 + i, 0, 1]).flat();
+  let went = 0;
+  for (let i = 0; i < 8; i++) went += say('ann', { do: 'notes', v }, 5000) ? 12 : 0;
+  assert.equal(went, 48);
+  // Ten times as fast as anyone plays, for ten seconds.
+  went = 0;
+  for (let t = 10_000; t < 20_000; t += 30) went += say('ann', { do: 'notes', v }, t) ? 12 : 0;
+  assert.ok(went <= 48 + 340 && went > 300, `${went} in 10 s`);
+});
+
+test('drums and keyboard: two play together', () => {
+  const g = atKeys('ann', 'ben');
+  const [s, c] = [Math.sin(drums.yaw), Math.cos(drums.yaw)];
+  Object.assign(g.game.players.get('ben').state, { x: drums.x + s * 0.5, z: drums.z + c * 0.5, y: drums.floor });
+  assert.ok(g.say('ann', { do: 'join' }, 1000));
+  assert.ok(g.toys.hear('ben', g.game.players.get('ben'), { t: 'toy', at: drums.id, do: 'join' }, 1000));
+  g.take();
+  assert.ok(g.say('ann', { do: 'notes', v: [60, 72, 0] }, 1200));
+  assert.ok(g.toys.hear('ben', g.game.players.get('ben'), { t: 'toy', at: drums.id, do: 'notes', v: [0, 80, 0] }, 1200));
+  assert.deepEqual(g.take().map((m) => [m.to, m.at, m.e]), [['ben', KEYBOARDS[0].id, ['ann', [60, 72, 0]]], ['ann', drums.id, ['ben', [0, 80, 0]]]]);
 });

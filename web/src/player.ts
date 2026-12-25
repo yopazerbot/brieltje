@@ -505,7 +505,7 @@ export class Player {
     this.yaw += h.turn ?? 0;
     this.pitch += h.nod ?? 0;
     this.ground = { y: h.feet, mat: h.mat, name: this.world.groundAt(h.x, h.z, h.feet, STEP_UP).name }; // the room it is in keeps its name, and its light
-    this.crouching = !!h.sitting || input.downHeld;
+    this.crouching = !!h.sitting || (input.downHeld && !h.upright);
     this.crouchT += ((this.crouching ? 1 : 0) - this.crouchT) * (1 - Math.exp(-dt * 12));
     const low = this.crouchT * 0.5;
     const sat = h.sitting || h.fold !== undefined;

@@ -31,9 +31,14 @@ export class Sends {
   take(t: number): number[] | null {
     if (!this.notes.length || t - this.sent < EVERY) return null;
     this.sent = t;
+    return this.all();
+  }
+
+  /** All that is left, at once. */
+  all(): number[] | null {
     const v = this.notes;
     this.notes = [];
-    return v;
+    return v.length ? v : null;
   }
 
   clear(): void {

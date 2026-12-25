@@ -72,6 +72,9 @@ export interface FrameInput {
   fireHeld: boolean;
   /** Weapon key 1 to 4 pressed this frame (0: none) */
   weaponSlot: number;
+  /** The number keys 0 to 9, a bit each: down now, and gone down since the last frame (the keyboard in the café, toys/keys.ts) */
+  digits: number;
+  digitsPressed: number;
   /** X or Delete (Circle on the controller): back out of the menu with a controller, close the feedback card */
   deletePressed: boolean;
   /** Next (+1) or previous (-1) weapon: mouse wheel, D-pad up/down, L1; 2 = Q, back to the last one */
@@ -101,7 +104,7 @@ export interface FrameInput {
 export const NO_INPUT: FrameInput = {
   moveX: 0, moveY: 0, lookX: 0, lookY: 0, mouseX: 0, mouseY: 0, sprint: false, walk: false,
   jumpPressed: false, jumpHeld: false, downHeld: false, lookBackHeld: false, clickPressed: false, usePressed: false, useHeld: false, aimHeld: false, steadyHeld: false, reloadPressed: false, reloadHeld: false,
-  menuPressed: false, fpsPressed: false, confirmPressed: false, squarePressed: false, scopePressed: false, viewPressed: false, speedStep: 0, tabStep: 0, navX: 0, navY: 0, scoreHeld: false, mapPressed: false, fireHeld: false, weaponSlot: 0, weaponCycle: 0, throwPressed: false, throwHeld: false, whistlePressed: false, deletePressed: false, anyPadButton: false,
+  menuPressed: false, fpsPressed: false, confirmPressed: false, squarePressed: false, scopePressed: false, viewPressed: false, speedStep: 0, tabStep: 0, navX: 0, navY: 0, scoreHeld: false, mapPressed: false, fireHeld: false, weaponSlot: 0, digits: 0, digitsPressed: 0, weaponCycle: 0, throwPressed: false, throwHeld: false, whistlePressed: false, deletePressed: false, anyPadButton: false,
   throttle: 0, brake: 0, steer: 0,
 };
 
@@ -150,6 +153,7 @@ export class Input {
   private sprintSwitch = new Switch(); // press once instead of holding (Settings)
   private aimSwitch = new Switch();
   private slot = 0;
+  private digits = 0; // number keys pressed since the last frame, however short
   private keyDelete = false;
   private keyScope = false;
   private keyThrow = false;
@@ -179,8 +183,12 @@ export class Input {
       if (e.code === 'Space' && !e.repeat) this.keyJump = true;
       if (e.code === 'KeyE' && !e.repeat) this.keyUse = true;
       if (e.code === 'KeyR' && !e.repeat) this.keyReload = true;
-      const digit = /^(?:Digit|Numpad)([1-8])$/.exec(e.code);
-      if (digit && !e.repeat) this.slot = Number(digit[1]);
+      const digit = /^(?:Digit|Numpad)(\d)$/.exec(e.code);
+      if (digit && !e.repeat) {
+        const n = Number(digit[1]);
+        if (n >= 1 && n <= 8) this.slot = n;
+        this.digits |= 1 << n;
+      }
       if (e.code === 'KeyQ' && !e.repeat) this.cycle = 2;
       if (e.code === 'KeyG' && !e.repeat) this.keyThrow = true;
       if (e.code === 'KeyB' && !e.repeat) this.keyScope = true;
@@ -246,16 +254,17 @@ export class Input {
       mouseX: this.mouseX, mouseY: this.mouseY,
       menuPressed: this.keyMenu, fpsPressed: this.keyFps, jumpPressed: this.keyJump,
       clickPressed: this.click, usePressed: this.keyUse, reloadPressed: this.keyReload, aimHeld: this.rightHeld,
-      fireHeld: this.leftHeld && document.pointerLockElement === this.canvas, weaponSlot: this.slot, weaponCycle: this.cycle,
+      fireHeld: this.leftHeld && document.pointerLockElement === this.canvas, weaponSlot: this.slot, weaponCycle: this.cycle, digitsPressed: this.digits,
       deletePressed: this.keyDelete, throwPressed: this.keyThrow, scopePressed: this.keyScope, viewPressed: false, whistlePressed: this.keyWhistle,
     };
     this.keyDelete = this.keyThrow = this.keyScope = this.keyWhistle = false;
-    this.slot = this.cycle = 0;
+    this.slot = this.cycle = this.digits = 0;
     this.mouseX = this.mouseY = 0;
     this.keyMenu = this.keyFps = this.keyJump = this.keyUse = this.keyReload = this.click = false;
 
     // Keyboard
     const k = (c: string) => this.keys.has(c);
+    for (let n = 0; n < 10; n++) if (k(`Digit${n}`) || k(`Numpad${n}`)) out.digits |= 1 << n;
     out.moveY += (k('KeyW') || k('ArrowUp') ? 1 : 0) - (k('KeyS') || k('ArrowDown') ? 1 : 0);
     out.moveX += (k('KeyD') || k('ArrowRight') ? 1 : 0) - (k('KeyA') || k('ArrowLeft') ? 1 : 0);
     const shift = k('ShiftLeft') || k('ShiftRight');

@@ -4,8 +4,8 @@ import type { Answer, Ask } from './bandWorker';
 import type { At } from './tones';
 
 /**
- * What is played on the Sparrenhof's stage as it is heard (toys/drums.ts). The sounds are worked out beside the game (toys/bandWorker.ts, bandSynth.ts) the first time someone comes near; each instrument is heard from
- * where it stands. All of it goes through one gate: never louder than a band in a hall may be, however many play at once,
+ * What is played on the Sparrenhof's stage as it is heard (toys/drums.ts, keys.ts). The sounds are worked out beside the
+ * game (toys/bandWorker.ts, bandSynth.ts) the first time someone comes near; each instrument is heard from where it stands. All of it goes through one gate: never louder than a band in a hall may be, however many play at once,
  * dull in the other rooms, a murmur through the walls outside and nothing further on.
  */
 
@@ -76,11 +76,16 @@ class Band {
   /** The kit's sounds and those of the people who clap, or a voice's, made beforehand. */
   kit(): void {
     for (const part of KIT) for (let way = 0; way < WAYS; way++) this.ask({ id: `${part}${way}`, rate: RATE, part, way });
-    for (let who = 0; who < CLAPS; who++) this.ask({ id: `clap${who}`, rate: RATE, who });
+    this.people();
   }
 
   voice(voice: Voice): void {
     for (let n = LOW; n <= HIGH; n += THIRD) this.ask({ id: `${voice}${n}`, rate: RATE, voice, n });
+    this.people();
+  }
+
+  private people(): void {
+    for (let who = 0; who < CLAPS; who++) this.ask({ id: `clap${who}`, rate: RATE, who });
   }
 
   /** Whether that part or key can sound yet */

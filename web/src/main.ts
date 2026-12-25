@@ -5282,6 +5282,7 @@ renderer.setAnimationLoop((now: number) => {
       const pressed = frame.usePressed ? 'usePressed' : 'clickPressed';
       if (hand.use() !== false) frame[pressed] = false;
     }
+    if (toys?.play.busy) frame.weaponSlot = frame.weaponCycle = 0; // the number keys play the café's keyboard
     if (action && !dead && !inCar) {
       if (frame.weaponSlot) weapon.selectSlot(frame.weaponSlot);
       if (frame.weaponCycle) weapon.cycle(frame.weaponCycle === 2 ? 0 : frame.weaponCycle);

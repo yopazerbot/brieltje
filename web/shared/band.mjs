@@ -1,6 +1,6 @@
-// What is played on the Sparrenhof's stage, as the page (web/src/toys/drums.ts) and the server (server/toyTables.mjs) both
-// have it: what a message with music may hold, and who sits where. What an instrument sounds like is the page's own affair:
-// a message only says which part of it, how hard and when.
+// What is played on the Sparrenhof's stage, as the page (web/src/toys/drums.ts, keys.ts) and the server
+// (server/toyTables.mjs) both have it: what a message with music may hold, and who sits where. What an instrument sounds
+// like is the page's own affair: a message only says which part of it, how hard and when.
 
 /** The kit's parts and the keyboard's voices, by number (toys/bandSynth.ts KIT, VOICES); its keys as every keyboard counts them (60: the middle C). */
 export const PARTS = 10;

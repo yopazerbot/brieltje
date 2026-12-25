@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { BOARDS, DRUMS, DRUMS_EDGE, KICKER_EDGE, KICKERS, POOL_EDGE, POOLS, throwSpot, toTable } from '../../shared/toyPlaces.mjs';
+import { BOARDS, DRUMS, DRUMS_EDGE, KEYBOARDS, KEYS_EDGE, KICKER_EDGE, KICKERS, POOL_EDGE, POOLS, throwSpot, toTable } from '../../shared/toyPlaces.mjs';
 import type { Control } from '../shortcuts';
 import type { AtPlay, Held, Rider, ToyInput } from './held';
 import type { Floors } from './perch';
@@ -7,9 +7,10 @@ import type { Floors } from './perch';
 /**
  * The games with a place of their own (Yoshi, 24 Dec 2026: "fun but in-theme things to include in the game for people to
  * interact with"): the dart boards in the cafés (toys/darts.ts), the pool table (toys/pool.ts), the table football
- * (toys/kicker.ts) and the drums on the Sparrenhof's stage (toys/drums.ts). This knows where they are, fetches a game's
- * code the first time you come near it, offers it to you as you stand there and hands you over to it while you play. Alone
- * the page runs the game itself; together the server does (server/toyTables.mjs) and everyone near sees it.
+ * (toys/kicker.ts), and the drums and the keyboard on the Sparrenhof's stage (toys/drums.ts, keys.ts). This knows where
+ * they are, fetches a game's code the first time you come near it, offers it to you as you stand there and hands you over
+ * to it while you play. Alone the page runs the game itself; together the server does (server/toyTables.mjs) and everyone
+ * near sees it.
  */
 
 /** A game's own camera: where, its turn, how wide (degrees, top to bottom), and how much of it there is (0 to 1). */
@@ -66,9 +67,9 @@ export interface Table {
   dispose(): void;
 }
 
-export type Kind = 'darts' | 'pool' | 'kicker' | 'drums';
+export type Kind = 'darts' | 'pool' | 'kicker' | 'drums' | 'keys';
 /** What only one can do at a time: nobody joins them */
-type Alone = 'drums';
+type Alone = 'drums' | 'keys';
 /** The line at a game (src/i18n.ts) */
 export type Offered = `${Exclude<Kind, Alone>}.${'play' | 'join' | 'full'}` | `${Alone}.${'play' | 'full'}`;
 /** Where it is; whether someone standing there and looking `yaw` is offered it; and its game, fetched once you are near. */
@@ -114,6 +115,7 @@ const PLACES: Place[] = [
   ...POOLS.map((b): Place => ({ id: b.id, kind: 'pool', x: b.x, z: b.z, floor: b.floor, offers: beside(b, POOL_EDGE), make: async (deps) => new (await import('./pool')).PoolTable(b, deps) })),
   ...KICKERS.map((b): Place => ({ id: b.id, kind: 'kicker', x: b.x, z: b.z, floor: b.floor, offers: beside(b, KICKER_EDGE), make: async (deps) => new (await import('./kicker')).KickerCorner(b, deps) })),
   ...DRUMS.map((b): Place => ({ id: b.id, kind: 'drums', x: b.x, z: b.z, floor: b.floor, afar: TOLD, offers: beside(b, DRUMS_EDGE), make: async (deps) => new (await import('./drums')).DrumCorner(b, deps) })),
+  ...KEYBOARDS.map((b): Place => ({ id: b.id, kind: 'keys', x: b.x, z: b.z, floor: b.floor, afar: TOLD, offers: beside(b, KEYS_EDGE), make: async (deps) => new (await import('./keys')).KeyCorner(b, deps) })),
 ];
 
 export class Play {
@@ -156,8 +158,13 @@ export class Play {
   look(p: { x: number; z: number; feet: number; yaw: number }, speed: number): Place | null {
     this.near = null;
     if (this.at || speed > 1.6) return null;
+    let least = Infinity;
     for (const s of PLACES) {
-      if (Math.abs(p.feet - s.floor) < 0.6 && this.tables.get(s.id) && s.offers(p)) this.near = s;
+      if (Math.abs(p.feet - s.floor) > 0.6 || !this.tables.get(s.id) || !s.offers(p)) continue;
+      // Two side by side on the stage: the one you look at.
+      const to = Math.atan2(p.x - s.x, p.z - s.z) - p.yaw;
+      const off = Math.abs(Math.atan2(Math.sin(to), Math.cos(to)));
+      if (off < least) [least, this.near] = [off, s];
     }
     return this.near;
   }

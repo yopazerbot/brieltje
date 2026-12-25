@@ -28,6 +28,9 @@ export interface ToyInput {
   downHeld: boolean;
   fireHeld: boolean;
   aimHeld: boolean;
+  /** The number keys, a bit each: down now, and gone down since the last frame */
+  digits: number;
+  digitsPressed: number;
 }
 
 /** A frame in a toy's hands. */
@@ -52,6 +55,8 @@ export interface Held {
   done?: boolean;
   /** Thrown up in the air: jump held is no wish to fly until you stand again */
   thrown?: boolean;
+  /** The down key is one of its own: nobody crouches */
+  upright?: boolean;
   /** Letting go of someone who sat: how far their feet still come down under them, to stand (m) */
   fold?: number;
 }

@@ -1,10 +1,11 @@
 import { DRUMS } from '../../shared/toyPlaces.mjs';
 import type { Where } from './bandSound';
 import { offPlan, onPlan, wayRound, type Round } from './round';
+import type { At } from './tones';
 
 /**
- * The stage in the Sparrenhof's party hall, for what is played there (toys/drums.ts, keys.ts, party.ts): where someone
- * hears it from, and the way of a player to their place behind an instrument and out again.
+ * The stage in the Sparrenhof's party hall, for what is played there (toys/drums.ts, keys.ts): where someone hears it
+ * from, who listens, and the way of a player to their place behind an instrument and out again.
  */
 
 /** The hall and the whole building on the drums' own plan (x to their player's right, z towards the player), m; how high the hall is over the stage */
@@ -13,8 +14,11 @@ const HOUSE = [[-5.65, 21.3], [-14.6, 1.55]] as const;
 const HIGH = [-0.6, 3.2] as const;
 const D = { ...DRUMS[0], half: [0, 0] } as Round & { floor: number };
 
-/** Where people stand to listen: in the doors of the hall, along its wall and at the buffet (on the same plan) */
-export const PEOPLE = [[5.3, -7.5], [4.6, -5.2], [5.2, -10], [3.2, -6.5], [1.5, -8.5], [-2.5, -7], [4.8, -12], [0.5, -5.5], [-1, -10]] as const;
+/** Where people stand to listen: in the doors of the hall, along its wall and at the buffet (out of the same plan); their hands in the world */
+export const AUDIENCE: readonly At[] = [[5.3, -7.5], [4.6, -5.2], [5.2, -10], [3.2, -6.5], [1.5, -8.5], [-2.5, -7], [4.8, -12], [0.5, -5.5], [-1, -10]].map(([u, v]) => {
+  const [x, z] = offPlan(D, u, v);
+  return { x, y: D.floor + 1.15, z };
+});
 
 /** Where (x, y, z) is: in the hall, elsewhere in the café, or outside it and how far (m). */
 export function hearsFrom(x: number, y: number, z: number): [where: Where, off: number] {
