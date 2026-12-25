@@ -70,7 +70,7 @@ function placed(v, floor) {
   const turn = Math.atan2(-r.d[0], -r.d[1]);
   return {
     ...v, at: [x, z, floor + v.at[2], 'y'], look: [tx, floor + v.look[2], tz],
-    cast: v.cast?.map(([kind, u, d, yaw, clip, time, cols, up = 0]) => [kind, ...to(u, d), yaw + turn, clip, time, cols ?? {}, { y: floor + up }]),
+    cast: v.cast?.map(([kind, u, d, yaw, clip, time, cols, up = 0]) => [kind, ...to(u, d), yaw + turn, clip, time, cols ?? {}, { y: floor + up, indoors: true }]),
   };
 }
 
@@ -262,6 +262,11 @@ function inPage() {
     for (const [kind, x, z, yaw, clip, time, cols = {}, up = 0] of list) {
       const row = B.villagers.dressRow(KIND[kind], cols);
       if (!row) continue;
+      if (up.indoors) {
+        // As the cafés' own guests: no hat, scarf, bag or umbrella, and a shirt or a jumper instead of the coat (world/villagers.ts).
+        row.flags &= ~15;
+        if (kind === 'man' || kind === 'woman') B.villagers.lookOf[row.pal] = 1 + (B.villagers.lookOf[row.pal] % 2);
+      }
       extras.push({ kind: KIND[kind], x, z, y: typeof up === 'number' ? B.world.groundAt(x, z, 60, 0).y + up : up.y, yaw, scale: 1, clip, time, pal: row.pal, flags: row.flags, fade: 1 });
     }
     return extras.length;
@@ -364,20 +369,22 @@ function inPage() {
       Object.assign(r, { armed: id, canStart: true });
       r.showGates(eye.position);
     });
-  /** Zombies standing about: [kind, x, z, yaw, clip, seconds into it]. */
+  /** Zombies standing about: [kind, x, z, yaw, clip, seconds into it, y]. With `y` on a ladder, a gutter or a rope bridge (shared/climbs.json) and
+   *  no clip they climb, as in the game. */
   S.zombies = async (list) => {
     const Z = B.zombies, clips = new Map(), own = Z.clipFor;
     const clear = () => [...Z.zs.keys()].forEach((id) => Z.remove(id));
     clear();
     Z.clipFor = (z) => clips.get(z.id) ?? own.call(Z, z);
     undo.push(() => (clear(), (Z.clipFor = own)));
-    for (const [i, [kind, x, z, yaw, clip, time = 0]] of list.entries()) {
-      const one = Z.make({ id: 1000 + i * 4 + (i % 4), kind, x, z, yaw, act: 'walk', hp: 50, y: floor(x, z) });
+    Z.bringClimbers?.();
+    for (const [i, [kind, x, z, yaw, clip, time = 0, y]] of list.entries()) {
+      const one = Z.make({ id: 1000 + i * 4 + (i % 4), kind, x, z, yaw, act: 'walk', hp: 50, y: y ?? floor(x, z) });
       Object.assign(one, { fade: 1, time });
       Z.zs.set(one.id, one);
       if (Z.kinds[kind].rigs[0].clips.has(clip)) clips.set(one.id, clip);
     }
-    for (let i = 0; i < 40 && !Z.worn; i++) await pause(250);
+    for (let i = 0; i < 40 && !(Z.worn && (Z.climbers || !Z.bringClimbers)); i++) await pause(250);
   };
   /** Other players: [name, look, x, z, yaw, weapon ('' for none)]; drawn as their own page would send them. */
   S.players = (list) => {
