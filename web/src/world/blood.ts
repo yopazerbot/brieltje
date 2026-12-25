@@ -24,10 +24,9 @@ export const REACH = 3.5;
 const FALL = [0.3, 1.4] as const;
 /** At most so many a frame: a shotgun's eight pellets land together. */
 const A_FRAME = { splash: 3, wall: 2, ground: 1 };
-/** Drops on one zombie's clothes, and how big (m) */
+/** Drops on one zombie's clothes, their colour and how big (m) */
 const STAINS = 4;
-export const STAIN_SIZE = 0.17;
-export const STAIN = new THREE.Color('#4a0a07');
+const STAIN = { color: new THREE.Color('#4a0a07'), size: 0.17 };
 const FRESH = new THREE.Color('#640c08');
 const DRIED = new THREE.Color('#2c0d08');
 
@@ -87,6 +86,7 @@ export const bleeds = (flag: unknown, paint: boolean, shown: boolean): boolean =
 
 export class Blood {
   readonly mesh: THREE.InstancedMesh;
+  readonly stain = STAIN;
   private readonly deps: BloodDeps;
   private active = false;
   private marks: THREE.InstancedBufferAttribute;
@@ -196,7 +196,13 @@ export class Blood {
     this.marks.needsUpdate = true;
   }
 
-  /** Every frame. */
+  /** Every frame, as the game's state and your own settings have it now: whether there is blood on this page. */
+  step(dt: number, flag: unknown, paint: boolean, shown: boolean): boolean {
+    this.on = bleeds(flag, paint, shown);
+    this.update(dt);
+    return this.active;
+  }
+
   update(dt: number): void {
     clock.value += dt;
     Object.assign(this.left, A_FRAME);
