@@ -539,7 +539,11 @@ def air_of(light, head, more):
     of = rooms_at(head)
     lamps = balanced(light["probes_lamps"].astype(float), own_colours(head)[of.ravel()][:, None])
     a = np.concatenate([lamps, *[light[f"probes_{k}"].astype(float).mean(axis=2, keepdims=True) for k in LIGHTS[1:]]], axis=2).reshape(ny, nd, nu, 6, 6)
-    a[..., 3] *= np.array(more)[of][..., None]
+    d, u = np.meshgrid(*(head["probes"]["lo"][k] + np.arange(n) * head["probes"]["step"][k] for k, n in ((1, nd), (0, nu))), indexing="ij")
+    at = np.broadcast_to(np.stack([u, d], axis=-1), (ny, nd, nu, 2))
+    for room in np.unique(of):
+        mine = of == room
+        a[mine, :, 3] *= help_at(head, more, room, at[mine])[:, None]
     ok = light["valid"].reshape(ny, nd, nu).copy()
     every = a.sum(axis=(3, 4))                                    # next to no light at all: inside a basket or a box, whose foot of a wardrobe beside it went dark
     for room in np.unique(of):
@@ -689,6 +693,8 @@ def pack(work, path):
         r = lambda k, d: [round(float(v), d) for v in data[f"shell_{k}"][idx].ravel()]
         shell[room] = dict(p=r("P", 4), n=r("N", 4), t=r("T", 4), l=r("L", 5), m=[int(v) for v in data["shell_M"][idx]], a=[int(v) for v in data["shell_A"][idx]],
                            s=[round(float(v), 4) for v in tops[data["shell_S"][idx]].ravel()], i=[int(v) for v in tri.ravel()])
+        if "shell_J" in data and data["shell_J"][idx].any():
+            shell[room]["j"] = data["shell_J"][idx].ravel().tolist()
     round_ = [[mean_seen(work, i, "lamps"), round(mean_seen(work, i, "sky") * more[i], 5)] for i in range(len(rooms))]
     on = [head_.get("by_day", {}).get(r["key"], by_day(sky)) for r, (_, sky) in zip(rooms, round_)]
     air, air_scale = volume(air, air_rooms, on)

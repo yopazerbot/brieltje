@@ -1539,7 +1539,8 @@ const insides = new Insides({
         const elsewhere = [...avatars.group.children, ...cats.group.children].filter(({ position: { x, y, z } }) => !insides.sightAt(x, y + 0.2, z)?.seen); // a cat three rooms on
         const aside = (all ? [...scene.children.filter((o) => !inside.includes(o) && !o.userData.indoors && !(o as THREE.Light).isLight), ...elsewhere] : [farTrees.mesh, undergrowth.group, bikes.group, horses.group, villagers.group]).filter((o) => o.visible);
         for (const o of aside) o.visible = false;
-        tiles.withoutCopies(draw);
+        if (all) tiles.withoutCopies(draw);
+        else draw();
         for (const o of aside) o.visible = true;
       },
     },
@@ -5594,7 +5595,7 @@ renderer.setAnimationLoop((now: number) => {
   roomSound.update(dt, inside, player.ground.name, camera.position);
   weather.update(dt, camera.position, inside); // the rain round the eye (stopping at roofs), the wind, the street lamps
   keetLife.update(dt, camera.position, mood.night, !phone && quality !== 'low'); // the café's light and sounds (world/keet.ts)
-  sparrenhof?.update(dt, camera.position, mood.night, !phone && quality !== 'low', indoorLight); // the Sparrenhof's rooms (world/cafeRooms.ts)
+  for (const c of cafes) c.update(dt, camera.position, mood.night, !phone && quality !== 'low', indoorLight); // the Sparrenhof's rooms and the corner café's (world/cafeRooms.ts)
   insides.update(camera.position, mood.night, !phone && quality !== 'low', indoorLight, camera.getWorldDirection(villagerLook)); // the homes' rooms with their light (world/homeRooms.ts)
   ao.soften(cafes.some((c) => c.inside) ? 0.45 : insides.inRooms ? 0.12 : 1, dt); // a home's own light has its corners in it: on top of that this drew steps along the ceilings
   ao.spare(insides.lookedInto); // nor any in the lit rooms you look into from outside

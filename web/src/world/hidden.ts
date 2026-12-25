@@ -183,7 +183,7 @@ export class Hidden {
       wall.away = !wall.away;
       this.made++;
     }
-    const on = !this.off && this.houses.length > 0 && (camera as THREE.PerspectiveCamera).isPerspectiveCamera && this.ground(e[12], e[14]) - e[13] < DEEP;
+    const on = !this.off && !camera.userData?.behindGlass && this.houses.length > 0 && (camera as THREE.PerspectiveCamera).isPerspectiveCamera && this.ground(e[12], e[14]) - e[13] < DEEP;
     behind.walls = on ? this.from(e[12], e[13], e[14]) : null;
     behind.listing = !!behind.walls;
   }

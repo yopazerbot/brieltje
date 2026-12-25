@@ -193,6 +193,8 @@ function glassFor(scene: THREE.Scene, deps: NonNullable<HomeRoomsDeps['mirror']>
 export class HomeRooms {
   /** The room the eye is in, by the name its tool gave it; '' outside them */
   room = '';
+  /** Whether what stands in each of its rooms is drawn now: the furniture that can be moved goes by it too (world/furnishing.ts) */
+  private sights: Sight[] = [];
   /** The light that comes at the head there (irradiance, its strongest colour) */
   private bright = 0;
   /** Its flat mirrors (world/roomMirror.ts) */
@@ -375,7 +377,8 @@ export class HomeRooms {
       await idle(); // a room's cells a frame
     }
     // The walls, floors and ceilings of every room keep the sun out of the others, drawn or not: once more, for the shadow alone.
-    group.add(forShadow(mergeGeometries(shells.map(thickened)), `${id} walls for the sun`));
+    const walls = forShadow(mergeGeometries(shells.map(thickened)), `${id} walls for the sun`);
+    group.add(walls);
     const leaves = got.leaves.map((l) => {
       const m = mesh(bunchGeometry(l.bunch), 'things', null);
       m.raycast = () => {}; // the leaf's own block is found (world/doors.ts)
@@ -402,7 +405,7 @@ export class HomeRooms {
       // Its shaders on stand-ins, then its pictures onto the graphics chip a piece at a time: no frame waits for them.
       const aside = new THREE.Group();
       const seenUse = new Set<THREE.Material>();
-      for (const m of [...rooms.flatMap((r) => [...r.all, ...r.small]), ...leaves.map((l) => l.mesh), ...(panes.windows.length ? panes.windows : panes.doors.slice(0, 1).map((p) => p.mesh))]) {
+      for (const m of [...rooms.flatMap((r) => [...r.all, ...r.small]), ...leaves.map((l) => l.mesh), walls, ...(panes.windows.length ? panes.windows : panes.doors.slice(0, 1).map((p) => p.mesh))]) {
         if (seenUse.has(m.material as THREE.Material)) continue;
         seenUse.add(m.material as THREE.Material);
         const proxy = new THREE.Mesh(m.geometry, m.material);
@@ -527,6 +530,7 @@ export class HomeRooms {
     }
     if (!near) {
       this.room = '';
+      for (const s of this.sights) s.seen = false;
       this.mirrored(d, false);
       return;
     }

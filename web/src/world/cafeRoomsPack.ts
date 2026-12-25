@@ -191,10 +191,51 @@ function surface(groups: Group[]): number {
   return sum;
 }
 
-  const n = [0, 0, 0];
-  const mean = new Float64Array(6);
-  const fill = (to: Bunch, start: number[], piece: number, room: number, g: Group, from: number, put: (x: number, y: number, z: number, out: number[], at: number) => void, sides?: [number, number]) => {
-    const [first, corner] = start;
+/** Of a thing Low may have no more than a sketch: less than this share of its surface (the plants on the window sills). From the street it is the full one, unless that has more triangles than this. */
+const SKETCH = 0.5;
+const DEAR = 4000;
+
+/** One group of a piece where it stands: the place's number, and the group's first row in the light. */
+interface Item { file: File; place: number; g: Group; row: number; as: Turned | null }
+
+const n = [0, 0, 0];
+const at = [0, 0, 0];
+const mean = new Float64Array(6);
+
+/** These things in one bunch, one after the other, a cell each. */
+function gather(items: Item[]): Bunch | null {
+  if (!items.length) return null;
+  const points = items.reduce((s, i) => s + i.g.n, 0), corners = items.reduce((s, i) => s + i.g.tri.length, 0);
+  const to: Bunch = {
+    position: new Float32Array(points * 3), normal: new Int8Array(points * 4), grain: new Uint16Array(points * 2), lit: new Uint8Array(points * 4), more: new Uint8Array(points * 4),
+    index: new Uint32Array(corners), box: [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity], cells: { starts: new Uint32Array(items.length + 1), boxes: new Float32Array(items.length * 6) },
+  };
+  let first = 0, corner = 0;
+  items.forEach(({ file: { head, pieces, light }, place, g, row, as }, item) => {
+    const [piece, room, u, y, d, turn, , door, , back, front] = head.places[place];
+    const sides = door ? [back ?? room, front ?? room] : null; // each side of a leaf has the light of its own room
+    const a = (turn * Math.PI) / 180, c = Math.cos(a), s = Math.sin(a);
+    const [ux, uz] = head.u, [dx, dz] = head.d;
+    const put = door
+      ? (px: number, py: number, pz: number, out: number[]) => {
+          out[0] = px;
+          out[1] = py;
+          out[2] = -pz;
+        }
+      : (px: number, py: number, pz: number, out: number[], moved: number) => {
+          const pu = c * px - s * pz + u * moved, pd = s * px + c * pz + d * moved;
+          out[0] = head.corner[0] * moved + pu * ux + pd * dx;
+          out[1] = py + (y + head.floor) * moved;
+          out[2] = head.corner[1] * moved + pu * uz + pd * dz;
+        };
+    // Glass has no light of its own in the file: it takes the average of the thing it belongs to.
+    const glass = g.kind === 2;
+    if (glass) {
+      mean.fill(0);
+      const rows = pieces[piece].reduce((t, q) => t + (q.kind === 2 ? 0 : q.n), 0);
+      for (let i = row; i < row + rows; i++) for (let k = 0; k < 6; k++) mean[k] += light[i * 6 + k] / rows;
+    }
+    const lit = (i: number, k: number) => (glass ? mean[k] : as ? Math.min(255, light[(row + i) * 6 + k] * as.gain[k] + 0.5) : light[(row + i) * 6 + k]);
     const lo = head.pieces[piece];
     const box = to.cells.boxes.subarray(item * 6, item * 6 + 6);
     box.fill(Infinity, 0, 3).fill(-Infinity, 3);
@@ -212,10 +253,10 @@ function surface(groups: Group[]): number {
       for (let k = 0; k < 3; k++) to.normal[o * 4 + k] = Math.round(n[k] * 127);
       to.grain[o * 2] = g.grain[i * 2];
       to.grain[o * 2 + 1] = g.grain[i * 2 + 1];
-      for (let k = 0; k < 4; k++) to.lit[o * 4 + k] = from < 0 ? mean[k] : light[(from + i) * 6 + k];
-      to.more[o * 4] = from < 0 ? mean[4] : light[(from + i) * 6 + 4];
-      to.more[o * 4 + 1] = from < 0 ? mean[5] : light[(from + i) * 6 + 5];
-      to.more[o * 4 + 2] = g.made[i];
+      for (let k = 0; k < 4; k++) to.lit[o * 4 + k] = lit(i, k);
+      to.more[o * 4] = lit(i, 4);
+      to.more[o * 4 + 1] = lit(i, 5);
+      to.more[o * 4 + 2] = as ? as.made[g.made[i]] : g.made[i];
       to.more[o * 4 + 3] = of;
     }
     for (let k = 0; k < 3; k++) {
@@ -236,44 +277,15 @@ function surface(groups: Group[]): number {
   return to;
 }
 
-  let row = 0;
-  for (const [piece, room, u, y, d, turn, season, door, panel, back, front] of head.places) {
-    const groups = pieces[piece];
-    const lit = groups.reduce((s, g) => s + (g.kind === 2 ? 0 : g.n), 0);
-    const from = row;
-    row += lit;
-    if (!here(season)) continue;
-    const a = (turn * Math.PI) / 180, c = Math.cos(a), s = Math.sin(a);
-    const [ux, uz] = head.u, [dx, dz] = head.d;
-    const place = door
-      ? (px: number, py: number, pz: number, out: number[]) => {
-          out[0] = px;
-          out[1] = py;
-          out[2] = -pz;
-        }
-      : (px: number, py: number, pz: number, out: number[], at: number) => {
-          const pu = c * px - s * pz + u * at, pd = s * px + c * pz + d * at;
-          out[0] = head.corner[0] * at + pu * ux + pd * dx;
-          out[1] = py + (y + head.floor) * at;
-          out[2] = head.corner[1] * at + pu * uz + pd * dz;
-        };
-    // Glass has no light of its own in the file: it takes the average of the thing it belongs to.
-    mean.fill(0);
-    if (lit && groups.some((g) => g.kind === 2)) {
-      for (let i = from; i < from + lit; i++) for (let k = 0; k < 6; k++) mean[k] += light[i * 6 + k] / lit;
-    }
-    let leaf: Bunch | null = null;
-    const at = [0, 0];
-    if (door) {
-      leaf = bunch(lit, groups.reduce((t, g) => t + (g.kind === 2 ? 0 : g.tri.length), 0));
-      leaves.push({ door, panel: panel ?? 0, room, bunch: leaf });
-    }
-    let of = from;
-    for (const g of groups) {
-      const part = partOf(piece, g);
-      if (!door) fill(rooms[room][part]!, filled[room][part], piece, room, g, g.kind === 2 ? -1 : of, place);
-      else if (g.kind !== 2) fill(leaf!, at, piece, room, g, of, place, [back ?? room, front ?? room]);
-      if (g.kind !== 2) of += g.n;
+/** Every group of a file's pieces where it stands this season, with its first row in the light. */
+function* standing(file: File, christmas: boolean): Generator<Item> {
+  const { head, pieces, rows } = file;
+  for (const [place, [piece, , , , , , season]] of head.places.entries()) {
+    if (season !== 0 && (season === 1) !== christmas) continue;
+    let row = rows[place];
+    for (const g of pieces[piece]) {
+      yield { file, place, g, row: g.kind === 2 ? rows[place] : row, as: null };
+      if (g.kind !== 2) row += g.n;
     }
   }
 }

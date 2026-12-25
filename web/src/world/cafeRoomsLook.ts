@@ -58,7 +58,7 @@ const VERT = /* glsl */ `
   vTone = mix( a.rgb / 12.92, pow( ( a.rgb + 0.055 ) / 1.055, vec3( 2.4 ) ), step( 0.04045, a.rgb ) );
   vMade = vec4( floor( a.a * 255.0 + 0.5 ), b.r, b.g, whole.w );
   #ifdef SP_SHELL
-  vGrain = metres; vSpot = spot; vTops = tops; vJoint = more.xy / 255.0;
+  vGrain = metres; vSpot = spot; vTops = tops; vJoint = more.xy;
   #else
   vGrain = grain * 65535.0 * spGrain; vLit = lit; vMore = more.xy;
   if ( int( vMade.x ) == K_FLAME ) {
@@ -237,6 +237,7 @@ const THINGS = /* glsl */ `${START}
   #else
   else if ( spKind == K_PICTURE ) c = mix( vec3( 0.16, 0.2, 0.19 ), vec3( 0.42, 0.34, 0.24 ), spHash( floor( g * 4.0 ) ) ) * ( 0.7 + 0.6 * spN( g * 6.0 ) );
   #endif
+  ${OWN_THINGS}
   else if ( spKind == K_SHADE ) {
     #if defined( SP_BY_DAY ) && defined( STANDARD )
     // A home's lit paper, linen or opal glass: brightest where you look through it at the bulb, less towards its edges.
@@ -513,7 +514,7 @@ export function shellGeometry(s: PackHead['shell'][number], room: number): THREE
   f('metres', s.t, 2);
   f('spot', s.l, 2);
   f('tops', s.s, 4);
-  g.setAttribute('more', new THREE.BufferAttribute(Uint8Array.from({ length: s.m.length * 4 }, (_, i) => [s.j?.[(i >> 2) * 2] ?? 0, s.j?.[(i >> 2) * 2 + 1] ?? 0, s.m[i >> 2], room][i & 3]), 4));
+  g.setAttribute('more', new THREE.BufferAttribute(Uint8Array.from({ length: s.m.length * 4 }, (_, i) => [s.j?.[(i >> 2) * 2] ?? 0, s.j?.[(i >> 2) * 2 + 1] ?? 0, s.m[i >> 2], room][i & 3]), 4, true));
   g.setIndex(s.i);
   g.computeBoundingSphere();
   return g;
@@ -588,7 +589,8 @@ export class CafeRoomsLook {
       spOpen: { value: out.map((t) => new THREE.Vector4(t[2], t[3], t[4], t[5])) }, spTall: { value: out.map((t) => new THREE.Vector2(t[6], t[7])) },
       ...extra?.uniforms,
     };
-    this.defines = `${head.kinds.map((k, i) => `#define K_${k.toUpperCase()} ${i}`).join('\n')}\n#define SP_ROOMS ${head.rooms.length}\n#define SP_OPEN ${out.length}\n#define SP_BRIGHT ${head.bright.toFixed(1)}\n${pictures.seen ? '' : '#define SP_LOW\n'}${this.byDay ? '#define SP_BY_DAY\n' : ''}`;
+    this.defines = `${head.kinds.map((k, i) => (k ? `#define K_${k.toUpperCase()} ${i}` : '')).join('\n')}\n#define SP_ROOMS ${head.rooms.length}\n#define SP_OPEN ${out.length}\n#define SP_BRIGHT ${head.bright.toFixed(1)}\n${pictures.seen ? '' : '#define SP_LOW\n'}${this.byDay ? '#define SP_BY_DAY\n' : ''}`;
+    this.key = `${extra?.name ?? 'cafe'} ${head.kinds.map((k) => (k ? 1 : 0)).join('')} ${head.rooms.length} ${out.length}${this.byDay ? ' by day' : ''}`;
     this.day(0, 0);
   }
 

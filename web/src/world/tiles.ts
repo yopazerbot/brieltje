@@ -657,18 +657,6 @@ export class Tiles {
     }
   }
 
-  /** Draw something (`draw`) without the copies of hedges, trees, posts: a mirror indoors (world/roomMirror.ts). */
-  withoutCopies(draw: () => void): void {
-    const hidden: THREE.Mesh[] = [];
-    for (const set of this.sets) for (const { mesh } of set.runs) if ((mesh as THREE.InstancedMesh).isInstancedMesh && mesh.visible) hidden.push(mesh);
-    for (const m of hidden) m.visible = false;
-    try {
-      draw();
-    } finally {
-      for (const m of hidden) m.visible = true;
-    }
-  }
-
   /**
    * The instances of the runs whose mesh `pick` takes, as made (every tile's, in tile order): `edit` changes their
    * matrices (world/breakage.ts: a broken hedge's sprigs hidden, a fence's posts knocked flat) and says whether it did;

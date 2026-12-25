@@ -63,7 +63,7 @@ export interface RoomMirrorDeps {
 export class RoomMirror extends Pass {
   private readonly homes = new Set<HomeMirrors>();
   private target: THREE.WebGLRenderTarget | null = null;
-  private readonly eye = new THREE.PerspectiveCamera();
+  private readonly eye = Object.assign(new THREE.PerspectiveCamera(), { userData: { reflects: true, behindGlass: true } }); // the trees in its view (world/tiles.ts mirror); the wall it stands behind hides nothing (world/hidden.ts)
   private readonly size = new THREE.Vector2(1, 1);
   private readonly plane = new THREE.Plane();
   private readonly clip = new THREE.Vector4();
