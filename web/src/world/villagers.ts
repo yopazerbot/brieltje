@@ -16,6 +16,7 @@ import { marketNow } from './season';
 import { STALL_LIGHT, stands } from './marketStands';
 import type { MarketPeople } from './marketPeople';
 import { phone } from '../device';
+import { dressHead, UNDER } from './villagerHead';
 import { evenSteps, PASSING, toPassing, type Feet } from './villagerSteps';
 import { behindMarket, inMarket } from '../../shared/christmasMarket.mjs';
 import { MARKET_PEOPLE } from '../../shared/marketPeople.mjs';
@@ -437,9 +438,6 @@ mat4 vSkin = vSkinAt(aAnim.x) * (1.0 - aAnim.z) + vSkinAt(aAnim.y) * aAnim.z;
 objectNormal = normalize(mat3(vSkin) * objectNormal);
 float vGroup = floor(uv.x / 16.0);
 bool vHidden = vGroup > 0.5 && ((int(aLook.y + 0.5) >> (int(vGroup) - 1)) & 1) == 0;
-// Hair (groups 6 and 7) lies flat under a hat, and the hat (3) and the scarf (4) a little wider: from a few metres on
-// hair stuck out through the wool in patches, and a jumper's collar through the scarf.
-float vOut = vGroup > 5.5 && vGroup < 7.5 && (int(aLook.y + 0.5) & ${HAT}) != 0 ? -0.024 : vGroup > 2.5 && vGroup < 3.5 ? 0.01 : vGroup > 3.5 && vGroup < 4.5 ? 0.017 : 0.0;
 vSlot = mod(floor(uv.x), 16.0);
 vRow = aAnim.w;
 // A little form for free (per point, not per pixel): what faces down (under the arms, between the legs, under a hem
@@ -458,9 +456,12 @@ function villagerMaterial(bones: THREE.Texture, palette: THREE.Texture, wrap: nu
     shader.uniforms.uPal = { value: palette };
     shader.uniforms.uStall = stands.lamps;
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', `#include <common>\n${VERT_PARS}`)
+      .replace('#include <common>', `#include <common>\nattribute vec4 aUnder;\n${VERT_PARS}`)
       .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>\n${VERT_SKIN}`)
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed = vHidden ? vec3(0.0) : (vSkin * vec4(transformed + normal * vOut, 1.0)).xyz;');
+      // With a hat on, hair goes in under it (world/villagerHead.ts).
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+if ((int(aLook.y + 0.5) & ${HAT}) != 0) transformed += aUnder.xyz * ${UNDER};
+transformed = vHidden ? vec3(0.0) : (vSkin * vec4(transformed, 1.0)).xyz;`);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>
 uniform highp sampler2D uPal;
@@ -829,15 +830,24 @@ export class Villagers {
       kinds: new Map(found.map((f, k) => [KINDS[k], { bones: f.mesh.skeleton.bones.map((b) => b.name), clips: f.clips, room: ALL[k] }])),
     };
     const lod = (src: THREE.SkinnedMesh, k: number, clips: Map<string, Clip>, bones: THREE.Bone[], label: string): Kind => {
-      const geo = new THREE.BufferGeometry();
-      for (const a of ['position', 'normal', 'uv', 'skinWeight']) if (src.geometry.attributes[a]) geo.setAttribute(a, src.geometry.attributes[a]);
+      const geo = new THREE.BufferGeometry(), own = src.geometry.attributes as Record<string, THREE.BufferAttribute>;
+      for (const a of ['position', 'normal', 'uv', 'skinWeight']) if (own[a]) geo.setAttribute(a, own[a]);
+      // Its hat, its scarf and its hair put right (world/villagerHead.ts); a dog has none of them.
+      const head = k === DOG ? null : dressHead({ position: own.position.array as Float32Array, normal: own.normal.array as Float32Array, uv: own.uv.array as Float32Array, index: src.geometry.index!.array });
+      if (head) {
+        for (const [a, n] of [['position', 3], ['normal', 3], ['uv', 2]] as const) geo.setAttribute(a, new THREE.BufferAttribute(head[a], n));
+        const w = own.skinWeight, few = new Uint8Array(head.from.length * 4);
+        head.from.forEach((i, k) => few.set([0, 1, 2, 3].map((c) => Math.round(w.getComponent(i, c) * 255)), k * 4));
+        geo.setAttribute('skinWeight', new THREE.BufferAttribute(few, 4, true));
+      }
+      const count = geo.attributes.position.count;
+      geo.setAttribute('aUnder', new THREE.BufferAttribute(head?.under ?? new Int8Array(count * 4), 4, true));
       // Its points name their bones by the near figure's order (the bone picture's), whatever order its own skin has.
-      const idx = src.geometry.attributes.skinIndex as THREE.BufferAttribute;
       const map = src.skeleton.bones.map((b) => Math.max(0, bones.findIndex((n) => n.name === b.name)));
-      const ids = new Uint16Array(idx.count * 4);
-      for (let i = 0; i < idx.count; i++) for (let c = 0; c < 4; c++) ids[i * 4 + c] = map[idx.getComponent(i, c)] ?? 0;
+      const ids = new Uint16Array(count * 4);
+      for (let i = 0; i < count; i++) for (let c = 0; c < 4; c++) ids[i * 4 + c] = map[own.skinIndex.getComponent(head ? head.from[i] : i, c)] ?? 0;
       geo.setAttribute('skinIndex', new THREE.BufferAttribute(ids, 4));
-      geo.setIndex(src.geometry.index);
+      geo.setIndex(head ? new THREE.BufferAttribute(head.index, 1) : src.geometry.index);
       const anim = new THREE.InstancedBufferAttribute(new Float32Array(ALL[k] * 4), 4).setUsage(THREE.DynamicDrawUsage);
       const look = new THREE.InstancedBufferAttribute(new Float32Array(ALL[k] * 4), 4).setUsage(THREE.DynamicDrawUsage);
       geo.setAttribute('aAnim', anim);
