@@ -1944,6 +1944,7 @@ avatars.setCasual(menu.playing === 'explore'); // no fight: everyday clothes, fo
 officerShaders.compile = precompile;
 limpWorld(world);
 scene.add(avatars.group);
+Car.onFoot = () => (driving || riding ? avatars.obstacles() : [...avatars.obstacles(), player]);
 avatars.onAir = (at, speed) => {
   const ground = world.groundAt(at.x, at.z, at.y + 0.3, 0.6);
   if (ground.mat === 'trampoline') return; // its springs are heard (toys/toys.ts)
@@ -3268,7 +3269,7 @@ function startDriving(): void {
   streetRide.asked = null;
   warmStreet(spareStreet); // the village's cars you may run into (world/carCrashes.ts) are put together before you do
   car.enter();
-  if (!jacks.mine(car)) car.openDoor(true, 0.5);
+  if (!jacks.mine(car)) car.openDoor(true, 0.7);
   belt = act('belt', 0.8, undefined, 1.1);
 }
 /** In the passenger seat: the car (someone else drives) carries you, the camera behind it. */

@@ -22,6 +22,14 @@ const WALK = { share: 0.45, far: 1.2, near: 0.5, lift: 0.12 };
 /** A foot's place is its ankle's: this far over the ground it stands on (m). */
 const ANKLE = 0.08;
 
+/** The driver's door: m from its hinges to its edge, and the room someone standing by it takes. */
+const DOOR = { long: 1.15, room: 0.25 };
+
+/** Whether someone stands where the driver's door swings: `back` m behind its hinges along the car, `out` m from the car's side. */
+export function inSwing(back: number, out: number): boolean {
+  return back > -0.1 && out > -0.1 && Math.hypot(back, out) < DOOR.long + DOOR.room;
+}
+
 export type CarSeat = Seat & { root: { x: number; y: number; z: number }; quat: THREE.Quaternion; car: NonNullable<Seat['car']> };
 
 const smooth = (a: number, b: number, x: number) => {

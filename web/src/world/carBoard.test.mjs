@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as THREE from 'three';
-import { boarded, doorOf, seatCopy } from './carBoard.ts';
+import { boarded, doorOf, inSwing, seatCopy } from './carBoard.ts';
 
 // A seat as world/carPeople.ts makes it: the car's nose to -z, the driver on the left, the passenger on the right.
 const seatOf = (passenger) => {
@@ -50,4 +50,13 @@ test('nothing jumps on the way, and standing at the door already no step is take
     const seat = seatOf(passenger), door = doorOf(seat, 0), out = seatCopy(seat);
     for (let w = 0; w <= 0.3; w += 0.05) for (const f of boarded(out, seat, door, w).car.feet) assert.ok(f.y < 0.08 + 1e-6);
   }
+});
+
+test('the door of the driver waits for whoever stands where it swings', () => {
+  // The spot one gets out on (world/car.ts exitSpot): 0.45 m from the car's side, 0.3 m ahead of its middle, the hinges some 0.8 to 1.3 m ahead of it.
+  for (const hinge of [0.8, 1.05, 1.3]) assert.equal(inSwing(hinge - 0.3, 0.45), true);
+  assert.equal(inSwing(1.6, 0.45), false, 'a step or two back along the car');
+  assert.equal(inSwing(0.6, 1.5), false, 'a step or two away from it');
+  assert.equal(inSwing(-0.5, 0.45), false, 'by the front wheel');
+  assert.equal(inSwing(0.6, -2.4), false, 'on the other side of the car');
 });

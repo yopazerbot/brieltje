@@ -13,6 +13,7 @@ import type { CarSample } from '../../shared/wire.mjs';
 import { sway } from '../camWeight';
 import { netClock, Track } from '../net/track';
 import { AIR_GAP, CarBody, groundPlane, PITCH_MAX, rideHeight, ROLL_MAX, skid } from './carBody';
+import { inSwing } from './carBoard';
 import { crackSound, CarWear } from './carDamage';
 import { G, MASS, surfaceGrip, tyreForces, YAW_INERTIA } from './carGrip';
 import { CarLamps } from './carLights';
@@ -486,6 +487,8 @@ const angle = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 export class Car {
   /** What the tyres throw up: smoke, dust, spray (main.ts sets it; world/wheelFx.ts). */
   static tyres: WheelFx | null = null;
+  /** Who stands about on foot (main.ts sets it): a door waits for whoever is in its way. */
+  static onFoot: () => readonly { x: number; z: number }[] = () => [];
   /** A car hit something (yours as you drive it, the others' from how they stop): main.ts shows it (world/crash.ts). */
   static onCrash: (hit: CrashHit) => void = () => {};
   /** The leaves, water and steam a car throws (world/crash.ts carFx): main.ts sets it. */
@@ -764,6 +767,15 @@ export class Car {
     this.doorShut = open ? s : 0;
   }
 
+  /** Whether someone stands where its driver's door swings, as who just got out by it does. */
+  private doorway(): boolean {
+    const [fx, fz] = this.forward;
+    return Car.onFoot().some((p) => {
+      const dx = p.x - this.x, dz = p.z - this.z;
+      return inSwing(this.hingeAhead - (dx * fx + dz * fz), dx * fz - dz * fx - this.halfW);
+    });
+  }
+
   /** `d` m out from its driver's door: where someone must have stood whose figure isn't drawn. */
   doorSide(d: number): { x: number; z: number } {
     const [fx, fz] = this.forward;
@@ -854,7 +866,7 @@ export class Car {
    * from where it is drawn (through a portal), it is there at once; otherwise the ticks move it.
    */
   setPose(s: CarState, snap = false): void {
-    if (this.driver !== s.driver && !this.stage && !snap) this.openDoor(true, 0.5); // someone in or out by it
+    if (this.driver !== s.driver && !this.stage && !snap) this.openDoor(true, 0.7); // someone in or out by it
     this.driver = s.driver;
     this.passenger = s.passenger ?? null;
     if (s.dm) {
@@ -1375,7 +1387,10 @@ export class Car {
       return;
     }
     if (this.door) {
-      if (this.doorShut > 0 && (this.doorShut -= dt) <= 0) this.doorTo = 0;
+      if (this.doorShut > 0 && (this.doorShut -= dt) <= 0) {
+        if (Math.abs(this.speed) < 0.5 && this.doorway()) this.doorShut = 0.1; // shut once they have gone
+        else this.doorTo = 0;
+      }
       const go = Math.sign(this.doorTo - this.doorAt) * dt * (this.doorTo ? 3.4 : 2.8);
       this.doorAt = Math.abs(this.doorTo - this.doorAt) <= Math.abs(go) ? this.doorTo : this.doorAt + go;
       if (go && this.doorAt === 0) this.noise.thump(this.x, this.y, this.z, 1.6); // it falls shut
