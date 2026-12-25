@@ -26,6 +26,7 @@ export interface ToyInput {
   jumpPressed: boolean;
   jumpHeld: boolean;
   downHeld: boolean;
+  sprint: boolean;
   fireHeld: boolean;
   aimHeld: boolean;
   /** The number keys, a bit each: down now, and gone down since the last frame */
@@ -48,6 +49,8 @@ export interface Held {
   turn?: number;
   /** The view tips by this much this frame, for good (rad) */
   nod?: number;
+  /** The view leans over with it (rad, + to the left), as far as Camera movement lets it */
+  roll?: number;
   sitting?: boolean;
   /** What you stand or sit on (the footsteps' surface) */
   mat: string;
@@ -136,8 +139,10 @@ export interface AtPlay {
   /** The body leans this way (rad, towards x and z), and turns at the waist (rad, to the left) */
   lean: readonly [number, number];
   twist: number;
-  /** Where the left and the right foot stand (x, z), once there; null: as they walk */
-  feet: readonly [readonly [number, number], readonly [number, number]] | null;
+  /** Where the left and the right foot stand (x, z, and how high over the figure's own floor if they aren't on it), once there; null: as they walk */
+  feet: readonly [readonly [number, number, number?], readonly [number, number, number?]] | null;
+  /** Hanging by the hands (0 to 1): the toes point down */
+  hang?: number;
   /** Bent far over: the hips this much lower (m), and how much of the lean the head makes good, looking ahead (0 to 1) */
   drop?: number;
   level?: number;

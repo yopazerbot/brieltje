@@ -154,6 +154,8 @@ export class Player {
   ride: Ride | null = null;
   /** The trampolines and swings (toys/toys.ts), once the village has them; never on a phone. */
   toy: Toy | null = null;
+  /** The ladders and ropes over the roofs round the church (roofs/roofs.ts) */
+  ways: Pick<Toy, 'step' | 'drop'> | null = null;
   /** Thrown up by one: until you stand again, jump held is no wish to fly */
   private thrown = false;
   /** Just let go by one: how far the feet still come down under you (m), and how far the eyes and the view are still from where they belong */
@@ -248,6 +250,7 @@ export class Player {
   /** Put the player somewhere directly, camera included (used by the dev test hook). */
   place(x: number, z: number, feet: number, yaw: number, pitch: number): void {
     this.toy?.drop();
+    this.ways?.drop();
     Object.assign(this, { x, z, feet, yaw, pitch, vx: 0, vz: 0, vy: 0, eyeY: feet + EYE, flying: false, chute: null, canopy: null, openAfter: undefined, openSoon: undefined, dip: -1, stumble: 0, water: null, wetHere: null, ride: null, towerHint: null, glide: 0, offLadder: false, jumpFrom: null, mantle: null, thrown: false, unfold: { legs: 0, x: 0, y: 0, z: 0, tip: 0 } });
   }
 
@@ -301,7 +304,8 @@ export class Player {
     this.yaw -= turn;
     this.pitch = Math.max(-1.45, Math.min(1.45, this.pitch + tilt));
     if (this.playTower(dt, input, camera, turn !== 0 || tilt !== 0)) return; // on the ladder or the slide: this frame is theirs
-    if (this.played(dt, input, camera, turn !== 0 || tilt !== 0)) return; // on a trampoline's mat or a swing
+    if (this.played(this.ways, dt, input, camera, turn !== 0 || tilt !== 0)) return; // on a ladder or a rope over the roofs
+    if (this.played(this.toy, dt, input, camera, turn !== 0 || tilt !== 0)) return; // on a trampoline's mat or a swing
 
     // Walking, relative to where you look. Crouching: slow, no sprint.
     // In water: slower the deeper it is, running hardly helps from knee deep, swimming is slow.
@@ -490,11 +494,10 @@ export class Player {
   }
 
   /**
-   * A trampoline's mat or a swing's seat (toys/toys.ts) has you: it says where you are, no walking or falling. True while
-   * it does; in the air over a mat you fall as ever, and it takes you again.
+   * A trampoline's mat or a swing's seat (toys/toys.ts) has you, or a ladder or a rope (roofs/ways.ts): it says where you
+   * are, no walking or falling. True while it does; in the air over a mat you fall as ever, and it takes you again.
    */
-  private played(dt: number, input: FrameInput, camera: THREE.PerspectiveCamera, looked: boolean): boolean {
-    const toy = this.toy;
+  private played(toy: Pick<Toy, 'step' | 'drop'> | null, dt: number, input: FrameInput, camera: THREE.PerspectiveCamera, looked: boolean): boolean {
     if (!toy) return false;
     if (this.chute !== null || this.flying || this.water || this.down > 0 || this.mantle) {
       toy.drop();
@@ -514,7 +517,7 @@ export class Player {
     this.eyeY = h.feet + h.eye[1] - (sat ? 0 : low);
     const tip = this.motion.strength > 0 ? h.tip ?? 0 : 0;
     camera.position.set(h.x + h.eye[0], this.eyeY, h.z + h.eye[2]);
-    camera.rotation.set(this.pitch + tip, this.yaw, 0, 'YXZ');
+    camera.rotation.set(this.pitch + tip, this.yaw, (h.roll ?? 0) * Math.min(1, this.motion.strength), 'YXZ');
     this.unfold = { legs: h.fold ?? 0, x: h.eye[0], y: h.done ? h.eye[1] - EYE + (sat ? low : 0) : 0, z: h.eye[2], tip };
     return true;
   }

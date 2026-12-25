@@ -117,7 +117,7 @@ export interface Pose {
   /** Someone close by (their eyes, world): the head turns to them now and then (NOTICE) */
   notice?: { x: number; y: number; z: number } | null;
   /** On the play tower's ladder (world/playground.ts onLadder), facing it: climbing (LADDER) */
-  ladder?: { up: number; hold: number; rung: number; slant: number; off: number; rail: number; grab: number; top: number } | null;
+  ladder?: { up: number; hold: number; rung: number; slant: number; off: number; rail: number; grab: number; top: number; rails?: boolean } | null;
   /**
    * Going down the play tower's slide (world/playground.ts onSlide), facing down it: sitting (SIT), its slope (rad). Or on
    * a swing (toys/toys.ts): sitting on its seat, the hands on its ropes (SWING); the caller turns the figure with them.
@@ -130,6 +130,8 @@ export interface Pose {
   play?: AtPlay | null;
   /** Something in the right hand while they go about (toys/treats.ts): a mug, a waffle (HOLD). No gun meanwhile */
   hold?: Holding | null;
+  /** Your own, seen from its own eyes: drawn without its head */
+  headless?: boolean;
   /** On foot, taking hold of something (world/carJack.ts): where the wrists go, left then right, in the world, and how much (0 to 1) */
   grab?: { hands: [THREE.Vector3, THREE.Vector3]; w: number } | null;
 }
@@ -1583,7 +1585,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
   let playOf: AtPlay | null = null;
   let playStep = 0; // PLAY: the feet on their way to their places (0 to 1)
   const slopeFwd = new THREE.Vector3(); // SIT: ahead, down the slope
-  const ladS = { up: 0, rung: 0.26, slant: 0.54, off: 0.3, rail: 0.34, grab: 0.38, top: 1.8 }; // LADDER: the last one held (for letting go)
+  const ladS = { up: 0, rung: 0.26, slant: 0.54, off: 0.3, rail: 0.34, grab: 0.38, top: 1.8, rails: false }; // LADDER: the last one held (for letting go)
   const bodyAx = new THREE.Vector3(); // SWIM: along the body to the head, in the world
   const bodyFr = new THREE.Vector3(); // SWIM: the body's front
   const armAx = new THREE.Vector3(); // SWIM: the stroke's ahead: the body's along treading, level and a little down swimming
@@ -1774,7 +1776,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       deskW += ((sit?.bench && benchDesk && benchK > 0.9 ? 1 : 0) - deskW) * k(sit?.bench && benchK > 0.9 ? DESK.ease : 12);
       const play = alive && !flying && !riding && !sit && !lad ? p.play ?? null : null;
       if (play) playOf = play;
-      const headless = play?.hidden === 'head' || (alive && p.hold?.eyes) ? 0.001 : 1;
+      const headless = p.headless || play?.hidden === 'head' || (alive && p.hold?.eyes) ? 0.001 : 1;
       if (neck.scale.x !== headless) neck.scale.setScalar(headless); // PLAY: seen from its own eyes; from the collar up, or a stretched chin stays behind
       playW += ((play ? 1 : 0) - playW) * k(PLAY.ease);
       playStep = Math.max(0, Math.min(1, playStep + (play?.feet ? dt : -dt) / PLAY.step));
@@ -1786,7 +1788,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
         if (sit.swing) [swingKick, swingA] = [sit.swing.kick, sit.swing.a];
       }
       ladW += ((lad ? lad.hold : 0) - ladW) * k(10);
-      if (lad) Object.assign(ladS, { up: lad.up, rung: lad.rung, slant: lad.slant, off: lad.off, rail: lad.rail, grab: lad.grab, top: lad.top });
+      if (lad) Object.assign(ladS, { up: lad.up, rung: lad.rung, slant: lad.slant, off: lad.off, rail: lad.rail, grab: lad.grab, top: lad.top, rails: !!lad.rails });
       const inAir = alive && !flying && !riding && !swimming && !lad && !sit && (p.air > 0.2 || (p.air > 0.06 && Math.abs(p.vy) > 1.5));
       const wasInAir = airW > 0.5;
       crouchW = settle(crouchS, p.crouch && alive && !riding && !sit ? 1 : 0, POSE.ease, dt); // on the slide they sit (SIT), not crouch
@@ -2797,10 +2799,10 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
             }
             if (playOf?.feet && playStep > 0.005) {
               // PLAY: each foot to its place, the right one first.
-              const [x, z] = playOf.feet[l.sign < 0 ? 0 : 1];
+              const [x, z, up = 0] = playOf.feet[l.sign < 0 ? 0 : 1];
               const w = smooth(l.sign > 0 ? 0 : 0.42, l.sign > 0 ? 0.58 : 1, playStep) * live;
               const far = Math.min(1, Math.hypot(x - l.target.x, z - l.target.z) / 0.06);
-              l.target.lerp(swimT.set(x, floorY + l.rest, z), w).addScaledVector(UP, PLAY.lift * Math.sin(Math.PI * w) * far);
+              l.target.lerp(swimT.set(x, floorY + l.rest + up, z), w).addScaledVector(UP, PLAY.lift * Math.sin(Math.PI * w) * far);
             }
             if (rollW > 0.005) {
               // ROLL: the heels to the seat.
@@ -2887,7 +2889,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
             const heel = l.sign > 0 ? 0.6 * kneel : 0;
             // Pushing off, the toes stay on the ground as the heel comes up over them; coming down they touch it first, never go in.
             const room = Math.asin(Math.max(0, Math.min(1, (l.target.y - floorY + p.air - l.rest) / l.ball)));
-            const hang = -(heel + l.point + Math.min(room, Math.max(l.push * AIR.toes, airW * (l.sign < 0 ? 0.25 : 0.7))) + swimW * 0.8 + l.heel / HEEL.shin); // swimming, the toes pointed
+            const hang = -(heel + l.point + Math.min(room, Math.max(l.push * AIR.toes, airW * (l.sign < 0 ? 0.25 : 0.7))) + swimW * 0.8 + (playOf?.hang ?? 0) * playW * 0.8 + l.heel / HEEL.shin); // swimming or hanging by the hands, the toes pointed
             if (hang < -1e-3) {
               rotateWorld(l.foot, footRight, hang);
               l.foot.updateMatrixWorld(true);
@@ -3359,7 +3361,9 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
           const way = f < 0.5 && ladS.up + LADDER.hands < ladS.top ? Math.sin(2 * Math.PI * f) : 0; // on its way up
           const hand = Math.min(LADDER.hands + 2 * ladS.rung * (m * m * (3 - 2 * m) - f), ladS.top - ladS.up); // no higher than the handle goes
           const shoulder = worldPos(arm.upper, v);
-          worldPos(root, rope.at).addScaledVector(UP, hand).addScaledVector(fwd, ladS.off + ladS.grab - ladS.slant * ladS.up - LADDER.slack * way).addScaledVector(right, s * ladS.rail);
+          // Upright handles stand still as you go up; a ladder's own rails lean away over you.
+          const ahead = ladS.off + (ladS.rails ? ladS.slant * hand : ladS.grab - ladS.slant * ladS.up);
+          worldPos(root, rope.at).addScaledVector(UP, hand).addScaledVector(fwd, ahead - LADDER.slack * way).addScaledVector(right, s * ladS.rail);
           rope.along.copy(fwd).addScaledVector(UP, Math.min(0.3, Math.max(-0.7, rope.at.y - shoulder.y + 0.2)));
           rope.palm.copy(right).multiplyScalar(-s);
           t.grip.onBar(s < 0 ? 'left' : 'right', rope, target, barTurn, 0.031);

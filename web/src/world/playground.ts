@@ -83,6 +83,8 @@ export interface LadderHold {
   top: number;
   /** the heading that faces the ladder */
   yaw: number;
+  /** No upright handles: the hands go up its own rails, which lean as it does (roofs/ladder.ts) */
+  rails?: boolean;
 }
 
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));

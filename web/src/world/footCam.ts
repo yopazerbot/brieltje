@@ -102,10 +102,12 @@ export interface OnFoot {
   slide?: { slope: number; yaw: number; swing?: OnSwing; bench?: OnBench } | null;
   /** Turning over in the air above a trampoline (toys/toys.ts): how far (rad, + forward) */
   flip?: number;
-  /** At a game with a place of its own (toys/play.ts): the figure faces its way, its hands at it */
+  /** At a game with a place of its own (toys/play.ts), on a rope: the figure faces its way, its hands at it */
   play?: AtPlay | null;
   /** What you carry from the Christmas market (toys/treats.ts) */
   hold?: Holding | null;
+  /** On a ladder or a rope (roofs/ways.ts): from your own eyes you see your arms and legs at it too */
+  bodied?: boolean;
 }
 
 export class FootCam {
@@ -472,7 +474,8 @@ export class FootCam {
     this.at.y = s.feet;
     this.at.z = s.z;
     this.own = false;
-    const filmed = this.third || this.outside;
+    const own1 = !!s.bodied && s.alive && !elsewhere && !this.outside; // from your own eyes, your own arms and legs
+    const filmed = this.third || this.outside || own1;
     this.posed = false;
     if (!filmed) {
       this.root.visible = false;
@@ -490,7 +493,7 @@ export class FootCam {
     if (jumped || own) this.spin = { v: 0, to: NaN };
     const look = `${this.looks()}|${bodiesIn()}`;
     if (!this.body || look !== this.look) this.build(look);
-    this.root.visible = this.outside && !elsewhere && s.play?.hidden !== true; // (at the pool table it is out of the picture while you aim)
+    this.root.visible = (this.outside || own1) && !elsewhere && s.play?.hidden !== true; // (at the pool table it is out of the picture while you aim)
     this.posed = this.root.visible || (!elsewhere && this.mirrored);
     if (!this.posed) return;
     // Over a kerb or a stair its feet go up with your eyes, not in one frame; in a jump and as it comes down exactly (eased
@@ -517,6 +520,7 @@ export class FootCam {
       play: s.play ?? null,
       hold: s.hold ?? null,
       flip: s.flip,
+      headless: own1,
       grab: s.ledge ? this.hold(s.ledge) : null,
       seat: null, far: camera.position.distanceTo(this.root.position),
     });
@@ -524,7 +528,7 @@ export class FootCam {
     const c = camera.position;
     const lies = s.alive ? null : this.body!.lies;
     const up = lies ? lies.y + 0.15 : clamp(c.y, y + 0.2, y + (s.crouching ? 1.1 : 1.6));
-    this.share = (this.film?.w ?? 0) > 0 ? 1 : ownShare(Math.hypot(c.x - (lies?.x ?? s.x), c.y - up, c.z - (lies?.z ?? s.z)));
+    this.share = own1 || (this.film?.w ?? 0) > 0 ? 1 : ownShare(Math.hypot(c.x - (lies?.x ?? s.x), c.y - up, c.z - (lies?.z ?? s.z)));
     this.body!.see?.(this.share);
     if (s.flip) turnOver(this.root, this.face, s.flip);
     if (s.slide?.swing) this.root.rotation.x = s.slide.swing.a; // posed as at rest, then turned with the ropes

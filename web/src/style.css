@@ -143,6 +143,14 @@ body:not(.touch, .compact):has(#ammo:not(:empty)) #toast small { font-size: 14px
   display: none; white-space: nowrap;
 }
 #prompt.show { display: block; }
+/* On a single rope over the roofs: which way you lean (roofs/balanceArc.ts). */
+.balance-arc { position: fixed; left: 50%; bottom: 21%; width: 190px; transform: translateX(-50%); opacity: 0; pointer-events: none; z-index: 5; }
+.balance-arc svg { display: block; width: 100%; overflow: visible; filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.6)); }
+.balance-arc path { fill: none; stroke: rgba(255, 255, 255, 0.55); stroke-width: 3; stroke-linecap: round; }
+.balance-arc .edge { stroke: rgba(255, 196, 92, 0.9); }
+.balance-arc .mid { stroke: #fff; stroke-width: 7; }
+.balance-arc circle { fill: #fff; stroke: rgba(0, 0, 0, 0.45); stroke-width: 1.5; }
+.balance-arc.near circle { fill: #ffc45c; }
 /* Locked alone (the house and the bungalow): two lines, a red edge. */
 #prompt.warn { white-space: pre-line; text-align: center; max-width: calc(100vw - 32px); border-left-color: #ff6b6b; }
 

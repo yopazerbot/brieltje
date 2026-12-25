@@ -151,6 +151,7 @@ export class Christmas {
   readonly group = new THREE.Group();
   private uniforms = { size: { value: 0.16 }, pixel: { value: 0.001 }, time: { value: 0 }, strength: { value: 0 } };
   private bulbs: THREE.InstancedMesh | null = null;
+  private glow: THREE.ShaderMaterial | null = null;
   private tree = new THREE.Group();
   /** The tree's own bulbs and star glow, a draw of their own so they go with the tree (setTree) */
   private treeBulbs: THREE.InstancedMesh | null = null;
@@ -214,6 +215,7 @@ export class Christmas {
       blending: THREE.AdditiveBlending,
       fog: false,
     });
+    this.glow = material;
     this.bulbs = bulbMesh(out, material);
     this.treeBulbs = bulbMesh(treeOut, material);
     this.group.add(this.bulbs, this.treeBulbs, this.tree);
@@ -226,6 +228,11 @@ export class Christmas {
     stands.floors = this.market.floors;
     stands.lamps.value = [CHALETS[0].x + 0.4, Math.max(...stands.floors) + 1.85, Math.min(...CHALETS.map((c) => c.z)) - 0.8, Math.max(...CHALETS.map((c) => c.z)) + 0.8];
     void this.precompile(this.group);
+  }
+
+  /** So many bulbs more, a little smaller, for whoever puts them up and moves them (along the ropes between the roofs, roofs/ropeTrim.ts); null until the lights are up. */
+  bulbsAt(n: number): THREE.InstancedMesh | null {
+    return this.glow && bulbMesh(Array.from({ length: n }, (_, i) => ({ x: 0, y: 0, z: 0, c: WARM, tw: i % 9 === 4 ? (i % 17) / 17 + 0.05 : 0, scale: 0.85 })), this.glow);
   }
 
   /** The tree on the square, and its bulbs and the star's glow added to the list. */

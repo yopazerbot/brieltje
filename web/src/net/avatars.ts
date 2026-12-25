@@ -532,6 +532,8 @@ export class Avatars {
   slideAt: ((x: number, z: number, y: number) => { slope: number; yaw: number; swing?: OnSwing } | null) | null = null;
   /** On a trampoline, a swing or a bench (toys/toys.ts), each frame: how they sit, if they do; and how far they are turned over in the air (rad). */
   toy: { other(name: string, x: number, z: number, y: number, yaw: number, crouch: boolean, ahead: number, dt: number): { slope: number; yaw: number; swing?: OnSwing; bench?: OnBench } | null; flipOf(name: string): number; play: { readonly busy: boolean; other(name: string, x: number, z: number, y: number, yaw: number, dt: number): AtPlay | null }; treats: { other(name: string, held: number, dt: number): Holding | null } } | null = null;
+  /** On a ladder or a rope over the roofs (roofs/roofs.ts), each frame, from their place alone. */
+  ways: { onLadder(x: number, z: number, y: number): LadderHold | null; other(name: string, x: number, z: number, y: number, yaw: number, dt: number): AtPlay | null } | null = null;
   /** The saddle of the horse a player rides (drawn this frame), or null on foot. */
   seatOf: ((name: string) => Seat | null) | null = null;
   /** A player watched through their own eyes (src/ui/watchView.ts): their figure isn't drawn, as yours isn't. */
@@ -976,10 +978,11 @@ export class Avatars {
       const [x, y, z, look, lookPitch, face] = p;
       // Filmed from behind and walking their own way (`fy`), their figure faces that way, not where they look (as on their own screen).
       const own = t.fy !== null && t.fy !== undefined;
-      const ladder = this.ladderAt?.(x, z, y) ?? null; // on the play tower's ladder: facing it
+      const ladder = this.ladderAt?.(x, z, y) ?? (t.d ? null : this.ways?.onLadder(x, z, y)) ?? null; // on the play tower's ladder or one to a roof: facing it
       const slide = ladder ? null : this.slideAt?.(x, z, y) ?? this.toy?.other(name, x, z, y, own ? face : look, !!t.c, a.forward, dt) ?? null; // going down its slide: facing down it; or on a swing
-      const yaw = ladder ? ladder.yaw : slide ? slide.yaw : own ? face : look;
-      const pitch = own ? 0 : lookPitch;
+      const rope = ladder || slide || t.d || t.flying || t.chute || !t.alive ? null : this.ways?.other(name, x, z, y, look, dt) ?? null; // on a rope between two roofs: facing along it
+      const yaw = ladder ? ladder.yaw : slide ? slide.yaw : rope ? rope.yaw : own ? face : look;
+      const pitch = own || rope ? 0 : lookPitch;
       if (a.hiddenWarp === null) a.root.visible = true;
       // Velocity, and how much of it is forwards and sideways (for walk, strafe and run-back animations),
       // from where their states put them (a teleport or the first state isn't a run).
@@ -1041,15 +1044,15 @@ export class Avatars {
         if (a.high > 0.25) this.onAir(a.root.position, Math.sqrt(2 * 9.81 * a.high));
         a.high = 0;
       }
-      const play = alive && !seat && !saddle && !slide ? this.toy?.play.other(name, x, z, y, look, dt) ?? null : null; // at a game with a place of its own: the darts, the pool table (aimed the way they look)
-      const hold = alive && !seat && !saddle && !play && !t.flying && !cuffed ? this.toy?.treats.other(name, t.tr ?? 0, dt) ?? null : null; // a mug from the Christmas market (toys/treats.ts)
+      const play = alive && !seat && !saddle && !slide ? rope ?? this.toy?.play.other(name, x, z, y, look, dt) ?? null : null; // at a game with a place of its own: the darts, the pool table (aimed the way they look)
+      const hold = alive && !seat && !saddle && !play && !ladder && !t.flying && !cuffed ? this.toy?.treats.other(name, t.tr ?? 0, dt) ?? null : null; // a mug from the Christmas market (toys/treats.ts)
       const stands = up < 0.05 && !seat ? a.track.rests() : null;
       a.body.animate(dt, {
-        speed: a.speed, forward: a.forward, side: a.side, armed: t.armed && !cycling && !sitting && !cuffed && !play && !hold, aim: t.aim && !cuffed && !play && !hold, alive, crouch: t.c && !seat, flying: t.flying,
+        speed: a.speed, forward: a.forward, side: a.side, armed: t.armed && !cycling && !sitting && !cuffed && !play && !hold && !ladder, aim: t.aim && !cuffed && !play && !hold && !ladder, alive, crouch: t.c && !seat, flying: t.flying,
         pitch: sitting ? seat!.pitch ?? 0 : pitch, weapon: t.w as WeaponId, yaw: cycling || sitting ? seat!.yaw + Math.PI : yaw, air: stair ? 0 : up, vy: a.vy,
         seat: saddle ? saddle.seat.yaw + Math.PI : seat ? seat.yaw + Math.PI : null, far: seen, bike: cycling, car: sitting,
         horse: saddle?.seat.horse ?? null, ride: saddle?.w ?? 1, gesture: GESTURES[t.gs] ?? null, handsUp: cuffed, reload,
-        look: own && !seat ? { yaw: Math.atan2(Math.sin(look - face), Math.cos(look - face)), pitch: lookPitch } : null,
+        look: (own || rope) && !seat ? { yaw: Math.atan2(Math.sin(look - yaw), Math.cos(look - yaw)), pitch: lookPitch } : null,
         ground: seen < 25 && !seat ? this.groundAt : null, // each foot on its own step, near enough to see it
         rest: stands ? { x: a.root.position.x + stands[0] - x, z: a.root.position.z + stands[2] - z } : undefined, // coming to a stand
         swim: alive && !seat && !saddle && !t.flying && !!this.swimAt?.(x, z, y),

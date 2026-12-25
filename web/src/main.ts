@@ -124,6 +124,7 @@ import { PlayTower, TOWER } from './world/playground';
 import { creak, SlideSound } from './world/playgroundSound';
 import { DropSound } from './world/dropSound';
 import { towerPrompt } from './world/playgroundHint';
+import { Roofs } from './roofs/roofs';
 import { SettingsPanel, type Settings } from './settings';
 import { ownKeysPanel } from './ui/ownKeysPanel';
 import { SPECS, Weapon, type WeaponId } from './weapon';
@@ -1357,9 +1358,9 @@ const noticeFor = (): THREE.Vector3 | null => {
   return Math.hypot(a.x - player.x, a.z - player.z) <= Math.hypot(v.x - player.x, v.z - player.z) ? a : v;
 };
 const footNow = (aimHeld: boolean): OnFoot => {
-  const play = toys?.play.mine ?? null; // at the darts: both hands at it
-  const hold = play ? null : toys?.treats.hold ?? null; // a mug from the Christmas market (toys/treats.ts)
-  const armed = weapon.enabled && !games.peaceful && !play && !hold;
+  const play = toys?.play.mine ?? roofs.play; // at the darts, on a rope: both hands at it
+  const hold = play || roofs.busy ? null : toys?.treats.hold ?? null; // a mug from the Christmas market (toys/treats.ts)
+  const armed = weapon.enabled && !games.peaceful && !play && !hold && !roofs.busy;
   return {
     x: player.x, z: player.z, feet: player.feet, eyeY: player.eyeY, yaw: player.yaw, pitch: player.pitch, crouching: player.crouching, flying: player.flying,
     air: Math.max(0, player.feet - player.ground.y), alive: combat.alive, armed, aiming: armed && aimHeld && combat.alive,
@@ -1368,11 +1369,12 @@ const footNow = (aimHeld: boolean): OnFoot => {
     ledge: player.ledgeHold,
     swimming: !!player.water?.swimming,
     wade: player.water && !player.water.swimming ? player.water.depth : 0,
-    ladder: player.ride?.kind === 'ladder' ? playTower.onLadder(player.x, player.z, player.feet, true) : null,
+    ladder: player.ride?.kind === 'ladder' ? playTower.onLadder(player.x, player.z, player.feet, true) : roofs.ladder,
     slide: player.ride?.kind === 'slide' ? playTower.onSlide(player.x, player.z, player.feet, true) : toys?.mine ?? null,
     flip: toys?.flip,
     play,
     hold,
+    bodied: roofs.busy,
     notice: noticeFor(),
     reload: armed ? weapon.reloadDone : null,
   };
@@ -1443,7 +1445,7 @@ vehicleWear.live = (_k, riders) => net.connected && (teamMatch(games.view) || (g
 /** No shooting here (the school grounds, shared/zones.mjs), but in a team match together (server: Game.fightCalm). */
 const schoolCalm = (x: number, z: number): boolean => !!noShoot(x, z) && !(net.connected && teamMatch(games.view));
 /** Nobody shoots on the school grounds, from under a parachute (the server passes no shot on from either) or at the darts. */
-const holdsFire = (): boolean => schoolCalm(player.x, player.z) || player.chute !== null || !!toys?.play.busy || !!toys?.treats.busy;
+const holdsFire = (): boolean => schoolCalm(player.x, player.z) || player.chute !== null || !!toys?.play.busy || !!toys?.treats.busy || roofs.busy;
 vehicleWear.friendly = (name) => name === me?.username || games.friend(name);
 vehicleWear.ownTeam = (kind, id) => {
   const f = games.flagOn ? games.view.flag : null;
@@ -1955,12 +1957,16 @@ function saddle(what: 'horse' | 'bike', at: { x: number; y: number; z: number },
 }
 avatars.onHands = (at, what, w) => weapon.remoteHands(at.clone().setY(at.y + 1.2), what, w); // another's reload, close by
 avatars.onStep = (_name, at, speed) => {
+  if (roofs.floorAt(at.x, at.z, at.y) !== null) return; // on a rope: it creaks (src/roofs/ways.ts)
   const ground = world.groundAt(at.x, at.z, at.y + 0.3, 0.6);
   const wet = wetGround(at.x, at.z, ground); // in a pond or ditch: a splash (world/water.ts)
   footstep(surfaceOf(ground.mat), Math.min(1, 0.35 + speed / 5), at);
   if (wet) effects.splashes.step(at.x, at.z, wet, speed);
 };
-avatars.groundAt = (x, z, y) => toys?.floorAt(x, z, y) ?? world.groundAt(x, z, y + 0.3, 0.6).y;
+avatars.groundAt = (x, z, y) => toys?.floorAt(x, z, y) ?? roofs.floorAt(x, z, y) ?? world.groundAt(x, z, y + 0.3, 0.6).y;
+/** The ladders and ropes over the roofs round the church (src/roofs/), fetched when you come near. */
+const roofs = new Roofs({ world, scene, renderer, phone, prepare: precompile, shots: (o) => void prepareShotRaycasts(o, pace), bulbs: (n) => christmas.bulbsAt(n) });
+player.ways = avatars.ways = roofs;
 // Out of their depth: their feet as low under a pond's level as a swimmer floats (world/water.ts FLOAT); they swim.
 avatars.ladderAt = (x, z, y) => playTower.onLadder(x, z, y); // on the play tower's ladder: facing it, climbing
 avatars.slideAt = (x, z, y) => playTower.onSlide(x, z, y); // going down its slide: sitting, facing down it
@@ -2795,7 +2801,7 @@ async function startSolo(id: string): Promise<void> {
       // The café's stairs and the trees' trunks too, from the trees as the server has them (before the models thin them out);
       // at the church the café there, its rooms and doors (world/keet.ts).
       const keetGround = arena.id === 'church' ? await keetForZombies() : null;
-      ground = villageGround(arena, edge, { ...data, trees: villageTrees ?? data.trees }, churchAccess, cafeAccess, keetGround, cornerAccess);
+      ground = villageGround(arena, edge, { ...data, trees: villageTrees ?? data.trees }, churchAccess, cafeAccess, keetGround, cornerAccess, (await import('../shared/roofways.json')).default.blocks as unknown as Prism[]);
       prisms = ground.prisms;
     } finally {
       soloStarting = false;
@@ -5161,7 +5167,7 @@ renderer.setAnimationLoop((now: number) => {
     const inCar = driving || riding || onBike || helis.aboard || horseCall.behind >= 0; // on a bike, in the helicopter or behind a rider as in a car: no weapons, no doors
     input.noAim = inCar;
     const onHorse = horses.mounted >= 0; // you may shoot from the saddle
-    weapon.hidden = dead || inCar || games.peaceful || player.chute !== null || dropView.outside || watching || horseCam.outside || footCam.outside || !!toys?.sitting; // in a drop, and until the camera is back in your eyes; behind your horse or yourself
+    weapon.hidden = dead || inCar || games.peaceful || player.chute !== null || dropView.outside || watching || horseCam.outside || footCam.outside || !!toys?.sitting || roofs.busy; // in a drop, and until the camera is back in your eyes; behind your horse or yourself
     weapon.shotNear = horses.mounted >= 0 ? horseCam.shotNear : footCam.shotNear; // filmed from behind a shot starts where you are (world/horseCam.ts, world/footCam.ts)
     const sight = footCam.sight(camera); // what you reach for: from your eyes, also when filmed from behind
 
@@ -5353,6 +5359,7 @@ renderer.setAnimationLoop((now: number) => {
       bench: nearRest && { line: () => t('toy.rest', { use }), use: () => toys!.rest.sit(footCam.facing ?? player.yaw) },
       ladder: onFeet && player.towerHint && { line: () => (player.towerHint ? towerPrompt(player.towerHint, mode) : '') }, // the play tower's
       sip: toys?.treats.telling && { line: () => t(`treat.${toys!.treats.telling ?? 'sip'}`, { fire: key(action ? 'shoot' : 'click', mode) }) },
+      ways: onFeet && roofs.hint && { line: () => roofs.line(mode) },
       mat: onFeet && toys && { line: toyLine }, // a trampoline's keys, and what you just did on it or off the swing
     });
     if (hand?.use && (frame.usePressed || (hand.click && frame.clickPressed))) {
@@ -5556,7 +5563,7 @@ renderer.setAnimationLoop((now: number) => {
           ? { x: cm(r.x), y: cm(r.y + r.jump + 1.64), z: cm(r.z), yaw: mrad(player.yaw), pitch: mrad(player.pitch), flying: false, c: true, hy: mrad(r.yaw), hs: cm(r.speed), hj: cm(r.jump) } // seated in the saddle
           : k
             ? { x: cm(k.x), y: cm(k.y), z: cm(k.z), yaw: mrad(k.yaw), pitch: mrad(player.pitch), flying: false, c: false } // on the bike: its place and its way
-          : { x: cm(player.x), y: cm(player.feet), z: cm(player.z), yaw: mrad(player.yaw), pitch: mrad(player.pitch), ...((toys?.faces ?? footCam.facing) !== null ? { fy: mrad((toys?.faces ?? footCam.facing)!) } : {}), flying: player.flying, c: player.crouching, ...(player.chute !== null ? { pc: 1, ...(player.canopy !== null ? { po: 1 } : {}) } : {}) });
+          : { x: cm(player.x), y: cm(player.feet), z: cm(player.z), yaw: mrad(player.yaw), pitch: mrad(player.pitch), ...((toys?.faces ?? roofs.faces ?? footCam.facing) !== null ? { fy: mrad((toys?.faces ?? roofs.faces ?? footCam.facing)!) } : {}), flying: player.flying, c: player.crouching, ...(player.chute !== null ? { pc: 1, ...(player.canopy !== null ? { po: 1 } : {}) } : {}) });
       const state = { t: 'state', ...where, armed: weapon.enabled, w: weapon.current, ...(weapon.enabled && weapon.aimAmount > 0.6 ? { a: 1 } : {}), ...(weapon.enabled && weapon.reloadDone !== null ? { rl: 1 } : {}) }; // `a`: the gun at your eye, `rl` reloading: for how the others see you
       const key = JSON.stringify(state);
       const changed = key !== sent.key;
@@ -5789,6 +5796,7 @@ renderer.setAnimationLoop((now: number) => {
   const foughtOver = !!games.zombies || games.flagOn; // the swings and trampolines in public places give way
   gardenProps.update(camera, phone || quality === 'low', foughtOver);
   toys?.update(dt, camera.position, quality === 'low', !games.zombies, foughtOver, Math.hypot(player.velocity.x, player.velocity.z)); // after the others' figures: who is on what
+  roofs.update(dt, camera.position, quality === 'low', foughtOver || games.teamsOn, player.motion.strength, footCam.outside);
   frontPlants?.update(camera.position, quality === 'low');
   schoolYard?.update(camera.position, quality === 'low');
   mapTimer += dt;
@@ -6309,6 +6317,7 @@ async function buildVillage(): Promise<void> {
   const open = new Set([...churchAccess.prisms, ...cafeAccess.prisms, ...cornerAccess.prisms]); // you see in through their doors and windows
   hidden!.add(villageBlocks, (p) => !drawnBlocks.has(p), (p) => open.has(p));
   helis.settle(); // the church's helicopter onto its deck, now there (src/heliPilot.ts)
+  roofs.open(playing);
   if (endHouse) {
     endHouse.holdStandIns(villageBlocks.flatMap((p, i) => (endHouse!.standIn(p) ? [firstBlock + i] : [])));
     endHouse.install(world, doors, glass);
@@ -7007,6 +7016,7 @@ if (import.meta.env.DEV) {
       roadLife,
       props: looseProps,
       toys: () => toys,
+      roofs,
       travel: (word: string, via: 'portal' | 'chat' = 'chat') => travel(findPortal(word) ?? destination(word)!, via),
       /** Every portal and street spot (src/places.ts), and a chat command as if typed: command('/location kerk'). */
       places: DESTINATIONS,
