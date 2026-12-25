@@ -919,7 +919,7 @@ export class GlassProbe extends Pass {
     light.length = 0;
     light.push(mood.night, mood.wet, mood.overcast, mood.snow, mood.blend);
     if (this.sun) {
-      this.sunDir.copy(this.sun.position).normalize();
+      this.sunDir.subVectors(this.sun.position, this.sun.target.position).normalize(); // not where it stands: that moves with its shadow map (world/sunShadow.ts)
       light.push(this.sunDir.x, this.sunDir.y, this.sunDir.z);
     }
     const same = glass.probeOn.value === 1 && this.drawnAt.distanceTo(this.at) < MOVED && (still || now - this.drawnTime < STALE || !apart)
