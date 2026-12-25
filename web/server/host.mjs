@@ -404,12 +404,14 @@ export class Host {
       this.evenDue = true;
     }
     // A team game's awards (server/awards.mjs, chosen by the server from its own counts): kept for tonight's board.
-    const list = state.results?.awards ?? [];
-    if (list.length) {
-      const game = state.kind === 'flag' ? (state.f?.assault ? 'assault' : 'flag') : state.open ? 'teamvteam' : 'teams';
-      this.awards.push({ game, n: this.history.length, list: list.map((a) => ({ id: a.id, name: a.name, team: a.team, color: a.color, n: a.n })) });
-      if (this.awards.length > 30) this.awards.shift();
-    }
+    this.keepAwards(state.kind === 'flag' ? (state.f?.assault ? 'assault' : 'flag') : state.kind === 'zombies' ? 'zombies' : state.open ? 'teamvteam' : 'teams', state.results?.awards ?? []);
+  }
+
+  /** A game's awards for tonight's board: `game` the board's word for it, `list` [{ id, name, team, color, n, by? }]. */
+  keepAwards(game, list) {
+    if (!list.length) return;
+    this.awards.push({ game, n: this.history.length, list: list.map((a) => ({ id: a.id, name: a.name, team: a.team, color: a.color, n: a.n, ...(a.by ? { by: a.by } : {}) })) });
+    if (this.awards.length > 30) this.awards.shift();
   }
 
   /**

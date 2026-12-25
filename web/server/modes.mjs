@@ -13,6 +13,7 @@ import { AssaultGame } from './assault.mjs';
 import { placeName } from './teamStarts.mjs';
 import { NEAR_M, RESULTS_MS, results } from './awards.mjs';
 import { HARDCORE, shown } from './part2.mjs';
+import { DRY_MOST, DryCounts, dryAwards } from './dryAwards.mjs';
 
 const HIDE_MS = 30_000; // the seeker counts with eyes shut
 const SEEK_MS = 180_000;
@@ -231,6 +232,11 @@ export class Modes {
     return this.teamGame && this.state.part2?.hardcore === true;
   }
 
+  /** What the game being played is counted by for its dry awards (server/dryAwards.mjs), with that tick under Part 2; else null. */
+  get dry() {
+    return this.state.phase !== 'done' ? this.state.dry ?? null : null;
+  }
+
   /** What `a` shoots or throws does nothing to `b`: on the same team, unless hits on one's own side count (ownSide). */
   spares(a, b) {
     return this.friends(a, b) && !this.ownSide(a, b);
@@ -304,10 +310,14 @@ export class Modes {
   /** A kill in the teams game: a point for the killer's team, unless it was their own. In Steal the flag a tag, for the tie. */
   scored(killer, victim) {
     const s = this.state;
-    if (s.kind === 'flag' && s.phase === 'playing') return s.f.tagged(killer, victim);
+    if (s.kind === 'flag' && s.phase === 'playing') {
+      this.dry?.down(killer, victim);
+      return s.f.tagged(killer, victim);
+    }
     if (s.kind !== 'teams' || s.phase !== 'playing') return;
     const team = s.teams[killer];
     if (!team || team === s.teams[victim]) return;
+    this.dry?.down(killer, victim);
     s.score[team]++;
     this.teamActs(killer, victim, team);
     // `team` the name it plays under (the page's words for it), `side` the game's own (the host's points: host.mjs gameOver).
@@ -352,10 +362,31 @@ export class Modes {
   }
 
   /**
+   * What shows once a game has ended: a team game's results moment (gameAwards), and with the dry awards ticked under Part 2
+   * those (server/dryAwards.mjs), behind the game's own first award; after Zombies those alone. Null: nothing.
+   */
+  resultsOf(code, args) {
+    const r = this.gameAwards(code, args);
+    const s = this.state;
+    if (!s.dry) return r;
+    const first = r?.awards.slice(0, 1) ?? [];
+    s.dry.own(s.own);
+    if (s.kind === 'zombies') s.dry.zombies(s.z);
+    const dry = dryAwards(s.kind, s.dry.rows, { here: new Set(this.game.players.keys()), taken: first.map((a) => a.name), before: this.game.host?.part2.given, most: DRY_MOST - first.length });
+    if (!r && !dry.length) return null;
+    const dressed = dry.map((a) => {
+      const side = s.teams?.[a.name] ?? null;
+      const team = s.kind === 'teams' && side ? this.sideName(side) : side ?? this.game.host?.teamIdOf(a.name) ?? null;
+      return { ...a, team, color: (s.colors ?? {})[side] ?? null };
+    });
+    return { lines: [], ...r, awards: [...first, ...dressed] };
+  }
+
+  /**
    * The results moment of a team game that just ended with `code` and `args` (server/awards.mjs): the awards and every
    * player's own line, each award with the team it plays under and its colour. Null for any other game.
    */
-  resultsOf(code, args) {
+  gameAwards(code, args) {
     const s = this.state;
     const winner = typeof args?.team === 'string' ? args.team : null;
     const here = new Set(this.game.players.keys());
@@ -555,6 +586,7 @@ export class Modes {
     }
     this.state.look = LOOKS.includes(opts.look) ? opts.look : null;
     this.state.part2 = opts.part2 ?? null; // a game of two teams has it from its first respawn on (above): the health
+    this.state.dry = this.state.part2?.awards ? new DryCounts() : null;
     if (this.hardcore) this.say(`Hardcore rules: hits on your own team count. Everyone has ${HARDCORE.health} health. No names above heads, no opponents on the map.`, 'hardcoreOn', { n: HARDCORE.health });
     if (kind !== 'teams' && kind !== 'zombies' && kind !== 'flag') this.game.gather(names); // played at the house: everyone there, spread out
     // Straight from the teams game to another one: everyone back in their own colours, and the
@@ -622,7 +654,7 @@ export class Modes {
       // A team game: its results moment (server/awards.mjs), RESULTS_MS long, its awards kept on the evening's board too.
       this.state.results = this.resultsOf(code, args);
       this.game.host?.gameOver(this.state, code, args); // the evening's scoreboard (server/host.mjs)
-      const ms = long ? ZOMBIES_DONE_MS : this.state.results ? RESULTS_MS : DONE_MS;
+      const ms = this.state.results ? RESULTS_MS : long ? ZOMBIES_DONE_MS : DONE_MS;
       this.state = { ...this.state, phase: 'done', until: Date.now() + ms, result, resultCode: code, resultArgs: args };
       this.say(result, code, args);
       this.send();
@@ -808,6 +840,7 @@ export class Modes {
     const s = this.state;
     if (!this.active) return;
     if (s.phase !== 'done' && this.graceOver(now)) return;
+    if (s.dry && s.phase !== 'done') s.dry.tick(this.game.players, now);
     if (s.kind === 'tag' && s.phase === 'playing' && s.it in s.times && this.game.players.has(s.it)) s.times[s.it] += dt / 1000;
     if (s.kind === 'zombies' && s.phase !== 'done') {
       if (!this.game.players.size) {

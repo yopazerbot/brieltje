@@ -208,7 +208,7 @@ export class ZombieMode {
   }
   start() {
     const { game, cfg } = this.m;
-    game.modes.start('zombies', 'host', cfg.place ?? 'house', { look: cfg.look });
+    game.modes.start('zombies', 'host', cfg.place ?? 'house', { look: cfg.look, part2: this.m.part2 });
     if (game.modes.state.kind !== 'zombies') throw new Error('the game did not start');
     this.z = game.modes.state.z;
     if (cfg.final) this.z.duel = { final: true, over: () => (this.done = true), downed: () => {} };

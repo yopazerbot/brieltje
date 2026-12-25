@@ -20,7 +20,7 @@
       emptyBig: 'Nog niemand speelt samen', emptySub: 'Open {host}, kies Samen en typ je naam.',
       join: 'Speel mee op ', count: '{a} samen · {b} alleen', live: 'Live', retry: 'Opnieuw verbinden…', full: 'Volledig scherm (F)',
       gate: 'Log eerst in op de beheerpagina.', gateLink: 'Naar de beheerpagina', out: 'uit',
-      zombies: 'Zombies', wave: 'golf {n}', break: 'pauze', zleft: 'nog {n} zombies', zbeaten: 'Zombies verslagen', zbest: 'Beste ooit: golf {n}', down: 'neer', guard: 'bewaker',
+      zombies: 'Zombies', duel: 'Zombieduel', rooms: 'Zombies in kamers', wave: 'golf {n}', break: 'pauze', zleft: 'nog {n} zombies', zbeaten: 'Zombies verslagen', zbest: 'Beste ooit: golf {n}', down: 'neer', guard: 'bewaker',
       tonight: 'Vanavond', game: 'Het spel', games: '{n} spellen gespeeld', games1: '1 spel gespeeld', won: 'Winst', played: 'Spellen', noGames: 'Nog geen spellen gespeeld vanavond',
       blue: 'Blauw', red: 'Rood', green: 'Groen', purple: 'Paars',
       allTime: 'Aller tijden', racesTonight: 'Races vanavond', gnomesTonight: 'Kabouters vanavond', gamesWon: 'Gewonnen groepsspelletjes',
@@ -38,7 +38,7 @@
       emptyBig: "Nobody's playing together yet", emptySub: 'Open {host}, choose Together and type your name.',
       join: 'Play along at ', count: '{a} together · {b} alone', live: 'Live', retry: 'Reconnecting…', full: 'Full screen (F)',
       gate: 'Log in on the admin page first.', gateLink: 'To the admin page', out: 'out',
-      zombies: 'Zombies', wave: 'wave {n}', break: 'break', zleft: '{n} zombies left', zbeaten: 'Zombies beaten', zbest: 'Best ever: wave {n}', down: 'down', guard: 'guard',
+      zombies: 'Zombies', duel: 'Zombies duel', rooms: 'Zombies in rooms', wave: 'wave {n}', break: 'break', zleft: '{n} zombies left', zbeaten: 'Zombies beaten', zbest: 'Best ever: wave {n}', down: 'down', guard: 'guard',
       tonight: 'Tonight', game: 'The game', games: '{n} games played', games1: '1 game played', won: 'Wins', played: 'Games', noGames: 'No games played yet tonight',
       blue: 'Blue', red: 'Red', green: 'Green', purple: 'Purple',
       allTime: 'All-time', racesTonight: 'Races tonight', gnomesTonight: 'Gnomes tonight', gamesWon: 'Party games won',
@@ -397,9 +397,9 @@
     const games = Array.isArray(ev.awards) ? ev.awards : [];
     const chips = [];
     for (const g of [...games].reverse()) {
-      const game = ['flag', 'assault', 'teams', 'teamvteam'].includes(g?.game) ? t(g.game) : '';
+      const game = ['flag', 'assault', 'teams', 'teamvteam', 'zombies', 'duel', 'rooms'].includes(g?.game) ? t(g.game) : '';
       for (const a of Array.isArray(g?.list) ? g.list : []) {
-        const w = H?.award(lang, a?.id, whole(a?.n, 1, 9999) ?? 0);
+        const w = H?.award(lang, a?.id, whole(a?.n, 1, 9999) ?? 0, nameOf(a?.by) ?? '');
         const name = nameOf(a?.name);
         if (!w || !name || !game) continue;
         const c = el('div', 'won');

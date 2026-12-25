@@ -7,6 +7,7 @@
 //   over the page: the winner in its team's colour and how it was decided, the score, then the awards one by one (a
 //   child's-words title, the player's name in their team's colour, the number behind it), then the evening's team
 //   totals. Big type for the back of a hall; it comes in with a simple motion and goes by itself with free play.
+//   After Zombies, a duel or rooms it shows only with "Dry awards" ticked under Part 2 (server/dryAwards.mjs).
 //   Everything in it is the server's (the mode's `results`, chosen there from its own counts); names go in with
 //   textContent only, one line each, cut short with an ellipsis and isolated from the text around them (a name with
 //   right-to-left marks cannot turn the line round). Nothing else is shown: no addresses, no connection data.
@@ -27,6 +28,7 @@
       dTeams: '{a} – {b} in tikken', dTeamsDraw: '{a} – {b}: gelijk', aTime: 'de snelste verovering: {a} s', aOnly: 'de enige verovering: {a} s', aFar: 'de vlag het verst gebracht: {a}%', aTags: 'op tikken, {a} – {b}',
       awards: 'Prijzen', totals: 'Totaal vanavond', points: 'punten',
       blue: 'Blauw', red: 'Rood', green: 'Groen', purple: 'Paars', house: 'Huis', bungalow: 'Bungalow',
+      zHead: 'Golf {n}', zLine: 'de zombies hadden iedereen te pakken', dWave: 'golf {a} tegen golf {b}', dLevel: 'allebei golf {a}', room: 'Kamer {n}', share: 'Kamers {list} winnen samen', rTop: 'golf {a}, {k} zombies verslagen', rLevel: 'elke kamer kwam even ver: golf {a}',
       soundOff: 'Geluid uit · klik of druk S', soundOn: 'Geluid aan · S zet het uit', soundMuted: 'Geluid uit · S zet het aan',
     },
     en: {
@@ -35,6 +37,7 @@
       dTeams: '{a} – {b} in tags', dTeamsDraw: '{a} – {b}: level', aTime: 'the fastest capture: {a} s', aOnly: 'the only capture: {a} s', aFar: 'got the flag furthest: {a}%', aTags: 'on tags, {a} – {b}',
       awards: 'Awards', totals: "Tonight's totals", points: 'points',
       blue: 'Blue', red: 'Red', green: 'Green', purple: 'Purple', house: 'House', bungalow: 'Bungalow',
+      zHead: 'Wave {n}', zLine: 'the zombies caught everyone', dWave: 'wave {a} against wave {b}', dLevel: 'wave {a} each', room: 'Room {n}', share: 'Rooms {list} win together', rTop: 'wave {a}, {k} zombies beaten', rLevel: 'every room got as far: wave {a}',
       soundOff: 'Sound off · click or press S', soundOn: 'Sound on · S turns it off', soundMuted: 'Sound off · S turns it on',
     },
   };
@@ -51,6 +54,19 @@
       streak: ['Moeilijkst te vangen', '{n} tik zonder zelf getikt te worden', '{n} tikken op rij zonder zelf getikt te worden'],
       teamPlayer: ['Teamspeler', '{n} tik samen met een teamgenoot', '{n} tikken samen met een teamgenoot'],
       neverGaveUp: ['Nooit opgegeven', '{n} keer teruggekomen', '{n} keer teruggekomen'],
+      // With "Dry awards" under Part 2 (server/dryAwards.mjs): `{by}` another player's name.
+      camper: ['Grootste kampeerder', '{n} seconde op dezelfde plek', '{n} seconden op dezelfde plek'],
+      tourist: ['Toerist van het spel', '{n} meter gewandeld', '{n} meter gewandeld'],
+      magnet: ['Kogelmagneet', '{n} keer geraakt', '{n} keer geraakt'],
+      ammo: ['Munitie is gratis', '{n} schot gelost', '{n} schoten gelost'],
+      flyer: ['Frequent flyer', '{n} keer terug met de parachute', '{n} keer terug met de parachute'],
+      brief: ['Kortste bezoek', 'na {n} seconde alweer weg', 'na {n} seconden alweer weg'],
+      project: ['Persoonlijk project', '{n} keer getikt door {by}', '{n} keer getikt door {by}'],
+      ownTarget: ['Met zulke vrienden…', '{n} keer geraakt door het eigen team', '{n} keer geraakt door het eigen team'],
+      ownFire: ['Schiet op alles', 'raakte het eigen team {n} keer', 'raakte het eigen team {n} keer'],
+      snack: ['Lievelingshapje', '{n} keer gepakt door de zombies', '{n} keer gepakt door de zombies'],
+      customer: ['Beste klant', 'kocht {n} ding aan het kraampje', 'kocht {n} dingen aan het kraampje'],
+      helpdesk: ['EHBO-post', 'hielp {n} keer iemand overeind', 'hielp {n} keer iemand overeind'],
     },
     en: {
       flagsIn: ['Most flags in', '{n} flag brought in', '{n} flags brought in'],
@@ -63,6 +79,18 @@
       streak: ['Hardest to catch', '{n} tag without being tagged', '{n} tags in a row without being tagged'],
       teamPlayer: ['Team player', '{n} tag side by side with a teammate', '{n} tags side by side with a teammate'],
       neverGaveUp: ['Never gave up', 'came back {n} time', 'came back {n} times'],
+      camper: ['Biggest camper', '{n} second on the same spot', '{n} seconds on the same spot'],
+      tourist: ['Sightseer', 'walked {n} metre', 'walked {n} metres'],
+      magnet: ['Bullet magnet', 'hit {n} time', 'hit {n} times'],
+      ammo: ['Ammo is free', '{n} shot fired', '{n} shots fired'],
+      flyer: ['Frequent flyer', 'back by parachute {n} time', 'back by parachute {n} times'],
+      brief: ['Shortest visit', 'gone again after {n} second', 'gone again after {n} seconds'],
+      project: ['Personal project', 'tagged {n} time by {by}', 'tagged {n} times by {by}'],
+      ownTarget: ['Friends like these', 'hit {n} time by their own team', 'hit {n} times by their own team'],
+      ownFire: ['Shoots at everything', 'hit their own team {n} time', 'hit their own team {n} times'],
+      snack: ['Favourite snack', 'caught by the zombies {n} time', 'caught by the zombies {n} times'],
+      customer: ['Best customer', 'bought {n} thing at the stall', 'bought {n} things at the stall'],
+      helpdesk: ['First-aid post', 'helped somebody up {n} time', 'helped somebody up {n} times'],
     },
   };
   const COLOURS = { blue: '#4fa3e0', red: '#e5484d', green: '#5cc28a', purple: '#c77dff', house: '#4fa3e0', bungalow: '#ff9f43' };
@@ -84,10 +112,11 @@
   };
 
   /** An award's title and its number line, in `lang` (an id this page does not know: none). */
-  function award(lang, id, n) {
-    const a = (AWARD[lang] ?? AWARD.en)[id];
-    if (!a) return null;
-    return { title: a[0], line: fill(num(n) === 1 ? a[1] : a[2], { n: num(n) }) };
+  function award(lang, id, n, by = '') {
+    const list = AWARD[lang] ?? AWARD.en;
+    if (!Object.hasOwn(list, id)) return null;
+    const a = list[id];
+    return { title: a[0], line: fill(num(n) === 1 ? a[1] : a[2], { n: num(n), by: str(by) }) };
   }
 
   /** A team's name as the hall says it: the evening's (blue, red) or the game's own (house, bungalow). */
@@ -96,8 +125,37 @@
     return WORDS[lang]?.[team] ? say(lang, team) : '';
   }
 
+  /**
+   * What just ended, as `moment` and `hear` take it, from what a page reads of the server ({ mode, duel }): the mode, or a
+   * Zombies duel or rooms with awards (server/duel.mjs view: only with "Dry awards" under Part 2) in a mode's form.
+   */
+  function ended(v) {
+    const d = v?.duel;
+    if (d?.phase === 'done' && Array.isArray(d.awards) && d.awards.length && Array.isArray(d.sides)) return { kind: 'duel', phase: 'done', ms: num(d.ms), results: { awards: d.awards }, duel: d };
+    return v?.mode ?? null;
+  }
+
+  /** The end of a Zombies duel or of Zombies in rooms, in words (server/duel.mjs end). */
+  function duelVerdict(lang, d) {
+    const wave = (t) => num(d.sides.find((s) => s?.team === t)?.[d.kind === 'rooms' ? 'wave' : 'best']);
+    if (d.kind !== 'rooms') {
+      const [w, l] = d.winner === 'red' ? ['red', 'blue'] : ['blue', 'red'];
+      if (d.winner !== 'blue' && d.winner !== 'red') return { head: say(lang, 'draw'), line: say(lang, 'dLevel', { a: wave('blue') }), team: null };
+      return { head: say(lang, 'won', { team: say(lang, w) }), line: say(lang, 'dWave', { a: wave(w), b: wave(l) }), team: w };
+    }
+    const over = (a, b) => num(a.best) > num(b.best) || (num(a.best) === num(b.best) && num(a.beaten) > num(b.beaten));
+    const top = d.sides.filter((s) => !d.sides.some((x) => over(x, s)));
+    const no = (s) => String(num(Number(str(s.team).slice(1))));
+    const a = num(top[0]?.wave);
+    if (top.length === d.sides.length) return { head: say(lang, 'draw'), line: say(lang, 'rLevel', { a }), team: null };
+    const head = top.length > 1 ? say(lang, 'share', { list: top.map(no).join(', ') }) : say(lang, 'won', { team: say(lang, 'room', { n: no(top[0]) }) });
+    return { head, line: say(lang, 'rTop', { a, k: num(top[0].beaten) }), team: null };
+  }
+
   /** The winner and how it was decided, from the server's result (server/modes.mjs finish, server/assault.mjs final). */
   function verdict(lang, m) {
+    if (m.kind === 'zombies') return { head: say(lang, 'zHead', { n: num(m.zombies?.wave) }), line: say(lang, 'zLine'), team: null };
+    if (m.kind === 'duel') return duelVerdict(lang, m.duel);
     const a = m.resultArgs && typeof m.resultArgs === 'object' ? m.resultArgs : {};
     const team = typeof a.team === 'string' ? a.team : null;
     const named = team ? teamName(lang, team, m) : '';
@@ -132,7 +190,8 @@
    * `lang` 'nl' or 'en'. Anything else: gone.
    */
   function moment(root, m, msLeft, evening, lang) {
-    const on = !!m && (m.kind === 'flag' || m.kind === 'teams') && m.phase === 'done' && !!m.results && Array.isArray(m.results.awards);
+    const team = !!m && (m.kind === 'flag' || m.kind === 'teams');
+    const on = !!m && m.phase === 'done' && !!m.results && Array.isArray(m.results.awards) && (team || ((m.kind === 'zombies' || m.kind === 'duel') && m.results.awards.length > 0));
     if (!on) {
       if (built) {
         const old = built.box;
@@ -176,24 +235,24 @@
     const box = el('section', 'hall-results');
     box.setAttribute('aria-live', 'off');
     const v = verdict(lang, m);
-    const win = v.team ? sides(lang, m).find((s) => s.id === v.team) ?? null : null; // `team`: the name it played under
-    box.style.setProperty('--win', win ? win.colour : '#f7b928');
+    const two = m.kind === 'flag' || m.kind === 'teams' ? sides(lang, m) : null; // after Zombies: no score of two sides, its line says it
+    const win = v.team ? two?.find((s) => s.id === v.team) ?? null : null; // `team`: the name it played under
+    box.style.setProperty('--win', win ? win.colour : COLOURS[v.team] ?? '#f7b928');
     const head = el('div', 'hr-head');
     head.append(el('div', 'hr-win', v.head));
     if (v.line) head.append(el('div', 'hr-line', v.line));
     const score = el('div', 'hr-score');
-    const [a, b] = sides(lang, m);
-    for (const [s, right] of [[a, false], [b, true]]) {
+    for (const [s, right] of two ? [[two[0], false], [two[1], true]] : []) {
       const t = el('div', `hr-side${right ? ' right' : ''}${win && win.id === s.id ? ' first' : ''}`);
       t.style.setProperty('--c', s.colour);
       t.append(el('span', 'hr-team', s.name), el('b', '', String(s.score)));
       if (right) score.append(el('i', 'hr-dash', '–'));
       score.append(t);
     }
-    head.append(score);
+    if (two) head.append(score);
     box.append(head);
     // The awards, one after another.
-    const list = m.results.awards.slice(0, 4).map((x) => ({ x, w: award(lang, x?.id, x?.n) })).filter(({ x, w }) => w && str(x?.name));
+    const list = m.results.awards.slice(0, 4).map((x) => ({ x, w: award(lang, x?.id, x?.n, x?.by) })).filter(({ x, w }) => w && str(x?.name));
     const awards = el('div', `hr-awards n${list.length}`);
     list.forEach(({ x, w }, i) => {
       const c = el('div', 'hr-award');
@@ -443,5 +502,5 @@
     if (what) sound.play(what);
   }
 
-  window.BrielHall = { moment, hear, sound, sting, award, verdict, STINGS: Object.keys(STINGS), RESULTS_MS };
+  window.BrielHall = { moment, ended, hear, sound, sting, award, verdict, STINGS: Object.keys(STINGS), RESULTS_MS };
 })();

@@ -1510,6 +1510,7 @@ export class Game {
       const w = player.weapons.has(m.w) ? m.w : 'pistol';
       if (!player.alive || !player.state?.armed || this.inCar(name) || now < (player.nextShot || 0)) return;
       player.nextShot = now + WEAPONS[w].delay * 700;
+      this.modes.dry?.shot(name); // for the dry awards alone (server/dryAwards.mjs)
       this.police?.shot(name, player, now); // in front of an officer: fighting on (server/police.mjs)
       // `tx, ty, tz`: where a tracer goes (the rifle's every third shot, the sniper rifle's each), only for the
       // others' picture. Three numbers held to the map, and to this gun's reach from where the server has the
@@ -3249,6 +3250,7 @@ export class Game {
     if (shooter && target.police) shooter.copHitAt = now;
     const counts = !!shooter && !target.guard && !shooter.guard && !cop && !own; // between players only: no guard, no officer, nobody of one's own side
     if (counts) this.wounds.hit(target, name, shooter, amount, now);
+    if (counts && shooter !== target) this.modes.dry?.hit(name, targetName);
     if (target.hp > 0) return this.send(target.ws, { t: 'hurt', ...left, by: name });
 
     target.alive = false;

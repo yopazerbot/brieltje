@@ -19,6 +19,8 @@ export interface Award {
   team: string | null;
   n: number;
   color: string | null;
+  /** Another player the award names (server/dryAwards.mjs `project`) */
+  by?: string;
 }
 export interface ResultsView {
   awards: Award[];
@@ -29,18 +31,20 @@ export interface ResultsView {
 /** The mode as the server sends it, with what this panel reads beyond ui/games.ts ModeView: the teams' colours, the results. */
 type Shown = ModeView & { colors?: Record<string, string>; results?: ResultsView };
 
-const AWARDS = ['flagsIn', 'furthest', 'saver', 'wall', 'helper', 'tagger', 'assist', 'streak', 'teamPlayer', 'neverGaveUp'] as const;
+const AWARDS = ['flagsIn', 'furthest', 'saver', 'wall', 'helper', 'tagger', 'assist', 'streak', 'teamPlayer', 'neverGaveUp',
+  // With "Dry awards" under the evening's Part 2 (server/dryAwards.mjs)
+  'camper', 'tourist', 'magnet', 'ammo', 'flyer', 'brief', 'project', 'ownTarget', 'ownFire'] as const;
 type AwardId = (typeof AWARDS)[number];
 const LINES = ['captures', 'far', 'returns', 'stops', 'assists', 'guards', 'tags', 'helps', 'tagged', 'played'] as const;
 type LineAct = (typeof LINES)[number];
 const COLORS: Record<string, string> = { blue: '#4fa3e0', red: '#e5484d', house: '#4fa3e0', bungalow: '#ff9f43' };
 const hex = (c: unknown, d: string) => (typeof c === 'string' && /^#[0-9a-f]{6}$/i.test(c) ? c : d);
 
-/** An award's title and its number, in the page's language (an id the page does not know: null). */
-export function awardText(id: string, n: number): { title: string; line: string } | null {
+/** An award's title and its number, in the page's language (an id the page does not know: null); `by` another player's name. */
+export function awardText(id: string, n: number, by = ''): { title: string; line: string } | null {
   if (!(AWARDS as readonly string[]).includes(id)) return null;
   const a = id as AwardId;
-  return { title: t(`award.${a}` as const), line: plural(n, `award.n.${a}.one` as const, `award.n.${a}.other` as const, { n }) };
+  return { title: t(`award.${a}` as const), line: plural(n, `award.n.${a}.one` as const, `award.n.${a}.other` as const, { n, by }) };
 }
 
 /** Your own line: the best thing you did (server/awards.mjs lineOf), `team` the name your side plays under; `assists` behind it. */
@@ -134,7 +138,7 @@ export class ResultsPanel {
     this.mine.textContent = lineText(String(line?.[1] ?? 'played'), Number(line?.[2]) || 0, label(team), Number(line?.[3]) || 0);
     // The awards' names: a title, the name in its team's colour, the number; yours marked.
     const rows = r.awards.slice(0, 4).flatMap((x) => {
-      const w = awardText(String(x.id), Number(x.n) || 0);
+      const w = awardText(String(x.id), Number(x.n) || 0, typeof x.by === 'string' ? x.by : '');
       if (!w || typeof x.name !== 'string') return [];
       const li = document.createElement('li');
       if (x.name === this.me) li.className = 'you';

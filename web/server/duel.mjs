@@ -45,6 +45,8 @@ import { LOOKS } from './modes.mjs';
 import { againAt, dealRooms, LATE_WAVE, ROOM_LEAST, ROOM_SIDES, ROOMS_MINUTES, roomsFor } from './nightRooms.mjs';
 import { guard } from './guard.mjs';
 import { CAPACITY } from './capacity.mjs';
+import { DryCounts, dryAwards } from './dryAwards.mjs';
+import { RESULTS_MS } from './awards.mjs';
 
 /**
  * The most in each host room: the host's limit for the open world (game.mjs rules.maxPlayers), as it is when the duel
@@ -307,9 +309,11 @@ export class Duel {
     if (old.kind === 'zombies' && old.z) old.z.stop();
     const hooks = { final: st.kind === 'final', over: (z, t) => this.over(s, z, t), downed: (z, name) => this.downed(s, z, name), ...(st.kind === 'rooms' ? { late: (z) => this.late(s, z) } : {}) };
     const names = [...g.players.keys()];
+    if (st.part2?.awards) s.dry ??= new DryCounts(); // one for the room's whole game, over its runs
+    s.dry?.zombies(s.z);
     const z = new ZombieGame(g, g.modes, names, now, st.arena, { dice: duelDice(st.seed), duel: hooks, from });
     if (until) z.horde.until = until;
-    g.modes.state = { kind: 'zombies', phase: z.phase, until: z.horde.until, z, look: st.look, part2: st.part2 };
+    g.modes.state = { kind: 'zombies', phase: z.phase, until: z.horde.until, z, look: st.look, part2: st.part2, dry: s.dry ?? null };
     g.roundOver = null;
     if (names.length) {
       g.gather(names, st.arena, false, 'hp');
@@ -477,9 +481,28 @@ export class Duel {
       }
       h.history.push({ kind: this.inRooms ? 'rooms' : 'duel', at: now, winners });
       if (h.history.length > 50) h.history.shift();
+      st.awards = this.dryAwards();
+      h.keepAwards(this.inRooms ? 'rooms' : 'duel', st.awards);
     }
     this.hub.main.auth.log('duel_ended', null, { username: st.by, detail: `${st.kind} ${winner} ${st.order.map((t) => marks[t].wave).join('-')}` });
     this.send(now, true);
+  }
+
+  /** The dry awards of all its rooms together (server/dryAwards.mjs), with that tick under Part 2; each with the side they played on. */
+  dryAwards() {
+    const { order, sides } = this.state;
+    const side = new Map();
+    for (const t of order) {
+      sides[t].dry?.zombies(sides[t].z);
+      for (const n of sides[t].players) side.set(n, t);
+    }
+    const list = dryAwards('zombies', order.flatMap((t) => [...(sides[t].dry?.rows ?? [])]), { here: new Set(side.keys()), before: this.host?.part2.given });
+    return list.map((a) => ({ ...a, team: side.get(a.name), color: null }));
+  }
+
+  /** ms the result shows: with dry awards on the hall's screen as long as after a team game, time to read them. */
+  get resultMs() {
+    return this.state?.awards?.length ? RESULTS_MS : RESULT_MS;
   }
 
   /** The result has shown: both rooms close, and every page in them goes back to the open world (where it stood). */
@@ -617,7 +640,7 @@ export class Duel {
     if (!st) return null;
     return {
       kind: st.kind, phase: st.phase, ...(st.first > 1 ? { first: st.first } : {}),
-      ms: st.phase === 'done' ? Math.max(0, st.doneAt + RESULT_MS - now) : Number.isFinite(st.until) ? Math.max(0, st.until - now) : 0,
+      ms: st.phase === 'done' ? Math.max(0, st.doneAt + this.resultMs - now) : Number.isFinite(st.until) ? Math.max(0, st.until - now) : 0,
       sides: st.order.map((t) => {
         const s = st.sides[t];
         const m = s.out ?? markOf(s.z);
@@ -628,6 +651,7 @@ export class Duel {
         return { ...row, wave: st.phase === 'done' ? mark.wave : Math.max(m.wave, s.z?.horde.wave ?? 0), beaten: mark.beaten };
       }),
       ...(st.winner ? { winner: st.winner } : {}),
+      ...(st.phase === 'done' && st.awards?.length ? { awards: st.awards } : {}),
     };
   }
 
@@ -648,7 +672,7 @@ export class Duel {
     const st = this.state;
     if (!st) return;
     if (st.phase === 'done') {
-      if (now >= st.doneAt + RESULT_MS) this.close();
+      if (now >= st.doneAt + this.resultMs) this.close();
       return;
     }
     this.pull();

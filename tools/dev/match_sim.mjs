@@ -17,6 +17,7 @@
 // --quit: so many leave for good in the match, --late: so many join later (the game puts them in).
 // --hardcore: the team games under hardcore rules (shared/hardcore.mjs), and how careful everyone is with their own team
 //   (match_mates.mjs): the share of the hits and tags on one's own team.
+// --awards: which dry awards (server/dryAwards.mjs) each game would give, and the most of each thing in it (match_awards.mjs)
 // --aim: everyone's aim and eyes so many times worse (2) or better (0.5): is a number the game's or the bots'? --without:
 //   guns nobody uses.
 // --ticks: the server writes and sends every tick too (slower): the bytes a page gets. --heat: where people stand, shoot
@@ -27,6 +28,7 @@ import { fork } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { writeFileSync } from 'node:fs';
 import { matesSummary } from './match_mates.mjs';
+import { awardsSummary, printAwards } from './match_awards.mjs';
 
 const args = process.argv.slice(2);
 const opt = (k, d) => {
@@ -47,7 +49,7 @@ async function main() {
     quit: Number(opt('quit', 0)), late: Number(opt('late', 0)), starts: opt('starts', null)?.split(',') ?? null, goal: opt('goal', null) ? Number(opt('goal')) : null,
     look: opt('look', 'paint'), ticks: flag('ticks'), heat: !!opt('heat', null), aim: Number(opt('aim', 1)), without: opt('without', null)?.split(',') ?? null, defend: opt('defend', null),
     place: opt('place', opt('mode', '') === 'rooms' ? 'sparrenhof' : 'house'), rooms: Number(opt('rooms', 0)), deal: opt('deal', 'even'), final: flag('final'), wave: Number(opt('wave', 1)), set: opt('set', null),
-    hardcore: flag('hardcore') ? opt('hardcore', 'middle') : null,
+    hardcore: flag('hardcore') ? opt('hardcore', 'middle') : null, awards: flag('awards'),
   };
   const seeds = Number(opt('seeds', 8)), seed0 = Number(opt('seed', 1)), jobs = Math.min(seeds, Number(opt('jobs', 4)));
   const list = Array.from({ length: seeds }, (_, i) => seed0 + i);
@@ -66,11 +68,13 @@ async function main() {
   results.sort((a, b) => a.seed - b.seed);
   if (cfg.mode === 'zombies' || cfg.mode === 'rooms') {
     const z = zombieSummary(results);
+    z.awards = awardsSummary(results);
     const { printRooms, roomsSummary } = cfg.mode === 'rooms' ? await import('./match_rooms.mjs') : {};
     if (roomsSummary) z.rooms = roomsSummary(results);
     z.took = Math.round((performance.now() - t0) / 1000);
     if (flag('brief')) briefZombies(z, cfg);
     else if (!flag('quiet')) printZombies(z, cfg);
+    if (z.awards && !flag('quiet')) printAwards(z.awards);
     if (printRooms && !flag('quiet')) printRooms(z.rooms);
     if (opt('json', null)) writeFileSync(opt('json'), JSON.stringify({ cfg, summary: z }, null, 1));
     if (opt('heat', null)) writeFileSync(opt('heat'), JSON.stringify(heatOf(results)));
@@ -173,7 +177,7 @@ function summary(ms, cfg) {
     shared: ms.reduce((s, m) => s + m.shared, 0), closest: Math.min(...ms.map((m) => m.closest)), guns: byGun, spread, claims: refused,
     goodKills: share(kills.filter((k) => k.kk === 'good').length, kills.length), seat: count(kills.map((k) => k.seat ?? 'foot')),
     lead: ms[0]?.lead ? Array.from({ length: Math.max(...ms.map((m) => m.lead.length)) }, (_, i) => mean(ms.map((m) => m.lead[i]).filter((v) => v !== undefined))) : undefined,
-    messages: messages(ms), extra: mergeExtra(ms), rounds: rounds(ms), roles: roles(ms), mates: matesSummary(ms),
+    messages: messages(ms), extra: mergeExtra(ms), rounds: rounds(ms), roles: roles(ms), mates: matesSummary(ms), awards: awardsSummary(ms),
   };
   return out;
 }
@@ -257,6 +261,7 @@ function brief(s, cfg) {
   const rounds = s.rounds ? ` brought in ${s.rounds.map((r) => `${r.place} ${r.taken}/${r.rounds}${r.taken ? ` after ${n(r.s, 0)} s` : ''} (else ${p(r.far)})`).join(', ')};` : ` captures ${n(s.captures)}, taken ${n(s.takes)}, furthest ${p(s.furthest)};`;
   console.log(`${what.padEnd(50)} ${n(s.seconds / 60)} min, blue ${s.won.blue} red ${s.won.red} draw ${s.won.draw};${cfg.mode === 'teams' ? ` ${s.lead ? `leader after 2,4..: ${s.lead.filter((_, i) => i % 2 === 1).map((v) => n(v, 0)).join(' ')};` : ''}` : rounds} ${n(s.tagsPerMin)} tags a min; contact ${n(s.first.start, 0)} s, back ${n(s.first.median, 0)} (${n(s.first.p90, 0)}); on the way ${p(s.everyone.walk)}, fighting ${p(s.everyone.fight)}, waiting ${p(s.everyone.wait)}, down ${p(s.everyone.down)}, in the air ${p(s.everyone.air)}; none b ${p(k.beginner.none)} a ${p(k.average.none)}, nor helped b ${p(k.beginner.noHelp)}; tags b ${n(k.beginner.tags)} a ${n(k.average.tags)} g ${n(k.good.tags)}; soon ${p(s.soon)}; lead changes ${n(s.leadChanges)}, early ${p(s.early)}`);
   if (s.mates) printMates(s.mates);
+  if (s.awards) printAwards(s.awards);
 }
 /** Hardcore rules: what fell on one's own team. */
 function printMates(m) {

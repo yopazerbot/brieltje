@@ -530,7 +530,7 @@
   function results() {
     const H = window.BrielHall;
     if (!H) return;
-    const m = host?.mode;
+    const m = H.ended(host);
     const left = m && Number.isFinite(m.ms) ? Math.max(0, m.ms - (performance.now() - hostAt)) : 0;
     H.moment(document.body, m, left, host?.board, lang);
     H.hear(m ? { ...m, ms: left } : null);

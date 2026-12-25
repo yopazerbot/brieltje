@@ -49,6 +49,8 @@ export class Part2 {
   clear() {
     this.on = false;
     this.ticks = none();
+    /** How often each dry award was given while it is on (server/dryAwards.mjs): id -> times */
+    this.given = new Map();
   }
 
   /**

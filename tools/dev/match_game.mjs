@@ -8,6 +8,7 @@ import { ZombieMode } from './match_zombies.mjs';
 import { RoomMode } from './match_rooms.mjs';
 import { each, once } from './match_whatif.mjs';
 import { Mates } from './match_mates.mjs';
+import { gameAwards } from './match_awards.mjs';
 
 const TICK = 50;
 const other = (t) => (t === 'blue' ? 'red' : 'blue');
@@ -95,7 +96,7 @@ export class Match {
       if (was && !tp.alive && a && b) this.killed(a, b, w, head, st, now);
     };
     this.mates = cfg.hardcore ? new Mates(this) : null; // hardcore rules (match_mates.mjs)
-    this.part2 = cfg.hardcore ? { hardcore: true } : null;
+    this.part2 = cfg.hardcore || cfg.awards ? { ...(cfg.hardcore ? { hardcore: true } : {}), ...(cfg.awards ? { awards: true } : {}) } : null;
     const { [cfg.mode]: Mode } = MODES;
     this.mode = new Mode(this);
     await this.mode.before?.();
@@ -182,7 +183,8 @@ export class Match {
         for (const b of this.bots) if (!b.gone && b.p?.alive && b.pos) this.warm(`stand:${b.side}`, b.pos.x, b.pos.z);
       }
     }
-    return this.result();
+    const awards = cfg.awards ? gameAwards(this) : null; // match_awards.mjs
+    return { ...this.result(), ...(awards ? { awards } : {}) };
   }
 
   /** The evening's two teams as the host has them (server/host.mjs), so our deal of the kinds holds. */
