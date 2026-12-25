@@ -152,7 +152,7 @@ def solid(name, P, F, mats, slot=None, places=None):
     return ob
 
 
-TONES = {"vh_brick": (.58, .565, .54), "vh_slabs": (.5, .49, .47), "vh_paving": (.27, .26, .25), "vh_soil": (.07, .05, .035), "vh_gravel": (.26, .27, .28),
+TONES = {"vh_brick": (.58, .565, .54), "vh_slabs": (.5, .49, .47), "vh_paving": (.27, .26, .25), "vh_soil": (.085, .06, .042), "vh_gravel": (.26, .27, .28),
          "vh_soffit": (.5, .4, .29), "vh_trim": (.05, .055, .06), "vh_wood_small": (.4, .24, .12), "vh_stone": (.2, .2, .2)}
 house, _ = read(ROOT / "web/public/models/friends_house.glb")
 lit = [m for m in house if m["L"] is not None]
@@ -174,10 +174,34 @@ for m in fine:
     if m["name"] == "hf_things":
         solid(m["name"], m["P"], m["F"][~np.isin(m["M"][m["F"][:, 0]], shines)], [matt("things", (.2, .19, .17))])
 
-# The ground round the house as a plain sheet of grass a little under the paving.
-span = np.array([[u, v] for u in (-30, 48) for v in (-32, 44)], float)
-ground = np.array([[*(T * u + N * v), 0] for u, v in span])
-solid("ground", np.stack([ground[:, 0], np.full(4, Z0 - .16), ground[:, 1]], 1), np.array([[0, 2, 1], [1, 2, 3]]), [matt("grass", (.05, .07, .03))])
+
+
+def relief(far=60):
+    """The ground round the house as the game draws it (web/shared/terrain.mjs: the same points, the same diagonals), a hair
+    lower, so the beds and the gravel lie on it everywhere. (A flat sheet stood over them where the ground goes down to the
+    road: they were black.)"""
+    grid = json.loads((ROOT / "web/shared/terrain.json").read_text(encoding="utf-8"))
+    digits = {c: k for k, c in enumerate("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/")}
+    d, nx, nz, step, rest, k = grid["d"], grid["nx"], grid["nz"], grid["step"], [], 0
+    while k < len(d):
+        if d[k] == "~":
+            rest.append((digits[d[k + 1]] << 12 | digits[d[k + 2]] << 6 | digits[d[k + 3]]) - (1 << 17))
+            k += 4
+        else:
+            rest.append(digits[d[k]] - 32)
+            k += 1
+    high = np.array(rest, np.int64).reshape(nz, nx).cumsum(1).cumsum(0) / 100 - HOUSE["floor"]["relief"] + Z0
+    mid = A + T * HOUSE["size"][0] / 2 + N * DEP / 2
+    i0, j0 = (int((mid[c] - far - grid[k]) // step) for c, k in ((0, "x0"), (1, "z0")))
+    n = int(2 * far // step) + 1
+    at = [(i, j) for j in range(j0, j0 + n + 1) for i in range(i0, i0 + n + 1)]
+    P = np.array([(grid["x0"] + i * step - A[0], high[j, i] - .02, grid["z0"] + j * step - A[1]) for i, j in at])
+    q = np.array([j * (n + 1) + i for j in range(n) for i in range(n)])
+    w = n + 1
+    return P, np.concatenate([np.stack([q, q + w + 1, q + 1], 1), np.stack([q, q + w, q + w + 1], 1)])
+
+
+solid("ground", *relief(), [matt("grass", (.05, .07, .03))])
 
 
 def lamp(kind, at, to, strength, colour=WARM, size=.03, **more):

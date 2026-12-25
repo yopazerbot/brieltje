@@ -682,7 +682,7 @@ MESHES = {
     "vh_paving": {"texture": "street_pavers", "tint": "#8f8c86"},  # the drive's concrete pavers
     "vh_slabs": {"texture": "microcement", "tint": SLAB, "shades": True, "normalScale": .5},  # large slabs, each its own shade
     "vh_gravel": {"texture": "gravel", "tint": "#8f949c", "matte": True},  # grey chippings along the walls and on the roof
-    "vh_soil": {"texture": "gravel", "tint": "#4a3d31", "matte": True},  # the bark on the beds
+    "vh_soil": {"texture": "gravel", "tint": "#756f6d", "matte": True},  # the bark on the beds: times its brown texture about .085, .06, .042
     "vh_soffit": {"texture": "cladding", "tint": SOFFIT},
     "vh_trim": {"tint": "#ffffff", "rough": .82},
     "vh_stone": {"tint": "#ffffff", "rough": .9},
@@ -937,7 +937,6 @@ for a, b in (((-.42, DEP), (-.42, DEP - YW - .42)), ((-.42, DEP - YW - .42), (CA
 BEDS = {
     "front": (7.95, 9.8, -8.2, -.55),
     "wall": (XR + .02, LEN + .42, -1.55, 0),
-    "road": (13.2, 22.8, -8.6, -7.5),
     "terrace": (.0, 4.4, TV + .12, TV + 1.35),
     "side": (LEN + .12, LEN + 1.3, DEP - YR + .4, TV - .1),
     "corner": (-4.75, -1.6, 18.2, 22.2),
@@ -959,8 +958,6 @@ for name, (u0, u1, v0, v1) in BEDS.items():
     low = {"wall": .62, "terrace": .75}.get(name, .95)  # grasses this tall at most: under the windows, before the view
     taken = []
     free = lambda s, t, r: all((s - a) ** 2 + (t - b) ** 2 > (r + c) ** 2 for a, b, c in taken)
-    if name == "road":  # a low clipped hedge fills it (below)
-        continue
     for _ in range(max(2, round(L * W / 2.6))):  # box balls, three sizes, in loose groups
         for _ in range(30):
             r = rng.choice((.2, .27, .36))
@@ -984,7 +981,7 @@ for name, (u0, u1, v0, v1) in BEDS.items():
 for a, b in (((7.95, -8.2), (9.8, -8.2)), ((9.8, -8.2), (9.8, -.55)), ((9.8, -.55), (7.95, -.55)), ((XR, -1.55), (LEN + .42, -1.55)), ((LEN + .42, -1.55), (LEN + .42, 0)),
              ((.0, TV + 1.35), (4.4, TV + 1.35)), ((4.4, TV + 1.35), (4.4, TV + .12)), ((.0, TV + 1.35), (.0, TV + .12)),
              ((LEN + 1.3, DEP - YR + .4), (LEN + 1.3, TV - .1)), ((LEN + .12, DEP - YR + .4), (LEN + 1.3, DEP - YR + .4)), ((LEN + .12, TV - .1), (LEN + 1.3, TV - .1)),
-             ((-1.6, 18.2), (-1.6, 22.2)), ((-4.75, 18.2), (-1.6, 18.2)), ((-4.75, 22.2), (-1.6, 22.2)), ((13.2, -7.5), (22.8, -7.5)), ((13.2, -8.6), (13.2, -7.5)), ((22.8, -8.6), (22.8, -7.5))):
+             ((-1.6, 18.2), (-1.6, 22.2)), ((-4.75, 18.2), (-1.6, 18.2)), ((-4.75, 22.2), (-1.6, 22.2))):
     steel_edge(a, b)
 
 hedges = []
@@ -1009,11 +1006,13 @@ def hedge(a, b, out, height=1.7, thick=.7):
         h.block("nb_hedge", ring, min(g(*p), g(*q), g(*m)) - .15, g(*m) + height)
 
 
-# A hedge down each side from 3 m behind the road, and along the back; a low one before the front lawn.
+# A hedge down each side from 3 m behind the road, and along the back; a low one before the front lawn. No beds under them:
+# the lawn runs up to their feet (the low one's fallen leaves: tools/friends_house_fine.py).
+LOW_HEDGE = (13.35, 22.65, -8.25, -7.65)
 hedge((-5.5, ROAD_V + 3), (-5.5, 25.0), (1, 0))
 hedge((23.6, ROAD_V + 3), (23.6, 25.0), (-1, 0))
 hedge((-4.8, 25.0), (22.9, 25.0), (0, -1))
-hedge((13.35, -7.65), (22.65, -7.65), (0, -1), .75, .6)
+hedge((LOW_HEDGE[0], LOW_HEDGE[3]), (LOW_HEDGE[1], LOW_HEDGE[3]), (0, -1), .75, LOW_HEDGE[3] - LOW_HEDGE[2])
 
 # Airy trees at the garden's corners, off the view from the glass, and one before the blind wall in front (the game draws
 # them as its own: `trees`, game heights), a small dark spotlight in the grass before each (`uplights`), and the door
@@ -1151,7 +1150,7 @@ data = {
     "paving": PAVE,
     "terrace": TER,
     "site": {"furniture": {k: [round(q[0], 3), round(q[1], 3)] for k, q in FURNITURE.items()}, "lamps": LAMPS, "posts": [[u, v, POST_R] for u, v in POSTS],
-             "path": [PATH_U, PATH_W], "beds": {k: list(q) for k, q in BEDS.items()}, "back": TV, "trees": [list(q) for q in YOUNG], "lit": LIT_UP},
+             "path": [PATH_U, PATH_W], "beds": {k: list(q) for k, q in BEDS.items()}, "low_hedge": list(LOW_HEDGE), "back": TV, "trees": [list(q) for q in YOUNG], "lit": LIT_UP},
 }
 DATA_OUT.write_text(json.dumps(data, indent=1) + "\n", encoding="utf-8", newline="\n")
 SHELL_OUT.write_text(json.dumps(shell, separators=(",", ":")) + "\n", encoding="utf-8", newline="\n")

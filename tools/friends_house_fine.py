@@ -74,7 +74,7 @@ MATS = {
     "teak": ("#a58a66", "wood", .72, 0), "teak_grey": ("#938672", "wood", .78, 0), "rope": ("#45484a", "rope", .92, 0), "rope_sand": ("#a1957f", "rope", .92, 0),
     "cushion": ("#a7a298", "cloth", .95, 0), "cushion_dark": ("#54595c", "cloth", .95, 0), "pillow_rust": ("#9a5636", "cloth", .95, 0), "pillow_sand": ("#c5b596", "cloth", .95, 0), "plaid": ("#6d7466", "cloth", .97, 0),
     "concrete": ("#8d8b86", "stone", .82, 0), "pot": ("#2f3133", "stone", .86, 0), "pot_pale": ("#8a857c", "stone", .88, 0), "corten": ("#7b4527", "rust", .92, 0), "ash": ("#4b4845", "stone", 1, 0), "coal": ("#1c1a19", "bark", .95, 0),
-    "soil": ("#2c231b", "stone", 1, 0), "leaf_box": ("#3f5c2b", "leaf", .55, 0), "leaf_box_dark": ("#22361a", "leaf", .7, 0), "leaf_olive": ("#7f8f6b", "leaf", .6, 0), "leaf_olive_pale": ("#a3ad93", "leaf", .6, 0),
+    "soil": ("#2c231b", "stone", 1, 0), "leaf_dead": ("#6b472b", "leaf", .85, 0), "leaf_dead_pale": ("#8a6b48", "leaf", .85, 0), "leaf_dead_dark": ("#432d1f", "leaf", .9, 0), "leaf_box": ("#3f5c2b", "leaf", .55, 0), "leaf_box_dark": ("#22361a", "leaf", .7, 0), "leaf_olive": ("#7f8f6b", "leaf", .6, 0), "leaf_olive_pale": ("#a3ad93", "leaf", .6, 0),
     "trunk": ("#6d5b48", "bark", .92, 0), "bark": ("#6b5742", "bark", .95, 0), "bark_birch": ("#b3a898", "bark", .9, 0), "log_end": ("#c8a679", "rings", .85, 0),
     "grill": ("#1b211f", "plain", .28, 0), "coir": ("#5f4c37", "cloth", 1, 0), "rubber": ("#1b1c1d", "plain", .8, 0), "plastic": ("#44484b", "plain", .55, 0), "plastic_green": ("#3d5a41", "plain", .55, 0),
     "pv": ("#0c1119", "panel", .16, 0), "pv_frame": ("#16181b", "plain", .4, 0), "white": ("#d9d8d3", "plain", .4, 0), "ceramic": ("#d6d1c6", "plain", .3, 0),
@@ -506,6 +506,19 @@ for lamp in SITE["lamps"]:
         put(bollard, u, v, g(u, v))
 for u, v, tall, r in SITE["trees"]:
     put(tree_spot, u + .05, v - .42, g(u + .05, v - .42) + .07, 180)
+# What the low hedge by the road lost: its own dead leaves in the grass at its foot, thick against it and gone within a step.
+u0, u1, v0, v1 = SITE["low_hedge"]
+q = random.Random(31)
+for a, b, out in (((u0, v0), (u1, v0), (0, -1)), ((u0, v1), (u1, v1), (0, 1)), ((u0, v0), (u0, v1), (-1, 0)), ((u1, v0), (u1, v1), (1, 0))):
+    L = math.dist(a, b)
+    for i in range(round(L * 24)):
+        t, off = q.random(), min(.42, .02 + q.expovariate(1 / .085))
+        if math.sin(t * L * 1.9 + a[1] * 3) + 1.5 * q.random() < .1:  # in drifts, with thinner places between them
+            continue
+        u, v = a[0] + (b[0] - a[0]) * t + out[0] * off, a[1] + (b[1] - a[1]) * t + out[1] * off
+        turn, tip = q.random() * TAU, (q.random() - .5) * .5
+        k.leaf(np.array([u, g(u, v) + .012 + .02 * q.random(), v]), (math.cos(turn), tip, math.sin(turn)), .05 + .025 * q.random(),
+               q.choice(("leaf_dead", "leaf_dead", "leaf_dead_pale", "leaf_dead_dark")), droop=.3 * q.random(), wide=.33)
 for u, v, r in SITE["posts"]:  # a foot and a head plate on the canopy's columns
     with k.at(u, PAVE, v):
         k.lathe([(r, .0), (r + .045, .0), (r + .045, .01), (r + .002, .014)], "anthracite", 24)
