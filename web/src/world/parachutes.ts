@@ -225,8 +225,8 @@ export class Parachutes {
     const fall = !f.pilot || f.phase === 'land' ? 0 : 1 - (f.openT === null ? 0 : ease((f.openT - 0.15) / 0.8));
     // The grips and toggles only where the hands are (not in the free fall's), and never in your own eyes' way.
     for (const n of HIDDEN_OWN) if (n !== 'Pilot') f.rig.getObjectByName(n)?.scale.setScalar(harness && fall < 0.5 ? 1 : 0.001);
-    // The pack and harness go as they stand up out of it (left to the end they hung empty in the air before them), and are never in your own eyes' way.
-    f.harness?.scale.setScalar(!harness ? 0.001 : f.phase === 'land' ? Math.max(0.001, 1 - ease((f.t - 0.04) / 0.22)) : 1);
+    // The pack and harness are never in your own eyes' way.
+    f.harness?.scale.setScalar(harness ? 1 : 0.001);
     f.holder.updateMatrixWorld(true);
     // Their figure in the harness while in the air, handed back to its own animation after landing.
     if (f.pilot) {
@@ -241,6 +241,9 @@ export class Parachutes {
       // The suit flaps on the wind (net/figureLook.ts): hardest in the free fall, a little under the canopy.
       body?.wind?.(f.phase === 'land' ? 0 : Math.min(1.2, f.vel.length() / DROP.fallDown) * (0.25 + 0.75 * fall));
     }
+    // Down, the pack and harness go as they stand up out of it (left to the end they hung empty in the air before them). Only
+    // now: the figure took its stance from the harness' bones, and shrank with them (25 Dec 2026).
+    if (harness && f.phase === 'land') f.harness?.scale.setScalar(Math.max(0.001, 1 - ease((f.t - 0.04) / 0.22)));
     if (f.phase === 'land' && f.t >= LAND) f.done = true; // stowed: taken away in sweep
   }
 
