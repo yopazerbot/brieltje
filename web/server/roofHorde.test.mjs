@@ -181,6 +181,38 @@ test('the short search for them (few houses, few roofs) finds everyone the whole
   }
 });
 
+test('nobody stays standing against the edge of a deck or a chimney on its way to a climb', (t) => {
+  const { nav } = grid('church'), slow = [];
+  let tried = 0;
+  nav.ways.forEach((way, w) => {
+    for (const up of [true, false]) {
+      const [fx, fy, fz] = up ? way.foot : way.head, [tx, ty, tz] = up ? way.c.spec.b : way.c.spec.a;
+      // The first square beside it on whose way there the straight line is shut.
+      nav.field([up ? way.b : way.a]);
+      let from = null;
+      for (let r = 3; r < 12 && !from; r++) for (let q = 0; q < 16 && !from; q++) {
+        const x = fx + (r / 4) * Math.sin(q * 0.3927), z = fz + (r / 4) * Math.cos(q * 0.3927), k = nav.locate(x, fy + 0.3, z);
+        if (k < 0 || !nav.open(k) || nav.distance(k) === Infinity || Math.abs(nav.y(k, x, z) - fy) >= 1) continue;
+        let on = null;
+        for (let n = 0, c = k; c >= 0 && n < 7 && !on; n++) [on, c] = [nav.way(c), nav.next(c)];
+        if (on?.w === w && on.up === up && nav.walk(k, x, z, fx, fz) < 0) from = [x, nav.y(k, x, z), z];
+      }
+      if (!from) continue;
+      tried++;
+      const h = hordeAt('church'), z = put(h, ...from);
+      let on = Infinity;
+      run(h, [player(tx, ty, tz)], 12, (now) => {
+        if (z.on || z.act === 'attack' || Math.hypot(z.x - tx, z.y - ty, z.z - tz) < 1.6) on = now; // on it, or at them from below
+        return on === Infinity;
+      });
+      if (on === Infinity) slow.push(`${way.c.spec.id} ${up ? 'up' : 'down'} from ${from.map((v) => v.toFixed(2)).join(', ')}, now at ${[z.x, z.y, z.z].map((v) => v.toFixed(2)).join(', ')}`);
+    }
+  });
+  t.diagnostic(`${tried} ends of ways tried`);
+  assert.ok(tried > 30, `${tried} tried`);
+  assert.deepEqual(slow, []);
+});
+
 test('a way in time: no jump in it, hands over the edge long enough to hear and see, as long up as its pace says', () => {
   for (const [id, specs] of Object.entries(CLIMBS)) for (const spec of specs) {
     if (spec.kind === 'rope') continue;

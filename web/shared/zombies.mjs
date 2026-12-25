@@ -2111,7 +2111,7 @@ export class Horde {
       const big = z.kind === BIG && this.bigField;
       if (z.queue) {
         const s = this.foot(z.queue), d = Math.hypot(s[0] - z.x, s[2] - z.z);
-        if (d < ZOMBIE.queueFrom && Math.abs(s[1] - z.y) < 1) {
+        if (d < ZOMBIE.queueFrom && Math.abs(s[1] - z.y) < 1 && this.straightTo(z, z.queue)) {
           const line = z.queue.w * 2 + (z.queue.up ? 1 : 0);
           if (!lines.has(line)) lines.set(line, []);
           lines.get(line).push([d, z]);
@@ -2122,7 +2122,7 @@ export class Horde {
       for (let k = z.node, n = 0; k >= 0 && n < 7; n++) {
         const e = nav.way(k, big);
         if (e) {
-          z.queue = { w: e.w, up: e.up };
+          if (this.straightTo(z, e)) z.queue = { w: e.w, up: e.up };
           break;
         }
         k = nav.next(k, big);
@@ -2139,6 +2139,15 @@ export class Horde {
         z.round = { w, until: now + ZOMBIE.roundMs };
       });
     }
+  }
+
+  /**
+   * Whether zombie `z` can walk straight to where one gets on climb `e`. In line it does just that; with the edge of a deck or a
+   * chimney in between it goes on by the field until it can, or it would stand against that edge.
+   */
+  straightTo(z, e) {
+    const s = this.foot(e), k = this.nav.walk(z.node, z.x, z.z, s[0], s[2]);
+    return k >= 0 && Math.abs(this.nav.y(k, s[0], s[2]) - s[1]) < 0.6;
   }
 
   /** Where one stands to get on a climb ([x, y, z]): at its foot, or at its head to go down. */
@@ -2552,7 +2561,7 @@ export class Horde {
     if (w < 0 || (z.kind === BIG && !this.nav.ways[w].c.big)) return null;
     for (const up of [true, false]) {
       const s = this.foot({ w, up });
-      if (Math.hypot(s[0] - z.x, s[2] - z.z) < 1.6 && Math.abs(s[1] - z.y) < 0.8) return { w, up };
+      if (Math.hypot(s[0] - z.x, s[2] - z.z) < 1.6 && Math.abs(s[1] - z.y) < 0.8 && this.straightTo(z, { w, up })) return { w, up };
     }
     return null;
   }
