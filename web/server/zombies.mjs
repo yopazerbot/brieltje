@@ -73,7 +73,8 @@ export class ZombieGame {
    * `opts` from the Zombies duel (server/duel.mjs), else none: `dice` ({ places, mix(wave), drops(wave) }, the same seed
    * in both rooms: the same zombies in each wave and the same dice for what they leave), and `duel` ({ final, over(z, now),
    * downed(z, name) }): in the final nobody comes back (not at the wave's end, not helped up, not as someone new once the
-   * first wave began); a game over goes to the duel, not to finish.
+   * first wave began); a game over goes to the duel, not to finish. `from` ({ wave, coins }): it begins at that wave, and
+   * everyone has what the waves before it would have given them (equip).
    */
   constructor(game, modes, names, now, arena = arenaOf('house'), opts = {}) {
     this.game = game;
@@ -95,7 +96,10 @@ export class ZombieGame {
     this.purses = new Map();
     /** Who fought (armed, on foot) when the wave began: only they get its bonus */
     this.waveFighters = new Set();
-    this.horde.start(now);
+    this.from = opts.from ?? null;
+    this.horde.start(now, this.from?.wave);
+    /** Who has their start for a later wave (equip): once a name */
+    this.equipped = new Set();
     /** Who took part (any time in this game), and who is down until the wave is beaten */
     this.players = new Set(names);
     // Every page starts the game at 0 coins (not the last game's), told to it alone.
@@ -158,8 +162,8 @@ export class ZombieGame {
     const beaten = Object.create(null);
     for (const n of this.players) if (here(n) || h.beaten[n]) beaten[n] = h.beaten[n] ?? 0;
     return {
-      wave: h.wave, sort: waveKind(h.wave), left: h.left, big: h.bigWave, bigs: bigOf(h.wave), fighters, standing, beaten, ms: this.ms(now),
-      down: [...this.down].filter(here), downs: { ...this.downs }, helps: { ...this.helps }, best: this.best, record: this.record, custom: this.custom, reconnecting: this.reconnecting, place: this.arena.id,
+      wave: h.reached, sort: waveKind(h.reached), left: h.left, big: bigOf(h.reached) > 0, bigs: bigOf(h.reached), fighters, standing, beaten, ms: this.ms(now),
+      down: [...this.down].filter(here), downs: { ...this.downs }, helps: { ...this.helps }, best: this.from ? null : this.best, record: this.record, custom: this.custom, reconnecting: this.reconnecting, place: this.arena.id,
       ...this.loot.view(),
     };
   }
@@ -330,6 +334,19 @@ export class ZombieGame {
       laserRefill(p, Math.round(g.weaponSpec('laser').mag * (got.kit?.ammo?.includes('laser') ? LOOT.bigMag : 1)));
     }
     g.send(p.ws, { t: 'zgift', kind: got.kind, w: got.w, kit: got.kit, ...(got.kind === 'medkit' ? { hp: p.hp } : {}) });
+  }
+
+  /**
+   * A game that begins at a later wave (`from`): `name` has a rifle, and once the coins the waves before it would have given
+   * them. The server's own numbers; coming back under the same name brings no coins again.
+   */
+  equip(name, p) {
+    if (!this.from || !p) return;
+    if (!this.equipped.has(name)) {
+      this.equipped.add(name);
+      this.stall.add(name, this.from.coins);
+    }
+    this.handOver(name, p, { kind: 'rifle', w: 'rifle', kit: this.loot.kit(name) });
   }
 
   /** Whether `name` (player `p`) fights as the horde counts it (roster): armed, on foot. */
@@ -521,7 +538,7 @@ export class ZombieGame {
 
   /**
    * The run is over: the best wave ever at the place (kept) and the board of best runs (accounts only, never a chosen
-   * wave: game.zombieRun). Once a run: everyone caught (over), or a duel's run that ended otherwise (server/duel.mjs end:
+   * wave: game.zombieRun; never a game that began at a later one). Once a run: everyone caught (over), or a duel's run that ended otherwise (server/duel.mjs end:
    * its clock, the host's stop, the final won).
    */
   keep(now) {
@@ -529,12 +546,13 @@ export class ZombieGame {
     this.kept = true;
     const wave = this.horde.wave;
     const names = [...this.players].filter((n) => this.game.players.has(n) || this.horde.beaten[n]);
-    if (!this.custom && (!this.best || wave > this.best.wave)) {
+    const counts = !this.custom && !this.from;
+    if (counts && (!this.best || wave > this.best.wave)) {
       this.best = { wave, names: names.slice(0, 16), at: new Date(now).toISOString().slice(0, 10) };
       this.record = true;
       this.game.saveZombieBest(this.arena.id, this.best);
     }
-    if (!this.custom) this.game.zombieRun?.(this.arena.id, names, wave, this.horde.beaten);
+    if (counts) this.game.zombieRun?.(this.arena.id, names, wave, this.horde.beaten);
   }
 
   /**
@@ -786,7 +804,7 @@ export class ZombieGame {
   join(name, p) {
     // The duel's final: someone new once the first wave began comes in out, as the others who are down (no fresh life
     // under a new name).
-    const late = !!this.duel?.final && this.horde.wave >= 1 && !this.players.has(name) && !!p;
+    const late = !!this.duel?.final && this.horde.reached >= 1 && !this.players.has(name) && !!p;
     this.players.add(name);
     if (this.away.get(name)?.key !== p?.key) this.away.delete(name);
     // Coins belong to a session, not a name: another session under a name that left starts at 0.
@@ -796,6 +814,7 @@ export class ZombieGame {
     // Out of the place (just joined, at the house's start places): to its start, not just inside its edge (maybe in a wall).
     if (p?.state && !this.edge.inside(p.state.x, p.state.z) && !this.down.has(name)) this.game.gather([name], this.arena);
     if (p && this.loot.kits.has(name)) this.game.send(p.ws, { t: 'zgift', kind: 'kit', kit: this.loot.kit(name) }); // back: what they had
+    if (!late && !this.down.has(name)) this.equip(name, p);
     if (p) this.tell(name, p); // and their coins (0 when none: never the last game's)
     if (late) {
       const s = p.state;

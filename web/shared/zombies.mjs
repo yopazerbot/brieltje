@@ -1436,12 +1436,16 @@ export class Horde {
     this.starved = 0;
     /** Whether runners came yet in this game (the first ones get a heads-up) */
     this.ran = false;
+    /** The wave this game begins at (start) */
+    this.first = 1;
   }
 
-  /** The first break before wave 1. */
-  start(now) {
+  /** The first break, before wave `first`: wave 1, or a later one with the break that follows the wave before it. */
+  start(now, first = 1) {
     this.phase = 'break';
-    this.until = now + ZOMBIE.firstBreak;
+    this.first = Number.isInteger(first) && first >= 1 && first <= MAX_ADMIN_WAVE ? first : 1;
+    this.wave = this.first - 1;
+    this.until = now + breakAfter(this.wave);
   }
 
   /** Replace the current horde at a chosen difficulty, retaining scores and unique zombie IDs. */
@@ -1455,10 +1459,16 @@ export class Horde {
     this.shielded = Object.create(null);
     this.starved = 0;
     this.until = 0;
+    this.first = 1;
     this.wave = wave - 1;
     const events = ids.length ? [{ type: 'gone', ids }] : [];
     this.begin(now, players, events);
     return events;
+  }
+
+  /** The wave being played or just beaten; 0 before the game's first. */
+  get reached() {
+    return this.wave < this.first ? 0 : this.wave;
   }
 
   /** Zombies still to beat in this wave: those up and those still to come. */
@@ -1492,7 +1502,7 @@ export class Horde {
     const fighters = players.filter((p) => p.fighter);
     const targets = fighters.filter((p) => p.alive);
     if (this.phase === 'break' && now >= this.until) this.begin(now, fighters.length, ev);
-    if (this.wave > 0 && fighters.length && !targets.length) {
+    if (this.wave >= this.first && fighters.length && !targets.length) {
       this.phase = 'over';
       ev.push({ type: 'over', wave: this.wave });
       return ev;

@@ -3,7 +3,8 @@
 // up, and walking to the green dots on the map when there is nothing to shoot where they stand.
 //
 //   node ../tools/dev/match_sim.mjs --mode zombies --place house --players 30 --minutes 20 --seeds 8
-//        [--final]  (the duel's final: nobody comes back)   [--wave 10]  (begin at wave 10, as the host can)
+//        [--final]  (the duel's final: nobody comes back)   [--wave 10]  (begin at wave 10, as the host can; with --final
+//        as the duel does it: a rifle and coins for everyone)
 //
 // tools/dev/horde_sim.mjs measures the horde alone, with players who stand near their start and hold a rifle; this one
 // plays the game round it, so what it says of waiting, coins and helping is worth more, and what it says of one wave
@@ -204,7 +205,11 @@ export class ZombieMode {
     if (game.modes.state.kind !== 'zombies') throw new Error('the game did not start');
     this.z = game.modes.state.z;
     if (cfg.final) this.z.duel = { final: true, over: () => (this.done = true), downed: () => {} };
-    if (cfg.wave > 1) this.z.selectWave(cfg.wave, 'host', this.m.clock.now());
+    if (cfg.wave > 1 && cfg.final) { // as the duel lets a final begin later (server/duel.mjs): the break before it, a rifle and coins for everyone
+      this.z.from = { wave: cfg.wave, coins: this.m.headStart(cfg.wave, game.players.size) };
+      this.z.horde.start(this.m.clock.now(), cfg.wave);
+      for (const [name, p] of game.players) this.z.equip(name, p);
+    } else if (cfg.wave > 1) this.z.selectWave(cfg.wave, 'host', this.m.clock.now());
     const pts = this.m.bots.map((b) => b.p.state);
     this.home = [pts.reduce((s, p) => s + p.x, 0) / pts.length, pts.reduce((s, p) => s + p.z, 0) / pts.length];
     // What the horde does, as its events say it.

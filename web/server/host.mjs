@@ -31,7 +31,7 @@
 import { words } from './words.mjs';
 import { ASSAULT_TITLE, KINDS, LOOKS, shuffled, TEAMS_TITLE } from './modes.mjs';
 import { ARENAS } from '../shared/arenas.mjs';
-import { DUEL_KINDS, SIDES as DUEL_SIDES } from './duel.mjs';
+import { DUEL_KINDS, FINAL_FROM, SIDES as DUEL_SIDES } from './duel.mjs';
 import { FIELDS } from '../shared/flagFields.mjs';
 import { DEFAULT_STARTS, FAR_M, NEAR_M, START_PLACES, nearestPlace } from './teamStarts.mjs';
 import { GOAL_MAX, GOAL_MIN, teamGoal } from './teamGoal.mjs';
@@ -726,8 +726,13 @@ export class Host {
       if (!defend || (given && minutes === null)) return null;
       return { kind: 'assault', place: 'assault', defend, minutes, goal: null, look: none ? null : e.look };
     }
-    // The Zombies duel (server/duel.mjs): its warm-up (with its minutes) or its final, always at Sparrenhof.
-    if (e.kind === 'duel') return DUEL_KINDS.includes(e.duel) ? { kind: 'duel', duel: e.duel, place: 'sparrenhof', minutes: e.duel === 'warmup' ? int(e.minutes, 1, 30) : null, goal: null, look: none ? null : e.look } : null;
+    // The Zombies duel (server/duel.mjs): its warm-up (with its minutes) or its final (the wave it begins at, one of
+    // FINAL_FROM, none said: the first; anything else refuses the game), always at Sparrenhof.
+    if (e.kind === 'duel') {
+      const wave = e.duel !== 'final' ? null : e.wave === undefined || e.wave === null || e.wave === '' ? FINAL_FROM[0] : FINAL_FROM.includes(e.wave) ? e.wave : 0;
+      if (!DUEL_KINDS.includes(e.duel) || wave === 0) return null;
+      return { kind: 'duel', duel: e.duel, place: 'sparrenhof', minutes: e.duel === 'warmup' ? int(e.minutes, 1, 30) : null, goal: null, look: none ? null : e.look, ...(wave > 1 ? { wave } : {}) };
+    }
     const place = e.kind === 'flag' ? (Object.hasOwn(FIELDS, e.place) && !FIELDS[e.place].assault ? e.place : 'compact') : typeof e.place === 'string' && PLACES.has(e.place) ? e.place : 'house'; // Steal the flag: its field
     // The teams game: where blue and red start (a known place or one of tonight's spots; none said: tonight's starts as
     // they are now). Anything else refuses the game.

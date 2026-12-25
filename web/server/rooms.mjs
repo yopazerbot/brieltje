@@ -139,7 +139,7 @@ export class Rooms {
     const z = r.game.modes.zombies;
     return {
       id: r.id, ...(viewer?.role === 'admin' ? { owner: r.owner } : {}), ...(viewer && viewer.username === r.owner ? { mine: true } : {}),
-      place: r.arena.id, players: r.game.players.size, max: ROOM_PLAYERS, wave: z ? z.horde.wave : 0, playing: !!z,
+      place: r.arena.id, players: r.game.players.size, max: ROOM_PLAYERS, wave: z ? z.horde.reached : 0, playing: !!z,
     };
   }
 

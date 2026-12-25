@@ -265,7 +265,11 @@ export class Horde {
   beaten: Record<string, number>;
   readonly left: number;
   readonly bigWave: boolean;
-  start(now: number): void;
+  start(now: number, first?: number): void;
+  /** The wave the game begins at */
+  first: number;
+  /** The wave being played or just beaten; 0 before the game's first */
+  readonly reached: number;
   selectWave(now: number, wave: number, players: number): HordeEvent[] | null;
   tick(now: number, dt: number, players: HordePlayer[]): HordeEvent[];
   hit(id: number, amount: number, by: string, now: number, flinch?: boolean): 'down' | 'hurt' | null;

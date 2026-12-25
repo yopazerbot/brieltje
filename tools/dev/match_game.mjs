@@ -22,10 +22,11 @@ async function shared(world, game) {
   const { dropSize } = await world.from('shared/parachute.mjs');
   const { homeAt } = await world.from('shared/homes.mjs');
   const stall = await world.from('shared/stall.mjs');
+  const { headStart } = await world.from('server/duel.mjs');
   const terrain = makeTerrain(world.json('shared/terrain.json'));
   const env = game.bikeHits.env;
   const eyes = eyeSight(world.makeSight, world.SIGHT_PRISMS, (x, z) => terrain.height(x, z));
-  return { dropSize, homeAt, stall, findPath, roads: makeRoads(world.json('src/data/streets.json').graph), baseOf, metrics, eyes, env, at: (x, z) => env.ground(x, z), weapons: world.json('shared/weapons.json') };
+  return { dropSize, homeAt, stall, headStart, findPath, roads: makeRoads(world.json('src/data/streets.json').graph), baseOf, metrics, eyes, env, at: (x, z) => env.ground(x, z), weapons: world.json('shared/weapons.json') };
 }
 
 export class Match {

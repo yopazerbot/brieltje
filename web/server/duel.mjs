@@ -20,6 +20,8 @@
 //   first wave began). When one team is caught, its room has no zombies any more (free to walk about, nobody hurts
 //   anyone in it), and the other must pass its mark (its wave, then its zombies beaten) to win: it wins the moment it
 //   does, and loses if it is caught first (both out: check). The duel's look holds in both rooms to the end.
+//   The host may let it begin at wave 6 (FINAL_FROM): everyone in both rooms then starts with a rifle and the coins five
+//   waves give (headStart), in the break that follows wave 5, and the evening's points count the waves from there.
 // - The host's stop ends both at once, ranked as the warm-up.
 // - The end: the result on every page for RESULT_MS (the live line and a chat line), then both rooms close and
 //   everyone is back in the open world where they stood, with what they carried (back).
@@ -29,7 +31,8 @@
 
 import { randomInt } from 'node:crypto';
 import { ZombieGame } from './zombies.mjs';
-import { ZOMBIE } from '../shared/zombies.mjs';
+import { bigOf, breakAfter, waveCount } from '../shared/zombies.mjs';
+import { bonusOf, STALL } from '../shared/stall.mjs';
 import { arenaOf } from '../shared/arenas.mjs';
 import { homeAt } from '../shared/homes.mjs';
 import { LOOKS } from './modes.mjs';
@@ -43,6 +46,8 @@ import { CAPACITY } from './capacity.mjs';
  */
 export const duelPlayers = (main) => main.rules.maxPlayers || CAPACITY.ceiling;
 export const DUEL_KINDS = ['warmup', 'final'];
+/** The waves a final may begin at: the first, or the sixth (some five minutes shorter: the first waves are the easy ones). */
+export const FINAL_FROM = [1, 6];
 export const SIDES = ['blue', 'red']; // the host's first two evening teams (server/host.mjs EVENING_TEAMS)
 export const PLACE = 'sparrenhof';
 export const WARMUP_MINUTES = 10;
@@ -86,12 +91,23 @@ export function duelDice(seed) {
   return { places: dice(seed), mix: (wave) => of(1, wave), drops: (wave) => of(2, wave) };
 }
 
+/**
+ * The coins someone has when a game for `players` a room begins at wave `first`: what the waves before it would have given
+ * each, their bonuses and an equal share of the zombies, in fifties. The same for everyone in both rooms.
+ */
+export function headStart(first, players) {
+  const n = Math.max(1, Math.round(players));
+  let coins = 0;
+  for (let w = 1; w < first; w++) coins += bonusOf(w) + (waveCount(w, n) * STALL.kill.walker + bigOf(w) * STALL.kill.big) / n;
+  return 50 * Math.round(coins / 50);
+}
+
 /** A run's mark: the wave reached and the zombies beaten in it. */
 export function markOf(z) {
   if (!z) return { wave: 0, beaten: 0 };
   let beaten = 0;
   for (const n of Object.values(z.horde.beaten)) beaten += n;
-  return { wave: z.horde.wave, beaten };
+  return { wave: z.horde.reached, beaten };
 }
 
 /** Mark `a` passes mark `b`: a higher wave, or the same wave and more zombies beaten. */
@@ -150,15 +166,23 @@ export class Duel {
     return null;
   }
 
+  /** How many of both teams play now, anywhere. */
+  playing() {
+    let n = 0;
+    for (const g of this.hub.games()) for (const name of g.players.keys()) if (this.host.teams[name] === 0 || this.host.teams[name] === 1) n++;
+    return n;
+  }
+
   /**
-   * The host starts a duel (server/host.mjs, an entry it checked: `duel` one of DUEL_KINDS, `minutes`, `look`). Both rooms
-   * open, everyone on a team is moved in (pull), and both first waves come at the same moment.
+   * The host starts a duel (server/host.mjs, an entry it checked: `duel` one of DUEL_KINDS, `minutes`, `look`, the final's
+   * first `wave` one of FINAL_FROM). Both rooms open, everyone on a team is moved in (pull), and both first waves come at the same moment.
    */
   start(e, by, now = Date.now()) {
     const why = this.cannot();
     if (why) return why;
     const kind = DUEL_KINDS.includes(e?.duel) ? e.duel : 'warmup';
     const minutes = kind === 'warmup' ? (Number.isInteger(e.minutes) && e.minutes >= 1 && e.minutes <= 30 ? e.minutes : WARMUP_MINUTES) : null;
+    const first = kind === 'final' && FINAL_FROM.includes(e.wave) ? e.wave : 1;
     const arena = arenaOf(PLACE);
     const members = new Map();
     for (const [n, i] of Object.entries(this.host.teams)) if (i === 0 || i === 1) members.set(n, SIDES[i]);
@@ -170,14 +194,18 @@ export class Duel {
     }
     this.state = {
       kind, minutes, look: LOOKS.includes(e.look) ? e.look : null, by, arena, seed: randomInt(0, 2 ** 32), started: now,
-      until: minutes ? now + GATHER_MS + minutes * this.minute : Infinity, phase: 'playing', doneAt: 0, winner: null, members, sides, sent: '', sentAt: 0,
+      until: minutes ? now + GATHER_MS + minutes * this.minute : Infinity, first, from: first > 1 ? { wave: first, coins: headStart(first, this.playing() / 2) } : null, phase: 'playing', doneAt: 0, winner: null, members, sides, sent: '', sentAt: 0,
     };
-    for (const t of SIDES) this.run(sides[t], now, now + GATHER_MS + ZOMBIE.firstBreak);
+    for (const t of SIDES) this.run(sides[t], now, now + GATHER_MS + breakAfter(first - 1));
     const line = kind === 'warmup'
       ? [`Zombies duel, warm-up: ${minutes} minutes. Blue and red each get a room at Sparrenhof, with the same waves. The highest wave wins.`, 'duelWarmup', { n: minutes }]
       : ['Zombies duel, the final: nobody comes back. When one team is out, the other must pass its wave to win.', 'duelFinal', {}];
-    for (const g of this.hub.games()) g.broadcast({ t: 'system', text: line[0], code: line[1], args: line[2] });
-    this.hub.main.auth.log('duel_started', null, { username: by, detail: `${kind}${minutes ? ` ${minutes} min` : ''}` });
+    for (const g of this.hub.games()) {
+      g.broadcast({ t: 'system', text: line[0], code: line[1], args: line[2] });
+      const { from } = this.state;
+      if (from) g.broadcast({ t: 'system', text: `The final begins at wave ${from.wave}. Everyone has a rifle and ${from.coins} coins for the stall.`, code: 'duelFrom', args: { n: from.wave, k: from.coins } });
+    }
+    this.hub.main.auth.log('duel_started', null, { username: by, detail: `${kind}${minutes ? ` ${minutes} min` : ''}${first > 1 ? ` from wave ${first}` : ''}` });
     this.pull();
     this.send(now, true);
     return { ok: true };
@@ -194,13 +222,14 @@ export class Duel {
     if (old.kind === 'zombies' && old.z) old.z.stop();
     const hooks = { final: st.kind === 'final', over: (z, t) => this.over(s, z, t), downed: (z, name) => this.downed(s, z, name) };
     const names = [...g.players.keys()];
-    const z = new ZombieGame(g, g.modes, names, now, st.arena, { dice: duelDice(st.seed), duel: hooks });
+    const z = new ZombieGame(g, g.modes, names, now, st.arena, { dice: duelDice(st.seed), duel: hooks, from: st.from });
     if (until) z.horde.until = until;
     g.modes.state = { kind: 'zombies', phase: z.phase, until: z.horde.until, z, look: st.look };
     g.roundOver = null;
     if (names.length) {
       g.gather(names, st.arena, false, 'hp');
       g.pistolsOnly();
+      for (const n of names) z.equip(n, g.players.get(n));
     }
     s.z = z;
     s.runs++;
@@ -311,14 +340,15 @@ export class Duel {
       ? [`The Zombies duel is a draw: wave ${marks.blue.wave} each.`, 'duelDraw', { a: marks.blue.wave }]
       : [`${cap(w)} wins the Zombies duel: wave ${marks[w].wave} against ${marks[l].wave}.`, 'duelWon', { team: w, a: marks[w].wave, b: marks[l].wave }];
     for (const g of this.hub.games()) g.broadcast({ t: 'system', text: line[0], code: line[1], args: line[2] });
-    // The evening's scoreboard: everyone who played in each room, a point per three waves of their team's mark.
+    // The evening's scoreboard: everyone who played in each room, a point per three waves of their team's mark (from the
+    // wave it began at: none for waves nobody played).
     const h = this.host;
     if (h) {
       const won = [];
       for (const t of SIDES) {
         const names = [...st.sides[t].players];
         if (winner === t) won.push(...names);
-        h.award(names, winner === t ? names : [], h.wavePoints(marks[t].wave));
+        h.award(names, winner === t ? names : [], h.wavePoints(Math.max(0, marks[t].wave - st.first + 1)));
       }
       h.history.push({ kind: 'duel', at: now, winners: won });
       if (h.history.length > 50) h.history.shift();
@@ -447,7 +477,7 @@ export class Duel {
     const st = this.state;
     if (!st) return null;
     return {
-      kind: st.kind, phase: st.phase,
+      kind: st.kind, phase: st.phase, ...(st.first > 1 ? { first: st.first } : {}),
       ms: st.phase === 'done' ? Math.max(0, st.doneAt + RESULT_MS - now) : Number.isFinite(st.until) ? Math.max(0, st.until - now) : 0,
       sides: SIDES.map((t) => {
         const s = st.sides[t];

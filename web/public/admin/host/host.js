@@ -226,7 +226,7 @@
     if (v.duel && !v.countdown) {
       const d = v.duel;
       const sides = d.sides.map((x) => `${TEAM_NAMES[x.team]} ${x.out ? 'out at ' : ''}wave ${x.wave}${x.best > x.wave ? ` (best ${x.best})` : ''}, ${x.beaten} beaten, ${x.players} in`).join(' · ');
-      now.replaceChildren(el('b', { text: `Zombies duel, ${d.kind === 'final' ? 'final' : 'warm-up'}` }), el('span', { text: `${d.phase === 'done' ? ' · over' : ''}${d.ms ? ` · ${clock(d.ms)}${d.phase === 'done' ? '' : ' left'}` : ''}` }), el('p', { class: 'muted', text: d.winner ? `${d.winner === 'draw' ? 'A draw' : `${TEAM_NAMES[d.winner]} wins`} · ${sides}` : sides }));
+      now.replaceChildren(el('b', { text: `Zombies duel, ${d.kind === 'final' ? 'final' : 'warm-up'}${d.first > 1 ? ` from wave ${d.first}` : ''}` }), el('span', { text: `${d.phase === 'done' ? ' · over' : ''}${d.ms ? ` · ${clock(d.ms)}${d.phase === 'done' ? '' : ' left'}` : ''}` }), el('p', { class: 'muted', text: d.winner ? `${d.winner === 'draw' ? 'A draw' : `${TEAM_NAMES[d.winner]} wins`} · ${sides}` : sides }));
     }
     // Stop has something to stop: a game here, the Zombies duel, a countdown, or players in a Zombies room (it brings them back).
     $('stop').disabled = m.kind === 'free' && !v.duel && !v.countdown && !v.rooms;
@@ -681,7 +681,7 @@
     const [hint, warn] = startsHint(e.blue, e.red);
     return `Team against team, blue at ${startName(e.blue)}, red at ${startName(e.red)}${d === null ? '' : `, ${warn ? hint.replace(/: .*/, '') : `${d} m apart`}`}`;
   };
-  const describe = (e) => `${e.kind === 'teams' ? teamsPart(e) : KINDS[e.kind]}${e.kind === 'assault' ? `, ${TEAM_NAMES[e.defend] ?? 'Blue'} defends the church first` : ''}${e.kind === 'duel' ? (e.duel === 'final' ? ', final' : ', warm-up') : ''}${e.kind === 'zombies' ? ` at ${PLACES[e.place] ?? e.place}` : ''}${e.kind === 'flag' ? `, ${FIELDS[e.place] ?? e.place}` : ''}${e.minutes ? `, ${e.minutes} min` : ''}${e.goal ? `, to ${e.goal}` : e.kind === 'teams' ? ', kills to win by how many play' : ''}`;
+  const describe = (e) => `${e.kind === 'teams' ? teamsPart(e) : KINDS[e.kind]}${e.kind === 'assault' ? `, ${TEAM_NAMES[e.defend] ?? 'Blue'} defends the church first` : ''}${e.kind === 'duel' ? (e.duel === 'final' ? `, final${e.wave > 1 ? ` from wave ${e.wave}` : ''}` : ', warm-up') : ''}${e.kind === 'zombies' ? ` at ${PLACES[e.place] ?? e.place}` : ''}${e.kind === 'flag' ? `, ${FIELDS[e.place] ?? e.place}` : ''}${e.minutes ? `, ${e.minutes} min` : ''}${e.goal ? `, to ${e.goal}` : e.kind === 'teams' ? ', kills to win by how many play' : ''}`;
   const setProgramme = (list) => act({ op: 'programme', list });
   const moveEntry = (i, d) => {
     const list = [...v.programme];
@@ -693,9 +693,10 @@
     const minutes = Number($('g-minutes').value) || undefined;
     const goal = kind === 'teams' ? Number($('g-goal').value) || undefined : undefined;
     const duel = kind === 'duel' ? $('g-duel').value : undefined;
+    const wave = duel === 'final' ? Number($('g-wave').value) : undefined; // the final's first wave
     const defend = kind === 'assault' ? $('g-defend').value : undefined; // Attack and defend: who defends the church in round 1
     const starts = kind === 'teams' ? { blue: $('g-blue').value || undefined, red: $('g-red').value || undefined } : {}; // the teams game: where each team starts
-    return { kind, place: kind === 'zombies' ? $('g-place').value : kind === 'flag' ? $('g-field').value : kind === 'assault' ? 'assault' : 'house', minutes: kind === 'zombies' || duel === 'final' ? undefined : minutes, goal, look: $('g-look').value || null, duel, defend, ...starts };
+    return { kind, place: kind === 'zombies' ? $('g-place').value : kind === 'flag' ? $('g-field').value : kind === 'assault' ? 'assault' : 'house', minutes: kind === 'zombies' || duel === 'final' ? undefined : minutes, goal, look: $('g-look').value || null, duel, wave, defend, ...starts };
   };
   const showFields = () => {
     const kind = $('g-kind').value;
@@ -707,6 +708,7 @@
     for (const id of ['g-blue-box', 'g-red-box', 'g-starts-hint']) $(id).hidden = kind !== 'teams';
     $('g-minutes').disabled = kind === 'zombies' || (kind === 'duel' && $('g-duel').value === 'final');
     $('g-duel-label').hidden = kind !== 'duel';
+    $('g-wave-label').hidden = kind !== 'duel' || $('g-duel').value !== 'final';
   };
   // ---- How many may play at once: empty for as many as the server carries (server/capacity.mjs: newcomers wait only
   // when it is near its limit), or any whole number from 2 up, the host's alone. Past what was measured as comfortable

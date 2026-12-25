@@ -5,8 +5,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Game } from './game.mjs';
 import { MAX_ROOMS, Rooms } from './rooms.mjs';
-import { duelPlayers, GATHER_MS, RESULT_MS, dice, duelDice, markOf, minuteMs, passes } from './duel.mjs';
-import { Horde, waveSize, ZOMBIE } from '../shared/zombies.mjs';
+import { duelPlayers, GATHER_MS, headStart, RESULT_MS, dice, duelDice, markOf, minuteMs, passes } from './duel.mjs';
+import { breakAfter, Horde, waveSize, ZOMBIE } from '../shared/zombies.mjs';
 import { Loot } from '../shared/loot.mjs';
 import { homeAt } from '../shared/homes.mjs';
 import { CAPACITY } from './capacity.mjs';
@@ -778,4 +778,97 @@ test('back from the air with no open ground near: her usual spawn', async () => 
   } finally {
     env.stop();
   }
+});
+
+test('the final from wave 6: everyone with a rifle and the coins of five waves, the same in both rooms, once', () => {
+  const env = setup();
+  try {
+    const names = [['ann', 'art', 'amy'], ['bob', 'ben', 'bea']];
+    const { st, blue, red } = env.begin(...names, { duel: 'final', wave: 6 });
+    assert.equal(st.first, 6);
+    const coins = headStart(6, 3);
+    assert.ok(coins >= 350 && coins <= 600 && coins % 50 === 0, `${coins} coins`);
+    for (const s of [blue, red]) {
+      assert.equal(s.z.horde.phase, 'break', 'the stall is open first');
+      assert.equal(s.z.horde.until, env.now() + GATHER_MS + breakAfter(5), 'the break after wave 5');
+      assert.equal(s.z.view(env.now()).wave, 0, 'no wave yet: the page counts down to the first');
+      assert.deepEqual(markOf(s.z), { wave: 0, beaten: 0 });
+      for (const [n, p] of s.game.players) {
+        assert.ok(p.alive, `${n} is up`);
+        assert.deepEqual([...p.weapons].sort(), ['pistol', 'rifle']);
+        assert.equal(s.z.stall.of(n), coins);
+        assert.ok(p.ws.got.some((m) => m.t === 'zgift' && m.kind === 'rifle'), 'their page has the rifle too');
+        assert.equal(p.ws.got.filter((m) => m.t === 'zcoins').at(-1).c, coins);
+      }
+    }
+    // Away and back before the wave: the rifle again, no second purse.
+    env.leave('ann');
+    const ann = env.join(blue.game, 'ann');
+    assert.deepEqual([...ann.weapons].sort(), ['pistol', 'rifle']);
+    assert.equal(blue.z.stall.of('ann'), coins);
+    // The first wave is the sixth, in both rooms at once.
+    const at6 = env.now() + GATHER_MS + breakAfter(5) + 50;
+    for (const s of [blue, red]) {
+      s.z.tick(at6, 50);
+      assert.equal(s.z.horde.phase, 'wave');
+      assert.equal(s.z.view(at6).wave, 6);
+    }
+    // Someone new from here on comes in out, as in any final: no purse, no rifle.
+    env.main.host.teams.zoe = 0;
+    const zoe = env.join(blue.game, 'zoe');
+    assert.equal(zoe.alive, false);
+    assert.equal(blue.z.stall.of('zoe'), 0);
+    assert.deepEqual([...zoe.weapons], ['pistol']);
+  } finally {
+    env.stop();
+  }
+});
+
+test('the final from wave 6: points for the waves played, no record, over only once a wave has come', () => {
+  const env = setup();
+  try {
+    const { st, blue, red } = env.begin(['ann'], ['bob'], { duel: 'final', wave: 6 });
+    // Down before the first wave (a fall): the game is not over yet.
+    blue.z.tick(env.now() + 1000, 50);
+    assert.equal(blue.z.horde.phase, 'break');
+    at(blue, 8, 20);
+    at(red, 7, 3);
+    env.set(env.now() + 60_000);
+    wipe(env, red);
+    env.tick();
+    assert.equal(st.phase, 'done');
+    assert.equal(st.winner, 'blue');
+    const score = env.main.host.scores;
+    assert.equal(score.ann.points, 1 + 3 + 1, 'waves 6, 7 and 8 are three: one point');
+    assert.equal(score.bob.points, 1, 'two waves: none');
+    assert.deepEqual(env.runs, [], 'not on the boards of the best runs');
+    assert.equal(env.rooms.duel.view().first, 6);
+  } finally {
+    env.stop();
+  }
+});
+
+test('only waves 1 and 6: anything else a host page sends refuses the game, and a duel from wave 1 is as it was', () => {
+  const env = setup();
+  try {
+    const entry = (e) => env.main.host.entry({ kind: 'duel', duel: 'final', ...e });
+    assert.equal(entry({ wave: 6 }).wave, 6);
+    for (const wave of [undefined, null, '', 1]) assert.equal(entry({ wave }).wave, undefined);
+    for (const wave of [0, 2, 5, 7, -6, 6.5, '6', NaN, Infinity, 9999, [6], { valueOf: () => 6 }, true]) assert.equal(entry({ wave }), null, `wave ${String(wave)}`);
+    assert.equal(env.main.host.entry({ kind: 'duel', duel: 'warmup', minutes: 10, wave: 6 }).wave, undefined, 'the warm-up begins at wave 1');
+    // Past the host's check as well: the duel itself takes only a known wave.
+    const { st, blue } = env.begin(['ann'], ['bob'], { duel: 'final', wave: 40 });
+    assert.equal(st.first, 1);
+    assert.equal(blue.z.horde.until, env.now() + GATHER_MS + ZOMBIE.firstBreak);
+    assert.deepEqual([...blue.game.players.get('ann').weapons], ['pistol']);
+    assert.equal(blue.z.stall.of('ann'), 0);
+  } finally {
+    env.stop();
+  }
+});
+
+test('the coins for a later start are what the waves before it give, whatever the size of the room', () => {
+  for (const n of [4, 8, 15, 16]) assert.ok(headStart(6, n) >= 400 && headStart(6, n) <= 450, `${n}: ${headStart(6, n)}`);
+  assert.equal(headStart(1, 15), 0);
+  assert.ok(headStart(6, 0) > 0 && Number.isFinite(headStart(6, 0)));
 });
