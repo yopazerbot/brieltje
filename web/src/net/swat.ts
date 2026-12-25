@@ -15,6 +15,7 @@ import { Jolt, limping, type Blow } from './limp';
 import { Pivot, PIVOT } from './pivot';
 import { Recoil } from './recoil';
 import { evenArms } from './armSwing';
+import { Hang, Heft, KILOS, Pulls } from './armWeight';
 import { Inertia } from './inertia';
 import { bendOf, bent, ELBOW, elbowMore, HANDS, HEEL, heelMore, offThigh, THIGH, thumbAt, UPRIGHT, wrapped, type Finger } from './runPose';
 import { kickAt, type Kick } from './kickPose';
@@ -247,9 +248,10 @@ const ONE_HAND = { down: 1.2 };
  * A long gun in both hands: the shoulders go with the gun. The strides turn them up to 39 degrees each step while the gun
  * stays on its way, and the left hand, at the end of its reach, slid up to 15 cm along the barrel and back in every stride
  * (measured at a jog with the rifle, 25 Dec 2026; it stayed on the gun).
- * `share` of that turning about its own middle is taken back (`mid` 1/s: how fast the middle follows).
+ * `share` of that turning about its own middle is taken back (`mid` 1/s: how fast the middle follows); carried low, `low` of it,
+ * and the gun swings with what is left, from side to side with the strides.
  */
-const SQUARE = { share: 0.75, mid: 1.5 };
+const SQUARE = { share: 0.75, low: 0.6, mid: 1.5 };
 /**
  * Leaning, as the third-person games do it (an additive on the clips, the feet left where they are): into a bend the
  * whole body by `share` of what a runner's balance asks (atan(speed x turn / g)), up to `bend` rad, turned about the
@@ -524,6 +526,8 @@ const AIR = { up: 20, down: 26, toes: 0.87 };
  */
 /** ALOFT: the upper body in the air. `over`: its weight over the other clips' in a jump from standing; `leap`: in a running jump, where the run's own arms mostly stay (one ahead, one back); `turn`: the climb or fall (m/s) at which it is all the moment going up or the one coming down. */
 const ALOFT = { over: 12, leap: 1.6, turn: 1.5 };
+// (A weight of 12 is over half the pose at a tenth of the way: the arms went up 23 cm in the first frame of a jump. So it is
+// worked out from how much of the pose it should be: as much as they are in the air.)
 const TUCK = { up: 0.05, lead: 0.03, ahead: 0.06, behind: 0.03, under: 0.85, leap: 0.25, drive: 0.09, through: 0.14 };
 /**
  * Over a fence or up onto a ledge (player.ts vault, ledge) you are higher than a jump takes you (0.5 m) and not falling:
@@ -1199,6 +1203,10 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
   };
   const armList = [arms.r, arms.l];
   const weights = armList.flatMap((a) => [new Inertia(a.upper), new Inertia(a.lower), new Inertia(a.wrist)]);
+  // What the body does with its speed, and what that does to the arms and to a long gun in them (net/armWeight.ts)
+  const pulls = new Pulls(), hangs = [new Hang(1), new Hang(-1)], heft = new Heft();
+  let looseW = 0; // how much the arms are free to go along
+  let gunSwing = 0; // SQUARE: how far the shoulders are turned with a long gun in the hands (rad, to the left): it goes with them
   const leftArm = [arms.l.upper, arms.l.lower, arms.l.wrist];
   const freeArm = leftArm.map(() => new THREE.Quaternion()); // ONE_HAND: the left arm as the clip had it
   const knuckles = [bone('Middle1R'), bone('Middle1L')]; // where the hands point (net/runPose.ts)
@@ -1927,6 +1935,11 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       // The way they go, in the world.
       const vx = -p.forward * Math.sin(p.yaw) + p.side * Math.cos(p.yaw);
       const vz = -p.forward * Math.cos(p.yaw) - p.side * Math.sin(p.yaw);
+      if (!alive || riding || flying) pulls.afresh();
+      else {
+        root.getWorldQuaternion(rootQ); // the way the figure faces, not where they look (p.yaw): standing it stays as the camera turns
+        pulls.step(dt, vx, vz, p.air > 0.02 ? p.vy : 0, Math.atan2(2 * (rootQ.x * rootQ.z + rootQ.w * rootQ.y), 1 - 2 * (rootQ.x * rootQ.x + rootQ.y * rootQ.y)));
+      }
       // PIVOT: turning round on the run, over one foot; the strides go on as at the pace they had.
       const rounding = pivot.step(dt, { vx, vz, yaw: p.yaw, phase, free: ikLegs && alive && !flying && !riding && !inAir && !swimming && !lad && !sit && !!p.look && crouchW < 0.3 && every === 1 });
       const pace = pivot.on ? Math.max(p.speed, pivot.pace) : p.speed;
@@ -2149,7 +2162,8 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
         const aloft = airW * (1 - armedW) * (1 - flyW) * (1 - swimW) * (1 - ladW) * (1 - sitW) * (1 - deathW) * (riding ? 0 : 1);
         const rising = smooth(-ALOFT.turn, ALOFT.turn, p.vy);
         const leap = smooth(0.8, 2.2, p.speed);
-        const share = (ALOFT.over + (ALOFT.leap - ALOFT.over) * leap) * aloft;
+        const whole = ALOFT.over + (ALOFT.leap - ALOFT.over) * leap, part = (aloft * whole) / (1 + whole);
+        const share = part / (1 - part);
         weigh(airUp, share * rising);
         weigh(airDown, share * (1 - rising));
       }
@@ -3175,22 +3189,40 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
         v.copy(worldPos(arms.r.upper, swimA)).sub(worldPos(arms.l.upper, swimB));
         const line = Math.atan2(v.dot(fwd), v.dot(right));
         shoulderMid = Number.isNaN(shoulderMid) ? line : shoulderMid + (line - shoulderMid) * k(SQUARE.mid);
-        const back = (line - shoulderMid) * SQUARE.share * both;
+        const back = (line - shoulderMid) * (SQUARE.share + (SQUARE.low - SQUARE.share) * lowW) * both;
         rotateWorld(chest, UP, -back);
         rotateWorld(neck, UP, back);
-      } else shoulderMid = NaN;
+        gunSwing = (line - shoulderMid - back) * both;
+      } else (shoulderMid = NaN), (gunSwing = 0);
       // The hands loosely closed, as they hang or on the run (what they hold closes them all the way, below).
       handRun += (smooth(1.5, 3, p.speed) * go - handRun) * k(HANDS.ease);
       handOpen += ((alive && (p.handsUp || p.gesture || swimW > 0.5 || fallW > 0.5) ? 1 : 0) - handOpen) * k(HANDS.ease);
-      if (p.far < HANDS.far && handOpen < 0.99) for (const f of fingers) f.free.copy(f.bone.quaternion), bendFinger(f, handRun, 1 - handOpen);
+      if (p.far < HANDS.far && handOpen < 0.99) for (const f of fingers) f.free.copy(f.bone.quaternion), bendFinger(f, handRun + (idleW > 0.01 ? 0.12 * idleW * Math.sin(clock * 0.8 + idleSeed + (f.left ? 2 : 0)) : 0), 1 - handOpen);
       spine[0].updateMatrixWorld(true); // the upper body (arms and head with it) as turned
-      if (p.far < FAR_ARMS && handOpen < 0.99) for (const [arm, way] of [[arms.r, -1], [arms.l, 1]] as const) {
-        // An arm that hangs hangs clear of the leg (net/runPose.ts).
-        v.copy(worldPos(arm.wrist, swimB)).sub(worldPos(arm.upper, swimA)).normalize();
-        const hang = smooth(0.8, 0.95, -v.y) * (1 - handOpen);
-        if (hang > 0.01) rotateWorld(arm.upper, fwd, way * armOut * hang), arm.upper.updateMatrixWorld(true);
-      }
       const armRun = (jogs + runs) * (1 - handOpen);
+      const loose = alive && !riding && !flying && both < 0.5 && swimW < 0.5 && ladW < 0.5 && sitW < 0.5 && playW < 0.5 && fallW < 0.5 && !p.handsUp && !p.gesture && !p.grab;
+      looseW += ((loose ? 1 : 0) - looseW) * k(8);
+      if (p.far < FAR_ARMS && handOpen < 0.99) for (let i = 0; i < armList.length; i++) {
+        const arm = armList[i], hung = hangs[i], way = i ? 1 : -1; // out to the side: about the way they face, the right arm the other way round
+        const elbow = worldPos(arm.lower, swimT), hand = worldPos(arm.wrist, swimB), from = worldPos(arm.upper, swimA);
+        // An arm that hangs hangs clear of the leg (net/runPose.ts).
+        let out = armOut * smooth(0.8, 0.95, (from.y - hand.y) / from.distanceTo(hand)) * (1 - handOpen), along = 0;
+        if (looseW > 0.01) {
+          // Its weight: behind as they set off or turn, on as they stop, down as they land; and never quite still (net/armWeight.ts).
+          v.copy(elbow).sub(from);
+          hand.sub(elbow).normalize();
+          hung.step(dt, pulls, Math.atan2(-way * v.dot(right), -v.y), Math.acos(Math.max(-1, Math.min(1, -hand.y))), idleW, clock, idleSeed);
+          const w = looseW * (1 - 0.35 * armRun);
+          along = hung.along * w;
+          out += hung.out * w;
+          if (Math.abs(hung.elbow) > 2e-3) {
+            v.normalize().cross(hand);
+            rotateWorld(arm.lower, v.lengthSq() > 1e-3 ? v.normalize() : v.copy(right), hung.elbow * w);
+          }
+        } else hung.afresh();
+        const turn = Math.hypot(along, out);
+        if (turn > 1e-3) rotateWorld(arm.upper, v.copy(right).multiplyScalar(along / turn).addScaledVector(fwd, (way * out) / turn), turn), arm.upper.updateMatrixWorld(true);
+      }
       if (armRun > 0.01 && p.far < FAR_ARMS) {
         // On the run the elbows about square, the wrists nearly straight.
         for (const [arm, knuckle, finger, leg] of [[arms.r, knuckles[0], curled[0], legs[1]], [arms.l, knuckles[1], curled[1], legs[0]]] as const) {
@@ -3222,7 +3254,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       }
 
       // Their weight: what the clips change in one frame, the arms go over in several (net/inertia.ts).
-      for (const a of weights) if (alive && p.far < FAR_ARMS) a.step(dt);
+      for (const a of weights) if (alive && p.far < FAR_ARMS) a.step(dt, 0.4 + 0.6 * handRun);
       else a.afresh();
 
       figure.castShadow = !sitting; // in a car, the car casts the shadow
@@ -3570,11 +3602,16 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       lowW = settle(lowS, lowWant, lowWant ? CARRY.down : CARRY.up, dt);
       const long = shownGun !== guns.get('pistol');
       const one = !long ? lowW : 0; // ONE_HAND
+      // Carried low a long gun has its weight (net/armWeight.ts), and swings with the shoulders; aimed or fired it is where they aim.
+      const heavy = long && alive && !riding ? lowW * (1 - reloadW) : 0;
+      if (heavy > 0.001) heft.step(dt, pulls, KILOS[held ?? p.weapon] ?? 1);
+      else heft.afresh();
       const free = Math.max(one, swapW) * (1 - throwW); // the left hand off the gun: ONE_HAND, or changing guns (SWAP); throwing, it throws (THROW)
-      const aimNow = Math.max(-1.4, pitch + recoil.up + (-(long ? CARRY.long : CARRY.pistol + (ONE_HAND.down - CARRY.pistol) * one) - pitch) * lowW - SWAP.tip * swapW);
+      const aimNow = Math.max(-1.4, pitch + recoil.up + (-(long ? CARRY.long : CARRY.pistol + (ONE_HAND.down - CARRY.pistol) * one) - pitch) * lowW - SWAP.tip * swapW + heft.tip * heavy);
       const aim = aimNow + (RELOAD.pitch - aimNow) * reloadW; // RELOAD: in front of the chest
       // Aiming frame: barrel where they look, `side` to their right, `upAxis` the top of the gun.
       barrel.set(0, 0, -1).applyQuaternion(rootQ).setY(0).normalize();
+      if (heavy > 0.001) barrel.applyAxisAngle(UP, (heft.round + gunSwing) * heavy);
       side.crossVectors(barrel, UP).normalize();
       barrel.multiplyScalar(Math.cos(aim)).setY(Math.sin(aim));
       upAxis.crossVectors(side, barrel).normalize();
@@ -3583,11 +3620,16 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
         side.applyAxisAngle(barrel, RELOAD.roll * reloadW);
         upAxis.applyAxisAngle(barrel, RELOAD.roll * reloadW);
       }
+      if (heavy > 0.001) {
+        side.applyAxisAngle(barrel, heft.roll * heavy);
+        upAxis.applyAxisAngle(barrel, heft.roll * heavy);
+      }
       back.copy(barrel).negate();
 
       // Upper body: lean with the aim, and for a long gun turn the chest so the left shoulder comes forward.
       q.setFromAxisAngle(side, (pitch + recoil.up) * (1 - lowW) * 0.25 + recoil.lean);
       if (long) q.multiply(_p.setFromAxisAngle(UP, (held ?? p.weapon) === 'shotgun' ? -0.85 : -0.55)); // its pump lies furthest out
+      if (heavy > 0.001) q.premultiply(_p.setFromAxisAngle(UP, heft.round * heavy * 0.6)); // the chest stays behind with it
       if (recoil.turn > 1e-4) q.multiply(_p.setFromAxisAngle(UP, -recoil.turn)); // the butt pushes the right shoulder back (net/recoil.ts)
       if (throwW > 0) {
         // THROW: the chest turns the left shoulder back to wind up, then through.
@@ -3609,6 +3651,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       else gunAt.copy(shoulder).addScaledVector(side, -0.16).addScaledVector(upAxis, 0.03).addScaledVector(barrel, 0.5 - CARRY.in * lowW - RELOAD.in * reloadW);
       gunAt.addScaledVector(barrel, -recoil.push);
       gunAt.addScaledVector(UP, Math.cos(phase * Math.PI * 4) * 0.008 * go * (1 - 0.6 * aimW)); // carried along with each step
+      if (heavy > 0.001) gunAt.addScaledVector(UP, (heft.up - Math.cos(phase * Math.PI * 4 - 0.9) * 0.012 * (jogs + runs)) * heavy).addScaledVector(side, heft.aside * heavy);
       gunAt.addScaledVector(UP, -SWAP.drop * swapW).addScaledVector(side, SWAP.out * swapW); // SWAP: down and out
       basis.makeBasis(side, upAxis, back);
       gripFrame.setFromRotationMatrix(basis);

@@ -7,7 +7,8 @@ import * as THREE from 'three';
  *
  * What a bone's turning speed changes by in a frame beyond what an arm can do (`most` rad/s per s) isn't drawn at once: it is
  * kept as an offset that dies away (`back` 1/s, critically damped), as "inertialization" does in other games. A steady
- * swing stays exactly as it is, without the lag a filter would give it.
+ * swing stays exactly as it is, without the lag a filter would give it. That is what a sprint asks (a walk a quarter of it):
+ * the caller says how much of it counts now, or the change from a walk to a run still goes by unnoticed.
  */
 export const ARM = { most: 210, back: 17, far: 1.2 } as const;
 
@@ -46,15 +47,15 @@ export class Inertia {
     this.offSpeed.set(0, 0, 0);
   }
 
-  /** The bone as the clips have it now, drawn with its weight. */
-  step(dt: number): void {
+  /** The bone as the clips have it now, drawn with its weight (`share`: how much of `most` an arm does at this pace). */
+  step(dt: number, share = 1): void {
     const { bone, was, speed, off, offSpeed } = this;
     if (dt <= 0) return;
     if (dt > 0.1) this.afresh();
     asTurn(_q.copy(was).invert().premultiply(bone.quaternion), _w).divideScalar(dt);
     was.copy(bone.quaternion);
     if (this.n > 1) {
-      const by = _d.copy(_w).sub(speed), size = by.length(), most = ARM.most * dt;
+      const by = _d.copy(_w).sub(speed), size = by.length(), most = ARM.most * share * dt;
       if (size > most) offSpeed.addScaledVector(by, -(1 - most / size));
     }
     speed.copy(_w);
