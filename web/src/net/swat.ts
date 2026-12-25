@@ -243,6 +243,13 @@ const CARRY = { quiet: 1.2, pistol: 0.7, long: 0.5, in: 0.12, down: 9, up: 36 };
  */
 const ONE_HAND = { down: 1.2 };
 /**
+ * A long gun in both hands: the shoulders go with the gun. The strides turn them up to 39 degrees each step while the gun
+ * stays on its way, and the left hand, at the end of its reach, slid up to 15 cm along the barrel and back in every stride
+ * (measured at a jog with the rifle, 25 Dec 2026; it stayed on the gun).
+ * `share` of that turning about its own middle is taken back (`mid` 1/s: how fast the middle follows).
+ */
+const SQUARE = { share: 0.75, mid: 1.5 };
+/**
  * Leaning, as the third-person games do it (an additive on the clips, the feet left where they are): into a bend the
  * whole body by `share` of what a runner's balance asks (atan(speed x turn / g)), up to `bend` rad, turned about the
  * ground between the feet as a runner leans, so a planted foot stays put (turned about the hips the feet swung out up
@@ -1518,6 +1525,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
   const footRight = new THREE.Vector3(1, 0, 0);
   let crouchW = 0;
   let airW = 0;
+  let shoulderMid = NaN; // SQUARE: the middle the shoulders turn about (rad from the way they face)
   let airV = 0; // AIR: how fast airW changes (1/s)
   let overW = 0; // OVER_TUCK
   let fallW = 0; // FALL: how much they fall from a height
@@ -3158,6 +3166,17 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
         rotateWorld(neck, right, ladLean * LADDER.head * 0.5);
         rotateWorld(head, right, ladLean * LADDER.head * 0.5);
       }
+      // SQUARE: with a long gun in both hands the shoulders go with it; the head stays as it is.
+      const both = shownGun && (held ?? p.weapon) !== 'pistol' && alive && !riding && p.far < FAR_ARMS ? armedW : 0;
+      if (both > 0.01) {
+        chest.updateWorldMatrix(true, true);
+        v.copy(worldPos(arms.r.upper, swimA)).sub(worldPos(arms.l.upper, swimB));
+        const line = Math.atan2(v.dot(fwd), v.dot(right));
+        shoulderMid = Number.isNaN(shoulderMid) ? line : shoulderMid + (line - shoulderMid) * k(SQUARE.mid);
+        const back = (line - shoulderMid) * SQUARE.share * both;
+        rotateWorld(chest, UP, -back);
+        rotateWorld(neck, UP, back);
+      } else shoulderMid = NaN;
       // The hands loosely closed, as they hang or on the run (what they hold closes them all the way, below).
       handRun += (smooth(1.5, 3, p.speed) * go - handRun) * k(HANDS.ease);
       handOpen += ((alive && (p.handsUp || p.gesture || swimW > 0.5 || fallW > 0.5) ? 1 : 0) - handOpen) * k(HANDS.ease);
