@@ -164,10 +164,11 @@ test('the build holds nothing of an inside: door ids, room names, the inside fil
   assert.ok(files.length > 20, `${files.length} files in web/dist`);
   const hits = [];
   for (const f of files) {
-    // A compressed copy is read as what it unpacks to: its packed bytes spell short words by chance (a two-letter
-    // room name between quotes turned up in a .br whose own .js holds none), and would hide a real one.
+    // A compressed file is read as what it unpacks to: its packed bytes spell short words by chance (a two-letter
+    // room name between quotes turned up in a .br whose own .js holds none), and would hide a real one. The rooms
+    // files (models/*.bin) are gzip under another name: the first two bytes tell.
     const raw = readFileSync(f);
-    const s = (f.endsWith('.br') ? brotliDecompressSync(raw) : f.endsWith('.gz') ? gunzipSync(raw) : raw).toString('latin1');
+    const s = (f.endsWith('.br') ? brotliDecompressSync(raw) : f.endsWith('.gz') || (raw[0] === 0x1f && raw[1] === 0x8b) ? gunzipSync(raw) : raw).toString('latin1');
     for (const id of ids) if (s.includes(`"${id}"`) || s.includes(`'${id}'`) || s.includes(`\`${id}\``)) hits.push(`${f}: door id ${id}`);
     if (s.includes('kh-home-in-') || s.includes('fh-in-') || s.includes('mh-home-in-')) hits.push(`${f}: an inside door's id`);
     for (const n of rooms) if (s.includes(`"${n}"`) || s.includes(`'${n}'`)) hits.push(`${f}: room ${n}`);

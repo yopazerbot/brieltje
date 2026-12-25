@@ -446,7 +446,7 @@ function thud(at: THREE.Vector3): void {
 
 /** The pitch (Hz) and loudness of a sole dragged over each ground. */
 const SCRAPE: Record<Surface, readonly [number, number]> = {
-  stone: [1500, 0.16], tile: [2300, 0.12], gravel: [1100, 0.24], wood: [900, 0.14], metal: [2600, 0.12], grass: [620, 0.14], water: [700, 0.2], swim: [500, 0.1],
+  stone: [1500, 0.16], tile: [2300, 0.12], gravel: [1100, 0.24], wood: [900, 0.14], carpet: [420, 0.1], metal: [2600, 0.12], grass: [620, 0.14], water: [700, 0.2], swim: [500, 0.1],
 };
 
 /** A foot dragged over `on` for `len` s: a rough rub that catches a few times on the way. */

@@ -2,11 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { Box3, Triangle, Vector3 } from 'three';
-import { makeChurch, churchPrisms } from './church.mjs';
+import { CHURCH_DOOR, makeChurch, churchPrisms } from './church.mjs';
+import { homeAt, homeOfDoor } from './homes.mjs';
+import { KEET_DOOR } from './keet.mjs';
+import { CAFE_DOOR, makeCafe } from './sparrenhof.mjs';
 import { makeTerrain } from './terrain.mjs';
 import { loadBounds } from './bounds.mjs';
-import { arenaOf, arenaEdge, arenaPrisms } from './arenas.mjs';
-import { solidBlocks } from './solidBlocks.mjs';
+import { arenaOf, arenaEdge, villageGround } from './arenas.mjs';
 import { makeNav, Horde } from './zombies.mjs';
 import { noShoot } from './zones.mjs';
 import { heliExit, heliFly, heliPlace, heliStart } from './heli.mjs';
@@ -20,8 +22,12 @@ const terrain = makeTerrain(read('./terrain.json'));
 const height = (x, z) => terrain.height(x, z);
 const church = makeChurch(data, house.ground+height(...data.origin));
 const edge = arenaEdge(arenaOf('church'), loadBounds(read('./bounds.json')));
-const nav = makeNav({ prisms: arenaPrisms(churchPrisms(solidBlocks(village.prisms, village.walls), church), edge), height,
-  base: house.ground, edge, areas: [church.area], doors: [], shut: true, panes: 0 });
+/** The place as the server makes it for a game (shared/arenas.mjs): the inside open, its doors a zombie's to shove. */
+const cafeData = read('./sparrenhof.json');
+const cafe = makeCafe(cafeData, house.ground + height(...cafeData.origin), read('./tree_huts.json'));
+const place = villageGround(arenaOf('church'), edge, village, church, cafe);
+const nav = makeNav({ prisms: place.prisms, height: place.relief(height, house.ground),
+  base: house.ground, edge, areas: place.areas, doors: place.doors, shut: false, panes: 0 });
 const seed = (p) => nav.seed(p.x, p.y, p.z);
 
 test('the exported slate roof stays outside the tower stair void', () => {
@@ -60,10 +66,12 @@ test('the exported slate roof stays outside the tower stair void', () => {
   assert.ok(naveCovered,'the exterior nave roof must remain');
 });
 
-test('all 84 steps and firing bays join the outside ground, inside the church arena', () => {
+test('every step in the tower, the rooms, the loft and the firing bays join the outside ground, inside the church arena', () => {
   const entry = seed(church.anchors.entry);
   assert.ok(entry);
-  const route = [...church.anchors.stairs, church.anchors.roof,
+  assert.equal(church.anchors.stairs.length, 71);
+  const { nave, altar, loft, bells } = church.anchors;
+  const route = [nave, altar, loft, bells, ...church.anchors.stairs, church.anchors.roof,
     ...[-7,-.5,6].flatMap((x) => [-1.25,0,1.25].map((y) => church.point([x,y,12.7])))];
   for (const p of route) {
     assert.ok(edge.inside(p.x, p.z));
@@ -74,7 +82,7 @@ test('all 84 steps and firing bays join the outside ground, inside the church ar
     assert.ok(nav.joined(entry.node, node.node), JSON.stringify(p));
   }
   nav.field([seed(church.anchors.roof).node]);
-  assert.ok(nav.distance(entry.node) < 110);
+  assert.ok(nav.distance(entry.node) < 70, `${nav.distance(entry.node)} m from the door to the roof`);
 });
 
 test('the round arena closes indoor corner floors too, including after pane updates', () => {
@@ -93,23 +101,115 @@ test('the old solid church is replaced without removing any other village blocks
 test('walls and floors block attacks, while an open roof firing lane stays open', () => {
   const a=church.point([-7,0,13.9]), b=church.point([-5,0,13.9]);
   assert.ok(nav.reach(a.x,a.y,a.z,b.x,b.y,b.z));
-  const inside=church.point([-15.93,1.4,5]), outside=church.point([-15.93,3.2,5]);
+  const inside=church.point([-15.93,1.6,8]), outside=church.point([-15.93,3.2,8]); // the tower's north wall
   assert.equal(nav.reach(inside.x,inside.y,inside.z,outside.x,outside.y,outside.z),false);
   const low=church.point([-7,0,10]), high=church.point([-7,0,14]);
   assert.equal(nav.reach(low.x,low.y,low.z,high.x,high.y,high.z),false);
 });
 
-test('the outer stair rail stops crossings at every guarded tread and leaves the view above clear', () => {
-  for (let k=1;k<82;k++) {
-    const [x,z,y]=data.anchors.stairs[k], angle=Math.atan2(z,x+15.93);
+test('the rail along the open well stops crossings at every guarded tread and leaves the view above clear', () => {
+  // The well's edges (tools/church_plan.py WELL): the treads beside them, and the way across the edge from each.
+  const [x0,x1,n0,n1]=[-17.01,-14.85,-1.07,1.07];
+  let guarded=0;
+  data.anchors.stairs.forEach(([x,n,y],i)=>{
+    const k=i+1;
+    if(k<20) return;                             // under the loft's floor: walls, partitions and the ground itself
+    const edges=[[x<x0,[x0,n],[1,0]],[x>x1,[x1,n],[-1,0]],[n<n0,[x,n0],[0,1]],[n>n1,[x,n1],[0,-1]]].filter(([on])=>on);
+    if(edges.length!==1) return;                 // a corner: the post
+    const [,[ex,en],[dx,dn]]=edges[0];
+    if((dx===0&&(ex<x0+.1||ex>x1-.1))||(dn===0&&(en<n0+.1||en>n1-.1))) return;
     const across=(rise)=>{
       // Keep the swipe short: the nav samples attacks every 10 cm, wider than a rail.
-      const a=church.point([-15.93+1.77*Math.cos(angle),1.77*Math.sin(angle),y+rise]);
-      const b=church.point([-15.93+1.93*Math.cos(angle),1.93*Math.sin(angle),y+rise]);
+      const a=church.point([ex-dx*.08,en-dn*.08,y+rise]), b=church.point([ex+dx*.1,en+dn*.1,y+rise]);
       return nav.reach(a.x,a.y,a.z,b.x,b.y,b.z);
     };
+    guarded++;
     assert.equal(across(1),false,`missing guard at step ${k}`);
     assert.ok(across(1.5),`view blocked above step ${k}`);
+  });
+  assert.ok(guarded>=35,`${guarded} guarded treads`);
+});
+
+test('its doors are its own and public, the way in and up stands open; none of its windows is a pane', () => {
+  assert.deepEqual([...church.doorIds].sort(), ['church-front','church-porch','church-sacn','church-sacs','church-tower']);
+  for (const id of church.doorIds) {
+    assert.match(id, CHURCH_DOOR);
+    assert.equal(homeOfDoor(id), null, id);
+    assert.doesNotMatch(id, KEET_DOOR);
+    assert.doesNotMatch(id, CAFE_DOOR);
+  }
+  for (const bad of ['house-out-1', 'church-', 'church-Front', 'spar-front']) {
+    const other = structuredClone(data);
+    other.doors[0].id = bad;
+    assert.throws(() => makeChurch(other, 0), /not one of its own/, bad);
+  }
+  assert.ok(church.doors.filter((d) => ['church-front','church-porch','church-tower'].includes(d.id)).every((d) => d.open), 'the way in and up stands open');
+  assert.ok(church.prisms.every((p) => !Number.isInteger(p.glass)));
+});
+
+test('the plain walls nobody looks past are closed from the ground to their top, stand before no doorway, and leave the tower\'s openings free', () => {
+  const holds = (rings, x, z) => rings.reduce((k, r) => r.reduce((c, [ax, az], i) => {
+    const [bx, bz] = r[(i + 1) % r.length];
+    return az > z !== bz > z && x < ((bx - ax) * (z - az)) / (bz - az) + ax ? !c : c;
+  }, k), false);
+  const walls = church.prisms.filter((p) => p.n === 'church-wall');
+  const floor = house.ground + height(...data.origin);
+  assert.equal(church.sight.length, 24);
+  church.sight.forEach((w, i) => {
+    const [a, b, c, d] = w.p[0];
+    // Along its middle, end to end and all the way up.
+    const long = Math.hypot(b[0] - a[0], b[1] - a[1]) > Math.hypot(d[0] - a[0], d[1] - a[1]);
+    const [p, q] = long ? [[(a[0] + d[0]) / 2, (a[1] + d[1]) / 2], [(b[0] + c[0]) / 2, (b[1] + c[1]) / 2]] : [[(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], [(d[0] + c[0]) / 2, (d[1] + c[1]) / 2]];
+    for (let t = 0.02; t < 1; t += 0.04) {
+      const x = p[0] + (q[0] - p[0]) * t, z = p[1] + (q[1] - p[1]) * t;
+      for (let y = floor + 0.35; y < w.y1 - 0.01; y += 0.15) assert.ok(walls.some((k) => y > k.y0 && y < k.y1 && holds(k.p, x, z)), `wall ${data.sight[i]}: open at ${t.toFixed(2)}, ${(y - floor).toFixed(2)} m up`);
+    }
+  });
+  for (const door of church.doors) for (const { a, b } of door.panels) for (const t of [0.1, 0.5, 0.9]) {
+    const x = a[0] + (b[0] - a[0]) * t, z = a[1] + (b[1] - a[1]) * t;
+    assert.ok(!church.sight.some((w) => holds(w.p, x, z)), door.id);
+  }
+  for (const [u, n] of [[-18.05, 0.42], [-18.05, -0.42], [-16.62, 2.1], [-16.76, -2.1]]) {
+    const { x, z } = church.point([u, n, 0]);
+    assert.ok(church.sight.every((w) => !holds(w.p, x, z) || w.y1 < floor + 5.6), 'the tower is looked out of');
+  }
+});
+
+test('its rooms: each under its own roof, in no home, with a floor at the height it says; the square and the roof are outside', () => {
+  const names = ['church-choir','church-nave','church-porch','church-sacristy','church-tower','church-transept'];
+  assert.deepEqual([...new Set(church.rooms.map((r) => r.name))].sort(), names);
+  for (const r of church.rooms) {
+    const x = r.p.reduce((s, q) => s+q[0], 0)/4, z = r.p.reduce((s, q) => s+q[1], 0)/4;
+    assert.ok(church.contains(x, z), r.name);
+    assert.equal(homeAt(x, z, r.y+.1), null, r.name);
+    assert.ok(r.top > r.y+2);
+  }
+  const { entry, nave, altar, loft } = church.anchors;
+  for (const p of [nave, altar, loft]) assert.ok(church.contains(p.x, p.z));
+  assert.ok(!church.contains(entry.x, entry.z), 'the entry is on the square');
+  for (const [u, n] of [[-19, 0], [0, 6], [0, -6], [15, 0], [4.43, 9], [12, 9]]) { const p = church.point([u, n]); assert.ok(!church.contains(p.x, p.z), `${u}, ${n}`); }
+});
+
+test('what is there at Christmas only is no wall on the server, and the zombies walk round it all year', () => {
+  assert.ok(church.seasonal.length > 0);
+  assert.ok(church.seasonal.every((p) => p.season && !church.prisms.includes(p)));
+  for (const p of church.seasonal) assert.ok(place.prisms.includes(p));
+});
+
+test('a player in the nave, in the choir, on the loft and in the bell chamber is reached by the wave', () => {
+  for (const [name, p] of Object.entries({ nave: church.anchors.nave, altar: church.anchors.altar, loft: church.anchors.loft, bells: church.anchors.bells })) {
+    let random=23;
+    const rand=()=>{random=(random*1664525+1013904223)>>>0;return random/2**32;};
+    const horde=new Horde(nav,nav.spawnSpots(),{home:church.anchors.entry,rand});
+    const player={name:'inside-test',...p,alive:true,fighter:true,safe:false};
+    horde.start(0);
+    let hit=false;
+    for(let now=0;now<=150_000&&!hit;now+=50){
+      const events=horde.tick(now,.05,[player]);
+      assert.ok(!events.some((e)=>e.type==='perch'||e.type==='perchOut'),name);
+      hit=events.some((e)=>e.type==='swipe');
+    }
+    assert.ok(hit,name);
   }
 });
 

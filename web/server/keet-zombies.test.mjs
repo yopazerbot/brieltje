@@ -341,12 +341,12 @@ test('the other places\' grids are as they were', () => {
   assert.ok(ARENAS.filter((q) => q.also).every((q) => q.id === 'church'), 'only the church place grows');
 });
 
-test('the server builds that grid at the church, with both cafés\' doors for its horde and nothing shut', () => {
+test('the server builds that grid at the church, with both cafés\' and the church\'s doors for its horde and nothing shut', () => {
   const game = new Game({ session: () => null }, []);
   const t0 = performance.now();
   const g = game.zombieGround(arena);
   const ms = performance.now() - t0;
-  assert.deepEqual(g.doors.map((d) => d.id).sort(), [...keet.doorIds, ...corner.doorIds].sort());
+  assert.deepEqual(g.doors.map((d) => d.id).sort(), [...keet.doorIds, ...corner.doorIds, ...church.doorIds].sort());
   assert.equal(g.nav.nodes, church0.nav.nodes);
   assert.equal(g.doorOpen('keet-mid'), true, 'the door to the bar room stands open at the start');
   assert.equal(g.doorOpen('keet-front'), false);

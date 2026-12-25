@@ -160,6 +160,8 @@ export type ServerMsg =
       smashed?: [number, number, number, number][];
       /** The Christmas tree's broken baubles (server/baubles.mjs) */
       baubles?: number[];
+      /** The candles that burn in the church, by number, with the ms each still has (server/churchLife.mjs) */
+      candles?: [number, number][];
     }
   /** The admin changed the weather for everyone (`op`: set, skip or speed; `by`: who, a name for textContent only), with the cycle */
   | { t: 'mood'; mood: unknown; by?: string; op?: unknown; cycle?: unknown; time?: unknown }
@@ -251,6 +253,8 @@ export type ServerMsg =
   | ({ t: 'newround'; text: string } & Coded)
   | { t: 'glass'; i: number; by: string }
   | { t: 'bauble'; i?: number[]; whole?: number[] }
+  | { t: 'candle'; i?: number; ms?: number; out?: number[] }
+  | { t: 'rope' }
   | { t: 'crack'; i: number; x: number; y: number; z: number; by: string }
   /** `quiet`: the server put them back itself (the Zombies game began): no line in the chat */
   | { t: 'repair'; by: string; quiet?: boolean }

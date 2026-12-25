@@ -39,7 +39,12 @@ door to the south-east corner, so walls and plinth run down to z = -1.2 below th
 game's frame (tools/neighbours.py, model_frame) that puts the GLB at x 521.51, z -744.15, turned
 by 2.5250 rad (144.67 degrees) about y; its ground is 5.99 m above the plot's (TAW 24.0 m).
 
-Output: one GLB with one mesh per material, so six draw calls:
+Since 24 December 2026 one can walk in: the brick is hollow where the rooms are (tools/church_plan.py), without its faces
+towards them (the inside, tools/church_rooms.py, has its own), and the west door stands open. A dark back in the door, in the
+belfry's openings and in the way out to the roof is a mesh of its own (`shut` in the material's extras), which the game shows
+from afar only: near, one looks into the inside itself.
+
+Output: one GLB with one mesh per material, so seven draw calls:
 - church_brick, church_stone, church_trim: UVs in metres. Their glTF extras name a shared game
   texture and its tint ({"texture": "nb_brick", "tint": "#..."}); the base colour is the mean
   colour of the result, for a loader that keeps the GLB's own material.
@@ -71,6 +76,8 @@ CAMERAS = argv[2] if len(argv) > 2 else ""
 CONTEXT = argv[3] if len(argv) > 3 else ""
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ACCESS = json.load(open(os.path.join(ROOT, "web", "shared", "church.json"), encoding="utf-8"))
+sys.path.insert(0, os.path.join(ROOT, "tools"))
+import church_plan as plan  # noqa: E402
 
 # ---------------------------------------------------------------- measurements (metres)
 GR = -1.2                    # walls and plinth start this far below the origin
@@ -205,6 +212,14 @@ fit_nt.links.new(attr.outputs["Color"], fit_nt.nodes["Principled BSDF"].inputs["
 M["church_fittings_glow"] = principled("church_fittings_glow", srgb("#1d5a2c"), 0.4)
 M["church_fittings_glow"].node_tree.nodes["Principled BSDF"].inputs["Emission Color"].default_value = (*srgb("#46e070"), 1)
 M["church_fittings_glow"].node_tree.nodes["Principled BSDF"].inputs["Emission Strength"].default_value = 2.0
+
+# The dark in the openings, seen from afar only. "fittings" and "_in" in the name: no baked light.
+M["church_fittings_in"] = principled("church_fittings_in", (1, 1, 1), 0.55, 0.0)
+in_nt = M["church_fittings_in"].node_tree
+attr = in_nt.nodes.new("ShaderNodeVertexColor")
+attr.layer_name = "Color"
+in_nt.links.new(attr.outputs["Color"], in_nt.nodes["Principled BSDF"].inputs["Base Color"])
+M["church_fittings_in"]["shut"] = 1
 
 PARTS = {k: [] for k in M}   # objects per material, joined at the end
 
@@ -557,7 +572,7 @@ E = face_x(CH_X1, 1)
 vent(E, 0, 10.6, 0.7)
 for y in (-5.85, 5.85):
     window(face_x(SA_X1, 1), -y, 1.95, 0.9, 1.65, 0.12, surround=0.18, panel=0.3, bars=True)
-# Belfry: two round-arched openings a face with louvres.
+# Belfry: two round-arched openings a face with louvres, open between them: from the bell chamber one looks out.
 for k in range(4):
     a = k * math.pi / 2
     n = Vector((math.cos(a), math.sin(a), 0))
@@ -568,18 +583,30 @@ for k in range(4):
         g = Face(f.p(s, 0), f.t, f.n)
         opening = [(-0.41, 13.3), (0.41, 13.3)] + arch(0.82, 14.87, 0.41)
         BRICK_CUTS.append(outline_prism("cut", g, opening, 0.3, -0.45, "church_brick"))
-        add(outline_prism("belfry_back", g, opening, -0.45, -0.38, "church_fittings", "dark"), "church_fittings")
         add(band_prism("belfry_arch", g, arch(0.82, 14.87, 0.41), arch(0.82, 14.87, 0.41, 8, 0.24), -0.02, 0.025, "church_brick"),
             "church_brick")
         for i in range(4):
             zz = 13.45 + i * 0.27
-            add(hull("louvre", [g.p(sx, zz + dz, dd) for sx in (-0.41, 0.41) for dz, dd in ((0, -0.05), (0.2, -0.3))] +
-                     [g.p(sx, zz + 0.03, -0.05) for sx in (-0.41, 0.41)], "church_fittings", "louvre"), "church_fittings")
-        add(outline_prism("belfry_sill", g, [(-0.48, 13.2), (0.48, 13.2), (0.48, 13.3), (-0.48, 13.3)], -0.3, 0.04, "church_brick"),
+            # Boards that end inside the wall's thickness: they are seen from the bells' room too.
+            add(hull("louvre", [g.p(sx, zz + dz, dd) for sx in (-0.41, 0.41) for dz, dd in ((0, -0.04), (0.025, -0.04), (0.17, -0.205), (0.195, -0.205))],
+                     "church_fittings", "louvre"), "church_fittings")
+        add(outline_prism("belfry_back", g, opening, -0.21, -0.17, "church_fittings_in", "dark"), "church_fittings_in")
+        add(outline_prism("belfry_sill", g, [(-0.48, 13.2), (0.48, 13.2), (0.48, 13.3), (-0.48, 13.3)], -0.19, 0.04, "church_brick"),
             "church_brick")
     for s in (-1.68, -0.56, 0.56, 1.68):   # iron wall anchors under the string course
         add(outline_prism("anchor", f, [(s - 0.025, 11.55), (s + 0.025, 11.55), (s + 0.025, 12.5), (s - 0.025, 12.5)], -0.01, 0.03,
                           "church_fittings", "metal", back=False), "church_fittings")
+for w in plan.SLITS:   # two slits for who climbs the stairs, with the plain stones of the gables' slots
+    sg = 1 if w["side"] == "n" else -1
+    f = face_y(sg * TW_HW, sg)
+    f = Face(f.p(-sg * w["at"], 0), f.t, f.n)
+    ring = [(-w["w"] / 2, w["z0"]), (w["w"] / 2, w["z0"]), (w["w"] / 2, w["z1"]), (-w["w"] / 2, w["z1"])]
+    BRICK_CUTS.append(outline_prism("cut", f, ring, 0.3, -0.45, "church_brick"))
+    add(outline_prism("slit_back", f, ring, -0.21, -0.17, "church_fittings_in", "dark"), "church_fittings_in")
+    for zz in (w["z0"] - 0.1, w["z1"]):
+        add(outline_prism("vstone", f, [(-0.21, zz), (0.21, zz), (0.21, zz + 0.1), (-0.21, zz + 0.1)], -0.02, 0.04, "church_stone", back=False), "church_stone")
+add(box("dark_exit", plan.TW[1], -plan.ROOF_EXIT["n"], plan.CHAMBER, plan.TW[1] + 0.04, plan.ROOF_EXIT["n"], plan.ROOF_EXIT["top"], "church_fittings_in", "dark"),
+    "church_fittings_in")
 # Three memorial stones against the nave's south wall (photos of 5 Nov 2026), no text on them: under
 # the first window a grey slab on a base with a gabled top and a round medallion, between the second
 # and third windows a pale tablet on a console with a rounded top, a carved panel and a small cross,
@@ -620,18 +647,13 @@ for face in (S, N):
 W = face_x(TW_X0, -1)
 DOOR_W, DOOR_Z, DOOR_TOP = 2.16, 0.3, 3.75
 door = [(-DOOR_W / 2, DOOR_Z), (DOOR_W / 2, DOOR_Z)] + arch(DOOR_W, DOOR_TOP, DOOR_W / 2)
-BRICK_CUTS.append(outline_prism("cut", W, door, 0.4, -0.35, "church_brick"))
-STONE_CUTS.append(outline_prism("cut", W, door, 0.4, -0.35, "church_stone"))
-# The open leaves reveal only the shaded tower vestibule. The maintenance stair is inside;
-# a leaf cannot be shut on the zombies to turn the roof into an unreachable safe room.
-for sy in (-1, 1):
-    y0, y1 = sorted((sy * (DOOR_W/2 - .035), sy * (DOOR_W/2 + .035)))
-    for i in range(8):   # the leaf in eight vertical boards, a shade apart, so their joints show
-        x = TW_X0 - 0.05 + i * (1.07 / 8)
-        add(box("open_door", x, y0, DOOR_Z, x + 1.07 / 8, y1, 2.95, "church_fittings", ("white", "board")[i % 2]), "church_fittings")
-add(outline_prism("transom", W, [(-DOOR_W / 2, 2.95), (DOOR_W / 2, 2.95), (DOOR_W / 2, 3.08), (-DOOR_W / 2, 3.08)], -0.35, -0.22,
+BRICK_CUTS.append(outline_prism("cut", W, door, 0.4, -0.18, "church_brick"))
+STONE_CUTS.append(outline_prism("cut", W, door, 0.4, -0.18, "church_stone"))
+# Its leaves are the game's own (tools/church_plan.py DOORS), folded back inside; from afar the doorway is dark.
+add(box("dark_door", TW_X0 + 0.15, -DOOR_W / 2, DOOR_Z, TW_X0 + 0.19, DOOR_W / 2, 2.95, "church_fittings_in", "dark"), "church_fittings_in")
+add(outline_prism("transom", W, [(-DOOR_W / 2, 2.95), (DOOR_W / 2, 2.95), (DOOR_W / 2, 3.08), (-DOOR_W / 2, 3.08)], -0.2, -0.08,
                   "church_fittings", "white"), "church_fittings")
-add(outline_prism("fanlight", W, [(-DOOR_W / 2, 3.08), (DOOR_W / 2, 3.08)] + arch(DOOR_W, DOOR_TOP, DOOR_W / 2)[1:-1], -0.34, -0.3,
+add(outline_prism("fanlight", W, [(-DOOR_W / 2, 3.08), (DOOR_W / 2, 3.08)] + arch(DOOR_W, DOOR_TOP, DOOR_W / 2)[1:-1], -0.17, -0.13,
                   "church_fittings", "cream"), "church_fittings")
 add(band_prism("door_frame", W, [(DOOR_W / 2, DOOR_Z)] + arch(DOOR_W, DOOR_TOP, DOOR_W / 2) + [(-DOOR_W / 2, DOOR_Z)],
                [(DOOR_W / 2 + 0.2, DOOR_Z)] + arch(DOOR_W, DOOR_TOP, DOOR_W / 2, 8, 0.2) + [(-DOOR_W / 2 - 0.2, DOOR_Z)], -0.05, 0.05,
@@ -848,8 +870,97 @@ for c in ACCESS["cuts"]:
     BRICK_CUTS.append(cut)
     # The plinth is cut separately below; its Boolean consumes its own copy.
     STONE_CUTS.append(box("maintenance_void", *c["box"], "church_stone"))
+# The rooms, 4 cm wider all round than the inside's own faces (tools/church_plan.py): hollow, their floors' ground left.
+IN = 0.04
+
+
+def vaulted(v, z0, n=14):
+    """The section of a room under a vault (half width, foot, top), IN wider, from z0 up."""
+    half, foot, _ = v
+    top = [(half + IN, foot + IN)] + [(t, plan.arc(v, t) + IN + 0.015) for t in (half * (1 - 2 * k / n) for k in range(1, n))] + [(-half - IN, foot + IN)]
+    return [(-half - IN, z0), (half + IN, z0)] + top
+
+
+def hollows(mat):
+    p, z = plan, plan.FL - 0.15
+    out = [section_prism("room", vaulted(p.NAVE_V, z), "x", p.NAVE[0] - IN, p.NAVE[1] + 0.4, mat),
+           section_prism("room", vaulted(p.TR_V, z), "y", p.TRANSEPT[2] - IN, p.TRANSEPT[3] + IN, mat, shift=p.CROSS),
+           section_prism("room", vaulted(p.NAVE_V, z), "x", p.NAVE[1] + 0.3, p.TRANSEPT[1] + IN, mat),
+           section_prism("room", vaulted((p.ARCH["half"], p.ARCH["spring"], p.ARCH["top"]), z), "x", p.TRANSEPT[1] - 0.1, p.CHOIR_R[0] + 0.1, mat),
+           section_prism("room", vaulted(p.CHOIR_V, z), "x", p.CHOIR_R[0] - IN, p.CHOIR_R[1] + IN, mat),
+           section_prism("room", vaulted((p.LOFT_ARCH["half"], p.LOFT_ARCH["spring"], p.LOFT_ARCH["top"]), p.LOFT - 0.35), "x", p.TW[1] - 0.1, p.WEST + 0.1, mat),
+           box("room", p.TW[1] - 0.1, -p.PORTAL["n"] - IN, z, p.WEST + 0.1, p.PORTAL["n"] + IN, p.PORTAL["top"] + IN, mat),
+           box("room", p.TW[1] - 0.1, p.TOWER_DOOR["n0"] - IN, z, p.WEST + 0.1, p.TOWER_DOOR["n1"] + IN, p.TOWER_DOOR["top"] + IN, mat)]
+    for sg in (1, -1):
+        def pair(u0, u1, n0, n1, z1):
+            a, b = sorted((sg * n0, sg * n1))
+            out.append(box("room", u0, a, z, u1, b, z1, mat))
+        pair(p.NICHE["u0"] - IN, p.WEST + 0.1, p.NICHE["n0"] - IN, p.NICHE["n1"] + IN, p.NICHE["top"] + IN)
+        pair(p.SAC[0] - IN, p.SAC[1] + IN, p.SAC[2] - IN, p.SAC[3] + IN, p.SAC_TOP + IN)
+        pair(p.SAC_DOOR["u0"] - IN, p.SAC_DOOR["u1"] + IN, p.CHOIR_R[3] - 0.1, p.SAC[2] + 0.1, p.SAC_DOOR["top"] + IN)
+    return out
+
+
+def within(solids):
+    """Whether a point lies in one of these closed solids (as a test on (x, y, z))."""
+    from mathutils.bvhtree import BVHTree
+    trees = []
+    for o in solids:
+        bm = bmesh.new()
+        bm.from_mesh(o.data)
+        trees.append(BVHTree.FromBMesh(bm))
+        bm.free()
+    up = Vector((0.0123, 0.0217, 1)).normalized()
+
+    def inside(p):
+        for t in trees:
+            hits, q = 0, Vector(p)
+            while True:
+                loc, _, _, _ = t.ray_cast(q, up)
+                if loc is None:
+                    break
+                hits += 1
+                q = loc + up * 1e-3                 # past it: a smaller step finds a steep wall twice
+            if hits % 2:
+                return True
+        return False
+
+    return inside
+
+
+def open_inside(obj, inside):
+    """Drop the faces that look into the rooms: the inside has its own there. A face is asked at the middle of its largest
+    triangle: the middle of a ring (the underside of the band round the tower) lies in its hole."""
+    bm = bmesh.new()
+    bm.from_mesh(obj.data)
+    bm.normal_update()
+    cut = bm.copy()
+    mark = cut.faces.layers.int.new("face")
+    for i, f in enumerate(cut.faces):
+        f[mark] = i
+    bmesh.ops.triangulate(cut, faces=cut.faces[:])
+    spot = {}
+    for f in cut.faces:
+        a = f.calc_area()
+        if a > spot.get(f[mark], (-1,))[0]:
+            spot[f[mark]] = (a, f.calc_center_median())
+    cut.free()
+    gone = [f for i, f in enumerate(bm.faces) if inside(spot[i][1] + f.normal * 0.02)]
+    print(f"{obj.name}: {len(gone)} of {len(bm.faces)} faces towards the inside dropped")
+    bmesh.ops.delete(bm, geom=gone, context="FACES")
+    bm.to_mesh(obj.data)
+    bm.free()
+
+
+ROOMS_IN = hollows("church_brick") + [box("tower_in", *ACCESS["cuts"][0]["box"], "church_brick")]
+in_rooms = within(ROOMS_IN)
+for o in ROOMS_IN:
+    bpy.data.objects.remove(o)
+BRICK_CUTS += hollows("church_brick")
+STONE_CUTS += hollows("church_stone")
 brick = union(bricks, "brick")
 boolean(brick, BRICK_CUTS, "DIFFERENCE")
+open_inside(brick, in_rooms)
 add(brick, "church_brick")
 
 
@@ -882,6 +993,7 @@ bm.faces.new(lo[::-1])
 bm.faces.new(hi)
 plinth = to_object(bm, "plinth", "church_stone")
 boolean(plinth, STONE_CUTS, "DIFFERENCE")
+open_inside(plinth, in_rooms)
 add(plinth, "church_stone")
 
 # ---------------------------------------------------------------- roofs
@@ -1071,8 +1183,9 @@ for sg in (1, -1):
     add(oriented_box("verge", a, b, 0.06, 0.3, (0, 0, -1), "church_fittings", "white"), "church_fittings")
 
 
-# The shared stair, landings, roof walk and cover. Their polygons also drive the player,
-# server and zombie collision: no invisible ramp or client-only way onto the roof.
+# The approach to the west door, the roof walk and its cover, the landing deck. Their polygons also drive the player,
+# server and zombie collision: no invisible ramp or client-only way onto the roof. The stairs up to them are inside the
+# tower (tools/church_rooms.py), from the same numbers.
 for p in ACCESS["visible"]:
     mat = "church_stone" if p["m"] == "concrete" else "church_fittings"
     paint = None if mat == "church_stone" else "wood" if p["m"] == "stair" else "deck" if p["n"] == "church-pad" else "metal"
@@ -1190,7 +1303,7 @@ for g, f, s0, z0, pw, ph in GLASS_UV:
 
 final = {}
 for mat, objs in PARTS.items():
-    if mat in ("church_glass", "church_fittings", "church_fittings_glow"):
+    if mat in ("church_glass", "church_fittings", "church_fittings_glow", "church_fittings_in"):
         obj = join(objs, mat)
     else:
         obj = join(objs, mat)

@@ -7,7 +7,7 @@
 // shader inside that first draw, some 100 ms in which nothing at all is drawn. Drawn once ahead (src/world/drawAhead.ts) or
 // given as floats, it costs nothing in play.
 //
-//   node tools/dev/late_shaders.mjs [--url http://localhost:5200/] [--port 9447] [--preset high] [--parts home,ride,guns,hits,places,toys,market,sky,zombies]
+//   node tools/dev/late_shaders.mjs [--url http://localhost:5200/] [--port 9447] [--preset high] [--parts home,ride,guns,hits,places,toys,church,market,sky,zombies]
 //
 // Needs a page with window.briel (the dev server, or a build made with NODE_ENV=development), about 5 minutes for all of it.
 // Exits 1 when anything was built or made in play, 2 when the start's time ran out before all was ready (a very busy PC:
@@ -19,7 +19,7 @@ import { atStall, BEFORE } from '../../web/shared/marketPeople.mjs';
 import { BOARDS, DRUMS, KEYBOARDS, KICKERS, POOLS, SWITCHES, throwSpot } from '../../web/shared/toyPlaces.mjs';
 import { launch, options, startGame } from './cdp.mjs';
 
-const o = options({ url: 'http://localhost:5200/', port: '9447', preset: 'high', parts: 'home,ride,guns,hits,places,toys,market,sky,zombies' });
+const o = options({ url: 'http://localhost:5200/', port: '9447', preset: 'high', parts: 'home,ride,guns,hits,places,toys,church,market,sky,zombies' });
 const parts = o.parts.split(',');
 
 /** In the page, as soon as the renderer is there: __late, what was drawn with a program linked in that very draw. */
@@ -200,6 +200,14 @@ try {
         await step('put down', use, 2500);
       }
     } else console.log('     (no Christmas market now: world/season.ts)');
+  }
+  if (parts.includes('church')) {
+    // In by the open doors, by day and with a candle lit, and up the tower past the clock and the bells to the roof (shared/church.mjs).
+    await step('to the church square', `briel.travel('church');`, 15000);
+    const go = (what) => `const c = briel.church().church, q = ${what}; briel.teleport(q.x, q.z, q.y, briel.player.yaw, 0); ${round}`;
+    for (const [u, n, y] of [[-21, 0, 0], [-16, 0, 0.3], [-11.6, 0, 0.3], [0, 0, 0.3], [4, 4.4, 0.3], [8, 0, 0.8]]) await step(`in the church, at ${u}, ${n}`, go(`c.point([${u}, ${n}, ${y}])`), 4500);
+    await step('a candle', 'briel.churchLife.setAll([[0, 60000], [5, 60000]]);', 2500);
+    for (const k of ['stairs[8]', 'loft', 'stairs[40]', 'bells', 'roof', 'pad']) await step(`the tower: ${k}`, go(`c.anchors.${k}`), 4500);
   }
   if (parts.includes('sky')) {
     await step('the street again', 'at(640, 165, 0.15);', 4000);

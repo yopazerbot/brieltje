@@ -5,8 +5,8 @@ import { SPREAD_S, StreetEcho } from './streetEcho';
 
 /**
  * The echo of where you are, made in code (no sound files): out of doors only loud sounds come back, off the walls round
- * you (world/soundPaths.ts, which also says what is dulled behind a house), a short one in a house's rooms, a long
- * one at the foot of the church tower (open to the nave), a middle one up the tower's stair. Each is a convolver on
+ * you (world/soundPaths.ts, which also says what is dulled behind a house), a short one in a house's rooms, a long soft
+ * one in the church (its nave, transept and choir under their vaults), a middle one up its tower's stair. Each is a convolver on
  * the master volume (sound.ts) with an impulse response worked out at start-up: noise dying away, darker as it dies,
  * after a few early reflections off the walls. A change of place fades over half a second. Inside, the sounds of out
  * of doors (the wind, the birds, the cars, the bells from a house) come through the walls: muffled and quieter. In
@@ -34,7 +34,9 @@ interface Preset {
 
 export const PRESETS: Record<Exclude<Room, 'outdoors'>, Preset> = {
   room: { seconds: 0.45, phone: 0.35, damp: 5000, wet: 0.18, pre: 0.003, early: [0.004, 0.007, 0.011, 0.016], muffle: 1 },
-  church: { seconds: 2.8, phone: 1.6, damp: 3200, wet: 0.38, pre: 0.022, early: [0.018, 0.031, 0.047, 0.063], muffle: 1 },
+  // Plastered vaults over some 2300 m3 with a stone floor and wooden chairs, nobody in them: three seconds and more. The first
+  // reflections: off the side walls, the vault, the far walls.
+  church: { seconds: 3.4, phone: 1.6, damp: 3000, wet: 0.42, pre: 0.026, early: [0.019, 0.029, 0.043, 0.061, 0.082], muffle: 1 },
   tower: { seconds: 1.3, phone: 0.9, damp: 3800, wet: 0.28, pre: 0.006, early: [0.005, 0.009, 0.014, 0.021], muffle: 0.9 },
 };
 
@@ -122,7 +124,7 @@ export class Acoustics {
 
   /** On the roof terrace or the outside stair: outdoors. */
   private spotIndoors(x: number, y: number, z: number): boolean {
-    return this.indoorsAt(x, z, y) || this.inTower(x, y, z) !== null;
+    return this.indoorsAt(x, z, y) || this.inChurch(x, y, z) !== null;
   }
 
   /** How much of a house stands between the ears and a spot (0..1). From inside, what is out of doors comes through the walls as a whole (sound.ts `outside`). */
@@ -152,16 +154,23 @@ export class Acoustics {
     this.street.set(echoes(this.around.d), this.ear);
   }
 
-  /** In the church's tower (its doorway and the stair's shaft): 'church' at its foot, 'tower' up the stair; else null. */
-  inTower(x: number, y: number, z: number): 'church' | 'tower' | null {
+  /**
+   * Where in the church a spot is, by its own walls (tools/church_plan.py): 'church' in the porch between its open doors, the
+   * nave, the transept, the choir and on the loft, 'tower' on the stair and among the bells, 'room' in a sacristy; null outside.
+   */
+  inChurch(x: number, y: number, z: number): 'church' | 'tower' | 'room' | null {
     const dx = x - this.church.origin[0];
     const dz = z - this.church.origin[1];
     // The inverse of shared/church.mjs point(): local x along the nave, north across it.
     const lx = this.cos * dx - this.sin * dz;
     const north = -this.sin * dx - this.cos * dz;
     const ly = y - this.church.ground;
-    if (lx < -18.65 || lx > -13.9 || Math.abs(north) > 2.02 || ly < 0 || ly > 15.4) return null;
-    return ly < 3.2 ? 'church' : 'tower';
+    const side = Math.abs(north);
+    if (lx < -18.65 || lx > 13.95 || ly < 0 || ly > 15.4) return null;
+    if (lx <= -13.9) return side > 2.02 ? null : ly < 3.2 && north > -1.1 ? 'church' : 'tower';
+    if (ly > 9.5) return null;
+    if (lx > 8.48 && side > 3.1) return side < 7.8 && ly < 4.1 ? 'room' : null;
+    return side < (lx <= 1.04 ? 4.9 : 7.95) ? 'church' : null;
   }
 
   /**
@@ -170,7 +179,7 @@ export class Acoustics {
    */
   update(dt: number, indoors: boolean, surface: string | undefined, ear: { x: number; y: number; z: number }): void {
     const inRoom = indoors && !/roof/i.test(surface ?? '');
-    const place: Room = this.inTower(ear.x, ear.y, ear.z) ?? (inRoom ? 'room' : 'outdoors');
+    const place: Room = this.inChurch(ear.x, ear.y, ear.z) ?? (inRoom ? 'room' : 'outdoors');
     if (place !== this.wanted) {
       this.wanted = place;
       this.held = 0;

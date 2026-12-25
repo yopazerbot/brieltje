@@ -11,7 +11,7 @@ import { sound } from './sound';
  * few drips after it; afloat, a softer swish for each stroke.
  */
 
-export type Surface = 'wood' | 'tile' | 'stone' | 'grass' | 'gravel' | 'metal' | 'water' | 'swim';
+export type Surface = 'wood' | 'tile' | 'stone' | 'carpet' | 'grass' | 'gravel' | 'metal' | 'water' | 'swim';
 
 const BY_MATERIAL: Record<string, Surface> = {
   floor_wood: 'wood', oak: 'wood', walnut: 'wood', stair: 'wood', cladding: 'wood',
@@ -21,7 +21,7 @@ const BY_MATERIAL: Record<string, Surface> = {
   pave_light: 'stone', pave_warm: 'stone', pave_grey: 'stone', gravel: 'gravel', track: 'gravel', pool_water: 'tile',
   trampoline: 'grass', field_soil: 'grass', field_dark: 'grass', bed_soil: 'grass', field_crop: 'grass', forest: 'grass',
   steel: 'metal', rail: 'metal', alu: 'metal', alu_out: 'metal', alu_in: 'metal', hedge: 'grass', nb_hedge: 'grass',
-  water: 'water', swim: 'swim',
+  carpet: 'carpet', water: 'water', swim: 'swim',
 };
 
 /** The floor you stand on, from its material (no material: the garden). */
@@ -43,6 +43,7 @@ const VOICES: Record<Surface, Voice> = {
   wood: { type: 'lowpass', freq: 1100, q: 0.8, len: 0.09, gain: 0.5, thump: 85 },
   tile: { type: 'bandpass', freq: 2600, q: 1.4, len: 0.05, gain: 0.55, thump: 140 },
   stone: { type: 'bandpass', freq: 1500, q: 0.6, len: 0.08, gain: 0.45 },
+  carpet: { type: 'lowpass', freq: 520, q: 0.5, len: 0.1, gain: 0.3, thump: 70 },
   grass: { type: 'bandpass', freq: 900, q: 0.5, len: 0.16, gain: 0.35 },
   gravel: { type: 'bandpass', freq: 1300, q: 0.5, len: 0.15, gain: 0.4 },
   metal: { type: 'bandpass', freq: 3200, q: 6, len: 0.14, gain: 0.35, thump: 220 },

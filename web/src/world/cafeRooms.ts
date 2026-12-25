@@ -149,9 +149,10 @@ interface Drawn {
   head: Unpacked['head'];
 }
 
-const idle = () => new Promise<void>((r) => ('requestIdleCallback' in window ? requestIdleCallback(() => r(), { timeout: 400 }) : setTimeout(r, 30)));
+export const idle = () => new Promise<void>((r) => ('requestIdleCallback' in window ? requestIdleCallback(() => r(), { timeout: 400 }) : setTimeout(r, 30)));
 
-async function picture(url: string): Promise<THREE.Texture> {
+/** A picture of the rooms' light, its bytes as they were written. */
+export async function picture(url: string): Promise<THREE.Texture> {
   const res = await fetch(url);
   if (!res.ok) throw new Error(`${url}: ${res.status}`);
   const map = await createImageBitmap(await res.blob(), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
@@ -191,7 +192,7 @@ function inView(m: THREE.Mesh, cells: Cells): void {
 }
 
 /** The rooms' files, fetched and unrolled: in a worker, or on the page where there is none. */
-async function fetchRooms(files: CafeFiles): Promise<Unpacked> {
+export async function fetchRooms(files: CafeFiles): Promise<Unpacked> {
   try {
     const worker = new Worker(new URL('./cafeRoomsWorker.ts', import.meta.url), { type: 'module' });
     try {

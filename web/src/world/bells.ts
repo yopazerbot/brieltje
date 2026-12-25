@@ -9,7 +9,9 @@ import { audio } from './traffic';
  * the server's shared clock, so everyone hears the same stroke; heard from the tower's belfry,
  * quieter and duller with distance (the air takes the highs first) and as late as sound travels
  * (343 m/s: about 2.5 s at our house). Heard from inside a house they come through its walls; in the
- * church tower, right under them, they are louder and ring on longer (world/acoustics.ts).
+ * church they ring on longer (world/acoustics.ts), up in the tower beside them they are loudest, but
+ * held under a level that could ever hurt. The small one also swings on a rope that players pull in
+ * the church's porch (shared/churchLife.mjs).
  *
  * A stroke is made in code: a bell's partials (hum, prime, tierce, quint, nominal and the ones
  * above it, the hum and prime as slightly detuned pairs so they beat as a cast bell does), each
@@ -25,11 +27,26 @@ const HOUR_BELL = 196; // Hz, the prime (its strike note a G4)
 const HALF_BELL = 294; // Hz (a D5)
 const SPACING = 2.4; // s between strokes
 const LOUD = 0.55; // at the reference distance
+const BESIDE = 0.75; // up in the tower beside them, after the limiter: some 40 % of what a speaker can give
+const NAVE = 0.3; // under the tower's floors, in the church
+/**
+ * Out of doors the strokes go through a limiter too: on the square they ran into one another up to one and a half times what
+ * a speaker can give, and crackled (25 Dec 2026). What stays under its threshold (dB) passes as loud as it was, from some
+ * 100 m off nearly all: the node brings everything up by itself (the standard's 0.6 of what it takes off a full signal), and
+ * `gain` takes that back.
+ */
+const OUTDOORS = { threshold: -9, ratio: 20, gain: 10 ** ((0.6 * -9 * (1 - 1 / 20)) / 20) };
 const HALF_HOUR = 30 * 60 * 1000;
 
 export class Bells {
   private offset = Date.now() - performance.now(); // shared clock minus local, ms
   private slot = -1;
+  /**
+   * Told of what rings before it does, also with the sound off (world/churchLife.ts moves the bells): the hour bell (0) or the
+   * small one (1), its strokes, each so many seconds from now and how loud, and whether it swings.
+   */
+  struck: ((bell: 0 | 1, strokes: readonly (readonly [number, number])[], swings: boolean) => void) | null = null;
+  private readonly ear = new THREE.Vector3();
   private hours = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Brussels', hour: 'numeric', hourCycle: 'h23' });
 
   /** `belfry`: where the sound comes from (the tower's louvres). */
@@ -42,6 +59,7 @@ export class Bells {
 
   /** Every frame (cheap): ring when a full or half hour has just begun. `ear` is the camera. */
   update(ear: THREE.Vector3): void {
+    this.ear.copy(ear);
     const now = performance.now() + this.offset;
     const slot = Math.floor(now / HALF_HOUR);
     if (slot === this.slot) return;
@@ -56,6 +74,17 @@ export class Bells {
 
   /** Strike `count` times (also for trying it out), heard at `ear`. */
   ring(count: number, prime = HOUR_BELL, ear?: THREE.Vector3): void {
+    this.play(prime, Array.from({ length: count }, (_, k) => [0.05 + k * SPACING, 1] as const), false, ear);
+  }
+
+  /** The small bell swung by hand (shared/churchLife.mjs strokes). */
+  swing(strokes: readonly (readonly [number, number])[]): void {
+    this.play(HALF_BELL, strokes, true, this.ear);
+  }
+
+  private play(prime: number, strokes: readonly (readonly [number, number])[], swings: boolean, ear?: THREE.Vector3): void {
+    if (!strokes.length) return;
+    this.struck?.(prime === HALF_BELL ? 1 : 0, strokes, swings);
     const c = audio();
     if (!c || c.state !== 'running') return;
     const d = ear ? ear.distanceTo(this.belfry) : 50;
@@ -73,15 +102,20 @@ export class Bells {
     const air = c.createBiquadFilter();
     air.type = 'lowpass';
     air.frequency.value = Math.max(1100, Math.min(16000, 16000 * Math.exp(-d / 380)));
-    // In the tower, right under them, loud and long (the tower's own echo carries them on, world/acoustics.ts);
-    // from a house through its walls; out of doors as they are.
+    // In the tower beside them loud and long (its own echo carries them on, world/acoustics.ts); in the church under them
+    // through the tower's floors; from a house through its walls; out of doors as they are. Nowhere louder than a limiter
+    // lets through, however many strokes ring together.
     const room = acoustics.now?.room ?? 'outdoors';
     const tower = room === 'church' || room === 'tower';
-    air.connect(at).connect((tower ? sound.out() : sound.outside())!);
-    const start = c.currentTime + 0.05 + d / 343;
+    if (room === 'church') air.frequency.value = Math.min(air.frequency.value, 3800);
+    const level = new GainNode(c, { gain: tower ? (room === 'church' ? NAVE : BESIDE) : OUTDOORS.gain });
+    const held = new DynamicsCompressorNode(c, { attack: 0.002, release: 0.35, ...(tower ? { threshold: -20, knee: 6, ratio: 20 } : { threshold: OUTDOORS.threshold, knee: 0, ratio: OUTDOORS.ratio }) });
+    air.connect(at).connect(held).connect(level).connect((tower ? sound.out() : sound.outside())!);
+    const start = c.currentTime + d / 343;
     const ring = tower ? 1.5 : 1;
-    for (let k = 0; k < count; k++) this.stroke(c, air, start + k * SPACING, prime * (1 + (Math.random() - 0.5) * 0.002), tower ? 1.3 : 1, ring);
-    setTimeout(() => at.disconnect(), (start - c.currentTime + count * SPACING + 8 * ring) * 1000);
+    for (const [s, loud] of strokes) this.stroke(c, air, start + s, prime * (1 + (Math.random() - 0.5) * 0.002), loud, ring);
+    const last = strokes[strokes.length - 1][0];
+    setTimeout(() => (at.disconnect(), level.disconnect()), (start - c.currentTime + last + SPACING + 8 * ring) * 1000);
   }
 
   /** One stroke at `t`: `loud` times as loud as out of doors, its partials ringing `ring` times as long. */

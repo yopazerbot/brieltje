@@ -99,6 +99,7 @@ import { MARKET_PRISMS, sightPrisms } from './sightWorld.mjs';
 import { marketAt } from '../shared/calendar.mjs';
 import { treatCode } from '../shared/treats.mjs';
 import { Baubles } from './baubles.mjs';
+import { ChurchLife } from './churchLife.mjs';
 import { StreetCars } from './streetCars.mjs';
 import { streetOf, streetSpec } from '../shared/streetCars.mjs';
 import { fireClock, HitCheck, makeSight, note, notedAt, WAIT } from './hitCheck.mjs';
@@ -292,8 +293,8 @@ const SOLID_PRISMS = [
   ...Object.values(houseData('homestreet.json').clusters).flatMap((c) => c.blocks ?? []),
   ...ALONE_SOLIDS,
 ];
-/** (the Sparrenhof's rooms and the corner café's as solid here: nothing that belongs out of doors is put down in them) */
-const SOLIDS = makeSolids([...SOLID_PRISMS, ...CAFE.fill, ...CORNER.fill], (x, z) => TERRAIN.height(x, z));
+/** (the cafés' rooms and the church's inside as solid here: nothing that belongs out of doors is put down in them) */
+const SOLIDS = makeSolids([...SOLID_PRISMS, ...CAFE.fill, ...CORNER.fill, ...CHURCH.fill], (x, z) => TERRAIN.height(x, z));
 /**
  * The walls for whether a page's claimed hit could have been seen (server/hitCheck.mjs): the same blocks, with the café
  * and the walk-in homes opened as the page opens them (server/sightWorld.mjs).
@@ -329,16 +330,16 @@ export const ZOMBIE_NAVS = NAVS;
 /** Where the best wave at Zombies place `id` is kept (meta table): home's key from before the places, the others with their id. */
 const bestKey = (id) => (id === 'house' ? 'zombies_best' : 'zombies_best_' + id);
 /** The house data's doors: whether each stands open before anyone touched it (the page's default too). */
-const DOOR_OPEN = Object.assign(Object.create(null), Object.fromEntries([...HOUSE.doors, ...CAFES.flatMap((c) => c.doors)].map((d) => [d.id, !!d.open])));
+const DOOR_OPEN = Object.assign(Object.create(null), Object.fromEntries([...HOUSE.doors, ...CAFES.flatMap((c) => c.doors), ...CHURCH.doors].map((d) => [d.id, !!d.open])));
 /**
  * Every door a page can swing: the house data's (the shell's and the insides' of the main house and the bungalow), the
  * walked-into houses' shells and their insides when the private data holds them. The village has no doors. A `door` message
  * for any other id is ignored, so nobody can fill the door table with made-up ids (it is never larger than this list).
  */
-const ALL_DOORS = [...HOUSE.doors, ...WALK_IN_HOMES.flatMap(({ shell, pack }) => [...shell.doors, ...(pack?.doors ?? [])]), ...CAFES.flatMap((c) => c.doors)]; // and the cafés' (shared/keet.mjs, shared/sparrenhof.mjs, shared/cornerCafe.mjs)
+const ALL_DOORS = [...HOUSE.doors, ...WALK_IN_HOMES.flatMap(({ shell, pack }) => [...shell.doors, ...(pack?.doors ?? [])]), ...CAFES.flatMap((c) => c.doors), ...CHURCH.doors]; // and the cafés' and the church's (shared/keet.mjs, shared/sparrenhof.mjs, shared/cornerCafe.mjs, shared/church.mjs)
 const KNOWN_DOORS = new Set(ALL_DOORS.map((d) => d.id));
 /** Where each of them is (server/doorReach.mjs): a page swings one from beside it only. The walked-into houses' are given in their own frame. */
-const DOOR_SPOTS = doorSpots([...HOUSE.doors, ...CAFES.flatMap((c) => c.doors)]);
+const DOOR_SPOTS = doorSpots([...HOUSE.doors, ...CAFES.flatMap((c) => c.doors), ...CHURCH.doors]);
 for (const { shell, pack } of WALK_IN_HOMES) doorSpots([...shell.doors, ...(pack?.doors ?? [])], shell.frame, DOOR_SPOTS);
 /** A door's first leaf { x, z, r, y0, y1 }, or null (for the tests: someone standing there may swing it). */
 export const doorPlace = (id) => DOOR_SPOTS.get(id)?.[0] ?? null;
@@ -500,7 +501,7 @@ const ROOM_REFUSED = new Set(['furn', 'tesla', 'clown', 'rules', 'mood', 'moodsk
  * when a type Game.handle reads is in neither list.
  */
 export const HELI_REFUSED = new Set(['hit', 'rocket', 'nade', 'boom', 'shot', 'crack', 'bauble', 'vil', 'cat', 'clownhit', 'zhit', 'zitem', 'zbuy', 'revive', 'pickup', 'coin', 'tag', 'kickball',
-  'glass', 'door', 'furn', 'tesla', 'clown', 'claymore', 'turret', 'stakes', 'placement', 'car', 'dent', 'smash', 'ram', 'horse', 'bike', 'bell', 'spawn', 'chute', 'unstuck', 'vhit', 'asup', 'sphit', 'gl', 'whistle', 'toy', 'treat']);
+  'glass', 'door', 'furn', 'tesla', 'clown', 'claymore', 'turret', 'stakes', 'placement', 'car', 'dent', 'smash', 'ram', 'horse', 'bike', 'bell', 'candle', 'rope', 'spawn', 'chute', 'unstuck', 'vhit', 'asup', 'sphit', 'gl', 'whistle', 'toy', 'treat']);
 
 /** The ids a `door` message may carry: the house data's and the end house's door ids (letters, digits, dots and dashes), at most 40 characters. */
 export const DOOR_ID = /^[A-Za-z0-9.-]{1,40}$/;
@@ -609,6 +610,7 @@ export class Game {
     this.broken = new Set(); // window pane numbers that are broken
     this.cracked = new Map(); // pane number -> where its crack is ({ x, y, z }): hit once, standing still
     this.baubles = new Baubles(); // the Christmas tree's broken baubles (server/baubles.mjs: every check)
+    this.churchLife = new ChurchLife(CHURCH.anchors); // the candles and the bell rope in the church (server/churchLife.mjs: every check)
     this.scores = new Map(); // username -> { kills, deaths, points }, kept over reconnects until the next round
     this.roundOver = null; // { winner, until } during the break after a round
     this.items = PICKUPS.map(() => ({ until: 0 })); // weapons lying around: taken until
@@ -903,6 +905,7 @@ export class Game {
       cars: Object.values(this.cars).filter((c) => this.seenBy(player, 'car', c)), horses: this.horses.filter((h) => this.seenBy(player, 'horse', h)), bikes: Object.values(this.bikes).filter((k) => this.seenBy(player, 'bike', k)), helis: this.helis.view().filter((e) => this.seenBy(player, 'heli', e)), mode: this.modeFor(player, now), mood: this.mood, moodCycle: this.moodView(now),
       room: this.roomView(), vdmg: this.vehicleDamage.view(player), spirit: this.spirit?.view(now), smashed: this.carSmash.list(),
       baubles: this.baubles.list(), // the Christmas tree's broken baubles (server/baubles.mjs)
+      candles: this.churchLife.list(now), // the candles that burn in the church, and how long still (server/churchLife.mjs)
     };
   }
 
@@ -1078,8 +1081,8 @@ export class Game {
    * What the zombies walk on for a new game at `arena` (shared/arenas.mjs; server/zombies.mjs): at home
    * the grid over the party area with every floor of the two houses and their doors, with whether each
    * stands open now (a zombie shoves a shut one open: zombieDoor); in Smetlede the grid over its circle
-   * with the village's blocks, hedges and fences, the buildings shut but the café at the church (its rooms and
-   * doors, shared/arenas.mjs villageGround: a shut one a zombie shoves open too). The cars where they stand now,
+   * with the village's blocks, hedges and fences, the buildings shut but the church and the café beside it (their rooms
+   * and doors, shared/arenas.mjs villageGround: a shut one a zombie shoves open too). The cars where they stand now,
    * the places over the open ground where zombies come out, where they go when nobody fights, and the
    * edge. A few ms on the place's kept part (NAVS); 10 to 60 ms when it was made whole each time.
    */
@@ -1446,6 +1449,8 @@ export class Game {
       this.broadcastHome({ t: 'crack', i: m.i, ...at, by: name }, PANE_HOME(m.i), name);
     } else if (m.t === 'bauble') {
       this.baubles.take(this, name, player, m, now); // a shot or a blast shattered Christmas baubles (server/baubles.mjs)
+    } else if (m.t === 'candle' || m.t === 'rope') {
+      this.churchLife.take(this, name, player, m, now); // a candle lit in the church, or its bell rung (server/churchLife.mjs)
     } else if (m.t === 'repair') {
       if (now - (this.lastRepair || 0) < 2000) return;
       this.lastRepair = now;
@@ -3431,6 +3436,7 @@ export class Game {
   tick() {
     const now = Date.now();
     safely('tick.baubles', () => this.baubles.tick(this, now)); // broken baubles whole again
+    safely('tick.churchLife', () => this.churchLife.tick(this, now)); // candles burnt out
     safely('tick.items', () => this.items.forEach((item, i) => {
       if (item.until && now >= item.until) {
         item.until = 0;

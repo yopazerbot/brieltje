@@ -31,7 +31,7 @@ test('nothing at hand: no line and nothing to do', () => {
 });
 
 test('out of what you are in goes before all that stands beside it; the player you caught before both', () => {
-  const beside = ['door', 'ball', 'stall', 'supply', 'street', 'car', 'horse', 'bike', 'heli', 'rider', 'sint', 'board', 'swing', 'game', 'bench'];
+  const beside = ['door', 'ball', 'stall', 'supply', 'street', 'car', 'horse', 'bike', 'heli', 'rider', 'sint', 'church', 'board', 'swing', 'game', 'bench'];
   for (const inIt of ['heliOut', 'carOut', 'riderOff', 'horseOff', 'bikeOff', 'seat']) for (const b of beside) assert.deepEqual(press([b, inIt]), [inIt, inIt]);
   for (const b of [...beside, 'seat', 'horseOff']) assert.deepEqual(press([b, 'tag']), ['tag', 'tag']);
   assert.deepEqual(press(['rider', 'heli']), ['heli', 'heli'], 'one riding by never takes the place of what you walked up to');

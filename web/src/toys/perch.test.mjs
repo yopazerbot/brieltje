@@ -1,15 +1,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { stripTypeScriptTypes } from 'node:module';
+import { makeChurch } from '../../shared/church.mjs';
+import { makeTerrain } from '../../shared/terrain.mjs';
 import { AHEAD, boxOf, deskAt, feetAt, ON_RAIL, perchNear, seatUnder } from './perch.ts';
 
-/** A flat floor at height 0 with blocks on it: [x0, z0, x1, z1, top, mat?]. */
+/** A flat floor at height 0 with blocks on it: [x0, z0, x1, z1, top, mat?, name?]. */
 function floors(blocks) {
   const over = (x, z) => blocks.filter(([x0, z0, x1, z1]) => x > x0 && x < x1 && z > z0 && z < z1);
   return {
     ledgeAt(x, z, floor, lo, hi) {
       const best = over(x, z).filter((b) => b[4] >= floor + lo).sort((a, b) => b[4] - a[4])[0];
-      return best && best[4] <= floor + hi ? { y: best[4], ring: [[best[0], best[1]], [best[2], best[1]], [best[2], best[3]], [best[0], best[3]]], mat: best[5] } : null;
+      return best && best[4] <= floor + hi ? { y: best[4], ring: [[best[0], best[1]], [best[2], best[1]], [best[2], best[3]], [best[0], best[3]]], mat: best[5], name: best[6] } : null;
     },
     groundAt: (x, z, feet, step) => ({ y: Math.max(0, ...over(x, z).filter((b) => b[4] <= feet + step).map((b) => b[4])) }),
     boxFree: (cx, cz, yaw, hl, hw, y0) => !blocks.some(([x0, z0, x1, z1, top]) => top > y0 && x1 > cx - hw && x0 < cx + hw && z1 > cz - hl && z0 < cz + hl),
@@ -48,7 +51,8 @@ test('a chair at a table: onto it from beside, facing the table', () => {
 });
 
 test('not on a table, a hedge, a trampoline, a step or a wall too high', () => {
-  for (const block of [[-1, -0.4, 1, 0.4, 0.76], [-1, -0.4, 1, 0.4, 0.45, 'hedge'], [-1, -0.4, 1, 0.4, 0.5, 'trampoline'], [-1, -0.4, 1, 0.4, 0.18], [-1, -0.4, 1, 0.4, 1.1]]) {
+  for (const block of [[-1, -0.4, 1, 0.4, 0.76], [-1, -0.4, 1, 0.4, 0.45, 'hedge'], [-1, -0.4, 1, 0.4, 0.5, 'trampoline'], [-1, -0.4, 1, 0.4, 0.18], [-1, -0.4, 1, 0.4, 1.1],
+    [-1, -0.4, 1, 0.4, 0.5, 'stair', 'stairs'], [-1, -0.4, 1, 0.4, 0.5, 'stair', 'church-stairs']]) {
     assert.equal(perchNear(floors([block]), [], 0, -0.9, 0, Math.PI), null, JSON.stringify(block));
   }
 });
@@ -110,7 +114,7 @@ test('an outline\'s rectangle, turned any way', () => {
   }
 });
 
-test('the café\'s seats out of its plan: numbers that fit a seat, none twice', () => {
+test('the seats out of the café\'s plan and the church\'s: numbers that fit a seat, none twice', () => {
   const { seats } = JSON.parse(readFileSync(new URL('../data/seats.json', import.meta.url), 'utf8'));
   assert.ok(seats.length > 60);
   const seen = new Set();
@@ -118,7 +122,8 @@ test('the café\'s seats out of its plan: numbers that fit a seat, none twice', 
     assert.ok([x, z, yaw, half, h].every(Number.isFinite));
     assert.ok(h > 0.35 && h < 0.9 && half >= 0 && half < 4 && Math.abs(yaw) <= Math.PI + 1e-6);
     assert.ok(!rail || (rail > 0.2 && rail < 0.4 && h > 0.7));
-    assert.ok(at == null && (top === undefined || (top - h > 0.14 && top - h < 0.42 && edge >= 0.1 && edge < 0.56)), 'a table the forearms reach');
+    assert.ok(at == null || Number.isFinite(at), 'the height of its floor, where others lie over it');
+    assert.ok(top === undefined || (top - h > 0.14 && top - h < 0.42 && edge >= 0.1 && edge < 0.56), 'a table the forearms reach');
     const key = `${x.toFixed(1)} ${z.toFixed(1)}`;
     assert.ok(!seen.has(key), key);
     seen.add(key);
@@ -138,4 +143,32 @@ test('a table before the seat takes the forearms; none too high, too far or too 
   assert.deepEqual(perchNear(w, [chair], 10, 5.5, 0, 0).desk, [0.75, 0.33]);
   assert.deepEqual(seatUnder(w, [chair], 10, 5, 0).desk, [0.75, 0.33]);
   assert.equal(perchNear(w, [[10, 5, 0, 0, 0.485]], 10, 5.5, 0, 0).desk, null);
+});
+
+test('the church\'s chairs: from the way before them, not over their backs, nor from the roof walk over them', () => {
+  const read = (path) => JSON.parse(readFileSync(new URL(path, import.meta.url), 'utf8'));
+  const terrain = makeTerrain(read('../../shared/terrain.json'));
+  const load = (file, deps, name) => new Function(...Object.keys(deps), `${stripTypeScriptTypes(readFileSync(new URL(file, import.meta.url), 'utf8')
+    .replace(/^import[^;]*;\s*$/gm, '').replace(/^export (?=(class|function|const|interface|type) )/gm, ''), { mode: 'transform' })}\nreturn ${name};`)(...Object.values(deps));
+  const RoofField = load('../world/roofField.ts', {}, 'RoofField');
+  const World = load('../world/collision.ts', { terrain, RoofField, climb: load('../world/roofField.ts', {}, 'climb') }, 'World');
+  const data = read('../../shared/church.json');
+  const base = read('../data/house_shell.json').ground;
+  const church = makeChurch(data, base + terrain.height(...data.origin));
+  const w = new World(church.prisms, base);
+  const all = read('../data/seats.json').seats;
+  const chairs = all.filter((s) => s[6] > 5);
+  assert.ok(chairs.length > 140);
+  for (const s of chairs) {
+    const [x, z, yaw, , h, , at] = s;
+    const [fx, fz] = way(yaw);
+    assert.ok(Math.abs(at - church.floor) < 0.1, 'on the church\'s floor');
+    const p = perchNear(w, all, x + fx * 0.55, z + fz * 0.55, church.floor, yaw + Math.PI);
+    assert.ok(p && near(p.x, x, 0.02) && near(p.z, z, 0.02), `the chair at ${x}, ${z}`);
+    assert.ok(near(p.y, church.floor + h) && near(p.floor, church.floor) && !p.table, 'its seat, the feet on the floor before it');
+    const behind = perchNear(w, all, x - fx * 0.55, z - fz * 0.55, church.floor, yaw);
+    assert.ok(!behind || Math.hypot(behind.x - x, behind.z - z) > 0.3, 'not over its back');
+    const over = perchNear(w, all, x, z, church.floor + 12.4, yaw);
+    assert.ok(!over || over.y > church.floor + 12, 'from the roof walk');
+  }
 });

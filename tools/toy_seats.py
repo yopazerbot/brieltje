@@ -1,5 +1,5 @@
 """The places to sit in and behind the café Sparrenhof, for sitting down on them (web/src/toys/perch.ts): its chairs, its
-bar stools, the leather bench and the terrace's chairs, into web/src/data/seats.json. And the places to play in the two
+bar stools, the leather bench and the terrace's chairs, and the church's chairs, into web/src/data/seats.json. And the places to play in the two
 cafés, for the page and the server (web/shared/toy_places.json): the dart boards, the pool table, the table football, the
 stage's drums and keyboard, the switch for the party beside it.
 
@@ -7,7 +7,7 @@ What you walk against there is a table with its chairs as one block, so the game
 from the plan the furniture is drawn from (tools/sparrenhof_plan.py). The terrace's tables stand in tools/sparrenhof.py,
 which only runs in Blender: their middles are read out of its text.
 
-    python tools/toy_seats.py          after the plan's furniture or the terrace's tables changed
+    python tools/toy_seats.py          after a plan's furniture (the café's, the church's) or the terrace's tables changed
 
 Each seat: where the hips come (x, z), the way you look from it (a camera's yaw), half the length you sit along, the seat
 over the floor, the height of the rail the feet rest on (0: the floor), and at a table: none (no floor of its own), its
@@ -21,6 +21,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import church_plan as church  # noqa: E402
 import sparrenhof_plan as plan  # noqa: E402
 
 # A seat's top over the floor, how far the hips come behind the thing's middle, its foot rail (tools/sparrenhof_things.py).
@@ -91,9 +92,22 @@ for u, d in tables:
     for s in (-1, 1):
         seats.append(seat(u, d + s * 0.67, (0, -s), 0.0, 0.47, 0, [(u, d, 0.4, 0.4, 0.76)]))
 
+# The church's chairs, in rows one walks between: from before them only, not over the back of the one before. With their
+# floor's height in the game, as the roof walk lies right over them.
+CHURCH_FLOOR = 6.2
+soft = {(t["u"], t["n"]) for t in church.THINGS if t["kind"] == "cushion"}
+chairs = [t for t in church.THINGS if t["kind"] == "chair" and t["y"] == church.FL]
+for t in chairs:
+    a = math.radians(t["turn"])
+    front = (math.sin(a), -math.cos(a))
+    u, n = t["u"] - front[0] * 0.05, t["n"] - front[1] * 0.05
+    x, z = (o + church.UVEC[i] * u + church.NVEC[i] * n for i, o in enumerate(church.ORIGIN))
+    fx, fz = (church.UVEC[i] * front[0] + church.NVEC[i] * front[1] for i in (0, 1))
+    seats.append([round(x, 2), round(z, 2), round(math.atan2(-fx, -fz), 2), 0.01, 0.5 if (t["u"], t["n"]) in soft else 0.466, 0, CHURCH_FLOOR])
+
 out = ROOT / "web/src/data/seats.json"
 out.write_text(json.dumps({"_source": "tools/toy_seats.py", "seats": seats}, separators=(",", ":")) + "\n", encoding="utf-8", newline="\n")
-print(len(seats), "seats,", len(tables), "tables on the terrace,", out.stat().st_size, "bytes")
+print(len(seats), "seats,", len(chairs), "of them in the church,", len(tables), "tables on the terrace,", out.stat().st_size, "bytes")
 
 # The places to play, for the page and the server. A dart board: the bull's middle on its face, the way someone looks who
 # looks at it (a camera's yaw), the floor before it, and the slate beside it: m to the right of the bull, up, out from the

@@ -203,7 +203,7 @@ export function perchNear(w: Floors, benches: readonly Bench[], x: number, z: nu
         if (w.ledgeAt(qx, qz, feet, SEAT_HI, 3)) break; // something higher in the way
         continue;
       }
-      if (NEVER.test(l.mat ?? '') || l.name?.startsWith('stair')) break;
+      if (NEVER.test(l.mat ?? '') || /^(church-)?stair/.test(l.name ?? '')) break;
       const p = onBlock(w, l.ring, l.y, x, z, feet, qx, qz);
       if (p && free(p.x, p.z) && Math.hypot(p.x - x, p.z - z) < reach + 0.35) return p;
       break;

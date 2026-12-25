@@ -451,6 +451,8 @@ const en = {
   'board.sub.games': 'Hide and seek, tag, treasure hunt, teams',
   'board.pageOf': '{n} / {total}',
   'prompt.board': '{use}  See the whole leaderboard',
+  'prompt.candle': '{use}  Light a candle',
+  'prompt.rope': '{use}  Ring the bell',
 
   // ---- Accounts (src/ui/account.ts, server/accounts.mjs)
   'acct.login': 'Log in',
@@ -2375,6 +2377,8 @@ const nl = {
   'board.sub.games': 'Verstoppertje, tikkertje, schattenjacht, teams',
   'board.pageOf': '{n} / {total}',
   'prompt.board': '{use}: het volledige klassement bekijken',
+  'prompt.candle': '{use}: een kaarsje aansteken',
+  'prompt.rope': '{use}: de klok luiden',
 
   'acct.login': 'Inloggen',
   'acct.signup': 'Account maken',
@@ -4039,6 +4043,11 @@ const PLACES_NL: Record<string, string> = {
   'side path (right)': 'zijpad (rechts)', driveway: 'oprit', Driveway: 'Oprit', 'front path': 'tuinpad vooraan', 'stepping slab': 'stapsteen',
   planting: 'beplanting', Garden: 'Tuin', Fields: 'Velden', street: 'straat', 'play tower': 'speeltoren',
   'church-roof': 'Dakloop', 'church-pad': 'Landingsdek', 'church-pad-net': 'Landingsdek', 'church-pad-rail': 'Landingsdek',
+  // the inside of the church (tools/church_plan.py)
+  church: 'Sint-Pharaïldiskerk', 'church-porch': 'Portaal', 'church-nave': 'Schip', 'church-transept': 'Transept', 'church-choir': 'Koor',
+  'church-floor': 'Zijaltaar', 'church-sacristy': 'Sacristie', 'church-loft': 'Doksaal', 'church-tower': 'Toren', 'church-stairs': 'Torentrap',
+  'church-bells': 'Klokkenkamer', 'church-pulpit': 'Preekstoel', 'church-chairs': 'Kerkstoelen', 'church-furniture': 'Kerkmeubels',
+  'church-panel': 'Toren', 'church-stair-rail': 'Torentrap',
   // the café at the church (tools/keet.py)
   'front room': 'voorste zaal', 'bar room': 'gelagzaal', 'behind the bar': 'achter de toog', 'back hall': 'gang',
   toilets: 'toiletten', 'toilet 1': 'toilet 1', 'toilet 2': 'toilet 2',
@@ -4050,6 +4059,10 @@ const PLACES_NL: Record<string, string> = {
 /** The church's blocks (shared/church.json) are named by id: their English names. */
 const PLACES_EN: Record<string, string> = {
   'church-roof': 'Roof walk', 'church-pad': 'Landing deck', 'church-pad-net': 'Landing deck', 'church-pad-rail': 'Landing deck',
+  church: 'Sint-Pharaïldis church', 'church-porch': 'Porch', 'church-nave': 'Nave', 'church-transept': 'Transept', 'church-choir': 'Choir',
+  'church-floor': 'Side altar', 'church-sacristy': 'Sacristy', 'church-loft': 'Organ loft', 'church-tower': 'Tower', 'church-stairs': 'Tower stairs',
+  'church-bells': 'Bell chamber', 'church-pulpit': 'Pulpit', 'church-chairs': 'Church chairs', 'church-furniture': 'Church furniture',
+  'church-panel': 'Tower', 'church-stair-rail': 'Tower stairs',
 };
 /**
  * The names of a home's inside rooms, floors and doors in Dutch come with its inside (the pack, world/insides.ts), not with
@@ -4081,6 +4094,8 @@ const DOORS_NL: Record<string, string> = {
   'door to the back hall': 'deur naar de gang', 'door to the toilets': 'deur naar de toiletten',
   // the café Sparrenhof (tools/sparrenhof_plan.py)
   'door to the terrace': 'deur naar het terras', 'hall door': 'deur van de feestzaal', 'door to the yard': 'deur naar de koer',
+  // the church (tools/church_plan.py)
+  'church door': 'kerkdeur', 'inner church door': 'tochtdeur', 'door to the church tower': 'deur naar de kerktoren', 'sacristy door': 'deur van de sacristie',
   'door to the back passage': 'deur naar de gang', 'door to the café kitchen': 'deur naar de cafékeuken', 'door to the party hall': 'deur naar de feestzaal',
   // the café on the corner by the church (tools/corner_cafe_plan.py)
   'café door': 'cafédeur', 'door to the billiard room': 'deur naar de biljartkamer',

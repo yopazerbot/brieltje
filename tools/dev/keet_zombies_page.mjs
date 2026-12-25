@@ -34,7 +34,7 @@ try {
   await b.evaluate("briel.zombiesSolo.start('church')");
   await b.waitFor('!!briel.zombiesSolo.state()?.horde', 120000);
   const doors = await b.evaluate('briel.zombiesSolo.state().horde.doors.map((d) => d.id)');
-  ok('alone at the church the horde has the café\'s doors', doors.length === 8 && doors.every((id) => id.startsWith('keet-')), doors.join(' '));
+  ok('alone at the church the horde has the café\'s doors', doors.filter((id) => id.startsWith('keet-')).length === 8, doors.join(' '));
 
   // 1. In toilet 1, both its doors shut, facing them.
   const [tx, tz] = W(2.12, 15.9);

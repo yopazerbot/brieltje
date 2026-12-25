@@ -166,20 +166,23 @@ export function arenaPrisms(prisms, edge) {
  * At the church also the cafés there (`keet`: shared/keet.mjs makeKeet, since 16 Nov 2026 the zombies follow players in;
  * `corner`: the one on the corner, shared/cornerCafe.mjs makeCornerCafe): their rooms' blocks in place of their plain ones,
  * their areas as fine as the tower's, their `doors` (a shut one a zombie shoves open) and `relief(height, base)`, the
- * relief for the grid (cut to their floors inside, keetRelief). At every other place `doors` is empty and `relief` gives
- * `height` back.
+ * relief for the grid (cut to their floors inside, keetRelief). Since 24 Dec 2026 the church's own inside as well: its
+ * `doors`, the relief cut to its floor, and what stands in it at Christmas all year round (they walk round the crib's place
+ * in summer too). At every other place `doors` is empty and `relief` gives `height` back.
  */
 export function villageGround(a, edge, village, church, cafe, keet = null, corner = null) {
   const open = a.id === 'church' ? [keet, corner].filter(Boolean) : a.id === 'sparrenhof' && cafe.doors?.length ? [cafe] : [];
-  let prisms = cafePrisms(churchPrisms(solidBlocks(village.prisms, village.walls), church), cafe);
+  const nave = a.id === 'church' && church.doors ? church : null;
+  let prisms = cafePrisms(churchPrisms(solidBlocks(village.prisms, village.walls), church), cafe).concat(nave?.seasonal ?? []);
   if (corner) prisms = cornerPrisms(prisms, corner);
   if (open.includes(cafe)) prisms = cafeGround(prisms, cafe);
   if (open.includes(keet)) prisms = keetPrisms(prisms, keet);
   if (open.includes(corner)) prisms = cornerGround(prisms, corner);
   prisms = prisms.concat(woodTrunks(village.trees ?? [], cafe, edge));
   const areas = a.id === 'church' ? [open.reduce((box, c) => apart(box, c.area), church.area), ...open.map((c) => c.area)] : a.id === 'sparrenhof' ? (cafe.areas ?? [cafe.area]) : [];
-  const relief = (height, base) => open.reduce((h, c) => keetRelief(h, c, base), height);
-  return { prisms: arenaPrisms(prisms, edge), areas, doors: open.flatMap((c) => c.doors), relief };
+  const within = nave ? [...open, nave] : open;
+  const relief = (height, base) => within.reduce((h, c) => keetRelief(h, c, base), height);
+  return { prisms: arenaPrisms(prisms, edge), areas, doors: within.flatMap((c) => c.doors), relief };
 }
 
 /**

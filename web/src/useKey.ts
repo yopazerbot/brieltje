@@ -31,6 +31,7 @@ export const ORDER = [
   'heli',
   'rider', // someone riding by at a walk, to sit behind: after what you can ride that stands still, which you walked up to on purpose
   'sint',
+  'church', // a candle on the church's stand, the rope of its bell
   'board',
   'swing',
   'game',

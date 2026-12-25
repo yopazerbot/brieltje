@@ -39,12 +39,14 @@ export interface PackHead {
   /** The openings between two rooms (-1: outside): their ends (u, d), foot and head, the door in it, whether it is seen through when shut, and for satin glass, which only mirrors the room, how far in (metres) from the outside its inner face lies */
   through: [number, number, number, number, number, number, number, number, string, 0 | 1, number?][];
   bright: number;
+  /** How the lamps' light is kept in the pictures' charts whose top is below nought (cafeRoomsLook.ts SP_KNEE), if there are such */
+  knee?: number;
   /** The rooms' own axes in the model's: their corner (x, z), u and d, and the floor's height */
   corner: [number, number];
   u: [number, number];
   d: [number, number];
   floor: number;
-  /** A home of more than one storey: the height of each room's own floor (the café's are all 0) */
+  /** Where not all lies at one height (a home of more storeys, the church): each room's own floor (the café's are all 0) */
   floors?: number[];
   /** A home: how far each room's lamps are on by day (0 to 1), hardly where the windows light it (tools/home_pack.py by_day) */
   byDay?: number[];
@@ -80,7 +82,7 @@ export interface Unpacked {
 /** What a shot finds a thing to be (world/effects.ts), by what it is drawn as (PackHead.kinds); the rest is wood. */
 const HIT: Record<string, string> = {
   metal: 'steel', metal_paint: 'steel', mirror: 'mirror', gloss: 'ceramic', opal: 'ceramic', marble: 'stone', marble_worn: 'stone', tile_wall: 'ceramic', plaster: 'plaster', plaster_rough: 'plaster', brick_painted: 'brick',
-  cloth: 'curtain', lace: 'curtain', leather: 'cloth', wax: 'cloth', plain: 'cloth', leaves: 'cloth', needles: 'cloth',
+  cloth: 'curtain', lace: 'curtain', leather: 'cloth', wax: 'cloth', plain: 'cloth', leaves: 'cloth', needles: 'cloth', wool: 'cloth', straw: 'cloth',
 };
 
 /** What a shot at a thing drawn with palette row `row` hits: splinters, sparks or chips; a curtain lets the bullet through (weapon.ts). */

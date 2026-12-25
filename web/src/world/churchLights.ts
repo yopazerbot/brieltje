@@ -67,7 +67,7 @@ const floodVertex = /* glsl */ `
     #ifdef USE_COLOR
       vColor = color.rgb;
     #endif
-    vec4 mv = viewMatrix * world;
+    vec4 mv = modelViewMatrix * vec4(position, 1.0); // as the surface itself is drawn, so they lie in one another
     vFar = length(mv.xyz);
     gl_Position = projectionMatrix * mv;
   }`;
@@ -180,9 +180,10 @@ export class ChurchLights {
           depthWrite: false,
           fog: true,
           blending: THREE.AdditiveBlending,
+          // A hair nearer than the surface. Not by its slope: a ledge seen edge-on came through the tower's wall as a bright line.
           polygonOffset: true,
-          polygonOffsetFactor: -1,
-          polygonOffsetUnits: -2,
+          polygonOffsetFactor: 0,
+          polygonOffsetUnits: -4,
         });
         materials.set(source, mat);
       }

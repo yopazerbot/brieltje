@@ -260,6 +260,8 @@ import { ChurchLights } from './world/churchLights';
 import { loadWalkIn, type WalkIn } from './world/walkIn';
 import { isKeetPane, keetDoorway, keetForZombies, KeetLife, keetRooms, loadKeet } from './world/keet';
 import { CafeRooms, SPARRENHOF } from './world/cafeRooms';
+import { ChurchRooms } from './world/churchRooms';
+import { ChurchLife } from './world/churchLife';
 import { cornerRooms } from './world/cornerCafe';
 import { inside as insideRing } from './world/houseKeys';
 import { Insides, type InsidePack } from './world/insides';
@@ -269,6 +271,7 @@ import { loadBounds, type Bounds } from '../shared/bounds.mjs';
 import { arenaEdge, arenaHome, arenaOf, arenaSpots, portalOf, villageGround, type Arena } from '../shared/arenas.mjs';
 import BOUNDS from '../shared/bounds.json';
 import CHURCH_DATA from '../shared/church.json';
+import CHURCH_GROUND from './data/church_ground.json';
 import { churchPrisms, makeChurch } from '../shared/church.mjs';
 import CAFE_DATA from '../shared/sparrenhof.json';
 import CORNER_DATA from '../shared/corner_cafe.json';
@@ -2595,6 +2598,9 @@ weapon.onVillagerHit = (id, point, w) => villagerHit(id, point, w);
 weapon.baubleAt = (ray, max, out) => baubles.at(ray, max, out);
 weapon.onBaubleHit = (id, paint) => baubles.hit(id, paint);
 baubles.send = (i) => (net.send({ t: 'bauble', i }), net.connected); // the server checks and tells everyone (server/baubles.mjs)
+// The candles and the bell's rope in the church, its clock and bells (world/churchLife.ts); the server checks both (server/churchLife.mjs).
+const churchLife = new ChurchLife(churchAccess, { bells: roadLife.bells, send: (m) => (net.send(m), net.connected) });
+const churchWay = new THREE.Vector3();
 /** A clown hit by your bullet or caught in your blast: it honks and falls over. `spot`: where paintball's paint sticks on him. */
 function clownHit(id: number, point: THREE.Vector3, w: string, spot?: Spot): void {
   effects.puff(point, spot); // the same cartoon puff
@@ -3748,6 +3754,7 @@ net.onMessage = (m: ServerMsg) => {
         }],
         ['breakage', () => breakage.setAll(w.smashed ?? [])], // the hedges and fences broken in this game (server/carSmash.mjs)
         ['baubles', () => baubles.setAll(w.baubles ?? [])], // the Christmas baubles broken in this game (server/baubles.mjs)
+        ['candles', () => churchLife.setAll(w.candles ?? [])], // the candles that burn in the church (server/churchLife.mjs)
         ['combat', () => {
           combat.me = w.you;
           combat.reset(w.scores ?? [], w.limit ?? 10, w.round ?? null);
@@ -4032,6 +4039,10 @@ net.onMessage = (m: ServerMsg) => {
     }
     case 'bauble':
       baubles.told(m); // Christmas baubles broken by someone, or whole again
+      break;
+    case 'candle':
+    case 'rope':
+      churchLife.told(m); // in the church: a candle lit or burnt out, the bell rung
       break;
     case 'repair':
       glass.repair();
@@ -4459,7 +4470,7 @@ menu.onGraphics = (next) => {
 };
 
 function levelName(feet: number): string {
-  const own = endHouse?.level(player.x, player.z, feet) ?? brickHouse?.level(player.x, player.z, feet) ?? friendsHouse?.level(player.x, player.z, feet) ?? home6House?.level(player.x, player.z, feet) ?? keet?.level(player.x, player.z, feet) ?? fromCafes((c) => c.level(player.x, player.z, feet)); // a walked-into house: its own floors, at its own height
+  const own = endHouse?.level(player.x, player.z, feet) ?? brickHouse?.level(player.x, player.z, feet) ?? friendsHouse?.level(player.x, player.z, feet) ?? home6House?.level(player.x, player.z, feet) ?? keet?.level(player.x, player.z, feet) ?? fromCafes((c) => c.level(player.x, player.z, feet)) ?? church?.level(player.x, player.z, feet); // a walked-into house: its own floors, at its own height
   if (own) return own;
   let name = house.levels[0].name;
   for (const lv of house.levels) if (feet >= lv.floor - 0.3) name = lv.name;
@@ -5231,6 +5242,8 @@ renderer.setAnimationLoop((now: number) => {
     const nearSint = onFeet ? [sinterklaas, sintMaarten.rider].find((s) => s.near(player.x, player.z, player.feet)) : undefined;
     // In front of the notice board on the square (world/townBoard.ts): E opens the menu's whole leaderboard.
     const nearBoard = onFeet && !games.zombies && townBoard.near(player.x, player.z, player.feet);
+    // In the church: a candle on the stand, the rope of the bell (world/churchLife.ts).
+    const nearChurch = onFeet && church?.level(player.x, player.z, player.feet) ? churchLife.near(player.x, player.feet, player.z, camera.getWorldDirection(churchWay)) : null;
     // A swing's seat within reach (toys/toys.ts): E sits you down on it, and again gets you off.
     const nearSwing = toys && onFeet ? toys.nearSeat(player.x, player.z, player.feet) : -1;
     // At the line before a dart board (toys/play.ts), or by a bench, a chair or a low wall (toys/rest.ts): E starts a game,
@@ -5327,6 +5340,7 @@ renderer.setAnimationLoop((now: number) => {
       },
       rider: nearBehind >= 0 && { line: () => t('prompt.horseAlong', { use, name: horses.body(nearBehind)?.state.rider ?? '' }), use: () => mountHorse(nearBehind) }, // the server seats you behind them
       sint: nearSint && { line: () => t(nearSint.spec.prompt, { use }), use: () => nearSint.treat(player.x, player.z) },
+      church: nearChurch && { line: () => t(nearChurch === 'rope' ? 'prompt.rope' : 'prompt.candle', { use }), use: () => churchLife.use(nearChurch, camera.position, churchWay) },
       board: nearBoard && {
         line: () => t('prompt.board', { use }),
         use: () => {
@@ -5620,8 +5634,9 @@ renderer.setAnimationLoop((now: number) => {
   weather.update(dt, camera.position, inside, cabin); // the rain round the eye (stopping at roofs), the wind, the street lamps
   keetLife.update(dt, camera.position, mood.night, !phone && quality !== 'low'); // the café's light and sounds (world/keet.ts)
   for (const c of cafes) c.update(dt, camera.position, mood.night, !phone && quality !== 'low', indoorLight); // the Sparrenhof's rooms and the corner café's (world/cafeRooms.ts)
+  church?.update(dt, camera, mood.night, !phone && quality !== 'low', indoorLight); // the church's (world/churchRooms.ts)
   insides.update(camera.position, mood.night, !phone && quality !== 'low', indoorLight, camera.getWorldDirection(villagerLook)); // the homes' rooms with their light (world/homeRooms.ts)
-  ao.soften(cafes.some((c) => c.inside) ? 0.45 : insides.inRooms ? 0.12 : 1, dt); // a home's own light has its corners in it: on top of that this drew steps along the ceilings
+  ao.soften(cafes.some((c) => c.inside) || church?.inside ? 0.45 : insides.inRooms ? 0.12 : 1, dt); // a home's own light has its corners in it: on top of that this drew steps along the ceilings
   ao.spare(insides.lookedInto); // nor any in the lit rooms you look into from outside
   setWindowNight(mood.night); // lights in about half of the village's rooms at night (world/windows.ts)
   curtainNight.value = mood.night; // and behind the curtains of the homes that are locked here (world/curtains.ts)
@@ -5802,7 +5817,7 @@ renderer.setAnimationLoop((now: number) => {
     if (bigMap.waypoint && (routeTimer += 0.05) > 0.5) updateRoute();
     minimap.race = bigMap.race = goals.nav(); // a timed race's way along the roads (world/goals.ts)
     minimap.facing = helis.heli ? helis.heli.s.yaw : driving || riding ? car.yaw : bikes.mounted ? bikes.ridden?.yaw ?? null : horses.mounted >= 0 ? (horses.ridden?.yaw ?? 0) + Math.PI : null; // your arrow: the way your car, bike or horse points
-    minimap.draw(player.x, player.z, player.feet - (endHouse?.floorAt(player.x, player.z) ?? brickHouse?.floorAt(player.x, player.z) ?? friendsHouse?.floorAt(player.x, player.z) ?? home6House?.floorAt(player.x, player.z) ?? keet?.floorAt(player.x, player.z) ?? fromCafes((c) => c.floorAt(player.x, player.z)) ?? terrain.height(player.x, player.z)), minimap.heading(camera), weapon.enabled ? blips : blips.filter((b) => b.kind !== 'item'), shapes, [...(rules.portals && !portals.shut ? portalMarks : []), ...helis.padMarks()], bigMap.waypoint, bigMap.route, inside);
+    minimap.draw(player.x, player.z, player.feet - (endHouse?.floorAt(player.x, player.z) ?? brickHouse?.floorAt(player.x, player.z) ?? friendsHouse?.floorAt(player.x, player.z) ?? home6House?.floorAt(player.x, player.z) ?? keet?.floorAt(player.x, player.z) ?? fromCafes((c) => c.floorAt(player.x, player.z)) ?? church?.floorAt(player.x, player.z) ?? terrain.height(player.x, player.z)), minimap.heading(camera), weapon.enabled ? blips : blips.filter((b) => b.kind !== 'item'), shapes, [...(rules.portals && !portals.shut ? portalMarks : []), ...helis.padMarks()], bigMap.waypoint, bigMap.route, inside);
   }
   horizon.position.x = camera.position.x;
   horizon.position.z = camera.position.z;
@@ -5816,7 +5831,7 @@ renderer.setAnimationLoop((now: number) => {
   groundDetail(camera.position);
   homeStreet.update(dt, camera.position);
   groundShade.follow(camera.position);
-  placeShadow();
+  if (!church?.still(camera.position)) placeShadow();
   if (!menu.open && !reporting()) adaptQuality(dt, now); // before drawing (see there); not behind a report either
   if (bigMap.open) {
     const marks: Mark[] = [
@@ -5874,12 +5889,20 @@ function fromCafes<T>(ask: (c: CafeRooms) => T | null): T | null {
   }
   return null;
 }
+/** The church's inside, once its outside is in: public as well (world/churchRooms.ts). */
+let church: ChurchRooms | null = null;
 /** A café's rooms are in: indoors from now on, and its own floor on the minimap while in it. */
 function publicRoomsIn(names: string[], floors: Prism[], whole: { prisms: Prism[]; floor: number; contains: (x: number, z: number) => boolean }): void {
   minimap.addBuilding(whole.prisms, whole.floor, whole.contains);
   for (const n of names) roomNames.add(n);
   keetFloors = [...keetFloors, ...floors];
   findIndoors();
+}
+/** The church's rooms are in: its walls and its shut doors hide what stands behind them, seen from inside as from the street. */
+function churchOpened({ church: c, indoors }: ChurchRooms): void {
+  publicRoomsIn(indoors.names, indoors.floors, { prisms: c.prisms, floor: c.floor, contains: c.contains });
+  hidden!.walls(c.sight);
+  for (const d of c.doors) for (const { a, b } of d.panels) hidden!.leaf(a[0], a[1], b[0], b[1], d.y1, () => doors.ajar(d.id));
 }
 /** Resolved once play has begun (loaded). */
 let playBegun = () => {};
@@ -6337,6 +6360,11 @@ async function buildVillage(): Promise<void> {
   for (const c of cafes) {
     data.groundCuts.cells.push(...c.spec.ground.groundCuts.cells);
     data.groundCuts.tris.push(...c.spec.ground.groundCuts.tris);
+  }
+  if (churchModel) { // the same: solid until its rooms come, then its way up the tower to the roof
+    church = new ChurchRooms(churchAccess, churchModel, { renderer, scene, world, doors, sun, base: house.ground, phone, after: playing, prepare: precompile, chipDone: () => chipDone(renderer.getContext() as unknown as ChipQueue), shots: (o) => void prepareShotRaycasts(o, pace), opened: churchOpened, life: churchLife });
+    data.groundCuts.cells.push(...CHURCH_GROUND.groundCuts.cells);
+    data.groundCuts.tris.push(...CHURCH_GROUND.groundCuts.tris);
   }
   // The smoke: the long house on the square's west side (the chimney by its gable on the square) and a house on
   // the lane to the north-east, both in sight on arriving at the church; their tops measured on the town's model.
@@ -6972,6 +7000,8 @@ if (import.meta.env.DEV) {
       keetLife, // the café's light and sounds (world/keet.ts)
       sparrenhof: () => cafes.find((c) => c.spec === SPARRENHOF) ?? null,
       cornerCafe: () => cafes.find((c) => c.spec !== SPARRENHOF) ?? null,
+      church: () => church,
+      churchLife, // its candles, its rope, its clock (world/churchLife.ts)
       countryside: () => countryside,
       portals,
       roadLife,

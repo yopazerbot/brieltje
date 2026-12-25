@@ -663,7 +663,8 @@ try {
   }
 
   if (only.has('climb')) {
-    // The two gnomes on a floor, climbed to as a player does: the church's stair to its roof walk (g12, by the sniper),
+    // The two gnomes on a floor, climbed to as a player does: in by the church's doors, through the
+    // small door at the nave's west end and up the tower's stair to its roof walk (g12, by the sniper),
     // the tree hut's stair (g30).
     const house = JSON.parse(readFileSync(new URL('../../web/src/data/house_shell.json', import.meta.url)));
     const terrain = makeTerrain(JSON.parse(readFileSync(new URL('../../web/shared/terrain.json', import.meta.url))));
@@ -671,7 +672,7 @@ try {
     const church = makeChurch(cd, house.ground + terrain.height(...cd.origin));
     const huts = JSON.parse(readFileSync(new URL('../../web/shared/tree_huts.json', import.meta.url)));
     const climbs = [
-      ['g12', 'church', [church.anchors.entry, ...church.anchors.stairs, church.anchors.roof].map((p) => [p.x, p.z])],
+      ['g12', 'church', [church.anchors.entry, church.anchors.nave, church.point([-12.8, -1.55]), ...church.anchors.stairs, church.anchors.roof].map((p) => [p.x, p.z])],
       ['g30', 'sparrenhof', huts.huts.find((h) => h.id === 'pair').stairs[0].path.map(([x, z]) => [x, z])],
     ];
     for (const [id, travel, way] of climbs) {

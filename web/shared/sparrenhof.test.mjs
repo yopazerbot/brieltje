@@ -96,7 +96,8 @@ test('the other places keep the same blocks as before, with the trees\' trunks (
     const a = arenaOf(id);
     const e = arenaEdge(a, bounds);
     const g = villageGround(a, e, village, church, cafe);
-    assert.deepEqual(g.prisms.filter((p) => p.n !== 'trunk'), arenaPrisms(churchPrisms(solidBlocks(village.prisms, village.walls), church), e), id);
+    // (the church's crib and trees: shared/church.test.mjs)
+    assert.deepEqual(g.prisms.filter((p) => p.n !== 'trunk' && !p.season), arenaPrisms(churchPrisms(solidBlocks(village.prisms, village.walls), church), e), id);
     assert.ok(g.prisms.some((p) => p.n === 'trunk'), `${id}: trunks`);
     assert.deepEqual(g.areas, id === 'church' ? [church.area] : [], id);
     const s = [{ x: 0, z: 0, node: 1 }];
