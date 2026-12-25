@@ -1636,6 +1636,7 @@ function removeClown(id: number): void {
 // any, a player's their own when the admin allows spawning). Alone anyone's, kept in this browser.
 let indoorsAt = makeIndoors([...house.prisms, ...(house.surroundings?.prisms ?? [])], []);
 grassTufts.setIndoors('homes', indoorRings(house.prisms, [], (x, z) => house.ground + terrain.height(x, z)));
+grassTufts.setIndoors('field_house', [FIELD_GARDEN.floor]);
 // The echo of where you are and the walls between you and the sounds of out of doors (world/acoustics.ts).
 const roomSound = (acoustics.now = new Acoustics({ ...CHURCH_DATA, ground: churchAccess.point([0, 0, 0]).y }, (x, z, y) => indoorsAt(x, z, y)));
 roomSound.walls = world;

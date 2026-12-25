@@ -19,8 +19,8 @@ import type { Tiles } from './tiles';
  * with it in place. The fine pieces for computers come near by (tools/field_house_fine.py, world/houseFine.ts).
  */
 
-/** Its garden: the lawn in the mower's stripes, the small tree's trunk, the shrubs by the garden wall (the tree and the hedge themselves are in the model). */
-export const FIELD_GARDEN = garden as unknown as { lawns: GrassData['lawns']; trunk: Surroundings['trees'][number]; plants: FrontPlant[] };
+/** Its floor's outline, and its garden: the lawn in the mower's stripes, the small tree's trunk, the shrubs by the garden wall (the tree and the hedge themselves are in the model). */
+export const FIELD_GARDEN = garden as unknown as { floor: number[][]; lawns: GrassData['lawns']; trunk: Surroundings['trees'][number]; plants: FrontPlant[] };
 
 /** Metres: beyond this the picnic table isn't drawn. */
 const SMALL = 120;
