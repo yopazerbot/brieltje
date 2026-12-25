@@ -83,7 +83,7 @@ const TILES: Tile[] = [
       if (s.christmas) tips.push({ text: t(marketNow() ? 'todo.square.xmas' : 'todo.square.tree') });
       if (s.santa) tips.push({ text: t('todo.square.santa') });
       if (s.christmas) tips.push({ text: t('todo.square.baubles') });
-      tips.push({ text: t('todo.square.cafe') }, { text: t('todo.square.board') });
+      tips.push({ text: t('todo.square.roofs') }, { text: t('todo.square.cafe') }, { text: t('todo.square.board') });
       return tips;
     },
     way: { x: 538, z: -775 }, // the church's portal (shared/portals.mjs)

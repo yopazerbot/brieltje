@@ -13,7 +13,7 @@
     { "id": "g08", "x": 256, "z": -356, "village": false },
     { "id": "g09", "x": 405.2, "z": -179.7, "village": false },
     { "id": "g10", "x": 549.7, "z": -760.5, "village": true },
-    { "id": "g11", "x": 521.5, "z": -755.5, "village": true },
+    { "id": "g11", "x": 556.6, "z": -792.6, "y": 8.12, "village": true },
     { "id": "g12", "x": 528, "z": -739.5, "y": 18.59, "village": true },
     { "id": "g13", "x": 473.5, "z": -823, "village": true },
     { "id": "g14", "x": 667, "z": 450, "village": true },
