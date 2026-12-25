@@ -91,3 +91,24 @@ test('hidden: plain walls hide from the street and from inside; a door only whil
   ajar = true;
   assert.equal(from(0, -12, ...altar), false, 'and open again');
 });
+
+test('hidden: from a home one sees out by its windows only, also while standing still as a door opens', () => {
+  const hidden = new Hidden({ top: 0, bottom: 0, sample: () => false }, flat);
+  // A room of 6 by 4 m, the eye in its middle: a window to the right with its sill below the eye, a door behind you.
+  const [side, back] = [[1, -0.2, 1, 0.2, -0.3], [0.3, 1, -0.3, 1, -0.8]];
+  let [open, asked] = [false, 0];
+  hidden.indoors = (x, y, z) => {
+    asked++;
+    return Math.abs(x) < 3 && Math.abs(z) < 2 && y < 3 ? { ways: open ? [side, back] : [side], corners: [-3, -2, 3, -2, 3, 2, -3, 2], doors: open ? 1 : 0 } : null;
+  };
+  const eye = [0, 1.6, 0], right = [20, -1, 22, 1, 1], ditch = [6, -1, 7, 1, -3], left = [-22, -1, -20, 1, 30], street = [-1, 20, 1, 22, 1], chair = [-2.9, -1.9, -2.4, -1.4, 0.9];
+  assert.equal(hidden.from(...eye).hides(...right), false, 'past the window');
+  assert.equal(hidden.from(...eye).hides(...ditch), true, 'under its sill');
+  assert.equal(hidden.from(...eye).hides(...left), true, 'behind a wall, however high');
+  assert.equal(hidden.from(...eye).hides(...chair), false, 'in the home itself');
+  assert.equal(hidden.from(...eye).hides(...street), true, 'behind the shut door');
+  open = true;
+  assert.equal(hidden.from(...eye).hides(...street), false, 'and now it stands open');
+  assert.equal(hidden.from(0, 1.6, 9).hides(...left), false, 'from out of doors');
+  assert.ok(asked > 5);
+});

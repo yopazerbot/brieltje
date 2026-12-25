@@ -5,6 +5,7 @@ import { seatHeaders } from '../seat';
 import { watch } from '../watch';
 import type { BigMap } from '../ui/bigmap';
 import type { Minimap } from '../ui/minimap';
+import type { Outlook } from './behindWalls';
 import type { World } from './collision';
 import type { Doors } from './doors';
 import { buildFixtures } from './furnishing';
@@ -208,6 +209,15 @@ export class Insides {
   get inRooms(): boolean {
     for (const { rooms } of this.lit.values()) if (rooms?.room) return true;
     return false;
+  }
+
+  /** What an eye at (x, y, z) in a home's lit rooms sees of out of doors, or null: it is in none, or right before a window (world/hidden.ts). */
+  outlook(x: number, y: number, z: number): Outlook | null {
+    for (const { rooms } of this.lit.values()) {
+      const out = rooms?.outlook(x, y, z);
+      if (out) return out;
+    }
+    return null;
   }
 
   /** The lit rooms that show through the windows of the home nearest an eye outside, or null (aoReach.ts). */

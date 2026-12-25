@@ -14,7 +14,7 @@ import { wet } from './wetGround';
 import { groundNoise } from './groundNoise';
 import { TORN_GLSL } from './edgeTear';
 import { ScatterCells, type ScatterView } from './scatterCells';
-import { behind } from './behindWalls';
+import { behind, type Horizon } from './behindWalls';
 import { planesOf } from './viewCells';
 import { compileKinds } from './warmShaders';
 
@@ -265,6 +265,8 @@ export class GrassTufts {
   private squareScene = new THREE.Scene();
   /** The view the blades were picked for last (its matrix), and whether what grows where has changed since. */
   private pickedFor = new Float32Array(16);
+  /** What the walls round the eye were then: a door that opens shows more, also to an eye that stands still. */
+  private walls: { of: Horizon | null; made: number } = { of: null, made: 0 };
   private pickAgain = true;
   private view: ScatterView = {
     x: 0, y: 0, z: 0, midX: 0, midZ: 0, tile: 1, reach: 0, inner: 0, room: 0, up: 0, planes: new Float64Array(24),
@@ -878,10 +880,13 @@ ${blades ? `          vec4 gtLawn = lawnAt(gtRoot); // as the ground under it: h
     if (!this.mesh?.visible || !camera.layers.test(this.mesh.layers)) return;
     clip.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     const before = this.pickedFor;
-    if (!this.pickAgain && clip.elements.every((n, i) => Math.fround(n) === before[i])) return;
+    const { view, walls } = this;
+    const made = behind.walls?.made ?? 0;
+    if (!this.pickAgain && walls.of === behind.walls && walls.made === made && clip.elements.every((n, i) => Math.fround(n) === before[i])) return;
     this.pickAgain = false;
     before.set(clip.elements);
-    const { view } = this;
+    walls.of = behind.walls;
+    walls.made = made;
     planesOf(clip.elements, view.planes as Float64Array);
     const at = camera.matrixWorld.elements;
     const way = camera.matrixWorldInverse.elements;

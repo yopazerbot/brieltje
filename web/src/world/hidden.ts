@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { Prism } from './houseData';
 import type { RoofField } from './roofField';
-import { behind, Horizon } from './behindWalls';
+import { behind, Horizon, type Outlook } from './behindWalls';
 import { solidBlock } from '../../shared/solidBlocks.mjs';
 
 /**
@@ -17,7 +17,9 @@ import { solidBlock } from '../../shared/solidBlocks.mjs';
  * them), cells of the merged meshes (world/viewCells.ts), squares of grass (world/scatterCells.ts). The sun's maps keep
  * everything: what you can't see still throws a shadow you can.
  *
- * Homes you can walk into hide nothing, as you see through their windows, nor does a house you stand in or against. One
+ * Homes you can walk into hide nothing, as you see through their windows, nor does a house you stand in or against. But an
+ * eye in the rooms of one whose openings are known (`indoors`) sees out only through those it can see from there: of a
+ * street behind closed walls nothing is drawn, up to nine in ten triangles of a picture indoors. One
  * whose walls are known one by one (the church) gives them as they are (`walls`), and its doors' leaves (`leaf`): it
  * hides from the street and from its own rooms alike.
  */
@@ -93,6 +95,8 @@ export class Hidden {
   private stack: (Horizon | null)[] = [];
   /** Off: everything is drawn (the start's own rounds, and the checks, which compare with and without). */
   off = false;
+  /** What an eye in a home's rooms sees of out of doors (world/insides.ts), or null. */
+  indoors: ((x: number, y: number, z: number) => Outlook | null) | null = null;
   private readonly roofs: RoofField;
   private readonly ground: (x: number, z: number) => number;
 
@@ -214,9 +218,11 @@ export class Hidden {
   private from(x: number, y: number, z: number): Horizon {
     let oldest = 0;
     this.looks++;
+    const home = this.indoors?.(x, y, z) ?? null;
+    const doors = home ? home.doors : NaN;
     for (let i = 0; i < this.eyes.length; i++) {
       const h = this.eyes[i];
-      if (h.x === x && h.y === y && h.z === z && this.madeFor[i] === this.made) {
+      if (h.x === x && h.y === y && h.z === z && this.madeFor[i] === this.made && Object.is(this.doorsFor[i], doors)) {
         this.used[i] = this.looks;
         return h;
       }
@@ -225,6 +231,8 @@ export class Hidden {
     this.used[oldest] = this.looks;
     const h = this.eyes[oldest];
     h.begin(x, y, z);
+    this.doorsFor[oldest] = doors;
+    if (home) h.within(home);
     const { near } = this;
     near.length = 0;
     for (const house of this.houses) {
@@ -252,6 +260,8 @@ export class Hidden {
   }
 
   private madeFor = [-1, -1, -1];
+  /** How the doors stood of the home that eye was in; not a number: in none. */
+  private doorsFor = [NaN, NaN, NaN];
 
   /** How high the house is closed at (x, z): its drawn roof, or its own block's top where none is drawn. */
   private roofAt(house: House, x: number, z: number): number {

@@ -13,6 +13,36 @@ export type Opening = PackHead['through'][number];
 const NEAR = 0.7;
 const TURN = Math.PI * 2;
 
+/** So much wider all round is an opening for what is drawn beyond it: from aside one sees past its ends, by a slanted reveal or a round corner */
+const SLACK = 0.12;
+
+/** Metres: two windows of a room this near each other round a corner are one, with glass between them */
+const CORNER = 0.6;
+
+/**
+ * The openings a little wider all round. `matt`: nothing shows through the satin ones (world/satinGlass.ts, to an eye that has
+ * been indoors for a moment), else they are as clear as the rest. Where the glass goes round a corner of the home, the corner
+ * is one more.
+ */
+export function wider(openings: readonly Opening[], matt = false): Opening[] {
+  const all = openings.map(([a, b, u0, d0, u1, d1, foot, top, door, clear, satin]): Opening => {
+    const more = SLACK / (Math.hypot(u1 - u0, d1 - d0) || 1), [u, d] = [(u1 - u0) * more, (d1 - d0) * more];
+    return [a, b, u0 - u, d0 - d, u1 + u, d1 + d, foot - SLACK, top + SLACK, door, satin ? (matt ? 0 : 1) : clear];
+  });
+  openings.forEach((o, i) => {
+    if (o[1] >= 0 || !o[9]) return;
+    for (const q of openings.slice(i + 1)) {
+      if (q[1] >= 0 || !q[9] || q[0] !== o[0] || Math.min(o[7], q[7]) <= Math.max(o[6], q[6])) continue;
+      const turn = (o[4] - o[2]) * (q[5] - q[3]) - (o[5] - o[3]) * (q[4] - q[2]);
+      if (Math.abs(turn) < 0.5 * Math.hypot(o[4] - o[2], o[5] - o[3]) * Math.hypot(q[4] - q[2], q[5] - q[3])) continue;
+      for (const [u0, d0] of [[o[2], o[3]], [o[4], o[5]]])
+        for (const [u1, d1] of [[q[2], q[3]], [q[4], q[5]]])
+          if (Math.hypot(u1 - u0, d1 - d0) < CORNER) all.push([o[0], -1, u0, d0, u1, d1, Math.min(o[6], q[6]) - SLACK, Math.max(o[7], q[7]) + SLACK, '', 1]);
+    }
+  });
+  return all;
+}
+
 /** From the origin to the line from (ax, ay) to (bx, by). */
 export function distance(ax: number, ay: number, bx: number, by: number): number {
   const dx = bx - ax, dy = by - ay;
@@ -30,9 +60,10 @@ export function faces(o: Opening, m: readonly number[], u: number, d: number): b
 /**
  * The rooms seen from (u, d), standing in room `from` (-1: outside), nearest first. `open`: whether a door stands open (one
  * with glass is seen through when shut too). `middles`: a spot well inside each room, to tell an outer wall's two sides.
- * `y`: how high the eye is over the ground floor; left out: seen in plan only.
+ * `y`: how high the eye is over the ground floor; left out: seen in plan only. `outside` gets each way out of doors shows: from
+ * where (an angle in plan), how wide, and the rise of the lowest line through.
  */
-export function roomsSeen(openings: readonly Opening[], middles: readonly (readonly number[])[], from: number, u: number, d: number, open: (door: string) => boolean, y?: number): number[] {
+export function roomsSeen(openings: readonly Opening[], middles: readonly (readonly number[])[], from: number, u: number, d: number, open: (door: string) => boolean, y?: number, outside?: (start: number, wide: number, low: number) => void): number[] {
   const out: number[] = from >= 0 ? [from] : [];
   const queue: { room: number; start: number; wide: number; came: number; depth: number; low: number; high: number }[] = [{ room: from, start: 0, wide: TURN, came: -1, depth: 0, low: -Infinity, high: Infinity }];
   while (queue.length) {
@@ -69,7 +100,8 @@ export function roomsSeen(openings: readonly Opening[], middles: readonly (reado
         first = start;
         width = wide;
       }
-      if (to >= 0 && !out.includes(to)) out.push(to);
+      if (to < 0) outside?.(first, width, least);
+      else if (!out.includes(to)) out.push(to);
       if (depth < 5) queue.push({ room: to, start: first, wide: width, came: i, depth: depth + 1, low: least, high: most });
     }
   }

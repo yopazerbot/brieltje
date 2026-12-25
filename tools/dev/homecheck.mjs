@@ -104,7 +104,7 @@ async function rooms(path, names) {
   // Every way out: two ends (x, z), its foot and its head.
   const flat = (u, d) => [ox + head.corner[0] + u * head.u[0] + d * head.d[0], oz + head.corner[1] + u * head.u[1] + d * head.d[1]];
   const out = head.through.filter((t) => t[0] < 0 || t[1] < 0).map((t) => ({ door: t[8], clear: t[9] === 1, a: flat(t[2], t[3]), b: flat(t[4], t[5]), y0: t[6] + oy, y1: t[7] + oy }));
-  return { leaves, windows: out.filter((t) => !t.door), panes: out.filter((t) => t.door && t.clear) };
+  return { leaves, windows: out.filter((t) => !t.door), panes: out.filter((t) => t.door && t.clear), head };
 }
 
 // ---------------------------------------------------------------- finding what is near
@@ -505,6 +505,128 @@ function covered(all, shell) {
   return found;
 }
 
+// ---------------------------------------------------------------- what its rooms see of out of doors
+/**
+ * From a home's rooms only what shows past its windows and open doors is drawn (web/src/world/hidden.ts), by the openings its
+ * file names, and of its rooms only those it sees through them (cafeRoomsSight.ts). Here an eye all over its rooms, and round
+ * the home, looks every way through the drawn walls themselves: whatever gets out has to be past one of those openings, and
+ * what it meets indoors has to be in a room that is drawn. Doors shut, and open.
+ */
+async function sight(all, shell, head) {
+  console.log('\n== seen out of doors where nothing is said to be ==');
+  const { roomsSeen, wider } = await import(new URL('../../web/src/world/cafeRoomsSight.ts', HERE).href), { Horizon } = await import(new URL('../../web/src/world/behindWalls.ts', HERE).href);
+  const { u: U, d: D, corner } = head, [ox, oy, oz] = [head.origin[0] + corner[0] - O[0], head.ground - O[1], head.origin[1] + corner[1] - O[2]];
+  const flat = (u, d) => [ox + u * U[0] + d * D[0], oz + u * U[1] + d * D[1]], glass = looks.map((l) => / glass/.test(l)), leaf = things.map((T) => T.from === 'leaf');
+  const rings = head.areas.flat(), us = rings.flatMap((r) => r.filter((_, i) => !(i & 1))), ds = rings.flatMap((r) => r.filter((_, i) => i & 1));
+  const [u0, u1, d0, d1] = [Math.min(...us), Math.max(...us), Math.min(...ds), Math.max(...ds)], round = (more) => [[u0 - more, d0 - more], [u1 + more, d0 - more], [u1 + more, d1 + more], [u0 - more, d1 + more]].flatMap(([u, d]) => flat(u, d));
+  const corners = round(0), beyond = round(0.45); // out of its walls
+  const middles = head.seen.map((s) => [s[0], s[2]]), openings = wider(head.through, true), mirrored = U[0] * D[1] - U[1] * D[0] < 0, horizon = new Horizon();
+  const clear = (g, u, d) => { let [hit, far] = [false, Infinity]; for (let i = 0, j = g.length - 2; i < g.length; j = i, i += 2) { const [ax, ay, bx, by] = [g[j], g[j + 1], g[i], g[i + 1]]; if (by > d !== ay > d && u < ((ax - bx) * (d - by)) / (ay - by) + bx) hit = !hit; const t = Math.max(0, Math.min(1, ((u - ax) * (bx - ax) + (d - ay) * (by - ay)) / ((bx - ax) ** 2 + (by - ay) ** 2 || 1))); far = Math.min(far, Math.hypot(u - ax - t * (bx - ax), d - ay - t * (by - ay))); } return hit ? far : 0; };
+  const by = new Map(), left = new Map(), STEP = +arg('step', 0.6), RISES = [-0.5, -0.25, -0.1, -0.02, 0.05, 0.15, 0.3, 0.6];
+  // Satin glass shows nothing: what lies in such an opening is as good as a wall.
+  const satin = new Uint8Array(tri.n), misty = head.through.filter((o) => o[10]).map((o) => [...flat(o[2], o[3]), ...flat(o[4], o[5]), o[6] + oy, o[7] + oy]);
+  if (misty.length) for (let f = 0; f < tri.n; f++) {
+    if (!glass[R[f]]) continue;
+    const [x, y, z] = [0, 1, 2].map((a) => (P[f * 9 + a] + P[f * 9 + 3 + a] + P[f * 9 + 6 + a]) / 3);
+    if (misty.some(([ax, az, bx, bz, y0, y1]) => { const t = Math.max(0, Math.min(1, ((x - ax) * (bx - ax) + (z - az) * (bz - az)) / ((bx - ax) ** 2 + (bz - az) ** 2))); return y > y0 - 0.1 && y < y1 + 0.1 && Math.hypot(x - ax - t * (bx - ax), z - az - t * (bz - az)) < 0.4; })) satin[f] = 1;
+  }
+  const roomOf = looks.map((l) => +(/ wall (\d+)$/.exec(l)?.[1] ?? -1));
+  let [met, unseen] = [0, 0];
+  /** A line as --rays takes it: to a tenth of a millimetre, or it misses the slit it went through. */
+  const line = (eye, way) => `${eye.map((v, i) => (v + O[i]).toFixed(4)).join(',')}:${way.map((v) => v.toFixed(6)).join(',')}`;
+  /** Whether an eye can be there: not in a wall, nor shut in behind one (under a stair): what it sees first of the walls looks at it. */
+  const free = (p) => WAYS.every((d) => !shell.ray(p, d, 40)?.back);
+  /** Every room an eye there meets a wall or a thing of is one that is drawn for it. */
+  const indoors = (room, u, d, y, open) => {
+    const [x, z] = flat(u, d), eye = [x, y + oy, z], seen = new Set(roomsSeen(head.through, middles, room, u, d, () => open, y));
+    for (let k = 0; k < 720; k++) for (const rise of RISES) {
+      const a = (k * Math.PI) / 360 + 0.0013, l = Math.hypot(1, rise), way = [Math.cos(a) / l, rise / l, Math.sin(a) / l];
+      const h = all.ray(eye, way, 40, (f) => (glass[R[f]] && !satin[f]) || (open && leaf[W[f]]));
+      if (!h || h.back) continue;
+      const r = things[W[h.tri]].from === 'shell' ? roomOf[R[h.tri]] : things[W[h.tri]].from === 'room' ? things[W[h.tri]].room : -1;
+      if (r < 0) continue;
+      met++;
+      if (seen.has(r)) continue;
+      // Something that is drawn right behind it closes the slit: a door's lining is in both rooms, a hair apart.
+      const past = h.t + 0.012, next = all.ray(eye.map((v, i) => v + way[i] * (h.t + 1e-4)), way, 0.012, (f) => {
+        const T = things[W[f]], of = T.from === 'shell' ? roomOf[R[f]] : T.from === 'room' ? T.room : -1;
+        return (of >= 0 && !seen.has(of)) || (glass[R[f]] && !satin[f]) || (open && leaf[W[f]]);
+      });
+      if (next && h.t + next.t < past) continue;
+      unseen++;
+      const key = `${room} ${r}`, was = left.get(key) ?? left.set(key, { n: 0, open: 0, eyes: new Set(), at: '' }).get(key);
+      was.n++;
+      if (open) was.open++;
+      was.eyes.add(`${u.toFixed(1)} ${d.toFixed(1)}`);
+      was.at ||= line(eye, way);
+    }
+  };
+  let [eyes, rays, out, lost] = [0, 0, 0, 0];
+  for (const open of [false, true]) head.areas.forEach((area, room) => {
+    for (const g of area) for (let u = Math.min(...g.filter((_, i) => !(i & 1))) + 0.15; u < Math.max(...g.filter((_, i) => !(i & 1))); u += STEP) for (let d = Math.min(...g.filter((_, i) => i & 1)) + 0.15; d < Math.max(...g.filter((_, i) => i & 1)); d += STEP) {
+      if (clear(g, u, d) < 0.12) continue;
+      for (const up of [1.05, 1.62, 2.15]) {
+        const y = head.floors[room] + up, [x, z] = flat(u, d), eye = [x, y + oy, z], ways = [];
+        if (y > head.seen[room][7] - 0.1 || !free(eye)) continue;
+        indoors(room, u, d, y, open);
+        let whole = false;
+        roomsSeen(openings, middles, room, u, d, () => open, y, (start, wide, low) => {
+          whole ||= wide > 6.2;
+          const way = (a) => [Math.cos(a) * U[0] + Math.sin(a) * D[0], Math.cos(a) * U[1] + Math.sin(a) * D[1]];
+          ways.push(mirrored ? [...way(start + wide), ...way(start), low] : [...way(start), ...way(start + wide), low]);
+        });
+        if (whole) continue; // right before a window: all of it is drawn
+        eyes++;
+        horizon.begin(x, y + oy, z);
+        horizon.within({ ways, corners, doors: 0 });
+        for (let k = 0; k < 720; k++) {
+          const a = (k * Math.PI) / 360 + 0.0013, dir = [Math.cos(a), 0, Math.sin(a)];
+          // Out of the home that way, and of its walls.
+          let end = Infinity;
+          for (let i = 0, j = beyond.length - 2; i < beyond.length; j = i, i += 2) { const [ax, az, ex, ez] = [beyond[j] - x, beyond[j + 1] - z, beyond[i] - beyond[j], beyond[i + 1] - beyond[j + 1]], on = (ax * ez - az * ex) / (dir[0] * ez - dir[2] * ex); if (on > 0) end = Math.min(end, on); }
+          for (const rise of RISES) {
+            const l = Math.hypot(1, rise), way = [dir[0] / l, rise / l, dir[2] / l], [px, pz] = [x + dir[0] * 60, z + dir[2] * 60];
+            if (!horizon.hides(px - 0.01, pz - 0.01, px + 0.01, pz + 0.01, y + oy + rise * 60)) continue;
+            rays++;
+            if (all.ray(eye, way, end * l, (f) => (glass[R[f]] && !satin[f]) || (open && leaf[W[f]]))) continue;
+            out++;
+            // Past which opening it went, and by how much beside it, under it or over it.
+            const past = head.through.map((o) => {
+              if (o[0] >= 0 && o[1] >= 0) return null;
+              const [ax, ay, ex, ey] = [o[2] - u, o[3] - d, o[4] - o[2], o[5] - o[3]], [wu, wd] = [dir[0] * U[0] + dir[2] * U[1], dir[0] * D[0] + dir[2] * D[1]], det = wu * ey - wd * ex, len = Math.hypot(ex, ey);
+              if (Math.abs(det) < 1e-9) return null;
+              const far = (ax * ey - ay * ex) / det, along = ((ax * wd - ay * wu) / det) * len, h = y + rise * far;
+              return far > 0 ? { o, beside: Math.max(-along, along - len, 0), under: Math.max(o[6] - h, 0), over: Math.max(h - o[7], 0) } : null;
+            }).filter(Boolean).sort((p, q) => p.beside + p.under + p.over - q.beside - q.under - q.over)[0];
+            if (!past) { lost++; continue; }
+            const key = head.through.indexOf(past.o), was = by.get(key) ?? by.set(key, { n: 0, beside: 0, under: 0, over: 0, at: null, most: -1, open: 0, rooms: new Set() }).get(key);
+            was.n++;
+            was.rooms.add(room);
+            if (open) was.open++;
+            was.beside = Math.max(was.beside, past.beside); was.under = Math.max(was.under, past.under); was.over = Math.max(was.over, past.over);
+            const most = past.beside + past.under + past.over;
+            if (most > was.most) { was.most = most; was.at = line(eye, way); }
+          }
+        }
+      }
+    }
+  });
+  for (const [k, v] of [...by].sort((p, q) => q[1].n - p[1].n)) {
+    const o = head.through[k];
+    console.log(`  past opening ${k} (rooms ${o[0]} and ${o[1]}${o[8] ? `, ${o[8]}` : ''}): ${v.n} lines from room ${[...v.rooms].join(', ')} (${v.open} with the doors open), up to ${mm(v.beside)} beside it, ${mm(v.under)} under it, ${mm(v.over)} over it; one is ${v.at}`);
+  }
+  console.log(`  ${by.size} openings in all: ${out} of ${rays} lines, from ${eyes} places${lost ? `, ${lost} past none` : ''}`);
+  console.log('\n== rooms seen that are not drawn ==');
+  // From out of doors too, round it at three distances, on foot and higher up.
+  for (const open of [false, true]) for (const [far, ups] of [[1.2, [1.62, 2.4]], [4, [1.62, 3, 6]], [12, [1.62, 5, 9]]]) for (let k = 0; k < 48; k++) {
+    const a = ((k + 0.37) * Math.PI) / 24, [mu, md] = [(u0 + u1) / 2, (d0 + d1) / 2], c = [Math.cos(a), Math.sin(a)], t = Math.min((u1 - u0) / 2 / Math.abs(c[0]), (d1 - d0) / 2 / Math.abs(c[1])) + far;
+    for (const up of ups) indoors(-1, mu + c[0] * t, md + c[1] * t, up, open);
+  }
+  for (const [k, v] of [...left].sort((p, q) => q[1].n - p[1].n)) console.log(`  room ${k.split(' ')[1]} from ${k.startsWith('-1') ? 'out of doors' : `room ${k.split(' ')[0]}`}: ${v.n} lines (${v.open} with the doors open) from ${v.eyes.size} places; one is ${v.at}`);
+  console.log(`  ${left.size} in all: ${unseen} of ${met} lines`);
+  return by.size + left.size;
+}
+
 // ---------------------------------------------------------------- the doors
 /** The leaf of a door (its panel `p`) when it is `t` open: where its hinge's end is, and its own way and side (world/doors.ts). */
 function leafAt(p, t, dir = 1) {
@@ -848,3 +970,4 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   if (only.includes('flicker')) bad += flicker(all);
   console.log(`\n${bad ? `${bad} to look at` : 'nothing to look at'} (${((Date.now() - t0) / 1000).toFixed(0)} s)`);
 }
+  if (only.includes('sight') && lit.head) bad += await sight(all, shell, lit.head);

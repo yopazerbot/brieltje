@@ -3,8 +3,10 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { seatHeaders } from '../seat';
 import { bunchGeometry, CafeRoomsLook, shellGeometry } from './cafeRoomsLook';
 import type { Bunch } from './cafeRoomsPack';
-import { roomsSeen } from './cafeRoomsSight';
+import type { Outlook } from './behindWalls';
+import { roomsSeen, wider, type Opening as Passage } from './cafeRoomsSight';
 import { mirrorsIn } from './flatMirrors';
+import { glass } from './glassLook';
 import { hitBoxMaterial } from './hitBox';
 import { HomeAir } from './homeAir';
 import { homeLook, homeSurfaces } from './homeLook';
@@ -116,6 +118,9 @@ interface Drawn {
   head: HomeHead;
   /** How much of each room shows through what it is seen through */
   glimpses: Glimpses;
+  /** Its openings a little wider all round, first with the satin glass as clear as the rest, then with it as matt as it is. And its four corners in the world (x, z) */
+  lookout: [Passage[], Passage[]];
+  corners: number[];
   /** Each room as boxes, and the rooms in view for an eye outside */
   boxes: number[][][];
   into: BakedRooms;
@@ -245,6 +250,34 @@ export class HomeRooms {
   holds(x: number, y: number, z: number): boolean {
     const head = this.drawn?.head;
     return !!head && this.roomAt(this.along(x, y, z, head), head) >= 0;
+  }
+
+  /**
+   * What an eye at (x, y, z) in one of its rooms sees of out of doors, past the windows and the doors that stand open: the
+   * rest of it needn't be drawn (world/hidden.ts). Null: it is in none of them, or they are not drawn. Satin glass lets
+   * nothing through once it has the look it has from inside, a third of a second after the doorstep.
+   */
+  outlook(x: number, y: number, z: number): Outlook | null {
+    const d = this.near ? this.drawn : null;
+    if (!d) return null;
+    const { head } = d;
+    const matt = glass.indoors.value < 0.01;
+    const lookout = d.lookout[matt ? 1 : 0];
+    const p = this.along(x, y, z, head);
+    const { x: u, y: h, z: v } = p;
+    const here = this.roomAt(p, head, true);
+    if (here < 0) return null;
+    const { u: U, d: D } = head;
+    const mirrored = U[0] * D[1] - U[1] * D[0] < 0; // the rooms' own angles go the other way round
+    const ways: number[][] = [];
+    let all = false;
+    roomsSeen(lookout, head.seen.map((s) => [s[0], s[2]]), here, u, v, this.spec.ajar, h, (start, wide, low) => {
+      all ||= wide > 6.2;
+      const way = (a: number) => [Math.cos(a) * U[0] + Math.sin(a) * D[0], Math.cos(a) * U[1] + Math.sin(a) * D[1]];
+      ways.push(mirrored ? [...way(start + wide), ...way(start), low] : [...way(start), ...way(start + wide), low]);
+    });
+    if (all) return null; // right before a window
+    return { ways, corners: d.corners, doors: lookout.reduce((n, o, i) => (o[8] && this.spec.ajar(o[8]) ? (n * 31 + i + 1) | 0 : n), matt ? 1 : 0) };
   }
 
   /**
@@ -440,7 +473,10 @@ export class HomeRooms {
     }
     for (const p of [...panes.doors, ...panes.sheets]) p.leaf.add(p.mesh);
     const boxes = head.areas.map((floors, i) => roomBoxes(floors, head.floors[i], head.seen[i][7]));
-    this.drawn = { look, air, group, glassware, rooms, leaves: leaves.map((l) => l.mesh), panes, undo, head, glimpses, boxes, into: { to: this.axes(head).invert(), boxes: [] } };
+    const plan = head.areas.flat(), us = plan.flatMap((r) => r.filter((_, i) => !(i & 1))), ds = plan.flatMap((r) => r.filter((_, i) => i & 1));
+    const [u0, u1, d0, d1] = [Math.min(...us), Math.max(...us), Math.min(...ds), Math.max(...ds)];
+    const corners = [[u0, d0], [u1, d0], [u1, d1], [u0, d1]].flatMap(([u, d]) => [this.corner.x + u * head.u[0] + d * head.d[0], this.corner.z + u * head.u[1] + d * head.d[1]]);
+    this.drawn = { look, air, group, glassware, rooms, leaves: leaves.map((l) => l.mesh), panes, undo, head, glimpses, lookout: [wider(head.through), wider(head.through, true)], corners, boxes, into: { to: this.axes(head).invert(), boxes: [] } };
     this.sights = rooms.map((_, room) => ({ room, seen: false, shade: false }));
     if (this.deps.mirror && mirrors.list.length) {
       this.mirrors = mirrors;
@@ -484,11 +520,11 @@ export class HomeRooms {
     this.failed = 0;
   }
 
-  /** Which of its rooms (u, height, d) lies in, or -1. */
-  private roomAt(p: THREE.Vector3, head: HomeHead): number {
+  /** Which of its rooms (u, height, d) lies in, or -1. `own`: between its own walls, not beside them. */
+  private roomAt(p: THREE.Vector3, head: HomeHead, own = false): number {
     const find = (u: number, d: number) => head.rooms.findIndex((_, i) => p.y > head.floors[i] - 0.3 && p.y < head.seen[i][7] + 0.05 && head.areas[i].some((r) => within(r, u, d)));
     const here = find(p.x, p.z);
-    if (here >= 0) return here;
+    if (here >= 0 || own) return here;
     // In a doorway's or a window's thickness: the room next to it.
     for (const [a, b] of [[0.3, 0], [-0.3, 0], [0, 0.3], [0, -0.3]]) {
       const i = find(p.x + a, p.z + b);

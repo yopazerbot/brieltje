@@ -1578,6 +1578,7 @@ const insides = new Insides({
 });
 homeLocks.onOpen = (id, pack) => void insides.open(id, pack);
 glassProbe.outside = () => insides.beforeSatin(camera.position); // indoors the street is drawn for the satin glass alone
+hidden.indoors = (x, y, z) => insides.outlook(x, y, z); // from a home's rooms only what shows through its windows is drawn
 bigMap.setEdge(edges.map.ring);
 minimap.setGround((g, k) => bigMap.paintGroundGame(g, k), () => bigMap.groundVersion); // the ground under the minimap, everywhere
 // Garden gnomes to find and timed routes, kept in this browser (world/goals.ts).

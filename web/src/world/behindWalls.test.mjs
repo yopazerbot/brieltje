@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Horizon } from './behindWalls.ts';
+import { roomsSeen, wider } from './cafeRoomsSight.ts';
 
 let seed = 7;
 const rnd = (a = 0, b = 1) => a + (b - a) * ((seed = (seed * 48271) % 2147483647) / 2147483647);
@@ -106,4 +107,78 @@ test('all round: the same whichever way the wall and the box lie', () => {
     const [px, pz] = at(20, 16);
     assert.equal(h.hides(px - 1, pz - 1, px + 1, pz + 1, 1), false, `${k}`);
   }
+});
+
+/** Two rooms with a door between them, three windows and a front door: rows of [room, room or -1, x, z, x, z, foot, head, door, clear]. */
+const OPENINGS = [
+  [0, 1, 5, 1, 5, 2, 0, 2.1, 'between', 0],
+  [0, -1, 1, 0, 2.5, 0, 0.9, 2.2, '', 1],
+  [1, -1, 9, 1, 9, 3, 0.5, 2.3, '', 1],
+  [1, -1, 6, 4, 7, 4, 0, 2.2, 'front', 0],
+  [0, -1, 0, 1.5, 0, 2, 1.6, 2.1, '', 1],
+];
+const WALLS = [[0, 0, 9, 0], [9, 0, 9, 4], [9, 4, 0, 4], [0, 4, 0, 0], [5, 0, 5, 4]];
+
+/** Whether the line from an eye in those rooms to a point out of doors goes through an opening in every wall it meets. */
+function outBy(eye, p, open) {
+  const d = [p[0] - eye[0], p[1] - eye[1], p[2] - eye[2]];
+  return WALLS.every(([ax, az, bx, bz]) => {
+    const [ex, ez] = [bx - ax, bz - az], det = d[0] * ez - d[2] * ex;
+    if (Math.abs(det) < 1e-9) return true;
+    const s = ((ax - eye[0]) * ez - (az - eye[2]) * ex) / det, t = ((ax - eye[0]) * d[2] - (az - eye[2]) * d[0]) / det;
+    if (s <= 0 || s >= 1 || t < 0 || t > 1) return true;
+    const [x, y, z] = [eye[0] + d[0] * s, eye[1] + d[1] * s, eye[2] + d[2] * s];
+    return OPENINGS.some((o) => (o[9] || open(o[8])) && Math.abs((x - o[2]) * (o[5] - o[3]) - (z - o[3]) * (o[4] - o[2])) < 1e-6
+      && x >= Math.min(o[2], o[4]) - 1e-6 && x <= Math.max(o[2], o[4]) + 1e-6 && z >= Math.min(o[3], o[5]) - 1e-6 && z <= Math.max(o[3], o[5]) + 1e-6 && y >= o[6] && y <= o[7]);
+  });
+}
+
+test('an eye in a home sees out by its windows and open doors only, and never loses what stands in the home', () => {
+  let [hidden, found, shown] = [0, 0, 0];
+  for (let round = 0; round < 60; round++) {
+    const at = [rnd(0.4, 8.6), rnd(0.5, 2.3), rnd(0.4, 3.6)], room = at[0] < 5 ? 0 : 1, wide = new Set(['between', 'front'].filter(() => rnd() < 0.5));
+    const ways = [];
+    let all = false;
+    roomsSeen(OPENINGS, [[2.5, 2], [7, 2]], room, at[0], at[2], (id) => wide.has(id), at[1], (start, w, low) => {
+      all ||= w > 6.2;
+      ways.push([Math.cos(start), Math.sin(start), Math.cos(start + w), Math.sin(start + w), low]);
+    });
+    if (all) continue; // right before a window it sees all there is
+    const h = new Horizon();
+    h.begin(...at);
+    h.within({ ways, corners: [0, 0, 9, 0, 9, 4, 0, 4], doors: 0 });
+    for (let i = 0; i < 300; i++) {
+      const [w, d, tall] = [rnd(0.2, 6), rnd(0.2, 6), rnd(0.1, 9)];
+      let [x, z] = [rnd(-30, 35), rnd(-30, 30)];
+      if (x + w > 0 && x < 9 && z + d > 0 && z < 4) x = 9.01 + rnd(0, 10); // out of doors
+      const says = h.hides(x, z, x + w, z + d, tall);
+      let none = true;
+      for (let k = 0; k < 80 && none; k++) none = !outBy(at, [x + rnd() * w, k % 2 ? tall : rnd() * tall, z + rnd() * d], (id) => wide.has(id));
+      if (says) assert.ok(none, `seen after all: eye ${at.map((v) => v.toFixed(2))}, box ${[x, z, x + w, z + d, tall].map((v) => v.toFixed(2))}, doors ${[...wide]}`);
+      if (none) hidden++;
+      else shown++;
+      if (none && says) found++;
+    }
+    for (let i = 0; i < 60; i++) {
+      const [x, z] = [rnd(0.1, 8.6), rnd(0.1, 3.6)];
+      assert.equal(h.hides(x, z, x + 0.3, z + 0.3, rnd(0.1, 2.5)), false, 'what stands in the home');
+    }
+  }
+  assert.ok(shown > 1500 && found / hidden > 0.85, `${found} of ${hidden} found, ${shown} shown`);
+});
+
+test('two windows either side of a corner are one: the glass round it is a way out too', () => {
+  const side = [0, -1, 3, 11.6, 3, 10.4, 3, 5.3, '', 1], front = [0, -1, 3.3, 12, 4.8, 12, 3, 5.3, '', 1], next = [0, -1, 4.8, 12, 6.6, 12, 3, 5.3, 'slider', 1];
+  const other = [1, -1, 3.2, 11.7, 3.2, 10.6, 0, 2.6, '', 1], shut = [0, -1, 6.7, 11.8, 6.7, 10.9, 3, 5.3, 'solid', 0];
+  const more = wider([side, front, next, other, shut]).slice(5);
+  assert.deepEqual(more.map((o) => o.slice(0, 6)), [[0, -1, 3, 11.6, 3.3, 12]], 'not along one wall, not to another room, not to a closed door');
+  // From inside, past the post that isn't there.
+  const ways = (list) => { let hit = false; roomsSeen(list, [[6, 6]], 0, 6, 9, () => false, 4.6, (start, wide) => { const a = Math.atan2(11.8 - 9, 3.15 - 6); if ((((a - start) % 6.2832) + 6.2832) % 6.2832 < wide) hit = true; }); return hit; };
+  assert.ok(ways(wider([side, front])));
+  // Satin glass: as clear as the rest at the doorstep, nothing through it once one has been in for a moment, and no corner of its own either.
+  const satin = [...side.slice(0, 9), 1, 1], out = (list) => { let n = 0; roomsSeen(list, [[6, 6]], 0, 6, 9, () => false, 4.6, () => n++); return n; };
+  assert.equal(wider([satin])[0][9], 1);
+  assert.equal(wider([satin], true)[0][9], 0);
+  assert.ok(out(wider([satin])) > 0);
+  assert.equal(out(wider([satin], true)), 0);
 });

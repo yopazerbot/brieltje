@@ -43,6 +43,13 @@ function round(x: number, z: number): number {
 }
 
 /**
+ * What an eye in a room sees of out of doors. `ways`: past a window or an open door, five numbers each: from the way (x, z)
+ * to the way (x, z), as `round` goes, and the rise of the lowest line through. `corners`: the home's on the plan, the eye
+ * well inside them (x, z of each, in their order). `doors`: another number whenever a door changed what shows.
+ */
+export interface Outlook { ways: number[][]; corners: number[]; doors: number }
+
+/**
  * What the picture being made leaves out (world/hidden.ts sets it), for those that draw: `walls` while it is drawn,
  * `listing` while three.js lists its objects for it.
  */
@@ -63,6 +70,9 @@ export class Horizon {
   private to = new Float32Array(COLUMNS);
   private partFar = new Float32Array(COLUMNS);
   private partRise = new Float32Array(COLUMNS);
+  /** For an eye in a home: the rise of the lowest line that leaves it there, and how far the home goes. */
+  private sill = new Float32Array(COLUMNS);
+  private ends = new Float32Array(COLUMNS);
 
   /** Nothing hidden yet, seen from here. */
   begin(x: number, y: number, z: number): void {
@@ -126,6 +136,45 @@ export class Horizon {
     this.to[c] = u1;
     this.partFar[c] = far;
     this.partRise[c] = rise;
+  }
+
+  /**
+   * The eye stands in a home: past its windows and open doors it sees out, over their sills, and all else beyond the home
+   * lies behind its walls, floors and ceilings, however high.
+   */
+  within({ ways, corners }: Outlook): void {
+    const { sill } = this;
+    sill.fill(Infinity);
+    for (const [ax, az, bx, bz, low] of ways) {
+      const a = round(ax, az) * QUARTER;
+      let b = round(bx, bz) * QUARTER;
+      if (b < a) b += COLUMNS;
+      // A column more on either side.
+      for (let c = Math.floor(a) - 1, n = Math.min(Math.floor(b) - Math.floor(a) + 3, COLUMNS); n > 0; c++, n--) {
+        const col = (c + COLUMNS) % COLUMNS;
+        if (low < sill[col]) sill[col] = low;
+      }
+    }
+    // How far the home itself goes that way: to its outline at the column's two edges, or to a corner in between.
+    const { ends } = this;
+    let last = 0;
+    for (let k = 0; k <= COLUMNS; k++) {
+      let far = Infinity;
+      for (let i = 0, j = corners.length - 2; i < corners.length; j = i, i += 2) {
+        const [ax, az] = [corners[j] - this.x, corners[j + 1] - this.z];
+        const [ex, ez] = [corners[i] - corners[j], corners[i + 1] - corners[j + 1]];
+        const on = (ax * ez - az * ex) / (wayX[k] * ez - wayZ[k] * ex);
+        if (on > 0) far = Math.min(far, on);
+      }
+      if (k) ends[k - 1] = Math.max(last, far);
+      last = far;
+    }
+    for (let i = 0; i < corners.length; i += 2) {
+      const [x, z] = [corners[i] - this.x, corners[i + 1] - this.z];
+      const col = Math.floor(round(x, z) * QUARTER) % COLUMNS;
+      ends[col] = Math.max(ends[col], Math.hypot(x, z));
+    }
+    for (let c = 0; c < COLUMNS; c++) if (sill[c] > -Infinity) this.hold(c, ends[c], sill[c]);
   }
 
   /** Column `c` is closed from `far` metres out for all below the line that rises `rise` a metre. */
