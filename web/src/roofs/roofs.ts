@@ -3,6 +3,7 @@ import type { Control } from '../shortcuts';
 import type { AtPlay, Held, Rider, ToyInput } from '../toys/held';
 import type { AtHand } from '../useKey';
 import type { World } from '../world/collision';
+import type { LampSpot } from '../world/lampLight';
 import type { LadderHold } from '../world/playground';
 import type { Ways } from './ways';
 
@@ -27,6 +28,8 @@ export interface RoofDeps {
   shots: (root: THREE.Object3D) => void;
   /** So many of the Christmas lights' glows (world/christmas.ts), null while there are none */
   bulbs: (n: number) => THREE.InstancedMesh | null;
+  /** Lamps of theirs that light what comes near (world/streetLights.ts addOwn) */
+  lamps: (lamps: readonly LampSpot[]) => void;
   /** Their blocks are in: the villagers look again where they can stand */
   stands: () => void;
 }
@@ -53,6 +56,7 @@ export class Roofs {
     scene.add(ways.group);
     shots(look.root);
     this.ways = ways;
+    this.deps.lamps(ways.lamps);
     this.deps.stands();
     // The cat up there: its fur and its walk are the garden cats' own (world/cats.ts).
     const { RoofCat } = await import('./roofCat');
@@ -71,7 +75,7 @@ export class Roofs {
     w.game = game;
     w.strength = strength;
     w.outside = outside;
-    w.update(dt, eye, low || this.deps.phone);
+    w.update(dt, eye, low || this.deps.phone, night);
     w.cat?.update(dt, eye, night, !low && !this.deps.phone);
   }
 

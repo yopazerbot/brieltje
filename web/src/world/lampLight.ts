@@ -164,6 +164,7 @@ export function setLampSpots(lamps: readonly LampSpot[], eye: THREE.Vector3, on:
   if (on > 0.001) {
     // The k + 1 nearest, kept in order (a few hundred lamps: a plain pass is quicker than any index).
     for (const lamp of lamps) {
+      if (!lamp.strength) continue; // out: no slot for it
       const d = Math.hypot(lamp.x - eye.x, lamp.y - eye.y, lamp.z - eye.z);
       if (d > REACH + FADE) continue;
       if (near.length === k + 1 && d >= near[k].d) continue;

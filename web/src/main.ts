@@ -2008,7 +2008,7 @@ avatars.onStep = (_name, at, speed) => {
 };
 avatars.groundAt = (x, z, y) => toys?.floorAt(x, z, y) ?? roofs.floorAt(x, z, y) ?? world.groundAt(x, z, y + 0.3, 0.6).y;
 /** The ladders and ropes over the roofs round the church (src/roofs/), fetched when you come near. */
-const roofs = new Roofs({ world, scene, renderer, phone, prepare: precompile, shots: (o) => void prepareShotRaycasts(o, pace), bulbs: (n) => christmas.bulbsAt(n), stands: () => villagers.lookAgain() });
+const roofs = new Roofs({ world, scene, renderer, phone, prepare: precompile, shots: (o) => void prepareShotRaycasts(o, pace), bulbs: (n) => christmas.bulbsAt(n), lamps: (l) => weather.lamps.addOwn(l), stands: () => villagers.lookAgain() });
 player.ways = avatars.ways = roofs;
 // Out of their depth: their feet as low under a pond's level as a swimmer floats (world/water.ts FLOAT); they swim.
 avatars.ladderAt = (x, z, y) => playTower.onLadder(x, z, y); // on the play tower's ladder: facing it, climbing

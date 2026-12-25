@@ -193,7 +193,10 @@ export async function roofLook(renderer: THREE.WebGLRenderer, low: boolean): Pro
     m.name = `roofs ${name}`;
     return wireMaterial(m, 0.026);
   };
-  return { root, ladder, trolley, rope: line('line', '#a98f63', 0.95, 0), cable: line('cable', '#7f8488', 0.5, 0.5) };
+  // Lit by the small lights that hang along it in the Christmas season (roofs/ways.ts): its own colour in theirs.
+  const ropes = line('line', '#a98f63', 0.95, 0) as THREE.MeshStandardMaterial;
+  Object.assign(ropes, { emissive: ropes.color.clone().multiply(new THREE.Color(1, 0.66, 0.34)), emissiveMap: rope, emissiveIntensity: 0 });
+  return { root, ladder, trolley, rope: ropes, cable: line('cable', '#7f8488', 0.5, 0.5) };
 }
 
 /** The places on the picture from the model's whole steps to how often it goes by; 0: no picture, no places. */

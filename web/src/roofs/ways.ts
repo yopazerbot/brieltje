@@ -6,6 +6,7 @@ import { keyName } from '../keys';
 import { key, type Control } from '../shortcuts';
 import type { AtPlay, Held, Rider, ToyInput } from '../toys/held';
 import type { World } from '../world/collision';
+import type { LampSpot } from '../world/lampLight';
 import type { LadderHold } from '../world/playground';
 import { knock } from '../world/propSound';
 import { windAt } from '../world/wind';
@@ -50,6 +51,8 @@ const FINE = 26;
 const STIRS = 55;
 /** The square's ground (m), and round where the wind is heard on its roofs */
 const SQUARE = { x: 530, z: -765, y: 5, r: 75 };
+/** The small lights along a rope as one lamp by whoever is on it (world/lampLight.ts): how strong, m over the rope, m from them on the eye's side */
+const GLOW = { strength: 1.9, up: 2.2, aside: 1.3 };
 /** The months with bunting */
 const SUMMER = [6, 7, 8];
 
@@ -144,6 +147,8 @@ export class Ways {
   readonly ropes: Rope[];
   readonly slides: Slide[];
   readonly tiles: LooseTiles;
+  /** What the ropes' small lights throw on whoever is on them: a lamp a rope, out while there is nobody (shine) */
+  readonly lamps: LampSpot[];
   /** Up on a ridge (roofs/roofs.ts brings it) */
   cat: RoofCat | null = null;
   private trim: Trim | 'none yet' = 'none yet';
@@ -177,6 +182,7 @@ export class Ways {
       const drawn = new RopeLook(way, look.rope);
       return { way, look: drawn, trim: null, stirs: false, at: drawn.mesh.geometry.boundingSphere!.center.clone() };
     });
+    this.lamps = this.ropes.map(() => ({ x: 0, y: 0, z: 0, strength: 0 }));
     this.group.name = 'roof ways';
     this.slides = data.cables.map((c) => new Slide(c, look));
     this.group.add(look.root, ...this.ropes.map((r) => r.look.mesh), ...this.slides.map((s) => s.group));
@@ -197,6 +203,20 @@ export class Ways {
       if (r.trim) this.group.add(r.trim.mesh);
     }
     this.trim = want;
+  }
+
+  /**
+   * The lights along a rope shine on whoever is on it, beside the one nearest to the eye. One lamp for the hundred bulbs: the
+   * things round it take the light of six lamps at most, and who walks here is lit from both sides wherever they are.
+   */
+  private shine(r: Rope, lamp: LampSpot, eye: { x: number; z: number }): void {
+    lamp.strength = 0;
+    if (this.trim !== 'lights' || this.game || !r.way.loads.length) return;
+    const at = r.way.local(eye.x, eye.z)[0] / r.way.length;
+    const by = r.way.loads.reduce((a, l) => (Math.abs(l.u - at) < Math.abs(a.u - at) ? l : a));
+    r.way.point(by.u + clamp((at - by.u) * r.way.length, -GLOW.aside, GLOW.aside) / r.way.length, lamp);
+    lamp.y += GLOW.up;
+    lamp.strength = GLOW.strength * by.w;
   }
 
   /** On a ladder or a rope: both hands at it. */
@@ -625,7 +645,7 @@ export class Ways {
   }
 
   /** Every frame, after the others' figures: the ropes drawn as they hang, the small things near by. `low`: the plain version. */
-  update(dt: number, eye: { x: number; y: number; z: number }, low: boolean): void {
+  update(dt: number, eye: { x: number; y: number; z: number }, low: boolean, night = 0): void {
     this.clock += dt;
     for (const [name, o] of this.others) {
       if (!o.seen) this.forget(name, o);
@@ -642,8 +662,10 @@ export class Ways {
     this.stands.left -= dt;
     const blows = windAt(eye.x, eye.z).speed / 4.5;
     this.wind.update(dt, here ? this.stands.y - SQUARE.y : 0, Math.min(1, blows));
-    for (const r of this.ropes) {
+    (this.look.rope as THREE.MeshStandardMaterial).emissiveIntensity = this.trim === 'lights' && !this.game ? night * 0.3 : 0; // the ropes in their own lights
+    for (const [i, r] of this.ropes.entries()) {
       if (r.trim) r.trim.mesh.visible = !this.game; // no little lights over a game of two sides or the Zombies
+      this.shine(r, this.lamps[i], eye);
       const far = Math.hypot(r.at.x - eye.x, r.at.z - eye.z) - r.way.length / 2;
       const wind = !low && far < STIRS;
       if (!r.stirs && !wind) continue;

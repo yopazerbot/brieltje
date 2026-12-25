@@ -27,6 +27,13 @@ test('the floodlights stand after the lamps, and stay when those change', async 
   assert.equal(lampSpots.value[SLOTS * 4 + 3], 0);
 });
 
+test('a lamp that is out takes no slot from one that is on', async () => {
+  const { lampSpots } = await import('./lampLight.ts');
+  const out = Array.from({ length: SLOTS + 1 }, (_, i) => ({ x: i, y: 6, z: 0, strength: 0 }));
+  setLampSpots([...out, { x: 0, y: 6, z: 20, strength: 50 }], new THREE.Vector3(0, 1.7, 0), 1);
+  assert.deepEqual([...lampSpots.value.slice(0, 8)].map(Math.round), [0, 6, 20, 50, 0, 0, 0, 0]);
+});
+
 test('the ground takes the lamps\' light in the materials, and the pools know how much of it', async () => {
   const { LAMP_SHARE, lampSpots } = await import('./lampLight.ts');
   assert.equal((THREE.ShaderChunk.lights_pars_begin.match(/float lampFall\(/g) ?? []).length, 1);
