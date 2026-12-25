@@ -78,6 +78,17 @@ export async function pace(): Promise<number> {
 }
 
 /**
+ * The pause between two pieces of work on rooms that come in (world/cafeRooms.ts, churchRooms.ts, cafeLook.ts). Before
+ * play the loading's own, at once; in play as soon as the browser has time over, and at the latest after `most` ms. A
+ * page whose frames take all its time never has any, so each pause lasts to its limit: at half a second, 36 of them in
+ * a row, the café by the church stood bare for 23 s after play began.
+ */
+export function idle(most = 100): Promise<void> {
+  if (!begun) return rest().then(() => undefined);
+  return new Promise((r) => ('requestIdleCallback' in window ? requestIdleCallback(() => r(), { timeout: most }) : setTimeout(r, 30)));
+}
+
+/**
  * Waits for every job (a job that fails counts as done; its own code says so), or until `until` (the page's clock, ms):
  * then play begins and the jobs left go on. `show` gets the share done (0 to 1), which creeps on between jobs so the
  * bar never stands still.

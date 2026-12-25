@@ -14,6 +14,7 @@ import { roomsSeen } from './cafeRoomsSight';
 import type { IndoorLight } from './indoorLight';
 import { addDoorways } from './keet';
 import { dayNow, seasonOn } from './season';
+import { idle } from '../startWarm';
 import type { GroundCuts } from './terrain';
 import { type Cells, drawInView, drawRest } from './viewCells';
 import SPARRENHOF_GROUND from '../data/sparrenhof_ground.json';
@@ -148,8 +149,6 @@ interface Drawn {
   leaves: Leaf[];
   head: Unpacked['head'];
 }
-
-export const idle = () => new Promise<void>((r) => ('requestIdleCallback' in window ? requestIdleCallback(() => r(), { timeout: 400 }) : setTimeout(r, 30)));
 
 /** A picture of the rooms' light, its bytes as they were written. */
 export async function picture(url: string): Promise<THREE.Texture> {
@@ -324,9 +323,25 @@ export class CafeRooms {
     this.deps.opened(this);
   }
 
+  /** Its rooms while the start still loads, for one beside it at (x, z) (main.ts roomsByTheStart): done once they are in, or failed. */
+  early(x: number, z: number, fine: boolean): Promise<void> {
+    if (Math.hypot(x - this.middle.x, z - this.middle.z) >= FETCH) return Promise.resolve();
+    this.playing = true;
+    return (this.job ??= this.bring(fine));
+  }
+
+  private bring(fine: boolean): Promise<void> {
+    return this.load(fine).catch((e) => {
+      this.failed++; // it stays as it was: shut, or in the version there is
+      this.again = performance.now() / 1000 + AGAIN;
+      console.warn(this.spec.id, e);
+    }).finally(() => (this.job = null));
+  }
+
   /** Fetch and build a version of the rooms, and put it in the place of the one there is. */
   private async load(fine: boolean): Promise<void> {
     const { renderer, prepare, phone } = this.deps;
+    const pause = () => idle(phone ? 400 : undefined);
     const { id } = this.spec;
     const low = fine ? '' : '_low';
     const [{ bunchGeometry, shellGeometry, CafeRoomsLook }, { hitOf }, got, lamps, day, seen, way, art] = await Promise.all([
@@ -337,7 +352,7 @@ export class CafeRooms {
       picture(`/models/${id}_day${low}.webp`),
       fine ? picture(`/models/${id}_seen.webp`) : null,
       fine ? picture(`/models/${id}_way.webp`) : null,
-      fine ? import('./cafeArt').then((m) => m.cafeArt(idle)) : null,
+      fine ? import('./cafeArt').then((m) => m.cafeArt(pause)) : null,
     ]);
     const { head } = got;
     const [cx, cz] = [this.model.position.x + head.corner[0], this.model.position.z + head.corner[1]];
@@ -408,7 +423,7 @@ export class CafeRooms {
     });
     group.updateMatrixWorld(true);
     glassware.updateMatrixWorld(true);
-    await idle();
+    await pause();
     // Its shaders on stand-ins, then its pictures and corners onto the graphics chip a piece at a time: no frame waits for them.
     const aside = new THREE.Group();
     const seenUse = new Set<THREE.Material>();
@@ -423,7 +438,7 @@ export class CafeRooms {
     for (const t of [lamps, day, seen, way, art]) {
       if (!t) continue;
       renderer.initTexture(t);
-      await idle();
+      await pause();
     }
     if (!this.installed) this.open();
     const old = this.drawn;
@@ -475,11 +490,7 @@ export class CafeRooms {
   update(dt: number, eye: THREE.Vector3, night: number, fine: boolean, fill: IndoorLight, now = performance.now() / 1000): void {
     const far = Math.hypot(eye.x - this.middle.x, eye.z - this.middle.z);
     if (this.playing && far < FETCH && !this.job && this.failed < 5 && now > this.again && this.drawn?.fine !== fine) {
-      this.job = this.load(fine).catch((e) => {
-        this.failed++; // it stays as it was: shut, or in the version there is
-        this.again = performance.now() / 1000 + AGAIN;
-        console.warn(this.spec.id, e);
-      }).finally(() => (this.job = null));
+      this.job = this.bring(fine);
     }
     if (this.deps.phone && far > LEAVE && this.drawn && !this.job) {
       this.drop(this.drawn);

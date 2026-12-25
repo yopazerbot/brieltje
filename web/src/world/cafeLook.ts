@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { idle } from '../startWarm';
 import { cafeArt, tileAt } from './cafeArt';
 import { readLight } from './cafeLight';
 import { groundNoise } from './groundNoise';
@@ -431,7 +432,6 @@ export class CafeLook {
 
   /** The café's rooms are in (`group`: its walk-in): their look, its shaders compiled by `prepare`, a piece at a time. */
   static async build(renderer: THREE.WebGLRenderer, group: THREE.Object3D, prepare: (o: THREE.Object3D) => Promise<unknown>): Promise<CafeLook> {
-    const pause = () => new Promise<void>((r) => ('requestIdleCallback' in window ? requestIdleCallback(() => r(), { timeout: 500 }) : setTimeout(r, 30)));
     const [light, more, rooms] = await Promise.all([loadLight(), import('../data/keet_more.json'), import('../data/keet_rooms.json')]);
     const { dressing: added, pictures } = more.default as unknown as { dressing: Part[]; pictures: (string | number)[][] };
     const own = (rooms.default as unknown as { parts: Part[] }).parts;
@@ -440,7 +440,7 @@ export class CafeLook {
     const blocks = plain.geometry.clone();
     const n = blocks.attributes.position.count - own.reduce((s, p) => s + part(p).attributes.position.count, 0);
     for (const [k, a] of Object.entries(blocks.attributes)) blocks.setAttribute(k, new THREE.BufferAttribute((a.array as Float32Array).slice(0, n * a.itemSize), a.itemSize));
-    await pause();
+    await idle();
     const parts = [...own.map(rounder), ...added];
     const solids: THREE.BufferGeometry[] = [], glasses: THREE.BufferGeometry[] = [];
     const sort = (g: THREE.BufferGeometry) => {
@@ -451,10 +451,10 @@ export class CafeLook {
     sort(blocks);
     for (let i = 0; i < parts.length; i += 100) {
       sort(mergeGeometries(parts.slice(i, i + 100).map((p) => litPart(p))));
-      await pause();
+      await idle();
     }
     const glass = glasses.length ? mergeGeometries(glasses) : null;
-    const art = await cafeArt(pause);
+    const art = await cafeArt(idle);
     const look = new CafeLook(renderer, group, mergeGeometries([...solids, ...hung(pictures)]), glass, light, art);
     // Compiled for the cube they are drawn in: for the screen they would be other shaders, and the first picture would wait.
     const was = renderer.getRenderTarget();
@@ -463,10 +463,10 @@ export class CafeLook {
     renderer.setRenderTarget(was);
     const warmed = warmCubeLight(renderer, CUBE);
     await ready.catch(() => undefined);
-    await programsBuilt(renderer, pause);
+    await programsBuilt(renderer, idle);
     for (const i of [0, 1]) {
       look.take(i, 1);
-      await pause();
+      await idle();
     }
     warmed();
     const aside = new THREE.Group();

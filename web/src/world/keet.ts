@@ -11,13 +11,15 @@ import type { IndoorLight } from './indoorLight';
 import { CafeSounds, prepareCafeSounds } from './cafeSounds';
 import { lampGlow, loadWalkIn, type EndInside, type WalkIn } from './walkIn';
 import { makeKeet, PUBLIC_WALK_INS, type Keet, type KeetDoor } from '../../shared/keet.mjs';
+import { idle } from '../startWarm';
 
 /**
  * The café at the church (In de Oude Keet, the name on its sign board): a house everyone walks into, without a code. It is
  * a walk-in as the private homes are (world/walkIn.ts), but public: its shell comes with the village, its rooms
- * (src/data/keet_rooms.json, tools/keet.py) are a chunk of their own, fetched and built in idle time once the game is
- * playing, never before its first frame (the church square, in sight of it, is where most players start). No lock, no
- * lining, no home: shared/keet.mjs keeps its door ids and pane numbers apart from every home's.
+ * (src/data/keet_rooms.json, tools/keet.py) are a chunk of their own. On a computer they come in with the village, and
+ * for a start near the church square (where most players start) with their full look, before play begins; on a phone in
+ * idle time once the game is playing. No lock, no lining, no home: shared/keet.mjs keeps its door ids and pane numbers
+ * apart from every home's.
  *
  * During a Zombies game at the church its doors work as ever, and the zombies follow players in (shared/arenas.mjs
  * villageGround): a shut door one of them shoves open, on every page.
@@ -45,12 +47,12 @@ export async function loadKeet(renderer: THREE.WebGLRenderer, town: THREE.Object
 }
 
 /**
- * The café's rooms, after `after` (the game playing) and in the browser's idle time: their walls, floors and doors go in,
- * their new meshes hidden until their shaders are compiled (`prepare`), so walking in never waits for a compile.
- * `done`: the rooms' names and their floors in the world (for what counts as indoors), and the café as a whole (the minimap's floor).
+ * The café's rooms, after `after` (a phone's: the game playing) and a pause: their walls, floors and doors go in, their
+ * new meshes hidden until their shaders are compiled (`prepare`), so walking in never waits for a compile. Resolves once
+ * they are in, or have failed. `done`: the rooms' names and their floors in the world (for what counts as indoors), and
+ * the café as a whole (the minimap's floor).
  */
-export function keetRooms(keet: WalkIn, deps: { world: World; doors: Doors; glass: Glass; prepare: (o: THREE.Object3D) => Promise<unknown>; after: Promise<unknown>; done: (rooms: string[], floors: Prism[], keet: Keet) => void }): void {
-  const idle = () => new Promise<void>((r) => ('requestIdleCallback' in window ? requestIdleCallback(() => r(), { timeout: 3000 }) : setTimeout(r, 300)));
+export function keetRooms(keet: WalkIn, deps: { world: World; doors: Doors; glass: Glass; prepare: (o: THREE.Object3D) => Promise<unknown>; after: Promise<unknown>; done: (rooms: string[], floors: Prism[], keet: Keet) => void }): Promise<void> {
   // The rooms' one new shader now, behind the start screen, on a stand-in for their walls: built as play began, in the
   // first moments of a drop, it could hold the graphics driver up for a second and more.
   const early = new THREE.Group();
@@ -64,10 +66,10 @@ export function keetRooms(keet: WalkIn, deps: { world: World; doors: Doors; glas
     early.add(new THREE.Mesh(box, m.material));
   });
   if (early.children.length) void deps.prepare(early).catch(() => undefined);
-  void deps.after.then(async () => {
+  return deps.after.then(async () => {
     const [rooms, shell] = await Promise.all([import('../data/keet_rooms.json'), import('../data/keet_shell.json')]);
     const pack = rooms.default as unknown as EndInside; // as a home's pack, public (tools/keet.py)
-    await idle();
+    await idle(3000);
     const before = new Set<THREE.Object3D>();
     const empty = new Set<THREE.Object3D>();
     keet.group.traverse((o) => {
@@ -191,7 +193,7 @@ export class KeetLife {
 
   private lightsOn = false;
   private lent = false;
-  /** Its look on Medium and up (world/cafeLook.ts): fetched and made the first time the eye is within DRESS metres of it */
+  /** Its look on Medium and up (world/cafeLook.ts): fetched and made for a start within DRESS metres of it, or the first time the eye is */
   private look: CafeLook | null = null;
   private terrace: CafeTerrace | null = null;
   private dress: (() => Promise<void>) | null = null;
@@ -233,6 +235,21 @@ export class KeetLife {
       l.intensity = cd[i];
       l.distance = reach[i];
     });
+  }
+
+  /** Its look now, while the start still loads, for one near it at (x, z) (main.ts roomsByTheStart): done once it is there, or failed. */
+  early(x: number, z: number): Promise<void> {
+    return this.near(x, z) ? this.dressUp() : Promise.resolve();
+  }
+
+  private near(x: number, z: number): boolean {
+    return !!this.frame && Math.hypot(x - this.frame.o[0], z - this.frame.o[1]) < DRESS;
+  }
+
+  private dressUp(): Promise<void> {
+    const dress = this.dress;
+    this.dress = null; // once: without it the rooms stay as they are
+    return dress ? dress().catch((e) => console.warn('café look', e)) : Promise.resolve();
   }
 
   /** The café's rooms are in (main.ts): its sounds' samples are made now, in idle time; how to give them their look later. */
@@ -335,11 +352,7 @@ export class KeetLife {
     this.inside = inside;
     this.sounds.update(dt, inside, eye, () => !!this.people?.cafeIn(1));
     this.fill.setPlace(inside ? FILL : null, FILL_SCALE);
-    if (this.dress && fine && Math.hypot(eye.x - this.frame.o[0], eye.z - this.frame.o[1]) < DRESS) {
-      const dress = this.dress;
-      this.dress = null; // once: without it the rooms stay as they are
-      dress().catch((e) => console.warn('café look', e));
-    }
+    if (this.dress && fine && this.near(eye.x, eye.z)) void this.dressUp();
     this.look?.update(dt, fine, inside, night);
     this.terrace?.update(fine, night);
     lampGlow.value = GLOW_DAY + (GLOW_NIGHT - GLOW_DAY) * night;

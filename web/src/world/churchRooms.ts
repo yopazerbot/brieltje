@@ -5,13 +5,14 @@ import type { Doors } from './doors';
 import { hitBoxMaterial } from './hitBox';
 import type { DoorSpec, Prism } from './houseData';
 import { prismGeometry, surfaceMaterial } from './houseMeshes';
-import { fetchRooms, idle, picture } from './cafeRooms';
+import { fetchRooms, picture } from './cafeRooms';
 import type { ChurchLife, MovingPart } from './churchLife';
 import type { ChurchHead, ChurchLook } from './churchLook';
 import { ChurchSight, empty } from './churchSight';
 import type { IndoorLight } from './indoorLight';
 import { addDoorways } from './keet';
 import { dayNow, seasonOn } from './season';
+import { idle } from '../startWarm';
 import { CAST_LAYER } from './tiles';
 import { drawInCells, drawInView, drawRest, mergeInCells } from './viewCells';
 import CHURCH_GROUND from '../data/church_ground.json';
@@ -253,9 +254,26 @@ export class ChurchRooms {
     void this.deps.prepare(new THREE.Group().add(...backs)).catch(() => undefined).then(() => backs.forEach((b, i) => this.shell[i].add(b)));
   }
 
+  /** Its rooms while the start still loads, for one beside it at (x, z) (main.ts roomsByTheStart): done once they are in, or failed. */
+  early(x: number, z: number, fine: boolean): Promise<void> {
+    if (Math.hypot(x - this.middle.x, z - this.middle.z) >= FETCH) return Promise.resolve();
+    this.playing = true;
+    return (this.job ??= this.bring(fine));
+  }
+
+  private bring(fine: boolean): Promise<void> {
+    return this.load(fine).catch((e) => {
+      this.failed++;
+      this.again = performance.now() / 1000 + AGAIN;
+      console.warn('church', e);
+      if (this.failed >= TRIES) this.plain();
+    }).finally(() => (this.job = null));
+  }
+
   /** Fetch and build a version of the rooms, and put it in the place of the one there is. */
   private async load(fine: boolean): Promise<void> {
     const { renderer, prepare, chipDone, phone, scene } = this.deps;
+    const pause = () => idle(phone ? 400 : undefined);
     const low = fine ? '' : '_low';
     const [{ bunchGeometry, shellGeometry }, { hitOf }, { ChurchLook, stained }, got, lamps, day, seen, way, glass, art] = await Promise.all([
       import('./cafeRoomsLook'),
@@ -323,7 +341,7 @@ export class ChurchRooms {
       if (r.glass) small.push(mesh(bunchGeometry(r.glass), 'glass', null));
       for (const m of [...all, ...small]) (m.material === look.rooms.material('glass') ? clear : group).add(m);
       rooms.push({ all, small });
-      await idle();
+      await pause();
     }
     // The outside's own faces are too thin to keep that sun out: plain boxes, as thick as the walls, with the same openings.
     const boxes = this.church.sun.map((p) => prismGeometry(p).translate(-this.corner.x, -this.corner.y, -this.corner.z));
@@ -368,7 +386,7 @@ export class ChurchRooms {
     group.add(flames);
     group.updateMatrixWorld(true);
     clear.updateMatrixWorld(true);
-    await idle();
+    await pause();
     // Its shaders on stand-ins, then its pictures onto the graphics chip a piece at a time: no frame waits for them.
     const aside = new THREE.Group();
     const seenUse = new Set<THREE.Material>();
@@ -386,10 +404,10 @@ export class ChurchRooms {
     for (const t of [lamps, day, seen, way, glass, art]) {
       if (!t) continue;
       renderer.initTexture(t);
-      await idle();
+      await pause();
     }
     const casts = (m: THREE.Mesh) => m.material !== look.rooms.material('cut');
-    await look.castOnce(renderer, rooms.map((r) => ({ casts: r.all.filter(casts), rest: [...r.all.filter((m) => !casts(m)), ...r.small] })), { idle, done: chipDone });
+    await look.castOnce(renderer, rooms.map((r) => ({ casts: r.all.filter(casts), rest: [...r.all.filter((m) => !casts(m)), ...r.small] })), { idle: pause, done: chipDone });
     if (!this.installed) this.open();
     const old = this.drawn;
     for (const l of leaves) this.panels.get(l.key)?.add(l.mesh);
@@ -443,12 +461,7 @@ export class ChurchRooms {
     const far = Math.hypot(eye.x - this.middle.x, eye.z - this.middle.z);
     const soon = this.deps.phone ? Math.hypot(eye.x - this.front.x, eye.z - this.front.z) < DOORSTEP || (this.installed && far < DOORSTEP) : far < FETCH;
     if (this.playing && soon && !this.job && this.failed < TRIES && now > this.again && this.drawn?.fine !== fine) {
-      this.job = this.load(fine).catch((e) => {
-        this.failed++;
-        this.again = performance.now() / 1000 + AGAIN;
-        console.warn('church', e);
-        if (this.failed >= TRIES) this.plain();
-      }).finally(() => (this.job = null));
+      this.job = this.bring(fine);
     }
     if (this.deps.phone && far > LEAVE && this.drawn && !this.job) {
       this.drop(this.drawn);

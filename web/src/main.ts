@@ -5892,6 +5892,19 @@ function fromCafes<T>(ask: (c: CafeRooms) => T | null): T | null {
 }
 /** The church's inside, once its outside is in: public as well (world/churchRooms.ts). */
 let church: ChurchRooms | null = null;
+/**
+ * The public rooms beside where you start: at the church square the two cafés and the church, elsewhere the Sparrenhof.
+ * On a computer they come in while the start loads, with their full look (Yoshi, 25 Dec 2026, of the café by the church
+ * still in its bare version: "this one doesn't seem so nice?"); asked for as play began, the last was there 25 s later.
+ * A phone, and a start farther off, gets them in play as you come near.
+ */
+function roomsByTheStart(keetIn: Promise<void>): Promise<unknown> {
+  if (phone) return Promise.resolve();
+  const at = startPlace();
+  const [x, z] = at ? at.out : [HOME_DROP.x, HOME_DROP.z];
+  const fine = quality !== 'low';
+  return Promise.all([keetIn.then(() => (fine ? keetLife.early(x, z) : undefined)), ...cafes.map((c) => c.early(x, z, fine)), church?.early(x, z, fine)]);
+}
 /** A café's rooms are in: indoors from now on, and its own floor on the minimap while in it. */
 function publicRoomsIn(names: string[], floors: Prism[], whole: { prisms: Prism[]; floor: number; contains: (x: number, z: number) => boolean }): void {
   minimap.addBuilding(whole.prisms, whole.floor, whole.contains);
@@ -6342,18 +6355,19 @@ async function buildVillage(): Promise<void> {
     grassTufts.setIndoors(`walkIn${i}`, [h.outline]);
     weather.lamps.setIndoors(`walkIn${i}`, [h.outline]);
   }
-  if (keet) { // the café at the church: its shell's lump stands in until its rooms come, in idle time once playing
+  let keetIn: Promise<void> = Promise.resolve();
+  if (keet) { // the café at the church: its shell's lump stands in until its rooms come (a phone: once playing)
     keet.install(world, doors, glass);
     scene.add(keet.group);
     void keetLife.attach(keet, scene, (x, z, from) => world.groundAt(x, z, from, 0).y, villagers);
     data.groundCuts.cells.push(...keet.groundCuts.cells);
     data.groundCuts.tris.push(...keet.groundCuts.tris);
-    keetRooms(keet, { world, doors, glass, prepare: precompile, after: playing, done: (names, floors, whole) => {
+    keetIn = keetRooms(keet, { world, doors, glass, prepare: precompile, after: phone ? playing : Promise.resolve(), done: (names, floors, whole) => {
       keetLife.roomsIn(renderer, precompile, world); // its sounds made in idle time, its look on Medium and up when near
       publicRoomsIn(names, floors, whole as unknown as Parameters<typeof publicRoomsIn>[2]);
     } });
   }
-  // Two more cafés, each a solid block with its doors shut until its rooms come, the first time you are near it.
+  // Two more cafés, each a solid block with its doors shut until its rooms come: with the start beside it, or once you are near.
   const cafeModel = models.find((m) => m.userData.landmark === 'sparrenhof');
   const townModel = models.find((m) => m.userData.landmark === 'town');
   const cafeDeps = { renderer, scene, world, doors, glass, sun, base: house.ground, phone, after: playing, prepare: precompile, people: (n: number) => villagers.cafeIn(n), shots: (o: THREE.Object3D) => void prepareShotRaycasts(o, pace), opened: (c: CafeRooms) => publicRoomsIn(c.cafe.rooms.map((r) => r.n!), c.cafe.rooms, { prisms: c.blocks, floor: c.cafe.floor, contains: c.cafe.contains }) };
@@ -6368,6 +6382,7 @@ async function buildVillage(): Promise<void> {
     data.groundCuts.cells.push(...CHURCH_GROUND.groundCuts.cells);
     data.groundCuts.tris.push(...CHURCH_GROUND.groundCuts.tris);
   }
+  const roomsIn = roomsByTheStart(keetIn);
   // The smoke: the long house on the square's west side (the chimney by its gable on the square) and a house on
   // the lane to the north-east, both in sight on arriving at the church; their tops measured on the town's model.
   // Thicker than at home: against the pale sky over the square the thin puffs were hard to see.
@@ -6478,7 +6493,7 @@ async function buildVillage(): Promise<void> {
   // What comes with the village: a start waits for it too (getEverythingReady).
   // The street's letterboxes and bikes in home 4's plot, and in the rings a hand-made house names (its root's `boxesGone`): gone with the house they stood for.
   const boxesGone = models.flatMap((m) => (m.userData.boxesGone as [number, number][][] | undefined) ?? []);
-  villageAfter = Promise.all([mapped, roadLife.load(renderer, scene, camera, precompile, (x, z) => !!brickHouse?.inPlot(x, z) || boxesGone.some((r) => insideRing(r, x, z))), townBoard.load(renderer, precompile)].map((j) => j.catch(() => undefined)));
+  villageAfter = Promise.all([mapped, roomsIn, roadLife.load(renderer, scene, camera, precompile, (x, z) => !!brickHouse?.inPlot(x, z) || boxesGone.some((r) => insideRing(r, x, z))), townBoard.load(renderer, precompile)].map((j) => j.catch(() => undefined)));
 }
 
 /** The countryside's life (world/countryside.ts): herds, birds, bales, field rows, wind and sounds; a chunk of its own. */
