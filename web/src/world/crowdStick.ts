@@ -19,7 +19,9 @@ export function stickInHand(position: Attr, normal: Attr, what: Attr, index: THR
   for (let i = 0; i < position.count; i++) if (Math.round(what.getX(i)) === LEATHER && what.getY(i) < 0) mine.push(i), part.set(key(i), key(i));
   if (!mine.length) return;
   // Two pieces, the stick and its handle: what hangs together by its triangles.
+  const own = new Set(mine);
   for (let t = 0; t < index.count; t += 3) {
+    if (!own.has(index.getX(t))) continue;
     const [a, b, c] = [0, 1, 2].map((k) => key(index.getX(t + k)));
     if (part.has(a) && part.has(b) && part.has(c)) part.set(of(b), of(a)), part.set(of(c), of(a));
   }

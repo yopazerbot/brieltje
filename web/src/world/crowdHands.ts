@@ -47,6 +47,8 @@ export interface HandRig {
   chest: number;
   neck: number;
   head: number;
+  /** What stands by itself in the right hand, an elder's stick (world/villagerHold.ts); -1 without */
+  stick: number;
   arms: [[number, number, number], [number, number, number]];
   /** Everything over the waist, over the chest's joint, and the neck with the head */
   overSpine: number[];
@@ -72,7 +74,7 @@ export function handRig(mesh: THREE.SkinnedMesh, prefix: string, tall: number): 
   if ([spine, ...above].some((b) => b < 0)) return null;
   const child = tall < 1.4;
   return {
-    bones: names.length, rest, spine, chest, neck, head, arms, overSpine: [spine, ...above], overChest: above, overNeck: [neck, head],
+    bones: names.length, rest, spine, chest, neck, head, stick: of('heldr'), arms, overSpine: [spine, ...above], overChest: above, overNeck: [neck, head],
     hand: child ? 0.66 : tall < 1.69 ? 0.88 : tall < 1.75 ? 0.96 : 1, mouth: child ? [0, 0.03, 0.126] : [0, 0.024, 0.15],
   };
 }
@@ -118,6 +120,7 @@ export class CrowdHands {
   /** Where the left and the right hand hold something, after `pose`: its middle, x from the palm to it, y the way it stands */
   readonly held: [THREE.Matrix4, THREE.Matrix4] = [new THREE.Matrix4(), new THREE.Matrix4()];
   private touched = false;
+  private onStick = handGoal();
 
   /** `lines`: the rows of the picture kept for this. */
   constructor(private picture: BonePicture, private lines: readonly number[]) {}
@@ -134,6 +137,15 @@ export class CrowdHands {
     const n = rig.bones * 12;
     const oa = this.picture.at(a), ob = this.picture.at(b);
     for (let i = 0; i < n; i++) skin[i] = from(data[oa + i]) * (1 - mix) + from(data[ob + i]) * mix;
+    // A hand on a stick stays there, however they lean: the stick stands on the ground.
+    let right = want.hands[1];
+    if (rig.stick >= 0 && right.w < 0.005) {
+      const g = this.onStick, { along, thumb } = own, o = rig.arms[1][2] * 12, s = skin;
+      this.arm(rig, 1, right, own);
+      const way = (a: V, out: THREE.Vector3) => out.set(s[o] * a[0] + s[o + 1] * a[1] + s[o + 2] * a[2], s[o + 4] * a[0] + s[o + 5] * a[1] + s[o + 6] * a[2], s[o + 8] * a[0] + s[o + 9] * a[1] + s[o + 10] * a[2]);
+      g.at.setFromMatrixPosition(this.held[1]), way(along, g.along), way(thumb, g.up);
+      right = Object.assign(g, { w: 1, r: right.r, pinch: right.pinch });
+    }
     // The back: two thirds from the waist, the rest higher up.
     if (Math.abs(want.lean) + Math.abs(want.twist) > 1e-3) {
       for (const [bone, list, share] of [[rig.spine, rig.overSpine, 0.65], [rig.chest, rig.overChest, 0.35]] as const) {
@@ -144,7 +156,7 @@ export class CrowdHands {
     }
     if (want.look > 0.01) this.look(rig, want);
     this.arm(rig, 0, want.hands[0], own);
-    this.arm(rig, 1, want.hands[1], own);
+    this.arm(rig, 1, right, own);
     const row = this.lines[slot];
     const base = this.picture.at(row);
     for (let i = 0; i < n; i++) data[base + i] = THREE.DataUtils.toHalfFloat(skin[i]);

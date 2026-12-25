@@ -17,6 +17,7 @@ import { STALL_LIGHT, stands } from './marketStands';
 import type { MarketPeople } from './marketPeople';
 import { phone } from '../device';
 import { dressHead, UNDER } from './villagerHead';
+import { carrier, carry, carrying, heldBone, intoHand, type Carrier } from './villagerHold';
 import { evenSteps, PASSING, toPassing, type Feet } from './villagerSteps';
 import { behindMarket, inMarket } from '../../shared/christmasMarket.mjs';
 import { MARKET_PEOPLE } from '../../shared/marketPeople.mjs';
@@ -346,7 +347,7 @@ const chance = (p: number) => rnd() < p;
  * gesture twice running. They all begin and end in the same stand (tools/villagers.py MOVES), so any can follow any.
  */
 function after(k: Kind, family: string, clip: string): string {
-  const all = [...k.clips.keys()].filter((n) => n.startsWith(family));
+  const all = [...k.clips.keys()].filter((n) => n.startsWith(family) && !n.endsWith('Bg'));
   const calm = all.slice(0, family === 'Idle' ? 2 : 1);
   const rest = all.filter((n) => !calm.includes(n) && n !== clip);
   const from = rest.length && Math.random() < 0.4 ? rest : calm;
@@ -723,7 +724,7 @@ export class Villagers {
     });
     const rows: Float32Array[] = [];
     let width = 0;
-    const found: { mesh: THREE.SkinnedMesh; far: THREE.SkinnedMesh | null; clips: Map<string, Clip> }[] = [];
+    const found: { mesh: THREE.SkinnedMesh; far: THREE.SkinnedMesh | null; clips: Map<string, Clip>; hold: Carrier | null }[] = [];
     for (const name of KINDS) {
       const root = scene.getObjectByName(`vil_${name}`);
       let mesh: THREE.SkinnedMesh | null = null;
@@ -739,7 +740,8 @@ export class Villagers {
       root?.traverse((o) => {
         if (typeof o.userData.clips === 'string') dist = JSON.parse(o.userData.clips) as Record<string, number>;
       });
-      const bones = sk.skeleton.bones;
+      const bones = sk.skeleton.bones, more = heldBone(name);
+      if (more && !bones.some((b) => b.name.endsWith(more))) bones.push(Object.assign(new THREE.Bone(), { name: `${name}_${more}` })), sk.skeleton.boneInverses.push(new THREE.Matrix4()); // what they carry has a bone of its own
       width = Math.max(width, bones.length * 3);
       const clips = new Map<string, Clip>();
       const joints = name === 'cyclist' ? [] : ['FootL', 'ToeL', 'FootR', 'ToeR'].map((n) => bones.findIndex((b) => b.name === `${name}_${n}`));
@@ -784,7 +786,9 @@ export class Villagers {
         both.forEach((a) => a.stop().setEffectiveWeight(1));
       }
       underUmbrella(rows, clips, bones, sk.skeleton.boneInverses, name);
-      found.push({ mesh: sk, far, clips });
+      const hold = carrier(name, bones.map((b) => b.name), (b) => new THREE.Vector3().applyMatrix4(_m.copy(sk.skeleton.boneInverses[b]).invert()));
+      carry(name, rows, clips, hold, this.cheap());
+      found.push({ mesh: sk, far, clips, hold });
     }
     // Several frames to a line of the picture when there are many (the walks, the standing loops): WebGL 2 only
     // promises pictures 2048 high.
@@ -827,7 +831,7 @@ export class Villagers {
     const material = villagerMaterial(this.boneTex, this.palTex, wrap, width);
     this.crowdBase = {
       bones: this.boneTex, palette: this.palTex, wrap, rowW: width, vertPars: VERT_PARS,
-      kinds: new Map(found.map((f, k) => [KINDS[k], { bones: f.mesh.skeleton.bones.map((b) => b.name), clips: f.clips, room: ALL[k] }])),
+      kinds: new Map(found.map((f, k) => [KINDS[k], { bones: f.mesh.skeleton.bones.map((b) => b.name), clips: f.clips, room: ALL[k], hold: f.hold }])),
     };
     const lod = (src: THREE.SkinnedMesh, k: number, clips: Map<string, Clip>, bones: THREE.Bone[], label: string): Kind => {
       const geo = new THREE.BufferGeometry(), own = src.geometry.attributes as Record<string, THREE.BufferAttribute>;
@@ -846,6 +850,8 @@ export class Villagers {
       const map = src.skeleton.bones.map((b) => Math.max(0, bones.findIndex((n) => n.name === b.name)));
       const ids = new Uint16Array(count * 4);
       for (let i = 0; i < count; i++) for (let c = 0; c < 4; c++) ids[i * 4 + c] = map[own.skinIndex.getComponent(head ? head.from[i] : i, c)] ?? 0;
+      const { hold } = found[k];
+      if (hold) intoHand(KINDS[k], hold, geo.attributes.position, geo.attributes.normal, geo.attributes.uv, ids, true);
       geo.setAttribute('skinIndex', new THREE.BufferAttribute(ids, 4));
       geo.setIndex(head ? new THREE.BufferAttribute(head.index, 1) : src.geometry.index);
       const anim = new THREE.InstancedBufferAttribute(new Float32Array(ALL[k] * 4), 4).setUsage(THREE.DynamicDrawUsage);
@@ -1333,7 +1339,7 @@ export class Villagers {
     if (def.what === 'market') {
       // Dressed for the cold, both hands free: near by the men and the women in a jacket, a seller in a jumper (an elder has a
       // jacket, a child too), and most with a scarf, a hat or both.
-      v.flags &= ~(BAG | UMB);
+      v.flags &= ~(kind === ELDER ? UMB : BAG | UMB);
       if (stall >= 0 || r() < 0.75) v.flags |= SCARF;
       if (stall >= 0 || r() < 0.6) v.flags |= HAT;
       if (stall === 2) v.flags |= BEARD;
@@ -1562,6 +1568,7 @@ export class Villagers {
         [BIKE]: [[HAT, 0.5], [BAG, 0.35], [SCARF, 0.2], [BEARD, 0.2]],
       } as Record<number, [number, number][]>)[k] ?? [];
       for (const [bit, p] of extras) if (chance(p)) f |= bit;
+      if (k === ELDER) f |= BAG; // a stick
     }
     if (set) for (const [i, col] of Object.entries(set)) cols[Number(i)] = col;
     // Which of its kind's people it is near by (world/crowd.ts): the last of its dice, so all it had before stays as it
@@ -1886,6 +1893,7 @@ export class Villagers {
     else if (v.talk && v.kind !== CHILD) want = v.id & 1 && k.clips.has('Talk2') ? 'Talk2' : 'Talk';
     else want = this.goOn(v, k, 'Idle');
     if (!k.clips.has(want)) want = k.clips.has('Idle') ? 'Idle' : 'Ride';
+    if (v.flags & BAG) want = carrying(k.clips, want);
     if (want !== v.clip) {
       const was = k.clips.get(v.clip);
       const next = k.clips.get(want);
@@ -1896,7 +1904,7 @@ export class Villagers {
       v.clip = want;
       // From a walk into another or a run: on the same foot. Setting off: from feet side by side, on either foot.
       if (next?.dist) v.time = (was?.dist ? v.time / was.duration : PASSING + (v.id & 1) / 2) * next.duration;
-      else if (want === 'Wave' || /^(Idle|Sit|StandUmb)/.test(want)) v.time = 0;
+      else if (/^(Wave|Idle|Sit|StandUmb)/.test(want)) v.time = 0;
     }
     const c = k.clips.get(v.clip);
     if (c && v.clip.startsWith('Talk')) {
@@ -1955,7 +1963,7 @@ export class Villagers {
       const name = own.length ? own[(v.id >> 1) % own.length] : base;
       const c = k.clips.get(name);
       if (!c?.dist) continue;
-      const e = Math.abs(Math.log((c.dist * v.scale) / c.duration / pace)) - (v.clip === name ? 0.05 : 0);
+      const e = Math.abs(Math.log((c.dist * v.scale) / c.duration / pace)) - (v.clip.startsWith(name) ? 0.05 : 0);
       if (e < err) {
         err = e;
         best = name;

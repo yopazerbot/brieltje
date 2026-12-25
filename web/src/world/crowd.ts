@@ -6,6 +6,7 @@ import { HAIR_FRAG, HAIR_SKY, HAIR_VERT_PARS, HAIR_WAY, hairColour, hairLights, 
 import { type Locks, stripsOf } from '../net/hairLocks';
 import { hazed } from '../net/seeThrough';
 import { stickInHand } from './crowdStick';
+import { intoHand, type Carrier } from './villagerHold';
 import { addLimbs, FOLD_FRAG_PARS, FOLD_NORMAL, FOLD_SKY, FOLD_VERT_PARS, foldVert, limbWays, loadFolds } from './clothFolds';
 import { weaveFrag } from './clothWeave';
 import { Faces, headOf, headUniforms, LIFE_CROWD, LIFE_CROWD_PARS } from './crowdLife';
@@ -40,7 +41,7 @@ export interface CrowdBase {
   wrap: number;
   rowW: number;
   /** Per kind (its name): its number, its bones in the picture's order, and how many can be drawn */
-  kinds: Map<string, { bones: string[]; clips: Kind['clips']; room: number }>;
+  kinds: Map<string, { bones: string[]; clips: Kind['clips']; room: number; hold?: Carrier | null }>;
   vertPars: string;
 }
 export interface Look {
@@ -339,8 +340,8 @@ export async function withHair(gltf: GLTF): Promise<GLTF> {
   return gltf;
 }
 
-/** A figure's shape from the file (tools/crowd.py): `bone` gives a bone's number in the bone picture for its name in the file. */
-export function crowdGeometry(src: THREE.Mesh, bone: (name: string) => number): THREE.BufferGeometry {
+/** A figure's shape from the file (tools/crowd.py): `bone` gives a bone's number in the bone picture for its name in the file; `hold`: its arm that carries, if it has one. */
+export function crowdGeometry(src: THREE.Mesh, bone: (name: string) => number, hold?: Carrier | null): THREE.BufferGeometry {
   const from = src.geometry.attributes;
   if (src.userData.kind === 'elder') stickInHand(from.position, from.normal, from.uv1, src.geometry.index!);
   const geo = new THREE.BufferGeometry();
@@ -357,6 +358,7 @@ export function crowdGeometry(src: THREE.Mesh, bone: (name: string) => number): 
     for (let c = 0; c < 4; c++) shade[i * 4 + c] = Math.round(from.color.getComponent(i, c) * 255); // the sky it sees; the rest is the hair's (net/hairLook.ts)
     for (let c = 0; c < 4; c++) ids[i * 4 + c] = map[joint.getComponent(i, c)] ?? 0;
   }
+  if (hold) intoHand(src.userData.kind as string, hold, from.position, from.normal, from.uv1, ids);
   geo.setAttribute('cLock', new THREE.BufferAttribute(shade, 4, true));
   geo.setAttribute('skinIndex', new THREE.BufferAttribute(ids, 4));
   geo.setAttribute('skinWeight', from.skinWeight);
@@ -388,7 +390,7 @@ export async function loadCrowd(base: CrowdBase, renderer: THREE.WebGLRenderer, 
     const kind = src.userData.kind as string;
     const of = base.kinds.get(kind);
     if (!of) continue;
-    const geo = crowdGeometry(src, (b) => of.bones.indexOf(`${kind}_${b}`));
+    const geo = crowdGeometry(src, (b) => of.bones.indexOf(`${kind}_${b}`), of.hold);
     const anim = new THREE.InstancedBufferAttribute(new Float32Array(of.room * 4), 4).setUsage(THREE.DynamicDrawUsage);
     const look = new THREE.InstancedBufferAttribute(new Float32Array(of.room * 4), 4).setUsage(THREE.DynamicDrawUsage);
     geo.setAttribute('aAnim', anim);
