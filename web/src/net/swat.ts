@@ -342,7 +342,7 @@ const BIKE = { out: 0.08, back: 0.045 };
  * `hands` m over the feet, closed round it, and off it on the way (`slack` m). The head tilts back `head` of the lean to
  * look up the ladder. The gun put away.
  */
-const LADDER = { lean: [0.28, 0.1], upright: 0.6, hands: 1.05, slack: 0.03, lift: 0.08, ankle: 0.1, head: 0.6 };
+const LADDER = { lean: [0.28, 0.1], upright: 0.6, hands: 1.05, slack: 0.03, lift: 0.08, ankle: 0.1, head: 0.6, takes: 14 }; // `takes`: how quickly they take hold and let go (1/s)
 /**
  * Going down the play tower's slide (world/playground.ts onSlide): sitting, as a body goes down one (Yoshi, 18 Dec 2026;
  * filmed, the figure went down it in the crouch): the hips `hips` m over the slide, the legs out ahead down its slope
@@ -1667,6 +1667,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
   let stroke = 0; // SWIM: where in the stroke, 0..1
   let lie = 0; // SWIM: how far the body lies forward now (rad)
   let ladW = 0; // LADDER: how much they hold on
+  const ladE = { w: 0, v: 0 };
   let sitW = 0; // SIT: how much they sit on the slide
   let slideY = -Infinity; // SIT: how high the slide was under them (it ends over the ground),
   let seatY = 0; // and what they rise from as they get up
@@ -1919,7 +1920,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
         if (sit.bench) [benchK, benchTop, benchFeet, benchDesk] = [sit.bench.k, sit.bench.top, sit.bench.feet, sit.bench.desk ?? null];
         if (sit.swing) [swingKick, swingA] = [sit.swing.kick, sit.swing.a];
       }
-      ladW += ((lad ? lad.hold : 0) - ladW) * k(10);
+      ladW = settle(ladE, lad ? lad.hold : 0, LADDER.takes, dt);
       if (lad) Object.assign(ladS, { up: lad.up, rung: lad.rung, slant: lad.slant, off: lad.off, rail: lad.rail, grab: lad.grab, top: lad.top, rails: !!lad.rails });
       const inAir = alive && !flying && !riding && !swimming && !lad && !sit && (p.air > 0.2 || (p.air > 0.06 && Math.abs(p.vy) > 1.5));
       const wasInAir = airW > 0.5;
@@ -2311,7 +2312,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       // walked and as they stood still after a stop (measured at 22 m, 19 Dec 2026). It costs nothing to measure (0,145 ms a
       // figure with it, 0,144 without).
       const lockable = ikLegs && alive && !riding && !flying && airW < 0.2 && flyW < 0.2 && swimW < 0.2 && ladW < 0.2 && sitW < 0.2 && !onSeat && deathW < 0.01 && every === 1;
-      lockW += ((lockable ? 1 : 0) - lockW) * k(lockable ? 12 : 25);
+      lockW += ((lockable ? 1 : 0) - lockW) * k(lockable ? 12 : lad ? 8 : 25); // (onto a ladder the foot leaves its place as the other takes a rung)
       const moved = !(Math.hypot(root.matrixWorld.elements[12] - lockAt.x, root.matrixWorld.elements[14] - lockAt.z) < LOCK.leap);
       if (lockW < 0.01 || moved) for (const l of legs) Object.assign(l, { held: false, w: 0, step: -1, lift: 0, toeHeld: false, toeW: 0 });
       Object.assign(lockAt, { x: root.matrixWorld.elements[12], z: root.matrixWorld.elements[14] });
@@ -2484,7 +2485,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       foldY = Infinity; // none, until the legs are placed again (below)
       // Not in water over half a metre deep: past the bed you see a pond goes on down unseen (world/water.ts), so the bed
       // under a foot is over the floor they walk on and would bend the knees. Bit by bit, from a third of a metre.
-      if (ikLegs && p.ground && alive && !riding && !flying && airW < 0.5 && swimW < 0.5 && ladW < 0.5 && sitW < 0.5 && !onSeat && !(sitW > 0.01 && inAir) && wet < 0.5) { // (on a swing's seat, or leapt from it, the feet look for no ground)
+      if (ikLegs && p.ground && alive && !riding && !flying && airW < 0.5 && swimW < 0.5 && ladW < 0.5 && !(lad && lad.hold > 0.5) && sitW < 0.5 && !onSeat && !(sitW > 0.01 && inAir) && wet < 0.5) { // (on a swing's seat, or leapt from it, and from the first rung on, the feet look for no ground)
         const floor = root.matrixWorld.elements[13];
         const bed = 1 - smooth(0.3, 0.5, wet);
         treads = true;
@@ -3610,9 +3611,8 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
           t.grip.onBar(s < 0 ? 'left' : 'right', rope, target, barTurn, 0.031);
           const w = ladW * (1 - smooth(1, 1.15, shoulder.distanceTo(target) / armLengths[s < 0 ? 1 : 0]));
           for (const g of fingers) if (g.left === s < 0) bendFinger(g, 'bar', w * (1 - 0.4 * way));
-          target.lerp(worldPos(arm.wrist, swimA), 1 - w);
           pole.copy(shoulder).addScaledVector(UP, -0.5).addScaledVector(right, s * 0.4).addScaledVector(fwd, -0.3);
-          reach(arm.upper, arm.lower, arm.wrist, target, pole);
+          armTo(arm, target, pole, w);
           barFree.copy(arm.wrist.quaternion);
           alignHand(arm.wrist, barTurn, noTurn);
           arm.wrist.quaternion.slerp(barFree, 1 - w);
