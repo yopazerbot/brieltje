@@ -3,7 +3,7 @@ import { buildMarket, type Market } from './christmasMarket';
 import { binRing, BINS, CHALETS, chaletRing, TABLES, tableRing } from '../../shared/christmasMarket.mjs';
 import { atStall } from '../../shared/marketPeople.mjs';
 import type { World } from './collision';
-import { hotAt, hots, stallShine, stands } from './marketStands';
+import { hotAt, hots, stallShine, stands, wisps } from './marketStands';
 import type { FirFine } from './firFine';
 import type { MarketFine } from './marketFine';
 import type { MarketSounds } from './marketSounds';
@@ -370,7 +370,7 @@ export class Christmas {
       }
     }
     if (this.steam && this.steam !== 'asked') this.steam.update(dt, fine);
-    else hots.n = 0;
+    else hots.n = wisps.n = 0;
   }
 
   /** The tree from close by: grown the first time you are within 90 m of it, shown within 40. */

@@ -1,16 +1,17 @@
 import * as THREE from 'three';
 import { groundNoise } from './groundNoise';
-import { HOT, hots, stands } from './marketStands';
+import { HOT, hots, stands, WISP, wisps } from './marketStands';
 import { paleGrey } from './smoke';
 import { windAt } from './wind';
 
 /**
- * Thin steam over what is hot at the Christmas market: the pot of chocolate, and every full mug, in your hand, a guest's
- * or another player's (world/marketStands.ts `hots` has them, each frame anew). Whoever walks with a mug leaves it behind
- * them. A few wisps at a time from each, soft-edged and torn by a little noise, all in one draw; they light nothing and
- * cost pixels, so Medium and up only (world/christmas.ts brings this in by a dynamic import).
+ * Thin steam over what is hot at the Christmas market: the pot of chocolate, the iron, the pan of fat, and every full mug,
+ * in your hand, a guest's or another player's (world/marketStands.ts `hots` has them, each frame anew); and breath in the
+ * cold (`wisps`). Whoever walks with a mug leaves it behind them. A few wisps at a time from each, soft-edged and torn by a
+ * little noise, all in one draw; they light nothing and cost pixels, so Medium and up only (world/christmas.ts brings this
+ * in by a dynamic import).
  */
-const N = 96;
+const N = 176;
 /** s a wisp lasts, and how many come off a full mug in a second (the pot: half as many again). */
 const LIFE = 1.7, RATE = 4.2;
 
@@ -81,7 +82,19 @@ export class Steam {
     this.mesh.position.set(stands.lamps.value[0], stands.lamps.value[1], (stands.lamps.value[2] + stands.lamps.value[3]) / 2);
   }
 
-  /** Each frame, once whoever holds something hot has said so (`hotAt`). */
+  /** One more, at (x, y, z), off at (vx, vy, vz) m/s. */
+  private wisp(x: number, y: number, z: number, vx: number, vy: number, vz: number, much: number, wide: number): void {
+    const j = this.next, o = this.mesh.position;
+    this.next = (j + 1) % N;
+    this.p.set([x - o.x, y - o.y, z - o.z], j * 3);
+    this.v.set([vx, vy, vz], j * 3);
+    this.age[j] = 0;
+    this.size[j] = 0.026 + wide * 0.42;
+    this.much[j] = much * (0.7 + 0.3 * Math.random());
+    this.own[j] = Math.random();
+  }
+
+  /** Each frame, once whoever holds something hot has said so (`hotAt`), and whoever breathes out (`wispAt`). */
   update(dt: number, on: boolean): void {
     this.frame++;
     const step = Math.min(dt, 0.1), o = this.mesh.position;
@@ -91,20 +104,15 @@ export class Steam {
       if (!s || s.seen < this.frame - 2 || Math.hypot(x - s.x, y - s.y, z - s.z) > 1) this.from.set(id, (s = { x, y, z, due: Math.random(), seen: 0 }));
       s.due += step * RATE * (wide > 0.1 ? 1.5 : 1);
       for (; s.due >= 1; s.due--) {
-        const j = this.next, a = Math.random() * 6.283, r = Math.sqrt(Math.random()) * wide * 0.7;
-        this.next = (j + 1) % N;
-        this.p.set([x + Math.cos(a) * r - o.x, y - o.y, z + Math.sin(a) * r - o.z], j * 3);
+        const a = Math.random() * 6.283, r = Math.sqrt(Math.random()) * wide * 0.7;
         // It rises, and goes a little along with a hand that moves.
         const go = 0.3 / Math.max(step, 1e-3);
-        this.v.set([(x - s.x) * go, 0.13 + 0.09 * Math.random() + wide * 0.35, (z - s.z) * go], j * 3);
-        this.age[j] = 0;
-        this.size[j] = 0.026 + wide * 0.42;
-        this.much[j] = much * (0.7 + 0.3 * Math.random());
-        this.own[j] = Math.random();
+        this.wisp(x + Math.cos(a) * r, y, z + Math.sin(a) * r, (x - s.x) * go, 0.13 + 0.09 * Math.random() + wide * 0.35, (z - s.z) * go, much, wide);
       }
       (s.x = x), (s.y = y), (s.z = z), (s.seen = this.frame);
     }
-    hots.n = 0;
+    for (let i = 0; on && i < wisps.n; i++) this.wisp(...(wisps.at.subarray(i * WISP, (i + 1) * WISP) as unknown as Parameters<Steam['wisp']>));
+    hots.n = wisps.n = 0;
     if (this.from.size > 40) for (const [id, s] of this.from) if (s.seen < this.frame - 2) this.from.delete(id);
     // The wisps themselves, the living ones one after the other.
     const w = windAt(o.x, o.z), [lx, ly, z0, z1] = stands.lamps.value, at = this.at.array, look = this.look.array;

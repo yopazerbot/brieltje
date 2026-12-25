@@ -4,7 +4,7 @@ import { atStall, INSIDE, marketDoing, MARKET_PEOPLE, ORDER, TREATS, type Doing 
 import { villagerPose, type VillagerDef, type VillagerPose, type VillagerSet } from '../../shared/villagers.mjs';
 import { CrowdHands, handPose, handRig, LIGHT_HAND, REAL_HAND, type HandGoal, type HandPose, type HandRig } from './crowdHands';
 import type { BonePicture } from './limpCrowd';
-import { ASK, HAND_OVER, stands, THING } from './marketStands';
+import { ASK, HAND_OVER, stands, THING, wispAt } from './marketStands';
 import { CONE, LADLE, MUG, SKIMMER, toLips, WAFFLE } from './treatModels';
 import { TreatPool, type Thing } from './treatPool';
 
@@ -38,6 +38,8 @@ export interface Guest {
 }
 /** How far off their hands are seen (m). */
 export const SEE = 45;
+/** Their breath is seen from this near (m). */
+const BREATH = 14;
 
 type V3 = THREE.Vector3;
 type Spot = readonly [number, number, number];
@@ -168,6 +170,7 @@ export class MarketPeople {
     if (m.sells !== undefined) left = this.seller(v, m.sells, w, things, st, head);
     else this.guests++, ([left, turn] = this.guest(v, i, h, umbrella, w, things, st, head));
     this.ease(st, w);
+    if (dist < BREATH) this.breathe(v, i, head, st.now);
     const row = this.hands.pose(rig, this.slot++, a, b, mix, st.now, real ? REAL_HAND : LIGHT_HAND);
     for (const side of [0, 1] as const) {
       const thing = things[side];
@@ -175,6 +178,14 @@ export class MarketPeople {
       this.pool.put(thing, _m.multiplyMatrices(inst, this.hands.held[side]), left, turn);
     }
     return row;
+  }
+
+  /** It is cold: every few seconds their breath, out of their mouth the way they look (world/steam.ts). */
+  private breathe(v: Guest, i: number, head: V3, w: HandPose): void {
+    const round = 3.3 + (i % 5) * 0.27, u = mod(this.T + i * 1.37, round), n = Math.floor(u / 0.1);
+    if (u > 1 || n === Math.floor((u - this.dt) / 0.1)) return;
+    const yaw = v.yaw + w.yaw * w.look, [x, z] = [Math.sin(yaw), Math.cos(yaw)], lean = 0.55 * Math.sin(w.lean), out = 0.1 * v.scale, fast = 0.5 + 0.3 * Math.random();
+    wispAt(head.x + Math.sin(v.yaw) * lean + x * out, head.y - 0.075 * v.scale - 0.4 * w.lean * lean, head.z + Math.cos(v.yaw) * lean + z * out, x * fast, 0.04 + fast * Math.sin(w.pitch * w.look - 0.12), z * fast, 1.1 * Math.sin(Math.PI * Math.min(1, u + 0.15)), 0.045);
   }
 
   end(): void {

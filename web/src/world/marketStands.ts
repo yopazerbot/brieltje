@@ -31,6 +31,11 @@ export function hotAt(id: number, x: number, y: number, z: number, much: number,
   (a[k] = x), (a[k + 1] = y), (a[k + 2] = z), (a[k + 3] = much), (a[k + 4] = wide), (a[k + 5] = id);
   hots.n++;
 }
+/** Breath in the cold, a wisp at a time, for world/steam.ts: x, y, z, its way (m/s), how much, how wide (m). */
+export const WISP = 8, wisps = { at: new Float32Array(32 * WISP), n: 0 };
+export function wispAt(x: number, y: number, z: number, vx: number, vy: number, vz: number, much: number, wide: number): void {
+  if (wisps.n < 32) wisps.at.set([x, y, z, vx, vy, vz, much, wide], WISP * wisps.n++);
+}
 /** What each number of TREATS (shared/marketPeople.mjs) is in the hand. */
 export const THING: readonly (Thing | null)[] = [null, 'mug', 'waffle', 'cone', 'candle', 'bauble'];
 /** Where things change hands over a counter's edge: along it from its middle, up from the ground, out of it (m). */

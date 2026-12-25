@@ -3,7 +3,7 @@ import { BINS, TABLES } from '../../shared/christmasMarket.mjs';
 import { CHALETS } from '../../shared/christmasMarket.mjs';
 import { atStall, TREATS } from '../../shared/marketPeople.mjs';
 import { beforeStall, counterAt, readTreat, type Held } from '../../shared/treats.mjs';
-import { ASK_S, HAND_OVER, stands, THING } from '../world/marketStands';
+import { ASK_S, HAND_OVER, stands, THING, wispAt } from '../world/marketStands';
 import { MUG, toLips, WAFFLE } from '../world/treatModels';
 import { TreatPool, type Thing } from '../world/treatPool';
 import type { Holding } from './held';
@@ -219,6 +219,8 @@ export class Treats {
   private pools: [TreatPool, TreatPool] | null = null;
   private made = false;
   private clock = 0;
+  /** s since your last sip: its warmth goes out with your breath */
+  private warm = 9;
 
   constructor() {
     this.group.name = 'treats-held';
@@ -435,8 +437,17 @@ export class Treats {
     h.bob += dt * Math.min(9, pace * 3.6 + 0.9);
     if (h.step(dt, this.ask ? (this.ask.t > ASK_S.out - 0.75 ? 1 : 0) : h.has || (this.down && this.down.t < DOWN.at + 0.2) ? 1 : 0)) {
       h.left--;
+      this.warm = 0;
       this.send({ t: 'treat', do: 'sip' });
       this.heard(h, 1);
+    }
+    // Then you breathe out, warm into the cold (world/steam.ts), as you see it yourself.
+    const was = Math.floor(this.warm * 11);
+    this.warm += dt;
+    if (h.eyes && this.warm > 1.1 && this.warm < 2.1 && Math.floor(this.warm * 11) > was) {
+      _p.copy(camera).addScaledVector(_fwd, LIPS[2]).addScaledVector(_up, LIPS[1]);
+      const fast = 0.45 + 0.25 * Math.random();
+      wispAt(_p.x, _p.y, _p.z, _fwd.x * fast, _fwd.y * fast + 0.03, _fwd.z * fast, 0.7 * Math.sin(Math.PI * (this.warm - 1.1)), 0.035);
     }
     this.draw(camera);
     for (const [name, o] of this.others) if (this.clock - o.at > 1) this.others.delete(name);
