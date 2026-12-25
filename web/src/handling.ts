@@ -1,0 +1,203 @@
+/**
+ * What a gun's parts sound like in your hands, worked out sample by sample (25 Dec 2026). A reload was two to four short
+ * beeps, the pump and the bolt two more, and changing guns or bringing one up made no sound at all. Now every part that is
+ * let go, slid or pushed home is struck: a burst of a millisecond or two into the tones of what it is made of, a little
+ * bounce after it, and the weight of it under it. The hands and the clothes are heard as well.
+ *
+ * Pure numbers in here (handling.test.mjs); how they are kept and played: handlingSound.ts.
+ */
+export const RATE = 32000;
+
+/** What it is made of: its tones (Hz, how long each rings (s), how loud). None of them in tune with another, as in a real part. */
+const STUFF = {
+  /** Small steel: a slide, a catch, a firing pin */
+  steel: [[1870, 0.016, 0.55], [2960, 0.02, 0.85], [4390, 0.017, 0.75], [6320, 0.012, 0.5], [8870, 0.008, 0.3]],
+  /** Heavy steel: a bolt, a pump */
+  heavy: [[930, 0.02, 0.8], [1690, 0.024, 0.85], [2810, 0.021, 0.7], [4270, 0.015, 0.45], [6890, 0.009, 0.25]],
+  /** A magazine, a stock: hard plastic, dull */
+  hard: [[410, 0.009, 1], [870, 0.008, 0.85], [1580, 0.006, 0.55], [2840, 0.004, 0.35]],
+  /** A tube: hollow */
+  tube: [[205, 0.05, 1], [436, 0.04, 0.8], [905, 0.026, 0.5], [1790, 0.014, 0.3]],
+  /** A shell's brass and plastic */
+  shell: [[1240, 0.008, 0.8], [2390, 0.011, 0.7], [3870, 0.009, 0.5], [5940, 0.006, 0.3]],
+} as const satisfies Record<string, readonly (readonly [number, number, number])[]>;
+type Stuff = keyof typeof STUFF;
+
+/** Struck: `at` s in, what, how hard; `low`: the weight under it (Hz). */
+interface Hit { at: number; hit: Stuff; loud: number; low?: number }
+/** Sliding for `len` s: the noise of it goes from `from` to `to` Hz, `rough` 0 smooth .. 1 in teeth. */
+interface Slide { at: number; slide: number; from: number; to: number; loud: number; rough?: number }
+/** Clothes and a strap, for `len` s. */
+interface Cloth { at: number; cloth: number; loud: number }
+type Made = Hit | Slide | Cloth;
+
+/** Each thing the hands do to a gun: what sounds, from when it begins. `home`: s in at which it is where it goes. */
+export const PARTS = {
+  /** The magazine's catch pressed */
+  catch: { home: 0.004, made: [{ at: 0, hit: 'steel', loud: 0.28 }, { at: 0.005, hit: 'hard', loud: 0.24 }] },
+  /** The magazine slides out and falls free */
+  magOut: { home: 0.09, made: [{ at: 0, slide: 0.085, from: 1900, to: 950, loud: 0.3, rough: 0.5 }, { at: 0.088, hit: 'hard', loud: 0.42, low: 230 }] },
+  /** The new one goes up into it and catches */
+  magIn: { home: 0.115, made: [{ at: 0, cloth: 0.11, loud: 0.16 }, { at: 0.03, slide: 0.08, from: 900, to: 2100, loud: 0.34, rough: 0.6 }, { at: 0.112, hit: 'hard', loud: 1, low: 165 }, { at: 0.121, hit: 'steel', loud: 0.42 }] },
+  /** The pistol's slide let go: forward and shut */
+  slideHome: { home: 0.026, made: [{ at: 0, slide: 0.024, from: 2600, to: 4200, loud: 0.3 }, { at: 0.024, hit: 'steel', loud: 0.95, low: 240 }, { at: 0.036, hit: 'steel', loud: 0.3 }] },
+  /** The rifle's bolt let go */
+  boltGo: { home: 0.034, made: [{ at: 0, hit: 'hard', loud: 0.35 }, { at: 0.006, slide: 0.026, from: 1700, to: 3000, loud: 0.34 }, { at: 0.032, hit: 'heavy', loud: 1, low: 190 }, { at: 0.045, hit: 'steel', loud: 0.36 }] },
+  /** The sniper rifle's bolt: up and back */
+  boltBack: { home: 0.19, made: [{ at: 0, hit: 'steel', loud: 0.36 }, { at: 0.05, slide: 0.13, from: 1500, to: 2700, loud: 0.34, rough: 0.35 }, { at: 0.186, hit: 'heavy', loud: 0.6, low: 210 }] },
+  /** and forward and down */
+  boltHome: { home: 0.21, made: [{ at: 0, slide: 0.12, from: 2500, to: 1500, loud: 0.34, rough: 0.35 }, { at: 0.12, hit: 'heavy', loud: 0.66, low: 190 }, { at: 0.208, hit: 'steel', loud: 0.55, low: 260 }] },
+  /** The shotgun's pump back, and home */
+  pumpBack: { home: 0.09, made: [{ at: 0, slide: 0.086, from: 800, to: 1900, loud: 0.46, rough: 0.7 }, { at: 0.087, hit: 'heavy', loud: 0.85, low: 150 }, { at: 0.102, hit: 'shell', loud: 0.24 }] },
+  pumpHome: { home: 0.08, made: [{ at: 0, slide: 0.076, from: 1800, to: 900, loud: 0.42, rough: 0.7 }, { at: 0.077, hit: 'heavy', loud: 1, low: 140 }, { at: 0.09, hit: 'hard', loud: 0.4 }] },
+  /** A shell pushed into the tube under the barrel */
+  shell: { home: 0.08, made: [{ at: 0, cloth: 0.07, loud: 0.1 }, { at: 0.012, slide: 0.062, from: 1100, to: 2300, loud: 0.3, rough: 0.8 }, { at: 0.074, hit: 'shell', loud: 0.6 }, { at: 0.082, hit: 'hard', loud: 0.55, low: 210 }] },
+  /** A rocket slid into the tube on your shoulder, and home */
+  rocket: { home: 0.5, made: [{ at: 0, hit: 'tube', loud: 0.3 }, { at: 0.02, slide: 0.46, from: 420, to: 900, loud: 0.42, rough: 0.4 }, { at: 0.49, hit: 'tube', loud: 1, low: 92 }, { at: 0.52, hit: 'steel', loud: 0.34 }] },
+  /** The grenade launcher: its latch, the barrel fallen open, a grenade in, and shut */
+  latch: { home: 0.006, made: [{ at: 0, hit: 'steel', loud: 0.5 }, { at: 0.008, hit: 'hard', loud: 0.3 }] },
+  open: { home: 0.02, made: [{ at: 0, hit: 'tube', loud: 0.55, low: 130 }, { at: 0.012, hit: 'heavy', loud: 0.3 }] },
+  grenade: { home: 0.13, made: [{ at: 0, slide: 0.12, from: 700, to: 420, loud: 0.34, rough: 0.2 }, { at: 0.122, hit: 'tube', loud: 0.75, low: 150 }] },
+  shut: { home: 0.006, made: [{ at: 0, hit: 'tube', loud: 0.8, low: 112 }, { at: 0.004, hit: 'heavy', loud: 0.8 }, { at: 0.02, hit: 'steel', loud: 0.36 }] },
+  /** The laser rifle's cell out, and the new one seated */
+  cellOut: { home: 0.06, made: [{ at: 0, hit: 'hard', loud: 0.3 }, { at: 0.004, slide: 0.05, from: 2300, to: 1300, loud: 0.2 }, { at: 0.056, hit: 'hard', loud: 0.4, low: 260 }] },
+  cellIn: { home: 0.07, made: [{ at: 0, slide: 0.06, from: 1300, to: 2500, loud: 0.22 }, { at: 0.064, hit: 'hard', loud: 0.85, low: 200 }, { at: 0.078, hit: 'steel', loud: 0.3 }] },
+  /** The trigger on an empty chamber */
+  empty: { home: 0.002, made: [{ at: 0, hit: 'steel', loud: 0.5 }, { at: 0.001, hit: 'heavy', loud: 0.22 }] },
+  /** A gun put away; another one taken up: a light one, one with a stock, a tube */
+  away: { home: 0.12, made: [{ at: 0, cloth: 0.24, loud: 0.42 }, { at: 0.03, hit: 'hard', loud: 0.16 }] },
+  light: { home: 0.1, made: [{ at: 0, cloth: 0.16, loud: 0.3 }, { at: 0.085, hit: 'hard', loud: 0.42, low: 260 }, { at: 0.15, hit: 'steel', loud: 0.24 }, { at: 0.158, hit: 'steel', loud: 0.12 }] },
+  stock: { home: 0.12, made: [{ at: 0, cloth: 0.22, loud: 0.4 }, { at: 0.09, hit: 'hard', loud: 0.6, low: 185 }, { at: 0.14, hit: 'steel', loud: 0.14 }, { at: 0.171, hit: 'heavy', loud: 0.2 }, { at: 0.2, hit: 'steel', loud: 0.1 }] },
+  tube: { home: 0.16, made: [{ at: 0, cloth: 0.3, loud: 0.5 }, { at: 0.13, hit: 'tube', loud: 0.5, low: 110 }, { at: 0.19, hit: 'hard', loud: 0.3 }] },
+  /** Up to the eye, and down again */
+  up: { home: 0.09, made: [{ at: 0, cloth: 0.15, loud: 0.26 }, { at: 0.085, hit: 'hard', loud: 0.12 }] },
+  down: { home: 0.08, made: [{ at: 0, cloth: 0.14, loud: 0.17 }] },
+} as const satisfies Record<string, { home: number; made: readonly Made[] }>;
+export type Part = keyof typeof PARTS;
+
+/** The same row of numbers (0..1) for the same seed. */
+function row(seed: number): () => number {
+  let s = (seed * 2654435761) >>> 0 || 1;
+  return () => {
+    s ^= s << 13;
+    s >>>= 0;
+    s ^= s >>> 17;
+    s ^= s << 5;
+    s >>>= 0;
+    return s / 4294967296;
+  };
+}
+
+/** A two-pole band of `f` Hz, `q` narrow, over noise that changes its place as it goes. */
+function band(out: Float32Array, from: number, to: number, each: (k: number) => { f: number; q: number; loud: number }, rand: () => number): void {
+  let y1 = 0, y2 = 0, x1 = 0, x2 = 0, b0 = 0, a1 = 0, a2 = 0, loud = 0;
+  for (let i = from; i < to && i < out.length; i++) {
+    if ((i - from) % 16 === 0) {
+      const s = each((i - from) / (to - from));
+      const w = (2 * Math.PI * Math.min(s.f, RATE * 0.45)) / RATE;
+      const al = Math.sin(w) / (2 * s.q);
+      b0 = al / (1 + al);
+      a1 = (-2 * Math.cos(w)) / (1 + al);
+      a2 = (1 - al) / (1 + al);
+      loud = s.loud;
+    }
+    const x = rand() * 2 - 1;
+    const y = b0 * (x - x2) - a1 * y1 - a2 * y2;
+    x2 = x1;
+    x1 = x;
+    y2 = y1;
+    y1 = y;
+    out[i] += y * loud;
+  }
+}
+
+function strike(out: Float32Array, h: Hit, tune: number, rand: () => number): void {
+  // The part itself, and once more a hundredth of a second later: it bounces.
+  for (const [late, share] of [[0, 1], [0.007 + rand() * 0.008, 0.26]]) {
+    const from = Math.round((h.at + late) * RATE);
+    const loud = h.loud * share;
+    for (const [hz, rings, level] of STUFF[h.hit]) {
+      const f = hz * tune * (0.985 + rand() * 0.03);
+      const w = (2 * Math.PI * f) / RATE;
+      const fade = Math.exp(-1 / (rings * RATE));
+      const n = Math.min(out.length - from, Math.ceil(rings * RATE * 6));
+      const turn = rand() * 6.283;
+      let e = level * loud * 0.24;
+      for (let i = 0; i < n; i++) {
+        out[from + i] += Math.sin(w * i + turn) * e * Math.min(1, i / 10);
+        e *= fade;
+      }
+    }
+    // The touch itself: a millisecond and a half of noise.
+    const tap = Math.round(RATE * 0.0016);
+    for (let i = 0; i < tap && from + i < out.length; i++) out[from + i] += (rand() * 2 - 1) * Math.sin((Math.PI * i) / tap) * 0.4 * loud;
+  }
+  if (!h.low) return;
+  const from = Math.round(h.at * RATE);
+  const n = Math.min(out.length - from, Math.round(RATE * 0.07));
+  let turn = 0;
+  for (let i = 0; i < n; i++) {
+    turn += (2 * Math.PI * h.low * (1 - 0.4 * (i / n))) / RATE;
+    out[from + i] += Math.sin(turn) * 0.42 * h.loud * Math.min(1, i / 40) * Math.exp(-i / (RATE * 0.017));
+  }
+}
+
+/** One part, `RATE` samples a second, -1..1; `seed`: another take of it, a shade higher or lower. */
+export function noise(part: Part, seed: number): Float32Array<ArrayBuffer> {
+  const made: readonly Made[] = PARTS[part].made;
+  const rand = row(seed + 1);
+  for (let i = 0; i < 4; i++) rand();
+  const tune = 0.95 + rand() * 0.1;
+  const len = Math.max(...made.map((m) => m.at + ('slide' in m ? m.slide + 0.01 : 'cloth' in m ? m.cloth + 0.01 : m.hit === 'tube' ? 0.24 : 0.14)));
+  const out = new Float32Array(Math.ceil(len * RATE));
+  for (const m of made) {
+    const from = Math.round(m.at * RATE);
+    if ('hit' in m) strike(out, m, tune, rand);
+    else if ('slide' in m) {
+      // Faster towards its end; in teeth, it goes by jerks.
+      let jerk = 1;
+      band(out, from, from + Math.round(m.slide * RATE), (k) => {
+        if (rand() < 0.3) jerk = 1 - (m.rough ?? 0) * rand();
+        return { f: m.from + (m.to - m.from) * k, q: 1.6, loud: m.loud * jerk * Math.sin(Math.PI * Math.min(1, k * 1.15 + 0.02)) ** 0.7 };
+      }, rand);
+    } else {
+      const folds = 9 + rand() * 6;
+      const start = rand() * 6;
+      band(out, from, from + Math.round(m.cloth * RATE), (k) => ({ f: 1500 + 900 * Math.sin(k * 5 + start), q: 0.6, loud: m.loud * 0.5 * Math.sin(Math.PI * k) * (0.55 + 0.45 * Math.sin(k * folds + start)) }), rand);
+    }
+  }
+  const last = Math.round(RATE * 0.006);
+  for (let i = 0; i < last; i++) out[out.length - 1 - i] *= i / last;
+  return out;
+}
+
+/** What is heard when: the part, and `at` s from now (where it begins). */
+export interface Work { at: number; part: Part }
+const home = (part: Part, at: number): Work => ({ part, at: Math.max(0, at - PARTS[part].home) });
+
+/**
+ * A reload of `time` s of gun `w`, in step with the hands (weapon.ts animateParts): `empty`: nothing was left in it, so the
+ * pistol's slide and the rifle's bolt are let go at the end. Others' figures reload in the same steps (net/swat.ts RELOAD).
+ */
+export function reloading(w: string, time: number, empty: boolean): Work[] {
+  const at = (p: number, part: Part) => home(part, p * time);
+  const mag = [at(0.12, 'catch'), at(0.2, 'magOut'), at(0.64, 'magIn')];
+  if (w === 'pistol') return empty ? [...mag, at(0.8, 'slideHome')] : mag;
+  if (w === 'rifle') return empty ? [...mag, at(0.78, 'boltGo')] : mag;
+  if (w === 'sniper') return [...mag, at(0.815, 'boltBack'), at(0.9, 'boltHome')];
+  if (w === 'shotgun') return [0, 1, 2, 3].map((k) => at(0.1 + 0.18 * k + 0.099, 'shell'));
+  if (w === 'bazooka') return [at(0.62, 'rocket')];
+  if (w === 'launcher') return [at(0.06, 'latch'), at(0.2, 'open'), at(0.72, 'grenade'), at(0.9, 'shut')];
+  if (w === 'laser') return [at(0.12, 'catch'), at(0.2, 'cellOut'), at(0.64, 'cellIn')];
+  return [];
+}
+
+/** After a shot the pump or the bolt is worked by hand, `delay` s between two shots (weapon.ts animateParts). */
+export function worked(w: string, delay: number): Work[] {
+  if (w === 'shotgun') return [home('pumpBack', delay * 0.35), home('pumpHome', delay * 0.68)];
+  if (w === 'sniper') return [home('boltBack', delay * 0.75 * 0.46), home('boltHome', delay * 0.75 * 0.8)];
+  return [];
+}
+
+/** Taking up gun `w`: the other one goes away first. */
+export const taken = (w: string): Work[] => [{ at: 0, part: 'away' }, { at: 0.1, part: w === 'pistol' ? 'light' : w === 'bazooka' || w === 'launcher' ? 'tube' : 'stock' }];

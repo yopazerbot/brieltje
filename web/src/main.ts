@@ -1843,6 +1843,7 @@ avatars.setCasual(menu.playing === 'explore'); // no fight: everyday clothes, fo
 officerShaders.compile = precompile;
 limpWorld(world);
 scene.add(avatars.group);
+avatars.onHands = (at, what, w) => weapon.remoteHands(at.clone().setY(at.y + 1.2), what, w); // another's reload, close by
 avatars.onStep = (_name, at, speed) => {
   const ground = world.groundAt(at.x, at.z, at.y + 0.3, 0.6);
   const wet = wetGround(at.x, at.z, ground); // in a pond or ditch: a splash (world/water.ts)

@@ -17,6 +17,8 @@ import type { Pass } from './blows';
 import { Climb } from './camWeight';
 import { strideSide, strideUp } from './viewMotion';
 import { loudness, PRECISE_M, reachOf, Voices } from './shotVoices';
+import { reloading, taken, type Work, worked } from './handling';
+import { hands, prepare, ready } from './handlingSound';
 
 /**
  * "Action" mode: first-person hands holding a pistol, rifle, shotgun or
@@ -729,6 +731,12 @@ const VOICE: Record<WeaponId, { len: number; f0: number; f1: number; thump: numb
   launcher: { len: 0.32, f0: 1100, f1: 110, thump: 92, gain: 0.8 }, // a hollow thump: no crack (sound)
   laser: { len: 0.12, f0: 3000, f1: 600, thump: 90, gain: 0.4 }, // only its low thump comes from here: the zap is its own (sound)
 };
+/** How loud your hands on the gun are, the loudest of it about as a running step; and how far off (m) another's are heard. */
+const HANDS = 0.36;
+const HANDS_FAR = 16;
+const EMPTY: readonly Work[] = [{ at: 0, part: 'empty' }];
+const RAISED: readonly Work[] = [{ at: 0, part: 'up' }];
+const LOWERED: readonly Work[] = [{ at: 0, part: 'down' }];
 /** The rocket's explosion. */
 const BOOM = { len: 1.6, f0: 2400, f1: 50, thump: 42, gain: 1.0 };
 /**
@@ -1082,6 +1090,10 @@ export class Weapon {
   private bullets: { pos: THREE.Vector3; vel: THREE.Vector3; left: number; clear: number; pass: { free: number; left: number } }[] = [];
   /** How long the reload under way takes in all (s) */
   private reloadTime = 1;
+  /** What your hands are doing to the gun, heard: how to break it off; and the laser rifle's new cell powering up */
+  private working: (() => void) | null = null;
+  private charging: GainNode | null = null;
+  private aimed = false;
   /** How far the reload under way has got (0 to 1), or null: your figure's reload (net/swat.ts RELOAD). */
   get reloadDone(): number | null {
     return this.reloading > 0 && this.reloadTime > 0 ? Math.min(1, Math.max(0, 1 - this.reloading / this.reloadTime)) : null;
@@ -1214,7 +1226,10 @@ export class Weapon {
     this.bigMags = new Set(ammo.filter((w): w is WeaponId => w in SPECS));
     if (fresh && fresh in SPECS) {
       this.ammo[fresh as WeaponId] = this.magOf(fresh as WeaponId);
-      if (fresh === this.current) this.reloading = 0;
+      if (fresh === this.current) {
+        this.reloading = 0;
+        this.stopWork();
+      }
     }
     for (const w of WEAPON_IDS) this.ammo[w] = Math.min(this.ammo[w], this.magOf(w));
     this.scopeOn = scope;
@@ -1292,6 +1307,7 @@ export class Weapon {
    * down whenever it came back.
    */
   private settle(): void {
+    this.stopWork();
     this.bullets.length = 0;
     this.kickDebt = this.recover = this.selfPitch = 0;
     this.climb.clear();
@@ -1378,13 +1394,14 @@ export class Weapon {
       this.bloom[w] = 0;
     }
     this.reloading = 0;
+    this.stopWork();
     this.heat = this.venting = 0; // the laser rifle cool again
   }
 
   /** Back to just the pistol (after dying), plus `extra` (the admin's bazooka). */
   resetLoadout(extra: WeaponId[] = []): void {
     this.owned = new Set(['pistol', ...extra]);
-    this.select('pistol');
+    this.select('pistol', true);
     this.refill();
     this.settle();
   }
@@ -1400,7 +1417,7 @@ export class Weapon {
    */
   setOwned(list: string[]): void {
     this.owned = new Set<WeaponId>(['pistol', ...list.filter((w): w is WeaponId => w in SPECS)]);
-    if (!this.owned.has(this.current)) this.select('pistol');
+    if (!this.owned.has(this.current)) this.select('pistol', true);
   }
 
   /** The admin's weapons: carried by the admin and when playing alone, by nobody else. */
@@ -1409,7 +1426,7 @@ export class Weapon {
       if (on) this.owned.add(w);
       else this.owned.delete(w);
     }
-    if (!this.owned.has(this.current)) this.select('pistol');
+    if (!this.owned.has(this.current)) this.select('pistol', true);
   }
 
   /** A rocket or grenade exploding at `at` (anyone's): a long rumble. In paintball the splash makes its own sound (effects.ts). */
@@ -1436,8 +1453,31 @@ export class Weapon {
     this.select(w);
   }
 
-  select(w: WeaponId): void {
+  /** What your hands do to the gun is heard as they do it (handling.ts); broken off when you do something else with it. */
+  private work(works: readonly Work[]): void {
+    this.stopWork();
+    if (this.enabled) this.working = hands(works, HANDS);
+  }
+
+  private stopWork(): void {
+    this.working?.();
+    this.charging?.disconnect();
+    this.working = this.charging = null;
+  }
+
+  /** What another's hands do, close by: reloading, taking up another gun, or the pump and the bolt after a shot. */
+  remoteHands(at: THREE.Vector3, what: 'reload' | 'take' | 'shot', w: WeaponId): void {
+    const s = SPECS[w];
+    if (!s || at.distanceTo(this.camera.getWorldPosition(_eye)) > HANDS_FAR) return;
+    hands(what === 'reload' ? reloading(w, s.reload * 0.9, false) : what === 'take' ? taken(w) : worked(w, s.delay), HANDS * 1.4, at);
+  }
+
+  /** `quiet`: no sound of it (a new start, not your own choice). */
+  select(w: WeaponId, quiet = false): void {
     if (!this.owned.has(w) || w === this.current) return;
+    if (quiet) this.stopWork();
+    else this.work(taken(w));
+    ready([...reloading(w, 1, true), ...worked(w, 1), ...taken(w)].map((q) => q.part));
     this.previous = this.current;
     this.current = w;
     this.reloading = 0;
@@ -1470,7 +1510,8 @@ export class Weapon {
       const quick = this.ammo[this.current] > 0 && this.current !== 'shotgun' && this.current !== 'bazooka' && !this.spec.lob;
       this.reloadTime = this.spec.reload * (quick ? 0.8 : 1);
       this.reloading = this.reloadTime;
-      this.sound('reload');
+      this.work(reloading(this.current, this.reloadTime, this.ammo[this.current] === 0));
+      if (this.current === 'laser') this.charging = this.sound('cell'); // the new cell powering up
     }
   }
 
@@ -1486,7 +1527,7 @@ export class Weapon {
     if (!this.enabled || this.cooldown > 0 || this.reloading > 0) return null;
     if (this.venting > 0 && spec.beam) return null; // the laser rifle venting its heat: it won't fire until it is done
     if (this.ammo[this.current] === 0) {
-      this.sound('empty');
+      hands(EMPTY, HANDS);
       this.cooldown = 0.25;
       this.reload();
       return null;
@@ -1511,6 +1552,7 @@ export class Weapon {
     }
     if (this.current === 'pistol' || this.current === 'rifle') this.onEject(this.current);
     this.sound('shot');
+    if (spec.delay > 0.5 && worked(this.current, 1).length) this.work(worked(this.current, spec.delay)); // the pump, the bolt
 
     if (spec.rocket) {
       // No bullets: the rocket flies to whatever is under the crosshair (or as far as it goes).
@@ -1865,6 +1907,11 @@ export class Weapon {
     if (!this.enabled) return;
     const spec = this.spec;
     this.clock += dt;
+    prepare();
+    if (aiming !== this.aimed && this.reloading <= 0) {
+      this.aimed = aiming; // the gun up to your eye, or down again: your sleeve and the strap
+      hands(aiming ? RAISED : LOWERED, HANDS);
+    }
     this.fly(dt);
     const cycleBefore = this.cycleTime;
     this.cycleTime = Math.max(0, this.cycleTime - dt);
@@ -2019,11 +2066,8 @@ export class Weapon {
     }
     this.animateParts(m, p);
     if (this.shown === 'laser') this.lightLaser(m);
-    // Pump or bolt worked: its click, and the spent case comes out.
-    if ((this.current === 'shotgun' || this.current === 'sniper') && cycleBefore > spec.delay * 0.6 && this.cycleTime <= spec.delay * 0.6) {
-      this.sound('cycle');
-      this.onEject(this.current);
-    }
+    // Pump or bolt back: the spent case comes out.
+    if ((this.current === 'shotgun' || this.current === 'sniper') && cycleBefore > spec.delay * 0.64 && this.cycleTime <= spec.delay * 0.64) this.onEject(this.current);
 
     m.root.visible = !this.scoped && !this.hiddenFlag;
     // The same size on screen whatever the field of view: the view model is stretched across the view
@@ -2312,6 +2356,7 @@ export class Weapon {
     const ref = shotRef(w);
     const far = at.distanceTo(this.camera.getWorldPosition(_eye));
     if (far > reachOf(ref)) return;
+    if (volume === 1) this.remoteHands(at, 'shot', w); // their pump or bolt after it
     const loud = loudness(far, ref, volume);
     if (!remoteVoices.admit(loud, ctx.currentTime)) return;
     const master = this.sound('shot', volume, at, w, VOICE[w], far <= PRECISE_M);
@@ -2324,7 +2369,7 @@ export class Weapon {
 
   /** Short sounds made in code, and recorded shots where there are (src/recordings.ts). */
   /** `precise`: placed with HRTF (near by), else with equalpower panning. The sound's own gain, to silence it (null: none played). */
-  private sound(kind: 'shot' | 'empty' | 'reload' | 'cycle' | 'throw' | 'vent' | 'tick', volume = 1, at?: THREE.Vector3, w: WeaponId = this.current, voice = VOICE[w], precise = true): GainNode | null {
+  private sound(kind: 'shot' | 'throw' | 'vent' | 'tick' | 'cell', volume = 1, at?: THREE.Vector3, w: WeaponId = this.current, voice = VOICE[w], precise = true): GainNode | null {
     const ctx = sound.context();
     const dest = at ? sound.at(at.x, at.y, at.z, shotRef(w), precise, kind === 'shot' ? 'loud' : 'walls') : sound.out();
     if (!ctx || !dest) return null;
@@ -2336,8 +2381,8 @@ export class Weapon {
     if (street) master.connect(street);
     const out = ctx.createGain();
     out.connect(master);
-    if ((kind === 'shot' && w === 'laser' && voice === VOICE.laser) || kind === 'vent' || kind === 'tick') {
-      laserSound(ctx, out, t, kind, at ? at.distanceTo(this.camera.getWorldPosition(new THREE.Vector3())) : 0);
+    if ((kind === 'shot' && w === 'laser' && voice === VOICE.laser) || kind === 'vent' || kind === 'tick' || kind === 'cell') {
+      laserSound(ctx, out, kind === 'cell' ? t + 0.72 * this.reloadTime : t, kind, at ? at.distanceTo(this.camera.getWorldPosition(new THREE.Vector3())) : 0);
     } else if (kind === 'shot' && paintball.on) {
       // Paintball's pop: a puff of air through a band of noise, a soft thump, and a hiss after it.
       const p = POP[w];
@@ -2434,7 +2479,7 @@ export class Weapon {
         tail.connect(low).connect(tailGain).connect(out);
         tail.start(t0 + 0.03);
       }
-    } else if (kind === 'throw') {
+    } else {
       // The pin's click, then a short whoosh rising in pitch (a paint balloon: only the whoosh).
       const buf = ctx.createBuffer(1, ctx.sampleRate * 0.35, ctx.sampleRate);
       const data = buf.getChannelData(0);
@@ -2459,32 +2504,6 @@ export class Weapon {
       pin.connect(pg).connect(master);
       pin.start(t);
       pin.stop(t + 0.04);
-    } else {
-      // Clicks: empty, the pump or bolt, and in a reload what the hands do (animateParts): the magazine
-      // out and home (and the pistol's slide closing, the sniper's bolt), each shell, the rocket.
-      const r = this.spec.reload;
-      const reload: Record<WeaponId, number[][]> = {
-        pistol: [[0.13 * r, 500], [0.64 * r, 700], [0.78 * r, 900]],
-        rifle: [[0.13 * r, 500], [0.64 * r, 700]],
-        shotgun: [0.18, 0.36, 0.54, 0.72].map((s) => [s * r, 650]),
-        sniper: [[0.13 * r, 500], [0.64 * r, 700], [0.8 * r, 420], [0.9 * r, 620]],
-        bazooka: [[0.62 * r, 400]],
-        launcher: [[0.06 * r, 950], [0.19 * r, 260], [0.7 * r, 520], [0.89 * r, 340]], // the latch, the barrel dropping open, the grenade in, shut
-        laser: [[0.1 * r, 1150], [0.15 * r, 380], [0.62 * r, 300], [0.66 * r, 760]], // the cell's latch, it drops out, the new one seated and locked
-      };
-      const clicks = kind === 'empty' ? [[0, 900]] : kind === 'cycle' ? [[0, 420], [0.12, 620]] : reload[this.current];
-      for (const [at2, f] of clicks) {
-        const click = ctx.createOscillator();
-        click.type = 'square';
-        click.frequency.setValueAtTime(f, t + at2);
-        const g = ctx.createGain();
-        g.gain.setValueAtTime(0.12, t + at2);
-        g.gain.exponentialRampToValueAtTime(0.001, t + at2 + 0.05);
-        click.connect(g).connect(master);
-        click.start(t + at2);
-        click.stop(t + at2 + 0.06);
-      }
-      if (kind === 'reload' && this.current === 'laser') laserSound(ctx, master, t + 0.72 * r, 'cell', 0); // the new cell powering up
     }
     return master;
   }

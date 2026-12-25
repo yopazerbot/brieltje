@@ -458,6 +458,8 @@ interface Avatar {
   hiddenAt: number;
   /** When their reload began (ms, performance.now; -1: none): its progress for the figure (swat.ts RELOAD) */
   reloadAt: number;
+  /** The gun last seen in their hands ('' none yet) */
+  held: string;
   /** Out of sight (inside a home this page has no right to, the server says): not drawn, not hit, until a state comes */
   away?: boolean;
   /** Their part in a party game, its ring and its word (see Role) */
@@ -514,6 +516,8 @@ export class Avatars {
   readonly group = new THREE.Group();
   /** A footstep of another player at their feet (speed in m/s) */
   onStep: (name: string, at: THREE.Vector3, speed: number) => void = () => {};
+  /** One begins to reload, or takes up another gun (weapon.ts remoteHands) */
+  onHands: (at: THREE.Vector3, what: 'reload' | 'take', w: WeaponId) => void = () => {};
   /** The height of the ground under a point (m), looking down from `y`: for jumps, falls and the shadow patch. */
   groundAt: ((x: number, z: number, y: number) => number) | null = null;
   /** Whether someone with their feet at (x, y, z) is out of their depth in a pond or ditch (main.ts): they swim */
@@ -780,7 +784,7 @@ export class Avatars {
     this.group.add(root);
     this.boxes = null;
     this.avatars.set(name, {
-      body, color, root, tag, track: new Track<PlayerSample>(ANGLES, JUMP), latest: null, killed: false, hiddenWarp: null, hiddenAt: 0, reloadAt: -1,
+      body, color, root, tag, track: new Track<PlayerSample>(ANGLES, JUMP), latest: null, killed: false, hiddenWarp: null, hiddenAt: 0, reloadAt: -1, held: '',
       role: null, marks: [], speed: 0, forward: 0, side: 0, steps: 0, x: NaN, y: 0, z: 0, vy: 0, push: new THREE.Vector2(), want: new THREE.Vector2(),
     });
   }
@@ -989,8 +993,15 @@ export class Avatars {
       // Reloading: the page says only that it is, so the way through it is counted from when it began, at about the
       // weapon's own pace (a magazine with rounds left comes out a little quicker: weapon.ts reload).
       if (t.rl && t.armed && alive) {
-        if (a.reloadAt < 0) a.reloadAt = performance.now();
+        if (a.reloadAt < 0) {
+          a.reloadAt = performance.now();
+          this.onHands(a.root.position, 'reload', t.w as WeaponId);
+        }
       } else a.reloadAt = -1;
+      if (t.armed && alive && !seat && t.w !== a.held) {
+        if (a.held) this.onHands(a.root.position, 'take', t.w as WeaponId);
+        a.held = t.w;
+      }
       const reloadFor = (SPECS[t.w as WeaponId]?.reload ?? 2) * 0.9 * 1000;
       const reload = a.reloadAt >= 0 ? Math.min(0.97, (performance.now() - a.reloadAt) / reloadFor) : null;
       // Over the ground between two states that both have them standing on it: on a stair, not in a jump or a fall.
