@@ -10,8 +10,10 @@
 //   node tools/dev/late_shaders.mjs [--url http://localhost:5200/] [--port 9447] [--preset high] [--parts home,ride,guns,hits,places,sky,zombies]
 //
 // Needs a page with window.briel (the dev server, or a build made with NODE_ENV=development), about 5 minutes for all of it.
-// Exits 1 when anything was built or made in play. "nearest": the program most like it that was there, and where their keys differ
+// Exits 1 when anything was built or made in play, 2 when the start's time ran out before all was ready (a very busy PC:
+// src/main.ts START_WAIT): then play began without it, and the walk says nothing. "nearest": the program most like it that was there, and where their keys differ
 // (three's own order; the last numbers but a few are sets of bits: normals, copies, shadow maps, both sides, ...).
+import { readFileSync } from 'node:fs';
 import { launch, options, startGame } from './cdp.mjs';
 
 const o = options({ url: 'http://localhost:5200/', port: '9447', preset: 'high', parts: 'home,ride,guns,hits,places,sky,zombies' });
@@ -64,7 +66,7 @@ const HOOK = `{ const wait = setInterval(() => {
 const b = await launch({ port: Number(o.port), width: 960, height: 540, extra: ['--autoplay-policy=no-user-gesture-required'] });
 console.log('browser PID:', b.pid);
 const js = (s) => b.evaluate(`(() => { ${s} })()`);
-let seen = 0, count = 0, versions = 0, total = 0;
+let seen = 0, count = 0, versions = 0, total = 0, cut = false;
 /** One step of the walk, then `ms` to look; what it built. */
 const step = async (name, code, ms = 1500) => {
   await js(code).catch((e) => console.log(`     (${name}: ${String(e.message).split('\n')[0].slice(0, 110)})`));
@@ -97,6 +99,10 @@ try {
     window.gun = (w) => { if (w === 'bazooka') briel.weapon.giveLauncher(3); else if (w === 'laser') briel.weapon.giveLaser(); else briel.weapon.give?.(w); briel.weapon.select(w); briel.weapon.refill(); };`);
   seen = await js('return __late.length');
   console.log(`${await js('return __late.filter((e) => !e.whole).length')} built and ${await js('return __late.filter((e) => e.whole).length')} versions made before play, behind the waiting screen`);
+  const took = await js(`const at = (name) => performance.getEntriesByName(name)[0]?.startTime ?? 0; return at('briel:play') - at('briel:ready');`);
+  const most = Number(readFileSync(new URL('../../web/src/main.ts', import.meta.url), 'utf8').match(/START_WAIT = (\d+)/)[1]);
+  cut = took >= most - 100;
+  console.log(`getting ready took ${(took / 1000).toFixed(1)} s of at most ${most / 1000}`);
   await b.waitFor('briel.player.chute === null', 40000);
   await step('landing', 'briel.three.holdQuality?.(true);', 5000);
   await step('looking round', round, 4500);
@@ -162,8 +168,9 @@ try {
     for (const k of ['ammo', 'scope', 'claymore', 'stakes', 'turret', 'nades', 'medkit', 'armor', 'lull', 'gun', 'rifle', 'laser']) await step(`a drop: ${k}`, `briel.dropLoot('${k}');`, 1300);
     await step('beaten', 'briel.combat.hurt(200);', 3500);
   }
-  console.log(`${count || versions ? 'FAIL' : 'ok  '} ${count} built in play on ${o.preset}, ${total} ms of waiting; ${versions} versions made inside a draw`);
+  if (cut) console.log("??   the start's time ran out before all was ready: run this again when the PC is less busy");
+  else console.log(`${count || versions ? 'FAIL' : 'ok  '} ${count} built in play on ${o.preset}, ${total} ms of waiting; ${versions} versions made inside a draw`);
 } finally {
   b.close();
 }
-process.exit(count || versions ? 1 : 0);
+process.exit(cut ? 2 : count || versions ? 1 : 0);
