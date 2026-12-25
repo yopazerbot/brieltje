@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import * as THREE from 'three';
-import { lookUp, mergeInCells, plain, planesOf, runAt } from './viewCells.ts';
+import { registerHooks } from 'node:module';
+
+registerHooks({ resolve: (spec, ctx, next) => next(spec.startsWith('./') && !/\.\w+$/.test(spec) ? `${spec}.ts` : spec, ctx) });
+const { lookUp, mergeInCells, plain, planesOf, runAt } = await import('./viewCells.ts');
 
 let seed = 11;
 const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;

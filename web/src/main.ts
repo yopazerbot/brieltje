@@ -168,6 +168,7 @@ import { GroundShade, grassWinter } from './world/groundShade';
 import { castLayers, SunShadow } from './world/sunShadow';
 import { groundPiece, groundPieceCoarse, groundPieces, groundSkirt, pieceOf, PIECE, terrain, type GroundCuts } from './world/terrain';
 import { houseIndex } from './world/houseIndex';
+import { Hidden, hideBehindHouses } from './world/hidden';
 import { CAST_LAYER, SHADOW_LAYER, splitTiles, Tiles } from './world/tiles';
 import { Furnishing, buildFixtures, footprint, type Piece } from './world/furnishing';
 import { AloneFurniture } from './world/furnitureStore';
@@ -316,13 +317,17 @@ const NOTHING = new THREE.Object3D();
 let sceneRenders = 0;
 /** What lays out only what is in view, told the camera before each drawing of the scene through it. */
 const pickers: ((through: THREE.Camera) => void)[] = [];
+/** What stands behind the houses isn't drawn (world/hidden.ts); from the moment you play, so the start draws everything once. */
+let hidden: Hidden | null = null;
 scene.onBeforeRender = (_renderer, _scene, through) => {
   if (sceneRenders++ === 0) renderer.compile(NOTHING, through, scene);
+  hidden?.look(through);
   if (through === camera || through.userData.yourWay) tiles.look(through); // no leaves behind you (world/tiles.ts)
   for (const pick of pickers) pick(through);
 };
 scene.onAfterRender = () => {
   sceneRenders = Math.max(0, sceneRenders - 1);
+  hidden?.done();
   tiles.lookAll();
 };
 startDiag(renderer, scene, () => quality); // only with ?diag in the address
@@ -1092,6 +1097,10 @@ undergrowth.addBare([...cafeAccess.clear, ...cafeAccess.outlines, ...cafeAccess.
 const world = new World(house.prisms, house.ground, drawnRoofs);
 const ringModelled = new Set(ringData.removed.prisms ?? []); // not drawn: our models round home stand for them
 const ringFirst = world.addPrisms(house.surroundings?.prisms ?? [], (p) => ringModelled.has(p));
+hidden = new Hidden(world.roofs, (x, z) => house.ground + terrain.height(x, z));
+hidden.off = true;
+hideBehindHouses(renderer);
+hidden.add(house.surroundings?.prisms ?? [], (p) => ringModelled.has(p));
 world.addPrisms(homeStreet.blocks);
 // Their roofs as drawn, once they are in (world/modelRoofs.ts); not over the main house or the bungalow.
 void homeStreet.ready.then(() => addModelRoofs(world, [homeStreet.group], house.ground, privateHomes(house.prisms, house.surroundings?.roofs ?? [])));
@@ -5735,6 +5744,7 @@ void playing.then(() => {
 });
 void playing.then(() => {
   playBegins(); // what is left of getting ready goes on a little a frame (src/startWarm.ts)
+  hidden!.off = import.meta.env.DEV && new URLSearchParams(location.search).has('nohide');
   noonSun.playing = performance.now(); // the baked walls' shadows for the day's sun are made a little after (world/wallDusk.ts wallNoon)
   warm.hold(null);
   sound.setWorld(true); // the world is heard from now on, not behind the start screen (src/sound.ts)
@@ -6109,6 +6119,8 @@ async function buildVillage(): Promise<void> {
   const drawnBlocks = new Set([...(kept.prisms ?? []), ...churchAccess.prisms, ...cafeAccess.prisms]);
   const firstBlock = world.addPrisms(villageBlocks, (p) => !drawnBlocks.has(p)); // the rest: a model stands for it
   breakage.addBlocks(firstBlock, villageBlocks, kept.prisms ?? []); // its hedges and light fences break (those the tiles draw)
+  const open = new Set([...churchAccess.prisms, ...cafeAccess.prisms]); // you see in through their doors and windows
+  hidden!.add(villageBlocks, (p) => !drawnBlocks.has(p), (p) => open.has(p));
   helis.settle(); // the church's helicopter onto its deck, now there (src/heliPilot.ts)
   if (endHouse) {
     endHouse.holdStandIns(villageBlocks.flatMap((p, i) => (endHouse!.standIn(p) ? [firstBlock + i] : [])));
@@ -6174,6 +6186,7 @@ async function buildVillage(): Promise<void> {
   for (const m of models) {
     const blocks = ((m.userData.blocks as Prism[] | undefined) ?? []).filter((p) => !keet?.replaces(p)); // the café's wall strips give way to its walls
     world.addPrisms(ownBlocks(blocks, walls.filter((p) => p.lm === m.userData.landmark)));
+    if (m.userData.landmark === 'town') hidden!.add(blocks, () => true, undefined, true);
   }
   // What only a model draws and the data has no block for: a low annex, a garden wall, a clipped hedge; and the bus
   // shelters (no model's: world/roadside.ts draws them). tools/match_walls.py makes them.
@@ -6181,7 +6194,7 @@ async function buildVillage(): Promise<void> {
   // Their roofs as drawn, a little a frame once play has begun, the nearest to you first (world/modelRoofs.ts); not the
   // school's play tower (its own ladder, platform, little roof and slide).
   const towerBox = boxAround(playTower.prisms().flatMap((p) => p.p[0]), 1);
-  void playing.then(() => villageRoofs(world, models, house.ground, endHouse, [towerBox], () => player));
+  void playing.then(() => villageRoofs(world, models, house.ground, endHouse, [towerBox], () => player)).then(() => hidden!.roofsIn());
   world.addDips(data.dips);
   addDips(data.dips);
   bankPlants.addBodies(data.dips, world, data.grass?.lawns);
@@ -6758,7 +6771,7 @@ if (import.meta.env.DEV) {
         for (let i = 0; i < Math.max(1, Math.round(seconds * 60)); i++) player.update(1 / 60, { ...idle, ...partial }, camera);
         return { x: +player.x.toFixed(3), z: +player.z.toFixed(3), feet: +player.feet.toFixed(3), flying: player.flying };
       },
-      three: { renderer, scene, sun, ao, get eyes() { return eyes; }, get aoOpaque() { return ao.opaque; }, volumeLight, motionBlur, composer, setSamples, environmentReady, applyQuality, autoDetect, quality: () => quality, groundShade, weather, sunShadow, bloom, presets: PRESETS, holdQuality: (on: boolean) => (qualityHeld = on), glassProbe },
+      three: { renderer, scene, sun, ao, hidden, get eyes() { return eyes; }, get aoOpaque() { return ao.opaque; }, volumeLight, motionBlur, composer, setSamples, environmentReady, applyQuality, autoDetect, quality: () => quality, groundShade, weather, sunShadow, bloom, presets: PRESETS, holdQuality: (on: boolean) => (qualityHeld = on), glassProbe },
       /** The weather's cycle moved on by this many seconds, on this page only (world/weather.ts forward), and where it is. */
       weatherAhead: (seconds: number) => weather.forward(seconds),
       weatherState: () => weather.state(),

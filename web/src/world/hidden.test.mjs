@@ -1,0 +1,64 @@
+import assert from 'node:assert/strict';
+import { registerHooks } from 'node:module';
+import { test } from 'node:test';
+
+// The modules name each other without `.ts`, as the bundler wants them.
+registerHooks({ resolve: (name, context, next) => next(name.startsWith('./') && !/\.\w+$/.test(name) ? `${name}.ts` : name, context) });
+const { Hidden } = await import('./hidden.ts');
+
+const flat = () => 0;
+/** A house 10 m long and 8 m deep round (x, z), its eaves at 3 m, its ridge along it at 6 m. */
+const house = (x, z, more = {}) => ({ p: [[[x - 5, z - 4], [x + 5, z - 4], [x + 5, z + 4], [x - 5, z + 4]]], y0: 0, y1: 3, m: 'nb_red', ...more });
+/** The roofs drawn over those houses, solid down to the eaves (world/roofField.ts, as far as Hidden asks it). */
+const roofs = (houses) => ({
+  top: 0, bottom: 0,
+  sample(x, z) {
+    const h = houses.find((o) => Math.abs(x - o.x) <= 5.4 && Math.abs(z - o.z) <= 4.4);
+    if (h) [this.top, this.bottom] = [6 - (3 * Math.abs(z - h.z)) / 4, Math.min(3, 6 - (3 * Math.abs(z - h.z)) / 4)];
+    return !!h;
+  },
+});
+const seen = (hidden, eye) => {
+  for (let i = 0; i < 4; i++) hidden.from(...eye); // the ridges, two houses at a time
+  return hidden.from(...eye);
+};
+
+test('hidden: a house hides what stands low behind it, its ridge more than its eaves, and nothing beside it', () => {
+  const hidden = new Hidden(roofs([{ x: 0, z: 0 }]), flat);
+  hidden.add([house(0, 0)]);
+  const from = seen(hidden, [0, 1.65, -14]);
+  assert.equal(from.hides(-2, 10, 2, 12, 3), true, 'a shed right behind it');
+  // Over the ridge (6 m, 14 m off) the line of sight stands at 1.65 + 4.35 / 14 * 26 = 9.7 m where the tree does.
+  assert.equal(from.hides(-1, 12, 1, 14, 9), true, 'a tree under the line over the ridge');
+  assert.equal(from.hides(-1, 12, 1, 14, 10.5), false, 'a tree over it');
+  assert.equal(from.hides(-1, -8, 1, -6, 1), false, 'what stands in front of it');
+  assert.equal(from.hides(20, 10, 22, 12, 1), false, 'what stands beside it');
+  assert.equal(seen(hidden, [0, 1.65, 0]).hides(-2, 10, 2, 12, 1), false, 'from inside it');
+});
+
+test('hidden: an upper part counts only over a block closed down to the ground', () => {
+  const over = (z, more) => house(0, z, { y0: 3, y1: 6, ...more });
+  const none = { top: 0, bottom: 0, sample: () => false };
+  const behind = [-1, 12, 1, 14, 4];
+  const passage = new Hidden(none, flat);
+  passage.add([over(0)]);
+  assert.equal(seen(passage, [0, 1.65, -14]).hides(...behind), false, 'a room over a passage: you see under it');
+  const whole = new Hidden(none, flat);
+  whole.add([house(0, 0), over(0)]);
+  assert.equal(whole.count, 2);
+  assert.equal(seen(whole, [0, 1.65, -14]).hides(...behind), true, 'a house of two storeys');
+});
+
+test('hidden: homes you look into, low things and loose blocks hide nothing; a model of ours only once its roofs are in', () => {
+  const none = { top: 0, bottom: 0, sample: () => false };
+  const hidden = new Hidden(none, flat);
+  const open = house(0, 0);
+  hidden.add([open, house(30, 0, { y1: 1.2 }), house(60, 0, { m: 'hedge' })], undefined, (p) => p === open);
+  assert.equal(hidden.count, 0);
+  const model = new Hidden(roofs([{ x: 0, z: 0 }]), flat);
+  model.add([house(0, 0)], () => true);
+  const shed = [-2, 10, 2, 12, 2];
+  assert.equal(seen(model, [0, 1.65, -14]).hides(...shed), false, 'its model may not be there yet');
+  model.roofsIn();
+  assert.equal(seen(model, [0, 1.65, -14]).hides(...shed), true);
+});

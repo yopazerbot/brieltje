@@ -13,6 +13,7 @@ import { wet } from './wetGround';
 import { groundNoise } from './groundNoise';
 import { TORN_GLSL } from './edgeTear';
 import { ScatterCells, type ScatterView } from './scatterCells';
+import { behind } from './behindWalls';
 import { planesOf } from './viewCells';
 
 /** How much the low sun shines through the blades from behind (the material's backlight); 0 for none. */
@@ -869,6 +870,7 @@ ${blades ? `          vec4 gtLawn = lawnAt(gtRoot); // as the ground under it: h
     const at = camera.matrixWorld.elements;
     const way = camera.matrixWorldInverse.elements;
     [view.x, view.y, view.z] = [at[12], at[13], at[14]];
+    view.walls = behind.walls;
     view.up = this.up.value = Math.max(0, view.y - terrain.height(view.x, view.z) - LOW_EYE);
     for (const l of this.layers) {
       if (!l.mesh.visible) continue;

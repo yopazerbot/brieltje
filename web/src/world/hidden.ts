@@ -1,0 +1,312 @@
+import * as THREE from 'three';
+import type { Prism } from './houseData';
+import type { RoofField } from './roofField';
+import { behind, Horizon } from './behindWalls';
+import { solidBlock } from '../../shared/solidBlocks.mjs';
+
+/**
+ * What the houses hide isn't drawn (world/behindWalls.ts has the sum).
+ *
+ * The houses' blocks are the walls: closed from the ground up to their eaves. Over them, under the drawn roof
+ * (world/roofField.ts), a house gets two more: one along its ridge and one across it, in short pieces, each as high as
+ * the roof over it. They are made the first time a house is near, two a frame, so the start doesn't wait for them; a
+ * house one of our models stands for counts once the model's roofs are in (`roofsIn`).
+ *
+ * Just before the scene is drawn through an eye (yours, a window's reflections, the puddles' mirror), `look` works out
+ * the walls round that eye. What lies wholly behind them is then left out: objects (their box, before three.js lists
+ * them), cells of the merged meshes (world/viewCells.ts), squares of grass (world/scatterCells.ts). The sun's maps keep
+ * everything: what you can't see still throws a shadow you can.
+ *
+ * Homes you can walk into hide nothing, as you see through their windows, nor does a house you stand in or against.
+ */
+
+/** Metres round the eye within which houses hide what is behind them. */
+const REACH = 130;
+/** Metres over the ground a block has to reach to hide anything worth it. */
+const TALL = 1.9;
+/** Metres: a block may start this much over the ground (a slope under it). */
+const FOOT = 0.3;
+/** Metres kept clear on every side of what is asked about: what sways, a wire widened to a pixel. */
+const ROOM = 0.3;
+/** Metres: a house nearer than this hides nothing (the picture's near side may cut into its wall). */
+const TOUCH = 0.2;
+/** Metres: an eye this deep under the ground is a mirror's of one high up: a puddle may lie behind a house it looks over. */
+const DEEP = 4;
+/** Houses whose ridge is worked out in one go. */
+const EACH = 2;
+
+const WALLS = /^nb_(red|brown|yellow|white|grey|dark)$/;
+
+interface House {
+  /** Its outline: x and z of each corner */
+  ring: number[];
+  /** 1 or -1: which way round the outline goes */
+  turn: number;
+  top: number;
+  x: number;
+  z: number;
+  r: number;
+  /** The walls under its roof: ax, az, bx, bz, top of each; null until they are worked out */
+  under: number[] | null;
+  /** One of our models stands for it */
+  modelled: boolean;
+}
+
+const inRing = (x: number, z: number, ring: ArrayLike<number>): boolean => {
+  let hit = false;
+  for (let i = 0, j = ring.length - 2; i < ring.length; j = i, i += 2) {
+    const [xi, zi, xj, zj] = [ring[i], ring[i + 1], ring[j], ring[j + 1]];
+    if (zi > z !== zj > z && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) hit = !hit;
+  }
+  return hit;
+};
+
+/** The square of the distance from (x, z) to the outline. */
+const toRing = (x: number, z: number, ring: ArrayLike<number>): number => {
+  let best = Infinity;
+  for (let i = 0, j = ring.length - 2; i < ring.length; j = i, i += 2) {
+    const [ax, az] = [ring[j], ring[j + 1]];
+    const [ex, ez] = [ring[i] - ax, ring[i + 1] - az];
+    const t = Math.max(0, Math.min(1, ((x - ax) * ex + (z - az) * ez) / (ex * ex + ez * ez || 1)));
+    best = Math.min(best, (x - ax - t * ex) ** 2 + (z - az - t * ez) ** 2);
+  }
+  return best;
+};
+
+export class Hidden {
+  private houses: House[] = [];
+  private eyes = [new Horizon(), new Horizon(), new Horizon()];
+  private used = [0, 0, 0];
+  private made = 0;
+  private looks = 0;
+  private roofed = false;
+  private near: { house: House; d: number }[] = [];
+  /** The eyes of the pictures being made, one inside the other (a mirror's in yours). */
+  private stack: (Horizon | null)[] = [];
+  /** Off: everything is drawn (the start's own rounds, and the checks, which compare with and without). */
+  off = false;
+  private readonly roofs: RoofField;
+  private readonly ground: (x: number, z: number) => number;
+
+  constructor(roofs: RoofField, ground: (x: number, z: number) => number) {
+    this.roofs = roofs;
+    this.ground = ground;
+  }
+
+  /**
+   * The houses among these blocks (world/collision.ts takes them too), or `all` of them that stand tall. `modelled`: those
+   * a model of ours stands for; `not`: homes you look into.
+   */
+  add(prisms: Prism[], modelled: (p: Prism) => boolean = () => false, not: (p: Prism) => boolean = () => false, all = false): void {
+    const blocks = prisms.filter((p) => (all || WALLS.test(p.m)) && !p.d);
+    const standing: { p: Prism; low: number }[] = blocks.map((p) => ({ p, low: Math.min(...p.p[0].map(([x, z]) => this.ground(x, z))) }));
+    const under = (one: { p: Prism; low: number }): boolean => one.p.y0 <= one.low + FOOT;
+    for (const one of standing) {
+      if (not(one.p)) continue;
+      const own = modelled(one.p);
+      const p = own ? solidBlock(one.p) : one.p;
+      const ring = p.p[0].flatMap(([x, z]) => [x, z]);
+      const high = Math.max(...p.p[0].map(([x, z]) => this.ground(x, z)));
+      if (p.y1 < high + TALL || p.p[0].length < 3) continue;
+      if (!under(one)) {
+        // An upper part: only over another block that is closed down to the ground all the way under it.
+        const on = standing.filter((o) => o !== one && under(o) && o.p.y1 >= p.y0 - 0.1);
+        const [cx, cz] = [ring.filter((_, i) => i % 2 === 0), ring.filter((_, i) => i % 2)].map((v) => v.reduce((s, n) => s + n, 0) / v.length);
+        if (![0.97, 0.5, 0].every((k) => p.p[0].every(([x, z]) => {
+          const [sx, sz] = [cx + (x - cx) * k, cz + (z - cz) * k];
+          return !inRing(sx, sz, ring) || on.some((o) => inRing(sx, sz, o.p.p[0].flat()));
+        }))) continue;
+      }
+      let [x0, z0, x1, z1, area] = [Infinity, Infinity, -Infinity, -Infinity, 0];
+      for (let i = 0, j = ring.length - 2; i < ring.length; j = i, i += 2) {
+        x0 = Math.min(x0, ring[i]);
+        x1 = Math.max(x1, ring[i]);
+        z0 = Math.min(z0, ring[i + 1]);
+        z1 = Math.max(z1, ring[i + 1]);
+        area += ring[j] * ring[i + 1] - ring[i] * ring[j + 1];
+      }
+      if (Math.abs(area) < 4) continue; // under 2 m2: a chimney, a sliver
+      this.houses.push({ ring, turn: Math.sign(area), top: p.y1, x: (x0 + x1) / 2, z: (z0 + z1) / 2, r: Math.hypot(x1 - x0, z1 - z0) / 2, under: null, modelled: own });
+    }
+    this.made++;
+  }
+
+  /** The models' roofs are drawn and known: their houses hide from now on. */
+  roofsIn(): void {
+    this.roofed = true;
+    this.made++;
+  }
+
+  get count(): number {
+    return this.houses.length;
+  }
+
+  /** The scene is about to be drawn through `camera`. */
+  look(camera: THREE.Camera): void {
+    this.stack.push(behind.walls);
+    const e = camera.matrixWorld.elements;
+    const on = !this.off && this.houses.length > 0 && (camera as THREE.PerspectiveCamera).isPerspectiveCamera && this.ground(e[12], e[14]) - e[13] < DEEP;
+    behind.walls = on ? this.from(e[12], e[13], e[14]) : null;
+    behind.listing = !!behind.walls;
+  }
+
+  /** It is drawn. */
+  done(): void {
+    behind.walls = this.stack.pop() ?? null;
+    behind.listing = false;
+  }
+
+  /** The walls round an eye: those of its last picture while it stands still. */
+  private from(x: number, y: number, z: number): Horizon {
+    let oldest = 0;
+    this.looks++;
+    for (let i = 0; i < this.eyes.length; i++) {
+      const h = this.eyes[i];
+      if (h.x === x && h.y === y && h.z === z && this.madeFor[i] === this.made) {
+        this.used[i] = this.looks;
+        return h;
+      }
+      if (this.used[i] < this.used[oldest]) oldest = i;
+    }
+    this.used[oldest] = this.looks;
+    const h = this.eyes[oldest];
+    h.begin(x, y, z);
+    const { near } = this;
+    near.length = 0;
+    for (const house of this.houses) {
+      const d = Math.hypot(house.x - x, house.z - z) - house.r;
+      if (d < REACH && (this.roofed || !house.modelled)) near.push({ house, d });
+    }
+    near.sort((a, b) => a.d - b.d);
+    let fresh = 0;
+    for (const { house, d } of near) {
+      const { ring } = house;
+      if (d < TOUCH && (inRing(x, z, ring) || toRing(x, z, ring) < TOUCH * TOUCH)) continue;
+      if (!house.under && fresh < EACH) {
+        this.ridge(house);
+        if (++fresh === EACH) this.made++; // the rest next time
+      }
+      if (!house.under || house.top === -Infinity) continue; // its top isn't sure yet, or its model has no roof all over it
+      for (let i = 0, j = ring.length - 2; i < ring.length; j = i, i += 2) {
+        const [ax, az, bx, bz] = [ring[j], ring[j + 1], ring[i], ring[i + 1]];
+        if (((ax - x) * (bz - z) - (az - z) * (bx - x)) * house.turn < 0) h.wall(ax, az, bx, bz, house.top);
+      }
+      for (let i = 0; i < house.under.length; i += 5) h.wall(house.under[i], house.under[i + 1], house.under[i + 2], house.under[i + 3], house.under[i + 4]);
+    }
+    this.madeFor[oldest] = this.made;
+    return h;
+  }
+
+  private madeFor = [-1, -1, -1];
+
+  /** How high the house is closed at (x, z): its drawn roof, or its own block's top where none is drawn. */
+  private roofAt(house: House, x: number, z: number): number {
+    if (!this.roofs.sample(x, z, house.top - 3)) return house.modelled ? -Infinity : house.top;
+    // A roof high over the block with air between them (a canopy, a barn's shelter) closes nothing.
+    if (!house.modelled && this.roofs.bottom > house.top + 0.3) return house.top;
+    return this.roofs.top;
+  }
+
+  /** The walls under a house's roof: along it where the roof is highest, and across it. */
+  private ridge(house: House): void {
+    const { ring } = house;
+    let [long, dx, dz] = [0, 1, 0];
+    let low = house.top;
+    for (let i = 0, j = ring.length - 2; i < ring.length; j = i, i += 2) {
+      const [ex, ez] = [ring[i] - ring[j], ring[i + 1] - ring[j + 1]];
+      const l = Math.hypot(ex, ez);
+      if (l > long) [long, dx, dz] = [l, ex / l, ez / l];
+      // The wall itself no higher than the roof just inside it.
+      const [nx, nz] = [(-ez / (l || 1)) * house.turn * 0.25, (ex / (l || 1)) * house.turn * 0.25];
+      for (let s = 0.25; s < l; s += 0.5) {
+        const [px, pz] = [ring[j] + (ex * s) / l + nx, ring[j + 1] + (ez * s) / l + nz];
+        if (inRing(px, pz, ring)) low = Math.min(low, this.roofAt(house, px, pz));
+      }
+    }
+    house.top = low;
+    const under: number[] = [];
+    if (low > -Infinity) for (const [ux, uz] of [[dx, dz], [-dz, dx]]) {
+      // The outline along (u) and across (v) this way.
+      let [u0, u1, v0, v1] = [Infinity, -Infinity, Infinity, -Infinity];
+      for (let i = 0; i < ring.length; i += 2) {
+        const [u, v] = [ring[i] * ux + ring[i + 1] * uz, -ring[i] * uz + ring[i + 1] * ux];
+        u0 = Math.min(u0, u);
+        u1 = Math.max(u1, u);
+        v0 = Math.min(v0, v);
+        v1 = Math.max(v1, v);
+      }
+      const at = (u: number, v: number) => [u * ux - v * uz, u * uz + v * ux];
+      const height = (u: number, v: number): number => {
+        const [x, z] = at(u, v);
+        return inRing(x, z, ring) ? this.roofAt(house, x, z) : -Infinity;
+      };
+      // The line along which the roof stands highest over the eaves, summed.
+      let [best, line] = [0, (v0 + v1) / 2];
+      for (let k = 1; k < 16; k++) {
+        const v = v0 + ((v1 - v0) * k) / 16;
+        let sum = 0;
+        for (let s = 0.5; s < 10; s++) sum += Math.max(0, height(u0 + ((u1 - u0) * s) / 10, v) - low);
+        if (sum > best + 0.01) [best, line] = [sum, v];
+      }
+      if (best <= 0) continue; // a flat roof: the outline says it all
+      const pieces = Math.max(1, Math.round((u1 - u0) / 1.5));
+      const step = (u1 - u0) / pieces;
+      for (let k = 0; k < pieces; k++) {
+        let top = Infinity;
+        for (let s = 0; s <= 6; s++) top = Math.min(top, height(u0 + step * (k + 0.004 + (s * 0.992) / 6), line));
+        if (top < low + 0.2) continue;
+        under.push(...at(u0 + step * k, line), ...at(u0 + step * (k + 1), line), top - 0.05);
+      }
+    }
+    house.under = under;
+  }
+}
+
+/** Where a mesh last stood, and its box there: x0, z0, x1, z1 and the top, with room round it. */
+interface Placed { at: Float64Array; shape: THREE.BufferGeometry; box: [number, number, number, number, number] }
+const placed = new WeakMap<THREE.Mesh, Placed>();
+const box = new THREE.Box3();
+const ball = new THREE.Sphere();
+
+/** Whether a mesh in the picture's angle lies wholly behind the houses. */
+function hides(walls: Horizon, mesh: THREE.Mesh): boolean {
+  if (mesh.userData.cells) return false; // cell by cell, as it is drawn (world/viewCells.ts)
+  const own = (mesh as THREE.InstancedMesh).boundingSphere as THREE.Sphere | null | undefined;
+  if (own) { // copies, or a body that moves: the ball three.js itself goes by
+    ball.copy(own).applyMatrix4(mesh.matrixWorld);
+    const r = ball.radius + ROOM;
+    return walls.hides(ball.center.x - r, ball.center.z - r, ball.center.x + r, ball.center.z + r, ball.center.y + r);
+  }
+  const shape = mesh.geometry;
+  const m = mesh.matrixWorld.elements;
+  let p = placed.get(mesh);
+  let same = !!p && p.shape === shape;
+  for (let i = 0; same && i < 16; i++) same = p!.at[i] === m[i];
+  if (!same) {
+    if (!shape.boundingBox) shape.computeBoundingBox();
+    box.copy(shape.boundingBox!).applyMatrix4(mesh.matrixWorld);
+    if (!p) placed.set(mesh, (p = { at: new Float64Array(16), shape, box: [0, 0, 0, 0, 0] }));
+    p.at.set(m);
+    p.shape = shape;
+    p.box = [box.min.x - ROOM, box.min.z - ROOM, box.max.x + ROOM, box.max.z + ROOM, box.max.y + ROOM];
+  }
+  const b = p!.box;
+  return walls.hides(b[0], b[1], b[2], b[3], b[4]);
+}
+
+/** Put it before three.js: a mesh hidden by the houses isn't listed for the picture. The sun's maps, drawn between the listing and the drawing, take everything. */
+export function hideBehindHouses(renderer: THREE.WebGLRenderer): void {
+  const inView = THREE.Mesh.prototype.intersectsFrustum;
+  THREE.Mesh.prototype.intersectsFrustum = function (this: THREE.Mesh, frustum) {
+    return inView.call(this, frustum) && !(behind.listing && behind.walls !== null && hides(behind.walls, this));
+  };
+  const maps = renderer.shadowMap;
+  const draw = maps.render;
+  maps.render = function (...args: Parameters<typeof draw>) {
+    const { walls } = behind;
+    behind.listing = false;
+    behind.walls = null;
+    draw.apply(maps, args);
+    behind.walls = walls;
+  };
+}

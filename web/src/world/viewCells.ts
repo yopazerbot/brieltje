@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { behind, type Horizon } from './behindWalls';
 
 /**
  * A big merged mesh drawn in cells: only those in the picture.
@@ -9,8 +10,8 @@ import * as THREE from 'three';
  *
  * Now the triangles of a merged mesh lie sorted in cells, each with its box: a square is cut in four until a piece
  * holds a few hundred triangles or is some ten metres wide. As the mesh is drawn, through whatever camera (your eye, a mirror's, the
- * sun's for its shadow map), the cells whose box lies in that camera's view are looked up, and only they are drawn: still
- * one draw call (WEBGL_multi_draw), or a few where the browser hasn't got that. What a shot or a step can hit stays
+ * sun's for its shadow map), the cells whose box lies in that camera's view, and not behind the houses (world/hidden.ts), are
+ * looked up, and only they are drawn: still one draw call (WEBGL_multi_draw), or a few where the browser hasn't got that. What a shot or a step can hit stays
  * the whole mesh. The order within a cell is as it was, and equal corners in it are one: what came as loose triangles
  * (most of the open data's) takes a third to a half less memory, and the chip works out each corner once.
  */
@@ -243,9 +244,9 @@ export function planesOf(clip: ArrayLike<number>, out: Float64Array = planes): F
 /**
  * The runs of the index between `start` and `end` whose cells lie in the view (at least partly), next to each other joined.
  * `sides`: only the four sides count, not how near or far (the sun's map takes in what stands before its near plane too).
- * Read them with runAt; returns how many.
+ * `walls`: those behind them are left out. Read the runs with runAt; returns how many.
  */
-export function lookUp(cells: Cells, start: number, end: number, view: Float64Array, sides = false): number {
+export function lookUp(cells: Cells, start: number, end: number, view: Float64Array, sides = false, walls: Horizon | null = null): number {
   const { starts, boxes } = cells;
   runs = 0;
   // The first cell of the range.
@@ -271,6 +272,7 @@ export function lookUp(cells: Cells, start: number, end: number, view: Float64Ar
     let p = 0;
     while (p < many && view[p * 4] * boxes[o + x[p]] + view[p * 4 + 1] * boxes[o + y[p]] + view[p * 4 + 2] * boxes[o + z[p]] + d[p] >= 0) p++;
     if (p < many) continue;
+    if (walls !== null && walls.hides(boxes[o] - ROOM, boxes[o + 2] - ROOM, boxes[o + 3] + ROOM, boxes[o + 5] + ROOM, boxes[o + 4] + ROOM)) continue;
     const s = Math.max(starts[i], start);
     const e = Math.min(starts[i + 1], end);
     if (last === s) long[runs - 1] += e - s;
@@ -294,6 +296,12 @@ export function runAt(i: number): [number, number] {
   return [from[i], long[i]];
 }
 
+/** Whether a mesh's own metres are the world's (the tiles' are), as the walls it may be behind are. */
+function unmoved(mesh: THREE.Mesh): boolean {
+  const m = mesh.matrixWorld.elements;
+  return m[0] === 1 && m[5] === 1 && m[10] === 1 && m[12] === 0 && m[13] === 0 && m[14] === 0;
+}
+
 /** What a mesh's own draw range was, while a part of it is drawn. */
 const was = { start: 0, count: 0 };
 
@@ -309,7 +317,7 @@ export function drawInView(mesh: THREE.Mesh, cells: Cells, camera: THREE.Camera,
   runs = 0;
   if (count < LEAST * 3 && count < g.index!.count) return; // a few triangles only: a shader being warmed up, a small tile
   view.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).multiply(mesh.matrixWorld);
-  lookUp(cells, start, Math.min(start + count, g.index!.count), planesOf(view.elements), sides);
+  lookUp(cells, start, Math.min(start + count, g.index!.count), planesOf(view.elements), sides, sides || !unmoved(mesh) ? null : behind.walls);
   g.setDrawRange(runs ? from[0] : start, runs ? long[0] : 0);
 }
 
