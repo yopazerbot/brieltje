@@ -16,6 +16,7 @@ import WebSocket from '../../web/node_modules/ws/wrapper.mjs';
 import { readFileSync } from 'node:fs';
 import { localOnly, options } from './cdp.mjs';
 import { makeSight } from '../../web/server/hitCheck.mjs';
+import { solidBlocks } from '../../web/shared/solidBlocks.mjs';
 import { makeTerrain } from '../../web/shared/terrain.mjs';
 
 const o = options({ api: 'http://localhost:8420', rifle: false });
@@ -243,7 +244,7 @@ const zdowns = (by, w) => [...admin.log, ...alice.log].filter((m) => m.t === 'zd
 const data = (file) => JSON.parse(readFileSync(new URL(`../../web/${file}`, import.meta.url), 'utf8'));
 const terrain = makeTerrain(data('shared/terrain.json'));
 const shell = data('src/data/house_shell.json');
-const SIGHT = makeSight([...shell.prisms, ...(shell.surroundings?.prisms ?? []), ...Object.values(data('src/data/homestreet.json').clusters).flatMap((c) => c.blocks ?? [])], (x, z) => terrain.height(x, z));
+const SIGHT = makeSight([...shell.prisms, ...solidBlocks(shell.surroundings?.prisms), ...Object.values(data('src/data/homestreet.json').clusters).flatMap((c) => c.blocks ?? [])], (x, z) => terrain.height(x, z));
 /** The nearest zombie within `within` m of `name` that they can see. */
 const nearest = (name, within) => {
   const at = seen.players.get(name);
