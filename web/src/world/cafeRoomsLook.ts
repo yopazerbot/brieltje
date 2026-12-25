@@ -121,14 +121,24 @@ uniform vec3 spLampsSeen; uniform vec3 spDaySeen; uniform float spSun;
 uniform vec4 spOpen[ SP_OPEN ]; uniform vec2 spTall[ SP_OPEN ];
 // Whether the way from here to the sun (\`s\`, along the rooms) leaves the café through a window or a door. In the sun's shadow map
 // the walls are thin sheets, and light crept in along their edges: where there is no opening, none comes in.
-bool spLetIn( vec3 s ) {
+float spLetIn( vec3 s ) {
   for ( int i = 0; i < SP_OPEN; i ++ ) {
     vec2 p = vRoom.xz - spOpen[ i ].xy, e = spOpen[ i ].zw - spOpen[ i ].xy;
     float c = s.x * e.y - s.z * e.x, t = ( p.y * e.x - p.x * e.y ) / c, k = ( p.y * s.x - p.x * s.z ) / c;
     float edge = 0.05 / length( e ), y = vRoom.y + t * s.y;
-    if ( t > - 0.4 && k > - edge && k < 1.0 + edge && y > spTall[ i ].x - 0.05 && y < spTall[ i ].y + 0.05 ) return true;
+    #ifdef SP_DRAPED
+    // Beside the hole and this near the wall one is behind its curtain, a strip of cloth the shadow map is too coarse for.
+    float beside = dot( p, e ) / dot( e, e );
+    if ( ( beside < 0.0 || beside > 1.0 ) && abs( p.x * e.y - p.y * e.x ) < SP_DRAPED * length( e ) ) continue;
+    #endif
+    if ( t > - 0.4 && k > - edge && k < 1.0 + edge && y > spTall[ i ].x - 0.05 && y < spTall[ i ].y + 0.05 ) {
+      #ifdef SP_DRAPED
+      if ( spTall[ i ].x > 0.5 ) return 1.0 - 0.55 * ( 1.0 - smoothstep( 0.54, 0.62, y - spTall[ i ].x ) ); // the net before its lower panes
+      #endif
+      return 1.0;
+    }
   }
-  return false;
+  return 0.0;
 }
 vec3 spTap( float slot, float level, vec2 p ) {
   float side = exp2( 8.0 - level );
@@ -530,7 +540,10 @@ function direct(): string {
   const sun = chunk.slice(start + open.length, end).replaceAll('RE_Direct( directLight', `directLight.color *= spSun;
 if ( directLight.color.g > 0.001 ) {
   vec3 way = ( vec4( directLight.direction, 0.0 ) * viewMatrix ).xyz;
-  if ( ! spLetIn( vec3( dot( way.xz, spAxes.xy ), way.y, dot( way.xz, spAxes.zw ) ) ) ) directLight.color = vec3( 0.0 );
+  directLight.color *= spLetIn( vec3( dot( way.xz, spAxes.xy ), way.y, dot( way.xz, spAxes.zw ) ) );
+  #if defined( SP_DRAPED ) && defined( K_CLOTH )
+  if ( spKind == K_CLOTH ) directLight.color *= 0.2; // a curtain's folds shade each other, too narrow for the sun's shadow map
+  #endif
 }
 RE_Direct( directLight`);
   return `${chunk.slice(0, start)}
@@ -540,7 +553,13 @@ reflectedLight.directDiffuse *= 1.0 + 2.33 * ( 1.0 - spPower ); // without the l
 reflectedLight.directSpecular *= 1.0 + 2.33 * ( 1.0 - spPower );
 ${open}
 if ( spSun > 0.001 ) {
+#ifdef SP_DRAPED
+vec3 shone = reflectedLight.directSpecular;
+#endif
 ${sun}
+#ifdef SP_DRAPED
+reflectedLight.directSpecular = mix( shone, reflectedLight.directSpecular, 0.2 ); // the net blurs the sun: no glare on the sill behind it
+#endif
 }
 ${chunk.slice(end)}`;
 }
@@ -609,6 +628,8 @@ export interface LookExtra {
   /** How strong it takes the lamps, the flames, what the sun throws back and the sky, as a part of the café's; read each time */
   gains?: { lamps: number; flames: number; bounce: number; sky: number };
   uniforms: Record<string, { value: unknown }>;
+  /** Curtains and a net hang at its windows: how far from the middle of the wall the curtains reach (m) */
+  draped?: number;
 }
 
 /** The rooms' materials, and their light through the day. `at`: the rooms' corner on the floor, in the world. */
@@ -652,7 +673,7 @@ export class CafeRoomsLook {
       spOpen: { value: out.map((t) => new THREE.Vector4(t[2], t[3], t[4], t[5])) }, spTall: { value: out.map((t) => new THREE.Vector2(t[6], t[7])) },
       ...extra?.uniforms,
     };
-    this.defines = `${head.kinds.map((k, i) => (k ? `#define K_${k.toUpperCase()} ${i}` : '')).join('\n')}\n#define SP_ROOMS ${head.rooms.length}\n#define SP_OPEN ${out.length}\n#define SP_BRIGHT ${head.bright.toFixed(1)}\n${pictures.seen ? '' : '#define SP_LOW\n'}${this.byDay ? '#define SP_BY_DAY\n' : ''}${head.knee ? `#define SP_KNEE ${head.knee.toFixed(3)}\n` : ''}`;
+    this.defines = `${head.kinds.map((k, i) => (k ? `#define K_${k.toUpperCase()} ${i}` : '')).join('\n')}\n#define SP_ROOMS ${head.rooms.length}\n#define SP_OPEN ${out.length}\n${extra?.draped ? `#define SP_DRAPED ${extra.draped.toFixed(3)}\n` : ''}#define SP_BRIGHT ${head.bright.toFixed(1)}\n${pictures.seen ? '' : '#define SP_LOW\n'}${this.byDay ? '#define SP_BY_DAY\n' : ''}${head.knee ? `#define SP_KNEE ${head.knee.toFixed(3)}\n` : ''}`;
     this.key = `${extra?.name ?? 'cafe'} ${head.kinds.map((k) => (k ? 1 : 0)).join('')} ${head.rooms.length} ${out.length}${this.byDay ? ' by day' : ''}${head.knee ? ` knee ${head.knee}` : ''}`;
     this.day(0, 0);
   }

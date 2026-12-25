@@ -8,7 +8,7 @@ import { hitBoxMaterial } from './hitBox';
 import type { DoorSpec, Prism } from './houseData';
 import { prismGeometry, surfaceMaterial } from './houseMeshes';
 import { CafeSounds, prepareCafeSounds } from './cafeSounds';
-import type { CafeRoomsLook } from './cafeRoomsLook';
+import type { CafeRoomsLook, LookExtra } from './cafeRoomsLook';
 import type { Bunch, CafeFiles, Unpacked } from './cafeRoomsPack';
 import { roomsSeen } from './cafeRoomsSight';
 import type { IndoorLight } from './indoorLight';
@@ -51,6 +51,8 @@ export interface CafeSpec {
   glow?: number;
   /** Where its sounds come from, along the front, over the floor and into the building (m): a clock, a stove, tables with glasses, a billiard; and in which rooms the voices are */
   sounds: { clock?: Spot; stove?: Spot; tables: Spot[]; balls?: Spot; talk: string[] };
+  /** What its things and walls are of that no other café has */
+  look?: () => Promise<LookExtra>;
 }
 type Spot = [number, number, number];
 export const SPARRENHOF: CafeSpec = {
@@ -117,6 +119,15 @@ export interface CafeDeps {
   people: (cafe: number) => boolean;
   /** Its doors and panes as seen from afar, when its outside is part of a bigger model (world/cornerCafe.ts) */
   shut?: THREE.Mesh[];
+  /** Its rooms are drawn in the place of a walk-in's plain inside (world/keetRooms.ts) */
+  house?: House;
+}
+
+/** A house that is walked into already (world/walkIn.ts): its doors, panes and floors are there without the drawn rooms, `ready` once they are in. */
+export interface House {
+  ready: Promise<unknown>;
+  /** Its plain inside, drawn or not */
+  plain: (on: boolean) => void;
 }
 
 interface Room {
@@ -220,6 +231,8 @@ export class CafeRooms {
   private readonly outer = new Set<string>();
   /** The doors' own leaves, by door and panel: the drawn ones hang in them */
   private readonly panels = new Map<string, THREE.Object3D>();
+  /** Gives a walk-in's leaves their own wood back */
+  private readonly undo: (() => void)[] = [];
   private readonly doorGroup = new THREE.Group();
   private readonly windows = new THREE.Group();
   /** Solid until the rooms are in: these blocks (the world's numbers) */
@@ -324,6 +337,34 @@ export class CafeRooms {
     this.deps.opened(this);
   }
 
+  /**
+   * The rooms in the place of a walk-in's plain inside: its floors, panes and doors stay as they are. The leaves' own wood
+   * goes on being found by shots and hands, unseen; the drawn ones hang in them.
+   */
+  private moveIn(house: House): void {
+    this.installed = true;
+    for (const d of this.cafe.doors) d.panels.forEach((_, i) => {
+      const leaf = this.deps.doors.leaf(d.id, i);
+      if (!leaf) return;
+      this.panels.set(`${d.id}/${i}`, leaf);
+      leaf.traverse((o) => {
+        const m = o as THREE.Mesh;
+        if (!m.isMesh || (m.material as THREE.Material).transparent) return;
+        const was = m.material;
+        m.material = hitBoxMaterial;
+        this.undo.push(() => (m.material = was));
+      });
+    });
+    house.plain(false);
+  }
+
+  /** And out again: a phone far away lets them go. */
+  private moveOut(house: House): void {
+    this.installed = false;
+    for (const back of this.undo.splice(0)) back();
+    house.plain(true);
+  }
+
   /** Its rooms while the start still loads, for one beside it at (x, z) (main.ts roomsByTheStart): done once they are in, or failed. */
   early(x: number, z: number, fine: boolean): Promise<void> {
     if (Math.hypot(x - this.middle.x, z - this.middle.z) >= FETCH) return Promise.resolve();
@@ -345,7 +386,7 @@ export class CafeRooms {
     const pause = () => idle(phone ? 400 : undefined);
     const { id } = this.spec;
     const low = fine ? '' : '_low';
-    const [{ bunchGeometry, shellGeometry, CafeRoomsLook }, { hitOf }, got, lamps, day, seen, way, art] = await Promise.all([
+    const [{ bunchGeometry, shellGeometry, CafeRoomsLook }, { hitOf }, got, lamps, day, seen, way, art, extra] = await Promise.all([
       import('./cafeRoomsLook'),
       import('./cafeRoomsPack'),
       fetchRooms({ url: `/models/${id}_inside${low}.bin`, low: fine ? `/models/${id}_inside_low.bin` : undefined, christmas: seasonOn(dayNow()).christmas }),
@@ -354,11 +395,12 @@ export class CafeRooms {
       fine ? picture(`/models/${id}_seen.webp`) : null,
       fine ? picture(`/models/${id}_way.webp`) : null,
       fine ? import('./cafeArt').then((m) => m.cafeArt(pause)) : null,
+      this.spec.look?.() ?? null,
     ]);
     const { head } = got;
     const [cx, cz] = [this.model.position.x + head.corner[0], this.model.position.z + head.corner[1]];
     this.corner.set(cx, this.cafe.floor, cz);
-    const look = new CafeRoomsLook(head, { lamps, day, seen, way, art }, this.corner);
+    const look = new CafeRoomsLook(head, { lamps, day, seen, way, art }, this.corner, extra);
     const group = new THREE.Group();
     const glassware = new THREE.Group();
     group.name = `${id} rooms`;
@@ -368,6 +410,7 @@ export class CafeRooms {
     glassware.renderOrder = -1; // before the windows' panes, whichever side you look from
     const mesh = (g: THREE.BufferGeometry, use: Parameters<CafeRoomsLook['material']>[0], hit: string | null, shade: boolean) => {
       const m = new THREE.Mesh(g, look.material(use));
+      m.name = `${id} ${use}`;
       m.castShadow = shade && fine;
       m.receiveShadow = fine;
       if (hit) m.userData.material = hit;
@@ -441,7 +484,9 @@ export class CafeRooms {
       renderer.initTexture(t);
       await pause();
     }
-    if (!this.installed) this.open();
+    const { house } = this.deps;
+    await house?.ready;
+    if (!this.installed) house ? this.moveIn(house) : this.open();
     const old = this.drawn;
     for (const l of leaves) this.panels.get(l.key)?.add(l.mesh, ...(l.light ? [l.light] : []));
     this.drawn = { fine, look, group, glassware, rooms, leaves, head };
@@ -496,6 +541,7 @@ export class CafeRooms {
     if (this.deps.phone && far > LEAVE && this.drawn && !this.job) {
       this.drop(this.drawn);
       this.drawn = null;
+      if (this.deps.house) this.moveOut(this.deps.house);
     }
     const d = this.drawn;
     const near = !!d && far < NEAR;

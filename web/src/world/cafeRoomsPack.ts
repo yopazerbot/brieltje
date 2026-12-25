@@ -81,7 +81,7 @@ export interface Unpacked {
 
 /** What a shot finds a thing to be (world/effects.ts), by what it is drawn as (PackHead.kinds); the rest is wood. */
 const HIT: Record<string, string> = {
-  metal: 'steel', metal_paint: 'steel', mirror: 'mirror', gloss: 'ceramic', opal: 'ceramic', marble: 'stone', marble_worn: 'stone', tile_wall: 'ceramic', plaster: 'plaster', plaster_rough: 'plaster', brick_painted: 'brick',
+  metal: 'steel', metal_paint: 'steel', mirror: 'mirror', mirror_dim: 'mirror', gloss: 'ceramic', opal: 'ceramic', marble: 'stone', marble_worn: 'stone', tile_wall: 'ceramic', plaster: 'plaster', plaster_rough: 'plaster', brick_painted: 'brick',
   cloth: 'curtain', lace: 'curtain', leather: 'cloth', wax: 'cloth', plain: 'cloth', leaves: 'cloth', needles: 'cloth', wool: 'cloth', straw: 'cloth',
 };
 
