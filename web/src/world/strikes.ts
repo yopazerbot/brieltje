@@ -21,6 +21,9 @@ export const REACH_S = 1.6;
 type V3 = readonly [number, number, number];
 type Key<T extends readonly number[]> = readonly [t: number, v: T];
 
+/** Rows of the bone picture kept free per skeleton for climbing (world/climbers.ts bakes them when a Zombies game begins) */
+export const CLIMB_ROWS = 75;
+
 /** Which strike a zombie does the `n`th time: each its own order, never the same one three times running. */
 export const strikeOf = (id: number, n: number): Strike => STRIKES[(id * 7 + n * (id % 2 ? 1 : 2)) % 3];
 
@@ -73,7 +76,7 @@ const GRAB = {
 const STEP: Key<V3>[] = [[0.2, [0, 0, 0]], [0.3, [0.08, 0.055, 0]], [0.4, [0.15, 0, 4]], [0.47, [0.15, 0, 24]], [0.64, [0.15, 0, 26]], [0.75, [0.08, 0.04, 8]], [0.86, [0, 0, 0]]];
 
 /** A limb: its first bone, the second, and the one at its end; how long both are. */
-interface Limb { a: THREE.Object3D; b: THREE.Object3D; end: THREE.Object3D; la: number; lb: number }
+export interface Limb { a: THREE.Object3D; b: THREE.Object3D; end: THREE.Object3D; la: number; lb: number }
 
 const RAD = Math.PI / 180;
 /** Your eyes, from where it stands as it strikes: up and ahead (m); and how far back a neck bends (rad) */
@@ -86,7 +89,7 @@ const _w = new THREE.Quaternion(), _r = new THREE.Quaternion(), _u = new THREE.Q
 const _x = new THREE.Vector3(1, 0, 0), _y = new THREE.Vector3(0, 1, 0), _z = new THREE.Vector3(0, 0, 1);
 
 /** Turns `o` by `q` (in the figure's own axes) on top of how it stands now. */
-function turn(o: THREE.Object3D, q: THREE.Quaternion): void {
+export function turn(o: THREE.Object3D, q: THREE.Quaternion): void {
   o.getWorldQuaternion(_w).premultiply(q);
   o.quaternion.copy(o.parent!.getWorldQuaternion(_u).invert().multiply(_w));
   o.updateMatrixWorld(true);
@@ -96,6 +99,19 @@ function point(o: THREE.Object3D, child: THREE.Object3D, to: THREE.Vector3): voi
   o.getWorldPosition(_p);
   child.getWorldPosition(_q).sub(_p).normalize();
   turn(o, _r.setFromUnitVectors(_q, _d.copy(to).sub(_p).normalize()));
+}
+
+/** Two bones to a place, the joint between them out the way of `pole`. */
+export function bend(l: Limb, to: THREE.Vector3, pole: THREE.Vector3): void {
+  l.a.getWorldPosition(_p);
+  const way = to.clone().sub(_p), far = Math.min((l.la + l.lb) * 0.995, Math.max(Math.abs(l.la - l.lb) + 0.02, way.length()));
+  way.normalize();
+  const out = pole.clone().addScaledVector(way, -pole.dot(way)).normalize();
+  const cos = Math.min(1, Math.max(-1, (l.la * l.la + far * far - l.lb * l.lb) / (2 * l.la * far)));
+  const end = _p.clone().addScaledVector(way, far);
+  const joint = _p.clone().addScaledVector(way, l.la * cos).addScaledVector(out, l.la * Math.sqrt(1 - cos * cos));
+  point(l.a, l.b, joint);
+  point(l.b, l.end, end);
 }
 
 /** One zombie's skeleton standing in its stance: where everything is, to strike from. Put the figure in the stance first. */
@@ -219,7 +235,7 @@ export class Striker {
       turn(this.shoulders[i], _r.setFromAxisAngle(_y, -side * 14 * Math.max(0, h[2] - 0.6) * 2 * RAD).clone()); // the shoulder goes with the hand
       l.a.getWorldPosition(_p);
       const to = new THREE.Vector3(_p.x + side * h[0] * long, _p.y + h[1] * long, _p.z + h[2] * long);
-      this.bend(l, to, _pole.set(side * 0.75, -0.65, -0.35 - Math.max(0, -h[2])));
+      bend(l, to, _pole.set(side * 0.75, -0.65, -0.35 - Math.max(0, -h[2])));
       if (wrist[i]) {
         l.a.getWorldPosition(_p);
         l.b.getWorldPosition(_q);
@@ -230,7 +246,7 @@ export class Striker {
       }
     });
     this.legs.forEach((l, i) => {
-      this.bend(l, goal[i], _pole.set(i ? -0.12 : 0.12, 0, 1));
+      bend(l, goal[i], _pole.set(i ? -0.12 : 0.12, 0, 1));
       // The foot as it stood, on its toes behind.
       l.end.quaternion.copy(l.b.getWorldQuaternion(_u).invert().multiply(_w.copy(this.feet[i]).premultiply(_r.setFromAxisAngle(_x, i === this.front ? 0 : step[2] * RAD))));
       l.end.updateMatrixWorld(true);
@@ -240,18 +256,5 @@ export class Striker {
   /** How far up from level the chest (0) or the face (1) looks (rad). */
   private up(i: number): number {
     return Math.asin(Math.min(1, Math.max(-1, _e.set(0, 0, 1).applyQuaternion(this.line[i * 2 + 1].getWorldQuaternion(_w).multiply(this.level[i])).y)));
-  }
-
-  /** Two bones to a place, the joint between them out the way of `pole`. */
-  private bend(l: Limb, to: THREE.Vector3, pole: THREE.Vector3): void {
-    l.a.getWorldPosition(_p);
-    const way = to.clone().sub(_p), far = Math.min((l.la + l.lb) * 0.995, Math.max(Math.abs(l.la - l.lb) + 0.02, way.length()));
-    way.normalize();
-    const out = pole.clone().addScaledVector(way, -pole.dot(way)).normalize();
-    const cos = Math.min(1, Math.max(-1, (l.la * l.la + far * far - l.lb * l.lb) / (2 * l.la * far)));
-    const end = _p.clone().addScaledVector(way, far);
-    const joint = _p.clone().addScaledVector(way, l.la * cos).addScaledVector(out, l.la * Math.sqrt(1 - cos * cos));
-    point(l.a, l.b, joint);
-    point(l.b, l.end, end);
   }
 }

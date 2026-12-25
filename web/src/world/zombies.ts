@@ -14,9 +14,10 @@ import { hitBoxMaterial } from './hitBox';
 import { figureSplat, PAINT_SPLAT_GLSL, paintSheet, splatLook } from './paintOn';
 import { figureShadowMesh } from './figureShadows';
 import type { HordeKind } from './horde';
+import type { Climbers, Climbing } from './climbers';
 import { HEAD_UP, PART_BONES, PARTS, Ragdoll, segmentOf, SEGS, type RagdollWorld } from './ragdoll';
 import { Flinch, HIT, packSpot, partHit, skeletonOf, SPOT_GLSL, strengthOf, type Skeleton } from './flinch';
-import { REACH_S, Striker, strikeOf, STRIKES, SWIPE_S } from './strikes';
+import { CLIMB_ROWS, REACH_S, Striker, strikeOf, STRIKES, SWIPE_S } from './strikes';
 import { among, type Said } from './throat';
 import { makeVoices, say } from './zombieVoice';
 
@@ -56,6 +57,9 @@ import { makeVoices, say } from './zombieVoice';
  * vanish in a puff of paint. Each kind has a voice of its own, made in code like the game's other sounds
  * (world/zombieVoice.ts): one calls as it comes into the game, moans about where it is, growls as it lashes
  * out, grunts when it is hit; its feet are heard as they land (world/footfalls.ts).
+ *
+ * On their way up to a roof (world/climbers.ts, fetched when a game begins) they are drawn exactly where the game has them,
+ * their hands and feet on the rungs and over the edge.
  */
 
 const URL_GLB = '/models/zombies.glb';
@@ -109,6 +113,8 @@ interface Rig {
   parts: number[];
   /** The bones a hit moves (world/flinch.ts); null when the file lacks one */
   frame: Skeleton | null;
+  /** To bake its climbing later (world/climbers.ts): its free rows, and its bones in the stance; null once done */
+  later: { row: number; inverses: THREE.Matrix4[]; bind: THREE.Matrix4; shift: THREE.Matrix4; rest: { p: THREE.Vector3; q: THREE.Quaternion }[] } | null;
 }
 
 /** A fallen one's ragdoll: its solver, its rows in the bone picture, where it stood and its pose then. */
@@ -234,6 +240,9 @@ interface Z extends ZombieState {
   spot: number;
   strike: Strike | null;
   killer: { x: number; z: number; w: string } | null;
+  /** Where it is on a way up to a roof; and off the ground on one, or falling from it: as high as the game has it */
+  climb: Climbing | null;
+  aloft: boolean;
 }
 
 const hitMaterial = hitBoxMaterial;
@@ -545,6 +554,14 @@ const _v = new THREE.Vector3();
 const _w = new THREE.Vector3();
 const _s = new THREE.Vector3();
 const UP = new THREE.Vector3(0, 1, 0);
+/** A row of the bone picture that is written later */
+const NOTHING = new Float32Array(0);
+/** Bone `b` as it stands now: its place in its figure's own space (into _n), and its skinning as a row of the picture has it: the three rows of four. */
+function skinOf(b: THREE.Object3D, shift: THREE.Matrix4, inverse: THREE.Matrix4, bind: THREE.Matrix4): number[] {
+  _n.copy(shift).multiply(b.matrixWorld);
+  const e = _m.copy(_n).multiply(inverse).multiply(bind).elements; // column-major
+  return [e[0], e[4], e[8], e[12], e[1], e[5], e[9], e[13], e[2], e[6], e[10], e[14]];
+}
 
 export class Zombies {
   readonly group = new THREE.Group();
@@ -658,7 +675,7 @@ export class Zombies {
       const rig = (mesh: THREE.SkinnedMesh): Rig => {
         const bones = mesh.skeleton.bones;
         width = Math.max(width, bones.length * 3);
-        const r: Rig = { bones, clips: new Map(), skin: new Float32Array(0), place: new Float32Array(0), head: -1, chest: -1, seg: new Uint8Array(bones.length), parts: [], frame: skeletonOf(bones.map((b) => b.name), bones.map((b) => bones.indexOf(b.parent as THREE.Bone))) };
+        const r: Rig = { bones, clips: new Map(), skin: new Float32Array(0), place: new Float32Array(0), head: -1, chest: -1, seg: new Uint8Array(bones.length), parts: [], frame: skeletonOf(bones.map((b) => b.name), bones.map((b) => bones.indexOf(b.parent as THREE.Bone))), later: null };
         // By the bone's own name: the loader drops its dot and numbers repeated names ('Head_2', 'FootL_3').
         const named = (re: RegExp) => bones.findIndex((b) => re.test(b.name.replace(/_\d+$/, '')));
         r.head = named(/^head$/i);
@@ -677,17 +694,15 @@ export class Zombies {
           mixer.setTime(0);
           scene.updateMatrixWorld(true);
           striker = Striker.of(bones, mesh.skeleton.boneInverses);
+          if (striker) r.later = { row: 0, inverses: mesh.skeleton.boneInverses, bind: mesh.bindMatrix, shift, rest: bones.map((b) => ({ p: b.position.clone(), q: b.quaternion.clone() })) };
           stance.stop();
         }
         /** The bones as they stand now: a row of the picture. */
         const sample = (each?: (i: number) => void): void => {
           const line = new Float32Array(bones.length * 12);
           bones.forEach((b, i) => {
-            _n.copy(shift).multiply(b.matrixWorld);
+            const rowsOf = skinOf(b, shift, mesh.skeleton.boneInverses[i], mesh.bindMatrix);
             place.push(..._n.elements);
-            _m.copy(_n).multiply(mesh.skeleton.boneInverses[i]).multiply(mesh.bindMatrix);
-            const e = _m.elements; // column-major: the three rows of the affine part
-            const rowsOf = [e[0], e[4], e[8], e[12], e[1], e[5], e[9], e[13], e[2], e[6], e[10], e[14]];
             skin.push(...rowsOf);
             line.set(rowsOf, i * 12);
             each?.(i);
@@ -752,6 +767,10 @@ export class Zombies {
             const way = Number(clip.userData?.way);
             if (way > 0) entry.stride = way;
           }
+        }
+        if (r.later) {
+          r.later.row = row;
+          for (let i = 0; i < CLIMB_ROWS; i++) rows.push(NOTHING), row++;
         }
         r.skin = new Float32Array(skin);
         r.place = new Float32Array(place);
@@ -821,9 +840,62 @@ export class Zombies {
   /** Per kind, its plain shapes, material and rest pose, for when the preset goes down to Low. */
   private plain: { shapes: THREE.BufferGeometry[]; materials: THREE.Material[] }[] = [];
 
+  /** How they climb up to the roofs (world/climbers.ts), fetched as a game begins: its poses go into the rows kept for them, a skeleton at a time. */
+  private climbers: Climbers | null = null;
+  private climbJob: Promise<void> | null = null;
+  private bringClimbers(): void {
+    this.climbJob ??= Promise.all([import('./climbers'), this.ready]).then(async ([m, ok]) => {
+      if (!ok || !this.boneTex) return;
+      for (const r of new Set(this.kinds.flatMap((k) => k.rigs))) {
+        this.bakeClimb(m, r);
+        await new Promise((next) => setTimeout(next, 0));
+      }
+      this.climbers = new m.Climbers();
+    }).catch((e) => console.warn('zombies: their climbing not loaded', e));
+  }
+
+  private bakeClimb({ Climber, CLIPS, ROWS }: typeof import('./climbers'), r: Rig): void {
+    if (!r.later || !this.boneTex || ROWS > CLIMB_ROWS) return;
+    const { row, inverses, bind, shift, rest } = r.later;
+    const n = r.bones.length;
+    r.bones.forEach((b, i) => {
+      b.position.copy(rest[i].p);
+      b.quaternion.copy(rest[i].q);
+    });
+    let top: THREE.Object3D = r.bones[0];
+    while (top.parent) top = top.parent;
+    top.updateMatrixWorld(true);
+    const figure = Climber.of(r.bones, inverses, new THREE.Vector3().setFromMatrixPosition(shift).negate());
+    if (!figure) return;
+    // Its rows follow those of its other clips: so do its numbers.
+    const skin = new Float32Array(r.skin.length + ROWS * n * 12), place = new Float32Array(r.place.length + ROWS * n * 16);
+    skin.set(r.skin);
+    place.set(r.place);
+    let [s, p, y] = [r.skin.length, r.place.length, row];
+    figure.bake(() => {
+      r.bones.forEach((b, i) => {
+        const line = skinOf(b, shift, inverses[i], bind);
+        place.set(_n.elements, p);
+        skin.set(line, s);
+        for (let c = 0; c < 12; c++) this.boneData[y * this.rowFloats + i * 12 + c] = THREE.DataUtils.toHalfFloat(line[c]);
+        p += 16;
+        s += 12;
+      });
+      y++;
+    });
+    r.skin = skin;
+    r.place = place;
+    r.later = null;
+    for (const [name, first, frames, loop] of CLIPS) r.clips.set(name, { row: row + first, frames, loop, duration: frames / FPS, stride: 0, falls: [] });
+    // A range is one row at most (three.js sends each as a line of the picture).
+    if (this.boneUp) for (let q = row; q < row + ROWS; q++) this.boneTex.addUpdateRange(q * this.rowFloats, n * 12);
+    this.boneTex.needsUpdate = true;
+  }
+
   /** Fetches them ahead (a Zombies game is about to begin). Low and phones never do. */
   bringHorde(): void {
     this.soon = true;
+    this.bringClimbers();
     if (this.hordeJob || this.cheap() || !this.renderer) return;
     const renderer = this.renderer;
     this.hordeJob = this.ready.then(async (ok) => {
@@ -908,7 +980,7 @@ export class Zombies {
     return {
       ...s, track: null, seen: performance.now(), y: s.y ?? 0, floor: s.y ?? NaN, ground: 0, groundAt: [NaN, NaN], floorAt: NaN, lx: s.x, lz: s.z, speed: 0, clip: 'Idle', time: Math.random() * 2, from: '', fromTime: 0, blend: 1,
       actAt: this.clock, swipe: 'Attack', swipes: 0, swungAt: -9, phase: Math.random(), flash: 0, fade: 0, downAt: s.act === 'down' ? this.clock - 5 : 0, puffed: false, slot: -1, spots: [], hits, head, body,
-      groanIn: 0.3 + Math.random() * 1.5, fresh: true, grunted: -9, swing: Infinity, rowA: 0, rowB: 0, mix: 0, lod: 0, drawn: false, rag: null, jolt: null, joltRow: -1, spot: 0, strike: null, killer: null,
+      groanIn: 0.3 + Math.random() * 1.5, fresh: true, grunted: -9, swing: Infinity, rowA: 0, rowB: 0, mix: 0, lod: 0, drawn: false, rag: null, jolt: null, joltRow: -1, spot: 0, strike: null, killer: null, climb: null, aloft: false,
     };
   }
 
@@ -1536,6 +1608,7 @@ export class Zombies {
   private clipFor(z: Z): string {
     const big = z.kind === BIG;
     if (z.downAt) return 'Fall';
+    if (z.aloft && z.climb?.clip) return z.climb.clip;
     if (z.act === 'attack') return big ? 'Pound' : z.swipe;
     if (z.act === 'hurt') return 'Flinch';
     if (z.speed > 0.15) {
@@ -1606,7 +1679,14 @@ export class Zombies {
         z.groundAt = [z.x, z.z];
         z.floorAt = hint;
       }
-      z.y = Math.abs(z.ground - z.y) > 1.5 ? z.ground : z.y + (z.ground - z.y) * (1 - Math.exp(-dt * 14));
+      // On a way up to a roof, down from one, or fallen off it: as high as the game has it.
+      if (this.climbers && !z.downAt && Number.isFinite(z.floor)) {
+        z.climb ??= this.climbers.none();
+        if (this.climbers.on(z.x, z.floor, z.z, z.yaw, this.clock, z.climb, Math.hypot(z.x - eye.x, z.floor - eye.y, z.z - eye.z))) z.aloft = true;
+        else if (z.aloft && z.floor - z.ground < 0.25) z.aloft = false;
+      }
+      if (z.aloft && !z.downAt) z.y = z.floor;
+      else z.y = Math.abs(z.ground - z.y) > 1.5 ? z.ground : z.y + (z.ground - z.y) * (1 - Math.exp(-dt * 14));
       // The clip: a change blends in over BLEND; walking ones step with the ground covered.
       const want = this.clipFor(z);
       if (want !== z.clip) {
@@ -1626,6 +1706,7 @@ export class Zombies {
         z.time += (z.speed * dt / stride) * c.duration;
         this.feet(z, c, was, eye);
       }
+      else if (c && z.climb?.clip === z.clip) z.time = z.climb.at * (c.loop ? c.duration : (c.frames - 1) / FPS); // by how far up it is
       else if (c && !c.loop) z.time = this.clock - (z.clip === 'Fall' ? z.downAt : z.actAt);
       else z.time += dt;
       z.blend = Math.min(1, z.blend + dt / BLEND);
@@ -1669,8 +1750,9 @@ export class Zombies {
       const mesh = k.meshes[z.lod];
       const i = counts[z.kind][z.lod]++;
       if (i >= MAX) continue;
+      const out = z.aloft && z.climb && !rag ? z.climb.back : 0; // against a wall it hangs a little further out than the game has it
       if (rag) _m.copy(rag.inst);
-      else _m.compose(_v.set(z.x, z.y, z.z), _q.setFromAxisAngle(UP, z.yaw), _s.set(1, 1, 1));
+      else _m.compose(_v.set(z.x - Math.sin(z.yaw) * out, z.y, z.z - Math.cos(z.yaw) * out), _q.setFromAxisAngle(UP, z.yaw), _s.set(1, 1, 1));
       mesh.setMatrixAt(i, _m);
       const anim = mesh.geometry.attributes.aAnim as THREE.InstancedBufferAttribute;
       anim.setXYZW(i, dA, dB, dMix, z.spot);
@@ -1681,12 +1763,13 @@ export class Zombies {
       z.body.visible = z.head.visible = !z.downAt; // a fallen one takes no more shots
       if (!z.downAt) this.placeHits(z, k, _m);
       // Its patch on the ground, near enough to see; wider for the big one, fading with it.
-      if (far < 140 && patches < MAX * 2) {
+      const under = z.aloft && !rag ? Math.min(z.y, z.ground) : z.y; // on a ladder: on the ground under it, till it is well up
+      if (far < 140 && patches < MAX * 2 && z.y - under < 2.2) {
         const r = (z.kind === BIG ? 1.9 : 0.95) * (z.downAt ? 1.25 : 1) * Math.min(1, z.fade * 1.4);
         const tall = z.downAt ? 0.3 : z.kind === BIG ? 2.6 : 1.8; // the shadow's length (world/figureShadows.ts)
         // Under a ragdoll: where its body is, as low as its lowest part (on a step: the step).
         if (rag) _n.makeScale(r, tall, r).setPosition(cx, Math.min(cy, rag.body.lowest()) + 0.03, cz);
-        else _n.makeScale(r, tall, r).setPosition(z.x, z.y + 0.03, z.z);
+        else _n.makeScale(r, tall, r).setPosition(z.x, under + 0.03, z.z);
         this.patches.setMatrixAt(patches++, _n);
       }
     }
@@ -1708,6 +1791,8 @@ export class Zombies {
   /** The two rows and their blend for a model's rig: two frames of the clip, or (changing clips) the old clip's and the new one's. */
   private pick(z: Z, rig: Rig): [number, number, number] {
     const [a0, a1, af] = this.rows(rig, z.clip, z.time);
+    // Over an edge lower than one of the poses has it and higher than another: something of both.
+    if ((z.blend >= 1 || !z.from) && z.aloft && z.climb?.clip === z.clip && z.climb.share > 0) return [a0, this.rows(rig, z.climb.other, z.time)[0], z.climb.share];
     if (z.blend >= 1 || !z.from) return [a0, a1, af];
     return [this.rows(rig, z.from, z.fromTime)[0], a0, z.blend];
   }
