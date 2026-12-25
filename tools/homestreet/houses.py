@@ -1239,7 +1239,8 @@ def field_side():
     block("old_wood", box(tu - long / 2, tu + long / 2, tv - 0.4, tv + 0.4), foot, floor + high)
     for s in (-1, 1):
         block("old_wood", box(tu - long / 2, tu + long / 2, *sorted((tv + s * 0.47, tv + s * broad / 2))), foot, floor + bench)
-    block("steel", box(*site["pump"][:4]), foot, floor + site["pump"][4])
+    _, u1, v0, v1, top = site["pump"]
+    block("steel", box(9.7, u1, v0, v1), foot, floor + top)  # on into the wall behind it: out of a gap less wide than a body one is pushed into that wall
     block("nb_hedge", box(*site["hedge"][:4]), foot, floor + site["hedge"][4])
 
 
