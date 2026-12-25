@@ -5,6 +5,7 @@ import { blockMaterial, surfaceMaterial } from './houseMeshes';
 import type { GrassData } from './houseData';
 import { bladeReach, GRASS_LOOK_GLSL, LAWN_AT_FRAGMENT, plotTone, slowTone } from './grassLook';
 import { lawnClumps } from './lawnClumps';
+import { mownStripes } from './mownLawn';
 import { snowOn } from './snowCover';
 import { EARTH, SOAKS, wetOn } from './wetGround';
 import { compileDrawn, compileQuad } from './warmShaders';
@@ -1024,7 +1025,7 @@ if (grassDetail > 0.0) {
   // Rough grass: drier and paler on the tussocks, dark between them.
   diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * mix(vec3(0.5, 0.48, 0.36), vec3(1.3, 1.2, 0.77), smoothstep(0.25, 0.75, gsLawn.x)), gsWild);
   // A mown stripe: the blades laid the other way catch more light.
-  diffuseColor.rgb *= vec3(1.0 + 0.07 * gsStripe, 1.0 + 0.06 * gsStripe, 1.0 + 0.04 * gsStripe); // grown out since the last cut in autumn
+  diffuseColor.rgb *= vec3(1.0 + 0.07 * gsStripe, 1.0 + 0.06 * gsStripe, 1.0 + 0.04 * gsStripe)${PHONE ? '' : ` * ${mownStripes('vGroundXZ', 'gsStripe', 'grassWinter')}`}; // grown out since the last cut in autumn, but on one lawn (world/mownLawn.ts)
   // Its colour through the year, with its clumps and its dry patches on computers (world/grassLook.ts).
   diffuseColor.rgb = grassLook(diffuseColor.rgb, gsLawn, grassWinter, grassDetail - 1.0);
   diffuseColor.rgb *= ${plotTone('gs', 'length(vViewPosition)')};

@@ -9,6 +9,7 @@ import { spruceShareGlsl } from './cardTrees';
 import { grassWinter } from './groundShade';
 import { bladeReach, GRASS_LOOK_GLSL, LAWN_AT_VERTEX, plotTone, slowTone } from './grassLook';
 import { lawnClumps } from './lawnClumps';
+import { mownStripes } from './mownLawn';
 import { wet } from './wetGround';
 import { groundNoise } from './groundNoise';
 import { TORN_GLSL } from './edgeTear';
@@ -676,7 +677,7 @@ ${blades ? `          vec4 gtLawn = lawnAt(gtRoot); // as the ground under it: h
           // lighter on a garden's light stripe as the ground is; its clump's and its dry patch's (world/grassLook.ts).
           const vec3 gtMean = vec3(0.086, 0.104, 0.021);
           vGtTint = mix(vec3(1.06, 1.0, 0.78), vec3(0.95, 1.02, 1.1), ${slowTone('gs')}) * mix(vec3(1.0), vec3(1.25, 1.12, 0.7), gtWild * gtMake.y)
-            * mix(vec3(1.0), vec3(1.15, 1.13, 1.08), gtStripe);
+            * mix(vec3(1.0), vec3(1.15, 1.13, 1.08), gtStripe) * ${mownStripes('gtRoot', 'gtStripe', 'grassWinter')};
           vGtTint = grassLook(gtMean * vGtTint, gtLawn, grassWinter, 1.0) / gtMean * ${plotTone('gs', 'gtFar')};
           // Each blade its own: one yellower, the next bluer, one in ten or so old and straw-coloured (more in rough grass and
           // dry patches). Further off, where a blade is a pixel, they draw together to the lawn's own colour: single pale
