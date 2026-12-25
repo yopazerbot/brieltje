@@ -2,7 +2,7 @@ import * as THREE from 'three';
 
 /**
  * Soft edges for what is cut out of a picture (leaves, sprigs of a hedge, road signs, the wires of a fence), on the
- * presets that draw several samples a pixel (High and Ultra, src/sceneComposer.ts).
+ * presets that draw several samples a pixel (Medium and up on a computer, src/sceneComposer.ts).
  *
  * The samples smooth the edge of a shape, but a cut-out's shape is in its picture: all four samples of a pixel took
  * the same yes or no, so leaves kept stairs along their edges and crawled as you moved. Now such a pixel fills as many

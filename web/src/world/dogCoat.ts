@@ -121,7 +121,7 @@ export async function loadDogs(base: CrowdBase): Promise<{ looks: Look[]; group:
   const [gltf, hair] = await Promise.all([new GLTFLoader().loadAsync(URL), hairs()]);
   const group = new THREE.Group();
   group.name = 'dogs';
-  // More shells where the edges are soft (High and Ultra); fewer further off.
+  // More shells where the edges are soft (Medium and up); fewer further off.
   const [many, few] = softCuts() ? [16, 6] : [9, 4];
   const materials = { near: coat(base, hair, many), mid: coat(base, hair, few) };
   const make = (name: string, near: boolean): Kind => {

@@ -2,7 +2,7 @@
 // (AGENTS.md, Graphics: a phone's browser ends a page that holds too much memory).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { keepAuto, lastAuto, pickQuality, startQuality } from './graphics.ts';
+import { keepAuto, lastAuto, pickQuality, PRESETS, samplesFit, startQuality } from './graphics.ts';
 
 /** A measure that finds every preset fast, and remembers which ones it tried. */
 function fast() {
@@ -78,4 +78,11 @@ test('a player who has waited long enough: nothing more is tried, and a slow pre
   tried.length = 0;
   assert.equal((await pickQuality('medium', (q) => (tried.push(q), 5), 1, 'ultra', false, () => true)).quality, 'medium');
   assert.deepEqual(tried, ['medium'], 'fast enough: kept, nothing higher tried');
+});
+
+test('the extra samples: from Medium up, and Auto starts with them only where 60 frames a second leave room', () => {
+  assert.deepEqual(['low', 'medium', 'high', 'ultra'].map((q) => PRESETS[q].samples), [0, 4, 4, 4]);
+  assert.ok(samplesFit(8) && samplesFit(13));
+  assert.ok(!samplesFit(13.9), 'a frame of 13.9 ms has no room left');
+  assert.ok(!samplesFit(8, 2) && samplesFit(6, 2), 'two views share the chip');
 });

@@ -15,7 +15,7 @@ import { AimAssist } from './controls/aimAssist';
 import { NO_INPUT } from './controls/input';
 import { onPadLabels } from './controls/padFamily';
 import { timeFrames } from './frameTest';
-import { BUDGET_MS, FAR_PHONE, gpuName, guessFromName, keepAuto, lastAuto, loadMode, ORDER, pickQuality, PRESETS, saveMode, startQuality, type Mode, type Preset, type Quality } from './graphics';
+import { BUDGET_MS, FAR_PHONE, gpuName, guessFromName, keepAuto, lastAuto, loadMode, ORDER, pickQuality, PRESETS, samplesFit, saveMode, startQuality, type Mode, type Preset, type Quality } from './graphics';
 import { phone } from './device'; // a phone or tablet (src/device.ts)
 import { HEIGHT as BODY_HEIGHT, Player, STEP_UP } from './player';
 import { Hud } from './ui/hud';
@@ -889,7 +889,7 @@ const homeShaded = Promise.all([environmentReady, homeStreet.ready, skyGridReady
 // way real light does (computed at half resolution, which is hard to tell
 // apart and far cheaper); SMAA smooths jagged edges; the output pass applies
 // tone mapping and the colour grade (src/grade.ts).
-// The scene has a target of its own, with several samples a pixel on High and Ultra (src/sceneComposer.ts).
+// The scene has a target of its own, with several samples a pixel from Medium up (src/sceneComposer.ts).
 const composer = new SceneComposer(renderer, window.innerWidth, window.innerHeight);
 // Wet ground mirrors the street (world/wetGround.ts): its picture is drawn first, while it is wet, on Medium and up.
 // Glass mirrors the street round the eye (world/glassLook.ts): one of its six views drawn a frame, Medium and up.
@@ -6627,7 +6627,7 @@ async function autoDetect(again = false): Promise<void> {
   const px = new Uint8Array(4);
   const result = await pickQuality(known ?? autoGuess(), async (q) => {
     applyQuality(q);
-    setSamples(0); // timed without: a computer that can't spare them loses them in play (adaptQuality), not a preset here
+    setSamples(0); // timed without: a computer that can't spare them does without them (samplesFit below, adaptQuality in play), not a preset less
     loading(Math.min(0.97, loadShare + 0.05));
     await presetReady(); // its late parts in before it is timed: the passes fetched when a preset first asks for them
     await inView(); // a hidden tab's frames are served last: timed there, a test stopped the page for 8 to 52 s (src/pause.ts)
@@ -6657,6 +6657,7 @@ async function autoDetect(again = false): Promise<void> {
   if (!phone && sharing === 1) keepAuto(gpu, result.quality, result.ms);
   stand(home);
   applyQuality(mode === 'auto' ? result.quality : mode); // a preset picked by hand meanwhile stays
+  if (mode === 'auto' && composer.samples && !samplesFit(result.ms, sharing)) setSamples(0); // no room for them: not first in play, with a hitch
   menu.setGraphics(mode, quality, gpu, phone ? undefined : Math.round(result.ms));
   composer.render(0); // the front of the house, then play
   testing = false;

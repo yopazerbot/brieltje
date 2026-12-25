@@ -63,7 +63,7 @@ export interface Preset {
 
 export const PRESETS: Record<Quality, Preset> = {
   low: { label: 'Low', scale: 0.55, ao: 'off', shadowMap: 1024, shadowSoft: 1, shadowContact: false, shadowReach: 0, shadowFar: 0, shadowFarMap: 1024, shadowFarEvery: 1, bloom: 0, smaa: false, samples: 0, anisotropy: 1, far: 550 },
-  medium: { label: 'Medium', scale: 0.8, ao: 'off', shadowMap: 2048, shadowSoft: 1.5, shadowContact: false, shadowReach: 22, shadowFar: 60, shadowFarMap: 1024, shadowFarEvery: 2, bloom: 4, smaa: true, samples: 0, anisotropy: 2, far: 725 },
+  medium: { label: 'Medium', scale: 0.8, ao: 'off', shadowMap: 2048, shadowSoft: 1.5, shadowContact: false, shadowReach: 22, shadowFar: 60, shadowFarMap: 1024, shadowFarEvery: 2, bloom: 4, smaa: true, samples: 4, anisotropy: 2, far: 725 },
   high: { label: 'High', scale: 1, ao: 'half', shadowMap: 2048, shadowSoft: 2.5, shadowContact: true, shadowReach: 26, shadowFar: 100, shadowFarMap: 2048, shadowFarEvery: 2, bloom: 4, smaa: true, samples: 4, anisotropy: 4, far: 725 },
   ultra: { label: 'Ultra', scale: 1, ao: 'full', shadowMap: 4096, shadowSoft: 5, shadowContact: true, shadowReach: 36, shadowFar: 120, shadowFarMap: 2048, shadowFarEvery: 2, bloom: 2, smaa: true, samples: 4, anisotropy: 8, far: 725 },
 };
@@ -73,6 +73,13 @@ export const ORDER: Quality[] = ['low', 'medium', 'high', 'ultra'];
 
 /** Test frames (src/frameTest.ts) must fit in this to count as "60 fps with room to spare". */
 export const BUDGET_MS = 14;
+/**
+ * What the scene's extra samples add to a frame at most (measured on a weak built-in chip: 6 to 24 %). Auto times the
+ * presets without them, so they never cost a computer its preset; this says whether it starts with them.
+ */
+const SAMPLES_COST = 1.25;
+/** Whether a computer that draws a frame in `ms` without the samples still makes 60 a second with them. */
+export const samplesFit = (ms: number, views = 1): boolean => ms * SAMPLES_COST <= 1000 / 60 / views;
 
 /** The graphics chip's name, when the browser shares it. */
 export function gpuName(renderer: THREE.WebGLRenderer): string {
