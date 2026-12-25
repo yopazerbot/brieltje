@@ -4354,6 +4354,7 @@ function toggleMap(): void {
 function syncMap(): void {
   const shown = menu.open && !menu.onStartScreen && menu.tab === 'map';
   if (shown === bigMap.open) return;
+  act(shown ? 'mapOut' : 'mapAway');
   if (shown) bigMap.show(mapYou(), menu.mode ?? 'kbm');
   else bigMap.hide();
 }

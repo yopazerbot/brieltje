@@ -98,6 +98,9 @@ export const PARTS = {
   /** A car door's handle, its latch, and the rubber letting go; the belt pulled over and clicked in */
   handle: { home: 0.045, made: [{ at: 0, hit: 'hard', loud: 0.5, low: 210 }, { at: 0.045, hit: 'heavy', loud: 0.34 }, { at: 0.07, slide: 0.12, from: 380, to: 700, loud: 0.26 }] },
   belt: { home: 0.35, made: [{ at: 0, slide: 0.3, from: 2200, to: 3000, loud: 0.14, rough: 0.2 }, { at: 0.34, hit: 'hard', loud: 0.5 }, { at: 0.352, hit: 'steel', loud: 0.36 }] },
+  /** The map taken out: paper opened, twice over; and folded away */
+  mapOut: { home: 0.02, made: [{ at: 0, cloth: 0.16, loud: 0.14 }, { at: 0.005, slide: 0.07, from: 1700, to: 3000, loud: 0.26, rough: 0.9 }, { at: 0.09, slide: 0.045, from: 2700, to: 3500, loud: 0.16, rough: 1 }, { at: 0.15, slide: 0.08, from: 3000, to: 2100, loud: 0.2, rough: 0.8 }] },
+  mapAway: { home: 0.02, made: [{ at: 0, slide: 0.06, from: 2700, to: 1800, loud: 0.22, rough: 0.9 }, { at: 0.07, slide: 0.03, from: 2200, to: 1700, loud: 0.12, rough: 1 }, { at: 0.08, cloth: 0.1, loud: 0.16 }] },
   // Doors (world/doorSound.ts). One inside: its lever and the latch let go, a dry hinge, and shut again.
   lever: { home: 0.052, made: [{ at: 0, hit: 'hard', loud: 0.34 }, { at: 0.012, slide: 0.04, from: 1500, to: 2100, loud: 0.12, rough: 0.4 }, { at: 0.052, hit: 'steel', loud: 0.34, low: 300 }, { at: 0.075, slide: 0.1, from: 260, to: 420, loud: 0.24 }] },
   hinge: { home: 0.2, made: [{ at: 0, creak: 0.46, from: 30, to: 64, hz: 610, loud: 0.4 }] },
