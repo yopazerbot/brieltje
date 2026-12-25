@@ -282,5 +282,5 @@ export function homeLook(id: string, s: HomeSurfaces, kinds: string[], renderer:
   const uniforms: LookExtra['uniforms'] = { hmOak: { value: s.oak }, hmRelief: { value: s.relief } };
   if (own) Object.assign(uniforms, { hmChips: { value: sharedTexture('terrazzo', 'color', renderer, 1) } });
   if (mirror) Object.assign(uniforms, mirror);
-  return { name: `home ${id}`, pars: `${own ? '#define HM_OWN\n' : ''}${pars}${mirror ? GLASS_PARS : ''}`, things: both, shell: `${both}${faces}`, light: `${JOINTS}${mirror ? GLASS : ''}`, uniforms };
+  return { name: `home ${id}`, pars: `#define SUN_INDOORS\n${own ? '#define HM_OWN\n' : ''}${pars}${mirror ? GLASS_PARS : ''}`, things: both, shell: `${both}${faces}`, light: `${JOINTS}${mirror ? GLASS : ''}`, uniforms };
 }

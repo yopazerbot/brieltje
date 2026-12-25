@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { shadowWalls, THICK } from './shadowWalls.ts';
+import { shadowLeaf, shadowWalls, THICK } from './shadowWalls.ts';
 
 /** A box of a room, 4 by 3 by 2.7 m, its faces looking in; the ceiling runs on `past` metres beyond the walls. */
 function room(past) {
@@ -59,4 +59,14 @@ test('the faces themselves stay where they are, the second layer lies outside th
   assert.equal(s.index.length, r.index.length * 3);
   // The floor's first corner goes down and out along both walls.
   assert.deepEqual([...s.at.slice(r.at.length, r.at.length + 3)].map((v) => +v.toFixed(4)), [-THICK, -THICK, -THICK]);
+});
+
+test("no sun slips under or beside a shut leaf, and the leaf doesn't shade its own face to the sun", () => {
+  const s = shadowLeaf(0.003, 0.897, 0.003, 2.107, 0.04);
+  // Behind it: on the floor and up the frame, and as far below and beside as the shadow's soft edge looks (3 cm).
+  for (let back = 0.005; back < 0.6; back += 0.01) {
+    for (const x of [-0.03, 0.01, 0.45, 0.89]) for (const y of [-0.03, 0, 0.02]) assert.ok(met([x + 0.24 * back, y, -0.02 - back], SUN, s.at, s.index) > 0, `${x} along it, ${y} up, ${back.toFixed(3)} m behind it`);
+  }
+  for (const x of [0.01, 0.45, 0.89]) for (const y of [0.01, 1, 2.1]) assert.equal(met([x, y, 0.02], SUN, s.at, s.index), 0);
+  assert.equal(met([0.45, 0, 0.03], SUN, s.at, s.index), 0); // the floor in front of it
 });

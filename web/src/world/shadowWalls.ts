@@ -42,3 +42,15 @@ export function shadowWalls(at: ArrayLike<number>, ways: ArrayLike<number>, tria
   for (let i = 0; i < n; i++) index[n + i] = index[n * 3 - 1 - i] = triangles[i] + count;
   return { at: out, index };
 }
+
+/**
+ * A door's leaf for that map: from its hinge along x, as thick as it is, and on into its frame and the floor at every edge.
+ * A board that ends at the floor lets the sun slip past, in a bright band on the floor behind it. Each face lies there twice,
+ * in and out, so the face to the sun counts too: whatever lies close behind the leaf is further from that one.
+ */
+export function shadowLeaf(x0: number, x1: number, y0: number, y1: number, thick: number): { at: Float32Array; index: Uint32Array } {
+  const at = new Float32Array(24);
+  for (let i = 0; i < 8; i++) at.set([i & 1 ? x1 + THICK : x0 - THICK, i & 2 ? y1 + THICK : y0 - THICK, i & 4 ? thick / 2 : -thick / 2], i * 3);
+  const sides = [[0, 2, 3, 1], [4, 5, 7, 6], [0, 4, 6, 2], [1, 3, 7, 5], [0, 1, 5, 4], [2, 6, 7, 3]];
+  return { at, index: Uint32Array.from(sides.flatMap(([a, b, c, d]) => [a, b, c, a, c, d, a, c, b, a, d, c])) };
+}

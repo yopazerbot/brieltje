@@ -11,7 +11,7 @@ import { hitBoxMaterial } from './hitBox';
 import { HomeAir } from './homeAir';
 import { homeLook, homeSurfaces } from './homeLook';
 import { paneMirrors, type PaneMirrors } from './homePanes';
-import { shadowWalls } from './shadowWalls';
+import { shadowLeaf, shadowWalls } from './shadowWalls';
 import { openRooms, PICTURES, type HomeHead, type Picture } from './homeRoomsFile';
 import type { Unrolled } from './homeRoomsWorker';
 import type { IndoorLight } from './indoorLight';
@@ -166,6 +166,16 @@ async function unroll(bytes: Uint8Array<ArrayBuffer>, home: string, christmas: b
 /** A room's faces as the sun's shadow map gets them (world/shadowWalls.ts). */
 function thickened(g: THREE.BufferGeometry): THREE.BufferGeometry {
   const { at, index } = shadowWalls(g.attributes.position.array, g.attributes.normal.array, g.index!.array);
+  return new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(at, 3)).setIndex(new THREE.BufferAttribute(index, 1));
+}
+
+/** How thick a door's leaf is (m) */
+const LEAF = 0.04;
+/** A leaf without glass as that map gets it, in place of all its mouldings. */
+function boarded(leaf: THREE.BufferGeometry): THREE.BufferGeometry {
+  if (!leaf.boundingBox) leaf.computeBoundingBox();
+  const { min, max } = leaf.boundingBox!;
+  const { at, index } = shadowLeaf(min.x, max.x, min.y, max.y, LEAF);
   return new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(at, 3)).setIndex(new THREE.BufferAttribute(index, 1));
 }
 
@@ -419,6 +429,11 @@ export class HomeRooms {
       // Drawn while a room beside it is seen (an outer door has one, and its own leaf stands whole under this inner half).
       const beside = head.through.filter((t) => t[8] === l.door).flatMap((t) => [t[0], t[1]]).filter((room) => room >= 0);
       m.userData.beside = beside.length ? beside : null;
+      if (!head.through.some((t) => t[8] === l.door && (t[9] || t[0] < 0 || t[1] < 0))) {
+        const board = forShadow(boarded(m.geometry), `${id} leaf for the sun`);
+        board.raycast = () => {};
+        m.add(board);
+      }
       return { mesh: m, door: l.door, panel: l.panel };
     });
     const roomOf = (p: THREE.Vector3) => this.roomAt(this.along(p.x, p.y, p.z, head), head);
@@ -428,7 +443,7 @@ export class HomeRooms {
     glassware.updateMatrixWorld(true);
     const drop = () => {
       for (const o of [group, glassware]) o.traverse((m) => (m as THREE.Mesh).geometry?.dispose());
-      for (const l of leaves) l.mesh.geometry.dispose();
+      for (const l of leaves) l.mesh.traverse((m) => (m as THREE.Mesh).geometry.dispose());
       panes.dispose();
       look.dispose();
       air.dispose();
@@ -499,7 +514,7 @@ export class HomeRooms {
     this.mirrors = null;
     for (const l of d.leaves) {
       l.removeFromParent();
-      l.geometry.dispose();
+      l.traverse((m) => (m as THREE.Mesh).geometry.dispose());
     }
     for (const f of d.undo) f();
     for (const o of [d.group, d.glassware]) {
@@ -603,7 +618,8 @@ export class HomeRooms {
     for (const l of d.leaves) {
       const beside = l.userData.beside as number[] | null;
       l.visible = !beside || beside.some((i) => seen.includes(i));
-      l.castShadow = shade;
+      l.castShadow = shade && !l.children.length;
+      for (const board of l.children) board.visible = shade;
     }
     d.panes.inside(inside);
     const evening = THREE.MathUtils.smoothstep(night, 0.05, 0.5);

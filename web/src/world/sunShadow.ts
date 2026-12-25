@@ -75,6 +75,13 @@ const vec2 SUN_DISC[ 20 ] = vec2[ 20 ]( ${disc(20, 0)} );
 // the ring reaches: a wider edge than the ring can see would start with a line.
 const float SUN_UP[ 7 ] = float[ 7 ]( 0.5, 1.2, 2.2, 3.8, 6.5, 10.0, 15.0 );
 const float SUN_FAR[ 8 ] = float[ 8 ]( 0.25, 0.8, 1.7, 3.0, 5.0, 8.0, 11.5, 14.0 );
+// The surface's own height at a point beside this one, so that it doesn't shade itself. In a home's lit rooms (SUN_INDOORS) no
+// face that looks to the sun is in the map: a centimetre will do there, and more looks past the edge of the wall it meets.
+#ifdef SUN_INDOORS
+#define SUN_TILT( p ) max( dot( lean, p ), - 0.01 / SUN_DEPTH )
+#else
+#define SUN_TILT( p ) dot( lean, p )
+#endif
 // spread: the penumbra's radius in texels per metre between the caster and the surface.
 float sunContact( sampler2DShadow map, float texel, float intensity, float bias, float spread, vec3 at, vec3 dx, vec3 dy ) {
   if ( at.x < 0.0 || at.x > 1.0 || at.y < 0.0 || at.y > 1.0 || at.z > 1.0 ) return 1.0;
@@ -89,7 +96,7 @@ float sunContact( sampler2DShadow map, float texel, float intensity, float bias,
   float shade = dark[ 8 ];
   for ( int i = 0; i < 8; i ++ ) {
     vec2 p = SUN_RING[ i ] * wide;
-    dark[ i ] = 1.0 - texture( map, vec3( at.xy + p, z + dot( lean, p ) - 0.02 / SUN_DEPTH ) );
+    dark[ i ] = 1.0 - texture( map, vec3( at.xy + p, z + SUN_TILT( p ) - 0.02 / SUN_DEPTH ) );
     shade += dark[ i ];
   }
   if ( shade < 0.01 ) return 1.0;
@@ -98,7 +105,7 @@ float sunContact( sampler2DShadow map, float texel, float intensity, float bias,
   for ( int i = 0; i < 9; i ++ ) {
     if ( dark[ i ] < 0.01 ) continue;
     vec2 p = i < 8 ? SUN_RING[ i ] * wide : vec2( 0.0 );
-    float zp = z + dot( lean, p );
+    float zp = z + SUN_TILT( p );
     int k = texture( map, vec3( at.xy + p, zp - SUN_UP[ 3 ] / SUN_DEPTH ) ) < 0.5 ? 4 : 0;
     if ( texture( map, vec3( at.xy + p, zp - SUN_UP[ k + 1 ] / SUN_DEPTH ) ) < 0.5 ) k += 2;
     if ( texture( map, vec3( at.xy + p, zp - SUN_UP[ k ] / SUN_DEPTH ) ) < 0.5 ) k += 1;
@@ -110,7 +117,7 @@ float sunContact( sampler2DShadow map, float texel, float intensity, float bias,
   float got = 0.0;
   for ( int i = 0; i < 20; i ++ ) {
     vec2 p = turn * SUN_DISC[ i ];
-    got += texture( map, vec3( at.xy + p, z + dot( lean, p ) ) );
+    got += texture( map, vec3( at.xy + p, z + SUN_TILT( p ) ) );
   }
   got = mix( 1.0, got * 0.05, min( 1.0, shade * 2.0 ) ) * min( 1.0, ( 9.0 - shade ) * 2.0 );
   return mix( 1.0, got, intensity );
