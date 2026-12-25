@@ -280,6 +280,12 @@
     const [text, warn] = startsHint(st.now.blue, st.now.red);
     $('g-starts-hint').textContent = text;
     $('g-starts-hint').classList.toggle('warn', warn);
+    drawGoal();
+  }
+  /** "Kills to win" left empty: the server's number (server/teamGoal.mjs) for who is here now and these minutes. */
+  function drawGoal() {
+    const g = v?.starts?.goals?.[(Number($('g-minutes').value) || 10) - 1];
+    $('g-goal').placeholder = g ? String(g) : 'by players';
   }
   /** A start's name: a place, or your spot (`m3`, or `near.church` for the game's own copy) near one. */
   const startName = (id) => {
@@ -675,7 +681,7 @@
     const [hint, warn] = startsHint(e.blue, e.red);
     return `Team against team, blue at ${startName(e.blue)}, red at ${startName(e.red)}${d === null ? '' : `, ${warn ? hint.replace(/: .*/, '') : `${d} m apart`}`}`;
   };
-  const describe = (e) => `${e.kind === 'teams' ? teamsPart(e) : KINDS[e.kind]}${e.kind === 'assault' ? `, ${TEAM_NAMES[e.defend] ?? 'Blue'} defends the church first` : ''}${e.kind === 'duel' ? (e.duel === 'final' ? ', final' : ', warm-up') : ''}${e.kind === 'zombies' ? ` at ${PLACES[e.place] ?? e.place}` : ''}${e.kind === 'flag' ? `, ${FIELDS[e.place] ?? e.place}` : ''}${e.minutes ? `, ${e.minutes} min` : ''}${e.goal ? `, to ${e.goal}` : ''}`;
+  const describe = (e) => `${e.kind === 'teams' ? teamsPart(e) : KINDS[e.kind]}${e.kind === 'assault' ? `, ${TEAM_NAMES[e.defend] ?? 'Blue'} defends the church first` : ''}${e.kind === 'duel' ? (e.duel === 'final' ? ', final' : ', warm-up') : ''}${e.kind === 'zombies' ? ` at ${PLACES[e.place] ?? e.place}` : ''}${e.kind === 'flag' ? `, ${FIELDS[e.place] ?? e.place}` : ''}${e.minutes ? `, ${e.minutes} min` : ''}${e.goal ? `, to ${e.goal}` : e.kind === 'teams' ? ', kills to win by how many play' : ''}`;
   const setProgramme = (list) => act({ op: 'programme', list });
   const moveEntry = (i, d) => {
     const list = [...v.programme];
@@ -739,6 +745,7 @@
   $('g-look').replaceChildren(...Object.entries(LOOKS).map(([k, n]) => el('option', { value: k, text: n })));
   $('g-field').replaceChildren(...Object.entries(FIELDS).map(([k, n]) => el('option', { value: k, text: n })));
   $('g-kind').addEventListener('change', showFields);
+  $('g-minutes').addEventListener('input', drawGoal);
   // The teams game's starts: a place picked is tonight's start for that team at once; "Where I stand" makes the spot where
   // the server has you in the game that team's start (the page sends only the team: server/host.mjs mark).
   const setStarts = () => act({ op: 'starts', blue: $('g-blue').value, red: $('g-red').value }, `Blue starts at ${startName($('g-blue').value)}, red at ${startName($('g-red').value)}`);
@@ -785,16 +792,24 @@
   $('words-save').addEventListener('click', () => act({ op: 'words', list: $('words').value.split(/\s*\n\s*/).filter(Boolean) }, 'Words saved'));
   $('stop').addEventListener('click', () => act({ op: 'stop' }, 'Stopped'));
   $('cancel').addEventListener('click', () => act({ op: 'cancel' }, 'Called off'));
-  /** Attack and defend's rounds last 1 to 15 minutes each (server/host.mjs ASSAULT_MINUTES): more is said here, never dropped quietly. */
-  const tooLong = (e) => e.kind === 'assault' && e.minutes > 15 && (toast('Attack and defend: each round 1 to 15 minutes', true), true);
+  /**
+   * A number the server would not take (server/host.mjs entry) is said here, never dropped quietly: a round of Attack and
+   * defend lasts 1 to 15 minutes (ASSAULT_MINUTES), another game 1 to 30; the kills to win are 5 to 300 (teamGoal.mjs).
+   */
+  const wrong = (e) => {
+    const within = (n, lo, hi) => n === undefined || (Number.isInteger(n) && n >= lo && n <= hi);
+    const text = e.kind === 'assault' && !within(e.minutes, 1, 15) ? 'Attack and defend: each round 1 to 15 minutes' : !within(e.minutes, 1, 30) ? 'A game lasts 1 to 30 minutes' : !within(e.goal, 5, 300) ? 'Kills to win: 5 to 300' : '';
+    if (text) toast(text, true);
+    return !!text;
+  };
   $('game-form').addEventListener('submit', (e) => {
     e.preventDefault();
     const entry = formEntry();
-    if (!tooLong(entry)) act({ op: 'start', ...entry }, 'Starting in 10 seconds');
+    if (!wrong(entry)) act({ op: 'start', ...entry }, 'Starting in 10 seconds');
   });
   $('add').addEventListener('click', () => {
     const entry = formEntry();
-    if (!tooLong(entry)) setProgramme([...(v?.programme ?? []), entry]);
+    if (!wrong(entry)) setProgramme([...(v?.programme ?? []), entry]);
   });
   $('next').addEventListener('click', () => act({ op: 'next' }, 'Starting in 10 seconds'));
   twice($('reset'), 'Start a new evening', 'Sure? Points, teams, mutes and the lock go', { op: 'reset' }, 'A new evening');

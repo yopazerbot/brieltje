@@ -123,7 +123,7 @@
             <label id="g-field-label" title="Steal the flag: blue at the church; red 220 m away at Molenhoek, or 1.7 km away at the Sparrenhof with cars and bikes at each base">Field <select id="g-field"></select></label>
             <label id="g-defend-label" title="Attack and defend: two rounds. This team defends the church in round 1, the other the Sparrenhof in round 2. Minutes: each round's (1 to 15, usual 10).">Defends first <select id="g-defend"><option value="blue">Blue</option><option value="red">Red</option></select></label>
             <label>Minutes <input type="number" id="g-minutes" min="1" max="30" placeholder="usual" /></label>
-            <label id="g-goal-label">Kills to win <input type="number" id="g-goal" min="5" max="100" placeholder="25" /></label>
+            <label id="g-goal-label" title="Empty: the number shown, by how many play, how far apart they start and the minutes. The leading team then gets there a little before the time is up.">Kills to win <input type="number" id="g-goal" min="5" max="300" placeholder="by players" /></label>
             <!-- The teams game: where blue and red start (server/teamStarts.mjs). A place, or the spot where you stand in the game. -->
             <div class="start-pick" id="g-blue-box">
               <label for="g-blue">Blue starts at</label>

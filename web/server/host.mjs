@@ -34,6 +34,7 @@ import { ARENAS } from '../shared/arenas.mjs';
 import { DUEL_KINDS, SIDES as DUEL_SIDES } from './duel.mjs';
 import { FIELDS } from '../shared/flagFields.mjs';
 import { DEFAULT_STARTS, FAR_M, NEAR_M, START_PLACES, nearestPlace } from './teamStarts.mjs';
+import { GOAL_MAX, GOAL_MIN, teamGoal } from './teamGoal.mjs';
 import { linkOf, serverLoad } from './hostLink.mjs';
 import { guard } from './guard.mjs';
 
@@ -315,6 +316,13 @@ export class Host {
     };
   }
 
+  /** The teams game's kills to win when the host names none (server/teamGoal.mjs), from the starts `refs` (else tonight's). */
+  goalFor(refs, minutes) {
+    const a = this.centre(this.startRef(refs?.blue) ?? this.starts.blue);
+    const b = this.centre(this.startRef(refs?.red) ?? this.starts.red);
+    return teamGoal(this.game.modes.names().length, Math.hypot(a.x - b.x, a.z - b.z), minutes ?? undefined);
+  }
+
   /**
    * "Blue starts here" (or red): the admin's own spot, as the server has it (never a position from the page: a forged
    * one changes nothing), becomes that team's start tonight, once the starts' checks pass (server/teamStarts.mjs check:
@@ -468,8 +476,9 @@ export class Host {
       rooms: [...(this.game.hub?.rooms?.values() ?? [])].filter((r) => r.game.players.size).length, // players' rooms with someone in them: Stop brings them back
       guards: this.game.flagGuards?.view() ?? null, // Steal the flag's guards, per team (server/flagGuards.mjs)
       // The teams game's starts: tonight's (blue's, red's), the places there are, the host's spots, and the distances under
-      // and over which the page warns (server/teamStarts.mjs).
-      starts: { now: this.starts, places: [...START_PLACES.values()], marks: this.marks.map(({ id, x, z, near, team }) => ({ id, x, z, near, team })), near: NEAR_M, far: FAR_M },
+      // and over which the page warns (server/teamStarts.mjs). `goals`: the kills to win for 1 to 30 minutes when the host
+      // names none, for who is here now (null with fewer than two).
+      starts: { now: this.starts, places: [...START_PLACES.values()], marks: this.marks.map(({ id, x, z, near, team }) => ({ id, x, z, near, team })), near: NEAR_M, far: FAR_M, goals: this.game.modes.names().length > 1 ? Array.from({ length: 30 }, (_, i) => this.goalFor(this.starts, i + 1)) : null },
     };
   }
 
@@ -725,7 +734,7 @@ export class Host {
     const start = (v, now) => (v === undefined || v === null || v === '' ? now : this.startRef(v));
     const starts = e.kind === 'teams' ? { blue: start(e.blue, this.starts.blue), red: start(e.red, this.starts.red) } : null;
     if (starts && (!starts.blue || !starts.red)) return null;
-    return { kind: e.kind, place, minutes: int(e.minutes, 1, 30), goal: e.kind === 'teams' ? int(e.goal, 5, 100) : null, look: none ? null : e.look, ...(starts ?? {}) };
+    return { kind: e.kind, place, minutes: int(e.minutes, 1, 30), goal: e.kind === 'teams' ? int(e.goal, GOAL_MIN, GOAL_MAX) : null, look: none ? null : e.look, ...(starts ?? {}) };
   }
 
   /** The game starts in ten seconds: everyone sees the countdown. */
@@ -740,7 +749,7 @@ export class Host {
     const timer = setTimeout(guard('host.countdown', () => {
       if (this.countdown?.timer !== timer) return; // called off or replaced meanwhile: never a stale start
       this.countdown = null;
-      if (!duel) return this.corked(() => this.game.modes.start(e.kind === 'assault' ? 'flag' : e.kind, by, e.place, { minutes: e.minutes, goal: e.goal, look: e.look, defend: e.defend, starts: e.kind === 'teams' ? { blue: e.blue, red: e.red } : undefined })); // Attack and defend: a flag game of its own
+      if (!duel) return this.corked(() => this.game.modes.start(e.kind === 'assault' ? 'flag' : e.kind, by, e.place, { minutes: e.minutes, goal: e.goal ?? (e.kind === 'teams' ? this.goalFor(e, e.minutes) : null), look: e.look, defend: e.defend, starts: e.kind === 'teams' ? { blue: e.blue, red: e.red } : undefined })); // Attack and defend: a flag game of its own
       const r = duel.start(e, by);
       if (r.error) this.game.broadcast({ t: 'system', text: `The Zombies duel could not start: ${r.error}`, code: r.code, args: r.args }); // its reason, in the page's language
     }), COUNTDOWN_MS);
