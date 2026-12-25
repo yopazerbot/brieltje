@@ -16,7 +16,7 @@ import { Pivot, PIVOT } from './pivot';
 import { Recoil } from './recoil';
 import { evenArms } from './armSwing';
 import { Hang, Heft, KILOS, Pulls } from './armWeight';
-import { CarryOver } from './carryOver';
+import { CarryOver, comeRound } from './carryOver';
 import { Inertia } from './inertia';
 import { bendOf, bent, ELBOW, elbowMore, HANDS, HEEL, heelMore, offThigh, THIGH, thumbAt, UPRIGHT, wrapped, type Finger } from './runPose';
 import { kickAt, type Kick } from './kickPose';
@@ -606,7 +606,7 @@ const RELOAD = { pitch: -0.3, in: 0.15, roll: 0.35, well: [0.12, 0.07], pouch: [
  * is (there the arm has no side to bend to: measured, the elbow dropped 15 cm for a frame). It starts from where the hand is,
  * on the gun or hanging, and takes `eases` s to be the arm's own (25 Dec 2026: 23 m/s in the first two frames).
  */
-const THROW = { time: 0.66, twist: [0.3, -0.25], eases: [0.12, 0.16] };
+const THROW = { time: 0.66, twist: [0.3, -0.25], eases: [0.12, 0.16], elbow: 14 };
 // [s, 0 on the gun, 4 out to the side, 1 wound up, 2 thrown, 3 through] (THROW).
 const THROW_WAY: [number, number][] = [[0, 0], [0.09, 4], [0.17, 1], [0.27, 2], [0.43, 3], [0.66, 0]];
 /** THROW: when the arm is wound up and when it has thrown (s), for the chest's turn */
@@ -1641,6 +1641,8 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
   const throwPoles = throwPts.map(() => new THREE.Vector3()); // THROW: where the elbow points at each
   const throwF = new THREE.Vector3(); // THROW: ahead, flat
   const throwL = new THREE.Vector3(); // THROW: to the left, flat
+  const elbowOff = new THREE.Vector3(); // THROW: where the left elbow was from its shoulder, in the last picture
+  let elbowSeen = -1; // THROW: and when that was
   const wayPts = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()]; // RELOAD: fore-end, well, pouch, well pushed
   let puff = 0; // PUFF: how out of breath
   let puffShown = 0; // PUFF: how much it shows
@@ -3811,6 +3813,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
         throwPoles[4].copy(left).addScaledVector(throwL, 0.3).addScaledVector(UP, -0.35).addScaledVector(throwF, -0.25);
         target.copy(along(THROW_WAY, throwPts, throwT, v2));
         pole.lerp(along(THROW_WAY, throwPoles, throwT, v2), throwW);
+        if (clock - elbowSeen < 0.1) comeRound(left, target, pole, elbowOff, THROW.elbow * dt);
       }
       reach(arms.l.upper, arms.l.lower, arms.l.wrist, target, pole, ARM_SOFT);
       const wristWas = throwW > 0.001 ? _q.copy(arms.l.wrist.quaternion) : null; // THROW: the hand as the arm carries it
@@ -3824,6 +3827,8 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
         arms.l.upper.updateMatrixWorld(true);
         flail(armAt(arms.l), fallW * free);
       }
+      worldPos(arms.l.lower, elbowOff).sub(worldPos(arms.l.upper, v2));
+      elbowSeen = clock;
       plant();
     },
   };

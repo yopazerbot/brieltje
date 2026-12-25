@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as THREE from 'three';
-import { CarryOver } from './carryOver.ts';
+import { CarryOver, comeRound } from './carryOver.ts';
 
 // Another gun in the hands, or up from low to fire: no leap (net/carryOver.ts).
 const UP = new THREE.Vector3(0, 1, 0), X = new THREE.Vector3(1, 0, 0), DT = 1 / 60;
@@ -53,4 +53,22 @@ test('begun again halfway it goes on from where it is', () => {
   }
   for (let i = 1; i < seen.length; i++) assert.ok(Math.abs(seen[i] - seen[i - 1]) < 0.14, `${i}: ${seen[i - 1]} to ${seen[i]}`);
   assert.equal(seen.at(-1), 0);
+});
+
+test('an elbow comes round its arm bit by bit, and gets there', () => {
+  const shoulder = new THREE.Vector3(2, 1.4, -1), hand = shoulder.clone().add(new THREE.Vector3(0, 0.05, 0.4)), most = 14 / 60;
+  const side = shoulder.clone().add(new THREE.Vector3(0.5, 0.1, 0)), line = hand.clone().sub(shoulder).normalize();
+  const bend = (p) => p.clone().addScaledVector(line, -p.dot(line)).normalize(); // the way the elbow points, seen along the arm
+  let was = new THREE.Vector3(0.01, -0.28, 0.05), frames = 0, far = bend(was).angleTo(bend(side.clone().sub(shoulder)));
+  assert.ok(far > 1.5, 'from under the arm to out at its side');
+  while (far > 1e-3 && frames < 60) {
+    const pole = side.clone();
+    comeRound(shoulder, hand, pole, was, most);
+    const now = bend(pole.sub(shoulder));
+    assert.ok(now.angleTo(bend(was)) < most + 1e-6, `${now.angleTo(bend(was))} rad in a picture`);
+    was = now.multiplyScalar(0.28);
+    far = bend(was).angleTo(bend(side.clone().sub(shoulder)));
+    frames++;
+  }
+  assert.ok(frames > 5 && frames < 9, `there after ${frames} pictures`);
 });
