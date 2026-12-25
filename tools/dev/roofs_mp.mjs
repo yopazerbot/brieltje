@@ -2,7 +2,8 @@
 // build with window.briel (NODE_ENV=development). Climber goes up a ladder, over the rope bridge, along the single rope until
 // the balance is gone, hand over hand under it, up over the garage's edge and down the cable, on held keys at its own pace;
 // Watcher stands by, and must see it where it is, in the pose of that way: nothing of it is sent but the place. Then the
-// admin starts a teams game and one of Steal the flag: every way is shut for both, and open again after it.
+// admin starts a teams game and one of Steal the flag: every way is shut for both, and open again after it. Last a Zombies
+// game: every way stays open, and the horde comes up after both of them on the long house's roof, the same ones in both pages.
 //
 //   ADMIN_PASSWORD=... node tools/dev/roofs_mp.mjs --url http://localhost:8521/ --api http://localhost:8521 \
 //     --ports 15241,15242 [--quality medium] [--out <folder>]
@@ -53,7 +54,7 @@ async function page(port, name) {
   await step(2);
   await b.evaluate("(() => { const a = document.getElementById('mp-age'); a.checked = true; a.dispatchEvent(new Event('change', { bubbles: true })); document.querySelector('#mp-choice [data-mp=multi]').click(); return true; })()");
   await step(3);
-  await b.evaluate("(() => { document.querySelector('#mode-start [data-play=explore]').click(); document.getElementById('choose-kbm').click(); return true; })()");
+  await b.evaluate("(() => { document.querySelector('#mode-start [data-play=action]').click(); document.getElementById('choose-kbm').click(); return true; })()");
   await b.waitFor('!!window.briel', 300000);
   await b.waitFor("(() => { const p = document.getElementById('start-panel'); if (!p || p.offsetParent === null) return true; const s = getComputedStyle(p); return s.visibility === 'hidden' || Number(s.opacity) < 0.05; })()", 240000);
   await b.waitFor('!!briel.combat.me', 60000);
@@ -127,8 +128,12 @@ try {
     await hold(climber, null);
   });
   let [me, q] = [await own(), await seen()];
+  for (let i = 0; i < 10 && !(q?.ladder && apart(me, q) < 0.2); i++) { // it has just stopped: the other page draws it to a stand a moment later
+    await climber.sleep(150);
+    [me, q] = [await own(), await seen()];
+  }
   ok('on the ladder, for both', me.on === 'ladder' && me.y > 5.2 && q?.ladder && apart(me, q) < 0.2, `${at(me)} seen ${at(q)}`);
-  ok('and on the way there', worst < 0.35, `${worst.toFixed(2)} m from it at most`);
+  ok('and on the way there', worst < 0.5, `${worst.toFixed(2)} m from it at most`); // drawn a fifth of a second late, more on a busy PC
   await shot('ladder');
 
   // Over the street by the rope bridge.
@@ -234,6 +239,50 @@ try {
   }
   const after = [await shut(climber), await shut(watcher)];
   ok('open again after it', after.every((s) => !s.shut && s.ladders > 0), js(after));
+
+  // Zombies: up the long house's ladder both, and the horde after them.
+  admin.send(js({ t: 'mode', kind: 'zombies', place: 'church' }));
+  for (const b of [climber, watcher]) await b.waitFor("briel.games.view.kind === 'zombies'", 30000);
+  await climber.sleep(2500);
+  const horde = [await shut(climber), await shut(watcher)];
+  ok('Zombies: every way stays open', horde.every((s) => !s.shut && s.ladders > 0), js(horde));
+  await start('ladder in Zombies', [507.473, -774.375, 4.67], [504.472, -769.353]);
+  await put(watcher, [507.2, -774.9, 4.67], [504.472, -769.353]);
+  await hold(climber, { moveY: 1 });
+  await climber.sleep(3500);
+  await hold(watcher, { moveY: 1 });
+  await climber.sleep(3500);
+  await hold(climber, null);
+  await watcher.sleep(3500);
+  await hold(watcher, null);
+  me = await own();
+  ok('Zombies: up the ladder and on the roof', me.y > 9, at(me));
+  admin.send(js({ t: 'zwave', wave: 5 }));
+  const up = `({ on: briel.combat.alive, zs: [...briel.zombies.zs.values()].filter((z) => !z.downAt).map((z) => [z.id, z.x, z.y, z.z, z.aloft && z.climb?.way >= 0 ? z.climb.phase : '']) })`;
+  const climbed = new Set(), agreed = new Set(), phases = new Set();
+  let far = 0, taken = 0;
+  for (let i = 0; i < 150; i++) {
+    const [a, b] = await Promise.all([read(climber, up), read(watcher, up)]);
+    if (!a.on && !b.on) break;
+    const theirs = new Map(b.zs.map((z) => [z[0], z]));
+    let busy = 0;
+    for (const z of a.zs) {
+      if (!z[4]) continue;
+      climbed.add(z[0]);
+      phases.add(z[4]);
+      busy++;
+      const q = theirs.get(z[0]);
+      if (!q?.[4]) continue;
+      agreed.add(z[0]);
+      far = Math.max(far, Math.hypot(z[1] - q[1], z[2] - q[2], z[3] - q[3]));
+    }
+    if (busy >= 2 && taken < 3) await shot(`horde${taken++}`);
+    await climber.sleep(300);
+  }
+  ok('Zombies: they come up after them, in both pages', climbed.size >= 3 && agreed.size >= climbed.size * 0.8, `${climbed.size} climbing, ${agreed.size} of them seen by both, ${far.toFixed(2)} m apart at most, ${[...phases].join(' ')}`);
+  ok('Zombies: as high in both', far < 1.2, far.toFixed(2));
+  admin.send(js({ t: 'mode', kind: 'free' }));
+  await climber.sleep(1500);
   for (const [n, b] of [['Climber', climber], ['Watcher', watcher]]) {
     const errors = b.logs.filter((l) => /^(error|exception)/i.test(l));
     ok(`${n}: no errors in the page`, !errors.length, errors.slice(0, 3).join(' | ').slice(0, 500));
