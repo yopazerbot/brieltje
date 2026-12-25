@@ -23,9 +23,11 @@ test('the heel comes up behind only once it is off the ground, and not above the
 
 test('the back comes up by what the strides stoop too much, the chin with less', () => {
   const sum = (a) => a.reduce((x, y) => x + y, 0) * D;
-  // Measured on the clips: the upper back 27 (jog) and 30 (sprint) degrees over, 9 standing.
-  assert.ok(27 - sum(UPRIGHT.Jog.back) > 9 && 27 - sum(UPRIGHT.Jog.back) < 16);
-  assert.ok(30 - sum(UPRIGHT.Run.back) > 14 && 30 - sum(UPRIGHT.Run.back) < 21);
+  // Measured on the man's clips: the upper back 21 (jog) and 24 (sprint) degrees over, 2 standing (the woman's 17, 20, -2).
+  for (const [stands, jogs, runs] of [[2, 21, 24], [-2, 17, 20]]) {
+    const jog = jogs - sum(UPRIGHT.Jog.back) - stands, run = runs - sum(UPRIGHT.Run.back) - stands;
+    assert.ok(jog > 0 && jog < 7 && run > 5 && run < 12, `${jog.toFixed(1)} ${run.toFixed(1)}`);
+  }
   for (const s of Object.values(UPRIGHT)) assert.ok(s.chin < s.back.reduce((x, y) => x + y, 0));
 });
 

@@ -174,6 +174,29 @@ class Glb:
 
 
 # ---- The skeleton.
+# How far each bone of the back is turned back up (degrees) before a movement turns it. Our two bodies were modelled standing as
+# people do, the neck well ahead, the man's upper back round. The recordings turn a skeleton that stands straight, and the person
+# recorded has a stoop of their own: put on our bodies as it is, one stoop came on top of the other. The man's ear stood 1.5 cm
+# (standing), 7 (walking) and 12 (jogging) ahead of his shoulder joints, the line from the foot of his neck to his ear at 44, 45
+# and 32 degrees to the ground (50 to 55 is how people stand). The head's own turn is left as recorded, so the eyes stay level.
+# (tools/recorded.py does the same for the villagers, by how the people recorded there stand.)
+STRAIGHT = dict(
+    man=dict(Abdomen=1.0, Torso=4.0, Chest=8.0, Neck=16.0),
+    woman=dict(Abdomen=0.0, Torso=1.0, Chest=2.0, Neck=7.0),
+)
+# The same for the shoulders, by the skeleton a pack was fitted to: (back, up). Its collarbones point 10 degrees further back with
+# the arms out, or lower, than ours, which are modelled with the arms half down: turned as recorded, ours hung low and forward.
+HANG = dict(male=(10.6, 7.7), rifle=(10.6, 7.7))
+HANG_ELSE = (0.0, 5.7)
+
+
+def hang(s, pack):
+    """What shoulder `s` is turned by before a recording of `pack` turns it (HANG)."""
+    g = 1 if s == "L" else -1
+    back, up = HANG.get(pack, HANG_ELSE)
+    return rz(g * up) @ ry(g * back)
+
+
 class Rig:
     """`T`: each bone's axes with the arms out (the old rig's); `Q`: from there to how the sculpt stands; `bind`: both."""
 
@@ -244,6 +267,10 @@ class Rig:
         rig.ahead = {s: ry(-math.degrees(math.atan2(rig.J["Toe" + s][0] - rig.J["Ankle" + s][0], rig.J["Toe" + s][2] - rig.J["Ankle" + s][2]))) for s in "LR"}
         return rig
 
+    def straight(self, b):
+        """What bone `b` of the back is turned by before anything else, to stand straight (STRAIGHT)."""
+        return rx(-STRAIGHT[self.body].get(b, 0.0))
+
     def way(self, b):
         """Where bone `b` points with the arms out."""
         return unit(self.T[b] @ Y)
@@ -303,11 +330,11 @@ class Moment:
         self.D["Body"] = pelvis
         between = pelvis.T @ chest
         for b, k in (("Hips", 0.1), ("Abdomen", 0.4), ("Torso", 0.75), ("Chest", 1.0)):
-            self.set(b, pelvis @ part(between, k))
-        self.set("Neck", neck)
+            self.set(b, pelvis @ part(between, k) @ self.r.straight(b))
+        self.set("Neck", neck @ self.r.straight("Neck"))
         self.set("Head", head)
         for s, g in (("L", 1), ("R", -1)):
-            self.set("Shoulder" + s, chest @ rz(g * shrug))
+            self.set("Shoulder" + s, self.D["Chest"] @ rz(g * shrug))
 
     def arm(self, s, swing, out, bend, chest, turn_in=0.0, hand=0.0):
         """An arm hanging: swung ahead by `swing`, held `out`, the elbow bent (degrees)."""
@@ -575,11 +602,11 @@ CAPTURED = dict(
     # knees together. `low`: the pelvis as recorded, that much lower, the four at one height (the head comes where the
     # game's own crouch had it, 37 cm under standing). `bob`: its rise and fall 60% of the recorded one. `hands`: the arms
     # without a gun, held ahead over the knees (swing, out, bend in degrees) instead of the pack's rifle.
-    Crouch_Idle=dict(src=("rifle", "idle_crouching"), still=True, keys=32, arms=False, hands=(26, 8, 78), low=-0.045, lean=0.6, stance=GUN),  # 4,5 cm up: the knee on the ground, not in it
-    Crouch_Walk=dict(src=("side", "cfwd_st0_sp7_o50"), speed=0.63, period=2.0, arms=False, hands=(-2, 10, 88), low=0.07, lean=0.55, bob=0.6, stance=GUN),
-    Crouch_Back=dict(src=("side", "cback_st0_sp10_o50"), speed=0.63, period=1.78, arms=False, hands=(-2, 10, 88), low=0.15, lean=0.55, bob=0.6, stance=GUN),
-    Crouch_Left=dict(src=("side", "cleft_h0_s11_o50"), speed=0.63, period=1.79, arms=False, hands=(-2, 10, 88), low=0.115, lean=0.55, bob=0.6, stance=GUN),
-    Crouch_Right=dict(src=("side", "cleftmirror_h0_s11_o50"), speed=0.63, period=1.79, arms=False, hands=(-2, 10, 88), low=0.11, lean=0.55, bob=0.6, stance=GUN),
+    Crouch_Idle=dict(src=("rifle", "idle_crouching"), still=True, keys=32, arms=False, hands=(26, 8, 78), low=-0.045, lean=0.6, stance=GUN, eyes=5),  # 4,5 cm up: the knee on the ground, not in it
+    Crouch_Walk=dict(src=("side", "cfwd_st0_sp7_o50"), speed=0.63, period=2.0, arms=False, hands=(-2, 10, 88), low=0.07, lean=0.55, bob=0.6, stance=GUN, eyes=5),
+    Crouch_Back=dict(src=("side", "cback_st0_sp10_o50"), speed=0.63, period=1.78, arms=False, hands=(-2, 10, 88), low=0.15, lean=0.55, bob=0.6, stance=GUN, eyes=5),
+    Crouch_Left=dict(src=("side", "cleft_h0_s11_o50"), speed=0.63, period=1.79, arms=False, hands=(-2, 10, 88), low=0.115, lean=0.55, bob=0.6, stance=GUN, eyes=5),
+    Crouch_Right=dict(src=("side", "cleftmirror_h0_s11_o50"), speed=0.63, period=1.79, arms=False, hands=(-2, 10, 88), low=0.11, lean=0.55, bob=0.6, stance=GUN, eyes=5),
 )
 # Sideways and backwards a figure without a gun turns and walks forward (swat.ts), so those gaits show with a gun up:
 # from recordings with a rifle held (the packs `rifle` and `side`), the same stance in every direction (the other pack's
@@ -701,7 +728,7 @@ def captured(rig, cap, k, c, g, rise=0.0):
     round_ = dict(Body=lo, Hips=lo, Abdomen=lo + 0.4 * (hi - lo), Torso=lo + 0.75 * (hi - lo), Chest=hi, Neck=0.0, Head=0.0)
     p.D["Body"] = ry(round_["Body"]) @ upright(cap.turn(k, "Hips"), lean)
     for b in ("Hips", "Abdomen", "Torso", "Chest", "Neck", "Head"):
-        p.set(b, ry(round_[b]) @ upright(cap.turn(k, SPINE[b]), lean))
+        p.set(b, ry(round_[b]) @ upright(cap.turn(k, SPINE[b]), lean) @ rig.straight(b))
     chest, legs = p.D["Chest"], {}
     for s in "LR":
         side = SIDE[s]
@@ -742,7 +769,7 @@ def captured(rig, cap, k, c, g, rise=0.0):
         legs[s] = (need, stands, got.copy(), float(np.linalg.norm(got - ankle)), 0.0 if planted > 0.9 else 1.0)
         if c.get("arms", True):
             for b, src in ARM.items():
-                p.set(b + s, cap.turn(k, side + src))
+                p.set(b + s, cap.turn(k, side + src) @ (hang(s, c["src"][0]) if b == "Shoulder" else np.eye(3)))
             if "tuck" in c:
                 # The arm nearer the body: what the upper arm points out to the side beyond `tuck[0]` degrees (how far
                 # it hangs out standing) is cut to `tuck[1]` of it, the whole arm turned with it. The recordings are of
@@ -793,7 +820,7 @@ def airborne(rig):
         cap, k = Capture(np.load(path), clip, True), c["frame"]
         p = standing(rig, 0.0, 7.0, False)
         for b in ("Abdomen", "Torso", "Chest", "Neck", "Head"):
-            p.set(b, upright(cap.turn(k, SPINE[b]), c["lean"]))
+            p.set(b, upright(cap.turn(k, SPINE[b]), c["lean"]) @ rig.straight(b))
         for s in "LR":
             p.set("Shoulder" + s, p.D["Chest"])
             p.arm(s, *c["arms"], p.D["Chest"], turn_in=14, hand=6)
@@ -826,6 +853,12 @@ def recorded(rig):
             y = np.array([m[0].P["Body"][1] for m in made])
             made = [captured(rig, cap, k, c, g, rise[i] + (c["bob"] - 1) * (y[i] - y.mean())) for i, k in enumerate(ks)]
         ps = [m[0] for m in made]
+        if "eyes" in c:
+            # Crouched people were recorded watching their feet, the face 10 to 22 degrees down. The head comes up until it
+            # is `eyes` on average: they look where they go, and the page adds where the view looks.
+            down = float(np.mean([math.degrees(math.asin(-(p.D["Head"] @ Z)[1])) for p in ps]))
+            for p in ps:
+                p.set("Head", rx(min(0.0, c["eyes"] - down)) @ p.D["Head"])
         out[n] = (T, ps + [ps[0]])
         # How well the feet stand: the planted foot's slide over the ground (m/s), how far a foot was out of reach.
         dt, slide = T / len(ks), []
@@ -1022,6 +1055,8 @@ def rewrite(m, rig, clips, path):
         if i not in keep:
             a, v = m.j["accessors"][i], m.j["bufferViews"][m.j["accessors"][i]["bufferView"]]
             data = m.read(i).astype(COMP[a["componentType"]])
+            if v.get("target") == 34962 and data[0].nbytes % 4:  # a point's bytes go by fours (its normal's three and one of nothing)
+                data = np.concatenate([data, np.zeros((len(data), 4 - data[0].nbytes % 4), data.dtype)], 1)
             keep[i] = w.add(data, a["type"], a.get("normalized", False), v.get("target"), "min" in a)
         return keep[i]
 
@@ -1036,10 +1071,11 @@ def rewrite(m, rig, clips, path):
     return w.save(path)
 
 
-def load(work):
+def load(work, body="man"):
     d = dict(np.load(os.path.join(work, "figure.npz")))
     old = Glb(OLD)
     rig = Rig(d, old)
+    rig.body = body
     return d, rig, movements(rig, old)
 
 
@@ -1049,13 +1085,15 @@ def main():
     ap.add_argument("--out", default=os.path.join(HERE, "..", "web", "public", "models", "player.glb"))
     ap.add_argument("--from", dest="model", help="a model file this script wrote: keep its figure, make the movements again")
     a = ap.parse_args()
+    body = "woman" if "woman" in os.path.basename(a.out) else "man"
     if a.model:
         m, old = Glb(a.model), Glb(OLD)
         rig = Rig.from_model(m, old)
+        rig.body = body
         n = rewrite(m, rig, movements(rig, old), a.out)
         print(f"{n / 1024:.0f} KB, {len(rig.names)} bones, movements made again on the figure of {a.model}")
         return
-    d, rig, clips = load(a.work)
+    d, rig, clips = load(a.work, body)
     n = write(rig, d, clips, a.out)
     if "hero_P" in d:
         h = write_hero(d, rig, a.out.replace(".glb", "_hero.glb"))

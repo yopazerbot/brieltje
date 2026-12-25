@@ -2007,8 +2007,8 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
           b.quaternion.multiply(_p.clone().invert().multiply(q).multiply(_p));
           b.updateMatrixWorld(true);
         }
-        rotateWorld(neck, right, surge * LEAN.head);
-        rotateWorld(head, right, -(UPRIGHT.Jog.chin * jogs + UPRIGHT.Run.chin * runs));
+        rotateWorld(neck, right, surge * LEAN.head - UPRIGHT.Run.chin * runs); // at a sprint the neck leans with the trunk
+        rotateWorld(head, right, -UPRIGHT.Jog.chin * jogs);
       }
       if (Math.abs(bank) > 1e-3) rotateWorld(neck, fwd, bank * LEAN.level); // the eyes level in a bend
 
@@ -2199,6 +2199,11 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
           // Leaning over the horse the head stays up, looking ahead.
           rotateWorld(neck, right, seatLean * 0.4);
           rotateWorld(head, right, seatLean * 0.4);
+        }
+        if (cycling) {
+          // Over a bike's bars too: eyes on the road, not on the wheel.
+          rotateWorld(neck, seatRight, (0.3 + barLean) * 0.35);
+          rotateWorld(head, seatRight, (0.3 + barLean) * 0.5);
         }
         // Feet: where the clip put them; in the air drawn up (less as they drop fast), flying
         // hanging back, on a horse in the stirrups.
@@ -2635,12 +2640,14 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       const pitch = Math.max(-1.2, Math.min(1.2, p.pitch + lookPitch)) * (1 - deathW);
       if (Math.abs(pitch) > 0.005 || aimW > 0.01) {
         side.set(0, 0, -1).applyQuaternion(rootQ).setY(0).normalize().cross(UP).normalize();
-        rotateWorld(neck, side, pitch * (p.armed ? 0.2 : 0.3));
-        rotateWorld(head, side, pitch * (p.armed ? 0.35 : 0.45));
-        // Aiming: the shoulders come forward over the gun and the head goes down to its sights.
+        // A nod is the head's own first; the neck bends for what is over 20 degrees.
+        const nod = 0.15 * Math.max(-0.35, Math.min(0.35, pitch));
+        rotateWorld(neck, side, pitch * (p.armed ? 0.2 : 0.3) - nod);
+        rotateWorld(head, side, pitch * (p.armed ? 0.35 : 0.45) + nod);
+        // Aiming: the shoulders come forward over the gun, the head stays up and the eyes on the mark.
         if (aimW > 0.01) {
           rotateWorld(spine[2], side, -0.12 * aimW);
-          rotateWorld(neck, side, -0.1 * aimW);
+          rotateWorld(head, side, 0.1 * aimW);
         }
       }
       jolt.pose(spine, neck, head, rotateWorld);

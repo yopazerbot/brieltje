@@ -2,8 +2,10 @@
  * The body on the run and hands with nothing in them (24 Dec 2026). What the recorded strides lack, measured over whole
  * strides against how people run: at a jog the trunk was 19 degrees over (5 to 8 is how one jogs), at a sprint 20 (10 to
  * 15), all of the back with it (7 and 27 degrees where standing it is -11 and 9), the neck 40 ahead and the eyes 9 down:
- * an old man's shuffle. The elbows went as straight as 33 degrees, the heel came no higher at a sprint than at a jog,
- * and every finger was straight but for 26 degrees at the knuckles, in every gait: hands like paddles.
+ * an old man's shuffle. (Part of that was our body's own stoop, counted twice in every clip: since 25 Dec 2026 the clips
+ * have it once, tools/player_rig.py. What is left here is the recorded runner's.) The elbows went as straight as 33
+ * degrees, the heel came no higher at a sprint than at a jog, and every finger was straight but for 26 degrees at the
+ * knuckles, in every gait: hands like paddles.
  *
  * Plain numbers and no three.js, so it has a test of its own; net/swat.ts turns the bones by them, weighed by how much of
  * the jog and of the sprint shows. Everyone sees the same: it follows from the strides alone.
