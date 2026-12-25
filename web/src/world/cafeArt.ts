@@ -2,10 +2,11 @@ import * as THREE from 'three';
 import { random } from './schoolYardArt';
 
 /**
- * The pictures on the walls of the café at the church (tools/keet_more.py hangs them), painted in code when the café is
- * first near on Medium and up: a sketch of blocks and curves, then some thousands of brush strokes that take their colour
- * from it, so they read as small old oil paintings. The last is a slate with chalk. All made up, and no lettering.
- * One sheet of four by four tiles.
+ * The pictures on the walls of the cafés (tools/keet_more.py, tools/sparrenhof_rooms.py and tools/corner_cafe_rooms.py hang
+ * them), painted in code when a café is first near on Medium and up: a sketch of blocks and curves, then some thousands of
+ * brush strokes that take their colour from it, so they read as small old oil paintings. After them a slate with chalk, and
+ * for the café on the corner a racing pigeon and two photographs brown with age. All made up, and no lettering.
+ * One sheet of four by four tiles, the same one for every café.
  */
 const TILE = 384;
 type C2D = CanvasRenderingContext2D;
@@ -217,8 +218,146 @@ function slate(g: C2D, r: () => number): void {
   g.globalAlpha = 1;
 }
 
-/** The sheet, painted a tile at a time with `pause` between, so no frame waits for it. */
-export async function cafeArt(pause: () => Promise<void>): Promise<THREE.CanvasTexture> {
+/** The browns of an old photograph, from 0 (dark) to 255. */
+const sepia = (v: number): string => `rgb(${Math.round(16 + v * 0.93)},${Math.round(11 + v * 0.79)},${Math.round(8 + v * 0.58)})`;
+/** Its grain, a few pale spots, and darker towards the edges. */
+const aged = (g: C2D, r: () => number): void => {
+  for (let k = 0; k < 1500; k++) {
+    g.fillStyle = r() < 0.5 ? 'rgba(40,24,10,0.13)' : 'rgba(255,238,205,0.11)';
+    g.fillRect(r() * 100, r() * 100, 0.5, 0.5);
+  }
+  for (let k = 0; k < 7; k++) blob(g, 'rgba(255,240,210,0.16)', r() * 100, r() * 100, 0.6 + r() * 1.6);
+  const v = g.createRadialGradient(50, 50, 28, 50, 50, 70);
+  v.addColorStop(0, 'rgba(60,36,14,0)');
+  v.addColorStop(1, 'rgba(48,28,10,0.55)');
+  g.fillStyle = v;
+  g.fillRect(0, 0, 100, 100);
+};
+/** Someone in a club's picture: their head at (x, y), folded arms, a striped shirt. */
+const member = (g: C2D, r: () => number, x: number, y: number, kind: number): void => {
+  const shirt = sepia(kind ? 58 : 176 + r() * 12), dark = sepia(kind ? 40 : 66), skin = sepia(186 + r() * 26), hair = sepia(34 + r() * 70);
+  shape(g, shirt, x - 2, y + 4.4, x + 2, y + 4.4, x + 6.4, y + 7.2, x + 6.2, y + 28, x - 6.2, y + 28, x - 6.4, y + 7.2);
+  if (!kind) for (const k of [-4.1, -1.4, 1.4, 4.1]) line(g, dark, 1.1, x + k, y + 6.6, x + k * 1.02, y + 27);
+  line(g, shirt, 3, x - 6.2, y + 9, x - 5.6, y + 16.5, x + 3.6, y + 15.2);
+  line(g, shirt, 3, x + 6.2, y + 9, x + 5.6, y + 17, x - 3, y + 17.4);
+  line(g, 'rgba(30,18,8,0.4)', 0.5, x - 5, y + 18.6, x + 4.6, y + 18.4);
+  blob(g, skin, x + 4.4, y + 15, 1.3, 1);
+  blob(g, skin, x - 3.6, y + 17.2, 1.3, 1);
+  shape(g, skin, x - 1.3, y + 2, x + 1.3, y + 2, x + 1.6, y + 5.4, x, y + 6.8, x - 1.6, y + 5.4);
+  blob(g, hair, x, y - 0.7, 3.05, 3.6);
+  blob(g, skin, x + 0.1, y + 0.5, 2.55, 3.3);
+  if (r() < 0.35) { // a cap
+    blob(g, sepia(62), x, y - 2.6, 3.4, 1.7);
+    blob(g, sepia(44), x + 0.8, y - 1.5, 2.8, 0.7);
+  }
+  for (const s of [-1, 1]) blob(g, 'rgba(38,22,10,0.75)', x + 0.1 + s * 0.95, y + 0.3, 0.34, 0.28);
+  line(g, 'rgba(70,38,20,0.6)', 0.35, x - 0.7, y + 2.1, x + 0.9, y + 2.1);
+  blob(g, 'rgba(60,34,14,0.25)', x + 1.6, y + 0.9, 0.9, 2.4);
+};
+
+/** After the slate, and whether each gets brush strokes over it. */
+const MORE: [Sketch, boolean][] = [
+  [(g) => { // a racing pigeon on its ledge
+    wash(g, [[0, '#7f8b80'], [0.6, '#b9ab86'], [1, '#8d7650']]);
+    shape(g, '#5e4630', 0, 75, 100, 73, 100, 100, 0, 100);
+    shape(g, '#8a6b49', 0, 75, 100, 73, 100, 77, 0, 79);
+    for (const x of [47, 55]) line(g, '#b24a38', 1.8, x, 62, x + 1, 74, x + 6, 74.5);
+    shape(g, '#4b5561', 32, 53, 6, 71, 9, 77, 38, 66);
+    blob(g, '#77848f', 46, 53, 22, 13, 0.32);
+    blob(g, '#8995a0', 62, 47, 13, 13.5);
+    shape(g, '#5d7a6a', 54, 41, 62, 24, 75, 26, 74, 43, 66, 50);
+    shape(g, '#7a5c80', 60, 42, 66, 31, 73.5, 34, 73, 45, 66, 50);
+    blob(g, '#66737f', 68.5, 23.5, 7.4, 6.6);
+    blob(g, '#a3afb9', 41, 52, 20, 8.6, 0.42);
+    for (const k of [0, 6.5]) line(g, '#23272d', 2.6, 34 - k, 45 + k * 0.1, 31 - k, 58 + k * 0.5);
+    shape(g, '#39424c', 26, 52, 8, 66, 12, 69, 34, 61);
+    shape(g, '#3b342c', 75, 23, 82.5, 27.4, 75, 27.8);
+    blob(g, '#ece7dc', 75.4, 22.6, 1.5, 1.2);
+    blob(g, '#d8742c', 70.6, 22.4, 1.75);
+    blob(g, '#17120e', 70.8, 22.4, 0.85);
+  }, true],
+  [(g, r) => { // a village square long ago
+    wash(g, [[0, sepia(214)], [1, sepia(236)]], 0, 64);
+    for (let k = 0; k < 6; k++) blob(g, sepia(226), r() * 100, 10 + r() * 24, 14, 3);
+    shape(g, sepia(112), 41, 66, 41, 31, 53, 31, 53, 66);
+    shape(g, sepia(78), 39.6, 31.6, 47, 7, 54.4, 31.6);
+    line(g, sepia(70), 0.7, 47, 8, 47, 3.4);
+    line(g, sepia(70), 0.6, 45.6, 5, 48.4, 5);
+    shape(g, sepia(138), 53, 66, 53, 46, 76, 46, 76, 66);
+    shape(g, sepia(88), 52, 47, 57, 35, 73, 35, 78, 47);
+    for (const x of [58, 64, 70]) blob(g, sepia(60), x, 55, 1.7, 5);
+    blob(g, sepia(54), 47, 42, 1.8, 3.6);
+    blob(g, sepia(188), 47, 35.6, 2);
+    shape(g, sepia(58), 44.6, 66, 44.6, 57, 47, 54, 49.4, 57, 49.4, 66);
+    for (const [x, w, h, c] of [[10, 14, 17, 150], [24, 15, 21, 128], [78, 14, 18, 160]] as const) {
+      g.fillStyle = sepia(c);
+      g.fillRect(x, 67 - h, w, h);
+      shape(g, sepia(c - 62), x - 1, 67 - h, x + w + 1, 67 - h, x + w - 2, 59 - h, x + 2, 59 - h);
+      for (const k of [0.25, 0.72]) for (const q of [0.3, 0.72]) {
+        g.fillStyle = sepia(52);
+        g.fillRect(x + w * k - 1.1, 67 - h + h * q - 1.6, 2.2, 3.4);
+      }
+    }
+    wash(g, [[0, sepia(186)], [0.4, sepia(172)], [1, sepia(128)]], 66, 100);
+    for (let k = 0; k < 260; k++) {
+      const y = 67 + r() ** 1.4 * 33;
+      line(g, r() < 0.5 ? 'rgba(48,28,12,0.2)' : 'rgba(255,236,200,0.16)', 0.3 + (y - 66) * 0.012, r() * 100, y, r() * 3 - 1.5 + r() * 100, y);
+    }
+    for (const x of [16, 86]) { // two bare trees
+      line(g, sepia(46), 1.3, x, 71, x + 0.4, 48);
+      for (let k = 0; k < 16; k++) line(g, sepia(52), 0.45, x + 0.3, 57 - k * 0.6, x + (k % 2 ? 1 : -1) * (3 + r() * 5), 47 - r() * 13);
+    }
+    blob(g, 'rgba(40,24,10,0.35)', 60, 80.5, 13, 1.4); // a horse before a cart
+    blob(g, sepia(60), 52, 74.4, 5.2, 2.7);
+    shape(g, sepia(56), 48.6, 73, 45, 67.6, 43, 70.4, 46.6, 75);
+    for (const x of [48.6, 50, 54.6, 56]) line(g, sepia(48), 0.8, x, 75, x, 80.4);
+    shape(g, sepia(92), 59, 72, 72, 72, 71, 76.6, 60, 76.6);
+    line(g, sepia(60), 0.6, 54, 74, 61, 75);
+    g.strokeStyle = sepia(44);
+    g.lineWidth = 0.7;
+    g.beginPath();
+    g.arc(65.4, 77, 3.6, 0, 7);
+    g.stroke();
+    for (const [x, y, s] of [[30, 77, 1], [33.6, 77.6, 0.94], [76, 73, 0.72], [38, 71, 0.6]] as const) {
+      line(g, sepia(40), 2.4 * s, x, y - 5.4 * s, x, y);
+      blob(g, sepia(176), x, y - 8 * s, 0.95 * s, 1.2 * s);
+      blob(g, sepia(36), x, y - 9 * s, 1.3 * s, 0.6 * s);
+    }
+    aged(g, r);
+  }, false],
+  [(g, r) => { // the club, on the day it had its picture taken
+    wash(g, [[0, sepia(96)], [1, sepia(122)]], 0, 76);
+    for (let y = 0; y < 76; y += 3.1) {
+      line(g, 'rgba(210,180,140,0.2)', 0.4, 0, y, 100, y);
+      for (let x = (y / 3.1) % 2 ? 0 : 3.6; x < 100; x += 7.2) line(g, 'rgba(210,180,140,0.17)', 0.4, x, y, x, y + 3.1);
+    }
+    wash(g, [[0, sepia(158)], [1, sepia(118)]], 76, 100);
+    for (let k = 0; k < 7; k++) member(g, r, 13.5 + k * 12.2, 30.5 + (r() - 0.5) * 3.4, k === 3 ? 1 : 0);
+    for (let k = 0; k < 6; k++) {
+      const x = 19.6 + k * 12.2, y = 49.5 + (r() - 0.5) * 2.2;
+      member(g, r, x, y, 0);
+      shape(g, sepia(205), x - 6, y + 26, x + 6, y + 26, x + 6.4, y + 33, x - 6.4, y + 33);
+      for (const s of [-3.4, 3.4]) line(g, sepia(60), 3, x + s, y + 33.4, x + s * 1.04, y + 40);
+    }
+    blob(g, 'rgba(30,18,8,0.4)', 50, 87.6, 5.4, 1);
+    blob(g, sepia(142), 50, 83.4, 4.4);
+    for (const k of [-1, 0, 1]) line(g, sepia(80), 0.4, 46.4, 83.4 + k * 1.9, 50, 82.8 + k * 2.2, 53.6, 83.4 + k * 1.9);
+    blob(g, 'rgba(255,240,210,0.35)', 48.6, 81.6, 1.2);
+    aged(g, r);
+  }, false],
+];
+
+let sheet: Promise<THREE.CanvasTexture> | null = null;
+/** The sheet: painted when a café first asks for it. */
+export function cafeArt(pause: () => Promise<void>): Promise<THREE.CanvasTexture> {
+  return (sheet ??= paint(pause).catch((e) => {
+    sheet = null;
+    throw e;
+  }));
+}
+
+/** A tile at a time with `pause` between, so no frame waits for it. */
+async function paint(pause: () => Promise<void>): Promise<THREE.CanvasTexture> {
   const sheet = document.createElement('canvas');
   sheet.width = sheet.height = TILE * 4;
   const out = sheet.getContext('2d')!;
@@ -227,7 +366,8 @@ export async function cafeArt(pause: () => Promise<void>): Promise<THREE.CanvasT
   const c = document.createElement('canvas');
   c.width = c.height = N;
   const g = c.getContext('2d', { willReadFrequently: true })!;
-  for (let i = 0; i <= SKETCHES.length; i++) {
+  for (let i = 0; i <= SKETCHES.length + MORE.length; i++) {
+    const [more, strokes] = MORE[i - SKETCHES.length - 1] ?? [null, true];
     out.save();
     out.beginPath();
     out.rect((i % 4) * TILE, Math.floor(i / 4) * TILE, TILE, TILE);
@@ -235,8 +375,9 @@ export async function cafeArt(pause: () => Promise<void>): Promise<THREE.CanvasT
     out.translate((i % 4) * TILE, Math.floor(i / 4) * TILE);
     out.scale(TILE / 100, TILE / 100);
     if (i === SKETCHES.length) slate(out, r);
+    else if (!strokes) more!(out, r);
     else {
-      SKETCHES[i](out, r);
+      (more ?? SKETCHES[i])(out, r);
       g.drawImage(sheet, (i % 4) * TILE, Math.floor(i / 4) * TILE, TILE, TILE, 0, 0, N, N);
       const px = g.getImageData(0, 0, N, N).data;
       for (const [count, size] of [[700, 7], [1500, 3.6], [1700, 2]]) {

@@ -58,6 +58,7 @@ import { cycleTime, DEFAULT_CHOICE, isChoice, newCycle, runOf, seasonCycle, skip
 import { arenaEdge, arenaHome, arenaSpots, ARENAS, portalOf, villageGround } from '../shared/arenas.mjs';
 import { churchPrisms, makeChurch } from '../shared/church.mjs';
 import { cafePrisms, makeCafe } from '../shared/sparrenhof.mjs';
+import { cornerPrisms, makeCornerCafe } from '../shared/cornerCafe.mjs';
 import { DROP, dropFrom, HOME_DROP } from '../shared/parachute.mjs';
 import { BikeHits } from './bikeHits.mjs';
 import { BrookSpirit } from './brookSpirit.mjs';
@@ -179,10 +180,15 @@ const CAFE_DATA = shared('sparrenhof.json');
 const HUTS_DATA = shared('tree_huts.json');
 /** The café Sparrenhof's blocks with its stairs to the roofs, in place of its plain block, and the tree huts (shared/sparrenhof.mjs) */
 const CAFE = makeCafe(CAFE_DATA, HOUSE.ground + TERRAIN.height(...CAFE_DATA.origin), HUTS_DATA);
+const CORNER_DATA = shared('corner_cafe.json');
+/** The café on the corner by the church, its rooms in place of its plain block (shared/cornerCafe.mjs) */
+const CORNER = makeCornerCafe(CORNER_DATA, HOUSE.ground + TERRAIN.height(...CORNER_DATA.origin));
+/** The cafés everyone walks into: their doors and panes are no home's, nobody needs a right for them. */
+const CAFES = [KEET, CAFE, CORNER];
 /** A Zombies place's village ground (its blocks, hedges, trunks and areas): the same every game, made once per place. */
 const villageGrounds = new Map();
 const villageGroundOf = (arena, edge) => {
-  if (!villageGrounds.has(arena.id)) villageGrounds.set(arena.id, villageGround(arena, edge, VILLAGE, CHURCH, CAFE, KEET));
+  if (!villageGrounds.has(arena.id)) villageGrounds.set(arena.id, villageGround(arena, edge, VILLAGE, CHURCH, CAFE, KEET, CORNER));
   return villageGrounds.get(arena.id);
 };
 /** The least time between two starts or stops of a game in one room (any player in it). */
@@ -279,12 +285,12 @@ const WALK_IN_HOMES = ['molenhoek_end', 'kapellenhoek_home', 'friends_house', 'm
  */
 const ALONE_SOLIDS = WALK_IN_HOMES.find((h) => h.id === 'friends_house').shell.solids.map((b) => ({ m: 'nb_white', y0: b.y0, y1: b.y1, p: b.p }));
 const SOLID_PRISMS = [
-  ...HOUSE.prisms, ...(HOUSE.surroundings?.prisms ?? []), ...cafePrisms(churchPrisms(VILLAGE.prisms ?? [], CHURCH), CAFE),
+  ...HOUSE.prisms, ...(HOUSE.surroundings?.prisms ?? []), ...cornerPrisms(cafePrisms(churchPrisms(VILLAGE.prisms ?? [], CHURCH), CAFE), CORNER),
   ...Object.values(houseData('homestreet.json').clusters).flatMap((c) => c.blocks ?? []),
   ...ALONE_SOLIDS,
 ];
-/** (the Sparrenhof's rooms as solid here: nothing that belongs out of doors is put down in them) */
-const SOLIDS = makeSolids([...SOLID_PRISMS, ...CAFE.fill], (x, z) => TERRAIN.height(x, z));
+/** (the Sparrenhof's rooms and the corner café's as solid here: nothing that belongs out of doors is put down in them) */
+const SOLIDS = makeSolids([...SOLID_PRISMS, ...CAFE.fill, ...CORNER.fill], (x, z) => TERRAIN.height(x, z));
 /**
  * The walls for whether a page's claimed hit could have been seen (server/hitCheck.mjs): the same blocks, with the café
  * and the walk-in homes opened as the page opens them (server/sightWorld.mjs).
@@ -318,16 +324,16 @@ export const ZOMBIE_NAVS = NAVS;
 /** Where the best wave at Zombies place `id` is kept (meta table): home's key from before the places, the others with their id. */
 const bestKey = (id) => (id === 'house' ? 'zombies_best' : 'zombies_best_' + id);
 /** The house data's doors: whether each stands open before anyone touched it (the page's default too). */
-const DOOR_OPEN = Object.assign(Object.create(null), Object.fromEntries([...HOUSE.doors, ...KEET.doors, ...CAFE.doors].map((d) => [d.id, !!d.open])));
+const DOOR_OPEN = Object.assign(Object.create(null), Object.fromEntries([...HOUSE.doors, ...CAFES.flatMap((c) => c.doors)].map((d) => [d.id, !!d.open])));
 /**
  * Every door a page can swing: the house data's (the shell's and the insides' of the main house and the bungalow), the
  * walked-into houses' shells and their insides when the private data holds them. The village has no doors. A `door` message
  * for any other id is ignored, so nobody can fill the door table with made-up ids (it is never larger than this list).
  */
-const ALL_DOORS = [...HOUSE.doors, ...WALK_IN_HOMES.flatMap(({ shell, pack }) => [...shell.doors, ...(pack?.doors ?? [])]), ...KEET.doors, ...CAFE.doors]; // and the two cafés' (shared/keet.mjs, shared/sparrenhof.mjs)
+const ALL_DOORS = [...HOUSE.doors, ...WALK_IN_HOMES.flatMap(({ shell, pack }) => [...shell.doors, ...(pack?.doors ?? [])]), ...CAFES.flatMap((c) => c.doors)]; // and the cafés' (shared/keet.mjs, shared/sparrenhof.mjs, shared/cornerCafe.mjs)
 const KNOWN_DOORS = new Set(ALL_DOORS.map((d) => d.id));
 /** Where each of them is (server/doorReach.mjs): a page swings one from beside it only. The walked-into houses' are given in their own frame. */
-const DOOR_SPOTS = doorSpots([...HOUSE.doors, ...KEET.doors, ...CAFE.doors]);
+const DOOR_SPOTS = doorSpots([...HOUSE.doors, ...CAFES.flatMap((c) => c.doors)]);
 for (const { shell, pack } of WALK_IN_HOMES) doorSpots([...shell.doors, ...(pack?.doors ?? [])], shell.frame, DOOR_SPOTS);
 /** A door's first leaf { x, z, r, y0, y1 }, or null (for the tests: someone standing there may swing it). */
 export const doorPlace = (id) => DOOR_SPOTS.get(id)?.[0] ?? null;
@@ -342,10 +348,10 @@ export const knownDoor = (id) => KNOWN_DOORS.has(id);
 const glassLeaves = (doors) => doors.reduce((n, d) => n + d.panels.filter((p) => p.glass).length, 0);
 export const WALK_IN_PANES = Object.fromEntries(WALK_IN_HOMES.map(({ id, shell, pack }) => [id, { windows: shell.panes.length, doorGlass: glassLeaves(shell.doors) + glassLeaves(pack?.doors ?? []) }]));
 const PANE_HOME = makePaneHomes({ prisms: HOUSE.prisms, doors: HOUSE.doors, walkIns: WALK_IN_PANES });
-/** Whether a number is a pane of one of the two cafés: public, no home's right needed. */
-const publicPane = (i) => KEET.publicPane(i) || CAFE.publicPane(i);
+/** Whether a number is a pane of one of the cafés: public, no home's right needed. */
+const publicPane = (i) => CAFES.some((c) => c.publicPane(i));
 /** Where each pane of the house data and the cafés is (server/paneReach.mjs): a broken one must be within reach. */
-const PANE_SPOTS = paneSpots([...HOUSE.prisms, ...KEET.prisms, ...CAFE.prisms], [...HOUSE.doors, ...KEET.doors, ...CAFE.doors]);
+const PANE_SPOTS = paneSpots([...HOUSE.prisms, ...CAFES.flatMap((c) => c.prisms)], [...HOUSE.doors, ...CAFES.flatMap((c) => c.doors)]);
 /** Panes one player may break in a second: a blast against a glass front breaks a dozen or more at once. */
 /** m: how far a page's shot reaches (src/weapon.ts raycaster.far): a pane it hits can be this far away. */
 export const SHOT_REACH = 200;

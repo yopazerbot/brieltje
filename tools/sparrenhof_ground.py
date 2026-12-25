@@ -6,14 +6,17 @@ are cut along the building's outer walls (`groundCuts`, web/src/world/terrain.ts
 under the floors (`dips`, web/src/world/collision.ts).
 
     python tools/sparrenhof_ground.py          after tools/sparrenhof_plan.py or the relief (web/shared/terrain.json) changed
+    python tools/sparrenhof_ground.py --cafe corner_cafe          the same for another café (tools/<name>_plan.py): <name>_ground.json
 """
+import importlib
 import json
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import sparrenhof_plan as plan  # noqa: E402
+CAFE = sys.argv[sys.argv.index("--cafe") + 1] if "--cafe" in sys.argv else "sparrenhof"
+plan = importlib.import_module(f"{CAFE}_plan")
 
 GRID = json.loads((ROOT / "web/shared/terrain.json").read_text(encoding="utf-8"))
 UNDER = 0.45        # m: the ground for walking, below the floor
@@ -57,7 +60,7 @@ def without(poly, ring):
     return out
 
 
-rings = [[tuple(plan.P(u, d)) for u, d in ((u0, d0), (u1, d0), (u1, d1), (u0, d1))] for u0, u1, d0, d1 in plan.INSIDE]
+rings = [[tuple(plan.P(u, d)) for u, d in (plan.rect(*r) if isinstance(r, tuple) else r)] for r in plan.INSIDE]       # a rectangle, or its corners
 x0, z0, st, nx = GRID["x0"], GRID["z0"], GRID["step"], GRID["nx"]
 xs, zs = [p[0] for r in rings for p in r], [p[1] for r in rings for p in r]
 cells, tris = [], []
@@ -88,10 +91,10 @@ for f in sorted((ROOT / "web/src/data").glob("*_shell.json")):
     taken |= set((json.loads(f.read_text(encoding="utf-8")).get("groundCuts") or {}).get("cells", []))
 assert not taken & set(cells), f"the ground under the café is cut out by something else too: squares {sorted(taken & set(cells))}"
 out = {
-    "_source": "tools/sparrenhof_ground.py: the ground cut out from under the café's rooms, and the ground for walking there, UNDER m below its floor",
+    "_source": f"tools/sparrenhof_ground.py{'' if CAFE == 'sparrenhof' else ' --cafe ' + CAFE}: the ground cut out from under the café's rooms, and the ground for walking there, UNDER m below its floor",
     "groundCuts": {"cells": cells, "tris": tris},
     "rings": [[[round(c, 3) for c in p] for p in r] for r in rings],
     "under": UNDER,
 }
-(ROOT / "web/src/data/sparrenhof_ground.json").write_text(json.dumps(out, separators=(",", ":"), ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")
+(ROOT / f"web/src/data/{CAFE}_ground.json").write_text(json.dumps(out, separators=(",", ":"), ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")
 print(f"{len(cells)} squares cut, {len(tris) // 6} triangles left of them, {len(rings)} rings")

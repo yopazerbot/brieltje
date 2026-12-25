@@ -4,6 +4,8 @@
   blender -b --python-exit-code 1 -P tools/sparrenhof_inside.py -- <work dir> --seen [--samples 192] [--outside <glb>]
   blender -b --python-exit-code 1 -P tools/sparrenhof_inside.py -- <dir> --look [names] [--night] [--samples 96]
 
+`--cafe corner_cafe` with any of them: another café, made the same way (tools/<name>_plan.py and tools/<name>_rooms.py).
+
 The first writes the light of the rooms (tools/sparrenhof_rooms.py) as raw numbers into the work dir, which
 tools/sparrenhof_pack.py turns into the game's files. The second writes what each room looks like all round from its middle
 (seen_<room>_<lamps|sky>.npy), for what shines in it. The third only draws pictures of the rooms, to judge them by.
@@ -16,6 +18,7 @@ Four lights, kept apart so the game can mix them by the weather and the hour, ea
 All as irradiance / pi. The large flat faces go on one picture (shell_<light>.npy, the row of v 0 first); the pieces have a
 value a corner (<version>_<light>.npy, in the order `corners` gives them).
 """
+import importlib
 import math
 import sys
 import time
@@ -26,9 +29,7 @@ import numpy as np
 from mathutils import Matrix, Vector
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import sparrenhof_plan as plan  # noqa: E402
 from sparrenhof_kit import srgb  # noqa: E402
-from sparrenhof_rooms import FL, SEEN, Rooms, corners, world, world_way  # noqa: E402
 
 argv = sys.argv[sys.argv.index("--") + 1:]
 ROOT = Path(__file__).resolve().parents[1]
@@ -40,13 +41,20 @@ def option(name, default):
     return argv[argv.index(name) + 1] if name in argv else default
 
 
+CAFE = option("--cafe", "sparrenhof")
+own = importlib.import_module(f"{CAFE}_rooms")
+SEEN, Rooms, corners, world, world_way = own.SEEN, own.Rooms, own.corners, own.world, own.world_way
+THIN = getattr(own, "THIN", set())                           # cloth that lets part of the light by
+# What stands round it: a model, how far that lies off (x, y, z), and what of it to leave out (the start of a mesh's name).
+AROUND = getattr(own, "AROUND", dict(file=f"web/public/models/{CAFE}.glb", shift=(0.0, 0.0, 0.0), drop=()))
+
 ROUND = "--seen" in argv
 LOOK = "--look" in argv or ROUND
 NIGHT = "--night" in argv
 SAMPLES = int(option("--samples", 192 if ROUND else 48 if LOOK else 1024))
-OUTSIDE = Path(option("--outside", ROOT / "web/public/models/sparrenhof.glb"))
+OUTSIDE = Path(option("--outside", ROOT / AROUND["file"]))
 SIZE = 2048
-GLOWS = {"glow", "glow_soft", "fire", "flame", "shade"}      # what shines itself: no light falls on it, and it stops none
+GLOWS = {"glow", "glow_soft", "fire", "flame", "shade", "opal"}      # what shines itself: no light falls on it, and it stops none
 SUN = (0.56, 0.27, 0.784)                                    # to midwinter's noon sun in the game's x, y, z
 
 # The lamps by kind: Blender's light, its watts (only how they compare counts), its colour, and more.
@@ -129,7 +137,7 @@ def look_material(row, is_cut=False):
     k = row["kind"]
     if k in GLOWS:
         b.inputs["Emission Color"].default_value = (*c, 1)
-        b.inputs["Emission Strength"].default_value = {"glow": 14, "flame": 20, "fire": 5, "shade": 1.6, "glow_soft": 2}[k]
+        b.inputs["Emission Strength"].default_value = {"glow": 14, "flame": 20, "fire": 5, "shade": 1.6, "opal": 1.6, "glow_soft": 2}[k]
     if k == "glass":
         b.inputs["Transmission Weight"].default_value = 1
         b.inputs["IOR"].default_value = 1.12
@@ -138,7 +146,7 @@ def look_material(row, is_cut=False):
     uv = nt.nodes.new("ShaderNodeUVMap")
     uv.uv_map = "metres"
     if k.startswith("tile") or k.startswith("brick"):
-        size = {"tile_cream": (0.6, 0.6), "tile_marbled": (0.45, 0.45), "tile_quarry": (0.2, 0.2), "tile_wall": (0.2, 0.1), "brick_painted": (0.21, 0.065)}[k]
+        size = {"tile_cream": (0.6, 0.6), "tile_marbled": (0.45, 0.45), "tile_quarry": (0.2, 0.2), "tile_wall": (0.2, 0.1), "brick_painted": (0.21, 0.065)}.get(k, (0.2, 0.2))
         t = nt.nodes.new("ShaderNodeTexBrick")
         t.offset = 0.5 if k in ("tile_wall", "brick_painted") else 0
         t.inputs["Scale"].default_value = 1
@@ -262,7 +270,7 @@ def furniture(name, rooms, mats, want, looks=None):
     no light. `looks` (for the pictures): "solid", "glow" or "glass", only that part, in `mats` by colour."""
     col = colours(rooms.palette)
     kinds = [r["kind"] for r in rooms.palette.rows]
-    glow = np.array([k in GLOWS for k in kinds])
+    glow, sheer = np.array([k in GLOWS for k in kinds]), np.array([r["mat"] in THIN for r in rooms.palette.rows])
     P, N, F, C, S, UV, n = [], [], [], [], [], [], 0
     for p, g, is_cut, pts, nor in corners(rooms, looks == "glass"):
         if p["season"] not in want:
@@ -273,7 +281,7 @@ def furniture(name, rooms, mats, want, looks=None):
         P.append(pts), N.append(nor), C.append(col[M]), UV.append(np.concatenate(g["T"]))
         F.append(f[keep][:, ::-1] + n)
         # In the pictures a cut strip has its own look; what is solid in a leaf's colour (a stem) has the plain one.
-        S.append(M[f[keep][:, 0]] + (len(kinds) if is_cut else 0) if looks else np.full(keep.sum(), int(is_cut)))
+        S.append(M[f[keep][:, 0]] + (len(kinds) if is_cut else 0) if looks else (is_cut | sheer[M[f[keep][:, 0]]]).astype(int))
         n += len(pts)
     if not P:
         return None
@@ -330,9 +338,10 @@ def outside():
     for o in set(scene.objects) - before:
         if o.type != "MESH":
             continue
-        if any(s.material and s.material.name.split(".")[0].endswith("_in") for s in o.material_slots):
+        if o.name.startswith(AROUND["drop"]) or any(s.material and s.material.name.split(".")[0].endswith("_in") for s in o.material_slots):
             bpy.data.objects.remove(o)
             continue
+        o.matrix_world = Matrix.Translation(V(AROUND["shift"])) @ o.matrix_world
         for s in o.material_slots:
             s.material = grey
     ground = bpy.data.materials.new("ground")
@@ -435,6 +444,7 @@ if LOOK:
         "door_party": ((10.9, 1.6, 18.3), (10.2, 1.15, 15.5)), "door_terrace": ((11.7, 1.6, 11.7), (13.74, 1.05, 10.5)), "door_back": ((9.2, 1.6, 24.6), (8.3, 1.05, 26.8)), "door_swing": ((8.4, 1.6, 10.4), (6.5, 1.1, 11.2)),
         "door_bar": ((1.2, 1.6, 7.4), (-0.2, 1.05, 9.15)),
     }
+    VIEWS = getattr(own, "VIEWS", VIEWS)
     names = [n for n in option("--look", "").split(",") if n in VIEWS] or list(VIEWS)
     for n in names:
         eye, to = (Vector(V(world(np.array(p)))) for p in VIEWS[n])
@@ -467,7 +477,11 @@ sets = {
 WITH = {"shell": ("full", "full_xmas"), "full": ("full_xmas",), "full_xmas": ("full",), "full_plain": ("full",), "light": ("light_xmas",), "light_xmas": ("light",), "light_plain": ("light",)}
 scene.render.bake.margin = 3
 scene.render.bake.margin_type = "EXTEND"
-print(f"scene in {time.time() - t0:.0f} s: " + ", ".join(f"{k} {len(o.data.vertices)}" for k, o in sets.items()), flush=True)
+print(f"scene in {time.time() - t0:.0f} s: " + ", ".join(f"{k} {len(o.data.vertices)}" for k, o in sets.items() if o), flush=True)
+for name in [k for k, o in sets.items() if not o]:          # a café without pieces of that season
+    for what in ("lamps", "flames", "sky", "sun"):
+        np.save(OUT / f"{name}_{what}.npy", np.zeros((0, 3), np.float16))
+    del sets[name]
 only = [s for s in option("--only", "").split(",") if s]
 
 

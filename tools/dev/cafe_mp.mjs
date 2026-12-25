@@ -1,8 +1,9 @@
 // Two players together on a throwaway game server, through a dev server whose proxy points at it
-// (API_PORT=<server port> npx vite --port <n>), at a café one can walk into: Alice opens its front door with the use key,
-// walks in and shoots a window from inside; on Bob's page the same door must open, she must stand on the same floor at the
-// same spot and the same pane must be gone. Bob then opens a door far away: the server must not pass that on.
-//   node tools/dev/cafe_mp.mjs --url http://localhost:5742/ --ports 9926,9927 [--cafe sparrenhof] [--out <folder>]
+// (API_PORT=<server port> npx vite --port <n>), at a café one can walk into: Alice opens its front door with the use key
+// (one that stands open at the start she shuts and opens again), walks in and shoots a window from inside; on Bob's page the same door
+// must open, she must stand on the same floor at the same spot and the same pane must be gone. Bob then opens a door far
+// away: the server must not pass that on.
+//   node tools/dev/cafe_mp.mjs --url http://localhost:5742/ --ports 9926,9927 [--cafe sparrenhof|corner_cafe] [--out <folder>]
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { launch, localOnly, options } from './cdp.mjs';
@@ -10,8 +11,13 @@ import { launch, localOnly, options } from './cdp.mjs';
 const o = options({ url: 'http://localhost:5742/', ports: '9926,9927', out: '', quality: 'medium', cafe: 'sparrenhof' });
 localOnly(o.url, '--url'); // two players join: a throwaway server on this computer only
 const [pa, pb] = o.ports.split(',').map(Number);
-/** Where a player starts for it, and how the page hands it over (main.ts `briel`). */
-const CAFES = { sparrenhof: { spawn: 'sparrenhof', it: 'briel.sparrenhof()' } };
+/** Where a player starts for it, how the page hands it over (main.ts `briel`), how far before its front door Alice stands (m),
+ * and where she walks by on her way there: a village map on its post and the porch's pillar stand before the corner café's
+ * door (the server takes nobody through them). */
+const CAFES = {
+  sparrenhof: { spawn: 'sparrenhof', it: 'briel.sparrenhof()', before: 1.5 },
+  corner_cafe: { spawn: 'church', it: 'briel.cornerCafe()', before: 0.4, by: [[552.2, -762.6], [552.96, -760.6]] },
+};
 const cafe = CAFES[o.cafe];
 if (!cafe) throw new Error(`--cafe is one of ${Object.keys(CAFES).join(', ')}`);
 let failed = 0;
@@ -29,7 +35,7 @@ const shot = async (b, name) => {
 async function player(port, name) {
   const b = await launch({ port, width: 1100, height: 700 });
   console.log(name, 'browser PID:', b.pid);
-  const keep = { graphics: o.quality, lang: 'en', look: 'b0s3o1c0h0', spawn: cafe.spawn, playMode: 'action', steps: 'done', auto: '0' };
+  const keep = { graphics: o.quality, lang: 'en', look: 'b0s3o1c0h0', spawn: cafe.spawn, playMode: 'action', steps: 'done', auto: '0', feedback: 'asked' }; // the last: no card over the page after two minutes
   await b.send('Page.addScriptToEvaluateOnNewDocument', { source: `for (const [k, v] of Object.entries(${JSON.stringify(keep)})) localStorage.setItem('briel.' + k, v);` });
   await b.send('Page.navigate', { url: o.url });
   await b.waitFor("!!document.querySelector('#choose-kbm')");
@@ -45,12 +51,13 @@ async function player(port, name) {
   await b.evaluate("document.getElementById('cc-close')?.click(); briel.three.holdQuality?.(true)", false);
   return b;
 }
-/** Walked to (x, z) at 4 m/s, straight (the server lets no one go faster), then turned to `yaw`; gives up after 30 s. */
+/** Walked to (x, z) at 4 m/s, straight (the server lets no one go faster), then turned to `yaw`; gives up after 2 minutes.
+ * On a busy computer a page draws a frame or two a second: then a step is as long as that takes, up to 1.6 m. */
 const walk = (b, x, z, yaw = 0, pitch = -0.05) => b.evaluate(`(async () => {
   const p = briel.player, from = performance.now(); let last = from;
-  while (last - from < 30000) {
+  while (last - from < 120000) {
     await new Promise((r) => requestAnimationFrame(r));
-    const now = performance.now(), dt = Math.min(0.05, (now - last) / 1000); last = now;
+    const now = performance.now(), dt = Math.min(0.4, (now - last) / 1000); last = now;
     const d = Math.hypot(${x} - p.x, ${z} - p.z);
     if (d < 0.02) break;
     const s = Math.min(d, 4 * dt), nx = p.x + ((${x} - p.x) / d) * s, nz = p.z + ((${z} - p.z) / d) * s;
@@ -66,7 +73,7 @@ const [A, B] = [`alice${tag}`, `bob${tag}`]; // the server writes names in small
 const [alice, bob] = await Promise.all([player(pa, A), new Promise((r) => setTimeout(r, 4000)).then(() => player(pb, B))]);
 try {
   for (const b of [alice, bob]) await b.waitFor('!briel.player.chute && briel.player.feet - briel.world.groundAt(briel.player.x, briel.player.z, briel.player.feet, 0.8).y < 0.1', 60000);
-  await Promise.all([alice, bob].map((b) => b.waitFor(`!!${cafe.it}?.drawn`, 60000)));
+  await Promise.all([alice, bob].map((b) => b.waitFor(`!!${cafe.it}?.drawn`, 180000)));
   // Its front door, the way in through it, and the window nearest to that door.
   const plan = await alice.evaluate(`(() => {
     const c = ${cafe.it}.cafe, d = c.doors.find((e) => e.panels.some((p) => p.outside)), p = d.panels;
@@ -78,7 +85,8 @@ try {
     return { id: d.id, at, inwards, panes, far: c.doors[last].id, floor: c.floor };
   })()`);
   const spot = (m) => [plan.at[0] + plan.inwards[0] * m, plan.at[1] + plan.inwards[1] * m];
-  const [out, inside, aside] = [spot(-1.5), spot(2.2), [spot(-3.4)[0] + plan.inwards[1] * 2, spot(-3.4)[1] - plan.inwards[0] * 2]];
+  const [out, inside, aside] = [spot(-cafe.before), spot(2.2), [spot(-3.4)[0] + plan.inwards[1] * 2, spot(-3.4)[1] - plan.inwards[0] * 2]];
+  for (const by of cafe.by ?? []) await walk(alice, ...by);
   const short = await Promise.all([walk(alice, ...out, yawTo(out, plan.at)), walk(bob, ...aside, yawTo(aside, plan.at))]);
   ok('both walked to the front door', short.every((d) => d < 0.3), short.map((d) => d.toFixed(2)).join(' and ') + ' m off');
   await bob.waitFor(`briel.avatars.names().includes('${A}')`, 20000).catch(() => {});

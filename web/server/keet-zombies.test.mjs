@@ -5,6 +5,7 @@ import { Game } from './game.mjs';
 import { arenaEdge, arenaOf, ARENAS, portalOf, villageGround } from '../shared/arenas.mjs';
 import { loadBounds } from '../shared/bounds.mjs';
 import { makeChurch } from '../shared/church.mjs';
+import { makeCornerCafe } from '../shared/cornerCafe.mjs';
 import { makeKeet } from '../shared/keet.mjs';
 import { Loot } from '../shared/loot.mjs';
 import { makeCafe } from '../shared/sparrenhof.mjs';
@@ -24,6 +25,8 @@ const cafeData = read('../shared/sparrenhof.json');
 const cafe = makeCafe(cafeData, house.ground + height(...cafeData.origin), read('../shared/tree_huts.json'));
 const churchData = read('../shared/church.json');
 const church = makeChurch(churchData, house.ground + height(...churchData.origin));
+const cornerData = read('../shared/corner_cafe.json');
+const corner = makeCornerCafe(cornerData, house.ground + height(...cornerData.origin)); // the other café of the place (shared/cornerCafe.test.mjs)
 const bounds = loadBounds(read('../shared/bounds.json'));
 const shell = read('../src/data/keet_shell.json');
 const keet = makeKeet(shell, read('../src/data/keet_rooms.json'));
@@ -52,7 +55,7 @@ const free = (x, z) => [[0, 0], ...Array.from({ length: 8 }, (_, k) => [0.3 * Ma
 /** The church place's grid with the café, as game.zombieGround makes it; `extra`: blocks added (a doorway shut for a test). */
 function grid(extra = [], withKeet = true, a2 = arena) {
   const e = arenaEdge(a2, bounds);
-  const g = villageGround(a2, e, village, church, cafe, withKeet ? keet : null);
+  const g = villageGround(a2, e, village, church, cafe, withKeet ? keet : null, corner);
   const nav = makeNav({ prisms: [...g.prisms, ...extra], height: g.relief(height, house.ground), base: house.ground, edge: e, boxes: [stallBox(a2.id)].filter(Boolean), areas: g.areas, doors: g.doors, shut: false, panes: 0 });
   return { nav, g, spots: nav.spawnSpots(), edge: e };
 }
@@ -338,12 +341,12 @@ test('the other places\' grids are as they were', () => {
   assert.ok(ARENAS.filter((q) => q.also).every((q) => q.id === 'church'), 'only the church place grows');
 });
 
-test('the server builds that grid at the church, with the café\'s doors for its horde and nothing shut', () => {
+test('the server builds that grid at the church, with both cafés\' doors for its horde and nothing shut', () => {
   const game = new Game({ session: () => null }, []);
   const t0 = performance.now();
   const g = game.zombieGround(arena);
   const ms = performance.now() - t0;
-  assert.deepEqual(g.doors.map((d) => d.id).sort(), [...keet.doorIds].sort());
+  assert.deepEqual(g.doors.map((d) => d.id).sort(), [...keet.doorIds, ...corner.doorIds].sort());
   assert.equal(g.nav.nodes, church0.nav.nodes);
   assert.equal(g.doorOpen('keet-mid'), true, 'the door to the bar room stands open at the start');
   assert.equal(g.doorOpen('keet-front'), false);

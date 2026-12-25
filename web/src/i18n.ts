@@ -3958,6 +3958,8 @@ const PLACES_NL: Record<string, string> = {
   toilets: 'toiletten', 'toilet 1': 'toilet 1', 'toilet 2': 'toilet 2',
   // the café Sparrenhof (tools/sparrenhof_plan.py)
   Bar: 'Gelagzaal', 'Party hall': 'Feestzaal', 'Back passage': 'Gang', 'Café kitchen': 'Cafékeuken',
+  // the café on the corner by the church (tools/corner_cafe_plan.py)
+  Taproom: 'Gelagzaal', 'Card room': 'Kaartkamer', 'Café passage': 'Gang', 'Billiard room': 'Biljartkamer',
 };
 /** The church's blocks (shared/church.json) are named by id: their English names. */
 const PLACES_EN: Record<string, string> = {
@@ -3994,6 +3996,8 @@ const DOORS_NL: Record<string, string> = {
   // the café Sparrenhof (tools/sparrenhof_plan.py)
   'door to the terrace': 'deur naar het terras', 'hall door': 'deur van de feestzaal', 'door to the yard': 'deur naar de koer',
   'door to the back passage': 'deur naar de gang', 'door to the café kitchen': 'deur naar de cafékeuken', 'door to the party hall': 'deur naar de feestzaal',
+  // the café on the corner by the church (tools/corner_cafe_plan.py)
+  'café door': 'cafédeur', 'door to the billiard room': 'deur naar de biljartkamer',
 };
 export function doorName(name: string): string {
   if (current === 'en') return name;

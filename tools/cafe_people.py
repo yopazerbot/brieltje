@@ -6,14 +6,16 @@ cafés' people in again, in a second:
     tools/.venv/Scripts/python tools/cafe_people.py
 
 A seat: x, z, the way its sitter looks (radians, 0 towards +z), the seat's height over the floor (m), the café's number.
-Someone standing: x, z, the way they look, the café's number, and 1 for a cook (in white). Café 1 is the one at the church (web/src/data/keet_shell.json,
-its fittings from tools/keet_fittings.py), café 2 the Sparrenhof (tools/sparrenhof_plan.py).
+Someone standing: x, z, the way they look, the café's number, and 1 for a cook (in white). Café 1 is the one at the church
+(web/src/data/keet_shell.json, its fittings from tools/keet_fittings.py), café 2 the Sparrenhof (tools/sparrenhof_plan.py),
+café 3 the one on the corner by the church (tools/corner_cafe_plan.py).
 """
 import json
 import math
 from pathlib import Path
 
-import sparrenhof_plan as plan
+import corner_cafe_plan
+import sparrenhof_plan
 
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "web" / "src" / "data" / "villagers.json"
@@ -40,12 +42,13 @@ def cafe_people():
     for u, v, du, dv in ((3.95, 16.77, 0, -1), (4.83, 10.54, 0, 1)):
         seats.append([*looking(keet_at, u, v, du, dv), KEET_CHAIR, 1])
     stands.append([*looking(keet_at, 1.5, 9.3, 1, 0), 1, 0])
-    # The Sparrenhof: chairs as the plan sets them (turned `turn` degrees, a chair's front to -d at 0).
+    # The Sparrenhof and the corner café: chairs as their plan files set them (turned `turn` degrees, a chair's front to -d at 0).
     way = lambda turn: (math.sin(math.radians(turn)), -math.cos(math.radians(turn)))
-    for u, d, turn, height in plan.GUESTS:
-        seats.append([*looking(plan.P, u, d, *way(turn)), height, 2])
-    for u, d, turn, cook in plan.STAFF:
-        stands.append([*looking(plan.P, u, d, *way(turn)), 2, cook])
+    for number, plan in ((2, sparrenhof_plan), (3, corner_cafe_plan)):
+        for u, d, turn, height in plan.GUESTS:
+            seats.append([*looking(plan.P, u, d, *way(turn)), height, number])
+        for u, d, turn, cook in plan.STAFF:
+            stands.append([*looking(plan.P, u, d, *way(turn)), number, cook])
     return seats, stands
 
 

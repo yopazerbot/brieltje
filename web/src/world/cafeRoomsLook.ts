@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { groundNoise } from './groundNoise';
 import { softCut } from './softCut';
+import { OWN_GLASS, OWN_GLASS_OUT, OWN_THINGS, TILE_PARS, TILE_SHELL } from './cafeTiles';
 import type { Bunch, PackHead } from './cafeRoomsPack';
 
 /**
@@ -216,6 +217,7 @@ const THINGS = /* glsl */ `${START}
   #else
   else if ( spKind == K_PICTURE ) c = mix( vec3( 0.16, 0.2, 0.19 ), vec3( 0.42, 0.34, 0.24 ), spHash( floor( g * 4.0 ) ) ) * ( 0.7 + 0.6 * spN( g * 6.0 ) );
   #endif
+  ${OWN_THINGS}
   else if ( spKind == K_SHADE ) spGlow = c * 1.6;
   else if ( spKind == K_GLOW ) spGlow = c * 14.0;
   else if ( spKind == K_GLOW_SOFT ) spGlow = c * 2.0;
@@ -348,7 +350,8 @@ const SHELL = /* glsl */ `${START}
     float h = spN( g * 0.5 ) * 0.6 + spN( g * 1.9 ) * 0.4, near = 1.0 - smoothstep( 0.002, 0.012, px );
     c *= 0.955 + 0.07 * h;
     spLean = spRise( g * 0.5 ) * 0.7 + ( spRise( g * 1.9 ) * 0.8 + spRise( g * 9.0 ) * 0.5 ) * near;
-  } else {
+  }${TILE_SHELL}
+  else {
     // Smooth plaster and ceilings: a trowel's slow waves, a breath of grey.
     c *= 0.975 + 0.03 * spN( g * 0.11 ) + 0.008 * spN( g * 2.7 );
     spLean = spRise( g * 0.17 ) * 0.22;
@@ -512,6 +515,8 @@ export class CafeRoomsLook {
   private readonly made = new Map<Use, THREE.Material>();
   private readonly palette: THREE.DataTexture;
   private readonly defines: string;
+  /** Cafés with other kinds of things, or more rooms or windows, have shaders of their own */
+  private readonly key: string;
   private readonly begin = direct();
   private flicker = 1;
 
@@ -538,7 +543,8 @@ export class CafeRoomsLook {
       spOpen: { value: out.map((t) => new THREE.Vector4(t[2], t[3], t[4], t[5])) }, spTall: { value: out.map((t) => new THREE.Vector2(t[6], t[7])) },
       ...extra?.uniforms,
     };
-    this.defines = `${head.kinds.map((k, i) => `#define K_${k.toUpperCase()} ${i}`).join('\n')}\n#define SP_ROOMS ${head.rooms.length}\n#define SP_OPEN ${out.length}\n#define SP_BRIGHT ${head.bright.toFixed(1)}\n${pictures.seen ? '' : '#define SP_LOW\n'}`;
+    this.defines = `${head.kinds.map((k, i) => (k ? `#define K_${k.toUpperCase()} ${i}` : '')).join('\n')}\n#define SP_ROOMS ${head.rooms.length}\n#define SP_OPEN ${out.length}\n#define SP_BRIGHT ${head.bright.toFixed(1)}\n${pictures.seen ? '' : '#define SP_LOW\n'}`;
+    this.key = `${extra?.name ?? 'cafe'} ${head.kinds.map((k) => (k ? 1 : 0)).join('')} ${head.rooms.length} ${out.length}`;
     this.day(0, 0);
   }
 
@@ -556,7 +562,7 @@ export class CafeRoomsLook {
   }
 
   private pars(use: Use): string {
-    return `${this.defines}${use === 'shell' ? '#define SP_SHELL\n' : ''}${PARS}${this.pictures.seen ? MIRROR : ''}${this.pictures.art && use !== 'shell' && use !== 'cut' && use !== 'leaves' ? '#define SP_ART\nuniform sampler2D spArt;\n' : ''}${use === 'cut' || use === 'leaves' ? '' : WOOD}${use === 'glass' ? '#define SP_GLASS\n' : ''}${this.extra?.pars ?? ''}`;
+    return `${this.defines}${use === 'shell' ? `#define SP_SHELL\n${TILE_PARS}` : ''}${PARS}${this.pictures.seen ? MIRROR : ''}${this.pictures.art && use !== 'shell' && use !== 'cut' && use !== 'leaves' ? '#define SP_ART\nuniform sampler2D spArt;\n' : ''}${use === 'cut' || use === 'leaves' ? '' : WOOD}${use === 'glass' ? '#define SP_GLASS\n' : ''}${this.extra?.pars ?? ''}`;
   }
 
   /** Medium and up: a lit material of three's, its light and what it mirrors the rooms' own. */
@@ -576,17 +582,18 @@ export class CafeRoomsLook {
         .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += spGlow * spGain.x * RECIPROCAL_PI;');
       if (use === 'glass') {
         f = f
-          .replace('#include <color_fragment>', `#include <color_fragment>\n${START}\nspRough = 0.03 + 0.05 * spN( vGrain * 1.7 );\nfloat spBody = clamp( 1.0 - 1.15 * max( vTone.r, max( vTone.g, vTone.b ) ), 0.05, 0.94 );\ndiffuseColor.rgb = vTone * 0.8;`)
+          .replace('#include <color_fragment>', `#include <color_fragment>\n${START}\nspRough = 0.03 + 0.05 * spN( vGrain * 1.7 );\nfloat spBody = clamp( 1.0 - 1.15 * max( vTone.r, max( vTone.g, vTone.b ) ), 0.05, 0.94 );\ndiffuseColor.rgb = vTone * 0.8;\n${OWN_GLASS}`)
           .replace('#include <opaque_fragment>', /* glsl */ `
           float spEdge = ( 1.0 - spBody ) * ( 0.04 + 0.62 * spRim );
           float spA = clamp( spBody + spEdge + dot( totalSpecular, vec3( 0.4 ) ), 0.0, 1.0 );
-          gl_FragColor = vec4( ( totalDiffuse * spBody + vTone * spBent * spEdge + totalSpecular ) / max( spA, 0.01 ), spA );`);
+          gl_FragColor = vec4( ( totalDiffuse * spBody + vTone * spBent * spEdge + totalSpecular ) / max( spA, 0.01 ), spA );
+          ${OWN_GLASS_OUT}`);
       } else f = f.replace('#include <color_fragment>', `#include <color_fragment>\n${use === 'shell' ? withKinds(SHELL, this.extra?.shell) : cut ? CUT : withKinds(THINGS, this.extra?.things)}`);
       if (use !== 'glass' && !cut) f = f.replace('#include <normal_fragment_maps>', RELIEF);
       if (use !== 'outdoors' && use !== 'leaves') f = f.replace('#include <lights_fragment_begin>', this.begin).replace('#include <lights_fragment_maps>', `${LIGHT}${this.extra?.light ?? ''}`);
       shader.fragmentShader = f;
     };
-    m.customProgramCacheKey = () => `${this.extra?.name ?? 'sparrenhof'} ${use}`;
+    m.customProgramCacheKey = () => `${this.key} ${use}`;
     return cut ? softCut(m) : m;
   }
 
@@ -600,12 +607,12 @@ export class CafeRoomsLook {
     m.onBeforeCompile = (shader) => {
       Object.assign(shader.uniforms, this.uniforms);
       shader.vertexShader = this.vertex(shader.vertexShader, use);
-      const look = use === 'shell' ? SHELL : use === 'cut' ? CUT : use === 'glass' ? `${START}\ndiffuseColor = vec4( vTone * 0.8, 0.3 );` : THINGS;
+      const look = use === 'shell' ? SHELL : use === 'cut' ? CUT : use === 'glass' ? `${START}\nfloat spBody = 0.3;\ndiffuseColor.rgb = vTone * 0.8;\n${OWN_GLASS}\ndiffuseColor.a = spBody;` : THINGS;
       shader.fragmentShader = shader.fragmentShader
         .replace('#include <common>', `#include <common>\n${this.pars(use)}`)
         .replace('#include <color_fragment>', `#include <color_fragment>\n${look}${lit ? `\n{\n${LIT}\ndiffuseColor.rgb = diffuseColor.rgb * light * RECIPROCAL_PI + spGlow * spGain.x * RECIPROCAL_PI;\n}` : ''}`);
     };
-    m.customProgramCacheKey = () => `sparrenhof ${use} plain`;
+    m.customProgramCacheKey = () => `${this.key} ${use} plain`;
     return m;
   }
 

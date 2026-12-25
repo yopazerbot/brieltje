@@ -258,6 +258,7 @@ import { ChurchLights } from './world/churchLights';
 import { loadWalkIn, type WalkIn } from './world/walkIn';
 import { isKeetPane, keetDoorway, keetForZombies, KeetLife, keetRooms, loadKeet } from './world/keet';
 import { CafeRooms, SPARRENHOF } from './world/cafeRooms';
+import { cornerRooms } from './world/cornerCafe';
 import { inside as insideRing } from './world/houseKeys';
 import { Insides, type InsidePack } from './world/insides';
 import { CAR_REACH, CAR_SLOW, findPortal, PORTALS, portalNear, REACH, type Portal } from '../shared/portals.mjs';
@@ -268,8 +269,10 @@ import BOUNDS from '../shared/bounds.json';
 import CHURCH_DATA from '../shared/church.json';
 import { churchPrisms, makeChurch } from '../shared/church.mjs';
 import CAFE_DATA from '../shared/sparrenhof.json';
+import CORNER_DATA from '../shared/corner_cafe.json';
 import HUTS_DATA from '../shared/tree_huts.json';
 import { cafePrisms, makeCafe } from '../shared/sparrenhof.mjs';
+import { cornerPrisms, makeCornerCafe } from '../shared/cornerCafe.mjs';
 import { ownBlocks, solidBlocks } from '../shared/solidBlocks.mjs';
 import { carName, doorName, isGuard, isOfficerName, lang, onLang, placeName, playerName, plural, portalName, serverText, setLang, t, whoName } from './i18n';
 import { seat, tellHost } from './seat';
@@ -1110,6 +1113,7 @@ function adaptQuality(dt: number, now: number): void {
 
 const churchAccess = makeChurch(CHURCH_DATA, house.ground + terrain.height(...CHURCH_DATA.origin as [number, number]));
 const cafeAccess = makeCafe(CAFE_DATA, house.ground + terrain.height(...CAFE_DATA.origin as [number, number]), HUTS_DATA); // the café's blocks and stairs to its roofs, and the tree huts
+const cornerAccess = makeCornerCafe(CORNER_DATA, house.ground + terrain.height(...CORNER_DATA.origin as [number, number])); // the café on the corner by the church (world/cornerCafe.ts)
 // The Sparrenhof's forecourt, terrace and café stand where the open data has wood: no ferns or logs on them, nor under the tree huts.
 undergrowth.addBare([...cafeAccess.clear, ...cafeAccess.outlines, ...cafeAccess.huts.map((h) => h.footprint)].map((ring) => [ring as [number, number][]]));
 const world = new World(house.prisms, house.ground, drawnRoofs);
@@ -1198,7 +1202,7 @@ let curtainsAt = -1e9;
 doors.refresh();
 glass.locked = (i) => {
   const home = homeLocks.homeOfPane(i);
-  return home ? !homeLocks.isOpen(home) : !me && !isKeetPane(i) && !cafeAccess.publicPane(i); // the cafés' panes break alone as together (world/keet.ts, world/cafeRooms.ts)
+  return home ? !homeLocks.isOpen(home) : !me && !isKeetPane(i) && !cafeAccess.publicPane(i) && !cornerAccess.publicPane(i); // the cafés' panes break alone as together (world/keet.ts, world/cafeRooms.ts)
 };
 const effects = new Effects(scene, new Decals(scene), (x, z, y) => world.groundAt(x, z, y, 0).y);
 const blastLight = new BlastLight(scene, (x, z, y) => world.groundAt(x, z, y, 0).y);
@@ -2727,7 +2731,7 @@ async function startSolo(id: string): Promise<void> {
       // The café's stairs and the trees' trunks too, from the trees as the server has them (before the models thin them out);
       // at the church the café there, its rooms and doors (world/keet.ts).
       const keetGround = arena.id === 'church' ? await keetForZombies() : null;
-      ground = villageGround(arena, edge, { ...data, trees: villageTrees ?? data.trees }, churchAccess, cafeAccess, keetGround);
+      ground = villageGround(arena, edge, { ...data, trees: villageTrees ?? data.trees }, churchAccess, cafeAccess, keetGround, cornerAccess);
       prisms = ground.prisms;
     } finally {
       soloStarting = false;
@@ -4393,7 +4397,7 @@ menu.onGraphics = (next) => {
 };
 
 function levelName(feet: number): string {
-  const own = endHouse?.level(player.x, player.z, feet) ?? brickHouse?.level(player.x, player.z, feet) ?? friendsHouse?.level(player.x, player.z, feet) ?? home6House?.level(player.x, player.z, feet) ?? keet?.level(player.x, player.z, feet) ?? sparrenhof?.level(player.x, player.z, feet); // a walked-into house: its own floors, at its own height
+  const own = endHouse?.level(player.x, player.z, feet) ?? brickHouse?.level(player.x, player.z, feet) ?? friendsHouse?.level(player.x, player.z, feet) ?? home6House?.level(player.x, player.z, feet) ?? keet?.level(player.x, player.z, feet) ?? fromCafes((c) => c.level(player.x, player.z, feet)); // a walked-into house: its own floors, at its own height
   if (own) return own;
   let name = house.levels[0].name;
   for (const lv of house.levels) if (feet >= lv.floor - 0.3) name = lv.name;
@@ -5539,9 +5543,9 @@ renderer.setAnimationLoop((now: number) => {
   roomSound.update(dt, inside, player.ground.name, camera.position);
   weather.update(dt, camera.position, inside); // the rain round the eye (stopping at roofs), the wind, the street lamps
   keetLife.update(dt, camera.position, mood.night, !phone && quality !== 'low'); // the café's light and sounds (world/keet.ts)
-  sparrenhof?.update(dt, camera.position, mood.night, !phone && quality !== 'low', indoorLight); // the Sparrenhof's rooms (world/cafeRooms.ts)
+  for (const c of cafes) c.update(dt, camera.position, mood.night, !phone && quality !== 'low', indoorLight); // the Sparrenhof's rooms and the corner café's (world/cafeRooms.ts)
   insides.update(camera.position, mood.night, !phone && quality !== 'low', indoorLight); // the homes' rooms with their light (world/homeRooms.ts)
-  ao.soften(sparrenhof?.inside || insides.inRooms ? 0.45 : 1, dt);
+  ao.soften(cafes.some((c) => c.inside) || insides.inRooms ? 0.45 : 1, dt);
   setWindowNight(mood.night); // lights in about half of the village's rooms at night (world/windows.ts)
   curtainNight.value = mood.night; // and behind the curtains of the homes that are locked here (world/curtains.ts)
   setTeamGlow(mood.night); // a team game's marks on the figures catch light at night (net/swat.ts)
@@ -5721,7 +5725,7 @@ renderer.setAnimationLoop((now: number) => {
     if (bigMap.waypoint && (routeTimer += 0.05) > 0.5) updateRoute();
     minimap.race = bigMap.race = goals.nav(); // a timed race's way along the roads (world/goals.ts)
     minimap.facing = helis.heli ? helis.heli.s.yaw : driving || riding ? car.yaw : bikes.mounted ? bikes.ridden?.yaw ?? null : horses.mounted >= 0 ? (horses.ridden?.yaw ?? 0) + Math.PI : null; // your arrow: the way your car, bike or horse points
-    minimap.draw(player.x, player.z, player.feet - (endHouse?.floorAt(player.x, player.z) ?? brickHouse?.floorAt(player.x, player.z) ?? friendsHouse?.floorAt(player.x, player.z) ?? home6House?.floorAt(player.x, player.z) ?? keet?.floorAt(player.x, player.z) ?? sparrenhof?.floorAt(player.x, player.z) ?? terrain.height(player.x, player.z)), minimap.heading(camera), weapon.enabled ? blips : blips.filter((b) => b.kind !== 'item'), shapes, [...(rules.portals && !portals.shut ? portalMarks : []), ...helis.padMarks()], bigMap.waypoint, bigMap.route, inside);
+    minimap.draw(player.x, player.z, player.feet - (endHouse?.floorAt(player.x, player.z) ?? brickHouse?.floorAt(player.x, player.z) ?? friendsHouse?.floorAt(player.x, player.z) ?? home6House?.floorAt(player.x, player.z) ?? keet?.floorAt(player.x, player.z) ?? fromCafes((c) => c.floorAt(player.x, player.z)) ?? terrain.height(player.x, player.z)), minimap.heading(camera), weapon.enabled ? blips : blips.filter((b) => b.kind !== 'item'), shapes, [...(rules.portals && !portals.shut ? portalMarks : []), ...helis.padMarks()], bigMap.waypoint, bigMap.route, inside);
   }
   horizon.position.x = camera.position.x;
   horizon.position.z = camera.position.z;
@@ -5783,8 +5787,16 @@ let home6House: WalkIn | null = null; // home 6 on Molenhoek (tools/molenhoek_ho
 let keet: WalkIn | null = null;
 /** The café's floors once its rooms are in: indoors there (makeIndoors). */
 let keetFloors: Prism[] = [];
-/** The café Sparrenhof's rooms, once its outside is in: public as well (world/cafeRooms.ts). */
-let sparrenhof: CafeRooms | null = null;
+/** The café Sparrenhof's rooms and those of the one on the corner by the church, once their outsides are in: public as well (world/cafeRooms.ts). */
+const cafes: CafeRooms[] = [];
+/** The first of them that has an answer. */
+function fromCafes<T>(ask: (c: CafeRooms) => T | null): T | null {
+  for (const c of cafes) {
+    const got = ask(c);
+    if (got !== null) return got;
+  }
+  return null;
+}
 /** A café's rooms are in: indoors from now on, and its own floor on the minimap while in it. */
 function publicRoomsIn(names: string[], floors: Prism[], whole: { prisms: Prism[]; floor: number; contains: (x: number, z: number) => boolean }): void {
   minimap.addBuilding(whole.prisms, whole.floor, whole.contains);
@@ -6182,11 +6194,11 @@ async function buildVillage(): Promise<void> {
   // The end house's own walls, floors and doors take the place of its plain block once its inside has come (until then
   // the plain block stands, and its doors, windows and lawn are the shell's).
   const off = switchedOff(models); // a model's open side: its data block not solid either (world/villageHouses.ts)
-  const villageBlocks = cafePrisms(churchPrisms(data.prisms ?? [], churchAccess), cafeAccess).filter((p) => (!endHouse?.replaces(p) || endHouse.standIn(p)) && !brickHouse?.replaces(p) && !friendsHouse?.replaces(p) && !home6House?.replaces(p) && !keet?.replaces(p) && !off(p));
-  const drawnBlocks = new Set([...(kept.prisms ?? []), ...churchAccess.prisms, ...cafeAccess.prisms]);
+  const villageBlocks = cornerPrisms(cafePrisms(churchPrisms(data.prisms ?? [], churchAccess), cafeAccess), cornerAccess).filter((p) => (!endHouse?.replaces(p) || endHouse.standIn(p)) && !brickHouse?.replaces(p) && !friendsHouse?.replaces(p) && !home6House?.replaces(p) && !keet?.replaces(p) && !off(p));
+  const drawnBlocks = new Set([...(kept.prisms ?? []), ...churchAccess.prisms, ...cafeAccess.prisms, ...cornerAccess.prisms]);
   const firstBlock = world.addPrisms(villageBlocks, (p) => !drawnBlocks.has(p)); // the rest: a model stands for it
   breakage.addBlocks(firstBlock, villageBlocks, kept.prisms ?? []); // its hedges and light fences break (those the tiles draw)
-  const open = new Set([...churchAccess.prisms, ...cafeAccess.prisms]); // you see in through their doors and windows
+  const open = new Set([...churchAccess.prisms, ...cafeAccess.prisms, ...cornerAccess.prisms]); // you see in through their doors and windows
   hidden!.add(villageBlocks, (p) => !drawnBlocks.has(p), (p) => open.has(p));
   helis.settle(); // the church's helicopter onto its deck, now there (src/heliPilot.ts)
   if (endHouse) {
@@ -6231,11 +6243,15 @@ async function buildVillage(): Promise<void> {
       publicRoomsIn(names, floors, whole as unknown as Parameters<typeof publicRoomsIn>[2]);
     } });
   }
+  // Two more cafés, each a solid block with its doors shut until its rooms come, the first time you are near it.
   const cafeModel = models.find((m) => m.userData.landmark === 'sparrenhof');
-  if (cafeModel) { // a solid block with its doors shut until its rooms come, the first time you are near it
-    sparrenhof = new CafeRooms(SPARRENHOF, cafeAccess, cafeModel, { renderer, scene, world, doors, glass, sun, base: house.ground, phone, after: playing, prepare: precompile, people: (n) => villagers.cafeIn(n), shots: (o) => void prepareShotRaycasts(o, pace), opened: (c) => publicRoomsIn(c.cafe.rooms.map((r) => r.n!), c.cafe.rooms, { prisms: c.blocks, floor: c.cafe.floor, contains: c.cafe.contains }) });
-    data.groundCuts.cells.push(...SPARRENHOF.ground.groundCuts.cells);
-    data.groundCuts.tris.push(...SPARRENHOF.ground.groundCuts.tris);
+  const townModel = models.find((m) => m.userData.landmark === 'town');
+  const cafeDeps = { renderer, scene, world, doors, glass, sun, base: house.ground, phone, after: playing, prepare: precompile, people: (n: number) => villagers.cafeIn(n), shots: (o: THREE.Object3D) => void prepareShotRaycasts(o, pace), opened: (c: CafeRooms) => publicRoomsIn(c.cafe.rooms.map((r) => r.n!), c.cafe.rooms, { prisms: c.blocks, floor: c.cafe.floor, contains: c.cafe.contains }) };
+  if (cafeModel) cafes.push(new CafeRooms(SPARRENHOF, cafeAccess, cafeModel, cafeDeps));
+  if (townModel) cafes.push(cornerRooms(cornerAccess, townModel, (x, z) => house.ground + terrain.height(x, z), cafeDeps));
+  for (const c of cafes) {
+    data.groundCuts.cells.push(...c.spec.ground.groundCuts.cells);
+    data.groundCuts.tris.push(...c.spec.ground.groundCuts.tris);
   }
   // The smoke: the long house on the square's west side (the chimney by its gable on the square) and a house on
   // the lane to the north-east, both in sight on arriving at the church; their tops measured on the town's model.
@@ -6864,7 +6880,8 @@ if (import.meta.env.DEV) {
       home6House: () => home6House,
       keet: () => keet,
       keetLife, // the café's light and sounds (world/keet.ts)
-      sparrenhof: () => sparrenhof,
+      sparrenhof: () => cafes.find((c) => c.spec === SPARRENHOF) ?? null,
+      cornerCafe: () => cafes.find((c) => c.spec !== SPARRENHOF) ?? null,
       countryside: () => countryside,
       portals,
       roadLife,

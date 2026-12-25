@@ -9,6 +9,8 @@
  * about z 0, as world/doors.ts stands its leaves.
  */
 
+import type { Cells } from './viewCells';
+
 export interface PackHead {
   /** What a thing can be made of; a palette row's second number counts in it */
   kinds: string[];
@@ -59,12 +61,28 @@ export interface Bunch {
   index: Uint32Array<ArrayBuffer>;
   /** Its lowest corner and its highest */
   box: [number, number, number, number, number, number];
+  /** The things in it one by one, to draw only those in view (world/viewCells.ts) */
+  cells: Cells;
 }
-export type Part = 'big' | 'small' | 'cut' | 'glass';
+export type Part = 'big' | 'small' | 'cut' | 'glass' | 'net';
 export interface Unpacked {
   head: PackHead;
   rooms: Record<Part, Bunch | null>[];
-  leaves: { door: string; panel: number; room: number; bunch: Bunch }[];
+  /** The doors' leaves; `street`: as seen from there */
+  leaves: { door: string; panel: number; room: number; bunch: Bunch; street: Bunch | null }[];
+  /** What stands in each room as it is seen from the street: Low's things in the full ones' colours and light. Null without Low's file */
+  street: Record<'big' | 'small', Bunch | null>[] | null;
+}
+
+/** What a shot finds a thing to be (world/effects.ts), by what it is drawn as (PackHead.kinds); the rest is wood. */
+const HIT: Record<string, string> = {
+  metal: 'steel', metal_paint: 'steel', mirror: 'mirror', gloss: 'ceramic', opal: 'ceramic', marble: 'stone', marble_worn: 'stone', tile_wall: 'ceramic', plaster: 'plaster', plaster_rough: 'plaster', brick_painted: 'brick',
+  cloth: 'curtain', lace: 'curtain', leather: 'cloth', wax: 'cloth', plain: 'cloth', leaves: 'cloth', needles: 'cloth',
+};
+
+/** What a shot at a thing drawn with palette row `row` hits: splinters, sparks or chips; a curtain lets the bullet through (weapon.ts). */
+export function hitOf(head: Pick<PackHead, 'kinds' | 'palette'>, row: number): string {
+  return HIT[head.kinds[head.palette[row]?.[1]]] ?? 'oak';
 }
 
 /** The file's numbers, a table at a time: its columns apart, each a step from the one before it, low bytes before high. */
@@ -117,13 +135,10 @@ function way(a: number, b: number, out: number[]): void {
   out[2] = z / l;
 }
 
-const bunch = (points: number, corners: number): Bunch => ({
-  position: new Float32Array(points * 3), normal: new Int8Array(points * 4), grain: new Uint16Array(points * 2), lit: new Uint8Array(points * 4), more: new Uint8Array(points * 4),
-  index: new Uint32Array(corners), box: [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity],
-});
+/** A file read: its pieces, the light at their corners, and each place's first row in it. */
+interface File { head: PackHead; pieces: Group[][]; light: Int32Array; rows: number[] }
 
-/** `all`: the file, unzipped. `christmas`: whether the Christmas greens are up. */
-export function unpack(all: Uint8Array, christmas: boolean): Unpacked {
+function read(all: Uint8Array): File {
   const end = all.indexOf(10);
   if (end < 0) throw new Error('the Sparrenhof: not its file');
   const head = JSON.parse(new TextDecoder().decode(all.subarray(0, end))) as PackHead;
@@ -131,109 +146,219 @@ export function unpack(all: Uint8Array, christmas: boolean): Unpacked {
   const pieces: Group[][] = head.pieces.map((p) => p[3].map(([kind, n, corners]) => ({
     kind, n, q: numbers.table(n, 3, 16), way: numbers.table(n, 2, 8), grain: numbers.table(n, 2, 16), made: numbers.table(n, 1, 8), tri: numbers.table(corners, 1, 24),
   })));
-  const rows = head.places.reduce((s, p) => s + pieces[p[0]].reduce((t, g) => t + (g.kind === 2 ? 0 : g.n), 0), 0);
-  const light = numbers.table(rows, 6, 8);
+  let row = 0;
+  const rows = head.places.map((p) => {
+    const first = row;
+    for (const g of pieces[p[0]]) if (g.kind !== 2) row += g.n;
+    return first;
+  });
+  const light = numbers.table(row, 6, 8);
   if (!numbers.done) throw new Error('the Sparrenhof: its file has another size');
+  return { head, pieces, light, rows };
+}
 
-  const here = (season: number) => season === 0 || (season === 1) === christmas;
-  const partOf = (piece: number, g: Group): Part => (g.kind === 1 ? 'cut' : g.kind === 2 ? 'glass' : head.pieces[piece][4] ? 'big' : 'small');
-  // How much goes into each bunch, then the bunches.
-  const counts = head.rooms.map(() => ({ big: [0, 0], small: [0, 0], cut: [0, 0], glass: [0, 0] }));
-  for (const [piece, room, , , , , season, door] of head.places) {
-    if (!here(season) || door) continue;
-    for (const g of pieces[piece]) {
-      const c = counts[room][partOf(piece, g)];
-      c[0] += g.n;
-      c[1] += g.tri.length;
+/** What a file's own numbers are in another's: its rows in that palette, and how many of that one's steps of light one of its own is. */
+interface Turned { made: Uint8Array; gain: number[] }
+
+/** Low's numbers as the full file's: the colours `head` hasn't got are added to it. Null where the two are not of one café. */
+function turned(low: PackHead, head: PackHead): Turned | null {
+  const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+  if (!same([low.kinds, low.rooms, low.step, low.grain], [head.kinds, head.rooms, head.step, head.grain]) || !same(low.places.map((p) => p.slice(1)), head.places.map((p) => p.slice(1)))) return null;
+  const at = new Map(head.palette.map((row, i) => [row.join(), i]));
+  const made = Uint8Array.from(low.palette, (row) => {
+    let i = at.get(row.join());
+    if (i === undefined && head.palette.length < 256) at.set(row.join(), (i = head.palette.push(row) - 1));
+    return i ?? 0;
+  });
+  // A corner's light is the square root of its share of the brightest there is.
+  const [lamps, sky, flames, bounce] = low.scale.map((v, i) => Math.sqrt(v / head.scale[i]));
+  return { made, gain: [lamps, lamps, lamps, sky, flames, bounce] };
+}
+
+/** The surface of a piece's things, in steps by steps. */
+function surface(groups: Group[]): number {
+  let sum = 0;
+  for (const { kind, q, tri } of groups) {
+    for (let i = 0; kind === 0 && i < tri.length; i += 3) {
+      const a = tri[i] * 3, b = tri[i + 1] * 3, c = tri[i + 2] * 3;
+      const x = q[b] - q[a], y = q[b + 1] - q[a + 1], z = q[b + 2] - q[a + 2], u = q[c] - q[a], v = q[c + 1] - q[a + 1], w = q[c + 2] - q[a + 2];
+      sum += Math.hypot(y * w - z * v, z * u - x * w, x * v - y * u) / 2;
     }
   }
-  const rooms = counts.map((c) => {
-    const make = (k: Part) => (c[k][0] ? bunch(c[k][0], c[k][1]) : null);
-    return { big: make('big'), small: make('small'), cut: make('cut'), glass: make('glass') };
-  });
-  const filled = counts.map(() => ({ big: [0, 0], small: [0, 0], cut: [0, 0], glass: [0, 0] }));
-  const leaves: Unpacked['leaves'] = [];
+  return sum;
+}
 
-  const n = [0, 0, 0];
-  const mean = new Float64Array(6);
-  const fill = (to: Bunch, start: number[], piece: number, room: number, g: Group, from: number, put: (x: number, y: number, z: number, out: number[], at: number) => void) => {
-    const [first, corner] = start;
+/** Of a thing Low may have no more than a sketch: less than this share of its surface (the plants on the window sills). From the street it is the full one, unless that has more triangles than this. */
+const SKETCH = 0.5;
+const DEAR = 4000;
+
+/** One group of a piece where it stands: the place's number, and the group's first row in the light. */
+interface Item { file: File; place: number; g: Group; row: number; as: Turned | null }
+
+const n = [0, 0, 0];
+const at = [0, 0, 0];
+const mean = new Float64Array(6);
+
+/** These things in one bunch, one after the other, a cell each. */
+function gather(items: Item[]): Bunch | null {
+  if (!items.length) return null;
+  const points = items.reduce((s, i) => s + i.g.n, 0), corners = items.reduce((s, i) => s + i.g.tri.length, 0);
+  const to: Bunch = {
+    position: new Float32Array(points * 3), normal: new Int8Array(points * 4), grain: new Uint16Array(points * 2), lit: new Uint8Array(points * 4), more: new Uint8Array(points * 4),
+    index: new Uint32Array(corners), box: [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity], cells: { starts: new Uint32Array(items.length + 1), boxes: new Float32Array(items.length * 6) },
+  };
+  let first = 0, corner = 0;
+  items.forEach(({ file: { head, pieces, light }, place, g, row, as }, item) => {
+    const [piece, room, u, y, d, turn, , door] = head.places[place];
+    const a = (turn * Math.PI) / 180, c = Math.cos(a), s = Math.sin(a);
+    const [ux, uz] = head.u, [dx, dz] = head.d;
+    const put = door
+      ? (px: number, py: number, pz: number, out: number[]) => {
+          out[0] = px;
+          out[1] = py;
+          out[2] = -pz;
+        }
+      : (px: number, py: number, pz: number, out: number[], moved: number) => {
+          const pu = c * px - s * pz + u * moved, pd = s * px + c * pz + d * moved;
+          out[0] = head.corner[0] * moved + pu * ux + pd * dx;
+          out[1] = py + (y + head.floor) * moved;
+          out[2] = head.corner[1] * moved + pu * uz + pd * dz;
+        };
+    // Glass has no light of its own in the file: it takes the average of the thing it belongs to.
+    const glass = g.kind === 2;
+    if (glass) {
+      mean.fill(0);
+      const rows = pieces[piece].reduce((t, q) => t + (q.kind === 2 ? 0 : q.n), 0);
+      for (let i = row; i < row + rows; i++) for (let k = 0; k < 6; k++) mean[k] += light[i * 6 + k] / rows;
+    }
+    const lit = (i: number, k: number) => (glass ? mean[k] : as ? Math.min(255, light[(row + i) * 6 + k] * as.gain[k] + 0.5) : light[(row + i) * 6 + k]);
     const lo = head.pieces[piece];
-    const p = [0, 0, 0];
+    const box = to.cells.boxes.subarray(item * 6, item * 6 + 6);
+    box.fill(Infinity, 0, 3).fill(-Infinity, 3);
     for (let i = 0; i < g.n; i++) {
       const o = first + i;
-      put(lo[0] + g.q[i * 3] * head.step, lo[1] + g.q[i * 3 + 1] * head.step, lo[2] + g.q[i * 3 + 2] * head.step, p, 1);
+      put(lo[0] + g.q[i * 3] * head.step, lo[1] + g.q[i * 3 + 1] * head.step, lo[2] + g.q[i * 3 + 2] * head.step, at, 1);
       for (let k = 0; k < 3; k++) {
-        to.position[o * 3 + k] = p[k];
-        if (p[k] < to.box[k]) to.box[k] = p[k];
-        if (p[k] > to.box[k + 3]) to.box[k + 3] = p[k];
+        to.position[o * 3 + k] = at[k];
+        if (at[k] < box[k]) box[k] = at[k];
+        if (at[k] > box[k + 3]) box[k + 3] = at[k];
       }
       way(g.way[i * 2], g.way[i * 2 + 1], n);
       put(n[0], n[1], n[2], n, 0);
       for (let k = 0; k < 3; k++) to.normal[o * 4 + k] = Math.round(n[k] * 127);
       to.grain[o * 2] = g.grain[i * 2];
       to.grain[o * 2 + 1] = g.grain[i * 2 + 1];
-      for (let k = 0; k < 4; k++) to.lit[o * 4 + k] = from < 0 ? mean[k] : light[(from + i) * 6 + k];
-      to.more[o * 4] = from < 0 ? mean[4] : light[(from + i) * 6 + 4];
-      to.more[o * 4 + 1] = from < 0 ? mean[5] : light[(from + i) * 6 + 5];
-      to.more[o * 4 + 2] = g.made[i];
+      for (let k = 0; k < 4; k++) to.lit[o * 4 + k] = lit(i, k);
+      to.more[o * 4] = lit(i, 4);
+      to.more[o * 4 + 1] = lit(i, 5);
+      to.more[o * 4 + 2] = as ? as.made[g.made[i]] : g.made[i];
       to.more[o * 4 + 3] = room;
     }
+    for (let k = 0; k < 3; k++) {
+      to.box[k] = Math.min(to.box[k], box[k]);
+      to.box[k + 3] = Math.max(to.box[k + 3], box[k + 3]);
+    }
     // The rooms lie in the model as in a mirror (a leaf in its own frame too): every triangle turns round.
+    to.cells.starts[item] = corner;
     for (let i = 0; i < g.tri.length; i += 3) {
       to.index[corner + i] = first + g.tri[i];
       to.index[corner + i + 1] = first + g.tri[i + 2];
       to.index[corner + i + 2] = first + g.tri[i + 1];
     }
-    start[0] += g.n;
-    start[1] += g.tri.length;
-  };
+    first += g.n;
+    corner += g.tri.length;
+  });
+  to.cells.starts[items.length] = corner;
+  return to;
+}
 
-  let row = 0;
-  for (const [piece, room, u, y, d, turn, season, door, panel] of head.places) {
-    const groups = pieces[piece];
-    const lit = groups.reduce((s, g) => s + (g.kind === 2 ? 0 : g.n), 0);
-    const from = row;
-    row += lit;
-    if (!here(season)) continue;
-    const a = (turn * Math.PI) / 180, c = Math.cos(a), s = Math.sin(a);
-    const [ux, uz] = head.u, [dx, dz] = head.d;
-    const place = door
-      ? (px: number, py: number, pz: number, out: number[]) => {
-          out[0] = px;
-          out[1] = py;
-          out[2] = -pz;
-        }
-      : (px: number, py: number, pz: number, out: number[], at: number) => {
-          const pu = c * px - s * pz + u * at, pd = s * px + c * pz + d * at;
-          out[0] = head.corner[0] * at + pu * ux + pd * dx;
-          out[1] = py + (y + head.floor) * at;
-          out[2] = head.corner[1] * at + pu * uz + pd * dz;
-        };
-    // Glass has no light of its own in the file: it takes the average of the thing it belongs to.
-    mean.fill(0);
-    if (lit && groups.some((g) => g.kind === 2)) {
-      for (let i = from; i < from + lit; i++) for (let k = 0; k < 6; k++) mean[k] += light[i * 6 + k] / lit;
-    }
-    let leaf: Bunch | null = null;
-    const at = [0, 0];
-    if (door) {
-      leaf = bunch(lit, groups.reduce((t, g) => t + (g.kind === 2 ? 0 : g.tri.length), 0));
-      leaves.push({ door, panel: panel ?? 0, room, bunch: leaf });
-    }
-    let of = from;
-    for (const g of groups) {
-      const part = partOf(piece, g);
-      if (!door) fill(rooms[room][part]!, filled[room][part], piece, room, g, g.kind === 2 ? -1 : of, place);
-      else if (g.kind !== 2) fill(leaf!, at, piece, room, g, of, place);
-      if (g.kind !== 2) of += g.n;
+/** Every group of a file's pieces where it stands this season, with its first row in the light. */
+function* standing(file: File, christmas: boolean): Generator<Item> {
+  const { head, pieces, rows } = file;
+  for (const [place, [piece, , , , , , season]] of head.places.entries()) {
+    if (season !== 0 && (season === 1) !== christmas) continue;
+    let row = rows[place];
+    for (const g of pieces[piece]) {
+      yield { file, place, g, row: g.kind === 2 ? rows[place] : row, as: null };
+      if (g.kind !== 2) row += g.n;
     }
   }
-  return { head, rooms, leaves };
 }
+
+const PARTS: Part[] = ['big', 'small', 'cut', 'glass', 'net'];
+
+/**
+ * `all`: the file, unzipped. `christmas`: whether the Christmas greens are up. `low`: Low's file too, for what is seen from
+ * the street (`street`): its things, with some fifth of the triangles, in the full file's colours and light.
+ */
+export function unpack(all: Uint8Array, christmas: boolean, low?: Uint8Array): Unpacked {
+  const file = read(all);
+  const { head, pieces } = file;
+  const big = (i: Item) => !!head.pieces[head.places[i.place][0]][4];
+  const lists = head.rooms.map(() => Object.fromEntries(PARTS.map((k) => [k, []])) as unknown as Record<Part, Item[]>);
+  const leaves = new Map<string, Item[]>();
+  const hung = new Map<string, Item[]>();
+  const hang = (on: Map<string, Item[]>, i: Item) => {
+    const [, , , , , , , door, panel] = head.places[i.place];
+    const key = `${door}/${panel ?? 0}`;
+    if (i.g.kind !== 2) on.set(key, [...(on.get(key) ?? []), i]);
+  };
+  for (const i of standing(file, christmas)) {
+    const [, room, , , , , , door] = head.places[i.place];
+    if (door) hang(leaves, i);
+    else lists[room][i.g.kind === 1 ? 'cut' : i.g.kind === 2 ? 'glass' : i.g.kind === 3 ? 'net' : big(i) ? 'big' : 'small'].push(i);
+  }
+  const out: Unpacked = {
+    head,
+    rooms: lists.map((l) => Object.fromEntries(PARTS.map((k) => [k, gather(l[k])])) as Record<Part, Bunch | null>),
+    leaves: [...leaves.values()].map((l) => {
+      const [, room, , , , , , door, panel] = head.places[l[0].place];
+      return { door: door!, panel: panel ?? 0, room, bunch: gather(l)!, street: null };
+    }),
+    street: null,
+  };
+  const light = low && read(low);
+  const as = light && turned(light.head, head);
+  if (light && as) {
+    // What Low only has a sketch of stays the full one: the pictures on the walls, and what lacks half its surface there.
+    const picture = head.kinds.indexOf('picture');
+    const whole = pieces.map((p, i) => {
+      if (p.some((g) => g.made.some((row) => head.palette[row][1] === picture))) return true;
+      const place = head.places.findIndex((at) => at[0] === i);
+      return p.reduce((s, g) => s + g.tri.length / 3, 0) < DEAR && surface(light.pieces[light.head.places[place][0]]) < SKETCH * surface(p);
+    });
+    const street = head.rooms.map(() => ({ big: [] as Item[], small: [] as Item[] }));
+    const own = (i: Item) => whole[head.places[i.place][0]];
+    for (const from of [standing(light, christmas), standing(file, christmas)]) {
+      for (const i of from) {
+        const [, room, , , , , , door] = head.places[i.place];
+        const turned = i.file === file ? i : { ...i, as };
+        if (door) {
+          if (i.file !== file) hang(hung, turned);
+        } else if (i.g.kind === 0 && (i.file === file) === own(i)) street[room][big(i) ? 'big' : 'small'].push(turned);
+      }
+    }
+    out.street = street.map((l) => ({ big: gather(l.big), small: gather(l.small) }));
+    for (const l of out.leaves) l.street = gather(hung.get(`${l.door}/${l.panel}`) ?? []);
+  }
+  return out;
+}
+
+async function unzipped(url: string): Promise<Uint8Array> {
+  const res = await fetch(url);
+  if (!res.ok || !res.body) throw new Error(`${url}: ${res.status}`);
+  return new Uint8Array(await new Response(res.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
+}
+
+/** A café's rooms, fetched and unrolled; `low`: Low's file as well, for the street (should that one fail, the full things are drawn from there too). */
+export async function openCafe({ url, low, christmas }: CafeFiles): Promise<Unpacked> {
+  const [all, light] = await Promise.all([unzipped(url), low ? unzipped(low).catch(() => undefined) : undefined]);
+  return unpack(all, christmas, light);
+}
+export interface CafeFiles { url: string; low?: string; christmas: boolean }
 
 /** Every array of it, to hand over from the worker without a copy. */
 export function buffers(got: Unpacked): ArrayBuffer[] {
-  const all = [...got.rooms.flatMap((r) => Object.values(r)), ...got.leaves.map((l) => l.bunch)].filter((b): b is Bunch => !!b);
-  return all.flatMap((b) => [b.position.buffer, b.normal.buffer, b.grain.buffer, b.lit.buffer, b.more.buffer, b.index.buffer]);
+  const all = [...got.rooms.flatMap((r) => Object.values(r)), ...(got.street ?? []).flatMap((r) => Object.values(r)), ...got.leaves.flatMap((l) => [l.bunch, l.street])].filter((b): b is Bunch => !!b);
+  return all.flatMap((b) => [b.position, b.normal, b.grain, b.lit, b.more, b.index, b.cells.starts, b.cells.boxes].map((a) => a.buffer as ArrayBuffer));
 }

@@ -26,6 +26,8 @@ export const CAFE_DOOR = /^spar-[a-z0-9]{1,12}$/;
 const ROOM_TOP = 2.6;
 /** m: a seat's top in the zombies' grid, just over their step (as shared/keet.mjs): they walk round the furniture, never over it */
 const SEAT = 0.55;
+/** What marks its blocks, numbers its panes and names its doors; another café made here has its own (shared/cornerCafe.mjs) */
+const OWN = { name: 'the Sparrenhof', lm: 'sparrenhof', panes: CAFE_PANES, door: CAFE_DOOR };
 
 /**
  * The café's data placed on the ground (`ground`: the game's height of the ground at its origin), with the tree huts
@@ -36,9 +38,9 @@ const SEAT = 0.55;
  * room's floor, a block named after it; `top`: as high as that room counts), `doors` (their leaves' glass numbered),
  * `panes` (the pane numbers there are), `doorIds`, `publicPane(i)`, `spots` (each room's middle), and `fill`: the rooms as
  * solid blocks, for what is put down out of doors (a parked car, a bike, a strongman). Throws when a door id is not one of
- * its own.
+ * its own. `own`: whose café it is (OWN).
  */
-export function makeCafe(data, ground, huts = null) {
+export function makeCafe(data, ground, huts = null, own = OWN) {
   const at = ([x, z, y]) => ({ x, z, y: y + ground });
   const box = ([x0, z0, x1, z1]) => ({ minX: x0, minZ: z0, maxX: x1, maxZ: z1 });
   if (huts && (huts.origin[0] !== data.origin[0] || huts.origin[1] !== data.origin[1])) throw new Error('tree huts: not on the café\'s origin');
@@ -51,10 +53,10 @@ export function makeCafe(data, ground, huts = null) {
     area: box(h.area),
     footprint: h.footprint,
   }));
-  let glassNo = CAFE_PANES.doorGlass;
+  let glassNo = own.panes.doorGlass;
   const doorGlass = [];
   const doors = (data.doors ?? []).map((d) => {
-    if (typeof d.id !== 'string' || !CAFE_DOOR.test(d.id)) throw new Error(`the Sparrenhof has a door that is not one of its own: ${d.id}`);
+    if (typeof d.id !== 'string' || !own.door.test(d.id)) throw new Error(`${own.name} has a door that is not one of its own: ${d.id}`);
     return {
       ...d, open: !!d.open, y0: d.y0 + ground, y1: d.y1 + ground,
       panels: d.panels.map((p) => {
@@ -64,17 +66,17 @@ export function makeCafe(data, ground, huts = null) {
       }),
     };
   });
-  const windows = (data.panes ?? []).map((p, i) => ({ ...lift('sparrenhof')(p), m: 'glass', glass: CAFE_PANES.glass + i }));
+  const windows = (data.panes ?? []).map((p, i) => ({ ...lift(own.lm)(p), m: 'glass', glass: own.panes.glass + i }));
   const panes = [...windows.map((w) => w.glass), ...doorGlass];
-  if (windows.length > CAFE_PANES.size || doorGlass.length > CAFE_PANES.size) throw new Error('the Sparrenhof has more panes than its range');
+  if (windows.length > own.panes.size || doorGlass.length > own.panes.size) throw new Error(`${own.name} has more panes than its range`);
   const paneSet = new Set(panes);
-  const own = data.blocks.map(lift('sparrenhof'));
+  const blocks = data.blocks.map(lift(own.lm));
   const floor = (data.floor ?? 0) + ground;
   const indoors = data.inside ?? [];
-  const rooms = own.filter((p) => p.n && Math.abs(p.y1 - floor) < 1e-6).map((p) => ({ ...p, top: floor + ROOM_TOP }));
+  const rooms = blocks.filter((p) => p.n && Math.abs(p.y1 - floor) < 1e-6).map((p) => ({ ...p, top: floor + ROOM_TOP }));
   const middle = (r) => [r.reduce((t, q) => t + q[0], 0) / r.length, r.reduce((t, q) => t + q[1], 0) / r.length];
   return {
-    prisms: [...own, ...windows, ...(huts?.blocks ?? []).map(lift('tree_huts'))],
+    prisms: [...blocks, ...windows, ...(huts?.blocks ?? []).map(lift('tree_huts'))],
     floor,
     contains: (x, z) => indoors.some((ring) => inside(ring, x, z)),
     rooms,
@@ -86,7 +88,7 @@ export function makeCafe(data, ground, huts = null) {
       const [x, z] = middle(p.p[0]);
       return { name: p.n, x, z, y: floor };
     }),
-    fill: indoors.map((ring) => ({ m: 'nb_white', lm: 'sparrenhof', y0: ground - 1, y1: floor + ROOM_TOP, p: [ring] })),
+    fill: indoors.map((ring) => ({ m: 'nb_white', lm: own.lm, y0: ground - 1, y1: floor + ROOM_TOP, p: [ring] })),
     outlines: data.outlines,
     clear: data.clear,
     area: box(data.area),

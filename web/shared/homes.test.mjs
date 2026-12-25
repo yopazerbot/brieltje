@@ -6,6 +6,7 @@ import { brick, brickInside, end, friends, friendsInside, HAVE_PRIVATE, home6, h
 import { loadBounds } from './bounds.mjs';
 import { PUBLIC_WALK_INS } from './keet.mjs';
 import { CAFE_PANES } from './sparrenhof.mjs';
+import { CORNER_PANES } from './cornerCafe.mjs';
 import { makeSolids } from './parking.mjs';
 import { PORTALS } from './portals.mjs';
 import { makeTerrain } from './terrain.mjs';
@@ -343,11 +344,12 @@ test('panes: windows by where they stand, the end house by range, door glass by 
   for (let i = fr.glass; i < fr.glass + friends.panes.length; i++) assert.equal(pane(i), 'friends_house');
   for (const i of [fr.doorGlass, fr.doorGlass + fr.size - 1, fr.glass + fr.size - 1]) assert.equal(pane(i), 'friends_house', String(i));
   // Home 6 on Molenhoek: its windows and its door glass by range, the last of the homes: the Sparrenhof's come after
-  // (shared/sparrenhof.mjs), up to the server's limit.
+  // (shared/sparrenhof.mjs), then the café on the corner's (shared/cornerCafe.mjs), up to the server's limit.
   const h6 = WALK_INS.molenhoek_home;
   assert.equal(CAFE_PANES.glass, h6.doorGlass + h6.size);
-  assert.equal(PANE_LIMIT, CAFE_PANES.doorGlass + CAFE_PANES.size);
-  assert.equal(pane.has(CAFE_PANES.glass) || pane.has(CAFE_PANES.doorGlass), false, 'no home\'s');
+  assert.equal(CORNER_PANES.glass, CAFE_PANES.doorGlass + CAFE_PANES.size);
+  assert.equal(PANE_LIMIT, CORNER_PANES.doorGlass + CORNER_PANES.size);
+  for (const r of [CAFE_PANES, CORNER_PANES]) assert.equal(pane.has(r.glass) || pane.has(r.doorGlass), false, 'no home\'s');
   assert.ok(home6.panes.length > 10 && home6.panes.length < h6.size, `${home6.panes.length} windows`);
   for (let i = h6.glass; i < h6.glass + home6.panes.length; i++) assert.equal(pane(i), 'molenhoek_home');
   for (const i of [h6.doorGlass, h6.doorGlass + h6.size - 1, h6.glass + h6.size - 1]) assert.equal(pane(i), 'molenhoek_home', String(i));

@@ -13,11 +13,13 @@ import { sound } from '../sound';
 const CLOCK_REACH = 4;
 const STOVE_REACH = 3;
 const CLINK_REACH = 9;
+const BALLS_REACH = 8;
 /** Their levels: soft, under the wind's (world/ambience.ts) */
 const TICK = 0.05;
 const CRACKLE = 0.06;
 const MURMUR = 0.05;
 const CLINK = 0.05;
+const BALLS = 0.09;
 /** The samples' rates (Hz; the context plays them at its own): the voices low, as they are low-passed anyway */
 const RATE = 48000;
 const VOICE_RATE = 16000;
@@ -124,7 +126,26 @@ function clinks(rate: number): Float32Array<ArrayBuffer> {
   return d;
 }
 
-type Name = 'tick' | 'stove' | 'murmur' | 'clink';
+/** Nearly a second on a billiard: a ball struck into another, a lighter touch after it, and a dull knock against the cushion. */
+function balls(rate: number): Float32Array<ArrayBuffer> {
+  const d = new Float32Array(Math.round(rate * 0.9));
+  const rnd = seeded(53);
+  for (const [at, loud] of [[0, 1], [0.27, 0.3]]) {
+    const start = Math.round(at * rate);
+    for (let i = 0; i < rate * 0.05; i++) {
+      const t = i / rate;
+      d[start + i] += loud * ((rnd() * 2 - 1) * Math.exp(-t / 0.0006) * 0.5 + Math.sin(2 * Math.PI * 2350 * t) * Math.exp(-t / 0.0045) * 0.55 + Math.sin(2 * Math.PI * 4120 * t) * Math.exp(-t / 0.0022) * 0.35);
+    }
+  }
+  const knock = Math.round(0.52 * rate);
+  for (let i = 0; knock + i < d.length; i++) {
+    const t = i / rate;
+    d[knock + i] += Math.sin(2 * Math.PI * 128 * t) * Math.exp(-t / 0.028) * (1 - Math.exp(-t / 0.0015)) * 0.45;
+  }
+  return d;
+}
+
+type Name = 'tick' | 'stove' | 'murmur' | 'clink' | 'balls';
 /** The samples, the same for every café: made once, in idle time */
 let data: Record<Name, Float32Array<ArrayBuffer>> | null = null;
 let preparing = false;
@@ -142,6 +163,7 @@ export function prepareCafeSounds(): void {
     () => ((got.tick = clockTicks(RATE)), true),
     () => ((got.stove = stoveFire(RATE)), true),
     () => ((got.clink = clinks(RATE)), true),
+    () => ((got.balls = balls(RATE)), true),
     () => {
       const r = murmur.next();
       if (r.done) data = { ...got, murmur: r.value } as Record<Name, Float32Array<ArrayBuffer>>;
@@ -163,6 +185,8 @@ export interface CafeSpots {
   stove?: THREE.Vector3;
   /** Where glasses are: one of these clinks now and then */
   tables?: THREE.Vector3[];
+  /** The billiard: now and then its balls click */
+  balls?: THREE.Vector3;
   /** How much of the voices is heard where the ear is: 1 in the room they talk in */
   talk: (ear: THREE.Vector3) => number;
 }
@@ -173,6 +197,7 @@ export class CafeSounds {
   private peopleAt = 0;
   private people = false;
   private clinkIn = 5;
+  private ballsIn = 3;
   private spots: CafeSpots | null = null;
 
   place(spots: CafeSpots): void {
@@ -203,18 +228,24 @@ export class CafeSounds {
     if (this.clinkIn <= 0) {
       this.clinkIn = 5 + Math.random() * 11;
       const at = spots.tables?.[Math.floor(Math.random() * spots.tables.length)];
-      if (at && this.people) this.clink(c, at, share(at, CLINK_REACH));
+      if (at && this.people) this.once(c, 'clink', at, CLINK * share(at, CLINK_REACH), CLINK_REACH);
+    }
+    this.ballsIn -= dt;
+    if (this.ballsIn <= 0) {
+      this.ballsIn = 4 + Math.random() * 9;
+      if (spots.balls && this.people) this.once(c, 'balls', spots.balls, BALLS * share(spots.balls, BALLS_REACH), BALLS_REACH);
     }
   }
 
-  private clink(c: AudioContext, at: THREE.Vector3, share: number): void {
-    const to = share > 0.02 ? sound.at(at.x, at.y, at.z, CLINK_REACH) : null;
+  /** One of the short sounds, `level` loud, never twice quite the same. */
+  private once(c: AudioContext, name: 'clink' | 'balls', at: THREE.Vector3, level: number, reach: number): void {
+    const to = level > 0.001 ? sound.at(at.x, at.y, at.z, reach) : null;
     if (!to || !buffers) return;
     const src = c.createBufferSource();
-    src.buffer = buffers.clink;
+    src.buffer = buffers[name];
     src.playbackRate.value = 0.86 + Math.random() * 0.3;
     const g = c.createGain();
-    g.gain.value = CLINK * share * (0.5 + Math.random() * 0.5);
+    g.gain.value = level * (0.5 + Math.random() * 0.5);
     src.connect(g).connect(to);
     src.onended = () => g.disconnect();
     src.start();
@@ -227,7 +258,7 @@ export class CafeSounds {
         b.copyToChannel(d, 0);
         return b;
       };
-      buffers = { tick: make(data!.tick, RATE), stove: make(data!.stove, RATE), murmur: make(data!.murmur, VOICE_RATE), clink: make(data!.clink, RATE) };
+      buffers = { tick: make(data!.tick, RATE), stove: make(data!.stove, RATE), murmur: make(data!.murmur, VOICE_RATE), clink: make(data!.clink, RATE), balls: make(data!.balls, RATE) };
       buffersOf = c;
     }
     const out = sound.out();

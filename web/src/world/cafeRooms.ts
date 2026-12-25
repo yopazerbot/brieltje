@@ -9,12 +9,13 @@ import type { DoorSpec, Prism } from './houseData';
 import { prismGeometry, surfaceMaterial } from './houseMeshes';
 import { CafeSounds, prepareCafeSounds } from './cafeSounds';
 import type { CafeRoomsLook } from './cafeRoomsLook';
-import type { Unpacked } from './cafeRoomsPack';
+import type { Bunch, CafeFiles, Unpacked } from './cafeRoomsPack';
 import { roomsSeen } from './cafeRoomsSight';
 import type { IndoorLight } from './indoorLight';
 import { addDoorways } from './keet';
 import { dayNow, seasonOn } from './season';
 import type { GroundCuts } from './terrain';
+import { type Cells, drawInView, drawRest } from './viewCells';
 import SPARRENHOF_GROUND from '../data/sparrenhof_ground.json';
 import type { Cafe } from '../../shared/sparrenhof.mjs';
 
@@ -29,7 +30,10 @@ import type { Cafe } from '../../shared/sparrenhof.mjs';
  * its doors shut. Then its doors, its breakable panes and its floors are there, and the server knows them all along
  * (shared/sparrenhof.mjs).
  *
- * Only the rooms in sight are drawn (world/cafeRoomsSight.ts), none from beyond NEAR metres.
+ * Only the rooms in sight are drawn (world/cafeRoomsSight.ts), none from beyond NEAR metres, and of what stands in them only
+ * the things in view (world/viewCells.ts). From the street, through a window, a chair is a hand high: there Low's things and
+ * its doors' leaves stand in for the full ones, a fifth of the triangles in the same colours and light, without shadows and
+ * without the glasses (STREET).
  */
 
 /** Which café: the names of its files in /models and its blocks' mark, its name on the screen, and which drawn room each named floor belongs to. */
@@ -41,8 +45,10 @@ export interface CafeSpec {
   ground: { groundCuts: GroundCuts; rings: number[][][]; under: number };
   /** Its number for the villagers who sit in it (tools/cafe_people.py) */
   people: number;
-  /** Where its sounds come from, along the front, over the floor and into the building (m): a clock, a stove, tables with glasses; and in which rooms the voices are */
-  sounds: { clock?: Spot; stove?: Spot; tables: Spot[]; talk: string[] };
+  /** How much brighter its lamps look through the windows from a dark street than from within (1: the same) */
+  glow?: number;
+  /** Where its sounds come from, along the front, over the floor and into the building (m): a clock, a stove, tables with glasses, a billiard; and in which rooms the voices are */
+  sounds: { clock?: Spot; stove?: Spot; tables: Spot[]; balls?: Spot; talk: string[] };
 }
 type Spot = [number, number, number];
 export const SPARRENHOF: CafeSpec = {
@@ -67,6 +73,9 @@ const FETCH = 230;
 const LEAVE = 420;
 /** Metres from a room: its small things (glasses, plates, what lies on the shelves) are drawn */
 const SMALL = 13;
+/** Metres from a room's walls, with the eye outside: from here on Low's things stand in for the full ones; and how much nearer before they change back */
+const STREET = 7;
+const SLACK = 1;
 /** Metres from the café: how far off the sun on its floors is still drawn, and where that starts to go */
 const SUN_FAR = 26;
 const SUN_NEAR = 16;
@@ -75,6 +84,8 @@ const WINTER_SUN = 8.6;
 const SUN = new THREE.Vector3(0.56, 0.27, 0.784).normalize();
 /** What its walls' own blocks are made of, and those that close its rooms over their ceilings (tools/sparrenhof.py `block`) */
 const WALLS = 'nb_white';
+/** How fast the eye gets used to it on the way in and out, a second (as main.ts lets the picture's exposure go) */
+const EYE = 1.5;
 /** Seconds before a café that could not be fetched is asked for again */
 const AGAIN = 20;
 /** The people in it are lit by this (world/indoorLight.ts), as strong as a home's times the number: its lamps by day, and at night */
@@ -102,6 +113,28 @@ export interface CafeDeps {
   opened: (cafe: CafeRooms) => void;
   /** Whether anyone is in café number `cafe` now (world/villagers.ts) */
   people: (cafe: number) => boolean;
+  /** Its doors and panes as seen from afar, when its outside is part of a bigger model (world/cornerCafe.ts) */
+  shut?: THREE.Mesh[];
+}
+
+interface Room {
+  /** Its shell, its big things and what is cut or see-through; its small things */
+  all: THREE.Mesh[];
+  small: THREE.Mesh[];
+  /** The full things, and Low's that stand in for them from the street (none on Low). The big ones of those throw the shadows for both, whichever is drawn */
+  full: THREE.Mesh[];
+  light: THREE.Mesh[];
+  shade: THREE.Mesh | null;
+  glass: THREE.Mesh | null;
+  street: boolean;
+}
+
+/** A door's leaf in the game's own: the full one, and Low's for the street */
+interface Leaf {
+  mesh: THREE.Mesh;
+  light: THREE.Mesh | null;
+  outer: boolean;
+  room: number;
 }
 
 /** One version of the rooms, as drawn: the full one, or Low's. */
@@ -111,8 +144,8 @@ interface Drawn {
   group: THREE.Group;
   /** Drawn last of all that is see-through in there */
   glassware: THREE.Group;
-  rooms: { all: THREE.Mesh[]; small: THREE.Mesh[] }[];
-  leaves: { mesh: THREE.Mesh; outer: boolean }[];
+  rooms: Room[];
+  leaves: Leaf[];
   head: Unpacked['head'];
 }
 
@@ -134,24 +167,45 @@ async function picture(url: string): Promise<THREE.Texture> {
   return t;
 }
 
-/** The rooms' file, fetched and unrolled: in a worker, or on the page where there is none. */
-async function fetchRooms(url: string, christmas: boolean): Promise<Unpacked> {
+/**
+ * A room's things in one mesh: only those in the picture are drawn, or none while its `userData.on` is false (it throws its
+ * shadow then, or is only on its way to the graphics chip). Shots find the whole of it.
+ */
+function inView(m: THREE.Mesh, cells: Cells): void {
+  const g = m.geometry;
+  const whole = (renderer: THREE.WebGLRenderer) => {
+    drawRest(renderer, m);
+    g.setDrawRange(0, Infinity);
+  };
+  m.onBeforeRender = (_renderer, _scene, camera) => {
+    if (m.userData.on) drawInView(m, cells, camera);
+    else g.setDrawRange(0, 0);
+  };
+  m.frustumCulled = false; // until its corners are on the graphics chip
+  m.onAfterRender = (renderer) => {
+    whole(renderer);
+    m.userData.sent = m.frustumCulled = true;
+  };
+  m.onBeforeShadow = (_renderer, _object, _camera, sun) => drawInView(m, cells, sun, true);
+  m.onAfterShadow = whole;
+}
+
+/** The rooms' files, fetched and unrolled: in a worker, or on the page where there is none. */
+async function fetchRooms(files: CafeFiles): Promise<Unpacked> {
   try {
     const worker = new Worker(new URL('./cafeRoomsWorker.ts', import.meta.url), { type: 'module' });
     try {
       return await new Promise<Unpacked>((resolve, reject) => {
         worker.onmessage = (e: MessageEvent<{ got?: Unpacked; failed?: string }>) => (e.data.got ? resolve(e.data.got) : reject(new Error(e.data.failed)));
         worker.onerror = () => reject(new Error('worker'));
-        worker.postMessage({ url: new URL(url, location.href).href, christmas });
+        const here = (url: string) => new URL(url, location.href).href;
+        worker.postMessage({ ...files, url: here(files.url), low: files.low && here(files.low) });
       });
     } finally {
       worker.terminate();
     }
   } catch {
-    const { unpack } = await import('./cafeRoomsPack');
-    const res = await fetch(url);
-    if (!res.ok || !res.body) throw new Error(`${url}: ${res.status}`);
-    return unpack(new Uint8Array(await new Response(res.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()), christmas);
+    return (await import('./cafeRoomsPack')).openCafe(files);
   }
 }
 
@@ -171,16 +225,19 @@ export class CafeRooms {
   private readonly lumps: number[];
   private installed = false;
   private drawn: Drawn | null = null;
+  /** tools/dev: false draws the full things from the street too, as from inside */
+  standIns = true;
   private job: Promise<void> | null = null;
   private failed = 0;
   private again = 0;
   private playing = false;
   private near = false;
   private last = -1;
+  private glow = 1;
   private readonly at = new THREE.Vector3();
   private readonly sounds = new CafeSounds();
 
-  /** `model`: the café's outside. Its blocks are in the world already; `lumps`: those that fill its rooms until they are in. */
+  /** `model`: the café's outside, or only its place. Its blocks are in the world already; `lumps`: those that fill its rooms until they are in. */
   constructor(readonly spec: CafeSpec, readonly cafe: Cafe, private readonly model: THREE.Object3D, private readonly deps: CafeDeps) {
     const ring = cafe.outlines.flat();
     for (const [x, z] of ring) this.middle.add(this.at.set(x / ring.length, 0, z / ring.length));
@@ -189,6 +246,7 @@ export class CafeRooms {
       const m = o as THREE.Mesh;
       if (m.isMesh && (m.material as THREE.Material).userData?.shut) this.shut.push(m);
     });
+    this.shut.push(...(deps.shut ?? []));
     for (const d of cafe.doors) if (d.panels.some((p) => p.outside)) this.outer.add(d.id);
     // Under its floors the ground for walking lies lower: the relief comes up to them, and through them at the back.
     const { rings, under } = spec.ground;
@@ -270,9 +328,10 @@ export class CafeRooms {
     const { renderer, prepare, phone } = this.deps;
     const { id } = this.spec;
     const low = fine ? '' : '_low';
-    const [{ bunchGeometry, shellGeometry, CafeRoomsLook }, got, lamps, day, seen, way, art] = await Promise.all([
+    const [{ bunchGeometry, shellGeometry, CafeRoomsLook }, { hitOf }, got, lamps, day, seen, way, art] = await Promise.all([
       import('./cafeRoomsLook'),
-      fetchRooms(`/models/${id}_inside${low}.bin`, seasonOn(dayNow()).christmas),
+      import('./cafeRoomsPack'),
+      fetchRooms({ url: `/models/${id}_inside${low}.bin`, low: fine ? `/models/${id}_inside_low.bin` : undefined, christmas: seasonOn(dayNow()).christmas }),
       picture(`/models/${id}_lamps${low}.webp`),
       picture(`/models/${id}_day${low}.webp`),
       fine ? picture(`/models/${id}_seen.webp`) : null,
@@ -296,19 +355,30 @@ export class CafeRooms {
       m.receiveShadow = fine;
       if (hit) m.userData.material = hit;
       else m.userData.ignoreRay = true;
+      if (hit && use === 'things') m.userData.materialAt = (corner: number) => hitOf(head, g.attributes.more.getZ(corner)); // a room's things are one mesh
       m.visible = false;
       return m;
     };
     const shells = head.shell.map((s, i) => shellGeometry(s, i));
     const rooms = got.rooms.map((r, i) => {
-      const all = [mesh(shells[i], 'shell', 'plaster', false)];
-      const small: THREE.Mesh[] = [];
-      if (r.big) all.push(mesh(bunchGeometry(r.big), 'things', 'wood', true));
+      const room: Room = { all: [mesh(shells[i], 'shell', 'plaster', false)], small: [], full: [], light: [], shade: null, glass: null, street: false };
+      const { all, small } = room;
+      const light = got.street?.[i];
+      const things = (b: Bunch, of: 'full' | 'light', shade: boolean) => {
+        const m = mesh(bunchGeometry(b), 'things', 'wood', shade);
+        if (fine) inView(m, b.cells);
+        room[of].push(m);
+        return m;
+      };
+      if (r.big) all.push(things(r.big, 'full', !light?.big));
+      if (light?.big) all.push((room.shade = things(light.big, 'light', true)));
       if (r.cut) all.push(mesh(bunchGeometry(r.cut), 'cut', null, false));
-      if (r.small) small.push(mesh(bunchGeometry(r.small), 'things', 'wood', false));
-      if (r.glass) small.push(mesh(bunchGeometry(r.glass), 'glass', null, false));
+      if (r.net) all.push(mesh(bunchGeometry(r.net), 'glass', null, false)); // net curtains, seen from the street too
+      if (r.small) small.push(things(r.small, 'full', false));
+      if (light?.small) small.push(things(light.small, 'light', false));
+      if (r.glass) small.push((room.glass = mesh(bunchGeometry(r.glass), 'glass', null, false)));
       for (const m of [...all, ...small]) (m.material === look.material('glass') ? glassware : group).add(m);
-      return { all, small };
+      return room;
     });
     // The walls and ceilings of every room keep the sun out of the others, drawn or not: once more, for the shadow alone.
     // With them the solid blocks one walks into, as thick as real walls: without those the sun came in along every edge.
@@ -326,9 +396,12 @@ export class CafeRooms {
     }
     const leaves = got.leaves.map((l) => {
       const outer = this.outer.has(l.door);
-      const m = mesh(bunchGeometry(l.bunch), outer ? 'outdoors' : 'things', null, true);
-      m.raycast = () => {}; // the leaf's own block is found (world/doors.ts)
-      return { mesh: m, outer, key: `${l.door}/${l.panel}` };
+      const leaf = (b: Bunch, shade: boolean) => {
+        const m = mesh(bunchGeometry(b), outer ? 'outdoors' : 'things', null, shade);
+        m.raycast = () => {}; // the leaf's own block is found (world/doors.ts)
+        return m;
+      };
+      return { mesh: leaf(l.bunch, true), light: l.street && leaf(l.street, outer), outer, room: l.room, key: `${l.door}/${l.panel}` };
     });
     group.updateMatrixWorld(true);
     glassware.updateMatrixWorld(true);
@@ -351,11 +424,11 @@ export class CafeRooms {
     }
     if (!this.installed) this.open();
     const old = this.drawn;
-    for (const l of leaves) this.panels.get(l.key)?.add(l.mesh);
+    for (const l of leaves) this.panels.get(l.key)?.add(l.mesh, ...(l.light ? [l.light] : []));
     this.drawn = { fine, look, group, glassware, rooms, leaves, head };
-    const { clock, stove, tables, talk } = this.spec.sounds;
+    const { clock, stove, tables, balls, talk } = this.spec.sounds;
     const spot = ([u, h, d]: Spot) => new THREE.Vector3(cx + u * head.u[0] + d * head.d[0], this.cafe.floor + h, cz + u * head.u[1] + d * head.d[1]);
-    this.sounds.place({ clock: clock && spot(clock), stove: stove && spot(stove), tables: tables.map(spot), talk: () => (talk.includes(this.room) ? 1 : TALK_FAR) });
+    this.sounds.place({ clock: clock && spot(clock), stove: stove && spot(stove), tables: tables.map(spot), balls: balls && spot(balls), talk: () => (talk.includes(this.room) ? 1 : TALK_FAR) });
     prepareCafeSounds();
     this.deps.scene.add(group, glassware);
     this.last = -1;
@@ -367,9 +440,9 @@ export class CafeRooms {
     d.group.removeFromParent();
     d.glassware.removeFromParent();
     for (const o of [d.group, d.glassware]) o.traverse((m) => (m as THREE.Mesh).geometry?.dispose());
-    for (const l of d.leaves) {
-      l.mesh.removeFromParent();
-      l.mesh.geometry.dispose();
+    for (const m of d.leaves.flatMap((l) => (l.light ? [l.mesh, l.light] : [l.mesh]))) {
+      m.removeFromParent();
+      m.geometry.dispose();
     }
     d.look.dispose();
   }
@@ -421,7 +494,7 @@ export class CafeRooms {
     this.inside = near && (this.room !== '' || (this.cafe.contains(eye.x, eye.z) && eye.y > this.cafe.floor - 0.3 && eye.y < this.cafe.floor + 2.6));
     this.sounds.update(dt, this.inside, eye, () => this.deps.people(this.spec.people));
     if (!d || !near) {
-      for (const m of this.shut) (m.material as THREE.MeshStandardMaterial).emissive.copy(GLOW).multiplyScalar(GLOW_NIGHT * night);
+      for (const m of this.shut) if (!(m.material as THREE.Material).userData.dull) (m.material as THREE.MeshStandardMaterial).emissive.copy(GLOW).multiplyScalar(GLOW_NIGHT * night);
       return;
     }
     if (this.inside) fill.setPlace(FILL, FILL_DAY + (FILL_NIGHT - FILL_DAY) * night);
@@ -431,10 +504,12 @@ export class CafeRooms {
     const here = this.room ? head.rooms.indexOf(this.room) : this.inside ? this.last : -1;
     this.last = here;
     const seen = roomsSeen(head.through, head.seen.map((s) => [s[0], s[2]]), here, p.x, p.z, (id) => this.deps.doors.isOpen(id) || this.moving(id) || (this.inside && this.away(id, eye) < GAPS));
+    let sending = false;
     d.rooms.forEach((r, i) => {
       const order = seen.indexOf(i);
-      const [, , , u0, u1, d0, d1] = head.seen[i];
+      const [, , , u0, u1, d0, d1, top] = head.seen[i];
       const off = Math.hypot(Math.max(u0 - p.x, 0, p.x - u1), Math.max(d0 - p.z, 0, p.z - d1));
+      r.street = this.standIns && !!r.shade && !this.inside && Math.hypot(off, Math.max(p.y - top, 0)) > STREET - (r.street ? SLACK : 0);
       r.all.forEach((m, k) => {
         m.visible = order >= 0;
         m.renderOrder = order * 2 + (k ? 0 : 1); // the nearest room first, what stands in it before its walls
@@ -443,16 +518,35 @@ export class CafeRooms {
         m.visible = order >= 0 && off < SMALL;
         m.renderOrder = order * 2;
       }
+      if (!d.fine) return;
+      // The full things go to the graphics chip a mesh a frame, before they are looked at: no frame waits for them at a door.
+      for (const m of r.full) {
+        const on = (m.userData.on = m.visible && !r.street);
+        m.visible = on || (!sending && !m.userData.sent);
+        sending ||= !on && m.visible;
+      }
+      for (const m of r.light) {
+        m.userData.on = m.visible && r.street;
+        m.userData.ignoreRay = !r.street; // a shot finds what is drawn
+        m.visible &&= r.street || m === r.shade;
+      }
+      if (r.shade) r.shade.castShadow = !r.street;
+      if (r.glass) r.glass.visible &&= !r.street;
     });
     d.group.renderOrder = this.inside ? -1 : 2; // from outside after the walls that hide it, from inside before all else
     this.doorGroup.renderOrder = d.group.renderOrder;
-    for (const l of d.leaves) if (l.outer) l.mesh.material = d.look.material(this.inside ? 'things' : 'outdoors');
+    for (const l of d.leaves) {
+      const street = !!l.light && d.rooms[l.room].street;
+      l.mesh.visible = !street;
+      if (l.light) l.light.visible = street;
+      if (l.outer) for (const m of [l.mesh, l.light]) if (m) m.material = d.look.material(this.inside ? 'things' : 'outdoors');
+    }
     const { sun } = this.deps;
     const way = this.at.copy(sun.position).sub(sun.target.position).normalize();
     const share = Math.min(1, sun.intensity / WINTER_SUN) * (1 - night) * Math.max(0, way.dot(SUN)) ** 3;
-    d.look.day(night, share, this.inside ? 1 : 1 - THREE.MathUtils.smoothstep(far, SUN_NEAR, SUN_FAR));
+    this.glow += ((this.inside ? 1 : 1 + ((this.spec.glow ?? 1) - 1) * night) - this.glow) * (1 - Math.exp(-dt * EYE));
+    d.look.day(night, share, this.inside ? 1 : 1 - THREE.MathUtils.smoothstep(far, SUN_NEAR, SUN_FAR), this.glow);
     d.look.tick(now);
-    for (const l of d.leaves) l.mesh.visible = true;
   }
 
   /** Metres from (x, z) to a door. */

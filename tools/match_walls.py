@@ -422,12 +422,12 @@ class Map:
         self.sides = np.concatenate([m.sides for m in self.models])
         self.side_of = np.repeat(np.arange(len(self.models)), [len(m.sides) for m in self.models])
         self.side_tree = STRtree(shapely.points(self.sides[:, :2]))
-        # The homes and cafés one walks into bring their own walls: nothing changes in their outlines.
+        # The homes and cafés one walks into bring their own walls: nothing changes in their outlines, nor round what
+        # stands in a café's `yard`, which has blocks of its own (shared/corner_cafe.json).
         rings = [read(f)["outline"] for f in sorted(DATA.glob("*_shell.json")) if "outline" in read(f)]
         for f in sorted(SHARED.glob("*.json")):
             j = read(f)
-            rings += j["outlines"] if isinstance(j, dict) and isinstance(j.get("outlines"), list) else []
-        rings.append([[551.91, -759.56], [549.72, -746.761], [559.35, -745.113], [561.54, -757.912]])  # the corner café by the church
+            rings += [*j["outlines"], *j.get("yard", [])] if isinstance(j, dict) and isinstance(j.get("outlines"), list) else []
         self.kept = union([polygon(r) for r in rings])
 
     def over_ground(self, q, y):

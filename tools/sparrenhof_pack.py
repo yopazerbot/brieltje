@@ -1,6 +1,7 @@
 """The rooms of the café Sparrenhof and their light, as the game reads them (web/src/world/sparrenhofRooms.ts).
 
   tools/.venv python tools/sparrenhof_pack.py <work dir of tools/sparrenhof_inside.py> [--seen: only the last picture]
+                                              [--cafe corner_cafe: another café, made the same way: <name>_inside.bin ...]
 
 Writes web/public/models/:
 - sparrenhof_inside.bin and sparrenhof_inside_low.bin (Low and phones), gzipped: a line of JSON (what things are made of, the
@@ -10,10 +11,12 @@ Writes web/public/models/:
 - sparrenhof_seen.webp: each room as seen all round from its middle, by its lamps and by the sky, sharp and ever more blurred,
   for what shines in it (`seen`).
 
-A piece is written once, its light once for every place it stands in. Light is kept as a square root, so the dark has steps
+A piece is written once, its light once for every place it stands in. Low's things take theirs from the full ones
+(tools/cafe_low_light.py). Light is kept as a square root, so the dark has steps
 as fine as the bright: a corner's against one scale for the whole house, a wall's against the wall's own brightest.
 """
 import gzip
+import importlib
 import json
 import math
 import sys
@@ -24,8 +27,11 @@ import numpy as np
 from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import sparrenhof_plan as plan  # noqa: E402
-from sparrenhof_rooms import ARCH, KEY, ROOMS, SEEN, Rooms, corners, world, world_way  # noqa: E402
+from cafe_low_light import as_full  # noqa: E402
+
+CAFE = sys.argv[sys.argv.index("--cafe") + 1] if "--cafe" in sys.argv else "sparrenhof"
+plan, own = importlib.import_module(f"{CAFE}_plan"), importlib.import_module(f"{CAFE}_rooms")
+KEY, ROOMS, SEEN, Rooms, corners, world, world_way = own.KEY, own.ROOMS, own.SEEN, own.Rooms, own.corners, own.world, own.world_way
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "web/public/models"
@@ -34,11 +40,15 @@ GRAIN = 0.0003          # and of its grain
 LIGHTS = ("lamps", "sky", "flames", "sun")
 SEASONS = {None: 0, "christmas": 1, "!christmas": 2}
 KINDS = ["plain", "wood", "paint", "metal_paint", "metal", "gloss", "leather", "cloth", "wax", "marble", "mirror", "wicker", "leaves", "needles", "shade", "glow", "glow_soft",
-         "fire", "flame", "glass", "picture", "tile_cream", "tile_marbled", "tile_quarry", "tile_wall", "boards", "boards_wall", "boards_ceiling", "plaster", "plaster_rough", "brick_painted"]
-GLOWS = {"glow", "glow_soft", "fire", "flame", "shade"}
+         "fire", "flame", "glass", "picture", "tile_cream", "tile_marbled", "tile_quarry", "tile_wall", "boards", "boards_wall", "boards_ceiling", "plaster", "plaster_rough", "brick_painted",
+         "tile_cement", "tile_frieze", "tile_check", "plaster_smoke", "lace", "opal", "marble_worn"]              # the café on the corner's (web/src/world/cafeTiles.ts)
+OWN = KINDS.index("tile_cement")                            # from here on only in the file of a café that has them: the others' shaders do without
+GLOWS = {"glow", "glow_soft", "fire", "flame", "shade", "opal"}
 # The pieces big enough to throw a shadow in the sun that falls in, and to be seen from out of doors.
 BIG = ("chair", "stool", "high_chair", "armchair", "bench", "table", "high_table", "counter", "back_bar", "hearth", "floor_vase", "coat_stand", "football_table", "sideboard", "buffet", "stage", "drums",
        "speaker", "amp", "keyboard", "tree", "range", "work_table", "sink_line", "fridges", "shelf_line", "frames", "woodwork", "roof", "radiator", "door_leaf", "wc", "basin", "coat_rack", "pot_plant")
+BIG = getattr(own, "BIG", BIG)
+THIN = getattr(own, "THIN", set())                          # cloth the light comes through: each of its sides takes part of the other's
 
 
 class Out:
@@ -124,6 +134,25 @@ def evened(light, pts, n, faces, rounds=3):
     return out
 
 
+def shone_through(rows, pts, n, thin):
+    """Thin cloth before a window glows with what falls on its back: a corner takes part of the light of its twin, in the same
+    spot on the other side, the less the more it is turned aside (there the light goes a longer way through the cloth): the
+    sides of its folds stay dark. `n`: as the piece was built, the window behind it along z. The lamps' light counts for more
+    on both sides, most towards the street: at night a café's curtains are a warm red from within and glow from without."""
+    i = np.flatnonzero(thin)
+    side = (n[i] @ np.array([0.36, 0.48, 0.8]) > 0).astype(np.int64)[:, None]
+    here, there = (np.concatenate([np.round(pts[i] / 1e-4).astype(np.int64), s], 1) for s in (side, 1 - side))
+    names, k = np.unique(np.concatenate([here, there]), axis=0, return_inverse=True)
+    at = np.full(len(names), -1)
+    at[k.ravel()[:len(i)]] = i
+    twin = at[k.ravel()[len(i):]]
+    out = rows.copy()
+    here, there = i[twin >= 0], twin[twin >= 0]
+    out[here] = rows[here] * 0.75 + rows[there] * (0.1 + 0.55 * np.abs(n[here, 2:3]) ** 1.5)
+    out[here, :3] += rows[here, :3] * 0.65 + rows[there, :3] * np.where(n[here, 2:3] > 0, 1.0, 0.0) * np.abs(n[here, 2:3]) ** 1.5
+    return out
+
+
 def leaf_light(rows, z, n):
     """A door's leaf swings, and its light was worked out as it stands at first: each of its sides gets that side's own light
     without what its panels and handle cast on it. A moulding's edge lies on one side and gets that side's too, the leaf's own
@@ -137,16 +166,38 @@ def leaf_light(rows, z, n):
     return even * 0.75 + np.clip(rows, 0.6 * even, 1.5 * even) * 0.25
 
 
-def pack(work, low):
+def lit(work, low):
+    """A version of the rooms, and every group of every piece in each of its places with the light at its corners (tools/cafe_low_light.py `as_full`)."""
     rooms = Rooms(low)
-    version = "light" if low else "full"
-    light, at = light_of(work, version), {s: 0 for s in SEASONS}
+    light, at = light_of(work, "light" if low else "full"), {s: 0 for s in SEASONS}
+    glows, thin = np.array([r["kind"] in GLOWS for r in rooms.palette.rows]), np.array([r["mat"] in THIN for r in rooms.palette.rows])
+    colours = np.array([f"{r['mat']} {r['color']}" for r in rooms.palette.rows])
+    places, every = {id(p): i for i, p in enumerate(rooms.places)}, []
+    for p, g, _, pts, _ in corners(rooms):
+        n = len(pts)
+        rows = light[p["season"]][at[p["season"]]:at[p["season"]] + n]
+        at[p["season"]] += n
+        faces, normals, made = np.concatenate(g["F"]), np.concatenate(g["N"]), np.concatenate(g["M"])
+        rows = evened(eased(rows, faces), pts, normals, faces)
+        if "door" in p:
+            rows = leaf_light(rows, np.concatenate(g["P"])[:, 2], normals)
+        if thin[made].any():
+            rows = shone_through(rows, pts, normals, thin[made])
+        rows[glows[made]] = 0
+        name = next(k for k, v in rooms.pieces[p["piece"]].groups.items() if v is g).partition(":")[2]
+        every.append(((places[id(p)], name), (p["piece"], name), np.concatenate(g["P"]), normals, colours[made], faces, rows))
+    assert all(at[s] == len(light[s]) for s in SEASONS), "the light was made for other rooms: run tools/sparrenhof_inside.py again"
+    return rooms, every
+
+
+def pack(work, low):
+    rooms, every = lit(work, low)
+    every = np.concatenate(as_full(every, lit(work, False)[1]) if low else [e[-1] for e in every])
     kinds = np.array([KINDS.index(r["kind"]) for r in rooms.palette.rows])
-    glows = np.array([r["kind"] in GLOWS for r in rooms.palette.rows])
     names, out, pieces = list(rooms.pieces), Out(), []
     for name in names:
         groups, lo = [], None
-        gs = [(0 if ":" not in n else 1 if n.endswith(":cut") else 2, g) for n, g in rooms.pieces[name].groups.items()]
+        gs = [({"cut": 1, "glass": 2, "net": 3}[n.split(":")[1]] if ":" in n else 0, g) for n, g in rooms.pieces[name].groups.items()]
         P = [np.concatenate(g["P"]) for _, g in gs]
         lo = np.min([p.min(axis=0) for p in P], axis=0)
         for (kind, g), p in zip(gs, P):
@@ -162,19 +213,6 @@ def pack(work, low):
             groups.append([kind, len(p), len(F) * 3])
         pieces.append([*[round(float(v), 5) for v in lo], groups, int(name.startswith(BIG))])
     # the light of each piece in each of its places
-    every = []
-    for p, g, _, pts, _ in corners(rooms):
-        n = len(pts)
-        rows = light[p["season"]][at[p["season"]]:at[p["season"]] + n]
-        at[p["season"]] += n
-        faces, normals = np.concatenate(g["F"]), np.concatenate(g["N"])
-        rows = evened(eased(rows, faces), pts, normals, faces)
-        if "door" in p:
-            rows = leaf_light(rows, np.concatenate(g["P"])[:, 2], normals)
-        rows[glows[np.concatenate(g["M"])]] = 0
-        every.append(rows)
-    assert all(at[s] == len(light[s]) for s in SEASONS), "the light was made for other rooms: run tools/sparrenhof_inside.py again"
-    every = np.concatenate(every)
     scale = [float(np.percentile(every[every[:, a].nonzero()[0]][:, a:b], 99.7)) for a, b in ((0, 3), (3, 4), (4, 5), (5, 6))]
     out.put(np.round(np.concatenate([held(every[:, :3], scale[0]), *[held(every[:, i:i + 1], scale[i - 2]) for i in (3, 4, 5)]], axis=1) * 255), 8)
     # the floors, walls and ceilings
@@ -210,12 +248,12 @@ def pack(work, low):
                 q = world(ry @ np.array(l["at"]) + np.array([p["u"], p["y"], p["d"]]))
                 lamps.append([l["kind"], ROOMS.index(p["room"]), *[round(float(v), 2) for v in q]])
     head = dict(
-        kinds=KINDS, rooms=ROOMS, step=STEP, grain=GRAIN, scale=[round(s, 5) for s in scale],
+        kinds=[n if i < OWN or i in kinds else "" for i, n in enumerate(KINDS)], rooms=ROOMS, step=STEP, grain=GRAIN, scale=[round(s, 5) for s in scale],
         palette=[[r["color"], int(k), r["rough"], r["metal"]] for r, k in zip(rooms.palette.rows, kinds)],
         pieces=pieces, places=[[names.index(p["piece"]), ROOMS.index(p["room"]), round(p["u"], 4), round(p["y"], 4), round(p["d"], 4), round(p["turn"], 2), SEASONS[p["season"]], *p.get("door", [])] for p in rooms.places],
         shell=shell, lamps=lamps, seen=[[*[round(float(v), 3) for v in SEEN[r][0]], *SEEN[r][1], *m] for r, m in zip(ROOMS, means)], through=through(rooms), bright=BRIGHT, corner=[round(plan.CORNER[i] - plan.ORIGIN[i], 5) for i in (0, 1)], u=[round(v, 6) for v in plan.UVEC], d=[round(v, 6) for v in plan.DVEC], floor=plan.FL)
     raw = json.dumps(head, separators=(",", ":")).encode() + b"\n" + b"".join(out.parts)
-    path = OUT / f"sparrenhof_inside{'_low' if low else ''}.bin"
+    path = OUT / f"{CAFE}_inside{'_low' if low else ''}.bin"
     path.write_bytes(gzip.compress(raw, 9, mtime=0))
     print(f"{path.name}: {len(pieces)} pieces in {len(rooms.places)} places, {len(every)} lit corners, scales {[round(s, 3) for s in scale]}: {len(raw) / 1e6:.2f} MB, packed {path.stat().st_size / 1e6:.2f} MB")
 
@@ -229,7 +267,7 @@ def through(rooms):
     doors = [(d["wall"], np.mean([q for l in d["leaves"] for q in (l["a"], l["b"])], axis=0), d["id"], any(l["glass"] for l in d["leaves"])) for d in plan.DOORS]
     got = {}
     for s in rooms.sides:
-        for a, b, lo, hi in s.holes or ([(ARCH[0] - ARCH[2], ARCH[0] + ARCH[2], 0.0, ARCH[1] + ARCH[2])] if s.arch else []):
+        for a, b, lo, hi in s.holes or ([(own.ARCH[0] - own.ARCH[2], own.ARCH[0] + own.ARCH[2], 0.0, own.ARCH[1] + own.ARCH[2])] if s.arch else []):
             key = (s.wall.name, s.axis, round(a, 3), round(b, 3), round(lo, 3))
             got.setdefault(key, [s, hi, {}])[2][s.sign] = ROOMS.index(KEY[s.room["n"]])
     out = []
@@ -241,7 +279,7 @@ def through(rooms):
         door = next(((name, glass) for w, mid, name, glass in doors if w == wall and a - 0.05 < mid[i] < b + 0.05 and lo < 0.05), None)
         rooms_of = [*sides.values(), -1][:2]
         out.append([*rooms_of, *[round(float(v), 3) for e in ends for v in e], round(lo, 3), round(float(hi), 3), door[0] if door else "", int(door[1]) if door else 1])
-    return out
+    return out + (own.more_through() if hasattr(own, "more_through") else [])
 
 
 def mean_seen(work, room, what):
@@ -339,7 +377,7 @@ def seen(work):
             y0, x0 = s // ACROSS * SLOT[1] + y, s % ACROSS * SLOT[0] + x
             sheet[y0:y0 + side, x0:x0 + side] = got
     v = np.clip(sheet / BRIGHT, 0, 1) ** 0.25
-    path = OUT / "sparrenhof_seen.webp"
+    path = OUT / f"{CAFE}_seen.webp"
     Image.fromarray(np.round(v * 255).astype(np.uint8)).save(path, quality=88, method=6)
     print(f"{path.name}: {sheet.shape[1]} x {sheet.shape[0]} px, {path.stat().st_size / 1e6:.2f} MB")
 
@@ -399,9 +437,10 @@ def charts(work, rooms, info, write):
         way = np.concatenate([way, np.full((*way.shape[:2], 1), 0.5)], axis=2)
         for name, p in (("lamps", pages[0]), ("lamps_low", half(pages[0])), ("day", half(pages[1])), ("day_low", quarter(pages[1])), ("way", way)):
             im = Image.fromarray(np.round(p * 255).astype(np.uint8))
-            im.save(OUT / f"sparrenhof_{name}.webp", quality=80 if name == "way" else 90, method=6)
-            back = np.asarray(Image.open(OUT / f"sparrenhof_{name}.webp").convert("RGB")).astype(float) / 255
-            print(f"sparrenhof_{name}.webp: {im.size[0]} px, {(OUT / f'sparrenhof_{name}.webp').stat().st_size / 1e6:.2f} MB, off by {np.abs(back - p).mean() * 255:.2f} of 255 on average")
+            path = OUT / f"{CAFE}_{name}.webp"
+            im.save(path, quality=80 if name == "way" else 90, method=6)
+            back = np.asarray(Image.open(path).convert("RGB")).astype(float) / 255
+            print(f"{path.name}: {im.size[0]} px, {path.stat().st_size / 1e6:.2f} MB, off by {np.abs(back - p).mean() * 255:.2f} of 255 on average")
     return tops
 
 
