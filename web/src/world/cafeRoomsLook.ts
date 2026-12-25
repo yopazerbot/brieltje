@@ -3,6 +3,7 @@ import { groundNoise } from './groundNoise';
 import { LAMP_TONE } from './lampTone';
 import { powerLeft, roomLight } from './power';
 import { softCut } from './softCut';
+import { sunIn } from './sunIn';
 import { OWN_GLASS, OWN_GLASS_OUT, OWN_THINGS, TILE_PARS, TILE_SHELL } from './cafeTiles';
 import type { Bunch, PackHead } from './cafeRoomsPack';
 
@@ -728,7 +729,7 @@ export class CafeRoomsLook {
     (u.spDay.value as THREE.Color).copy(sky).multiplyScalar(day);
     (u.spLampsSeen.value as THREE.Color).copy(this.hue.value).multiplyScalar(lamps / Math.PI);
     (u.spDaySeen.value as THREE.Color).copy(sky).multiplyScalar(day / Math.PI / SKY_SEEN);
-    u.spSun.value = sun > 0.01 ? through * wide : 0;
+    u.spSun.value = sunIn(sun) * through * wide;
   }
 
   /** The light's strengths now, for what else stands in the rooms (world/homeAir.ts): the objects the shaders read, never copies. */

@@ -13,6 +13,7 @@ import type { IndoorLight } from './indoorLight';
 import { addDoorways } from './keet';
 import { powerLeft } from './power';
 import { dayNow, seasonOn } from './season';
+import { SUN_GONE } from './sunIn';
 import { idle } from '../startWarm';
 import { CAST_LAYER } from './tiles';
 import { drawInCells, drawInView, drawRest, mergeInCells } from './viewCells';
@@ -522,7 +523,7 @@ export class ChurchRooms {
     // One light for the whole church; a grid of it as the homes have (world/homeAir.ts), with its own numbers in the head, would go here.
     if (this.inside) fill.setPlace(FILL, (FILL_DAY + (FILL_NIGHT - FILL_DAY) * night) * (0.35 + 0.65 * powerLeft.value));
     // The sun itself falls in at the front door alone: low in the morning, while it and the porch's stand open.
-    const beam = share > 0.02 && this.way.x * head.u[0] + this.way.z * head.u[1] < 0.02 && ajar('church-front') && ajar('church-porch')
+    const beam = share > SUN_GONE && this.way.x * head.u[0] + this.way.z * head.u[1] < 0.02 && ajar('church-front') && ajar('church-porch')
       && Math.hypot(eye.x - this.front.x, eye.z - this.front.z) < BEAM;
     this.quiet = this.inside && here !== tower && !beam && empty(sight.parts[head.rooms.length]) && !sight.rooms.includes(head.rooms.indexOf('porch'));
     if (!this.quiet) this.mapped.setX(Infinity);

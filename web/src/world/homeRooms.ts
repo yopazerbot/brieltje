@@ -23,6 +23,7 @@ import { Glimpses } from './roomGlimpse';
 import { mirrorUniforms, RoomMirror, type HomeMirrors, type RoomMirrorDeps } from './roomMirror';
 import { satinGlass } from './satinGlass';
 import { dayNow, seasonOn } from './season';
+import { SUN_GONE } from './sunIn';
 import { sunlit, type Opening } from './sunlitCells';
 import { drawInCells, drawInView, LEAST, mergeInCells, type Cells } from './viewCells';
 
@@ -597,7 +598,7 @@ export class HomeRooms {
     const { sun } = this.deps;
     const way = this.way.copy(sun.position).sub(sun.target.position).normalize();
     const share = Math.min(1, sun.intensity / WINTER_SUN) * (1 - night) * Math.max(0, way.dot(SUN)) ** 3;
-    const shade = inside && share > 0.01; // from outside nobody sees the shadow of a chair on the floor
+    const shade = inside && share > SUN_GONE; // from outside nobody sees the shadow of a chair on the floor
     d.rooms.forEach((r, i) => {
       const order = seen.indexOf(i);
       const [, , , u0, u1, d0, d1] = head.seen[i];
