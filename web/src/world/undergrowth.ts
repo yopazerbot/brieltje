@@ -6,6 +6,7 @@ import { terrain } from './terrain';
 import { PLANT_YEAR_GLSL, plantUniforms, wind } from './wind';
 import { leafLight, leafy } from './leaves';
 import { bushCards } from './cardTrees';
+import { withoutFallen } from './leafFall';
 import { barkPictures, CUT, leafAtlas, watchCards } from './leafCards';
 import { reflectionSkips } from './reflections';
 import { WASH_GLSL, washUniforms } from './washShader';
@@ -379,6 +380,11 @@ export class Undergrowth {
       const rgb = new Float32Array(c.count * 3);
       for (let i = 0; i < c.count; i++) rgb.set([c.getX(i), c.getY(i), c.getZ(i)], i * 3);
       g.setAttribute('color', new THREE.BufferAttribute(rgb, 3));
+      if (name.startsWith('Hazel') && source.index) {
+        // Bare in winter (world/leafFall.ts).
+        const at = source.getAttribute('position');
+        g.setIndex(withoutFallen(Array.from({ length: at.count * 3 }, (_, i) => at.getComponent(Math.floor(i / 3), i % 3)), rgb, source.index.array, wind.yearD.value.y));
+      }
       g.applyMatrix4(o.matrixWorld);
       g.computeVertexNormals();
       g.computeBoundingSphere();
