@@ -201,8 +201,14 @@ def shell_chair(k, shell="ceramic_black", pad="linen_grey", legs="oak_light"):
 def bar_stool(k, seat="leather", h=0.66):
     """A bar stool: a sledge of thin black steel, a leather seat with a low bent back."""
     m = "black_metal"
-    for s in (-1, 1):
-        bent(k, [(s * 0.15, h - 0.001, -0.14), (s * 0.189, 0.06, -0.186), (s * 0.19, 0.016, -0.15), (s * 0.19, 0.011, 0), (s * 0.19, 0.016, 0.15), (s * 0.189, 0.06, 0.186), (s * 0.15, h + 0.024, 0.13)], 0.0085, m, 5, 7)   # up into the seat
+
+    def bend(p, q, r, t=0.045):
+        """The tube's way round a corner at q, from p towards r."""
+        a, b = q + t * unit(p - q), q + t * unit(r - q)
+        return [a * (1 - v) ** 2 + 2 * q * v * (1 - v) + b * v * v for v in (0, 0.2, 0.4, 0.6, 0.8, 1)]
+    for s in (-1, 1):                                                          # up into the seat, flat on the floor
+        ends = [np.array(p, float) for p in ((s * 0.15, h - 0.001, -0.14), (s * 0.19, 0.0085, -0.19), (s * 0.19, 0.0085, 0.19), (s * 0.15, h + 0.024, 0.13))]
+        k.sweep([ends[0], *bend(*ends[:3]), *bend(*ends[1:]), ends[3]], 0.0085, m, sides=8)
     dowel(k, (-0.178, 0.22, -0.177), (0.178, 0.22, -0.177), 0.0085, m)
     dowel(k, (-0.176, 0.24, 0.174), (0.176, 0.24, 0.174), 0.0085, m)
     def fn(a, b):                                                              # its bends run over into each other: one looks along it from close by
@@ -642,8 +648,9 @@ def towel(k, w=0.42, h=0.62, mat="towel", seed=2, over=0.0, lean=0.0, thick=0.00
     lift = 0.001 - 0.01 if over else 0.0
     half = flat + r * math.pi / 2
     back, front = 0.42 * h * 1.7 + half * 0.3, 0.58 * h * 1.7 + half * 0.3
-    # Along it: close together round the rail and at the border, whose pile is let out.
-    down = lambda long_: [half + (long_ - half) * t for t in (0.16, 0.36, 0.58, 0.78)] + [long_ - e for e in (0.071, 0.067, 0.037, 0.033, 0.0)]
+    # Along it: close together round the rail and at the border, whose pile is let out. (Always further down: a short one had
+    # corners past its border and folded back over itself there.)
+    down = lambda long_: [half + (long_ - 0.071 - half) * t for t in (0.2, 0.45, 0.7, 0.9)] + [long_ - e for e in (0.071, 0.067, 0.037, 0.033, 0.0)]
     bow = [half * t for t in ((-1, -0.62, -0.3, 0, 0.3, 0.62, 1) if not over else (-1, -0.8, -0.55, 0, 0.55, 0.8, 1))]
     line = [-s for s in down(back)[::-1]] + bow + down(front)
     border = lambda s: 0.0018 if any(long_ - 0.0675 < abs(s) < long_ - 0.0365 for long_ in ((back,) if s < 0 else (front,))) else 0.0

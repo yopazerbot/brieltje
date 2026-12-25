@@ -11,7 +11,7 @@ import corner_cafe_joinery as J
 import numpy as np
 import sparrenhof_things as S
 from home_rooms import MATS
-from home_things import bent, books_row, coat, door_stop, dowel, pillow, ripple, shellform, smooth
+from home_things import bent, books_flat, books_row, candle, coat, door_stop, dowel, mug, pillow, ripple, shellform, smooth
 from sparrenhof_kit import MATS as CAFE
 from sparrenhof_kit import circle, curve, ears, round_rect, unit
 
@@ -586,9 +586,9 @@ def bean_bag(k, r=0.42, mat="suede_blush", seed=4):
         x, z = q * max(0.0, c) ** 0.72 * math.cos(a), q * max(0.0, c) ** 0.72 * math.sin(a)
         y = 0.27 + (0.27 if s < 0 else 0.30 + 0.17 * smooth(-0.1, 0.3, z)) * s
         return x, max(0.004, y - 0.07 * smooth(0.3, 0.0, math.hypot(x, z + 0.12)) * (s > 0)), z
-    k.sheet(at, 34, 18, mat, out=(0, 0.25, 0))
+    k.sheet(at, 54, 28, mat, out=(0, 0.25, 0))
     for t in (0.0, 1 / 3, 2 / 3):
-        k.sweep([np.array(at(t, v)) * (1.002, 1.0, 1.002) + (0, 0.001, 0) for v in np.linspace(0.12, 0.95, 16)], 0.0036, mat, sides=4)
+        k.sweep([np.array(at(t, v)) * (1.003, 1.0, 1.003) + (0, 0.001, 0) for v in np.linspace(3, 28, 26) / 28], 0.0036, mat, sides=5)
 
 
 # ---------------------------------------------------------------- tables, cupboards
@@ -675,7 +675,8 @@ def low_cabinet(k, w=0.6, d=0.3, h=0.87, mat="black_wood2", doors=2, legs=0.1):
 
 
 def glazed_cupboard(k, w=1.35, d=0.45, h=1.98, mat="door_dark", seed=3):
-    """A tall dark cupboard: glass doors with dishes and books behind them above, panelled doors below, a cornice on top."""
+    """A tall dark cupboard: glass doors with dishes and books behind them above, panelled doors below, a cornice on top. What stands
+    in it stands behind the glass of one door each, clear of the posts between them."""
     x0, x1, f, waist = -w / 2, w / 2, -d + 0.022, 0.86
     k.box(x0 + 0.02, x1 - 0.02, 0, 0.08, f + 0.02, -0.002, mat, r=0.002)
     k.box(x0, x1, 0.08, waist, f, -0.002, mat, r=0.002)
@@ -683,36 +684,46 @@ def glazed_cupboard(k, w=1.35, d=0.45, h=1.98, mat="door_dark", seed=3):
         k.box(x, x + 0.028, waist, h - 0.07, f, -0.002, mat, r=0.002, grain="y")
     k.box(x0 + 0.028, x1 - 0.028, waist, h - 0.07, -0.014, -0.002, mat, r=0, grain="y")
     k.box(x0, x1, h - 0.09, h - 0.07, f, -0.002, mat, r=0.001)
-    J.run(k, x0, x1, [(-f, h - 0.07), (-f + 0.012, h - 0.066), (-f + 0.014, h - 0.045), (-f + 0.034, h - 0.018), (-f + 0.04, h), (0.002, h)], mat, ends=True)
+    J.run(k, x0, x1, [(-f, h - 0.07), (-f + 0.012, h - 0.066), (-f + 0.014, h - 0.045), (-f + 0.034, h - 0.018), (-f + 0.04, h), (0.002, h), (0.002, h - 0.07)], mat, ends=True)
     k.box(x0 - 0.012, x1 + 0.012, waist - 0.012, waist + 0.014, f - 0.016, -0.002, mat, r=0.004)
     n = 3
     rnd = np.random.default_rng(seed)
+    each = w / n
+
+    def dishes(what, x, y):
+        if what == "books":
+            with k.at(x - 0.16, y, -0.03):
+                books_row(k, float(rnd.uniform(0.24, 0.32)), 0.24, 0.17, seed=int(rnd.integers(999)))
+        elif what == "plates":                                                 # on end against its back, a bowl before them
+            for dx, z in ((-0.045, -0.05), (0.045, -0.064)):
+                with k.at(x + dx, y + 0.115, z, tilt=-100):
+                    k.lathe([(0, 0), (0.075, 0), (0.112, 0.012), (0.114, 0.015), (0.072, 0.005), (0, 0.004)], "porcelain", 28, hard=1)
+            k.lathe([(0, 0), (0.03, 0), (0.034, 0.006), (0.062, 0.034), (0.071, 0.056), (0.068, 0.056), (0.058, 0.035), (0, 0.012)], "porcelain", 24, x - 0.03, -0.26, y, hard=1)
+        elif what == "pile":                                                   # plates and bowls, one in the other
+            for q in range(5):
+                k.lathe([(0, 0), (0.07, 0), (0.115, 0.012), (0.117, 0.015), (0.07, 0.006), (0, 0.005)], "porcelain", 26, x + 0.03, -0.19, y + 0.0075 * q, hard=1)
+            for q in range(3):
+                k.lathe([(0, 0), (0.03, 0), (0.034, 0.006), (0.062, 0.034), (0.071, 0.056), (0.068, 0.056), (0.058, 0.035), (0, 0.012)], "porcelain", 24, x + 0.03, -0.19, y + 0.038 + 0.016 * q, hard=1)
+        elif what == "glasses":
+            for q in range(5):
+                k.lathe([(0, 0), (0.034, 0), (0.036, 0.004), (0.006, 0.012), (0.005, 0.075), (0.03, 0.095), (0.037, 0.13), (0.033, 0.17), (0.031, 0.17), (0.034, 0.13), (0, 0.095)], "glass", 14, x - 0.09 + 0.09 * (q % 3) + 0.045 * (q // 3), -0.23 + 0.085 * (q // 3), y, hard=1)
+        elif what == "mugs":
+            for q in range(3):
+                with k.at(x - 0.105 + 0.105 * q, y, -0.2 - 0.02 * (q % 2), turn=(35, -20, 60)[q]):
+                    mug(k)
+        else:
+            k.lathe([(0, 0), (0.05, 0), (0.085, 0.04), (0.09, 0.1), (0.05, 0.16), (0.04, 0.2), (0.048, 0.215), (0.04, 0.21), (0, 0.15)], "ceramic_sand", 26, x + 0.05, -0.2, y, hard=1.2)
+            with k.at(x - 0.1, y, -0.17, turn=8):
+                books_flat(k, 3, 0.15, 0.11, seed=int(rnd.integers(999)))
+    for x in (x0 + each, x1 - each):                                           # the posts its doors shut against: nothing shines through between two
+        k.box(x - 0.014, x + 0.014, waist + 0.014, h - 0.09, f + 0.004, f + 0.024, mat, r=0.001, grain="y")
     for j in range(3):                                                         # what stands behind the glass
         y = waist + 0.014 + (h - 0.09 - waist - 0.014) * j / 3
         if j:
             k.box(x0 + 0.028, x1 - 0.028, y - 0.02, y, f + 0.03, -0.014, mat, r=0.001)
         k.lamp("strip", 0, y + (h - 0.09 - waist - 0.014) / 3 - 0.026, f + 0.05, way=(0, -1, 0.3), long=w - 0.16, w=0.35)
-        x = x0 + 0.07
-        while x < x1 - 0.16:
-            what = int(rnd.integers(4))
-            if what == 0:
-                wide = min(0.32, x1 - 0.05 - x)
-                with k.at(x, y, -0.03):
-                    books_row(k, wide, 0.24, 0.17, seed=int(rnd.integers(999)))
-                x += wide + 0.05
-            elif what == 1:                                                    # plates on end
-                for q in range(3):
-                    with k.at(x + 0.12 + 0.035 * q, y + 0.115, -0.05 - 0.012 * q, tilt=-100):
-                        k.lathe([(0, 0), (0.075, 0), (0.112, 0.012), (0.114, 0.015), (0.072, 0.005), (0, 0.004)], "porcelain", 22, hard=1)
-                x += 0.36
-            elif what == 2:
-                for q in range(3):
-                    k.lathe([(0, 0), (0.034, 0), (0.036, 0.004), (0.006, 0.012), (0.005, 0.075), (0.03, 0.095), (0.037, 0.13), (0.033, 0.17), (0.031, 0.17), (0.034, 0.13), (0, 0.095)], "glass", 14, x + 0.05 + 0.085 * q, -0.2 + 0.05 * (q % 2), y)
-                x += 0.3
-            else:
-                k.lathe([(0, 0), (0.05, 0), (0.085, 0.04), (0.09, 0.1), (0.05, 0.16), (0.04, 0.2), (0.048, 0.215), (0.04, 0.21), (0, 0.15)], "ceramic_sand", 22, x + 0.1, -0.2, y, hard=1.2)
-                x += 0.24
-    each = w / n
+        for i, what in enumerate((("vase", "books", "pile"), ("mugs", "plates", "books"), ("plates", "glasses", "pile"))[j]):
+            dishes(what, x0 + each * (i + 0.5) + (0.008, 0, -0.008)[i], y)
     for i in range(n):
         a, b = x0 + each * i + 0.002, x0 + each * (i + 1) - 0.002
         J.framed(k, a, b, 0.1, waist - 0.02, mat, n=1, stile=0.07, foot=0.07, head=0.07, z=f - 0.018, way=-1)
@@ -1327,4 +1338,5 @@ def toilet_shelf(k, w=0.5):
     k.box(-w / 2, w / 2, 0, 0.022, -0.13, 0, "oak_honey", r=0.003)
     for i, x in enumerate((-w / 2 + 0.08, -w / 2 + 0.19)):
         k.lathe([(0.02, 0), (0.052, 0), (0.054, 0.004), (0.054, 0.096), (0.052, 0.1), (0.02, 0.1), (0.02, 0)], "paper", 24, x, -0.066, 0.022)
-    k.lathe([(0, 0), (0.03, 0), (0.032, 0.003), (0.032, 0.07), (0.029, 0.072), (0.027, 0.06), (0, 0.06)], "ceramic_sand", 20, w / 2 - 0.08, -0.066, 0.022)
+    with k.at(w / 2 - 0.085, 0.022, -0.066):
+        candle(k, 0.07, "ceramic_black")
