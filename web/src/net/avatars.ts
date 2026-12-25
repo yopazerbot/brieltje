@@ -1,4 +1,5 @@
 import { SADDLE_NEAR, Saddling, type BikeSeat } from '../world/bikeBoard';
+import { TakeOver } from '../world/standIn';
 import { Mounting, type HorseSeat, type Mounted } from '../world/horseBoard';
 import { BOARD_NEAR, BOARD_S, boarded, copySeat, seatCopy, type CarSeat } from '../world/carBoard';
 import { FIRST, HAIRS, lookCode, parseLook, SKINS, SUITS, type Look } from '../../shared/look.mjs';
@@ -495,6 +496,8 @@ interface Avatar {
    * and the last saddle (its place, way and stirrups) for the way down.
    */
   ride?: Mounting;
+  /** Onto a horse in the middle of a step: from that stance into the rider's (world/standIn.ts) */
+  takes?: TakeOver;
   /** Getting into a car's seat or out of it (world/carBoard.ts): how far in, the seat as last drawn, where they stood, the seat to draw */
   board?: { w: number; seat: CarSeat; from: THREE.Vector3; out: CarSeat };
   /** Getting on a bike or off it (world/bikeBoard.ts), and while they ride */
@@ -1057,6 +1060,7 @@ export class Avatars {
         hold,
         flip: flip || (roll ? turned(roll.k) : 0),
       });
+      if (saddle) a.takes?.blend(dt, a.body.root);
       a.ropes.tip(a.root, seat || saddle ? 0 : slide?.swing?.a ?? null, dt); // on a swing posed as at rest, then turned with the ropes
       if (flip) turnOver(a.root, yaw, flip);
       else if (roll) rollOver(a.root, yaw, roll, y);
@@ -1154,7 +1158,10 @@ export class Avatars {
     const on = alive && seat?.horse ? (seat as HorseSeat) : null;
     if (on) {
       const s = a.stood;
-      a.ride ??= new Mounting(on, s ? { x: s.x, y: s.y, z: s.z, yaw: a.stoodYaw ?? yaw, ...a.body.limbs?.() } : { x: on.x, y: on.y, z: on.z, yaw }, jumped || !s);
+      if (!a.ride) {
+        a.ride = new Mounting(on, s ? { x: s.x, y: s.y, z: s.z, yaw: a.stoodYaw ?? yaw, ...a.body.limbs?.() } : { x: on.x, y: on.y, z: on.z, yaw }, jumped || !s);
+        if (!a.ride.sits) (a.takes = new TakeOver()).from(a.body.root);
+      }
       return a.ride.on(dt, on);
     }
     if (!a.ride) return null;

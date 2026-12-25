@@ -187,6 +187,10 @@ export class FootCam {
   get limbs(): ReturnType<NonNullable<Body['limbs']>> | undefined {
     return this.posed ? this.body?.limbs?.() : undefined;
   }
+  /** Your figure as last posed (a horse's rider takes over from it: world/horseCam.ts); null while it isn't. */
+  get stance(): THREE.Object3D | null {
+    return this.posed ? this.body?.root ?? null : null;
+  }
   /** How much of your figure is drawn (a thin screen with the camera right by it) */
   private share = 1;
   private at = { x: NaN, y: 0, z: 0 };

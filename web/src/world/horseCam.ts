@@ -6,6 +6,7 @@ import { Mounting, type Mounted } from './horseBoard';
 import type { WeaponId } from '../weapon';
 import type { World } from './collision';
 import type { RiderFeel } from './horses';
+import { TakeOver } from './standIn';
 
 /**
  * On horseback filmed from behind (Yoshi, 12 Dec 2026: "Can we make horseriding third person?"): riding starts behind
@@ -85,6 +86,9 @@ export class HorseCam {
   private riding = false;
   /** Where you stood as you got on, filmed from behind (main.ts); null out of your own eyes: in the saddle at once */
   from: Stood | null = null;
+  /** Your figure there, in the middle of a step perhaps: the rider starts in its stance (world/standIn.ts) */
+  stance: THREE.Object3D | null = null;
+  private takes = new TakeOver();
   private ride: Mounting | null = null;
   private heading = 0;
   private dist = WALK.dist;
@@ -202,9 +206,14 @@ export class HorseCam {
       this.letGo();
       if (m) this.draw(dt, m, p);
       else this.release();
+      if (this.ride?.ends) this.root.visible = false; // your figure on foot has taken over (main.ts)
       return;
     }
-    if (!this.body) this.build();
+    if (!this.body) {
+      this.build();
+      if (this.from && this.stance) this.takes.from(this.stance);
+    }
+    this.stance = null;
     this.ride ??= new Mounting(seat, this.from ?? { x: seat.x, y: seat.y, z: seat.z, yaw: p.yaw }, !this.from);
     const m = this.ride.on(dt, seat);
     this.root.visible = this.outside;
@@ -230,6 +239,7 @@ export class HorseCam {
       pitch: p.pitch, weapon: p.weapon, yaw: p.yaw, air: 0, vy: 0, seat: seat.yaw + Math.PI, far: p.eye.distanceTo(this.root.position),
       horse: seat.horse, ride: m.w,
     });
+    this.takes.blend(dt, this.body!.root);
   }
 
   /** The gun in your figure's hands while filmed from outside (world/effects.ts casing), else null. */

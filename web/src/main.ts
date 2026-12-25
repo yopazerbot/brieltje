@@ -3432,6 +3432,7 @@ function mountHorse(i: number): void {
 /** On horse i; filmed from behind, your figure gets on from where you stand (world/horseBoard.ts). */
 function ontoHorse(i: number): void {
   horseCam.from = footCam.behind > 0.5 ? stoodAt() : null;
+  horseCam.stance = footCam.stance;
   horses.mount(i, me?.username ?? 'you');
 }
 /** Off the horse, beside its shoulder, facing where you looked. `tell`: let the server know. */
