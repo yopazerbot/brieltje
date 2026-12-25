@@ -200,7 +200,11 @@ def lit(work, low):
     light, at = light_of(work, "light" if low else "full"), {s: 0 for s in SEASONS}
     glows, thin = np.array([r["kind"] in GLOWS for r in rooms.palette.rows]), np.array([r["mat"] in THIN for r in rooms.palette.rows])
     colours = np.array([f"{r['mat']} {r['color']}" for r in rooms.palette.rows])
-    places, every, near = {id(p): i for i, p in enumerate(rooms.places)}, [], wall_lamps(rooms)
+    places, twins, every, near = {}, {}, [], wall_lamps(rooms)
+    for p in rooms.places:                                      # told by what stands where: Low may leave pieces out, so their number won't do
+        spot = (p["piece"].partition("{")[0], *(round(float(p[k]), 3) for k in ("u", "d", "y", "turn")))
+        twins[spot] = twins.get(spot, 0) + 1
+        places[id(p)] = (*spot, twins[spot])
     for p, g, _, pts, ways in corners(rooms):
         n = len(pts)
         rows = light[p["season"]][at[p["season"]]:at[p["season"]] + n]

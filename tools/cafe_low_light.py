@@ -97,7 +97,7 @@ class Pair:
 
 
 def as_full(low, full):
-    """`low`, `full`: every group of every place in order: (its key: the place's number and the group's name, what tells its
+    """`low`, `full`: every group of every place in order: (its key: which place it is and the group's name, what tells its
     geometry, points, normals, colours, faces, light). Back come Low's lights. Which colours are the same is told by their names."""
     theirs = {key: rest for key, *rest in full}
     pairs, out = {}, []
