@@ -798,9 +798,11 @@ const HERO = 8;
 /**
  * Dying (Yoshi, 19 Dec 2026; filmed, the gun was gone and the arms and chest out of its hold from one frame to the
  * next, the shoulders 31° round): the body goes over from the pose it had into the fall in `time` s. Back alive, the
- * same from the pose it lay in (measured, the arms went to the gun in one frame).
+ * same from the pose it lay in (measured, the arms went to the gun in one frame). Back further than `near` m from where
+ * they fell (at their start, not helped up), they stand there at once: they lay at the new place first, feet ahead, and
+ * sprang up in a fifth of a second (25 Dec 2026, filmed in a team game).
  */
-const LETGO = { time: 0.25 };
+const LETGO = { time: 0.25, near: 2.5 };
 
 /**
  * Dying with a gun in their hands, it drops: `ahead` m/s forward plus `carry` of their own speed, `up` m/s up, turning
@@ -1353,6 +1355,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
   let flyW = 0;
   let deathW = 0;
   let wasDead = false;
+  const fellAt = new THREE.Vector3(); // LETGO: where they stood as they went down (the world)
   let fall = 0; // the fastest fall of this time in the air (m/s, negative)
   let landT = -1; // s since landing hard
   let landDepth = 0;
@@ -1689,9 +1692,11 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       };
 
       // Dying: the fall plays from its start and takes over in a sixth of a second.
-      if (!alive && !wasDead) death.reset().play();
+      if (!alive && !wasDead) death.reset().play(), root.getWorldPosition(fellAt);
+      const anew = alive && wasDead && root.getWorldPosition(v).distanceTo(fellAt) > LETGO.near;
       wasDead = !alive;
-      deathW = Math.min(1, Math.max(0, deathW + (alive ? -dt / 0.2 : dt / 0.16)));
+      deathW = anew ? 0 : Math.min(1, Math.max(0, deathW + (alive ? -dt / 0.2 : dt / 0.16)));
+      if (anew) (letAlive = true), (letT = LETGO.time), (legYaw = yawWas = p.yaw);
 
       // Where the legs face: where they look while moving; standing, the upper body turns first
       // and the legs step round when the twist gets large. On a horse, the horse's way.
