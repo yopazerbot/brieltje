@@ -237,6 +237,14 @@ try {
     await step('Zombies begins', `briel.zombiesSolo.start('church');`, 6000);
     await step('the first wave', '', 9000);
     for (const k of ['ammo', 'scope', 'claymore', 'stakes', 'turret', 'nades', 'medkit', 'armor', 'lull', 'gun', 'rifle', 'laser']) await step(`a drop: ${k}`, `briel.dropLoot('${k}');`, 1300);
+    // One that throws cobblestones, its sack, the stone in the air and its pieces: there is none before the fourth wave.
+    // (Whoever plays here only stands: it stays well till one has thrown, and begins again when it was caught before this.)
+    await step('the sixth wave', `{ const s = briel.zombiesSolo; if ((s.state()?.horde.phase ?? 'over') === 'over') s.start('church'); window.__well = setInterval(() => { briel.combat.hp = 100; }, 50); s.state()?.horde.selectWave(performance.now(), 6, 1); }`, 10000);
+    await step('one that throws', `{ const h = briel.zombiesSolo.state()?.horde, z = briel.zombies, threw = z.threw; if (h) h.hurls = [h.out]; z.threw = (s) => { window.__stone = true; threw.call(z, s); }; }`, 26000);
+    for (let i = 0; i < 20 && !(await b.evaluate('!!window.__stone')); i++) await b.sleep(2000);
+    if (!(await b.evaluate('!!window.__stone'))) console.log('??   no stone was thrown: nothing said about them', JSON.stringify(await b.evaluate(`(() => { const h = briel.zombiesSolo.state()?.horde; return h ? { phase: h.phase, wave: h.wave, up: h.zombies.size, throwers: [...h.zombies.values()].filter((z) => z.hurler).length } : null; })()`)));
+    else await step('its stone and the pieces', '', 4000);
+    await b.evaluate('clearInterval(window.__well), 0');
     await step('beaten', 'briel.combat.hurt(200);', 3500);
   }
   if (cut) console.log("??   the start's time ran out before all was ready: run this again when the PC is less busy");
