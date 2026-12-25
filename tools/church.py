@@ -1090,7 +1090,8 @@ add(box("cornice_edge", TW_X0 - 0.2, -TW_HW - 0.2, TW_TOP - 0.06, TW_X1 + 0.2, T
 add(hull("cap", [(TW_CX + 0.13 * math.cos(a), 0.13 * math.sin(a), TIP - 0.5) for a in np.linspace(0, 2 * math.pi, 8, endpoint=False)] +
          [(TW_CX, 0, TIP + 0.35)], "church_fittings", "zinc"), "church_fittings")
 add(sphere("ball", (TW_CX, 0, 26.44), 0.15, "church_fittings", "gilt"), "church_fittings")
-add(cylinder("rod", (TW_CX, 0, 26.3), (TW_CX, 0, 29.25), 0.025, "church_fittings", "metal", 6), "church_fittings")
+# (The rod starts inside the cone: ball, cross and cock hung loose in the air half a metre over it.)
+add(cylinder("rod", (TW_CX, 0, TIP + 0.15), (TW_CX, 0, 29.25), 0.025, "church_fittings", "metal", 6), "church_fittings")
 add(box("rod_cross", TW_CX - 0.02, -0.32, 27.85, TW_CX + 0.02, 0.32, 27.9, "church_fittings", "metal"), "church_fittings")
 add(box("rod_cross2", TW_CX - 0.32, -0.02, 27.85, TW_CX + 0.32, 0.02, 27.9, "church_fittings", "metal"), "church_fittings")
 COCK = [(-0.30, 0.05), (-0.12, 0.08), (0.02, 0.05), (0.08, 0.22), (0.16, 0.32), (0.22, 0.28), (0.2, 0.2), (0.27, 0.14), (0.18, 0.12),
