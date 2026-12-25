@@ -1,5 +1,5 @@
 import type * as THREE from 'three';
-import type { HouseFine } from './houseFine';
+import type { HouseFine, Prepare } from './houseFine';
 import type { LampSpot } from './lampLight';
 
 /**
@@ -13,7 +13,7 @@ export class FineParts {
   private wait = 0;
 
   /** `at`: the house (x, z); `url`: its pieces, in the model's own space; `lamps`: gets its own lamps, for what comes near them. */
-  constructor(private readonly model: THREE.Object3D, private readonly at: readonly [number, number], private readonly url: string, private readonly prepare: (o: THREE.Object3D) => Promise<unknown>, private readonly lamps: (own: LampSpot[]) => void) {}
+  constructor(private readonly model: THREE.Object3D, private readonly at: readonly [number, number], private readonly url: string, private readonly prepare: Prepare, private readonly lamps: (own: LampSpot[]) => void) {}
 
   /** Each frame: `on` on Medium and up; `night` 0 (day) to 1; `now` in ms. */
   update(eye: THREE.Vector3, night: number, on: boolean, now: number): void {

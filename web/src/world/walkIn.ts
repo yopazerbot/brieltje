@@ -727,7 +727,11 @@ export async function loadWalkIn(renderer: THREE.WebGLRenderer, spec: WalkInSpec
       const known = new Set(ITEMS.map((item) => item.id));
       const pieces = fixtureGroup(outlined ? pack.fixtures.filter((f) => known.has(f.item)) : pack.fixtures, (m) => sunless(m), false);
       if (pieces) {
-        local.add(pieces);
+        // Seen once its shaders are made, beside the game: shown at once, the game stood still for a second as the code opened the door.
+        const hung = new THREE.Group().add(pieces);
+        hung.visible = !spec.prepare;
+        void spec.prepare?.(hung).catch(() => undefined).then(() => (hung.visible = true));
+        local.add(hung);
         furniture.push(pieces);
         pieces.visible = !bare;
       }

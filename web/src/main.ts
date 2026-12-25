@@ -5958,11 +5958,11 @@ function precompile(root: THREE.Object3D): Promise<unknown> {
 /**
  * The shaders of shadows that come later, built beside the page's work: a figure's (net/swat.ts shadowStandIn) and a few
  * more (world/warmShaders.ts shadowSpares). Compiled as the shadow maps draw them: three draws those through a scene of
- * its own without fog, and the fog is part of a shader's key.
+ * its own without fog, and the fog is part of a shader's key. `own`: those of a thing that comes in later, and not these.
  */
-function precompileShadows(): Promise<unknown> {
+function precompileShadows(own?: THREE.Object3D): Promise<unknown> {
   if (!renderer.shadowMap.enabled) return Promise.resolve();
-  const [figure, standIns] = [shadowStandIn(), new THREE.Group().add(...shadowSpares())];
+  const [figure, standIns] = own ? [null, own] : [shadowStandIn(), new THREE.Group().add(...shadowSpares())];
   if (figure) standIns.add(figure);
   const fog = scene.fog;
   scene.fog = null;
@@ -6109,7 +6109,7 @@ async function buildVillage(): Promise<void> {
   }
   if (brickModel) uplights.add(brickModel); // their spotlights and the door's lantern at night (world/uplights.ts)
   if (friendsModel) uplights.add(friendsModel); // the friends' house: its young trees' spotlights and the light by its front door
-  if (friendsModel && !phone) fineParts.push(new FineParts(friendsModel, [-430.7, -388.2], '/models/friends_house_fine.glb', precompile, (own) => weather.lamps.addOwn(own)));
+  if (friendsModel && !phone) fineParts.push(new FineParts(friendsModel, [-430.7, -388.2], '/models/friends_house_fine.glb', (o, shadow) => (shadow ? precompileShadows(o) : precompile(o)), (own) => weather.lamps.addOwn(own)));
   const home6Model = models.find((m) => m.userData.landmark === 'molenhoek_home');
   if (home6Model) uplights.add(home6Model); // home 6 on Molenhoek: the lantern by its front door
   void precompile(uplights.ready()); // not as the first night falls

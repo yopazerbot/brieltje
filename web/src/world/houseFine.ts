@@ -32,7 +32,7 @@ attribute float made;
 uniform vec4 hfTone[ ${rows} ]; uniform vec2 hfMade[ ${rows} ];
 varying vec2 vHfG; varying vec3 vHfAt; flat varying vec4 vHfTone; flat varying vec2 vHfMade;`;
 const VERT = /* glsl */ `
-vHfG = uv * ${SPAN.toFixed(1)}; vHfTone = hfTone[ int( made + 0.5 ) ]; vHfMade = hfMade[ int( made + 0.5 ) ];
+vHfG = uv * ${SPAN.toFixed(1)}; vHfTone = hfTone[ int( made * 255.0 + 0.5 ) ]; vHfMade = hfMade[ int( made * 255.0 + 0.5 ) ];
 vHfAt = ( modelMatrix * vec4( transformed, 1.0 ) ).xyz;`;
 
 const PARS = (kinds: string[]) => /* glsl */ `
@@ -181,6 +181,9 @@ function shutPanes(glass: THREE.Mesh): THREE.Mesh {
 /** Away from the sun over the ground (the sky photos have it south-south-east in the game's axes). */
 const FROM_SUN = new THREE.Vector3(-0.58, 0, -0.81);
 
+/** Makes the shaders of `o` beside the game; `shadow`: as the shadow maps draw it, `o` in the materials that they draw it with (main.ts). */
+export type Prepare = (o: THREE.Object3D, shadow?: boolean) => Promise<unknown>;
+
 export class HouseFine {
   private readonly group = new THREE.Group();
   private readonly night = { value: 0 };
@@ -192,7 +195,7 @@ export class HouseFine {
   private ready = false;
 
   /** `model`: the house's own model, in its place; `url`: the pieces, in the model's own space, the light beside it (`_light.webp` for `_fine.glb`). */
-  constructor(private readonly model: THREE.Object3D, private readonly url: string, private readonly prepare: (o: THREE.Object3D) => Promise<unknown>, private readonly lamps: (own: LampSpot[]) => void) {
+  constructor(private readonly model: THREE.Object3D, private readonly url: string, private readonly prepare: Prepare, private readonly lamps: (own: LampSpot[]) => void) {
     this.group.name = 'house-fine';
     this.group.visible = false;
     model.traverse((o) => {
@@ -215,6 +218,7 @@ export class HouseFine {
       const g = mesh.geometry;
       const made = g.getAttribute('_mat');
       if (made) {
+        made.normalized = true; // the row as a share of 255: a whole number costs another version of the shader, made in the middle of a picture (world/cafeRoomsLook.ts)
         g.setAttribute('made', made);
         g.deleteAttribute('_mat');
       }
@@ -234,15 +238,15 @@ export class HouseFine {
       if ((o as THREE.Mesh).isMesh && (o.name === 'vh_glass' || ((o as THREE.Mesh).material as THREE.Material).name === 'vh_glass') && !this.shut) this.shut = shutPanes(o as THREE.Mesh);
     });
     if (this.shut) this.group.add(this.shut);
-    this.model.add(this.group);
+    this.model.add(this.group); // unseen until all of its shaders are made: shown sooner, the next picture waited for each
     this.group.updateMatrixWorld(true);
-    this.group.visible = true;
-    await houseLight(this.model, this.url.replace('_fine.glb', '_light.webp'), this.night).then(
+    await houseLight(this.model, this.url.replace('_fine.glb', '_light.webp'), this.night, this.prepare).then(
       () => this.lamps(((this.model.userData.ownLamps as number[][] | undefined) ?? []).map(([x, y, z, strength]) => ({ x, y, z, strength }))),
       () => undefined, // without it the house has the street lamps' light, as before
     );
-    await this.prepare(this.model).catch(() => undefined);
-    this.group.visible = false;
+    const leaves = new THREE.Group();
+    for (const m of meshes) if (m.customDepthMaterial) leaves.add(new THREE.Mesh(m.geometry, m.customDepthMaterial));
+    await Promise.all([this.prepare(this.model), this.prepare(leaves, true)]).catch(() => undefined);
     this.ready = true;
   }
 
@@ -279,7 +283,7 @@ export class HouseFine {
     const solid = snowy(make(false), { amount: 0.95 });
     const cut = snowy(softCut(make(true)), { amount: 0.8, steep: true });
     const glass = clearGlass(new THREE.MeshStandardMaterial({ color: '#dfe9e8', roughness: 0.03, metalness: 0, transparent: true, opacity: 0.05, depthWrite: false }), 0.05);
-    const depth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, side: THREE.DoubleSide });
+    const depth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, side: THREE.DoubleSide, alphaTest: cut.alphaTest }); // three gives it the leaves' own as it draws them: the same ahead
     depth.onBeforeCompile = (s) => {
       s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vHfG;').replace('#include <begin_vertex>', `#include <begin_vertex>\nvHfG = uv * ${SPAN.toFixed(1)};`);
       s.fragmentShader = s.fragmentShader
