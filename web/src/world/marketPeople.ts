@@ -493,11 +493,9 @@ export class MarketPeople {
         shake(pile[0] + 0.05, pile[2] - 0.02, hump(8.2, 8.9, 12.6, 13.4, u));
         j.eyes.set(pile[0], 1.1, -0.06);
       } else {
-        // The iron's grip, to see how the next one does.
-        way([[13.4, pile[0], 1.35, -0.2], [14.4, iron[0], 1.22, -0.27], [16.4, iron[0], 1.22, -0.27], [17, iron[0], 1.35, -0.28]], u, tool);
-        r.r = 0.014;
-        r.up.set(0.96, 0.2, 0);
-        r.along.set(0, -0.2, 0.98);
+        // The fork again, to feel how the next one does.
+        way([[13.4, pile[0], 1.4, pile[2] - 0.2], [14.6, iron[0] - 0.03, iron[1] + 0.12, iron[2] - 0.17], [15.2, iron[0] - 0.04, iron[1] + 0.09, iron[2] - 0.15], [16.2, iron[0] - 0.02, iron[1] + 0.09, iron[2] - 0.15], [17, iron[0], 1.35, iron[2] - 0.2]], u, tool);
+        fork();
         j.eyes.set(iron[0], 1.12, -0.06);
       }
       this.rest(l, 0, 0.42, -0.21);

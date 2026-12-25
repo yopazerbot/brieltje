@@ -1,10 +1,11 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { BIN_R, BINS, CHALET, CHALETS, TABLE_R, TABLES, type ChaletSpot, type Goods } from '../../shared/christmasMarket.mjs';
+import { BIN_R, BINS, CHALETS, TABLE_R, TABLES, type ChaletSpot, type Goods } from '../../shared/christmasMarket.mjs';
 import { phone } from '../device';
 import { box, FirCards, firMaterial, painted, seeded } from './firTree';
 import { STALL_GLEAM, stallShine, stands } from './marketStands';
 import { hitBoxMaterial } from './hitBox';
+import { COUNTER, D, EAVE, FLOOR, FRONT, gable, OPEN_TOP, OVER_BACK, OVER_FRONT, OVER_SIDE, PITCH, RIDGE, SIGN_Z, signFoot, strings, W } from './marketShape';
 import { snowy } from './snowCover';
 import { mugParts } from './treatModels';
 
@@ -25,23 +26,11 @@ import { mugParts } from './treatModels';
  * and at night only, the warm light on the paving before the counters and round the lanterns (one, added on). The
  * bulbs along the eaves and the lanterns' flames are christmas.ts's glows. Every value far under the half floats' end.
  * The signs sit on the front of the roofs, as on the chalets of a real Christmas market; the garland hangs under them.
+ *
+ * This is the light version: all there is on Low, and what stands there from 40 m on and in the reflections on every
+ * preset. From close by world/marketFine.ts takes the place of the wood, the goods and the garlands, on the same outlines
+ * (world/marketShape.ts).
  */
-
-const W = CHALET.w;
-const D = CHALET.d;
-/** Heights (m): the walls at the eaves, the ridge (halfway back), the counter's top, the opening's top. */
-const EAVE = 2.38;
-const RIDGE = 3.08;
-const COUNTER = 1.0;
-const OPEN_TOP = 2.04;
-const FLOOR = 0.12;
-/** How far the roof reaches past the front, the back and the sides. */
-const OVER_FRONT = 0.42;
-const OVER_BACK = 0.15;
-const OVER_SIDE = 0.15;
-const PITCH = Math.atan2(RIDGE - EAVE, D / 2);
-/** Where the sign stands on the roof, front to back (its face). */
-const SIGN_Z = 0.12;
 
 /** What the signs say: Dutch, as painted on a stall (scenery). The last one is a small board under a counter. */
 const SIGNS = ['Warme chocomelk', 'Wafels', 'Smoutebollen', 'Kerstversiering', 'Kaarsen'];
@@ -193,9 +182,6 @@ function goods(p: Parts, kind: Goods, rand: () => number): void {
   }
 }
 
-/** How high the front roof's shingles lie under the sign: where its foot stands. */
-const signFoot = () => RIDGE + 0.03 + 0.065 / Math.cos(PITCH) - (SIGN_Z + D / 2) * Math.tan(PITCH);
-
 /** One chalet's parts, in its own frame. */
 function chalet(spot: ChaletSpot, rand: () => number): Parts {
   const p: Parts = { outside: [], roof: [], inside: [], signs: [], garland: new FirCards(), bulbs: [] };
@@ -232,18 +218,8 @@ function chalet(spot: ChaletSpot, rand: () => number): Parts {
   p.inside.push(box(W - 0.2, 0.04, 0.5, 0, 0.83, -D + 0.33, 0, col('#5c4230')), box(W - 0.3, 0.7, 0.03, 0, 0.47, -D + 0.56, 0, col('#4a3426')));
   goods(p, spot.goods, rand);
   // The garland along the front eave and up the front of each gable, and the string of lights under it.
-  const edgeY = EAVE - OVER_FRONT * Math.tan(PITCH) - 0.05;
-  const edgeZ = OVER_FRONT + 0.03;
-  const a = new THREE.Vector3(-hw - OVER_SIDE + 0.02, edgeY, edgeZ);
-  const b = new THREE.Vector3(hw + OVER_SIDE - 0.02, edgeY, edgeZ);
-  rope(p.garland, a, b, 0.06, rand);
-  for (const s of [-1, 1]) {
-    const up = new THREE.Vector3(s * (hw + OVER_SIDE + 0.03), RIDGE - 0.02, -D / 2 + 0.05);
-    const low = new THREE.Vector3(s * (hw + OVER_SIDE + 0.03), edgeY + 0.04, edgeZ - 0.03);
-    rope(p.garland, low, up, 0.0, rand);
-    stringOf(p.bulbs, low.clone().add(new THREE.Vector3(s * 0.04, -0.06, 0)), up.clone().add(new THREE.Vector3(s * 0.04, -0.07, 0)), 0.02);
-  }
-  stringOf(p.bulbs, a.clone().add(new THREE.Vector3(0, -0.08, 0.04)), b.clone().add(new THREE.Vector3(0, -0.08, 0.04)), 0.07);
+  for (const { a, b, sag } of [FRONT, gable(-1), gable(1)]) rope(p.garland, new THREE.Vector3(...a), new THREE.Vector3(...b), sag, rand);
+  p.bulbs = strings().flat().map((v) => new THREE.Vector3(...v));
   return p;
 }
 
@@ -275,18 +251,6 @@ function rope(cards: FirCards, a: THREE.Vector3, b: THREE.Vector3, sag: number, 
     const l = 0.13 + rand() * 0.06;
     tint.setRGB(0.95 + rand() * 0.1, 0.97 + rand() * 0.08, 0.92 + rand() * 0.1);
     cards.card(base, dir, side, l, l * 0.75, -0.02, [0.62, 1.0], tint, (q) => q.clone().sub(centre).addScaledVector(new THREE.Vector3(0, 1, 0), 0.04).normalize());
-  }
-}
-
-/** Bulbs along a line from a to b, every 20 cm, sagging by `sag` between hooks a metre apart. */
-function stringOf(out: THREE.Vector3[], a: THREE.Vector3, b: THREE.Vector3, sag: number): void {
-  const length = a.distanceTo(b);
-  const n = Math.max(1, Math.round(length / 0.2));
-  const hooks = Math.max(1, Math.round(length / 1.1));
-  for (let i = 0; i <= n; i++) {
-    const f = i / n;
-    const u = (f * hooks) % 1;
-    out.push(new THREE.Vector3().lerpVectors(a, b, f).add(new THREE.Vector3(0, -sag * 4 * u * (1 - u), 0)));
   }
 }
 
@@ -388,6 +352,8 @@ export interface Market {
   pot: THREE.Vector3;
   /** What a shot meets: never drawn, but found by a ray as long as it is `visible` itself (christmas.ts) */
   shots: THREE.Mesh;
+  /** What world/marketFine.ts takes the place of from close by: the wood, the roofs, the insides, the garlands */
+  light: THREE.Mesh[];
   /** The inside's and the signs' glow at night: 0 by day to 1 */
   setGlow(k: number): void;
 }
@@ -545,7 +511,7 @@ if ( lampGlow > 0.0 ) {
   };
   inside.customProgramCacheKey = () => 'marketInside';
   const signMap = signTexture();
-  const signs = new THREE.MeshStandardMaterial({ map: signMap, roughness: 0.6, emissiveMap: signMap, emissive: new THREE.Color(1, 0.85, 0.65), emissiveIntensity: 0 });
+  const signs = new THREE.MeshStandardMaterial({ map: signMap, roughness: 0.8, emissiveMap: signMap, emissive: new THREE.Color(1, 0.85, 0.65), emissiveIntensity: 0 });
   const meshes: [THREE.BufferGeometry[], THREE.Material][] = [
     [all.outside, outside],
     [all.roof, roof],
@@ -553,11 +519,13 @@ if ( lampGlow > 0.0 ) {
     [all.signs, signs],
     [all.garland, firMaterial()],
   ];
+  const light: THREE.Mesh[] = [];
   for (const [parts, material] of meshes) {
     const mesh = new THREE.Mesh(mergeGeometries(parts)!, material);
     for (const g of parts) g.dispose();
     mesh.userData.ignoreRay = true;
     group.add(mesh);
+    if (material !== signs) light.push(mesh);
   }
   const poolMaterial = new THREE.ShaderMaterial({
     uniforms: { strength: { value: 0 } },
@@ -591,6 +559,7 @@ if ( lampGlow > 0.0 ) {
     lanterns,
     pot,
     shots,
+    light,
     setGlow(k: number) {
       glow.value = 0.55 * k;
       signs.emissiveIntensity = 0.5 * k;

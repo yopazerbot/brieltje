@@ -1,9 +1,11 @@
 import * as THREE from 'three';
 import { buildMarket, type Market } from './christmasMarket';
 import { binRing, BINS, CHALETS, chaletRing, TABLES, tableRing } from '../../shared/christmasMarket.mjs';
+import { atStall } from '../../shared/marketPeople.mjs';
 import type { World } from './collision';
 import { hotAt, hots, stallShine, stands } from './marketStands';
 import type { FirFine } from './firFine';
+import type { MarketFine } from './marketFine';
 import type { Steam } from './steam';
 import { windString } from './firShoot';
 import { buildFir, FIR_H, firLights, paintFir, seeded, type Fir } from './firTree';
@@ -166,6 +168,8 @@ export class Christmas {
   private steam: Steam | 'asked' | null = null;
   private baubleView: { baubles: Fir['baubles']; tree: THREE.Object3D } | null = null;
   private market: Market | null = null;
+  /** The stalls as they are from close by (world/marketFine.ts), asked for in the same way */
+  private stalls: MarketFine | 'asked' | null = null;
   private marketWanted = true;
   private marketSolid = false;
   private built = false;
@@ -334,6 +338,7 @@ export class Christmas {
     stallShine.value = stands.glow;
     this.market?.setGlow(stands.glow);
     this.steamOver(dt, camera, fine);
+    if (market) this.closeStalls(dt, camera, fine);
   }
 
   private steamOver(dt: number, camera: THREE.Camera, fine: boolean): void {
@@ -347,7 +352,14 @@ export class Christmas {
         this.steam = steam;
       });
     }
-    if (near) hotAt(0, pot.x, pot.y, pot.z, 1, 0.13);
+    if (near) {
+      hotAt(0, pot.x, pot.y, pot.z, 1, 0.13);
+      // Thinner over the waffle iron and the pan of fat: which chalet, how far along its counter, how high over its floor.
+      for (const [i, u, y, much] of [[1, -0.46, 0.99, 0.5], [2, -0.4, 1.05, 0.62]] as const) {
+        const [x, z] = atStall(CHALETS[i], u, -0.05);
+        hotAt(-i, x, stands.floors[i] + y, z, much, 0.1);
+      }
+    }
     if (this.steam && this.steam !== 'asked') this.steam.update(dt, fine);
     else hots.n = 0;
   }
@@ -361,6 +373,17 @@ export class Christmas {
       void import('./firFine').then(({ FirFine }) => (this.fine = new FirFine(fir, this.treeLights, this.strung, this.precompile)));
     }
     if (this.fine && this.fine !== 'asked') this.fine.update(far, fine);
+  }
+
+  /** The market from close by: built the first time you are within 90 m of it, shown within 40; its garlands are the tree's twigs. */
+  private closeStalls(dt: number, camera: THREE.Camera, fine: boolean): void {
+    const { market, fine: tree } = this, ends = [CHALETS[0].z, CHALETS[CHALETS.length - 1].z], { x, y, z } = camera.position;
+    const far = Math.hypot(x - CHALETS[0].x, y - stands.floors[0], z - THREE.MathUtils.clamp(z, Math.min(...ends), Math.max(...ends)));
+    if (fine && !this.stalls && far < 90 && market && tree && tree !== 'asked') {
+      this.stalls = 'asked';
+      void import('./marketFine').then(({ MarketFine }) => (this.stalls = new MarketFine(market, this.groundAt, tree.needles, this.precompile)));
+    }
+    if (this.stalls && this.stalls !== 'asked') this.stalls.update(dt, far, fine);
   }
 
   /** Lit now (for the checks). */

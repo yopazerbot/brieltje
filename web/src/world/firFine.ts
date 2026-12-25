@@ -64,12 +64,14 @@ export class FirFine {
   private mesh: THREE.Mesh | null = null;
   private ready = false;
   private near = false;
+  /** The needles with their picture, for the garlands on the market's stalls (world/marketFine.ts): there once the crown is. */
+  readonly needles: Promise<THREE.Material>;
 
   /** `bulbs`: the lights on the tree (x, y, z each), in its own frame, the first `strung` of them on one string. */
   constructor(private fir: Fir, bulbs: Float32Array, strung: number, precompile: (root: THREE.Object3D) => unknown) {
     const baubles = new Float32Array(fir.baubles.at.flatMap((b) => [b.x, b.y, b.z, b.w]));
     const from = { limbs: fir.spots.limbs, bulbs, strung, baubles };
-    void beside(from).catch(() => here(from)).then(async (g) => {
+    this.needles = beside(from).catch(() => here(from)).then(async (g) => {
       const geometry = new THREE.BufferGeometry();
       geometry.setAttribute('position', new THREE.BufferAttribute(g.position, 3));
       geometry.setAttribute('normal', new THREE.BufferAttribute(g.normal, 3));
@@ -96,6 +98,7 @@ export class FirFine {
       reflectionSkips.objects.add(mesh);
       await precompile(mesh);
       this.ready = true;
+      return mesh.material as THREE.Material;
     });
   }
 
