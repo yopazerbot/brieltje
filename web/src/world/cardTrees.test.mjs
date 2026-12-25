@@ -26,9 +26,10 @@ test('every kind of crown is finite, within its triangle budget, its cards insid
     // The crown stays within its design: 1 across (with lumps), HEIGHT up and down from its middle.
     assert.ok(box.max.y <= HEIGHT[kind] * 1.2 + 0.15 && box.min.y >= -HEIGHT[kind] * 1.3, `kind ${kind} height ${box.min.y}..${box.max.y}`);
     assert.ok(Math.max(-box.min.x, box.max.x, -box.min.z, box.max.z) <= 1.45, `kind ${kind} width`);
-    // A near crown's wood down to its branchlets (drawn within some sixty metres); a far one's limbs only, or none.
+    // A near crown's wood down to its branchlets (drawn within some sixty metres); a far one's limbs only, or none. A magnolia
+    // (a model's own tree, one or two in all) has real shoots with their buds where the others have cards of twigs.
     if (!far) assert.ok(branches, `kind ${kind} has branches`);
-    if (branches) assert.ok(finite(branches, 'position') && branches.index.count / 3 <= (far ? 320 : 5000), `kind ${kind} ${far ? 'far' : 'near'}: ${branches.index.count / 3} wood triangles`);
+    if (branches) assert.ok(finite(branches, 'position') && branches.index.count / 3 <= (far ? 320 : kind === Kind.Magnolia ? 13000 : 5000), `kind ${kind} ${far ? 'far' : 'near'}: ${branches.index.count / 3} wood triangles`);
   }
 });
 

@@ -5,8 +5,8 @@ import { fork, onShoot, shoot, tube, type Growth, type Shoot } from './treeSkele
  * The trees on Medium and up, by kind, built from leaf cards round real branches (world/leafCards.ts paints
  * the cards): oaks, limes and beeches with broad, lumpy crowns on a few big limbs; birches, narrow, their
  * twigs hanging; Lombardy poplars, tall narrow columns on a straight stem; spruces, a cone of drooping
- * fronds in tiers up a trunk that runs to the tip (the wood round the Sparrenhof); and fruit trees in the
- * gardens, low and wide on a short trunk.
+ * fronds in tiers up a trunk that runs to the tip (the wood round the Sparrenhof); fruit trees in the
+ * gardens, low and wide on a short trunk; and a magnolia, several grey limbs out of one foot (a model's own tree only).
  *
  * Each crown is made once per kind (two broad-leaved ones) in its own units, 1 across and `HEIGHT` up from
  * its middle, and every tree of that kind is a copy (an instance), turned, leaning and stretched to its size:
@@ -46,17 +46,17 @@ export function sprayRect(kind: number): [number, number, number] {
 /** The bark picture's halves in u (tools/bark.py): furrowed bark and birch, each once round without the gutters at its sides (32 of 2048). */
 export const BARK_U: Record<'bark' | 'birch', [number, number]> = { bark: [1 / 64, 31 / 64], birch: [33 / 64, 63 / 64] };
 
-export const Kind = { Broad: 0, Birch: 1, Poplar: 2, Spruce: 3, Fruit: 4 } as const;
+export const Kind = { Broad: 0, Birch: 1, Poplar: 2, Spruce: 3, Fruit: 4, Magnolia: 5 } as const;
 export type Kind = (typeof Kind)[keyof typeof Kind];
-export const KINDS = 5;
+export const KINDS = 6;
 /** Each kind's crown, half its height where its radius is 1. */
-export const HEIGHT = [1.15, 1.7, 4, 2.6, 0.75];
+export const HEIGHT = [1.15, 1.7, 4, 2.6, 0.75, 0.8];
 /** Where the trunk meets the crown (and the trunk's own copy ends), up from the crown's middle in its units. */
-export const FORK = [-0.62, -1.0, -3.5, -2.35, -0.42];
+export const FORK = [-0.62, -1.0, -3.5, -2.35, -0.42, -0.7];
 /** How thick the stem is where it leaves the trunk (radius, in the crown's units): the trunk's copy takes its girth from it (world/surroundings.ts). */
-export const TOP = [0.04, 0.042, 0.075, 0.07, 0.058];
+export const TOP = [0.04, 0.042, 0.075, 0.07, 0.058, 0.017];
 /** The trunks' shapes: furrowed bark, a poplar's grey, a spruce's red-brown, a birch's white. */
-export const TRUNK_OF = [0, 3, 1, 2, 0];
+export const TRUNK_OF = [0, 3, 1, 2, 0, 1];
 export const TRUNKS = 4;
 
 type V = THREE.Vector3;
@@ -261,6 +261,7 @@ const GREEN: Record<Kind, string> = {
   [Kind.Poplar]: '#667a45',
   [Kind.Spruce]: '#37452f',
   [Kind.Fruit]: '#6a7a44',
+  [Kind.Magnolia]: '#5e7440',
 };
 export const BARK: string[] = ['#8f8476', '#a7a49a', '#80614f', '#c6c1b8'];
 /** The bare twigs' colour by kind: an oak's, lime's or beech's grey-brown, a birch's purple-brown, a fruit tree's, a poplar's. */
@@ -270,6 +271,7 @@ const TWIG: Record<Kind, string> = {
   [Kind.Poplar]: '#5b5850',
   [Kind.Spruce]: '#56504a',
   [Kind.Fruit]: '#5a5148',
+  [Kind.Magnolia]: '#6a655b',
 };
 
 /** The light and shade inside a crown: dark deep in it, a little darker underneath; `open` how much light gets in. */
@@ -306,7 +308,7 @@ function woodOf(d: Dress, kind: Kind, far: boolean): Parts {
   for (const s of d.wood) {
     // The far crown: the stem and the limbs, every other one where there are many, with one bend in each.
     if (far && (s.level > 1 || (s.level === 1 && many && n++ % 2))) continue;
-    const own = s.level === 0 || d.barkU === BARK_U.bark;
+    const own = s.level === 0 || d.barkU !== BARK_U.birch;
     const sides = far ? (s.level === 0 ? 4 : 3) : s.level === 0 ? 7 : s.level === 1 ? (many ? 4 : 5) : 3;
     const last = s.points.length - 1;
     const keep = !far ? null : s.level === 0 ? [0, last >> 2, last >> 1, last] : [0, last >> 1, last];
@@ -465,6 +467,64 @@ function birchCrown(seed: number, far: boolean): CardCrown {
   return { cards: leaves.geometry(), branches: woodOf(d, kind, far).geometry(), twigs: twigs.geometry() };
 }
 
+/**
+ * A magnolia: a handful of smooth grey limbs out of one short foot, leaning out from low down and rising, wider than it is
+ * high. Its wood is sparse and thick to the end, every shoot turning up like the arm of a candlestick with a fat bud on it,
+ * which stays all winter: real wood near the eye, with few cards of fine twigs. Its leaves are large.
+ */
+const SMOOTH: [number, number] = [36 / 64, 52 / 64]; // its bark: the pale even half of the bark's picture, in its own colour
+function magnoliaCrown(seed: number, far: boolean): CardCrown {
+  const kind = Kind.Magnolia;
+  const h = HEIGHT[kind];
+  const d = grownOnce(`${kind}`, () => {
+    const rand = random(seed);
+    // Broad from low down, a flat dome on top.
+    const g: Growth = { rand, inside: (p) => Math.pow(Math.hypot(p.x, p.z) / 0.96, 2.2) + Math.pow(Math.abs(p.y) / h, 3) <= 1 };
+    const stem = shoot(g, v3(0, FORK[kind] - 0.12, 0), v3(0.05, 1, 0.02), 0.26, 0.0225, 0.017, 3, 0.05, 0.05, 0); // thicker than its trunk, which stands inside it
+    const limbs = fork(g, stem, { count: 7, from: 0.36, angle: [1.15, 0.3], length: [1.3, 1.3], steps: 8, wander: 0.24, tropism: 0.06, thick: 0.56, tip: 0.0024, fill: 1.02 });
+    const branches = limbs.flatMap((s) => fork(g, s, { count: 6, from: 0.16, angle: [1.0, 0.5], length: [0.62, 0.28], steps: 4, wander: 0.27, tropism: 0.08, thick: 0.56, tip: 0.0021, fill: 1.03 }));
+    const ends = branches.flatMap((s) => fork(g, s, { count: 5, from: 0.22, angle: [0.95, 0.5], length: [0.3, 0.16], steps: 2, wander: 0.17, tropism: 0.22, thick: 0.6, tip: 0.0014, fill: 1.06 }));
+    const small = ends.flatMap((s) => fork(g, s, { count: rand() < 0.35 ? 2 : 1, from: 0.3, angle: [0.9, 0.6], length: [0.11, 0.07], steps: 1, wander: 0.1, tropism: 0.4, thick: 0.75, tip: 0.0012, fill: 1.2 }));
+    // The buds: a shoot's last finger's length swells and comes to a point.
+    for (const s of [...limbs, ...branches, ...ends, ...small]) {
+      const n = s.points.length;
+      const way = s.points[n - 1].clone().sub(s.points[n - 2]).normalize();
+      const at = s.points[n - 1].clone();
+      const size = 0.75 + rand() * 0.5;
+      s.points.push(at.clone().addScaledVector(way, 0.0045 * size), at.clone().addScaledVector(way, 0.0125 * size));
+      s.radii.push(0.0025 * size, 0.0003);
+    }
+    return { h, shape: ellipsoid(h), wood: [stem, ...limbs, ...branches, ...ends, ...small], bark: new THREE.Color('#847c6e'), barkU: SMOOTH, thin: 0.006 };
+  });
+  const rand = random(seed + 7);
+  const shape = d.shape;
+  const shade = shading(h, 0.4);
+  const leaves = new Parts();
+  const twigs = new Parts();
+  const rect = sprayRect(Spray.Broad);
+  const twigRect = sprayRect(Twig.Broad);
+  const green = new THREE.Color(GREEN[kind]);
+  const size = far ? 0.6 : 0.36;
+  const clump = (at: V, n: number) => {
+    for (let i = 0; i < n; i++) {
+      const base = at.clone().add(anyway(rand).multiplyScalar(size * 0.35)).multiplyScalar(0.97);
+      base.y = Math.max(base.y, -0.6 * h); // none in the grass
+      const along = shape.normal(base).multiplyScalar(0.7).add(anyway(rand).multiplyScalar(0.55)).add(v3(0, 0.2, 0)).normalize();
+      const s = size * (0.8 + rand() * 0.4);
+      card(leaves, base.addScaledVector(along, -s * (far ? 0.75 : 0.45)), along, crossing(along, rand), s, s, rect, green.clone().multiplyScalar(0.86 + rand() * 0.28), shape, shade);
+    }
+  };
+  for (const s of d.wood) {
+    const tip = s.points[s.points.length - 1];
+    if (s.level === 2) {
+      twigsOn(twigs, s, far ? [0.35, 0.95] : [0.62, 1], far ? 0.42 : 0.13, kind, twigRect, d, rand, 0.2, 0.3);
+      clump(tip, far ? 2 : 1);
+      clump(onShoot(s, 0.5).at, 1);
+    } else if (s.level === 3 && !far) clump(tip, 1);
+  }
+  return { cards: leaves.geometry(), branches: woodOf(d, kind, far).geometry(), twigs: twigs.geometry() };
+}
+
 /** A Lombardy poplar: a straight stem to the top, branches all the way up it, steep and close along it, each with its own: a narrow column, bare a broom. */
 function poplarCrown(seed: number, far: boolean): CardCrown {
   const kind = Kind.Poplar;
@@ -576,6 +636,7 @@ export function cardCrown(kind: Kind, variant: number, far: boolean): CardCrown 
   const seed = 1000 + kind * 7919 + variant * 104729;
   if (kind === Kind.Broad || kind === Kind.Fruit) return broadCrown(seed, far, kind, variant);
   if (kind === Kind.Birch) return birchCrown(seed, far);
+  if (kind === Kind.Magnolia) return magnoliaCrown(seed, far);
   if (kind === Kind.Poplar) return poplarCrown(seed, far);
   return spruceCrown(seed, far);
 }
@@ -674,7 +735,7 @@ export function bushCards(height: number, n: number, seed: number): THREE.Buffer
 }
 
 /** How many shapes each kind has (the broad-leaved trees three, so neighbours differ). */
-export const VARIANTS = [3, 1, 1, 1, 1];
+export const VARIANTS = [3, 1, 1, 1, 1, 1];
 
 /**
  * A trunk of a kind, 1 high, from the ground to where it meets the crown: 0.1 across at its flared foot, 0.065
@@ -806,6 +867,9 @@ export function crownFit(kind: Kind, t: TreeSpot, crownR: number, wood: boolean)
   } else if (kind === Kind.Fruit) {
     radius = THREE.MathUtils.clamp(crownR, 1.6, 4);
     half = Math.min(t.h * 0.38, radius * 0.8);
+  } else if (kind === Kind.Magnolia) {
+    radius = THREE.MathUtils.clamp(crownR, 1.6, 5);
+    half = t.h / 2; // from the ground up
   } else {
     radius = crownR;
     half = Math.min(t.h * 0.75, Math.max(crownR * 2.2, t.h * 0.6)) * 0.6;
