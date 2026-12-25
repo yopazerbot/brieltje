@@ -48,15 +48,15 @@ GROUND = json.loads((ROOT / "web/src/data/house_shell.json").read_text(encoding=
 
 # --- the looks: one constant each, so a colour changes in one line --------------------------------------------------
 # (a tint lies over a picture with a colour of its own: the slats' is brown, the gravel's sand, the micro-cement's a warm grey)
-SLAT = "#dde2ee"    # the upright slats, brown as in the reference images (black boards: "#4a5668")
+SLAT = "#cadaf4"    # the upright slats, brown as in the reference images (black boards: "#4a5668")
 SLATS = ["#9c7a5f", "#906e54", "#a58468", "#86644c"]  # one by one, in the finer file (black boards: "#2b2a29", "#262524", "#302f2d", "#232221")
-RENDER = "#eeecea"  # the pale greige render, over the micro-cement's clouds
+RENDER = "#dbd9d8"  # the greige render, over the micro-cement's clouds
 BLACK = "#1c1c1e"   # window frames, panels, the roofs' edges
 STEEL = "#2f2a27"   # the big pane's splayed steel frame at the front
 DOOR = "#26272a"
 SLABS = "#dededf"   # the terrace, one light grey slab
 STRIP = "#75706e"   # the concrete along the lane, darker: a shade over the terrace's
-DRIVE = "#cbc0c6"   # fine gravel, a warm pinkish grey
+DRIVE = "#a7a9b2"   # fine gravel, a brown beige
 CHIPPINGS = "#8896ac"  # the flat roofs: dark grey
 FOOT = "#201f1e"    # the dark line at the walls' feet
 
@@ -194,6 +194,12 @@ def weather(p):
     return (c, c * (1 - .004 * foot), c * (1 - .02 * foot))
 
 
+def rendered(p, n):
+    """That on a wall facing `n`: a wall towards the sun (the lane, the side with the door) a tone deeper and greyer, or it reads as cream in full sun and the shaded ones as mud."""
+    sun = min(1.0, max(0.0, n[0] - n[1]))
+    return tuple(c * (1 - k * sun) for c, k in zip(weather(p), (.23, .205, .165)))
+
+
 class House:
     def __init__(self, meshes):
         self.meshes = meshes
@@ -307,12 +313,12 @@ class House:
                     continue
                 q = [(s0, ya), (s1, ya), (s1, yb), (s0, yb)]
                 pts = [W(*c) for c in q]
-                self.poly("vh_render", pts, N3, [weather(p) for p in pts], uv=[U(*c) for c in q])
+                self.poly("vh_render", pts, N3, [rendered(p, N3) for p in pts], uv=[U(*c) for c in q])
         for s0, s1, ya, yb, r in holes:
             for q, facing in (([(s0, ya, 0), (s0, ya, r), (s0, yb, r), (s0, yb, 0)], T3), ([(s1, ya, 0), (s1, ya, r), (s1, yb, r), (s1, yb, 0)], (-T3[0], -T3[1], 0)),
                               ([(s0, yb, 0), (s1, yb, 0), (s1, yb, r), (s0, yb, r)], (0, 0, -1))):
                 pts = [W(*c) for c in q]
-                self.poly("vh_render", pts, facing, [weather(p) for p in pts], uv=[U(c[0] + c[2], c[1]) for c in q])
+                self.poly("vh_render", pts, facing, [rendered(p, facing) for p in pts], uv=[U(c[0] + c[2], c[1]) for c in q])
         if name:
             self.named(name, a, b, N3)
         return wall
@@ -365,7 +371,7 @@ class House:
             self.poly("vh_trim", [W(panel[0], y0, depth - .03), W(panel[1], y0, depth - .03), W(panel[1], y1, depth - .03), W(panel[0], y1, depth - .03)], N3, BLACK)
             g0, g1 = (panel[1], s1) if panel[0] <= s0 + 1e-6 else (s0, panel[0])
             ribs.append({"wall": wall_name, "p": [round(c, 3) for c in W(panel[0], y0, depth - .03)], "q": [round(c, 3) for c in W(panel[1], y1, depth - .03)], "out": [round(N3[0]), round(N3[1])]})
-        self.poly("vh_panes_plain_small", [W(g0, y0, depth), W(g1, y0, depth), W(g1, y1, depth), W(g0, y1, depth)], N3)
+        self.poly("vh_glass_plain_small", [W(g0, y0, depth), W(g1, y0, depth), W(g1, y1, depth), W(g0, y1, depth)], N3)
         p, q = W(g0, 0), W(g1, 0)
         panes.append({"id": name, "a": [round(c, 3) for c in p[:2]], "b": [round(c, 3) for c in q[:2]], "out": [round(N3[0]), round(N3[1])], "y0": y0, "y1": y1, "depth": depth})
         f = .045
@@ -379,7 +385,7 @@ class House:
 
     # --- out -------------------------------------------------------------------------------------------------------
     def material(self, name, spec):
-        """One material a look: two meshes that share theirs (the two kinds of glass) get the same one."""
+        """One material a look: two meshes that share theirs (the panes and the roof light) get the same one."""
         if name in bpy.data.materials:
             return bpy.data.materials[name]
         mat = bpy.data.materials.new(name)
@@ -473,17 +479,16 @@ MESHES = {
     "vh_edge": {"tint": "#ffffff", "rough": .5},  # what the snow lies on: the roofs' edges, the garden wall's top
     "vh_glass": {"tint": "#3f4a4b", "rough": .2, "metal": .2},
     "vh_glass_plain_small": {"tint": "#3f4a4b", "rough": .2, "metal": .2, "as": "vh_glass"},
-    "vh_panes_plain_small": {"tint": "#7d8890", "rough": .06, "metal": .65, "as": "vh_panes"},  # upstairs: no room to see, only the sky in them
     "vh_plain_small": {"tint": "#ffffff", "rough": .6},
     "vh_leaves_plain_small": {"tint": "#ffffff", "rough": .75},
-    "vh_hedge_plain_small": {"texture": "hedge", "tint": "#8fa35c"},
+    "vh_hedge_plain_small": {"texture": "hedge", "tint": "#8cb874"},
 }
 # What the lamps and the windows shine on in the evening, and the metres a texel of the picture of their light
 # (tools/house_light.py) covers there, before it is fitted; the picture's size (its right half has the daylight).
 LIT = {"vh_render": .06, "vh_slabs": .05, "vh_gravel": .07, "vh_roof": .16}
 LIGHT_SIZE = (1024, 1024)  # the house's own walls in its upper half, the rooms behind the panes in the lower (tools/field_house_fine.py)
 # How much light each of them throws back (linear red, green, blue).
-TONES = {"vh_render": (.47, .44, .39), "vh_slabs": (.55, .55, .55), "vh_gravel": (.3, .24, .19), "vh_roof": (.1, .1, .1), "hf_rooms": (.55, .52, .47), "strips": (.45, .42, .38)}
+TONES = {"vh_render": (.36, .335, .3), "vh_slabs": (.55, .55, .55), "vh_gravel": (.205, .183, .152), "vh_roof": (.1, .1, .1), "hf_rooms": (.55, .52, .47), "strips": (.45, .42, .38)}
 
 
 def unlit(name, pts, n):
@@ -562,17 +567,17 @@ def band(a, b, out):
     h.render(None, a, b, out, SOFFIT, BAND + .01)
 
 
-for a, b, out in (((LEN, 0), (PANEW, 0), (0, -1)), ((PANEW, 0), (PANEW, STEP), (-1, 0)), ((PANEW, STEP), (OVER, STEP), (0, -1)), ((OVER, STEP), (OVER, DEP - ROUND), (-1, 0)),
-                  ((OVER + ROUND, DEP), (LEN, DEP), (0, 1)), ((LEN, DEP), (LEN, 0), (1, 0))):
+for a, b, out in ((LEN, 0), (PANEW, 0), (0, -1)), ((PANEW, 0), (PANEW, STEP), (-1, 0)), ((PANEW, STEP), (OVER, STEP), (0, -1)), ((OVER, STEP), (OVER, DEP - ROUND), (-1, 0)):
     band(a, b, out)
-run = h.run
-for i, (p, q) in enumerate(zip(ARC, ARC[1:])):  # the round corner, smooth
+for i, (p, q) in enumerate(zip(ARC, ARC[1:])):  # the round corner, smooth: the render's clouds go on over it from the one side to the other
     way = lambda c: ((c[0] - OVER - ROUND) / ROUND, (c[1] - DEP + ROUND) / ROUND, 0)
     step = ROUND * math.pi / 2 / (len(ARC) - 1)
     pts = [(*p, SOFFIT), (*q, SOFFIT), (*q, BAND + .01), (*p, BAND + .01)]
-    h.poly("vh_render", pts, way(((p[0] + q[0]) / 2, (p[1] + q[1]) / 2)), [weather(c) for c in pts],
-           uv=[((run + (i + k) * step) * .42, y * 1.9) for k, y in ((0, SOFFIT), (1, SOFFIT), (1, BAND), (0, BAND))], normals=[way(p), way(q), way(q), way(p)])
+    h.poly("vh_render", pts, way(((p[0] + q[0]) / 2, (p[1] + q[1]) / 2)), [rendered(c, way(c)) for c in pts],
+           uv=[((h.run + (len(ARC) - 1 - i - k) * step) * .42, y * 1.9) for k, y in ((0, SOFFIT), (1, SOFFIT), (1, BAND + .01), (0, BAND + .01))], normals=[way(p), way(q), way(q), way(p)])
 h.run += ROUND * math.pi / 2
+for a, b, out in ((OVER + ROUND, DEP), (LEN, DEP), (0, 1)), ((LEN, DEP), (LEN, 0), (1, 0)):
+    band(a, b, out)
 
 
 def under(p):
@@ -683,9 +688,18 @@ def from_world(points):
     return [(x - A.x, A.y - z) for x, z in points]
 
 
+def bent(points, n=4):
+    """A line in one curve through `points` (Catmull-Rom), `n` pieces between each two."""
+    P = [points[0], *points, points[-1]]
+    out = []
+    for a, b, c, d in zip(P, P[1:], P[2:], P[3:]):
+        out += [tuple(.5 * (2 * b[k] + (c[k] - a[k]) * t + (2 * a[k] - 5 * b[k] + 4 * c[k] - d[k]) * t * t + (3 * b[k] - a[k] - 3 * c[k] + d[k]) * t ** 3) for k in (0, 1)) for t in (i / n for i in range(n))]
+    return out + [points[-1]]
+
+
 # Warm fine gravel before the front, its edge on the lawn in one long curve, and on past the side door as a narrow strip.
 DRIVE_RING = from_world([(-18.0, 11.86), (-17.41, 12.2), (-16.38, 12.44), (-15.15, 12.87), (-14.04, 13.4), (-13.08, 13.94), (-12.44, 14.35), (-12.09, 14.74), (-11.95, 15.13), (-11.93, 15.42), (-11.99, 15.74),
-                         (-5.0, 15.74), (-5.02, 14.0), (-5.0, 12.4), (-4.77, 11.2), (-4.49, 10.05), (-4.6, 9.1), (-5.05, 8.3), (-5.5, 7.6), (-5.5, -3.18), (-6.0, -3.18), (-6.0, 11.9), (-12.0, 11.9), (-12.0, 11.0),
+                         *bent([(-5.0, 15.74), (-5.02, 14.0), (-4.95, 12.5), (-4.75, 11.2), (-4.58, 10.05), (-4.65, 9.0), (-5.0, 8.0), (-5.35, 7.1), (-5.5, 6.0)]), (-5.5, -3.18), (-6.0, -3.18), (-6.0, 11.9), (-12.0, 11.9), (-12.0, 11.0),
                          (-16.05, 11.0), (-16.05, 11.5), (-14.55, 11.5), (-14.55, 11.8), (-18.0, 11.8)])
 warm = linear(DRIVE)
 
@@ -734,7 +748,7 @@ for s in (-1, 1):
 # The lawn, mown in stripes along the house, up to the main house's hedge and to the lane's slabs; nothing of the meadow grows in it.
 LAWN_RING = [(-25.0, 15.74), (-3.05, 15.74), (-3.05, -15.5), (-25.0, -15.5)]
 # The hedge and the small tree in plain shapes: a box of leaves with loose ones round it, pale stems, a crown of clusters.
-LEAVES = {"tree": ("#4a5a37", "#93a274"), "hedge": ("#3f5a23", "#a6bb57")}
+LEAVES = {"tree": ("#4a5a37", "#93a274"), "hedge": ("#3a5524", "#8a9c4e")}
 
 
 def mix(kind, t):
@@ -769,10 +783,16 @@ for points, r0, r1 in green.STEMS:
             o = Vector((tu, tv, 0))
             h.poly("vh_leaves_plain_small", [tuple(o + Vector(a) + q * ra), tuple(o + Vector(a) + w * ra), tuple(o + Vector(b) + w * rb), tuple(o + Vector(b) + q * rb)], tuple(q + w), [linear("#b9ab95")] * 4,
                    normals=[tuple(q), tuple(w), tuple(w), tuple(q)])
-for p, way, size, tone in green.tree_leaves(5, .115):
+for a, _, c in green.twigs()[::2]:  # half of its twigs, a flat strip each: what is left of the crown in winter
+    o, way = Vector((tu, tv, 0)), (Vector(c) - Vector(a)).normalized()
+    side = way.cross(Vector(green.outwards(c))).normalized() * .006
+    h.poly("vh_leaves_plain_small", [tuple(o + Vector(a) + side), tuple(o + Vector(c) + side * .4), tuple(o + Vector(c) - side * .4), tuple(o + Vector(a) - side)], green.outwards(c), [linear("#8f8069")] * 4)
+crown = green.tree_leaves(5, .115)  # the last in their mesh: the game leaves out as many as the date has let fall
+for p, way, size, tone in crown:
     leaf((p[0] + tu, p[1] + tv, p[2]), way, size, mix("tree", tone), green.outwards(p), .5)
 garden = {
     "floor": [list(wpt(*p)) for p in FLOOR],  # indoors: no fallen leaves there
+    "crown": 2 * len(crown),  # triangles, the last ones of vh_leaves_plain_small
     "lawns": [{"a": 90, "w": .525, "p": [LAWN_RING]}],  # the way its stripes run (degrees from the x axis) and how broad one is
     "trunk": {"x": wpt(*green.TREE)[0], "z": wpt(*green.TREE)[1], "h": 2.9, "r": 1.15},
     "plants": [{"kind": 1, "x": -19.7, "z": 10.85, "h": .82, "w": 1.25, "turn": .4, "tone": .5}, {"kind": 1, "x": -20.75, "z": 10.95, "h": .74, "w": 1.15, "turn": 2.1, "tone": .35},
@@ -812,7 +832,7 @@ data = {
     "ribs": ribs,
     "site": {"table": TABLE, "wall": [WU0, WU1, WV0, WV1, WALL], "screen": list(SCREEN), "pump": [LEN + .15, LEN + .5, 12.8, 13.8, .86], "terrace": list(TER),
              "drive": [[round(c, 3) for c in p] for p in DRIVE_RING], "strip": [[round(c, 3) for c in p] for p in STRIP_RING], "hedge": list(green.HEDGE), "tree": list(green.TREE)},
-    "light": {"size": list(LIGHT_SIZE), "skyRoot": True, "tones": TONES, "fine": ["hf_rooms"], "out": ["vh_glass", "vh_glass_plain_small", "vh_panes_plain_small", "vh_plain_small", "vh_wood_plain_small", "vh_hedge_plain_small", "vh_leaves_plain_small"], "lamps": LAMPS, "street": STREET, "windows": WINDOWS},
+    "light": {"size": list(LIGHT_SIZE), "skyRoot": True, "tones": TONES, "fine": ["hf_rooms"], "out": ["vh_glass", "vh_glass_plain_small", "vh_plain_small", "vh_wood_plain_small", "vh_hedge_plain_small", "vh_leaves_plain_small"], "lamps": LAMPS, "street": STREET, "windows": WINDOWS},
 }
 DATA_OUT.write_text(json.dumps(data, indent=1) + "\n", encoding="utf-8", newline="\n")
 GARDEN_OUT.write_text(json.dumps(garden, separators=(",", ":")) + "\n", encoding="utf-8", newline="\n")

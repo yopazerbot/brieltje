@@ -4,8 +4,10 @@ import type { FrontPlant } from './frontGardens';
 import { glassOnModel } from './glassLook';
 import type { GroundShade } from './groundShade';
 import type { GrassData, Surroundings } from './houseData';
+import { leavesLeft } from './leafFall';
 import { claimModelGround } from './modelGround';
 import { noGlare } from './noGlare';
+import { dayNow, leafYear } from './season';
 import { snowOnModel, snowy } from './snowCover';
 import type { Tiles } from './tiles';
 
@@ -19,8 +21,8 @@ import type { Tiles } from './tiles';
  * with it in place. The fine pieces for computers come near by (tools/field_house_fine.py, world/houseFine.ts).
  */
 
-/** Its floor's outline, and its garden: the lawn in the mower's stripes, the small tree's trunk, the shrubs by the garden wall (the tree and the hedge themselves are in the model). */
-export const FIELD_GARDEN = garden as unknown as { floor: number[][]; lawns: GrassData['lawns']; trunk: Surroundings['trees'][number]; plants: FrontPlant[] };
+/** Its floor's outline, and its garden: the lawn in the mower's stripes, the small tree's trunk, the shrubs by the garden wall (the tree and the hedge themselves are in the model). `crown`: how many triangles the tree's leaves are. */
+export const FIELD_GARDEN = garden as unknown as { floor: number[][]; crown: number; lawns: GrassData['lawns']; trunk: Surroundings['trees'][number]; plants: FrontPlant[] };
 
 /** Metres: beyond this the picnic table isn't drawn. */
 const SMALL = 120;
@@ -57,6 +59,10 @@ export async function fieldHouse(load: (url: string) => Promise<THREE.Object3D>,
     if (mesh.name === 'vh_edge') snowy(mesh.material); // the roofs' thin edges, the garden wall's top
     if (/^vh_(leaves|hedge)/.test(mesh.name)) snowy(mesh.material, { amount: 0.8, steep: true });
     if (mesh.name === 'vh_plain_small') small.push(mesh);
+    if (mesh.name === 'vh_leaves_plain_small') { // the small tree's leaves come last in it: as many as the date has left
+      const { crown } = FIELD_GARDEN;
+      mesh.geometry.setDrawRange(0, mesh.geometry.index!.count - 3 * (crown - leavesLeft(crown, leafYear(dayNow()).bare)));
+    }
   });
   snowOnModel(model);
   glassOnModel(model);

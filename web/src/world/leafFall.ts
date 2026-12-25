@@ -6,6 +6,9 @@
  * and the catkins stand. Plain arrays, for the test.
  */
 
+/** How many of a crown's `triangles`, two a leaf, are still drawn with the year this `bare`: for leaves that lie in their shape in no order. */
+export const leavesLeft = (triangles: number, bare: number): number => 2 * Math.round((triangles / 2) * (1 - bare));
+
 /** Whether a corner is a yellow leaf's: brighter than a twig, and yellower than a catkin (linear colour). */
 export const isLeaf = (r: number, g: number, b: number): boolean => r > 0.15 && g < r * 0.82 && b < r * 0.28;
 

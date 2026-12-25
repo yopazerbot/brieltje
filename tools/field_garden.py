@@ -76,7 +76,7 @@ def outwards(p):
 
 
 def tree_leaves(each, size, seed=5, part=1):
-    """(place, way, length, tone 0 to 1) of the crown's leaves: `each` on every `part`-th twig, over its outer half."""
+    """(place, way, length, tone 0 to 1) of the crown's leaves: `each` on every `part`-th twig, over its outer half. In no order: in autumn the last ones fall first."""
     rnd = random.Random(seed)
     out = []
     for k, (a, b, c) in enumerate(twigs()):
@@ -90,6 +90,7 @@ def tree_leaves(each, size, seed=5, part=1):
             p = tuple(x + rnd.gauss(0, .018 if each > 4 else .05) for x in p)
             depth = min(1.0, max(0.0, (p[2] - 1.5) / 1.35)) * .55 + .45 * min(1.0, math.hypot(p[0], p[1]) / 1.15)
             out.append((p, way, size * rnd.uniform(.72, 1.18), min(1.0, max(0.0, depth + rnd.gauss(0, .16)))))
+    rnd.shuffle(out)
     return out
 
 

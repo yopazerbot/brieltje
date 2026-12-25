@@ -4,7 +4,8 @@ import { clearGlass } from './glassLook';
 import { groundNoise } from './groundNoise';
 import { houseLight } from './houseLight';
 import type { LampSpot } from './lampLight';
-import { dayNow, seasonOn } from './season';
+import { leavesLeft } from './leafFall';
+import { dayNow, leafYear, seasonOn } from './season';
 import { snowy } from './snowCover';
 import { softCut } from './softCut';
 import { SHADOW_LAYER } from './tiles';
@@ -235,6 +236,9 @@ export class HouseFine {
   private readonly time = { value: 0 };
   private readonly plain: { mesh: THREE.Object3D; layers: number }[] = [];
   private readonly festive: THREE.Object3D[] = [];
+  /** A tree's leaves, and the palette's rows that take another colour in autumn */
+  private crown?: THREE.Mesh;
+  private turning: { tone: THREE.Vector4; green: THREE.Color; autumn: THREE.Color }[] = [];
   private readonly middle = new THREE.Vector3();
   private shut?: THREE.Mesh;
   private ready = false;
@@ -253,10 +257,11 @@ export class HouseFine {
   async load(): Promise<void> {
     const { scene } = await new GLTFLoader().loadAsync(this.url);
     scene.updateMatrixWorld(true);
-    let extras: { palette?: Row[]; kinds?: string[]; pane?: Pane; skyRoot?: boolean } = {};
+    let extras: { palette?: Row[]; kinds?: string[]; pane?: Pane; skyRoot?: boolean; turns?: Record<string, string> } = {};
     scene.traverse((o) => { if (o.userData.palette) extras = o.userData; });
     const { palette = [], kinds = [], pane = [0.05, 0.05, '#dfe9e8'], skyRoot } = extras;
     const look = this.looks(palette, kinds, pane);
+    this.turning = Object.entries(extras.turns ?? {}).map(([row, autumn]) => ({ tone: look.tone[+row], green: new THREE.Color(palette[+row][0]), autumn: new THREE.Color(autumn) }));
     if (extras.pane) look.glass.defines = { ...look.glass.defines, GLASS_SOFT: '' }; // large ones one stands close to (world/glassLook.ts)
     const meshes: THREE.Mesh[] = [];
     scene.traverse((o) => { if ((o as THREE.Mesh).isMesh) meshes.push(o as THREE.Mesh); });
@@ -276,6 +281,7 @@ export class HouseFine {
       mesh.receiveShadow = !glass;
       if (cut) mesh.customDepthMaterial = look.depth;
       if (mesh.name.startsWith('hf_xmas')) this.festive.push(mesh);
+      if (mesh.name === 'hf_crown_cut') this.crown = mesh;
       mesh.userData.ignoreRay = true; // what one walks and shoots against are the model's own blocks
       mesh.raycast = () => {};
       this.group.add(mesh);
@@ -298,8 +304,17 @@ export class HouseFine {
   }
 
   private season(): void {
-    const on = seasonOn(dayNow()).christmas;
+    const day = dayNow();
+    const on = seasonOn(day).christmas;
     for (const m of this.festive) m.visible = on;
+    // A tree of its own turns and loses its leaves as the others do: they lie in no order, so the first ones are any.
+    const { turn, bare } = leafYear(day);
+    for (const { tone, green, autumn } of this.turning) {
+      tone.set(green.r + (autumn.r - green.r) * turn, green.g + (autumn.g - green.g) * turn, green.b + (autumn.b - green.b) * turn, tone.w);
+    }
+    if (!this.crown) return;
+    this.crown.visible = bare < 1;
+    this.crown.geometry.setDrawRange(0, leavesLeft(this.crown.geometry.index!.count / 3, bare) * 3);
   }
 
   private looks(palette: Row[], kinds: string[], [mirror, tint, colour]: Pane) {
@@ -340,7 +355,7 @@ export class HouseFine {
     };
     depth.customProgramCacheKey = () => 'houseFineDepth';
     const within: THREE.Material[] = [];
-    return { solid, cut, glass, depth, indoors: (leaves: boolean) => (within[+leaves] ??= leaves ? softCut(make(true, true)) : make(false, true)) };
+    return { tone, solid, cut, glass, depth, indoors: (leaves: boolean) => (within[+leaves] ??= leaves ? softCut(make(true, true)) : make(false, true)) };
   }
 
   /** Each frame: `on` where the preset draws them (Medium and up); `night` 0 (day) to 1. */

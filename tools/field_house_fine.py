@@ -325,11 +325,17 @@ for p, way, size, tone in green.tree_leaves(50, .054):  # small ones: flat, two 
     p, way, face = foot + K3(p), unit(K3(way)), unit(K3(green.outwards(p)))
     side = unit(np.cross(way, face) + np.array([1e-5, 0, 2e-5])) * size * .31
     tip = p + way * size - np.array([0, size * .2, 0])
-    with k.into("things:cut"):
+    with k.into("crown:cut"):  # a mesh of their own, in no order: the game draws as many as the date leaves on the tree
         k.add([p - side, p + side, tip + side, tip - side], [unit(face * .8 + np.array([0, .4, 0]) + q * side / size) for q in (-1, 1, 1, -1)], [(0, .95), (0, 1.05), (.1, 1.05), (.1, .95)],
               [(0, 1, 2), (0, 2, 3)], f"tree{min(4, int(tone * 5))}", raw=True)
 hu0, hu1, hv0, hv1, htop = SITE["hedge"]
-k.cushion(hu0 + .05, hu1 - .05, -.12, htop - .07, hv0 + .05, hv1 - .05, "core", r=.1, seg=2)
+k.cushion(hu0 + .11, hu1 - .11, -.12, htop - .13, hv0 + .11, hv1 - .11, "core", r=.1, seg=2)
+for p, way, size, tone, face in green.hedge_leaves(1700, .125, seed=21):  # darker, flat ones further in, so that no bare core shows between the others
+    p, way, face = K3(p) - unit(K3(face)) * .055, unit(K3(way)), unit(K3(face))
+    side = unit(np.cross(way, face) + np.array([1e-5, 0, 2e-5])) * size * .3
+    with k.into("things:cut"):
+        k.add([p - side, p + side, p + side + way * size, p - side + way * size], [face + np.array([0, .3, 0])] * 4, [(0, .95), (0, 1.05), (.1, 1.05), (.1, .95)],
+              [(0, 1, 2), (0, 2, 3)], f"hedge{min(1, int(tone * 3))}", raw=True)
 for p, way, size, tone, face in green.hedge_leaves(4300, .092):
     leafy(K3(p), K3(way), size, f"hedge{min(4, int(tone * 5))}", K3(face) + np.array([0, .4, 0]), .31)
 
@@ -691,7 +697,10 @@ palette = [[row["color"], KINDS.index(row["kind"]), row["rough"], row["metal"]] 
 A = HOUSE["frame"]["A"]
 # `pane`: three panes thick: how much it mirrors straight on, how much of what is behind it it swallows, its tint. `skyRoot`: the light's picture has the
 # root of the sky's share (web/src/world/houseLight.ts), as little of it reaches a room.
-count, size = write(OUT, parts, {"palette": palette, "kinds": KINDS, "origin": [float(A[0]), float(A[1])], "pane": [.13, .3, "#161b19"], "skyRoot": True})
+# `turns`: rows that take another colour in autumn, the small tree's leaves.
+AUTUMN = ("#74441f", "#96592a", "#b36b2c", "#c98a3a", "#d6a551")
+turns = {row: AUTUMN[i] for i in range(5) for row in [k.palette(f"tree{i}")]}
+count, size = write(OUT, parts, {"palette": palette, "kinds": KINDS, "turns": turns, "origin": [float(A[0]), float(A[1])], "pane": [.13, .3, "#161b19"], "skyRoot": True})
 way = lambda i, pts: [pts[q] for q in ((0, 3, 2, 1) if flipped[i] else (0, 1, 2, 3))]
 flat = [[round(float(c), 4) for q in way(i, pts) for c in (q[0], q[2] + Z0, -q[1])] for i, pts in enumerate(strips)]
 PROBES.write_text(json.dumps({"note": "strips the light tool measures at: four corners in the model's own space, and their places", "through": through, "P": flat,

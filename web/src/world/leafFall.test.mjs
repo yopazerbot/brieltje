@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { isLeaf, withoutFallen } from './leafFall.ts';
+import { isLeaf, leavesLeft, withoutFallen } from './leafFall.ts';
 
 // The hazel's yellow leaves (world/leafFall.ts), on the model as it is served.
 const file = fs.readFileSync(new URL('../../public/models/undergrowth.glb', import.meta.url));
@@ -53,4 +53,11 @@ test('in November some hang still, whole ones', () => {
   };
   const whole = new Set(parts(s[2]));
   for (const n of parts(some)) assert.ok(whole.has(n), `a leaf of ${n} triangles`);
+});
+
+test('a crown whose leaves lie in no order: whole leaves, all in summer, none in winter', () => {
+  assert.equal(leavesLeft(1920, 0), 1920);
+  assert.equal(leavesLeft(1920, 1), 0);
+  for (const bare of [0.1, 0.333, 0.62, 0.999]) assert.equal(leavesLeft(1920, bare) % 2, 0);
+  assert.ok(leavesLeft(1920, 0.62) < leavesLeft(1920, 0.3));
 });
