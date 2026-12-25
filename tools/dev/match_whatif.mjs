@@ -26,11 +26,9 @@
 //   mid=1        red's base of the village's field (--mode village) in the middle of Molenhoek, 550 m from the church
 //                instead of 1.7 km: the flag in the meadow by the road, its cars, bikes and helicopter there too
 //   carrier=0.5  share of a hit's damage the flag's carrier takes
-//   hold=1       a player comes into the team games with the rifle in hand, not the pistol: the beginners who fight with
-//                what they hold (half of them, a guess) then hold that
 import { KINDS } from './match_bots.mjs';
 
-export const KNOBS = ['last', 'lastPace', 'pace', 'quiet', 'quietNear', 'open', 'back', 'backDef', 'defFar', 'truckGoal', 'truckMin', 'togetherAtt', 'guards', 'together', 'parachute', 'dropHeight', 'half', 'nearer', 'flagsIn', 'mid', 'hold', 'carrier'];
+export const KNOBS = ['last', 'lastPace', 'pace', 'quiet', 'quietNear', 'open', 'back', 'backDef', 'defFar', 'truckGoal', 'truckMin', 'togetherAtt', 'guards', 'together', 'parachute', 'dropHeight', 'half', 'nearer', 'flagsIn', 'mid', 'carrier'];
 const web = new URL('../../web/', import.meta.url);
 
 /** Places on the street between the compact field's two stands, by the metres of way from each: [x, z, y]. */
@@ -77,7 +75,6 @@ export async function before(set) {
     v.vehicles.red.bikes.forEach((b, i) => (put(b, MID.bikes[i], 0.834), put(FLAG_BIKES[b.id].park, MID.bikes[i], 0.834)));
     put(v.heli.red, MID.heli, 1.57);
   }
-  if (knob.hold) KINDS.beginner.guns = [['rifle', 0.85], ['shotgun', 0.1], ['sniper', 0.05]];
   if (knob.nearer) {
     const d = Number(knob.nearer);
     const b = f.bases.red;

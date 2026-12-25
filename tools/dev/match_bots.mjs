@@ -1,8 +1,8 @@
 // The players of tools/dev/match_sim.mjs: people of three kinds who play the team games and Zombies on the server's own
 // Game (tools/dev/match_world.mjs), each with their own seeded dice.
 //
-// - A beginner jogs along the road (many don't know the run key), holds the pistol they came with, needs most of a second
-//   to notice and to aim, stands still to shoot, walks into the open and sometimes the wrong way.
+// - A beginner jogs along the road (many don't know the run key), holds the rifle the game hands them at the start, needs
+//   most of a second to notice and to aim, stands still to shoot, walks into the open and sometimes the wrong way.
 // - An average player runs, uses the rifle, steps aside while shooting, sometimes takes cover to mend.
 // - A good player knows every way, picks the gun for the distance, aims at the chest and the head, keeps moving, breaks
 //   off a lost fight, and minds the flag.
@@ -18,7 +18,7 @@ import { dice } from './match_world.mjs';
 export const KINDS = {
   beginner: {
     notice: 0.55, react: 0.6, fitts: [0.32, 0.22], sigma: 0.05, lag: 0.2, settle: 1.1, turn: 3.2, fov: 0.75, run: 0.3, strafe: 0.15, stand: 0.75, cover: 0.08, turnTo: 0.45,
-    guns: [['pistol', 0.52], ['rifle', 0.33], ['shotgun', 0.1], ['sniper', 0.05]], reach: { pistol: 38, rifle: 55, shotgun: 22, sniper: 80 }, wild: 0.3, scope: 0.75, click: 0.34, burst: [5, 14], pause: [0.35, 0.9], nade: 0.02, bike: 0.15, heli: 0.05, car: 0.35, jumps: 0.25, rideHome: 0.25, upAt: 0.35, onHeli: 0.12, ways: [0, 0, 0, 1], lost: 0.25, chase: 0.2, escort: 0.1, rack: 0.03, push: 0.35, steer: 25,
+    guns: [['rifle', 0.85], ['shotgun', 0.1], ['sniper', 0.05]], reach: { pistol: 38, rifle: 55, shotgun: 22, sniper: 80 }, wild: 0.3, scope: 0.75, click: 0.34, burst: [5, 14], pause: [0.35, 0.9], nade: 0.02, bike: 0.15, heli: 0.05, car: 0.35, jumps: 0.25, rideHome: 0.25, upAt: 0.35, onHeli: 0.12, ways: [0, 0, 0, 1], lost: 0.25, chase: 0.2, escort: 0.1, rack: 0.03, push: 0.35, steer: 25,
     roles: [['attack', 0.55], ['defend', 0.2], ['mid', 0.1], ['roam', 0.15]], help: 0.35, shop: 0.4,
   },
   average: {
