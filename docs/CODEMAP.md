@@ -58,6 +58,8 @@ file's opening comment; run it again after adding, moving or removing a module.
 - `web/src/motionBlur.ts`: The motion blur at speed (src/motionBlurPass.ts says when).
 - `web/src/motionBlurPass.ts`: A car or helicopter drawn this frame: where it is, and its size (m); slab: the main rotor (its height and radius).
 - `web/src/music.ts`: Music, made in code like every other sound in the game (no files): a quiet theme on the start screen, and music that follows the Zombies game.
+- `web/src/net/apart.test.mjs`: Nobody is drawn standing in another, nor in you (net/apart.ts).
+- `web/src/net/apart.ts`: Figures standing in one another are drawn nudged apart, and one you walk into steps aside: a crowd at a door looks like people, not one body with eight heads.
 - `web/src/net/avatars.ts`: A player's part in a party game, shown on their figure for everyone: "it" in tag, a seeker in hide and seek.
 - `web/src/net/clear.test.mjs`: node --test src/net/clear.test.mjs
 - `web/src/net/clear.ts`: A foot on its way clears the ground (24 Dec 2026; measured over 24 short scenes: setting off out of a crouch the back foot went 20 cm along the ground at up...
@@ -66,6 +68,8 @@ file's opening comment; run it again after adding, moving or removing a module.
 - `web/src/net/figureFine.test.mjs`: Tests for figureFine, e.g. "the pores and the threads repeat without a seam".
 - `web/src/net/figureFine.ts`: The finest relief of the figures: pores and the lines between them, the softness under the skin, and the threads and the stitches of their clothes (Medium...
 - `web/src/net/figureLook.ts`: The close look of the players' figures, on Medium and up (net/swat.ts fetches it there; Low and phones keep the plain material): skin that light goes into,...
+- `web/src/net/gait.test.mjs`: node --test src/net/gait.test.mjs
+- `web/src/net/gait.ts`: How people step at each pace (Yoshi, 25 Dec 2026: "proper leg movement at all speeds and all movements").
 - `web/src/net/grip.test.mjs`: How a figure holds a long gun (src/net/grip.ts): the left hand comes to where its arm reaches, the gun stays put.
 - `web/src/net/grip.ts`: How a hand holds a gun, in the gun's frame (right, up, back along the barrel; metres): the middle of what it closes round, where the hand points (from wrist...
 - `web/src/net/hairLocks.test.mjs`: Tests for hairLocks, e.g. "a way keeps its direction in two bytes".
@@ -91,6 +95,8 @@ file's opening comment; run it again after adding, moving or removing a module.
 - `web/src/net/runPose.ts`: The body on the run and hands with nothing in them (24 Dec 2026).
 - `web/src/net/seeThrough.test.mjs`: Who is drawn as a thin screen, for a camera behind you (src/net/seeThrough.ts).
 - `web/src/net/seeThrough.ts`: Who stands between the camera and you, or right before the camera, is drawn as a thin screen (25 Dec 2026): filmed from behind, a friend at your back in...
+- `web/src/net/stairs.test.mjs`: Feet on stairs (net/stairs.ts): the risers found where they are, strides of whole treads, landings with the foot on its tread.
+- `web/src/net/stairs.ts`: Feet on stairs and kerbs (Yoshi, 25 Dec 2026: "proper leg movement at all speeds and all movements").
 - `web/src/net/steps.test.mjs`: Tests for steps, e.g. "every step runs, in order, even after one throws".
 - `web/src/net/steps.ts`: Runs a list of steps one by one, each on its own: one that throws is logged by its name and the others still run.
 - `web/src/net/swat.ts`: The players' figures: a rigged, animated person in combat clothes and gear (public/models/player.glb and, the woman, player_woman.glb, fetched when someone...
@@ -1032,6 +1038,10 @@ file's opening comment; run it again after adding, moving or removing a module.
 - `tools/church_access.py`: The church's tower stair and roof walk.
 - `tools/clear_trees.py`: Takes the trees out of the village's and the ring's data that stand in a house, and puts those on a road beside it.
 - `tools/close_walls.py`: Closes the walls a hand-made village house left open (web/public/models/vh_*.glb): after building one, run
+- `tools/cloth_drape.py`: How a garment hangs on somebody who stands: tools/cloth_drape.npz, for tools/crowd.py and everyday.py (its shape) and tools/crowd_maps.py (its folds and the...
+- `tools/cloth_draped.py`: What tools/cloth_drape.py found of how clothes hang, tools/cloth_drape.npz: for the figures' shape and for their pictures.
+- `tools/cloth_form.py`: The form of the clothes near by: rounder where a few faces made corners, and edges as thick as the cloth is.
+- `tools/cloth_hang.py`: Clothes as they hang on a hanger or on a hook: tools/clothes.npz, which tools/home_things.py hangs under a rail (garment) or on a wall (on_a_hook).
 - `tools/cloth_net.py`: The nets of MakeHuman's clothes, for our pictures of them (tools/crowd_layout.py PLACES).
 - `tools/cloth_pack.py`: Lays the pieces of a garment out in a picture of its own, as large as they fit: finds the numbers of PLACES in tools/crowd_layout.py (paste them there;...
 - `tools/cloth_paint.py`: The pictures of the clothes, a garment each, laid out as PLACES in tools/crowd_layout.py says: for tools/crowd_maps.py.
