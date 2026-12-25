@@ -9,7 +9,7 @@ import { spruceShareGlsl } from './cardTrees';
 import { grassWinter } from './groundShade';
 import { bladeReach, GRASS_LOOK_GLSL, LAWN_AT_VERTEX, plotTone, slowTone } from './grassLook';
 import { lawnClumps } from './lawnClumps';
-import { mownShort, mownStripes } from './mownLawn';
+import { mownHere, mownStripes } from './mownLawn';
 import { wet } from './wetGround';
 import { groundNoise } from './groundNoise';
 import { TORN_GLSL } from './edgeTear';
@@ -633,6 +633,7 @@ ${blades ? `          vec4 gtLawn = lawnAt(gtRoot); // as the ground under it: h
           // sinking into snow.
           float gtShort = mix(0.055, 0.04, gtMown);
           float gtClump = smoothstep(0.3, 0.75, gtLawn.x);
+          float gtCut = ${mownHere('gtRoot')};
           float gtTall = (gtShort + (0.30 - gtShort) * gtWild * gtWild * gtWild) * mix(1.0, mix(0.7, 1.6, gtClump), smoothstep(0.12, 0.5, gtWild))
             * (0.85 + 0.3 * gtMake.w) * mix(0.75, 1.0, gtSky) * (1.0 - smoothstep(0.05, 0.45, gtSnow));
           // On a rough plot: domed tussocks, tallest in their middle, and short grass between them, a third of its blades
@@ -643,7 +644,7 @@ ${blades ? `          vec4 gtLawn = lawnAt(gtRoot); // as the ground under it: h
           gtTall *= mix(1.0, mix(0.5, 1.6, gtLawn.x), mix(mix(0.5, 0.25, gtMown), 0.9, smoothstep(0.1, 0.4, gtWild)) * (1.0 - gtRough)) * (0.75 + 0.5 * gtStray);
           // Along an edge no mower reaches it: it stands taller and hangs over.
           gtTall *= 1.0 + 0.9 * smoothstep(0.1, 0.6, abs(gtEdge - gtCovered)) * (1.0 - gtRough) * (1.0 - smoothstep(0.1, 0.4, gtWild));
-          gtTall *= mix(1.0, 0.6, smoothstep(12.0, 26.0, gtFar)) * ${mownShort('gtRoot')}; // far off a tall clump is only a dark dot
+          gtTall *= mix(1.0, 0.6, smoothstep(12.0, 26.0, gtFar)) * mix(1.0, 0.6, gtCut); // far off a tall clump is only a dark dot
           // The football pitch: its turf is in the ground (world/footballGround.ts), no blades inside the rail.
           vec2 gtQ = vec2(dot(gtRoot - gtPitch, gtPitchU), dot(gtRoot - gtPitch, gtPitchW));
           float gtInPitch = min(min(gtQ.x - gtRail.x, gtRail.y - gtQ.x), min(gtQ.y - gtRail.z, gtRail.w - gtQ.y));
@@ -656,7 +657,7 @@ ${blades ? `          vec4 gtLawn = lawnAt(gtRoot); // as the ground under it: h
             * (1.0 - smoothstep(-0.25, 0.25, gtInPitch))
             * (1.0 - gtRough * step(gtTuss, 0.3 + 0.25 * fract(gtPlace.w * 3.7)) * step(0.7, fract(gtStray * 9.1)));
           // Fewer further off, under trees and in the creases between the clumps, each blade in its own turn, shrinking away.
-          float gtKeep = mix(1.0, 0.3, smoothstep(gtReach * 0.25, gtReach * 0.95, gtFar)) * mix(0.6, 1.0, gtSky) * max(mix(0.45, 1.0, smoothstep(0.08, 0.45, gtLawn.x)), gtRough);
+          float gtKeep = mix(1.0, 0.3, smoothstep(gtReach * 0.25, gtReach * 0.95, gtFar)) * mix(0.6, 1.0, gtSky) * max(mix(0.45, 1.0, smoothstep(0.08, 0.45, gtLawn.x)), gtRough) * mix(1.0, 0.3, gtCut);
           gtShow *= smoothstep(-0.02, 0.16, gtKeep - fract(gtStray * 5.7));
           // Wider further off: a blade a pixel wide or less flickers, and fewer of them have to cover as much. Not by much: at
           // over twice its width a short blade was a grain of rice lying on the lawn (22 Dec 2026; more blades instead).
