@@ -215,6 +215,16 @@ test('red and blue, a third has to wait; who comes or goes starts it from nothin
   }
 });
 
+test('when the hands last moved: from joining on, and a game that starts by itself is no hand', () => {
+  const k = new Kicker(7);
+  k.f = 900;
+  k.join('Alice');
+  assert.deepEqual(k.stirred, [900, 900]);
+  k.f = 5000;
+  k.fresh();
+  assert.deepEqual(k.stirred, [900, 900], 'whoever left the rods alone still has');
+});
+
 test('moves out of a message: only whole numbers a hand can make', () => {
   assert.ok(movesOf({ f: 10, v: [0, 0, 0, 1700, WRAP - 1, -1700, 9, 0] }));
   for (const m of [null, {}, { f: 1 }, { f: 1.5, v: [0, 0, 0, 0] }, { f: -1, v: [0, 0, 0, 0] }, { f: 1, v: [] }, { f: 1, v: [0] }, { f: 1, v: [0, 0] }, { f: 1, v: [0, 0, 0, 0, 0] }, { f: 1, v: [WRAP, 0, 0, 0] }, { f: 1, v: [0, 0, -1, 0] },

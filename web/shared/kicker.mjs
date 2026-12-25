@@ -553,6 +553,7 @@ export class Kicker {
     this.moves[side].clear();
     if (this.players.length === 1) this.at = null;
     if (this.players.length === 1 && Number.isInteger(level) && level >= 0 && level <= LEVELS) this.level = level / LEVELS;
+    this.stirred = [this.f, this.f];
     this.fresh();
     return true;
   }
@@ -565,14 +566,13 @@ export class Kicker {
     return true;
   }
 
-  /** A new game: 0 to 0, and the ball comes in. */
+  /** A new game: 0 to 0, and the ball comes in. (By itself after the last one: nobody's hands have moved for that.) */
   fresh() {
     this.score = [0, 0];
     this.won = -1;
     this.w.on = false;
     this.next = this.f + PAUSE;
     this.to = this.roll() < 0.5 ? 0 : 1;
-    this.stirred = [this.f, this.f];
   }
 
   /** A player's hands (movesOf). What is too late, or far too early, is left out. */
