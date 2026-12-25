@@ -6,6 +6,7 @@ import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { t, type PlainKey } from '../i18n';
 import { sound } from '../sound';
 import type { World } from './collision';
+import { asFloats } from './drawAhead';
 import { mood } from './mood';
 import { dayNow } from './season';
 import { along, buildPath, FLIGHT, flightNow, flightPhase, PARK, pointAt, type FlightPoint } from './santaFlight';
@@ -219,6 +220,8 @@ export class Santa {
       }
       const got = figure ? await loadSantaPerson(figure, renderer) : null;
       if (!got) return;
+      asFloats(got.near.geometry); // as the plain figure's (build)
+      asFloats(got.mid.geometry);
       // Seen for the moment the shaders are gathered (nothing is drawn), as `load` does.
       got.near.visible = true;
       const done = this.precompile(got.near);
@@ -235,6 +238,8 @@ export class Santa {
     const man = scene.getObjectByName('santa');
     const deer = scene.getObjectByName('reindeer');
     if (!sleigh || !man || !deer) throw new Error('santa.glb: a part is missing');
+    // They come in during the game: no new version of a shader as the first of them shows, or its shadow.
+    for (const of of [man, deer]) of.traverse((o) => (o as THREE.SkinnedMesh).isSkinnedMesh && asFloats((o as THREE.SkinnedMesh).geometry));
     // The sleigh: one mesh, its colours by slot.
     paintSlots(sleigh.geometry, (u) => SLEIGH_LOOK[Math.floor(u)] ?? '#ff00ff');
     sleigh.material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0 });

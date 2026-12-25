@@ -188,7 +188,7 @@ function shellsOf(src: THREE.BufferGeometry): THREE.BufferGeometry {
   for (const name of ['position', 'normal', 'uv', 'skinIndex', 'skinWeight']) {
     const a = src.attributes[name];
     const size = a.itemSize;
-    const out = name === 'skinIndex' ? new Uint16Array(n * size * SHELLS) : new Float32Array(n * size * SHELLS);
+    const out = new Float32Array(n * size * SHELLS); // the bones' numbers too (drawAhead.ts asFloats)
     for (let s = 0; s < SHELLS; s++) used.forEach((v, i) => { for (let c = 0; c < size; c++) out[((s * n) + i) * size + c] = a.getComponent(v, c); });
     geo.setAttribute(name, new THREE.BufferAttribute(out, size));
   }
