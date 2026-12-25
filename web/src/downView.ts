@@ -16,6 +16,9 @@ export const DOWN = {
   least: 2.1,
   /** With less than this it doesn't go round: straight over there (m) */
   squeezed: 1.1,
+  /** A post or a trunk this near beside the line (m) cuts the picture in two: that side counts for this share of its room */
+  beside: 0.55,
+  cut: 0.6,
   every: 0.3,
   /** The sides it tries, the nearest to the way you look first (rad, round the body) */
   sides: [0, 0.5, -0.5, 1, -1, 1.6, -1.6, 2.3, -2.3, Math.PI],

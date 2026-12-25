@@ -390,11 +390,17 @@ export class FootCam {
       to.share = [1, 0.75, 0.5, 0.25].find(free) ?? 0;
       const from = { x: s.x + x * to.share, y: s.feet + y * to.share + DOWN.over, z: s.z + z * to.share };
       const pitch = downPitch(s.pitch);
-      const room = (side: number) => backOff((v) => {
+      const back = (side: number, v: number) => {
         const m = v * DOWN.dist * Math.cos(pitch);
-        const p = { x: from.x + Math.sin(s.yaw + side) * m, y: from.y - Math.sin(pitch) * v * DOWN.dist, z: from.z + Math.cos(s.yaw + side) * m };
-        return !this.world.blocked(from, p, 0.08) && !this.world.touching(p.x, p.z, p.y - SKIN, p.y + SKIN, SKIN);
-      }) * DOWN.dist;
+        return { x: from.x + Math.sin(s.yaw + side) * m, y: from.y - Math.sin(pitch) * v * DOWN.dist, z: from.z + Math.cos(s.yaw + side) * m };
+      };
+      const room = (side: number) => {
+        const far = backOff((v) => {
+          const p = back(side, v);
+          return !this.world.blocked(from, p, 0.08) && !this.world.touching(p.x, p.z, p.y - SKIN, p.y + SKIN, SKIN);
+        });
+        return far * DOWN.dist * (this.world.narrowBeside(from, back(side, far), DOWN.beside) ? DOWN.cut : 1);
+      };
       this.roundTo = freeSide(this.roundTo, room);
       // Squeezed where it is (a wall at your back): straight over there from where it was, not along the wall.
       if (this.roundTo !== this.round && room(this.round) < DOWN.squeezed) {

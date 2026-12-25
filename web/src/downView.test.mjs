@@ -28,3 +28,10 @@ test('your own figure: gone right by the camera, whole at arm\'s length', () => 
   assert.equal(ownShare(0.75), 1);
   assert.ok(ownShare(0.5) > 0.4 && ownShare(0.5) < 0.6);
 });
+
+test('a post beside the line sends it on to a side without one, and with posts all round it stays', () => {
+  const room = (posts) => (s) => DOWN.dist * (posts(s) ? DOWN.cut : 1);
+  assert.equal(freeSide(0, room((s) => s === 0)), 0.5);
+  assert.equal(freeSide(0, room((s) => Math.abs(s) < 0.8)), 1);
+  assert.equal(freeSide(0, room(() => true)), 0);
+});

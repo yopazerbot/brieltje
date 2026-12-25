@@ -758,6 +758,23 @@ export class World {
     return null;
   }
 
+  /**
+   * Whether something that looks narrow from there (at most `most` m across the view: a post, a trunk, a wall seen along
+   * its edge) stands within `r` m beside the line from a to b, at its height; not what is only right by a.
+   */
+  narrowBeside(a: Point, b: Point, r: number, most = 0.8): boolean {
+    const lx = b.x - a.x, lz = b.z - a.z, long = Math.hypot(lx, lz) || 1;
+    return this.near(Math.min(a.x, b.x) - r, Math.min(a.z, b.z) - r, Math.max(a.x, b.x) + r, Math.max(a.z, b.z) + r).some((i) => {
+      const s = this.solids[i];
+      if (s.off) return false;
+      const across = s.rings[0].map(([x, z]) => ((x - a.x) * lz - (z - a.z) * lx) / long), on = s.rings[0].map(([x, z]) => ((x - a.x) * lx + (z - a.z) * lz) / long);
+      const l = Math.min(...across), h = Math.max(...across), from = Math.max(0, Math.min(...on)), to = Math.min(long, Math.max(...on));
+      if (h - l > most || l > r || h < -r || to < Math.max(from, 0.25)) return false;
+      const x = (s.minX + s.maxX) / 2, z = (s.minZ + s.maxZ) / 2, y = a.y + ((b.y - a.y) * (from + to)) / 2 / long;
+      return this.lo(s, x, z) < y && this.hi(s, x, z) > y;
+    });
+  }
+
   /** Whether a block stands between a and b (checked every `step`, 10 cm): a blast does not go through walls. */
   blocked(a: Point, b: Point, step = 0.1): boolean {
     const len = Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z);
