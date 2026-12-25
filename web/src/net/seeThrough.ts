@@ -9,7 +9,7 @@ import type * as THREE from 'three';
  * you where that begins, so one beside you is whole. Nearer to the camera than `near` too (in your own eyes `eyes`). What
  * stays of them, `faint`, is still enough to see that someone is there.
  */
-export const SEE = { line: [0.32, 0.62], end: [0.25, 0.7], near: [0.6, 1.25], eyes: [0.25, 0.5], faint: 0.2, tall: 1.95, sign: [1.5, 2.5] } as const;
+export const SEE = { line: [0.32, 0.62], end: [0.25, 0.7], near: [0.5, 0.95], eyes: [0.25, 0.5], faint: 0.2, tall: 1.95, sign: [1.5, 2.5] } as const;
 
 interface At {
   x: number;

@@ -17,6 +17,7 @@ test('one between the camera and you is a thin screen, one beside you or ahead o
 test('one right before the camera or in it too, a floor up or down not', () => {
   assert.ok(at(0.5, 2.2) < 0.25);
   assert.ok(at(-0.4, 2.8) < 0.25);
+  assert.equal(at(0.8, 1.85), 1); // a metre off and beside the line, somebody at the next table: whole
   assert.equal(at(0, 1.2, 3.1), 1);
   assert.equal(at(0, 1.2, -2.8), 1);
 });
