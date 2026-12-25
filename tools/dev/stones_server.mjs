@@ -8,7 +8,7 @@ import { pathToFileURL } from 'node:url';
 const of = (file) => import(pathToFileURL(`${process.cwd()}/${file}`).href);
 const { STONE } = await of('shared/stones.mjs');
 const { Horde } = await of('shared/zombies.mjs');
-Object.assign(STONE, { from: 1, last: -1, every: [2500, 3200], alone: 0, air: [2, 2.3], spare: 3000 });
+Object.assign(STONE, { from: 1, per: 1, last: -1, every: [2500, 3200], alone: 0, air: [2, 2.3], spare: 3000 });
 const { begin } = Horde.prototype;
 Horde.prototype.begin = function (...a) {
   begin.apply(this, a);

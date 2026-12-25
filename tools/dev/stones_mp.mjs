@@ -67,32 +67,39 @@ const read = async (b, s) => JSON.parse(await b.evaluate(`JSON.stringify(${s})`,
  */
 const WATCH = `(() => {
   const z = briel.zombies, threw = z.threw, ends = z.stoneEnds, p = briel.player;
-  const w = (window.__w = { stones: [], ends: [], hurt: [], does: 'stand', shots: 0, stumble: 0, hp: briel.combat.hp });
+  const w = (window.__w = { stones: [], ends: [], hurt: [], does: 'stand', steps: 0, shots: 0, stumble: 0, hp: briel.combat.hp });
   z.threw = (s) => {
     const x = s.x + s.vx * s.end, y = s.z + s.vz * s.end, near = Math.min(...[0.8, 0.85, 0.9, 0.95, 1].map((k) => Math.hypot(s.x + s.vx * s.end * k - p.x, s.z + s.vz * s.end * k - p.z)));
     const mine = near < 1.3;
     w.stones.push({ n: s.n, p: [s.x, s.y, s.z], v: [s.vx, s.vy, s.vz], end: s.end, mine, at: performance.now(), end2: [x, y] });
     threw.call(z, s);
     if (mine && w.does === 'aside') {
-      setTimeout(() => briel.hold({ moveX: w.stones.length % 2 ? 1 : -1 }), 350);
-      setTimeout(() => briel.hold(null), 1250);
+      const to = ++w.steps % 2 ? 1 : -1; // eyes on who threw it, a run to one side; the next time back to the other
+      setTimeout(() => { p.yaw = Math.atan2(p.x - s.x, p.z - s.z); p.pitch = 0; briel.hold({ moveX: to }); }, 350);
+      setTimeout(() => briel.hold(null), 1700);
     }
   };
-  const up = z.update; // (it is given where the camera is)
-  z.update = (dt, eye) => { w.eye = eye; return up.call(z, dt, eye); };
+  // Shooting: every frame the crosshair goes to where the stone will be a frame later, and the shot goes off when it is there.
+  const up = z.update;
+  let last = 0, aimed = null;
+  z.update = (dt, eye) => {
+    up.call(z, dt, eye);
+    if (w.does !== 'shoot') return;
+    if (aimed !== null && performance.now() - last > 380 && z.stones?.list.get(aimed)?.gone === 0) { last = performance.now(); w.shots++; briel.fire(); }
+    aimed = null;
+    const s = [...(z.stones?.list.values() ?? [])].find((q) => !(q.gone > 0) && q.t > 0.3 && q.t + 2 * dt < q.end);
+    if (!s) return;
+    const at = z.stones.where(s, s.t + dt, s.off.clone()), d = Math.hypot(at.x - eye.x, at.y - eye.y, at.z - eye.z);
+    p.yaw = Math.atan2(eye.x - at.x, eye.z - at.z);
+    p.pitch = Math.atan2(at.y - eye.y, Math.hypot(at.x - eye.x, at.z - eye.z));
+    if (d > 1.5 && d < 13) aimed = s.n;
+  };
   z.stoneEnds = (n, how, at) => { w.ends.push({ n, how, at: performance.now() }); return ends.call(z, n, how, at); };
-  let last = 0;
   setInterval(() => {
     w.stumble = Math.max(w.stumble, p.stumble);
     const hp = briel.combat.hp;
     if (hp < w.hp) w.hurt.push(w.hp - hp);
     w.hp = hp;
-    const s = w.does === 'shoot' && [...(z.stones?.list.values() ?? [])].find((q) => !(q.gone > 0) && q.t > 0.25);
-    if (!s) return;
-    const at = z.stones.where(s, s.t + 0.02, s.off.clone()), e = w.eye;
-    p.yaw = Math.atan2(e.x - at.x, e.z - at.z);
-    p.pitch = Math.atan2(at.y - e.y, Math.hypot(at.x - e.x, at.z - e.z));
-    if (performance.now() - last > 320 && Math.hypot(at.x - e.x, at.y - e.y, at.z - e.z) < 16) { last = performance.now(); w.shots++; briel.fire(); }
   }, 16);
 })()`;
 
@@ -105,8 +112,8 @@ try {
   admin.send(js({ t: 'mode', kind: 'zombies', place: 'church' }));
   for (const b of both) await b.waitFor("briel.games.view.kind === 'zombies'", 30000);
   for (const b of both) await b.waitFor('!!briel.zombies.stones', 60000);
-  // On the square before the church, a few metres apart: the horde sees both.
-  for (const [i, b] of both.entries()) await b.evaluate(`briel.teleport(${520.5 + 3 * i}, -765.5, ${4.9}, 0, 0), 0`, false);
+  // On the square before the church, so far apart that neither steps into the other's stones: the horde sees both.
+  for (const [i, b] of both.entries()) await b.evaluate(`briel.teleport(${518 + 9 * i}, -765.5, ${4.9}, 0, 0), 0`, false);
   for (const b of both) await b.evaluate(WATCH, false);
   const count = (b, s) => read(b, `__w.${s}`);
   const until = async (test, ms) => {
@@ -136,7 +143,7 @@ try {
   ok('who steps aside is not hit', at[0] + at[1] >= 5 && still.length <= 1, `${at[0] + at[1]} thrown at them, ${still.length} hit`);
 
   // One is shot out of the air: gone in both pages, five coins for who shot it, nobody hurt by it.
-  const coins = () => read(shoot, 'briel.games.view.shop?.c ?? briel.games.view.c ?? null');
+  const coins = () => read(shoot, "document.getElementById('stall-chip')?.textContent ?? ''");
   const before = await coins();
   await shoot.evaluate("Object.assign(__w, { does: 'shoot', from: __w.ends.length, shots: 0 }), 0", false);
   await stand.evaluate("Object.assign(__w, { does: 'aside', from: __w.ends.length }), 0", false);
