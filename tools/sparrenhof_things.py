@@ -1475,7 +1475,10 @@ def pictures(k, t):
 
 
 def chalkboard(k, t=None):
-    """A chalkboard with a drawing of three spruces: what the café is named after. No lettering."""
+    """A chalkboard with a drawing of three spruces, birds and the sun over them: what the café is named after. No lettering.
+
+    Snow fell on them until 25 Dec 2026: Christmas trees, all the year round. Fifteen strokes over the trees then as now, so the
+    light baked on the pieces' corners (tools/sparrenhof_inside.py) still fits."""
     k.box(-0.42, 0.42, -0.6, 0.6, -0.022, 0, "oak", r=0.005)
     k.box(-0.38, 0.38, -0.56, 0.56, -0.0235, -0.0215, "chalkboard", r=0)
     if k.low:
@@ -1493,10 +1496,12 @@ def chalkboard(k, t=None):
                 line([(cx, y1), (cx + s * w * 0.5, (y0 + y1) / 2 - 0.01), (cx + s * w, y0)])
             line([(cx - w, y0), (cx - w * 0.3, y0 + 0.018), (cx + w * 0.3, y0 + 0.018), (cx + w, y0)])
     line([(-0.32, -0.27), (-0.1, -0.285), (0.12, -0.28), (0.32, -0.262)])
-    for x, y in ((-0.28, 0.4), (-0.05, 0.5), (0.2, 0.42), (0.3, 0.2), (-0.31, 0.15)):
-        for q in range(3):
-            a = q * math.pi / 3
-            line([(x - 0.017 * math.cos(a), y - 0.017 * math.sin(a)), (x + 0.017 * math.cos(a), y + 0.017 * math.sin(a))])
+    for x, y, s in ((-0.24, 0.42, 0.052), (-0.12, 0.33, 0.038), (0.02, 0.5, 0.044)):
+        line([(x - s, y + 0.3 * s), (x, y)])
+        line([(x, y), (x + s, y + 0.44 * s)])
+    sun = [(0.25 + 0.062 * math.cos(a), 0.42 + 0.062 * math.sin(a)) for a in np.linspace(0.3, 2 * math.pi + 0.3, 10)]
+    for a, b in zip(sun, sun[1:]):
+        line([a, b])
 
 
 def door_mat(k, t):
