@@ -105,7 +105,7 @@ CLOTHES = {
     "shirt": dict(cut=top(0.278, 0.77, 0.074, 0.232, 0.052, 0.245, 0.585, 0.112, 34, 0.078, tail=0.055), half=0.212, h=0.0115, mass=0.13, stiff=12, thick=0.0012, sewn="shirt"),
     "blouse": dict(cut=top(0.25, 0.68, 0.078, 0.2, 0.05, 0.215, 0.55, 0.1, 36, 0.1, flare=0.02, waist=0.012, tail=0.03), half=0.198, h=0.011, mass=0.1, stiff=5, thick=0.001, sewn="shirt", seed=5),
     "tee": dict(cut=top(0.265, 0.7, 0.085, 0.222, 0.05, 0.2, 0.205, 0.15, 36, 0.088), half=0.206, h=0.0115, mass=0.17, stiff=14, hems=40, open=0.045, thick=0.0012, sewn="tee", seed=8),
-    "child": dict(cut=top(0.178, 0.45, 0.068, 0.146, 0.032, 0.138, 0.128, 0.1, 36, 0.062), half=0.14, h=0.0085, mass=0.17, stiff=14, hems=40, open=0.03, thick=0.0012, sewn="tee", seed=11, faces=0.9),
+    "child": dict(cut=top(0.178, 0.45, 0.068, 0.146, 0.032, 0.138, 0.128, 0.1, 36, 0.062), half=0.14, h=0.0085, mass=0.17, stiff=14, hems=40, open=0.03, thick=0.0012, sewn="tee", seed=11, faces=1.15),
     "jumper": dict(cut=top(0.275, 0.665, 0.092, 0.245, 0.055, 0.23, 0.55, 0.09, 36, 0.075), half=0.212, h=0.0125, mass=0.36, stiff=45, thick=0.0035, sewn="knit", seed=3),
     "dress": dict(cut=top(0.228, 1.02, 0.095, 0.158, 0.035, 0.2, 0, 0, 0, 0.13, back=0.06, flare=0.14, waist=0.03), half=0.185, h=0.0125, mass=0.12, stiff=5, thick=0.001, sewn="dress", seed=14),
     "jacket": dict(cut=top(0.272, 0.74, 0.082, 0.236, 0.05, 0.245, 0.6, 0.135, 48, 0.09), half=0.222, h=0.013, mass=0.42, stiff=120, thick=0.004, sewn="jacket", seed=6),
@@ -375,6 +375,27 @@ def normals(P, F):
     return unit(out)
 
 
+def smoothed(raw, cut, reach=0.07, rounds=24):
+    """The ends of short sleeves without their small creases, which a handful of faces draws as crumpled paper: each point between
+    its neighbours, by turns in and out again, so that the opening keeps its width."""
+    P, flat = raw["P"].copy(), raw["flat"]
+    C1, C2 = np.array(next(a for name, _, a, _ in cut if name == "cuff"), float)
+    along = unit(C2 - C1)
+    out = np.array([-along[1], along[0]]) * (1 if along[1] < 0 else -1)
+    out = out if out[0] > 0 else -out
+    at = np.stack([np.abs(flat[:, 0]), flat[:, 1]], 1)
+    w = np.clip(1 + (at - C1) @ out / reach, 0, 1) * (at[:, 0] > C1[0] - 0.3 * reach)
+    w = np.where((at - C1) @ out > -reach, w, 0)[:, None]
+    e = np.unique(np.sort(np.concatenate([raw["F"][:, [0, 1]], raw["F"][:, [1, 2]], raw["F"][:, [2, 0]]]), axis=1), axis=0)
+    many = np.bincount(e.ravel(), minlength=len(P))[:, None]
+    for i in range(rounds):
+        s = np.zeros_like(P)
+        np.add.at(s, e[:, 0], P[e[:, 1]])
+        np.add.at(s, e[:, 1], P[e[:, 0]])
+        P += w * (0.6 if i % 2 == 0 else -0.62) * (s / np.maximum(many, 1) - P)
+    return dict(raw, P=P)
+
+
 def thinned(raw, n):
     """The cloth with about `n` faces: points, normals (of the fine cloth), pattern, side, triangles."""
     P, F, flat, side = raw["P"], raw["F"], raw["flat"], raw["side"]
@@ -391,8 +412,8 @@ def thinned(raw, n):
     whole = o.vertex_groups.new(name="less here")                          # over the hanger's arm it stays round
     whole.add([int(i) for i in np.flatnonzero(~raw["lies"])], 1.0, "REPLACE")
     whole.add([int(i) for i in np.flatnonzero(raw["lies"])], 0.02, "REPLACE")
-    for i in np.flatnonzero(~raw["lies"] & raw["tight"]) if "tight" in raw else ():      # and where its sleeve ends, in small folds, it keeps more
-        whole.add([int(i)], 0.35, "REPLACE")
+    ends = np.unique(np.array(rims(F)))
+    whole.add([int(i) for i in ends if not raw["lies"][i]], 0.3, "REPLACE")            # where it ends it stays round too: seven corners made paper of a sleeve
     d.vertex_group, d.vertex_group_factor = "less here", 1.0
     bm = bmesh.new()
     bm.from_mesh(o.evaluated_get(bpy.context.evaluated_depsgraph_get()).data)
@@ -433,6 +454,37 @@ def thinned(raw, n):
     q_n = unit(q_n)
     q_n = np.where((q_n * own).sum(1, keepdims=True) < 0.1, own, unit(q_n * 0.8 + own * 0.2))
     return p, q_n, q_flat, q_side, f
+
+
+def parted(p, n, flat, side, f, gap, rounds=16, reach=0.006):
+    """Its front and its back nowhere nearer to one another than `gap` metres: thinned out, one came through the other here and
+    there, a dark hole in what lay before it. `reach`: how far it may have come through, and how far a point may go."""
+    was, p, n = p, p.copy(), unit(n)
+    middle, of = flat[f].mean(1), np.sign(side[f].sum(1))
+    for _ in range(rounds):
+        tree = BVHTree.FromPolygons([tuple(q) for q in p], [tuple(t) for t in f])
+        move, many = np.zeros_like(p), np.zeros(len(p))
+        for i, (q, m) in enumerate(zip(p, n)):
+            go = 0.0
+            while go < reach + gap:
+                hit, look, t, far = tree.ray_cast(Vector(q + m * (reach - go)), Vector(-m), reach + gap - go)
+                if hit is None:
+                    break
+                go += far + 1e-5
+                if i in f[t] or np.dot(look, m) > -0.3 or of[t] * side[i] >= 0 or np.linalg.norm(middle[t] - flat[i]) > 0.04:
+                    continue                                               # not the same place on its other side
+                lack = m * (gap + reach - go) / 2
+                move[i] += lack
+                many[i] += 1
+                move[f[t]] -= lack
+                many[f[t]] += 1
+                break
+        if not many.any():
+            break
+        p += move / np.maximum(many, 1)[:, None]
+        far = np.linalg.norm(p - was, axis=1, keepdims=True)
+        p = was + (p - was) * np.minimum(1, reach / np.maximum(far, 1e-9))
+    return p
 
 
 def rims(f):
@@ -596,8 +648,9 @@ class Sewing:
             even = 0.5 * even + 0.25 * (np.roll(even, 1, 0) + np.roll(even, -1, 0))
         return even, run[-1]
 
-    def collar(self, path, points, gap=0.012, steps=30, lift=0.0):
-        """A band round the neck: `path` its section ((out, up) from the neck's edge) at the back, `points` at its two front ends."""
+    def collar(self, path, points, gap=0.012, steps=30, lift=0.0, lean=0.0):
+        """A band round the neck: `path` its section ((out, up) from the neck's edge) at the back, `points` at its two front ends;
+        over the shoulders it leans in by `lean` metres, on along their slope: upright it stood there like two horns."""
         line, long_ = self.neckline()
         mid = line.mean(0)
         n = len(line)
@@ -613,6 +666,10 @@ class Sewing:
         rows = []
         for j in range(len(path)):
             sec = path[j] + (points[j] - path[j]) * front[:, None] ** 1.5
+            if lean:
+                high = max(0.0, path[j][1]) / path[:, 1].max()
+                over = smooth(0.35, 0.8, np.abs(O[:, 0]))
+                sec = sec - np.stack([lean * high * over, 0.8 * sec[:, 1] * (high > 0) * over], 1)
             rows.append(L + O * sec[:, :1] + np.array([0, 1, 0]) * (sec[:, 1:] + lift * front[:, None]))
         g = np.array(rows).transpose(1, 0, 2)
         self.sheet(g, thick=max(0.0012, self.thick * 0.8))
@@ -674,7 +731,11 @@ def sewn_on(g, raw, n):
     """The garment with about `n` faces of cloth and all that is on it."""
     a, b, c = (raw["flat"][raw["F"][:, i]] for i in range(3))
     big = 0.5 * np.abs((b - a)[:, 0] * (c - a)[:, 1] - (b - a)[:, 1] * (c - a)[:, 0]).sum()
+    if g.get("open"):
+        raw = smoothed(raw, g["cut"])
     p, nor, flat, side, f = thinned(raw, n * min(1.0, big / 1.1))            # a child's has fewer
+    if not g.get("hook"):                                                  # on a hook it lies in folds, many layers thick
+        p = parted(p, nor, flat, side, f, 2 * g["thick"] + 0.0008)
     k = Sewing(p, nor, flat, side, f, g["thick"])
     fine = n > 1500
     k.cloth(0.14 if fine else 0.07)
@@ -692,10 +753,10 @@ def sewn_on(g, raw, n):
     low = cut["hem"][:, 1].min() if "hem" in cut else 0
     if g["sewn"] == "tee":
         k.patch([(0, 1, low + 0.02)], None, up)
-        k.collar([(0.0004, -0.001), (-0.0006, 0.007), (-0.0022, 0.0145), (-0.0046, 0.0195)], [(0.0004, -0.001), (0.0002, 0.007), (-0.0006, 0.0145), (-0.0016, 0.0195)], gap=0.0, steps=28 if fine else 16)
+        k.collar([(0.0004, -0.001), (-0.0006, 0.007), (-0.0022, 0.0145), (-0.0046, 0.0195)], [(0.0004, -0.001), (0.0002, 0.007), (-0.0006, 0.0145), (-0.0016, 0.0195)], gap=0.0, steps=28 if fine else 16, lean=0.013)
     if g["sewn"] == "knit":
         k.patch([(0, 1, low + 0.062)], None, up)
-        k.collar([(0.0012, -0.004), (0.0014, 0.007), (-0.0008, 0.019), (-0.0045, 0.0275), (-0.0085, 0.024), (-0.0085, 0.008)], [(0.0012, -0.004), (0.0026, 0.007), (0.002, 0.019), (-0.001, 0.0275), (-0.0055, 0.024), (-0.0062, 0.008)], gap=0.0, steps=30 if fine else 16)
+        k.collar([(0.0012, -0.004), (0.0014, 0.007), (-0.0008, 0.019), (-0.0045, 0.0275), (-0.0085, 0.024), (-0.0085, 0.008)], [(0.0012, -0.004), (0.0026, 0.007), (0.002, 0.019), (-0.001, 0.0275), (-0.0055, 0.024), (-0.0062, 0.008)], gap=0.0, steps=30 if fine else 16, lean=0.013)
     if g["sewn"] == "dress":
         k.patch([(0, 1, low + 0.03)], None, up)
     if g["sewn"] == "waist":
