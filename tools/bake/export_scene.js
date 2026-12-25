@@ -127,8 +127,10 @@
   scene.updateMatrixWorld(true);
   scene.traverse((o) => {
     if (o.isMesh && o.visible && o.userData.lmModel) baked.push(new Box3().setFromObject(o));
-    if (o.isInstancedMesh && o.visible && o.count) copies.push(o);
+    if (o.userData.twin) return show(o, false); // the same copies once more, for their shadows
+    if (o.isInstancedMesh && o.visible && o.count && o.parent.visible) copies.push(o);
   });
+  tiles.drawAll(); // each group holds all its copies again: a picture lays only those it takes in at the front (web/src/world/copySquares.ts)
   const stood = [];
   const at = new Matrix4();
   const v = new Vector3();
