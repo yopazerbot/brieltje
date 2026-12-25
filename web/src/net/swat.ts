@@ -303,12 +303,13 @@ const SWING = { hips: 0.115, behind: 0.06, thigh: 0.42, shin: 0.41, tuck: 2.15, 
  * On a bench or a chair (toys/rest.ts), and on the way down onto it and up from it: the feet stay where they stand, the
  * hips go back and down to `hips` m over the seat while the body bends `bend` rad over the feet, most of it half way, as
  * people sit down; then the back `back` rad back, the hands flat on the thighs (`thigh` of the way to the knee, `over` m
- * above the bone). Sitting on, now and then another way of it for a while (s, from .. to): bent forward, the forearms on
- * the thighs and the hands together before the knees (`fore`), or back with the legs stretched and the ankles crossed
- * (`out`); each as a turn of the back (rad), which the head takes back by `level`.
+ * above the bone, turned out by `roll`, the fingers `lie` towards the fist: straighter than they hang, net/runPose.ts).
+ * Sitting on, now and then another way of it for a while (s, from .. to): bent forward, the forearms on the thighs and the
+ * hands together before the knees (`fore`), or back with the legs stretched and the ankles crossed (`out`); each as a turn
+ * of the back (rad), which the head takes back by `level`.
  */
 const BENCH = {
-  hips: 0.1, bend: 0.62, back: 0.09, thigh: 0.6, over: 0.075, level: 0.7, keep: [9, 20], ease: 1.6,
+  hips: 0.1, bend: 0.62, back: 0.09, thigh: 0.6, over: 0.1, roll: 0.1, lie: -0.65, level: 0.7, keep: [9, 20], ease: 1.6,
   fore: { lean: 0.5, hands: 0.09 }, out: { lean: -0.13, ahead: 0.17, cross: 0.1, lift: 0.045 },
 };
 /**
@@ -3083,14 +3084,14 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
         // BENCH: the hands on the thighs once down (reaching for the knees on the way); together before the knees, bent forward.
         const w = sitW * smooth(0.25, 0.8, benchK);
         const together = benchWay[0];
-        for (const f of fingers) f.bone.quaternion.slerp(f.q, w * (0.3 + 0.45 * together));
+        for (const f of fingers) bendFinger(f, BENCH.lie, w * (1 - together)), f.bone.quaternion.slerp(f.q, w * 0.75 * together);
         for (const [arm, s] of [[arms.l, -1], [arms.r, 1]] as const) {
           const l = legs.find((e) => e.sign === s)!;
           const hip = worldPos(l.upper, swimA);
           const knee = worldPos(l.lower, swimB);
           rope.at.copy(hip).lerp(knee, BENCH.thigh).addScaledVector(UP, BENCH.over);
           rope.along.copy(knee).sub(hip).normalize().addScaledVector(right, -s * 0.28);
-          rope.palm.copy(UP).multiplyScalar(-1).addScaledVector(right, -s * 0.12);
+          rope.palm.copy(UP).multiplyScalar(-1).addScaledVector(right, s * BENCH.roll);
           if (together > 0.01) {
             // Before and between the knees, one hand round the other.
             fallP.copy(knee).addScaledVector(right, -s * (0.5 * worldPos(legs[0].lower, fallH).distanceTo(worldPos(legs[1].lower, fallS)) - 0.03)).addScaledVector(fwd, BENCH.fore.hands).addScaledVector(UP, 0.03 + (s > 0 ? 0.02 : 0));

@@ -1937,6 +1937,16 @@ def wave_clip(B, stoop=0.0):
     return pose
 
 
+# Hands in pockets, by what people wear near by (tools/crowd.py): Pc in the pockets on the front of a jacket, Pj in those of
+# the jeans under a jumper or a shirt. Where the wrist is and where the finger tips end up, standing (m: aside, ahead, up);
+# how much of a thigh's swing the two go along with, as the cloth there does; and how far the thumb is turned in (deg).
+IN_JACKET, IN_JEANS = ((0.2, 0.5), 0), ((0.4, 0.75), 35)
+POCKETS = {
+    "man": dict(Pc=((0.158, 0.104, 1.045), (0.083, 0.110, 0.915), *IN_JACKET), Pj=((0.159, 0.084, 0.952), (0.086, 0.084, 0.790), *IN_JEANS)),
+    "woman": dict(Pc=((0.147, 0.096, 0.988), (0.078, 0.100, 0.860), *IN_JACKET), Pj=((0.156, 0.083, 0.908), (0.082, 0.081, 0.750), *IN_JEANS)),
+    "teen": dict(Pj=((0.150, 0.086, 0.918), (0.078, 0.083, 0.760), *IN_JEANS)),
+}
+
 # What each kind does, from recordings of people (tools/recorded.py). Walks: name -> recording; the game gives every
 # villager one way of walking of its own (Walk, Walk2, Walk3: brisk; Stroll, Stroll2: slower) and plays the one nearest
 # its pace. Idle to Idle6: ways of standing about, one after another; all begin and end in the same stand (Sit, Sit2 the
@@ -2018,6 +2028,23 @@ def clips_for(B):
             p.abs[n("Hand" + s)] = G[n("Hips")].to_quaternion() @ hand.rotation_difference(into)
             p.ik[n("UpperArm" + s)] = (G[n("Hips")] @ at, Vector((sg * 0.55, 1.0, 0)), n("LowerArm" + s), n("Hand" + s))
 
+    def pocketed(wrist, tips, along, turn):
+        """The hands in the pockets of the clothes near by (POCKETS): out of sight, the pockets going with the thighs."""
+        def arms(p, u, D):
+            for s in "LR":
+                p.abs[n("Clavicle" + s)] = D["Clavicle" + s]
+            _, G = solve(B, p)
+            for s, sg in SIDES:
+                hips, thigh = G[n("Hips")], G[n("UpperLeg" + s)]
+                at, end = (Vector((sg * v[0], -v[1], v[2])) for v in (wrist, tips))
+                a, b = (((hips @ v).lerp(thigh @ v, k)) for v, k in ((at, along[0]), (end, along[1])))
+                hand = (B.j["HandTip" + s] - B.j["Hand" + s]).normalized()
+                q = hips.to_quaternion().slerp(thigh.to_quaternion(), along[1]) @ hand.rotation_difference((end - at).normalized())
+                q = (q @ hand).rotation_difference((b - a).normalized()) @ q
+                p.abs[n("Hand" + s)] = Quaternion((b - a).normalized(), sg * math.radians(turn)) @ q
+                p.ik[n("UpperArm" + s)] = (a, Vector((sg * 0.55, 1.0, 0)), n("LowerArm" + s), n("Hand" + s))
+        return arms
+
     def cane(p, u):
         # The stick goes forward with the left foot (the right hand swings with it) and comes down as that foot does.
         c = math.cos(TAU * (u + 0.5))
@@ -2079,6 +2106,8 @@ def clips_for(B):
         add(name, clip, clip.seconds * small, arms=right_arm(cane) if elder else None)
         if name in W.get("pockets", ()):  # hands in the pockets: the cold of November
             add(name + "Pk", clip, clip.seconds * small, arms=pockets)
+            for k, v in POCKETS[B.k].items():
+                add(name + k, clip, clip.seconds * small, arms=pocketed(*v))
     if W.get("jog"):
         clip = M.whole(W["jog"])
         add("Jog", clip, clip.seconds * small)

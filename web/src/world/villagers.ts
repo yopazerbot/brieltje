@@ -681,6 +681,7 @@ export class Villagers {
       for (const c of gltf.animations) {
         if (!c.name.startsWith(`${name}_`)) continue;
         const clipName = c.name.slice(name.length + 1);
+        if (this.cheap() && /P[cj]$/.test(clipName)) continue; // for the photoreal figures' own pockets (pocketsOf)
         // Steps 30 times a second, talking and waving 15, the slow standing ones 10.
         const fps = c.duration <= 2 ? 30 : BUSY.test(clipName) ? 15 : 10;
         const frames = Math.max(2, Math.round(c.duration * fps));
@@ -771,7 +772,7 @@ export class Villagers {
       mesh.raycast = () => {};
       mesh.name = `villagers-${KINDS[k]}${label}`;
       this.group.add(mesh);
-      return { mesh, clips, anim, look, ways: [...clips.keys()].filter((n) => /^(Walk|Stroll)\d?(Pk)?$/.test(n)) };
+      return { mesh, clips, anim, look, ways: [...clips.keys()].filter((n) => /^(Walk|Stroll)\d?(P[kcj])?$/.test(n)) };
     };
     found.forEach(({ mesh: src, far, clips }, k) => {
       this.kinds[k] = lod(src, k, clips, src.skeleton.bones, '');
@@ -1778,7 +1779,7 @@ export class Villagers {
       else if (v.def.jog || speed > 2.3) want = 'Jog';
       else if (v.flags & UMB) want = 'WalkUmb';
       else if (v.def.lead) want = 'WalkLead';
-      else want = this.walkOf(v, k, v.pk ? 'Pk' : '');
+      else want = this.walkOf(v, k, v.pk ? this.pocketsOf(v, k) : '');
     } else if (v.flags & UMB) want = 'WalkUmb';
     else if (v.kind === DOG && v.still > 4) want = this.goOn(v, k, 'Sit');
     else if (v.talk && v.kind !== CHILD) want = v.id & 1 && k.clips.has('Talk2') ? 'Talk2' : 'Talk';
@@ -1813,14 +1814,14 @@ export class Villagers {
 
   /**
    * This villager's own way of walking: one of the recorded walks or of the slower strolls, the one whose own pace is
-   * nearest its own, so its feet keep to the ground without long slow strides; `style` 'Pk' for hands in the pockets.
+   * nearest its own, so its feet keep to the ground without long slow strides; `style` for hands in the pockets (pocketsOf).
    */
   private walkOf(v: V, k: Kind, style: string): string {
     const pace = v.def.pace || 1.3;
     let best = 'Walk';
     let err = Infinity;
     for (const base of ['Walk', 'Stroll']) {
-      const own = k.ways.filter((n) => n.startsWith(base) && n.endsWith('Pk') === (style === 'Pk'));
+      const own = k.ways.filter((n) => n.startsWith(base) && n.replace(/^[A-Z][a-z]+\d?/, '') === style);
       const name = own.length ? own[(v.id >> 1) % own.length] : base;
       const c = k.clips.get(name);
       if (!c?.dist) continue;
@@ -1831,6 +1832,14 @@ export class Villagers {
       }
     }
     return best;
+  }
+
+  /** Its hands in the pockets of what it wears: a jacket's, the jeans' under a jumper or a shirt; in a skirt it has none. The light figures have their own. */
+  private pocketsOf(v: V, k: Kind): string {
+    const looks = this.cheap() ? null : this.crowd?.[v.kind];
+    if (!looks?.length || !k.ways.some((n) => n.endsWith('Pj'))) return 'Pk';
+    const name = looks[this.lookOf[v.pal] % looks.length].near.mesh.name;
+    return name.endsWith('_skirt') ? '' : name.endsWith('_jacket') ? 'Pc' : 'Pj';
   }
 
   /** In the rain the umbrella is up (those who have one: the man, the woman, the teen walking). */
