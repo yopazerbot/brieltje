@@ -182,6 +182,36 @@ test('the short search for them (few houses, few roofs) finds everyone the whole
       });
     }
     assert.ok(same > all * 0.85, `${id}: ${same} of ${all} as near`);
+    // The same with twelve in line at the climb one of them takes: the way round it, which can lead over other roofs. With somebody on a
+    // garage's flat roof or on crates that is always the shortest there is.
+    const busy = new Float32Array(nav.ways.length), starts = spots.filter((s) => !nav.aloft(s.node) && nav.region(s.node) === main).map((s) => s.node);
+    let round = 0, lined = 0, near = 0;
+    for (; round < 24; round++) {
+      const flat = round % 2 === 1 && high.length > 0, k = dice(flat ? high : roofs), by = starts.filter((g) => Math.hypot(nav.px(g) - nav.px(k), nav.pz(g) - nav.pz(k)) < 40);
+      if (!by.length) continue;
+      let q = dice(by), w = -1;
+      nav.measure();
+      nav.field([k], [q], false, 1);
+      for (let n = 0; q >= 0 && q !== k && w < 0 && n < 4000; n++) {
+        w = nav.way(q)?.w ?? -1;
+        q = nav.next(q);
+      }
+      if (w < 0) continue;
+      busy.fill(0);
+      busy[w] = 12 * nav.ways[w].each;
+      nav.measure(busy);
+      const foot = nav.ways[w].a;
+      nav.field([k], [foot]);
+      const whole = nav.distance(foot);
+      nav.field([k], [foot], false, 1);
+      const short = nav.distance(foot);
+      assert.ok(short < Infinity || whole === Infinity, `${id}: a way round ${nav.ways[w].c.spec.id}`);
+      if (flat) assert.equal(short, whole, `${id}: round ${nav.ways[w].c.spec.id} to the flat roof at ${nav.px(k)}, ${nav.pz(k)}`);
+      lined++;
+      if (short === whole) near++;
+    }
+    nav.measure();
+    assert.ok(lined > 12 && near > lined * 0.8, `${id}: ${near} of ${lined} as near past a line`);
   }
 });
 
@@ -453,15 +483,26 @@ test('where a big one fits on no way up it waits below, near where they come dow
 });
 
 test('a crowd below one roof takes more than one way up it', () => {
-  const h = hordeAt('church'), { nav } = h, { spec, b } = wayOf(nav, 'long');
-  const on = player(spec.b[0], nav.y(b), spec.b[2]);
-  for (let i = 0; i < 16; i++) put(h, spec.a[0] + (i % 4) * 0.8, spec.a[1] + 0.3, spec.a[2] + 1.5 + Math.floor(i / 4) * 0.8);
-  const ways = new Set(), mount = h.mount.bind(h);
-  h.mount = (z, c) => (c.up && ways.add(c.w), mount(z, c));
-  let last = 0;
-  run(h, [on], 90, (n) => ((last = n), [...h.zombies.values()].some((z) => z.on || z.y < spec.b[1] - 1.5)));
-  assert.ok(ways.size >= 2, `${ways.size} ways`);
-  assert.ok(last < 80000, `all sixteen up within ${(last / 1000).toFixed(0)} s`);
+  // Below the long house's ladder, and before the crates that lead to the garage's roof. (Of those there only one at a time gets on, as
+  // the first one's gutter above them has to be free: the line before them goes no faster than that.)
+  for (const [id, dx, dz, least] of [['long', 0, 1.5, 80], ['garage', -4, -0.4, 60]]) {
+    const h = hordeAt('church'), { nav } = h, { spec, a, b, foot } = wayOf(nav, id);
+    const on = id === 'long' ? player(spec.b[0], nav.y(b), spec.b[2]) : player(spec.b[0] + 3.8, nav.y(b), spec.b[2] - 1.4);
+    if (id === 'garage') {
+      const onto = nav.ways.filter((q) => nav.piece(q.b) === nav.piece(a));
+      assert.ok(onto.length && onto.every((q) => q.each >= wayOf(nav, id).each - 1e-6), `onto the crates: ${onto.map((q) => q.each)} s each`);
+    }
+    for (let i = 0; i < 16; i++) {
+      const x = foot[0] + dx + (i % 4) * 0.8 * (dx ? -1 : 1), z = foot[2] + dz + Math.floor(i / 4) * 0.8;
+      put(h, x, id === 'long' ? spec.a[1] + 0.3 : nav.ground(x, z), z);
+    }
+    const ways = new Set(), mount = h.mount.bind(h);
+    h.mount = (z, c) => (c.up && nav.y(nav.ways[c.w].b) > spec.b[1] - 1.5 && ways.add(c.w), mount(z, c));
+    let last = 0;
+    run(h, [on], 90, (n) => ((last = n), [...h.zombies.values()].some((z) => z.on || z.y < spec.b[1] - 1.5)));
+    assert.ok(ways.size >= 2, `${id}: ${ways.size} ways`);
+    assert.ok(last < least * 1000, `${id}: all sixteen up within ${(last / 1000).toFixed(0)} s`);
+  }
 });
 
 test('a player on the roofs is got at, wherever they stand: a wave sent at eight of them, spread over the place', (t) => {

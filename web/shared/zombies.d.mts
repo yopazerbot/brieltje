@@ -160,7 +160,7 @@ export interface Nav {
   /** The first node on a roof (shared/lofts.mjs); `nodes` when the place has none */
   roof: number;
   /** The climbs of this game (shared/climbs.mjs), and the way there would be through more than one of them */
-  ways: { c: { spec: ClimbSpec }; a: number; b: number; foot: number[]; head: number[]; up: number; down: number }[];
+  ways: { c: { spec: ClimbSpec }; a: number; b: number; foot: number[]; head: number[]; up: number; down: number; /** s each one before you makes you wait */ each: number }[];
   ground(x: number, z: number): number;
   walkable(x: number, z: number): boolean;
   inHouse(x: number, z: number): boolean;

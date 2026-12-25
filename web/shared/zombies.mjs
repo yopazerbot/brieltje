@@ -276,6 +276,8 @@ const HEAD = 1.75;
 const OVER = 0.25;
 /** A climb (shared/climbs.mjs) in the grid's units: so many for each s it takes, as far as a zombie walks meanwhile, and at most this many */
 const PER_S = ZOMBIE.wayPace / UNIT;
+/** Squares of floor at a climb's end up to which there is no room to wait on it */
+const LANDING = 8;
 const WAY_MOST = 500;
 /** m: a player this far above or below a zombie's feet is within its swipe (not on a roof, nor a floor below) */
 const LEVEL_LO = -0.6;
@@ -1329,10 +1331,31 @@ export function navOn(nb, boxes = []) {
       const a = end(c.spec.a), b = end(c.spec.b);
       if (!a || !b || a.k === b.k) continue;
       const w = ways.length;
-      ways.push({ c, a: a.k, b: b.k, foot: a.at, head: b.at, up: 0, down: 0 });
+      ways.push({ c, a: a.k, b: b.k, foot: a.at, head: b.at, up: 0, down: 0, each: c.each });
       put(a.k, { w, to: b.k, up: true });
       put(b.k, { w, to: a.k, up: false });
     }
+  }
+  // Where a climb ends with room for one or two only (on a pile of crates, a ledge), the next one up has to wait for whoever is
+  // on the climb from there on: a line for the first goes no faster than that.
+  const landing = (k) => {
+    const on = new Set([k]);
+    for (const q of on) {
+      if (on.size > LANDING) return null;
+      around(q, (r) => on.add(r));
+    }
+    return on;
+  };
+  const ends = ways.map((q) => [landing(q.a), landing(q.b)]);
+  for (let round = 0; round < 3; round++) {
+    ways.forEach((q, w) => {
+      for (const on of ends[w]) {
+        if (!on) continue;
+        let next = Infinity;
+        ways.forEach((o, v) => v !== w && on.has(o.a) !== on.has(o.b) && (next = Math.min(next, o.each)));
+        if (next < Infinity) q.each = Math.max(q.each, next);
+      }
+    });
   }
   /** How long the climbs count for: each its time, and `busy(w)` s more for who is on it and before it. */
   const measure = (busy = null) => {
@@ -1533,7 +1556,9 @@ export function navOn(nb, boxes = []) {
         want[k] = 1;
         wanted++;
       });
-      const few = X && must >= 0 && (houses || until.length > must) ? toLive(sources, until, big, must, houses) : null, of = few?.of, live = houses ? few?.live : null;
+      // (Not with somebody on a garage's flat roof or on crates, which are floors of a house's own grid: the parts know such a house as
+      // one piece, and the way round a line at one climb leads over its other roofs.)
+      const few = X && must >= 0 && (houses || until.length > must) && !sources.some((k) => k >= n && k < M && this.aloft(k)) ? toLive(sources, until, big, must, houses) : null, of = few?.of, live = houses ? few?.live : null;
       // The others of `until` (places to come out) only where it comes: not in a garden there is no way out of but over a roof.
       for (let i = must; few && i < until.length; i++) {
         const k = until[i];
@@ -2139,7 +2164,7 @@ export class Horde {
       if (z.queue) this.busy[z.queue.w]++;
       else if (z.round && now < z.round.until) this.busy[z.round.w]++;
     }
-    for (let w = 0; w < ways.length; w++) this.busy[w] = Math.max(0, this.busy[w] - 1) * ways[w].c.each;
+    for (let w = 0; w < ways.length; w++) this.busy[w] = Math.max(0, this.busy[w] - 1) * ways[w].each;
     this.nav.measure(this.busy);
   }
 
@@ -2174,11 +2199,11 @@ export class Horde {
       }
     }
     for (const [line, l] of lines) {
-      const w = line >> 1, up = (line & 1) === 1, { a, b, c } = nav.ways[w];
+      const w = line >> 1, up = (line & 1) === 1, { a, b, c, each } = nav.ways[w];
       l.sort((p, q) => p[0] - q[0]);
       l.forEach(([d, z], i) => {
         const big = z.kind === BIG && this.bigField;
-        const wait = (this.riders[w].length + i) * c.each + (up ? c.up : c.down).time;
+        const wait = (this.riders[w].length + i) * each + (up ? c.up : c.down).time;
         if (nav.distance(z.node, big) + ZOMBIE.roundBy >= d + wait * ZOMBIE.wayPace + nav.distance(up ? b : a, big)) return;
         z.queue = null;
         z.round = { w, until: now + ZOMBIE.roundMs };
