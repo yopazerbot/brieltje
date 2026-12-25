@@ -12,7 +12,7 @@ import { FIELDS, FLAG_COLORS, FLAG_MS, FLAG_TEAMS, FlagGame, SAFE_MS, SUDDEN_MS,
 import { AssaultGame } from './assault.mjs';
 import { placeName } from './teamStarts.mjs';
 import { NEAR_M, RESULTS_MS, results } from './awards.mjs';
-import { shown } from './part2.mjs';
+import { HARDCORE, shown } from './part2.mjs';
 
 const HIDE_MS = 30_000; // the seeker counts with eyes shut
 const SEEK_MS = 180_000;
@@ -226,6 +226,53 @@ export class Modes {
     return !!t && t === this.teamOf(b);
   }
 
+  /** Hardcore rules (the evening's part for sixteen and older, server/part2.mjs): the host's game of two teams, its result showing too. */
+  get hardcore() {
+    return this.teamGame && this.state.part2?.hardcore === true;
+  }
+
+  /** What `a` shoots or throws does nothing to `b`: on the same team, unless hits on one's own side count (ownSide). */
+  spares(a, b) {
+    return this.friends(a, b) && !this.ownSide(a, b);
+  }
+
+  /**
+   * Hardcore rules, the game being played (not in Attack and defend's break): `b` is on `a`'s own side, and `a`'s hit counts.
+   * Never on a flag game's guard: they stand in everybody's way at the base, and nobody sees who they are from behind.
+   */
+  ownSide(a, b) {
+    if (!this.hardcore || this.state.phase !== 'playing' || (this.state.f?.assault && this.state.f.phase === 'break')) return false;
+    return this.friends(a, b) && !this.game.players.get(b)?.guard;
+  }
+
+  /** Under hardcore rules `name` hit `victim` of their own side: counted for the awards (server/dryAwards.mjs). */
+  ownHit(name, victim) {
+    this.ownOf(name).hits++;
+    this.ownOf(victim).got++;
+  }
+
+  /**
+   * And brought them down: nobody scores. After HARDCORE.ownMost of them in one game what `name` does to their own side comes
+   * back to themselves (turned): their page is told once.
+   */
+  ownDown(name) {
+    const r = this.ownOf(name);
+    if (++r.downs !== HARDCORE.ownMost) return;
+    const p = this.game.players.get(name);
+    if (p) this.game.send(p.ws, { t: 'system', text: `You brought down ${r.downs} of your own team. From now on what you do to your own team hits you.`, code: 'ownTurned', args: { n: r.downs } });
+  }
+  turned(name) {
+    return (this.state.own?.get(name)?.downs ?? 0) >= HARDCORE.ownMost;
+  }
+
+  /** `name`'s counts with their own side in this game. */
+  ownOf(name) {
+    const own = (this.state.own ??= new Map());
+    let r = own.get(name);
+    if (!r) own.set(name, (r = { hits: 0, downs: 0, got: 0 }));
+    return r;
+  }
+
   /** The team with fewer players here now; level, either at random (never one team always). */
   smaller() {
     const [a, b] = this.state.kind === 'flag' ? FLAG_TEAMS : ['house', 'bungalow'];
@@ -353,8 +400,9 @@ export class Modes {
 
   send() {
     // Every change of game comes through here: a new look (or none) tells every page the rules it now plays by.
-    if (this.look !== (this.shownLook ?? null)) {
-      this.shownLook = this.look;
+    const played = this.hardcore ? `${this.look} hardcore` : this.look; // hardcore rules take the names off (game.mjs shownRules)
+    if (played !== (this.shownLook ?? null)) {
+      this.shownLook = played;
       this.game.lookChanged?.();
     }
     const mode = this.view();
@@ -443,7 +491,7 @@ export class Modes {
       const chosen = this.game.host?.teamStarts?.(opts.starts) ?? null;
       const sideNames = this.game.host?.teamCount === 2 ? { house: 'blue', bungalow: 'red' } : null;
       this.state = {
-        kind, phase: 'playing', until: now + ms(TEAMS_MS), teams, score: { house: 0, bungalow: 0 }, goal, colors: this.game.host ? this.game.host.sideColors() : null,
+        kind, phase: 'playing', part2: opts.part2 ?? null, until: now + ms(TEAMS_MS), teams, score: { house: 0, bungalow: 0 }, goal, colors: this.game.host ? this.game.host.sideColors() : null,
         starts: chosen?.starts ?? null, startsView: chosen?.view ?? null, open: !!chosen?.open, names: sideNames,
       };
       if (chosen?.open) {
@@ -471,7 +519,7 @@ export class Modes {
       const f = place === 'assault' ? new AssaultGame(this.game, teams, look, { defend: opts.defend, roundMs: opts.minutes ? opts.minutes * 60_000 : undefined }, now) : new FlagGame(this.game, plain, teams, look, now);
       // `colors`: everyone dressed in their team's colour, on every page, the scoreboard, the kill feed and the name tags
       // (game.mjs colorOf, through teamColor).
-      this.state = { kind, phase: 'playing', until: now + (f.assault ? f.roundMs : ms(FLAG_MS)), teams, score: f.score, f, colors: FLAG_COLORS };
+      this.state = { kind, phase: 'playing', part2: opts.part2 ?? null, until: now + (f.assault ? f.roundMs : ms(FLAG_MS)), teams, score: f.score, f, colors: FLAG_COLORS };
       if (f.assault) this.say(`${by} started Attack and defend: team ${f.defender() === 'blue' ? 'Blue' : 'Red'} defends the church, the other team attacks from its camp. Two rounds.`, 'assaultStarted', { name: by, team: f.defender() });
       else this.say(`${by} started Steal the flag: blue at the church, red at ${{ village: 'the Sparrenhof', meadow: 'the meadow halfway along Molenhoek' }[f.field.id] ?? 'Molenhoek'}. Bring their flag to your base.`, 'flagStarted', { name: by, place: f.field.place ?? f.field.red });
       this.game.roundOver = null; // the teams' score counts now
@@ -506,7 +554,8 @@ export class Modes {
       this.say(`${by} started a treasure hunt: ${COINS} coins in and around the house`, 'huntStarted', { name: by, n: COINS });
     }
     this.state.look = LOOKS.includes(opts.look) ? opts.look : null;
-    this.state.part2 = opts.part2 ?? null;
+    this.state.part2 = opts.part2 ?? null; // a game of two teams has it from its first respawn on (above): the health
+    if (this.hardcore) this.say(`Hardcore rules: hits on your own team count. Everyone has ${HARDCORE.health} health. No names above heads, no opponents on the map.`, 'hardcoreOn', { n: HARDCORE.health });
     if (kind !== 'teams' && kind !== 'zombies' && kind !== 'flag') this.game.gather(names); // played at the house: everyone there, spread out
     // Straight from the teams game to another one: everyone back in their own colours, and the
     // fighting scores start again.

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { lang, listOf, onLang, plural, serverText, t } from '../i18n';
+import { isGuard, lang, listOf, onLang, plural, serverText, t } from '../i18n';
 import { paintball } from '../paintball';
 import { keepRun } from '../start';
 import type { LootKind } from '../../shared/loot.mjs';
@@ -90,6 +90,11 @@ export interface ModeView {
   look?: 'paint' | 'real';
   /** Free play on a hosted evening (server/host.mjs calm): no "first to 10 kills" round */
   calm?: boolean;
+  /** The evening's part for sixteen and older (server/part2.mjs): what this game has of it, each true or not there */
+  horror?: boolean;
+  hardcore?: boolean;
+  beach?: boolean;
+  blood?: boolean;
 }
 
 // Coins as big as a hand (0.35 m), turning and bobbing at chest height, each with a glint that keeps
@@ -367,6 +372,21 @@ export class Games {
   /** On your team: not to be shot. */
   friend(name: string): boolean {
     return !!this.team && this.view.teams?.[name] === this.team;
+  }
+
+  /** Hardcore rules in a game of two teams (shared/hardcore.mjs): hits on your own side count, no names, no opponents on the maps. */
+  get hardcore(): boolean {
+    return this.view.hardcore === true && (this.view.kind === 'teams' || this.view.kind === 'flag');
+  }
+
+  /** What you shoot does nothing to them: on your team, unless hits on your own side count (never on its guards). As server/modes.mjs spares. */
+  spares(name: string): boolean {
+    return this.friend(name) && !(this.hardcore && !isGuard(name));
+  }
+
+  /** Whether the maps show this player: under hardcore rules your own side alone. */
+  onMap(name: string): boolean {
+    return !this.hardcore || this.friend(name);
   }
 
   get seeker(): boolean {

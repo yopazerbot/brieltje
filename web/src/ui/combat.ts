@@ -48,6 +48,8 @@ function fitRows(rows: HTMLTableRowElement[], cols: number): HTMLTableRowElement
 
 export class Combat {
   hp = 100;
+  /** A whole health in this game: less under hardcore rules (setWhole) */
+  private whole = 100;
   /** What hearts gave on top of a whole health (shared/hearts.mjs): it goes first, a second part of the bar in its own colour */
   extra = 0;
   /** A vest's armour points left (Zombies) */
@@ -71,6 +73,7 @@ export class Combat {
   private feed: { el: HTMLElement; left: number }[] = [];
   /** Who beat you, by the name shown; none: a fall did */
   private killer = '';
+  private how: 'own' | 'ricochet' | '' = '';
   private winner = '';
   /** Down in the Zombies game: back once the wave is beaten, not after a countdown (its line, or null) */
   waiting: (() => string) | null = null;
@@ -93,7 +96,7 @@ export class Combat {
   }
 
   private drawTitles(): void {
-    $('death-title').textContent = this.killer ? t(paintball.on ? 'paint.taggedBy' : 'combat.killedBy', { name: this.killer }) : t('combat.youFell');
+    $('death-title').textContent = this.killer ? t(paintball.on ? 'paint.taggedBy' : this.how === 'own' ? 'combat.killedByOwn' : 'combat.killedBy', { name: this.killer }) : t(this.how === 'ricochet' ? 'combat.youRicochet' : 'combat.youFell');
     $('banner-title').textContent = this.winner === this.me ? t('combat.youWin') : t('combat.wins', { name: this.winner });
   }
 
@@ -158,11 +161,12 @@ export class Combat {
     this.drawHealth();
   }
 
-  /** You're out: `killer`, by the name shown; '' a fall. */
-  died(killer: string, head: boolean): void {
+  /** You're out: `killer`, by the name shown; '' a fall. `how`, under hardcore rules: by one of your own side, or your own shot at it came back. */
+  died(killer: string, head: boolean, how: 'own' | 'ricochet' | '' = ''): void {
     this.alive = false;
     this.hp = this.extra = 0;
-    this.flash = killer ? 1 : 0;
+    this.how = how;
+    this.flash = killer || how ? 1 : 0;
     this.respawnLeft = this.respawnSeconds;
     this.killer = killer;
     this.drawTitles();
@@ -174,7 +178,7 @@ export class Combat {
   }
 
   /** Back up: after a respawn at full health, or helped up by a teammate with `hp` (Zombies). */
-  respawned(hp = 100): void {
+  respawned(hp = this.whole): void {
     this.alive = true;
     this.hp = hp;
     this.extra = 0;
@@ -183,11 +187,19 @@ export class Combat {
     this.drawHealth();
   }
 
+  /** What a whole health is in the game being played: the bar is full with it. More than that is never yours. */
+  setWhole(whole: number): void {
+    if (whole === this.whole) return;
+    this.whole = whole;
+    this.hp = Math.min(this.hp, whole);
+    this.drawHealth();
+  }
+
   /**
    * A line in the kill feed, top right. In paintball it reads "X tagged Y" for a player and
-   * "X splattered a strongman" for the game's own figures, with the weapon after it.
+   * "X splattered a strongman" for the game's own figures, with the weapon after it. `own`: one of their own side.
    */
-  kill(killer: string, victim: string, head: boolean, weapon = ''): void {
+  kill(killer: string, victim: string, head: boolean, weapon = '', own = false): void {
     const color = (n: string) => this.scores.find((s) => s.name === n || playerName(s.name) === n)?.color ?? ''; // a guard's name comes in the page's language
     victim = playerName(victim);
     const line = document.createElement('div');
@@ -199,8 +211,28 @@ export class Combat {
       line.append(span(killer, '', color(killer)), span(` ${t(figure ? 'paint.splattered' : 'paint.tagged')} `, 'arrow'), span(you ? t('paint.you') : victim, '', color(victim)));
       if (weapon) line.append(span(` · ${weapon}`, 'arrow'));
     } else line.append(span(killer, '', color(killer)), span(weapon ? ` ${weapon} ` : ' ▸ ', 'arrow'), span(victim, '', color(victim)));
-    if (head) line.append(span(t(paintball.on ? 'paint.bullseyeTag' : 'combat.headshotTag'), 'hs'));
-    this.addLine(line, killer === this.me);
+    if (own) line.append(span(t('combat.ownTag'), 'own'));
+    else if (head) line.append(span(t(paintball.on ? 'paint.bullseyeTag' : 'combat.headshotTag'), 'hs'));
+    this.addLine(line, killer === this.me && !own);
+    if (own && killer === this.me) this.ownSide();
+  }
+
+  /** Somebody's shot at their own side came back to them (hardcore rules, server/modes.mjs turned): nobody's kill. */
+  ricochet(victim: string): void {
+    const mine = !victim || victim === this.me;
+    const line = document.createElement('div');
+    line.className = mine ? 'kf me' : 'kf';
+    line.append(span(mine ? t('combat.youRicochet') : t('combat.ricochet', { name: playerName(victim) })));
+    this.addLine(line, false);
+  }
+
+  /** You hit one of your own side, under hardcore rules: no ding, a dull note and the mark in amber. */
+  ownSide(): void {
+    this.marker = 0.45;
+    $('hitmarker').classList.remove('kill');
+    $('hitmarker').classList.add('own');
+    this.tone(196, 0.09, 0.22, 'square');
+    setTimeout(() => this.tone(147, 0.14, 0.2, 'square'), 90);
   }
 
   /**
@@ -296,6 +328,7 @@ export class Combat {
   hitMarker(kill = false, head = false): void {
     this.marker = kill ? 0.45 : head ? 0.3 : 0.2;
     $('hitmarker').classList.toggle('kill', kill);
+    $('hitmarker').classList.remove('own');
     if (kill) return;
     this.tone(head ? 2500 : 1900, 0.03, 0.15, 'square');
     if (head) setTimeout(() => this.tone(3300, 0.04, 0.13, 'square'), 55);
@@ -352,11 +385,11 @@ export class Combat {
 
   private drawHealth(): void {
     const box = $('health');
-    box.classList.toggle('hidden', !this.active && !((this.hp < 100 || this.extra > 0) && this.counts()));
-    box.classList.toggle('low', this.hp <= 34);
+    box.classList.toggle('hidden', !this.active && !((this.hp < this.whole || this.extra > 0) && this.counts()));
+    box.classList.toggle('low', this.hp <= 0.34 * this.whole);
     const all = this.hp + this.extra;
     $('hp-value').textContent = this.armor > 0 ? `${all} +${this.armor}` : String(all);
-    $('hp-fill').style.width = $('hp-lost').style.width = `${this.hp}%`;
+    $('hp-fill').style.width = $('hp-lost').style.width = `${(this.hp / this.whole) * 100}%`;
     $('hp-extra').style.width = `${this.extra}%`;
     $('hp-armor').style.width = `${Math.min(100, (this.armor / LOOT.armor) * 100)}%`;
   }

@@ -307,7 +307,7 @@ export class Bot {
     const ex = this.pos.x, ey = this.pos.y + EYE, ez = this.pos.z;
     const moving = Math.hypot(...this.v) > 0.5;
     let best = null, bestCost = Infinity;
-    for (const e of this.sim.foes(this)) {
+    for (const e of this.sim.mates ? this.sim.mates.foes(this, now) : this.sim.foes(this)) {
       if (!e.p?.alive || !e.pos || e.gone || e.air || e.seat === 'heli') {
         this.seen.delete(e);
         continue;
@@ -461,6 +461,9 @@ export class Bot {
     const chest = shots.clear(ex, ey, ez, q[0], q[1] + CHEST, q[2]);
     const head = shots.clear(ex, ey, ez, q[0], q[1] + HEAD, q[2]);
     if (!chest && !head) return;
+    // Hardcore rules (match_mates.mjs): somebody of the own team in the way.
+    const line = this.sim.mates?.line(this, q, d);
+    if (line && this.sim.mates.holds(this, line, d, now, this.w === 'bazooka' ? [q[0], q[2]] : null)) return void (this.nextShot = now + 100);
     // Pull the trigger.
     this.ammo[this.w]--;
     this.shotAt = now;
@@ -490,13 +493,19 @@ export class Bot {
     const aimY = head && (!chest || this.headed) ? HEAD : this.kind === 'good' && this.w === 'rifle' ? 1.38 : CHEST;
     const size = t.size ?? 1; // a big zombie
     let body = 0, heads = 0;
+    const others = new Map(); // of the own team, under hardcore rules: how many bullets met them
     for (let i = 0; i < spec.pellets; i++) {
       const u = spread * Math.sqrt(this.rng()), a = this.rng() * Math.PI * 2;
       const side = (this.err[0] * steady + drift + u * Math.cos(a)) * d;
       const up = (this.err[1] * steady + kick + u * Math.sin(a)) * d + aimY;
-      if (head && Math.abs(side) < 0.12 * size && Math.abs(up - HEAD) < 0.14 * size) heads++;
-      else if (Math.abs(side) < (up > 0.85 ? 0.25 : 0.17) * size && up > 0.05 && up < 1.53 * size && (chest || up > 1.35)) body++;
+      const onHead = head && Math.abs(side) < 0.12 * size && Math.abs(up - HEAD) < 0.14 * size;
+      const onBody = !onHead && Math.abs(side) < (up > 0.85 ? 0.25 : 0.17) * size && up > 0.05 && up < 1.53 * size && (chest || up > 1.35);
+      const mate = line?.length ? this.sim.mates.meets(this, line, q, d, side, up, onHead || onBody) : null;
+      if (mate) others.set(mate, (others.get(mate) ?? 0) + 1);
+      else if (onHead) heads++;
+      else if (onBody) body++;
     }
+    for (const [mate, n] of others) this.sim.claim(this, mate, n, 0, now);
     if (body + heads) {
       this.stats.hits++;
       this.contact(now);
@@ -507,7 +516,7 @@ export class Bot {
   /** A grenade at a spot `d` m off: thrown now, off in three seconds near it. */
   throwAt(x, z, now) {
     const i = this.nades.findIndex((t) => now >= t);
-    if (i < 0) return false;
+    if (i < 0 || this.sim.mates?.holds(this, [], 0, now, [x, z])) return false;
     this.nades[i] = now + 15_000;
     const d = Math.hypot(x - this.pos.x, z - this.pos.z);
     const ux = (x - this.pos.x) / d, uz = (z - this.pos.z) / d;

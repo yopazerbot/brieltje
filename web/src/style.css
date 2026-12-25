@@ -216,6 +216,11 @@ body:not(.touch, .compact):has(#ammo:not(:empty)) #toast small { font-size: 14px
   -webkit-mask: radial-gradient(circle, transparent 7px, #000 8px);
   mask: radial-gradient(circle, transparent 7px, #000 8px);
 }
+#hitmarker.own { /* one of your own side, under hardcore rules */
+  background:
+    linear-gradient(45deg, transparent 44%, #ffb02e 44%, #ffb02e 56%, transparent 56%),
+    linear-gradient(-45deg, transparent 44%, #ffb02e 44%, #ffb02e 56%, transparent 56%);
+}
 #hitmarker.kill {
   background:
     linear-gradient(45deg, transparent 44%, #ff3b2f 44%, #ff3b2f 56%, transparent 56%),
@@ -252,6 +257,7 @@ body:not(.touch, .compact):has(#ammo:not(:empty)) #toast small { font-size: 14px
 #killfeed .kf.old { opacity: 0; }
 #killfeed .arrow { opacity: 0.7; }
 #killfeed .hs { margin-left: 8px; font-size: 11px; letter-spacing: 0.12em; color: var(--accent); }
+#killfeed .own { margin-left: 8px; font-size: 12px; color: #ffb02e; }
 #death { position: absolute; left: 50%; top: 36%; transform: translate(-50%, -50%); text-align: center; }
 #death b { display: block; font-size: 44px; letter-spacing: 0.03em; }
 #death span { font-size: 18px; color: var(--accent); letter-spacing: 0.08em; }

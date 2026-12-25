@@ -107,7 +107,8 @@ import { ChurchLife } from './churchLife.mjs';
 import { StreetCars } from './streetCars.mjs';
 import { streetOf, streetSpec } from '../shared/streetCars.mjs';
 import { fireClock, HitCheck, makeSight, note, notedAt, WAIT } from './hitCheck.mjs';
-import { ASSIST, mend, Wounds } from './wounds.mjs';
+import { ASSIST, MEND, mend, Wounds } from './wounds.mjs';
+import { HARDCORE } from './part2.mjs';
 
 /** /parachute (manualDrop): once every CHUTE_MS, and not within HURT_CALM_MS of being hit. */
 const CHUTE_MS = 60_000;
@@ -859,7 +860,7 @@ export class Game {
       // This connection's network address as clientIp read it at the upgrade, for the host page only (server/host.mjs
       // connectionOf): in memory with the connection, never stored, never sent to a page.
       ip: req?.headers && req.socket ? clientIp(req) : null,
-      score, hp: HEALTH, alive: true, respawnAt: 0, protectedUntil: now + PROTECT_MS, nextHit: 0, weapons: this.loadout(name, { role: session.role }), joinTime: now, spawned: false,
+      score, hp: this.whole, alive: true, respawnAt: 0, protectedUntil: now + PROTECT_MS, nextHit: 0, weapons: this.loadout(name, { role: session.role }), joinTime: now, spawned: false,
       nades: Array(GRENADE.carry).fill(0), thrown: [],
       // The ticks: which the page reads, when its state was taken (`stamp`, the server's clock), whether
       // it sent one since the last tick, a counter of the server's moves (respawn, portal), the state
@@ -904,7 +905,7 @@ export class Game {
 
       this.send(ws, this.welcome(player, name, color, now));
       this.send(ws, { t: 'weapons', list: [...player.weapons] }); // the guns the server hands them (shared/loadout.mjs)
-      if (back?.alive && player.hp < HEALTH) this.send(ws, { t: 'hurt', hp: player.hp, by: '' }); // back from a fight: its health
+      if (back?.alive && player.hp < this.whole) this.send(ws, { t: 'hurt', hp: player.hp, by: '' }); // back from a fight: its health
       this.broadcast({ t: 'join', name, color }, name);
       this.host?.joined(name, player);
       this.modes.join(name);
@@ -1083,7 +1084,7 @@ export class Game {
     this.releaseBike(targetName);
     if (!target.guard) target.score.deaths++; // a flag game's guard counts for nothing (server/flagGuards.mjs)
     target.weapons = this.loadout(targetName, target); // dropped what they picked up
-    this.broadcastFrom({ t: 'kill', killer: by, victim: targetName, head: false, w: by === 'a strongman' ? 'strongman' : by === 'the brook spirit' ? 'spirit' : by === 'a crash' ? 'wreck' : by === 'a fall' ? 'fall' : 'zombie' }, target); // not to those it is hidden from (homeGate.hides)
+    this.broadcastFrom({ t: 'kill', killer: by, victim: targetName, head: false, w: by === 'a ricochet' ? 'ricochet' : by === 'a strongman' ? 'strongman' : by === 'the brook spirit' ? 'spirit' : by === 'a crash' ? 'wreck' : by === 'a fall' ? 'fall' : 'zombie' }, target); // not to those it is hidden from (homeGate.hides)
     if (!target.guard) this.stats(targetName, { deaths: 1 });
     this.broadcast({ t: 'scores', list: this.scoreList() });
     zombies?.downed(targetName);
@@ -2379,7 +2380,7 @@ export class Game {
       // Nothing to store. Under a game's look the admin's box shows the look, not the house rule, so a click there can
       // ask for what is already stored: send the rules as played back, and the box springs back instead of lying.
       const p = this.players.get(by);
-      if (p && this.modes.look) this.send(p.ws, { t: 'rules', rules: this.shownRules() });
+      if (p && (this.modes.look || this.modes.hardcore)) this.send(p.ws, { t: 'rules', rules: this.shownRules() });
       return;
     }
     for (const k of changed) this.rules[k] = m[k];
@@ -2401,7 +2402,8 @@ export class Game {
    */
   shownRules() {
     const look = this.modes.look ?? this.room?.look ?? null; // a duel room's look holds to its end, out or in its result (server/duel.mjs)
-    return look ? { ...this.rules, paintball: look === 'paint' } : this.rules;
+    const names = this.modes.hardcore ? { names: false } : null; // hardcore rules (server/part2.mjs): no names above heads
+    return look || names ? { ...this.rules, ...(look ? { paintball: look === 'paint' } : {}), ...names } : this.rules;
   }
 
   /** A game with a look began or ended (modes.send): every page takes the rules it now plays by. Nothing stored. */
@@ -2848,7 +2850,7 @@ export class Game {
     const target = this.players.get(targetName);
     if (spec.rocket || spec.lob) return; // rockets and the launcher's grenades hurt through their blast (see rocket, boom)
     if (!target || target === shooter || this.roundOver || !shooter.weapons.has(w) || shooter.state?.w !== w) return;
-    if (this.modes.friends(name, targetName)) return; // the same team
+    if (this.modes.spares(name, targetName)) return; // the same team
     if (!this.gate.mayHurt(shooter, target)) return; // one of them inside a home the other may not see into
     if (shielded(this, targetName) || this.inCar(name)) return; // in a car or helicopter out of reach (its car takes it, server/carHits.mjs); no shooting from a seat or saddle
     if (body + head < 1 || body + head > spec.pellets) return;
@@ -3013,7 +3015,7 @@ export class Game {
     }
     for (const [targetName, target] of [...this.players]) {
       if (target === shooter || cover.has(targetName) || !target.alive || !target.state?.armed || now < target.protectedUntil) continue;
-      if (this.modes.friends(name, targetName)) continue; // the same team
+      if (this.modes.spares(name, targetName)) continue; // the same team
       if (!this.mayBlast(shooter, target, targetName, at, act)) continue; // out of sight, at the throw or now, or behind a home's wall
       if (this.fightCalm(target)) continue; // on the school grounds (but in a team match)
       if (shielded(this, targetName)) continue; // in a car or a helicopter: out of reach, as for bullets (hit); a bike's rider is not (server/carHits.mjs)
@@ -3228,6 +3230,12 @@ export class Game {
    */
   damage(name, shooter, targetName, target, amount, head, w, now, tellKill = null) {
     if (!target.alive) return;
+    // Hardcore rules (server/part2.mjs): one of their own side. Somebody who did that too often already hits themselves.
+    const own = target !== shooter && this.modes.ownSide(name, targetName);
+    if (own) {
+      this.modes.ownHit(name, targetName);
+      if (this.modes.turned(name)) return this.npcDamage(name, shooter, amount, now, 'a ricochet');
+    }
     if (this.modes.flag?.soak) amount = this.modes.flag.soak(targetName, target, amount); // Attack and defend: a vest takes it first (server/assaultSupply.mjs)
     if (target.police) safely('damage.police', () => this.police?.struck(name, shooter, targetName, target, target.hp - amount <= 0, now)); // an officer hit: heat (server/police.mjs)
     const left = wound(target, amount);
@@ -3239,7 +3247,7 @@ export class Game {
     if (shooter && shooter !== target && !cop) shooter.hitAt = now; // nor a seat right after hitting someone (fightRefused)
     // Shooting an officer frees the holster (above) but still holds a seat: no shot at an officer and straight into a car.
     if (shooter && target.police) shooter.copHitAt = now;
-    const counts = !!shooter && !target.guard && !shooter.guard && !cop; // between players only: no guard, no officer
+    const counts = !!shooter && !target.guard && !shooter.guard && !cop && !own; // between players only: no guard, no officer, nobody of one's own side
     if (counts) this.wounds.hit(target, name, shooter, amount, now);
     if (target.hp > 0) return this.send(target.ws, { t: 'hurt', ...left, by: name });
 
@@ -3250,7 +3258,9 @@ export class Game {
     this.helis.release(targetName, now);
     this.releaseHorse(targetName);
     this.releaseBike(targetName);
-    const real = !target.guard && !shooter.guard; // a tag by or of a flag game's guard counts for nothing (server/flagGuards.mjs)
+    // A tag by or of a flag game's guard counts for nothing (server/flagGuards.mjs), nor does one of somebody's own side.
+    const real = !target.guard && !shooter.guard && !own;
+    if (own) this.modes.ownDown(name);
     if (real) target.score.deaths++;
     if (real) shooter.score.kills++;
     if (real) shooter.score.points += POINTS.kill + (head ? POINTS.headshot : 0);
@@ -3264,8 +3274,9 @@ export class Game {
       this.send(helper.ws, { t: 'assist', victim: targetName, n: ASSIST.points });
     }
     target.weapons = this.loadout(targetName, target); // dropped what they picked up
-    if (tellKill) tellKill({ t: 'kill', killer: name, victim: targetName, head, w });
-    else this.broadcastFrom({ t: 'kill', killer: name, victim: targetName, head, w }, this.gate.insideOf(target) ? target : shooter); // not to those it is hidden from
+    const told = { t: 'kill', killer: name, victim: targetName, head, w, ...(own ? { own: 1 } : {}) };
+    if (tellKill) tellKill(told);
+    else this.broadcastFrom(told, this.gate.insideOf(target) ? target : shooter); // not to those it is hidden from
     if (real) this.stats(name, { kills: 1, headshots: head ? 1 : 0 });
     if (real) this.stats(targetName, { deaths: 1 });
     this.broadcast({ t: 'scores', list: this.scoreList() });
@@ -3279,6 +3290,11 @@ export class Game {
     }
   }
 
+  /** A player's full health now: 60 under hardcore rules (server/part2.mjs), else 100. */
+  get whole() {
+    return this.modes?.hardcore ? HARDCORE.health : HEALTH;
+  }
+
   /**
    * Back to full health at the spawn point furthest from the others (one of the best three, for
    * variety), or at `at` ({ spawn, x, y, z }: a place near spawn point `spawn`, see gather).
@@ -3288,7 +3304,8 @@ export class Game {
     this.helis.release(name, now);
     this.releaseHorse(name);
     this.releaseBike(name);
-    p.hp = HEALTH;
+    const whole = this.whole;
+    p.hp = whole;
     p.extra = 0; // what hearts gave on top (server/hearts.mjs)
     p.alive = true;
     p.weapons = this.loadout(name, p);
@@ -3331,7 +3348,7 @@ export class Game {
     this.moved(p);
     // In Smetlede (Zombies there) also the height to stand at and what to face: the spawn point is the house's.
     const msg = {
-      t: 'respawn', name, spawn, ...(at ? { x: at.x, z: at.z } : {}), ...(at?.face ? { y: +at.y.toFixed(2), fx: at.face[0], fz: at.face[1] } : {}),
+      t: 'respawn', name, spawn, ...(whole < HEALTH ? { hp: whole } : {}), ...(at ? { x: at.x, z: at.z } : {}), ...(at?.face ? { y: +at.y.toFixed(2), fx: at.face[0], fz: at.face[1] } : {}),
       ...(fly ? { drop: 1, ...(low ? { low: 1 } : {}), sx: from.x, sz: from.z, ...(at && !at.face ? { y: +at.y.toFixed(2) } : {}) } : {}),
     };
     // A place inside a home (brought by the host to where they stand, at.face their spot): its numbers only to the player
@@ -3549,7 +3566,7 @@ export class Game {
     safely('tick.modes', () => this.modes.tick(now, TICK_MS));
     // In a team game health comes back slowly, out of the fight only and not all of it (server/wounds.mjs).
     if (this.modes.teamGame && this.modes.state.phase === 'playing') {
-      for (const [, p] of this.players) safely('tick.mend', () => { if (mend(p, TICK_MS, now)) this.send(p.ws, { t: 'heal', hp: p.hp }); });
+      for (const [, p] of this.players) safely('tick.mend', () => { if (mend(p, TICK_MS, now, (MEND.to * this.whole) / HEALTH)) this.send(p.ws, { t: 'heal', hp: p.hp }); });
     }
     safely('tick.guards', () => this.flagGuards?.tick(now)); // Steal the flag's guards walk, look and shoot (server/flagGuards.mjs)
     safely('tick.police', () => this.police?.tick(now)); // the officers come, chase, take in or shoot; heat cools (server/police.mjs)

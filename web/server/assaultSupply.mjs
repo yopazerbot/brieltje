@@ -324,10 +324,11 @@ export class AssaultSupply {
     }
     if (kind === 'med') {
       const kit = this.loot?.kit(name);
-      const hurt = p.hp < LOOT.health;
+      const full = Math.min(LOOT.health, this.game.whole ?? LOOT.health); // less under hardcore rules (server/part2.mjs)
+      const hurt = p.hp < full;
       const bare = !!kit && kit.armor < LOOT.armor;
       if (!hurt && !bare) return ['asupFull', 'You have full health and a vest.'];
-      if (hurt) p.hp = Math.min(LOOT.health, p.hp + LOOT.heal);
+      if (hurt) p.hp = Math.min(full, p.hp + LOOT.heal);
       if (kit) kit.armor = LOOT.armor;
       return null;
     }

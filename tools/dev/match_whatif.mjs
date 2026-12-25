@@ -25,8 +25,9 @@
 //   flagsIn=50   m: both flags of the compact field that much further along the street than its bases' first stands, the
 //                start places where they are (0, 30, 40, 50, 60 or 70; its own are 70 m on)
 //   carrier=0.5  share of a hit's damage the flag's carrier takes
+//   ownMost=3    hardcore rules: after that many of their own team somebody's hits on it turn on themselves (99: never)
 
-export const KNOBS = ['stones', 'last', 'lastPace', 'pace', 'quiet', 'quietNear', 'open', 'back', 'backDef', 'defFar', 'truckGoal', 'truckMin', 'togetherAtt', 'guards', 'together', 'parachute', 'dropHeight', 'half', 'nearer', 'flagsIn', 'carrier'];
+export const KNOBS = ['stones', 'last', 'lastPace', 'pace', 'quiet', 'quietNear', 'open', 'back', 'backDef', 'defFar', 'truckGoal', 'truckMin', 'togetherAtt', 'guards', 'together', 'parachute', 'dropHeight', 'half', 'nearer', 'flagsIn', 'carrier', 'ownMost'];
 const web = new URL('../../web/', import.meta.url);
 
 /** Places on the street between the compact field's two stands, by the metres of way from each: [x, z, y]. */
@@ -86,6 +87,7 @@ export function each(m, set) {
   const { game } = m;
   if (knob.parachute === '0') game.rules.parachute = false;
   if (knob.guards) m.guards = Number(knob.guards);
+  if (knob.ownMost) game.modes.turned = (name) => (game.modes.state.own?.get(name)?.downs ?? 0) >= Number(knob.ownMost);
   if (knob.carrier) {
     const damage = game.damage;
     game.damage = function (name, shooter, target, tp, amount, ...more) {

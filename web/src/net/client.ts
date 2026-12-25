@@ -245,7 +245,7 @@ export type ServerMsg =
   | { t: 'hurt'; hp: number; x?: number; by: string; from?: { x: number; z: number } }
   | { t: 'rally'; name: string; x: number; y: number; z: number }
   | { t: 'placement'; id: number; ok: boolean; why?: 'none' | 'max' | 'all' | 'spot'; a?: number; b?: number }
-  | { t: 'kill'; killer: string; victim: string; head: boolean; w: string }
+  | { t: 'kill'; killer: string; victim: string; head: boolean; w: string; own?: 1 } // `own`: one of their own side (hardcore rules)
   /** Someone brought down a player you hurt a moment ago: `n` points (server/wounds.mjs) */
   | { t: 'assist'; victim: string; n: number }
   /** Your health as it comes back: a team game, out of the fight (server/wounds.mjs); with `x`, a heart you walked into, and what is on top now */
@@ -259,7 +259,7 @@ export type ServerMsg =
   | { t: 'furn'; op: 'del'; id: number }
   | { t: 'furn'; op: 'all'; list: Piece[]; by: string; reset: boolean }
   /** `x, z`: where near the spawn point, when the server spreads everyone out (a party game's start) */
-  | { t: 'respawn'; name: string; spawn: number; x?: number; z?: number; y?: number; fx?: number; fz?: number; drop?: 1; low?: 1; sx?: number; sz?: number }
+  | { t: 'respawn'; name: string; spawn: number; hp?: number; x?: number; z?: number; y?: number; fx?: number; fz?: number; drop?: 1; low?: 1; sx?: number; sz?: number }
   | { t: 'round'; winner: string; ms: number }
   | ({ t: 'newround'; text: string } & Coded)
   | { t: 'glass'; i: number; by: string }

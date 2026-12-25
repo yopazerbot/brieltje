@@ -2,7 +2,7 @@
 // the children's part). One switch on the host page and a tick for each thing it opens:
 //
 //   horror    Horror night, in every Zombies game: at the place, the duel, the rooms (web/src/world/horror.ts)
-//   hardcore  Hardcore rules, in the games between two teams (HARDCORE below)
+//   hardcore  Hardcore rules, in the games between two teams (shared/hardcore.mjs, server/modes.mjs ownSide)
 //   awards    Dry awards when a game ends (server/dryAwards.mjs)
 //   beach     Beach zombies: the horde in swimwear, a file of its own that the pages fetch only then
 //   blood     Blood where a shot or a swipe lands (Yoshi: "Blood is ok for 16+"), web/src/world/blood.ts
@@ -23,11 +23,7 @@
 /** The ticks, in the host page's order. */
 export const TICKS = Object.freeze(['horror', 'hardcore', 'awards', 'beach', 'blood']);
 
-/**
- * Hardcore rules, all of them the server's: what a player's full health is, and after how many of their own side somebody
- * brought down in one game their hits on their own side turn on themselves (the usual cure for doing it on purpose).
- */
-export const HARDCORE = Object.freeze({ health: 60, ownMost: 2 });
+export { HARDCORE } from '../shared/hardcore.mjs'; // the numbers of its rules, the page's too
 
 const TEAM_KINDS = new Set(['teams', 'flag', 'assault']);
 const ZOMBIE_KINDS = new Set(['zombies', 'duel', 'rooms']);

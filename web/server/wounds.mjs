@@ -49,12 +49,12 @@ export class Wounds {
 }
 
 /**
- * One tick of `dt` ms for player `p` in a team game: their health a little up when they are out of the fight. True when
- * their page is to be told (a few times a second, and at the end). The part of a point waits in `p.mend`.
+ * One tick of `dt` ms for player `p` in a team game: their health a little up when they are out of the fight, to `to`. True
+ * when their page is to be told (a few times a second, and at the end). The part of a point waits in `p.mend`.
  */
-export function mend(p, dt, now) {
+export function mend(p, dt, now, to = MEND.to) {
   const quiet = Math.max(p.hurtAt ?? 0, p.hitAt ?? 0, p.fellAt ?? 0); // a fall's as well (server/falls.mjs)
-  if (!p.alive || p.guard || !(p.hp > 0) || p.hp >= MEND.to || now - quiet < MEND.after) {
+  if (!p.alive || p.guard || !(p.hp > 0) || p.hp >= to || now - quiet < MEND.after) {
     p.mend = 0;
     return false;
   }
@@ -62,8 +62,8 @@ export function mend(p, dt, now) {
   const whole = Math.floor(p.mend);
   if (whole < 1) return false;
   p.mend -= whole;
-  p.hp = Math.min(MEND.to, p.hp + whole);
-  if (p.hp < MEND.to && now - (p.mendTold ?? 0) < MEND.tellMs) return false;
+  p.hp = Math.min(to, p.hp + whole);
+  if (p.hp < to && now - (p.mendTold ?? 0) < MEND.tellMs) return false;
   p.mendTold = now;
   return true;
 }

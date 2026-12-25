@@ -5,7 +5,7 @@
 //
 //   cd web && node ../tools/dev/match_sim.mjs --mode compact --players 30 [--seeds 8] [--seed 1] [--jobs 4] [--minutes 12]
 //        [--mix 0.4,0.4,0.2] [--split 15,14] [--better blue:1] [--quit 3] [--late 2] [--starts house,bungalow] [--goal 25]
-//        [--rooms 4] [--deal even|random] [--look paint|real] [--aim 1] [--without sniper] [--defend blue] [--place house] [--final] [--wave 1] [--set spawnBest=12,...] [--json <file>] [--heat <file>] [--ticks] [--quiet]
+//        [--hardcore careful|middle|careless] [--rooms 4] [--deal even|random] [--look paint|real] [--aim 1] [--without sniper] [--defend blue] [--place house] [--final] [--wave 1] [--set spawnBest=12,...] [--json <file>] [--heat <file>] [--ticks] [--quiet]
 //
 // --mode: compact, meadow, village (Steal the flag's fields), assault (Attack and defend), teams (the team deathmatch), zombies (one
 //   group at --place, from --wave; --final: nobody comes back, as in the duel's final), rooms (Zombies in rooms: the
@@ -15,6 +15,8 @@
 // --mix: the share of beginners, average and good players, dealt evenly over the two teams. --split: a team's size each
 //   (else as the game deals them). --better: one player of that team is a good one more (its opposite number average).
 // --quit: so many leave for good in the match, --late: so many join later (the game puts them in).
+// --hardcore: the team games under hardcore rules (shared/hardcore.mjs), and how careful everyone is with their own team
+//   (match_mates.mjs): the share of the hits and tags on one's own team.
 // --aim: everyone's aim and eyes so many times worse (2) or better (0.5): is a number the game's or the bots'? --without:
 //   guns nobody uses.
 // --ticks: the server writes and sends every tick too (slower): the bytes a page gets. --heat: where people stand, shoot
@@ -24,6 +26,7 @@
 import { fork } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { writeFileSync } from 'node:fs';
+import { matesSummary } from './match_mates.mjs';
 
 const args = process.argv.slice(2);
 const opt = (k, d) => {
@@ -44,6 +47,7 @@ async function main() {
     quit: Number(opt('quit', 0)), late: Number(opt('late', 0)), starts: opt('starts', null)?.split(',') ?? null, goal: opt('goal', null) ? Number(opt('goal')) : null,
     look: opt('look', 'paint'), ticks: flag('ticks'), heat: !!opt('heat', null), aim: Number(opt('aim', 1)), without: opt('without', null)?.split(',') ?? null, defend: opt('defend', null),
     place: opt('place', opt('mode', '') === 'rooms' ? 'sparrenhof' : 'house'), rooms: Number(opt('rooms', 0)), deal: opt('deal', 'even'), final: flag('final'), wave: Number(opt('wave', 1)), set: opt('set', null),
+    hardcore: flag('hardcore') ? opt('hardcore', 'middle') : null,
   };
   const seeds = Number(opt('seeds', 8)), seed0 = Number(opt('seed', 1)), jobs = Math.min(seeds, Number(opt('jobs', 4)));
   const list = Array.from({ length: seeds }, (_, i) => seed0 + i);
@@ -169,7 +173,7 @@ function summary(ms, cfg) {
     shared: ms.reduce((s, m) => s + m.shared, 0), closest: Math.min(...ms.map((m) => m.closest)), guns: byGun, spread, claims: refused,
     goodKills: share(kills.filter((k) => k.kk === 'good').length, kills.length), seat: count(kills.map((k) => k.seat ?? 'foot')),
     lead: ms[0]?.lead ? Array.from({ length: Math.max(...ms.map((m) => m.lead.length)) }, (_, i) => mean(ms.map((m) => m.lead[i]).filter((v) => v !== undefined))) : undefined,
-    messages: messages(ms), extra: mergeExtra(ms), rounds: rounds(ms), roles: roles(ms),
+    messages: messages(ms), extra: mergeExtra(ms), rounds: rounds(ms), roles: roles(ms), mates: matesSummary(ms),
   };
   return out;
 }
@@ -249,9 +253,15 @@ function brief(s, cfg) {
   const p = (v) => (Number.isFinite(v) ? `${Math.round(v * 100)}%` : '-');
   const n = (v, d = 1) => (Number.isFinite(v) ? v.toFixed(d) : '-');
   const k = s.kinds;
-  const what = `${cfg.mode}${cfg.starts ? ` ${cfg.starts.join('-')}` : ''} ${cfg.split ? cfg.split.join('v') : cfg.players}${cfg.better ? ` ${cfg.better}` : ''}${cfg.quit ? ` ${cfg.quit} quit` : ''}${cfg.late ? ` ${cfg.late} late` : ''}${cfg.goal ? ` goal ${cfg.goal}` : ''}${cfg.aim !== 1 ? ` aim ${cfg.aim}` : ''} ${cfg.set ?? ''}`;
+  const what = `${cfg.mode}${cfg.starts ? ` ${cfg.starts.join('-')}` : ''} ${cfg.split ? cfg.split.join('v') : cfg.players}${cfg.better ? ` ${cfg.better}` : ''}${cfg.quit ? ` ${cfg.quit} quit` : ''}${cfg.late ? ` ${cfg.late} late` : ''}${cfg.goal ? ` goal ${cfg.goal}` : ''}${cfg.aim !== 1 ? ` aim ${cfg.aim}` : ''}${cfg.hardcore ? ` hardcore ${cfg.hardcore}` : ''} ${cfg.set ?? ''}`;
   const rounds = s.rounds ? ` brought in ${s.rounds.map((r) => `${r.place} ${r.taken}/${r.rounds}${r.taken ? ` after ${n(r.s, 0)} s` : ''} (else ${p(r.far)})`).join(', ')};` : ` captures ${n(s.captures)}, taken ${n(s.takes)}, furthest ${p(s.furthest)};`;
   console.log(`${what.padEnd(50)} ${n(s.seconds / 60)} min, blue ${s.won.blue} red ${s.won.red} draw ${s.won.draw};${cfg.mode === 'teams' ? ` ${s.lead ? `leader after 2,4..: ${s.lead.filter((_, i) => i % 2 === 1).map((v) => n(v, 0)).join(' ')};` : ''}` : rounds} ${n(s.tagsPerMin)} tags a min; contact ${n(s.first.start, 0)} s, back ${n(s.first.median, 0)} (${n(s.first.p90, 0)}); on the way ${p(s.everyone.walk)}, fighting ${p(s.everyone.fight)}, waiting ${p(s.everyone.wait)}, down ${p(s.everyone.down)}, in the air ${p(s.everyone.air)}; none b ${p(k.beginner.none)} a ${p(k.average.none)}, nor helped b ${p(k.beginner.noHelp)}; tags b ${n(k.beginner.tags)} a ${n(k.average.tags)} g ${n(k.good.tags)}; soon ${p(s.soon)}; lead changes ${n(s.leadChanges)}, early ${p(s.early)}`);
+  if (s.mates) printMates(s.mates);
+}
+/** Hardcore rules: what fell on one's own team. */
+function printMates(m) {
+  const p = (v) => `${(v * 100).toFixed(1)}%`;
+  console.log(`  own team: ${p(m.hits)} of the hits, ${p(m.downs)} of the tags, ${m.perGame.toFixed(1)} a game (beginner ${m.by.beginner.toFixed(1)}, average ${m.by.average.toFixed(1)}, good ${m.by.good.toFixed(1)}); taken for an opponent ${p(m.taken)} of those hits; players a game with 1, 2, 3, 4 or more ${Object.values(m.from).map((v) => v.toFixed(1)).join(', ')}, the most by one ${m.most}`);
 }
 /** One line, to put what-ifs under each other. */
 function briefZombies(s, cfg) {
@@ -300,6 +310,7 @@ function print(s, cfg) {
   console.log(`  lead changes ${n(s.leadChanges)}, decided in the first third ${p(s.early)}, tags a minute ${n(s.tagsPerMin)}`);
   console.log(`  first contact: ${n(s.first.start, 0)} s after the start, ${n(s.first.median, 0)} s after coming back (one in ten over ${n(s.first.p90, 0)}), never in ${p(s.first.never)} of the lives; between two fights ${n(s.everyone.gap, 0)} s (one in ten over ${n(s.everyone.gap90, 0)})`);
   console.log(`  beaten within 5 s of coming back ${p(s.soon)}, within 8 s ${p(s.soon8)}; within 30 m of the own base ${p(s.nearBase)}; tag range ${n(s.range.median, 0)} m (one in ten over ${n(s.range.p90, 0)}); guns ${JSON.stringify(s.guns)}`);
+  if (s.mates) printMates(s.mates);
   console.log(`  start places: ${s.shared} times two on one spot, the closest two ${n(s.closest, 2)} m`);
   for (const r of s.rounds ?? []) console.log(`  round at the ${r.place}: flag brought in ${r.taken} of ${r.rounds} times, after ${n(r.s, 0)} s; else it got ${p(r.far)} of the way; an attacker within 30 m of it after ${n(r.first, 0)} s: ${r.all.join(' ')}`);
   for (const [k, r] of Object.entries(s.roles ?? {})) console.log(`  ${k === 'att' ? 'attackers' : 'defenders'}: fighting ${p(r.fight)}, at the flag ${p(r.flag)}, on the way ${p(r.walk)}, waiting ${p(r.wait)} of the time alive; first contact ${n(r.first, 0)} s after a start (one in ten over ${n(r.first90, 0)}); ${n(r.lives, 0)} lives a match`);

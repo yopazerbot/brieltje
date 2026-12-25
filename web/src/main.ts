@@ -112,6 +112,7 @@ import { HeliPeople } from './world/heliPeople';
 import { DROP, dropFrom, dropSize, dropStart, HOME_DROP } from '../shared/parachute.mjs';
 import { FALL, fallCost, hardFall, softness } from '../shared/falls.mjs';
 import { soak } from '../shared/hearts.mjs';
+import { HARDCORE } from '../shared/hardcore.mjs';
 import { HeartHunt } from './hearts';
 import { netClock } from './net/track';
 import { runSteps } from './net/steps';
@@ -2485,13 +2486,14 @@ combat.onDamage = (hard) => {
   blowFrom = undefined;
 };
 weapon.onPlayerHit = (name, body, head, point, spot, w) => {
-  if (games.friend(name)) return; // your own team in the teams game
+  if (games.spares(name)) return; // your own team in the teams game, unless hardcore rules have it count
   effects.hit(point, spot, point.clone().sub(camera.position).normalize());
   if (down()) return; // reconnecting: no hit is decided here, and none could be sent
   if (alone() && police.hit(name, body * WEAPON_SPECS[w].body + head * WEAPON_SPECS[w].head, { x: player.x, z: player.z, power: PUSH[w], at: point, head: head > 0 })) return combat.hitMarker(false, head > 0); // alone, an officer (world/police.ts)
   avatars.flinch(name, { x: player.x, z: player.z, power: PUSH[w], at: point, head: head > 0 }); // it takes them where it landed (net/limp.ts)
   if (!avatars.canBeHit(name)) return;
-  combat.hitMarker(false, head > 0);
+  if (games.friend(name)) combat.ownSide();
+  else combat.hitMarker(false, head > 0);
   net.send({ t: 'hit', target: name, w, body, head }); // `w`: the gun that fired it (a sniper's bullet lands a moment later)
 };
 
@@ -3518,7 +3520,7 @@ function getOffBike(tell = true): void {
  * it when the server spreads everyone out (a party game gathers them at the house). Zombies at another
  * portal gathers them there: `y` the ground's height and `fx, fz` the portal to face.
  */
-function respawnAt(i: number, at?: { x?: number; z?: number; y?: number; fx?: number; fz?: number }): void {
+function respawnAt(i: number, at?: { x?: number; z?: number; y?: number; fx?: number; fz?: number; hp?: number }): void {
   helis.leaveNow();
   helis.tidy(); // a machine left where nobody can reach it goes back to its pad
   getOut(false);
@@ -3536,7 +3538,7 @@ function respawnAt(i: number, at?: { x?: number; z?: number; y?: number; fx?: nu
   }
   player.down = 0;
   player.update(0, NO_INPUT, camera);
-  combat.respawned();
+  combat.respawned(finite(at?.hp) ? at.hp : undefined); // less under hardcore rules, as the server says
   weapon.resetLoadout(startGuns(), gunInHand(weapon.current, !!games.team) as WeaponId); // blue against red: not the pistol
   grenades.refill();
 }
@@ -3801,6 +3803,8 @@ function followGame(view: ModeView): void {
   games.set(view);
   resultsPanel.set(games.view, games.me, !watching); // a team game's results moment (ui/results.ts); none in a watch view
   combat.setCalm(games.view.kind === 'free' && games.view.calm === true); // a hosted evening's free play: the heading names no round
+  combat.setWhole(games.hardcore ? HARDCORE.health : 100);
+  if (games.hardcore && !(before.hardcore && before.kind === view.kind)) hud.announce(t('hc.title'), t('hc.sub', { n: HARDCORE.health })); // said again in the chat, by the server
   homeLocks.setClosed(view.kind === 'hide' || view.kind === 'tag'); // no hiding inside a home (server/homeGate.mjs shut)
   // Together too, the hint where they come out of a wood (the Sparrenhof), once as the game starts.
   if (view.kind === 'zombies' && before.kind !== 'zombies' && arenaOf(view.zombies?.place).woods) chat.system(() => t('z.woods'));
@@ -4222,7 +4226,7 @@ net.onMessage = (m: ServerMsg) => {
         const eye = footCam.outside ? footCam.eyePoint : camera.getWorldPosition(new THREE.Vector3());
         const by = combat.alive && weapon.enabled ? passing(from.toArray(), to.toArray(), eye.toArray(), player.yaw, m.w) : null;
         if (by) weapon.whizz(by);
-        if (by && by.dark > 0 && !games.zombies && !games.friend(m.name)) {
+        if (by && by.dark > 0 && !games.zombies && !games.spares(m.name)) {
           hud.nearMiss(by.dark, by.side);
           camWeight.blow(0, -by.side, 0.25 * by.dark);
         }
@@ -4272,11 +4276,13 @@ net.onMessage = (m: ServerMsg) => {
       // A zombie's in plain words ("A zombie caught Robin"); a player's as "killer weapon victim".
       if (m.killer === 'a zombie' || m.killer === 'a big zombie') combat.caught(m.victim, whoName(m.killer));
       else if (m.killer === 'a fall') combat.tumbled(m.victim);
-      else combat.kill(whoName(m.killer), isOfficerName(m.victim) ? playerName(m.victim) : m.victim, m.head, weaponName(m.w));
+      else if (m.killer === 'a ricochet') combat.ricochet(m.victim); // hardcore rules: their own shot at their own side came back
+      else combat.kill(whoName(m.killer), isOfficerName(m.victim) ? playerName(m.victim) : m.victim, m.head, weaponName(m.w), m.own === 1);
       if (paintball.on && m.killer !== 'a fall' && (m.victim === me?.username || !paintCount(m.victim))) paintedBy(m.victim, m.killer); // the shot that tagged them shows
       if (m.victim === me?.username) {
         footCam.flinch(blowBy(m.killer, m.w)); // and falls that way
-        combat.died(m.killer === 'a fall' ? '' : whoName(m.killer), m.head);
+        const back = m.killer === 'a ricochet';
+        combat.died(m.killer === 'a fall' || back ? '' : whoName(m.killer), m.head, back ? 'ricochet' : m.own === 1 ? 'own' : '');
         rumble(1, 1, 450);
         if (hitAngle(m.killer) !== null) combat.hitFrom(hitAngle(m.killer)!);
       }
@@ -4929,6 +4935,8 @@ let calmTried = 0; // and over the line of what is at hand: only after you tried
 let resting = false; // the gun rested on something in front of you (steadier), and when that was last looked up (ms)
 let restAt = 0;
 let wasZombies = false;
+/** Who the two maps show: under hardcore rules your own side alone; a watch view shows everyone. */
+const onMaps = (name: string): boolean => watching || games.onMap(name);
 /** The gun the server gave you as you came in (a final from wave 6, a room you come late into), before this page saw the game begin: yours when it does. */
 let gunAtStart: WeaponId | null = null;
 let hadTeam = false;
@@ -5786,7 +5794,7 @@ renderer.setAnimationLoop((now: number) => {
   tactics.placement(placing, placeAt, player.yaw, placeOK, placementResult?.why,
     placementResult?.a !== undefined && placementResult?.b !== undefined ? [placementResult.a, placementResult.b] : undefined);
   const cooperative = games.zombies || games.view.kind === 'teams' || games.view.kind === 'flag';
-  const teammates: { name: string; x: number; y: number; z: number; color?: string; down?: boolean }[] = cooperative && !games.hideOthers ? avatars.marks().filter((p) => games.zombies || games.friend(p.name))
+  const teammates: { name: string; x: number; y: number; z: number; color?: string; down?: boolean }[] = cooperative && !games.hideOthers && !games.hardcore ? avatars.marks().filter((p) => games.zombies || games.friend(p.name))
     .map((p) => ({ ...p, y: avatars.position(p.name)?.y ?? player.feet })) : [];
   teammates.unshift(...downedMates().map((p) => ({ ...p, y: p.y - 1.2, down: true }))); // over someone lying
   if (games.zombies && games.view.phase === 'break') {
@@ -5904,7 +5912,7 @@ renderer.setAnimationLoop((now: number) => {
       ...cats.blips().map((b) => ({ ...b, color: '#e0a050', kind: 'cat' as const })),
       ...clowns.blips().map((b) => ({ ...b, color: b.kind === 'strongman' ? '#d0782e' : '#12a3a0', kind: 'cat' as const })),
       ...horses.blips().map((b) => ({ ...b, color: '#8a5a3a', kind: 'cat' as const })),
-      ...(games.hideOthers ? [] : avatars.blips().map((b) => ({ ...b, kind: 'player' as const }))),
+      ...(games.hideOthers ? [] : avatars.blips(onMaps).map((b) => ({ ...b, kind: 'player' as const }))),
       ...downedMates().map((b) => ({ ...b, color: '', kind: 'down' as const })),
       ...games.coinSpots().map((c) => ({ ...c, color: '#f2c14e', kind: 'coin' as const })), // the hunt's coins left
       ...zombies.blips().map((z) => ({ ...z, color: z.big ? '#4f7a3a' : '#8fb070', kind: 'zombie' as const })), // the Zombies game's, small dots
@@ -5941,7 +5949,7 @@ renderer.setAnimationLoop((now: number) => {
     const marks: Mark[] = [
       ...cars.filter((c) => c.ready && !c.taken).map((c) => ({ x: c.x, z: c.z, yaw: c.yaw, color: c.spec.paint, kind: 'car' as const })),
       ...horses.blips().map((h) => ({ ...h, color: '#8a5a3a', kind: 'horse' as const })),
-      ...(games.hideOthers ? [] : avatars.marks().map((a) => ({ ...a, kind: 'player' as const }))),
+      ...(games.hideOthers ? [] : avatars.marks(onMaps).map((a) => ({ ...a, kind: 'player' as const }))),
       ...downedMates().map((a) => ({ ...a, color: '#d43d34', kind: 'down' as const })),
       ...games.coinSpots().map((c) => ({ x: c.x, z: c.z, color: '#f2c14e', kind: 'coin' as const })),
       ...goals.marks(),

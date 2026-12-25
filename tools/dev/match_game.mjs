@@ -7,6 +7,7 @@ import { assaultMode } from './match_assault.mjs';
 import { ZombieMode } from './match_zombies.mjs';
 import { RoomMode } from './match_rooms.mjs';
 import { each, once } from './match_whatif.mjs';
+import { Mates } from './match_mates.mjs';
 
 const TICK = 50;
 const other = (t) => (t === 'blue' ? 'red' : 'blue');
@@ -80,6 +81,8 @@ export class Match {
       damage(name, shooter, target, tp, amount, head, w, now, tell);
       const a = this.byName.get(name), b = this.byName.get(target);
       if (a && b) this.lastHit.set(target, a);
+      if (a && b && was) this.mates?.hit(a, b, !tp.alive, now);
+      if (a && b && this.mates && a.side === b.side) return; // nobody's tag
       if (a && b && was) {
         // Who hurt someone a teammate beats within five seconds helped (more often than the server's own assist).
         const t = this.touched.get(target) ?? new Map();
@@ -91,6 +94,8 @@ export class Match {
       }
       if (was && !tp.alive && a && b) this.killed(a, b, w, head, st, now);
     };
+    this.mates = cfg.hardcore ? new Mates(this) : null; // hardcore rules (match_mates.mjs)
+    this.part2 = cfg.hardcore ? { hardcore: true } : null;
     const { [cfg.mode]: Mode } = MODES;
     this.mode = new Mode(this);
     await this.mode.before?.();
@@ -266,6 +271,7 @@ export class Match {
     this.mode.began?.(bot, now);
   }
   shot(bot) {
+    this.mates?.noise(bot, this.clock.now());
     this.warm(`shoot:${bot.side}`, bot.pos.x, bot.pos.z);
   }
   claim(bot, target, body, head) {
@@ -311,7 +317,7 @@ export class Match {
     const r = this.mode.result();
     return {
       seed: this.seed, seconds, pages: this.bots.length, claims: this.claims, messages: this.messages, kills: this.kills, shared: this.sharedSpots, closest: this.closest, heat: this.cfg.heat ? this.heat : undefined,
-      places: this.mode.places?.() ?? null,
+      places: this.mode.places?.() ?? null, mates: this.mates?.result(),
       players: this.bots.map((b) => {
         if (b.life) b.ended(now);
         const s = b.stats;
@@ -380,7 +386,7 @@ class FlagMode {
   start() {
     const { game, cfg, bots } = this.m;
     this.m.evening();
-    game.modes.start('flag', 'host', this.place, { minutes: cfg.minutes ?? undefined, look: cfg.look, defend: this.defend });
+    game.modes.start('flag', 'host', this.place, { part2: this.m.part2, minutes: cfg.minutes ?? undefined, look: cfg.look, defend: this.defend });
     this.f = game.modes.state.f;
     if (!this.f) throw new Error('the game did not start');
     for (const b of bots) b.side = game.modes.state.teams[b.name];
@@ -722,7 +728,7 @@ class TeamsMode {
     const { game, cfg } = this.m;
     this.m.evening();
     const [blue, red] = cfg.starts ?? ['house', 'bungalow'];
-    game.modes.start('teams', 'host', 'house', { minutes: cfg.minutes ?? undefined, goal: cfg.goal ?? undefined, look: cfg.look, starts: { blue, red } });
+    game.modes.start('teams', 'host', 'house', { part2: this.m.part2, minutes: cfg.minutes ?? undefined, goal: cfg.goal ?? undefined, look: cfg.look, starts: { blue, red } });
     this.s = game.modes.state;
     if (this.s.kind !== 'teams') throw new Error('the game did not start');
     const mid = (list) => [list.reduce((s, q) => s + q.x, 0) / list.length, list.reduce((s, q) => s + q.z, 0) / list.length];
@@ -765,6 +771,10 @@ class TeamsMode {
       if (!e.p?.alive || !e.pos || e.gone || e.air) continue;
       const d = Math.hypot(e.pos.x - bot.pos.x, e.pos.z - bot.pos.z);
       if (d < bd) [best, bd] = [e, d];
+    }
+    if (this.m.mates) { // hardcore rules: no opponent on the map, a shot heard
+      const n = this.m.mates.heard(bot, t);
+      [best, bd] = n ? [{ pos: n }, Math.hypot(n.x - bot.pos.x, n.z - bot.pos.z)] : [null, Infinity];
     }
     const look = { beginner: 0.25, average: 0.6, good: 0.85 }[bot.kind];
     if (bot.hunt && t < bot.hunt.until) return bot.walkTo(bot.hunt.x, bot.hunt.z, 3);
