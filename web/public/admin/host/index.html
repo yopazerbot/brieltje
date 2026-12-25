@@ -24,6 +24,7 @@
       <button class="chip" type="button" id="chip-doors"></button>
       <a class="chip" href="#game" id="chip-game"></a>
       <a class="chip" href="#server" id="chip-server"></a>
+      <a class="chip adults" href="#part2" id="chip-part2" hidden>16+ Part 2 is on</a>
     </nav>
     <span class="head-tools">
       <a class="btn ghost" href="/admin/watch/" target="_blank" rel="noopener">Watch ↗</a>
@@ -57,6 +58,12 @@
         <button class="btn" type="submit">Announce</button>
         <span class="quick" id="quick" aria-label="Quick announcements"></span>
       </form>
+      <!-- Part 2 of the evening, for sixteen and older (server/part2.mjs, part2.js): off when the server starts -->
+      <div class="bar-row part2" id="part2" hidden>
+        <button class="big" type="button" id="part2-switch" aria-pressed="false">Part 2 (16+) is off</button>
+        <span class="part2-ticks" id="part2-ticks" role="group" aria-label="What Part 2 has" hidden></span>
+        <small class="part2-line" id="part2-line" role="status"></small>
+      </div>
     </div>
 
     <div class="cols">
@@ -102,6 +109,7 @@
       <section class="card col" id="game">
         <h2>Now</h2>
         <div class="now-game" id="now-game"></div>
+        <p class="part2-now" id="part2-now" hidden></p>
         <!-- After a team game (server/evenTeams.mjs, even.js): how the two teams compare, and the one swap that evens them -->
         <div class="even" id="even" role="status" hidden>
           <p class="even-line" id="even-line"></p>
@@ -197,5 +205,6 @@
 <script src="/admin/host/swap.js"></script>
 <script src="/admin/host/rooms.js"></script>
 <script src="/admin/host/even.js"></script>
+<script src="/admin/host/part2.js"></script>
 </body>
 </html>

@@ -34,6 +34,7 @@ import { ARENAS } from '../shared/arenas.mjs';
 import { DUEL_KINDS, FINAL_FROM } from './duel.mjs';
 import { ROOM_SIDES, roomsFor, sizesOf } from './nightRooms.mjs';
 import { Form } from './evenTeams.mjs';
+import { calmed, Part2 } from './part2.mjs';
 import { FIELDS } from '../shared/flagFields.mjs';
 import { DEFAULT_STARTS, FAR_M, NEAR_M, START_PLACES, nearestPlace } from './teamStarts.mjs';
 import { GOAL_MAX, GOAL_MIN, teamGoal } from './teamGoal.mjs';
@@ -120,6 +121,7 @@ export class Host {
     this.awards = []; // tonight's awards, a game at a time (gameOver): { game, n, list: [{ id, name, team, color, n }] }
     this.form = new Form(); // what everyone did in tonight's team games (server/evenTeams.mjs), and whether a team game ended
     this.evenDue = false; // since the host last answered what it says of the teams (even)
+    this.part2 = new Part2(); // the evening's part for sixteen and older: off, and off again after every start (server/part2.mjs)
     this.actions = []; // when the host's last actions came (a flood guard)
     this.bringing = new Map(); // name -> { by, until }: brought out of a room, put by the host when they come in (fetch)
     this.starts = { ...DEFAULT_STARTS }; // the teams game's starts tonight: blue's and red's, each a place's id or a spot's
@@ -496,6 +498,8 @@ export class Host {
       duel: this.game.hub?.duel?.view(now) ?? null, // the Zombies duel, or Zombies in rooms (server/duel.mjs)
       deal: this.roomsPlan(), // Zombies in rooms: how many it would deal now, and how many in each room
       even: this.even(), // after a team game: how the two teams compare, and the one swap that evens them. For the host alone
+      // The switch "Part 2 (16+)" and its ticks, and what the game being played has of them (server/part2.mjs).
+      part2: { ...this.part2.view(), now: Object.keys((this.game.hub?.duel?.state ?? this.game.modes.state).part2 ?? {}) },
       inDuel: this.inDuel(), // who plays in its rooms: the hall screen follows them there (admin/watch)
       rooms: [...(this.game.hub?.rooms?.values() ?? [])].filter((r) => r.game.players.size).length, // players' rooms with someone in them: Stop brings them back
       guards: this.game.flagGuards?.view() ?? null, // Steal the flag's guards, per team (server/flagGuards.mjs)
@@ -708,6 +712,7 @@ export class Host {
         this.awards = [];
         this.form = new Form();
         this.evenDue = false;
+        this.part2Off();
         this.hosted = false; // a new evening: calm again once the host starts a game (or while the programme has one to come)
         this.hostedAt = 0;
         // And everything tonight's names were kept for (Yoshi, 12 Dec 2026: "new evening" clears it all): who was let in,
@@ -736,6 +741,12 @@ export class Host {
         this.keeper?.saveNow(); // the cleared evening written at once: a restart never brings the old one back (server/hostKeep.mjs)
         this.calmChanged(was);
         return { ok: true };
+      }
+      case 'part2': { // Part 2 (16+): the switch or one of its ticks (server/part2.mjs set: every check)
+        const was = this.part2.on;
+        const r = this.part2.set(b);
+        if (was && !this.part2.on) this.part2Off();
+        return r;
       }
       case 'guards': // Steal the flag's guards, a test tool: { team, count, skill }, each checked there (server/flagGuards.mjs set)
         return g.flagGuards?.set(b, now) ?? { error: 'Out of range', code: 'badValue' };
@@ -805,6 +816,26 @@ export class Host {
     return { kind: e.kind, place, minutes: int(e.minutes, 1, 30), goal: e.kind === 'teams' ? int(e.goal, GOAL_MIN, GOAL_MAX) : null, look: none ? null : e.look, ...(starts ?? {}) };
   }
 
+  /** Game `e` is child-friendly for everyone: by its look, or the house rule when it has none. */
+  childFriendly(e) {
+    return (e.look ?? (this.game.rules.paintball ? 'paint' : 'real')) === 'paint';
+  }
+
+  /**
+   * Part 2 (16+) goes off (the host's switch, a new evening): what people see of it stops at once, also in a game being
+   * played, in the rooms too; that game's own rules stay to its end (server/part2.mjs calmed).
+   */
+  part2Off() {
+    this.part2.clear();
+    const duel = this.game.hub?.duel?.state;
+    if (duel?.part2) duel.part2 = calmed(duel.part2);
+    for (const g of this.game.hub?.games() ?? [this.game]) {
+      if (!g.modes.state.part2) continue;
+      g.modes.state.part2 = calmed(g.modes.state.part2);
+      g.modes.send();
+    }
+  }
+
   /** The game starts in ten seconds: everyone sees the countdown. */
   startIn(e, by) {
     const inRooms = e.kind === 'rooms'; // Zombies in rooms: the duel's rooms, for everyone
@@ -814,13 +845,15 @@ export class Host {
       if (why) return why;
     }
     if (this.countdown) this.clearTimers();
+    if (this.childFriendly(e)) this.part2.clear(); // a children's game: Part 2 (16+) is over, the host page shows it at once
     const until = Date.now() + COUNTDOWN_MS;
     const timer = setTimeout(guard('host.countdown', () => {
       if (this.countdown?.timer !== timer) return; // called off or replaced meanwhile: never a stale start
       this.countdown = null;
-      if (!duel) return this.corked(() => this.game.modes.start(e.kind === 'assault' ? 'flag' : e.kind, by, e.place, { minutes: e.minutes, goal: e.goal ?? (e.kind === 'teams' ? this.goalFor(e, e.minutes) : null), look: e.look, defend: e.defend, starts: e.kind === 'teams' ? { blue: e.blue, red: e.red } : undefined })); // Attack and defend: a flag game of its own
+      const part2 = this.part2.forGame(e.kind, this.childFriendly(e)); // what of Part 2 (16+) this game has, to its end
+      if (!duel) return this.corked(() => this.game.modes.start(e.kind === 'assault' ? 'flag' : e.kind, by, e.place, { part2, minutes: e.minutes, goal: e.goal ?? (e.kind === 'teams' ? this.goalFor(e, e.minutes) : null), look: e.look, defend: e.defend, starts: e.kind === 'teams' ? { blue: e.blue, red: e.red } : undefined })); // Attack and defend: a flag game of its own
       if (inRooms && this.game.modes.active) this.corked(() => this.game.modes.start('free', by)); // a game still on in the house ends first: everyone leaves it
-      const r = duel.start(e, by);
+      const r = duel.start(e, by, Date.now(), part2);
       if (r.error) this.game.broadcast({ t: 'system', text: `${inRooms ? ROOMS_TITLE : 'The Zombies duel'} could not start: ${r.error}`, code: r.code, args: r.args }); // its reason, in the page's language
     }), COUNTDOWN_MS);
     timer.unref?.();

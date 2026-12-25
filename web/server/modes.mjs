@@ -12,6 +12,7 @@ import { FIELDS, FLAG_COLORS, FLAG_MS, FLAG_TEAMS, FlagGame, SAFE_MS, SUDDEN_MS,
 import { AssaultGame } from './assault.mjs';
 import { placeName } from './teamStarts.mjs';
 import { NEAR_M, RESULTS_MS, results } from './awards.mjs';
+import { shown } from './part2.mjs';
 
 const HIDE_MS = 30_000; // the seeker counts with eyes shut
 const SEEK_MS = 180_000;
@@ -344,6 +345,7 @@ export class Modes {
       // Steal the flag: the field, each flag, the tags (server/flags.mjs); each player's counts once it is over (`stats`).
       flag: s.kind === 'flag' ? s.f.view(now, admin || s.phase === 'done') : undefined,
       look: s.look ?? undefined, // the host's look for this game (LOOKS), for the host page
+      ...shown(s.part2), // Part 2 of the evening (16+): `horror`, `hardcore`, `beach`, `blood`, each true or not there (server/part2.mjs)
       // Zombies: the wave, how many are left, who stands, everyone's count and the best ever; the break's countdown.
       ...(s.kind === 'zombies' ? { zombies: s.z.view(now), ms: s.phase === 'done' ? Math.max(0, s.until - now) : s.z.ms(now) } : {}),
     };
@@ -381,7 +383,8 @@ export class Modes {
   /**
    * The admin starts a game (or 'free' to stop one); Zombies at `place` (shared/arenas.mjs). `opts` from the host's
    * programme (server/host.mjs, checked there): `minutes`, how long it lasts (not Zombies), `goal`, the teams' kills to win,
-   * `look`, see LOOKS (checked again here). A game started otherwise (the menu, another one over it) has no look.
+   * `look`, see LOOKS (checked again here), `part2`, what it has of the evening's part for sixteen and older (server/part2.mjs
+   * forGame). A game started otherwise (the menu, another one over it) has no look and nothing of that part.
    */
   start(kind, by, place = 'house', opts = {}) {
     return this.corked(() => this.begin(kind, by, place, opts)); // by any route: the host's, the admin's menu, a room's
@@ -503,6 +506,7 @@ export class Modes {
       this.say(`${by} started a treasure hunt: ${COINS} coins in and around the house`, 'huntStarted', { name: by, n: COINS });
     }
     this.state.look = LOOKS.includes(opts.look) ? opts.look : null;
+    this.state.part2 = opts.part2 ?? null;
     if (kind !== 'teams' && kind !== 'zombies' && kind !== 'flag') this.game.gather(names); // played at the house: everyone there, spread out
     // Straight from the teams game to another one: everyone back in their own colours, and the
     // fighting scores start again.

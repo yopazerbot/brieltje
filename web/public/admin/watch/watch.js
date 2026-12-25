@@ -541,10 +541,11 @@
   function hall() {
     results();
     const s = state();
-    const key = JSON.stringify(s) + lang;
+    const adults = host?.part2?.on === true; // the evening's part for sixteen and older (server/part2.mjs): said on the hall screen too
+    const key = JSON.stringify(s) + lang + adults;
     if (key === drawn) return;
     drawn = key;
-    $('h-title').textContent = s.title;
+    $('h-title').textContent = adults ? `${s.title} · 16+` : s.title;
     $('h-sub').textContent = s.sub;
     $('h-clock').textContent = s.clock;
     $('h-clock').classList.toggle('dim', !!s.dim);

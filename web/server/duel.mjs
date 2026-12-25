@@ -249,9 +249,10 @@ export class Duel {
   /**
    * The host starts a duel (server/host.mjs, an entry it checked: `duel` one of DUEL_KINDS, `minutes`, `look`, the final's
    * first `wave` one of FINAL_FROM), or Zombies in rooms (`kind` 'rooms', with its `place`, `rooms` and `host`). The rooms
-   * open, everyone in it is moved in (pull), and the first waves come at the same moment.
+   * open, everyone in it is moved in (pull), and the first waves come at the same moment. `part2`: what it has of the
+   * evening's part for sixteen and older (server/part2.mjs forGame), from the host page only.
    */
-  start(e, by, now = Date.now()) {
+  start(e, by, now = Date.now(), part2 = null) {
     const why = this.cannot(e);
     if (why) return why;
     const inRooms = e?.kind === 'rooms';
@@ -273,7 +274,7 @@ export class Duel {
       sides[t] = { team: t, id, game, z: null, runs: 0, best: { wave: 0, beaten: 0 }, before: 0, out: null, outAt: 0, players: new Set() };
     }
     this.state = {
-      kind, minutes, look: LOOKS.includes(e.look) ? e.look : null, by, arena, seed: randomInt(0, 2 ** 32), started: now,
+      kind, minutes, look: LOOKS.includes(e.look) ? e.look : null, part2, by, arena, seed: randomInt(0, 2 ** 32), started: now,
       until: minutes ? now + GATHER_MS + minutes * this.minute : Infinity, first, from: first > 1 ? { wave: first, coins: headStart(first, this.playing() / 2) } : null, phase: 'playing', doneAt: 0, winner: null, order, members, sides, sent: '', sentAt: 0,
       host: inRooms && e.host !== false, coming: new Map([...members.keys()].map((n) => [n, now])), warned: false,
     };
@@ -308,7 +309,7 @@ export class Duel {
     const names = [...g.players.keys()];
     const z = new ZombieGame(g, g.modes, names, now, st.arena, { dice: duelDice(st.seed), duel: hooks, from });
     if (until) z.horde.until = until;
-    g.modes.state = { kind: 'zombies', phase: z.phase, until: z.horde.until, z, look: st.look };
+    g.modes.state = { kind: 'zombies', phase: z.phase, until: z.horde.until, z, look: st.look, part2: st.part2 };
     g.roundOver = null;
     if (names.length) {
       g.gather(names, st.arena, false, 'hp');
