@@ -65,7 +65,7 @@ export class Tactics {
 
   placement(kind: 'claymore' | 'stakes' | 'turret' | null, at: { x: number; y: number; z: number } | null, yaw: number, valid: boolean, why?: string, span?: [number, number]): void {
     this.guide.visible = !!kind && !!at;
-    this.label.hidden = !kind;
+    if (this.label.hidden !== !kind) this.label.hidden = !kind;
     if (!kind) return;
     const reason = valid ? 'tactics.place' : why === 'max' || why === 'all' ? 'tactics.limit' : why === 'none' ? 'tactics.empty' : 'tactics.blocked';
     this.label.textContent = t(reason, { item: t(kind === 'claymore' && paintball.on ? 'loot.paintMine' : LOOT_LABELS[kind]) });
@@ -93,12 +93,16 @@ export class Tactics {
    * and none while the scoreboard shows.
    */
   update(camera: THREE.Camera, visible: boolean, friends: { name: string; x: number; y: number; z: number; down?: boolean }[], canPing: boolean, team: { carrier: string | null } | null = null): void {
-    this.ping.hidden = !canPing || !visible;
-    this.ping.disabled = performance.now() < this.nextCall;
+    // Written only when they change: this runs every frame, and each write makes the browser go over the page again.
+    const off = !canPing || !visible;
+    if (this.ping.hidden !== off) this.ping.hidden = off;
+    const sent = performance.now() < this.nextCall;
+    if (this.ping.disabled !== sent) this.ping.disabled = sent;
     const touch = document.body.classList.contains('touch');
-    this.ping.textContent = t(this.ping.disabled ? 'tactics.sent' : 'tactics.ping') + (touch ? '' : ` · ${key('ping', 'kbm')}`);
+    const says = t(sent ? 'tactics.sent' : 'tactics.ping') + (touch ? '' : ` · ${key('ping', 'kbm')}`);
+    if (this.ping.textContent !== says) this.ping.textContent = says;
     const board = !document.getElementById('scoreboard')?.classList.contains('hidden');
-    this.markers.hidden = !visible || board;
+    if (this.markers.hidden !== (!visible || board)) this.markers.hidden = !visible || board;
     if (!visible) this.calls.clear();
     for (const [name, call] of this.calls) if (performance.now() > call.until) this.calls.delete(name);
     if (performance.now() - this.markerAt < 100) return;

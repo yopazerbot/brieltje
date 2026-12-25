@@ -27,12 +27,26 @@ export class Hud {
   private frames = 0;
   private fpsTime = 0;
 
-  /** Small hint under the crosshair, e.g. "E  Open door". Empty hides it. */
-  /** `warn`: a refusal (red edge, may run over two lines). */
+  private said = '';
+  private saidWarn = false;
+  private saying = false;
+  /**
+   * Small hint under the crosshair, e.g. "E  Open door". Empty hides it. `warn`: a refusal (red edge, may run over two
+   * lines). Several speak in one frame (what you look at, then a hint over it): the last one counts, and only that is
+   * written, once the frame's work is done. Written at every call, the line went and came back in each frame of a parachute
+   * drop, and the browser laid it out and drew it again each time.
+   */
   setPrompt(text: string, warn = false): void {
-    if (this.prompt.textContent !== text) this.prompt.textContent = text;
-    this.prompt.classList.toggle('show', !!text);
-    this.prompt.classList.toggle('warn', warn && !!text);
+    this.said = text;
+    this.saidWarn = warn && !!text;
+    if (this.saying) return;
+    this.saying = true;
+    queueMicrotask(() => {
+      this.saying = false;
+      if (this.prompt.textContent !== this.said) this.prompt.textContent = this.said;
+      this.prompt.classList.toggle('show', !!this.said);
+      this.prompt.classList.toggle('warn', this.saidWarn);
+    });
   }
 
   private slotsKey = '';

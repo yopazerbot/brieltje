@@ -28,7 +28,7 @@ export class HorseBreath {
 
   /** The breath (0..1) and whether the horse is out of it; null off the horse. */
   update(state: { breath: number; winded: boolean } | null): void {
-    this.root.hidden = state === null;
+    if (this.root.hidden !== (state === null)) this.root.hidden = state === null;
     if (!state) return;
     const pct = Math.round(Math.min(1, Math.max(0, state.breath)) * 100);
     const key = `${lang()}:${pct}:${state.winded}`;

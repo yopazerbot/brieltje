@@ -25,7 +25,7 @@ export class Speedometer {
   }
 
   update(speed: number | null, maximum: number): void {
-    this.root.hidden = speed === null;
+    if (this.root.hidden !== (speed === null)) this.root.hidden = speed === null;
     if (speed === null) return;
     const cap = Number.isFinite(maximum) && maximum > 0 ? maximum : 1;
     const kmh = Math.round((Number.isFinite(speed) ? Math.min(cap, Math.abs(speed)) : 0) * 3.6);
