@@ -127,7 +127,10 @@ test('alone and together alike: both sides build the trunks from the same data w
   assert.match(server, /zombieTrunks\(HOUSE\.surroundings\?\.trees \?\? \[\], edge\)/);
   assert.match(page, /villageGround\(arena, edge, \{ \.\.\.data, trees: villageTrees \?\? data\.trees \}/);
   assert.match(page, /villageTrees \?\?= \[\.\.\.data\.trees\];\s*\/\/[^\n]*\n\s*if \(!noFootball\) fcGround\.addToVillage\(data\)/);
-  assert.match(server, /villageGround\(arena, edge, VILLAGE, CHURCH, CAFE, KEET, CORNER\)/);
+  // Both with the blocks of the ways over the roofs (shared/roofways.json) as the last thing they hand in.
+  assert.match(server, /villageGround\(arena, edge, VILLAGE, CHURCH, CAFE, KEET, CORNER, ROOFWAYS\)/);
+  assert.match(server, /const ROOFWAYS = roofwayPrisms\(shared\('roofways\.json'\)\);/);
+  assert.match(page, /villageGround\(arena, edge, [^;\n]*, cornerAccess, \(await import\('\.\.\/shared\/roofways\.json'\)\)\.default\.blocks/);
   for (const a of ARENAS.filter((q) => q.center)) {
     const edge = arenaEdge(a, bounds);
     const trunks = villageGround(a, edge, village, church, cafe).prisms.filter((p) => p.n === 'trunk');

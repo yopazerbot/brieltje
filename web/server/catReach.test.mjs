@@ -84,7 +84,12 @@ test('a blast fells a cat near it only when the server set that blast off for th
 
 test('the page and the server walk the cats the same way (src/world/cats.ts uses shared/cats.mjs)', () => {
   const src = readFileSync(new URL('../src/world/cats.ts', import.meta.url), 'utf8');
-  assert.match(src, /catWalk\(CATS, i, now\)/);
+  // The list is the garden's unless a page's own is handed in (the cat on the roof by the church, src/roofs/roofCat.ts).
+  assert.match(src, /catWalk\(list, i, now\)/);
+  assert.match(src, /private readonly list: CatData = CATS\b/);
+  assert.ok(src.includes('const { list } = this'));
+  assert.doesNotMatch(src, /catWalk\((?!list, i, )/, 'no other way of walking a cat');
+  assert.match(readFileSync(new URL('../src/main.ts', import.meta.url), 'utf8'), /new Cats\(\(x, z\) => [^;\n]*\);/, 'the garden\'s cats: no list of their own');
   // A cat walks at CATS.speed: in one second it moves no further than that.
   for (let t = 0; t < 120; t += 0.5) {
     const a = catWalk(CATS, 0, 1000 + t), b = catWalk(CATS, 0, 1000 + t + 1);
