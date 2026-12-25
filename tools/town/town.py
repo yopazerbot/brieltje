@@ -300,6 +300,59 @@ def grid_tri(key, a, b, c, out, paint, cell=CELL):
             grid(key, tuple(l0), tuple(r0), tuple(r1), tuple(l1), out, paint, cell)
 
 
+# What is pinned on the notice boards, by the board's width (m): sheets of paper with [the middle from the board's own, how
+# wide and high (m), how far it hangs askew (degrees), the paper, what is on it]. Small pictures and grey lines: nothing to read.
+SHEETS = {
+    2.0: [(-0.81, 0.05, 0.21, 0.297, 1.5, "#f1efe8", "lines"), (-0.56, -0.04, 0.21, 0.297, -2, "#efe29a", "lines"), (-0.24, 0.01, 0.297, 0.42, 0.6, "#efe6cf", "church"),
+          (0.12, 0.0, 0.297, 0.42, -0.8, "#d9e6cf", "bicycle"), (0.44, 0.04, 0.21, 0.297, 2.2, "#f1efe8", "lines"), (0.76, 0.12, 0.297, 0.21, -3, "#f4f2ec", "house"), (0.72, -0.12, 0.21, 0.148, 1, "#d5e1ea", "lines")],
+    1.5: [(-0.36, 0.17, 0.56, 0.4, 0.3, "#e4ead8", "map"), (-0.55, -0.22, 0.21, 0.297, -1.5, "#f1efe8", "lines"), (-0.29, -0.24, 0.21, 0.297, 1.2, "#f1efe8", "lines"), (0.14, 0.15, 0.297, 0.42, -1, "#efe6cf", "notes"),
+          (0.5, 0.14, 0.297, 0.42, 1, "#d5e1ea", "ball"), (0.0, -0.25, 0.21, 0.297, 2.5, "#ecd3cf", "bowl"), (0.28, -0.25, 0.21, 0.297, -0.7, "#f1efe8", "lines"), (0.54, -0.22, 0.148, 0.21, 3, "#efe29a", "lines")],
+    1.0: [(-0.24, 0.0, 0.297, 0.42, 0.8, "#e4ead8", "wood"), (0.1, 0.06, 0.21, 0.297, -1.6, "#f1efe8", "lines"), (0.34, -0.03, 0.21, 0.297, 1.4, "#efe6cf", "lines")],
+}
+
+
+def drawn(what, dice):
+    """A sheet's drawing: flat pieces [colour, corners], measured from the paper's middle in halves of its width and height."""
+    def bar(x0, y0, x1, y1, t, c):
+        l = math.hypot(x1 - x0, y1 - y0)
+        nx, ny = -(y1 - y0) / l * t, (x1 - x0) / l * t
+        return c, [(x0 - nx, y0 - ny), (x1 - nx, y1 - ny), (x1 + nx, y1 + ny), (x0 + nx, y0 + ny)]
+
+    def disc(x, y, rx, ry, c, n=8, a0=0.0):
+        return c, [(x + rx * math.cos(a0 + i * math.tau / n), y + ry * math.sin(a0 + i * math.tau / n)) for i in range(n)]
+
+    def box(x0, y0, x1, y1, c):
+        return c, [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
+    ink, soft = "#4c5157", "#8b9096"
+    if what == "lines":
+        rows = [0.52 - 0.17 * i for i in range(dice.choice((4, 5, 6)))]
+        return [box(-0.74, 0.7, dice.uniform(-0.1, 0.4), 0.8, dice.choice(("#3d5a78", "#7a3b34", ink)))] + [box(-0.74, y, dice.uniform(0.3, 0.76), y + 0.05, soft) for y in rows]
+    if what == "house":  # by a child
+        return [box(-0.9, -0.85, 0.9, -0.6, "#79a55a"), box(-0.35, -0.62, 0.3, 0.12, "#c9694a"), ("#5b4a45", [(-0.47, 0.1), (0.42, 0.1), (-0.02, 0.62)]), box(-0.08, -0.62, 0.1, -0.2, "#5f7fa3"),
+                disc(0.68, 0.58, 0.15, 0.22, "#efc53f"), box(-0.73, -0.62, -0.65, -0.1, "#7a5a3c"), disc(-0.69, 0.1, 0.2, 0.32, "#5f8f4c")]
+    if what == "church":
+        return [box(-0.86, -0.9, 0.86, 0.9, "#28405e"), disc(0.5, 0.58, 0.16, 0.11, "#efe2a6"), box(-0.36, -0.9, -0.02, 0.1, "#cfd6dc"), ("#cfd6dc", [(-0.42, 0.1), (0.04, 0.1), (-0.19, 0.76)]),
+                box(-0.02, -0.9, 0.6, -0.3, "#b9c3cc"), ("#8fa0b0", [(-0.02, -0.3), (0.66, -0.3), (0.5, 0.02), (-0.02, 0.02)]), box(-0.24, -0.72, -0.14, -0.35, "#efc86a"), box(0.18, -0.72, 0.28, -0.48, "#efc86a")]
+    if what == "bicycle":
+        out = [box(-0.8, 0.56, 0.5, 0.68, "#2f6a4a"), box(-0.8, 0.4, 0.1, 0.46, soft)]
+        for x in (-0.42, 0.42):
+            for i in range(8):
+                a, b = i * math.tau / 8, (i + 1) * math.tau / 8
+                out.append(("#23282c", [(x + r * math.cos(t), -0.3 + r * 0.72 * math.sin(t)) for r, t in ((0.27, a), (0.27, b), (0.34, b), (0.34, a))]))
+        return out + [bar(-0.42, -0.3, -0.12, 0.06, 0.022, "#c2473a"), bar(-0.12, 0.06, 0.3, 0.06, 0.018, "#c2473a"), bar(0.42, -0.3, 0.26, 0.17, 0.022, "#c2473a"), bar(-0.42, -0.3, 0.0, -0.3, 0.018, "#c2473a"), bar(0.0, -0.3, 0.28, 0.05, 0.022, "#c2473a")]
+    if what == "map":
+        return [box(-0.93, -0.9, 0.93, 0.9, "#c3d5a9"), box(-0.93, 0.25, -0.4, 0.9, "#8fb27a"), box(0.35, -0.9, 0.93, -0.35, "#8fb27a"), bar(-0.93, -0.5, 0.2, -0.1, 0.045, "#f3f1ea"), bar(0.2, -0.1, 0.93, 0.45, 0.045, "#f3f1ea"),
+                bar(0.2, -0.1, 0.02, 0.9, 0.04, "#f3f1ea"), bar(-0.3, -0.27, 0.1, -0.9, 0.03, "#f3f1ea"), bar(-0.93, 0.05, -0.25, 0.3, 0.03, "#6f9fc4"), bar(-0.25, 0.3, 0.5, 0.9, 0.03, "#6f9fc4"), disc(0.16, -0.06, 0.045, 0.065, "#c2342b")]
+    if what == "notes":
+        return [box(-0.86, 0.42, 0.86, 0.9, "#b5472f"), disc(-0.36, -0.45, 0.19, 0.11, ink), disc(0.36, -0.32, 0.19, 0.11, ink), box(-0.24, -0.45, -0.17, 0.12, ink), box(0.48, -0.32, 0.55, 0.25, ink), bar(-0.2, 0.08, 0.52, 0.21, 0.05, ink)]
+    if what == "ball":
+        return [box(-0.86, -0.9, 0.86, -0.3, "#5e9a4c"), disc(0.0, -0.08, 0.5, 0.35, "#f6f5f0", 12), disc(0.0, -0.08, 0.17, 0.12, "#23282c", 5, math.pi / 2)] + [disc(0.4 * math.cos(a), -0.08 + 0.28 * math.sin(a), 0.085, 0.06, "#23282c", 5, a) for a in (0.94, 2.2, 3.46, 4.71, 5.97)] + [box(-0.6, 0.5, 0.6, 0.62, "#2b4a78")]
+    if what == "bowl":
+        return [("#a8532f", [(-0.6, -0.12), (-0.4, -0.52), (0.4, -0.52), (0.6, -0.12)]), disc(0.0, -0.12, 0.6, 0.09, "#e0a348", 10), box(-0.25, -0.6, 0.25, -0.5, "#7d3d22")] + [bar(x, 0.06, x + 0.08, 0.36, 0.025, soft) for x in (-0.26, 0.0, 0.26)] + [box(-0.62, 0.6, 0.45, 0.7, ink)]
+    # wood: a walk among the spruces
+    return [box(-0.86, -0.9, 0.86, 0.9, "#cfe0e6"), box(-0.86, -0.9, 0.86, -0.35, "#9dbb7e"), ("#e9dcc0", [(-0.2, -0.9), (0.3, -0.9), (0.12, -0.35), (0.02, -0.35)])] + [(c, [(x - w, y), (x + w, y), (x, y + h)]) for c, x, y, w, h in (("#3f6b4b", -0.5, -0.5, 0.3, 1.0), ("#2f5a3f", 0.52, -0.55, 0.32, 1.15), ("#547f58", -0.12, -0.35, 0.2, 0.62), ("#46734f", 0.2, -0.35, 0.18, 0.5))]
+
+
 def solid(key, pts, paint="#ffffff"):
     """The convex solid round game points (x, z, y)."""
     tmp = bmesh.new()
@@ -1784,7 +1837,7 @@ for fit in FITTINGS:
             solid(NR, [B(a + da, c, y) for da in (-0.2, 0.2) for c in (-0.19, 0.19) for y in (-0.05, 0.36)], shade(sc, 0.94))
         solid(NR, [B(a, c, y) for a in (-w / 2, w / 2) for c in (-0.24, 0.24) for y in (0.36, 0.46)], sc)
         solids.append((ring_of(-w / 2, w / 2, -0.24, 0.24), 0.48))
-    elif k == "board":  # a notice board on two posts, its face to +c (the square) left blank
+    elif k == "board":  # a notice board on two posts, its face to +c (the square); what is pinned on it: SHEETS
         w, (y0, y1) = fit["w"], fit["y"]
         for a in (-w / 2 + 0.1, w / 2 - 0.1):
             p0, p1 = B(a, 0, -0.1), B(a, 0, y1 + 0.04)
@@ -1792,7 +1845,17 @@ for fit in FITTINGS:
             post_block(p0[0], p0[1], y1)
         solid(NT, [B(a, c, y) for a in (-w / 2, w / 2) for c in (0.04, 0.085) for y in (y0, y1)], fit["frame"])
         face(NT, [B(-w / 2 + 0.05, 0.087, y0 + 0.05), B(w / 2 - 0.05, 0.087, y0 + 0.05), B(w / 2 - 0.05, 0.087, y1 - 0.05),
-                  B(-w / 2 + 0.05, 0.087, y1 - 0.05)], (-su, cu, 0), fit["c"])
+                  B(-w / 2 + 0.05, 0.087, y1 - 0.05)], (-su, cu, 0), shade(fit["c"], 0.7))
+        dice = random.Random(f"board{w}")
+        for a, y, sw, sh, turn, paper, what in SHEETS[w]:
+            ct, st = math.cos(math.radians(turn)), math.sin(math.radians(turn))
+
+            def on(u, v, c, a=a, y=y + (y0 + y1) / 2, sw=sw / 2, sh=sh / 2, ct=ct, st=st):
+                return B(a + u * sw * ct - v * sh * st, c, y + u * sw * st + v * sh * ct)
+            face(NT, [on(*q, 0.091) for q in ((-1, -1), (1, -1), (1, 1), (-1, 1))], (-su, cu, 0), paper)
+            for n, (c, pts) in enumerate(drawn(what, dice)):
+                face(NT, [on(*q, 0.0935 + 0.0006 * n) for q in pts], (-su, cu, 0), c)
+            face(NT, [on(0.0125 / sw * math.cos(i), 0.93 + 0.0125 / sh * math.sin(i), 0.102) for i in (0, 1.26, 2.51, 3.77, 5.03)], (-su, cu, 0), dice.choice(("#b5342b", "#2f5f9e", "#d8b13a", "#3f7d4b")))
     elif k == "youngtree":  # a young tree in an island with a low kerb: its trunk tied to two stakes, a light crown
         isl = fit["island"]
         gi = min(terrain(px, pz) for px, pz in isl)
