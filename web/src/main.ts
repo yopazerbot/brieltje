@@ -198,7 +198,7 @@ import { Weather } from './world/weather';
 import { noonSun, wallNoon } from './world/wallDusk';
 import { wind } from './world/wind';
 import { Torch } from './world/torch';
-import { compileWaiting, programsBuilt, warmLowVariants } from './world/warmShaders';
+import { compileWaiting, programsBuilt, shadowSpares, warmLowVariants } from './world/warmShaders';
 import { snowOnModel } from './world/snowCover';
 import { Acoustics, acoustics } from './world/acoustics';
 import { MoodAdmin, moodNotice } from './ui/moodAdmin';
@@ -600,7 +600,7 @@ async function getEverythingReady(at: Portal | null, zombiesStart: boolean): Pro
   helis.warm(true); // and the helicopter with its blur, blades and far copy, its shadows' programs too (src/heliPilot.ts)
   // What those four brought out has its shaders built now, beside the page's work: a shader first met inside a frame
   // stops the page until the chip has done all of that frame before it (measured: 4.8 s for one pane of glass).
-  await Promise.race([Promise.all([precompile(scene), precompileFigureShadow()]), new Promise((r) => setTimeout(r, Math.max(0, until - performance.now())))]);
+  await Promise.race([Promise.all([precompile(scene), precompileShadows()]), new Promise((r) => setTimeout(r, Math.max(0, until - performance.now())))]);
   await firstDrawings(() => performance.now() >= until);
   try {
     await warm.frames(views, renderer.info, () => glassProbe.midSet, until, (done) => getReady(0.85 + (0.15 * done) / views.length, () => t('load.ready')));
@@ -5913,16 +5913,18 @@ function precompile(root: THREE.Object3D): Promise<unknown> {
   return done.catch(() => undefined);
 }
 /**
- * The shader a figure's shadow is drawn with, built beside the page's work (net/swat.ts shadowStandIn). Compiled as the
- * shadow maps draw it: three draws those through a scene of its own without fog, and the fog is part of a shader's key.
+ * The shaders of shadows that come later, built beside the page's work: a figure's (net/swat.ts shadowStandIn) and a few
+ * more (world/warmShaders.ts shadowSpares). Compiled as the shadow maps draw them: three draws those through a scene of
+ * its own without fog, and the fog is part of a shader's key.
  */
-function precompileFigureShadow(): Promise<unknown> {
-  const standIn = renderer.shadowMap.enabled ? shadowStandIn() : null;
-  if (!standIn) return Promise.resolve();
+function precompileShadows(): Promise<unknown> {
+  if (!renderer.shadowMap.enabled) return Promise.resolve();
+  const [figure, standIns] = [shadowStandIn(), new THREE.Group().add(...shadowSpares())];
+  if (figure) standIns.add(figure);
   const fog = scene.fog;
   scene.fog = null;
   try {
-    return precompile(standIn);
+    return precompile(standIns);
   } finally {
     scene.fog = fog;
   }

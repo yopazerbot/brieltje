@@ -74,6 +74,18 @@ const corners = new THREE.BufferGeometry().setAttribute('position', new THREE.Fl
 
 const withNormals = new THREE.BufferGeometry().setAttribute('position', corners.attributes.position).setAttribute('normal', new THREE.Float32BufferAttribute([0, 0, 1, 0, 0, 1, 0, 0, 1], 3));
 
+/**
+ * What is drawn into the shadow maps in a way nothing at the start is, for its shader (main.ts precompileShadows): a
+ * room's walls that are only there for their shadow (corners alone; world/cafeRooms.ts, world/homeRooms.ts), and a
+ * walking thing with a picture on it (the reindeer in their winter coats: world/santaTeam.ts).
+ */
+export function shadowSpares(): THREE.Object3D[] {
+  const wall = new THREE.Mesh(corners, new THREE.MeshDepthMaterial({ side: THREE.BackSide }));
+  const picture = new THREE.DataTexture(new Uint8Array(4), 1, 1);
+  const coat = new THREE.SkinnedMesh(withNormals, new THREE.MeshDepthMaterial({ side: THREE.DoubleSide, map: picture }));
+  return [wall, coat];
+}
+
 /** A full-screen pass's material, as its quad draws it (no lights, a geometry with corners). */
 export function compileQuad(renderer: THREE.WebGLRenderer, material: THREE.Material, toScreen = false): void {
   withTarget(renderer, toScreen, () => renderer.compile(new THREE.Mesh(corners, material), flat));

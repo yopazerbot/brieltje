@@ -245,7 +245,7 @@ export class HomeRooms {
       // Its shaders on stand-ins, then its pictures onto the graphics chip a piece at a time: no frame waits for them.
       const aside = new THREE.Group();
       const seenUse = new Set<THREE.Material>();
-      for (const m of [...rooms.flatMap((r) => [...r.all, ...r.small]), ...leaves.map((l) => l.mesh)]) {
+      for (const m of [...rooms.flatMap((r) => [...r.all, ...r.small]), ...leaves.map((l) => l.mesh), walls]) {
         if (seenUse.has(m.material as THREE.Material)) continue;
         seenUse.add(m.material as THREE.Material);
         const proxy = new THREE.Mesh(m.geometry, m.material);

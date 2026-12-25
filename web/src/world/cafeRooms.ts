@@ -382,6 +382,7 @@ export class CafeRooms {
     });
     // The walls and ceilings of every room keep the sun out of the others, drawn or not: once more, for the shadow alone.
     // With them the solid blocks one walks into, as thick as real walls: without those the sun came in along every edge.
+    const unlit: THREE.Mesh[] = [];
     if (fine) {
       const bare = (g: THREE.BufferGeometry) => new THREE.BufferGeometry().setAttribute('position', g.attributes.position).setIndex(g.index);
       const thick = this.blocks.filter((p) => p.m === WALLS).map((p) => bare(prismGeometry(p).translate(-this.model.position.x, -this.model.position.y, -this.model.position.z)));
@@ -392,6 +393,7 @@ export class CafeRooms {
         walls.userData.ignoreRay = true;
         walls.name = `${id} walls for the sun`;
         group.add(walls);
+        unlit.push(walls);
       }
     }
     const leaves = got.leaves.map((l) => {
@@ -409,7 +411,7 @@ export class CafeRooms {
     // Its shaders on stand-ins, then its pictures and corners onto the graphics chip a piece at a time: no frame waits for them.
     const aside = new THREE.Group();
     const seenUse = new Set<THREE.Material>();
-    for (const m of [...rooms.flatMap((r) => [...r.all, ...r.small]), ...leaves.map((l) => l.mesh)]) {
+    for (const m of [...rooms.flatMap((r) => [...r.all, ...r.small]), ...leaves.map((l) => l.mesh), ...unlit]) {
       if (seenUse.has(m.material as THREE.Material)) continue;
       seenUse.add(m.material as THREE.Material);
       const proxy = new THREE.Mesh(m.geometry, m.material);
