@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { CafeRoomsLook, type LookExtra, type LookPictures } from './cafeRoomsLook';
 import type { PackHead } from './cafeRoomsPack';
+import { powerLeft } from './power';
 import { compileWaiting } from './warmShaders';
 
 /**
@@ -599,7 +600,7 @@ export class ChurchLook {
    * `through`: how much of the game's own sun is drawn falling in by the doors.
    */
   day(night: number, sun: number, through: number, tint: THREE.Color): void {
-    this.gains.lamps = THREE.MathUtils.lerp(GAINS.lamps, EVENING.lamps, night);
+    this.gains.lamps = THREE.MathUtils.lerp(GAINS.lamps, EVENING.lamps, night) * powerLeft.value; // on a horror night the candles are left
     this.gains.flames = THREE.MathUtils.lerp(GAINS.flames, EVENING.flames, night);
     this.rooms.day(night, sun, through);
     (this.uniforms.chSunlight.value as THREE.Color).copy(SUNLIGHT).multiply(tint).multiplyScalar(sun);
@@ -611,8 +612,9 @@ export class ChurchLook {
     const { head } = this;
     const [su, sy, sn] = head.sun;
     (u.uSunWay.value as THREE.Vector3).set(su * head.u[0] + sn * head.d[0], sy, su * head.u[1] + sn * head.d[1]);
-    this.outer.emissive.setRGB(1, 0.66, 0.36).multiplyScalar(2.3 * Math.max(0, night - 0.12));
-    (this.see.uniforms.uGlow.value as THREE.Color).setRGB(0.09, 0.05, 0.024).multiplyScalar(night);
+    const candles = 0.3 + 0.7 * powerLeft.value;
+    this.outer.emissive.setRGB(1, 0.66, 0.36).multiplyScalar(2.3 * Math.max(0, night - 0.12) * candles);
+    (this.see.uniforms.uGlow.value as THREE.Color).setRGB(0.09, 0.05, 0.024).multiplyScalar(night * candles);
     if (this.air) this.air.uniforms.uAir.value = AIR;
   }
 

@@ -175,7 +175,7 @@ const LIGHT = /* glsl */ `
   float lamps = a.a * cafeScale.y * ( max( dot( n, way ), 0.0 ) + ( 1.0 - one ) * 0.3 + 0.05 );
   vec3 light = ${LAMPS.toFixed(1)} * cafeLamps * ( vec3( 1.0, 0.79, 0.53 ) * lamps + a.rgb * cafeScale.x * 1.5 + vec3( 0.02, 0.015, 0.01 ) )
     + ${DAY.toFixed(1)} * cafeDay * b.a * b.a * cafeScale.z;
-  reflectedLight.directDiffuse *= 0.3; // the two real lamps (for the people) and a gun's flash: the rest is in the pictures
+  reflectedLight.directDiffuse *= mix( 1.0, 0.3, cafePower ); // the two real lamps (for the people) and a gun's flash: the rest is in the pictures. Without the lamps the torch counts in full.
   iblIrradiance = vec3( 0.0 );
   irradiance = light;
   // The room, mirrored: the ray from here to the wall of its box, seen from where the picture was taken.
@@ -215,6 +215,7 @@ uniform vec3 cafeScale;
 uniform vec3 cafeBox[ 6 ];
 uniform mat3 cafeTurn;
 uniform float cafeLamps;
+uniform float cafePower;
 uniform vec3 cafeDay;
 uniform float cafeGlow;
 float cfHash( vec2 p ) { return fract( sin( dot( p, vec2( 12.9898, 78.233 ) ) ) * 43758.5453 ); }
@@ -361,7 +362,7 @@ export class CafeLook {
     this.uniforms = {
       cafeLightA: { value: light.a }, cafeLightB: { value: light.b }, cafeSize: { value: light.size }, cafeScale: { value: light.scale },
       cafeNoise: { value: groundNoise() }, cafeArt: { value: art }, cafeBar: { value: null }, cafeBox: { value: box }, cafeTurn: { value: turn }, cafeFrame: { value: this.plain.matrixWorld.clone().invert() },
-      cafeLamps: { value: 1 }, cafeDay: { value: new THREE.Color(0.8, 0.9, 1) }, cafeGlow: lampGlow,
+      cafeLamps: { value: 1 }, cafePower: powerLeft, cafeDay: { value: new THREE.Color(0.8, 0.9, 1) }, cafeGlow: lampGlow,
     };
     this.pmrem = new THREE.PMREMGenerator(renderer);
     // Each room is drawn for its mirrored picture by a material of its own, that mirrors nothing itself, in the café's own frame.

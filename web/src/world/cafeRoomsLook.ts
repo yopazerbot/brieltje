@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { groundNoise } from './groundNoise';
 import { LAMP_TONE } from './lampTone';
+import { powerLeft } from './power';
 import { softCut } from './softCut';
 import { OWN_GLASS, OWN_GLASS_OUT, OWN_THINGS, TILE_PARS, TILE_SHELL } from './cafeTiles';
 import type { Bunch, PackHead } from './cafeRoomsPack';
@@ -111,7 +112,7 @@ vec2 spRise( vec2 p ) { float a = spN( p ); return vec2( spN( p + vec2( 0.008, 0
 const MIRROR = /* glsl */ `
 uniform sampler2D spSeen; uniform vec4 spAxes;
 uniform vec3 spEye[ SP_ROOMS ]; uniform vec3 spLo[ SP_ROOMS ]; uniform vec3 spHi[ SP_ROOMS ]; uniform vec2 spMean[ SP_ROOMS ];
-uniform vec3 spLampsSeen; uniform vec3 spDaySeen; uniform float spSun;
+uniform vec3 spLampsSeen; uniform vec3 spDaySeen; uniform float spSun; uniform float spPower;
 uniform vec4 spOpen[ SP_OPEN ]; uniform vec2 spTall[ SP_OPEN ];
 // Whether the way from here to the sun (\`s\`, along the rooms) leaves the café through a window or a door. In the sun's shadow map
 // the walls are thin sheets, and light crept in along their edges: where there is no opening, none comes in.
@@ -513,6 +514,8 @@ RE_Direct( directLight`);
   return `${chunk.slice(0, start)}
 reflectedLight.directDiffuse *= 0.3;
 reflectedLight.directSpecular *= 0.3;
+reflectedLight.directDiffuse *= 1.0 + 2.33 * ( 1.0 - spPower ); // without the lamps (a horror night) the torch is all there is: whole again
+reflectedLight.directSpecular *= 1.0 + 2.33 * ( 1.0 - spPower );
 ${open}
 if ( spSun > 0.001 ) {
 ${sun}
@@ -620,7 +623,7 @@ export class CafeRoomsLook {
       spPalette: { value: this.palette }, spAt: { value: at }, spAxes: { value: new THREE.Vector4(...head.u, ...head.d) }, spGrain: { value: head.grain }, spTime: { value: 0 },
       spScale: { value: new THREE.Vector4(...head.scale) }, spNoise: { value: groundNoise() },
       spLamps: { value: pictures.lamps }, spDayMap: { value: pictures.day }, spSeen: { value: pictures.seen }, spWay: { value: pictures.way }, spArt: { value: pictures.art },
-      spGain: { value: new THREE.Vector3(LAMPS, FLAMES, 0) }, spDay: { value: new THREE.Color() }, spSun: { value: 0 }, spOn: { value: this.on }, spHue: this.hue,
+      spGain: { value: new THREE.Vector3(LAMPS, FLAMES, 0) }, spDay: { value: new THREE.Color() }, spSun: { value: 0 }, spPower: powerLeft, spOn: { value: this.on }, spHue: this.hue,
       spLampsSeen: { value: new THREE.Color() }, spDaySeen: { value: new THREE.Color() },
       spEye: { value: v((s) => [s[0], s[1], s[2]]) }, spLo: { value: head.seen.map((s, i) => new THREE.Vector3(s[3], head.floors?.[i] ?? 0, s[5])) }, spHi: { value: v((s) => [s[4], s[7], s[6]]) },
       spMean: { value: head.seen.map((s) => new THREE.Vector2(s[8], s[9])) },

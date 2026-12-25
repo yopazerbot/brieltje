@@ -11,6 +11,7 @@ import type { ChurchHead, ChurchLook } from './churchLook';
 import { ChurchSight, empty, roomOf } from './churchSight';
 import type { IndoorLight } from './indoorLight';
 import { addDoorways } from './keet';
+import { powerLeft } from './power';
 import { dayNow, seasonOn } from './season';
 import { idle } from '../startWarm';
 import { CAST_LAYER } from './tiles';
@@ -467,7 +468,7 @@ export class ChurchRooms {
       this.last = -1;
       this.quiet = false;
       this.inside = near && this.church.contains(eye.x, eye.z) && eye.y < this.church.floor + 8;
-      for (const m of this.panes) (m.material as THREE.MeshStandardMaterial).emissive.copy(GLOW).multiplyScalar(GLOW_NIGHT * night);
+      for (const m of this.panes) (m.material as THREE.MeshStandardMaterial).emissive.copy(GLOW).multiplyScalar(GLOW_NIGHT * night * (0.3 + 0.7 * powerLeft.value));
       return;
     }
     const { head, look, sight } = d;
@@ -519,7 +520,7 @@ export class ChurchRooms {
     look.tick(now);
     for (const m of d.beams) m.visible = this.inside && share > 0.02 && this.room !== 'tower' && !this.room.startsWith('sac');
     // One light for the whole church; a grid of it as the homes have (world/homeAir.ts), with its own numbers in the head, would go here.
-    if (this.inside) fill.setPlace(FILL, FILL_DAY + (FILL_NIGHT - FILL_DAY) * night);
+    if (this.inside) fill.setPlace(FILL, (FILL_DAY + (FILL_NIGHT - FILL_DAY) * night) * (0.35 + 0.65 * powerLeft.value));
     // The sun itself falls in at the front door alone: low in the morning, while it and the porch's stand open.
     const beam = share > 0.02 && this.way.x * head.u[0] + this.way.z * head.u[1] < 0.02 && ajar('church-front') && ajar('church-porch')
       && Math.hypot(eye.x - this.front.x, eye.z - this.front.z) < BEAM;
