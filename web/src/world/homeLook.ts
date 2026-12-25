@@ -23,7 +23,7 @@ export interface HomeSurfaces {
 }
 
 /** The kinds this module draws: one that a home's file doesn't name yet is never met in it */
-const KINDS = ['OAK', 'MATT', 'QUARTZ', 'CONCRETE', 'LINEN', 'SHEER', 'BOUCLE', 'RUG', 'KNIT', 'PAGES', 'LIMEWASH', 'TILE_BIG', 'TILE_STONE', 'TILE_STICK', 'PLANKS', 'PLANKS_D', 'TILE_SLAB', 'TERRAZZO', 'OAK_UP', 'VENEER'];
+const KINDS = ['OAK', 'MATT', 'QUARTZ', 'CONCRETE', 'LINEN', 'SHEER', 'BOUCLE', 'RUG', 'KNIT', 'PAGES', 'LIMEWASH', 'TILE_BIG', 'TILE_STONE', 'TILE_STICK', 'PLANKS', 'PLANKS_D', 'TILE_SLAB', 'TERRAZZO', 'OAK_UP', 'VENEER', 'EDGE'];
 
 const PARS = /* glsl */ `
 ${KINDS.map((k) => `#ifndef K_${k}\n#define K_${k} -1\n#endif`).join('\n')}
@@ -61,6 +61,12 @@ const BOTH = /* glsl */ `
     c *= 0.98 + 0.03 * spN( g * 0.7 );
     spRough += 0.04 * ( spN( g * 1.9 ) - 0.5 );
     spLean += spRise( g * 21.0 ) * 0.05 * near;
+  } else if ( spKind == K_EDGE ) {
+    // The same paint on the frame round a door, the joint with its leaf a line 4 metres across the grain: as a gap of three
+    // millimetres it was thinner than a dot of the picture, and stood round every shut door as dashes.
+    float line = hmLine( abs( g.y - 4.0 ), 0.0016, max( fwidth( g.y ), 1e-5 ) );
+    c *= ( 0.98 + 0.03 * spN( g * 0.7 ) ) * ( 1.0 - 0.8 * line );
+    spRough = mix( spRough + 0.04 * ( spN( g * 1.9 ) - 0.5 ), 0.9, line );
   } else if ( spKind == K_QUARTZ ) {
     float soft_ = spN( g * 1.1 ), near = 1.0 - smoothstep( 0.0008, 0.004, px ), bent = spN( g * 1.7 );
     float v = abs( spN( g * 0.5 + bent * 0.24 ) - 0.5 ), w = abs( spN( g * 1.3 - bent * 0.3 + 0.37 ) - 0.5 );
