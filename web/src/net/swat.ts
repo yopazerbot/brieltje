@@ -75,7 +75,15 @@ export interface Pose {
   /** Metres from the camera: far figures are updated less often and hold no gun in view */
   far: number;
   /** On a bike (world/bike.ts, with `seat`): where the feet go (the pedals) and the hands (the grips), left then right, in the world */
-  bike?: { pedals: [THREE.Vector3, THREE.Vector3]; grips: [THREE.Vector3, THREE.Vector3]; bars?: [Bar, Bar] } | null;
+  bike?: {
+    pedals: [THREE.Vector3, THREE.Vector3];
+    /** How far each heel is up (rad): then the balls of the feet go on the pedals, not the ankles */
+    tilt?: [number, number];
+    /** 0..1: it stands, its left "pedal" a place on the ground (world/bikeStand.ts) */
+    stands?: number;
+    grips: [THREE.Vector3, THREE.Vector3];
+    bars?: [Bar, Bar];
+  } | null;
   /**
    * In a car's seat (world/carPeople.ts, with `seat`): where the ankles and the wrists go, left then right, in the world;
    * how far the head turns (rad, to the left); how far apart the knees go (m); `frame`: the turn of a seat that leans with
@@ -277,6 +285,9 @@ const LAND = { from: 1.2, ease: 10, share: 1, aim: 0.4 };
  * The neck and head tilt back by `head` of the lie to look ahead. The gun is put away meanwhile.
  */
 const SWIM = { lie: 1.15, tread: 0.12, pivot: 1.38, rate: [0.45, 0.45], scull: 0.8, breathe: 0.16, head: [0.35, 0.4] };
+/** On a bike (world/bikeStand.ts): each foot's toes out (rad), and the back's three joints against its lean, standing on one foot */
+const BIKE = { out: 0.08, back: 0.045 };
+
 /**
  * On the play tower's ladder (world/playground.ts onLadder), as GTA's figure climbs one (Yoshi, 18 Dec 2026; filmed, it
  * stood upright and rose with the gun in its hand): facing it, leaning `lean` rad with it about the feet (at its foot, and
@@ -2465,6 +2476,11 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
           // Over a bike's bars too: eyes on the road, not on the wheel.
           rotateWorld(neck, seatRight, (0.3 + barLean) * 0.35);
           rotateWorld(head, seatRight, (0.3 + barLean) * 0.5);
+          if (cycling.stands) {
+            // Standing on one foot: the back upright again over the leaning bike.
+            for (const b of spine) rotateWorld(b, seatFwd, BIKE.back * cycling.stands);
+            rotateWorld(head, seatFwd, BIKE.back * cycling.stands);
+          }
         }
         // Feet: where the clip put them; in the air drawn up (less as they drop fast), flying
         // hanging back, on a horse in the stirrups.
@@ -2646,7 +2662,15 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
         for (const l of legs) {
           l.target.copy(l.planted);
           if (cycling) {
-            l.target.copy(cycling.pedals[l.sign < 0 ? 0 : 1]); // on the pedals, going round with them
+            // On the pedals, going round with them: the ball of the foot there, the ankle behind and over it.
+            const i = l.sign < 0 ? 0 : 1;
+            const tilt = cycling.tilt?.[i];
+            l.target.copy(cycling.pedals[i]);
+            if (tilt !== undefined) {
+              const s = Math.sin(tilt), c = Math.cos(tilt);
+              swimT.copy(seatUp).lerp(UP, i ? 0 : cycling.stands ?? 0).normalize();
+              l.target.addScaledVector(seatFwd, l.rest * s - l.ball * c).addScaledVector(swimT, l.ball * s + l.rest * c);
+            }
           } else if (sitting) {
             l.target.copy(sitting.feet[l.sign < 0 ? 0 : 1]); // on the car's floor
           } else if (saddle) {
@@ -2874,6 +2898,16 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
           }
           if (kick && l.sign === kickLeg) {
             rotateWorld(l.foot, right, -kick.toes * kick.w * live);
+            l.foot.updateMatrixWorld(true);
+          }
+          if (cycling?.tilt) {
+            // Along the bike, the toes a little out, the heel up; the foot on the ground flat on its ball, whatever the bike leans.
+            const i = l.sign < 0 ? 0 : 1;
+            rotateWorld(l.foot, seatUp, wrap(Math.atan2(seatFwd.x, seatFwd.z) - Math.atan2(l.clipToe.x - l.clip.x, l.clipToe.z - l.clip.z)) - l.sign * BIKE.out);
+            const stands = i ? 0 : cycling.stands ?? 0;
+            if (stands) rotateWorld(l.foot, seatFwd, Math.asin(Math.max(-1, Math.min(1, -seatRight.y))) * -stands);
+            rotateWorld(l.foot, seatRight, -cycling.tilt[i]);
+            if (stands && l.toe) rotateWorld(l.toe, seatRight, cycling.tilt[i] * stands);
             l.foot.updateMatrixWorld(true);
           }
           if (saddle) {

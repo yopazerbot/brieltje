@@ -8,12 +8,13 @@ import { boxesOverlap, boxPoints } from '../../shared/parking.mjs';
 import type { BikeSample } from '../../shared/wire.mjs';
 import { sway } from '../camWeight';
 import { netClock, Track } from '../net/track';
-import { SEAT_HIP, type Body, type Pose } from '../net/swat';
+import type { Body, Pose } from '../net/swat';
 import type { Seat } from '../net/avatars';
 import { newBar, type Bar } from '../net/grip';
 import type { Obstacle } from './car';
 import type { Point, World } from './collision';
 import { BikeSound, ringBell } from './bikeSound';
+import { pedalTilt, STAND, StandFoot } from './bikeStand';
 import { mood } from './mood';
 import { knock } from './propSound';
 import { Joints, laid, rattle, type Tread, treadOf } from './roadFeel';
@@ -101,6 +102,7 @@ const G = 9.81;
 const WB = 1.12; // m between the axles (tools/bike.py)
 const WHEEL_R = 0.349; // m: 28 inch, 40 mm tyres
 const GEAR = 2.6; // wheel turns per turn of the cranks (a city bike's middle gear)
+const CRANK = 0.17; // m: the cranks' length (tools/bike.py)
 const PEDAL = BIKES.pedalSpeed; // m/s: pedalling adds nothing past 25 km/h
 const MAX = BIKES.maxSpeed; // m/s: the most at all, downhill
 const BACK = 1; // m/s: walking it back
@@ -126,6 +128,8 @@ const HALF_L = BIKES.length / 2;
 const HALF_W = BIKES.width / 2;
 const DRAW = 160; // m from the eye: further off a bike isn't drawn
 const SPIN_STEP = 0.3; // rad: the most a wheel turns per frame on screen (faster, the spokes seem to stand)
+const HIPS = 0.927; // m: the figures' hip joints over their own floor, where they stay on a bike
+const SIT_UP = 0.05; // m: those joints over the saddle's top (they were 0.18 over it: a rider hung over the saddle and reached no pedal)
 const CAM_PITCH = 0.24;
 /** Steal the flag's bikes, in their team's colour (shared/flagFields.mjs) */
 const BLUE_PAINT = '#1f4f8f';
@@ -213,8 +217,9 @@ class Bike {
   speed = 0;
   /** The bars' angle (rad, + to the left) */
   steer = 0;
-  /** Its lean (rad, + to the right) */
+  /** Its lean (rad, + to the right), and that without its rider's foot on the ground (bikeStand.ts) */
   lean = PARK_LEAN;
+  bend = PARK_LEAN;
   /** Nose up (rad), from the ground under its wheels */
   pitch = 0;
   spin = 0;
@@ -271,7 +276,10 @@ class Bike {
   readonly grips: [THREE.Vector3, THREE.Vector3] = [new THREE.Vector3(), new THREE.Vector3()];
   /** The same grips to close the hands round: they run back along the bike, the palms on them from outside and above */
   readonly bars: [Bar, Bar] = [newBar(), newBar()];
+  /** Where the balls of its rider's feet go: the pedals' tops, the left one on the ground when it stands; and how far each heel is up (rad) */
   readonly pedals: [THREE.Vector3, THREE.Vector3] = [new THREE.Vector3(), new THREE.Vector3()];
+  readonly tilt: [number, number] = [0, 0];
+  readonly foot = new StandFoot();
   shown = false;
   /** Out of this page's sight (ridden into, or left in, a home it may not see into): not drawn until a state comes */
   away = false;
@@ -854,7 +862,7 @@ export class Bikes {
     const c = Math.max(0.12, this.world.clearance(target, want, k.key) - 0.3 / dist);
     camera.position.set(target.x + (want.x - target.x) * c, target.y + (want.y - target.y) * c, target.z + (want.z - target.z) * c);
     camera.lookAt(target.x, target.y, target.z);
-    this.camRoll += (-0.25 * sway.by * k.lean - this.camRoll) * (1 - Math.exp(-Math.min(dt, 0.1) * 4));
+    this.camRoll += (-0.25 * sway.by * k.bend - this.camRoll) * (1 - Math.exp(-Math.min(dt, 0.1) * 4));
     const quick = 1 - Math.exp(-Math.max(0, Math.abs(k.speed) - 2.5) / 4);
     this.fovScale += (1 + 0.06 * sway.by * quick - this.fovScale) * (1 - Math.exp(-Math.min(dt, 0.1) * 2));
     camera.rotateZ(this.camRoll);
@@ -934,17 +942,23 @@ export class Bikes {
       k.steer += (clamp(Math.atan((k.yawRate * WB) / Math.max(Math.abs(v), 1.5)), -STEER, STEER) - k.steer) * ease(8);
       k.pedalling = !!k.rider && v > 0.5 && v - k.lastSpeed > -0.6 * dt && v < PEDAL + 0.5;
     }
+    // Standing with someone on it: on their left foot (bikeStand.ts).
+    if (k.rider && !k.fall) k.foot.move(d, v, k.lastSpeed, k, (x, z) => this.world.groundAt(x, z, k.y + CLEAR, CLEAR).y);
+    else k.foot.clear();
     // Leaning into the turn as much as the speed and the turn ask; on its stand when nobody rides it.
     // (Turning right the heading goes down: a negative yaw rate leans it right.)
     // Knocked over: falling, its lean is the fall's; lying, on its side, turned with the ground across it.
     if (!k.fall) {
       const want = k.rider ? clamp(-Math.atan((v * k.yawRate) / G), -LEAN_MAX, LEAN_MAX) * Math.min(1, Math.abs(v) / 1.5) : k.lie ? k.lie * KNOCK.lie + this.across(k) : PARK_LEAN;
-      k.lean += (want - k.lean) * ease(k.rider ? 7 : k.lie ? 12 : 3);
+      const was = k.rider ? k.bend : k.lean;
+      k.bend = was + (want - was) * ease(k.rider ? 7 : k.lie ? 12 : 3);
+      k.lean = k.bend - STAND.lean * k.foot.rests; // and onto the foot on the ground
     }
     k.fold += ((k.rider || k.lie || k.fall ? 1 : 0) - k.fold) * ease(k.rider || k.fall ? 10 : 4);
     const turn = (v / WHEEL_R) * dt;
     k.spin -= Math.sign(turn) * Math.min(Math.abs(turn), SPIN_STEP);
     if (k.pedalling) k.crank -= Math.sign(turn) * Math.min(Math.abs(turn) / GEAR, SPIN_STEP);
+    else k.crank += k.foot.brings(k.crank, d);
     // The nose up or down with the ground under the wheels.
     const [fx, fz] = k.forward;
     if (k.shown || mine) {
@@ -1025,8 +1039,11 @@ export class Bikes {
       _v.set(rig.bb.x + _v.x, rig.bb.y + y, rig.bb.z + z);
       _m.makeTranslation(_v.x, _v.y, _v.z).premultiply(k.matrix);
       set(p, _m);
-      k.pedals[i].setFromMatrixPosition(_m).addScaledVector(k.up, 0.04);
+      k.pedals[i].setFromMatrixPosition(_m).addScaledVector(k.up, 0.014);
+      k.tilt[i] = pedalTilt(-z / CRANK, y / CRANK);
     });
+    k.foot.blend(k.pedals[0]);
+    k.tilt[0] += (STAND.heel - k.tilt[0]) * k.foot.rests;
     set('Stand', _m.multiplyMatrices(k.matrix, rig.rest.Stand).multiply(_n.makeRotationFromQuaternion(_q.slerpQuaternions(NO_TURN, FOLD, k.fold))));
     k.saddle.copy(rig.saddle).applyMatrix4(k.matrix);
   }
@@ -1055,12 +1072,19 @@ export class Bikes {
     }
   }
 
-  /** Where a rider's figure goes on bike `k`: hips on the saddle, leaning with it; feet on the pedals, hands on the grips. */
+  /**
+   * Where a rider's figure goes on bike `k`: hips on the saddle, leaning with it; feet on the pedals, hands on the grips.
+   * Standing, off the saddle to the left, onto the foot on the ground.
+   */
   private seatOf(k: Bike): Seat {
-    const root = _v.copy(k.saddle).addScaledVector(k.up, 0.06 - SEAT_HIP);
+    const rests = k.foot.rests;
+    const [fx, fz] = k.forward;
+    const root = _v.copy(k.saddle).addScaledVector(k.up, SIT_UP - HIPS - STAND.slide[1] * rests);
+    root.x += (fz * STAND.slide[0] + fx * STAND.slide[2]) * rests;
+    root.z += (-fx * STAND.slide[0] + fz * STAND.slide[2]) * rests;
     return {
       x: k.saddle.x, y: k.saddle.y, z: k.saddle.z, yaw: k.yaw - Math.PI, roll: -k.lean, pitch: k.pitch,
-      root: { x: root.x, y: root.y, z: root.z }, bike: { pedals: k.pedals, grips: k.grips, bars: k.bars },
+      root: { x: root.x, y: root.y, z: root.z }, bike: { pedals: k.pedals, tilt: k.tilt, stands: rests, grips: k.grips, bars: k.bars },
     };
   }
 
