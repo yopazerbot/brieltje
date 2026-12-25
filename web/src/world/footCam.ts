@@ -12,7 +12,7 @@ import { TakeOver } from './standIn';
 import { Shoulder } from './shoulder';
 import type { AtPlay, Holding, OnBench, OnSwing } from '../toys/held';
 import type { Film } from '../toys/play';
-import { turnOver } from '../toys/turnOver';
+import { RopeTip, turnOver } from '../toys/turnOver';
 import { rollOver, turned } from '../net/landRoll';
 
 /**
@@ -179,6 +179,8 @@ export class FootCam {
   /** That other figure, as long as it is drawn (main.ts): yours takes over in its stance (world/standIn.ts) */
   standIn: THREE.Object3D | null = null;
   private takes = new TakeOver();
+  /** Tipped with a swing's ropes, and upright again off it. */
+  private ropes = new RopeTip();
   private posed = false;
   /** Where its feet and hands are as last posed; undefined while it isn't. */
   get limbs(): ReturnType<NonNullable<Body['limbs']>> | undefined {
@@ -557,9 +559,9 @@ export class FootCam {
     const up = lies ? lies.y + 0.15 : clamp(c.y, y + 0.2, y + (s.crouching ? 1.1 : 1.6));
     this.share = own1 || (this.film?.w ?? 0) > 0 ? 1 : ownShare(Math.hypot(c.x - (lies?.x ?? s.x), c.y - up, c.z - (lies?.z ?? s.z)));
     this.body!.see?.(this.share);
+    this.ropes.tip(this.root, s.slide?.swing?.a ?? null, dt); // on a swing posed as at rest, then turned with the ropes
     if (s.flip) turnOver(this.root, this.face, s.flip);
     else if (s.roll && s.alive) rollOver(this.root, this.face, s.roll, s.feet);
-    if (s.slide?.swing) this.root.rotation.x = s.slide.swing.a; // posed as at rest, then turned with the ropes
   }
 
   /** Whether a foot of your figure came down in the last picture, filmed from outside: your footsteps sound with it. */

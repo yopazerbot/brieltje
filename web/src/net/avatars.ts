@@ -23,7 +23,7 @@ import { FLAG_COLORS } from '../../shared/flagFields.mjs';
 import type { RiderFeel } from '../world/horses';
 import type { LadderHold } from '../world/playground';
 import type { AtPlay, Holding, OnBench, OnSwing } from '../toys/held';
-import { turnOver } from '../toys/turnOver';
+import { RopeTip, turnOver } from '../toys/turnOver';
 import { ROLL } from '../../shared/falls.mjs';
 import { ROLL_TIME, rollOver, turned } from './landRoll';
 import { isOfficerName, onLang, playerName, t } from '../i18n';
@@ -475,6 +475,8 @@ interface Avatar {
   glint?: THREE.Sprite;
   speed: number;
   forward: number;
+  /** Tipped with a swing's ropes, and upright again off it */
+  ropes: RopeTip;
   side: number;
   steps: number;
   /** Where their states put them last frame (the figure may stand a little aside, see `push`) */
@@ -777,7 +779,7 @@ export class Avatars {
     this.boxes = null;
     this.avatars.set(name, {
       body, color, root, tag, track: new Track<PlayerSample>(ANGLES, JUMP), latest: null, killed: false, hiddenWarp: null, hiddenAt: 0, reloadAt: -1, high: 0, top: 0, duckAt: -Infinity, ducked: false, roll: null, held: '',
-      role: null, marks: [], speed: 0, forward: 0, side: 0, steps: 0, x: NaN, y: 0, z: 0, vy: 0, push: new THREE.Vector2(), want: new THREE.Vector2(),
+      role: null, marks: [], ropes: new RopeTip(), speed: 0, forward: 0, side: 0, steps: 0, x: NaN, y: 0, z: 0, vy: 0, push: new THREE.Vector2(), want: new THREE.Vector2(),
     });
   }
 
@@ -1048,9 +1050,9 @@ export class Avatars {
         hold,
         flip: flip || (roll ? turned(roll.k) : 0),
       });
+      a.ropes.tip(a.root, seat || saddle ? 0 : slide?.swing?.a ?? null, dt); // on a swing posed as at rest, then turned with the ropes
       if (flip) turnOver(a.root, yaw, flip);
       else if (roll) rollOver(a.root, yaw, roll, y);
-      if (slide?.swing && !seat && !saddle) a.root.rotation.x = slide.swing.a; // posed as at rest, then turned with the ropes
       this.onFigure(name, a.root, a.body, a.color, !!t.chute && alive && !t.d, !!t.open, ground === y && seen >= 80 ? 99 : Math.max(0, y - ground), dt); // far off the ground isn't looked up: not flaring
 
       // A footstep as each foot comes down (the block figures: one per stride, about 0.85 m walking, 1.2 m running).

@@ -355,7 +355,7 @@ const SIT = { hips: 0.14, legs: 0.84, back: 0.15, hands: 0.2 };
  * `more` less with them tucked; the hands `up` m up the ropes, `wide` m either side, round them with the thumbs up; the
  * head keeps `level` of the way back to upright.
  */
-const SWING = { hips: 0.115, behind: 0.06, thigh: 0.42, shin: 0.41, tuck: 2.15, hang: 1.35, out: 0.3, back: 0.2, more: 0.14, up: 0.6, wide: 0.225, level: 0.5 };
+const SWING = { lets: 14, hips: 0.115, behind: 0.06, thigh: 0.42, shin: 0.41, tuck: 2.15, hang: 1.35, out: 0.3, back: 0.2, more: 0.14, up: 0.6, wide: 0.225, level: 0.5 };
 /**
  * On a bench or a chair (toys/rest.ts), and on the way down onto it and up from it: the feet stay where they stand, the
  * hips go back and down to `hips` m over the seat while the body bends `bend` rad over the feet, most of it half way, as
@@ -1625,7 +1625,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
   let glanceYaw = 0;
   let noticeW = 0; // NOTICE: how much the head is turned to someone
   let reloadW = 0; // RELOAD: how much the reload pose shows
-  const reloadS = { w: 0, v: 0 }, aimS = { w: 0, v: 0 }, crouchS = { w: 0, v: 0 }, lowS = { w: 0, v: 0 }, portS = { w: 0, v: 0 }; // POSE, CARRY, PORT: the weights' state
+  const reloadS = { w: 0, v: 0 }, aimS = { w: 0, v: 0 }, crouchS = { w: 0, v: 0 }, lowS = { w: 0, v: 0 }, portS = { w: 0, v: 0 }, ropeS = { w: 0, v: 0 }; // POSE, CARRY, PORT: the weights' state
   const flatFwd = new THREE.Vector3(), flatSide = new THREE.Vector3(); // the way they face and to their right, level
   const footToe = new THREE.Vector3(); // FOOTING: where a foot's toes are
   const footWay = new THREE.Vector3(); // FOOTING: the way they move, flat
@@ -1874,6 +1874,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       if (deep > 0) wadeLine = p.wade ?? 0;
       const wet = swimming ? Infinity : p.wade ?? 0; // how deep they stand (m)
       sitW += ((sit ? 1 : 0) - sitW) * k(12);
+      const ropeW = settle(ropeS, sit?.swing ? 1 : 0, SWING.lets, dt);
       const round = Math.abs(p.flip ?? 0) / (Math.PI * 2);
       const over = round - Math.floor(round);
       const rollWant = alive && !riding && !flying && round > 0 ? smooth(ROLL.in[0], ROLL.in[1], over) * (1 - smooth(ROLL.out[0], ROLL.out[1], over)) : 0;
@@ -2460,7 +2461,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       foldY = Infinity; // none, until the legs are placed again (below)
       // Not in water over half a metre deep: past the bed you see a pond goes on down unseen (world/water.ts), so the bed
       // under a foot is over the floor they walk on and would bend the knees. Bit by bit, from a third of a metre.
-      if (ikLegs && p.ground && alive && !riding && !flying && airW < 0.5 && swimW < 0.5 && ladW < 0.5 && sitW < 0.5 && wet < 0.5) {
+      if (ikLegs && p.ground && alive && !riding && !flying && airW < 0.5 && swimW < 0.5 && ladW < 0.5 && sitW < 0.5 && !(sitW > 0.01 && inAir) && wet < 0.5) { // (leapt from a swing the feet look for no ground)
         const floor = root.matrixWorld.elements[13];
         const bed = 1 - smooth(0.3, 0.5, wet);
         treads = true;
@@ -3505,26 +3506,29 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
           alignHand(arm.wrist, barTurn, noTurn);
           arm.wrist.quaternion.slerp(barFree, 1 - w);
         }
-      } else if (sitW > 0.01 && !shownGun) {
+      } else if ((sitW > 0.01 || ropeW > 0.01) && !shownGun) {
         // SIT: the hands on the slide's sides, a little ahead of the hips, the fingers round them.
-        for (const f of fingers) f.bone.quaternion.slerp(f.q, sitW);
+        const holds = swingW ? ropeW : sitW; // SWING: they let go of the ropes smoothly (18 % in the first picture: 12 m/s)
+        for (const f of fingers) f.bone.quaternion.slerp(f.q, holds);
         for (const [arm, s] of [[arms.l, -1], [arms.r, 1]] as const) {
           target.copy(worldPos(hips, swimT)).addScaledVector(right, s * 0.3).addScaledVector(fwd, 0.1);
           target.y = root.matrixWorld.elements[13] + SIT.hands;
           if (swingW) {
             // SWING: round the ropes.
-            worldPos(root, rope.at).addScaledVector(right, s * SWING.wide).addScaledVector(UP, SWING.up);
+            if (sit) worldPos(root, rope.at).addScaledVector(UP, SWING.up);
+            else worldPos(hips, rope.at).addScaledVector(fwd, SWING.behind).addScaledVector(UP, SWING.up - SWING.hips); // letting go: with the body, their feet's place drops as the legs come down
+            rope.at.addScaledVector(right, s * SWING.wide);
             rope.along.copy(fwd).addScaledVector(UP, 0.5);
             rope.palm.copy(right).multiplyScalar(-s);
             t.grip.onBar(s < 0 ? 'left' : 'right', rope, target, barTurn);
           }
-          target.lerp(worldPos(arm.wrist, swimA), 1 - sitW);
+          target.lerp(worldPos(arm.wrist, swimA), 1 - holds);
           worldPos(arm.upper, pole).addScaledVector(UP, swingW ? -0.5 : -0.3).addScaledVector(right, s * (swingW ? 0.25 : 0.4)).addScaledVector(fwd, -0.3);
           reach(arm.upper, arm.lower, arm.wrist, target, pole);
           if (swingW) {
             barFree.copy(arm.wrist.quaternion);
             alignHand(arm.wrist, barTurn, noTurn);
-            arm.wrist.quaternion.slerp(barFree, 1 - sitW);
+            arm.wrist.quaternion.slerp(barFree, 1 - holds);
           }
         }
       }
