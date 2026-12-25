@@ -130,7 +130,7 @@ export function drawRide(g: CanvasRenderingContext2D, t: number): void {
 
   // The riders around you, you in orange.
   panel(W - 132, 8, 124, 132);
-  const riders = ['J. Peeters', 'A. Claes', 'You', 'M. Jacobs', 'S. Wouters', 'L. Maes'];
+  const riders = ['Rider 12', 'Rider 7', 'You', 'Rider 31', 'Rider 4', 'Rider 18']; // no names of people
   g.font = '12px Arial, sans-serif';
   riders.forEach((name, i) => {
     const y = 26 + i * 20;
