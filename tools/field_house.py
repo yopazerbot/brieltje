@@ -50,13 +50,13 @@ GROUND = json.loads((ROOT / "web/src/data/house_shell.json").read_text(encoding=
 # (a tint lies over a picture with a colour of its own: the slats' is brown, the gravel's sand, the micro-cement's a warm grey)
 SLAT = "#cadaf4"    # the upright slats, brown as in the reference images (black boards: "#4a5668")
 SLATS = ["#9c7a5f", "#906e54", "#a58468", "#86644c"]  # one by one, in the finer file (black boards: "#2b2a29", "#262524", "#302f2d", "#232221")
-RENDER = "#dbd9d8"  # the greige render, over the micro-cement's clouds
+RENDER = "#ebf0ee"  # the greige render, over the micro-cement's clouds; darker towards the sun (`rendered`)
 BLACK = "#1c1c1e"   # window frames, panels, the roofs' edges
 STEEL = "#2f2a27"   # the big pane's splayed steel frame at the front
 DOOR = "#26272a"
 SLABS = "#dededf"   # the terrace, one light grey slab
 STRIP = "#75706e"   # the concrete along the lane, darker: a shade over the terrace's
-DRIVE = "#a7a9b2"   # fine gravel, a brown beige
+DRIVE = "#a3a9b6"   # fine gravel, a brown beige
 CHIPPINGS = "#8896ac"  # the flat roofs: dark grey
 FOOT = "#201f1e"    # the dark line at the walls' feet
 
@@ -195,9 +195,9 @@ def weather(p):
 
 
 def rendered(p, n):
-    """That on a wall facing `n`: a wall towards the sun (the lane, the side with the door) a tone deeper and greyer, or it reads as cream in full sun and the shaded ones as mud."""
+    """That on a wall facing `n`: one towards the sun (the lane, the side with the door) two tones deeper. With one colour all round it read as cream in full sun, or the shaded sides as mud."""
     sun = min(1.0, max(0.0, n[0] - n[1]))
-    return tuple(c * (1 - k * sun) for c, k in zip(weather(p), (.23, .205, .165)))
+    return tuple(c * (1 - k * sun) for c, k in zip(weather(p), (.34, .36, .325)))
 
 
 class House:
@@ -488,7 +488,7 @@ MESHES = {
 LIT = {"vh_render": .06, "vh_slabs": .05, "vh_gravel": .07, "vh_roof": .16}
 LIGHT_SIZE = (1024, 1024)  # the house's own walls in its upper half, the rooms behind the panes in the lower (tools/field_house_fine.py)
 # How much light each of them throws back (linear red, green, blue).
-TONES = {"vh_render": (.36, .335, .3), "vh_slabs": (.55, .55, .55), "vh_gravel": (.205, .183, .152), "vh_roof": (.1, .1, .1), "hf_rooms": (.55, .52, .47), "strips": (.45, .42, .38)}
+TONES = {"vh_render": (.38, .365, .33), "vh_slabs": (.55, .55, .55), "vh_gravel": (.195, .183, .165), "vh_roof": (.1, .1, .1), "hf_rooms": (.55, .52, .47), "strips": (.45, .42, .38)}
 
 
 def unlit(name, pts, n):
