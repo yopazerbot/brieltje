@@ -36,7 +36,7 @@ FACES = {
     "floor_cream": ("#cdbfa7", "tile_cream", 0.2, 0), "floor_marbled": ("#8b745a", "tile_marbled", 0.24, 0),
     "floor_quarry": ("#7b4636", "tile_quarry", 0.42, 0), "floor_boards": ("#9a7347", "boards", 0.36, 0),
     "panel_grey": ("#a9aca3", "paint", 0.45, 0), "plaster_cream": ("#e8dfcd", "plaster", 0.85, 0),
-    "panel_dark": ("#232c29", "paint", 0.4, 0), "plaster_dark": ("#3c463f", "plaster", 0.8, 0),
+    "panel_dark": ("#41524a", "paint", 0.4, 0), "plaster_dark": ("#67766a", "plaster", 0.8, 0),  # (#232c29 and #3c463f were black by lamplight)
     "plaster_rough": ("#e9e3d7", "plaster_rough", 0.9, 0), "plaster_white": ("#e8e4da", "plaster", 0.85, 0),
     "brick_white": ("#e3dfd6", "brick_painted", 0.6, 0), "boards_white": ("#d9d5ca", "boards_wall", 0.5, 0),
     "dado_green": ("#6f7b6c", "paint", 0.4, 0), "tile_white": ("#dfe0dc", "tile_wall", 0.14, 0),
