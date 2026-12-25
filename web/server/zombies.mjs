@@ -40,6 +40,7 @@
 // the database's meta table, as the rules are) show for DONE_MS.
 
 import { BIG, bigOf, Horde, waveKind } from '../shared/zombies.mjs';
+import { Watched } from './watched.mjs';
 import { fireClock } from './hitCheck.mjs';
 import { Loot, LOOT } from '../shared/loot.mjs';
 import { sold, Stall } from '../shared/stall.mjs';
@@ -232,7 +233,15 @@ export class ZombieGame {
       this.sync();
       changed = true;
     }
+    // A horror night's one that stands still while somebody looks at it (server/watched.mjs): none in any other game.
+    const horror = this.modes.state.part2?.horror === true;
+    if (horror) this.watched ??= new Watched();
+    if (this.watched?.before(now, this.horde, roster, g.players, horror) && !this.watchedSaid) {
+      this.watchedSaid = true;
+      this.modes.say('One of them only moves while nobody looks at it.', 'zWatched');
+    }
     const events = this.horde.tick(now, dt / 1000, roster);
+    this.watched?.after(this.horde);
     this.sync();
     for (const e of events) {
       if (e.type === 'wave') {
