@@ -17,7 +17,11 @@ What data/<house>.json has to say (every place as [u, v, y] in the house's frame
             tones    per mesh with a place how much light it throws back (linear red, green, blue): all of them, no others
             out      meshes the light passes by: the panes, plain shapes the fine file takes the place of
             lamps    kind (LAMPS below), at, way ([u, v], a lamp on a wall: away from it), and where it differs strength, colour
-            windows  per opening the share of a lit room's light it sends out; left out: by its kind downstairs, dark upstairs
+            windows  per opening the share of a lit room's light it sends out; left out: by its kind downstairs, dark upstairs;
+                     null: nothing stands behind it, as the finer file has the room itself
+            fine     meshes of the finer file with places of their own (its rooms); the light falls on them too
+            skyRoot  true: the right half has the root of the sky's share, for rooms, where little of it comes (the finer file says so too)
+And where there is a data/<house>_probes.json: strips beside things in those rooms, whose light the things take over (tools/field_house_fine.py).
             street   the street lamps' heads near the house: [u, v, y, strength]
 
 `--look` only draws a picture from (u, v, y) to (u, v, y), to judge the lamps by.
@@ -174,6 +178,12 @@ def solid(name, P, F, mats, slot=None, places=None):
 TONES = LIGHT["tones"]
 house, _ = read(MODELS / f"{NAME}.glb")
 lit = [m for m in house if m["L"] is not None]
+FINE = read(MODELS / f"{NAME}_fine.glb") if (MODELS / f"{NAME}_fine.glb").exists() else ([], {})
+lit += [m for m in FINE[0] if m["name"] in LIGHT.get("fine", ())]
+if (ROOT / f"data/{NAME}_probes.json").exists():
+    strips = json.loads((ROOT / f"data/{NAME}_probes.json").read_text(encoding="utf-8"))
+    lit.append(dict(name="strips", P=np.array(strips["P"], float).reshape(-1, 3), L=np.array(strips["L"], float).reshape(-1, 2), M=None,
+                    F=np.array([(4 * i + a, 4 * i + b, 4 * i + c) for i in range(len(strips["P"])) for a, b, c in ((0, 1, 2), (0, 2, 3))])))
 assert {m["name"] for m in lit} == set(TONES), ("light.tones has to name the meshes with a place", sorted(m["name"] for m in lit))
 P, F, L, slot, off = [], [], [], [], 0
 for i, m in enumerate(lit):
@@ -186,11 +196,11 @@ target = solid("target", np.concatenate(P), np.concatenate(F), [matt(m["name"], 
 for m in house:
     if m["L"] is None and m["name"] not in LIGHT["out"]:
         solid(m["name"], m["P"], m["F"], [matt(m["name"], (.07, .075, .08))])
-if (MODELS / f"{NAME}_fine.glb").exists():
-    fine, extras = read(MODELS / f"{NAME}_fine.glb")
+if FINE[0]:
+    fine, extras = FINE
     shines = [i for i, row in enumerate(extras["palette"]) if extras["kinds"][row[1]] in ("glow", "xmas")]
     for m in fine:
-        if m["name"] == "hf_things":
+        if m["name"] in ("hf_things", "hf_inside"):
             solid(m["name"], m["P"], m["F"][~np.isin(m["M"][m["F"][:, 0]], shines)], [matt("things", (.2, .19, .17))])
 
 
@@ -261,6 +271,8 @@ for *at, strength in LIGHT["street"]:
 panes = []
 first = HOUSE.get("storeys", {}).get("first", 2.6)
 for o in HOUSE["openings"]:
+    if LIGHT["windows"].get(o["id"], 0) is None:
+        continue
     strength = ROOM * LIGHT["windows"].get(o["id"], ROOMS.get(o["kind"], 0) if o["y0"] < first - .3 else 0)
     a, b = np.array(o["a"], float), np.array(o["b"], float)
     d = (b - a) / np.linalg.norm(b - a)
@@ -340,7 +352,7 @@ night[:3, :4] = 0
 share[:3, :4] = 1
 both = np.zeros((H, W * 2, 4), np.float32)
 both[:, :W, :3] = np.sqrt(np.clip(night / LIGHT_MAX, 0, 1))
-both[:, W:, :3] = share[:, :, None]
+both[:, W:, :3] = (np.sqrt(share) if LIGHT.get("skyRoot") else share)[:, :, None]
 both[:, :, 3] = 1
 im = bpy.data.images.new("out", W * 2, H, alpha=False)
 im.colorspace_settings.name = "Non-Color"
