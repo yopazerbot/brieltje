@@ -127,8 +127,10 @@ export type WayHint = 'climb' | 'ladder' | 'ledge' | 'bridge' | 'rope' | 'hang' 
 
 export class Ways {
   readonly group = new THREE.Group();
-  /** Shut (Zombies at the church, a game of two sides): nobody gets onto a ladder or a rope */
+  /** Shut (a game of two sides): nobody gets onto a ladder or a rope. Open in Zombies: they come up there after you (shared/climbs.mjs) */
   shut = false;
+  /** A game goes on here: no little lights along the ropes */
+  game = false;
   /** How your figure holds the ladder or goes over the rope, for it and for the camera behind it; null off them */
   ladder: LadderHold | null = null;
   play: AtPlay | null = null;
@@ -634,7 +636,7 @@ export class Ways {
     const blows = windAt(eye.x, eye.z).speed / 4.5;
     this.wind.update(dt, here ? this.stands.y - SQUARE.y : 0, Math.min(1, blows));
     for (const r of this.ropes) {
-      if (r.trim) r.trim.mesh.visible = !this.shut; // no little lights over a game of two sides or the Zombies
+      if (r.trim) r.trim.mesh.visible = !this.game; // no little lights over a game of two sides or the Zombies
       const far = Math.hypot(r.at.x - eye.x, r.at.z - eye.z) - r.way.length / 2;
       const wind = !low && far < STIRS;
       if (!r.stirs && !wind) continue;

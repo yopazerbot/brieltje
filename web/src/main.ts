@@ -2790,6 +2790,10 @@ async function startSolo(id: string): Promise<void> {
   if (me || solo || soloStarting) return;
   const arena = arenaOf(id);
   const edge = edgeOf(arena.id);
+  // The roofs, and the zombies' ways up there (shared/lofts.mjs).
+  soloStarting = true;
+  const lofts = await import('./roofs/lofts').then((m) => m.roofsOf(arena.id)).catch(() => null).finally(() => (soloStarting = false));
+  if (me || solo) return;
   let prisms: Prism[];
   let ground: ReturnType<typeof villageGround> | null = null;
   let data: VillageData | null = null;
@@ -2820,8 +2824,8 @@ async function startSolo(id: string): Promise<void> {
   const stallSeat = stallSpot(arena.id); // the place's stall (shared/stall.mjs, world/stall.ts): zombies walk round it
   if (stallSeat) boxes.push(stallBox(arena.id)!);
   const nav = ground
-    ? makeNav({ prisms, height: ground.relief((x, z) => terrain.height(x, z), house.ground), base: house.ground, edge, boxes, areas: ground.areas, doors: ground.doors, shut: false, panes: 0 })
-    : makeNav({ prisms, height: (x, z) => terrain.height(x, z), base: house.ground, edge, boxes, areas: houseAreas(insides.housePrisms(house.prisms)), doors: insides.houseDoors(house.doors), shut: true, panes: insides.housePrisms(house.prisms).length });
+    ? makeNav({ prisms, height: ground.relief((x, z) => terrain.height(x, z), house.ground), base: house.ground, edge, boxes, areas: ground.areas, doors: ground.doors, shut: false, panes: 0, lofts })
+    : makeNav({ prisms, height: (x, z) => terrain.height(x, z), base: house.ground, edge, boxes, lofts, areas: houseAreas(insides.housePrisms(house.prisms)), doors: insides.houseDoors(house.doors), shut: true, panes: insides.housePrisms(house.prisms).length });
   // The café's doors at the church (none elsewhere): a zombie shoves a shut one open on this page, as the server does together.
   const horde = new Horde(nav, data ? arenaSpots(arena, nav.spawnSpots(), data, cafeAccess) : nav.spawnSpots(), { home: arenaHome(arena), doors: ground?.doors ?? [], doorOpen: (id) => doors.isOpen(id) });
   horde.start(performance.now());
@@ -5797,7 +5801,7 @@ renderer.setAnimationLoop((now: number) => {
   const foughtOver = !!games.zombies || games.flagOn; // the swings and trampolines in public places give way
   gardenProps.update(camera, phone || quality === 'low', foughtOver);
   toys?.update(dt, camera.position, quality === 'low', !games.zombies, foughtOver, Math.hypot(player.velocity.x, player.velocity.z)); // after the others' figures: who is on what
-  roofs.update(dt, camera.position, quality === 'low', foughtOver || games.teamsOn, player.motion.strength, footCam.outside, mood.night);
+  roofs.update(dt, camera.position, quality === 'low', games.flagOn || games.teamsOn, foughtOver || games.teamsOn, player.motion.strength, footCam.outside, mood.night);
   frontPlants?.update(camera.position, quality === 'low');
   schoolYard?.update(camera.position, quality === 'low');
   mapTimer += dt;

@@ -60,14 +60,15 @@ export class Roofs {
     scene.add(ways.cat.cats.group);
   }
 
-  /** Every frame. `shut`: a game in which nobody goes up (Zombies here, one side's base against another's). */
-  update(dt: number, eye: { x: number; y: number; z: number }, low: boolean, shut: boolean, strength: number, outside: boolean, night: number): void {
+  /** Every frame. `shut`: a game in which nobody goes up (one side's base against another's); `game`: any game, no little lights over it. */
+  update(dt: number, eye: { x: number; y: number; z: number }, low: boolean, shut: boolean, game: boolean, strength: number, outside: boolean, night: number): void {
     if (!this.job && this.ready && Math.hypot(eye.x - SQUARE.x, eye.z - SQUARE.z) < FETCH) {
       this.job = this.fetch(low || this.deps.phone).catch((e) => console.warn('roof ways not loaded', e));
     }
     const w = this.ways;
     if (!w) return;
     w.shut = shut;
+    w.game = game;
     w.strength = strength;
     w.outside = outside;
     w.update(dt, eye, low || this.deps.phone);
