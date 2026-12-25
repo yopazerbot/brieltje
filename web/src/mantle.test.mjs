@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
 import * as THREE from 'three';
-import { DROP, dropStep } from '../shared/parachute.mjs';
+import { DROP, dropStep, roomToOpen } from '../shared/parachute.mjs';
 import { makeTerrain } from '../shared/terrain.mjs';
 import { ViewMotion } from './viewMotion.ts';
 import * as FOOT from './footMove.ts';
@@ -21,7 +21,7 @@ function load(file, deps, names) {
 const terrain = makeTerrain(JSON.parse(readFileSync(new URL('../shared/terrain.json', import.meta.url), 'utf8')));
 const { RoofField, climb } = load('./world/roofField.ts', {}, ['RoofField', 'climb']);
 const { World } = load('./world/collision.ts', { terrain, RoofField, climb }, ['World']);
-const { Player } = load('./player.ts', { THREE, DROP, dropStep, FLOAT: 1.35, wetGround: () => null, ViewMotion, ...FOOT }, ['Player']);
+const { Player } = load('./player.ts', { THREE, DROP, dropStep, roomToOpen, FLOAT: 1.35, wetGround: () => null, ViewMotion, ...FOOT }, ['Player']);
 
 const NONE = { moveX: 0, moveY: 0, lookX: 0, lookY: 0, mouseX: 0, mouseY: 0, sprint: false, jumpPressed: false, jumpHeld: false, downHeld: false };
 const PRESS = { ...NONE, jumpPressed: true, jumpHeld: true };

@@ -231,6 +231,25 @@ export function jumpStart(vx, vz, vy, push = [0, 0], air = Infinity) {
   return { vx: ax, vz: az, vy: -down, openAfter: DROP.jumpFree, openSoon };
 }
 
+/** s: how far ahead roomToOpen looks for a roof's edge, and in steps of. */
+const AHEAD = 1.2;
+const LOOK = 0.1;
+/**
+ * Whether a parachute that opens now still brakes: DROP.jumpMin and `spare` over the floor below. Or, coming down over a
+ * roof's slope, over what is beyond its eave, when you are past that before even a shut one would have you down on the
+ * roof: off the church's roof walk its slope is six metres under you, and the yard fifteen. `p`: where your feet are and how
+ * fast you go (vy down is negative); `floor(x, z)`: the highest floor there that is not over your feet.
+ */
+export function roomToOpen({ x, z, feet, vx, vy, vz }, floor, spare = 0) {
+  const need = DROP.jumpMin + spare;
+  for (let t = 0; t <= AHEAD; t += LOOK) {
+    const under = floor(x + vx * t, z + vz * t);
+    if (feet - under >= need) return true;
+    if (feet + vy * t - 4.905 * t * t < under + 0.3) return false;
+  }
+  return false;
+}
+
 /**
  * Where a drop starts so that, without steering, it lands on the place (x, z) facing `yaw` (as a
  * camera's yaw: 0 looks along -z): `reach` behind it (dropSize). The server and the page both start it here.

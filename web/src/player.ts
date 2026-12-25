@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { FrameInput } from './controls/input';
 import type { Ground, World } from './world/collision';
-import { DROP, dropStep } from '../shared/parachute.mjs';
+import { DROP, dropStep, roomToOpen } from '../shared/parachute.mjs';
 import { FLOAT, wetGround, type Wet } from './world/water';
 import type { PlayTower, Ride } from './world/playground';
 import { ViewMotion } from './viewMotion';
@@ -980,7 +980,7 @@ export class Player {
       if (input.jumpPressed) this.lastJumpPress = this.clock;
     }
     if (footing || this.flying) this.cord = false;
-    else if (this.cord && this.vy < -CORD && !(input.jumpHeld && this.canFly) && this.feet - this.ground.y >= DROP.jumpMin + CORD_ROOM && !this.water) {
+    else if (this.cord && this.vy < -CORD && !(input.jumpHeld && this.canFly) && !this.water && this.roomToOpen()) {
       this.cord = false;
       if (this.base()) {
         this.cordFrom = this.peak;
@@ -1036,6 +1036,12 @@ export class Player {
   /** Over a trampoline that takes them. */
   private bounces(): boolean {
     return !this.flying && this.ground.mat === 'trampoline' && !!this.toy?.takes(this.x, this.z);
+  }
+
+  /** A parachute that opens now brakes before you are down: in the open, and off the church's roof walk over the slope under it. */
+  private roomToOpen(): boolean {
+    const { x, z, feet, vx, vy, vz } = this;
+    return roomToOpen({ x, z, feet, vx, vy, vz }, (ax, az) => this.world.groundAt(ax, az, feet, 0).y, CORD_ROOM);
   }
 
   /** On something at `floor`, whatever speed they had down: over, felt and heard from a step's height up, with the metres since the highest point. */

@@ -80,6 +80,7 @@ export function fly(
 };
 export function jumpStart(vx: number, vz: number, vy: number, push?: [number, number], air?: number): { vx: number; vz: number; vy: number; openAfter: number; openSoon: number };
 /** How high a drop starts over its place, how far it goes hands off (m) and how long that takes (s): lower in a game of two teams. */
+export function roomToOpen(p: { x: number; z: number; feet: number; vx: number; vy: number; vz: number }, floor: (x: number, z: number) => number, spare?: number): boolean;
 export function dropSize(teams?: boolean): { height: number; reach: number; time: number };
 export function dropStart(x: number, z: number, yaw: number, reach?: number): { x: number; z: number };
 export function dropFrom(x: number, z: number, yaw: number, inside: (x: number, z: number) => boolean, reach?: number): { x: number; z: number };

@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
 import * as THREE from 'three';
-import { DROP, dropStep } from '../shared/parachute.mjs';
+import { DROP, dropStep, roomToOpen } from '../shared/parachute.mjs';
 import { FALL, FallWatch, ROLL } from '../shared/falls.mjs';
 import { makeTerrain } from '../shared/terrain.mjs';
 import { ViewMotion } from './viewMotion.ts';
@@ -20,7 +20,7 @@ function load(file, deps, names) {
 const terrain = makeTerrain(JSON.parse(read('../shared/terrain.json')));
 const { RoofField, climb } = load('./world/roofField.ts', {}, ['RoofField', 'climb']);
 const { World } = load('./world/collision.ts', { terrain, RoofField, climb }, ['World']);
-const { Player, FASTEST } = load('./player.ts', { THREE, DROP, dropStep, FLOAT: 1.35, wetGround: () => null, ViewMotion, ...FOOT }, ['Player', 'FASTEST']);
+const { Player, FASTEST } = load('./player.ts', { THREE, DROP, dropStep, roomToOpen, FLOAT: 1.35, wetGround: () => null, ViewMotion, ...FOOT }, ['Player', 'FASTEST']);
 
 const NONE = { moveX: 0, moveY: 0, lookX: 0, lookY: 0, mouseX: 0, mouseY: 0, sprint: false, jumpPressed: false, jumpHeld: false, downHeld: false };
 const RUN = { ...NONE, moveY: 1, sprint: true };
@@ -223,7 +223,7 @@ test('a roof with a rail: held by it on foot, over it with the jump key, and dow
 // The landing roll (shared/falls.mjs ROLL): crouch pressed `press` s before the ground, held for `hold` s, off a roof 6 m up
 // at a run. It is their own page's alone: the server counts the same metres.
 let wall = 0;
-const Rolls = load('./player.ts', { THREE, DROP, dropStep, FLOAT: 1.35, wetGround: () => null, ViewMotion, ...FOOT, performance: { now: () => wall } }, ['Player', 'ROLL', 'RADIUS']);
+const Rolls = load('./player.ts', { THREE, DROP, dropStep, roomToOpen, FLOAT: 1.35, wetGround: () => null, ViewMotion, ...FOOT, performance: { now: () => wall } }, ['Player', 'ROLL', 'RADIUS']);
 function leap(world, fps, { press = null, hold = 0.25, after = RUN, z = 11.5, feet = G + 6, s = 4 } = {}) {
   const go = (down) => {
     wall = 5000;
@@ -352,12 +352,33 @@ test('pressed early it opens as soon as you come down fast enough; too low, on t
   assert.ok(no.lands[0].fallen > 16, 'a fall like any other');
 });
 
-test('pressed over a ledge below the edge (the church’s roof walk under its platform): it opens past it', () => {
+test('pressed over a ledge below the edge (the church’s roof walk under its platform): it opens, and you are past it', () => {
   const ledge = { m: 'concrete', y0: G - 2, y1: G + 16.15 - 3.3, p: [[[-4, 7.9], [4, 7.9], [4, 10], [-4, 10]]] };
   const c = cord(16.15, { after: 0.2, world: roof(16.15, [ledge]) });
   assert.equal(c.asked, 1);
-  assert.ok(c.opened.fell > 1.2 && c.opened.fell < 2.9 && c.p.z < 7.9 && c.p.chute === null, `${c.opened.fell.toFixed(2)} m down`);
+  assert.ok(c.opened.fell < 2.9 && c.p.z < 7.9 && c.p.feet < G + 0.1 && c.p.chute === null, `${c.opened.fell.toFixed(2)} m down`);
   assert.deepEqual(c.lands.filter((l) => l.fallen > FALL.free), []);
+});
+
+/** A roof's slope under the edge: from `top` m over the ground down to `eave`, `out` m on, in steps of 0.2 m. */
+const slope = (top, eave, out) => Array.from({ length: Math.round(out / 0.2) }, (_, i) => {
+  const z = 10 - i * 0.2, y = top + ((eave - top) * i * 0.2) / out;
+  return { m: 'concrete', y0: G - 2, y1: G + y, p: [[[-4, z - 0.2], [4, z - 0.2], [4, z], [-4, z]]] };
+});
+
+test('over a roof’s slope (the church’s own, 6 m under its roof walk, the yard 15.6 m): it opens when you are past the eave before you would be down on it', () => {
+  for (const fps of [20, 30, 60, 144]) for (const after of [0.25, 0.4]) {
+    const c = cord(15.6, { fps, after, world: roof(15.6, slope(9.6, 7, 3)) });
+    const how = `${fps} pictures a second, after ${after} s`;
+    assert.ok(c.asked === 1 && c.opened, how);
+    assert.ok(c.opened.fell < 2, `${how}: opened ${c.opened.fell.toFixed(2)} m down`);
+    assert.ok(c.p.z < 7 && c.p.feet < G + 0.1 && c.p.chute === null, `${how}: down in the yard at z ${c.p.z.toFixed(1)}`);
+    assert.deepEqual(c.lands.filter((l) => l.fallen > FALL.free), [], `${how}: no fall`);
+  }
+  // A roof that goes on under you: you come down on it, a fall like any other, and nothing is asked.
+  const long = cord(15.6, { world: roof(15.6, slope(9.6, 3, 10)) });
+  assert.deepEqual([long.opened, long.asked], [null, 0]);
+  assert.ok(long.lands[0].fallen > 5 && long.lands[0].fallen < 11, `${long.lands[0].fallen}`);
 });
 
 test('where holding jump makes you fly: a tap opens the parachute, holding on flies', () => {
