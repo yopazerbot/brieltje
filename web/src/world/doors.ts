@@ -173,10 +173,15 @@ function panelMesh(width: number, height: number, thickness: number, glass: bool
     alu(width, height, width / 2, height / 2, color ? tint(color, false) : leafMat);
     // Handle on the far side from the hinge (swinging), or near the edge you pull (sliding).
     if (handle && more.bar && outside) {
-      // The front door: a long square bar outside, on two feet, and the lock; inside a lever.
+      // The front door: a long square bar outside, on two feet, and the lock; inside a lever. Less than 0: a slim one across its middle.
       const [x, y, out] = [width - 0.1, 0.35 + more.bar / 2, thickness / 2];
-      box(0.03, more.bar, 0.03, x, y, handleMat, outside * (out + 0.055));
-      for (const k of [-1, 1]) box(0.022, 0.022, 0.05, x, y + k * (more.bar / 2 - 0.16), handleMat, outside * (out + 0.025));
+      if (more.bar < 0) {
+        box(-more.bar, 0.02, 0.02, width / 2, 0.97, barMat, outside * (out + 0.05));
+        for (const k of [-1, 1]) box(0.016, 0.016, 0.045, width / 2 + k * (more.bar / 2 + 0.03), 0.97, barMat, outside * (out + 0.022));
+      } else {
+        box(0.03, more.bar, 0.03, x, y, handleMat, outside * (out + 0.055));
+        for (const k of [-1, 1]) box(0.022, 0.022, 0.05, x, y + k * (more.bar / 2 - 0.16), handleMat, outside * (out + 0.025));
+      }
       box(0.032, 0.075, 0.012, width - 0.045, 1.02, handleMat, outside * (out + 0.004));
       box(0.05, 0.22, 0.01, width - 0.06, 1.02, handleMat, -outside * (out + 0.004));
       box(0.13, 0.02, 0.02, width - 0.1, 1.06, handleMat, -outside * (out + 0.05));
