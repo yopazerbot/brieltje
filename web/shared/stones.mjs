@@ -66,8 +66,8 @@ export function throwersOf(n, size, kind = 'plain', players = 4) {
   return Math.min(k > 1 ? Math.round((1 + Math.floor(more)) * k) : 1 + Math.floor(more * Math.min(1, k + 0.25)), Math.max(1, Math.round(size * STONE.share)));
 }
 
-/** How many of them may be up at once with `players` who fight: one for every three, never more than STONE.most. */
-export const throwersUp = (players) => Math.max(1, Math.min(STONE.most, Math.ceil(Math.max(1, players) / STONE.per)));
+/** How many of them may be up at once with `players` who fight: one, and one for each full three of them, never more than STONE.most. */
+export const throwersUp = (players) => Math.max(1, Math.min(STONE.most, Math.floor(players / STONE.per)));
 
 /** s a stone is in the air to a spot `d` m off and `h` m up: longer further off, and long enough to come down on a roof. */
 export function airTime(d, h = 0) {

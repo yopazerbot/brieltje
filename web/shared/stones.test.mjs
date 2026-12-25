@@ -128,14 +128,14 @@ test('what stands in its way: a wall and its side, a wall\'s top, a pane (until 
   assert.equal(pathEnd({ ...world([]), blocks: [blocksOf(house, { panes: 0 })] }, s).glass, -1);
 });
 
-test('how many throw: none before wave 4, one then, slowly more, with the group; none in a rush; one up for every three players, never more than five', () => {
+test('how many throw: none before wave 4, one then, slowly more, with the group; none in a rush; one up for each full three players, never more than five', () => {
   assert.deepEqual([1, 2, 3, 4, 5, 6, 8, 10].map((n) => throwersOf(n, 100)), [0, 0, 0, 1, 1, 2, 3, 4]);
   assert.deepEqual([4, 6, 8, 10, 12].map((n) => throwersOf(n, waveSize(n, 1), 'plain', 1)), [1, 1, 2, 2, 3], 'alone');
   assert.deepEqual([4, 6, 8, 10].map((n) => throwersOf(n, waveSize(n, 15), 'plain', 15)), [4, 8, 11, 15], 'fifteen');
   assert.equal(throwersOf(8, 100, 'rush'), 0);
   assert.equal(throwersOf(30, 3), 0);
   for (let n = 4; n < 60; n++) for (const p of [1, 4, 8, 15, 30]) assert.ok(throwersOf(n, waveSize(n, p), 'plain', p) <= Math.max(1, Math.round(waveSize(n, p) * STONE.share)));
-  assert.deepEqual([1, 2, 3, 4, 6, 7, 8, 12, 15, 20, 30].map(throwersUp), [1, 1, 1, 2, 2, 3, 3, 4, 5, 5, 5]);
+  assert.deepEqual([1, 2, 3, 4, 6, 7, 8, 12, 15, 20, 30].map(throwersUp), [1, 1, 1, 1, 2, 2, 2, 4, 5, 5, 5]);
 });
 
 test('its arm goes back for 0.9 s before the stone leaves it, 4 to 6 s between two throws, and the stone comes from its hand', () => {
