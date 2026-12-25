@@ -174,17 +174,17 @@ def leaf_light(rows, pts, n, outside=(False, False)):
     return even * 0.75 + np.clip(rows, 0.6 * even, 1.5 * even) * 0.25
 
 
-def front_by_plan(pts, n, area):
+def front_by_plan(at, n, area):
     """Which corners of a room's own bunch (Home.own, built in the house's axes) look into the room: away from the side of the
-    room's plan they stand on (`area`: its rings)."""
+    room's plan they stand on (`area`: its rings). `at`, `n`: where they lie and look on the plan (u, d)."""
     ends = np.array([[*a, *b] for ring in area for q in (np.array(ring).reshape(-1, 2),) for a, b in zip(q, np.roll(q, -1, axis=0)) if math.dist(a, b) > 0.01])
     a, way = ends[:, :2], ends[:, 2:] - ends[:, :2]
     into = np.stack([-way[:, 1], way[:, 0]], axis=1) / np.linalg.norm(way, axis=1, keepdims=True)
     whole = Polygon(list(zip(area[0][::2], area[0][1::2])), [list(zip(q[::2], q[1::2])) for q in area[1:]])
     into *= np.array([1 if whole.contains(Point(*m)) else -1 for m in a + way / 2 + into * 0.02])[:, None]
-    at = pts[:, None, [0, 2]] - a[None]
+    at = at[:, None] - a[None]
     along = np.clip((at * way).sum(axis=2) / (way * way).sum(axis=1), 0, 1)
-    return (n[:, [0, 2]] * into[np.linalg.norm(at - along[:, :, None] * way, axis=2).argmin(axis=1)]).sum(axis=1) > 0.9
+    return (n * into[np.linalg.norm(at - along[:, :, None] * way, axis=2).argmin(axis=1)]).sum(axis=1) > 0.9
 
 
 def slim_light(rows, pts, n, front, reach=0.12):
@@ -203,6 +203,19 @@ def slim_light(rows, pts, n, front, reach=0.12):
         near = front & (np.abs(pts - pts[i]).max(axis=1) < reach)
         if near.any():
             out[i] = np.minimum(out[i], 1.33 * out[near].mean(axis=0))
+    return out
+
+
+def seal_light(rows, pts, seal):
+    """A seal lies in the joint round a leaf or a pane, where next to no light comes: a black line, and thinner than a dot of the
+    picture a row of dots. Its light is that of what lies beside it."""
+    if not seal.any() or seal.all():
+        return rows
+    out, by = rows.copy(), np.flatnonzero(~seal)
+    for i in np.flatnonzero(seal):
+        far = np.linalg.norm(pts[by] - pts[i], axis=1)
+        near = rows[by[far < max(0.05, far.min() + 0.01)]]
+        out[i] = near[near.sum(axis=1) >= np.median(near.sum(axis=1))].mean(axis=0)
     return out
 
 
@@ -539,6 +552,11 @@ def places_in(head, pts):
     return np.stack([w @ np.array(head["u"]), w @ np.array(head["d"])], axis=1)
 
 
+def spots_in(head, pts):
+    """And how high: u, d and y."""
+    return np.c_[places_in(head, pts), np.asarray(pts, float)[:, 1]]
+
+
 def help_at(head, more, room, at):
     """How many times the sky's light counts at points (u, d, y) of a room (`more`: in each room's middle). Where it runs on into
     a room that gets less of that help, without a door, it starts from there: a wall that goes on from the one into the other
@@ -557,11 +575,6 @@ def help_at(head, more, room, at):
         if low >= more[room] or t[6] > foot + 0.05:
             continue
         p, q = np.array(t[2:4], float), np.array(t[4:6], float)
-def spots_in(head, pts):
-    """And how high: u, d and y."""
-    return np.c_[places_in(head, pts), np.asarray(pts, float)[:, 1]]
-
-
         way = q - p
         s = np.clip((at[:, :2] - p) @ way / max(way @ way, 1e-9), 0, 1)
         far = np.clip(np.linalg.norm(at[:, :2] - p - s[:, None] * way, axis=1) / RUNS_ON, 0, 1)
@@ -671,7 +684,7 @@ def pack(work, path):
     rows_ = head_["palette"]
     kinds = np.array([head_["kinds"].index(r["kind"]) for r in rows_])
     glows, shades = np.array([r["kind"] in GLOWS for r in rows_]), np.array([r["kind"] == "shade" for r in rows_])
-    sheer = head_["kinds"].index("sheer")
+    sheer, seals = head_["kinds"].index("sheer"), np.array([r["mat"] == "seal" for r in rows_])
     out, pieces, blobs, i = Out(), [], [], 0
     for p in head_["pieces"]:
         groups, mine = [], []
@@ -723,7 +736,9 @@ def pack(work, path):
                 # A piece put in its place looks to -z in its own axes; a room's own bunch ("frames:hall", and "frames:stairs in
                 # landing ..." where it was cut at another room's edge) was built in the house's.
                 turned, whole = data["things_N"][at - n:at], thing["name"].split(" in ")[0].rpartition(":")[2] in {r["key"] for r in head_["rooms"]}
-                rows = slim_light(rows, pts, turned, front_by_plan(pts, turned, head_["rooms"][room]["area"]) if whole else N[:, 2] < -0.9)
+                plan = np.stack([turned[:, [0, 2]] @ np.array(head_["u"]), turned[:, [0, 2]] @ np.array(head_["d"])], axis=1)
+                rows = slim_light(rows, pts, turned, front_by_plan(places_in(head_, pts), plan, head_["rooms"][room]["area"]) if whole else N[:, 2] < -0.9)
+            rows = seal_light(rows, pts, seals[M.astype(int)])
             if "door" in p:
                 rows = leaf_light(rows, P, N, [s is None for s in sides])
             elif thing["name"].startswith("print_"):
