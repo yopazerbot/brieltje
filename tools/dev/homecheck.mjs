@@ -3,7 +3,7 @@
 // another. It only prints; nothing of a home is written down here (a home's own files are private: they stay where they are).
 //
 //   ADMIN_PASSWORD=... node tools/dev/homecheck.mjs --url http://localhost:<port>/ --home <id> --scene <file>
-//   node tools/dev/homecheck.mjs --scene <file> --rooms <rooms.bin> [--names <rooms.json>] [--only holds,walls,hits,doors,slits,flicker] [--most 40]
+//   node tools/dev/homecheck.mjs --scene <file> --rooms <rooms.bin> [--names <rooms.json>] [--only holds,walls,hits,doors,slits,tight,flicker,sight] [--most 40]
 //   node tools/dev/homecheck.mjs --scene <file> --rooms <rooms.bin> --rays "x,y,z:dx,dy,dz x,y,z:dx,dy,dz"
 //
 // The first line saves what the page draws in and round the home (furniture players move, the house itself, the doors), from a
@@ -710,7 +710,7 @@ function slits(all, list, shell, panes) {
     const pane = (x, y, dir) => glass(x, y, dir) || beside.some((q) => { const u = x + (dir[0] / dir[2]) * q.n, v = y + (dir[1] / dir[2]) * q.n; return u > q.x0 && u < q.x1 && v > q.y0 && v < q.y1 && (u < x0 - 0.02 || u > x1 + 0.02); });
     for (let y = d.y0 + 0.05; y < d.y1; y += 0.12) for (const x of [...new Set(ends)]) rim.push([x, y, 1, 0]);
     for (let x = x0 + 0.03; x < x1; x += 0.06) rim.push([x, d.y1, 0, 1]);
-    for (const [x, y, ex, ey] of rim) for (let off = -0.03; off <= 0.0301; off += 0.0015) for (const side of [-0.75, -0.4, -0.15, 0, 0.15, 0.4, 0.75]) for (const rise of [-0.5, -0.15, 0.1]) {
+    for (const [x, y, ex, ey] of rim) for (let off = -0.03; off <= 0.0301; off += 0.0015) for (const side of [-0.75, -0.4, -0.15, 0, 0.15, 0.4, 0.75]) for (const rise of ey ? [-0.5, -0.15, -0.05, 0, 0.05, 0.15] : [-0.5, -0.15, 0.1]) { // over a leaf one looks through nearly level: it is as deep as the leaf is thick
       const q = [x + ex * off, y + ey * off], dir = [side, rise, 1], far = 0.45;
       const world = (u, v, n) => [L.o[0] + L.d[0] * u + L.n[0] * n, v, L.o[1] + L.d[1] * u + L.n[1] * n];
       const a = world(q[0] - (dir[0] / dir[2]) * far, q[1] - (dir[1] / dir[2]) * far, -far), b = world(q[0] + (dir[0] / dir[2]) * far, q[1] + (dir[1] / dir[2]) * far, far);
@@ -724,6 +724,76 @@ function slits(all, list, shell, panes) {
     console.log(`  ${d.id}: ${[...by].slice(0, 6).map(([k, v]) => `${k} (${mm(v.lo)} to ${mm(v.hi)}, ${v.y0.toFixed(2)} to ${v.y1.toFixed(2)} up, slants ${[...v.sides].join(' ')})`).join('; ')}`);
   }
   console.log(`  ${found} doors in all`);
+  return found;
+}
+
+/**
+ * The room behind a shut door isn't drawn (cafeRoomsSight.ts), so from either room the leaf, that room's own half of the frame
+ * and the floor under it have to close by themselves: past any gap one sees out of doors, or black, in dots along the leaf.
+ * From eyes all over both rooms, lines to every edge of the leaf, from a little on it to well past it.
+ */
+async function tight(all, list, shell, head) {
+  console.log("\n== past a shut door's edges, the room behind it not drawn ==");
+  const { roomsSeen } = await import(new URL('../../web/src/world/cafeRoomsSight.ts', HERE).href);
+  const { u: U, d: D, corner } = head, [ox, oy, oz] = [head.origin[0] + corner[0] - O[0], head.ground - O[1], head.origin[1] + corner[1] - O[2]];
+  const middles = head.seen.map((q) => [q[0], q[2]]), glass = looks.map((l) => / glass/.test(l)), roomOf = looks.map((l) => +(/ wall (\d+)$/.exec(l)?.[1] ?? -1));
+  let [found, lines, past] = [0, 0, 0];
+  for (const o of head.through) {
+    const d = list.find((q) => q.id === o[8]);
+    if (!d || o[0] < 0 || o[1] < 0 || o[9]) continue;
+    const got = new Map();
+    for (const p of d.panels) {
+      const L = leafAt(p, 0), at_ = (u, y) => [L.o[0] + L.d[0] * u, y, L.o[1] + L.d[1] * u];
+      const rim = [];
+      for (let k = 0; k < 12; k++) for (let off = -0.004; off < 0.0161; off += 0.001) {
+        const [y, u] = [d.y0 + ((k + 0.37) / 12) * (d.y1 - d.y0), ((k + 0.37) / 12) * L.w];
+        rim.push(['hinge', at_(-off, y)], ['lock', at_(L.w + off, y)], ['top', at_(u, d.y1 + off)], ['foot', at_(u, d.y0 - off)]);
+      }
+      for (const room of [o[0], o[1]]) for (const g of head.areas[room]) {
+        const eyes = [], us = g.filter((_, i) => !(i & 1)), ds = g.filter((_, i) => i & 1);
+        for (let u = Math.min(...us) + 0.2; u < Math.max(...us); u += 0.37) for (let v = Math.min(...ds) + 0.2; v < Math.max(...ds); v += 0.37) {
+          let [hit, far] = [false, Infinity];
+          for (let i = 0, j = g.length - 2; i < g.length; j = i, i += 2) {
+            const [ax, ay, bx, by] = [g[j], g[j + 1], g[i], g[i + 1]], t = Math.max(0, Math.min(1, ((u - ax) * (bx - ax) + (v - ay) * (by - ay)) / ((bx - ax) ** 2 + (by - ay) ** 2 || 1)));
+            if (by > v !== ay > v && u < ((ax - bx) * (v - by)) / (ay - by) + bx) hit = !hit;
+            far = Math.min(far, Math.hypot(u - ax - t * (bx - ax), v - ay - t * (by - ay)));
+          }
+          const [x, z] = [ox + u * U[0] + v * D[0], oz + u * U[1] + v * D[1]];
+          if (!hit || far < 0.15 || Math.hypot(x - L.o[0] - (L.d[0] * L.w) / 2, z - L.o[1] - (L.d[1] * L.w) / 2) > 4.5) continue;
+          for (const up of [1.05, 1.62, 2.1]) {
+            const y = Math.max(head.floors[room], d.y0 - oy) + up, eye = [x, y + oy, z];
+            if (y < head.seen[room][7] - 0.1 && WAYS.every((w) => !shell.ray(eye, w, 40)?.back)) eyes.push({ eye, seen: new Set(roomsSeen(head.through, middles, room, u, v, () => false, y)) });
+          }
+        }
+        const every = Math.max(1, Math.ceil(eyes.length / 40));
+        eyes.forEach(({ eye, seen }, e) => {
+          if (e % every) return;
+          const other = room === o[0] ? o[1] : o[0];
+          if (seen.has(other)) return; // round another way it is drawn after all
+          const not = (f) => { const T = things[W[f]], r = T.from === 'shell' ? roomOf[R[f]] : T.from === 'room' ? T.room : -1; return T.from === 'piece' || glass[R[f]] || (r >= 0 && !seen.has(r)); };
+          for (const [edge, q] of rim) {
+            const way = q.map((v, i) => v - eye[i]), len = Math.hypot(...way), dir = way.map((v) => v / len);
+            lines++;
+            let [from, h] = [0, null];
+            for (let k = 0; k < 6; k++) {
+              h = all.ray(eye.map((v, i) => v + dir[i] * from), dir, len + 0.4 - from, not);
+              if (!h || !h.back || things[W[h.tri]].from !== 'shell') break;
+              from += h.far + 1e-4; // a wall seen from behind isn't drawn
+            }
+            if (h && things[W[h.tri]].from !== 'scene') continue;
+            past++;
+            const key = `${edge}, from room ${room}`, m = got.get(key) ?? got.set(key, { n: 0, at: '' }).get(key);
+            m.n++;
+            m.at ||= `${eye.map((v, i) => (v + O[i]).toFixed(4)).join(',')}:${dir.map((v) => v.toFixed(6)).join(',')}`;
+          }
+        });
+      }
+    }
+    if (!got.size) continue;
+    found++;
+    console.log(`  ${d.id}: ${[...got].map(([k, v]) => `${v.n} at its ${k} (${v.at})`).join('; ')}`);
+  }
+  console.log(`  ${found} doors in all: ${past} of ${lines} lines`);
   return found;
 }
 
@@ -931,7 +1001,7 @@ function saved(file) {
 
 // ---------------------------------------------------------------- all of it
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const file = arg('scene'), only = arg('only', 'holds,walls,hits,doors,slits,flicker').split(','), t0 = Date.now();
+  const file = arg('scene'), only = arg('only', 'holds,walls,hits,doors,slits,tight,flicker,sight').split(','), t0 = Date.now();
   if (arg('url')) await visit(arg('url'), arg('home', 'house'), file);
   const lit = arg('rooms') ? await rooms(arg('rooms'), arg('names')) : { leaves: [], windows: [], panes: [] };
   const { doors, own } = file ? saved(file) : { doors: [], own: new Map() };
@@ -967,7 +1037,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   if (only.includes('hits')) bad += hits() + through() + covered(all, shell);
   if (only.includes('doors')) bad += ways(all, doors);
   if (only.includes('slits')) bad += slits(all, doors, shell, lit.panes);
+  if (only.includes('tight') && lit.head) bad += await tight(all, doors, shell, lit.head);
   if (only.includes('flicker')) bad += flicker(all);
+  if (only.includes('sight') && lit.head) bad += await sight(all, shell, lit.head);
   console.log(`\n${bad ? `${bad} to look at` : 'nothing to look at'} (${((Date.now() - t0) / 1000).toFixed(0)} s)`);
 }
-  if (only.includes('sight') && lit.head) bad += await sight(all, shell, lit.head);
