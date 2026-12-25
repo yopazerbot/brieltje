@@ -211,6 +211,25 @@ export const LANDED = '!briel.player.chute && briel.player.feet - briel.world.gr
 export const landed = (...pages) => Promise.all(pages.map((b) => b.waitFor(LANDED, 60000)));
 
 /**
+ * Waiting by the game's own time: its loop counts at most 0.05 s a picture, so on a busy PC, with few pictures a second,
+ * a check waits as long as the game needs, and on a calm one no longer than by the clock. `until(js, most)`: until the
+ * expression holds, `most` s of it at the most; whether it did. `pass(s)`: just that long.
+ */
+export async function gameTime(b) {
+  await b.evaluate(`(() => {
+    let passed = 0, last = performance.now();
+    const tick = (now) => { passed += Math.min(Math.max(0, now - last) / 1000, 0.05); last = now; requestAnimationFrame(tick); };
+    requestAnimationFrame(tick);
+    window.__until = (test, most) => new Promise((done) => {
+      const from = passed, look = () => (test() ? done(true) : passed - from > most ? done(false) : requestAnimationFrame(look));
+      requestAnimationFrame(look);
+    });
+  })()`);
+  const until = (js, most) => b.evaluate(`__until(() => !!(${js}), ${most})`);
+  return { until, pass: (s) => until('false', s) };
+}
+
+/**
  * Stop unless `url` points at this computer (localhost, 127.0.0.1 or [::1]). For the checks that change a server's state
  * (log in as the admin, make or revoke a home's code, make accounts, join as players): they must never run against
  * brieltje.be or anyone else's server, whatever --api or --url they are given.

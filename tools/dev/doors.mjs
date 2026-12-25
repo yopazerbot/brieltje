@@ -5,7 +5,7 @@
 //   node tools/dev/doors.mjs [--url http://localhost:5200/] [--port 9441] [--preset low]
 //
 // Needs a page with window.briel (the dev server, or a build made with NODE_ENV=development). Exits 1 when a check fails.
-import { launch, options, startGame } from './cdp.mjs';
+import { gameTime, launch, options, startGame } from './cdp.mjs';
 
 const o = options({ url: 'http://localhost:5200/', port: '9441', preset: 'low' });
 let failed = 0;
@@ -22,6 +22,7 @@ try {
     window.__started = []; { const start = AudioBufferSourceNode.prototype.start; AudioBufferSourceNode.prototype.start = function (when, ...rest) { __started.push(/hands/.test(new Error().stack)); return start.call(this, when, ...rest); }; }` });
   await startGame(b, o.url, { village: true, noAsk: true });
   await b.waitFor('briel.player.chute === null', 40000);
+  const time = await gameTime(b);
   await b.evaluate(`(() => {
     window.__door = (id) => briel.doors.doors.find((d) => d.spec.id === id);
     window.__stand = (id, m) => {
@@ -32,23 +33,24 @@ try {
   })()`);
   const line = () => b.evaluate(`document.getElementById('prompt')?.textContent ?? ''`);
   const quiet = (id, open) => b.evaluate(`briel.doors.set('${id}', ${open}, 1, 'quiet')`);
-  const heard = async (act, ms) => {
+  const heard = async (act, s) => {
     await b.evaluate(`__started.length = 0; ${act}; void 0`);
-    await b.sleep(ms);
+    await time.pass(s);
     return b.evaluate('__started.filter(Boolean).length');
   };
   const press = 'requestAnimationFrame(() => { briel.hold({ usePressed: true }); requestAnimationFrame(() => briel.hold({})); })';
   const own = async (id) => {
     await quiet(id, false);
-    await b.sleep(900);
+    await time.pass(0.9);
     let said = '';
     for (const m of [1.2, -1.2]) {
       await b.evaluate(`__stand('${id}', ${m})`);
-      await b.sleep(700);
+      await time.pass(0.3);
+      await time.until(`/Open/.test(document.getElementById('prompt')?.textContent ?? '')`, 1.5);
       if (/Open/.test((said = await line()))) break;
     }
     ok(`${id}: the line says what the key does`, /Open/.test(said), `"${said}"`);
-    const opens = await heard(press, 1300);
+    const opens = await heard(press, 1.3);
     const s = await b.evaluate(`(() => { const d = __door('${id}'); return { open: +d.open.toFixed(2), target: d.target }; })()`);
     ok(`${id}: E opens it`, s.target === 1 && s.open > 0.9, JSON.stringify(s));
     ok(`${id}: opening it is heard`, opens > 0, `${opens} sounds`);
@@ -56,20 +58,20 @@ try {
   let home = '';
   for (const m of [-1.2, 1.2]) { // (its outside: from within, where a guest has no business, it says nothing)
     await b.evaluate(`__stand('house-out-2', ${m})`);
-    await b.sleep(900);
+    await time.pass(0.9);
     if ((home = await line())) break;
   }
   ok('the home, locked for a guest: the line says what the key does', /Open|access code/.test(home), `"${home}"`);
   await b.evaluate(`briel.travel('church')`);
   await b.waitFor(`!!__door('keet-toilets')`, 120000);
-  await b.sleep(2500);
+  await time.pass(2.5);
   for (const id of ['keet-front', 'keet-toilets']) await own(id);
   // Somebody else's, as a message sets it, and one a zombie shoves open.
   for (const [by, m] of [['other', 5], ['zombie', 12]]) {
     await quiet('keet-front', false);
     await b.evaluate(`__stand('keet-front', ${m})`);
-    await b.sleep(1200);
-    const n = await heard(`briel.doors.set('keet-front', true, 1, '${by}')`, 1300);
+    await time.pass(1.2);
+    const n = await heard(`briel.doors.set('keet-front', true, 1, '${by}')`, 1.3);
     ok(`${by === 'zombie' ? 'one a zombie shoves open' : "another player's"} is heard ${m} m off`, n > 0, `${n} sounds`);
   }
   const wrong = b.logs.filter((l) => /^(error|exception)/i.test(l) && !/favicon|404/.test(l));
