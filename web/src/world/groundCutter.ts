@@ -1,8 +1,7 @@
 import { HOMES } from '../../shared/homes.mjs';
 import type { Prism } from './houseData';
-import { cutAsks, cutCovers, Cuts, groundLayers, packAsks, packCovers, setCoverCuts, type CoverAsk, type CoverGrid, type CutAsk, type GroundLayers } from './groundLayers';
+import { cutAsks, cutCovers, Cuts, groundLayers, packAsks, packCovers, setCoverCuts, type CoverAsk, type CutAsk, type GroundLayers } from './groundLayers';
 import { coverAsk } from './houseMeshes';
-import { terrain } from './terrain';
 
 /**
  * The village's ground cuts (world/groundLayers.ts) worked out in a worker of their own (world/groundWorker.ts), on
@@ -44,19 +43,19 @@ export class GroundCutter {
   }
 
   /**
-   * Cut the draped covers' pieces (world/houseMeshes.ts drapedGeometry), each its own outcomes, with every claim made
+   * Cut the ground covers' triangles (world/houseMeshes.ts coverSheet), each cover its own outcomes, with every claim made
    * up to now.
    */
-  covers(covers: CoverAsk[], grid: CoverGrid): Promise<Cuts[]> {
-    const packed = packCovers(covers, grid);
+  covers(covers: CoverAsk[]): Promise<Cuts[]> {
+    const packed = packCovers(covers);
     return this.ask({ covers: packed }, () => cutCovers(this.layers, packed)).then(({ out, starts }) =>
       covers.map((_, i) => new Cuts(out, starts![i], i + 1 < covers.length ? starts![i + 1] : out.length)),
     );
   }
 
   /**
-   * The cuts of the draped covers among `prisms` (a tile's), worked out ahead and given to them (world/groundLayers.ts
-   * setCoverCuts): resolves once their build (world/houseMeshes.ts drapedGeometry) can read them instead of cutting.
+   * The cuts of the ground covers among `prisms` (a tile's), worked out ahead and given to them (world/groundLayers.ts
+   * setCoverCuts): resolves once their build (world/houseMeshes.ts coverSheet) can read them instead of cutting.
    */
   coversOf(prisms: Prism[]): Promise<void> {
     const asks = prisms.flatMap((p) => {
@@ -64,7 +63,7 @@ export class GroundCutter {
       return ask ? [{ p, ask }] : [];
     });
     if (!asks.length) return Promise.resolve();
-    return this.covers(asks.map((a) => a.ask), terrain).then((cuts) => cuts.forEach((c, i) => setCoverCuts(asks[i].p, c)));
+    return this.covers(asks.map((a) => a.ask)).then((cuts) => cuts.forEach((c, i) => setCoverCuts(asks[i].p, c)));
   }
 
   /** Let the worker go (its copy of the claims with it). */

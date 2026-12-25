@@ -6,7 +6,8 @@ import type { Verged } from './roadVerges';
 import type { Prism, Surroundings } from './houseData';
 import type { GroundCutter } from './groundCutter';
 import { GroundLayers, groundLayers, RANK, runNow, runSoon, weightsIn, type Cuts, type Pt } from './groundLayers';
-import { blockMaterial, claimPrism, hugGround, prismGeometry } from './houseMeshes';
+import { layTriangle, type Fit, type Laid } from './groundSheet';
+import { blockMaterial, claimPrism, prismGeometry } from './houseMeshes';
 import { solidNormals } from './normals';
 import { slabJoints } from './slabJoints';
 import { terrain } from './terrain';
@@ -219,6 +220,8 @@ const TAG: Record<Surface, string> = { concrete: 'road', asphalt: 'road', pavers
 
 const KERB = 0.12; // m: the kerb's width (tools/road_detail.py measures the pavement from its back)
 const LIFT = 0.006; // m: the paint, joints and iron above the surface they lie on
+/** m: how close the strips lie to the relief (world/groundSheet.ts); a carriageway lies 2 cm over the lawn */
+const STREET: Fit = { rise: 0.01, fall: 0.02 };
 const PATCH_LIFT = 0.03; // m: the bays and the forecourt above the village's paving (its blocks follow the relief more coarsely)
 const COVER_ORDER = 0.5; // drawn with the other ground covers (world/surroundings.ts)
 const SEAM = 100; // m: how far past the ring's edge the ring's set claims the village's strips (stripPiece)
@@ -280,6 +283,19 @@ class Mesh {
   quad(a: number, b: number, c: number, d: number, out?: [number, number]): void {
     this.tri(a, b, c, out);
     this.tri(a, c, d, out);
+  }
+
+  /** A ground cover (world/houseMeshes.ts) in the tint `c`: the corners its triangles share, one vertex each. */
+  cover(g: THREE.BufferGeometry, c: THREE.Color): void {
+    const { position, uv } = g.attributes;
+    const known = new Map<string, number>();
+    for (let i = 0; i < position.count; i++) {
+      const [x, z] = [position.getX(i), position.getZ(i)];
+      const spot = `${x},${z}`;
+      let id = known.get(spot);
+      if (id === undefined) known.set(spot, (id = this.vertex(x, position.getY(i), z, uv.getX(i), uv.getY(i), c)));
+      this.idx.push(id);
+    }
   }
 
   geometry(): THREE.BufferGeometry {
@@ -431,6 +447,8 @@ class Builder {
   private c = new THREE.Color();
   /** Each strip corner's vertex, once made (a strip's corners belong to one mesh) */
   private corners = new WeakMap<Corner, number>();
+  /** The vertices made between them, by place, of the strip being laid (lay) */
+  private between = new Map<number, number>();
   /**
    * One surface per spot (world/groundLayers.ts): what the strips being built now are (their rank) and whose (a part of
    * a street, a fill, the plateau: its group). Every strip's triangles are claimed as they are made and laid only once
@@ -582,6 +600,8 @@ class Builder {
     for (let n = 0; n < this.deferred.length; n++) {
       const d = this.deferred[n];
       if (n % 1000 === 999) yield;
+      const before = this.deferred[n - 1];
+      if (before?.mesh !== d.mesh || before.group !== d.group) this.between.clear();
       const t: Pt[] = [[d.a[0], d.a[1]], [d.b[0], d.b[1]], [d.c[0], d.c[1]]];
       const pieces = ahead ? ahead.next(t) : groundLayers.cut(t, d.rank, d.group);
       if (pieces.length === 1 && pieces[0] === t) {
@@ -603,26 +623,27 @@ class Builder {
   }
 
   /**
-   * A triangle of a strip laid on the relief as the grass is (hugGround: cut along the ground's grid and diagonals
-   * where the ground under it isn't flat enough, each piece's corners lifted onto the ground). A strip lifted only at
-   * its own corners, every 2.5 m along and a few times across, cut through the ground's creases: on a bump the grass
-   * rose through the road in long green lenses.
+   * A triangle of a strip laid on the relief (world/groundSheet.ts), with a corner more wherever the ground under it isn't
+   * flat enough: along a side it shares, the same ones as its neighbour. A strip lifted only at its own corners, every
+   * 2.5 m along and a few times across, cut through the ground's creases: on a bump the grass rose through the road in
+   * long green lenses.
    */
   lay(mesh: Mesh, a: Corner, b: Corner, c: Corner): void {
-    hugGround([[a[0], a[1]], [b[0], b[1]], [c[0], c[1]]], [a[2], b[2], c[2]], (piece) => {
-      const ids = piece.map(([x, z, l1, l2, l3]) => {
-        // A corner of the strip itself: one vertex, shared with the triangles round it.
-        const own = l1 === 1 ? a : l2 === 1 ? b : l3 === 1 ? c : null;
-        const known = own ? this.corners.get(own) : undefined;
-        if (known !== undefined) return known;
-        const v = (i: number) => a[i] * l1 + b[i] * l2 + c[i] * l3;
-        this.c.setRGB(v(5), v(6), v(7));
-        const id = mesh.vertex(x, this.y(x, z, v(2)), z, v(3), v(4), this.c);
-        if (own) this.corners.set(own, id);
-        return id;
-      });
-      for (let i = 1; i + 1 < ids.length; i++) mesh.tri(ids[0], ids[i], ids[i + 1]);
-    });
+    const t: Pt[] = [[a[0], a[1]], [b[0], b[1]], [c[0], c[1]]];
+    const vertex = ({ x, y, z }: Laid): number => {
+      // A corner of the strip itself, or one on a side: one vertex, shared with the triangles round it.
+      const own = [a, b, c].find((q) => q[0] === x && q[1] === z);
+      const spot = Math.round(x * 1024) * 8388608 + Math.round(z * 1024);
+      const known = own ? this.corners.get(own) : this.between.get(spot);
+      if (known !== undefined) return known;
+      const [l1, l2, l3] = own ? [0, 0, 0] : weightsIn(t, x, z);
+      const v = (i: number) => (own ? own[i] : a[i] * l1 + b[i] * l2 + c[i] * l3);
+      const id = mesh.vertex(x, y, z, v(3), v(4), this.c.setRGB(v(5), v(6), v(7)));
+      if (own) this.corners.set(own, id);
+      else this.between.set(spot, id);
+      return id;
+    };
+    layTriangle(t, [a[2], b[2], c[2]], STREET, (p, q, r) => mesh.tri(vertex(p), vertex(q), vertex(r)));
   }
 
   /** An upright face along stations k0..k1 at offset o(k), from lift lo(k) to hi(k), facing away from the centre line (out) or towards it. */
@@ -1183,12 +1204,7 @@ class Builder {
       material = this.material(surface);
       tint = new THREE.Color(pf.core ? pf.edge! : pf.tint).multiplyScalar(0.97);
     }
-    const mesh = this.parts.get(cx, cz, material, tag, COVER_ORDER);
-    const pos = g.attributes.position;
-    const uv = g.attributes.uv;
-    const first = mesh.pos.length / 3;
-    for (let i = 0; i < pos.count; i++) mesh.vertex(pos.getX(i), pos.getY(i), pos.getZ(i), uv.getX(i), uv.getY(i), tint);
-    for (let i = 0; i < pos.count; i += 3) mesh.idx.push(first + i, first + i + 1, first + i + 2);
+    this.parts.get(cx, cz, material, tag, COVER_ORDER).cover(g, tint);
     g.dispose();
   }
 
@@ -1215,12 +1231,7 @@ class Builder {
   patchMesh(t: string, block: Prism, cx: number, cz: number): void {
     const g = prismGeometry(block);
     const tint = new THREE.Color(t);
-    const mesh = this.parts.get(cx, cz, this.material('clinker'), 'pave_grey', COVER_ORDER);
-    const pos = g.attributes.position;
-    const uv = g.attributes.uv;
-    const first = mesh.pos.length / 3;
-    for (let i = 0; i < pos.count; i++) mesh.vertex(pos.getX(i), pos.getY(i), pos.getZ(i), uv.getX(i), uv.getY(i), tint);
-    for (let i = 0; i < pos.count; i += 3) mesh.idx.push(first + i, first + i + 1, first + i + 2);
+    this.parts.get(cx, cz, this.material('clinker'), 'pave_grey', COVER_ORDER).cover(g, tint);
     g.dispose();
   }
 

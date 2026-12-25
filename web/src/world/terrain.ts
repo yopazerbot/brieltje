@@ -53,6 +53,31 @@ export function groundNormal(x: number, z: number): [number, number, number] {
   return [n[0] / l, n[1] / l, n[2] / l];
 }
 
+/**
+ * groundNormal as the ground's slope along x and along z, put in `out`: without an array made (every corner of every
+ * ground cover asks for it: world/groundSheet.ts). The normal is (-out[0], 1, -out[1]), not made one long.
+ */
+export function smoothSlope(x: number, z: number, out: [number, number]): void {
+  const { x0, z0, step, nx, nz, at } = terrain;
+  const u = Math.min(nx - 2.001, Math.max(1, (x - x0) / step)), v = Math.min(nz - 2.001, Math.max(1, (z - z0) / step));
+  const i = Math.floor(u), j = Math.floor(v), fu = u - i, fv = v - j;
+  out[0] = out[1] = 0;
+  addSlope(at, i, j, 1 - Math.max(fu, fv), out);
+  if (fu >= fv) addSlope(at, i + 1, j, fu - fv, out);
+  else addSlope(at, i, j + 1, fv - fu, out);
+  addSlope(at, i + 1, j + 1, Math.min(fu, fv), out);
+  out[0] /= 6 * step;
+  out[1] /= 6 * step;
+}
+
+/** Six steps of the slope at grid point (i, j) (what gridNormal's six triangles add up to), `k` times, onto `out`. */
+function addSlope(at: (i: number, j: number) => number, i: number, j: number, k: number, out: [number, number]): void {
+  if (k <= 0) return;
+  const e = at(i + 1, j), n = at(i, j + 1), w = at(i - 1, j), s = at(i, j - 1), up = at(i + 1, j + 1), down = at(i - 1, j - 1);
+  out[0] += k * (2 * (e - w) + up - n + s - down);
+  out[1] += k * (2 * (n - s) + up - e + w - down);
+}
+
 /** Squares of the grid along each side of a piece of the ground (400 m). */
 export const PIECE = 100;
 

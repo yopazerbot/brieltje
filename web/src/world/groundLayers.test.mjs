@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { Cuts, GroundLayers, RANK, area2, coverPieces, coverRank, cutAsks, cutCovers, minus, overlaps, packAsks, packCovers } from './groundLayers.ts';
+import { Cuts, GroundLayers, RANK, area2, coverRank, cutAsks, cutCovers, minus, overlaps, packAsks, packCovers } from './groundLayers.ts';
 
 const area = (pieces) => pieces.reduce((s, p) => s + Math.abs(area2(p)) / 2, 0);
 /** Whether (x, z) lies in a convex polygon. */
@@ -146,26 +146,24 @@ test('cuts worked out ahead (as the ground\'s worker does) read back the very pi
   assert.ok(cut > 20, `${cut} of them cut`);
 });
 
-test('a cover\'s pieces cut ahead are those its build cuts, in the same order', () => {
+test('a cover\'s triangles cut ahead are those its build cuts, in the same order', () => {
   const layers = someClaims();
-  const grid = { x0: -0.5, z0: -0.25, step: 4 };
   const covers = [
-    { tris: [[[1, 1], [25, 2], [3, 27]], [[25, 2], [28, 28], [3, 27]]], cell: 8, precise: false, rank: RANK.paving, group: 5e6 },
-    { tris: [[[10, 10], [20, 11], [12, 19]]], cell: 4, precise: true, rank: RANK.gravel, group: Infinity },
+    { tris: [[[1, 1], [25, 2], [3, 27]], [[25, 2], [28, 28], [3, 27]]], rank: RANK.paving, group: 5e6 },
+    { tris: [[[10, 10], [20, 11], [12, 19]]], rank: RANK.gravel, group: Infinity },
   ];
-  const { out, starts } = cutCovers(layers, packCovers(covers, grid));
+  const { out, starts } = cutCovers(layers, packCovers(covers));
+  let cut = 0;
   covers.forEach((c, i) => {
     const ahead = new Cuts(out, starts[i], i + 1 < covers.length ? starts[i + 1] : out.length);
-    let n = 0;
-    coverPieces(c.tris, c.cell, c.precise, grid, (h, fi) => {
-      const now = layers.cut(h, c.rank, c.group + fi);
-      const read = ahead.next(h);
-      assert.deepEqual(read, now.length === 1 && now[0] === h ? [h] : now);
-      n++;
+    c.tris.forEach((t, k) => {
+      const now = layers.cut(t, c.rank, c.group + k);
+      assert.deepEqual(ahead.next(t), now.length === 1 && now[0] === t ? [t] : now);
+      if (now.length > 1) cut++;
     });
     ahead.done();
-    assert.ok(n > 3);
   });
+  assert.ok(cut > 1, `${cut} of them cut`);
 });
 
 const near = [[12, 12], [15, 12.5], [13, 15]];

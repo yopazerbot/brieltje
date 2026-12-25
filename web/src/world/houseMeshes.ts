@@ -14,7 +14,8 @@ import { noGlare } from './noGlare';
 import { snowy } from './snowCover';
 import { clearGlass, glass as streetGlass } from './glassLook';
 import { satinGlass } from './satinGlass';
-import { claimOf, clipDiagonal, clipToBox, coverPieces, coverRank, groundLayers, markClaimed, RANK, takeCoverCuts, type CoverAsk, type Pt } from './groundLayers';
+import { claimOf, clipDiagonal, clipToBox, coverRank, groundLayers, markClaimed, RANK, takeCoverCuts, type CoverAsk, type Pt } from './groundLayers';
+import { layPieces, pushNormal, type Fit } from './groundSheet';
 import { evenConcrete } from './concreteTone';
 import { openwork } from './openwork';
 import { slatBlock } from './slats';
@@ -339,237 +340,121 @@ function insideRings(x: number, z: number, rings: [number, number][][]): boolean
   return hit;
 }
 
-/** Thin ground covers that lie just over the grass: kept on the ground's own surface (hugGround). */
-const HUGGING = new Set(['pave_light', 'pave_warm', 'pave_walk', 'gravel', 'track', 'bed_soil', 'road', 'forecourt']);
 /**
- * The woods' floor, laid square by square on the grass's own grid and its diagonals, as the church square's clinkers:
- * draped only every 16 m it lay up to 30 cm off the grass's 4 m grid, the lawn rose through the leaf litter in green
- * patches and the grass blades and the woods' plants, on the grass's surface, stood over it or sank in. (The fields
- * still lie every 16 m: on the grid too, their pieces would hold some 24 MB more over the whole map; the woods' 12.)
+ * How close a ground cover lies to the relief (world/groundSheet.ts), in metres: how far the ground may rise over its
+ * plane, always less than the cover lies over the lawn (paving 2.5 cm, the church square's clinkers 2 cm, a track 1.2 cm,
+ * fields and the woods' floor 3 cm), and how far it may fall away under it.
  */
-const ON_GRID = new Set(['forest']);
-/**
- * The fields: still laid every 16 m, but each piece halved again where the ground under it bends, down to the grass's
- * own squares (hugField), and only there: finely along the field's edge, coarsely inside it. Laid whole they lay up to
- * 30 cm off the grass along their edges (the lawn rose through, or the field's edge floated over the verge); cut on
- * the grass's grid everywhere they would hold some 19 to 24 MB more.
- */
-const FIELD_HUG = new Set(['field_soil', 'field_dark', 'field_crop']);
-
-/** A piece's corner from hugGround: x, z and its weights on the triangle's three corners. */
-export type Hug = [number, number, number, number, number];
+const PAVED: Fit = { rise: 0.01, fall: 0.02 };
+const LOOSE: Fit = { rise: 0.005, fall: 0.02 };
+const SOIL: Fit = { rise: 0.02, fall: 0.04 };
+const FITS: Record<string, Fit> = { track: LOOSE, gravel: LOOSE, field_soil: SOIL, field_dark: SOIL, field_crop: SOIL, forest: SOIL };
+/** m: a block on the relief no higher than this is a ground cover */
+const COVER_DEEP = 0.15;
 
 /**
- * A triangle on the plan, laid on the relief `lift` metres (per corner) over the ground, in as few pieces as keep it
- * close to the ground's own surface (world/terrain.ts: 4 m squares, each split corner to corner). The ground is
- * flat between its grid lines and diagonals, so cut along them the triangle follows it exactly; most triangles lie on
- * ground that is near enough a plane and stay whole. `emit` gets each piece's corners, with their weights on the
- * triangle's corners to share out what else they carry (the lift, the texture, the colour). A triangle stays whole
- * while the ground rises less than `tol` over its plane and falls less than `float` under it. True if it stayed whole.
- */
-export function hugGround(t: [number, number][], lift: [number, number, number], emit: (piece: Hug[]) => void, tol = 0.01, float = 0.05): boolean {
-  // Plain numbers and index loops here: called for every piece of every ground cover and field at the start, its small
-  // arrays were among the start's biggest makers of garbage (a phone's start ran out of memory).
-  const ax = t[0][0], az = t[0][1], bx = t[1][0], bz = t[1][1], cx = t[2][0], cz = t[2][1];
-  const det = (bz - cz) * (ax - cx) + (cx - bx) * (az - cz);
-  if (Math.abs(det) < 1e-9) return true; // no area on the plan
-  const step = terrain.step;
-  const gx0 = terrain.x0 + Math.floor((Math.min(ax, bx, cx) - terrain.x0) / step) * step;
-  const gz0 = terrain.z0 + Math.floor((Math.min(az, bz, cz) - terrain.z0) / step) * step;
-  const x1 = Math.max(ax, bx, cx);
-  const z1 = Math.max(az, bz, cz);
-  const whole: Hug[] = [[ax, az, 1, 0, 0], [bx, bz, 0, 1, 0], [cx, cz, 0, 0, 1]];
-  // Within one square, on one side of its diagonal, the ground is one plane: the triangle lies on it whole (it would
-  // come out as its own one piece below, its corners off the plane by rounding only).
-  if (x1 <= gx0 + step && z1 <= gz0 + step) {
-    const da = ax - gx0 - (az - gz0);
-    const db = bx - gx0 - (bz - gz0);
-    const dc = cx - gx0 - (cz - gz0);
-    if ((da > 0 && db > 0 && dc > 0) || (da < 0 && db < 0 && dc < 0)) {
-      emit(whole);
-      return true;
-    }
-  }
-  const ya = terrain.height(ax, az) + lift[0];
-  const yb = terrain.height(bx, bz) + lift[1];
-  const yc = terrain.height(cx, cz) + lift[2];
-  // The pieces' corners are kept as clipped; their weights are worked out again only when the triangle is cut (most
-  // stay whole), with the same sums, so the pieces are the same to the last bit.
-  const pieces: Pt[][] = [];
-  let above = 0; // the most the ground rises over the triangle's plane: it would show through
-  let below = 0; // the most it falls away under it: the cover floats a little there
-  for (let gx = gx0; gx < x1; gx += step) {
-    for (let gz = gz0; gz < z1; gz += step) {
-      const box = clipToBox(t, gx, gz, gx + step, gz + step);
-      if (box.length < 3) continue;
-      for (let side = 1; side >= -1; side -= 2) {
-        const piece = clipDiagonal(box, gx, gz, side);
-        if (piece.length < 3) continue;
-        for (let k = 0; k < piece.length; k++) {
-          const x = piece[k][0];
-          const z = piece[k][1];
-          const l1 = ((bz - cz) * (x - cx) + (cx - bx) * (z - cz)) / det;
-          const l2 = ((cz - az) * (x - cx) + (ax - cx) * (z - cz)) / det;
-          const l3 = 1 - l1 - l2;
-          // How far the ground's surface (with the lift) is from the whole triangle's plane here.
-          const hug = terrain.height(x, z) + lift[0] * l1 + lift[1] * l2 + lift[2] * l3;
-          const d = hug - (ya * l1 + yb * l2 + yc * l3);
-          above = Math.max(above, d);
-          below = Math.max(below, -d);
-        }
-        pieces.push(piece);
-      }
-    }
-  }
-  if (above <= tol && below <= float) {
-    emit(whole);
-    return true;
-  }
-  for (const piece of pieces) {
-    emit(
-      piece.map((p): Hug => {
-        const x = p[0];
-        const z = p[1];
-        const l1 = ((bz - cz) * (x - cx) + (cx - bx) * (z - cz)) / det;
-        const l2 = ((cz - az) * (x - cx) + (ax - cx) * (z - cz)) / det;
-        return [x, z, l1, l2, 1 - l1 - l2];
-      }),
-    );
-  }
-  return false;
-}
-
-/** Whether the side a to b lies on the outline `rings`: just beside its middle, one side is outside. */
-function onOutline(a: Pt, b: Pt, rings: [number, number][][]): boolean {
-  const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
-  if (len < 1e-6) return false;
-  const [mx, mz] = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
-  const [nx, nz] = [((b[1] - a[1]) / len) * 0.05, (-(b[0] - a[0]) / len) * 0.05];
-  return !insideRings(mx + nx, mz + nz, rings) || !insideRings(mx - nx, mz - nz, rings);
-}
-
-/**
- * A field's triangle on the ground (FIELD_HUG), as few pieces as keep it right: whole if it lies close enough, else
- * halved across its longest side and each half tried again, down to the grass's own squares, which hugGround cuts
- * exactly. `edge` says which of its sides (ab, bc, ca) lie on the field's outline: a triangle at the edge must lie on
- * the grass (rising less than 2 cm, floating less than 4 cm over it), one inside only must keep the lawn under it
- * (it lies 3 cm over the lawn: the ground rises less than 2.5 cm over it) and may float over a hollow, where nothing
- * shows.
- */
-function hugField(t: Pt[], edge: [boolean, boolean, boolean], emit: (piece: Hug[]) => void): void {
-  const atEdge = edge[0] || edge[1] || edge[2];
-  const pieces: Hug[][] = [];
-  const [a, b, c] = t;
-  const sides = [Math.hypot(b[0] - a[0], b[1] - a[1]), Math.hypot(c[0] - b[0], c[1] - b[1]), Math.hypot(a[0] - c[0], a[1] - c[1])];
-  const longest = Math.max(...sides);
-  if (hugGround(t, [0, 0, 0], (piece) => pieces.push(piece), atEdge ? 0.02 : 0.025, atEdge ? 0.04 : 0.3) || longest < terrain.step * 1.5) {
-    for (const piece of pieces) emit(piece);
-    return;
-  }
-  // Halved across its longest side: the halves keep their outer sides' marks; the new side lies inside.
-  const k = sides.indexOf(longest);
-  const [p, q, r] = [t[k], t[(k + 1) % 3], t[(k + 2) % 3]];
-  const [e0, e1, e2] = [edge[k], edge[(k + 1) % 3], edge[(k + 2) % 3]];
-  const m: Pt = [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2];
-  hugField([p, m, r], [e0, false, e2], emit);
-  hugField([m, q, r], [e0, e1, false], emit);
-}
-
-/**
- * One surface per spot (world/groundLayers.ts): the rank and first group a draped cover's top is cut by (it goes where
- * nothing that beats it lies), or undefined for one that isn't cut.
+ * One surface per spot (world/groundLayers.ts): the rank and first group a ground cover is cut by (it goes where nothing
+ * that beats it lies), or undefined for one that isn't cut.
  */
 function ownLayer(p: Prism): [number, number] | undefined {
   const rank = coverRank(p.m);
-  return claimOf(p) ?? (rank !== undefined && p.y1 - p.y0 <= 0.15 ? [rank, Infinity] : undefined);
+  return claimOf(p) ?? (rank !== undefined ? [rank, Infinity] : undefined);
 }
 
-/**
- * A draped cover's cuts, to be worked out ahead (world/groundCutter.ts) exactly as drapedGeometry would cut it, or
- * null for a block that isn't cut so.
- */
+/** A ground cover's cuts, to be worked out ahead (world/groundCutter.ts) exactly as coverSheet would cut it, or null for a block that isn't cut so. */
 export function coverAsk(p: Prism): CoverAsk | null {
-  const own = p.d ? ownLayer(p) : undefined; // drapedGeometry's blocks (prismGeometry)
-  if (!own) return null;
-  const precise = p.m === 'pave_grey' || ON_GRID.has(p.m);
-  return { tris: outlineTriangles(p, true), cell: precise ? terrain.step : p.d!, precise, rank: own[0], group: own[1] };
+  const own = p.d && p.y1 - p.y0 <= COVER_DEEP ? ownLayer(p) : undefined;
+  return own ? { tris: outlineTriangles(p, true), rank: own[0], group: own[1] } : null;
 }
 
 /**
- * A block out on the relief (p.d metres): its outline triangulated, every triangle cut along
- * the grid (so no piece is bigger than a square) and each corner lifted onto the ground; a
- * hedge or fence also gets its sides, in pieces of at most a square, lifted the same way.
+ * A ground cover (paving, gravel, a field, the woods' floor): what the surfaces that beat it leave of it, laid on the relief
+ * in few triangles (world/groundSheet.ts), with the ground's own smooth normals. Corners of its triangles that meet are
+ * the same to the last bit.
+ */
+function coverSheet(p: Prism): THREE.BufferGeometry {
+  const own = ownLayer(p);
+  // Its cuts worked out ahead in the ground's worker (world/groundCutter.ts), if they were: the same pieces, in order.
+  const ahead = own ? takeCoverCuts(p) : undefined;
+  const pieces: Pt[][] = [];
+  // Each triangle of the outline is a group of its own (claimPrism): one that overlaps an earlier one (an outline
+  // that crosses itself) gives way there.
+  outlineTriangles(p).forEach((t, k) => {
+    if (own) pieces.push(...(ahead ? ahead.next(t) : groundLayers.cut(t, own[0], own[1] + k)));
+    else pieces.push(t);
+  });
+  ahead?.done();
+  const pos: number[] = [];
+  const normal: number[] = [];
+  const uv: number[] = [];
+  layPieces(pieces, p.y1, FITS[p.m] ?? PAVED, (...corners) => {
+    for (const { x, y, z } of corners) {
+      pos.push(x, y, z);
+      uv.push(x, -z);
+      pushNormal(normal, x, z);
+    }
+  });
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(normal, 3));
+  return g;
+}
+
+/**
+ * A block out on the relief (p.d metres): a low one is a ground cover. Of a higher one (a hedge, a fence) the top is cut
+ * along the grid and the sides in as long pieces, so none is bigger than p.d metres, and each corner is lifted onto the
+ * ground.
  */
 function drapedGeometry(p: Prism): THREE.BufferGeometry {
-  // The square's clinkers sit only 2 cm above the grass and must follow the ground's diagonals. So must every other
-  // hard cover laid on the grass (pavers, gravel, the streets' surfaces and their fills): draped only at its own
-  // corners and every 8 m, the grass's 4 m grid rose through it on a bump and showed as green patches with hard
-  // edges. Those are cut further where the ground isn't flat enough under a piece (hugGround), and only there.
-  const precise = p.m === 'pave_grey' || ON_GRID.has(p.m);
-  const field = FIELD_HUG.has(p.m);
-  const hug = HUGGING.has(p.m) || p.m.startsWith('pf:') || field;
-  const own = ownLayer(p);
-  const cell = precise ? terrain.step : p.d!;
+  if (p.y1 - p.y0 <= COVER_DEEP) return coverSheet(p);
+  const cell = p.d!;
   const pos: number[] = [];
   const uv: number[] = [];
   const up = (x: number, z: number, y: number) => [x, y + terrain.height(x, z), z];
-  // Its cuts worked out ahead in the ground's worker (world/groundCutter.ts), if they were: the same pieces, in order.
-  const ahead = own ? takeCoverCuts(p) : undefined;
-  // Each triangle of the outline is a group of its own (claimPrism): one that overlaps an earlier one (an outline
-  // that crosses itself) gives way there.
-  coverPieces(outlineTriangles(p), cell, precise, terrain, (h, fi) => {
-    const pieces = !own ? [h] : ahead ? ahead.next(h) : groundLayers.cut(h, own[0], own[1] + fi);
-    for (const polygon of pieces) {
-      for (let k = 1; k + 1 < polygon.length; k++) {
-        let [a, b, c] = [polygon[0], polygon[k], polygon[k + 1]];
-        if ((b[1] - a[1]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[1] - a[1]) < 0) [b, c] = [c, b]; // facing up
-        if (hug) {
-          const lay = (piece: Hug[]) => {
-            for (let j = 1; j + 1 < piece.length; j++) {
-              for (const v of [piece[0], piece[j], piece[j + 1]]) {
-                pos.push(...up(v[0], v[1], p.y1));
-                uv.push(v[0], -v[1]);
-              }
-            }
-          };
-          if (field) hugField([a, b, c], [onOutline(a, b, p.p), onOutline(b, c, p.p), onOutline(c, a, p.p)], lay);
-          else hugGround([a, b, c], [p.y1, p.y1, p.y1], lay);
-          continue;
-        }
-        for (const v of [a, b, c]) {
-          pos.push(...up(v[0], v[1], p.y1));
-          uv.push(v[0], -v[1]);
+  for (const t of outlineTriangles(p)) {
+    const xs = t.map((v) => v[0]);
+    const zs = t.map((v) => v[1]);
+    // On the terrain's grid lines, so the pieces' corners lie on the ground's own corners where they can.
+    const gz0 = terrain.z0 + Math.floor((Math.min(...zs) - terrain.z0) / cell) * cell;
+    for (let gx = terrain.x0 + Math.floor((Math.min(...xs) - terrain.x0) / cell) * cell; gx < Math.max(...xs); gx += cell) {
+      for (let gz = gz0; gz < Math.max(...zs); gz += cell) {
+        const piece = clipToBox(t, gx, gz, gx + cell, gz + cell);
+        for (let k = 1; k + 1 < piece.length; k++) {
+          let [a, b, c] = [piece[0], piece[k], piece[k + 1]];
+          if ((b[1] - a[1]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[1] - a[1]) < 0) [b, c] = [c, b]; // facing up
+          for (const v of [a, b, c]) {
+            pos.push(...up(v[0], v[1], p.y1));
+            uv.push(v[0], -v[1]);
+          }
         }
       }
     }
-  });
-  ahead?.done();
-  if (p.y1 - p.y0 > 0.15) {
-    for (const ring of p.p) {
-      for (let i = 0; i < ring.length; i++) {
-        const a = ring[i];
-        const b = ring[(i + 1) % ring.length];
-        const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
-        if (len < 1e-4) continue;
-        // Facing out: away from the inside of the outline.
-        const nx = (b[1] - a[1]) / len;
-        const nz = -(b[0] - a[0]) / len;
-        const mx = (a[0] + b[0]) / 2;
-        const mz = (a[1] + b[1]) / 2;
-        const flip = insideRings(mx + nx * 0.005, mz + nz * 0.005, p.p);
-        const steps = Math.max(1, Math.ceil(len / cell));
-        const alongX = Math.abs(b[0] - a[0]) > Math.abs(b[1] - a[1]);
-        for (let s = 0; s < steps; s++) {
-          const f0 = s / steps;
-          const f1 = (s + 1) / steps;
-          let q0: [number, number] = [a[0] + (b[0] - a[0]) * f0, a[1] + (b[1] - a[1]) * f0];
-          let q1: [number, number] = [a[0] + (b[0] - a[0]) * f1, a[1] + (b[1] - a[1]) * f1];
-          if (flip) [q0, q1] = [q1, q0];
-          const quad = [up(q0[0], q0[1], p.y0), up(q1[0], q1[1], p.y0), up(q1[0], q1[1], p.y1), up(q0[0], q0[1], p.y1)];
-          for (const k of [0, 2, 1, 0, 3, 2]) {
-            pos.push(...quad[k]);
-            uv.push(alongX ? quad[k][0] : quad[k][2], quad[k][1]);
-          }
+  }
+  for (const ring of p.p) {
+    for (let i = 0; i < ring.length; i++) {
+      const a = ring[i];
+      const b = ring[(i + 1) % ring.length];
+      const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      if (len < 1e-4) continue;
+      // Facing out: away from the inside of the outline.
+      const nx = (b[1] - a[1]) / len;
+      const nz = -(b[0] - a[0]) / len;
+      const mx = (a[0] + b[0]) / 2;
+      const mz = (a[1] + b[1]) / 2;
+      const flip = insideRings(mx + nx * 0.005, mz + nz * 0.005, p.p);
+      const steps = Math.max(1, Math.ceil(len / cell));
+      const alongX = Math.abs(b[0] - a[0]) > Math.abs(b[1] - a[1]);
+      for (let s = 0; s < steps; s++) {
+        const f0 = s / steps;
+        const f1 = (s + 1) / steps;
+        let q0: [number, number] = [a[0] + (b[0] - a[0]) * f0, a[1] + (b[1] - a[1]) * f0];
+        let q1: [number, number] = [a[0] + (b[0] - a[0]) * f1, a[1] + (b[1] - a[1]) * f1];
+        if (flip) [q0, q1] = [q1, q0];
+        const quad = [up(q0[0], q0[1], p.y0), up(q1[0], q1[1], p.y0), up(q1[0], q1[1], p.y1), up(q0[0], q0[1], p.y1)];
+        for (const k of [0, 2, 1, 0, 3, 2]) {
+          pos.push(...quad[k]);
+          uv.push(alongX ? quad[k][0] : quad[k][2], quad[k][1]);
         }
       }
     }
@@ -591,7 +476,7 @@ export function claimCovers(prisms: Prism[], ground: number): void {
     if (claimOf(p)) continue;
     const rank = coverRank(p.m);
     if (p.d !== undefined) {
-      if (rank !== undefined && p.y1 - p.y0 <= 0.15) claimPrism(p, rank);
+      if (rank !== undefined && p.y1 - p.y0 <= COVER_DEEP) claimPrism(p, rank);
       continue;
     }
     // A low block standing on the ground (a stone terrace, a pool's water): over the covers round it.
@@ -603,7 +488,7 @@ export function claimCovers(prisms: Prism[], ground: number): void {
 
 /**
  * Claim a block's outline on the plan for a surface of `rank` (world/groundLayers.ts), each of its triangles a group of
- * its own, in the order drapedGeometry builds them: an outline that crosses itself overlaps itself there.
+ * its own, in the order coverSheet builds them: an outline that crosses itself overlaps itself there.
  */
 export function claimPrism(p: Prism, rank: number): void {
   const faces = outlineTriangles(p, p.d !== undefined); // a draped one's again when it is built
@@ -612,7 +497,7 @@ export function claimPrism(p: Prism, rank: number): void {
   markClaimed(p, rank, first);
 }
 
-/** Claimed blocks' outlines in triangles, kept from their claim until they are built (drapedGeometry) */
+/** Claimed blocks' outlines in triangles, kept from their claim until they are built (coverSheet) */
 const outlines = new WeakMap<Prism, Pt[][]>();
 
 /**

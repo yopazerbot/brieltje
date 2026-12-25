@@ -464,7 +464,7 @@ export async function runSoon<T>(job: Generator<void | Promise<unknown>, T>, bet
 /** The page's one set of claims: the ring's, the village's and the models'. */
 export const groundLayers = new GroundLayers();
 
-/** The open-data covers claimed (houseMeshes.ts drapedGeometry cuts each by its own rank and group). */
+/** The open-data covers claimed (houseMeshes.ts coverSheet cuts each by its own rank and group). */
 const claimed = new WeakMap<object, [number, number]>();
 
 /** A cover's rank and group, if it was claimed. */
@@ -524,42 +524,6 @@ export function clipDiagonal(poly: [number, number][], gx: number, gz: number, s
     if (db >= 0) out.push(b);
   }
   return out;
-}
-
-/** A cover's grid (world/houseMeshes.ts drapedGeometry): the terrain's corner and its squares' size. */
-export interface CoverGrid {
-  x0: number;
-  z0: number;
-  step: number;
-}
-
-/**
- * The pieces a draped cover's top is built of, in the order drapedGeometry builds them: each triangle `t` of its outline
- * (number `fi`) cut along a grid of `cell` metres laid on the terrain's (and along the squares' diagonals when
- * `precise`). `each` gets every piece of three corners or more.
- */
-export function coverPieces(tris: [number, number][][], cell: number, precise: boolean, grid: CoverGrid, each: (piece: [number, number][], fi: number) => void): void {
-  for (let fi = 0; fi < tris.length; fi++) {
-    const t = tris[fi];
-    const xs = t.map((v) => v[0]);
-    const zs = t.map((v) => v[1]);
-    // On the terrain's grid lines, so the pieces' corners lie on the ground's own corners where they can.
-    const gx0 = grid.x0 + Math.floor((Math.min(...xs) - grid.x0) / cell) * cell;
-    const gz0 = grid.z0 + Math.floor((Math.min(...zs) - grid.z0) / cell) * cell;
-    for (let gx = gx0; gx < Math.max(...xs); gx += cell) {
-      for (let gz = gz0; gz < Math.max(...zs); gz += cell) {
-        const piece = clipToBox(t, gx, gz, gx + cell, gz + cell);
-        if (!precise) {
-          if (piece.length >= 3) each(piece, fi);
-          continue;
-        }
-        for (const side of [1, -1]) {
-          const half = clipDiagonal(piece, gx, gz, side);
-          if (half.length >= 3) each(half, fi);
-        }
-      }
-    }
-  }
 }
 
 /** Barycentric weights of (x, z) in the triangle t. */
@@ -642,29 +606,22 @@ export function cutAsks(layers: GroundLayers, asks: Float64Array): Float64Array 
   return Float64Array.from(out);
 }
 
-/** A draped cover to cut (world/houseMeshes.ts drapedGeometry): its outline's triangles and how it is cut. */
+/** A ground cover to cut (world/houseMeshes.ts coverSheet): its outline's triangles, and what it is cut by. */
 export interface CoverAsk {
   tris: Pt[][];
-  cell: number;
-  precise: boolean;
   rank: number;
   /** Its first triangle's group (each triangle of its outline has its own, one after another) */
   group: number;
 }
 
-/** Covers to cut, in one list of numbers: the grid, then for each its triangle count, cell, precise, rank, group, triangles. */
-export function packCovers(covers: CoverAsk[], grid: CoverGrid): Float64Array {
-  let size = 3;
-  for (const c of covers) size += 5 + 6 * c.tris.length;
+/** Covers to cut, in one list of numbers: for each its triangle count, rank, group, triangles. */
+export function packCovers(covers: CoverAsk[]): Float64Array {
+  let size = 0;
+  for (const c of covers) size += 3 + 6 * c.tris.length;
   const out = new Float64Array(size);
-  out[0] = grid.x0;
-  out[1] = grid.z0;
-  out[2] = grid.step;
-  let o = 3;
+  let o = 0;
   for (const c of covers) {
     out[o++] = c.tris.length;
-    out[o++] = c.cell;
-    out[o++] = c.precise ? 1 : 0;
     out[o++] = c.rank;
     out[o++] = c.group;
     for (const t of c.tris) {
@@ -678,24 +635,20 @@ export function packCovers(covers: CoverAsk[], grid: CoverGrid): Float64Array {
 }
 
 /**
- * Every piece of every packed cover (packCovers) cut by `layers`, as drapedGeometry cuts them: the outcomes in one
- * list, and where each cover's begin in it.
+ * Every triangle of every packed cover (packCovers) cut by `layers`, as coverSheet cuts them: the outcomes in one list,
+ * and where each cover's begin in it.
  */
 export function cutCovers(layers: GroundLayers, covers: Float64Array): { out: Float64Array; starts: Float64Array } {
-  const grid = { x0: covers[0], z0: covers[1], step: covers[2] };
   const out: number[] = [];
   const starts: number[] = [];
-  for (let o = 3; o < covers.length; ) {
-    const n = covers[o];
-    const cell = covers[o + 1];
-    const precise = covers[o + 2] === 1;
-    const rank = covers[o + 3];
-    const group = covers[o + 4];
-    o += 5;
-    const tris: Pt[][] = [];
-    for (let k = 0; k < n; k++, o += 6) tris.push([[covers[o], covers[o + 1]], [covers[o + 2], covers[o + 3]], [covers[o + 4], covers[o + 5]]]);
+  for (let o = 0; o < covers.length; ) {
+    const [n, rank, group] = [covers[o], covers[o + 1], covers[o + 2]];
+    o += 3;
     starts.push(out.length);
-    coverPieces(tris, cell, precise, grid, (h, fi) => putCut(out, h, layers.cut(h, rank, group + fi)));
+    for (let k = 0; k < n; k++, o += 6) {
+      const t: Pt[] = [[covers[o], covers[o + 1]], [covers[o + 2], covers[o + 3]], [covers[o + 4], covers[o + 5]]];
+      putCut(out, t, layers.cut(t, rank, group + k));
+    }
   }
   return { out: Float64Array.from(out), starts: Float64Array.from(starts) };
 }
@@ -737,7 +690,7 @@ export class Cuts {
 /** Covers whose cuts were worked out ahead (world/groundCutter.ts), until they are built. */
 const coverCuts = new WeakMap<object, Cuts>();
 
-/** Give a cover its cuts worked out ahead: drapedGeometry reads them instead of cutting. */
+/** Give a cover its cuts worked out ahead: coverSheet reads them instead of cutting. */
 export function setCoverCuts(cover: object, cuts: Cuts): void {
   coverCuts.set(cover, cuts);
 }
