@@ -172,9 +172,12 @@ export interface Nav {
   px(k: number): number;
   pz(k: number): number;
   open(k: number): boolean;
-  field(sources: number[], until?: number[] | null): void;
+  field(sources: number[], until?: number[] | null, big?: boolean, must?: number): void;
   distance(k: number): number;
   region(k: number): number;
+  /** The piece of ground or floor it is in on foot, without the roofs and the climbs; and whether only those lead there */
+  piece(k: number): number;
+  aloft(k: number): boolean;
   readonly version: number;
   joined(a: number, b: number): boolean;
   next(k: number): number;

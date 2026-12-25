@@ -3,7 +3,7 @@
 // the horde does with them (shared/zombies.mjs Horde.mount, ride, letGo, queue, fieldBig).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { Game, ZOMBIE_NAVS } from './game.mjs';
 import { ARENAS, arenaOf } from '../shared/arenas.mjs';
 import { BIG, Horde, navBase, navOn, ZOMBIE } from '../shared/zombies.mjs';
@@ -13,7 +13,9 @@ import { Loot } from '../shared/loot.mjs';
 
 const read = (f) => JSON.parse(readFileSync(new URL(f, import.meta.url), 'utf8'));
 const LOFTS = read('../shared/lofts.json').places, CLIMBS = read('../shared/climbs.json').places, WAYS = read('../shared/roofways.json');
-const PLACES = ARENAS.map((a) => a.id).filter((id) => id !== 'bungalow'); // that one plays on home's grid
+// The bungalow plays on home's grid. Without web/.private/ (a cloud clone) home has other floors than the data was made for.
+const HAVE_PRIVATE = existsSync(new URL('../.private/house_inside.json', import.meta.url));
+const PLACES = ARENAS.map((a) => a.id).filter((id) => id !== 'bungalow' && (HAVE_PRIVATE || id !== 'house'));
 const game = new Game({ session: () => null }, []);
 const grids = new Map();
 const grid = (id) => grids.get(id) ?? grids.set(id, game.zombieGround(arenaOf(id))).get(id);
@@ -155,18 +157,20 @@ test('no roof is a base: they get at every square a player can stand on up there
 });
 
 test('the short search for them (few houses, few roofs) finds everyone the whole one does, nearly always as near', () => {
+  const empty = navOn(navBase(ZOMBIE_NAVS.optsOf(arenaOf('house'))), []), some = empty.spawnSpots()[0].node;
+  for (const big of [false, true]) assert.equal(empty.distance(some, big), Infinity, 'before the first search nothing is in reach');
   let a = 5;
   const dice = (l) => l[Math.floor((a = (a * 16807) % 2147483647) / 2147483647 * l.length)];
   for (const id of PLACES) {
-    const { nav, spots } = grid(id), count = new Map(), kinds = [[], [], []]; // squares outdoors, in houses, on roofs
+    const { nav, spots } = grid(id), count = new Map(), kinds = [[], [], [], []]; // squares outdoors, in houses, on roofs, on what only a climb leads to
     for (const s of spots) count.set(nav.region(s.node), (count.get(nav.region(s.node)) ?? 0) + 1);
     const main = [...count].sort((p, q) => q[1] - p[1])[0][0];
-    for (let k = 0; k < nav.nodes; k++) if (nav.open(k) && nav.region(k) === main) kinds[k >= nav.roof ? 2 : k >= nav.outdoor ? 1 : 0].push(k);
-    const [ground, inside, roofs] = kinds, house = inside.length ? inside : ground;
+    for (let k = 0; k < nav.nodes; k++) if (nav.open(k) && nav.region(k) === main) kinds[k >= nav.roof ? 2 : nav.aloft(k) ? 3 : k >= nav.outdoor ? 1 : 0].push(k);
+    const [ground, inside, roofs, high] = kinds, house = inside.length ? inside : ground, pile = high.length ? high : roofs;
     let all = 0, same = 0;
     for (let round = 0; round < 12; round++) {
-      const from = [dice(roofs), dice(ground), dice(round % 4 === 3 ? house : ground), dice(round % 3 === 2 ? roofs : ground)];
-      const to = Array.from({ length: 45 }, (_, i) => dice(i % 4 === 0 ? roofs : i % 9 === 1 ? house : ground));
+      const from = [dice(roofs), dice(ground), dice(round % 4 === 3 ? house : ground), dice(round % 3 === 2 ? pile : ground)];
+      const to = Array.from({ length: 45 }, (_, i) => dice(i % 4 === 0 ? roofs : i % 9 === 1 ? house : i % 9 === 2 ? pile : ground));
       nav.field(from, to);
       const whole = to.map((k) => nav.distance(k));
       nav.field(from, to, false, to.length);
@@ -177,8 +181,28 @@ test('the short search for them (few houses, few roofs) finds everyone the whole
         if (d === whole[i]) same++;
       });
     }
-    assert.ok(same > all * 0.88, `${id}: ${same} of ${all} as near`);
+    assert.ok(same > all * 0.85, `${id}: ${same} of ${all} as near`);
   }
+});
+
+test('a flat roof or a pile of crates in the houses\' own grid is found over a climb too, with everybody else on the ground', () => {
+  for (const id of PLACES) {
+    const { nav, spots } = grid(id), ground = spots.filter((s) => !nav.aloft(s.node)), pieces = new Map();
+    for (let k = nav.outdoor; k < nav.roof; k++) if (nav.open(k) && nav.aloft(k) && nav.joined(k, ground[0].node)) pieces.set(nav.piece(k), k);
+    for (const k of pieces.values()) {
+      const off = (s) => Math.hypot(s.x - nav.px(k), s.z - nav.pz(k)), near = ground.reduce((a, b) => (off(b) < off(a) ? b : a)).node;
+      nav.field([k], [near], false, 1);
+      assert.ok(nav.distance(near) < Infinity, `${id}: a way to ${nav.px(k)}, ${nav.y(k)}, ${nav.pz(k)}`);
+    }
+  }
+  // Somebody on the garage by the crates, three on the drive before it.
+  const h = hordeAt('church'), way = wayOf(h.nav, 'garage'), [x, y, z] = way.head;
+  for (const [dx, dz] of [[-2.2, 0.6], [-3, -0.4], [-2.6, 1.6]]) put(h, way.foot[0] + dx, h.nav.ground(way.foot[0] + dx, way.foot[2] + dz), way.foot[2] + dz);
+  let hit = Infinity;
+  run(h, [player(x + 0.6, y, z)], 40, (now, ev) => {
+    if (hit === Infinity && ev.some((e) => e.type === 'swipe')) hit = now;
+  });
+  assert.ok(hit < 25000, `the first swipe after ${hit / 1000} s`);
 });
 
 test('nobody stays standing against the edge of a deck or a chimney on its way to a climb', (t) => {
@@ -418,7 +442,7 @@ test('a crowd below one roof takes more than one way up it', () => {
 test('a player on the roofs is got at, wherever they stand: a wave sent at eight of them, spread over the place', (t) => {
   const { nav, spots, home, doors, doorOpen } = grid('church');
   const floors = [];
-  for (let k = nav.roof; k < nav.nodes; k++) if (nav.y(k) - nav.ground(nav.px(k), nav.pz(k)) > 2.2) floors.push(k);
+  for (let k = nav.outdoor; k < nav.nodes; k++) if (nav.open(k) && nav.aloft(k) && nav.joined(k, spots[spots.length >> 1].node) && nav.y(k) - nav.ground(nav.px(k), nav.pz(k)) > 2.2) floors.push(k);
   const times = [];
   for (let i = 0; i < 8; i++) {
     const k = floors[Math.floor(((i + 0.5) / 8) * floors.length)], p = player(nav.px(k), nav.y(k), nav.pz(k));

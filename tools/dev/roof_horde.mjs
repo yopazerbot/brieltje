@@ -36,8 +36,9 @@ const n1 = (v) => (Number.isFinite(v) ? v.toFixed(1) : '-');
 
 for (const id of opt('arenas', ARENAS.map((a) => a.id).filter((a) => a !== 'bungalow').join(',')).split(',')) {
   const { nav, spots, home, doors, doorOpen } = game.zombieGround(arenaOf(id));
-  const floors = [];
-  for (let k = nav.roof; k < nav.nodes; k++) {
+  const floors = [], ground = spots.find((s) => !nav.aloft(s.node)).node;
+  for (let k = nav.outdoor; k < nav.nodes; k++) {
+    if (!nav.open(k) || !nav.aloft(k) || !nav.joined(k, ground)) continue; // (a chimney or a tree's top no player gets onto is no place to hold)
     const p = { k, x: nav.px(k), y: nav.y(k), z: nav.pz(k) };
     if (p.y - nav.ground(p.x, p.z) > 1.8 && new Horde(nav, []).nav.region(k) >= 0) floors.push(p);
   }

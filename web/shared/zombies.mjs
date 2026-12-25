@@ -808,9 +808,9 @@ function houseLinks(fl, H, n, g, ground) {
 
 /**
  * Which open nodes join up (`region`: the same number), by a search from each one not yet numbered:
- * outdoors by the eight steps (`open`), across the seams into the houses and their links back.
+ * outdoors by the eight steps (`open`), across the seams into the houses and their links back. How many numbers there are.
  */
-function labelRegions(region, queue, N, n, isOpen, open, OFF, seamOf, seams, enabled, adjStart, ADJ, flag = null, extra = null) {
+function labelRegions(region, queue, N, n, isOpen, open, OFF, seamOf, seams, enabled, adjStart, ADJ) {
   region.fill(-1);
   const M = n + adjStart.length - 1; // the roofs' nodes from here
   let label = 0;
@@ -821,13 +821,6 @@ function labelRegions(region, queue, N, n, isOpen, open, OFF, seamOf, seams, ena
     region[k0] = label;
     while (head < tail) {
       const k = queue[head++];
-      if (flag && flag[k]) {
-        extra(k, (q) => {
-          if (region[q] >= 0) return;
-          region[q] = label;
-          queue[tail++] = q;
-        });
-      }
       if (k >= M) continue;
       if (k < n) {
         for (let s = 0; s < 8; s++) {
@@ -857,6 +850,7 @@ function labelRegions(region, queue, N, n, isOpen, open, OFF, seamOf, seams, ena
     }
     label++;
   }
+  return label;
 }
 
 /**
@@ -1236,6 +1230,10 @@ export function navOn(nb, boxes = []) {
   // Which open nodes join up: worked out once, and again after a pane breaks or is mended, so a spot
   // the players can't be reached from (a closed-off garden) is known without a field reaching it.
   const region = new Int32Array(N);
+  // The same on foot alone, without the roofs' floors and the climbs, and the number most of the open ground has (`main`): whoever
+  // stands anywhere else is only got at over a roof or by a climb (`aloft`): on a roof, on a pile of crates, in a closed-off garden.
+  const foot = X ? new Int32Array(N) : region;
+  let main = 0, pieces = 0;
   let regionsDirty = true;
   let version = 0;
   const queue = new Int32Array(N);
@@ -1243,7 +1241,29 @@ export function navOn(nb, boxes = []) {
     if (!regionsDirty) return;
     regionsDirty = false;
     version++;
-    labelRegions(region, queue, N, n, isOpen, open, OFF, seamOf, seams, enabled, adjStart, ADJ, flag, (k, fn) => beyond(k, fn, false));
+    pieces = labelRegions(foot, queue, N, n, isOpen, open, OFF, seamOf, seams, enabled, adjStart, ADJ);
+    if (!X) return;
+    const count = new Int32Array(pieces);
+    main = 0;
+    for (let k = 0; k < n; k++) if (foot[k] >= 0 && ++count[foot[k]] > count[main]) main = foot[k];
+    joinUp(region, false);
+  };
+  /** Those pieces joined over the roofs' floors and by the climbs (`big`: those the big ones fit on), into `out`: the lowest number of each. */
+  const joinUp = (out, big) => {
+    const to = Int32Array.from({ length: pieces }, (_, i) => i);
+    const top = (a) => {
+      while (to[a] !== a) a = to[a] = to[to[a]];
+      return a;
+    };
+    for (let k = 0; k < N; k++) {
+      if (!flag[k] || foot[k] < 0) continue;
+      beyond(k, (q) => {
+        if (foot[q] < 0) return;
+        const a = top(foot[k]), b = top(foot[q]);
+        to[Math.max(a, b)] = Math.min(a, b);
+      }, big);
+    }
+    for (let k = 0; k < N; k++) out[k] = foot[k] < 0 ? -1 : top(foot[k]);
   };
   /** What joins node `k` past the grid's own steps: roofs on foot, and the far ends of its climbs. */
   const beyond = (k, fn, big) => {
@@ -1258,7 +1278,7 @@ export function navOn(nb, boxes = []) {
     if (bigVersion === version) return;
     bigVersion = version;
     bigRegion ??= new Int32Array(N);
-    labelRegions(bigRegion, queue, N, n, isOpen, open, OFF, seamOf, seams, enabled, adjStart, ADJ, flag, (k, fn) => beyond(k, fn, true));
+    joinUp(bigRegion, true);
   };
 
   /** The node at (x, z) in the column or square there (the highest floor at most `up` above y), or -1. */
@@ -1472,7 +1492,8 @@ export function navOn(nb, boxes = []) {
      * (with the zombies near the players, a fraction of the area). The houses' grids only when a source
      * or one of `until` is in one (else round them, as walls: most of the time nobody is inside, and
      * their squares are four to a square outdoors). The roofs and the climbs in the same way, only when a source or one of
-     * `until` is up there (and then the houses too: a way up may go through one). `big`: the big ones' own field.
+     * `until` is up there or they are not joined on foot (and then the houses too: a way up may go through one). `big`: the big
+     * ones' own field.
      * `must`: the first so many of `until` have to be found if there is any way: it goes into as few houses and over as few roofs as
      * it can (toLive), and once more through all of them if that left one out.
      */
@@ -1489,9 +1510,18 @@ export function navOn(nb, boxes = []) {
       let roofs = false;
       for (const k of sources) if (k >= n) houses = true;
       for (const k of until ?? []) if (k >= n) houses = true;
-      if (X && houses) {
-        for (const k of sources) if (k >= M) roofs = true;
-        for (const k of until ?? []) if (k >= M) roofs = true;
+      if (X) {
+        // Is one of them on a roof, or do two of them only come together over a climb?
+        regions();
+        const on = new Map();
+        const apart = (k) => {
+          if (k < 0 || foot[k] < 0) return false;
+          const piece = on.get(region[k]);
+          if (piece === undefined) on.set(region[k], foot[k]);
+          return k >= M || (piece ?? foot[k]) !== foot[k];
+        };
+        roofs = sources.some(apart) || (until ? until.some((k, i) => (must < 0 || i < must) && apart(k)) : sources.some((k) => this.aloft(k)));
+        if (roofs) houses = true;
       }
       const max = Math.round((ZOMBIE.fieldReach * (roofs ? 1.4 : 1)) / UNIT);
       const mask = roofs ? 511 : 15;
@@ -1613,6 +1643,17 @@ export function navOn(nb, boxes = []) {
     distance(k, big = false) {
       layer(big);
       return k < 0 || at(k) === INF ? Infinity : at(k) * UNIT;
+    },
+    /** The piece of ground or floor node `k` is in on foot, without the roofs' own floors and the climbs (-1 for none). */
+    piece(k) {
+      regions();
+      return k < 0 ? -1 : foot[k];
+    },
+    /** Whether node `k` is only got at over a roof or by a climb: a roof, the top of a pile of crates, a closed-off garden. */
+    aloft(k) {
+      if (!X || k < 0) return false;
+      regions();
+      return foot[k] !== main;
     },
     /** The open region node `k` is in (-1 for none): two nodes in one are joined by a way (`big`: one the big ones fit on). */
     region(k, big = false) {
@@ -2166,7 +2207,7 @@ export class Horde {
     this.bigField = false;
     const bigs = [];
     for (const z of this.zombies.values()) if (z.kind === BIG && z.act !== 'down') bigs.push(z.node);
-    if (!bigs.length || !targets.some((p) => this.seeds.get(p.name)?.node >= nav.roof || this.seeds.get(p.name)?.on >= 0)) return;
+    if (!bigs.length || !targets.some((p) => nav.aloft(this.seeds.get(p.name)?.node ?? -1) || this.seeds.get(p.name)?.on >= 0)) return;
     // They are slow: once a second does, as long as nobody went up or came down and each of them has its way.
     const who = targets.map((p) => `${p.name}:${nav.region(this.seeds.get(p.name)?.node ?? -1, true)}:${(this.seeds.get(p.name)?.on ?? -1) >= 0}`).join(' ');
     if (who === this.bigWho && now - this.bigAt < ZOMBIE.fieldEvery * 1.5 && bigs.every((k) => nav.distance(k, true) < Infinity)) {
