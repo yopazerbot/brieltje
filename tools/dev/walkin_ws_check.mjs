@@ -16,6 +16,7 @@
 import { readFileSync } from 'node:fs';
 import WebSocket from '../../web/node_modules/ws/wrapper.mjs';
 import { findHome, homeAt, WALK_INS } from '../../web/shared/homes.mjs';
+import { ROOM_FILES } from '../../web/shared/insideData.mjs';
 import { PORTALS } from '../../web/shared/portals.mjs';
 import { localOnly, options } from './cdp.mjs';
 
@@ -79,7 +80,6 @@ const packRes = await call('GET', `/api/home/${H}/inside`, undefined, admin);
 ok('the admin gets the inside', packRes.r.status === 200, String(packRes.r.status));
 if (packRes.r.status !== 200) process.exit(1);
 const pack = packRes.data;
-const insideDoor = pack.doors[0].id;
 const window0 = WALK_INS[H].glass; // the shell's first window
 
 const a = await guest(o.alice); // no right
@@ -141,6 +141,12 @@ const step = (k) => [mid[0] + (inward[0] / L) * k, mid[1] + (inward[1] / L) * k]
 const [px, pz] = step(-1);
 const [ix, iz] = step(1.2);
 ok('the spot inside is the home\'s', homeAt(ix, iz, floor) === H);
+// The door inside, on this floor, nearest the front door, and the spot before it on that side.
+const middleOf = (d) => toWorld(d.panels[0].a).map((v, i) => (v + toWorld(d.panels[0].b)[i]) / 2);
+const farIn = (d) => Math.hypot(middleOf(d)[0] - ix, middleOf(d)[1] - iz);
+const inner = pack.doors.filter((d) => d.y0 < 1).sort((p, q) => farIn(p) - farIn(q))[0];
+const insideDoor = inner.id;
+const beside = middleOf(inner).map((v, i) => v + ([ix, iz][i] - v) * Math.min(1, 0.8 / farIn(inner)));
 
 // Alice: to the door, then in. Held, and told.
 await walk(a, px, pz, floor);
@@ -164,27 +170,40 @@ ok('without the right a door or pane message does nothing', !a.log.some(ofHome) 
 const early = await call('GET', `/api/home/${H}/inside`, undefined, b.cookie);
 ok('GET inside is refused without the grant', early.r.status === 403 && !JSON.stringify(early.data).includes('prisms'));
 
-// Bob types the code: the pack comes with the answer; he opens the front door and an inside one, breaks a window.
+// Bob types the code: the pack comes with the answer. A door inside doesn't answer him from the street (server/doorReach.mjs);
+// at the front door he opens that one and breaks a window, walks in, and opens the nearest door inside.
 const unlock = await call('POST', '/api/home/unlock', { id: H, code }, b.cookie);
 ok('the right code answers with the inside', unlock.r.status === 200 && Array.isArray(unlock.data.inside?.prisms));
 ok('the answer is never cached', /no-store/.test(unlock.r.headers.get('cache-control')) && /private/.test(unlock.r.headers.get('cache-control')));
 await sleep(500);
-for (const id of [SPEC.front, insideDoor]) {
-  b.send({ t: 'door', id, open: true, dir: 1 });
-  await sleep(1100); // one door message a second
-}
-b.send({ t: 'glass', i: window0 });
-await sleep(600);
-ok('the admin hears the doors and the pane', root.log.some((m) => m.t === 'door' && m.id === insideDoor) && root.log.some((m) => m.t === 'glass' && m.i === window0),
-  `${root.log.filter((m) => m.t === 'door' || m.t === 'glass').length} messages`);
-ok('a hears nothing of the home: no door, no pane, no inside', !a.log.some(ofHome), `${a.log.filter(ofHome).length} of ${a.log.length} messages`);
-ok('and still no inside for a', (await call('GET', `/api/home/${H}/inside`, undefined, a.cookie)).r.status === 403);
-// Bob walks in through the open door.
+b.send({ t: 'door', id: insideDoor, open: true, dir: 1 });
+await sleep(1100); // one door message a second
+ok('a door out of his reach stays shut', !root.log.some((m) => m.t === 'door' && m.id === insideDoor));
 await walk(b, px, pz, floor);
+b.send({ t: 'door', id: SPEC.front, open: true, dir: 1 });
+b.send({ t: 'glass', i: window0 });
+await sleep(1100);
+ok('the admin hears the front door and the pane', root.log.some((m) => m.t === 'door' && m.id === SPEC.front) && root.log.some((m) => m.t === 'glass' && m.i === window0),
+  `${root.log.filter((m) => m.t === 'door' || m.t === 'glass').length} messages`);
+// Bob walks in through the open door.
 await walk(b, ix, iz, floor);
 await sleep(600);
 const bIn = seen(b.name);
 ok('b walks in with the grant', bIn && homeAt(bIn.x, bIn.z, bIn.y) === H, JSON.stringify(bIn));
+await walk(b, beside[0], beside[1], floor);
+b.send({ t: 'door', id: insideDoor, open: true, dir: 1 });
+await sleep(1100);
+ok('and the door inside, from beside it', root.log.some((m) => m.t === 'door' && m.id === insideDoor && m.open));
+await walk(b, ix, iz, floor);
+ok('a hears nothing of the home: no door, no pane, no inside', !a.log.some(ofHome), `${a.log.filter(ofHome).length} of ${a.log.length} messages`);
+ok('and still no inside for a', (await call('GET', `/api/home/${H}/inside`, undefined, a.cookie)).r.status === 403);
+// The rooms with their light, of a home that has them (GET /api/home/:id/rooms): under the same check as the inside.
+if (Object.hasOwn(ROOM_FILES, H)) {
+  const rooms = async (cookie) => (await fetch(`${o.api}/api/home/${H}/rooms`, { headers: { Cookie: cookie } }));
+  const [his, hers, nobodys] = [await rooms(b.cookie), await rooms(a.cookie), await rooms('')];
+  ok('the rooms come to b, never cached', his.status === 200 && (await his.arrayBuffer()).byteLength > 1e5 && /no-store/.test(his.headers.get('cache-control')), String(his.status));
+  ok('and to nobody without the grant', hers.status === 403 && nobodys.status === 403, `${hers.status} ${nobodys.status}`);
+}
 // Alice tries through the door Bob opened: held.
 a.log.length = 0;
 await walk(a, px, pz, floor);
