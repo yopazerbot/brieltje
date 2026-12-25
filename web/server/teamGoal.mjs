@@ -20,10 +20,20 @@ export const MINUTES = 10;
 
 const within = (v, lo, hi, otherwise) => (Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : otherwise);
 
+/**
+ * Under hardcore rules (shared/hardcore.mjs) a team makes fewer kills in the same time: nobody sees on the map where the
+ * others are, a team-mate in the line of fire makes people wait, and what falls on one's own team is no kill. The more
+ * people and the longer the way, the more of that. Of the kills in the same matches (24 of each) there were left, with 8,
+ * 16 and 30 players: 0.84, 0.73 and 0.63 between the house and the bungalow, 0.89, 0.83 and 0.76 between the church and the
+ * school, 81 m apart. `perManMetre`: what each player takes off for each metre between the starts.
+ */
+export const HARDCORE_SHARE = Object.freeze({ most: 0.9, perManMetre: 0.000044, least: 0.5 });
+
 /** Kills to win for `players` in all (both teams), starts `apart` m from one another and `minutes`: in fives, 10 at least. */
-export function teamGoal(players, apart, minutes = MINUTES) {
-  const n = within(players, 0, 1000, 0);
+export function teamGoal(players, apart, minutes = MINUTES, hardcore = false) {
   const m = within(apart, 0, 1000, 190); // the house and the bungalow
+  const all = within(players, 0, 1000, 0);
+  const n = all * (hardcore === true ? Math.max(HARDCORE_SHARE.least, HARDCORE_SHARE.most - HARDCORE_SHARE.perManMetre * all * m) : 1);
   const s = within(minutes, 1, 60, MINUTES) * 60;
   return Math.min(GOAL_MAX, Math.max(10, 5 * Math.round((n * s * SHARE) / (PACE.base + PACE.perM * m) / 5)));
 }

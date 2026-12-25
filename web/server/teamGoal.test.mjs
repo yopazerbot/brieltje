@@ -68,6 +68,22 @@ test("a game from the host without a number: by who plays, its starts and its mi
   assert.deepEqual(act({ op: 'stop' }), { ok: true });
 });
 
+test('under hardcore rules (Part 2, 16+) fewer: the host page says the number, the game has it, and only then', (t) => {
+  const { game, act, start } = hosted(t, people(30));
+  const usual = start({ look: 'real' });
+  for (const b of [{ on: true }, { tick: 'hardcore', value: true }]) assert.deepEqual(act({ op: 'part2', ...b }), { ok: true });
+  const hard = game.host.view().starts.goals[9];
+  assert.ok(hard < usual * 0.75 && hard > usual * 0.5, `${hard} for ${usual}`);
+  assert.equal(start({ look: 'real' }), hard);
+  assert.equal(start({ look: 'real', goal: 130 }), 130, "the host's own number wins");
+  assert.equal(start({ look: 'paint' }), usual, 'a child-friendly game has none of it');
+  for (let n = 2; n < 60; n++) {
+    assert.ok(teamGoal(n + 1, 188, 10, true) >= teamGoal(n, 188, 10, true), String(n));
+    assert.ok(teamGoal(n, 188, 10, true) <= teamGoal(n, 188));
+  }
+  for (const v of [1, 'true', null, undefined, {}]) assert.equal(teamGoal(20, 188, 10, v), teamGoal(20, 188), 'only a real true');
+});
+
 test('only whole numbers from 5 to 300 are a goal: anything else counts as none given, and only for the teams game', (t) => {
   const { game } = hosted(t, people(2));
   for (const goal of [4, 301, 25.5, '30', NaN, -5, 1e9, null, {}, [40]]) assert.equal(game.host.entry({ kind: 'teams', goal }).goal, null, String(goal));
