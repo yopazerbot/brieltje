@@ -73,7 +73,10 @@ Output: one GLB. The near copy, one mesh per material:
   wall behind by (web/src/world/rainStreaks.ts);
 - near_shut_trim, near_shut_glass: for a house you walk into (houses.json `walkin`: the café by the church tower), the
   leaves of its ground-floor doors and the glass of its ground-floor windows, apart from the rest, so the game hides them
-  near the house, where the walk-in (web/src/world/walkIn.ts) shows its own doors and panes in their place.
+  near the house, where the walk-in (web/src/world/walkIn.ts) shows its own doors and panes in their place;
+- near_corner_trim, near_corner_glass: the same for a house whose `walkin` is a name ("corner": the café on the corner,
+  whose rooms web/src/world/cafeRooms.ts draws). What one walks into there comes from its own data
+  (tools/corner_cafe.py), so its walls add nothing to `solids`.
 The far copy (far_brick, far_render, far_roof): the same volumes without openings, the windows as dark
 patches, for beyond `far` metres from the middle.
 """
@@ -191,6 +194,9 @@ MATS = {
     # The shrubs' leaves (`shrub`): matte, coloured per vertex, without a light layout (tools/bake/lightmap_uv.py leaves
     # foliage out). On the trim's gloss they caught the sky and came out near white.
     "foliage": (None, "#ffffff", 0.95, 1.0),
+    # As shut_trim and shut_glass, of the corner café: it opens and shuts apart from the one by the church tower
+    "corner_trim": (None, "#ffffff", 0.55, 1.0),
+    "corner_glass": (None, "#20262a", 0.08, 1.0),
 }
 # The mean linear colour of each game texture: a surface's colour per vertex is its wanted colour divided by
 # this, so the textured surface comes out in the colour named in houses.json (measured on the WebP files).
@@ -219,13 +225,14 @@ def make_material(name, tex, mean, rough, nscale):
 
 for lod in ("near", "far"):
     for name, (tex, mean, rough, nscale) in MATS.items():
-        if lod == "far" and name in ("trim", "glass", "clear", "shut_trim", "shut_glass", "streaks", "foliage"):
+        if lod == "far" and name in ("trim", "glass", "clear", "shut_trim", "shut_glass", "streaks", "foliage", "corner_trim", "corner_glass"):
             continue
         key = (lod, name)
         MAT[key] = make_material(f"{lod}_{name}", tex, mean, rough, nscale)
         bm = bmesh.new()
         bm.loops.layers.float_color.new("Color")
         bm.faces.layers.int.new("soldier")  # 1: bricks on end (metre_uvs turns the texture a quarter round)
+        bm.faces.layers.float_vector.new("laid")  # bricks laid flat (a yard's paving): the way their courses run
         BM[key] = bm
 
 
@@ -466,9 +473,9 @@ def build_opening(F, h, fs, wallkey, wallcol, rng, room=9.0):
     N = ("near", "trim")
     GL = ("near", "glass")
     # A house you walk into: its ground floor's window glass and door leaves in meshes of their own (see MATS).
-    shut = bool(fs.get("walkin")) and h.storey == 0
+    shut = fs.get("walkin") if h.storey == 0 else None         # "shut" or "corner"
     if shut:
-        GL = ("near", "shut_glass")
+        GL = ("near", f"{shut}_glass")
     if h.kind == "c":
         # The bay: its sides, ceiling and back wall in the wall's surface, the back in shade.
         dd = fs.get("bay_depth", 2.5)
@@ -651,10 +658,10 @@ def build_opening(F, h, fs, wallkey, wallcol, rng, room=9.0):
                 F.box(N, a + 0.03, b - 0.03, y - 0.012, y + 0.012, 0.035, 0.045, shade(sc, 0.75))
 
 
-def door(F, h, fs, depth, frame, shut=False):
-    """`shut`: a house you walk into; the leaves (and their glass) go into meshes of their own (see MATS)."""
+def door(F, h, fs, depth, frame, shut=None):
+    """`shut`: a house you walk into ("shut" or "corner"); the leaves (and their glass) go into meshes of their own (see MATS)."""
     N = ("near", "trim")
-    LEAF, LEAF_GLASS = (("near", "shut_trim"), ("near", "shut_glass")) if shut else (N, ("near", "glass"))
+    LEAF, LEAF_GLASS = (("near", f"{shut}_trim"), ("near", f"{shut}_glass")) if shut else (N, ("near", "glass"))
     s0, s1, y0, y1 = h.s0, h.s1, h.y0, h.y1
     c = fs.get("door", "#4a3426")
     fd = -depth + 0.02
@@ -993,11 +1000,13 @@ def facade(F, length, top, holes, spec, fs, bottom, rng, far_key=None, far_col=N
              F.out(), "#2b3134" if h.kind not in "dDgG" else shade(fs.get("garage" if h.kind in "gG" else "door", "#4a3426"), 0.8))
 
 
-def porch(Fa, La, Fb, spec):
+def porch(Fa, La, Fb, spec, walkin=None):
     """A porch in a house's corner, open on both fronts behind a pillar, its door set aslant across the inner corner. Fa:
     the front that ends at the corner (its length La), Fb: the one that begins there. `open` [from, to]: the ways in, m
-    from the corner on both; `in`: how deep their sides are; `top`: the height of its ceiling; `brick`: its bricks."""
+    from the corner on both; `in`: how deep their sides are; `top`: the height of its ceiling; `brick`: its bricks. `walkin`:
+    a house you walk into: the door's leaf and the glass go into its own meshes, its blocks come from its own data."""
     N, B = ("near", "trim"), ("near", "brick")
+    LEAF, GLASS = (("near", f"{walkin}_trim"), ("near", f"{walkin}_glass")) if walkin else (N, ("near", "glass"))
     o0, o1 = spec["open"]
     dp, top, br = spec["in"], spec["top"], spec["brick"]
     lo = -0.4
@@ -1029,12 +1038,14 @@ def porch(Fa, La, Fb, spec):
     for s0, s1 in ((0, a), (a + door_w, L)):
         S.box(N, s0, s1, fl, top, -0.06, 0.0, fr)
         if s1 - s0 > 0.16:
-            S.flat(("near", "glass"), s0 + 0.05, s1 - 0.05, fl + 0.12, top - 0.14, 0.003, "#23292d")
-    S.box(N, a, a + door_w, fl, top - 0.1, -0.08, -0.02, fr)
-    S.flat(("near", "glass"), a + w, a + door_w - w, fl + 0.2, top - 0.1 - w, -0.016, "#1a1f22")
-    S.box(N, a + door_w - 0.055, a + door_w - 0.03, fl + 0.85, fl + 1.25, -0.02, 0.035, "#a4a7a9")
+            S.flat(("near", "glass"), s0 + 0.05, s1 - 0.05, fl + 0.12, top - 0.14, 0.003, "#23292d")  # no hole behind this one
+    S.box(LEAF, a, a + door_w, fl, top - 0.1, -0.08, -0.02, fr)
+    S.flat(GLASS, a + w, a + door_w - w, fl + 0.2, top - 0.1 - w, -0.016, "#1a1f22")
+    S.box(LEAF, a + door_w - 0.055, a + door_w - 0.03, fl + 0.85, fl + 1.25, -0.02, 0.035, "#a4a7a9")
     for a_, b_ in ((A, Fa), (C, Fb)):  # the far copy: a dark way in
         face(("far", "render"), [(v[0] + b_.o[0] * 0.03, v[1] + b_.o[1] * 0.03, v[2]) for v in (a_(o0, 0, 0), a_(o1, 0, 0), a_(o1, 0, top), a_(o0, 0, top))], b_.out(), "#1e2224")
+    if walkin:
+        return
     solids.append(([list(x[:2]) for x in (p, q, S.p(L, 0, -0.12), S.p(0, 0, -0.12))], top + 0.4))
     for q_ in (A, C):
         solids.append(([list(q_(e, d, 0)[:2]) for e, d in ((o1, 0), (o1, dp), (o1 + 0.12, dp), (o1 + 0.12, 0))], top + 0.4))
@@ -1418,7 +1429,7 @@ for b in SPEC["houses"]:
             fs.update(vol.get("style", {}))
             fs.update(vol.get("faces", {}).get(str(i), {}))
             if b.get("walkin"):
-                fs["walkin"] = True
+                fs["walkin"] = "shut" if b["walkin"] is True else b["walkin"]
             if shape == "gable" and i in (1, 3) and "gablewall" in vol and "wall" not in vol.get("faces", {}).get(str(i), {}):
                 fs["wall"] = vol["gablewall"]
             st = vol.get("stepped")
@@ -1434,8 +1445,9 @@ for b in SPEC["houses"]:
                     print(f"closed: {b['id']}, volume {b['vols'].index(vol)}, wall {i}: {s0:.1f} to {s1:.1f} m along, from {y:.1f} m up")
                 continue
             holes = layout(fs, length) if str(i) in vol.get("faces", {}) else []
-            # A solid strip immediately behind the visible wall, inset around open carport bays.
-            if not vol.get("solid"):
+            # A solid strip immediately behind the visible wall, inset around open carport bays (a house whose `walkin` is a
+            # name has blocks of its own: its walls round their openings).
+            if not vol.get("solid") and not isinstance(b.get("walkin"), str):
                 def wall_strip(s0, s1, d0, d1):
                     if s1 > s0:
                         solids.append(([list(F.p(s, 0, d)[:2]) for s, d in ((s0, d0), (s1, d0), (s1, d1), (s0, d1))], e))
@@ -1459,7 +1471,7 @@ for b in SPEC["houses"]:
                 parapet(F, length, top, {"wall": fs.get("wall", spec["wall"]), **st}, e, r)
         if vol.get("porch"):  # in the corner where front `at` begins and the one before it ends
             k = vol["porch"]["at"]
-            porch(*fronts[k - 1], fronts[k][0], vol["porch"])
+            porch(*fronts[k - 1], fronts[k][0], vol["porch"], b.get("walkin"))
         roof({**b.get("roofstyle", {}), **vol}, floor, P, L, W, rng)
 
 # ---------------------------------------------------------------- fittings on the square and the street
@@ -1569,6 +1581,126 @@ def open_gate(fit):
 FITTINGS = [leaf for fit in FITTINGS for leaf in (open_gate(fit) if fit["k"] == "fence" and fit.get("open") else [fit])]
 
 NT, NR = ("near", "trim"), ("near", "render")
+
+
+def woodstack(fit, B, rng, front):
+    """Firewood stacked against a wall, `w` along it and `h` high: the logs' ends look out into the yard, rounds with their
+    bark and split halves and quarters, no two the same; two posts, a rusty sheet of corrugated iron over it, two bricks on that."""
+    w, h, deep = fit.get("w", 2.0), fit.get("h", 1.05), 0.36
+    solid(NT, [B(a, c, y) for a in (-w / 2 + 0.04, w / 2 - 0.04) for c in (0.03, deep - 0.09) for y in (0.0, h - 0.05)], "#231a14")
+    for s in (-1, 1):
+        solid(NT, [B(s * (w / 2 + 0.045) + da, deep - 0.06 + dc, y) for da in (-0.03, 0.03) for dc in (-0.03, 0.03) for y in (-0.05, h + 0.12)], "#5d4a38")
+    y, row = 0.0, 0
+    while y < h - 0.08:
+        r = rng.uniform(0.076, 0.098)
+        a = -w / 2 + r * (1.0 if row % 2 else 1.9)
+        while a < w / 2 - r * 0.7:
+            rr, c1 = r * rng.uniform(0.88, 1.08), deep + rng.uniform(-0.035, 0.015)
+            turn, sort = rng.uniform(0, 2 * math.pi), rng.random()
+            if sort < 0.45:
+                ring = [(math.cos(turn + 2 * math.pi * i / 6) * rr * rng.uniform(0.94, 1.04), math.sin(turn + 2 * math.pi * i / 6) * rr) for i in range(6)]
+            elif sort < 0.75:     # split in two
+                turn = rng.choice((0.0, math.pi)) + rng.uniform(-0.25, 0.25)
+                ring = [(math.cos(turn + math.pi * i / 4) * rr * 1.08, math.sin(turn + math.pi * i / 4) * rr * 1.08 - math.sin(turn + math.pi / 2) * rr * 0.4) for i in range(5)]
+            else:                 # and in four
+                ring = [(math.cos(turn + t) * rr * k, math.sin(turn + t) * rr * k) for t, k in ((0.0, 1.0), (1.4, 1.05), (2.8, 1.0), (4.4, 0.85))]
+            ring = [(a + p, y + r + q) for p, q in ring]
+            wood, bark = rng.choice(("#a6967f", "#988771", "#b1a28b", "#8b7c68", "#978571")), rng.choice(("#5a493a", "#67553f", "#4b3f35"))
+            inner = [(a + (p - a) * 0.86, y + r + (q - y - r) * 0.86) for p, q in ring] if sort < 0.45 else ring
+            face(NT, [B(p, c1, q) for p, q in inner], front, wood)
+            for (p0, q0), (p1, q1), (i0, j0), (i1, j1) in zip(ring, ring[1:] + ring[:1], inner, inner[1:] + inner[:1]):
+                if sort < 0.45:
+                    face(NT, [B(i0, c1, j0), B(i1, c1, j1), B(p1, c1, q1), B(p0, c1, q0)], front, bark)  # in one plane with the wood: a slant would round the end's shading
+                if (q0 + q1) / 2 < y + r * 0.7 and row:
+                    continue        # its underside, on the logs below
+                up = (B((p0 + p1) / 2, 0, (q0 + q1) / 2)[i] - B(a, 0, y + r)[i] for i in range(3))
+                face(NT, [B(p0, c1, q0), B(p1, c1, q1), B(p1, c1 - 0.12, q1), B(p0, c1 - 0.12, q0)], tuple(up), bark if sort < 0.45 or rng.random() < 0.4 else shade(wood, 0.82))
+            a += 2 * r * rng.uniform(0.93, 1.03)
+        for s in (-1, 1):         # at the stack's two ends a log's whole length
+            solid(NT, [B(s * (w / 2 - 0.02) + math.cos(t) * r * 0.9, c, y + r + math.sin(t) * r * 0.9) for t in (0.3, 1.35, 2.4, 3.44, 4.5, 5.55) for c in (0.03, deep - 0.05)], rng.choice(("#5a493a", "#67553f", "#4b3f35")))
+        y += r * 1.72
+        row += 1
+    n = round((w + 0.3) / 0.05)
+    for i in range(n):            # the sheet, a wave every 10 cm, falling away from the wall
+        a0, a1 = -w / 2 - 0.15 + (w + 0.3) * i / n, -w / 2 - 0.15 + (w + 0.3) * (i + 1) / n
+        lift0, lift1 = (0.012 if i % 2 else -0.012), (-0.012 if i % 2 else 0.012)
+        rust = rng.choice(("#7a6555", "#84705f", "#8a7c70", "#6f5a4b"))
+        for up, dy in ((1, 0.004), (-1, 0.0)):
+            face(NT, [B(a0, 0.01, h + 0.19 + lift0 + dy), B(a1, 0.01, h + 0.19 + lift1 + dy), B(a1, deep + 0.14, h + 0.1 + lift1 + dy), B(a0, deep + 0.14, h + 0.1 + lift0 + dy)], (0, 0, up), rust)
+    for a in (-w * 0.27, w * 0.31):
+        solid(NT, [B(a + da, 0.2 + dc, h + 0.145 + y) for da in (-0.1, 0.1) for dc in (-0.05, 0.05) for y in (0.0, 0.06)], "#8a5a48")
+
+
+def crates(fit, B, rng, front):
+    """Old wooden bottle crates in piles against a wall (`piles`: how many on each), empties in the ones on top. Blank wood."""
+    long, deep, high = 0.46, 0.33, 0.27
+    piles = fit["piles"]
+    for i, n in enumerate(piles):
+        for j in range(n):
+            am, turn, y0 = (i - (len(piles) - 1) / 2) * (long + 0.08) + rng.uniform(-0.02, 0.02), rng.uniform(-0.07, 0.07), j * (high + 0.004)
+            wood = rng.choice(("#7b6c58", "#84745f", "#6e604f", "#8b7c68"))
+
+            def C(a, c, y, am=am, turn=turn, y0=y0):
+                return B(am + a * math.cos(turn) - c * math.sin(turn), deep / 2 + 0.05 + a * math.sin(turn) + c * math.cos(turn), y0 + y)
+            top = j == n - 1
+            solid(NT, [C(a, c, y) for a in (-long / 2 + 0.014, long / 2 - 0.014) for c in (-deep / 2 + 0.014, deep / 2 - 0.014) for y in (0.0, 0.165 if top else high)], "#2c2119")
+            for y1, y2 in ((0.0, 0.075), (0.098, 0.172), (0.195, high)):
+                c = shade(wood, rng.uniform(0.9, 1.08))
+                for s in (-1, 1):
+                    solid(NT, [C(a, s * deep / 2 + dc, y) for a in (-long / 2, long / 2) for dc in (-0.007, 0.007) for y in (y1, y2)], c)
+                    solid(NT, [C(s * long / 2 + da, cc, y) for cc in (-deep / 2 + 0.008, deep / 2 - 0.008) for da in (-0.007, 0.007) for y in (y1, y2)], shade(c, 0.94))
+            if top:
+                for p in range(4):
+                    for q in range(3):
+                        if rng.random() < 0.18:
+                            continue        # one is missing here and there
+                        a, c, glass = (p - 1.5) * 0.108, (q - 1) * 0.1, rng.choice(("#33200f", "#3a2512", "#24331f"))
+                        solid(NT, [C(a + math.cos(t) * r, c + math.sin(t) * r, y) for t in (0.3, 1.871, 3.442, 5.012) for r, y in ((0.034, 0.16), (0.014, 0.212), (0.014, 0.285))], glass)
+
+
+def cask(fit, B, rng, front):
+    """An oak cask standing up under a downpipe, full of rain; `tub`: sawn through the middle, with earth and a shrub in it."""
+    r0, high, tub, n = fit.get("r", 0.28), fit.get("h", 0.86), fit.get("tub"), 12
+    rows = [(0.0, 0.83), (0.12, 0.91), (0.3, 0.98), (0.5, 1.0), (0.7, 0.98), (0.88, 0.91), (1.0, 0.83)]
+    if tub:
+        rows = [(0.0, 0.83), (0.24, 0.91), (0.6, 0.98), (1.0, 1.0)]
+    at = lambda i, r, y: B(math.cos(2 * math.pi * i / n) * r, math.sin(2 * math.pi * i / n) * r, y)
+    away = lambda i, up=0.0: (*[B(math.cos(2 * math.pi * (i + 0.5) / n), math.sin(2 * math.pi * (i + 0.5) / n), 0)[k] - B(0, 0, 0)[k] for k in (0, 1)], up)
+    staves = [shade("#5e4c39", rng.uniform(0.86, 1.1)) for _ in range(n)]
+    for (y0, a), (y1, b) in zip(rows, rows[1:]):
+        for i in range(n):
+            face(NT, [at(i, r0 * a, y0 * high), at(i + 1, r0 * a, y0 * high), at(i + 1, r0 * b, y1 * high), at(i, r0 * b, y1 * high)], away(i), staves[i])
+
+    def wide(t):
+        for (y0, a), (y1, b) in zip(rows, rows[1:]):
+            if t <= y1 + 1e-9:
+                return r0 * (a + (b - a) * (t - y0) / (y1 - y0))
+    for t in ((0.08, 0.5, 0.92) if tub else (0.06, 0.25, 0.75, 0.94)):     # its hoops
+        for i in range(n):
+            lo, hi, d = wide(t - 0.022) + 0.005, wide(t + 0.022) + 0.005, 0.022 * high
+            face(NT, [at(i, lo, t * high - d), at(i + 1, lo, t * high - d), at(i + 1, hi, t * high + d), at(i, hi, t * high + d)], away(i), "#4e4a45")
+            if t > 0.4:
+                face(NT, [at(i, hi, t * high + d), at(i + 1, hi, t * high + d), at(i + 1, hi - 0.007, t * high + d), at(i, hi - 0.007, t * high + d)], (0, 0, 1), "#57524c")
+    rim, inner = r0 * rows[-1][1], r0 * rows[-1][1] - 0.025
+    for i in range(n):
+        face(NT, [at(i, rim, high), at(i + 1, rim, high), at(i + 1, inner, high), at(i, inner, high)], (0, 0, 1), shade(staves[i], 1.12))
+        face(NT, [at(i, inner, high), at(i + 1, inner, high), at(i + 1, inner, high - 0.05), at(i, inner, high - 0.05)], tuple(-v for v in away(i)), shade(staves[i], 0.7))
+    face(NT, [at(i, inner, high - 0.045) for i in range(n)], (0, 0, 1), "#3e3328" if tub else "#1b2527")
+    if tub:
+        mx, mz, my = B(0, 0, high - 0.09)
+        shrub(mx, mz, my, r0 * 0.98, EVERGREEN, tall=0.95)
+
+
+def kegs(fit, B, rng, front):
+    """Steel kegs in a row against a wall, empty, waiting for the brewer. Blank."""
+    for i in range(fit.get("n", 2)):
+        a, c, high = (i - (fit.get("n", 2) - 1) / 2) * 0.45, 0.24 + rng.uniform(-0.02, 0.03), 0.52
+        for y0, y1, r, tone in ((0.0, 0.06, 0.19, 0.92), (0.06, high - 0.06, 0.182, 1.0), (high - 0.06, high, 0.19, 0.96)):
+            tube(NT, B(a, c, y0), B(a, c, y1), r, shade("#787e82", tone), seg=13)
+        tube(NT, B(a, c, high), B(a, c, high + 0.004), 0.162, "#2e3235", seg=13)
+        tube(NT, B(a, c, high), B(a, c, high + 0.03), 0.034, "#6d7376", seg=6)
+
+
 for fit in FITTINGS:
     k = fit["k"]
     x, z = fit["p"] if "p" in fit else [sum(q[i] for q in fit["bed"]) / len(fit["bed"]) for i in (0, 1)]
@@ -1818,8 +1950,9 @@ for fit in FITTINGS:
             solid(NT, [(px + dx, pz + dz, gp + y) for dx in (-0.045, 0.045) for dz in (-0.045, 0.045) for y in (-0.1, h + 0.05)], fit.get("post", shade(c, 0.8)))
         if fit.get("walk", True):  # an open gate's leaves (open_gate) don't stop anyone
             solids.append(([[x + nx * 2, z + nz * 2], [x2 + nx * 2, z2 + nz * 2], [x2 - nx * 2, z2 - nz * 2], [x - nx * 2, z - nz * 2]], h))
-    elif k == "paving":  # a paved drive or yard: a slab of pavers on the relief inside the four corners `bed`
+    elif k == "paving":  # a paved drive or yard: a slab of pavers on the relief inside the four corners `bed`; `laid`: bricks, their courses along that way (radians)
         q = fit["bed"]
+        PV = ("near", "brick") if "laid" in fit else NR
         # cut into 1.5 m cells, each corner on the relief, a few centimetres up
         nu = max(1, math.ceil(max(math.dist(q[0], q[1]), math.dist(q[3], q[2])) / 1.5))
         nv = max(1, math.ceil(max(math.dist(q[0], q[3]), math.dist(q[1], q[2])) / 1.5))
@@ -1830,7 +1963,11 @@ for fit in FITTINGS:
             return (px, pz, terrain(px, pz) + fit.get("lift", 0.04))
         for i in range(nu):
             for j in range(nv):
-                face(NR, [at(i / nu, j / nv), at((i + 1) / nu, j / nv), at((i + 1) / nu, (j + 1) / nv), at(i / nu, (j + 1) / nv)], (0, 0, 1), fit["c"])
+                f = face(PV, [at(i / nu, j / nv), at((i + 1) / nu, j / nv), at((i + 1) / nu, (j + 1) / nv), at(i / nu, (j + 1) / nv)], (0, 0, 1), fit["c"])
+                if "laid" in fit and f is not None:
+                    f[BM[PV].faces.layers.float_vector["laid"]] = (math.cos(fit["laid"]), -math.sin(fit["laid"]), 0)
+    elif k in ("woodstack", "crates", "cask", "kegs"):  # what stands about in a cafe's yard, below; what one walks into of it is the cafe's (tools/corner_cafe_plan.py YARD_THINGS)
+        {"woodstack": woodstack, "crates": crates, "cask": cask, "kegs": kegs}[k](fit, B, random.Random(f"{k}{x},{z}"), (-su, cu, 0))
     elif k == "line":  # paint on the paving: a white line from p to q, 12 cm wide
         x2, z2 = fit["q"]
         d = Vector((x2 - x, z2 - z, 0))
@@ -1939,7 +2076,7 @@ def bake():
     cache = {}
     count = 0
     for key, bm in BM.items():
-        if key[0] != "near" or key[1] in ("glass", "clear", "shut_glass", "streaks"):
+        if key[0] != "near" or key[1] in ("glass", "clear", "shut_glass", "streaks", "corner_glass"):
             continue
         lay = bm.loops.layers.float_color["Color"]
         for f in bm.faces:
@@ -1989,9 +2126,13 @@ SOLDIER_U0, SOLDIER_DU = 0.736, 0.06
 def metre_uvs(bm):
     uv = bm.loops.layers.uv.new("UVMap")
     soldier = bm.faces.layers.int.get("soldier")
+    laid = bm.faces.layers.float_vector.get("laid")
     for f in bm.faces:
         n = f.normal
-        if abs(n.z) > 0.97:
+        if laid is not None and f[laid].length > 0.5:
+            t = f[laid].normalized()
+            b = Vector((-t.y, t.x, 0))
+        elif abs(n.z) > 0.97:
             t, b = Vector((1, 0, 0)), Vector((0, 1, 0))
         else:
             t = Vector((0, 0, 1)).cross(n).normalized()

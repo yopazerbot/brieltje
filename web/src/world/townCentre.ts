@@ -105,6 +105,7 @@ export async function loadTown(renderer: THREE.WebGLRenderer, ground: (x: number
     // The café's ground-floor door leaves and window glass (tools/town/town.py `walkin`): near it the walk-in
     // (world/walkIn.ts) draws its own doors and panes in their place.
     if (name.startsWith('near_shut_')) mat.userData.shut = true;
+    if (name.startsWith('near_corner_')) mat.userData.corner = true; // the same of the corner café (world/cafeRooms.ts)
     shared.set(name, mat);
     (mesh.material as THREE.Material).dispose();
     mesh.material = mat;

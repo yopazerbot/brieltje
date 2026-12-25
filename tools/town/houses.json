@@ -286,6 +286,7 @@
     551.5,
     -755.0
    ],
+   "walkin": "corner",
    "_ref": "The corner house on the square's east side, as the café it once was (Yoshi, 24 Dec 2026, after a photo of about 2009; before, it stood here in the white paint of today): red-brown brick over a foot of dark bricks in basket weave, a hipped roof of weathered brown tiles behind a white gutter, white frames; an open porch in the corner behind a pillar of dark brick, its glazed door set aslant; red curtains behind the display windows, the café's name on two red boards, eight-sided light boxes and a hanging sign without any brand, an air conditioner, a cellar hatch; two doors in a deep dark surround at the far end; above, wide windows of three parts, white guard bars across the side panes of two of them.",
    "style": {
     "frame": "#f2f2ee",
@@ -362,6 +363,9 @@
       ],
       "1": [
        0.97
+      ],
+      "3": [
+       0.946
       ]
      },
      "faces": {
@@ -460,7 +464,8 @@
           ],
           "depth": 0.55,
           "reveal": "#5d463d",
-          "door": "#c9d1d6"
+          "door": "#c9d1d6",
+          "walkin": false
          }
         ],
         [
@@ -792,6 +797,22 @@
          1.5,
          0.8,
          "#5d4038"
+        ]
+       ]
+      },
+      "3": {
+       "at": [
+        [
+         1.095,
+         "d0.95",
+         {
+          "y": [
+           0.31,
+           2.36
+          ],
+          "door": "#2e4437",
+          "door_glass": false
+         }
         ]
        ]
       }
@@ -5624,6 +5645,173 @@
    "panel": 2.3,
    "open": -1,
    "_ref": "the black board gate across the drive, standing open (the way behind the church portal stays free)"
+  },
+  {
+   "k": "paving",
+   "bed": [
+    [
+     557.428,
+     -745.442
+    ],
+    [
+     557.11,
+     -742.691
+    ],
+    [
+     559.84,
+     -742.224
+    ],
+    [
+     560.306,
+     -744.95
+    ]
+   ],
+   "c": "#7a5b4d",
+   "laid": 1.7402,
+   "lift": 0.03,
+   "_ref": "the corner café's yard: old brick paving"
+  },
+  {
+   "k": "paving",
+   "bed": [
+    [
+     559.482,
+     -745.826
+    ],
+    [
+     559.36,
+     -745.112
+    ],
+    [
+     560.306,
+     -744.95
+    ],
+    [
+     560.429,
+     -745.664
+    ]
+   ],
+   "c": "#7a5b4d",
+   "laid": 1.7402,
+   "lift": 0.03
+  },
+  {
+   "k": "paving",
+   "bed": [
+    [
+     557.111,
+     -742.691
+    ],
+    [
+     557.0,
+     -740.681
+    ],
+    [
+     559.901,
+     -740.439
+    ],
+    [
+     560.196,
+     -742.164
+    ]
+   ],
+   "c": "#7a5b4d",
+   "laid": 1.7402,
+   "lift": 0.03
+  },
+  {
+   "k": "paving",
+   "bed": [
+    [
+     560.201,
+     -742.193
+    ],
+    [
+     559.226,
+     -736.496
+    ],
+    [
+     561.822,
+     -736.133
+    ],
+    [
+     562.882,
+     -741.735
+    ]
+   ],
+   "c": "#7a5b4d",
+   "laid": 1.7402,
+   "lift": 0.03
+  },
+  {
+   "k": "kegs",
+   "p": [
+    557.379,
+    -744.675
+   ],
+   "yaw": -1.4886,
+   "n": 2
+  },
+  {
+   "k": "crates",
+   "p": [
+    557.262,
+    -743.224
+   ],
+   "yaw": -1.4886,
+   "piles": [
+    1,
+    2,
+    3
+   ]
+  },
+  {
+   "k": "woodstack",
+   "p": [
+    557.119,
+    -741.493
+   ],
+   "yaw": -1.4886,
+   "w": 1.2,
+   "h": 1.15
+  },
+  {
+   "k": "cask",
+   "p": [
+    558.964,
+    -744.87
+   ],
+   "r": 0.27,
+   "h": 0.84
+  },
+  {
+   "k": "cask",
+   "p": [
+    559.873,
+    -736.72
+   ],
+   "r": 0.29,
+   "h": 0.4,
+   "tub": true
+  },
+  {
+   "k": "cask",
+   "p": [
+    560.0,
+    -738.646
+   ],
+   "r": 0.29,
+   "h": 0.4,
+   "tub": true
+  },
+  {
+   "k": "lowbench",
+   "p": [
+    561.489,
+    -741.719
+   ],
+   "yaw": 0.1694,
+   "w": 1.5
   }
  ]
 }
