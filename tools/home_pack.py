@@ -155,7 +155,7 @@ def leaf_light(rows, pts, n, outside=(False, False)):
     return even * 0.75 + np.clip(rows, 0.6 * even, 1.5 * even) * 0.25
 
 
-def slim_light(rows, pts, n, reach=0.12):
+def slim_light(rows, pts, n, area, reach=0.12):
     """A slim profile (a window's frame: `slim` on its kit) has corners along its two edges alone, the one deep in the corner of
     the wall, the other by the pane: the light ran from dark to white across it, and it read as brushed metal. Across it is one
     tone, nearer to the brighter edge's."""
@@ -166,6 +166,20 @@ def slim_light(rows, pts, n, reach=0.12):
         mean = near @ rows / near.sum(axis=1, keepdims=True)
         most = np.where(near[:, :, None], rows[None], 0).max(axis=1)
         out[i:i + 1000] = 0.5 * mean + 0.5 * most
+    # Its narrow side by the pane saw the whole sky, a white line along the frame: a third more than its front has at the most.
+    # The front looks into the room, away from the side of the room's plan it stands on (`area`: its rings).
+    ends = np.array([[*a, *b] for ring in area for q in (np.array(ring).reshape(-1, 2),) for a, b in zip(q, np.roll(q, -1, axis=0)) if math.dist(a, b) > 0.01])
+    a, way = ends[:, :2], ends[:, 2:] - ends[:, :2]
+    into = np.stack([-way[:, 1], way[:, 0]], axis=1) / np.linalg.norm(way, axis=1, keepdims=True)
+    whole = Polygon(list(zip(area[0][::2], area[0][1::2])), [list(zip(q[::2], q[1::2])) for q in area[1:]])
+    into *= np.array([1 if whole.contains(Point(*m)) else -1 for m in a + way / 2 + into * 0.02])[:, None]
+    at = pts[:, None, [0, 2]] - a[None]
+    along = np.clip((at * way).sum(axis=2) / (way * way).sum(axis=1), 0, 1)
+    front = (n[:, [0, 2]] * into[np.linalg.norm(at - along[:, :, None] * way, axis=2).argmin(axis=1)]).sum(axis=1) > 0.9
+    for i in np.flatnonzero(~front):
+        near = front & (np.abs(pts - pts[i]).max(axis=1) < reach)
+        if near.any():
+            out[i] = np.minimum(out[i], 1.33 * out[near].mean(axis=0))
     return out
 
 
@@ -631,7 +645,7 @@ def pack(work, path):
             rows = evened(eased(rows, F), pts, N, F)
             thing = head_["pieces"][p["piece"]]
             if thing.get("slim"):
-                rows = slim_light(rows, pts, data["things_N"][at - n:at])
+                rows = slim_light(rows, pts, data["things_N"][at - n:at], head_["rooms"][room]["area"])
             if "door" in p:
                 rows = leaf_light(rows, P, N, [s is None for s in sides])
             elif thing["name"].startswith("print_"):
