@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { softCut } from './softCut';
 import { leafLight } from './leaves';
+import { lampsOn } from './treeLamps';
 import { hedgeSprigs, sway, wind } from './wind';
 import { ATLAS, FINE } from './cardTrees';
 import { swappedMaterials } from './rayShown';
@@ -1122,6 +1123,7 @@ export function barkMaterial(lean = 0, fine = false): THREE.MeshStandardMaterial
   const before = material.onBeforeCompile;
   material.onBeforeCompile = (shader, renderer) => {
     before.call(material, shader, renderer);
+    if (!lean) lampsOn(shader); // a trunk; what sways has them (wind.ts)
     if (lean) {
       // A branch thinner than a pixel is drawn a pixel wide and laid over what is behind it only as far as it would
       // cover that pixel, as games draw telephone wires far off: a thin line that fades, not a row of dots. The thinnest

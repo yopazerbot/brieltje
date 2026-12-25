@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { snowOn } from './snowCover';
+import { lampsOn } from './treeLamps';
 import { washOn } from './washShader';
 import type { LeafYear } from './season';
 
@@ -189,6 +190,7 @@ export function sway(material: THREE.MeshStandardMaterial, lean: number, flutter
     }
     snowOn(shader); // snow on the crowns and the hedges' tops (world/snowCover.ts)
     washOn(shader); // a helicopter's rotor wash shakes them (world/washShader.ts)
+    lampsOn(shader); // a garden's lamps under them (world/treeLamps.ts)
   };
   const key = material.customProgramCacheKey.bind(material);
   material.customProgramCacheKey = () => `${key()}|sway${lean}${turning ? '|autumn' : ''}`;

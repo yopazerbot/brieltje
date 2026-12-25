@@ -5615,7 +5615,7 @@ renderer.setAnimationLoop((now: number) => {
   setWindowNight(mood.night); // lights in about half of the village's rooms at night (world/windows.ts)
   curtainNight.value = mood.night; // and behind the curtains of the homes that are locked here (world/curtains.ts)
   setTeamGlow(mood.night); // a team game's marks on the figures catch light at night (net/swat.ts)
-  uplights.update(mood.night); // home 4's trees lit from below at night (world/uplights.ts)
+  uplights.update(mood.night, camera.position); // home 4's trees lit from below at night (world/uplights.ts)
   for (const f of fineParts) f.update(camera.position, mood.night, !phone && quality !== 'low', now);
   churchLights.update(mood.night); // the church floodlit, with the street lamps (world/churchLights.ts)
   player.lookScale = camera.fov / weapon.baseFov; // slower turning while zoomed in (not faster for the car's wider view)
