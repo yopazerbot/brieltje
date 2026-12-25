@@ -223,7 +223,7 @@ try {
     ok('a parachute off the tower: down whole', base.opened > 18 && base.end.y < 16 && base.end.alive && !base.lost && !base.end.fell.some((f) => f[1] > 3), base.is);
     ok('a parachute off the tower: Watcher sees them under it', (await read(watcher, 'window.__moves.open')) > 20, js(await read(watcher, 'window.__moves')));
     // The server says yes to this one (15 s after the last), and nothing brakes them: `opens` false on their own page too.
-    const cord = (opens) => faller.evaluate(`(() => { const p = briel.player; window.__pulled = window.__cut = 0; p.cutAway = () => { window.__cut++; Object.getPrototypeOf(p).cutAway.call(p); }; p.base = () => { window.__at ??= p.feet; if (!window.__pulled++) setTimeout(() => __ws.send('{"t":"chute","air":true}'), 60); return ${opens}; }; })()`, false);
+    const cord = (opens) => faller.evaluate(`(() => { const p = briel.player; window.__pulled = window.__cut = 0; window.__cutAt = null; p.cutAway = () => { window.__cut++; window.__cutAt ??= p.feet; Object.getPrototypeOf(p).cutAway.call(p); }; p.base = () => { window.__at ??= p.feet; if (!window.__pulled++) setTimeout(() => __ws.send('{"t":"chute","air":true}'), 60); return ${opens}; }; })()`, false);
     await faller.sleep(Math.max(0, pulled + 16_000 - Date.now()));
     await cord(false);
     const none = await leap('a parachute that is not there');
@@ -233,9 +233,20 @@ try {
     await faller.evaluate('briel.player.base = () => false, 0', false);
     await whole();
     await cord(true);
-    const no = await leap('a parachute the server refuses');
-    // What it braked before the server's no came is theirs: the fall counts from there on.
-    ok('a parachute the server refuses: taken away again, and the fall counts', (await read(faller, 'window.__cut')) === 1 && no.lost >= 50, `${no.is} ${js(await read(faller, 'window.__cut'))}`);
+    // What it braked before the server's no came is theirs: the fall counts from there on. On a slow page the no comes so late
+    // that nothing of the fall is left: then once more.
+    let no, from, left;
+    for (let go = 0; go < 3; go++) {
+      if (go) {
+        await whole();
+        await cord(true);
+      }
+      no = await leap('a parachute the server refuses');
+      from = await read(faller, 'window.__cutAt');
+      left = Math.min(100, cost(from === null ? 0 : from - no.end.y));
+      if (from === null || left >= 50 || !no.end.alive) break;
+    }
+    ok('a parachute the server refuses: taken away again, and the fall counts', (await read(faller, 'window.__cut')) === 1 && left >= 50 && no.lost >= left - 12, `${no.is} taken away at ${from?.toFixed(1)}, so ${left}`);
     await faller.evaluate('briel.player.base = () => false, 0', false);
     if (!no.end.alive) await told('a parachute the server refuses', no.end);
   }
