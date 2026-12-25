@@ -5784,8 +5784,10 @@ renderer.setAnimationLoop((now: number) => {
   // Your figure in the saddle while filmed from behind (world/horseCam.ts), where the horse is drawn this frame.
   horseCam.pose(dt, horses.mySeat(), { yaw: camera.rotation.y, pitch: horses.look.pitch, armed: weapon.enabled && !games.peaceful, aim: false, weapon: weapon.current, eye: camera.position });
   // Your figure on foot while filmed from behind (world/footCam.ts).
-  footCam.waits = bikes.leaving && combat.alive;
-  footCam.pose(dt, camera, driving || riding || helis.aboard || horses.mounted >= 0 || horseCall.behind >= 0 || bikes.mounted || watching ? null : footNow(weapon.aimAmount > 0.5 || (frame.aimHeld && !menu.open)), dropView.outside || leftCar !== null || footCam.waits);
+  const landing = dropView.outside && player.chute === null;
+  footCam.waits = combat.alive && (bikes.leaving || leftCar !== null || landing);
+  if (footCam.waits) footCam.standIn = landing ? ownFigure?.root ?? null : bikes.leaving ? bikes.rider : carPeople.mine; // another figure of you, until yours takes over
+  footCam.pose(dt, camera, driving || riding || helis.aboard || horses.mounted >= 0 || horseCall.behind >= 0 || bikes.mounted || watching ? null : footNow(weapon.aimAmount > 0.5 || (frame.aimHeld && !menu.open)), dropView.outside || leftCar !== null || (bikes.leaving && combat.alive));
   // The weight of the camera behind you, and what knocks the view (camWeight.ts). Behind the menu it waits.
   if (!menu.open) {
     camWeight.strength = player.motion.strength;
@@ -5800,7 +5802,7 @@ renderer.setAnimationLoop((now: number) => {
       hips: footCam.hips, aim: weapon.enabled ? weapon.aimAmount : 0, scoped: weapon.scoped, room: footCam.free,
     } : null, !cockpit?.on);
   }
-  bikes.update(dt, camera.position, footCam.waits ? stoodAt() : null);
+  bikes.update(dt, camera.position, bikes.leaving && combat.alive ? stoodAt() : null);
   christmas.update(dt, seasonNow().christmas, camera, renderer.domElement.height, !phone && quality !== 'low');
   sinterklaas.update(dt, camera, driving || riding || horses.mounted >= 0 || bikes.mounted ? null : { x: player.x, z: player.z }, !menu.open, { w: window.innerWidth, h: window.innerHeight });
   sintMaarten.update(dt, camera, driving || riding || horses.mounted >= 0 || bikes.mounted ? null : { x: player.x, z: player.z }, !menu.open, { w: window.innerWidth, h: window.innerHeight }, villagers);
@@ -5828,8 +5830,10 @@ renderer.setAnimationLoop((now: number) => {
   // Your own figure while filmed from behind: its own animation first (as the others'), then the parachute poses it.
   ownFigure = dropView.own(myColour(), player.chute !== null);
   if (ownFigure?.root.visible) {
+    // Down, it walks the glide out (standing still its feet slid along).
+    const v = player.chute === null ? player.velocity : { x: 0, z: 0 }, sin = Math.sin(player.yaw), cos = Math.cos(player.yaw);
     ownFigure.animate(dt, {
-      speed: 0, forward: 0, side: 0, armed: false, alive: true, crouch: false, flying: false, pitch: 0, weapon: weapon.current,
+      speed: Math.hypot(v.x, v.z), forward: -v.x * sin - v.z * cos, side: v.x * cos - v.z * sin, armed: false, alive: true, crouch: false, flying: false, pitch: 0, weapon: weapon.current,
       yaw: player.yaw, air: player.air, vy: 0, seat: null, far: camera.position.distanceTo(myChute.position),
     });
   }

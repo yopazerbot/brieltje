@@ -225,8 +225,8 @@ export class Parachutes {
     const fall = !f.pilot || f.phase === 'land' ? 0 : 1 - (f.openT === null ? 0 : ease((f.openT - 0.15) / 0.8));
     // The grips and toggles only where the hands are (not in the free fall's), and never in your own eyes' way.
     for (const n of HIDDEN_OWN) if (n !== 'Pilot') f.rig.getObjectByName(n)?.scale.setScalar(harness && fall < 0.5 ? 1 : 0.001);
-    // The pack and harness go last (and are never in your own eyes' way).
-    f.harness?.scale.setScalar(!harness ? 0.001 : f.phase === 'land' ? Math.max(0.001, 1 - ease((f.t - LAND + 0.3) / 0.3)) : 1);
+    // The pack and harness go as they stand up out of it (left to the end they hung empty in the air before them), and are never in your own eyes' way.
+    f.harness?.scale.setScalar(!harness ? 0.001 : f.phase === 'land' ? Math.max(0.001, 1 - ease((f.t - 0.04) / 0.22)) : 1);
     f.holder.updateMatrixWorld(true);
     // Their figure in the harness while in the air, handed back to its own animation after landing.
     if (f.pilot) {

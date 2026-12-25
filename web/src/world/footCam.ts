@@ -8,6 +8,7 @@ import { bodiesIn, type Body } from '../net/swat';
 import type { WeaponId } from '../weapon';
 import type { Point, World } from './collision';
 import type { LadderHold } from './playground';
+import { TakeOver } from './standIn';
 import { Shoulder } from './shoulder';
 import type { AtPlay, Holding, OnBench, OnSwing } from '../toys/held';
 import type { Film } from '../toys/play';
@@ -173,8 +174,11 @@ export class FootCam {
   }
   /** A mirror near you shows you (world/roomMirror.ts): your figure moves on while you look out of your own eyes, to be seen in there alone */
   mirrored = false;
-  /** Another figure of you gets off a bike (world/bikeBoard.ts): yours waits unseen where you stand, its feet and hands already as they will be */
+  /** Another figure of you gets off a bike, out of a car or lands a parachute: yours waits unseen where you stand, its feet and hands already as they will be */
   waits = false;
+  /** That other figure, as long as it is drawn (main.ts): yours takes over in its stance (world/standIn.ts) */
+  standIn: THREE.Object3D | null = null;
+  private takes = new TakeOver();
   private posed = false;
   /** Where its feet and hands are as last posed; undefined while it isn't. */
   get limbs(): ReturnType<NonNullable<Body['limbs']>> | undefined {
@@ -491,6 +495,9 @@ export class FootCam {
     const own1 = !!s.bodied && s.alive && !elsewhere && !this.outside; // from your own eyes, your own arms and legs
     const filmed = this.third || this.outside || own1;
     const seen = this.posed;
+    const shown = this.root.visible;
+    const other = this.standIn;
+    if (!elsewhere) this.standIn = null;
     this.posed = false;
     if (!filmed) {
       this.root.visible = false;
@@ -514,6 +521,7 @@ export class FootCam {
     // Back in the picture: out of a car the feet still held on where you got in, both legs stretched 70 cm behind for half a
     // second (measured 25 Dec 2026). They let go by themselves only from 1,5 m on.
     if (!seen) this.body!.afresh?.();
+    if (other && this.root.visible && !shown) this.takes.from(other);
     // Over a kerb or a stair its feet go up with your eyes, not in one frame; in a jump and as it comes down exactly (eased
     // under 10 cm it lagged 6 cm behind on the way up and caught up in one frame, and sank on for a tenth of a second after).
     const gap = s.feet - this.root.position.y;
@@ -542,6 +550,7 @@ export class FootCam {
       grab: s.ledge ? this.hold(s.ledge) : null,
       seat: null, far: camera.position.distanceTo(this.root.position),
     });
+    this.takes.blend(dt, this.body!.root);
     // The camera right up against you: a thin screen, not the inside of your own jacket.
     const c = camera.position;
     const lies = s.alive ? null : this.body!.lies;

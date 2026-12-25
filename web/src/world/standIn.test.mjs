@@ -1,0 +1,53 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import * as THREE from 'three';
+import { OVER, TakeOver } from './standIn.ts';
+
+// Your figure on foot takes over from the one under your parachute, in a car or on a bike (world/standIn.ts).
+
+/** A leg: root > UpperLegL > LowerLegL > its end, and the foot hung from the root, as the players' figures have it. */
+function figure(turn) {
+  const bone = (name, y, parent) => {
+    const b = new THREE.Bone();
+    b.name = name;
+    b.position.y = y;
+    parent.add(b);
+    return b;
+  };
+  const root = new THREE.Group();
+  const hip = bone('UpperLegL', 0.9, root), knee = bone('LowerLegL', -0.42, hip), end = bone('LowerLegL_end', -0.42, knee), foot = bone('FootL', 0, root);
+  hip.rotation.x = turn;
+  knee.rotation.x = -turn / 2;
+  const pose = () => {
+    hip.rotation.set(turn, 0, 0);
+    knee.rotation.set(-turn / 2, 0, 0);
+    hip.position.set(0, 0.9, 0);
+    root.updateMatrixWorld(true);
+    foot.position.setFromMatrixPosition(end.matrixWorld);
+    root.updateMatrixWorld(true);
+  };
+  pose();
+  return { root, hip, end, foot, pose };
+}
+const at = (o) => new THREE.Vector3().setFromMatrixPosition(o.matrixWorld);
+
+test('it starts in the other one\'s stance, ends in its own, without a jump, each foot on its shin', () => {
+  const other = figure(1.1), own = figure(-0.2), take = new TakeOver(), dt = 1 / 60;
+  const start = at(other.foot), goal = at(own.foot);
+  take.from(other.root);
+  let was = start, frames = 0;
+  while (take.on) {
+    own.pose();
+    take.blend(dt, own.root);
+    const now = at(own.foot);
+    assert.ok(now.distanceTo(was) < start.distanceTo(goal) * 0.13, `frame ${frames}: ${now.distanceTo(was).toFixed(3)} m`);
+    assert.ok(now.distanceTo(at(own.end)) < 1e-6);
+    was = now;
+    frames++;
+  }
+  assert.ok(Math.abs(frames * dt - OVER) < 0.03);
+  assert.ok(was.distanceTo(goal) < 0.01);
+  own.pose();
+  take.blend(dt, own.root);
+  assert.ok(at(own.foot).distanceTo(goal) < 1e-9, 'and then it is left alone');
+});

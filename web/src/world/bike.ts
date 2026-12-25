@@ -487,6 +487,11 @@ export class Bikes {
     return !this.mounted && !!this.own && !!this.saddling && !this.saddling.way.ends;
   }
 
+  /** Your figure on the bike, or on its way off it. */
+  get rider(): THREE.Object3D | null {
+    return this.own?.root ?? null;
+  }
+
   private noOwn(): void {
     this.saddling = null;
     this.ownRoot.visible = false;

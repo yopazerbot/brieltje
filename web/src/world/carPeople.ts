@@ -197,6 +197,10 @@ export class CarPeople {
   readonly group = new THREE.Group();
   private occupied = new Map<Car, Occupied>();
   private own: Body | null = null;
+  /** Your figure in the car, or on its way out. */
+  get mine(): THREE.Object3D | null {
+    return this.own?.root ?? null;
+  }
   /** Whoever is still on their way into their seat (world/carJack.ts): not sitting yet */
   boarding: (name: string) => boolean = () => false;
   private ownColour = '';
