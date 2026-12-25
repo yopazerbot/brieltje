@@ -24,6 +24,11 @@ export function fed(m: THREE.Material): Uniforms | null {
   return s.uniforms.spPalette ? s.uniforms : null;
 }
 
+/** The café's own material of one that is drawn in another light for now (toys/hallLight.ts). */
+const owns = new WeakMap<THREE.Material, THREE.Material>();
+export const plainOf = (m: THREE.Material): THREE.Material => owns.get(m) ?? m;
+export const stoodInFor = (m: THREE.Material, own: THREE.Material): void => void owns.set(m, own);
+
 /** Our colours, laid out as the café has its own: a row each. */
 export function palette(u: Uniforms, list: readonly Stuff[]): THREE.DataTexture {
   const from = (u.spPalette.value as THREE.DataTexture).image.data as Uint8Array;

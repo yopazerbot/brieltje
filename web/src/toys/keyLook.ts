@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { BACK, BLACK, DEEP, FRONT, HIGH, isBlack, keyAt, LOW, SHORT, TOP, WIDE } from './keyPose';
-import { dressed, fed, LightRound, ours, palette, Shape, type Stuff, type Uniforms } from './roomMade';
+import { dressed, fed, LightRound, ours, palette, plainOf, Shape, type Stuff, type Uniforms } from './roomMade';
 import { ROW } from './tunes';
 
 /**
@@ -54,12 +54,12 @@ export class KeyLook {
 
   /** `from`: the café's mesh its keyboard is part of; `to`: from it to the keyboard's plan. Null when it is no such mesh. */
   static on(from: THREE.Mesh, to: THREE.Matrix4): KeyLook | null {
-    const u = fed(from.material as THREE.Material);
+    const u = fed(plainOf(from.material as THREE.Material));
     return u && from.geometry.attributes.lit && from.geometry.attributes.more ? new KeyLook(from, to, u) : null;
   }
 
   private constructor(from: THREE.Mesh, to: THREE.Matrix4, u: Uniforms) {
-    const own = from.material as THREE.Material;
+    const own = plainOf(from.material as THREE.Material);
     const fine = !(own as THREE.MeshBasicMaterial).isMeshBasicMaterial;
     const colours = palette(u, MADE);
     const material = ours(own, colours);

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { Part } from './bandSynth';
 import { KIT_AT, STICK, struckOf, type Struck } from './drumPose';
-import { fed, lathe, lifted, LightRound, near, ours, palette, Shape, toward, type Stuff, type Uniforms } from './roomMade';
+import { fed, lathe, lifted, LightRound, near, ours, palette, plainOf, Shape, toward, type Stuff, type Uniforms } from './roomMade';
 
 /**
  * What moves of the drums on the Sparrenhof's stage (toys/drums.ts): the café's own cymbals, taken out of its model so that
@@ -80,12 +80,12 @@ export class DrumLook {
 
   /** `from`: the café's mesh its kit is part of; `to`: from it to the kit's plan. Null when it is no such mesh. */
   static on(from: THREE.Mesh, to: THREE.Matrix4): DrumLook | null {
-    const u = fed(from.material as THREE.Material);
+    const u = fed(plainOf(from.material as THREE.Material));
     return u && from.geometry.attributes.lit && from.geometry.attributes.more ? new DrumLook(from, to, u) : null;
   }
 
   private constructor(from: THREE.Mesh, to: THREE.Matrix4, u: Uniforms) {
-    const own = from.material as THREE.Material;
+    const own = plainOf(from.material as THREE.Material);
     const fine = !(own as THREE.MeshBasicMaterial).isMeshBasicMaterial;
     this.palette = palette(u, MADE);
     this.material = ours(own, this.palette);

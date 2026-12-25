@@ -5,8 +5,9 @@ import type { At } from './tones';
 
 /**
  * What is played on the Sparrenhof's stage as it is heard (toys/drums.ts, keys.ts). The sounds are worked out beside the
- * game (toys/bandWorker.ts, bandSynth.ts) the first time someone comes near; each instrument is heard from where it stands. All of it goes through one gate: never louder than a band in a hall may be, however many play at once,
- * dull in the other rooms, a murmur through the walls outside and nothing further on.
+ * game (toys/bandWorker.ts, bandSynth.ts) the first time someone comes near; each instrument is heard from where it
+ * stands. All of it goes through one gate: never louder than a band in a hall may be, dull in the other rooms, a murmur
+ * through the walls outside and nothing further on.
  */
 
 /** Samples a second; one key's sound does for its neighbours too, every THIRD of them its own */

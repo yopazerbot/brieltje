@@ -4,9 +4,11 @@ import type { Control } from '../shortcuts';
 import { Hears, Sends, type Note } from './bandNotes';
 import { band } from './bandSound';
 import { audience } from './crowd';
+import { hallLight, type Asks } from './hallLight';
 import type { AtPlay, Held, Rider, ToyInput } from './held';
 import { Room } from './own';
 import type { Film, PlayDeps, Table } from './play';
+import { plainOf } from './roomMade';
 import { hearsFrom, Way } from './stage';
 
 /**
@@ -40,6 +42,9 @@ export interface CornerPlan {
   close: number;
   /** Sounds a second, and at once, that a page plays and sends (server/toyTables.mjs takes as many) */
   most: readonly [number, number];
+  /** Which of the stage's lamps go up for you (toys/hallLight.ts), and how tall you are at it (m) */
+  lamps: readonly number[];
+  tall: number;
   /** Of the café's own: what makes room, and within how many m of its middle */
   takes: (corners: readonly THREE.Vector3[]) => boolean;
   reach: number;
@@ -96,6 +101,7 @@ export abstract class Corner<L extends CornerLook> implements Table {
   /** Where the view is now */
   private readonly eye = new THREE.Vector3();
   private gone = false;
+  private readonly light: Asks;
 
   constructor(protected readonly b: KickerPlace, protected readonly deps: PlayDeps, private readonly plan: CornerPlan) {
     this.way = new Way({ x: b.x, z: b.z, yaw: b.yaw, half: plan.half }, plan.at, plan.by);
@@ -105,6 +111,8 @@ export abstract class Corner<L extends CornerLook> implements Table {
     this.root.updateMatrixWorld(true);
     this.inv.copy(this.root.matrixWorld).invert();
     this.room = new Room(this.root, plan.reach, plan.takes);
+    const at = _v.set(plan.at[0], 0, plan.at[1]).applyMatrix4(this.root.matrixWorld);
+    this.light = { lamps: plan.lamps, x: at.x, y: at.y, z: at.z, tall: plan.tall };
     deps.group.add(this.root);
     band.come();
   }
@@ -320,11 +328,12 @@ export abstract class Corner<L extends CornerLook> implements Table {
     if (!scene) return;
     this.room.find(scene);
     const mesh = this.room.mesh;
-    if (mesh && mesh.material !== this.lookOf) {
+    if (mesh) hallLight.here(mesh);
+    if (mesh && plainOf(mesh.material as THREE.Material) !== this.lookOf) {
       // The café's rooms are drawn another way than ours are made for: once more, out of the whole of it.
       this.ours = false;
       this.room.out(false);
-      this.lookOf = mesh.material as THREE.Material;
+      this.lookOf = plainOf(mesh.material as THREE.Material);
       this.making = this.build(mesh, new THREE.Matrix4().multiplyMatrices(this.inv, mesh.matrixWorld));
     } else if (this.look) {
       this.ours = true;
@@ -359,6 +368,8 @@ export abstract class Corner<L extends CornerLook> implements Table {
     for (const n of this.hears.come(now)) this.sounds(n, n.at - now);
     for (const n of this.hears.due(now + AHEAD)) this.falls(n, n.at);
     audience.step(now, dt);
+    hallLight.ask(this, this.who ? this.light : null);
+    hallLight.step(now, dt, camera, this.deps);
     const show = !!this.look && this.ours && this.room.there;
     this.root.visible = show;
     this.frame(dt, now, show);
@@ -368,6 +379,8 @@ export abstract class Corner<L extends CornerLook> implements Table {
     this.gone = true;
     if (this.who) this.rest();
     audience.leaves(this, 0);
+    hallLight.ask(this, null);
+    hallLight.out();
     this.room.out(false);
     this.making?.dispose();
     this.look?.dispose();

@@ -39,7 +39,10 @@ export interface PlayDeps {
   low: () => boolean;
   /** Looking up and down is turned round (the settings): a hand that goes with it isn't */
   inverted: () => boolean;
+  /** Two real lights, for this frame: where they hang, their colour, how strong each (cd) and how far they reach (world/keet.ts lend) */
+  lamps?: Lend;
 }
+export type Lend = (at: readonly THREE.Vector3[], colour: THREE.Color, cd: readonly number[], reach: number) => void;
 
 /** A game at its place. */
 export interface Table {
@@ -133,6 +136,7 @@ export class Play {
   compile: (root: THREE.Object3D) => Promise<unknown> = async () => {};
   low: () => boolean = () => false;
   inverted: () => boolean = () => false;
+  lamps: Lend = () => {};
   /** Your own figure, which a game films, is made */
   ready: () => void = () => {};
   private made = new Set<Table>();
@@ -261,6 +265,7 @@ export class Play {
     const deps: PlayDeps = {
       group: this.group, me: () => this.me(), together: () => this.together(), send: (m) => this.send(m), scene: () => this.scene(),
       free: (x, z, floor) => this.world.boxFree(x, z, 0, 0.27, 0.27, floor + 0.35, floor + 1.7), compile: (root) => this.compile(root), low: () => this.low(), inverted: () => this.inverted(),
+      lamps: (...a) => this.lamps(...a),
     };
     const t = await s.make(deps).catch(() => null);
     if (!t) return void this.tables.delete(s.id); // no net just now: again the next time round

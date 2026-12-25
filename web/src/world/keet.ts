@@ -190,6 +190,7 @@ export class KeetLife {
   inside = false;
 
   private lightsOn = false;
+  private lent = false;
   /** Its look on Medium and up (world/cafeLook.ts): fetched and made the first time the eye is within DRESS metres of it */
   private look: CafeLook | null = null;
   private terrace: CafeTerrace | null = null;
@@ -219,6 +220,21 @@ export class KeetLife {
     }
   }
 
+  /**
+   * The two lights for another place, for this frame, while nobody is in this café: over whoever plays on the Sparrenhof's
+   * stage (toys/hallLight.ts). `cd`: how strong each is; the next `update` has them back.
+   */
+  lend(at: readonly THREE.Vector3[], colour: THREE.Color, cd: readonly number[], reach: number): void {
+    if (!this.lightsOn || this.inside || !this.frame) return;
+    this.lent = true;
+    this.lights.forEach((l, i) => {
+      l.position.copy(at[i]);
+      l.color.copy(colour);
+      l.intensity = cd[i];
+      l.distance = reach;
+    });
+  }
+
   /** The café's rooms are in (main.ts): its sounds' samples are made now, in idle time; how to give them their look later. */
   roomsIn(renderer: THREE.WebGLRenderer, prepare: (o: THREE.Object3D) => Promise<unknown>, world: World): void {
     prepareCafeSounds();
@@ -242,12 +258,23 @@ export class KeetLife {
     return out.set(o[0] + u * c + v * s, floor + h, o[1] - u * s + v * c);
   }
 
+  /** The two lights over its bar and its pool table. */
+  private home(): void {
+    this.lent = false;
+    LAMPS.forEach(([u, h, v], i) => {
+      const l = this.lights[i];
+      this.at(u, h, v, l.position);
+      l.color.set(LAMP_COLOR);
+      l.distance = LAMP_REACH;
+    });
+  }
+
   /** The café's walk-in is in (main.ts): its frame, its glass, and the patch of light before it (`ground`: the height there). */
   async attach(keet: WalkIn, scene: THREE.Scene, ground: (x: number, z: number, from: number) => number, people: { cafeIn(cafe: number): boolean }): Promise<void> {
     const shell = (await import('../data/keet_shell.json')).default as unknown as { frame: { o: number[]; a: number; floor: number } };
     this.keet = keet;
     this.frame = shell.frame;
-    LAMPS.forEach(([u, h, v], i) => this.at(u, h, v, this.lights[i].position));
+    this.home();
     const spot = ([u, h, v]: [number, number, number]) => this.at(u, h, v, new THREE.Vector3());
     const [o, sin, cos] = [shell.frame.o, Math.sin(shell.frame.a), Math.cos(shell.frame.a)];
     // The ear in the café's frame: the front room and the toilets lie beyond the bar room's walls (v 7.67 and 17.2).
@@ -303,6 +330,7 @@ export class KeetLife {
   /** Each frame: the eye, the night (0 to 1, world/mood.ts), and whether this preset may have the patch (Medium and up, no phone). */
   update(dt: number, eye: THREE.Vector3, night: number, fine: boolean): void {
     if (!this.frame) return;
+    if (this.lent) this.home();
     const inside = !!this.keet?.contains(eye.x, eye.z) && eye.y < this.frame.floor + 4;
     this.inside = inside;
     this.sounds.update(dt, inside, eye, () => !!this.people?.cafeIn(1));

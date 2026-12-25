@@ -89,7 +89,7 @@ export class KeyCorner extends Corner<KeyLook> {
     super(b, deps, {
       kind: 'keys', half: [KEYS_EDGE[0] + 0.3, KEYS_EDGE[1] + 0.13], at: STAND, by: STAND,
       out: [STAND, [STAND[0], 0.66], [-0.1, -0.75], [-0.6, -0.75], [0.5, -0.75], [0.95, 0.4], [-1, 0.4]],
-      eye: EYE, fov: 49, tilt: -1.1, close: 1, most: [30, 28], takes: inKeys, reach: 0.7,
+      eye: EYE, fov: 49, tilt: -1.1, close: 1, most: [30, 28], lamps: [2, 3], tall: 1.74, takes: inKeys, reach: 0.7,
     });
     const at = new THREE.Vector3(0, 0.88, 0).applyMatrix4(this.root.matrixWorld);
     this.at = { x: at.x, y: at.y, z: at.z };

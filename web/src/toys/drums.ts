@@ -59,7 +59,7 @@ export class DrumCorner extends Corner<DrumLook> {
   constructor(b: KickerPlace, deps: PlayDeps) {
     super(b, deps, {
       kind: 'drums', half: [DRUMS_EDGE[0] + 0.3, DRUMS_EDGE[1] + 0.13], at: STOOL, by: [0.02, 0.68], out: OUT,
-      eye: EYE, fov: 72, tilt: -0.78, close: 1.1, most: [24, 14], takes: inKit, reach: 1,
+      eye: EYE, fov: 72, tilt: -0.78, close: 1.1, most: [24, 14], lamps: [1, 2], tall: 1.36, takes: inKit, reach: 1,
     });
     try {
       const kept = Number(localStorage.getItem(KEEP) ?? 0);

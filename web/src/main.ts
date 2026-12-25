@@ -6165,6 +6165,7 @@ async function buildVillage(): Promise<void> {
     toys.play.compile = (root) => precompile(root);
     toys.play.low = () => quality === 'low';
     toys.play.inverted = () => player.invertY;
+    toys.play.lamps = (...a) => keetLife.lend(...a);
     toys.play.ready = () => footCam.ready();
     villagers.seatBusy = (x, z) => !!toys?.rest.sitAt(x, z);
     toys.onBounce = (speed) => rumble(Math.min(0.5, speed / 14), Math.min(0.5, speed / 12), 90);
