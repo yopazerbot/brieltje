@@ -116,9 +116,11 @@ def front(door):
 
 
 def blunt(ring, stays, lost):
-    """The outline without its points and thin tails: each ends square, END m wide. `stays(x, z)`: a point there is left
-    as it is; `lost(piece)`: whether that piece may not go."""
+    """The outline without its points and thin tails: each ends square, END m wide (a strip narrower than that all along, its
+    own width). `stays(x, z)`: a point there is left as it is; `lost(piece)`: whether that piece may not go."""
     out = ring
+    box = list(Polygon(ring).minimum_rotated_rectangle.exterior.coords)
+    wide = min(END, 0.95 * math.dist(box[0], box[1]), 0.95 * math.dist(box[1], box[2]))
     for _ in range(12):
         way, n, done = math.copysign(1, turning(out)), len(out), True
 
@@ -152,7 +154,7 @@ def blunt(ring, stays, lost):
                 (r, by), (l, back) = along([at(int(tail)), *rest], step * 0.05), along([at(0), *rest[::-1]], step * 0.05)
                 if by + back > len(rest) - 2:
                     break
-                if math.dist(l, r) < END:
+                if math.dist(l, r) < wide:
                     continue
                 new = [cm(r), *rest[by : len(rest) - back], cm(l)]
                 new = [p for k, p in enumerate(new) if math.dist(p, new[(k + 1) % len(new)]) > 0.02]
