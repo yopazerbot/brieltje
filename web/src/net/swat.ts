@@ -253,6 +253,17 @@ const ONE_HAND = { down: 1.2 };
  */
 const SQUARE = { share: 0.75, low: 0.6, mid: 1.5 };
 /**
+ * A long gun on the run, not aiming and not firing: across the chest, as people run with one (Yoshi, 25 Dec 2026: "arm
+ * movement ... also when they are holding things"; it stayed straight out in front with the left arm stretched, 31 degrees
+ * from straight). The barrel `round` rad to the left and `up` rad over level, its grip `aside`, `down` and `ahead` m from the
+ * right shoulder, the chest turned aside only `twist` of what it is behind a gun held to the shoulder; the right elbow out
+ * (`elbow`: m to the side, up, ahead of the shoulder, where it points), so that the stock passes under the forearm. At a jog `jog` of the way.
+ * Up at once to aim or fire, as from low (CARRY). The bazooka stays on its shoulder.
+ */
+const PORT = { round: 0.8, up: 0.55, aside: -0.08, down: 0.25, ahead: 0.25, twist: 0.35, elbow: [0.6, -0.1, -0.35], jog: 0.95, ease: 8 };
+/** The chest turned aside behind a long gun, so that the left arm reaches (rad; the shotgun's pump lies furthest out). The head turns back, `neck` of it in the neck: the eyes stay on the mark. */
+const ASIDE = { gun: 0.55, shotgun: 0.85, neck: 0.5 };
+/**
  * Leaning, as the third-person games do it (an additive on the clips, the feet left where they are): into a bend the
  * whole body by `share` of what a runner's balance asks (atan(speed x turn / g)), up to `bend` rad, turned about the
  * ground between the feet as a runner leans, so a planted foot stays put (turned about the hips the feet swung out up
@@ -1206,6 +1217,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
   // What the body does with its speed, and what that does to the arms and to a long gun in them (net/armWeight.ts)
   const pulls = new Pulls(), hangs = [new Hang(1), new Hang(-1)], heft = new Heft();
   let looseW = 0; // how much the arms are free to go along
+  let portW = 0; // PORT: how far a long gun is across the chest
   let gunSwing = 0; // SQUARE: how far the shoulders are turned with a long gun in the hands (rad, to the left): it goes with them
   const leftArm = [arms.l.upper, arms.l.lower, arms.l.wrist];
   const freeArm = leftArm.map(() => new THREE.Quaternion()); // ONE_HAND: the left arm as the clip had it
@@ -1587,7 +1599,8 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
   let glanceYaw = 0;
   let noticeW = 0; // NOTICE: how much the head is turned to someone
   let reloadW = 0; // RELOAD: how much the reload pose shows
-  const reloadS = { w: 0, v: 0 }, aimS = { w: 0, v: 0 }, crouchS = { w: 0, v: 0 }, lowS = { w: 0, v: 0 }; // POSE, CARRY: the weights' state
+  const reloadS = { w: 0, v: 0 }, aimS = { w: 0, v: 0 }, crouchS = { w: 0, v: 0 }, lowS = { w: 0, v: 0 }, portS = { w: 0, v: 0 }; // POSE, CARRY, PORT: the weights' state
+  const flatFwd = new THREE.Vector3(), flatSide = new THREE.Vector3(); // the way they face and to their right, level
   const footToe = new THREE.Vector3(); // FOOTING: where a foot's toes are
   const footWay = new THREE.Vector3(); // FOOTING: the way they move, flat
   let wayWas = NaN; // STAIRS: which way that was a frame ago (a yaw), and how it bends (rad for each m)
@@ -3606,12 +3619,16 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       const heavy = long && alive && !riding ? lowW * (1 - reloadW) : 0;
       if (heavy > 0.001) heft.step(dt, pulls, KILOS[held ?? p.weapon] ?? 1);
       else heft.afresh();
+      portW = settle(portS, long && alive && !riding && shownGun !== guns.get('bazooka') ? Math.min(1, jogs * PORT.jog + runs) : 0, PORT.ease, dt);
+      const across = portW * heavy;
       const free = Math.max(one, swapW) * (1 - throwW); // the left hand off the gun: ONE_HAND, or changing guns (SWAP); throwing, it throws (THROW)
-      const aimNow = Math.max(-1.4, pitch + recoil.up + (-(long ? CARRY.long : CARRY.pistol + (ONE_HAND.down - CARRY.pistol) * one) - pitch) * lowW - SWAP.tip * swapW + heft.tip * heavy);
+      const aimNow = Math.max(-1.4, pitch + recoil.up + (-(long ? CARRY.long - (CARRY.long + PORT.up) * portW : CARRY.pistol + (ONE_HAND.down - CARRY.pistol) * one) - pitch) * lowW - SWAP.tip * swapW + heft.tip * heavy);
       const aim = aimNow + (RELOAD.pitch - aimNow) * reloadW; // RELOAD: in front of the chest
       // Aiming frame: barrel where they look, `side` to their right, `upAxis` the top of the gun.
       barrel.set(0, 0, -1).applyQuaternion(rootQ).setY(0).normalize();
-      if (heavy > 0.001) barrel.applyAxisAngle(UP, (heft.round + gunSwing) * heavy);
+      flatFwd.copy(barrel);
+      flatSide.crossVectors(barrel, UP).normalize();
+      if (heavy > 0.001) barrel.applyAxisAngle(UP, (heft.round + gunSwing + PORT.round * portW) * heavy);
       side.crossVectors(barrel, UP).normalize();
       barrel.multiplyScalar(Math.cos(aim)).setY(Math.sin(aim));
       upAxis.crossVectors(side, barrel).normalize();
@@ -3627,8 +3644,9 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       back.copy(barrel).negate();
 
       // Upper body: lean with the aim, and for a long gun turn the chest so the left shoulder comes forward.
-      q.setFromAxisAngle(side, (pitch + recoil.up) * (1 - lowW) * 0.25 + recoil.lean);
-      if (long) q.multiply(_p.setFromAxisAngle(UP, (held ?? p.weapon) === 'shotgun' ? -0.85 : -0.55)); // its pump lies furthest out
+      q.setFromAxisAngle(flatSide, (pitch + recoil.up) * (1 - lowW) * 0.25 + recoil.lean);
+      const aside = long ? ((held ?? p.weapon) === 'shotgun' ? ASIDE.shotgun : ASIDE.gun) * (1 + (PORT.twist - 1) * across) : 0; // ASIDE
+      if (long) q.multiply(_p.setFromAxisAngle(UP, -aside));
       if (heavy > 0.001) q.premultiply(_p.setFromAxisAngle(UP, heft.round * heavy * 0.6)); // the chest stays behind with it
       if (recoil.turn > 1e-4) q.multiply(_p.setFromAxisAngle(UP, -recoil.turn)); // the butt pushes the right shoulder back (net/recoil.ts)
       if (throwW > 0) {
@@ -3640,6 +3658,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       }
       chest.getWorldQuaternion(_q);
       chest.quaternion.multiply(_q.clone().invert().multiply(q).multiply(_q));
+      if (aside > 0.001) rotateWorld(neck, UP, aside * ASIDE.neck), rotateWorld(head, UP, aside * (1 - ASIDE.neck));
       chest.updateMatrixWorld(true);
 
       // Place the gun: long guns with the butt in the right shoulder, the pistol held out in
@@ -3649,6 +3668,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       if (shownGun === guns.get('bazooka')) gunAt.copy(shoulder).addScaledVector(upAxis, 0.05).addScaledVector(barrel, 0.27).addScaledVector(side, 0.01);
       else if (long) gunAt.copy(shoulder).addScaledVector(side, -0.05).addScaledVector(upAxis, -0.02).addScaledVector(barrel, box.max.z + BUTT);
       else gunAt.copy(shoulder).addScaledVector(side, -0.16).addScaledVector(upAxis, 0.03).addScaledVector(barrel, 0.5 - CARRY.in * lowW - RELOAD.in * reloadW);
+      if (across > 0.001) gunAt.lerp(v2.copy(shoulder).addScaledVector(flatSide, PORT.aside).addScaledVector(UP, -PORT.down).addScaledVector(flatFwd, PORT.ahead), across);
       gunAt.addScaledVector(barrel, -recoil.push);
       gunAt.addScaledVector(UP, Math.cos(phase * Math.PI * 4) * 0.008 * go * (1 - 0.6 * aimW)); // carried along with each step
       if (heavy > 0.001) gunAt.addScaledVector(UP, (heft.up - Math.cos(phase * Math.PI * 4 - 0.9) * 0.012 * (jogs + runs)) * heavy).addScaledVector(side, heft.aside * heavy);
@@ -3678,7 +3698,8 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
         else f.bone.quaternion.copy(want);
       }
       target.copy(gunAt).add(gripOffsets[0]);
-      pole.copy(shoulder).addScaledVector(UP, -0.5).addScaledVector(side, 0.35).addScaledVector(back, 0.2);
+      pole.copy(shoulder).addScaledVector(UP, -0.5).addScaledVector(across > 0.001 ? flatSide : side, 0.35).addScaledVector(across > 0.001 ? flatFwd : barrel, -0.2);
+      if (across > 0.001) pole.lerp(v2.copy(shoulder).addScaledVector(flatSide, PORT.elbow[0]).addScaledVector(UP, PORT.elbow[1]).addScaledVector(flatFwd, PORT.elbow[2]), across);
       reach(arms.r.upper, arms.r.lower, arms.r.wrist, target, pole, ARM_SOFT);
       alignHand(arms.r.wrist, gripFrame, anchors.right.turn);
       // On a horse the pistol is held in the right hand alone: the left keeps the reins.
@@ -3712,7 +3733,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
         if (reloadW > 0.5 && reloadR > out && reloadR < home && (held ?? p.weapon) !== 'shotgun') mag.position.add(shownGun.worldToLocal(v2.copy(target))).sub(shownGun.worldToLocal(v.copy(wayPts[1])));
       }
       const left = worldPos(arms.l.upper, new THREE.Vector3());
-      pole.copy(left).addScaledVector(UP, -0.5).addScaledVector(side, -0.3).addScaledVector(back, 0.1);
+      pole.copy(left).addScaledVector(UP, -0.5).addScaledVector(across > 0.001 ? flatSide : side, -0.3).addScaledVector(across > 0.001 ? flatFwd : barrel, -0.1);
       if (throwW > 0.001) {
         // THROW: over and behind the shoulder, out ahead and up, down across the body; the elbow out to the side.
         throwF.set(0, 0, -1).applyQuaternion(rootQ).setY(0).normalize();
