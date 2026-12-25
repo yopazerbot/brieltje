@@ -271,7 +271,7 @@ const TWIG: Record<Kind, string> = {
   [Kind.Poplar]: '#5b5850',
   [Kind.Spruce]: '#56504a',
   [Kind.Fruit]: '#5a5148',
-  [Kind.Magnolia]: '#6a655b',
+  [Kind.Magnolia]: '#5c564c',
 };
 
 /** The light and shade inside a crown: dark deep in it, a little darker underneath; `open` how much light gets in. */
@@ -481,20 +481,20 @@ function magnoliaCrown(seed: number, far: boolean): CardCrown {
     // Broad from low down, a flat dome on top.
     const g: Growth = { rand, inside: (p) => Math.pow(Math.hypot(p.x, p.z) / 0.96, 2.2) + Math.pow(Math.abs(p.y) / h, 3) <= 1 };
     const stem = shoot(g, v3(0, FORK[kind] - 0.12, 0), v3(0.05, 1, 0.02), 0.26, 0.0225, 0.017, 3, 0.05, 0.05, 0); // thicker than its trunk, which stands inside it
-    const limbs = fork(g, stem, { count: 7, from: 0.36, angle: [1.15, 0.3], length: [1.3, 1.3], steps: 8, wander: 0.24, tropism: 0.06, thick: 0.56, tip: 0.0024, fill: 1.02 });
-    const branches = limbs.flatMap((s) => fork(g, s, { count: 6, from: 0.16, angle: [1.0, 0.5], length: [0.62, 0.28], steps: 4, wander: 0.27, tropism: 0.08, thick: 0.56, tip: 0.0021, fill: 1.03 }));
-    const ends = branches.flatMap((s) => fork(g, s, { count: 5, from: 0.22, angle: [0.95, 0.5], length: [0.3, 0.16], steps: 2, wander: 0.17, tropism: 0.22, thick: 0.6, tip: 0.0014, fill: 1.06 }));
-    const small = ends.flatMap((s) => fork(g, s, { count: rand() < 0.35 ? 2 : 1, from: 0.3, angle: [0.9, 0.6], length: [0.11, 0.07], steps: 1, wander: 0.1, tropism: 0.4, thick: 0.75, tip: 0.0012, fill: 1.2 }));
+    const limbs = fork(g, stem, { count: 7, from: 0.36, angle: [1.15, 0.3], length: [1.3, 1.3], steps: 12, wander: 0.2, tropism: 0.045, thick: 0.56, tip: 0.0012, fill: 1.02 });
+    const branches = limbs.flatMap((s) => fork(g, s, { count: 7, from: 0.14, angle: [1.05, 0.55], length: [0.62, 0.22], steps: 5, wander: 0.26, tropism: 0.07, thick: 0.52, tip: 0.0009, fill: 1.03 }));
+    const ends = branches.flatMap((s) => fork(g, s, { count: 4, from: 0.18, angle: [0.95, 0.5], length: [0.3, 0.15], steps: 3, wander: 0.24, tropism: 0.13, thick: 0.58, tip: 0.0007, fill: 1.06 }));
+    const small = ends.flatMap((s) => fork(g, s, { count: 3, from: 0.12, angle: [0.95, 0.6], length: [0.12, 0.06], steps: 1, wander: 0.12, tropism: 0.36, thick: 0.8, tip: 0.0006, fill: 1.2 }));
     // The buds: a shoot's last finger's length swells and comes to a point.
     for (const s of [...limbs, ...branches, ...ends, ...small]) {
-      const n = s.points.length;
-      const way = s.points[n - 1].clone().sub(s.points[n - 2]).normalize();
-      const at = s.points[n - 1].clone();
+      const n = s.points.length - 1;
       const size = 0.75 + rand() * 0.5;
-      s.points.push(at.clone().addScaledVector(way, 0.0045 * size), at.clone().addScaledVector(way, 0.0125 * size));
-      s.radii.push(0.0025 * size, 0.0003);
+      const long = Math.min(0.5, (0.009 * size) / s.points[n].distanceTo(s.points[n - 1]));
+      const belly = s.points[n].clone().lerp(s.points[n - 1], long);
+      s.points.splice(n, 0, belly);
+      s.radii.splice(n, 1, 0.00135 * size, 0.0001);
     }
-    return { h, shape: ellipsoid(h), wood: [stem, ...limbs, ...branches, ...ends, ...small], bark: new THREE.Color('#847c6e'), barkU: SMOOTH, thin: 0.006 };
+    return { h, shape: ellipsoid(h), wood: [stem, ...limbs, ...branches, ...ends, ...small], bark: new THREE.Color('#6f675b'), barkU: SMOOTH, thin: 0.006 };
   });
   const rand = random(seed + 7);
   const shape = d.shape;
@@ -517,7 +517,7 @@ function magnoliaCrown(seed: number, far: boolean): CardCrown {
   for (const s of d.wood) {
     const tip = s.points[s.points.length - 1];
     if (s.level === 2) {
-      twigsOn(twigs, s, far ? [0.35, 0.95] : [0.62, 1], far ? 0.42 : 0.13, kind, twigRect, d, rand, 0.2, 0.3);
+      twigsOn(twigs, s, far ? [0.35, 0.95] : [1], far ? 0.42 : 0.1, kind, twigRect, d, rand, 0.2, 0.3);
       clump(tip, far ? 2 : 1);
       clump(onShoot(s, 0.5).at, 1);
     } else if (s.level === 3 && !far) clump(tip, 1);

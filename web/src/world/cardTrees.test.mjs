@@ -29,7 +29,7 @@ test('every kind of crown is finite, within its triangle budget, its cards insid
     // A near crown's wood down to its branchlets (drawn within some sixty metres); a far one's limbs only, or none. A magnolia
     // (a model's own tree, one or two in all) has real shoots with their buds where the others have cards of twigs.
     if (!far) assert.ok(branches, `kind ${kind} has branches`);
-    if (branches) assert.ok(finite(branches, 'position') && branches.index.count / 3 <= (far ? 320 : kind === Kind.Magnolia ? 13000 : 5000), `kind ${kind} ${far ? 'far' : 'near'}: ${branches.index.count / 3} wood triangles`);
+    if (branches) assert.ok(finite(branches, 'position') && branches.index.count / 3 <= (far ? 320 : kind === Kind.Magnolia ? 15000 : 5000), `kind ${kind} ${far ? 'far' : 'near'}: ${branches.index.count / 3} wood triangles`);
   }
 });
 
@@ -64,7 +64,7 @@ test('every crown that loses its leaves has bare twig cards within its outline, 
       continue;
     }
     const triangles = twigs.index.count / 3;
-    assert.ok(triangles >= (far ? 40 : 100) && triangles <= (far ? 280 : 1000), `kind ${kind} ${far ? 'far' : 'near'}: ${triangles} twig triangles`);
+    assert.ok(triangles >= (far ? 40 : kind === Kind.Magnolia ? 60 : 100) && triangles <= (far ? 280 : 1000), `kind ${kind} ${far ? 'far' : 'near'}: ${triangles} twig triangles`);
     for (const name of ['position', 'normal', 'uv', 'color']) assert.ok(finite(twigs, name), `${name} of kind ${kind}`);
     assert.ok([...twigs.getAttribute('uv').array].every((u) => u >= 0 && u <= 1));
     // The bare crown keeps about the leafy one's size: not past it by more than a little, not shrunk to a third.
