@@ -93,8 +93,8 @@ test('nothing through the house from behind: a window that turns its back to you
 
 test('a mirror shows out of doors only through an opening that is really seen in it', () => {
   // The home stands at (10, 20). A camera behind a small mirror on the front wall of the first room, looking in: it takes in no more than the glass.
-  const behind = (u) => {
-    const cam = new THREE.PerspectiveCamera(17, 1, 0.1, 300);
+  const behind = (u, wide = 17) => {
+    const cam = new THREE.PerspectiveCamera(wide, 1, 0.1, 300);
     cam.position.set(10 + u, 1.6, 20 - 2);
     cam.rotation.y = Math.PI;
     cam.updateMatrixWorld();
@@ -104,9 +104,8 @@ test('a mirror shows out of doors only through an opening that is really seen in
   assert.equal(home(ajar).mirror(0, behind(1)), false, 'the back window lies in line, a wall before it');
   assert.equal(home(ajar).mirror(0, behind(6.45)), true, 'through the open door');
   assert.equal(home(shut).mirror(0, behind(6.45)), false, 'the door is shut');
-  const satin = OPENINGS.map((o, i) => (i === 2 ? [...o, 0.2] : o));
-  const behindSatin = new Glimpses(satin, MIDDLES.map(([u, d]) => [u, 1.5, d]), new THREE.Vector3(10, 0, 20), [1, 0], [0, 1], ajar);
-  assert.equal(behindSatin.mirror(0, behind(6.45)), false, 'the back window is of satin glass');
+  assert.equal(home(ajar).mirror(0, behind(5.45, 8)), false, 'the open door lies just beside what the glass shows');
+  assert.equal(home(ajar).mirror(0, behind(5.7, 8)), true, 'and here its edge is in it');
   // Its picture has the rooms as they show in the glass, until the next frame stands the eye anew.
   const g = home(ajar), cam = behind(6.45);
   g.stand(new THREE.Vector3(16.45, 1.6, 22), 6.45, 2, 0);

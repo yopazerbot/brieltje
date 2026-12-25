@@ -22,15 +22,15 @@ const SAME = 0.3;
 /** Openings one behind the other */
 const DEEP = 5;
 
-/** The rectangle of opening `o` on the screen, or null when it lies behind the eye. `clip`: from (u, height, d) to the screen, before the division (a matrix's 16 numbers). */
-function onScreen(o: Opening, clip: ArrayLike<number>): Frame | null {
+/** The rectangle of opening `o` and `round` metres about it on the screen, or null when it lies behind the eye. `clip`: from (u, height, d) to the screen, before the division (a matrix's 16 numbers). */
+function onScreen(o: Opening, clip: ArrayLike<number>, round: number): Frame | null {
   const [, , u0, d0, u1, d1, y0, y1] = o;
   const long = Math.hypot(u1 - u0, d1 - d0) || 1;
-  const eu = ((u1 - u0) / long) * ROUND, ed = ((d1 - d0) / long) * ROUND;
+  const eu = ((u1 - u0) / long) * round, ed = ((d1 - d0) / long) * round;
   const f: Frame = [Infinity, Infinity, -Infinity, -Infinity];
   let before = 0;
   for (let i = 0; i < 4; i++) {
-    const u = i & 1 ? u1 + eu : u0 - eu, d = i & 1 ? d1 + ed : d0 - ed, y = i & 2 ? y1 + ROUND : y0 - ROUND;
+    const u = i & 1 ? u1 + eu : u0 - eu, d = i & 1 ? d1 + ed : d0 - ed, y = i & 2 ? y1 + round : y0 - round;
     const w = clip[3] * u + clip[7] * y + clip[11] * d + clip[15];
     if (w < 0.05) continue;
     before++;
@@ -45,16 +45,16 @@ function onScreen(o: Opening, clip: ArrayLike<number>): Frame | null {
 
 /**
  * For each room the rectangle it shows in, or null: seen from (u, d) in room `from` (-1: outside). `middles`, `open` as in
- * roomsSeen (world/cafeRoomsSight.ts), `clip` as above. Goes into `out`; its last, after the rooms', is out of doors.
+ * roomsSeen (world/cafeRoomsSight.ts), `clip` and `round` as above. Goes into `out`; its last, after the rooms', is out of doors.
  */
-export function framesSeen(openings: readonly Opening[], middles: readonly (readonly number[])[], from: number, u: number, d: number, open: (door: string) => boolean, clip: ArrayLike<number>, out: (Frame | null)[]): (Frame | null)[] {
+export function framesSeen(openings: readonly Opening[], middles: readonly (readonly number[])[], from: number, u: number, d: number, open: (door: string) => boolean, clip: ArrayLike<number>, out: (Frame | null)[], round = ROUND): (Frame | null)[] {
   out.length = middles.length;
   out.fill(null);
   let outside: Frame | null = null;
   if (from >= 0) out[from] = WHOLE;
   else outside = WHOLE;
   const near = openings.map((o) => distance(o[2] - u, o[3] - d, o[4] - u, o[5] - d) < NEAR);
-  const on = openings.map((o, i) => (near[i] ? WHOLE : onScreen(o, clip)));
+  const on = openings.map((o, i) => (near[i] ? WHOLE : onScreen(o, clip, round)));
   const queue: [number, Frame, number, number][] = [[from, WHOLE, -1, 0]];
   for (let q = 0; q < queue.length; q++) {
     const [room, seen, came, depth] = queue[q];
@@ -62,7 +62,6 @@ export function framesSeen(openings: readonly Opening[], middles: readonly (read
       const o = openings[i], r = on[i];
       if (!r || i === came || (o[0] !== room && o[1] !== room) || (!o[9] && !open(o[8]))) continue;
       const to = o[0] === room ? o[1] : o[0];
-      if (to < 0 && o[10]) continue; // satin glass shows its light, never what is out of doors
       if (room < 0 && !near[i] && !faces(o, middles[to], u, d)) continue;
       const x0 = Math.max(seen[0], r[0]), y0 = Math.max(seen[1], r[1]), x1 = Math.min(seen[2], r[2]), y1 = Math.min(seen[3], r[3]);
       if (x0 >= x1 || y0 >= y1) continue;
@@ -98,6 +97,7 @@ export class Glimpses {
   /** A mirror's picture this frame: where its camera stands behind the glass, and the rooms as they show in it */
   private readonly glass = new THREE.Vector3(Number.NaN, 0, 0);
   private readonly inGlass: (Frame | null)[] = [];
+  private readonly bare: (Frame | null)[] = [];
 
   constructor(openings: readonly Opening[], seen: readonly (readonly number[])[], corner: THREE.Vector3, u: readonly number[], d: readonly number[], open: (door: string) => boolean) {
     this.openings = openings;
@@ -134,7 +134,9 @@ export class Glimpses {
     const at = this.glass.setFromMatrixPosition(camera.matrixWorld).clone().applyMatrix4(this.crop.copy(this.place).invert());
     this.clip.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).multiply(this.place);
     framesSeen(this.openings, this.middles, room, at.x, at.z, this.open, this.clip.elements, this.inGlass);
-    return !!this.inGlass[this.middles.length];
+    const out = this.middles.length;
+    // Whether the street does goes by the openings' own edges: with what stands about them, a door just beside the glass drew all of it.
+    return !!this.inGlass[out] && !!framesSeen(this.openings, this.middles, room, at.x, at.z, this.open, this.clip.elements, this.bare, 0)[out];
   }
 
   /** The camera to look up the cells of what stands in `room` with, in picture `n` (renderer.info.render.frame) that `camera` takes. */
