@@ -9,7 +9,7 @@
 //   node tools/dev/carpeople_mp.mjs --url http://localhost:5461/ --ports 9725,9726 [--out <folder>]
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { launch, localOnly, options } from './cdp.mjs';
+import { landed, launch, localOnly, options } from './cdp.mjs';
 
 const o = options({ url: 'http://localhost:5461/', ports: '9725,9726', out: '' });
 localOnly(o.url, '--url'); // two players join and drive: a throwaway server on this computer only
@@ -108,6 +108,7 @@ const out = async (b) => {
 };
 
 try {
+  await landed(alice, bob);
   ok('Alice drives the Model Y', await getIn(alice, 'tesla', false));
   ok('Bob rides along', await getIn(bob, 'tesla', true));
   await alice.sleep(2000);

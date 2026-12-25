@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readdirSync, readFileSync } from 'node:fs';
 import test from 'node:test';
 import { Game } from './game.mjs';
 
@@ -41,6 +42,24 @@ test('a rifle\'s tracer within reach is passed on', () => {
   const out = shot('anna', anna, { w: 'rifle', tx: 45, ty: 2, tz: 30 });
   assert.equal(out.name, 'anna');
   assert.deepEqual([out.tx, out.ty, out.tz], [45, 2, 30]);
+});
+
+test('everybody hears a shot from the ground; from a drop by parachute nobody does, until the shooter has landed', () => {
+  const { game, player, shot } = setup();
+  const anna = player('anna');
+  player('bob');
+  assert.equal(shot('anna', anna, { w: 'rifle' })?.name, 'anna', 'on the ground: passed on (people run and duck by it, src/world/fright.ts)');
+  game.startDrop(anna, Date.now());
+  assert.equal(shot('anna', anna, { w: 'rifle' }), undefined, 'under the parachute: out of every fight, no shot either');
+  game.landed(anna, Date.now());
+  assert.equal(shot('anna', anna, { w: 'rifle' })?.name, 'anna', 'landed: passed on again');
+});
+
+test('a check with two players that shoots waits until they have landed, or takes the drop away', () => {
+  const dir = new URL('../../tools/dev/', import.meta.url);
+  const shoots = readdirSync(dir).filter((f) => f.endsWith('_mp.mjs')).map((f) => [f, readFileSync(new URL(f, dir), 'utf8')]).filter(([, text]) => text.includes('briel.fire()'));
+  assert.ok(shoots.length > 5);
+  for (const [f, text] of shoots) assert.match(text, /await landed\(|parachute: false/, `${f}: its shots would fall in the drop of the start, where the server passes none on`);
 });
 
 test('no tracer from a gun without one, past its reach, or from numbers that are none', () => {

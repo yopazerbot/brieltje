@@ -6,7 +6,7 @@
 //   node tools/dev/cafe_mp.mjs --url http://localhost:5742/ --ports 9926,9927 [--cafe sparrenhof|corner_cafe] [--out <folder>]
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { launch, localOnly, options } from './cdp.mjs';
+import { landed, launch, localOnly, options } from './cdp.mjs';
 
 const o = options({ url: 'http://localhost:5742/', ports: '9926,9927', out: '', quality: 'medium', cafe: 'sparrenhof' });
 localOnly(o.url, '--url'); // two players join: a throwaway server on this computer only
@@ -72,7 +72,7 @@ const tag = Math.random().toString(36).slice(2, 6);
 const [A, B] = [`alice${tag}`, `bob${tag}`]; // the server writes names in small letters
 const [alice, bob] = await Promise.all([player(pa, A), new Promise((r) => setTimeout(r, 4000)).then(() => player(pb, B))]);
 try {
-  for (const b of [alice, bob]) await b.waitFor('!briel.player.chute && briel.player.feet - briel.world.groundAt(briel.player.x, briel.player.z, briel.player.feet, 0.8).y < 0.1', 60000);
+  await landed(alice, bob);
   await Promise.all([alice, bob].map((b) => b.waitFor(`!!${cafe.it}?.drawn`, 180000)));
   // Its front door, the way in through it, and the window nearest to that door.
   const plan = await alice.evaluate(`(() => {

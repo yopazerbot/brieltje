@@ -202,6 +202,14 @@ export async function startGame(b, url, { phone = false, village = false, noAsk 
   if (village) await b.waitFor("briel.village() === 'ready'", 240000);
 }
 
+/** Said by a player's page: he stands on the ground. */
+export const LANDED = '!briel.player.chute && briel.player.feet - briel.world.groundAt(briel.player.x, briel.player.z, briel.player.feet, 0.8).y < 0.1';
+/**
+ * Waits until the players of these pages stand on the ground. A start in free play is a drop by parachute of some 20 s, and
+ * nobody shoots from one: the server passes no shot on from there. So a check of two players that shoots waits for this first.
+ */
+export const landed = (...pages) => Promise.all(pages.map((b) => b.waitFor(LANDED, 60000)));
+
 /**
  * Stop unless `url` points at this computer (localhost, 127.0.0.1 or [::1]). For the checks that change a server's state
  * (log in as the admin, make or revoke a home's code, make accounts, join as players): they must never run against

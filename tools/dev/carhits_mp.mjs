@@ -9,7 +9,7 @@
 //   node tools/dev/carhits_mp.mjs --url http://localhost:5461/ --ports 9725,9726 [--out <folder>]
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { launch, localOnly, options } from './cdp.mjs';
+import { landed, launch, localOnly, options } from './cdp.mjs';
 
 const o = options({ url: 'http://localhost:5461/', ports: '9725,9726', out: '' });
 localOnly(o.url, '--url'); // two players join and fight: a throwaway server on this computer only
@@ -113,6 +113,7 @@ const back = async () => { // Alice alive again after a death, and out of her st
 };
 
 try {
+  await landed(alice, bob);
   await alice.sleep(3000); // the start's spawn protection runs out
 
   // 1. The helicopter on its pad, Alice at the stick: Bob's shots hit the machine, never her; it smokes, burns and

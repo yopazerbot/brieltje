@@ -5,7 +5,7 @@
 //   node tools/dev/games_mp.mjs --url http://localhost:5742/ --ports 9926,9927 [--game darts|pool|kicker|drums|keys|party] [--quality medium] [--out <folder>]
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { launch, localOnly, options } from './cdp.mjs';
+import { landed, launch, localOnly, options } from './cdp.mjs';
 
 const o = options({ url: 'http://localhost:5742/', ports: '9926,9927', out: '', quality: 'medium', game: 'darts' });
 localOnly(o.url, '--url'); // two players join: a throwaway server on this computer only
@@ -615,7 +615,7 @@ const game = GAMES[o.game];
 if (!game) throw new Error(`--game is one of ${Object.keys(GAMES).join(', ')}`);
 const [alice, bob] = await Promise.all([player(pa, A, game.spawn), new Promise((r) => setTimeout(r, 4000)).then(() => player(pb, B, game.spawn))]);
 try {
-  for (const b of [alice, bob]) await b.waitFor('!briel.player.chute && briel.player.feet - briel.world.groundAt(briel.player.x, briel.player.z, briel.player.feet, 0.8).y < 0.1', 60000);
+  await landed(alice, bob);
   await Promise.all([['Alice', alice], ['Bob', bob]].map(([n, b]) => b.waitFor(`!!${game.cafe}?.drawn && !!briel.toys()`, 150000).catch(async (e) => {
     console.log(n, 'has', await b.evaluate(`JSON.stringify({ drawn: ${game.cafe}?.drawn, installed: ${game.cafe}?.installed, toys: !!briel.toys(), at: [briel.player.x, briel.player.feet, briel.player.z].map((v) => +v.toFixed(1)), play: document.body.className })`));
     throw e;

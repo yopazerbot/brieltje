@@ -1,8 +1,9 @@
 // People in a fright together (src/world/fright.ts), two players on a throwaway game server, through a dev server whose
-// proxy points at it (API_PORT=<server port> npx vite --port <n>), in Action, on the church square: Alice fires in the
-// air, and on Bob's page people run or duck too. Then all are back at their places on both pages.
+// proxy points at it (API_PORT=<server port> npx vite --port <n>), in Action, on the church square: once both have come
+// down (a start is a drop by parachute, and the server passes no shot on from one) Alice fires in the air, and on Bob's
+// page people run or duck too. Then all are back at their places on both pages.
 //   node tools/dev/scare_mp.mjs --url http://localhost:5461/ --ports 9725,9726
-import { launch, localOnly, options } from './cdp.mjs';
+import { LANDED, landed, launch, localOnly, options } from './cdp.mjs';
 
 const o = options({ url: 'http://localhost:5461/', ports: '9725,9726' });
 localOnly(o.url, '--url'); // two players join: a throwaway server on this computer only
@@ -36,11 +37,13 @@ async function player(port, name) {
 const FRIGHT = "JSON.stringify(briel.villagers.order.filter((v) => v.fright && !v.away).reduce((n, v) => (n[v.fright.way]++, n), { run: 0, duck: 0, look: 0 }))";
 try {
   const [a, b] = await Promise.all(o.ports.split(',').map((p, i) => player(Number(p), `${['Alice', 'Bob'][i]}${Date.now() % 10000}`))) // a guest's name stays taken for the day;
+  await landed(a, b);
   await Promise.all([a, b].map((p) => p.waitFor('briel.villagers.order.filter((v) => v.dist < 45 && v.fade > 0.9).length > 4', 30000)));
   const before = JSON.parse(await b.evaluate(FRIGHT, false));
   ok('nobody is in a fright before', before.run + before.duck === 0, JSON.stringify(before));
   await a.evaluate("briel.weapon.give('rifle'); briel.weapon.select('rifle'); briel.player.pitch = 0.6", false);
   await a.sleep(1200);
+  ok('both stand on the ground', (await a.evaluate(LANDED, false)) && (await b.evaluate(LANDED, false)));
   await a.evaluate('briel.fire()', false);
   await a.sleep(1500);
   const [na, nb] = [JSON.parse(await a.evaluate(FRIGHT, false)), JSON.parse(await b.evaluate(FRIGHT, false))];

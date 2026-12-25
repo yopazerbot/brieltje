@@ -1423,6 +1423,8 @@ const vehicleWear = new VehicleWear(effects, (k, id) => {
 vehicleWear.live = (_k, riders) => net.connected && (teamMatch(games.view) || (games.view.kind === 'free' && !games.peaceful && riders.some((n) => n !== null)));
 /** No shooting here (the school grounds, shared/zones.mjs), but in a team match together (server: Game.fightCalm). */
 const schoolCalm = (x: number, z: number): boolean => !!noShoot(x, z) && !(net.connected && teamMatch(games.view));
+/** Nobody shoots on the school grounds, from under a parachute (the server passes no shot on from either) or at the darts. */
+const holdsFire = (): boolean => schoolCalm(player.x, player.z) || player.chute !== null || !!toys?.play.busy;
 vehicleWear.friendly = (name) => name === me?.username || games.friend(name);
 vehicleWear.ownTeam = (kind, id) => {
   const f = games.flagOn ? games.view.flag : null;
@@ -3047,6 +3049,7 @@ grenades.onExplode = (at, lob) => {
 };
 /** Pull the trigger: recoil, and the shot (or rocket) for the others. */
 function fire(): void {
+  if (holdsFire()) return; // whoever asks: never a shot that goes off on this page alone
   const shot = weapon.shoot();
   if (!shot) return;
   lastShotAt = performance.now();
@@ -5336,7 +5339,7 @@ renderer.setAnimationLoop((now: number) => {
     if (school && !wasCalm) calmHint = 4;
     if (school && (frame.clickPressed || frame.throwPressed)) calmHint = calmTried = 2;
     wasCalm = school;
-    const calm = school || player.chute !== null || !!toys?.play.busy; // nobody shoots from under a parachute (the server holds to it too), nor at the darts
+    const calm = holdsFire();
     weapon.advanceFire(dt, action && frame.fireHeld && !dead && !inCar && !calm);
     if (action && (frame.clickPressed || (weapon.isAuto && frame.fireHeld)) && !dead && !inCar && !calm) fire();
     if (action && frame.reloadPressed && !dead && !inCar) weapon.reload();

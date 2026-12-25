@@ -9,7 +9,7 @@
 //   node tools/dev/police_mp.mjs --url http://localhost:5461/ --ports 9725,9726 [--out <folder>] [--quality high] [--part 2 (only the shoot-out)]
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { launch, localOnly, options } from './cdp.mjs';
+import { landed, launch, localOnly, options } from './cdp.mjs';
 
 const o = options({ url: 'http://localhost:5461/', ports: '9725,9726', out: '', quality: 'low', debug: false, part: 1 });
 localOnly(o.url, '--url'); // two players join: a throwaway server on this computer only
@@ -172,6 +172,7 @@ try {
   };
   await bob.evaluate("briel.travel('church')", false); // Bob near the square, in Explore: never wanted
   await bob.sleep(6000);
+  await landed(alice, bob);
   await bob.evaluate('briel.weapon.setEnabled(false)', false);
   if (Number(o.part) !== 2) {
   // 1. Wanted.

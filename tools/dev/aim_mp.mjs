@@ -7,7 +7,7 @@
 //   node tools/dev/aim_mp.mjs --url http://localhost:5391/ --ports 9864,9865 [--out <folder>]
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { launch, localOnly, options } from './cdp.mjs';
+import { landed, launch, localOnly, options } from './cdp.mjs';
 
 const o = options({ url: 'http://localhost:5391/', ports: '9864,9865', out: '' });
 localOnly(o.url, '--url'); // two players join: a throwaway server on this computer only
@@ -51,6 +51,7 @@ const tag = Math.random().toString(36).slice(2, 6); // names stay with whoever j
 const alice = await player(pa, `Alice${tag}`);
 const bob = await player(pb, `Bob${tag}`);
 try {
+  await landed(alice, bob);
   /** What Bob's page has of Alice. */
   const seen = () => bob.evaluate(`(() => {
     const a = [...briel.avatars.avatars.values()][0];
