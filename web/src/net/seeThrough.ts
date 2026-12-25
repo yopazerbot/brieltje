@@ -53,9 +53,27 @@ export function solid(eye: At, you: At | null, at: At): number {
 /** A name over a head `m` from the camera: gone by you, whole past `sign`. Beside the camera one filled a third of the picture. */
 export const signShare = (m: number): number => smooth(SEE.sign[0], SEE.sign[1], m);
 
-/** The screen in a figure's shader: an even one (interleaved gradient noise), so no sorting is needed and it doesn't swarm. */
+const EVEN = 'fract(52.9829189 * fract(dot(floor(gl_FragCoord.xy), vec2(0.06711056, 0.00583715))))';
+/**
+ * The screen in a figure's shader: an even one (interleaved gradient noise), so no sorting is needed and it doesn't swarm.
+ * Who is nearly whole is whole: a hole here and there read as dark dots on the face.
+ */
 export const SCREEN = (share: string) => `
-if (${share} < 0.999 && fract(52.9829189 * fract(dot(floor(gl_FragCoord.xy), vec2(0.06711056, 0.00583715)))) > ${share}) discard;`;
+if (${share} < 0.94 && ${EVEN} > ${share}) discard;`;
+
+/**
+ * The same, written into a fragment shader. Where the material has soft edges (world/softCut.ts: several samples a pixel)
+ * it goes by quarters of a pixel: a haze instead of holes.
+ */
+export const hazed = (frag: string, share: string): string => frag
+  .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
+float seenOf = 1.0;
+#ifdef ALPHA_TO_COVERAGE
+seenOf = min(4.0, floor(${share} * 4.0 + ${EVEN} + 0.01)) * 0.25;
+if (seenOf < 0.1) discard;
+#else${SCREEN(share)}
+#endif`)
+  .replace('#include <opaque_fragment>', 'diffuseColor.a *= seenOf;\n#include <opaque_fragment>');
 
 /** Lets a figure's own material be seen through: how much of it is drawn is the returned number's (1 whole). */
 export function seeThrough(m: THREE.Material): { value: number } {
@@ -65,9 +83,7 @@ export function seeThrough(m: THREE.Material): { value: number } {
   m.onBeforeCompile = (shader, renderer) => {
     under(shader, renderer);
     shader.uniforms.uSolid = share;
-    shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform float uSolid;')
-      .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>${SCREEN('uSolid')}`);
+    shader.fragmentShader = hazed(shader.fragmentShader, 'uSolid').replace('#include <common>', '#include <common>\nuniform float uSolid;');
   };
   m.customProgramCacheKey = () => `${key()}-screen`;
   return share;

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { hazed } from '../net/seeThrough';
 import type { CrowdBase, Look } from './crowd';
 import { FUR_HAIR, FUR_LIGHT, FUR_REACH, hairs } from './fur';
 import { softCut, softCuts } from './softCut';
@@ -101,10 +102,8 @@ function coat(base: CrowdBase, hair: THREE.Data3DTexture, layers: number): THREE
       .replace('#include <common>', `#include <common>\n${base.vertPars}\n${VERT}`)
       .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>\n${skin(layers)}`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>\n${PLACE}`);
-    shader.fragmentShader = shader.fragmentShader
+    shader.fragmentShader = hazed(shader.fragmentShader, 'vFade')
       .replace('#include <common>', `#include <common>\n${FRAG}`)
-      .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
-if (vFade < 0.999 && fract(sin(dot(floor(gl_FragCoord.xy), vec2(12.9898, 78.233))) * 43758.5453) > vFade) discard;`)
       .replace('#include <color_fragment>', `#include <color_fragment>\n${COLOUR}`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\n${ROUGH}`)
       .replace('#include <lights_physical_pars_fragment>', FUR_LIGHT)

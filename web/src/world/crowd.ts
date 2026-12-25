@@ -3,6 +3,7 @@ import { type GLTF, GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { FINE, FINE_LEAN } from '../net/figureFine';
 import { HAIR_FRAG, HAIR_SKY, HAIR_VERT_PARS, HAIR_WAY, hairColour, hairLights, hairVert } from '../net/hairLook';
 import { type Locks, stripsOf } from '../net/hairLocks';
+import { hazed } from '../net/seeThrough';
 import { addLimbs, FOLD_FRAG_PARS, FOLD_NORMAL, FOLD_SKY, FOLD_VERT_PARS, foldVert, limbWays, loadFolds } from './clothFolds';
 import { weaveFrag } from './clothWeave';
 import { figureTone } from './figureTone';
@@ -265,10 +266,8 @@ function crowdMaterial(base: CrowdBase, colour: THREE.Texture, normal: THREE.Tex
       .replace('#include <common>', `#include <common>\n${base.vertPars}\n${VERT}`)
       .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>\n${SKIN}`)
       .replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed = vHidden ? vec3(0.0) : (vSkin * vec4(vHat && vGroup > 9.5 ? transformed - normal * 0.006 * (vGroup - 9.0) : transformed, 1.0)).xyz;');
-    shader.fragmentShader = shader.fragmentShader
+    shader.fragmentShader = hazed(shader.fragmentShader, 'vFade')
       .replace('#include <common>', `#include <common>\nvarying float vLamp;\nvarying float vLampBack;\n${CROWD_FRAG}\n${HAIR_FRAG}`)
-      .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
-if (vFade < 0.999 && fract(sin(dot(floor(gl_FragCoord.xy), vec2(12.9898, 78.233))) * 43758.5453) > vFade) discard;`)
       .replace('#include <color_fragment>', `#include <color_fragment>\n${hairColour(CROWD_COLOUR)}`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\n${CROWD_ROUGH}`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${CROWD_NORMAL}\n${HAIR_WAY}`)

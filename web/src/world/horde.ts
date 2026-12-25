@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { HAIR_FRAG, HAIR_SKY, HAIR_VERT_PARS, HAIR_WAY, hairColour, hairLights, hairVert } from '../net/hairLook';
+import { hazed } from '../net/seeThrough';
 import { CROWD_COLOUR, CROWD_FRAG, CROWD_NORMAL, CROWD_ROUGH, CROWD_SKY, crowdGeometry, crowdPictures, withHair } from './crowd';
 import { FOLD_VERT_PARS, foldVert, limbWays } from './clothFolds';
 import { figureTone } from './figureTone';
@@ -103,7 +104,7 @@ vLayer = cWhat.y;
 // Its set of colours is the part of its paint row's number behind the point (world/zombies.ts).
 vRow = uKind * ${HORDE_SETS}.0 + floor(fract(aLook.w) * ${HORDE_SETS}.0);`)
       .replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed = (zSkin * vec4(transformed, 1.0)).xyz;');
-    shader.fragmentShader = shader.fragmentShader
+    shader.fragmentShader = hazed(shader.fragmentShader, 'vLook.y')
       .replace('#include <common>', `#include <common>
 ${CROWD_FRAG}
 ${HAIR_FRAG}
@@ -112,8 +113,6 @@ varying vec3 vRest;
 varying vec3 vRestN;
 varying vec4 vLook;
 ${base.paintPars}`)
-      .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
-if (vLook.y < 0.999 && fract(sin(dot(floor(gl_FragCoord.xy), vec2(12.9898, 78.233))) * 43758.5453) > vLook.y) discard;`)
       .replace('#include <color_fragment>', `#include <color_fragment>
 ${hairColour(CROWD_COLOUR)}
 figSkin *= 0.35; // little blood under this skin
