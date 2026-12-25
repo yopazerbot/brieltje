@@ -209,6 +209,7 @@ import { destination, DESTINATIONS, findPlace, fold, foundLine, placeLines, type
 import { BigMap, type Mark } from './ui/bigmap';
 import { pressOnce } from './controls/pressOnce';
 import { essentials, key } from './shortcuts';
+import { atHand } from './useKey';
 import { typing } from './keys';
 import { route, streetAt } from './ui/route';
 import { HomeLife } from './world/homeLife';
@@ -4775,6 +4776,7 @@ let exposure = renderer.toneMappingExposure;
 let flyHint = 0; // seconds the flying controls still show after taking off
 let edgeHint = 0; // seconds "you can't go further" still shows after pushing against the edge of the game
 let calmHint = 0; // seconds "no shooting here" still shows on the school grounds
+let calmTried = 0; // and over the line of what is at hand: only after you tried
 let resting = false; // the gun rested on something in front of you (steadier), and when that was last looked up (ms)
 let restAt = 0;
 let wasZombies = false;
@@ -5111,7 +5113,6 @@ renderer.setAnimationLoop((now: number) => {
     const action = weapon.enabled && !games.peaceful; // no fighting during a party game (the teams game is one)
     // Party games: a seeker or "it" next to someone tags them with E (or a click).
     const tagWho = inCar || dead ? null : games.target([...online.keys()], (n) => avatars.position(n), player.x, player.feet, player.z);
-    if (tagWho && (frame.usePressed || frame.clickPressed)) games.tag(tagWho);
     // Zombies together: next to a downed teammate, holding Use helps them up (not a door then).
     const downed = games.zombies && !!me && !dead && !inCar && !onHorse ? downedNear() : null;
     if (downed && frame.useHeld) {
@@ -5128,28 +5129,9 @@ renderer.setAnimationLoop((now: number) => {
     // A football within reach (world/football.ts): Use kicks it where you look, harder on the run; a click too where it
     // doesn't shoot (Explore, the school grounds). Before the cars and horses; a door you look at goes first.
     const ball = inCar || onHorse || tagWho || downed || target || dead || player.flying || player.chute !== null ? null : football.near(player.x, player.feet, player.z);
-    if (ball && (frame.usePressed || ((!action || schoolCalm(player.x, player.z)) && frame.clickPressed))) {
-      football.kick(ball, player.yaw, player.pitch, me?.username ?? '', net.connected ? (msg) => net.send(msg) : null);
-      frame.usePressed = frame.clickPressed = false;
-    }
-    if (target && (frame.usePressed || (!action && frame.clickPressed))) {
-      if (target.home) {
-        // A locked home (src/world/homeLocks.ts): the door asks for its code.
-        frame.usePressed = false;
-        const home = findHome(target.home);
-        if (home) homeCard.show(home, menu.mode === 'pad');
-      } else {
-        target.toggle();
-        if (target.locked) {
-          lockHint = 4;
-          lockKey = 'prompt.multiplayerOnly';
-        }
-      }
-    }
     // The stall at the Zombies place (world/stall.ts): the thing you face on its table, bought with Use in the break. Shut, or
     // with too few coins, Use is left alone (a turret beside it); a ball in reach is kicked first, and its line shows.
     const stallAim = action && !watching && !dead && !inCar && !onHorse && !tagWho && !downed && !target && !ball && games.zombies ? marketStall.aim(player.x, player.feet, player.z, player.yaw) : null;
-    if (stallAim && stallAim !== 'shut' && frame.usePressed && buyAtStall(stallAim)) frame.usePressed = false;
     games.update(dt, player.x, player.feet, player.z, key('use', mode));
     duelLine.update();
     // Steal the flag: the flags where the server has them, a carried one on its carrier as drawn now; its line and chips.
@@ -5170,27 +5152,28 @@ renderer.setAnimationLoop((now: number) => {
     // One of the village's own, parked or driving by (src/streetRide.ts), when it is nearer; not in a match or a room of its own.
     const nearStreet = !inCar && !onHorse && !onBike && !dead && !wantCar && !target && !ball && !games.zombies && !games.flagOn && !helis.aboard && !player.flying && player.chute === null && !watching && !rooms.current
       ? streetRide.near(player.x, player.z, player.feet, CARS.reach, carAway(car)) : null;
-    const nearCar = !inCar && !onHorse && !dead && !games.zombies && !nearStreet && carAway(car) < CARS.reach && Math.abs(player.feet - car.y) < 1;
+    // From here on: what is within reach on your own feet. None of them asks about the others; useKey.ts picks (below).
+    const onFeet = !inCar && !onHorse && !dead;
+    const nearCar = onFeet && !games.zombies && carAway(car) < CARS.reach && Math.abs(player.feet - car.y) < 1;
     // The horses: E next to one gets you on it, and off again.
-    const nearHorse = !inCar && !onHorse && !dead && !nearStreet && !nearCar && !games.zombies && horseAsk.of(performance.now()) === null ? horses.nearest(player.x, player.z) : -1;
+    const nearHorse = onFeet && !games.zombies && horseAsk.of(performance.now()) === null ? horses.nearest(player.x, player.z) : -1;
     // Someone riding by at a walk with nobody behind them (world/horseCall.ts): E gets you on behind them; together only.
-    const nearBehind = !inCar && !onHorse && !dead && !nearStreet && !nearCar && nearHorse < 0 && !games.zombies && net.connected && !!me && horseAsk.of(performance.now()) === null ? horses.behindNear(player.x, player.z, me.username, PILLION.maxSpeed) : -1;
+    const nearBehind = onFeet && !games.zombies && net.connected && !!me && horseAsk.of(performance.now()) === null ? horses.behindNear(player.x, player.z, me.username, PILLION.maxSpeed) : -1;
     // The bikes: E next to one gets you on it, and off again.
-    const nearBike = !inCar && !onHorse && !dead && !nearStreet && !nearCar && nearHorse < 0 && !games.zombies && bikeAsk.of(performance.now()) === null ? bikes.nearest(player.x, player.z, player.feet) : null;
+    const nearBike = onFeet && !games.zombies && bikeAsk.of(performance.now()) === null ? bikes.nearest(player.x, player.z, player.feet) : null;
     const bikeTaken = !!nearBike?.rider && nearBike.rider !== me?.username;
     // Sinterklaas or Sint-Maarten on the church square in their days (world/sinterklaas.ts): E next to him, and he hands out a treat.
-    const nearSint = !inCar && !onHorse && !dead && !nearStreet && !nearCar && nearHorse < 0 && !nearBike && !target ? [sinterklaas, sintMaarten.rider].find((s) => s.near(player.x, player.z, player.feet)) : undefined;
+    const nearSint = onFeet ? [sinterklaas, sintMaarten.rider].find((s) => s.near(player.x, player.z, player.feet)) : undefined;
     // In front of the notice board on the square (world/townBoard.ts): E opens the menu's whole leaderboard.
-    const nearBoard = !inCar && !onHorse && !dead && !nearStreet && !nearCar && nearHorse < 0 && !nearBike && !target && !nearSint && !games.zombies && townBoard.near(player.x, player.z, player.feet);
+    const nearBoard = onFeet && !games.zombies && townBoard.near(player.x, player.z, player.feet);
     // A swing's seat within reach (toys/toys.ts): E sits you down on it, and again gets you off.
-    const nearSwing = !toys || inCar || onHorse || dead || nearStreet || nearCar || nearHorse >= 0 || nearBike || target ? -1 : toys.nearSeat(player.x, player.z, player.feet);
+    const nearSwing = toys && onFeet ? toys.nearSeat(player.x, player.z, player.feet) : -1;
     // At the line before a dart board (toys/play.ts), or by a bench, a chair or a low wall (toys/rest.ts): E starts a game,
     // or sits you down; not while a team game is on.
-    const idle = !toys || nearSwing >= 0 || inCar || onHorse || dead || nearStreet || nearCar || nearHorse >= 0 || nearBehind >= 0 || nearBike || target || nearSint || nearBoard || ball || games.zombies || games.flagOn || games.teamsOn
-      || player.flying || player.chute !== null || player.water || player.feet > player.ground.y + 0.05 ? null : toys;
+    const idle = !toys || !onFeet || games.zombies || games.flagOn || games.teamsOn || player.flying || player.chute !== null || player.water || player.feet > player.ground.y + 0.05 ? null : toys;
     const pace = Math.hypot(player.velocity.x, player.velocity.z);
     const nearPlay = idle ? idle.play.look(player, pace) : null;
-    const nearRest = idle && !nearPlay ? idle.rest.look(player, pace, now / 1000) : null;
+    const nearRest = idle ? idle.rest.look(player, pace, now / 1000) : null;
     if (toys) {
       toys.rest.outside = footCam.third;
       if (!nearRest) toys.rest.near = null;
@@ -5200,37 +5183,99 @@ renderer.setAnimationLoop((now: number) => {
     const seatFree = carTaken && !car.passenger;
     // The helicopter (src/heliPilot.ts): E or Triangle beside it gets you in (together the server says which seat), outside a game; out on a floor.
     // On the way to the others (an account, a join pending, the welcome not come yet) nobody boards.
-    const nearHeli = !inCar && !onHorse && !dead && !nearStreet && !nearCar && nearHorse < 0 && !nearBike && !target && (helis.together || !(me || joinPending() || net.connected)) ? helis.near(player.x, player.z, player.feet, (m) => !vehicleWear.out('heli', m.spec.id)) : null;
+    const nearHeli = onFeet && (helis.together || !(me || joinPending() || net.connected)) ? helis.near(player.x, player.z, player.feet, (m) => !vehicleWear.out('heli', m.spec.id)) : null;
     const heliWhy = games.carrying ? 'prompt.flagHeli' : helis.why((games.fenced && !games.teamsOn) || games.zombies || games.flagNoHeli, rules.heli === false); // the teams game flies, as Steal the flag
     // Attack and defend: Use at a crate or vehicle of your side takes what it gives (the id only; the server checks the
     // rest). Getting in wins: by a car or a helicopter Use takes the seat, a step back it takes the ammo.
     const supply = action && !watching && !dead && !inCar && !onHorse && !onBike && !tagWho && !downed && !target && !ball && net.connected ? supplyAim(nearCar || !!nearStreet || !!nearHeli) : null;
-    if (supply && frame.usePressed && performance.now() > supplyWait) {
-      supplyWait = performance.now() + 400;
-      net.send({ t: 'asup', id: supply.id });
-      frame.usePressed = false;
-    }
-    if (helis.aboard && frame.usePressed) helis.leave(camera.position);
-    else if (nearHeli && !heliWhy && frame.usePressed) {
-      player.flying = false;
-      helis.ask(nearHeli);
-    } else if ((driving || riding) && frame.usePressed) getOut();
-    else if (horseCall.behind >= 0 && frame.usePressed) getOffBehind();
-    else if (onHorse && frame.usePressed) getOffHorse();
-    else if (onBike && frame.usePressed) getOffBike();
-    else if (nearStreet && frame.usePressed) takeStreet(nearStreet);
-    else if (nearCar && !target && (!carTaken || seatFree) && !wantCar && frame.usePressed) getIn();
-    else if (nearHorse >= 0 && !target && frame.usePressed) mountHorse(nearHorse);
-    else if (nearBehind >= 0 && !target && frame.usePressed) mountHorse(nearBehind); // the server seats you behind its rider
-    else if (nearBike && !bikeTaken && !target && frame.usePressed) getOnBike(nearBike.id);
-    else if (toys?.sitting && frame.usePressed) toys.stand();
-    else if (nearSwing >= 0 && frame.usePressed) toys!.sit(nearSwing, { ...player.velocity, x: player.x, z: player.z, feet: player.feet, yaw: player.yaw });
-    else if (nearPlay && frame.usePressed) toys!.play.start({ x: player.x, z: player.z, feet: player.feet, yaw: footCam.facing ?? player.yaw });
-    else if (nearRest && frame.usePressed) toys!.rest.sit(footCam.facing ?? player.yaw);
-    else if (nearSint && frame.usePressed) nearSint.treat(player.x, player.z);
-    else if (nearBoard && frame.usePressed) {
-      openMenu('together');
-      leaderboard.reveal();
+    // The one thing the Use key does now, and the line at the bottom of the screen that says so: of all that is at hand
+    // useKey.ts picks one for both. The keys in the lines come from the one table (src/shortcuts.ts).
+    const use = key('use', mode), kmh = (v: number) => Math.round(Math.abs(v) * 3.6), toyLine = () => toys!.line(player, nearSwing, mode);
+    const carLabel = carName(car.kind ?? car.id, car.spec.name), game = toys?.play.offer;
+    const hand = atHand({
+      portal: pad && { line: () => '', use: () => {} }, // the list says it all, and took the key above
+      tag: tagWho && { click: true, line: () => t('prompt.tag', { use, name: tagWho }), use: () => games.tag(tagWho) },
+      help: downed && { line: () => (helping?.start ? t('prompt.reviving', { name: downed }) : t('prompt.revive', { use, name: downed })), use: () => {} }, // held (above)
+      heliOut: helis.aboard && { line: () => helis.line(mode, null, null), use: () => void helis.leave(camera.position) },
+      // The car's speed and keys for the first few seconds in it only (Yoshi, as on a horse).
+      carOut: (driving || riding) && {
+        line: () => (carHint <= 0 || jacks.mine(car) ? '' : riding ? t('prompt.riding', { name: car.driver ?? t('prompt.nobody'), speed: kmh(car.speed), use })
+          : mode === 'touch' ? t('prompt.drivingTouch', { speed: kmh(car.speed), use }) : t('prompt.driving', { speed: kmh(car.speed), brake: key('brake', mode), hb: key('handbrake', mode), view: key('carView', mode), use })),
+        use: () => getOut(),
+      },
+      riderOff: horseCall.behind >= 0 && { line: () => (horseHint > 0 ? t('prompt.horseBehind', { name: horses.body(horseCall.behind)?.state.rider ?? '', use }) : ''), use: () => getOffBehind() },
+      // The riding keys for the first few seconds on horseback only (Yoshi, as the flying keys). On touch the buttons carry
+      // the action's own name ("Jump", "View"): only the keys whose button says something else.
+      horseOff: onHorse && {
+        line: () => (horseHint <= 0 || !horses.ridden ? '' // (none in the frame you get off)
+          : mode === 'touch' ? t('prompt.horseTouch', { speed: kmh(horses.ridden.speed), gallop: key('sprint', mode), use })
+          : t('prompt.horse', { speed: kmh(horses.ridden.speed), gallop: key('sprint', mode), jump: key('jump', mode), view: key('horseView', mode), use })),
+        use: () => getOffHorse(),
+      },
+      bikeOff: onBike && { line: () => (bikeHint > 0 ? t('prompt.cycling', { speed: kmh(bikes.ridden?.speed ?? 0), bell: key('bell', mode), use }) : ''), use: () => getOffBike() },
+      seat: toys?.sitting && { line: toyLine, use: () => toys!.stand() },
+      door: target && {
+        click: !action, // in Explore a click opens doors too
+        line: () => t(target.home ? 'home.door' : target.locked ? 'prompt.locked' : target.open ? 'prompt.close' : 'prompt.open', { key: key(action ? 'use' : 'click', mode), door: doorName(target.name) })
+          + (homeLocks.accountDoor(target.id) ? `  ·  ${t('home.byAccount')}` : ''), // a home the account opens for good
+        use: () => {
+          const home = target.home && findHome(target.home); // a locked home (src/world/homeLocks.ts): the door asks for its code
+          if (home) homeCard.show(home, menu.mode === 'pad');
+          if (target.home) return;
+          target.toggle();
+          if (target.locked) {
+            lockHint = 4;
+            lockKey = 'prompt.multiplayerOnly';
+          }
+        },
+      },
+      ball: ball && {
+        click: !action || schoolCalm(player.x, player.z),
+        line: () => t('prompt.kick', { key: key(action && !schoolCalm(player.x, player.z) ? 'use' : 'click', mode), run: key('sprint', mode) }),
+        use: () => void football.kick(ball, player.yaw, player.pitch, me?.username ?? '', net.connected ? (msg) => net.send(msg) : null),
+      },
+      stall: stallAim && (stallAim === 'shut' ? { line: () => t('srv.zStallShut') } : { line: () => stallChip.line(stallAim, mode), use: () => buyAtStall(stallAim) }), // too few coins: E is left for a turret
+      supply: supply && {
+        line: () => supplyLine(supply, use),
+        use: () => {
+          if (performance.now() <= supplyWait) return;
+          supplyWait = performance.now() + 400;
+          net.send({ t: 'asup', id: supply.id });
+        },
+      },
+      street: nearStreet && {
+        line: () => t(nearStreet.move ? 'prompt.hijack' : 'prompt.drive', { use, car: carName(nearStreet.kind, STREET_KINDS[nearStreet.kind.split('-')[0] as keyof typeof STREET_KINDS].name) }),
+        use: () => takeStreet(nearStreet),
+      },
+      car: nearCar && (carTaken && !seatFree ? { line: () => t('prompt.carFull', { a: car.driver ?? '', b: car.passenger ?? '', car: carLabel }) }
+        : { line: () => (carTaken ? t('prompt.rideAlong', { use, name: car.driver ?? '' }) : t('prompt.drive', { use, car: carLabel })), use: () => (wantCar ? undefined : getIn()) }),
+      horse: nearHorse >= 0 && { line: () => t('prompt.mount', { use }), use: () => mountHorse(nearHorse) },
+      bike: nearBike && (bikeTaken ? { line: () => t('prompt.bikeTaken', { name: nearBike.rider ?? '' }) } : { line: () => t('prompt.bike', { use }), use: () => getOnBike(nearBike.id) }),
+      heli: nearHeli && {
+        line: () => helis.line(mode, nearHeli, heliWhy),
+        use: heliWhy || helis.full(nearHeli) ? undefined : () => {
+          player.flying = false;
+          helis.ask(nearHeli);
+        },
+      },
+      rider: nearBehind >= 0 && { line: () => t('prompt.horseAlong', { use, name: horses.body(nearBehind)?.state.rider ?? '' }), use: () => mountHorse(nearBehind) }, // the server seats you behind them
+      sint: nearSint && { line: () => t(nearSint.spec.prompt, { use }), use: () => nearSint.treat(player.x, player.z) },
+      board: nearBoard && {
+        line: () => t('prompt.board', { use }),
+        use: () => {
+          openMenu('together');
+          leaderboard.reveal();
+        },
+      },
+      swing: nearSwing >= 0 && { line: () => t('toy.sit', { use }), use: () => toys!.sit(nearSwing, { ...player.velocity, x: player.x, z: player.z, feet: player.feet, yaw: player.yaw }) },
+      game: nearPlay && game && { line: () => t(`${game.kind}.${game.how}`, { use }), use: game.how === 'full' ? undefined : () => toys!.play.start({ x: player.x, z: player.z, feet: player.feet, yaw: footCam.facing ?? player.yaw }) },
+      bench: nearRest && { line: () => t('toy.rest', { use }), use: () => toys!.rest.sit(footCam.facing ?? player.yaw) },
+      ladder: onFeet && player.towerHint && { line: () => (player.towerHint ? towerPrompt(player.towerHint, mode) : '') }, // the play tower's
+      mat: onFeet && toys && { line: toyLine }, // a trampoline's keys, and what you just did on it or off the swing
+    });
+    if (hand?.use && (frame.usePressed || (hand.click && frame.clickPressed))) {
+      const pressed = frame.usePressed ? 'usePressed' : 'clickPressed';
+      if (hand.use() !== false) frame[pressed] = false;
     }
     if (action && !dead && !inCar) {
       if (frame.weaponSlot) weapon.selectSlot(frame.weaponSlot);
@@ -5266,7 +5311,7 @@ renderer.setAnimationLoop((now: number) => {
     // on the way in and whenever you try.
     const school = action && schoolCalm(player.x, player.z);
     if (school && !wasCalm) calmHint = 4;
-    if (school && (frame.clickPressed || frame.throwPressed)) calmHint = 2;
+    if (school && (frame.clickPressed || frame.throwPressed)) calmHint = calmTried = 2;
     wasCalm = school;
     const calm = school || player.chute !== null || !!toys?.play.busy; // nobody shoots from under a parachute (the server holds to it too), nor at the darts
     weapon.advanceFire(dt, action && frame.fireHeld && !dead && !inCar && !calm);
@@ -5346,52 +5391,10 @@ renderer.setAnimationLoop((now: number) => {
     player.carry = weapon.carrySpeed; // a heavy gun slows your walk, aiming more
     // The torch: from dusk on, with a gun in your hands and on your feet.
     torch?.update(footCam.sight(camera, 12), weapon.enabled && !dead && !inCar ? Math.max(0, Math.min(1, (mood.night - 0.35) / 0.35)) : 0, dt, weapon.flame, weapon.flame > 0 ? weapon.muzzlePoint() : undefined, mood.night);
-    // The keys in the prompts come from the one table (src/shortcuts.ts). In Explore a click opens doors too.
-    const doorKey = key(action ? 'use' : 'click', mode);
-    const use = key('use', mode);
     touch.setState(action, inCar, player.chute === null ? null : player.canopy === null ? 'fall' : 'canopy', onBike, driving, helis.aboard, onHorse);
-    const speed = (v: number) => Math.round(Math.abs(v) * 3.6);
-    const carLabel = carName(car.kind ?? car.id, car.spec.name);
-    let prompt = target ? t(target.home ? 'home.door' : target.locked ? 'prompt.locked' : target.open ? 'prompt.close' : 'prompt.open', { key: doorKey, door: doorName(target.name) }) : '';
-    if (target && homeLocks.accountDoor(target.id)) prompt += `  ·  ${t('home.byAccount')}`; // a home the account opens for good
-    // The car's speed and keys for the first few seconds in it only (Yoshi, as on a horse).
-    if (driving) prompt = carHint <= 0 || jacks.mine(car) ? '' : mode === 'touch' ? t('prompt.drivingTouch', { speed: speed(car.speed), use }) : t('prompt.driving', { speed: speed(car.speed), brake: key('brake', mode), hb: key('handbrake', mode), view: key('carView', mode), use });
-    else if (tagWho) prompt = t('prompt.tag', { use, name: tagWho });
-    else if (riding) prompt = carHint > 0 ? t('prompt.riding', { name: car.driver ?? t('prompt.nobody'), speed: speed(car.speed), use }) : '';
-    else if (horseCall.behind >= 0) prompt = horseHint > 0 ? t('prompt.horseBehind', { name: horses.body(horseCall.behind)?.state.rider ?? '', use }) : '';
-    else if (nearStreet) {
-      const of = nearStreet.kind.split('-')[0] as keyof typeof STREET_KINDS;
-      prompt = t(nearStreet.move ? 'prompt.hijack' : 'prompt.drive', { use, car: carName(nearStreet.kind, STREET_KINDS[of].name) });
-    } else if (nearCar && !target) {
-      prompt = !carTaken ? t('prompt.drive', { use, car: carLabel })
-        : seatFree ? t('prompt.rideAlong', { use, name: car.driver ?? '' })
-        : t('prompt.carFull', { a: car.driver ?? '', b: car.passenger ?? '', car: carLabel });
-    }
-    else if (onHorse && horses.ridden) { // (null in the frame you get off)
-      // The riding keys for the first few seconds on horseback only (Yoshi, as the flying keys).
-      // On touch the buttons carry the action's own name ("Jump", "View"): only the keys whose button says something else.
-      if (horseHint > 0) prompt = mode === 'touch' ? t('prompt.horseTouch', { speed: speed(horses.ridden.speed), gallop: key('sprint', mode), use })
-        : t('prompt.horse', { speed: speed(horses.ridden.speed), gallop: key('sprint', mode), jump: key('jump', mode), view: key('horseView', mode), use });
-    }
-    else if (nearHorse >= 0 && !target) prompt = t('prompt.mount', { use });
-    else if (nearBehind >= 0 && !target) prompt = t('prompt.horseAlong', { use, name: horses.body(nearBehind)?.state.rider ?? '' });
-    else if (onBike) {
-      // The bike's speed and keys for the first few seconds on it only, as in the car.
-      if (bikeHint > 0) prompt = t('prompt.cycling', { speed: speed(bikes.ridden?.speed ?? 0), bell: key('bell', mode), use });
-    }
-    else if (nearBike && !target) prompt = bikeTaken ? t('prompt.bikeTaken', { name: nearBike.rider ?? '' }) : t('prompt.bike', { use });
-    else if (nearSint) prompt = t(nearSint.spec.prompt, { use });
-    else if (nearBoard) prompt = t('prompt.board', { use });
-    else if (player.towerHint && !inCar && !onHorse) prompt = towerPrompt(player.towerHint, mode); // the play tower's ladder
-    else if (toys && !inCar && !onHorse && (!target || toys.play.busy)) prompt = toys.line(player, nearSwing, mode); // a trampoline, a swing or a bench; a door in sight keeps its own line
-    if (helis.aboard || nearHeli) prompt = helis.line(mode, nearHeli, heliWhy); // the helicopter: in it what to do, beside it how to get in
-    if (ball && !tagWho && !driving && !riding) prompt = t('prompt.kick', { key: key(action && !schoolCalm(player.x, player.z) ? 'use' : 'click', mode), run: key('sprint', mode) });
-    if (stallAim) prompt = stallAim === 'shut' ? t('srv.zStallShut') : stallChip.line(stallAim, mode);
-    if (supply) prompt = supplyLine(supply, use);
-    if (downed) prompt = helping?.start ? t('prompt.reviving', { name: downed }) : t('prompt.revive', { use, name: downed });
+    let prompt = hand?.line() ?? '';
     hud.setRing(helping ? (helping.start ? (now - helping.start) / helping.ms : 0) : null);
-    if (pad) prompt = ''; // the list says it all
-    else if (!stallAim && !portals.shut && (!inCar || onBike) && portalNear(player.x, player.z) && (onHorse || onBike || !rules.portals)) prompt = t(onHorse ? 'prompt.horsePortal' : onBike ? 'prompt.bikePortal' : 'prompt.portalsOff');
+    if (!pad && !stallAim && !portals.shut && (!inCar || onBike) && portalNear(player.x, player.z) && (onHorse || onBike || (!rules.portals && !prompt))) prompt = t(onHorse ? 'prompt.horsePortal' : onBike ? 'prompt.bikePortal' : 'prompt.portalsOff');
     if (!prompt && weapon.laserHint > 0 && weapon.current === 'laser') prompt = t(`laser.hint.${mode}`, { shoot: key('shoot', mode), reload: key('reload', mode) }); // its keys, a few seconds
     // When it says nothing else: a timed route's race on offer (world/goals.ts); not over your first steps, whose start is in a gate.
     hud.setPrompt(jacks.mine(car) ? '' : goals.settled ? goals.prompt(prompt, mode) : prompt);
@@ -5443,8 +5446,9 @@ renderer.setAnimationLoop((now: number) => {
     const away = games.view.kind === 'zombies' && arenaOf(games.view.zombies?.place).id !== 'house';
     if (edgeHint > 0) hud.setPrompt(t(games.fenced && !games.teamsOn ? (away ? 'prompt.edgeHere' : 'prompt.edgeGame') : 'prompt.edge'));
     calmHint = wasCalm ? calmHint - dt : 0;
+    calmTried -= dt;
     if (player.chute !== null) hud.setPrompt(dropPrompt(mode));
-    else if (calmHint > 0) hud.setPrompt(t('prompt.noShoot'));
+    else if (calmHint > 0 && (calmTried > 0 || !prompt)) hud.setPrompt(t('prompt.noShoot'));
     lockHint -= dt;
     if (lockHint > 0 || (target?.locked && !target.home)) hud.setPrompt(t(target?.locked && !target.home ? 'prompt.multiplayerOnly' : lockKey), true);
     // Somebody dropped into the end house's fenced garden without the code has no way out: put outside, in front of it.

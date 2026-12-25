@@ -222,6 +222,11 @@ export class HeliPilot {
     return null;
   }
 
+  /** Someone in each of its seats. */
+  full(m: Heli): boolean {
+    return this.together && !!m.seats[0] && !m.seats.includes(null);
+  }
+
   /** Into machine `m` at the stick (alone: main.ts checks the reason it may not first, why(); together on the server's word). */
   board(m: Heli): void {
     this.heli = m;
@@ -591,7 +596,7 @@ export class HeliPilot {
       if (why) return t(why as 'prompt.heliGame');
       // Together: the pilot's seat free, a seat beside the pilot free, or full.
       if (!this.together || !near.seats[0]) return t('prompt.heli', { use });
-      return near.seats.includes(null) ? t('prompt.heliRide', { use }) : t('prompt.heliFull');
+      return this.full(near) ? t('prompt.heliFull') : t('prompt.heliRide', { use });
     }
     if (!this.piloting) {
       if (this.landHint > 0) return t('prompt.heliWait');
