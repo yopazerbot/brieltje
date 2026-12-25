@@ -200,24 +200,36 @@
 }
 :is(.who-cards[data-first='guest'] .login-card, .who-cards[data-first='login'] .guest-card, #again:not(.hidden) ~ .who-cards, #again:not(.hidden) ~ .welcome-card) .card-go:hover { background: #283566; }
 :is(.who-cards[data-first='guest'] .login-card, .who-cards[data-first='login'] .guest-card, #again:not(.hidden) ~ .who-cards, #again:not(.hidden) ~ .welcome-card) .card-go:active { box-shadow: 0 1px 0 var(--st-edge); }
+/* The login opened: its button is the next thing to press, the guest's steps back. */
+#who-cards:has(.login-card:not(.folded)) .login-card .card-go { color: var(--st-night); background: var(--st-sun); box-shadow: 0 5px 0 var(--st-sun-deep); }
+#who-cards:has(.login-card:not(.folded)) .login-card .card-go:hover { background: #ffc53d; }
+#who-cards:has(.login-card:not(.folded)) .login-card .card-go:active { box-shadow: 0 1px 0 var(--st-sun-deep); }
+#who-cards:has(.login-card:not(.folded)) .guest-card .card-go { color: var(--st-chalk); background: var(--st-raised); box-shadow: 0 5px 0 var(--st-edge); }
+#who-cards:has(.login-card:not(.folded)) .guest-card .card-go:hover { background: #283566; }
+#who-cards:has(.login-card:not(.folded)) .guest-card .card-go:active { box-shadow: 0 1px 0 var(--st-edge); }
 /* The guest's name with the die that rolls another beside it. */
 #start-panel .nick-row { display: flex; align-items: stretch; gap: 8px; }
 #start-panel .nick-row #nick { flex: 1 1 auto; min-width: 0; margin: 0; }
-/* The login card folded (.folded, src/ui/startFlow.ts): what an account gives and one button; open: the fields, with the
-   button and the tick on one line, so the step still fits a laptop's screen. */
+/* The login card folded (.folded, src/ui/startFlow.ts): what an account gives and one button; open: the fields, the tick,
+   the button, then the other ways in under a line. Each label stands closer to its own field than to the one above, and
+   nothing touches (Yoshi, 25 Dec 2026: "these texts seem a bit glued together isn't it?"). */
 .login-card.folded .login-fields, .login-card:not(.folded) #login-open, .login-card:not(.folded) .perks { display: none; }
 .login-card.folded .card-links.pad-hide { display: none; }
 .login-fields { display: grid; gap: 6px; }
-.login-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; margin-top: 10px; }
+#start-panel .login-fields .pw-wrap { margin-bottom: 2px; }
+#start-panel .login-fields .field:not(:first-child) { margin-top: 12px; }
+#start-panel .login-fields .mp-msg:empty { display: none; }
+.login-foot { display: grid; justify-items: start; gap: 16px; margin-top: 8px; }
 .login-foot .card-go { margin-top: 0; }
-#start-panel .login-foot .keep-check { margin: 0; }
+#start-panel .login-foot .keep-check { gap: 12px; margin: 0; }
 #start-panel .who-card .mini, #start-panel .welcome-more .mini {
   min-height: 44px; padding: 8px 18px; font-family: var(--st-display); font-size: 16px; font-weight: 600; color: var(--st-chalk);
   background: var(--st-raised); border-radius: var(--st-r-pill); box-shadow: 0 4px 0 var(--st-edge);
 }
 #start-panel .welcome-more .mini:active { transform: translateY(3px); box-shadow: 0 1px 0 var(--st-edge); }
-.card-links { margin: 6px 0 0; font-size: 15px; line-height: 1.4; color: var(--st-chalk-soft); }
-.card-links + .card-links { margin-top: 2px; }
+.card-links { margin: 8px 0 0; font-size: 15px; line-height: 1.5; color: var(--st-chalk-soft); }
+.card-links + .card-links { margin-top: 4px; }
+.login-card:not(.folded) .login-fields + .card-links { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--st-line); }
 #start-panel .card-links .textbtn {
   padding: 4px 0; font: inherit; font-weight: 800; color: var(--st-sun); background: none; border: 0; cursor: pointer;
   text-align: left; text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 4px;
@@ -401,6 +413,7 @@
   #who-cards[data-show='login'] .guest-card, #who-cards[data-show='guest'] .login-card { display: none; }
   .step-title { font-size: 27px; }
   .card-go { align-self: stretch; }
+  .login-foot .card-go { justify-self: stretch; }
 }
 /* A phone held upright. */
 @media (max-width: 520px) and (orientation: portrait) {

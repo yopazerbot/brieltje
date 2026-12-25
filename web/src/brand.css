@@ -60,3 +60,9 @@
   --brand-r-card: 22px;
   --brand-r-pill: 999px;
 }
+
+/* Alegreya Sans has a narrow space: 0.16 of the letters' size, where a screen face has about 0.27. In small text the
+   words ran into each other (Yoshi, 25 Dec 2026: "these texts seem a bit glued together isn't it?"). Set in the page's
+   own size, so a big heading in Fredoka, whose space is wide enough, hardly changes. */
+body { word-spacing: 0.085em; }
+button, input, select, textarea { word-spacing: inherit; }
