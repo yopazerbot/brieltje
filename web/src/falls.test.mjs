@@ -388,11 +388,58 @@ test('where holding jump makes you fly: a tap opens the parachute, holding on fl
   assert.ok(cord(25, { fly: false, hold: 0.6 }).opened, 'with flying off at once');
 });
 
+/**
+ * Off a roof of 20 m with the pictures `took` s long, and what the page sends of it, as main.ts does: twenty times a second,
+ * and at once when the cord is pulled. What the server then makes of the way down (m/s, Game.baseJump).
+ */
+function told(took, after) {
+  const p = new Player(roof(20), { x: 0, z: 14, yaw: 0 });
+  p.place(0, 11, G + 20, 0, 0);
+  const watch = new FallWatch();
+  let pulled = false, sink = null, sent = 0, clock = 1000.4, left = null, pressed = 0;
+  p.base = () => (pulled = true);
+  for (let t = 0; t < 3 && sink === null; t += took) {
+    if (left === null && p.feet < G + 19.99) left = t;
+    const dt = Math.min(took, 0.05);
+    clock += took * 1000;
+    p.update(dt, { ...RUN, jumpPressed: left !== null && t - left > after - 0.001 && !pressed++ }, camera, took - dt);
+    if (!pulled && clock - sent < 46) continue;
+    sent = Math.max(sent + 50, clock - 25);
+    watch.feed(Math.round(clock), Math.round(p.feet * 100) / 100);
+    if (pulled) sink = watch.sinking();
+  }
+  return sink;
+}
+
+test('the picture in which the parachute opens goes on down too: the server sees a fall, at any frame rate', () => {
+  // Before, that one picture stood still in the air: at 30 pictures a second and fewer the server saw nobody fall, and said no.
+  for (const fps of [240, 144, 60, 40, 30, 25, 20, 15, 10, 7, 5]) for (let k = 0; k < 6; k++) {
+    const sink = told(1 / fps, 0.2 + k * 0.07);
+    assert.ok(sink > 1.5 * 1.2, `${fps} pictures a second, pressed after ${(0.2 + k * 0.07).toFixed(2)} s: ${sink?.toFixed(2)} m/s`);
+  }
+});
+
 test('taken away again (the server\'s no): on down, and the fall counts from the roof', () => {
   const c = cord(16.15, { cut: 0.1 });
   assert.ok(c.opened && c.p.chute === null);
   assert.equal(c.lands.length, 1);
   assert.ok(Math.abs(c.lands[0].fallen - 16.15) < 0.1, `${c.lands[0].fallen}`);
+  // The key again and again on the way down: no other one before you have stood. (Each would brake you until the server's next no.)
+  const q = new Player(roof(30), { x: 0, z: 14, yaw: 0 });
+  q.place(0, 11, G + 30, 0, 0);
+  let asked = 0, fell = 0;
+  q.base = () => (asked++, true);
+  q.onLand = (speed, fallen) => (fell ||= fallen > FALL.free ? fallen : 0);
+  for (let i = 0; i < 600 && !fell; i++) {
+    q.update(1 / 60, { ...RUN, jumpPressed: i % 4 === 0 && q.feet < G + 29 }, camera);
+    if (q.chute !== null) q.cutAway();
+  }
+  assert.equal(asked, 1);
+  assert.ok(Math.abs(fell - 30) < 0.1, `${fell}`);
+  q.update(1 / 60, NONE, camera);
+  q.place(0, 11, G + 30, 0, 0);
+  for (let i = 0; i < 90 && q.chute === null; i++) q.update(1 / 60, { ...RUN, jumpPressed: q.feet < G + 29 }, camera);
+  assert.equal(asked, 2, 'on the next way down it opens again');
   const p = new Player(roof(16), { x: 0, z: 14, yaw: 0 });
   const before = JSON.stringify([p.x, p.feet, p.chute]);
   p.cutAway();

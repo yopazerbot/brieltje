@@ -140,6 +140,8 @@ export class Player {
   base: () => boolean = () => false;
   private cord = false;
   private cordFrom = NaN; // where that fall counts from, if the parachute is taken away again
+  private noCord = false; // it was: no other one on this way down
+  private rest = 0; // s this picture still goes on after this step (update)
   private wasDown = false;
   /** In a landing roll: how far through it (0 to 1) and the way it goes (a yaw); else null. */
   get rolling(): { k: number; yaw: number } | null {
@@ -299,7 +301,7 @@ export class Player {
   }
   /** No parachute after all (the server's word on `base`): on down as you were, a fall from where it began. */
   cutAway(): void {
-    if (this.chute !== null) Object.assign(this, { chute: null, canopy: null, openAfter: undefined, openSoon: undefined, peak: Math.max(this.feet, this.cordFrom || this.feet) });
+    if (this.chute !== null) Object.assign(this, { chute: null, canopy: null, openAfter: undefined, openSoon: undefined, peak: Math.max(this.feet, this.cordFrom || this.feet), noCord: true });
   }
   /** After a jump from the helicopter: the canopy opens by itself this many seconds in (else at DROP.openAt only). */
   private openAfter: number | undefined;
@@ -325,12 +327,17 @@ export class Player {
   /**
    * A picture of `dt` s. `late`: how much longer it took than the most one moves you (main.ts). On the way down you go on
    * through that too, in steps of the same size: on a slow page a fall is as fast as the world's, along the same way, and the
-   * server knows it for a fall (shared/falls.mjs: one curve, by the page's clock).
+   * server knows it for a fall (shared/falls.mjs: one curve, by the page's clock). Also through one in which your parachute
+   * opens; a drop that was on already keeps to the clock by itself (step).
    */
   update(dt: number, input: FrameInput, camera: THREE.PerspectiveCamera, late = 0): void {
+    const drop = this.chute !== null;
+    this.rest = late > LATE ? 0 : late;
     this.step(dt, input, camera);
-    for (let t = late > LATE ? 0 : late; t > 0 && this.vy < 0 && this.feet > this.ground.y + 0.001 && !this.flying && this.chute === null && !this.water; t -= 0.05) {
-      this.step(Math.min(t, 0.05), { ...input, jumpPressed: false, lookX: 0, lookY: 0, mouseX: 0, mouseY: 0 }, camera);
+    while (this.rest > 0 && this.vy < 0 && this.feet > this.ground.y + 0.001 && !this.flying && !drop && !this.water) {
+      const t = Math.min(this.rest, 0.05);
+      this.rest -= t;
+      this.step(t, { ...input, jumpPressed: false, lookX: 0, lookY: 0, mouseX: 0, mouseY: 0 }, camera);
     }
   }
 
@@ -966,7 +973,7 @@ export class Player {
         this.jumpWant = this.groundAt = -Infinity; // in the air at an edge: up onto it
       } else if (!footing && !this.flying && input.jumpPressed) {
         this.jumpWant = this.clock; // in the air: jumps as you land, if that is soon
-        this.cord = true;
+        this.cord = !this.noCord;
       } else if (footing && !this.water && !this.stooped && this.ledge()) {
         this.jumpWant = this.groundAt = -Infinity; // facing an edge: up onto it, no jump
       } else if (footing && !this.water?.swimming && !this.stooped) { // no jumping into the play tower's roof
@@ -979,12 +986,13 @@ export class Player {
       }
       if (input.jumpPressed) this.lastJumpPress = this.clock;
     }
-    if (footing || this.flying) this.cord = false;
-    else if (this.cord && this.vy < -CORD && !(input.jumpHeld && this.canFly) && !this.water && this.roomToOpen()) {
+    if (footing || this.flying) this.cord = this.noCord = false;
+    else if (this.cord && this.vy < -CORD && !(input.jumpHeld && this.canFly) && !this.water && this.roomToOpen(dt + this.rest)) {
       this.cord = false;
       if (this.base()) {
         this.cordFrom = this.peak;
-        return this.startDrop({ vx: this.vx, vz: this.vz, vy: Math.max(-DROP.jumpSink, this.vy), openAfter: 0, openSoon: 0 });
+        this.startDrop({ vx: this.vx, vz: this.vz, vy: Math.max(-DROP.jumpSink, this.vy), openAfter: 0, openSoon: 0 });
+        return this.descend(dt); // on down in this picture too: the server opens one for who falls, and would see them hang still
       }
     }
     if (grounded) this.thrown = false;
@@ -1038,10 +1046,10 @@ export class Player {
     return !this.flying && this.ground.mat === 'trampoline' && !!this.toy?.takes(this.x, this.z);
   }
 
-  /** A parachute that opens now brakes before you are down: in the open, and off the church's roof walk over the slope under it. */
-  private roomToOpen(): boolean {
+  /** A parachute that opens now brakes before you are down, from where this picture (`dt` s more) leaves you: in the open, and off the church's roof walk over the slope under it. */
+  private roomToOpen(dt: number): boolean {
     const { x, z, feet, vx, vy, vz } = this;
-    return roomToOpen({ x, z, feet, vx, vy, vz }, (ax, az) => this.world.groundAt(ax, az, feet, 0).y, CORD_ROOM);
+    return roomToOpen({ x, z, feet, vx, vy, vz }, (ax, az) => this.world.groundAt(ax, az, feet, 0).y, CORD_ROOM - vy * dt);
   }
 
   /** On something at `floor`, whatever speed they had down: over, felt and heard from a step's height up, with the metres since the highest point. */
