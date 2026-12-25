@@ -232,7 +232,7 @@ if (vFold.w > 0.004 && cCloth && cFace > 0.0) {
   vec4 foldIs = mix(textureGrad(figFolds, vec3(foldAt, foldNo), foldDx, foldDy), textureGrad(figFolds, vec3(foldAt, foldNo + 1.0), foldDx, foldDy), clamp(vFoldAt - foldNo, 0.0, 1.0));
   float foldEase = vFoldAt < ${TRUNK}.0 - 0.5 ? smoothstep(0.12, 0.42, abs(vFold.z)) : 0.0;
   vec2 foldLean = (foldIs.xy * 2.0 - 1.0) * ${FOLD_LEAN.toFixed(1)} * vFold.w * (1.0 - 0.34 * foldEase);
-  figEven = normal;
+  if (figEven == vec3(0.0)) figEven = normal;
   vec3 foldQ0 = dFdx(-vViewPosition), foldQ1 = dFdy(-vViewPosition), foldP1 = cross(foldQ1, figPlain), foldP0 = cross(figPlain, foldQ0);
   vec3 foldT = foldP1 * foldDx.x + foldP0 * foldDy.x, foldB = foldP1 * foldDx.y + foldP0 * foldDy.y;
   normal = normalize(normal - foldT * (foldLean.x * inversesqrt(max(dot(foldT, foldT), 1e-20))) - foldB * (foldLean.y * inversesqrt(max(dot(foldB, foldB), 1e-20))));

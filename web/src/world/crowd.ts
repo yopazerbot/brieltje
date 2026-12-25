@@ -182,6 +182,7 @@ if (cCloth && cFace < 0.0 && dot(normal, vViewPosition) < 0.0) { normal = -norma
 bool cFine = cSlot == 0 && vLayer > 9.5;
 if ((vLayer > -0.5 && vLayer < 9.5) || cFine || cOf >= 0) {
   figPlain = normal;
+  if (cCloth) figEven = normal; // light that grazes a fold's far side still gets there from its near one
   vec3 cN;
   if (cFine) {
     vec2 cLean = ((cPores.xy * 2.0 - 1.0) + (cFlesh.xy * 2.0 - 1.0) * 0.5) * 0.6;

@@ -42,11 +42,12 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.join(HERE, "..")
 sys.path.insert(0, HERE)
 import bike_helmet  # noqa: E402
+import cloth_draped  # noqa: E402
 import cloth_net  # noqa: E402
 import hair_cuts  # noqa: E402
 import hand_form  # noqa: E402
 import shod  # noqa: E402
-from crowd_layout import CLOTH, FIXED, HAIR_AT, HANDS, KIT_AT, KNIT, KNIT_TALL, NAIL_AT, PLAIN, SHOE_AT, SKIN_LAYER, hand_place, skin_place  # noqa: E402
+from crowd_layout import CLOTH, FIXED, HAIR_AT, HANDS, KIT_AT, KNIT, KNIT_TALL, NAIL_AT, PLAIN, SHIRT_OF, SHOE_AT, SKIN_LAYER, hand_place, skin_place  # noqa: E402
 
 SKIN, HAIR, TOP, BOTTOM, SHOES, ACC, ACC2, LEGS, FRAME, WHITE, DARK, METAL, TYRE, LEATHER, LIPS, SOLE = range(16)
 UMB, BAG, HAT, SCARF, SPECS = 1, 2, 3, 4, 5
@@ -173,8 +174,9 @@ def villagers():
 
 
 # ---- The person.
-def person(look, pack, bend=True):
-    """`bend`: the fingers a little bent, for who has no finger bones of its own in the game."""
+def person(look, pack, bend=True, whole=False):
+    """`bend`: the fingers a little bent, for who has no finger bones of its own in the game. `whole`: MakeHuman's own clothes, and
+    the body also where they hide it (tools/cloth_drape.py)."""
     from bl_ext.blender_org.mpfb.services.humanservice import HumanService
     from bl_ext.blender_org.mpfb.services.targetservice import TargetService
 
@@ -197,7 +199,7 @@ def person(look, pack, bend=True):
         parts[name] = next(o for o in bpy.data.objects if o not in had and o.type == "MESH")
     # The shoes' own mask would take away the ankles that go into ours; with a kit the trousers' too: the legs under the shorts.
     for m in h.modifiers:
-        if m.type == "MASK" and any(x in (m.vertex_group + m.name).lower() for x in ("shoes",) + (("casualsuit",) if suit == "kit" else ())):
+        if m.type == "MASK" and any(x in (m.vertex_group + m.name).lower() for x in ("shoes",) + (("suit",) if whole or suit == "kit" else ())):
             m.show_viewport = False
     bpy.context.view_layer.update()
     # The fingers a little bent, as a hand hangs: each finger's bones turned about the hand's own width.
@@ -236,6 +238,8 @@ def person(look, pack, bend=True):
         uvl = shown.uv_layers.active.data
         faces = [list(p.vertices) for p in shown.polygons]
         uv = [[tuple(uvl[i].uv) for i in p.loop_indices] for p in shown.polygons]
+        if name == "cloth" and suit != "kit" and not whole:
+            co = cloth_draped.hang(suit, co, was, joints["neck_01"].z)
         got[name] = dict(co=co, w=[weights[i] for i in was], faces=faces, uv=uv, was=was)  # `was`: their numbers in MakeHuman's own
         ev.to_mesh_clear()
     for o in [o for o in bpy.data.objects if o not in before]:
@@ -689,9 +693,9 @@ def things(F, got, T, base, kind):
     return ez, k
 
 
-def covered(co, faces, over, reach, tilt):
+def covered(co, faces, over, reach, tilt, rows=2):
     """Which of these faces lie wholly under the faces `over` (skin under a shirt, a shirt under a jacket): they can only poke
-    through. `reach`: how far off that may be, by the height."""
+    through. `reach`: how far off that may be, by the height. `rows` of faces are left along each edge."""
     tree = BVHTree.FromPolygons([v[:] for v in over[0]], over[1])
     mid_y = sum(v.y for v in over[0]) / len(over[0])
     out = []
@@ -710,7 +714,7 @@ def covered(co, faces, over, reach, tilt):
         rays = [nrm] + [(nrm + tilt * (math.cos(a) * side + math.sin(a) * up)).normalized() for a in (0.4, 1.66, 2.91, 4.17, 5.43)]
         far = reach(mid.z)
         out.append(all(tree.ray_cast(mid - nrm * 0.004, d, far)[0] for d in rays))
-    for _ in range(2):  # two rows of faces are left along each edge, so that no gap shows there when the figure moves
+    for _ in range(rows):  # so that no gap shows there when the figure moves
         open_ = {i for f, u in zip(faces, out) if not u for i in f}
         out = [u and not any(i in open_ for i in f) for f, u in zip(faces, out)]
     return out
@@ -731,19 +735,22 @@ def sunk(co, faces, over, deep=0.009):
     return out
 
 
-def tucked(co, faces, under, over=0.004, deep=0.012):
-    """A jacket's own layers kept apart: what is left of the shirt lies `deep` further in wherever the jacket covers it, and the
-    cloth under a lapel or a pocket's flap `over`. In the figure as it is they only just clear each other; thinned, or with an
-    arm up, the shirt came through as white flecks and the front's edge as dark ones. `under`: which faces are the shirt's."""
-    outer = [f for f, u in zip(faces, under) if not u]
+def tucked(co, faces, slots, neck, over=0.004, deep=0.012, near=0.008):
+    """A jacket's or a jumper's layers kept apart: what is left of the shirt lies `deep` further in wherever the jacket covers it,
+    the cloth under a lapel or a pocket's flap `over`, and trousers at least `near` under a hem. In the figure as it is they only
+    just clear each other; thinned, or with an arm up, the shirt came through as white flecks and the front's edge as dark ones,
+    and as it hangs (tools/cloth_drape.py) the cloth lies closer. `slots`: the faces' colours; `neck`: how high up that is, for a
+    shirt's collar stands free of the jacket's."""
+    outer = [f for f, s in zip(faces, slots) if s == TOP]
     tree = BVHTree.FromPolygons([v[:] for v in co], outer)
     mid_y = sum(v.y for v in co) / len(co)
+    low = min(co[i].z for f in outer for i in f) - 0.01
     out = [p.copy() for p in co]
-    held = {i for f in outer for i in f}
-    for mine, by, far in ((False, over, 0.014), (True, deep, 0.045)):
+    held, ways = {i for f in outer for i in f}, {}
+    for mine, by, far in ((TOP, over, 0.014), (FIXED, deep, 0.045), (BOTTOM, near, 0.045)):
         nrm = {}
-        for f, u in zip(faces, under):
-            if u != mine:
+        for f, s in zip(faces, slots):
+            if s != mine or co[f[0]].z < low:
                 continue
             n = (co[f[1]] - co[f[0]]).cross(co[f[2]] - co[f[0]])
             mid = sum((co[i] for i in f), Vector()) / len(f)
@@ -752,12 +759,30 @@ def tucked(co, faces, under, over=0.004, deep=0.012):
             for i in f:
                 nrm[i] = nrm.get(i, Vector()) + n
         for i, n in nrm.items():
-            if n.length < 1e-12 or (mine and i in held):
+            if n.length < 1e-12 or (mine != TOP and i in held):
                 continue
             n.normalize()
-            hit = tree.ray_cast(co[i] + n * 0.0006, n, far)
-            if hit[0] and i not in outer[hit[2]]:
-                out[i] = co[i] - n * by
+            if mine != TOP:
+                ways[i] = n
+            at, _, face, dist = tree.ray_cast(co[i] + n * 0.0006, n, far)
+            if at and i not in outer[face]:
+                out[i] = co[i] - n * (max(0, by - dist) if mine == BOTTOM else by)
+    # What still lies outside, or between a lapel and the front: in, with the whole of the face that does.
+    inner = [f for f, s in zip(faces, slots) if s in (FIXED, BOTTOM) and all(i in ways and low < co[i].z < neck - 0.06 for i in f)]
+    for _ in range(5):
+        push = {}
+        for f in inner:
+            pts, n = [out[i] for i in f], sum((ways[i] for i in f), Vector()).normalized()
+            mid = sum(pts, Vector()) / len(pts)
+            for p in [mid, *pts, *((a + b) / 2 for a, b in zip(pts, pts[1:] + pts[:1])), *((a + mid) / 2 for a in pts)]:
+                at, m, _, dist = tree.ray_cast(p, -n, 0.03)
+                if at and abs(m.dot(n)) > 0.5:
+                    for i in f:
+                        push[i] = max(push.get(i, 0), dist + 0.002)
+        for i, far in push.items():
+            out[i] -= ways[i] * far
+        if not push:
+            break
     return out
 
 
@@ -988,13 +1013,20 @@ def dress(look, got, pack, T, fine=1, socks=False):
         which = rule(at[:, 0], 1 - at[:, 1], col)
         if suit == "skirt":  # a few of the shoulders' faces lie in the skirt's part of the picture
             which = np.where([np.mean([p["co"][i].z for i in f]) > T["Chest"].z for f in p["faces"]], TOP, which)
-        keep = [(f, u, int(s)) for f, u, s in zip(p["faces"], p["uv"], which) if s >= 0]
-        outer = [x[0] for x in keep if x[2] != FIXED]
-        under = covered(p["co"], [x[0] for x in keep], (p["co"], outer), lambda z: 0.06, 0.4)
-        keep = [x for x, u in zip(keep, under) if not (x[2] == FIXED and u)]
         net = cloth_net.Net(pack, asset)
+        if asset in SHIRT_OF:  # by its pieces: two faces of the collar lie outside the shirt's part of the picture
+            shirt = np.isin(cloth_net.pieces(net, p["uv"]), SHIRT_OF[asset])
+            which = np.where(shirt, FIXED, np.where(which == FIXED, TOP, which))
+        keep = [(f, u, int(s)) for f, u, s in zip(p["faces"], p["uv"], which) if s >= 0]
+        outer, neck = [x[0] for x in keep if x[2] != FIXED], T["Neck"].z
+        collar = [any((p["co"][i].xy - T["Neck"].xy).length < 0.095 and p["co"][i].z > neck - 0.06 for i in x[0]) for x in keep]
+        under, near = (covered(p["co"], [x[0] for x in keep], (p["co"], outer), lambda z: 0.06, 0.4, rows) for rows in (2, 1))
+        keep = [x for x, u, v, c in zip(keep, under, near, collar) if not (x[2] == FIXED and (u if c else v))]
+        if suit in ("jacket", "jumper"):  # and the trousers' waist, which nobody sees
+            under = covered(p["co"], [x[0] for x in keep], (p["co"], [x[0] for x in keep if x[2] == TOP]), lambda z: 0.06, 0.4, 3)
+            keep = [x for x, u in zip(keep, under) if not (x[2] == BOTTOM and u)]
         at, own = cloth_net.placed(net, [x[1] for x in keep])
-        F.add(tucked(p["co"], [x[0] for x in keep], [x[2] == FIXED for x in keep]) if suit == "jacket" else p["co"], p["w"], [x[0] for x in keep], at, [x[2] for x in keep], own)
+        F.add(tucked(p["co"], [x[0] for x in keep], [x[2] for x in keep], neck) if suit in ("jacket", "jumper") else p["co"], p["w"], [x[0] for x in keep], at, [x[2] for x in keep], own)
         if turned:
             at, own = cloth_net.placed(net, turned[3])
             F.add(*turned[:3], at, BOTTOM, own)

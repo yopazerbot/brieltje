@@ -96,6 +96,16 @@ def place(net, piece):
     return name, turn, np.array([x, y]) - turn @ net.mid[piece]
 
 
+def pieces(net, uvs):
+    """Which piece each of a garment's faces belongs to."""
+    near = iter(net.piece([c for u in uvs for c in u]))
+    out = []
+    for u in uvs:
+        ks = [int(next(near)) for _ in u]
+        out.append(max(ks, key=ks.count))
+    return out
+
+
 def placed(net, uvs):
     """The faces of a figure's garment (a list of corners' places each) in our pictures: their new places, and each one's picture
     number."""
@@ -103,10 +113,8 @@ def placed(net, uvs):
     own = next(c[0] for c in CLOTH.values() if c[1] == net.asset)
     where = {k: place(net, k) for k in range(len(net.pieces))}
     out, layers = [], []
-    near = iter(net.piece([c for u in uvs for c in u]))
-    for u in uvs:
-        ks = [int(next(near)) for _ in u]
-        to = where[max(ks, key=ks.count)]
+    for u, k in zip(uvs, pieces(net, uvs)):
+        to = where[k]
         out.append([tuple(to[1] @ np.array(c) + to[2]) for c in u] if to else u)
         layers.append(layer[to[0]] if to else own)
     return out, layers

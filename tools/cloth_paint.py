@@ -13,11 +13,13 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw
 
+import cloth_draped
 from cloth_net import Net, mirror, place
 from crowd_layout import CLOTH, FIXED, MIRROR, PLACES, SAME, TOP
 from crowd_maps import cloud, lin, lum, only
 
 FINER = 3
+DEEP_SHADE = 0.5
 
 
 def smooth(a, b, x):
@@ -485,5 +487,9 @@ def paint(pack, name, size):
     s = Sheet(pack, name, size)
     rgb, alpha, lean = {"jacket": jacket, "jumper": jumper, "jeans": jeans}.get(name, dyed)(s)
     (col, used), (g, _) = s.down(np.dstack([rgb, alpha])), s.down(lean)
+    hangs = cloth_draped.folds(name, size)
+    if hangs:  # how it falls (tools/cloth_drape.py): its folds, and the shade in them and under a collar
+        g = g + hangs[0]
+        col[..., :3] *= (1 - DEEP_SHADE + DEEP_SHADE * hangs[1])[..., None]
     n = np.dstack([-g, np.ones(g.shape[:2])])
     return col, n / np.linalg.norm(n, axis=-1, keepdims=True), used

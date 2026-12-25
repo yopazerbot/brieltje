@@ -58,6 +58,7 @@ KNIT_TALL = 1.125  # which is so much higher than wide
 # where it lies (x, y up) and how far it is turned, in degrees. The outfit that isn't here keeps MakeHuman's.
 JEANS = 9  # the trousers of three outfits are one pair of jeans: its two legs, by their numbers in each
 JEANS_OF = {"male_casualsuit02": (0, 1), "male_casualsuit03": (9, 10), "male_casualsuit05": (19, 20)}
+SHIRT_OF = {"male_casualsuit05": (15, 16, 17, 18)}  # what is worn under it
 SAME = {"male_elegantsuit01": {**{k: 11 for k in range(12, 17)}, 22: 21}}  # pieces that lie on another one: buttons
 MIRROR = {"male_casualsuit05": {1: 0, 10: 4, 11: 5, 13: 7, 14: 8}}  # and those that are another's mirror and use its place: a lapel, the pockets
 KNITTED = ("jumper",)
