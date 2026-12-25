@@ -1899,6 +1899,7 @@ player.drawnStep = () => footCam.stepped;
 player.onLand = (speed, fallen, rolled) => {
   touchDown(surfaceOf(player.ground.mat), speed, undefined, rolled);
   if (fallen > FALL.free) fell(fallen, rolled);
+  if (rolled) parachutes.stow(''); // one still folding up behind you would go over with you
   const level = waterLevel(player.x, player.z); // a jump into the water (the ground under you is its floor)
   if (level !== null && (player.ground.mat === 'water' || player.ground.mat === 'swim')) effects.splashes.plunge(player.x, player.z, level, speed);
   weapon.land(speed);
