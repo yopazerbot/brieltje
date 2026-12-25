@@ -17,7 +17,7 @@ const LOUD = 0.34;
 export const act = (part: Part, loud = 1, at?: At, late = 0): (() => void) | null => hands([{ at: late, part }], LOUD * loud, at);
 
 /** Made ahead, so the first one doesn't cost a frame. */
-export const readyBody = (): void => ready(['leap', 'landing', 'crouch', 'rise', 'handle', 'belt', 'saddleUp', 'saddleOff', 'stand', 'standDown', 'mapOut', 'mapAway']);
+export const readyBody = (): void => ready(['leap', 'landing', 'crouch', 'rise', 'handle', 'belt', 'saddleUp', 'saddleOff', 'stand', 'standDown', 'halt', 'mapOut', 'mapAway']);
 
 /** Off the ground: a foot pushes, your clothes go with you. */
 export function takeOff(on: Surface, at?: At): void {

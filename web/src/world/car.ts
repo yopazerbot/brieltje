@@ -1507,6 +1507,7 @@ export class Car {
       x: this.x, y: this.y, z: this.z, speed: Math.abs(this.speed),
       load: local ? Math.min(1, this.pushing) : Math.min(1, Math.max(0, this.along / 5)),
       regen: Math.min(1, Math.max(0, (-this.along * Math.sign(this.speed)) / 6)),
+      brake: !this.braking ? 0 : local ? Math.max(this.brakePedal, this.speed < 0 ? this.pedal : 0) : Math.min(1, Math.max(0, (-this.along * Math.sign(this.speed)) / 9)),
       skid: Math.max(paved, rough), rough: rough > paved || this.rough.filter(Boolean).length > 2,
       tread: this.tread, wet: mood.wet, snow: mood.snow,
       slide: local ? Math.max(this.slideF, this.slideR) : Math.abs(this.side),

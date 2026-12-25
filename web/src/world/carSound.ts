@@ -113,6 +113,10 @@ interface Loop {
   squeal2: OscillatorNode;
   squeal2Gain: GainNode;
   scrub: GainNode;
+  /** The brakes: the pads' rush, its pitch, and the tyres working near their grip */
+  pads: GainNode;
+  padsBand: BiquadFilterNode;
+  bite: GainNode;
   grind: GainNode;
   rustle: GainNode;
   wash: GainNode;
@@ -131,6 +135,8 @@ export interface CarNoise {
   load: number;
   /** 0 to 1: how hard it slows down on the motor */
   regen: number;
+  /** 0 to 1: how hard the brakes are held on */
+  brake?: number;
   /** 0 to 1: how hard the tyres slide */
   skid: number;
   /** m/s the tyres slide over the ground (a locked wheel: about the car's speed); the screech rises with it */
@@ -155,6 +161,8 @@ export interface CarNoise {
   inside?: boolean;
 }
 
+/** How loud the pads and the tyres are, full on the brakes. */
+const BRAKES = { pads: 0.055, bite: 0.065 };
 /** Up to which speed (m/s) each gear pulls, and the engine's revolutions a minute idling and where it changes up. */
 const GEARS = [4.5, 9, 15, 23, 33, 60];
 const REVS = [850, 3600];
@@ -162,6 +170,7 @@ const REVS = [850, 3600];
 export class CarSound {
   private loop: Loop | null = null;
   private revs = REVS[0];
+  private rolled = false; // it has driven since it last came to a stop
 
   /** `engine`: a petrol engine with gears (the village's everyday cars), instead of the electric motor's whine. */
   constructor(private engine = false) {}
@@ -212,6 +221,20 @@ export class CarSound {
     if (a.stones) {
       a.stones.gain.gain.setTargetAtTime(down * 0.55 * r.grit, t, soon);
       a.stones.src.playbackRate.setTargetAtTime(Math.min(1.7, 0.45 + v / 14), t, 0.1);
+    }
+    // The brakes (they made no sound at all, 25 Dec 2026): the pads' dry rush, there with the pedal and lower as it slows;
+    // full on them, the tyres near their grip, a scrub that comes and goes as ABS lets them roll. Under the road's own
+    // rush at speed. It stands: a creak, and the body coming back on its springs.
+    const held = Math.min(1, Math.max(0, n.brake ?? 0));
+    const rub = down * held * Math.min(1, v / 2.5);
+    const bite = down * Math.max(0, held - 0.6) * 2.5 * Math.min(1, v / 7);
+    a.padsBand.frequency.setTargetAtTime(620 + v * 26, t, 0.05);
+    a.pads.gain.setTargetAtTime(BRAKES.pads * rub * (0.5 + 0.5 * held), t, rub > 0 ? 0.015 : 0.05);
+    a.bite.gain.setTargetAtTime((n.rough ? 1.6 : 1) * BRAKES.bite * bite, t, bite > 0 ? 0.03 : 0.06);
+    if (v > 2.5) this.rolled = true;
+    else if (v < 0.3 && this.rolled) {
+      this.rolled = false;
+      if (held > 0.1) act('halt', 0.5 + 0.5 * held, { x: n.x, y: n.y + 0.3, z: n.z });
     }
     // The wind: only at speed, rising with its square.
     a.windBand.frequency.setTargetAtTime(500 + v * 18, t, 0.2);
@@ -291,6 +314,15 @@ export class CarSound {
     src.connect(windBand).connect(wind).connect(at);
     const scrub = gain();
     src.connect(filter('bandpass', 1400, 0.9)).connect(scrub).connect(at);
+    const pads = gain();
+    const padsBand = filter('bandpass', 900, 0.8);
+    src.connect(padsBand).connect(pads).connect(at);
+    const bite = gain();
+    const pulse = osc('sine', 12); // ABS
+    const pulseDepth = gain(0.45);
+    const pulsed = gain(1);
+    pulse.connect(pulseDepth).connect(pulsed.gain);
+    src.connect(filter('bandpass', 480, 1.1)).connect(pulsed).connect(bite).connect(at);
     // The squeal: a sawtooth that wavers (a slow wobble on its pitch), through a narrow band.
     const squeal = osc('sawtooth', 850);
     const wobble = osc('sine', 6.3);
@@ -323,9 +355,9 @@ export class CarSound {
     const washAmp = gain(1);
     slosh.connect(sloshDepth).connect(washAmp.gain);
     src.connect(filter('lowpass', 650, 0.8)).connect(washAmp).connect(wash).connect(at);
-    const sources = [src, whine, whine2, squeal, squeal2, wobble, flick, slosh];
+    const sources = [src, whine, whine2, squeal, squeal2, wobble, flick, slosh, pulse];
     for (const s of sources) s.start();
-    return { at: out, shell: at, sources, whine, whine2, motor, tone, roll, road, hum, hum2, drone, hiss, stones: null, windBand, wind, squeal, squealGain, squeal2, squeal2Gain, scrub, grind, rustle, wash };
+    return { at: out, shell: at, sources, whine, whine2, motor, tone, roll, road, hum, hum2, drone, hiss, stones: null, windBand, wind, squeal, squealGain, squeal2, squeal2Gain, scrub, pads, padsBand, bite, grind, rustle, wash };
   }
 
   /** One of its axles goes over a joint in the slabs at `v` m/s (world/roadFeel.ts Joints). */
