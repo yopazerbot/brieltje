@@ -4,6 +4,7 @@ import test from 'node:test';
 import { Game } from './game.mjs';
 import { arenaEdge, arenaOf, ARENAS, portalOf, villageGround } from '../shared/arenas.mjs';
 import { loadBounds } from '../shared/bounds.mjs';
+import { roofwayPrisms } from '../shared/roofways.mjs';
 import { makeChurch } from '../shared/church.mjs';
 import { makeCornerCafe } from '../shared/cornerCafe.mjs';
 import { makeKeet } from '../shared/keet.mjs';
@@ -28,6 +29,7 @@ const church = makeChurch(churchData, house.ground + height(...churchData.origin
 const cornerData = read('../shared/corner_cafe.json');
 const corner = makeCornerCafe(cornerData, house.ground + height(...cornerData.origin)); // the other café of the place (shared/cornerCafe.test.mjs)
 const bounds = loadBounds(read('../shared/bounds.json'));
+const ways = roofwayPrisms(read('../shared/roofways.json')); // of the ways over the roofs there
 const shell = read('../src/data/keet_shell.json');
 const keet = makeKeet(shell, read('../src/data/keet_rooms.json'));
 const arena = arenaOf('church');
@@ -55,7 +57,7 @@ const free = (x, z) => [[0, 0], ...Array.from({ length: 8 }, (_, k) => [0.3 * Ma
 /** The church place's grid with the café, as game.zombieGround makes it; `extra`: blocks added (a doorway shut for a test). */
 function grid(extra = [], withKeet = true, a2 = arena) {
   const e = arenaEdge(a2, bounds);
-  const g = villageGround(a2, e, village, church, cafe, withKeet ? keet : null, corner);
+  const g = villageGround(a2, e, village, church, cafe, withKeet ? keet : null, corner, ways);
   const nav = makeNav({ prisms: [...g.prisms, ...extra], height: g.relief(height, house.ground), base: house.ground, edge: e, boxes: [stallBox(a2.id)].filter(Boolean), areas: g.areas, doors: g.doors, shut: false, panes: 0 });
   return { nav, g, spots: nav.spawnSpots(), edge: e };
 }
