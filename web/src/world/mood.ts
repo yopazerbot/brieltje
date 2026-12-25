@@ -10,6 +10,7 @@ import { DEFAULT_MOOD, type Mood } from '../../shared/moods.mjs';
  * - `night`, `wet`, `overcast`: 0 to 1, blended smoothly through every change (a change takes about two and a half
  *   minutes on Auto, a few seconds when a mood is picked). Read them each frame for a smooth fade. `night` also
  *   ramps up through dusk (the lamps and windows come on as it darkens).
+ * - `rain`: 0 to 1, how hard it rains; `wet` is the ground, which stays so a while after.
  * - `snowing`: 0 to 1, how hard it snows (blended like the others); `snow`: 0 to 1, the snow lying, which builds up
  *   slowly while it snows and melts slowly after.
  * - `auto`: the weather changes by itself; `byAdmin`: the admin chose for everyone.
@@ -17,12 +18,13 @@ import { DEFAULT_MOOD, type Mood } from '../../shared/moods.mjs';
  * onMoodChange tells when `current`, `auto` or `byAdmin` change. Only world/weather.ts changes this.
  */
 export const mood: {
-  current: Mood; next: Mood; blend: number; night: number; wet: number; overcast: number; snowing: number; snow: number; auto: boolean; byAdmin: boolean;
+  current: Mood; next: Mood; blend: number; night: number; rain: number; wet: number; overcast: number; snowing: number; snow: number; auto: boolean; byAdmin: boolean;
 } = {
   current: DEFAULT_MOOD,
   next: DEFAULT_MOOD,
   blend: 0,
   night: 0,
+  rain: 0,
   wet: 0,
   overcast: 0,
   snowing: 0,

@@ -1,4 +1,4 @@
-export type Mood = 'sunny' | 'overcast' | 'rain' | 'dusk' | 'night' | 'snow';
+export type Mood = 'sunny' | 'overcast' | 'rain' | 'dusk' | 'night' | 'nightrain' | 'snow';
 export type Choice = 'auto' | Mood;
 export const MOODS: readonly Mood[];
 /** What can be chosen: a mood, or 'auto'. */

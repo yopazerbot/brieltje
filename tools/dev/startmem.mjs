@@ -84,8 +84,8 @@ if (!['low', 'medium', 'high', 'ultra', 'auto'].includes(quality)) {
   console.error(`--quality: low, medium, high, ultra or auto, not ${quality}`);
   process.exit(2);
 }
-if (!['sunny', 'overcast', 'rain', 'dusk', 'night', 'snow', 'auto'].includes(o.mood)) {
-  console.error(`--mood: sunny, overcast, rain, dusk, night, snow or auto, not ${o.mood}`);
+if (!['sunny', 'overcast', 'rain', 'dusk', 'night', 'nightrain', 'snow', 'auto'].includes(o.mood)) {
+  console.error(`--mood: sunny, overcast, rain, dusk, night, nightrain, snow or auto, not ${o.mood}`);
   process.exit(2);
 }
 if (!/^[a-z_]+$/.test(o.start)) {

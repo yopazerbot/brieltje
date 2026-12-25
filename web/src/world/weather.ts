@@ -176,6 +176,9 @@ const LOOKS: Record<Mood, Look> = {
   // Its blue a calmer one since 25 Dec 2026 (the moon was #a9bdff at 0.55): the film grade turns a full blue to violet, and
   // white brick stood there purple. As bright as before.
   night: look('night', { skyGain: 1, sun: 0.5, hemi: 2.0, inside: 0.7, exposure: 2.0, fog: 0.003, horizonFade: 0.85, contrast: 0.8, bakeFill: 1.8, fill: 1.05, wet: 0, rain: 0, night: 1, overcast: 0, snow: 0, sunLow: 1, moon: 1, view: -3.7 }, ['#b2c6ea', '#3c4a60', '#2c2e35', '#ffffff']),
+  // A rainy night: no moon and no stars, the light only from lamps, windows and what the clouds throw back of it, and
+  // all of it a second time in the wet streets.
+  nightrain: look('overcast', { skyGain: 0.028, sun: 0, hemi: 3.4, inside: 0.7, exposure: 2.0, fog: 0.007, horizonFade: 0.9, contrast: 0.7, bakeFill: 2.8, fill: 1.6, wet: 1, rain: 1, night: 1, overcast: 1, snow: 0, sunLow: 1, moon: 1, view: -3.7 }, ['#b2c6ea', '#39424f', '#2c2d31', '#d9dde6']),
   snow: look('overcast', { skyGain: 0.82, sun: 0, hemi: 1, inside: 0.85, exposure: 1.05, fog: 0.0065, horizonFade: 0.9, contrast: 0.55, wet: 0, rain: 0, night: 0, overcast: 1, snow: 1, sunLow: 0 }, ['#ffffff', '#dde3ec', '#9a9ca2', '#eef2f8']),
 };
 
@@ -207,6 +210,7 @@ const WINDS: Record<Exclude<Mood, 'dusk'>, WindLook> = {
   overcast: [1.45, 0.15, 0.3, 0.25],
   rain: [1.85, 0.45, -0.35, 0.3],
   night: [0.25, 0, 0.3, 0.2],
+  nightrain: [1.3, 0.35, -0.2, 0.3],
   snow: [0.6, 0.05, 2.6, 0.2],
 };
 const WIND_DUSK: readonly [WindLook, WindLook] = [[0.45, 0, 0.15, 0.2], [0.25, 0, 0.25, 0.2]];
@@ -574,7 +578,7 @@ export class Weather {
     const wk = (i: number) => wa[i] + (wb[i] - wa[i]) * pair.k;
     windStep(Date.now() + (this.server !== null ? this.serverOffset : 0), wk(0), wk(1), wk(2), wk(3));
     // Under a grey sky, cloud decks drifting with that wind instead of a flat white; darker in the rain (world/sky.ts).
-    environment.sky?.setClouds(this.now.overcast * (1 - this.now.night), this.now.rain, dt);
+    environment.sky?.setClouds(this.now.overcast * (1 - this.now.night * (1 - this.now.overcast)), this.now.rain, dt);
     // Fair-weather clouds in the sun and at dusk (world/clouds.ts), gone by night and under a grey sky.
     if (this.clouds && environment.sky) {
       const n = this.now;
@@ -612,8 +616,8 @@ export class Weather {
     // What is over the ground round the eye, for the rain and the snow to stop at (asked only while either falls).
     this.coverMap?.update(eye, indoors, this.now.rain > 0.001 || falling > 0.001);
     this.rain.set(this.now.rain);
-    // By night the sky lights a drop hardly at all (its photo is that much darker): the street lamps do (world/rainRibbons.ts).
-    this.rain.update(dt, eye, indoors, this.now.skyGain * 1.1 * (1 - 0.88 * this.now.night), this.renderer);
+    // By night the sky lights a drop hardly at all: the street lamps do (world/rainRibbons.ts).
+    this.rain.update(dt, eye, indoors, this.now.skyGain * 1.1 + 0.03 * this.now.night, this.renderer);
     this.snowfall.set(falling);
     this.snowfall.update(dt, eye, indoors, this.now.skyGain * 1.4, this.renderer);
     this.lamps.set(this.now.night, this.groundFill);
@@ -622,7 +626,7 @@ export class Weather {
     // (main.ts applyQuality), and without one every surface that takes the shadow draws nothing. Drawn once then.
     if (!this.sun.shadow.autoUpdate && !this.sun.shadow.map) this.sun.shadow.needsUpdate = this.renderer.shadowMap.needsUpdate = true;
     moodShown({
-      current: this.shownMood, next: pair.b, blend: pair.k, night: this.now.night, wet: this.wet, overcast: this.now.overcast,
+      current: this.shownMood, next: pair.b, blend: pair.k, night: this.now.night, rain: this.now.rain, wet: this.wet, overcast: this.now.overcast,
       snowing: falling, snow: this.lying, auto, byAdmin: this.server !== null,
     });
   }

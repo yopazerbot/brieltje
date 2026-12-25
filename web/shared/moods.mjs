@@ -9,7 +9,7 @@
 // (MoodCycle): together the server's, so every page works out the same weather from the server's clock; alone the
 // page's own.
 
-export const MOODS = ['sunny', 'overcast', 'rain', 'dusk', 'night', 'snow'];
+export const MOODS = ['sunny', 'overcast', 'rain', 'dusk', 'night', 'nightrain', 'snow'];
 
 /** What can be chosen: a mood, or 'auto'. */
 export const CHOICES = ['auto', ...MOODS];
@@ -41,21 +41,24 @@ export const SNOW_MELT_MS = 600_000;
 
 /**
  * How often each mood comes, against the others, and how long it holds (minutes, from and to). Sunny weighs most.
- * The night comes only after dusk, so dusk's weight is the night's too. Snow only in winter (WINTER), and seldom.
+ * The night comes only after dusk, so dusk's weight is the night's too; one night in three is a rainy one. Snow only in
+ * winter (WINTER), and seldom.
  */
-const WEIGHT = { sunny: 6, overcast: 3, rain: 2, dusk: 1.6, night: 1, snow: 1 };
+const WEIGHT = { sunny: 6, overcast: 3, rain: 2, dusk: 1.6, night: 1, nightrain: 0.5, snow: 1 };
 // Every mood holds 10 minutes (Yoshi, 8 Nov 2026: "Change weather every 10 mins"; 5 just before, 10 to 40 at first).
-const MINUTES = { sunny: [10, 10], overcast: [10, 10], rain: [10, 10], dusk: [10, 10], night: [10, 10], snow: [10, 10] };
+const MINUTES = { sunny: [10, 10], overcast: [10, 10], rain: [10, 10], dusk: [10, 10], night: [10, 10], nightrain: [10, 10], snow: [10, 10] };
 /**
  * Never straight from the one to the other. A day goes through dusk into the night, never straight from noon to night,
  * and the morning after comes grey (clouds, rain, in winter snow): never from the night straight back to sunny or dusk.
  * Snow falls from a grey sky: never straight out of the sun.
  */
-const NEVER = { sunny: ['night', 'snow'], night: ['sunny', 'dusk'] };
-/** Only after one of these: the night after dusk. */
-const AFTER = { night: ['dusk'] };
-/** Only to this: dusk always turns into the night. */
-const ONLY = { dusk: ['night'] };
+const NEVER = { sunny: ['night', 'nightrain', 'snow'], night: ['sunny', 'dusk'], nightrain: ['sunny', 'dusk', 'night'] };
+/** Only after one of these: the night, dry or not, after dusk. */
+const AFTER = { night: ['dusk'], nightrain: ['dusk'] };
+/** Only to these: dusk always turns into a night. */
+const ONLY = { dusk: ['night', 'nightrain'] };
+/** The moods it rains in (the ground is wet, and dries after). */
+const RAINY = ['rain', 'nightrain'];
 
 /**
  * Whether it is winter at `ms` by the Belgian date: December, January or February. Snow comes on Auto only then (the
@@ -211,7 +214,7 @@ export class MoodCycle {
     if (t < this.from) this.reset();
     t = Math.max(t, this.start);
     while (this.from + this.length <= t) {
-      if (this.mood === 'rain') this.rainEnd = this.from + this.length;
+      if (RAINY.includes(this.mood)) this.rainEnd = this.from + this.length;
       this.from += this.length;
       this.mood = this.next;
       this.length = span(this.r, this.mood);
@@ -227,7 +230,7 @@ export class MoodCycle {
     const x = Math.min(1, Math.max(0, (t - (until - BLEND_MS)) / BLEND_MS));
     const blend = x * x * (3 - 2 * x);
     const drying = t >= this.rainEnd ? Math.exp(-(t - this.rainEnd) / DRY_MS) : 0;
-    const wet = this.mood === 'rain' ? 1 : Math.max(this.next === 'rain' ? blend : 0, drying);
+    const wet = RAINY.includes(this.mood) ? 1 : Math.max(RAINY.includes(this.next) ? blend : 0, drying);
     // Snow lying: up while it falls, then melting from what had built up; the next snow builds on what is left.
     const built = (from, to) => Math.min(1, Math.max(0, (to - from) / SNOW_BUILD_MS));
     let snow = 0;

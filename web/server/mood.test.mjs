@@ -198,7 +198,7 @@ test('the pace: only 1, 10 or 60, only on Auto, back to 1 on a fixed mood and wh
 });
 
 /** The minutes each mood holds (shared/moods.mjs MINUTES). */
-const HOLDS = { sunny: [10, 10], overcast: [10, 10], rain: [10, 10], dusk: [10, 10], night: [10, 10], snow: [10, 10] }; // every 10 minutes (Yoshi, 8 Nov 2026)
+const HOLDS = { sunny: [10, 10], overcast: [10, 10], rain: [10, 10], dusk: [10, 10], night: [10, 10], nightrain: [10, 10], snow: [10, 10] }; // every 10 minutes (Yoshi, 8 Nov 2026)
 
 /** Walk a cycle for `days` in steps of `step` ms: check the rules on the way, count the moods that came. */
 function walk(seed, winter, days = 3, step = 30_000) {
@@ -238,17 +238,18 @@ test('the cycle: slow, the same from the same seed, never the same mood twice, d
     for (const m of MOODS) {
       const next = canFollow(m, winter);
       assert.ok(next.length > 0 && !next.includes(m));
-      if (m !== 'dusk') assert.ok(!next.includes('night'), `${m} straight to night`);
+      if (m !== 'dusk') assert.ok(!next.includes('night') && !next.includes('nightrain'), `${m} straight to night`);
     }
-    assert.deepEqual(canFollow('dusk', winter), ['night']);
-    assert.ok(!canFollow('night', winter).includes('sunny') && !canFollow('night', winter).includes('dusk'));
+    assert.deepEqual(canFollow('dusk', winter), ['night', 'nightrain']);
+    for (const n of ['night', 'nightrain']) assert.ok(!canFollow(n, winter).includes('sunny') && !canFollow(n, winter).includes('dusk'));
     assert.ok(!canFollow('sunny', winter).includes('snow'));
     assert.equal(MOODS.some((m) => canFollow(m, winter).includes('snow')), winter);
   }
   const seen = Object.fromEntries(MOODS.map((m) => [m, 0]));
   for (let seed = 1; seed < 40; seed++) for (const [m, n] of Object.entries(walk(seed, false))) seen[m] += n;
   assert.ok(seen.sunny > seen.overcast && seen.overcast > seen.rain && seen.rain > seen.dusk, JSON.stringify(seen));
-  assert.ok(Math.abs(seen.dusk - seen.night) <= 39, `every night after a dusk: ${JSON.stringify(seen)}`);
+  assert.ok(Math.abs(seen.dusk - seen.night - seen.nightrain) <= 39, `every night after a dusk: ${JSON.stringify(seen)}`);
+  assert.ok(seen.nightrain > seen.night * 0.4 && seen.nightrain < seen.night * 0.6, `a night in three it rains: ${JSON.stringify(seen)}`);
   assert.equal(seen.snow, 0);
   // Read back: it starts again and agrees.
   const c = new MoodCycle(7, 0);

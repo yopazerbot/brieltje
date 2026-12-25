@@ -495,7 +495,7 @@ export class FootballLife {
 
   /** In the rain fewer stand at the rail, with umbrellas up; at night fewer too. */
   private crowd(dt: number): void {
-    const rain = mood.current === 'rain' || mood.wet > 0.6;
+    const rain = mood.rain > 0.5 || mood.wet > 0.6;
     const share = (rain ? 0.45 : 1) * (mood.night > 0.6 ? 0.7 : 1);
     this.fans.forEach((a, i) => {
       const keep = (i * 0.618) % 1 < share;

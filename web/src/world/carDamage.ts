@@ -843,8 +843,8 @@ interface Tree {
   r: number;
   piece?: number;
 }
-/** How hard it rains now (0 to 1), as world/water.ts reads it. */
-const raining = () => (mood.current === 'rain' ? 1 - mood.blend : 0) + (mood.next === 'rain' && mood.next !== mood.current ? mood.blend : 0);
+/** How hard it rains now (0 to 1). */
+const raining = () => mood.rain;
 
 /**
  * A car's wear (world/car.ts; the everyday cars' too): its damage (CarDamage), and how the world gives way to it.

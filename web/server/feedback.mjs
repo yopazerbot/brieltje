@@ -102,7 +102,7 @@ const BOT = /bot|crawl|spider|slurp|preview|monitor|curl|wget|python|headless|li
 export const DOWNLOAD_MAX = 50; // reports with pictures in one download, so one file stays some tens of MB
 const STATUSES = ['new', 'done'];
 const HOW = ['typed', 'spoken', 'both'];
-const MOODS = ['sunny', 'overcast', 'rain', 'dusk', 'night', 'snow']; // shared/moods.mjs
+const MOODS = ['sunny', 'overcast', 'rain', 'dusk', 'night', 'nightrain', 'snow']; // shared/moods.mjs
 const KINDS = ['free', 'hide', 'tag', 'treasure', 'teams', 'zombies', 'flag']; // src/ui/games.ts ModeView
 const SEASON = ['sintMaarten', 'sintMaartenEve', 'sinterklaas', 'christmas', 'santa']; // src/world/season.ts
 

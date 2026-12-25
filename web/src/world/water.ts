@@ -252,15 +252,10 @@ export function waterMaterial(): THREE.MeshStandardMaterial {
 /** Keeps the waves moving: call as the water is drawn (a mesh's onBeforeRender). */
 export function waterClock(): void {
   time.value = performance.now() / 1000;
-  rain.value = detail ? raining() : 0;
+  rain.value = detail ? mood.rain : 0;
   // The wind now (world/wind.ts): its turn from the sunny day's (cos, sin) and how hard, the sun's breeze 1.
   const d = wind.dir.value;
   windNow.value.set(WIND.x * d.x + WIND.y * d.y, WIND.x * d.y - WIND.y * d.x, Math.min(1.5, 0.3 + 0.7 * wind.speed.value));
-}
-
-/** How hard it rains now: the rain mood's share of what is shown (world/mood.ts). */
-function raining(): number {
-  return (mood.current === 'rain' ? 1 - mood.blend : 0) + (mood.next === 'rain' && mood.next !== mood.current ? mood.blend : 0);
 }
 
 /**
