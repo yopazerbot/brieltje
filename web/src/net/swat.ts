@@ -1310,7 +1310,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
      * needs, how far its toes are ahead of that, how far it is lifted for them, where in its stride it leaves the ground,
      * and the sole's turn down (rad): in all, and the heel over the ball
      */
-    at1: 0, swing: -1, back: 0, looks: 0, reach: NaN, ran: false, treadAt: new THREE.Vector3(), treadY: NaN, shift: 0, fromY: 0, fromU: 0, over: 0, less: 0, need: 0, nose: 0, raise: 0, leaves: 0.55, point: 0, tip: 0,
+    at1: 0, swing: -1, back: 0, looks: 0, comes: false, sure: 1, slides: 0, put: new THREE.Vector3(), reach: NaN, ran: false, treadAt: new THREE.Vector3(), treadY: NaN, shift: 0, fromY: 0, leftY: 0, fromU: 0, over: 0, less: 0, need: 0, nose: 0, raise: 0, leaves: 0.55, point: 0, tip: 0,
     /** How long the leg is (m), and how much too short to reach where the foot should be (a frame ago; under 0: it reaches) */
     long: 0, strain: 0,
     /** Where the clips themselves have the ankle (`planted` and `clipToe`: with the stride as long as the pace asks) */
@@ -1659,8 +1659,11 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
   const flatFwd = new THREE.Vector3(), flatSide = new THREE.Vector3(); // the way they face and to their right, level
   const footToe = new THREE.Vector3(); // FOOTING: where a foot's toes are
   const footWay = new THREE.Vector3(); // FOOTING: the way they move, flat
+  const treadMid = new THREE.Vector3();
   let wayWas = NaN; // STAIRS: which way that was a frame ago (a yaw), and how it bends (rad for each m)
   let wayBend = 0;
+  let wayOff = 0; // how far to the left of where they face they go (rad)
+  const wayAt = new THREE.Vector3(0, NaN, 0); // where they were a frame ago (y: which way they faced)
   let reloadR = 0; // RELOAD: how far it has got
   let throwT: number = THROW.time; // THROW: s since a throw began
   // KICK: s since it began, how hard, at a run, with which leg (LEFT -1, right 1), and what it asks of the figure now
@@ -2442,93 +2445,122 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       const climbs = ikLegs && !!p.ground && lockW > 0.5 && go > 0.6 && !halt && p.speed > 0.4 && airW < 0.05 && crouchW < 0.4 && swimW < 0.05 && !pivot.on && !flying && !riding && wet < 0.3;
       if (climbs) {
         const e = root.matrixWorld.elements;
-        footWay.copy(fwd).multiplyScalar(p.forward).addScaledVector(right, p.side).setY(0).normalize();
+        // The way they go now, so far to the left of where they face: from where they were a frame ago. In a turn their speed as told comes after it by a moment, and their legs later still.
+        const gx = e[12] - wayAt.x, gz = e[14] - wayAt.z, gone = Math.hypot(gx, gz);
+        if (Number.isNaN(wayAt.y) || gone > 1) wayOff = Math.atan2(-p.side, p.forward);
+        else if (gone > 0.001) {
+          const by = wrap(Math.atan2(-gx, -gz) - p.yaw + wrap(p.yaw - wayAt.y) / 2 - wayOff);
+          wayOff += Math.abs(by) > STAIR.about ? by : by * k(STAIR.ways); // (who turns back goes the other way at once, not round by the side)
+        }
+        wayAt.set(e[12], p.yaw, e[14]);
+        footWay.set(-Math.sin(p.yaw + wayOff), 0, -Math.cos(p.yaw + wayOff));
         // How their way bends (a winding stair): the treads are looked for along the bend.
         const way = Math.atan2(footWay.x, footWay.z);
         const turned = Number.isNaN(wayWas) ? 0 : wrap(way - wayWas) / Math.max(0.004, p.speed * dt);
         wayBend += (Math.max(-2, Math.min(2, turned)) - wayBend) * k(STAIR.tells);
         wayWas = way;
-        // Their way as told comes after the turn by a moment (its speed is eased, footCam.ts and avatars.ts).
-        const lead = Math.abs(wayBend) < STAIR.winds ? 0 : wayBend * p.speed * STAIR.lags;
-        const c = Math.cos(lead), s = Math.sin(lead);
-        stairs.look(e[12], e[14], footWay.x * c + footWay.z * s, footWay.z * c - footWay.x * s, e[13], stride * (1.2 - onGround(jogIn > 0.5, p.speed)) + STAIR.shift, p.ground!, wayBend);
+        stairs.look(e[12], e[14], footWay.x, footWay.z, e[13], stride * (1.2 - onGround(jogIn > 0.5, p.speed)) + STAIR.shift, p.ground!, wayBend);
       } else {
         if (halt || stairW < 0.01) stairs.clear(), (stairW = 0); // (HALT: from where the feet and hips are drawn)
-        wayWas = NaN;
+        wayWas = wayAt.y = NaN;
         wayBend = 0;
       }
       stairW += ((climbs && stairs.at.length > 0 ? 1 : 0) - stairW) * k(climbs ? 14 : 8);
       if (ikLegs && (stairW > 0.01 || climbs)) {
         const here = stairs.s(root.matrixWorld.elements[12], root.matrixWorld.elements[14]);
-        const over = footOver(footFwd.dot(footWay));
-        const mid = (over.front - over.back) / 2;
+        const sole = footOver(footFwd.dot(footWay));
         const runs = jogIn > 0.5;
         const down = onGround(runs, p.speed);
         for (const l of legs) {
           // Through its stride: 0 as it comes down, off the ground from `down` on.
           const at = (phase + (l.sign < 0 ? 0 : 0.5)) % 1;
-          const ahead = l.planted.x * footWay.x + l.planted.z * footWay.z - (root.matrixWorld.elements[12] * footWay.x + root.matrixWorld.elements[14] * footWay.z);
+          const lined = stairs.at.length > 0;
+          // Its place along the line itself: round a bend the inner foot comes further with the same step, and its sole takes more of a tread.
+          const on = lined ? stairs.s(l.planted.x, l.planted.z) : here;
+          const ahead = lined ? on - here : l.planted.x * footWay.x + l.planted.z * footWay.z - (root.matrixWorld.elements[12] * footWay.x + root.matrixWorld.elements[14] * footWay.z);
+          const wide = lined ? stairs.wide(l.planted.x, l.planted.z) : 1;
+          const front = sole.front * wide, behind = sole.back * wide, mid = (front - behind) / 2;
           if (at < l.at1) {
             // Just down: how far ahead of the body, and the tread it is on.
             l.reach = Number.isNaN(l.reach) || l.ran !== runs ? ahead / stride : l.reach + (ahead / stride - l.reach) * 0.6;
             l.ran = runs;
+            l.comes = climbs && l.swing > 0.5 && !Number.isNaN(l.treadY) && stairs.at.length > 0;
             if (!Number.isNaN(l.treadY) && stairs.at.length) {
-              const x = root.matrixWorld.elements[12] + footWay.x * (ahead + l.shift), z = root.matrixWorld.elements[14] + footWay.z * (ahead + l.shift);
-              const y = stairs.h(here + ahead + l.shift + mid);
-              const under = p.ground ? p.ground(x + footWay.x * mid, z + footWay.z * mid, y) : y; // what it really came down on
-              l.treadY = Math.abs(under - y) < STAIR.most ? under : y;
-              l.treadAt.set(x, 0, z);
+              // On the place it was meant for: it goes on a moment, and its middle may be over the next tread by now.
+              if (!l.comes) stairs.spot(on + l.shift, l.treadAt), (l.treadY = stairs.h(on + l.shift + mid));
+              stairs.go(treadMid.copy(l.treadAt), mid);
+              const under = p.ground ? p.ground(treadMid.x, treadMid.z, l.treadY) : l.treadY; // what it really came down on
+              if (Math.abs(under - l.treadY) < STAIR.most) l.treadY = under;
             }
           }
           // Off its tread as the clip lifts it, or sooner: once the leg is too short for it.
           if (l.swing < 0) l.leaves = l.strain > STAIR.strain && at > down * STAIR.soon ? Math.min(down, at - 1e-4) : down;
           const by = Math.max(0, at - l.at1) / (1 - l.leaves);
           l.at1 = at;
-          if (climbs && at > l.leaves && stairs.at.length) {
+          if (climbs && at > l.leaves && lined) {
             const u = (at - l.leaves) / (1 - l.leaves);
             let lands = here + (1 - at + (Number.isNaN(l.reach) || l.ran !== runs ? (runs ? STAIR.runs : STAIR.reach) : l.reach)) * stride;
-            lands += (here + ahead + swungOn(u) * stride - lands) * smooth(0.55, 0.85, u); // near its end, from where the foot is
+            lands += (on + swungOn(u) * stride - lands) * smooth(0.55, 0.85, u); // near its end, from where the foot is
             // The place itself stays; how far that is from where the stride would land goes with the pace. Too far (setting off, slowing down): another.
             const away = (): number => stairs.s(l.treadAt.x, l.treadAt.z) - lands;
             // The line turned out another one (onto a winding stair), and no foot lies there: another too.
             let off = false;
-            if (l.swing >= 0 && l.looks !== stairs.looks) {
-              const s = stairs.s(l.treadAt.x, l.treadAt.z);
-              off = Math.abs(stairs.place(s, over.front, over.back, NaN, 0) - s) > 0.06;
+            if (l.swing >= 0 && l.sure === 0 && l.looks !== stairs.looks) {
+              const s = stairs.s(l.treadAt.x, l.treadAt.z), to = stairs.place(s, front, behind, NaN, 0);
+              off = Math.abs(to - s) > 0.06;
+              if (Math.abs(to - s) > 0.003 && !off) stairs.spot(to, l.treadAt), (l.treadY = stairs.h(to + mid)); // a little: clear of the riser again
             }
             l.looks = stairs.looks;
             if (l.swing < 0 || (u < 0.85 && (off || Math.abs(away()) > STAIR.shift + 0.02))) {
               const other = legs[l.sign < 0 ? 1 : 0];
-              const to = stairs.place(lands, over.front, over.back, Number.isNaN(other.treadY) ? NaN : stairs.s(other.treadAt.x, other.treadAt.z) + mid);
+              const to = stairs.place(lands, front, behind, Number.isNaN(other.treadY) ? NaN : stairs.s(other.treadAt.x, other.treadAt.z) + mid);
               stairs.spot(to, l.treadAt);
               l.treadY = stairs.h(to + mid);
               stairOut = stairs.going ? stairs.ahead(lands) - (to - lands) : 0;
               l.fromY = (Number.isNaN(floorWas) ? root.matrixWorld.elements[13] : floorWas) + l.off - l.over;
+              if (l.swing < 0) l.leftY = l.fromY; // the tread it left (another place chosen in the air: from as high as it is by then)
               l.fromU = Math.min(0.9, u);
+              l.sure = 0;
+            }
+            // On a winding stair the line only comes near to how it goes: towards its end the place is looked at on the ground itself, there where this foot comes.
+            if (l.sure === 0 && u >= STAIR.sure) {
+              l.sure = 1;
+              const by = stairs.s(l.treadAt.x, l.treadAt.z) - on;
+              stairs.go(l.treadAt.copy(l.planted).setY(0), by);
+              l.treadY = stairs.sure(l.treadAt, footFwd.x, footFwd.z, mid, l.treadY, p.ground!);
             }
             const was = l.shift;
             l.shift += (Math.max(-STAIR.shift, Math.min(STAIR.shift, away())) - l.shift) * brought(by, u);
             // Its toes stay before the riser past the tread it comes down on.
-            const top = Math.max(l.treadY, l.fromY) + 0.02;
-            const toes = here + ahead + l.shift + over.front + STAIR.gap;
-            if (stairs.h(toes) > top) l.shift -= Math.min(STAIR.shift, Math.max(0, toes - (stairs.wall(toes - over.front, toes) || toes)));
-            // The line looked at anew: no leap of the foot.
-            const most = (STAIR.moves + STAIR.quick * p.speed) * dt;
-            l.shift = was + Math.max(-most, Math.min(most, l.shift - was));
+            const top = Math.max(l.treadY, l.leftY) + 0.02;
+            const toes = on + l.shift + front + STAIR.gap;
+            if (stairs.h(toes) > top) l.shift -= Math.min(STAIR.shift, Math.max(0, toes - (stairs.wall(toes - front, toes) || toes)));
+            // The line looked at anew: no leap of the foot, and no start at full speed.
+            const asks = (l.shift - was) / dt;
+            const most = Math.min(STAIR.moves + STAIR.quick * p.speed, Math.max(0, l.slides * Math.sign(asks)) + STAIR.starts * dt);
+            l.slides = Math.max(-most, Math.min(most, asks));
+            l.shift = was + l.slides * dt;
             l.swing = u;
             // Several treads up or down at once: the heel is not kicked up behind as well.
             l.less = STAIR.flat * Math.min(1, Math.abs(l.treadY - l.fromY) / 0.5) * stairW * Math.max(0, Math.min(l.planted.y - root.matrixWorld.elements[13] - l.rest, l.toe ? l.clipToe.y - root.matrixWorld.elements[13] - l.toeRest - 0.03 : 0));
           } else {
+            if (l.swing >= 0 && at > l.leaves) l.treadY = NaN; // stopped in mid-air (they turn back, or stand): it never came there
             l.swing = -1;
-            if (stairs.at.length === 0) l.shift += (0 - l.shift) * k(6);
+            l.slides = 0;
+            if (!lined) l.shift += (0 - l.shift) * k(6);
+            else if (l.comes && climbs && !l.held && at < STAIR.stops) {
+              // Down, but not yet at rest: it stays on its place.
+              const from = stairs.s(l.put.x, l.put.z), most = (STAIR.moves + STAIR.quick * p.speed) * dt;
+              l.shift = Math.max(from - STAIR.goesBack * dt, Math.min(from + most, stairs.s(l.treadAt.x, l.treadAt.z))) - on;
+            } else l.comes = false;
           }
           // Up, the sole comes down flat, not the heel first; down, the ball of the foot first, and then the heel.
           const goes = Number.isNaN(l.treadY) ? 0 : l.treadY - l.fromY;
           const w = Math.abs(goes) < 0.05 || !l.toe || footFwd.dot(footWay) < 0.7 ? 0 : stairW * (l.swing >= 0 ? smooth(goes > 0 ? 0.55 : 0.4, 0.95, l.swing) : 1 - smooth(0, 0.18, at));
           l.tip = goes < 0 ? STAIR.tip * w : 0;
           l.point = w > 0.001 ? Math.max(0, Math.atan2(l.clipToe.y - l.planted.y, l.ball) - Math.atan2(l.toeRest - l.rest, l.ball)) * w + l.tip : 0;
-          l.planted.addScaledVector(footWay, l.shift * stairW);
-          l.clipToe.addScaledVector(footWay, l.shift * stairW);
+          for (const q of [l.planted, l.clipToe]) lined ? stairs.go(q, l.shift * stairW) : q.addScaledVector(footWay, l.shift * stairW);
+          l.put.copy(l.planted);
         }
       } else for (const l of ((stairOut = 0), legs)) (l.shift = l.point = l.tip = 0), (l.swing = -1), (l.treadY = NaN);
       // Each foot on the ground under it (a kerb, a stair, a slope): its target up or down by the difference from the
@@ -2605,9 +2637,10 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
           if (l.swing >= 0 && stairW > 0.5) {
             // STAIRS: from the tread it left to the one it comes down on, over the edges between.
             const s = stairs.s(ax, az);
-            footWay.copy(fwd).multiplyScalar(p.forward).addScaledVector(right, p.side).setY(0).normalize();
+            footWay.set(-Math.sin(p.yaw + wayOff), 0, -Math.cos(p.yaw + wayOff));
             const over = footOver(footFwd.dot(footWay));
-            const edge = Math.max(stairs.line(s - over.back), stairs.line(s), stairs.line(s + over.front));
+            const wide = stairs.wide(ax, az);
+            const edge = Math.max(stairs.line(s - over.back * wide), stairs.line(s), stairs.line(s + over.front * wide));
             const rises = l.treadY - l.fromY > 0.05;
             const path = l.fromY + (l.treadY - l.fromY) * swungUp((l.swing - l.fromU) / (1 - l.fromU), rises) + (rises ? STAIR.clear * smooth(0.1, 0.5, l.swing) * (1 - smooth(0.7, 1, l.swing)) : 0);
             const under = Math.max(0, edge - path) * (1 - smooth(0.6, 0.9, l.swing)); // over the edges of the treads on its way
@@ -2615,16 +2648,17 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
             want = path + l.over - floor;
             // No lower than the treads under its ankle and its toes, as the clip points them.
             const ball = l.toe ? (l.clipToe.x - l.planted.x) * footWay.x + (l.clipToe.z - l.planted.z) * footWay.z : 0;
-            const toe = s + ball;
+            const toe = s + ball * wide;
             const flat = Math.min(1, Math.abs(ball) / l.ball); // the foot: 1 level, 0 the toes straight down
             l.nose = Math.max(over.front - STAIR.toes, ball + 0.02 + 0.07 * flat);
-            const top = Math.max(l.treadY, l.fromY); // (past the tread it comes down on it stays before the riser)
-            l.need = Math.max(Math.min(top, Math.max(stairs.h(s), stairs.h(s - over.back * 0.7))) + l.rest, Math.min(top, Math.max(stairs.h(toe - 0.03), stairs.h(toe), stairs.h(s + l.nose))) + (l.toe ? l.toeRest + l.planted.y - l.clipToe.y + l.ball * Math.sin(l.point) + 0.065 * (1 - flat) : 0));
+            const top = Math.max(l.treadY, l.leftY); // (past the tread it comes down on it stays before the riser)
+            l.need = Math.max(Math.min(top, Math.max(stairs.h(s), stairs.h(s - over.back * 0.7 * wide))) + l.rest, Math.min(top, Math.max(stairs.h(toe - 0.03), stairs.h(toe), stairs.h(s + l.nose * wide))) + (l.toe ? l.toeRest + l.planted.y - l.clipToe.y + l.ball * Math.sin(l.point) + 0.065 * (1 - flat) : 0));
             ease = Infinity;
           } else {
             l.over = 0;
-            // STAIRS: standing, on the tread it came down on.
-            if (stairW > 0.5 && !Number.isNaN(l.treadY) && Math.abs(l.treadY - floor) < FOOTING.most + FOOTING.keep) (want = l.treadY - floor), (l.stood = l.treadY), (ease = 40);
+            // STAIRS: standing, on the tread it came down on. (Not while it is still drawn on another: LOCK lets go of it bit by bit as they turn back.)
+            const there = !stairs.at.length || Math.abs(stairs.s(ax, az) - stairs.s(l.treadAt.x, l.treadAt.z)) < STAIR.there;
+            if (stairW > 0.5 && !Number.isNaN(l.treadY) && there && Math.abs(l.treadY - floor) < FOOTING.most + FOOTING.keep) (want = l.treadY - floor), (l.stood = l.treadY), (ease = 40);
           }
           l.off += (want * bed - l.off) * k(ease);
           if (Math.abs(l.off) > 0.005) footing = true;

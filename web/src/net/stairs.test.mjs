@@ -51,11 +51,11 @@ test('it looks again only after some way or a turn, and straight on only at the 
   const ground = (x, z) => (n++, g(x, z));
   s.look(0, 0, 0, -1, 0, 1.2, ground);
   const first = n;
-  assert.ok(first < 45, `${first} looks`);
+  assert.ok(first < 80, `${first} looks`); // (8 for each riser: does it stand askew to the others)
   for (let d = 0; d < STAIR.again - 0.01; d += 0.02) s.look(0, -d, 0, -1, 0, 1.2, ground);
   assert.equal(n, first);
   for (let d = STAIR.again; d < 4; d += 0.07) s.look(0, -d, 0, -1, g(0, -d), 1.2, ground);
-  assert.ok((n - first) / 15 < 16, `${(n - first) / 15} looks each time`);
+  assert.ok((n - first) / 15 < 26, `${(n - first) / 15} looks each time`);
   // What it knows then is what a look from there finds.
   const at = -s.s(0, 0); // where it looked last
   const fresh = looked(g, at, 1.2);
@@ -225,6 +225,73 @@ test('on a winding stair the line bends along: the treads as far apart as they a
   assert.equal(s.looks, looks, 'walking on round the bend it is the same line');
   s.look(0, 1, 0, -1, 0, 1.2, round, 0.05);
   assert.equal(s.s(0, 0), 1, 'as good as straight on: a straight line');
+});
+
+/** The church's stair, from (0, 0) on round a middle 1.17 m to the left (or the right), `way` up or down; straight on before it. */
+const R = 1.17, EACH = 0.245;
+const winds = (side = 1, way = 1) => (x, z) => {
+  const a = Math.atan2(-z, side * x + R);
+  return way * 0.148 * Math.min(20, Math.max(0, Math.floor((a < -1.4 ? a + 2 * Math.PI : a) / EACH) + 1));
+};
+
+test('a winding stair shows how it winds before they turn: from its first riser on, as far round as it goes', () => {
+  for (const side of [1, -1]) for (const way of [1, -1]) {
+    const s = new Stairs(), ground = winds(side, way);
+    s.look(0, 0.5, 0, -1, 0, 1.4, ground); // half a metre before it, their way still straight
+    const ahead = s.at.filter((q) => q > 0 && q < 1.4);
+    ahead.forEach((q, i) => assert.ok(Math.abs(q - 0.5 - i * EACH * R) < 0.015, `side ${side} way ${way}: tread ${i} at ${q.toFixed(3)} m`));
+    assert.ok(ahead.length >= 4);
+    const at = { x: 0, z: 0 };
+    s.spot(0.4, at);
+    assert.ok(Math.abs(at.x) < 1e-9 && Math.abs(at.z - 0.1) < 1e-9, 'straight on up to it');
+    s.spot(1.4, at);
+    assert.ok(Math.abs(Math.hypot(side * at.x + R, at.z) - R) < 0.02, `side ${side} way ${way}: ${(Math.hypot(side * at.x + R, at.z) - R).toFixed(3)} m beside the way round`);
+    // On it, looking from there: the same.
+    for (let a = 0.4; a < 3; a += 0.31) {
+      const x = side * (R * Math.cos(a) - R), z = -R * Math.sin(a);
+      s.look(x, z, side * -Math.sin(a), -Math.cos(a), ground(x, z), 1.4, ground);
+      s.spot(s.s(x, z) + 1, at);
+      assert.ok(Math.abs(Math.hypot(side * at.x + R, at.z) - R) < 0.03, `${a.toFixed(2)} rad on: ${(Math.hypot(side * at.x + R, at.z) - R).toFixed(3)} m beside it`);
+    }
+  }
+  // On a straight flight one who turns quickly is on no winding stair: it is not looked for again each frame.
+  const turning = new Stairs(), straight = flight(0.175, 0.28, 14, 0.3);
+  for (let f = 0, z = 0; f < 30; f++, z -= 0.04) turning.look(0, z, 0, -1, straight(0, z), 1.4, straight, 1);
+  assert.ok(turning.looks <= 2, `${turning.looks} times in half a second`);
+  // Going askew over a straight flight is no winding stair.
+  const s = new Stairs(), at = { x: 0, z: 0 };
+  s.look(0, 0, Math.sin(0.5), -Math.cos(0.5), 0, 1.4, flight(0.175, 0.28, 14, 0.3));
+  s.spot(1, at);
+  assert.ok(Math.abs(at.x - Math.sin(0.5)) < 1e-9);
+});
+
+test('round a bend a foot beside the way goes round the same middle, the inner one through more of it', () => {
+  const s = new Stairs(), ground = winds();
+  s.look(0, 0, 0, -1, 0.148, 1.4, ground);
+  for (const beside of [-0.09, 0.09]) {
+    const at = { x: beside, z: 0 };
+    s.go(at, 0.35);
+    assert.ok(Math.abs(Math.hypot(at.x + R, at.z) - R - beside) < 0.01, 'as far beside it');
+    assert.ok(Math.abs(Math.atan2(-at.z, at.x + R) - 0.35 / R) < 0.01, `${Math.atan2(-at.z, at.x + R)}`);
+    assert.ok(Math.abs(s.wide(beside, 0) - R / (R + beside)) < 0.01);
+    s.go(at, -0.35);
+    assert.ok(Math.hypot(at.x - beside, at.z) < 1e-6, 'and back');
+  }
+});
+
+test('the place of a landing looked at on the ground itself: on one tread, from anywhere on the winding stair', () => {
+  for (const way of [1, -1]) {
+    const ground = winds(1, way);
+    for (let t = 3.02; t < 9; t += 0.137) for (const r of [R - 0.09, R, R + 0.09]) for (const lag of [0, 0.2, 0.4]) {
+      const a = t * EACH, x = r * Math.cos(a) - R, z = -r * Math.sin(a), b = a - lag, fx = -Math.sin(b), fz = -Math.cos(b);
+      const s = new Stairs(), a0 = a - 0.5, x0 = R * Math.cos(a0) - R, z0 = -R * Math.sin(a0);
+      s.look(x0, z0, -Math.sin(a0), -Math.cos(a0), ground(x0, z0), 1.4, ground);
+      const over = footOver(Math.cos(lag)), mid = (over.front - over.back) / 2, at = { x, z };
+      const high = s.sure(at, fx, fz, mid, ground(x + fx * mid, z + fz * mid), ground);
+      const into = way > 0 ? ground(at.x + fx * 0.195, at.z + fz * 0.195) - high : ground(at.x - fx * 0.065, at.z - fz * 0.065) - high;
+      assert.ok(into < 0.01, `way ${way}, from tread ${t.toFixed(2)}, ${r.toFixed(2)} m out, ${lag} rad behind: ${(into * 100).toFixed(1)} cm in a step`);
+    }
+  }
 });
 
 test('a stride keeps its number of treads until another is clearly nearer', () => {

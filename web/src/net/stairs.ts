@@ -13,10 +13,19 @@
 export const STAIR = {
   /** The ground is looked at every `coarse` m, from `back` m behind to where the next foot lands; again after `again` m, or `turn` (rad) or `aside` (m) off the line. */
   coarse: 0.1, back: 0.8, again: 0.25, turn: 0.12, aside: 0.15,
-  /** Walking round a bend tighter than this (rad for each m; a winding stair), the line bends along, up to `bends`; how quickly that is told (per s), and how long (s) after the turn. */
-  winds: 0.15, bends: 1.3, tells: 7, lags: 0.083,
-  /** A landing is moved no faster than this (m/s), and `quick` more for each m/s they go: the foot in the air never leaps. */
-  moves: 1, quick: 1.2,
+  /** Walking round a bend tighter than this (rad for each m; a winding stair), the line bends along, up to `bends`; how quickly that is told (per s), and which way they go beside where they face (`ways`; over `about` rad: they turned back). */
+  winds: 0.15, bends: 1.3, tells: 7, ways: 14, about: 1.6,
+  /** The stair itself shows it sooner: two risers that stand askew to each other by over `same` (part), each looked for `beside` m to the side of the way, no further on or back than `askew` m. */
+  same: 0.1, beside: 0.2, askew: 0.2,
+  /** A landing is moved no faster than this (m/s), and `quick` more for each m/s they go, and gets up to that at `starts` m/s2: the foot in the air never leaps. */
+  moves: 1, quick: 1.2, starts: 120,
+  /** Down, a foot is kept on its place until it is held there, in this first part of the stride at the most: at a sprint it goes on for some 10 cm. */
+  stops: 0.15,
+  /** ... and if it is past it by then, it goes back no faster than this (m/s). Drawn within `there` m of its place it stands at that tread's height. */
+  goesBack: 0.6, there: 0.12,
+  /** On a winding stair the place is looked at on the ground itself, this far through the swing, and `aim` m before and behind it too for the tread that was meant. */
+  aim: 0.12,
+  sure: 0.6,
   /** The stride goes over to another number of treads this quickly (per s), once that is this much (treads) off. */
   fits: 14, keeps: 0.65,
   /** A riser: so much higher or lower (m) within one look. Less is a slope, more a ledge. */
@@ -61,10 +70,17 @@ export const STAIR = {
   settle: 13,
 } as const;
 
+const probe = { x: 0, z: 0 };
+const tried = { x: 0, z: 0 };
+const off = { x: 0, z: 0 };
+const found = { x: 0, z: 0 };
+
 export class Stairs {
   /** The risers along the way: where (m), and how much higher (+) or lower (-) the ground is past each. */
   readonly at: number[] = [];
   readonly up: number[] = [];
+  /** How far (part) each stands askew of the way, once looked at. */
+  private readonly askew: (number | undefined)[] = [];
   /** The ground's height (m, in the world) where the line begins. */
   base = 0;
   /** How deep a tread is, and how high (m; 0: no flight, at most one riser). */
@@ -80,20 +96,48 @@ export class Stairs {
   private dz = 1;
   /** How the line bends (rad for each m, + to the left; 0 straight on). */
   private k = 0;
+  /** The bend begins so far on (m; 0: they are in it); `own`: the stair itself shows it (none: it goes straight on), it is not told by how they turn. */
+  private from = 0;
+  private own = false;
   /** How far it was looked at (m along the way), and how high the ground is there. */
   private far = 0;
   private last = 0;
 
   clear(): void {
     this.x = NaN;
-    this.at.length = this.up.length = 0;
+    this.at.length = this.up.length = this.askew.length = 0;
     this.going = this.rise = this.per = 0;
+    this.k = this.from = 0;
+    this.own = false;
+  }
+
+  /**
+   * A place chosen on a line that only comes near to how the stair winds (the bend is told bit by bit), looked at on the ground
+   * itself: moved to where the foot lies on one tread, the one meant (`y` high) if it is within reach; how high that one is.
+   * `at`: the ankle, moved; pointing (fx, fz), its middle `mid` m ahead of the ankle.
+   */
+  sure(at: { x: number; z: number }, fx: number, fz: number, mid: number, y: number, ground: (x: number, z: number, y: number) => number): number {
+    let best = y;
+    let least = Infinity;
+    for (const by of [0, -STAIR.aim, STAIR.aim]) {
+      (tried.x = at.x), (tried.z = at.z);
+      this.go(tried, by);
+      foothold(tried.x, tried.z, fx, fz, y, ground, off, STAIR.wide, STAIR.over);
+      const x = tried.x + off.x, z = tried.z + off.z, h = ground(x + fx * mid, z + fz * mid, y);
+      const cost = Math.hypot(x - at.x, z - at.z) + (Math.abs(h - y) < STAIR.least ? 0 : 1); // another tread only if there is no other way
+      if (Math.abs(h - y) > STAIR.most || cost >= least) continue;
+      (least = cost), (best = h), (found.x = x), (found.z = z);
+      if (cost < STAIR.aim) break;
+    }
+    if (least < Infinity) (at.x = found.x), (at.z = found.z);
+    return best;
   }
 
   /** How far along the way a point is (m); on a bend, round its middle. */
   s(x: number, z: number): number {
     const a = (x - this.x) * this.dx + (z - this.z) * this.dz;
-    return this.k ? Math.atan2(this.k * a, 1 - this.k * this.left(x, z)) / this.k : a;
+    if (!this.k || (this.from > 0 && a < this.from)) return a;
+    return this.from + Math.atan2(this.k * (a - this.from), 1 - this.k * this.left(x, z)) / this.k;
   }
 
   /** How far to the left of the way's start a point is (m). */
@@ -101,62 +145,152 @@ export class Stairs {
     return (x - this.x) * this.dz - (z - this.z) * this.dx;
   }
 
-  /** Into `out` (its x and z): the place `s` m along the way. */
-  spot(s: number, out: { x: number; z: number }): void {
-    const a = this.k ? Math.sin(this.k * s) / this.k : s;
-    const l = this.k ? (1 - Math.cos(this.k * s)) / this.k : 0;
+  /** How far to the left of the way itself a point is (m). */
+  private across(x: number, z: number): number {
+    const a = (x - this.x) * this.dx + (z - this.z) * this.dz - this.from;
+    const l = this.left(x, z);
+    return !this.k || (this.from > 0 && a < 0) ? l : 1 / this.k - Math.sign(this.k) * Math.hypot(a, 1 / this.k - l);
+  }
+
+  /** How far the way has turned there (rad, + to the left). */
+  private turned(s: number): number {
+    return this.k * (this.from > 0 ? Math.max(0, s - this.from) : s);
+  }
+
+  /** Into `out` (its x and z): the place `s` m along the way, `q` m to the left of it. */
+  spot(s: number, out: { x: number; z: number }, q = 0): void {
+    const t = this.turned(s);
+    const bent = this.k && !(this.from > 0 && s < this.from);
+    const a = bent ? this.from + Math.sin(t) * (1 / this.k - q) : s;
+    const l = bent ? 1 / this.k - Math.cos(t) * (1 / this.k - q) : q;
     out.x = this.x + this.dx * a + this.dz * l;
     out.z = this.z + this.dz * a - this.dx * l;
   }
 
+  /** Moves a point `by` m along the way, as far beside it as it was. */
+  go(at: { x: number; z: number }, by: number): void {
+    this.spot(this.s(at.x, at.z) + by, at, this.across(at.x, at.z));
+  }
+
+  /** How far along the way a metre is there: on the inside of a bend more than one, on the outside less. */
+  wide(x: number, z: number): number {
+    return this.k && !(this.from > 0 && this.s(x, z) < this.from) ? 1 / Math.max(0.5, 1 - this.k * this.across(x, z)) : 1;
+  }
+
   /**
    * Looks at the ground again if need be: at (x, z) on a floor `y` high, going (dx, dz), as far as `far` m ahead. Straight on
-   * along the same line only at the new end of it. `bend`: how their way bends (rad for each m, + to the left).
+   * along the same line only at the new end of it. `bend`: how their way bends as far as told (rad for each m, + to the left),
+   * unless the stair itself shows how it winds.
    */
   look(x: number, z: number, dx: number, dz: number, y: number, far: number, ground: (x: number, z: number, y: number) => number, bend = 0): void {
     const s = this.s(x, z);
-    const k = Math.abs(bend) < STAIR.winds ? 0 : Math.max(-STAIR.bends, Math.min(STAIR.bends, bend));
+    const told = Math.abs(bend) < STAIR.winds ? 0 : Math.max(-STAIR.bends, Math.min(STAIR.bends, bend));
+    const k = this.own ? this.k : told;
     // Off the line, and off the way it goes there.
-    const l = this.left(x, z);
-    const a = (x - this.x) * this.dx + (z - this.z) * this.dz;
-    const aside = this.k ? Math.abs(Math.hypot(a, 1 / this.k - l) - 1 / Math.abs(this.k)) : Math.abs(l);
-    const cos = Math.cos(this.k * s), sin = Math.sin(this.k * s);
+    const aside = Math.abs(this.across(x, z));
+    const cos = Math.cos(this.turned(s)), sin = Math.sin(this.turned(s));
     const along = dx * (this.dx * cos + this.dz * sin) + dz * (this.dz * cos - this.dx * sin);
     if (s >= 0 && s < STAIR.again && aside < STAIR.aside && along > Math.cos(STAIR.turn) && far <= this.far && Math.abs(k - this.k) < 0.4) return;
     // Each look from the height of the one before, so a flight is followed up or down it.
-    const h = (d: number, from: number): number => {
-      const ahead = k ? Math.sin(k * d) / k : d;
-      const left = k ? (1 - Math.cos(k * d)) / k : 0;
-      return ground(x + dx * ahead + dz * left, z + dz * ahead - dx * left, from);
+    const h = (d: number, from: number, q = 0): number => {
+      this.spot(d, probe, q);
+      return ground(probe.x, probe.z, from);
     };
     // On a rope between two roofs the world's ground is metres down: the steps there are not theirs.
-    const under = h(0, y);
+    const under = ground(x, z, y);
     if (Math.abs(under - y) > STAIR.under) return this.clear();
-    if (s >= 0 && s < this.far && aside < 0.01 && along > 0.9999 && k === this.k) {
-      while (this.at.length && this.at[0] < s - STAIR.back) this.at.shift(), this.up.shift();
+    const all = (): void => {
+      this.looks++;
+      this.at.length = this.up.length = this.askew.length = 0;
+      this.base = under;
+      this.scan(-1, 0, STAIR.back, under, h);
+      [this.far, this.last] = this.scan(1, 0, far + STAIR.again, under, h);
+    };
+    if (s >= 0 && s < this.far && aside < 0.01 && along > 0.9999 && k === this.k && !k) {
+      while (this.at.length && this.at[0] < s - STAIR.back) this.at.shift(), this.up.shift(), this.askew.shift();
       for (let i = 0; i < this.at.length; i++) this.at[i] -= s;
       this.far -= s;
       this.base = under;
+      Object.assign(this, { x, z, dx, dz });
+      [this.far, this.last] = this.scan(1, this.far, far + STAIR.again, this.last, h);
     } else {
-      this.at.length = this.up.length = 0;
-      this.looks++;
-      this.far = 0;
-      this.last = this.base = under;
-      this.scan(-1, 0, STAIR.back, this.base, h);
+      this.from = this.own && this.from > s ? this.from - s : 0;
+      Object.assign(this, { x, z, dx, dz, k });
+      all();
     }
-    Object.assign(this, { x, z, dx, dz, k });
-    [this.far, this.last] = this.scan(1, this.far, far + STAIR.again, this.last, h);
+    for (let n = 0; n < 2 && this.winding(h, told); n++) all();
     this.going = this.rise = 0;
     // A flight: risers the same way, one after the other.
     let n = 0;
     let deep = 0;
     let high = 0;
     for (let i = 1; i < this.at.length; i++) {
-      const d = this.at[i] - this.at[i - 1];
-      if (this.up[i] * this.up[i - 1] <= 0 || d > 0.6 || d < 0.15) continue;
-      n++, (deep += d), (high += this.up[i]);
+      if (!this.next(i)) continue;
+      n++, (deep += this.at[i] - this.at[i - 1]), (high += this.up[i]);
     }
     if (n) (this.going = deep / n), (this.rise = high / n);
+  }
+
+  /** The riser before this one is of the same flight. */
+  private next(i: number): boolean {
+    const d = this.at[i] - this.at[i - 1];
+    return this.up[i] * this.up[i - 1] > 0 && d <= 0.6 && d >= 0.15;
+  }
+
+  /**
+   * How the stair itself winds, from how its risers stand to each other (each a line out of the same middle): from which one on,
+   * and how much. Their own turning tells it half a second late. Whether that made this another line.
+   */
+  private winding(h: (d: number, from: number, q?: number) => number, told: number): boolean {
+    const was = this.k;
+    const wasFrom = this.from;
+    let i = 0;
+    while (i < this.at.length - 1 && this.at[i + 1] <= 0) i++;
+    const first = i;
+    // Along a straight line, risers out of one middle R m aside stand 1/R more askew for each metre on; along a bent line it is the angle that grows so.
+    const slant = (j: number): number => ((this.askew[j] ??= this.slant(j, h)), was ? Math.atan(this.askew[j]!) : this.askew[j]!);
+    const from = this.at.length > 1 ? slant(i) : NaN;
+    let turns = 0;
+    let seen = 0;
+    for (let j = i + 1; j < this.at.length && j <= i + 2 && this.next(j); j++) {
+      const t = slant(j) - from;
+      if (Number.isNaN(t)) break;
+      seen++;
+      const by = -t / (this.at[j] - this.at[i]);
+      if (was) turns = seen === 1 ? by : turns * by <= 0 ? 0 : Math.abs(by) < Math.abs(turns) ? by : turns; // (as far as two of them say so)
+      else if (Math.abs(t) > STAIR.same) turns = by;
+      else if (!turns) i = j; // still beside each other: straight on to here
+    }
+    if (was && Math.abs(turns) < STAIR.same) turns = 0;
+    this.own = seen > 0;
+    if (!seen) (this.k = told), (this.from = 0);
+    else if (turns) {
+      const k = Math.max(-STAIR.bends, Math.min(STAIR.bends, was + turns));
+      this.k = Math.abs(k) < STAIR.winds ? 0 : k;
+      this.from = !this.k ? 0 : i === first && wasFrom > 0 ? wasFrom : Math.max(0, this.at[i]);
+    }
+    return Math.abs(this.k - was) > 0.02 || Math.abs(this.from - wasFrom) > 0.02;
+  }
+
+  /** How far (part) a riser stands askew: further on to the left of the way (+) or to its right (-). NaN: it does not go on beside it. */
+  private slant(i: number, h: (d: number, from: number, q?: number) => number): number {
+    const at = this.at[i];
+    const low = this.h(at - 0.03);
+    const past = (d: number, q: number): boolean => (h(d, low, q) - low) * Math.sign(this.up[i]) > Math.abs(this.up[i]) / 2;
+    const edge = (q: number): number => {
+      let a = at - STAIR.askew;
+      let b = at + STAIR.askew;
+      if (past(a, q) || !past(b, q)) return NaN;
+      for (let n = 0; n < 6; n++) {
+        const m = (a + b) / 2;
+        past(m, q) ? (b = m) : (a = m);
+      }
+      return (a + b) / 2;
+    };
+    // (Beside a bend a metre along it is not a metre.)
+    const beside = (q: number): number => ((edge(q) - at) / q) * (at > this.from || !this.from ? 1 - this.k * q : 1);
+    const left = beside(STAIR.beside);
+    return Number.isNaN(left) ? beside(-STAIR.beside) : left; // (a wall there: to the other side)
   }
 
   /** The risers from `d` to `end` m, ahead (1) or behind (-1), the ground `was` high at `d`; how far it came, and how high it is there. */
@@ -178,8 +312,8 @@ export class Stairs {
         }
         const r = ((a + b) / 2) * way;
         const step = Math.abs(high - low) >= STAIR.least; // (else a slope)
-        if (step && way > 0) this.at.push(r), this.up.push(by);
-        if (step && way < 0) this.at.unshift(r), this.up.unshift(-by);
+        if (step && way > 0) this.at.push(r), this.up.push(by), this.askew.push(undefined);
+        if (step && way < 0) this.at.unshift(r), this.up.unshift(-by), this.askew.unshift(undefined);
       }
       was = now;
     }
@@ -293,8 +427,9 @@ const near = new Stairs();
 /**
  * A foot to stand on: how far off (x, z), its ankle, it lies on one tread, clear of a riser and hardly over an edge, pointing
  * (fx, fz). Into `out` (m, along the world's x and z): nothing where the ground is level all round. `y`: about how high it is.
+ * `wide`, `most`: half the foot's width, and how far it may stick out over an edge.
  */
-export function foothold(x: number, z: number, fx: number, fz: number, y: number, ground: (x: number, z: number, y: number) => number, out: { x: number; z: number }): void {
+export function foothold(x: number, z: number, fx: number, fz: number, y: number, ground: (x: number, z: number, y: number) => number, out: { x: number; z: number }, wide: number = STAIR.broad, most: number = STAIR.stands): void {
   out.x = out.z = 0;
   const here = ground(x, z, y);
   let gx = 0;
@@ -313,8 +448,8 @@ export function foothold(x: number, z: number, fx: number, fz: number, y: number
   g > 0.05 ? ((gx /= g), (gz /= g)) : ((gx = fx), (gz = fz));
   near.clear();
   near.look(x, z, gx, gz, here, STAIR.shift, ground);
-  const over = footOver(fx * gx + fz * gz, STAIR.broad);
-  const to = near.place(0, over.front, over.back, NaN, 0, STAIR.stands);
+  const over = footOver(fx * gx + fz * gz, wide);
+  const to = near.place(0, over.front, over.back, NaN, 0, most);
   (out.x = gx * to), (out.z = gz * to);
 }
 
