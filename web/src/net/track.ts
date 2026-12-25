@@ -48,7 +48,7 @@ export class NetClock {
   private gaps: { at: number; v: number; stalled: boolean }[] = [];
   private ages: { at: number; v: number }[] = [];
   private best = NaN; // the quickest gap: the server's clock minus this page's
-  private st = NaN; // the last tick's time
+  st = NaN; // the last tick's time
   private tickAge = 0; // the oldest new state in it
   private shift = NaN; // drawing time minus local time
   private frameAt = 0;
@@ -127,6 +127,7 @@ export class Track<T> {
   private lastRaw: number[];
   private newestAtLast = -Infinity;
   private grew = false;
+  private came = NaN; // the tick that brought the newest state
   private tmp: number[];
   /** The data of the state drawn by the last `at` */
   shown: T | undefined;
@@ -184,6 +185,7 @@ export class Track<T> {
       buf.push({ t: Math.max(last.t + 1, t - TICK_MS), v: last.v, d: last.d, still: last.still });
     }
     buf.push({ t, v, d, still });
+    this.came = netClock.st;
     if (buf.length > 64) buf.shift();
     this.grew = true;
     netClock.seen(t);
@@ -195,11 +197,15 @@ export class Track<T> {
     if (this.epoch === netClock.epoch && last && t > last.t) this.push(t, last.v, last.d, false, last.still);
   }
 
-  /** Where it comes to a stand: its newest state is no further on than the one before (known some 100 ms before it is drawn there). Else null. */
+  /**
+   * Where it comes to a stand: its newest state is no further on than the one before, and the next tick brought no other
+   * (one who turns back is at the same place twice as well). Known about as it is drawn there. Else null.
+   */
   rests(): number[] | null {
     const n = this.size;
     if (n < 2) return null;
     const { t, v } = this.buf[n - 1];
+    if (!(netClock.st - this.came > 0.5 * TICK_MS)) return null;
     const was = this.buf[n - 2];
     const [i, k] = this.xz;
     return Math.hypot(v[i] - was.v[i], v[k] - was.v[k]) <= (0.1 * Math.max(TICK_MS, t - was.t)) / 1000 ? v : null;
