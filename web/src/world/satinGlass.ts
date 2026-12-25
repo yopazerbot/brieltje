@@ -20,6 +20,8 @@ const WIDE = 0.17;
 const BLUR = 3;
 /** The share of a look that is the light from all over its far side, and the blurred size with a quarter of the sky a pixel */
 const ALL_OVER = 0.55;
+/** By day it is never dimmer than about this: under a clear blue sky, away from the sun, it was darker than the wall beside it */
+const DAY = 0.4;
 const SKY = 6;
 
 let made: THREE.Material | null = null;
@@ -62,7 +64,9 @@ export function satinGlass(): THREE.Material {
             over.y += 1.2;
             behind = mix( behind, textureCubeUV( envMap, envMapRotation * normalize( over ), 1.0 ).rgb * ( 1.6 * envMapIntensity ), ${ALL_OVER} );
           }
-          behind = mix( behind, vec3( dot( behind, vec3( 0.3, 0.59, 0.11 ) ) ), mix( 0.3, 0.9, satinNight ) ); // milky; the night sky's blue, spread out, read as a blue lamp
+          float lum = dot( behind, vec3( 0.3, 0.59, 0.11 ) ), least = ${DAY} * ( 1.0 - satinNight ) * ( 1.0 - satinNight );
+          behind = mix( behind, vec3( lum ), mix( 0.5, 0.9, satinNight ) ); // milky; the night sky's blue, spread out, read as a blue lamp
+          behind *= sqrt( lum * lum + least * least ) / max( lum, 1e-3 );
           behind = behind * ${THROUGH} * ( 1.35 - 0.35 * satinNight ) + ${LAMPS} * satinNight;
           #if NUM_DIR_LIGHTS > 0
             // The last light worked out is the sun, its shadows in it; at night the moon, a third as bright and next to neutral, or the pane was a blue lamp.
