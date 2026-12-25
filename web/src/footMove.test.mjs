@@ -2,7 +2,7 @@
 // the pace the keys ask for (the server's bound on running, server/game.mjs RUN_SPEED, is never in reach).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { OVER, SIDE, footStep, overWay, sprintShare } from './footMove.ts';
+import { OVER, SIDE, footStep, overWay, sprintShare, stopsIn } from './footMove.ts';
 
 const WALK = 1.4;
 const SPRINT = 3.5;
@@ -36,6 +36,12 @@ test('a stop is quicker than a start and ends at exactly nought: nobody slides',
   const [fromSprint, sprintDist] = until({ x: SPRINT, z: 0 }, 0, 0, dt, (v) => v.x === 0 && v.z === 0);
   assert.ok(Math.abs(fromSprint - 0.3) <= dt + 1e-9, `from a sprint in ${fromSprint.toFixed(3)} s`);
   assert.ok(sprintDist > 0.4 && sprintDist < 0.5, `from a sprint within ${sprintDist.toFixed(3)} m`);
+  // How far that is, known as the key comes up (the feet are set down there: net/swat.ts HALT).
+  for (const speed of [WALK, 2.45, SPRINT]) {
+    const [, dist] = until({ x: speed, z: 0 }, 0, 0, 0.001, (v) => v.x === 0 && v.z === 0);
+    assert.ok(Math.abs(stopsIn(speed) - dist) < 0.005, `${speed}: ${stopsIn(speed).toFixed(3)} for ${dist.toFixed(3)} m`);
+  }
+  assert.equal(stopsIn(0), 0);
   // Standing, nothing moves.
   const still = { x: 0, z: 0 };
   for (let i = 0; i < 600; i++) footStep(still, 0, 0, dt, 1);

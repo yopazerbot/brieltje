@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { DOWN, downPitch, freeSide, ownShare } from '../downView';
+import { stopsIn } from '../footMove';
 import { typing } from '../keys';
 import { backOff, facing, frameFor, turnOf, viewKey, type Frame, type Spin } from '../footView';
 import type { Blow } from '../net/limp';
@@ -171,6 +172,9 @@ export class FootCam {
   /** How much of your figure is drawn (a thin screen with the camera right by it) */
   private share = 1;
   private at = { x: NaN, y: 0, z: 0 };
+  /** Where your figure will come to stand (Pose.rest), and how fast it went a frame ago */
+  private stand = { x: 0, z: 0 };
+  private went = 0;
   private v = { x: 0, y: 0, z: 0 };
   private body: Body | null = null;
   private pelvis: THREE.Object3D | null = null;
@@ -455,6 +459,15 @@ export class FootCam {
     this.v.x += ((s.x - this.at.x || 0) * per - this.v.x) * k;
     this.v.z += ((s.z - this.at.z || 0) * per - this.v.z) * k;
     this.v.y += (clamp((s.feet - this.at.y) * per, -20, 20) - this.v.y) * Math.min(1, k * 2);
+    // No key held and slowing down as feet do (not while a parachute's glide runs out): it comes to stand that much further on.
+    const went = Math.hypot(s.x - this.at.x || 0, s.z - this.at.z || 0) * per;
+    const rests = this.wish === null && !jumped && s.air <= 0 && !s.flying && !s.swimming && !s.ledge && !s.ladder && !s.slide && (went < 0.15 || went < this.went - 4 * dt);
+    if (rests) {
+      const on = went > 0.01 ? (stopsIn(went) * per) / went : 0;
+      this.stand.x = s.x + (s.x - this.at.x) * on;
+      this.stand.z = s.z + (s.z - this.at.z) * on;
+    }
+    this.went = went;
     this.at.x = s.x;
     this.at.y = s.feet;
     this.at.z = s.z;
@@ -494,6 +507,7 @@ export class FootCam {
       crouch: s.crouching, flying: s.flying, pitch: withView ? s.pitch : 0, weapon: s.weapon, yaw: this.face, air: s.air, vy: this.v.y,
       look: withView ? null : { yaw: turnOf(s.yaw - this.face), pitch: s.pitch },
       ground: this.footing,
+      rest: rests ? this.stand : null,
       swim: !!s.swimming && !s.flying,
       wade: s.flying ? 0 : s.wade ?? 0,
       notice: s.notice ?? null,

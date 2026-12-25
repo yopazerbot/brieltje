@@ -51,6 +51,12 @@ function close(gap: number, a: number, k: number, dt: number): number {
   return Math.max(0, (gap + c) * Math.exp(-k * dt) - c);
 }
 
+/** How far you still go (m) at `speed` m/s once no key is held: the stop of `footStep`, worked out (at walking pace's rates). */
+export function stopsIn(speed: number): number {
+  const c = STOP.a / STOP.k;
+  return Math.max(0, (speed - c * Math.log(1 + speed / c)) / STOP.k);
+}
+
 /**
  * Your speed `v` (m/s across the ground, changed in place) after `dt` s, going for `tx, tz`. `scale`: how many times
  * walking pace the rates are for (walking speed and the admin's turbo); `air`: in a jump or a fall.

@@ -1043,6 +1043,7 @@ export class Avatars {
       }
       const play = alive && !seat && !saddle && !slide ? this.toy?.play.other(name, x, z, y, look, dt) ?? null : null; // at a game with a place of its own: the darts, the pool table (aimed the way they look)
       const hold = alive && !seat && !saddle && !play && !t.flying && !cuffed ? this.toy?.treats.other(name, t.tr ?? 0, dt) ?? null : null; // a mug from the Christmas market (toys/treats.ts)
+      const stands = up < 0.05 && !seat ? a.track.rests() : null;
       a.body.animate(dt, {
         speed: a.speed, forward: a.forward, side: a.side, armed: t.armed && !cycling && !sitting && !cuffed && !play && !hold, aim: t.aim && !cuffed && !play && !hold, alive, crouch: t.c && !seat, flying: t.flying,
         pitch: sitting ? seat!.pitch ?? 0 : pitch, weapon: t.w as WeaponId, yaw: cycling || sitting ? seat!.yaw + Math.PI : yaw, air: stair ? 0 : up, vy: a.vy,
@@ -1050,6 +1051,7 @@ export class Avatars {
         horse: saddle?.seat.horse ?? null, ride: saddle?.w ?? 1, gesture: GESTURES[t.gs] ?? null, handsUp: cuffed, reload,
         look: own && !seat ? { yaw: Math.atan2(Math.sin(look - face), Math.cos(look - face)), pitch: lookPitch } : null,
         ground: seen < 25 && !seat ? this.groundAt : null, // each foot on its own step, near enough to see it
+        rest: stands ? { x: a.root.position.x + stands[0] - x, z: a.root.position.z + stands[2] - z } : undefined, // coming to a stand
         swim: alive && !seat && !saddle && !t.flying && !!this.swimAt?.(x, z, y),
         wade: !seat && !saddle && !t.flying ? this.wadeAt?.(x, z, y) ?? 0 : 0,
         notice: me && !seat && !saddle ? noticeMe.set(me.x, y + 1.6, me.z) : null, // you, if close by and in front (NOTICE)

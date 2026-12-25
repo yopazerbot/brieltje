@@ -1,7 +1,7 @@
 // Feet on stairs (net/stairs.ts): the risers found where they are, strides of whole treads, landings with the foot on its tread.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { STAIR, Stairs, footOver, onGround, swungOn, swungUp } from './stairs.ts';
+import { Level, STAIR, Stairs, foothold, footOver, onGround, swungOn, swungUp } from './stairs.ts';
 
 /** A flight along -z: `n` risers of `rise` m, `going` m apart, the first at z = -from. */
 const flight = (rise, going, n, from = 0.5) => (x, z) => rise * Math.min(n, Math.max(0, Math.floor((-z - from) / going) + 1));
@@ -129,4 +129,52 @@ test('a foot is on the ground over half its stride walking, less the faster it r
   assert.ok(onGround(true, 2.45) < 0.5 && onGround(true, 3.5) < onGround(true, 2.45) && onGround(true, 9) >= 0.3);
   assert.ok(swungOn(0) === 1 && Math.abs(swungOn(1)) < 1e-9 && Math.abs(swungOn(0.5) - 0.5) < 1e-9);
   for (let u = 0; u < 1; u += 0.05) assert.ok(swungOn(u + 0.05) <= swungOn(u));
+});
+
+test('a foot to stand on: on one tread, clear of the riser, whichever way it points', () => {
+  const treads = flight(0.175, 0.28, 14);
+  const kerb = (x) => (x > 0.3 ? 0.12 : 0); // along z: the feet point along it, and to it
+  const heights = (ground, x, z, a) => {
+    const y = ground(x + Math.sin(a) * 0.05, z + Math.cos(a) * 0.05);
+    const at = (ahead, side) => ground(x + Math.sin(a) * ahead + Math.cos(a) * side, z + Math.cos(a) * ahead - Math.sin(a) * side) - y;
+    return { up: Math.max(at(-0.07, 0), at(0.21, 0), at(0.12, 0.055), at(0.12, -0.055)), middle: at(0, 0) };
+  };
+  for (const [ground, turns] of [[treads, [Math.PI, 0, Math.PI / 2, 2.8]], [kerb, [0, 0.35, Math.PI / 2, -Math.PI / 2, Math.PI]]]) {
+    for (const a of turns) {
+      for (let d = 0; d < 0.6; d += 0.03) {
+        const [x, z] = ground === kerb ? [d, 0] : [0, -1.5 - d];
+        const out = { x: 0, z: 0 };
+        foothold(x, z, Math.sin(a), Math.cos(a), ground(x, z), ground, out);
+        const h = heights(ground, x + out.x, z + out.z, a);
+        assert.ok(h.up < 0.01, `${ground === kerb ? 'kerb' : 'stairs'} ${a.toFixed(2)} at ${d.toFixed(2)}: ${h.up.toFixed(2)} m into the step`);
+        assert.ok(h.middle > -0.01, 'the ankle over its own tread');
+        assert.ok(Math.hypot(out.x, out.z) <= STAIR.shift + 0.02);
+      }
+    }
+  }
+  const out = { x: 1, z: 1 };
+  for (const ground of [() => 3, (x, z) => x * 0.3 - z * 0.1]) {
+    foothold(1, 2, 0, 1, ground(1, 2), ground, out);
+    assert.ok(Math.hypot(out.x, out.z) < 1e-9, 'nothing on the flat or on a slope');
+  }
+});
+
+test('the hips: standing they go there smoothly, moving as asked', () => {
+  const level = new Level();
+  const dt = 1 / 60;
+  let y = 0;
+  for (let i = 0; i < 30; i++) y = level.to(i * 0.01, false, dt); // up a flight at 0.6 m/s
+  assert.ok(Math.abs(y - 0.29) < 1e-9);
+  // Stopped, the feet ask for 17 cm lower: no faster than a body goes down, and there within half a second.
+  let was = y;
+  let fastest = 0;
+  for (let i = 0; i < 30; i++) (y = level.to(0.12, true, dt)), (fastest = Math.max(fastest, Math.abs(y - was) / dt)), (was = y);
+  assert.ok(fastest < 1.2 && Math.abs(y - 0.12) < 0.01, `${fastest} ${y}`);
+  // On again before it is there: what was left fades.
+  level.to(0.3, true, dt);
+  const on = level.to(0.3, false, dt);
+  assert.ok(on < 0.2);
+  for (let i = 0; i < 40; i++) y = level.to(0.3, false, dt);
+  assert.ok(Math.abs(y - 0.3) < 0.001);
+  assert.equal(level.to(5, true, dt), 5); // put somewhere else: there at once
 });

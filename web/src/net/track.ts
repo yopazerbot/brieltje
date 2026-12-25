@@ -117,6 +117,9 @@ interface Sample<T> {
 const turn = (a: number, b: number) => Math.atan2(Math.sin(b - a), Math.cos(b - a)); // from a to b the short way
 
 export class Track<T> {
+  private angles: readonly boolean[];
+  private jump: number;
+  private xz: readonly [number, number];
   private buf: Sample<T>[] = [];
   private epoch = -1;
   private corr: number[];
@@ -135,7 +138,10 @@ export class Track<T> {
    * `angles`: which of the values are angles (they go the short way round); `jump`: a move this far
    * (m, in x and z, the first two position values `xz` picks) between two states is a teleport.
    */
-  constructor(private angles: readonly boolean[], private jump: number, private xz: readonly [number, number] = [0, 2]) {
+  constructor(angles: readonly boolean[], jump: number, xz: readonly [number, number] = [0, 2]) {
+    this.angles = angles;
+    this.jump = jump;
+    this.xz = xz;
     this.corr = angles.map(() => 0);
     this.lastRaw = angles.map(() => 0);
     this.tmp = angles.map(() => 0);
@@ -187,6 +193,16 @@ export class Track<T> {
   hold(t: number): void {
     const last = this.buf[this.buf.length - 1];
     if (this.epoch === netClock.epoch && last && t > last.t) this.push(t, last.v, last.d, false, last.still);
+  }
+
+  /** Where it comes to a stand: its newest state is no further on than the one before (known some 100 ms before it is drawn there). Else null. */
+  rests(): number[] | null {
+    const n = this.size;
+    if (n < 2) return null;
+    const { t, v } = this.buf[n - 1];
+    const was = this.buf[n - 2];
+    const [i, k] = this.xz;
+    return Math.hypot(v[i] - was.v[i], v[k] - was.v[k]) <= (0.1 * Math.max(TICK_MS, t - was.t)) / 1000 ? v : null;
   }
 
   /** Where it is at the drawing time `r`, into `out`; false when there is nothing to draw (yet). */

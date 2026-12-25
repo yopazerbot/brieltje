@@ -10,7 +10,7 @@ import type { Everyday } from './everyday';
 import { gripPose, fitGrip, newBar, slideBack, alignHand, type Bar } from './grip';
 import { CLEAR, clears } from './clear';
 import { BOB, bobOf, FACE, Facing, Gait, phaseFor, strideAt, WARP_BY, type Way } from './gait';
-import { footOver, onGround, STAIR, Stairs, swungOn, swungUp } from './stairs';
+import { Level, foothold, footOver, onGround, STAIR, Stairs, swungOn, swungUp } from './stairs';
 import { Jolt, limping, type Blow } from './limp';
 import { Pivot, PIVOT } from './pivot';
 import { Recoil } from './recoil';
@@ -98,6 +98,8 @@ export interface Pose {
   look?: { yaw: number; pitch: number } | null;
   /** The ground's height under a point (x, z) near the floor `y` the figure stands on: each foot on its own step or slope (FOOTING). Null: the floor under both. */
   ground?: ((x: number, z: number, y: number) => number) | null;
+  /** Coming to a stand, or standing: where (world). Yours: no key is held (world/footCam.ts); another's: their newest state doesn't move on. Null: they go on. Not known: standing once they hardly move (HALT) */
+  rest?: { x: number; z: number } | null;
   /** Out of their depth in a pond or ditch (world/water.ts FLOAT): swimming (SWIM), not walking on the bottom */
   swim?: boolean;
   /** Wading: how deep the water they stand in is (m; 0 on dry land). Deep, the hands and the gun come up out of it (WADE) */
@@ -430,6 +432,20 @@ const START = { right: 0.3, left: 0.8 };
  * the stride going; stopping, it goes over to standing in a quarter of a second.
  */
 const GO = { rise: 8, fall: 4 };
+/**
+ * HALT: coming to a stand (25 Dec 2026). The foot in the air hung 4 cm over the ground for up to half a second while the
+ * stride faded out under it, and two or three steps came after that, the last up to 0,9 s after the key. Now, as soon as
+ * they no longer mean to go on (Pose.rest: where they will stand), the stride lets go of the feet. The one in the air
+ * comes down where it will stand under the body once that is there (distance matching, as Paragon has it), `ahead` m
+ * further from a jog on: it takes the body's way. That takes `time` s, and `by` s more for each metre it goes and is up.
+ * The other steps beside it if it is LOCK.reach off, once the first is `next` of the way. Both in the air: the one behind
+ * `after` s later. The hips come round to where they look with the steps, if they are over `turn` rad off. A step goes
+ * `lift` m high, less under `far` m long. `ease` s after setting off again the feet are the stride's.
+ * On a stair or a kerb each foot goes to where it lies on one tread (net/stairs.ts foothold; looked for again once that is
+ * `again` m off), also one that stands more than `poor` m off such a place: in a riser, or half over an edge. It stands on the
+ * ground `mid` m ahead of its ankle: its heel may stick out.
+ */
+const HALT = { time: 0.1, by: 0.27, ahead: 0.06, next: 0.8, after: 0.1, turn: 0.35, lift: 0.05, far: 0.2, ease: 0.12, mid: 0.05, again: 0.05, poor: 0.04 } as const;
 /**
  * The strides' mix (walk, jog, run, and to the side and back) goes over to the one for the speed at `ease` per second,
  * all at the same rate, so the mix stays whole and the stride's length stays the one of the pose shown. Taken straight
@@ -1147,6 +1163,11 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
     kneeOn: 0,
     /** LOCK: held in place (where, and the way the legs faced then), or stepping from `from` (`step` 0..1, -1 not stepping) */
     held: false, stand: false, w: 0, at: new THREE.Vector3(), atYaw: 0, from: new THREE.Vector3(), fromYaw: 0, step: -1, lift: 0,
+    /** HALT: where it stands in the standing clips (in the model: at ease, behind a gun), where a step goes to and how far past it (the way they went), how long that takes (s), how high it was as it began and how high it goes (m), how much the foot is set down by it (0..1); where it was drawn a frame ago, how fast it moves (m/s), and how far on that would take it in that time (m) */
+    ease: new THREE.Vector3(), aims: new THREE.Vector3(), goal: new THREE.Vector3(), past: new THREE.Vector3(), time: LOCK.time as number, high: 0, arch: 0, flat: 0,
+    last: new THREE.Vector3(NaN, 0, 0), moves: new THREE.Vector3(), swings: new THREE.Vector3(),
+    /** HALT, on steps: how far it points out standing (rad; gun down, up), how far off its place it has room, looked for at (and with this heading), whether it stands badly now, and whether its step goes up one */
+    outs: [0, 0], room: new THREE.Vector3(), roomAt: new THREE.Vector3(NaN, 0, 0), roomYaw: 0, poor: false, climbs: false, sets: false,
     /** LOCK, letting go: where it was held, in the body's frame (and its heading from the legs', rad), over `fade` s */
     lag: new THREE.Vector3(), lagYaw: 0, fade: 0.1, toeLag: new THREE.Vector3(), toeFade: 0.1,
     /** CLEAR: how far it had to go as it was let go (its toes too), where its toes were drawn last, how much it is lifted now */
@@ -1155,8 +1176,8 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
     heel: 0,
     /** The ankle's height over the floor standing (m, from the model as it is made) */
     rest: 0,
-    /** LOCK, moving: the ball of the foot held (where), how much, the toes' height standing and where the clips have them */
-    toeHeld: false, toeNew: false, toeW: 0, toeAt: new THREE.Vector3(), toeRest: 0, clipToe: new THREE.Vector3(),
+    /** LOCK, moving: the ball of the foot held (where), how much (and as it was held anew), the toes' height standing and where the clips have them */
+    toeHeld: false, toeNew: false, toeW: 0, toeWas: 0, toeAt: new THREE.Vector3(), toeRest: 0, clipToe: new THREE.Vector3(),
     /**
      * STAIRS: how far through its stride it was a frame ago (0..1), through its swing now (-1: down), how far ahead of the
      * body it lands (part of the stride; and whether that was running), where it comes down now and how high, how far that moves it (m), from which height and how far through
@@ -1352,6 +1373,21 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
   // Crouching from recorded clips (down on one knee, a low walk); a model without them keeps the hips let down over the walk.
   const crouchClips = ['Crouch_Idle', 'Crouch_Walk', 'Crouch_Back'].every((n) => t.clips.has(n));
   const idleCrouch = crouchClips ? action('Crouch_Idle') : null;
+  for (const l of legs) {
+    for (const [a, to] of [[idleFree, l.ease], [idleArmed, l.aims]] as const) {
+      const at = a.getClip().tracks.find((t) => t.name === `Foot${l.sign < 0 ? 'L' : 'R'}.position`)?.values;
+      if (at) to.fromArray(at as unknown as number[]);
+      const turned = a.getClip().tracks.find((t) => t.name === `Foot${l.sign < 0 ? 'L' : 'R'}.quaternion`)?.values;
+      if (turned && l.toe) _c.copy(l.toe.position).applyQuaternion(_q.fromArray(turned as unknown as number[])), (l.outs[to === l.aims ? 1 : 0] = Math.atan2(_c.x, _c.z));
+    }
+  }
+  /** HALT, on steps: where the foot has room near its place (`l.goal`), pointing as it stands there (the gun up: `armed`). */
+  const findRoom = (l: (typeof legs)[number], y: number, armed: number, ground: NonNullable<Pose['ground']>) => {
+    const yaw = Math.atan2(fwd.x, fwd.z) + l.outs[0] + (l.outs[1] - l.outs[0]) * armed;
+    foothold(l.goal.x, l.goal.z, Math.sin(yaw), Math.cos(yaw), y, ground, l.room);
+    l.roomAt.copy(l.goal);
+    l.roomYaw = legYaw;
+  };
   const ownCrouch = crouchClips ? 0 : 1;
   // ALOFT: the back and the arms in the air, going up and coming down (clips of the upper body only; a model without
   // them keeps the arms as the stride or the standing clip has them).
@@ -1462,9 +1498,12 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
   let surgeV = 0;
   let lockW = 0; // LOCK: how much the feet may hold their places (on foot, on the ground)
   let lockSpeed = 0; // LOCK: the speed a frame ago (setting off: no standing step)
+  let halt = false; // HALT: coming to a stand, or standing since
+  let speedOf = 0; // HALT: the speed a frame ago
   let foldY = Infinity; // FOOTING: as high as a step takes an ankle (m in the world: `fold` under the hips, as they were drawn last)
   /** STAIRS: the treads along the way they go (net/stairs.ts), and how much of the stride keeps to them. */
   const stairs = new Stairs();
+  const level = new Level(); // the height the hips hang from
   let stairW = 0;
   let stairLow = 0;
   let stairOut = 0; // how much further ahead of the body the feet should land than the treads have them (m): the stride's phase makes it up
@@ -1813,18 +1852,22 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       const pace = pivot.on ? Math.max(p.speed, pivot.pace) : p.speed;
       const roundW = pivot.weight;
       const moving = !alive || flying || riding ? 0 : smooth(0.1, 0.2, pace);
+      const halted = halt; // a frame ago
+      halt = (p.rest === undefined ? p.speed < LOCK.still && p.speed < speedOf + 0.02 : !!p.rest) && ikLegs && lockW > 0.5 && alive && !flying && !riding && !inAir && !swimming && !lad && !sit && !pivot.on && crouchW < 0.3 && every === 1;
+      speedOf = p.speed;
       let turned = 0;
       if (riding) legYaw = p.seat!;
       else if (alive) {
         // WARP: on the ground, the legs turned towards the way they go (the yaw grows to the left).
         const turning = Number.isNaN(yawWas) ? 0 : Math.abs(wrap(p.yaw - yawWas)) / Math.max(dt, 1e-3);
         const goes = Math.hypot(p.forward, p.side) > FACE.from && !pivot.on;
-        if (moving > 0.3 && flyW < 0.5 && airW < 0.5 && goes) facing.step(dt, Math.atan2(p.side, p.forward), turning < WARP.turning);
-        else facing.rest(dt, pivot.on || flyW >= 0.5 ? 0 : moving > 0.3 || airW > 0.5 ? facing.turn : wrap(p.yaw - legYaw));
-        const tw = wrap(p.yaw - (moving > 0.3 || airW > 0.5 ? facing.turn : 0) - legYaw);
-        if (moving > 0.3 || flyW > 0.5 || airW > 0.5) legYaw += tw * k(pivot.on ? ROUND.legs : 10);
+        const walks = moving > 0.3 && !halt;
+        if (walks && flyW < 0.5 && airW < 0.5 && goes) facing.step(dt, Math.atan2(p.side, p.forward), turning < WARP.turning);
+        else facing.rest(dt, pivot.on || flyW >= 0.5 ? 0 : walks || airW > 0.5 ? facing.turn : wrap(p.yaw - legYaw));
+        const tw = wrap(p.yaw - (walks || airW > 0.5 ? facing.turn : 0) - legYaw);
+        if (walks || flyW > 0.5 || airW > 0.5) legYaw += tw * k(pivot.on ? ROUND.legs : 10);
         else {
-          if (Math.abs(tw) > TWIST) stepping = true;
+          if (Math.abs(tw) > (halt && goEase > 0 ? HALT.turn : TWIST)) stepping = true;
           if (stepping) {
             turned = Math.sign(tw) * Math.min(Math.abs(tw), dt * 4.5);
             legYaw += turned;
@@ -1898,7 +1941,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       const fw = 1 - backW;
       // Turning on the spot: a few small steps. With legs that reach their feet, the held feet step round instead (LOCK).
       const stepW = stepping && !ikLegs ? Math.min(0.55, Math.abs(turned) / dt / 6) : 0;
-      const goWant = Math.max(moving, stepW);
+      const goWant = halt ? 0 : Math.max(moving, stepW);
       goEase = goWant > goEase ? Math.min(goWant, goEase + dt * GO.rise) : Math.max(goWant, goEase - dt * GO.fall);
       const go = goEase * (1 - deathW) * (1 - swimW) * (1 - ladW) * (1 - sitW); // no stride in the water, on a ladder or a slide
       const wantLoco: Record<Loco, number> = {
@@ -1943,7 +1986,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       stride = total > 0 ? (stride / total) * longer : 1.8;
       mixed = true;
       // The phase goes on with the ground covered (not in the air), so the planted foot stays put.
-      if (goLast === 0 && go > 0 && moving >= stepW) {
+      if ((goLast === 0 || (halted && goLast < 0.35)) && !halt && go > 0 && moving >= stepW) {
         // START: from standing, one foot swings past the other.
         const sway = Math.sin((Math.PI * 2 * clock) / IDLE.period + idleSeed) * idleW; // over to the right foot (+) or the left
         const near = (a: number) => Math.min(Math.abs(phase - a), 1 - Math.abs(phase - a));
@@ -1992,7 +2035,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
         phase = (((phase + ground / stride) % 1) + 1) % 1;
       }
       rateWas = dt > 0 ? ((((phase - before) % 1) + 1.5) % 1 - 0.5) / dt : 0;
-      if (go > 0.3 && airW < 0.5 && (Math.floor(before * 2) !== Math.floor(phase * 2) || phase < before)) body.footfall = true;
+      if (go > 0.3 && airW < 0.5 && !halt && (Math.floor(before * 2) !== Math.floor(phase * 2) || phase < before)) body.footfall = true;
       // The body's rise and fall with it (BOB), and the hips over legs that reach less far: how much higher (m).
       let hipsUp = 0;
       for (const n of LOCO) {
@@ -2137,13 +2180,39 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
           }
         }
       }
+      // HALT: standing, a step goes to where the standing clips have the foot, not to where the stride still fading out does.
+      const sets = ikLegs && !pivot.on && crouchW < 0.3 && (halt || (p.speed < LOCK.still && p.speed <= lockSpeed + 0.02));
+      if (ikLegs) {
+        for (const l of legs) {
+          if (sets) model.localToWorld(l.goal.copy(l.ease).lerp(l.aims, armedW - relaxed));
+          else l.goal.copy(l.planted);
+          if (sets && p.rest) (l.goal.x += p.rest.x - root.matrixWorld.elements[12]), (l.goal.z += p.rest.z - root.matrixWorld.elements[14]);
+          if (sets) {
+            const y = root.matrixWorld.elements[13];
+            if (!l.sets) {
+              // Coming to a stand: does it stand well where it is?
+              l.past.copy(l.room.set(0, 0, 0));
+              if (p.ground) {
+                const yaw = Math.atan2(l.clipToe.x - l.planted.x, l.clipToe.z - l.planted.z) + (l.w > 0 ? wrap(l.atYaw - Math.atan2(footFwd.x, footFwd.z)) * smooth(0, 1, l.w) : 0);
+                foothold(l.target.x, l.target.z, Math.sin(yaw), Math.cos(yaw), y, p.ground, l.room);
+              }
+              l.poor = Math.hypot(l.room.x, l.room.z) > HALT.poor;
+              l.roomAt.x = NaN;
+            }
+            l.goal.add(l.past);
+            if (p.ground && (!(Math.hypot(l.goal.x - l.roomAt.x, l.goal.z - l.roomAt.z) < HALT.again) || Math.abs(wrap(legYaw - l.roomYaw)) > 0.2)) findRoom(l, y, armedW - relaxed, p.ground);
+            l.goal.add(l.room);
+          }
+          l.sets = sets;
+        }
+      }
       // STAIRS (net/stairs.ts): the treads ahead looked for, and each landing moved so that the foot lies on one.
-      const climbs = ikLegs && !!p.ground && lockW > 0.5 && go > 0.6 && p.speed > 0.4 && airW < 0.05 && crouchW < 0.4 && swimW < 0.05 && !pivot.on && !flying && !riding && (p.wade ?? 0) < 0.3;
+      const climbs = ikLegs && !!p.ground && lockW > 0.5 && go > 0.6 && !halt && p.speed > 0.4 && airW < 0.05 && crouchW < 0.4 && swimW < 0.05 && !pivot.on && !flying && !riding && (p.wade ?? 0) < 0.3;
       if (climbs) {
         const e = root.matrixWorld.elements;
         footWay.copy(fwd).multiplyScalar(p.forward).addScaledVector(right, p.side).setY(0).normalize();
         stairs.look(e[12], e[14], footWay.x, footWay.z, e[13], stride * (1.2 - onGround(jogIn > 0.5, p.speed)) + STAIR.shift, p.ground!);
-      } else stairs.clear();
+      } else if (halt || stairW < 0.01) stairs.clear(), (stairW = 0); // (HALT: from where the feet and hips are drawn)
       stairW += ((climbs && stairs.at.length > 0 ? 1 : 0) - stairW) * k(climbs ? 14 : 8);
       if (ikLegs && (stairW > 0.01 || climbs)) {
         const here = stairs.s(root.matrixWorld.elements[12], root.matrixWorld.elements[14]);
@@ -2232,7 +2301,8 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
             ax += (l.toeAt.x - (footToe.x - l.planted.x) - ax) * tw;
             az += (l.toeAt.z - (footToe.z - l.planted.z) - az) * tw;
           }
-          const tread = p.ground(ax, az, floor);
+          const mid = sets ? HALT.mid : 0;
+          const tread = p.ground(ax + footFwd.x * mid, az + footFwd.z * mid, floor);
           const d = tread - floor;
           // Past `most` a ledge: the foot as the clip has it. Not the ground it is on already, or lower ground than that:
           // there the body went down, the foot not up.
@@ -2243,7 +2313,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
           let most = Math.max(fold, tread + l.rest) - l.planted.y; // up to the fold of the leg, or onto its tread
           if (l.step >= 0 && lockW > 0.01) {
             // LOCK, a step to where it will stand: up onto the ground there from its start, not once it is in the riser.
-            const goal = Math.max(p.ground(l.planted.x, l.planted.z, floor), l.toe ? p.ground(footToe.x, footToe.z, floor) : -Infinity) - floor;
+            const goal = Math.max(p.ground(l.goal.x, l.goal.z, floor), l.toe ? p.ground(footToe.x + l.goal.x - l.planted.x, footToe.z + l.goal.z - l.planted.z, floor) : -Infinity) - floor;
             if (goal > want && goal <= top) (want = goal), (most = Math.max(most, floor + goal + l.rest - l.planted.y));
           }
           if (l.toe) {
@@ -2263,6 +2333,16 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
           }
           if (want > 0) want = Math.min(want, Math.max(0, most));
           let ease = FOOTING.ease * (want > l.off ? FOOTING.up : 1);
+          if (sets && l.stand && l.step >= 0 && lockW > 0.01) {
+            // HALT: with its step to the ground where it will stand, up first and down last; and over the edges between.
+            const to = p.ground(l.goal.x + footFwd.x * mid, l.goal.z + footFwd.z * mid, floor);
+            const over = Math.max(p.ground(ax - footFwd.x * STAIR.heel, az - footFwd.z * STAIR.heel, floor), p.ground(ax + footFwd.x * STAIR.toes, az + footFwd.z * STAIR.toes, floor));
+            if (Math.abs(to - floor) <= FOOTING.most) want = l.fromY + (to - l.fromY) * swungUp(l.step, to > l.fromY) - floor;
+            if (over <= Math.max(to, l.fromY) + 0.02) want = Math.max(want, over - floor);
+            l.climbs = to > l.fromY + 0.05;
+            l.off += Math.max(-STAIR.sink * dt, Math.min(STAIR.raise * dt, want - l.off));
+            ease = 0;
+          }
           if (l.swing >= 0 && stairW > 0.5) {
             // STAIRS: from the tread it left to the one it comes down on, over the edges between.
             const s = stairs.s(ax, az);
@@ -2321,6 +2401,10 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
           stairLow += (Math.abs(stairs.steep(s)) * (STAIR.low + STAIR.lower * Math.max(0, p.speed - 1.4)) - stairLow) * k(8);
           step += (e0[13] - stairs.ramp(s) + stairLow - step) * stairW;
         } else stairLow = 0;
+        // HALT: standing, the hips over the lower foot, up as well where both feet stand higher than the body's middle.
+        const rests = sets && airW < 0.01;
+        if (rests) step = -Math.min(legs[0].off, legs[1].off);
+        step = e0[13] - level.to(e0[13] - step, rests, dt);
         if (crouchW > 0.01 && kneeMost < step) step += (kneeMost - step) * crouchW;
         const drop = (CROUCH_DROP * crouchW * ownCrouch + dip + sitDrop + step + PIVOT.drop * pivot.size * roundW + recoil.sink + jolt.sink + (playOf?.drop ?? 0) * playW + (kick?.sink ?? 0) - hipsUp) * live;
         const ride = riding ? 1 : 0;
@@ -2391,7 +2475,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
         const mixing = held && !pivot.on ? Math.min(1, Math.max(4 * goEase * (1 - goEase), 4 * crouchW * (1 - crouchW), veer * goEase) * 1.5) : 0; // CLEAR
         if (held) {
           // Standing: slow and not setting off. A standing step under way when they set off gives way to the stride.
-          const still = p.speed < LOCK.still && p.speed <= lockSpeed + 0.02;
+          const still = halt || (p.speed < LOCK.still && p.speed <= lockSpeed + 0.02);
           const letGo = (l: (typeof legs)[number]) => {
             l.held = false;
             model.worldToLocal(l.lag.set(l.at.x, floorY, l.at.z));
@@ -2399,8 +2483,34 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
             l.gap = Math.hypot(l.at.x - l.planted.x, l.at.z - l.planted.z);
             l.fade = Math.max(LOCK.release, l.gap / LOCK.catch, Math.abs(l.lagYaw) / LOCK.spin);
           };
-          if (p.speed > LOCK.going) for (const l of legs) if (l.step >= 0 && l.stand) Object.assign(l, { step: -1, lift: 0 }), letGo(l);
-          const off = (l: (typeof legs)[number]) => Math.max(Math.hypot(l.at.x - l.planted.x, l.at.z - l.planted.z) / LOCK.reach, Math.abs(wrap(legsYaw - l.atYaw)) / LOCK.turn);
+          if (p.speed > LOCK.going && !halt) for (const l of legs) if (l.step >= 0 && l.stand) Object.assign(l, { step: -1, lift: 0 }), letGo(l);
+          const off = (l: (typeof legs)[number]) => Math.max(Math.hypot((sets ? l.target.x : l.at.x) - l.goal.x, (sets ? l.target.z : l.at.z) - l.goal.z) / LOCK.reach, Math.abs(wrap(legsYaw - l.atYaw)) / LOCK.turn, sets && l.poor ? 1.1 : 0);
+          /** HALT: a step to stand on, from where the foot is drawn. */
+          const setDown = (l: (typeof legs)[number], more = 0, ahead = 0) => {
+            l.fromYaw = legsYaw + (l.w > 0 ? wrap(l.atYaw - legsYaw) * smooth(0, 1, l.w) : 0);
+            l.from.set(l.target.x, 0, l.target.z);
+            l.high = Math.max(0, l.target.y - floorY - l.off - l.rest);
+            l.fromY = floorY + l.off;
+            l.climbs = false;
+            l.goal.sub(l.room).sub(l.past).add(l.past.set(vx * ahead, 0, vz * ahead));
+            if (p.ground) findRoom(l, floorY, armedW - relaxed, p.ground);
+            l.goal.add(l.room);
+            const far = Math.hypot(l.goal.x - l.from.x, l.goal.z - l.from.z);
+            l.arch = Math.max(0, HALT.lift * Math.min(1, far / HALT.far) - l.high);
+            l.time = HALT.time + HALT.by * (far + l.high) + more;
+            l.poor = false;
+            // A foot on its way goes on from the speed it has (no further than it can stop in).
+            l.swings.copy(l.moves).multiplyScalar(l.time);
+            const on = Math.hypot(l.swings.x, l.swings.z);
+            const most = l.high > 0.01 ? Math.min(1, (2.5 * far) / Math.max(1e-3, on)) : 0;
+            l.swings.set(l.swings.x * most, l.high > 0.01 ? Math.max(-2.5 * l.high, Math.min(HALT.lift, l.swings.y)) : 0, l.swings.z * most);
+            Object.assign(l, { step: 0, stand: true, held: true, toeHeld: false, toeNew: false, toeW: 0 });
+          };
+          if (sets && halt && !halted) {
+            const up = legs.filter((l) => l.step < 0 && !l.held && !l.toeHeld);
+            const behind = up.length === 2 && (legs[0].target.x - legs[1].target.x) * vx + (legs[0].target.z - legs[1].target.z) * vz > 0 ? legs[1] : legs[0];
+            for (const l of up) setDown(l, up.length === 2 && l === behind ? HALT.after : 0, HALT.ahead / Math.max(GAIT.Jog, p.speed));
+          }
           if (rounding) {
             // PIVOT: the one foot stays where it is drawn now, the other comes round to the front.
             pivotYaw = legsYaw;
@@ -2412,7 +2522,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
               Object.assign(l, { held: true, w: 1, stand: false, lift: 0 });
               if (l.sign === pivot.foot) {
                 l.step = -1;
-                if (l.toe && !(l.toeHeld && l.toeW === 1)) l.toeHeld = l.toeNew = true;
+                if (l.toe && !(l.toeHeld && l.toeW === 1)) (l.toeHeld = l.toeNew = true), (l.toeWas = 0);
                 l.toeW = l.toe ? 1 : 0;
               } else {
                 l.step = 0;
@@ -2432,10 +2542,11 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
               pivot.trails((root.matrixWorld.elements[12] - under.x) * pivot.x + (root.matrixWorld.elements[14] - under.z) * pivot.z);
               continue;
             }
-            const toesDown = !!l.toe && l.clipToe.y - floorY - l.toeRest < LOCK.ground;
+            // (HALT: a foot on the ground stays there until its step, whatever the stride fading out does.)
+            const toesDown = !!l.toe && ((halt && l.toeHeld) || l.clipToe.y - floorY - l.toeRest < LOCK.ground);
             // Down on one knee, getting down to it and up from it, a foot turns over its ball, which stays where it is.
             const ball = toesDown && duck > 0.01 && goEase < LOCK.push && l.planted.y - floorY - l.rest < LOCK.ground + LOCK.ball;
-            const down = ball || l.planted.y - floorY - l.rest < LOCK.ground + (still ? LOCK.ball * duck : 0);
+            const down = ball || (halt && l.held) || l.planted.y - floorY - l.rest < LOCK.ground + (still ? LOCK.ball * duck : 0);
             if (down && !l.held) {
               // Down again: held where it is drawn now (still part held where it was, if it had only just let go).
               l.held = true;
@@ -2460,7 +2571,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
               toeOver(l, legsYaw, lockW * live);
               l.at.set(l.toeAt.x - swimT.x, 0, l.toeAt.z - swimT.z);
             }
-            if (!l.toeHeld && toesDown && moving) l.toeHeld = l.toeNew = true; // held where it is drawn this frame (below)
+            if (!l.toeHeld && toesDown && moving) (l.toeHeld = l.toeNew = true), (l.toeWas = l.toeW); // held where it is drawn this frame (below)
             else if (l.toeHeld && (!toesDown || (!moving && l.held))) {
               l.toeHeld = false;
               l.toeGap = Math.hypot(l.toeAt.x - l.clipToe.x, l.toeAt.z - l.clipToe.z);
@@ -2472,11 +2583,19 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
           }
           // One foot steps at a time: standing, the one furthest off; moving, one left far behind.
           // (Crouching, sooner: getting up off one knee, the back foot stayed down until it trailed 90 cm behind.)
-          if (legs.every((l) => l.step < 0)) {
+          if (sets) {
+            const [a, b] = legs;
+            const far = a.step >= 0 ? b : b.step >= 0 ? a : off(a) >= off(b) ? a : b;
+            const other = far === a ? b : a;
+            if (far.step < 0 && (far.held || far.toeHeld) && (other.step < 0 ? other.held || other.toeHeld : other.step > HALT.next) && off(far) > 1) setDown(far);
+          } else if (legs.every((l) => l.step < 0)) {
             const far = off(legs[0]) >= off(legs[1]) ? legs[0] : legs[1];
             if (far.held && (still ? legs.every((l) => l.held) && off(far) > 1 : off(far) > LOCK.stretch - 1.3 * duck)) {
               far.step = 0;
               far.stand = still;
+              far.time = LOCK.time;
+              far.high = 0;
+              far.arch = LOCK.lift;
               // The toes let go with it (held, they would pull the foot back where it stood once the step is done).
               far.toeHeld = far.toeNew = false;
               far.toeW = 0;
@@ -2486,11 +2605,14 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
           }
           for (const l of legs) {
             if (l.step < 0) continue;
-            l.step = pivot.on && !l.stand ? Math.max(l.step, pivot.done * 0.999) : Math.min(1, l.step + dt / LOCK.time);
+            l.step = pivot.on && !l.stand ? Math.max(l.step, pivot.done * 0.999) : Math.min(1, l.step + dt / (l.stand ? l.time : LOCK.time));
             const e = l.step * l.step * (3 - 2 * l.step);
-            l.at.set(l.from.x + (l.planted.x - l.from.x) * e, 0, l.from.z + (l.planted.z - l.from.z) * e);
+            const to = l.stand ? l.goal : l.planted;
+            const on = l.stand ? l.step * (1 - l.step) ** 2 : 0;
+            const far = l.stand && l.climbs ? smooth(0.2, 1, l.step) : e; // up a step it goes up first
+            l.at.set(l.from.x + (to.x - l.from.x) * far + l.swings.x * on, 0, l.from.z + (to.z - l.from.z) * far + l.swings.z * on);
             l.atYaw = l.fromYaw + wrap(legsYaw - l.fromYaw) * e;
-            l.lift = Math.sin(Math.PI * l.step) * LOCK.lift;
+            l.lift = l.stand ? l.high * (1 - e) + l.swings.y * on + l.arch * Math.sin(Math.PI * l.step) : Math.sin(Math.PI * l.step) * LOCK.lift;
             l.w = 1;
             if (l.step >= 1) {
               l.step = -1;
@@ -2498,6 +2620,8 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
               body.footfall = true;
             }
           }
+          // HALT: set down by a step to stand on, a foot lies flat where it is until they go on.
+          for (const l of legs) l.flat = sets && l.stand && (l.step >= 0 || l.held) && (l.step >= 0 || l.flat > 0) ? 1 : Math.max(0, l.flat - dt / HALT.ease);
         }
         lockSpeed = p.speed;
         foldY = worldPos(hips, v).y - FOOTING.fold;
@@ -2564,7 +2688,8 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
               const w = smooth(0, 1, l.w) * lockW * live;
               l.target.x += (l.at.x - l.target.x) * w;
               l.target.z += (l.at.z - l.target.z) * w;
-              l.target.y += l.lift * lockW;
+              const flat = smooth(0, 1, l.flat) * smooth(0, 0.25, goEase);
+              l.target.y += l.lift * lockW * (1 - flat) + (floorY + l.rest + l.off + l.lift - l.target.y) * flat * lockW * live;
             }
             if (held && l.toeW > 0 && l.step < 0) {
               // LOCK, the toes: the ankle where it puts the ball of the foot back where it came down (the drawn toes
@@ -2573,7 +2698,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
               const toeRel = toeOver(l, legsYaw, lockW * live);
               // Taken where the toes are drawn as they come down: with the ankle as placed so far (a held ankle letting go of
               // where it stood still part held), not where the ankle last stood.
-              if (l.toeNew) l.toeAt.set(l.target.x + toeRel.x, 0, l.target.z + toeRel.z);
+              if (l.toeNew) l.toeAt.set(l.target.x + toeRel.x + (l.toeAt.x - l.target.x - toeRel.x) * smooth(0, 1, l.toeWas), 0, l.target.z + toeRel.z + (l.toeAt.z - l.target.z - toeRel.z) * smooth(0, 1, l.toeWas));
               l.toeNew = false;
               const w = smooth(0, 1, l.toeW) * lockW * live;
               l.target.x += (l.toeAt.x - toeRel.x - l.target.x) * w;
@@ -2688,6 +2813,8 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
             if (past > 0) l.target.lerp(v, past * stairW);
           }
           reach(l.upper, l.lower, l.ankle, l.target, pole, LEG_SOFT);
+          if (l.last.x > -Infinity) l.moves.copy(l.target).sub(l.last).divideScalar(Math.max(dt, 1e-3));
+          l.last.copy(l.target);
           if (treads && crouchW > 0.01) {
             // FOOTING: the room this knee has left, as it is drawn (past `most` over the floor a wall, not a step).
             worldPos(l.lower, v);
@@ -2708,6 +2835,12 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
             const turnBack = footTurn + (l.w > 0 ? wrap(l.atYaw - legsYaw) * smooth(0, 1, l.w) * lockW * live : 0);
             if (Math.abs(turnBack) > 1e-3) {
               rotateWorld(l.foot, UP, turnBack);
+              l.foot.updateMatrixWorld(true);
+            }
+            if (l.flat > 0) {
+              // HALT: the sole level as it comes down, whatever the stride still fading out has it do.
+              const level = smooth(0, 1, l.flat) * smooth(0, 0.25, goEase) * (l.step >= 0 ? smooth(0, 0.85, l.step) : 1) * lockW * live;
+              rotateWorld(l.foot, footRight, (Math.atan2(l.toeRest - l.rest, l.ball) - Math.atan2(l.clipToe.y - l.planted.y, l.ball)) * level);
               l.foot.updateMatrixWorld(true);
             }
           }

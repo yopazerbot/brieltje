@@ -47,6 +47,10 @@ export const STAIR = {
   raise: 3, sink: 2.5,
   /** Going down the ball of the foot comes first, the heel so much (rad) higher. */
   tip: 0.3,
+  /** Standing: the ground is looked at so far (m) round an ankle; a foot, half its width `broad`, sticks out over an edge by no more than `stands`. */
+  room: 0.25, stands: 0.05, broad: 0.065,
+  /** Standing, the hips go to the height the feet ask for as quickly as this (per s). */
+  settle: 13,
 } as const;
 
 export class Stairs {
@@ -209,10 +213,10 @@ export class Stairs {
   /**
    * Where the ankle comes down that would have landed at `lands`: the nearest place where the foot, `front` m ahead of it
    * and `back` m behind, lies on one tread: clear of a riser, over an edge by a little at the most. The other foot's middle
-   * at `from`: as many treads past it as the steps take now (fit), if that is about as near.
+   * at `from`: as many treads past it as the steps take now (fit), if that is about as near. `more`: how much further than
+   * on the flat; `out`: how far it may stick out over an edge.
    */
-  place(lands: number, front: number, back: number, from = NaN): number {
-    const more = this.ahead(lands);
+  place(lands: number, front: number, back: number, from = NaN, more = this.ahead(lands), out: number = STAIR.over): number {
     const s = lands + more;
     const least = more > 0 ? -STAIR.against : -STAIR.shift;
     const most = more < 0 ? STAIR.against : STAIR.shift;
@@ -225,8 +229,8 @@ export class Stairs {
     for (let i = 0; i <= n; i++) {
       const wallA = i > 0 && this.up[i - 1] < 0; // the riser of the step it came down from, behind the heel
       const wallB = i < n && this.up[i] > 0;
-      let lo = i > 0 ? this.at[i - 1] + back + (wallA ? STAIR.gap : -STAIR.over) : -Infinity;
-      let hi = i < n ? this.at[i] - front + (wallB ? -STAIR.gap : STAIR.over) : Infinity;
+      let lo = i > 0 ? this.at[i - 1] + back + (wallA ? STAIR.gap : -out) : -Infinity;
+      let hi = i < n ? this.at[i] - front + (wallB ? -STAIR.gap : out) : Infinity;
       if (lo > hi) {
         if (wallB && !wallA) lo = hi;
         else if (wallA && !wallB) hi = lo;
@@ -241,9 +245,68 @@ export class Stairs {
 }
 
 /** How far a foot reaches before and behind its ankle along the way, pointing `ahead` of it (1: the way it goes, -1: backwards, 0: across). */
-export function footOver(ahead: number): { front: number; back: number } {
-  const side = STAIR.wide * Math.sqrt(Math.max(0, 1 - ahead * ahead));
+export function footOver(ahead: number, wide: number = STAIR.wide): { front: number; back: number } {
+  const side = wide * Math.sqrt(Math.max(0, 1 - ahead * ahead));
   return { front: Math.max(ahead * STAIR.toes, -ahead * STAIR.heel) + side, back: Math.max(-ahead * STAIR.toes, ahead * STAIR.heel) + side };
+}
+
+const near = new Stairs();
+/**
+ * A foot to stand on: how far off (x, z), its ankle, it lies on one tread, clear of a riser and hardly over an edge, pointing
+ * (fx, fz). Into `out` (m, along the world's x and z): nothing where the ground is level all round. `y`: about how high it is.
+ */
+export function foothold(x: number, z: number, fx: number, fz: number, y: number, ground: (x: number, z: number, y: number) => number, out: { x: number; z: number }): void {
+  out.x = out.z = 0;
+  const here = ground(x, z, y);
+  let gx = 0;
+  let gz = 0;
+  let uneven = false;
+  for (let i = 0; i < 12; i++) {
+    const dx = Math.cos((i * Math.PI) / 6);
+    const dz = Math.sin((i * Math.PI) / 6);
+    const by = ground(x + dx * STAIR.room, z + dz * STAIR.room, here) - here;
+    if (Math.abs(by) < STAIR.least || Math.abs(by) > STAIR.most) continue;
+    (uneven = true), (gx += dx * by), (gz += dz * by);
+  }
+  if (!uneven) return;
+  // Straight up the steps (or along the foot, where it goes up or down on both sides).
+  const g = Math.hypot(gx, gz);
+  g > 0.05 ? ((gx /= g), (gz /= g)) : ((gx = fx), (gz = fz));
+  near.clear();
+  near.look(x, z, gx, gz, here, STAIR.shift, ground);
+  const over = footOver(fx * gx + fz * gz, STAIR.broad);
+  const to = near.place(0, over.front, over.back, NaN, 0, STAIR.stands);
+  (out.x = gx * to), (out.z = gz * to);
+}
+
+/**
+ * The height the hips hang from (m, in the world). Standing it goes to what the feet ask for as a body does, from the speed
+ * it had: stopping on a stair it was there in one frame, 17 cm down (measured 25 Dec 2026). Moving it is as asked at once,
+ * and what was still to go fades.
+ */
+export class Level {
+  at = NaN;
+  private by = 0;
+  private left = 0;
+  private stood = false;
+
+  to(want: number, stands: boolean, dt: number): number {
+    if (!(Math.abs(this.at - want) < 0.8)) (this.at = want), (this.by = this.left = 0);
+    else if (stands) {
+      const x = this.at - want;
+      const j = this.by + STAIR.settle * x;
+      const e = Math.exp(-STAIR.settle * dt);
+      this.at = want + (x + j * dt) * e;
+      this.by = (this.by - STAIR.settle * j * dt) * e;
+    } else {
+      this.left = (this.stood ? this.at - want : this.left) * Math.exp(-10 * dt);
+      const was = this.at;
+      this.at = want + this.left;
+      this.by = Math.max(-1.5, Math.min(1.5, (this.at - was) / Math.max(dt, 1e-3)));
+    }
+    this.stood = stands;
+    return this.at;
+  }
 }
 
 const ease = (a: number, b: number, x: number): number => {
