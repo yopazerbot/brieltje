@@ -10,13 +10,13 @@
  */
 import './waitStep.css';
 import { onPadLabels } from '../controls/padFamily';
-import { onLang, t, type PlainKey } from '../i18n';
+import { onLang, t } from '../i18n';
 import { onKeys } from '../keys';
 import { essentials, key } from '../shortcuts';
-import { seasonNow } from '../world/season';
 import { LoadCreep } from './loadCreep';
 import type { LoadView } from './loadView';
 import type { ControlMode } from './menu';
+import { waitPictureNames, waitThings } from './waitThings';
 
 /** How far ahead (ms) the bar is told where to be: as long as its transition takes (waitStep.css). */
 const AHEAD_MS = 3000;
@@ -24,17 +24,6 @@ const AHEAD_MS = 3000;
 const FULL_MS = 380;
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
-
-interface Thing {
-  picture: string;
-  title: PlainKey;
-  lead: PlainKey;
-}
-const SQUARE = (): Thing => ({ picture: 'square', title: 'todo.square.title', lead: seasonNow().christmas ? 'todo.square.leadXmas' : 'todo.square.lead' });
-const RIDE: Thing = { picture: 'ride', title: 'todo.ride.title', lead: 'todo.ride.lead' };
-const SPIRIT: Thing = { picture: 'spirit', title: 'todo.spirit.title', lead: 'todo.spirit.lead' }; // it sleeps while you explore
-const SCHOOL: Thing = { picture: 'playground', title: 'todo.school.title', lead: 'todo.school.lead' };
-const ZOMBIES: Thing = { picture: 'zombies', title: 'todo.zombies.title', lead: 'todo.zombies.lead' };
 
 export interface WaitHooks {
   /** What was picked, in the page's words: alone or together, the game, the place. */
@@ -153,8 +142,7 @@ export class WaitStep implements LoadView {
     const keys = this.mode === 'touch' ? [] : essentials(this.mode, !this.hooks.casual());
     $('wait-keys').replaceChildren(...keys.flatMap(([what, how]) => [el('dt', what), el('dd', how)]));
     const zombies = this.hooks.zombies();
-    const things = zombies ? [ZOMBIES] : this.hooks.casual() ? [SQUARE(), RIDE, SCHOOL] : [SPIRIT, RIDE, SQUARE()];
-    const cards = things.map((thing) => {
+    const cards = waitThings(zombies, this.hooks.casual()).map((thing) => {
       const card = el('article', '', 'wait-thing');
       const picture = new Image(480, 300);
       picture.src = `/things/${thing.picture}.webp`;
@@ -178,5 +166,5 @@ let fetched = false;
 export function waitPictures(): void {
   if (fetched) return;
   fetched = true;
-  for (const picture of ['square', 'ride', 'playground', 'spirit', 'zombies']) new Image().src = `/things/${picture}.webp`;
+  for (const picture of waitPictureNames()) new Image().src = `/things/${picture}.webp`;
 }

@@ -33,6 +33,10 @@ interface Tile {
   tips: (c: Control) => Tip[];
   /** Where "Show the way" sets the waypoint (model x, z), or none */
   way?: { x: number; z: number };
+  /** Its picture (public/things/), when it isn't named after it */
+  picture?: () => string;
+  /** Whether it is on the board today (the Christmas market); always without */
+  on?: () => boolean;
 }
 
 const k = (a: Action, c: Control) => key(a, c);
@@ -41,6 +45,26 @@ const TILES: Tile[] = [
   {
     id: 'zombies', title: 'todo.zombies.title', where: 'todo.zombies.where', lead: () => t('todo.zombies.lead'),
     tips: (c) => [{ key: k('menu', c), text: t('todo.zombies.solo') }, { text: t('todo.zombies.together') }, { text: t('todo.zombies.coins') }],
+  },
+  {
+    id: 'market', title: 'todo.market.title', where: 'todo.market.where', lead: () => t('todo.market.lead'),
+    tips: (c) => [{ key: k('use', c), text: t('todo.market.order') }, { text: t('todo.market.carry') }, { text: t('todo.market.until') }],
+    way: { x: 520.5, z: -765.5 }, // before the stalls (shared/christmasMarket.mjs CHALETS)
+    on: marketNow,
+  },
+  {
+    id: 'roofs', title: 'todo.roofs.title', where: 'todo.roofs.where', lead: () => t('todo.roofs.lead'),
+    tips: () => [{ text: t('todo.roofs.single') }, { text: t('todo.roofs.slide') }],
+    way: { x: 507.3, z: -774.2 }, // the foot of the long house's ladder (shared/roofways.json)
+  },
+  {
+    id: 'church', title: 'todo.church.title', where: 'todo.church.where', lead: () => t('todo.church.lead'),
+    tips: (c) => {
+      const tips: Tip[] = [{ key: k('use', c), text: t('todo.church.candle') }, { text: t('todo.church.tower') }];
+      if (seasonNow().christmas) tips.push({ text: t('todo.church.crib') });
+      return tips;
+    },
+    way: { x: 537.2, z: -733 }, // before its front door
   },
   {
     id: 'race', title: 'todo.race.title', where: 'todo.race.where', lead: () => t('todo.race.lead'),
@@ -77,6 +101,20 @@ const TILES: Tile[] = [
     way: { x: -46.5, z: 479 }, // the sign on the lane (shared/brookSpirit.json sign)
   },
   {
+    id: 'sparrenhof', title: 'todo.sparrenhof.title', where: 'todo.sparrenhof.where', lead: () => t('todo.sparrenhof.lead'),
+    tips: () => [{ text: t('todo.sparrenhof.party') }, { text: t('todo.sparrenhof.play') }, { text: t('todo.sparrenhof.out') }],
+    way: { x: 655.4, z: 953.7 }, // before its front door
+  },
+  {
+    id: 'cafe', title: 'todo.cafe.title', where: 'todo.cafe.where', lead: () => t('todo.cafe.lead'),
+    tips: () => [{ text: t('todo.cafe.other') }],
+    way: { x: 551.9, z: -759.8 }, // before its front door
+  },
+  {
+    id: 'paintball', title: 'todo.paintball.title', where: 'todo.paintball.where', lead: () => t('todo.paintball.lead'),
+    tips: (c) => [{ key: k('menu', c), text: t('todo.paintball.how') }, { text: t('todo.paintball.sticks') }],
+  },
+  {
     id: 'square', title: 'todo.square.title', where: 'todo.square.where',
     lead: () => t(seasonNow().christmas ? 'todo.square.leadXmas' : 'todo.square.lead'),
     tips: () => {
@@ -85,10 +123,11 @@ const TILES: Tile[] = [
       if (s.christmas) tips.push({ text: t(marketNow() ? 'todo.square.xmas' : 'todo.square.tree') });
       if (s.santa) tips.push({ text: t('todo.square.santa') });
       if (s.christmas) tips.push({ text: t('todo.square.baubles') });
-      tips.push({ text: t('todo.square.roofs') }, { text: t('todo.square.cafe') }, { text: t('todo.square.board') });
+      tips.push({ text: t('todo.square.cafe') }, { text: t('todo.square.board') });
       return tips;
     },
     way: { x: 538, z: -775 }, // the church's portal (shared/portals.mjs)
+    picture: () => (seasonNow().christmas ? 'square-christmas' : 'square'),
   },
   {
     id: 'playground', title: 'todo.school.title', where: 'todo.school.where', lead: () => t('todo.school.lead'),
@@ -202,11 +241,12 @@ export class ThingsBoard {
 
     this.grid = el('div', 'things-grid');
     for (const tile of TILES) {
+      if (tile.on && !tile.on()) continue;
       const card = el('article', 'things-tile');
       card.dataset.tile = tile.id;
       const pic = el('div', 'things-pic');
       const img = el('img');
-      img.src = `/things/${tile.id}.webp`;
+      img.src = `/things/${tile.picture?.() ?? tile.id}.webp`;
       img.alt = '';
       img.width = 480;
       img.height = 300;
