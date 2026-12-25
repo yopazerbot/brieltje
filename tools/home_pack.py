@@ -38,6 +38,7 @@ LEAST, DARK, LIGHT_ENOUGH = 0.16, 0.004, 0.045
 # A room that gets little of the sky's light gets up to so many times more of it: one's eyes get used to a dim room, and the
 # page's only go so far (web/src/world/roomEyes.ts). A room with glass all along a side has AIRY of itself.
 AIRY, MOST_HELP = 0.065, 5.0
+RUNS_ON = 1.6           # over so many metres that help grows from an open passage into the dimmer of two rooms
 # How much counts of the colour the lamps' light takes up from floors and walls (Unreal calls it indirect lighting saturation),
 # and an ordinary lamp's own colour.
 BOUNCED, WARM = 0.55, (1.0, 0.77, 0.52)
@@ -134,13 +135,17 @@ def evened(light, pts, n, faces, rounds=3):
     return out
 
 
-def leaf_light(rows, pts, n):
+def leaf_light(rows, pts, n, outside=(False, False)):
     """A door's leaf swings, and its light was worked out as it stands shut: each of its sides gets that side's own light without
     what its panels and handle cast on it. A moulding's edge lies on one side and gets that side's too, the leaf's own edge goes
-    from the one to the other. `pts` and `n` in the piece's own axes: its thickness along z."""
+    from the one to the other. `pts` and `n` in the piece's own axes: its thickness along z. `outside`: whether its back (-z) and
+    its front look out of doors: such a side has the other's light (only the inner half of an outer door is drawn here, and the
+    daylight on its hidden face ran round its edge as a white line)."""
     flat = np.abs(n[:, 2]) > 0.9
     side = [rows[flat & (n[:, 2] * s > 0)] for s in (-1, 1)]
     mean = [np.percentile(r, 75, axis=0) if len(r) else rows.mean(axis=0) for r in side]
+    if outside[0] != outside[1]:
+        mean = [mean[int(outside[0])]] * 2
     lo, hi = np.median(pts[flat & (n[:, 2] < 0), 2]), np.median(pts[flat & (n[:, 2] > 0), 2])
     t = np.where(flat, n[:, 2] > 0, np.clip((pts[:, 2] - lo) / (hi - lo), 0, 1))[:, None]
     even = mean[0] * (1 - t) + mean[1] * t
@@ -162,13 +167,53 @@ def slim_light(rows, pts, n, reach=0.12):
 
 
 def sides_of(head, p, x):
-    """The rooms a door's leaf looks into on its two sides (-z, z in its own axes) as it stands shut; its own where that is no
-    room. `x`: its middle along its width. By day the lamps of the two may not be on alike."""
-    a, own = math.radians(p["turn"]), room_no(head, p["room"])
-    out = []
+    """The rooms a door's leaf looks into on its two sides (-z, z in its own axes) as it stands shut; None out of doors. `x`: its
+    middle along its width. By day the lamps of the two may not be on alike."""
+    a, out = math.radians(p["turn"]), []
     for z in (-0.3, 0.3):
         at = Point(p["u"] + x * math.cos(a) - z * math.sin(a), p["d"] + x * math.sin(a) + z * math.cos(a))
-        out.append(next((i for i, r in enumerate(head["rooms"]) if r["y0"] - 0.1 < p["y"] + 1.2 < r["y1"] and any(Polygon(list(zip(q[::2], q[1::2]))).contains(at) for q in r["area"])), own))
+        out.append(next((i for i, r in enumerate(head["rooms"]) if r["y0"] - 0.1 < p["y"] + 1.2 < r["y1"] and any(Polygon(list(zip(q[::2], q[1::2]))).contains(at) for q in r["area"])), None))
+    return out
+
+
+def by_side(n, own, sides):
+    """The room each corner of a door's leaf gets its light from: its front (z), its back (-z) and its edge (`own`)."""
+    return np.where(n[:, 2] > 0.35, sides[1], np.where(n[:, 2] < -0.35, sides[0], own))
+
+
+def front_light(rows, pts, n):
+    """A framed print's sheets lie on one another, and a corner under another sheet got no light: it smudged the paper round
+    it. The front has one smooth light, from the corners that saw the room."""
+    front = np.flatnonzero((n[:, 2] < -0.9) & (pts[:, 2] > -0.02))
+    if len(front) < 12:
+        return rows
+    x, y = ((pts[front, i] - pts[front, i].mean()) / max(np.ptp(pts[front, i]), 1e-6) for i in (0, 1))
+    on = np.stack([np.ones(len(x)), x, y, x * y, x * x, y * y], axis=1)
+    out = rows.copy()
+    lum = rows[front].mean(axis=1)
+    weight = np.ones(len(front))
+    for _ in range(6):
+        fit = on @ np.linalg.lstsq(on * weight[:, None], lum * weight, rcond=None)[0]
+        weight = np.where(lum < 0.88 * fit, 0.02, 1.0)
+    good = weight > 0.5
+    for c in range(rows.shape[1]):
+        v = rows[front, c]
+        got = on @ np.linalg.lstsq(on * weight[:, None], v * weight, rcond=None)[0]
+        out[front, c] = np.clip(got, 0.6 * v[good].min(), 1.1 * v[good].max())
+    return out
+
+
+def skirting_light(rows, pts, n):
+    """The narrow top of a skirting board faces the lamps, its front does not: far off that line was brighter than all round it
+    and broke up into dots. It keeps a little of its own light, the rest is its front's."""
+    up, front = np.flatnonzero(n[:, 1] > 0.9), np.flatnonzero((np.abs(n[:, 1]) < 0.1) & (pts[:, 1] > np.median(pts[:, 1])))
+    if not len(up) or not len(front):
+        return rows
+    out = rows.copy()
+    for i in range(0, len(up), 512):
+        some = up[i:i + 512]
+        near = front[((pts[some][:, None, [0, 2]] - pts[front][None, :, [0, 2]]) ** 2).sum(axis=2).argmin(axis=1)]
+        out[some] = 0.3 * rows[some] + 0.7 * np.maximum(rows[near], 0.25 * rows[some])
     return out
 
 
@@ -342,8 +387,8 @@ def shown(a, rings, k, along):
 
 
 def webp(a, quality, name):
-    """`a` (0 to 1) as a webp's bytes; `quality` None: every number kept, for a picture whose three have nothing to do with each
-    other (a webp mixes them as colours, and the sky's light came back in blotches)."""
+    """`a` (0 to 1) as a webp's bytes; `quality` None: every number kept. The day's three numbers have nothing to do with each
+    other and a webp mixes them as colours; the lamps' white walls came back in faint pink and green blotches."""
     im = Image.fromarray(np.round(np.clip(a, 0, 1) * 255).astype(np.uint8))
     out = io.BytesIO()
     im.save(out, "WEBP", method=6, **(dict(lossless=True, quality=90) if quality is None else dict(quality=quality)))
@@ -370,7 +415,7 @@ def calm(a, narrow=18, reach=5.0):
     return np.moveaxis(total / much, 0, int(a.shape[1] > a.shape[0]))
 
 
-def charts(light, head, more):
+def charts(light, head, more, data):
     """The light's pictures, with `more` of the sky's light a room; back come the four scales each chart is kept against."""
     size, dens, pad = head["size"], head["dens"], head["pad"]
     raw = [light[f"shell_{k}"].astype(np.float32) for k in LIGHTS]
@@ -378,7 +423,7 @@ def charts(light, head, more):
     pages = [np.zeros((size, size, 3), np.float32) for _ in range(2)]
     ways = [np.zeros((size, size, 2), np.float32) for _ in range(2)]
     tops = []
-    for c, (x, y, along) in zip(head["charts"], head["at"]):
+    for number, (c, (x, y, along)) in enumerate(zip(head["charts"], head["at"])):
         k = dens * c["fine"]
         w, h = (c["w"], c["h"]) if along else (c["h"], c["w"])
         w, h = max(1, int(np.ceil(w * k))), max(1, int(np.ceil(h * k)))
@@ -386,7 +431,7 @@ def charts(light, head, more):
         whole = (slice(y, y + h + 2 * pad), slice(x, x + w + 2 * pad))
         lamps = balanced(raw[0][inner], own[room_no(head, c["room"])])
         day = np.stack([raw[i][inner].mean(axis=2) for i in (1, 2, 3)], axis=2)
-        day[:, :, 0] *= more[room_no(head, c["room"])]
+        day[:, :, 0] *= help_at(head, more, room_no(head, c["room"]), dots(data, head, number, w, h)).reshape(h, w)
         if c["seen"]:
             both = shown(np.concatenate([lamps, day], axis=2), c["seen"], k, along)
             lamps, day = both[:, :, :3], both[:, :, 3:]
@@ -415,6 +460,42 @@ def by_day(sky):
 
 
 # ---------------------------------------------------------------- the light in the air
+def places_in(head, pts):
+    """Where points of the world lie in the home: u and d."""
+    w = np.asarray(pts, float)[:, [0, 2]] - np.array(head["corner"])
+    return np.stack([w @ np.array(head["u"]), w @ np.array(head["d"])], axis=1)
+
+
+def help_at(head, more, room, at):
+    """How many times the sky's light counts at points (u, d) of a room (`more`: in each room's middle). Where it runs on into a
+    room that gets less of that help, without a door, it starts from there: a wall that goes on from the one into the other
+    showed a step in its light."""
+    out = np.full(len(at), float(more[room]))
+    for t in head["through"]:
+        a, b = t[:2]
+        if room not in (a, b) or b < 0 or t[8]:
+            continue
+        low, foot = more[b if room == a else a], max(head["rooms"][a]["y0"], head["rooms"][b]["y0"])
+        if low >= more[room] or t[6] > foot + 0.05:
+            continue
+        p, q = np.array(t[2:4], float), np.array(t[4:6], float)
+        way = q - p
+        s = np.clip((at - p) @ way / max(way @ way, 1e-9), 0, 1)
+        far = np.clip(np.linalg.norm(at - p - s[:, None] * way, axis=1) / RUNS_ON, 0, 1)
+        out = np.minimum(out, low * (more[room] / low) ** (far * far * (3 - 2 * far)))
+    return out
+
+
+def dots(data, head, chart, w, h):
+    """Where the dots of a chart lie in the home (u, d): along its picture, line by line."""
+    v = np.flatnonzero(data["shell_S"] == chart)
+    x, y, _ = head["at"][chart]
+    on = np.c_[data["shell_L"][v] * head["size"], np.ones(len(v))]
+    m = np.linalg.lstsq(on, places_in(head, data["shell_P"][v]), rcond=None)[0]
+    i, j = np.meshgrid(np.arange(w) + x + head["pad"] + 0.5, np.arange(h) + y + head["pad"] + 0.5)
+    return np.c_[i.ravel(), j.ravel(), np.ones(i.size)] @ m
+
+
 def rooms_at(head):
     """The number of the room each point of the grid lies in, or of the nearest one at that height (y, d, u)."""
     nu, ny, nd = head["probes"]["size"]
@@ -437,7 +518,11 @@ def air_of(light, head, more):
     of = rooms_at(head)
     lamps = balanced(light["probes_lamps"].astype(float), own_colours(head)[of.ravel()][:, None])
     a = np.concatenate([lamps, *[light[f"probes_{k}"].astype(float).mean(axis=2, keepdims=True) for k in LIGHTS[1:]]], axis=2).reshape(ny, nd, nu, 6, 6)
-    a[..., 3] *= np.array(more)[of][..., None]
+    d, u = np.meshgrid(*(head["probes"]["lo"][k] + np.arange(n) * head["probes"]["step"][k] for k, n in ((1, nd), (0, nu))), indexing="ij")
+    at = np.broadcast_to(np.stack([u, d], axis=-1), (ny, nd, nu, 2))
+    for room in np.unique(of):
+        mine = of == room
+        a[mine, :, 3] *= help_at(head, more, room, at[mine])[:, None]
     ok = light["valid"].reshape(ny, nd, nu)
     for _ in range(12):
         if ok.all():
@@ -530,16 +615,26 @@ def pack(work, path):
             if kind == 2:
                 continue
             n = len(P)
-            rows, pts = lit[at:at + n], data["things_P"][at:at + n]
-            rows[:, :3] = balanced(rows[:, :3], own[room_no(head_, p["room"])])
-            rows[:, 3] *= more[room_no(head_, p["room"])]
+            rows, pts, room = lit[at:at + n], data["things_P"][at:at + n], room_no(head_, p["room"])
+            here = np.full(n, room)
+            if "door" in p:
+                sides = sides_of(head_, p, float(P[:, 0].min() + P[:, 0].max()) / 2)
+                p["sides"] = [room if s is None else s for s in sides]
+                here = by_side(N, room, p["sides"])
+            rows[:, :3] = balanced(rows[:, :3], own[here])
+            for r in np.unique(here):
+                rows[here == r, 3] *= help_at(head_, more, r, places_in(head_, pts[here == r]))
             at += n
             rows = evened(eased(rows, F), pts, N, F)
-            if head_["pieces"][p["piece"]].get("slim"):
+            thing = head_["pieces"][p["piece"]]
+            if thing.get("slim"):
                 rows = slim_light(rows, pts, data["things_N"][at - n:at])
             if "door" in p:
-                rows = leaf_light(rows, P, N)
-                p["sides"] = sides_of(head_, p, float(P[:, 0].min() + P[:, 0].max()) / 2)
+                rows = leaf_light(rows, P, N, [s is None for s in sides])
+            elif thing["name"].startswith("print_"):
+                rows = front_light(rows, P, N)
+            elif thing["name"].startswith("skirting:"):
+                rows = skirting_light(rows, P, N)
             rows = sheer_light(rows, pts, N, kinds[M.astype(int)], sheer)
             rows[glows[M.astype(int)]] = 0
             shade = shades[M.astype(int)]
@@ -552,7 +647,7 @@ def pack(work, path):
     scale[0] = min(MOST, scale[0])
     out.put(np.round(np.concatenate([held(every[:, :3], scale[0]), *[held(every[:, i:i + 1], scale[i - 2]) for i in (3, 4, 5)]], axis=1) * 255), 8)
 
-    pages, ways, tops = charts(light, head_, more)
+    pages, ways, tops = charts(light, head_, more, data)
     tops = np.array(tops)
     shell = [None] * len(head_["rooms"])
     f0 = 0
@@ -592,7 +687,7 @@ def pack(work, path):
     small = lambda p: p.reshape(head_["size"] // 4, 4, head_["size"] // 4, 4, 2).mean(axis=(1, 3))
     way = np.concatenate([small(w) for w in ways], axis=1) * 0.5 + 0.5
     raw = json.dumps(head, separators=(",", ":")).encode() + b"\n" + b"".join(out.parts)
-    parts = dict(inside=gzip.compress(raw, 9, mtime=0), lamps=webp(pages[0], 98, "lamps"), day=webp(half(pages[1]), None, "day"),
+    parts = dict(inside=gzip.compress(raw, 9, mtime=0), lamps=webp(pages[0], None, "lamps"), day=webp(half(pages[1]), None, "day"),
                  way=webp(np.concatenate([way, np.full((*way.shape[:2], 1), 0.5)], axis=2), 80, "way"), seen=webp(sheet, 88, "seen"), volume=air)
     line = json.dumps(dict(home=head_["key"], version=1, parts=[[k, len(v)] for k, v in parts.items()]), separators=(",", ":")).encode() + b"\n"
     path.parent.mkdir(parents=True, exist_ok=True)

@@ -235,8 +235,15 @@ const THINGS = /* glsl */ `${START}
   #else
   else if ( spKind == K_PICTURE ) c = mix( vec3( 0.16, 0.2, 0.19 ), vec3( 0.42, 0.34, 0.24 ), spHash( floor( g * 4.0 ) ) ) * ( 0.7 + 0.6 * spN( g * 6.0 ) );
   #endif
-  ${OWN_THINGS}
-  else if ( spKind == K_SHADE ) spGlow = c * 1.6;
+  else if ( spKind == K_SHADE ) {
+    #if defined( SP_BY_DAY ) && defined( STANDARD )
+    // A home's lit paper, linen or opal glass: brightest where you look through it at the bulb, less towards its edges.
+    float facing = abs( dot( normalize( vNormal ), normalize( vViewPosition ) ) );
+    spGlow = c * ( 0.42 + 1.4 * facing * facing );
+    #else
+    spGlow = c * 1.6;
+    #endif
+  }
   else if ( spKind == K_GLOW ) spGlow = c * 14.0;
   else if ( spKind == K_GLOW_SOFT ) spGlow = c * 2.0;
   else if ( spKind == K_FLAME ) {

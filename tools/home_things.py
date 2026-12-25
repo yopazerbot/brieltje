@@ -333,7 +333,7 @@ def shoe(k, mat, boot=0, long=0.275):
 
 
 def pouf(k, mat="knit_grey", r=0.25, h=0.38):
-    k.lathe([(0, 0.0), (r * 0.7, 0.004), (r * 0.95, 0.06), (r * 1.03, h * 0.45), (r * 0.98, h * 0.75), (r * 0.72, h * 0.95), (r * 0.3, h), (0, h * 0.985)], mat, 26, hard=2)
+    k.lathe([(0, 0.0), (r * 0.7, 0.004), (r * 0.95, 0.06), (r * 1.03, h * 0.45), (r * 0.98, h * 0.75), (r * 0.72, h * 0.95), (r * 0.3, h), (0, h * 0.985)], mat, 48, hard=2)
 
 
 # ---------------------------------------------------------------- tables
@@ -551,9 +551,9 @@ def paper_lamp(k, drop=0.7, r=0.26, w=1.5):
     """A round paper lamp with its thin hoops."""
     dowel(k, (0, 0, 0), (0, -drop + r, 0), 0.0028, "linen_natural", 6)
     k.lathe([(0, 0), (0.05, 0), (0.05, -0.02), (0, -0.02)][::-1], "matt_white", 18)
-    a = np.linspace(-0.44 * math.pi, 0.44 * math.pi, 19)
-    pr = [(r * math.cos(t) * (1 + (0.012 if i % 2 else 0)), -drop + 0.92 * r * math.sin(t)) for i, t in enumerate(a)]
-    k.lathe([(max(0.0, x), y) for x, y in pr], "opal", 48, hard=2)
+    a = np.linspace(-0.44 * math.pi, 0.44 * math.pi, 41)
+    pr = [(r * math.cos(t) * (1 + (0.004 if i % 2 else 0)), -drop + 0.92 * r * math.sin(t)) for i, t in enumerate(a)]
+    k.lathe([(max(0.0, x), y) for x, y in pr], "opal", 60, hard=2)
     k.lamp("globe", 0, -drop, 0, w=w, size=r * 0.7)
 
 
@@ -882,8 +882,8 @@ def print_abstract(k, w=0.7, h=0.95, seed=1, frame="oak_light", tones=("#b5795a"
         p = [(min(a * 0.86, max(-a * 0.86, x)), min(b * 0.86, max(-b * 0.86, y)), z) for x, y in pts]
         c = (sum(q[0] for q in p) / len(p), sum(q[1] for q in p) / len(p), z)
         k.add([c, *p], [(0, 0, -1)] * (len(p) + 1), [(q[0], q[1]) for q in [c, *p]], [(0, i + 1, (i + 1) % len(p) + 1) for i in range(len(p))], "matt_sand", tone)
-    arch = lambda x, y, r, tall: [(x + r * math.cos(q), y + r * math.sin(q)) for q in np.linspace(0, math.pi, 17)] + [(x - r, y - tall), (x + r, y - tall)]
-    disc_ = lambda x, y, r: [(x + r * math.cos(q), y + r * math.sin(q)) for q in np.linspace(0, 2 * math.pi, 29)[:-1]]
+    arch = lambda x, y, r, tall: [(x + r * math.cos(q), y + r * math.sin(q)) for q in np.linspace(0, math.pi, 41)] + [(x - r, y - tall), (x + r, y - tall)]
+    disc_ = lambda x, y, r: [(x + r * math.cos(q), y + r * math.sin(q)) for q in np.linspace(0, 2 * math.pi, 73)[:-1]]
     if seed % 3 == 0:
         shape(arch(-0.1 * a, 0.05 * b, 0.5 * a, 0.75 * b), tones[1])
         shape(arch(0.02 * a, -0.12 * b, 0.32 * a, 0.58 * b), tones[2])
@@ -1092,7 +1092,7 @@ def wc_wall(k, plate="black_metal"):
     rings = []
     for y, w, d, c in rows:
         ring = []
-        for a in np.linspace(0, 2 * math.pi, 25)[:-1]:
+        for a in np.linspace(0, 2 * math.pi, 49)[:-1]:
             x, q = math.cos(a), math.sin(a)
             front = q < 0
             ring.append((w / 2 * abs(x) ** 0.9 * math.copysign(1, x), y, z(d * 0.46) + (d * 0.54 if front else d * 0.46) * abs(q) ** (0.95 if front else 0.35) * math.copysign(1, q)))
@@ -1408,9 +1408,16 @@ def door_lining(k, w, h, thick, mat="door_white", face=0.055):
         k.box(0.0, w, h, h + face, z0, z1, mat, r=0.0015)
 
 
-def half_lining(k, w, h, thick, mat="door_white", face=0.055):
-    """One room's half of `door_lining`: from the leaf's middle (z 0) to -z, for a frame that is seen from two rooms."""
+def half_lining(k, w, h, thick, mat="door_white", face=0.055, stop=False):
+    """One room's half of `door_lining`: from the leaf's middle (z 0) to -z, for a frame that is seen from two rooms. `stop`: the
+    strip the leaf closes against, on the side it does not open to: the next room does not shine round a shut door."""
+    k.slim = True
     t, d = 0.018, thick / 2 + 0.008
+    if stop:
+        out, z0, z1 = 0.013, -min(d - 0.001, 0.046), -0.0215
+        for x0, x1 in ((t - 0.003, t - 0.002 + out), (w - t + 0.002 - out, w - t + 0.003)):
+            k.box(x0, x1, 0, h - t, z0, z1, mat, r=0.0015, grain="y")
+        k.box(t - 0.002 + out, w - t + 0.002 - out, h - t - out, h - t + 0.001, z0, z1, mat, r=0.0015)
     for x0, x1, f in ((-0.002, t - 0.002, "-x"), (w - t + 0.002, w + 0.002, "+x")):
         k.box(x0, x1, 0, h, -d, 0, mat, r=0.0015, grain="y", skip="+z " + f)
     k.box(t - 0.002, w - t + 0.002, h - t, h, -d, 0, mat, r=0.0015, skip="+z +y")
@@ -1424,6 +1431,7 @@ def window_frame(k, w, h, splits=(), bars=(), depth=0.07, face=0.058, mat="anthr
     """A window's frame seen from the room: from x 0 to w and up from y 0, its glass at z 0, `depth` deep to -z (the room).
     `splits`: where uprights stand (metres); `bars`: heights where one crosses; `handle`: the lights that open have one."""
     bead, step = 0.012, 0.02
+    k.slim = True
 
     def bar(x0, x1, y0, y1):
         k.box(x0, x1, y0, y1, -depth, 0.004, mat, r=0.0018, skip="")

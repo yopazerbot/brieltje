@@ -395,7 +395,7 @@ class Home:
             for p in polygons(tidy(strip), 1e-4):
                 for q in pieces_of(p):
                     if q.length > 0.12:
-                        k.slab(list(q.exterior.coords)[:-1], r.y0 - 0.003, r.y0 + r.skirt, mat, r=0.002, under=False)
+                        k.slab(list(q.exterior.coords)[:-1], r.y0 + 0.0005, r.y0 + r.skirt, mat, r=0.002, under=False)
 
     # ------------------------------------------------------------ pieces and where they stand
     def kit(self, name):
