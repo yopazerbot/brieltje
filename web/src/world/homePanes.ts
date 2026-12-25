@@ -72,7 +72,7 @@ void main() {
     seen += SP_LAMPS_SEEN( of ) * vec3( 14.0, 9.5, 5.1 ) * sharp;
   }
   #endif
-  gl_FragColor = vec4( seen * ( pmStrong * ( pmFlat + 0.8 * ( 1.0 - pmRough ) * pow( 1.0 - c, 4.0 ) ) ), 1.0 );
+  gl_FragColor = vec4( seen * ( pmStrong * ( pmFlat + 0.8 * ( 1.0 - pmRough ) * pow( max( 1.0 - c, 0.0 ), 4.0 ) ) ), 1.0 );
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
 }

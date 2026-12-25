@@ -573,7 +573,7 @@ void main() {
   float x = vUv.x;
   float across = pow(max(0.0, 1.0 - x * x), 3.0) * 0.55 + exp(-x * x * 30.0) * 0.6;
   float h = vUv.y;
-  float up = smoothstep(0.0, 0.03, h) * pow(1.0 - h, 1.3);
+  float up = smoothstep(0.0, 0.03, h) * pow(max(1.0 - h, 0.0), 1.3);
   // A slow pulse running up it, each light's at its own moment.
   float f = fract(uTime * 0.35 + vSeed);
   float pulse = exp(-pow((h - f * 1.1) * uHigh / 2.2, 2.0));

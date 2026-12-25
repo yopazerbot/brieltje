@@ -124,7 +124,7 @@ const poolFragment = /* glsl */ `
     float t = vUv.y;                    // 0 at the nose, 1 at the far end
     float u = abs(vUv.x - 0.5) * 2.0;   // 0 in the middle, 1 at the sides
     float beam = 1.0 - smoothstep(0.45, 1.0, u / (0.3 + 0.7 * t)); // the beam widens ahead
-    float pool = beam * smoothstep(0.0, 0.12, t) * pow(1.0 - t, 1.6);
+    float pool = beam * smoothstep(0.0, 0.12, t) * pow(max(1.0 - t, 0.0), 1.6); // (past the end by a hair at a smoothed edge: no power of less than nothing)
     gl_FragColor = vec4(color * pool * vBright * 7.0, 1.0); // up to eight times as bright just ahead of the car
   }`;
 
