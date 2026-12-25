@@ -173,7 +173,9 @@ const LOOKS: Record<Mood, Look> = {
   // than it did. The ground's and the Blender-baked walls' far shadows are the low pictures (`sunLow` 1), made for the
   // moon's direction while no dusk is near (update: groundSun.dusk), so they agree with the maps'. The generated houses'
   // (world/wallSun.ts) keep dusk's pictures, read at NIGHT_KEEP by moonlight (`moon`).
-  night: look('night', { skyGain: 1, sun: 0.55, hemi: 2.0, inside: 0.7, exposure: 2.0, fog: 0.003, horizonFade: 0.85, contrast: 0.8, bakeFill: 1.8, fill: 1.05, wet: 0, rain: 0, night: 1, overcast: 0, snow: 0, sunLow: 1, moon: 1, view: -3.7 }, ['#a9bdff', '#3d4b6a', '#2e2e38', '#ffffff']),
+  // Its blue a calmer one since 25 Dec 2026 (the moon was #a9bdff at 0.55): the film grade turns a full blue to violet, and
+  // white brick stood there purple. As bright as before.
+  night: look('night', { skyGain: 1, sun: 0.5, hemi: 2.0, inside: 0.7, exposure: 2.0, fog: 0.003, horizonFade: 0.85, contrast: 0.8, bakeFill: 1.8, fill: 1.05, wet: 0, rain: 0, night: 1, overcast: 0, snow: 0, sunLow: 1, moon: 1, view: -3.7 }, ['#b2c6ea', '#3c4a60', '#2c2e35', '#ffffff']),
   snow: look('overcast', { skyGain: 0.82, sun: 0, hemi: 1, inside: 0.85, exposure: 1.05, fog: 0.0065, horizonFade: 0.9, contrast: 0.55, wet: 0, rain: 0, night: 0, overcast: 1, snow: 1, sunLow: 0 }, ['#ffffff', '#dde3ec', '#9a9ca2', '#eef2f8']),
 };
 
