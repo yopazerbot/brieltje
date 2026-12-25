@@ -54,7 +54,7 @@ MATS = {
     "planks": ("#b8936a", "planks", 0.5, 0), "planks_d": ("#b8936a", "planks_d", 0.5, 0),
     # joinery
     "oak_light": ("#b58f64", "oak", 0.5, 0), "oak_smoked": ("#6d5239", "oak", 0.5, 0), "oak_table": ("#a47c50", "oak", 0.46, 0), "walnut": ("#6a4a32", "oak", 0.45, 0),
-    "graphite": ("#2c2e30", "matt", 0.5, 0), "matt_white": ("#e6e4de", "matt", 0.42, 0), "matt_sand": ("#c9bfae", "matt", 0.5, 0), "matt_sage": ("#8b9484", "matt", 0.5, 0), "gap": ("#0d0e0f", "matt", 0.9, 0),
+    "graphite": ("#2c2e30", "matt", 0.5, 0), "slate": ("#3b3e41", "matt", 0.46, 0), "matt_white": ("#e6e4de", "matt", 0.42, 0), "matt_sand": ("#c9bfae", "matt", 0.5, 0), "matt_sage": ("#8b9484", "matt", 0.5, 0), "gap": ("#0d0e0f", "matt", 0.9, 0), "gap_pale": ("#5f5b54", "matt", 0.9, 0),
     "door_white": ("#e9e7e1", "matt", 0.4, 0), "quartz": ("#dedbd4", "quartz", 0.22, 0), "quartz_grey": ("#8f8d88", "quartz", 0.3, 0), "concrete": ("#8d8b86", "concrete", 0.7, 0),
     "black_glass": ("#0b0c0e", "gloss", 0.05, 0), "anthracite": ("#26282b", "metal_paint", 0.45, 0), "gunmetal": ("#3a3c3f", "metal", 0.34, 1),
     # cloth
@@ -123,6 +123,9 @@ class Home:
         # round), drop= (meshes left out), grey= (how pale)), boxes, dict(box=[u0, u1, y0, y1, d0, d1], grey=), open ground, dict(ground= (its height), grey=).
         self.outside = []
         self.bright = 1.0               # how far the eye keeps open for the daylight in there: less in a pale house full of glass
+        self.watts = 1.0                # how strong all its lamps are, next to the ones tools/home_light.py knows
+        self.by_day = {}                # how far a room's lamps are on by day (0 to 1), where the daylight it gets shouldn't decide (home_pack.py)
+        self.sky = {}                   # how many times more of the sky's light a room gets than comes in, where home_pack.py shouldn't decide
         self.air = {}
 
     # ------------------------------------------------------------ the frame
@@ -595,7 +598,7 @@ class Home:
             palette=[dict(r, linear=lin(r["color"])) for r in rows], kinds=KINDS, origin=self.origin, corner=self.corner, u=self.uvec, d=self.dvec, ground=self.ground, faces=starts,
             rooms=[dict(key=r.key, y0=r.y0, y1=r.y1, eye=[float(v) for v in r.eye], at=self.world(np.array(r.eye)).tolist(), box=[float(v) for v in r.box],
                         area=[[round(float(v), 3) for q in list(p.exterior.coords)[:-1] for v in q] for p in polygons(r.area, 0.05)]) for r in self.rooms],
-            through=self.through(), lamps=lamps, pieces=pieces, probes=grid, outside=self.outside, bright=self.bright,
+            through=self.through(), lamps=lamps, pieces=pieces, probes=grid, outside=self.outside, bright=self.bright, watts=self.watts, by_day=self.by_day, sky=self.sky,
             places=[dict(p, piece=list(self.pieces).index(p["piece"])) for p in self.places],
         )
         (work / "rooms.json").write_text(json.dumps(head), encoding="utf-8", newline="")

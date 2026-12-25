@@ -23,6 +23,7 @@ from pathlib import Path
 
 import numpy as np
 from PIL import Image, ImageDraw
+from shapely.geometry import MultiPolygon, Point, Polygon
 
 STEP = 0.00025          # metres a step of a place in a piece
 GRAIN = 0.0003          # and of its grain
@@ -31,6 +32,15 @@ SEASONS = {None: 0, "christmas": 1, "!christmas": 2}
 GLOWS = {"glow", "glow_soft", "fire", "flame", "shade"}
 # The lamps that light the game's own people and things too.
 KEPT = {"pendant", "dome", "shade", "globe", "panel", "fire"}
+# How far a room's lamps are on by day: hardly where the windows give it this much of the sky's light (mean_seen), wholly
+# where none comes.
+LEAST, DARK, LIGHT_ENOUGH = 0.16, 0.004, 0.045
+# A room that gets little of the sky's light gets up to so many times more of it: one's eyes get used to a dim room, and the
+# page's only go so far (web/src/world/roomEyes.ts). A room with glass all along a side has AIRY of itself.
+AIRY, HELP, MOST_HELP = 0.06, 0.8, 3.0
+# The lamps' light is kept up to here: more is white on the screen anyhow, and the shade beside it would have to do with fewer
+# steps (a lamp close under a ceiling left bands on it).
+MOST = 2.0
 
 
 class Out:
@@ -207,9 +217,9 @@ def shrunk(picture, n):
 
 def slot(job):
     """One room's place on the sheet."""
-    work, room, what, axes = job
+    work, room, what, axes, more = job
     picture = np.minimum(np.load(Path(work) / "seen.npz")[f"{room}_{what}"].astype(float), 40)
-    picture = balanced(picture) if what == "lamps" else picture * SKY_SEEN
+    picture = balanced(picture) if what == "lamps" else picture * SKY_SEEN * more
     out = np.zeros((SLOT[1], SLOT[0], 3))
     for i in range(LEVELS):
         (x, y), side = level_at(i)
@@ -218,8 +228,8 @@ def slot(job):
     return out
 
 
-def seen(work, head, pool):
-    slots = [(str(work), room, what, (head["u"], head["d"])) for what in ("lamps", "sky") for room in range(len(head["rooms"]))]
+def seen(work, head, pool, more):
+    slots = [(str(work), room, what, (head["u"], head["d"]), more[room]) for what in ("lamps", "sky") for room in range(len(head["rooms"]))]
     sheet = np.zeros((math.ceil(len(slots) / ACROSS) * SLOT[1], ACROSS * SLOT[0], 3))
     for s, got in enumerate(pool.map(slot, slots)):
         y, x = s // ACROSS * SLOT[1], s % ACROSS * SLOT[0]
@@ -288,17 +298,18 @@ def shown(a, rings, k, along):
 
 
 def webp(a, quality, name):
-    """`a` (0 to 1) as a webp's bytes."""
+    """`a` (0 to 1) as a webp's bytes; `quality` None: every number kept, for a picture whose three have nothing to do with each
+    other (a webp mixes them as colours, and the sky's light came back in blotches)."""
     im = Image.fromarray(np.round(np.clip(a, 0, 1) * 255).astype(np.uint8))
     out = io.BytesIO()
-    im.save(out, "WEBP", quality=quality, method=6)
+    im.save(out, "WEBP", method=6, **(dict(lossless=True, quality=90) if quality is None else dict(quality=quality)))
     back = np.asarray(Image.open(io.BytesIO(out.getvalue())).convert("RGB")).astype(float) / 255
     print(f"{name}: {im.size[0]} x {im.size[1]} px, {len(out.getvalue()) / 1e6:.2f} MB, off by {np.abs(back - a).mean() * 255:.2f} of 255 on average")
     return out.getvalue()
 
 
-def charts(light, head):
-    """The light's pictures; back come the four scales each chart is kept against."""
+def charts(light, head, more):
+    """The light's pictures, with `more` of the sky's light a room; back come the four scales each chart is kept against."""
     size, dens, pad = head["size"], head["dens"], head["pad"]
     raw = [light[f"shell_{k}"].astype(np.float32) for k in LIGHTS]
     raw[0] = balanced(raw[0]).astype(np.float32)
@@ -313,10 +324,11 @@ def charts(light, head):
         whole = (slice(y, y + h + 2 * pad), slice(x, x + w + 2 * pad))
         lamps = raw[0][inner]
         day = np.stack([raw[i][inner].mean(axis=2) for i in (1, 2, 3)], axis=2)
+        day[:, :, 0] *= more[room_no(head, c["room"])]
         if c["seen"]:
             both = shown(np.concatenate([lamps, day], axis=2), c["seen"], k, along)
             lamps, day = both[:, :, :3], both[:, :, 3:]
-        top = [max(1e-4, float(np.percentile(lamps.max(axis=2), 99.9)) * 1.02), *[max(1e-4, float(np.percentile(day[:, :, i], 99.8)) * 1.02) for i in range(3)]]
+        top = [min(MOST, max(1e-4, float(np.percentile(lamps.max(axis=2), 99.9)) * 1.02)), *[max(1e-4, float(np.percentile(day[:, :, i], 99.8)) * 1.02) for i in range(3)]]
         tops.append(top)
         for page, a in ((pages[0], held(lamps, top[0])), (pages[1], np.sqrt(np.clip(day / np.array(top[1:]), 0, 1)))):
             page[whole] = np.pad(a, ((pad, pad), (pad, pad), (0, 0)), "edge")
@@ -326,13 +338,44 @@ def charts(light, head):
     return pages, ways, tops
 
 
+def room_no(head, key):
+    return key if isinstance(key, int) else next(i for i, r in enumerate(head["rooms"]) if r["key"] == key)
+
+
+def helped(sky):
+    return round(min(MOST_HELP, max(1.0, (AIRY / max(sky, 1e-5)) ** HELP)), 3)
+
+
+def by_day(sky):
+    t = min(1.0, max(0.0, (sky - DARK) / (LIGHT_ENOUGH - DARK)))
+    return round(LEAST + (1 - LEAST) * (1 - t * t * (3 - 2 * t)), 3)
+
+
 # ---------------------------------------------------------------- the light in the air
-def volume(light, head):
+def rooms_at(head):
+    """The number of the room each point of the grid lies in, or of the nearest one at that height (y, d, u)."""
+    nu, ny, nd = head["probes"]["size"]
+    lo, step, ys = (head["probes"][k] for k in ("lo", "step", "ys"))
+    areas = [MultiPolygon([Polygon(list(zip(r[::2], r[1::2]))) for r in room["area"]]) for room in head["rooms"]]
+    out = np.zeros((ny, nd, nu), int)
+    for j, y in enumerate(ys):
+        here = [i for i, r in enumerate(head["rooms"]) if r["y0"] - 0.2 <= y <= r["y1"] + 0.2] or range(len(areas))
+        for k in range(nd):
+            for i in range(nu):
+                p = Point(lo[0] + i * step[0], lo[1] + k * step[1])
+                out[j, k, i] = min(here, key=lambda q: areas[q].distance(p))
+    return out
+
+
+def volume(light, head, on, more):
     """The grid of points: at each, six ways, what the lamps (three numbers), the sky, the flames and the sun's bounce give it,
-    each as the square root of its share of one scale. A point inside something takes its neighbours'."""
+    each as the square root of its share of one scale. A point inside something takes its neighbours'. `on`: how far each
+    room's lamps are on by day, `more`: how many times its sky's light; a point has those of the room it is in."""
     nu, ny, nd = head["probes"]["size"]
     rows = np.concatenate([balanced(light["probes_lamps"].astype(float)), *[light[f"probes_{k}"].astype(float).mean(axis=2, keepdims=True) for k in LIGHTS[1:]]], axis=2)
     a = rows.reshape(ny, nd, nu, 6, 6)
+    of = rooms_at(head)
+    a[..., 3] *= np.array(more)[of][..., None]
     ok = light["valid"].reshape(ny, nd, nu)
     for _ in range(12):
         if ok.all():
@@ -353,10 +396,12 @@ def volume(light, head):
     scale = [max(1e-4, float(np.percentile(a[..., i:j], 99.8))) for i, j in ((0, 3), (3, 4), (4, 5), (5, 6))]
     v = np.sqrt(np.clip(a / np.array([scale[0]] * 3 + scale[1:]), 0, 1))
     v = np.round(v * 255).astype(np.uint8)                   # y, d, u, way, number
-    # Two boxes of four numbers a point, the six ways one above the other: way, y, d, u, (lamps and sky | flames, sun, 0, 0).
+    # Two boxes of four numbers a point, the six ways one above the other: way, y, d, u, (lamps and sky | flames, sun, how far
+    # the lamps there are on by day, 0).
     v = v.transpose(3, 0, 1, 2, 4)
     first = v[..., :4]
-    second = np.concatenate([v[..., 4:], np.zeros((*v.shape[:-1], 2), np.uint8)], axis=-1)
+    share = np.broadcast_to(np.round(np.sqrt(np.array(on))[of] * 255).astype(np.uint8), v.shape[:-1])
+    second = np.concatenate([v[..., 4:], share[..., None], np.zeros((*v.shape[:-1], 1), np.uint8)], axis=-1)
     return first.tobytes() + second.tobytes(), [round(s, 5) for s in scale]
 
 
@@ -385,6 +430,8 @@ def pack(work, path):
             groups.append([kind, len(P), len(F) * 3])
         blobs.append(mine)
         pieces.append([*[round(float(v), 5) for v in lo], groups, int(p["big"])])
+    rooms = head_["rooms"]
+    more = [head_.get("sky", {}).get(r["key"]) or helped(mean_seen(work, i, "sky")) for i, r in enumerate(rooms)]
     # The light of each piece in each of its places, in the order the pieces' corners were lit.
     lit = np.concatenate([balanced(light["things_lamps"].astype(float)), *[light[f"things_{k}"].astype(float).mean(axis=1, keepdims=True) for k in LIGHTS[1:]]], axis=1)
     at, every = 0, []
@@ -394,6 +441,7 @@ def pack(work, path):
                 continue
             n = len(P)
             rows, pts = lit[at:at + n], data["things_P"][at:at + n]
+            rows[:, 3] *= more[room_no(head_, p["room"])]
             at += n
             rows = evened(eased(rows, F), pts, N, F)
             if "door" in p:
@@ -404,9 +452,10 @@ def pack(work, path):
     assert at == len(lit), "the light was made for other rooms: run tools/home_light.py again"
     every = np.concatenate(every)
     scale = [float(np.percentile(v, 99.7)) if len(v) else 1e-4 for v in (every[every[:, a] > 0][:, a:b] for a, b in ((0, 3), (3, 4), (4, 5), (5, 6)))]
+    scale[0] = min(MOST, scale[0])
     out.put(np.round(np.concatenate([held(every[:, :3], scale[0]), *[held(every[:, i:i + 1], scale[i - 2]) for i in (3, 4, 5)]], axis=1) * 255), 8)
 
-    pages, ways, tops = charts(light, head_)
+    pages, ways, tops = charts(light, head_, more)
     tops = np.array(tops)
     shell = [None] * len(head_["rooms"])
     f0 = 0
@@ -424,29 +473,29 @@ def pack(work, path):
         r = lambda k, d: [round(float(v), d) for v in data[f"shell_{k}"][idx].ravel()]
         shell[room] = dict(p=r("P", 4), n=r("N", 4), t=r("T", 4), l=r("L", 5), m=[int(v) for v in data["shell_M"][idx]], a=[int(v) for v in data["shell_A"][idx]],
                            s=[round(float(v), 4) for v in tops[data["shell_S"][idx]].ravel()], i=[int(v) for v in tri.ravel()])
-        if "shell_J" in data and data["shell_J"][idx].any():
-            shell[room]["j"] = data["shell_J"][idx].ravel().tolist()
-    air, air_scale = volume(light, head_)
-    rooms = head_["rooms"]
+    round_ = [[mean_seen(work, i, "lamps"), round(mean_seen(work, i, "sky") * more[i], 5)] for i in range(len(rooms))]
+    on = [head_.get("by_day", {}).get(r["key"], by_day(sky)) for r, (_, sky) in zip(rooms, round_)]
+    air, air_scale = volume(light, head_, on, more)
+    print("by day (the sky's light, how many times more, the lamps on):", " ".join(f"{r['key']} {sky:.3f} x{m:.1f} {o:.2f}" for r, (_, sky), m, o in zip(rooms, round_, more, on)))
     keep = [[l["kind"], next(i for i, r in enumerate(rooms) if r["key"] == l["room"]), *[round(v, 2) for v in l["at"]]] for l in head_["lamps"] if l["kind"] in KEPT]
     head = dict(
         kinds=head_["kinds"], rooms=[r["key"] for r in rooms], step=STEP, grain=GRAIN, scale=[round(s, 5) for s in scale],
         palette=[[r["color"], int(k), r["rough"], r["metal"]] for r, k in zip(rows_, kinds)], pieces=pieces,
         places=[[p["piece"], next(i for i, r in enumerate(rooms) if r["key"] == p["room"]), round(p["u"], 4), round(p["y"], 4), round(p["d"], 4), round(p["turn"], 2), SEASONS[p["season"]], *p.get("door", [])] for p in head_["places"]],
         shell=shell, lamps=keep, through=head_["through"], bright=BRIGHT,
-        seen=[[*[round(v, 3) for v in r["eye"]], *r["box"], r["y1"], mean_seen(work, i, "lamps"), mean_seen(work, i, "sky")] for i, r in enumerate(rooms)],
+        seen=[[*[round(v, 3) for v in r["eye"]], *r["box"], r["y1"], *round_[i]] for i, r in enumerate(rooms)], byDay=on,
         floors=[r["y0"] for r in rooms], areas=[r["area"] for r in rooms],
         corner=[round(v, 5) for v in head_["corner"]], u=[round(v, 6) for v in head_["u"]], d=[round(v, 6) for v in head_["d"]], floor=0,
         origin=[round(v, 5) for v in head_["origin"]], ground=round(head_["ground"], 4),
         volume=dict(head_["probes"], scale=air_scale), zones=head_.get("zones", []), open=head_["bright"],
     )
     with ProcessPoolExecutor(8) as pool:
-        sheet = seen(work, head_, pool)
+        sheet = seen(work, head_, pool, more)
     half = lambda p: p.reshape(head_["size"] // 2, 2, head_["size"] // 2, 2, 3).mean(axis=(1, 3))
     small = lambda p: p.reshape(head_["size"] // 4, 4, head_["size"] // 4, 4, 2).mean(axis=(1, 3))
     way = np.concatenate([small(w) for w in ways], axis=1) * 0.5 + 0.5
     raw = json.dumps(head, separators=(",", ":")).encode() + b"\n" + b"".join(out.parts)
-    parts = dict(inside=gzip.compress(raw, 9, mtime=0), lamps=webp(pages[0], 90, "lamps"), day=webp(half(pages[1]), 90, "day"),
+    parts = dict(inside=gzip.compress(raw, 9, mtime=0), lamps=webp(pages[0], 98, "lamps"), day=webp(half(pages[1]), None, "day"),
                  way=webp(np.concatenate([way, np.full((*way.shape[:2], 1), 0.5)], axis=2), 80, "way"), seen=webp(sheet, 88, "seen"), volume=air)
     line = json.dumps(dict(home=head_["key"], version=1, parts=[[k, len(v)] for k, v in parts.items()]), separators=(",", ":")).encode() + b"\n"
     path.parent.mkdir(parents=True, exist_ok=True)

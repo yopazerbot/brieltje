@@ -271,7 +271,9 @@ def lamps():
                 watts *= l["long"] * l["wide"] / 0.36
         if "size" in l and kind != "AREA":
             d.shadow_soft_size = l["size"]
-        d.energy = watts * l.get("w", 1)
+        if "beam" in l:                                               # a narrower spot than its kind's: as bright, a smaller pool
+            d.spot_size, d.spot_blend = math.radians(l["beam"]), 0.6
+        d.energy = watts * l.get("w", 1) * HEAD.get("watts", 1)
         ob = bpy.data.objects.new(l["kind"], d)
         along, z = Vector(V(l["along"])), -Vector(V(l["way"]))          # a light shines along its own -z
         x = (along - z * along.dot(z)).normalized() if abs(along.dot(z)) < 0.99 else z.orthogonal().normalized()
