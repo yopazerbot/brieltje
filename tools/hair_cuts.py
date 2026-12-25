@@ -1,7 +1,8 @@
-"""Haircuts for the villagers near the eye (tools/crowd.py), each grown on the head that wears it.
+"""Haircuts for the villagers near the eye (tools/crowd.py) and the players' man (tools/everyday.py), each grown on the head
+that wears it.
 
-The players' two (tools/hair_cards.py) were made on their own two heads. Here a cut is described once, on the players' man's
-head, and any other head is brought to that one by marks on its skin (`Frame`), so that the hairline, the parting and the
+The players' woman's (tools/hair_cards.py) was made on her own head. Here a cut is described once, on the players' man's, and
+any other head is brought to that one by marks on its skin (`Frame`), so that the hairline, the parting and the
 length come out right on a child as on a farmer.
 
 Each lock goes its own way (`Cut.fall`): from its root as it is combed, over the head, and down by its own weight to where it
@@ -140,7 +141,7 @@ class Hull:
         return np.where(dots(n, d) > 0, n, -n)
 
 
-# As the players' man's, but down to the ear itself, whose place differs from head to head (`Short.grow`).
+# Down to the ear itself, whose place differs from head to head (`Short.grow`).
 MAN = Line([(-0.03, 1.594), (0.02, 1.600), (0.040, 1.612), (0.046, 1.640), (0.052, 1.664), (0.064, 1.669), (0.077, 1.662), (0.083, 1.642), (0.088, 1.632),
             (0.101, 1.634), (0.107, 1.660), (0.116, 1.690), (0.127, 1.713), (0.141, 1.729), (0.153, 1.736), (0.166, 1.739)])
 WOMAN = Line([(-0.03, 1.590), (0.015, 1.596), (0.036, 1.612), (0.046, 1.640), (0.051, 1.672), (0.064, 1.684), (0.080, 1.680), (0.090, 1.668), (0.099, 1.668),
@@ -209,7 +210,7 @@ class Scalp:
         return ends[i, 0] * (1 - k) + ends[i, 1] * k
 
     def cap(self, way, deep, high=0.0012, light=0.6):
-        """The scalp once more in the hair's colour, just over it; the skin it covers goes. `way`: how the hair lies there."""
+        """The scalp once more in the hair's colour, just over it (`high`: how far there); the skin it covers goes. `way`: how the hair lies there."""
         h, m = self.h, self.h.more
         first, own = len(h.pos) + len(m["pos"]), {}
         for face in self.beyond(deep)[0]:
@@ -218,7 +219,8 @@ class Scalp:
                     own[c] = first + len(own)
                     v = c[0] if c[2] < 0.5 else c[1]
                     n = units(self.at(c, h.nor))
-                    m["pos"].append(self.at(c, h.pos) + n * high)
+                    p = self.at(c, h.pos)
+                    m["pos"].append(p + n * (high(p) if callable(high) else high))
                     m["nor"].append(n)
                     m["tex"].append(hair_cards.SOLID[:2])
                     m["kind"].append((hair_cards.HAIR, hair_cards.STRANDS))
@@ -571,20 +573,68 @@ class Wavy(Long):
         return 0.015 + 0.010 * step(0.15, 0.85, d[:, 1])
 
 
-class Short(Cropped):
-    """Short hair, on the villagers: as the players' man has it, or combed another way."""
+class Temples:
+    """A man's hairline from the front: a finger's breadth higher at the corners of the forehead."""
 
-    line, under, lining = MAN, 0.009, 1.2
+    def __init__(self, line, by=0.008):
+        self.line, self.by = line, by
+
+    def __call__(self, s):
+        return self.line(s) - self.by * math.exp(-(((abs(s[0]) - 0.050) / 0.016) ** 2)) * step(0.095, 0.125, s[2])
+
+
+class Short(Cropped):
+    """Short hair: how it grows, on whoever wears it. Shorter and shorter toward the nape and the ears, as a barber leaves it."""
+
+    line, under, lining, tapered = Temples(MAN), 0.009, 1.2, 1.0
+
+    def taper(self, s):
+        return self.tapered * step(0.102, 0.080, s[2]) * step(1.712, 1.668, s[1])
 
     def level(self, s):
-        return self.line(s) - self.under + 0.005 * self.top(s)
+        return self.line(s) - self.under - 0.022 * self.taper(s) + 0.005 * self.top(s)
+
+    def high(self, s):
+        """How far over the skin the cap is that all of it lies on."""
+        return 0.002
 
     def grow(self, h):
         mid = h.pos[h.tri].mean(1)
         far, _, reach = Hull(h).at(mid)
         h.bald = ear(h.tex[h.tri].mean(1)) & ((far > reach + 0.003) | (mid[:, 1] < 1.670))  # the ear itself; the skin over it has hair
-        Scalp(h, self.level).cap(lambda p, n: self.way(p, n, 0), 0.0, 0.002, 0.58)
+        Scalp(h, self.level).cap(lambda p, n: self.way(p, n, 0), 0.0, self.high, 0.58)
         cropped(h, self)
+
+
+class Brushed(Short):
+    """The players' man's: longer on top, forward out of the crown and at the front over to one side, up off the forehead."""
+
+    rows, settle, many, loose = 7, 0.30, 1.1, 0.14
+
+    def top(self, s):
+        return step(1.712, 1.766, s[1] + 0.10 * max(0.0, s[2] - 0.12))
+
+    def thick(self, s):
+        d = self.line(s)
+        aside = 1 - 0.55 * step(0.025, 0.062, abs(s[0] - 0.008))
+        return 0.0009 + 0.0022 * step(0, 0.025, d) + 0.0032 * step(0.012, 0.055, d) + (0.0085 + 0.0115 * step(0.06, 0.14, s[2])) * self.top(s) * aside
+
+    def long(self, s):
+        return 0.022 + 0.024 * self.top(s)
+
+    def way(self, s, n, wild=1.0):
+        r = s - self.whorl
+        far = np.linalg.norm(r)
+        r = unit(r - n * (r @ n) + 1e-6)
+        top = self.top(s)
+        front = step(0.070, 0.135, s[2]) * max(top, step(0.072, 0.052, abs(s[0])))  # its lowest hairs too
+        side = step(0.055, 0.080, abs(s[0])) * (1 - top)
+        f = r + np.cross(n, r) * 1.1 * math.exp(-far / 0.028) + np.array([0.4 + 0.4 * self.noise(s + 3, 0.03), 0.0, 0.0]) * top
+        f = f + np.array([0.0, -0.8, -0.35]) * side + np.array([0.0, -0.5, 0.0]) * (1 - top)
+        f = f * (1 - front) + np.array([1.0 + 0.3 * self.noise(s + 3, 0.03), 0.55 * step(0.030, 0.004, self.line(s)), -0.35]) * front
+        a = wild * (0.36 * self.noise(s, 0.021) + 0.2 * self.noise(s + 7, 0.009))
+        f = f - n * (f @ n)
+        return unit(f * math.cos(a) + np.cross(n, f) * math.sin(a))
 
 
 class Crew(Short):
@@ -653,7 +703,7 @@ class Swept(Parted):
 class Mop(Short):
     """A child's or a teenager's, longer and tousled, falling over the forehead."""
 
-    many, rows, curl, line = 1.0, 6, 0.0054, MAN
+    many, rows, curl, line, tapered = 1.0, 6, 0.0054, MAN, 0.4
 
     def dense(self, s):
         return 1 + 2.6 * math.exp(-(np.linalg.norm(s - self.whorl) / 0.034) ** 2)
@@ -698,7 +748,7 @@ class Thin(Swept):
 
     line = Ring(Line([(-0.03, 1.594), (0.02, 1.600), (0.040, 1.612), (0.046, 1.640), (0.052, 1.664), (0.064, 1.669), (0.077, 1.662), (0.083, 1.645), (0.088, 1.636),
                       (0.097, 1.640), (0.099, 1.668), (0.096, 1.690), (0.088, 1.708), (0.078, 1.724), (0.076, 1.80)]))
-    settle, lining, fine = 0.6, 0.0, 0.35
+    settle, lining, fine, tapered = 0.6, 0.0, 0.35, 0.6
     down = 0.6
 
     def top(self, s):
@@ -710,11 +760,19 @@ class Thin(Swept):
 
     def downy(self, s):
         up = self.line.crown(s)
-        return step(0.000, 0.010, up) * step(0.032, 0.014, up) * step(0.125, 0.085, s[2])
+        return step(0.000, 0.010, up) * step(0.032, 0.014, up) * step(0.070, 0.045, s[2])
+
+    def taper(self, s):
+        """Toward the bald crown as well."""
+        return max(super().taper(s), 0.8 * step(-0.050, -0.015, self.line.crown(s)))
 
     def thick(self, s):
         d = self.line(s)
         return 0.0009 + 0.0022 * step(0, 0.022, d) + 0.0045 * step(0.012, 0.050, d)
+
+    def high(self, s):
+        """Under the lowest of it: where these flat hairs came out of a cap as high as another's, there was a dark line."""
+        return 0.0004 + 0.2 * self.thick(s)
 
     def long(self, s):
         return 0.024
@@ -723,7 +781,7 @@ class Thin(Swept):
 class Set(Mop):
     """An older woman's: short soft curls all over, off the face, with volume."""
 
-    line, many, curl, settle, loose, lining = WOMAN, 1.1, 0.010, 0.35, 0.10, 2.2
+    line, many, curl, settle, loose, lining, tapered = WOMAN, 1.1, 0.010, 0.35, 0.10, 2.2, 0.0
 
     def top(self, s):
         """Short fine hair along the hairline, or the bare cap under the curls shows there."""
@@ -785,7 +843,7 @@ def under_hat(h):
             h.more["kind"][k] = (hair_cards.DARK + 16 * GONE, h.more["kind"][k][1])
 
 
-CUTS = {"crew": Crew, "cropped": Short, "parted": Parted, "swept": Swept, "mop": Mop, "thin": Thin, "bob": Bob, "long": Long, "wavy": Wavy, "set": Set, "pony": None}
+CUTS = {"crew": Crew, "cropped": Brushed, "parted": Parted, "swept": Swept, "mop": Mop, "thin": Thin, "bob": Bob, "long": Long, "wavy": Wavy, "set": Set, "pony": None}
 ASSETS = {"pony": "ponytail01"}  # the hair of MakeHuman's that a cut begins with
 
 
@@ -798,7 +856,10 @@ def shaded(h, cut):
     roots.balance()
     for v in np.unique(h.tri[h.skin & (h.pos[h.tri[:, 0], 1] > 1.55)]):
         if not ear(h.tex[v]):
-            h.col[v, 1] = int(255 * (1 - getattr(cut, "fine", 0.5) * (1 - step(0.002, 0.014, roots.find(Vector(h.pos[v]))[2]))))
+            dark = getattr(cut, "fine", 0.5) * (1 - step(0.002, 0.014, roots.find(Vector(h.pos[v]))[2]))
+            if isinstance(cut, Short):  # and gradually darker up to where the cap begins, where it is shorter and shorter
+                dark = max(dark, 0.9 * cut.taper(h.pos[v]) * step(-0.008, 0.030, cut.line(h.pos[v])))
+            h.col[v, 1] = int(255 * (1 - dark))
         if hasattr(cut, "bare"):
             hit = cut.skull(h.pos[v])
             if hit:

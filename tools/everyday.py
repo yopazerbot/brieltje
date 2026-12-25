@@ -7,7 +7,8 @@ and the distance keep the figure of tools/player.py, whose skeleton and movement
 One file a body: everyday_man.glb, everyday_woman.glb, each with a near mesh and a lighter one.
 
 MPFB gives the body, the skin, the hair and the clothes, and the shoes are ours (as in tools/crowd.py). What is different here:
-  - The hair: strips of loose locks laid over MPFB's smooth cap (tools/hair_cards.py).
+  - The hair: many more locks. The man's is a cut of the villagers' (tools/hair_cuts.py); the woman's lies over MPFB's smooth
+    cap (tools/hair_cards.py).
   - The base pose: the players' skeleton has its arms straight out to the sides, MPFB's people have them half down, and so
     are they nearly always in the game. So these are laid on the skeleton with its arms lowered by ARMS_DOWN about the
     shoulder; the page works out the bones' own places for that pose (the angle is in the file).
@@ -29,15 +30,16 @@ sys.path.insert(0, HERE)
 import crowd  # noqa: E402
 import cloth_form  # noqa: E402
 import hair_cards  # noqa: E402
+import hair_cuts  # noqa: E402
 from crowd import M, SIDES, W  # noqa: E402
 
 LOOKS = {
-    "man": ("player", dict(M, age=0.44, muscle=0.6, weight=0.48), "young_m", "jacket", "boot", "short02"),
+    "man": ("player", dict(M, age=0.44, muscle=0.6, weight=0.48), "young_m", "jacket", "boot", "cropped"),
     "woman": ("player", dict(W, age=0.42, muscle=0.5, weight=0.45), "young_f", "jumper", "sneaker", "ponytail01"),
 }
 crowd.EVERY.update(LOOKS)
 SKELETON = {"man": "player.glb", "woman": "player_woman.glb"}
-MID_TRIS = 6000
+MID_TRIS, MID_HAIR = 6000, 9300  # the lighter mesh, and with a cut of tools/hair_cuts.py on it
 MORE = {"man": 4900, "woman": 3900}  # triangles for the near one's clothes, on top of MakeHuman's own
 ARMS_DOWN = 48.0  # degrees
 FINGERS = ("Thumb", "Index", "Middle", "Ring", "Pinky")
@@ -113,6 +115,13 @@ def named(w):
     return out
 
 
+def haired(hair, mesh, bones, where, share):
+    """A mesh with that hair on it, as `crowd.write` takes them; `where`: its marks and joints (as `crowd.figures` has them)."""
+    if hair not in hair_cuts.CUTS:
+        return hair_cards.grow(hair, mesh, share)
+    return hair_cuts.grow(hair, mesh, bones, where, share, MID_HAIR if share < 1 else None).packed()
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--pack", default=os.path.join(HERE, ".bin", "mpfb_pack", "data"))
@@ -139,7 +148,8 @@ def main():
             made.append(crowd.build(look, F))
         near, mid = made[0], crowd.lighter(made[1], look + "_mid", MID_TRIS)
         extras = dict(kind="player", bones=bones, armsDown=ARMS_DOWN, joints=crowd.limbs(T))
-        meshes = [(n, extras, *hair_cards.grow(LOOKS[look][5], crowd.arrays(o, crowd.shade(o, set()), bones), share)) for o, n, share in ((near, look, 1.0), (mid, look + "_mid", 0.28))]
+        where = dict(marks=crowd.marks(got["body"]), joints=[(T[b].x, T[b].z, -T[b].y) for b in ("Neck", "Head")])
+        meshes = [(n, extras, *haired(LOOKS[look][5], crowd.arrays(o, crowd.shade(o, set()), bones), bones, where, share)) for o, n, share in ((near, look, 1.0), (mid, look + "_mid", 0.28))]
         path = os.path.join(a.out, f"everyday_{look}.glb")
         crowd.write(path, meshes)
         print(f"LOOK {look}: near {crowd.tris(near)}, mid {crowd.tris(mid)}, points {len(meshes[0][2][0])}, size {size:.3f}, tall {max(p.z for p in F.co):.3f}")

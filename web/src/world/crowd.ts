@@ -167,7 +167,7 @@ if (vLayer > -0.5) {
   }
 }
 if (cOf >= 0) cBase = woven(cOf, cLay, vAt, cBase);
-if (cSlot == 1) cBase.gb = max(cBase.gb, cBase.r * vec2(0.36, 0.13)); // red hair is copper, never pure red (a warm lamp made it so)
+if (cSlot == 1) cBase.gb = max(cBase.gb, cBase.r * vec2(0.38, 0.22)); // red hair is copper, never pure red (a warm lamp made it so)
 if (cHairy > 0.0) cBase = mix(cBase, texelFetch(uPal, ivec2(1, int(vRow + 0.5)), 0).rgb * 0.7, cHairy * 0.9);
 figOil *= 1.0 - 0.8 * cHairy; // the roots of hair don't mirror the sky as skin does
 diffuseColor.rgb = cBase;
