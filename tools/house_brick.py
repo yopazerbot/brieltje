@@ -5,7 +5,7 @@ One tile of 2.10 m: 40 courses of 5.25 cm (4 cm of brick, 1.2 cm of joint), laid
 about half a grid step against the one below, so no two joints line up. No two bricks are alike: the white of each a shade
 of its own, on one in three a streak of ochre, pink or grey from the sand of its mould, folds and creases in the clay, sharp
 edges that waver by half a millimetre, each brick a hair out of plane. The joints lie 9 mm back in mid-grey mortar, dark
-under the brick above them.
+under the brick above them (a fifth lighter since 25 Dec 2026: close by they were too strong).
 
 Writes, in web/public/textures/ (and half/ for phones and tablets):
   house_brick_color.webp, house_brick_normal.webp (no roughness map: brick this dry is as rough everywhere)
@@ -159,7 +159,7 @@ def draw(seed=2026):
     # The joint's own shade: the brick above hides the sky, so dark at its top, and darkest in the corners.
     up = np.clip(v / (H / 2), -1, 1)  # -1 and 1 in the middle of the bed joints under and over the brick
     under = np.where(up < 0, smooth(-1.0, -0.72, up), smooth(0.72, 1.0, up) * 0.0)  # 1 right under the brick
-    hidden = 0.60 + 0.16 * smooth(0, 5, out) - 0.13 * under
+    hidden = 0.80 + 0.20 * smooth(0, 5, out) - 0.16 * under
     grey = np.array([0.555, 0.545, 0.525], f32) * (0.9 + 0.12 * noise(256) + 0.16 * (grit - 0.5) + 0.05 * (mid - 0.5))[..., None]
     joint = (np.power(np.clip(grey, 0, 1), 2.2) * hidden[..., None]) ** (1 / 2.2)
     colour = colour * brick[..., None] + joint * (1 - brick)[..., None]

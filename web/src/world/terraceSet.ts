@@ -82,7 +82,15 @@ function placed(world: World, scene: THREE.Object3D, spots: Spot[]): { group: TH
   const group = new THREE.Group();
   for (const [name, list] of parts) {
     const steel = name === 'steel';
-    const mesh = new THREE.Mesh(mergeGeometries(list), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: steel ? 0.42 : 0.88, metalness: steel ? 0.55 : 0 }));
+    const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: steel ? 0.42 : 0.88, metalness: steel ? 0.55 : 0 });
+    const mesh = new THREE.Mesh(mergeGeometries(list), material);
+    if (name === 'joint') {
+      // Under two millimetres wide: from a few metres they came and went along the table as dashes. So they take the wood's colour with the distance.
+      const middle = new THREE.Vector3(), eye = new THREE.Vector3();
+      mesh.geometry.computeBoundingBox();
+      mesh.geometry.boundingBox!.getCenter(middle);
+      mesh.onBeforeRender = (_r, _s, camera) => material.color.setScalar(1 + 1.2 * THREE.MathUtils.smoothstep(eye.setFromMatrixPosition(camera.matrixWorld).distanceTo(middle), 1.3, 4));
+    }
     list.forEach((g) => g.dispose());
     mesh.castShadow = mesh.receiveShadow = true;
     mesh.userData.material = steel ? 'steel' : 'oak'; // what a bullet hit looks and sounds like

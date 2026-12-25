@@ -1,16 +1,18 @@
 import * as THREE from 'three';
 import { COLUMN_HEIGHT, columnConifer } from './cardTrees';
-import { Plant, PLANTS, type FrontPlant } from './frontGardens';
-import { ballSprigs } from './hedgeCards';
+import { Plant, type FrontPlant } from './frontGardens';
+import { sprigMaterial } from './hedgeCards';
 import { cardsShown, leafCardMaterial, watchCards } from './leafCards';
+import { growing, Look, LOOKS, plantShapes } from './plantShapes';
 import { reflectionSkips } from './reflections';
 import { dayNow } from './season';
 import { sway } from './wind';
 
 /**
- * The plants of the front gardens' beds (world/frontGardens.ts says which and where): one instanced mesh a kind, holding
- * the plants within REACH metres of the eye and filled again as you move, in leaf cards and sprigs the game has painted
- * already (world/leafCards.ts), so nothing more to fetch. On Medium and up: Low and phones never draw them.
+ * The plants of the front gardens' beds (world/frontGardens.ts says which and where): an instanced mesh or two a look
+ * (world/plantShapes.ts: how each kind grows and what the time of year leaves of it), holding the plants within REACH metres
+ * of the eye and filled again as you move, in sprigs the game has painted already (world/leafCards.ts), so nothing more to
+ * fetch. On Medium and up: Low and phones never draw them.
  */
 
 /** Metres from the eye the plants are drawn, growing in over the last FADE of them; filled again after MOVE. */
@@ -18,45 +20,31 @@ const REACH = 95;
 const FADE = 18;
 const MOVE = 6;
 const CELL = 32;
-const CAPACITY = [700, 700, 900, 600, 120, 160, 80];
+const CAPACITY = [700, 420, 420, 500, 500, 600, 120, 160, 80];
 
-/** Dark evergreens; heather, hebe and lavender in winter; dry grass; flowers from violet to rose; ferns. A colour at each end of a plant's tone. */
+/** Which look a plant has: of the shrubs some keep their leaves in the winter, of the low cushions some are heather and some lavender. */
+const lookOf = ({ kind, tone }: FrontPlant): Look =>
+  kind === Plant.Ball ? Look.Ball
+    : kind === Plant.Shrub ? (tone < 0.55 ? Look.Evergreen : Look.Leafy)
+    : kind === Plant.Mound ? (tone < 0.5 ? Look.Heather : Look.Lavender)
+    : kind === Plant.Grass ? Look.Grass
+    : kind === Plant.Column ? Look.Column
+    : kind === Plant.Flower ? Look.Flower : Look.Fern;
+
+/** What a look's own colours are times, at each end of a plant's tone (every plant a little lighter or darker besides). */
 const TONES: [THREE.Color, THREE.Color][] = (
-  [['#ffffff', '#dfe6d2'], ['#e9f2d0', '#ffe9b8'], ['#d8d6a8', '#ffb4c8'], ['#ffffff', '#e2d3b4'], ['#c9d6c4', '#e6dfc8'], ['#ffffff', '#ffc9ae'], ['#ffffff', '#e4e08a']] as const
-).map(([a, b]) => [new THREE.Color(a), new THREE.Color(b)]);
-
-const LIGHT = new THREE.Color();
-
-/** A tuft of ornamental grass, 1 high and about 1 across: thin blades arching out, some with a feathered head. */
-function tuft(): THREE.BufferGeometry {
-  let s = 91;
-  const rand = () => (s = (s * 16807) % 2147483647) / 2147483647;
-  const pos: number[] = [], nor: number[] = [], col: number[] = [];
-  const foot = new THREE.Color('#5b5232'), tip = new THREE.Color('#b09a68'), head = new THREE.Color('#c4b48e'), c = new THREE.Color();
-  for (let i = 0; i < 74; i++) {
-    const a = rand() * Math.PI * 2, lean = 0.12 + 0.42 * rand(), h = 0.55 + 0.45 * rand(), w = 0.007 + 0.007 * rand();
-    const [dx, dz] = [Math.cos(a), Math.sin(a)];
-    const at = (t: number): [number, number, number] => [dx * (0.05 + lean * t * t), h * (t - 0.18 * lean * t * t * t), dz * (0.05 + lean * t * t)];
-    const plume = i % 6 === 0;
-    for (let k = 0; k < 3; k++) {
-      const [p, q] = [at(k / 3), at((k + 1) / 3)];
-      const wide = (j: number) => (plume && j === 2 ? w * 3.2 : w * (1 - (j / 3) * 0.85));
-      const [w0, w1] = [wide(k), wide(k + 1)];
-      const v = [[p, -w0, k], [p, w0, k], [q, w1, k + 1], [p, -w0, k], [q, w1, k + 1], [q, -w1, k + 1]] as [[number, number, number], number, number][];
-      for (const [b, o, j] of v) {
-        pos.push(b[0] - dz * o, b[1], b[2] + dx * o);
-        nor.push(dx * 0.4, 0.9, dz * 0.4);
-        c.copy(foot).lerp(plume && j > 1 ? head : tip, j / 3).multiplyScalar(0.45 + 0.55 * (j / 3));
-        col.push(c.r, c.g, c.b);
-      }
-    }
-  }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
-  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-  return g;
-}
+  [
+    [[1, 1, 0.9], [0.86, 0.94, 0.84]],
+    [[0.95, 1.05, 0.9], [1.45, 1.32, 0.9]],
+    [[1.5, 1.5, 0.95], [1.75, 1.45, 0.95]],
+    [[1, 0.92, 0.9], [1.12, 1.1, 1.18]],
+    [[1, 1, 1], [0.92, 0.95, 1]],
+    [[1, 1, 1], [0.76, 0.66, 0.46]],
+    [[0.58, 0.67, 0.55], [0.79, 0.74, 0.58]],
+    [[1, 1, 1], [1, 0.58, 0.42]],
+    [[1, 1, 1], [0.77, 0.74, 0.25]],
+  ] as [number, number, number][][]
+).map(([a, b]) => [new THREE.Color(...a), new THREE.Color(...b)]);
 
 /** A geometry from its corners, three a triangle. */
 function shape(pos: number[], nor: number[], col: number[]): THREE.BufferGeometry {
@@ -117,10 +105,11 @@ function flower(): THREE.BufferGeometry {
 function fern(): THREE.BufferGeometry {
   let s = 23;
   const rand = () => (s = (s * 16807) % 2147483647) / 2147483647;
-  const deep = new THREE.Color('#1c2a12'), fresh = new THREE.Color('#6f9440'), c = new THREE.Color();
+  const { soft } = growing(); // its fronds turn russet in the winter and sink
+  const deep = new THREE.Color(soft ? '#1c2a12' : '#2f2114'), fresh = new THREE.Color(soft ? '#6f9440' : '#94693c'), c = new THREE.Color();
   const pos: number[] = [], nor: number[] = [], col: number[] = [];
   for (let i = 0; i < 15; i++) {
-    const a = (i + 0.7 * rand()) * 2.4, reach = 0.36 + 0.16 * rand(), top = 0.72 + 0.3 * rand();
+    const a = (i + 0.7 * rand()) * 2.4, reach = (soft ? 0.36 : 0.42) + 0.16 * rand(), top = (soft ? 0.72 : 0.44) + 0.3 * rand();
     const [dx, dz] = [Math.cos(a), Math.sin(a)];
     const at = (t: number): [number, number, number] => [dx * (0.03 + reach * t ** 1.4), top * (1.75 * t - 0.95 * t * t), dz * (0.03 + reach * t ** 1.4)];
     const N = 13;
@@ -142,16 +131,26 @@ function fern(): THREE.BufferGeometry {
   return shape(pos, nor, col);
 }
 
-/** The dark inside of a box ball, a little smaller than its sprigs. */
-function core(): THREE.BufferGeometry {
-  return new THREE.SphereGeometry(0.82, 12, 8);
+/** Fewer of a plant's own blades further off (their `own`, world/plantShapes.ts), as the hedges' sprigs. */
+function thinned(m: THREE.MeshStandardMaterial): void {
+  const before = m.onBeforeCompile, key = m.customProgramCacheKey.bind(m);
+  m.onBeforeCompile = (shader, renderer) => {
+    before.call(m, shader, renderer);
+    shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nattribute float own;').replace('#include <project_vertex>', `
+      #ifdef USE_INSTANCING
+      if (own > mix(1.0, 0.3, smoothstep(12.0, 60.0, distance((modelMatrix * instanceMatrix[3]).xz, cameraPosition.xz)))) transformed = vec3(0.0);
+      #endif
+      #include <project_vertex>`);
+  };
+  m.customProgramCacheKey = () => `${key()}|own`;
 }
 
 class FrontPlants {
   readonly group = new THREE.Group();
-  private cells = new Map<number, { p: FrontPlant; y: number }[]>();
-  private meshes: THREE.InstancedMesh[] = [];
-  private cores: THREE.InstancedMesh[] = [];
+  private cells = new Map<number, { p: FrontPlant; y: number; look: Look }[]>();
+  /** By look: its leaves, and its wood or dense middle. */
+  private meshes: (THREE.InstancedMesh | null)[] = [];
+  private insides: (THREE.InstancedMesh | null)[] = [];
   private last = new THREE.Vector3(Infinity, 0, 0);
   private cards = false;
   private bark: THREE.Material | null = null;
@@ -170,24 +169,17 @@ class FrontPlants {
     for (const p of plants) {
       const k = this.cell(p.x, p.z);
       const list = this.cells.get(k);
-      const e = { p, y: p.y ?? groundAt(p.x, p.z) };
+      const e = { p, y: p.y ?? groundAt(p.x, p.z), look: lookOf(p) };
       if (list) list.push(e);
       else this.cells.set(k, [e]);
     }
-    const leaves = leafCardMaterial(0.02, 0.015, false, 0.5);
     const grass = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, side: THREE.DoubleSide });
     sway(grass, 0.09, 0.02);
-    const sprigs = ballSprigs();
-    const parts: [THREE.BufferGeometry, THREE.Material][] = [
-      [sprigs.geometry, sprigs.material],
-      [sprigs.geometry, sprigs.material],
-      [sprigs.geometry, sprigs.material],
-      [tuft(), grass],
-      [columnConifer(131), leaves],
-      [flower(), grass],
-      [fern(), grass],
-    ];
-    const add = (g: THREE.BufferGeometry, m: THREE.Material, n: number, name: string) => {
+    thinned(grass);
+    const wood = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, side: THREE.DoubleSide });
+    thinned(wood);
+    const add = (g: THREE.BufferGeometry | null, m: THREE.Material, n: number, name: string) => {
+      if (!g) return null;
       const mesh = new THREE.InstancedMesh(g, m, n);
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       mesh.setColorAt(0, new THREE.Color(1, 1, 1));
@@ -200,10 +192,17 @@ class FrontPlants {
       this.group.add(mesh);
       return mesh;
     };
-    for (let k = 0; k < PLANTS; k++) this.meshes.push(add(parts[k][0], parts[k][1], CAPACITY[k], `front plants ${k}`));
-    // Dark inside, so nothing shows through between the leaves.
-    const inside = new THREE.MeshStandardMaterial({ color: '#141a0d', roughness: 1 }), ball = core();
-    for (const k of [Plant.Ball, Plant.Shrub, Plant.Mound]) this.cores.push(add(ball, inside, CAPACITY[k], `front plants ${k}, inside`));
+    const shapes = plantShapes();
+    const own: Partial<Record<Look, [THREE.BufferGeometry, THREE.Material]>> = {
+      [Look.Column]: [columnConifer(131), leafCardMaterial(0.02, 0.015, false, 0.5)],
+      [Look.Flower]: [flower(), grass],
+      [Look.Fern]: [fern(), grass],
+    };
+    for (let k = 0 as Look; k < LOOKS; k++) {
+      const s = shapes[k], [g, m] = own[k] ?? [s?.leaves ?? null, s?.sprigs ? sprigMaterial() : grass];
+      this.meshes.push(add(g, m, CAPACITY[k], `front plants ${k}`));
+      this.insides.push(add(s?.inside ?? null, wood, CAPACITY[k], `front plants ${k}, inside`));
+    }
     this.group.visible = false;
     this.bark = bark;
     this.standIns = standIns;
@@ -224,43 +223,31 @@ class FrontPlants {
     }
     if (!show || Math.hypot(eye.x - this.last.x, eye.z - this.last.z) < MOVE) return;
     this.last.copy(eye);
-    const n = new Array<number>(PLANTS).fill(0);
+    const n = new Array<number>(LOOKS).fill(0);
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), at = new THREE.Vector3(), size = new THREE.Vector3(), c = new THREE.Color();
     for (let cx = Math.floor((eye.x - REACH) / CELL); cx <= Math.floor((eye.x + REACH) / CELL); cx++) {
       for (let cz = Math.floor((eye.z - REACH) / CELL); cz <= Math.floor((eye.z + REACH) / CELL); cz++) {
-        for (const { p, y } of this.cells.get((cx + 4096) * 8192 + cz + 4096) ?? []) {
+        for (const { p, y, look } of this.cells.get((cx + 4096) * 8192 + cz + 4096) ?? []) {
           const d = Math.hypot(p.x - eye.x, p.z - eye.z, y - eye.y);
-          if (d > REACH || n[p.kind] >= CAPACITY[p.kind]) continue;
+          const i = n[look];
+          if (d > REACH || i >= CAPACITY[look]) continue;
+          n[look]++;
           const grow = Math.min(1, (REACH - d) / FADE + 0.05);
-          c.copy(TONES[p.kind][0]).lerp(TONES[p.kind][1], p.tone);
-          // The hedge's leaves are dark: the free ones lighter and yellower, the heather in flower.
-          if (p.kind === Plant.Shrub) c.multiply(LIGHT.set(1.25 + 0.7 * p.tone, 1.25 + 0.4 * p.tone, 1));
-          else if (p.kind === Plant.Mound && p.tone > 0.45) c.multiply(LIGHT.set(2.3, 0.95, 3.3));
-          else if (p.kind === Plant.Mound) c.multiply(LIGHT.set(1.5, 1.35, 1.9));
-          const put = (x: number, up0: number, z: number, sx: number, sy: number, sz: number, turn: number) => {
-            const i = n[p.kind];
-            if (i >= CAPACITY[p.kind]) return;
-            n[p.kind]++;
-            m.compose(at.set(p.x + x * grow, y - 0.07 + up0 * grow, p.z + z * grow), q.setFromAxisAngle(up, turn), size.set(sx * grow, sy * grow, sz * grow));
-            this.meshes[p.kind].setMatrixAt(i, m);
-            this.meshes[p.kind].setColorAt(i, c);
-            this.cores[p.kind]?.setMatrixAt(i, m);
-          };
-          if (p.kind === Plant.Ball) put(0, p.h * 0.52, 0, p.h / 2, p.h / 2, p.h / 2, p.turn);
-          else if (p.kind === Plant.Mound) put(0, p.h * 0.3, 0, p.w / 2, p.h * 0.68, p.w * (0.42 + 0.1 * p.tone), p.turn);
-          else if (p.kind === Plant.Shrub) {
-            // Not clipped: three lobes of different heights grown into each other.
-            for (let l = 0; l < 3; l++) {
-              const a = p.turn + l * 2.3, r = l ? p.w * 0.24 : 0, tall = p.h * (l ? 0.62 + 0.2 * Math.abs(Math.sin(p.turn * 7 + l)) : 1), wide = p.w * (l ? 0.33 : 0.36);
-              put(Math.cos(a) * r, tall * 0.5, Math.sin(a) * r, wide, tall * 0.52, wide * 0.92, a * 1.7);
-            }
-          } else if (p.kind === Plant.Column) put(0, 0, 0, p.w / 2, p.h / COLUMN_HEIGHT, p.w / 2, p.turn);
-          else put(0, 0, 0, p.w, p.h, p.w, p.turn);
+          const lot = Math.abs(Math.sin(p.turn * 91.7 + p.tone * 47.3)); // each its own size and tone
+          c.copy(TONES[look][0]).lerp(TONES[look][1], p.tone).multiplyScalar(0.84 + 0.3 * lot);
+          if (look === Look.Ball) m.compose(at.set(p.x, y - 0.07 + p.h * 0.52 * grow, p.z), q.setFromAxisAngle(up, p.turn), size.setScalar((p.h / 2) * grow));
+          else {
+            const [w, h] = look === Look.Column ? [p.w / 2, p.h / COLUMN_HEIGHT] : [p.w * (0.9 + 0.2 * lot), p.h];
+            m.compose(at.set(p.x, y - 0.05, p.z), q.setFromAxisAngle(up, p.turn), size.set(w * grow, h * grow, w * grow));
+          }
+          this.meshes[look]?.setMatrixAt(i, m);
+          this.meshes[look]?.setColorAt(i, c);
+          this.insides[look]?.setMatrixAt(i, m);
+          this.insides[look]?.setColorAt(i, c.setScalar(0.85 + 0.3 * lot));
         }
       }
     }
-    this.meshes.forEach((mesh, k) => this.fill(mesh, n[k]));
-    this.cores.forEach((mesh, k) => this.fill(mesh, n[k]));
+    for (const list of [this.meshes, this.insides]) list.forEach((mesh, k) => mesh && this.fill(mesh, n[k]));
   }
 
   private fill(mesh: THREE.InstancedMesh, n: number): void {

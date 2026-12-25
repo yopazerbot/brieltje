@@ -115,14 +115,14 @@ const MAP = /* glsl */ `
         // The side of the brick in that brick's own colour, read a little further in than where the ray meets it.
         vec2 hbQ = hbP + hbGo * min(hbHit + 0.3, 1.3);
         vec3 hbClay = textureLod(map, hbFrom(hbQ, hbBrick(hbQ)), 1.0).rgb;
-        vec3 hbBack = mix(sampledDiffuseColor.rgb, hbClay * mix(0.8, 0.42, hbHit), hbSide);
+        vec3 hbBack = mix(sampledDiffuseColor.rgb, hbClay * mix(0.84, 0.52, hbHit), hbSide);
         #if NUM_DIR_LIGHTS > 0
           vec3 hbSun = directionalLights[0].direction;
           float hbFacing = dot(hbSun, hbN);
           if (hbFacing > 0.02) {
             vec3 hbOut = hbSun * (HB_DEEP * hbHit / max(hbFacing, 0.12));
             float hbLit = hbMeet(hbP + hbGo * hbHit * 0.98, vec2(dot(hbOut, hbAlong), dot(hbOut, hbUp)));
-            hbBack *= mix(1.0, 0.55, step(hbLit, 0.99) * smoothstep(0.02, 0.2, hbFacing));
+            hbBack *= mix(1.0, 0.66, step(hbLit, 0.99) * smoothstep(0.02, 0.2, hbFacing));
           }
         #endif
         sampledDiffuseColor.rgb = mix(sampledDiffuseColor.rgb, hbBack, hbDeep);

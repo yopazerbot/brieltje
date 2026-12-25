@@ -73,7 +73,7 @@ const random = (seed: number) => {
   return () => ((s = (s * 16807) % 2147483647) / 2147483647);
 };
 
-interface Grow {
+export interface Grow {
   foot: THREE.Vector3;
   along: THREE.Vector3;
   size: number;
@@ -289,6 +289,10 @@ export function hedgeCardPieces(prisms: Prism[]): { material: THREE.Material; ge
 
 /** The leaves round clipped box balls (the pots at front doors, world/doorPots.ts), each placed by a matrix that takes a ball of radius 1 to its own. */
 export const ballSprigs = (): { material: THREE.Material; geometry: THREE.BufferGeometry } => ({ material: materials[1], geometry: patches('privet').ball });
+
+/** `n` of privet's sprigs grown as `grow` says (the plants of the beds, world/plantShapes.ts), and what they are drawn with. */
+export const plantSprigs = (n: number, seed: number, grow: (r: () => number, i: number) => Grow): THREE.BufferGeometry => patch(n, seed, [sprayRect(Sprig.Privet)], grow);
+export const sprigMaterial = (): THREE.Material => materials[1];
 
 let tuft: { geometry: THREE.BufferGeometry; material: THREE.Material; green: THREE.Color } | undefined;
 /**

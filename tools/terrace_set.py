@@ -5,8 +5,9 @@ Run (Blender 5, no window):
 
 Our own models at the usual sizes of such things, no brands. One GLB with one object per thing, standing on its own origin,
 its front towards +z in the GLB (Blender -Y); every point carries its colour with the shade that falls into its folds and
-under it (rays against the thing itself and the ground), so the game needs no texture. Two materials: `soft` (weave, cloth,
-wood) and `steel`. The game places them (web/src/world/terraceSet.ts), not on a phone.
+under it (rays against the thing itself and the ground), so the game needs no texture. Three materials: `soft` (weave, cloth,
+wood), `steel` and `joint` (what shows between the table's boards, which the game lets go with the distance). The game places
+them (web/src/world/terraceSet.ts), not on a phone.
 
 - Lounge: a round basket seat for two, woven of flat strands over upright stakes, with a pad and two loose cushions.
 - Table: an oval table of oiled wood on a black steel column.
@@ -43,7 +44,7 @@ def material(name, rough, metal):
     return m
 
 
-SOFT, STEEL = material("soft", 0.85, 0.0), material("steel", 0.45, 0.6)
+SOFT, STEEL, JOINT = material("soft", 0.85, 0.0), material("steel", 0.45, 0.6), material("joint", 0.9, 0.0)
 
 
 class Thing:
@@ -116,7 +117,7 @@ class Thing:
         """The object, its colours times the light that reaches each point: rays over the half sphere its face looks at."""
         me = bpy.data.meshes.new(self.name)
         me.from_pydata([tuple(p) for p in self.v], [], self.f)
-        for m in (SOFT, STEEL):
+        for m in (SOFT, STEEL, JOINT):
             me.materials.append(m)
         for poly, m in zip(me.polygons, self.m):
             poly.material_index, poly.use_smooth = m, True
@@ -234,12 +235,12 @@ def table():
     t = Thing("Table")
     oak, black = linear("#a07a54"), linear("#1b1c1e")
     top, n = 0.745, 56
-    # The top in boards along it: a thin dark joint between, each board its own tone.
+    # The top in boards along it: a thin shallow joint between, each board its own tone.
     boards = 9
     a, b = 0.95, 0.49
     half = lambda y: a * max(0.0, 1 - abs(y / b) ** 2.35) ** (1 / 2.35)
     for k in range(boards):
-        y0, y1 = -b + 2 * b * k / boards + 0.0012, -b + 2 * b * (k + 1) / boards - 0.0012
+        y0, y1 = -b + 2 * b * k / boards + 0.0009, -b + 2 * b * (k + 1) / boards - 0.0009
         tone = rnd.uniform(0.84, 1.14)
         rows = []
         for i in range(5):
@@ -252,7 +253,7 @@ def table():
     rim = [[(x * s, y * s, z) for x, y in line] for s, z in ((0.80, top - 0.034), (0.93, top - 0.030), (0.985, top - 0.018), (1.0, top - 0.008), (0.9965, top - 0.001))]
     t.grid(rim, tuple(c * 0.82 for c in oak), 0, closed=True)
     t.fan(rim[0], tuple(c * 0.5 for c in oak), 0, True)
-    t.fan([(x * 0.99, y * 0.99, top - 0.004) for x, y in line], tuple(c * 0.12 for c in oak))  # the dark in the joints
+    t.fan([(x * 0.99, y * 0.99, top - 0.0018) for x, y in line], tuple(c * 0.4 for c in oak), 2)  # what shows in the joints
     profile = [(0.31, 0.0), (0.31, 0.008), (0.302, 0.012), (0.075, 0.016), (0.05, 0.022), (0.045, 0.05), (0.045, 0.66), (0.052, 0.68), (0.17, 0.70), (0.17, top - 0.032)]
     t.grid([[(r * math.cos(2 * math.pi * j / 32) * (1.35 if r > 0.2 else 1), r * math.sin(2 * math.pi * j / 32), z) for j in range(32)] for r, z in profile], black, 1, closed=True)
     return t.done(0.5)
@@ -292,7 +293,7 @@ if PREVIEW:
     for k, o in enumerate(things):
         o.location.x = (-1.5, 0.3, 2.0)[k]
     scene = bpy.context.scene
-    for m in (SOFT, STEEL):
+    for m in (SOFT, STEEL, JOINT):
         nodes, links = m.node_tree.nodes, m.node_tree.links
         c = nodes.new("ShaderNodeVertexColor")
         c.layer_name = "Color"
