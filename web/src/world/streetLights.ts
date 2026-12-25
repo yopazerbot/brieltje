@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { Surroundings } from './houseData';
 import { terrain } from './terrain';
 import { LAMP_FALL, LAMP_SHARE, lampSpots, patchLampLight, type Pitch, POOL_REACH, setFlood, setLampSpots, SLOTS, type LampSpot } from './lampLight';
+import { powerLeft } from './power';
 import { outside } from './roomHoles';
 
 /**
@@ -164,6 +165,7 @@ export class StreetLights {
   private lit: LampSpot[] = [];
   /** A house's own lamps among them: its grass, people and cars near it take their light (its walls have it already: world/houseLight.ts) */
   private own: LampSpot[] = [];
+  private ownOn = true;
   /** 0 to 1: how far the eye is indoors (eased); how many lamps light things at once (none on Low and phones) */
   private inside = 0;
   private slots = SLOTS;
@@ -197,7 +199,12 @@ export class StreetLights {
     this.inside += ((indoors ? 1 : 0) - this.inside) * (1 - Math.exp(-dt * 1.5));
     this.group.visible = this.on > 0.01;
     const near = this.group.visible && this.slots ? this.on * LAMP_GROUND * (1 - this.inside) : 0;
-    setLampSpots(this.dark.size ? this.lit : this.spots, eye, near, this.slots);
+    const own = powerLeft.value > 0.5; // the houses' own lamps go out with the village's power, the street's one by one
+    if (own !== this.ownOn) {
+      this.ownOn = own;
+      this.left();
+    }
+    setLampSpots(this.dark.size || !own ? this.lit : this.spots, eye, near, this.slots);
     this.lampOn.value = near > 0.001 ? this.on * LAMP_GROUND : 0; // indoors the materials light less, the pools the rest
     if (!this.group.visible) return;
     this.uniforms.strength.value = this.on;
@@ -240,7 +247,8 @@ export class StreetLights {
     this.left();
   }
   private left(): void {
-    this.lit = this.dark.size ? this.spots.filter((_, i) => !this.dark.has(i)) : [];
+    const n = this.spots.length - (this.ownOn ? 0 : this.own.length); // the houses' own stand last
+    this.lit = this.dark.size || !this.ownOn ? this.spots.filter((_, i) => i < n && !this.dark.has(i)) : [];
   }
   private lay(i: number, off: boolean): void {
     const head = headOf(this.poles[i], this.ground);
