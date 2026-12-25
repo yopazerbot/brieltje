@@ -1686,7 +1686,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
     gun: () => shownGun,
     see(share) {
       for (const s of screens) s.value = share;
-      if (shownGun) shownGun.visible = share > 0.6; // the guns' and caps' materials are everyone's: they go at once
+      if (shownGun) shownGun.visible = share > 0.6 && !shownGun.userData.away; // the guns' and caps' materials are everyone's: they go at once
       if (peak) peak.visible = share > 0.6;
     },
     land(depth, time) {

@@ -221,7 +221,7 @@ export function limping(body: Body, figure: THREE.SkinnedMesh, low: () => boolea
       for (const m of moved) m.bone.position.copy(m.p), m.bone.quaternion.copy(m.q);
       held = false;
     }
-    if (away) (away.visible = away === gun()), (away = null);
+    if (away) (away.visible = away === gun()), (away.userData.away = false), (away = null);
     if (was === true && !p.alive) start(p); // from the bones as they were last drawn
     if (p.alive && rag) {
       // Helped up where they lay: from there into the pose they get up in. Back somewhere else: at once.
@@ -260,7 +260,7 @@ export function limping(body: Body, figure: THREE.SkinnedMesh, low: () => boolea
     moved[0].bone.parent!.updateWorldMatrix(true, false);
     _m.copy(moved[0].bone.parent!.matrixWorld).invert().multiply(moved[0].now).decompose(moved[0].lieP, moved[0].lieQ, _s);
     const w = 1 - THREE.MathUtils.smoothstep(upT, 0, UP_AGAIN);
-    if (w > 0.12 && (away = gun())) away.visible = false;
+    if (w > 0.12 && (away = gun())) (away.visible = false), (away.userData.away = true); // (your own figure's fade shows it otherwise)
     for (const m of moved) m.bone.position.lerp(m.lieP, w), m.bone.quaternion.slerp(m.lieQ, w);
     if (world) overGround();
   };
