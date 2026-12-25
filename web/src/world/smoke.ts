@@ -59,6 +59,9 @@ const fragmentShader = /* glsl */ `
     gl_FragColor = vec4(uColor, m * vAlpha);
   }`;
 
+/** Smoke or steam in the light there is now: see the note above. */
+export const paleGrey = (out: THREE.Color): THREE.Color => out.copy(DAY).lerp(GREY, mood.overcast).lerp(NIGHT, mood.night).multiplyScalar(daylight());
+
 export class Smoke {
   readonly mesh: THREE.Mesh;
   private time = { value: 0 };
@@ -106,8 +109,7 @@ export class Smoke {
     const w = windAt(this.centre.x, this.centre.z);
     const k = 1 - Math.exp(-dt * 0.8);
     (u.uWind.value as THREE.Vector3).lerp(this.wind.set(w.x / BREEZE, 0, w.z / BREEZE), k);
-    const c = u.uColor.value as THREE.Color;
-    c.copy(DAY).lerp(GREY, mood.overcast).lerp(NIGHT, mood.night).multiplyScalar(daylight());
+    paleGrey(u.uColor.value as THREE.Color);
   }
 
   /** Drawn and worked out only within `reach` metres of its chimneys, and when `fine` (Medium and up, not a phone). */

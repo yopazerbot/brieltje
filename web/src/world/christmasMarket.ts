@@ -1,7 +1,9 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { BIN_R, BINS, CHALET, CHALETS, TABLE_R, TABLES, type ChaletSpot, type Goods } from '../../shared/christmasMarket.mjs';
+import { phone } from '../device';
 import { box, FirCards, firMaterial, painted, seeded } from './firTree';
+import { STALL_GLEAM, stallShine, stands } from './marketStands';
 import { hitBoxMaterial } from './hitBox';
 import { snowy } from './snowCover';
 import { mugParts } from './treatModels';
@@ -119,42 +121,46 @@ function goods(p: Parts, kind: Goods, rand: () => number): void {
   const g = p.inside;
   const top = COUNTER + 0.025;
   const shelf = (y: number) => y + 0.02;
+  /** What isn't dull wood, paper or dough: how rough its shine is; a metal or a glass ball below 0 (see `inside` in buildMarket). */
+  const made = (rough: number, ...shapes: THREE.BufferGeometry[]) => {
+    for (const s of shapes) g.push(s.setAttribute('rough', new THREE.BufferAttribute(new Float32Array(s.attributes.position.count).fill(rough), 1)));
+  };
   if (kind === 'choco') {
     // An open copper pot on its ring (world/marketPeople.ts stirs it), its lid beside it, the mugs that come back; tins of cocoa on the shelves.
     const pot = new THREE.LatheGeometry([[0, 0.012], [0.155, 0.012], [0.166, 0.03], [0.168, 0.17], [0.176, 0.18], [0.172, 0.186], [0.162, 0.178], [0.158, 0.03], [0, 0.02]].map(([r, y]) => new THREE.Vector2(r, y)), 22);
-    g.push(painted(pot.translate(-0.38, top + 0.03, -0.05), col('#a8603a')), cylinder(0.12, 0.13, 0.03, -0.38, top, -0.05, col('#222222')), cylinder(0.159, 0.159, 0.004, -0.38, top + 0.145, -0.05, col('#3d1f12'), 22));
+    made(-0.3, painted(pot.translate(-0.38, top + 0.03, -0.05), col('#c48460'))), made(0.5, cylinder(0.12, 0.13, 0.03, -0.38, top, -0.05, col('#222222'))), made(0.14, cylinder(0.159, 0.159, 0.004, -0.38, top + 0.145, -0.05, col('#3d1f12'), 22));
     for (let i = 0; i < 8; i++) for (const { name, g: m } of mugParts(10)) {
-      if (name === 'mug') g.push(m.deleteAttribute('rough').rotateY(rand() * 6).translate(0.05 + (i % 4) * 0.11, top + 0.045, -0.12 + Math.floor(i / 4) * 0.12));
+      if (name === 'mug') g.push(m.rotateY(rand() * 6).translate(0.05 + (i % 4) * 0.11, top + 0.045, -0.12 + Math.floor(i / 4) * 0.12));
       else m.dispose();
     }
-    g.push(cylinder(0.172, 0.176, 0.014, 0.72, top, -0.02, col('#a8603a'), 20), cylinder(0.018, 0.012, 0.03, 0.72, top + 0.014, -0.02, col('#2b2220')));
-    for (const y of [1.3, 1.65]) for (let i = 0; i < 6; i++) g.push(cylinder(0.055, 0.055, 0.14, -0.8 + i * 0.3, shelf(y), -D + 0.2, i % 2 ? col('#8f1d1d') : col('#c49a45')));
-    g.push(cylinder(0.14, 0.14, 0.42, 0.55, 0.85, -D + 0.35, col('#b9bcc0')), box(0.4, 0.3, 0.25, -0.4, 0.85 + 0.15, -D + 0.35, 0, col('#5b3a22')));
+    made(-0.3, cylinder(0.172, 0.176, 0.014, 0.72, top, -0.02, col('#c48460'), 28)), made(0.4, cylinder(0.018, 0.012, 0.03, 0.72, top + 0.014, -0.02, col('#2b2220')));
+    for (const y of [1.3, 1.65]) for (let i = 0; i < 6; i++) made(0.34, cylinder(0.055, 0.055, 0.14, -0.8 + i * 0.3, shelf(y), -D + 0.2, i % 2 ? col('#8f1d1d') : col('#c49a45')));
+    made(-0.36, cylinder(0.14, 0.14, 0.42, 0.55, 0.85, -D + 0.35, col('#b9bcc0'))), made(0.8, box(0.4, 0.3, 0.25, -0.4, 0.85 + 0.15, -D + 0.35, 0, col('#5b3a22')));
   } else if (kind === 'waffles') {
     // A waffle iron with its lid open, stacks of golden waffles on plates, a sugar shaker; boxed waffles on the shelves.
-    g.push(box(0.32, 0.07, 0.26, -0.42, top + 0.035, -0.05, 0, col('#1e1e1f')));
+    made(0.42, box(0.32, 0.07, 0.26, -0.42, top + 0.035, -0.05, 0, col('#1e1e1f')));
     const lid = painted(new THREE.BoxGeometry(0.32, 0.05, 0.26).translate(0, 0, -0.13).rotateX(-1.1), col('#262627'));
-    g.push(lid.translate(-0.42, top + 0.08, 0.08));
+    made(0.42, lid.translate(-0.42, top + 0.08, 0.08));
     for (let s = 0; s < 3; s++) {
       const x = -0.02 + s * 0.3;
-      g.push(cylinder(0.14, 0.14, 0.012, x, top, -0.04, col('#f0ede6'), 16));
+      made(0.2, cylinder(0.14, 0.14, 0.012, x, top, -0.04, col('#f0ede6'), 16));
       const n = 4 + Math.floor(rand() * 3);
-      for (let k = 0; k < n; k++) g.push(box(0.11, 0.022, 0.09, x + (rand() - 0.5) * 0.02, top + 0.024 + k * 0.024, -0.04 + (rand() - 0.5) * 0.02, (rand() - 0.5) * 0.3, col('#c98d45', 0.85 + rand() * 0.25)));
+      for (let k = 0; k < n; k++) made(0.55, box(0.11, 0.022, 0.09, x + (rand() - 0.5) * 0.02, top + 0.024 + k * 0.024, -0.04 + (rand() - 0.5) * 0.02, (rand() - 0.5) * 0.3, col('#c98d45', 0.85 + rand() * 0.25)));
     }
-    g.push(cylinder(0.035, 0.035, 0.11, 0.86, top, 0.05, col('#f4f2ee')), cylinder(0.036, 0.03, 0.03, 0.86, top + 0.11, 0.05, col('#a8acb0')));
+    made(0.24, cylinder(0.035, 0.035, 0.11, 0.86, top, 0.05, col('#f4f2ee'))), made(-0.3, cylinder(0.036, 0.03, 0.03, 0.86, top + 0.11, 0.05, col('#a8acb0')));
     for (const y of [1.3, 1.65]) for (let i = 0; i < 5; i++) g.push(box(0.26, 0.09, 0.14, -0.75 + i * 0.37, shelf(y) + 0.045, -D + 0.2, 0, i % 2 ? col('#d9c49a') : col('#a8322b')));
     g.push(box(0.6, 0.3, 0.35, 0.3, 0.85 + 0.15, -D + 0.35, 0, col('#6b4a2d')));
   } else if (kind === 'smoutebollen') {
     // A fryer, a big steel bowl heaped with smoutebollen dusted with sugar, paper cones in a rack.
-    g.push(box(0.46, 0.15, 0.34, -0.4, top + 0.075, -0.06, 0, col('#b4b7bb')), box(0.4, 0.012, 0.28, -0.4, top + 0.146, -0.06, 0, col('#7a5426')));
-    for (let i = 0; i < 9; i++) g.push(ball(0.021, -0.54 + (i % 5) * 0.07 + rand() * 0.02, top + 0.155, -0.13 + Math.floor(i / 5) * 0.12 + rand() * 0.03, col('#b0702f', 0.85 + rand() * 0.3), 7));
+    made(-0.36, box(0.46, 0.15, 0.34, -0.4, top + 0.075, -0.06, 0, col('#b4b7bb'))), made(0.08, box(0.4, 0.012, 0.28, -0.4, top + 0.146, -0.06, 0, col('#7a5426')));
+    for (let i = 0; i < 9; i++) made(0.4, ball(0.021, -0.54 + (i % 5) * 0.07 + rand() * 0.02, top + 0.155, -0.13 + Math.floor(i / 5) * 0.12 + rand() * 0.03, col('#b0702f', 0.85 + rand() * 0.3), 7));
     const lathe = new THREE.LatheGeometry([new THREE.Vector2(0.001, 0), new THREE.Vector2(0.13, 0.005), new THREE.Vector2(0.21, 0.07), new THREE.Vector2(0.23, 0.11), new THREE.Vector2(0.22, 0.115)], 18);
-    g.push(painted(lathe.translate(0.2, top, -0.04), col('#c3c6ca')));
+    made(-0.24, painted(lathe.translate(0.2, top, -0.04), col('#c3c6ca')));
     for (let i = 0; i < 40; i++) {
       const a = rand() * Math.PI * 2;
       const r = Math.sqrt(rand()) * 0.18;
       const y = top + 0.08 + (0.18 - r) * 0.45 + rand() * 0.02;
-      g.push(ball(0.03, 0.2 + Math.cos(a) * r, y, -0.04 + Math.sin(a) * r, rand() < 0.45 ? col('#e9e2d4') : col('#a8682f', 0.85 + rand() * 0.3), 7));
+      made(0.6, ball(0.03, 0.2 + Math.cos(a) * r, y, -0.04 + Math.sin(a) * r, rand() < 0.45 ? col('#e9e2d4') : col('#a8682f', 0.85 + rand() * 0.3), 7));
     }
     g.push(box(0.3, 0.04, 0.12, 0.72, top + 0.12, 0.0, 0, col('#5a3d26')), box(0.03, 0.12, 0.1, 0.59, top + 0.06, 0, 0, col('#5a3d26')), box(0.03, 0.12, 0.1, 0.85, top + 0.06, 0, 0, col('#5a3d26')));
     for (let i = 0; i < 4; i++) g.push(painted(new THREE.ConeGeometry(0.045, 0.18, 10).rotateX(Math.PI).translate(0.62 + i * 0.07, top + 0.2, 0.0), col('#f1ece2')));
@@ -165,23 +171,23 @@ function goods(p: Parts, kind: Goods, rand: () => number): void {
     const tones = ['#9b1218', '#c49a45', '#c9ccd1', '#1f5a34', '#25438f', '#7a1218'];
     for (const tx of [-0.62, -0.18]) {
       g.push(box(0.4, 0.04, 0.3, tx, top + 0.02, -0.05, 0, col('#2a211b')));
-      for (let i = 0; i < 12; i++) g.push(ball(0.036, tx - 0.15 + (i % 4) * 0.1, top + 0.075, -0.05 - 0.1 + Math.floor(i / 4) * 0.1, col(tones[(i + (tx < -0.4 ? 0 : 3)) % tones.length]), 10));
+      for (let i = 0; i < 12; i++) made(-0.16, ball(0.036, tx - 0.15 + (i % 4) * 0.1, top + 0.075, -0.05 - 0.1 + Math.floor(i / 4) * 0.1, col(tones[(i + (tx < -0.4 ? 0 : 3)) % tones.length]), 10));
     }
     for (let i = 0; i < 9; i++) {
       const h = 0.08 + rand() * 0.2;
       const r = 0.022 + rand() * 0.02;
-      g.push(cylinder(r, r, h, 0.3 + (i % 5) * 0.12, top, -0.12 + Math.floor(i / 5) * 0.14, i % 3 === 0 ? col('#a5161c') : i % 3 === 1 ? col('#efe6cf') : col('#e9dcc0')));
+      made(0.4, cylinder(r, r, h, 0.3 + (i % 5) * 0.12, top, -0.12 + Math.floor(i / 5) * 0.14, i % 3 === 0 ? col('#a5161c') : i % 3 === 1 ? col('#efe6cf') : col('#e9dcc0')));
     }
     for (const x of [-0.5, 0.5]) {
       g.push(painted(new THREE.TorusGeometry(0.17, 0.055, 8, 18).translate(x, 1.55, -D + 0.09), col('#25402a')));
       g.push(box(0.1, 0.07, 0.03, x, 1.39, -D + 0.12, 0, col('#9b1218')));
     }
-    for (const y of [1.25]) for (let i = 0; i < 8; i++) g.push(cylinder(0.03, 0.03, 0.12 + (i % 3) * 0.05, -0.85 + i * 0.24, shelf(y), -D + 0.2, i % 2 ? col('#efe6cf') : col('#a5161c')));
+    for (const y of [1.25]) for (let i = 0; i < 8; i++) made(0.4, cylinder(0.03, 0.03, 0.12 + (i % 3) * 0.05, -0.85 + i * 0.24, shelf(y), -D + 0.2, i % 2 ? col('#efe6cf') : col('#a5161c')));
     for (let i = 0; i < 5; i++) {
       const x = -0.8 + i * 0.4;
       const drop = 0.12 + (i % 2) * 0.08;
       g.push(box(0.004, drop, 0.004, x, OPEN_TOP - drop / 2, 0.02, 0, col('#c9a24a')));
-      g.push(ball(0.045, x, OPEN_TOP - drop - 0.04, 0.02, col(tones[i % tones.length]), 10));
+      made(-0.16, ball(0.045, x, OPEN_TOP - drop - 0.04, 0.02, col(tones[i % tones.length]), 10));
     }
     g.push(box(0.6, 0.3, 0.35, 0.3, 0.85 + 0.15, -D + 0.35, 0, col('#5b2b22')));
   }
@@ -378,6 +384,8 @@ export interface Market {
   /** The bulbs along the eaves and the lanterns' flames, in the world (christmas.ts draws them) */
   bulbs: THREE.Vector3[];
   lanterns: THREE.Vector3[];
+  /** What steams there: the pot of chocolate's middle, at its rim (world/steam.ts) */
+  pot: THREE.Vector3;
   /** What a shot meets: never drawn, but found by a ray as long as it is `visible` itself (christmas.ts) */
   shots: THREE.Mesh;
   /** The inside's and the signs' glow at night: 0 by day to 1 */
@@ -490,6 +498,7 @@ export function buildMarket(groundAt: (x: number, z: number) => number): Market 
     }, 8, 8, 0.18, groundAt);
   }
   for (const b of BINS) bin(all.outside, b.x, b.z, groundAt(b.x, b.z), rand);
+  const pot = new THREE.Vector3(-0.38, COUNTER + 0.2, -0.05).applyMatrix4(m.makeRotationY(CHALETS[0].face).setPosition(CHALETS[0].x, floors[0] - FLOOR, CHALETS[0].z));
   const lanterns: THREE.Vector3[] = [];
   TABLES.forEach((t, i) => {
     const y = groundAt(t.x, t.z);
@@ -503,13 +512,36 @@ export function buildMarket(groundAt: (x: number, z: number) => number): Market 
   const outside = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.86 });
   const roof = snowy(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 }));
   const glow = { value: 0 };
+  for (const g of all.inside) if (!g.attributes.rough) g.setAttribute('rough', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count).fill(0.75), 1));
   const inside = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75 });
   inside.onBeforeCompile = (shader) => {
     // Lit from within at night: a warm glow in the surfaces' own colours, no real light.
     shader.uniforms.lampGlow = glow;
+    shader.uniforms.uStall = stands.lamps;
+    shader.uniforms.uShine = stallShine;
+    // Enamel, copper, steel, glass and glaze shine, each in its own way (`goods` above): below 0 a metal, in its own colour.
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute float rough;\nvarying float vRough;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRough = rough;');
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform float lampGlow;')
-      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * vec3(1.0, 0.72, 0.42) * lampGlow;');
+      .replace('#include <common>', '#include <common>\nuniform float lampGlow;\nuniform float uShine;\nuniform vec4 uStall;\nvarying float vRough;')
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = abs( vRough );')
+      .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = vRough < 0.0 ? 0.85 : 0.0;')
+      .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>${phone ? '' : STALL_GLEAM}`)
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+if ( lampGlow > 0.0 ) {
+  vec3 warm = vec3( 1.0, 0.72, 0.42 ) * lampGlow;
+  float metal = vRough < 0.0 ? 1.0 : 0.0;
+  totalEmissiveRadiance += diffuseColor.rgb * warm * ( 1.0 - 0.85 * metal );
+  // What shines mirrors the lit boards behind and beside it, and the dark of the square and of the roof.
+  if ( abs( vRough ) < 0.45 ) {
+    vec3 eye = normalize( vViewPosition );
+    vec3 way = ( vec4( reflect( - eye, normal ), 0.0 ) * viewMatrix ).xyz;
+    float edge = pow( 1.0 - saturate( dot( normal, eye ) ), 4.0 ) * ( 1.0 - abs( vRough ) );
+    float boards = smoothstep( -0.35, 0.6, dot( way, vec3( ${(-Math.sin(CHALETS[0].face)).toFixed(3)}, 0.0, ${(-Math.cos(CHALETS[0].face)).toFixed(3)} ) ) + 0.45 * abs( way.z ) ) * ( 1.0 - smoothstep( 0.3, 0.8, way.y ) );
+    totalEmissiveRadiance += mix( vec3( 0.04 + 0.3 * edge ), diffuseColor.rgb, metal ) * warm * ( 0.06 + vec3( 0.86, 0.64, 0.42 ) * boards );
+  }
+}`);
   };
   inside.customProgramCacheKey = () => 'marketInside';
   const signMap = signTexture();
@@ -557,6 +589,7 @@ export function buildMarket(groundAt: (x: number, z: number) => number): Market 
     floors,
     bulbs,
     lanterns,
+    pot,
     shots,
     setGlow(k: number) {
       glow.value = 0.55 * k;

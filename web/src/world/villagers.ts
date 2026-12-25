@@ -374,8 +374,9 @@ mat4 vSkin = vSkinAt(aAnim.x) * (1.0 - aAnim.z) + vSkinAt(aAnim.y) * aAnim.z;
 objectNormal = normalize(mat3(vSkin) * objectNormal);
 float vGroup = floor(uv.x / 16.0);
 bool vHidden = vGroup > 0.5 && ((int(aLook.y + 0.5) >> (int(vGroup) - 1)) & 1) == 0;
-// Hair (groups 6 and 7) lies flat under a hat: from a few metres on it stuck out through the wool in patches.
-bool vUnder = vGroup > 5.5 && vGroup < 7.5 && (int(aLook.y + 0.5) & ${HAT}) != 0;
+// Hair (groups 6 and 7) lies flat under a hat, and the hat (3) and the scarf (4) a little wider: from a few metres on
+// hair stuck out through the wool in patches, and a jumper's collar through the scarf.
+float vOut = vGroup > 5.5 && vGroup < 7.5 && (int(aLook.y + 0.5) & ${HAT}) != 0 ? -0.024 : vGroup > 2.5 && vGroup < 3.5 ? 0.01 : vGroup > 3.5 && vGroup < 4.5 ? 0.017 : 0.0;
 vSlot = mod(floor(uv.x), 16.0);
 vRow = aAnim.w;
 // A little form for free (per point, not per pixel): what faces down (under the arms, between the legs, under a hem
@@ -396,7 +397,7 @@ function villagerMaterial(bones: THREE.Texture, palette: THREE.Texture, wrap: nu
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>\n${VERT_PARS}`)
       .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>\n${VERT_SKIN}`)
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed = vHidden ? vec3(0.0) : (vSkin * vec4(vUnder ? transformed - normal * 0.024 : transformed, 1.0)).xyz;');
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed = vHidden ? vec3(0.0) : (vSkin * vec4(transformed + normal * vOut, 1.0)).xyz;');
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>
 uniform highp sampler2D uPal;

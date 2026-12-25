@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { ball, baubleParts, candleParts, CONE, coneParts, drinkAt, forkPart, ladlePart, mugParts, shakerPart, skimmerPart, treatMaterial, WAFFLE, waffleParts, type Part } from './treatModels';
+import { hotAt } from './marketStands';
+import { ball, baubleParts, candleParts, CONE, coneParts, drinkAt, forkPart, ladlePart, MUG, mugParts, shakerPart, skimmerPart, treatMaterial, WAFFLE, waffleParts, type Part } from './treatModels';
 
 /**
  * A handful of the things of world/treatModels.ts, ready to be put in hands: all of them one mesh and one draw call, every
@@ -22,12 +23,17 @@ const MAKE: Record<Thing, (fine: boolean) => Part[]> = {
 };
 /** How many bites a waffle has, how many smoutebollen a cone. */
 const BITES = WAFFLE.bites, BALLS = CONE.n;
+/** From a mug's middle up to its rim (m). */
+const RIM = MUG.h / 2;
 
 const _part = new THREE.Matrix4(), _own = new THREE.Matrix4(), _gone = new THREE.Matrix4().makeScale(0, 0, 0);
 
 export class TreatPool {
   readonly mesh: THREE.SkinnedMesh;
   private bones: THREE.Bone[] = [];
+  private static made = 0;
+  /** Which of the pools this is: its mugs steam by their own numbers (world/steam.ts) */
+  private number = ++TreatPool.made;
   /** Each thing's copies: the number of its first part */
   private slots = new Map<Thing, { firsts: number[]; parts: number; used: number; was: number }>();
 
@@ -84,6 +90,7 @@ export class TreatPool {
     const first = s.firsts[s.used++], o = this.mesh.position;
     _own.copy(at);
     const e = _own.elements;
+    if (thing === 'mug' && left > 0.05) hotAt(this.number * 16 + s.used, e[12] + e[4] * RIM, e[13] + e[5] * RIM, e[14] + e[6] * RIM, 0.45 + 0.4 * left, 0.03);
     (e[12] -= o.x), (e[13] -= o.y), (e[14] -= o.z);
     if (turn) _own.multiply(_part.makeRotationY(turn));
     for (let i = 0; i < s.parts; i++) {

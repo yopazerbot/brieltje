@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { seeded } from './firTree';
+import { STALL_GLEAM, STALL_LAMPS, stallShine, stands } from './marketStands';
 
 /**
  * What the Christmas market's stalls give, and what their sellers work with, made in code: an enamel mug of hot chocolate,
@@ -277,11 +278,14 @@ export function shakerPart(): Part {
 export function treatMaterial(): THREE.MeshStandardMaterial {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, side: THREE.DoubleSide });
   m.onBeforeCompile = (shader) => {
+    shader.uniforms.uStall = stands.lamps;
+    shader.uniforms.uShine = stallShine;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nattribute float rough;\nvarying float vRough;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRough = rough;');
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying float vRough;')
+      .replace('#include <common>', '#include <common>\nuniform float uShine;\nuniform vec4 uStall;\nvarying float vRough;')
+      .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>\n${STALL_LAMPS}${STALL_GLEAM}`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = vRough;');
   };
   m.customProgramCacheKey = () => 'treat';

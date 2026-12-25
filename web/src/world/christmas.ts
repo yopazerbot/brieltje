@@ -2,8 +2,9 @@ import * as THREE from 'three';
 import { buildMarket, type Market } from './christmasMarket';
 import { binRing, BINS, CHALETS, chaletRing, TABLES, tableRing } from '../../shared/christmasMarket.mjs';
 import type { World } from './collision';
-import { stands } from './marketStands';
+import { hotAt, hots, stallShine, stands } from './marketStands';
 import type { FirFine } from './firFine';
+import type { Steam } from './steam';
 import { windString } from './firShoot';
 import { buildFir, FIR_H, firLights, paintFir, seeded, type Fir } from './firTree';
 import { mood } from './mood';
@@ -160,6 +161,8 @@ export class Christmas {
   private fine: FirFine | 'asked' | null = null;
   private treeLights = new Float32Array();
   private strung = 0;
+  /** Steam over the pot and the full mugs (world/steam.ts), asked for as you first come near on Medium and up */
+  private steam: Steam | 'asked' | null = null;
   private baubleView: { baubles: Fir['baubles']; tree: THREE.Object3D } | null = null;
   private market: Market | null = null;
   private marketWanted = true;
@@ -321,7 +324,25 @@ export class Christmas {
     firLights.value = 1.5 * dim * dim;
     this.closeTree(camera, fine);
     stands.glow = Math.min(1, Math.max(mood.night, mood.overcast * 0.35, mood.wet * 0.3));
+    stallShine.value = stands.glow;
     this.market?.setGlow(stands.glow);
+    this.steamOver(dt, camera, fine);
+  }
+
+  private steamOver(dt: number, camera: THREE.Camera, fine: boolean): void {
+    const pot = this.market?.pot, near = !!pot && stands.on && camera.position.distanceTo(pot) < 30;
+    if (near && fine && !this.steam) {
+      this.steam = 'asked';
+      void import('./steam').then(async ({ Steam }) => {
+        const steam = new Steam();
+        await this.precompile(steam.mesh);
+        this.group.add(steam.mesh);
+        this.steam = steam;
+      });
+    }
+    if (near) hotAt(0, pot.x, pot.y, pot.z, 1, 0.13);
+    if (this.steam && this.steam !== 'asked') this.steam.update(dt, fine);
+    else hots.n = 0;
   }
 
   /** The tree from close by: grown the first time you are within 90 m of it, shown within 40. */

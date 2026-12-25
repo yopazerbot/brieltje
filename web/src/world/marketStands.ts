@@ -18,6 +18,14 @@ export const stands = {
   /** Where they light the figures from (villagers.ts vLampAt): under the eaves along the row of fronts: x, y, from z, to z */
   lamps: { value: [0, -1000, 0, 0] },
 };
+/** What steams this frame, for world/steam.ts: x, y, z, how much (0 to 1), how wide (m), which one. Whoever draws it says so. */
+export const HOT = 6, hots = { at: new Float32Array(24 * HOT), n: 0 };
+export function hotAt(id: number, x: number, y: number, z: number, much: number, wide: number): void {
+  const k = HOT * hots.n, a = hots.at;
+  if (k >= a.length) return;
+  (a[k] = x), (a[k + 1] = y), (a[k + 2] = z), (a[k + 3] = much), (a[k + 4] = wide), (a[k + 5] = id);
+  hots.n++;
+}
 /** What each number of TREATS (shared/marketPeople.mjs) is in the hand. */
 export const THING: readonly (Thing | null)[] = [null, 'mug', 'waffle', 'cone', 'candle', 'bauble'];
 /** Where things change hands over a counter's edge: along it from its middle, up from the ground, out of it (m). */
@@ -28,3 +36,31 @@ export const ASK = { from: 4.2, pace: 2.05 };
 export const ASK_S = { out: (ORDER.gives - ASK.from) / ASK.pace, have: (ORDER.takes - ASK.from) / ASK.pace };
 /** What those lamps give a figure (`vLamp`) on its colours, in its fragment shader: as warm as the stalls' insides (world/christmasMarket.ts). */
 export const STALL_LIGHT = 'reflectedLight.indirectDiffuse += diffuseColor.rgb * vec3(1.0, 0.72, 0.42) * vLamp;';
+/** How far the lamps are on, for the gleam below (christmas.ts sets it with `glow`). */
+export const stallShine = { value: 0 };
+/**
+ * The row of bulbs along the eaves mirrored in enamel, copper, glass and glaze, after `lights_fragment_end`: the spot of
+ * the row nearest to where the eye's ray bounces to lights as one lamp would (a line light by its representative point,
+ * as in Unreal's 2013 course notes by Brian Karis). It needs the uniforms uStall (`stands.lamps`) and uShine.
+ */
+export const STALL_GLEAM = /* glsl */ `
+if ( uShine > 0.0 && roughnessFactor < 0.45 ) {
+  vec3 gR = reflect( - geometryViewDir, normal );
+  vec3 g0 = ( viewMatrix * vec4( uStall.xyz, 1.0 ) ).xyz + vViewPosition;
+  vec3 g1 = ( viewMatrix * vec4( uStall.xyw, 1.0 ) ).xyz + vViewPosition;
+  vec3 gD = g1 - g0;
+  float gK = dot( gR, gD );
+  vec3 gL = g0 + gD * clamp( ( dot( gR, g0 ) * gK - dot( g0, gD ) ) / max( 0.001, dot( gD, gD ) - gK * gK ), 0.0, 1.0 );
+  float gF = dot( gL, gL );
+  gL /= sqrt( gF );
+  reflectedLight.directSpecular += vec3( 1.0, 0.72, 0.42 ) * 2.2 * uShine * saturate( dot( normal, gL ) ) / ( 0.35 + gF ) * BRDF_GGX( gL, geometryViewDir, normal, material );
+}`;
+/** The same lamps' light on a thing that has no `vLamp` of its own: what you, a guest or a seller holds (world/treatModels.ts). */
+export const STALL_LAMPS = /* glsl */ `
+if ( uShine > 0.0 ) {
+  vec3 sP = cameraPosition - ( vec4( vViewPosition, 0.0 ) * viewMatrix ).xyz;
+  vec3 sTo = vec3( uStall.xy, clamp( sP.z, uStall.z, uStall.w ) ) - sP;
+  float sD = dot( sTo, sTo );
+  float sFace = 0.22 + 0.78 * dot( ( vec4( normal, 0.0 ) * viewMatrix ).xyz, sTo / sqrt( sD ) );
+  reflectedLight.indirectDiffuse += diffuseColor.rgb * vec3( 1.0, 0.72, 0.42 ) * uShine * max( 0.0, sFace ) / ( 0.5 + sD );
+}`;

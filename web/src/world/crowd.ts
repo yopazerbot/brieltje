@@ -50,6 +50,7 @@ attribute vec2 cWhat;
 varying vec2 vAt;
 flat varying float vLayer;
 varying float vSky;
+varying float vLampBack; // vLamp for a side seen from behind: the inside of a scarf or a collar
 ${HAIR_VERT_PARS}
 ${FOLD_VERT_PARS}`;
 const SKIN = /* glsl */ `
@@ -66,6 +67,7 @@ vAt = cAt;
 vLayer = cWhat.y;
 vFade = aLook.x;
 vLamp = vLampAt((vSkin * vec4(position, 1.0)).xyz, objectNormal);
+vLampBack = vLampAt((vSkin * vec4(position, 1.0)).xyz, -objectNormal);
 ${hairVert('mat3(instanceMatrix) * mat3(vSkin) * s')}
 ${foldVert((b) => `vBone(${b}, aAnim.x) * (1.0 - aAnim.z) + vBone(${b}, aAnim.y) * aAnim.z`)}
 `;
@@ -267,14 +269,14 @@ function crowdMaterial(base: CrowdBase, colour: THREE.Texture, normal: THREE.Tex
       .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>\n${SKIN}`)
       .replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed = vHidden ? vec3(0.0) : (vSkin * vec4(vHat && vGroup > 9.5 ? transformed - normal * 0.006 * (vGroup - 9.0) : transformed, 1.0)).xyz;');
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\nvarying float vLamp;\n${CROWD_FRAG}\n${HAIR_FRAG}`)
+      .replace('#include <common>', `#include <common>\nvarying float vLamp;\nvarying float vLampBack;\n${CROWD_FRAG}\n${HAIR_FRAG}`)
       .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
 if (vFade < 0.999 && fract(sin(dot(floor(gl_FragCoord.xy), vec2(12.9898, 78.233))) * 43758.5453) > vFade) discard;`)
       .replace('#include <color_fragment>', `#include <color_fragment>\n${hairColour(CROWD_COLOUR)}`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\n${CROWD_ROUGH}`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${CROWD_NORMAL}\n${HAIR_WAY}`)
       .replace('#include <lights_physical_pars_fragment>', hairLights)
-      .replace('#include <aomap_fragment>', `#include <aomap_fragment>\n${STALL_LIGHT}\n${CROWD_SKY}\n${HAIR_SKY}`);
+      .replace('#include <aomap_fragment>', `#include <aomap_fragment>\n${STALL_LIGHT.replace('vLamp', '(gl_FrontFacing ? vLamp : vLampBack)')}\n${CROWD_SKY}\n${HAIR_SKY}`);
   };
   m.customProgramCacheKey = () => 'crowd';
   return softCut(m); // the strands' ends
