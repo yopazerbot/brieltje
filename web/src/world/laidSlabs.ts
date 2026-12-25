@@ -75,9 +75,8 @@ const MAP = (size: number) => /* glsl */ `
   vec4 sampledDiffuseColor = textureGrad(map, lsAt, lsDx, lsDy);
   float lsFar = smoothstep(0.03, 0.12, max(lsPx.x, lsPx.y));
   vec3 lsStone = sampledDiffuseColor.rgb * mix(mix(0.9, 1.06, lsOwn), 1.0, lsFar) * mix(vec3(1.02, 1.0, 0.965), vec3(0.985, 1.0, 1.03), lsHue);
-  vec2 lsCover = lsJoint(lsOff, lsPx, 0.0026);
-  float lsGap = max(lsCover.x, lsCover.y);
-  vec3 lsDirt = vec3(0.060, 0.053, 0.044);
+  float lsHalf = 0.0036; // half a joint
+  vec3 lsDirt = vec3(0.046, 0.042, 0.036);
 #ifdef BRICK_DETAIL
   float lsNear = 1.0 - smoothstep(0.004, 0.014, max(lsPx.x, lsPx.y));
   {
@@ -94,11 +93,15 @@ const MAP = (size: number) => /* glsl */ `
     lsStone *= 1.0 - 0.10 * (1.0 - smoothstep(0.004, 0.03, lsEdge)) * (1.0 - lsFar);
     float lsOld = lsNoise(lsM * 0.55 + 4.0);
     lsStone *= mix(0.93, 1.03, lsOld);
-    lsDirt = mix(lsDirt, vec3(0.062, 0.078, 0.032), 0.7 * smoothstep(0.6, 0.85, lsNoise(lsM * 1.7 + 21.0)));
+    // Moss in the joints, in small cushions a little wider than the joint, along some stretches of it.
+    float lsMoss = smoothstep(0.52, 0.74, lsNoise(lsM * 0.9 + 21.0)) * smoothstep(0.3, 0.62, lsNoise(lsM * 34.0 + 5.0)) * lsNear;
+    lsHalf += 0.0045 * lsMoss;
+    lsDirt = mix(lsDirt, mix(vec3(0.050, 0.066, 0.020), vec3(0.085, 0.100, 0.030), lsNoise(lsM * 90.0)), lsMoss);
   }
 #endif
-  diffuseColor.rgb *= lsStone;
-  diffuseColor.rgb = mix(diffuseColor.rgb, lsDirt, lsGap * 0.94);
+  diffuseColor.rgb = min(diffuseColor.rgb * lsStone * 1.2, 0.86); // the picture is a floor's: this stone is paler
+  vec2 lsCover = lsJoint(lsOff, lsPx, lsHalf);
+  diffuseColor.rgb = mix(diffuseColor.rgb, lsDirt, max(lsCover.x, lsCover.y) * 0.96);
 #endif`;
 
 /** The relief read where the colour was; the slabs' rounded edges in it, and a breath of a slope a slab (no two lie quite level). */
