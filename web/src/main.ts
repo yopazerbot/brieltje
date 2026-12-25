@@ -70,7 +70,7 @@ import { startingWeapons } from '../shared/loadout.mjs';
 import { HomeLocks } from './world/homeLocks';
 import { barrierHeights, findHome, homeAt, inEndGarden } from '../shared/homes.mjs';
 import { ControlsCard } from './ui/controlsCard';
-import { curtainDown, curtainUp } from './ui/curtain';
+import { curtainDown, curtainTried, curtainUp } from './ui/curtain';
 import { LoadCreep } from './ui/loadCreep';
 import type { ThingsBoard } from './ui/thingsBoard';
 import type { CharacterPanel } from './ui/character';
@@ -468,6 +468,8 @@ function prepaint(on: boolean): void {
   document.body.classList.toggle('prepaint', on);
   for (const id of ['hud', 'controls-card']) $(id).inert = on;
   controlsCard.prepaint(menu.startingMode, weapon.enabled, on);
+  hud.prepaint(on, t('place.outside'));
+  if (on && !phone) curtainTried();
   helis.prepaint(on); // and the helicopter's instruments (src/heliPilot.ts)
 }
 /** What the start waits for besides the world itself, each asked for once: on a computer as this file comes in (`early`). A job that fails counts as done. */

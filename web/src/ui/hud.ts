@@ -49,6 +49,28 @@ export class Hud {
     });
   }
 
+  private trying = 0;
+  /**
+   * Until play (main.ts prepaint): the lines play begins with, written in the unseen HUD behind the start screen, some frames
+   * after it was first drawn, and the big name come and gone once. The browser makes GPU programs of its own for the first
+   * change beside what stands there (the logo, with its strokes and shadow): made in play they held it up in its first
+   * seconds. `on` false takes them away again; play writes its own.
+   */
+  prepaint(on: boolean, place: string): void {
+    window.clearTimeout(this.trying);
+    const write = (text: string) => {
+      this.place.textContent = this.ammo.textContent = this.nades.textContent = text;
+      this.toast.replaceChildren(text);
+      this.toast.classList.toggle('show', !!text);
+      this.setPrompt(text);
+    };
+    if (!on) return write('');
+    this.trying = window.setTimeout(() => {
+      write(place);
+      this.trying = window.setTimeout(() => this.toast.classList.remove('show'), 1000);
+    }, 400);
+  }
+
   private slotsKey = '';
   /** The weapons you carry, bottom right: slot number and name, the one in your hands highlighted. */
   setSlots(slots: { id: WeaponId; slot: number; owned: boolean; current: boolean }[] | null): void {
