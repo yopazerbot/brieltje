@@ -445,7 +445,7 @@ def shown(a, rings, k, along):
     if not ok.any():
         return a
     out, ok = np.where(ok[..., None], a, 0.0), ok.copy()
-    for _ in range(max(6, int(0.2 * k))):
+    for _ in range(max(6, int(0.26 * k))):                                      # from both sides: the widest band out of sight is half a metre
         if ok.all():
             break
         p, o = np.pad(out, ((1, 1), (1, 1), (0, 0))), np.pad(ok, 1).astype(float)
@@ -540,9 +540,14 @@ def places_in(head, pts):
 
 
 def help_at(head, more, room, at):
-    """How many times the sky's light counts at points (u, d) of a room (`more`: in each room's middle). Where it runs on into a
-    room that gets less of that help, without a door, it starts from there: a wall that goes on from the one into the other
-    showed a step in its light."""
+    """How many times the sky's light counts at points (u, d, y) of a room (`more`: in each room's middle). Where it runs on into
+    a room that gets less of that help, without a door, it starts from there: a wall that goes on from the one into the other
+    showed a step in its light. A room over more floors than one may have its own by height: a stairwell with a big window at
+    its top needs none there, and its foot stood in the dark beside a room that got it."""
+    by_height = head.get("sky", {}).get(head["rooms"][room]["key"])
+    if isinstance(by_height, list):
+        heights, times = zip(*by_height)
+        return np.exp(np.interp(at[:, 2], heights, np.log(times)))
     out = np.full(len(at), float(more[room]))
     for t in head["through"]:
         a, b = t[:2]
@@ -552,19 +557,24 @@ def help_at(head, more, room, at):
         if low >= more[room] or t[6] > foot + 0.05:
             continue
         p, q = np.array(t[2:4], float), np.array(t[4:6], float)
+def spots_in(head, pts):
+    """And how high: u, d and y."""
+    return np.c_[places_in(head, pts), np.asarray(pts, float)[:, 1]]
+
+
         way = q - p
-        s = np.clip((at - p) @ way / max(way @ way, 1e-9), 0, 1)
-        far = np.clip(np.linalg.norm(at - p - s[:, None] * way, axis=1) / RUNS_ON, 0, 1)
+        s = np.clip((at[:, :2] - p) @ way / max(way @ way, 1e-9), 0, 1)
+        far = np.clip(np.linalg.norm(at[:, :2] - p - s[:, None] * way, axis=1) / RUNS_ON, 0, 1)
         out = np.minimum(out, low * (more[room] / low) ** (far * far * (3 - 2 * far)))
     return out
 
 
 def dots(data, head, chart, w, h):
-    """Where the dots of a chart lie in the home (u, d): along its picture, line by line."""
+    """Where the dots of a chart lie in the home (u, d, y): along its picture, line by line."""
     v = np.flatnonzero(data["shell_S"] == chart)
     x, y, _ = head["at"][chart]
     on = np.c_[data["shell_L"][v] * head["size"], np.ones(len(v))]
-    m = np.linalg.lstsq(on, places_in(head, data["shell_P"][v]), rcond=None)[0]
+    m = np.linalg.lstsq(on, spots_in(head, data["shell_P"][v]), rcond=None)[0]
     i, j = np.meshgrid(np.arange(w) + x + head["pad"] + 0.5, np.arange(h) + y + head["pad"] + 0.5)
     return np.c_[i.ravel(), j.ravel(), np.ones(i.size)] @ m
 
@@ -592,7 +602,7 @@ def air_of(light, head, more):
     lamps = balanced(light["probes_lamps"].astype(float), own_colours(head)[of.ravel()][:, None])
     a = np.concatenate([lamps, *[light[f"probes_{k}"].astype(float).mean(axis=2, keepdims=True) for k in LIGHTS[1:]]], axis=2).reshape(ny, nd, nu, 6, 6)
     d, u = np.meshgrid(*(head["probes"]["lo"][k] + np.arange(n) * head["probes"]["step"][k] for k, n in ((1, nd), (0, nu))), indexing="ij")
-    at = np.broadcast_to(np.stack([u, d], axis=-1), (ny, nd, nu, 2))
+    at = np.stack([*(np.broadcast_to(v, (ny, nd, nu)) for v in (u, d)), np.broadcast_to(np.array(head["probes"]["ys"], float)[:, None, None], (ny, nd, nu))], axis=-1)
     for room in np.unique(of):
         mine = of == room
         a[mine, :, 3] *= help_at(head, more, room, at[mine])[:, None]
@@ -681,7 +691,8 @@ def pack(work, path):
         blobs.append(mine)
         pieces.append([*[round(float(v), 5) for v in lo], groups, int(p["big"])])
     rooms = head_["rooms"]
-    more = [head_.get("sky", {}).get(r["key"]) or helped(mean_seen(work, i, "sky")) for i, r in enumerate(rooms)]
+    own_sky = [head_.get("sky", {}).get(r["key"]) for r in rooms]
+    more = [s if s and not isinstance(s, list) else helped(mean_seen(work, i, "sky")) for i, s in enumerate(own_sky)]
     # The light of each piece in each of its places, in the order the pieces' corners were lit.
     lit = np.concatenate([light["things_lamps"].astype(float), *[light[f"things_{k}"].astype(float).mean(axis=1, keepdims=True) for k in LIGHTS[1:]]], axis=1)
     air, air_rooms = air_of(light, head_, more)
@@ -700,7 +711,7 @@ def pack(work, path):
                 here = by_side(N, room, p["sides"])
             rows[:, :3] = balanced(rows[:, :3], own[here])
             for r in np.unique(here):
-                rows[here == r, 3] *= help_at(head_, more, r, places_in(head_, pts[here == r]))
+                rows[here == r, 3] *= help_at(head_, more, r, spots_in(head_, pts[here == r]))
             at += n
             if "door" not in p:
                 a = math.radians(p["turn"])

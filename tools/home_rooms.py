@@ -127,7 +127,7 @@ class Home:
         self.bright = 1.0               # how far the eye keeps open for the daylight in there: less in a pale house full of glass
         self.watts = 1.0                # how strong all its lamps are, next to the ones tools/home_light.py knows
         self.by_day = {}                # how far a room's lamps are on by day (0 to 1), where the daylight it gets shouldn't decide (home_pack.py)
-        self.sky = {}                   # how many times more of the sky's light a room gets than comes in, where home_pack.py shouldn't decide
+        self.sky = {}                   # how many times more of the sky's light a room gets than comes in, where home_pack.py shouldn't decide: a number, or [(y, times) ...] up a stairwell
         self.air = {}
 
     # ------------------------------------------------------------ the frame
