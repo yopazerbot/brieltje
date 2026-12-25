@@ -503,6 +503,19 @@ if strips.get("through"):
         there = np.floor(o2 + s * a2 + t * b2).astype(int)
         night[ys, xs] += much * was[0][there[..., 1], there[..., 0]]
         share[ys, xs] = np.minimum(1, share[ys, xs] + much * was[1][there[..., 1], there[..., 0]])
+# Where nothing was worked out, the mean of what was beside it, ring by ring: a sill one or two texels high is read half beside its
+# place, and found black there.
+have = day > 0
+for _ in range(8):
+    n, sums = np.zeros((H, W), np.float32), np.zeros((H, W, 4), np.float32)
+    all4 = np.concatenate([night, share[:, :, None]], 2) * have[:, :, None]
+    for way in ((0, 1), (0, -1), (1, 0), (-1, 0), (1, 1), (1, -1), (-1, 1), (-1, -1)):
+        n += np.roll(have, way, (0, 1))
+        sums += np.roll(all4, way, (0, 1))
+    new = ~have & (n > 0)
+    mean = sums[new] / n[new][:, None]
+    night[new], share[new] = mean[:, :3], mean[:, 3]
+    have |= new
 night[:3, :4] = 0
 share[:3, :4] = 1
 both = np.zeros((H, W * 2, 4), np.float32)
