@@ -1,0 +1,265 @@
+/**
+ * Feet on stairs and kerbs (Yoshi, 25 Dec 2026: "proper leg movement at all speeds and all movements"). A stride fell where
+ * it fell on a flight of steps: toes up to 7 cm in the risers, steps of two and three treads by turns, the hips going up and
+ * down with every riser at 4 to 7 m/s. People look where the treads are. So does this: it finds the risers along the way
+ * the figure goes, makes the stride a whole number of treads, moves each landing (some 10 cm) so that the foot lies on its
+ * tread, and has the hips go up along the flight's own slope.
+ *
+ * Plain numbers and no three.js, so it has a test of its own; net/swat.ts sets the feet and the hips by it. It only draws:
+ * the player's height, pace and what the server hears are the player's own (player.ts).
+ *
+ * Along the way: `s` in metres from where the ground was last looked at, ahead is more.
+ */
+export const STAIR = {
+  /** The ground is looked at every `coarse` m, from `back` m behind to where the next foot lands; again after `again` m, or `turn` (rad) or `aside` (m) off the line. */
+  coarse: 0.1, back: 0.8, again: 0.25, turn: 0.12, aside: 0.15,
+  /** A riser: so much higher or lower (m) within one look. Less is a slope, more a ledge. */
+  least: 0.05, most: 0.32,
+  /** The foot from its ankle: to the heel, to the tip of the toes, half its width (m). */
+  heel: 0.075, toes: 0.215, wide: 0.05,
+  /** How far ahead of the body a foot comes down, walking and running, until one has (part of the stride of two steps). */
+  reach: 0.19, runs: 0.105,
+  /** As many treads with the one foot as with the other: each one more or less counts as so much (m) further away. */
+  even: 0.12,
+  /** How far it stays off a riser, and how far it may stick out over an edge (m). */
+  gap: 0.02, over: 0.1,
+  /** Up, the feet land further ahead of the body than on the flat; down, a little nearer (m). No landing moves more than `shift`. */
+  up: 0.14, down: -0.1, shift: 0.3,
+  /** The other way (a leg reaching far down ahead, a foot coming down under a body that goes up) no more than this (m), if it can be helped. */
+  against: 0.05,
+  /** Where the treads would have them land nearer or further than that, the steps come so much (part) quicker or slower until they fit. */
+  pace: 0.15,
+  /** How high a step may take you (m) at 1.4 m/s, and how much more for each m/s: so many treads at once. */
+  rise: 0.4, more: 0.2,
+  /** How deep a tread counts where there is no second riser to tell (a kerb). */
+  going: 0.4,
+  /** The hips so much lower (m) for each metre up or down per metre ahead, and more for each m/s over a walk: the legs reach the treads before and behind. */
+  low: 0.1, lower: 0.05,
+  /** A swinging foot is kicked up `flat` less where it goes half a metre up or down, and comes no nearer under the hips than `fold` m (eased over the last `soft`). */
+  flat: 0.55, fold: 0.33, soft: 0.1,
+  /** A foot leaves its tread as soon as its leg is `reach` m short of it, from this part of its time on the ground on. */
+  strain: 0.01, soon: 0.6,
+  /** And from then on its knee bends: the leg this much (part) shorter by a third of the way. */
+  bend: 0.14,
+  /** Up, a foot comes down on its tread from so much (m) over it. */
+  clear: 0.06,
+  /** A foot is lifted over an edge no faster than this (m/s); until then its toes stay before the riser. It comes down after it no faster than `sink`. */
+  raise: 3, sink: 2.5,
+  /** Going down the ball of the foot comes first, the heel so much (rad) higher. */
+  tip: 0.3,
+} as const;
+
+export class Stairs {
+  /** The risers along the way: where (m), and how much higher (+) or lower (-) the ground is past each. */
+  readonly at: number[] = [];
+  readonly up: number[] = [];
+  /** The ground's height (m, in the world) where the line begins. */
+  base = 0;
+  /** How deep a tread is, and how high (m; 0: no flight, at most one riser). */
+  going = 0;
+  rise = 0;
+  /** How many treads a step takes now (fit). */
+  per = 0;
+  private x = NaN;
+  private z = 0;
+  private dx = 0;
+  private dz = 1;
+  /** How far it was looked at (m along the way), and how high the ground is there. */
+  private far = 0;
+  private last = 0;
+
+  clear(): void {
+    this.x = NaN;
+    this.at.length = this.up.length = 0;
+    this.going = this.rise = this.per = 0;
+  }
+
+  /** How far along the way a point is (m). */
+  s(x: number, z: number): number {
+    return (x - this.x) * this.dx + (z - this.z) * this.dz;
+  }
+
+  /**
+   * Looks at the ground again if need be: at (x, z) on a floor `y` high, going (dx, dz), as far as `far` m ahead. Straight on
+   * along the same line only at the new end of it.
+   */
+  look(x: number, z: number, dx: number, dz: number, y: number, far: number, ground: (x: number, z: number, y: number) => number): void {
+    const s = this.s(x, z);
+    const aside = Math.abs((x - this.x) * this.dz - (z - this.z) * this.dx);
+    const along = dx * this.dx + dz * this.dz;
+    if (s >= 0 && s < STAIR.again && aside < STAIR.aside && along > Math.cos(STAIR.turn) && far <= this.far) return;
+    // Each look from the height of the one before, so a flight is followed up or down it.
+    const h = (d: number, from: number): number => ground(x + dx * d, z + dz * d, from);
+    if (s >= 0 && s < this.far && aside < 0.01 && along > 0.9999) {
+      while (this.at.length && this.at[0] < s - STAIR.back) this.at.shift(), this.up.shift();
+      for (let i = 0; i < this.at.length; i++) this.at[i] -= s;
+      this.far -= s;
+      this.base = h(0, y);
+    } else {
+      this.at.length = this.up.length = 0;
+      this.far = 0;
+      this.last = this.base = h(0, y);
+      this.scan(-1, 0, STAIR.back, this.base, h);
+    }
+    Object.assign(this, { x, z, dx, dz });
+    [this.far, this.last] = this.scan(1, this.far, far + STAIR.again, this.last, h);
+    this.going = this.rise = 0;
+    // A flight: risers the same way, one after the other.
+    let n = 0;
+    let deep = 0;
+    let high = 0;
+    for (let i = 1; i < this.at.length; i++) {
+      const d = this.at[i] - this.at[i - 1];
+      if (this.up[i] * this.up[i - 1] <= 0 || d > 0.6 || d < 0.15) continue;
+      n++, (deep += d), (high += this.up[i]);
+    }
+    if (n) (this.going = deep / n), (this.rise = high / n);
+  }
+
+  /** The risers from `d` to `end` m, ahead (1) or behind (-1), the ground `was` high at `d`; how far it came, and how high it is there. */
+  private scan(way: 1 | -1, d: number, end: number, was: number, h: (d: number, from: number) => number): [number, number] {
+    for (; d < end - 1e-6; d += STAIR.coarse) {
+      const now = h((d + STAIR.coarse) * way, was);
+      const by = now - was;
+      if (Math.abs(by) > STAIR.most) return [Math.max(end, d), was]; // a ledge or a wall: as if it went on level
+      if (Math.abs(by) >= STAIR.least) {
+        let a = d;
+        let b = d + STAIR.coarse;
+        let low = was;
+        let high = now;
+        for (let i = 0; i < 4; i++) {
+          const m = (a + b) / 2;
+          const y = h(m * way, was);
+          if (Math.abs(y - was) < Math.abs(by) / 2) (a = m), (low = y);
+          else (b = m), (high = y);
+        }
+        const r = ((a + b) / 2) * way;
+        const step = Math.abs(high - low) >= STAIR.least; // (else a slope)
+        if (step && way > 0) this.at.push(r), this.up.push(by);
+        if (step && way < 0) this.at.unshift(r), this.up.unshift(-by);
+      }
+      was = now;
+    }
+    return [d, was];
+  }
+
+  /** The tread's height at `s` (m, in the world). */
+  h(s: number): number {
+    let y = this.base;
+    for (let i = 0; i < this.at.length; i++) {
+      const r = this.at[i];
+      if (r >= 0 ? s >= r : s < r) y += r >= 0 ? this.up[i] : -this.up[i];
+    }
+    return y;
+  }
+
+  /** The line along the edges of the treads, never under a tread (m, in the world): a foot in the air stays over it. */
+  line(s: number): number {
+    const g = this.going || STAIR.going;
+    const here = this.h(s);
+    let y = here;
+    for (let i = 0; i < this.at.length; i++) {
+      const d = this.up[i] > 0 ? this.at[i] - s : s - this.at[i]; // how far off the riser, on its low side
+      if (d > 0 && d < g) y = Math.max(y, this.h(this.at[i] + (this.up[i] > 0 ? 0.01 : -0.01)) - (Math.abs(this.up[i]) * d) / g);
+    }
+    return y;
+  }
+
+  /** The slope the hips follow: each riser spread over a tread's depth, half before and half after it (m, in the world). */
+  ramp(s: number): number {
+    const g = this.going || STAIR.going;
+    let y = this.base;
+    for (let i = 0; i < this.at.length; i++) {
+      const r = this.at[i];
+      const w = Math.min(1, Math.max(0, (s - r) / g + 0.5));
+      y += this.up[i] * (r >= 0 ? w : w - 1);
+    }
+    return y;
+  }
+
+  /** How steep that is at `s` (up +). */
+  steep(s: number): number {
+    const g = this.going || STAIR.going;
+    let up = 0;
+    for (let i = 0; i < this.at.length; i++) if (Math.abs(s - this.at[i]) < g / 2) up += this.up[i];
+    return up / g;
+  }
+
+  /** How much further ahead of the body than on the flat a foot lands at `s` (m). */
+  ahead(s: number): number {
+    const steep = this.steep(s);
+    return steep > 0 ? STAIR.up : steep < 0 ? STAIR.down : 0;
+  }
+
+  /** The first riser up between `a` and `b` (NaN: none). */
+  wall(a: number, b: number): number {
+    for (let i = 0; i < this.at.length; i++) if (this.up[i] > 0 && this.at[i] > a && this.at[i] <= b) return this.at[i];
+    return NaN;
+  }
+
+  /** A step of `step` m at `pace` m/s, as long as a whole number of treads where there is a flight. */
+  fit(step: number, pace: number): number {
+    this.per = 0;
+    if (!this.going) return step;
+    const most = Math.max(1, Math.floor((STAIR.rise + STAIR.more * (pace - 1.4)) / Math.abs(this.rise) + 0.1));
+    this.per = Math.min(most, Math.max(1, Math.round(step / this.going - 0.15)));
+    return this.per * this.going;
+  }
+
+  /**
+   * Where the ankle comes down that would have landed at `lands`: the nearest place where the foot, `front` m ahead of it
+   * and `back` m behind, lies on one tread: clear of a riser, over an edge by a little at the most. The other foot's middle
+   * at `from`: as many treads past it as the steps take now (fit), if that is about as near.
+   */
+  place(lands: number, front: number, back: number, from = NaN): number {
+    const more = this.ahead(lands);
+    const s = lands + more;
+    const least = more > 0 ? -STAIR.against : -STAIR.shift;
+    const most = more < 0 ? STAIR.against : STAIR.shift;
+    let best = s;
+    let far = Infinity;
+    const n = this.at.length;
+    let on = 0; // the tread the other foot is on (0: none yet)
+    for (const r of this.at) if (r <= from) on++;
+    const even = this.per > 0 && on > 0 ? STAIR.even : 0;
+    for (let i = 0; i <= n; i++) {
+      const wallA = i > 0 && this.up[i - 1] < 0; // the riser of the step it came down from, behind the heel
+      const wallB = i < n && this.up[i] > 0;
+      let lo = i > 0 ? this.at[i - 1] + back + (wallA ? STAIR.gap : -STAIR.over) : -Infinity;
+      let hi = i < n ? this.at[i] - front + (wallB ? -STAIR.gap : STAIR.over) : Infinity;
+      if (lo > hi) {
+        if (wallB && !wallA) lo = hi;
+        else if (wallA && !wallB) hi = lo;
+        else lo = hi = (lo + hi) / 2;
+      }
+      const to = Math.min(hi, Math.max(lo, s));
+      const cost = Math.abs(to - s) + even * Math.abs(i - on - this.per) + 3 * Math.max(0, to - lands - most, least + lands - to);
+      if (cost < far) (far = cost), (best = to);
+    }
+    return best;
+  }
+}
+
+/** How far a foot reaches before and behind its ankle along the way, pointing `ahead` of it (1: the way it goes, -1: backwards, 0: across). */
+export function footOver(ahead: number): { front: number; back: number } {
+  const side = STAIR.wide * Math.sqrt(Math.max(0, 1 - ahead * ahead));
+  return { front: Math.max(ahead * STAIR.toes, -ahead * STAIR.heel) + side, back: Math.max(-ahead * STAIR.toes, ahead * STAIR.heel) + side };
+}
+
+const ease = (a: number, b: number, x: number): number => {
+  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+};
+
+/** How much of its stride a foot is on the ground, walking and running at `pace` m/s. */
+export const onGround = (runs: boolean, pace: number): number => (runs ? Math.min(0.44, Math.max(0.3, 0.41 - 0.095 * (pace - 2.45))) : 0.55);
+
+/** How far a swinging foot still goes (part of the stride), `u` (0..1) through its swing: quickest halfway, nothing at the end. */
+export const swungOn = (u: number): number => 1 - u + Math.sin(2 * Math.PI * u) / (2 * Math.PI);
+
+/** How far a swinging foot is from the height it left to the height it lands on, `u` (0..1) through its swing: up it rises first and at once, down it falls last. */
+export const swungUp = (u: number, rises: boolean): number => {
+  if (!rises) return ease(0.3, 1, u);
+  const t = Math.min(1, Math.max(0, u / 0.65));
+  return (ease(0, 1, t) + t * (2 - t)) / 2;
+};
