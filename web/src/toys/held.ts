@@ -105,6 +105,8 @@ export interface Holding {
   /** How thick it is where the hand has it (its radius, m; the fingers close round that), or flat (1: they lie along it, the thumb on its front) */
   r: number;
   flat: number;
+  /** The way the fingers go round or along it, from straight ahead to the left (rad) */
+  way: number;
   /** From the upper chest's joint: to the right, up, ahead (m) */
   at: readonly [number, number, number];
   /** At the lips this much (0 to 1), tipped back `tip` rad there; `rim`: what of it touches them, from its middle up and towards the face (m) */

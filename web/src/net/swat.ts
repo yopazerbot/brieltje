@@ -820,7 +820,7 @@ const DROP = { ahead: 0.4, carry: 0.5, up: 0.4, spin: 1.8, g: 9.8, settle: 10 };
 /** Where the police cap's peak sits from the head bone in the rest pose (m): up, and ahead of it. */
 const CAP = { up: 0.118, ahead: 0.15 };
 /** HOLD: the lips, up from the head's joint and ahead of it (m); how far the head goes back over an empty mug (rad); from the palm to what it closes round (m). */
-const HOLD = { up: -0.041, ahead: 0.114, back: 0.3, palm: 0.02, finger: 0.0085, flat: [0.22, 0.2, 0.3] };
+const HOLD = { up: -0.041, ahead: 0.114, back: 0.3, palm: 0.02, finger: 0.0085, flat: [0.2, 0.34, 0.62] };
 let peakGeo: THREE.BufferGeometry | null = null;
 const peakMats = new Map<string, THREE.Material>();
 /** The cap's peak: a thin half disc, tilted down a little at the front. */
@@ -3198,7 +3198,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
         if (hold.tip > 0.01 && !hold.eyes) rotateWorld(head, right, HOLD.back * hold.tip * hold.mouth);
         worldPos(spine[2], rope.at).addScaledVector(right, hold.at[0]).addScaledVector(UP, hold.at[1]).addScaledVector(fwd, hold.at[2]);
         stand.copy(UP).addScaledVector(fwd, 0.06);
-        rope.along.copy(fwd).addScaledVector(right, -0.45);
+        rope.along.copy(fwd).multiplyScalar(Math.cos(hold.way)).addScaledVector(right, -Math.sin(hold.way));
         if (hold.mouth > 0.005 && hold.out < 0.995) {
           // To the lips, wherever the head has them, tipped back over its near edge; the hand comes round it.
           head.getWorldQuaternion(barFree);
@@ -3209,26 +3209,29 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
           lips.addScaledVector(fallS, -hold.rim[0]).addScaledVector(crown, d * hold.rim[1]).addScaledVector(face, c * hold.rim[1]);
           rope.at.lerp(lips, hold.mouth);
           stand.lerp(fallS, hold.mouth);
-          rope.along.lerp(swimT.copy(face).applyAxisAngle(crown, 0.75), hold.mouth);
+          rope.along.lerp(swimT.copy(face).applyAxisAngle(crown, hold.way + 0.33), hold.mouth);
         }
         rope.at.lerp(hold.place, hold.out);
         stand.lerp(hold.stand, hold.out).normalize();
         rope.along.lerp(hold.along, hold.out);
         rope.along.addScaledVector(stand, -rope.along.dot(stand)).normalize();
+        // What lies flat in the hand leans a little, its fingers up.
+        if (hold.flat) (swimT.crossVectors(rope.along, stand), stand.applyAxisAngle(swimT, -0.3 * hold.flat * (1 - hold.out)), rope.along.applyAxisAngle(swimT, -0.3 * hold.flat * (1 - hold.out)));
         rope.palm.crossVectors(stand, rope.along);
         t.grip.onBar('right', rope, target, barTurn, HOLD.palm + hold.r);
         const off = fallS.copy(rope.at).sub(target); // from the wrist to it, the hand turned so
         if (holdR !== hold.r) (roundIt = bones.map((long) => wrapped(long, hold.r, HOLD.palm, HOLD.finger))), (holdR = hold.r);
         if (p.far < HANDS.far) for (const f of fingers) if (!f.left) {
           // Each finger lies round it, every bone against it at its middle; the thumb round its near side.
-          if (f.of === 'Thumb') f.bone.quaternion.slerp(thumbAt(f.body, f.joint, 'cup', false, _q), w);
+          if (f.of === 'Thumb') f.bone.quaternion.slerp(thumbAt(f.body, f.joint, 'cup', false, _q).slerp(thumbAt(f.body, f.joint, 'bar', false, _p), Math.max(0, Math.min(1, (0.0415 - hold.r) / 0.0255))), w);
           else {
             const to = roundIt[f.n][f.joint] * (1 - hold.flat) + HOLD.flat[f.joint] * hold.flat;
             f.bone.quaternion.multiply(_q.setFromAxisAngle(_a.set(-1, 0, 0), (to - bendOf(f.bone.quaternion)) * w));
           }
         }
         target.lerp(worldPos(arm.wrist, swimT), 1 - w);
-        worldPos(arm.upper, pole).addScaledVector(UP, -0.5).addScaledVector(right, 0.3).addScaledVector(fwd, -0.14);
+        // The further its fingers point to the left, the further out the elbow.
+        worldPos(arm.upper, pole).addScaledVector(UP, -0.5).addScaledVector(right, 0.3 + 0.55 * Math.max(0, hold.way - 0.42) * (1 - hold.out)).addScaledVector(fwd, -0.14);
         reach(arm.upper, arm.lower, arm.wrist, target, pole);
         barFree.copy(arm.wrist.quaternion);
         alignHand(arm.wrist, barTurn, noTurn);

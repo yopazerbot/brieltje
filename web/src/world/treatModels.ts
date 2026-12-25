@@ -15,6 +15,8 @@ export interface Part {
   name: string;
   g: THREE.BufferGeometry;
 }
+/** How rough a flame is said to be: it glows (`treatMaterial`). */
+const GLOWS = 2;
 type Paint = (x: number, y: number, z: number, nx: number, ny: number, nz: number) => [THREE.Color, number];
 const C = (hex: string, k = 1) => new THREE.Color(hex).multiplyScalar(k);
 
@@ -99,8 +101,8 @@ export function waffleParts(fine = false): Part[] {
       const x = side * (thick / 2) * (0.62 + 0.38 * Math.sqrt(soft)) * (1 - 0.68 * d);
       pos.push(x, up + (0.5 - v) * long, (u - 0.5) * wide);
       const c = crust.clone().lerp(gold, 0.35 + 0.65 * rand()).lerp(deep, d * 0.75);
-      const s = side < 0 ? Math.max(0, (rand() - 0.25) * 1.25) * (0.55 + 0.45 * (1 - d)) : 0; // sugar on the side to your face
-      c.lerp(sugar, Math.min(0.92, s));
+      const s = side < 0 ? Math.max(0, (rand() - 0.42) * 1.35) * (0.45 + 0.55 * (1 - d)) : 0; // sugar on the side to your face
+      c.lerp(sugar, Math.min(0.8, s));
       tint.push(c.r, c.g, c.b);
       rough.push(0.62 + 0.3 * s);
     };
@@ -161,11 +163,11 @@ export function waffleParts(fine = false): Part[] {
 
 /** The cone: how wide at its top, from there down to its point and up over the grip (m); and how many smoutebollen are in it. */
 export const CONE = { r: 0.05, top: 0.062, point: -0.112, n: 6 };
-/** Where ball `i` lies in it. */
+/** Where ball `i` lies in it, from the lowest up: they are eaten from the last one down. */
 export function ballAt(i: number, out: THREE.Vector3): THREE.Vector3 {
   if (i >= 5) return out.set(0.004, CONE.top + 0.021, 0.002);
-  const a = i * 2.4 + 0.4, r = i < 3 ? 0.024 : 0.021;
-  return out.set(Math.cos(a) * r, CONE.top + (i < 3 ? 0.004 : -0.022) + 0.004 * Math.sin(i * 5), Math.sin(a) * r);
+  const a = i < 2 ? i * Math.PI + 0.9 : i * 2.094 + 0.4, r = i < 2 ? 0.019 : 0.0245;
+  return out.set(Math.cos(a) * r, CONE.top + (i < 2 ? -0.024 : 0.005) + 0.003 * Math.sin(i * 5), Math.sin(a) * r);
 }
 
 /** One smoutebol: a lump of fried dough, golden with a paler belt, sugar on top; its middle at the origin. */
@@ -185,13 +187,13 @@ export function ball(seed: number, seg = 10): THREE.BufferGeometry {
   return shape(g, (x, y, z, _nx, ny) => {
     const t = Math.abs(y / 0.0205 + 0.12 * Math.sin(x * 160 + a));
     const base = dark.clone().lerp(gold, 0.35 + 0.65 * rand()).lerp(pale, Math.max(0, 0.55 - t * 2.4));
-    const s = Math.max(0, Math.min(1, (ny + 0.05) * 1.3)) * (0.45 + 0.55 * rand()) + 0.08 * Math.sin(z * 210);
-    return [base.lerp(sugar, Math.max(0, Math.min(0.9, s))), 0.6 + 0.25 * Math.max(0, s)];
+    const s = Math.max(0, Math.min(1, (ny + 0.15) * 1.2)) * (0.1 + 0.75 * rand() * rand() + 0.25 * Math.max(0, Math.sin(x * 260 + b) * Math.sin(z * 230 + c)));
+    return [base.lerp(sugar, Math.max(0, Math.min(0.85, s))), 0.55 + 0.3 * Math.max(0, s)];
   });
 }
 
 /** The paper cone and its smoutebollen. */
-export function coneParts(seg = 14): Part[] {
+export function coneParts(seg = 14, round = 8): Part[] {
   const { r, top, point, n } = CONE;
   const g = lathe([[0.0015, point], [r * 0.5, point + (top - point) * 0.5], [r, top], [r * 0.985, top - 0.001], [r * 0.5, point + (top - point) * 0.51], [0, point + 0.004]], seg);
   const p = g.attributes.position;
@@ -205,18 +207,19 @@ export function coneParts(seg = 14): Part[] {
   const [white, red] = [C('#eee8dc'), C('#a63a32')];
   const paper = shape(g, (x, y, z) => [Math.round(((Math.atan2(z, x) / (Math.PI * 2)) * seg + (y - point) * 0) / 1) % 7 === 0 ? red : white, 0.82]);
   const at = new THREE.Vector3();
-  return [join('cone', paper), ...Array.from({ length: n }, (_, i) => ({ name: `ball${i}`, g: ball(i, i < 5 ? 8 : 9).translate(...ballAt(i, at).toArray()) }))];
+  return [join('cone', paper), ...Array.from({ length: n }, (_, i) => ({ name: `ball${i}`, g: ball(i, i < 5 ? round : round + 1).translate(...ballAt(i, at).toArray()) }))];
 }
 
-/** A candle in a small glass with a string round it; its flame is the glow's (christmas.ts), not a part. */
+/** A lit candle in a small glass with a string round it. The glass is drawn as what shows through it: the red wax, and a bright rim. */
 export function candleParts(seg = 14): Part[] {
-  const wax = C('#a5282a'), glass = C('#9fb0b4'), string = C('#b79a68'), wick = C('#2a2019');
-  const pot = lathe([[0, -0.045], [0.033, -0.045], [0.0355, -0.04], [0.0355, 0.034], [0.0365, 0.037], [0.034, 0.037], [0.0335, -0.03]], seg);
-  const body = lathe([[0.0325, -0.034], [0.0325, 0.012], [0.029, 0.0155], [0.012, 0.0125], [0, 0.012]], seg);
+  const wax = C('#a5282a'), glass = C('#aebcc0'), string = C('#b79a68'), wick = C('#2a2019');
+  const pot = lathe([[0, -0.045], [0.033, -0.045], [0.0355, -0.04], [0.0355, 0.0135], [0.0355, 0.0145], [0.0358, 0.024], [0.0366, 0.0265], [0.0342, 0.0265], [0.0338, 0.012]], seg);
+  const body = lathe([[0.0336, 0.0125], [0.03, 0.0142], [0.012, 0.0125], [0, 0.012]], seg);
   const cord = new THREE.TorusGeometry(0.0362, 0.0013, 4, seg).rotateX(Math.PI / 2).translate(0, 0.022, 0);
   const cord2 = new THREE.TorusGeometry(0.0362, 0.0013, 4, seg).rotateX(Math.PI / 2 + 0.05).translate(0, 0.0185, 0);
   const thread = new THREE.CylinderGeometry(0.0009, 0.0009, 0.011, 4).translate(0, 0.0175, 0);
-  return [join('candle', shape(body, [wax, 0.45]), shape(thread, [wick, 0.9]), shape(cord, [string, 0.9]), shape(cord2, [string, 0.9])), join('glass', shape(pot, [glass, 0.06]))];
+  return [join('candle', shape(body, [wax, 0.45]), shape(thread, [wick, 0.9]), shape(cord, [string, 0.9]), shape(cord2, [string, 0.9])), join('glass', shape(pot, (_x, y) => (y < 0.014 ? [wax.clone().lerp(glass, y < -0.0445 ? 0.3 : 0.08), 0.07] : [glass, 0.05]))),
+    join('flame', shape(lathe([[0, 0], [0.0032, 0.004], [0.0043, 0.0095], [0.0028, 0.0175], [0, 0.027]], 8), (_x, y) => [y < 0.004 ? C('#ff7a24') : C('#ffc46a'), GLOWS]))];
 }
 
 /** A glass bauble on a ribbon: held by the loop, it hangs under the hand. */
@@ -274,7 +277,10 @@ export function shakerPart(): Part {
   return join('shaker', shape(tin, (_x, y) => [y > 0.0365 ? C('#c3c6c8') : STEEL, 0.28]));
 }
 
-/** The material for all of it: the points' own colour and roughness. */
+/** Where the flame's foot is, over the candle's middle (m). */
+export const FLAME_AT = 0.0215;
+
+/** The material for all of it: the points' own colour and roughness; a flame's (GLOWS) shine by themselves. */
 export function treatMaterial(): THREE.MeshStandardMaterial {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, side: THREE.DoubleSide });
   m.onBeforeCompile = (shader) => {
@@ -286,7 +292,8 @@ export function treatMaterial(): THREE.MeshStandardMaterial {
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', '#include <common>\nuniform float uShine;\nuniform vec4 uStall;\nvarying float vRough;')
       .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>\n${STALL_LAMPS}${STALL_GLEAM}`)
-      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = vRough;');
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = min( vRough, 1.0 );')
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vColor.rgb * 2.4 * step( 1.5, vRough );');
   };
   m.customProgramCacheKey = () => 'treat';
   return m;

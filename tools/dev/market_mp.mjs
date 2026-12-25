@@ -5,7 +5,7 @@
 //   node tools/dev/market_mp.mjs --url http://localhost:5742/ --ports 9926,9927 [--quality medium] [--out <folder>]
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { BINS, CHALETS, TABLES } from '../../web/shared/christmasMarket.mjs';
+import { CHALETS, TABLES } from '../../web/shared/christmasMarket.mjs';
 import { atStall, BEFORE, TREATS } from '../../web/shared/marketPeople.mjs';
 import { launch, localOnly, options } from './cdp.mjs';
 
@@ -89,13 +89,11 @@ try {
   const T = 'briel.toys().treats';
   for (const item of o.items.split(',').map(Number)) {
     const { stall, n } = TREATS[item], c = CHALETS[stall];
-    const [x, z] = atStall(c, 0.25, BEFORE);
+    const [x, z] = atStall(c, item === 5 ? -0.3 : 0.3, BEFORE); // the last stall has its baubles on the left and its candles on the right
     ok(`${TREATS[item].id}: at its counter`, (await walk(alice, x, z, c.face, -0.2)) < 0.05);
-    await until(alice, `${T}.near?.how === 'take'`);
-    await alice.evaluate(`${T}.near && (${T}.near.item = ${item})`, false);
+    ok('what it sells is on offer', await until(alice, `${T}.near?.how === 'take' && ${T}.near.item === ${item}`));
     const [mx, mz] = atStall(c, 1.5, 2.6);
     await walk(bob, mx, mz, Math.atan2(mx - x, mz - z) , -0.08);
-    if (item === 5) await alice.evaluate(`${T}.look = () => (${T}.near)`, false);
     await use(alice);
     ok('asked, and it is in their hand', await until(alice, `${T}.mine.has`), await alice.evaluate(`JSON.stringify([${T}.mine.item, ${T}.mine.left])`));
     ok('the other sees them have it', ...(await sees(bob, A, `${item}/${n}`)));
@@ -116,9 +114,11 @@ try {
       await until(alice, `${T}.mine.sip < 0`);
       ok('a table to put it down on', await until(alice, `${T}.near?.how === 'table'`));
     } else {
-      const bin = BINS[0];
-      await walk(alice, bin.x + 0.9, bin.z, Math.PI / 2, -0.4);
-      ok('a bin to throw it in', await until(alice, `${T}.near?.how === 'bin'`));
+      // Some steps away with it and back: it goes on its own counter again.
+      await walk(alice, x + 2.4, z + 0.4, c.face, -0.2);
+      ok('still, walking with it', ...(await sees(bob, A, `${item}/0`)));
+      await walk(alice, x, z, c.face, -0.2);
+      ok('its own counter to put it back on', await until(alice, `${T}.near?.how === 'counter'`));
     }
     await use(alice);
     ok('put down: nothing in hand any more', ...(await sees(bob, A, '')));

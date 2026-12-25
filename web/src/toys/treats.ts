@@ -10,7 +10,7 @@ import type { Holding } from './held';
 import { bite, paper, setDown, sip } from './treatSound';
 
 /**
- * Hot chocolate at the Christmas market (Yoshi, 24 Dec 2026: "fun but in-theme things to include in the game for people to
+ * Hot chocolate, a waffle, smoutebollen, a candle or a bauble at the Christmas market (Yoshi, 24 Dec 2026: "fun but in-theme things to include in the game for people to
  * interact with"). At a counter the use key asks for what is sold there; its seller makes it (world/marketPeople.ts) and holds it
  * out, your hand takes it and has it from then on, wherever you walk. The fire key takes a sip, and now and then you do so by
  * yourself; it gets emptier. A table, a bin or the counter takes it back. Nothing costs anything and nothing is won.
@@ -28,20 +28,33 @@ const SIP = { s: 2.3, at: 0.52, by: [11, 19] } as const;
 const REACH = 0.6;
 const DOWN = { at: 0.55, s: 1.05 };
 /** m: a table, a bin within reach (from its middle); how far off somebody's treat is drawn; how long what you put down stays (s) */
-const NEAR = 1.25;
+const NEAR = 1;
+/** m your hand gets to from where you stand, over a table */
+const ARM = 0.62;
 const DRAWN = 55;
 const STAYS = 120;
 /** m from the counters: an empty one is put away by itself there */
 const HOME = 40;
 /** m over the ground: a standing table's top, a counter's, a bin's rim */
 const TOPS = { table: 1.1, counter: 1.025, bin: 0.92 };
-/** Before the chest of a figure seen from outside (right, up, ahead of its upper chest's joint, m); before your own eyes; and at your lips there */
-const AT: Partial<Record<Thing, readonly [number, number, number]>> = { cone: [0.13, -0.16, 0.3], bauble: [0.15, -0.02, 0.34] };
-const AT_ELSE = [0.15, -0.13, 0.3] as const;
-const EYES = new THREE.Vector3(0.17, -0.2, -0.42);
-const LIPS = new THREE.Vector3(0.012, -0.125, -0.15);
-/** How thick it is where the hand has it, whether the hand lies flat along it, and how far its middle is over the hand's (m) */
-const GRIP: Partial<Record<Thing, readonly [r: number, flat: number, over: number]>> = { mug: [MUG.r, 0, 0.012], waffle: [WAFFLE.thick / 2, 1, 0], cone: [0.031, 0, 0], candle: [0.036, 0, 0], bauble: [0.004, 0, 0] };
+type Spot = readonly [number, number, number];
+/**
+ * How each is held. `r`: how thick it is there, `flat`: the hand along it, `over`: its middle over the hand's, `way`: where the
+ * fingers go (toys/held.ts); `turn`: turned round the way it stands (rad). `at`: before the chest of a figure seen from outside
+ * (right, up, ahead of its upper chest's joint); `eyes`: before your own (right, up, ahead). `lies`: on its side on a table, that
+ * high over it (m; 0: it stands).
+ */
+interface Grip { r: number; flat: number; over: number; way: number; turn: number; at: Spot; eyes: Spot; lies: number }
+const grip = (g: Partial<Grip>): Grip => ({ r: 0.036, flat: 0, over: 0, way: 0.42, turn: 0, at: [0.15, -0.13, 0.3], eyes: [0.17, -0.2, 0.42], lies: 0, ...g });
+const GRIP: Partial<Record<Thing, Grip>> = {
+  mug: grip({ r: MUG.r, over: 0.012 }),
+  waffle: grip({ r: WAFFLE.thick / 2 + 0.002, flat: 1, way: 1.2, turn: Math.PI, at: [0.13, -0.15, 0.31], eyes: [0.17, -0.235, 0.42], lies: WAFFLE.thick / 2 + 0.003 }),
+  cone: grip({ r: 0.032, way: 0.7, at: [0.13, -0.16, 0.3], eyes: [0.16, -0.215, 0.41], lies: 0.034 }),
+  candle: grip({ over: 0.006, eyes: [0.16, -0.19, 0.42] }),
+  bauble: grip({ r: 0.004, at: [0.15, -0.02, 0.34], eyes: [0.16, -0.1, 0.42], lies: 0.037 }),
+};
+/** Your lips, from your own eyes: right, up, ahead (m) */
+const LIPS = [0.012, -0.072, 0.108] as const;
 
 const UP = new THREE.Vector3(0, 1, 0);
 const [_v, _fwd, _side, _up, _p] = Array.from({ length: 5 }, () => new THREE.Vector3());
@@ -57,7 +70,9 @@ class Hand implements Holding {
   w = 0;
   r = 0.04;
   flat = 0;
-  at: Holding['at'] = AT_ELSE;
+  way = 0.42;
+  at: Holding['at'] = [0, 0, 0];
+  grip = GRIP.mug!;
   mouth = 0;
   tip = 0;
   rim: Holding['rim'] = [0, 0];
@@ -69,8 +84,6 @@ class Hand implements Holding {
   readonly held = new THREE.Matrix4();
   drawn = 0;
 
-  /** How far the thing's middle is over the hand's (m) */
-  over = 0;
   item = 0;
   left = 0;
   /** What is in it as drawn: a sip goes down slowly */
@@ -80,7 +93,8 @@ class Hand implements Holding {
   /** Out to a place in the world this much, and where: the counter, a table */
   reach = 0;
   readonly goal = new THREE.Vector3();
-  readonly way = new THREE.Vector3(0, 0, -1);
+  readonly goes = new THREE.Vector3(0, 0, -1);
+  readonly up = new THREE.Vector3(0, 1, 0);
   /** Whether it is in the hand (it reaches out empty) */
   has = false;
   /** `drawn` at the last look, and s since it changed */
@@ -90,8 +104,8 @@ class Hand implements Holding {
   bob = 0;
 
   take(item: number, left: number): void {
-    const thing = THING[item]!, [r, flat, over] = GRIP[thing]!;
-    Object.assign(this, { item, left, has: true, sip: -1, shown: TREATS[item]!.n ? left / TREATS[item]!.n : 1, r, flat, over, at: AT[thing] ?? AT_ELSE });
+    const grip = GRIP[THING[item]!]!, { r, flat, way, at } = grip;
+    Object.assign(this, { item, left, has: true, sip: -1, shown: TREATS[item]!.n ? left / TREATS[item]!.n : 1, grip, r, flat, way, at });
   }
 
   /** One frame: up or down, a sip further. `want`: how much the hand is to be up. True at the moment the sip is taken. */
@@ -109,11 +123,11 @@ class Hand implements Holding {
       if (u >= 1 || !this.has) this.sip = -1;
       else {
         toLips(THING[this.item]!, u, this.shown, this);
-        this.rim = [this.rim[0] + this.over, this.rim[1]];
+        this.rim = [this.rim[0] + this.grip.over, this.rim[1]];
       }
     }
     this.out = smooth(0, 1, this.reach);
-    if (!this.eyes) (this.place.copy(this.goal), this.stand.copy(UP), this.along.copy(this.way));
+    if (!this.eyes) (this.place.copy(this.goal), this.stand.copy(this.up), this.along.copy(this.goes));
     this.still = this.drawn === this.seen ? this.still + dt : 0;
     this.seen = this.drawn;
     return took;
@@ -126,32 +140,32 @@ class Hand implements Holding {
     _side.set(1, 0, 0).applyQuaternion(_q);
     _up.set(0, 1, 0).applyQuaternion(_q);
     const m = this.mouth, b = Math.sin(this.bob), c = Math.cos(this.bob * 2);
-    _p.copy(EYES).lerp(LIPS, m);
-    // On its way up it swings out a little, not straight at the face.
-    _p.y -= 0.03 * Math.sin(Math.PI * m);
-    _p.x += 0.007 * b * (1 - m);
-    _p.y += 0.006 * c * (1 - m) - 0.28 * (1 - smooth(0, 1, this.w));
-    this.place.copy(camera.position).addScaledVector(_side, _p.x).addScaledVector(_up, _p.y).addScaledVector(_fwd, -_p.z);
     // It stands as it would in the world, tipped to the lips by the view's own way.
-    this.stand.copy(UP).lerp(_up, 0.35 + 0.65 * m).normalize().multiplyScalar(Math.cos(this.tip)).addScaledVector(_fwd, -Math.sin(this.tip));
-    this.along.copy(_fwd).addScaledVector(_side, -0.45 - 0.45 * m);
+    const tc = Math.cos(this.tip), ts = Math.sin(this.tip), way = this.way + 0.35 * m;
+    this.stand.copy(UP).lerp(_up, 0.35 + 0.65 * m).normalize().multiplyScalar(tc).addScaledVector(_fwd, -ts);
+    // At the lips its near edge touches them; on its way up it swings down and out a little, not straight at the face.
+    const [ex, ey, ez] = this.grip.eyes, [lx, ly, lz] = LIPS, [up, near] = this.rim;
+    _p.set(ex + 0.007 * b, ey + 0.006 * c - 0.28 * (1 - smooth(0, 1, this.w)), ez).lerp(_v.set(lx, ly - up * tc - near * ts, lz + up * ts + near * tc), m);
+    _p.y -= 0.03 * Math.sin(Math.PI * m);
+    this.place.copy(camera.position).addScaledVector(_side, _p.x).addScaledVector(_up, _p.y).addScaledVector(_fwd, _p.z);
+    this.along.copy(_fwd).multiplyScalar(Math.cos(way)).addScaledVector(_side, -Math.sin(way));
     const o = smooth(0, 1, this.reach);
     this.place.lerp(this.goal, o);
-    this.stand.lerp(UP, o).normalize();
-    this.along.lerp(this.way, o);
+    this.stand.lerp(this.up, o).normalize();
+    this.along.lerp(this.goes, o);
     this.out = 1;
   }
 
   /** The thing itself, over the middle of the hand. */
   get thing(): THREE.Matrix4 {
     const e = _m.copy(this.held).elements;
-    for (const i of [0, 1, 2]) e[12 + i] += e[4 + i] * this.over;
+    for (const i of [0, 1, 2]) e[12 + i] += e[4 + i] * this.grip.over;
     return _m;
   }
 
-  /** How far its handle is turned round, ahead and away from the face. */
+  /** How far it is turned round the way it stands: a mug's handle ahead and away from the face. */
   get turn(): number {
-    return THING[this.item] === 'mug' ? -0.7 - 0.9 * this.mouth : 0;
+    return THING[this.item] === 'mug' ? -0.7 - 0.9 * this.mouth : this.grip.turn;
   }
 }
 
@@ -160,6 +174,8 @@ interface Offer {
   how: 'take' | 'table' | 'counter' | 'bin';
   item: number;
   at: THREE.Vector3;
+  /** Where you stand */
+  from: { x: number; z: number };
 }
 /** The keys it takes before a gun does (controls/input.ts). */
 interface Keys {
@@ -237,23 +253,25 @@ export class Treats {
     if (Math.abs(p.feet - floor) > 0.6) return null;
     if (this.mine.has) {
       const near = (list: readonly { x: number; z: number }[]) => list.find((t) => Math.hypot(t.x - p.x, t.z - p.z) < NEAR && ahead(t.x, t.z) > 0.55);
-      const bin = near(BINS), table = near(TABLES);
-      const to = (how: Offer['how'], x: number, z: number, y: number): Offer => ({ how, item: this.mine.item, at: new THREE.Vector3(x, y, z) });
-      if (bin) this.near = to('bin', bin.x, bin.z, p.feet + TOPS.bin);
-      else if (table) {
-        // On its near side, a little to the right of the way you look, clear of the lantern in the middle.
-        const [dx, dz] = [p.x - table.x, p.z - table.z], d = Math.hypot(dx, dz) || 1;
-        this.near = to('table', table.x + (dx / d) * 0.22 - (dz / d) * -0.1, table.z + (dz / d) * 0.22 + (dx / d) * -0.1, p.feet + TOPS.table);
-      } else if (i >= 0 && this.away && this.faces(i, p)) {
+      // The mugs go back or on a table; what is left of the rest goes in a bin.
+      const back = !TREATS[this.mine.item]!.n || THING[this.mine.item] === 'mug';
+      const bin = back ? undefined : near(BINS), table = near(TABLES);
+      const to = (how: Offer['how'], x: number, z: number, y: number): Offer => ({ how, item: this.mine.item, at: new THREE.Vector3(x, y, z), from: { x: p.x, z: p.z } });
+      const spot = bin ?? table;
+      if (spot) {
+        // As far as your arm goes; on a table on its near side, a little to the right, clear of the lantern in the middle.
+        const [dx, dz] = [spot.x - p.x, spot.z - p.z], d = Math.hypot(dx, dz) || 1, far = Math.min(ARM, d - (table ? 0.2 : 0)), right = table ? 0.1 : 0;
+        this.near = to(bin ? 'bin' : 'table', p.x + (dx / d) * far - (dz / d) * right, p.z + (dz / d) * far + (dx / d) * right, p.feet + (bin ? TOPS.bin : TOPS.table));
+      } else if (back && this.away && i === TREATS[this.mine.item]!.stall && this.faces(i, p)) {
         const [u] = beforeStall(i, p.x, p.z), [x, z] = atStall(CHALETS[i], Math.max(-0.2, Math.min(0.9, u + 0.12)), 0.1);
         this.near = to('counter', x, z, floor + TOPS.counter);
       }
       return this.near;
     }
-    const item = SOLD[i];
-    if (!item || !this.faces(i, p)) return null;
+    if (i < 0 || !this.faces(i, p)) return null;
+    const item = SOLD[i] ?? (beforeStall(i, p.x, p.z)[0] < 0.1 ? 5 : 4); // the baubles lie on the left of the last one's counter, the candles on the right
     const [x, z] = atStall(CHALETS[i], HAND_OVER[0], HAND_OVER[2]);
-    return (this.near = { how: 'take', item, at: new THREE.Vector3(x, floor + HAND_OVER[1], z) });
+    return (this.near = { how: 'take', item, at: new THREE.Vector3(x, floor + HAND_OVER[1], z), from: { x: p.x, z: p.z } });
   }
 
   private faces(i: number, p: { yaw: number }): boolean {
@@ -274,11 +292,16 @@ export class Treats {
       h.take(n.item, 0);
       h.has = false;
       const c = CHALETS[stall];
-      h.way.set(-Math.sin(c.face), 0, -Math.cos(c.face));
+      h.goes.set(-Math.sin(c.face), 0, -Math.cos(c.face)).applyAxisAngle(UP, h.way * 0.6);
+      h.up.copy(UP);
     } else {
       this.down = { t: 0, to: n };
       h.sip = -1;
-      h.goal.y += n.how === 'bin' ? 0.1 : THING[h.item] === 'mug' ? MUG.h / 2 + 0.004 - h.over : 0.05;
+      const { lies, over } = h.grip;
+      h.goes.set(n.at.x - n.from.x, 0, n.at.z - n.from.z).normalize().applyAxisAngle(UP, h.way * 0.6);
+      if (lies && n.how !== 'bin') h.up.set(h.goes.x, 0.12, h.goes.z).normalize().applyAxisAngle(UP, 1.2); // on its side
+      else h.up.copy(UP);
+      h.goal.y += n.how === 'bin' ? 0.12 : lies || (THING[h.item] === 'mug' ? MUG.h / 2 : 0.045) + 0.004 - over;
     }
   }
 
@@ -315,9 +338,10 @@ export class Treats {
     this.mine.sip = -1;
   }
 
-  /** The first times: how to take a sip. */
-  get telling(): boolean {
-    return this.mine.has && !this.down && this.mine.sip < 0 && this.mine.left > 0 && this.told < 2;
+  /** The first times: how to take a sip, or a bite. */
+  get telling(): 'sip' | 'bite' | null {
+    const h = this.mine;
+    return h.has && !this.down && h.sip < 0 && h.left > 0 && this.told < 2 ? (THING[h.item] === 'mug' ? 'sip' : 'bite') : null;
   }
 
   /** Another player's hand: what the server says they hold (shared/treats.mjs), for their figure; null: nothing. */
@@ -348,7 +372,7 @@ export class Treats {
   private heard(h: Hand, loud: number): void {
     const at = _v.setFromMatrixPosition(h.held);
     if (THING[h.item] === 'mug') sip(at, loud);
-    else bite(at, 1, loud);
+    else bite(at, THING[h.item] === 'waffle' ? 1 : 0.45, loud);
   }
 
   /** Once a frame, after every figure is posed. `camera`: where it is drawn from; `me`: how fast you go, on foot. */
@@ -378,7 +402,10 @@ export class Treats {
       if (d.t >= DOWN.at && h.has) {
         const thing = THING[h.item]!;
         if (d.to.how !== 'bin') {
-          this.left.push({ thing, left: h.shown, at: new THREE.Matrix4().makeRotationY(Math.random() * 6).setPosition(h.goal.x, h.goal.y + h.over, h.goal.z), until: this.clock + STAYS });
+          // Where the hand has it, at the height of what it stands on.
+          const at = h.thing.clone();
+          at.elements[13] = h.goal.y + (h.grip.lies ? 0 : h.grip.over);
+          this.left.push({ thing, left: h.shown, at, until: this.clock + STAYS });
           if (this.left.length > 4) this.left.shift();
         }
         if (thing === 'mug') setDown(h.goal);
@@ -447,5 +474,5 @@ export class Treats {
   }
 }
 
-/** What each counter gives when you ask, by its chalet: a number in TREATS. */
-const SOLD: readonly number[] = [1, 0, 0, 0];
+/** What each counter gives when you ask, by its chalet: a number in TREATS; the last one's has two kinds. */
+const SOLD: readonly number[] = [1, 2, 3];

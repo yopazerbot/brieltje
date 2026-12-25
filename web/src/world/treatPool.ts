@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { hotAt } from './marketStands';
-import { ball, baubleParts, candleParts, CONE, coneParts, drinkAt, forkPart, ladlePart, MUG, mugParts, shakerPart, skimmerPart, treatMaterial, WAFFLE, waffleParts, type Part } from './treatModels';
+import { ball, baubleParts, candleParts, CONE, coneParts, drinkAt, FLAME_AT, forkPart, ladlePart, MUG, mugParts, shakerPart, skimmerPart, treatMaterial, WAFFLE, waffleParts, type Part } from './treatModels';
 
 /**
  * A handful of the things of world/treatModels.ts, ready to be put in hands: all of them one mesh and one draw call, every
@@ -12,7 +12,7 @@ export type Thing = 'mug' | 'waffle' | 'cone' | 'candle' | 'bauble' | 'ladle' | 
 const MAKE: Record<Thing, (fine: boolean) => Part[]> = {
   mug: (fine) => mugParts(fine ? 28 : 16),
   waffle: (fine) => waffleParts(fine),
-  cone: (fine) => coneParts(fine ? 20 : 12),
+  cone: (fine) => coneParts(fine ? 20 : 12, fine ? 14 : 8),
   candle: (fine) => candleParts(fine ? 24 : 12),
   bauble: (fine) => baubleParts(fine ? 26 : 14),
   ladle: () => [ladlePart()],
@@ -96,7 +96,7 @@ export class TreatPool {
     for (let i = 0; i < s.parts; i++) {
       const m = this.bones[first + i].matrixWorld;
       // What of it is gone: the drink stands lower, the waffle's bites go from its top, the smoutebollen one by one.
-      const gone = (thing === 'mug' && i === 1 && left < 0.02) || (thing === 'waffle' && i > 0 && i - 1 < Math.round((1 - left) * BITES)) || (thing === 'cone' && i > 0 && BALLS - i >= Math.round(left * BALLS));
+      const gone = (thing === 'mug' && i === 1 && left < 0.02) || (thing === 'waffle' && i > 0 && i - 1 < Math.round((1 - left) * BITES)) || (thing === 'cone' && i > Math.round(left * BALLS) && i > 0);
       if (gone) {
         m.copy(_gone);
         continue;
@@ -105,6 +105,14 @@ export class TreatPool {
       if (thing === 'mug' && i === 1) {
         const [y, wide] = drinkAt(left);
         m.multiply(_part.makeScale(wide, 1, wide).setPosition(0, y, 0));
+      }
+      if (thing === 'candle' && i === 2) {
+        // Its flame flickers, straight up whatever way the glass is held.
+        const t = performance.now() / 1000 + first, wide = 1 + 0.08 * Math.sin(t * 13);
+        _own.elements.forEach((v, k) => (m.elements[k] = k < 12 ? 0 : v));
+        for (const k of [0, 1, 2]) m.elements[12 + k] += _own.elements[4 + k] * FLAME_AT;
+        (m.elements[0] = m.elements[10] = wide), (m.elements[5] = 1 + 0.16 * Math.sin(t * 9.1) + 0.1 * Math.sin(t * 23));
+        (m.elements[4] = 0.12 * Math.sin(t * 5.3)), (m.elements[6] = 0.1 * Math.sin(t * 4.1 + 1));
       }
     }
   }

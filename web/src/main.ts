@@ -5334,7 +5334,7 @@ renderer.setAnimationLoop((now: number) => {
       game: nearPlay && game && { line: () => t(game.line, { use }), use: game.how === 'full' ? undefined : () => toys!.play.start({ x: player.x, z: player.z, feet: player.feet, yaw: footCam.facing ?? player.yaw }) },
       bench: nearRest && { line: () => t('toy.rest', { use }), use: () => toys!.rest.sit(footCam.facing ?? player.yaw) },
       ladder: onFeet && player.towerHint && { line: () => (player.towerHint ? towerPrompt(player.towerHint, mode) : '') }, // the play tower's
-      sip: toys?.treats.telling && { line: () => t('treat.sip', { fire: key(action ? 'shoot' : 'click', mode) }) },
+      sip: toys?.treats.telling && { line: () => t(`treat.${toys!.treats.telling ?? 'sip'}`, { fire: key(action ? 'shoot' : 'click', mode) }) },
       mat: onFeet && toys && { line: toyLine }, // a trampoline's keys, and what you just did on it or off the swing
     });
     if (hand?.use && (frame.usePressed || (hand.click && frame.clickPressed))) {
