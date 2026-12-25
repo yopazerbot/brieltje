@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { aoReach } from './aoReach';
 import { aoOnOpaque } from './aoOpaque';
+import type { BakedRooms } from './world/roomBoxes';
 import { warmAO } from './world/warmShaders';
 
 /**
@@ -14,11 +15,11 @@ export function makeAO(
   scene: THREE.Scene,
   camera: THREE.PerspectiveCamera,
   target: THREE.WebGLRenderTarget,
-): { ao: GTAOPass; opaque: { on: boolean } } {
+): { ao: GTAOPass; opaque: { on: boolean }; spare: (rooms: BakedRooms | null) => void } {
   const ao = new GTAOPass(scene, camera, window.innerWidth, window.innerHeight);
   ao.updateGtaoMaterial({ radius: 0.6, distanceExponent: 1.5, thickness: 1.5, scale: 1.2, samples: 12 });
   ao.blendIntensity = 0.9;
-  aoReach(ao, 150, 300); // none far off, where the depth is too coarse for it and it speckled the land (src/aoReach.ts)
+  const spare = aoReach(ao, 150, 300); // none far off, where the depth is too coarse for it and it speckled the land (src/aoReach.ts)
   // The ambient occlusion reads the depth the scene was just drawn with, and works the surfaces' normals out from it.
   // It used to draw the whole scene a second time for its own depth and normals (about 400 draw calls and 1.4 million
   // triangles on High, about a quarter of the frame on a weak graphics chip). This depth is also the true one: a wire
@@ -29,5 +30,5 @@ export function makeAO(
   // (src/aoOpaque.ts).
   const opaque = aoOnOpaque(scene, camera, ao, target);
   warmAO(renderer, ao); // its shaders compile in the background (world/warmShaders.ts)
-  return { ao, opaque };
+  return { ao, opaque, spare };
 }

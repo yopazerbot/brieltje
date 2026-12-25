@@ -14,6 +14,8 @@ import { openRooms, PICTURES, type HomeHead, type Picture } from './homeRoomsFil
 import type { Unrolled } from './homeRoomsWorker';
 import type { IndoorLight } from './indoorLight';
 import { roomEyes } from './roomEyes';
+import { roomBoxes, type BakedRooms } from './roomBoxes';
+import { Glimpses } from './roomGlimpse';
 import { mirrorUniforms, RoomMirror, type HomeMirrors, type RoomMirrorDeps } from './roomMirror';
 import { dayNow, seasonOn } from './season';
 import { sunlit, type Opening } from './sunlitCells';
@@ -113,6 +115,9 @@ interface Drawn {
   head: HomeHead;
   /** How much of each room shows through what it is seen through */
   glimpses: Glimpses;
+  /** Each room as boxes, and the rooms in view for an eye outside */
+  boxes: number[][][];
+  into: BakedRooms;
 }
 
 const idle = () => new Promise<void>((r) => ('requestIdleCallback' in window ? requestIdleCallback(() => r(), { timeout: 400 }) : setTimeout(r, 30)));
@@ -199,6 +204,8 @@ export class HomeRooms {
   private failed = 0;
   private again = 0;
   private near = false;
+  /** Metres from the eye to the home's middle */
+  far = Infinity;
   /** 1 for an eye outside, 0 for one in there, and on its way between them after a doorstep */
   private out = 1;
   private then = 0;
@@ -218,6 +225,11 @@ export class HomeRooms {
   /** The light in its air, for furniture that can be moved (`air.lit(material)`); null while the rooms are not drawn. */
   get air(): HomeAir | null {
     return this.drawn?.air ?? null;
+  }
+
+  /** What shows of them through the windows, for an eye outside (world/roomBoxes.ts); null from within, from afar, or while they are not drawn. */
+  get baked(): BakedRooms | null {
+    return this.near && !this.room ? this.drawn?.into ?? null : null;
   }
 
   /** The room (x, y, z) in the world lies in, for whoever draws something there; null: in none of them, or they are not drawn. */
@@ -423,7 +435,8 @@ export class HomeRooms {
       panel.add(l.mesh);
     }
     for (const p of [...panes.doors, ...panes.sheets]) p.leaf.add(p.mesh);
-    this.drawn = { look, air, group, glassware, rooms, leaves: leaves.map((l) => l.mesh), panes, undo, head };
+    const boxes = head.areas.map((floors, i) => roomBoxes(floors, head.floors[i], head.seen[i][7]));
+    this.drawn = { look, air, group, glassware, rooms, leaves: leaves.map((l) => l.mesh), panes, undo, head, glimpses, boxes, into: { to: this.axes(head).invert(), boxes: [] } };
     this.sights = rooms.map((_, room) => ({ room, seen: false, shade: false }));
     if (this.deps.mirror && mirrors.list.length) {
       this.mirrors = mirrors;
@@ -486,7 +499,7 @@ export class HomeRooms {
       if (this.bytes || this.drawn || this.job) this.shut();
       return;
     }
-    const far = Math.hypot(eye.x - this.spec.at[0], eye.z - this.spec.at[1]);
+    const far = (this.far = Math.hypot(eye.x - this.spec.at[0], eye.z - this.spec.at[1]));
     if (!fine) {
       if (this.stop) this.stop.abort();
       this.drop();
@@ -524,6 +537,7 @@ export class HomeRooms {
     const inside = here >= 0;
     d.glimpses.stand(eye, p.x, p.z, here);
     const seen = roomsSeen(head.through, head.seen.map((s) => [s[0], s[2]]), here, p.x, p.z, this.spec.ajar, p.y);
+    d.into.boxes = inside ? [] : seen.flatMap((i) => d.boxes[i]);
     const { sun } = this.deps;
     const way = this.way.copy(sun.position).sub(sun.target.position).normalize();
     const share = Math.min(1, sun.intensity / WINTER_SUN) * (1 - night) * Math.max(0, way.dot(SUN)) ** 3;

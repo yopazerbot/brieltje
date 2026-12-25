@@ -17,6 +17,7 @@ import type { DoorSpec, FixtureSpec, PropSpec, Prism, Room } from './houseData';
 import { buildHouseMeshes } from './houseMeshes';
 import type { IndoorLight } from './indoorLight';
 import { loadProps } from './props';
+import type { BakedRooms } from './roomBoxes';
 import type { EndInside, WalkIn } from './walkIn';
 
 /**
@@ -207,6 +208,13 @@ export class Insides {
   get inRooms(): boolean {
     for (const { rooms } of this.lit.values()) if (rooms?.room) return true;
     return false;
+  }
+
+  /** The lit rooms that show through the windows of the home nearest an eye outside, or null (aoReach.ts). */
+  get lookedInto(): BakedRooms | null {
+    let nearest: HomeRooms | null = null;
+    for (const { rooms } of this.lit.values()) if (rooms?.baked && (!nearest || rooms.far < nearest.far)) nearest = rooms;
+    return nearest?.baked ?? null;
   }
 
   /** How far the eye opens in a home's lit rooms, beside the game's own `exposure` there (world/roomEyes.ts); 1 anywhere else. */

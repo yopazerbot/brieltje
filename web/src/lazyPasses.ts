@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { Pass } from 'three/addons/postprocessing/Pass.js';
 import type { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import type { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js';
+import type { BakedRooms } from './world/roomBoxes';
 import { warmEdges } from './world/warmShaders';
 
 /**
@@ -83,6 +84,7 @@ abstract class LazyPass<T extends Pass> extends Pass {
  */
 export class LazyAOPass extends LazyPass<GTAOPass> {
   opaque: { on: boolean } | null = null;
+  private sparing: ((rooms: BakedRooms | null) => void) | null = null;
   private full = 0;
   private part = 1;
 
@@ -97,8 +99,9 @@ export class LazyAOPass extends LazyPass<GTAOPass> {
 
   protected async make(): Promise<GTAOPass> {
     const { makeAO } = await import('./aoPass');
-    const { ao, opaque } = makeAO(this.renderer, this.scene, this.camera, this.target);
+    const { ao, opaque, spare } = makeAO(this.renderer, this.scene, this.camera, this.target);
     this.opaque = opaque;
+    this.sparing = spare;
     this.full = ao.blendIntensity;
     ao.blendIntensity *= this.part;
     return ao;
@@ -108,6 +111,11 @@ export class LazyAOPass extends LazyPass<GTAOPass> {
   soften(part: number, dt: number): void {
     this.part += (part - this.part) * Math.min(1, dt * 5);
     if (this.impl) this.impl.blendIntensity = this.full * this.part;
+  }
+
+  /** Each frame: the lit rooms you look into from outside; none is drawn in them (aoReach.ts). */
+  spare(rooms: BakedRooms | null): void {
+    this.sparing?.(rooms);
   }
 }
 
