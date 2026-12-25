@@ -9,7 +9,8 @@
 // runners: as fast as you nearly, and fragile. A zombie goes for the nearest player who fights
 // (Action or Paintball), round walls, fences, hedges and the parked cars, and into the houses after
 // them: up their stairs, through their doors (a closed one it shoves open) and through a pane that
-// was shot out. A distance field over the grid (makeNav) is worked out from the players a few times a
+// was shot out; and up on the roofs, by ladders, over gutters and across the rope bridges (shared/lofts.mjs,
+// shared/climbs.mjs; Horde.ride). A distance field over the grid (makeNav) is worked out from the players a few times a
 // second, and each zombie steps downhill on it. Close by, with a clear way, it walks straight at
 // them. Next to you it swipes (an attack you can step away from: the hit lands after a wind-up),
 // never through a wall or a floor. Every fifth wave brings big ones, slow and tough, who pound the
@@ -18,6 +19,9 @@
 //
 // Who is down waits for the end of the wave; when every player who fights is down at once, the
 // game is over (Horde.tick says so). The caller keeps the players' health and the messages.
+
+import { CLIMB, courseOf, offLine, onCourse } from './climbs.mjs';
+import { loftGrid } from './lofts.mjs';
 
 /** The four kinds of regular zombie (web/public/models/zombies.glb), then the big one. */
 export const VARIANTS = ['shirt', 'hoodie', 'overall', 'farmer'];
@@ -220,8 +224,13 @@ export const ZOMBIE = {
   lateGap: 0.015,
   lateGapLeast: 0.3,
   lateBigFrom: 15,
-  /** ms: out of every zombie's reach this long, a player is warned; this much longer, out of the wave */
+  /**
+   * ms: out of every zombie's reach this long, a player is warned; this much longer, out of the wave. On a single rope or
+   * the cable (the horde goes down and round) `ropeWarn`: over the longest of them and some, and whoever stops on one
+   * loses their balance long before (src/roofs/rope.ts).
+   */
   perchWarn: 2000,
+  ropeWarn: 26000,
   perchMs: 10000,
   /** ms: a door a zombie shoved counts as open this long (until the server's own word is back) */
   shoveMs: 1500,
@@ -235,6 +244,23 @@ export const ZOMBIE = {
   climb: 0.55,
   steep: 0.35,
   climbMs: 700,
+  /**
+   * On a ladder, over a gutter, across a bridge (shared/climbs.mjs): a zombie of `mountPace` m/s takes the time given there, a
+   * quicker one less, the least and most in `mountRate`; its hands lie long on a low edge too with a player within
+   * `mountNear` m of its top. It gets on within `mountFrom` m of its foot, and once it is one
+   * of those waiting there (`queueFrom` m) it stays in that line, unless the way round is `roundBy` m shorter than what
+   * is before it there: then it goes round, and for `roundMs` the line counts as long as it was with it. The rest of the horde counts
+   * who is on it and before it, and goes round where that is quicker. One that fell off gets up after `fallMs`.
+   */
+  mountPace: 1.2,
+  mountRate: [0.75, 1.5],
+  mountFrom: 0.45,
+  mountNear: 5,
+  queueFrom: 3.2,
+  wayPace: 1.3,
+  roundBy: 3,
+  roundMs: 15000,
+  fallMs: 900,
 };
 
 /** In the grids' unit (UNIT m): a step straight, one diagonal, and one more next to a wall. */
@@ -246,6 +272,11 @@ const STEP = 0.5;
 const LOW = 0.3;
 /** m of room a zombie needs over a floor */
 const HEAD = 1.75;
+/** m: the unit of how high the things that block sight are (nav.sees) */
+const OVER = 0.25;
+/** A climb (shared/climbs.mjs) in the grid's units: so many for each s it takes, as far as a zombie walks meanwhile, and at most this many */
+const PER_S = ZOMBIE.wayPace / UNIT;
+const WAY_MOST = 500;
 /** m: a player this far above or below a zombie's feet is within its swipe (not on a roof, nor a floor below) */
 const LEVEL_LO = -0.6;
 const LEVEL_HI = 2.1;
@@ -496,7 +527,7 @@ class HouseGrid {
  */
 function markOutdoors(prisms, bb, glassy, housed, height, g) {
   const C = ZOMBIE.cell;
-  const { x0, z0, nx, nz, block, tall } = g;
+  const { x0, z0, nx, nz, block, tall, over } = g;
   const cellAt = (x, z) => {
     const i = Math.floor((x - x0) / C);
     const j = Math.floor((z - z0) / C);
@@ -505,7 +536,9 @@ function markOutdoors(prisms, bb, glassy, housed, height, g) {
   const mark = (k, high) => {
     if (k < 0) return;
     block[k] = 1;
-    if (high) tall[k] = 1;
+    if (!high) return;
+    tall[k] = 1;
+    if (high > over[k]) over[k] = high;
   };
   for (let pi = 0; pi < prisms.length; pi++) {
     if (housed[pi]) continue;
@@ -516,7 +549,7 @@ function markOutdoors(prisms, bb, glassy, housed, height, g) {
     // Heights over the ground: a draped block (a hedge, a fence: `d`) follows the relief, a house stands at its middle's.
     const lift = p.d ? 0 : height(bb[o + 4], bb[o + 5]);
     if (p.y1 - lift < 0.4 || p.y0 - lift > 2.2) continue;
-    const high = !glassy[pi] && p.y1 - lift > 1.6;
+    const high = !glassy[pi] && p.y1 - lift > 1.6 ? Math.min(255, Math.ceil((p.y1 - lift) / OVER)) : 0;
     const i0 = Math.max(1, Math.floor((minX - x0) / C)), i1 = Math.min(nx - 2, Math.floor((maxX - x0) / C));
     const j0 = Math.max(1, Math.floor((minZ - z0) / C)), j1 = Math.min(nz - 2, Math.floor((maxZ - z0) / C));
     scan(p.p, x0, z0, C, i0, i1, j0, j1, (i, j) => mark(i * nz + j, high));
@@ -777,8 +810,9 @@ function houseLinks(fl, H, n, g, ground) {
  * Which open nodes join up (`region`: the same number), by a search from each one not yet numbered:
  * outdoors by the eight steps (`open`), across the seams into the houses and their links back.
  */
-function labelRegions(region, queue, N, n, isOpen, open, OFF, seamOf, seams, enabled, adjStart, ADJ) {
+function labelRegions(region, queue, N, n, isOpen, open, OFF, seamOf, seams, enabled, adjStart, ADJ, flag = null, extra = null) {
   region.fill(-1);
+  const M = n + adjStart.length - 1; // the roofs' nodes from here
   let label = 0;
   for (let k0 = 0; k0 < N; k0++) {
     if (region[k0] >= 0 || !isOpen(k0)) continue;
@@ -787,6 +821,14 @@ function labelRegions(region, queue, N, n, isOpen, open, OFF, seamOf, seams, ena
     region[k0] = label;
     while (head < tail) {
       const k = queue[head++];
+      if (flag && flag[k]) {
+        extra(k, (q) => {
+          if (region[q] >= 0) return;
+          region[q] = label;
+          queue[tail++] = q;
+        });
+      }
+      if (k >= M) continue;
       if (k < n) {
         for (let s = 0; s < 8; s++) {
           const q = k + OFF[s];
@@ -838,6 +880,10 @@ function labelRegions(region, queue, N, n, isOpen, open, OFF, seamOf, seams, ena
  *
  * The squares are the grid's nodes: those outdoors numbered as squares, the houses' after them.
  *
+ * With `lofts` (shared/lofts.mjs loftsAt) the floors on the roofs too, nodes of their own after the houses', and the climbs
+ * up to them ({ climbs }: shared/climbs.mjs): a zombie goes over a climb in the time it takes (Horde.climb), and counts it
+ * as that much further.
+ *
  * Made in two parts: what never changes for a place (navBase: the ground, the blocks, the houses' floors and their
  * links, everything but the cars), and on it the grid of one game (navOn: the cars where they stand, and what can be
  * walked and reached with them there). The same grid, square for square, as made in one go.
@@ -861,7 +907,7 @@ export function navBase(opts) {
  * returns the part made. Nothing in it is written after: every grid made on it (navOn) copies what it changes, so one
  * part serves any number of games at once.
  */
-export function* navBaseSteps({ prisms, height, base = 0, edge, areas = [], doors = [], shut = true, panes = 0 }) {
+export function* navBaseSteps({ prisms, height, base = 0, edge, areas = [], doors = [], shut = true, panes = 0, lofts = null }) {
   const C = ZOMBIE.cell;
   const x0 = Math.floor(edge.minX) - 1;
   const z0 = Math.floor(edge.minZ) - 1;
@@ -870,6 +916,7 @@ export function* navBaseSteps({ prisms, height, base = 0, edge, areas = [], door
   const n = nx * nz;
   const block = new Uint8Array(n);
   const tall = new Uint8Array(n);
+  const over = new Uint8Array(n); // how high the tall things in it are over the ground (OVER m each)
   const boxed = new Uint8Array(n); // in a house's grid instead
   const cellAt = (x, z) => {
     const i = Math.floor((x - x0) / C);
@@ -877,7 +924,7 @@ export function* navBaseSteps({ prisms, height, base = 0, edge, areas = [], door
     return i < 1 || j < 1 || i >= nx - 1 || j >= nz - 1 ? -1 : i * nz + j;
   };
   const ground = (x, z) => base + height(x, z);
-  const g = { x0, z0, nx, nz, block, tall };
+  const g = { x0, z0, nx, nz, block, tall, over };
 
   // The houses' grids, on the outdoor grid's lines (a square outdoors is in one whole or not at all).
   const H = new HouseGrid(areas, x0, z0, nx, nz);
@@ -907,6 +954,7 @@ export function* navBaseSteps({ prisms, height, base = 0, edge, areas = [], door
   const fl = houseFloors(ivs, H, ground, glassy, (c) => {
     const k = cellAt(H.colX(c), H.colZ(c));
     if (k >= 0) tall[k] = 1;
+    if (k >= 0 && !over[k]) over[k] = 40; // a house's wall: as high as a house
   });
   ivs = null;
   yield;
@@ -932,9 +980,33 @@ export function* navBaseSteps({ prisms, height, base = 0, edge, areas = [], door
     for (const q of fblk[v]) blkPane.push(q);
   }
   blkStart[m] = blkPane.length;
+  let roofs = null;
+  if (lofts) {
+    yield;
+    roofs = loftGrid(lofts, { x0, z0, nx, nz, n, m, H, FY, colStart: fl.colStart, block, enabled, edge, ground });
+  }
+  if (roofs) {
+    for (let q = 0; q < roofs.r; q++) {
+      const k = roofs.K[q];
+      const up = Math.floor((roofs.Y[q] - ground(x0 + (Math.floor(k / nz) + 0.5) * C, z0 + ((k % nz) + 0.5) * C)) / OVER);
+      if (tall[k] && over[k] === 40) over[k] = up; // a house's own roof: as high as it is
+      else if (tall[k] && up > over[k]) over[k] = Math.min(255, up);
+    }
+    // The climbs in time both ways; `track`: the line of someone on it, to tell a player there from one out of reach.
+    roofs.climbs = lofts.climbs.map((spec) => {
+      const rope = spec.kind === 'rope';
+      const up = rope ? null : courseOf(spec, true);
+      const bridge = spec.kind === 'bridge';
+      return {
+        spec, rope, big: !!spec.big, up, down: rope ? null : courseOf(spec, false), track: { line: [spec.a, ...(spec.line ?? [spec.e]), spec.b] },
+        // m between two on it, and s each one before you makes you wait
+        gap: bridge ? CLIMB.gapBridge : CLIMB.gap, each: rope ? 0 : bridge ? CLIMB.gapBridge / CLIMB.walk : spec.line ? CLIMB.gap / CLIMB.pace : up.time * 0.9,
+      };
+    });
+  }
   return Object.freeze({
-    prisms, height, base, panes, x0, z0, nx, nz, n, m, H, block, tall, boxed,
-    FY, FCOL, colStart: fl.colStart, colPrStart: fl.colPrStart, COLPR: fl.COLPR, inEdge, enabled, paned, blkStart, blkPane, links,
+    prisms, height, base, panes, x0, z0, nx, nz, n, m, H, block, tall, over, boxed,
+    FY, FCOL, colStart: fl.colStart, colPrStart: fl.colPrStart, COLPR: fl.COLPR, inEdge, enabled, paned, blkStart, blkPane, links, roofs,
   });
 }
 
@@ -983,7 +1055,7 @@ function carLinks(links, block, n) {
  * floors are open, the panes) is its own; `nb` is only read.
  */
 export function navOn(nb, boxes = []) {
-  const { prisms, height, panes, x0, z0, nx, nz, n, m, H, tall, boxed, FY, FCOL, colStart, colPrStart, COLPR, inEdge, paned, blkStart, blkPane } = nb;
+  const { prisms, height, panes, x0, z0, nx, nz, n, m, H, tall, over, boxed, FY, FCOL, colStart, colPrStart, COLPR, inEdge, paned, blkStart, blkPane, roofs: X } = nb;
   const C = ZOMBIE.cell;
   const F = ZOMBIE.fine;
   const block = nb.block.slice();
@@ -1002,7 +1074,8 @@ export function navOn(nb, boxes = []) {
   const areaAt = (x, z) => H.areaAt(x, z);
   markCars(boxes, { x0, z0, nx, nz, block });
   markNear(block, boxed, near, nx, nz);
-  const N = n + m;
+  const M = n + m; // the roofs' nodes from here (shared/lofts.mjs)
+  const N = M + (X ? X.r : 0);
   const enabled = nb.enabled.slice();
   const { adjStart, ADJ, ACOST, fnear, seams } = carLinks(nb.links, block, n);
   const seamOf = new Uint8Array(n);
@@ -1016,9 +1089,27 @@ export function navOn(nb, boxes = []) {
   const SIDE_A = Int32Array.from([0, 0, 0, 0, nz, nz, -nz, -nz]);
   const SIDE_B = Int32Array.from([0, 0, 0, 0, 1, -1, 1, -1]);
   const open = (k, s) => !block[k + OFF[s]] && (s < 4 || (!block[k + SIDE_A[s]] && !block[k + SIDE_B[s]]));
-  const isOpen = (q) => (q < n ? !block[q] : enabled[q - n] === 1);
-  /** Every node joined to node `k` (`fn(q)`). */
+  const isOpen = (q) => (q < n ? !block[q] : q >= M || enabled[q - n] === 1);
+  /** Per node: 1 it joins a roof's floor (each of those does), 2 a climb starts or ends there */
+  const flag = X ? new Uint8Array(N) : null;
+  /** The climbs of this game: { c (navBase's), a, b (their nodes), foot, head (where one stands for them), up, down (the grid's cost, with who is on it) }, and per node [{ w (its number), to, up }] */
+  const ways = [];
+  const wayAt = new Map();
+  /** The roofs' floors joined to node `k` on foot (`fn(q, cost)`). */
+  const lofty = (k, fn) => {
+    const row = k >= M ? k - M : X.rowOf.get(k);
+    for (let e = X.start[row]; e < X.start[row + 1]; e++) if (isOpen(X.to[e])) fn(X.to[e], X.cost[e]);
+  };
+  /** The highest of the roofs' floors in square `k` at most at height `y`, or -1. */
+  const loftIn = (k, y) => {
+    let best = -1;
+    for (let q = X.at[k] - 1; q >= 0 && q < X.r && X.K[q] === k && X.Y[q] <= y; q++) best = q;
+    return best;
+  };
+  /** Every node joined to node `k` on foot (`fn(q)`). */
   const around = (k, fn) => {
+    if (flag && flag[k] & 1) lofty(k, fn);
+    if (k >= M) return;
     if (k < n) {
       for (let s = 0; s < 8; s++) if (open(k, s)) fn(k + OFF[s]);
       if (seamOf[k]) for (const q of seams.get(k)) if (enabled[q - n]) fn(q);
@@ -1028,12 +1119,22 @@ export function navOn(nb, boxes = []) {
     for (let e = adjStart[v]; e < adjStart[v + 1]; e++) if (isOpen(ADJ[e])) fn(ADJ[e]);
   };
 
-  const buckets = Array.from({ length: 16 }, () => []);
-  const dist = new Uint16Array(N).fill(INF);
+  const buckets = Array.from({ length: X ? 512 : 16 }, () => []); // a climb costs up to WAY_MOST, a step no more than 10
+  let dist = new Uint16Array(N).fill(INF);
   // A distance counts only when stamped with the field's number: no clearing 160,000 squares each time.
-  const stamp = new Uint16Array(N);
+  let stamp = new Uint16Array(N);
   let epoch = 0;
   const at = (k) => (stamp[k] === epoch ? dist[k] : INF);
+  // The big ones' own field, over the climbs they fit on only: made once it is asked for.
+  let forBig = false;
+  let other = null;
+  const layer = (big) => {
+    if (big === forBig) return;
+    const was = { dist, stamp, epoch };
+    ({ dist, stamp, epoch } = other ?? { dist: new Uint16Array(N).fill(INF), stamp: new Uint16Array(N), epoch: 0 });
+    other = was;
+    forBig = big;
+  };
   const want = new Uint8Array(N);
   // Which open nodes join up: worked out once, and again after a pane breaks or is mended, so a spot
   // the players can't be reached from (a closed-off garden) is known without a field reaching it.
@@ -1045,29 +1146,89 @@ export function navOn(nb, boxes = []) {
     if (!regionsDirty) return;
     regionsDirty = false;
     version++;
-    labelRegions(region, queue, N, n, isOpen, open, OFF, seamOf, seams, enabled, adjStart, ADJ);
+    labelRegions(region, queue, N, n, isOpen, open, OFF, seamOf, seams, enabled, adjStart, ADJ, flag, (k, fn) => beyond(k, fn, false));
   };
-  regions();
+  /** What joins node `k` past the grid's own steps: roofs on foot, and the far ends of its climbs. */
+  const beyond = (k, fn, big) => {
+    if (flag[k] & 1) lofty(k, fn);
+    if (flag[k] & 2) for (const e of wayAt.get(k)) if (!big || ways[e.w].c.big) fn(e.to);
+  };
+  // As the big ones join up, without the climbs they don't fit on: worked out once it is asked for.
+  let bigRegion = null;
+  let bigVersion = -1;
+  const bigRegions = () => {
+    regions();
+    if (bigVersion === version) return;
+    bigVersion = version;
+    bigRegion ??= new Int32Array(N);
+    labelRegions(bigRegion, queue, N, n, isOpen, open, OFF, seamOf, seams, enabled, adjStart, ADJ, flag, (k, fn) => beyond(k, fn, true));
+  };
 
   /** The node at (x, z) in the column or square there (the highest floor at most `up` above y), or -1. */
   const locate = (x, y, z, up = 0.5) => {
     const c = colAt(x, z);
-    if (c >= 0) {
-      let best = -1;
-      for (let v = colStart[c]; v < colStart[c + 1]; v++) if (enabled[v] && FY[v] <= y + up && (best < 0 || FY[v] > FY[best])) best = v;
-      return best < 0 ? -1 : n + best;
+    let best = -1;
+    if (c >= 0) for (let v = colStart[c]; v < colStart[c + 1]; v++) if (enabled[v] && FY[v] <= y + up && (best < 0 || FY[v] > FY[best])) best = v;
+    const k = c >= 0 && !X ? -1 : cellAt(x, z);
+    if (X && k >= 0 && X.at[k] && y < Infinity) {
+      const q = loftIn(k, y + up);
+      if (q >= 0 && (best < 0 || X.Y[q] > FY[best])) return M + q;
     }
-    const k = cellAt(x, z);
+    if (c >= 0) return best < 0 ? -1 : n + best;
     return k >= 0 && !block[k] ? k : -1;
   };
-  const nodeY = (k, x, z) => (k < n ? ground(x ?? cx(k), z ?? cz(k)) : FY[k - n]);
-  const nodeX = (k) => (k < n ? cx(k) : colX(FCOL[k - n]));
-  const nodeZ = (k) => (k < n ? cz(k) : colZ(FCOL[k - n]));
-  const half = (k) => (k < n ? C / 2 : F / 2);
+  const nodeY = (k, x, z) => (k < n ? ground(x ?? cx(k), z ?? cz(k)) : k < M ? FY[k - n] : X.Y[k - M] + (x === undefined ? 0 : X.GX[k - M] * (x - nodeX(k)) + X.GZ[k - M] * (z - nodeZ(k))));
+  const nodeX = (k) => (k < n ? cx(k) : k < M ? colX(FCOL[k - n]) : cx(X.K[k - M]));
+  const nodeZ = (k) => (k < n ? cz(k) : k < M ? colZ(FCOL[k - n]) : cz(X.K[k - M]));
+  const half = (k) => (k < n || k >= M ? C / 2 : F / 2);
   // Places round a point, nearest first, to look for a floor a player can be reached from (seed).
   const RINGS = [];
   for (let a = -6; a <= 6; a++) for (let b = -6; b <= 6; b++) if (a * a + b * b <= 36) RINGS.push([a * F, b * F, Math.hypot(a, b) * F]);
   RINGS.sort((p, q) => p[2] - q[2]);
+
+  // The climbs, each from the open node at its foot to the one at its head (or the nearest within 0.6 m at its height). A
+  // car on its foot: this game goes without it.
+  if (X) {
+    for (const k of X.rowOf.keys()) flag[k] = 1;
+    flag.fill(1, M);
+    const end = ([x, y, z]) => {
+      for (const [dx, dz, d] of RINGS) {
+        if (d > 0.8) break;
+        const k = locate(x + dx, y, z + dz, 0.55);
+        if (k < 0 || Math.abs(nodeY(k, x + dx, z + dz) - y) > 0.6) continue;
+        // Where one stands for it: there, or the nearest place in that square.
+        const h = half(k) - 0.06, cx = nodeX(k), cz = nodeZ(k);
+        return { k, at: [Math.max(cx - h, Math.min(cx + h, x)), y, Math.max(cz - h, Math.min(cz + h, z))] };
+      }
+      return null;
+    };
+    const put = (k, e) => {
+      flag[k] |= 2;
+      if (!wayAt.has(k)) wayAt.set(k, []);
+      wayAt.get(k).push(e);
+    };
+    for (const c of X.climbs) {
+      if (c.rope) continue;
+      const a = end(c.spec.a), b = end(c.spec.b);
+      if (!a || !b || a.k === b.k) continue;
+      const w = ways.length;
+      ways.push({ c, a: a.k, b: b.k, foot: a.at, head: b.at, up: 0, down: 0 });
+      put(a.k, { w, to: b.k, up: true });
+      put(b.k, { w, to: a.k, up: false });
+    }
+  }
+  /** How long the climbs count for: each its time, and `busy(w)` s more for who is on it and before it. */
+  const measure = (busy = null) => {
+    const units = (s) => Math.max(8, Math.min(WAY_MOST, Math.round(s * PER_S)));
+    ways.forEach((q, w) => {
+      const more = busy ? busy[w] : 0;
+      q.up = units(q.c.up.time + more);
+      q.down = units(q.c.down.time + more);
+    });
+  };
+  measure();
+  regionsDirty = true;
+  regions();
 
   return {
     cell: C,
@@ -1075,6 +1236,10 @@ export function navOn(nb, boxes = []) {
     /** How many nodes, outdoors (the first) and in the houses. */
     nodes: N,
     outdoor: n,
+    /** The roofs' nodes start here (none without `lofts`), and the climbs up to them (see `way`). */
+    roof: M,
+    ways,
+    measure,
     /** The bare ground's height at (x, z). */
     ground,
     /** Whether a zombie can stand at (x, z) outdoors (not in a house's grid). */
@@ -1096,6 +1261,18 @@ export function navOn(nb, boxes = []) {
       for (let s = 1; s < steps; s++) {
         const k = cellAt(ax + ((bx - ax) * s) / steps, az + ((bz - az) * s) / steps);
         if (k < 0 || grid[k]) return false;
+      }
+      return true;
+    },
+    /** Whether nothing tall stands between two points ([x, y, z] each, heights and all): what someone on a roof sees, over the houses. */
+    sees(ax, ay, az, bx, by, bz) {
+      const steps = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / (C / 2)));
+      for (let s = 1; s < steps; s++) {
+        const t = s / steps;
+        const x = ax + (bx - ax) * t, z = az + (bz - az) * t;
+        const k = cellAt(x, z);
+        if (k < 0) return false;
+        if (tall[k] && ay + (by - ay) * t < ground(x, z) + over[k] * OVER) return false;
       }
       return true;
     },
@@ -1127,9 +1304,36 @@ export function navOn(nb, boxes = []) {
       }
       return null;
     },
-    /** From node `k`, the node at (x, z) if it is k's own square or one joined to it, else -1. */
+    /** From node `k`, the node at (x, z) if it is k's own square or one joined to it on foot, else -1. */
     step(k, x, z) {
       if (k < 0) return locate(x, Infinity, z);
+      if (k >= M) {
+        const c = cellAt(x, z);
+        if (c === X.K[k - M]) return k;
+        return this.onto(k, x, z, c);
+      }
+      const q = this.walked(k, x, z);
+      return q < 0 && flag && flag[k] & 1 ? this.onto(k, x, z, cellAt(x, z)) : q;
+    },
+    /** step() between a roof's floor and what joins it: from node `k` to (x, z), in square `c`. */
+    onto(k, x, z, c) {
+      const row = k >= M ? k - M : X.rowOf.get(k);
+      let col = -2;
+      for (let e = X.start[row]; e < X.start[row + 1]; e++) {
+        const q = X.to[e];
+        if (q >= M) {
+          if (X.K[q - M] === c) return q;
+        } else if (q < n) {
+          if (q === c && !block[q]) return q;
+        } else {
+          if (col === -2) col = colAt(x, z);
+          if (enabled[q - n] && FCOL[q - n] === col) return q;
+        }
+      }
+      return -1;
+    },
+    /** step() over the ground and in the houses. */
+    walked(k, x, z) {
       if (k < n) {
         const c = cellAt(x, z);
         if (c === k) return k;
@@ -1169,19 +1373,27 @@ export function navOn(nb, boxes = []) {
      * a step downhill from a node only looks at nodes settled before it, so the rest isn't needed
      * (with the zombies near the players, a fraction of the area). The houses' grids only when a source
      * or one of `until` is in one (else round them, as walls: most of the time nobody is inside, and
-     * their squares are four to a square outdoors).
+     * their squares are four to a square outdoors). The roofs and the climbs in the same way, only when a source or one of
+     * `until` is up there (and then the houses too: a way up may go through one). `big`: the big ones' own field.
      */
-    field(sources, until = null) {
+    field(sources, until = null, big = false) {
+      layer(big);
       if (++epoch > 0xfffe) {
         stamp.fill(0);
         epoch = 1;
       }
-      const max = Math.round(ZOMBIE.fieldReach / UNIT);
       let pending = 0;
       let wanted = 0;
       let houses = false;
+      let roofs = false;
       for (const k of sources) if (k >= n) houses = true;
       for (const k of until ?? []) if (k >= n) houses = true;
+      if (X && houses) {
+        for (const k of sources) if (k >= M) roofs = true;
+        for (const k of until ?? []) if (k >= M) roofs = true;
+      }
+      const max = Math.round((ZOMBIE.fieldReach * (roofs ? 1.4 : 1)) / UNIT);
+      const mask = roofs ? 511 : 15;
       for (const k of until ?? []) {
         if (k >= 0 && isOpen(k) && !want[k]) {
           want[k] = 1;
@@ -1197,7 +1409,7 @@ export function navOn(nb, boxes = []) {
       }
       let d = 0;
       for (; pending > 0 && d <= max && (until === null || wanted > 0); d++) {
-        const b = buckets[d & 15];
+        const b = buckets[d & mask];
         while (b.length) {
           const k = b.pop();
           pending--;
@@ -1205,6 +1417,37 @@ export function navOn(nb, boxes = []) {
           if (want[k]) {
             want[k] = 0;
             wanted--;
+          }
+          if (roofs && flag[k]) {
+            if (flag[k] & 1) {
+              const row = k >= M ? k - M : X.rowOf.get(k);
+              for (let e = X.start[row]; e < X.start[row + 1]; e++) {
+                const q = X.to[e];
+                if (!isOpen(q)) continue;
+                const nd = d + X.cost[e] + (q < n ? near[q] * 4 : q < M ? fnear[q - n] * 2 : 0);
+                if (nd < at(q)) {
+                  dist[q] = nd;
+                  stamp[q] = epoch;
+                  buckets[nd & mask].push(q);
+                  pending++;
+                }
+              }
+            }
+            if (flag[k] & 2) {
+              for (const e of wayAt.get(k)) {
+                const way = ways[e.w];
+                if (big && !way.c.big) continue;
+                // A zombie comes the other way over it: from its far end to here.
+                const nd = d + (e.up ? way.down : way.up);
+                if (nd < at(e.to)) {
+                  dist[e.to] = nd;
+                  stamp[e.to] = epoch;
+                  buckets[nd & mask].push(e.to);
+                  pending++;
+                }
+              }
+            }
+            if (k >= M) continue;
           }
           if (k < n) {
             for (let s = 0; s < 8; s++) {
@@ -1214,7 +1457,7 @@ export function navOn(nb, boxes = []) {
               if (nd < at(q)) {
                 dist[q] = nd;
                 stamp[q] = epoch;
-                buckets[nd & 15].push(q);
+                buckets[nd & mask].push(q);
                 pending++;
               }
             }
@@ -1225,7 +1468,7 @@ export function navOn(nb, boxes = []) {
               if (nd < at(q)) {
                 dist[q] = nd;
                 stamp[q] = epoch;
-                buckets[nd & 15].push(q);
+                buckets[nd & mask].push(q);
                 pending++;
               }
             }
@@ -1245,7 +1488,7 @@ export function navOn(nb, boxes = []) {
             if (nd < at(q)) {
               dist[q] = nd;
               stamp[q] = epoch;
-              buckets[nd & 15].push(q);
+              buckets[nd & mask].push(q);
               pending++;
             }
           }
@@ -1256,13 +1499,15 @@ export function navOn(nb, boxes = []) {
       if (wanted > 0) for (const k of until) if (k >= 0) want[k] = 0;
     },
     /** How far along the way (m) from node `k` to the nearest source of the last field; Infinity out of reach. */
-    distance(k) {
+    distance(k, big = false) {
+      layer(big);
       return k < 0 || at(k) === INF ? Infinity : at(k) * UNIT;
     },
-    /** The open region node `k` is in (-1 for none): two nodes in one are joined by a way. */
-    region(k) {
-      regions();
-      return k < 0 ? -1 : region[k];
+    /** The open region node `k` is in (-1 for none): two nodes in one are joined by a way (`big`: one the big ones fit on). */
+    region(k, big = false) {
+      if (big && flag) bigRegions();
+      else regions();
+      return k < 0 ? -1 : big && flag ? bigRegion[k] : region[k];
     },
     /** Counts up whenever the regions were worked out again (a pane broke or was mended). */
     get version() {
@@ -1273,9 +1518,34 @@ export function navOn(nb, boxes = []) {
       regions();
       return a >= 0 && b >= 0 && region[a] >= 0 && region[a] === region[b];
     },
-    /** The next node downhill from node `k` on the last field, or -1 (out of reach, or there). */
-    next(k) {
+    /** The climb that is the way on from node `k` on the last field ({ w: its number in `ways`, up }), or null: on foot. */
+    way(k, big = false) {
+      if (k < 0 || !flag || !(flag[k] & 2)) return null;
+      layer(big);
+      const d = at(k);
+      if (d === INF || d === 0) return null;
+      for (const e of wayAt.get(k)) {
+        const way = ways[e.w];
+        if ((!big || way.c.big) && at(e.to) !== INF && at(e.to) + (e.up ? way.up : way.down) <= d) return e;
+      }
+      return null;
+    },
+    /** The ladder, bridge or rope a player at (x, y, z) is on, with no floor under them: its climb (navBase's; `rope`: not for the horde) and its number in `ways` (-1), or null. */
+    wayBy(x, y, z) {
+      if (!X) return null;
+      let best = null;
+      let bd = 0.95;
+      for (const c of X.climbs) {
+        if (!c.spec.line) continue;
+        const d = Math.min(offLine(c.track, x, y, z), c.rope ? offLine(c.track, x, y + 2, z) : Infinity);
+        if (d < bd) [best, bd] = [c, d];
+      }
+      return best ? { c: best, w: ways.findIndex((q) => q.c === best) } : null;
+    },
+    /** The next node downhill on foot from node `k` on the last field, or -1 (out of reach, or there). */
+    next(k, big = false) {
       if (k < 0) return -1;
+      layer(big);
       let best = at(k);
       let to = -1;
       around(k, (q) => {
@@ -1299,10 +1569,22 @@ export function navOn(nb, boxes = []) {
       const len = Math.hypot(bx - ax, by - ay, bz - az);
       const steps = Math.max(1, Math.ceil(len / 0.1));
       const ka = cellAt(ax, az), kb = cellAt(bx, bz);
+      // By a roof: over it or under it, never through it, and what is tall only as high as it is.
+      const roofs = X && ka >= 0 && kb >= 0 && (X.at[ka] > 0 || X.at[kb] > 0);
+      let above = 0;
       for (let s = 1; s < steps; s++) {
         const t = s / steps;
         const x = ax + (bx - ax) * t, y = ay + (by - ay) * t, z = az + (bz - az) * t;
         const c = colAt(x, z);
+        if (roofs) {
+          const k = cellAt(x, z);
+          const q = k >= 0 && X.at[k] ? loftIn(k, Infinity) : -1;
+          const side = q < 0 ? 0 : y > nodeY(M + q, x, z) ? 1 : -1;
+          if (side && above && side !== above) return false;
+          if (side) above = side;
+          if (side > 0) continue;
+          if (c < 0 && k >= 0 && tall[k] && !boxed[k] && k !== ka && k !== kb && y > ground(x, z) + over[k] * OVER) continue;
+        }
         if (c < 0) {
           const k = cellAt(x, z);
           if (k >= 0 && tall[k] && !boxed[k] && k !== ka && k !== kb) return false;
@@ -1434,6 +1716,11 @@ export class Horde {
     this.spotRegions = null;
     this.spotVersion = -1;
     this.starved = 0;
+    /** Per climb of the grid (nav.ways): who is on it, the first on it first; and the s they and those who wait make it longer */
+    this.riders = (nav.ways ?? []).map(() => []);
+    this.busy = new Float32Array(this.riders.length);
+    /** Whether the big ones go by a field of their own now (someone is up where they don't fit) */
+    this.bigField = false;
     /** Whether runners came yet in this game (the first ones get a heads-up) */
     this.ran = false;
     /** The wave this game begins at (start) */
@@ -1453,6 +1740,7 @@ export class Horde {
     if (!Number.isInteger(wave) || wave < 1 || wave > MAX_ADMIN_WAVE || this.phase === 'over') return null;
     const ids = [...this.zombies.keys()];
     this.zombies.clear();
+    for (const l of this.riders) l.length = 0;
     this.seeds.clear();
     this.perch = Object.create(null);
     this.warned = Object.create(null);
@@ -1515,6 +1803,7 @@ export class Horde {
       for (const p of targets) {
         const s = this.seeds.get(p.name);
         if (s) from.push(s.node);
+        if (s?.far >= 0) from.push(s.far); // on a ladder or a bridge: from both its ends
       }
       // The zombies' nodes it waits for: not those further than the field reaches as the crow flies
       // (they can't be settled: the search would go on to its end), who head for the players straight.
@@ -1543,7 +1832,12 @@ export class Horde {
           if (d >= ZOMBIE.spawnMin + 1 && d <= far && joined.has(this.nav.region(this.spots[i].node))) up.push(this.spots[i].node);
         }
       }
+      if (this.riders.length) this.crowd(now);
       this.nav.field(from.length ? from : [this.homeNode], up);
+      if (this.riders.length) {
+        this.fieldBig(targets);
+        this.queue(now);
+      }
       this.perched(now, targets, ev);
       if (this.phase === 'wave' && targets.length) this.rehome(now, targets, ev);
       this.lookout(targets);
@@ -1656,8 +1950,116 @@ export class Horde {
     const fits = (k, x, z, gap) => joined(k) && (!gap || (gap <= ZOMBIE.attackFrom - 0.05 && nav.reach(x, nav.y(k, x, z) + 1.3, z, p.x, p.y + 1, p.z)));
     const s = nav.seed(p.x, p.y, p.z, fits);
     if (s) return { ...s, ok: true };
+    // On a ladder or a bridge: a zombie comes after them from either end of it. On a rope none does: they wait at its ends.
+    const on = nav.wayBy?.(p.x, p.y, p.z);
+    if (on) {
+      const { a, b } = on.w >= 0 ? nav.ways[on.w] : { a: nav.locate(...on.c.spec.a), b: nav.locate(...on.c.spec.b) };
+      const ends = [a, b].filter((k) => k >= 0 && joined(k));
+      if (ends.length) return { node: ends[0], far: ends[1] ?? -1, gap: 0, x: p.x, z: p.z, ok: on.w >= 0, on: on.w, ...(on.c.rope ? { rope: true } : {}) };
+    }
     const any = nav.seed(p.x, p.y, p.z, joined) ?? nav.seed(p.x, p.y, p.z);
     return any ? { ...any, ok: false } : null;
+  }
+
+  /** How much longer each climb counts now: who is on it and who waits for it, one after the other. */
+  crowd(now) {
+    const { ways } = this.nav;
+    this.riders.forEach((l, w) => (this.busy[w] = l.length));
+    for (const z of this.zombies.values()) {
+      if (z.act === 'down' || z.on) continue;
+      if (z.queue) this.busy[z.queue.w]++;
+      else if (z.round && now < z.round.until) this.busy[z.round.w]++;
+    }
+    for (let w = 0; w < ways.length; w++) this.busy[w] = Math.max(0, this.busy[w] - 1) * ways[w].c.each;
+    this.nav.measure(this.busy);
+  }
+
+  /**
+   * After each field: the climb each zombie is about to take, if one is a few steps ahead of it. Who stands in line for one
+   * already stays there, except those at the back of it for whom the way round is shorter: with all of them looking at
+   * the field alone, the whole line would turn round at once whenever another way got shorter, and back again.
+   */
+  queue(now) {
+    const nav = this.nav;
+    const lines = new Map();
+    for (const z of this.zombies.values()) {
+      if (z.act === 'down' || z.on || z.fall) continue;
+      const big = z.kind === BIG && this.bigField;
+      if (z.queue) {
+        const s = this.foot(z.queue), d = Math.hypot(s[0] - z.x, s[2] - z.z);
+        if (d < ZOMBIE.queueFrom && Math.abs(s[1] - z.y) < 1) {
+          const line = z.queue.w * 2 + (z.queue.up ? 1 : 0);
+          if (!lines.has(line)) lines.set(line, []);
+          lines.get(line).push([d, z]);
+          continue;
+        }
+        z.queue = null;
+      }
+      for (let k = z.node, n = 0; k >= 0 && n < 7; n++) {
+        const e = nav.way(k, big);
+        if (e) {
+          z.queue = { w: e.w, up: e.up };
+          break;
+        }
+        k = nav.next(k, big);
+      }
+    }
+    for (const [line, l] of lines) {
+      const w = line >> 1, up = (line & 1) === 1, { a, b, c } = nav.ways[w];
+      l.sort((p, q) => p[0] - q[0]);
+      l.forEach(([d, z], i) => {
+        const big = z.kind === BIG && this.bigField;
+        const wait = (this.riders[w].length + i) * c.each + (up ? c.up : c.down).time;
+        if (nav.distance(z.node, big) + ZOMBIE.roundBy >= d + wait * ZOMBIE.wayPace + nav.distance(up ? b : a, big)) return;
+        z.queue = null;
+        z.round = { w, until: now + ZOMBIE.roundMs };
+      });
+    }
+  }
+
+  /** Where one stands to get on a climb ([x, y, z]): at its foot, or at its head to go down. */
+  foot({ w, up }) {
+    const way = this.nav.ways[w];
+    return up ? way.foot : way.head;
+  }
+
+  /**
+   * The big ones fit on some climbs only (`big`: a low edge they haul themselves over). With a player up where no such way
+   * leads they go by a field of their own: to who they can get at, else to the feet of the climbs nearest that player,
+   * where they wait for them to come down.
+   */
+  fieldBig(targets) {
+    const nav = this.nav;
+    this.bigField = false;
+    const bigs = [];
+    for (const z of this.zombies.values()) if (z.kind === BIG && z.act !== 'down') bigs.push(z.node);
+    if (!bigs.length || !targets.some((p) => this.seeds.get(p.name)?.node >= nav.roof || this.seeds.get(p.name)?.on >= 0)) return;
+    const from = [];
+    for (const r of new Set(bigs.map((k) => nav.region(k, true)))) for (const p of targets) {
+      const s = this.seeds.get(p.name);
+      if (!s) continue;
+      if (nav.region(s.node, true) === r && !(s.on >= 0)) {
+        from.push(s.node);
+        continue;
+      }
+      const feet = [];
+      for (const { c, a, b } of nav.ways) for (const [k, at] of [[a, c.spec.a], [b, c.spec.b]]) if (nav.region(k, true) === r) feet.push([Math.hypot(at[0] - p.x, at[2] - p.z), k]);
+      feet.sort((f, g) => f[0] - g[0]);
+      for (const f of feet.slice(0, 3)) from.push(f[1]);
+    }
+    if (!from.length) return;
+    nav.field(from, bigs, true);
+    // One too far from that way up to know it: to the foot of a climb near it, for now.
+    const lost = bigs.filter((k) => nav.distance(k, true) === Infinity);
+    if (lost.length) {
+      for (const k of lost) {
+        const feet = nav.ways.flatMap(({ a, b }) => [a, b]).filter((q) => nav.region(q, true) === nav.region(k, true));
+        const off = (q) => Math.hypot(nav.px(q) - nav.px(k), nav.pz(q) - nav.pz(k));
+        if (feet.length) from.push(feet.reduce((p, q) => (off(q) < off(p) ? q : p)));
+      }
+      nav.field(from, bigs, true);
+    }
+    this.bigField = true;
   }
 
   /** Who stands out of every zombie's reach during a wave: warned after a moment, out of the wave if they stay. */
@@ -1672,10 +2074,11 @@ export class Horde {
         continue;
       }
       const since = (this.perch[p.name] ??= now);
-      if (!this.warned[p.name] && now - since >= ZOMBIE.perchWarn) {
-        this.warned[p.name] = true;
+      const warn = s?.rope ? ZOMBIE.ropeWarn : ZOMBIE.perchWarn;
+      if (!this.warned[p.name] && now - since >= warn) {
+        this.warned[p.name] = now;
         ev.push({ type: 'perch', name: p.name, ms: ZOMBIE.perchMs });
-      } else if (this.warned[p.name] && now - since >= ZOMBIE.perchWarn + ZOMBIE.perchMs) {
+      } else if (this.warned[p.name] && now - this.warned[p.name] >= ZOMBIE.perchMs) {
         delete this.perch[p.name];
         delete this.warned[p.name];
         ev.push({ type: 'perchOut', name: p.name });
@@ -1891,7 +2294,7 @@ export class Horde {
       const fair = (x, z) => {
         for (const p of targets) {
           const d = Math.hypot(p.x - x, p.z - z);
-          if (d < lo || (d < this.sight() && !(s.wood && d >= best) && nav.clear(x, z, p.x, p.z, true) && !(this.starved >= 20 && d > this.sight() - 10))) return false;
+          if (d < lo || (d < this.sight() && !(s.wood && d >= best) && this.inSight(p, x, nav.ground(x, z), z) && !(this.starved >= 20 && d > this.sight() - 10))) return false;
         }
         return true;
       };
@@ -1916,6 +2319,13 @@ export class Horde {
     return null;
   }
 
+  /** Whether nothing stands between player `p` and a zombie's place outdoors: over the houses, with one of them up on a roof. */
+  inSight(p, x, y, z) {
+    const nav = this.nav;
+    if (this.riders.length && (p.y - nav.ground(p.x, p.z) > 2.2 || y - nav.ground(x, z) > 2.2)) return nav.sees(p.x, p.y + 1.6, p.z, x, y + 1.2, z);
+    return nav.clear(x, z, p.x, p.z, true);
+  }
+
   /**
    * After each distance field: which zombies hurry (ZOMBIE.hurry), those further than hurryFrom along the way from every
    * player who fights and in nobody's sight (as far as sightFar; with a house between, through its walls as a swipe is).
@@ -1925,14 +2335,14 @@ export class Horde {
     for (const z of this.zombies.values()) {
       z.hurry = false;
       if (z.act === 'down' || !targets.length || this.phase !== 'wave') continue;
-      const way = nav.distance(z.node);
+      const way = nav.distance(z.node, z.kind === BIG && this.bigField);
       if (!(way > ZOMBIE.hurryFrom) || way === Infinity) continue;
       let seen = false;
       for (const p of targets) {
         const d = Math.hypot(p.x - z.x, p.z - z.z);
         if (d > ZOMBIE.sightFar) continue;
-        const inside = z.node >= nav.outdoor || nav.inHouse(p.x, p.z);
-        if (inside ? nav.reach(p.x, p.y + 1.6, p.z, z.x, z.y + 1.4, z.z) : nav.clear(p.x, p.z, z.x, z.z, true)) {
+        const inside = (z.node >= nav.outdoor && !(z.node >= nav.roof)) || (nav.inHouse(p.x, p.z) && !(this.seeds.get(p.name)?.node >= nav.roof));
+        if (inside ? nav.reach(p.x, p.y + 1.6, p.z, z.x, z.y + 1.4, z.z) : this.inSight(p, z.x, z.y, z.z)) {
           seen = true;
           break;
         }
@@ -1956,13 +2366,13 @@ export class Horde {
    */
   rehome(now, targets, ev) {
     for (const z of [...this.zombies.values()]) {
-      if (z.act === 'down' || this.nav.distance(z.node) < Infinity) {
+      if (z.act === 'down' || this.nav.distance(z.node, z.kind === BIG && this.bigField) < Infinity) {
         delete z.lostAt;
         continue;
       }
       z.lostAt ??= now;
       if (now - z.lostAt < ZOMBIE.lostMs) continue;
-      if (targets.some((p) => Math.hypot(p.x - z.x, p.z - z.z) < this.sight() && this.nav.clear(z.x, z.z, p.x, p.z, true))) continue;
+      if (z.on || z.fall || targets.some((p) => Math.hypot(p.x - z.x, p.z - z.z) < this.sight() && this.inSight(p, z.x, z.y, z.z))) continue;
       const at = this.pick(targets, true);
       if (!at) continue;
       const id = this.nextId++;
@@ -1979,13 +2389,16 @@ export class Horde {
 
   /** Every zombie that is up: a step towards the nearest player, or a swipe at them. */
   move(now, dt, targets, ev) {
-    const list = [...this.zombies.values()].filter((z) => z.act !== 'down');
+    if (this.riders.length) for (const z of this.zombies.values()) if (z.fall) this.falling(z, now, dt);
+    const list = [...this.zombies.values()].filter((z) => z.act !== 'down' && !z.fall);
     // Apart: two zombies in one another (on one floor) are pushed out (m/s), so a crowd spreads round its player.
     const push = new Map(list.map((z) => [z, { x: 0, z: 0 }]));
     for (let a = 0; a < list.length; a++) {
+      if (list[a].on) continue; // on a climb: one after the other there (ride)
       for (let b = a + 1; b < list.length; b++) {
         const p = list[a];
         const q = list[b];
+        if (q.on) continue;
         const r = (p.kind === BIG ? ZOMBIE.bigRadius : ZOMBIE.radius) + (q.kind === BIG ? ZOMBIE.bigRadius : ZOMBIE.radius);
         let dx = p.x - q.x;
         let dz = p.z - q.z;
@@ -1999,7 +2412,171 @@ export class Horde {
         push.get(q).z -= dz * f;
       }
     }
-    for (const z of list) this.step(z, now, dt, targets, push.get(z), ev);
+    for (const z of list) if (z.on) this.ride(z, now, dt, targets, ev); else this.step(z, now, dt, targets, push.get(z), ev);
+  }
+
+  /** The climb zombie `z` goes for from where it is ({ w, up }), or null: the way on, the one it waits by, the one its player hangs on. */
+  climbOf(z, tgt, big) {
+    const e = z.queue ?? this.nav.way(z.node, big);
+    if (e) return e;
+    const w = tgt ? this.seeds.get(tgt.name)?.on ?? -1 : -1;
+    if (w < 0 || (z.kind === BIG && !this.nav.ways[w].c.big)) return null;
+    for (const up of [true, false]) {
+      const s = this.foot({ w, up });
+      if (Math.hypot(s[0] - z.x, s[2] - z.z) < 1.6 && Math.abs(s[1] - z.y) < 0.8) return { w, up };
+    }
+    return null;
+  }
+
+  /** Whether there is room to get on climb `w`: nobody on it the other way, and the last one on it far enough along. */
+  room(w, up) {
+    const l = this.riders[w];
+    if (!l.length) return true;
+    const s = this.foot({ w, up }), gap = this.nav.ways[w].c.gap;
+    return l.every((q) => q.on.up === up && Math.hypot(q.x - s[0], q.y - s[1], q.z - s[2]) >= gap);
+  }
+
+  /**
+   * On a climb: from now on `ride` moves it. Its node is the one it is going to. Over a low edge it is up in a moment, but not
+   * beside one of the `targets` up there: they see its hands on that edge as long as on a gutter (`wait`).
+   */
+  mount(z, { w, up }, targets = []) {
+    const way = this.nav.ways[w], s = up ? way.c.spec.a : way.c.spec.b, [bx, by, bz] = way.c.spec.b;
+    const low = up && way.c.spec.e && !way.c.spec.line && way.c.spec.e[1] - way.c.spec.a[1] <= CLIMB.low;
+    const wait = low && targets.some((p) => Math.hypot(p.x - bx, p.z - bz) < ZOMBIE.mountNear && Math.abs(p.y - by) < LEVEL_HI) ? CLIMB.hold - CLIMB.brief : 0;
+    z.on = { w, up, t: 0, path: up ? way.c.up : way.c.down, phase: 'go', wait, from: [z.x - s[0], z.y - s[1], z.z - s[2]] };
+    z.queue = null;
+    z.node = up ? way.b : way.a;
+    this.riders[w].push(z);
+  }
+
+  /** Off it again (over it, or fallen). */
+  leave(z) {
+    const l = this.riders[z.on.w];
+    l.splice(l.indexOf(z), 1);
+    z.on = null;
+  }
+
+  /**
+   * A zombie on a climb: on along it in time (shared/climbs.mjs), as near as `gap` to the one before it. Whoever is on the
+   * same ladder within its reach it swipes at, and on a bridge whoever is before it; hauling itself over an edge it needs
+   * both hands.
+   */
+  ride(z, now, dt, targets, ev) {
+    const { on } = z;
+    const { c } = this.nav.ways[on.w];
+    if (z.act === 'hurt') {
+      z.speed = 0;
+      if (now < z.until) return;
+      z.act = 'walk';
+    }
+    const bridge = c.spec.kind === 'bridge';
+    let tgt = null, td = Infinity;
+    if (bridge || on.phase === 'climb') {
+      for (const p of targets) {
+        const d = Math.hypot(p.x - z.x, p.z - z.z), dy = p.y - z.y;
+        const same = this.seeds.get(p.name)?.on === on.w;
+        if (d < td && dy > LEVEL_LO - 0.3 && dy < LEVEL_HI && (same || (bridge && d <= ZOMBIE.reach && this.canHit(z, p)))) [tgt, td] = [p, d];
+      }
+    }
+    if (tgt) z.target = tgt.name;
+    if (z.act === 'attack') {
+      z.speed = 0;
+      if (!z.struck && now >= z.actAt + ZOMBIE.impact) {
+        z.struck = true;
+        if (tgt && td <= ZOMBIE.reach) this.hurt(tgt, z, z.damage, now, ev);
+      }
+      if (now >= z.until) z.act = 'walk';
+      return;
+    }
+    if (tgt && td <= ZOMBIE.attackFrom && now >= z.next) {
+      Object.assign(z, { act: 'attack', actAt: now, until: now + ZOMBIE.attackMs, struck: false, next: now + ZOMBIE.swipeEvery, speed: 0 });
+      return;
+    }
+    if (on.phase === 'hang' && on.wait > 0) {
+      on.wait -= dt;
+      z.speed = 0;
+      return;
+    }
+    // Its own pace on hands and feet; the hands over the edge and a fall take as long as they take.
+    const own = (z.top * (now < (z.alertUntil ?? 0) ? ZOMBIE.alert : 1) * (z.lame ? ZOMBIE.lame : 1)) / ZOMBIE.mountPace;
+    const rate = on.phase === 'hang' || on.phase === 'drop' || on.phase === 'land' ? 1 : Math.max(ZOMBIE.mountRate[0], Math.min(ZOMBIE.mountRate[1], own));
+    const t = Math.min(on.path.time, on.t + dt * rate);
+    onCourse(on.path, t, SPOT);
+    const fade = Math.max(0, 1 - t / 0.4);
+    const x = SPOT.x + on.from[0] * fade, y = SPOT.y + on.from[1] * fade, zz = SPOT.z + on.from[2] * fade;
+    for (const q of this.riders[on.w]) {
+      if (q === z) break; // those behind it
+      const d = Math.hypot(q.x - x, q.y - y, q.z - zz);
+      if (d < c.gap && d < Math.hypot(q.x - z.x, q.y - z.y, q.z - z.z)) {
+        z.speed = 0;
+        return;
+      }
+    }
+    // Someone stands in its way on the bridge: up to them and no further.
+    if (tgt && td < ZOMBIE.attackFrom * 0.8 && Math.hypot(tgt.x - x, tgt.z - zz) < td) {
+      z.speed = 0;
+      return;
+    }
+    z.speed = Math.hypot(x - z.x, y - z.y, zz - z.z) / Math.max(dt, 1e-3);
+    Object.assign(z, { x, y, z: zz, yaw: turn(z.yaw, SPOT.yaw, 7 * dt) });
+    on.t = t;
+    on.phase = SPOT.phase;
+    if (t < on.path.time) return;
+    this.leave(z);
+    const k = this.nav.locate(x, y, zz, 0.6);
+    if (k >= 0) z.node = k;
+    z.y = this.nav.y(z.node, x, zz);
+  }
+
+  /**
+   * Shot on a climb (Horde.hit): it lets go and falls straight down, to the foot of a ladder or a wall, or to what is under a
+   * bridge. Half over the edge already it holds on (beaten, it stays lying there); still on its feet, it stands there.
+   * True when it falls.
+   */
+  letGo(z, now) {
+    const { on } = z, nav = this.nav;
+    const { a, b, c, foot: at } = nav.ways[on.w];
+    const foot = c.spec.a;
+    const bridge = c.spec.kind === 'bridge';
+    const low = !bridge && z.y - foot[1] < 0.3, high = !bridge && !low && z.y >= nav.y(b, z.x, z.z) - 0.35;
+    if (high && z.act === 'hurt') return false;
+    this.leave(z);
+    if (low) {
+      z.node = nav.locate(z.x, z.y, z.z, 0.3);
+      if (z.node < 0) Object.assign(z, { node: a, x: at[0], z: at[2] });
+      z.y = nav.y(z.node, z.x, z.z);
+      return false;
+    }
+    if (high) {
+      z.node = b;
+      return false;
+    }
+    let to = { node: a, x: foot[0], z: foot[2] };
+    if (bridge) {
+      const k = nav.locate(z.x, z.y - 0.8, z.z, 0);
+      const y = k >= 0 ? nav.y(k, z.x, z.z) : nav.ground(z.x, z.z);
+      if (Math.abs(z.y - y) < 0.5) return false;
+      to = k >= 0 ? { node: k, x: z.x, z: z.z } : nav.seed(z.x, y, z.z) ?? { node: -1, x: z.x, z: z.z };
+    }
+    z.fall = { v: 0, high: z.y, y: to.node >= 0 ? nav.y(to.node, to.x, to.z) : nav.ground(to.x, to.z), x: to.x, z: to.z, x0: z.x, z0: z.z };
+    z.node = to.node;
+    z.speed = 0;
+    if (z.act === 'hurt') z.until = Infinity;
+    return true;
+  }
+
+  /** A zombie in the air (letGo): down as anything falls, out from the wall to where one stands; then it lies a moment. */
+  falling(z, now, dt) {
+    const f = z.fall;
+    f.v += 9.81 * dt;
+    z.y = Math.max(f.y, z.y - f.v * dt);
+    const k = f.high - f.y < 1e-3 ? 1 : (f.high - z.y) / (f.high - f.y);
+    z.x = f.x0 + (f.x - f.x0) * k;
+    z.z = f.z0 + (f.z - f.z0) * k;
+    if (z.y > f.y + 1e-3) return;
+    z.fall = null;
+    if (z.act === 'hurt') z.until = now + ZOMBIE.fallMs;
   }
 
   /** Whether zombie `z`'s swipe reaches player `p`: nothing between them (a wall, a floor, a whole pane, a shut door). */
@@ -2076,20 +2653,36 @@ export class Horde {
     // on the field, else towards them (or the house) as the crow flies.
     let gx = this.home.x;
     let gz = this.home.z;
-    const next = nav.next(z.node);
+    const lone = big && this.bigField; // by the big ones' own field
+    const next = nav.next(z.node, lone);
     // The way straight at them: outdoors at both ends the squares on the line (as ever, cheap), else
     // walked step by step from floor to floor (a stair, a doorway, no drop).
     let straight = false;
     if (tgt && td < ZOMBIE.straight) {
-      if (z.node < nav.outdoor && !nav.inHouse(tgt.x, tgt.z)) straight = nav.clear(z.x, z.z, tgt.x, tgt.z);
+      if (z.node < nav.outdoor && !nav.inHouse(tgt.x, tgt.z) && !(this.seeds.get(tgt.name)?.node >= nav.roof)) straight = nav.clear(z.x, z.z, tgt.x, tgt.z);
       else {
         const end = nav.walk(z.node, z.x, z.z, tgt.x, tgt.z);
         const dy = end >= 0 ? tgt.y - nav.y(end, tgt.x, tgt.z) : 0;
         straight = end >= 0 && dy > LEVEL_LO && dy < LEVEL_HI;
       }
     }
+    // On by a climb: to its foot, and onto it once there is room; else it waits there.
+    const climb = straight || !this.riders.length ? null : this.climbOf(z, tgt ?? any, lone);
+    let wait = false;
     if (straight) [gx, gz] = [tgt.x, tgt.z];
-    else if (next >= 0) [gx, gz] = [nav.px(next), nav.pz(next)];
+    else if (climb) {
+      const s = this.foot(climb);
+      [gx, gz] = [s[0], s[2]];
+      if (Math.hypot(gx - z.x, gz - z.z) < ZOMBIE.mountFrom) {
+        if (this.room(climb.w, climb.up)) return void this.mount(z, climb, targets);
+        wait = true;
+      }
+    } else if (next >= 0) [gx, gz] = [nav.px(next), nav.pz(next)];
+    else if (lone && nav.distance(z.node, true) < 1) {
+      // As near as a big one gets to who is up there: it waits below, looking up at them.
+      wait = true;
+      if (any) [gx, gz] = [any.x, any.z];
+    }
     else if (tgt ?? any) [gx, gz] = [(tgt ?? any).x, (tgt ?? any).z];
     // Outdoors, runners approach from alternate flanks, then close directly for the swipe.
     if (straight && tgt && z.kind === RUNNER && td > 3 && td < 12 && z.node < nav.outdoor && !nav.inHouse(tgt.x, tgt.z)) {
@@ -2115,7 +2708,7 @@ export class Horde {
         return;
       }
     }
-    const stop = can && td < (big ? ZOMBIE.bigFrom * 0.85 : ZOMBIE.attackFrom * 0.8);
+    const stop = wait || (can && td < (big ? ZOMBIE.bigFrom * 0.85 : ZOMBIE.attackFrom * 0.8));
     const want = dist > 0.05 ? Math.atan2(gx - z.x, gz - z.z) : z.yaw;
     z.yaw = turn(z.yaw, want, (big ? 1.6 : z.kind === RUNNER ? 5.5 : 3.2) * dt);
     // Slower while still turning round: it shuffles round, rather than sliding sideways. Slower in a
@@ -2201,13 +2794,16 @@ export class Horde {
     z.hp = Math.max(0, z.hp - amount);
     if (z.hp <= 0) {
       Object.assign(z, { act: 'down', downAt: now, speed: 0 });
+      if (z.on) this.letGo(z, now);
       this.beaten[by] = (this.beaten[by] ?? 0) + 1;
       return 'down';
     }
     const heavy = amount >= ZOMBIE.heavy;
     const steady = now < (z.steadyUntil ?? 0);
     if (flinch && (z.kind === BIG ? heavy && !steady : heavy || !steady)) {
-      Object.assign(z, { act: 'hurt', actAt: now, until: now + ZOMBIE.hurtMs, struck: true, steadyUntil: now + ZOMBIE.hurtMs + (z.kind === BIG ? ZOMBIE.bigSteady : ZOMBIE.steadyMs) });
+      Object.assign(z, { act: 'hurt', actAt: now, until: z.fall ? Infinity : now + ZOMBIE.hurtMs, struck: true, steadyUntil: now + ZOMBIE.hurtMs + (z.kind === BIG ? ZOMBIE.bigSteady : ZOMBIE.steadyMs) });
+      // Off a ladder or a wall it falls; on a bridge it holds on to the ropes.
+      if (z.on && this.nav.ways[z.on.w].c.spec.kind !== 'bridge') this.letGo(z, now);
     }
     if (flinch) z.dashTo = 0; // no lunge through a hit
     return 'hurt';
@@ -2231,6 +2827,9 @@ export class Horde {
     return out;
   }
 }
+
+/** Where a zombie is on its climb (Horde.ride), reused */
+const SPOT = { x: 0, y: 0, z: 0, yaw: 0, phase: '', k: 0 };
 
 /** The 8 m square a spot lies in, as a key (Horde.worn). */
 function square(x, z) {

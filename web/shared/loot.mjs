@@ -222,9 +222,13 @@ export class Loot {
   drop(z, now, last = false, fighters = [], rifled = false, wave = 0, lasered = false) {
     const out = [];
     // `side` m to its right, `ahead` m in front of it (a zombie walks along sin, cos of its yaw).
+    // Beaten on a ladder or a rope bridge: below it, where it comes down.
+    const at = z.fall ?? z;
     const leave = (kind, side, ahead = 0) => {
-      const x = z.x + side * Math.cos(z.yaw) + ahead * Math.sin(z.yaw), zz = z.z - side * Math.sin(z.yaw) + ahead * Math.cos(z.yaw);
-      out.push(this.put(kind, x, z.y, zz, now));
+      const x = at.x + side * Math.cos(z.yaw) + ahead * Math.sin(z.yaw), zz = at.z - side * Math.sin(z.yaw) + ahead * Math.cos(z.yaw);
+      // On a roof: on the slope beside it, neither in it nor over it.
+      const k = z.node >= this.nav.roof ? this.nav.locate(x, at.y + 0.5, zz, 0.3) : -1, y = k < 0 ? at.y : this.nav.y(k, x, zz);
+      out.push(this.put(kind, x, Math.abs(y - at.y) < 1 ? y : at.y, zz, now));
     };
     const big = z.kind === BIG;
     if (big) {

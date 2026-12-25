@@ -349,7 +349,7 @@ test('the server builds that grid at the church, with both cafés\' and the chur
   const g = game.zombieGround(arena);
   const ms = performance.now() - t0;
   assert.deepEqual(g.doors.map((d) => d.id).sort(), [...keet.doorIds, ...corner.doorIds, ...church.doorIds].sort());
-  assert.equal(g.nav.nodes, church0.nav.nodes);
+  assert.equal(g.nav.roof, church0.nav.nodes, 'that grid, with the roofs after it');
   assert.equal(g.doorOpen('keet-mid'), true, 'the door to the bar room stands open at the start');
   assert.equal(g.doorOpen('keet-front'), false);
   assert.ok(ms < 2000, `${ms.toFixed(0)} ms`);

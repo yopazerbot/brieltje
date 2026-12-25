@@ -57,6 +57,7 @@ import { stallBox, stallSpot } from '../shared/stall.mjs';
 import { cycleTime, DEFAULT_CHOICE, isChoice, newCycle, runOf, seasonCycle, skipCycle, SPEEDS, winterAt, withSpeed } from '../shared/moods.mjs';
 import { arenaEdge, arenaHome, arenaSpots, ARENAS, portalOf, villageGround } from '../shared/arenas.mjs';
 import { churchPrisms, makeChurch } from '../shared/church.mjs';
+import { loftsAt } from '../shared/lofts.mjs';
 import { roofwayPrisms } from '../shared/roofways.mjs';
 import { cafePrisms, makeCafe } from '../shared/sparrenhof.mjs';
 import { cornerPrisms, makeCornerCafe } from '../shared/cornerCafe.mjs';
@@ -183,6 +184,9 @@ const CHURCH_DATA = shared('church.json');
 const CHURCH = makeChurch(CHURCH_DATA, HOUSE.ground + TERRAIN.height(...CHURCH_DATA.origin));
 /** The scaffold, the stagings and the gangway of the ways over the roofs there: solid here as on the page. */
 const ROOFWAYS = roofwayPrisms(shared('roofways.json'));
+/** The floors on the roofs and the ways the zombies climb up to them, per Zombies place (tools/roofwalk.mjs) */
+const LOFTS = shared('lofts.json');
+const CLIMBS = shared('climbs.json');
 const CAFE_DATA = shared('sparrenhof.json');
 const HUTS_DATA = shared('tree_huts.json');
 /** The café Sparrenhof's blocks with its stairs to the roofs, in place of its plain block, and the tree huts (shared/sparrenhof.mjs) */
@@ -322,9 +326,10 @@ const NAVS = new NavCache(ARENAS, (arena) => (arena.center ? arena.id : 'party')
   const edge = arenaEdge(arena, BOUNDS);
   const height = (x, z) => TERRAIN.height(x, z);
   const village = arena.center ? villageGroundOf(arena, edge) : null; // the village's part, made once per place
+  const lofts = loftsAt(arena.id, LOFTS, CLIMBS);
   return village
-    ? { prisms: village.prisms, height: village.relief(height, HOUSE.ground), base: HOUSE.ground, edge, areas: village.areas, doors: village.doors, shut: false, panes: 0 }
-    : { prisms: [...ZOMBIE_PRISMS, ...zombieTrunks(HOUSE.surroundings?.trees ?? [], edge)], height, base: HOUSE.ground, edge, areas: HOUSE_AREAS, doors: HOUSE.doors, shut: false, panes: HOUSE.prisms.length };
+    ? { prisms: village.prisms, height: village.relief(height, HOUSE.ground), base: HOUSE.ground, edge, areas: village.areas, doors: village.doors, shut: false, panes: 0, lofts }
+    : { lofts, prisms: [...ZOMBIE_PRISMS, ...zombieTrunks(HOUSE.surroundings?.trees ?? [], edge)], height, base: HOUSE.ground, edge, areas: HOUSE_AREAS, doors: HOUSE.doors, shut: false, panes: HOUSE.prisms.length };
 }, (arena, spots) => arenaSpots(arena, spots, VILLAGE, CAFE));
 /** At the server's start (server.mjs): every place's kept part made over its first seconds, a few ms at a time. */
 export const warmZombieGrounds = (opts) => NAVS.warm(ARENAS, opts);

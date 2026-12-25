@@ -157,6 +157,10 @@ export interface Nav {
   nz: number;
   nodes: number;
   outdoor: number;
+  /** The first node on a roof (shared/lofts.mjs); `nodes` when the place has none */
+  roof: number;
+  /** The climbs of this game (shared/climbs.mjs), and the way there would be through more than one of them */
+  ways: { c: { spec: ClimbSpec }; a: number; b: number; foot: number[]; head: number[]; up: number; down: number }[];
   ground(x: number, z: number): number;
   walkable(x: number, z: number): boolean;
   inHouse(x: number, z: number): boolean;
@@ -191,6 +195,7 @@ export function makeNav(o: {
   doors?: DoorSpec[];
   shut?: boolean;
   panes?: number;
+  lofts?: Lofts | null;
 }): Nav;
 
 export type ZombieAct = 'walk' | 'attack' | 'hurt' | 'down';
@@ -227,6 +232,8 @@ export interface Zombie {
   alertUntil?: number;
   /** Shot in the legs: limps for good */
   lame?: boolean;
+  /** On a way up to a roof or down (its number in nav.ways), so many s along it */
+  on?: { w: number; up: boolean; t: number; phase: string } | null;
 }
 
 export interface HordePlayer {
@@ -276,5 +283,5 @@ export class Horde {
   noise(x: number, z: number, w: string, now: number, name?: string | null): number;
   lame(id: number): boolean;
   blast(x: number, z: number, radius: number, amount: number, by: string, now: number, y?: number | null): [number, 'down' | 'hurt'][];
-  reachOf(p: { x: number; y: number; z: number }): (Seed & { ok: boolean }) | null;
+  reachOf(p: { name?: string; x: number; y: number; z: number }): (Seed & { ok: boolean; rope?: boolean }) | null;
 }

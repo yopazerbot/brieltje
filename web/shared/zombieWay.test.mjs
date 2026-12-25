@@ -12,7 +12,9 @@ import { roofwayPrisms } from './roofways.mjs';
 import { makeCafe } from './sparrenhof.mjs';
 import { stallBox } from './stall.mjs';
 import { makeTerrain } from './terrain.mjs';
+import { makeCornerCafe } from './cornerCafe.mjs';
 import { Horde, makeNav, ZOMBIE } from './zombies.mjs';
+import { loftsAt } from './lofts.mjs';
 
 const read = (path) => JSON.parse(readFileSync(new URL(path, import.meta.url), 'utf8'));
 const house = read('../src/data/house_shell.json');
@@ -27,6 +29,8 @@ const bounds = loadBounds(read('./bounds.json'));
 const ways = roofwayPrisms(read('./roofways.json')); // what stands round the church square for the ways over its roofs
 const shell = read('../src/data/keet_shell.json');
 const keet = makeKeet(shell, read('../src/data/keet_rooms.json'));
+const cornerData = read('./corner_cafe.json');
+const corner = makeCornerCafe(cornerData, house.ground + height(...cornerData.origin));
 const { o, a } = shell.frame;
 const W = (u, v) => [o[0] + u * Math.cos(a) + v * Math.sin(a), o[1] - u * Math.sin(a) + v * Math.cos(a)];
 
@@ -34,8 +38,8 @@ const W = (u, v) => [o[0] + u * Math.cos(a) + v * Math.sin(a), o[1] - u * Math.s
 function grid(id) {
   const arena = arenaOf(id);
   const edge = arenaEdge(arena, bounds);
-  const g = villageGround(arena, edge, village, church, cafe, keet, null, id === 'church' ? ways : []);
-  const nav = makeNav({ prisms: g.prisms, height: g.relief(height, house.ground), base: house.ground, edge, boxes: [stallBox(id)].filter(Boolean), areas: g.areas, doors: g.doors, shut: false, panes: 0 });
+  const g = villageGround(arena, edge, village, church, cafe, keet, corner, id === 'church' ? ways : []);
+  const nav = makeNav({ prisms: g.prisms, height: g.relief(height, house.ground), base: house.ground, edge, boxes: [stallBox(id)].filter(Boolean), areas: g.areas, doors: g.doors, shut: false, panes: 0, lofts: loftsAt(id, read('./lofts.json'), read('./climbs.json')) });
   return { arena, nav, doors: g.doors, spots: arenaSpots(arena, nav.spawnSpots(), village, cafe) };
 }
 
@@ -99,24 +103,21 @@ test('the same from the café\'s toilet and from the square in front of the chur
   }
 });
 
-test('the ways over the roofs give nobody a base: what you can still get onto in a Zombies game the horde reaches, the rest is shut and out of reach', () => {
+test('the ways over the roofs give nobody a base: they are open in a Zombies game, and the horde reaches whatever they lead over', () => {
   const g = grid('church');
   const out = portalOf(g.arena).out;
   const horde = new Horde(g.nav, g.spots, { home: { x: out[0], z: out[1] }, doors: g.doors, doorOpen: () => true });
   const reached = (x, z, y) => !!horde.reachOf({ name: 'p', x, y, z })?.ok;
-  const walk = church.anchors.roof.y;
-  let [on, off] = [0, 0];
+  let high = 0;
   for (const b of ways) {
     const [x, z] = [0, 1].map((k) => b.p[0].reduce((n, q) => n + q[k], 0) / b.p[0].length);
     const up = b.y1 - house.ground - height(x, z);
-    // Bales, crates, the cable's tripod and block are climbed (1.6 m at most, src/player.ts MANTLE) and the steps on the church's
-    // roof walk stand open; a scaffold's floor or a staging on a ridge has no way up while its ladders are away.
-    const open = up < 1.6 || b.y1 > walk;
-    assert.equal(reached(x, z, b.y1), open, `${b.n} at ${x.toFixed(1)}, ${z.toFixed(1)}, ${up.toFixed(1)} m up`);
-    if (open) on++;
-    else off++;
+    // (A post, a rail: nothing to stand on.)
+    if (Math.min(...b.p[0].map(([px, pz], i, l) => Math.hypot(l[(i + 1) % l.length][0] - px, l[(i + 1) % l.length][1] - pz))) < 0.45) continue;
+    assert.ok(reached(x, z, b.y1), `${b.n} at ${x.toFixed(1)}, ${z.toFixed(1)}, ${up.toFixed(1)} m up`);
+    if (up > 3) high++;
   }
-  assert.ok(on > 8 && off > 20, `${on} in reach, ${off} out of it`);
+  assert.ok(high > 15, `${high} of them up on the roofs`);
   const data = read('./roofways.json');
   for (const l of data.ladders) if (l.foot[1] < 5.5) assert.ok(reached(l.foot[0], l.foot[2], l.foot[1]), `at the foot of ${l.id}`);
   for (const [x, z] of [[527, -757.4], [530.2, -756.1], [532.3, -755.3]]) assert.ok(reached(x, z, house.ground + height(x, z)), `by the cable's end at ${x}, ${z}`);

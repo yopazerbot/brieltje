@@ -3,7 +3,7 @@
 // (shared/zombies.mjs Horde), so a rule's change shows per player count before it goes live.
 //
 // The players stand where the server puts them at the start (round the house's outside start places, or round the
-// portal), or inside the café at the church (place `cafe`). Each is simple and follows its own seeded dice (--seed):
+// portal), inside the café at the church (place `cafe`), or up on the roof of the long house there (place `roofs`). Each is simple and follows its own seeded dice (--seed):
 // it looks for the nearest zombie it can see within 40 m, takes a moment to aim, fires the rifle in bursts at a
 // person's rate with a person's aim (fewer hits further off; a head shot now and then; a reload after 30 rounds),
 // steps back from a zombie that comes too close, and wanders a little round its start. A swipe takes its health; at 0
@@ -33,7 +33,7 @@
 //   wave     the wave the game ended in (the highest when --max-wave stopped it)
 //   tick     ms the horde's own step took on average (this computer; the server runs it 20 times a second per room)
 //
-//   cd web && node ../tools/dev/horde_sim.mjs [--places church,house,bungalow,sparrenhof,cafe] [--players 1,4,8,15]
+//   cd web && node ../tools/dev/horde_sim.mjs [--places church,house,bungalow,sparrenhof,cafe,roofs] [--players 1,4,8,15]
 //        [--seeds 3] [--seed 1] [--max-wave 30] [--skill 1] [--power 1] [--heal] [--end 7200] [--horde <path to a zombies.mjs>] [--json <file>] [--waves]
 // --horde: another version of the shared simulation to compare (for example main's: git show main:web/shared/zombies.mjs
 //   > <scratch>/zombies_main.mjs); the grid is always this checkout's. --skill: the players' aim, 1 an average group.
@@ -119,7 +119,7 @@ const RIFLE = { body: 26, head: 100, delay: 0.1, mag: 30, reload: 2.2 };
 
 /** Where the players start: as server/game.mjs gather, round the house's outside start places or the portal's way out. */
 function starts(place, nav, n, spots) {
-  const arena = arenaOf(place === 'cafe' ? 'church' : place);
+  const arena = arenaOf(place === 'cafe' || place === 'roofs' ? 'church' : place);
   let middles;
   if (place === 'cafe') {
     // Inside the café at the church: its ground floor's squares nearest the middle of it, joined to where zombies come
@@ -129,6 +129,15 @@ function starts(place, nav, n, spots) {
     fl.sort((a, b) => Math.hypot(a.x - 541, a.z + 716.5) - Math.hypot(b.x - 541, b.z + 716.5));
     const out = [];
     for (const f of fl) if (out.length < n && out.every((q) => Math.hypot(q.x - f.x, q.z - f.z) >= 0.8)) out.push({ x: f.x, z: f.z, y: f.y, node: f.node });
+    return Array.from({ length: n }, (_, i) => out[i % out.length]);
+  } else if (place === 'roofs') {
+    // On the long house's roof across the square, round the middle of it, at least 0.8 m apart.
+    const joined = new Set(spots.map((s) => nav.region(s.node))), out = [], up = [];
+    for (let k = nav.roof; k < nav.nodes; k++) {
+      const [x, z] = [nav.px(k), nav.pz(k)], d = Math.hypot(x - 511.5, z + 768.5);
+      if (d < 9 && nav.y(k) - nav.ground(x, z) > 4 && joined.has(nav.region(k))) up.push({ x, z, y: nav.y(k), node: k, d });
+    }
+    for (const q of up.sort((a, b) => a.d - b.d)) if (out.length < n && out.every((o) => Math.hypot(o.x - q.x, o.z - q.z) >= 0.8)) out.push(q);
     return Array.from({ length: n }, (_, i) => out[i % out.length]);
   } else if (place === 'house') middles = (SPAWNS.spawns ?? SPAWNS).filter((s) => s.team === 'house' && s.outside);
   else {
@@ -158,7 +167,7 @@ const mean = (a) => (a.length ? a.reduce((s, v) => s + v, 0) / a.length : NaN);
 
 /** One game at `place` with `n` players; its numbers per wave. */
 function run(place, n, seed) {
-  const arena = arenaOf(place === 'cafe' ? 'church' : place);
+  const arena = arenaOf(place === 'cafe' || place === 'roofs' ? 'church' : place);
   const ground = game.zombieGround(arena);
   const { nav, spots, home, doors } = ground;
   const open = new Map();
@@ -172,12 +181,13 @@ function run(place, n, seed) {
   const seesCache = new Map();
   const sees = (p, z) => {
     const d = Math.hypot(z.x - p.x, z.z - p.z);
-    if (d > RANGE || Math.abs(z.y - p.y) > 3) return false;
+    const high = Math.max(p.node, z.node) >= (nav.roof ?? Infinity); // over the edge of a roof, down into the street
+    if (d > RANGE || (!high && Math.abs(z.y - p.y) > 3)) return false;
     const key = p.name + ':' + z.id;
     const c = seesCache.get(key);
     if (c !== undefined) return c;
     const inside = p.node >= nav.outdoor || z.node >= nav.outdoor;
-    const v = inside ? nav.reach(p.x, p.y + 1.5, p.z, z.x, z.y + 1.2, z.z) : nav.clear(p.x, p.z, z.x, z.z, true);
+    const v = high ? nav.sees(p.x, p.y + 1.6, p.z, z.x, z.y + 1.1, z.z) : inside ? nav.reach(p.x, p.y + 1.5, p.z, z.x, z.y + 1.2, z.z) : nav.clear(p.x, p.z, z.x, z.z, true);
     seesCache.set(key, v);
     return v;
   };
