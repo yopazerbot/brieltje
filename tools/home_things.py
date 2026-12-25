@@ -903,7 +903,8 @@ def trailing_pot(k, drop=0.5, vines=8, seed=1, mat="ceramic", r=0.07, edge=None)
         k.sweep(pts, 0.0014, "leaf", sides=3)
         for j in range(1, len(pts)):
             b = rnd.uniform(0, 6.3)
-            k.leaf(pts[j], (math.cos(b), 0.1, math.sin(b)), rnd.uniform(0.03, 0.05), "leaf_pale" if j % 3 else "leaf", 0.4, 0.62)
+            z = math.sin(b) if not edge else -abs(math.sin(b))                 # before a board none grows back into it
+            k.leaf(pts[j], (math.cos(b), 0.1, z), rnd.uniform(0.03, 0.05), "leaf_pale" if j % 3 else "leaf", 0.4, 0.62)
     for i in range(12):
         b = i * 2.4
         k.leaf((0.4 * r * math.cos(b), top - 0.01, 0.4 * r * math.sin(b)), (math.cos(b), 0.7, math.sin(b)), 0.05, "leaf_pale", 0.4, 0.62)
