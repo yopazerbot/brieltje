@@ -21,6 +21,8 @@ export const STAIR = {
   fits: 14, keeps: 0.65,
   /** A riser: so much higher or lower (m) within one look. Less is a slope, more a ledge. */
   least: 0.05, most: 0.32,
+  /** The ground further from under them than this (m) is not what they walk on. */
+  under: 0.7,
   /** The foot from its ankle: to the heel, to the tip of the toes, half its width (m). */
   heel: 0.075, toes: 0.215, wide: 0.05,
   /** How far ahead of the body a foot comes down, walking and running, until one has (part of the stride of two steps). */
@@ -127,16 +129,19 @@ export class Stairs {
       const left = k ? (1 - Math.cos(k * d)) / k : 0;
       return ground(x + dx * ahead + dz * left, z + dz * ahead - dx * left, from);
     };
+    // On a rope between two roofs the world's ground is metres down: the steps there are not theirs.
+    const under = h(0, y);
+    if (Math.abs(under - y) > STAIR.under) return this.clear();
     if (s >= 0 && s < this.far && aside < 0.01 && along > 0.9999 && k === this.k) {
       while (this.at.length && this.at[0] < s - STAIR.back) this.at.shift(), this.up.shift();
       for (let i = 0; i < this.at.length; i++) this.at[i] -= s;
       this.far -= s;
-      this.base = h(0, y);
+      this.base = under;
     } else {
       this.at.length = this.up.length = 0;
       this.looks++;
       this.far = 0;
-      this.last = this.base = h(0, y);
+      this.last = this.base = under;
       this.scan(-1, 0, STAIR.back, this.base, h);
     }
     Object.assign(this, { x, z, dx, dz, k });

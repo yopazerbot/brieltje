@@ -33,6 +33,17 @@ test('flat ground, a slope and a wall are no stairs', () => {
   assert.equal(looked((x, z) => (z < -0.6 ? 1.2 : 0)).at.length, 0);
 });
 
+test('on a rope over a roof the steps far below are no stairs, and back on the floor it finds the next flight', () => {
+  const roof = (x, z) => (z < -0.4 ? -6.8 : -7), s = new Stairs();
+  s.look(0, 0, 0, -1, 0, 1.5, roof);
+  assert.equal(s.at.length, 0);
+  const g = flight(0.175, 0.28, 14);
+  s.look(0, 0, 0, -1, 0, 1.5, g);
+  assert.ok(s.at.length > 2);
+  s.look(0, -0.3, 0, -1, 0, 1.5, roof); // from the stairs onto the rope
+  assert.equal(s.at.length, 0);
+});
+
 test('it looks again only after some way or a turn, and straight on only at the new end', () => {
   let n = 0;
   const g = flight(0.175, 0.28, 14);
