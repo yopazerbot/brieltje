@@ -71,6 +71,7 @@ import { HorseRide } from './horseRide.mjs';
 import { CarSmash } from './carSmash.mjs';
 import { freeFight, shielded } from './carHits.mjs';
 import { CarBail } from './carBail.mjs';
+import { Falls } from './falls.mjs';
 import { CarPush } from './carPush.mjs';
 import { HeliCrash } from './heliCrash.mjs';
 import { smashPieces } from '../shared/smash.mjs';
@@ -536,6 +537,11 @@ export class Game {
   /** Jumping out of a moving car: the tumble and the car rolling on (server/carBail.mjs), made on first use. */
   get carBail() {
     return (this._carBail ??= new CarBail(this, { solids: SOLIDS, map: BOUNDS.map, carSpec, mono, ground: (x, z) => HOUSE.ground + TERRAIN.height(x, z) }));
+  }
+
+  /** What falling from a height costs (server/falls.mjs), made on first use. */
+  get falls() {
+    return (this._falls ??= new Falls(this, { prisms: SOLID_PRISMS, height: (x, z) => TERRAIN.height(x, z), base: HOUSE.ground }));
   }
 
   /** Cars that push each other (server/carPush.mjs), made on first use. */
@@ -1051,7 +1057,7 @@ export class Game {
     this.broadcastEvent({ t: 'clownhit', id: c.id, by: name, ms: CLOWNS.respawnSeconds * 1000, w }, c.brain, name);
   }
 
-  /** Health taken by a strongman (or a zombie, `by`): like damage(), but nobody scores the kill. */
+  /** Health taken by a strongman (or a zombie, a fall, `by`): like damage(), but nobody scores the kill. */
   npcDamage(targetName, target, amount, now, by = 'a strongman', from) {
     if (!target.alive || amount <= 0 || this.calm(target)) return;
     target.hp = Math.max(0, target.hp - amount);
@@ -1061,14 +1067,14 @@ export class Game {
     safely('npcDamage.police', () => this.police?.died(targetName, target)); // a death clears the heat (server/police.mjs)
     // In the Zombies game whoever goes down waits for the end of the wave (server/zombies.mjs revive).
     const zombies = this.modes.zombies;
-    target.respawnAt = zombies ? Infinity : now + RESPAWN_MS;
+    target.respawnAt = zombies ? Infinity : now + (this.modes.backMs ?? RESPAWN_MS); // Steal the flag: a little longer, as in damage()
     this.releaseCar(targetName);
     this.helis.release(targetName, now);
     this.releaseHorse(targetName);
     this.releaseBike(targetName);
     if (!target.guard) target.score.deaths++; // a flag game's guard counts for nothing (server/flagGuards.mjs)
     target.weapons = this.loadout(targetName, target); // dropped what they picked up
-    this.broadcastFrom({ t: 'kill', killer: by, victim: targetName, head: false, w: by === 'a strongman' ? 'strongman' : by === 'the brook spirit' ? 'spirit' : by === 'a crash' ? 'wreck' : 'zombie' }, target); // not to those it is hidden from (homeGate.hides)
+    this.broadcastFrom({ t: 'kill', killer: by, victim: targetName, head: false, w: by === 'a strongman' ? 'strongman' : by === 'the brook spirit' ? 'spirit' : by === 'a crash' ? 'wreck' : by === 'a fall' ? 'fall' : 'zombie' }, target); // not to those it is hidden from (homeGate.hides)
     if (!target.guard) this.stats(targetName, { deaths: 1 });
     this.broadcast({ t: 'scores', list: this.scoreList() });
     zombies?.downed(targetName);
@@ -1353,6 +1359,7 @@ export class Game {
       this.goals?.moved(name, prev, next, !free ? null : driving ? 'car' : bike ? 'bike' : !inCar && !mount ? 'foot' : null, { gapMs: secs * 1000, seek: free && !(inCar && !driving) }); // a car's passenger finds no gnome
       if (drop) this.dropCheck(player, now); // on the ground, or not coming down: the drop ends
       this.stampState(player, m.ct);
+      this.falls.moved(name, player, m, heli || next.flying ? 'air' : inCar || mount || bike || drop ? 'seat' : 'foot', now); // down from a height: what it costs
       if (driving) {
         const before = { x: car.x, y: car.y, z: car.z, yaw: car.yaw };
         Object.assign(car, { x: next.x, y: next.y, z: next.z, yaw: next.yaw, s: next.s });
@@ -3531,6 +3538,7 @@ export class Game {
   /** The server moved a player (respawn, portal, start place): their figure jumps there on the other pages. */
   moved(p) {
     p.warp = (p.warp + 1) & 3;
+    p.fallWatch?.reset(); // nor is it a fall
     p.stamp = Math.max(mono(), p.stamp + 1);
   }
 

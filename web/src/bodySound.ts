@@ -1,6 +1,7 @@
 import { footstep, type Surface } from './footsteps';
 import type { Part } from './handling';
 import { hands, ready } from './handlingSound';
+import { FALL, hardFall } from '../shared/falls.mjs';
 
 /**
  * What a body does, heard as it does it (25 Dec 2026). Measured in a new player's first minutes: crouching, standing up,
@@ -17,7 +18,7 @@ const LOUD = 0.34;
 export const act = (part: Part, loud = 1, at?: At, late = 0): (() => void) | null => hands([{ at: late, part }], LOUD * loud, at);
 
 /** Made ahead, so the first one doesn't cost a frame. */
-export const readyBody = (): void => ready(['leap', 'landing', 'crouch', 'rise', 'handle', 'belt', 'saddleUp', 'saddleOff', 'stand', 'standDown', 'halt', 'mapOut', 'mapAway']);
+export const readyBody = (): void => ready(['leap', 'landing', 'thud', 'huff', 'crouch', 'rise', 'handle', 'belt', 'saddleUp', 'saddleOff', 'stand', 'standDown', 'halt', 'mapOut', 'mapAway']);
 
 /** Off the ground: a foot pushes, your clothes go with you. */
 export function takeOff(on: Surface, at?: At): void {
@@ -31,6 +32,15 @@ export function touchDown(on: Surface, speed: number, at?: At): void {
   footstep(on, loud, at);
   footstep(on, loud * 0.75, at, 0.035 + Math.random() * 0.03);
   if (speed > 2.8 && on !== 'water' && on !== 'swim') act('landing', Math.min(1.7, 0.6 + (speed - 2.8) / 4), at);
+  fell(on, (speed * speed) / (2 * FALL.g), at);
+}
+
+/** From higher up than costs nothing (`m`, shared/falls.mjs): all your weight on what you land on, a hand after it, and the air it knocks out of you. */
+function fell(on: Surface, m: number, at?: At): void {
+  if (m <= FALL.free || on === 'water' || on === 'swim') return;
+  const hard = hardFall(m);
+  act(on === 'wood' ? 'boards' : on === 'metal' ? 'plate' : 'thud', 1.5 + 1.1 * hard, at);
+  act('huff', (at ? 0.3 : 0.45) + 0.45 * hard, at, 0.06);
 }
 
 /** Setting off from a stand: the foot that pushes, before the first step lands (0.4 s later). */

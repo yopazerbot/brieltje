@@ -39,7 +39,9 @@ interface Slide { at: number; slide: number; from: number; to: number; loud: num
 interface Cloth { at: number; cloth: number; loud: number }
 /** A hinge or wood that sticks and slips for `len` s, `from` to `to` times a second, ringing at `hz` */
 interface Creak { at: number; creak: number; from: number; to: number; hz: number; loud: number }
-type Made = Hit | Slide | Cloth | Creak;
+/** Air let out through the mouth for `breath` s: no voice in it */
+interface Breath { at: number; breath: number; loud: number }
+type Made = Hit | Slide | Cloth | Creak | Breath;
 
 /** Each thing the hands do to a gun: what sounds, from when it begins. `home`: s in at which it is where it goes. */
 export const PARTS = {
@@ -89,6 +91,11 @@ export const PARTS = {
   rise: { home: 0.1, made: [{ at: 0, cloth: 0.26, loud: 0.42 }] },
   leap: { home: 0.06, made: [{ at: 0, cloth: 0.2, loud: 0.6 }] },
   landing: { home: 0, made: [{ at: 0, hit: 'soft', loud: 1, low: 64 }, { at: 0.015, cloth: 0.2, loud: 0.5 }] },
+  /** Down from a height, a hand after your feet: on earth or stone, on boards, on a metal sheet; and the air it knocks out of you */
+  thud: { home: 0, made: [{ at: 0, hit: 'soft', loud: 0.95, low: 44 }, { at: 0.014, hit: 'soft', loud: 0.42, low: 71 }, { at: 0.02, cloth: 0.3, loud: 0.9 }, { at: 0.09, hit: 'soft', loud: 0.4, low: 92 }] },
+  boards: { home: 0, made: [{ at: 0, hit: 'leaf', loud: 0.9, low: 58 }, { at: 0.02, cloth: 0.28, loud: 0.8 }, { at: 0.03, creak: 0.12, from: 40, to: 70, hz: 540, loud: 0.2 }, { at: 0.09, hit: 'leaf', loud: 0.36 }] },
+  plate: { home: 0, made: [{ at: 0, hit: 'sheet', loud: 0.85, low: 52 }, { at: 0.02, cloth: 0.28, loud: 0.8 }, { at: 0.09, hit: 'sheet', loud: 0.34 }] },
+  huff: { home: 0, made: [{ at: 0, breath: 0.36, loud: 1 }] },
   /** Into a horse's saddle: the leather takes your weight; and off it */
   saddleUp: { home: 0.34, made: [{ at: 0, cloth: 0.3, loud: 0.5 }, { at: 0.1, slide: 0.22, from: 420, to: 640, loud: 0.5, rough: 1 }, { at: 0.34, hit: 'soft', loud: 0.5, low: 90 }, { at: 0.37, slide: 0.16, from: 700, to: 480, loud: 0.36, rough: 1 }, { at: 0.47, hit: 'steel', loud: 0.1 }] },
   saddleOff: { home: 0.1, made: [{ at: 0, slide: 0.2, from: 600, to: 430, loud: 0.45, rough: 1 }, { at: 0.08, cloth: 0.3, loud: 0.5 }, { at: 0.3, hit: 'steel', loud: 0.08 }] },
@@ -212,12 +219,19 @@ export function noise(part: Part, seed: number): Float32Array<ArrayBuffer> {
   const rand = row(seed + 1);
   for (let i = 0; i < 4; i++) rand();
   const tune = 0.95 + rand() * 0.1;
-  const len = Math.max(...made.map((m) => m.at + ('slide' in m ? m.slide + 0.01 : 'cloth' in m ? m.cloth + 0.01 : 'creak' in m ? m.creak + 0.05 : m.hit === 'tube' || m.hit === 'leaf' || m.hit === 'pane' || m.hit === 'sheet' ? 0.24 : 0.14)));
+  const len = Math.max(...made.map((m) => m.at + ('slide' in m ? m.slide + 0.01 : 'cloth' in m ? m.cloth + 0.01 : 'creak' in m ? m.creak + 0.05 : 'breath' in m ? m.breath + 0.01 : m.hit === 'tube' || m.hit === 'leaf' || m.hit === 'pane' || m.hit === 'sheet' ? 0.24 : 0.14)));
   const out = new Float32Array(Math.ceil(len * RATE));
   for (const m of made) {
     const from = Math.round(m.at * RATE);
     if ('hit' in m) strike(out, m, tune, rand);
     else if ('creak' in m) creaking(out, m, tune, rand);
+    else if ('breath' in m) {
+      // The throat's noise and the mouth's over it, both lower as the air goes: out at once, then ebbing away.
+      const air = (k: number) => Math.min(1, k * 11) * (1 - k) ** 1.6;
+      const to = from + Math.round(m.breath * RATE);
+      band(out, from, to, (k) => ({ f: 620 - 190 * k, q: 1.2, loud: m.loud * 0.7 * air(k) }), rand);
+      band(out, from, to, (k) => ({ f: 1800 - 560 * k, q: 0.9, loud: m.loud * 0.4 * air(k) }), rand);
+    }
     else if ('slide' in m) {
       // Faster towards its end; in teeth, it goes by jerks.
       let jerk = 1;

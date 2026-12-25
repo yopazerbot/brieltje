@@ -327,6 +327,31 @@ export class Effects {
     });
   }
 
+  /** Down from a height on `material`, `hard` 0..1 (shared/falls.mjs): a low ring of its dust, powder on snow; on wet ground hardly any. */
+  landed(at: THREE.Vector3, material: string | undefined, hard: number): void {
+    const snow = mood.snow > 0.4;
+    const kind = KIND[material ?? 'grass'] ?? 'dust';
+    const dust = color(snow ? '#eef2f6' : material ? DUST[material] ?? (kind === 'earth' ? '#8d7c5e' : '#cfc8bc') : '#a08d6b');
+    const dry = snow ? 1 : 1 - 0.85 * Math.min(1, mood.wet * 1.4);
+    const n = Math.round((7 + 15 * hard) * (snow ? 1.3 : dry));
+    const turn = Math.random() * 6.283;
+    for (let k = 0; k < n; k++) {
+      const s = this.at(at);
+      const a = turn + ((k + Math.random() * 0.6) / n) * 6.283;
+      const v = (1.1 + 1.6 * hard) * (0.55 + 0.6 * Math.random());
+      s.x += Math.cos(a) * 0.16;
+      s.y += 0.04;
+      s.z += Math.sin(a) * 0.16;
+      s.vx = Math.cos(a) * v;
+      s.vy = 0.12 + 0.3 * Math.random();
+      s.vz = Math.sin(a) * v;
+      Object.assign(s, { ground: at.y - 0.03, life: 0.7 + 0.8 * Math.random(), size0: 0.12, size1: 0.45 + 0.5 * hard, alpha: 0.2 + 0.14 * hard, cell: PARTICLE.puff, drag: 2.6, gravity: -0.04, spin: (Math.random() - 0.5) * 1.6 });
+      s.c0.copy(dust);
+      s.c1.copy(dust).multiplyScalar(0.92);
+      this.particles.spawn(s, false);
+    }
+  }
+
   /** One of your shots hit a surface: a hole and a burst (impact), or in paintball a splat where the paintball lands. */
   shot(point: THREE.Vector3, normal: THREE.Vector3, material: string, on?: THREE.Object3D, size = 1): void {
     if (!paintball.on || material === 'water') return this.impact(point, normal, material, on, size); // paint sinks

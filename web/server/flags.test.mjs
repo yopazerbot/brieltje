@@ -203,6 +203,30 @@ test('drop: the carrier down drops it where they fell; a teammate picks it up by
   assert.equal(s.flag().flags.blue.by, r2);
 });
 
+test('drop: a carrier who falls from too high drops it where they fell; nobody\'s tag, and back after the usual five seconds', () => {
+  const s = four();
+  const [r] = s.red;
+  s.onStand(r, 'blue');
+  s.tick();
+  const f = () => s.flag().flags.blue;
+  assert.equal(f().by, r);
+  const [x, z] = [s.stand('blue')[0] + 20, s.stand('blue')[1] + 5];
+  s.put(r, x, z, s.stand('blue')[2]);
+  s.tick();
+  const p = s.game.players.get(r);
+  p.protectedUntil = 0;
+  const mark = { t: s.now(), x, z, armed: true };
+  s.game.falls.land(r, p, { height: 14, marks: [mark, mark] }, s.now());
+  assert.equal(p.alive, false);
+  assert.equal(p.respawnAt, s.now() + BACK_MS);
+  s.tick();
+  assert.equal(f().at, 'ground');
+  assert.ok(Math.hypot(f().x - x, f().z - z) < 0.02);
+  assert.deepEqual(s.flag().tags, { blue: 0, red: 0 });
+  assert.equal(p.score.deaths, 1);
+  for (const n of s.blue) assert.equal(s.game.players.get(n).score.kills, 0);
+});
+
 test('drop: a carrier who leaves the game drops it where the server had them last', () => {
   const s = four();
   const [r] = s.red;

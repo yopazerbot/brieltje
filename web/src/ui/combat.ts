@@ -60,9 +60,12 @@ export class Combat {
   private roundLeft = 0;
   private respawnLeft = 0;
   private flash = 0;
+  /** s the health bar still shakes: a fall took some of it */
+  private jolt = 0;
   private marker = 0;
   private dirTime = 0;
   private feed: { el: HTMLElement; left: number }[] = [];
+  /** Who beat you, by the name shown; none: a fall did */
   private killer = '';
   private winner = '';
   /** Down in the Zombies game: back once the wave is beaten, not after a countdown (its line, or null) */
@@ -86,9 +89,12 @@ export class Combat {
   }
 
   private drawTitles(): void {
-    $('death-title').textContent = t(paintball.on ? 'paint.taggedBy' : 'combat.killedBy', { name: this.killer });
+    $('death-title').textContent = this.killer ? t(paintball.on ? 'paint.taggedBy' : 'combat.killedBy', { name: this.killer }) : t('combat.youFell');
     $('banner-title').textContent = this.winner === this.me ? t('combat.youWin') : t('combat.wins', { name: this.winner });
   }
+
+  /** Alone in free play your health shows too once it isn't whole: whether you play with it now (main.ts) */
+  counts: () => boolean = () => false;
 
   /** Health and the death screen show while you carry a weapon in multiplayer. */
   setActive(on: boolean): void {
@@ -128,10 +134,21 @@ export class Combat {
     }
   }
 
+  /**
+   * A fall took some of it (shared/falls.mjs): the bar drops and shakes. Nothing red over the picture and no flinch: nobody
+   * hit you, and the view, the dust and your breath have said it by then (main.ts fell).
+   */
+  fell(hp: number): void {
+    if (hp < this.hp) this.jolt = 0.4;
+    this.hp = Math.max(0, hp);
+    this.drawHealth();
+  }
+
+  /** You're out: `killer`, by the name shown; '' a fall. */
   died(killer: string, head: boolean): void {
     this.alive = false;
     this.hp = 0;
-    this.flash = 1;
+    this.flash = killer ? 1 : 0;
     this.respawnLeft = this.respawnSeconds;
     this.killer = killer;
     this.drawTitles();
@@ -202,6 +219,15 @@ export class Combat {
     line.className = mine ? 'kf me' : 'kf';
     const color = this.scores.find((s) => s.name === victim)?.color ?? '';
     line.append(span(zombie.charAt(0).toUpperCase() + zombie.slice(1)), span(` ${t(paintball.on ? 'paint.tagged' : 'z.feedCaught')} `, 'arrow'), span(mine ? t('paint.you') : victim, '', mine ? '' : color));
+    this.addLine(line, false);
+  }
+
+  /** Someone fell from too high: nobody's kill, so a line without a second name (`victim` '' or your own: you). */
+  tumbled(victim: string): void {
+    const mine = !victim || victim === this.me;
+    const line = document.createElement('div');
+    line.className = mine ? 'kf me' : 'kf';
+    line.append(span(mine ? t('combat.youFell') : t('combat.fell', { name: playerName(victim) })));
     this.addLine(line, false);
   }
 
@@ -278,8 +304,10 @@ export class Combat {
 
   tick(dt: number): void {
     this.flash = Math.max(0, this.flash - dt * 2.5);
+    this.jolt = Math.max(0, this.jolt - dt);
     $('health').classList.toggle('taking-hit', this.flash > .2 && this.alive);
-    $('damage').style.opacity = String(this.alive ? this.flash : Math.max(0.55, this.flash));
+    $('health').classList.toggle('jolted', this.jolt > 0);
+    $('damage').style.opacity = String(this.alive || !this.killer ? this.flash : Math.max(0.55, this.flash));
     this.dirTime = Math.max(0, this.dirTime - dt);
     $('hitdir').style.opacity = String(Math.min(1, this.dirTime));
     this.marker = Math.max(0, this.marker - dt);
@@ -307,10 +335,10 @@ export class Combat {
 
   private drawHealth(): void {
     const box = $('health');
-    box.classList.toggle('hidden', !this.active);
+    box.classList.toggle('hidden', !this.active && !(this.hp < 100 && this.counts()));
     box.classList.toggle('low', this.hp <= 34);
     $('hp-value').textContent = this.armor > 0 ? `${this.hp} +${this.armor}` : String(this.hp);
-    $('hp-fill').style.width = `${this.hp}%`;
+    $('hp-fill').style.width = $('hp-lost').style.width = `${this.hp}%`;
     $('hp-armor').style.width = `${Math.min(100, (this.armor / LOOT.armor) * 100)}%`;
   }
 

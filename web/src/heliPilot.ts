@@ -475,7 +475,7 @@ export class HeliPilot {
 
   /**
    * Together, out of a machine under fire too low for the canopy (or with the parachute rule off): the server is told
-   * `out` (always granted, any height: server/helis.mjs) and you drop from under its cabin as any fall (nobody is hurt by one).
+   * `out` (always granted, any height: server/helis.mjs) and you drop from under its cabin as any fall (out of a helicopter it costs nothing: server/falls.mjs).
    */
   private dropOut(m: Heli): boolean {
     if (this.piloting) m.leave();

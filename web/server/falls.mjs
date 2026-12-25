@@ -1,0 +1,111 @@
+// Falling from a roof costs health (Yoshi, 25 Dec 2026: "Make it possible to jump or fall from the roofs but take
+// proportional dammage"): nothing up to 3 m, then so much for every metre (shared/falls.mjs). Together the server works it
+// out, from the positions every page sends anyway: no message says "I fell", and no number of a page's is believed.
+//
+// - A fall is a way down along the curve of one, by the times in the messages (shared/falls.mjs FallWatch): a walk down a
+//   roof, a stair, a ladder or along a rope is none, nor is what a silence hid. In a seat, on a horse or a bike, in a drop or
+//   put somewhere it starts anew; let go of flying or out of a helicopter, the way down is free, as it was.
+// - What it lands on softens it, by the server's own blocks: half on a hedge or bales of straw, nothing in water out of your
+//   depth (feet well under the ground's own height: only a pond is that deep) or a swimming pool.
+// - Only whoever fights has health to lose: armed at some moment of the way down (putting the gun away in the air spares
+//   nobody), not on the school grounds, not just back, not in a party game or once a game shows its result.
+// - It is nobody's: no kill, no points, no assist. At nothing it goes as any other end (Game.npcDamage): three seconds, a
+//   flag game's five, or down until helped up in Zombies; the flag a carrier had lies where they fell (server/flags.mjs).
+//   One that leaves you standing is no fight's either (no hurtAt): it bars no seat, no parachute and no holster.
+//
+// Damage avoidance: a changed page can come down slowly, or say it hung in the air, and pay nothing, as it could always
+// stand in the air (the server knows no drawn roofs). It gains that and no more: it is in plain sight up there, it can hurt
+// nobody with a fall, and nothing here ever gives health.
+import { fallCost, FallWatch, softness } from '../shared/falls.mjs';
+
+/** m under the ground's own height from which feet are in deep water (world/water.ts: you float 1.8 m under a pond's bank; a ditch is 1 m deep) */
+const DEEP = 1.25;
+/** m a landing may be off the top of the block that softened it */
+const NEAR = 0.3;
+/** m/s across: faster than anyone runs, the admin's extremely fast walking, whose way down is no fall */
+const RUSH = 8;
+const CELL = 16;
+
+export class Falls {
+  /** `game`: the Game. `env`: `prisms` (the server's blocks), `height(x, z)` (the relief), `base` (m: the height it is over). */
+  constructor(game, env) {
+    this.game = game;
+    this.env = env;
+    /** What gives, by squares of CELL m: "i,j" -> blocks; made with the first fall that counts */
+    this.soft = null;
+  }
+
+  /**
+   * A state of `name` (`p`) as the server took it, after every check; `m`: as the page sent it. `how`: 'foot'; 'air' (flying,
+   * in a helicopter: the way down after it is free); 'seat' (a car, a saddle, a drop).
+   */
+  moved(name, p, m, how, now) {
+    const watch = (p.fallWatch ??= new FallWatch());
+    const s = p.state;
+    // The server held their way up or down back: its height is not where they were.
+    if (how !== 'foot' || !p.alive || Math.abs(s.y - m.y) > 0.02) return watch.reset(how === 'air');
+    const f = watch.feed(Number.isFinite(m.ct) ? m.ct : now, s.y, { t: now, x: s.x, z: s.z, armed: s.armed });
+    if (f) this.land(name, p, f, now);
+  }
+
+  /** Down from a fall (`f`, FallWatch.feed): what it costs. */
+  land(name, p, f, now) {
+    const g = this.game;
+    if (!f.marks.some((k) => k.armed) || now < (p.protectedUntil || 0) || !this.counts(p) || g.calm(p)) return;
+    const cost = fallCost(f.height, this.share(p.state));
+    if (cost <= 0 || (p.role === 'admin' && this.rushed(f.marks))) return;
+    p.fellAt = now; // the quiet before a team game mends them starts anew (server/wounds.mjs)
+    if (cost >= p.hp) return g.npcDamage(name, p, cost, now, 'a fall');
+    p.hp -= cost;
+    g.send(p.ws, { t: 'hurt', hp: p.hp, by: 'a fall' });
+  }
+
+  /** Whether anyone has health to lose now: free play, Zombies while it is played, a game of two sides being played; not who the host or an officer holds. */
+  counts(p) {
+    const g = this.game;
+    if (g.roundOver || g.lan?.holds(p) || g.police?.holds(p)) return false;
+    return !g.modes.active || !!g.modes.zombies || g.modes.teamMatch;
+  }
+
+  /** Whether they went across faster than anyone runs. */
+  rushed(marks) {
+    const a = marks[0], b = marks[marks.length - 1];
+    return Math.hypot(b.x - a.x, b.z - a.z) > (RUSH * Math.max(50, b.t - a.t)) / 1000;
+  }
+
+  /** What is left of a fall's cost where their feet are now ({ x, y, z }): 1 on anything hard. */
+  share({ x, y, z }) {
+    if (y < this.env.base + this.env.height(x, z) - DEEP) return softness('swim');
+    let share = 1;
+    for (const p of (this.soft ??= this.gather()).get(`${Math.floor(x / CELL)},${Math.floor(z / CELL)}`) ?? []) {
+      const top = p.y1 + (p.d ? this.env.height(x, z) : 0);
+      if (Math.abs(top - y) < NEAR && p.p.reduce((hit, ring) => (inside(x, z, ring) ? !hit : hit), false)) share = Math.min(share, softness(p.m));
+    }
+    return share;
+  }
+
+  gather() {
+    const grid = new Map();
+    for (const p of this.env.prisms) {
+      if (softness(p.m) === 1) continue;
+      const xs = p.p[0].map((v) => v[0]), zs = p.p[0].map((v) => v[1]);
+      for (let i = Math.floor(Math.min(...xs) / CELL); i <= Math.floor(Math.max(...xs) / CELL); i++) {
+        for (let j = Math.floor(Math.min(...zs) / CELL); j <= Math.floor(Math.max(...zs) / CELL); j++) {
+          const k = `${i},${j}`;
+          if (!grid.has(k)) grid.set(k, []);
+          grid.get(k).push(p);
+        }
+      }
+    }
+    return grid;
+  }
+}
+
+function inside(x, z, ring) {
+  let hit = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [ax, az] = ring[i], [bx, bz] = ring[j];
+    if (az > z !== bz > z && x < ((bx - ax) * (z - az)) / (bz - az) + ax) hit = !hit;
+  }
+  return hit;
+}

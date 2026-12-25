@@ -109,7 +109,8 @@ import { warmStreet } from './world/streetCar';
 import { STREET_KINDS } from '../shared/streetCars.mjs';
 import type { StreetNear } from './world/traffic';
 import { HeliPeople } from './world/heliPeople';
-import { dropFrom, dropSize, dropStart, HOME_DROP } from '../shared/parachute.mjs';
+import { DROP, dropFrom, dropSize, dropStart, HOME_DROP } from '../shared/parachute.mjs';
+import { FALL, fallCost, hardFall, softness } from '../shared/falls.mjs';
 import { netClock } from './net/track';
 import { runSteps } from './net/steps';
 import { linkMode } from './net/linkMode';
@@ -1876,8 +1877,9 @@ player.onStep = (speed) => {
   if (player.water) effects.splashes.step(player.x, player.z, player.water, speed, player.velocity.x, player.velocity.z); // world/splashes.ts
 };
 player.drawnStep = () => footCam.stepped;
-player.onLand = (speed) => {
+player.onLand = (speed, fallen) => {
   touchDown(surfaceOf(player.ground.mat), speed);
+  if (fallen > FALL.free) fell(fallen);
   const level = waterLevel(player.x, player.z); // a jump into the water (the ground under you is its floor)
   if (level !== null && (player.ground.mat === 'water' || player.ground.mat === 'swim')) effects.splashes.plunge(player.x, player.z, level, speed);
   weapon.land(speed);
@@ -1885,6 +1887,22 @@ player.onLand = (speed) => {
   // A drop you feel in your hands: from 4 m/s (about a metre) a short thump on the controller, heavier the harder.
   if (speed > 4) rumble(Math.min(1, (speed - 4) / 8), Math.min(0.6, speed / 15), Math.min(220, 60 + speed * 12));
 };
+/**
+ * Down from a height of `m` (shared/falls.mjs): the view knocked and the ground's dust, by how far it was. What it costs is the
+ * server's to say together ('hurt' and 'kill' by 'a fall': server/falls.mjs); alone it is counted here, for whoever fights.
+ */
+function fell(m: number): void {
+  const mat = player.ground.mat, share = softness(mat);
+  const hard = hardFall(m) * share;
+  sent.quick = performance.now() + 250;
+  if (share > 0) {
+    camWeight.quake(0.16 + 0.6 * hard);
+    effects.landed(new THREE.Vector3(player.x, player.feet, player.z), mat, hard);
+  }
+  if (!alone() || !combat.alive || !combat.counts() || schoolCalm(player.x, player.z)) return;
+  combat.fell(combat.hp - fallCost(m, share));
+  if (combat.hp <= 0) soloOut('');
+}
 player.onClimb = (mat) => handhold(surfaceOf(mat)); // onto a ledge or over a fence: your hands on it
 player.onJump = () => takeOff(surfaceOf(player.ground.mat));
 /** Your body on foot, heard (bodySound.ts): down on a knee and up again, and the push as you set off. */
@@ -1947,8 +1965,11 @@ Car.onFoot = () => (driving || riding ? avatars.obstacles() : [...avatars.obstac
 avatars.onAir = (at, speed) => {
   const ground = world.groundAt(at.x, at.z, at.y + 0.3, 0.6);
   if (ground.mat === 'trampoline') return; // its springs are heard (toys/toys.ts)
-  if (speed) touchDown(surfaceOf(ground.mat), speed, at);
-  else takeOff(surfaceOf(ground.mat), at);
+  if (speed) {
+    touchDown(surfaceOf(ground.mat), speed, at);
+    const m = (speed * speed) / (2 * FALL.g);
+    if (m > FALL.free && softness(ground.mat) > 0) effects.landed(at, ground.mat, hardFall(m) * softness(ground.mat)); // from a height: the ground's dust
+  } else takeOff(surfaceOf(ground.mat), at);
 };
 /** A saddle, yours or one within 16 m of you. */
 function saddle(what: 'horse' | 'bike', at: { x: number; y: number; z: number }, up: boolean, mine: boolean): void {
@@ -2049,6 +2070,7 @@ avatars.seatOf = (name) => carPeople.seat(name) ?? heliPeople.seat(name) ?? hors
 const chat = new Chat();
 chat.paused = () => menu.open; // T and Enter belong to the menu while it is open
 const combat = new Combat();
+combat.counts = () => weapon.enabled && !games.peaceful;
 const leaderboard = new Leaderboard();
 // The controller in the pause menu: the D-pad moves between the open page's controls, ✕ presses (src/ui/padNav.ts).
 const padNav = new PadNav(() => document.querySelector<HTMLElement>('#pause-panel [data-page]:not(.hidden)'));
@@ -2639,9 +2661,13 @@ clowns.onLand = (at, what) => {
 /** Alone, a strongman (or `who`) hurt you: your health goes down here; at nothing you're out for 3 seconds (back at `back`, on foot, if given). */
 function soloHurt(amount: number, who = t('char.strongman'), back?: { x: number; z: number; y: number; fx: number; fz: number }): void {
   combat.hurt(Math.max(0, combat.hp - amount));
-  if (combat.hp > 0) return;
+  if (combat.hp <= 0) soloOut(who, back);
+}
+/** Alone and at nothing, by `who` ('': a fall). */
+function soloOut(who: string, back?: { x: number; z: number; y: number; fx: number; fz: number }): void {
   combat.died(who, false);
-  combat.kill(who, t('char.you'), false, '');
+  if (who) combat.kill(who, t('char.you'), false, '');
+  else combat.tumbled('');
   setTimeout(() => {
     // In the Zombies game alone a fall is its end: it puts you back at its start, on the ground (stopSolo).
     if (!alone() || combat.alive || solo) return;
@@ -4096,6 +4122,10 @@ net.onMessage = (m: ServerMsg) => {
       break;
     case 'hurt':
       if (!finite(m.hp)) break;
+      if (m.by === 'a fall') { // felt as you landed (fell): the bar follows
+        combat.fell(m.hp);
+        break;
+      }
       blowFrom = m.from && finite(m.from.x) && finite(m.from.z) ? { x: m.from.x, z: m.from.z } : blowBy(m.by);
       combat.hurt(m.hp);
       blowFrom = undefined;
@@ -4118,11 +4148,12 @@ net.onMessage = (m: ServerMsg) => {
     case 'kill':
       // A zombie's in plain words ("A zombie caught Robin"); a player's as "killer weapon victim".
       if (m.killer === 'a zombie' || m.killer === 'a big zombie') combat.caught(m.victim, whoName(m.killer));
+      else if (m.killer === 'a fall') combat.tumbled(m.victim);
       else combat.kill(whoName(m.killer), isOfficerName(m.victim) ? playerName(m.victim) : m.victim, m.head, weaponName(m.w));
-      if (paintball.on && (m.victim === me?.username || !paintCount(m.victim))) paintedBy(m.victim, m.killer); // the shot that tagged them shows
+      if (paintball.on && m.killer !== 'a fall' && (m.victim === me?.username || !paintCount(m.victim))) paintedBy(m.victim, m.killer); // the shot that tagged them shows
       if (m.victim === me?.username) {
         footCam.flinch(blowBy(m.killer, m.w)); // and falls that way
-        combat.died(whoName(m.killer), m.head);
+        combat.died(m.killer === 'a fall' ? '' : whoName(m.killer), m.head);
         rumble(1, 1, 450);
         if (hitAngle(m.killer) !== null) combat.hitFrom(hitAngle(m.killer)!);
       }
@@ -4467,7 +4498,7 @@ function openMenu(tab?: string): void {
   leaderboard.refresh();
 }
 /** Your last state sent: when, what, and whether it had changed (see the end of the frame). */
-let sent = { at: -1e9, key: '', moved: true };
+let sent = { at: -1e9, key: '', moved: true, quick: 0 };
 let pickupWait = 0;
 menu.setGraphics(mode, quality, gpu);
 menu.onGraphics = (next) => {
@@ -5572,9 +5603,9 @@ renderer.setAnimationLoop((now: number) => {
       const state = { t: 'state', ...where, armed: weapon.enabled, w: weapon.current, ...(weapon.enabled && weapon.aimAmount > 0.6 ? { a: 1 } : {}), ...(weapon.enabled && weapon.reloadDone !== null ? { rl: 1 } : {}) }; // `a`: the gun at your eye, `rl` reloading: for how the others see you
       const key = JSON.stringify(state);
       const changed = key !== sent.key;
-      const every = changed || sent.moved ? 50 : 300;
+      const every = changed || sent.moved || now < sent.quick ? 50 : 300; // `quick`: just down from a height, so the server knows at once
       if (now - sent.at >= every - 4) {
-        sent = { at: Math.max(sent.at + every, now - 25), key, moved: changed }; // 20 a second on average at any frame rate
+        sent = { ...sent, at: Math.max(sent.at + every, now - 25), key, moved: changed }; // 20 a second on average at any frame rate
         net.send({ ...state, ct: Math.round(now) });
       }
     }

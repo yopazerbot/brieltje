@@ -461,6 +461,8 @@ interface Avatar {
   reloadAt: number;
   /** The most their feet have been over the ground since they left it (m); 0 on it */
   high: number;
+  /** The highest their feet were on this way through the air: how far they came down (roofs: the ground under them comes and goes) */
+  top: number;
   /** The gun last seen in their hands ('' none yet) */
   held: string;
   /** Out of sight (inside a home this page has no right to, the server says): not drawn, not hit, until a state comes */
@@ -803,7 +805,7 @@ export class Avatars {
     this.group.add(root);
     this.boxes = null;
     this.avatars.set(name, {
-      body, color, root, tag, track: new Track<PlayerSample>(ANGLES, JUMP), latest: null, killed: false, hiddenWarp: null, hiddenAt: 0, reloadAt: -1, high: 0, held: '',
+      body, color, root, tag, track: new Track<PlayerSample>(ANGLES, JUMP), latest: null, killed: false, hiddenWarp: null, hiddenAt: 0, reloadAt: -1, high: 0, top: 0, held: '',
       role: null, marks: [], speed: 0, forward: 0, side: 0, steps: 0, x: NaN, y: 0, z: 0, vy: 0, push: new THREE.Vector2(), want: new THREE.Vector2(),
     });
   }
@@ -1039,9 +1041,10 @@ export class Avatars {
       const high = alive && seen < 25 && !seat && !saddle && !slide && !ladder && !stair && !t.flying && !t.chute ? up : 0;
       if (high > 0.06) {
         if (!a.high && a.vy > 1) this.onAir(a.root.position, 0);
+        a.top = a.high ? Math.max(a.top, y) : y;
         a.high = Math.max(a.high, high);
       } else if (high < 0.03) {
-        if (a.high > 0.25) this.onAir(a.root.position, Math.sqrt(2 * 9.81 * a.high));
+        if (a.high > 0.25 && a.top - y > 0.1) this.onAir(a.root.position, Math.min(15.5, Math.sqrt(2 * 9.81 * (a.top - y)))); // no faster than anyone falls (shared/falls.mjs)
         a.high = 0;
       }
       const play = alive && !seat && !saddle && !slide ? rope ?? this.toy?.play.other(name, x, z, y, look, dt) ?? null : null; // at a game with a place of its own: the darts, the pool table (aimed the way they look)

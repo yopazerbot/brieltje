@@ -1,0 +1,259 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { Spring } from '../src/toys/spring.ts';
+import { FALL, FallWatch, fallCost, softness } from './falls.mjs';
+
+// What a fall costs and how the server tells one from a walk down (shared/falls.mjs). The page is a small model of the
+// game's own: pictures at any rate, no picture longer than 50 ms for what moves (main.ts), a position at most every 50 ms.
+
+/** A dice that throws the same every time. */
+const dice = (seed) => () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff);
+const G = 9.81;
+
+/**
+ * A page at `fps`, its pictures `uneven` (a share) longer or shorter: `move(dt, s)` moves `s` ({ y, vy }) on by a picture.
+ * Gives the positions it sends: { t, y }. `slow(n)`: picture n takes this many ms instead. `keep(n)`: message n is sent.
+ */
+function page(move, { fps = 60, uneven = 0, seconds = 8, seed = 7, slow = () => 0, keep = () => true, y = 0 } = {}) {
+  const rand = dice(seed);
+  const s = { y, vy: 0, done: false };
+  const out = [];
+  let now = 1000 + rand() * 40, at = 0, was = null, moved = false, sent = 0;
+  for (let n = 0; now < 1000 + seconds * 1000; n++) {
+    const ms = slow(n) || (1000 / fps) * (1 + uneven * (rand() * 2 - 1));
+    now += ms;
+    move(Math.min(ms / 1000, 0.05), s);
+    const key = Math.round(s.y * 100) / 100;
+    const changed = key !== was;
+    const every = changed || moved ? 50 : 300;
+    if (now - at >= every - 4) {
+      at = Math.max(at + every, now - 25);
+      moved = changed;
+      was = key;
+      if (keep(sent++)) out.push({ t: Math.round(now), y: key });
+    }
+  }
+  return out;
+}
+
+/** As the player's own way down (player.ts vertical): faster by gravity, never past FALL.top; on the ground at `floor(s)`. */
+const drops = (dt, s, floor = 0) => {
+  s.vy = Math.max(-FALL.top, s.vy - G * dt);
+  s.y += s.vy * dt;
+  if (s.y > floor || s.vy > 0) return false;
+  s.y = floor;
+  s.vy = 0;
+  return true;
+};
+/** Standing `wait` s at `from` m, then off the edge (`up` m/s: a jump), down to the ground and still there. */
+const off = (from, up = 0, wait = 0.6) => {
+  let t = 0, how = 'stands';
+  return (dt, s) => {
+    t += dt;
+    if (how === 'stands') {
+      s.y = from;
+      if (t >= wait) (how = 'falls'), (s.vy = up);
+    } else if (how === 'falls' && drops(dt, s)) how = 'down';
+  };
+};
+/** Every fall a watch sees in `list`. */
+const seen = (list, w = new FallWatch()) => list.map(({ t, y }) => w.feed(t, y)).filter(Boolean).map((f) => Math.round(f.height * 100) / 100);
+
+test('nothing up to 3 m, then in a straight line; soft ground takes a half, water and a trampoline all of it', () => {
+  assert.deepEqual([0.5, 2.9, 3, 5, 6, 9, 12].map((m) => fallCost(m)), [0, 0, 0, 22, 33, 66, 99]);
+  assert.ok(fallCost(12.1) >= 100);
+  assert.equal(fallCost(9, softness('hedge')), 33);
+  assert.equal(fallCost(20, softness('swim')), 0);
+  assert.equal(fallCost(20, softness('trampoline')), 0);
+  assert.equal(softness('brick'), 1);
+  assert.equal(softness(undefined), 1);
+});
+
+test('a fall is told to a few centimetres, whatever the page can draw a second', () => {
+  for (const fps of [240, 144, 90, 60, 50, 40, 30, 25, 20, 16, 12, 10]) {
+    for (const from of [3.5, 5, 6.4, 9, 12, 18, 30]) {
+      for (const seed of [3, 14, 159]) {
+        const got = seen(page(off(from), { fps, seed, seconds: 12 }));
+        assert.equal(got.length, 1, `${from} m at ${fps} a second: ${got}`);
+        assert.ok(Math.abs(got[0] - from) < 0.12, `${from} m at ${fps} a second: ${got[0]}`);
+      }
+    }
+  }
+});
+
+test('a jump off the edge counts from its highest point', () => {
+  const up = Math.sqrt(2 * G * 0.5);
+  for (const fps of [144, 60, 30, 16]) {
+    const [got] = seen(page(off(6, up), { fps }));
+    assert.ok(Math.abs(got - 6.5) < 0.12, `${fps}: ${got}`);
+  }
+});
+
+test('uneven pictures, and a slow one in the middle of the fall', () => {
+  let short = 0;
+  for (const fps of [120, 60, 40, 30, 22, 18, 14]) {
+    for (let seed = 1; seed <= 12; seed++) {
+      const got = seen(page(off(7), { fps, seed, uneven: 0.25, slow: (n) => (n === Math.round(fps * 1.1) ? 180 : 0), seconds: 10 }));
+      assert.ok(got.length <= 1, `${fps}, ${seed}: ${got}`);
+      const m = got[0] ?? 0;
+      assert.ok(m < 7.3, `never more than it was: ${fps}, ${seed}: ${m}`);
+      if (m < 6.7) short++;
+    }
+  }
+  assert.ok(short <= 8, `told short ${short} times of 84`);
+});
+
+test('few messages: a fall is still one', () => {
+  for (const every of [2, 3, 4]) {
+    for (const from of [6, 9]) {
+      const got = seen(page(off(from), { fps: 60, keep: (n) => n % every === 0 }));
+      assert.equal(got.length, 1, `one in ${every}, ${from} m: ${got}`);
+      assert.ok(Math.abs(got[0] - from) < 0.35, `one in ${every}: ${got[0]}`);
+    }
+  }
+});
+
+test('walking down is never a fall: roofs to 60 degrees at a sprint, stairs, ladders, few or late messages', () => {
+  const walks = {
+    'a roof of 30': (d) => d * Math.tan(Math.PI / 6), 'a roof of 45': (d) => d, 'a roof of 60': (d) => d * Math.tan(Math.PI / 3),
+    'a stair': (d) => Math.floor(d / 0.25) * 0.18, 'a steep stair': (d) => Math.floor(d / 0.2) * 0.22,
+    'a mansard': (d) => (d < 3 ? d * 0.45 : 1.35 + (d - 3) * 1.7),
+  };
+  for (const [name, down] of Object.entries(walks)) {
+    for (const pace of [1.4, 3.4, 4.55]) {
+      for (const fps of [144, 60, 30, 20, 13]) {
+        for (const every of [1, 2, 4, 7]) {
+          for (const seed of [2, 5]) {
+            let d = 0, t = 0;
+            const walk = (dt, s) => {
+              t += dt;
+              if (t > 0.5 && s.y > -11.9) d += pace * dt; // and stops dead at the bottom
+              s.y = Math.max(-12, -down(d));
+            };
+            const got = seen(page(walk, { fps, seed, seconds: 9, uneven: 0.15, keep: (n) => n % every === 0 }));
+            assert.ok(got.every((m) => m <= FALL.free), `${name}, ${pace} m/s, ${fps} a second, one in ${every}: ${got}`);
+          }
+        }
+      }
+    }
+  }
+});
+
+test('down a roof and off its edge: from the edge, not from the ridge', () => {
+  for (const fps of [144, 60, 30, 16]) {
+    let d = 0, falls = false;
+    const way = (dt, s) => {
+      if (falls) return void drops(dt, s);
+      d += 3.4 * dt;
+      s.y = 10 - d * Math.tan(Math.PI / 4.5); // 40 degrees
+      if (s.y < 6) (falls = true), (s.vy = 0);
+    };
+    const [got] = seen(page(way, { fps, y: 10 }));
+    assert.ok(Math.abs(got - 6) < 0.5, `${fps}: ${got}`);
+  }
+});
+
+test('landing on a slope and running on, and jumping again as you land, count as well', () => {
+  for (const fps of [144, 60, 30]) {
+    let falls = true, d = 0;
+    const slope = (dt, s) => {
+      if (falls) {
+        if (drops(dt, s, 8)) falls = false;
+      } else (d += 3.4 * dt), (s.y = Math.max(0, 8 - d * 0.7));
+    };
+    const [a] = seen(page(slope, { fps, y: 14 }));
+    assert.ok(Math.abs(a - 6) < 0.3, `onto a slope, ${fps}: ${a}`);
+    let jumps = 2;
+    const again = (dt, s) => {
+      if (s.y === 0 && s.vy === 0 && jumps < 1) return;
+      if (drops(dt, s) && jumps-- > 0) s.vy = 3.13;
+    };
+    const [b] = seen(page(again, { fps, y: 6 }));
+    assert.ok(Math.abs(b - 6) < 0.15, `jumping again, ${fps}: ${b}`);
+    // Onto a roof that goes up before them, and up it in little jumps, one begun some pictures after the landing.
+    for (const late of [0, 1, 2, 3]) {
+      let n = -1, x = 0;
+      const hop = (dt, s) => {
+        x += n < 0 ? 0 : 1.4 * dt;
+        if (!drops(dt, s, x * 1.2)) return;
+        if (n++ >= late) s.vy = 3.13;
+      };
+      const [c] = seen(page(hop, { fps, y: 6, seconds: 4 }));
+      assert.ok(Math.abs(c - 6) < 0.3, `up a slope in jumps, ${fps}, ${late}: ${c}`);
+    }
+  }
+});
+
+test('a silence never counts: neither a walk behind it nor what a fall hid in it', () => {
+  // Down 5 m of stairs while nothing came for a second and a half.
+  const w = new FallWatch();
+  assert.equal([[0, 10], [50, 10], [100, 9.9], [1600, 5], [1650, 5], [1700, 5]].map(([t, y]) => w.feed(t, y)).filter(Boolean).length, 0);
+  // A fall of 9 m whose first half never came: only what was seen of it.
+  const list = page(off(9), { fps: 60 });
+  const from = list.findIndex((p) => p.y < 8.9), to = list.findIndex((p) => p.y < 5);
+  const got = seen([...list.slice(0, from), ...list.slice(to)]);
+  assert.ok(got.every((m) => m < 5.6), `${got}`);
+});
+
+test('messages that come in one heap, by the time they came: no fall out of a walk', () => {
+  for (const seed of [1, 2, 3, 4, 5]) {
+    const rand = dice(seed);
+    const w = new FallWatch();
+    let t = 0, y = 12;
+    for (let k = 0; k < 200; k++) {
+      t += rand() < 0.1 ? 400 : 1 + Math.floor(rand() * 4);
+      y = Math.max(0, y - 0.12 - rand() * 0.1);
+      const f = w.feed(t, y);
+      assert.ok(!f || f.height <= FALL.free, `${JSON.stringify(f)}`);
+    }
+  }
+});
+
+test('put somewhere, out of a seat: anew from there; after flying the first way down is free', () => {
+  const list = page(off(8), { fps: 60 });
+  const half = list.findIndex((p) => p.y < 5);
+  const w = new FallWatch();
+  let got = list.map(({ t, y }, i) => (i === half && w.reset(), w.feed(t, y))).filter(Boolean);
+  assert.ok(got.every((f) => f.height < 5.1), 'from where they were put');
+  const f = new FallWatch();
+  got = list.map(({ t, y }, i) => (i === half && f.reset(true), f.feed(t, y))).filter(Boolean);
+  assert.equal(got.length, 0, 'let go of flying');
+  const next = page(off(8), { fps: 60 }).map((p) => ({ t: p.t + 20000, y: p.y }));
+  assert.equal(seen(next, f).length, 1, 'and the next one counts again');
+});
+
+test('what was kept with the positions comes along, from the edge to the ground', () => {
+  const w = new FallWatch();
+  const list = page(off(6), { fps: 60 });
+  const got = list.map(({ t, y }, i) => w.feed(t, y, i)).find(Boolean);
+  const first = list.findIndex((p) => p.y < 6), last = list.findIndex((p) => p.y === 0);
+  assert.ok(got.marks[0] <= first && got.marks.at(-1) >= last - 1, `${got.marks[0]}..${got.marks.at(-1)} for ${first}..${last}`);
+});
+
+test('a trampoline takes any fall, and throws you up again: nothing', () => {
+  for (const from of [5, 7, 9, 12]) {
+    for (const fps of [144, 60, 45, 30, 20]) {
+      for (const held of [false, true]) {
+        for (let seed = 1; seed <= 8; seed++) {
+          const mat = new Spring();
+          let t = 0, on = false;
+          const bounce = (dt, s) => {
+            t += dt;
+            if (t < 0.4 + seed * 0.013) return;
+            if (!on) {
+              const v = Math.max(-FALL.top, s.vy - G * dt);
+              if (!drops(dt, s, 0.9)) return;
+              on = true;
+              return mat.land(-v);
+            }
+            const out = mat.step(dt, held, false);
+            s.y = 0.9 - mat.y;
+            if (out > 0) (on = false), (s.y = 0.9), (s.vy = out);
+          };
+          const got = seen(page(bounce, { fps, seed, y: from, seconds: 5 }));
+          assert.ok(got.every((m) => m <= FALL.free), `${from} m, ${fps} a second, ${held}: ${got}`);
+        }
+      }
+    }
+  }
+});

@@ -275,7 +275,7 @@ export class Helis {
    * shared/parachute.mjs). The `heli` message that emptied
    * the seat has gone out first; then the jumper alone is told where the drop starts (`sy`: its height, the server's).
    * Its budgets hold from the first state (`jump`: no rise in the first moments either, game.mjs's state). True when
-   * it started; lower down they fall as a walker (nobody is hurt by a fall).
+   * it started; lower down they fall as a walker (the way down out of a helicopter costs nothing: server/falls.mjs).
    */
   chute(p, h, now) {
     const g = this.game;

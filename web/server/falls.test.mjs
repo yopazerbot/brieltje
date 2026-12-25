@@ -1,0 +1,287 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { Game } from './game.mjs';
+import { homeAt } from '../shared/homes.mjs';
+import { noShoot } from '../shared/zones.mjs';
+
+// Falling from a height (server/falls.mjs), from what a page sends and nothing else: its positions, at its own pace, over
+// the real server's checks. What it costs, on what it lands, who is spared, and how it goes at nothing.
+
+const G = 9.81;
+
+function setup() {
+  let clock = 1_960_000_000_000;
+  Date.now = () => clock;
+  const game = new Game({ session: () => null, store: { addStats: async () => {}, setMeta: async () => {} }, log: () => {} }, []);
+  for (const t of game.timers) clearInterval(t);
+  const sent = new Map();
+  const told = [];
+  game.broadcast = (m) => told.push(structuredClone(m));
+  game.broadcastFrom = (m) => told.push(structuredClone(m));
+  game.send = (ws, m) => sent.get(ws.name)?.push(structuredClone(m));
+  const { height, base } = game.falls.env;
+  const ground = (x, z) => base + height(x, z);
+  const env = game.bikeHits.env;
+  // Open ground, 12 m round it: no block the server knows, no home, no school.
+  let open = null;
+  for (let x = env.area.x0 + 20; x < env.area.x1 - 20 && !open; x += 13) {
+    for (let z = env.area.z0 + 20; z < env.area.z1 - 20 && !open; z += 13) {
+      if (env.map.inside(x, z) && !homeAt(x, z, ground(x, z) + 1) && !noShoot(x, z) && env.solids.boxFree(x, z, 0, 12, 12, ground(x, z) - 2, ground(x, z) + 30)) open = { x, z };
+    }
+  }
+  assert.ok(open, 'open ground somewhere');
+  const player = (name, over = {}) => {
+    const p = {
+      ws: { name, readyState: 1, OPEN: 1, send: () => {} }, key: `k-${name}`, role: 'player', alive: true, protectedUntil: 0, drop: null, warp: 0, stamp: 0, ctGap: null, ctAt: 0,
+      state: { x: open.x, y: ground(open.x, open.z), z: open.z, yaw: 0, pitch: 0, armed: true, flying: false, w: 'rifle', c: false },
+      weapons: new Set(['pistol', 'rifle']), nades: [0, 0], thrown: [], window: clock, msgs: 0, states: 0, others: 0, budget: 0.5, vbudget: 0.5, movedAt: clock,
+      hp: 100, score: { kills: 0, deaths: 0, points: 0 }, proto: 2, ...over,
+    };
+    sent.set(name, []);
+    game.players.set(name, p);
+    return p;
+  };
+  const send = (name, p, m) => {
+    p.window = clock;
+    p.msgs = p.states = p.others = 0;
+    game.handle(name, p, JSON.stringify(m));
+  };
+  let page = 5000; // the page's own clock
+  /** One position of theirs, `ms` after the one before, as their page sends it. */
+  const at = (name, p, x, y, z, more = {}, ms = 50) => {
+    clock += ms;
+    page += ms;
+    send(name, p, { t: 'state', x, y: Math.round(y * 100) / 100, z, yaw: 0, pitch: 0, armed: true, w: 'rifle', ct: Math.round(page), ...more });
+  };
+  /**
+   * `name` stands `m` m over `y` at (x, z), goes over the edge and falls, a position every `ms`; then stands there for a
+   * moment. `more(i)`: what else the i-th message says.
+   */
+  const fall = (name, p, m, { x = open.x, z = open.z, y = ground(x, z), ms = 50, more = () => ({}), before = () => {} } = {}) => {
+    Object.assign(p.state, { x, y: y + m, z });
+    Object.assign(p, { budget: 2, vbudget: 8, movedAt: clock });
+    p.fallWatch?.reset();
+    let i = 0;
+    for (; i < 5; i++) at(name, p, x, y + m, z, more(i), ms);
+    let v = 0, h = m;
+    while (h > 0) {
+      for (let t = 0; t < ms; t += 5) {
+        v = Math.min(15.5, v + G * 0.005);
+        h = Math.max(0, h - v * 0.005);
+      }
+      before(i, h);
+      at(name, p, x, y + h, z, more(i++), ms);
+    }
+    for (let k = 0; k < 5; k++) at(name, p, x, y, z, more(i++), ms);
+  };
+  return { game, sent, told, player, send, at, fall, open, ground, env, now: () => clock, wait: (ms) => ((clock += ms), (page += ms)) };
+}
+
+test('nothing to 3 m, then 11 for every metre; the page is told its health and that it was a fall', () => {
+  const s = setup();
+  for (const [m, hp] of [[1.5, 100], [2.9, 100], [5, 78], [6, 67], [9, 34], [11.5, 6]]) {
+    const p = s.player('ann');
+    s.fall('ann', p, m);
+    assert.ok(Math.abs(p.hp - hp) <= 1, `${m} m leaves ${p.hp}`);
+    const word = s.sent.get('ann').filter((q) => q.t === 'hurt');
+    assert.deepEqual(word, hp < 100 ? [{ t: 'hurt', hp: p.hp, by: 'a fall' }] : []);
+    assert.equal(p.hurtAt, undefined, 'no fight');
+  }
+  assert.equal(s.told.length, 0, 'nobody else hears of it');
+});
+
+test('at nothing: beaten, by a fall, nobody scores, back after three seconds', () => {
+  const s = setup();
+  const p = s.player('ann');
+  const bob = s.player('bob');
+  s.fall('ann', p, 14);
+  assert.equal(p.alive, false);
+  assert.equal(p.hp, 0);
+  assert.deepEqual(s.told.filter((m) => m.t === 'kill'), [{ t: 'kill', killer: 'a fall', victim: 'ann', head: false, w: 'fall' }]);
+  assert.equal(p.score.deaths, 1);
+  assert.deepEqual(bob.score, { kills: 0, deaths: 0, points: 0 });
+  assert.ok(p.respawnAt > s.now() && p.respawnAt <= s.now() + 3000);
+});
+
+test('the same with few messages, and with messages that all come at once after a silence', () => {
+  const s = setup();
+  for (const ms of [100, 200]) {
+    const p = s.player('ann');
+    s.fall('ann', p, 6, { ms });
+    assert.ok(Math.abs(p.hp - 67) <= 4, `one in ${ms} ms: ${p.hp}`);
+  }
+  // The page went on at its own pace, the network held everything back for 400 ms.
+  const p = s.player('ann');
+  const real = s.game.handle.bind(s.game);
+  const held = [];
+  let hold = false;
+  s.game.handle = (...a) => (hold ? held.push(a) : real(...a));
+  s.fall('ann', p, 8, { before: (i, h) => {
+    if (h < 6 && h > 3) hold = true;
+    else if (hold) {
+      hold = false;
+      for (const a of held.splice(0)) real(...a);
+    }
+  } });
+  assert.ok(Math.abs(p.hp - 45) <= 2, `held back: ${p.hp}`);
+});
+
+test('down the stairs, down a roof, down a ladder, at any pace of messages: nothing', () => {
+  const s = setup();
+  const g = s.ground(s.open.x, s.open.z);
+  for (const [name, y] of [['stairs', (d) => Math.floor(d / 0.25) * 0.18], ['a roof', (d) => d], ['a steep roof', (d) => d * 1.6]]) {
+    for (const ms of [50, 100, 200, 400]) {
+      const p = s.player('ann');
+      Object.assign(p.state, { y: g + 12 });
+      p.vbudget = 8;
+      for (let d = 0; y(d) < 12; d += (4.4 * ms) / 1000) s.at('ann', p, s.open.x + d, g + 12 - y(d), s.open.z, {}, ms);
+      for (let k = 0; k < 5; k++) s.at('ann', p, p.state.x, p.state.y, p.state.z, {}, ms);
+      assert.equal(p.hp, 100, `${name}, every ${ms} ms`);
+    }
+  }
+});
+
+test('a hedge and bales of straw take a half, deep water and a swimming pool all of it', () => {
+  const s = setup();
+  const spot = (want) => s.game.falls.env.prisms.filter((p) => want(p.m)).map((p) => {
+    const r = p.p[0];
+    const x = r.reduce((a, v) => a + v[0], 0) / r.length, z = r.reduce((a, v) => a + v[1], 0) / r.length;
+    return { x, z, y: p.y1 + (p.d ? s.game.falls.env.height(x, z) : 0), share: s.game.falls.share({ x, z, y: p.y1 + (p.d ? s.game.falls.env.height(x, z) : 0) }) };
+  }).find((q) => q.share < 1 && s.env.map.inside(q.x, q.z) && !homeAt(q.x, q.z, q.y + 0.5) && !homeAt(q.x, q.z, q.y + 9) && !noShoot(q.x, q.z));
+  for (const [m, hp] of [['nb_hedge', 67], ['hedge', 67], ['pool_water', 100]]) {
+    const q = spot((n) => n === m);
+    assert.ok(q, `${m} somewhere`);
+    const p = s.player('ann');
+    s.fall('ann', p, 9, q);
+    assert.ok(Math.abs(p.hp - hp) <= 1, `${m}: ${p.hp}`);
+  }
+  // Afloat in a pond: 1.8 m under its bank; on the bottom of a ditch 1 m under it.
+  for (const [deep, hp] of [[1.8, 100], [1, 34]]) {
+    const p = s.player('ann');
+    s.fall('ann', p, 9, { y: s.ground(s.open.x, s.open.z) - deep });
+    assert.ok(Math.abs(p.hp - hp) <= 1, `${deep} m under the ground's height: ${p.hp}`);
+  }
+});
+
+test('only who fights: exploring costs nothing, putting the gun away in the air does not help', () => {
+  const s = setup();
+  const p = s.player('ann');
+  s.fall('ann', p, 9, { more: () => ({ armed: false }) });
+  assert.equal(p.hp, 100);
+  s.fall('ann', p, 9, { more: (i) => ({ armed: i < 12 }) });
+  assert.ok(Math.abs(p.hp - 34) <= 1, `holstered on the way: ${p.hp}`);
+});
+
+test('just back, on the school grounds, in a party game, after the round, held by the host: spared', () => {
+  const s = setup();
+  const safe = s.player('ann', { protectedUntil: s.now() + 60_000 });
+  s.fall('ann', safe, 9);
+  assert.equal(safe.hp, 100, 'spawn protection');
+  const calm = s.game.calm;
+  s.game.calm = () => true;
+  const pupil = s.player('ann');
+  s.fall('ann', pupil, 9);
+  assert.equal(pupil.hp, 100, 'the school grounds');
+  s.game.calm = calm;
+  for (const state of [{ kind: 'hide', phase: 'seeking', until: Infinity, players: new Set(), seekers: new Set() }, { kind: 'teams', phase: 'done', until: Infinity, teams: {}, score: {} }]) {
+    s.game.modes.state = state;
+    const p = s.player('ann');
+    s.fall('ann', p, 9);
+    assert.equal(p.hp, 100, `${state.kind}, ${state.phase}`);
+  }
+  s.game.modes.state = { kind: 'free' };
+  s.game.roundOver = { winner: 'bob', until: Infinity };
+  const p = s.player('ann');
+  s.fall('ann', p, 9);
+  assert.equal(p.hp, 100, 'the round is over');
+});
+
+test('put somewhere on the way down it starts anew; after flying and out of a helicopter the way down is free', () => {
+  const s = setup();
+  let p = s.player('ann');
+  s.fall('ann', p, 9, { before: (i, h) => h < 6 && h > 5 && s.game.moved(p) });
+  assert.ok(p.hp >= 67, `from where they were put: ${p.hp}`);
+  s.game.rules.flying = true;
+  p = s.player('ann');
+  s.fall('ann', p, 9, { more: (i) => ({ flying: i < 5 }) });
+  assert.equal(p.hp, 100, 'let go of flying');
+  s.fall('ann', p, 6);
+  assert.ok(Math.abs(p.hp - 67) <= 1, `the next one counts: ${p.hp}`);
+  s.game.rules.flying = false;
+  p = s.player('ann');
+  s.fall('ann', p, 6, { more: () => ({ flying: true }) });
+  assert.ok(Math.abs(p.hp - 67) <= 1, `a page that says it flies, where nobody may: ${p.hp}`);
+  const of = s.game.helis.of.bind(s.game.helis);
+  let aboard = true;
+  s.game.helis.of = (n) => (aboard && n === 'ann' ? { id: 'heli', seats: [null, 'ann'], x: s.open.x, y: s.ground(s.open.x, s.open.z) + 9, z: s.open.z } : of(n));
+  p = s.player('ann');
+  s.fall('ann', p, 9, { before: () => (aboard = false) });
+  assert.equal(p.hp, 100, 'out of a helicopter');
+});
+
+test('in a parachute, on a horse, in a car: no fall; the admin walking extremely fast neither, on foot as anyone', () => {
+  const s = setup();
+  let p = s.player('ann');
+  const now = s.now();
+  p.drop = { from: now, until: now + 60_000, top: 1e9, rise: 1, markY: 1e9, markAt: now + 1e6, low: 0 };
+  s.fall('ann', p, 12, { more: () => ({ pc: 1 }) });
+  assert.equal(p.hp, 100, 'a drop');
+  for (const seat of ['carOf', 'horseOf']) {
+    const was = s.game[seat];
+    s.game[seat] = (n) => (n === 'ann' ? { id: 'x', driver: null, rider: 'bob', x: s.open.x, y: 0, z: s.open.z, seats: [] } : null);
+    s.game.carSeats.pin = s.game.horseRide.pin = () => {};
+    p = s.player('ann');
+    s.fall('ann', p, 12);
+    assert.equal(p.hp, 100, seat);
+    s.game[seat] = was;
+  }
+  p = s.player('ann', { role: 'admin' });
+  s.fall('ann', p, 6);
+  assert.ok(Math.abs(p.hp - 67) <= 1, `the admin: ${p.hp}`);
+  p = s.player('ann', { role: 'admin' });
+  let x = s.open.x;
+  const at = s.game.handle.bind(s.game);
+  s.game.handle = (n, q, raw) => {
+    const m = JSON.parse(raw);
+    m.x = x += 2.5; // 50 m/s across
+    at(n, q, JSON.stringify(m));
+  };
+  s.fall('ann', p, 6);
+  assert.equal(p.hp, 100, 'extremely fast');
+});
+
+test('a team game mends nobody for six seconds after a fall', async () => {
+  const { mend } = await import('./wounds.mjs');
+  const s = setup();
+  const p = s.player('ann');
+  s.fall('ann', p, 8);
+  const hp = p.hp;
+  for (let t = 0; t < 5500; t += 50) mend(p, 50, p.fellAt + t);
+  assert.equal(p.hp, hp);
+  for (let t = 6000; t < 8000; t += 50) mend(p, 50, p.fellAt + t);
+  assert.ok(p.hp > hp);
+});
+
+test('in Zombies: down, where they fell, until they are helped up', () => {
+  const s = setup();
+  const p = s.player('ann');
+  const downed = [];
+  s.game.modes.state = { kind: 'zombies', phase: 'fight', z: { downed: (n) => downed.push(n), fell: new Map(), players: new Set(['ann']) } };
+  s.fall('ann', p, 14);
+  assert.deepEqual(downed, ['ann']);
+  assert.equal(p.respawnAt, Infinity);
+  assert.equal(s.told.find((m) => m.t === 'kill').w, 'fall');
+});
+
+test('what a page says it lost or fell is not listened to', () => {
+  const s = setup();
+  const p = s.player('ann');
+  s.fall('ann', p, 6, { more: () => ({ fall: 0, hp: 100, height: 1, soft: 0 }) });
+  assert.ok(Math.abs(p.hp - 67) <= 1, `${p.hp}`);
+  // Down slowly, as a changed page could: spared, and nothing gained by it.
+  const q = s.player('bob');
+  const g = s.ground(s.open.x, s.open.z);
+  Object.assign(q.state, { y: g + 9 });
+  for (let y = 9; y >= 0; y -= 0.1) s.at('bob', q, s.open.x, g + y, s.open.z);
+  assert.equal(q.hp, 100);
+});

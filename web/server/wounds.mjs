@@ -53,7 +53,7 @@ export class Wounds {
  * their page is to be told (a few times a second, and at the end). The part of a point waits in `p.mend`.
  */
 export function mend(p, dt, now) {
-  const quiet = Math.max(p.hurtAt ?? 0, p.hitAt ?? 0);
+  const quiet = Math.max(p.hurtAt ?? 0, p.hitAt ?? 0, p.fellAt ?? 0); // a fall's as well (server/falls.mjs)
   if (!p.alive || p.guard || !(p.hp > 0) || p.hp >= MEND.to || now - quiet < MEND.after) {
     p.mend = 0;
     return false;

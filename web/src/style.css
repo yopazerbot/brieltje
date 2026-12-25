@@ -227,7 +227,12 @@ body:not(.touch, .compact):has(#ammo:not(:empty)) #toast small { font-size: 14px
 }
 .hp-icon { color: var(--accent); font-style: normal; }
 .hp-bar { width: 160px; height: 8px; background: rgba(255, 255, 255, 0.15); box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.5); }
-#hp-fill { height: 100%; width: 100%; background: var(--accent); transition: width 0.15s; }
+#hp-fill { position: relative; height: 100%; width: 100%; background: var(--accent); transition: width 0.15s; }
+/* What you just lost stays a moment, pale, and runs out after it. */
+#hp-lost { position: absolute; inset: 0 auto 0 0; width: 100%; background: rgba(255, 255, 255, 0.62); transition: width 0.45s 0.4s ease-in; }
+#health.jolted { animation: hp-jolt 0.4s linear; }
+@keyframes hp-jolt { 0%, 100% { translate: 0 0; } 12% { translate: 0 7px; } 34% { translate: 0 -4px; } 58% { translate: 0 2px; } 80% { translate: 0 -1px; } }
+@media (prefers-reduced-motion: reduce) { #health.jolted { animation: none; } }
 /* A vest's armour in Zombies: a thin blue bar just over the health bar, full with a whole vest. */
 .hp-bar { position: relative; }
 #hp-armor { position: absolute; left: 0; bottom: calc(100% + 2px); height: 3px; width: 0; background: #4f8dff; transition: width 0.15s; }
