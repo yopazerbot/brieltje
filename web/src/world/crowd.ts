@@ -150,6 +150,9 @@ if (cSlot == 0 && vLayer > 9.5 && vAt.x < 0.55) { // a face: oilier on the nose 
 }
 `;
 export const CROWD_NORMAL = /* glsl */ `
+float cFace = faceDirection;
+// Cloth pushed over itself in the hollow of an arm shows a face's back there: it is the outside all the same, not a lining.
+if (cCloth && cFace < 0.0 && dot(normal, vViewPosition) < 0.0) { normal = -normal; cFace = 1.0; }
 bool cFine = cSlot == 0 && vLayer > 9.5;
 if ((vLayer > -0.5 && vLayer < 9.5) || cFine) {
   figPlain = normal;
@@ -168,7 +171,7 @@ if ((vLayer > -0.5 && vLayer < 9.5) || cFine) {
   vec3 q1p = cross(q1, normal), q0p = cross(normal, q0);
   vec3 cT = q1p * st0.x + q0p * st1.x, cB = q1p * st0.y + q0p * st1.y;
   float cD = max(dot(cT, cT), dot(cB, cB));
-  float cS = cD == 0.0 ? 0.0 : inversesqrt(cD) * faceDirection;
+  float cS = cD == 0.0 ? 0.0 : inversesqrt(cD) * cFace;
   normal = normalize(cT * cS * cN.x + cB * cS * cN.y + normal * max(cN.z, 0.2));
 }
 `;

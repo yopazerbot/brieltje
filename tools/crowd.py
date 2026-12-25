@@ -256,6 +256,86 @@ def weights_of(o):
     return out
 
 
+def sides(co, faces):
+    """Which way every face looks (its length: twice its size), and every point: the mean of its faces."""
+    face, at = [], [Vector() for _ in co]
+    for f in faces:
+        n = Vector()
+        for a, b in zip(f, (*f[1:], f[0])):
+            n += co[a].cross(co[b])
+        face.append(n)
+        for v in f:
+            at[v] += n
+    return face, [n.normalized() for n in at]
+
+
+def round_about(faces, many):
+    """Every point's neighbours."""
+    near = [set() for _ in range(many)]
+    for f in faces:
+        for a, b in zip(f, (*f[1:], f[0])):
+            near[a].add(b)
+            near[b].add(a)
+    return near
+
+
+EASE = 48
+
+
+def eased(part, arms):
+    """In the hollow of an arm a garment goes from the arm to the trunk over more of its cloth than MakeHuman's own: with a
+    sudden step there it pushes through itself as soon as the arm hangs. `arms`: from which joint to which. Gives how much
+    every point is in there."""
+    co, w = part["co"], part["w"]
+    near, how = round_about(part["faces"], len(co)), [0.0] * len(co)
+    for a, b in arms:
+        hollow = a + ((b - a).normalized() + Vector((0, 0, -1))).normalized() * 0.13
+        for v, p in enumerate(co):
+            q = p - hollow
+            how[v] = max(how[v], smooth((0.14 - Vector((q.x, q.y * 0.6, q.z)).length) / 0.07))
+    mine = [v for v, k in enumerate(how) if k > 0 and near[v]]
+    for _ in range(EASE):
+        new = {}
+        for v in mine:
+            mean = {}
+            for b in near[v]:
+                for bone, x in w[b].items():
+                    mean[bone] = mean.get(bone, 0) + x / len(near[v])
+            k = 0.5 * how[v]
+            new[v] = {bone: (1 - k) * w[v].get(bone, 0) + k * mean.get(bone, 0) for bone in {*w[v], *mean}}
+        for v, x in new.items():
+            w[v] = x
+    return how
+
+
+def unfolded(co, faces, was, out, here, rounds=120):
+    """Cloth that bones a little nearer to each other pushed through itself, under an arm (`here`, of `eased`), laid smooth
+    again: where a face no longer looks the way its points do (`out`: as they looked before, turned with the bones; `was`: how
+    well it did before)."""
+    near, seen = round_about(faces, len(co)), {}
+    for f in faces:
+        for a, b in zip(f, (*f[1:], f[0])):
+            k = (min(a, b), max(a, b))
+            seen[k] = seen.get(k, 0) + 1
+    rim = {v for k, n in seen.items() if n == 1 for v in k} | {v for v, k in enumerate(here) if k < 0.02}
+    mine, first = [k for k, f in enumerate(faces) if all(here[v] > 0 for v in f)], None
+    for turn in range(rounds):
+        now = sides(co, faces)[0]
+        bad = [k for k in mine if now[k].normalized().dot(sum((out[v] for v in faces[k]), Vector()).normalized()) < min(0.45, was[k] - 0.35)]
+        first = len(bad) if first is None else first
+        if not bad:
+            break
+        move = {v for k in bad for v in faces[k]}
+        for _ in range(1 + turn // 30):  # ever wider round it
+            move |= {b for v in move for b in near[v]}
+        move -= rim
+        new = {v: co[v].lerp(sum((co[b] for b in near[v]), Vector()) / len(near[v]), 0.5) for v in move}
+        for v, p in new.items():
+            co[v] = p
+    if first:
+        print(f"  unfolded: {first} faces looked the wrong way, {len(bad)} still do")
+
+
 def fit(got, S, tips, T, kind, more=None):
     """From MPFB's joints (S) to the kind's (T): per bone a turn, a stretch along it and one across it, and a move. `more` adds
     bones of its own to those (tools/everyday.py: the fingers)."""
@@ -329,15 +409,22 @@ def fit(got, S, tips, T, kind, more=None):
     X["Root"] = X["Hips"]
     if more:
         more(X, size)
-    for part in got.values():
-        co = []
-        for p, w in zip(part["co"], part["w"]):
-            r = Vector()
+    here = eased(got["cloth"], [(S["upperarm_" + l], S["lowerarm_" + l]) for _, l, _ in SIDES])
+    for name, part in got.items():
+        face, at = sides(part["co"], part["faces"])
+        was = [n.normalized().dot(sum((at[v] for v in f), Vector()).normalized()) for f, n in zip(part["faces"], face)]
+        co, out = [], []
+        for p, n, w in zip(part["co"], at, part["w"]):
+            r, m = Vector(), Vector()
             for b, x in w.items():
-                a, o, _ = X[b]
+                a, o, q = X[b]
                 r += x * (a @ p + o)
+                m += x * (q @ n)
             co.append(r if w else X["Hips"][0] @ p + X["Hips"][1])
+            out.append(m if w else n)
         part["co"] = co
+        if name == "cloth":
+            unfolded(co, part["faces"], was, out, here)
     # The soles on the ground.
     low = min(p.z for p in got["shoes"]["co"])
     ankle = min(T["FootL"].z, T["FootR"].z)
