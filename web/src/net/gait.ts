@@ -11,20 +11,18 @@
  *
  * Plain numbers, tested without a page (gait.test.mjs).
  */
-export type Way = 'walk' | 'run' | 'back' | 'side' | 'crouch' | 'crouchAside';
+export type Way = 'walk' | 'run' | 'back' | 'crouch' | 'crouchBack';
 
 /** A step's length: [m, at this pace (m/s), growing as the pace to this power]. */
 export const STEP: Record<Way, readonly [number, number, number]> = {
   walk: [0.74, 1.4, 0.46], run: [0.79, 2, 0.79],
-  back: [0.6, 1.2, 0.45], side: [0.63, 1.2, 0.4],
-  crouch: [0.47, 0.63, 0.5], crouchAside: [0.36, 0.47, 0.5],
+  back: [0.6, 1.2, 0.45], crouch: [0.47, 0.63, 0.5], crouchBack: [0.36, 0.47, 0.5],
 };
 /**
  * From walking to running past `up` m/s, back under `down`, each for at least `hold` s. Between the paces they go: aiming
- * is a brisk walk (1,84 m/s at most), a jog a run with every gun (1,96 at least). Sideways `aside` m/s later: quick side
- * steps, not a gallop.
+ * is a brisk walk (1,84 m/s at most), a jog a run with every gun (1,96 at least).
  */
-export const CHANGE = { up: 1.9, down: 1.86, hold: 0.25, aside: 0.3 } as const;
+export const CHANGE = { up: 1.9, down: 1.86, hold: 0.25 } as const;
 /** How much shorter and longer a recorded stride may be made. */
 export const WARP_BY = [0.5, 1.25] as const;
 /**
@@ -47,18 +45,112 @@ export function strideAt(way: Way, pace: number): number {
  */
 export const bobOf = (run: boolean, by: number, time: number): number => Math.min(BOB.most, Math.max(BOB.least, run ? time * time : by * by));
 
-/** Walking or running, one or the other: `step` it each frame with the pace (`aside`: in side steps). */
+/** Walking or running, one or the other: `step` it each frame with the pace. */
 export class Gait {
   run = false;
   private since = Infinity;
 
-  step(dt: number, pace: number, aside = false): boolean {
+  step(dt: number, pace: number): boolean {
     this.since += dt;
-    const as = aside ? pace - CHANGE.aside : pace;
-    if (this.since >= CHANGE.hold && (this.run ? as < CHANGE.down : as > CHANGE.up)) {
+    if (this.since >= CHANGE.hold && (this.run ? pace < CHANGE.down : pace > CHANGE.up)) {
       this.run = !this.run;
       this.since = 0;
     }
     return this.run;
+  }
+}
+
+/**
+ * Where the legs face when they go another way than they look (aiming, shooting). People keep the gun where it points and
+ * turn their hips towards the way they go, and walk; they don't cross one leg over the other. So the legs turn to the
+ * way as far as the waist allows (up to `free` rad all of it, `most` straight aside), and the feet go the rest (up to
+ * `path`; they point `foot` of it). They walk ahead, or backwards once the way is `hold` past straight aside. Another key,
+ * the way more than `jump` off: the stride that turns the legs least, the one ahead `ahead` rad sooner (left, right, left:
+ * a step back, not the hips swung round each time), and after `settle` s sideways the one ahead after all. The legs turn
+ * at `ease` 1/s, never faster than `rate` rad/s. Under `from` m/s they stay as they are. Across the hips a step is
+ * `short` (part) shorter.
+ */
+export const FACE = { free: 0.6, most: 0.96, path: 0.9, foot: 0.6, hold: 0.2, jump: 1, ahead: 0.35, settle: 0.6, ease: 12, rate: 7, from: 0.3, short: 0.2 } as const;
+
+const wrap = (a: number): number => Math.atan2(Math.sin(a), Math.cos(a));
+const within = (a: number, most: number): number => Math.max(-most, Math.min(most, a));
+
+/** How far the legs turn for a way `a` rad off straight ahead (or straight back). */
+export function legsTo(a: number): number {
+  const x = Math.abs(a);
+  const more = FACE.most - FACE.free;
+  return Math.sign(a) * (x <= FACE.free ? x : FACE.free + more * Math.tanh((x - FACE.free) / more));
+}
+
+/** Matching (phaseFor): a foot `up` m over the ground swings; the wrong foot swinging counts as `wrong` m; it goes on `later` (part of the stride) after the moment found. */
+export const MATCH = { up: 0.03, wrong: 0.08, later: 0.04 } as const;
+
+/**
+ * The moment of a stride (0..1) when its feet are nearest to where a figure's feet are now, so that it goes on from there:
+ * the foot left behind goes first, at once (pose matching, as motion matching does it, for the feet alone). `feet`: for
+ * each moment the left and the right foot, how far ahead of the hips the way it goes and how high over their rest (m);
+ * `by`: times as long; `left`, `right`: how far ahead of the hips the feet are now; `first`: the foot that swings, or is
+ * to go first where it makes no difference (-1 left, 1 right, 0 either).
+ */
+export function phaseFor(feet: Float32Array, by: number, left: number, right: number, first: number): number {
+  const n = feet.length / 4;
+  let most = 0;
+  for (let i = 0; i < n; i++) most = Math.max(most, Math.abs(feet[4 * i]) * by, Math.abs(feet[4 * i + 1]) * by);
+  const l = within(left, most);
+  const r = within(right, most);
+  let best = 0;
+  let least = Infinity;
+  for (let i = 0; i < n; i++) {
+    const swings = first === 0 || feet[4 * i + (first < 0 ? 2 : 3)] > MATCH.up;
+    const cost = (feet[4 * i] * by - l) ** 2 + (feet[4 * i + 1] * by - r) ** 2 + (swings ? 0 : MATCH.wrong ** 2);
+    if (cost < least) (least = cost), (best = i);
+  }
+  return (best / n + MATCH.later) % 1;
+}
+
+/** The legs' turn, all angles in rad to the right: `step` it each frame they go somewhere, `rest` it each frame they don't. */
+export class Facing {
+  /** They walk backwards. */
+  back = false;
+  /** Just now they go back the way they came (another key: left, right). */
+  anew = false;
+  /** How far the legs are turned from where they look, and how much further round the feet go. */
+  turn = 0;
+  path = 0;
+  private was = 0;
+  private aside = 0;
+
+  /** Going `way` from where they look; `free`: they may change between ahead and backwards (not while they swing round). */
+  step(dt: number, way: number, free: boolean): void {
+    const off = (back: boolean): number => wrap(way - (back ? Math.PI : 0));
+    const past = Math.PI / 2 + FACE.hold;
+    const back = this.back;
+    const jump = Math.abs(wrap(way - this.was)) > FACE.jump;
+    let to = 0;
+    if (free) {
+      const both = Math.abs(off(!this.back)) <= past;
+      if (Math.abs(off(this.back)) > past) this.back = !this.back;
+      else if (both && jump) {
+        const cost = (back: boolean): number => Math.abs(legsTo(off(back)) - this.turn) + (back ? FACE.ahead : 0);
+        this.back = cost(true) < cost(false);
+      }
+      this.was = way;
+      this.anew = jump && this.back !== back;
+      this.aside = this.back && both ? this.aside + dt : 0;
+      if (this.aside > FACE.settle) (this.back = false), (this.aside = 0);
+      to = legsTo(off(this.back));
+    } else {
+      this.anew = false;
+      if (Math.abs(off(this.back)) <= past) to = legsTo(off(this.back));
+    }
+    this.turn += within((to - this.turn) * (1 - Math.exp(-FACE.ease * dt)), FACE.rate * dt);
+    this.path += (within(wrap(off(this.back) - this.turn), FACE.path) - this.path) * (1 - Math.exp(-2 * FACE.ease * dt));
+  }
+
+  /** Standing or in the air: the legs where they are, `turn` from where they look. */
+  rest(dt: number, turn: number): void {
+    this.anew = false;
+    this.turn = turn;
+    this.path *= Math.exp(-FACE.ease * dt);
   }
 }
