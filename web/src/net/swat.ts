@@ -1642,8 +1642,8 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
   const throwPoles = throwPts.map(() => new THREE.Vector3()); // THROW: where the elbow points at each
   const throwF = new THREE.Vector3(); // THROW: ahead, flat
   const throwL = new THREE.Vector3(); // THROW: to the left, flat
-  const elbowOff = new THREE.Vector3(); // THROW: where the left elbow was from its shoulder, in the last picture
-  let elbowSeen = -1; // THROW: and when that was
+  const elbowOff = [new THREE.Vector3(), new THREE.Vector3()] as const; // THROW, SIT: where each elbow was from its shoulder, in the last picture
+  let elbowSeen = -1; // and when that was
   const wayPts = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()]; // RELOAD: fore-end, well, pouch, well pushed
   let puff = 0; // PUFF: how out of breath
   let puffShown = 0; // PUFF: how much it shows
@@ -1662,6 +1662,8 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
   let lie = 0; // SWIM: how far the body lies forward now (rad)
   let ladW = 0; // LADDER: how much they hold on
   let sitW = 0; // SIT: how much they sit on the slide
+  let slideY = -Infinity; // SIT: how high the slide was under them (it ends over the ground),
+  let seatY = 0; // and what they rise from as they get up
   let sat = false; // SIT: whether they sat in the last picture
   let wadeW = 0; // WADE: how much the hands keep out of the water
   let wadeLine = 0; // WADE: the water's height over their feet (m)
@@ -1875,8 +1877,9 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       wadeW += (deep - wadeW) * k(6);
       if (deep > 0) wadeLine = p.wade ?? 0;
       const wet = swimming ? Infinity : p.wade ?? 0; // how deep they stand (m)
-      if (sit?.bench || !(sit || sat)) (sitW += ((sit ? 1 : 0) - sitW) * k(SIT.up)), (sitS.w = sitW), (sitS.v = 0); // (BENCH has its own way down)
-      else sitW = settle(sitS, 1, SITS, dt); // (a picture longer than they sit: their feet's place goes down under them from the next one on, player.ts UNFOLD)
+      const slid = !swingW && !benchW; // the slide, or getting up off it
+      if (sit?.bench || !(sit || sat || slid)) (sitW += ((sit ? 1 : 0) - sitW) * k(SIT.up)), (sitS.w = sitW), (sitS.v = 0); // (BENCH has its own way down)
+      else sitW = settle(sitS, sit || (sat && !slid) ? 1 : 0, sit || !slid ? SITS : SIT.up, dt); // (off a swing a picture longer than they sit: their feet's place goes down under them from the next one on, player.ts UNFOLD)
       sat = !!sit;
       const onSeat = !!sit && !sit.bench; // a swing's, or the slide
       const ropeW = settle(ropeS, sit?.swing ? 1 : 0, SWING.lets, dt);
@@ -2292,7 +2295,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       // with the lighter mesh (16 m off, 5 m on a phone), and from there another player's feet slid 0,3 to 0,5 m/s as they
       // walked and as they stood still after a stop (measured at 22 m, 19 Dec 2026). It costs nothing to measure (0,145 ms a
       // figure with it, 0,144 without).
-      const lockable = ikLegs && alive && !riding && !flying && airW < 0.2 && flyW < 0.2 && swimW < 0.2 && ladW < 0.2 && sitW < 0.2 && deathW < 0.01 && every === 1;
+      const lockable = ikLegs && alive && !riding && !flying && airW < 0.2 && flyW < 0.2 && swimW < 0.2 && ladW < 0.2 && sitW < 0.2 && !onSeat && deathW < 0.01 && every === 1;
       lockW += ((lockable ? 1 : 0) - lockW) * k(lockable ? 12 : 25);
       const moved = !(Math.hypot(root.matrixWorld.elements[12] - lockAt.x, root.matrixWorld.elements[14] - lockAt.z) < LOCK.leap);
       if (lockW < 0.01 || moved) for (const l of legs) Object.assign(l, { held: false, w: 0, step: -1, lift: 0, toeHeld: false, toeW: 0 });
@@ -2566,7 +2569,10 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       }
       if (ikLegs && deathW < 0.99 && (crouchW > 0.005 || airW > 0.005 || flyW > 0.005 || swimW > 0.005 || ladW > 0.005 || sitW > 0.005 || riding || dip > 0 || footing || lockW > 0.01 || playW > 0.005 || kick)) {
         const live = 1 - deathW;
-        const sitDrop = sitW > 0.005 ? sitW * Math.max(0, worldPos(hips, v).y - root.matrixWorld.elements[13] - (benchW ? benchTop + BENCH.hips : swingW ? SWING.hips : SIT.hips)) * (benchW ? benchK : 1) : 0; // SIT: down onto the slide
+        if (sit && !swingW && !benchW) slideY = root.matrixWorld.elements[13];
+        seatY = root.matrixWorld.elements[13];
+        if (sitW > 0.005 && !swingW && !benchW) seatY = Math.max(seatY, Math.min(slideY, seatY + 0.5)); // from the slide, not from the ground under its end
+        const sitDrop = sitW > 0.005 ? sitW * Math.max(0, worldPos(hips, v).y - seatY - (benchW ? benchTop + BENCH.hips : swingW ? SWING.hips : SIT.hips)) * (benchW ? benchK : 1) : 0; // SIT: down onto the slide
         // FOOTING: the hips down as far as the lower foot needs. Crouched, no further than a knee has room over the ground
         // under it, and up where a knee is over a higher step: down on one knee on a stair the hips went 20 to 38 cm into
         // the treads after the back foot, the knees with them (measured 20 Dec 2026).
@@ -3518,7 +3524,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
         for (const f of fingers) f.bone.quaternion.slerp(f.q, holds);
         for (const [arm, s] of [[arms.l, -1], [arms.r, 1]] as const) {
           target.copy(worldPos(hips, swimT)).addScaledVector(right, s * 0.3).addScaledVector(fwd, 0.1);
-          target.y = root.matrixWorld.elements[13] + SIT.hands;
+          target.y = seatY + SIT.hands;
           if (swingW) {
             // SWING: round the ropes.
             if (sit) worldPos(root, rope.at).addScaledVector(UP, SWING.up);
@@ -3529,7 +3535,11 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
             t.grip.onBar(s < 0 ? 'left' : 'right', rope, target, barTurn);
           }
           target.lerp(worldPos(arm.wrist, swimA), 1 - holds);
-          worldPos(arm.upper, pole).addScaledVector(UP, swingW ? -0.5 : -0.3).addScaledVector(right, s * (swingW ? 0.25 : 0.4)).addScaledVector(fwd, -0.3);
+          // The elbow with the hand: it turned to its own side in one picture as they sat down and as they got up (10 m/s).
+          const shoulder = worldPos(arm.upper, fallS);
+          pole.copy(shoulder).addScaledVector(UP, swingW ? -0.5 : -0.3).addScaledVector(right, s * (swingW ? 0.25 : 0.4)).addScaledVector(fwd, -0.3);
+          pole.lerp(worldPos(arm.lower, swimA), 1 - holds);
+          if (clock - elbowSeen < 0.1) comeRound(shoulder, target, pole, elbowOff[s < 0 ? 0 : 1], THROW.elbow * dt);
           reach(arm.upper, arm.lower, arm.wrist, target, pole);
           if (swingW) {
             barFree.copy(arm.wrist.quaternion);
@@ -3823,7 +3833,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
         throwPoles[4].copy(left).addScaledVector(throwL, 0.3).addScaledVector(UP, -0.35).addScaledVector(throwF, -0.25);
         target.copy(along(THROW_WAY, throwPts, throwT, v2));
         pole.lerp(along(THROW_WAY, throwPoles, throwT, v2), throwW);
-        if (clock - elbowSeen < 0.1) comeRound(left, target, pole, elbowOff, THROW.elbow * dt);
+        if (clock - elbowSeen < 0.1) comeRound(left, target, pole, elbowOff[0], THROW.elbow * dt);
       }
       reach(arms.l.upper, arms.l.lower, arms.l.wrist, target, pole, ARM_SOFT);
       const wristWas = throwW > 0.001 ? _q.copy(arms.l.wrist.quaternion) : null; // THROW: the hand as the arm carries it
@@ -3837,7 +3847,8 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
         arms.l.upper.updateMatrixWorld(true);
         flail(armAt(arms.l), fallW * free);
       }
-      worldPos(arms.l.lower, elbowOff).sub(worldPos(arms.l.upper, v2));
+      worldPos(arms.l.lower, elbowOff[0]).sub(worldPos(arms.l.upper, v2));
+      worldPos(arms.r.lower, elbowOff[1]).sub(worldPos(arms.r.upper, v2));
       elbowSeen = clock;
       plant();
     },

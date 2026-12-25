@@ -82,6 +82,8 @@ interface Seen {
   w: number;
   kick: number;
   turn: { t: number; len: number; back: boolean } | null;
+  /** s since they sat down on it */
+  sat: number;
 }
 
 /** A swing's frame (world/gardenProps.ts 'swing') as blocks: each leaning post in three pieces, the beam over them. */
@@ -447,7 +449,7 @@ export class Toys implements Toy {
   get mine(): { slope: number; yaw: number; swing?: OnSwing; bench?: OnBench } | null {
     if (this.seat < 0) return this.rest.mine;
     const s = this.seats!.at[this.seat];
-    return { slope: 0, yaw: s.yaw + (this.way > 0 ? Math.PI : 0), swing: { a: this.arc.a, kick: this.arc.kick } };
+    return { slope: 0, yaw: s.yaw + (this.way > 0 ? Math.PI : 0), swing: { a: this.arc.a * (1 - togo(this.down)), kick: this.arc.kick } }; // over with the ropes as you come down on it
   }
 
   /** The way your figure faces at a seat or a game (a yaw), for the others; null: its own. */
@@ -517,7 +519,7 @@ export class Toys implements Toy {
     let o = this.others.get(name);
     if (!o) {
       if (matUnder(this.mats, x, z, 4) < 0 && !this.seats?.at.some((s) => (s.x - x) ** 2 + (s.z - z) ** 2 < 9)) return null; // nowhere near one
-      this.others.set(name, (o = { at: this.clock, y, vy: 0, mat: -1, sang: false, seat: -1, way: 1, a: 0, w: 0, kick: 0, turn: null }));
+      this.others.set(name, (o = { at: this.clock, y, vy: 0, mat: -1, sang: false, seat: -1, way: 1, a: 0, w: 0, kick: 0, turn: null, sat: 0 }));
     }
     const vy = dt > 0 ? (y - o.y) / dt : 0;
     o.vy += (vy - o.vy) * (1 - Math.exp(-dt * 30));
@@ -530,7 +532,7 @@ export class Toys implements Toy {
       for (let i = 0; i < seats.length && o.seat < 0; i++) {
         a = onSeat(seats[i], x, y, z);
         if (a === null) continue;
-        Object.assign(o, { seat: i, way: -Math.sin(yaw) * Math.sin(seats[i].yaw) - Math.cos(yaw) * Math.cos(seats[i].yaw) >= 0 ? 1 : -1, a, w: 0, kick: 0 });
+        Object.assign(o, { seat: i, way: -Math.sin(yaw) * Math.sin(seats[i].yaw) - Math.cos(yaw) * Math.cos(seats[i].yaw) >= 0 ? 1 : -1, a, w: 0, kick: 0, sat: 0 });
       }
     }
     if (o.seat >= 0 && a !== null) {
@@ -544,7 +546,8 @@ export class Toys implements Toy {
       const want = Math.abs(wr) < 0.3 ? 0 : Math.sign(wr) * Math.min(1, Math.abs(wr) / 1.4);
       o.kick += (want - o.kick) * (1 - Math.exp(-dt * 7));
       this.seats!.hold(o.seat, a, dt);
-      return { slope: 0, yaw: s.yaw + (o.way > 0 ? Math.PI : 0), swing: { a: a * o.way, kick: o.kick } };
+      o.sat += dt;
+      return { slope: 0, yaw: s.yaw + (o.way > 0 ? Math.PI : 0), swing: { a: a * o.way * (1 - togo(o.sat)), kick: o.kick } };
     }
     // On a mat, or in the air over one.
     const i = this.under(x, z, MAT.r);
