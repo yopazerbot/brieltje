@@ -69,7 +69,7 @@ void main() {
       own = max( own, 1.0 - smoothstep( 1.0, 1.7, length( from * length( there ) - there ) / ( abs( lamp.w ) + 0.03 * length( there ) ) ) );
     }
     seen = mix( min( seen, SP_LAMPS_SEEN( of ) * 0.7 + spDaySeen * SP_BRIGHT ), SP_LAMPS_SEEN( of ) * spMean[ of ].x + spDaySeen * spMean[ of ].y, own );
-    seen += SP_LAMPS_SEEN( of ) * vec3( 14.0, 9.5, 5.1 ) * sharp;
+    seen += SP_LAMPS_SEEN( of ) * vec3( 14.0, 9.5, 5.1 ) * ( sharp * spPower );
   }
   #endif
   gl_FragColor = vec4( seen * ( pmStrong * ( pmFlat + 0.8 * ( 1.0 - pmRough ) * pow( max( 1.0 - c, 0.0 ), 4.0 ) ) ), 1.0 );

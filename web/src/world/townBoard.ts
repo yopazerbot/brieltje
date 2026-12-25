@@ -7,6 +7,7 @@ import { api, type ZombieRun } from '../net/client';
 import type { World } from './collision';
 import type { Prism } from './houseData';
 import { mood } from './mood';
+import { powerLeft } from './power';
 import { ROUTE_LIST } from './routes';
 import { menu } from '../start';
 
@@ -249,7 +250,7 @@ export class TownBoard {
     const scoresDue = now - this.fetchedAt > REFRESH_MS;
     const boardsDue = playing && now - this.boardsAt > REFRESH_MS;
     if (d < NEAR && !this.fetching && (scoresDue || boardsDue)) void this.fetch(scoresDue, boardsDue);
-    this.display.emissiveIntensity = GLOW[0] + (GLOW[1] - GLOW[0]) * Math.min(1, Math.max(0, mood.night));
+    this.display.emissiveIntensity = (GLOW[0] + (GLOW[1] - GLOW[0]) * Math.min(1, Math.max(0, mood.night))) * powerLeft.value;
     // The pages turn only while someone is near; from afar it rests on Zombies.
     if (d >= NEAR || !playing) {
       this.pageSince = now;

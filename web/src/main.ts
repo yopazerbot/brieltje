@@ -6694,7 +6694,7 @@ async function loadChurch(): Promise<THREE.Object3D> {
   if (lamps) {
     const glow = lamps.material as THREE.MeshStandardMaterial;
     lamps.castShadow = false;
-    lamps.onBeforeRender = () => void (glow.emissiveIntensity = 0.15 + 2.6 * mood.night);
+    lamps.onBeforeRender = () => void (glow.emissiveIntensity = (0.15 + 2.6 * mood.night) * powerLeft.value);
   }
   root.userData.landmark = 'church';
   // Its origin on the church's axis at ground level (Lambert 72 119018.72, 184084.24), turned so

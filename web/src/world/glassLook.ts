@@ -3,6 +3,7 @@ import { Pass } from 'three/addons/postprocessing/Pass.js';
 import { cardsBuilt } from './leafCards';
 import { mood } from './mood';
 import { paneRooms } from './paneRooms';
+import { powerLeft } from './power';
 import { reflectionLayers, withoutDetail } from './reflections';
 import { seasonNow } from './season';
 import { wet, wetState } from './wetGround';
@@ -56,6 +57,7 @@ uniform samplerCube glassProbe;
 uniform vec3 glassProbeAt;
 uniform float glassProbeOn;
 uniform float glassNight;
+uniform float glassPower;
 uniform float glassFine;
 uniform float wetAmount;
 uniform float wetRain;
@@ -178,7 +180,7 @@ export function probeOn(shader: Shader): void {
   const f = shader.fragmentShader;
   if (shader.uniforms.glassProbe || !f.includes('#include <normal_fragment_maps>') || !f.includes('#include <lights_fragment_end>')) return;
   Object.assign(shader.uniforms, {
-    glassProbe: glass.probe, glassProbeAt: glass.probeAt, glassProbeOn: glass.probeOn, glassNight: glass.night, glassFine: glass.fine,
+    glassProbe: glass.probe, glassProbeAt: glass.probeAt, glassProbeOn: glass.probeOn, glassNight: glass.night, glassPower: powerLeft, glassFine: glass.fine,
     wetAmount: wet.amount, wetRain: wet.rain, wetTime: wet.time,
   });
   shader.fragmentShader = f
@@ -418,6 +420,7 @@ float grShut = 0.0; // 1 where a roller shutter outside covers the glass: lit by
     glassRoomLight *= 0.4; // at full strength the room burnt out to one cream colour, its furniture gone
     glassRoomLight += glassFestive * mix( 0.35, 1.0, glassNight );
   #endif
+  glassRoomLight *= glassPower; // dark on a horror night (power.ts)
 }
 `;
 const ROOM_PARS = /* glsl */ `

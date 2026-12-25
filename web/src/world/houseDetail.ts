@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { doorsOf, houseSpots, RectField, rainGoodsOf, seenFrom, WallField, windowsOf, type DoorSpot, type GutterSpot, type Light, type PipeSpot, type Plane, type Tris, type WindowSpot } from './houseOpenings';
 import { stable } from './houseKeys';
 import { mood } from './mood';
+import { powerLeft } from './power';
 import { reflectionSkips } from './reflections';
 import { soon } from '../pause';
 import { sunOnWalls } from './wallSun';
@@ -511,7 +512,7 @@ export class HouseDetail {
   /** Every frame: at most one square built, the nearest first; those far off dropped. */
   update(eye: THREE.Vector3, on: boolean): void {
     this.group.visible = on;
-    this.lit.emissiveIntensity = 3 * mood.night;
+    this.lit.emissiveIntensity = 3 * mood.night * powerLeft.value;
     this.collect();
     let next: Square | null = null;
     let least = NEAR;

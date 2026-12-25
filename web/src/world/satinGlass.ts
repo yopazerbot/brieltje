@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { glass, usesProbe } from './glassLook';
+import { powerLeft } from './power';
 
 /**
  * Satin glass: the daylight comes through it, its picture doesn't. From outside a pale sheet with a room's dimness behind it
@@ -33,14 +34,14 @@ export function satinGlass(): THREE.Material {
   m.forceSinglePass = true; // a thin closed pane needs no second pass for its back
   m.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, {
-      satinOutside: glass.indoors, satinNight: glass.night, satinFine: glass.fine, satinStreet: glass.probe, satinFrom: glass.probeAt, satinOn: glass.probeOn,
+      satinOutside: glass.indoors, satinNight: glass.night, satinPower: powerLeft, satinFine: glass.fine, satinStreet: glass.probe, satinFrom: glass.probeAt, satinOn: glass.probeOn,
     });
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform float satinOutside; uniform float satinNight; uniform float satinFine; uniform samplerCube satinStreet; uniform vec3 satinFrom; uniform float satinOn;')
+      .replace('#include <common>', '#include <common>\nuniform float satinOutside; uniform float satinNight; uniform float satinPower; uniform float satinFine; uniform samplerCube satinStreet; uniform vec3 satinFrom; uniform float satinOn;')
       .replace('#include <opaque_fragment>', `#include <opaque_fragment>
         #ifdef ENVMAP_TYPE_CUBE_UV
         {
-          gl_FragColor.rgb += vec3( 0.34, 0.2, 0.095 ) * satinNight * satinFine * satinOutside;
+          gl_FragColor.rgb += vec3( 0.34, 0.2, 0.095 ) * satinNight * satinPower * satinFine * satinOutside;
           vec3 way = ( vec4( - geometryViewDir, 0.0 ) * viewMatrix ).xyz;
           vec3 behind = textureCubeUV( envMap, envMapRotation * way, 0.55 ).rgb * envMapIntensity;
           if ( satinOn > 0.5 && satinOutside < 1.0 ) {
@@ -67,7 +68,7 @@ export function satinGlass(): THREE.Material {
           float lum = dot( behind, vec3( 0.3, 0.59, 0.11 ) ), least = ${DAY} * ( 1.0 - satinNight ) * ( 1.0 - satinNight );
           behind = mix( behind, vec3( lum ), mix( 0.5, 0.9, satinNight ) ); // milky; the night sky's blue, spread out, read as a blue lamp
           behind *= sqrt( lum * lum + least * least ) / max( lum, 1e-3 );
-          behind = behind * ${THROUGH} * ( 1.35 - 0.35 * satinNight ) + ${LAMPS} * satinNight;
+          behind = behind * ${THROUGH} * ( 1.35 - 0.35 * satinNight ) + ${LAMPS} * satinNight * satinPower;
           #if NUM_DIR_LIGHTS > 0
             // The last light worked out is the sun, its shadows in it; at night the moon, a third as bright and next to neutral, or the pane was a blue lamp.
             behind += mix( directLight.color, vec3( dot( directLight.color, vec3( 0.3, 0.59, 0.11 ) ) ), 0.85 * satinNight ) * ( ${SUN} * ( 1.0 - 0.65 * satinNight ) * max( - dot( normal, directLight.direction ), 0.0 ) );

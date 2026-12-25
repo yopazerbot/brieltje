@@ -90,6 +90,7 @@ uniform vec4 spScale;
 varying vec3 vRoom; varying vec2 vGrain; flat varying vec3 vTone; flat varying vec4 vMade;
 uniform sampler2D spNoise;
 uniform vec3 spGain; // the lamps', the flames', what the sun throws back
+uniform float spPower; // the village's power (power.ts): a lamp without it is dark glass
 #ifdef SP_BY_DAY
 uniform float spOn[ SP_ROOMS ]; // how far each room's lamps are on now
 uniform vec3 spHue;             // and what the eye makes of their colour
@@ -112,7 +113,7 @@ vec2 spRise( vec2 p ) { float a = spN( p ); return vec2( spN( p + vec2( 0.008, 0
 const MIRROR = /* glsl */ `
 uniform sampler2D spSeen; uniform vec4 spAxes;
 uniform vec3 spEye[ SP_ROOMS ]; uniform vec3 spLo[ SP_ROOMS ]; uniform vec3 spHi[ SP_ROOMS ]; uniform vec2 spMean[ SP_ROOMS ];
-uniform vec3 spLampsSeen; uniform vec3 spDaySeen; uniform float spSun; uniform float spPower;
+uniform vec3 spLampsSeen; uniform vec3 spDaySeen; uniform float spSun;
 uniform vec4 spOpen[ SP_OPEN ]; uniform vec2 spTall[ SP_OPEN ];
 // Whether the way from here to the sun (\`s\`, along the rooms) leaves the café through a window or a door. In the sun's shadow map
 // the walls are thin sheets, and light crept in along their edges: where there is no opening, none comes in.
@@ -262,13 +263,13 @@ const THINGS = /* glsl */ `${START}
     #if defined( SP_BY_DAY ) && defined( STANDARD )
     // A home's lit paper, linen or opal glass: brightest where you look through it at the bulb, less towards its edges.
     float facing = abs( dot( normalize( vNormal ), normalize( vViewPosition ) ) );
-    spGlow = c * ( 0.42 + 1.4 * facing * facing );
+    spGlow = c * ( 0.42 + 1.4 * facing * facing ) * spPower;
     #else
-    spGlow = c * 1.6;
+    spGlow = c * 1.6 * spPower;
     #endif
   }
-  else if ( spKind == K_GLOW ) spGlow = c * 14.0;
-  else if ( spKind == K_GLOW_SOFT ) spGlow = c * 2.0;
+  else if ( spKind == K_GLOW ) spGlow = c * 14.0 * spPower;
+  else if ( spKind == K_GLOW_SOFT ) spGlow = c * 2.0 * spPower;
   else if ( spKind == K_FLAME ) {
     float h = clamp( g.x / 0.034, 0.0, 1.0 );
     spGlow = mix( vec3( 0.5, 0.45, 0.9 ), mix( vec3( 1.0, 0.78, 0.42 ), vec3( 1.0, 0.5, 0.16 ), smoothstep( 0.55, 1.0, h ) ), smoothstep( 0.02, 0.3, h ) ) * ( 4.0 + 16.0 * smoothstep( 0.05, 0.45, h ) );

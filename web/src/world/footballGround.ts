@@ -6,6 +6,7 @@ import { PARK_BOX, PUDDLES, parkCanvas, pitchCanvas, twigCanvas } from './footba
 import { grassMaterial } from './houseMeshes';
 import { barkMaterial } from './leafCards';
 import { mood } from './mood';
+import { powerLeft } from './power';
 import { snowy } from './snowCover';
 import { terrain } from './terrain';
 import type { Prism, VillageData } from './houseData';
@@ -370,8 +371,7 @@ export class FootballGround {
       (this.puddles.material as THREE.Material).opacity = left;
     }
     // On from dusk (the street lamps come on at the same ramp), full by night.
-    const night = mood.night;
-    const on = Math.min(1, Math.max(0, (night - 0.03) / 0.22));
+    const on = Math.min(1, Math.max(0, (mood.night - 0.03) / 0.22)) * powerLeft.value;
     this.lit = on;
     this.uniforms.strength.value = on;
     this.poolUniforms.strength.value = on;

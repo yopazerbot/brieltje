@@ -338,10 +338,10 @@ export class Christmas {
     if (!on) return;
     // Lit at night, at dusk and on dull or wet days; barely by day.
     const dim = Math.min(1, Math.max(mood.night, mood.overcast * 0.6, mood.wet * 0.55)) * powerLeft.value;
-    this.uniforms.strength.value = 0.1 + 0.9 * dim;
+    this.uniforms.strength.value = (0.1 + 0.9 * dim) * powerLeft.value;
     this.uniforms.time.value += dt;
     this.uniforms.pixel.value = (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2)) / Math.max(1, pixelsHigh);
-    if (this.starMat) this.starMat.emissiveIntensity = 0.1 + 1.6 * dim;
+    if (this.starMat) this.starMat.emissiveIntensity = (0.1 + 1.6 * dim) * powerLeft.value;
     firLights.value = 1.5 * dim * dim;
     this.closeTree(camera, fine);
     stands.glow = Math.min(1, Math.max(mood.night, mood.overcast * 0.35, mood.wet * 0.3)) * powerLeft.value;
