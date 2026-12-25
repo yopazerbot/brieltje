@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { BOARDS, DRUMS, DRUMS_EDGE, KEYBOARDS, KEYS_EDGE, KICKER_EDGE, KICKERS, POOL_EDGE, POOLS, throwSpot, toTable } from '../../shared/toyPlaces.mjs';
+import { BOARDS, DRUMS, DRUMS_EDGE, KEYBOARDS, KEYS_EDGE, KICKER_EDGE, KICKERS, POOL_EDGE, POOLS, SWITCHES, throwSpot, toTable } from '../../shared/toyPlaces.mjs';
 import type { Control } from '../shortcuts';
 import type { AtPlay, Held, Rider, ToyInput } from './held';
 import type { Floors } from './perch';
@@ -7,10 +7,10 @@ import type { Floors } from './perch';
 /**
  * The games with a place of their own (Yoshi, 24 Dec 2026: "fun but in-theme things to include in the game for people to
  * interact with"): the dart boards in the cafés (toys/darts.ts), the pool table (toys/pool.ts), the table football
- * (toys/kicker.ts), and the drums and the keyboard on the Sparrenhof's stage (toys/drums.ts, keys.ts). This knows where
- * they are, fetches a game's code the first time you come near it, offers it to you as you stand there and hands you over
- * to it while you play. Alone the page runs the game itself; together the server does (server/toyTables.mjs) and everyone
- * near sees it.
+ * (toys/kicker.ts), the drums and the keyboard on the Sparrenhof's stage (toys/drums.ts, keys.ts), and the switch for a
+ * party beside it (toys/party.ts). This knows where they are, fetches a game's code the first time you come near it, offers
+ * it to you as you stand there and hands you over to it while you play. Alone the page runs the game itself; together the
+ * server does (server/toyTables.mjs) and everyone near sees it.
  */
 
 /** A game's own camera: where, its turn, how wide (degrees, top to bottom), and how much of it there is (0 to 1). */
@@ -19,6 +19,8 @@ export interface Film {
   q: THREE.Quaternion;
   fov: number;
   w: number;
+  /** The view stays yours: only your own figure shows, in your own eyes too */
+  stays?: boolean;
 }
 
 /** What a game needs of the page. */
@@ -39,10 +41,16 @@ export interface PlayDeps {
   low: () => boolean;
   /** Looking up and down is turned round (the settings): a hand that goes with it isn't */
   inverted: () => boolean;
-  /** Two real lights, for this frame: where they hang, their colour, how strong each (cd) and how far they reach (world/keet.ts lend) */
+  /** Two real lights, for this frame: where each hangs, its colour, how strong it is (cd) and how far it reaches (world/keet.ts lend) */
   lamps?: Lend;
+  /** The light from everywhere in the room you are in, for this frame `much` of the way (0 to 1) to `colour` times it (world/indoorLight.ts dye) */
+  dye?: Dye;
+  /** The Music setting (0 to 1), and whether you look out of your own eyes, not from behind your figure */
+  music?: () => number;
+  eyes?: () => boolean;
 }
-export type Lend = (at: readonly THREE.Vector3[], colour: THREE.Color, cd: readonly number[], reach: number) => void;
+export type Lend = (at: readonly THREE.Vector3[], colours: readonly THREE.Color[], cd: readonly number[], reach: readonly number[]) => void;
+export type Dye = (colour: THREE.Color, much: number) => void;
 
 /** A game at its place. */
 export interface Table {
@@ -51,6 +59,8 @@ export interface Table {
   leave(): void;
   /** Whether you can take part now: 'play' nobody there, 'join' with someone, 'full'. */
   offer(): 'play' | 'join' | 'full';
+  /** Nothing to do there just now: not offered */
+  readonly shut?: boolean;
   /** You are at it: false once it has let go of you */
   readonly on: boolean;
   /** You come up to it: what takes a moment to make, made now */
@@ -67,14 +77,16 @@ export interface Table {
   /** The line at the bottom of the screen; '' for none */
   line(control: Control): string;
   update(dt: number, camera: THREE.Vector3): void;
+  /** Not now: a team game or Zombies is on */
+  quiet?(): void;
   dispose(): void;
 }
 
-export type Kind = 'darts' | 'pool' | 'kicker' | 'drums' | 'keys';
+export type Kind = 'darts' | 'pool' | 'kicker' | 'drums' | 'keys' | 'party';
 /** What only one can do at a time: nobody joins them */
 type Alone = 'drums' | 'keys';
-/** The line at a game (src/i18n.ts) */
-export type Offered = `${Exclude<Kind, Alone>}.${'play' | 'join' | 'full'}` | `${Alone}.${'play' | 'full'}`;
+/** The line at a game (src/i18n.ts); at the party's switch 'join' is to stop it */
+export type Offered = `${Exclude<Kind, Alone | 'party'>}.${'play' | 'join' | 'full'}` | `${Alone}.${'play' | 'full'}` | `party.${'play' | 'join'}`;
 /** Where it is; whether someone standing there and looking `yaw` is offered it; and its game, fetched once you are near. */
 interface Place {
   id: string;
@@ -83,7 +95,7 @@ interface Place {
   z: number;
   floor: number;
   offers(p: { x: number; z: number; yaw: number }): boolean;
-  /** Heard from further off than it is seen: fetched from there too while somebody plays (m) */
+  /** Heard from further off than it is seen: fetched from there too while somebody plays, or the party is on (m) */
   afar?: number;
   make(deps: PlayDeps): Promise<Table>;
 }
@@ -119,7 +131,13 @@ const PLACES: Place[] = [
   ...KICKERS.map((b): Place => ({ id: b.id, kind: 'kicker', x: b.x, z: b.z, floor: b.floor, offers: beside(b, KICKER_EDGE), make: async (deps) => new (await import('./kicker')).KickerCorner(b, deps) })),
   ...DRUMS.map((b): Place => ({ id: b.id, kind: 'drums', x: b.x, z: b.z, floor: b.floor, afar: TOLD, offers: beside(b, DRUMS_EDGE), make: async (deps) => new (await import('./drums')).DrumCorner(b, deps) })),
   ...KEYBOARDS.map((b): Place => ({ id: b.id, kind: 'keys', x: b.x, z: b.z, floor: b.floor, afar: TOLD, offers: beside(b, KEYS_EDGE), make: async (deps) => new (await import('./keys')).KeyCorner(b, deps) })),
+  ...SWITCHES.map((b): Place => ({ id: b.id, kind: 'party', x: b.x, z: b.z, floor: b.floor, afar: TOLD, offers: (p) => Math.hypot(p.x - b.x, p.z - b.z) < 1.15 && facing(p.yaw, b.yaw), make: async (deps) => new (await import('./party')).PartySwitch(b, deps) })),
 ];
+/** What the server said of a game: somebody plays, or it is on. */
+const goesOn = (s: unknown): boolean => {
+  const { p, ms } = (s ?? {}) as { p?: unknown; ms?: unknown };
+  return (Array.isArray(p) && p.length > 0) || (typeof ms === 'number' && ms >= 0);
+};
 
 export class Play {
   readonly group = new THREE.Group();
@@ -137,6 +155,9 @@ export class Play {
   low: () => boolean = () => false;
   inverted: () => boolean = () => false;
   lamps: Lend = () => {};
+  dye: Dye = () => {};
+  music: () => number = () => 0.5;
+  eyes: () => boolean = () => false;
   /** Your own figure, which a game films, is made */
   ready: () => void = () => {};
   private made = new Set<Table>();
@@ -164,7 +185,8 @@ export class Play {
     if (this.at || speed > 1.6) return null;
     let least = Infinity;
     for (const s of PLACES) {
-      if (Math.abs(p.feet - s.floor) > 0.6 || !this.tables.get(s.id) || !s.offers(p)) continue;
+      const t = this.tables.get(s.id);
+      if (Math.abs(p.feet - s.floor) > 0.6 || !t || t.shut || !s.offers(p)) continue;
       // Two side by side on the stage: the one you look at.
       const to = Math.atan2(p.x - s.x, p.z - s.z) - p.yaw;
       const off = Math.abs(Math.atan2(Math.sin(to), Math.cos(to)));
@@ -238,7 +260,7 @@ export class Play {
     for (const s of PLACES) {
       const d = Math.hypot(camera.x - s.x, camera.z - s.z);
       if (d > TOLD) this.heard.delete(s.id);
-      const played = s.afar && ((this.heard.get(s.id)?.s as { p?: unknown[] } | undefined)?.p?.length ?? 0) > 0;
+      const played = s.afar && goesOn(this.heard.get(s.id)?.s);
       if (on && d < (played ? s.afar! : FETCH) && Math.abs(camera.y - s.floor) < 5 && !this.tables.has(s.id)) {
         this.tables.set(s.id, null);
         void this.fetch(s);
@@ -250,6 +272,7 @@ export class Play {
         t.ready();
         this.ready();
       }
+      if (!on) t.quiet?.();
       if (d < KEEP) t.update(dt, camera);
       else if (t !== this.at) {
         t.dispose();
@@ -265,7 +288,7 @@ export class Play {
     const deps: PlayDeps = {
       group: this.group, me: () => this.me(), together: () => this.together(), send: (m) => this.send(m), scene: () => this.scene(),
       free: (x, z, floor) => this.world.boxFree(x, z, 0, 0.27, 0.27, floor + 0.35, floor + 1.7), compile: (root) => this.compile(root), low: () => this.low(), inverted: () => this.inverted(),
-      lamps: (...a) => this.lamps(...a),
+      lamps: (...a) => this.lamps(...a), dye: (...a) => this.dye(...a), music: () => this.music(), eyes: () => this.eyes(),
     };
     const t = await s.make(deps).catch(() => null);
     if (!t) return void this.tables.delete(s.id); // no net just now: again the next time round

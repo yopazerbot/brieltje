@@ -27,6 +27,9 @@ export const KEYBOARDS = PLACES.keyboard;
 export const DRUMS_EDGE = [0.75, 0.55];
 export const KEYS_EDGE = [0.6, 0.18];
 
+/** The switch for the party in that hall: its middle on the wall, the way someone looks who stands before it, the floor. */
+export const SWITCHES = PLACES.switches;
+
 /** m from (x, z) to the edge (`edge`: how far from the middle, along and across) of table `b`; 0 over it. */
 export function toTable(b, edge, x, z) {
   const c = Math.cos(b.yaw), s = Math.sin(b.yaw);

@@ -71,6 +71,14 @@ export class IndoorLight {
     }
   }
 
+  /**
+   * The place's own light `much` of the way (0 to 1) to `color` times it, until `setPlace` has it back the next frame: a
+   * party in the café's hall (toys/hallLight.ts).
+   */
+  dye(color: THREE.Color, much: number): void {
+    this.placeColor.lerp(_dyed.copy(this.placeColor).multiply(color), much);
+  }
+
   /** Each frame: whether the player is indoors (with real-time lighting); `fill` scales it all (the baked lighting test turns it down). */
   update(dt: number, indoors: boolean, fill: number): void {
     this.inside += ((indoors ? 1 : 0) - this.inside) * (1 - Math.exp(-dt * 1.5));
@@ -88,3 +96,5 @@ export class IndoorLight {
     this.scene.environmentIntensity = (ENV[0] * this.envOut * this.fillOut + (ENV[1] * this.envOut * this.wholeIn - ENV[0] * this.envOut * this.fillOut) * t) * fill;
   }
 }
+
+const _dyed = new THREE.Color();

@@ -221,17 +221,17 @@ export class KeetLife {
   }
 
   /**
-   * The two lights for another place, for this frame, while nobody is in this café: over whoever plays on the Sparrenhof's
-   * stage (toys/hallLight.ts). `cd`: how strong each is; the next `update` has them back.
+   * The two lights for another place, for this frame, while nobody is in this café: over whoever plays or dances in the
+   * Sparrenhof's hall (toys/hallLight.ts). `cd`: how strong each is; the next `update` has them back.
    */
-  lend(at: readonly THREE.Vector3[], colour: THREE.Color, cd: readonly number[], reach: number): void {
+  lend(at: readonly THREE.Vector3[], colours: readonly THREE.Color[], cd: readonly number[], reach: readonly number[]): void {
     if (!this.lightsOn || this.inside || !this.frame) return;
     this.lent = true;
     this.lights.forEach((l, i) => {
       l.position.copy(at[i]);
-      l.color.copy(colour);
+      l.color.copy(colours[i]);
       l.intensity = cd[i];
-      l.distance = reach;
+      l.distance = reach[i];
     });
   }
 

@@ -1,9 +1,9 @@
 // The games people play together at a fixed place (Yoshi, 24 Dec 2026: "fun but in-theme things to include in the game for
-// people to interact with"): the dart boards in the cafés, the pool table, the table football, and the drums and the keyboard
-// on the stage of the Sparrenhof. The server runs each game by the rules the page has too (shared/darts.mjs, poolGame.mjs,
-// kicker.mjs) and tells whoever is near how it stands; a page only says "I play", "my dart lands there", "I strike the white
-// that way, that hard" or "my hands did this", "I stop". Of an instrument it passes on what is played (shared/band.mjs),
-// nothing else.
+// people to interact with"): the dart boards in the cafés, the pool table, the table football, the drums and the keyboard on
+// the stage of the Sparrenhof, and the switch for the party beside it. The server runs each game by the rules the page has
+// too (shared/darts.mjs, poolGame.mjs, kicker.mjs, party.mjs) and tells whoever is near how it stands; a page only says "I
+// play", "my dart lands there", "I strike the white that way, that hard" or "my hands did this", "I stop". Of an instrument
+// it passes on what is played (shared/band.mjs), nothing else.
 //
 // - Remote forgery (playing at a board from across the village, or from a car): by the server's own position of them they
 //   stand within the game's reach, on their own feet, alive, not in the air, and no game mode is on.
@@ -26,6 +26,9 @@
 //   hard and how long since the last one are whole numbers within their range, or nothing of the message goes on; no page can
 //   send a sound itself, only name one that every page has. How loud it gets for whoever hears it is their own page's affair,
 //   capped there whatever comes in, and a key that is never let go of ends there by itself (src/toys/bandSound.ts, keys.ts).
+// - A light that flashes (dangerous for some), or a party switched on and off to plague others: the switch says on or off, no
+//   more, and turns once in PULL_MS whoever pulls it (shared/party.mjs); every page fades its light in and out over seconds.
+//   The party ends by itself, and at once when a game mode starts; anyone in the hall can end it.
 // - Holding a place: who walks off, sits in a car, goes down or leaves the game is out of it at the next tick, and whoever
 //   doesn't play for `idle` ms when it is their turn too, so nobody keeps the others waiting.
 // - Nothing from a page goes anywhere else: the place is looked up in a map of our own (never an object's prototype), and
@@ -34,8 +37,9 @@
 import { playedOf, Seat, SOUNDS as ATONCE } from '../shared/band.mjs';
 import { Darts, FAR } from '../shared/darts.mjs';
 import { FPS, Kicker, movesOf } from '../shared/kicker.mjs';
+import { Party } from '../shared/party.mjs';
 import { Pool, shotOf } from '../shared/poolGame.mjs';
-import { BOARDS, DRUMS, KEYBOARDS, KICKERS, POOLS, sideAt, throwSpot } from '../shared/toyPlaces.mjs';
+import { BOARDS, DRUMS, KEYBOARDS, KICKERS, POOLS, sideAt, SWITCHES, throwSpot } from '../shared/toyPlaces.mjs';
 
 /** m around a game who hears of it; ms between a player's messages, and between looks at who has come near. */
 const HEAR = 30;
@@ -92,6 +96,11 @@ const KINDS = {
     enter: (g, name, m, side, now) => g.join(name, now),
     asleep: (g, q, now) => now - g.last > SILENT * 1000,
   },
+  party: {
+    // From the switch on the wall to whoever pulls it: an arm's length and a step. Nobody stays at it.
+    make: () => new Party(), reach: 1.6, does: 'party', pace: 1000,
+    play: (g, name, m, now) => ((m.on === 0 || m.on === 1) && g.pull(m.on === 1, now) ? [name] : null),
+  },
 };
 
 /** Takes `cost` out of `p`'s bucket `key`, which fills up by `rate` a second to `most`; false when there isn't that much in it. */
@@ -118,6 +127,7 @@ export class ToyTables {
     }
     for (const b of DRUMS) add(b.id, KINDS.drums, b.x, b.z, b.floor);
     for (const b of KEYBOARDS) add(b.id, KINDS.keys, b.x, b.z, b.floor);
+    for (const b of SWITCHES) add(b.id, KINDS.party, b.x, b.z, b.floor);
   }
 
   /** On their own feet and free to play. */
@@ -131,7 +141,7 @@ export class ToyTables {
     return !!s && Math.hypot(s.x - e.x, s.z - e.z) < reach && Math.abs(s.y - e.floor) < 1.2;
   }
 
-  /** A page's message `m`: { at: which place, do: 'join' | 'leave' | 'dart' with x, y | 'shot' with x, y, v, top | 'rods' with f, v | 'notes' with v }. True when it did something. */
+  /** A page's message `m`: { at: which place, do: 'join' | 'leave' | 'dart' with x, y | 'shot' with x, y, v, top | 'rods' with f, v | 'notes' with v | 'party' with on }. True when it did something. */
   hear(name, p, m, now) {
     const e = typeof m.at === 'string' ? this.tables.get(m.at) : null;
     if (e?.kind.runs && m.do === 'rods') return this.rods(e, name, p, m, now);
@@ -185,7 +195,8 @@ export class ToyTables {
   /** Every tick: who has gone is out, the darts come out of the board or the balls lie still, the table football's ball rolls on, and who comes near hears how it stands. */
   tick(now) {
     for (const e of this.tables.values()) {
-      if (e.game.players.length) {
+      if (e.game.on && this.game.modes?.active && e.game.stop()) this.tell(e); // no party while a team game is fought
+      if (e.game.players.length || e.game.on) {
         let changed = false;
         for (const q of [...e.game.players]) {
           const p = this.game.players.get(q.name);
@@ -199,7 +210,7 @@ export class ToyTables {
         }
         if (went && e.kind.runs) this.shows(e);
       }
-      if (now < e.look || !e.game.players.length) continue;
+      if (now < e.look || !(e.game.players.length || e.game.on)) continue;
       e.look = now + LOOK_MS;
       for (const p of this.game.players.values()) {
         const here = this.near(p, { ...e, floor: p.state?.y ?? 0 }, HEAR);

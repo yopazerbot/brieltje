@@ -10,7 +10,7 @@ import * as THREE from 'three';
 /** What something is made of: its colour, its kind in the café's palette, how rough, metal (1) or not. */
 export type Stuff = readonly [colour: string, kind: keyof typeof TELLS, rough: number, metal: number];
 /** Colours in the café's palette that tell its kinds' numbers (tools/sparrenhof_kit.py MATS) */
-const TELLS = { wood: '#4a3322', metal: '#d3d6d8', gloss: '#8e1f1d', paint: '#1b1b1d', leather: '#232120', cloth: '#17181a' } as const;
+const TELLS = { wood: '#4a3322', metal: '#d3d6d8', gloss: '#8e1f1d', paint: '#1b1b1d', leather: '#232120', cloth: '#17181a', glow: '#ffd9a0', lamp: '#2fae62', mirror: '#c9d2d4' } as const;
 
 export type Uniforms = Record<string, { value: unknown }>;
 /** What the café's material is fed with; null: it is no such material. */

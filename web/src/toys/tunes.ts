@@ -33,8 +33,8 @@ export interface Tune {
 
 const LETTERS: Record<string, number> = { C: 60, D: 62, E: 64, F: 65, G: 67, A: 69, B: 71 };
 
-/** Reads a tune as it is written. */
-export function read(id: TuneId, bar: number, text: string, winter = false): Tune {
+/** The notes of a tune as it is written, and how long it lasts (in eighths). */
+export function stepsOf(text: string): { steps: Step[]; long: number } {
   const steps: Step[] = [];
   let at = 0;
   let chord: Chord | undefined;
@@ -51,8 +51,10 @@ export function read(id: TuneId, bar: number, text: string, winter = false): Tun
     }
     at += long;
   }
-  return { id, steps, bar, long: at, ...(winter ? { winter } : {}) };
+  return { steps, long: at };
 }
+
+export const read = (id: TuneId, bar: number, text: string, winter = false): Tune => ({ id, bar, ...stepsOf(text), ...(winter ? { winter } : {}) });
 
 const ODE = '"G"B2B2c2d2|"D"d2c2B2A2|"G"G2G2A2B2|';
 

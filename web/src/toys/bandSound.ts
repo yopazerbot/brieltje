@@ -1,13 +1,15 @@
 import { sound } from '../sound';
 import { CLAPS, KIT, VOICES, type Part, type Voice } from './bandSynth';
 import type { Answer, Ask } from './bandWorker';
+import { SPEAKERS } from './stage';
 import type { At } from './tones';
 
 /**
- * What is played on the Sparrenhof's stage as it is heard (toys/drums.ts, keys.ts). The sounds are worked out beside the
- * game (toys/bandWorker.ts, bandSynth.ts) the first time someone comes near; each instrument is heard from where it
- * stands. All of it goes through one gate: never louder than a band in a hall may be, dull in the other rooms, a murmur
- * through the walls outside and nothing further on.
+ * What is played on the Sparrenhof's stage as it is heard (toys/drums.ts, keys.ts), and at its parties (partyMusic.ts).
+ * The sounds are worked out beside the game (toys/bandWorker.ts, bandSynth.ts) the first time someone comes near; each
+ * instrument is heard from where it stands, the party's music out of the hall's two loudspeakers. All of it goes through
+ * one gate: never louder than a band in a hall may be, dull in the other rooms, a murmur through the walls outside and
+ * nothing further on.
  */
 
 /** Samples a second; one key's sound does for its neighbours too, every THIRD of them its own */
@@ -27,6 +29,8 @@ const HEARD = { hall: [0.72, 18000], house: [0.3, 1300], out: [0.15, 420] } as c
 const FAR = 22;
 
 export type Where = keyof typeof HEARD;
+/** Where a sound comes from: a place, or the hall's loudspeakers */
+export type From = At | 'speakers';
 
 /** A key that sounds. */
 export interface Key {
@@ -51,8 +55,11 @@ class Band {
   private samples = new Map<string, Sample | null>();
   private gate: { bus: GainNode; dull: BiquadFilterNode; level: GainNode } | null = null;
   private outs = new Map<string, PannerNode>();
-  private live: { source: AudioBufferSourceNode; gain: GainNode; end: number }[] = [];
-  private open: GainNode | null = null;
+  private live: { source: AudioBufferSourceNode; gain: GainNode; end: number; from: number; to: AudioNode }[] = [];
+  /** What rings of the hats, on the kit and out of the loudspeakers */
+  private open = new Map<AudioNode, GainNode>();
+  private speakers: GainNode | null = null;
+  private loud = 0;
   private where: Where = 'hall';
   private off = 0;
 
@@ -70,6 +77,8 @@ class Band {
     this.samples.clear();
     for (const p of this.outs.values()) p.disconnect();
     this.outs.clear();
+    this.speakers?.disconnect();
+    this.speakers = null;
     this.gate?.level.disconnect();
     this.gate = null;
   }
@@ -111,7 +120,7 @@ class Band {
   }
 
   /** Where sounds from (x, y, z) go in: heard from there, through the gate. */
-  private out(at: At): AudioNode | null {
+  private out(at: From): AudioNode | null {
     const ctx = sound.context();
     const world = sound.out();
     if (!ctx || !world) return null;
@@ -130,6 +139,13 @@ class Band {
       bus.connect(cap).connect(dull).connect(level).connect(world);
       this.gate = { bus, dull, level };
       this.hears(0);
+    }
+    if (at === 'speakers') {
+      if (this.speakers) return this.speakers;
+      const g = ctx.createGain();
+      g.gain.value = this.loud;
+      for (const s of SPEAKERS) g.connect(this.out(s)!);
+      return (this.speakers = g);
     }
     const id = `${at.x.toFixed(1)},${at.y.toFixed(1)},${at.z.toFixed(1)}`;
     let p = this.outs.get(id);
@@ -164,6 +180,34 @@ class Band {
     const set = (p: AudioParam, v: number) => (over ? p.setTargetAtTime(v, ctx.currentTime, over) : p.setValueAtTime(v, ctx.currentTime));
     set(this.gate.level.gain, loud * k * k);
     set(this.gate.dull.frequency, high);
+  }
+
+  /** How loud the loudspeakers are (0 to 1). */
+  turn(loud: number): void {
+    if (loud === this.loud) return;
+    this.loud = loud;
+    const ctx = sound.context();
+    if (ctx) this.speakers?.gain.setTargetAtTime(loud, ctx.currentTime, 0.08);
+  }
+
+  /** The power goes off them: what still sounds there sinks away in `over` s, lower and lower. */
+  wind(over: number): void {
+    const ctx = sound.context();
+    if (!ctx || !this.speakers) return;
+    const now = ctx.currentTime, to = this.speakers;
+    for (const l of this.live) {
+      if (l.to !== to) continue;
+      if (l.from > now + 0.04) {
+        l.source.stop(now);
+        l.end = now;
+        continue;
+      }
+      l.source.playbackRate.setTargetAtTime(l.source.playbackRate.value * 0.12, now, over * 0.42);
+      l.gain.gain.cancelScheduledValues(now);
+      l.gain.gain.setTargetAtTime(0, now + over * 0.3, over * 0.2);
+      l.source.stop(now + over * 1.3);
+      l.end = now + over * 1.3;
+    }
   }
 
   /** The sound's own clock (s); 0 while there is none */
@@ -201,12 +245,12 @@ class Band {
     gain.connect(dest);
     source.start(t);
     source.onended = () => gain.disconnect();
-    this.live.push({ source, gain, end: sample.loop ? Infinity : t + sample.buffer.duration / rate + 0.05 });
+    this.live.push({ source, gain, end: sample.loop ? Infinity : t + sample.buffer.duration / rate + 0.05, from: t, to: dest });
     return { source, gain };
   }
 
   /** A blow on `part` at `at`, `hard` (0 to 1), `when` on the sound's own clock (0: now). False: not made yet. */
-  hit(part: Part, hard: number, at: At, when = 0): boolean {
+  hit(part: Part, hard: number, at: From, when = 0): boolean {
     const sample = this.samples.get(`${part}${Math.floor(Math.random() * WAYS)}`);
     const dest = sample && this.out(at);
     if (!sample || !dest) return false;
@@ -215,21 +259,22 @@ class Band {
     const got = this.start(sample, dest, 0.95 * hard ** 1.5, when, 1 + (Math.random() - 0.5) * 0.024, tone);
     if (got && (part === 'hat' || part === 'open' || part === 'pedal')) {
       // The two hats shut on what still rang.
-      this.open?.gain.setTargetAtTime(0, Math.max(this.now, when), 0.018);
-      this.open = part === 'open' ? got.gain : null;
+      this.open.get(dest)?.gain.setTargetAtTime(0, Math.max(this.now, when), 0.018);
+      if (part === 'open') this.open.set(dest, got.gain);
+      else this.open.delete(dest);
     }
     return true;
   }
 
   /** `who` claps at `at`. */
-  clap(who: number, loud: number, at: At, when = 0): void {
+  clap(who: number, loud: number, at: From, when = 0): void {
     const sample = this.samples.get(`clap${who % CLAPS}`);
     const dest = sample && this.out(at);
     if (sample && dest) this.start(sample, dest, loud, when, 1 + (Math.random() - 0.5) * 0.07, 20000);
   }
 
   /** Key `n` on `voice` goes down. */
-  press(voice: Voice, n: number, hard: number, at: At, when = 0): Key | null {
+  press(voice: Voice, n: number, hard: number, at: From, when = 0): Key | null {
     const from = near(n);
     const sample = this.samples.get(`${voice}${from}`);
     const dest = sample && this.out(at);
@@ -261,7 +306,7 @@ class Band {
       l.source.stop(ctx.currentTime + over);
     }
     this.live = [];
-    this.open = null;
+    this.open.clear();
   }
 }
 

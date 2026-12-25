@@ -9,7 +9,7 @@ import type { AtPlay, Held, Rider, ToyInput } from './held';
 import { Room } from './own';
 import type { Film, PlayDeps, Table } from './play';
 import { plainOf } from './roomMade';
-import { hearsFrom, Way } from './stage';
+import { hearsFrom, struckAt, Way } from './stage';
 
 /**
  * An instrument on the stage of the Sparrenhof's party hall with one place at it (toys/drums.ts, keys.ts): who has it, the
@@ -279,6 +279,7 @@ export abstract class Corner<L extends CornerLook> implements Table {
 
   /** You played `which` (shared/band.mjs), `hard`: 0 (let go) to 1: the others hear it. */
   protected told(which: number, hard: number, now: number): void {
+    struckAt[this.plan.kind] = now;
     if (!this.local) this.sends.add(which, hard, now);
   }
 
@@ -365,7 +366,10 @@ export abstract class Corner<L extends CornerLook> implements Table {
       if (v) this.deps.send({ t: 'toy', at: this.b.id, do: 'notes', v });
     }
     // What the others play: the hands set out in time to land on the sound.
-    for (const n of this.hears.come(now)) this.sounds(n, n.at - now);
+    for (const n of this.hears.come(now)) {
+      this.sounds(n, n.at - now);
+      struckAt[this.plan.kind] = now;
+    }
     for (const n of this.hears.due(now + AHEAD)) this.falls(n, n.at);
     audience.step(now, dt);
     hallLight.ask(this, this.who ? this.light : null);

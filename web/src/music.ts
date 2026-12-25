@@ -829,6 +829,10 @@ sound.onSwitch(wake);
 
 export const music = {
   /** The Music setting, 0 (off) to 1 (src/settings.ts); 0.5 by default. */
+  /** The Music setting (0 to 1), for music that is in the world: a party at the Sparrenhof (toys/partyMusic.ts) */
+  get level(): number {
+    return level;
+  },
   setLevel(v: number): void {
     level = Math.max(0, Math.min(1, Number.isFinite(v) ? v : 0.5));
     if (player) player.setLevel(level, player.c.currentTime);

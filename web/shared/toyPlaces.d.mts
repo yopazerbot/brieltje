@@ -34,6 +34,11 @@ export interface KickerPlace {
 }
 export const KICKERS: KickerPlace[];
 export const KICKER_EDGE: [number, number];
+export interface SwitchPlace extends KickerPlace {
+  /** Its middle, m up in the world */
+  y: number;
+}
+export const SWITCHES: SwitchPlace[];
 export const DRUMS: KickerPlace[];
 export const KEYBOARDS: KickerPlace[];
 export const DRUMS_EDGE: [number, number];

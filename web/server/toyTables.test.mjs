@@ -1,10 +1,11 @@
-// The dart boards, the pool table, the table football, the drums and the keyboard together (server/toyTables.mjs): who may play, from where, how often, and what the others hear.
+// The dart boards, the pool table, the table football, the drums, the keyboard and the party's switch together (server/toyTables.mjs): who may play, from where, how often, and what the others hear.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { FAR, PULL_MS, START } from '../shared/darts.mjs';
 import { Kicker, OWN, RODS, SLIDE, SPIN, WRAP } from '../shared/kicker.mjs';
+import { PARTY_MS, PULL_MS as PULL } from '../shared/party.mjs';
 import { FULL, Pool, TOP, WAY } from '../shared/poolGame.mjs';
-import { BOARDS, DRUMS, KEYBOARDS, KICKERS, POOLS, throwSpot } from '../shared/toyPlaces.mjs';
+import { BOARDS, DRUMS, KEYBOARDS, KICKERS, POOLS, SWITCHES, throwSpot } from '../shared/toyPlaces.mjs';
 import { ToyTables } from './toyTables.mjs';
 
 const board = BOARDS[0];
@@ -502,4 +503,69 @@ test('drums and keyboard: two play together', () => {
   assert.ok(g.say('ann', { do: 'notes', v: [60, 72, 0] }, 1200));
   assert.ok(g.toys.hear('ben', g.game.players.get('ben'), { t: 'toy', at: drums.id, do: 'notes', v: [0, 80, 0] }, 1200));
   assert.deepEqual(g.take().map((m) => [m.to, m.at, m.e]), [['ben', KEYBOARDS[0].id, ['ann', [60, 72, 0]]], ['ann', drums.id, ['ben', [0, 80, 0]]]]);
+});
+
+/** Players before the party's switch, 0.6 m from the wall; the others across the hall. */
+function atSwitch(...names) {
+  const g = setUp(...names);
+  const at = SWITCHES[0];
+  const [s, c] = [Math.sin(at.yaw), Math.cos(at.yaw)];
+  const put = (n, off) => Object.assign(g.game.players.get(n).state, { x: at.x + s * off, z: at.z + c * off, y: at.floor });
+  names.forEach((n, i) => put(n, i ? 8 : 0.6));
+  return { ...g, at, put, say: (n, m, now) => g.toys.hear(n, g.game.players.get(n), { t: 'toy', at: at.id, do: 'party', ...m }, now) };
+}
+
+test('party: the switch turns it on for everyone near, and off; who comes later hears how long it has been on', () => {
+  const { say, take, toys, game, at } = atSwitch('ann', 'ben');
+  assert.ok(say('ann', { on: 1 }, 10_000));
+  assert.deepEqual(take(), ['ann', 'ben'].map((to) => ({ to, t: 'toy', at: at.id, s: { p: [], ms: 0 }, e: ['ann'] })));
+  game.players.set('cis', { ws: 'cis', alive: true, state: { ...game.players.get('ben').state } });
+  toys.tick(52_000);
+  assert.deepEqual(take(), [{ to: 'cis', t: 'toy', at: at.id, s: { p: [], ms: 42_000 } }]);
+  toys.tick(53_000);
+  assert.equal(take().length, 0, 'once');
+  assert.equal(say('ann', { on: 1 }, 60_000), false, 'on already');
+  assert.ok(say('ann', { on: 0 }, 61_000));
+  assert.deepEqual(take().map((m) => [m.to, m.s.ms]), [['ann', -1], ['ben', -1], ['cis', -1]]);
+});
+
+test('party: only from before the switch, on foot, and only on or off', () => {
+  const { say, take, put, game } = atSwitch('ann', 'ben');
+  assert.equal(say('ben', { on: 1 }, 1000), false, 'from across the hall');
+  let now = 2000;
+  for (const on of [true, false, 2, -1, '1', null, undefined, {}, 0]) assert.equal(say('ann', { on }, (now += 2000)), false, String(on));
+  put('ann', 1.8);
+  assert.equal(say('ann', { on: 1 }, (now += 2000)), false, 'two steps away');
+  put('ann', 0.6);
+  game.modes.active = true;
+  assert.equal(say('ann', { on: 1 }, (now += 2000)), false, 'a game mode');
+  game.modes.active = false;
+  for (const m of [{ do: 'join' }, { do: 'leave' }, { do: 'notes', v: [60, 50, 0] }, { do: 'rods', f: 1, v: [0] }]) assert.equal(say('ann', m, (now += 2000)), false, m.do);
+  assert.equal(take().length, 0);
+  assert.ok(say('ann', { on: 1 }, (now += 2000)));
+});
+
+test('party: the switch turns once in three seconds, whoever pulls: no page can make it flash', () => {
+  const { say, put } = atSwitch('ann', 'ben', 'cis');
+  for (const n of ['ben', 'cis']) put(n, 0.7);
+  let went = 0;
+  for (let t = 10_000, i = 0; t < 40_000; t += 35, i++) went += say(['ann', 'ben', 'cis'][i % 3], { on: Math.floor(i / 2) % 2 }, t) ? 1 : 0;
+  assert.ok(went >= 5 && went <= 30_000 / PULL + 1, `${went} times in 30 s`);
+});
+
+test('party: it ends by itself, and when a team game starts', () => {
+  const { say, take, toys, game } = atSwitch('ann', 'ben');
+  say('ann', { on: 1 }, 10_000);
+  take();
+  toys.tick(10_000 + PARTY_MS - 50);
+  assert.deepEqual(take(), []);
+  toys.tick(10_000 + PARTY_MS);
+  assert.deepEqual(take().map((m) => [m.to, m.s.ms]), [['ann', -1], ['ben', -1]]);
+  toys.tick(11_000 + PARTY_MS);
+  assert.equal(take().length, 0);
+  assert.ok(say('ann', { on: 1 }, 20_000 + PARTY_MS));
+  take();
+  game.modes.active = true;
+  toys.tick(21_000 + PARTY_MS);
+  assert.deepEqual(take().map((m) => m.s.ms), [-1, -1]);
 });

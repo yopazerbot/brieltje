@@ -4,8 +4,8 @@ import { offPlan, onPlan, wayRound, type Round } from './round';
 import type { At } from './tones';
 
 /**
- * The stage in the Sparrenhof's party hall, for what is played there (toys/drums.ts, keys.ts): where someone hears it
- * from, who listens, and the way of a player to their place behind an instrument and out again.
+ * The stage in the Sparrenhof's party hall, for what is played there (toys/drums.ts, keys.ts, party.ts): where someone
+ * hears it from, who listens, and the way of a player to their place behind an instrument and out again.
  */
 
 /** The hall and the whole building on the drums' own plan (x to their player's right, z towards the player), m; how high the hall is over the stage */
@@ -19,6 +19,14 @@ export const AUDIENCE: readonly At[] = [[5.3, -7.5], [4.6, -5.2], [5.2, -10], [3
   const [x, z] = offPlan(D, u, v);
   return { x, y: D.floor + 1.15, z };
 });
+
+/** The hall's two loudspeakers, one on either side of the stage (tools/sparrenhof_things.py), in the world */
+export const SPEAKERS: readonly At[] = [2.7, -2.7].map((u) => {
+  const [x, z] = offPlan(D, u, -1.2);
+  return { x, y: D.floor + 1.1, z };
+});
+/** When somebody last struck a drum or a key (s, the page's clock): the party's own drums and tune make room for them (toys/partyMusic.ts) */
+export const struckAt = { drums: -99, keys: -99 };
 
 /** Where (x, y, z) is: in the hall, elsewhere in the café, or outside it and how far (m). */
 export function hearsFrom(x: number, y: number, z: number): [where: Where, off: number] {

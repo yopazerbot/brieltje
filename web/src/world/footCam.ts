@@ -420,7 +420,7 @@ export class FootCam {
   /** Over to a game's own camera, as far as it has you. */
   private filmed(camera: THREE.PerspectiveCamera): void {
     const f = this.film;
-    if (!f || f.w <= 0) return;
+    if (!f || f.w <= 0 || f.stays) return;
     camera.position.lerp(f.p, ease(f.w));
     camera.quaternion.slerp(f.q, ease(f.w));
   }
@@ -428,7 +428,7 @@ export class FootCam {
   /** How wide that camera sees, once the weapon has set the view's own (main.ts). */
   lens(camera: THREE.PerspectiveCamera): void {
     const f = this.film;
-    if (!f || f.w <= 0) return;
+    if (!f || f.w <= 0 || f.stays) return;
     camera.fov += (f.fov - camera.fov) * ease(f.w);
     camera.updateProjectionMatrix();
   }
