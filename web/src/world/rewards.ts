@@ -44,7 +44,8 @@ let gunsIn = false;
 void gunsReady.then((ok) => (gunsIn = ok));
 
 const ringGeo = new THREE.RingGeometry(0.3, 0.4, 32).rotateX(-Math.PI / 2);
-const beamGeo = new THREE.CylinderGeometry(0.05, 0.12, 1.8, 10, 1, true).translate(0, 0.9, 0);
+const BEAM_TALL = 2.3; // m
+const beamGeo = new THREE.CylinderGeometry(0.13, 0.2, BEAM_TALL, 16, 1, true).translate(0, BEAM_TALL / 2, 0);
 const boxGeo = new THREE.BoxGeometry(0.26, 0.15, 0.17);
 const bandGeo = new THREE.BoxGeometry(0.265, 0.035, 0.175);
 const tubeGeo = new THREE.CylinderGeometry(0.035, 0.035, 0.3, 16).rotateX(Math.PI / 2);
@@ -186,7 +187,34 @@ function rackSound(at: THREE.Vector3): void {
 
 const glow = (color: string) => new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.75, depthWrite: false });
 const ringMats = Object.fromEntries(Object.entries(COLORS).map(([k, c]) => [k, glow(c)])) as Record<LootKind, THREE.MeshBasicMaterial>;
-const beamMats = Object.fromEntries(Object.entries(COLORS).map(([k, c]) => [k, new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: 0.22, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending })])) as Record<LootKind, THREE.MeshBasicMaterial>;
+/** How strong the beams are now: they breathe together. */
+const beamNow = { value: 0 };
+/**
+ * A reward's beam: light, so soft at its sides and thinner upwards. It is there to be found from afar. Within some metres
+ * of the eye it fades out: as a plate with hard edges it stood through your legs for as long as you were on a first-aid
+ * kit you had no need of.
+ */
+const beamMat = (color: string) => new THREE.ShaderMaterial({
+  uniforms: { uColor: { value: new THREE.Color(color) }, uNow: beamNow },
+  vertexShader: `
+    varying vec3 vBeam; // how squarely it faces the eye, how far up, how far off (m)
+    void main() {
+      vec4 at = modelViewMatrix * vec4( position, 1.0 );
+      vBeam = vec3( dot( normalize( normalMatrix * normal ), normalize( - at.xyz ) ), position.y / ${BEAM_TALL.toFixed(1)}, length( at.xyz ) );
+      gl_Position = projectionMatrix * at;
+    }`,
+  fragmentShader: `
+    uniform vec3 uColor; uniform float uNow;
+    varying vec3 vBeam;
+    void main() {
+      float soft = max( vBeam.x, 0.0 ), up = 1.0 - vBeam.y;
+      gl_FragColor = vec4( uColor, soft * soft * up * sqrt( up ) * uNow * smoothstep( 3.2, 7.0, vBeam.z ) );
+      #include <tonemapping_fragment>
+      #include <colorspace_fragment>
+    }`,
+  transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+});
+const beamMats = Object.fromEntries(Object.entries(COLORS).map(([k, c]) => [k, beamMat(c)])) as Record<LootKind, THREE.ShaderMaterial>;
 const lit = (color: string, glowColor: string, k = 0.6) => new THREE.MeshStandardMaterial({ color, roughness: 0.5, metalness: 0.2, emissive: glowColor, emissiveIntensity: k });
 const mats = {
   box: lit('#5d6b3a', '#2a3313', 0.5),
@@ -410,7 +438,6 @@ interface Shown {
   kind: LootKind;
   g: THREE.Group;
   icon: THREE.Group;
-  beam: THREE.Mesh;
   x: number;
   y: number;
   z: number;
@@ -718,7 +745,7 @@ export class Rewards {
       for (const o of [ring, beam]) o.userData.ignoreRay = true;
       g.add(ring, beam, icon);
       this.group.add(g);
-      this.items.set(id, { kind, g, icon, beam, x, y, z, born: this.clock });
+      this.items.set(id, { kind, g, icon, x, y, z, born: this.clock });
     }
   }
 
@@ -856,11 +883,11 @@ export class Rewards {
       }
       this.layStakes();
     }
+    beamNow.value = 0.5 + 0.12 * Math.sin(this.clock * 3);
     let k = 0;
     for (const s of this.items.values()) {
       s.icon.rotation.y += dt * 1.6;
       s.icon.position.y = 0.75 + Math.sin(this.clock * 2.2 + k++) * 0.06;
-      (s.beam.material as THREE.MeshBasicMaterial).opacity = 0.16 + 0.08 * Math.sin(this.clock * 3);
       const pop = Math.min(1, (this.clock - s.born) * 4); // grows in as it drops
       s.g.scale.setScalar(pop);
     }
