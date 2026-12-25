@@ -179,7 +179,7 @@ test('no name of a guard can be a username, a guest name or the admin\'s', () =>
   }
 });
 
-for (const field of ['compact', 'village']) {
+for (const field of ['compact', 'meadow', 'village']) {
   test(`${field}: each guard walks its round near its own stand, on open ground, never where it may not be`, () => {
     const s = setup(field);
     s.set('blue', 6);
@@ -330,8 +330,8 @@ test('the school grounds in the flag game (a team match): a guard aims at and hi
   // Outside a team match (its result showing) the same guard holds its fire.
   s.game.modes.finish('over', 'flagDraw', { blue: 0, red: 0, a: 0, b: 0 });
   assert.equal(s.game.fightCalm(p), true);
-  // Its rounds, both teams, both fields and both orientations: never a waypoint on the grounds.
-  for (const field of ['compact', 'village']) {
+  // Its rounds, both teams, every field and both orientations: never a waypoint on the grounds.
+  for (const field of ['compact', 'meadow', 'village']) {
     const t = setup(field);
     t.set('blue', 1);
     t.set('red', 1);
@@ -562,7 +562,7 @@ test('the admin pages: guards marked on the live board, never on the evening\'s,
   assert.equal(g.warp, at.warp, 'nor on its own');
 });
 
-for (const field of ['compact', 'village']) {
+for (const field of ['compact', 'meadow', 'village']) {
   test(`${field}: the rounds come from the stands as the game has them, off the racks and the parked helicopters`, () => {
     const s = setup(field);
     s.set('blue', 3);

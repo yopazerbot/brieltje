@@ -43,7 +43,7 @@
       rooms: 'Zombies in kamers', r1: 'Kamer 1', r2: 'Kamer 2', r3: 'Kamer 3', r4: 'Kamer 4', highest: 'De hoogste golf wint', share: '{list} winnen samen!', bestOf: 'beste {n}',
       blue: 'Blauw', red: 'Rood', green: 'Groen', purple: 'Paars', house: 'Huis', bungalow: 'Bungalow',
       flagHome: 'Vlag thuis', flagBy: 'Vlag bij {name}', flagGround: 'Vlag op de grond · {n} s', sudden: 'Sudden death: de volgende vlag wint',
-      compact: 'Kerk tegen Molenhoek', village: 'Kerk tegen Sparrenhof', goal: 'Eerste tot {n}', over: 'Afgelopen', won: '{team} wint!', draw: 'Gelijkspel',
+      compact: 'Kerk tegen Molenhoek', meadow: 'Kerk tegen de wei aan de Molenhoek', village: 'Kerk tegen Sparrenhof', goal: 'Eerste tot {n}', over: 'Afgelopen', won: '{team} wint!', draw: 'Gelijkspel',
       wave: 'golf', best: 'beste golf {n}', out: 'uit in golf {n}', beaten: '{n} zombies', players: '{n} spelers', players1: '1 speler',
       untilOut: 'Tot één team uit is', zleft: 'golf {n} · nog {k} zombies', zbreak: 'golf {n} · pauze', next: 'Straks: {game}', starts: 'Begint zo',
       games: '{n} spellen gespeeld', games1: '1 spel gespeeld', noGames: 'Nog geen spellen gespeeld', points: 'punten', nobodyYet: 'Nog niemand speelt',
@@ -64,7 +64,7 @@
       rooms: 'Zombies in rooms', r1: 'Room 1', r2: 'Room 2', r3: 'Room 3', r4: 'Room 4', highest: 'The highest wave wins', share: '{list} win together!', bestOf: 'best {n}',
       blue: 'Blue', red: 'Red', green: 'Green', purple: 'Purple', house: 'House', bungalow: 'Bungalow',
       flagHome: 'Flag home', flagBy: 'Flag: {name} has it', flagGround: 'Flag on the ground · {n} s', sudden: 'Sudden death: the next flag wins',
-      compact: 'Church against Molenhoek', village: 'Church against Sparrenhof', goal: 'First to {n}', over: 'Over', won: '{team} wins!', draw: 'A draw',
+      compact: 'Church against Molenhoek', meadow: 'Church against the Molenhoek meadow', village: 'Church against Sparrenhof', goal: 'First to {n}', over: 'Over', won: '{team} wins!', draw: 'A draw',
       wave: 'wave', best: 'best wave {n}', out: 'out at wave {n}', beaten: '{n} zombies', players: '{n} players', players1: '1 player',
       untilOut: 'Until one team is out', zleft: 'wave {n} · {k} zombies left', zbreak: 'wave {n} · break', next: 'Next: {game}', starts: 'Starting soon',
       games: '{n} games played', games1: '1 game played', noGames: 'No games played yet', points: 'points', nobodyYet: 'Nobody plays yet',
@@ -458,7 +458,7 @@
         return t('flagHome');
       };
       return {
-        title: t('flag'), sub: !playing ? result('blue', 'red') : f.sudden ? t('sudden') : t(f.field === 'village' ? 'village' : 'compact'),
+        title: t('flag'), sub: !playing ? result('blue', 'red') : f.sudden ? t('sudden') : t(f.field === 'village' || f.field === 'meadow' ? f.field : 'compact'),
         clock: playing ? clock(left(m.ms)) : '',
         teams: ['blue', 'red'].map((team) => ({ id: team, score: num(m.score?.[team]), line: line(team), carried: f.flags?.[team]?.at === 'carried' })),
       };

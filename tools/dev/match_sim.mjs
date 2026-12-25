@@ -7,7 +7,7 @@
 //        [--mix 0.4,0.4,0.2] [--split 15,14] [--better blue:1] [--quit 3] [--late 2] [--starts house,bungalow] [--goal 25]
 //        [--rooms 4] [--deal even|random] [--look paint|real] [--aim 1] [--without sniper] [--defend blue] [--place house] [--final] [--wave 1] [--set spawnBest=12,...] [--json <file>] [--heat <file>] [--ticks] [--quiet]
 //
-// --mode: compact, village (Steal the flag), assault (Attack and defend), teams (the team deathmatch), zombies (one
+// --mode: compact, meadow, village (Steal the flag's fields), assault (Attack and defend), teams (the team deathmatch), zombies (one
 //   group at --place, from --wave; --final: nobody comes back, as in the duel's final), rooms (Zombies in rooms: the
 //   players dealt over --rooms rooms, a seed is an evening: match_rooms.mjs), swap (two team games, and the one swap the
 //   host page names between them, done and not done: match_swap.mjs).

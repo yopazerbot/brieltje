@@ -23,27 +23,15 @@
 //   nearer=40    m: red's base of the compact field that much nearer to blue's
 //   flagsIn=50   m: both flags of the compact field that much further along the street than its bases' first stands, the
 //                start places where they are (0, 30, 40, 50, 60 or 70; its own are 70 m on)
-//   mid=1        red's base of the village's field (--mode village) in the middle of Molenhoek, 550 m from the church
-//                instead of 1.7 km: the flag in the meadow by the road, its cars, bikes and helicopter there too
 //   carrier=0.5  share of a hit's damage the flag's carrier takes
 
-export const KNOBS = ['last', 'lastPace', 'pace', 'quiet', 'quietNear', 'open', 'back', 'backDef', 'defFar', 'truckGoal', 'truckMin', 'togetherAtt', 'guards', 'together', 'parachute', 'dropHeight', 'half', 'nearer', 'flagsIn', 'mid', 'carrier'];
+export const KNOBS = ['last', 'lastPace', 'pace', 'quiet', 'quietNear', 'open', 'back', 'backDef', 'defFar', 'truckGoal', 'truckMin', 'togetherAtt', 'guards', 'together', 'parachute', 'dropHeight', 'half', 'nearer', 'flagsIn', 'carrier'];
 const web = new URL('../../web/', import.meta.url);
 
 /** Places on the street between the compact field's two stands, by the metres of way from each: [x, z, y]. */
 const IN = {
   blue: { 0: [528.1, -765.4, 4.89], 30: [556.9, -759.1, 5.4], 40: [566.4, -757.6, 5.46], 50: [575.4, -756.1, 5.47], 60: [585.4, -754.6, 5.45], 70: [594.4, -753.1, 5.46] },
   red: { 0: [755.95, -722.2, 7.07], 30: [725.9, -722.1, 6.79], 40: [715.9, -722.1, 6.79], 50: [705.9, -722.1, 6.96], 60: [695.9, -722.1, 7.07], 70: [687.4, -725.1, 6.88] },
-};
-
-/** A base in the middle of Molenhoek (found with tools/dev/match_world.mjs's ground: the meadow is open for 18 m round). */
-const MID = {
-  stand: [1041, -562, 12.61],
-  spawns: [[1071, -561, 11.52], [1072.5, -558.4, 11.62], [1073.9, -561.8, 11.53], [1069.5, -563.6, 11.48], [1068.1, -560.2, 11.7], [1073.3, -564.9, 11.48]],
-  rack: [1046, -564, 12.54, 0],
-  cars: [[1052.1, 11.16, -582.4], [1057.4, 11.18, -577.6], [1063.2, 11.31, -572.3]],
-  bikes: [[1060, 12.52, -562], [1060, 12.57, -560.5], [1061.3, 12.42, -561.3], [1061.3, 12.36, -562.8], [1060, 12.47, -563.5], [1058.7, 12.51, -562.8], [1058.7, 12.56, -561.3], [1061.3, 12.47, -559.8], [1062.5, 12.2, -562]],
-  heli: [1036, 12.86, -545],
 };
 
 /** `set` as { name: value }; what is no knob is a number of ZOMBIE. */
@@ -54,7 +42,7 @@ function parse(set) {
 /** Before the server's files are read: the field's shape (the server works its edges out as it loads). */
 export async function before(set) {
   const knob = parse(set);
-  const { FIELDS, FLAG_BIKES } = await import(new URL('shared/flagFields.mjs', web));
+  const { FIELDS } = await import(new URL('shared/flagFields.mjs', web));
   const f = FIELDS.compact;
   if (knob.half) {
     f.edge.half = Number(knob.half);
@@ -62,14 +50,6 @@ export async function before(set) {
   }
   if (knob.flagsIn) {
     for (const team of ['blue', 'red']) f.bases[team] = { ...f.bases[team], stand: IN[team][knob.flagsIn] };
-  }
-  if (knob.mid) {
-    const v = FIELDS.village;
-    v.bases.red = { stand: MID.stand, spawns: MID.spawns, rack: MID.rack };
-    const put = (o, [x, y, z], yaw) => Object.assign(o, { x, y, z, yaw });
-    v.vehicles.red.cars.forEach((c, i) => put(c, MID.cars[i], 0.834)); // noses to the church
-    v.vehicles.red.bikes.forEach((b, i) => (put(b, MID.bikes[i], 0.834), put(FLAG_BIKES[b.id].park, MID.bikes[i], 0.834)));
-    put(v.heli.red, MID.heli, 1.57);
   }
   if (knob.nearer) {
     const d = Number(knob.nearer);

@@ -455,7 +455,7 @@ export class Modes {
     } else if (kind === 'flag') {
       // Blue against red (server/flags.mjs): the host's two teams when there are two (the first blue), else everyone
       // dealt as evenly as can be, at random, and those become the host's two teams (moved from the host page only).
-      // `place`: the field, 'compact' or 'village' (anything else: compact). Everyone starts at their base; the
+      // `place`: the field, 'compact', 'meadow' or 'village' (anything else: compact). Everyone starts at their base; the
       // field's vehicles park.
       const sides = this.game.host?.sides(names);
       const teams = sides ? byName(names.map((n) => [n, sides[n] === 'house' ? 'blue' : 'red'])) : deal(names, FLAG_TEAMS);
@@ -470,7 +470,7 @@ export class Modes {
       // (game.mjs colorOf, through teamColor).
       this.state = { kind, phase: 'playing', until: now + (f.assault ? f.roundMs : ms(FLAG_MS)), teams, score: f.score, f, colors: FLAG_COLORS };
       if (f.assault) this.say(`${by} started Attack and defend: team ${f.defender() === 'blue' ? 'Blue' : 'Red'} defends the church, the other team attacks from its camp. Two rounds.`, 'assaultStarted', { name: by, team: f.defender() });
-      else this.say(`${by} started Steal the flag: blue at the church, red at ${f.field.id === 'village' ? 'the Sparrenhof' : 'Molenhoek'}. Bring their flag to your base.`, 'flagStarted', { name: by, place: f.field.red });
+      else this.say(`${by} started Steal the flag: blue at the church, red at ${{ village: 'the Sparrenhof', meadow: 'the meadow halfway along Molenhoek' }[f.field.id] ?? 'Molenhoek'}. Bring their flag to your base.`, 'flagStarted', { name: by, place: f.field.place ?? f.field.red });
       this.game.roundOver = null; // the teams' score counts now
       this.game.teamsChanged(names); // everyone at their base, out of every seat first: a machine someone sat in parks too
       f.park(now);

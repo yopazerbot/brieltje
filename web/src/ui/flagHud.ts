@@ -40,7 +40,7 @@ export interface FlagPlayerStats {
 }
 /** Steal the flag in a mode's view (server/flags.mjs view). */
 export interface FlagGameView {
-  field: 'compact' | 'village' | 'assaultChurch' | 'assaultSparrenhof';
+  field: 'compact' | 'meadow' | 'village' | 'assaultChurch' | 'assaultSparrenhof';
   flags: Record<FlagTeam, FlagState>;
   tags: Record<FlagTeam, number>;
   sudden: boolean;

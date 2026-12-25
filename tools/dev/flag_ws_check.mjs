@@ -6,7 +6,7 @@
 // carrier walks home and scores; a carrier who leaves drops it, blue touches it and it is home; a late joiner gets a team
 // at its base; a guest's host actions are refused; the host swaps the sides (flags home, everyone at the other base,
 // every page told, the swapped view for a page joining later, a second swap within 10 s refused) and moves a player to
-// the other team mid-game; the village field parks its cars, bikes and helicopters, takes the village's own vehicles by
+// the other team mid-game; the two bigger fields park their cars, bikes and helicopters, take the village's own vehicles by
 // the bases out of play, and puts it all back when it is over.
 //
 //   ADMIN_PASSWORD=... node tools/dev/flag_ws_check.mjs --api http://localhost:8473
@@ -222,26 +222,38 @@ admin.send({ t: 'mode', kind: 'free' });
 await sleep(800);
 ok('stopped: free play again', lastMode(b1)?.kind === 'free');
 
-// The village field from the host's programme, played for real: its cars, bikes and red's helicopter; gone after.
-await act({ op: 'start', kind: 'flag', place: 'village', look: 'real', minutes: 15 });
-await sleep(11_500);
-const vv = lastMode(b1);
-ok('the village field from the programme, 15 minutes, look real', vv?.kind === 'flag' && vv.flag?.field === 'village' && vv.look === 'real' && vv.ms > 14 * 60_000);
-const teslas = b1.of('teslas').at(-1)?.list ?? [];
-ok('its cars parked: three a side, in the team\'s colour', teslas.filter((c) => c.flag && c.kind === 'modelY-blue').length === 3 && teslas.filter((c) => c.flag && c.kind === 'modelY-red').length === 3);
-ok('its bikes parked: nine a side', (vv.flag?.vehicles?.bikes ?? []).length === 18);
-ok('the village\'s own bikes by the bases out of play', JSON.stringify([...(vv.flag?.vehicles?.off ?? [])].sort()) === JSON.stringify([...FIELDS.village.off.bikes].sort()));
-const held = b1.of('vdmg').filter((m) => m.k === 'car' && FIELDS.village.off.cars.includes(m.id) && m.st === 4);
-ok('the church\'s Teslas out of play (gone for every page)', new Set(held.map((m) => m.id)).size === FIELDS.village.off.cars.length, JSON.stringify(held));
-const heliSpot = FIELDS.village.heli.red;
-const heli = b1.of('heli').filter((m) => m.heli?.id === heliSpot.id).at(-1)?.heli;
-ok('red\'s helicopter set down at the Sparrenhof', !!heli && Math.hypot(heli.x - heliSpot.x, heli.z - heliSpot.z) < 1, heli ? `${heli.x}, ${heli.z}` : 'none');
-await act({ op: 'stop' });
-await sleep(800);
-const after = b1.of('teslas').at(-1)?.list ?? [];
-const home = b1.of('heli').filter((m) => m.heli?.id === heliSpot.id).at(-1)?.heli;
-ok('stopped: its cars gone, the helicopter back on its own pad', !after.some((c) => c.flag) && !!home && Math.hypot(home.x - heliSpot.x, home.z - heliSpot.z) > 100);
-ok('the church\'s Teslas back, whole', FIELDS.village.off.cars.every((id) => b1.of('vdmg').filter((m) => m.k === 'car' && m.id === id).at(-1)?.st === 0));
+// The two bigger fields from the host's programme, played for real: their cars, bikes and red's helicopter; gone after.
+for (const field of ['meadow', 'village']) {
+  const from = b1.log.length;
+  const of = (t) => b1.log.slice(from).filter((m) => m.t === t);
+  await act({ op: 'start', kind: 'flag', place: field, look: 'real', minutes: 15 });
+  await sleep(11_500);
+  const vv = lastMode(b1);
+  ok(`the ${field} field from the programme, 15 minutes, look real`, vv?.kind === 'flag' && vv.flag?.field === field && vv.look === 'real' && vv.ms > 14 * 60_000);
+  const line = of('system').find((m) => m.code === 'flagStarted');
+  ok(`${field}: the start line names red's base`, line?.args?.place === (FIELDS[field].place ?? FIELDS[field].red), JSON.stringify(line?.args));
+  ok(`${field}: everyone at their own base`, names.every((n) => {
+    const c = players[n];
+    const [x, z] = coreOf(FIELDS[field].bases[vv.teams[n]] ?? FIELDS[field].bases.blue);
+    return !vv.teams[n] || (c.at && Math.hypot(c.at.x - x, c.at.z - z) < 35);
+  }), names.map((n) => `${n} ${vv.teams?.[n]} ${JSON.stringify(players[n].at)}`).join(' '));
+  const teslas = of('teslas').at(-1)?.list ?? [];
+  ok(`${field}: its cars parked, three a side, in the team's colour`, teslas.filter((c) => c.flag && c.kind === 'modelY-blue').length === 3 && teslas.filter((c) => c.flag && c.kind === 'modelY-red').length === 3);
+  ok(`${field}: its bikes parked, nine a side`, (vv.flag?.vehicles?.bikes ?? []).length === 18);
+  ok(`${field}: the village's own bikes by the bases out of play`, JSON.stringify([...(vv.flag?.vehicles?.off ?? [])].sort()) === JSON.stringify([...FIELDS[field].off.bikes].sort()));
+  const held = of('vdmg').filter((m) => m.k === 'car' && FIELDS[field].off.cars.includes(m.id) && m.st === 4);
+  ok(`${field}: the church's Teslas out of play (gone for every page)`, new Set(held.map((m) => m.id)).size === FIELDS[field].off.cars.length, JSON.stringify(held));
+  const heliSpot = FIELDS[field].heli.red;
+  const heli = of('heli').filter((m) => m.heli?.id === heliSpot.id).at(-1)?.heli;
+  ok(`${field}: red's helicopter set down by its base`, !!heli && Math.hypot(heli.x - heliSpot.x, heli.z - heliSpot.z) < 1, heli ? `${heli.x}, ${heli.z}` : 'none');
+  await act({ op: 'stop' });
+  await sleep(800);
+  const after = of('teslas').at(-1)?.list ?? [];
+  const home = of('heli').filter((m) => m.heli?.id === heliSpot.id).at(-1)?.heli;
+  ok(`${field}: stopped, its cars gone, the helicopter back on its own pad`, !after.some((c) => c.flag) && !!home && Math.hypot(home.x - heliSpot.x, home.z - heliSpot.z) > 100);
+  ok(`${field}: the church's Teslas back, whole`, FIELDS[field].off.cars.every((id) => of('vdmg').filter((m) => m.k === 'car' && m.id === id).at(-1)?.st === 0));
+  await sleep(1000);
+}
 
 for (const c of [admin, late, ...Object.values(players)]) c.ws.close();
 await act({ op: 'teams', count: 0 });

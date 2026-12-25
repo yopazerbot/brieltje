@@ -33,7 +33,7 @@ function setup() {
   return { game, join, out, at: (ms) => (clock += ms) };
 }
 
-/** `n` a side in `place` ('compact', 'village' or 'assault'). */
+/** `n` a side in `place` ('compact', 'meadow', 'village' or 'assault'). */
 function crowd(n, place) {
   const s = setup();
   for (let i = 0; i < n * 2; i++) s.join(`p${String(i).padStart(2, '0')}`);
@@ -79,7 +79,7 @@ function fault(game, f, q) {
   return hit ? `on the ${hit[3]}` : null;
 }
 
-const fields = [['compact', 'compact'], ['village', 'village'], ['assault', 'assaultChurch'], ['assault', 'assaultSparrenhof']];
+const fields = [['compact', 'compact'], ['meadow', 'meadow'], ['village', 'village'], ['assault', 'assaultChurch'], ['assault', 'assaultSparrenhof']];
 
 test('each base: places for two teams of 30, each its own, on free ground, clear of the base\'s things, facing out, a short walk from its middle', () => {
   for (const [place, id] of fields) {
@@ -107,7 +107,7 @@ test('each base: places for two teams of 30, each its own, on free ground, clear
 
 for (const n of [15, 30]) {
   test(`${n} a side at the start: every player a place of their own, none in a wall, a home, the water or outside the field`, () => {
-    for (const place of ['compact', 'village', 'assault']) {
+    for (const place of ['compact', 'meadow', 'village', 'assault']) {
       const s = crowd(n, place);
       const { game, f } = s;
       for (const team of ['blue', 'red']) {

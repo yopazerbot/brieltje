@@ -241,9 +241,10 @@ export class Games {
     document.getElementById('team-explore')!.classList.toggle('hidden', !playing || !this.exploring);
     if (playing) {
       const teams = Object.values(this.view.teams ?? {});
-      // Steal the flag: blue at the church, red at Molenhoek or the Sparrenhof (its field). Attack and defend: who defends
+      // Steal the flag: blue at the church, red at Molenhoek, in the meadow there or at the Sparrenhof (its field). Attack and defend: who defends
       // this round starts at the base, the others in the camp.
-      const redAt = this.view.flag?.field === 'village' ? 'portal.sparrenhof' : 'portal.molenhoek';
+      const field = this.view.flag?.field;
+      const redAt = field === 'village' ? 'portal.sparrenhof' : field === 'meadow' ? 'portal.meadow' : 'portal.molenhoek';
       const a = this.assault;
       document.querySelectorAll<HTMLButtonElement>('#team-choice [data-team]').forEach((b) => {
         const team = b.dataset.team as Team | FlagTeam;

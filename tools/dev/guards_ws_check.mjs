@@ -115,7 +115,7 @@ ok('the admin\'s forged values are refused', refused === 8, `${refused} of 8`);
 const before = (await call('GET', '/api/host', null, adminCookie)).data?.guards;
 ok('still off: none set', before?.blue?.count === 0 && before?.red?.count === 0, JSON.stringify(before));
 
-for (const field of ['compact', 'village']) {
+for (const field of ['compact', 'meadow', 'village']) {
   await act({ op: 'guards', team: 'blue', count: 3, skill: 'easy' });
   await sleep(250);
   await act({ op: 'guards', team: 'red', count: 3, skill: 'easy' });

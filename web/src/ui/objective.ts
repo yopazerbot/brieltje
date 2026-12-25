@@ -78,7 +78,7 @@ export class Objective {
     let line = '';
     if (kind === 'flag') {
       // Where you bring it: to your own flag, which on the small field stands out on the street and not at your base.
-      const to = a.place === 'compact' ? t('obj.place.street') : team === 'blue' ? church : t(a.place === 'village' ? 'obj.place.sparrenhof' : 'obj.place.base');
+      const to = a.place === 'compact' ? t('obj.place.street') : team === 'blue' ? church : t(a.place === 'village' ? 'obj.place.sparrenhof' : a.place === 'meadow' ? 'obj.place.meadow' : 'obj.place.base');
       line = team ? t('obj.cd.flag', { team: t(`eteam.${team}`), flag: t(`flag.of.${team === 'blue' ? 'red' : 'blue'}`), place: to }) : t('obj.cd.any');
     } else if (kind === 'assault') {
       const def = a.defend === 'blue' || a.defend === 'red' ? a.defend : null;

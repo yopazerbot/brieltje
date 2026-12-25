@@ -1,5 +1,5 @@
-// Steal the flag's two fields (server/flags.mjs keeps the rules, src/world/flags.ts draws the stands), shared by the
-// server and the page. Blue's base is at the church in both (Yoshi, 16 Nov 2026: "Team blue base: at the church. Team
+// Steal the flag's three fields (server/flags.mjs keeps the rules, src/world/flags.ts draws the stands), shared by the
+// server and the page. Blue's base is at the church in all of them (Yoshi, 16 Nov 2026: "Team blue base: at the church. Team
 // red base: at Sparrenhof.").
 //
 // - `compact`: red by the Molenhoek portal, about 230 m along Smetlededorp from the church square: public street, a
@@ -7,13 +7,15 @@
 //   width), each end 32 m past its team's stand, so both bases have the same room behind them (Yoshi, 17 Nov 2026: "Make
 //   sure the ctf is fair"); its west end takes in part of the school's grounds, open to the fight in a team match
 //   ("School zone ok to shoot in team v team").
+// - `meadow`: red in the open meadow halfway along Molenhoek, about 550 m away, for a hall full of people: with twenty-four or
+//   more the small field's two ends touch, and on the big one most of the time goes on the road. The whole map is the field.
 // - `village`: red at the Sparrenhof, about 1.7 km away. The whole map is the field. Each base has cars in the team's
 //   colour and bikes, enough seats for a team of 15 (2 a car, 1 a bike), parked on its square or forecourt for as long
-//   as the game runs.
-// - Both fields, every look (Yoshi, 17 Nov 2026: "Make flying also possible in team vs team but make sure both teams
+//   as the game runs. The meadow has the same cars and bikes at both bases.
+// - Every field, every look (Yoshi, 17 Nov 2026: "Make flying also possible in team vs team but make sure both teams
 //   have a heli spawned near their base"): a helicopter for each team (`heli`), set down on the ground for the game,
-//   each the same walk from its team's start places (38.5 m blue, 36.9 m red at Molenhoek, 34.8 m at the
-//   Sparrenhof), behind the base as seen from the other team and further than 14 m from either stand.
+//   each the same walk from its team's start places (38.5 m blue, 36.9 m red at Molenhoek, 37.0 m in the meadow, 34.8 m
+//   at the Sparrenhof), behind the base as seen from the other team and further than 14 m from either stand.
 // - Fair (Yoshi, 17 Nov 2026): each stand on open paving, its start places 12 to 22 m behind it as seen from the other
 //   team (the same spread at both bases of a field), the racks the same 6 m from their stands, the same vehicles each,
 //   at alike distances; the village's own vehicles by a base that only one team would have (`off`: the church's two
@@ -66,11 +68,24 @@ const SPARRENHOF = {
   // On the forecourt to the stand's side.
   rack: [645.5, 946.5, -7.01, 1.5708],
 };
+// Halfway along Molenhoek, in the open meadow south of the road: no garden, no yard, no traffic through it, the school 500 m
+// away. The base lies well into it, its start places 13 to 22 m behind its middle as seen from the road (mean 17.7). The flag
+// stands 42 m on towards the road, in the open: 18 m from the traffic's lanes, 15 m clear of the long barn's corner. People
+// come in from the road, past the end of that barn, or over the pastures' fences.
+const MEADOW = {
+  core: [1033.0, -523.0, 13.04],
+  stand: [1043.5, -563.5, 12.56],
+  spawns: [[1031.4, -509.3, 13.06], [1026.0, -510.6, 13.05], [1032.9, -504.5, 13.06], [1027.0, -506.0, 13.06], [1021.1, -507.1, 13.03], [1023.1, -503.7, 13.05]],
+  // To the base's side, on the way out to the cars.
+  rack: [1038.66, -521.01, 13.03, 1.2327],
+};
 /**
- * Blue's helicopter in both fields: the church's own (shared/heli.json), set down for the game on the paving west of the
+ * Blue's helicopter in every field: the church's own (shared/heli.json), set down for the game on the paving west of the
  * church, off the traffic's lanes (17.8 m), its rotor 7.4 m clear, its nose to the base.
  */
 const CHURCH_HELI = { id: 'church', x: 489.9, y: 4.72, z: -761.4, yaw: -1.5708 };
+/** Blue's three cars on the church square's marked bays (28 to 32 m from its start places), in the fields that have cars. */
+const CHURCH_CARS = [{ kind: 'modelY-blue', x: 535.5, y: 5.37, z: -753.0, yaw: 1.5708 }, { kind: 'modelY-blue', x: 535.5, y: 5.27, z: -755.6, yaw: 1.5708 }, { kind: 'modelY-blue', x: 535.5, y: 5.15, z: -758.2, yaw: 1.5708 }];
 /** The village's own vehicles by a base only one team would have: out of play while the game runs (server/flags.mjs park). */
 const OFF_CARS = ['churchY', 'church3'];
 
@@ -110,17 +125,38 @@ export const FIELDS = {
     },
     off: { cars: OFF_CARS, bikes: ['church1', 'church2', 'church3', 'molenhoek1', 'molenhoek2'] },
   },
+  meadow: {
+    id: 'meadow',
+    red: 'molenhoek_mid',
+    /** The name of red's base in words, when it is not that portal's (src/i18n.ts portal.*) */
+    place: 'meadow',
+    // Blue's flag stands on the street, where the small field has it: with both flags beside their start places blue won
+    // two games in three (tools/dev/match_sim.mjs), the church square being the easier place to guard.
+    bases: { blue: { ...CHURCH, core: CHURCH.stand, stand: STREET.blue }, red: MEADOW },
+    edge: null,
+    vehicles: {
+      blue: { cars: CHURCH_CARS, bikes: rack('flagB', 9, [520.5, 4.68, -773.0], [0.75, 0, 0], 0) },
+      // Side by side in the grass by the way in, their noses to the road (32 to 33 m from the start places); the bikes in a
+      // row between the base's middle and the start places (11 to 14 m).
+      red: {
+        cars: [{ kind: 'modelY-red', x: 1037.3, y: 12.94, z: -536.9, yaw: -0.2386 }, { kind: 'modelY-red', x: 1041.0, y: 12.92, z: -536.0, yaw: -0.2386 }, { kind: 'modelY-red', x: 1044.7, y: 12.89, z: -535.1, yaw: -0.2386 }],
+        bikes: rack('flagH', 9, [1026.91, 13.04, -517.72], [-0.7076, -0.0037, -0.2485], -0.3376),
+      },
+    },
+    off: { cars: OFF_CARS, bikes: ['church1', 'church2', 'church3', 'molenhoekMid'] },
+    /** Blue the church's; red the house's machine, set down for the game further into the meadow, its nose to the base. */
+    heli: { blue: CHURCH_HELI, red: { id: 'house', x: 1023.4, y: 12.65, z: -470.0, yaw: -0.0958 } },
+  },
   village: {
     id: 'village',
     red: 'sparrenhof',
     bases: { blue: CHURCH, red: SPARRENHOF },
     edge: null,
     vehicles: {
-      // `kind`: a placed Tesla's (shared/car.json placed.kinds), in the team's colour.
-      // On the square's marked bays (28 to 32 m from the start places); the bikes in a row on the square between the
-      // stand and the start places (6 to 12 m).
+      // `kind`: a placed Tesla's (shared/car.json placed.kinds), in the team's colour. Blue's bikes in a row on the square
+      // between the stand and the start places (6 to 12 m).
       blue: {
-        cars: [{ kind: 'modelY-blue', x: 535.5, y: 5.37, z: -753.0, yaw: 1.5708 }, { kind: 'modelY-blue', x: 535.5, y: 5.27, z: -755.6, yaw: 1.5708 }, { kind: 'modelY-blue', x: 535.5, y: 5.15, z: -758.2, yaw: 1.5708 }],
+        cars: CHURCH_CARS,
         bikes: rack('flagB', 9, [520.5, 4.68, -773.0], [0.75, 0, 0], 0),
       },
       // On the forecourt's south part, one behind the other along the road (22 to 33 m from the start places); the bikes
@@ -169,12 +205,12 @@ export function fieldOf(id) {
 }
 
 /** Every bike a field may park, by id (the page draws them from here, hidden until its game parks them). */
-export const FLAG_BIKES = Object.fromEntries(Object.values(FIELDS).flatMap((f) => (f.vehicles ? FLAG_TEAMS.flatMap((t) => f.vehicles[t].bikes.map((k) => [k.id, { team: t, park: { x: k.x, y: k.y, z: k.z, yaw: k.yaw } }])) : []))); // the compact field's blue bikes are the village's first six
+export const FLAG_BIKES = Object.fromEntries(Object.values(FIELDS).flatMap((f) => (f.vehicles ? FLAG_TEAMS.flatMap((t) => f.vehicles[t].bikes.map((k) => [k.id, { team: t, park: { x: k.x, y: k.y, z: k.z, yaw: k.yaw } }])) : []))); // the compact field's blue bikes are the first six of the other two's
 
 /**
  * A field's edge (a Bounds): the band round the compact field's street, its round ends round each base, every point kept
  * 2 m inside the built-up area's edge (the map without its bays, as before they opened); the village field plays on the
- * whole map, its bays too (`edges`: { map, built }).
+ * whole map, its bays too, as the meadow does (`edges`: { map, built }).
  */
 export function fieldEdge(field, edges) {
   const e = field.edge;

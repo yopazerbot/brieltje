@@ -437,8 +437,8 @@ test('the carrier is refused a portal, a trip from the chat and a helicopter sea
   assert.equal(s.flag().flags.blue.by, r, 'still carried, nowhere else');
 });
 
-test('nobody travels while it is played: a portal, the chat and a start place refused for a non-carrier in both fields; the teams game as before', () => {
-  for (const field of ['compact', 'village']) {
+test('nobody travels while it is played: a portal, the chat and a start place refused for a non-carrier in every field; the teams game as before', () => {
+  for (const field of ['compact', 'meadow', 'village']) {
     const s = four(field);
     const [b] = s.blue;
     s.game.rules.portals = s.game.rules.travel = true;
@@ -631,8 +631,8 @@ test('someone in the house\'s helicopter as the game starts: red still gets it a
   assert.deepEqual([h.x, h.z], [spot.x, spot.z]);
 });
 
-test('helicopters in both fields and every look: anyone but the carrier boards', () => {
-  for (const field of ['compact', 'village']) {
+test('helicopters in every field and every look: anyone but the carrier boards', () => {
+  for (const field of ['compact', 'meadow', 'village']) {
     for (const look of [undefined, 'paint', 'real']) {
       const s = four(field, { look });
       s.game.rules.heli = true;
@@ -648,8 +648,8 @@ test('helicopters in both fields and every look: anyone but the carrier boards',
   }
 });
 
-test('each team\'s helicopter at its spot on the ground in both fields and every look, whole; back on its own pad afterwards', () => {
-  for (const field of ['compact', 'village']) {
+test('each team\'s helicopter at its spot on the ground in every field and every look, whole; back on its own pad afterwards', () => {
+  for (const field of ['compact', 'meadow', 'village']) {
     for (const look of [undefined, 'paint', 'real']) {
       const pre = setup();
       for (const n of ['ann', 'bob', 'cid', 'dee']) pre.join(n);
@@ -676,8 +676,8 @@ test('each team\'s helicopter at its spot on the ground in both fields and every
   }
 });
 
-test('both fields\' helicopters: inside the edge with room round them, more than 14 m from either stand, off the start places', () => {
-  for (const field of ['compact', 'village']) {
+test('every field\'s helicopters: inside the edge with room round them, more than 14 m from either stand, off the start places', () => {
+  for (const field of ['compact', 'meadow', 'village']) {
     const s = four(field);
     for (const side of ['blue', 'red']) {
       const spot = FIELDS[field].heli[side];
@@ -873,7 +873,7 @@ test('taking or returning a flag ends spawn protection, as a first shot does', (
 });
 
 test('the host swaps the sides: flags home, launchers on their racks, bases, racks, start places, vehicles and helicopters traded; scores and clock carry on', () => {
-  for (const field of ['compact', 'village']) {
+  for (const field of ['compact', 'meadow', 'village']) {
     const s = four(field);
     const h = s.game.host;
     const [b] = s.blue;
@@ -919,7 +919,7 @@ test('the host swaps the sides: flags home, launchers on their racks, bases, rac
     assert.ok(s.out.some((m) => m.t === 'flag' && m.ev === 'swapped'), 'every page told: a line and a sound');
     const view = s.game.modes.view().flag;
     assert.equal(view.swapped, true, 'part of the game\'s view: a page joining later sees it');
-    if (field === 'village') {
+    if (field !== 'compact') { // the fields with cars
       const car = s.game.cars.fb1;
       assert.equal(car.kind, 'modelY-red', 'the cars at the church are red\'s now, in red');
       assert.equal(f.owner('car', 'fb1'), 'red');
@@ -997,7 +997,7 @@ test('the field\'s vehicles take no damage from their own team, empty or not; th
 });
 
 test('the village\'s own vehicles by a base are out of play for the game, and back after it', () => {
-  for (const field of ['compact', 'village']) {
+  for (const field of ['compact', 'meadow', 'village']) {
     const s = setup();
     for (const n of ['ann', 'bob', 'cid', 'dee']) s.join(n);
     s.game.bikes.church1.rider = null;
@@ -1042,9 +1042,9 @@ test('no message from a page takes, drops or scores a flag', () => {
   assert.equal(s.flag().score.red, 0);
 });
 
-test('the village field parks cars and bikes at each base for the game only, enough seats for a team of 15', () => {
-  const s = four('village');
-  const v = FIELDS.village.vehicles;
+for (const field of ['meadow', 'village']) test(`the ${field} field parks cars and bikes at each base for the game only, enough seats for a team of 15`, () => {
+  const s = four(field);
+  const v = FIELDS[field].vehicles;
   for (const team of ['blue', 'red']) assert.ok(v[team].cars.length * 2 + v[team].bikes.length >= 15, `${team}: 15 seats`);
   const cars = Object.values(s.game.cars).filter((c) => c.flag);
   assert.equal(cars.length, v.blue.cars.length + v.red.cars.length);
@@ -1060,13 +1060,40 @@ test('the village field parks cars and bikes at each base for the game only, eno
   });
 });
 
-test('the village field\'s parked cars stand where a car may stand, and its bikes clear of walls', () => {
+test('the parked cars stand where a car may stand, and the bikes clear of walls', () => {
   const s = setup();
-  const v = FIELDS.village.vehicles;
-  for (const team of ['blue', 'red']) {
-    for (const c of v[team].cars) assert.equal(s.game.parkingProblem(c.kind, c, null), null, `${team} car at ${c.x}, ${c.z}`);
-    for (const k of v[team].bikes) assert.equal(s.game.bikeHits.spotOk(k.x, k.z, k.yaw, null), true, `${team} bike ${k.id}`);
+  for (const field of ['meadow', 'village']) {
+    const v = FIELDS[field].vehicles;
+    for (const team of ['blue', 'red']) {
+      for (const c of v[team].cars) assert.equal(s.game.parkingProblem(c.kind, c, null), null, `${field}, ${team} car at ${c.x}, ${c.z}`);
+      for (const k of v[team].bikes) assert.equal(s.game.bikeHits.spotOk(k.x, k.z, k.yaw, null), true, `${field}, ${team} bike ${k.id}`);
+    }
   }
+});
+
+test('the meadow field: red in the open halfway along Molenhoek, everything on the ground, off the road, the portal and every home', () => {
+  const s = setup();
+  const f = FIELDS.meadow;
+  const { stand, spawns, rack } = f.bases.red;
+  const apart = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1]);
+  const far = apart(coreOf(f.bases.red), coreOf(f.bases.blue));
+  assert.ok(far > 500 && far < 600, `${Math.round(far)} m from the church`);
+  // Both flags stand out from their bases, towards each other: neither beside its own start places, nor out of reach of them.
+  for (const b of [f.bases.blue, f.bases.red]) assert.ok(apart(b.stand, coreOf(b)) > 35 && apart(b.stand, coreOf(b)) < 80, `${Math.round(apart(b.stand, coreOf(b)))} m out`);
+  assert.ok(apart(f.bases.red.stand, f.bases.blue.stand) < far - 60);
+  const at = [stand, coreOf(f.bases.red), ...spawns, rack, ...f.vehicles.red.cars.map((c) => [c.x, c.z, c.y]), ...f.vehicles.red.bikes.map((k) => [k.x, k.z, k.y]), [f.heli.red.x, f.heli.red.z, f.heli.red.y]];
+  for (const [x, z, y] of at) {
+    const g = s.game.standAt(x, z);
+    assert.ok(g.ok && Math.abs(g.y - y) < 0.05, `${x}, ${z}: on the ground at ${g.y}`);
+    assert.equal(homeAt(x, z), null, `${x}, ${z}: no home`);
+    assert.equal(noShoot(x, z), null);
+    for (const p of PORTALS) assert.ok(Math.hypot(p.x - x, p.z - z) > 8, `${x}, ${z}: off the ${p.id} portal`);
+  }
+  // Open and exposed (Yoshi, 17 Nov 2026): nothing to stand behind within 14 m of the flag.
+  for (let a = 0; a < 24; a++) for (let r = 1; r <= 14; r++) assert.ok(s.game.standAt(stand[0] + Math.sin((a * Math.PI) / 12) * r, stand[1] + Math.cos((a * Math.PI) / 12) * r).ok, `${a * 15} degrees, ${r} m`);
+  assert.equal(fieldOf('meadow').id, 'meadow');
+  assert.deepEqual(s.game.host.entry({ kind: 'flag', place: 'meadow' }).place, 'meadow', "in the host's programme");
+  assert.deepEqual(s.game.host.entry({ kind: 'flag', place: 'constructor' }).place, 'compact');
 });
 
 test('helicopters in the village field played for real: anyone but the carrier flies, they take damage, the game keeps them flying', () => {

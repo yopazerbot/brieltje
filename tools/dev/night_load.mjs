@@ -35,6 +35,7 @@
 //   node tools/dev/night_load.mjs [--players 30] [--minutes 3] [--port 8611] [--watchers 4] [--seed 1]
 //        [--phases free,warmup,compact,village,final] [--lift-cap] [--json results.json] [--prof <folder>]
 // --phases assault: Attack and defend's two rounds (half the minutes each), the bots attacking from the camp or defending.
+// --phases meadow: Steal the flag on its middle field, red in the meadow halfway along Molenhoek.
 // --phases rooms: Zombies in rooms, everyone dealt over as few rooms as hold eight each (server/nightRooms.mjs).
 // --prof: the server's processor profile (node --cpu-prof) into that folder, to find a slow path.
 import WebSocket from '../../web/node_modules/ws/wrapper.mjs';
@@ -1239,6 +1240,7 @@ async function main() {
       },
     },
     compact: { label: 'Steal the flag, compact (paint)', run: () => flag('compact', 'paint') },
+    meadow: { label: 'Steal the flag, meadow (paint)', run: () => flag('meadow', 'paint') },
     village: { label: 'Steal the flag, village (real)', run: () => flag('village', 'real') },
     // Attack and defend (server/assault.mjs): its two rounds in the phase's time, each half of it (at least a minute).
     assault: {

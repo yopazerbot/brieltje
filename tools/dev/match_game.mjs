@@ -591,7 +591,7 @@ class FlagMode {
         bot.post = this.postOf(bot, my);
         bot.postUntil = t + 15_000 + bot.rng() * 35_000;
       }
-      bot.watchTo = { x: this.stand(their)[0], z: this.stand(their)[1] };
+      bot.watchTo = this.lookOut(my, bot.way);
       return bot.walkTo(bot.post[0], bot.post[1], 1);
     }
     if (bot.role === 'mid') {
@@ -610,6 +610,22 @@ class FlagMode {
       return bot.walkTo(x, z, 1.5);
     }
     this.wander(bot, t);
+  }
+  /** Where the others come in to `team`'s stand, 40 m before it: each defender keeps an eye on one of the ways (`way`). */
+  lookOut(team, way) {
+    const g = this.m.ground;
+    const mine = this.side(team);
+    return ((g.looks ??= {})[`${mine}:${way}`] ??= (() => {
+      const [sx, sz] = this.stand(team);
+      let at = g.near(...this.stand(other(team)));
+      const flow = g.flow(`stand:${mine}`, sx, sz, way);
+      while (at && Math.hypot(at[0] - sx, at[1] - sz) > 40) {
+        const next = g.down(flow, at[0], at[1], 6)?.at(-1);
+        if (!next || (next[0] === at[0] && next[1] === at[1])) break;
+        at = next;
+      }
+      return { x: at?.[0] ?? sx, z: at?.[1] ?? sz };
+    })());
   }
   wander(bot, t) {
     if (!bot.spot || t > bot.spotUntil || Math.hypot(bot.spot[0] - bot.pos.x, bot.spot[1] - bot.pos.z) < 3) {
@@ -787,4 +803,4 @@ class TeamsMode {
   }
 }
 
-const MODES = { compact: FlagMode, village: FlagMode, assault: assaultMode(FlagMode), teams: TeamsMode, zombies: ZombieMode, rooms: RoomMode };
+const MODES = { compact: FlagMode, meadow: FlagMode, village: FlagMode, assault: assaultMode(FlagMode), teams: TeamsMode, zombies: ZombieMode, rooms: RoomMode };

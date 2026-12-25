@@ -186,7 +186,7 @@ function keepOf(field) {
 
 export class FlagGame {
   /**
-   * `game`: the Game (server/game.mjs); `fieldId`: 'compact' or 'village' (anything else plays compact); `teams`: the
+   * `game`: the Game (server/game.mjs); `fieldId`: 'compact', 'meadow' or 'village' (anything else plays compact); `teams`: the
    * modes' table of player name -> 'blue' | 'red' (shared with Modes.state.teams); `look`: the programme's look.
    */
   constructor(game, fieldId, teams, look, now = Date.now()) {

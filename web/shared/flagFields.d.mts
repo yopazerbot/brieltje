@@ -31,9 +31,11 @@ export interface AssaultPart {
 }
 
 export interface FlagField {
-  id: 'compact' | 'village' | 'assaultChurch' | 'assaultSparrenhof';
+  id: 'compact' | 'meadow' | 'village' | 'assaultChurch' | 'assaultSparrenhof';
   /** The portal by red's base (src/i18n.ts portal.*) */
   red: string;
+  /** The name of red's base in words, when it is not that portal's (portal.<place>) */
+  place?: string;
   bases: Record<FlagTeam, FlagBase>;
   /** The band round the street between the bases: its two ends, half its width, and that of its south side when it is another */
   edge: { from: [number, number]; to: [number, number]; half: number; south?: number } | null;

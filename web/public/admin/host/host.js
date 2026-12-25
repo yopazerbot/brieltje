@@ -16,7 +16,7 @@
   // Where a team of the teams game can start (server/teamStarts.mjs START_PLACES: the portals' places), besides your own spots.
   const START_NAMES = { house: 'the house', bungalow: 'the bungalow', church: 'the church square', school: 'the school', molenhoek: 'Molenhoek', molenhoek_mid: 'the middle of Molenhoek', molenhoek_end: 'the end of Molenhoek', sparrenhof: 'the Sparrenhof', football: 'the football ground', friends_house: 'the friends\' house', molenhoek_home: 'the friends\' home on Molenhoek' };
   // Steal the flag's fields (shared/flagFields.mjs): blue always at the church.
-  const FIELDS = { compact: 'Compact: church and Molenhoek', village: 'Village: church and Sparrenhof' };
+  const FIELDS = { compact: 'Compact: church and Molenhoek', meadow: 'Meadow: church and halfway along Molenhoek', village: 'Village: church and Sparrenhof' };
   const PLACES = { house: 'The house', bungalow: 'The bungalow', church: 'The church square', molenhoek: 'Molenhoek', molenhoek_mid: 'Molenhoek, middle', molenhoek_end: 'Molenhoek, end', sparrenhof: 'Sparrenhof' };
   const TEAM_NAMES = { blue: 'Blue', red: 'Red', green: 'Green', purple: 'Purple' };
   // A game's look while it runs (server/modes.mjs LOOKS); none is the house rule.
