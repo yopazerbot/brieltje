@@ -184,7 +184,7 @@ vec3 hfGlow = vec3( 0.0 );
     for ( int i = 0; i < 9; i ++ ) {
       vec2 id = mid + vec2( float( i % 3 ) - 1.0, float( i / 3 ) - 1.0 );
       float a = hfHash( id ), b = hfHash( id + 17.3 ), e = hfHash( id + 41.9 );
-      if ( a > many ) continue;
+      if ( a >= many ) continue; // none where both are nothing: nothing over nothing gave a broken pixel, a white glow over the lawn
       vec2 q = at - id - vec2( 0.15 + 0.7 * b, 0.15 + 0.7 * e );
       float w = 6.2832 * fract( ( b + e ) * 7.3 ), len = 0.34 + 0.34 * fract( b * 13.7 );
       q = vec2( q.x * cos( w ) + q.y * sin( w ), q.y * cos( w ) - q.x * sin( w ) ) / len;
