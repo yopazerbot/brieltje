@@ -45,6 +45,9 @@ import bpy
 from mathutils import Vector
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "tools"))
+from light_places import lay, light_places  # noqa: E402
+
 args = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 OUT = Path(args[0] if args else ROOT / "web/public/models/friends_house.glb").resolve()
 DATA_OUT = ROOT / "data/friends_house.json"
@@ -527,71 +530,9 @@ class Home:
         """Something drawn here that stops a player, heights over the floor: in the model's `blocks` (over its origin's ground)."""
         self.blocks.append({"m": m, "p": [[wpt(u, v) for u, v in ring]], "y0": round(y0 + Z0, 3), "y1": round(y1 + Z0, 3)})
 
-    def light_places(self):
-        """Where each face lies in the picture of the evening's light (tools/friends_house_light.py): what lies in one plane together,
-        the ground's parts as seen from above. Per mesh a place (0 to 1, the first row at the top) for each corner of each face."""
-        groups = defaultdict(list)
-        for name in LIT:
-            for i, (pts, *_) in enumerate(self.faces.get(name, ())):
-                n = Vector(newell(pts)).normalized()
-                if min(p[2] for p in pts) > DECK - .1 or (name == "vh_stone" and n.z > .7 and abs(area([(p[0], p[1]) for p in pts])) > 1.5):
-                    continue  # the roof, the bed under the slabs: nothing shines there
-                if abs(n.z) > .7:
-                    flat = [(p[0], p[1]) for p in pts]
-                    key = (name, n.z > 0, 0 if name in ("vh_paving", "vh_soil", "vh_gravel", "vh_slabs") else round(pts[0][2], 1))
-                else:
-                    t = Vector((-n.y, n.x)).normalized()
-                    flat = [(p[0] * t.x + p[1] * t.y, -p[2]) for p in pts]
-                    key = (name, round(n.x, 1), round(n.y, 1), round(pts[0][0] * n.x + pts[0][1] * n.y, 2))
-                groups[key].append((i, flat))
-        charts = []
-        for (name, *_), faces in groups.items():  # what lies apart in a plane goes apart
-            boxes = [[min(q[0] for q in f), min(q[1] for q in f), max(q[0] for q in f), max(q[1] for q in f)] for _, f in faces]
-            home = list(range(len(faces)))
-
-            def root(i):
-                while home[i] != i:
-                    home[i] = home[home[i]]
-                    i = home[i]
-                return i
-            for i in range(len(faces)):
-                for j in range(i):
-                    a, b = boxes[i], boxes[j]
-                    if a[0] < b[2] + .3 and b[0] < a[2] + .3 and a[1] < b[3] + .3 and b[1] < a[3] + .3:
-                        home[root(i)] = root(j)
-            sets = defaultdict(list)
-            for i in range(len(faces)):
-                sets[root(i)].append(i)
-            for s in sets.values():
-                box = [min(boxes[i][0] for i in s), min(boxes[i][1] for i in s), max(boxes[i][2] for i in s), max(boxes[i][3] for i in s)]
-                charts.append((name, box, [faces[i] for i in s]))
-        W, H = LIGHT_SIZE
-        scale = .7
-        while True:  # the finest that fits
-            size = lambda c: [math.ceil((c[1][q + 2] - c[1][q]) / (LIT[c[0]] * scale)) + 3 for q in (0, 1)]
-            at, x, y, row = {}, 4, 0, 0
-            for k in sorted(range(len(charts)), key=lambda k: -size(charts[k])[1]):
-                w, hh = size(charts[k])
-                if x + w > W:
-                    x, y, row = 0, y + row, 0
-                if y + hh > H or w > W:
-                    break
-                at[k] = (x, y)
-                x, row = x + w, max(row, hh)
-            if len(at) == len(charts):
-                break
-            scale *= 1.02
-        places = defaultdict(dict)
-        for k, (name, box, faces) in enumerate(charts):
-            px = LIT[name] * scale
-            for i, flat in faces:
-                places[name][i] = [((at[k][0] + 1.5 + (a - box[0]) / px) / W, (at[k][1] + 1.5 + (b - box[1]) / px) / H) for a, b in flat]
-        print(f"light: {len(charts)} pieces, {LIT['vh_brick'] * scale * 100:.1f} cm a texel on the brick")
-        return places
-
     # --- out -------------------------------------------------------------------------------------------------------
     def export(self, extras):
-        places = self.light_places()
+        places = light_places(self.faces, LIT, LIGHT_SIZE, ("vh_paving", "vh_soil", "vh_gravel", "vh_slabs"), unlit)
         bpy.ops.wm.read_factory_settings(use_empty=True)
         root = bpy.data.objects.new("friends_house", None)
         bpy.context.collection.objects.link(root)
@@ -642,12 +583,7 @@ class Home:
                         p = mesh.vertices[mesh.loops[k].vertex_index].co
                         uv.data[k].uv = (round(p.dot(v), 4), round(p.dot(u), 4)) if spec.get("turn") else (round(p.dot(u), 4), round(p.dot(v), 4))
             if name in LIT:  # a second layer: where each corner lies in the evening light's picture
-                if not texture:
-                    mesh.uv_layers.new(name="UVMap")
-                layer = mesh.uv_layers.new(name="Light")
-                for i, poly in enumerate(mesh.polygons):
-                    for k, q in zip(poly.loop_indices, places[name].get(i, ((0, 0),) * len(poly.loop_indices))):
-                        layer.data[k].uv = (round(q[0], 5), round(1 - q[1], 5))
+                lay(mesh, places[name])
             if (not texture or spec.get("shades")) and any(c for _, c, *_ in polygons):
                 colors = mesh.color_attributes.new(name="Color", type="FLOAT_COLOR", domain="CORNER")
                 node = mat.node_tree.nodes.new("ShaderNodeVertexColor")
@@ -695,9 +631,19 @@ MESHES = {
 }
 
 # What the lamps and the windows shine on in the evening, and the metres a texel of the picture of their light
-# (tools/friends_house_light.py) covers there, before it is fitted; the picture's size (its right half has the daylight).
+# (tools/house_light.py) covers there, before it is fitted; the picture's size (its right half has the daylight).
 LIT = {"vh_brick": .045, "vh_slabs": .045, "vh_paving": .06, "vh_soil": .07, "vh_gravel": .07, "vh_soffit": .045, "vh_trim": .05, "vh_wood_small": .04, "vh_stone": .05}
 LIGHT_SIZE = (1024, 512)
+# How much light each of them throws back (linear red, green, blue).
+TONES = {"vh_brick": (.58, .565, .54), "vh_slabs": (.5, .49, .47), "vh_paving": (.27, .26, .25), "vh_soil": (.085, .06, .042), "vh_gravel": (.26, .27, .28),
+         "vh_soffit": (.5, .4, .29), "vh_trim": (.05, .055, .06), "vh_wood_small": (.4, .24, .12), "vh_stone": (.2, .2, .2)}
+
+
+def unlit(name, pts, n):
+    """The roof and the bed under the slabs: nothing shines there."""
+    return min(p[2] for p in pts) > DECK - .1 or (name == "vh_stone" and n.z > .7 and abs(area([(p[0], p[1]) for p in pts])) > 1.5)
+
+
 
 h = Home(MESHES)
 
@@ -1086,12 +1032,15 @@ WU, WV = FURNITURE["logs"]  # a rack of logs under the canopy, against the wing
 plain(WU - .55, WU + .55, WV - .17, WV + .17, PAVE + .05, PAVE + 1.9, "#7a5f45")
 solid(WU - .55, WU + .55, WV - .17, WV + .17, PAVE, PAVE + 1.9)
 
-# The lamps, for the light worked out beforehand (tools/friends_house_light.py): kind, place in the frame, the way it
-# shines. "spot": in the canopy's boards; "wall": up and down along the brick; "post": low along the path; "window": the rooms' glow.
+# The lamps, for the light worked out beforehand (tools/house_light.py): kind, place in the frame, the way it
+# shines. "spot": in the canopy's boards; "wall": up and down along the brick; "post": low along the path.
 LAMPS = [{"kind": "spot", "at": [u, v, CAN0]} for u, v in ((2.35, 1.5), (4.3, 1.5), (6.3, 1.5), (2.0, 4.1), (4.6, 3.9), (8.3, .55), (9.75, .55), (11.0, .5))]
 LAMPS += [{"kind": "wall", "at": [u, v, 1.95], "way": [0, w]} for u, v, w in ((12.95, 0, -1), (17.1, 0, -1), (.9, DEP, 1), (11.7, DEP, 1))]
 LAMPS += [{"kind": "wall", "at": [LU, vd, 1.9], "way": [0, -1]}]
 LAMPS += [{"kind": "post", "at": [9.93, v, .45]} for v in (-7.6, -4.9, -2.2)]
+LAMPS += [{"kind": "candle", "at": [round(u, 3), round(v, 3), round(y, 3)]} for u, v, y in (
+    (CU - .32, CV + .05, TER + .748 + .19), (SU - .68, SV + .58, TER + .326 + .16))]  # in the lanterns on the two tables
+STREET = [[-5.82, -13.71, 7.33, 55.0]]  # the street lamp's head before the house (world/streetLights.ts) and how strong it shines
 # Their light on what comes near (people, cars, the grass): a few lamps that stand for them all (x, y, z, and the light on the
 # ground under each in street lamps', times its height squared; world/lampLight.ts).
 OWN = [[*wpt(u, v), y, s] for u, v, y, s in ((4.3, 1.6, 2.35, 4.2), (9.7, .7, 2.35, 3.4), (3.3, DEP + .5, 2.1, 2.4), (9.3, DEP + .5, 2.1, 2.4), (15.0, DEP - YR + .6, 2.1, 2.4))]
@@ -1149,8 +1098,10 @@ data = {
     "openings": h.openings,
     "paving": PAVE,
     "terrace": TER,
-    "site": {"furniture": {k: [round(q[0], 3), round(q[1], 3)] for k, q in FURNITURE.items()}, "lamps": LAMPS, "posts": [[u, v, POST_R] for u, v in POSTS],
-             "path": [PATH_U, PATH_W], "beds": {k: list(q) for k, q in BEDS.items()}, "low_hedge": list(LOW_HEDGE), "back": TV, "trees": [list(q) for q in YOUNG], "lit": LIT_UP},
+    "site": {"furniture": {k: [round(q[0], 3), round(q[1], 3)] for k, q in FURNITURE.items()}, "posts": [[u, v, POST_R] for u, v in POSTS],
+             "path": [PATH_U, PATH_W], "beds": {k: list(q) for k, q in BEDS.items()}, "low_hedge": list(LOW_HEDGE), "back": TV, "trees": [list(q) for q in YOUNG]},
+    "light": {"size": list(LIGHT_SIZE), "tones": TONES, "out": ["vh_glass", "vh_plain_small"], "lamps": LAMPS, "street": STREET,
+              "windows": {**{i: .7 for i in LIT_UP}, "front-door": .55}},  # the hall's light through the door's satin glass
 }
 DATA_OUT.write_text(json.dumps(data, indent=1) + "\n", encoding="utf-8", newline="\n")
 SHELL_OUT.write_text(json.dumps(shell, separators=(",", ":")) + "\n", encoding="utf-8", newline="\n")

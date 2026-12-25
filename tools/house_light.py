@@ -1,13 +1,24 @@
-"""The evening light round the friends' house and the daylight under its canopy, worked out beforehand in Blender (Cycles, on the
-graphics card when there is one), for computers (web/src/world/houseLight.ts).
+"""The evening light round a hand-made house and the daylight under its canopy, worked out beforehand in Blender (Cycles, on
+the graphics card when there is one), for computers (web/src/world/houseLight.ts). One tool for every house; a house is a name.
 
-  blender -b --python-exit-code 1 -P tools/friends_house_light.py -- [--samples 2048] [--look <file.png> eu,ev,ey tu,tv,ty [lens]]
+  blender -b --python-exit-code 1 -P tools/house_light.py -- friends_house [--samples 2048] [--look <file.png> eu,ev,ey tu,tv,ty [lens]]
 
-Run it after tools/friends_house.py and tools/friends_house_fine.py: it reads both models (what the light falls on, what stands in
-its way) and data/friends_house.json (the lamps, the windows). It writes web/public/models/friends_house_light.webp: on the left
-what the house's own lamps, its lit windows and the street lamp before it send on each face (the root of irradiance / LIGHT_MAX, in
+Run it after the house's own tools: it reads web/public/models/<house>.glb and, where there is one, <house>_fine.glb (what the
+light falls on, what stands in its way) and data/<house>.json. It writes web/public/models/<house>_light.webp: on the left what
+the house's own lamps, its lit windows and the street lamps near it send on each face (the root of irradiance / LIGHT_MAX, in
 red, green and blue), on the right how much of an open sky's light reaches it (1: as much as a face in the open that looks the
-same way). A face's place is the second layer of texture places in the house's model (friends_house.py light_places).
+same way). A face's place is the second layer of texture places in the house's model (tools/light_places.py lays them out).
+
+What data/<house>.json has to say (every place as [u, v, y] in the house's frame, y over its floor):
+  frame     A, T, N: the frame's origin and its two ways in the world
+  floor     relief: the floor in the relief's heights; model: the floor over the model's origin
+  walls     name, a, b, out; openings: id, wall, kind, a, b, y0, y1 (kinds: ROOMS below); storeys.first: the floor upstairs
+  light     size     the picture's size, one half of it: what the places were laid out for
+            tones    per mesh with a place how much light it throws back (linear red, green, blue): all of them, no others
+            out      meshes the light passes by: the panes, plain shapes the fine file takes the place of
+            lamps    kind (LAMPS below), at, way ([u, v], a lamp on a wall: away from it), and where it differs strength, colour
+            windows  per opening the share of a lit room's light it sends out; left out: by its kind downstairs, dark upstairs
+            street   the street lamps' heads near the house: [u, v, y, strength]
 
 `--look` only draws a picture from (u, v, y) to (u, v, y), to judge the lamps by.
 """
@@ -23,22 +34,30 @@ import numpy as np
 from mathutils import Matrix, Vector
 
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+if not argv or argv[0].startswith("--"):
+    raise SystemExit("which house? blender -b -P tools/house_light.py -- <house> [...]: data/<house>.json has to be there")
+NAME = argv[0]
 ROOT = Path(__file__).resolve().parents[1]
-OUT = ROOT / "web/public/models/friends_house_light.webp"
-HOUSE = json.loads((ROOT / "data/friends_house.json").read_text(encoding="utf-8"))
+MODELS = ROOT / "web/public/models"
+OUT = MODELS / f"{NAME}_light.webp"
+HOUSE = json.loads((ROOT / f"data/{NAME}.json").read_text(encoding="utf-8"))
+LIGHT = HOUSE["light"]
 SAMPLES = int(argv[argv.index("--samples") + 1]) if "--samples" in argv else 2048
-W, H = 1024, 512               # friends_house.py LIGHT_SIZE
+W, H = LIGHT["size"]
 LIGHT_MAX = 6.0                # the irradiance a full 255 stands for (houseLight.ts has the same)
 A, T, N = (np.array(HOUSE["frame"][k], float) for k in "ATN")
-Z0, DEP = HOUSE["floor"]["model"], HOUSE["size"][1]
+Z0 = HOUSE["floor"]["model"]
+WALLS = {w["name"]: w for w in HOUSE["walls"]}
 WARM, SOFT = (1.0, 0.72, 0.44), (1.0, 0.66, 0.36)
 t0 = time.time()
 
-# How strong each kind shines: the light 1 m straight before it (the game's irradiance).
-SPOT, WALL, POST, CANDLE = 7.5, 5.5, 0.9, 0.16
-ROOM = 1.15                    # what a lit room's window sends out (radiance)
-STREET = (-5.82, -13.71, 7.33)  # the street lamp's head before the house, u, v, y (world/streetLights.ts), and its light:
-STREET_LIGHT = 55.0
+# The lamps: how strong each kind shines (the light 1 m straight before it, the game's irradiance), its colour. spot: a round
+# one in a ceiling, down; wall: a tube on a wall, up and down along it; down: a shaded one on a wall, down only; lantern: a
+# clear glass one, all round; post: a low one along a path; candle.
+LAMPS = {"spot": (7.5, WARM), "wall": (5.5, WARM), "down": (5.5, WARM), "lantern": (1.4, WARM), "post": (0.9, SOFT), "candle": (0.16, SOFT)}
+STREET = (1.0, 0.66, 0.34)     # a street lamp's colour
+ROOM = 1.15                    # what a lit room's window sends out (radiance), and the share of it by kind, downstairs
+ROOMS = {"glazing": 1.0, "slide": 1.0, "glassdoor": 1.0, "french": 1.0, "window": 0.8}
 
 
 def B(u, v, y):
@@ -152,11 +171,10 @@ def solid(name, P, F, mats, slot=None, places=None):
     return ob
 
 
-TONES = {"vh_brick": (.58, .565, .54), "vh_slabs": (.5, .49, .47), "vh_paving": (.27, .26, .25), "vh_soil": (.085, .06, .042), "vh_gravel": (.26, .27, .28),
-         "vh_soffit": (.5, .4, .29), "vh_trim": (.05, .055, .06), "vh_wood_small": (.4, .24, .12), "vh_stone": (.2, .2, .2)}
-house, _ = read(ROOT / "web/public/models/friends_house.glb")
+TONES = LIGHT["tones"]
+house, _ = read(MODELS / f"{NAME}.glb")
 lit = [m for m in house if m["L"] is not None]
-assert {m["name"] for m in lit} == set(TONES), sorted(m["name"] for m in lit)
+assert {m["name"] for m in lit} == set(TONES), ("light.tones has to name the meshes with a place", sorted(m["name"] for m in lit))
 P, F, L, slot, off = [], [], [], [], 0
 for i, m in enumerate(lit):
     keep = (m["L"][m["F"]].sum((1, 2)) > 0)  # the roof has no place: it goes with what only stands in the way
@@ -166,14 +184,14 @@ for i, m in enumerate(lit):
         solid(m["name"] + "_roof", m["P"], m["F"][~keep], [matt(m["name"] + "_roof", TONES[m["name"]])])
 target = solid("target", np.concatenate(P), np.concatenate(F), [matt(m["name"], TONES[m["name"]], True) for m in lit], np.concatenate(slot), np.concatenate(L))
 for m in house:
-    if m["L"] is None and m["name"] not in ("vh_glass", "vh_plain_small"):
+    if m["L"] is None and m["name"] not in LIGHT["out"]:
         solid(m["name"], m["P"], m["F"], [matt(m["name"], (.07, .075, .08))])
-fine, extras = read(ROOT / "web/public/models/friends_house_fine.glb")
-shines = [i for i, row in enumerate(extras["palette"]) if extras["kinds"][row[1]] in ("glow", "xmas")]
-for m in fine:
-    if m["name"] == "hf_things":
-        solid(m["name"], m["P"], m["F"][~np.isin(m["M"][m["F"][:, 0]], shines)], [matt("things", (.2, .19, .17))])
-
+if (MODELS / f"{NAME}_fine.glb").exists():
+    fine, extras = read(MODELS / f"{NAME}_fine.glb")
+    shines = [i for i, row in enumerate(extras["palette"]) if extras["kinds"][row[1]] in ("glow", "xmas")]
+    for m in fine:
+        if m["name"] == "hf_things":
+            solid(m["name"], m["P"], m["F"][~np.isin(m["M"][m["F"][:, 0]], shines)], [matt("things", (.2, .19, .17))])
 
 
 def relief(far=60):
@@ -191,7 +209,9 @@ def relief(far=60):
             rest.append(digits[d[k]] - 32)
             k += 1
     high = np.array(rest, np.int64).reshape(nz, nx).cumsum(1).cumsum(0) / 100 - HOUSE["floor"]["relief"] + Z0
-    mid = A + T * HOUSE["size"][0] / 2 + N * DEP / 2
+    ends = np.array([w[k] for w in HOUSE["walls"] for k in "ab"], float)
+    u, v = (ends.min(0) + ends.max(0)) / 2
+    mid = A + T * u + N * v
     i0, j0 = (int((mid[c] - far - grid[k]) // step) for c, k in ((0, "x0"), (1, "z0")))
     n = int(2 * far // step) + 1
     at = [(i, j) for j in range(j0, j0 + n + 1) for i in range(i0, i0 + n + 1)]
@@ -218,34 +238,33 @@ def lamp(kind, at, to, strength, colour=WARM, size=.03, **more):
 
 
 lamps = []
-for l in HOUSE["site"]["lamps"]:
+for l in LIGHT["lamps"]:
     u, v, y = l["at"]
+    strength, colour = LAMPS[l["kind"]]
+    strength, colour = l.get("strength", strength), l.get("colour", colour)
     if l["kind"] == "spot":
-        lamp("SPOT", B(u, v, y - .012), (0, 0, -1), SPOT, spot_size=math.radians(84), spot_blend=.9)
-    elif l["kind"] == "wall":
-        for s in (1, -1):
-            lamp("SPOT", B(u, v + l["way"][1] * .07, y + s * .1), (0, l["way"][1] * .05, s), WALL, size=.022, spot_size=math.radians(62), spot_blend=.75)
+        lamp("SPOT", B(u, v, y - .012), (0, 0, -1), strength, colour, spot_size=math.radians(84), spot_blend=.9)
+    elif l["kind"] in ("wall", "down"):
+        du, dv = l["way"]
+        for s in (1, -1)[l["kind"] == "down":]:
+            lamp("SPOT", B(u + du * .07, v + dv * .07, y + s * .1), (du * .05, dv * .05, s), strength, colour, size=.022, spot_size=math.radians(62), spot_blend=.75)
+    elif l["kind"] == "lantern":
+        lamp("POINT", B(u, v, y), (0, 0, -1), strength, colour, size=.02)
     elif l["kind"] == "post":
-        lamp("POINT", B(u, v, y + .02), (0, 0, -1), POST, SOFT, size=.012)
-AT = HOUSE["site"]["furniture"]
-for (u, v), y in ((np.array(AT["table"]) + (-.32, .05), HOUSE["terrace"] + .748 + .19), (np.array(AT["sofa"]) + (-.68, .58), HOUSE["terrace"] + .326 + .16)):
-    lamp("POINT", B(u, v, y), (0, 0, -1), CANDLE, SOFT, size=.01)
-lamp("POINT", B(*STREET), (0, 0, -1), STREET_LIGHT, (1.0, .66, .34), size=.12)
+        lamp("POINT", B(u, v, y + .02), (0, 0, -1), strength, colour, size=.012)
+    elif l["kind"] == "candle":
+        lamp("POINT", B(u, v, y), (0, 0, -1), strength, colour, size=.01)
+for *at, strength in LIGHT["street"]:
+    lamp("POINT", B(*at), (0, 0, -1), strength, STREET, size=.12)
 
-# The windows: a lit room behind linen, brighter downstairs. The satin glass in the front door shows the hall's light.
+# The windows: a lit room behind linen. A door sends light out only where `windows` says so (satin glass, a pane in it).
 panes = []
+first = HOUSE.get("storeys", {}).get("first", 2.6)
 for o in HOUSE["openings"]:
-    down = o["y0"] < 1
-    strength = {"glazing": ROOM, "slide": ROOM, "glassdoor": ROOM}.get(o["kind"], ROOM * .8 if down else ROOM * (.7 if o["id"] in HOUSE["site"]["lit"] else 0))
-    if o["kind"] == "door":
-        strength = ROOM * .55 if o["id"].startswith("front") else 0
+    strength = ROOM * LIGHT["windows"].get(o["id"], ROOMS.get(o["kind"], 0) if o["y0"] < first - .3 else 0)
     a, b = np.array(o["a"], float), np.array(o["b"], float)
     d = (b - a) / np.linalg.norm(b - a)
-    out = np.array([-d[1], d[0]])
-    m = (a + b) / 2 - np.array([HOUSE["size"][0] / 2 + 1, DEP / 2])
-    out = out if out @ m > 0 else -out
-    if abs(d[0]) > .5:
-        out = np.array([0, 1 if a[1] > DEP / 2 else -1])
+    out = np.array(WALLS[o["wall"]]["out"], float)
     p, q = a + d * .05 - out * .1, b - d * .05 - out * .1
     if o["kind"] == "door":
         p, q = p + d * .1, q - d * .1

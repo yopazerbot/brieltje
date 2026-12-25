@@ -496,7 +496,7 @@ put(charger, 5.75, 5.0, 1.3)
 with k.at(10.85, PAVE, .82):  # the mat before the front door
     k.box(-.5, .5, 0, .014, -.3, .3, "coir", r=.004)
     k.box(-.515, .515, 0, .008, -.315, .315, "steel_black", r=.002)
-for lamp in SITE["lamps"]:
+for lamp in HOUSE["light"]["lamps"]:
     u, v, y = lamp["at"]
     if lamp["kind"] == "spot":
         put(soffit_spot, u, v, y)
