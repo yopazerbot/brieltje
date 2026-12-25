@@ -32,7 +32,8 @@ export function limpWorld(w: RagdollWorld): void {
 
 const LATE = 0.5; // s after the fall began: a push that arrives later than this comes too late
 const KEEP = 1; // s a blow is kept for the fall it may cause (the word that they are down comes a little later)
-const UP_AGAIN = 0.45; // s from where they lay to the pose they get up in
+const UP_AGAIN = 0.5; // s from where they lay to the pose they get up in
+const SQUAT = 0.38; // s of it on bent knees: the feet under them first, then up
 const FAR = 90; // m: further off the recorded fall does
 
 /** The solver's names for this skeleton's joints (PART_BONES' order). */
@@ -171,7 +172,11 @@ export function limping(body: Body, figure: THREE.SkinnedMesh, low: () => boolea
       body.lies = null;
     }
     was = p.alive;
+    const squat = p.alive && upT < SQUAT && !p.crouch;
+    if (squat) p.crouch = true;
+    if (upT === 0 && p.alive) pose(0.4, p); // down on those knees already, unseen: the limbs then have one way to go
     pose(dt, p);
+    if (squat) p.crouch = false;
     if (rag) {
       if (rag.awake && world) rag.step(dt, world, 6, 4);
     } else if (upT >= UP_AGAIN) {
@@ -191,6 +196,9 @@ export function limping(body: Body, figure: THREE.SkinnedMesh, low: () => boolea
       return;
     }
     upT += dt;
+    // From where they lie in the world, also as the figure turns to where they look or walks on at once.
+    moved[0].bone.parent!.updateWorldMatrix(true, false);
+    _m.copy(moved[0].bone.parent!.matrixWorld).invert().multiply(moved[0].now).decompose(moved[0].lieP, moved[0].lieQ, _s);
     const w = 1 - THREE.MathUtils.smoothstep(upT, 0, UP_AGAIN);
     if (w > 0.12 && (away = gun())) away.visible = false;
     for (const m of moved) m.bone.position.lerp(m.lieP, w), m.bone.quaternion.slerp(m.lieQ, w);
