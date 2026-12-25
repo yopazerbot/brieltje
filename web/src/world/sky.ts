@@ -114,13 +114,17 @@ const fragmentShader = /* glsl */ `
       float mu = dot(d, fairDir);
       // Light goes on through a cloud mostly forwards: bright rims towards the sun, a little back at you away from it.
       float ahead = 0.72 + 0.28 * mu * mu + 1.5 * pow(max(mu, 0.0), 14.0);
-      // Far off they melt into the haze, and round the sun they thin out: it keeps shining, as the shadows say.
+      // Far off they melt into the haze. Before the sun you see they open, and round it they turn thin in its light: it keeps
+      // shining, as the shadows say. Round the photo's own sun: by dusk the light comes from higher up (fairDir), and a hole
+      // there of fifteen degrees was a pale disc beside the sun.
       float near = smoothstep(0.015, 0.2, d.y);
-      float open = 1.0 - 0.85 * smoothstep(0.965, 0.995, mu);
+      float nu = max(mix(dot(d, sunDir), dot(d, sunDir2), mix2), 0.0);
+      float open = 1.0 - 0.9 * smoothstep(0.9903, 0.9995, nu);
+      float thin = 1.0 - 0.62 * pow(nu, 26.0);
       c += (fairSun * 0.45 * (0.6 + 0.8 * pow(max(mu, 0.0), 6.0)) + fairSky * 0.35) * f.b * near * open * fair.x;
       // Alpha is weighted into the light already, so light and cover come down together.
       float k = near * open * fair.x;
-      c = c * (1.0 - f.a * k) + (fairSun * f.r * ahead + fairSky * f.g) * k;
+      c = c * (1.0 - f.a * k * thin) + (fairSun * f.r * ahead + fairSky * f.g) * k;
     }
     #endif
     // From the air the haze over the land shows from its side: at the horizon the sky has its colour, as the far land has
