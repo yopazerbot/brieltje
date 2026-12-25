@@ -3,7 +3,7 @@
 The game loads these where the browser can transcode them (web/src/world/textureFiles.ts): they stay
 compressed in graphics memory, four to eight times smaller than the WebP files decoded to plain pixels.
 
-- Colour maps (*_color): ETC1S, sRGB. Roughness maps (*_rough): ETC1S, linear.
+- Colour maps (*_color): ETC1S, sRGB, but those of few shades (FEW_SHADES) UASTC. Roughness maps (*_rough): ETC1S, linear.
 - Normal maps (*_normal): UASTC LDR 4x4 with RDO and Zstandard, linear, mipmaps renormalised (ETC1S
   flattens bricks and tiles). Those of plain noise (NOISY_NORMALS: grass, soil, asphalt) are ETC1S.
 - Every file has its full mip chain (wrapping at the edges: the textures tile), and is flipped
@@ -63,6 +63,10 @@ MODES = {
 # and is four times smaller to download (the first six: 5.0 MB as UASTC, 1.3 MB as ETC1S; micro-cement: 77 KB, 7 KB).
 NOISY_NORMALS = {"grass", "litter", "field", "asphalt", "gravel", "hedge", "microcement"}
 NOISY = ["-etc1s", "-quality", "100", "-normal_map", "-mip_renorm"]
+# Colours of few shades: ETC1S keeps 32 steps of each and one for every 4 x 4 pixels, so pale plaster stood in squares on a
+# wall nearby. Twice the graphics memory: not for the phones' half-size set.
+FEW_SHADES = {"plaster", "concrete"}
+FINE = ["-uastc", "-uastc_level", "2", "-uastc_rdo_l", "0.75", "-ktx2_zstandard_level", "18"]
 
 
 def fetch_encoder() -> Path:
@@ -94,7 +98,8 @@ def encode(wasm: Path, name: str, tmp: Path, src: Path, dst: Path) -> tuple[str,
     png = tmp / f"{name}.png"
     Image.open(src / f"{name}.webp").save(png, compress_level=1)
     noisy = kind(name) == "normal" and name.removesuffix("_normal") in NOISY_NORMALS
-    args = (NOISY if noisy else MODES[kind(name)]) + COMMON + ["-file", png.name, "-output_file", f"{name}.ktx2"]
+    fine = kind(name) == "color" and name.removesuffix("_color") in FEW_SHADES and src == WEB
+    args = (NOISY if noisy else FINE if fine else MODES[kind(name)]) + COMMON + ["-file", png.name, "-output_file", f"{name}.ktx2"]
     run = subprocess.run(["node", "--no-warnings", str(RUNNER), str(wasm), str(tmp), *args],
                          capture_output=True, text=True)
     out = tmp / f"{name}.ktx2"

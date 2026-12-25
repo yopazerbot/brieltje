@@ -22,6 +22,8 @@ One generated surface (and the half-size copies):
     tools/.venv/Scripts/python.exe tools/textures.py --only floor_tile
 The long brick, with its grey-jointed colour maps:
     tools/.venv/Scripts/python.exe tools/textures.py --only brick
+One surface made from a photo, from the maps fetched before (its half-size copies stay as they are):
+    tools/.venv/Scripts/python.exe tools/textures.py --photo plaster
 Only the lawn (and its half-size copies), from the pictures tools/lawn.py rendered into a folder:
     tools/.venv/Scripts/python.exe tools/textures.py --lawn <folder>
 The same for the woods' fallen leaves (tools/litter.py): --litter <folder>.
@@ -59,6 +61,9 @@ TEXTURES = {
     "hedge": ("forest_leaves_02", 512),
 }
 MAPS = {"color": ["Diffuse"], "normal": ["nor_gl"], "rough": ["Rough", "arm"]}
+# How finely a map is packed (WebP; 86 for the rest). Plaster has few shades and a shallow relief: at 86 both came out in
+# squares of 16 pixels, a hand wide on a wall across a garden.
+QUALITY = {"plaster_color": 99, "plaster_normal": 99}
 
 
 def fetch(url, dest):
@@ -84,6 +89,18 @@ def save_webp(img, path, size, quality=86):
     img.save(path, "WEBP", quality=quality, method=6)
 
 
+def photo(name, kind, key, src, size):
+    """One map of a surface made from a photo."""
+    img = Image.open(src)
+    if key == "arm":  # packed AO/roughness/metal: roughness is green
+        img = img.split()[1]
+    img = img.convert("L" if kind == "rough" else "RGB")
+    if kind == "color" and name in GRADE:
+        sat, bright = GRADE[name]
+        img = ImageEnhance.Brightness(ImageEnhance.Color(img).enhance(sat)).enhance(bright)
+    save_webp(img, WEB / f"{name}_{kind}.webp", size, QUALITY.get(f"{name}_{kind}", 86))
+
+
 def poly_haven(meta):
     """Download 2k maps for each texture and write web versions. Returns real-world sizes in metres."""
     sizes = {}
@@ -93,14 +110,7 @@ def poly_haven(meta):
             key = next(k for k in keys if k in files)
             url = files[key]["2k"]["jpg"]["url"]
             src = fetch(url, SRC / asset / Path(url).name)
-            img = Image.open(src)
-            if key == "arm":  # packed AO/roughness/metal: roughness is green
-                img = img.split()[1]
-            img = img.convert("L" if kind == "rough" else "RGB")
-            if kind == "color" and name in GRADE:
-                sat, bright = GRADE[name]
-                img = ImageEnhance.Brightness(ImageEnhance.Color(img).enhance(sat)).enhance(bright)
-            save_webp(img, WEB / f"{name}_{kind}.webp", size)
+            photo(name, kind, key, src, size)
         dims = meta[asset].get("dimensions") or [2000, 2000]
         sizes[name] = round(dims[0] / 1000, 3)
         print(f"{name:11s} <- {asset} ({sizes[name]} m)")
@@ -748,6 +758,13 @@ def main():
     WEB.mkdir(parents=True, exist_ok=True)
     if "--halves" in sys.argv:  # only remake the half-size copies
         halves()
+        return
+    if "--photo" in sys.argv:  # one surface from its photo's maps, fetched before
+        name = sys.argv[sys.argv.index("--photo") + 1]
+        asset, size = TEXTURES[name]
+        for kind, key in (("color", "diff"), ("normal", "nor_gl"), ("rough", "rough"), ("rough", "arm")):
+            for src in (SRC / asset).glob(f"*_{key}_2k.jpg"):
+                photo(name, kind, key, src, size)
         return
     if "--only" in sys.argv:  # one generated surface, e.g. --only floor_tile (and its half-size copies alone)
         name = sys.argv[sys.argv.index("--only") + 1]
