@@ -14,6 +14,7 @@ import { brought, Level, foothold, footOver, onGround, STAIR, Stairs, swungOn, s
 import { Jolt, limping, type Blow } from './limp';
 import { Pivot, PIVOT } from './pivot';
 import { Recoil } from './recoil';
+import { Inertia } from './inertia';
 import { bendOf, bent, ELBOW, elbowMore, HANDS, HEEL, heelMore, offThigh, THIGH, thumbAt, UPRIGHT, wrapped, type Finger } from './runPose';
 import { kickAt, type Kick } from './kickPose';
 import type { AtPlay, Holding, OnBench, OnSwing } from '../toys/held';
@@ -1188,6 +1189,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
     l: { upper: bone('UpperArmL'), lower: bone('LowerArmL'), wrist: bone('WristL') },
   };
   const armList = [arms.r, arms.l];
+  const weights = armList.flatMap((a) => [new Inertia(a.upper), new Inertia(a.lower), new Inertia(a.wrist)]);
   const leftArm = [arms.l.upper, arms.l.lower, arms.l.wrist];
   const freeArm = leftArm.map(() => new THREE.Quaternion()); // ONE_HAND: the left arm as the clip had it
   const knuckles = [bone('Middle1R'), bone('Middle1L')]; // where the hands point (net/runPose.ts)
@@ -3197,6 +3199,10 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
           arm.upper.updateMatrixWorld(true);
         }
       }
+
+      // Their weight: what the clips change in one frame, the arms go over in several (net/inertia.ts).
+      for (const a of weights) if (alive && p.far < FAR_ARMS) a.step(dt);
+      else a.afresh();
 
       figure.castShadow = !sitting; // in a car, the car casts the shadow
       // The body's hit box goes down with the hips.
