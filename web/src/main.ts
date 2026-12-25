@@ -3817,6 +3817,7 @@ net.onStatus = (text) => {
 };
 /** The menu opens at the team picker the first time after the teams game starts (see openMenu). */
 let teamsMenu = false;
+let beachCrew = false;
 /**
  * A game's state from the server: the bar and the coins, everyone's part on their figure ("it",
  * seekers), the scoreboard's heading in the teams game. When the teams game starts, an explorer is
@@ -3864,6 +3865,12 @@ function followGame(view: ModeView): void {
   if (teams && !(before.kind === 'teams' && before.phase === 'playing')) {
     teamsMenu = true;
     if (!weapon.enabled) chat.system(() => t('games.teamsExplore'));
+  }
+  // The host's tick "Beach zombies" (server/part2.mjs): the crowd in swimwear, for this game; without those figures the usual one.
+  const beach = view.kind === 'zombies' && view.beach === true;
+  if (beach !== beachCrew) {
+    beachCrew = beach;
+    (zombies as { beach?: (on: boolean) => void }).beach?.(beach);
   }
   // Zombies: an explorer is told how to join in; its zombies gone after it.
   if (games.zombies && before.kind !== 'zombies') {
