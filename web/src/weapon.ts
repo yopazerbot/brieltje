@@ -105,7 +105,7 @@ const BULLET_LOOK = 20;
 const COVER: Record<string, number> = { hedge: 1.6, nb_hedge: 1.6, oak: 0.2, walnut: 0.2, fence: 0.2 };
 
 /** What a ray hits there is made of: its mesh's own, or by the triangle where one mesh holds many things (world/cafeRooms.ts). */
-const madeOf = (h: THREE.Intersection): string => String((h.face && h.object.userData.materialAt?.(h.face.a)) ?? h.object.userData.material ?? '');
+export const madeOf = (h: THREE.Intersection): string => String((h.face && h.object.userData.materialAt?.(h.face.a)) ?? h.object.userData.material ?? '');
 
 /** Muzzle flash length per gun, in metres. */
 const FLASH: Record<WeaponId, number> = { pistol: 0.22, rifle: 0.34, shotgun: 0.46, sniper: 0.44, bazooka: 0.5, launcher: 0.24, laser: 0.1 }; // the laser's never shows: it has no flame (its glow is the beam's, effects.ts)
@@ -1015,6 +1015,9 @@ export class Weapon {
   onVillagerHit: (id: number, point: THREE.Vector3, w: WeaponId) => void = () => {};
   /** The Christmas tree's baubles take no rays either (world/baubleBreak.ts): the one a shot meets within `max` m, its point in `out`, or null. */
   baubleAt: (ray: THREE.Ray, max: number, out: THREE.Vector3) => number | null = () => null;
+  /** Nor do the cobblestones in the air (world/hurler.ts): the one a shot meets within `max` m, its point in `out`, or null; and a shot broke one. */
+  stoneAt: (ray: THREE.Ray, max: number, out: THREE.Vector3) => number | null = () => null;
+  onStoneHit: (n: number, w: WeaponId) => void = () => {};
   /** A shot broke bauble `id`; `paint`: a paintball's colour (a little of it splashes into the shards). */
   onBaubleHit: (id: number, paint?: THREE.Color) => void = () => {};
   /**
@@ -1708,6 +1711,14 @@ export class Weapon {
       const at = this.baubleSpot.clone(); // only a hit makes one: the shot's tracer keeps it
       if (paint) this.onPaintball(paint.from, at, paint);
       this.onBaubleHit(bauble, paint?.color);
+      return { point: at };
+    }
+    // A cobblestone on its way to somebody: any shot breaks it in the air, and ends there.
+    const stone = this.stoneAt(this.raycaster.ray, Math.min(reach, hit ? hit.distance : 400, this.raycaster.far), this.baubleSpot);
+    if (stone !== null) {
+      const at = this.baubleSpot.clone();
+      if (paint) this.onPaintball(paint.from, at, paint);
+      this.onStoneHit(stone, w);
       return { point: at };
     }
     if (paint) this.onPaintball(paint.from, hit ? hit.point : this.raycaster.ray.at(120, new THREE.Vector3()), paint);

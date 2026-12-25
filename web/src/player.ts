@@ -736,6 +736,11 @@ export class Player {
     if (stumble > 0) Object.assign(this, { stumble, stumbleT: 0, stumbleSide: Math.random() < 0.5 ? -1 : 1 });
   }
 
+  /** Something hard hit you (a cobblestone: shared/stones.mjs): you stumble as after a hard landing, `hard` 0 to 1. */
+  stagger(hard: number): void {
+    if (!this.flying) Object.assign(this, { stumble: hard, stumbleT: 0, stumbleSide: Math.random() < 0.5 ? -1 : 1 });
+  }
+
   /** Jumping, falling, and Minecraft-style flying (hold jump to rise, C or Circle to sink). */
   /**
    * An edge ahead (the way you move, standing still the way you look) between MANTLE.low and MANTLE.most above the feet,

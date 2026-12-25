@@ -58,6 +58,8 @@ const DUST: Record<string, string> = {
 };
 
 const color = (c: string) => new THREE.Color(c);
+/** The colour of the dust that comes off a surface (a stone thrown at it: world/hurler.ts), and whether that is earth or leaves. */
+export const dustOf = (material: string): { colour: string; earth: boolean } => (KIND[material] === 'earth' ? { colour: '#8a7b5c', earth: true } : { colour: DUST[material] ?? '#ddd6ca', earth: false });
 /** Dry earth kicked up by a hoof (hoofDust). */
 const HOOF_DUST = color('#b4a284');
 /** The laser rifle's light: a cold cyan (its core is drawn nearly white). */

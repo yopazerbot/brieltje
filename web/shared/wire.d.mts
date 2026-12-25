@@ -139,6 +139,8 @@ export interface ZombieSample {
   hp: number;
   /** The floor it walks on (m); null from a server before it */
   y: number | null;
+  /** One that throws cobblestones (shared/stones.mjs): 1; 2 while its arm goes back and it throws. 0: any other */
+  stones: 0 | 1 | 2;
 }
 
 export function zombieEntry(z: { id: number; x: number; z: number; yaw: number; act: string; kind: number; hp: number; y?: number; hurler?: boolean; aim?: unknown }): Entry;

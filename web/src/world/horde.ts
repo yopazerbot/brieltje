@@ -28,8 +28,10 @@ export interface HordeBase {
   /** The attributes and the bone picture's reading, and the paint spots on a body (from vRest, vRestN, vLook) */
   skinPars: string;
   skinMatrix: string;
-  /** The glow round the spot of a hit (vLook.x) */
+  /** The glow round the spot of a hit (vLook.x), and of a vest's bands by night */
   glow: string;
+  /** The orange vest of the one that throws cobblestones, over the body's colour (world/vest.ts) */
+  vest: string;
   paintPars: string;
   paint: string;
 }
@@ -116,6 +118,7 @@ ${base.paintPars}`)
       .replace('#include <color_fragment>', `#include <color_fragment>
 ${hairColour(CROWD_COLOUR)}
 figSkin *= 0.35; // little blood under this skin
+${base.vest}
 // Dirt: earth on the clothes, most at the knees, the hems and the elbows' height, some on the skin and the hair.
 float zDirt = texture(uColour, vec3(vec2(vRest.x + vRest.z * 0.8, vRest.y) * 0.9 + vRow * 0.37, 19.0)).r;
 float zLow = 1.0 - smoothstep(0.1, 0.9, vRest.y);

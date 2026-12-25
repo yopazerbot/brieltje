@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { BIG, RUNNER, VARIANTS, type Horde } from '../../shared/zombies.mjs';
+import { BIG, HURLER, RUNNER, VARIANTS, type Horde } from '../../shared/zombies.mjs';
 import type { ZombieAct, ZombieSample } from '../../shared/wire.mjs';
 import { SCREEN, solid, view } from '../net/seeThrough';
 import { netClock, Track } from '../net/track';
@@ -15,10 +15,12 @@ import { figureSplat, PAINT_SPLAT_GLSL, paintSheet, splatLook } from './paintOn'
 import { figureShadowMesh } from './figureShadows';
 import type { HordeKind } from './horde';
 import type { Climbers, Climbing } from './climbers';
+import type { Ended, Stones, StonesPage, Thrown } from './hurler';
 import { HEAD_UP, PART_BONES, PARTS, Ragdoll, segmentOf, SEGS, type RagdollWorld } from './ragdoll';
 import { Flinch, HIT, packSpot, partHit, skeletonOf, SPOT_GLSL, strengthOf, type Skeleton } from './flinch';
-import { CLIMB_ROWS, REACH_S, Striker, strikeOf, STRIKES, SWIPE_S } from './strikes';
+import { CLIMB_ROWS, REACH_S, Striker, strikeOf, STRIKES, SWIPE_S, THROW_ROWS } from './strikes';
 import { among, type Said } from './throat';
+import { VEST_GLSL } from './vest';
 import { makeVoices, say } from './zombieVoice';
 
 /**
@@ -60,6 +62,9 @@ import { makeVoices, say } from './zombieVoice';
  *
  * On their way up to a roof (world/climbers.ts, fetched when a game begins) they are drawn exactly where the game has them,
  * their hands and feet on the rungs and over the edge.
+ *
+ * The one that throws cobblestones (world/hurler.ts, fetched then too) is an overall in an orange vest: a mark behind the point
+ * of its row for paint tells both materials (VEST).
  */
 
 const URL_GLB = '/models/zombies.glb';
@@ -76,6 +81,7 @@ const WALKS = new Set(['Walk', 'Lurch', 'Stomp', 'Run']);
 const LURCH_FROM = 0.95; // m/s: faster than this a regular zombie lurches (about its lurch's own pace)
 const DASH_FROM = 2.3; // m/s: a walker faster than this is in its lunge
 const RUN_FROM = 1.6; // m/s: faster than this a runner sprints (its run's own pace is about 3.2)
+const VEST_AT = 0.97; // behind the point of aLook.w: one in an orange vest (else its set of colours, 0.125 to 0.875)
 const FALL_FADE = 0.9; // s the fallen body takes to fade, from 2 s after the fall
 const PUFF_S = 0.22; // s a beaten zombie takes to vanish in paintball
 const RAG_SLOTS = 24; // fallen ones with a ragdoll pose of their own at once (rows of the bone picture, two each)
@@ -177,6 +183,8 @@ export interface ZombieState {
   hp: number;
   /** The floor it walks on (the server's tick, or the horde alone); null from a server before it */
   y?: number | null;
+  /** One that throws cobblestones: 1; 2 as it throws (shared/wire.mjs) */
+  stones?: 0 | 1 | 2;
 }
 
 interface Z extends ZombieState {
@@ -243,6 +251,8 @@ interface Z extends ZombieState {
   /** Where it is on a way up to a roof; and off the ground on one, or falling from it: as high as the game has it */
   climb: Climbing | null;
   aloft: boolean;
+  /** One that throws: when its last stone left its hand (this.clock) */
+  tossed: number;
 }
 
 const hitMaterial = hitBoxMaterial;
@@ -280,6 +290,16 @@ const SKIN_MATRIX = /* glsl */ `
 mat4 zSkin = zSkinAt(aAnim.x) * (1.0 - aAnim.z) + zSkinAt(aAnim.y) * aAnim.z;
 `;
 
+/** The one that throws cobblestones wears an orange vest (world/vest.ts); by night its bands shine a little. */
+const VEST = /* glsl */ `
+float zShine = 0.0, zPx = length(fwidth(vRest));
+if (fract(vLook.w) > ${((0.875 + VEST_AT) / 2).toFixed(3)}) {
+  vec4 vest = zVest(vRest, vRestN, zPx, zShine);
+  diffuseColor.rgb = mix(diffuseColor.rgb, vest.rgb, vest.a);
+}
+`;
+const VEST_SHINE = 'totalEmissiveRadiance += zShine * diffuseColor.rgb * 0.3 * (1.0 - uFlashLight);';
+
 const PAINT = /* glsl */ `
 // Paintball: its paint spots, splats of the paint sheet laid on the body as it stood (so they move with it), as on the players (world/paintOn.ts).
 float px = length(fwidth(vRest));
@@ -315,12 +335,14 @@ uniform float uFlashLight;
 varying vec3 vRest;
 varying vec3 vRestN;
 varying vec4 vLook;
+${VEST_GLSL}
 ${PAINT_SPLAT_GLSL}`)
       // Fading out (fallen), or standing between the camera and you: a screen, so no sorting is needed.
       .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>${SCREEN('vLook.y')}`)
       .replace('#include <color_fragment>', `#include <color_fragment>
+${VEST}
 ${PAINT}`)
-      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n${GLOW}`);
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n${GLOW}\n${VEST_SHINE}`);
   };
   m.customProgramCacheKey = () => 'zombie-skin';
   return m;
@@ -358,7 +380,7 @@ const TOE = 0.17; // m from the ankle to the ball of the foot
 const GRUNT_GAP = 0.7; // s: one hit again sooner stays quiet
 const SWING = 0.32; // s into a swipe its arm comes round (it lands at 0.45: world/strikes.ts, shared/zombies.mjs impact)
 const AT_YOU = 1.4; // s after a swipe began it stays bent at you when it stands (world/strikes.ts reach)
-const ONCE = new Set<string>(['Attack', 'Pound', 'Flinch', 'Fall', ...STRIKES]); // played once, from when it began to do it
+const ONCE = new Set<string>(['Attack', 'Pound', 'Flinch', 'Fall', 'Throw', ...STRIKES]); // played once, from when it began to do it
 const POUND = 0.78; // s into the big one's pound its fists are on the ground (bigImpact)
 
 /** Of a zombie between the camera and you this much is drawn (net/seeThrough.ts): you see it, and yourself. */
@@ -770,7 +792,7 @@ export class Zombies {
         }
         if (r.later) {
           r.later.row = row;
-          for (let i = 0; i < CLIMB_ROWS; i++) rows.push(NOTHING), row++;
+          for (let i = 0; i < CLIMB_ROWS + (k === HURLER ? THROW_ROWS : 0); i++) rows.push(NOTHING), row++;
         }
         r.skin = new Float32Array(skin);
         r.place = new Float32Array(place);
@@ -844,17 +866,80 @@ export class Zombies {
   private climbers: Climbers | null = null;
   private climbJob: Promise<void> | null = null;
   private bringClimbers(): void {
-    this.climbJob ??= Promise.all([import('./climbers'), this.ready]).then(async ([m, ok]) => {
+    this.climbJob ??= Promise.all([import('./climbers'), import('./hurler').catch(() => null), this.ready]).then(async ([m, h, ok]) => {
       if (!ok || !this.boneTex) return;
-      for (const r of new Set(this.kinds.flatMap((k) => k.rigs))) {
-        this.bakeClimb(m, r);
+      const k = this.kinds[HURLER], [thrower] = k.rigs, own = thrower.later;
+      for (const r of new Set(this.kinds.flatMap((q) => q.rigs))) {
+        this.bakeLater(m, k.rigs.includes(r) ? h : null, r);
         await new Promise((next) => setTimeout(next, 0));
       }
       this.climbers = new m.Climbers();
+      if (h && own && thrower.clips.has('Throw')) await this.bringStones(h, k, own);
     }).catch((e) => console.warn('zombies: their climbing not loaded', e));
   }
 
-  private bakeClimb({ Climber, CLIPS, ROWS }: typeof import('./climbers'), r: Rig): void {
+  /** The cobblestones of the ones who throw, and the sack on their backs (world/hurler.ts); its shader ready before the first one comes. */
+  private stones: Stones | null = null;
+  private loadAt = { hand: 0, takes: 0, leaves: 0 };
+  private hears: { rub(at: THREE.Vector3, loud?: number): void } | null = null;
+  private async bringStones(h: typeof import('./hurler'), k: Kind, { inverses, bind }: NonNullable<Rig['later']>): Promise<void> {
+    const r = k.rigs[0], hand = r.bones.findIndex((b) => /^hand[._ ]?r$/i.test(b.name.replace(/_\d+$/, '')));
+    const arm = r.bones.findIndex((b) => /^upperarm[._ ]?r$/i.test(b.name.replace(/_\d+$/, '')));
+    const at = (b: number) => inverses[b].clone().multiply(bind).invert(); // where a bone is at rest, in its shape's own space
+    if (hand < 0 || arm < 0 || r.chest < 0) return;
+    const stones = new h.Stones(this.boneTex!, { points: k.rest, chest: at(r.chest), hand: at(hand), shoulder: at(arm).elements[13], bones: { chest: r.chest, hand } }, this.stonesTo, !this.cheap());
+    this.group.add(stones.mesh);
+    if (this.compile) {
+      const stand = new THREE.Group(), one = new THREE.InstancedMesh(stones.mesh.geometry, stones.mesh.material, 1);
+      one.receiveShadow = true;
+      one.frustumCulled = false;
+      stand.add(one);
+      await this.compile(stand);
+    }
+    this.loadAt = { hand, takes: h.TAKES, leaves: h.LEAVES };
+    this.hears = h;
+    this.stones = stones;
+    if (this.horde) this.stones.refit(this.horde[HURLER].shapes[0].attributes.position as THREE.BufferAttribute);
+  }
+
+  /** What a stone needs of the page: what it can break on, its dust, and what else comes of it (main.ts) */
+  stonesTo: StonesPage | null = null;
+
+  /** Stone `s.n` leaves the hand of the one who throws it (the server's 'zstone', or the horde alone). */
+  threw(s: Thrown): void {
+    const z = this.zs.get(s.by), hand = z && !z.downAt ? this.inHand(z) : null;
+    if (z) z.tossed = this.clock;
+    this.stones?.throw(s, hand);
+  }
+  /** Stone `n` ended before what stands in its way: on a player, on another zombie, or shot. Gives where it was thrown from. */
+  stoneEnds(n: number, how: Ended, at: { x: number; y: number; z: number } | null): { x: number; z: number } | null {
+    return this.stones?.stop(n, how, at) ?? null;
+  }
+  /** The stone a ray meets before `max` m (its number, and where), or null. */
+  stoneOn(ray: THREE.Ray, max: number, out: THREE.Vector3): number | null {
+    return this.stones?.at(ray, max, out) ?? null;
+  }
+  /** Your shot broke stone `n`: it does so at once; it is back if the server doesn't say so too (stoneEnds). */
+  shootStone(n: number): void {
+    this.stones?.hit(n);
+  }
+
+  /** Where the stone in its hand is drawn now. */
+  private inHand(z: Z): THREE.Vector3 | null {
+    const rig = this.kinds[z.kind]?.rigs[0], g = this.stones?.grip;
+    if (!rig || !g || !z.drawn) return null;
+    const p = rig.place, o = ((z.rowA - this.firstRow(rig)) * rig.bones.length + this.loadAt.hand) * 16;
+    if (o < 0 || o + 15 >= p.length) return null;
+    const at = new THREE.Vector3(p[o] * g.x + p[o + 4] * g.y + p[o + 8] * g.z + p[o + 12], p[o + 1] * g.x + p[o + 5] * g.y + p[o + 9] * g.z + p[o + 13], p[o + 2] * g.x + p[o + 6] * g.y + p[o + 10] * g.z + p[o + 14]);
+    return at.applyAxisAngle(UP, z.yaw).add(_v.set(z.x, z.y, z.z));
+  }
+  /** Whether it has a stone in its hand: not from when one left it till it has the next one out of its sack. */
+  private holds(z: Z): boolean {
+    return !z.downAt && this.clock - z.tossed > (z.clip === 'Throw' ? this.loadAt.takes - this.loadAt.leaves : 1);
+  }
+
+  /** Bakes what is worked out on `r`'s own skeleton as a game begins, from its stance, into the rows kept for it: its climbing, and with `h` its throw. */
+  private bakeLater({ Climber, CLIPS, ROWS }: typeof import('./climbers'), h: typeof import('./hurler') | null, r: Rig): void {
     if (!r.later || !this.boneTex || ROWS > CLIMB_ROWS) return;
     const { row, inverses, bind, shift, rest } = r.later;
     const n = r.bones.length;
@@ -866,13 +951,15 @@ export class Zombies {
     while (top.parent) top = top.parent;
     top.updateMatrixWorld(true);
     const figure = Climber.of(r.bones, inverses, new THREE.Vector3().setFromMatrixPosition(shift).negate());
+    const thrower = h && Striker.of(r.bones, inverses);
     if (!figure) return;
     // Its rows follow those of its other clips: so do its numbers.
-    const skin = new Float32Array(r.skin.length + ROWS * n * 12), place = new Float32Array(r.place.length + ROWS * n * 16);
+    const more = thrower ? CLIMB_ROWS + THROW_ROWS : ROWS;
+    const skin = new Float32Array(r.skin.length + more * n * 12), place = new Float32Array(r.place.length + more * n * 16);
     skin.set(r.skin);
     place.set(r.place);
     let [s, p, y] = [r.skin.length, r.place.length, row];
-    figure.bake(() => {
+    const sample = (): void => {
       r.bones.forEach((b, i) => {
         const line = skinOf(b, shift, inverses[i], bind);
         place.set(_n.elements, p);
@@ -882,13 +969,20 @@ export class Zombies {
         s += 12;
       });
       y++;
-    });
+    };
+    figure.bake(sample);
+    if (h && thrower) {
+      const skip = CLIMB_ROWS - ROWS;
+      [s, p, y] = [s + skip * n * 12, p + skip * n * 16, row + CLIMB_ROWS];
+      h.bakeThrow(thrower, sample);
+      r.clips.set('Throw', { row: row + CLIMB_ROWS, frames: THROW_ROWS, loop: false, duration: h.THROW_S, stride: 0, falls: [] });
+    }
     r.skin = skin;
     r.place = place;
     r.later = null;
     for (const [name, first, frames, loop] of CLIPS) r.clips.set(name, { row: row + first, frames, loop, duration: frames / FPS, stride: 0, falls: [] });
     // A range is one row at most (three.js sends each as a line of the picture).
-    if (this.boneUp) for (let q = row; q < row + ROWS; q++) this.boneTex.addUpdateRange(q * this.rowFloats, n * 12);
+    if (this.boneUp) for (let q = row; q < row + more; q++) this.boneTex.addUpdateRange(q * this.rowFloats, n * 12);
     this.boneTex.needsUpdate = true;
   }
 
@@ -905,7 +999,7 @@ export class Zombies {
         const got = await loadHorde({
           kinds: KINDS.map((name, k) => ({ name, bones: this.kinds[k].rigs[0].bones.map((b) => b.name) })),
           uniforms: { uBones: { value: this.boneTex }, uPaint: { value: this.paintTex }, uPaintMap: { value: paintSheet() }, uFlashLight: flashLight },
-          skinPars: SKIN_PARS, skinMatrix: SKIN_MATRIX, glow: GLOW, paintPars: `uniform highp sampler2D uPaint;\n${PAINT_SPLAT_GLSL}`, paint: PAINT,
+          skinPars: SKIN_PARS, skinMatrix: SKIN_MATRIX, glow: `${GLOW}\n${VEST_SHINE}`, paintPars: `uniform highp sampler2D uPaint;\n${VEST_GLSL}\n${PAINT_SPLAT_GLSL}`, paint: PAINT, vest: VEST,
         }, renderer);
         if (!got) return;
         this.plain = this.kinds.map((k) => ({ shapes: k.meshes.map((m) => m.geometry), materials: k.meshes.map((m) => m.material as THREE.Material) }));
@@ -926,6 +1020,7 @@ export class Zombies {
         }
         this.nearHorde = HORDE_NEAR_M;
         this.horde = got;
+        this.stones?.refit(got[HURLER].shapes[0].attributes.position as THREE.BufferAttribute);
       } catch (e) {
         console.warn('zombies: the real-looking ones not loaded', e);
       }
@@ -980,7 +1075,7 @@ export class Zombies {
     return {
       ...s, track: null, seen: performance.now(), y: s.y ?? 0, floor: s.y ?? NaN, ground: 0, groundAt: [NaN, NaN], floorAt: NaN, lx: s.x, lz: s.z, speed: 0, clip: 'Idle', time: Math.random() * 2, from: '', fromTime: 0, blend: 1,
       actAt: this.clock, swipe: 'Attack', swipes: 0, swungAt: -9, phase: Math.random(), flash: 0, fade: 0, downAt: s.act === 'down' ? this.clock - 5 : 0, puffed: false, slot: -1, spots: [], hits, head, body,
-      groanIn: 0.3 + Math.random() * 1.5, fresh: true, grunted: -9, swing: Infinity, rowA: 0, rowB: 0, mix: 0, lod: 0, drawn: false, rag: null, jolt: null, joltRow: -1, spot: 0, strike: null, killer: null, climb: null, aloft: false,
+      groanIn: 0.3 + Math.random() * 1.5, fresh: true, grunted: -9, swing: Infinity, rowA: 0, rowB: 0, mix: 0, lod: 0, drawn: false, rag: null, jolt: null, joltRow: -1, spot: 0, strike: null, killer: null, climb: null, aloft: false, tossed: -9,
     };
   }
 
@@ -990,10 +1085,12 @@ export class Zombies {
       z.actAt = this.clock;
       if (s.act === 'hurt' && !(z.strike && this.clock - z.strike.at < OWN_S)) this.joltAlone(z); // someone else's hit
       if (s.act === 'attack') {
-        z.swing = z.kind === BIG ? POUND : SWING;
-        z.swipe = this.kinds[z.kind]?.rigs[0].clips.has('Grab') ? strikeOf(z.id, z.swipes++) : 'Attack';
+        const clips = this.kinds[z.kind]?.rigs[0].clips, throws = z.stones === 2 && !!clips?.has('Throw');
+        z.swing = throws ? this.loadAt.takes : z.kind === BIG ? POUND : SWING;
+        z.swipe = throws ? 'Throw' : clips?.has('Grab') ? strikeOf(z.id, z.swipes++) : 'Attack';
         z.swungAt = this.clock;
-        this.speak(z, 'near', 0.3, 'growl');
+        this.speak(z, 'near', throws ? 0.42 : 0.3, 'growl', throws ? 7 : undefined);
+        if (throws) this.hears?.rub(_v.set(z.x, z.y, z.z)); // you hear where it comes from: the arm goes back for 0.9 s
       }
       if (s.act === 'down' && !z.downAt) this.fall(z);
     }
@@ -1002,6 +1099,7 @@ export class Zombies {
   }
 
   private fall(z: Z): void {
+    if (z.stones && this.holds(z)) this.stones?.drop(this.inHand(z), z.y);
     z.downAt = this.clock;
     flump(_v.set(z.x, z.y, z.z));
     if (paintball.on) this.onVanish(_v.set(z.x, z.y + 1, z.z).clone());
@@ -1059,6 +1157,7 @@ export class Zombies {
         Object.assign(z, { x: s.x, z: s.z, yaw: s.yaw });
       }
       z.seen = now;
+      z.stones = s.stones;
       this.set(z, s);
       // Its floor goes along (a server from before it sends none: then its own ground is looked up near where it was).
       if (typeof s.y === 'number') z.floor = s.y;
@@ -1079,6 +1178,7 @@ export class Zombies {
       z.track = null;
       Object.assign(z, { x: q.x, z: q.z, yaw: q.yaw, floor: q.y });
       z.seen = performance.now();
+      z.stones = q.hurler ? (q.aim ? 2 : 1) : 0;
       this.set(z, q);
     }
     for (const id of [...this.zs.keys()]) if (!horde.zombies.has(id)) this.remove(id);
@@ -1253,6 +1353,7 @@ export class Zombies {
 
   clear(): void {
     for (const id of [...this.zs.keys()]) this.remove(id);
+    this.stones?.clear();
   }
 
   /** Gone out of this page's sight (into a home it may not see into, the server's tick says): gone at once; back as new. */
@@ -1583,7 +1684,8 @@ export class Zombies {
     // Its arm through the air as it comes round, the big one's fists as they land: not as it starts, and not when it was stopped.
     if (z.act === 'attack' && (z.swing -= dt) <= 0) {
       z.swing = Infinity;
-      swish(_v.set(z.x, z.y, z.z), z.kind === BIG);
+      if (z.swipe === 'Throw') this.hears?.rub(_v.set(z.x, z.y, z.z), 0.6); // the next one out of its sack
+      else swish(_v.set(z.x, z.y, z.z), z.kind === BIG);
     }
   }
 
@@ -1617,7 +1719,7 @@ export class Zombies {
       if (z.kind === RUNNER && z.speed > RUN_FROM && this.kinds[z.kind]?.rigs[0].clips.has('Run')) return 'Run';
       return z.speed > LURCH_FROM ? 'Lurch' : 'Walk';
     }
-    return this.clock - z.swungAt < AT_YOU && z.swipe !== 'Attack' && !big ? 'Reach' : 'Idle';
+    return this.clock - z.swungAt < AT_YOU && z.swipe !== 'Attack' && z.swipe !== 'Throw' && !big ? 'Reach' : 'Idle';
   }
 
   /** The row of `clip` at time `t` (s; loops wrap), and the next row with how far between them. */
@@ -1649,6 +1751,7 @@ export class Zombies {
     this.wear(!this.lite);
     const counts = this.kinds.map(() => [0, 0]);
     let patches = 0;
+    this.stones?.begin();
     const now = performance.now();
     for (const z of [...this.zs.values()]) {
       // A zombie the server stopped sending (a lost 'zgone'): gone after a few seconds.
@@ -1758,7 +1861,8 @@ export class Zombies {
       anim.setXYZW(i, dA, dB, dMix, z.spot);
       const look = mesh.geometry.attributes.aLook as THREE.InstancedBufferAttribute;
       const drawn = far < 6 && !z.downAt ? Math.min(z.fade, Math.max(AT_BACK, solid(eye, view.you, z))) : z.fade;
-      look.setXYZW(i, z.flash, drawn, z.slot >= 0 ? z.spots.length : 0, Math.max(0, z.slot) + ((z.id % SETS) + 0.5) / SETS); // behind the point: its set of colours
+      look.setXYZW(i, z.flash, drawn, z.slot >= 0 ? z.spots.length : 0, Math.max(0, z.slot) + (z.stones ? VEST_AT : ((z.id % SETS) + 0.5) / SETS)); // behind the point: its set of colours
+      if (z.stones) this.stones?.carry(_m, dA, dB, dMix, drawn, this.holds(z));
       // The hit boxes: the body upright where it stands, the head on its head bone (near model's rig at this frame).
       z.body.visible = z.head.visible = !z.downAt; // a fallen one takes no more shots
       if (!z.downAt) this.placeHits(z, k, _m);
@@ -1773,6 +1877,7 @@ export class Zombies {
         this.patches.setMatrixAt(patches++, _n);
       }
     }
+    this.stones?.fly(dt, eye);
     this.patches.count = Math.min(MAX * 2, patches);
     this.patches.instanceMatrix.needsUpdate = true;
     this.kinds.forEach((k, kind) => {

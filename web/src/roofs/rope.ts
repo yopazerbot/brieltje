@@ -198,6 +198,11 @@ export class Balance {
     return Math.abs(this.a) > B.lost;
   }
 
+  /** Something hit you (a zombie's stone): it is lost, to the side you leaned to. */
+  knocked(): void {
+    this.a = (this.a < 0 ? -1 : 1) * (BALANCE.lost + 0.01);
+  }
+
   /** Back on your feet on it. */
   again(): void {
     [this.a, this.v] = [0, 0];

@@ -210,6 +210,13 @@ export class Ways {
   }
 
   /** Let go at once: put elsewhere, flying, down. */
+  /** Something hit you (a zombie's stone): on a single rope that costs you your balance, a bridge rocks under you. */
+  struck(): void {
+    if (this.on?.on !== 'rope') return;
+    if (this.on.r.way.spec.kind === 'single') this.on.balance.knocked();
+    else this.on.r.way.kick(-0.9, Math.random() < 0.5 ? -0.5 : 0.5);
+  }
+
   drop(): void {
     if (this.on?.on === 'rope') this.leave(this.on);
     if (this.on?.on === 'cable') this.on.s.stop();

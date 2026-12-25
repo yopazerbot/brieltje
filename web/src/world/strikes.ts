@@ -18,11 +18,13 @@ export const SWIPE_S = 0.9;
 export const LANDS = 0.45;
 export const REACH_S = 1.6;
 
-type V3 = readonly [number, number, number];
-type Key<T extends readonly number[]> = readonly [t: number, v: T];
+export type V3 = readonly [number, number, number];
+export type Key<T extends readonly number[]> = readonly [t: number, v: T];
 
 /** Rows of the bone picture kept free per skeleton for climbing (world/climbers.ts bakes them when a Zombies game begins) */
 export const CLIMB_ROWS = 75;
+/** And of the one who throws stones for its throw (world/hurler.ts), after those: 2.2 s */
+export const THROW_ROWS = 67;
 
 /** Which strike a zombie does the `n`th time: each its own order, never the same one three times running. */
 export const strikeOf = (id: number, n: number): Strike => STRIKES[(id * 7 + n * (id % 2 ? 1 : 2)) % 3];
@@ -124,7 +126,7 @@ export class Striker {
   private rest: { o: THREE.Object3D; q: THREE.Quaternion }[];
   private hipsAt: THREE.Vector3;
   /** Each hand from its shoulder in the stance, as shares of the arm: to its side, up, ahead */
-  private held: V3[];
+  readonly held: V3[];
   private ankles: THREE.Vector3[];
   private feet: THREE.Quaternion[];
   /** Which foot is ahead (0 its left) */
@@ -192,7 +194,11 @@ export class Striker {
     return [0.04 + 0.07 * b, 0.02 + 0.1 * a, 0.8 + 0.13 * a];
   }
 
-  private put(go: number[], bends: number[][], head: number[], s: number, hands: readonly (readonly number[])[], wrist: number[], step: number[]): void {
+  /**
+   * One pose: the hips' own way, how hips, spine and chest bend, the head, the hands, the wrists, the front foot's step and the other's
+   * heel (as the keys above have them; `s`: whose side is +). `front`: which foot steps, else the one ahead; `elbows`: which way each points.
+   */
+  put(go: number[], bends: number[][], head: number[], s: number, hands: readonly (readonly number[])[], wrist: number[], step: number[], { front = this.front, elbows = [] as (readonly number[] | null)[] } = {}): void {
     for (const r of this.rest) r.o.quaternion.copy(r.q);
     const tilt = (v: number[]) => _r.setFromAxisAngle(_y, v[1] * s * RAD).multiply(_u.setFromAxisAngle(_x, v[0] * RAD)).multiply(_u.setFromAxisAngle(_z, -v[2] * s * RAD));
     // The hips: where they go, low enough for both legs.
@@ -203,7 +209,7 @@ export class Striker {
     turn(this.hips, tilt(bends[0]).clone());
     const goal = this.ankles.map((a, i) => {
       const g = a.clone();
-      if (i === this.front) return g.add(_e.set(0, step[1] * size, step[0] * size));
+      if (i === front) return g.add(_e.set(0, step[1] * size, step[0] * size));
       const h = step[2] * RAD; // on the tip of its shoe, which doesn't bend
       return g.add(_e.set(0, Math.sin(h) * TOE * size, ((1 - Math.cos(h)) * TOE + Math.sin(h) * 0.085) * size));
     });
@@ -235,7 +241,8 @@ export class Striker {
       turn(this.shoulders[i], _r.setFromAxisAngle(_y, -side * 14 * Math.max(0, h[2] - 0.6) * 2 * RAD).clone()); // the shoulder goes with the hand
       l.a.getWorldPosition(_p);
       const to = new THREE.Vector3(_p.x + side * h[0] * long, _p.y + h[1] * long, _p.z + h[2] * long);
-      bend(l, to, _pole.set(side * 0.75, -0.65, -0.35 - Math.max(0, -h[2])));
+      const e = elbows[i];
+      bend(l, to, e ? _pole.set(side * e[0], e[1], e[2]) : _pole.set(side * 0.75, -0.65, -0.35 - Math.max(0, -h[2])));
       if (wrist[i]) {
         l.a.getWorldPosition(_p);
         l.b.getWorldPosition(_q);
@@ -248,7 +255,7 @@ export class Striker {
     this.legs.forEach((l, i) => {
       bend(l, goal[i], _pole.set(i ? -0.12 : 0.12, 0, 1));
       // The foot as it stood, on its toes behind.
-      l.end.quaternion.copy(l.b.getWorldQuaternion(_u).invert().multiply(_w.copy(this.feet[i]).premultiply(_r.setFromAxisAngle(_x, i === this.front ? 0 : step[2] * RAD))));
+      l.end.quaternion.copy(l.b.getWorldQuaternion(_u).invert().multiply(_w.copy(this.feet[i]).premultiply(_r.setFromAxisAngle(_x, i === front ? 0 : step[2] * RAD))));
       l.end.updateMatrixWorld(true);
     });
   }

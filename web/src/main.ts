@@ -2663,6 +2663,34 @@ weapon.villagerAt = (ray, max) => villagers.rayHit(ray.origin, ray.direction, ma
 weapon.onVillagerHit = (id, point, w) => villagerHit(id, point, w);
 weapon.baubleAt = (ray, max, out) => baubles.at(ray, max, out);
 weapon.onBaubleHit = (id, paint) => baubles.hit(id, paint);
+// A zombie's cobblestone in the air (world/hurler.ts): your shot breaks it. Together the server checks that and says so; without its word the stone is back.
+weapon.stoneAt = (ray, max, out) => zombies.stoneOn(ray, max, out);
+weapon.onStoneHit = (n, w) => {
+  if (down() || noShoot(player.x, player.z)) return;
+  zombies.shootStone(n);
+  combat.hitMarker(false);
+  if (net.connected) net.send({ t: 'zpop', n, w });
+  else if (solo?.horde.pop(n, performance.now())) {
+    zombies.stoneEnds(n, 'shot', null);
+    solo.stall.stone(SOLO_ME);
+    stallChip.set(solo.stall.view(SOLO_ME));
+  }
+};
+zombies.stonesTo = {
+  scene, effects,
+  me: () => (net.connected && combat.alive && !driving && !riding ? { x: player.x, feet: player.feet, z: player.z, tall: player.crouching ? 1.25 : 1.8 } : null),
+  onEnd: (at, how, struck) => {
+    if (struck) looseProps.shot(struck.point, struck.normal, struck.on); // a post rings, a bin rocks
+    if (struck) toys?.shot(struck.point, camera.position, struck.on);
+    const near = 1 - camera.position.distanceTo(at) / 7;
+    if (near > 0 && how !== 'shot') camWeight.quake(0.35 * near);
+  },
+};
+/** One hit you: you stumble, and on a single rope your balance is gone. */
+function stoned(): void {
+  player.stagger(0.7);
+  roofs.struck();
+}
 baubles.send = (i) => (net.send({ t: 'bauble', i }), net.connected); // the server checks and tells everyone (server/baubles.mjs)
 // The candles and the bell's rope in the church, its clock and bells (world/churchLife.ts); the server checks both (server/churchLife.mjs).
 const churchLife = new ChurchLife(churchAccess, { bells: roadLife.bells, send: (m) => (net.send(m), net.connected) });
@@ -2968,7 +2996,7 @@ function soloTick(dt: number): void {
   // server/zombies.mjs LANDED_MS).
   if (h.phase === 'break' && player.chute !== null) h.until = Math.max(h.until, now + 4000);
   const fighter = weapon.enabled && !driving && !riding;
-  for (const e of h.tick(now, dt, [{ name: SOLO_ME, x: player.x, y: player.feet, z: player.z, alive: combat.alive, fighter, safe: false }])) {
+  for (const e of h.tick(now, dt, [{ name: SOLO_ME, x: player.x, y: player.feet, z: player.z, alive: combat.alive, fighter, safe: false, tall: player.crouching ? 1.25 : 1.8 }])) {
     if (e.type === 'wave') {
       solo.loot.wave(); // the banner and the bar say it (games.onWave): not in the chat as well
     }
@@ -2980,6 +3008,17 @@ function soloTick(dt: number): void {
       if (waveKind(e.wave) !== 'plain' && combat.alive) combat.hurt(LOOT.health); // as together: server/zombies.mjs restore
     }
     else if (e.type === 'runners') runnersComing(true);
+    else if (e.type === 'throwers') runnersComing(true, 'throwers');
+    else if (e.type === 'stone') zombies.threw(e);
+    else if (e.type === 'stoneOn') zombies.stoneEnds(e.n, 'zombie', e);
+    else if (e.type === 'stoneHit') {
+      zombies.stoneEnds(e.n, 'player', e);
+      soloZombieHurt(e.damage, false, e.from);
+      stoned();
+    } else if (e.type === 'stoneEnd') {
+      const at = new THREE.Vector3(e.x, e.y, e.z);
+      if (e.glass >= 0 && !glass.crack(e.glass, at) && glass.cracked(e.glass)) glass.break(e.glass, at, at); // cracked by one, broken by the next (as the server has it)
+    }
     else if (e.type === 'perch') chat.system(() => t('srv.zPerch', { n: Math.round(e.ms / 1000) }));
     else if (e.type === 'perchOut' && combat.alive) {
       // Out of the zombies' reach too long: out (alone, the game is over).
@@ -3032,9 +3071,9 @@ function soloTick(dt: number): void {
 function gameName(kind: unknown): string {
   return typeof kind === 'string' && Object.hasOwn(GAME_NAMES, kind) ? t(GAME_NAMES[kind as keyof typeof GAME_NAMES]) : String(kind ?? '');
 }
-function runnersComing(line: boolean): void {
-  hud.announce(t('z.runners'), t('z.runnersSub'));
-  if (line) chat.system(() => t('srv.zRunners'));
+function runnersComing(line: boolean, who: 'runners' | 'throwers' = 'runners'): void {
+  hud.announce(t(`z.${who}`), t(`z.${who}Sub`));
+  if (line) chat.system(() => t(who === 'runners' ? 'srv.zRunners' : 'srv.zThrowers'));
 }
 /**
  * Alone, a zombie's swipe (or a big one's pound) landed: your vest takes it first, then your health goes down;
@@ -4270,6 +4309,16 @@ net.onMessage = (m: ServerMsg) => {
     case 'zbroke': // a row of stakes the zombies wore through
       rewards.burst(m.id);
       break;
+    case 'zstone': // a cobblestone leaves a zombie's hand (server/zombies.mjs): it flies the same arc here
+      if ([m.n, m.z, m.e, ...m.p, ...m.v].every(finite)) zombies.threw({ n: m.n, by: m.z, x: m.p[0], y: m.p[1], z: m.p[2], vx: m.v[0], vy: m.v[1], vz: m.v[2], end: m.e });
+      break;
+    case 'zstop': { // it ended on its way: on a player, on another zombie, or shot
+      const from = m.p.every(finite) ? zombies.stoneEnds(m.n, m.on, { x: m.p[0], y: m.p[1], z: m.p[2] }) : null;
+      if (m.on !== 'player' || !m.who) break;
+      if (m.who === me?.username) stoned();
+      else if (from) avatars.flinch(m.who, { x: from.x, z: from.z, power: PUSH.shotgun, at: new THREE.Vector3(...m.p) });
+      break;
+    }
     case 'zfire': // the turrets' shots this tick: [turret, zombie, rounds left] (the server hurts the zombies)
       for (const [tid, zid, rounds] of m.s) turretShot(tid, zid, rounds);
       break;
@@ -4347,6 +4396,7 @@ net.onMessage = (m: ServerMsg) => {
       if (watching || !/^zWave(Big|Bigs)?$/.test(String(m.code ?? ''))) chat.system(() => serverText(m.code, m.args, m.text));
       helis.refused(m.code); // a helicopter's seat refused: states go out again at once (src/heliPilot.ts hush)
       if (m.code === 'zRunners') runnersComing(false); // the game's first runners: the banner too
+      if (m.code === 'zThrowers') runnersComing(false, 'throwers');
       break;
     case 'spawn':
       if (m.ok) {

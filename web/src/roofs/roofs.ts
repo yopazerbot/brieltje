@@ -82,6 +82,10 @@ export class Roofs {
   drop(): void {
     this.ways?.drop();
   }
+  /** Something hit you (a zombie's stone). */
+  struck(): void {
+    this.ways?.struck();
+  }
 
   get busy(): boolean {
     return !!this.ways?.busy;

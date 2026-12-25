@@ -223,6 +223,10 @@ export type ServerMsg =
   | { t: 'zbroke'; id: number }
   /** The turrets' shots in one tick: [turret id, zombie id, rounds left] */
   | { t: 'zfire'; s: [number, number, number][] }
+  /** Zombie `z` lets go of cobblestone `n` at `p` with speed `v` (m/s); it breaks `e` s later on what stands there (shared/stones.mjs) */
+  | { t: 'zstone'; n: number; z: number; p: [number, number, number]; v: [number, number, number]; e: number }
+  /** It ended before that: on player `who`, on another zombie, or shot in the air */
+  | { t: 'zstop'; n: number; p: [number, number, number]; on: 'player' | 'zombie' | 'shot'; who?: string }
   | { t: 'revived'; name: string; by: string; hp: number; x?: number; y?: number; z?: number }
   | { t: 'rocket'; name: string; x: number; y: number; z: number; tx: number; ty: number; tz: number }
   | { t: 'blast'; by: string; x: number; y: number; z: number; w?: string }
