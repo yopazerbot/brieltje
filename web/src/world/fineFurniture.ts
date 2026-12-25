@@ -19,7 +19,7 @@ const FILE = '/models/furniture.bin';
 const LAMPS_DAY = 0.16;
 
 /** The names of those below: one that an older file doesn't know is never met in it */
-const KINDS = ['RUG_ARCS', 'RUG_FLECK', 'JUTE', 'STRIPE', 'QUILT', 'OPAL', 'EMPERADOR', 'MELANGE'].map((k) => `#ifndef K_${k}\n#define K_${k} -1\n#endif\n`).join('');
+const KINDS = ['RUG_ARCS', 'RUG_FLECK', 'JUTE', 'STRIPE', 'QUILT', 'OPAL', 'EMPERADOR', 'MELANGE', 'JOINT'].map((k) => `#ifndef K_${k}\n#define K_${k} -1\n#endif\n`).join('');
 
 /** What only this furniture is made of (OWN in the tool): patterns that count from a piece's middle, at (4, 4) metres of its grain. */
 const OWN = /* glsl */ `
@@ -94,6 +94,12 @@ const OWN = /* glsl */ `
     c *= 0.62 + 0.8 * spN( g * 3.1 + bent );
     c = mix( c, vec3( 0.34, 0.2, 0.11 ), vein * 0.6 * smoothstep( 0.25, 0.7, bent ) );
     spRough += 0.06 * spN( g * 2.3 );
+  } else if ( spKind == K_JOINT ) {
+    // Lacquer along the edge of a door or a drawer, the joint a line 4 metres across its grain. As a gap of a few millimetres it is thinner
+    // than a dot of the picture from two metres on, and broke into dashes.
+    float line = hmLine( abs( g.y - 4.0 ), 0.0016, max( fwidth( g.y ), 1e-5 ) );
+    c *= ( 0.98 + 0.03 * spN( g * 0.7 ) ) * ( 1.0 - 0.84 * line );
+    spRough = mix( spRough + 0.04 * ( spN( g * 1.9 ) - 0.5 ), 0.9, line );
   }
 `;
 

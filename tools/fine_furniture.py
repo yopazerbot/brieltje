@@ -35,15 +35,15 @@ if not bpy:
     import home_things as T
     from home_rooms import KINDS, MATS
     from home_things import bent, disc, dowel, loft, pillow, ripple, shellform, smooth
-    from sparrenhof_kit import Kit, Palette, circle, curve, round_rect, unit
+    from sparrenhof_kit import Kit, Palette, circle, curve, grid, round_rect, unit
 
     # What only this furniture is made of, more than the homes' rooms (web/src/world/homeLook.ts): drawn in fineFurniture.ts.
-    OWN = ["rug_arcs", "rug_fleck", "jute", "stripe", "quilt", "opal", "emperador", "melange"]
+    OWN = ["rug_arcs", "rug_fleck", "jute", "stripe", "quilt", "opal", "emperador", "melange", "joint"]
     MINE = {
         "walnut_top": ("#806b5c", "veneer", 0.38, 0), "walnut_foot": ("#b18c78", "veneer", 0.46, 0), "walnut_box": ("#7d5a41", "oak", 0.48, 0), "ash": ("#d3b795", "oak", 0.52, 0), "oak_slat": ("#b0855a", "oak", 0.52, 0),
         "rose_oak": ("#c3a08a", "veneer", 0.5, 0), "acorn": ("#c39763", "oak", 0.5, 0),
         "boucle_cream": ("#efebe2", "melange", 0.98, 0), "boucle_sofa": ("#e6dccb", "boucle", 0.98, 0), "cloth_bark": ("#57493e", "linen", 0.97, 0), "cloth_dove": ("#a9a8a5", "linen", 0.95, 0), "cloth_mist": ("#c9c6bf", "linen", 0.95, 0),
-        "joint_white": ("#a3a09a", "matt", 0.9, 0), "joint_line": ("#8d8a84", "matt", 0.9, 0), "screen": ("#08090b", "matt", 0.13, 0), "cream_metal": ("#e6dfd2", "metal_paint", 0.42, 0), "olive_brass": ("#77692f", "metal", 0.42, 1), "white_lacquer": ("#efece6", "matt", 0.3, 0), "champagne_": ("#cdb489", "metal", 0.32, 1),
+        "joint_white": ("#a3a09a", "matt", 0.9, 0), "lacquer_joint": ("#efece6", "joint", 0.3, 0), "screen": ("#08090b", "matt", 0.13, 0), "cream_metal": ("#e6dfd2", "metal_paint", 0.42, 0), "olive_brass": ("#77692f", "metal", 0.42, 1), "white_lacquer": ("#efece6", "matt", 0.3, 0), "champagne_": ("#cdb489", "metal", 0.32, 1),
         "rug_arcs": ("#d2c4ae", "rug_arcs", 1.0, 0), "rug_fleck": ("#5b5d63", "rug_fleck", 1.0, 0), "rug_plum": ("#5d4a62", "rug_fleck", 1.0, 0), "jute": ("#c6ae86", "jute", 1.0, 0),
         "stripe": ("#f1eee7", "stripe", 0.95, 0), "quilt": ("#f0eef3", "quilt", 0.95, 0), "opal_bowl": ("#fff4e2", "opal", 0.22, 0), "emperador": ("#54382a", "emperador", 0.14, 0),
         "leaf_palm": ("#3e6b34", "matt", 0.42, 0), "stalk": ("#5f7f3f", "matt", 0.5, 0), "rubber": ("#1c1c1e", "matt", 0.62, 0), "keys": ("#303135", "matt", 0.6, 0), "felt": ("#33343a", "boucle", 1.0, 0),
@@ -106,6 +106,25 @@ def turned(k, profile, mat, sides=24, **more):
 def front(k, x0, x1, y0, y1, z, mat, t=0.018, grain="x", r=0.002):
     """A drawer's or a door's face, its outside at -z `z`."""
     k.box(x0, x1, y0, y1, z, z + t, mat, r=r, grain=grain)
+
+
+def jointed(k, x0, x1, y0, y1, z, lines="lrtb", s=0.014, grain="y"):
+    """A white lacquered door's or drawer's face at -z `z`, up against what is beside it, along its edges `lines` (left, right, top, bottom)
+    the joint drawn as a line (fineFurniture.ts): a gap of 3 mm is thinner than a dot from two metres on, and showed as dashes."""
+    g = {q: s * (q in lines) for q in "lrtb"}
+    xs, ys = [np.linspace(a, b, max(1, math.ceil((b - a) / k.cut)) + 1) for a, b in ((x0 + g["l"], x1 - g["r"]), (y0 + g["b"], y1 - g["t"]))]
+    P = [(x, y, z) for x in xs for y in ys]
+    k.add(P, [(0, 0, -1)] * len(P), [(y, x) if grain == "y" else (x, y) for x, y, _ in P], grid(np.arange(len(P)).reshape(len(xs), len(ys))), "white_lacquer")
+    for q in lines:
+        along, cut, ends = (1, ys, (y0, y1)) if q in "lr" else (0, xs, (x0, x1))
+        out = {"l": x0, "r": x1, "b": y0, "t": y1}[q]
+        inner = {"l": xs[0], "r": xs[-1], "b": ys[0], "t": ys[-1]}[q]
+        P, S = [], []
+        for i, v in enumerate(cut):
+            for across, v_ in ((inner, v), (out, ends[0] if i == 0 else ends[1] if i == len(cut) - 1 else v)):      # mitred in the corners
+                P.append((across, v_, z) if along else (v_, across, z))
+                S.append((v_ + 3, 4 + abs(across - out)))
+        k.add(P, [(0, 0, -1)] * len(P), S, grid(np.arange(len(P)).reshape(len(cut), 2)), "lacquer_joint", raw=True)
 
 
 def lies(k, draw, x, y, z, turn=0.0, **more):
@@ -349,10 +368,10 @@ def tvunit(k, w, d, h):
     for s in (-1, 1):
         k.box(s * (w / 2 - 0.009) - 0.009, s * (w / 2 - 0.009) + 0.009, 0.082, 0.44, zf + 0.004, d / 2, m, r=0.001)
     k.box(-w / 2 + 0.018, w / 2 - 0.018, 0.42, 0.437, zf + 0.022, zf + 0.026, "gap", r=0)
-    k.box(-w / 2 + 0.018, w / 2 - 0.018, 0.082, 0.42, zf + 0.008, zf + 0.026, "joint_white", r=0)
     for i in range(3):
-        a = -w / 2 + 0.0195 + i * (w - 0.039) / 3
-        front(k, a + 0.0015, a + (w - 0.039) / 3 - 0.0015, 0.085, 0.421, zf + 0.004, m)
+        a, b = [-w / 2 + 0.018 + q * (w - 0.036) / 3 for q in (i, i + 1)]
+        jointed(k, a, b, 0.082, 0.421, zf + 0.006, "lrb", grain="x")
+        k.box(a, b, 0.41, 0.421, zf + 0.006, zf + 0.024, m, skip="-z")
     z = wall - 0.06
     k.box(-0.8325, 0.8325, 0.72, 1.68, z, z + 0.022, "plastic_black", r=0.003)
     k.quad((-0.8265, 0.7285, z - 0.0005), (1.653, 0, 0), (0, 0.9455, 0), (0, 0, -1), "screen")
@@ -526,24 +545,21 @@ def wardrobe(k, w, d, h, tall=2.2):
     k.box(-w / 2 + 0.018, w / 2 - 0.018, h - 0.018, h, zf + 0.001, d / 2, m, r=0.0015)
     lo, hi = 0.95, 1.25
     k.box(-w / 2 + 0.018, w / 2 - 0.018, lo, hi, zf + 0.026, d / 2 - 0.01, "gap", r=0)
-    # The joints are lines on one flat front: as gaps of 3 mm between rounded edges they were dashes from across the room.
-    line = lambda x0, x1, y0, y1: k.quad((x0, y0, zf - 0.0005), (x1 - x0, 0, 0), (0, y1 - y0, 0), (0, 0, -1), "joint_line")
-    left, right, top, j = -w / 2 + 0.018, w / 2 - 0.018, h - 0.018, 0.0018
+    left, right, top = -w / 2 + 0.018, w / 2 - 0.018, h - 0.018
     each = (right - left) / n
     for i in range(n):
         a, b = left + i * each, left + (i + 1) * each
         s = 1 if i % 2 == 0 else -1                                                  # the slot is beside the next door's
         e = b if s > 0 else a
-        front(k, a, b, 0.083, lo, zf, m, 0.02, "y", r=0)
-        front(k, a, b, hi, top, zf, m, 0.02, "y", r=0)
-        front(k, a if s > 0 else a + 0.03, b - 0.03 if s > 0 else b, lo, hi, zf, m, 0.02, "y", r=0)
-        k.box(min(e, e - s * 0.03), max(e, e - s * 0.03), lo, hi, zf + 0.017, zf + 0.0195, "champagne_", r=0)
-        if i:
-            for y0, y1 in ((0.083, lo), (hi, top)) if s < 0 else ((0.083, top),):
-                line(a - j, a + j, y0, y1)
-    for x in (left, right):
-        line(x - j / 2, x + j / 2, 0.083, top)
-    line(left, right, top - j / 2, top + j / 2)
+        jointed(k, a, b, 0.083, lo, zf, "lr")
+        jointed(k, a, b, hi, top, zf, "lrt")
+        jointed(k, a if s > 0 else a + 0.03, b - 0.03 if s > 0 else b, lo, hi, zf, "l" if s > 0 else "r")
+        k.box(a, b, 0.083, 0.095, zf, zf + 0.02, m, skip="-z")
+        x = e - s * 0.03                                                             # the slot's own sides, in the thickness of the door
+        k.quad((x, lo, zf), (0, 0, 0.0195), (0, hi - lo, 0), (s, 0, 0), m)
+        for y, up in ((lo, 1), (hi, -1)):
+            k.quad((min(e, x), y, zf), (0.03, 0, 0), (0, 0, 0.0195), (0, up, 0), m)
+        k.box(min(e, x), max(e, x), lo, hi, zf + 0.017, zf + 0.0195, "champagne_", r=0)
 
 
 def dresser(k, w, d, h):
@@ -555,21 +571,23 @@ def dresser(k, w, d, h):
     step = (h - 0.075) / 3
     for i in range(3):
         y0 = 0.053 + i * step
-        ys = np.linspace(0, 1, 9)
-        rows = [(zf + 0.022 - 0.022 * math.sin(math.pi * min(1, 0.06 + 0.94 * q)) ** 0.5, y0 + (step - 0.006) * q) for q in ys]
-        P, N, S = [], [], []
-        for x in np.linspace(-w / 2 + 0.002, w / 2 - 0.002, 7):
-            for j, (z, y) in enumerate(rows):
-                a, b = rows[max(j - 1, 0)], rows[min(j + 1, 8)]
-                P.append((x, y, z))
-                N.append(unit(np.array([0, a[0] - b[0], -(b[1] - a[1])]) * np.array([1, -1, 1])))
-                S.append((x + 2, y))
-        F = [q for u in range(6) for v in range(8) for c in [u * 9 + v] for q in ((c, c + 9, c + 10), (c, c + 10, c + 1))]
-        k.add(P, N, S, F, m)
+        ys = [0.0, 0.014 / step, *np.linspace(0, 1, 9)[1:-1], 1 - 0.014 / step, 1.0]
+        rows = [(zf + 0.022 - 0.022 * math.sin(math.pi * min(1, 0.06 + 0.94 * q)) ** 0.5, y0 + step * q) for q in ys]
+        n, long = len(rows), np.concatenate([[0], np.cumsum(np.hypot(*np.diff(np.array(rows), axis=0).T))])
+        # The first and the last stretch hold the joint between two drawers, a line (see `jointed`).
+        for v0, v1, edge in ((1, n - 2, None), (0, 1, 0), (n - 2, n - 1, n - 1)):
+            P, N, S = [], [], []
+            for x in np.linspace(-w / 2 + 0.002, w / 2 - 0.002, 7):
+                for j in range(v0, v1 + 1):
+                    a, b, (z, y) = rows[max(j - 1, 0)], rows[min(j + 1, n - 1)], rows[j]
+                    P.append((x, y, z))
+                    N.append(unit(np.array([0, a[0] - b[0], -(b[1] - a[1])]) * np.array([1, -1, 1])))
+                    S.append((x + 2, y if edge is None else 4 + abs(long[j] - long[edge])))
+            k.add(P, N, S, grid(np.arange(len(P)).reshape(7, -1)), m if edge is None else "lacquer_joint", raw=edge is not None)
+        k.quad((-w / 2 + 0.002, y0, zf + 0.0125), (w - 0.004, 0, 0), (0, 0, 0.0095), (0, -1, 0), "joint_white")
         for s in (-1, 1):
             e = [(s * (w / 2 - 0.002), y, z) for z, y in rows]
-            k.add(e + [(s * (w / 2 - 0.002), y0 + step * 0.5, zf + 0.03)], [(s, 0, 0)] * 10, [(z + 1, y) for _, y, z in e] + [(zf + 1.03, y0 + step * 0.5)], [(9, q, q + 1) for q in range(8)], m)
-        k.box(-w / 2 + 0.003, w / 2 - 0.003, y0 + step - 0.0062, y0 + step - 0.0002, zf + 0.024, zf + 0.032, "gap", r=0)
+            k.add(e + [(s * (w / 2 - 0.002), y0 + step * 0.5, zf + 0.03)], [(s, 0, 0)] * (n + 1), [(z + 1, y) for _, y, z in e] + [(zf + 1.03, y0 + step * 0.5)], [(n, q, q + 1) for q in range(n - 1)], m)
     pebble = lambda rx, ry: [(rx * math.cos(t) * (1 - 0.13 * math.sin(t)) + 0.012 * math.sin(2 * t), ry * math.sin(t)) for t in np.linspace(0, 2 * math.pi, 56, endpoint=False)]
     k.sweep([(-0.18 + x, 1.5 + y, d / 2 - 0.009) for x, y in pebble(0.284, 0.444)], 0.0075, "champagne_", sides=8, closed=True)
     with k.at(0.27, h, -0.02):
@@ -593,16 +611,15 @@ def lowdresser(k, w, d, h):
     m, zf = "walnut_box", -d / 2
     k.box(-w / 2 + 0.03, w / 2 - 0.03, 0, 0.05, zf + 0.04, d / 2 - 0.02, "gap", r=0)
     k.box(-w / 2, w / 2, h - 0.022, h, zf, d / 2, m, r=0.003, grain="x")
-    k.box(-w / 2, w / 2, 0.05, 0.07, zf + 0.002, d / 2, m, r=0.002, grain="x")
+    k.box(-w / 2, w / 2, 0.05, 0.07, zf + 0.005, d / 2, m, r=0.002, grain="x")
     for x in (-w / 2 + 0.01, 0, w / 2 - 0.01):
-        k.box(x - 0.01, x + 0.01, 0.07, h - 0.022, zf + 0.002, d / 2, m, r=0.0015, grain="y")
+        k.box(x - 0.01, x + 0.01, 0.07, h - 0.022, zf + 0.005, d / 2, m, r=0.0015, grain="y")
     k.box(-w / 2 + 0.02, w / 2 - 0.02, 0.07, h - 0.022, zf + 0.03, zf + 0.035, "gap", r=0)
     step = (h - 0.092) / 3
     for s in (0, 1):
-        a, b = (-w / 2 + 0.0215, -0.0115) if s == 0 else (0.0115, w / 2 - 0.0215)
+        a, b = (-w / 2 + 0.018, -0.008) if s == 0 else (0.008, w / 2 - 0.018)                 # before the uprights and the bottom, no slit beside them
         for i in range(3):
-            front(k, a, b, 0.0715 + i * step, 0.07 + (i + 1) * step - 0.018, zf + 0.002, m, 0.02)
-            k.box(a, b, 0.07 + (i + 1) * step - 0.018, 0.07 + (i + 1) * step - 0.014, zf + 0.006, zf + 0.03, m, r=0, grain="x")
+            front(k, a, b, 0.07 + i * step - (0 if i else 0.002), 0.07 + (i + 1) * step - 0.0145, zf + 0.002, m, 0.022)
     with k.at(-0.55, h, 0.02, turn=5):
         T.books_flat(k, 3, 0.24, 0.17, seed=31)
     with k.at(0.0, h, 0.03):
