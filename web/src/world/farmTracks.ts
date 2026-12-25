@@ -4,18 +4,24 @@ import { groundNoise } from './groundNoise';
 import { alsoTracks, grassWinter, type GroundShade } from './groundShade';
 import { blockMaterial } from './houseMeshes';
 
-export { rutGeometry, takeRuts } from './farmRuts';
+export { bySquare, rutGeometry, takeRuts } from './farmRuts';
+
+/** Metres from which a square of them is no longer drawn: two strips half a metre wide in the haze. */
+export const SEEN = 320;
 
 /**
- * The farm tracks through the fields and woods, not on a phone. The village's data has each as two strips 55 cm wide,
- * drawn as red gravel cut along a ruler. Here a strip is a rut in the loam: trodden earth, darker where the wheels go
+ * The farm tracks through the fields and woods, not on a phone. The data has each as two strips 55 cm wide, drawn as red
+ * gravel cut along a ruler. Here a strip is a rut in the loam: trodden earth, darker where the wheels go
  * and printed with their tread, the grass creeping in from both sides and closing over it here and there, and in the
  * wet months the low stretches hold a puddle. The lawn lies on under them, so its edge can be as ragged as it likes.
  */
 
 const NOISE = 'texture2D(rutNoise, ';
 
-export function rutMesh(geometry: THREE.BufferGeometry, shade: GroundShade, renderer: THREE.WebGLRenderer): THREE.Mesh {
+let worn: THREE.MeshStandardMaterial | undefined;
+/** The trodden loam, one material for all of them. */
+function rutMaterial(shade: GroundShade, renderer: THREE.WebGLRenderer): THREE.MeshStandardMaterial {
+  if (worn) return worn;
   const soil = blockMaterial('field_soil', renderer).material as THREE.MeshStandardMaterial;
   const material = new THREE.MeshStandardMaterial({
     map: soil.map, normalMap: soil.normalMap, normalScale: soil.normalScale.clone().multiplyScalar(0.8), color: '#d2c2a6', roughness: 0.96,
@@ -62,7 +68,12 @@ export function rutMesh(geometry: THREE.BufferGeometry, shade: GroundShade, rend
   };
   material.customProgramCacheKey = () => 'groundShade|rut';
   alsoTracks.add(material); // the lawn beside it worn and rough, and no blades of grass in it (world/groundShade.ts)
-  const mesh = new THREE.Mesh(geometry, material);
+  return (worn = material);
+}
+
+/** A square of ruts (`rutGeometry`), lying in the ground's shading. */
+export function rutMesh(geometry: THREE.BufferGeometry, shade: GroundShade, renderer: THREE.WebGLRenderer): THREE.Mesh {
+  const mesh = new THREE.Mesh(geometry, rutMaterial(shade, renderer));
   mesh.name = 'gravel ruts'; // flat ground, for the low sun's shadow image (world/duskShade.ts FLAT)
   mesh.receiveShadow = true;
   mesh.raycast = () => {}; // a shot meets the ground under it

@@ -11,8 +11,12 @@ export const HALF = 0.275;
 export const EDGE = 0.13;
 /** Metres between the ruts' stations, for the relief. */
 const STEP = 1.3;
+/** How long an end cut at a sharp angle is at most (metres). */
+const SLANT = 3;
 /** Metres over the lawn. */
 const LIFT = 0.018;
+/** Metres a square of them is wide. */
+const SQUARE = 200;
 
 type P = [number, number];
 
@@ -36,7 +40,8 @@ export function isRut(ring: P[]): boolean {
 /**
  * A strip's two long sides, each from one end to the other in the same direction, `STEP` apart at most: [x, z, inward x,
  * inward z, metres along], the inward step as long as keeps the strip's width in a bend. Its ends are the two short edges
- * across it, square or slanting (the data is cut at its tiles' borders); one cut to a point ends in that corner.
+ * across it, square or slanting (the data is cut at its tiles' borders, also at a sharp angle); one cut to a point ends in
+ * that corner.
  */
 export function sides(ring: P[]): [number, number, number, number, number][][] {
   const n = ring.length;
@@ -54,8 +59,26 @@ export function sides(ring: P[]): [number, number, number, number, number][][] {
     ends.push({ i, square: Math.abs(p[0] * q[0] + p[1] * q[1]) + Math.abs(q[0] * r[0] + q[1] * r[1]) });
   }
   ends.sort((a, b) => a.square - b.square);
-  if (!ends.length || ends[0].square > 0.5) return [];
-  let [e0, e1] = [ends[0].i, ends[1] && ends[1].square < 1.2 ? ends[1].i : -1];
+  let [e0, e1] = [-1, -1];
+  if (ends.length && ends[0].square < 0.5) [e0, e1] = [ends[0].i, ends[1] && ends[1].square < 1.2 ? ends[1].i : -1];
+  else {
+    // Neither end is square: the two short edges round which the outline turns back, with the sides nearest to equally long.
+    const turn = (i: number) => {
+      const [a, b] = [dir(i - 1), dir(i)];
+      return Math.atan2(a[0] * b[1] - a[1] * b[0], a[0] * b[0] + a[1] * b[1]);
+    };
+    const far = [0];
+    for (let i = 0; i < n; i++) far.push(far[i] + Math.hypot(at(i + 1)[0] - at(i)[0], at(i + 1)[1] - at(i)[1]));
+    const back = Array.from({ length: n }, (_, i) => i).filter((i) => far[i + 1] - far[i] < SLANT && Math.abs(turn(i) + turn(i + 1)) > 2.6);
+    let least = 0.12 * far[n];
+    for (const a of back) {
+      for (const b of back) {
+        const off = b > a + 1 ? Math.abs(far[b] - far[a + 1] - (far[n] - far[b + 1] + far[a])) : Infinity;
+        if (off < least) [least, e0, e1] = [off, a, b];
+      }
+    }
+    if (e0 < 0) return [];
+  }
   let to = e1 + 1; // where the second side starts
   if (e1 < 0) {
     e1 = to = Array.from({ length: n }, (_, i) => i).findIndex((i) => dir(i - 1)[0] * dir(i)[0] + dir(i - 1)[1] * dir(i)[1] < -0.75);
@@ -99,33 +122,54 @@ export function sides(ring: P[]): [number, number, number, number, number][][] {
   return [one, other.map(([x, z, nx, nz, s]) => [x, z, nx, nz, long - s] as [number, number, number, number, number])];
 }
 
+const known = new WeakMap<P[], ReturnType<typeof sides>>();
+/** A strip's sides, worked out once: each square asks where every other strip ends. */
+function sidesOf(ring: P[]): ReturnType<typeof sides> {
+  let two = known.get(ring);
+  if (!two) known.set(ring, (two = sides(ring)));
+  return two;
+}
+
 /** The ruts among the blocks to draw, taken out of them (with the odd corner of one that a tile's border cut off). */
 export function takeRuts(village: Pick<Surroundings, 'prisms'>): P[][] {
   const ruts: P[][] = [];
   village.prisms = village.prisms?.filter((p: Prism) => {
     const ring = p.p[0] as P[];
     if (p.m !== 'track' || p.p.length !== 1 || measure(ring).wide > 0.62) return true;
-    if (isRut(ring) && sides(ring).length) ruts.push(ring);
+    if (isRut(ring) && sidesOf(ring).length) ruts.push(ring);
     return false;
   });
   return ruts;
 }
 
-/** All of them as one shape. `height` the ground's; `paved`: whether a road or a drive lies at a spot (the track ends in it). */
-export function rutGeometry(ruts: P[][], height: (x: number, z: number) => number, paved: (x: number, z: number) => boolean): THREE.BufferGeometry {
+/** The ruts in squares of the map, so only those near are drawn. */
+export function bySquare(ruts: P[][]): P[][][] {
+  const squares = new Map<string, P[][]>();
+  for (const ring of ruts) {
+    const [x, z] = [0, 1].map((k) => Math.floor(ring.reduce((sum, p) => sum + p[k], 0) / ring.length / SQUARE));
+    const key = `${x},${z}`;
+    squares.get(key)?.push(ring) ?? squares.set(key, [ring]);
+  }
+  return [...squares.values()];
+}
+
+/** `ruts` as one shape. `height` the ground's; `paved`: whether a road or a drive lies at a spot (the track ends in it); `all`: every rut there is, for where one goes on in another. */
+export function rutGeometry(ruts: P[][], height: (x: number, z: number) => number, paved: (x: number, z: number) => boolean, all = ruts): THREE.BufferGeometry {
   const pos: number[] = [];
   const uv: number[] = [];
   /** Metres in from the outer edge, metres along, how much of it is there (0 on a road) */
   const rut: number[] = [];
   const idx: number[] = [];
-  const lines = ruts.map(sides);
+  const lines = ruts.map(sidesOf);
   // The middle of every strip's two ends: where two meet, at a border of the data's tiles, the rut goes on.
-  const ends = lines.map((two) => [Math.min, Math.max].map((pick) => {
+  const endsOf = (two: ReturnType<typeof sides>) => [Math.min, Math.max].map((pick) => {
     const tips = two.map((line) => line.find((q) => q[4] === pick(...line.map((o) => o[4])))!);
     return [(tips[0][0] + tips[1][0]) / 2, (tips[0][1] + tips[1][1]) / 2] as P;
-  }));
-  ruts.forEach((_, r) => {
-    const goesOn = ends[r].map(([x, z]) => ends.some((own, o) => o !== r && own.some((q) => Math.hypot(q[0] - x, q[1] - z) < 0.9)));
+  });
+  const ends = lines.map(endsOf);
+  const others = all === ruts ? ends : all.map((ring) => endsOf(sidesOf(ring)));
+  ruts.forEach((ring, r) => {
+    const goesOn = ends[r].map(([x, z]) => others.some((own, o) => all[o] !== ring && own.some((q) => Math.hypot(q[0] - x, q[1] - z) < 0.9)));
     for (const line of lines[r]) {
       const end = Math.max(...line.map((q) => q[4]));
       line.forEach(([x, z, nx, nz, s], k) => {

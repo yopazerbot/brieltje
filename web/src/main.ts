@@ -774,16 +774,20 @@ if (ringData.kept !== house.surroundings) ringData.kept.unfiltered = house.surro
 const drawnRoofs = new RoofField(); // the roofs as the tiles draw them: the world's floor from above, solid under (world/roofField.ts)
 const ringTile = ([key, t]: [string, Parameters<typeof buildTile>[0]]) => ({ key, pieces: buildTile(t, poles, renderer, house.ground, detail, drawnRoofs) });
 const ringTiles = (s: typeof ringData.kept) => [...splitTiles(withRoadDetail(s))].map(ringTile);
+// What the ring's tiles draw: without the farm tracks, which lie in it as worn ruts (Low on a phone keeps the plain strips).
+const trackMod = phone ? null : await import('./world/farmTracks').catch(() => null);
+const ringDrawn = { ...withRoadDetail(ringData.kept) };
+const ringRuts = trackMod?.takeRuts(ringDrawn) ?? [];
 // The streets in detail (world/roadDetail.ts) in place of the plain road surface: the ring's now, the village's with it.
 // One surface per spot (world/groundLayers.ts): the house's and the bungalow's own ground claimed first
 // (world/modelGround.ts), then the ring's covers, then the streets built (cut under both) and the covers last.
 await breathe();
 claimModelGround([built.group], house.ground);
-claimCovers(withRoadDetail(ringData.kept).prisms ?? [], house.ground);
+claimCovers(ringDrawn.prisms ?? [], house.ground);
 await breathe();
 const ringRoads = buildRoadDetail(false, renderer, house.ground);
 const ring: ReturnType<typeof ringTiles> = [];
-for (const one of splitTiles(withRoadDetail(ringData.kept))) {
+for (const one of splitTiles(ringDrawn)) {
   await breathe();
   ring.push(ringTile(one));
 }
@@ -816,6 +820,16 @@ groundShade.apply(grassMat, 0.35, true);
 patchFarLand(grassMat, renderer, () => tiles.drawDistance);
 patchMeadowLook(grassMat); // patches of drier and damper grass at the scale of a field (world/meadowLook.ts)
 const farTrees = new FarTrees(renderer, house.ground); // and its tree lines stood up (Medium and up, applyQuality)
+const pavedStreets = new Streets([...streetRuns()]);
+/** The farm tracks' ruts in the ground's shading (the lawn beside them), a square of the map at a time. `all`: with those laid before. */
+const layRuts = (ruts: typeof ringRuts, all = ruts) => {
+  for (const some of trackMod?.bySquare(ruts) ?? []) {
+    const lying = trackMod!.rutMesh(trackMod!.rutGeometry(some, (x, z) => house.ground + terrain.height(x, z), (x, z) => !!pavedStreets.at(x, z), all), groundShade, renderer);
+    tiles.group.add(lying);
+    tiles.track(lying, undefined, trackMod!.SEEN);
+  }
+};
+layRuts(ringRuts);
 scene.add(farTrees.mesh);
 groundShade.addGrass(house.surroundings?.grass); // the gardens' stripes and the meadows
 // The garden's own paths, drive and planted borders too (not the terraces: one is on the roof).
@@ -5955,7 +5969,6 @@ async function buildVillage(): Promise<void> {
   villageTrees ??= [...data.trees]; // before the football ground's join and the models' open ground takes some
   if (!noFootball) fcGround.addToVillage(data); // the football ground's car park, lane and trees
   wearLonePatches(data); // light patches away from the buildings: worn ground (world/yards.ts)
-  const pavedStreets = new Streets([...streetRuns()]);
   if (!phone) laid.roads = new Roads(streetBeds()); // what a wheel rolls on, and the slabs' joints
   tidyPaving(data, (x, z) => !!pavedStreets.at(x, z), !phone); // no loose scraps on the lawns, no slanting cuts (world/pavingTidy.ts)
   undergrowth.addWoods(data.prisms, data.trees);
@@ -6079,8 +6092,7 @@ async function buildVillage(): Promise<void> {
   const kept = withoutLandmarks(data, models.map((m) => m.userData.landmark as string), models.flatMap((m) => (m.userData.replaces as Ring[] | undefined) ?? []));
   kept.unfiltered = data; // the roofs look behind them in the whole village, with the houses our models stand in for (world/roofPlan.ts)
   const drawn = withRoadDetail(kept);
-  const trackMod = phone ? null : await import('./world/farmTracks').catch(() => null); // the farm tracks as worn ruts (Low on a phone keeps the plain strips)
-  const ruts = trackMod?.takeRuts(drawn) ?? [];
+  const ruts = trackMod?.takeRuts(drawn) ?? []; // the farm tracks as worn ruts
   const pavingPlan = planPaving(kept.prisms ?? [], between); // the church square's use, iron and weeds (world/pavingDetail.ts)
   // Paths and drives, drawn only; the front gardens' boundaries; the back gardens (their sheds and props: world/gardenProps.ts; no props on a phone).
   const frontMod = phone ? null : await import('./world/frontPlants').catch(() => null); // what grows in the front gardens (Medium and up)
@@ -6201,11 +6213,7 @@ async function buildVillage(): Promise<void> {
     scene.add(m);
     tiles.track(m, undefined, edgeMod!.REACH);
   }
-  if (trackMod && ruts.length) {
-    const lying = trackMod.rutMesh(trackMod.rutGeometry(ruts, (x, z) => house.ground + terrain.height(x, z), (x, z) => !!pavedStreets.at(x, z)), groundShade, renderer);
-    tiles.group.add(lying); // in the ground's shading (the lawn beside it) with the tiles
-    tiles.track(lying);
-  }
+  layRuts(ruts, [...ruts, ...ringRuts]);
   for (const m of models) {
     tiles.group.add(m); // a caster for the village's ground shading, a target for shots
     if (String(m.userData.landmark).startsWith('vh_')) leafyGreens(m); // real leaves on its ivy and hedges
