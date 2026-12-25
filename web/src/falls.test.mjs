@@ -87,6 +87,31 @@ test('a slow page, pictures of 30 to 150 ms all mixed: as fast as the world, and
   }
 });
 
+test('and along the same way: a running jump off a roof comes as far, its metres counted from its top, and the parachute opens', () => {
+  let seed = 3;
+  const rand = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
+  const leap = (pictures, base) => {
+    let jumped = false, z = NaN;
+    const r = play(roof(16), pictures, 12, (t, p) => {
+      if (base) p.base = () => (p.opened ??= p.feet - G) > 0;
+      if (p.feet < G + 0.01 && Number.isNaN(z)) z = p.z; // the first picture on the ground
+      const press = !jumped && p.z < 10.4 && p.z > 9;
+      jumped ||= press;
+      return { ...RUN, jumpPressed: press || (!!base && p.vy < -1) };
+    }, { feet: G + 16 });
+    return { ...r, z };
+  };
+  const fast = leap(120);
+  assert.ok(fast.z < 5, `${fast.z}`);
+  for (const [least, most] of [[30, 70], [50, 120], [100, 240]]) for (let n = 0; n < 10; n++) {
+    const slow = leap(() => least + rand() * (most - least));
+    assert.ok(Math.abs(slow.z - fast.z) < 0.45, `${least} to ${most} ms: comes down at ${slow.z.toFixed(2)}, not ${fast.z.toFixed(2)}`);
+    assert.ok(slow.server.length === 1 && Math.abs(slow.server[0] - slow.page[0]) < 0.4, `${least} to ${most} ms: ${slow.server} for ${slow.page}`);
+    const under = leap(() => least + rand() * (most - least), true);
+    assert.ok(under.p.opened > 12.4, `${least} to ${most} ms: opened at ${under.p.opened}`);
+  }
+});
+
 test('one long hitch in the middle: you hang still over it, and never more than the page counted', () => {
   for (const hitch of [260, 300, 600, 2000]) {
     let was = 0, held = 0;
