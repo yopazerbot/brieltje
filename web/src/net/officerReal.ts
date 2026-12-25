@@ -57,7 +57,7 @@ attribute vec2 cWhat;
 attribute vec4 cLock;
 uniform float uRow;
 varying vec2 vAt;
-varying float vSky;
+centroid varying float vSky;
 varying float vFade;
 varying vec3 vRest;
 flat varying float vSlot;

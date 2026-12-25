@@ -52,7 +52,7 @@ varying vec3 vRest;
 flat varying float vLayer;
 flat varying float vSlot;
 flat varying float vRow;
-varying float vSky;
+centroid varying float vSky;
 varying float vFade;
 ${FOLD_VERT_PARS}`;
 const FRAG = /* glsl */ `

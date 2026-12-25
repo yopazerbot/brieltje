@@ -68,7 +68,7 @@ export function everydayCloth(of: Everyday, skin: string, hair: string, top: str
 attribute vec2 cAt;
 attribute vec2 cWhat;
 varying vec2 vAt;
-varying float vSky;
+centroid varying float vSky;
 varying float vFade;
 flat varying float vSlot;
 flat varying float vRow;

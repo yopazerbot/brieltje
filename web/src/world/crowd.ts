@@ -50,7 +50,7 @@ attribute vec2 cAt;
 attribute vec2 cWhat;
 varying vec2 vAt;
 flat varying float vLayer;
-varying float vSky;
+centroid varying float vSky;
 varying float vLampBack; // vLamp for a side seen from behind: the inside of a scarf or a collar
 ${HAIR_VERT_PARS}
 ${FOLD_VERT_PARS}`;
@@ -82,7 +82,8 @@ flat varying float vSlot;
 flat varying float vRow;
 flat varying float vLayer;
 varying vec2 vAt;
-varying float vSky;
+// Taken inside the triangle, also where a pixel's middle lies beside it (soft edges): run on past the edge of a lip or a lid it came to three and more, a white dot.
+centroid varying float vSky;
 varying float vFade;
 ${FOLD_FRAG_PARS}
 float figSkin = 0.0, figFuzz = 0.0;

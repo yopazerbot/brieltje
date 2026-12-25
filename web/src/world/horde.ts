@@ -85,7 +85,7 @@ ${FOLD_VERT_PARS}
 uniform float uKind;
 varying vec3 vRestN;
 varying vec2 vAt;
-varying float vSky;
+centroid varying float vSky;
 flat varying float vSlot;
 flat varying float vRow;
 flat varying float vLayer;`)
