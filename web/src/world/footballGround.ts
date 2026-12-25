@@ -376,7 +376,8 @@ export class FootballGround {
     this.uniforms.strength.value = on;
     this.poolUniforms.strength.value = on;
     const far = eye ? Math.hypot(eye.x - S.centre[0], eye.z - S.centre[1]) : Infinity;
-    this.flood = on * FLOOD * 0.85 * Math.min(1, Math.max(0, (FLOOD_NEAR + FLOOD_FADE - far) / FLOOD_FADE));
+    // Half of the lawn's: with all of it white shorts, the balls and the goalposts burned out.
+    this.flood = on * FLOOD * 0.5 * Math.min(1, Math.max(0, (FLOOD_NEAR + FLOOD_FADE - far) / FLOOD_FADE));
     if (this.pool) this.pool.visible = on > 0.01;
     if (this.glows) this.glows.visible = on > 0.01;
     if (this.lampMat) this.lampMat.emissiveIntensity = on * 6;

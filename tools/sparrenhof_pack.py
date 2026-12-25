@@ -43,6 +43,7 @@ KINDS = ["plain", "wood", "paint", "metal_paint", "metal", "gloss", "leather", "
          "fire", "flame", "glass", "picture", "tile_cream", "tile_marbled", "tile_quarry", "tile_wall", "boards", "boards_wall", "boards_ceiling", "plaster", "plaster_rough", "brick_painted",
          "tile_cement", "tile_frieze", "tile_check", "plaster_smoke", "lace", "opal", "marble_worn"]              # the café on the corner's (web/src/world/cafeTiles.ts)
 OWN = KINDS.index("tile_cement")                            # from here on only in the file of a café that has them: the others' shaders do without
+WARM = np.array([1.0, 0.75, 0.48])                          # a lamp's light, as in tools/sparrenhof_inside.py
 GLOWS = {"glow", "glow_soft", "fire", "flame", "shade", "opal"}
 # The pieces big enough to throw a shadow in the sun that falls in, and to be seen from out of doors.
 BIG = ("chair", "stool", "high_chair", "armchair", "bench", "table", "high_table", "counter", "back_bar", "hearth", "floor_vase", "coat_stand", "football_table", "sideboard", "buffet", "stage", "drums",
@@ -88,6 +89,31 @@ def balanced(a):
 def held(a, top):
     """Light kept against `top`: what is brighter keeps its colour (cut off colour by colour it turned yellow, then green)."""
     return np.sqrt(np.clip(a / top / np.maximum(1, a.max(axis=-1, keepdims=True) / top), 0, 1))
+
+
+def wall_lamps(rooms):
+    """The lamps that light the wall behind them too (`wall` in tools/sparrenhof_things.py: how strong), wider than the cone
+    their light was worked out with: (the room, where, which way, how strong), in the model's own frame."""
+    out = []
+    for p in rooms.places:
+        a = np.radians(p["turn"])
+        ry = np.array([[np.cos(a), 0, -np.sin(a)], [0, 1, 0], [np.sin(a), 0, np.cos(a)]])
+        out += [(p["room"], world(ry @ np.array(l["at"]) + np.array([p["u"], p["y"], p["d"]])), world_way(ry @ np.array(l["way"])), l["wall"]) for l in rooms.pieces[p["piece"]].lamps if "wall" in l]
+    return out
+
+
+def on_wall(lamps, room, pts, n):
+    """What those lamps add at points of a room with normals `n`: soft at its edge, no brighter near by than at 0.6 m (one
+    corner so close would light a whole face), nothing any more from 1.7 m on."""
+    step = lambda a, b, v: np.clip((v - a) / (b - a), 0, 1) ** 2 * (3 - 2 * np.clip((v - a) / (b - a), 0, 1))
+    out = np.zeros((*pts.shape[:-1], 3))
+    for there, at, way, strong in lamps:
+        to = pts - at
+        far = np.linalg.norm(to, axis=-1)
+        if there == room and far.min() < 1.7:
+            e = np.clip(-(to * n).sum(axis=-1) / far, 0, 1) / np.maximum(far, 0.6) ** 2 * step(0.2, 0.85, to @ way / far) * (1 - step(1.0, 1.7, far))
+            out += strong * e[..., None] * balanced(WARM)
+    return out
 
 
 def light_of(work, version):
@@ -172,8 +198,8 @@ def lit(work, low):
     light, at = light_of(work, "light" if low else "full"), {s: 0 for s in SEASONS}
     glows, thin = np.array([r["kind"] in GLOWS for r in rooms.palette.rows]), np.array([r["mat"] in THIN for r in rooms.palette.rows])
     colours = np.array([f"{r['mat']} {r['color']}" for r in rooms.palette.rows])
-    places, every = {id(p): i for i, p in enumerate(rooms.places)}, []
-    for p, g, _, pts, _ in corners(rooms):
+    places, every, near = {id(p): i for i, p in enumerate(rooms.places)}, [], wall_lamps(rooms)
+    for p, g, _, pts, ways in corners(rooms):
         n = len(pts)
         rows = light[p["season"]][at[p["season"]]:at[p["season"]] + n]
         at[p["season"]] += n
@@ -183,6 +209,7 @@ def lit(work, low):
             rows = leaf_light(rows, np.concatenate(g["P"])[:, 2], normals)
         if thin[made].any():
             rows = shone_through(rows, pts, normals, thin[made])
+        rows[:, :3] += on_wall(near, p["room"], pts, ways)
         rows[glows[made]] = 0
         name = next(k for k, v in rooms.pieces[p["piece"]].groups.items() if v is g).partition(":")[2]
         every.append(((places[id(p)], name), (p["piece"], name), np.concatenate(g["P"]), normals, colours[made], faces, rows))
@@ -413,12 +440,17 @@ def charts(work, rooms, info, write):
     raw[0] = balanced(raw[0]).astype(np.float32)
     pages = [np.zeros((SIZE, SIZE, 3), np.float32), np.zeros((SIZE, SIZE, 3), np.float32)]
     ways = [np.zeros((SIZE, SIZE, 2), np.float32), np.zeros((SIZE, SIZE, 2), np.float32)]
-    tops = []
-    for c, (x, y, along) in zip(rooms.charts, info["at"]):
+    tops, near, face = [], wall_lamps(rooms), {f["chart"]: f for f in rooms.faces}
+    for i, (c, (x, y, along)) in enumerate(zip(rooms.charts, info["at"])):
         k = dens * c["fine"]
         w, h = (c["w"], c["h"]) if along else (c["h"], c["w"])
         x, y, w, h = int(x), int(y), int(np.ceil(w * k)), int(np.ceil(h * k))
         inner = (slice(y + pad, y + pad + h), slice(x + pad, x + pad + w))
+        if near and c["room"] in [l[0] for l in near]:             # each texel's place, from those of a face's corners
+            f, (row, col) = face[i], (np.mgrid[0:h, 0:w] + 0.5) / k
+            q = np.stack([col, row, np.ones_like(row)] if along else [row, col, np.ones_like(row)], axis=2)
+            pts = q @ np.linalg.lstsq(np.column_stack([f["at"], np.ones(len(f["at"]))]), world(f["P"]), rcond=None)[0]
+            raw[0][inner] += on_wall(near, c["room"], pts, world_way(f["N"]) / np.linalg.norm(f["N"]))
         lamps = raw[0][inner]
         day = np.stack([raw[i][inner].mean(axis=2) for i in (1, 2, 3)], axis=2)
         top = [max(1e-4, float(np.percentile(lamps.max(axis=2), 99.9)) * 1.02), *[max(1e-4, float(np.percentile(day[:, :, i], 99.8)) * 1.02) for i in range(3)]]
