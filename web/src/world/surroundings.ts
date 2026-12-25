@@ -794,8 +794,13 @@ export function buildTile(data: TileData, poles: Pole[], renderer: THREE.WebGLRe
   const roofGrid = () => (grid ??= new RoofGrid((data.whole ?? data).roofs.map((r) => index.drawn.get(r) ?? r)));
   // Gutters and downpipes, from the roofs and the flat roofs' lids.
   const gutterGeos: THREE.BufferGeometry[] = [];
-  // The flat roofs' lids: gravel's texture, the covering's colour per vertex (taking the snow, as nb_roof's).
-  const flatMat = material('flat', () => sunOnWalls(snowy(Object.assign(tintedMaterial('gravel', '#ffffff', renderer), { vertexColors: true }))));
+  // The flat roofs' lids: gravel's texture without its ochre, the covering's colour per vertex (taking the snow, as
+  // nb_roof's).
+  const flatMat = material('flat', () => {
+    const mat = Object.assign(tintedMaterial('gravel', '#ffffff', renderer), { vertexColors: true });
+    mat.color.setRGB(0.814, 1.036, 1.447); // the picture's middle colour (0.489, 0.384, 0.275, linear) made its own grey
+    return sunOnWalls(snowy(mat));
+  });
   for (const p of data.prisms ?? []) {
     if (p.w) { // round a pasture (world/pastureFence.ts)
       if (p.w === 2) put(gateMaterial, gateGeometry(p, groundAt), 'fence', true, undefined, true);
@@ -820,8 +825,9 @@ export function buildTile(data: TileData, poles: Pole[], renderer: THREE.WebGLRe
       const house = at && houses.wallAt(at[0], at[1], p.y0 - 0.3);
       const style = house && houseStyle(house.key, house.m, brickLook(house.m, house.key).render === 1);
       const own = style && !p.p[0].some(([x, z]) => inHomes(x, z)); // a private home's as on main
-      // Its covering seen from above: gravel, bitumen with its grit or a grey membrane, by the house.
-      put(flatMat, paint(g, new THREE.Color(own ? style.flat.finish : '#45403c')), tag);
+      // Its covering seen from above, bitumen with its grit, gravel or a pale sheet: its own colour in the data, else one of
+      // three by the house.
+      put(flatMat, paint(g, new THREE.Color(own ? (p.tint ?? style.flat.finish) : '#45403c')), tag);
       const sides = style ? flatEdgeSides(p, index.lids, houses) : [];
       const parapet = !!own && style.flat.parapet && isBrick(house!.m);
       // Its free edges finished on every house: a deep fascia board or a slim coping, by the house (world/houseTrim.ts).

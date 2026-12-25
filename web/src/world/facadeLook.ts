@@ -1,7 +1,6 @@
 import * as THREE from 'three';
 import { snowOn } from './snowCover';
 import { renderOf, stable } from './houseKeys';
-import { toneClayRoof } from './roofTone';
 
 // Which house a block belongs to, and the hash everything here is picked by (world/houseKeys.ts).
 export { Houses, isBrick, stable } from './houseKeys';
@@ -56,44 +55,26 @@ export function brickLook(m: string, key: number): BrickLook {
   return { tint, render };
 }
 
-/** A roof's colour on the aerial photo to its covering's own colour (a linear share; see roofLook). */
-const PHOTO_ALBEDO = 0.7;
-
 /**
- * A roof's covering from its colour on the aerial photo (`photo`, sRGB) and its house's key: whether it
- * is light, dark or reddish there decides the kind, the key which one of that kind. Dark roofs: anthracite
- * tiles or black glazed ones; mid grey: grey tiles, a few slate; reddish: terracotta and red-brown; light and
- * a little warm: half of them faded red-brown. `gloss`: 1 for glazed tiles and slate, 0 for matt.
+ * A roof's covering from its tiles' own colour in the data (`tiles`, sRGB, without the photo's light since
+ * tools/roof_colours.py) and its house's key. The colour is kept, a little lighter or darker, warmer or cooler roof by
+ * roof. Of the darkest greys nearly half are black glazed tiles, of the other dark greys one in five is slate.
+ * `gloss`: 1 for glazed tiles, 0.7 for slate, 0 for matt.
  */
-export function roofLook(photo: string, key: number): { color: THREE.Color; gloss: number } {
-  const c = new THREE.Color(photo);
-  const s = c.clone().convertLinearToSRGB();
-  const light = (s.r + s.g + s.b) / 3;
-  const warm = s.r - s.b;
+export function roofLook(tiles: string, key: number): { color: THREE.Color; gloss: number } {
+  const c = new THREE.Color(tiles);
+  const light = 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
+  const grey = c.r < c.b * 1.3;
   const k = stable(key, 11);
   const jitter = 0.92 + 0.16 * stable(key, 13);
-  const of = (hex: string, gloss = 0) => ({ color: new THREE.Color(hex).multiplyScalar(jitter), gloss });
-  // Where the photo's own colour is kept, it is a sunlit roof with the sky's sheen on it (the tool already takes the
-  // haze out): light that the game then lights again. A roof of anthracite tiles is about 95 (sRGB) there and came out
-  // paler still in the game; at this share (linear, on top of the tool's) it comes to about 80, near the hand-made
-  // houses' anthracite (about 70), and the paler ones to a mid grey. Not darker: at night the roofs must still read from
-  // 30 m (at 0.55 they went black against the dark walls).
-  const own = () => {
-    c.multiplyScalar(PHOTO_ALBEDO * jitter);
-    // Greys a little warmer (old concrete tiles) or cooler (newer anthracite) roof by roof, up to 6 % either way, so a
-    // street of grey roofs is not one grey; a reddish photo colour is toned as the clay reds are.
-    const warmth = 0.12 * (stable(key, 15) - 0.5);
-    c.r *= 1 + warmth;
-    c.b *= 1 - warmth;
-    return toneClayRoof(c, key);
-  };
-  // Clay reds: picked here, then toned as they read on the street (world/roofTone.ts: darker, browner, not all alike).
-  const red = (hex: string) => ({ color: toneClayRoof(new THREE.Color(hex), key), gloss: 0 });
-  if (warm > 0.09) return red(['#a5533a', '#b4613f', '#8c4a3a', '#9a5843'][Math.floor(k * 4)]);
-  if (light < 0.25) return k < 0.45 ? of('#1e2024', 1) : of(k < 0.75 ? '#33363b' : '#2b2d31');
-  if (light < 0.45) return k < 0.22 ? of('#4a5059', 0.7) : { color: own(), gloss: 0 };
-  if (warm > 0.03 && k < 0.5) return red(k < 0.25 ? '#9a5a48' : '#a8664e');
-  return { color: own(), gloss: 0 };
+  if (grey && light < 0.05 && k < 0.45) return { color: new THREE.Color('#1e2024').multiplyScalar(jitter), gloss: 1 };
+  // Greys a little warmer (old concrete tiles) or cooler (newer anthracite) roof by roof, up to 6 % either way, so a
+  // street of grey roofs is not one grey.
+  const warmth = 0.12 * (stable(key, 15) - 0.5);
+  c.multiplyScalar(jitter);
+  c.r *= 1 + warmth;
+  c.b *= 1 - warmth;
+  return { color: c, gloss: grey && light < 0.1 && k < 0.22 ? 0.7 : 0 };
 }
 
 /** Window frame colour: the data's, but about one house in fourteen has dark green frames. */
