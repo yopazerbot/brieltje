@@ -246,7 +246,7 @@ const MIST_DENSITY = 0.06;
 const MIST_LIGHT = 0.72;
 
 /** Streaks of rain per graphics preset; phones take Low's. */
-const RAIN_COUNT: Record<string, number> = { low: 2500, medium: 5000, high: 7000, ultra: 9000 };
+const RAIN_COUNT: Record<string, number> = { low: 2500, medium: 12000, high: 20000, ultra: 26000 };
 /** Snowflakes per graphics preset; phones take Low's. */
 const SNOW_COUNT: Record<string, number> = { low: 1500, medium: 3000, high: 4500, ultra: 6000 };
 /** Milliseconds (a time constant) for snow picked by hand to build up, and for any snow to melt once it stops falling. */
@@ -612,7 +612,8 @@ export class Weather {
     // What is over the ground round the eye, for the rain and the snow to stop at (asked only while either falls).
     this.coverMap?.update(eye, indoors, this.now.rain > 0.001 || falling > 0.001);
     this.rain.set(this.now.rain);
-    this.rain.update(dt, eye, indoors, this.now.skyGain * 1.1, this.renderer);
+    // By night the sky lights a drop hardly at all (its photo is that much darker): the street lamps do (world/rainRibbons.ts).
+    this.rain.update(dt, eye, indoors, this.now.skyGain * 1.1 * (1 - 0.88 * this.now.night), this.renderer);
     this.snowfall.set(falling);
     this.snowfall.update(dt, eye, indoors, this.now.skyGain * 1.4, this.renderer);
     this.lamps.set(this.now.night, this.groundFill);

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { surfaceOf } from '../footsteps';
 import type { World } from './collision';
 import { ShelterMap } from './shelterMap';
 import { snowCover } from './snowCover';
@@ -14,7 +15,8 @@ import { wet } from './wetGround';
  *   top of a block, a hedge, else the ground): a drop under it is not drawn;
  * - the top and the bottom of a tree's crown over it (the trees' list, as the helicopter has it): under a crown the
  *   rain thins and falls in larger, slower drops (world/rain.ts);
- * - whether it is known yet (a cell not asked yet: the rain falls as before, outdoors only).
+ * - whether it is known yet (a cell not asked yet: the rain falls as before, outdoors only), and whether it is soft
+ *   (grass, soil, a hedge: a drop makes no splash there).
  *
  * It moves with the eye cell by cell (what stays is shifted, only the new edge is asked), and the cells are asked
  * nearest first within a small time budget a frame, so a teleport fills in round the eye first. While it rains or
@@ -70,8 +72,8 @@ export interface Drip {
 
 /**
  * For a vertex shader: `coverOver(xz)`, the cell over a point on the plan: r the highest thing there, g and b a crown's
- * top and bottom over it (-1e4 where none), a 1 where known (0 outside the map or not asked yet: then `coverAt.w` says
- * whether a drop counts as covered, the eye being indoors).
+ * top and bottom over it (-1e4 where none), a 1 where known, 2 where it is soft besides (0 outside the map or not asked
+ * yet: then `coverAt.w` says whether a drop counts as covered, the eye being indoors).
  */
 export const COVER_GLSL = /* glsl */ `
   uniform sampler2D coverMap;
@@ -240,11 +242,12 @@ export class CoverMap {
     }
     const o = k * 4;
     const d = this.data;
-    if (d[o] !== y || d[o + 1] !== top || d[o + 3] !== 1) {
+    const known = !drawn && surfaceOf(g.mat) === 'grass' ? 2 : 1;
+    if (d[o] !== y || d[o + 1] !== top || d[o + 3] !== known) {
       d[o] = y;
       d[o + 1] = top;
       d[o + 2] = bottom;
-      d[o + 3] = 1;
+      d[o + 3] = known;
       this.dirty = true;
     }
     this.roof[k] = drawn ? 1 : 0;

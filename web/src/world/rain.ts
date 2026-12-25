@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { sound } from '../sound';
 import { COVER_GLSL, coverUniforms, type CoverMap } from './coverMap';
+import { rainRibbons, setRibbons } from './rainRibbons';
 import { WASH_GLSL, washUniforms } from './washShader';
 import { slant } from './shelterMap';
 import { windAt } from './wind';
@@ -9,10 +10,10 @@ import { windAt } from './wind';
  * Rain (world/weather.ts turns it on): streaks falling round the eye, splashes where it lands, drips off the eaves, and
  * its sound, made in code.
  *
- * The streaks are one set of short lines, one draw call. Each has a fixed spot in a box of BOX metres; the vertex
- * shader lets it fall and wraps it round the box that moves with the eye, so the drops stay put in the world as you
- * walk through them and never run out. The graphics chip only works out the line's pixels (a pixel wide), and the
- * count follows the preset: fewer on Low and on phones.
+ * The streaks are one draw call: on Low and phones short lines a pixel wide, on Medium and up soft ribbons as wide as a
+ * drop (world/rainRibbons.ts). Each has a fixed spot in a box of BOX metres; the vertex shader lets it fall and wraps it
+ * round the box that moves with the eye, so the drops stay put in the world as you walk through them and never run out.
+ * The count follows the preset.
  *
  * They stop at what is over them (world/coverMap.ts: a map from above round the eye of the roofs, canopies, carports,
  * shelters and tree crowns): a drop under a roof is not drawn, so it stays dry under a carport or a bus shelter, and
@@ -33,6 +34,8 @@ import { windAt } from './wind';
 const BOX = new THREE.Vector3(36, 18, 36);
 /** Metres a second the drops fall; those shaken from a tree's leaves. */
 const SPEED = 9.5;
+/** The small drops, which leave the shorter ribbons */
+const SPEED_SMALL = 7.2;
 const SLOW = 4.2;
 /** A streak's length (the drop's way during about a twentieth of a second); a slow drop's. */
 const LENGTH = 0.55;
@@ -44,7 +47,7 @@ const CARRY_MAX = 6;
 const UNDER = 0.3;
 /** Metres round the eye with splashes, and how many on each preset (phones take Low's). */
 const SPLASH_REACH = 15;
-const SPLASHES: Record<string, number> = { low: 220, medium: 600, high: 900, ultra: 1200 };
+const SPLASHES: Record<string, number> = { low: 220, medium: 1200, high: 2000, ultra: 2600 };
 /** The most drips drawn at once (the nearest), on Low and phones, and above. */
 const DRIPS_LOW = 40;
 const DRIPS = 140;
@@ -61,7 +64,9 @@ const vertexShader = /* glsl */ `
   uniform vec3 moveSlow;
   uniform vec3 streak;
   uniform vec3 streakSlow;
+  uniform float pixel;
   varying float vAlpha;
+  varying float vAlong;
   ${COVER_GLSL}
   ${WASH_GLSL}
   vec3 inBox(vec3 p) {
@@ -95,7 +100,9 @@ const vertexShader = /* glsl */ `
     vec2 off = abs(world.xz - eye.xz) / (box.xz * 0.5);
     float edge = 1.0 - smoothstep(0.65, 1.0, max(off.x, off.y));
     edge *= 1.0 - smoothstep(0.6, 1.0, abs(world.y - eye.y) / (box.y * 0.5));
-    vAlpha = edge * (1.0 - tail * 0.85) * bright;
+    // A line is a pixel wide at any distance: fainter further off, where a drop is much less than that.
+    vAlpha = edge * bright * clamp(0.012 / (pixel * distance(world, eye)), 0.6, 1.2);
+    vAlong = tail;
     gl_Position = show > 0.5 ? projectionMatrix * viewMatrix * vec4(world, 1.0) : vec4(0.0, 0.0, 2.0, 1.0);
   }`;
 
@@ -103,11 +110,17 @@ const fragmentShader = /* glsl */ `
   uniform vec3 color;
   uniform float opacity;
   varying float vAlpha;
+  varying float vAlong;
   void main() {
-    gl_FragColor = vec4(color, min(1.0, vAlpha * opacity));
+    // In softly at the drop, away along its tail.
+    float along = smoothstep(0.0, 0.15, vAlong + 0.03) * (1.0 - smoothstep(0.2, 1.05, vAlong));
+    gl_FragColor = vec4(color, min(1.0, vAlpha * opacity) * along);
   }`;
 
-/** A splash: placed anew each time round, on the top of what is there (the cover map), a ring of spray widening and fading. */
+/**
+ * A splash: placed anew each time round, on the top of what is there (the cover map), closer together near the eye: a
+ * few droplets thrown up out of a smear, falling back. None on grass, soil or a hedge: those swallow a drop.
+ */
 const splashVertex = /* glsl */ `
   attribute vec4 seed;
   uniform vec3 eye;
@@ -116,6 +129,7 @@ const splashVertex = /* glsl */ `
   uniform float scale;
   varying float vAlpha;
   varying float vAge;
+  varying float vOwn;
   ${COVER_GLSL}
   void main() {
     float period = 0.3 + 0.45 * seed.z;
@@ -123,17 +137,20 @@ const splashVertex = /* glsl */ `
     float n = floor(cycle);
     float age = fract(cycle) * period / 0.16; // 0 to 1 over its 0.16 s, then gone till the next
     vec2 r = fract(sin(vec2(dot(seed.xy + n * 0.131, vec2(127.1, 311.7)), dot(seed.yx + n * 0.173, vec2(269.5, 183.3)))) * 43758.5453);
-    vec2 xz = eye.xz + (r - 0.5) * ${(2 * SPLASH_REACH).toFixed(1)};
+    r -= 0.5;
+    vec2 xz = eye.xz + r * mix(1.0, length(r) * 1.4, 0.6) * ${(2 * SPLASH_REACH).toFixed(1)};
     vec4 c = coverOver(xz);
-    float show = step(age, 1.0) * step(0.5, c.a) * step(seed.z, amount);
+    float show = step(age, 1.0) * step(0.5, c.a) * step(c.a, 1.5) * step(seed.z, amount);
     // Fewer under a crown (the leaves take most of it).
     if (c.g > c.r) show *= step(fract(seed.x * 31.7), 0.25);
-    vec4 view = viewMatrix * vec4(xz.x, c.r + 0.02 + 0.05 * age, xz.y, 1.0);
-    float size = 0.09 * (0.45 + age) * scale / max(0.4, -view.z);
+    vOwn = fract(seed.x * 7.0 + n * 0.37);
+    float wide = 0.04 + 0.05 * vOwn; // metres, the whole picture of it; its lowest part on the ground
+    vec4 view = viewMatrix * vec4(xz.x, c.r + 0.45 * wide, xz.y, 1.0);
+    float size = wide * scale / max(0.4, -view.z);
     float far = length(xz - eye.xz) / ${SPLASH_REACH.toFixed(1)};
     vAlpha = show * (1.0 - smoothstep(0.6, 1.0, far)) * clamp(size / 2.5, 0.25, 1.0);
     vAge = age;
-    gl_PointSize = clamp(size, 2.0, 16.0);
+    gl_PointSize = clamp(size, 2.0, 40.0);
     gl_Position = show > 0.5 ? projectionMatrix * view : vec4(0.0, 0.0, 2.0, 1.0);
   }`;
 
@@ -142,13 +159,22 @@ const splashFragment = /* glsl */ `
   uniform float opacity;
   varying float vAlpha;
   varying float vAge;
+  varying float vOwn;
   void main() {
-    vec2 q = gl_PointCoord - 0.5;
-    q.y *= 1.6; // a flattened crown, wider than high
-    float r = length(q) * 2.0;
-    float ring = 1.0 - smoothstep(0.0, 0.22, abs(r - 0.25 - 0.6 * vAge));
-    float core = (1.0 - smoothstep(0.0, 0.45, r)) * (1.0 - vAge);
-    float a = max(ring * 0.8, core) * (1.0 - vAge) * vAlpha * opacity;
+    vec2 p = vec2(gl_PointCoord.x * 2.0 - 1.0, 1.9 - gl_PointCoord.y * 2.0); // x -1 to 1, y up from the ground
+    float a = 0.0;
+    for (int i = 0; i < 5; i ++) {
+      float k = float(i);
+      float turn = (k - 2.0) * 0.42 + (fract(vOwn * (k * 7.3 + 3.1)) - 0.5) * 0.5;
+      float v = 0.65 + 0.45 * fract(vOwn * (k * 3.7 + 1.9));
+      vec2 at = vec2(sin(turn) * v, cos(turn) * v * 2.6) * vAge - vec2(0.0, 2.1 * vAge * vAge);
+      vec2 d = (p - at) * vec2(8.5, 6.5);
+      a += exp(-dot(d, d));
+    }
+    // Where it struck: a flat smear, soon gone.
+    vec2 q = p / vec2(0.35 + 0.5 * vAge, 0.15);
+    a += 0.8 * exp(-dot(q, q)) * (1.0 - smoothstep(0.0, 0.55, vAge));
+    a = min(a, 1.0) * (1.0 - vAge * vAge) * vAlpha * opacity;
     if (a < 0.01) discard;
     gl_FragColor = vec4(color, a);
   }`;
@@ -161,6 +187,7 @@ const dripVertex = /* glsl */ `
   uniform float time;
   uniform float amount;
   varying float vAlpha;
+  varying float vAlong;
   void main() {
     float period = 0.55 + 0.9 * fract(dseed * 7.13);
     float t = mod(time + dseed * 11.0, period);
@@ -172,12 +199,15 @@ const dripVertex = /* glsl */ `
     float falling = step(t, land);
     float tick = step(land, t) * step(t, land + 0.06);
     vec3 p = falling > 0.5 ? vec3(drip.x, y + len * tail, drip.z) : vec3(drip.x, drip.w + 0.05 * tail, drip.z);
-    vAlpha = on * max(falling, tick) * (1.0 - 0.6 * tail);
+    vAlpha = on * max(falling, tick);
+    vAlong = tail * 0.8;
     gl_Position = vAlpha > 0.0 ? projectionMatrix * viewMatrix * vec4(p, 1.0) : vec4(0.0, 0.0, 2.0, 1.0);
   }`;
 
 export class Rain {
   readonly mesh: THREE.LineSegments;
+  /** Medium's streaks and up, instead of the lines (a child of theirs too) */
+  private readonly ribbons: ReturnType<typeof rainRibbons>;
   /** The splashes and the drips (children of the streaks' mesh) */
   readonly splashes: THREE.Points;
   readonly drips: THREE.LineSegments;
@@ -186,11 +216,14 @@ export class Rain {
     box: { value: BOX.clone() },
     eye: { value: new THREE.Vector3() },
     move: { value: new THREE.Vector3() },
+    moveSmall: { value: new THREE.Vector3() },
     moveSlow: { value: new THREE.Vector3() },
     streak: { value: new THREE.Vector3(0, LENGTH, 0) },
     streakSlow: { value: new THREE.Vector3(0, LENGTH_SLOW, 0) },
     color: { value: new THREE.Color(0.55, 0.6, 0.66) },
     opacity: { value: 0 },
+    /** How wide a pixel is at a metre from the eye (m) */
+    pixel: { value: 0.0014 },
     ...this.cover,
     ...washUniforms,
   };
@@ -250,7 +283,8 @@ export class Rain {
       m.userData.noAO = true;
     }
     // Children of the streaks: shown and hidden with them (a reflection that leaves the rain out leaves these out too).
-    this.mesh.add(this.splashes, this.drips);
+    this.ribbons = rainRibbons(this.uniforms);
+    this.mesh.add(this.splashes, this.drips, this.ribbons);
     this.setDrips(DRIPS);
   }
 
@@ -266,6 +300,9 @@ export class Rain {
     const low = quality === 'low';
     this.setSplashes(SPLASHES[quality] ?? SPLASHES.medium);
     this.setDrips(low ? DRIPS_LOW : DRIPS);
+    this.ribbons.visible = !low;
+    (this.mesh.material as THREE.Material).visible = low;
+    if (!low) return setRibbons(this.ribbons, n);
     if (n === this.count) return;
     this.count = n;
     const seed = new Float32Array(n * 6);
@@ -360,8 +397,9 @@ export class Rain {
       const cx = this.carry.x, cz = this.carry.y;
       slant.rain.set(cx / SPEED, cz / SPEED); // the dry ground under a roof slants with it (world/shelterMap.ts)
       // The fall so far, each way kept within its box's side (the drops are wrapped round the box anyway).
-      const m = u.move.value, ms = u.moveSlow.value;
+      const m = u.move.value, mt = u.moveSmall.value, ms = u.moveSlow.value;
       m.set((m.x + cx * dt) % BOX.x, (m.y - SPEED * dt) % BOX.y, (m.z + cz * dt) % BOX.z);
+      mt.set((mt.x + cx * (SPEED_SMALL / SPEED) * dt) % BOX.x, (mt.y - SPEED_SMALL * dt) % BOX.y, (mt.z + cz * (SPEED_SMALL / SPEED) * dt) % BOX.z);
       ms.set((ms.x + cx * 0.15 * dt) % BOX.x, (ms.y - SLOW * dt) % BOX.y, (ms.z + cz * 0.15 * dt) % BOX.z);
       // The streak trails behind the drop: back up along the way it falls.
       u.streak.value.set(-cx / SPEED, 1, -cz / SPEED).multiplyScalar(LENGTH);
@@ -371,9 +409,10 @@ export class Rain {
       const s = this.splashUniforms;
       s.time.value = (s.time.value + dt) % 1000;
       s.amount.value = Math.min(1, this.seen * 1.2);
-      s.opacity.value = 0.55 * this.seen;
+      s.opacity.value = 0.42 * this.seen;
       s.color.value.setRGB(0.72, 0.76, 0.8).multiplyScalar(brightness);
       if (renderer) s.scale.value = renderer.getDrawingBufferSize(this.size).y / (2 * Math.tan((36 * Math.PI) / 180));
+      u.pixel.value = 1 / s.scale.value;
       this.dripUniforms.opacity.value = 0.45 * this.seen;
       this.dripUniforms.color.value.setRGB(0.66, 0.71, 0.77).multiplyScalar(brightness);
       this.fillDrips();
