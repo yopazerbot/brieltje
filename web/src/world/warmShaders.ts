@@ -58,9 +58,31 @@ const flat = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
  */
 const corners = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute([-1, 3, 0, -1, -1, 0, 3, -1, 0], 3));
 
+const withNormals = new THREE.BufferGeometry().setAttribute('position', corners.attributes.position).setAttribute('normal', new THREE.Float32BufferAttribute([0, 0, 1, 0, 0, 1, 0, 0, 1], 3));
+
 /** A full-screen pass's material, as its quad draws it (no lights, a geometry with corners). */
 export function compileQuad(renderer: THREE.WebGLRenderer, material: THREE.Material, toScreen = false): void {
   withTarget(renderer, toScreen, () => renderer.compile(new THREE.Mesh(corners, material), flat));
+}
+
+/**
+ * A material that draws the scene's own meshes in a pass from elsewhere (world/grassTufts.ts), for each kind of mesh it
+ * can meet: copies or not, in colours of their own or not, with or without normals. three makes another program for
+ * each, and the first of a kind came into such a pass in the middle of play (the ditches' water, a street's trees).
+ * `fog`: the scene's, which is part of a program's settings whether the material has any or not.
+ */
+export function compileKinds(renderer: THREE.WebGLRenderer, material: THREE.Material, copies: boolean, fog: THREE.Scene['fog']): void {
+  const all = new THREE.Scene();
+  all.fog = fog;
+  for (const geo of [corners, withNormals]) {
+    all.add(new THREE.Mesh(geo, material));
+    if (!copies) continue;
+    const plain = new THREE.InstancedMesh(geo, material, 1);
+    const coloured = new THREE.InstancedMesh(geo, material, 1);
+    coloured.setColorAt(0, new THREE.Color());
+    all.add(plain, coloured);
+  }
+  withTarget(renderer, false, () => renderer.compile(all, flat));
 }
 
 /**

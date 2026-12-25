@@ -510,6 +510,7 @@ async function getEverythingReady(at: Portal | null, zombiesStart: boolean): Pro
   // the rest has the limit. A village that fails says so (loadVillage), and play begins at the place without it.
   if (at?.village) await loadVillage().catch(() => undefined);
   helis.warm(true); // the helicopter's rotor blur and far copy are compiled too, and its instruments laid out (src/heliPilot.ts)
+  grassTufts.warm(renderer, scene.fog); // the pictures of the ground the grass stands on, for all that can come into them
   // The walls' shadow pictures' shaders too: the noon ones are made as play begins (world/wallDusk.ts warm).
   await Promise.race([Promise.all([precompile(scene), wallNoon.warm(renderer, scene)]), new Promise((r) => setTimeout(r, Math.max(0, until - performance.now())))]);
   await firstDrawings(() => performance.now() >= until); // what came in with the village

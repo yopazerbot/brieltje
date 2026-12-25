@@ -15,6 +15,7 @@ import { TORN_GLSL } from './edgeTear';
 import { ScatterCells, type ScatterView } from './scatterCells';
 import { behind } from './behindWalls';
 import { planesOf } from './viewCells';
+import { compileKinds } from './warmShaders';
 
 /** How much the low sun shines through the blades from behind (the material's backlight); 0 for none. */
 export const grassBacklight = { value: 0.8 };
@@ -842,6 +843,18 @@ ${blades ? `          vec4 gtLawn = lawnAt(gtRoot); // as the ground under it: h
     this.leaves.visible = on;
     this.pickAgain = true;
     this.drawnAt.set(Infinity, 0, 0);
+  }
+
+  /**
+   * The images' shaders made ready behind the start screen (main.ts), for every kind of mesh that can come into them:
+   * the first ditch, the first street with trees on it otherwise held a frame of play up until its own was built
+   * (measured on a busy PC: 1.1 and 1.5 s).
+   */
+  warm(renderer: THREE.WebGLRenderer, fog: THREE.Scene['fog']): void {
+    if (!this.mesh?.visible) return; // Low and phones draw no images
+    for (const pass of [this.heightPass, this.edgePass, this.waterPass]) compileKinds(renderer, pass, false, fog);
+    compileKinds(renderer, this.indoorPass, false, null); // the floors indoors are a scene of their own
+    compileKinds(renderer, this.coverPass, true, fog);
   }
 
   /**
