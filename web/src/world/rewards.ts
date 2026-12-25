@@ -7,6 +7,7 @@ import { sound } from '../sound';
 import { gunModel, gunsReady } from '../weapon';
 import { itemMesh, itemParts, itemsIn, loadItemModels } from './rewardModels';
 import type { Ring } from './houseData';
+import { hangSpares } from './warmShaders';
 
 /**
  * The Zombies game's rewards on screen (shared/loot.mjs keeps them: the server together, the page
@@ -440,8 +441,10 @@ export class Rewards {
 
   /** `ground`: the floor's height at (x, z) near height y, for each stake's foot. */
   constructor(private ground: (x: number, z: number, y: number) => number,
-              private stakeBarrier: (id: number, ring: Ring | null, bottom?: number, top?: number) => void) {
+              private stakeBarrier: (id: number, ring: Ring | null, bottom?: number, top?: number) => void,
+              private compile: (root: THREE.Object3D) => unknown = () => {}) {
     this.group.name = 'rewards';
+    hangSpares(this.group, new THREE.Mesh(ringGeo, ringMats.ammo), new THREE.Mesh(beamGeo, beamMats.ammo));
     for (const m of [this.stakeMesh, this.railMesh]) {
       m.count = 0;
       m.castShadow = true;
@@ -747,12 +750,20 @@ export class Rewards {
     this.mines.delete(id);
   }
 
-  /** The Blender models (rewardModels.ts): fetched the first time something is out; then all out is made again with them. */
-  private wantModels(): void {
+  /**
+   * The Blender models (rewardModels.ts), once: fetched as a Zombies game begins (main.ts), or else the first time
+   * something is out. Once their shaders are built, all that is out is made again with them.
+   */
+  wantModels(): void {
     if (this.modelsAsked) return;
     this.modelsAsked = true;
-    void loadItemModels().then((ok) => {
+    void loadItemModels().then(async (ok) => {
       if (!ok || !itemsIn()) return;
+      const aside = new THREE.Group();
+      const [one, stake] = [itemMesh('sign_ammo', paintball.on), itemParts('stake')];
+      if (one) aside.add(one);
+      if (stake) aside.add(new THREE.InstancedMesh(stake.geometry, stake.material, 1));
+      await this.compile(aside);
       for (const [mesh, name] of [[this.stakeMesh, 'stake'], [this.railMesh, 'rail']] as const) {
         const parts = itemParts(name);
         if (!parts) continue;

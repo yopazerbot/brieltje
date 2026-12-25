@@ -10,6 +10,7 @@ import { sound } from '../sound';
 import { paintJoints } from './paint';
 import { hitBoxMaterial } from './hitBox';
 import { terrain } from './terrain';
+import { hangSpares } from './warmShaders';
 
 /**
  * Characters to shoot at, our own models: clowns (tools/clown.py) strolling round a spot in the
@@ -181,6 +182,7 @@ export class Clowns {
   constructor(private floorAt: (x: number, z: number, y: number) => number, private free: (x: number, z: number, y: number) => boolean) {
     // Paintball or not: the bars are drawn again the other way (health, or paint filling up).
     onPaintball(() => this.clowns.forEach((c) => c.bar && (c.bar.hp = -1)));
+    hangSpares(this.group, new THREE.Mesh(rockGeo, rockMat)); // the first rock thrown stopped the game
     for (const kind of Object.keys(KINDS) as Kind[]) {
       void new GLTFLoader().loadAsync(KINDS[kind].model).then((gltf) => {
         paintJoints(gltf.scene, JOINTS); // one draw call a joint (a clown: about 6 instead of 27)

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { sound } from '../sound';
 import type { World } from './collision';
+import { hangSpares } from './warmShaders';
 
 /**
  * Breakable windows: a shot shatters the pane into falling shards, plays a
@@ -114,6 +115,7 @@ function crackTexture(): THREE.CanvasTexture {
 }
 const crackGeo = new THREE.PlaneGeometry(1, 1);
 let crackMat: THREE.MeshBasicMaterial | null = null;
+const crackMaterial = (): THREE.MeshBasicMaterial => (crackMat ??= new THREE.MeshBasicMaterial({ map: crackTexture(), transparent: true, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
 
 export class Glass {
   private broken = new Set<number>();
@@ -133,7 +135,9 @@ export class Glass {
   /** Panes the server says are broken that aren't here yet (a house whose inside comes later) */
   private pending = new Set<number>();
 
-  constructor(private panes: Map<number, THREE.Mesh>, private world: World, private scene: THREE.Scene) {}
+  constructor(private panes: Map<number, THREE.Mesh>, private world: World, private scene: THREE.Scene) {
+    hangSpares(scene, new THREE.Mesh(shardGeos[0], shardMat), new THREE.Mesh(crackGeo, crackMaterial())); // the first pane hit stopped the game
+  }
 
   /** More breakable panes, such as the glass in doors; `onBreak` frees the way through (and closes it again on repair). */
   add(panes: Map<number, THREE.Mesh>, onBreak: (index: number, broken: boolean) => void): void {
@@ -240,7 +244,7 @@ export class Glass {
     const thin = size.x <= size.y && size.x <= size.z ? 'x' : size.z <= size.y ? 'z' : 'y';
     // On the pane, whatever place was given (another page's word for it): held to its own shape.
     const at = pane.worldToLocal(hit.clone()).clamp(box.min, box.max);
-    crackMat ??= new THREE.MeshBasicMaterial({ map: crackTexture(), transparent: true, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+    const crackMat = crackMaterial();
     const across = 0.7 + ((index * 37) % 10) * 0.04; // m: each pane its own size and turn, the same for everyone
     const turn = ((index * 53) % 17) * 0.37;
     const marks: THREE.Mesh[] = [];

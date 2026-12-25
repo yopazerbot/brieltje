@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { HOLE, holeSheet } from './sprites';
+import { hangSpares } from './warmShaders';
 
 /**
  * Bullet holes and scorch marks: small squares laid on a surface, cut from
@@ -59,6 +60,7 @@ export class Decals {
     this.mesh.raycast = () => {};
     scene.add(this.mesh);
     this.looseMat = new THREE.MeshStandardMaterial(common);
+    hangSpares(scene, new THREE.Mesh(this.geometry(0), this.looseMat)); // the first shot at a car or a door stopped the game
   }
 
   /** The look for a surface material. */

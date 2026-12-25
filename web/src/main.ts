@@ -1227,7 +1227,7 @@ const pickups = new Pickups((x, z, y) => world.groundAt(x, z, y + 0.3, 0).y);
 scene.add(pickups.group);
 // The Zombies game's rewards lying and the claymores down (shared/loot.mjs: the server's together, this page's alone).
 const rewards = new Rewards((x, z, y) => world.groundAt(x, z, y + 0.4, 0).y,
-  (id, ring, bottom, top) => world.setMoving(`stakes-${id}`, ring, bottom, top, true));
+  (id, ring, bottom, top) => world.setMoving(`stakes-${id}`, ring, bottom, top, true), (root) => precompile(root));
 const tactics = new Tactics(scene, () => {
   if (net.connected && !menu.open && combat.alive) net.send({ t: 'rally' });
 });
@@ -2742,6 +2742,7 @@ async function startSolo(id: string): Promise<void> {
     if (me || solo) return; // joined a game together meanwhile
   } else prisms = [...insides.housePrisms(house.prisms), ...solidBlocks(house.surroundings?.prisms), ...homeStreet.blocks, ...zombieTrunks(house.surroundings?.trees ?? [], edge)];
   prepareZombies();
+  rewards.wantModels(); // what they will drop
   zombies.bringHorde();
   helis.leaveNow(true); // flying: the machine back on its pad, never inside the game's fence
   getOut(false);
@@ -3618,6 +3619,7 @@ function followGame(view: ModeView): void {
   // Zombies: an explorer is told how to join in; its zombies gone after it.
   if (games.zombies && before.kind !== 'zombies') {
     prepareZombies(); // their shaders for the light as it is now, during the break before wave 1
+    rewards.wantModels(); // and what they will drop
     if (!weapon.enabled) chat.system(() => t('z.explore'));
   }
   if (games.view.kind !== 'zombies') zombies.clear();

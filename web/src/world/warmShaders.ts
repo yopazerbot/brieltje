@@ -25,6 +25,20 @@ function withTarget(renderer: THREE.WebGLRenderer, toScreen: boolean, compile: (
   }
 }
 
+/**
+ * Things nobody sees, hung in `parent` from the start: for what is only made when something happens in play (a shot at a
+ * car, a pane of glass, a zombie's drop). Its shader is then built with the world's, as three compiles hidden things too
+ * and world/drawAhead.ts draws each once; made as it first showed, the frame waited for it (0.1 to 2 s on a busy PC).
+ */
+export function hangSpares(parent: THREE.Object3D, ...spares: THREE.Mesh[]): void {
+  for (const m of spares) {
+    m.visible = false;
+    m.userData.ignoreRay = true;
+    m.raycast = () => {};
+    parent.add(m);
+  }
+}
+
 /** The part of three's bookkeeping that says whether a material's program is ready to use. */
 interface Programs {
   properties: { get(m: THREE.Material): { currentProgram?: { isReady(): boolean } } };
