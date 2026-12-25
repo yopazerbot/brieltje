@@ -87,7 +87,7 @@ export interface PlayHand {
   along: Vector3;
   palm: Vector3;
   elbow: Vector3;
-  /** The fingers from as they hang (0) to a fist (1): the thumb, then the four */
+  /** The fingers from as they hang (0) to round a gun's grip (1) and on, round something thinner: the thumb, then the four */
   curl: readonly [number, number, number, number, number];
   /** Held between the thumb and the first finger: put there each frame, turned as it is */
   prop?: Object3D | null;
@@ -107,8 +107,8 @@ export interface AtPlay {
   /** Bent far over: the hips this much lower (m), and how much of the lean the head makes good, looking ahead (0 to 1) */
   drop?: number;
   level?: number;
-  /** Your own figure, filmed from so near that it would be in the way: not drawn */
-  hidden?: boolean;
+  /** Your own figure, filmed from so near that it would be in the way: not drawn; 'head': only that, you look out from where it is */
+  hidden?: boolean | 'head';
 }
 
 /** Someone sitting on a swing, for their figure (net/swat.ts SWING). */

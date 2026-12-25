@@ -25,7 +25,17 @@ export interface PoolPlace {
 }
 export const POOLS: PoolPlace[];
 export const POOL_EDGE: [number, number];
-export function toPool(b: PoolPlace, x: number, z: number): number;
+export interface KickerPlace {
+  id: string;
+  x: number;
+  z: number;
+  yaw: number;
+  floor: number;
+}
+export const KICKERS: KickerPlace[];
+export const KICKER_EDGE: [number, number];
+export function sideAt(b: { x: number; z: number; yaw: number }, x: number, z: number): 0 | 1;
+export function toTable(b: { x: number; z: number; yaw: number }, edge: readonly [number, number], x: number, z: number): number;
 export function ahead(yaw: number): [number, number];
 export function right(yaw: number): [number, number];
 export function throwSpot(b: BoardPlace, back?: number, side?: number): [number, number];

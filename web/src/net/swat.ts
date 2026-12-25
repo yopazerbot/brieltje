@@ -930,6 +930,13 @@ function turnBone(bone: THREE.Object3D, from: THREE.Vector3, to: THREE.Vector3):
 /** The fingers in the order PlayHand.curl has them (toys/held.ts) */
 const FINGERS = ['Thumb', 'Index', 'Middle', 'Ring', 'Pinky'];
 
+/** rad a finger's three joints bend on past the grip of a gun, for each 1 its curl is over 1: round something thinner */
+const TIGHTER = [0.8, 0.6, 0.35];
+function closeFinger(f: { bone: THREE.Object3D; q: THREE.Quaternion; joint: number }, k: number): void {
+  f.bone.quaternion.slerp(f.q, Math.min(1, k));
+  if (k > 1) f.bone.quaternion.multiply(_q.setFromAxisAngle(_a.set(-1, 0, 0), (k - 1) * TIGHTER[f.joint]));
+}
+
 /** Turn a bone by `angle` round a world axis (its children go with it; matrices are brought up to date by the caller). */
 export function rotateWorld(bone: THREE.Object3D, axis: THREE.Vector3, angle: number): void {
   if (Math.abs(angle) < 1e-4) return;
@@ -1112,7 +1119,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
   // writes a bone whose value changed (and never one no clip moves, like the abdomen), so each
   // frame they are put back to the clips' pose first: what is done here never adds up.
   // (The bone over the pelvis with them: a recorded gait holds it still, and the lean setting off added up in it.)
-  const fingers = [...t.grip.fingers].map(([name, q]) => ({ bone: bone(name), q, cup: name.endsWith('L') ? t.grip.cupped.get(name)! : q, left: name.endsWith('L'), of: name.replace(/\d[LR]$/, '') as Finger, n: FINGERS.findIndex((f) => name.startsWith(f)) })).filter((f) => !!f.bone);
+  const fingers = [...t.grip.fingers].map(([name, q]) => ({ bone: bone(name), q, joint: Number(name.at(-2)) - 1, cup: name.endsWith('L') ? t.grip.cupped.get(name)! : q, left: name.endsWith('L'), of: name.replace(/\d[LR]$/, '') as Finger, n: FINGERS.findIndex((f) => name.startsWith(f)) })).filter((f) => !!f.bone);
   /** The tip of a finger or a thumb, from its last two joints. */
   const tipOf = (finger: 'Thumb' | 'Index', s: number, out: THREE.Vector3): THREE.Vector3 => {
     const side = s < 0 ? 'L' : 'R';
@@ -1593,6 +1600,8 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       deskW += ((sit?.bench && benchDesk && benchK > 0.9 ? 1 : 0) - deskW) * k(sit?.bench && benchK > 0.9 ? DESK.ease : 12);
       const play = alive && !flying && !riding && !sit && !lad ? p.play ?? null : null;
       if (play) playOf = play;
+      const headless = play?.hidden === 'head' ? 0.001 : 1;
+      if (neck.scale.x !== headless) neck.scale.setScalar(headless); // PLAY: seen from its own eyes; from the collar up, or a stretched chin stays behind
       playW += ((play ? 1 : 0) - playW) * k(PLAY.ease);
       playStep = Math.max(0, Math.min(1, playStep + (play?.feet ? dt : -dt) / PLAY.step));
       if (sit) {
@@ -2774,7 +2783,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
         for (const [arm, hand, s] of [[arms.l, playOf.hands[0], -1], [arms.r, playOf.hands[1], 1]] as const) {
           const w = hand ? hand.w * playW : 0;
           if (!hand || w < 0.01) continue;
-          for (const f of fingers) if (f.left === s < 0) f.bone.quaternion.slerp(f.q, w * hand.curl[f.n]);
+          for (const f of fingers) if (f.left === s < 0) closeFinger(f, w * hand.curl[f.n]);
           t.grip.onBar(s < 0 ? 'left' : 'right', hand, target, barTurn);
           target.lerp(worldPos(arm.wrist, swimT), 1 - w);
           reach(arm.upper, arm.lower, arm.wrist, target, hand.elbow);

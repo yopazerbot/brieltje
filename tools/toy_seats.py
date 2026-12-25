@@ -124,6 +124,16 @@ boards.append(board("keet", *keet(0.374, 6.3), c, -k, shell["floor"], [0.55, 0.0
 x, z = keet(2.5, 4.4)
 pools = [dict(id="keet-pool", x=round(float(x), 4), z=round(float(z), 4), yaw=round(float(shell["a"]), 6), floor=shell["floor"], cloth=0.745)]
 
+# The tables for table football (tools/sparrenhof_things.py): the middle, how they are turned (a turn round up; at 0 the red
+# goal at -x, red's side at +z), the floor. The thing's front is one of its long sides: blue's, so red's looks the other way.
+kickers = []
+for t in plan.THINGS:
+    if t["kind"] == "football_table":
+        a = math.radians(t["turn"])
+        front = [plan.UVEC[i] * math.sin(a) - plan.DVEC[i] * math.cos(a) for i in (0, 1)]
+        x, z = plan.P(t["u"], t["d"])
+        kickers.append(dict(id="sparrenhof-kicker", x=round(float(x), 4), z=round(float(z), 4), yaw=round(math.atan2(-front[0], -front[1]), 4), floor=SPARRENHOF_FLOOR))
+
 out = ROOT / "web/shared/toy_places.json"
-out.write_text(json.dumps({"_source": "tools/toy_seats.py", "boards": boards, "pools": pools}, separators=(",", ":")) + "\n", encoding="utf-8", newline="\n")
-print(len(boards), "dart boards,", len(pools), "pool table")
+out.write_text(json.dumps({"_source": "tools/toy_seats.py", "boards": boards, "pools": pools, "kickers": kickers}, separators=(",", ":")) + "\n", encoding="utf-8", newline="\n")
+print(len(boards), "dart boards,", len(pools), "pool table,", len(kickers), "table for table football")

@@ -466,7 +466,7 @@ export class FootCam {
     if (jumped || own) this.spin = { v: 0, to: NaN };
     const look = `${this.looks()}|${bodiesIn()}`;
     if (!this.body || look !== this.look) this.build(look);
-    this.root.visible = this.outside && !elsewhere && !s.play?.hidden; // (at the pool table it is out of the picture while you aim)
+    this.root.visible = this.outside && !elsewhere && s.play?.hidden !== true; // (at the pool table it is out of the picture while you aim)
     if (!this.root.visible) return;
     // Over a kerb or a stair its feet go up with your eyes, not in one frame.
     const gap = s.feet - this.root.position.y;

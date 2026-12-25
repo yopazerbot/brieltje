@@ -2,7 +2,7 @@
 // proxy points at it (API_PORT=<server port> npx vite --port <n>): they walk in through the front door, one starts a game
 // and the other sees it, then takes part. And what the server must not take: a move out of turn, one from far away, and
 // one that isn't a move at all.
-//   node tools/dev/games_mp.mjs --url http://localhost:5742/ --ports 9926,9927 [--game darts|pool] [--quality medium] [--out <folder>]
+//   node tools/dev/games_mp.mjs --url http://localhost:5742/ --ports 9926,9927 [--game darts|pool|kicker] [--quality medium] [--out <folder>]
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { launch, localOnly, options } from './cdp.mjs';
@@ -279,7 +279,109 @@ const POOL = {
   },
 };
 
-const GAMES = { darts: DARTS, pool: POOL };
+/** Someone at the rods: the nearest man goes after the ball, no faster than a hand, and kicks it when it is at his feet. */
+const PLAYER = (table) => `(async () => {
+  const S = await import('/shared/kicker.mjs');
+  globalThis.PLAYS = false;
+  const play = briel.toys().play, step = play.step.bind(play);
+  let held = 0, long = 0.3, rest = 0;
+  play.step = (p, dt, i) => {
+    const t = ${table};
+    if (PLAYS && t?.there) {
+      const w = t.ahead.w, d = t.side ? -1 : 1, [x, y, vx, vy] = w.b.map((v) => v * d);
+      const mine = S.OWN[t.side].filter((_, k) => S.holds(w, t.side, k)).map((n) => ({ n, rod: S.RODS[n], ahead: x - S.RODS[n].x * d }));
+      const { n, rod, ahead } = mine.sort((a, b) => (a.ahead < -0.075) - (b.ahead < -0.075) || Math.abs(a.ahead) - Math.abs(b.ahead))[0];
+      const to = Math.max(-0.32, Math.min(0.32, vx < -0.2 && ahead > 0 ? y - (vy * ahead) / vx : y));
+      // The man who gets there soonest, and gets there at all.
+      const goes = Array.from({ length: rod.men }, (_, j) => {
+        const off = to - (j - (rod.men - 1) / 2) * rod.gap, slid = Math.max(-rod.travel, Math.min(rod.travel, off));
+        return { go: slid - w.s[n] * d, miss: Math.abs(off - slid) };
+      });
+      const { go } = goes.sort((a, b) => Math.abs(a.go) + 3 * a.miss - Math.abs(b.go) - 3 * b.miss)[0];
+      if (w.on && Math.abs(go) > 0.012) HAND.pitch = -Math.max(-1.1 * dt, Math.min(1.1 * dt, go)) / 0.55;
+      const feet = w.on && ahead > -0.075 && ahead < 0.08 && Math.abs(go) < 0.035;
+      rest -= dt;
+      held = HAND.fire ? held + dt : 0;
+      if (HAND.fire && held > long) { HAND.fire = false; rest = 0.25; }
+      else if (!HAND.fire && feet && rest < 0) { HAND.fire = true; long = Math.hypot(vx, vy) > 0.7 ? 0.1 : 0.15 + 0.3 * Math.random(); }
+    }
+    return step(p, dt, i);
+  };
+})()`;
+const KICKER = {
+  spawn: 'sparrenhof',
+  cafe: 'briel.sparrenhof()',
+  async run(alice, bob) {
+    const b = await alice.evaluate(`import('/shared/toyPlaces.mjs').then((m) => m.KICKERS[0])`, true);
+    const [c, s] = [Math.cos(b.yaw), Math.sin(b.yaw)];
+    const at = (x, y) => [b.x + x * c + y * s, b.z - x * s + y * c];
+    const along = (x, y) => Math.atan2(-(x * c + y * s), x * s - y * c);
+    const table = `briel.toys().play.tables.get('${b.id}')`;
+    const state = (page) => page.evaluate(`(() => { const t = ${table}; if (!t) return null; const w = t.w;
+      return { players: [...t.players].map(([n, p]) => [n, p.side]), side: t.side, on: t.on, there: t.there, score: t.ahead.score, ball: w.on ? w.b.slice(0, 2) : null, s: [...w.s], a: [...w.a], live: t.ahead.live, seen: t.root.visible }; })()`);
+    const send = (page, m) => page.evaluate(`briel.toys().play.send({ t: 'toy', at: '${b.id}', ...${JSON.stringify(m)} })`, false);
+    ok('Alice walks to the table', (await walk(alice, ...at(-0.2, 1.25), b.floor, along(0, -1), -0.3)) < 0.1);
+    ok('Bob comes to its other side', (await walk(bob, ...at(0.3, -1.3), b.floor, along(0, 1), -0.3)) < 0.1);
+    for (const page of [alice, bob]) {
+      await page.evaluate(PLAYER(table), true);
+      await page.waitFor(`${table}?.root.visible`, 60000).catch(() => {});
+    }
+    ok('the game is offered', await alice.evaluate(`briel.toys().play.near?.kind === 'kicker'`));
+    await use(alice);
+    await alice.waitFor(`${table}.there`, 6000).catch(() => {});
+    await alice.sleep(1500);
+    let [p, q] = [await state(alice), await state(bob)];
+    ok('Alice plays on her side, and Bob sees the table move', p.there && p.live && q.live && JSON.stringify([p.players, q.players]) === JSON.stringify([[[A, 0]], [[A, 0]]]), JSON.stringify([p.players, q.players]));
+    // Her hands: towards her, and her men turned; the server and Bob's page have the same.
+    await alice.evaluate('HAND.pitch = -0.12; HAND.x = 1', false);
+    await alice.sleep(900);
+    [p, q] = [await state(alice), await state(bob)];
+    const far = Math.max(...p.s.map((v, i) => (i % 2 && i !== 3 && i !== 5 ? 0 : Math.abs(v - q.s[i]))));
+    ok('her rods go where her hands go, on both pages', p.s.some((v) => Math.abs(v) > 0.03) && p.a.some((v) => v > 1) && q.a.some((v) => v > 1), `${far.toFixed(4)} m apart at most`);
+    await shot(bob, 'kicker-alice-alone');
+    await alice.evaluate('HAND.x = 0', false);
+    await use(bob);
+    await bob.waitFor(`${table}.there`, 6000).catch(() => {});
+    await bob.sleep(1200);
+    [p, q] = [await state(alice), await state(bob)];
+    ok('Bob takes the other side, and it starts again', q.there && q.side === 1 && p.players.length === 2 && !p.score[0] && !p.score[1] && !q.score[0] && !q.score[1], JSON.stringify(q.players));
+    for (const m of [{ f: 1e9, v: [0, 0, 0, 0] }, { f: 'x', v: [0, 0, 0, 0] }, { f: 100, v: [70000, 0, 0, 0] }, { f: 100, v: [0, 9000, 0, 0] }, { f: 100, v: new Array(500).fill(0) }, {}]) await send(bob, { do: 'rods', ...m });
+    for (const page of [alice, bob]) await page.evaluate('PLAYS = true', false);
+    await alice.sleep(6000);
+    await shot(alice, 'kicker-alice');
+    await shot(bob, 'kicker-bob');
+    // How far the two pages' balls are from each other while it rolls: asked at the same moment as nearly as may be. Until
+    // a goal has fallen; with fewer than some ten frames a second (two browsers on a busy graphics chip) nobody can play.
+    const apart = [];
+    const frames = (page) => page.evaluate('new Promise((r) => { const t = performance.now(); let n = 0; const f = () => { n++; performance.now() - t < 3000 ? requestAnimationFrame(f) : r(Math.round((n * 1000) / (performance.now() - t))); }; f(); })', true);
+    const fps = await Promise.all([frames(alice), frames(bob)]);
+    for (let i = 0; i < 160 && (i < 40 || !(p.score[0] + p.score[1])); i++) {
+      await alice.sleep(600);
+      [p, q] = await Promise.all([state(alice), state(bob)]);
+      if (p.ball && q.ball) apart.push(Math.hypot(p.ball[0] - q.ball[0], p.ball[1] - q.ball[1]));
+    }
+    apart.sort((a, d) => a - d);
+    await shot(alice, 'kicker-alice-later');
+    for (const page of [alice, bob]) await page.evaluate('PLAYS = false; HAND.fire = false', false);
+    await alice.sleep(800);
+    [p, q] = [await state(alice), await state(bob)];
+    ok('they play, and goals count the same on both pages', p.score[0] + p.score[1] > 0 && String(p.score) === String(q.score), `${p.score}; the balls ${apart[apart.length >> 1]?.toFixed(3)} m apart in the middle case; ${fps.join(' and ')} frames a second`);
+    await use(bob);
+    await bob.sleep(900);
+    [p, q] = [await state(alice), await state(bob)];
+    ok('Bob stops: Alice plays on against the café', p.players.length === 1 && p.live && p.on && !q.on, JSON.stringify(p.players));
+    ok('Bob walks off', (await walk(bob, ...at(3.1, -1.2), b.floor, 0)) < 0.1);
+    await send(bob, { do: 'join' });
+    await bob.sleep(600);
+    ok('from too far away nobody gets in', (await state(alice)).players.length === 1);
+    await use(alice);
+    await alice.sleep(900);
+    q = await state(bob);
+    ok('the table is free again', !q.players.length && !q.live);
+  },
+};
+
+const GAMES = { darts: DARTS, pool: POOL, kicker: KICKER };
 const game = GAMES[o.game];
 if (!game) throw new Error(`--game is one of ${Object.keys(GAMES).join(', ')}`);
 const [alice, bob] = await Promise.all([player(pa, A, game.spawn), new Promise((r) => setTimeout(r, 4000)).then(() => player(pb, B, game.spawn))]);

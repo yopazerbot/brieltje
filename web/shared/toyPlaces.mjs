@@ -13,11 +13,18 @@ export const POOLS = PLACES.pools;
 /** m from a pool table's middle, along it and across, where its outer edge is. */
 export const POOL_EDGE = [1.12, 0.635];
 
-/** m from (x, z) to the edge of pool table `b`; 0 over it. */
-export function toPool(b, x, z) {
+/** The tables for table football: the middle, how they are turned (at 0 the red goal at -x, red's side at +z), the floor. */
+export const KICKERS = PLACES.kickers;
+/** m from such a table's middle, along it and across, where its edge is, with its rods' handles. */
+export const KICKER_EDGE = [0.73, 0.6];
+/** The side of table `b` someone at (x, z) stands on: 0 red's, 1 blue's. */
+export const sideAt = (b, x, z) => ((x - b.x) * Math.sin(b.yaw) + (z - b.z) * Math.cos(b.yaw) < 0 ? 1 : 0);
+
+/** m from (x, z) to the edge (`edge`: how far from the middle, along and across) of table `b`; 0 over it. */
+export function toTable(b, edge, x, z) {
   const c = Math.cos(b.yaw), s = Math.sin(b.yaw);
-  const u = Math.max(0, Math.abs((x - b.x) * c - (z - b.z) * s) - POOL_EDGE[0]);
-  const v = Math.max(0, Math.abs((x - b.x) * s + (z - b.z) * c) - POOL_EDGE[1]);
+  const u = Math.max(0, Math.abs((x - b.x) * c - (z - b.z) * s) - edge[0]);
+  const v = Math.max(0, Math.abs((x - b.x) * s + (z - b.z) * c) - edge[1]);
   return Math.sqrt(u * u + v * v);
 }
 

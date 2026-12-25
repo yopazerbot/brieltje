@@ -1,14 +1,15 @@
 import * as THREE from 'three';
-import { BOARDS, POOL_EDGE, POOLS, throwSpot, toPool } from '../../shared/toyPlaces.mjs';
+import { BOARDS, KICKER_EDGE, KICKERS, POOL_EDGE, POOLS, throwSpot, toTable } from '../../shared/toyPlaces.mjs';
 import type { Control } from '../shortcuts';
 import type { AtPlay, Held, Rider, ToyInput } from './held';
 import type { Floors } from './perch';
 
 /**
  * The games with a place of their own (Yoshi, 24 Dec 2026: "fun but in-theme things to include in the game for people to
- * interact with"): the dart boards in the cafés (toys/darts.ts) and the pool table (toys/pool.ts). This knows where they are,
- * fetches a game's code the first time you come near it, offers it to you as you stand there and hands you over to it while you play. Alone the page runs
- * the game itself; together the server does (server/toyTables.mjs) and everyone near sees it.
+ * interact with"): the dart boards in the cafés (toys/darts.ts), the pool table (toys/pool.ts) and the table football
+ * (toys/kicker.ts). This knows where they are, fetches a game's code the first time you come near it, offers it to you as
+ * you stand there and hands you over to it while you play. Alone the page runs the game itself; together the server does
+ * (server/toyTables.mjs) and everyone near sees it.
  */
 
 /** A game's own camera: where, its turn, how wide (degrees, top to bottom), and how much of it there is (0 to 1). */
@@ -35,6 +36,8 @@ export interface PlayDeps {
   compile: (root: THREE.Object3D) => Promise<unknown>;
   /** On the graphics setting Low, where a room's light is flat: what hangs in it must be darker by itself */
   low: () => boolean;
+  /** Looking up and down is turned round (the settings): a hand that goes with it isn't */
+  inverted: () => boolean;
 }
 
 /** A game at its place. */
@@ -63,7 +66,7 @@ export interface Table {
   dispose(): void;
 }
 
-export type Kind = 'darts' | 'pool';
+export type Kind = 'darts' | 'pool' | 'kicker';
 /** Where it is; whether someone standing there and looking `yaw` is offered it; and its game, fetched once you are near. */
 interface Place {
   id: string;
@@ -82,24 +85,26 @@ const KEEP = 45;
 const FACING = 0.85;
 const facing = (yaw: number, to: number, by = FACING): boolean => Math.abs(Math.atan2(Math.sin(to - yaw), Math.cos(to - yaw))) < by;
 
+/** Anywhere round table `b` (`edge`: how far from its middle it goes, along and across), looking over it. */
+function beside(b: { x: number; z: number; yaw: number }, edge: readonly [number, number]): Place['offers'] {
+  const [c, s] = [Math.cos(b.yaw), Math.sin(b.yaw)];
+  return (p) => {
+    if (toTable(b, edge, p.x, p.z) > 0.8) return false;
+    // To the nearest place over its middle line.
+    const u = (p.x - b.x) * c - (p.z - b.z) * s;
+    const near = Math.max(-1, Math.min(1, u / (edge[0] - 0.4))) * (edge[0] - 0.4);
+    return facing(p.yaw, Math.atan2(p.x - (b.x + near * c), p.z - (b.z - near * s)), 0.95);
+  };
+}
+
 const PLACES: Place[] = [
   ...BOARDS.map((b): Place => {
     // At the line, looking at the board.
     const [x, z] = throwSpot(b);
     return { id: b.id, kind: 'darts', x, z, floor: b.floor, offers: (p) => Math.hypot(p.x - x, p.z - z) < 1.15 && facing(p.yaw, b.yaw), make: async (deps) => new (await import('./darts')).DartCorner(b, deps) };
   }),
-  ...POOLS.map((b): Place => {
-    // Anywhere round the table, looking over it.
-    const [c, s] = [Math.cos(b.yaw), Math.sin(b.yaw)];
-    const offers = (p: { x: number; z: number; yaw: number }) => {
-      if (toPool(b, p.x, p.z) > 0.8) return false;
-      // To the nearest place over its middle line.
-      const u = (p.x - b.x) * c - (p.z - b.z) * s;
-      const near = Math.max(-1, Math.min(1, u / (POOL_EDGE[0] - 0.4))) * (POOL_EDGE[0] - 0.4);
-      return facing(p.yaw, Math.atan2(p.x - (b.x + near * c), p.z - (b.z - near * s)), 0.95);
-    };
-    return { id: b.id, kind: 'pool', x: b.x, z: b.z, floor: b.floor, offers, make: async (deps) => new (await import('./pool')).PoolTable(b, deps) };
-  }),
+  ...POOLS.map((b): Place => ({ id: b.id, kind: 'pool', x: b.x, z: b.z, floor: b.floor, offers: beside(b, POOL_EDGE), make: async (deps) => new (await import('./pool')).PoolTable(b, deps) })),
+  ...KICKERS.map((b): Place => ({ id: b.id, kind: 'kicker', x: b.x, z: b.z, floor: b.floor, offers: beside(b, KICKER_EDGE), make: async (deps) => new (await import('./kicker')).KickerCorner(b, deps) })),
 ];
 
 export class Play {
@@ -116,6 +121,7 @@ export class Play {
   send: (m: Record<string, unknown>) => void = () => {};
   compile: (root: THREE.Object3D) => Promise<unknown> = async () => {};
   low: () => boolean = () => false;
+  inverted: () => boolean = () => false;
   /** Your own figure, which a game films, is made */
   ready: () => void = () => {};
   private made = new Set<Table>();
@@ -191,7 +197,7 @@ export class Play {
     const id = String(m.at);
     const t = this.tables.get(id);
     if (t) t.hear(m);
-    else if (PLACES.some((s) => s.id === id)) this.heard.set(id, m); // its code is still on its way
+    else if (m.s && PLACES.some((s) => s.id === id)) this.heard.set(id, m); // its code is still on its way
   }
 
   /** What the line says: for the game you are at, or the one offered. */
@@ -234,7 +240,7 @@ export class Play {
   private async fetch(s: Place): Promise<void> {
     const deps: PlayDeps = {
       group: this.group, me: () => this.me(), together: () => this.together(), send: (m) => this.send(m), scene: () => this.scene(),
-      free: (x, z, floor) => this.world.boxFree(x, z, 0, 0.27, 0.27, floor + 0.35, floor + 1.7), compile: (root) => this.compile(root), low: () => this.low(),
+      free: (x, z, floor) => this.world.boxFree(x, z, 0, 0.27, 0.27, floor + 0.35, floor + 1.7), compile: (root) => this.compile(root), low: () => this.low(), inverted: () => this.inverted(),
     };
     const t = await s.make(deps).catch(() => null);
     if (!t) return void this.tables.delete(s.id); // no net just now: again the next time round

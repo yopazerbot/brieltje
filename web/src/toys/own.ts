@@ -25,7 +25,7 @@ function seen(o: THREE.Mesh): boolean {
 
 /**
  * Making room for a game in a café: what of the room's own model stands where the game's things come (its darts in the board,
- * its pool table's top) goes, and comes back afterwards. The room's meshes come and go (its plain rooms first, the fine ones
+ * its pool table's top, its table football's rods) goes, and comes back afterwards. The room's meshes come and go (its plain rooms first, the fine ones
  * a moment later, others again with another graphics setting), so it looks for them now and then. A model keeps its own
  * numbers but for the triangles that go: their three corners in one place. Whoever copies it meanwhile copies no more than that.
  */
@@ -40,6 +40,11 @@ export class Room {
   /** Something of the café's own stands there, and is drawn. */
   get there(): boolean {
     return this.meshes.some((m) => seen(m) && this.cuts.get(m.geometry));
+  }
+
+  /** The one that is drawn and has something in it that makes room. */
+  get mesh(): THREE.Mesh | null {
+    return this.meshes.find((m) => seen(m) && this.cuts.get(m.geometry)) ?? null;
   }
 
   /** Whether the one called `name` is drawn: which of its versions the café shows. */

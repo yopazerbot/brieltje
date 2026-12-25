@@ -1,13 +1,15 @@
-// The dart boards and the pool table together (server/toyTables.mjs): who may play, from where, how often, and what the others hear.
+// The dart boards, the pool table and the table football together (server/toyTables.mjs): who may play, from where, how often, and what the others hear.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { FAR, PULL_MS, START } from '../shared/darts.mjs';
+import { Kicker, OWN, RODS, SLIDE, SPIN, WRAP } from '../shared/kicker.mjs';
 import { FULL, Pool, TOP, WAY } from '../shared/poolGame.mjs';
-import { BOARDS, POOLS, throwSpot } from '../shared/toyPlaces.mjs';
+import { BOARDS, KICKERS, POOLS, throwSpot } from '../shared/toyPlaces.mjs';
 import { ToyTables } from './toyTables.mjs';
 
 const board = BOARDS[0];
 const pool = POOLS[0];
+const kicker = KICKERS[0];
 /** A game with these players at the line of the first board. */
 function setUp(...names) {
   const sent = [];
@@ -199,4 +201,141 @@ test('pool: with two, whoever thinks for a minute and a half is out; alone you m
   assert.equal(table.players.length, 2);
   toys.tick(292_000);
   assert.deepEqual(table.players.map((p) => p.name), ['ben'], 'it was ann\'s turn');
+});
+
+/** The same, at the table football: the first on red's side, the second on blue's. */
+function atKicker(...names) {
+  const g = setUp(...names);
+  const c = Math.cos(kicker.yaw), s = Math.sin(kicker.yaw);
+  names.forEach((n, i) => {
+    const across = [0.96, -0.96, 1.6][i];
+    Object.assign(g.game.players.get(n).state, { x: kicker.x + across * s, z: kicker.z + across * c, y: kicker.floor });
+  });
+  const say = (n, m, now) => g.toys.hear(n, g.game.players.get(n), { t: 'toy', at: kicker.id, ...m }, now);
+  const table = g.toys.tables.get(kicker.id).game;
+  /** `ms` of the server's ticks from `from` on, `each` before every one of them */
+  const run = (from, ms, each) => {
+    for (let t = from; t < from + ms; t += 50) {
+      each?.(t);
+      g.toys.tick(t);
+    }
+    return from + ms;
+  };
+  return { ...g, say, table, run };
+}
+/** Hands that push `by` a frame and turn to `turn`, as a page sends them: six frames at a time, eight ahead. */
+const hands = (table, by, turn, n = 6) => {
+  const f = table.f + 8 + n;
+  return { do: 'rods', f, v: Array.from({ length: n }, (_, i) => [(((f - n + 1 + i) * by) % WRAP + WRAP) % WRAP, turn, 0, 0]).flat() };
+};
+
+test('table football: the side you stand on, or the other one when it is taken; two play', () => {
+  const { say, take, table } = atKicker('ann', 'ben', 'cas');
+  assert.ok(say('ben', { do: 'join' }, 1000));
+  assert.deepEqual(table.state().p, [['ben', 1]], 'blue, by where the server has them');
+  assert.ok(say('cas', { do: 'join', side: 1 }, 1000));
+  assert.deepEqual(table.state().p, [['ben', 1], ['cas', 0]]);
+  assert.equal(say('ann', { do: 'join' }, 1000), false, 'full');
+  assert.deepEqual(take().at(-1).s.p, [['ben', 1], ['cas', 0]]);
+});
+
+test('table football: what moves goes to whoever sees it, every tick, not to a page that is behind', () => {
+  const { say, take, run, game } = atKicker('ann', 'ben', 'cas');
+  run(500, 500);
+  assert.equal(take().length, 0, 'nobody plays: not a word');
+  game.players.get('ben').state.x += 20;
+  game.players.get('cas').behind = true;
+  say('ann', { do: 'join' }, 1000);
+  take();
+  run(1050, 1000);
+  const heard = take().filter((m) => m.k);
+  assert.ok(heard.length > 15 && heard.length <= 20);
+  assert.ok(heard.every((m) => m.to === 'ann' && Kicker.read(m.k)));
+});
+
+test('table football: hands slide and turn no faster than a hand can, and only your own rods', () => {
+  const { say, run, table } = atKicker('ann', 'ben');
+  say('ann', { do: 'join' }, 1000);
+  say('ben', { do: 'join' }, 1000);
+  let was = [...table.w.s], turned = [...table.w.a];
+  run(1100, 3000, () => {
+    say('ann', hands(table, 9000, 1700), 5000);
+    for (let i = 0; i < 8; i++) {
+      assert.ok(Math.abs(table.w.s[i] - was[i]) <= 24 * SLIDE + 1e-9);
+      assert.ok(Math.abs(table.w.a[i] - turned[i]) <= 24 * SPIN + 1e-9);
+      assert.ok(Math.abs(table.w.s[i]) <= RODS[i].travel);
+    }
+    was = [...table.w.s];
+    turned = [...table.w.a];
+  });
+  assert.ok(OWN[1].every((i) => table.w.s[i] === 0), "ben's rods stay where they are");
+});
+
+test('table football: made-up numbers move nothing; nor do moves of someone who does not play', () => {
+  const { say, table, run } = atKicker('ann', 'ben');
+  assert.equal(say('ann', hands(table, 5, 100), 900), false, 'not playing');
+  say('ann', { do: 'join' }, 1000);
+  assert.equal(say('ben', hands(table, 5, 100), 1000), false);
+  run(1050, 200);
+  const good = hands(table, 5, 100);
+  let now = 2000;
+  for (const m of [{ f: -1 }, { f: 1.5 }, { f: '60' }, { f: table.f + 9999 }, { v: [] }, { v: [1] }, { v: [1, 2, 3] }, { v: [1, 2, 3, 4, 5] }, { v: new Array(68).fill(0) }, { v: 'abcd' }, { v: null }, { v: [WRAP, 0, 0, 0] }, { v: [0, 0, -1, 0] }, { v: [0.5, 0, 0, 0] }, { v: [0, 1701, 0, 0] }, { v: [0, 0, 0, -1701] }, { v: [0, NaN, 0, 0] }, { v: [{}, [], 0, 0] }, { v: ['5', 0, 0, 0] }]) {
+    assert.equal(say('ann', { ...good, ...m }, (now += 500)), false, JSON.stringify(m));
+  }
+  assert.equal(say('ann', { do: 'shot', x: WAY, y: 0, v: 100, top: 0 }, (now += 500)), false, 'no cue here');
+  assert.equal(say('ann', { do: 'dart', x: 0, y: 0 }, (now += 500)), false, 'nor darts');
+  assert.ok(say('ann', good, (now += 500)));
+});
+
+test('table football: moves come 24 a second at most, a dozen at once after a hitch', () => {
+  const { say, table } = atKicker('ann');
+  say('ann', { do: 'join' }, 1000);
+  let took = 0;
+  for (let i = 0; i < 60; i++) took += say('ann', hands(table, 1, 0), 2000) ? 1 : 0;
+  assert.equal(took, 12);
+  took = 0;
+  for (let i = 0; i < 1000; i++) took += say('ann', hands(table, 1, 0), 2000 + i * 5) ? 1 : 0;
+  assert.ok(took >= 118 && took <= 121, String(took));
+  assert.equal(say('ann', hands(table, 1, 0), 1000), false, 'a clock set back gives none for free');
+});
+
+test('table football: who walks off or takes the hands off the rods is out', () => {
+  const { say, table, run, game, take } = atKicker('ann', 'ben');
+  say('ann', { do: 'join' }, 1000);
+  say('ben', { do: 'join' }, 1000);
+  let n = 0;
+  const now = run(1050, 58_000, (t) => say('ann', hands(table, ++n % 2, 0), t));
+  assert.equal(table.players.length, 2);
+  take();
+  const later = run(now, 4000, (t) => say('ann', hands(table, ++n % 2, 0), t));
+  assert.deepEqual(table.state().p, [['ann', 0]], 'ben has not moved for a minute');
+  assert.deepEqual(take().find((m) => m.s).s.p, [['ann', 0]]);
+  game.players.get('ann').state.x += 4;
+  run(later, 100);
+  assert.equal(table.players.length, 0);
+});
+
+test('table football: alone the café plays, as well as asked', () => {
+  const { say, table, run } = atKicker('ann');
+  let now = 1000;
+  for (const [l, level] of [[10, 1], [0, 0], [3, 0.3]]) {
+    assert.ok(say('ann', { do: 'join', l }, (now += 100)));
+    assert.ok(Math.abs(table.level - level) < 1e-9);
+    assert.ok(say('ann', { do: 'leave' }, (now += 100)));
+  }
+  for (const l of [11, -1, 0.5, '9', null, 1e9, [3]]) {
+    assert.ok(say('ann', { do: 'join', l }, (now += 100)));
+    assert.equal(table.level, 0.3, 'what is no level changes nothing');
+    assert.ok(say('ann', { do: 'leave' }, (now += 100)));
+  }
+  assert.ok(say('ann', { do: 'join', l: 8 }, (now += 100)));
+  let [moved, rolled] = [0, 0];
+  now = run(now, 60_000, () => {
+    moved += OWN[1].some((i) => table.w.s[i] !== 0) ? 1 : 0;
+    rolled += table.w.on ? 1 : 0;
+  });
+  assert.ok(moved > 1000 && rolled > 500, 'the café plays on by itself');
+  assert.equal(table.players.length, 1, 'alone nobody waits for you');
+  run(now, 125_000);
+  assert.equal(table.players.length, 0, 'three minutes without a hand on the rods');
 });
