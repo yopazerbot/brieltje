@@ -3589,9 +3589,8 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
         for (const [arm, s] of [[arms.l, -1], [arms.r, 1]] as const) {
           const l = legs.find((e) => e.sign === s)!;
           target.copy(worldPos(l.lower, swimT)).lerp(worldPos(l.ankle, swimA), 0.38).addScaledVector(fwd, 0.07).addScaledVector(right, s * 0.05);
-          target.lerp(worldPos(arm.wrist, swimA), 1 - rollW);
           worldPos(arm.upper, pole).addScaledVector(UP, -0.3).addScaledVector(right, s * 0.5).addScaledVector(fwd, 0.1);
-          reach(arm.upper, arm.lower, arm.wrist, target, pole);
+          armTo(arm, target, pole, rollW);
         }
       }
       if (ladW > 0.01 && !shownGun) {
