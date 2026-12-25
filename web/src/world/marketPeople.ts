@@ -212,7 +212,8 @@ export class MarketPeople {
     const yaw = Math.atan2(dx * c - dz * s, dx * s + dz * c);
     if (Math.abs(yaw) > 2.1) return;
     w.yaw = Math.max(-1.15, Math.min(1.15, yaw));
-    w.pitch = Math.max(-0.95, Math.min(0.45, Math.atan2(dy, Math.hypot(dx, dz))));
+    // Down at their hands with the eyes more than with the neck: further than this the chin went into the scarf.
+    w.pitch = Math.max(-0.46, Math.min(0.45, Math.atan2(dy, Math.hypot(dx, dz))));
     w.look = much;
   }
 
