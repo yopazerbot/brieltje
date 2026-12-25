@@ -23,7 +23,7 @@ function figure(turn) {
     knee.rotation.set(-turn / 2, 0, 0);
     hip.position.set(0, 0.9, 0);
     root.updateMatrixWorld(true);
-    foot.position.setFromMatrixPosition(end.matrixWorld);
+    root.worldToLocal(foot.position.setFromMatrixPosition(end.matrixWorld));
     root.updateMatrixWorld(true);
   };
   pose();
