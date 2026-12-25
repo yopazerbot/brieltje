@@ -26,7 +26,7 @@ import { PORTALS } from '../web/shared/portals.mjs';
 import { STALL_SPOTS } from '../web/shared/stall.mjs';
 import { makeTerrain } from '../web/shared/terrain.mjs';
 import { noShoot } from '../web/shared/zones.mjs';
-import { CHALETS, TABLES } from '../web/src/world/christmasMarketPlan.ts';
+import { CHALETS, TABLES } from '../web/shared/christmasMarket.mjs';
 
 const OUT = new URL('../web/shared/hearts.json', import.meta.url);
 
