@@ -5367,7 +5367,7 @@ renderer.setAnimationLoop((now: number) => {
     else if (nearSint) prompt = t(nearSint.spec.prompt, { use });
     else if (nearBoard) prompt = t('prompt.board', { use });
     else if (player.towerHint && !inCar && !onHorse) prompt = towerPrompt(player.towerHint, mode); // the play tower's ladder
-    else if (toys && !inCar && !onHorse) prompt = toys.line(player, nearSwing, mode); // a trampoline, a swing or a bench
+    else if (toys && !inCar && !onHorse && (!target || toys.play.busy)) prompt = toys.line(player, nearSwing, mode); // a trampoline, a swing or a bench; a door in sight keeps its own line
     if (helis.aboard || nearHeli) prompt = helis.line(mode, nearHeli, heliWhy); // the helicopter: in it what to do, beside it how to get in
     if (ball && !tagWho && !driving && !riding) prompt = t('prompt.kick', { key: key(action && !schoolCalm(player.x, player.z) ? 'use' : 'click', mode), run: key('sprint', mode) });
     if (stallAim) prompt = stallAim === 'shut' ? t('srv.zStallShut') : stallChip.line(stallAim, mode);
