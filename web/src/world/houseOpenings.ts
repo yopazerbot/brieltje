@@ -69,6 +69,8 @@ export interface PipeSpot {
   nz: number;
   wall: number;
   color: [number, number, number];
+  /** Its bend from its top out to under the gutter, `out` from its middle and `up` higher, and from there straight up to `gutter` */
+  bend?: { out: number; up: number; gutter: number };
 }
 
 /** A gutter: from a to b, its top and bottom, its depth, the way out, and its colour. */

@@ -175,10 +175,12 @@ export interface RoofEdges {
   free: (x: number, z: number) => boolean;
   /** Its eaves boxed in (a fascia and a soffit), the soffit kept over the openings by this (world/housePlan.ts); none if null */
   eaves: OpeningTop | null;
+  /** The parts of each eave that lie free of other roofs (world/gutterPlan.ts): no boards along one without any */
+  parts?: [number, number][][];
 }
 
 /** The fascia board along the eaves: metres down from the tiles' edge. */
-const FASCIA = 0.2;
+export const FASCIA = 0.2;
 /** The share of it behind its gutter, which it shows for it further off (world/thinWires.ts). */
 const GUTTER_HIDES = 0.5;
 /** A soffit meets its wall at least this far under the wall's top. */
@@ -262,9 +264,10 @@ export function roofEdges(r: RoofSpec, f: RoofFrame, e: RoofEdges): { trim: THRE
      * One eave boxed in: the fascia along the tiles' edge from e0 to e1 (a, b) at height y, facing n, and the soffit level
      * from its foot back to the wall's line from w0 to w1, with a wall's top at `top`. Where a window or door at the top
      * of the wall, or its lintel, comes near the soffit's level (CLEAR_OVER_FRAME), the eave keeps only its fascia.
-     * `caps`: where the box's end is closed (a free gable end), the roof's underside over the wall's line there.
+     * `caps`: where the box's end is closed (a free gable end), the roof's underside over the wall's line there. `k`: which eave.
      */
-    const box = (e0: [number, number], e1: [number, number], y: number, n: THREE.Vector3, w0: [number, number], w1: [number, number], top: number, caps: [number | null, number | null]) => {
+    const box = (k: number, e0: [number, number], e1: [number, number], y: number, n: THREE.Vector3, w0: [number, number], w1: [number, number], top: number, caps: [number | null, number | null]) => {
+      if (e.parts?.[k]?.length === 0) return; // it lies on another roof's tiles
       const foot = y - FASCIA;
       const shift = n.clone().multiplyScalar(0.003); // just behind the gutter's back
       const [p0, q0] = [pt(...e0, y).add(shift), pt(...e1, y).add(shift)];
@@ -283,7 +286,7 @@ export function roofEdges(r: RoofSpec, f: RoofFrame, e: RoofEdges): { trim: THRE
       // At a gable end with a neighbour against it the box stops at the wall; else it runs on under the verge, closed.
       const ends = [free(-o - 0.3, W / 2), free(L + o + 0.3, W / 2)];
       const [a0, a1] = [ends[0] ? -o : 0, ends[1] ? L + o : L];
-      box([a0, b], [a1, b], y, across3.clone().multiplyScalar(b < 0 ? -1 : 1), [a0, wallB], [a1, wallB], top, [ends[0] ? under : null, ends[1] ? under : null]);
+      box(b < 0 ? 0 : 1, [a0, b], [a1, b], y, across3.clone().multiplyScalar(b < 0 ? -1 : 1), [a0, wallB], [a1, wallB], top, [ends[0] ? under : null, ends[1] ? under : null]);
     };
     if (r.closed) {
       const { at, far } = r.closed;
@@ -296,10 +299,10 @@ export function roofEdges(r: RoofSpec, f: RoofFrame, e: RoofEdges): { trim: THRE
       long(-o, foot - k * o, r.y, foot);
     } else if (r.shape === 'hip') {
       // All four sides, the soffits' inner corners mitred to the walls' corners.
-      box([-o, -o], [L + o, -o], eave, across3.clone().negate(), [0, 0], [L, 0], r.y, [null, null]);
-      box([-o, W + o], [L + o, W + o], eave, across3.clone(), [0, W], [L, W], r.y, [null, null]);
-      box([-o, -o], [-o, W + o], eave, along3.clone().negate(), [0, 0], [0, W], r.y, [null, null]);
-      box([L + o, -o], [L + o, W + o], eave, along3.clone(), [L, 0], [L, W], r.y, [null, null]);
+      box(0, [-o, -o], [L + o, -o], eave, across3.clone().negate(), [0, 0], [L, 0], r.y, [null, null]);
+      box(1, [-o, W + o], [L + o, W + o], eave, across3.clone(), [0, W], [L, W], r.y, [null, null]);
+      box(2, [-o, -o], [-o, W + o], eave, along3.clone().negate(), [0, 0], [0, W], r.y, [null, null]);
+      box(3, [L + o, -o], [L + o, W + o], eave, along3.clone(), [L, 0], [L, W], r.y, [null, null]);
     } else {
       const under = eave + (o / (W / 2 + o)) * (r.ridge - eave); // the roof over the walls' line
       long(-o, eave, r.y, under);

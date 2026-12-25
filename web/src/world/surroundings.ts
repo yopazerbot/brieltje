@@ -27,9 +27,10 @@ import { reflectionSkips } from './reflections';
 import { houseIndex } from './houseIndex';
 import { pointInside } from './houseKeys';
 import { boardColour } from './outbuildings';
-import { clearOfRoofs, eaveOf, flatEdgeSides, footOf, FRAME, RoofGrid, type Downpipe, type Hole } from './housePlan';
+import { GUTTER_OUT, PIPE_OFF, type EavePipe, type GutterPlan } from './gutterPlan';
+import { clearOfRoofs, eaveOf, flatEdgeSides, footOf, FRAME, type Downpipe, type Hole } from './housePlan';
 import { cutWall } from './wallCut';
-import { bandedWalls, boxSides, chimney, COPING_DEEP, face, FASCIA_DEEP, flatEdge, flatRoofParts, flatStrip, openingTrim, roofEdges, roofExtras, roofFrame, type OpeningContext, type RoofEdges, type SolarArray } from './houseTrim';
+import { bandedWalls, boxSides, chimney, COPING_DEEP, face, FASCIA, FASCIA_DEEP, flatEdge, flatRoofParts, flatStrip, openingTrim, roofEdges, roofExtras, roofFrame, type OpeningContext, type RoofEdges, type SolarArray } from './houseTrim';
 import { doorColour, FLAT_STRIP_SHARE, GARAGE_MADE_UP, garageColour, houseStyle, roofTile } from './houseStyle';
 import { roofRelief, TILE_BYTE } from './roofRelief';
 import type { RoofField } from './roofField';
@@ -293,12 +294,17 @@ function pipe(out: Gutters, at: THREE.Vector3, d: THREE.Vector3, n: THREE.Vector
   out.near.push(thin(boxSides(slab(at, d, n, 0.08, h, 0.08, color), [0, 1, 5]), null));
 }
 
+/** m: how steep a downpipe bends back to its wall (up for each metre out), and at most */
+const BEND = 0.6;
+const BEND_MOST = 0.5;
+
 /**
- * Gutters along a roof's eaves and a downpipe from each down to the ground, against the wall:
- * the eaves of both long sides of a gable roof, all four of a hip roof, the low side of a shed (and the far side of a
- * closed one). `boxed`: a board behind each gutter shows it further off (world/houseTrim.ts roofEdges).
+ * Gutters along a roof's eaves: of both long sides of a gable roof, all four of a hip roof, the low side of a shed (and the
+ * far side of a closed one). `boxed`: a board behind each gutter shows it further off (world/houseTrim.ts roofEdges).
+ * From those of the long sides a downpipe each: out of the gutter to under that board, bent back to the wall and down it.
+ * `plan`: where they run and stand (world/gutterPlan.ts); without it all along, the pipes at the roof's own corners.
  */
-function gutters(r: RoofSpec, c: THREE.Vector2[], L: number, W: number, along: THREE.Vector2, across: THREE.Vector2, o: number, eaves: number, boxed: boolean): Gutters {
+function gutters(r: RoofSpec, c: THREE.Vector2[], L: number, W: number, along: THREE.Vector2, across: THREE.Vector2, o: number, eaves: number, boxed: boolean, plan: GutterPlan | null): Gutters {
   const color = new THREE.Color(r.gutter ?? ZINC);
   const foot = r.base ?? r.y - 2.7;
   const v3 = (v: THREE.Vector2, y = 0) => new THREE.Vector3(v.x, y, v.y);
@@ -317,27 +323,47 @@ function gutters(r: RoofSpec, c: THREE.Vector2[], L: number, W: number, along: T
     const far = k === 1 && r.closed ? r.closed : null;
     const eave = far ? far.far - ((r.ridge - far.far) / Math.max(0.01, W - far.at)) * o : eaves;
     const base = far ? far.foot : foot;
-    // Its back lies against the board behind it.
-    (boxed ? out.near : out.far).push(thin(boxSides(slab(v3(p.clone().add(q).multiplyScalar(0.5).addScaledVector(n, 0.07), eave - 0.06), d, nn, length, 0.1, 0.13, color), [0, 1, 2, 3, 4]), d));
-    if (cardsBuilt()) houseSpots.gutters.push({ a: [p.x + n.x * 0.07, p.y + n.y * 0.07], b: [q.x + n.x * 0.07, q.y + n.y * 0.07], y0: eave - 0.11, y1: eave - 0.01, half: 0.065, color: [color.r, color.g, color.b] });
-    if (k > 1 || eave - base < 1.5) return; // downpipes on the two long sides only
-    // Near one end (opposite ends on the two sides): along the wall, then a short bend out to the gutter.
-    const at = k === 0 ? p.clone().addScaledVector(q.clone().sub(p).normalize(), o + 0.3) : q.clone().addScaledVector(p.clone().sub(q).normalize(), o + 0.3);
-    const wall = at.clone().addScaledVector(n, -o + 0.06);
-    pipe(out, v3(wall, (base + eave - 0.2) / 2), d, nn, eave - 0.2 - base, color);
-    if (cardsBuilt()) houseSpots.pipes.push({ x: wall.x, z: wall.y, y0: base, y1: eave - 0.2, r: 0.0566, square: true, nx: n.x, nz: n.y, wall: 0.06, color: [color.r, color.g, color.b] });
-    out.near.push(thin(boxSides(slab(v3(wall.clone().addScaledVector(n, (o + 0.01) / 2), eave - 0.17), d, nn, 0.08, 0.07, o + 0.07, color), [0, 1, 2, 3]), null));
+    for (const part of plan?.parts[k] ?? [[0, length]]) {
+      const [a, b] = part.map((s) => p.clone().lerp(q, s / length).addScaledVector(n, GUTTER_OUT));
+      // Its back lies against the board behind it.
+      (boxed ? out.near : out.far).push(thin(boxSides(slab(v3(a.clone().add(b).multiplyScalar(0.5), eave - 0.06), d, nn, part[1] - part[0], 0.1, 0.13, color), [0, 1, 2, 3, 4]), d));
+      if (cardsBuilt()) houseSpots.gutters.push({ a: [a.x, a.y], b: [b.x, b.y], y0: eave - 0.11, y1: eave - 0.01, half: 0.065, color: [color.r, color.g, color.b] });
+    }
+    if (k > 1 || (!plan && eave - base < 1.5)) return; // downpipes on the two long sides only
+    let to: EavePipe | null;
+    if (plan) to = plan.pipes[k];
+    else {
+      // Near one end (opposite ends on the two sides).
+      const at = k === 0 ? p.clone().addScaledVector(q.clone().sub(p).normalize(), o + 0.3) : q.clone().addScaledVector(p.clone().sub(q).normalize(), o + 0.3);
+      at.addScaledVector(n, PIPE_OFF - o);
+      to = { x: at.x, z: at.y, top: eave, bottom: base, out: o + GUTTER_OUT - PIPE_OFF };
+    }
+    if (!to) return;
+    const mid = (dy: number, k: number) => new THREE.Vector3(to.x + n.x * k, dy, to.z + n.y * k);
+    const [high, up] = [eave - FASCIA - 0.05, Math.min(BEND_MOST, BEND * to.out)]; // where it bends, and how much it drops back to the wall
+    const top = high - up;
+    pipe(out, mid((to.bottom + top) / 2, 0), d, nn, top - to.bottom, color);
+    const long = Math.hypot(to.out, up);
+    const [slant, over] = [nn.clone().multiplyScalar(to.out / long).addScaledVector(UP, up / long), nn.clone().multiplyScalar(-up / long).addScaledVector(UP, to.out / long)];
+    out.near.push(thin(boxSides(slab(mid(top + up / 2, to.out / 2), d, slant, 0.08, 0.08, long + 0.07, color, over), [0, 1, 2, 3]), null));
+    out.near.push(thin(boxSides(slab(mid((high + eave - 0.1) / 2, to.out), d, nn, 0.08, eave - 0.1 - high, 0.08, color), [0, 1, 4, 5]), null));
+    if (cardsBuilt()) {
+      houseSpots.pipes.push({
+        x: to.x, z: to.z, y0: to.bottom, y1: top, r: 0.0566, square: true, nx: n.x, nz: n.y, wall: PIPE_OFF, color: [color.r, color.g, color.b],
+        bend: { out: to.out, up, gutter: eave - 0.1 },
+      });
+    }
   });
   return out;
 }
 
-/** `edges`: verge boards and ridge tiles in the house's trim (world/houseTrim.ts); none without. */
-function roof(r: RoofSpec, edges?: RoofEdges): RoofParts {
+/** `edges`: verge boards and ridge tiles in the house's trim (world/houseTrim.ts); none without. `plan`: where its gutters and downpipes go. */
+function roof(r: RoofSpec, edges: RoofEdges | undefined, plan: GutterPlan | null): RoofParts {
   const frame = roofFrame(r); // c[0]-c[1] a long side (unless windows are measured from the corners as given)
   const { c, L, W, along, across } = frame;
   const o = 0.3;
   const eave = r.shape === 'shed' ? r.y - 0.15 : eaveOf(r, W); // the overhang drops a little
-  const gutter = gutters(r, c, L, W, along, across, o, eave, !!edges?.eaves);
+  const gutter = gutters(r, c, L, W, along, across, o, eave, !!edges?.eaves, plan);
   const { trim, ridge } = edges ? roofEdges(r, frame, edges) : { trim: null, ridge: null };
   const mid = new THREE.Vector3(c[0].x + (c[2].x - c[0].x) / 2, (r.y + r.ridge) / 2, c[0].y + (c[2].y - c[0].y) / 2);
   /** The roof surface at (a along, b across), and a point of a gable at (b across, height y). */
@@ -462,10 +488,10 @@ function roof(r: RoofSpec, edges?: RoofEdges): RoofParts {
 }
 
 /** A box `w` wide (along `d`), `h` high and `t` deep (along `n`), centred at `at`, in one colour. */
-function slab(at: THREE.Vector3, d: THREE.Vector3, n: THREE.Vector3, w: number, h: number, t: number, color: THREE.Color): THREE.BufferGeometry {
+function slab(at: THREE.Vector3, d: THREE.Vector3, n: THREE.Vector3, w: number, h: number, t: number, color: THREE.Color, up = UP): THREE.BufferGeometry {
   const g = new THREE.BoxGeometry(w, h, t).toNonIndexed();
   g.deleteAttribute('uv');
-  g.applyMatrix4(new THREE.Matrix4().makeBasis(d, new THREE.Vector3(0, 1, 0), n).setPosition(at));
+  g.applyMatrix4(new THREE.Matrix4().makeBasis(d, up, n).setPosition(at));
   const colors = new Float32Array(g.attributes.position.count * 3);
   for (let i = 0; i < colors.length; i += 3) colors.set([color.r, color.g, color.b], i);
   g.setAttribute('color', new THREE.BufferAttribute(colors, 3));
@@ -820,9 +846,6 @@ export function buildTile(data: TileData, poles: Pole[], renderer: THREE.WebGLRe
     const look = brickLook(m, key);
     return byteAttribute(paint(g, look.tint), 'facade', look.render);
   };
-  // The whole set's roofs as drawn, found by place (a flat roof's edge keeps clear of a pitched roof's eaves beside it).
-  let grid: RoofGrid | null = null;
-  const roofGrid = () => (grid ??= new RoofGrid((data.whole ?? data).roofs.map((r) => index.drawn.get(r) ?? r)));
   // Gutters and downpipes, from the roofs and the flat roofs' lids.
   const pipes: Gutters = { far: [], near: [] };
   // The flat roofs' lids: gravel's texture without its ochre, the covering's colour per vertex (taking the snow, as
@@ -865,7 +888,7 @@ export function buildTile(data: TileData, poles: Pole[], renderer: THREE.WebGLRe
       // A private home's keeps the thin trim it had on some (as on main).
       if (own && !parapet) {
         const colour = new THREE.Color(style.flatEdge === 'fascia' ? style.trim : style.coping);
-        const free = clearOfRoofs(p, sides, roofGrid(), style.flatEdge === 'fascia' ? FASCIA_DEEP : COPING_DEEP);
+        const free = clearOfRoofs(p, sides, index.roofs, style.flatEdge === 'fascia' ? FASCIA_DEEP : COPING_DEEP);
         for (const e of flatEdge(p, colour, free, style.flatEdge)) put(edgeMat, e, 'alu', false, undefined, true);
       } else if (style && !own && stable(house!.key, 73) < FLAT_STRIP_SHARE) {
         for (const e of flatStrip(p, new THREE.Color(style.trim), sides)) put(edgeMat, e, 'alu', false, undefined, true);
@@ -899,6 +922,8 @@ export function buildTile(data: TileData, poles: Pole[], renderer: THREE.WebGLRe
     const tint = r.tiles ?? '#4a3f3a';
     const key = keyOf(r);
     const style = houseStyle(key, r.wall ?? '', !!r.wall && isBrick(r.wall) && brickLook(r.wall, key).render === 1);
+    const ours = !r.ceiling && !r.lm && !r.p.some(([x, z]) => inHomes(x, z)); // a private home's as on main
+    const plan = ours ? index.gutters(r) : null;
     // Verge boards and ridge tiles in the house's trim; not on a roof over a room (the bungalow's) or a landmark's. An
     // edge where walls (any of the blocks stacked there) stand above our eaves less 1.5 m (a terraced row, the other
     // half of a house) keeps none.
@@ -907,9 +932,10 @@ export function buildTile(data: TileData, poles: Pole[], renderer: THREE.WebGLRe
       free: (x, z) => !houses.wallsAt(x, z).some((w) => w.p.y1 > r.y - 1.5),
       // Boxed eaves (fascia and soffit), not on a custom roof (its own wells and walls under it) nor at a private home.
       eaves: r.panels?.length || r.p.some(([x, z]) => inHomes(x, z)) ? null : index.openingTop,
+      parts: plan?.parts,
     };
-    const g = roof(r, edges);
-    const solid = roofs && !r.ceiling && !r.lm && !r.p.some(([x, z]) => inHomes(x, z)); // a private home's as on main
+    const g = roof(r, edges, plan);
+    const solid = roofs && ours;
     if (solid) roofs.add(g.roof.attributes.position.array, r.y, g.roof.index?.array);
     if (g.gutters) pipes.far.push(...g.gutters.far), pipes.near.push(...g.gutters.near);
     // A roof with a ceiling under it keeps its own colour, a clay red toned as the others (world/roofTone.ts), keyed by

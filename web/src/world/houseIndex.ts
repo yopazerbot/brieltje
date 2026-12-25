@@ -1,7 +1,8 @@
 import type { Opening, Prism, RoofSpec, Surroundings } from './houseData';
 import { BlockGrid, Houses } from './houseKeys';
 import { markOutbuildings } from './outbuildings';
-import { planBases, planDownpipes, planEaves, planFloating, planOpeningTops, planReveals, type BasePlan, type Downpipe, type GroundAt, type OpeningTop, type RevealPlan } from './housePlan';
+import { planBases, planDownpipes, planEaves, planFloating, planOpeningTops, planReveals, RoofGrid, type BasePlan, type Downpipe, type GroundAt, type OpeningTop, type RevealPlan } from './housePlan';
+import { planGutters, type GutterPlan } from './gutterPlan';
 import { chimneyRoofs } from './houseTrim';
 import { planRoofs } from './roofPlan';
 
@@ -26,6 +27,10 @@ export interface HouseIndex {
   reveals: RevealPlan;
   /** The flat roofs' downpipes (world/housePlan.ts) */
   downpipes: Map<Prism, Downpipe>;
+  /** The drawn roofs by place */
+  roofs: RoofGrid;
+  /** A drawn pitched roof's gutters and downpipes (world/gutterPlan.ts): worked out when its tile is built */
+  gutters: (r: RoofSpec) => GutterPlan;
   /** The highest frame top along a wall line, for the eaves' soffits to stay over (world/housePlan.ts) */
   openingTop: OpeningTop;
   /** The data's single slopes to what is drawn in their place: halves joined, ramps turned, wedges closed (world/roofPlan.ts) */
@@ -82,6 +87,7 @@ export function houseIndex(set: Pick<Surroundings, 'roofs' | 'prisms' | 'opening
   const floating = planFloating(set.openings ?? [], houses, roofs);
   const openings = (set.openings ?? []).filter((o) => !floating.has(o));
   const bases = planBases(prisms, openings, houses, groundAt);
+  const grid = new RoofGrid(roofs);
   index = {
     houses,
     chimneys: chimneyRoofs(roofs, prisms, keyOf, (r) => plan.partner.get(r)),
@@ -90,6 +96,8 @@ export function houseIndex(set: Pick<Surroundings, 'roofs' | 'prisms' | 'opening
     lids,
     reveals: planReveals(openings, houses, bases, groundAt),
     downpipes: planDownpipes(prisms, openings, houses, lids, groundAt),
+    roofs: grid,
+    gutters: planGutters(houses, lids, grid, () => [...openings, ...(built.get(set)?.made?.values() ?? [])].flat(), groundAt),
     openingTop: planOpeningTops(openings),
     drawn: plan.drawn,
     keyOf,

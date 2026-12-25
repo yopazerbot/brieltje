@@ -595,7 +595,7 @@ export function planOpeningTops(openings: Opening[]): OpeningTop {
 export const OPENING_SLACK = 0.05;
 
 /** m: the roofs' overhang past the walls */
-const OVER = 0.3;
+export const OVER = 0.3;
 /** m: how far the tiles lie over the walls' top at least, where the slope crosses the walls' line */
 const TILES = 0.03;
 /** m: at most that much more, for a wall that stands out of its roof's rectangle */
@@ -665,19 +665,27 @@ export function wallOver(r: RoofSpec, houses: Houses): number {
 }
 
 /**
- * A roof's height over (x, z) as world/surroundings.ts draws it, or null where the point is not over the walls' part of
- * its rectangle (the overhang left out, but for `reach` m of it). Its corners as world/houseTrim.ts `roofFrame` turns them (c[0]-c[1] a long
- * side unless the data fixes them); a hip's ends slope as its sides do.
+ * A roof's rectangle in numbers: its corners as world/houseTrim.ts `roofFrame` turns them (c[0]-c[1] a long side unless the
+ * data fixes them), the ways along and across it. Null for one without a size.
  */
-export function roofOver(r: RoofSpec, x: number, z: number, reach = 0): number | null {
-  const c = r.p.slice();
+export function roofRect(r: RoofSpec): { c: [number, number][]; L: number; W: number; along: [number, number]; across: [number, number] } | null {
+  const c = r.p.slice() as [number, number][];
   const d = (i: number, j: number) => Math.hypot(c[j][0] - c[i][0], c[j][1] - c[i][1]);
   if (!r.fixed && !r.windows && !r.gableWindows && d(0, 1) < d(1, 2)) c.push(c.shift()!);
   const L = d(0, 1);
   const W = d(0, 3);
   if (L < 1e-6 || W < 1e-6) return null;
-  const [ax, az] = [(c[1][0] - c[0][0]) / L, (c[1][1] - c[0][1]) / L];
-  const [bx, bz] = [(c[3][0] - c[0][0]) / W, (c[3][1] - c[0][1]) / W];
+  return { c, L, W, along: [(c[1][0] - c[0][0]) / L, (c[1][1] - c[0][1]) / L], across: [(c[3][0] - c[0][0]) / W, (c[3][1] - c[0][1]) / W] };
+}
+
+/**
+ * A roof's height over (x, z) as world/surroundings.ts draws it, or null where the point is not over the walls' part of
+ * its rectangle (the overhang left out, but for `reach` m of it). A hip's ends slope as its sides do.
+ */
+export function roofOver(r: RoofSpec, x: number, z: number, reach = 0): number | null {
+  const rect = roofRect(r);
+  if (!rect) return null;
+  const { c, L, W, along: [ax, az], across: [bx, bz] } = rect;
   const a = (x - c[0][0]) * ax + (z - c[0][1]) * az;
   const b = (x - c[0][0]) * bx + (z - c[0][1]) * bz;
   if (a < -reach || a > L + reach || b < -reach || b > W + reach) return null;

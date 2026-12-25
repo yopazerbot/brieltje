@@ -297,6 +297,12 @@ function pipe(shape: Shape, p: PipeSpot): void {
   const s = p.x * p.nz - p.z * p.nx;
   const r = p.square ? p.r + 0.002 : p.r;
   if (p.square) w.rod([s, p.y0, 0], [s, p.y1, 0], r, p.color, 14);
+  if (p.bend) {
+    const { out, up, gutter: rim } = p.bend;
+    w.rod([s, p.y1 - 0.03, 0], [s, p.y1 + up, out], r, p.color, 14);
+    w.rod([s, p.y1 + up - 0.03, out], [s, rim, out], r, p.color, 14);
+    for (const [y, d] of [[p.y1 - 0.03, 0], [p.y1 + up + 0.02, out]]) w.rod([s, y - 0.025, d], [s, y + 0.025, d], r + 0.005, times(p.color, 0.95), 14); // the bends' sockets
+  }
   const high = p.y1 - p.y0;
   const steps = Math.max(2, Math.round(high / 1.7));
   for (let k = 0; k < steps; k++) {
