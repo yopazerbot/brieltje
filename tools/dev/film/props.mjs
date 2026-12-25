@@ -1,0 +1,282 @@
+// What a shot can put on the stage besides the villagers (its `js` calls these as stage.x; stage.mjs loads this): players on
+// their way, a helicopter in the air, the car, a horse, a party, fog, a torch, zombies, paint. All of it goes by the page's
+// own clock, moves on during the shot, and is put back after it. Places are as the shot's camera has them (`room`, `base`).
+import { cameraWay } from './path.mjs';
+
+const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+/** m from a dart board to who throws (shared/toyPlaces.mjs LINE + STAND) */
+const LINE = 2.57;
+
+export function props(S, B) {
+  const { three } = B, { scene } = three, eye = S.eye;
+  const ground = (x, z, y = 60) => B.world.groundAt(x, z, y, 0).y;
+  const here = (at) => (at.length === 2 ? [S.place([at[0], 0, at[1]])[0], NaN, S.place([at[0], 0, at[1]])[2]] : S.place(at));
+
+  /**
+   * A way for something else than the camera: `keys` are places ([x, z] on the ground, [x, y, z] in the air) or { at, t, yaw }.
+   * Gives at(t) → { x, y (NaN: on the ground), z, vx, vz, ax, az }: from `from` to `to` (s of the shot; before the start by default),
+   * at one pace unless the keys have their seconds.
+   */
+  S.route = (keys, { from = 0, to = S.shot.seconds, soft = 0.35, ease = [0, 0] } = {}) => {
+    const list = keys.map((k) => (Array.isArray(k) ? { at: k } : k)).map((k) => ({ ...k, at: here(k.at) }));
+    const flat = Number.isNaN(list[0].at[1]);
+    const way = cameraWay({ keys: list.map((k) => ({ at: [k.at[0], flat ? 0 : k.at[1], k.at[2]], yaw: 0, pitch: 0, ...(k.t === undefined ? {} : { t: k.t - from }) })), seconds: to - from, soft, ease });
+    const at = (t) => way.at(Math.min(to - from, Math.max(0, t - from))), h = 0.04;
+    return (t) => {
+      const p = at(t), a = at(t - h), b = at(t + h);
+      return { x: p.x, y: flat ? NaN : p.y, z: p.z, vx: (b.x - a.x) / (2 * h), vz: (b.z - a.z) / (2 * h), ax: (b.x + a.x - 2 * p.x) / h ** 2, az: (b.z + a.z - 2 * p.z) / h ** 2 };
+    };
+  };
+
+  /** Where they go, someone walks: `e` (of stage.people) along the keys, its walk's steps as long as the ground it covers. */
+  S.walks = (e, keys, how) => {
+    const route = S.route(keys, how), clip = B.villagers.clipOf(e.kind, e.clip);
+    e.stands = true; // its clip goes by the ground, not by the clock
+    S.on((t, dt) => {
+      const p = route(t), pace = Math.hypot(p.vx, p.vz);
+      e.x = p.x;
+      e.z = p.z;
+      e.y = Number.isNaN(p.y) ? ground(p.x, p.z, e.y + 1.2) : p.y;
+      if (pace > 0.05) e.yaw = Math.atan2(p.vx, p.vz);
+      e.time += clip?.dist ? (pace * dt * clip.duration) / clip.dist : dt;
+    });
+    return e;
+  };
+
+  /**
+   * Other players, drawn as their own page would send them: { name, look (net/figureLook), way: keys or at: [x, z], yaw or to
+   * (what they look at), weapon, aim, crouch, chute, from, until }, or spot: [x, y, z] in the world itself. Gives back
+   * { now, shoot(at, colour, size) } for each by its name.
+   */
+  S.players = (list) => {
+    const A = B.avatars, made = {};
+    for (const p of list) {
+      A.add(p.name, p.colour ?? '#4a7ab5');
+      if (p.look) A.setLook(p.name, p.look);
+      const route = p.way ? S.route(p.way, { from: p.from, to: p.until, ...p.how }) : null;
+      const still = route ? null : p.spot ?? here(p.at);
+      const to = p.to && here(p.to);
+      const now = { name: p.name, x: 0, y: 0, z: 0, yaw: 0, pitch: 0, fy: 0, alive: true, armed: !!p.weapon, aim: p.aim ?? !!p.weapon, c: !!p.crouch, flying: false, w: p.weapon || 'rifle', d: null, chute: !!p.chute, open: !!p.chute, safe: false, rl: false, gs: 0, warp: 0, age: 0 };
+      let y = NaN;
+      const set = () => {
+        const r = route?.(S.t), x = r ? r.x : still[0], z = r ? r.z : still[2], up = r ? r.y : still[1];
+        y = Number.isNaN(up) ? ground(x, z, Number.isNaN(y) ? 60 : y + 1.2) : up;
+        const ahead = r && Math.hypot(r.vx, r.vz) > 0.2 ? Math.atan2(-r.vx, -r.vz) : now.fy;
+        const yaw = to ? Math.atan2(-(to[0] - x), -(to[2] - z)) : p.yaw ?? ahead;
+        const pitch = to && !Number.isNaN(to[1]) ? Math.atan2(to[1] - (y + 1.5), Math.hypot(to[0] - x, to[2] - z)) : 0;
+        Object.assign(now, { x, y, z, yaw, pitch, fy: p.weapon ? yaw : ahead });
+      };
+      set();
+      A.avatars.get(p.name).track = {
+        at: (_, q) => (set(), ([q[0], q[1], q[2], q[3], q[4], q[5]] = [now.x, now.y, now.z, now.yaw, now.pitch, now.fy]), true),
+        shown: now, from: now, to: now, rests: () => null, clear() {}, push() {},
+      };
+      S.back(() => A.remove(p.name));
+      made[p.name] = {
+        now,
+        /** A ball of paint to a place, from the gun as it is held. */
+        shoot: (at, colour, size = 0.4) => {
+          const Colour = scene.fog.color.constructor, muzzle = A.flash(p.name);
+          const from = muzzle?.clone() ?? eye.position.clone().set(now.x, now.y + 1.4, now.z), [x, y1, z] = S.place(at);
+          B.effects.paintShot(from, from.clone().set(x, y1, z), { color: new Colour(colour), size });
+        },
+      };
+    }
+    return made;
+  };
+
+  /**
+   * The church's helicopter in the air with two people in it, along its keys ([x, y, z]): it leans into its bends and its
+   * nose drops as it gets going. `yaw` turns it another way than it goes; `tilt`: [pitch, roll] added.
+   */
+  S.heli = (keys, { yaw, tilt = [0, 0], id = 'church', people = ['#d8452f', '#3a6ea5'], ...how } = {}) => {
+    const m = B.helis.machines.find((h) => h.spec.id === id), { park } = m.spec;
+    const route = keys.length > 1 ? S.route(keys, { soft: 0.8, ...how }) : null, one = here(keys[0].at ?? keys[0]);
+    let nose = yaw ?? 0;
+    const put = (t) => {
+      const p = route?.(t) ?? { x: one[0], y: one[1], z: one[2], vx: 0, vz: 0, ax: 0, az: 0 };
+      const pace = Math.hypot(p.vx, p.vz);
+      nose = yaw ?? (pace > 0.5 ? Math.atan2(-p.vx, -p.vz) : nose);
+      const ahead = -Math.sin(nose) * p.ax - Math.cos(nose) * p.az, side = Math.cos(nose) * p.ax - Math.sin(nose) * p.az;
+      Object.assign(m.s, { x: p.x, y: p.y, z: p.z, yaw: nose, pitch: -Math.atan(ahead / 9.81) - 0.006 * pace + tilt[0], roll: -Math.atan(side / 9.81) + tilt[1], vx: 0, vy: 0, vz: 0, ground: false, rotor: 1, coll: 0.5 });
+    };
+    m.place(one[0], one[1], one[2], nose, 1);
+    S.on(put);
+    S.lately(() => (put(S.t), m.pose()));
+    people.forEach((colour, seat) => B.heliPeople.dummy(m, seat, colour));
+    S.back(() => m.place(park.x, park.y, park.z, park.yaw, 0));
+    return m;
+  };
+
+  /** The car going along its keys ([x, z]), its lamps as the hour asks. Nobody but you is at its wheel, so its glass is dark at night. */
+  S.car = (keys, { turn = 0, ...how } = {}) => {
+    const car = B.currentCar(), route = S.route(keys, { soft: 0.6, ...how });
+    let yaw = null;
+    S.on((t) => {
+      const p = route(t);
+      if (Math.hypot(p.vx, p.vz) > 0.1 || yaw === null) yaw = Math.atan2(-p.vx, -p.vz) + turn;
+      car.place(p.x, ground(p.x, p.z), p.z, yaw);
+    });
+    return car;
+  };
+
+  /** Horse `i` (0 brown, 1 chestnut, 2 grey) along its keys; its gait goes by its pace (m/s: 1.6 a walk, 3.6 a trot, 7 a gallop). */
+  S.horse = (i, keys, how) => {
+    const h = B.horses.horses[i], was = { x: h.x, y: h.y, z: h.z, yaw: h.yaw, speed: h.speed }, route = S.route(keys, how);
+    S.on((t) => {
+      const p = route(t);
+      Object.assign(h, { x: p.x, y: ground(p.x, p.z), z: p.z, yaw: Math.atan2(-p.vx, -p.vz), speed: Math.hypot(p.vx, p.vz) });
+    });
+    S.back(() => Object.assign(h, was));
+    return h;
+  };
+
+  /** The party on in the Sparrenhof's hall, `at` seconds into it (its band plays; the ball's light goes round). The camera is in the hall. */
+  S.party = async (at = 17) => {
+    const k = () => B.toys().play.tables.get('sparrenhof-party');
+    for (let i = 0; i < 60 && !k()?.ours; i++) {
+      await S.pass(0.5);
+      await S.clock.wait(60);
+    }
+    if (!k()?.ours) throw new Error('no party: its switch is not made yet, is the camera in the hall?');
+    k().since = S.clock.now() / 1000 - at;
+    S.back(() => (k().since = null));
+  };
+
+  /** The game that stands there (shared/toy_places.json), once its own parts are made: the camera has to be near it. */
+  const table = async (id) => {
+    const got = () => B.toys()?.play.tables.get(id);
+    for (let i = 0; i < 60 && !got(); i++) {
+      await S.pass(0.25);
+      await S.clock.wait(60);
+    }
+    if (!got()) throw new Error(`no ${id} here: is the camera near it?`);
+    return got();
+  };
+  /**
+   * Two at the darts ('keet' or 'sparrenhof'), as the server would tell of them. who: [player, player] (as S.players has them;
+   * the first stands at the line), throws: [[t, x, y], …], where each dart lands (mm from the bull).
+   */
+  S.darts = async (id, who, throws) => {
+    const t = await table(id), { b } = t, game = new t.game.constructor(), ahead = [-Math.sin(b.yaw), -Math.cos(b.yaw)], side = [Math.cos(b.yaw), -Math.sin(b.yaw)];
+    const spot = (back, aside) => [b.x - ahead[0] * (LINE + back) + side[0] * aside, b.floor, b.z - ahead[1] * (LINE + back) + side[1] * aside];
+    const made = S.players(who.map((p, i) => ({ yaw: b.yaw, spot: i ? spot(p.back ?? 0.5, p.aside ?? 0.8) : spot(0, 0), ...p })));
+    for (const p of who) game.join(p.name);
+    t.hear({ s: game.state() });
+    const left = [...throws];
+    S.on((now) => {
+      while (left.length && now >= left[0][0]) {
+        const [, x, y] = left.shift();
+        game.throw(who[0].name, x, y, 0);
+        t.hear({ s: game.state(), e: [who[0].name, x, y] });
+      }
+    });
+    S.back(() => t.hear({ s: new t.game.constructor().state() }));
+    return made;
+  };
+  /** Two at the pool table ('keet-pool'). who: as above, each with its own place; shot: { t, x, y (the way it goes, on the table), v (m/s), top }. */
+  S.pool = async (id, who, shot) => {
+    const t = await table(id), { b } = t, game = new t.game.constructor(shot.seed ?? 3);
+    const made = S.players(who.map((p) => ({ ...p, spot: [b.x + p.stand[0], b.floor, b.z + p.stand[1]] })));
+    for (const p of who) game.join(p.name);
+    t.hear({ s: game.state() });
+    let done = false;
+    S.on((now) => {
+      if (done || now < shot.t) return;
+      done = true;
+      const s = { x: shot.x, y: shot.y, v: shot.v, top: shot.top ?? 0 };
+      game.shoot(who[0].name, s, 0);
+      t.hear({ s: game.state(), e: [who[0].name, Math.round(s.x * 1e4), Math.round(s.y * 1e4), Math.round(s.v * 100), Math.round(s.top * 100)] });
+    });
+    S.back(() => t.hear({ s: new t.game.constructor().state() }));
+    return made;
+  };
+
+  /** The fog of a Zombies game, so far in (0 to 1). */
+  S.mist = (k) => {
+    S.lately(() => (three.weather.mist = k));
+    S.on(() => (three.weather.mist = k));
+    S.back(() => (three.weather.mist = 0));
+  };
+
+  /** The torch on a gun, held at the camera: how strong (1: as in the game), its half angle (radians; 0.4 in the game), and how far it swings. */
+  S.torch = (power = 1, wide = 0.4, swing = 0) => {
+    const light = scene.children.find((c) => c.isSpotLight && c.distance === 46), angle = light.angle, ahead = eye.position.clone();
+    S.lately((t) => {
+      eye.getWorldDirection(ahead);
+      light.position.copy(eye.position).addScaledVector(ahead, 0.25).y -= 0.12;
+      ahead.x += swing * Math.sin(t * 1.9);
+      ahead.y += swing * 0.5 * Math.sin(t * 1.3 + 1);
+      light.target.position.copy(light.position).addScaledVector(ahead, 12);
+      light.updateMatrixWorld();
+      light.target.updateMatrixWorld();
+      Object.assign(light, { intensity: 4.5 * power, angle: wide });
+    });
+    S.back(() => (light.angle = angle));
+    return light;
+  };
+
+  /** Zombies on their way: [kind (0 to 4; 4 the big one), [x, z] or keys of a way, yaw or null (the way they go), clip or null (by their pace)]. */
+  S.zombies = async (list) => {
+    const Z = B.zombies, clips = new Map(), own = Z.clipFor;
+    const clear = () => [...Z.zs.keys()].forEach((id) => Z.remove(id));
+    clear();
+    Z.clipFor = (z) => clips.get(z.id) ?? own.call(Z, z);
+    S.back(() => (clear(), (Z.clipFor = own)));
+    list.forEach(([kind, where, yaw = null, clip = null, time = i * 0.37], i) => {
+      const goes = Array.isArray(where[0]) ? S.route(where) : null, one = goes ? null : here(where);
+      const at = () => goes?.(S.t) ?? { x: one[0], z: one[2], vx: 0, vz: 0 };
+      const p = at(), id = 1000 + i * 4 + (i % 4), floor = ground(p.x, p.z);
+      const z = Z.make({ id, kind, x: p.x, z: p.z, yaw: yaw ?? 0, act: 'walk', hp: 50, y: floor });
+      let faces = yaw ?? 0;
+      const track = { at: (_, q) => {
+        const n = at();
+        if (yaw === null && Math.hypot(n.vx, n.vz) > 0.05) faces = Math.atan2(n.vx, n.vz);
+        return ([q[0], q[1], q[2], q[3]] = [n.x, n.z, faces, floor]), true;
+      }, push() {}, clear() {} };
+      Object.assign(z, { fade: 1, time, track, seen: Infinity });
+      Z.zs.set(id, z);
+      if (clip && Z.kinds[kind].rigs[0].clips.has(clip)) clips.set(id, clip);
+    });
+    for (let i = 0; i < 40 && !Z.worn; i++) {
+      await S.pass(0.1);
+      await S.clock.wait(150);
+    }
+  };
+
+  /** Paint left by a paintball fight: [across, down (0 to 1 of the shot's first picture), colour, size (m)], on whatever is seen there. */
+  S.paint = (list) => {
+    const { splats, ray } = B.effects, Colour = scene.fog.color.constructor;
+    const drawn = (o) => {
+      for (let k = o; k; k = k.parent) if (!k.visible || k.userData.ignoreRay) return false;
+      return o.material?.visible !== false && !!o.material?.colorWrite;
+    };
+    for (const [across, down, colour, size = 0.35] of list) {
+      ray.setFromCamera({ x: across * 2 - 1, y: 1 - down * 2 }, eye);
+      ray.far = 60;
+      const hit = ray.intersectObjects(scene.children, true).find((h) => h.face && drawn(h.object));
+      if (!hit) continue;
+      const turn = hit.object.matrixWorld.clone();
+      if (hit.instanceId !== undefined) {
+        const own = turn.clone();
+        hit.object.getMatrixAt(hit.instanceId, own);
+        turn.multiply(own);
+      }
+      const out = hit.face.normal.clone().transformDirection(turn);
+      if (out.dot(ray.ray.direction) > 0) out.negate();
+      let who = hit.object;
+      while (who && who.userData.player === undefined) who = who.parent;
+      if (who) splats.stick(hit.point, out, who, new Colour(colour), size * 0.6);
+      else splats.add(hit.point, out, new Colour(colour), size, undefined, ray.ray.direction);
+    }
+  };
+
+  /** A door on its way open or shut (its own time), by the id world/doors.ts has. */
+  S.door = (id, open = true) => {
+    const was = B.doors.isOpen?.(id) ?? false;
+    B.doors.set(id, open);
+    S.back(() => B.doors.set(id, was));
+  };
+
+  S.wrap = wrap;
+}
