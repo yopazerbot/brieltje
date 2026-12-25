@@ -207,6 +207,15 @@ try {
     const go = (what) => `const c = briel.church().church, q = ${what}; briel.teleport(q.x, q.z, q.y, briel.player.yaw, 0); ${round}`;
     for (const [u, n, y] of [[-21, 0, 0], [-16, 0, 0.3], [-11.6, 0, 0.3], [0, 0, 0.3], [4, 4.4, 0.3], [8, 0, 0.8]]) await step(`in the church, at ${u}, ${n}`, go(`c.point([${u}, ${n}, ${y}])`), 4500);
     await step('a candle', 'briel.churchLife.setAll([[0, 60000], [5, 60000]]);', 2500);
+    // Over the roofs round the square (src/roofs/), fetched when you come near: up a ladder, over a rope bridge, by the cat on
+    // the ridge, along the single rope and off it, and down the cable.
+    await b.waitFor('!!briel.roofs?.ways?.cat', 60000).catch(() => console.log('the ways over the roofs never came'));
+    for (const [what, x, z, y, tx, tz, hold, ms] of [
+      ['a ladder', 507.47, -774.38, 4.67, 504.47, -769.35, true, 2600], ['the bridge over the street', 504.43, -768.19, 13.32, 512.34, -787.29, true, 4500],
+      ['the cat on the ridge', 527.7, -783.4, 14.5, 521.4, -785.2, false, 4000], ['the single rope', 536.15, -781.54, 14.14, 543.6, -780, true, 6000],
+      ['the cable', 512.12, -763.57, 13.32, 529.37, -756.45, true, 6000],
+    ]) await step(`on the roofs: ${what}`, `briel.teleport(${x}, ${z}, ${y}, Math.atan2(${x - tx}, ${z - tz}), 0); briel.hold(${hold ? '{ moveY: 1 }' : 'null'});`, ms);
+    await step('off them', 'briel.hold(null);', 500);
     for (const k of ['stairs[8]', 'loft', 'stairs[40]', 'bells', 'roof', 'pad']) await step(`the tower: ${k}`, go(`c.anchors.${k}`), 4500);
   }
   if (parts.includes('sky')) {
