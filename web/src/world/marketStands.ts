@@ -15,6 +15,11 @@ export const stands = {
   glow: 0,
   /** What you asked for at a counter, while its seller makes it (toys/treats.ts): the chalet, its number in shared/marketPeople.mjs TREATS, and how long ago (s) */
   ask: null as { stall: number; item: number; t: number } | null,
+  /** What each seller is about, for what is heard of it (world/marketSounds.ts): the clock of their work (s), and how long they have been serving somebody (-1: nobody) */
+  work: [0, 1, 2, 3].map(() => ({ t: 0, s: -1 })),
+  /** How many guests there are to be heard, and where those at a table have a mug in their hand (x, y, z of each) */
+  guests: 0,
+  mugs: [] as number[],
   /** Where they light the figures from (villagers.ts vLampAt): under the eaves along the row of fronts: x, y, from z, to z */
   lamps: { value: [0, -1000, 0, 0] },
 };

@@ -6,10 +6,12 @@ import type { World } from './collision';
 import { hotAt, hots, stallShine, stands } from './marketStands';
 import type { FirFine } from './firFine';
 import type { MarketFine } from './marketFine';
+import type { MarketSounds } from './marketSounds';
 import type { Steam } from './steam';
 import { windString } from './firShoot';
 import { buildFir, FIR_H, firLights, paintFir, seeded, type Fir } from './firTree';
 import { mood } from './mood';
+import { phone } from '../device';
 
 /**
  * Christmas in Smetlede (Yoshi), from the first Sunday of Advent until Epiphany (world/season.ts): strings of warm
@@ -170,6 +172,8 @@ export class Christmas {
   private market: Market | null = null;
   /** The stalls as they are from close by (world/marketFine.ts), asked for in the same way */
   private stalls: MarketFine | 'asked' | null = null;
+  /** What is heard of it (world/marketSounds.ts), asked for as you first come near, never on a phone */
+  private sounds: MarketSounds | 'asked' | null = null;
   private marketWanted = true;
   private marketSolid = false;
   private built = false;
@@ -324,6 +328,11 @@ export class Christmas {
         const ground = ring ? Math.min(...ring.map(([rx, rz]) => this.groundAt(rx, rz))) : 0;
         this.world.setMoving(key, ring, ground - 0.3, ground + 3.2);
       });
+    }
+    if (this.sounds && this.sounds !== 'asked') this.sounds.update(dt, camera.position, market);
+    else if (market && !phone && !this.sounds && Math.hypot(camera.position.x - TREE_AT.x, camera.position.z - TREE_AT.z) < 60) {
+      this.sounds = 'asked';
+      void import('./marketSounds').then(({ MarketSounds }) => (this.sounds = new MarketSounds()));
     }
     if (!on) return;
     // Lit at night, at dusk and on dull or wet days; barely by day.

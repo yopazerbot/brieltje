@@ -102,6 +102,7 @@ export class MarketPeople {
   private rigs: (HandRig | null)[];
   private states = new Map<number, State>();
   private slot = 0;
+  private guests = 0;
   private clock = 0;
   private T = 0;
   private dt = 0;
@@ -127,7 +128,7 @@ export class MarketPeople {
     this.dt = dt;
     this.clock += dt;
     this.me = me;
-    this.slot = 0;
+    this.slot = this.guests = stands.mugs.length = 0;
     this.pool.begin();
     for (const s of this.served) (s.s = -1), (s.who = -1);
     for (const d of this.rounds) {
@@ -165,7 +166,7 @@ export class MarketPeople {
     const things: [Thing | null, Thing | null] = [null, null];
     let left = 1, turn = 0;
     if (m.sells !== undefined) left = this.seller(v, m.sells, w, things, st, head);
-    else [left, turn] = this.guest(v, i, h, umbrella, w, things, st, head);
+    else this.guests++, ([left, turn] = this.guest(v, i, h, umbrella, w, things, st, head));
     this.ease(st, w);
     const row = this.hands.pose(rig, this.slot++, a, b, mix, st.now, real ? REAL_HAND : LIGHT_HAND);
     for (const side of [0, 1] as const) {
@@ -177,6 +178,7 @@ export class MarketPeople {
   }
 
   end(): void {
+    stands.guests = this.guests;
     this.hands.done();
     this.pool.end();
   }
@@ -270,6 +272,7 @@ export class MarketPeople {
     let turn = 0, both = 0;
     if (thing) {
       things[side] = thing;
+      if (thing === 'mug' && !moving && d.bite < 0) stands.mugs.push(v.x, head.y - 0.4 * v.scale, v.z);
       this.carry(g, side, thing, h, moving ? -1 : d.bite, d.left);
       if (thing === 'cone' && free && d.bite >= 0 && !moving) {
         // One out of the cone, between two fingers.
@@ -376,6 +379,7 @@ export class MarketPeople {
     if (who.two && s > ORDER.takes) s = Math.min(s - 2.1, ORDER.takes + 1.4); // the friend's, right after
     const t = this.T + v.def.seed % 50;
     const serving = s >= 0 && s < ORDER.takes + 1.4 && who.item > 0;
+    (stands.work[stall].t = t), (stands.work[stall].s = serving ? s : -1);
     [this.choco, this.waffles, this.bollen, this.candles][stall].call(this, j, t, serving ? s : -1, who.item);
     // From the chalet's frame to theirs: they stand INSIDE of its front, facing out of it.
     j.hands.forEach((g, i) => {
