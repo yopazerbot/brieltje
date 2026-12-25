@@ -378,8 +378,8 @@ async function soloAfterwards(b) {
   await b.waitFor('!briel.zombiesSolo.state()', 40000).catch(() => bad.push('the game did not end after you went down'));
   const end = await state();
   const home = zombiesStart('house');
-  // Zombies over: every gun again (alone the bazooka too).
-  const allGuns = 'bazooka+pistol+rifle+shotgun+sniper';
+  // Zombies over: every gun again (alone the bazooka too), as at the start (shared/loadout.mjs).
+  const allGuns = 'bazooka+laser+pistol+rifle+shotgun+sniper';
   const ownedNow = () => b.evaluate('[...briel.weapon.owned].sort().join("+")', false);
   if ((await ownedNow()) !== allGuns) bad.push(`after the game the guns in hand are ${await ownedNow()}, not ${allGuns}`);
   if (!end.alive) bad.push('still down after the end');
