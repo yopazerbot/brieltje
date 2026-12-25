@@ -17,7 +17,7 @@ import { leafy } from './leaves';
 import { treeCrown, treeTrunk } from './vegetation';
 import { spaceTrees } from './treeSpacing';
 import { bakeStandIns } from './groundShade';
-import { cardCrown, cardTrunk, crownFit, FORK, HEIGHT, Kind, KINDS, splitWood, spotHash, TOP, TRUNK_OF, TRUNKS, treeKind, VARIANTS } from './cardTrees';
+import { cardCrown, cardTrunk, crownFit, Kind, KINDS, splitWood, spotHash, TRUNK_OF, TRUNKS, treeKind, treeStands, VARIANTS } from './cardTrees';
 import { hedgeCardPieces } from './hedgeCards';
 import { potPieces, type DoorPot } from './doorPots';
 import { gateGeometry, gateMaterial, strandMaterial } from './pastureFence';
@@ -1077,32 +1077,14 @@ function buildCardTrees(trees: Surroundings['trees'], share: Map<Surroundings['t
   };
   const crowns = new Map<string, THREE.Matrix4[]>();
   const trunkAt: THREE.Matrix4[][] = Array.from({ length: TRUNKS }, () => []);
-  const up = new THREE.Vector3(0, 1, 0);
-  const axis = new THREE.Vector3();
-  const turn = new THREE.Quaternion();
-  const lean = new THREE.Quaternion();
-  const middle = new THREE.Vector3();
   for (const t of trees) {
     const wood = inWood(t.x, t.z);
     const kind = treeKind(t, wood);
     const variant = Math.floor(spotHash(t.x, t.z, 5) * VARIANTS[kind]) % VARIANTS[kind];
     const crownR = Math.min(7, Math.max(t.r, t.h * 0.26)) * (share.get(t) ?? 1);
-    const fit = crownFit(kind, t, crownR, wood);
-    const stretch = fit.half / HEIGHT[kind];
-    turn.setFromAxisAngle(up, (t.x * 7.3 + t.z * 3.1) % (Math.PI * 2));
-    // Upright kinds (spruce, poplar) lean less than the spreading ones.
-    const tilt = (spotHash(t.x, t.z, 3) - 0.5) * (kind === Kind.Spruce || kind === Kind.Poplar ? 0.05 : 0.14);
-    lean.setFromAxisAngle(axis.set(Math.cos(spotHash(t.x, t.z, 4) * 6.283), 0, Math.sin(spotHash(t.x, t.z, 4) * 6.283)), tilt).multiply(turn);
-    const fork = fit.middle + FORK[kind] * stretch;
-    // The crown turns about the top of the trunk.
-    middle.set(0, -FORK[kind] * stretch, 0).applyQuaternion(lean).add(new THREE.Vector3(t.x, t.y + fork, t.z));
-    const size = new THREE.Vector3(fit.radius * (0.9 + 0.2 * spotHash(t.x, t.z, 1)), stretch * (0.94 + 0.12 * spotHash(t.x, t.z, 6)), fit.radius * (0.9 + 0.2 * spotHash(t.x, t.z, 2)));
-    crownsAt(crowns, `${kind}|${variant}`, new THREE.Matrix4().compose(middle.clone(), lean.clone(), size));
-    // The trunk as thick at its top as the stem that carries on in the crown (world/cardTrees.ts TOP; a trunk is 0.065
-    // there), so the two meet without a step; a spruce's as it was, which the tree huts are built round (tools/tree_huts.py).
-    const usual = Math.max(1, t.h / 6.5) * (kind === Kind.Birch ? 0.7 : kind === Kind.Broad || kind === Kind.Fruit ? 1 : 0.85);
-    const girth = kind === Kind.Spruce ? usual : (fit.radius * TOP[kind]) / 0.065;
-    trunkAt[TRUNK_OF[kind]].push(new THREE.Matrix4().compose(new THREE.Vector3(t.x, t.y, t.z), turn.clone(), new THREE.Vector3(girth, Math.max(0.5, fork + 0.05), girth)));
+    const { crown, trunk } = treeStands(t, kind, crownFit(kind, t, crownR, wood));
+    crownsAt(crowns, `${kind}|${variant}`, crown);
+    trunkAt[TRUNK_OF[kind]].push(trunk);
   }
   const out: Piece[] = [];
   /** A crown's wood, the thick and the thin each as it is drawn (world/cardTrees.ts splitWood). */

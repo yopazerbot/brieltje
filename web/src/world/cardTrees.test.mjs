@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { registerHooks } from 'node:module';
 
 registerHooks({ // the modules import each other without extensions, as Vite has them: add .ts here
@@ -8,7 +9,8 @@ registerHooks({ // the modules import each other without extensions, as Vite has
     return next(specifier, context);
   },
 });
-const { CAFE_WOOD, cardCrown, cardTrunk, columnConifer, COLUMN_HEIGHT, crownFit, FINE, HEIGHT, Kind, KINDS, splitWood, TRUNKS, treeKind, VARIANTS } = await import('./cardTrees.ts');
+const { CAFE_WOOD, cardCrown, cardTrunk, columnConifer, COLUMN_HEIGHT, crownFit, FINE, HEIGHT, Kind, KINDS, splitWood, TRUNKS, treeKind, treeStands, VARIANTS } = await import('./cardTrees.ts');
+const { Vector3 } = await import('three');
 
 const finite = (g, name) => [...g.getAttribute(name).array].every(Number.isFinite);
 
@@ -119,4 +121,29 @@ test('a crown fits its tree: its top near the tree top, a poplar narrow, a spruc
   assert.ok(crownFit(Kind.Poplar, { x: 0, z: 0, h: 25, r: 4.5 }, 6.5, false).radius < 3.3);
   const spruce = crownFit(Kind.Spruce, { x: 0, z: 0, h: 25, r: 4.5 }, 6.5, true);
   assert.ok(spruce.middle - spruce.half > 8, 'a spruce in a wood loses its low branches');
+});
+
+test('the crown\'s stem starts inside its trunk, whatever the tree: never sky between the two', () => {
+  // How far down the stem reaches in each crown, near and far, and how far the trunk's top bends off its middle.
+  const down = Array.from({ length: KINDS }, (_, kind) => Math.max(...Array.from({ length: VARIANTS[kind] }, (_, v) => [false, true].map((far) => {
+    const at = cardCrown(kind, v, far).branches?.getAttribute('position');
+    let low = Infinity;
+    for (let i = 0; i < (at?.count ?? 0); i++) if (Math.hypot(at.getX(i), at.getZ(i)) < 0.12) low = Math.min(low, at.getY(i));
+    return Number.isFinite(low) ? low : -Infinity;
+  })).flat()));
+  assert.ok(down.every(Number.isFinite), String(down));
+  const read = (f) => JSON.parse(readFileSync(new URL(`../data/${f}`, import.meta.url), 'utf8'));
+  const trees = [...read('village.json').trees, ...read('house_shell.json').surroundings.trees];
+  const open = [];
+  const [stem, top] = [new Vector3(), new Vector3()];
+  for (const t of trees) for (const wood of [false, true]) {
+    const kind = treeKind(t, wood);
+    const { crown, trunk } = treeStands(t, kind, crownFit(kind, t, Math.min(7, Math.max(t.r, t.h * 0.26)), wood));
+    stem.set(0, down[kind], 0).applyMatrix4(crown);
+    top.set(0, 1, 0).applyMatrix4(trunk);
+    const girth = 0.065 * trunk.elements[0] / Math.cos(Math.atan2(trunk.elements[2], trunk.elements[0]));
+    if (stem.y > top.y - 0.03 || Math.hypot(stem.x - top.x, stem.z - top.z) > Math.abs(girth)) open.push([kind, t.x, t.z, +(stem.y - top.y).toFixed(2)]);
+  }
+  assert.ok(trees.length > 4000, `${trees.length} trees`);
+  assert.deepEqual(open.slice(0, 5), [], `${open.length} trees in two pieces`);
 });

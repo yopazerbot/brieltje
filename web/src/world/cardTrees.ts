@@ -814,3 +814,27 @@ export function crownFit(kind: Kind, t: TreeSpot, crownR: number, wood: boolean)
   radius = Math.min(radius, kind === Kind.Spruce ? Math.max(crownR * 1.15, Math.min(t.h * 0.165, crownR * 2.2)) : crownR * 1.15);
   return { middle: t.h - half, radius, half };
 }
+
+/**
+ * How a tree stands: its crown and its trunk (cardTrunk), of `t` with its foot at height `t.y`. Each turned its own way, a
+ * little leaning, a little wider, narrower, taller or lower than the next. The crown turns about the top of its trunk, and
+ * the trunk is measured by the crown as it is stretched here: before, by the crown as it was meant, and a tall birch or
+ * poplar whose crown came out lower stood in two pieces, with the sky between them.
+ */
+export function treeStands(t: TreeSpot & { y: number }, kind: Kind, fit: ReturnType<typeof crownFit>): { crown: THREE.Matrix4; trunk: THREE.Matrix4 } {
+  const turn = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), (t.x * 7.3 + t.z * 3.1) % (Math.PI * 2));
+  // Upright kinds (spruce, poplar) lean less than the spreading ones.
+  const tilt = (spotHash(t.x, t.z, 3) - 0.5) * (kind === Kind.Spruce || kind === Kind.Poplar ? 0.05 : 0.14);
+  const to = spotHash(t.x, t.z, 4) * 6.283;
+  const lean = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(Math.cos(to), 0, Math.sin(to)), tilt).multiply(turn);
+  const size = new THREE.Vector3(fit.radius * (0.9 + 0.2 * spotHash(t.x, t.z, 1)), (fit.half / HEIGHT[kind]) * (0.94 + 0.12 * spotHash(t.x, t.z, 6)), fit.radius * (0.9 + 0.2 * spotHash(t.x, t.z, 2)));
+  const fork = fit.middle + FORK[kind] * size.y;
+  const middle = new THREE.Vector3(0, -FORK[kind] * size.y, 0).applyQuaternion(lean).add(new THREE.Vector3(t.x, t.y + fork, t.z));
+  // The trunk as thick at its top as the stem that carries on in the crown (TOP; a trunk is 0.065 there), so the two meet
+  // without a step; a spruce's as it was, which the tree huts are built round (tools/tree_huts.py).
+  const girth = kind === Kind.Spruce ? Math.max(1, t.h / 6.5) * 0.85 : (fit.radius * TOP[kind]) / 0.065;
+  return {
+    crown: new THREE.Matrix4().compose(middle, lean, size),
+    trunk: new THREE.Matrix4().compose(new THREE.Vector3(t.x, t.y, t.z), turn, new THREE.Vector3(girth, Math.max(0.5, fork + 0.05), girth)),
+  };
+}
