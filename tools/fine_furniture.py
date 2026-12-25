@@ -186,7 +186,8 @@ def chair(k, w, d, h):
     # The frame: a hoop under the seat into the front legs, the back legs on up behind the shell.
     for s in (-1, 1):
         bent(k, [(s * 0.222, 0.0, -0.262), (s * 0.2, 0.33, -0.212), (s * 0.19, 0.383, -0.19), (s * 0.184, 0.391, -0.14), (s * 0.19, 0.391, 0.08), (s * 0.196, 0.393, 0.176)], 0.0098, c, 5, 9)
-        bent(k, [(s * 0.228, 0.0, 0.263), (s * 0.2, 0.36, 0.196), (s * 0.186, 0.5, 0.205), (s * 0.168, 0.655, 0.237)], 0.0098, c, 5, 9)
+        bent(k, [(s * 0.228, 0.0, 0.263), (s * 0.2, 0.36, 0.196), (s * 0.182, 0.5, 0.203), (s * 0.1545, 0.655, 0.2185)], 0.0098, c, 5, 9)
+        k.ball(0.0098, c, s * 0.1545, 0.655, 0.2185, 9, 6)                                              # its end is screwed to the shell
         k.lathe([(0, 0), (0.0125, 0), (0.0125, 0.012), (0.009, 0.014)], "rubber", 9, s * 0.2215, -0.2612)
         k.lathe([(0, 0), (0.0125, 0), (0.0125, 0.012), (0.009, 0.014)], "rubber", 9, s * 0.2275, 0.2622)
     dowel(k, (-0.19, 0.391, -0.1), (0.19, 0.391, -0.1), 0.008, c, 7)
@@ -251,7 +252,7 @@ def lsofa(k, w, d, h):
     for x, y, z, turn, tilt, roll, size, m2, s in ((x0 + 0.36, 0.625, zb - back - 0.1, 9, 21, 4, 0.48, "cloth_mist", 3), (x0 + 0.66, 0.6, zb - back - 0.15, -11, 26, -5, 0.42, "knit_sage", 5), (a - 0.33, 0.625, zb - back - 0.1, -7, 20, -3, 0.5, "cloth_mist", 7)):
         with k.at(x, y, z, turn=turn, tilt=tilt, roll=roll):
             pillow(k, size, size * 0.95, 0.17, m2, 10, seed=s)
-    T.blanket(k, (a - chaise + 0.12, a - 0.16), (zf - 0.006, 0.438, 0.43), 0.6, "knit_grey", hang=0.24)
+    T.blanket(k, (a - chaise + 0.12, a - 0.16), (zf - 0.006, 0.447, 0.43), 0.6, "knit_grey", hang=0.24)
 
 
 def pouf(k, w, d, h):
@@ -278,13 +279,17 @@ def roundcoffee(k, w, d, h):
         k.ball(0.0078, m, x, h - 0.012, z, 10, 6)
         dowel(k, (x, 0.2, z), (x * 0.94, 0.2, z * 0.94), 0.005, m, 7)
     k.lathe([(0, 0.196), (R - 0.028, 0.196), (R - 0.02, 0.2), (R - 0.018, 0.222), (R - 0.0215, 0.222), (R - 0.025, 0.203), (0, 0.202)], m, 56, hard=0.7)
-    with k.at(-0.075, 0, 0.03):
+    # The top lies on the hoop at one side and on two bars from hoop to hoop.
+    for z in (-0.095, 0.165):
+        x = math.sqrt(R * R - z * z)
+        dowel(k, (-x, h - 0.0242, z), (x, h - 0.0242, z), 0.0052, m, 8)
+    with k.at(-0.098, 0, 0.0392):
         k.lathe([(0, h - 0.019), (0.276, h - 0.019), (0.28, h - 0.016), (0.28, h - 0.003), (0.277, h), (0, h)], "emperador", 56, hard=0.8)
     with k.at(-0.13, h, 0.06, turn=24):
         T.books_flat(k, 2, 0.27, 0.2, seed=12)
     with k.at(0.03, h, -0.07):
         T.bowl(k, 0.075, 0.045, "ceramic_sand")
-    with k.at(0.17, 0.203, -0.12, turn=-30):
+    with k.at(0.17, 0.2045, -0.12, turn=-30):
         T.books_flat(k, 1, 0.28, 0.21, seed=3)
 
 
@@ -615,8 +620,10 @@ def desk(k, w, d, h):
     k.box(-w / 2, w / 2, h - 0.03, h, -d / 2, d / 2, "walnut_box", r=0.003, grain="x")
     for s in (-1, 1):
         x = s * (w / 2 - 0.11)
-        k.sweep(curve([(x, h - 0.031, -d / 2 + 0.07), (x, 0.04, -d / 2 + 0.07), (x, 0.012, -d / 2 + 0.075), (x, 0.008, -d / 2 + 0.11), (x, 0.008, 0), (x, 0.008, d / 2 - 0.11), (x, 0.012, d / 2 - 0.075), (x, 0.04, d / 2 - 0.07), (x, h - 0.031, d / 2 - 0.07)], 3), (0.006, 0.016), "chrome", "rect", worn=0.002, up=(1, 0, 0))
-    k.box(-w / 2 + 0.13, w / 2 - 0.13, h - 0.36, h - 0.06, d / 2 - 0.078, d / 2 - 0.062, "walnut_box", r=0.002, grain="x")
+        r, lo, z = 0.024, 0.0065, d / 2 - 0.07                                      # one flat bar: down, over the floor, up again
+        bend = [(r - r * math.cos(a), lo + r - r * math.sin(a)) for a in np.linspace(0, math.pi / 2, 6)]
+        k.sweep([(x, h - 0.031, -z), *[(x, y, -z + q) for q, y in bend], *[(x, y, z - q) for q, y in bend[::-1]], (x, h - 0.031, z)], (0.016, 0.006), "chrome", "rect", worn=0.002, up=(1, 0, 0))
+    k.box(-w / 2 + 0.13, w / 2 - 0.13, h - 0.36, h - 0.0302, d / 2 - 0.078, d / 2 - 0.062, "walnut_box", r=0.002, grain="x")
     k.box(-0.3, 0.3, h - 0.09, h - 0.031, -d / 2 + 0.06, d / 2 - 0.1, "walnut_box", r=0.002)
     k.box(-0.3, 0.3, h - 0.092, h - 0.031, -d / 2 + 0.04, -d / 2 + 0.058, "walnut_box", r=0.002)
     # A laptop half open, a notebook, a cup of pencils.

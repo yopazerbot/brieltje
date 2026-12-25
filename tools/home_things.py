@@ -289,12 +289,14 @@ def blanket(k, xs, edge, long, mat, hang=0.27, seed=3):
         skew = 0.05 * math.sin(3 * u + 1)
         s += skew * (1 if v > 0.5 else -0.4)
         lift = 0.012 + 0.012 * f(x, s) + 0.009 * math.sin(u * 19 + 1.5 * s)
+        if s <= 0.05:
+            lift = max(0.007, lift)                             # over the edge it stays before the seat's front, which came through it
         if s > 0.05:
             return x, top + lift + 0.012 * math.sin(math.pi * min(1, s / 0.9)), z0 + s
         if s > -0.05:
             a = (0.05 - s) / 0.1 * math.pi / 2
             return x, top - 0.055 + (0.055 + lift) * math.cos(a), z0 + 0.055 - (0.055 + lift) * math.sin(a)
-        return x, top - 0.055 + s + 0.05, z0 - lift - 0.006 * math.sin(u * 23)
+        return x, top - 0.055 + s + 0.05, z0 - max(0.007, lift + 0.006 * math.sin(u * 23))
     k.sheet(at, 16, n, mat, both=True)
 
 
@@ -534,6 +536,8 @@ def table_lamp(k, mat="ceramic_sand", h=0.46, w=1.0):
     side = curve([(0.052, 0.0, 0), (0.078, 0.032, 0), (0.088, 0.08, 0), (0.073, 0.14, 0), (0.036, 0.19, 0), (0.017, 0.215, 0), (0.012, 0.25, 0)], 4)
     k.lathe([(0, 0), *[(x, y) for x, y, _ in side], (0, 0.25)], mat, 32, hard=1.0)
     shade(k, 0, h - 0.2, 0, 0.09, 0.145, 0.2)
+    if h > 0.3:
+        dowel(k, (0, 0.245, 0), (0, h - 0.019, 0), 0.0035, "steel", 7)                 # what carries the shade
     k.lamp("shade", 0, h - 0.1, 0, w=0.6 * w)
 
 
@@ -1291,6 +1295,9 @@ def basket(k, w=0.36, d=0.26, h=0.2, mat="wicker", fill=None):
 def washing_machine(k, dryer=False, h=0.85, w=0.6, d=0.6):
     """A washing machine against the wall: a round door, a dial, a drawer."""
     k.box(-w / 2 + 0.002, w / 2 - 0.002, 0.012, h, -d, -0.01, "matt_white", r=0.006)
+    for x in (-w / 2 + 0.06, w / 2 - 0.06):
+        for z in (-d + 0.06, -0.07):
+            k.lathe([(0, 0), (0.022, 0), (0.022, 0.008), (0.014, 0.0125), (0, 0.0125)], "plastic_black", 14, x, z, hard=0.7)      # its feet
     z = -d
     k.box(-w / 2 + 0.004, w / 2 - 0.004, h - 0.125, h - 0.122, z - 0.0006, z + 0.002, "gap", r=0)
     if not dryer:

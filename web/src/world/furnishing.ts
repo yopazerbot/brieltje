@@ -463,7 +463,9 @@ function parts(id: string, [w, d, h]: [number, number, number]): Part[] {
     case 'chair': {
       // The dining chair: a boucle shell on thin cream steel legs (tools/interior.py).
       const shell = model('ShellChair');
-      if (shell) return shell;
+      // Its legs ended 2 cm under the shell, which curves up there: a stub on each goes into it.
+      const stub = (x: number, z: number) => coloured(new THREE.CylinderGeometry(0.0085, 0.0085, 0.045, 3, 1, true).translate(x, 0.415, z), C.lacquer);
+      if (shell) return [...shell, stub(0.19, 0.19), stub(-0.19, 0.19), stub(0.182, -0.17), stub(-0.182, -0.17)];
       return [box(w - 0.06, d - 0.08, 0.06, 0, 0.41, 0.0, C.boucle), box(w - 0.06, 0.05, 0.36, 0, 0.44, -d / 2 + 0.04, C.boucle), ...legs(w - 0.08, d - 0.08, 0.41, 0.018, 0.02, C.lacquer)];
     }
     case 'terracechair': {
@@ -474,7 +476,8 @@ function parts(id: string, [w, d, h]: [number, number, number]): Part[] {
     }
     case 'officechair': {
       const aeron = model('aeron');
-      if (aeron) return aeron;
+      // Its seat hung 4 cm over what it tilts on: two bars under it, from rim to rim.
+      if (aeron) return [...aeron, ...[0.03, -0.1].map((z) => box(0.47, 0.036, 0.036, 0, 0.404, z, C.black))];
       return [
         box(0.5, 0.5, 0.08, 0, 0.46, 0, C.black), box(0.46, 0.06, 0.55, 0, 0.55, -0.22, C.black),
         cyl(0.03, 0.03, 0.4, 0, 0.06, 0, C.metal), box(0.6, 0.05, 0.05, 0, 0.03, 0, C.black), box(0.05, 0.6, 0.05, 0, 0.03, 0, C.black),
@@ -770,7 +773,7 @@ function parts(id: string, [w, d, h]: [number, number, number]): Part[] {
       ];
       // Pencil pots and a sheet of paper on top, books and magazines on the shelves.
       const pencils = ['#d23b3b', '#3b6fd2', '#f2c14e', '#3f9b5a', '#e07b39'];
-      for (const x of [-0.45, 0.65]) {
+      for (const x of w > 1.6 ? [-0.45, 0.65] : [0.33]) { // on a short desk one pot: the others stood beside it
         p.push(cyl(0.035, 0.035, 0.09, x, h, -0.1, '#e9e5dc', 14));
         pencils.forEach((c, k) => p.push(cyl(0.004, 0.004, 0.16, x + Math.cos(k * 1.3) * 0.018, h + 0.01, -0.1 + Math.sin(k * 1.3) * 0.018, c, 5)));
       }
@@ -1189,7 +1192,7 @@ function extras(id: string, [w, d, h]: [number, number, number]): Extra[] {
     case 'smartbike': // faces the rider (towards -z)
       return [{ show: 'ride', w: 0.94, h: 0.54, x: 0, y: 1.24, z: 0.761, ry: Math.PI }];
     case 'tvunit':
-      return [{ show: 'off', w: 1.645, h: 0.94, x: 0, y: 1.2, z: -d / 2 - 0.029 + 0.0605 }];
+      return [{ show: 'off', w: 1.645, h: 0.94, x: 0, y: 1.2, z: -d / 2 - 0.029 + 0.062 }];
     case 'desksetup':
       return [
         { show: 'desktop', w: 0.79, h: 0.34, x: -0.12, y: 0.75 + 0.335, z: -0.189 },
