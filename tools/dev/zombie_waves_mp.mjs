@@ -76,6 +76,18 @@ const sort = (b) => b.evaluate('briel.zombies.states().map((z) => z.kind).join("
 const fog = (b) => b.evaluate('briel.three.scene.fog.density');
 const toast = (b) => b.evaluate("document.getElementById('toast')?.textContent ?? ''");
 const downAt = (b) => b.evaluate("[...document.querySelectorAll('.tactical-markers span.down')].map((e) => e.textContent).join('|')");
+/** The fog of both pages once it `fits`, or as it is after `secs`: a page on a busy PC draws a few pictures a second, and the haze moves with those. */
+const fogs = async (fits, secs = 40) => {
+  let now = [];
+  for (let i = 0; i < secs * 2; i++) {
+    now = [await fog(alice), await fog(bob)];
+    if (now.every(fits)) break;
+    await sleep(500);
+  }
+  return { alice: now[0], bob: now[1] };
+};
+/** Whether the Zombies game still runs, as Alice's page has it. */
+const playing = () => alice.evaluate('!!briel.games.view?.zombies');
 try {
   admin({ t: 'mode', kind: 'zombies', place: 'church' });
   await sleep(4000);
@@ -98,14 +110,22 @@ try {
   admin({ t: 'zwave', wave: 9 });
   await sleep(1200);
   for (const who of ['alice', 'bob']) ok(`${who}: the fog wave's name`, /Fog closes in/.test(await toast(pages[who])), await toast(pages[who]));
-  await sleep(8000);
-  for (const who of ['alice', 'bob']) ok(`${who}: the haze has closed in`, (await fog(pages[who])) > 0.05, String(await fog(pages[who])));
+  const thick = await fogs((f) => f > 0.05);
+  for (const who of ['alice', 'bob']) ok(`${who}: the haze has closed in`, thick[who] > 0.05, String(thick[who]));
   await shot(alice, 'fog_alice.png');
   await shot(bob, 'fog_bob.png');
   let down = '';
   let who = 'alice';
   for (let i = 0; i < Number(o.secs) * 2 && !down; i++) {
     await sleep(500);
+    if (!(await playing())) {
+      // Both went down between two looks (a busy PC): the game is lost and over. Once more.
+      console.log('both down at once: the game starts again');
+      admin({ t: 'mode', kind: 'zombies', place: 'church' });
+      await sleep(9000);
+      admin({ t: 'zwave', wave: 9 });
+      continue;
+    }
     who = (await alice.evaluate('briel.combat.alive')) ? 'alice' : 'bob'; // whoever is still up looks
     down = await downAt(pages[who]);
   }
@@ -117,8 +137,9 @@ try {
   for (const who of ['alice', 'bob']) ok(`${who}: the rush's name`, /A rush!/.test(await toast(pages[who])), await toast(pages[who]));
   console.log('state', await alice.evaluate("JSON.stringify([briel.games.view.phase, briel.games.view.zombies?.wave, briel.games.view.zombies?.sort, briel.games.view.zombies?.down])"));
   ok('both are up again', (await downAt(alice)) === '' && (await alice.evaluate('briel.combat.alive')) && (await bob.evaluate('briel.combat.alive')));
-  await sleep(9000);
-  for (const who of ['alice', 'bob']) ok(`${who}: the fog has lifted`, (await fog(pages[who])) < 0.02, String(await fog(pages[who])));
+  await sleep(3000);
+  const thin = await fogs((f) => f < 0.02);
+  for (const who of ['alice', 'bob']) ok(`${who}: the fog has lifted`, thin[who] < 0.02, String(thin[who]));
   const kinds = await sort(alice);
   ok('only runners in the rush', kinds.length > 0 && /^1+$/.test(kinds), kinds);
   await shot(alice, 'rush_alice.png');
