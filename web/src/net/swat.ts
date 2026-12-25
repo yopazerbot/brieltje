@@ -272,6 +272,15 @@ const PORT = { round: 0.8, up: 0.55, aside: -0.08, down: 0.25, ahead: 0.25, twis
  * horse's neck. `clear` m higher while the leg swings over the saddle.
  */
 const MOUNT_GUN = { long: [0.19, -0.04, 0.13], up: 1.12, out: 0.6, pistol: [0.2, 0.05, 0.2], low: 0.3, clear: 0.12 };
+/**
+ * The reins in a rider's hands (world/reins.ts), as a rider is taught to hold them: two fists a hand's width apart low over
+ * the withers, the thumbs up and their tops a little in, the knuckles ahead and a little down, in line with the forearm and
+ * the horse's mouth. m from the saddle's deepest point: `ahead` and `up`, `apart` to each side (`one`: both reins in the
+ * left hand); `along` the way the hand points (in, down, ahead), `tops` how far the tops lean in; `out`: the rein's middle out of
+ * the palm. They give with the neck's nod, `give` m a radian, so the mouth isn't pulled. Someone behind the rider has the
+ * hands at the rider's sides instead (`behind`: ahead, up, apart).
+ */
+const REINS = { ahead: 0.33, up: 0.15, apart: 0.055, one: 0.02, along: [0.2, -0.3, 0.93], tops: 0.3, out: 0.02, give: 0.35, behind: [0.32, 0.2, 0.19] };
 /** The chest turned aside behind a long gun, so that the left arm reaches (rad; the shotgun's pump lies furthest out). The head turns back, `neck` of it in the neck: the eyes stay on the mark. */
 const ASIDE = { gun: 0.55, shotgun: 0.85, neck: 0.5 };
 /**
@@ -1765,13 +1774,34 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
   };
   /** A hand on the reins: low in front of the saddle's pommel, further up the neck at the gallop and over a jump (`s`: -1 left, 1 right). */
   let onto: RiderFeel | null = null; // the horse under them, this frame
-  const toReins = (arm: (typeof armList)[number], s: number, w: number) => {
+  const rein = newBar();
+  const toReins = (arm: (typeof armList)[number], s: number, w: number, one = false, has = w) => {
     worldPos(arm.wrist, v);
-    worldPos(root, target).addScaledVector(UP, SEAT_HIP + 0.17 - 0.03 * seatGallop).addScaledVector(fwd, 0.25 + 0.08 * seatGallop + 0.12 * seatAir).addScaledVector(right, s * 0.08);
-    if (onto?.pommel && onto.holds) target.lerp(_c.copy(onto.pommel).addScaledVector(right, s * 0.07), onto.holds); // getting on or off: on the saddle
+    worldPos(root, rein.at).addScaledVector(UP, SEAT_HIP + REINS.up - 0.03 * seatGallop).addScaledVector(fwd, REINS.ahead + 0.08 * seatGallop + 0.12 * seatAir + REINS.give * (onto?.nod ?? 0));
+    rein.at.addScaledVector(right, s * (one ? REINS.one : REINS.apart));
+    if (onto?.behind) worldPos(root, rein.at).addScaledVector(UP, SEAT_HIP + REINS.behind[1]).addScaledVector(fwd, REINS.behind[0]).addScaledVector(right, s * REINS.behind[2]);
+    rein.along.copy(fwd).multiplyScalar(REINS.along[2]).addScaledVector(UP, REINS.along[1]).addScaledVector(right, -s * REINS.along[0]);
+    rein.palm.copy(right).multiplyScalar(-s).addScaledVector(UP, -REINS.tops);
+    t.grip.onBar(s < 0 ? 'left' : 'right', rein, target, barTurn, REINS.out);
+    const holds = onto?.pommel ? onto.holds ?? 0 : 0;
+    if (holds) target.lerp(_c.copy(onto!.pommel!).addScaledVector(right, s * 0.07), holds); // getting on or off: on the saddle
     target.lerp(v, 1 - w);
     worldPos(arm.upper, pole).addScaledVector(UP, -0.5).addScaledVector(right, s * 0.25).addScaledVector(fwd, -0.2);
     reach(arm.upper, arm.lower, arm.wrist, target, pole);
+    barFree.copy(arm.wrist.quaternion);
+    alignHand(arm.wrist, barTurn, noTurn);
+    arm.wrist.quaternion.slerp(barFree, 1 - w * (1 - holds));
+    const held = onto?.reins;
+    if (!held || has < 0.95) return;
+    // Say where the rein is, in the hand as it came to be (a short arm stops before).
+    rein.at.add(worldPos(arm.wrist, _c)).sub(target);
+    rein.palm.crossVectors(rein.along, rein.palm).multiplyScalar(s < 0 ? -1 : 1).normalize();
+    for (const i of one ? [0, 1] : [s < 0 ? 0 : 1]) {
+      held.at[i].copy(rein.at).addScaledVector(right, one ? (i ? 0.008 : -0.008) : 0);
+      held.up[i].copy(rein.palm);
+    }
+    held.one = one;
+    held.said = one ? 3 : held.said | (s < 0 ? 1 : 2);
   };
 
   const body: Body = {
@@ -3796,7 +3826,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       alignHand(arms.r.wrist, gripFrame, anchors.right.turn);
       // On a horse the left hand has the reins while the right one holds the gun (a pistol always; MOUNT_GUN).
       if (saddle && free > 0.001) {
-        toReins(arms.l, -1, rideW);
+        toReins(arms.l, -1, rideW, true, rideW * free);
         for (const f of fingers) if (f.left) bendFinger(f, 1, rideW * free);
         arms.l.upper.updateMatrixWorld(true);
       }

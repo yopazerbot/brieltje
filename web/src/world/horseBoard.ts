@@ -123,6 +123,7 @@ export function mounted(out: Mounted, seat: HorseSeat, from: Stood, t: number, s
     (h.over ??= [0, 0])[i] = first ? 0 : smooth(0.49, 0.66, u) * (1 - smooth(0.84, 0.99, u));
   }
   // The hands on the saddle's front, until they take the reins.
+  h.reins = u > 0.9 ? r.reins : undefined;
   h.holds = smooth(0.1, 1, step) * smooth(0, 0.14, u) * (1 - smooth(0.76, 1, u));
   h.pommel = beside(seat, side, 0.05, 0.24, seat.y + 0.13, h.pommel ?? new THREE.Vector3());
   return out;

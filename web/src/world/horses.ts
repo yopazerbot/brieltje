@@ -7,6 +7,7 @@ import { sound } from '../sound';
 import type { World } from './collision';
 import { horseModel } from './horseModel';
 import { paintJoints } from './paint';
+import { LiveReins, type ReinHold } from './reins';
 
 /**
  * Three horses in the meadow across the road (our own model, tools/horse.py): a bay, a chestnut
@@ -60,6 +61,11 @@ export interface RiderFeel {
   over?: [number, number];
   holds?: number;
   pommel?: THREE.Vector3;
+  /** The neck's nod about how its gait carries it (rad, down): the hands give with it; and where the hands have the reins, which their figure says (world/reins.ts) */
+  nod?: number;
+  reins?: ReinHold;
+  /** Behind a rider: the hands at the rider's sides */
+  behind?: boolean;
 }
 
 export interface RideInput {
@@ -78,6 +84,7 @@ const HEAD = -1.07;
 const BLEND = 1.5; // s to lower or raise the head
 const SADDLE = 1.64; // m, the deepest point of the seat (the model's Tack), 1 cm ahead of its middle
 const EYE = 0.85; // m above the seat
+const REINS_FAR = 70; // m: further off nobody sees a rein (2 cm wide)
 // The left stirrup iron's tread (the right one mirrored in x), in the horse's frame: measured on horse.glb (tools/horse.py).
 const STIRRUP = new THREE.Vector3(0.325, 0.977, 0.125);
 // Per gait: stride (m), how far the legs swing and the lower legs fold (rad), and each leg's place in the stride (BL, FL, BR, FR).
@@ -110,6 +117,8 @@ interface Horse {
   fidget: number; // seconds to the next ear flick, head shake or snort
   track: Track<null>; // someone else rides it: x, z, yaw, speed, jump from the ticks
   sat?: boolean; // whether someone sat on it as it was last drawn: getting on and off is heard
+  reins?: LiveReins; // in its rider's hands, once it was ridden
+  nod?: number; // the neck's, about how its gait carries it (rad, down)
 }
 
 /** Where a horse is at time t on its walk: walking between spots, or grazing at one (and how far into it). */
@@ -390,7 +399,10 @@ export class Horses {
     const sz = back ? PILLION.z : STIRRUP.z, sy = back ? STIRRUP.y + 0.08 : STIRRUP.y;
     f.stirrups[0].set(STIRRUP.x, sy, sz).applyMatrix4(h.group.matrixWorld);
     f.stirrups[1].set(-STIRRUP.x, sy, sz).applyMatrix4(h.group.matrixWorld);
-    Object.assign(f, { gait: h.gait, trot: h.weights[1], gallop: h.weights[2], speed: h.speed, bounce: h.bounce, pitch: h.group.rotation.x, roll: h.group.rotation.z, jump: h.jump });
+    Object.assign(f, { gait: h.gait, trot: h.weights[1], gallop: h.weights[2], speed: h.speed, bounce: h.bounce, pitch: h.group.rotation.x, roll: h.group.rotation.z, jump: h.jump, nod: h.nod });
+    if (!back && h.joints.Reins) h.reins ??= new LiveReins(h.joints.Reins, h.group);
+    f.reins = back ? undefined : h.reins?.hold;
+    f.behind = back;
     return { x: p.x, y: p.y, z: p.z, yaw: h.yaw, horse: f };
   }
 
@@ -524,6 +536,7 @@ export class Horses {
   private pose(h: Horse, dt: number, now: number, eye: THREE.Vector3): void {
     const v = Math.abs(h.speed);
     const j = h.joints;
+    h.reins?.take();
     const target = gaitWeights(v);
     for (let g = 0; g < 3; g++) h.weights[g] += (target[g] - h.weights[g]) * (1 - Math.exp(-dt * 6));
     const w = h.weights;
@@ -583,6 +596,7 @@ export class Horses {
     // Neck and head: down to the grass while grazing (chewing a little); nodding as it walks, stretched out at a gallop.
     const g = h.grazing * h.grazing * (3 - 2 * h.grazing);
     const nod = moving * (w[0] * Math.sin(h.gait * 2 + 0.5) * 0.05 + w[1] * Math.sin(h.gait * 2) * 0.03 + w[2] * (0.18 + Math.sin(h.gait + 1.2) * 0.1));
+    h.nod = nod - moving * w[2] * 0.18;
     if (j.Neck) j.Neck.rotation.x = g * GRAZE + nod;
     if (j.Reins) j.Reins.visible = g < 0.3; // a rigid piece: it can't follow the head down to the grass
     // Now and then: an ear flicks, the head shakes, a snort.
@@ -595,6 +609,7 @@ export class Horses {
     if (j.Head) j.Head.rotation.set(g * HEAD + (g > 0.9 ? Math.sin(now * 3 + h.state.i) * 0.05 : 0) + moving * w[2] * 0.15, 0, shaking ? Math.sin(now * 25) * 0.15 : 0);
     j.Ear_L?.rotation.set(h.fidget % 4 < 0.4 ? -0.5 : 0, 0, 0);
     j.Ear_R?.rotation.set(-Math.max(0, Math.sin(now * 0.9 + h.state.i)) * 0.25, 0, 0);
+    h.reins?.draw(dt, g * GRAZE + nod, 1 - 0.7 * w[2] * moving, g < 0.3 && h.group.position.distanceToSquared(eye) < REINS_FAR ** 2);
     // The tail: up and streaming at a gallop, a swish now and then.
     j.Tail?.rotation.set(moving * w[2] * 0.6, 0, Math.sin(now * 2.2 + h.state.i) * (Math.sin(now * 0.35 + h.state.i * 2) > 0.6 ? 0.35 : 0.06));
   }
