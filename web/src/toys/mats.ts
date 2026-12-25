@@ -4,7 +4,8 @@ import { MAT, sagAt } from './spring';
 
 /**
  * The trampolines' mats (their frames: world/gardenProps.ts): all in one draw call, each hanging down under whoever is on
- * it (toys/spring.ts `sagAt`, the same shape in the shader) and quivering for a moment after they are gone.
+ * it (toys/spring.ts `sagAt`, the same shape in the shader) and quivering for a moment after they are gone. The mesh holds
+ * only those near enough to be drawn (`rows`), the others cost nothing.
  */
 
 const RINGS = 9;
@@ -68,6 +69,8 @@ export class Mats {
   private attr: THREE.InstancedBufferAttribute;
   private yaw: number[];
   private shown: boolean[];
+  /** The mats drawn, in the mesh's order */
+  private rows: number[] = [];
 
   constructor(private at: { x: number; y: number; z: number; yaw: number }[]) {
     const g = disc();
@@ -98,11 +101,10 @@ export class Mats {
     this.mesh.name = 'trampolineMats';
     this.mesh.userData.material = 'cloth'; // a shot leaves no mark on it (world/effects.ts)
     this.mesh.receiveShadow = this.mesh.castShadow = true;
-    at.forEach((_, i) => this.place(i, true));
-    this.mesh.computeBoundingSphere();
     this.yaw = at.map((p) => p.yaw);
-    this.shown = at.map(() => true);
+    this.shown = at.map(() => false);
     this.sag = at.map(() => ({ px: 0, pz: 0, depth: 0, held: false, t: 9, from: 0 }));
+    this.lay();
   }
 
   /** Someone's feet are on mat `i`, (dx, dz) m from its middle in the world's directions, `depth` m deep; the deepest counts. */
@@ -121,30 +123,41 @@ export class Mats {
     Object.assign(s, { px: (c * dx - n * dz) * 0.95, pz: (n * dx + c * dz) * 0.95, t: 0, from: 0.07 });
   }
 
-  /** Where it lies, or drawn as nothing. */
-  private place(i: number, shown: boolean): void {
-    const p = this.at[i];
-    this.mesh.setMatrixAt(i, shown ? _m.makeRotationY(p.yaw).setPosition(p.x, p.y + MAT.top, p.z) : _m.makeScale(0, 0, 0));
+  /** The ones shown, in the mesh. */
+  private lay(): void {
+    this.rows = this.at.flatMap((_, i) => (this.shown[i] ? [i] : []));
+    this.mesh.count = this.rows.length;
+    this.mesh.visible = this.rows.length > 0;
+    if (!this.rows.length) return;
+    this.rows.forEach((i, row) => {
+      const p = this.at[i];
+      this.mesh.setMatrixAt(row, _m.makeRotationY(p.yaw).setPosition(p.x, p.y + MAT.top, p.z));
+    });
     this.mesh.instanceMatrix.needsUpdate = true;
+    this.mesh.computeBoundingSphere();
   }
 
   /** After everyone's `press` of this frame. `seen`: is this one drawn (near enough, and there on this preset)? */
   update(dt: number, seen: (i: number, at: { x: number; z: number }) => boolean): void {
     let changed = false;
-    for (let i = 0; i < this.sag.length; i++) {
-      const shown = seen(i, this.at[i]);
-      if (shown !== this.shown[i]) this.place(i, (this.shown[i] = shown));
-      const s = this.sag[i];
+    this.at.forEach((p, i) => {
+      const shown = seen(i, p);
+      if (shown !== this.shown[i]) changed = true;
+      this.shown[i] = shown;
+    });
+    if (changed) this.lay();
+    for (const s of this.sag) {
       if (s.held) Object.assign(s, { t: 0, from: Math.max(0.05, Math.min(0.14, s.depth + 0.05)) });
       else if (s.t < 1) {
         s.t += dt;
         s.depth = s.t < 1 ? -s.from * Math.exp(-QUIVER.die * s.t) * Math.sin(QUIVER.w * s.t) : 0;
       } else continue;
       s.held = false;
-      this.attr.setXYZ(i, s.px, s.pz, s.depth);
       changed = true;
     }
-    if (changed) this.attr.needsUpdate = true;
+    if (!changed || !this.rows.length) return;
+    this.rows.forEach((i, row) => this.attr.setXYZ(row, this.sag[i].px, this.sag[i].pz, this.sag[i].depth));
+    this.attr.needsUpdate = true;
   }
 
   /** How far mat `i` hangs down at (dx, dz) from its middle (for the tests in the page). */

@@ -221,6 +221,8 @@ class Bike {
   crank = 0;
   /** The stand: 0 down, 1 folded up */
   fold = 0;
+  /** Its place in the meshes this frame, while it is drawn (Bikes.row) */
+  row = 0;
   rider: string | null = null;
   /** In the game: a village bike once the village has loaded, the others from the start */
   ready: boolean;
@@ -321,7 +323,9 @@ export class Bikes {
   private bikes: Bike[];
   private byId = new Map<string, Bike>();
   private rig: Rig | null = null;
+  /** Its parts, each one mesh for all bikes drawn: those near enough stand in a row from the first (`rows`), the others cost nothing. */
   private meshes: Partial<Record<Part, THREE.InstancedMesh>> = {};
+  private rows: (Bike | null)[] = [];
   private material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.3 });
   // Your figure on the bike you ride (the others' figures are posed by net/avatars.ts from seat()).
   private own: Body | null = null;
@@ -364,6 +368,7 @@ export class Bikes {
         mesh.raycast = () => {};
         for (let i = 0; i < n; i++) mesh.setMatrixAt(i, ZERO);
         if (p === 'FramePaint' || p === 'ForkPaint') for (const k of this.bikes) mesh.setColorAt(k.index, k.paint);
+        mesh.count = 0;
         this.meshes[p] = mesh;
         this.group.add(mesh);
       }
@@ -399,9 +404,8 @@ export class Bikes {
         const spec = FLAG_BIKES[k.id];
         if (!spec) continue;
         k.paint.set((spec.team === 'blue') !== swapped ? BLUE_PAINT : RED_PAINT);
-        for (const p of ['FramePaint', 'ForkPaint'] as const) this.meshes[p]?.setColorAt(k.index, k.paint);
       }
-      for (const p of ['FramePaint', 'ForkPaint'] as const) if (this.meshes[p]?.instanceColor) this.meshes[p]!.instanceColor!.needsUpdate = true;
+      this.rows.length = 0; // painted again as they are drawn
     }
     for (const k of this.bikes) {
       if (!Object.hasOwn(FLAG_BIKES, k.id) && !this.off.has(k.id) && !this.offBefore.has(k.id)) continue;
@@ -863,12 +867,12 @@ export class Bikes {
    */
   update(dt: number, eye: THREE.Vector3): void {
     if (dt > 0) this.clock += Math.min(dt, 0.25);
+    let row = 0; // how many are drawn
     for (const k of this.bikes) {
       const mine = k.id === this.mounted;
       if (!k.ready) {
         this.world.setMoving(k.key, null);
         this.world.setMoving(k.key, null, 0, 0, true);
-        this.hide(k);
         continue;
       }
       // Knocked over: its fall. Together, a guess the server didn't take up within a second (it found no hit, or not yet
@@ -896,12 +900,10 @@ export class Bikes {
       this.feel(k, dt, mine);
       k.shown = !k.away && (k.x - eye.x) ** 2 + (k.z - eye.z) ** 2 < DRAW * DRAW;
       if (k.shown) {
+        this.row(k, row++);
         this.place(k);
         k.noise.update({ x: k.x, y: k.y, z: k.z, speed: Math.abs(k.speed), coasting: !k.pedalling && !!k.rider, tread: k.tread, wet: mood.wet, snow: mood.snow }, dt);
-      } else {
-        this.hide(k);
-        k.noise.stop();
-      }
+      } else k.noise.stop();
       // Its block: ridden, in everyone's way (yours isn't in your own); standing, only in the way of people walking
       // (and of bikes: free), a car knocks it aside; lying, in nobody's way.
       const stands = !k.rider && !k.lie && !k.fall;
@@ -909,7 +911,9 @@ export class Bikes {
       this.world.setMoving(k.key, stands ? k.footprint() : null, k.y, k.y + 1.1, true);
     }
     for (const m of Object.values(this.meshes)) {
-      m.instanceMatrix.needsUpdate = true;
+      m.count = row;
+      m.visible = row > 0;
+      m.instanceMatrix.needsUpdate = row > 0;
     }
     this.poseOwn(dt, eye);
   }
@@ -990,7 +994,7 @@ export class Bikes {
     k.up.set(0, 1, 0).applyQuaternion(_q);
     const rig = this.rig;
     if (!rig) return;
-    const set = (p: Part, m: THREE.Matrix4, i = k.index) => this.meshes[p]?.setMatrixAt(i, m);
+    const set = (p: Part, m: THREE.Matrix4) => this.meshes[p]?.setMatrixAt(k.row, m);
     set('FramePaint', _m.multiplyMatrices(k.matrix, rig.rest.FramePaint));
     set('Frame', _m.multiplyMatrices(k.matrix, rig.rest.Frame));
     // The steering: about the head tube's axis (the part's own y).
@@ -1039,8 +1043,16 @@ export class Bikes {
     return c.v;
   }
 
-  private hide(k: Bike): void {
-    for (const p of PARTS) this.meshes[p]?.setMatrixAt(k.index, ZERO);
+  /** Bike `k` takes place `i` in the meshes this frame, in its own colour. */
+  private row(k: Bike, i: number): void {
+    k.row = i;
+    if (!this.rig || this.rows[i] === k) return;
+    this.rows[i] = k;
+    for (const p of ['FramePaint', 'ForkPaint'] as const) {
+      const mesh = this.meshes[p]!;
+      mesh.setColorAt(i, k.paint);
+      mesh.instanceColor!.needsUpdate = true;
+    }
   }
 
   /** Where a rider's figure goes on bike `k`: hips on the saddle, leaning with it; feet on the pedals, hands on the grips. */

@@ -5,7 +5,8 @@ import { SEAT } from './swingArc';
 
 /**
  * The swings' seats on their ropes (their frames: world/gardenProps.ts): all in one draw call, each at its own angle. An
- * empty one hangs still but for a breath of wind, and goes on swinging a while after you leave it.
+ * empty one hangs still but for a breath of wind, and goes on swinging a while after you leave it. The mesh holds only
+ * those near enough to be drawn.
  */
 
 /** Two seats a frame, this far either side of its middle along the beam (m). */
@@ -40,7 +41,7 @@ export class Seats {
         this.a.push(0);
         this.w.push(0);
         this.held.push(false);
-        this.shown.push(true);
+        this.shown.push(false);
       }
     }
     const L = SEAT.L;
@@ -58,10 +59,7 @@ export class Seats {
     this.mesh.name = 'swingSeats';
     this.mesh.userData.material = 'cloth'; // a shot leaves no mark on what moves (world/effects.ts)
     this.mesh.castShadow = this.mesh.receiveShadow = true;
-    this.place();
-    this.mesh.computeBoundingSphere();
-    const ball = this.mesh.boundingSphere;
-    if (ball) ball.radius += 2;
+    this.lay();
   }
 
   /** Someone sits on seat `i` at angle `a` (towards the frame's +z). */
@@ -79,8 +77,11 @@ export class Seats {
   /** After everyone's `hold` of this frame: the empty ones swing on by themselves. `seen`: is this one drawn? */
   update(dt: number, seen: (i: number, at: SeatAt) => boolean, wind = 0.3): void {
     this.clock += dt;
+    let other = false;
     for (let i = 0; i < this.a.length; i++) {
-      this.shown[i] = seen(i, this.at[i]);
+      const shown = seen(i, this.at[i]);
+      if (shown !== this.shown[i]) other = true;
+      this.shown[i] = shown;
       if (this.held[i]) {
         this.held[i] = false;
         this.w[i] = Math.max(-3, Math.min(3, this.w[i]));
@@ -93,17 +94,27 @@ export class Seats {
         this.a[i] += this.w[i] * h;
       }
     }
+    if (other) this.lay();
+    else this.place();
+  }
+
+  /** Others are shown than before: how many, and the ball they are in (with room to swing). */
+  private lay(): void {
+    this.mesh.count = this.shown.filter(Boolean).length;
+    this.mesh.visible = this.mesh.count > 0;
+    if (!this.mesh.count) return;
     this.place();
+    this.mesh.computeBoundingSphere();
+    this.mesh.boundingSphere!.radius += 2;
   }
 
   private place(): void {
-    for (let i = 0; i < this.at.length; i++) {
-      const p = this.at[i];
+    if (!this.mesh.count) return;
+    let row = 0;
+    this.at.forEach((p, i) => {
       // Turned about the beam: towards +z is up at +z (a turn of -a about x).
-      if (this.shown[i]) this.m.makeRotationY(p.yaw).multiply(this.q.makeRotationX(-this.a[i])).setPosition(p.x, p.y + SEAT.beam, p.z);
-      else this.m.makeScale(0, 0, 0);
-      this.mesh.setMatrixAt(i, this.m);
-    }
+      if (this.shown[i]) this.mesh.setMatrixAt(row++, this.m.makeRotationY(p.yaw).multiply(this.q.makeRotationX(-this.a[i])).setPosition(p.x, p.y + SEAT.beam, p.z));
+    });
     this.mesh.instanceMatrix.needsUpdate = true;
   }
 }
