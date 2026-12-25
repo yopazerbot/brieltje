@@ -144,7 +144,16 @@ if ( glassProbeOn > 0.5 ) {
   float gpIn = 1.0 - smoothstep( 0.75, 1.0, max( max( gpE.x, gpE.z ), gpE.y ) );
   if ( gpIn > 0.0 ) {
     vec3 gpR = normalize( ( vec4( reflect( - geometryViewDir, geometryNormal ), 0.0 ) * viewMatrix ).xyz );
-    vec3 gpC = min( textureLod( glassProbe, glassBox( gpP, gpR ), 0.0 ).rgb, vec3( 20000.0 ) );
+    vec3 gpD = glassBox( gpP, gpR );
+    #ifdef GLASS_SOFT
+      // Large panes one stands close to: the picture's pixels, a third of a degree each, showed as steps. Four reads round the spot.
+      vec3 gpU = normalize( cross( gpD, abs( gpD.y ) < 0.7 * length( gpD ) ? vec3( 0.0, 1.0, 0.0 ) : vec3( 1.0, 0.0, 0.0 ) ) ) * 0.005 * length( gpD );
+      vec3 gpV = cross( normalize( gpD ), gpU );
+      vec3 gpC = 0.25 * ( min( textureLod( glassProbe, gpD + gpU + gpV, 0.0 ).rgb, vec3( 20000.0 ) ) + min( textureLod( glassProbe, gpD + gpU - gpV, 0.0 ).rgb, vec3( 20000.0 ) )
+        + min( textureLod( glassProbe, gpD - gpU + gpV, 0.0 ).rgb, vec3( 20000.0 ) ) + min( textureLod( glassProbe, gpD - gpU - gpV, 0.0 ).rgb, vec3( 20000.0 ) ) );
+    #else
+      vec3 gpC = min( textureLod( glassProbe, gpD, 0.0 ).rgb, vec3( 20000.0 ) );
+    #endif
     #ifdef USE_ENVMAP
       gpC *= envMapIntensity;
     #endif
