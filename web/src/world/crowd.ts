@@ -127,12 +127,9 @@ if (vLayer > -0.5) {
     vec3 cTint = cPic.rgb - cGrey;
     cPic.rgb = cGrey + cTint * smoothstep(0.05, 0.3, length(cTint) / max(cGrey, 1e-3));
   }
-  if (weaveOther(cLay, cSlot)) cPic = vec4(mix(vec3(0.5), cPic.rgb, 0.4), 1.0); // the jeans' cut in another cloth: no fades, no copper thread
+  if (weaveOther(cLay, cSlot)) cPic.rgb = mix(vec3(0.5), cPic.rgb, 0.4); // the jeans' cut in another cloth: no fades
   cBase *= cPic.rgb * 2.0;
-  if (cOf >= 0) { // where it is worn the dye is gone; thread and rivets of another colour
-    cBase += WEAVE_TONE[cOf].w * max(cPic.rgb * 2.0 - 1.0, 0.0);
-    cBase = mix(vec3(0.36, 0.19, 0.075), cBase, cPic.a);
-  }
+  if (cOf >= 0) cBase += WEAVE_TONE[cOf].w * max(cPic.rgb * 2.0 - 1.0, 0.0); // where it is worn the dye is gone (the photograph's few ends of copper thread, its alpha, stay out: orange specks on a thigh)
   if (cSlot == 0 && vLayer > 9.5) {
     float cTile = 1.0;
     if (cHand) { // four times as large in its picture as a face is; its palm and nails are lighter than a dark skin

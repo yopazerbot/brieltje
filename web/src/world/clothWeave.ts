@@ -56,7 +56,7 @@ const JEANS = 9;
 const YARN = 0.128;
 
 const names = Object.keys(CLOTHS) as Exclude<Of, null>[];
-/** For a material's defines: whoever it dresses wears the jeans' cut in this cloth, neither faded nor with copper thread (an officer, Santa). */
+/** For a material's defines: whoever it dresses wears the jeans' cut in this cloth, not faded (an officer, Santa). */
 export const trousersOf = (cloth: keyof typeof CLOTHS): Record<string, number> => ({ FIGURE_TROUSERS: names.indexOf(cloth) });
 const f = (x: number) => (Number.isInteger(x) ? `${x}.0` : String(x));
 const each = (type: string, of: string[]) => `${type}[${of.length}](${of.map((v) => `${type}(${v})`).join(', ')})`;
