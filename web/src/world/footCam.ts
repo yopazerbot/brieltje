@@ -476,6 +476,7 @@ export class FootCam {
     this.own = false;
     const own1 = !!s.bodied && s.alive && !elsewhere && !this.outside; // from your own eyes, your own arms and legs
     const filmed = this.third || this.outside || own1;
+    const seen = this.posed;
     this.posed = false;
     if (!filmed) {
       this.root.visible = false;
@@ -496,6 +497,9 @@ export class FootCam {
     this.root.visible = (this.outside || own1) && !elsewhere && s.play?.hidden !== true; // (at the pool table it is out of the picture while you aim)
     this.posed = this.root.visible || (!elsewhere && this.mirrored);
     if (!this.posed) return;
+    // Back in the picture: out of a car the feet still held on where you got in, both legs stretched 70 cm behind for half a
+    // second (measured 25 Dec 2026). They let go by themselves only from 1,5 m on.
+    if (!seen) this.body!.afresh?.();
     // Over a kerb or a stair its feet go up with your eyes, not in one frame; in a jump and as it comes down exactly (eased
     // under 10 cm it lagged 6 cm behind on the way up and caught up in one frame, and sank on for a tenth of a second after).
     const gap = s.feet - this.root.position.y;

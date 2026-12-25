@@ -154,6 +154,8 @@ export interface Body {
   fell?(by: Blow): void;
   /** How much of the figure is drawn (1 whole): a thin screen when it hides you (net/seeThrough.ts) */
   see?(share: number): void;
+  /** Drawn again after a while out of the picture (a ride, looking out of its own eyes): its feet start where it stands now */
+  afresh?(): void;
   /** Down: where the body has come to lie, away from its root (net/limp.ts); null: at the root */
   lies?: { x: number; y: number; z: number } | null;
   /** Throwing a grenade (THROW) */
@@ -1688,6 +1690,9 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       for (const s of screens) s.value = share;
       if (shownGun) shownGun.visible = share > 0.6 && !shownGun.userData.away; // the guns' and caps' materials are everyone's: they go at once
       if (peak) peak.visible = share > 0.6;
+    },
+    afresh() {
+      lockAt.x = lockAt.z = NaN;
     },
     land(depth, time) {
       landT = 0;
