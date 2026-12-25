@@ -9,7 +9,7 @@ import { spruceShareGlsl } from './cardTrees';
 import { grassWinter } from './groundShade';
 import { bladeReach, GRASS_LOOK_GLSL, LAWN_AT_VERTEX, plotTone, slowTone } from './grassLook';
 import { lawnClumps } from './lawnClumps';
-import { mownStripes } from './mownLawn';
+import { mownShort, mownStripes } from './mownLawn';
 import { wet } from './wetGround';
 import { groundNoise } from './groundNoise';
 import { TORN_GLSL } from './edgeTear';
@@ -643,7 +643,7 @@ ${blades ? `          vec4 gtLawn = lawnAt(gtRoot); // as the ground under it: h
           gtTall *= mix(1.0, mix(0.5, 1.6, gtLawn.x), mix(mix(0.5, 0.25, gtMown), 0.9, smoothstep(0.1, 0.4, gtWild)) * (1.0 - gtRough)) * (0.75 + 0.5 * gtStray);
           // Along an edge no mower reaches it: it stands taller and hangs over.
           gtTall *= 1.0 + 0.9 * smoothstep(0.1, 0.6, abs(gtEdge - gtCovered)) * (1.0 - gtRough) * (1.0 - smoothstep(0.1, 0.4, gtWild));
-          gtTall *= mix(1.0, 0.6, smoothstep(12.0, 26.0, gtFar)); // far off a tall clump is only a dark dot
+          gtTall *= mix(1.0, 0.6, smoothstep(12.0, 26.0, gtFar)) * ${mownShort('gtRoot')}; // far off a tall clump is only a dark dot
           // The football pitch: its turf is in the ground (world/footballGround.ts), no blades inside the rail.
           vec2 gtQ = vec2(dot(gtRoot - gtPitch, gtPitchU), dot(gtRoot - gtPitch, gtPitchW));
           float gtInPitch = min(min(gtQ.x - gtRail.x, gtRail.y - gtQ.x), min(gtQ.y - gtRail.z, gtRail.w - gtQ.y));
